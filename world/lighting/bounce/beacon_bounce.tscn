@@ -1,0 +1,13 @@
+[gd_scene format=3]
+
+[ext_resource type="PackedScene" path="res://world/lighting/bounce/bounce_volumes.tscn" id="layout"]
+[ext_resource type="VoxelGIData" path="res://world/lighting/bounce/ColumnarCliffs.res" id="cliffs"]
+[ext_resource type="VoxelGIData" path="res://world/lighting/bounce/LanternChamber.res" id="chamber"]
+
+[node name="BeaconBounce" instance=ExtResource("layout")]
+
+[node name="ColumnarCliffs" parent="." index="0"]
+data = ExtResource("cliffs")
+
+[node name="LanternChamber" parent="." index="1"]
+data = ExtResource("chamber")
