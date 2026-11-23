@@ -1,5 +1,7 @@
 shader_type sky;
 
+#include "res://world/weather/horizon_light.gdshaderinc"
+
 uniform sampler2D vapor : repeat_enable, filter_linear_mipmap;
 uniform float squall : hint_range(0.0,1.0) = 0.0;
 uniform float anomaly : hint_range(0.0,1.0) = 0.0;
@@ -16,12 +18,9 @@ void sky(){
 	vec3 ray = normalize(EYEDIR);
 	float altitude = max(0.0,ray.y);
 	float rim = exp(-altitude*7.0);
-	float west = pow(max(0.0,dot(normalize(vec3(-0.73,0.025,-0.68)),ray)),2.7);
-	vec3 horizon = mix(vec3(0.25,0.30,0.37),vec3(1.12,0.43,0.16),west);
-	vec3 dusk = mix(vec3(0.017,0.042,0.092),horizon,rim);
-	vec3 storm = mix(vec3(0.026,0.050,0.085),vec3(0.105,0.134,0.16),rim);
-	vec3 strange = mix(vec3(0.017,0.025,0.06),vec3(0.19,0.22,0.25),rim);
-	vec3 clear = mix(mix(dusk,storm,squall),strange,anomaly);
+	float west = sunset_direction(ray);
+	vec3 zenith = mix(mix(vec3(0.017,0.042,0.092),vec3(0.026,0.050,0.085),squall),vec3(0.017,0.025,0.06),anomaly);
+	vec3 clear = mix(zenith,horizon_light(ray,squall,anomaly),rim);
 	vec2 sheet = ray.xz/(0.11+altitude)*0.48;
 	vec2 wind = vec2(cloud_clock*0.00085,-cloud_clock*0.00036);
 	float cover = cloud_density(sheet,wind);

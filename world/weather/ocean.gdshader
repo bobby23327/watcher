@@ -1,5 +1,7 @@
 shader_type spatial;
-render_mode cull_disabled, diffuse_burley, specular_schlick_ggx;
+render_mode cull_disabled, depth_draw_always, diffuse_burley, specular_schlick_ggx;
+
+#include "res://world/weather/horizon_light.gdshaderinc"
 
 uniform sampler2D mirror_view : filter_linear;
 uniform mat4 mirror_projection;
@@ -109,6 +111,19 @@ float windward_breaker(vec2 p,float noise_field,float filaments) {
 	return line*patch*fringe*whitecap_strength*(0.58+0.4*squall);
 }
 
+float breakwater_wash(vec2 p,float noise_field,float filaments) {
+	vec2 passage = vec2(38.0,-15.5);
+	vec2 inlet = p-vec2(-112.0,-93.0);
+	float pier = clamp(round(dot(inlet,passage)/dot(passage,passage)),0.0,8.0);
+	vec2 delta = inlet-pier*passage;
+	float yaw = 0.29+sin(pier*4.2)*0.24;
+	vec2 local = vec2(cos(yaw)*delta.x-sin(yaw)*delta.y,sin(yaw)*delta.x+cos(yaw)*delta.y);
+	float distance_m = (length(local/vec2(5.5,4.4))-1.0)*4.7;
+	float collar = 1.0-smoothstep(0.0,2.8,abs(distance_m-0.9-noise_field));
+	float lap = 0.5+0.5*sin(distance_m*2.1-wave_clock*1.3+5.6*noise_field);
+	return collar*(0.16+0.45*filaments)*lap;
+}
+
 float broken_foam(vec2 p,float coast,float depth){
 	vec2 flow = vec2(0.57,-0.23)*wave_clock;
 	float broken = texture(breakup,(p-flow)*0.041).r;
@@ -120,10 +135,11 @@ float broken_foam(vec2 p,float coast,float depth){
 	float phase = coast*1.05-wave_clock*1.26+broken*6.0;
 	float front = smoothstep(0.32,0.93,sin(phase))*smoothstep(0.23,0.56,broken);
 	float spent = (0.25+0.75*filaments)*smoothstep(-0.65,0.65,cos(phase))*(0.40+0.42*retreat);
-	float contact = (1.0-smoothstep(0.0,2.1,depth))*(0.58+0.40*filaments);
+	float contact_band = 1.0-smoothstep(0.015,0.095+0.055*broken,depth);
+	float contact = contact_band*(0.15+0.46*filaments)*smoothstep(0.32,0.66,retreat);
 	float offshore = windward_breaker(p,broken,filaments);
 	float foam = max(max(shore*(front*(0.38+0.62*filaments) + spent*0.55),contact),offshore);
-	return clamp(foam,0.0,1.0)*(1.0-anomaly);
+	return clamp(max(foam,breakwater_wash(p,broken,filaments)),0.0,1.0)*(1.0-anomaly);
 }
 
 vec3 water_color(vec2 p,float coast,float foam){
@@ -175,5 +191,9 @@ void fragment(){
 	METALLIC = mix(0.025+anomaly*0.16,0.0,foam);
 	SPECULAR = 0.44;
 	apply_planar_mirror(water_position,EMISSION,ALBEDO,SPECULAR,METALLIC);
-	ALPHA = 1.0-(1.0-smoothstep(0.5,8.0,depth))*(1.0-foam)*0.53;
+	float transmission = exp(-depth*(1.8+0.72*squall))*0.36*(1.0-foam);
+	ALPHA = 1.0-transmission;
+	vec3 sightline = normalize(water_position-CAMERA_POSITION_WORLD);
+	float sea_mist = 1.0-exp(-max(view_range-115.0,0.0)*mix(0.0027,0.0060,squall));
+	FOG = vec4(horizon_light(sightline,squall,anomaly),sea_mist*0.97);
 }
