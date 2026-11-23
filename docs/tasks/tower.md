@@ -28,9 +28,12 @@
 - 主灯节点 `Beacon` 的类型为 `LighthouseBeacon`，加入 `lighthouse_beacon` 组。设置 `powered` 可控制灯芯、光锥、室内散射和扫射光，设置 `rotations_per_minute` 可调转速或停止旋转。
 - 设置 `optical_filter` 为 `LighthouseBeacon.OpticalFilter.AMBER`、`ULTRAVIOLET` 或 `INFRARED` 可联动切换玻璃、灯芯、实际光源及雾中颜色。可订阅 `power_changed(enabled)` 与 `filter_changed(optical_filter)`。
 - `lighthouse_entrance` 与 `lighthouse_gallery` 组中的 Marker3D 提供门前和外廊边的定位。全部碰撞随各自的建筑部件移动。
+- `Entrance`、`SouthAccess` 和 `Beacon` 的 `fixture_id` 元数据分别为 `lighthouse_entrance`、`lighthouse_gallery` 和 `lighthouse_beacon`，支持按设备标识检索。
+- `Beacon.set_weather(mode)` 接受 `BLUE_HOUR`、`SQUALL`、`DEAD_CALM`，返回 Godot 的 `Error`。雾中散射、衰减距离与混色随 `weather_transition_seconds` 连续变化，中途切换天气会从当前视觉状态继续过渡。紫外及红外滤镜共享这套散射模型。
 
 ## 验收与交接
 
 - Godot 4.7.2 Mono 完成命令行资源导入。主机编辑器另报缺少 .NET SDK 9.0.22，GDScript 场景在同一台机器运行通过。
 - 使用 NVIDIA RTX 4060 分别以 D3D12 Forward+ 和 OpenGL Compatibility 实际渲染，检查塔身剥蚀、金属与石面、深窗、投影、灯芯和光束。切换断电、紫外滤镜与复电后，光束及灯源状态正确。
 - 物理射线复核南门可入、塔壁可挡、外廊有承托、玻璃阻挡、正南出廊门可通过。室内楼板、楼梯、地坪和各区路线需要整岛集成后联验。
+- 在整岛全景和近海低视角分别检查暴雨侧向扫射和朝向观察者的扫射。雨幕中的暖琥珀色、柔和截面以及纵向衰减可见；实测天气往返、滤镜、断电、旋转和三个设备标识。

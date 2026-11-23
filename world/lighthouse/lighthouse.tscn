@@ -79,6 +79,7 @@ light_energy = 2.6
 omni_range = 4.2
 
 [node name="Entrance" type="Marker3D" parent="EntryPorch" groups=["lighthouse_entrance"]]
+metadata/fixture_id = &"lighthouse_entrance"
 position = Vector3(0,0.02,4.89)
 
 [node name="StudyWindowLight" type="OmniLight3D" parent="Shaft"]
@@ -92,6 +93,7 @@ omni_range = 2.9
 [node name="RingAndBalustrade" type="CollisionShape3D" parent="IronGallery/Walkway"]
 shape = ExtResource("17_deck_collision")
 [node name="SouthAccess" type="Marker3D" parent="IronGallery" groups=["lighthouse_gallery"]]
+metadata/fixture_id = &"lighthouse_gallery"
 position = Vector3(0,12.02,3.78)
 
 [node name="LanternRoom" parent="." instance=ExtResource("7_frame")]
@@ -113,6 +115,7 @@ position = Vector3(0,13.69,0)
 shape = SubResource("MachineryShape")
 
 [node name="Beacon" type="Node3D" parent="." groups=["lighthouse_beacon"]]
+metadata/fixture_id = &"lighthouse_beacon"
 position = Vector3(0,14.27,0)
 rotation = Vector3(0,-1.05,0)
 script = ExtResource("15_beacon")
