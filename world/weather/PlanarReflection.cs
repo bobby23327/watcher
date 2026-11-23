@@ -4,6 +4,7 @@ using System;
 [Tool]
 public partial class PlanarReflection : SubViewport
 {
+    private const float HiddenBufferRetentionSeconds = 0.55f;
     private const float MinimumReflection = 0.02f;
     private const float SeaCaptureScale = 0.5f;
     private const float MinimumEyeHeight = 0.05f;
@@ -14,6 +15,9 @@ public partial class PlanarReflection : SubViewport
     private const float OverheadTiltStart = 0.15f;
     private const float HorizonTiltEnd = 0.85f;
     private const uint ReflectingSurfaces = 1u << 19;
+    private readonly ReflectionEnvironment _radiance = new();
+    private bool _hasCapture;
+    private float _hiddenSeconds;
     private Camera3D _mirror;
 
     public override void _Ready()
@@ -21,6 +25,7 @@ public partial class PlanarReflection : SubViewport
         _mirror = GetNode<Camera3D>("MirrorCamera");
         UseHdr2D = true;
         DebugDraw = DebugDrawEnum.InternalBuffer;
+        _mirror.Attributes = new CameraAttributesPractical();
         _mirror.KeepAspect = Camera3D.KeepAspectEnum.Height;
     }
 
@@ -40,23 +45,32 @@ public partial class PlanarReflection : SubViewport
         Draw(observer, surface, amount, center, heading, depth, target);
     }
 
-    public void UpdatePool(Camera3D observer, ShaderMaterial surface, Vector3 center, float width, int pixels)
+    public void UpdatePool(Camera3D observer, ShaderMaterial surface, Vector3 center, float width, int pixels, float weight = 1.0f)
     {
-        if (!CanCapture(observer, 1.0f, center.Y))
+        if (!CanCapture(observer, weight, center.Y))
         {
             Disable(surface);
             return;
         }
-        Draw(observer, surface, 1.0f, center, Vector3.Forward, width, new Vector2I(pixels, pixels));
+        Draw(observer, surface, weight, center, Vector3.Forward, width, new Vector2I(pixels, pixels));
+    }
+
+    public void SuspendBehindGround(ShaderMaterial surface, float delta)
+    {
+        if (!_hasCapture) return;
+        // Brief dips across step edges can reuse the last projected image without reallocating GPU buffers.
+        RenderTargetUpdateMode = UpdateMode.Disabled;
+        _hiddenSeconds += delta;
+        if (_hiddenSeconds >= HiddenBufferRetentionSeconds) Disable(surface);
     }
 
     public void Disable(ShaderMaterial surface)
     {
-        if (RenderTargetUpdateMode != UpdateMode.Disabled)
-        {
-            RenderTargetUpdateMode = UpdateMode.Disabled;
-            surface.SetShaderParameter("mirror_visibility", 0.0f);
-        }
+        if (!_hasCapture) return;
+        RenderTargetUpdateMode = UpdateMode.Disabled;
+        surface.SetShaderParameter("mirror_visibility", 0.0f);
+        Size = Vector2I.One * 2;
+        _hasCapture = false;
     }
 
     private static bool CanCapture(Camera3D observer, float amount, float planeHeight)
@@ -81,9 +95,11 @@ public partial class PlanarReflection : SubViewport
         var world = observer.GetWorld3D();
         if (World3D != world)
             World3D = world;
-        _mirror.Environment = observer.Environment;
+        _mirror.Environment = _radiance.GetFor(observer);
         _mirror.CullMask = observer.CullMask & ~ReflectingSurfaces;
         SetAperture(observer, center, heading, depth);
+        _hiddenSeconds = 0.0f;
+        _hasCapture = true;
         RenderTargetUpdateMode = UpdateMode.Always;
         var projection = _mirror.GetCameraProjection() * new Projection(_mirror.GetCameraTransform().AffineInverse());
         surface.SetShaderParameter("mirror_view", GetTexture());

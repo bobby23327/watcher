@@ -23,6 +23,7 @@ public partial class Ocean : MeshInstance3D
     public float StormWaveScale { get; set; } = 2.75f;
     [Export(PropertyHint.Range, "0.0,0.08,0.001")]
     public float DeadCalmWaveScale { get; set; } = 0.009f;
+    private readonly LandCover _dryGround = new();
     private ShaderMaterial _water;
     private Surf _surf;
     private PlanarReflection _mirror;
@@ -75,11 +76,16 @@ public partial class Ocean : MeshInstance3D
         _surf.UpdateSeaState(_waveClock, _waveScale, _weatherBlend);
         GetNode<FoamTransport>("FoamTransport").UpdateTransport(delta, _waveClock, _weatherBlend, _water);
         var observer = GetViewport().GetCamera3D();
-        UpdateReflection(observer);
+        UpdateReflection(observer, delta);
         GetNode<Spindrift>("Spindrift").UpdateFrom(observer, _water, _sheltered);
     }
 
-    private void UpdateReflection(Camera3D observer)
+    public override void _PhysicsProcess(double delta)
+    {
+        if (_weatherBlend.Y > 0.0f) _dryGround.Check(GetViewport().GetCamera3D());
+    }
+
+    private void UpdateReflection(Camera3D observer, float delta)
     {
         const float WaveCrossingBandMeters = 2.0f;
         if (_weatherBlend.Y > 0.0f && GodotObject.IsInstanceValid(observer))
@@ -88,6 +94,11 @@ public partial class Ocean : MeshInstance3D
             if (Mathf.Abs(eye.Y) < WaveCrossingBandMeters && eye.Y <= SampleHeight(new Vector2(eye.X, eye.Z)))
             {
                 _mirror.Disable(_water);
+                return;
+            }
+            if (_dryGround.CoversView(observer))
+            {
+                _mirror.SuspendBehindGround(_water, delta);
                 return;
             }
         }
