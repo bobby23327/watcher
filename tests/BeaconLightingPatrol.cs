@@ -51,6 +51,8 @@ public partial class BeaconLightingPatrol : AsyncSceneTest
         if (_eye != Root.GetCamera3D())
             throw new InvalidOperationException("The patrol did not start on its player camera.");
         _game.Player.SetControlled(false);
+        // Focus changes can re-enable patrol input; the benchmark owns only the player's camera pose.
+        _game.Player.ProcessMode = Node.ProcessModeEnum.Disabled;
         _game.Display.Hide();
         _game.Station.Clock.SetProcess(false);
         _game.Station.Ocean.TransitionSeconds = PreviewTransitionSeconds;
@@ -95,8 +97,32 @@ public partial class BeaconLightingPatrol : AsyncSceneTest
         await InspectPuddle("OuterLandingPuddle", BridgeheadEye, "Bridgehead-DeadCalm");
         if (_eye.IsPositionInFrustum(_beacon.GlobalPosition))
             throw new InvalidOperationException("The bridgehead reference must keep the lamp out of frame.");
+        var reflectedLamp = _beacon.GlobalPosition with { Y = 2 * pool.GlobalPosition.Y - _beacon.GlobalPosition.Y };
+        var lit = ReflectedLampColor(reflectedLamp);
         _beacon.Powered = false;
         await SettleAndCapture("Bridgehead-Unpowered");
+        var unlit = ReflectedLampColor(reflectedLamp);
+        GD.Print($"Bridgehead lamp in puddle, SDR signal on {lit}, off {unlit}.");
+        if (lit.R - unlit.R < 0.04f)
+            throw new InvalidOperationException("The picture lost the offscreen lamp reflection on the bridgehead.");
+        if (_profile)
+        {
+            _beacon.Powered = true;
+            await MeasureRotation("Bridgehead-DeadCalm");
+        }
+    }
+
+    private Color ReflectedLampColor(Vector3 reflectedLamp)
+    {
+        var uv = _eye.UnprojectPosition(reflectedLamp) / _eye.GetViewport().GetVisibleRect().Size;
+        using var frame = SdrReferenceCapture.Read(Root);
+        var center = (Vector2I)(uv * frame.GetSize());
+        const int radius = 2;
+        var sum = Colors.Transparent;
+        for (int y = -radius; y <= radius; y++)
+        for (int x = -radius; x <= radius; x++)
+            sum += frame.GetPixel(center.X + x, center.Y + y);
+        return sum / ((2 * radius + 1) * (2 * radius + 1));
     }
 
     private async Task Visit(string viewpoint, WatchStation.SeaState state, float hour, float azimuth)
@@ -117,8 +143,11 @@ public partial class BeaconLightingPatrol : AsyncSceneTest
 
     private async Task SettleAndCapture(string label)
     {
+        var pose = _eye.GlobalTransform;
         for (int tick = 0; tick < SettleFrames; tick++)
             await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+        if (_eye != Root.GetCamera3D() || !_eye.GlobalTransform.IsEqualApprox(pose))
+            throw new InvalidOperationException($"Player camera moved while staging {label}.");
         SaveCapture(label);
     }
 

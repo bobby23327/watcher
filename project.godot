@@ -77,6 +77,7 @@ survey_fast={
 
 [rendering]
 
+global_illumination/gi/use_half_resolution=true
 viewport/hdr_2d=true
 rendering_device/driver.windows="d3d12"
 anti_aliasing/quality/msaa_3d=1

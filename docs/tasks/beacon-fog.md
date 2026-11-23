@@ -27,7 +27,7 @@ godot --headless --path . --import
 godot --path . --resolution 800x450 --disable-vsync --fixed-fps 60 --script res://tests/BeaconVolume.cs
 ```
 
-在 Godot 4.7.2、RTX 4060、D3D12 Forward+ 上，亮灯区域平均显示亮度 0.240，平流前后平均绝对亮度差 0.052。插入遮挡和切断电源后的均值均为 0.000。该数值来自关闭其他天空环境光的测试室。整岛暴雨机位复核水面前方的光束及断电，原始图为 `user://beacon-volume/final-water-on.png` 和 `final-water-off.png`。另拍摄灯室、外廊，并通过整岛无界面冒烟测试。
+在 Godot 4.7.2、RTX 4060、D3D12 Forward+ 上，在下述最终出光口设置下，亮灯区域平均显示亮度 0.706，平流前后平均绝对亮度差 0.067。插入遮挡后均值降至 0.087，断电后为 0.000。该数值来自关闭其他天空环境光的测试室。整岛暴雨机位复核水面前方的光束及断电，原始图为 `user://beacon-volume/final-water-on.png` 和 `final-water-off.png`。另拍摄灯室、外廊，并通过整岛无界面冒烟测试。
 
 ## 从出光口连续到外海
 
