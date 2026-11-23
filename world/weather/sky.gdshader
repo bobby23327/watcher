@@ -110,14 +110,6 @@ float night_stars(vec3 ray) {
 	return (1.0 - smoothstep(0.035, 0.21, radius)) * smoothstep(0.87, 0.98, star.z);
 }
 
-vec3 atmosphere(vec3 ray) {
-	float day = sky_daylight();
-	vec3 zenith = mix(vec3(0.0028, 0.006, 0.017), vec3(0.035, 0.12, 0.28), day);
-	zenith = mix(zenith, vec3(0.09, 0.125, 0.16) * (0.12 + 0.88 * day), squall * 0.85);
-	zenith = mix(zenith, vec3(0.091, 0.173, 0.19) * (0.10 + 0.90 * day), anomaly * 0.79);
-	return mix(zenith, horizon_light(ray, squall, anomaly), exp(-max(ray.y, 0.0) * 6.4));
-}
-
 vec3 celestial_light(vec3 ray, vec3 sun_color) {
 	float sun_angle = length(ray - solar_direction);
 	float moon_angle = length(ray + solar_direction);
@@ -133,7 +125,7 @@ vec3 celestial_light(vec3 ray, vec3 sun_color) {
 vec3 clear_sky(vec3 eye_km, vec3 ray) {
 	float day = sky_daylight();
 	vec3 sun_color = mix(vec3(1.0, 0.90, 0.73), vec3(1.0, 0.49, 0.21), twilight());
-	vec3 air = atmosphere(ray) + celestial_light(ray, sun_color);
+	vec3 air = maritime_atmosphere(ray, squall, anomaly) + celestial_light(ray, sun_color);
 	float darkness = 1.0 - smoothstep(-0.28, -0.095, solar_direction.y);
 	if (darkness > 0.0) {
 		air += vec3(0.53, 0.65, 0.82) * night_stars(ray) * darkness * smoothstep(0.07, 0.40, ray.y);

@@ -94,7 +94,7 @@ public partial class Weather : Node3D
         var water = (ShaderMaterial)_sea.MaterialOverride;
         _air.Illuminate(sun, _weatherBlend, _weatherClock, delta, water);
         _cloudShadows.Update(water, sun, _weatherBlend, (float)_cloudClock, delta);
-        _sea.UpdateScattering(_air.Sun, _air.Environment.AmbientLightEnergy);
+        _sea.UpdateScattering(_air.Sun, _air.Environment);
     }
 
     private void ApplyWeather(Vector2 blend)
