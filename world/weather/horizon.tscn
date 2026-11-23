@@ -1,0 +1,30 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://world/weather/horizon.gd" id="1"]
+[ext_resource type="Shader" path="res://world/weather/breakwater.gdshader" id="2"]
+[ext_resource type="Shader" path="res://world/weather/crystal.gdshader" id="3"]
+[ext_resource type="Texture2D" path="res://world/weather/marine_noise.tres" id="4"]
+
+[sub_resource type="ShaderMaterial" id="Breakwater"]
+shader = ExtResource("2")
+shader_parameter/erosion = ExtResource("4")
+
+[sub_resource type="ShaderMaterial" id="CrystallizedSea"]
+resource_local_to_scene = true
+shader = ExtResource("3")
+shader_parameter/veins = ExtResource("4")
+
+[node name="Horizon" type="Node3D"]
+script = ExtResource("1")
+
+[node name="AbandonedBreakwaters" type="MeshInstance3D" parent="."]
+material_override = SubResource("Breakwater")
+
+[node name="CrystallizedSea" type="MeshInstance3D" parent="."]
+material_override = SubResource("CrystallizedSea")
+cast_shadow = 0
+custom_aabb = AABB(-720,-160,-720,1440,410,1440)
+visible = false
+
+[node name="Mainland" type="MultiMeshInstance3D" parent="."]
+cast_shadow = 0

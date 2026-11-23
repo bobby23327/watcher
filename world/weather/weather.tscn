@@ -1,0 +1,26 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://world/weather/weather.gd" id="1"]
+[ext_resource type="PackedScene" path="res://world/weather/ocean.tscn" id="2"]
+[ext_resource type="PackedScene" path="res://world/weather/sky.tscn" id="3"]
+[ext_resource type="PackedScene" path="res://world/weather/horizon.tscn" id="4"]
+[ext_resource type="Script" path="res://world/weather/gulls.gd" id="5"]
+[ext_resource type="PackedScene" path="res://world/weather/rain.tscn" id="6"]
+
+[ext_resource type="PackedScene" path="res://world/weather/inverted_rain.tscn" id="7"]
+
+[node name="Weather" type="Node3D"]
+script = ExtResource("1")
+
+[node name="MaritimeAir" parent="." instance=ExtResource("3")]
+
+[node name="Sea" parent="." instance=ExtResource("2")]
+
+[node name="Horizon" parent="." instance=ExtResource("4")]
+
+[node name="Gulls" type="MultiMeshInstance3D" parent="."]
+script = ExtResource("5")
+
+[node name="Rain" parent="." instance=ExtResource("6")]
+
+[node name="SuspendedRain" parent="." instance=ExtResource("7")]

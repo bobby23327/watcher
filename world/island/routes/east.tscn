@@ -1,0 +1,27 @@
+[gd_scene load_steps=7 format=3]
+
+[ext_resource type="ArrayMesh" path="res://world/island/meshes/east_treads.res" id="1"]
+[ext_resource type="ArrayMesh" path="res://world/island/meshes/east_chain.res" id="2"]
+[ext_resource type="ArrayMesh" path="res://world/island/meshes/east_cables.res" id="3"]
+[ext_resource type="ConcavePolygonShape3D" path="res://world/island/meshes/east_ramp.res" id="4"]
+[ext_resource type="Material" path="res://world/island/materials/masonry.tres" id="5"]
+[ext_resource type="Material" path="res://world/island/materials/hardware.tres" id="6"]
+
+[node name="EastCircuit" type="Node3D"]
+
+[node name="Masonry" type="MeshInstance3D" parent="."]
+mesh = ExtResource("1")
+material_override = ExtResource("5")
+
+[node name="IronBollardsAndChain" type="MeshInstance3D" parent="."]
+mesh = ExtResource("2")
+material_override = ExtResource("6")
+
+[node name="PowerCables" type="MeshInstance3D" parent="."]
+mesh = ExtResource("3")
+material_override = ExtResource("6")
+
+[node name="WalkingSurface" type="StaticBody3D" parent="." groups=["island_walkable"]]
+
+[node name="Ramp" type="CollisionShape3D" parent="WalkingSurface"]
+shape = ExtResource("4")

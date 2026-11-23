@@ -1,0 +1,20 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://world/instruments/instruments.gd" id="1"]
+[ext_resource type="PackedScene" path="res://world/instruments/acoustic_mirror.tscn" id="2"]
+[ext_resource type="PackedScene" path="res://world/instruments/weather_shelter.tscn" id="3"]
+[ext_resource type="PackedScene" path="res://world/instruments/calibration_needle.tscn" id="4"]
+
+[node name="FieldInstruments" type="Node3D"]
+script = ExtResource("1")
+
+[node name="AcousticMirror" parent="." groups=["acoustic_mirrors"] instance=ExtResource("2")]
+position = Vector3(-6, 18, -15)
+rotation = Vector3(0, 0.46, 0)
+
+[node name="WeatherShelter" parent="." groups=["weather_shelters"] instance=ExtResource("3")]
+position = Vector3(1, 18, -14)
+rotation = Vector3(0, 0.20, 0)
+
+[node name="CalibrationNeedle" parent="." groups=["calibration_needles"] instance=ExtResource("4")]
+position = Vector3(23, 19, -2)

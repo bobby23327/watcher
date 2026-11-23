@@ -1,0 +1,20 @@
+[gd_scene format=3]
+
+[ext_resource type="PackedScene" path="res://world/quarters/models/AnchorEnamelMug.glb" id="mug"]
+[ext_resource type="Shader" path="res://world/quarters/coffee_surface.gdshader" id="ripples"]
+
+[sub_resource type="ShaderMaterial" id="Coffee"]
+resource_local_to_scene = true
+shader = ExtResource("ripples")
+
+[sub_resource type="PlaneMesh" id="Surface"]
+size = Vector2(0.079, 0.079)
+
+[node name="Coffee" type="Node3D"]
+
+[node name="EnamelMug" parent="." instance=ExtResource("mug")]
+
+[node name="LiquidSurface" type="MeshInstance3D" parent="."]
+position = Vector3(0, 0.0915, 0)
+material_override = SubResource("Coffee")
+mesh = SubResource("Surface")

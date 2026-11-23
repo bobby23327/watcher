@@ -1,0 +1,143 @@
+[gd_scene format=3]
+
+[ext_resource type="ArrayMesh" path="res://world/lighthouse/models/Shaft.obj" id="1_wall"]
+[ext_resource type="Shader" path="res://world/lighthouse/plaster.gdshader" id="2_plaster"]
+[ext_resource type="PackedScene" path="res://world/lighthouse/models/Masonry.glb" id="3_masonry"]
+[ext_resource type="PackedScene" path="res://world/lighthouse/models/Porch.glb" id="4_porch"]
+[ext_resource type="PackedScene" path="res://world/lighthouse/models/StudyWindow.glb" id="5_window"]
+[ext_resource type="PackedScene" path="res://world/lighthouse/models/Gallery.glb" id="6_gallery"]
+[ext_resource type="PackedScene" path="res://world/lighthouse/models/LanternFrame.glb" id="7_frame"]
+[ext_resource type="ArrayMesh" path="res://world/lighthouse/models/LanternGlass.obj" id="8_glass"]
+[ext_resource type="Shader" path="res://world/lighthouse/lantern_glass.gdshader" id="9_glazing"]
+[ext_resource type="PackedScene" path="res://world/lighthouse/models/CopperRoof.glb" id="10_roof"]
+[ext_resource type="PackedScene" path="res://world/lighthouse/models/Clockwork.glb" id="11_mount"]
+[ext_resource type="PackedScene" path="res://world/lighthouse/models/FresnelRotor.glb" id="12_prism"]
+[ext_resource type="ArrayMesh" path="res://world/lighthouse/models/BeamEnvelope.obj" id="13_beam"]
+[ext_resource type="Shader" path="res://world/lighthouse/beacon_beam.gdshader" id="14_atmosphere"]
+[ext_resource type="Script" path="res://world/lighthouse/beacon.gd" id="15_beacon"]
+[ext_resource type="ConcavePolygonShape3D" path="res://world/lighthouse/models/ShaftCollision.tres" id="16_shaft_collision"]
+[ext_resource type="ConcavePolygonShape3D" path="res://world/lighthouse/models/GalleryCollision.tres" id="17_deck_collision"]
+[ext_resource type="ConcavePolygonShape3D" path="res://world/lighthouse/models/GlassCollision.tres" id="18_glass_collision"]
+[ext_resource type="PackedScene" path="res://world/lighthouse/models/FilterRack.glb" id="19_filters"]
+[ext_resource type="PackedScene" path="res://world/lighthouse/models/CompassBearings.tscn" id="20_bearings"]
+
+[sub_resource type="ShaderMaterial" id="Limewash"]
+shader = ExtResource("2_plaster")
+
+[sub_resource type="ShaderMaterial" id="Glazing"]
+shader = ExtResource("9_glazing")
+render_priority = 1
+
+[sub_resource type="ShaderMaterial" id="AtmosphericBeam"]
+resource_local_to_scene = true
+shader = ExtResource("14_atmosphere")
+render_priority = 2
+
+[sub_resource type="BoxShape3D" id="OpenDoorShape"]
+size = Vector3(1.38, 2.15, 0.15)
+
+[sub_resource type="CylinderShape3D" id="MachineryShape"]
+radius = 0.78
+height = 3.33
+
+[node name="Lighthouse" type="Node3D"]
+
+[node name="Shaft" type="MeshInstance3D" parent="."]
+mesh = ExtResource("1_wall")
+material_override = SubResource("Limewash")
+
+[node name="Walls" type="StaticBody3D" parent="Shaft"]
+[node name="StoneEnvelope" type="CollisionShape3D" parent="Shaft/Walls"]
+shape = ExtResource("16_shaft_collision")
+
+[node name="StoneCoursesAndTieBands" parent="Shaft" instance=ExtResource("3_masonry")]
+[node name="StudyWindow" parent="Shaft" instance=ExtResource("5_window")]
+
+[node name="EntryPorch" parent="." instance=ExtResource("4_porch")]
+
+[node name="Bulkhead" type="StaticBody3D" parent="EntryPorch"]
+[node name="OpenDoor" type="CollisionShape3D" parent="EntryPorch/Bulkhead"]
+position = Vector3(-0.576,1.13,4.80)
+rotation = Vector3(0,-1.35,0)
+shape = SubResource("OpenDoorShape")
+
+[node name="InspectionPlaque" type="Label3D" parent="EntryPorch"]
+position = Vector3(1.416,1.66,3.811)
+rotation = Vector3(0,0.355,0)
+double_sided = false
+text = "04 号灯塔\n当海鸥全部离岛且海面呈镜面静止时\n立即锁闭铁窗并切入紫外滤镜"
+pixel_size = 0.00058
+font_size = 44
+line_spacing = 10.0
+outline_size = 0
+modulate = Color(0.87,0.84,0.73,1)
+
+[node name="PorchLamp" type="OmniLight3D" parent="EntryPorch"]
+position = Vector3(0,2.81,4.66)
+light_color = Color(1,0.68,0.32,1)
+light_energy = 2.6
+omni_range = 4.2
+
+[node name="Entrance" type="Marker3D" parent="EntryPorch" groups=["lighthouse_entrance"]]
+position = Vector3(0,0.02,4.89)
+
+[node name="StudyWindowLight" type="OmniLight3D" parent="Shaft"]
+position = Vector3(-2.47,6.74,2.47)
+light_color = Color(1,0.61,0.27,1)
+light_energy = 1.5
+omni_range = 2.9
+
+[node name="IronGallery" parent="." instance=ExtResource("6_gallery")]
+[node name="Walkway" type="StaticBody3D" parent="IronGallery"]
+[node name="RingAndBalustrade" type="CollisionShape3D" parent="IronGallery/Walkway"]
+shape = ExtResource("17_deck_collision")
+[node name="SouthAccess" type="Marker3D" parent="IronGallery" groups=["lighthouse_gallery"]]
+position = Vector3(0,12.02,3.78)
+
+[node name="LanternRoom" parent="." instance=ExtResource("7_frame")]
+[node name="CompassBearings" parent="LanternRoom" instance=ExtResource("20_bearings")]
+[node name="Glazing" type="MeshInstance3D" parent="LanternRoom"]
+mesh = ExtResource("8_glass")
+material_override = SubResource("Glazing")
+cast_shadow = 0
+[node name="WindowPanes" type="StaticBody3D" parent="LanternRoom"]
+[node name="GlassPanels" type="CollisionShape3D" parent="LanternRoom/WindowPanes"]
+shape = ExtResource("18_glass_collision")
+[node name="CopperRoof" parent="LanternRoom" instance=ExtResource("10_roof")]
+
+[node name="Clockwork" parent="." instance=ExtResource("11_mount")]
+[node name="OpticalFilterRack" parent="Clockwork" instance=ExtResource("19_filters")]
+[node name="Machinery" type="StaticBody3D" parent="Clockwork"]
+[node name="Housing" type="CollisionShape3D" parent="Clockwork/Machinery"]
+position = Vector3(0,13.69,0)
+shape = SubResource("MachineryShape")
+
+[node name="Beacon" type="Node3D" parent="." groups=["lighthouse_beacon"]]
+position = Vector3(0,14.27,0)
+rotation = Vector3(0,-1.05,0)
+script = ExtResource("15_beacon")
+
+[node name="PrismAssembly" parent="Beacon" instance=ExtResource("12_prism")]
+unique_name_in_owner = true
+
+[node name="Beam" type="MeshInstance3D" parent="Beacon"]
+unique_name_in_owner = true
+cast_shadow = 0
+mesh = ExtResource("13_beam")
+material_override = SubResource("AtmosphericBeam")
+
+[node name="Projector" type="SpotLight3D" parent="Beacon"]
+unique_name_in_owner = true
+position = Vector3(0,0,-3.47)
+light_color = Color(1,0.77,0.41,1)
+light_energy = 10.0
+spot_range = 165.0
+spot_angle = 6.2
+spot_attenuation = 0.55
+light_volumetric_fog_energy = 0.25
+
+[node name="ChamberLight" type="OmniLight3D" parent="Beacon"]
+unique_name_in_owner = true
+light_color = Color(1,0.76,0.38,1)
+light_energy = 2.8
+omni_range = 7.2

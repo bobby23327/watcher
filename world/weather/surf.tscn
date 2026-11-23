@@ -1,0 +1,15 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://world/weather/surf.gd" id="1"]
+[ext_resource type="Shader" path="res://world/weather/surf.gdshader" id="2"]
+
+[sub_resource type="ShaderMaterial" id="Spray"]
+resource_local_to_scene = true
+shader = ExtResource("2")
+
+[node name="Surf" type="MultiMeshInstance3D"]
+material_override = SubResource("Spray")
+layers = 524288
+cast_shadow = 0
+custom_aabb = AABB(-43,-6,-38,86,27,76)
+script = ExtResource("1")

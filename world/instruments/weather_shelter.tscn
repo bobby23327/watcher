@@ -1,0 +1,36 @@
+[gd_scene format=3]
+
+[ext_resource type="PackedScene" path="res://world/instruments/models/shelter.glb" id="Shelter"]
+
+[sub_resource type="BoxShape3D" id="CastingShape"]
+size = Vector3(5.84, 3.01, 3.86)
+
+[node name="WeatherShelter" type="Node3D"]
+
+[node name="ShelterCasting" parent="." instance=ExtResource("Shelter")]
+
+[node name="PressureDoor" type="Marker3D" parent="." groups=["pressure_doors"]]
+position = Vector3(-0.76, 1.38, 2.25)
+
+[node name="ScopeWindow" type="Marker3D" parent="." groups=["observation_windows"]]
+position = Vector3(1.54, 1.66, 1.81)
+
+[node name="PhosphorSpill" type="OmniLight3D" parent="ScopeWindow"]
+light_color = Color(0.17, 0.90, 0.52, 1)
+light_energy = 0.59
+omni_range = 2.14
+
+[node name="EnamelLettering" type="Label3D" parent="."]
+position = Vector3(1.58, 2.24, 1.867)
+text = "N / 04    ACOUSTICS"
+font_size = 32
+outline_size = 0
+pixel_size = 0.0034
+modulate = Color(0.80, 0.77, 0.65, 1)
+shaded = true
+
+[node name="ShelterBody" type="StaticBody3D" parent="."]
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="ShelterBody"]
+position = Vector3(0, 1.49, 0.03)
+shape = SubResource("CastingShape")

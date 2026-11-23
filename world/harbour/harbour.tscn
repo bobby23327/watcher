@@ -1,0 +1,29 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://world/harbour/harbour.gd" id="1"]
+[ext_resource type="PackedScene" path="res://world/harbour/hydrophone_bridge.tscn" id="2"]
+[ext_resource type="PackedScene" path="res://world/harbour/warning_buoy.tscn" id="3"]
+[ext_resource type="PackedScene" path="res://world/harbour/diesel_station.tscn" id="4"]
+[ext_resource type="PackedScene" path="res://world/harbour/supply_jetty.tscn" id="5"]
+[ext_resource type="PackedScene" path="res://world/harbour/models/leviathan_mooring.gltf" id="6"]
+
+[node name="Harbour" type="Node3D"]
+script = ExtResource("1")
+
+[node name="HydrophoneCantilever" parent="." instance=ExtResource("2")]
+position = Vector3(-25, 15, 2)
+
+[node name="WarningBuoy" parent="." instance=ExtResource("3")]
+position = Vector3(-77, 0, 2)
+
+[node name="DieselStation" parent="." instance=ExtResource("4")]
+position = Vector3(8, 13, 13)
+
+[node name="SupplyJetty" parent="." instance=ExtResource("5")]
+position = Vector3(2, 2, 21)
+
+[node name="SubmergedMooring" parent="." instance=ExtResource("6")]
+position = Vector3(-9.8, -2.3, -24.8)
+
+[node name="SurveyTarget" type="Marker3D" parent="SubmergedMooring" groups=["watcher_interaction_anchor"]]
+position = Vector3(1, 1.5, -0.8)
