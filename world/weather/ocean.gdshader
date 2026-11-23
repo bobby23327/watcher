@@ -114,7 +114,23 @@ vec3 water_color(vec2 p, float coast, Whitewater whitewater) {
 	return mix(mix(tidal, oil, anomaly), SPILLING_FOAM_TINT, whitewater.surface_foam);
 }
 
-void fragment(){
+vec3 ripple_normal(mat2 wind, vec2 parcel, float gust, float view_range, Whitewater whitewater) {
+	mat2 parcel_to_world = mat2(inverse_surface_map.xy, inverse_surface_map.zw);
+	vec2 slope = swell_gradient + parcel_to_world * (wind * whitewater.bubble_slope) + capillary_slope(parcel, wind, gust, view_range) * (1.0 - 0.24 * whitewater.surface_foam);
+	return normalize(vec3(-slope.x,1.0,-slope.y));
+}
+
+void apply_water_mirror(vec3 sightline, vec3 world_normal, float roughness, float foam,
+		inout vec3 color, out vec3 reflected_light, out vec4 sky_radiance) {
+	vec4 mirror = water_mirror(sightline, world_normal, 0.0, roughness);
+	float reflected = mirror.a * (1.0 - foam);
+	float fresnel = 1.0 - sea_surface_transmission(clamp(dot(world_normal, -sightline), 0.0, 1.0));
+	sky_radiance = vec4(vec3(0.0), reflected);
+	reflected_light = mirror.rgb * (fresnel * reflected);
+	color *= 1.0 - fresnel * reflected;
+}
+
+void fragment() {
 	vec2 p = water_position.xz;
 	float view_range = length(CAMERA_POSITION_WORLD - water_position);
 	vec3 geometric_normal = normalize(vec3(-swell_gradient.x, 1.0, -swell_gradient.y));
@@ -126,21 +142,14 @@ void fragment(){
 	float gust = texture(breakup, axes * vec2(0.014, 0.009) - vec2(wave_clock * 0.011, 0.0)).r;
 	Whitewater whitewater = breaking_water(p, axes, coast, contact);
 	float foam = whitewater.surface_foam;
-	mat2 parcel_to_world = mat2(inverse_surface_map.xy, inverse_surface_map.zw);
-	vec2 slope = swell_gradient + parcel_to_world * (wind * whitewater.bubble_slope) + capillary_slope(parcel, wind, gust, view_range) * (1.0 - 0.24 * foam);
-	vec3 world_normal = normalize(vec3(-slope.x,1.0,-slope.y));
+	vec3 world_normal = ripple_normal(wind, parcel, gust, view_range, whitewater);
 	NORMAL = normalize((VIEW_MATRIX*vec4(world_normal,0.0)).xyz);
 	ALBEDO = water_color(p, coast, whitewater);
 	ROUGHNESS = mix(mix(0.14 + gust * 0.22 + 0.03 * squall,0.065,anomaly),0.62,foam);
 	METALLIC = 0.0;
 	SPECULAR = sqrt(SEA_NORMAL_INCIDENCE_REFLECTANCE / 0.16);
 	vec3 sightline = normalize(water_position - CAMERA_POSITION_WORLD);
-	vec4 mirror = water_mirror(sightline, world_normal, 0.0, ROUGHNESS);
-	float reflected = mirror.a * (1.0 - foam);
-	float fresnel = 1.0 - sea_surface_transmission(clamp(dot(world_normal, -sightline), 0.0, 1.0));
-	RADIANCE = vec4(vec3(0.0), reflected);
-	EMISSION = mirror.rgb * (fresnel * reflected);
-	ALBEDO *= 1.0 - fresnel * reflected;
+	apply_water_mirror(sightline, world_normal, ROUGHNESS, foam, ALBEDO, EMISSION, RADIANCE);
 	EMISSION += sea_subsurface_radiance(geometric_normal, -sightline, crest_height, crest_compression, vec2(whitewater.entrained_air, foam), anomaly);
 	float transmission = exp(-contact.view_depth*(1.8+0.72*squall))*0.36*(1.0-foam);
 	ALPHA = 1.0-transmission;

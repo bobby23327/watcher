@@ -4,7 +4,7 @@ using Godot;
 public partial class PorchPuddle : MeshInstance3D
 {
     private const float CaptureWidthMeters = 2.4f;
-    private const float MaximumViewDistanceMeters = 24.0f;
+    private const float MaximumViewDistanceMeters = 18.0f;
     private const int CapturePixels = 256;
     private ShaderMaterial _surface;
     private PlanarReflection _capture;
