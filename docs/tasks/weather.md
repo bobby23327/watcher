@@ -13,7 +13,7 @@
 
 ## 交接记录
 
-- 环境入口为 `res://world/weather/weather.tscn`。根节点提供 `set_weather(mode)`、`sample_height(world_xz)` 和 `set_sheltered(inside)`。天气枚举依次为蓝调黄昏、暴雨和异常死寂。
+- 环境入口为 `res://world/weather/weather.tscn`。根节点提供 `set_weather(mode)`、`sample_height(world_xz)` 和 `set_sheltered(inside)`。天气枚举依次为常态海风、暴雨和异常死寂。常态海风沿用原先蓝调黄昏的枚举值，当前天色由岛上时钟决定。
 - `ocean.tscn` 可以单独实例化并持续运行。根节点检查器提供风暴、死寂浪高倍率。材质 `swell_spectrum.tres` 包含六个波段，每个四维向量依次为 X、Z 方向波数（弧度/米）、角频率（弧度/秒）和振幅（米）。同一材质可调整水平轨道运动、岸沫宽度和白浪强度。水线位于世界 Y=0，岸涌按当前孤礁轮廓布置。
 - `sky.tscn`、`horizon.tscn`、`rain.tscn`、`inverted_rain.tscn` 可分别调整天光、巨柱/晶墙、暴雨和反重力雨滴。镜面海况按需启用半分辨率反射视口；第 20 渲染层供海水与降水使用。
 - Godot 4.7.2 Mono 无界面导入成功。编辑器报告宿主缺少 .NET 9.0.22 SDK；这些组件均使用 GDScript 和 Godot 着色器。D3D12 Forward+ 在 RTX 4060 上实际渲染三态，确认动态白浪、斜雨、天气过渡和远景实时倒影，运行日志无错误。
@@ -21,6 +21,27 @@
 
 ## 整岛复核
 
+[动态海洋集成](dynamic-ocean.md)使用双级 FFT 生成海面，以局部小波模拟近岸折反射。该记录包含暴雨实录、调节入口和三态验证方法。
+
 在整岛集成提交 `ef2df8f` 上对照浮标、风暴低机位和全景，收窄水线接触白沫，并按视线水深衰减透射。海面写入深度，遮挡后的浪背不再覆盖前浪。岸边飞沫随涌浪拉伸成破碎雾扇；远水与天空共用按方向和天气计算的地平线散射色，保留近海暗部。D3D12 Forward+ 实拍黄昏、暴雨各两处机位，运行日志无错误。
 
 异常态的晶化水墙采用 672 段连续浪阵和 26 层卷曲剖面，另有九处随浪肩伸出的冻结浪唇。断层晶脊和内部矿纹延伸到表面，基部由海平面的薄雾遮隐。在整岛异常态全景和实时倒影中复核遮挡、透光与剪影，D3D12 运行日志无错误。
+
+## 海岛天空
+
+![同一机位与岛时的天空实拍对照，左侧为原画面，右侧为体积云](../media/maritime-sky.jpg)
+
+晴天的积云分布在约 1.15 至 4.25 公里高度，卷云位于约 8 公里高空。低云沿视线累积透光率，并向太阳或月亮方向采样遮蔽。看向外海时，远处云岸逐渐融入海面使用的地平线颜色。暴雨会压低云底，在远海形成雨幡。午夜可以从云隙看到星光。
+
+在 [天空着色器](../../world/weather/sky.gdshader) 中调整云层高度、风向和远雾衰减。云体以四分之一宽高采样，日月轮廓和星点以全分辨率合成。[云纹烘焙工具](../../world/weather/authoring/BakeCloudBillows.cs) 将大小两种尺度的云团合成一份可平铺的单通道体纹理。更改云团形状后，在有图形设备的环境中运行以下命令。
+
+```shell
+dotnet build watcher.csproj
+godot --path . --script res://world/weather/authoring/BakeCloudBillows.cs
+```
+
+可用 `godot --path . --script res://tests/CloudVolume.cs` 复测云层。测试从岸上横移相机 300 米、推进并回退风场时间，再从云顶上方向下观察，以图像读回检查视差、云体运动和遮挡范围。
+
+云团和云缘采用不同风速。云团随海风整体平移，云缘的细节还会向上翻动。暴雨时云底降至约 650 米，移动速度过渡到常态的 2.2 倍。异常静海时降至 0.12 倍。风位移逐帧累积，中途切换海况会从当前云的位置继续运动。形状倾斜和云缘侵蚀的参数见[体积云采样](../../world/weather/cloud_volume.gdshaderinc)，平流倍率见[天气驱动](../../world/weather/Weather.cs)。实现参考了[网易雷火的体积云技术文章](https://leihuo.163.com/institution/news/20230719/38423_1099592.html)。
+
+[观看灯塔上空从海风转为暴雨的 12 秒实录](../media/volumetric-clouds.webp)

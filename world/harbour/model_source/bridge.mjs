@@ -1,9 +1,10 @@
-import {Asset,Y,Z,X,add,blend} from './mesh.mjs';
+import {Asset,Y,Z,add} from './mesh.mjs';
 
 const LENGTH=12,HALF_WIDTH=1.18,PANELS=6;
 export function bridge(){
   const g=new Asset('cantilever');
-  g.group('Anchorage');
+  bridgeBearings(g);
+  g.group('Anchorage-col');
   for(const z of [-1,1]){
     g.block([-0.25,-0.37,z],[1.65,0.80,0.49],'masonry');
     g.block([-0.35,0.06,z],[1.45,0.12,0.44],'beam');
@@ -18,8 +19,25 @@ export function bridge(){
   }
   overhead(g);return g;
 }
+function bridgeBearings(g){
+  g.group('CliffBearings-col');
+  for(const z of [-1,1]){
+    g.block([0.49,-1.56,z],[1.33,2.48,0.62],'masonry');
+    g.block([0.03,-2.54,z],[0.77,0.38,0.76],'masonry');
+    g.block([-0.27,-2.51,z],[0.13,0.34,0.53],'oxide');
+    for(const dz of [-0.17,0.17])
+      g.pipe([-0.35,-2.51,z+dz],[-0.25,-2.51,z+dz],0.058,'hardware',6);
+  }
+  const run=0.94,rise=0.16,slope=Math.atan2(rise,run);
+  const axes=[[Math.cos(slope),Math.sin(slope),0],[-Math.sin(slope),Math.cos(slope),0],Z];
+  g.block([0.17,0.061,0],[Math.hypot(run,rise),0.067,1.75],'beam',axes);
+  for(const x of [-0.18,0.04,0.26,0.48]){
+    const y=0.10+(x-0.17)*rise/run;
+    g.block([x,y,0],[0.027,0.014,1.55],'hardware',axes);
+  }
+}
 function truss(g,z){
-  g.group(z<0?'NorthRivetedTruss':'SouthRivetedTruss');
+  g.group(z<0?'NorthRivetedTruss-col':'SouthRivetedTruss-col');
   const depth=(i)=>-2.65+2.08*i/PANELS;
   g.block([-6,-0.12,z],[12.45,0.25,0.2],'oxide');
   g.beam([0,depth(0),z],[-12,depth(6),z],0.20,0.22,'beam');
@@ -55,7 +73,7 @@ function grating(g){
   }
 }
 function overhead(g){
-  g.group('SheaveGantry');
+  g.group('SheaveGantry-col');
   for(const z of [-0.91,0.91]){
     g.beam([-10.3,0.12,z],[-11.72,3.45,z*0.45],0.14,0.15,'ochre');
     g.beam([-12.04,0.12,z],[-11.72,3.45,z*0.45],0.14,0.15,'beam');
@@ -67,11 +85,12 @@ function overhead(g){
   g.pipe([-12.86,2.39,-0.4],[-12.86,2.39,0.4],0.079,'hardware');
   g.ring([-12.86,2.39,0],Z,0.27,0.055,'brass');
   g.pipe([-12.86,2.39,-0.08],[-12.86,2.39,0.08],0.265,'beam',24);
+  g.group('SoundingLine');
   g.cable([[-10.14,1.32,0],[-12.84,2.68,0],[-13.12,2.41,0],[-13.12,-21,0]],0.028,'tire');
 }
 export function winch(){
   const g=new Asset('hydrophone_winch');
-  g.group('BoltedFeet');g.block([0,0.10,0],[2.32,0.18,1.77],'beam');
+  g.group('BoltedFeet-col');g.block([0,0.10,0],[2.32,0.18,1.77],'beam');
   for(const x of [-0.97,0.97])for(const z of [-0.69,0.69]){
     g.block([x,0.22,z],[0.32,0.16,0.30],'ochre');
     g.pipe([x,0.28,z],[x,0.36,z],0.084,'hardware',6);
@@ -91,6 +110,7 @@ function reel(g){
     g.pipe([0.05,0.92,z-0.035],[0.05,0.92,z+0.035],0.54,'ochre',32);
     g.ring([0.05,0.92,z],Z,0.52,0.034,'oxide');
   }
+  g.group('BrakeWheel-col');
   g.ring([0.05,0.92,0.89],Z,0.32,0.037,'red',28);
   for(let i=0;i<5;i++)g.pipe([0.05,0.92,0.89],[0.05+0.30*Math.cos(i*1.257),0.92+0.30*Math.sin(i*1.257),0.89],0.023,'beam');
 }

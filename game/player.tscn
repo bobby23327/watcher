@@ -1,0 +1,18 @@
+[gd_scene format=3]
+
+[ext_resource type="PackedScene" path="res://game/walker.tscn" id="1"]
+[ext_resource type="Script" path="res://game/PatrolPlayer.cs" id="2"]
+[ext_resource type="PackedScene" path="res://game/footsteps/footsteps.tscn" id="3"]
+
+[node name="Player" instance=ExtResource("1")]
+script = ExtResource("2")
+WalkingSpeed = 2.35
+FastWalkingSpeed = 3.85
+
+[node name="Lens" type="Camera3D" parent="."]
+top_level = true
+fov = 74.0
+near = 0.06
+far = 2400.0
+
+[node name="Footsteps" parent="." instance=ExtResource("3")]

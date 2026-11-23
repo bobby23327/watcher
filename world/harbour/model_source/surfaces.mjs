@@ -18,6 +18,7 @@ export const surfaces = {
   tire:     ['292e2e','363c39','262b2b',0.80,0.08,'plain'],
   rope:     ['97896a','625b45','504d40',0.94,0.02,'wood'],
   timber:   ['817765','4e5046','433f35',0.90,0.03,'wood'],
+  pile:     ['403d34','5f5648','272d2c',0.60,0.02,'pile'],
   crate:    ['a19069','79765d','685943',0.85,0.02,'wood'],
   masonry:  ['72756e','585d56','4c554e',0.89,0.05,'stone'],
   kelp:     ['515f42','6e7650','39453b',0.58,0.13,'plain'],
@@ -57,6 +58,7 @@ function pigmentAt(x,y,palette,kind) {
   let color=mix(mix(palette[0],palette[1],flake),palette[2],pit);
   let wear=0.93+grain*0.08+coarse*0.06;
   if(kind==='wood') wear *= 0.74+0.28*noise(u,v,5,104,7)+0.14*noise(u,v,2,24,13);
+  if(kind==='pile') wear *= 0.61+0.46*noise(u,v,128,6,7)+0.12*noise(u,v,37,3,13);
   if(kind==='stone') wear *= 0.78+0.28*chips+0.18*grain;
   if(kind==='iron'||kind==='paint') wear*=0.88+runs*0.18;
   return color.map(c=>Math.min(255,Math.round(c*wear)));

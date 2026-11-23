@@ -1,6 +1,6 @@
 [gd_scene format=3]
 
-[ext_resource type="Script" path="res://world/quarters/quarters.gd" id="controls"]
+[ext_resource type="Script" path="res://world/quarters/Quarters.cs" id="controls"]
 
 [ext_resource type="PackedScene" path="res://world/quarters/models/DeckFinishes.glb" id="m1"]
 [ext_resource type="PackedScene" path="res://world/quarters/models/TowerDecks.glb" id="m2"]
@@ -9,9 +9,9 @@
 [ext_resource type="PackedScene" path="res://world/quarters/watch_room.tscn" id="m5"]
 [ext_resource type="PackedScene" path="res://world/quarters/lantern_controls.tscn" id="m6"]
 
-[node name="TowerQuarters" type="Node3D" node_paths=PackedStringArray("coffee_surface")]
+[node name="TowerQuarters" type="Node3D" node_paths=PackedStringArray("CoffeeSurface")]
 script = ExtResource("controls")
-coffee_surface = NodePath("WatchRoom/ObservationDesk/Coffee/LiquidSurface")
+CoffeeSurface = NodePath("WatchRoom/ObservationDesk/Coffee/LiquidSurface")
 
 [node name="DeckFinishes" parent="." instance=ExtResource("m1")]
 

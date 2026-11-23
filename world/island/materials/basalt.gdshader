@@ -1,5 +1,6 @@
 shader_type spatial;
 render_mode diffuse_burley, specular_schlick_ggx;
+#include "res://world/materials/impasto.gdshaderinc"
 
 instance uniform float anomaly : hint_range(0.0, 1.0) = 0.0;
 varying vec3 point;
@@ -22,11 +23,20 @@ float field(vec3 p) {
 }
 
 void vertex() {
+	paint_position = (MODEL_MATRIX * vec4(VERTEX,1.0)).xyz / BRUSH_TILE_METRES;
+	paint_face = normalize(MODEL_NORMAL_MATRIX * NORMAL);
 	point = VERTEX;
 	face = NORMAL;
 }
 
+vec3 basalt_pigment(float dry, float wetness, float body, float wash) {
+	vec3 wet = vec3(0.006,0.012,0.017);
+	vec3 stone = vec3(0.071,0.091,0.104);
+	return mix(wet,stone,dry*(1.0-wetness)) * (0.65+body*0.47+wash*0.19);
+}
+
 void fragment() {
+	PaintSample paint = oil_paint();
 	float body = field(point * vec3(0.46, 0.39, 0.46));
 	float wash = field(point * vec3(1.68, 0.19, 1.68));
 	float crystals = field(point * 8.4);
@@ -35,18 +45,21 @@ void fragment() {
 	float dry = smoothstep(6.5, 17.8, point.y + (body - 0.5) * 7.0 + (wash - 0.5) * 3.0);
 	float tide = smoothstep(3.0, 9.5, point.y + (wash - 0.5) * 3.8);
 	float up = smoothstep(0.63, 0.91, face.y);
-	vec3 wet = vec3(0.0027, 0.007, 0.009);
-	vec3 stone = vec3(0.083, 0.104, 0.114);
-	vec3 rock = mix(wet, stone, dry * dry) * (0.63 + body * 0.49 + wash * 0.25);
+	float wetness = smoothstep(0.37,0.57,wash + (0.48-paint.ridge)*0.53 - dry*0.16);
+	vec3 rock = basalt_pigment(dry,wetness,body,wash);
 	rock *= (0.80 + COLOR.r * 0.28) * (0.83 + crystals * 0.29) * (1.0 - 0.20 * seams * (1.0 - up));
 	rock *= 0.69 + 0.31 * tide;
 	float lichen = smoothstep(0.54, 0.79, body * 0.55 + wash * 0.45) * dry * up;
 	rock = mix(rock, vec3(0.167, 0.170, 0.101), lichen * 0.72);
 	float salt = smoothstep(0.66, 0.79, wash * 0.54 + crystals * 0.46) * dry;
-	rock += vec3(0.061, 0.068, 0.064) * salt;
+	rock = mix(rock,vec3(0.38,0.44,0.45),salt*paint.ridge*0.62);
 	float film = (0.4 + 0.6 * sin(wash * 10.0 + dot(NORMAL, VIEW) * 4.0)) * anomaly;
-	ALBEDO = rock + film * vec3(0.029, 0.006, 0.076);
-	METALLIC = 0.12 + (1.0 - dry) * 0.48 + anomaly * 0.20;
-	ROUGHNESS = clamp(0.125 + 0.56 * dry + 0.085 * crystals - 0.13 * anomaly, 0.1, 0.9);
-	SPECULAR = mix(0.28, 0.49, dry);
+	NORMAL = bristle_normal(NORMAL, VIEW_MATRIX, paint, mix(1.15, 0.29, wetness * (1.0 - salt)));
+	ALBEDO = broken_color(rock,paint.pigment) + film * vec3(0.029, 0.006, 0.076);
+	METALLIC = 0.03 + anomaly*0.17;
+	ROUGHNESS = mix(mix(0.59,0.85,max(salt,paint.ridge)),mix(0.06,0.12,paint.ridge),wetness*(1.0-salt));
+	SPECULAR = mix(0.36,0.57,wetness);
+	BACKLIGHT = vec3(0.025,0.011,0.006) * paint.ridge * dry;
+	RIM = 0.10 * dry;
+	RIM_TINT = 0.35;
 }

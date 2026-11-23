@@ -13,12 +13,12 @@
 
 - `ColumnarBasalt`、`FescueLichenAndSalt` 与 `LighthouseApron` 是可独立选择的网格。岛体使用不规则截面、分段断口和偏斜柱轴。高度控制湿润玄武岩与盐蚀岩面的过渡。根节点的 `set_weather(mode)` 能开启异常态的油膜色。
 - 五个巡检方向各有一个可独立复用的 [路线场景](../../world/island/routes/)。每条路线分设石阶、锻铁栏柱与链环、电缆以及坡面碰撞。五束线路共 17 根电缆。每个 `.tres` 线路配置都支持在 Inspector 修改测点、栏杆侧别、电缆数和石料种子。
-- [site_layout.gd](../../world/island/authoring/site_layout.gd) 配置基坪、柱簇包络和步道宽度。标高为灯塔 22 米、北侧 18 米、西侧 15 米、东侧 19 米、机房 13 米、码头 2 米。坡道中心线、石阶、缆线与地形开槽共用线路资源。
+- [SiteLayout.cs](../../world/island/authoring/SiteLayout.cs) 配置基坪、柱簇包络和步道宽度。标高为灯塔 22 米、北侧 18 米、西侧 15 米、东侧 19 米、机房 13 米、码头 2 米。坡道中心线、石阶、缆线与地形开槽共用线路资源。
 - [materials](../../world/island/materials/) 包含可独立替换的岩面、石阶、金属与植被材质。
 - 在仓库根目录执行以下命令可从配置重新烘焙。游戏和编辑器直接读取压缩的原生网格与碰撞，场景实例化时无须重新生成。
 
 ```shell
-godot --headless --path . --script res://world/island/authoring/bake_island.gd
+godot --headless --path . --script res://world/island/authoring/BakeIsland.cs
 ```
 
 ## 风载细节

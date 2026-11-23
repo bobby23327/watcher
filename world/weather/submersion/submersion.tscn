@@ -1,0 +1,9 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://world/weather/submersion/CoastalSubmersion.cs" id="1"]
+[ext_resource type="Resource" path="res://world/weather/submersion/continental_shelf.tres" id="2"]
+
+[node name="Submersion" type="Node3D"]
+process_priority = 100
+script = ExtResource("1")
+Optics = ExtResource("2")

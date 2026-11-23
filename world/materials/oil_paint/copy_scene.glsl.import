@@ -1,0 +1,14 @@
+[remap]
+
+importer="glsl"
+type="RDShaderFile"
+uid="uid://u8tt52k1f1u7"
+path="res://.godot/imported/copy_scene.glsl-778274ca870feb06b4fb6eeb8a7b0863.res"
+
+[deps]
+
+source_file="res://world/materials/oil_paint/copy_scene.glsl"
+dest_files=["res://.godot/imported/copy_scene.glsl-778274ca870feb06b4fb6eeb8a7b0863.res"]
+
+[params]
+

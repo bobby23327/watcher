@@ -1,0 +1,31 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://world/lighting/reflections/PorchPuddle.cs" id="pool"]
+[ext_resource type="Script" path="res://world/weather/PlanarReflection.cs" id="mirror"]
+[ext_resource type="Shader" path="res://world/lighting/reflections/porch_puddle.gdshader" id="wet"]
+
+[sub_resource type="ShaderMaterial" id="Surface"]
+resource_local_to_scene = true
+shader = ExtResource("wet")
+
+[sub_resource type="PlaneMesh" id="Basin"]
+size = Vector2(1.37, 1.62)
+
+[node name="PorchPuddle" type="MeshInstance3D"]
+position = Vector3(0.72, 0.004, 6.64)
+rotation = Vector3(0, 0.41, 0)
+layers = 524288
+cast_shadow = 0
+gi_mode = 0
+mesh = SubResource("Basin")
+material_override = SubResource("Surface")
+script = ExtResource("pool")
+
+[node name="PlanarReflection" type="SubViewport" parent="."]
+size = Vector2i(2, 2)
+positional_shadow_atlas_size = 512
+render_target_update_mode = 0
+script = ExtResource("mirror")
+
+[node name="MirrorCamera" type="Camera3D" parent="PlanarReflection"]
+cull_mask = 524287

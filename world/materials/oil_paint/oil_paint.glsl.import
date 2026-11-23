@@ -1,0 +1,14 @@
+[remap]
+
+importer="glsl"
+type="RDShaderFile"
+uid="uid://c2jfyv1sn7b2"
+path="res://.godot/imported/oil_paint.glsl-0e5847bf975f3fc0a34bbd92e722d3fd.res"
+
+[deps]
+
+source_file="res://world/materials/oil_paint/oil_paint.glsl"
+dest_files=["res://.godot/imported/oil_paint.glsl-0e5847bf975f3fc0a34bbd92e722d3fd.res"]
+
+[params]
+

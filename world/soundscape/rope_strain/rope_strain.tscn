@@ -1,0 +1,32 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://world/soundscape/rope_strain/RopeStrain.cs" id="Strain"]
+[ext_resource type="Script" path="res://world/soundscape/rope_strain/StrainVoice.cs" id="Voice"]
+[ext_resource type="AudioStream" path="res://world/soundscape/rope_strain/plank_flex.wav" id="Plank"]
+[ext_resource type="AudioStream" path="res://world/soundscape/rope_strain/board_joint.wav" id="Joint"]
+[ext_resource type="AudioStream" path="res://world/soundscape/rope_strain/hemp_draw.wav" id="Draw"]
+[ext_resource type="AudioStream" path="res://world/soundscape/rope_strain/lashing_slip.wav" id="Slip"]
+
+[node name="RopeStrain" type="Node3D"]
+script = ExtResource("Strain")
+
+[node name="LoadSampler" type="Timer" parent="."]
+wait_time = 0.12
+process_callback = 0
+
+[node name="Timber" type="AudioStreamPlayer3D" parent="."]
+volume_db = -6.5
+unit_size = 2.6
+max_distance = 21.0
+script = ExtResource("Voice")
+Variations = Array[AudioStream]([ExtResource("Plank"), ExtResource("Joint")])
+
+[node name="Hemp" type="AudioStreamPlayer3D" parent="."]
+volume_db = -9.5
+unit_size = 2.2
+max_distance = 18.0
+script = ExtResource("Voice")
+PitchSpread = 0.16
+Variations = Array[AudioStream]([ExtResource("Draw"), ExtResource("Slip")])
+
+[connection signal="timeout" from="LoadSampler" to="." method="SampleLoad"]
