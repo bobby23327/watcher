@@ -1,0 +1,6 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://world/lighting/lantern_flow/LanternFogFlow.cs" id="transport"]
+
+[node name="LanternFlow" type="Node"]
+script = ExtResource("transport")
