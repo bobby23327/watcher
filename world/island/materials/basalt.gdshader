@@ -54,7 +54,7 @@ void fragment() {
 	float salt = smoothstep(0.66, 0.79, wash * 0.54 + crystals * 0.46) * dry;
 	rock = mix(rock,vec3(0.38,0.44,0.45),salt*paint.ridge*0.62);
 	float film = (0.4 + 0.6 * sin(wash * 10.0 + dot(NORMAL, VIEW) * 4.0)) * anomaly;
-	NORMAL = bristle_normal(NORMAL,VIEW_MATRIX,paint,1.15);
+	NORMAL = bristle_normal(NORMAL, VIEW_MATRIX, paint, mix(1.15, 0.29, wetness * (1.0 - salt)));
 	ALBEDO = broken_color(rock,paint.pigment) + film * vec3(0.029, 0.006, 0.076);
 	METALLIC = 0.03 + anomaly*0.17;
 	ROUGHNESS = mix(mix(0.59,0.85,max(salt,paint.ridge)),mix(0.06,0.12,paint.ridge),wetness*(1.0-salt));

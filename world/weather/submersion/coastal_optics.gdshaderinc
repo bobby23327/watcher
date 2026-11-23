@@ -1,8 +1,5 @@
-uniform vec3 submerged_scatter = vec3(0.055,0.113,0.118);
-uniform float submerged_extinction = 0.052;
-
-void shade_submerged_surface(vec3 normal,vec3 ray,vec2 point,float clock,float storm,float range_m,
-		inout vec3 albedo,inout vec3 emission,inout vec4 radiance,inout vec4 fog,inout float opacity) {
+void shade_submerged_surface(vec3 normal,vec3 ray,vec2 point,float clock,float storm,
+		inout vec3 albedo,inout vec3 emission,inout vec4 radiance,inout float opacity) {
 	// The critical angle of a water–air interface confines the bright sky to Snell's window.
 	float incidence = max(0.0,dot(normal,ray));
 	float sky_window = smoothstep(0.61,0.83,incidence);
@@ -14,6 +11,5 @@ void shade_submerged_surface(vec3 normal,vec3 ray,vec2 point,float clock,float s
 	albedo = mix(reflected_water,transmitted_sky,sky_window)*(0.76+0.32*ridges);
 	emission = vec3(0.002,0.007,0.008)*(0.42+sky_window);
 	radiance = vec4(vec3(0.003,0.016,0.022),1.0);
-	fog = vec4(submerged_scatter,1.0-exp(-range_m*submerged_extinction));
 	opacity = 1.0;
 }

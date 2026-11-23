@@ -8,9 +8,7 @@ render_mode cull_disabled, depth_draw_always, diffuse_burley, specular_schlick_g
 #include "res://world/weather/contact_foam.gdshaderinc"
 #include "res://world/weather/sea_scattering.gdshaderinc"
 
-uniform sampler2D mirror_view : filter_linear;
-uniform mat4 mirror_projection;
-uniform float mirror_visibility = 0.0;
+#include "res://world/lighting/reflections/planar_water.gdshaderinc"
 uniform sampler2D breakup : repeat_enable, filter_linear_mipmap;
 uniform sampler2D wind_sea_detail : repeat_enable, filter_linear_mipmap_anisotropic;
 uniform float whitecap_strength : hint_range(0.0,2.0) = 1.0;
@@ -74,7 +72,7 @@ vec2 capillary_slope(vec2 parcel, mat2 wind, float gust, float distance_m) {
 	float medium = 1.0 - smoothstep(70.0, 290.0, distance_m);
 	vec2 slope = wind * chop * medium + crosswind * ripples * (0.47 * fine);
 	mat2 to_world = mat2(inverse_surface_map.xy, inverse_surface_map.zw);
-	return to_world * slope * mix(0.83, 1.24, squall) * mix(0.62, 1.23, gust) * (1.0 - anomaly);
+	return to_world * slope * mix(0.83, 1.24, squall) * mix(0.62, 1.23, gust) * mix(1.0, 0.014, anomaly);
 }
 
 vec2 bubble_relief(vec2 uv, float center) {
@@ -116,19 +114,6 @@ vec3 water_color(vec2 p, float coast, Whitewater whitewater) {
 	return mix(mix(tidal, oil, anomaly), SPILLING_FOAM_TINT, whitewater.surface_foam);
 }
 
-void apply_planar_mirror(vec3 surface_position,inout vec3 radiance,inout vec3 color,inout float specular,inout float metallic) {
-	if (mirror_visibility > 0.001) {
-		vec4 projected = mirror_projection * vec4(surface_position,1.0);
-		vec2 mirror_uv = projected.xy/projected.w*vec2(0.5,-0.5)+vec2(0.5);
-		float edge = min(min(mirror_uv.x,1.0-mirror_uv.x),min(mirror_uv.y,1.0-mirror_uv.y));
-		float reflected = step(-0.0001,edge)*mirror_visibility;
-		radiance = texture(mirror_view,clamp(mirror_uv,vec2(0.0),vec2(1.0))).rgb*reflected*vec3(0.080,0.106,0.132);
-		color *= 1.0-0.93*reflected;
-		specular *= 1.0-0.94*reflected;
-		metallic *= 1.0-reflected;
-	}
-}
-
 void fragment(){
 	vec2 p = water_position.xz;
 	float view_range = length(CAMERA_POSITION_WORLD - water_position);
@@ -147,14 +132,20 @@ void fragment(){
 	NORMAL = normalize((VIEW_MATRIX*vec4(world_normal,0.0)).xyz);
 	ALBEDO = water_color(p, coast, whitewater);
 	ROUGHNESS = mix(mix(0.14 + gust * 0.22 + 0.03 * squall,0.065,anomaly),0.62,foam);
-	METALLIC = mix(0.025+anomaly*0.16,0.0,foam);
-	SPECULAR = 0.44;
-	apply_planar_mirror(water_position,EMISSION,ALBEDO,SPECULAR,METALLIC);
+	METALLIC = 0.0;
+	SPECULAR = sqrt(SEA_NORMAL_INCIDENCE_REFLECTANCE / 0.16);
 	vec3 sightline = normalize(water_position - CAMERA_POSITION_WORLD);
+	vec4 mirror = water_mirror(sightline, world_normal, 0.0, ROUGHNESS);
+	float reflected = mirror.a * (1.0 - foam);
+	float fresnel = 1.0 - sea_surface_transmission(clamp(dot(world_normal, -sightline), 0.0, 1.0));
+	RADIANCE = vec4(vec3(0.0), reflected);
+	EMISSION = mirror.rgb * (fresnel * reflected);
+	ALBEDO *= 1.0 - fresnel * reflected;
 	EMISSION += sea_subsurface_radiance(geometric_normal, -sightline, crest_height, crest_compression, vec2(whitewater.entrained_air, foam), anomaly);
 	float transmission = exp(-contact.view_depth*(1.8+0.72*squall))*0.36*(1.0-foam);
 	ALPHA = 1.0-transmission;
-	float sea_mist = 1.0-exp(-max(view_range-42.0,0.0)*mix(0.0032,0.008,squall));
-	FOG = vec4(horizon_light(sightline,squall,anomaly),sea_mist*0.97);
-	if (!FRONT_FACING) shade_submerged_surface(world_normal,sightline,p,wave_clock,squall,view_range,ALBEDO,EMISSION,RADIANCE,FOG,ALPHA);
+	float distant_water = 0.22 * smoothstep(300.0, 1100.0, view_range);
+	ALBEDO *= 1.0 - distant_water;
+	EMISSION = mix(EMISSION, horizon_light(sightline, squall, anomaly), distant_water);
+	if (!FRONT_FACING) shade_submerged_surface(world_normal, sightline, p, wave_clock, squall, ALBEDO, EMISSION, RADIANCE, ALPHA);
 }

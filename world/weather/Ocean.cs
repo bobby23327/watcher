@@ -25,6 +25,7 @@ public partial class Ocean : MeshInstance3D
     public float DeadCalmWaveScale { get; set; } = 0.009f;
     private ShaderMaterial _water;
     private Surf _surf;
+    private PlanarReflection _mirror;
     private WaveParticles _localWaves;
     private FftSea _oceanFft;
     private float _choppiness = 0.0f;
@@ -37,6 +38,7 @@ public partial class Ocean : MeshInstance3D
     {
         _water = (ShaderMaterial)MaterialOverride;
         _surf = GetNode<Surf>("Surf");
+        _mirror = GetNode<PlanarReflection>("PlanarReflection");
         _localWaves = GetNode<WaveParticles>("WaveParticles");
         _oceanFft = GetNode<FftSea>("FFTSea");
         Vector2 wind = (Vector2)_water.GetShaderParameter("ocean_wind");
@@ -73,8 +75,23 @@ public partial class Ocean : MeshInstance3D
         _surf.UpdateSeaState(_waveClock, _waveScale, _weatherBlend);
         GetNode<FoamTransport>("FoamTransport").UpdateTransport(delta, _waveClock, _weatherBlend, _water);
         var observer = GetViewport().GetCamera3D();
-        GetNode<PlanarReflection>("PlanarReflection").UpdateFrom(observer, _water, _weatherBlend.Y);
+        UpdateReflection(observer);
         GetNode<Spindrift>("Spindrift").UpdateFrom(observer, _water, _sheltered);
+    }
+
+    private void UpdateReflection(Camera3D observer)
+    {
+        const float WaveCrossingBandMeters = 2.0f;
+        if (_weatherBlend.Y > 0.0f && GodotObject.IsInstanceValid(observer))
+        {
+            var eye = observer.GetCameraTransform().Origin;
+            if (Mathf.Abs(eye.Y) < WaveCrossingBandMeters && eye.Y <= SampleHeight(new Vector2(eye.X, eye.Z)))
+            {
+                _mirror.Disable(_water);
+                return;
+            }
+        }
+        _mirror.UpdateFrom(observer, _water, _weatherBlend.Y);
     }
 
     public void SetSheltered(bool inside)

@@ -13,8 +13,6 @@ public partial class CoastalSubmersion : Node3D
     public const float WeatherResponseSeconds = 1.6f;
     [Export]
     public CoastalWaterOptics Optics { get; set; }
-    [Export]
-    public NodePath SeaMeshPath { get; set; } = new NodePath("../Weather/Sea");
     [Export(PropertyHint.Range, "0.01,0.3,0.01,suffix:m")]
     public float WaterlineHysteresis { get; set; } = 0.06f;
     [Export]
@@ -33,14 +31,10 @@ public partial class CoastalSubmersion : Node3D
         get => _depth;
     }
     private WatchStation _station;
-    private MeshInstance3D _seaMesh;
     private float _depth = 0.0f;
     private Camera3D _camera;
     private Godot.Environment _originalEnvironment;
     private Godot.Environment _waterEnvironment;
-    private ShaderMaterial _surface;
-    private Variant _priorScatter;
-    private Variant _priorExtinction;
     private bool _originalAirborneVisibility = false;
     private Godot.Collections.Array<GeometryInstance3D> _precipitation = new();
     private List<uint> _originalLayers = new();
@@ -49,13 +43,10 @@ public partial class CoastalSubmersion : Node3D
     public override void _Ready()
     {
         _station = (WatchStation)GetParent();
-        _seaMesh = (MeshInstance3D)GetNode(SeaMeshPath);
         if (_station == null)
             throw new InvalidOperationException("Submersion must be a direct child of WatchStation.");
         if (Optics == null)
             throw new InvalidOperationException("Submersion requires a CoastalWaterOptics resource.");
-        if (!(_seaMesh.MaterialOverride is ShaderMaterial))
-            throw new InvalidOperationException("Submersion needs a sea surface ShaderMaterial.");
         foreach (var path in AtmosphericGeometry)
         {
             var geometry = (GeometryInstance3D)GetNode(path);
@@ -108,11 +99,8 @@ public partial class CoastalSubmersion : Node3D
         _camera = observer;
         _originalEnvironment = _camera.Environment;
         _waterEnvironment = Optics.MakeCameraEnvironment(Atmosphere());
-        _surface = (ShaderMaterial)_seaMesh.MaterialOverride;
-        _priorScatter = _surface.GetShaderParameter("submerged_scatter");
-        _priorExtinction = _surface.GetShaderParameter("submerged_extinction");
         _weatherMix = WeatherTarget();
-        SetOptics();
+        Optics.Apply(_waterEnvironment, Atmosphere(), _depth, _weatherMix);
         _camera.Environment = _waterEnvironment;
         // Precipitation shares the sea's reflection layer. Only the submerged observer filters it.
         _originalAirborneVisibility = _camera.GetCullMaskValue(AirborneLayer);
@@ -144,9 +132,6 @@ public partial class CoastalSubmersion : Node3D
                 geometry.Layers = (uint)_originalLayers[index];
             }
         }
-        _surface.SetShaderParameter("submerged_scatter", _priorScatter);
-        _surface.SetShaderParameter("submerged_extinction", _priorExtinction);
-        _surface = null;
         _camera = null;
         _originalEnvironment = null;
         _waterEnvironment = null;
@@ -172,14 +157,6 @@ public partial class CoastalSubmersion : Node3D
     private void UpdateEnvironment(float delta)
     {
         _weatherMix = _weatherMix.Lerp(WeatherTarget(), 1.0f - Mathf.Exp(-delta / WeatherResponseSeconds));
-        SetOptics();
-    }
-
-    private void SetOptics()
-    {
         Optics.Apply(_waterEnvironment, Atmosphere(), _depth, _weatherMix);
-        var tint = _waterEnvironment.FogLightColor.SrgbToLinear() * _waterEnvironment.FogLightEnergy;
-        _surface.SetShaderParameter("submerged_scatter", new Vector3(tint.R, tint.G, tint.B));
-        _surface.SetShaderParameter("submerged_extinction", _waterEnvironment.FogDensity);
     }
 }

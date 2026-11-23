@@ -1,52 +1,105 @@
 using Godot;
+using System;
 
 [Tool]
 public partial class PlanarReflection : SubViewport
 {
-    public const float MinimumReflection = 0.02f;
-    public const float ReflectionScale = 0.5f;
+    private const float MinimumReflection = 0.02f;
+    private const float SeaCaptureScale = 0.5f;
+    private const float MinimumEyeHeight = 0.05f;
+    private const float SeaCaptureDepthPerEyeHeight = 26.0f;
+    private const float MinimumSeaCaptureMeters = 72.0f;
+    private const float ForwardCaptureOffset = 0.36f;
+    private const float OverheadCaptureDepthPerEyeHeight = 4.0f;
+    private const float OverheadTiltStart = 0.15f;
+    private const float HorizonTiltEnd = 0.85f;
+    private const uint ReflectingSurfaces = 1u << 19;
     private Camera3D _mirror;
 
     public override void _Ready()
     {
         _mirror = GetNode<Camera3D>("MirrorCamera");
+        UseHdr2D = true;
+        DebugDraw = DebugDrawEnum.InternalBuffer;
+        _mirror.KeepAspect = Camera3D.KeepAspectEnum.Height;
     }
 
     public void UpdateFrom(Camera3D observer, ShaderMaterial surface, float amount)
     {
-        var active = GodotObject.IsInstanceValid(observer) && amount > MinimumReflection;
-        if (!active || observer.GlobalPosition.Y < 0.05f)
+        if (!CanCapture(observer, amount, 0.0f))
         {
-            RenderTargetUpdateMode = SubViewport.UpdateMode.Disabled;
-            surface.SetShaderParameter("mirror_visibility", 0.0f);
+            Disable(surface);
             return;
         }
-        var target = GetParent().GetViewport();
-        Size = ((Vector2I)(target.GetVisibleRect().Size * ReflectionScale).Ceil()).Max(new Vector2I(2, 2));
-        if (World3D != target.FindWorld3D())
+        var eye = observer.GetCameraTransform().Origin;
+        var horizonWeight = Mathf.SmoothStep(OverheadTiltStart, HorizonTiltEnd, 1.0f - observer.GlobalBasis.Z.Y);
+        var depth = Mathf.Lerp(eye.Y * OverheadCaptureDepthPerEyeHeight, Mathf.Max(MinimumSeaCaptureMeters, eye.Y * SeaCaptureDepthPerEyeHeight), horizonWeight);
+        var heading = SeaHeading(observer);
+        var center = new Vector3(eye.X, 0, eye.Z) + heading * (depth * ForwardCaptureOffset * horizonWeight);
+        var target = (Vector2I)((Vector2)observer.GetViewport().GetTexture().GetSize() * SeaCaptureScale).Ceil();
+        Draw(observer, surface, amount, center, heading, depth, target);
+    }
+
+    public void UpdatePool(Camera3D observer, ShaderMaterial surface, Vector3 center, float width, int pixels)
+    {
+        if (!CanCapture(observer, 1.0f, center.Y))
         {
-            World3D = target.FindWorld3D();
+            Disable(surface);
+            return;
         }
-        UpdateCamera(observer);
-        RenderTargetUpdateMode = SubViewport.UpdateMode.Always;
-        var clipFromWorld = _mirror.GetCameraProjection() * new Projection(_mirror.GlobalTransform.AffineInverse());
+        Draw(observer, surface, 1.0f, center, Vector3.Forward, width, new Vector2I(pixels, pixels));
+    }
+
+    public void Disable(ShaderMaterial surface)
+    {
+        if (RenderTargetUpdateMode != UpdateMode.Disabled)
+        {
+            RenderTargetUpdateMode = UpdateMode.Disabled;
+            surface.SetShaderParameter("mirror_visibility", 0.0f);
+        }
+    }
+
+    private static bool CanCapture(Camera3D observer, float amount, float planeHeight)
+    {
+        return amount > MinimumReflection && GodotObject.IsInstanceValid(observer)
+            && observer.Projection != Camera3D.ProjectionType.Orthogonal
+            && observer.GetCameraTransform().Origin.Y > planeHeight + MinimumEyeHeight;
+    }
+
+    private static Vector3 SeaHeading(Camera3D observer)
+    {
+        var forward = (-observer.GlobalBasis.Z).Slide(Vector3.Up);
+        return forward.LengthSquared() > Mathf.Epsilon ? forward.Normalized() : Vector3.Forward;
+    }
+
+    private void Draw(Camera3D observer, ShaderMaterial surface, float amount, Vector3 center,
+        Vector3 heading, float depth, Vector2I target)
+    {
+        if (!(float.IsFinite(depth) && depth > 0)) throw new ArgumentOutOfRangeException(nameof(depth));
+        if (target.X < 1 || target.Y < 1) throw new ArgumentOutOfRangeException(nameof(target));
+        Size = target.Max(Vector2I.One * 2);
+        var world = observer.GetWorld3D();
+        if (World3D != world)
+            World3D = world;
+        _mirror.Environment = observer.Environment;
+        _mirror.CullMask = observer.CullMask & ~ReflectingSurfaces;
+        SetAperture(observer, center, heading, depth);
+        RenderTargetUpdateMode = UpdateMode.Always;
+        var projection = _mirror.GetCameraProjection() * new Projection(_mirror.GetCameraTransform().AffineInverse());
         surface.SetShaderParameter("mirror_view", GetTexture());
-        surface.SetShaderParameter("mirror_projection", clipFromWorld);
+        surface.SetShaderParameter("mirror_projection", projection);
+        surface.SetShaderParameter("mirror_eye", _mirror.GlobalPosition);
         surface.SetShaderParameter("mirror_visibility", amount);
     }
 
-    private void UpdateCamera(Camera3D observer)
+    private void SetAperture(Camera3D observer, Vector3 center, Vector3 heading, float depth)
     {
-        var origin = observer.GlobalPosition;
-        origin.Y = -origin.Y;
-        var forward = -observer.GlobalBasis.Z;
-        var up = observer.GlobalBasis.Y;
-        forward.Y = -forward.Y;
-        up.Y = -up.Y;
-        _mirror.Fov = observer.Fov;
-        _mirror.Near = observer.Near;
-        _mirror.Far = observer.Far;
-        _mirror.KeepAspect = observer.KeepAspect;
-        _mirror.LookAtFromPosition(origin, origin + forward, up);
+        var eye = observer.GetCameraTransform().Origin;
+        var height = eye.Y - center.Y;
+        eye.Y = center.Y - height;
+        // A near plane exactly on the water rejects submerged terrain even when the virtual eye is buried below it.
+        _mirror.LookAtFromPosition(eye, eye + Vector3.Up, heading);
+        var localCenter = _mirror.ToLocal(center);
+        _mirror.SetFrustum(depth, new Vector2(localCenter.X, localCenter.Y), height, observer.Far + height);
     }
 }

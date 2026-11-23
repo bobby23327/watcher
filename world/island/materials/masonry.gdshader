@@ -13,7 +13,7 @@ void fragment() {
 	float mineral = paint.ridge;
 	float variation = sin(point.x * 2.5 + sin(point.z * 1.7)) * sin(point.z * 1.2 + point.y * 0.47);
 	float puddle = smoothstep(0.4, 0.72, variation) * smoothstep(0.73, 0.98, upward);
-	NORMAL = bristle_normal(NORMAL,VIEW_MATRIX,paint,0.8);
+	NORMAL = bristle_normal(NORMAL, VIEW_MATRIX, paint, mix(0.8, 0.08, puddle));
 	ALBEDO = broken_color(COLOR.rgb,paint.pigment) * (0.71 + 0.14 * mineral + 0.07 * variation) * (1.0 - puddle * 0.64);
 	ROUGHNESS = mix(0.60 + mineral * 0.18, 0.095, puddle);
 	SPECULAR = 0.62;
