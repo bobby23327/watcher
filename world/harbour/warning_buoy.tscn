@@ -1,0 +1,47 @@
+[gd_scene format=3]
+
+[ext_resource type="PackedScene" path="res://world/harbour/models/warning_buoy.gltf" id="1"]
+[ext_resource type="Script" path="res://world/harbour/buoy.gd" id="2"]
+[ext_resource type="Shader" path="res://world/harbour/halo.gdshader" id="3"]
+
+[sub_resource type="StandardMaterial3D" id="SignalGlass"]
+albedo_color = Color(0.88, 0.05, 0.03, 1)
+emission_enabled = true
+emission = Color(1, 0.028, 0.014, 1)
+emission_energy_multiplier = 3.4
+
+[sub_resource type="CylinderMesh" id="FresnelLens"]
+material = SubResource("SignalGlass")
+top_radius = 0.16
+bottom_radius = 0.19
+height = 0.33
+radial_segments = 16
+rings = 1
+
+[sub_resource type="ShaderMaterial" id="Glow"]
+shader = ExtResource("3")
+shader_parameter/halo_color = Color(1, 0.085, 0.02, 0.77)
+
+[sub_resource type="QuadMesh" id="GlowPanel"]
+material = SubResource("Glow")
+size = Vector2(3.7, 3.7)
+
+[node name="WarningBuoy" type="Node3D"]
+script = ExtResource("2")
+
+[node name="FloatingHull" type="Node3D" parent="."]
+
+[node name="Hull" parent="FloatingHull" instance=ExtResource("1")]
+
+[node name="FlashingBeacon" type="Node3D" parent="FloatingHull"]
+position = Vector3(0, 3.04, 0)
+
+[node name="FresnelLens" type="MeshInstance3D" parent="FloatingHull/FlashingBeacon"]
+mesh = SubResource("FresnelLens")
+
+[node name="SeaMistHalo" type="MeshInstance3D" parent="FloatingHull/FlashingBeacon"]
+cast_shadow = 0
+mesh = SubResource("GlowPanel")
+
+[node name="BellAnchor" type="Marker3D" parent="FloatingHull"]
+position = Vector3(0, 1.6, 0)
