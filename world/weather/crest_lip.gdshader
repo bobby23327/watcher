@@ -12,6 +12,8 @@ uniform vec3 sea_sky_fill = vec3(0.31, 0.39, 0.43);
 const float ROOT_SUBMERGENCE = 0.15;
 const float NOSE_FORWARD_REACH = 0.75;
 const float CROWN_HEIGHT = 0.45;
+const float MAX_FREEBOARD_RATIO = 0.29;
+const vec2 ATTACHMENT_BLEND_M = vec2(0.025, 0.20);
 const vec2 EYE_CROSSING_FADE_M = vec2(1.4, 4.8);
 varying vec2 parcel_axes;
 varying float crown;
@@ -48,12 +50,35 @@ vec3 curl_normal(CrestVertex strip, vec2 slope, float strength) {
 	return normalize(cross(along, vec3(travel * strip.forward.x, lift, travel * strip.forward.y)));
 }
 
+float landing_height(CrestVertex strip, vec3 anchor, vec2 push, mat2 mapping, float span) {
+	if (dot(push, push) < 0.0004) return anchor.y;
+	vec2 target = strip.source + ocean_parcel_step(mapping, push);
+	vec3 underlying;
+	vec2 gradient;
+	mat2 surface_map;
+	sample_swell_surface(target, span, underlying, gradient, surface_map);
+	vec2 residual = anchor.xz + push - target - underlying.xz;
+	return underlying.y + dot(ocean_world_gradient(surface_map, gradient), residual);
+}
+
+float lift_lip(CrestVertex strip, mat2 mapping, float span, float roll, float energy, inout vec3 point) {
+	vec2 push = strip.forward * (strip.width * NOSE_FORWARD_REACH * energy * roll * roll);
+	float landing = landing_height(strip, point, push, mapping, span);
+	float rise = strip.width * (CROWN_HEIGHT * energy * roll - ROOT_SUBMERGENCE);
+	// A steep falling face may sit well below the emitting parcel; constrain the visible edge to its receiving surface.
+	float clearance = min(point.y + rise - landing, strip.width * MAX_FREEBOARD_RATIO * energy * roll);
+	point.xz += push;
+	point.y = landing + clearance;
+	return smoothstep(ATTACHMENT_BLEND_M.x, ATTACHMENT_BLEND_M.y, clearance);
+}
+
 void vertex() {
 	CrestVertex strip = lip_section(VERTEX.xz, MODEL_MATRIX, INSTANCE_CUSTOM);
 	vec3 displacement;
 	vec2 gradient;
 	mat2 mapping;
-	sample_swell_surface(strip.source, swell_grid_span_at(strip.source), displacement, gradient, mapping);
+	float span = swell_grid_span_at(strip.source);
+	sample_swell_surface(strip.source, span, displacement, gradient, mapping);
 	vec3 point = vec3(strip.source.x, 0.0, strip.source.y) + displacement;
 	vec2 slope = ocean_world_gradient(mapping, gradient);
 	float depth_m = coastal_bed_depth_m(point.xz);
@@ -64,14 +89,14 @@ void vertex() {
 	float spill = textureLod(breakup, strip.source * 0.14, 0.0).r;
 	lip_energy *= mix(0.68, 1.0, smoothstep(0.30, 0.66, spill));
 	float roll = sin(PI * strip.section);
-	point.xz += strip.forward * (strip.width * NOSE_FORWARD_REACH * lip_energy * roll * roll);
-	point.y += strip.width * (CROWN_HEIGHT * lip_energy * roll - ROOT_SUBMERGENCE);
+	float exposed = lift_lip(strip, mapping, span, roll, lip_energy, point);
 	crown = roll * smoothstep(0.14, 0.54, strip.section);
 	lip_seed = INSTANCE_CUSTOM.b;
 	parcel_axes = vec2(dot(strip.source, strip.forward), dot(strip.source, strip.tangent));
 	lip_world = point;
 	VERTEX = (VIEW_MATRIX * vec4(point, 1.0)).xyz;
 	NORMAL = normalize(mat3(VIEW_MATRIX) * curl_normal(strip, slope, lip_energy));
+	lip_energy *= exposed;
 	POSITION = PROJECTION_MATRIX * vec4(VERTEX, 1.0);
 }
 

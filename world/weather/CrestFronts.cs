@@ -10,6 +10,7 @@ public partial class CrestFronts : MultiMeshInstance3D
     private const float AerialFadeStartM = 72.0f;
     private const float RecenterJumpM = 48.0f;
     private const float SurveyWarmupS = 0.85f;
+    private const float SpentSpillSupply = 0.30f;
     private static readonly StringName DomainParameter = "crest_front_domain";
     private static readonly StringName FieldParameter = "crest_front_field";
     private static readonly StringName[] LipLighting =
@@ -20,6 +21,14 @@ public partial class CrestFronts : MultiMeshInstance3D
     private CrestFrontTracker _tracker;
     private CrestFrontField _field;
     private ShaderMaterial _lip;
+    private bool _surfaceFieldsBound;
+    private static readonly StringName[] StaticSurfaceInputs =
+        ["ocean_wind", "orbital_steepness", "shoreline_extent", "fft_sea_field", "particle_wave_field", "coastal_bed"];
+    private static readonly StringName[] AnimatedSurfaceInputs =
+    [
+        "wave_clock", "wave_scale", "squall", "fft_sea_times", "fft_sea_gains", "fft_swell_peak_m",
+        "particle_wave_times", "particle_wave_gain"
+    ];
     private float _lastClock = -1.0f;
     private float _firstObservation;
     private Vector2 _lastEye;
@@ -30,6 +39,7 @@ public partial class CrestFronts : MultiMeshInstance3D
         _tracker = new CrestFrontTracker(wind, steepness, bed);
         _field = new CrestFrontField();
         _lip = MaterialOverride as ShaderMaterial ?? throw new InvalidOperationException("A spilling crest requires its water material.");
+        _surfaceFieldsBound = false;
         Multimesh.InstanceCount = CrestFrontTracker.Capacity;
         Multimesh.VisibleInstanceCount = 0;
         _lip.SetShaderParameter("breakup", water.GetShaderParameter("breakup"));
@@ -79,8 +89,10 @@ public partial class CrestFronts : MultiMeshInstance3D
         for (int i = 0; i < CrestFrontTracker.Capacity; i++)
         {
             if (!_tracker.TrySegment(i, clock, storm, coverage, out var segment)) continue;
-            _field.Stamp(segment);
-            SetInstance(count++, segment);
+            var tip = segment.RollingTip();
+            _field.Stamp(segment with { Strength = segment.Strength * SpentSpillSupply });
+            _field.Stamp(tip);
+            SetInstance(count++, tip);
         }
         Multimesh.VisibleInstanceCount = count;
         water.SetShaderParameter(DomainParameter, _field.Publish(coverage));
@@ -100,13 +112,13 @@ public partial class CrestFronts : MultiMeshInstance3D
     {
         foreach (var parameter in LipLighting)
             _lip.SetShaderParameter(parameter, water.GetShaderParameter(parameter));
-        foreach (StringName parameter in Spindrift.SurfaceInputs)
-            _lip.SetShaderParameter(parameter, water.GetShaderParameter(parameter));
-        foreach (StringName parameter in Spindrift.SurfaceTextures)
+        if (!_surfaceFieldsBound)
         {
-            var resource = water.GetShaderParameter(parameter);
-            if (_lip.GetShaderParameter(parameter).AsGodotObject() != resource.AsGodotObject())
-                _lip.SetShaderParameter(parameter, resource);
+            foreach (StringName parameter in StaticSurfaceInputs)
+                _lip.SetShaderParameter(parameter, water.GetShaderParameter(parameter));
+            _surfaceFieldsBound = true;
         }
+        foreach (StringName parameter in AnimatedSurfaceInputs)
+            _lip.SetShaderParameter(parameter, water.GetShaderParameter(parameter));
     }
 }

@@ -10,8 +10,8 @@ shader = ExtResource("2")
 
 [sub_resource type="PlaneMesh" id="CurlSection"]
 size = Vector2(2, 1)
-subdivide_width = 20
-subdivide_depth = 9
+subdivide_width = 28
+subdivide_depth = 12
 
 [sub_resource type="MultiMesh" id="Lips"]
 resource_local_to_scene = true

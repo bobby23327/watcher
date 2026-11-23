@@ -66,6 +66,8 @@ public partial class CrestFrontTest : AsyncSceneTest
         {
             Color eventData = mesh.GetInstanceCustomData(index);
             var frame = mesh.GetInstanceTransform(index);
+            if (frame.Basis.X.Length() > CrestSegment.MaximumRollingHalfLengthM + Mathf.Epsilon)
+                throw new InvalidOperationException("Spent whitewater must not keep overturning along the entire spent ridge.");
             var center = new Vector2(frame.Origin.X, frame.Origin.Z);
             int id = Mathf.RoundToInt(eventData.B * 65536);
             _births.TryAdd(id, (center, frame.Basis.X.Length()));

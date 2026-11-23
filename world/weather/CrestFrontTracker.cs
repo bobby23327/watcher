@@ -2,9 +2,25 @@ using Godot;
 using System;
 
 internal readonly record struct CrestSegment(Vector2 Center, Vector2 Normal, float HalfLength, float Width,
-    float Strength, float Bend, float Seed)
+    float Strength, float Bend, float Seed, float AdvanceSide)
 {
+    private const float YoungestRollingFraction = 0.72f;
+    private const float MinimumRollingHalfLengthM = 0.52f;
+    public const float MaximumRollingHalfLengthM = 3.4f;
     public Vector2 Tangent => new(-Normal.Y, Normal.X);
+
+    public CrestSegment RollingTip()
+    {
+        // A parcel stops overturning once the lateral rupture has passed; its older whitewater remains in the transport field.
+        float half = Mathf.Clamp(HalfLength * YoungestRollingFraction, MinimumRollingHalfLengthM, MaximumRollingHalfLengthM);
+        half = Mathf.Min(half, HalfLength);
+        float u = AdvanceSide * (1.0f - half / HalfLength);
+        var tip = Center + Tangent * (u * HalfLength) + Normal * (Bend * u * u);
+        var derivative = (Tangent + Normal * (2.0f * u * Bend / HalfLength)).Normalized();
+        float ratio = half / HalfLength;
+        return this with { Center = tip, Normal = new Vector2(derivative.Y, -derivative.X),
+            HalfLength = half, Bend = Bend * ratio * ratio };
+    }
 }
 
 internal sealed class CrestFrontTracker
@@ -173,7 +189,7 @@ internal sealed class CrestFrontTracker
         origin += tangent * item.Side * spread * 0.40f;
         float width = Mathf.Lerp(0.98f, 1.78f, storm) * (0.88f + 0.26f * item.Seed);
         float bend = (item.Seed - 0.5f) * Mathf.Min(2.8f, halfLength * 0.55f);
-        segment = new CrestSegment(origin, item.Normal, halfLength, width, strength, bend, item.Seed);
+        segment = new CrestSegment(origin, item.Normal, halfLength, width, strength, bend, item.Seed, item.Side);
         return true;
     }
 }
