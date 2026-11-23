@@ -1,0 +1,120 @@
+const float KM_PER_METRE = 0.001;
+const float DETAIL_WIND_EXCESS = 0.63;
+const float DETAIL_UPDRAFT_RATIO = 0.35;
+const float CLOUD_TOP_LEAN_KM = 0.79;
+const float ROLL_RADIUS_KM = 0.26;
+const float ROLL_PERIOD_SECONDS = 48.0;
+const float CROSSWIND_GUST_KM = 0.14;
+const float GUST_PERIOD_SECONDS = 68.0;
+const vec2 BANK_FREQUENCY_PER_KM = vec2(0.013, 0.023);
+const float BANK_MASK_LOD = 3.0;
+const vec3 EROSION_FREQUENCY_PER_KM = vec3(0.19, 0.24, 0.21);
+const float EROSION_DENSITY = 0.16;
+const vec2 SCUD_FAIR_HEIGHTS_KM = vec2(0.55, 1.06);
+const vec2 SCUD_STORM_HEIGHTS_KM = vec2(0.28, 0.61);
+const vec2 SCUD_PARENT_COVERAGE = vec2(0.48, 0.90);
+const float SCUD_EXTRA_DRIFT = 0.68;
+const vec2 WIND_AXIS = normalize(WIND_KM_PER_SECOND);
+const vec2 CROSSWIND_AXIS = vec2(-WIND_AXIS.y, WIND_AXIS.x);
+
+vec2 cloud_drift_km() {
+	float gust_phase = TAU * cloud_clock / GUST_PERIOD_SECONDS;
+	return WIND_KM_PER_SECOND * cloud_clock + CROSSWIND_AXIS * CROSSWIND_GUST_KM * sin(gust_phase);
+}
+
+vec2 scud_heights_km() {
+	return mix(SCUD_FAIR_HEIGHTS_KM, SCUD_STORM_HEIGHTS_KM, squall);
+}
+
+float maritime_bank(vec2 advected_xz) {
+	vec2 fetch = vec2(dot(advected_xz, WIND_AXIS), dot(advected_xz, CROSSWIND_AXIS));
+	// Only the broad moisture field can seed a bank; erosion acts inside that footprint.
+	float moisture = textureLod(vapor, fetch * BANK_FREQUENCY_PER_KM + vec2(0.31, 0.63), BANK_MASK_LOD).r;
+	vec2 lee = (fetch - vec2(1.6, 2.7)) * vec2(0.78, 1.08);
+	float opening = 1.0 - smoothstep(1.3, 5.8, length(lee));
+	return smoothstep(0.34, 0.65, moisture - 0.18 * opening * (1.0 - squall) + 0.10 * squall - 0.04 * anomaly);
+}
+
+vec2 cloud_shell_roots(vec3 eye_km, vec3 ray, float shell_height) {
+	float along = (EARTH_RADIUS_KM + eye_km.y) * ray.y + dot(eye_km.xz, ray.xz);
+	float radial = (eye_km.y - shell_height) * (2.0 * EARTH_RADIUS_KM + eye_km.y + shell_height)
+			+ dot(eye_km.xz, eye_km.xz);
+	float discriminant = along * along - radial;
+	if (discriminant < 0.0) { return vec2(CLOUD_RANGE_KM, -CLOUD_RANGE_KM); }
+	// The second root uses the product of the roots to retain precision for vertical rays.
+	float far_root = -along - (along >= 0.0 ? 1.0 : -1.0) * sqrt(discriminant);
+	if (far_root == 0.0) { return vec2(0.0); }
+	float near_root = radial / far_root;
+	return vec2(min(near_root, far_root), max(near_root, far_root));
+}
+
+vec2 cloud_ray_segment(vec3 eye_km, vec3 ray, vec2 heights) {
+	vec2 outer = cloud_shell_roots(eye_km, ray, heights.y);
+	vec2 segment = vec2(max(0.0, outer.x), min(CLOUD_RANGE_KM, outer.y));
+	// The mirrored observer sits under the sea and must see the same open sky.
+	if (eye_km.y >= 0.0 && ray.y < 0.0) {
+		vec2 sea = cloud_shell_roots(eye_km, ray, 0.0);
+		if (sea.x >= 0.0 && sea.x <= sea.y) { segment.y = min(segment.y, sea.x); }
+	}
+	vec2 inner = cloud_shell_roots(eye_km, ray, heights.x);
+	if (inner.x < inner.y && inner.y > segment.x) {
+		if (inner.x <= segment.x) {
+			segment.x = inner.y;
+		} else if (inner.y >= segment.y) {
+			segment.y = min(segment.y, inner.x);
+		}
+	}
+	return segment;
+}
+
+vec2 cloud_step_interval(int index, int count, float span, float stretch) {
+	// Long grazing rays still need small steps near the eye to resolve the nearest cloud edges.
+	vec2 fraction = vec2(float(index), float(index + 1)) / float(count);
+	return span * mix(fraction, fraction * fraction, stretch);
+}
+
+vec3 cloud_sample_position(vec3 eye_km, vec3 ray, float distance_km, vec2 drift_km) {
+	vec3 point = eye_km + distance_km * ray;
+	// Use height above the curved sea surface, also for long, nearly horizontal rays.
+	float radius = EARTH_RADIUS_KM + point.y;
+	float lateral_sq = dot(point.xz, point.xz);
+	point.y += lateral_sq / (sqrt(radius * radius + lateral_sq) + radius);
+	point.xz -= drift_km;
+	return point;
+}
+
+vec3 wind_sheared_shape(vec3 point, float height) {
+	// Bounded displacements turn the lobes over without continually stretching the noise.
+	float roll = dot(point.xz, CROSSWIND_AXIS) * 1.64 + point.y * 1.31 - TAU * cloud_clock / ROLL_PERIOD_SECONDS;
+	float cell = sin(dot(point.xz, WIND_AXIS) * 0.96 + point.y * 0.61);
+	float radius = ROLL_RADIUS_KM * (0.52 + 0.48 * cell) * (1.0 + 0.48 * squall);
+	point.xz -= WIND_AXIS * CLOUD_TOP_LEAN_KM * height + CROSSWIND_AXIS * radius * cos(roll);
+	point.y -= radius * sin(roll);
+	return point;
+}
+
+float scud_density(vec3 point, vec2 bounds, vec2 drift_km) {
+	float h = (point.y - bounds.x) / (bounds.y - bounds.x);
+	if (h <= 0.0 || h >= 1.0) { return 0.0; }
+	float parent_bank = maritime_bank(point.xz);
+	if (parent_bank <= SCUD_PARENT_COVERAGE.x) { return 0.0; }
+	vec2 gust = point.xz - SCUD_EXTRA_DRIFT * drift_km;
+	vec2 fetch = vec2(dot(gust, WIND_AXIS), dot(gust, CROSSWIND_AXIS));
+	vec3 uv = vec3(fetch.x * 0.16, point.y * 0.51, fetch.y * 0.26);
+	float curl = sin(fetch.y * 2.5 + h - TAU * cloud_clock / ROLL_PERIOD_SECONDS);
+	uv.y += 0.06 * curl;
+	float rag = textureLod(billows, uv + vec3(0.46, 0.21, 0.78), 0.0).r;
+	float lobe = rag - mix(0.48, 0.39, squall);
+	float fringe = abs(h * 2.0 - 1.0) + 0.18 * (0.5 - rag);
+	return max(lobe - 0.12 * fringe * fringe, 0.0) * (1.0 - smoothstep(0.68, 1.0, fringe))
+			* smoothstep(SCUD_PARENT_COVERAGE.x, SCUD_PARENT_COVERAGE.y, parent_bank) * (1.0 - 0.75 * anomaly);
+}
+
+float erode_cloud_edge(vec3 advected_point, vec2 drift_km, float density) {
+	if (density <= 0.0) { return 0.0; }
+	// Independent advection lets the edges roll without stretching the bank over long sessions.
+	vec3 slip = vec3(drift_km.x * DETAIL_WIND_EXCESS, length(drift_km) * DETAIL_UPDRAFT_RATIO,
+			drift_km.y * DETAIL_WIND_EXCESS);
+	float detail = textureLod(billows, (advected_point - slip) * EROSION_FREQUENCY_PER_KM, 0.0).g;
+	return max(0.0, density - EROSION_DENSITY * (1.0 - detail));
+}

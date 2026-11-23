@@ -1,11 +1,17 @@
-[gd_scene load_steps=4 format=3]
+[gd_scene format=3]
 
-[ext_resource type="Script" path="res://survey/survey_camera.gd" id="1"]
-[ext_resource type="Script" path="res://survey/walk_body.gd" id="2"]
+[ext_resource type="Script" path="res://survey/SurveyCamera.cs" id="1"]
+[ext_resource type="PackedScene" path="res://game/walker.tscn" id="2"]
 
-[sub_resource type="CapsuleShape3D" id="WalkerShape"]
-radius = 0.24
-height = 1.72
+[ext_resource type="Script" path="res://world/materials/oil_paint/OilPaintEffect.cs" id="3_paint"]
+
+[sub_resource type="CompositorEffect" id="OilPaint"]
+resource_local_to_scene = true
+script = ExtResource("3_paint")
+
+[sub_resource type="Compositor" id="LensFinish"]
+resource_local_to_scene = true
+compositor_effects = Array[CompositorEffect]([SubResource("OilPaint")])
 
 [node name="SurveyCamera" type="Node3D"]
 script = ExtResource("1")
@@ -14,13 +20,6 @@ script = ExtResource("1")
 current = true
 near = 0.06
 far = 2400.0
+compositor = SubResource("LensFinish")
 
-[node name="Walker" type="CharacterBody3D" parent="."]
-collision_layer = 0
-floor_snap_length = 0.4
-floor_max_angle = 0.92
-script = ExtResource("2")
-
-[node name="Shape" type="CollisionShape3D" parent="Walker"]
-position = Vector3(0, 0.86, 0)
-shape = SubResource("WalkerShape")
+[node name="Walker" parent="." instance=ExtResource("2")]

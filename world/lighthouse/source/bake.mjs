@@ -1,8 +1,10 @@
 import {fileURLToPath} from 'node:url';
 import {mkdirSync,writeFileSync} from 'node:fs';
-import {metal,writeGlb,writeObj,surface,face,polar,radial,TAU} from './mesh.mjs';
-import {facade,masonry,gallery,lantern,roof,GALLERY_INSIDE,GALLERY_OUTSIDE,LANTERN_BAYS,BAY_ANGLE,GLASS_RADIUS} from './architecture.mjs';
-import {porch,studyWindow,mount,optic,filterRack} from './fittings.mjs';
+import {metal,writeGlb,writeObj,surface,face,polar,TAU,sweep,rod} from './mesh.mjs';
+import {facade,masonry,gallery,lanternStructure,markedLantern,roof,roofLining,STUDY_WINDOW,
+    SERVICE_WINDOWS,LANTERN_BAYS,BAY_ANGLE,GLASS_RADIUS,windowPostOptics} from './architecture.mjs';
+import {porch,porchFittingsContact,mount,optic,rotorContact,filterRack} from './fittings.mjs';
+import {windowAssembly} from './portals.mjs';
 
 const directory = fileURLToPath(new URL('../models/',import.meta.url));
 mkdirSync(directory,{recursive:true});
@@ -28,34 +30,40 @@ for(const key of ['old_glass','amber_filter','cobalt_filter','ruby_filter']){
     material[key].doubleSided=true;
     material[key].pbrMetallicRoughness.baseColorFactor[3]=key==='old_glass'?0.23:0.72;
 }
-const room=lantern();
+const room=lanternStructure();
 const glazed=facade();
-const assets={Masonry:masonry(),Porch:porch(),StudyWindow:studyWindow(),Gallery:gallery(),
-    LanternFrame:room.mesh,CopperRoof:roof(),Clockwork:mount(),FresnelRotor:optic(),FilterRack:filterRack()};
+collider('GlassCollision',room.panes,room.mesh);
+const assets={Masonry:masonry(),Porch:porch(),StudyWindow:windowAssembly([STUDY_WINDOW]),ServiceWindows:windowAssembly(SERVICE_WINDOWS),Gallery:gallery(),
+    CopperRoof:roof(),Clockwork:mount(),FresnelRotor:optic(),FilterRack:filterRack()};
 for (const [name,geometry] of Object.entries(assets)) writeGlb(directory+name+'.glb',{[name]:geometry},material);
+const uprights=surface();
+const windowFrame=markedLantern(lanternStructure(uprights).mesh);
+writeGlb(directory+'LanternFrame.glb',{LanternFrame:windowFrame,WindowUprights:uprights},material,
+    {WindowUprights:windowPostOptics});
 writeObj(directory+'Shaft.obj',glazed);
 writeObj(directory+'LanternGlass.obj',room.panes);
 
-function collider(name, mesh) {
+function collider(name, ...parts) {
     const verts=[];
-    for (const {positions} of mesh.values()) {
+    for (const mesh of parts) for (const {positions} of mesh.values()) {
         for (let i=0;i<positions.length;i+=9) verts.push(...positions.slice(i,i+3),...positions.slice(i+6,i+9),...positions.slice(i+3,i+6));
     }
     writeFileSync(directory+name+'.tres','[gd_resource type="ConcavePolygonShape3D" format=3]\n\n[resource]\nbackface_collision = true\ndata = PackedVector3Array('+verts.map(v=>Number(v.toFixed(5))).join(', ')+')\n');
 }
 
-function galleryCollision() {
-    const mesh=surface();
-    for(let i=0;i<64;i++) {
-        const a=i*TAU/64,b=(i+1)*TAU/64, outer=GALLERY_OUTSIDE;
-        face(mesh,'deck',[polar(outer,12.01,a),polar(outer,12.01,b),polar(GALLERY_INSIDE,12.01,b),polar(GALLERY_INSIDE,12.01,a)],[0,1,0]);
-        face(mesh,'rail',[polar(outer,12.01,a),polar(outer,12.01,b),polar(outer,13.0,b),polar(outer,13.0,a)],radial((a+b)/2));
-    }
-    return mesh;
-}
 collider('ShaftCollision',glazed);
-collider('GalleryCollision',galleryCollision());
-collider('GlassCollision',room.panes);
+collider('GalleryCollision',assets.Gallery);
+collider('PorchCollision',porchFittingsContact());
+collider('MasonryCollision',assets.Masonry);
+collider('StudyWindowCollision',assets.StudyWindow);
+collider('ServiceWindowCollision',assets.ServiceWindows);
+collider('ClockworkCollision',assets.Clockwork);
+collider('FilterRackCollision',assets.FilterRack);
+collider('RotorCollision',rotorContact());
+const soffit=surface();
+sweep(soffit,'liner',roofLining(),LANTERN_BAYS,1,-BAY_ANGLE/2);
+rod(soffit,'liner',[0,17.273,0],[0,17.31,0],0.096,0.096,20);
+collider('SoffitCollision',soffit);
 
 function beamEnvelope() {
     const mesh=surface(), stations=[[0.72,0.34],[2,0.385],[22,0.995],[100,3.37],[320,10.12],[1250,38.58]];

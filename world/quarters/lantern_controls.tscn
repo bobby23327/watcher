@@ -7,6 +7,70 @@
 [ext_resource type="PackedScene" path="res://world/quarters/models/HydrophoneHeadphones.glb" id="m5"]
 [ext_resource type="PackedScene" path="res://world/quarters/models/TransitTelescope.glb" id="m6"]
 
+[sub_resource type="CylinderShape3D" id="OpenHatch"]
+radius = 0.435
+height = 0.057
+
+[sub_resource type="ConvexPolygonShape3D" id="Rim153"]
+points = PackedVector3Array(-2.2702846, 0.71, 1.1567678, -2.423292, 0.71, 0.7873753, -2.6596545, 0.71, 1.3551616, -2.8389037, 0.71, 0.9224157, -2.2702846, 0.977, 1.1567678, -2.423292, 0.977, 0.7873753, -2.6596545, 0.977, 1.3551616, -2.8389037, 0.977, 0.9224157)
+
+[sub_resource type="ConvexPolygonShape3D" id="Rim162"]
+points = PackedVector3Array(-2.423292, 0.71, 0.7873753, -2.5166299, 0.71, 0.398595, -2.8389037, 0.71, 0.9224157, -2.9482497, 0.71, 0.4669569, -2.423292, 0.977, 0.7873753, -2.5166299, 0.977, 0.398595, -2.8389037, 0.977, 0.9224157, -2.9482497, 0.977, 0.4669569)
+
+[sub_resource type="ConvexPolygonShape3D" id="Rim171"]
+points = PackedVector3Array(-2.5166299, 0.71, 0.398595, -2.548, 0.71, 0, -2.9482497, 0.71, 0.4669569, -2.985, 0.71, 0, -2.5166299, 0.977, 0.398595, -2.548, 0.977, 0, -2.9482497, 0.977, 0.4669569, -2.985, 0.977, 0)
+
+[sub_resource type="ConvexPolygonShape3D" id="Rim180"]
+points = PackedVector3Array(-2.548, 0.71, 0, -2.5166299, 0.71, -0.398595, -2.985, 0.71, 0, -2.9482497, 0.71, -0.4669569, -2.548, 0.977, 0, -2.5166299, 0.977, -0.398595, -2.985, 0.977, 0, -2.9482497, 0.977, -0.4669569)
+
+[sub_resource type="ConvexPolygonShape3D" id="Rim189"]
+points = PackedVector3Array(-2.5166299, 0.71, -0.398595, -2.423292, 0.71, -0.7873753, -2.9482497, 0.71, -0.4669569, -2.8389037, 0.71, -0.9224157, -2.5166299, 0.977, -0.398595, -2.423292, 0.977, -0.7873753, -2.9482497, 0.977, -0.4669569, -2.8389037, 0.977, -0.9224157)
+
+[sub_resource type="ConvexPolygonShape3D" id="Rim198"]
+points = PackedVector3Array(-2.423292, 0.71, -0.7873753, -2.2702846, 0.71, -1.1567678, -2.8389037, 0.71, -0.9224157, -2.6596545, 0.71, -1.3551616, -2.423292, 0.977, -0.7873753, -2.2702846, 0.977, -1.1567678, -2.8389037, 0.977, -0.9224157, -2.6596545, 0.977, -1.3551616)
+
+[sub_resource type="ConvexPolygonShape3D" id="Rim207"]
+points = PackedVector3Array(-2.2702846, 0.71, -1.1567678, -2.0613753, 0.71, -1.4976768, -2.6596545, 0.71, -1.3551616, -2.4149157, 0.71, -1.754539, -2.2702846, 0.977, -1.1567678, -2.0613753, 0.977, -1.4976768, -2.6596545, 0.977, -1.3551616, -2.4149157, 0.977, -1.754539)
+
+[sub_resource type="CylinderShape3D" id="ConsoleLeg"]
+radius = 0.045
+height = 0.73
+
+[sub_resource type="ConvexPolygonShape3D" id="Rim18"]
+points = PackedVector3Array(2.423292, 0.71, 0.7873753, 2.2702846, 0.71, 1.1567678, 2.8389037, 0.71, 0.9224157, 2.6596545, 0.71, 1.3551616, 2.423292, 0.977, 0.7873753, 2.2702846, 0.977, 1.1567678, 2.8389037, 0.977, 0.9224157, 2.6596545, 0.977, 1.3551616)
+
+[sub_resource type="ConvexPolygonShape3D" id="Rim27"]
+points = PackedVector3Array(2.2702846, 0.71, 1.1567678, 2.0613753, 0.71, 1.4976768, 2.6596545, 0.71, 1.3551616, 2.4149157, 0.71, 1.754539, 2.2702846, 0.977, 1.1567678, 2.0613753, 0.977, 1.4976768, 2.6596545, 0.977, 1.3551616, 2.4149157, 0.977, 1.754539)
+
+[sub_resource type="ConvexPolygonShape3D" id="Rim36"]
+points = PackedVector3Array(2.0613753, 0.71, 1.4976768, 1.8017081, 0.71, 1.8017081, 2.4149157, 0.71, 1.754539, 2.1107137, 0.71, 2.1107137, 2.0613753, 0.977, 1.4976768, 1.8017081, 0.977, 1.8017081, 2.4149157, 0.977, 1.754539, 2.1107137, 0.977, 2.1107137)
+
+[sub_resource type="ConvexPolygonShape3D" id="Rim45"]
+points = PackedVector3Array(1.8017081, 0.71, 1.8017081, 1.4976768, 0.71, 2.0613753, 2.1107137, 0.71, 2.1107137, 1.754539, 0.71, 2.4149157, 1.8017081, 0.977, 1.8017081, 1.4976768, 0.977, 2.0613753, 2.1107137, 0.977, 2.1107137, 1.754539, 0.977, 2.4149157)
+
+[sub_resource type="BoxShape3D" id="GaugeCase"]
+size = Vector3(0.7, 0.31, 0.129)
+
+[sub_resource type="CylinderShape3D" id="ClutchWheel"]
+radius = 0.15
+height = 0.032
+
+[sub_resource type="CylinderShape3D" id="TripodLeg"]
+radius = 0.032
+height = 0.8330822
+
+[sub_resource type="CylinderShape3D" id="TransitPost"]
+radius = 0.04
+height = 0.333
+
+[sub_resource type="CylinderShape3D" id="ScopeEye"]
+radius = 0.041
+height = 0.46265
+
+[sub_resource type="CylinderShape3D" id="ScopeBarrel"]
+radius = 0.071
+height = 0.5199202
+
 [node name="LanternControls" type="Node3D"]
 
 [node name="OpenLandingHatch" parent="." instance=ExtResource("m1")]
@@ -26,12 +90,12 @@ rotation = Vector3(0, 2.042035, 0)
 metadata/fixture_id = &"beam_clutch"
 
 [node name="HydrophoneHeadphones" parent="." instance=ExtResource("m5")]
-position = Vector3(-2.34, 1.08, -1.2)
+position = Vector3(-2.224, 0.958, -1.142)
 rotation = Vector3(0, 1.134464, 0)
 metadata/fixture_id = &"hydrophone_headset"
 
 [node name="TransitTelescope" parent="." instance=ExtResource("m6")]
-position = Vector3(0.0, 0, -1.85)
+position = Vector3(0.0, -0.008, -1.85)
 rotation = Vector3(0, -0.296706, 0)
 metadata/fixture_id = &"telescope"
 
@@ -48,3 +112,120 @@ position = Vector3(-1.54, 1.64, 2.68)
 
 [node name="GuideTarget" type="Marker3D" parent="."]
 position = Vector3(-0.08, 1.75, -0.12)
+
+[node name="Contact" type="StaticBody3D" parent="OpenLandingHatch"]
+
+[node name="Plate" type="CollisionShape3D" parent="OpenLandingHatch/Contact"]
+position = Vector3(0, 0.485, 0)
+rotation = Vector3(0, 0, 1.5707963)
+shape = SubResource("OpenHatch")
+
+[node name="Contact" type="StaticBody3D" parent="ArcConsole"]
+
+[node name="Arc153" type="CollisionShape3D" parent="ArcConsole/Contact"]
+shape = SubResource("Rim153")
+
+[node name="Arc162" type="CollisionShape3D" parent="ArcConsole/Contact"]
+shape = SubResource("Rim162")
+
+[node name="Arc171" type="CollisionShape3D" parent="ArcConsole/Contact"]
+shape = SubResource("Rim171")
+
+[node name="Arc180" type="CollisionShape3D" parent="ArcConsole/Contact"]
+shape = SubResource("Rim180")
+
+[node name="Arc189" type="CollisionShape3D" parent="ArcConsole/Contact"]
+shape = SubResource("Rim189")
+
+[node name="Arc198" type="CollisionShape3D" parent="ArcConsole/Contact"]
+shape = SubResource("Rim198")
+
+[node name="Arc207" type="CollisionShape3D" parent="ArcConsole/Contact"]
+shape = SubResource("Rim207")
+
+[node name="Support153" type="CollisionShape3D" parent="ArcConsole/Contact"]
+position = Vector3(-2.4680881, 0.367, 1.2575537)
+shape = SubResource("ConsoleLeg")
+
+[node name="Support165" type="CollisionShape3D" parent="ArcConsole/Contact"]
+position = Vector3(-2.6756145, 0.367, 0.7169288)
+shape = SubResource("ConsoleLeg")
+
+[node name="Support177" type="CollisionShape3D" parent="ArcConsole/Contact"]
+position = Vector3(-2.7662038, 0.367, 0.1449706)
+shape = SubResource("ConsoleLeg")
+
+[node name="Support189" type="CollisionShape3D" parent="ArcConsole/Contact"]
+position = Vector3(-2.7358967, 0.367, -0.4333235)
+shape = SubResource("ConsoleLeg")
+
+[node name="Support201" type="CollisionShape3D" parent="ArcConsole/Contact"]
+position = Vector3(-2.5860178, 0.367, -0.9926792)
+shape = SubResource("ConsoleLeg")
+
+[node name="Support213" type="CollisionShape3D" parent="ArcConsole/Contact"]
+position = Vector3(-2.3231175, 0.367, -1.5086501)
+shape = SubResource("ConsoleLeg")
+
+[node name="Arc18" type="CollisionShape3D" parent="ArcConsole/Contact"]
+shape = SubResource("Rim18")
+
+[node name="Arc27" type="CollisionShape3D" parent="ArcConsole/Contact"]
+shape = SubResource("Rim27")
+
+[node name="Arc36" type="CollisionShape3D" parent="ArcConsole/Contact"]
+shape = SubResource("Rim36")
+
+[node name="Arc45" type="CollisionShape3D" parent="ArcConsole/Contact"]
+shape = SubResource("Rim45")
+
+[node name="Support18" type="CollisionShape3D" parent="ArcConsole/Contact"]
+position = Vector3(2.6344266, 0.367, 0.8559771)
+shape = SubResource("ConsoleLeg")
+
+[node name="Support30" type="CollisionShape3D" parent="ArcConsole/Contact"]
+position = Vector3(2.3988904, 0.367, 1.385)
+shape = SubResource("ConsoleLeg")
+
+[node name="Support42" type="CollisionShape3D" parent="ArcConsole/Contact"]
+position = Vector3(2.0585112, 0.367, 1.8534918)
+shape = SubResource("ConsoleLeg")
+
+[node name="Contact" type="StaticBody3D" parent="Bathometer"]
+
+[node name="Panel" type="CollisionShape3D" parent="Bathometer/Contact"]
+position = Vector3(0, 0.155, 0.016)
+shape = SubResource("GaugeCase")
+
+[node name="Contact" type="StaticBody3D" parent="ClutchWheel"]
+
+[node name="Wheel" type="CollisionShape3D" parent="ClutchWheel/Contact"]
+position = Vector3(0, 0.265, 0.113)
+rotation = Vector3(1.5707963, 0, 0)
+shape = SubResource("ClutchWheel")
+
+[node name="Contact" type="StaticBody3D" parent="TransitTelescope"]
+
+[node name="Leg0" type="CollisionShape3D" parent="TransitTelescope/Contact"]
+transform = Transform3D(0.9542876, -0.2988901, 0, 0.2988901, 0.9542876, 0, 0, 0, 1, 0.1855, 0.4125, 0)
+shape = SubResource("TripodLeg")
+
+[node name="Leg1" type="CollisionShape3D" parent="TransitTelescope/Contact"]
+transform = Transform3D(0.98877, 0.149445, 0, -0.1442333, 0.9542876, 0.2617862, 0.0391227, -0.2588464, 0.9651259, -0.09275, 0.4125, 0.1606477)
+shape = SubResource("TripodLeg")
+
+[node name="Leg2" type="CollisionShape3D" parent="TransitTelescope/Contact"]
+transform = Transform3D(0.98877, 0.149445, 0, -0.1442333, 0.9542876, -0.2617862, -0.0391227, 0.2588464, 0.9651259, -0.09275, 0.4125, -0.1606477)
+shape = SubResource("TripodLeg")
+
+[node name="Post" type="CollisionShape3D" parent="TransitTelescope/Contact"]
+position = Vector3(0, 0.954, 0)
+shape = SubResource("TransitPost")
+
+[node name="Eyepiece" type="CollisionShape3D" parent="TransitTelescope/Contact"]
+transform = Transform3D(1, 0, 0, 0, 0.2031774, 0.979142, 0, -0.979142, 0.2031774, 0, 1.259, 0.1745)
+shape = SubResource("ScopeEye")
+
+[node name="Tube" type="CollisionShape3D" parent="TransitTelescope/Contact"]
+transform = Transform3D(1, 0, 0, 0, 0.2038774, 0.9789964, 0, -0.9789964, 0.2038774, 0, 1.359, -0.3065)
+shape = SubResource("ScopeBarrel")

@@ -1,9 +1,9 @@
-import {Asset,add,sub,unit,cross,dot,mul,blend,X,Y,Z} from './mesh.mjs';
+import {Asset,Y,Z} from './mesh.mjs';
 const WIDTH=6.0, DEPTH=4.25, EAVE=2.75, RIDGE=3.53;
 const front=DEPTH/2;
 export function dieselShed(){
   const g=new Asset('diesel_station');
-  g.group('ConcretePlinth');g.block([0,0.12,0],[6.32,0.24,4.55],'masonry');
+  g.group('ConcretePlinth-col');g.block([0,-0.11,0],[6.32,0.70,4.55],'masonry');
   g.group('BrickCourses');g.block([0,0.76,0],[5.96,1.12,4.19],'coal');
   for(const side of [-1,1]){
     brickFace(g,WIDTH,side*front,false);brickFace(g,DEPTH,side*WIDTH/2,true);
@@ -33,7 +33,7 @@ function siding(g,offset,side){
   }
 }
 function roof(g){
-  g.group('SeamedRoof');
+  g.group('SeamedRoof-col');
   for(const side of [-1,1]){
     const z1=-front-0.3,z2=front+0.3;
     const pos=(x,z,extra)=>[x,RIDGE-Math.abs(x)*(RIDGE-EAVE)/(WIDTH/2)+extra,z];
@@ -49,7 +49,7 @@ function roof(g){
   g.pipe([0,RIDGE+0.09,-front-0.33],[0,RIDGE+0.09,front+0.33],0.073,'oxide');
 }
 function door(g){
-  g.group('WaterproofDoor');
+  g.group('WaterproofDoor-col');
   const cx=-0.82,z=front+0.105;
   g.block([cx,1.38,z],[1.54,2.42,0.15],'beam');
   g.block([cx,1.39,z+0.11],[1.36,2.22,0.10],'oxide');
@@ -60,7 +60,7 @@ function door(g){
   g.beam([cx-1.0,2.73,z+0.2],[cx+1.0,2.73,z+0.2],0.35,0.08,'oxide');
 }
 function windows(g){
-  g.group('WorkbenchWindows');
+  g.group('WorkbenchWindows-col');
   const z=front+0.12;
   g.block([1.46,1.85,z],[1.84,0.91,0.16],'beam');
   for(let i=0;i<3;i++)for(let j=0;j<2;j++)
@@ -138,17 +138,33 @@ export function souwester(){
   for(const x of [-0.10,0.09])g.block([x,0.088,0],[0.039,0.15,0.047],'crate');
   return g;
 }
+function storageFoundations(g){
+  g.group('FuelContainmentPad-col');
+  g.block([3.91,-0.19,0.075],[1.75,0.38,2.45],'masonry');
+  for(const x of [3.07,4.75])
+    g.block([x,0.044,0.075],[0.09,0.088,2.45],'masonry');
+  g.group('CargoSleepers-col');
+  for(const z of [2.42,2.99])
+    g.block([1.86,-0.16,z],[2.70,0.32,0.19],'timber');
+  for(const x of [3.02,3.67])
+    g.block([x,-0.17,1.90],[0.14,0.34,0.84],'timber');
+}
 export function yard(){
   const g=new Asset('service_yard');
+  storageFoundations(g);
+  g.group('ClothesPost-col');
+  g.pipe([-6.3,-1.45,1.3],[-6.3,2.84,1.3],0.068,'oxide');
   g.group('Clothesline');
-  g.pipe([-6.3,0,1.3],[-6.3,2.84,1.3],0.068,'oxide');
   g.cable([[-6.3,2.76,1.3],[-5.14,2.62,1.62],[-4.30,2.59,1.84],[-3.05,2.78,2.18]],0.014,'hardware');
-  g.group('Tarpaulin');
+  g.group('Tarpaulin-col');
   clothTube(g,[[-4.57,0.35,-0.60,0.28,0.48],[-4.31,0.44,-0.60,0.40,0.56],[-3.55,0.41,-0.60,0.34,0.58],[-3.18,0.28,-0.60,0.22,0.49]],'canvas');
   for(const x of [-4.24,-3.59])g.cable([[x,0.13,-1.10],[x,0.68,-0.92],[x,0.82,-0.6],[x,0.67,-0.25],[x,0.08,-0.06]],0.027,'rope');
   for(const [x,h,z] of [[-4.17,0.74,-0.83],[-4.02,0.79,-0.49],[-3.52,0.67,-0.76]])
     clothTube(g,[[x-0.33,h,z,0.06,0.11],[x-0.24,h,z,0.11,0.17],[x+0.19,h,z,0.105,0.15],[x+0.29,h,z,0.06,0.09]],'rope');
-  g.group('BucketAndSpade');
+  g.group('YardDunnage-col');
+  for(const z of [-0.89,-0.32])g.block([-3.87,-0.08,z],[1.36,0.38,0.19],'timber');
+  g.block([-2.42,-0.07,2.82],[0.73,0.39,0.62],'timber');
+  g.group('BucketAndSpade-col');
   g.pipe([-2.43,0.13,2.76],[-2.43,0.61,2.76],0.21,'beam',18,0.29);
   g.pipe([-2.43,0.605,2.76],[-2.43,0.62,2.76],0.265,'teal',18);
   g.ring([-2.43,0.62,2.76],Y,0.28,0.021,'hardware',20,5);

@@ -1,0 +1,147 @@
+shader_type particles;
+render_mode disable_velocity, disable_force;
+
+#include "res://world/weather/ocean_surface.gdshaderinc"
+#include "res://world/weather/foam_transport_domain.gdshaderinc"
+
+uniform vec2 observer_heading = vec2(0.0, -1.0);
+uniform float sea_activity = 1.0;
+
+const uint DROPLETS_PER_GUST = 8u;
+const int SOURCE_ATTEMPTS = 3;
+const float PATCH_REACH_M = 53.0;
+const float WATER_VELOCITY_INTERVAL_S = 0.045;
+const float SPRAY_GRAVITY_MPS2 = 9.81;
+const float DETACHMENT_HEIGHT_M = 0.045;
+const float REENTRY_TOLERANCE_M = 0.045;
+const vec2 GUST_SELECTION = vec2(0.35, 0.83);
+const vec2 GUST_SCATTER_M = vec2(0.38, 1.85);
+const vec2 FAIR_STORM_EMISSION_CHANCE = vec2(0.16, 1.0);
+const vec2 AIR_SPEED_MPS = vec2(3.6, 11.0);
+const vec2 DROP_DRAG_PER_SECOND = vec2(0.62, 2.1);
+
+struct SurfaceParcel {
+	vec2 source;
+	vec3 position;
+	vec2 gradient;
+	mat2 mapping;
+	float span;
+	float breaking;
+};
+
+uint mix_bits(uint state) {
+	state ^= state >> 16u;
+	state *= 0x7feb352du;
+	state ^= state >> 15u;
+	state *= 0x846ca68bu;
+	return state ^ (state >> 16u);
+}
+
+float draw_random(inout uint state) {
+	state = mix_bits(state + 1u);
+	return float(state >> 8u) / 16777216.0;
+}
+
+vec2 candidate_site(vec2 observer, uint cluster, vec2 jitter) {
+	float forward = draw_random(cluster);
+	float distance_m = forward * PATCH_REACH_M - 2.0;
+	float lateral = (draw_random(cluster) * 2.0 - 1.0) * (6.0 + 0.60 * distance_m);
+	vec2 cross_heading = vec2(-observer_heading.y, observer_heading.x);
+	return observer + distance_m * observer_heading + lateral * cross_heading + jitter;
+}
+
+SurfaceParcel sample_parcel(vec2 source) {
+	SurfaceParcel parcel;
+	parcel.source = source;
+	parcel.span = swell_grid_span_at(source);
+	vec3 displacement;
+	sample_swell_surface(source, parcel.span, displacement, parcel.gradient, parcel.mapping);
+	parcel.position = vec3(source.x, 0.0, source.y) + displacement;
+	float coast = basalt_shoal_distance(parcel.position.xz);
+	vec2 slope = ocean_world_gradient(parcel.mapping, parcel.gradient);
+	float depth_m = coastal_bed_depth_m(parcel.position.xz);
+	float instability = swell_breaking_weight(parcel.position.y, 1.0 - determinant(parcel.mapping), slope, depth_m);
+	parcel.breaking = crest_front_breaking(source, instability);
+	parcel.breaking *= smoothstep(-0.2, 1.3, coast);
+	return parcel;
+}
+
+vec3 orbital_velocity(SurfaceParcel parcel) {
+	vec3 previous;
+	vec2 gradient;
+	mat2 mapping;
+	sample_swell_surface_at(parcel.source, parcel.span, wave_clock - WATER_VELOCITY_INTERVAL_S, previous, gradient, mapping);
+	previous += vec3(parcel.source.x, 0.0, parcel.source.y);
+	float clock_rate = mix(0.10, 1.0, sea_activity);
+	return (parcel.position - previous) * (clock_rate / WATER_VELOCITY_INTERVAL_S);
+}
+
+vec3 launch_velocity(SurfaceParcel parcel, vec2 wind, float size_noise, float impulse_noise) {
+	vec2 sideways = vec2(-wind.y, wind.x);
+	vec2 gust = wind * mix(1.1, 3.1, squall) + sideways * (impulse_noise - 0.5) * 1.4;
+	float jet = mix(1.55, 4.0, impulse_noise) * mix(0.62, 1.0, squall) * (0.70 + 0.45 * parcel.breaking);
+	return orbital_velocity(parcel) + vec3(gust.x, jet, gust.y) * mix(0.83, 1.17, size_noise);
+}
+
+bool find_breaker(vec2 observer, vec2 wind, uint cluster, inout uint seed, out SurfaceParcel parcel) {
+	vec2 crosswind = vec2(-wind.y, wind.x);
+	vec2 jitter = (draw_random(seed) - 0.5) * wind * GUST_SCATTER_M.x + (draw_random(seed) - 0.5) * crosswind * GUST_SCATTER_M.y;
+	float threshold = mix(GUST_SELECTION.x, GUST_SELECTION.y, draw_random(seed));
+	for (int attempt = 0; attempt < SOURCE_ATTEMPTS; attempt++) {
+		parcel = sample_parcel(candidate_site(observer, cluster, jitter));
+		if (parcel.breaking > threshold) {
+			return true;
+		}
+		cluster = mix_bits(cluster + 1u);
+	}
+	return false;
+}
+
+void start() {
+	uint seed = mix_bits(NUMBER + RANDOM_SEED);
+	float chance = mix(FAIR_STORM_EMISSION_CHANCE.x, FAIR_STORM_EMISSION_CHANCE.y, squall) * sea_activity;
+	ACTIVE = draw_random(seed) < chance;
+	if (ACTIVE) {
+		float seed_size = draw_random(seed);
+		float seed_kick = draw_random(seed);
+		vec2 wind = normalize(ocean_wind);
+		SurfaceParcel parcel;
+		ACTIVE = find_breaker(EMISSION_TRANSFORM[3].xz, wind, mix_bits(NUMBER / DROPLETS_PER_GUST + RANDOM_SEED), seed, parcel);
+		if (ACTIVE) {
+			TRANSFORM = mat4(1.0);
+			TRANSFORM[3].xyz = parcel.position + vec3(0.0, DETACHMENT_HEIGHT_M, 0.0);
+			VELOCITY = launch_velocity(parcel, wind, seed_size, seed_kick);
+			CUSTOM = vec4(parcel.source, 0.0, seed_size);
+			COLOR = vec4(seed_kick, mix(0.34, 1.0, seed_size), parcel.span, parcel.breaking);
+		}
+	}
+}
+
+float track_surface(vec3 point, float span, inout vec2 source) {
+	vec3 wave;
+	vec2 gradient;
+	mat2 mapping;
+	sample_swell_surface(source, span, wave, gradient, mapping);
+	vec2 correction = ocean_parcel_step(mapping, point.xz - source - wave.xz);
+	source += correction;
+	return wave.y + dot(gradient, correction);
+}
+
+void process() {
+	// The emission sample already uses this tick's wave clock.
+	if (ACTIVE && !RESTART) {
+		vec2 wind = normalize(ocean_wind) * mix(AIR_SPEED_MPS.x, AIR_SPEED_MPS.y, squall);
+		float drag = mix(DROP_DRAG_PER_SECOND.x, DROP_DRAG_PER_SECOND.y, CUSTOM.w);
+		VELOCITY += (vec3(wind.x, 0.0, wind.y) - VELOCITY) * (1.0 - exp(-drag * DELTA));
+		VELOCITY.y -= SPRAY_GRAVITY_MPS2 * DELTA;
+		TRANSFORM[3].xyz += VELOCITY * DELTA;
+		vec3 flight = normalize(VELOCITY);
+		vec3 reference = abs(flight.y) < 0.98 ? vec3(0, 1, 0) : vec3(0, 0, 1);
+		TRANSFORM[0].xyz = flight;
+		TRANSFORM[1].xyz = normalize(cross(flight, reference));
+		TRANSFORM[2].xyz = cross(flight, TRANSFORM[1].xyz);
+		CUSTOM.z += DELTA;
+		float water = track_surface(TRANSFORM[3].xyz, COLOR.b, CUSTOM.xy);
+		ACTIVE = CUSTOM.z < COLOR.g && TRANSFORM[3].y > water - REENTRY_TOLERANCE_M;
+	}
+}

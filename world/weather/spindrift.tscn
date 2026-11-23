@@ -1,0 +1,33 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://world/weather/Spindrift.cs" id="1"]
+[ext_resource type="Shader" path="res://world/weather/spindrift_process.gdshader" id="2"]
+[ext_resource type="Shader" path="res://world/weather/spindrift_draw.gdshader" id="3"]
+[ext_resource type="Texture2D" path="res://world/weather/marine_noise.tres" id="4"]
+
+[sub_resource type="ShaderMaterial" id="SprayMotion"]
+resource_local_to_scene = true
+shader = ExtResource("2")
+
+[sub_resource type="ShaderMaterial" id="WaterDroplets"]
+shader = ExtResource("3")
+shader_parameter/droplet_noise = ExtResource("4")
+
+[sub_resource type="QuadMesh" id="DropletCloud"]
+size = Vector2(1, 1)
+material = SubResource("WaterDroplets")
+
+[node name="Spindrift" type="GPUParticles3D"]
+script = ExtResource("1")
+visible = false
+layers = 524288
+cast_shadow = 0
+emitting = false
+amount = 4096
+lifetime = 1.25
+fixed_fps = 60
+interpolate = false
+local_coords = false
+visibility_aabb = AABB(-76, -10, -76, 152, 26, 152)
+process_material = SubResource("SprayMotion")
+draw_pass_1 = SubResource("DropletCloud")

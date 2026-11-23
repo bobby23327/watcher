@@ -1,0 +1,13 @@
+[gd_scene format=3]
+
+[node name="BeaconBounce" type="Node3D"]
+
+[node name="ColumnarCliffs" type="VoxelGI" parent="."]
+position = Vector3(0, 12, 0)
+size = Vector3(68, 32, 54)
+subdiv = 1
+
+[node name="LanternChamber" type="VoxelGI" parent="."]
+position = Vector3(0, 36.8, 0)
+size = Vector3(10, 8, 10)
+subdiv = 1

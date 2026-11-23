@@ -2,32 +2,10 @@
 
 [ext_resource type="PackedScene" path="res://world/harbour/models/broken_jetty.gltf" id="1"]
 
-[sub_resource type="BoxShape3D" id="Quay"]
-size = Vector3(3.30, 0.6, 4.05)
-
-[sub_resource type="BoxShape3D" id="QuayRemnant"]
-size = Vector3(2.20, 0.65, 1.04)
-
-[sub_resource type="BoxShape3D" id="LastBlock"]
-size = Vector3(1.10, 0.68, 1.04)
-
 [node name="SupplyJetty" type="Node3D"]
 
-[node name="MasonryAndPiles" parent="." instance=ExtResource("1")]
-
-[node name="Quayside" type="StaticBody3D" parent="."]
-
-[node name="Landing" type="CollisionShape3D" parent="Quayside"]
-position = Vector3(0, -0.31, 1.51)
-shape = SubResource("Quay")
-
-[node name="HalfCourse" type="CollisionShape3D" parent="Quayside"]
-position = Vector3(-0.55, -0.37, 4.04)
-shape = SubResource("QuayRemnant")
-
-[node name="BrokenCourse" type="CollisionShape3D" parent="Quayside"]
-position = Vector3(-1.10, -0.41, 5.05)
-shape = SubResource("LastBlock")
+[node name="MasonryAndPiles" parent="." instance=ExtResource("1") groups=["detail_piles"]]
+metadata/detail_finish = "pile"
 
 [node name="SupplyLanding" type="Marker3D" parent="." groups=["watcher_interaction_anchor"]]
 metadata/fixture_id = &"supply_landing"

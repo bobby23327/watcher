@@ -1,8 +1,10 @@
 import {TAU,UP,axes,polar,radial,tangent,place,mul,add,face,rod,box,sweep,surface} from './mesh.mjs';
-import {STUDY_WINDOW,wallRadius} from './architecture.mjs';
+import {wallRadius} from './architecture.mjs';
+import {doorThreshold} from './portals.mjs';
 
 const LENS_SIDES=48, PRISM_COUNT=19, GEAR_TEETH=36;
 export const OPTIC_AXIS=14.27;
+const PRISM_HEIGHT=1.86, OPTIC_COLUMNS=4;
 
 function doorLeaf(mesh) {
     const angle=-1.35,frame=axes(angle),hinge=[-0.73,0,4.12];
@@ -22,6 +24,21 @@ function doorLeaf(mesh) {
         if(i%3===0) rod(mesh,'iron',pos(0.92,1.11,0.23),wheel(theta),0.021);
     }
     rod(mesh,'brass',pos(0.92,1.11,0.07),pos(0.92,1.11,0.26),0.063);
+    doorIronwork(mesh,pos,frame);
+}
+
+function doorIronwork(mesh,pos,frame) {
+    for(const y of [0.46,1.72]) {
+        box(mesh,'iron',pos(0.32,y,-0.086),[0.81,0.095,0.041],frame);
+        rod(mesh,'brass',pos(-0.025,y-0.105,-0.03),pos(-0.025,y+0.105,-0.03),0.064,0.064,10);
+        for(const x of [0.19,0.57]) rod(mesh,'rust',pos(x,y,-0.104),pos(x,y,-0.129),0.031,0.028,6);
+        box(mesh,'iron',[-0.79,y,4.10],[0.15,0.19,0.078]);
+    }
+    for(const y of [0.93,1.24]) {
+        box(mesh,'iron',pos(1.13,y,-0.085),[0.15,0.12,0.044],frame);
+        rod(mesh,'brass',pos(1.13,y,-0.093),pos(1.13,y,-0.164),0.039);
+    }
+    rod(mesh,'brass',pos(1.13,0.92,-0.164),pos(1.13,1.25,-0.164),0.030);
 }
 
 function porchLamp(mesh) {
@@ -38,7 +55,7 @@ function porchLamp(mesh) {
 }
 
 function chair(mesh) {
-    const origin=[1.84,0,3.90],frame=axes(0.27);
+    const origin=[1.90,0,4.17],frame=axes(0.27);
     const pos=(x,y,z)=>place(origin,frame,[x,y,z]);
     for(const side of [-1,1]) {
         rod(mesh,'timber',pos(side*0.29,0.02,0.31),pos(side*0.25,0.55,0.26),0.037,0.035,4);
@@ -54,7 +71,8 @@ export function porch() {
     doorLeaf(mesh);
     porchLamp(mesh);
     chair(mesh);
-    const plaque=polar(4.02,1.65,0.355);
+    doorThreshold(mesh);
+    const plaque=polar(wallRadius(1.65)+0.15,1.65,0.355);
     box(mesh,'iron',plaque,[0.95,0.59,0.052],axes(0.355));
     box(mesh,'enamel',add(plaque,mul(radial(0.355),0.032)),[0.90,0.54,0.023],axes(0.355));
     for(const x of [-0.40,0.40]) for(const y of [-0.22,0.22]) {
@@ -64,25 +82,11 @@ export function porch() {
     return mesh;
 }
 
-export function studyWindow() {
-    const mesh=surface(),p=STUDY_WINDOW,frame=axes(p.angle);
-    const origin=polar(wallRadius(p.sill)-0.25,p.sill,p.angle);
-    const pos=(x,y,z)=>place(origin,frame,[x,y,z]);
-    for(const sign of [-1,1]) {
-        box(mesh,'timber',pos(sign*0.63,0.65,0),[0.066,1.36,0.092],frame);
-        box(mesh,'iron',pos(sign*0.25,0.93,0),[0.037,1.82,0.064],frame);
-    }
-    for(const y of [0.06,0.77,1.40]) box(mesh,'green',pos(0,y,0),[1.28,0.046,0.09],frame);
-    for(let i=0;i<10;i++) {
-        const a=Math.PI*i/10,b=Math.PI*(i+1)/10;
-        rod(mesh,'green',pos(0.65*Math.cos(a),1.36+0.62*Math.sin(a),0),pos(0.65*Math.cos(b),1.36+0.62*Math.sin(b),0),0.037);
-    }
-    const glazed=[pos(-0.63,0.04,-0.03),pos(0.63,0.04,-0.03)];
-    for(let i=0;i<=12;i++){
-        const a=Math.PI*i/12;
-        glazed.push(pos(0.63*Math.cos(a),1.35+0.60*Math.sin(a),-0.03));
-    }
-    face(mesh,'old_glass',glazed,radial(p.angle));
+export function porchFittingsContact() {
+    const mesh=surface();
+    doorLeaf(mesh);
+    chair(mesh);
+    doorThreshold(mesh);
     return mesh;
 }
 
@@ -107,16 +111,23 @@ export function mount() {
     return mesh;
 }
 
+function prismRadius(y) {
+    return 0.43+0.27*Math.sqrt(Math.max(0,1-(y/(PRISM_HEIGHT/2))**2));
+}
+
 function fresnelGlass(mesh) {
-    const height=1.86,step=height/PRISM_COUNT;
+    const step=PRISM_HEIGHT/PRISM_COUNT;
     for(let i=0;i<PRISM_COUNT;i++) {
-        const y=-height/2+i*step,n=(y+step/2)/(height/2);
-        const r=0.43+0.27*Math.sqrt(Math.max(0,1-n*n));
+        const y=-PRISM_HEIGHT/2+i*step, r=prismRadius(y+step/2);
         sweep(mesh,'crystal',[[r-0.105,y],[r+0.014,y+0.055],[r-0.017,y+step*0.86],[r-0.105,y+step]],LENS_SIDES);
     }
     rod(mesh,'filament',[0,-0.63,0],[0,0.63,0],0.18,0.18,24);
-    for(let i=0;i<4;i++){
-        const a=TAU*(i+0.5)/4;
+    lensColumns(mesh);
+}
+
+function lensColumns(mesh) {
+    for(let i=0;i<OPTIC_COLUMNS;i++){
+        const a=TAU*(i+0.5)/OPTIC_COLUMNS;
         rod(mesh,'brass',polar(0.8,-0.99,a),polar(0.8,1.0,a),0.03);
     }
 }
@@ -132,6 +143,24 @@ function bullseyeLens(mesh) {
         }
     }
     rod(mesh,'filament',[0,0,-0.67],[0,0,-0.85],0.106,0.096,24);
+}
+
+export function rotorContact() {
+    const mesh=surface(),step=PRISM_HEIGHT/PRISM_COUNT;
+    const surfaceProfile=Array.from({length:PRISM_COUNT},(_,i)=>{
+        const y=-PRISM_HEIGHT/2+i*step;
+        return [prismRadius(y+step/2)+0.014,y+0.055];
+    });
+    sweep(mesh,'crystal',surfaceProfile,24);
+    lensColumns(mesh);
+    for(const sign of [-1,1]){
+        rod(mesh,'brass',[0,sign*0.98-0.05,0],[0,sign*0.98+0.039,0],0.82,0.84,32);
+    }
+    for(let i=0;i<7;i++){
+        const outer=0.128+i*0.062,depth=0.11*(1-i/8);
+        rod(mesh,'crystal',[0,0,-0.65-depth],[0,0,-0.715-depth],outer,outer,24);
+    }
+    return mesh;
 }
 
 export function optic() {

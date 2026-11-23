@@ -1,4 +1,4 @@
-[gd_scene load_steps=7 format=3]
+[gd_scene load_steps=8 format=3]
 
 [ext_resource type="ArrayMesh" path="res://world/island/meshes/north_treads.res" id="1"]
 [ext_resource type="ArrayMesh" path="res://world/island/meshes/north_chain.res" id="2"]
@@ -7,9 +7,11 @@
 [ext_resource type="Material" path="res://world/island/materials/masonry.tres" id="5"]
 [ext_resource type="Material" path="res://world/island/materials/hardware.tres" id="6"]
 
+[ext_resource type="ConcavePolygonShape3D" path="res://world/island/meshes/north_guard.res" id="guard"]
+
 [node name="NorthCircuit" type="Node3D"]
 
-[node name="Masonry" type="MeshInstance3D" parent="."]
+[node name="Masonry" type="MeshInstance3D" parent="." groups=["detail_steps"]]
 mesh = ExtResource("1")
 material_override = ExtResource("5")
 
@@ -25,3 +27,8 @@ material_override = ExtResource("6")
 
 [node name="Ramp" type="CollisionShape3D" parent="WalkingSurface"]
 shape = ExtResource("4")
+
+[node name="ChainAndBollardCollision" type="StaticBody3D" parent="IronBollardsAndChain"]
+
+[node name="ForgedBarrier" type="CollisionShape3D" parent="IronBollardsAndChain/ChainAndBollardCollision"]
+shape = ExtResource("guard")

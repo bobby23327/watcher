@@ -1,0 +1,158 @@
+using Godot;
+using System;
+
+[Tool]
+public partial class FoamTransport : Node
+{
+    public static readonly Shader TransportShader = GD.Load<Shader>("res://world/weather/foam_transport.gdshader");
+    public const int FieldSide = 192;
+    public const float DomainMeters = 192.0f;
+    public static readonly Vector2I FieldSize = new(FieldSide, FieldSide);
+    public const float StepSeconds = 1.0f / 24.0f;
+    public const float MaxStepSeconds = 0.25f;
+    public const int TargetCount = 2;
+    public static readonly Godot.Collections.Array<StringName> SurfaceControls = new()
+    {
+        "wave_scale",
+        "orbital_steepness",
+        "shoreline_extent",
+        "particle_wave_times",
+        "particle_wave_gain",
+        "fft_sea_times",
+        "fft_swell_peak_m",
+        "crest_front_domain",
+        "fft_sea_gains"
+    };
+    public static readonly Godot.Collections.Array<StringName> SurfaceFields = new()
+    {
+        "particle_wave_field", "fft_sea_field", "coastal_bed", "crest_front_field"
+    };
+    private Godot.Collections.Array<SubViewport> _fields = new();
+    private Godot.Collections.Array<ShaderMaterial> _passes = new();
+    private int _latest = 0;
+    private bool _historyValid = false;
+    private float _elapsed = 0.0f;
+    private float _previousWaveClock = 0.0f;
+    private float _lastFrameClock;
+
+    public void Setup(Vector2 windDirection, Texture2D shoreWash)
+    {
+        ArgumentNullException.ThrowIfNull(shoreWash);
+        if (!(windDirection.IsFinite() && !windDirection.IsZeroApprox()))
+            throw new InvalidOperationException("Foam transport needs a finite wind direction.");
+        if (_fields.Count == 0)
+        {
+            for (int index = 0; index < TargetCount; index++)
+            {
+                AddField();
+            }
+        }
+        foreach (var passMaterial in _passes)
+        {
+            passMaterial.SetShaderParameter("ocean_wind", windDirection.Normalized());
+            passMaterial.SetShaderParameter("shore_impact_wash", shoreWash);
+        }
+        _historyValid = false;
+        _elapsed = 0.0f;
+        _lastFrameClock = 0.0f;
+    }
+
+    private void AddField()
+    {
+        var field = new SubViewport();
+        field.Size = FieldSize;
+        field.Disable3D = true;
+        field.UseHdr2D = true;
+        field.GuiDisableInput = true;
+        field.RenderTargetUpdateMode = SubViewport.UpdateMode.Disabled;
+        AddChild(field);
+        var material = new ShaderMaterial();
+        material.Shader = TransportShader;
+        var plane = new ColorRect();
+        plane.Size = (Vector2)FieldSize;
+        plane.Material = material;
+        plane.MouseFilter = Control.MouseFilterEnum.Ignore;
+        field.AddChild(plane);
+        _fields.Add(field);
+        _passes.Add(material);
+    }
+
+    public void UpdateTransport(float delta, float waveClock, Vector2 blend, ShaderMaterial water)
+    {
+        if (_fields.Count != TargetCount)
+            throw new InvalidOperationException("Set the ocean wind before updating foam.");
+        float clockDelta = waveClock - _lastFrameClock;
+        _lastFrameClock = waveClock;
+        if (blend.Y >= 1.0f)
+        {
+            ClearHistory(water);
+            return;
+        }
+        _elapsed += delta;
+        if (_elapsed >= StepSeconds && delta > 0.0f)
+        {
+            float advance = Mathf.Floor(_elapsed / StepSeconds) * StepSeconds;
+            _elapsed -= advance;
+            float sampleClock = waveClock - clockDelta * (_elapsed / delta);
+            if (advance > MaxStepSeconds)
+                _historyValid = false;
+            Publish(sampleClock, Mathf.Min(advance, MaxStepSeconds), blend, water);
+        }
+        water.SetShaderParameter("foam_history_blend", Mathf.Clamp(_elapsed / StepSeconds, 0.0f, 1.0f));
+    }
+
+    private void ClearHistory(ShaderMaterial water)
+    {
+        if (_historyValid)
+        {
+            water.SetShaderParameter("foam_history", default(Variant));
+            water.SetShaderParameter("foam_previous", default(Variant));
+        }
+        _historyValid = false;
+        _elapsed = 0.0f;
+    }
+
+    private void Publish(float clock, float seconds, Vector2 blend, ShaderMaterial water)
+    {
+        int destination = (_latest + 1) % TargetCount;
+        UpdatePass(destination, clock, seconds, blend, water);
+        _fields[destination].RenderTargetUpdateMode = SubViewport.UpdateMode.Once;
+        Variant previous = _historyValid ? _fields[_latest].GetTexture() : default(Variant);
+        water.SetShaderParameter("foam_previous", previous);
+        water.SetShaderParameter("foam_history", _fields[destination].GetTexture());
+        _latest = destination;
+        _historyValid = true;
+        _previousWaveClock = clock;
+    }
+
+    private void UpdatePass(int destination, float waveClock, float stepSeconds, Vector2 blend, ShaderMaterial water)
+    {
+        // A disabled pass must release its input before its old output becomes the next source.
+        _passes[_latest].SetShaderParameter("previous_foam", default(Variant));
+        var material = _passes[destination];
+        Variant source = _historyValid ? _fields[_latest].GetTexture() : default(Variant);
+        material.SetShaderParameter("previous_foam", source);
+        material.SetShaderParameter("step_seconds", stepSeconds);
+        material.SetShaderParameter("previous_wave_clock", _historyValid ? _previousWaveClock : waveClock);
+        material.SetShaderParameter("wave_clock", waveClock);
+        material.SetShaderParameter("squall", blend.X);
+        material.SetShaderParameter("calm", blend.Y);
+        SyncSurface(water, material);
+    }
+
+    private void SyncSurface(ShaderMaterial water, ShaderMaterial destination)
+    {
+        foreach (var control in SurfaceControls)
+        {
+            destination.SetShaderParameter(control, water.GetShaderParameter(control));
+        }
+        foreach (var parameter in SurfaceFields)
+        {
+            Texture2D field = (Texture2D)water.GetShaderParameter(parameter);
+            if (destination.GetShaderParameter(parameter).AsGodotObject() != field)
+            {
+                destination.SetShaderParameter(parameter, field);
+            }
+        }
+    }
+}

@@ -1,0 +1,355 @@
+using Godot;
+using System.Linq;
+using System.Threading.Tasks;
+
+public partial class PlayerPatrol : AsyncSceneTest
+{
+    public const string GameScene = "res://game/main.tscn";
+    public const string Forward = "survey_forward";
+    public const string Back = "survey_back";
+    public const string Left = "survey_left";
+    public const string Right = "survey_right";
+    public const string Rise = "survey_rise";
+    public const string Dive = "survey_descend";
+    public const string Fast = "survey_fast";
+    public const float ArrivalRadius = 0.24f;
+    public const float WalkTimeout = 12.0f;
+    public const float SpawnClearance = 0.12f;
+    public const float FloorSettleTime = 0.35f;
+    public const float MaxBrakingDistance = 0.45f;
+    public const float MaxStoppedSpeed = 0.03f;
+    public const float SpeedRatioTolerance = 0.08f;
+    public const float PaceSampleTime = 0.38f;
+    public static readonly Vector3 LevelPaceStart = new Vector3(0, SpawnClearance, -4.4f);
+    public const float PortalWalkTime = 1.25f;
+    public const float MinHopHeight = 0.16f;
+    public const float MaxHopHeight = 1.0f;
+    public const float HopSampleTime = 1.4f;
+    public const float HopPressTime = 0.05f;
+    public const float SurfSettleTime = 6.0f;
+    public const float DiveHoldTime = 2.0f;
+    public const float AscentHoldTime = 4.0f;
+    private Main _game;
+    private Marker3D _start;
+    private SurveyWalker _player;
+    private Camera3D _camera;
+    private WatchStation _station;
+    private int _failures = 0;
+    private Godot.Collections.Array<AudioStreamPlayer> _voices;
+    private Godot.Collections.Dictionary<string, bool> _usedClips = new();
+
+    protected override async Task RunTest()
+    {
+        string configuredScene = (string)ProjectSettings.GetSetting("application/run/main_scene");
+        var entry = (PackedScene)GD.Load<Resource>(configuredScene);
+        if (entry == null || entry.ResourcePath != GameScene)
+        {
+            GD.PushError(string.Format("F5 must launch the patrol scene. Found {0}.", configuredScene));
+            Quit(1);
+            return;
+        }
+        LoadPlayer(entry);
+        ListenForGroundSounds();
+        CheckSpawn();
+        await CheckPaces();
+        await CheckDoorway();
+        await CheckHop();
+        await CheckStairs();
+        await CheckDeveloperReturn();
+        await CheckBridge();
+        await CheckShore();
+        PhysicsFrame -= RecordGroundSounds;
+        CheckGroundSounds();
+        _game.QueueFree();
+        await ToSignal(this, SceneTree.SignalName.ProcessFrame);
+        GD.Print(string.Format("Player patrol finished with {0} failure(s).", _failures));
+        Quit(_failures > 0 ? 1 : 0);
+    }
+
+    private void LoadPlayer(PackedScene entry)
+    {
+        _game = entry.Instantiate<Main>();
+        Root.AddChild(_game);
+        _player = _game.GetNode<SurveyWalker>("Player");
+        _camera = _player.GetNode<Camera3D>("Lens");
+        _start = _game.GetNode<Marker3D>("PlayerStart");
+        _station = _game.GetNode<WatchStation>("WatchStation");
+    }
+
+    private void ListenForGroundSounds()
+    {
+        _voices = new(_player.GetNode<Footsteps>("Footsteps").GetChildren().Cast<AudioStreamPlayer>());
+        PhysicsFrame += RecordGroundSounds;
+    }
+
+    private void CheckGroundSounds()
+    {
+        foreach (string surface in new Godot.Collections.Array<string> { "stone", "wood", "sand", "shallows" })
+        {
+            Check(_usedClips.ContainsKey(surface), string.Format("Missing footstep material on the patrol route: {0}.", surface));
+        }
+    }
+
+    private void RecordGroundSounds()
+    {
+        foreach (var voice in _voices)
+        {
+            if (voice.Stream != null)
+            {
+                var clip = voice.Stream.ResourcePath.GetFile().GetBaseName();
+                _usedClips[clip.Split('_')[0]] = true;
+            }
+        }
+    }
+
+    private void CheckSpawn()
+    {
+        var forward = -_start.GlobalBasis.Z.Slide(Vector3.Up).Normalized();
+        var sight = -_camera.GlobalBasis.Z.Slide(Vector3.Up).Normalized();
+        Check(Root.GetCamera3D() == _camera, "Player must own the active camera from the first frame.");
+        Check(_player.GlobalPosition.IsEqualApprox(_start.GlobalPosition), "Spawn skipped marker position.");
+        Check(sight.IsEqualApprox(forward), "Spawn skipped marker heading.");
+        Check(_camera.GlobalPosition.IsEqualApprox(_player.EyePosition()), "First rendered eye must be at player.");
+    }
+
+    private async Task CheckDeveloperReturn()
+    {
+        CanvasLayer display = _game.GetNode<CanvasLayer>("FieldDisplay");
+        var keptPose = _player.GlobalTransform;
+        var keptHeading = _camera.GlobalBasis;
+        Check(!display.Visible, "Patrol starts with the survey HUD visible.");
+        SendKey(Key.Quoteleft);
+        Check(Root.GetCamera3D() != _camera && display.Visible, "Developer shortcut must switch camera and HUD.");
+        SendKey(Key.Key2);
+        SendKey(Key.Right);
+        SendKey(Key.Tab);
+        Input.ActionPress(Forward);
+        await WaitSeconds(PaceSampleTime);
+        Input.ActionRelease(Forward);
+        Check(_station.Weather == WatchStation.SeaState.Squall, "Developer weather did not reach the running station.");
+        SendKey(Key.Escape);
+        Check(Root.GetCamera3D() == _camera && !display.Visible, "Escape must restore the player camera and HUD.");
+        Check(_game.GetNode<WatchStation>("WatchStation") == _station, "Leaving developer tools replaced the world.");
+        Check(_player.GlobalTransform.IsEqualApprox(keptPose), "Flying in developer tools moved the patrol player.");
+        Check(_camera.GlobalBasis.IsEqualApprox(keptHeading), "Developer camera leaked its heading into the patrol.");
+    }
+
+    private void SendKey(Key key)
+    {
+        var press = new InputEventKey();
+        press.PhysicalKeycode = key;
+        press.Pressed = true;
+        Root.PushInput(press);
+        var release = (InputEventKey)press.Duplicate();
+        release.Pressed = false;
+        Root.PushInput(release);
+    }
+
+    private async Task Respawn(Vector3 feet, float heading = 0.0f)
+    {
+        Steer(Vector3.Zero);
+        _start.GlobalTransform = new Transform3D(new Basis(Vector3.Up, heading), feet);
+        _game.SpawnPlayer();
+        CheckSpawn();
+        await WaitSeconds(FloorSettleTime);
+        Check(_player.IsOnFloor(), string.Format("Player failed to find ground at {0}.", feet));
+    }
+
+    private async Task CheckPaces()
+    {
+        var start = _station.Shelter.ToGlobal(LevelPaceStart);
+        var pace = await PaceFrom(start, false, false);
+        var diagonal = await PaceFrom(start, true, false);
+        var fast = await PaceFrom(start, false, true);
+        Check(pace > 0.0f && fast > pace, string.Format("Fast pace {0:F2} must exceed walking pace {1:F2}.", fast, pace));
+        Check(Mathf.Abs(diagonal - pace) <= pace * SpeedRatioTolerance, string.Format("Diagonal pace {0:F2} differs from {1:F2}.", diagonal, pace));
+        var released = _player.GlobalPosition;
+        await WaitSeconds(FloorSettleTime);
+        Check(Horizontal(_player.Velocity).Length() < MaxStoppedSpeed, "Released player still moving.");
+        Check(Horizontal(_player.GlobalPosition - released).Length() < MaxBrakingDistance, "Braking overshoots the rail.");
+    }
+
+    private async Task<float> PaceFrom(Vector3 feet, bool diagonal, bool fast)
+    {
+        await Respawn(feet, Mathf.Pi / 2.0f);
+        Input.ActionPress(Forward);
+        if (diagonal)
+        {
+            Input.ActionPress(Right);
+        }
+        if (fast)
+        {
+            Input.ActionPress(Fast);
+        }
+        await WaitSeconds(PaceSampleTime);
+        var pace = Horizontal(_player.Velocity).Length();
+        var travel = Horizontal(_player.GlobalPosition - feet);
+        Check(travel.X < 0.0f, "Forward movement must follow the rotated marker.");
+        if (diagonal)
+        {
+            Check(travel.Y < 0.0f, "Diagonal key press must contribute sideways movement.");
+        }
+        Input.ActionRelease(Forward);
+        Input.ActionRelease(Right);
+        Input.ActionRelease(Fast);
+        return pace;
+    }
+
+    private async Task CheckDoorway()
+    {
+        var entrance = _station.RequireFixture("lighthouse_entrance");
+        await Respawn(entrance.ToGlobal(new Vector3(0, SpawnClearance, 0.6f)));
+        Input.ActionPress(Forward);
+        await WaitSeconds(PortalWalkTime);
+        Input.ActionRelease(Forward);
+        Check(_station.Shelter.Encloses(_camera.GlobalPosition), "Forward input could not cross the porch threshold.");
+    }
+
+    private async Task CheckHop()
+    {
+        var porch = _station.RequireFixture("lighthouse_entrance");
+        await Respawn(porch.GlobalPosition + Vector3.Up * SpawnClearance);
+        var floorHeight = _player.GlobalPosition.Y;
+        var highest = floorHeight;
+        Input.ActionPress(Rise);
+        await WaitSeconds(HopPressTime);
+        Input.ActionRelease(Rise);
+        for (int tick = 0; tick < Ticks(HopSampleTime); tick++)
+        {
+            await ToSignal(this, SceneTree.SignalName.PhysicsFrame);
+            highest = Mathf.Max(highest, _player.GlobalPosition.Y);
+        }
+        var rise = highest - floorHeight;
+        Check(rise > MinHopHeight && rise < MaxHopHeight, string.Format("Small hop rose {0:F2} m.", rise));
+        Check(_player.IsOnFloor(), "Jump must return to the porch.");
+    }
+
+    private async Task CheckStairs()
+    {
+        Node3D quarters = _station.GetNode<Node3D>("LighthouseSite/Quarters");
+        float radius = StationSmoke.StairWalkRadius;
+        Node3D landing = quarters.GetNode<Node3D>("LanternControls");
+        await Respawn(quarters.ToGlobal(new Vector3(radius, SpawnClearance, 0)));
+        for (int tick = 0; tick < Ticks(WalkTimeout * 2.0f); tick++)
+        {
+            if (_player.GlobalPosition.Y >= landing.GlobalPosition.Y - ArrivalRadius)
+            {
+                Steer(Vector3.Zero);
+                return;
+            }
+            var foot = quarters.ToLocal(_player.GlobalPosition);
+            var angle = Mathf.Atan2(foot.Z, foot.X) + StationSmoke.StairLookahead;
+            var next = new Vector3(Mathf.Cos(angle) * radius, foot.Y, Mathf.Sin(angle) * radius);
+            Steer(quarters.ToGlobal(next) - _player.GlobalPosition);
+            await ToSignal(this, SceneTree.SignalName.PhysicsFrame);
+        }
+        Steer(Vector3.Zero);
+        Check(false, string.Format("Patrol player stalled on the spiral stairs at {0}.", _player.GlobalPosition));
+    }
+
+    private async Task CheckBridge()
+    {
+        var bridge = (CoastalRopeBridge)_station.RequireFixture("coastal_rope_bridge");
+        Vector3 nearEnd = bridge.SampleDeckPosition(0.0f);
+        Vector3 farEnd = bridge.SampleDeckPosition(1.0f);
+        _station.SetWeather(WatchStation.SeaState.Squall);
+        await Respawn(nearEnd + Vector3.Up * SpawnClearance);
+        await WalkTo(Horizontal(farEnd));
+        Check(Mathf.Abs(_player.GlobalPosition.Y - farEnd.Y) < ArrivalRadius, "Player missed the far bridge landing.");
+        await WalkTo(Horizontal(nearEnd));
+        Check(Mathf.Abs(_player.GlobalPosition.Y - nearEnd.Y) < ArrivalRadius, "Return bridge crossing lost the deck.");
+    }
+
+    private async Task CheckShore()
+    {
+        _station.SetWeather(WatchStation.SeaState.DeadCalm);
+        await WaitSeconds(SurfSettleTime);
+        await Respawn(CoastalLayout.BeachAccess[0] + Vector3.Up * SpawnClearance);
+        foreach (Vector2 target in CoastalTraversal.BeachRoute)
+        {
+            await WalkTo(target);
+        }
+        Check(_player.CurrentMedium == SurveyWalker.Medium.Surface, "Walk into sea must become surface swimming.");
+        var air = _camera.Environment;
+        Input.ActionPress(Dive);
+        await WaitSeconds(DiveHoldTime);
+        Input.ActionRelease(Dive);
+        Check(_player.CurrentMedium == SurveyWalker.Medium.Diving && _camera.Environment != air, "Dive input must submerge the lens.");
+        Input.ActionPress(Rise);
+        await WaitSeconds(AscentHoldTime);
+        Input.ActionRelease(Rise);
+        Check(_player.CurrentMedium == SurveyWalker.Medium.Surface && _camera.Environment == air, "Surfacing must restore air optics.");
+        for (int index = CoastalTraversal.BeachRoute.Count - 1; index > -1; index += -1)
+        {
+            await WalkTo(CoastalTraversal.BeachRoute[index]);
+        }
+        Check(_player.CurrentMedium == SurveyWalker.Medium.Land && _player.IsOnFloor(), "Could not swim back and walk ashore.");
+    }
+
+    private async Task WalkTo(Vector2 target)
+    {
+        for (int tick = 0; tick < Ticks(WalkTimeout); tick++)
+        {
+            var offset = target - Horizontal(_player.GlobalPosition);
+            if (offset.Length() < ArrivalRadius)
+            {
+                Steer(Vector3.Zero);
+                return;
+            }
+            Steer(new Vector3(offset.X, 0, offset.Y));
+            await ToSignal(this, SceneTree.SignalName.PhysicsFrame);
+        }
+        Steer(Vector3.Zero);
+        Check(false, string.Format("Could not reach {0} from {1} through movement input.", target, _player.GlobalPosition));
+    }
+
+    private void Steer(Vector3 worldDirection)
+    {
+        var forward = -_camera.GlobalBasis.Z.Slide(Vector3.Up).Normalized();
+        var right = forward.Cross(Vector3.Up);
+        var direction = worldDirection.Slide(Vector3.Up).Normalized();
+        SetStrength(Forward, direction.Dot(forward));
+        SetStrength(Back, -direction.Dot(forward));
+        SetStrength(Right, direction.Dot(right));
+        SetStrength(Left, -direction.Dot(right));
+    }
+
+    private void SetStrength(StringName action, float strength)
+    {
+        if (strength > 0.0f)
+        {
+            Input.ActionPress(action, Mathf.Clamp(strength, 0.0f, 1.0f));
+        }
+        else
+        {
+            Input.ActionRelease(action);
+        }
+    }
+
+    private async Task WaitSeconds(float seconds)
+    {
+        for (int tick = 0; tick < Ticks(seconds); tick++)
+        {
+            await ToSignal(this, SceneTree.SignalName.PhysicsFrame);
+        }
+    }
+
+    private int Ticks(float seconds)
+    {
+        return Mathf.CeilToInt(seconds * Engine.PhysicsTicksPerSecond);
+    }
+
+    private Vector2 Horizontal(Vector3 value)
+    {
+        return new Vector2(value.X, value.Z);
+    }
+
+    private void Check(bool condition, string message)
+    {
+        if (!condition)
+        {
+            _failures += 1;
+            GD.PushError(message);
+        }
+    }
+}

@@ -3,9 +3,9 @@
 [ext_resource type="PackedScene" path="res://world/harbour/models/diesel_station.gltf" id="1"]
 [ext_resource type="PackedScene" path="res://world/harbour/models/service_yard.gltf" id="2"]
 [ext_resource type="PackedScene" path="res://world/harbour/models/oilskin.gltf" id="3"]
-[ext_resource type="PackedScene" path="res://world/harbour/models/fuel_drum.gltf" id="4"]
-[ext_resource type="PackedScene" path="res://world/harbour/models/freight_case.gltf" id="5"]
-[ext_resource type="Script" path="res://world/harbour/station.gd" id="6"]
+[ext_resource type="PackedScene" path="res://world/harbour/fuel_drum.tscn" id="4"]
+[ext_resource type="PackedScene" path="res://world/harbour/freight_case.tscn" id="5"]
+[ext_resource type="Script" path="res://world/harbour/Station.cs" id="6"]
 
 [sub_resource type="Gradient" id="VaporDensity"]
 offsets = PackedFloat32Array(0, 0.42, 1)
@@ -48,7 +48,7 @@ material = SubResource("VaporMaterial")
 size = Vector2(0.89, 0.89)
 
 [sub_resource type="BoxShape3D" id="BuildingShape"]
-size = Vector3(6.08, 2.88, 4.3)
+size = Vector3(6.08, 2.76, 4.34)
 
 [node name="DieselStation" type="Node3D"]
 script = ExtResource("6")
@@ -98,7 +98,7 @@ draw_pass_1 = SubResource("VaporBillboard")
 [node name="BuildingBody" type="StaticBody3D" parent="."]
 
 [node name="Walls" type="CollisionShape3D" parent="BuildingBody"]
-position = Vector3(0, 1.44, 0)
+position = Vector3(0, 1.36, 0)
 shape = SubResource("BuildingShape")
 
 [node name="DoorLight" type="OmniLight3D" parent="."]

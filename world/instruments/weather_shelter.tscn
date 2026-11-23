@@ -2,9 +2,6 @@
 
 [ext_resource type="PackedScene" path="res://world/instruments/models/shelter.glb" id="Shelter"]
 
-[sub_resource type="BoxShape3D" id="CastingShape"]
-size = Vector3(5.84, 3.01, 3.86)
-
 [node name="WeatherShelter" type="Node3D"]
 
 [node name="ShelterCasting" parent="." instance=ExtResource("Shelter")]
@@ -30,9 +27,3 @@ outline_size = 0
 pixel_size = 0.0034
 modulate = Color(0.80, 0.77, 0.65, 1)
 shaded = true
-
-[node name="ShelterBody" type="StaticBody3D" parent="."]
-
-[node name="CollisionShape3D" type="CollisionShape3D" parent="ShelterBody"]
-position = Vector3(0, 1.49, 0.03)
-shape = SubResource("CastingShape")

@@ -133,14 +133,14 @@ function indexedPrimitive(gltf, chunks, mat, data) {
     return {material:mat,attributes,indices:gltf.accessors.push({bufferView,componentType:5125,count:indices.length,type:'SCALAR'})-1};
 }
 
-export function writeGlb(path, groups, palette) {
+export function writeGlb(path, groups, palette, nodeExtras = {}) {
     const gltf = {asset:{version:'2.0',generator:'Watcher lighthouse workshop'},scene:0,scenes:[{nodes:[]}],
         nodes:[],meshes:[],materials:Object.values(palette),buffers:[],bufferViews:[],accessors:[]};
     const chunks = [];
     for (const [name, geometry] of Object.entries(groups)) {
         const primitives = Array.from(geometry, ([mat, data]) => indexedPrimitive(gltf,chunks,Object.keys(palette).indexOf(mat),data));
         gltf.scenes[0].nodes.push(gltf.nodes.length);
-        gltf.nodes.push({name,mesh:gltf.meshes.push({name,primitives})-1});
+        gltf.nodes.push({name,mesh:gltf.meshes.push({name,primitives})-1,extras:nodeExtras[name]});
     }
     const bin = Buffer.concat(chunks);
     gltf.buffers.push({byteLength:bin.length});

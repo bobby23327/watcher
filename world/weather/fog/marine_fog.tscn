@@ -1,0 +1,35 @@
+[gd_scene format=3]
+
+[ext_resource type="Shader" path="res://world/weather/fog/marine_fog.gdshader" id="density"]
+[ext_resource type="Script" path="res://world/weather/fog/MarineFog.cs" id="wind"]
+[ext_resource type="PackedScene" path="res://world/lighting/lantern_flow/lantern_flow.tscn" id="flow"]
+[ext_resource type="PackedScene" path="res://world/lighting/mist_bounce/lantern_mist_scatter.tscn" id="scatter"]
+
+[sub_resource type="FastNoiseLite" id="Billows"]
+seed = 401
+frequency = 0.054
+fractal_octaves = 3
+
+[sub_resource type="NoiseTexture3D" id="Vapor"]
+width = 48
+height = 48
+depth = 48
+seamless = true
+noise = SubResource("Billows")
+
+[sub_resource type="ShaderMaterial" id="SeaMist"]
+resource_local_to_scene = true
+shader = ExtResource("density")
+shader_parameter/water_vapor = SubResource("Vapor")
+shader_parameter/grid_extinction = Vector2(0.058, 0.135)
+shader_parameter/calm_extinction_ratio = 0.46
+
+[node name="MarineFog" type="FogVolume"]
+size = Vector3(200, 72, 200)
+material = SubResource("SeaMist")
+script = ExtResource("wind")
+WaterVapor = SubResource("Vapor")
+
+[node name="LanternFlow" parent="." instance=ExtResource("flow")]
+
+[node name="MistScatter" parent="." instance=ExtResource("scatter")]

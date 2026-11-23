@@ -1,0 +1,46 @@
+uniform sampler2D coastal_bed : hint_default_white, repeat_disable, filter_linear;
+const float BED_CELL_M = 1.0;
+const vec2 BED_DEPTH_RANGE_M = vec2(-2.0, 48.0);
+const vec2 SHOALING_DEPTH_M = vec2(1.0, 11.0);
+
+vec2 coastal_sounding(vec2 world_xz) {
+	vec2 domain_m = vec2(textureSize(coastal_bed, 0)) * BED_CELL_M;
+	vec2 encoded = textureLod(coastal_bed, world_xz / domain_m + vec2(0.5), 0.0).rg;
+	return vec2(mix(BED_DEPTH_RANGE_M.x, BED_DEPTH_RANGE_M.y, encoded.r), encoded.g);
+}
+
+float coastal_bed_depth_m(vec2 world_xz) {
+	return coastal_sounding(world_xz).x;
+}
+
+float seabed_shoaling_weight(float depth_m) {
+	return 1.0 - smoothstep(SHOALING_DEPTH_M.x, SHOALING_DEPTH_M.y, depth_m);
+}
+uniform sampler2D particle_wave_field : hint_default_black, repeat_disable, filter_linear;
+uniform vec2 particle_wave_times = vec2(0.0, 1.0);
+uniform float particle_wave_gain = 0.0;
+const float PARTICLE_CELL_METERS = 2.0;
+
+float packet_height(vec2 uv, float blend) {
+	float earlier = textureLod(particle_wave_field, uv, 0.0).r;
+	float later = textureLod(particle_wave_field, uv + vec2(0.0, 0.5), 0.0).r;
+	return mix(earlier, later, blend);
+}
+
+vec3 particle_wave_surface(vec2 world_xz, float clock) {
+	if (particle_wave_gain <= 0.0) {
+		return vec3(0.0);
+	}
+	vec2 size = vec2(textureSize(particle_wave_field, 0));
+	vec2 grid = world_xz / PARTICLE_CELL_METERS + size.x * 0.5;
+	if (any(lessThan(grid, vec2(1.0))) || any(greaterThan(grid, vec2(size.x - 1.0)))) {
+		return vec3(0.0);
+	}
+	vec2 uv = grid / size;
+	vec2 texel = 1.0 / size;
+	float interval = max(particle_wave_times.y - particle_wave_times.x, 0.0001);
+	float blend = clamp((clock - particle_wave_times.x) / interval, 0.0, 1.0);
+	float dx = packet_height(uv + vec2(texel.x, 0.0), blend) - packet_height(uv - vec2(texel.x, 0.0), blend);
+	float dz = packet_height(uv + vec2(0.0, texel.y), blend) - packet_height(uv - vec2(0.0, texel.y), blend);
+	return particle_wave_gain * vec3(packet_height(uv, blend), vec2(dx, dz) / (2.0 * PARTICLE_CELL_METERS));
+}

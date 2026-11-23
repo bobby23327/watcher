@@ -1,0 +1,41 @@
+shader_type canvas_item;
+render_mode unshaded, blend_disabled;
+
+#include "res://world/weather/maritime_cloud_density.gdshaderinc"
+
+uniform vec3 sun_direction = vec3(0.0, 1.0, 0.0);
+uniform float shadow_domain_m;
+const float OPAQUE_OPTICAL_DEPTH = 7.0;
+
+float cloud_band_transmission(vec3 origin_km, vec2 drift, vec2 heights, float range_km, float target_step_km, vec2 step_limits) {
+	vec2 span = cloud_ray_segment(origin_km, sun_direction, heights);
+	span.y = min(span.y, range_km);
+	if (span.y <= span.x) { return 1.0; }
+	float length_km = span.y - span.x;
+	int samples = int(clamp(ceil(length_km / target_step_km), step_limits.x, step_limits.y));
+	float stretch = max(0.0, 1.0 - target_step_km * float(samples) / length_km);
+	float optical_depth = 0.0;
+	for (int i = 0; i < samples; i++) {
+		vec2 interval = cloud_step_interval(i, samples, length_km, stretch);
+		float distance_km = span.x + 0.5 * (interval.x + interval.y);
+		vec3 point = cloud_sample_position(origin_km, sun_direction, distance_km, drift);
+		float density = erode_cloud_edge(point, drift, cloud_density(point, drift));
+		optical_depth += density * EXTINCTION_PER_KM * (interval.y - interval.x);
+		if (optical_depth > OPAQUE_OPTICAL_DEPTH) { break; }
+	}
+	float fade = smoothstep(0.75 * range_km, range_km, span.x);
+	return mix(exp(-optical_depth), 1.0, fade);
+}
+
+void fragment() {
+	vec2 point = (UV - 0.5) * shadow_domain_m * KM_PER_METRE;
+	vec3 origin = vec3(point.x, 0.0, point.y);
+	float sunlight = 1.0;
+	if (sun_direction.y > 0.0) {
+		vec2 drift = cloud_drift_km();
+		float low = cloud_band_transmission(origin, drift, scud_heights_km(), SCUD_RANGE_KM, SCUD_STEP_KM, SCUD_STEP_LIMITS);
+		float high = cloud_band_transmission(origin, drift, vec2(cloud_base_km(), CLOUD_TOP_KM), CLOUD_RANGE_KM, CUMULUS_STEP_KM, CUMULUS_STEP_LIMITS);
+		sunlight = low * high;
+	}
+	COLOR = vec4(vec3(sunlight), 1.0);
+}

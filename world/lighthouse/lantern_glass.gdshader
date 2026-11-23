@@ -17,7 +17,9 @@ void fragment() {
     float wet = drip * smoothstep(0.52,0.81,travel) * (1.0-smoothstep(0.82,0.98,travel));
     float grazing = pow(1.0-abs(dot(normalize(NORMAL),normalize(VIEW))),3.5);
     ALBEDO = glass_tint.rgb * (0.85+0.15*wet);
-    ROUGHNESS = 0.14+edge*0.30;
+    vec3 grain = vec3(dFdx(wet),dFdy(wet),0.0);
+    NORMAL = normalize(NORMAL - grain*0.12);
+    ROUGHNESS = 0.13+edge*0.42-wet*0.06;
     METALLIC = 0.18;
     ALPHA = 0.055+0.14*edge+0.20*wet+0.17*grazing;
 }

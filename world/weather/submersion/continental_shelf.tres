@@ -1,0 +1,6 @@
+[gd_resource type="Resource" script_class="CoastalWaterOptics" format=3]
+
+[ext_resource type="Script" path="res://world/weather/submersion/CoastalWaterOptics.cs" id="1"]
+
+[resource]
+script = ExtResource("1")

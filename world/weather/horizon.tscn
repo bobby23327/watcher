@@ -1,6 +1,6 @@
 [gd_scene format=3]
 
-[ext_resource type="Script" path="res://world/weather/horizon.gd" id="1"]
+[ext_resource type="Script" path="res://world/weather/Horizon.cs" id="1"]
 [ext_resource type="Shader" path="res://world/weather/breakwater.gdshader" id="2"]
 [ext_resource type="Shader" path="res://world/weather/crystal.gdshader" id="3"]
 [ext_resource type="Texture2D" path="res://world/weather/marine_noise.tres" id="4"]

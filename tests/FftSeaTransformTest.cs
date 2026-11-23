@@ -1,0 +1,196 @@
+using Godot;
+
+public partial class FftSeaTransformTest : SceneTree
+{
+    public static readonly Vector2 Wind = new Vector2(0.101f, -0.073f);
+    public const float Tolerance = 0.0001f;
+    public const int BenchmarkFrames = 120;
+    public const float JointTilePeriodM = 1920.0f;
+    private int _failures = 0;
+
+    public override void _Initialize()
+    {
+        Callable.From(Run).CallDeferred();
+    }
+
+    private void Run()
+    {
+        CheckDirectTransform(4);
+        CheckDirectTransform(8);
+        CheckSpectralDisplacement();
+        CheckSurfaceDerivatives();
+        CheckStormSwellScale();
+        var sea = new FftSea();
+        Root.AddChild(sea);
+        sea.Setup(Wind);
+        CheckPeriodAndTime(sea);
+        Benchmark(sea);
+        sea.Free();
+        GD.Print(string.Format("FFT sea checks finished with {0} failure(s).", _failures));
+        Quit(_failures > 0 ? 1 : 0);
+    }
+
+    private void CheckDirectTransform(int side)
+    {
+        var rng = new RandomNumberGenerator();
+        rng.Seed = (ulong)9917;
+        var input = new Vector4[side * side];
+        for (int index = 0; index < side * side; index++)
+        {
+            input[index] = new Vector4(rng.Randfn(), rng.Randfn(), rng.Randfn(), rng.Randfn());
+        }
+        var result = new FftSeaTransform(side).InversePair(input);
+        for (int row = 0; row < side; row++)
+        {
+            for (int column = 0; column < side; column++)
+            {
+                var expected = DirectDft(input, side, new Vector2I(column, row));
+                Check(result[row * side + column].DistanceTo(expected) < Tolerance, "Radix-2 inverse differs from direct 2D DFT.");
+            }
+        }
+    }
+
+    private Vector4 DirectDft(Vector4[] input, int side, Vector2I point)
+    {
+        var sum = Vector4.Zero;
+        for (int row = 0; row < side; row++)
+        {
+            for (int column = 0; column < side; column++)
+            {
+                var angle = Mathf.Tau * (point.X * column + point.Y * row) / side;
+                var mode = input[row * side + column];
+                sum += mode * Mathf.Cos(angle) + new Vector4(-mode.Y, mode.X, -mode.W, mode.Z) * Mathf.Sin(angle);
+            }
+        }
+        return sum / (float)(side * side);
+    }
+
+    private void CheckSpectralDisplacement()
+    {
+        var spectrum = new FftSeaSpectrum(new FftSeaTransform(FftSea.Side), FftSea.DomainM.X, FftSea.PeakLengthM.X, Wind.Normalized(), FftSea.LongSeed);
+        foreach (float seconds in new Godot.Collections.Array<float> { 0.0f, 3.37f, 280.125f })
+        {
+            var result = spectrum.Snapshot(seconds);
+            foreach (Vector2I grid in new Godot.Collections.Array<Vector2I> { new Vector2I(0, 0), new Vector2I(3, 19), new Vector2I(35, 41), new Vector2I(63, 63) })
+            {
+                var expected = DirectTravellingModes(spectrum, grid, seconds);
+                var value = result[grid.Y * FftSea.Side + grid.X];
+                Check(expected.DistanceTo(new Vector3(value.X, value.Y, value.Z)) < Tolerance, "Packed displacement differs from travelling Fourier modes.");
+            }
+        }
+    }
+
+    private Vector3 DirectTravellingModes(FftSeaSpectrum spectrum, Vector2I grid, float seconds)
+    {
+        var sum = Vector3.Zero;
+        for (int mode = 0; mode < spectrum.PositiveModes.Count; mode++)
+        {
+            var index = spectrum.PositiveModes[mode];
+            var cell = new Vector2I(index % FftSea.Side, Mathf.FloorToInt((float)index / FftSea.Side));
+            var spatial = Mathf.Tau * (grid.X * cell.X + grid.Y * cell.Y) / (float)FftSea.Side;
+            var travel = spectrum.PropagationModes[mode];
+            var amplitudes = spectrum.SeedsModes[mode];
+            var forward = new Vector2(amplitudes.X, amplitudes.Y).Rotated(spatial - travel.Z * seconds);
+            var reverse = new Vector2(amplitudes.Z, amplitudes.W).Rotated(-spatial - travel.Z * seconds);
+            var orbit = reverse.Y - forward.Y;
+            sum += new Vector3(travel.X * orbit, forward.X + reverse.X, travel.Y * orbit);
+        }
+        return sum * (2.0f / (float)(FftSea.Side * FftSea.Side));
+    }
+
+    private void CheckStormSwellScale()
+    {
+        var spectrum = new FftSeaSpectrum(new FftSeaTransform(FftSea.Side), FftSea.DomainM.X, FftSea.PeakLengthM.X,
+            Wind.Normalized(), FftSea.LongSeed, FftSea.StormSwellPeakM);
+        var fair = Vector2.Zero;
+        var squall = Vector2.Zero;
+        for (int tick = 0; tick < 16; tick++)
+        {
+            fair += HeightAndSlopePower(spectrum.Snapshot(2.71f * tick));
+            squall += HeightAndSlopePower(spectrum.Snapshot(2.71f * tick, 1.0f));
+        }
+        float fairLength = Mathf.Tau * Mathf.Sqrt(fair.X / fair.Y);
+        float squallLength = Mathf.Tau * Mathf.Sqrt(squall.X / squall.Y);
+        GD.Print($"Long-band RMS wavelengths, fair / squall: {fairLength:F1} / {squallLength:F1} m.");
+        Check(squallLength > 1.20f * fairLength, "The storm swell must broaden even at equal input amplitude.");
+    }
+
+    private static Vector2 HeightAndSlopePower(Vector4[] samples)
+    {
+        var power = Vector2.Zero;
+        int layer = FftSeaSpectrum.LayerSamples;
+        for (int i = 0; i < FftSea.Side * FftSea.Side; i++)
+        {
+            float h = samples[i].Y;
+            var slope = new Vector2(samples[layer + i].Y, samples[2 * layer + i].Y);
+            power += new Vector2(h * h, slope.LengthSquared());
+        }
+        return power;
+    }
+
+    private void CheckPeriodAndTime(FftSea sea)
+    {
+        var p = new Vector2(-73.5f, 2.25f);
+        var longPeriod = new Vector2(JointTilePeriodM, -JointTilePeriodM);
+        var step = 1.0f / FftSea.SnapshotHz;
+        sea.UpdateField(step, Vector2.Right, FftSea.NominalStormScale);
+        var start = sea.SampleDisplacement(p, 1.1f);
+        sea.UpdateField(2.0f * step, Vector2.Right, FftSea.NominalStormScale);
+        var end = sea.SampleDisplacement(p, 1.1f);
+        sea.UpdateField(1.5f * step, Vector2.Right, FftSea.NominalStormScale);
+        var midpoint = sea.SampleDisplacement(p, 1.1f);
+        Check(midpoint.DistanceTo(start.Lerp(end, 0.5f)) < Tolerance, "Frame interpolation must use the two bracketing FFT snapshots.");
+        Check(midpoint.DistanceTo(sea.SampleDisplacement(p + longPeriod, 1.1f)) < Tolerance, "Negative world coordinates must wrap periodically.");
+        sea.UpdateField(10488.93f, Vector2.Zero, 1.0f);
+        sea.UpdateField(1.5f * step, Vector2.Right, FftSea.NominalStormScale);
+        Check(midpoint.IsEqualApprox(sea.SampleDisplacement(p, 1.1f)), "Seeking to the same clock and weather must recover the same sea.");
+    }
+
+    private void CheckSurfaceDerivatives()
+    {
+        var plan = new FftSeaTransform(FftSea.Side);
+        foreach (float domain in new[] { FftSea.DomainM.X, FftSea.DomainM.Y })
+        {
+            var spectrum = new FftSeaSpectrum(plan, domain, domain / 8.0f, Wind.Normalized(), FftSea.ShortSeed);
+            var data = spectrum.Snapshot(3.37f);
+            for (int z = 0; z < FftSea.Side; z++)
+                for (int x = 0; x < FftSea.Side; x++)
+                    CheckSurfaceCell(data, domain, x, z);
+        }
+    }
+
+    private void CheckSurfaceCell(Vector4[] data, float domain, int x, int z)
+    {
+        int side = FftSea.Side;
+        int layer = FftSeaSpectrum.LayerSamples;
+        int index = z * side + x;
+        var dx = data[z * side + (x + 1) % side] - data[z * side + Mathf.PosMod(x - 1, side)];
+        var dz = data[((z + 1) % side) * side + x] - data[Mathf.PosMod(z - 1, side) * side + x];
+        float scale = side / (2.0f * domain);
+        Check(data[layer + index].IsEqualApprox(dx * scale), "FFT deformation along X must include the adjacent cells.");
+        Check(data[2 * layer + index].IsEqualApprox(dz * scale), "FFT deformation along Z must include the adjacent cells.");
+        if (z == 0)
+            for (int field = 0; field < FftSeaSpectrum.LayersPerTile; field++)
+                Check(data[field * layer + index] == data[field * layer + index + side * side], "Filtering must wrap within its own layer.");
+    }
+
+    private void Benchmark(FftSea sea)
+    {
+        var elapsed = Time.GetTicksUsec();
+        for (int frame = 0; frame < BenchmarkFrames; frame++)
+        {
+            sea.UpdateField((float)frame / FftSea.SnapshotHz, Vector2.Right, FftSea.NominalStormScale);
+        }
+        var averageMs = (Time.GetTicksUsec() - elapsed) / (1000.0f * BenchmarkFrames);
+        GD.Print(string.Format("Saturated two-cascade FFT and atlas publication: {0:F2} ms per snapshot.", averageMs));
+    }
+
+    private void Check(bool valid, string message)
+    {
+        if (!valid)
+        {
+            _failures += 1;
+            GD.PushError(message);
+        }
+    }
+}
