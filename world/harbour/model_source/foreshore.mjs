@@ -1,4 +1,4 @@
-import {Asset,X,Y,Z,add,mul,unit,cross} from './mesh.mjs';
+import {Asset,X,Y,add,mul,unit,cross} from './mesh.mjs';
 
 function stone(g,x,y,z,w,h,d,seed){
   const ring=[[-0.43,-0.5],[0.40,-0.5],[0.5,-0.38],[0.5,0.43],[0.39,0.5],[-0.42,0.5],[-0.5,0.39],[-0.5,-0.37]];
@@ -10,8 +10,7 @@ function stone(g,x,y,z,w,h,d,seed){
   }
   g.face(ring.map((_,i)=>point(i,0,0.945)).reverse(),'masonry');
 }
-export function jetty(){
-  const g=new Asset('broken_jetty');
+function buildQuay(g){
   g.group('RivenQuay');
   for(let row=0;row<6;row++)for(let i=0;i<3;i++){
     if(row===5&&i!==0||row===4&&i===2)continue;
@@ -19,6 +18,8 @@ export function jetty(){
     stone(g,(i-1)*1.10,-y,row*1.01,1.10,0.90,1.02,7*row+i);
     if(row<4)stone(g,(i-1)*1.11,-0.91-y,row*1.01,1.12,1.9,1.02,2*row-i);
   }
+}
+function buildPiles(g){
   g.group('SplinteredPiles');
   for(const [x,z,h] of [[-1.22,4.67,0.65],[1.30,4.82,0.43],[-1.37,6.21,-0.20],[1.16,6.74,-0.45],[-0.92,8.32,-0.73]]){
     const a=[x,-3.22,z],b=[x+0.14,h,z+0.11];
@@ -29,6 +30,8 @@ export function jetty(){
       g.pipe(add(b,[dx,-0.01,dz]),add(b,[dx*1.32,0.08+0.08*i,dz*1.27]),0.055,'timber',5,0.009);
     }
   }
+}
+function buildMoorings(g){
   g.group('OldMoorings');
   for(const [x,z] of [[-1.29,1.65],[1.22,3.12]]){
     g.block([x,0.06,z],[0.45,0.13,0.44],'oxide');
@@ -41,6 +44,12 @@ export function jetty(){
     const v=[0,Math.cos(i*Math.PI/2),Math.sin(i*Math.PI/2)];
     g.pipe(add([1.69,-0.35,2.06],mul(v,0.295)),add([1.69,-0.35,2.06],mul(v,0.47)),0.075,'ivory',10);
   }
+}
+export function jetty(){
+  const g = new Asset('broken_jetty');
+  buildQuay(g);
+  buildPiles(g);
+  buildMoorings(g);
   return g;
 }
 function barnacle(g,c,n,size){
