@@ -1,10 +1,12 @@
 shader_type spatial;
 render_mode unshaded, blend_add, depth_draw_never, cull_back, shadows_disabled, fog_disabled;
+#include "res://world/weather/fog/fog_extent.gdshaderinc"
 
 uniform vec4 beam_color : source_color = vec4(1.0,0.94,0.76,1.0);
 uniform vec4 skirt_color : source_color = vec4(0.95,0.60,0.19,1.0);
 uniform vec2 marine_air = vec2(0.0);
 uniform float daylight = 0.0;
+uniform float volumetric_reach = 0.0;
 uniform sampler2D marine_noise : repeat_enable, filter_linear_mipmap;
 uniform sampler2D scene_depth : hint_depth_texture, repeat_disable, filter_nearest;
 instance uniform float inner_lens = 0.0;
@@ -35,6 +37,15 @@ float depth_fade(vec2 uv, mat4 inverse_projection, float surface_z) {
 	return smoothstep(0.0, 1.6, surface_z-back.z/back.w);
 }
 
+float distant_beam_weight(float camera_depth, float lens_distance) {
+	if (volumetric_reach <= 0.0) {
+		return 1.0;
+	}
+	float outside_view = smoothstep(volumetric_reach * 0.72, volumetric_reach, camera_depth);
+	float outside_bank = smoothstep(COASTAL_FOG_RADIUS_M.x, COASTAL_FOG_RADIUS_M.y, lens_distance);
+	return max(outside_bank, outside_view);
+}
+
 void fragment() {
 	float facing = max(0.12,length(cross(VIEW,normalize(axis_view))));
 	float chord = clamp(abs(dot(normalize(radial_view),VIEW))/facing,0.0,1.0);
@@ -44,5 +55,6 @@ void fragment() {
 	float fade = exp(-run/reach)/(1.0+run*0.012);
 	float strength = mix(0.74,0.095,daylight) * (1.0+marine_air.x*0.36);
 	ALBEDO = mix(skirt_color.rgb,beam_color.rgb,inner_lens*0.88+0.12*chord);
-	ALPHA = fringe*fade*air*strength*smoothstep(0.72,2.2,run)*depth_fade(SCREEN_UV,INV_PROJECTION_MATRIX,VERTEX.z);
+	ALPHA = fringe*fade*air*strength*smoothstep(0.72,2.2,run)*depth_fade(SCREEN_UV,INV_PROJECTION_MATRIX,VERTEX.z)
+		* distant_beam_weight(-VERTEX.z, run);
 }

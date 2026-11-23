@@ -29,6 +29,9 @@ public partial class LighthouseBeacon : Node3D
     public static readonly Color UnlitWick = new Color("#5d5345");
     public const string CrystalMaterial = "Prismatic flint glass";
     public const string WickMaterial = "Beacon filament";
+    private const float PrismSurfaceAlpha = 0.24f;
+    private const float PrismScatterEnergy = 0.06f;
+    private const float IncandescentWickEnergy = 7.0f;
     [Export(PropertyHint.Range, "0.0,12.0,0.1,suffix:rpm")]
     public float RotationsPerMinute { get; set; } = 2.2f;
     [Export(PropertyHint.Range, "0.1,40.0,0.1,suffix:s")]
@@ -70,37 +73,47 @@ public partial class LighthouseBeacon : Node3D
         }
     }
     private MeshInstance3D _beam;
+    private MarineFog _marineFog;
+    private ShaderMaterial _beamMaterial;
     private SpotLight3D _projector;
+    private SpotLight3D _lensExit;
+    private SpotLight3D _lowerSpill;
     private OmniLight3D _chamberLight;
     private StandardMaterial3D _crystal;
     private StandardMaterial3D _wick;
     private Vector2 _atmosphere = Vector2.Zero;
     private MarineState _weather = MarineState.BlueHour;
     private Tween _weatherTransition;
+    private float _volumetricReach = -1.0f;
+    private bool _supportsVolumetricFog;
 
     public override void _Ready()
     {
         _beam = GetNode<MeshInstance3D>("%Beam");
+        _beamMaterial = (ShaderMaterial)_beam.MaterialOverride;
+        _marineFog = GetNode<MarineFog>("%MarineFog");
         _projector = GetNode<SpotLight3D>("%Projector");
+        _lensExit = GetNode<SpotLight3D>("%LensExit");
+        _lowerSpill = GetNode<SpotLight3D>("%LowerSpill");
         _chamberLight = GetNode<OmniLight3D>("%ChamberLight");
+        _supportsVolumetricFog = RenderingServer.GetCurrentRenderingMethod() == "forward_plus";
+        BindOpticalSurfaces();
+        ApplyOptics();
+        ScatterLight(TargetAtmosphere());
+    }
+
+    private void BindOpticalSurfaces()
+    {
         var surfaces = GetNode<Node3D>("%PrismAssembly").FindChildren("*", "MeshInstance3D", true, false);
         if (surfaces.Count != 1)
-        {
-            RejectOptic("The Fresnel rotor must supply one authored optical mesh.");
-            return;
-        }
+            throw new InvalidOperationException("The Fresnel rotor must supply one authored optical mesh.");
         var prismMesh = (MeshInstance3D)surfaces[0];
         for (int index = 0; index < prismMesh.Mesh.GetSurfaceCount(); index++)
         {
             BindMaterial(prismMesh, index);
         }
         if (_crystal == null || _wick == null)
-        {
-            RejectOptic("The rotor requires both cut glass and an arc-lamp filament.");
-            return;
-        }
-        ApplyOptics();
-        ScatterLight(TargetAtmosphere());
+            throw new InvalidOperationException("The rotor requires both cut glass and an arc-lamp filament.");
     }
 
     public Error SetWeather(int mode)
@@ -138,17 +151,29 @@ public partial class LighthouseBeacon : Node3D
     private void ScatterLight(Vector2 blend)
     {
         _atmosphere = blend;
-        var material = (ShaderMaterial)_beam.MaterialOverride;
-        material.SetShaderParameter("marine_air", blend);
+        _beamMaterial.SetShaderParameter("marine_air", blend);
+        _marineFog.SetWeatherBlend(blend);
     }
 
     public override void _Process(double deltaSeconds)
     {
+        UpdateBeamReach();
         float delta = (float)deltaSeconds;
         if (Powered)
         {
             RotateY(Mathf.Tau * RotationsPerMinute * delta / 60.0f);
         }
+    }
+
+    private void UpdateBeamReach()
+    {
+        var environment = GetViewport().GetCamera3D()?.Environment ?? GetWorld3D().Environment;
+        float reach = _supportsVolumetricFog && environment?.VolumetricFogEnabled == true
+            ? environment.VolumetricFogLength : 0.0f;
+        if (_volumetricReach == reach)
+            return;
+        _volumetricReach = reach;
+        _beamMaterial.SetShaderParameter("volumetric_reach", reach);
     }
 
     private void BindMaterial(MeshInstance3D prisms, int index)
@@ -160,6 +185,8 @@ public partial class LighthouseBeacon : Node3D
         prisms.SetSurfaceOverrideMaterial(index, local);
         if (original.ResourceName == CrystalMaterial)
         {
+            local.Metallic = 0.0f;
+            local.AlbedoColor = new Color(local.AlbedoColor, PrismSurfaceAlpha);
             _crystal = local;
         }
         else
@@ -168,34 +195,28 @@ public partial class LighthouseBeacon : Node3D
         }
     }
 
-    private void RejectOptic(string reason)
-    {
-        SetProcess(false);
-        GD.PushError(reason);
-        GetTree().Quit((int)Error.InvalidData);
-    }
-
     private void ApplyOptics()
     {
         var color = FilterColors[(int)CurrentOpticalFilter];
         _beam.Visible = Powered;
         _projector.Visible = Powered;
+        _lensExit.Visible = Powered;
         _chamberLight.Visible = Powered;
-        _projector.LightColor = color;
         var skirt = CurrentOpticalFilter == OpticalFilter.Amber ? new Color("#f29930") : color.Darkened(0.15f);
-        GetNode<SpotLight3D>("%LowerSpill").LightColor = skirt;
+        _projector.LightColor = CurrentOpticalFilter == OpticalFilter.Amber ? color.Lerp(skirt, 0.38f) : color;
+        _lowerSpill.LightColor = skirt;
+        _lensExit.LightColor = color.Lerp(skirt, 0.24f);
         _chamberLight.LightColor = color;
-        var atmosphericBeam = (ShaderMaterial)_beam.MaterialOverride;
-        atmosphericBeam.SetShaderParameter("beam_color", color);
-        atmosphericBeam.SetShaderParameter("skirt_color", skirt);
-        TintGlass(_crystal, color.Lerp(UnlitGlass, 0.36f), 0.75f, UnlitGlass);
-        TintGlass(_wick, color, 2.6f, UnlitWick);
+        _beamMaterial.SetShaderParameter("beam_color", color);
+        _beamMaterial.SetShaderParameter("skirt_color", skirt);
+        var prism = UnlitGlass.Darkened(0.48f).Lerp(color.Darkened(0.54f), 0.28f);
+        TintGlass(_crystal, prism, PrismScatterEnergy, UnlitGlass);
+        TintGlass(_wick, color, IncandescentWickEnergy, UnlitWick);
     }
 
     public void SetSolarAltitude(float altitude)
     {
-        var material = (ShaderMaterial)_beam.MaterialOverride;
-        material.SetShaderParameter("daylight", Mathf.SmoothStep(-0.16f, 0.25f, altitude));
+        _beamMaterial.SetShaderParameter("daylight", Mathf.SmoothStep(-0.16f, 0.25f, altitude));
     }
 
     private void TintGlass(StandardMaterial3D material, Color tint, float energy, Color dormant)
