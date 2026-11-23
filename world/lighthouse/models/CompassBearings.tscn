@@ -1,0 +1,123 @@
+[gd_scene format=3]
+
+[node name="CompassRose" type="Node3D"]
+
+[node name="Bearing180" type="Label3D" parent="."]
+position = Vector3(0, 14.86, 3.22051)
+rotation = Vector3(0, 3.141593, 0)
+text = "S  180°"
+font_size = 36
+pixel_size = 0.0029
+outline_size = 0
+modulate = Color(0.70, 0.75, 0.68, 0.83)
+double_sided = false
+
+[node name="Bearing150" type="Label3D" parent="."]
+position = Vector3(1.61026, 14.86, 2.78904)
+rotation = Vector3(0, 3.665191, 0)
+text = "150°"
+font_size = 36
+pixel_size = 0.0029
+outline_size = 0
+modulate = Color(0.70, 0.75, 0.68, 0.83)
+double_sided = false
+
+[node name="Bearing120" type="Label3D" parent="."]
+position = Vector3(2.78904, 14.86, 1.61026)
+rotation = Vector3(0, 4.188790, 0)
+text = "120°"
+font_size = 36
+pixel_size = 0.0029
+outline_size = 0
+modulate = Color(0.70, 0.75, 0.68, 0.83)
+double_sided = false
+
+[node name="Bearing90" type="Label3D" parent="."]
+position = Vector3(3.22051, 14.86, 0)
+rotation = Vector3(0, 4.712389, 0)
+text = "E  090°"
+font_size = 36
+pixel_size = 0.0029
+outline_size = 0
+modulate = Color(0.70, 0.75, 0.68, 0.83)
+double_sided = false
+
+[node name="Bearing60" type="Label3D" parent="."]
+position = Vector3(2.78904, 14.86, -1.61026)
+rotation = Vector3(0, 5.235988, 0)
+text = "060°"
+font_size = 36
+pixel_size = 0.0029
+outline_size = 0
+modulate = Color(0.70, 0.75, 0.68, 0.83)
+double_sided = false
+
+[node name="Bearing30" type="Label3D" parent="."]
+position = Vector3(1.61026, 14.86, -2.78904)
+rotation = Vector3(0, 5.759587, 0)
+text = "030°"
+font_size = 36
+pixel_size = 0.0029
+outline_size = 0
+modulate = Color(0.70, 0.75, 0.68, 0.83)
+double_sided = false
+
+[node name="Bearing0" type="Label3D" parent="."]
+position = Vector3(0, 14.86, -3.22051)
+rotation = Vector3(0, 6.283185, 0)
+text = "N  000°"
+font_size = 36
+pixel_size = 0.0029
+outline_size = 0
+modulate = Color(0.70, 0.75, 0.68, 0.83)
+double_sided = false
+
+[node name="Bearing330" type="Label3D" parent="."]
+position = Vector3(-1.61026, 14.86, -2.78904)
+rotation = Vector3(0, 6.806784, 0)
+text = "330°"
+font_size = 36
+pixel_size = 0.0029
+outline_size = 0
+modulate = Color(0.70, 0.75, 0.68, 0.83)
+double_sided = false
+
+[node name="Bearing300" type="Label3D" parent="."]
+position = Vector3(-2.78904, 14.86, -1.61026)
+rotation = Vector3(0, 7.330383, 0)
+text = "300°"
+font_size = 36
+pixel_size = 0.0029
+outline_size = 0
+modulate = Color(0.70, 0.75, 0.68, 0.83)
+double_sided = false
+
+[node name="Bearing270" type="Label3D" parent="."]
+position = Vector3(-3.22051, 14.86, 0)
+rotation = Vector3(0, 7.853982, 0)
+text = "W  270°"
+font_size = 36
+pixel_size = 0.0029
+outline_size = 0
+modulate = Color(0.70, 0.75, 0.68, 0.83)
+double_sided = false
+
+[node name="Bearing240" type="Label3D" parent="."]
+position = Vector3(-2.78904, 14.86, 1.61026)
+rotation = Vector3(0, 8.377580, 0)
+text = "240°"
+font_size = 36
+pixel_size = 0.0029
+outline_size = 0
+modulate = Color(0.70, 0.75, 0.68, 0.83)
+double_sided = false
+
+[node name="Bearing210" type="Label3D" parent="."]
+position = Vector3(-1.61026, 14.86, 2.78904)
+rotation = Vector3(0, 8.901179, 0)
+text = "210°"
+font_size = 36
+pixel_size = 0.0029
+outline_size = 0
+modulate = Color(0.70, 0.75, 0.68, 0.83)
+double_sided = false
