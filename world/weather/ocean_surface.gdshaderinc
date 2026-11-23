@@ -86,6 +86,6 @@ float crest_front_breaking(vec2 source, float instability) {
 	if (surveyed <= 0.0 || instability <= 0.0) return instability;
 	float front = textureLod(crest_front_field, centered + 0.5, 0.0).r;
 	// Isolated spill still occurs on unsurveyed weak tips. Active fronts can meet on a common ridge.
-	float spreading = clamp(instability * 0.45 + front * sqrt(instability) * 0.97, 0.0, 1.0);
+	float spreading = clamp(instability * 0.59 + front * sqrt(instability) * 0.92, 0.0, 1.0);
 	return mix(instability, spreading, surveyed);
 }

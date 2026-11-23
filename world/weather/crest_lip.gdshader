@@ -77,17 +77,18 @@ void vertex() {
 
 void fragment() {
 	float clump = texture(breakup, parcel_axes * vec2(0.24, 0.105) + lip_seed).r;
-	float bubbles = texture(wind_sea_detail, parcel_axes * vec2(0.27, 0.35) + vec2(lip_seed, clump * 0.18)).b;
-	float lace = smoothstep(0.32, 0.78, clump + 0.19 * (bubbles - 0.5));
-	float froth = smoothstep(0.0, 0.78, crown) * (0.46 + 0.54 * lace);
-	ALBEDO = mix(vec3(0.012, 0.059, 0.076), vec3(0.65, 0.70, 0.67), froth);
+	vec2 grains = texture(wind_sea_detail, parcel_axes * vec2(0.27, 0.35) + vec2(lip_seed, clump * 0.08)).rb;
+	float lace = smoothstep(0.34, 0.77, clump + 0.78 * (grains.x - 0.5) + 0.24 * (grains.y - 0.5));
+	float froth = smoothstep(0.11, 0.87, crown) * lace;
+	ALBEDO = mix(vec3(0.018, 0.087, 0.089), vec3(0.59, 0.66, 0.64), froth);
 	ROUGHNESS = mix(0.21, 0.76, froth);
 	SPECULAR = 0.34;
 	vec3 macro_normal = normalize(mat3(INV_VIEW_MATRIX) * NORMAL);
 	vec3 to_eye = normalize(CAMERA_POSITION_WORLD - lip_world);
 	float fresnel = 1.0 - sea_surface_transmission(abs(dot(macro_normal, to_eye)));
-	vec3 sky = maritime_atmosphere(reflect(-to_eye, macro_normal), squall, 0.0);
+	vec3 reflected = reflect(-to_eye, macro_normal);
+	vec3 sky = maritime_atmosphere(reflected, squall, 0.0) * smoothstep(-0.18, 0.22, reflected.y);
 	EMISSION = sea_sky_fill * ALBEDO + sky * fresnel * (1.0 - froth);
 	sea_sun_visibility = sea_cloud_transmission(lip_world);
-	ALPHA = smoothstep(0.04, 0.42, lip_energy) * mix(0.27, 0.97, froth);
+	ALPHA = smoothstep(0.04, 0.42, lip_energy) * (0.085 + 0.84 * froth);
 }

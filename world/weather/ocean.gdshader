@@ -173,6 +173,12 @@ vec3 open_sea_fill(vec3 view_ray, vec3 normal_ws, vec4 reflected, vec3 pigment, 
 	return pigment * sea_sky_fill * skylight + reflected_light * fresnel * (1.0 - foam) * (1.0 - 0.55 * roughness);
 }
 
+void blend_sea_horizon(vec3 ray, float range_m, inout vec3 albedo, inout vec3 emission) {
+	float haze = 0.22 * smoothstep(300.0, 1100.0, range_m);
+	albedo *= 1.0 - haze;
+	emission = mix(emission, horizon_light(ray, squall, anomaly), haze);
+}
+
 void fragment() {
 	vec2 p = water_position.xz;
 	vec3 sightline = normalize(water_position - CAMERA_POSITION_WORLD);
@@ -196,9 +202,7 @@ void fragment() {
 	EMISSION += sea_subsurface_radiance(geometric_normal, -sightline, crest_height, crest_compression, vec2(whitewater.entrained_air, foam), anomaly, sea_sun_visibility);
 	float transmission = exp(-contact.view_depth*(1.8+0.72*squall))*0.36*(1.0-foam);
 	ALPHA = 1.0-transmission;
-	float distant_water = 0.22 * smoothstep(300.0, 1100.0, view_range);
-	ALBEDO *= 1.0 - distant_water;
-	EMISSION = mix(EMISSION, horizon_light(sightline, squall, anomaly), distant_water);
+	blend_sea_horizon(sightline, view_range, ALBEDO, EMISSION);
 	if (!FRONT_FACING) {
 		shade_submerged_surface(world_normal, sightline, p, wave_clock, squall, ALBEDO, EMISSION, RADIANCE, ALPHA);
 		EMISSION += ALBEDO * sea_sky_fill;
