@@ -124,7 +124,8 @@ void fragment() {
 	if (coast > WET_MARGIN_METERS.x) {
 		FoamSurface surface = foam_surface_at(p);
 		vec2 world_gradient = ocean_world_gradient(surface.mapping, surface.gradient);
-		float breaking = swell_breaking_weight(surface.displacement.y, 1.0 - determinant(surface.mapping), world_gradient, coast);
+		float instability = swell_breaking_weight(surface.displacement.y, 1.0 - determinant(surface.mapping), world_gradient, coastal_bed_depth_m(p));
+		float breaking = crest_front_breaking(surface.source, instability);
 		float wet = smoothstep(WET_MARGIN_METERS.x, WET_MARGIN_METERS.y, coast);
 		float impact = REBOUND_BUBBLE_SUPPLY * texture(shore_impact_wash, UV).r;
 		vec2 previous = advected_bubbles(p, surface, SCREEN_PIXEL_SIZE.x * FOAM_DOMAIN_METERS);

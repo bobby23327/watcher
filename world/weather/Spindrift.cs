@@ -14,6 +14,7 @@ public partial class Spindrift : GpuParticles3D
         "wave_scale",
         "orbital_steepness",
         "shoreline_extent",
+        "crest_front_domain",
         "ocean_wind",
         "fft_sea_times",
         "fft_swell_peak_m",
@@ -21,7 +22,7 @@ public partial class Spindrift : GpuParticles3D
         "particle_wave_times",
         "particle_wave_gain"
     };
-    public static readonly Godot.Collections.Array<string> SurfaceTextures = new() { "fft_sea_field", "particle_wave_field" };
+    public static readonly Godot.Collections.Array<string> SurfaceTextures = new() { "fft_sea_field", "particle_wave_field", "coastal_bed", "crest_front_field" };
 
     public void UpdateFrom(Camera3D observer, ShaderMaterial water, bool sheltered)
     {

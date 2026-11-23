@@ -1,0 +1,28 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://world/weather/CrestFronts.cs" id="1"]
+[ext_resource type="Shader" path="res://world/weather/crest_lip.gdshader" id="2"]
+
+[sub_resource type="ShaderMaterial" id="LipWater"]
+resource_local_to_scene = true
+render_priority = 1
+shader = ExtResource("2")
+
+[sub_resource type="PlaneMesh" id="CurlSection"]
+size = Vector2(2, 1)
+subdivide_width = 20
+subdivide_depth = 9
+
+[sub_resource type="MultiMesh" id="Lips"]
+resource_local_to_scene = true
+transform_format = 1
+use_custom_data = true
+mesh = SubResource("CurlSection")
+
+[node name="CrestFronts" type="MultiMeshInstance3D"]
+script = ExtResource("1")
+layers = 524288
+cast_shadow = 0
+extra_cull_margin = 14.0
+multimesh = SubResource("Lips")
+material_override = SubResource("LipWater")

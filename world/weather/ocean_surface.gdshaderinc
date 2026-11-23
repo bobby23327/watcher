@@ -8,8 +8,9 @@ uniform float wave_scale = 1.0;
 uniform float orbital_steepness : hint_range(0.0, 1.0) = 0.8;
 uniform float squall : hint_range(0.0, 1.0) = 0.0;
 uniform float shoreline_extent : hint_range(0.3, 2.0) = 1.0;
+uniform sampler2D crest_front_field : hint_default_black, repeat_disable, filter_linear;
+uniform vec4 crest_front_domain = vec4(0.0);
 
-const vec2 WHITEWATER_SHOAL_RANGE_M = vec2(1.0, 13.0);
 const vec2 WHITECAP_HEIGHT_RANGE_M = vec2(0.36, 0.78);
 const float SHOAL_BREAK_HEIGHT_RELIEF_M = 0.12;
 const vec2 WHITECAP_COMPRESSION = vec2(0.073, 0.148);
@@ -54,8 +55,8 @@ void sample_swell_surface(vec2 source, float span, out vec3 displacement, out ve
 	sample_swell_surface_at(source, span, wave_clock, displacement, gradient, mapping);
 }
 
-float swell_breaking_weight(float height_m, float compression, vec2 world_gradient, float coast_m) {
-	float shoal = 1.0 - smoothstep(WHITEWATER_SHOAL_RANGE_M.x, WHITEWATER_SHOAL_RANGE_M.y, abs(coast_m) / shoreline_extent);
+float swell_breaking_weight(float height_m, float compression, vec2 world_gradient, float depth_m) {
+	float shoal = seabed_shoaling_weight(depth_m / shoreline_extent);
 	float relative_height = height_m / max(wave_scale, 0.001);
 	vec2 heights = WHITECAP_HEIGHT_RANGE_M - shoal * SHOAL_BREAK_HEIGHT_RELIEF_M;
 	float high_water = smoothstep(heights.x, heights.y, relative_height);
@@ -67,4 +68,15 @@ float swell_breaking_weight(float height_m, float compression, vec2 world_gradie
 	float spilling = 1.0 - smoothstep(TRAILING_SLOPE_RANGE.x, TRAILING_SLOPE_RANGE.y, back_slope);
 	float wind_break = smoothstep(SPILLING_FACE_SLOPE.x, SPILLING_FACE_SLOPE.y, face_slope) * squall * smoothstep(0.025, threshold, compression);
 	return high_water * max(folding * spilling, wind_break);
+}
+
+float crest_front_breaking(vec2 source, float instability) {
+	vec2 centered = (source - crest_front_domain.xy) * crest_front_domain.z;
+	float edge = max(abs(centered.x), abs(centered.y));
+	float surveyed = crest_front_domain.w * (1.0 - smoothstep(0.35, 0.49, edge));
+	if (surveyed <= 0.0 || instability <= 0.0) return instability;
+	float front = textureLod(crest_front_field, centered + 0.5, 0.0).r;
+	// Isolated spill still occurs on unsurveyed weak tips. Active fronts can meet on a common ridge.
+	float spreading = clamp(instability * 0.45 + front * sqrt(instability) * 0.97, 0.0, 1.0);
+	return mix(instability, spreading, surveyed);
 }

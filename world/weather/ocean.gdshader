@@ -87,8 +87,9 @@ FoamPattern foam_pattern(vec2 axes) {
 	return pat;
 }
 
-Whitewater breaking_water(vec2 p, vec2 parcel_axes, float coast, WaterContact contact) {
-	float breaker = swell_breaking_weight(water_position.y, crest_compression, swell_gradient, coast);
+Whitewater breaking_water(vec2 p, vec2 parcel_axes, float depth_m, WaterContact contact) {
+	float instability = swell_breaking_weight(water_position.y, crest_compression, swell_gradient, depth_m);
+	float breaker = crest_front_breaking(p - orbital_sweep, instability);
 	FoamPattern pat = foam_pattern(parcel_axes);
 	vec2 history = transported_foam(p);
 	float turbulence = 0.60 * pat.eddy + 0.40 * pat.froth;
@@ -114,8 +115,8 @@ vec3 wind_ruffled_normal(vec2 fine_slope, float foam) {
 	return normalize(vec3(-slope.x, 1.0, -slope.y));
 }
 
-vec3 water_color(vec2 p, float coast, Whitewater whitewater) {
-	float shelf = 1.0-smoothstep(-4.0,17.0,coast);
+vec3 water_color(vec2 p, float depth_m, Whitewater whitewater) {
+	float shelf = seabed_shoaling_weight(depth_m + water_position.y);
 	vec3 deep = mix(DEEP_WATER_SCATTER, vec3(0.006,0.030,0.043), squall);
 	vec3 tidal = mix(deep, vec3(0.021,0.100,0.104), shelf * 0.66);
 	float interference = 0.5+0.5*sin(length(p*0.065)+texture(breakup,p*0.018).r*4.0);
@@ -124,11 +125,11 @@ vec3 water_color(vec2 p, float coast, Whitewater whitewater) {
 	return mix(mix(tidal, oil, anomaly), SPILLING_FOAM_TINT, whitewater.surface_foam);
 }
 
-vec3 sea_face_normal(WaterContact contact, float coast, out Whitewater whitewater, out float roughness) {
+vec3 sea_face_normal(WaterContact contact, float depth_m, out Whitewater whitewater, out float roughness) {
 	mat2 wind = wind_frame(normalize(ocean_wind));
 	vec2 axes = transpose(wind) * (water_position.xz - orbital_sweep);
 	float gust = texture(breakup, axes * vec2(0.014, 0.009) - vec2(wave_clock * 0.011, 0.0)).r;
-	whitewater = breaking_water(water_position.xz, axes, coast, contact);
+	whitewater = breaking_water(water_position.xz, axes, depth_m, contact);
 	WindFace face = sample_wind_face(axes, wave_clock, gust, squall, anomaly);
 	roughness = mix(face.roughness, 0.76, whitewater.surface_foam);
 	return wind_ruffled_normal(wind * face.slope, whitewater.surface_foam);
@@ -175,13 +176,13 @@ void fragment() {
 	float view_range = length(water_position - CAMERA_POSITION_WORLD);
 	vec3 geometric_normal = normalize(vec3(-swell_gradient.x, 1.0, -swell_gradient.y));
 	WaterContact contact = sample_water_contact(SCREEN_UV, VERTEX, water_position, geometric_normal, INV_PROJECTION_MATRIX, VIEW_MATRIX);
-	float coast = basalt_shoal_distance(p);
+	float depth_m = coastal_bed_depth_m(p);
 	Whitewater whitewater;
 	float roughness;
-	vec3 world_normal = sea_face_normal(contact, coast, whitewater, roughness);
+	vec3 world_normal = sea_face_normal(contact, depth_m, whitewater, roughness);
 	float foam = whitewater.surface_foam;
 	NORMAL = normalize((VIEW_MATRIX*vec4(world_normal,0.0)).xyz);
-	ALBEDO = water_color(p, coast, whitewater);
+	ALBEDO = water_color(p, depth_m, whitewater);
 	ROUGHNESS = roughness;
 	METALLIC = anomaly * 0.185 * (1.0 - foam);
 	SPECULAR = sqrt(SEA_NORMAL_INCIDENCE_REFLECTANCE / 0.16);
