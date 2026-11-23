@@ -1,0 +1,11 @@
+[gd_resource type="Resource" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://world/island/authoring/route_profile.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+station = &"west"
+waypoints = PackedVector3Array(-6.3, 21.45, 4.6, -7.5, 21.45, 5.05, -11.5, 19.7, 6.5, -16.4, 18, 5.8, -20.2, 16.55, 3.1, -25, 15, 2)
+railing_side = -1
+cable_count = 4
+masonry_seed = 54710

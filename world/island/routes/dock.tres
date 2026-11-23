@@ -1,0 +1,11 @@
+[gd_resource type="Resource" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://world/island/authoring/route_profile.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+station = &"dock"
+waypoints = PackedVector3Array(2.5,13,15.9, 2.5,13,17.08, 2.5,12.15,18.7, -4.8,8.4,19.2, -8.7,6.8,19.3, -9,5.5,21.6, -5.1,4.3,22.3, 2,2,21)
+railing_side = -1
+cable_count = 2
+masonry_seed = 54773
