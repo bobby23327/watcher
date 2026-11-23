@@ -7,17 +7,17 @@ public partial class BakeCloudBillows : ResourceBake
 {
     private const string Output = "res://world/weather/cloud_billows.res";
     private const int TileSize = 144;
-    private const float ErosionWeight = 0.29f;
+    private const int NoiseChannels = 2;
 
     protected override void Bake()
     {
         var body = SampleBillows(47, 6.2f, 0.8f);
         var erosion = SampleBillows(731, 24.0f, 0.55f);
         for (var z = 0; z < TileSize; z++)
-            body[z] = BlendSlice(body[z], erosion[z]);
+            body[z] = PackNoiseChannels(body[z], erosion[z]);
 
         var volume = new ImageTexture3D();
-        var created = volume.Create(Image.Format.R8, TileSize, TileSize, TileSize, false, body);
+        var created = volume.Create(Image.Format.Rg8, TileSize, TileSize, TileSize, false, body);
         if (created != Error.Ok)
             throw new InvalidOperationException($"Cannot create the cloud volume ({created}).");
         var saved = ResourceSaver.Save(volume, Output, ResourceSaver.SaverFlags.Compress);
@@ -46,14 +46,18 @@ public partial class BakeCloudBillows : ResourceBake
         return noise.GetSeamlessImage3D(TileSize, TileSize, TileSize, true);
     }
 
-    private static Image BlendSlice(Image body, Image erosion)
+    private static Image PackNoiseChannels(Image body, Image erosion)
     {
         body.Convert(Image.Format.R8);
         erosion.Convert(Image.Format.R8);
-        var density = body.GetData();
-        var detail = erosion.GetData();
-        for (var i = 0; i < density.Length; i++)
-            density[i] = (byte)Mathf.RoundToInt(Mathf.Lerp(density[i], detail[i], ErosionWeight));
-        return Image.CreateFromData(TileSize, TileSize, false, Image.Format.R8, density);
+        var shapeData = body.GetData();
+        var erosionData = erosion.GetData();
+        var rg = new byte[shapeData.Length * NoiseChannels];
+        for (var i = 0; i < shapeData.Length; i++)
+        {
+            rg[i * NoiseChannels] = shapeData[i];
+            rg[i * NoiseChannels + 1] = erosionData[i];
+        }
+        return Image.CreateFromData(TileSize, TileSize, false, Image.Format.Rg8, rg);
     }
 }

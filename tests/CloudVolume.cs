@@ -6,7 +6,8 @@ public partial class CloudVolume : AsyncSceneTest
 {
     private const int ReadbackFrames = 8;
     private const int PixelStride = 4;
-    private const float WindSeconds = 90.0f;
+    private const float ShoreWindSeconds = 8.0f;
+    private const float CloudTopWindSeconds = 90.0f;
     private const float VisibleDifference = 2.0f / 255.0f;
     private const float RepeatTolerance = 0.5f / 255.0f;
     private static readonly Vector3 ShoreEye = new(0, 25, 0);
@@ -42,7 +43,7 @@ public partial class CloudVolume : AsyncSceneTest
         const float lateralTravelMetres = 300.0f;
         using var initial = await Observe(ShoreEye, TowardCloudBase, 0.0f);
         using var east = await Observe(ShoreEye + Vector3.Right * lateralTravelMetres, TowardCloudBase, 0.0f);
-        using var later = await Observe(ShoreEye, TowardCloudBase, WindSeconds);
+        using var later = await Observe(ShoreEye, TowardCloudBase, ShoreWindSeconds);
         using var returned = await Observe(ShoreEye, TowardCloudBase, 0.0f);
         if (Difference(initial, east) < VisibleDifference || Difference(initial, later) < VisibleDifference)
             throw new InvalidOperationException("Shore clouds must respond to both observer translation and wind.");
@@ -53,9 +54,9 @@ public partial class CloudVolume : AsyncSceneTest
     private async Task VerifyDownwardView()
     {
         using var top = await Observe(AboveCloudEye, TowardCloudTop, 0.0f);
-        using var movingTop = await Observe(AboveCloudEye, TowardCloudTop, WindSeconds);
+        using var movingTop = await Observe(AboveCloudEye, TowardCloudTop, CloudTopWindSeconds);
         using var below = await Observe(ShoreEye, TowardCloudTop, 0.0f);
-        using var movingBelow = await Observe(ShoreEye, TowardCloudTop, WindSeconds);
+        using var movingBelow = await Observe(ShoreEye, TowardCloudTop, CloudTopWindSeconds);
         if (Difference(top, movingTop) < VisibleDifference || Difference(below, movingBelow) > RepeatTolerance)
             throw new InvalidOperationException("A downward ray should see moving clouds only from above the layer.");
     }
