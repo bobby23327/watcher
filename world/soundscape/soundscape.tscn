@@ -1,0 +1,30 @@
+[gd_scene load_steps=6 format=3]
+
+[ext_resource type="Script" path="res://world/soundscape/soundscape.gd" id="1"]
+[ext_resource type="AudioStream" path="res://world/soundscape/surf.wav" id="2"]
+[ext_resource type="AudioStream" path="res://world/soundscape/wind.wav" id="3"]
+[ext_resource type="AudioStream" path="res://world/soundscape/bell.wav" id="4"]
+[ext_resource type="AudioStream" path="res://world/soundscape/diesel.wav" id="5"]
+
+[node name="Soundscape" type="Node3D"]
+script = ExtResource("1")
+
+[node name="Surf" type="AudioStreamPlayer" parent="."]
+stream = ExtResource("2")
+volume_db = -17.0
+
+[node name="Wind" type="AudioStreamPlayer" parent="."]
+stream = ExtResource("3")
+volume_db = -22.0
+
+[node name="BuoyBell" type="AudioStreamPlayer3D" parent="."]
+stream = ExtResource("4")
+unit_size = 12.0
+max_distance = 160.0
+volume_db = -9.0
+
+[node name="Diesel" type="AudioStreamPlayer3D" parent="."]
+stream = ExtResource("5")
+volume_db = -15.0
+unit_size = 4.2
+max_distance = 45.0

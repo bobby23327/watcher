@@ -1,0 +1,18 @@
+[gd_scene load_steps=6 format=3]
+
+[ext_resource type="Script" path="res://survey/survey.gd" id="1"]
+[ext_resource type="PackedScene" path="res://world/watch_station.tscn" id="2"]
+[ext_resource type="PackedScene" path="res://survey/survey_camera.tscn" id="3"]
+[ext_resource type="PackedScene" path="res://survey/viewpoints.tscn" id="4"]
+[ext_resource type="PackedScene" path="res://survey/field_display.tscn" id="5"]
+
+[node name="IslandSurvey" type="Node3D"]
+script = ExtResource("1")
+
+[node name="WatchStation" parent="." instance=ExtResource("2")]
+
+[node name="Viewpoints" parent="." instance=ExtResource("4")]
+
+[node name="SurveyCamera" parent="." instance=ExtResource("3")]
+
+[node name="FieldDisplay" parent="." instance=ExtResource("5")]

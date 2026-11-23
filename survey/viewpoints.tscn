@@ -1,0 +1,115 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://survey/observation_point.gd" id="1"]
+
+[node name="Viewpoints" type="Node3D"]
+
+[node name="Headland" type="Marker3D" parent="."]
+position = Vector3(-65, 32, 84)
+script = ExtResource("1")
+title = "孤礁全景"
+sightline = Vector3(-1, 17.5, 0)
+field_of_view = 33.0
+
+[node name="LanternApproach" type="Marker3D" parent="."]
+position = Vector3(-8, 4.4, 12)
+script = ExtResource("1")
+title = "守望者门廊"
+facility = NodePath("LighthouseSite")
+sightline = Vector3(0, 4.4, 1.3)
+field_of_view = 58.0
+
+[node name="AcousticStation" type="Marker3D" parent="."]
+position = Vector3(-8.353, 6.5, -9.495)
+script = ExtResource("1")
+title = "北崖听音站"
+facility = NodePath("Instruments/AcousticMirror")
+sightline = Vector3(0.805, 3.6, -0.048)
+
+[node name="HydrophoneWinch" type="Marker3D" parent="."]
+position = Vector3(-19, 4.5, 9)
+script = ExtResource("1")
+title = "深渊绞盘桥"
+facility = NodePath("Harbour/HydrophoneCantilever")
+sightline = Vector3(-8.5, 0.7, 0)
+
+[node name="CalibrationMast" type="Marker3D" parent="."]
+position = Vector3(14, 12, 18)
+script = ExtResource("1")
+title = "空间标定针塔"
+facility = NodePath("Instruments/CalibrationNeedle")
+sightline = Vector3(0, 10.5, 0)
+field_of_view = 50.0
+
+[node name="Generator" type="Marker3D" parent="."]
+position = Vector3(5.7, 3, 10)
+script = ExtResource("1")
+title = "背风柴油机房"
+facility = NodePath("Harbour/DieselStation")
+sightline = Vector3(-0.6, 1.5, 0.3)
+field_of_view = 55.0
+
+[node name="Landing" type="Marker3D" parent="."]
+position = Vector3(-7, 4.1, 8.4)
+script = ExtResource("1")
+title = "南岸补给栈桥"
+facility = NodePath("Harbour/SupplyJetty")
+sightline = Vector3(-0.1, -0.5, 3)
+
+[node name="Switchroom" type="Marker3D" parent="."]
+script = ExtResource("1")
+title = "气闸检修室"
+facility = NodePath("LighthouseSite/Quarters/ServiceRoom")
+eye_marker = NodePath("GuideEye")
+target_marker = NodePath("GuideTarget")
+field_of_view = 76.0
+enclosed = true
+
+[node name="WatchOffice" type="Marker3D" parent="."]
+script = ExtResource("1")
+title = "守望者值班台"
+facility = NodePath("LighthouseSite/Quarters/WatchRoom")
+eye_marker = NodePath("GuideEye")
+target_marker = NodePath("GuideTarget")
+field_of_view = 74.0
+enclosed = true
+
+[node name="LensChamber" type="Marker3D" parent="."]
+script = ExtResource("1")
+title = "菲涅尔灯室"
+facility = NodePath("LighthouseSite/Quarters/LanternControls")
+eye_marker = NodePath("GuideEye")
+target_marker = NodePath("GuideTarget")
+field_of_view = 77.0
+enclosed = true
+
+[node name="OpenWater" type="Marker3D" parent="."]
+position = Vector3(-68, 4.9, 20)
+script = ExtResource("1")
+title = "外海低视角"
+sightline = Vector3(-8, 12, 0)
+field_of_view = 57.0
+
+[node name="OffshoreBuoy" type="Marker3D" parent="."]
+position = Vector3(-8, 3.7, 5)
+script = ExtResource("1")
+title = "外海警戒浮标"
+facility = NodePath("Harbour/WarningBuoy")
+sightline = Vector3(0, 1.25, 0)
+field_of_view = 52.0
+
+[node name="Mooring" type="Marker3D" parent="."]
+position = Vector3(-7.2, 5.6, -11)
+script = ExtResource("1")
+title = "北礁铸铁锚环"
+facility = NodePath("Harbour/SubmergedMooring")
+sightline = Vector3(0, 2.9, 0)
+field_of_view = 55.0
+
+[node name="WeatherShelter" type="Marker3D" parent="."]
+position = Vector3(4.136, 3.5, 8.287)
+script = ExtResource("1")
+title = "测候掩体"
+facility = NodePath("Instruments/WeatherShelter")
+sightline = Vector3(0, 1.55, 0.9)
+field_of_view = 47.0
