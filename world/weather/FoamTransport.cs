@@ -20,9 +20,13 @@ public partial class FoamTransport : Node
         "particle_wave_gain",
         "fft_sea_times",
         "fft_swell_peak_m",
+        "crest_front_domain",
         "fft_sea_gains"
     };
-    public static readonly Godot.Collections.Array<StringName> SurfaceFields = new() { "particle_wave_field", "fft_sea_field" };
+    public static readonly Godot.Collections.Array<StringName> SurfaceFields = new()
+    {
+        "particle_wave_field", "fft_sea_field", "coastal_bed", "crest_front_field"
+    };
     private Godot.Collections.Array<SubViewport> _fields = new();
     private Godot.Collections.Array<ShaderMaterial> _passes = new();
     private int _latest = 0;

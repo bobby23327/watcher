@@ -25,6 +25,7 @@ public partial class OceanWaterline : AsyncSceneTest
         "wave_scale",
         "squall",
         "particle_wave_field",
+        "coastal_bed",
         "particle_wave_times",
         "particle_wave_gain"
     };

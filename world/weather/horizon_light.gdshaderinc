@@ -16,3 +16,11 @@ vec3 horizon_light(vec3 ray, float squall, float anomaly) {
 	horizon += vec3(0.71,0.27,0.07) * facing * twilight() * (1.0-squall) * (1.0-anomaly);
 	return horizon * (1.0 - 0.36*squall - 0.19*anomaly);
 }
+
+vec3 maritime_atmosphere(vec3 ray, float storm, float calm) {
+	float day = sky_daylight();
+	vec3 zenith = mix(vec3(0.0028, 0.006, 0.017), vec3(0.035, 0.12, 0.28), day);
+	zenith = mix(zenith, vec3(0.09, 0.125, 0.16) * (0.12 + 0.88 * day), storm * 0.85);
+	zenith = mix(zenith, vec3(0.091, 0.173, 0.19) * (0.10 + 0.90 * day), calm * 0.79);
+	return mix(zenith, horizon_light(ray, storm, calm), exp(-max(ray.y, 0.0) * 6.4));
+}

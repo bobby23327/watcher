@@ -41,6 +41,9 @@ public partial class WatchStation : Node3D
         }
         GetNode<Soundscape>("Soundscape").ListenTo(RequireFixture("buoy_bell"), RequireFixture("diesel_engine"));
         GetNode<Harbour>("Harbour").ConfigureOcean(Ocean);
+        GetNode<Surf>("Weather/Sea/Surf").BindRockFaces(
+            GetNode<MeshInstance3D>("BasaltIsland/ColumnarBasalt"),
+            GetNode<MeshInstance3D>("BasaltIsland/Satellite/ShatteredBasalt"));
         var dial = GetNode<ShipsClock>("LighthouseSite/Quarters/WatchRoom/ShipsClock");
         Clock.MinuteChanged += dial.ShowTime;
         dial.ShowTime(Clock.MinuteOfDay);

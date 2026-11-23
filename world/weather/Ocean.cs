@@ -26,6 +26,9 @@ public partial class Ocean : MeshInstance3D
     private readonly LandCover _dryGround = new();
     private ShaderMaterial _water;
     private Surf _surf;
+    private CrestFronts _fronts;
+    private FoamTransport _foam;
+    private Spindrift _spindrift;
     private PlanarReflection _mirror;
     private WaveParticles _localWaves;
     private FftSea _oceanFft;
@@ -39,21 +42,31 @@ public partial class Ocean : MeshInstance3D
     {
         _water = (ShaderMaterial)MaterialOverride;
         _surf = GetNode<Surf>("Surf");
+        _fronts = GetNode<CrestFronts>("CrestFronts");
+        _foam = GetNode<FoamTransport>("FoamTransport");
+        _spindrift = GetNode<Spindrift>("Spindrift");
         _mirror = GetNode<PlanarReflection>("PlanarReflection");
         _localWaves = GetNode<WaveParticles>("WaveParticles");
         _oceanFft = GetNode<FftSea>("FFTSea");
+        BindSeaComponents();
+        SetSeaState(Vector2.Zero);
+        UpdateDisplacementFields(0.0f);
+    }
+
+    private void BindSeaComponents()
+    {
         Vector2 wind = (Vector2)_water.GetShaderParameter("ocean_wind");
         if (!(wind.IsFinite() && wind.LengthSquared() > 0.0f))
             throw new InvalidOperationException("The FFT sea needs a nonzero wind direction.");
         _choppiness = (float)_water.GetShaderParameter("orbital_steepness");
         if (!(float.IsFinite(_choppiness) && _choppiness >= 0.0f && _choppiness <= 1.0f))
             throw new InvalidOperationException("Ocean choppiness must lie in [0, 1].");
-        _surf.BindOcean(SampleHeight, wind.Normalized());
-        _oceanFft.Setup(wind.Normalized());
-        _localWaves.Setup(wind.Normalized());
-        GetNode<FoamTransport>("FoamTransport").Setup(wind.Normalized(), _surf.WashTexture);
-        SetSeaState(Vector2.Zero);
-        UpdateDisplacementFields();
+        wind = wind.Normalized();
+        _surf.BindOcean(SampleHeight, wind);
+        _oceanFft.Setup(wind);
+        _localWaves.Setup(wind);
+        _fronts.Setup(wind, _choppiness, _water, _localWaves.Bed);
+        _foam.Setup(wind, _surf.WashTexture);
     }
 
     public void SetSeaState(Vector2 blend)
@@ -61,8 +74,6 @@ public partial class Ocean : MeshInstance3D
         if (!(blend.IsFinite() && blend == blend.Clamp(Vector2.Zero, Vector2.One)))
             throw new InvalidOperationException("Sea state weights must lie in [0, 1].");
         _weatherBlend = blend;
-        _waveScale = Mathf.Lerp(Mathf.Lerp(1.0f, StormWaveScale, blend.X), DeadCalmWaveScale, blend.Y);
-        _water.SetShaderParameter("wave_scale", _waveScale);
         _water.SetShaderParameter("squall", blend.X);
         _water.SetShaderParameter("anomaly", blend.Y);
     }
@@ -72,12 +83,13 @@ public partial class Ocean : MeshInstance3D
         float delta = (float)deltaSeconds;
         _waveClock += delta * Mathf.Lerp(1.0f, CalmClockRate, _weatherBlend.Y);
         _water.SetShaderParameter("wave_clock", _waveClock);
-        UpdateDisplacementFields();
-        _surf.UpdateSeaState(_waveClock, _waveScale, _weatherBlend);
-        GetNode<FoamTransport>("FoamTransport").UpdateTransport(delta, _waveClock, _weatherBlend, _water);
+        UpdateDisplacementFields(delta);
         var observer = GetViewport().GetCamera3D();
+        _fronts.UpdateFronts(observer, _waveClock, _weatherBlend, _waveScale, _oceanFft, _water);
+        _surf.UpdateSeaState(_waveClock, _waveScale, _weatherBlend);
+        _foam.UpdateTransport(delta, _waveClock, _weatherBlend, _water);
         UpdateReflection(observer, delta);
-        GetNode<Spindrift>("Spindrift").UpdateFrom(observer, _water, _sheltered);
+        _spindrift.UpdateFrom(observer, _water, _sheltered);
     }
 
     public override void _PhysicsProcess(double delta)
@@ -110,18 +122,21 @@ public partial class Ocean : MeshInstance3D
         _sheltered = inside;
     }
 
-    public void UpdateScattering(DirectionalLight3D sun, float ambientEnergy)
+    public void UpdateScattering(DirectionalLight3D sun, Godot.Environment atmosphere)
     {
         var color = sun.LightColor.SrgbToLinear();
         var irradiance = new Vector4(color.R, color.G, color.B, 0.0f) * (sun.Visible ? sun.LightEnergy : 0.0f);
-        irradiance.W = ambientEnergy;
+        irradiance.W = atmosphere.AmbientLightEnergy;
+        var sky = atmosphere.AmbientLightColor.SrgbToLinear();
+        _water.SetShaderParameter("sea_sky_fill", new Vector3(sky.R, sky.G, sky.B) * irradiance.W);
         _water.SetShaderParameter("sea_scatter_to_sun", sun.GlobalBasis.Z.Normalized());
         _water.SetShaderParameter("sea_scatter_irradiance", irradiance);
     }
 
-    private void UpdateDisplacementFields()
+    private void UpdateDisplacementFields(float deltaSeconds)
     {
-        _oceanFft.UpdateField(_waveClock, _weatherBlend, _waveScale);
+        _waveScale = _oceanFft.AdvanceField(_waveClock, deltaSeconds, _weatherBlend, StormWaveScale, DeadCalmWaveScale);
+        _water.SetShaderParameter("wave_scale", _waveScale);
         _localWaves.UpdateField(_waveClock, _weatherBlend);
         _oceanFft.BindTo(_water);
         _localWaves.BindTo(_water);

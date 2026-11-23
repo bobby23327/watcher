@@ -1,5 +1,5 @@
 shader_type spatial;
-render_mode cull_disabled, depth_draw_always, diffuse_burley, specular_schlick_ggx;
+render_mode cull_disabled, depth_draw_always, diffuse_burley, specular_schlick_ggx, ambient_light_disabled;
 
 #include "res://world/weather/horizon_light.gdshaderinc"
 #include "res://world/weather/submersion/coastal_optics.gdshaderinc"
@@ -8,12 +8,14 @@ render_mode cull_disabled, depth_draw_always, diffuse_burley, specular_schlick_g
 #include "res://world/weather/shoal_current.gdshaderinc"
 #include "res://world/weather/contact_foam.gdshaderinc"
 #include "res://world/weather/sea_scattering.gdshaderinc"
+#include "res://world/weather/sea_cloud_light.gdshaderinc"
 #include "res://world/weather/wind_sea_face.gdshaderinc"
 
 #include "res://world/lighting/reflections/planar_water.gdshaderinc"
 uniform sampler2D breakup : repeat_enable, filter_linear_mipmap;
 uniform float whitecap_strength : hint_range(0.0,2.0) = 1.0;
 uniform float anomaly : hint_range(0.0,1.0) = 0.0;
+uniform vec3 sea_sky_fill = vec3(0.31, 0.39, 0.43);
 varying vec3 water_position;
 varying vec2 swell_gradient;
 varying vec2 orbital_sweep;
@@ -157,6 +159,16 @@ void blend_planar_water(vec3 ray, vec3 normal_ws, float roughness, float foam,
 	metallic *= 1.0 - capture;
 }
 
+vec3 open_sea_fill(vec3 view_ray, vec3 normal_ws, vec4 reflected, vec3 pigment, float foam, float roughness) {
+	// The ocean crosses the cliff GI volume. A single sky evaluation keeps its boundary out of the water.
+	vec3 sky_ray = reflect(view_ray, normal_ws);
+	float skylight = 0.5 + 0.5 * normal_ws.y;
+	float fresnel = 1.0 - sea_surface_transmission(dot(normal_ws, -view_ray));
+	vec3 sky = maritime_atmosphere(sky_ray, squall, anomaly);
+	vec3 reflected_light = mix(sky, reflected.rgb, reflected.a);
+	return pigment * sea_sky_fill * skylight + reflected_light * fresnel * (1.0 - foam) * (1.0 - 0.55 * roughness);
+}
+
 void fragment() {
 	vec2 p = water_position.xz;
 	vec3 sightline = normalize(water_position - CAMERA_POSITION_WORLD);
@@ -175,11 +187,16 @@ void fragment() {
 	SPECULAR = sqrt(SEA_NORMAL_INCIDENCE_REFLECTANCE / 0.16);
 	RADIANCE = reflected_wave_face(sightline, world_normal, roughness, foam);
 	blend_planar_water(sightline, world_normal, roughness, foam, RADIANCE, EMISSION, ALBEDO, METALLIC);
-	EMISSION += sea_subsurface_radiance(geometric_normal, -sightline, crest_height, crest_compression, vec2(whitewater.entrained_air, foam), anomaly);
+	EMISSION += open_sea_fill(sightline, world_normal, RADIANCE, ALBEDO, foam, roughness);
+	sea_sun_visibility = sea_cloud_transmission(water_position);
+	EMISSION += sea_subsurface_radiance(geometric_normal, -sightline, crest_height, crest_compression, vec2(whitewater.entrained_air, foam), anomaly, sea_sun_visibility);
 	float transmission = exp(-contact.view_depth*(1.8+0.72*squall))*0.36*(1.0-foam);
 	ALPHA = 1.0-transmission;
 	float distant_water = 0.22 * smoothstep(300.0, 1100.0, view_range);
 	ALBEDO *= 1.0 - distant_water;
 	EMISSION = mix(EMISSION, horizon_light(sightline, squall, anomaly), distant_water);
-	if (!FRONT_FACING) shade_submerged_surface(world_normal, sightline, p, wave_clock, squall, ALBEDO, EMISSION, RADIANCE, ALPHA);
+	if (!FRONT_FACING) {
+		shade_submerged_surface(world_normal, sightline, p, wave_clock, squall, ALBEDO, EMISSION, RADIANCE, ALPHA);
+		EMISSION += ALBEDO * sea_sky_fill;
+	}
 }

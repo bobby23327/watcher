@@ -17,7 +17,8 @@ vec2 crest_signals(vec2 source) {
 	mat2 mapping;
 	sample_swell_surface(source, swell_grid_span_at(source), displacement, gradient, mapping);
 	float compression = 1.0 - determinant(mapping);
-	float breaker = swell_breaking_weight(displacement.y, compression, ocean_world_gradient(mapping, gradient), 20.0);
+	float depth_m = coastal_bed_depth_m(source + displacement.xz);
+	float breaker = swell_breaking_weight(displacement.y, compression, ocean_world_gradient(mapping, gradient), depth_m);
 	return vec2(compression, breaker);
 }
 
