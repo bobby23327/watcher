@@ -10,12 +10,12 @@ public partial class FftSea : Node
     public static readonly Vector2 PeakLengthM = new Vector2(76.8f, 10.0f);
     public const int LongSeed = 51893;
     public const int ShortSeed = 74017;
-    public const float ShortSeaAngle = 0.21f;
     public const float SnapshotHz = 12.0f;
     public static readonly Vector2 FairRmsM = new Vector2(0.65f, 0.22f);
     public static readonly Vector2 StormRmsM = new Vector2(1.88f, 0.34f);
     public const float StormSwellPeakM = 108.0f;
-    private const float AbruptSpectrumChange = 0.18f;
+    private static readonly Vector2 SeaBuildSeconds = new(8.5f, 1.2f);
+    private static readonly Vector2 SeaDecaySeconds = new(24.0f, 2.8f);
     public const float NominalStormScale = 2.75f;
     public static readonly Vector2 ResolvedStep = new Vector2(1.2f, 2.8f);
     private const int AtlasTiles = 4;
@@ -28,7 +28,7 @@ public partial class FftSea : Node
     {
         private readonly Task<Vector4[]> _calculation;
 
-        public Tile(FftSeaSpectrum spectrum, float seconds, float storm = 0.0f)
+        public Tile(FftSeaSpectrum spectrum, float seconds, float storm)
         {
             _calculation = Task.Run(() => spectrum.Snapshot(seconds, storm));
         }
@@ -39,15 +39,17 @@ public partial class FftSea : Node
     private sealed class Frame
     {
         public int Tick { get; }
+        public Vector2 Weather { get; }
         public Tile Swell { get; }
         public Tile Chop { get; }
 
-        public Frame(int tick, FftSeaSpectrum swell, FftSeaSpectrum chop, float storm)
+        public Frame(int tick, FftSeaSpectrum swell, FftSeaSpectrum chop, Vector2 weather)
         {
             Tick = tick;
+            Weather = weather;
             float seconds = tick / SnapshotHz;
-            Swell = new Tile(swell, seconds, storm);
-            Chop = new Tile(chop, seconds);
+            Swell = new Tile(swell, seconds, weather.X);
+            Chop = new Tile(chop, seconds, weather.Y);
         }
 
         public void Join()
@@ -63,8 +65,14 @@ public partial class FftSea : Node
     private ImageTexture _atlas;
     private Vector2 _times = Vector2.Zero;
     private float _mix = 0.0f;
-    private float _spectralWeather;
-    private float SwellPeakM => Mathf.Lerp(PeakLengthM.X, StormSwellPeakM, _spectralWeather);
+    private Vector2 _spectralWeather;
+    private float _forcingClock;
+    private float _forcingTarget;
+    private float _secondsPerWaveSecond;
+    private float _previousCalm;
+    internal Vector2 BandWeather => _spectralWeather;
+    internal Vector2 RmsMeters => _gains;
+    private float SwellPeakM => Mathf.Lerp(PeakLengthM.X, StormSwellPeakM, _spectralWeather.X);
     private Vector2 _gains = FairRmsM;
 
     public void Setup(Vector2 windDirection)
@@ -75,8 +83,10 @@ public partial class FftSea : Node
         var wind = windDirection.Normalized();
         var plan = new FftSeaTransform(Side);
         _long = new FftSeaSpectrum(plan, DomainM.X, PeakLengthM.X, wind, LongSeed, StormSwellPeakM);
-        _short = new FftSeaSpectrum(plan, DomainM.Y, PeakLengthM.Y, wind.Rotated(ShortSeaAngle), ShortSeed);
-        _spectralWeather = 0.0f;
+        _short = new FftSeaSpectrum(plan, DomainM.Y, PeakLengthM.Y, wind, ShortSeed, band: FftSeaSpectrum.Band.LocalWindSea);
+        _spectralWeather = Vector2.Zero;
+        _previousCalm = 0.0f;
+        SetForcing(0.0f, 0.0f, 0.0f);
         _lower = Request(0);
         _upper = Request(1);
         Publish();
@@ -91,33 +101,94 @@ public partial class FftSea : Node
 
     public void UpdateField(float clock, Vector2 weather, float waveScale)
     {
-        if (_lower == null)
-            throw new InvalidOperationException("Initialize the FFT sea before updating it.");
-        if (!(float.IsFinite(clock) && clock >= 0.0f))
-            throw new InvalidOperationException("Sea time must be finite and nonnegative.");
+        ValidateUpdate(clock, weather);
         if (!(float.IsFinite(waveScale) && waveScale >= 0.0f))
             throw new InvalidOperationException("Sea amplitude must be finite and nonnegative.");
-        if (!(weather.IsFinite() && weather == weather.Clamp(Vector2.Zero, Vector2.One)))
-            throw new InvalidOperationException("Weather weights must lie in [0, 1].");
-        var exactTick = clock * SnapshotHz;
-        var tick = Mathf.FloorToInt(exactTick);
         float strength = Mathf.SmoothStep(0.0f, 1.0f, weather.X);
-        bool weatherJump = Mathf.Abs(strength - _spectralWeather) > AbruptSpectrumChange;
-        _spectralWeather = strength;
-        if (weatherJump || tick != _lower.Tick)
-            MoveTo(tick, weatherJump);
-        _mix = exactTick - tick;
+        SetForcing(clock, strength, 0.0f);
+        _spectralWeather = Vector2.One * strength;
+        _previousCalm = weather.Y;
         _gains = waveScale * FairRmsM.Lerp(StormRmsM / NominalStormScale, strength);
+        bool refresh = _lower.Weather != _spectralWeather || _upper.Weather != _spectralWeather || _future.Weather != _spectralWeather;
+        PublishAt(clock, refresh);
     }
 
-    private void MoveTo(int tick, bool weatherJump)
+    public float AdvanceField(float clock, float deltaSeconds, Vector2 weather, float stormScale, float deadCalmScale)
     {
-        if (!weatherJump && tick == _upper.Tick)
+        ValidateUpdate(clock, weather);
+        if (!(float.IsFinite(deltaSeconds) && deltaSeconds >= 0.0f))
+            throw new ArgumentOutOfRangeException(nameof(deltaSeconds));
+        if (!(float.IsFinite(stormScale) && stormScale > 0.0f))
+            throw new ArgumentOutOfRangeException(nameof(stormScale));
+        if (!(float.IsFinite(deadCalmScale) && deadCalmScale >= 0.0f))
+            throw new ArgumentOutOfRangeException(nameof(deadCalmScale));
+        UpdateWeatherHistory(clock, deltaSeconds, weather);
+        var variance = (StormRmsM * StormRmsM) * Mathf.Pow(stormScale / NominalStormScale, 2.0f);
+        var fairVariance = FairRmsM * FairRmsM;
+        var power = fairVariance + (variance - fairVariance) * _spectralWeather;
+        var rms = new Vector2(Mathf.Sqrt(power.X), Mathf.Sqrt(power.Y));
+        _gains = rms.Lerp(FairRmsM * deadCalmScale, weather.Y);
+        PublishAt(clock, false);
+        return _gains.Length() / FairRmsM.Length();
+    }
+
+    private void UpdateWeatherHistory(float clock, float elapsed, Vector2 weather)
+    {
+        float target = (1.0f - weather.Y) * Mathf.SmoothStep(0.0f, 1.0f, weather.X);
+        SetForcing(clock, target, elapsed);
+        _spectralWeather = AdvanceBands(_spectralWeather, target, elapsed);
+        // The anomaly erases the incoming sea as it flattens it. On leaving, no hidden storm energy resurfaces.
+        if (weather.Y > _previousCalm)
+            _spectralWeather *= (1.0f - weather.Y) / (1.0f - _previousCalm);
+        _previousCalm = weather.Y;
+    }
+
+    private static Vector2 AdvanceBands(Vector2 current, float target, float elapsed)
+    {
+        if (elapsed == 0.0f)
+            return current;
+        var swellTime = target > current.X ? SeaBuildSeconds.X : SeaDecaySeconds.X;
+        var windTime = target > current.Y ? SeaBuildSeconds.Y : SeaDecaySeconds.Y;
+        // Integrating band energy independently lets the local wind drop while remote swell still arrives.
+        var persistence = new Vector2(Mathf.Exp(-elapsed / swellTime), Mathf.Exp(-elapsed / windTime));
+        var equilibrium = Vector2.One * target;
+        return equilibrium + (current - equilibrium) * persistence;
+    }
+
+    private void SetForcing(float clock, float target, float elapsed)
+    {
+        _secondsPerWaveSecond = clock > _forcingClock ? elapsed / (clock - _forcingClock) : 0.0f;
+        _forcingClock = clock;
+        _forcingTarget = target;
+    }
+
+    private void ValidateUpdate(float clock, Vector2 weather)
+    {
+        if (_lower == null)
+            throw new InvalidOperationException("Initialize the FFT sea before updating it.");
+        if (!(float.IsFinite(clock) && clock >= 0.0f && clock < int.MaxValue / SnapshotHz - 1.0f))
+            throw new ArgumentOutOfRangeException(nameof(clock));
+        if (!(weather.IsFinite() && weather == weather.Clamp(Vector2.Zero, Vector2.One)))
+            throw new InvalidOperationException("Weather weights must lie in [0, 1].");
+    }
+
+    private void PublishAt(float clock, bool resetFrames)
+    {
+        var exactTick = clock * SnapshotHz;
+        var tick = Mathf.FloorToInt(exactTick);
+        if (resetFrames || tick != _lower.Tick)
+            MoveTo(tick, resetFrames);
+        _mix = exactTick - tick;
+    }
+
+    private void MoveTo(int tick, bool resetFrames)
+    {
+        if (!resetFrames && tick == _upper.Tick)
         {
             _lower = _upper;
             _upper = _future;
         }
-        else if (!weatherJump && tick == _future.Tick)
+        else if (!resetFrames && tick == _future.Tick)
         {
             _lower = _future;
             _upper = Request(tick + 1);
@@ -160,7 +231,9 @@ public partial class FftSea : Node
 
     private Frame Request(int tick)
     {
-        return new Frame(tick, _long, _short, _spectralWeather);
+        float lead = Mathf.Max(0.0f, tick / SnapshotHz - _forcingClock) * _secondsPerWaveSecond;
+        var weather = lead > 0.0f ? AdvanceBands(_spectralWeather, _forcingTarget, lead) : _spectralWeather;
+        return new Frame(tick, _long, _short, weather);
     }
 
     private void JoinFuture()
