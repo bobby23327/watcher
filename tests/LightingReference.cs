@@ -29,6 +29,7 @@ public partial class LightingReference : AsyncSceneTest
 
     private async Task ShootReferences()
     {
+        Root.HdrOutputRequested = false;
         Root.Size = Hd;
         var status = DirAccess.MakeDirRecursiveAbsolute(ProjectSettings.GlobalizePath(Output));
         if (status != Error.Ok)
@@ -90,7 +91,7 @@ public partial class LightingReference : AsyncSceneTest
         }
         await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
         _beacon.RotationsPerMinute = rpm;
-        var frame = Root.GetTexture().GetImage();
+        using var frame = SdrReferenceCapture.Read(Root);
         if (frame.GetSize() != Hd)
             throw new InvalidOperationException("Reference frame must be native 1080p.");
         if (label == "dusk_water")
@@ -133,7 +134,7 @@ public partial class LightingReference : AsyncSceneTest
         _survey.SetValueStudy(true);
         await ToSignal(this, SceneTree.SignalName.ProcessFrame);
         await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
-        var frame = Root.GetTexture().GetImage();
+        using var frame = SdrReferenceCapture.Read(Root);
         var status = frame.SavePng(Output.PathJoin("dusk_values.png"));
         if (status != Error.Ok)
             throw new InvalidOperationException("Could not save grayscale reference.");

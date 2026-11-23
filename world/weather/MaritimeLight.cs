@@ -1,5 +1,4 @@
 using Godot;
-using System;
 
 [Tool]
 public partial class MaritimeLight : WorldEnvironment
@@ -20,6 +19,8 @@ public partial class MaritimeLight : WorldEnvironment
     public ShaderMaterial Clouds { get; private set; }
     private float _elapsed = SkySampleSeconds;
     private float _lastFlash = 0.0f;
+    private MaritimeDisplayCurve _displayCurve;
+    private LightningChannel _channel;
 
     public override void _Ready()
     {
@@ -27,6 +28,23 @@ public partial class MaritimeLight : WorldEnvironment
         Moon = GetNode<DirectionalLight3D>("Moon");
         Flash = GetNode<DirectionalLight3D>("SheetLightning");
         Clouds = (ShaderMaterial)Environment.Sky.SkyMaterial;
+        _channel = new LightningChannel { Name = "LightningChannel" };
+        AddChild(_channel);
+        _displayCurve = new MaritimeDisplayCurve(Environment);
+        RefreshDisplayCurve();
+    }
+
+    public override void _Notification(int what)
+    {
+        if ((what == NotificationWMOutputMaxLinearValueChanged || what == NotificationPostEnterTree) && _displayCurve != null)
+            RefreshDisplayCurve();
+    }
+
+    private void RefreshDisplayCurve()
+    {
+        var enabled = DisplayServer.HasFeature(DisplayServer.Feature.HdrOutput)
+            && DisplayServer.WindowIsHdrOutputEnabled(GetWindow().GetWindowId());
+        _displayCurve.SetHdrEnabled(enabled);
     }
 
     public void Illuminate(Vector3 direction, Vector2 weather, float seconds, float delta, ShaderMaterial water)
@@ -38,6 +56,7 @@ public partial class MaritimeLight : WorldEnvironment
         AirLight(daylight, dusk, weather);
         var lightning = SheetFlash(seconds) * weather.X;
         Flash.LightEnergy = lightning * 3.4f;
+        _channel.Illuminate(lightning, Mathf.FloorToInt(seconds / FlashPeriodSeconds), Flash.GlobalBasis.Z);
         water.SetShaderParameter("solar_direction", direction);
         _elapsed += delta;
         if (_elapsed >= SkySampleSeconds || Mathf.Abs(lightning - _lastFlash) > 0.035f)

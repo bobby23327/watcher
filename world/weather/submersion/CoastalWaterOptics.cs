@@ -55,5 +55,9 @@ public partial class CoastalWaterOptics : Resource
         water.AmbientLightColor = ShallowAmbient.Lerp(DeepAmbient, depthWeight);
         water.AmbientLightEnergy = illumination * Mathf.Lerp(1.12f, 0.72f, depthWeight);
         water.TonemapExposure = air.TonemapExposure;
+        if (water.TonemapMode != air.TonemapMode)
+            water.TonemapMode = air.TonemapMode;
+        if (water.AdjustmentEnabled != air.AdjustmentEnabled)
+            water.AdjustmentEnabled = air.AdjustmentEnabled;
     }
 }
