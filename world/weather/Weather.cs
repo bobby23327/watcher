@@ -19,6 +19,7 @@ public partial class Weather : Node3D
     public IslandClock Clock { get; private set; }
     private Ocean _sea;
     private MaritimeLight _air;
+    private SeaCloudShadows _cloudShadows;
     private GpuParticles3D _rain;
     private Gulls _gulls;
     public MarineWeather CurrentWeather = MarineWeather.Fair;
@@ -34,6 +35,9 @@ public partial class Weather : Node3D
         _air = GetNode<MaritimeLight>("MaritimeAir");
         _rain = GetNode<GpuParticles3D>("Rain");
         _gulls = GetNode<Gulls>("Gulls");
+        _cloudShadows = new SeaCloudShadows { Name = "SeaCloudShadows" };
+        AddChild(_cloudShadows);
+        _cloudShadows.Setup(_air.Clouds, (ShaderMaterial)_sea.MaterialOverride);
         ApplyWeather(Vector2.Zero);
         UpdateLight(0.0f);
     }
@@ -86,7 +90,10 @@ public partial class Weather : Node3D
 
     private void UpdateLight(float delta)
     {
-        _air.Illuminate(Clock.SunDirection(), _weatherBlend, _weatherClock, delta, (ShaderMaterial)_sea.MaterialOverride);
+        var sun = Clock.SunDirection();
+        var water = (ShaderMaterial)_sea.MaterialOverride;
+        _air.Illuminate(sun, _weatherBlend, _weatherClock, delta, water);
+        _cloudShadows.Update(water, sun, _weatherBlend, (float)_cloudClock, delta);
         _sea.UpdateScattering(_air.Sun, _air.Environment.AmbientLightEnergy);
     }
 
