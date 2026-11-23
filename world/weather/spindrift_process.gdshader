@@ -17,7 +17,7 @@ const float REENTRY_TOLERANCE_M = 0.045;
 const vec2 GUST_SELECTION = vec2(0.35, 0.83);
 const vec2 GUST_SCATTER_M = vec2(0.38, 1.85);
 const vec2 FAIR_STORM_EMISSION_CHANCE = vec2(0.16, 1.0);
-const vec2 AIR_SPEED_MPS = vec2(3.6, 11.0);
+uniform vec2 air_velocity = vec2(3.24, -2.34);
 const vec2 DROP_DRAG_PER_SECOND = vec2(0.62, 2.1);
 
 struct SurfaceParcel {
@@ -78,7 +78,7 @@ vec3 orbital_velocity(SurfaceParcel parcel) {
 
 vec3 launch_velocity(SurfaceParcel parcel, vec2 wind, float size_noise, float impulse_noise) {
 	vec2 sideways = vec2(-wind.y, wind.x);
-	vec2 gust = wind * mix(1.1, 3.1, squall) + sideways * (impulse_noise - 0.5) * 1.4;
+	vec2 gust = air_velocity * 0.22 + sideways * (impulse_noise - 0.5) * 1.4;
 	float jet = mix(1.55, 4.0, impulse_noise) * mix(0.62, 1.0, squall) * (0.70 + 0.45 * parcel.breaking);
 	return orbital_velocity(parcel) + vec3(gust.x, jet, gust.y) * mix(0.83, 1.17, size_noise);
 }
@@ -130,7 +130,7 @@ float track_surface(vec3 point, float span, inout vec2 source) {
 void process() {
 	// The emission sample already uses this tick's wave clock.
 	if (ACTIVE && !RESTART) {
-		vec2 wind = normalize(ocean_wind) * mix(AIR_SPEED_MPS.x, AIR_SPEED_MPS.y, squall);
+		vec2 wind = air_velocity;
 		float drag = mix(DROP_DRAG_PER_SECOND.x, DROP_DRAG_PER_SECOND.y, CUSTOM.w);
 		VELOCITY += (vec3(wind.x, 0.0, wind.y) - VELOCITY) * (1.0 - exp(-drag * DELTA));
 		VELOCITY.y -= SPRAY_GRAVITY_MPS2 * DELTA;

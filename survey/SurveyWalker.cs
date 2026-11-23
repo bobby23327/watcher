@@ -39,9 +39,18 @@ public partial class SurveyWalker : CharacterBody3D
 
     public void ConfigureWater(Func<Vector2, float> sampleHeight)
     {
-        if (sampleHeight == null)
-            throw new InvalidOperationException("Swimming requires a world-space water height sampler.");
+        ArgumentNullException.ThrowIfNull(sampleHeight);
         _surfaceHeight = sampleHeight;
+    }
+
+    internal void SetBridgeRider(bool active)
+    {
+        if (IsInGroup(CoastalRopeBridge.RiderGroup) == active)
+            return;
+        if (active)
+            AddToGroup(CoastalRopeBridge.RiderGroup);
+        else
+            RemoveFromGroup(CoastalRopeBridge.RiderGroup);
     }
 
     public void PlaceEye(Vector3 eye)

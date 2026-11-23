@@ -1,8 +1,9 @@
 using Godot;
 using System;
 
-public partial class MarineFog : FogVolume
+public partial class MarineFog : FogVolume, IEnvironmentPlayback
 {
+    public float EnvironmentRate { private get; set; } = 1;
     [Export] public Texture3D WaterVapor { get; set; }
     private const float FairWindMetresPerSecond = 0.85f;
     private const float SquallWindMetresPerSecond = 4.2f;
@@ -45,7 +46,7 @@ public partial class MarineFog : FogVolume
     public override void _Process(double delta)
     {
         // Wrapping in tile coordinates keeps the gust in place at long uptimes and while wind speed changes.
-        _windPhase = (_windPhase + CoastalWind * NoiseScalePerMetre * (_windSpeed * (float)delta)).PosMod(1.0f);
+        _windPhase = (_windPhase + CoastalWind * NoiseScalePerMetre * (_windSpeed * (float)delta * EnvironmentRate)).PosMod(1.0f);
         _mist.SetShaderParameter("wind_phase", _windPhase);
         _beam?.SetShaderParameter("wind_phase", _windPhase);
     }

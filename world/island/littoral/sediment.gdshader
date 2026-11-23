@@ -1,5 +1,6 @@
 shader_type spatial;
 render_mode diffuse_burley, specular_schlick_ggx;
+#include "res://world/weather/rain_surfaces/rain_surface.gdshaderinc"
 
 uniform vec4 shell_sand : source_color = vec4(0.70, 0.625, 0.515, 1.0);
 uniform vec4 washed_sand : source_color = vec4(0.43, 0.40, 0.36, 1.0);
@@ -23,6 +24,7 @@ float field(vec2 p) {
 
 void vertex() {
 	site = VERTEX;
+	rain_face = normalize(MODEL_NORMAL_MATRIX * NORMAL);
 }
 
 void fragment() {
@@ -49,4 +51,5 @@ void fragment() {
 	NORMAL = normalize(NORMAL + tilt * ridge * sand);
 	ROUGHNESS = mix(0.40, 0.88, dry) + 0.09 * gravel;
 	SPECULAR = mix(0.42, 0.25, dry);
+	rain_finish(surface_moisture(rain_face) * dry, strata * 0.65, 0.46, ALBEDO, ROUGHNESS);
 }

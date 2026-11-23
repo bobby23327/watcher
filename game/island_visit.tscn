@@ -1,0 +1,39 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://game/IslandVisit.cs" id="visit"]
+[ext_resource type="Script" path="res://survey/SurveyControls.cs" id="controls"]
+[ext_resource type="PackedScene" path="res://world/watch_station.tscn" id="2"]
+[ext_resource type="PackedScene" path="res://survey/survey_camera.tscn" id="3"]
+[ext_resource type="PackedScene" path="res://survey/viewpoints.tscn" id="4"]
+[ext_resource type="PackedScene" path="res://survey/field_display.tscn" id="5"]
+
+[ext_resource type="Shader" path="res://world/materials/shadow_grain.gdshader" id="6_grain"]
+
+[sub_resource type="ShaderMaterial" id="ShadowGrain"]
+resource_local_to_scene = true
+shader = ExtResource("6_grain")
+
+[node name="IslandVisit" type="Node3D"]
+script = ExtResource("visit")
+
+[node name="WatchStation" parent="." instance=ExtResource("2")]
+
+[node name="Viewpoints" parent="." instance=ExtResource("4")]
+
+[node name="SurveyCamera" parent="." instance=ExtResource("3")]
+
+[node name="PaintFinish" type="CanvasLayer" parent="."]
+layer = -1
+
+[node name="ShadowGrain" type="ColorRect" parent="PaintFinish"]
+material = SubResource("ShadowGrain")
+anchor_right = 1.0
+anchor_bottom = 1.0
+mouse_filter = 2
+
+[node name="FieldDisplay" parent="." instance=ExtResource("5")]
+
+[node name="SurveyControls" type="Node" parent="."]
+script = ExtResource("controls")
+
+[connection signal="CameraRelocated" from="SurveyCamera" to="WatchStation/Submersion" method="CameraRelocated"]

@@ -5,45 +5,45 @@ using System;
 [GlobalClass]
 public partial class IslandClock : Node
 {
-    public enum Rate
-    {
-        Half,
-        Standard,
-        Double,
-    }
-
     [Signal]
     public delegate void MinuteChangedEventHandler(int minuteOfDay);
 
     [Signal]
-    public delegate void RateChangedEventHandler(Rate rate);
+    public delegate void RateMultiplierChangedEventHandler(double multiplier);
 
     public const float HoursPerDay = 24.0f;
     public const int MinutesPerHour = 60;
     public const float DaySeconds = 20.0f * 60.0f;
-    public static readonly Godot.Collections.Array<float> RateMultipliers = new() { 0.5f, 1.0f, 2.0f };
+    public const double StandardRate = 1.0;
+    public const double MaxRate = 20.0;
+    private EnvironmentPlayback _environment;
     public static readonly float Latitude = Mathf.DegToRad(61.0f);
     public static readonly float AutumnDeclination = Mathf.DegToRad(-8.0f);
     [Export(PropertyHint.Range, "0.0,23.99,0.01")]
     public float ArrivalHour { get; set; } = 12.0f;
-    public float Hour = 12.0f;
-    public Rate CurrentRate = Rate.Standard;
-    public int MinuteOfDay
-    {
-        get => Mathf.FloorToInt(Hour * MinutesPerHour);
-    }
+    public double Hour { get; private set; } = 12.0;
+    public double RateMultiplier { get; private set; } = StandardRate;
+    public int MinuteOfDay => (int)(Hour * MinutesPerHour);
 
     public override void _Ready()
     {
+        ProcessPriority = -1;
         var status = SetHour(ArrivalHour);
         if (status != Error.Ok)
             throw new InvalidOperationException("Arrival hour must be within the solar day.");
         SetProcess(!Engine.IsEditorHint());
     }
 
-    public Error SetHour(float value)
+    internal void BindEnvironment(Node root)
     {
-        if (!float.IsFinite(value) || value < 0.0f || value >= HoursPerDay)
+        if (!Engine.IsEditorHint()) _environment = new EnvironmentPlayback(root, (float)RateMultiplier);
+    }
+
+    public override void _ExitTree() => _environment?.Detach(GetTree());
+
+    public Error SetHour(double value)
+    {
+        if (!double.IsFinite(value) || value < 0 || value >= HoursPerDay)
             return Error.InvalidParameter;
         var previous = MinuteOfDay;
         Hour = value;
@@ -54,25 +54,27 @@ public partial class IslandClock : Node
         return Error.Ok;
     }
 
-    public Error SetRate(Rate value)
+    public Error SetRateMultiplier(double multiplier)
     {
-        if (!Enum.IsDefined(typeof(Rate), value))
+        if (!double.IsFinite(multiplier) || multiplier < 0 || multiplier > MaxRate)
             return Error.InvalidParameter;
-        CurrentRate = value;
-        EmitSignal(SignalName.RateChanged, (int)CurrentRate);
+        if (multiplier == RateMultiplier) return Error.Ok;
+        RateMultiplier = multiplier;
+        _environment?.SetRate((float)multiplier);
+        EmitSignal(SignalName.RateMultiplierChanged, multiplier);
         return Error.Ok;
     }
 
     public override void _Process(double deltaSeconds)
     {
-        float delta = (float)deltaSeconds;
-        var elapsed = delta * HoursPerDay / DaySeconds * (float)RateMultipliers[(int)CurrentRate];
-        SetHour(Mathf.PosMod(Hour + elapsed, HoursPerDay));
+        double elapsed = deltaSeconds * RateMultiplier;
+        _environment?.Advance(elapsed);
+        if (elapsed > 0) SetHour((Hour + elapsed * HoursPerDay / DaySeconds) % HoursPerDay);
     }
 
     public Vector3 SunDirection()
     {
-        var angle = Mathf.Tau * (Hour / HoursPerDay - 0.5f);
+        var angle = Mathf.Tau * ((float)Hour / HoursPerDay - 0.5f);
         var meridian = Mathf.Cos(AutumnDeclination) * Mathf.Cos(angle);
         var northPole = Mathf.Sin(AutumnDeclination);
         return new Vector3(-Mathf.Cos(AutumnDeclination) * Mathf.Sin(angle), meridian * Mathf.Cos(Latitude) + northPole * Mathf.Sin(Latitude), meridian * Mathf.Sin(Latitude) - northPole * Mathf.Cos(Latitude));

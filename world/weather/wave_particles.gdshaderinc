@@ -13,6 +13,17 @@ float coastal_bed_depth_m(vec2 world_xz) {
 	return coastal_sounding(world_xz).x;
 }
 
+float local_wind_exposure(vec2 point, vec2 heading) {
+	if (max(abs(point.x), abs(point.y)) > 130.0) return 1.0;
+	float shelter = 0.0;
+	for (int i = 1; i <= 4; i++) {
+		float depth = coastal_bed_depth_m(point - heading * (8.0 * float(i)));
+		float land = 1.0 - smoothstep(-1.4, 0.3, depth);
+		shelter = max(shelter, land * (1.0 - 0.17 * float(i)));
+	}
+	return 1.0 - shelter;
+}
+
 float seabed_shoaling_weight(float depth_m) {
 	return 1.0 - smoothstep(SHOALING_DEPTH_M.x, SHOALING_DEPTH_M.y, depth_m);
 }

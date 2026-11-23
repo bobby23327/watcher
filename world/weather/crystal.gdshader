@@ -1,5 +1,6 @@
 shader_type spatial;
 render_mode cull_disabled, depth_draw_always;
+#include "res://world/weather/environment_time.gdshaderinc"
 
 uniform sampler2D veins : repeat_enable, filter_linear_mipmap;
 uniform float emergence : hint_range(0.0,1.0);
@@ -27,7 +28,7 @@ vec3 glacial_strata(vec2 sheet,float crest,float height) {
 void fragment(){
 	float arc = atan(ice_position.x,-ice_position.z)*535.0;
 	vec2 sheet = vec2(arc*0.019+ice_position.y*0.007,ice_position.y*0.011);
-	float folds = texture(veins,sheet+vec2(0.0,TIME*0.00023)).r;
+	float folds = texture(veins,sheet+vec2(0.0,ENVIRONMENT_TIME*0.00023)).r;
 	float frosting = crest_ice*smoothstep(0.33,0.73,folds);
 	ALBEDO = mix(vec3(0.008,0.026,0.038),vec3(0.058,0.115,0.133),frosting);
 	EMISSION = glacial_strata(sheet,crest_ice,ice_position.y);

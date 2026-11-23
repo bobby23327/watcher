@@ -1,6 +1,6 @@
 [gd_scene format=3]
 
-[ext_resource type="PackedScene" path="res://survey/island_survey.tscn" id="1"]
+[ext_resource type="PackedScene" path="res://game/island_visit.tscn" id="1"]
 [ext_resource type="Script" path="res://game/Main.cs" id="2"]
 [ext_resource type="PackedScene" path="res://game/player.tscn" id="3"]
 

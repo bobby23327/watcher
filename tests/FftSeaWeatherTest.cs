@@ -23,6 +23,7 @@ public partial class FftSeaWeatherTest : SceneTree
         sea.Setup(Wind);
         CheckWindChange(sea);
         CheckCadence(sea);
+        CheckLocalWind(sea);
         sea.Free();
         var plan = new FftSeaTransform(FftSea.Side);
         var swell = new FftSeaSpectrum(plan, FftSea.DomainM.X, FftSea.PeakLengthM.X, Wind, FftSea.LongSeed, FftSea.StormSwellPeakM);
@@ -60,6 +61,9 @@ public partial class FftSeaWeatherTest : SceneTree
         var at144 = SampleSquall(sea, 144);
         GD.Print($"Displacement difference at 30 and 144 FPS after reset: {at30.DistanceTo(at144):F6} m.");
         Check(at30.DistanceTo(at144) < FrameRateToleranceM, "The same forcing history must reproduce the same waterline.");
+        var turns30 = SampleInterruptedTurn(sea, 30);
+        var turns144 = SampleInterruptedTurn(sea, 144);
+        Check(turns30.DistanceTo(turns144) < FrameRateToleranceM, "Repeated wind edits must preserve the same wave history across frame rates.");
     }
 
     private static Vector3 SampleSquall(FftSea sea, int fps)
@@ -69,6 +73,19 @@ public partial class FftSeaWeatherTest : SceneTree
         for (int frame = 1; frame <= Seconds * fps; frame++)
             sea.AdvanceField((float)frame / fps, 1.0f / fps, Vector2.Right, FftSea.NominalStormScale, CalmAmplitude);
         return sea.SampleDisplacement(Buoy, 1.0f);
+    }
+
+    private static Vector3 SampleInterruptedTurn(FftSea sea, int fps)
+    {
+        sea.Setup(Vector2.Right);
+        for (int frame = 0; frame < 4 * fps; frame++)
+        {
+            if (frame == 0) sea.SetAirVelocity(Vector2.Right * 12);
+            if (frame == fps) sea.SetAirVelocity(Vector2.Down * 12);
+            if (frame == 2 * fps) sea.SetAirVelocity(Vector2.Left * 12);
+            sea.AdvanceField((frame + 1f) / fps, 1f / fps, Vector2.Zero, FftSea.NominalStormScale, CalmAmplitude);
+        }
+        return sea.SampleDisplacement(Buoy, 1);
     }
 
     private void CheckHeadings(FftSeaSpectrum swell, FftSeaSpectrum local)
@@ -82,6 +99,66 @@ public partial class FftSeaWeatherTest : SceneTree
         Check(gap > MinDirectionGapDegrees && Mathf.RadToDeg(Mathf.Abs(fair.AngleTo(storm))) > MinDirectionGapDegrees,
             "The wind sea and changing remote swell must have distinguishable propagation directions.");
     }
+
+    private void CheckLocalWind(FftSea sea)
+    {
+        sea.Setup(Vector2.Right);
+        sea.SetAirVelocity(Vector2.Right * 12);
+        var east = ShortWaveFlux(sea, 24, 24);
+        var before = sea.SampleDisplacement(Buoy, 0);
+        float time = 24 + 1 / FftSea.SnapshotHz;
+        sea.SetAirVelocity(Vector2.Down * 12);
+        sea.AdvanceField(time, 0, Vector2.Zero, FftSea.NominalStormScale, CalmAmplitude);
+        Check(sea.SampleDisplacement(Buoy, 0) == before, "Turning the wind must not move a crest instantaneously.");
+        var crossing = ShortWaveFlux(sea, time + 1.8f, 1.8f);
+        var south = ShortWaveFlux(sea, 50, 50 - time - 1.8f - 1 / FftSea.SnapshotHz);
+        sea.SetAirVelocity(Vector2.Up * 12);
+        var north = ShortWaveFlux(sea, 74, 24 - 1 / FftSea.SnapshotHz);
+        GD.Print($"Measured short-wave flux: east {east}, turning {crossing}, south {south}, reversed {north}.");
+        Check(east.X > 0.9f && south.Y > 0.9f && north.Y < -0.9f && crossing.X > 0.25f && crossing.Y > 0.25f,
+            "Old and new wave trains must overlap, then propagate downwind, including a full reversal.");
+        CheckStoppedWind(sea);
+    }
+
+    private void CheckStoppedWind(FftSea sea)
+    {
+        float windRms = sea.RmsMeters.Y;
+        sea.SetAirVelocity(Vector2.Zero);
+        sea.AdvanceField(75, 1 - 1 / FftSea.SnapshotHz, Vector2.Zero, FftSea.NominalStormScale, CalmAmplitude);
+        Check(sea.RmsMeters.Y > 0 && sea.RmsMeters.Y < windRms, "Old chop must decay after wind stops.");
+        sea.AdvanceField(140, 65, Vector2.Zero, FftSea.NominalStormScale, CalmAmplitude);
+        var longWave = sea.SampleDisplacement(Buoy, 5);
+        Check(sea.RmsMeters.Y < 0.001f && sea.RmsMeters.X == FftSea.FairRmsM.X, "Still air must leave the swell intact.");
+        sea.Setup(Vector2.Right);
+        sea.UpdateField(140, Vector2.Zero, 1);
+        Check(longWave.DistanceTo(sea.SampleDisplacement(Buoy, 5)) < 1e-5f, "Local wind changed the offshore swell phase.");
+    }
+
+    private static Vector2 ShortWaveFlux(FftSea sea, float clock, float elapsed)
+    {
+        sea.AdvanceField(clock, elapsed, Vector2.Zero, FftSea.NominalStormScale, CalmAmplitude);
+        const int side = FftSea.Side;
+        float pitch = FftSea.DomainM.Y / side;
+        var heights = new float[side, side];
+        for (int z = 0; z < side; z++)
+        for (int x = 0; x < side; x++)
+            heights[x, z] = ShortHeight(sea, new Vector2(x, z) * pitch);
+        float dt = 1 / FftSea.SnapshotHz;
+        sea.AdvanceField(clock + dt, dt, Vector2.Zero, FftSea.NominalStormScale, CalmAmplitude);
+        var flux = Vector2.Zero;
+        for (int z = 0; z < side; z++)
+        for (int x = 0; x < side; x++)
+        {
+            var slope = new Vector2(heights[(x + 1) % side, z] - heights[(x + side - 1) % side, z],
+                heights[x, (z + 1) % side] - heights[x, (z + side - 1) % side]);
+            flux -= slope * (ShortHeight(sea, new Vector2(x, z) * pitch) - heights[x, z]);
+        }
+        return flux.Normalized();
+    }
+
+    // At 5 m grid pitch the short band is filtered out and the entire long band is resolved.
+    private static float ShortHeight(FftSea sea, Vector2 point) =>
+        sea.SampleDisplacement(point, 0).Y - sea.SampleDisplacement(point, 5).Y;
 
     private static Vector2 EnergyDirection(FftSeaSpectrum spectrum, float strength)
     {

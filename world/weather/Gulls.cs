@@ -1,8 +1,9 @@
 using Godot;
 
 [Tool]
-public partial class Gulls : MultiMeshInstance3D
+public partial class Gulls : MultiMeshInstance3D, IEnvironmentPlayback
 {
+    public float EnvironmentRate { private get; set; } = 1;
     public const int FlockSize = 32;
     public static readonly Color SeaIvory = new Color(0.79f, 0.82f, 0.8f);
     public static readonly Color WingGrey = new Color(0.52f, 0.59f, 0.63f);
@@ -37,7 +38,7 @@ public partial class Gulls : MultiMeshInstance3D
 
     public override void _Process(double deltaSeconds)
     {
-        float delta = (float)deltaSeconds;
+        float delta = (float)deltaSeconds * EnvironmentRate;
         if (Visible)
         {
             _flightTime += delta;

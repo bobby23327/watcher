@@ -2,9 +2,8 @@ shader_type spatial;
 render_mode skip_vertex_transform, cull_disabled, depth_draw_never;
 
 uniform sampler2D spray_noise : repeat_enable, filter_linear_mipmap;
-uniform vec2 ocean_wind = vec2(0.8105, -0.5858);
+uniform vec2 air_velocity = vec2(3.24, -2.34);
 uniform float wave_clock;
-uniform float squall;
 uniform float activity = 1.0;
 const int IMPACT_SITES = 36;
 uniform vec2 shore_waterlines[IMPACT_SITES];
@@ -31,7 +30,7 @@ vec3 spray_position(vec3 toe, vec2 outward, vec2 levels, float launch, float fli
 	vec2 tangent = vec2(-outward.y, outward.x);
 	vec2 rebound = outward * (0.22 + 0.62 * seed) + tangent * (sheet_hash(seed * 73.5) - 0.5);
 	toe.xz += rebound * flight * speed * 0.38 * mix(0.3, 1.0, elevation);
-	toe.xz += ocean_wind * flight * flight * mix(0.25, 1.95, squall) * (0.35 + mist_fraction) * elevation;
+	toe.xz += air_velocity * flight * flight * 0.11 * (0.35 + mist_fraction) * elevation;
 	return toe;
 }
 

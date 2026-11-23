@@ -1,4 +1,5 @@
 using Godot;
+using System;
 
 [GlobalClass]
 public partial class SurveyCamera : Node3D
@@ -12,6 +13,8 @@ public partial class SurveyCamera : Node3D
 
     [Signal]
     public delegate void ModeChangedEventHandler(Mode mode);
+    [Signal]
+    public delegate void CameraRelocatedEventHandler(Camera3D camera);
 
     public const float LookSpeed = 0.004f;
     public static readonly float PitchLimit = Mathf.DegToRad(86.0f);
@@ -21,19 +24,16 @@ public partial class SurveyCamera : Node3D
     public const float MaxZoom = 3.5f;
     public const float ZoomStep = 1.13f;
     public static readonly Vector3 PorchEyeOffset = new Vector3(0, 1.95f, 1.0f);
-    public const string BridgeRiderGroup = "rope_bridge_rider";
-    [Export]
-    public WatchStation Station { get; set; }
     public Camera3D Camera { get; private set; }
     public SurveyWalker Walker { get; private set; }
-    public Node3D Entrance;
-    public Mode CurrentMode = Mode.Observe;
-    public ObservationPoint Stop;
+    private Node3D _entrance;
+    public Mode CurrentMode { get; private set; } = Mode.Observe;
+    public ObservationPoint Stop { get; private set; }
     private float _orbitHeading = 0.0f;
     private float _orbitPitch = 0.0f;
     private float _zoom = 1.0f;
     private bool _dragging = false;
-    private bool _editingPaint = false;
+    private bool _editingPanel;
     private bool _orbitPending;
     private readonly OrbitClearance _clearance = new();
 
@@ -41,10 +41,13 @@ public partial class SurveyCamera : Node3D
     {
         Camera = GetNode<Camera3D>("Lens");
         Walker = GetNode<SurveyWalker>("Walker");
-        if (Station != null)
-        {
-            Walker.ConfigureWater(Station.SeaHeightAt);
-        }
+    }
+
+    internal void BindWorld(Node3D entrance, Func<Vector2, float> sampleHeight)
+    {
+        ArgumentNullException.ThrowIfNull(entrance);
+        Walker.ConfigureWater(sampleHeight);
+        _entrance = entrance;
     }
 
     public override void _ExitTree()
@@ -66,6 +69,7 @@ public partial class SurveyCamera : Node3D
         _zoom = 1.0f;
         Camera.Fov = point.FieldOfView;
         Camera.LookAtFromPosition(point.EyePosition(), point.TargetPosition(), Vector3.Up);
+        EmitSignal(SignalName.CameraRelocated, Camera);
     }
 
     public void ToggleFlight()
@@ -89,8 +93,9 @@ public partial class SurveyCamera : Node3D
         }
         if (CurrentMode == Mode.Observe && !(Stop.Enclosed || Stop.WalkFromEye))
         {
-            var spawnEye = Entrance.ToGlobal(PorchEyeOffset);
-            Camera.LookAtFromPosition(spawnEye, spawnEye - Entrance.GlobalBasis.Z, Vector3.Up);
+            var spawnEye = _entrance.ToGlobal(PorchEyeOffset);
+            Camera.LookAtFromPosition(spawnEye, spawnEye - _entrance.GlobalBasis.Z, Vector3.Up);
+            EmitSignal(SignalName.CameraRelocated, Camera);
         }
         Walker.PlaceEye(Camera.GlobalPosition);
         Camera.Fov = 74.0f;
@@ -99,14 +104,7 @@ public partial class SurveyCamera : Node3D
 
     private void SetMode(Mode next)
     {
-        if (next == Mode.Walk && !Walker.IsInGroup(BridgeRiderGroup))
-        {
-            Walker.AddToGroup(BridgeRiderGroup);
-        }
-        else if (next != Mode.Walk && Walker.IsInGroup(BridgeRiderGroup))
-        {
-            Walker.RemoveFromGroup(BridgeRiderGroup);
-        }
+        Walker.SetBridgeRider(next == Mode.Walk);
         CurrentMode = next;
         _orbitPending = false;
         _dragging = false;
@@ -114,22 +112,22 @@ public partial class SurveyCamera : Node3D
         EmitSignal(SignalName.ModeChanged, (int)CurrentMode);
     }
 
-    public void SetPaintEditing(bool active)
+    public void SetPanelEditing(bool active)
     {
-        _editingPaint = active;
+        _editingPanel = active;
         _dragging = false;
         UpdateMouseMode();
     }
 
     private void UpdateMouseMode()
     {
-        var needsCursor = _editingPaint || CurrentMode == Mode.Observe;
+        var needsCursor = _editingPanel || CurrentMode == Mode.Observe;
         Input.MouseMode = needsCursor ? Input.MouseModeEnum.Visible : Input.MouseModeEnum.Captured;
     }
 
     public override void _UnhandledInput(InputEvent @event)
     {
-        if (_editingPaint && CurrentMode != Mode.Observe)
+        if (_editingPanel && CurrentMode != Mode.Observe)
             return;
         if (@event is InputEventMouseButton && CurrentMode == Mode.Observe)
         {
@@ -198,7 +196,7 @@ public partial class SurveyCamera : Node3D
             if (_orbitPending) Orbit();
             return;
         }
-        if (_editingPaint)
+        if (_editingPanel)
         {
             if (CurrentMode == Mode.Walk)
             {

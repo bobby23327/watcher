@@ -1,10 +1,14 @@
-[gd_scene load_steps=6 format=3]
+[gd_scene format=3]
 
 [ext_resource type="Script" path="res://world/soundscape/Soundscape.cs" id="1"]
 [ext_resource type="AudioStream" path="res://world/soundscape/surf.wav" id="2"]
 [ext_resource type="AudioStream" path="res://world/soundscape/wind.wav" id="3"]
 [ext_resource type="AudioStream" path="res://world/soundscape/bell.wav" id="4"]
 [ext_resource type="AudioStream" path="res://world/soundscape/diesel.wav" id="5"]
+[ext_resource type="Script" path="res://world/soundscape/ImmersionAudio.cs" id="mix"]
+[ext_resource type="AudioStream" path="res://world/soundscape/water_bed.wav" id="bed"]
+[ext_resource type="AudioStream" path="res://world/soundscape/plunge.wav" id="plunge"]
+[ext_resource type="AudioStream" path="res://world/soundscape/resurface.wav" id="surface"]
 
 [node name="Soundscape" type="Node3D"]
 script = ExtResource("1")
@@ -28,3 +32,16 @@ stream = ExtResource("5")
 volume_db = -15.0
 unit_size = 4.2
 max_distance = 45.0
+
+[node name="Immersion" type="Node" parent="."]
+process_priority = 101
+script = ExtResource("mix")
+
+[node name="WaterBed" type="AudioStreamPlayer" parent="Immersion"]
+stream = ExtResource("bed")
+
+[node name="Plunge" type="AudioStreamPlayer" parent="Immersion"]
+stream = ExtResource("plunge")
+
+[node name="Surface" type="AudioStreamPlayer" parent="Immersion"]
+stream = ExtResource("surface")

@@ -26,21 +26,26 @@ public partial class ObservationPoint : Marker3D
 
     public void Attach(WatchStation station)
     {
-        if (string.IsNullOrEmpty(Title))
+        ArgumentNullException.ThrowIfNull(station);
+        if (string.IsNullOrWhiteSpace(Title))
             throw new InvalidOperationException("An observation point needs a display name.");
-        _anchor = (Node3D)station.GetNode(Facility);
-        if (_anchor == null)
-            throw new InvalidOperationException("A viewpoint must reference an installed facility.");
-        if (!EyeMarker.IsEmpty)
-        {
-            _eye = (Marker3D)_anchor.GetNode(EyeMarker);
-        }
-        if (!TargetMarker.IsEmpty)
-        {
-            _target = (Marker3D)_anchor.GetNode(TargetMarker);
-        }
-        if (EyePosition().IsEqualApprox(TargetPosition()))
-            throw new InvalidOperationException("An observation point needs a sightline.");
+        var anchor = station.GetNodeOrNull<Node3D>(Facility)
+            ?? throw new InvalidOperationException($"Viewpoint '{Title}' needs a 3D facility at '{Facility}'.");
+        var eye = ResolveMarker(anchor, EyeMarker);
+        var target = ResolveMarker(anchor, TargetMarker);
+        if ((eye?.GlobalPosition ?? anchor.ToGlobal(Position)).IsEqualApprox(target?.GlobalPosition ?? anchor.ToGlobal(Sightline)))
+            throw new InvalidOperationException($"Viewpoint '{Title}' needs distinct eye and target positions.");
+        _anchor = anchor;
+        _eye = eye;
+        _target = target;
+    }
+
+    private Marker3D ResolveMarker(Node3D anchor, NodePath path)
+    {
+        if (path.IsEmpty)
+            return null;
+        return anchor.GetNodeOrNull<Marker3D>(path) ?? throw new InvalidOperationException(
+            $"Viewpoint '{Title}' needs a Marker3D at '{Facility}/{path}'.");
     }
 
     public Vector3 EyePosition()

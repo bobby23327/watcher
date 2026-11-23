@@ -44,13 +44,54 @@ public partial class SeaCloudShadowTest : AsyncSceneTest
         using var ready = noise.GetImage();
         if (ready == null) await ToSignal(noise, Resource.SignalName.Changed);
         await CheckProjection(sky);
+        await CheckAnvilShadow(sky);
+        await CheckIslandLightDirection(sky);
         ConfigureRig();
         await CheckLights();
         Quit();
     }
 
+    private async Task CheckIslandLightDirection(ShaderMaterial sky)
+    {
+        sky.SetShaderParameter("storm_cell", new Vector4(-32, 0, 1, 0));
+        sky.SetShaderParameter("cell_axis", Vector2.Right);
+        var blocked = new Vector3(-1, 0.24f, 0).Normalized();
+        var clear = new Vector3(1, 0.24f, 0).Normalized();
+        _cache.Update(_water, blocked, Vector2.Zero, 0, 1, true);
+        await WaitForReadback();
+        float shadow = _cache.IslandTransmission;
+        _cache.Update(_water, clear, Vector2.Zero, 0, 1, true);
+        await WaitForReadback();
+        float open = _cache.IslandTransmission;
+        if (shadow > 0.10 || open < 0.98)
+            throw new InvalidOperationException($"Fixed HP storm failed directional light check: {shadow} vs {open}.");
+        GD.Print($"Fixed HP storm, same source elevation: island transmission {shadow:F3} (blocked), {open:F3} (clear).");
+        sky.SetShaderParameter("storm_cell", Vector4.Zero);
+        _cache.Update(_water, clear, Vector2.Zero, 0, 1);
+    }
+
+    private async Task CheckAnvilShadow(ShaderMaterial sky)
+    {
+        _cache.Update(_water, Vector3.Up, Vector2.Zero, 0, 1);
+        using var baseline = await GetMap();
+        sky.SetShaderParameter("storm_cell", new Vector4(-9, 0, 1, 0));
+        sky.SetShaderParameter("cell_axis", Vector2.Right);
+        _cache.Update(_water, Vector3.Up, Vector2.Zero, 0, 1);
+        using var covered = await GetMap();
+        float clearMax = Range(baseline, 0, baseline.GetWidth() - 1).Y;
+        float shadowMax = Range(covered, 0, covered.GetWidth() - 1).Y;
+        if (clearMax < 0.5f || shadowMax > 0.035f)
+            throw new InvalidOperationException($"Anvil failed to shade the sea through low cloud gaps: {clearMax} -> {shadowMax}.");
+        sky.SetShaderParameter("storm_cell", Vector4.Zero);
+        GD.Print($"Anvil passage: maximum sea sunlight {clearMax:F3} -> {shadowMax:F3}.");
+    }
+
     private async Task CheckProjection(ShaderMaterial sky)
     {
+        var transport = new AirConditions(AirConditions.DefaultBearing, AirConditions.GaleSpeed, 0);
+        var wind = new CloudWind(transport);
+        wind.Advance(transport, 2.0f);
+        sky.SetShaderParameter("cloud_drift", wind.LowDriftKm);
         _cache.Update(_water, Sunset, Vector2.Zero, 2.0f, 1.0f);
         using var dusk = await GetMap();
         await CheckCloudBands(dusk, sky);
@@ -60,6 +101,8 @@ public partial class SeaCloudShadowTest : AsyncSceneTest
         _cache.Update(_water, Noon, Vector2.Zero, 2.0f, 1.0f);
         using var noon = await GetMap();
         double movingSun = Difference(dusk, noon);
+        wind.Advance(transport, 98.0f);
+        sky.SetShaderParameter("cloud_drift", wind.LowDriftKm);
         _cache.Update(_water, Noon, Vector2.Zero, 100.0f, 1.0f);
         using var windy = await GetMap();
         double movingCloud = Difference(noon, windy);
@@ -76,6 +119,7 @@ public partial class SeaCloudShadowTest : AsyncSceneTest
         var material = new ShaderMaterial { Shader = GD.Load<Shader>("res://tests/sea_cloud_reference.gdshader") };
         material.SetShaderParameter("sun_direction", Sunset);
         material.SetShaderParameter("cloud_clock", 2.0f);
+        material.SetShaderParameter("cloud_drift", sky.GetShaderParameter("cloud_drift"));
         material.SetShaderParameter("shadow_domain_m", SeaCloudShadows.DomainMeters);
         material.SetShaderParameter("vapor", sky.GetShaderParameter("vapor"));
         material.SetShaderParameter("billows", sky.GetShaderParameter("billows"));

@@ -2,7 +2,7 @@ using Godot;
 using System;
 
 [Tool]
-public partial class Surf : MultiMeshInstance3D
+public partial class Surf : MultiMeshInstance3D, IEnvironmentPlayback
 {
     public const int MainImpacts = 24;
     public const int SkerryImpacts = 12;
@@ -15,6 +15,7 @@ public partial class Surf : MultiMeshInstance3D
 
     private const float ImpactSampleInterval = 1.0f / 15.0f;
     private const float MaxSampleGap = 0.4f;
+    public float EnvironmentRate { private get; set; } = 1;
     private const float OffshoreProbeMeters = 2.5f;
     private const float NormalBearingStep = 0.02f;
     private const float RearmRiseSpeed = 0.08f;
@@ -41,7 +42,7 @@ public partial class Surf : MultiMeshInstance3D
     private readonly Vector2[] _waterlines = new Vector2[BreakerSites];
     private readonly float[] _sheetSeeds = new float[BreakerSites * SpraySheetsPerImpact];
     private Func<Vector2, float> _heightAt;
-    private Vector2 _wind;
+    private Vector2 _swellDirection;
     private float _lastObservation;
     private ShaderMaterial _spray;
     private ShoreImpactWash _wash;
@@ -148,16 +149,17 @@ public partial class Surf : MultiMeshInstance3D
         if (!wind.IsNormalized())
             throw new ArgumentException("Impact spray requires a unit wind direction.", nameof(wind));
         _heightAt = heightAt;
-        _wind = wind;
-        _spray.SetShaderParameter("ocean_wind", wind);
+        _swellDirection = wind;
+        SetAirVelocity(wind * 4f);
     }
+
+    public void SetAirVelocity(Vector2 velocity) => _spray.SetShaderParameter("air_velocity", velocity);
 
     public void UpdateSeaState(float clock, float scaleFactor, Vector2 blend)
     {
         foreach (var cliff in _cliffs)
             cliff.SetClock(clock);
         _spray.SetShaderParameter("wave_clock", clock);
-        _spray.SetShaderParameter("squall", blend.X);
         _spray.SetShaderParameter("activity", 1.0f - blend.Y);
         if (blend.Y >= 0.99f)
         {
@@ -220,7 +222,7 @@ public partial class Surf : MultiMeshInstance3D
         _waterlines[index] = new Vector2(site.Phase == ImpactPhase.Unobserved ? height : site.PreviousHeight, height);
         float rise = (height - site.PreviousHeight) / interval;
         site.PreviousHeight = height;
-        if (site.Phase == ImpactPhase.Unobserved || interval > MaxSampleGap || rise < RearmRiseSpeed)
+        if (site.Phase == ImpactPhase.Unobserved || interval > MaxSampleGap * Mathf.Max(1, EnvironmentRate) || rise < RearmRiseSpeed)
         {
             site.Phase = ImpactPhase.Armed;
             return;
@@ -251,8 +253,8 @@ public partial class Surf : MultiMeshInstance3D
 
     private float ExposureToSwell(Vector2 outward, float offshoreHead)
     {
-        float windExposure = Mathf.Max(0.0f, -_wind.Dot(outward));
-        return Mathf.Max(windExposure, Mathf.SmoothStep(-0.05f, 0.42f, offshoreHead));
+        float exposure = Mathf.Max(0.0f, -_swellDirection.Dot(outward));
+        return Mathf.Max(exposure, Mathf.SmoothStep(-0.05f, 0.42f, offshoreHead));
     }
 
     private void EmitImpact(int site, float clock, float height, float launchSpeed)

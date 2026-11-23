@@ -1,15 +1,10 @@
 using Godot;
 using System;
+using SeaState = WatchStation.SeaState;
 
-public partial class NeedleMotion : Node3D
+public partial class NeedleMotion : Node3D, IEnvironmentPlayback
 {
-    public enum Weather
-    {
-        Twilight,
-        Storm,
-        Anomaly,
-    }
-
+    public float EnvironmentRate { private get; set; } = 1;
     [ExportGroup("Calibration train")]
     [Export(PropertyHint.Range, "0.0,1.5,0.01,radians_as_degrees")]
     public float OuterRate { get; set; } = 0.19f;
@@ -41,7 +36,7 @@ public partial class NeedleMotion : Node3D
     public const float CoronaFirstFlash = 0.075f;
     public static readonly Vector2 CoronaSecondFlash = new Vector2(0.133f, 0.195f);
     public const float BeaconDutyCycle = 0.28f;
-    public Weather CurrentWeather = Weather.Twilight;
+    public SeaState CurrentWeather { get; private set; } = SeaState.BlueHour;
     public float FaultTime = 0.0f;
     public float BeaconPhase = 0.0f;
 
@@ -56,13 +51,13 @@ public partial class NeedleMotion : Node3D
         Corona = GetNode<Node3D>("%CoronaDischarge");
     }
 
-    public Error SetWeather(int mode)
+    public Error SetWeather(SeaState state)
     {
-        if (!Enum.IsDefined(typeof(Weather), mode))
+        if (!Enum.IsDefined(state))
             return Error.InvalidParameter;
-        if ((int)CurrentWeather != mode)
+        if (CurrentWeather != state)
         {
-            CurrentWeather = (Weather)mode;
+            CurrentWeather = state;
             FaultTime = 0.0f;
         }
         return Error.Ok;
@@ -70,7 +65,7 @@ public partial class NeedleMotion : Node3D
 
     public override void _Process(double deltaSeconds)
     {
-        float delta = (float)deltaSeconds;
+        float delta = (float)deltaSeconds * EnvironmentRate;
         AdvanceCalibration(delta);
         AdvanceCups(delta);
         AdvanceLights(delta);
@@ -79,12 +74,12 @@ public partial class NeedleMotion : Node3D
     public void AdvanceCalibration(float delta)
     {
         var gearRatio = 1.0f;
-        if (CurrentWeather == Weather.Anomaly)
+        if (CurrentWeather == SeaState.DeadCalm)
         {
             FaultTime += delta;
             gearRatio = FaultTime > FaultPause ? -ReverseRatio : 0.0f;
         }
-        var locked = CurrentWeather == Weather.Anomaly && FaultTime < FaultPause;
+        var locked = CurrentWeather == SeaState.DeadCalm && FaultTime < FaultPause;
         CalibrationHead.Rotation = CalibrationHead.Rotation with { X = locked ? Mathf.Sin(FaultTime * SeizedGearVibration) * SeizedGearPlay : 0.0f };
         OuterAxle.RotateObjectLocal(Vector3.Right, OuterRate * gearRatio * delta);
         MiddleAxle.RotateObjectLocal(Vector3.Right, -MiddleRate * gearRatio * delta);
@@ -95,13 +90,13 @@ public partial class NeedleMotion : Node3D
     {
         switch (CurrentWeather)
         {
-            case Weather.Twilight:
+            case SeaState.BlueHour:
                 Cups.RotateY(BreezeRate * delta);
                 break;
-            case Weather.Storm:
+            case SeaState.Squall:
                 Cups.RotateY(GaleRate * delta);
                 break;
-            case Weather.Anomaly:
+            case SeaState.DeadCalm:
                 break;
         }
     }
@@ -112,6 +107,6 @@ public partial class NeedleMotion : Node3D
         Beacon.Visible = BeaconPhase < BeaconPeriod * BeaconDutyCycle;
         var arcPhase = FaultTime % CoronaInterval;
         var restriking = arcPhase >= CoronaSecondFlash.X && arcPhase < CoronaSecondFlash.Y;
-        Corona.Visible = CurrentWeather == Weather.Anomaly && (arcPhase < CoronaFirstFlash || restriking);
+        Corona.Visible = CurrentWeather == SeaState.DeadCalm && (arcPhase < CoronaFirstFlash || restriking);
     }
 }

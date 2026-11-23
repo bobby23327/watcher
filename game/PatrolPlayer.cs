@@ -7,7 +7,6 @@ public partial class PatrolPlayer : SurveyWalker
     public static readonly float PitchLimit = Mathf.DegToRad(85.0f);
     public const float StairResponse = 18.0f;
     public const float MaxEyeLag = 0.14f;
-    public const string RiderGroup = SurveyCamera.BridgeRiderGroup;
     [Export(PropertyHint.Range, "0.02,0.4,0.01,degrees")]
     public float DegreesPerMousePixel { get; set; } = 0.105f;
     public Camera3D Lens { get; private set; }
@@ -47,18 +46,9 @@ public partial class PatrolPlayer : SurveyWalker
         SetPhysicsProcess(active);
         SetProcess(active);
         SetProcessUnhandledInput(active);
+        SetBridgeRider(active);
         if (active)
-        {
             Lens.MakeCurrent();
-            if (!IsInGroup(RiderGroup))
-            {
-                AddToGroup(RiderGroup);
-            }
-        }
-        else if (IsInGroup(RiderGroup))
-        {
-            RemoveFromGroup(RiderGroup);
-        }
     }
 
     public override void _UnhandledInput(InputEvent @event)

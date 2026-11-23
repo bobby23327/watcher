@@ -2,7 +2,7 @@ using Godot;
 using System;
 using System.Threading.Tasks;
 
-public partial class LanternFogFlow : Node, ILanternMistDensity
+public partial class LanternFogFlow : Node, ILanternMistDensity, IEnvironmentPlayback
 {
     private const float ClearReach = 29f, StormReach = 36f, CalmReach = 23f;
     private const float TransitionMetres = 6f, BlendSeconds = 0.35f;
@@ -17,6 +17,7 @@ public partial class LanternFogFlow : Node, ILanternMistDensity
     private float _elapsed;
     private bool _published;
     public float GridMix { get; private set; }
+    public float EnvironmentRate { private get; set; } = 1;
 
     public override void _Ready()
     {
@@ -39,8 +40,8 @@ public partial class LanternFogFlow : Node, ILanternMistDensity
         var observer = GetViewport().GetCamera3D();
         Vector2 weather = (Vector2)_fog.GetShaderParameter(MarineAir);
         float target = observer == null ? 0f : Influence(_volume.ToLocal(observer.GlobalPosition), weather);
-        PublishCompleted(target > 0f);
         float delta = (float)deltaSeconds;
+        if (EnvironmentRate > 0) PublishCompleted(target > 0f);
         SetInfluence(_published ? target : 0f, delta);
         if (target <= 0f)
         {
@@ -48,8 +49,9 @@ public partial class LanternFogFlow : Node, ILanternMistDensity
             return;
         }
         // At most one step can be outstanding. Long frames cannot cause a simulation backlog.
-        _elapsed = Mathf.Min(_elapsed + delta, 2f * LanternFogTransport.StepSeconds);
-        if (_worker == null && _elapsed >= LanternFogTransport.StepSeconds)
+        _elapsed = Mathf.Min(_elapsed + delta * EnvironmentRate,
+            2f * Mathf.Max(1, EnvironmentRate) * LanternFogTransport.StepSeconds);
+        if (EnvironmentRate > 0 && _worker == null && _elapsed >= LanternFogTransport.StepSeconds)
             QueueStep(weather);
     }
 
@@ -61,12 +63,13 @@ public partial class LanternFogFlow : Node, ILanternMistDensity
 
     private void QueueStep(Vector2 weather)
     {
-        _elapsed -= LanternFogTransport.StepSeconds;
+        int steps = Mathf.FloorToInt(_elapsed / LanternFogTransport.StepSeconds);
+        _elapsed -= steps * LanternFogTransport.StepSeconds;
         var output = _staging;
         _worker = Task.Run(() =>
         {
             _transport ??= new LanternFogTransport();
-            _transport.Advance(weather, output);
+            for (int i = 0; i < steps; i++) _transport.Advance(weather, output);
         });
     }
 

@@ -3,6 +3,12 @@ uniform sampler3D billows : repeat_enable, filter_linear;
 uniform float squall = 0.0;
 uniform float anomaly = 0.0;
 uniform float cloud_clock = 0.0;
+uniform vec2 cloud_drift = vec2(0.0);
+uniform vec2 cirrus_drift = vec2(0.0);
+uniform vec4 storm_cell = vec4(0.0); // World X/Z in km, lifecycle opacity, generation seed.
+uniform vec2 cell_axis = vec2(1.0, 0.0);
+uniform bool compact_cell = false;
+uniform vec2 rain_slope = vec2(0.0);
 
 const float EARTH_RADIUS_KM = 6371.0;
 const float CLOUD_BASE_KM = 1.15;
@@ -15,12 +21,17 @@ const float CUMULUS_STEP_KM = 0.145;
 const float SCUD_STEP_KM = 0.078;
 const vec2 CUMULUS_STEP_LIMITS = vec2(20.0, 82.0);
 const vec2 SCUD_STEP_LIMITS = vec2(8.0, 44.0);
-const vec2 WIND_KM_PER_SECOND = vec2(0.021, -0.009);
 
 #include "res://world/weather/cloud_volume.gdshaderinc"
+#include "res://world/weather/mammatus.gdshaderinc"
 
 float cloud_base_km() {
 	return mix(CLOUD_BASE_KM, SQUALL_BASE_KM, squall);
+}
+
+vec2 deck_heights_km() {
+	// A low pendant can enter the scud band or cross the gap above it. March both in one interval.
+	return vec2(mammatus_cover > 0.0 ? min(0.25, scud_heights_km().x) : cloud_base_km(), CLOUD_TOP_KM);
 }
 
 float cloud_height(float altitude_km) {
@@ -44,6 +55,9 @@ float cumulus_density(vec3 p) {
 }
 
 float cloud_density(vec3 p, vec2 drift) {
-	if (p.y < cloud_base_km()) { return scud_density(p, scud_heights_km(), drift); }
-	return cumulus_density(p);
+	float fair = p.y < cloud_base_km() ? scud_density(p, scud_heights_km(), drift) : cumulus_density(p);
+	if (mammatus_cover <= 0.0) { return fair; }
+	float cover = mammatus_front(p.xz);
+	if (cover <= 0.0) { return fair; }
+	return mix(fair, mammatus_density(p), cover);
 }

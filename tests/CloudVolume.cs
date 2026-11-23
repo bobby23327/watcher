@@ -6,7 +6,7 @@ public partial class CloudVolume : AsyncSceneTest
 {
     private const int ReadbackFrames = 8;
     private const int PixelStride = 4;
-    private const float ShoreWindSeconds = 8.0f;
+    private const float ShoreWindSeconds = 45.0f;
     private const float CloudTopWindSeconds = 90.0f;
     private const float VisibleDifference = 2.0f / 255.0f;
     private const float RepeatTolerance = 0.5f / 255.0f;
@@ -64,6 +64,10 @@ public partial class CloudVolume : AsyncSceneTest
     private async Task<Image> Observe(Vector3 eye, Vector3 direction, float windSeconds)
     {
         _camera.LookAtFromPosition(eye, eye + direction, Vector3.Up);
+        var air = new AirConditions(AirConditions.DefaultBearing, AirConditions.FairSpeed, 0);
+        var wind = new CloudWind(air);
+        wind.Advance(air, windSeconds);
+        wind.ApplyTo(_clouds);
         _clouds.SetShaderParameter("cloud_clock", windSeconds);
         for (int i = 0; i < ReadbackFrames; i++)
             await ToSignal(this, SignalName.ProcessFrame);

@@ -2,11 +2,20 @@ using Godot;
 using System;
 
 [Tool]
-public partial class Spindrift : GpuParticles3D
+public partial class Spindrift : GpuParticles3D, IEnvironmentPlayback
 {
     public const float MaxHeightM = 62.0f;
     public const float MinHeightM = -4.0f;
     public const float MaxSurveyRadiusM = 320.0f;
+    private float _environmentRate = 1;
+    public float EnvironmentRate
+    {
+        set
+        {
+            _environmentRate = value;
+            if (Visible) SpeedScale = value;
+        }
+    }
     public static readonly Godot.Collections.Array<string> SurfaceInputs = new()
     {
         "wave_clock",
@@ -45,7 +54,7 @@ public partial class Spindrift : GpuParticles3D
         if (!Visible)
         {
             Visible = true;
-            SpeedScale = 1.0f;
+            SpeedScale = _environmentRate;
             Restart();
             Emitting = true;
         }

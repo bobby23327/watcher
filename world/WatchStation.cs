@@ -6,9 +6,9 @@ public partial class WatchStation : Node3D
 {
     public enum SeaState
     {
-        BlueHour,
-        Squall,
-        DeadCalm,
+        BlueHour = 0,
+        Squall = 1,
+        DeadCalm = 2,
     }
 
     [Signal]
@@ -19,86 +19,99 @@ public partial class WatchStation : Node3D
 
     public const string FixtureKey = "fixture_id";
     [Export]
-    public SeaState InitialWeather { get; set; } = SeaState.BlueHour;
+    public WeatherPreset InitialPreset { get; set; } = WeatherPreset.SeaBreeze;
+    public SeaState InitialWeather { get => InitialPreset.InitialSea(); set => InitialPreset = value.ToPreset(); }
     public IslandClock Clock { get; private set; }
     public Weather Ocean { get; private set; }
     public TowerShelter Shelter { get; private set; }
-    public SeaState Weather;
-    private bool _listenerSheltered = false;
-    private Godot.Collections.Dictionary<StringName, Node3D> _fixtures = new();
+    public SeaState Weather { get; private set; }
+    private bool _listenerSheltered;
+    private readonly StationFixtures _fixtures = new();
 
     public override void _Ready()
     {
-        Clock = GetNode<IslandClock>("Weather/Clock");
+        if (!Enum.IsDefined(InitialPreset))
+            throw new ArgumentOutOfRangeException(nameof(InitialPreset));
         Ocean = GetNode<Weather>("Weather");
+        Clock = Ocean.Clock;
         Shelter = GetNode<TowerShelter>("LighthouseSite/Shelter");
-        var failure = IndexFixtures();
-        if (failure != Error.Ok)
+        Ocean.Rain.BindShelter(Shelter);
+        var status = IndexFixtures();
+        if (status != Error.Ok)
         {
-            GD.PushError("Cannot initialize the station fixture catalog: " + failure.ToString());
-            GetTree().Quit((int)failure);
-            return;
+            GetTree().Quit((int)status);
+            throw new InvalidOperationException($"Cannot initialize the fixture catalog at {GetPath()}.");
         }
+        BindCoast();
+        BindClock();
+        Clock.BindEnvironment(this);
+        Ocean.SelectPreset(InitialPreset);
+        Ocean.SeaChanged += PublishWeather;
+        PublishWeather(Ocean.CurrentWeather);
+    }
+
+    private void BindCoast()
+    {
+        var island = GetNode<Island>("BasaltIsland");
+        var heights = GD.Load<Image>(WindEffects.ObstacleMapPath)
+            ?? throw new InvalidOperationException("The wind obstacle survey is missing.");
+        Ocean.Wind.BindObstacleMap(heights, GlobalTransform);
+        Ocean.Wind.BindIsland(GetNode<Node3D>("LighthouseSite/Lighthouse"),
+            island.GetNode<Node3D>("Woodland/PineSites/HollowPine/Pine"),
+            island.GetNode<Node3D>("Woodland/PineSites/WestRidge/Pine"));
+        Ocean.ConditionsChanged += island.ApplyWind;
+        island.ApplyWind(Ocean.Conditions);
         GetNode<Soundscape>("Soundscape").ListenTo(RequireFixture("buoy_bell"), RequireFixture("diesel_engine"));
         GetNode<Harbour>("Harbour").ConfigureOcean(Ocean);
         GetNode<Surf>("Weather/Sea/Surf").BindRockFaces(
             GetNode<MeshInstance3D>("BasaltIsland/ColumnarBasalt"),
             GetNode<MeshInstance3D>("BasaltIsland/Satellite/ShatteredBasalt"));
+    }
+
+    private void BindClock()
+    {
         var dial = GetNode<ShipsClock>("LighthouseSite/Quarters/WatchRoom/ShipsClock");
         Clock.MinuteChanged += dial.ShowTime;
         dial.ShowTime(Clock.MinuteOfDay);
         Clock.MinuteChanged += SyncLampContrast;
         SyncLampContrast(Clock.MinuteOfDay);
-        Weather = InitialWeather;
-        EmitSignal(SignalName.WeatherChanged, (int)Weather);
     }
 
     private void SyncLampContrast(int _minute)
     {
-        var beacon = (LighthouseBeacon)RequireFixture("lighthouse_beacon");
+        var beacon = RequireFixture<LighthouseBeacon>("lighthouse_beacon");
         beacon.SetSolarAltitude(Clock.SunDirection().Y);
     }
 
-    public Error IndexFixtures()
-    {
-        Godot.Collections.Dictionary<StringName, Node3D> found = new();
-        foreach (Node3D part in FindChildren("*", "Node3D", true, false))
-        {
-            if (!part.HasMeta(FixtureKey))
-                continue;
-            StringName id = (StringName)part.GetMeta(FixtureKey);
-            if (id.IsEmpty || found.ContainsKey(id))
-            {
-                GD.PushError("Empty or repeated fixture_id at " + part.GetPath().ToString() + ": " + id.ToString());
-                return Error.InvalidData;
-            }
-            found[id] = part;
-        }
-        _fixtures = found;
-        return Error.Ok;
-    }
+    public Error IndexFixtures() => _fixtures.Rebuild(this);
 
-    public Node3D RequireFixture(StringName id)
-    {
-        if (!_fixtures.ContainsKey(id))
-            throw new InvalidOperationException(string.Format("Station has no fixture with id '{0}'.", id));
-        return _fixtures[id];
-    }
+    public Node3D RequireFixture(StringName id) => _fixtures.Require<Node3D>(id);
+
+    public T RequireFixture<T>(StringName id) where T : Node3D => _fixtures.Require<T>(id);
 
     public Error SetWeather(SeaState state)
     {
-        if (!Enum.IsDefined(typeof(SeaState), state))
+        if (!Enum.IsDefined(state))
             return Error.InvalidParameter;
+        return SetWeatherPreset(state.ToPreset());
+    }
+
+    public Error SetWeatherPreset(WeatherPreset preset)
+    {
+        if (!Enum.IsDefined(preset)) return Error.InvalidParameter;
         if (!IsNodeReady())
         {
-            InitialWeather = state;
+            InitialPreset = preset;
             return Error.Ok;
         }
-        if (state == Weather)
-            return Error.Ok;
-        Weather = state;
-        EmitSignal(SignalName.WeatherChanged, (int)Weather);
+        if (preset != Ocean.Preset) Ocean.SelectPreset(preset);
         return Error.Ok;
+    }
+
+    private void PublishWeather(SeaState state)
+    {
+        Weather = state;
+        EmitSignal(SignalName.WeatherChanged, (int)state);
     }
 
     public float SeaHeightAt(Vector2 worldXz)

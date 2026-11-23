@@ -22,7 +22,7 @@ public partial class CoastalBathymetryTest : AsyncSceneTest
         void fragment() {
             vec2 point = vec2(profile_start + FRAGCOORD.x * profile_step, profile_z);
             float depth = coastal_bed_depth_m(point);
-            COLOR = vec4(depth - BED_DEPTH_RANGE_M.x, seabed_shoaling_weight(depth), 0.0, 1.0);
+            COLOR = vec4(depth - BED_DEPTH_RANGE_M.x, seabed_shoaling_weight(depth), local_wind_exposure(point, vec2(0, 1)), 1.0);
         }
         """;
 
@@ -31,10 +31,30 @@ public partial class CoastalBathymetryTest : AsyncSceneTest
         var bed = new CoastalBathymetry();
         CheckSurvey(bed);
         CheckWavePath(bed);
+        CheckFetch(bed);
         if (RenderingServer.GetRenderingDevice() != null)
             await CompareGpu(bed);
         GD.Print("Surveyed coastal bathymetry and finite-depth packets passed.");
         Quit();
+    }
+
+    private static void CheckFetch(CoastalBathymetry bed)
+    {
+        float fromLand = bed.WindExposure(Sandbar, Vector2.Down);
+        float fromSea = bed.WindExposure(Sandbar, Vector2.Up);
+        GD.Print($"South cove wind exposure, blowing from land / open water: {fromLand:F2} / {fromSea:F2}.");
+        if (!(fromLand + 0.25f < fromSea))
+            throw new InvalidOperationException("Reversing the wind must reverse shelter at the south cove.");
+        using var random = new RandomNumberGenerator();
+        var ray = new WaveParticlesRay();
+        random.Seed = 153;
+        ray.Spawn(Vector2.Right, 0, random, WaveParticlesRay.Birth.NewWindWave, bed);
+        var initial = ray.Heading;
+        random.Seed = 153;
+        var next = new WaveParticlesRay();
+        next.Spawn(Vector2.Down, 0, random, WaveParticlesRay.Birth.NewWindWave, bed);
+        if (!next.Heading.IsEqualApprox(initial.Rotated(Mathf.Pi / 2)) || ray.Heading != initial)
+            throw new InvalidOperationException("Only newly generated packets should inherit the changed wind.");
     }
 
     private static void CheckSurvey(CoastalBathymetry bed)
@@ -99,15 +119,18 @@ public partial class CoastalBathymetryTest : AsyncSceneTest
     {
         float error = 0;
         float weightError = 0;
+        float fetchError = 0;
         for (int x = 0; x < ProfilePixels; x++)
         {
-            float cpu = bed.Sample(new Vector2(start + (x + 0.5f) * ProbeStepM, ProbeZ)).X;
+            var point = new Vector2(start + (x + 0.5f) * ProbeStepM, ProbeZ);
+            float cpu = bed.Sample(point).X;
             float gpu = image.GetPixel(x, 0).R + CoastalBathymetry.MinDepthM;
             error = Mathf.Max(error, Mathf.Abs(gpu - cpu));
             weightError = Mathf.Max(weightError, Mathf.Abs(image.GetPixel(x, 0).G - CoastalBathymetry.ShoalingWeight(cpu)));
+            fetchError = Mathf.Max(fetchError, Mathf.Abs(image.GetPixel(x, 0).B - bed.WindExposure(point, Vector2.Down)));
         }
         GD.Print($"GPU/CPU depth-profile maximum difference ({ProfilePixels} points): {error:F5} m");
-        if (!(error < MaxGpuDepthErrorM && weightError < 0.003f))
+        if (!(error < MaxGpuDepthErrorM && weightError < 0.003f && fetchError < 0.003f))
             throw new InvalidOperationException("The water material and wave packets must read the same soundings.");
     }
 }

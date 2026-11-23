@@ -1,4 +1,5 @@
 shader_type spatial;
+#include "res://world/weather/rain_surfaces/rain_surface.gdshaderinc"
 uniform vec4 dark_wood : source_color = vec4(0.24,0.185,0.12,1.0);
 uniform vec4 salt_wood : source_color = vec4(0.63,0.59,0.50,1.0);
 uniform bool vertical_grain = false;
@@ -17,6 +18,7 @@ float grain(vec2 p) {
 }
 void vertex(){
     grain_position = VERTEX;
+    rain_face = normalize(MODEL_NORMAL_MATRIX * NORMAL);
 }
 void fragment(){
     float along = vertical_grain ? grain_position.y : grain_position.x;
@@ -33,4 +35,5 @@ void fragment(){
     float sap=1.0-step(0.4,COLOR.r)*0.49*ring;
     ALBEDO=mix(dark_wood.rgb,salt_wood.rgb,bleaching)*(0.83+0.25*fibres)*(1.0-0.62*scars)*sap;
     ROUGHNESS=0.65+0.18*fibres;
+    rain_finish(surface_moisture(rain_face), growth, 0.51, ALBEDO, ROUGHNESS);
 }

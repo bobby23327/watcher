@@ -4,8 +4,6 @@ const float DETAIL_UPDRAFT_RATIO = 0.35;
 const float CLOUD_TOP_LEAN_KM = 0.79;
 const float ROLL_RADIUS_KM = 0.26;
 const float ROLL_PERIOD_SECONDS = 48.0;
-const float CROSSWIND_GUST_KM = 0.14;
-const float GUST_PERIOD_SECONDS = 68.0;
 const vec2 BANK_FREQUENCY_PER_KM = vec2(0.013, 0.023);
 const float BANK_MASK_LOD = 3.0;
 const vec3 EROSION_FREQUENCY_PER_KM = vec3(0.19, 0.24, 0.21);
@@ -13,13 +11,13 @@ const float EROSION_DENSITY = 0.16;
 const vec2 SCUD_FAIR_HEIGHTS_KM = vec2(0.55, 1.06);
 const vec2 SCUD_STORM_HEIGHTS_KM = vec2(0.28, 0.61);
 const vec2 SCUD_PARENT_COVERAGE = vec2(0.48, 0.90);
-const float SCUD_EXTRA_DRIFT = 0.68;
-const vec2 WIND_AXIS = normalize(WIND_KM_PER_SECOND);
-const vec2 CROSSWIND_AXIS = vec2(-WIND_AXIS.y, WIND_AXIS.x);
+const float SCUD_DRIFT_LAG = 0.30;
+// Keep the painted moisture map fixed in its own frame when the wind turns.
+const vec2 BANK_AXIS = normalize(vec2(0.021, -0.009));
+const vec2 BANK_CROSS = vec2(-BANK_AXIS.y, BANK_AXIS.x);
 
 vec2 cloud_drift_km() {
-	float gust_phase = TAU * cloud_clock / GUST_PERIOD_SECONDS;
-	return WIND_KM_PER_SECOND * cloud_clock + CROSSWIND_AXIS * CROSSWIND_GUST_KM * sin(gust_phase);
+	return cloud_drift;
 }
 
 vec2 scud_heights_km() {
@@ -27,12 +25,23 @@ vec2 scud_heights_km() {
 }
 
 float maritime_bank(vec2 advected_xz) {
-	vec2 fetch = vec2(dot(advected_xz, WIND_AXIS), dot(advected_xz, CROSSWIND_AXIS));
+	vec2 fetch = vec2(dot(advected_xz, BANK_AXIS), dot(advected_xz, BANK_CROSS));
 	// Only the broad moisture field can seed a bank; erosion acts inside that footprint.
 	float moisture = textureLod(vapor, fetch * BANK_FREQUENCY_PER_KM + vec2(0.31, 0.63), BANK_MASK_LOD).r;
 	vec2 lee = (fetch - vec2(1.6, 2.7)) * vec2(0.78, 1.08);
 	float opening = 1.0 - smoothstep(1.3, 5.8, length(lee));
-	return smoothstep(0.34, 0.65, moisture - 0.18 * opening * (1.0 - squall) + 0.10 * squall - 0.04 * anomaly);
+	// A break in the background deck follows the storm's inflow flank.
+	float scale = compact_cell ? 0.26 : 1.0;
+	vec2 relative = (advected_xz + cloud_drift - storm_cell.xy) / scale - cell_axis * 13.0;
+	float clearing = 1.0 - smoothstep(15.0, 35.0, length(relative));
+	float inflow = clearing * storm_cell.z * (1.0 - anomaly);
+	float bank = smoothstep(0.34, 0.65, moisture - 0.18 * opening * (1.0 - squall)
+			+ 0.10 * squall - 0.04 * anomaly - 0.29 * inflow);
+	if (!compact_cell && storm_cell.z > 0.001) {
+		vec2 inlet = advected_xz + cloud_drift - storm_cell.xy - cell_axis * 20.0;
+		bank *= 1.0 - 0.98 * storm_cell.z * (1.0 - smoothstep(23.0, 46.0, length(inlet)));
+	}
+	return bank;
 }
 
 vec2 cloud_shell_roots(vec3 eye_km, vec3 ray, float shell_height) {
@@ -85,10 +94,10 @@ vec3 cloud_sample_position(vec3 eye_km, vec3 ray, float distance_km, vec2 drift_
 
 vec3 wind_sheared_shape(vec3 point, float height) {
 	// Bounded displacements turn the lobes over without continually stretching the noise.
-	float roll = dot(point.xz, CROSSWIND_AXIS) * 1.64 + point.y * 1.31 - TAU * cloud_clock / ROLL_PERIOD_SECONDS;
-	float cell = sin(dot(point.xz, WIND_AXIS) * 0.96 + point.y * 0.61);
+	float roll = dot(point.xz, BANK_CROSS) * 1.64 + point.y * 1.31 - TAU * cloud_clock / ROLL_PERIOD_SECONDS;
+	float cell = sin(dot(point.xz, BANK_AXIS) * 0.96 + point.y * 0.61);
 	float radius = ROLL_RADIUS_KM * (0.52 + 0.48 * cell) * (1.0 + 0.48 * squall);
-	point.xz -= WIND_AXIS * CLOUD_TOP_LEAN_KM * height + CROSSWIND_AXIS * radius * cos(roll);
+	point.xz -= cell_axis * CLOUD_TOP_LEAN_KM * height + BANK_CROSS * radius * cos(roll);
 	point.y -= radius * sin(roll);
 	return point;
 }
@@ -98,8 +107,8 @@ float scud_density(vec3 point, vec2 bounds, vec2 drift_km) {
 	if (h <= 0.0 || h >= 1.0) { return 0.0; }
 	float parent_bank = maritime_bank(point.xz);
 	if (parent_bank <= SCUD_PARENT_COVERAGE.x) { return 0.0; }
-	vec2 gust = point.xz - SCUD_EXTRA_DRIFT * drift_km;
-	vec2 fetch = vec2(dot(gust, WIND_AXIS), dot(gust, CROSSWIND_AXIS));
+	vec2 gust = point.xz + SCUD_DRIFT_LAG * drift_km;
+	vec2 fetch = vec2(dot(gust, BANK_AXIS), dot(gust, BANK_CROSS));
 	vec3 uv = vec3(fetch.x * 0.16, point.y * 0.51, fetch.y * 0.26);
 	float curl = sin(fetch.y * 2.5 + h - TAU * cloud_clock / ROLL_PERIOD_SECONDS);
 	uv.y += 0.06 * curl;

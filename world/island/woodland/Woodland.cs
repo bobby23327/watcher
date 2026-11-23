@@ -1,16 +1,10 @@
 using Godot;
 using System;
+using SeaState = WatchStation.SeaState;
 
 [Tool]
 public partial class Woodland : Node3D
 {
-    public enum Weather
-    {
-        BlueHour,
-        Squall,
-        DeadCalm,
-    }
-
     public const float DuskWind = 0.29f;
     public static readonly ConcavePolygonShape3D RockCap = GD.Load<ConcavePolygonShape3D>("res://world/island/meshes/planting_caps.res");
     [Export]
@@ -27,7 +21,8 @@ public partial class Woodland : Node3D
     public float StormNeedleTravel { get; set; } = 0.087f;
     [ExportToolButton("Replant woodland")]
     public Callable ReplantAction => Callable.From(Replant);
-    private Weather _weather = Weather.BlueHour;
+    private float _windStrength = DuskWind;
+    private Vector2 _heading = AirConditions.DefaultHeading;
 
     public override void _Ready()
     {
@@ -49,7 +44,7 @@ public partial class Woodland : Node3D
             grasses.Multimesh = growth.Batch((MeadowScatter.Species)species);
         }
         PlantPines(rock, field);
-        SetWeather((int)_weather);
+        SetWind(_windStrength, _heading);
     }
 
     private void PlantPines(RockSurface rock, MeadowField field)
@@ -80,20 +75,30 @@ public partial class Woodland : Node3D
         GetNode<MeshInstance3D>("ExposedRoots").Mesh = roots.Mesh();
     }
 
-    public void SetWeather(int state)
+    public void SetWeather(SeaState state)
     {
-        if (!Enum.IsDefined(typeof(Weather), state))
-            throw new InvalidOperationException("Unknown coastal woodland weather.");
-        _weather = (Weather)state;
-        var wind = state == (int)Weather.BlueHour ? DuskWind : (state == (int)Weather.Squall ? 1 : 0);
+        var wind = state switch
+        {
+            SeaState.BlueHour => DuskWind,
+            SeaState.Squall => 1.0f,
+            SeaState.DeadCalm => 0.0f,
+            _ => throw new ArgumentOutOfRangeException(nameof(state), state, "Unknown woodland sea state.")
+        };
+        SetWind(wind, AirConditions.DefaultHeading);
+    }
+
+    public void SetWind(float wind, Vector2 heading)
+    {
+        _windStrength = wind;
+        _heading = heading;
         foreach (MultiMeshInstance3D grasses in GetNode<Node3D>("Grasses").GetChildren())
         {
-            grasses.SetInstanceShaderParameter("wind_travel", wind * StormGrassTravel);
+            Island.Bend(grasses, wind * StormGrassTravel, heading);
         }
         foreach (var marker in GetNode<Node3D>("PineSites").GetChildren())
         {
             var crown = marker.GetNode<MeshInstance3D>("Pine/Crown");
-            crown.SetInstanceShaderParameter("wind_travel", wind * StormNeedleTravel);
+            Island.Bend(crown, wind * StormNeedleTravel, heading);
         }
     }
 }

@@ -156,10 +156,10 @@ public partial class CoastalDetails : Node3D
         }
     }
 
-    public void SetWeather(int state)
+    public void SetWeather(WatchStation.SeaState state)
     {
-        if (!Enum.IsDefined(typeof(WatchStation.SeaState), state)) throw new ArgumentOutOfRangeException(nameof(state));
-        _palette.Weather((WatchStation.SeaState)state);
+        if (!Enum.IsDefined(state)) throw new ArgumentOutOfRangeException(nameof(state));
+        _palette.Weather(state);
     }
 
     private static void Discard(Node node)

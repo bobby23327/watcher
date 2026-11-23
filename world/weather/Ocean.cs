@@ -2,7 +2,7 @@ using Godot;
 using System;
 
 [Tool]
-public partial class Ocean : MeshInstance3D
+public partial class Ocean : MeshInstance3D, IEnvironmentPlayback
 {
     public const int MaxInverseSteps = 12;
     public const int FixedPointSteps = 3;
@@ -37,6 +37,11 @@ public partial class Ocean : MeshInstance3D
     private float _waveScale = 1.0f;
     private Vector2 _weatherBlend = Vector2.Zero;
     private bool _sheltered = false;
+    private const float RippleTurnSeconds = 0.7f;
+    private Vector2 _rippleFrom, _rippleTo, _windHeading;
+    private float _rippleTurn = 1, _rippleGain = 1, _targetRippleGain = 1;
+    private bool _ripplesBound;
+    public float EnvironmentRate { private get; set; } = 1;
 
     public override void _Ready()
     {
@@ -62,6 +67,8 @@ public partial class Ocean : MeshInstance3D
         if (!(float.IsFinite(_choppiness) && _choppiness >= 0.0f && _choppiness <= 1.0f))
             throw new InvalidOperationException("Ocean choppiness must lie in [0, 1].");
         wind = wind.Normalized();
+        _rippleFrom = _rippleTo = _windHeading = wind;
+        UpdateRipples(0);
         _surf.BindOcean(SampleHeight, wind);
         _oceanFft.Setup(wind);
         _localWaves.Setup(wind);
@@ -80,15 +87,16 @@ public partial class Ocean : MeshInstance3D
 
     public override void _Process(double deltaSeconds)
     {
-        float delta = (float)deltaSeconds;
+        float delta = (float)deltaSeconds * EnvironmentRate;
         _waveClock += delta * Mathf.Lerp(1.0f, CalmClockRate, _weatherBlend.Y);
         _water.SetShaderParameter("wave_clock", _waveClock);
+        UpdateRipples(delta);
         UpdateDisplacementFields(delta);
         var observer = GetViewport().GetCamera3D();
         _fronts.UpdateFronts(observer, _waveClock, _weatherBlend, _waveScale, _oceanFft, _water);
         _surf.UpdateSeaState(_waveClock, _waveScale, _weatherBlend);
-        _foam.UpdateTransport(delta, _waveClock, _weatherBlend, _water);
-        UpdateReflection(observer, delta);
+        _foam.UpdateTransport(delta, _waveClock, _weatherBlend, _water, EnvironmentRate);
+        UpdateReflection(observer, (float)deltaSeconds);
         _spindrift.UpdateFrom(observer, _water, _sheltered);
     }
 
@@ -120,6 +128,38 @@ public partial class Ocean : MeshInstance3D
     public void SetSheltered(bool inside)
     {
         _sheltered = inside;
+    }
+
+    public void SetAirVelocity(Vector2 velocity)
+    {
+        if (!velocity.IsFinite()) throw new ArgumentOutOfRangeException(nameof(velocity));
+        float speed = velocity.Length();
+        if (speed > 0) _windHeading = velocity / speed;
+        _targetRippleGain = Mathf.Min(speed / AirConditions.FairSpeed, 1) *
+            Mathf.Lerp(1, 1.4f, Mathf.SmoothStep(AirConditions.FairSpeed, AirConditions.GaleSpeed, speed));
+        _oceanFft.SetAirVelocity(velocity);
+        _localWaves.SetAirVelocity(velocity);
+        ((ShaderMaterial)_spindrift.ProcessMaterial).SetShaderParameter("air_velocity", velocity);
+        _surf.SetAirVelocity(velocity);
+    }
+
+    private void UpdateRipples(float delta)
+    {
+        if (_ripplesBound && _rippleTurn >= 1 && _rippleTo.IsEqualApprox(_windHeading) && _rippleGain == _targetRippleGain)
+            return;
+        if (_rippleTurn >= 1 && !_rippleTo.IsEqualApprox(_windHeading))
+        {
+            _rippleFrom = _rippleTo;
+            _rippleTo = _windHeading;
+            _rippleTurn = 0;
+        }
+        _rippleTurn = Mathf.Min(1, _rippleTurn + delta / RippleTurnSeconds);
+        _rippleGain = Mathf.Lerp(_targetRippleGain, _rippleGain, Mathf.Exp(-delta / RippleTurnSeconds));
+        if (Mathf.IsEqualApprox(_rippleGain, _targetRippleGain)) _rippleGain = _targetRippleGain;
+        _water.SetShaderParameter("ripple_headings", new Vector4(_rippleFrom.X, _rippleFrom.Y, _rippleTo.X, _rippleTo.Y));
+        _water.SetShaderParameter("ripple_blend", Mathf.SmoothStep(0, 1, _rippleTurn));
+        _water.SetShaderParameter("ripple_gain", _rippleGain);
+        _ripplesBound = true;
     }
 
     public void UpdateScattering(DirectionalLight3D sun, Godot.Environment atmosphere)

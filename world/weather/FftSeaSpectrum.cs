@@ -18,6 +18,7 @@ public sealed class FftSeaSpectrum
     private readonly FftSeaTransform _plan;
     private readonly float _centralDifferencePerMeter;
     private readonly Vector2 _wavenumberCutoff;
+    private readonly bool _localWindSea;
     private readonly List<Vector4> _stormSeeds = new();
     private readonly float _commonPower;
     internal IReadOnlyList<Vector4> SeedsModes => _seeds;
@@ -27,6 +28,8 @@ public sealed class FftSeaSpectrum
     internal IReadOnlyList<int> PositiveModes => _positive;
     private readonly List<int> _positive = new();
     private readonly List<int> _negative = new();
+    private readonly record struct WindMode(Vector4 Phase, Vector2 FairPower, Vector2 StormPower);
+    private readonly List<WindMode> _windModes = new();
 
     // The shorter, oblique system brings a different group velocity into the same transform.
     private readonly record struct SeaSystem(float PrimaryBearing, float CrossingBearing, float CrossingLengthRatio,
@@ -47,7 +50,8 @@ public sealed class FftSeaSpectrum
             throw new InvalidOperationException("Directional spectra require a unit wind vector.");
         _plan = plan;
         _centralDifferencePerMeter = Resolution / (2.0f * domainM);
-        _wavenumberCutoff = band == Band.OffshoreSwell ? OffshoreTail : LocalWindTail;
+        _localWindSea = band == Band.LocalWindSea;
+        _wavenumberCutoff = _localWindSea ? LocalWindTail : OffshoreTail;
         var systems = band switch
         {
             Band.OffshoreSwell => (FairSwell, SquallSwell),
@@ -77,7 +81,43 @@ public sealed class FftSeaSpectrum
         }
     }
 
+    // Retarget only the directional weights. Lattice, dispersion, radial envelope and
+    // random phases are immutable and shared with every in-flight forecast.
+    private FftSeaSpectrum(FftSeaSpectrum basis, Vector2 heading)
+    {
+        _localWindSea = true;
+        _plan = basis._plan;
+        _centralDifferencePerMeter = basis._centralDifferencePerMeter;
+        _wavenumberCutoff = LocalWindTail;
+        _positive = basis._positive;
+        _negative = basis._negative;
+        _propagation = basis._propagation;
+        _windModes = basis._windModes;
+        var fair = Bearings(heading, FairWindSea);
+        var storm = Bearings(heading, SquallWindSea);
+        for (int i = 0; i < _windModes.Count; i++)
+        {
+            var mode = _windModes[i];
+            var direction = new Vector2(_propagation[i].X, _propagation[i].Y);
+            _seeds.Add(mode.Phase * TravellingWeights(mode.FairPower, direction, fair, FairWindSea));
+            _stormSeeds.Add(mode.Phase * TravellingWeights(mode.StormPower, direction, storm, SquallWindSea));
+        }
+        NormalizeVariance(_seeds);
+        NormalizeVariance(_stormSeeds);
+        _commonPower = SharedPower();
+    }
+
+    internal FftSeaSpectrum WithLocalWind(Vector2 heading)
+    {
+        if (!_localWindSea || !heading.IsNormalized())
+            throw new InvalidOperationException("Only a local wind sea can be redirected with a unit heading.");
+        return new FftSeaSpectrum(this, heading);
+    }
+
     public Vector4[] Snapshot(float seconds, float storm = 0.0f)
+        => Snapshot(seconds, storm, null);
+
+    internal Vector4[] Snapshot(float seconds, float storm, IReadOnlyList<Vector4> windSeeds)
     {
         if (!float.IsFinite(seconds))
             throw new ArgumentOutOfRangeException(nameof(seconds));
@@ -86,7 +126,7 @@ public sealed class FftSeaSpectrum
         for (int mode = 0; mode < _seeds.Count; mode++)
         {
             var travel = _propagation[mode];
-            var seedPair = SeedAt(mode, storm, gain);
+            var seedPair = windSeeds == null ? SeedAt(mode, storm, gain) : windSeeds[mode];
             var phase = travel.Z * seconds;
             var c = Mathf.Cos(phase);
             var s = Mathf.Sin(phase);
@@ -109,6 +149,17 @@ public sealed class FftSeaSpectrum
 
     private Vector4 SeedAt(int mode, float storm, float gain) =>
         storm == 0.0f ? _seeds[mode] : _seeds[mode].Lerp(_stormSeeds[mode], storm) * gain;
+
+    internal IReadOnlyList<Vector4> DirectionalSeeds(float storm)
+    {
+        if (storm == 0) return _seeds;
+        if (storm == 1) return _stormSeeds;
+        float gain = InterpolationGain(storm);
+        var seeds = new Vector4[_seeds.Count];
+        for (int i = 0; i < seeds.Length; i++)
+            seeds[i] = SeedAt(i, storm, gain);
+        return seeds;
+    }
 
     private Vector4[] AtlasSamples(Vector4[] spatial)
     {
@@ -142,11 +193,16 @@ public sealed class FftSeaSpectrum
     {
         var waveNumber = k.Length();
         var direction = k / waveNumber;
-        var fair = TravellingWeights(waveNumber * peaks.X / Mathf.Tau, direction, wind, systems.Fair);
-        var squall = TravellingWeights(waveNumber * peaks.Y / Mathf.Tau, direction, wind, systems.Squall);
-        if (fair == Vector4.Zero && squall == Vector4.Zero)
-            return;
+        var fairPower = RadialWeights(waveNumber * peaks.X / Mathf.Tau, systems.Fair);
+        var stormPower = RadialWeights(waveNumber * peaks.Y / Mathf.Tau, systems.Squall);
+        if (fairPower == Vector2.Zero && stormPower == Vector2.Zero) return;
+        var fair = TravellingWeights(fairPower, direction, Bearings(wind, systems.Fair), systems.Fair);
+        var squall = TravellingWeights(stormPower, direction, Bearings(wind, systems.Squall), systems.Squall);
+        // All local headings must use identical lattice slots and Gaussian phases, including
+        // modes perpendicular to the current wind. Only the radial cutoff can remove a slot.
+        if (!_localWindSea && fair == Vector4.Zero && squall == Vector4.Zero) return;
         var phaseSeed = new Vector4(rng.Randfn(), rng.Randfn(), rng.Randfn(), rng.Randfn());
+        if (_localWindSea) _windModes.Add(new WindMode(phaseSeed, fairPower, stormPower));
         _seeds.Add(phaseSeed * fair);
         _stormSeeds.Add(phaseSeed * squall);
         _propagation.Add(new Vector3(direction.X, direction.Y, Mathf.Sqrt(Gravity * waveNumber)));
@@ -164,17 +220,24 @@ public sealed class FftSeaSpectrum
         return Mathf.Exp(-1.25f / (kRatio * kRatio)) * peak * tail / Mathf.Pow(kRatio, 4.0f);
     }
 
-    private Vector4 TravellingWeights(float kRatio, Vector2 direction, Vector2 wind, SeaSystem system)
+    private Vector2 RadialWeights(float kRatio, SeaSystem system)
     {
-        float primary = RadialPower(kRatio) * (1.0f - system.CrossingShare);
         float ratio = system.CrossingLengthRatio;
-        float crossing = RadialPower(kRatio * ratio) * system.CrossingShare * ratio * ratio;
-        float along = direction.Dot(wind.Rotated(system.PrimaryBearing));
-        float across = direction.Dot(wind.Rotated(system.CrossingBearing));
-        float forward = Mathf.Sqrt(primary * AngularPower(along, system.PrimarySpreadPower)
-            + crossing * AngularPower(across, system.CrossingSpreadPower));
-        float reverse = Mathf.Sqrt(primary * AngularPower(-along, system.PrimarySpreadPower)
-            + crossing * AngularPower(-across, system.CrossingSpreadPower));
+        return new Vector2(RadialPower(kRatio) * (1 - system.CrossingShare),
+            RadialPower(kRatio * ratio) * system.CrossingShare * ratio * ratio);
+    }
+
+    private static (Vector2 Main, Vector2 Crossing) Bearings(Vector2 wind, SeaSystem system) =>
+        (wind.Rotated(system.PrimaryBearing), wind.Rotated(system.CrossingBearing));
+
+    private static Vector4 TravellingWeights(Vector2 power, Vector2 direction, (Vector2 Main, Vector2 Crossing) axes, SeaSystem system)
+    {
+        float along = direction.Dot(axes.Main);
+        float across = direction.Dot(axes.Crossing);
+        float forward = Mathf.Sqrt(power.X * AngularPower(along, system.PrimarySpreadPower)
+            + power.Y * AngularPower(across, system.CrossingSpreadPower));
+        float reverse = Mathf.Sqrt(power.X * AngularPower(-along, system.PrimarySpreadPower)
+            + power.Y * AngularPower(-across, system.CrossingSpreadPower));
         return new Vector4(forward, forward, reverse, reverse);
     }
 

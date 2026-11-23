@@ -64,7 +64,7 @@ size = Vector2(1.0,1.0)
 [node name="MarineFog" parent="." instance=ExtResource("gallery_fog")]
 unique_name_in_owner = true
 
-[node name="Shaft" type="MeshInstance3D" parent="."]
+[node name="Shaft" type="MeshInstance3D" parent="." groups=["rain_exterior"]]
 mesh = ExtResource("1_wall")
 material_override = SubResource("Limewash")
 
@@ -87,7 +87,7 @@ shape = ExtResource("23_study")
 [node name="GlassAndRebates" type="CollisionShape3D" parent="Shaft/ServiceWindows/ServiceSashes"]
 shape = ExtResource("27_service")
 
-[node name="EntryPorch" parent="." instance=ExtResource("4_porch")]
+[node name="EntryPorch" parent="." groups=["rain_exterior"] instance=ExtResource("4_porch")]
 
 [node name="PorchFittings" type="StaticBody3D" parent="EntryPorch"]
 [node name="DoorChairAndThreshold" type="CollisionShape3D" parent="EntryPorch/PorchFittings"]
@@ -120,7 +120,7 @@ light_color = Color(1,0.61,0.27,1)
 light_energy = 1.5
 omni_range = 2.9
 
-[node name="IronGallery" parent="." instance=ExtResource("6_gallery")]
+[node name="IronGallery" parent="." groups=["rain_exterior"] instance=ExtResource("6_gallery")]
 [node name="Walkway" type="StaticBody3D" parent="IronGallery"]
 [node name="RingAndBalustrade" type="CollisionShape3D" parent="IronGallery/Walkway"]
 shape = ExtResource("17_deck_collision")
@@ -130,14 +130,14 @@ position = Vector3(0,12.02,3.78)
 
 [node name="LanternRoom" parent="." instance=ExtResource("7_frame")]
 [node name="CompassBearings" parent="LanternRoom" instance=ExtResource("20_bearings")]
-[node name="Glazing" type="MeshInstance3D" parent="LanternRoom"]
+[node name="Glazing" type="MeshInstance3D" parent="LanternRoom" groups=["rain_exterior"]]
 mesh = ExtResource("8_glass")
 material_override = SubResource("Glazing")
 cast_shadow = 0
 [node name="WindowPanes" type="StaticBody3D" parent="LanternRoom"]
 [node name="GlassPanels" type="CollisionShape3D" parent="LanternRoom/WindowPanes"]
 shape = ExtResource("18_glass_collision")
-[node name="CopperRoof" parent="LanternRoom" instance=ExtResource("10_roof")]
+[node name="CopperRoof" parent="LanternRoom" groups=["rain_exterior"] instance=ExtResource("10_roof")]
 [node name="Soffit" type="StaticBody3D" parent="LanternRoom/CopperRoof"]
 [node name="InnerLining" type="CollisionShape3D" parent="LanternRoom/CopperRoof/Soffit"]
 shape = ExtResource("25_soffit")

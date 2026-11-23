@@ -1,15 +1,9 @@
 using Godot;
 using System;
+using SeaState = WatchStation.SeaState;
 
 public partial class Quarters : Node3D
 {
-    public enum Weather
-    {
-        BlueHour,
-        Squall,
-        DeadCalm,
-    }
-
     [Export]
     public MeshInstance3D CoffeeSurface { get; set; }
 
@@ -21,11 +15,11 @@ public partial class Quarters : Node3D
             throw new InvalidOperationException("The coffee requires its liquid shader.");
     }
 
-    public void SetWeather(int state)
+    public void SetWeather(SeaState state)
     {
-        if (!Enum.IsDefined(typeof(Weather), state))
-            throw new InvalidOperationException("Unknown weather for the tower quarters.");
+        if (!Enum.IsDefined(state))
+            throw new ArgumentOutOfRangeException(nameof(state), state, "Unknown quarters sea state.");
         var liquid = (ShaderMaterial)CoffeeSurface.MaterialOverride;
-        liquid.SetShaderParameter("resonating", state == (int)Weather.DeadCalm);
+        liquid.SetShaderParameter("resonating", state == SeaState.DeadCalm);
     }
 }

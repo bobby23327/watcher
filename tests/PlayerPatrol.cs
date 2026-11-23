@@ -118,20 +118,55 @@ public partial class PlayerPatrol : AsyncSceneTest
         var keptPose = _player.GlobalTransform;
         var keptHeading = _camera.GlobalBasis;
         Check(!display.Visible, "Patrol starts with the survey HUD visible.");
+        var weather = _station.Weather;
+        SendKey(Key.F3);
+        SendKey(Key.V);
+        SendKey(Key.Key2);
+        Check(!display.Visible && _station.Weather == weather, "Survey shortcuts leaked into patrol.");
         SendKey(Key.Quoteleft);
         Check(Root.GetCamera3D() != _camera && display.Visible, "Developer shortcut must switch camera and HUD.");
+        CheckPaintEscape();
         SendKey(Key.Key2);
         SendKey(Key.Right);
         SendKey(Key.Tab);
-        Input.ActionPress(Forward);
-        await WaitSeconds(PaceSampleTime);
-        Input.ActionRelease(Forward);
+        SendKey(Key.V);
+        Check(_game.Display.GetNode<Control>("%AirSettings").IsVisibleInTree(), "V must open weather controls in flight.");
+        SendKey(Key.Escape);
+        Check(!_game.Display.IsEditing && Root.GetCamera3D() == _game.Rig.Camera
+            && _game.Rig.CurrentMode == SurveyCamera.Mode.Fly, "Closing weather controls must resume flight.");
+        await CheckFlightAtEnvironmentRates();
         Check(_station.Weather == WatchStation.SeaState.Squall, "Developer weather did not reach the running station.");
         SendKey(Key.Escape);
         Check(Root.GetCamera3D() == _camera && !display.Visible, "Escape must restore the player camera and HUD.");
         Check(_game.GetNode<WatchStation>("WatchStation") == _station, "Leaving developer tools replaced the world.");
         Check(_player.GlobalTransform.IsEqualApprox(keptPose), "Flying in developer tools moved the patrol player.");
         Check(_camera.GlobalBasis.IsEqualApprox(keptHeading), "Developer camera leaked its heading into the patrol.");
+    }
+
+    private async Task CheckFlightAtEnvironmentRates()
+    {
+        var lens = _game.Rig.Camera;
+        _station.Clock.SetRateMultiplier(0);
+        var start = lens.GlobalPosition;
+        Input.ActionPress(Forward);
+        await WaitSeconds(PaceSampleTime);
+        float pausedTravel = start.DistanceTo(lens.GlobalPosition);
+        start = lens.GlobalPosition;
+        _station.Clock.SetRateMultiplier(IslandClock.MaxRate);
+        await WaitSeconds(PaceSampleTime);
+        Input.ActionRelease(Forward);
+        Check(pausedTravel > 0 && Mathf.Abs(pausedTravel - start.DistanceTo(lens.GlobalPosition)) < 0.01f,
+            "Pausing or fast-forwarding the environment changed the survey camera's speed.");
+        _station.Clock.SetRateMultiplier(1);
+    }
+
+    private void CheckPaintEscape()
+    {
+        SendKey(Key.F3);
+        Check(_game.Display.Paint.IsVisibleInTree(), "F3 must open the survey paint controls.");
+        SendKey(Key.Escape);
+        Check(!_game.Display.Paint.IsVisibleInTree() && Root.GetCamera3D() == _game.Rig.Camera,
+            "Closing paint controls must keep the developer survey active.");
     }
 
     private void SendKey(Key key)
@@ -158,7 +193,12 @@ public partial class PlayerPatrol : AsyncSceneTest
     private async Task CheckPaces()
     {
         var start = _station.Shelter.ToGlobal(LevelPaceStart);
+        _station.Clock.SetRateMultiplier(0);
         var pace = await PaceFrom(start, false, false);
+        _station.Clock.SetRateMultiplier(IslandClock.MaxRate);
+        var accelerated = await PaceFrom(start, false, false);
+        Check(Mathf.Abs(accelerated - pace) <= pace * SpeedRatioTolerance, "Fast-forward changed the player's walking speed.");
+        _station.Clock.SetRateMultiplier(1);
         var diagonal = await PaceFrom(start, true, false);
         var fast = await PaceFrom(start, false, true);
         Check(pace > 0.0f && fast > pace, string.Format("Fast pace {0:F2} must exceed walking pace {1:F2}.", fast, pace));

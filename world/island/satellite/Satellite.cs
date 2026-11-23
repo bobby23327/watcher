@@ -1,5 +1,5 @@
 using Godot;
-using System;
+using SeaState = WatchStation.SeaState;
 
 public partial class Satellite : Node3D
 {
@@ -8,15 +8,16 @@ public partial class Satellite : Node3D
 
     public override void _Ready()
     {
-        SetWeather((int)Island.Weather.Dusk);
+        SetWeather(SeaState.BlueHour);
     }
 
-    public void SetWeather(int mode)
+    public void SetWeather(SeaState state)
     {
-        if (!Enum.IsDefined(typeof(Island.Weather), mode))
-            throw new InvalidOperationException("Unknown satellite weather state.");
-        float wind = Island.WindFraction[(Island.Weather)mode];
-        GetNode<MeshInstance3D>("ShatteredBasalt").SetInstanceShaderParameter("anomaly", mode == (int)Island.Weather.Anomaly ? 1 : 0);
-        GetNode<MeshInstance3D>("Halophytes").SetInstanceShaderParameter("wind_travel", wind * StormGrassBend);
+        float wind = Island.WindFraction(state);
+        GetNode<MeshInstance3D>("ShatteredBasalt").SetInstanceShaderParameter("anomaly", state == SeaState.DeadCalm ? 1 : 0);
+        SetWind(wind, AirConditions.DefaultHeading);
     }
+
+    public void SetWind(float wind, Vector2 heading) =>
+        Island.Bend(GetNode<MeshInstance3D>("Halophytes"), wind * StormGrassBend, heading);
 }

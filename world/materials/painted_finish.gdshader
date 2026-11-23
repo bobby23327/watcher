@@ -1,5 +1,6 @@
 shader_type spatial;
 render_mode diffuse_burley, specular_schlick_ggx;
+#include "res://world/weather/rain_surfaces/rain_surface.gdshaderinc"
 #include "res://world/materials/impasto.gdshaderinc"
 
 uniform sampler2D pigment_map : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
@@ -19,6 +20,7 @@ const int CANVAS = 5;
 void vertex() {
 	paint_position = (MODEL_MATRIX*vec4(VERTEX,1.0)).xyz / BRUSH_TILE_METRES;
 	paint_face = normalize(MODEL_NORMAL_MATRIX * NORMAL);
+	rain_face = normalize(MODEL_NORMAL_MATRIX * NORMAL);
 	if (finish == OILSKIN || finish == CANVAS) {
 		paint_position = VERTEX / BRUSH_TILE_METRES;
 		paint_face = NORMAL;
@@ -62,4 +64,6 @@ void fragment() {
 	NORMAL = bristle_normal(NORMAL,VIEW_MATRIX,paint,0.70);
 	NORMAL_MAP = texture(base_normal,UV).rgb;
 	NORMAL_MAP_DEPTH = base_relief;
+	float absorbency = finish == FERROUS || finish == BRASS || finish == OILSKIN ? 0.13 : 0.44;
+	rain_finish(surface_moisture(rain_face), 1.0 - paint.ridge, absorbency, ALBEDO, ROUGHNESS);
 }

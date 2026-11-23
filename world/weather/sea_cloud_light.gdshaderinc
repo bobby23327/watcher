@@ -3,6 +3,7 @@ uniform sampler2D sea_cloud_later : hint_default_white, repeat_disable, filter_l
 uniform float sea_cloud_domain_m = 8192.0;
 uniform float sea_cloud_blend = 1.0;
 uniform float sea_cloud_active = 0.0;
+uniform float island_solar_gain = 1.0;
 varying float sea_sun_visibility;
 const float CLOUD_EDGE_START = 0.44;
 const float MIN_SOLAR_PROJECTION_ALTITUDE = 0.02;
@@ -17,7 +18,7 @@ float sea_cloud_transmission(vec3 surface) {
 	float later = textureLod(sea_cloud_later, uv, 0.0).r;
 	vec2 offset = abs(uv - 0.5);
 	float margin = 1.0 - smoothstep(CLOUD_EDGE_START, 0.5, max(offset.x, offset.y));
-	return mix(1.0, mix(earlier, later, sea_cloud_blend), margin * sea_cloud_active);
+	return mix(1.0, mix(earlier, later, sea_cloud_blend) / island_solar_gain, margin * sea_cloud_active);
 }
 
 float sea_schlick_edge(float cosine) {

@@ -1,6 +1,6 @@
 using Godot;
 
-public partial class Main : Survey
+public partial class Main : IslandVisit
 {
     public enum Session
     {
@@ -35,26 +35,17 @@ public partial class Main : Survey
     public void SpawnPlayer()
     {
         Player.SpawnAt(Start);
+        Station.GetNode<CoastalSubmersion>("Submersion").CameraRelocated(Player.Lens);
     }
 
     private void SetSession(Session next)
     {
-        if (_session == Session.DeveloperSurvey)
-        {
-            Display.Paint.SetOpen(false);
-            Rig.Frame(Rig.Stop);
-        }
         _session = next;
         var touring = next == Session.DeveloperSurvey;
         var walking = next == Session.Patrol;
-        Rig.ProcessMode = touring ? Node.ProcessModeEnum.Inherit : Node.ProcessModeEnum.Disabled;
-        Display.Visible = touring;
+        Tour.SetActive(touring);
         _breakPanel.Visible = next == Session.CursorReleased;
         Player.SetControlled(walking);
-        if (touring)
-        {
-            Rig.Camera.MakeCurrent();
-        }
         Input.MouseMode = walking ? Input.MouseModeEnum.Captured : Input.MouseModeEnum.Visible;
     }
 
@@ -82,27 +73,14 @@ public partial class Main : Survey
         {
             SetSession(_session == Session.DeveloperSurvey ? Session.Patrol : Session.DeveloperSurvey);
         }
-        else if (key.PhysicalKeycode == Key.Escape && !Display.Paint.IsVisibleInTree())
+        else if (key.PhysicalKeycode == Key.Escape && !Display.IsEditing)
         {
             SetSession(_session == Session.Patrol ? Session.CursorReleased : Session.Patrol);
-        }
-        else if (_session == Session.DeveloperSurvey)
-        {
-            base._Input(@event);
-            return;
         }
         else
         {
             return;
         }
         GetViewport().SetInputAsHandled();
-    }
-
-    public override void _UnhandledKeyInput(InputEvent @event)
-    {
-        if (_session == Session.DeveloperSurvey)
-        {
-            base._UnhandledKeyInput(@event);
-        }
     }
 }

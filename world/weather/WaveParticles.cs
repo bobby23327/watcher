@@ -5,6 +5,7 @@ using System;
 public partial class WaveParticles : Node
 {
     public const int NoTask = -1;
+    private const int MaxStepsPerSnapshot = 20;
     public const float FairGain = 0.56f;
     public const float StormGain = 1.52f;
     private float _strength = 1.0f;
@@ -26,17 +27,24 @@ public partial class WaveParticles : Node
     private WaveParticlesSolver.Population _nextPopulation = WaveParticlesSolver.Population.Continue;
     private bool _settled = false;
     private float _elapsed = 0.0f;
+    private float _visibleStep = WaveParticlesSolver.StepSeconds;
+    private float _queuedStep = WaveParticlesSolver.StepSeconds;
     private float _lastClock = 0.0f;
     private float _fraction = 0.0f;
     private float _gain = 0.0f;
+    private Vector2 _initialHeading;
+    private Vector2? _airVelocity;
     private Vector2 _times = new Vector2(0.0f, WaveParticlesSolver.StepSeconds);
 
     public void Setup(Vector2 windDirection)
     {
         JoinTask();
         _solver.Start(windDirection);
+        _initialHeading = windDirection.Normalized();
+        _airVelocity = null;
         _solver.Field.Upload();
         _elapsed = 0.0f;
+        _visibleStep = _queuedStep = WaveParticlesSolver.StepSeconds;
         _lastClock = 0.0f;
         _fraction = 0.0f;
         _settled = false;
@@ -50,6 +58,8 @@ public partial class WaveParticles : Node
     {
         JoinTask();
     }
+
+    internal void SetAirVelocity(Vector2 velocity) => _airVelocity = velocity;
 
     public void UpdateField(float clock, Vector2 weather)
     {
@@ -68,15 +78,18 @@ public partial class WaveParticles : Node
             return;
         }
         _settled = false;
-        _gain = Strength * Mathf.Lerp(FairGain, StormGain, weather.X) * (1.0f - weather.Y);
-        _elapsed = Mathf.Min(_elapsed + Mathf.Min(delta, WaveParticlesSolver.StepSeconds), 2.0f * WaveParticlesSolver.StepSeconds);
+        float seaGain = _airVelocity.HasValue ? FairGain : Mathf.Lerp(FairGain, StormGain, weather.X);
+        _gain = Strength * seaGain * (1.0f - weather.Y);
+        if (delta == 0) return;
+        // Keep only a bounded gap if rendering stalls while a worker owns the next field.
+        _elapsed = Mathf.Min(_elapsed + delta, _visibleStep + MaxStepsPerSnapshot * WaveParticlesSolver.StepSeconds);
         PresentReadySnapshot();
         if (_task == NoTask)
         {
-            QueueNext(weather);
+            QueueNext(weather, Mathf.Max(delta, _elapsed - _visibleStep));
         }
-        _fraction = Mathf.Min(1.0f, _elapsed / WaveParticlesSolver.StepSeconds);
-        _times = new Vector2(clock - _elapsed, clock - _elapsed + WaveParticlesSolver.StepSeconds);
+        _fraction = Mathf.Min(1.0f, _elapsed / _visibleStep);
+        _times = new Vector2(clock - _elapsed, clock - _elapsed + _visibleStep);
     }
 
     private void PresentReadySnapshot()
@@ -88,20 +101,33 @@ public partial class WaveParticles : Node
             JoinTask();
             _discardPending = false;
         }
-        else if (_elapsed >= WaveParticlesSolver.StepSeconds)
+        else if (_elapsed >= _visibleStep)
         {
             JoinTask();
             _solver.Field.PublishSnapshot();
             _solver.Field.Upload();
-            _elapsed -= WaveParticlesSolver.StepSeconds;
+            _elapsed -= _visibleStep;
+            _visibleStep = _queuedStep;
         }
     }
 
-    private void QueueNext(Vector2 weather)
+    private void QueueNext(Vector2 weather, float seconds)
     {
         // The worker owns the ray state and the third grid. Sampling and GPU uploads use only the two published grids.
         var population = _nextPopulation;
-        _task = WorkerThreadPool.AddTask(Callable.From(() => _solver.PrepareStep(weather, population)), false, "Coastal wave particles");
+        var heading = _initialHeading;
+        float windGain = 1;
+        if (_airVelocity is Vector2 wind)
+        {
+            float speed = wind.Length();
+            heading = speed > 0 ? wind / speed : _initialHeading;
+            weather.X = Mathf.SmoothStep(AirConditions.FairSpeed, AirConditions.GaleSpeed, speed);
+            windGain = Mathf.Min(speed / AirConditions.FairSpeed, 1) * Mathf.Lerp(1, StormGain / FairGain, weather.X);
+        }
+        // Integrate the skipped wave ticks in one worker and upload only the final snapshot.
+        int steps = Mathf.Clamp(Mathf.CeilToInt(seconds / WaveParticlesSolver.StepSeconds), 1, MaxStepsPerSnapshot);
+        _queuedStep = steps * WaveParticlesSolver.StepSeconds;
+        _task = WorkerThreadPool.AddTask(Callable.From(() => _solver.PrepareSteps(weather, population, heading, windGain, steps)), false, "Coastal wave particles");
         _nextPopulation = WaveParticlesSolver.Population.Continue;
     }
 
@@ -120,6 +146,7 @@ public partial class WaveParticles : Node
             PresentReadySnapshot();
         }
         _elapsed = 0.0f;
+        _visibleStep = WaveParticlesSolver.StepSeconds;
         _fraction = 0.0f;
         _gain = 0.0f;
     }

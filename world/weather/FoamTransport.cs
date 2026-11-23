@@ -77,7 +77,7 @@ public partial class FoamTransport : Node
         _passes.Add(material);
     }
 
-    public void UpdateTransport(float delta, float waveClock, Vector2 blend, ShaderMaterial water)
+    public void UpdateTransport(float delta, float waveClock, Vector2 blend, ShaderMaterial water, float environmentRate = 1)
     {
         if (_fields.Count != TargetCount)
             throw new InvalidOperationException("Set the ocean wind before updating foam.");
@@ -94,9 +94,10 @@ public partial class FoamTransport : Node
             float advance = Mathf.Floor(_elapsed / StepSeconds) * StepSeconds;
             _elapsed -= advance;
             float sampleClock = waveClock - clockDelta * (_elapsed / delta);
-            if (advance > MaxStepSeconds)
+            float maxStep = MaxStepSeconds * Mathf.Max(1, environmentRate);
+            if (advance > maxStep)
                 _historyValid = false;
-            Publish(sampleClock, Mathf.Min(advance, MaxStepSeconds), blend, water);
+            Publish(sampleClock, Mathf.Min(advance, maxStep), blend, water);
         }
         water.SetShaderParameter("foam_history_blend", Mathf.Clamp(_elapsed / StepSeconds, 0.0f, 1.0f));
     }

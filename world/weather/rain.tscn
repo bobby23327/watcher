@@ -1,31 +1,89 @@
 [gd_scene format=3]
 
 [ext_resource type="Shader" path="res://world/weather/rain.gdshader" id="1"]
+[ext_resource type="Script" path="res://world/weather/LayeredRain.cs" id="layers"]
+[ext_resource type="Shader" path="res://world/weather/rain_curtain.gdshader" id="curtain"]
+[ext_resource type="Texture2D" path="res://world/weather/marine_noise.tres" id="noise"]
 
 [sub_resource type="ParticleProcessMaterial" id="Rainfall"]
+resource_local_to_scene = true
 emission_shape = 3
-emission_box_extents = Vector3(22,7,22)
-direction = Vector3(0.72,-0.66,0.18)
+emission_box_extents = Vector3(30,7,30)
+particle_flag_align_y = true
+direction = Vector3(0,-1,0)
 spread = 3.0
-initial_velocity_min = 28.0
-initial_velocity_max = 39.0
-gravity = Vector3(2,-9.8,0)
+initial_velocity_min = 13.2
+initial_velocity_max = 14.8
+gravity = Vector3(0,0,0)
 scale_min = 0.5
 scale_max = 1.4
 
 [sub_resource type="ShaderMaterial" id="SilverDroplet"]
+resource_local_to_scene = true
 shader = ExtResource("1")
+shader_parameter/rain_noise = ExtResource("noise")
 
 [sub_resource type="QuadMesh" id="RainStreak"]
+resource_local_to_scene = true
 material = SubResource("SilverDroplet")
 
+[sub_resource type="ParticleProcessMaterial" id="CloseFall"]
+resource_local_to_scene = true
+emission_shape = 3
+emission_box_extents = Vector3(6.8, 2.8, 6.8)
+particle_flag_align_y = true
+direction = Vector3(0, -1, 0)
+spread = 3.0
+initial_velocity_min = 9.4
+initial_velocity_max = 10.6
+gravity = Vector3(0, 0, 0)
+scale_min = 0.65
+scale_max = 1.25
+
+[sub_resource type="ShaderMaterial" id="CloseDroplet"]
+resource_local_to_scene = true
+shader = ExtResource("1")
+shader_parameter/grouped = false
+shader_parameter/fade_range = Vector4(0.6, 1.4, 5.2, 8.0)
+shader_parameter/streak_metres = Vector2(0.015, 0.23)
+shader_parameter/opacity = 0.78
+shader_parameter/rain_noise = ExtResource("noise")
+
+[sub_resource type="QuadMesh" id="CloseStreak"]
+resource_local_to_scene = true
+material = SubResource("CloseDroplet")
+
+[sub_resource type="ShaderMaterial" id="RainBands"]
+resource_local_to_scene = true
+shader = ExtResource("curtain")
+shader_parameter/rain_noise = ExtResource("noise")
+
 [node name="Rain" type="GPUParticles3D"]
+script = ExtResource("layers")
 cast_shadow = 0
 emitting = false
-amount = 3800
-lifetime = 1.4
+amount = 12000
+lifetime = 1.85
+preprocess = 0.65
 local_coords = false
 layers = 524288
-visibility_aabb = AABB(-35,-75,-35,100,115,90)
+visibility_aabb = AABB(-118,-38,-118,236,50,236)
 process_material = SubResource("Rainfall")
 draw_pass_1 = SubResource("RainStreak")
+
+[node name="NearDrops" type="GPUParticles3D" parent="."]
+cast_shadow = 0
+emitting = false
+amount = 1100
+lifetime = 1.10
+preprocess = 0.35
+local_coords = false
+layers = 524288
+visibility_aabb = AABB(-57, -17, -57, 114, 26, 114)
+process_material = SubResource("CloseFall")
+draw_pass_1 = SubResource("CloseStreak")
+
+[node name="DistantCurtain" type="FogVolume" parent="."]
+visible = false
+size = Vector3(224, 224, 224)
+material = SubResource("RainBands")

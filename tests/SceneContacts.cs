@@ -19,6 +19,7 @@ public partial class SceneContacts : AsyncSceneTest
         Root.AddChild(survey);
         await WaitForPhysics();
         VerifyAuthoredEyes(survey);
+        VerifyMarkerRebinding(survey);
         await VerifyShorelineZoom(survey);
         var woodland = survey.Station.GetNode<Woodland>("BasaltIsland/Woodland");
         VerifyTurfEdges(woodland.GetNode<MeshInstance3D>("MeadowTurf").Mesh);
@@ -28,6 +29,31 @@ public partial class SceneContacts : AsyncSceneTest
         await ToSignal(this, SignalName.ProcessFrame);
         GD.Print("Scene contacts passed.");
         Quit();
+    }
+
+    private static void VerifyMarkerRebinding(Survey survey)
+    {
+        var point = (ObservationPoint)survey.GetNode<ObservationPoint>("Viewpoints/WatchOffice").Duplicate();
+        point.Attach(survey.Station);
+        var mountedPosition = point.EyePosition();
+        point.EyeMarker = new NodePath("MissingMarker");
+        bool rejected = false;
+        try
+        {
+            point.Attach(survey.Station);
+        }
+        catch (InvalidOperationException)
+        {
+            rejected = true;
+        }
+        if (!rejected || !point.EyePosition().IsEqualApprox(mountedPosition))
+            throw new InvalidOperationException("An invalid marker must be rejected without changing the active eye.");
+        point.EyeMarker = new NodePath();
+        point.Attach(survey.Station);
+        var anchor = survey.Station.GetNode<Node3D>(point.Facility);
+        if (!point.EyePosition().IsEqualApprox(anchor.ToGlobal(point.Position)))
+            throw new InvalidOperationException("Clearing the marker did not restore the local eye position.");
+        point.Free();
     }
 
     private void VerifyAuthoredEyes(Survey survey)

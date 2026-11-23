@@ -2,8 +2,30 @@
 
 [ext_resource type="Script" path="res://world/weather/submersion/CoastalSubmersion.cs" id="1"]
 [ext_resource type="Resource" path="res://world/weather/submersion/continental_shelf.tres" id="2"]
+[ext_resource type="Script" path="res://world/weather/submersion/WetLens.cs" id="lens"]
+[ext_resource type="Shader" path="res://world/weather/submersion/wet_lens.gdshader" id="water"]
+
+[sub_resource type="ShaderMaterial" id="Film"]
+resource_local_to_scene = true
+shader = ExtResource("water")
 
 [node name="Submersion" type="Node3D"]
 process_priority = 100
 script = ExtResource("1")
 Optics = ExtResource("2")
+
+[node name="WetLens" type="CanvasLayer" parent="."]
+visible = false
+layer = 0
+script = ExtResource("lens")
+
+[node name="SceneCopy" type="BackBufferCopy" parent="WetLens"]
+copy_mode = 2
+
+[node name="Film" type="ColorRect" parent="WetLens"]
+anchor_right = 1.0
+anchor_bottom = 1.0
+mouse_filter = 2
+material = SubResource("Film")
+
+[connection signal="SurfaceCrossed" from="." to="WetLens" method="CrossSurface"]

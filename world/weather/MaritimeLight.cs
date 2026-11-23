@@ -21,6 +21,11 @@ public partial class MaritimeLight : WorldEnvironment
     private float _lastFlash = 0.0f;
     private MaritimeDisplayCurve _displayCurve;
     private LightningChannel _channel;
+    private SubViewport _pouchField;
+    private ShaderMaterial _pouchFlow;
+    private const float PouchSampleSeconds = 1f / 20f;
+    private float _lastPouchSeconds = float.NegativeInfinity;
+    private float _clearSkyFog;
 
     public override void _Ready()
     {
@@ -28,10 +33,22 @@ public partial class MaritimeLight : WorldEnvironment
         Moon = GetNode<DirectionalLight3D>("Moon");
         Flash = GetNode<DirectionalLight3D>("SheetLightning");
         Clouds = (ShaderMaterial)Environment.Sky.SkyMaterial;
+        _clearSkyFog = Environment.FogSkyAffect;
+        _pouchField = GetNode<SubViewport>("MammatusField");
+        _pouchFlow = (ShaderMaterial)_pouchField.GetNode<ColorRect>("Flow").Material;
+        Clouds.SetShaderParameter("pouch_field", _pouchField.GetTexture());
         _channel = new LightningChannel { Name = "LightningChannel" };
         AddChild(_channel);
         _displayCurve = new MaritimeDisplayCurve(Environment);
         RefreshDisplayCurve();
+    }
+
+    internal void UpdatePouches(float seconds)
+    {
+        if (Mathf.Abs(seconds - _lastPouchSeconds) < PouchSampleSeconds) return;
+        _lastPouchSeconds = seconds;
+        _pouchFlow.SetShaderParameter("flow_seconds", seconds);
+        _pouchField.RenderTargetUpdateMode = SubViewport.UpdateMode.Once;
     }
 
     public override void _Notification(int what)
@@ -47,13 +64,21 @@ public partial class MaritimeLight : WorldEnvironment
         _displayCurve.SetHdrEnabled(enabled);
     }
 
-    public void Illuminate(Vector3 direction, Vector2 weather, float seconds, float delta, ShaderMaterial water)
+    public void Illuminate(Vector3 direction, Vector2 weather, float seconds, float delta, ShaderMaterial water,
+        float overcast = 0, float cellTransmission = 1)
     {
         var altitude = direction.Y;
         var daylight = Mathf.SmoothStep(-0.18f, 0.24f, altitude);
         var dusk = Mathf.SmoothStep(-0.24f, -0.04f, altitude) * (1.0f - Mathf.SmoothStep(0.02f, 0.27f, altitude));
         DirectLight(direction, weather, daylight, dusk);
         AirLight(daylight, dusk, weather);
+        float shade = Mathf.SmoothStep(0.25f, 0.90f, overcast);
+        Sun.LightEnergy *= 1f - 0.78f * shade;
+        Moon.LightEnergy *= 1f - 0.65f * shade;
+        Environment.AmbientLightEnergy *= 1f - 0.30f * shade;
+        Environment.FogLightEnergy *= 1f - 0.32f * shade;
+        Environment.FogSkyAffect = _clearSkyFog * (1f - 0.91f * shade);
+        ApplyCellShadow(direction.Y, cellTransmission, water);
         var lightning = SheetFlash(seconds) * weather.X;
         Flash.LightEnergy = lightning * 3.4f;
         _channel.Illuminate(lightning, Mathf.FloorToInt(seconds / FlashPeriodSeconds), Flash.GlobalBasis.Z);
@@ -66,6 +91,15 @@ public partial class MaritimeLight : WorldEnvironment
             _lastFlash = lightning;
             _elapsed = 0.0f;
         }
+    }
+
+    private void ApplyCellShadow(float solarAltitude, float transmission, ShaderMaterial water)
+    {
+        // The finite source and scattered light soften the island-scale shadow; the sea has its own spatial map.
+        float key = Mathf.Lerp(0.22f, 1f, transmission);
+        if (solarAltitude >= 0) Sun.LightEnergy *= key;
+        else Moon.LightEnergy *= key;
+        water.SetShaderParameter("island_solar_gain", solarAltitude >= 0 ? key : 1f);
     }
 
     private void DirectLight(Vector3 direction, Vector2 weather, float daylight, float dusk)

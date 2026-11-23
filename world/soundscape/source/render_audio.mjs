@@ -55,6 +55,43 @@ function buoyBell(t) {
     sum + gain * Math.exp(-age * decay) * Math.sin(TAU * hz * age), 0);
 }
 
+function waterBed(seed) {
+  const noise = noiseGenerator(seed);
+  let drift = 0, body = 0, silt = 0, lastBubble = -1, nextBubble = 0.37, pitch = 0;
+  return (t) => {
+    const sample = noise();
+    drift += 0.004 * (sample - drift);
+    body += 0.024 * (sample - body);
+    silt += 0.090 * (sample - silt);
+    if (t >= nextBubble) {
+      lastBubble = t;
+      nextBubble = t + 0.32 + (noise() + 1) * 0.73;
+      pitch = 360 + 170 * noise();
+    }
+    const age = t - lastBubble;
+    const bubble = (1 - Math.exp(-age * 360)) * Math.exp(-age * 33) *
+      Math.sin(TAU * pitch * (age + 0.8 * age * age));
+    const surge = 0.74 + 0.14 * Math.sin(0.83 * t) + 0.09 * Math.cos(1.41 * t);
+    return surge * (3.6 * drift + 0.65 * body + 0.13 * silt) + 0.057 * bubble;
+  };
+}
+
+function waterCrossing(seed, rising) {
+  const noise = noiseGenerator(seed);
+  let thud = 0, splash = 0, tick = 0;
+  return (t) => {
+    const sample = noise();
+    thud += 0.032 * (sample - thud);
+    const cutoff = rising ? 0.15 + 0.42 * Math.min(1, t * 4) : 0.08 + 0.54 * Math.exp(-12 * t);
+    splash += cutoff * (sample - splash);
+    tick += 0.6 * (sample - tick);
+    const attack = 1 - Math.exp(-t * 100);
+    const wash = 1.9 * thud * Math.exp(-6 * t) + 0.85 * splash * Math.exp(-9 * t);
+    const drip = rising ? 0.28 * tick * Math.exp(-9 * t) * (0.5 + 0.5 * Math.sin(43 * t)) ** 4 : 0;
+    return attack * (wash + drip);
+  };
+}
+
 function header(samples) {
   const wav = Buffer.alloc(44 + samples * 2);
   wav.write("RIFF", 0);
@@ -89,3 +126,6 @@ render("surf", 17, beach(421));
 render("wind", 13, gusts(219));
 render("diesel", 4, motor);
 render("bell", 9, buoyBell, false);
+render("water_bed", 12, waterBed(1703));
+render("plunge", 1.0, waterCrossing(917, false), false);
+render("resurface", 1.05, waterCrossing(731, true), false);

@@ -27,6 +27,20 @@ public sealed class CoastalBathymetry
 
     public static float ShoalingWeight(float depthM) => 1.0f - Mathf.SmoothStep(ShallowStartM, ShallowEndM, depthM);
 
+    // Match local_wind_exposure in wave_particles.gdshaderinc. Land close upwind
+    // shortens the open-water fetch more than a headland several wavelengths away.
+    public float WindExposure(Vector2 point, Vector2 heading)
+    {
+        float shelter = 0;
+        for (int i = 1; i <= 4; i++)
+        {
+            float depth = Sample(point - heading * (8.0f * i)).X;
+            float land = 1.0f - Mathf.SmoothStep(-1.4f, 0.3f, depth);
+            shelter = Mathf.Max(shelter, land * (1.0f - 0.17f * i));
+        }
+        return 1.0f - shelter;
+    }
+
     public Vector2 Sample(Vector2 point)
     {
         if (!point.IsFinite())

@@ -45,20 +45,22 @@ public partial class WaveParticlesRay : RefCounted
     private float _sourceRadius = 0.0f;
     private float _dispersiveSpread = 0.0f;
 
-    public void Spawn(Vector2 wind, float squall, RandomNumberGenerator rng, Birth birth, CoastalBathymetry bed)
+    public void Spawn(Vector2 wind, float squall, RandomNumberGenerator rng, Birth birth, CoastalBathymetry bed,
+        float windGain = 1.0f)
     {
         Center = SeedPosition(rng, bed);
         var spread = Mathf.Lerp(DirectionSpread.X, DirectionSpread.Y, squall);
         Heading = wind.Rotated(rng.RandfRange(-spread, spread));
+        float exposure = bed.WindExposure(Center, wind);
         var lengths = FairLengthM.Lerp(StormLengthM, squall);
-        var wavelength = rng.RandfRange(lengths.X, lengths.Y);
+        var wavelength = rng.RandfRange(lengths.X, lengths.Y) * Mathf.Lerp(0.65f, 1.0f, exposure);
         _deepK = Mathf.Tau / wavelength;
         _deepSpeed = Mathf.Sqrt(FiniteDepthWave.Gravity / _deepK);
         var sourcePhase = _deepK * Center.Dot(Heading);
         Phases = (Vector3.One * (rng.Randf() * Mathf.Tau) + sourcePhase * (SpectralKRatios - Vector3.One)).PosMod(Mathf.Tau);
         _sourceRadius = wavelength * rng.RandfRange(AlongRadiusInWaves.X, AlongRadiusInWaves.Y);
         CrestRadius = wavelength * rng.RandfRange(CrestRadiusInWaves.X, CrestRadiusInWaves.Y);
-        _sourceAmplitude = rng.RandfRange(0.58f, 1.18f);
+        _sourceAmplitude = rng.RandfRange(0.58f, 1.18f) * exposure * windGain;
         Lifetime = rng.RandfRange(LifetimeSeconds.X, LifetimeSeconds.Y);
         Age = birth == Birth.EstablishedSea ? rng.RandfRange(BirthSeconds, Lifetime - FadeSeconds) : 0.0f;
         float depth = bed.Sample(Center).X;

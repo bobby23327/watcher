@@ -17,11 +17,11 @@ config/icon="res://icon.svg"
 
 [display]
 
-window/hdr/request_hdr_output=true
 window/size/viewport_width=1440
 window/size/viewport_height=810
 window/size/window_width_override=1280
 window/size/window_height_override=720
+window/hdr/request_hdr_output=true
 window/stretch/mode="canvas_items"
 window/stretch/aspect="expand"
 
@@ -77,9 +77,10 @@ survey_fast={
 
 [rendering]
 
+rendering_device/driver.windows="d3d12"
+lights_and_shadows/directional_shadow/soft_shadow_filter_quality=5
 global_illumination/gi/use_half_resolution=true
 viewport/hdr_2d=true
-rendering_device/driver.windows="d3d12"
 anti_aliasing/quality/msaa_3d=1
 
 [shader_globals]

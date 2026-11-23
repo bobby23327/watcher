@@ -1,6 +1,10 @@
 [gd_scene format=3]
 
 [ext_resource type="Script" path="res://world/WatchStation.cs" id="1"]
+[ext_resource type="Script" path="res://world/weather/rain_surfaces/SurfaceRain.cs" id="surface_rain"]
+[ext_resource type="Script" path="res://world/weather/rain_surfaces/RainSplashes.cs" id="splashes"]
+[ext_resource type="Shader" path="res://world/weather/rain_surfaces/impact_spray.gdshader" id="spray"]
+[ext_resource type="Script" path="res://world/soundscape/rain/RainSoundscape.cs" id="rain_sound"]
 [ext_resource type="PackedScene" path="res://world/weather/weather.tscn" id="2"]
 [ext_resource type="PackedScene" path="res://world/island/island.tscn" id="3"]
 [ext_resource type="PackedScene" path="res://world/lighthouse/lighthouse.tscn" id="4"]
@@ -15,12 +19,16 @@
 [ext_resource type="PackedScene" path="res://world/lighting/bounce/beacon_bounce.tscn" id="beacon_bounce"]
 [ext_resource type="PackedScene" path="res://world/lighting/reflections/porch_puddle.tscn" id="porch_puddle"]
 
+[sub_resource type="ShaderMaterial" id="ImpactWater"]
+resource_local_to_scene = true
+shader = ExtResource("spray")
+
 [node name="WatchStation" type="Node3D"]
 script = ExtResource("1")
 
 [node name="Weather" parent="." instance=ExtResource("2")]
 
-[node name="BasaltIsland" parent="." instance=ExtResource("3")]
+[node name="BasaltIsland" parent="." groups=["rain_exterior"] instance=ExtResource("3")]
 
 [node name="BeaconBounce" parent="." instance=ExtResource("beacon_bounce")]
 
@@ -40,19 +48,34 @@ position = Vector3(0, 22, 0)
 [node name="Shelter" type="Marker3D" parent="LighthouseSite"]
 script = ExtResource("9")
 
-[node name="Instruments" parent="." instance=ExtResource("6")]
+[node name="Instruments" parent="." groups=["rain_exterior"] instance=ExtResource("6")]
 
-[node name="Harbour" parent="." instance=ExtResource("7")]
+[node name="Harbour" parent="." groups=["rain_exterior"] instance=ExtResource("7")]
 
-[node name="Soundscape" parent="." instance=ExtResource("8")]
+[node name="Soundscape" parent="." node_paths=PackedStringArray("Listener") instance=ExtResource("8")]
+Listener = NodePath("../Submersion")
 
-[node name="Submersion" parent="." instance=ExtResource("submersion")]
+[node name="Submersion" parent="." node_paths=PackedStringArray("Surface") instance=ExtResource("submersion")]
+Surface = NodePath("../Weather")
+AtmosphericGeometry = Array[NodePath]([NodePath("../Weather/Rain"), NodePath("../Weather/Rain/NearDrops"), NodePath("../Weather/SuspendedRain"), NodePath("../Weather/Sea/Surf"), NodePath("../SurfaceRain/Splashes")])
 
 [node name="CoastalDetails" type="Node3D" parent="."]
 script = ExtResource("details")
 
+[node name="SurfaceRain" type="Node" parent="."]
+script = ExtResource("surface_rain")
+
+[node name="Splashes" type="MultiMeshInstance3D" parent="SurfaceRain"]
+layers = 524288
+cast_shadow = 0
+gi_mode = 0
+material_override = SubResource("ImpactWater")
+script = ExtResource("splashes")
+
+[node name="RainSoundscape" type="Node3D" parent="."]
+script = ExtResource("rain_sound")
+
 [connection signal="WeatherChanged" from="." to="CoastalDetails" method="SetWeather"]
-[connection signal="WeatherChanged" from="." to="Weather" method="SetWeather"]
 [connection signal="WeatherChanged" from="." to="Instruments" method="SetWeather"]
 [connection signal="WeatherChanged" from="." to="BasaltIsland" method="SetWeather"]
 [connection signal="WeatherChanged" from="." to="Harbour" method="SetWeather"]
@@ -61,3 +84,4 @@ script = ExtResource("details")
 [connection signal="WeatherChanged" from="." to="Soundscape" method="SetWeather"]
 [connection signal="ShelterChanged" from="." to="Weather" method="SetSheltered"]
 [connection signal="ShelterChanged" from="." to="Soundscape" method="SetSheltered"]
+[connection signal="SurfaceCrossed" from="Submersion" to="Soundscape/Immersion" method="CrossSurface"]

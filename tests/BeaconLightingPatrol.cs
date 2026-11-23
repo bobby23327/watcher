@@ -37,6 +37,11 @@ public partial class BeaconLightingPatrol : AsyncSceneTest
         await Visit("LensChamber", WatchStation.SeaState.Squall, 0.0f, 0.0f);
         await Visit("OpenWater", WatchStation.SeaState.Squall, DuskHour, 1.3f);
         await Visit("OpenWater", WatchStation.SeaState.DeadCalm, DuskHour, 1.3f);
+        // Hold a rain-filled basin at the same level for the powered and unpowered HDR references.
+        var surfaces = _game.Station.GetNode<SurfaceRain>("SurfaceRain");
+        surfaces.SetProcess(false);
+        surfaces.Advance(_game.Station.Ocean.StormWeather.Read(), 60f);
+        surfaces.Advance(_game.Station.Ocean.CalmWeather.Read(), 0.125f);
         await InspectPuddle("LighthouseSite/PorchPuddle", SouthStairEye, "SouthStair-DeadCalm");
         await InspectBridgehead();
         await ReleasePatrol();

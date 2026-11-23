@@ -1,9 +1,9 @@
 using Godot;
 using System;
 
-public partial class RopeStrain : Node3D
+public partial class RopeStrain : Node3D, IEnvironmentPlayback
 {
-    public const string RiderGroup = "rope_bridge_rider";
+    public const string RiderGroup = CoastalRopeBridge.RiderGroup;
     public const float DiscoveryInterval = 0.5f;
     public const float ContactBelowDeck = 0.34f;
     public const float AirborneSpeed = 1.05f;
@@ -40,6 +40,16 @@ public partial class RopeStrain : Node3D
     private Vector3 _lastMidpoint = Vector3.Zero;
     private bool _hasMidpoint = false;
     private bool _loaded = false;
+    private float _environmentRate = 1;
+    private bool _gustVoice;
+    public float EnvironmentRate
+    {
+        set
+        {
+            _environmentRate = value;
+            if (_gustVoice) _hemp.StreamPaused = value == 0;
+        }
+    }
 
     public override void _Ready()
     {
@@ -61,13 +71,13 @@ public partial class RopeStrain : Node3D
         }
     }
 
-    public Error SetWeather(int state)
+    public Error SetWeather(WatchStation.SeaState state)
     {
-        if (!Enum.IsDefined(typeof(WatchStation.SeaState), state))
+        if (!Enum.IsDefined(state))
             return Error.InvalidParameter;
-        if ((int)_weather != state)
+        if (_weather != state)
         {
-            _weather = (WatchStation.SeaState)state;
+            _weather = state;
             _untilGust = InRange(WindStartDelay);
         }
         return Error.Ok;
@@ -77,13 +87,14 @@ public partial class RopeStrain : Node3D
     {
         var elapsed = (float)_sampleClock.WaitTime;
         Vector3 midpoint = _sampleDeck(0.5f);
-        if (_hasMidpoint)
+        float windSeconds = elapsed * _environmentRate;
+        if (_hasMidpoint && windSeconds > 0)
         {
-            AdvanceGust((float)elapsed, midpoint.DistanceTo(_lastMidpoint) / elapsed);
+            AdvanceGust(windSeconds, midpoint.DistanceTo(_lastMidpoint) / windSeconds);
         }
         _lastMidpoint = midpoint;
         _hasMidpoint = true;
-        if (FindActiveRider((float)elapsed))
+        if (FindActiveRider(elapsed))
         {
             TrackCrossing();
         }
@@ -163,7 +174,7 @@ public partial class RopeStrain : Node3D
             _timber.ReleaseAt(deck, loadLevelDb);
             if (_random.Randf() < LoadedRopeChance)
             {
-                _hemp.ReleaseAt(deck, loadLevelDb);
+                PlayHemp(deck, loadLevelDb, false);
             }
             _distanceToRelease = InRange(StrainSpacingMetres);
         }
@@ -180,7 +191,15 @@ public partial class RopeStrain : Node3D
         _untilGust = InRange(storm ? StormWindInterval : FairWindInterval);
         Vector3 strainedPoint = _sampleDeck(InRange(WindStrainSection));
         var pressure = Mathf.Clamp(deckSpeed / FullGustSpeed, 0.0f, 1.0f);
-        _hemp.ReleaseAt(strainedPoint, Mathf.Lerp(GustGainDb.X, GustGainDb.Y, pressure));
+        PlayHemp(strainedPoint, Mathf.Lerp(GustGainDb.X, GustGainDb.Y, pressure), true);
+    }
+
+    private void PlayHemp(Vector3 point, float gainDb, bool gust)
+    {
+        if (_hemp.Playing) return;
+        _gustVoice = gust;
+        _hemp.StreamPaused = false;
+        _hemp.ReleaseAt(point, gainDb);
     }
 
     private float InRange(Vector2 bounds)

@@ -1,0 +1,232 @@
+using Godot;
+using System;
+using System.Threading.Tasks;
+
+public partial class LayeredRainTest : AsyncSceneTest
+{
+    private const float StrafeMeters = 0.15f;
+    private readonly Node3D _stage = new();
+    private LayeredRain _rain;
+    private GpuParticles3D _near;
+    private FogVolume _curtain;
+    private Camera3D _eye;
+    private enum Layer { Off, Near, Middle, Far }
+
+    protected override async Task RunTest()
+    {
+        if (RenderingServer.GetRenderingDevice() == null)
+            throw new InvalidOperationException("Rain layer readback requires Forward+.");
+        Root.HdrOutputRequested = false;
+        Root.ContentScaleMode = Window.ContentScaleModeEnum.Disabled;
+        Root.Size = new Vector2I(640, 360);
+        Root.AddChild(_stage);
+        BuildProbe();
+        _rain.SetWind(new Vector2(13, 0));
+        VerifyDensityRamp();
+        _rain.Follow(_eye.GlobalPosition, 0);
+        await Frames(120);
+        _rain.SpeedScale = _near.SpeedScale = 0;
+        int nearShift = await MeasureShift(Layer.Near);
+        int midShift = await MeasureShift(Layer.Middle);
+        Require(nearShift >= midShift + 3, $"Insufficient rain parallax: {nearShift} vs {midShift} pixels.");
+        await VerifyCurtain();
+        await VerifyShelter();
+        VerifyShowerEdge();
+        _rain.SetRainRate(0);
+        Require(!_rain.Visible && !_near.Emitting && !_rain.Emitting && !_curtain.Visible, "Rain survived zero precipitation.");
+        _stage.QueueFree();
+        await Frames(2);
+        if (Array.IndexOf(OS.GetCmdlineUserArgs(), "--capture") >= 0) await CapturePatrol();
+        GD.Print($"Rain layers passed. A {StrafeMeters} m strafe moved near drops {nearShift} px and mid rain {midShift} px.");
+        Quit();
+    }
+
+    private void VerifyDensityRamp()
+    {
+        _rain.SetRainRate(2);
+        float lightNear = _near.AmountRatio, lightMiddle = _rain.AmountRatio;
+        _rain.SetRainRate(20);
+        float mediumNear = _near.AmountRatio, mediumMiddle = _rain.AmountRatio;
+        _rain.SetRainRate(40);
+        Require(lightNear > 0 && lightNear < mediumNear && mediumNear < _near.AmountRatio &&
+            lightMiddle > 0 && lightMiddle < mediumMiddle && mediumMiddle < _rain.AmountRatio,
+            "Light, moderate and heavy rain should emit progressively more drops.");
+    }
+
+    private void VerifyShowerEdge()
+    {
+        var air = new AirConditions(270, 13, 0);
+        var shower = new CloudWind(air);
+        shower.Select(WeatherPreset.Thundershower);
+        var centre = shower.CenterKm * 1000 + air.Velocity * (CloudWind.ShowerBaseKm * 1000 / Weather.RainFallSpeed);
+        var dryEdge = new Vector3(centre.X + 1000 * CloudWind.ShowerEdgeKm + 28, 0, centre.Y);
+        _rain.SetWind(air.Velocity);
+        _rain.SetLocalShower(shower, dryEdge);
+        Require(!_rain.Emitting && !_near.Emitting && _curtain.IsVisibleInTree(), "The dry edge should see the nearby curtain.");
+        _rain.Follow(dryEdge, 0);
+        Require(!_rain.Emitting && _curtain.GlobalPosition.IsEqualApprox(dryEdge), "A camera cut restarted rain outside the shaft.");
+        _rain.SetLocalShower(shower, dryEdge + Vector3.Right * 1000);
+        Require(!_curtain.IsVisibleInTree(), "An offshore shower left its local footprint.");
+    }
+
+    private void BuildProbe()
+    {
+        var air = new Godot.Environment { BackgroundMode = Godot.Environment.BGMode.Color, BackgroundColor = new Color(0.11f, 0.15f, 0.20f),
+            AmbientLightSource = Godot.Environment.AmbientSource.Color, AmbientLightColor = Colors.White,
+            VolumetricFogEnabled = true, VolumetricFogDensity = 0, VolumetricFogLength = 112,
+            VolumetricFogTemporalReprojectionEnabled = false };
+        _stage.AddChild(new WorldEnvironment { Environment = air });
+        _stage.AddChild(new DirectionalLight3D { RotationDegrees = new Vector3(-48, 29, 0), LightEnergy = 1.4f });
+        _eye = new Camera3D { Position = new Vector3(20, 8, 11), Fov = 64 };
+        _stage.AddChild(_eye);
+        _rain = GD.Load<PackedScene>("res://world/weather/rain.tscn").Instantiate<LayeredRain>();
+        _stage.AddChild(_rain);
+        _near = _rain.GetNode<GpuParticles3D>("NearDrops");
+        _curtain = _rain.GetNode<FogVolume>("DistantCurtain");
+        _near.UseFixedSeed = _rain.UseFixedSeed = true;
+        _near.Seed = 227; _rain.Seed = 721;
+    }
+
+    private async Task<Image> ReadLayer(Layer layer)
+    {
+        _rain.Layers = layer == Layer.Middle ? 1u : 0;
+        _near.Layers = layer == Layer.Near ? 1u : 0;
+        _curtain.Visible = layer == Layer.Far;
+        await Frames(4);
+        return SdrReferenceCapture.Read(Root);
+    }
+
+    private async Task<int> MeasureShift(Layer layer)
+    {
+        using var blank = await ReadLayer(Layer.Off);
+        using var original = await ReadLayer(layer);
+        _eye.Position += Vector3.Right * StrafeMeters;
+        using var shifted = await ReadLayer(layer);
+        _eye.Position -= Vector3.Right * StrafeMeters;
+        var a = Contrast(original, blank);
+        var b = Contrast(shifted, blank);
+        ReportVisibility(layer, a);
+        double best = 0;
+        int shift = 0, width = original.GetWidth();
+        for (int offset = 0; offset <= 46; offset++)
+        {
+            double score = 0;
+            for (int y = 4; y < original.GetHeight() - 4; y++)
+            for (int x = 48; x < width - 4; x++)
+                score += a[y * width + x] * b[y * width + x - offset];
+            if (score > best) { best = score; shift = offset; }
+        }
+        GD.Print($"{layer} rain correlation {best:F2} at {shift} pixels.");
+        Require(best > 0.35 && shift > 0, $"{layer} rain lacks visible world-space streaks.");
+        return shift;
+    }
+
+    private static void ReportVisibility(Layer layer, float[] contrast)
+    {
+        const float visibleDifference = 6f / 255f;
+        int visible = 0;
+        double sum = 0;
+        foreach (float difference in contrast)
+        {
+            if (difference < visibleDifference) continue;
+            visible++;
+            sum += difference;
+        }
+        float minimumCoverage = layer == Layer.Near ? 0.001f : 0.02f;
+        Require(visible >= contrast.Length * minimumCoverage, $"{layer} rain is too sparse at the squall preset's rain rate.");
+        GD.Print($"{layer}: {visible} visible streak pixels, mean contrast {sum / visible:F3} at 40 mm/h.");
+    }
+
+    private static float[] Contrast(Image picture, Image blank)
+    {
+        var values = new float[picture.GetWidth() * picture.GetHeight()];
+        for (int y = 0; y < picture.GetHeight(); y++)
+        for (int x = 0; x < picture.GetWidth(); x++)
+            values[y * picture.GetWidth() + x] = Mathf.Abs(picture.GetPixel(x, y).G - blank.GetPixel(x, y).G);
+        return values;
+    }
+
+    private async Task VerifyCurtain()
+    {
+        var wall = new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(12, 20, 0.5f) },
+            Position = _eye.Position + new Vector3(-6, 0, -9) };
+        _stage.AddChild(wall);
+        using var blank = await ReadLayer(Layer.Off);
+        using var fog = await ReadLayer(Layer.Far);
+        var delta = Contrast(fog, blank);
+        float nearWall = Mean(delta, fog.GetWidth(), new Rect2I(80, 90, 150, 150));
+        float openAir = Mean(delta, fog.GetWidth(), new Rect2I(380, 90, 180, 150));
+        GD.Print($"Curtain contrast behind open air {openAir:F4}, across near wall {nearWall:F4}.");
+        Require(openAir > 0.008f && nearWall < openAir * 0.12f, "Distant rain must extinguish the background behind the wall.");
+        wall.QueueFree();
+        await Frames(2);
+    }
+
+    private async Task VerifyShelter()
+    {
+        var roof = new TowerShelter { Position = _eye.Position - Vector3.Up * 10, InnerRadius = 10, RoofHeight = 20 };
+        _stage.AddChild(roof);
+        _rain.BindShelter(roof);
+        using var blank = await ReadLayer(Layer.Off);
+        using var indoors = await ReadLayer(Layer.Near);
+        using var outdoors = await ReadLayer(Layer.Middle);
+        var screen = new Rect2I(Vector2I.Zero, blank.GetSize());
+        Require(Mean(Contrast(indoors, blank), blank.GetWidth(), screen) < 0.00005f, "Close drops entered the shelter.");
+        Require(Mean(Contrast(outdoors, blank), blank.GetWidth(), screen) > 0.0001f, "Taking shelter erased rain outside.");
+    }
+
+    private static float Mean(float[] values, int width, Rect2I rect)
+    {
+        double sum = 0;
+        for (int y = rect.Position.Y; y < rect.End.Y; y++)
+        for (int x = rect.Position.X; x < rect.End.X; x++) sum += values[y * width + x];
+        return (float)(sum / rect.Area);
+    }
+
+    private async Task CapturePatrol()
+    {
+        Root.Size = new Vector2I(800, 450);
+        var eye = new Camera3D { Fov = 64 };
+        Root.AddChild(eye);
+        Vector3 target = new(-6, 23.8f, 2);
+        eye.LookAtFromPosition(new Vector3(-31, 16, 24), target);
+        var station = GD.Load<PackedScene>("res://world/watch_station.tscn").Instantiate<WatchStation>();
+        Root.AddChild(station);
+        var bridge = station.GetNode<CoastalRopeBridge>("BasaltIsland/RopeBridge");
+        eye.LookAtFromPosition(bridge.SampleDeckPosition(0.66f) + Vector3.Up * 1.65f, target);
+        station.Clock.SetHour(15.1);
+        station.Clock.SetProcess(false);
+        station.Ocean.TransitionSeconds = 0.1f;
+        var close = station.Ocean.Rain.GetNode<GpuParticles3D>("NearDrops");
+        station.Ocean.Rain.UseFixedSeed = close.UseFixedSeed = true;
+        station.Ocean.Rain.Seed = 721;
+        close.Seed = 227;
+        station.SetWeather(WatchStation.SeaState.Squall);
+        await Frames(12);
+        station.Ocean.SetConditions(new AirConditions(270, 13, 65));
+        await Frames(120);
+        const string dir = "res://.godot/rain-curtain";
+        Require(DirAccess.MakeDirRecursiveAbsolute(ProjectSettings.GlobalizePath(dir)) == Error.Ok, "Cannot create rain capture folder.");
+        var start = eye.Position;
+        for (int frame = 0; frame < 40; frame++)
+        {
+            eye.Position = start + eye.GlobalBasis.X * ((frame - 19.5f) * 0.021f);
+            await Frames(3);
+            using var image = SdrReferenceCapture.Read(Root);
+            Require(image.SaveWebp($"{dir}/{frame:D3}.webp", true, 0.94f) == Error.Ok, "Cannot save rain capture.");
+        }
+        station.QueueFree();
+        await Frames(4);
+    }
+
+    private async Task Frames(int count)
+    {
+        for (int i = 0; i < count; i++)
+            await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+    }
+
+    private static void Require(bool value, string reason)
+    {
+        if (!value) throw new InvalidOperationException(reason);
+    }
+}

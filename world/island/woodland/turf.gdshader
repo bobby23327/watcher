@@ -1,5 +1,6 @@
 shader_type spatial;
 render_mode diffuse_burley;
+#include "res://world/weather/rain_surfaces/rain_surface.gdshaderinc"
 
 varying vec3 terrain_position;
 
@@ -19,6 +20,7 @@ float turf_noise(vec2 point) {
 
 void vertex() {
 	terrain_position = VERTEX;
+	rain_face = normalize(MODEL_NORMAL_MATRIX * NORMAL);
 }
 
 void fragment() {
@@ -30,4 +32,5 @@ void fragment() {
 	vec3 peat = mix(vec3(0.038, 0.030, 0.020), vec3(0.095, 0.091, 0.041), fibres);
 	ALBEDO = mix(peat, surface, UV2.x);
 	ROUGHNESS = 0.97;
+	rain_finish(surface_moisture(rain_face), fibres * 0.52, 0.35, ALBEDO, ROUGHNESS);
 }

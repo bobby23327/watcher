@@ -1,16 +1,10 @@
 using Godot;
 using System;
+using SeaState = WatchStation.SeaState;
 
 [Tool]
 public partial class BridgeMotion : RefCounted
 {
-    public enum MarineState
-    {
-        BlueHour,
-        Squall,
-        DeadCalm,
-    }
-
     public static readonly Godot.Collections.Array<float> StateWind = new() { 0.2f, 1.0f, 0.024f };
     public const float RiderSideTolerance = 0.14f;
     public const float MaxLoadDepression = 0.25f;
@@ -49,23 +43,23 @@ public partial class BridgeMotion : RefCounted
         Across = Vector3.Up.Cross(Horizontal);
     }
 
-    public Error SetWeather(int mode)
+    public Error SetWeather(SeaState state)
     {
-        if (!Enum.IsDefined(typeof(MarineState), mode))
+        if (!Enum.IsDefined(state))
             return Error.InvalidParameter;
-        TargetWind = StateWind[mode];
+        TargetWind = StateWind[(int)state];
         return Error.Ok;
     }
 
-    public void Tick(float delta, float loadProgress)
+    public void Tick(float windSeconds, float loadProgress, float riderSeconds)
     {
-        Clock += delta;
-        Wind = Mathf.MoveToward(Wind, TargetWind, delta * WeatherResponse);
+        Clock += windSeconds;
+        Wind = Mathf.MoveToward(Wind, TargetWind, windSeconds * WeatherResponse);
         if (loadProgress >= 0.0f)
         {
             RiderAt = loadProgress;
         }
-        RiderLoad = Mathf.MoveToward(RiderLoad, loadProgress >= 0.0f ? 1.0f : 0.0f, delta * WeightResponse);
+        RiderLoad = Mathf.MoveToward(RiderLoad, loadProgress >= 0.0f ? 1.0f : 0.0f, riderSeconds * WeightResponse);
     }
 
     public Vector3 RestingPoint(float u)

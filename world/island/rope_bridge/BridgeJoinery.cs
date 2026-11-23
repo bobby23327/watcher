@@ -27,7 +27,7 @@ public partial class BridgeJoinery : RefCounted
         Fittings.Roughness = 0.79f;
     }
 
-    private static void MeshPart(StaticBody3D parent, string id, MeshBuilder surface, Material material, bool solid)
+    private static MeshInstance3D MeshPart(StaticBody3D parent, string id, MeshBuilder surface, Material material, bool solid)
     {
         var part = new MeshInstance3D();
         part.Name = id;
@@ -36,6 +36,7 @@ public partial class BridgeJoinery : RefCounted
         parent.AddChild(part);
         if (solid)
             parent.AddChild(new CollisionShape3D { Name = id + "Contact", Shape = part.Mesh.CreateTrimeshShape() });
+        return part;
     }
 
     public AnimatableBody3D BuildBay(int index, float length, float width)
@@ -51,7 +52,7 @@ public partial class BridgeJoinery : RefCounted
         {
             Plank(timber, ties, rng, index, plank, length, width);
         }
-        MeshPart(bay, "SplitOak", timber, Wood, true);
+        MeshPart(bay, "SplitOak", timber, Wood, true).AddToGroup(RainSplashes.DeckGroup);
         MeshPart(bay, "Lashings", ties, Fittings, false);
         return bay;
     }

@@ -1,0 +1,62 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://world/weather/wind/WindEffects.cs" id="wind"]
+[ext_resource type="Shader" path="res://world/weather/wind/island_particles.gdshader" id="motion"]
+[ext_resource type="Shader" path="res://world/weather/wind/dry_brush.gdshader" id="brush"]
+[ext_resource type="Shader" path="res://world/weather/wind/island_litter.gdshader" id="litter"]
+[ext_resource type="Texture2D" path="res://world/weather/marine_noise.tres" id="grain"]
+
+[sub_resource type="ShaderMaterial" id="RibbonMotion"]
+resource_local_to_scene = true
+shader = ExtResource("motion")
+
+[sub_resource type="ShaderMaterial" id="Bristles"]
+resource_local_to_scene = true
+shader = ExtResource("brush")
+shader_parameter/grain = ExtResource("grain")
+
+[sub_resource type="RibbonTrailMesh" id="KnifeStroke"]
+size = 0.15
+sections = 18
+section_length = 0.035
+section_segments = 2
+
+[sub_resource type="ShaderMaterial" id="LitterMotion"]
+resource_local_to_scene = true
+shader = ExtResource("motion")
+shader_parameter/debris = true
+
+[sub_resource type="ShaderMaterial" id="LitterDraw"]
+shader = ExtResource("litter")
+
+[sub_resource type="QuadMesh" id="LitterCard"]
+material = SubResource("LitterDraw")
+
+[node name="Wind" type="Node3D"]
+script = ExtResource("wind")
+
+[node name="Ribbons" type="GPUParticles3D" parent="."]
+material_override = SubResource("Bristles")
+cast_shadow = 0
+emitting = false
+amount = 48
+lifetime = 3.4
+fixed_fps = 60
+local_coords = false
+transform_align = 2
+trail_enabled = true
+trail_lifetime = 0.68
+visibility_aabb = AABB(-33, -33, -33, 66, 66, 66)
+process_material = SubResource("RibbonMotion")
+draw_pass_1 = SubResource("KnifeStroke")
+
+[node name="GrassAndFeathers" type="GPUParticles3D" parent="."]
+cast_shadow = 0
+emitting = false
+amount = 100
+lifetime = 3.0
+fixed_fps = 60
+local_coords = false
+visibility_aabb = AABB(-175, -40, -175, 350, 100, 350)
+process_material = SubResource("LitterMotion")
+draw_pass_1 = SubResource("LitterCard")

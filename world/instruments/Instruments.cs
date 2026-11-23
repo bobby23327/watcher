@@ -1,11 +1,12 @@
 using Godot;
 using System;
+using SeaState = WatchStation.SeaState;
 
 public partial class Instruments : Node3D
 {
     public AcousticMirror Mirror { get; private set; }
     public NeedleMotion Needle { get; private set; }
-    public NeedleMotion.Weather CurrentWeather = NeedleMotion.Weather.Twilight;
+    public SeaState CurrentWeather { get; private set; } = SeaState.BlueHour;
 
     public override void _Ready()
     {
@@ -14,11 +15,11 @@ public partial class Instruments : Node3D
         ApplyWeather();
     }
 
-    public Error SetWeather(int mode)
+    public Error SetWeather(SeaState state)
     {
-        if (!Enum.IsDefined(typeof(NeedleMotion.Weather), mode))
+        if (!Enum.IsDefined(state))
             return Error.InvalidParameter;
-        CurrentWeather = (NeedleMotion.Weather)mode;
+        CurrentWeather = state;
         if (IsNodeReady())
         {
             ApplyWeather();
@@ -28,7 +29,7 @@ public partial class Instruments : Node3D
 
     public void ApplyWeather()
     {
-        Needle.SetWeather((int)CurrentWeather);
-        Mirror.SetSaltBloom(CurrentWeather == NeedleMotion.Weather.Anomaly);
+        Needle.SetWeather(CurrentWeather);
+        Mirror.SetSaltBloom(CurrentWeather == SeaState.DeadCalm);
     }
 }

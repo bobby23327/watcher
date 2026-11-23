@@ -2,6 +2,7 @@ shader_type canvas_item;
 render_mode unshaded, blend_disabled;
 
 #include "res://world/weather/maritime_cloud_density.gdshaderinc"
+#include "res://world/weather/supercell.gdshaderinc"
 
 uniform vec3 sun_direction = vec3(0.0, 1.0, 0.0);
 uniform float shadow_domain_m;
@@ -31,11 +32,18 @@ void fragment() {
 	vec2 point = (UV - 0.5) * shadow_domain_m * KM_PER_METRE;
 	vec3 origin = vec3(point.x, 0.0, point.y);
 	float sunlight = 1.0;
+	float cell_light = 1.0;
 	if (sun_direction.y > 0.0) {
 		vec2 drift = cloud_drift_km();
-		float low = cloud_band_transmission(origin, drift, scud_heights_km(), SCUD_RANGE_KM, SCUD_STEP_KM, SCUD_STEP_LIMITS);
-		float high = cloud_band_transmission(origin, drift, vec2(cloud_base_km(), CLOUD_TOP_KM), CLOUD_RANGE_KM, CUMULUS_STEP_KM, CUMULUS_STEP_LIMITS);
+		float low = mammatus_cover > 0.0 ? 1.0 : cloud_band_transmission(origin, drift, scud_heights_km(), SCUD_RANGE_KM, SCUD_STEP_KM, SCUD_STEP_LIMITS);
+		float high = cloud_band_transmission(origin, drift, deck_heights_km(), CLOUD_RANGE_KM, CUMULUS_STEP_KM, CUMULUS_STEP_LIMITS);
 		sunlight = low * high;
+		if (storm_cell.z > 0.001) {
+			vec3 eye = cell_eye(origin), ray = cell_frame(sun_direction);
+			cell_light = 1.0 - trace_cell(eye, ray).y;
+			cell_light *= 1.0 - core_rain(eye, ray, CLOUD_RANGE_KM).y;
+			sunlight *= cell_light;
+		}
 	}
-	COLOR = vec4(vec3(sunlight), 1.0);
+	COLOR = vec4(sunlight, cell_light, 0.0, 1.0);
 }

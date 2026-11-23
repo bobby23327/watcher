@@ -16,6 +16,8 @@ F5 默认启动[游戏主场景](../game/main.tscn)。在编辑器内移动、�
 
 开发导览与玩家共用同一个 [WatchStation](../world/watch_station.tscn)。切换导览时玩家留在原处，返回时恢复玩家镜头。原有[独立导览](../survey/island_survey.tscn)仍可通过 F6 运行。操作与回归命令见[项目首页](../README.md)，实测路线见[正式玩家入口回归](tasks/player-patrol-tests.md)。
 
+两条入口复用 [IslandVisit 场景](../game/island_visit.tscn)。场景如何装配、各层拥有哪些状态，以及新增设备、海况响应和观测点时应修改的位置，见[运行时架构与扩展入口](decisions/2026-11-23-runtime-architecture.md)。
+
 ## 组件与编辑入口
 
 | 组件 | 可以调整的内容 |
@@ -48,7 +50,7 @@ Error result = station.SetWeather(WatchStation.SeaState.Squall);
 if (result != Error.Ok)
     throw new InvalidOperationException($"无法切换海况：{result}");
 
-var beacon = (LighthouseBeacon)station.RequireFixture("lighthouse_beacon");
+var beacon = station.RequireFixture<LighthouseBeacon>("lighthouse_beacon");
 beacon.CurrentOpticalFilter = LighthouseBeacon.OpticalFilter.Ultraviolet;
 float height = station.SeaHeightAt(new Vector2(12, 30));
 ```

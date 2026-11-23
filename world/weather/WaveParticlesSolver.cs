@@ -18,7 +18,7 @@ public partial class WaveParticlesSolver : RefCounted
     public WaveParticlesField Field = new WaveParticlesField();
     private Godot.Collections.Array<WaveParticlesRay> _rays = new();
     private RandomNumberGenerator _rng = new RandomNumberGenerator();
-    private Vector2 _wind = Vector2.Zero;
+    private Vector2 _initialHeading;
 
     public void Start(Vector2 windDirection)
     {
@@ -27,14 +27,15 @@ public partial class WaveParticlesSolver : RefCounted
         Bed = new CoastalBathymetry();
         Field.SurveyWetCells(Bed);
         _rng.Seed = (ulong)FieldSeed;
-        _wind = windDirection.Normalized();
+        var wind = windDirection.Normalized();
+        _initialHeading = wind;
         _rays.Clear();
         for (int slot = 0; slot < StormCount; slot++)
         {
             var ray = new WaveParticlesRay();
             if (slot < FairCount)
             {
-                ray.Spawn(_wind, 0.0f, _rng, WaveParticlesRay.Birth.EstablishedSea, Bed);
+                ray.Spawn(wind, 0.0f, _rng, WaveParticlesRay.Birth.EstablishedSea, Bed);
             }
             _rays.Add(ray);
         }
@@ -44,7 +45,16 @@ public partial class WaveParticlesSolver : RefCounted
         Field.PublishSnapshot();
     }
 
-    public void PrepareStep(Vector2 weather, Population population)
+    public void PrepareStep(Vector2 weather, Population population) => PrepareSteps(weather, population, _initialHeading, 1.0f, 1);
+
+    internal void PrepareSteps(Vector2 weather, Population population, Vector2 heading, float windGain, int steps)
+    {
+        for (int i = 0; i < steps; i++)
+            AdvanceRays(weather, i == 0 ? population : Population.Continue, heading, windGain);
+        Field.Rasterize(_rays);
+    }
+
+    private void AdvanceRays(Vector2 weather, Population population, Vector2 heading, float windGain)
     {
         var target = Mathf.RoundToInt(Mathf.Lerp(FairCount, StormCount, weather.X) * (1.0f - weather.Y));
         for (int slot = 0; slot < _rays.Count; slot++)
@@ -57,12 +67,11 @@ public partial class WaveParticlesSolver : RefCounted
             }
             if (ray.Age >= ray.Lifetime)
             {
-                if (slot >= target)
+                if (slot >= target || windGain == 0.0f)
                     continue;
-                ray.Spawn(_wind, weather.X, _rng, WaveParticlesRay.Birth.NewWindWave, Bed);
+                ray.Spawn(heading, weather.X, _rng, WaveParticlesRay.Birth.NewWindWave, Bed, windGain);
             }
             ray.Advance(StepSeconds, Bed);
         }
-        Field.Rasterize(_rays);
     }
 }

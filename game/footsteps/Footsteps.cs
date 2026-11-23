@@ -86,7 +86,7 @@ public partial class Footsteps : Node
         return Surface.Stone;
     }
 
-    private Surface Classify(Node collider)
+    internal static Surface Classify(Node collider)
     {
         while (collider != null)
         {

@@ -66,8 +66,31 @@ public partial class OceanWaterline : AsyncSceneTest
         GD.Print("Maximum CPU / GPU waterline error in meters: ", maximumError);
         GD.Print("Fair / squall / calm sampled surface relief in meters: ", string.Join(" / ", relief));
         bool continuous = await CheckBreakerSeams();
+        _probe.SetShaderParameter("probe_mode", (int)ProbeMode.Waterline);
+        _sea.SetAirVelocity(Vector2.Right * AirConditions.GaleSpeed);
+        float turnedError = (await MeasureState(Vector2.Zero)).X;
+        _sea.SetAirVelocity(Vector2.Down * AirConditions.GaleSpeed);
+        turnedError = Mathf.Max(turnedError, (await MeasureState(Vector2.Zero)).X);
+        GD.Print($"Waterline error through a quarter-turn in live wind: {turnedError:F6} m.");
+        maximumError = Mathf.Max(maximumError, turnedError);
+        CheckReversedRipples();
         var wavesPresent = relief[0] > MinFairReliefM && relief[1] > MinStormReliefM && relief[2] < MaxCalmReliefM;
         Quit(!continuous || !wavesPresent || !float.IsFinite(maximumError) || maximumError > ToleranceMeters ? 1 : 0);
+    }
+
+    private void CheckReversedRipples()
+    {
+        var water = (ShaderMaterial)_sea.MaterialOverride;
+        _sea.SetAirVelocity(Vector2.Up * AirConditions.GaleSpeed);
+        _sea._Process(0.35);
+        var axes = (Vector4)water.GetShaderParameter("ripple_headings");
+        float blend = (float)water.GetShaderParameter("ripple_blend");
+        if (!axes.IsEqualApprox(new Vector4(0, 1, 0, -1)) || !Mathf.IsEqualApprox(blend, 0.5f))
+            throw new System.InvalidOperationException("Opposing ripple trains must overlap through a wind reversal.");
+        _sea.SetAirVelocity(Vector2.Zero);
+        _sea._Process(12);
+        if ((float)water.GetShaderParameter("ripple_gain") > 0.001f)
+            throw new System.InvalidOperationException("Calm air must settle the surface ripples.");
     }
 
     private async Task<bool> CheckBreakerSeams()

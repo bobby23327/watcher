@@ -145,9 +145,9 @@ public partial class InstrumentGeometry : AsyncSceneTest
 
     private async Task VerifyBearings(NeedleMotion mast)
     {
-        foreach(var weather in Enum.GetValues<NeedleMotion.Weather>())
+        foreach (var weather in Enum.GetValues<WatchStation.SeaState>())
         {
-            mast.SetWeather((int)weather);
+            mast.SetWeather(weather);
             foreach(float elapsed in new[] { .12f, .65f, 3.5f })
             {
                 mast.AdvanceCalibration(elapsed);

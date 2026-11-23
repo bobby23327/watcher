@@ -1,5 +1,6 @@
 shader_type spatial;
 render_mode diffuse_burley, cull_disabled;
+#include "res://world/weather/environment_time.gdshaderinc"
 
 uniform bool submerged_foliage = false;
 varying vec3 site;
@@ -7,9 +8,9 @@ varying vec3 site;
 void vertex() {
 	site = VERTEX;
 	if (submerged_foliage) {
-		float wave = sin(TIME * 0.80 + VERTEX.x * 0.27 + 0.45 * VERTEX.z);
+		float wave = sin(ENVIRONMENT_TIME * 0.80 + VERTEX.x * 0.27 + 0.45 * VERTEX.z);
 		VERTEX.x += UV2.x * UV2.x * 0.14 * wave;
-		VERTEX.z += UV2.x * UV2.x * 0.06 * cos(TIME * 0.57 + VERTEX.x * 0.31);
+		VERTEX.z += UV2.x * UV2.x * 0.06 * cos(ENVIRONMENT_TIME * 0.57 + VERTEX.x * 0.31);
 	}
 }
 

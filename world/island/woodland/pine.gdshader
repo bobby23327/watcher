@@ -1,5 +1,7 @@
 shader_type spatial;
 render_mode cull_disabled, diffuse_burley;
+#include "res://world/weather/environment_time.gdshaderinc"
+#include "res://world/weather/rain_surfaces/rain_surface.gdshaderinc"
 #include "../materials/coastal_wind.gdshaderinc"
 
 varying vec3 local_point;
@@ -25,10 +27,11 @@ float bark_noise(vec3 point) {
 
 void vertex() {
 	local_point = VERTEX;
+	rain_face = normalize(MODEL_NORMAL_MATRIX * NORMAL);
 	needle = step(0.01, UV2.x);
 	vec3 world = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
-	float gust = 0.46 + 0.54 * coastal_gust(world, TIME);
-	VERTEX += inverse(mat3(MODEL_MATRIX)) * vec3(0.91, -0.31, -0.28) * (gust * UV2.x * wind_travel);
+	float gust = 0.46 + 0.54 * coastal_gust(world, ENVIRONMENT_TIME);
+	VERTEX += inverse(mat3(MODEL_MATRIX)) * vec3(wind_heading.x, -0.31, wind_heading.y) * (gust * UV2.x * wind_travel);
 }
 
 void fragment() {
@@ -39,4 +42,5 @@ void fragment() {
 	ALBEDO = mix(bark, COLOR.rgb, needle);
 	BACKLIGHT = COLOR.rgb * needle * 0.15;
 	ROUGHNESS = 0.94;
+	rain_finish(mix(surface_moisture(rain_face), rain_ground.x, needle), furrow, mix(0.42, 0.17, needle), ALBEDO, ROUGHNESS);
 }

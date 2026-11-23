@@ -26,7 +26,7 @@ public partial class CrossingGeometry : AsyncSceneTest
         _across = Vector3.Up.Cross(_bridge.MainAnchor.DirectionTo(_bridge.OuterAnchor)).Normalized();
         await ToSignal(this, SceneTree.SignalName.PhysicsFrame);
         AuditSkirts();
-        foreach (var state in Enum.GetValues<BridgeMotion.MarineState>())
+        foreach (var state in Enum.GetValues<WatchStation.SeaState>())
             await ExerciseState(state);
         _bridge.QueueFree();
         _coast.QueueFree();
@@ -36,9 +36,9 @@ public partial class CrossingGeometry : AsyncSceneTest
         Quit();
     }
 
-    private async Task ExerciseState(BridgeMotion.MarineState state)
+    private async Task ExerciseState(WatchStation.SeaState state)
     {
-        _bridge.SetWeather((int)state);
+        _bridge.SetWeather(state);
         float bay = Mathf.RoundToInt(_bridge.ArticulatedBays * BridgeRopes.FrayedSpot);
         float fraction = (bay + 0.55f) / _bridge.ArticulatedBays;
         PlaceAt(fraction);

@@ -1,8 +1,9 @@
 using Godot;
 using System;
 
-public partial class Buoy : Node3D
+public partial class Buoy : Node3D, IEnvironmentPlayback
 {
+    public float EnvironmentRate { private get; set; } = 1;
     [Export(PropertyHint.Range, "0.1,12.0,0.1")]
     public float FlashPeriodSeconds { get; set; } = 2.6f;
 
@@ -44,7 +45,7 @@ public partial class Buoy : Node3D
 
     public override void _Process(double deltaSeconds)
     {
-        _elapsed = (_elapsed + (float)deltaSeconds) % FlashPeriodSeconds;
+        _elapsed = (_elapsed + (float)deltaSeconds * EnvironmentRate) % FlashPeriodSeconds;
         bool lit = _elapsed < FlashPeriodSeconds * FlashDuty;
         if (_halo.Visible != lit)
         {

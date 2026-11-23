@@ -1,21 +1,15 @@
 using Godot;
 using System;
+using SeaState = WatchStation.SeaState;
 
 [GlobalClass]
-public partial class LighthouseBeacon : Node3D
+public partial class LighthouseBeacon : Node3D, IEnvironmentPlayback
 {
     public enum OpticalFilter
     {
         Amber,
         Ultraviolet,
         Infrared,
-    }
-
-    public enum MarineState
-    {
-        BlueHour,
-        Squall,
-        DeadCalm,
     }
 
     [Signal]
@@ -86,8 +80,17 @@ public partial class LighthouseBeacon : Node3D
     private StandardMaterial3D _crystal;
     private ShaderMaterial _wick;
     private Vector2 _atmosphere = Vector2.Zero;
-    private MarineState _weather = MarineState.BlueHour;
+    private SeaState _weather = SeaState.BlueHour;
     private Tween _weatherTransition;
+    private float _environmentRate = 1;
+    public float EnvironmentRate
+    {
+        set
+        {
+            _environmentRate = value;
+            if (_weatherTransition?.IsValid() == true) _weatherTransition.SetSpeedScale(value);
+        }
+    }
     private float _volumetricReach = -1.0f;
     private bool _supportsVolumetricFog;
 
@@ -105,7 +108,7 @@ public partial class LighthouseBeacon : Node3D
         _supportsVolumetricFog = RenderingServer.GetCurrentRenderingMethod() == "forward_plus";
         BindOpticalSurfaces();
         ApplyOptics();
-        ScatterLight(TargetAtmosphere());
+        ScatterLight(_weather.AtmosphereBlend());
     }
 
     private void BindOpticalSurfaces()
@@ -142,26 +145,18 @@ public partial class LighthouseBeacon : Node3D
         _window.Update();
     }
 
-    public Error SetWeather(int mode)
+    public Error SetWeather(SeaState state)
     {
-        if (!Enum.IsDefined(typeof(MarineState), mode))
-        {
-            GD.PushError(string.Format("Unknown marine state for lighthouse scattering: {0}", mode));
+        if (!Enum.IsDefined(state))
             return Error.InvalidParameter;
-        }
-        if (mode == (int)_weather)
+        if (state == _weather)
             return Error.Ok;
-        _weather = (MarineState)mode;
+        _weather = state;
         if (IsNodeReady())
         {
             TransitionAtmosphere();
         }
         return Error.Ok;
-    }
-
-    private Vector2 TargetAtmosphere()
-    {
-        return new Vector2(_weather == MarineState.Squall ? 1 : 0, _weather == MarineState.DeadCalm ? 1 : 0);
     }
 
     private void TransitionAtmosphere()
@@ -170,8 +165,8 @@ public partial class LighthouseBeacon : Node3D
         {
             _weatherTransition.Kill();
         }
-        _weatherTransition = CreateTween().SetTrans(Tween.TransitionType.Sine).SetEase(Tween.EaseType.InOut);
-        _weatherTransition.TweenMethod(Callable.From<Vector2>(ScatterLight), _atmosphere, TargetAtmosphere(), WeatherTransitionSeconds);
+        _weatherTransition = CreateTween().SetSpeedScale(_environmentRate).SetTrans(Tween.TransitionType.Sine).SetEase(Tween.EaseType.InOut);
+        _weatherTransition.TweenMethod(Callable.From<Vector2>(ScatterLight), _atmosphere, _weather.AtmosphereBlend(), WeatherTransitionSeconds);
     }
 
     private void ScatterLight(Vector2 blend)
@@ -184,7 +179,7 @@ public partial class LighthouseBeacon : Node3D
     public override void _Process(double deltaSeconds)
     {
         UpdateBeamReach();
-        float delta = (float)deltaSeconds;
+        float delta = (float)deltaSeconds * _environmentRate;
         if (Powered)
         {
             RotateY(Mathf.Tau * RotationsPerMinute * delta / 60.0f);

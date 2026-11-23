@@ -1,0 +1,225 @@
+// The local X axis points downwind at anvil height. All lengths are in kilometres.
+uniform vec2 anvil_slip = vec2(0.0);
+const vec3 CELL_MIN = vec3(-31.0, 0.12, -26.0);
+const vec3 CELL_MAX = vec3(38.0, 17.8, 27.0);
+const float CELL_SKIN_KM = 0.24;
+
+vec3 cell_frame(vec3 v) {
+	return vec3(dot(v.xz, cell_axis), v.y, dot(v.xz, vec2(-cell_axis.y, cell_axis.x)));
+}
+
+vec3 cell_eye(vec3 eye) {
+	return cell_frame(eye - vec3(storm_cell.x, 0.0, storm_cell.y));
+}
+
+vec2 cell_bounds(vec3 eye, vec3 ray) {
+	vec3 sign_ray = mix(vec3(-1.0), vec3(1.0), greaterThanEqual(ray, vec3(0.0)));
+	vec3 inv = sign_ray / max(abs(ray), vec3(0.00001));
+	vec3 a = ((compact_cell ? vec3(-5.8, 0.01, -5.8) : CELL_MIN) - eye) * inv;
+	vec3 b = ((compact_cell ? vec3(6.0, 6.7, 5.8) : CELL_MAX) - eye) * inv;
+	vec3 lo = min(a, b), hi = max(a, b);
+	return vec2(max(0.0, max(lo.x, max(lo.y, lo.z))), min(hi.x, min(hi.y, hi.z)));
+}
+
+float joined_clouds(float a, float b, float width) {
+	float h = max(width - abs(a - b), 0.0) / width;
+	return min(a, b) - 0.25 * width * h * h;
+}
+
+float anvil_distance(vec3 p, float billow) {
+	vec2 footprint = (p.xz - vec2(6.4, -0.6)) / vec2(20.2, 13.4);
+	float rim = length(footprint);
+	float dome = (p.y - 12.35 - 0.52 * footprint.x - 0.28 * billow) / 3.28;
+	return (length(vec2(rim, dome)) - 1.0) * 3.28 - 0.36 * billow;
+}
+
+// An open inflow side and a longer, bowed leading flank break the symmetry of the rotating base.
+float shelf_radius(vec2 xz) {
+	vec2 q = xz - vec2(1.7, 0.8);
+	q.y -= 0.16 * q.x + 1.45 * sin(q.x * 0.14);
+	return length(q * vec2(0.79, 0.96)) + 0.74 * sin(q.y * 0.19 + 0.2);
+}
+
+// Curved inflow streaks turn over beneath the shelf while the bands above slide around the tower.
+vec2 underdraft(vec2 xz) {
+	vec2 flow = xz - cloud_clock * vec2(0.014, 0.005);
+	float curl = textureLod(vapor, flow * 0.035 + storm_cell.w * 0.17, 1.0).r;
+	flow.y += (curl - 0.5) * 3.3 + 0.58 * sin(flow.x * 0.40);
+	float phase = 1.8 * flow.y + 0.48 * flow.x - cloud_clock * 0.022;
+	vec3 uv = vec3(flow.x * 0.15, 0.15 * cos(phase), flow.y * 0.22 + 0.09 * sin(phase));
+	vec2 billow = textureLod(billows, uv + storm_cell.w * 0.09, 0.0).rg;
+	return vec2(smoothstep(0.20, 0.77, billow.r + 0.30 * (curl - 0.5)), billow.g);
+}
+
+// An elliptical cross-section gives each collar a rounded nose and a real undercut.
+float collar_section(float radius, float altitude, float shoulder, vec2 thickness) {
+	vec2 cross_section = vec2(radius - shoulder, altitude) / thickness;
+	return (length(cross_section) - 1.0) * thickness.y;
+}
+
+vec3 rotating_inflow(vec3 p) {
+	// A bounded vertical twist keeps the rising stream coherent through a long passage.
+	float spin = cloud_clock * 0.0031 + p.y * 0.091 + 0.19 * sin(0.46 * p.y - cloud_clock * 0.029);
+	return vec3(cos(spin) * p.x - sin(spin) * p.z, p.y, sin(spin) * p.x + cos(spin) * p.z);
+}
+
+float shelf_distance(vec3 p, float billow) {
+	float r = shelf_radius(p.xz);
+	float az = atan(p.z - 0.8, p.x - 1.69);
+	float low_phase = az + 0.0039 * cloud_clock;
+	float mid_phase = az + 0.0027 * cloud_clock;
+	float bow = 0.78 * sin(az + 0.45) + 0.040 * p.x;
+	float wave = sin(3.0 * low_phase + 0.23 * r) + 0.44 * sin(5.0 * low_phase - 0.39 * r);
+	float inlet = smoothstep(-6.0, 12.0, p.x - 0.45 * p.z);
+	float feeder = smoothstep(0.0, 1.0, sin(az - 0.44));
+	float low_y = 3.35 + 0.81 * bow + 0.60 * wave + 0.76 * feeder + 0.48 * (1.0 - smoothstep(8.0, 19.0, r));
+	float mid_y = 7.85 + 0.88 * bow + 1.16 * inlet - 1.12 * feeder + 0.95 * sin(2.0 * mid_phase - 0.17 * r);
+	// Condensation rolls up the leading lip, then continues around the higher collar at a slower rate.
+	low_y += 0.44 * sin(0.58 * r + 2.0 * low_phase - 0.049 * cloud_clock);
+	mid_y += 0.38 * sin(0.46 * r + 3.0 * mid_phase - 0.033 * cloud_clock);
+	float lo = collar_section(r, p.y - low_y, 8.7 + 0.94 * wave, vec2(8.9, 2.03));
+	float mid_r = shelf_radius(p.xz - vec2(1.9, -0.70));
+	float mid = collar_section(mid_r, p.y - mid_y, 9.9 + 1.26 * sin(2.0 * mid_phase), vec2(8.1, 2.51 + 0.42 * feeder));
+	float base = joined_clouds(lo, mid, 0.78);
+	if (p.y < 3.3) {
+		vec2 eddy = underdraft(p.xz);
+		base += (1.0 - smoothstep(12.0, 19.5, r)) * (0.72 * (eddy.x - 0.5) + 0.29 * (eddy.y - 0.5));
+	}
+	return base - billow * mix(0.35, 0.095, inlet);
+}
+
+float tower_distance(vec3 p, float billow) {
+	float h = clamp((p.y - 1.0) / 11.0, 0.0, 1.0);
+	vec2 q = p.xz - vec2(-4.1 + 6.9 * h * h, 1.6 * sin(h * PI));
+	float azimuth = atan(q.y, q.x + 0.00001);
+	float turn = cloud_clock * 0.011;
+	float helix = sin(p.y * 2.8 + azimuth * 2.0 + turn + 0.55 * sin(3.0 * azimuth));
+	float skirt = exp(-0.105 * (p.y - 3.0) * (p.y - 3.0));
+	float radius = 7.8 + 3.1 * skirt + 1.45 * h + (0.48 + 0.75 * skirt) * helix;
+	float flutes = 0.54 * sin(5.0 * azimuth + turn + p.y * 0.3);
+	float wall = length(q * vec2(0.92, 1.0)) - radius - billow * 0.67 - flutes;
+	float base = 0.85 + 0.14 * length(q) - 0.23 * billow;
+	float tower = max(wall, max(base - p.y, p.y - 11.6));
+	vec3 flank = p - vec3(-7.5 + 0.45 * p.y, 5.75, 9.0 + 0.75 * sin(0.64 * p.y - turn));
+	float feeder = (length(flank / vec3(9.8, 5.30, 7.0)) - 1.0) * 5.3 - 0.90 * billow;
+	return joined_clouds(tower, feeder, 1.3);
+}
+
+float cell_billow(vec3 p) {
+	vec2 noise = textureLod(billows, p * 0.059 + storm_cell.w * 0.17, 0.0).rg;
+	return (noise.r - 0.5) * 3.3 + (noise.g - 0.5) * 0.62;
+}
+
+float shower_distance(vec3 p) {
+	float billow = cell_billow((p - vec3(0.0, cloud_clock * 0.014, 0.0)) * 1.8) * 0.30;
+	vec3 up = (p - vec3(0.28, 3.0, 0.0)) / vec3(1.7, 2.6, 1.5);
+	float tower = (length(up) - 1.0) * 1.5;
+	float flank = length((p - vec3(-1.25, 2.05, 0.42)) / vec3(1.55, 1.22, 1.16)) - 1.0;
+	float cloud = max(joined_clouds(tower, flank, 0.44) - billow, 1.20 - 0.17 * billow - p.y);
+	vec2 tilt = cell_frame(vec3(rain_slope.x, 0.0, rain_slope.y)).xz;
+	vec2 offset = p.xz - tilt * max(0.0, 1.2 - p.y);
+	float shaft = max(length(offset) - 1.37 - 0.22 * billow, p.y - 1.25);
+	return min(cloud, shaft);
+}
+
+float cell_distance(vec3 p) {
+	if (compact_cell) { return shower_distance(p); }
+	vec3 rising = rotating_inflow(p);
+	rising.y -= cloud_clock * 0.032;
+	vec3 ice = p - vec3(anvil_slip.x, 0.0, anvil_slip.y);
+	float billow = cell_billow(rising);
+	float base = joined_clouds(shelf_distance(p, billow), tower_distance(p, billow), 2.0);
+	return max(0.30 - p.y, joined_clouds(base, anvil_distance(p, cell_billow(ice)), 2.0));
+}
+
+uniform vec4 hp_forward = vec4(5.8, -4.6, 9.5, 6.8);
+uniform vec4 hp_rear = vec4(-3.0, -7.0, 8.1, 5.7);
+uniform vec4 hp_hook = vec4(-8.7, 0.8, 4.9, 7.0);
+const vec3 RAIN_CORE_KM = vec3(0.0, 1.40, -2.0);
+const vec3 RAIN_AXES_KM = vec3(22.0, 7.0, 19.0);
+
+float incoming_light(vec3 p, vec3 toward) {
+	vec2 bounds = cell_bounds(p, toward);
+	float t = bounds.x, optical = 0.0;
+	for (int i = 0; i < 48; i++) {
+		if (t >= bounds.y || optical > 7.0) { break; }
+		float field = cell_distance(p + toward * t);
+		float density = 1.0 - smoothstep(-CELL_SKIN_KM, CELL_SKIN_KM, field);
+		float step_km = min(bounds.y - t, max(0.32 + 0.52 * density, (field - CELL_SKIN_KM) * 0.72));
+		optical += density * step_km * 1.16;
+		t += step_km;
+	}
+	return exp(-optical);
+}
+
+vec2 core_tilt() { return cell_frame(vec3(rain_slope.x, 0.0, rain_slope.y)).xz + vec2(0.55, -0.16); }
+
+vec3 slant_to_core(vec3 p, vec2 tilt) {
+	return vec3(p.x + tilt.x * p.y, p.y, p.z + tilt.y * p.y) / RAIN_AXES_KM;
+}
+
+vec2 rain_chord(vec3 o, vec3 d) {
+	float dd = dot(d, d), middle = -dot(o, d) / dd;
+	vec3 closest = o + middle * d;
+	float chord = 1.0 - dot(closest, closest);
+	if (chord <= 0.0) { return vec2(0.0); }
+	float half_span = sqrt(chord / dd);
+	return vec2(middle - half_span, middle + half_span);
+}
+
+float rain_lobe(vec2 p, vec4 lobe) {
+	vec2 q = (p - lobe.xy) / lobe.zw;
+	return 1.0 - smoothstep(0.22, 1.0, dot(q, q));
+}
+
+float hp_rain_density(vec3 q) {
+	vec3 local = q * RAIN_AXES_KM + RAIN_CORE_KM;
+	float wet = max(rain_lobe(local.xz, hp_forward), max(rain_lobe(local.xz, hp_rear), rain_lobe(local.xz, hp_hook)));
+	float streak = textureLod(vapor, local.xz * vec2(0.21, 0.079) + cloud_clock * vec2(0.0013, -0.00051), 0.0).r;
+	return wet * (1.0 - smoothstep(3.0, 4.6, local.y)) * mix(0.42, 1.9, smoothstep(0.28, 0.72, streak));
+}
+
+// Accumulate only droplets between the sea and the nearest opaque cloud surface.
+vec2 core_rain(vec3 eye, vec3 ray, float limit_km) {
+	if (compact_cell || storm_cell.z < 0.001 || (eye.y < 0.0 && ray.y <= 0.0)) { return vec2(0.0); }
+	vec2 tilt = core_tilt();
+	vec3 o = slant_to_core(eye - RAIN_CORE_KM, tilt), d = slant_to_core(ray, tilt);
+	vec2 span = rain_chord(o, d);
+	span = vec2(max(0.0, span.x), min(span.y, limit_km));
+	if (ray.y < 0.0) { span.y = min(span.y, -eye.y / ray.y); }
+	if (eye.y < 0.0) { span.x = max(span.x, -eye.y / ray.y); }
+	if (span.y <= span.x) { return vec2(0.0); }
+	int count = int(clamp(ceil((span.y - span.x) / 0.85), 6.0, 32.0));
+	float step_km = (span.y - span.x) / float(count), optical = 0.0, moment = 0.0;
+	for (int i = 0; i < count; i++) {
+		float t = span.x + (float(i) + 0.5) * step_km;
+		vec3 q = o + d * t;
+		float depth = hp_rain_density(q) * step_km;
+		moment += exp(-optical) * (1.0 - exp(-depth)) * t;
+		optical += depth;
+		if (optical > 7.0) { break; }
+	}
+	float a = 1.0 - exp(-optical);
+	return vec2(moment / max(a, 0.00001), a * storm_cell.z * (1.0 - anomaly));
+}
+
+// Return an opacity-weighted first surface and optical coverage. Both renderers march the same skin.
+vec2 trace_cell(vec3 eye, vec3 ray) {
+	float strength = storm_cell.z * (1.0 - anomaly);
+	if (strength < 0.001) { return vec2(0.0); }
+	vec2 bounds = cell_bounds(eye, ray);
+	float distance_km = bounds.x, depth = 0.0, opacity = 0.0;
+	for (int i = 0; i < 112; i++) {
+		if (distance_km >= bounds.y || opacity > 0.992) { break; }
+		vec3 p = eye + ray * distance_km;
+		float field = cell_distance(p);
+		float step_km = max(0.095, (field - CELL_SKIN_KM) * 0.62);
+		float density = 1.0 - smoothstep(-CELL_SKIN_KM, CELL_SKIN_KM, field);
+		float extinction = compact_cell ? mix(0.32, 6.5, smoothstep(0.98, 1.38, p.y)) : 6.5;
+		float weight = (1.0 - opacity) * (1.0 - exp(-density * extinction * step_km));
+		depth += distance_km * weight;
+		opacity += weight;
+		distance_km += step_km;
+	}
+	return vec2(depth / max(opacity, 0.00001), opacity * strength);
+}

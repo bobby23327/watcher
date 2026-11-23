@@ -117,6 +117,12 @@ public partial class CoastalTraversal : AsyncSceneTest
         Input.ActionRelease("survey_descend");
         Check(_rig.Camera.GlobalPosition.Y < -1.0f, "Dive input did not take the observer below water.");
         Check(_rig.Camera.Environment != original, "Camera optics did not change after submersion.");
+        var audio = _station.GetNode<ImmersionAudio>("Soundscape/Immersion");
+        var filter = (AudioEffectLowPassFilter)AudioServer.GetBusEffect(AudioServer.GetBusIndex(audio.ExteriorBus), 0);
+        Check(audio.WaterMix > 0.65f && filter.CutoffHz < 1500, "Diving did not filter the exterior soundscape.");
+        var waterBed = audio.GetNode<AudioStreamPlayer>("WaterBed");
+        Check(waterBed.VolumeLinear > 0.12f && ((AudioStreamWav)waterBed.Stream).LoopMode == AudioStreamWav.LoopModeEnum.Forward,
+            "The underwater bed must be audible and loop continuously.");
         Input.ActionPress("survey_rise");
         for (int tick = 0; tick < 260; tick++)
         {
@@ -125,6 +131,7 @@ public partial class CoastalTraversal : AsyncSceneTest
         Input.ActionRelease("survey_rise");
         Check(_body.CurrentMedium == SurveyWalker.Medium.Surface, "Swimmer could not resurface.");
         Check(_rig.Camera.Environment == original, "Camera optics did not recover above the waves.");
+        Check(_station.GetNode<WetLens>("Submersion/WetLens").Visible, "The surfaced lens lost its residual water.");
     }
 
     private async Task ReturnToBeach()
@@ -136,6 +143,9 @@ public partial class CoastalTraversal : AsyncSceneTest
             await Travel(target);
         }
         Check(_body.CurrentMedium == SurveyWalker.Medium.Land && _body.IsOnFloor(), "Swimmer could not walk ashore.");
+        var audio = _station.GetNode<ImmersionAudio>("Soundscape/Immersion");
+        Check(audio.WaterMix == 0 && AudioServer.IsBusBypassingEffects(AudioServer.GetBusIndex(audio.ExteriorBus)), "Exterior mix did not recover.");
+        Check(!_station.GetNode<WetLens>("Submersion/WetLens").Visible, "Lens film must dry completely.");
     }
 
     private async Task Travel(Vector2 target)

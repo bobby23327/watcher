@@ -1,4 +1,5 @@
 shader_type spatial;
+#include "res://world/weather/rain_surfaces/rain_surface.gdshaderinc"
 #include "res://world/materials/impasto.gdshaderinc"
 
 uniform vec4 pigment : source_color = vec4(0.42,0.46,0.44,1.0);
@@ -30,6 +31,7 @@ void vertex() {
 	paint_face = normalize(MODEL_NORMAL_MATRIX * NORMAL);
     sample_position = VERTEX;
     surface_direction = NORMAL;
+    rain_face = normalize(MODEL_NORMAL_MATRIX * NORMAL);
 }
 
 void fragment() {
@@ -45,4 +47,5 @@ void fragment() {
     ALBEDO = broken_color(mix(weathering,vec3(0.45,0.46,0.42),salt*0.42)*COLOR.rgb,paint.pigment);
     METALLIC = mix(metalness,0.02,stain);
     ROUGHNESS = mix(mix(0.68,0.25,metalness),0.88,max(stain,salt*0.65));
+    rain_finish(surface_moisture(rain_face), runs, mix(0.40, 0.12, metalness), ALBEDO, ROUGHNESS);
 }

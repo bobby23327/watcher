@@ -1,7 +1,8 @@
 using Godot;
 
-public partial class Bridge : Node3D
+public partial class Bridge : Node3D, IEnvironmentPlayback
 {
+    public float EnvironmentRate { private get; set; } = 1;
     [Export(PropertyHint.Range, "0.0,35.0,0.5")]
     public float StormLampSwingDegrees { get; set; } = 20.0f;
     [Export(PropertyHint.Range, "0.2,6.0,0.1")]
@@ -33,7 +34,7 @@ public partial class Bridge : Node3D
 
     public override void _Process(double deltaSeconds)
     {
-        float delta = (float)deltaSeconds;
+        float delta = (float)deltaSeconds * EnvironmentRate;
         _phase = (_phase + delta * Mathf.Tau / LampPeriodSeconds) % Mathf.Tau;
         _lamp.Rotation = _lamp.Rotation with { Z = Mathf.DegToRad(_swingDegrees) * Mathf.Sin(_phase) };
     }

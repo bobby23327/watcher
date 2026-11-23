@@ -1,6 +1,7 @@
 [gd_scene format=3]
 
 [ext_resource type="Script" path="res://survey/FieldDisplay.cs" id="1"]
+[ext_resource type="Script" path="res://survey/WindDirectionDial.cs" id="wind_dial"]
 
 [ext_resource type="PackedScene" path="res://survey/oil_paint_panel.tscn" id="paint_panel"]
 
@@ -42,6 +43,24 @@ Button/styles/hover = SubResource("ActiveButton")
 Button/styles/pressed = SubResource("ActiveButton")
 Button/styles/hover_pressed = SubResource("ActiveButton")
 PanelContainer/styles/panel = SubResource("PanelStyle")
+
+[sub_resource type="StyleBoxFlat" id="WeatherSliderTrack"]
+content_margin_top = 3.0
+content_margin_bottom = 3.0
+bg_color = Color(0.38, 0.46, 0.46, 1)
+corner_radius_top_left = 3
+corner_radius_top_right = 3
+corner_radius_bottom_left = 3
+corner_radius_bottom_right = 3
+
+[sub_resource type="StyleBoxFlat" id="WeatherSliderFill"]
+content_margin_top = 3.0
+content_margin_bottom = 3.0
+bg_color = Color(0.93, 0.75, 0.48, 1)
+corner_radius_top_left = 3
+corner_radius_top_right = 3
+corner_radius_bottom_left = 3
+corner_radius_bottom_right = 3
 
 [node name="FieldDisplay" type="CanvasLayer"]
 script = ExtResource("1")
@@ -101,9 +120,97 @@ offset_right = -22.0
 offset_top = 20.0
 grow_horizontal = 0
 
-[node name="WeatherButtons" type="HBoxContainer" parent="Layout/Weather"]
+[node name="WeatherMenu" type="VBoxContainer" parent="Layout/Weather"]
+
+[node name="PresetRow" type="HBoxContainer" parent="Layout/Weather/WeatherMenu"]
+
+[node name="WeatherButtons" type="GridContainer" parent="Layout/Weather/WeatherMenu/PresetRow"]
 unique_name_in_owner = true
-theme_override_constants/separation = 5
+columns = 3
+theme_override_constants/h_separation = 5
+
+[node name="AirToggle" type="Button" parent="Layout/Weather/WeatherMenu/PresetRow"]
+unique_name_in_owner = true
+focus_mode = 0
+text = "调风雨"
+tooltip_text = "调节风向、风速与雨量  [V]"
+toggle_mode = true
+
+[node name="AirSettings" type="VBoxContainer" parent="Layout/Weather/WeatherMenu"]
+unique_name_in_owner = true
+visible = false
+
+[node name="Rule" type="HSeparator" parent="Layout/Weather/WeatherMenu/AirSettings"]
+
+[node name="Instruments" type="HBoxContainer" parent="Layout/Weather/WeatherMenu/AirSettings"]
+theme_override_constants/separation = 16
+
+[node name="Bearing" type="VBoxContainer" parent="Layout/Weather/WeatherMenu/AirSettings/Instruments"]
+
+[node name="Caption" type="Label" parent="Layout/Weather/WeatherMenu/AirSettings/Instruments/Bearing"]
+text = "来风方位"
+horizontal_alignment = 1
+
+[node name="WindDial" type="Control" parent="Layout/Weather/WeatherMenu/AirSettings/Instruments/Bearing"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(106, 106)
+mouse_default_cursor_shape = 2
+tooltip_text = "拖动指针，选择风吹来的方向"
+script = ExtResource("wind_dial")
+
+[node name="WindFrom" type="SpinBox" parent="Layout/Weather/WeatherMenu/AirSettings/Instruments/Bearing"]
+unique_name_in_owner = true
+max_value = 360.0
+suffix = "°"
+alignment = 1
+tooltip_text = "0° 北风，90° 东风，180° 南风，270° 西风"
+
+[node name="Intensity" type="VBoxContainer" parent="Layout/Weather/WeatherMenu/AirSettings/Instruments"]
+custom_minimum_size = Vector2(175, 0)
+size_flags_horizontal = 3
+alignment = 1
+
+[node name="WindRow" type="HBoxContainer" parent="Layout/Weather/WeatherMenu/AirSettings/Instruments/Intensity"]
+
+[node name="Caption" type="Label" parent="Layout/Weather/WeatherMenu/AirSettings/Instruments/Intensity/WindRow"]
+size_flags_horizontal = 3
+text = "平均风速"
+
+[node name="WindSpeed" type="SpinBox" parent="Layout/Weather/WeatherMenu/AirSettings/Instruments/Intensity/WindRow"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(100, 0)
+max_value = 40.0
+step = 0.1
+suffix = "m/s"
+
+[node name="WindSlider" type="HSlider" parent="Layout/Weather/WeatherMenu/AirSettings/Instruments/Intensity"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 26)
+theme_override_styles/slider = SubResource("WeatherSliderTrack")
+theme_override_styles/grabber_area = SubResource("WeatherSliderFill")
+theme_override_styles/grabber_area_highlight = SubResource("WeatherSliderFill")
+scrollable = false
+
+[node name="RainRow" type="HBoxContainer" parent="Layout/Weather/WeatherMenu/AirSettings/Instruments/Intensity"]
+
+[node name="Caption" type="Label" parent="Layout/Weather/WeatherMenu/AirSettings/Instruments/Intensity/RainRow"]
+size_flags_horizontal = 3
+text = "降雨强度"
+
+[node name="RainRate" type="SpinBox" parent="Layout/Weather/WeatherMenu/AirSettings/Instruments/Intensity/RainRow"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(100, 0)
+max_value = 100.0
+step = 0.1
+suffix = "mm/h"
+
+[node name="RainSlider" type="HSlider" parent="Layout/Weather/WeatherMenu/AirSettings/Instruments/Intensity"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 26)
+theme_override_styles/slider = SubResource("WeatherSliderTrack")
+theme_override_styles/grabber_area = SubResource("WeatherSliderFill")
+theme_override_styles/grabber_area_highlight = SubResource("WeatherSliderFill")
+scrollable = false
 
 [node name="OilPaintPanel" parent="Layout" instance=ExtResource("paint_panel")]
 unique_name_in_owner = true
@@ -119,7 +226,7 @@ offset_bottom = -65.0
 grow_vertical = 0
 
 [node name="HelpText" type="Label" parent="Layout/Controls"]
-text = "拖动环视，滚轮调焦      [ / ]  切换观测点\n1 / 2 / 3  切换天气      L  开关主灯      H  隐藏界面      F2  灰阶校样\nF3  油画面板      F4  开关油画滤镜\nTab  开关飞行      G  开关步行      Esc  返回\nWASD  移动      Shift  加速      空格  上升 / 跳跃      Q  下降"
+text = "拖动环视，滚轮调焦      [ / ]  切换观测点\n1–6  切换天气      V  调风雨      L  开关主灯      H  隐藏界面\nF2  灰阶校样      F3  油画面板      F4  开关油画滤镜\nTab  开关飞行      G  开关步行      Esc  返回\nWASD  移动      Shift  加速      空格  上升 / 跳跃      Q  下降"
 
 [node name="ModePlate" type="PanelContainer" parent="Layout"]
 anchor_top = 1.0
@@ -153,18 +260,29 @@ focus_mode = 0
 unique_name_in_owner = true
 text = "12:00"
 
-[node name="ClockRate" type="OptionButton" parent="Layout/ModePlate/Modes"]
+[node name="ClockRateSlider" type="HSlider" parent="Layout/ModePlate/Modes"]
 unique_name_in_owner = true
-tooltip_text = "昼夜流速"
+custom_minimum_size = Vector2(176, 28)
+tooltip_text = "拖动调节环境时间 0–20×，最左端暂停昼夜和天气"
 focus_mode = 0
-item_count = 3
-popup/item_0/text = "0.5×"
-popup/item_0/id = 0
-popup/item_1/text = "1×"
-popup/item_1/id = 1
-popup/item_2/text = "2×"
-popup/item_2/id = 2
-selected = 1
+exp_edit = true
+scrollable = false
+theme_override_styles/slider = SubResource("WeatherSliderTrack")
+theme_override_styles/grabber_area = SubResource("WeatherSliderFill")
+theme_override_styles/grabber_area_highlight = SubResource("WeatherSliderFill")
+
+[node name="ClockRate" type="SpinBox" parent="Layout/ModePlate/Modes"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(88, 0)
+step = 0.1
+suffix = "×"
+tooltip_text = "输入环境倍率，精确到 0.1×"
+
+[node name="StandardRate" type="Button" parent="Layout/ModePlate/Modes"]
+unique_name_in_owner = true
+focus_mode = 0
+text = "恢复 1×"
+tooltip_text = "恢复标准环境流速"
 
 [node name="BeaconPower" type="Button" parent="Layout/ModePlate/Modes"]
 unique_name_in_owner = true

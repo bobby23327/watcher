@@ -10,10 +10,10 @@ public partial class FieldDisplay : CanvasLayer
     public delegate void StopSelectedEventHandler(int index);
 
     [Signal]
-    public delegate void WeatherRequestedEventHandler(WatchStation.SeaState state);
+    public delegate void WeatherRequestedEventHandler(WeatherPreset preset);
 
     [Signal]
-    public delegate void ClockRateRequestedEventHandler(IslandClock.Rate rate);
+    public delegate void ClockRateRequestedEventHandler(double multiplier);
 
     [Signal]
     public delegate void PowerRequestedEventHandler();
@@ -21,18 +21,27 @@ public partial class FieldDisplay : CanvasLayer
     [Signal]
     public delegate void ModeRequestedEventHandler(SurveyCamera.Mode mode);
 
-    public static readonly Godot.Collections.Array<string> WeatherLabels = new() { "海风", "狂风暴雨", "异常静海" };
+    [Signal]
+    public delegate void EditingChangedEventHandler(bool open);
+
+    public static readonly Godot.Collections.Array<string> WeatherLabels = new() { "海风", "狂风暴雨", "异常静海", "超级单体", "乳状云", "小雷雨云团" };
     public static readonly Godot.Collections.Array<string> CameraLabels = new() { "观测", "飞行", "步行" };
     public OilPaintPanel Paint { get; private set; }
-    public HBoxContainer WeatherButtons { get; private set; }
+    public GridContainer WeatherButtons { get; private set; }
     public Label Title { get; private set; }
     public MenuButton IndexMenu { get; private set; }
     public PanelContainer Controls { get; private set; }
+    // A logarithmic scale needs a positive lower bound, including when the clock is paused.
+    private const double ClockSliderOffset = 1.0;
+    private HSlider _clockRateSlider;
+    private SpinBox _clockRateNumber;
+    private Button _airToggle;
+    public bool IsEditing => Visible && (Paint.Visible || _airToggle.ButtonPressed);
 
     public override void _Ready()
     {
         Paint = GetNode<OilPaintPanel>("%OilPaintPanel");
-        WeatherButtons = GetNode<HBoxContainer>("%WeatherButtons");
+        WeatherButtons = GetNode<GridContainer>("%WeatherButtons");
         Title = GetNode<Label>("%StationTitle");
         IndexMenu = GetNode<MenuButton>("%PositionIndex");
         Controls = GetNode<PanelContainer>("%Controls");
@@ -40,12 +49,51 @@ public partial class FieldDisplay : CanvasLayer
         GetNode<Button>("%Next").Pressed += () => EmitSignal(SignalName.StopRequested, 1);
         IndexMenu.GetPopup().IdPressed += id => EmitSignal(SignalName.StopSelected, (int)id);
         GetNode<Button>("%Help").Pressed += ToggleHelp;
-        GetNode<Button>("%PaintToggle").Pressed += Paint.Toggle;
+        BindEditors();
         GetNode<Button>("%Flight").Pressed += () => EmitSignal(SignalName.ModeRequested, (int)SurveyCamera.Mode.Fly);
         GetNode<Button>("%Walk").Pressed += () => EmitSignal(SignalName.ModeRequested, (int)SurveyCamera.Mode.Walk);
-        GetNode<OptionButton>("%ClockRate").ItemSelected += id => EmitSignal(SignalName.ClockRateRequested, (int)id);
+        BindClockRateControls();
         GetNode<Button>("%BeaconPower").Pressed += () => EmitSignal(SignalName.PowerRequested);
         AddWeatherButtons();
+    }
+
+    private void BindClockRateControls()
+    {
+        _clockRateNumber = GetNode<SpinBox>("%ClockRate");
+        _clockRateSlider = GetNode<HSlider>("%ClockRateSlider");
+        _clockRateNumber.MaxValue = IslandClock.MaxRate;
+        _clockRateSlider.MinValue = ClockSliderOffset;
+        _clockRateSlider.MaxValue = IslandClock.MaxRate + ClockSliderOffset;
+        _clockRateSlider.Step = _clockRateNumber.Step;
+        _clockRateSlider.ValueChanged += value => EmitSignal(SignalName.ClockRateRequested, value - ClockSliderOffset);
+        _clockRateNumber.ValueChanged += multiplier => EmitSignal(SignalName.ClockRateRequested, multiplier);
+        GetNode<Button>("%StandardRate").Pressed += () => EmitSignal(SignalName.ClockRateRequested, IslandClock.StandardRate);
+    }
+
+    private void BindEditors()
+    {
+        _airToggle = GetNode<Button>("%AirToggle");
+        var settings = GetNode<Control>("%AirSettings");
+        _airToggle.Toggled += open =>
+        {
+            settings.Visible = open;
+            if (open) Paint.SetOpen(false);
+            if (!Paint.Visible) EmitSignal(SignalName.EditingChanged, open);
+        };
+        Paint.EditingChanged += open =>
+        {
+            if (open) _airToggle.ButtonPressed = false;
+            if (!_airToggle.ButtonPressed) EmitSignal(SignalName.EditingChanged, open);
+        };
+        GetNode<Button>("%PaintToggle").Pressed += Paint.Toggle;
+    }
+
+    public void ToggleConditions() => _airToggle.ButtonPressed = !_airToggle.ButtonPressed;
+
+    public void CloseEditor()
+    {
+        Paint.SetOpen(false);
+        _airToggle.ButtonPressed = false;
     }
 
     private void AddWeatherButtons()
@@ -82,12 +130,39 @@ public partial class FieldDisplay : CanvasLayer
         }
     }
 
-    public void ShowWeather(WatchStation.SeaState state)
+    public void ShowWeather(WeatherPreset preset)
     {
         foreach (Button button in WeatherButtons.GetChildren())
         {
-            button.SetPressedNoSignal(button.GetIndex() == (int)state);
+            button.SetPressedNoSignal(button.GetIndex() == (int)preset);
         }
+    }
+
+    public void BindConditions(Weather weather)
+    {
+        var dial = GetNode<WindDirectionDial>("%WindDial");
+        var direction = GetNode<SpinBox>("%WindFrom");
+        var speed = GetNode<SpinBox>("%WindSpeed");
+        var rain = GetNode<SpinBox>("%RainRate");
+        speed.Share(GetNode<HSlider>("%WindSlider"));
+        rain.Share(GetNode<HSlider>("%RainSlider"));
+        void SetBearing(double degrees) => weather.SetConditions(new AirConditions(
+            (float)degrees, weather.TargetConditions.WindSpeed, weather.TargetConditions.RainRate));
+        void Show(AirConditions air)
+        {
+            dial.SetBearing(air.WindFromDegrees);
+            direction.SetValueNoSignal(air.WindFromDegrees);
+            speed.SetValueNoSignal(air.WindSpeed);
+            rain.SetValueNoSignal(air.RainRate);
+        }
+        Show(weather.TargetConditions);
+        weather.TargetConditionsChanged += Show;
+        dial.BearingSelected += degrees => SetBearing(degrees);
+        direction.ValueChanged += SetBearing;
+        speed.ValueChanged += metersPerSecond => weather.SetConditions(new AirConditions(
+            weather.TargetConditions.WindFromDegrees, (float)metersPerSecond, weather.TargetConditions.RainRate));
+        rain.ValueChanged += millimetersPerHour => weather.SetConditions(new AirConditions(
+            weather.TargetConditions.WindFromDegrees, weather.TargetConditions.WindSpeed, (float)millimetersPerHour));
     }
 
     public void ShowMode(SurveyCamera.Mode mode)
@@ -100,9 +175,10 @@ public partial class FieldDisplay : CanvasLayer
         GetNode<Label>("%ClockFace").Text = string.Format("{0:D2}:{1:D2}", Mathf.FloorToInt((float)minute / 60.0f), minute % 60);
     }
 
-    public void ShowRate(IslandClock.Rate rate)
+    public void ShowRate(double multiplier)
     {
-        GetNode<OptionButton>("%ClockRate").Select((int)rate);
+        _clockRateNumber.SetValueNoSignal(multiplier);
+        _clockRateSlider.SetValueNoSignal(multiplier + ClockSliderOffset);
     }
 
     public void ShowBeacon(bool enabled)

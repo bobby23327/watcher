@@ -1,5 +1,6 @@
 shader_type spatial;
 render_mode cull_disabled;
+#include "res://world/weather/environment_time.gdshaderinc"
 
 global uniform sampler2D impasto_tile : repeat_enable, filter_linear_mipmap_anisotropic;
 uniform float rain : hint_range(0,1);
@@ -14,7 +15,7 @@ void vertex() {
     stroke_uv = (world.xz + world.y*vec2(0.41,0.79))*1.7;
     if (kelp) {
         float sway = COLOR.a*COLOR.a*current;
-        VERTEX.x += sway*(0.065*sin(TIME*1.3+world.z)+0.018*sin(TIME*2.1+world.x));
+        VERTEX.x += sway*(0.065*sin(ENVIRONMENT_TIME*1.3+world.z)+0.018*sin(ENVIRONMENT_TIME*2.1+world.x));
     }
 }
 void fragment() {

@@ -1,5 +1,6 @@
 shader_type spatial;
 render_mode diffuse_burley, specular_schlick_ggx;
+#include "res://world/weather/rain_surfaces/rain_surface.gdshaderinc"
 #include "res://world/materials/impasto.gdshaderinc"
 #include "res://world/island/materials/shore_rock_film.gdshaderinc"
 
@@ -26,6 +27,7 @@ float field(vec3 p) {
 void vertex() {
 	paint_position = (MODEL_MATRIX * vec4(VERTEX,1.0)).xyz / BRUSH_TILE_METRES;
 	paint_face = normalize(MODEL_NORMAL_MATRIX * NORMAL);
+	rain_face = normalize(MODEL_NORMAL_MATRIX * NORMAL);
 	point = VERTEX;
 	face = NORMAL;
 }
@@ -75,4 +77,5 @@ void fragment() {
 	BACKLIGHT = vec3(0.025,0.011,0.006) * paint.ridge * dry;
 	RIM = 0.10 * dry;
 	RIM_TINT = 0.35;
+	rain_finish(surface_moisture(rain_face), clamp(0.62 * wash + 0.38 * seams, 0.0, 1.0), 0.40, ALBEDO, ROUGHNESS);
 }

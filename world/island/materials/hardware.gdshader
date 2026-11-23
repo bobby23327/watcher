@@ -1,12 +1,15 @@
 shader_type spatial;
+#include "res://world/weather/environment_time.gdshaderinc"
+#include "res://world/weather/rain_surfaces/rain_surface.gdshaderinc"
 #include "coastal_wind.gdshaderinc"
 varying vec3 point;
 void vertex() {
 	point = VERTEX;
+	rain_face = normalize(MODEL_NORMAL_MATRIX * NORMAL);
 	if (wind_travel > 0.0 && UV2.x > 0.0) {
 		vec3 world = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
-		float sway = coastal_gust(world, TIME);
-		vec3 shift = vec3(sway * 0.91, 0.09 * sway * sway, -sway * 0.39);
+		float sway = coastal_gust(world, ENVIRONMENT_TIME);
+		vec3 shift = vec3(wind_heading.x * sway, 0.09 * sway * sway, wind_heading.y * sway);
 		VERTEX += inverse(mat3(MODEL_MATRIX)) * shift * (UV2.x * wind_travel);
 	}
 }
@@ -16,4 +19,5 @@ void fragment() {
 	ALBEDO = COLOR.rgb * (0.77 + fleck * 0.23);
 	METALLIC = mix(0.64, 0.11, rubber);
 	ROUGHNESS = mix(0.54, 0.32, rubber) + fleck * 0.07;
+	rain_finish(surface_moisture(rain_face), fleck, mix(0.10, 0.22, rubber), ALBEDO, ROUGHNESS);
 }

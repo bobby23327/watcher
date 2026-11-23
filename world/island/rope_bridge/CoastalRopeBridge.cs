@@ -3,8 +3,9 @@ using System;
 
 [Tool]
 [GlobalClass]
-public partial class CoastalRopeBridge : Node3D
+public partial class CoastalRopeBridge : Node3D, IEnvironmentPlayback
 {
+    public float EnvironmentRate { private get; set; } = 1;
     public const float MinSpan = 2.0f;
     public const string RiderGroup = "rope_bridge_rider";
     [ExportGroup("Surveyed landings")]
@@ -82,9 +83,9 @@ public partial class CoastalRopeBridge : Node3D
         Rebuild();
     }
 
-    public Error SetWeather(int mode)
+    public Error SetWeather(WatchStation.SeaState state)
     {
-        return _motion.SetWeather(mode);
+        return _motion.SetWeather(state);
     }
 
     public Vector3 SampleDeckPosition(float progress)
@@ -162,7 +163,7 @@ public partial class CoastalRopeBridge : Node3D
         float delta = (float)deltaSeconds;
         if (Engine.IsEditorHint() || _bays.Count == 0)
             return;
-        _motion.Tick(delta, LoadProgress());
+        _motion.Tick(delta * EnvironmentRate, LoadProgress(), delta);
         Pose();
     }
 

@@ -15,6 +15,9 @@ render_mode cull_disabled, depth_draw_always, diffuse_burley, specular_schlick_g
 uniform sampler2D breakup : repeat_enable, filter_linear_mipmap;
 uniform float whitecap_strength : hint_range(0.0,2.0) = 1.0;
 uniform float anomaly : hint_range(0.0,1.0) = 0.0;
+uniform vec4 ripple_headings = vec4(0.8105, -0.5858, 0.8105, -0.5858);
+uniform float ripple_blend = 1.0;
+uniform float ripple_gain = 1.0;
 uniform vec3 sea_sky_fill = vec3(0.31, 0.39, 0.43);
 varying vec3 water_position;
 varying vec2 swell_gradient;
@@ -23,6 +26,7 @@ varying vec2 foam_drift;
 varying vec4 inverse_surface_map;
 varying float crest_height;
 varying float crest_compression;
+varying vec2 ripple_exposure;
 
 const vec3 DEEP_WATER_SCATTER = vec3(0.010, 0.052, 0.071);
 const vec3 ENTRAINED_AIR_TINT = vec3(0.062, 0.195, 0.175);
@@ -47,6 +51,8 @@ struct Whitewater {
 
 void vertex() {
 	vec2 source = swell_grid_point(VERTEX.xz);
+	float exposure = local_wind_exposure(source, ripple_headings.zw);
+	ripple_exposure = vec2(ripple_blend < 1.0 ? local_wind_exposure(source, ripple_headings.xy) : exposure, exposure);
 	float span = swell_grid_span(max(abs(VERTEX.x), abs(VERTEX.z)));
 	vec3 displacement;
 	vec2 gradient;
@@ -128,14 +134,28 @@ vec3 water_color(vec2 p, vec2 sounding, Whitewater whitewater) {
 	return mix(mix(tidal, oil, anomaly), SPILLING_FOAM_TINT, whitewater.surface_foam);
 }
 
-vec3 sea_face_normal(WaterContact contact, float depth_m, out Whitewater whitewater, out float roughness) {
-	mat2 wind = wind_frame(normalize(ocean_wind));
-	vec2 axes = transpose(wind) * (water_position.xz - orbital_sweep);
+WindFace local_ripple_face(vec2 parcel, vec2 heading, float exposure) {
+	mat2 wind = wind_frame(heading);
+	vec2 axes = transpose(wind) * parcel;
 	float gust = texture(breakup, axes * vec2(0.014, 0.009) - vec2(wave_clock * 0.011, 0.0)).r;
-	whitewater = breaking_water(water_position.xz, axes, depth_m, contact);
 	WindFace face = sample_wind_face(axes, wave_clock, gust, squall, anomaly);
+	float gain = ripple_gain * exposure;
+	face.slope = wind * face.slope * gain;
+	face.roughness = mix(0.065, face.roughness, min(gain, 1.0));
+	return face;
+}
+
+vec3 sea_face_normal(WaterContact contact, float depth_m, out Whitewater whitewater, out float roughness) {
+	vec2 parcel = water_position.xz - orbital_sweep;
+	whitewater = breaking_water(water_position.xz, transpose(wind_frame(normalize(ocean_wind))) * parcel, depth_m, contact);
+	WindFace face = local_ripple_face(parcel, ripple_headings.zw, ripple_exposure.y);
+	if (ripple_blend < 1.0) {
+		WindFace old = local_ripple_face(parcel, ripple_headings.xy, ripple_exposure.x);
+		face.slope = mix(old.slope, face.slope, ripple_blend);
+		face.roughness = mix(old.roughness, face.roughness, ripple_blend);
+	}
 	roughness = mix(face.roughness, 0.76, whitewater.surface_foam);
-	return wind_ruffled_normal(wind * face.slope, whitewater.surface_foam);
+	return wind_ruffled_normal(face.slope, whitewater.surface_foam);
 }
 
 vec4 reflected_wave_face(vec3 ray, vec3 normal_ws, float roughness, float foam) {

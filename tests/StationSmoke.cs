@@ -19,11 +19,13 @@ public partial class StationSmoke : AsyncSceneTest
         await ToSignal(this, SceneTree.SignalName.PhysicsFrame);
         WatchStation station = survey.GetNode<WatchStation>("WatchStation");
         VerifyDaylight(survey);
+        await VerifyEnvironmentPlayback(survey);
         await VerifyBuoy(station);
         await VerifyShelter(survey);
         await VerifyDoorway(survey);
         await VerifySpiralStair(survey);
         VerifyWeatherControls(survey);
+        VerifyFixtureCatalog(station);
         VerifyInputs();
         survey.QueueFree();
         await ToSignal(this, SceneTree.SignalName.ProcessFrame);
@@ -38,20 +40,61 @@ public partial class StationSmoke : AsyncSceneTest
         Check(Mathf.Abs(clock.Hour - 12.0f) < 0.01f, "Arrivals must be at solar noon.");
         var noon = clock.SunDirection();
         Check(noon.Y > 0.0f && noon.Z > 0.0f, "The noon sun must be above the southern horizon.");
-        FieldDisplay hud = survey.Display;
-        foreach (IslandClock.Rate rate in Enum.GetValues<IslandClock.Rate>())
-        {
-            hud.EmitSignal("ClockRateRequested", (int)rate);
-            clock.SetHour(23.0f);
-            clock._Process(IslandClock.DaySeconds / 24.0f / (float)IslandClock.RateMultipliers[(int)rate]);
-            Check(Mathf.IsZeroApprox(clock.Hour), "Clock rate or midnight wrap is incorrect.");
-        }
+        VerifyClockDrag(survey);
+        VerifyClockRates(survey);
         Check(clock.SunDirection().Y < 0.0f, "The midnight sun must be below the horizon.");
         VerifyLampControls(survey);
         Check(clock.SetHour(-1.0f) == Error.InvalidParameter, "Invalid clock hours must be rejected.");
-        Check(clock.SetRate((IslandClock.Rate)9) == Error.InvalidParameter, "Invalid clock speeds must be rejected.");
-        hud.EmitSignal("ClockRateRequested", (int)IslandClock.Rate.Standard);
         clock.SetHour(12.0f);
+    }
+
+    private void VerifyClockDrag(Survey survey)
+    {
+        var clock = survey.Station.Clock;
+        var slider = survey.Display.GetNode<HSlider>("%ClockRateSlider");
+        var rect = slider.GetGlobalRect();
+        var left = new Vector2(rect.Position.X + 1, rect.GetCenter().Y);
+        var right = new Vector2(rect.End.X - 1, left.Y);
+        using var click = new InputEventMouseButton { Position = left, GlobalPosition = left,
+            ButtonIndex = MouseButton.Left, ButtonMask = MouseButtonMask.Left, Pressed = true };
+        Root.PushInput(click, true);
+        double paused = clock.Hour;
+        clock._Process(3.75);
+        Check(clock.RateMultiplier == 0 && clock.Hour == paused, "Left stop must pause island time.");
+        using var drag = new InputEventMouseMotion { Position = rect.GetCenter(), GlobalPosition = rect.GetCenter(),
+            ButtonMask = MouseButtonMask.Left };
+        Root.PushInput(drag, true);
+        Check(clock.RateMultiplier > 1 && clock.RateMultiplier < 20, "Dragging must apply a low-range speed before release.");
+        drag.Position = drag.GlobalPosition = right;
+        Root.PushInput(drag, true);
+        click.Position = click.GlobalPosition = right;
+        click.ButtonMask = 0;
+        click.Pressed = false;
+        Root.PushInput(click, true);
+        Check(clock.RateMultiplier == IslandClock.MaxRate, "Right stop must select the maximum speed.");
+    }
+
+    private void VerifyClockRates(Survey survey)
+    {
+        var clock = survey.Station.Clock;
+        var number = survey.Display.GetNode<SpinBox>("%ClockRate");
+        var slider = survey.Display.GetNode<HSlider>("%ClockRateSlider");
+        foreach (double multiplier in new[] { 0.1, 0.5, 1, 2, 7.5, IslandClock.MaxRate })
+        {
+            number.Value = multiplier;
+            Check(Mathf.IsEqualApprox(clock.RateMultiplier, multiplier), "Numeric clock control lost its multiplier.");
+            clock.SetHour(23);
+            clock._Process(IslandClock.DaySeconds / IslandClock.HoursPerDay / multiplier);
+            Check(Mathf.IsZeroApprox(clock.Hour), "Clock rate or midnight wrap is incorrect.");
+        }
+        clock.SetRateMultiplier(10);
+        Check(number.Value == 10 && slider.Ratio > 0.5 && slider.Ratio < 1, "The HUD must follow external rate changes.");
+        foreach (double invalid in new[] { -0.1, IslandClock.MaxRate + 0.1, double.NaN, double.PositiveInfinity })
+            Check(clock.SetRateMultiplier(invalid) == Error.InvalidParameter && clock.RateMultiplier == 10,
+                "An invalid multiplier changed the clock.");
+        survey.Display.GetNode<Button>("%StandardRate").EmitSignal(BaseButton.SignalName.Pressed);
+        Check(clock.RateMultiplier == IslandClock.StandardRate && number.Value == IslandClock.StandardRate,
+            "Reset did not restore standard time.");
     }
 
     private void VerifyLampControls(Survey survey)
@@ -67,6 +110,59 @@ public partial class StationSmoke : AsyncSceneTest
         Check(!beacon.Powered && station.Clock.Hour == 14.0f, "Weather or time overrode the keeper.");
         survey.Display.EmitSignal("PowerRequested");
         Check(beacon.GetNode<SpotLight3D>("Projector/LowerSpill").IsVisibleInTree(), "Lower spill did not return.");
+    }
+
+    private readonly record struct EnvironmentSample(double Hour, float Cloud, float Wave, float Grass, Basis Beam, AirConditions Air);
+
+    private static EnvironmentSample ReadEnvironment(WatchStation station)
+    {
+        var weather = station.Ocean;
+        var sky = weather.GetNode<MaritimeLight>("MaritimeAir").Clouds;
+        var water = (ShaderMaterial)weather.GetNode<Ocean>("Sea").MaterialOverride;
+        var grass = station.GetNode<MeshInstance3D>("BasaltIsland/FescueLichenAndSalt");
+        var beacon = station.RequireFixture<LighthouseBeacon>("lighthouse_beacon");
+        return new(station.Clock.Hour, sky.GetShaderParameter("cloud_clock").AsSingle(),
+            water.GetShaderParameter("wave_clock").AsSingle(), grass.GetInstanceShaderParameter("environment_seconds").AsSingle(),
+            beacon.GlobalBasis, weather.Conditions);
+    }
+
+    private async Task VerifyEnvironmentPlayback(Survey survey)
+    {
+        var station = survey.Station;
+        var clock = station.Clock;
+        clock.SetRateMultiplier(0);
+        station.SetWeather(WatchStation.SeaState.Squall);
+        var start = ReadEnvironment(station);
+        await CheckPausedEnvironment(station, start);
+        clock.SetRateMultiplier(20);
+        for (int i = 0; i < 6; i++) await ToSignal(this, SignalName.ProcessFrame);
+        var fast = ReadEnvironment(station);
+        double elapsed = (fast.Hour - start.Hour) * IslandClock.DaySeconds / IslandClock.HoursPerDay;
+        Check(Math.Abs(fast.Wave - start.Wave - elapsed) < 0.001 && Math.Abs(fast.Grass - start.Grass - elapsed) < 0.001
+            && fast.Cloud >= start.Cloud + elapsed * 0.99 && fast.Air.RainRate > start.Air.RainRate
+            && station.Ocean.Rain.SpeedScale == 20 && !fast.Beam.IsEqualApprox(start.Beam), "Environmental clocks lost sync.");
+        CheckAmbientAudio(station, false);
+        clock.SetRateMultiplier(0);
+        await CheckPausedEnvironment(station, fast);
+        clock.SetRateMultiplier(1);
+        station.SetWeather(WatchStation.SeaState.BlueHour);
+    }
+
+    private async Task CheckPausedEnvironment(WatchStation station, EnvironmentSample held)
+    {
+        for (int i = 0; i < 4; i++) await ToSignal(this, SignalName.ProcessFrame);
+        Check(ReadEnvironment(station) == held && station.Ocean.Rain.SpeedScale == 0,
+            "Clouds, sea, beacon and weather transitions must freeze together.");
+        CheckAmbientAudio(station, true);
+    }
+
+    private void CheckAmbientAudio(WatchStation station, bool paused)
+    {
+        if (DisplayServer.GetName() == "headless") return;
+        var surf = station.GetNode<AudioStreamPlayer>("Soundscape/Surf");
+        var wind = station.GetNode<AudioStreamPlayer>("Soundscape/Wind");
+        Check(surf.StreamPaused == paused && wind.StreamPaused == paused && surf.PitchScale == 1 && wind.PitchScale == 1,
+            "Environmental audio should pause at zero and keep its natural pitch during fast-forward.");
     }
 
     private async Task VerifyBuoy(WatchStation station)
@@ -109,16 +205,42 @@ public partial class StationSmoke : AsyncSceneTest
     {
         WatchStation station = survey.GetNode<WatchStation>("WatchStation");
         FieldDisplay hud = survey.GetNode<FieldDisplay>("FieldDisplay");
+        var instruments = station.GetNode<Instruments>("Instruments");
+        var quarters = station.GetNode<Quarters>("LighthouseSite/Quarters");
+        var coffee = (ShaderMaterial)quarters.CoffeeSurface.MaterialOverride;
         foreach (WatchStation.SeaState state in new Godot.Collections.Array<WatchStation.SeaState> { WatchStation.SeaState.Squall, WatchStation.SeaState.DeadCalm, WatchStation.SeaState.BlueHour })
         {
             hud.EmitSignal("WeatherRequested", (int)state);
             Check(station.Weather == state, "Weather selection did not reach the world.");
+            Check(station.Ocean.CurrentWeather == state && instruments.Needle.CurrentWeather == state,
+                "Station weather did not reach the sea and calibration needle.");
+            Check(coffee.GetShaderParameter("resonating").AsBool() == (state == WatchStation.SeaState.DeadCalm),
+                "The watch room coffee did not follow the sea state.");
             foreach (Button button in hud.WeatherButtons.GetChildren())
             {
                 Check(button.ButtonPressed == (button.GetIndex() == (int)state), "Weather selector lost sync.");
             }
         }
         Check(station.SetWeather((WatchStation.SeaState)(-1)) == Error.InvalidParameter, "Unknown weather must be rejected.");
+    }
+
+    private void VerifyFixtureCatalog(WatchStation station)
+    {
+        const string id = "smoke_fixture";
+        var fixture = new Marker3D { Name = "CatalogProbe" };
+        fixture.SetMeta(WatchStation.FixtureKey, id);
+        station.AddChild(fixture);
+        Check(station.IndexFixtures() == Error.Ok && station.RequireFixture<Marker3D>(id) == fixture,
+            "A new fixture must be available after reindexing.");
+        var duplicate = new Marker3D { Name = "DuplicateCatalogProbe" };
+        duplicate.SetMeta(WatchStation.FixtureKey, id);
+        station.AddChild(duplicate);
+        GD.Print("Checking that the catalog rejects an intentional duplicate fixture_id.");
+        Check(station.IndexFixtures() == Error.InvalidData && station.RequireFixture(id) == fixture,
+            "A duplicate must leave the last valid fixture catalog available.");
+        duplicate.Free();
+        fixture.Free();
+        Check(station.IndexFixtures() == Error.Ok, "A repaired fixture catalog must be accepted.");
     }
 
     private async Task VerifyDoorway(Survey survey)

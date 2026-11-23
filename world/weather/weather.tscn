@@ -10,9 +10,28 @@
 [ext_resource type="PackedScene" path="res://world/weather/inverted_rain.tscn" id="7"]
 
 [ext_resource type="Script" path="res://world/weather/IslandClock.cs" id="8_clock"]
+[ext_resource type="PackedScene" path="res://world/weather/wind/wind_effects.tscn" id="wind"]
+[ext_resource type="Script" path="res://world/weather/WeatherProfile.cs" id="profile"]
+
+[sub_resource type="Resource" id="FairProfile"]
+script = ExtResource("profile")
+
+[sub_resource type="Resource" id="StormProfile"]
+script = ExtResource("profile")
+WindSpeed = 18.0
+RainRate = 40.0
+
+[sub_resource type="Resource" id="CalmProfile"]
+script = ExtResource("profile")
+WindSpeed = 0.0
 
 [node name="Weather" type="Node3D"]
 script = ExtResource("1")
+FairWeather = SubResource("FairProfile")
+StormWeather = SubResource("StormProfile")
+CalmWeather = SubResource("CalmProfile")
+
+[node name="Wind" parent="." instance=ExtResource("wind")]
 
 [node name="Clock" type="Node" parent="."]
 script = ExtResource("8_clock")
