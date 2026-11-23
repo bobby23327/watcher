@@ -1,6 +1,6 @@
-[gd_resource type="StandardMaterial3D" format=3]
+[gd_resource type="ShaderMaterial" load_steps=2 format=3]
+
+[ext_resource type="Shader" path="res://world/island/materials/fescue.gdshader" id="1"]
 
 [resource]
-cull_mode = 2
-vertex_color_use_as_albedo = true
-roughness = 0.92
+shader = ExtResource("1")

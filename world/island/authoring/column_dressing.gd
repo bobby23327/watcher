@@ -5,7 +5,8 @@ const FESCUE := Color(0.32, 0.225, 0.093)
 const STRAW := Color(0.53, 0.405, 0.19)
 const LICHEN := Color(0.13, 0.16, 0.057)
 const SALT := Color(0.49, 0.51, 0.43)
-var flora := Builder.new()
+const BLADE_KNEE_WEIGHT := 0.36
+var flora := Builder.new(Builder.VertexData.WIND_WEIGHTED)
 
 func scatter(site: Vector2, rim: PackedVector3Array, humidity: float, random: RandomNumberGenerator) -> void:
 	var edge := random.randi_range(0, rim.size() - 1)
@@ -30,8 +31,10 @@ func tussock(root: Vector3, random: RandomNumberGenerator) -> void:
 		var end := bend + (wind + Vector3.DOWN * random.randf_range(-0.08, 0.16)) * scale
 		var width := Vector3(-tip.z, 0, tip.x) * random.randf_range(0.009, 0.022) * scale
 		var color := FESCUE.lerp(STRAW, random.randf() * 0.85)
-		flora.quad(base - width, base + width, bend + width * 0.65, bend - width * 0.65, color.darkened(0.15))
-		flora.triangle(bend - width * 0.65, bend + width * 0.65, end, color)
+		flora.quad(base - width, base + width, bend + width * 0.65, bend - width * 0.65, color.darkened(0.15),
+			Vector4(0.0, 0.0, BLADE_KNEE_WEIGHT, BLADE_KNEE_WEIGHT))
+		flora.triangle(bend - width * 0.65, bend + width * 0.65, end, color,
+			Vector3(BLADE_KNEE_WEIGHT, BLADE_KNEE_WEIGHT, 1.0))
 
 func lichen_patch(root: Vector3, random: RandomNumberGenerator) -> void:
 	for clump in random.randi_range(4, 9):
