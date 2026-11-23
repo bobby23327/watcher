@@ -14,6 +14,8 @@ const float OPEN_DOOR_HEAD_M = 14.15;
 const float SEA_LEVEL_M = -22.0;
 const vec3 LANTERN_FLOW_CENTRE_M = vec3(0.0, 14.27, 0.0);
 const vec3 LANTERN_FLOW_EXTENT_M = vec3(12.0, 8.0, 12.0);
+const vec2 NEAR_TOWER_AEROSOL_PER_METRE = vec2(0.004, 0.018);
+const vec2 SPRAY_FALLOFF_RADIUS_M = vec2(13.0, 30.0);
 
 float sea_banks(vec3 world) {
 	vec3 parcel = world * noise_scale_per_metre - wind_phase;
@@ -51,5 +53,10 @@ float marine_density(vec3 world, vec3 local) {
 		float inlet = textureLod(density_grid, cell / LANTERN_FLOW_EXTENT_M + 0.5, 0.0).r;
 		density = mix(density, inlet * mix(grid_extinction.x, grid_extinction.y, marine_air.x), grid_mix);
 	}
-	return density * mix(1.0, calm_extinction_ratio, marine_air.y);
+	float radius = length(local.xz);
+	float open_air = smoothstep(GLAZING_RADIUS_M - 0.3, GLAZING_RADIUS_M + 0.15, radius);
+	float spray_air = 1.0 - smoothstep(SPRAY_FALLOFF_RADIUS_M.x, SPRAY_FALLOFF_RADIUS_M.y, radius);
+	float sea_spray = mix(NEAR_TOWER_AEROSOL_PER_METRE.x, NEAR_TOWER_AEROSOL_PER_METRE.y, marine_air.x)
+		* open_air * spray_air;
+	return (density + coast * sea_spray) * mix(1.0, calm_extinction_ratio, marine_air.y);
 }

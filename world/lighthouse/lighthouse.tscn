@@ -168,19 +168,19 @@ instance_shader_parameters/inner_lens = 1.0
 
 [node name="Projector" type="SpotLight3D" parent="Beacon"]
 unique_name_in_owner = true
-position = Vector3(0,0,-3.47)
+position = Vector3(0,0,-0.96)
 light_color = Color(1,0.77,0.41,1)
 shadow_enabled = true
 light_bake_mode = 2
 light_energy = 10.0
 spot_range = 165.0
-spot_angle = 6.2
+spot_angle = 5.2
 spot_attenuation = 0.55
-light_volumetric_fog_energy = 6.4
+light_volumetric_fog_energy = 38.0
 
 [node name="LowerSpill" type="SpotLight3D" parent="Beacon/Projector"]
 unique_name_in_owner = true
-position = Vector3(0,0,-1.3)
+position = Vector3(0,0,-3.81)
 rotation = Vector3(-0.74,0,0)
 light_energy = 4.8
 light_indirect_energy = 3.0
