@@ -32,6 +32,7 @@
 [ext_resource type="ConcavePolygonShape3D" path="res://world/lighthouse/models/FilterRackCollision.tres" id="29_rack"]
 [ext_resource type="ConcavePolygonShape3D" path="res://world/lighthouse/models/RotorCollision.tres" id="30_rotor"]
 [ext_resource type="PackedScene" path="res://world/weather/fog/marine_fog.tscn" id="gallery_fog"]
+[ext_resource type="Shader" path="res://world/lighting/hdr/arc_filament.gdshader" id="arc_filament"]
 
 [sub_resource type="ShaderMaterial" id="Limewash"]
 shader = ExtResource("2_plaster")
@@ -143,6 +144,7 @@ metadata/fixture_id = &"lighthouse_beacon"
 position = Vector3(0,14.27,0)
 rotation = Vector3(0,-1.05,0)
 script = ExtResource("15_beacon")
+ArcFilamentShader = ExtResource("arc_filament")
 
 [node name="PrismAssembly" parent="Beacon" instance=ExtResource("12_prism")]
 unique_name_in_owner = true

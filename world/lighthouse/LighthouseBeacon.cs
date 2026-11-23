@@ -26,12 +26,13 @@ public partial class LighthouseBeacon : Node3D
 
     public static readonly Godot.Collections.Array<Color> FilterColors = new() { new Color("#fff0c2"), new Color("#8780ff"), new Color("#f24837") };
     public static readonly Color UnlitGlass = new Color("#7eaaa7");
-    public static readonly Color UnlitWick = new Color("#5d5345");
     public const string CrystalMaterial = "Prismatic flint glass";
     public const string WickMaterial = "Beacon filament";
     private const float PrismSurfaceAlpha = 0.24f;
     private const float PrismScatterEnergy = 0.06f;
     private const float IncandescentWickEnergy = 7.0f;
+    [Export]
+    public Shader ArcFilamentShader { get; set; }
     [Export(PropertyHint.Range, "0.0,12.0,0.1,suffix:rpm")]
     public float RotationsPerMinute { get; set; } = 2.2f;
     [Export(PropertyHint.Range, "0.1,40.0,0.1,suffix:s")]
@@ -80,7 +81,7 @@ public partial class LighthouseBeacon : Node3D
     private SpotLight3D _lowerSpill;
     private OmniLight3D _chamberLight;
     private StandardMaterial3D _crystal;
-    private StandardMaterial3D _wick;
+    private ShaderMaterial _wick;
     private Vector2 _atmosphere = Vector2.Zero;
     private MarineState _weather = MarineState.BlueHour;
     private Tween _weatherTransition;
@@ -179,19 +180,22 @@ public partial class LighthouseBeacon : Node3D
     private void BindMaterial(MeshInstance3D prisms, int index)
     {
         var original = prisms.GetActiveMaterial(index) as StandardMaterial3D;
-        if (original == null || original.ResourceName is not (CrystalMaterial or WickMaterial))
+        if (original == null)
             return;
-        var local = (StandardMaterial3D)original.Duplicate();
-        prisms.SetSurfaceOverrideMaterial(index, local);
         if (original.ResourceName == CrystalMaterial)
         {
-            local.Metallic = 0.0f;
-            local.AlbedoColor = new Color(local.AlbedoColor, PrismSurfaceAlpha);
-            _crystal = local;
+            _crystal = (StandardMaterial3D)original.Duplicate();
+            _crystal.Metallic = 0.0f;
+            _crystal.AlbedoColor = new Color(_crystal.AlbedoColor, PrismSurfaceAlpha);
+            prisms.SetSurfaceOverrideMaterial(index, _crystal);
         }
-        else
+        else if (original.ResourceName == WickMaterial)
         {
-            _wick = local;
+            _wick = new ShaderMaterial
+            {
+                Shader = ArcFilamentShader ?? throw new InvalidOperationException("The lamp requires its arc emission shader.")
+            };
+            prisms.SetSurfaceOverrideMaterial(index, _wick);
         }
     }
 
@@ -210,8 +214,9 @@ public partial class LighthouseBeacon : Node3D
         _beamMaterial.SetShaderParameter("beam_color", color);
         _beamMaterial.SetShaderParameter("skirt_color", skirt);
         var prism = UnlitGlass.Darkened(0.48f).Lerp(color.Darkened(0.54f), 0.28f);
-        TintGlass(_crystal, prism, PrismScatterEnergy, UnlitGlass);
-        TintGlass(_wick, color, IncandescentWickEnergy, UnlitWick);
+        TintPrism(prism);
+        _wick.SetShaderParameter("arc_tint", color);
+        _wick.SetShaderParameter("arc_radiance", Powered ? IncandescentWickEnergy : 0.0f);
     }
 
     public void SetSolarAltitude(float altitude)
@@ -219,11 +224,11 @@ public partial class LighthouseBeacon : Node3D
         _beamMaterial.SetShaderParameter("daylight", Mathf.SmoothStep(-0.16f, 0.25f, altitude));
     }
 
-    private void TintGlass(StandardMaterial3D material, Color tint, float energy, Color dormant)
+    private void TintPrism(Color tint)
     {
-        material.EmissionEnabled = Powered;
-        material.Emission = tint;
-        material.EmissionEnergyMultiplier = energy;
-        material.AlbedoColor = new Color(Powered ? tint : dormant, material.AlbedoColor.A);
+        _crystal.EmissionEnabled = Powered;
+        _crystal.Emission = tint;
+        _crystal.EmissionEnergyMultiplier = PrismScatterEnergy;
+        _crystal.AlbedoColor = new Color(Powered ? tint : UnlitGlass, PrismSurfaceAlpha);
     }
 }
