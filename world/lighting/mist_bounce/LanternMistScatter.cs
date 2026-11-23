@@ -21,6 +21,12 @@ public partial class LanternMistScatter : OmniLight3D
 
     public override void _Ready()
     {
+        if (RenderingServer.GetCurrentRenderingMethod() != "forward_plus")
+        {
+            Hide();
+            SetPhysicsProcess(false);
+            return;
+        }
         _fog = GetParent<FogVolume>();
         _flow = GetNode("../LanternFlow") as ILanternMistDensity
             ?? throw new InvalidOperationException("LanternFlow must provide the published mist density.");

@@ -12,7 +12,7 @@
 [ext_resource type="PackedScene" path="res://world/lighthouse/models/CopperRoof.glb" id="10_roof"]
 [ext_resource type="PackedScene" path="res://world/lighthouse/models/Clockwork.glb" id="11_mount"]
 [ext_resource type="PackedScene" path="res://world/lighthouse/models/FresnelRotor.glb" id="12_prism"]
-[ext_resource type="ArrayMesh" path="res://world/lighthouse/models/BeamEnvelope.obj" id="13_beam"]
+[ext_resource type="Shader" path="res://world/lighthouse/lens_aperture.gdshader" id="13_aperture"]
 [ext_resource type="Shader" path="res://world/lighthouse/beacon_beam.gdshader" id="14_atmosphere"]
 [ext_resource type="Script" path="res://world/lighthouse/LighthouseBeacon.cs" id="15_beacon"]
 [ext_resource type="ConcavePolygonShape3D" path="res://world/lighthouse/models/ShaftCollision.tres" id="16_shaft_collision"]
@@ -21,7 +21,6 @@
 [ext_resource type="PackedScene" path="res://world/lighthouse/models/FilterRack.glb" id="19_filters"]
 [ext_resource type="PackedScene" path="res://world/lighthouse/models/CompassBearings.tscn" id="20_bearings"]
 
-[ext_resource type="Texture2D" path="res://world/weather/marine_noise.tres" id="21_noise"]
 [ext_resource type="PackedScene" path="res://world/lighthouse/models/ServiceWindows.glb" id="22_service"]
 [ext_resource type="ConcavePolygonShape3D" path="res://world/lighthouse/models/StudyWindowCollision.tres" id="23_study"]
 [ext_resource type="ConcavePolygonShape3D" path="res://world/lighthouse/models/PorchCollision.tres" id="24_porch"]
@@ -45,7 +44,20 @@ render_priority = 1
 resource_local_to_scene = true
 shader = ExtResource("14_atmosphere")
 render_priority = 2
-shader_parameter/marine_noise = ExtResource("21_noise")
+
+[sub_resource type="CylinderMesh" id="OpticalEnvelope"]
+top_radius = 0.49
+bottom_radius = 52.9
+height = 1248.0
+radial_segments = 48
+rings = 0
+
+[sub_resource type="ShaderMaterial" id="ApertureRadiance"]
+resource_local_to_scene = true
+shader = ExtResource("13_aperture")
+
+[sub_resource type="QuadMesh" id="FresnelPupil"]
+size = Vector2(1.0,1.0)
 
 [node name="Lighthouse" type="Node3D"]
 
@@ -155,16 +167,21 @@ shape = ExtResource("30_rotor")
 
 [node name="Beam" type="MeshInstance3D" parent="Beacon"]
 unique_name_in_owner = true
+position = Vector3(0,0,-624.96)
+rotation = Vector3(1.5707963,0,0)
 cast_shadow = 0
-mesh = ExtResource("13_beam")
+gi_mode = 0
+mesh = SubResource("OpticalEnvelope")
 material_override = SubResource("AtmosphericBeam")
 
-[node name="BeamCore" type="MeshInstance3D" parent="Beacon/Beam"]
-scale = Vector3(0.51,0.51,1)
+[node name="LensAperture" type="MeshInstance3D" parent="Beacon"]
+unique_name_in_owner = true
+position = Vector3(0,0,-0.84)
+rotation = Vector3(0,3.14159265,0)
 cast_shadow = 0
-mesh = ExtResource("13_beam")
-material_override = SubResource("AtmosphericBeam")
-instance_shader_parameters/inner_lens = 1.0
+gi_mode = 0
+mesh = SubResource("FresnelPupil")
+material_override = SubResource("ApertureRadiance")
 
 [node name="Projector" type="SpotLight3D" parent="Beacon"]
 unique_name_in_owner = true
@@ -174,9 +191,9 @@ shadow_enabled = true
 light_bake_mode = 2
 light_energy = 10.0
 spot_range = 165.0
-spot_angle = 5.2
+spot_angle = 5.0
 spot_attenuation = 0.55
-light_volumetric_fog_energy = 38.0
+light_volumetric_fog_energy = 0.95
 
 [node name="LowerSpill" type="SpotLight3D" parent="Beacon/Projector"]
 unique_name_in_owner = true
@@ -185,7 +202,7 @@ rotation = Vector3(-0.74,0,0)
 light_energy = 4.8
 light_indirect_energy = 3.0
 light_bake_mode = 2
-light_volumetric_fog_energy = 2.8
+light_volumetric_fog_energy = 0.22
 spot_range = 128.0
 spot_angle = 13.0
 spot_attenuation = 0.51

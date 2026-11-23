@@ -22,16 +22,50 @@ public partial class BeaconVolume : AsyncSceneTest
         Root.ContentScaleMode = Window.ContentScaleModeEnum.Disabled;
         PrepareWorld();
         await Frames(60);
-        var lit = await Capture("illuminated");
+        using var lit = await Capture("illuminated");
         _fog._Process(8.0);
-        var moved = await Capture("advected");
+        using var moved = await Capture("advected");
         var blocker = AddOccluder();
-        var shadow = await Capture("shadowed");
+        using var shadow = await Capture("shadowed");
         blocker.Hide();
         _beacon.Powered = false;
-        var unlit = await Capture("unpowered");
+        using var unlit = await Capture("unpowered");
         CheckVolume(lit, moved, shadow, unlit);
+        await CheckProjectedBeam(blocker, moved);
         Quit();
+    }
+
+    private async Task CheckProjectedBeam(MeshInstance3D blocker, Image nativeFog)
+    {
+        _beacon.Powered = true;
+        using var amber = await Capture("projected-amber");
+        blocker.Show();
+        using var shadow = await Capture("projected-shadow");
+        blocker.Hide();
+        _beacon.CurrentOpticalFilter = LighthouseBeacon.OpticalFilter.Ultraviolet;
+        using var violet = await Capture("projected-violet");
+        var axis = SampleAxis(amber);
+        var blocked = SampleAxis(shadow);
+        var filtered = SampleAxis(violet);
+        GD.Print($"Projected beam: amber {axis}, blocked {blocked}, violet {filtered}.");
+        const float minimumCoreContrast = 0.10f;
+        if (axis.Luminance < SampleAxis(nativeFog).Luminance + minimumCoreContrast)
+            throw new InvalidOperationException("The resolved beam core made no measurable contribution.");
+        if (axis.R <= axis.B || filtered.B <= filtered.R || blocked.Luminance > 0.22f * axis.Luminance)
+            throw new InvalidOperationException("The resolved beam lost its filter response or projected shadow.");
+    }
+
+    private Color SampleAxis(Image image)
+    {
+        const int nearestMetres = 10;
+        const int farthestMetres = 21;
+        var sum = Colors.Transparent;
+        for (int depth = nearestMetres; depth <= farthestMetres; depth++)
+        {
+            var pixel = (Vector2I)_camera.UnprojectPosition(ShaftCentre with { Z = -depth });
+            sum += image.GetPixelv(pixel);
+        }
+        return sum / (farthestMetres - nearestMetres + 1);
     }
 
     private void PrepareWorld()

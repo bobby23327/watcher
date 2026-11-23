@@ -28,6 +28,7 @@ shader_parameter/calm_extinction_ratio = 0.46
 size = Vector3(200, 72, 200)
 material = SubResource("SeaMist")
 script = ExtResource("wind")
+WaterVapor = SubResource("Vapor")
 
 [node name="LanternFlow" parent="." instance=ExtResource("flow")]
 

@@ -74,6 +74,8 @@ public partial class LighthouseBeacon : Node3D
         }
     }
     private MeshInstance3D _beam;
+    private MeshInstance3D _aperture;
+    private ShaderMaterial _apertureMaterial;
     private MarineFog _marineFog;
     private ShaderMaterial _beamMaterial;
     private SpotLight3D _projector;
@@ -91,9 +93,11 @@ public partial class LighthouseBeacon : Node3D
     public override void _Ready()
     {
         _beam = GetNode<MeshInstance3D>("%Beam");
-        _beamMaterial = (ShaderMaterial)_beam.MaterialOverride;
+        _beamMaterial = _beam.MaterialOverride as ShaderMaterial
+            ?? throw new InvalidOperationException("The beam requires its scattering material.");
         _marineFog = GetNode<MarineFog>("%MarineFog");
         _projector = GetNode<SpotLight3D>("%Projector");
+        BindBeamOptics();
         _lensExit = GetNode<SpotLight3D>("%LensExit");
         _lowerSpill = GetNode<SpotLight3D>("%LowerSpill");
         _chamberLight = GetNode<OmniLight3D>("%ChamberLight");
@@ -115,6 +119,23 @@ public partial class LighthouseBeacon : Node3D
         }
         if (_crystal == null || _wick == null)
             throw new InvalidOperationException("The rotor requires both cut glass and an arc-lamp filament.");
+    }
+
+    private void BindBeamOptics()
+    {
+        _aperture = GetNode<MeshInstance3D>("%LensAperture");
+        _apertureMaterial = _aperture.MaterialOverride as ShaderMaterial
+            ?? throw new InvalidOperationException("The lens aperture requires its directional radiance material.");
+        var hull = _beam.Mesh as CylinderMesh
+            ?? throw new InvalidOperationException("The beam requires a closed tapered optical envelope.");
+        if (hull.TopRadius <= 0 || hull.BottomRadius < hull.TopRadius || hull.Height <= 0)
+            throw new InvalidOperationException("The beam envelope must widen from a nonzero lens aperture.");
+        var centeredHull = new Transform3D(new Basis(Vector3.Right, Mathf.Pi * 0.5f), Vector3.Forward * (hull.Height * 0.5f));
+        _beam.Transform = _projector.Transform * centeredHull;
+        _beamMaterial.SetShaderParameter("beam_shape", new Vector3(hull.TopRadius, hull.BottomRadius, hull.Height));
+        _beamMaterial.SetShaderParameter("projector_attenuation", _projector.SpotAttenuation);
+        _beamMaterial.SetShaderParameter("projector_range", _projector.SpotRange);
+        _marineFog.BindBeam(_beamMaterial);
     }
 
     public Error SetWeather(int mode)
@@ -203,6 +224,8 @@ public partial class LighthouseBeacon : Node3D
     {
         var color = FilterColors[(int)CurrentOpticalFilter];
         _beam.Visible = Powered;
+        _aperture.Visible = Powered;
+        _apertureMaterial.SetShaderParameter("optical_tint", color);
         _projector.Visible = Powered;
         _lensExit.Visible = Powered;
         _chamberLight.Visible = Powered;

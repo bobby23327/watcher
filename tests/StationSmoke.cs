@@ -59,7 +59,8 @@ public partial class StationSmoke : AsyncSceneTest
         WatchStation station = survey.Station;
         var beacon = (LighthouseBeacon)station.RequireFixture("lighthouse_beacon");
         survey.Display.EmitSignal("PowerRequested");
-        Check(!beacon.Powered && !beacon.GetNode<MeshInstance3D>("Beam/BeamCore").IsVisibleInTree(), "Blackout left the lens lit.");
+        Check(!beacon.Powered && !beacon.GetNode<MeshInstance3D>("Beam").IsVisibleInTree()
+            && !beacon.GetNode<MeshInstance3D>("LensAperture").IsVisibleInTree(), "Blackout left the beam or lens aperture lit.");
         station.SetWeather(WatchStation.SeaState.Squall);
         station.Clock.SetHour(14.0f);
         station.SetWeather(WatchStation.SeaState.BlueHour);

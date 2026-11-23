@@ -1,60 +1,125 @@
 shader_type spatial;
-render_mode unshaded, blend_add, depth_draw_never, cull_back, shadows_disabled, fog_disabled;
+render_mode blend_add, cull_front, depth_draw_never, depth_test_disabled, specular_disabled, ambient_light_disabled, fog_disabled;
+
+#include "res://world/lighthouse/beam_path.gdshaderinc"
 #include "res://world/weather/fog/fog_extent.gdshaderinc"
 
-uniform vec4 beam_color : source_color = vec4(1.0,0.94,0.76,1.0);
-uniform vec4 skirt_color : source_color = vec4(0.95,0.60,0.19,1.0);
+uniform vec4 beam_color : source_color = vec4(1.0, 0.94, 0.76, 1.0);
+uniform vec4 skirt_color : source_color = vec4(0.95, 0.60, 0.19, 1.0);
 uniform vec2 marine_air = vec2(0.0);
 uniform float daylight = 0.0;
 uniform float volumetric_reach = 0.0;
-uniform sampler2D marine_noise : repeat_enable, filter_linear_mipmap;
+uniform vec3 beam_shape;
+uniform sampler3D water_vapor : repeat_enable, filter_linear;
+uniform vec3 wind_phase;
+uniform vec3 noise_scale_per_metre;
+uniform float projector_attenuation;
+uniform float projector_range;
 uniform sampler2D scene_depth : hint_depth_texture, repeat_disable, filter_nearest;
-instance uniform float inner_lens = 0.0;
-varying float run;
-varying vec3 axis_view;
-varying vec3 radial_view;
-varying vec3 world_point;
+
+const vec3 SAMPLE_POSITIONS = vec3(0.112702, 0.5, 0.887298);
+const vec3 SAMPLE_WEIGHTS = vec3(0.277778, 0.444444, 0.277778);
+const float END_FADE_START = 0.72;
+const float AIR_EXTINCTION_SQUALL = 0.0055;
+const float AIR_EXTINCTION_FAIR = 0.0022;
+const vec2 GLAZING_TRANSITION_M = vec2(2.0, 4.8);
+const vec2 FORWARD_LOBE_COSINES = vec2(0.96, 0.996);
+const float REFERENCE_PROJECTOR_ENERGY = 10.0;
+const vec2 SHADOW_RANGE_FRACTION = vec2(0.48, 0.92);
+const float MATCH_PROJECTOR_DIRECTION = 0.9998;
+const float CHORD_EXTINCTION_PER_METRE = 0.038;
+varying flat vec3 exit_view;
+varying flat vec3 axis_view;
+varying vec3 projected_radiance;
+varying vec3 source_direction;
+varying float distance_compensation;
 
 void vertex() {
-	run = -VERTEX.z;
-	axis_view = normalize((MODELVIEW_MATRIX * vec4(0.0,0.0,-1.0,0.0)).xyz);
-	radial_view = normalize((MODELVIEW_MATRIX * vec4(normalize(VERTEX.xy),0.0,0.0)).xyz);
-	world_point = (MODEL_MATRIX * vec4(VERTEX,1.0)).xyz;
+	exit_view = (MODELVIEW_MATRIX * vec4(0.0, 0.5 * beam_shape.z, 0.0, 1.0)).xyz;
+	axis_view = normalize((MODELVIEW_MATRIX * vec4(0.0, -1.0, 0.0, 0.0)).xyz);
 }
 
-float suspended_mist(vec3 p, float wind_time) {
-	vec2 drift = vec2(-0.011,0.004) * wind_time;
-	vec2 slice = vec2(p.x*0.64+p.z*0.53, p.y*1.4+p.z*0.12);
-	float bank = texture(marine_noise, slice*0.023+drift).r;
-	float rain = texture(marine_noise, (slice+vec2(p.y*0.85,0.0))*vec2(0.23,0.028)+drift*2.3).r;
-	float ribbons = smoothstep(0.28,0.68,bank*0.72 + rain*0.28);
-	return mix(0.18,1.30,ribbons) * (1.0+marine_air.x*0.21);
+float opaque_distance(vec2 uv, mat4 inverse_projection, float view_cosine) {
+	float z = textureLod(scene_depth, uv, 0.0).r;
+#if CURRENT_RENDERER == RENDERER_COMPATIBILITY
+	z = z * 2.0 - 1.0;
+#endif
+	vec4 p = inverse_projection * vec4(uv * 2.0 - 1.0, z, 1.0);
+	return -p.z / (max(p.w, 0.000001) * view_cosine);
 }
 
-float depth_fade(vec2 uv, mat4 inverse_projection, float surface_z) {
-	float depth = texture(scene_depth,uv).r;
-	vec4 back = inverse_projection * vec4(uv*2.0-1.0,depth,1.0);
-	return smoothstep(0.0, 1.6, surface_z-back.z/back.w);
+vec3 scattering(vec3 point, vec3 world) {
+	float span = clamp(dot(point,axis_view), 0.0, beam_shape.z);
+	float radius = mix(beam_shape.x, beam_shape.y, span/beam_shape.z);
+	vec3 radial = point - span*axis_view;
+	float r2 = dot(radial,radial)/(radius*radius);
+	float rim = 1.0 - smoothstep(0.46, 1.0, r2);
+	float core = exp(-5.5*r2);
+	vec3 parcel = world * noise_scale_per_metre - wind_phase;
+	float bank = textureLod(water_vapor,parcel,0.0).r;
+	float wisps = textureLod(water_vapor,parcel*2.7+0.39,0.0).r;
+	float air = mix(0.38,1.12,smoothstep(0.24,0.77,bank*0.74 + wisps*0.26));
+	float extinction = mix(AIR_EXTINCTION_FAIR,AIR_EXTINCTION_SQUALL,marine_air.x);
+	float dilution = pow(beam_shape.x/radius,1.43)*exp(-span*extinction);
+	float weather = mix(mix(0.73,1.25,marine_air.x),0.43,marine_air.y);
+	vec3 color = mix(skirt_color.rgb,beam_color.rgb,0.42+0.52*core);
+	float outside = smoothstep(GLAZING_TRANSITION_M.x,GLAZING_TRANSITION_M.y,span);
+	return color * ((0.26+0.74*core)*rim*air*dilution*weather*outside);
 }
 
-float distant_beam_weight(float camera_depth, float lens_distance) {
-	if (volumetric_reach <= 0.0) {
-		return 1.0;
+float outside_native_fog(float camera_depth, float run) {
+	if (volumetric_reach <= 0.0) { return 1.0; }
+	float view_limit = smoothstep(volumetric_reach*END_FADE_START,volumetric_reach,camera_depth);
+	return max(view_limit,smoothstep(COASTAL_FOG_RADIUS_M.x,COASTAL_FOG_RADIUS_M.y,run));
+}
+
+vec3 path_radiance(vec3 camera_plane, vec3 ray, vec2 limits, mat4 view_to_world) {
+	float path = limits.y-limits.x;
+	vec3 sum = vec3(0.0);
+	for (int i = 0; i < 3; i++) {
+		vec3 point = camera_plane + ray*(limits.x + SAMPLE_POSITIONS[i]*path);
+		sum += SAMPLE_WEIGHTS[i]*scattering(point-exit_view,(view_to_world*vec4(point,1.0)).xyz);
 	}
-	float outside_view = smoothstep(volumetric_reach * 0.72, volumetric_reach, camera_depth);
-	float outside_bank = smoothstep(COASTAL_FOG_RADIUS_M.x, COASTAL_FOG_RADIUS_M.y, lens_distance);
-	return max(outside_bank, outside_view);
+	float forward = max(0.0,dot(-ray,axis_view));
+	float phase = 0.80 + 0.65*forward*forward;
+	return sum * (path/(1.0+CHORD_EXTINCTION_PER_METRE*path))*phase*mix(1.35,0.34,daylight);
+}
+
+float view_gain(vec3 to_eye, vec3 ray, float outside_fog) {
+	float alignment = dot(to_eye,axis_view)/max(length(to_eye),0.001);
+	// Native fog carries the forward lobe at the eye. Offshore the unresolved source supplies a narrow lobe.
+	float forward = max(0.0,dot(-ray,axis_view));
+	float axial = mix(0.005,0.04+0.20*pow(forward,180.0),outside_fog);
+	return mix(1.0,axial,smoothstep(FORWARD_LOBE_COSINES.x,FORWARD_LOBE_COSINES.y,alignment));
 }
 
 void fragment() {
-	float facing = max(0.12,length(cross(VIEW,normalize(axis_view))));
-	float chord = clamp(abs(dot(normalize(radial_view),VIEW))/facing,0.0,1.0);
-	float fringe = pow(chord,mix(2.4,3.8,inner_lens));
-	float air = suspended_mist(world_point,TIME);
-	float reach = mix(178.0,120.0,marine_air.x) + marine_air.y*30.0;
-	float fade = exp(-run/reach)/(1.0+run*0.012);
-	float strength = mix(0.74,0.095,daylight) * (1.0+marine_air.x*0.36);
-	ALBEDO = mix(skirt_color.rgb,beam_color.rgb,inner_lens*0.88+0.12*chord);
-	ALPHA = fringe*fade*air*strength*smoothstep(0.72,2.2,run)*depth_fade(SCREEN_UV,INV_PROJECTION_MATRIX,VERTEX.z)
-		* distant_beam_weight(-VERTEX.z, run);
+	vec3 ray = -normalize(VIEW);
+	float cosine = max(-ray.z,0.0001);
+	float hull_distance = -VERTEX.z/cosine;
+	vec3 camera_plane = VERTEX - ray*hull_distance;
+	float opaque = opaque_distance(SCREEN_UV,INV_PROJECTION_MATRIX,cosine);
+	vec2 limits = beam_interval(camera_plane-exit_view,ray,axis_view,beam_shape,min(hull_distance,opaque));
+	float path = limits.y - limits.x;
+	if (path <= 0.0) { discard; }
+	vec3 middle = camera_plane + ray*(limits.x + 0.5*path);
+	float run = max(0.0,dot(middle-exit_view,axis_view));
+	vec3 radiance = path_radiance(camera_plane,ray,limits,INV_VIEW_MATRIX)
+		* view_gain(camera_plane-exit_view,ray,outside_native_fog(-middle.z,run));
+	vec2 shadow_fade = projector_range*SHADOW_RANGE_FRACTION;
+	float far_mix = volumetric_reach > 0.0 ? smoothstep(shadow_fade.x,shadow_fade.y,run) : 1.0;
+	projected_radiance = radiance*(1.0-far_mix);
+	source_direction = normalize(exit_view-middle);
+	distance_compensation = pow(max(length(exit_view-middle),1.0),projector_attenuation);
+	LIGHT_VERTEX = middle;
+	EMISSION = radiance*far_mix;
+	ALBEDO = vec3(1.0);
+	ALPHA = 1.0;
+}
+
+void light() {
+	if (!LIGHT_IS_DIRECTIONAL && dot(source_direction,LIGHT) > MATCH_PROJECTOR_DIRECTION) {
+		float power = max(max(LIGHT_COLOR.r,LIGHT_COLOR.g),LIGHT_COLOR.b)/(PI*REFERENCE_PROJECTOR_ENERGY);
+		DIFFUSE_LIGHT += projected_radiance*power*min(1.0,ATTENUATION*distance_compensation);
+	}
 }
