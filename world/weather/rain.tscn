@@ -1,0 +1,31 @@
+[gd_scene format=3]
+
+[ext_resource type="Shader" path="res://world/weather/rain.gdshader" id="1"]
+
+[sub_resource type="ParticleProcessMaterial" id="Rainfall"]
+emission_shape = 3
+emission_box_extents = Vector3(22,7,22)
+direction = Vector3(0.72,-0.66,0.18)
+spread = 3.0
+initial_velocity_min = 28.0
+initial_velocity_max = 39.0
+gravity = Vector3(2,-9.8,0)
+scale_min = 0.5
+scale_max = 1.4
+
+[sub_resource type="ShaderMaterial" id="SilverDroplet"]
+shader = ExtResource("1")
+
+[sub_resource type="QuadMesh" id="RainStreak"]
+material = SubResource("SilverDroplet")
+
+[node name="Rain" type="GPUParticles3D"]
+cast_shadow = 0
+emitting = false
+amount = 3800
+lifetime = 1.4
+local_coords = false
+layers = 524288
+visibility_aabb = AABB(-35,-75,-35,100,115,90)
+process_material = SubResource("Rainfall")
+draw_pass_1 = SubResource("RainStreak")

@@ -1,0 +1,31 @@
+[gd_scene format=3]
+
+[ext_resource type="ShaderMaterial" path="res://world/weather/swell_spectrum.tres" id="1"]
+[ext_resource type="PackedScene" path="res://world/weather/surf.tscn" id="2"]
+
+[ext_resource type="Script" path="res://world/weather/planar_reflection.gd" id="3"]
+
+[ext_resource type="Script" path="res://world/weather/ocean.gd" id="4"]
+
+[sub_resource type="PlaneMesh" id="OceanGrid"]
+size = Vector2(2,2)
+subdivide_width = 270
+subdivide_depth = 270
+
+[node name="Sea" type="MeshInstance3D"]
+script = ExtResource("4")
+layers = 524288
+cast_shadow = 0
+custom_aabb = AABB(-8300,-6,-8300,16600,12,16600)
+material_override = ExtResource("1")
+mesh = SubResource("OceanGrid")
+
+[node name="Surf" parent="." instance=ExtResource("2")]
+
+[node name="PlanarReflection" type="SubViewport" parent="."]
+size = Vector2i(560,315)
+render_target_update_mode = 0
+script = ExtResource("3")
+
+[node name="MirrorCamera" type="Camera3D" parent="PlanarReflection"]
+cull_mask = 524287

@@ -1,0 +1,45 @@
+[gd_scene format=3]
+
+[ext_resource type="Texture2D" path="res://world/weather/marine_noise.tres" id="1"]
+[ext_resource type="Shader" path="res://world/weather/sky.gdshader" id="3"]
+
+[sub_resource type="ShaderMaterial" id="CloudDeck"]
+resource_local_to_scene = true
+shader = ExtResource("3")
+shader_parameter/vapor = ExtResource("1")
+
+[sub_resource type="Sky" id="MaritimeSky"]
+resource_local_to_scene = true
+sky_material = SubResource("CloudDeck")
+radiance_size = 2
+process_mode = 2
+
+[sub_resource type="Environment" id="MaritimeAir"]
+resource_local_to_scene = true
+background_mode = 2
+sky = SubResource("MaritimeSky")
+ambient_light_source = 2
+ambient_light_color = Color(0.49,0.63,0.80,1)
+ambient_light_sky_contribution = 0.18
+ambient_light_energy = 0.93
+reflected_light_source = 2
+tonemap_mode = 2
+fog_enabled = true
+fog_light_color = Color(0.48,0.56,0.63,1)
+fog_light_energy = 0.96
+fog_density = 0.0018
+fog_sky_affect = 0.09
+glow_enabled = true
+glow_intensity = 0.7
+glow_strength = 0.85
+glow_hdr_threshold = 1.35
+
+[node name="MaritimeAir" type="WorldEnvironment"]
+environment = SubResource("MaritimeAir")
+
+[node name="EveningSun" type="DirectionalLight3D" parent="."]
+rotation = Vector3(-0.37,-1.98,0)
+light_color = Color(1.0,0.77,0.58,1)
+light_energy = 1.27
+shadow_enabled = true
+directional_shadow_max_distance = 170.0
