@@ -26,8 +26,15 @@ public sealed class ShoreImpactWash
         if (age < 0.0f || age >= DissipationSeconds || launchSpeed <= 0.0f)
             return;
         float pulse = Mathf.SmoothStep(0.0f, RiseSeconds, age) * (1.0f - Mathf.SmoothStep(RiseSeconds, DissipationSeconds, age));
-        var center = (toe + outward * (0.5f + age * ReboundSpeedMps)) / CellMeters + Vector2.One * (0.5f * Side - 0.5f);
-        float width = (0.85f + 0.14f * launchSpeed + 0.5f * age) / CellMeters;
+        var source = toe + outward * (0.5f + age * ReboundSpeedMps);
+        float width = 0.85f + 0.14f * launchSpeed + 0.5f * age;
+        DepositOutflow(source, outward, width, pulse);
+    }
+
+    public void DepositOutflow(Vector2 source, Vector2 outward, float widthMeters, float pulse)
+    {
+        var center = source / CellMeters + Vector2.One * (0.5f * Side - 0.5f);
+        float width = widthMeters / CellMeters;
         int reach = Mathf.CeilToInt(width * CrestWidthRatio);
         for (int y = Math.Max(0, (int)center.Y - reach); y <= Math.Min(Side - 1, Mathf.CeilToInt(center.Y) + reach); y++)
         {

@@ -45,6 +45,8 @@ public partial class Surf : MultiMeshInstance3D
     private float _lastObservation;
     private ShaderMaterial _spray;
     private ShoreImpactWash _wash;
+    private readonly ShoreRockFilm _runup = new();
+    private ShoreFilmReceiver[] _cliffs = Array.Empty<ShoreFilmReceiver>();
     public Texture2D WashTexture => _wash.Texture;
 
     public override void _Ready()
@@ -64,6 +66,37 @@ public partial class Surf : MultiMeshInstance3D
             PlaceBreaker(mist, site, random);
         }
         Multimesh = mist;
+    }
+
+    public void BindRockFaces(MeshInstance3D mainCliff, MeshInstance3D skerry)
+    {
+        if (_cliffs.Length > 0 || mainCliff == skerry)
+            throw new InvalidOperationException("Each cliff surface must be bound exactly once.");
+        var coastFromWorld = GlobalTransform.AffineInverse();
+        _cliffs = [new(mainCliff, coastFromWorld), new(skerry, coastFromWorld)];
+        foreach (var cliff in _cliffs)
+            cliff.Attach();
+        PresentWetRock(_lastObservation, ImpactSampleInterval);
+    }
+
+    private void PresentWetRock(float clock, float interval)
+    {
+        foreach (var cliff in _cliffs)
+            cliff.Present(_runup.Volume, clock, interval);
+    }
+
+    public override void _EnterTree()
+    {
+        foreach (var cliff in _cliffs)
+            cliff.Attach();
+    }
+
+    public override void _ExitTree()
+    {
+        foreach (var cliff in _cliffs)
+            cliff.Detach();
+        if (_wash != null)
+            Settle(_lastObservation);
     }
 
     public override void _PhysicsProcess(double delta)
@@ -121,6 +154,8 @@ public partial class Surf : MultiMeshInstance3D
 
     public void UpdateSeaState(float clock, float scaleFactor, Vector2 blend)
     {
+        foreach (var cliff in _cliffs)
+            cliff.SetClock(clock);
         _spray.SetShaderParameter("wave_clock", clock);
         _spray.SetShaderParameter("squall", blend.X);
         _spray.SetShaderParameter("activity", 1.0f - blend.Y);
@@ -151,12 +186,16 @@ public partial class Surf : MultiMeshInstance3D
             var impact = _sites[site];
             _wash.Deposit(impact.Position, impact.Seaward, clock - impact.LastImpact, impact.LaunchSpeed);
         }
+        _runup.Advance(clock, interval, _waterlines, _wash);
+        PresentWetRock(clock, interval);
         _wash.Publish();
         _spray.SetShaderParameter("shore_waterlines", _waterlines);
     }
 
     private void Settle(float clock)
     {
+        _runup.Clear();
+        PresentWetRock(clock, ImpactSampleInterval);
         _wash.Begin();
         _wash.Publish();
         _lastObservation = clock;
@@ -196,7 +235,15 @@ public partial class Surf : MultiMeshInstance3D
         if (exposure < ShelterFloor)
             return;
         float speed = LaunchSpeedRange.X + (rise + Mathf.Max(head, 0.0f)) * (0.9f + exposure);
-        site.LaunchSpeed = Mathf.Min(speed, LaunchSpeedRange.Y);
+        StrikeRock(index, clock, height, Mathf.Min(speed, LaunchSpeedRange.Y));
+    }
+
+    private void StrikeRock(int index, float clock, float height, float speed)
+    {
+        var site = _sites[index];
+        site.LaunchSpeed = speed;
+        var rock = site.Position - site.Seaward * JetClearanceMeters;
+        _runup.Strike(index, rock, site.Seaward, clock, height, site.LaunchSpeed);
         EmitImpact(index, clock, height, site.LaunchSpeed);
         site.LastImpact = clock;
         site.Phase = ImpactPhase.Discharged;
