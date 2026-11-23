@@ -17,6 +17,7 @@ public partial class BeaconVolume : AsyncSceneTest
     {
         if (RenderingServer.GetCurrentRenderingMethod() != "forward_plus" || DisplayServer.GetName() == "headless")
             throw new InvalidOperationException("Volumetric scattering requires the Forward+ graphics renderer.");
+        Root.HdrOutputRequested = false;
         Root.Size = CaptureSize;
         Root.ContentScaleMode = Window.ContentScaleModeEnum.Disabled;
         PrepareWorld();
@@ -84,7 +85,7 @@ public partial class BeaconVolume : AsyncSceneTest
     private async Task<Image> Capture(string label)
     {
         await Frames(SettlingFrames);
-        var image = Root.GetTexture().GetImage();
+        var image = SdrReferenceCapture.Read(Root);
         string output = ProjectSettings.GlobalizePath(OutputDirectory);
         if (DirAccess.MakeDirRecursiveAbsolute(output) != Error.Ok
             || image.SavePng(output.PathJoin(label + ".png")) != Error.Ok)

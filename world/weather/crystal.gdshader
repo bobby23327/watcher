@@ -37,6 +37,7 @@ void fragment(){
 	RADIANCE = vec4(vec3(0.015,0.033,0.048),0.73);
 	float mist_top = 29.0+9.0*folds;
 	float sea_mist = 1.0-smoothstep(-1.0,mist_top,ice_position.y);
-	FOG = vec4(vec3(0.145,0.175,0.202),sea_mist*0.91);
+	// The pale base belongs to the ice. A custom FOG output would erase intervening lighthouse shafts.
+	ALBEDO = mix(ALBEDO,vec3(0.145,0.175,0.202),sea_mist*0.91);
 	ALPHA = smoothstep(-6.0,10.0+6.0*folds,ice_position.y);
 }

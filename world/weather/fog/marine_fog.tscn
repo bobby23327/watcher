@@ -2,6 +2,8 @@
 
 [ext_resource type="Shader" path="res://world/weather/fog/marine_fog.gdshader" id="density"]
 [ext_resource type="Script" path="res://world/weather/fog/MarineFog.cs" id="wind"]
+[ext_resource type="PackedScene" path="res://world/lighting/lantern_flow/lantern_flow.tscn" id="flow"]
+[ext_resource type="PackedScene" path="res://world/lighting/mist_bounce/lantern_mist_scatter.tscn" id="scatter"]
 
 [sub_resource type="FastNoiseLite" id="Billows"]
 seed = 401
@@ -26,3 +28,7 @@ shader_parameter/calm_extinction_ratio = 0.46
 size = Vector3(200, 72, 200)
 material = SubResource("SeaMist")
 script = ExtResource("wind")
+
+[node name="LanternFlow" parent="." instance=ExtResource("flow")]
+
+[node name="MistScatter" parent="." instance=ExtResource("scatter")]
