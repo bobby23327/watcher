@@ -7,7 +7,7 @@ public partial class SeaCloudShadowTest : AsyncSceneTest
     private const int ReadbackFrames = 3;
     private const float MinimumShadowRange = 0.65f;
     private const float MaximumBrdfMeanError = 0.014f;
-    private static readonly Vector3 Sunset = new Vector3(-0.855f, 0.131f, 0.503f).Normalized();
+    private static readonly Vector3 Sunset = new Vector3(-0.700225f, 0.217752f, 0.679903f).Normalized();
     private static readonly Vector3 Noon = new Vector3(0.0f, 0.36f, 0.93f).Normalized();
     private const string Native = "shader_type spatial; render_mode diffuse_burley, specular_schlick_ggx;";
     private const string Extensions = """
@@ -43,16 +43,17 @@ public partial class SeaCloudShadowTest : AsyncSceneTest
         var noise = sky.GetShaderParameter("vapor").As<Texture2D>();
         using var ready = noise.GetImage();
         if (ready == null) await ToSignal(noise, Resource.SignalName.Changed);
-        await CheckProjection();
+        await CheckProjection(sky);
         ConfigureRig();
         await CheckLights();
         Quit();
     }
 
-    private async Task CheckProjection()
+    private async Task CheckProjection(ShaderMaterial sky)
     {
         _cache.Update(_water, Sunset, Vector2.Zero, 2.0f, 1.0f);
         using var dusk = await GetMap();
+        await CheckCloudBands(dusk, sky);
         var range = Range(dusk, SeaCloudShadows.MapSide / 2 - 4, SeaCloudShadows.MapSide / 2 + 4);
         if (range.Y - range.X < MinimumShadowRange)
             throw new InvalidOperationException($"Evening cloud gap failed to cast onto the island sea: {range}");
@@ -70,6 +71,47 @@ public partial class SeaCloudShadowTest : AsyncSceneTest
         GD.Print($"Evening island T={range}; mean map change sun={movingSun:F3}, wind={movingCloud:F3}.");
     }
 
+    private async Task CheckCloudBands(Image projection, ShaderMaterial sky)
+    {
+        var material = new ShaderMaterial { Shader = GD.Load<Shader>("res://tests/sea_cloud_reference.gdshader") };
+        material.SetShaderParameter("sun_direction", Sunset);
+        material.SetShaderParameter("cloud_clock", 2.0f);
+        material.SetShaderParameter("shadow_domain_m", SeaCloudShadows.DomainMeters);
+        material.SetShaderParameter("vapor", sky.GetShaderParameter("vapor"));
+        material.SetShaderParameter("billows", sky.GetShaderParameter("billows"));
+        var field = new SubViewport { Size = projection.GetSize(), Disable3D = true, UseHdr2D = true,
+            RenderTargetUpdateMode = SubViewport.UpdateMode.Once };
+        field.AddChild(new ColorRect { Size = field.Size, Material = material });
+        Root.AddChild(field);
+        await WaitForReadback();
+        using var reference = field.GetTexture().GetImage();
+        var result = EvaluateBands(reference, projection);
+        field.QueueFree();
+        GD.Print($"Two-band reference: mean error {result.X:F4}, peak scud shadow {result.Y:F3}, error there {result.Z:F3}.");
+        if (result.X > 0.02f || result.Y < 0.15f || result.Z > 0.12f)
+            throw new InvalidOperationException("Sea projection must reproduce the additional low-cloud shadow under sunlit gaps.");
+    }
+
+    private static Vector3 EvaluateBands(Image reference, Image projection)
+    {
+        var result = Vector3.Zero;
+        for (int y = 0; y < reference.GetHeight(); y++)
+        for (int x = 0; x < reference.GetWidth(); x++)
+        {
+            var bands = reference.GetPixel(x, y);
+            float predicted = bands.R * bands.G;
+            float error = Mathf.Abs(predicted - projection.GetPixel(x, y).R);
+            result.X += error;
+            float scudShadow = bands.R - predicted;
+            if (scudShadow > result.Y)
+            {
+                result.Y = scudShadow;
+                result.Z = error;
+            }
+        }
+        result.X /= reference.GetWidth() * reference.GetHeight();
+        return result;
+    }
     private async Task<Image> GetMap()
     {
         await WaitForReadback();
