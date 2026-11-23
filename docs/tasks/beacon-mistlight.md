@@ -27,6 +27,8 @@ Godot 4.7.2 .NET、RTX 4060、D3D12 Forward+，384 × 256 浮点 HDR 视口。�
 
 移动密度层时已确认散射中心位移及总通量变化。立方体阴影在受体侧遮挡测试中通过，双抛物面投影曾使顶板中心漏光。用下列命令独立复测。[回归实现](../../tests/LanternMistScattering.cs)
 
+另将真实塔身、转子、室内灯和三维风场在图形设备上组合运行。暴雨中固定 12 个等间距转子方位，散射光源的能量范围为 0.0000095–0.04673，最大值出现在南侧开口。该次实测门口归一化密度为 0.396，风场权重为 1。主灯断电后，散射光源不可见且能量为零。
+
 ```powershell
 godot --path . --rendering-driver d3d12 --fixed-fps 60 --disable-vsync --script res://tests/LanternMistScattering.cs
 ```
