@@ -3,6 +3,9 @@ extends SceneTree
 const SURVEY := preload("res://survey/island_survey.tscn")
 const SURFACE_TOLERANCE := 0.02
 const SAMPLE_FRAMES := 40
+const STAIR_WALK_RADIUS := 2.70
+const STAIR_LOOKAHEAD := 0.12
+const MAX_STAIR_STEPS := 850
 
 var _failures := 0
 
@@ -19,6 +22,7 @@ func _run() -> void:
 	await _verify_buoy(station)
 	await _verify_shelter(survey)
 	await _verify_doorway(survey)
+	await _verify_spiral_stair(survey)
 	_verify_weather_controls(survey)
 	_verify_inputs()
 	survey.queue_free()
@@ -78,6 +82,25 @@ func _verify_doorway(survey: Node3D) -> void:
 func _verify_inputs() -> void:
 	for action in [&"survey_forward", &"survey_back", &"survey_left", &"survey_right", &"survey_rise", &"survey_descend", &"survey_fast"]:
 		_check(not InputMap.action_get_events(action).is_empty(), "Missing survey binding for " + action)
+
+
+func _verify_spiral_stair(survey: Node3D) -> void:
+	var rig: SurveyCamera = survey.get_node("SurveyCamera")
+	var quarters: Node3D = survey.get_node("WatchStation/LighthouseSite/Quarters")
+	var landing: Node3D = quarters.get_node("LanternControls")
+	var body := rig.walker
+	rig.set_physics_process(false)
+	body.global_position = quarters.to_global(Vector3(STAIR_WALK_RADIUS, 0.12, 0))
+	body.velocity = Vector3.ZERO
+	for tick in MAX_STAIR_STEPS:
+		await physics_frame
+		var foot := quarters.to_local(body.global_position)
+		var angle := atan2(foot.z, foot.x) + STAIR_LOOKAHEAD
+		var step := Vector3(cos(angle) * STAIR_WALK_RADIUS, foot.y, sin(angle) * STAIR_WALK_RADIUS)
+		body.step(quarters.to_global(step) - body.global_position, false, 1.0 / Engine.physics_ticks_per_second)
+		if body.global_position.y >= landing.global_position.y - SURFACE_TOLERANCE:
+			return
+	_check(false, "The same walker must be able to climb both flights to the lantern.")
 
 
 func _check(condition: bool, message: String) -> void:
