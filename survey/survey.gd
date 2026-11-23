@@ -8,6 +8,7 @@ var _selected := 0
 
 
 func _ready() -> void:
+	rig.entrance = station.require_fixture(&"lighthouse_entrance")
 	for child in $Viewpoints.get_children():
 		assert(child is ObservationPoint, "Each tour stop must be an ObservationPoint.")
 		child.attach(station)

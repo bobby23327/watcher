@@ -24,6 +24,3 @@ script = ExtResource("2")
 [node name="Shape" type="CollisionShape3D" parent="Walker"]
 position = Vector3(0, 0.86, 0)
 shape = SubResource("WalkerShape")
-
-[node name="WalkStart" type="Marker3D" parent="."]
-position = Vector3(0, 24, 5.9)

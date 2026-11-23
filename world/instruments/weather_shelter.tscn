@@ -10,9 +10,11 @@ size = Vector3(5.84, 3.01, 3.86)
 [node name="ShelterCasting" parent="." instance=ExtResource("Shelter")]
 
 [node name="PressureDoor" type="Marker3D" parent="." groups=["pressure_doors"]]
+metadata/fixture_id = &"bunker_hatch"
 position = Vector3(-0.76, 1.38, 2.25)
 
 [node name="ScopeWindow" type="Marker3D" parent="." groups=["observation_windows"]]
+metadata/fixture_id = &"oscilloscope"
 position = Vector3(1.54, 1.66, 1.81)
 
 [node name="PhosphorSpill" type="OmniLight3D" parent="ScopeWindow"]

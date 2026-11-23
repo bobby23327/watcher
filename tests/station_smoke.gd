@@ -18,6 +18,7 @@ func _run() -> void:
 	var station: WatchStation = survey.get_node("WatchStation")
 	await _verify_buoy(station)
 	await _verify_shelter(survey)
+	await _verify_doorway(survey)
 	_verify_weather_controls(survey)
 	_verify_inputs()
 	survey.queue_free()
@@ -61,6 +62,17 @@ func _verify_weather_controls(survey: Node3D) -> void:
 		_check(station.weather == state, "Weather selection did not reach the world.")
 		for button: Button in hud.weather_buttons.get_children():
 			_check(button.button_pressed == (button.get_index() == state), "Weather selector lost sync.")
+	_check(station.call(&"set_weather", -1) == ERR_INVALID_PARAMETER, "Unknown weather must be rejected.")
+
+
+func _verify_doorway(survey: Node3D) -> void:
+	var rig: SurveyCamera = survey.get_node("SurveyCamera")
+	var shelter: TowerShelter = survey.get_node("WatchStation/LighthouseSite/Shelter")
+	Input.action_press(&"survey_forward")
+	for step in 90:
+		await physics_frame
+	Input.action_release(&"survey_forward")
+	_check(shelter.encloses(rig.camera.global_position), "A walker must be able to enter through the south door.")
 
 
 func _verify_inputs() -> void:

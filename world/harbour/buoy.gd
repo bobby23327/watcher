@@ -11,11 +11,18 @@ var _height_sampler: Callable
 var _elapsed := 0.0
 
 
+func _ready() -> void:
+	if _height_sampler.is_valid():
+		_follow_wave()
+
+
 func bind_height_sampler(sampler: Callable) -> void:
 	if not sampler.is_valid():
 		push_error("Warning buoy received an invalid ocean height sampler.")
 		return
 	_height_sampler = sampler
+	if is_node_ready():
+		_follow_wave()
 
 
 func _process(delta: float) -> void:

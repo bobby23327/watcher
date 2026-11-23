@@ -44,4 +44,5 @@ cast_shadow = 0
 mesh = SubResource("GlowPanel")
 
 [node name="BellAnchor" type="Marker3D" parent="FloatingHull"]
+metadata/fixture_id = &"buoy_bell"
 position = Vector3(0, 1.6, 0)

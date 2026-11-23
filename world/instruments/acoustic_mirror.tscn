@@ -28,6 +28,7 @@ rotation = Vector3(-0.1222, 0, 0)
 visible = false
 
 [node name="PickupFocus" type="Marker3D" parent="AzimuthAndDepression" groups=["instrument_receivers"]]
+metadata/fixture_id = &"acoustic_probe"
 position = Vector3(0, 0, -2.22)
 
 [node name="ReflectorBody" type="StaticBody3D" parent="AzimuthAndDepression"]

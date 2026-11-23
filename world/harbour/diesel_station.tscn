@@ -56,9 +56,11 @@ script = ExtResource("6")
 [node name="Powerhouse" parent="." instance=ExtResource("1")]
 
 [node name="ServiceDoor" type="Marker3D" parent="Powerhouse" groups=["watcher_interaction_anchor"]]
+metadata/fixture_id = &"generator_door"
 position = Vector3(-0.3, 1.2, 2.49)
 
 [node name="EngineSurge" type="Marker3D" parent="Powerhouse"]
+metadata/fixture_id = &"diesel_engine"
 position = Vector3(0.9, 1.3, 0)
 
 [node name="StationPlate" type="Label3D" parent="Powerhouse"]

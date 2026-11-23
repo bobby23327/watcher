@@ -6,19 +6,23 @@ const SURF_DB := [-13.0, -4.0, -54.0]
 const WIND_DB := [-19.0, -4.0, -58.0]
 const BELL_DB := [-9.0, -6.0, -60.0]
 
-@export var buoy: Node3D
-@export var engine_house: Node3D
-@export var bell_mount := Vector3(0, 2.5, 0)
-@export var motor_mount := Vector3(0, 1.5, 0)
+var _bell_mount: Node3D
+var _motor_mount: Node3D
 var _state := WatchStation.SeaState.BLUE_HOUR
 var _wall_loss := 0.0
 
 
 func _ready() -> void:
+	set_process(false)
+
+
+func listen_to(bell_mount: Node3D, motor_mount: Node3D) -> void:
+	assert(bell_mount and motor_mount, "The soundscape requires bell and motor anchors.")
+	_bell_mount = bell_mount
+	_motor_mount = motor_mount
 	if DisplayServer.get_name() == "headless":
-		set_process(false)
 		return
-	assert(buoy and engine_house, "The soundscape requires the buoy and engine house anchors.")
+	set_process(true)
 	_update_emitters()
 	$Surf.play()
 	$Wind.play()
@@ -27,8 +31,8 @@ func _ready() -> void:
 
 
 func _update_emitters() -> void:
-	$BuoyBell.global_position = buoy.to_global(bell_mount)
-	$Diesel.global_position = engine_house.to_global(motor_mount)
+	$BuoyBell.global_position = _bell_mount.global_position
+	$Diesel.global_position = _motor_mount.global_position
 
 
 func set_weather(state: WatchStation.SeaState) -> void:

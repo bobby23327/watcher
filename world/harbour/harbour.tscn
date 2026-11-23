@@ -26,4 +26,5 @@ position = Vector3(2, 2, 21)
 position = Vector3(-9.8, -2.3, -24.8)
 
 [node name="SurveyTarget" type="Marker3D" parent="SubmergedMooring" groups=["watcher_interaction_anchor"]]
+metadata/fixture_id = &"submerged_mooring"
 position = Vector3(1, 1.5, -0.8)

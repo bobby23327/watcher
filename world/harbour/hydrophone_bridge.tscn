@@ -47,6 +47,7 @@ script = ExtResource("5")
 position = Vector3(-10.15, 0.03, 0)
 
 [node name="WinchHandle" type="Marker3D" parent="HydrophoneWinch" groups=["watcher_interaction_anchor"]]
+metadata/fixture_id = &"hydrophone_winch"
 position = Vector3(0.05, 0.92, 0.91)
 
 [node name="LanternPivot" type="Node3D" parent="."]
@@ -97,4 +98,5 @@ position = Vector3(-13.12, -20, 0)
 mesh = SubResource("MarkerLens")
 
 [node name="HydrophoneCable" type="Marker3D" parent="." groups=["watcher_interaction_anchor"]]
+metadata/fixture_id = &"hydrophone_cable"
 position = Vector3(-13.12, 1.9, 0)

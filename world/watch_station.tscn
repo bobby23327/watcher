@@ -31,15 +31,14 @@ script = ExtResource("9")
 
 [node name="Harbour" parent="." instance=ExtResource("7")]
 
-[node name="Soundscape" parent="." node_paths=PackedStringArray("buoy", "engine_house") instance=ExtResource("8")]
-buoy = NodePath("../Harbour/WarningBuoy/FloatingHull")
-engine_house = NodePath("../Harbour/DieselStation")
+[node name="Soundscape" parent="." instance=ExtResource("8")]
 
 [connection signal="weather_changed" from="." to="Weather" method="set_weather"]
 [connection signal="weather_changed" from="." to="Instruments" method="set_weather"]
 [connection signal="weather_changed" from="." to="BasaltIsland" method="set_weather"]
 [connection signal="weather_changed" from="." to="Harbour" method="set_weather"]
 [connection signal="weather_changed" from="." to="LighthouseSite/Quarters" method="set_weather"]
+[connection signal="weather_changed" from="." to="LighthouseSite/Lighthouse/Beacon" method="set_weather"]
 [connection signal="weather_changed" from="." to="Soundscape" method="set_weather"]
 [connection signal="shelter_changed" from="." to="Weather" method="set_sheltered"]
 [connection signal="shelter_changed" from="." to="Soundscape" method="set_sheltered"]

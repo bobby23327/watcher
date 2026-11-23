@@ -56,6 +56,7 @@ script = ExtResource("1")
 [node name="RivetedMast" parent="." instance=ExtResource("2")]
 
 [node name="CalibrationHead" type="Node3D" parent="." groups=["gyroscopic_sensors"]]
+metadata/fixture_id = &"gyroscope"
 position = Vector3(0, 16.10, 0)
 
 [node name="OuterAxle" type="Node3D" parent="CalibrationHead"]
@@ -82,13 +83,16 @@ scale = Vector3(0.64, 0.64, 0.64)
 [node name="Plummet" parent="CalibrationHead" instance=ExtResource("4")]
 
 [node name="WindCups" parent="." groups=["anemometers"] instance=ExtResource("5")]
+metadata/fixture_id = &"anemometer"
 unique_name_in_owner = true
 position = Vector3(2.01, 13.31, 0)
 
 [node name="AirPressureColumn" type="Marker3D" parent="." groups=["barometers"]]
+metadata/fixture_id = &"barometer"
 position = Vector3(-0.97, 10.46, -0.78)
 
 [node name="PowerDistribution" type="Marker3D" parent="." groups=["power_distribution"]]
+metadata/fixture_id = &"mast_power"
 position = Vector3(-0.03, 1.0, 1.96)
 
 [node name="PanelMarking" type="Label3D" parent="PowerDistribution"]

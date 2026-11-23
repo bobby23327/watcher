@@ -13,10 +13,11 @@ const MIN_ZOOM := 0.24
 const MAX_ZOOM := 3.5
 const ZOOM_STEP := 1.13
 const RECOVERY_DEPTH := -7.0
+const PORCH_EYE_OFFSET := Vector3(0, 1.95, 1.0)
 
 @onready var camera: Camera3D = $Lens
 @onready var walker: SurveyWalker = $Walker
-@onready var walk_start: Marker3D = $WalkStart
+var entrance: Node3D
 var mode := Mode.OBSERVE
 var stop: ObservationPoint
 var _orbit_heading := 0.0
@@ -48,7 +49,8 @@ func toggle_walk() -> void:
 		frame(stop)
 		return
 	if mode == Mode.OBSERVE and not stop.enclosed:
-		camera.look_at_from_position(walk_start.global_position, walk_start.to_global(Vector3.FORWARD), Vector3.UP)
+		var spawn_eye := entrance.to_global(PORCH_EYE_OFFSET)
+		camera.look_at_from_position(spawn_eye, spawn_eye - entrance.global_basis.z, Vector3.UP)
 	walker.place_eye(camera.global_position)
 	camera.fov = 74.0
 	_set_mode(Mode.WALK)
@@ -105,7 +107,7 @@ func _physics_process(delta: float) -> void:
 	if mode == Mode.WALK:
 		walker.step(Basis(Vector3.UP, camera.rotation.y) * Vector3(axis.x, 0, axis.y), fast, delta)
 		if walker.global_position.y < RECOVERY_DEPTH:
-			walker.place_eye(walk_start.global_position)
+			walker.place_eye(entrance.to_global(PORCH_EYE_OFFSET))
 		camera.global_position = walker.eye_position()
 	else:
 		var rise := Input.get_axis(&"survey_descend", &"survey_rise")
