@@ -2,7 +2,7 @@ import {fileURLToPath} from 'node:url';
 import {mkdirSync,writeFileSync} from 'node:fs';
 import {metal,writeGlb,writeObj,surface,face,polar,TAU,sweep,rod} from './mesh.mjs';
 import {facade,masonry,gallery,lanternStructure,markedLantern,roof,roofLining,STUDY_WINDOW,
-    SERVICE_WINDOWS,LANTERN_BAYS,BAY_ANGLE,GLASS_RADIUS} from './architecture.mjs';
+    SERVICE_WINDOWS,LANTERN_BAYS,BAY_ANGLE,GLASS_RADIUS,windowPostOptics} from './architecture.mjs';
 import {porch,porchFittingsContact,mount,optic,rotorContact,filterRack} from './fittings.mjs';
 import {windowAssembly} from './portals.mjs';
 
@@ -34,8 +34,12 @@ const room=lanternStructure();
 const glazed=facade();
 collider('GlassCollision',room.panes,room.mesh);
 const assets={Masonry:masonry(),Porch:porch(),StudyWindow:windowAssembly([STUDY_WINDOW]),ServiceWindows:windowAssembly(SERVICE_WINDOWS),Gallery:gallery(),
-    LanternFrame:markedLantern(room.mesh),CopperRoof:roof(),Clockwork:mount(),FresnelRotor:optic(),FilterRack:filterRack()};
+    CopperRoof:roof(),Clockwork:mount(),FresnelRotor:optic(),FilterRack:filterRack()};
 for (const [name,geometry] of Object.entries(assets)) writeGlb(directory+name+'.glb',{[name]:geometry},material);
+const uprights=surface();
+const windowFrame=markedLantern(lanternStructure(uprights).mesh);
+writeGlb(directory+'LanternFrame.glb',{LanternFrame:windowFrame,WindowUprights:uprights},material,
+    {WindowUprights:windowPostOptics});
 writeObj(directory+'Shaft.obj',glazed);
 writeObj(directory+'LanternGlass.obj',room.panes);
 

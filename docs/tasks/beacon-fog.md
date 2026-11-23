@@ -25,12 +25,19 @@
 
 ## 验证
 
+### 主束扫过灯室立柱
+
+灯窗有十二根立柱。点光源从单个位置投影时，一根约 15 厘米宽的柱子就能盖住远处的整个束心。现在从灯窗模型读取柱数、位置和两端半径，用立柱在圆形光束截面上遮住的面积计算主灯透光量。窗边仍可见局部柱影，离窗越远，半影越宽。室内灯继续使用立柱的实体阴影，主灯对其他实体也继续投影。外部照明只使用原有的一盏主投射灯。[模型与透光计算](../../world/lighthouse/LanternWindowTransmission.cs)
+
+RTX 4060、D3D12 Forward+，用相同角度、雾场和曝光，分别拍摄有柱影和关闭柱影的参照。在旧版最暗的柱位，距塔心 12–19 米的束心读数约为参照的 2.2%。修正后按 1° 步长走完整圈，最低为 83.4%，开窗中央为 100%。独立关闭雾光并在 24 米处放置漫反射板，对准十二根立柱时实测均为 83.4%。大挡板和断电另由原有图形回归验证。[五秒同机位动态对比](../media/lighthouse-sweep.webp) · [十二根立柱的回归测试](../../tests/BeaconWindowSweep.cs)
+
 `tests/BeaconVolume.cs` 先隔离原生体积光，在自由空气中取 60 个屏幕样本，再启用完整光束，沿光轴比较琥珀、实体遮挡和蓝紫滤镜三种状态。截图保存在 `user://beacon-volume/`。
 
 ```shell
 dotnet build watcher.csproj
 godot --headless --path . --import
 godot --path . --resolution 800x450 --disable-vsync --fixed-fps 60 --script res://tests/BeaconVolume.cs
+godot --path . --resolution 640x360 --disable-vsync --fixed-fps 60 --script res://tests/BeaconWindowSweep.cs
 ```
 
 在 Godot 4.7.2、RTX 4060、D3D12 Forward+ 上，原生雾束平均显示亮度为 0.105，平流前后平均绝对差为 0.016，挡板后为 0.003，断电后为零。完整光束的光轴采样 RGB 在琥珀档为 (0.552, 0.499, 0.400)，遮挡后为 (0.088, 0.086, 0.084)，蓝紫档为 (0.320, 0.307, 0.557)。

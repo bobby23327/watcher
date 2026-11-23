@@ -205,11 +205,18 @@ function greasePencilMarks(mesh,a) {
     }
 }
 
-export function lanternStructure() {
+const POST_FOOT_RADIUS = 0.065, POST_HEAD_RADIUS = 0.087;
+
+export const windowPostOptics = {
+    bay_count: LANTERN_BAYS, orbit_radius: GLASS_RADIUS, first_bearing: -BAY_ANGLE/2,
+    foot_radius: POST_FOOT_RADIUS, head_radius: POST_HEAD_RADIUS
+};
+
+export function lanternStructure(uprights) {
     const mesh=surface(),panes=surface(),eave=16.03,base=11.995,glassBase=12.51;
     for(let i=0;i<LANTERN_BAYS;i++) {
         const a=i*BAY_ANGLE,edge=a-BAY_ANGLE/2,foot=polar(GLASS_RADIUS,base,edge);
-        rod(mesh,'green',foot,polar(GLASS_RADIUS,eave,edge),0.065,0.087,8);
+        rod(uprights ?? mesh,'green',foot,polar(GLASS_RADIUS,eave,edge),POST_FOOT_RADIUS,POST_HEAD_RADIUS,8);
         rod(mesh,'brass',polar(GLASS_RADIUS,base,edge),polar(GLASS_RADIUS,12.71,edge),0.103,0.084,8);
         const header=polar(GLASS_RADIUS*Math.cos(BAY_ANGLE/2),14.96,a);
         box(mesh,'green',header,[1.75,0.055,0.063],axes(a));

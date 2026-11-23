@@ -15,6 +15,8 @@ uniform vec3 wind_phase;
 uniform vec3 noise_scale_per_metre;
 uniform float projector_attenuation;
 uniform float projector_range;
+// Lateral post center, half-width, distance from the lens, unblocked fraction of the circular footprint.
+uniform vec4 window_post = vec4(0.0, 0.0, 0.0, 1.0);
 uniform sampler2D scene_depth : hint_depth_texture, repeat_disable, filter_nearest;
 
 const vec3 SAMPLE_POSITIONS = vec3(0.112702, 0.5, 0.887298);
@@ -30,6 +32,7 @@ const float MATCH_PROJECTOR_DIRECTION = 0.9998;
 const float CHORD_EXTINCTION_PER_METRE = 0.038;
 varying flat vec3 exit_view;
 varying flat vec3 axis_view;
+varying flat vec3 right_view;
 varying vec3 projected_radiance;
 varying vec3 source_direction;
 varying float distance_compensation;
@@ -37,6 +40,7 @@ varying float distance_compensation;
 void vertex() {
 	exit_view = (MODELVIEW_MATRIX * vec4(0.0, 0.5 * beam_shape.z, 0.0, 1.0)).xyz;
 	axis_view = normalize((MODELVIEW_MATRIX * vec4(0.0, -1.0, 0.0, 0.0)).xyz);
+	right_view = normalize((MODELVIEW_MATRIX * vec4(1.0, 0.0, 0.0, 0.0)).xyz);
 }
 
 float opaque_distance(vec2 uv, mat4 inverse_projection, float view_cosine) {
@@ -46,6 +50,19 @@ float opaque_distance(vec2 uv, mat4 inverse_projection, float view_cosine) {
 #endif
 	vec4 p = inverse_projection * vec4(uv * 2.0 - 1.0, z, 1.0);
 	return -p.z / (max(p.w, 0.000001) * view_cosine);
+}
+
+float local_post_shadow(vec3 point, float span, float radius) {
+	float past_window = span - window_post.z;
+	if (window_post.y <= 0.0 || past_window <= 0.0) { return 1.0; }
+	float divergence = (beam_shape.y-beam_shape.x)/beam_shape.z;
+	float at_window = dot(point,right_view) * (beam_shape.x+window_post.z*divergence)/radius;
+	float penumbra = max(0.01, past_window*divergence);
+	float gap = abs(at_window-window_post.x)-window_post.y;
+	float visibility = smoothstep(-penumbra,penumbra,gap);
+	// Beyond a few penumbra widths the separate light paths converge to the aperture-averaged flux.
+	float resolved = 1.0-smoothstep(window_post.y,4.0*window_post.y,penumbra);
+	return mix(1.0, visibility/max(window_post.w,0.001),resolved);
 }
 
 vec3 scattering(vec3 point, vec3 world) {
@@ -64,7 +81,7 @@ vec3 scattering(vec3 point, vec3 world) {
 	float weather = mix(mix(0.73,1.25,marine_air.x),0.43,marine_air.y);
 	vec3 color = mix(skirt_color.rgb,beam_color.rgb,0.42+0.52*core);
 	float outside = smoothstep(GLAZING_TRANSITION_M.x,GLAZING_TRANSITION_M.y,span);
-	return color * ((0.26+0.74*core)*rim*air*dilution*weather*outside);
+	return color * ((0.26+0.74*core)*rim*air*dilution*weather*outside)*local_post_shadow(point,span,radius);
 }
 
 float outside_native_fog(float camera_depth, float run) {
@@ -112,7 +129,7 @@ void fragment() {
 	source_direction = normalize(exit_view-middle);
 	distance_compensation = pow(max(length(exit_view-middle),1.0),projector_attenuation);
 	LIGHT_VERTEX = middle;
-	EMISSION = radiance*far_mix;
+	EMISSION = radiance*(far_mix*window_post.w);
 	ALBEDO = vec3(1.0);
 	ALPHA = 1.0;
 }

@@ -78,6 +78,7 @@ public partial class LighthouseBeacon : Node3D
     private ShaderMaterial _apertureMaterial;
     private MarineFog _marineFog;
     private ShaderMaterial _beamMaterial;
+    private LanternWindowTransmission _window;
     private SpotLight3D _projector;
     private SpotLight3D _lensExit;
     private SpotLight3D _lowerSpill;
@@ -136,6 +137,9 @@ public partial class LighthouseBeacon : Node3D
         _beamMaterial.SetShaderParameter("projector_attenuation", _projector.SpotAttenuation);
         _beamMaterial.SetShaderParameter("projector_range", _projector.SpotRange);
         _marineFog.BindBeam(_beamMaterial);
+        _window = new LanternWindowTransmission(GetNode<MeshInstance3D>("../LanternRoom/WindowUprights"),
+            _projector, _beamMaterial, hull);
+        _window.Update();
     }
 
     public Error SetWeather(int mode)
@@ -184,6 +188,7 @@ public partial class LighthouseBeacon : Node3D
         if (Powered)
         {
             RotateY(Mathf.Tau * RotationsPerMinute * delta / 60.0f);
+            _window.Update();
         }
     }
 
