@@ -1,0 +1,50 @@
+[gd_scene format=3]
+
+[ext_resource type="PackedScene" path="res://world/quarters/models/OpenLanternHatch.glb" id="m1"]
+[ext_resource type="PackedScene" path="res://world/quarters/models/GalleryConsole.glb" id="m2"]
+[ext_resource type="PackedScene" path="res://world/quarters/models/Bathometer.glb" id="m3"]
+[ext_resource type="PackedScene" path="res://world/quarters/models/BeamClutchWheel.glb" id="m4"]
+[ext_resource type="PackedScene" path="res://world/quarters/models/HydrophoneHeadphones.glb" id="m5"]
+[ext_resource type="PackedScene" path="res://world/quarters/models/TransitTelescope.glb" id="m6"]
+
+[node name="LanternControls" type="Node3D"]
+
+[node name="OpenLandingHatch" parent="." instance=ExtResource("m1")]
+position = Vector3(3.065, 0, 0.12)
+rotation = Vector3(0, -0.052360, 0)
+
+[node name="ArcConsole" parent="." instance=ExtResource("m2")]
+
+[node name="Bathometer" parent="." instance=ExtResource("m3")]
+position = Vector3(-2.78, 0.976, -0.22)
+rotation = Vector3(0, 1.466077, 0)
+metadata/fixture_id = &"instrument_dials"
+
+[node name="ClutchWheel" parent="." instance=ExtResource("m4")]
+position = Vector3(-2.59, 0.978, 0.96)
+rotation = Vector3(0, 2.042035, 0)
+metadata/fixture_id = &"beam_clutch"
+
+[node name="HydrophoneHeadphones" parent="." instance=ExtResource("m5")]
+position = Vector3(-2.34, 1.08, -1.2)
+rotation = Vector3(0, 1.134464, 0)
+metadata/fixture_id = &"hydrophone_headset"
+
+[node name="TransitTelescope" parent="." instance=ExtResource("m6")]
+position = Vector3(0.0, 0, -1.85)
+rotation = Vector3(0, -0.296706, 0)
+metadata/fixture_id = &"telescope"
+
+[node name="ReflectedGlassLight" type="OmniLight3D" parent="."]
+position = Vector3(-1.26, 2.42, 0.36)
+light_color = Color(0.81, 0.88, 1.0, 1)
+light_energy = 0.54
+omni_range = 3.1
+shadow_enabled = false
+omni_attenuation = 1.25
+
+[node name="GuideEye" type="Marker3D" parent="."]
+position = Vector3(-1.54, 1.64, 2.68)
+
+[node name="GuideTarget" type="Marker3D" parent="."]
+position = Vector3(-0.08, 1.75, -0.12)
