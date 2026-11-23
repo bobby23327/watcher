@@ -8,7 +8,7 @@ public partial class WaveParticlesField : RefCounted
     public const float CellMeters = 2.0f;
     public const float HalfDomainM = GridSize * CellMeters * 0.5f;
     public const float EdgeFadeM = 16.0f;
-    public const float WetEdgeM = 2.5f;
+    public const float FullPacketDepthM = 2.5f;
     public const int ProfileIntervals = 48;
     public const float ProfileHalfIntervals = ProfileIntervals * 0.5f;
     public const int ProfilePadding = 1;
@@ -26,13 +26,17 @@ public partial class WaveParticlesField : RefCounted
         _staging = new float[_previous.Length];
         _wetMask = new float[_previous.Length];
         _profile = new float[ProfileIntervals + 1 + 2 * ProfilePadding];
+    }
+
+    public void SurveyWetCells(CoastalBathymetry bed)
+    {
         for (int row = 0; row < GridSize; row++)
         {
             for (int column = 0; column < GridSize; column++)
             {
                 var p = (new Vector2(column, row) + new Vector2(0.5f, 0.5f)) * CellMeters - Vector2.One * HalfDomainM;
                 var edge = HalfDomainM - Mathf.Max(Mathf.Abs(p.X), Mathf.Abs(p.Y));
-                var wet = Mathf.SmoothStep(-0.6f, WetEdgeM, WaveParticlesCoast.DistanceM(p));
+                var wet = Mathf.SmoothStep(0.0f, FullPacketDepthM, bed.Sample(p).X);
                 _wetMask[row * GridSize + column] = wet * Mathf.SmoothStep(CellMeters, EdgeFadeM, edge);
             }
         }
@@ -67,7 +71,7 @@ public partial class WaveParticlesField : RefCounted
 
     private void ReconstructProfile(WaveParticlesRay ray)
     {
-        var waveNumbers = WaveParticlesRay.SpectralKRatios * ray.WaveNumber;
+        var waveNumbers = ray.WaveNumbers;
         var footprint = waveNumbers * (0.5f * CellMeters);
         var weights = WaveParticlesRay.SpectralWeights * CellAverage(footprint * ray.Heading.X) * CellAverage(footprint * ray.Heading.Y);
         var phaseStep = waveNumbers * (ray.AlongRadius / ProfileHalfIntervals);

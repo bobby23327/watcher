@@ -19,7 +19,8 @@ public partial class WaveParticles : Node
             _strength = value;
         }
     }
-    private WaveParticlesSolver _solver = new WaveParticlesSolver();
+    public CoastalBathymetry Bed => _solver.Bed ?? throw new InvalidOperationException("Set up coastal particles before reading bathymetry.");
+    private readonly WaveParticlesSolver _solver = new();
     private long _task = NoTask;
     private bool _discardPending = false;
     private WaveParticlesSolver.Population _nextPopulation = WaveParticlesSolver.Population.Continue;
@@ -136,6 +137,8 @@ public partial class WaveParticles : Node
 
     public void BindTo(ShaderMaterial material)
     {
+        if (material.GetShaderParameter("coastal_bed").AsGodotObject() != _solver.Bed.Texture)
+            material.SetShaderParameter("coastal_bed", _solver.Bed.Texture);
         material.SetShaderParameter("particle_wave_field", _solver.Field.Texture);
         material.SetShaderParameter("particle_wave_times", _times);
         material.SetShaderParameter("particle_wave_gain", _gain);

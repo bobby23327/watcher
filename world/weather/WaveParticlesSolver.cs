@@ -14,6 +14,7 @@ public partial class WaveParticlesSolver : RefCounted
     public const int FairCount = 48;
     public const int StormCount = 72;
     public const float StepSeconds = 1.0f / 12.0f;
+    public CoastalBathymetry Bed { get; private set; }
     public WaveParticlesField Field = new WaveParticlesField();
     private Godot.Collections.Array<WaveParticlesRay> _rays = new();
     private RandomNumberGenerator _rng = new RandomNumberGenerator();
@@ -23,6 +24,8 @@ public partial class WaveParticlesSolver : RefCounted
     {
         if (!(windDirection.IsFinite() && windDirection.LengthSquared() > 0.0f))
             throw new InvalidOperationException("Wave particles require a wind direction.");
+        Bed = new CoastalBathymetry();
+        Field.SurveyWetCells(Bed);
         _rng.Seed = (ulong)FieldSeed;
         _wind = windDirection.Normalized();
         _rays.Clear();
@@ -31,7 +34,7 @@ public partial class WaveParticlesSolver : RefCounted
             var ray = new WaveParticlesRay();
             if (slot < FairCount)
             {
-                ray.Spawn(_wind, 0.0f, _rng, WaveParticlesRay.Birth.EstablishedSea);
+                ray.Spawn(_wind, 0.0f, _rng, WaveParticlesRay.Birth.EstablishedSea, Bed);
             }
             _rays.Add(ray);
         }
@@ -56,9 +59,9 @@ public partial class WaveParticlesSolver : RefCounted
             {
                 if (slot >= target)
                     continue;
-                ray.Spawn(_wind, weather.X, _rng, WaveParticlesRay.Birth.NewWindWave);
+                ray.Spawn(_wind, weather.X, _rng, WaveParticlesRay.Birth.NewWindWave, Bed);
             }
-            ray.Advance(StepSeconds);
+            ray.Advance(StepSeconds, Bed);
         }
         Field.Rasterize(_rays);
     }
