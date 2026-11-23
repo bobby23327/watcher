@@ -2,17 +2,52 @@
 
 [ext_resource type="Texture2D" path="res://world/weather/marine_noise.tres" id="1"]
 [ext_resource type="Shader" path="res://world/weather/sky.gdshader" id="3"]
+[ext_resource type="Script" path="res://world/weather/MaritimeLight.cs" id="4"]
+
+[sub_resource type="FastNoiseLite" id="BillowNoise"]
+noise_type = 2
+seed = 47
+frequency = 0.065
+fractal_octaves = 4
+fractal_gain = 0.42
+cellular_distance_function = 0
+cellular_return_type = 1
+domain_warp_enabled = true
+domain_warp_amplitude = 5.0
+domain_warp_frequency = 0.063
+
+[sub_resource type="NoiseTexture3D" id="CloudVolume"]
+width = 96
+height = 96
+depth = 96
+seamless = true
+invert = true
+noise = SubResource("BillowNoise")
 
 [sub_resource type="ShaderMaterial" id="CloudDeck"]
 resource_local_to_scene = true
 shader = ExtResource("3")
 shader_parameter/vapor = ExtResource("1")
+shader_parameter/billows = SubResource("CloudVolume")
 
 [sub_resource type="Sky" id="MaritimeSky"]
 resource_local_to_scene = true
 sky_material = SubResource("CloudDeck")
 radiance_size = 2
 process_mode = 2
+
+[sub_resource type="Gradient" id="PigmentCurves"]
+offsets = PackedFloat32Array(0, 0.07, 0.12, 0.46, 0.80, 1)
+colors = PackedColorArray(0.003,0.008,0.015,1, 0.083,0.092,0.103,1, 0.128,0.137,0.151,1, 0.46,0.46,0.463,1, 0.812,0.805,0.791,1, 1,0.997,0.986,1)
+
+[sub_resource type="GradientTexture1D" id="PigmentLUT"]
+gradient = SubResource("PigmentCurves")
+
+[sub_resource type="CameraAttributesPractical" id="DistantHaze"]
+dof_blur_far_enabled = true
+dof_blur_far_distance = 65.0
+dof_blur_far_transition = 180.0
+dof_blur_amount = 0.028
 
 [sub_resource type="Environment" id="MaritimeAir"]
 resource_local_to_scene = true
@@ -23,7 +58,9 @@ ambient_light_color = Color(0.49,0.63,0.80,1)
 ambient_light_sky_contribution = 0.18
 ambient_light_energy = 0.93
 reflected_light_source = 2
-tonemap_mode = 2
+tonemap_mode = 3
+adjustment_enabled = true
+adjustment_color_correction = SubResource("PigmentLUT")
 ssao_enabled = true
 ssao_radius = 0.78
 ssao_intensity = 1.15
@@ -35,16 +72,29 @@ fog_light_energy = 0.96
 fog_density = 0.0018
 fog_sky_affect = 0.09
 glow_enabled = true
-glow_intensity = 0.7
+glow_intensity = 0.49
 glow_strength = 0.85
 glow_hdr_threshold = 1.35
 
 [node name="MaritimeAir" type="WorldEnvironment"]
+camera_attributes = SubResource("DistantHaze")
 environment = SubResource("MaritimeAir")
+script = ExtResource("4")
 
-[node name="EveningSun" type="DirectionalLight3D" parent="."]
+[node name="Sun" type="DirectionalLight3D" parent="."]
 rotation = Vector3(-0.37,-1.98,0)
 light_color = Color(1.0,0.77,0.58,1)
 light_energy = 1.27
 shadow_enabled = true
 directional_shadow_max_distance = 170.0
+
+[node name="Moon" type="DirectionalLight3D" parent="."]
+light_color = Color(0.63,0.72,0.84,1)
+light_energy = 0.0
+shadow_enabled = true
+directional_shadow_max_distance = 100.0
+
+[node name="SheetLightning" type="DirectionalLight3D" parent="."]
+rotation = Vector3(-0.58,2.32,0.0)
+light_color = Color(0.72,0.86,1.0,1)
+light_energy = 0.0

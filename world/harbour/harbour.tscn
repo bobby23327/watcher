@@ -1,6 +1,6 @@
 [gd_scene format=3]
 
-[ext_resource type="Script" path="res://world/harbour/harbour.gd" id="1"]
+[ext_resource type="Script" path="res://world/harbour/Harbour.cs" id="1"]
 [ext_resource type="PackedScene" path="res://world/harbour/hydrophone_bridge.tscn" id="2"]
 [ext_resource type="PackedScene" path="res://world/harbour/warning_buoy.tscn" id="3"]
 [ext_resource type="PackedScene" path="res://world/harbour/diesel_station.tscn" id="4"]

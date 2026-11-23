@@ -1,0 +1,13 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://world/island/rope_bridge/CoastalRopeBridge.cs" id="1"]
+
+[node name="CoastalRopeBridge" type="Node3D" groups=["suspension_bridge", "footstep_wood"]]
+script = ExtResource("1")
+metadata/fixture_id = &"coastal_rope_bridge"
+
+[node name="MainLanding" type="Marker3D" parent="."]
+position = Vector3(-20, 15, 12)
+
+[node name="OuterLanding" type="Marker3D" parent="."]
+position = Vector3(-36, 15, 29)

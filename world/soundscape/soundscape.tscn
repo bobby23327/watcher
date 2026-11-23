@@ -1,6 +1,6 @@
 [gd_scene load_steps=6 format=3]
 
-[ext_resource type="Script" path="res://world/soundscape/soundscape.gd" id="1"]
+[ext_resource type="Script" path="res://world/soundscape/Soundscape.cs" id="1"]
 [ext_resource type="AudioStream" path="res://world/soundscape/surf.wav" id="2"]
 [ext_resource type="AudioStream" path="res://world/soundscape/wind.wav" id="3"]
 [ext_resource type="AudioStream" path="res://world/soundscape/bell.wav" id="4"]

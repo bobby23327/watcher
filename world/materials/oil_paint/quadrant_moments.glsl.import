@@ -1,0 +1,14 @@
+[remap]
+
+importer="glsl"
+type="RDShaderFile"
+uid="uid://d23846qjiuddj"
+path="res://.godot/imported/quadrant_moments.glsl-7b029281645f80f4e97818005d15f9c0.res"
+
+[deps]
+
+source_file="res://world/materials/oil_paint/quadrant_moments.glsl"
+dest_files=["res://.godot/imported/quadrant_moments.glsl-7b029281645f80f4e97818005d15f9c0.res"]
+
+[params]
+

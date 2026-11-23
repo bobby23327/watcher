@@ -1,6 +1,6 @@
-[gd_scene load_steps=10 format=3]
+[gd_scene format=3]
 
-[ext_resource type="Script" path="res://world/watch_station.gd" id="1"]
+[ext_resource type="Script" path="res://world/WatchStation.cs" id="1"]
 [ext_resource type="PackedScene" path="res://world/weather/weather.tscn" id="2"]
 [ext_resource type="PackedScene" path="res://world/island/island.tscn" id="3"]
 [ext_resource type="PackedScene" path="res://world/lighthouse/lighthouse.tscn" id="4"]
@@ -8,7 +8,10 @@
 [ext_resource type="PackedScene" path="res://world/instruments/instruments.tscn" id="6"]
 [ext_resource type="PackedScene" path="res://world/harbour/harbour.tscn" id="7"]
 [ext_resource type="PackedScene" path="res://world/soundscape/soundscape.tscn" id="8"]
-[ext_resource type="Script" path="res://world/tower_shelter.gd" id="9"]
+[ext_resource type="Script" path="res://world/TowerShelter.cs" id="9"]
+[ext_resource type="PackedScene" path="res://world/weather/submersion/submersion.tscn" id="submersion"]
+
+[ext_resource type="Script" path="res://world/coastal_detail/CoastalDetails.cs" id="details"]
 
 [node name="WatchStation" type="Node3D"]
 script = ExtResource("1")
@@ -33,12 +36,18 @@ script = ExtResource("9")
 
 [node name="Soundscape" parent="." instance=ExtResource("8")]
 
-[connection signal="weather_changed" from="." to="Weather" method="set_weather"]
-[connection signal="weather_changed" from="." to="Instruments" method="set_weather"]
-[connection signal="weather_changed" from="." to="BasaltIsland" method="set_weather"]
-[connection signal="weather_changed" from="." to="Harbour" method="set_weather"]
-[connection signal="weather_changed" from="." to="LighthouseSite/Quarters" method="set_weather"]
-[connection signal="weather_changed" from="." to="LighthouseSite/Lighthouse/Beacon" method="set_weather"]
-[connection signal="weather_changed" from="." to="Soundscape" method="set_weather"]
-[connection signal="shelter_changed" from="." to="Weather" method="set_sheltered"]
-[connection signal="shelter_changed" from="." to="Soundscape" method="set_sheltered"]
+[node name="Submersion" parent="." instance=ExtResource("submersion")]
+
+[node name="CoastalDetails" type="Node3D" parent="."]
+script = ExtResource("details")
+
+[connection signal="WeatherChanged" from="." to="CoastalDetails" method="SetWeather"]
+[connection signal="WeatherChanged" from="." to="Weather" method="SetWeather"]
+[connection signal="WeatherChanged" from="." to="Instruments" method="SetWeather"]
+[connection signal="WeatherChanged" from="." to="BasaltIsland" method="SetWeather"]
+[connection signal="WeatherChanged" from="." to="Harbour" method="SetWeather"]
+[connection signal="WeatherChanged" from="." to="LighthouseSite/Quarters" method="SetWeather"]
+[connection signal="WeatherChanged" from="." to="LighthouseSite/Lighthouse/Beacon" method="SetWeather"]
+[connection signal="WeatherChanged" from="." to="Soundscape" method="SetWeather"]
+[connection signal="ShelterChanged" from="." to="Weather" method="SetSheltered"]
+[connection signal="ShelterChanged" from="." to="Soundscape" method="SetSheltered"]

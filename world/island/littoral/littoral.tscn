@@ -1,0 +1,46 @@
+[gd_scene format=3]
+
+[ext_resource type="ArrayMesh" path="res://world/island/littoral/baked/shelf.res" id="1"]
+[ext_resource type="Material" path="res://world/island/littoral/sediment.tres" id="2"]
+[ext_resource type="Shape3D" path="res://world/island/littoral/baked/shelf_collision.res" id="3"]
+[ext_resource type="ArrayMesh" path="res://world/island/littoral/baked/outcrops.res" id="4"]
+[ext_resource type="Shape3D" path="res://world/island/littoral/baked/outcrop_collision.res" id="5"]
+[ext_resource type="ArrayMesh" path="res://world/island/littoral/baked/strandline.res" id="6"]
+[ext_resource type="ArrayMesh" path="res://world/island/littoral/baked/kelp.res" id="7"]
+[ext_resource type="Shader" path="res://world/island/littoral/debris.gdshader" id="8"]
+
+[sub_resource type="ShaderMaterial" id="WeatheredDebris"]
+shader = ExtResource("8")
+
+[sub_resource type="ShaderMaterial" id="BrownAlgae"]
+shader = ExtResource("8")
+shader_parameter/submerged_foliage = true
+
+[node name="Littoral" type="Node3D"]
+
+[node name="ContinentalShelf" type="MeshInstance3D" parent="."]
+mesh = ExtResource("1")
+material_override = ExtResource("2")
+
+[node name="WalkableBed" type="StaticBody3D" parent="ContinentalShelf" groups=["footstep_sand"]]
+
+[node name="Bathymetry" type="CollisionShape3D" parent="ContinentalShelf/WalkableBed"]
+shape = ExtResource("3")
+
+[node name="BasaltTalus" type="MeshInstance3D" parent="."]
+mesh = ExtResource("4")
+material_override = SubResource("WeatheredDebris")
+
+[node name="BoulderBody" type="StaticBody3D" parent="BasaltTalus"]
+
+[node name="RockFaces" type="CollisionShape3D" parent="BasaltTalus/BoulderBody"]
+shape = ExtResource("5")
+
+[node name="ShingleAndWrack" type="MeshInstance3D" parent="."]
+mesh = ExtResource("6")
+material_override = SubResource("WeatheredDebris")
+
+[node name="KelpBeds" type="MeshInstance3D" parent="."]
+cast_shadow = 0
+mesh = ExtResource("7")
+material_override = SubResource("BrownAlgae")

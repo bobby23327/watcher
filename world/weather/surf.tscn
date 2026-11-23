@@ -1,6 +1,6 @@
 [gd_scene format=3]
 
-[ext_resource type="Script" path="res://world/weather/surf.gd" id="1"]
+[ext_resource type="Script" path="res://world/weather/Surf.cs" id="1"]
 [ext_resource type="Shader" path="res://world/weather/surf.gdshader" id="2"]
 
 [ext_resource type="Texture2D" path="res://world/weather/marine_noise.tres" id="3"]
@@ -14,5 +14,5 @@ shader_parameter/spray_noise = ExtResource("3")
 material_override = SubResource("Spray")
 layers = 524288
 cast_shadow = 0
-custom_aabb = AABB(-43,-6,-38,86,27,76)
+custom_aabb = AABB(-73,-12,-43,122,41,109)
 script = ExtResource("1")

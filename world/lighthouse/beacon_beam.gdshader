@@ -1,34 +1,48 @@
 shader_type spatial;
 render_mode unshaded, blend_add, depth_draw_never, cull_back, shadows_disabled, fog_disabled;
-uniform vec4 beam_color : source_color = vec4(1.0,0.79,0.43,1.0);
+
+uniform vec4 beam_color : source_color = vec4(1.0,0.94,0.76,1.0);
+uniform vec4 skirt_color : source_color = vec4(0.95,0.60,0.19,1.0);
 uniform vec2 marine_air = vec2(0.0);
-varying float distance_along_beam;
-varying vec3 axis_in_view;
-varying vec3 radial_in_view;
-varying vec3 marine_position;
+uniform float daylight = 0.0;
+uniform sampler2D marine_noise : repeat_enable, filter_linear_mipmap;
+uniform sampler2D scene_depth : hint_depth_texture, repeat_disable, filter_nearest;
+instance uniform float inner_lens = 0.0;
+varying float run;
+varying vec3 axis_view;
+varying vec3 radial_view;
+varying vec3 world_point;
 
 void vertex() {
-    distance_along_beam = -VERTEX.z;
-    axis_in_view = normalize((MODELVIEW_MATRIX*vec4(0.0,0.0,-1.0,0.0)).xyz);
-    radial_in_view = (MODELVIEW_MATRIX*vec4(normalize(VERTEX.xy),0.0,0.0)).xyz;
-    marine_position = (MODEL_MATRIX*vec4(VERTEX,1.0)).xyz;
+	run = -VERTEX.z;
+	axis_view = normalize((MODELVIEW_MATRIX * vec4(0.0,0.0,-1.0,0.0)).xyz);
+	radial_view = normalize((MODELVIEW_MATRIX * vec4(normalize(VERTEX.xy),0.0,0.0)).xyz);
+	world_point = (MODEL_MATRIX * vec4(VERTEX,1.0)).xyz;
+}
+
+float suspended_mist(vec3 p, float wind_time) {
+	vec2 drift = vec2(-0.011,0.004) * wind_time;
+	vec2 slice = vec2(p.x*0.64+p.z*0.53, p.y*1.4+p.z*0.12);
+	float bank = texture(marine_noise, slice*0.023+drift).r;
+	float rain = texture(marine_noise, (slice+vec2(p.y*0.85,0.0))*vec2(0.23,0.028)+drift*2.3).r;
+	float ribbons = smoothstep(0.28,0.68,bank*0.72 + rain*0.28);
+	return mix(0.18,1.30,ribbons) * (1.0+marine_air.x*0.21);
+}
+
+float depth_fade(vec2 uv, mat4 inverse_projection, float surface_z) {
+	float depth = texture(scene_depth,uv).r;
+	vec4 back = inverse_projection * vec4(uv*2.0-1.0,depth,1.0);
+	return smoothstep(0.0, 1.6, surface_z-back.z/back.w);
 }
 
 void fragment() {
-    float squall = marine_air.x;
-    float calm = marine_air.y;
-    float run = distance_along_beam;
-    vec3 sight = normalize(VIEW);
-    float transverse = max(0.16,length(cross(sight,normalize(axis_in_view))));
-    float chord = clamp(abs(dot(normalize(radial_in_view),sight))/transverse,0.0,1.0);
-    float edge = 0.68*pow(chord,4.8)+0.32*pow(chord,1.6);
-    float reach = mix(185.0,137.0,squall)+calm*45.0;
-    float falloff = exp(-run/reach) / (1.0+run*0.017);
-    float eddies = sin(dot(marine_position,vec3(0.17,0.37,0.08))-TIME*0.9);
-    eddies += 0.48*sin(dot(marine_position,vec3(-0.24,0.61,0.13))+TIME*0.74+1.1);
-    float veil = 1.0+squall*0.17*eddies;
-    float strength = 0.12+0.63*squall+0.20*calm;
-    vec3 tint = pow(beam_color.rgb,vec3(1.15+0.86*squall));
-    ALBEDO = tint*strength;
-    ALPHA = edge*falloff*veil*smoothstep(0.72,2.3,run);
+	float facing = max(0.12,length(cross(VIEW,normalize(axis_view))));
+	float chord = clamp(abs(dot(normalize(radial_view),VIEW))/facing,0.0,1.0);
+	float fringe = pow(chord,mix(2.4,3.8,inner_lens));
+	float air = suspended_mist(world_point,TIME);
+	float reach = mix(178.0,120.0,marine_air.x) + marine_air.y*30.0;
+	float fade = exp(-run/reach)/(1.0+run*0.012);
+	float strength = mix(0.74,0.095,daylight) * (1.0+marine_air.x*0.36);
+	ALBEDO = mix(skirt_color.rgb,beam_color.rgb,inner_lens*0.88+0.12*chord);
+	ALPHA = fringe*fade*air*strength*smoothstep(0.72,2.2,run)*depth_fade(SCREEN_UV,INV_PROJECTION_MATRIX,VERTEX.z);
 }

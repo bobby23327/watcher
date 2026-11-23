@@ -1,17 +1,17 @@
 [gd_scene format=3]
 
 [ext_resource type="PackedScene" path="res://world/harbour/models/warning_buoy.gltf" id="1"]
-[ext_resource type="Script" path="res://world/harbour/buoy.gd" id="2"]
+[ext_resource type="Script" path="res://world/harbour/Buoy.cs" id="2"]
 [ext_resource type="Shader" path="res://world/harbour/halo.gdshader" id="3"]
 
 [sub_resource type="StandardMaterial3D" id="SignalGlass"]
-albedo_color = Color(0.88, 0.05, 0.03, 1)
+resource_local_to_scene = true
+albedo_color = Color(0.39, 0.038, 0.024, 1)
 emission_enabled = true
 emission = Color(1, 0.028, 0.014, 1)
 emission_energy_multiplier = 3.4
 
 [sub_resource type="CylinderMesh" id="FresnelLens"]
-material = SubResource("SignalGlass")
 top_radius = 0.16
 bottom_radius = 0.19
 height = 0.33
@@ -26,10 +26,60 @@ shader_parameter/halo_color = Color(1, 0.085, 0.02, 0.77)
 material = SubResource("Glow")
 size = Vector2(3.7, 3.7)
 
+[sub_resource type="ConvexPolygonShape3D" id="HullPlating"]
+points = PackedVector3Array(0.42, -1.05, 0, 0.388, -1.05, 0.1607, 0.297, -1.05, 0.297, 0.1607, -1.05, 0.388, 0, -1.05, 0.42, -0.1607, -1.05, 0.388, -0.297, -1.05, 0.297, -0.388, -1.05, 0.1607, -0.42, -1.05, 0, -0.388, -1.05, -0.1607, -0.297, -1.05, -0.297, -0.1607, -1.05, -0.388, 0, -1.05, -0.42, 0.1607, -1.05, -0.388, 0.297, -1.05, -0.297, 0.388, -1.05, -0.1607, 1.02, -0.08, 0, 0.9424, -0.08, 0.3903, 0.7212, -0.08, 0.7212, 0.3903, -0.08, 0.9424, 0, -0.08, 1.02, -0.3903, -0.08, 0.9424, -0.7212, -0.08, 0.7212, -0.9424, -0.08, 0.3903, -1.02, -0.08, 0, -0.9424, -0.08, -0.3903, -0.7212, -0.08, -0.7212, -0.3903, -0.08, -0.9424, 0, -0.08, -1.02, 0.3903, -0.08, -0.9424, 0.7212, -0.08, -0.7212, 0.9424, -0.08, -0.3903, 1.043, 0.28, 0, 0.9636, 0.28, 0.3991, 0.7375, 0.28, 0.7375, 0.3991, 0.28, 0.9636, 0, 0.28, 1.043, -0.3991, 0.28, 0.9636, -0.7375, 0.28, 0.7375, -0.9636, 0.28, 0.3991, -1.043, 0.28, 0, -0.9636, 0.28, -0.3991, -0.7375, 0.28, -0.7375, -0.3991, 0.28, -0.9636, 0, 0.28, -1.043, 0.3991, 0.28, -0.9636, 0.7375, 0.28, -0.7375, 0.9636, 0.28, -0.3991, 0.99, 0.38, 0, 0.9146, 0.38, 0.3789, 0.7, 0.38, 0.7, 0.3789, 0.38, 0.9146, 0, 0.38, 0.99, -0.3789, 0.38, 0.9146, -0.7, 0.38, 0.7, -0.9146, 0.38, 0.3789, -0.99, 0.38, 0, -0.9146, 0.38, -0.3789, -0.7, 0.38, -0.7, -0.3789, 0.38, -0.9146, 0, 0.38, -0.99, 0.3789, 0.38, -0.9146, 0.7, 0.38, -0.7, 0.9146, 0.38, -0.3789, 0.63, 0.65, 0, 0.582, 0.65, 0.2411, 0.4455, 0.65, 0.4455, 0.2411, 0.65, 0.582, 0, 0.65, 0.63, -0.2411, 0.65, 0.582, -0.4455, 0.65, 0.4455, -0.582, 0.65, 0.2411, -0.63, 0.65, 0, -0.582, 0.65, -0.2411, -0.4455, 0.65, -0.4455, -0.2411, 0.65, -0.582, 0, 0.65, -0.63, 0.2411, 0.65, -0.582, 0.4455, 0.65, -0.4455, 0.582, 0.65, -0.2411)
+
+[sub_resource type="CylinderShape3D" id="TowerLeg"]
+radius = 0.065
+height = 2.119104
+
+[sub_resource type="CylinderShape3D" id="Bell"]
+radius = 0.25
+height = 0.18
+
+[sub_resource type="CylinderShape3D" id="LightHousing"]
+radius = 0.27
+height = 0.22
+
+[sub_resource type="CylinderShape3D" id="BeaconGlass"]
+radius = 0.175
+height = 0.33
+
 [node name="WarningBuoy" type="Node3D"]
 script = ExtResource("2")
 
-[node name="FloatingHull" type="Node3D" parent="."]
+[node name="FloatingHull" type="AnimatableBody3D" parent="."]
+sync_to_physics = false
+
+[node name="DisplacementHull" type="CollisionShape3D" parent="FloatingHull"]
+shape = SubResource("HullPlating")
+
+[node name="TowerLeg0" type="CollisionShape3D" parent="FloatingHull"]
+position = Vector3(0.445, 1.655, 0)
+quaternion = Quaternion(0, 0, 0.082867, 0.996561)
+shape = SubResource("TowerLeg")
+
+[node name="TowerLeg1" type="CollisionShape3D" parent="FloatingHull"]
+position = Vector3(-0.2225, 1.655, 0.385381)
+quaternion = Quaternion(-0.071765, 0, -0.041434, 0.996561)
+shape = SubResource("TowerLeg")
+
+[node name="TowerLeg2" type="CollisionShape3D" parent="FloatingHull"]
+position = Vector3(-0.2225, 1.655, -0.385381)
+quaternion = Quaternion(0.071765, 0, -0.041434, 0.996561)
+shape = SubResource("TowerLeg")
+
+[node name="BellBody" type="CollisionShape3D" parent="FloatingHull"]
+position = Vector3(0, 1.61, 0)
+shape = SubResource("Bell")
+
+[node name="BeaconHousing" type="CollisionShape3D" parent="FloatingHull"]
+position = Vector3(0, 2.79, 0)
+shape = SubResource("LightHousing")
+
+[node name="GlassSleeve" type="CollisionShape3D" parent="FloatingHull"]
+position = Vector3(0, 3.04, 0)
+shape = SubResource("BeaconGlass")
 
 [node name="Hull" parent="FloatingHull" instance=ExtResource("1")]
 
@@ -37,6 +87,7 @@ script = ExtResource("2")
 position = Vector3(0, 3.04, 0)
 
 [node name="FresnelLens" type="MeshInstance3D" parent="FloatingHull/FlashingBeacon"]
+material_override = SubResource("SignalGlass")
 mesh = SubResource("FresnelLens")
 
 [node name="SeaMistHalo" type="MeshInstance3D" parent="FloatingHull/FlashingBeacon"]

@@ -10,6 +10,47 @@
 [ext_resource type="PackedScene" path="res://world/quarters/models/SpareCableDrum.glb" id="m8"]
 [ext_resource type="PackedScene" path="res://world/quarters/models/SignalLocker.glb" id="m9"]
 
+[sub_resource type="BoxShape3D" id="Backboard"]
+size = Vector3(2.62, 2.2, 0.084)
+
+[sub_resource type="BoxShape3D" id="SwitchCase"]
+size = Vector3(0.64, 1.29, 0.277)
+
+[sub_resource type="CylinderShape3D" id="IsolatorGrip"]
+radius = 0.043
+height = 0.376
+
+[sub_resource type="BoxShape3D" id="FuseCase"]
+size = Vector3(0.7, 1, 0.231)
+
+[sub_resource type="CylinderShape3D" id="VoiceTube"]
+radius = 0.029
+height = 1.76
+
+[sub_resource type="CylinderShape3D" id="VoiceMouth"]
+radius = 0.07
+height = 0.1290349
+
+[sub_resource type="BoxShape3D" id="RackRail"]
+size = Vector3(0.98, 0.12, 0.074)
+
+[sub_resource type="BoxShape3D" id="FoldedCoat"]
+size = Vector3(0.425, 0.96, 0.184)
+
+[sub_resource type="BoxShape3D" id="RubberBoot"]
+size = Vector3(0.148, 0.258, 0.234)
+
+[sub_resource type="CylinderShape3D" id="ReelFlange"]
+radius = 0.37
+height = 0.048
+
+[sub_resource type="CylinderShape3D" id="CableCore"]
+radius = 0.321
+height = 0.492
+
+[sub_resource type="BoxShape3D" id="SignalCrates"]
+size = Vector3(0.897, 0.729, 0.502)
+
 [node name="ServiceRoom" type="Node3D"]
 
 [node name="MasonryLining" parent="." instance=ExtResource("m1")]
@@ -18,30 +59,30 @@
 position = Vector3(0, 0.13, -2.87)
 
 [node name="EmergencyCutoff" parent="." instance=ExtResource("m3")]
-position = Vector3(-0.27, 0.56, -2.66)
+position = Vector3(-0.27, 0.56, -2.685)
 metadata/fixture_id = &"emergency_cutoff"
 
 [node name="CeramicFusePanel" parent="." instance=ExtResource("m4")]
-position = Vector3(0.55, 0.74, -2.69)
+position = Vector3(0.55, 0.74, -2.728)
 metadata/fixture_id = &"fuses"
 
 [node name="SpeakingTube" parent="." instance=ExtResource("m5")]
-position = Vector3(-0.98, 0.0, -2.73)
+position = Vector3(-0.98, 0.0, -2.794)
 metadata/fixture_id = &"voice_pipe"
 
 [node name="InspectionLamp" parent="." instance=ExtResource("m6")]
 position = Vector3(0.49, 2.12, -2.74)
 
 [node name="OilskinRack" parent="." instance=ExtResource("m7")]
-position = Vector3(-1.94, 0, -1.98)
-rotation = Vector3(0, 0.663225, 0)
+position = Vector3(-2.274, 0.005, -2.315)
+rotation = Vector3(0, 0.776462, 0)
 
 [node name="SpareCable" parent="." instance=ExtResource("m8")]
 position = Vector3(-1.44, 0, -0.73)
 rotation = Vector3(0, -0.331613, 0)
 
 [node name="FlareLocker" parent="." instance=ExtResource("m9")]
-position = Vector3(1.46, 0.081, -1.67)
+position = Vector3(1.46, 0.087, -1.67)
 rotation = Vector3(0, -0.383972, 0)
 metadata/fixture_id = &"signal_locker"
 
@@ -66,3 +107,73 @@ position = Vector3(0.05, 1.62, 2.02)
 
 [node name="GuideTarget" type="Marker3D" parent="."]
 position = Vector3(-0.18, 1.26, -1.58)
+
+[node name="Contact" type="StaticBody3D" parent="ElectricalMountingBoard"]
+
+[node name="TimberBacking" type="CollisionShape3D" parent="ElectricalMountingBoard/Contact"]
+position = Vector3(0, 1.1, -0.006)
+shape = SubResource("Backboard")
+
+[node name="Contact" type="StaticBody3D" parent="EmergencyCutoff"]
+
+[node name="Case" type="CollisionShape3D" parent="EmergencyCutoff/Contact"]
+position = Vector3(0, 0.66, 0.013)
+shape = SubResource("SwitchCase")
+
+[node name="RedHandle" type="CollisionShape3D" parent="EmergencyCutoff/Contact"]
+transform = Transform3D(0, 1, 0, 0, 0, 1, 1, 0, 0, 0, 0.491, 0.344)
+shape = SubResource("IsolatorGrip")
+
+[node name="Contact" type="StaticBody3D" parent="CeramicFusePanel"]
+
+[node name="Cabinet" type="CollisionShape3D" parent="CeramicFusePanel/Contact"]
+position = Vector3(0, 0.5, 0.026)
+shape = SubResource("FuseCase")
+
+[node name="Contact" type="StaticBody3D" parent="SpeakingTube"]
+
+[node name="Pipe" type="CollisionShape3D" parent="SpeakingTube/Contact"]
+position = Vector3(0, 2.08, 0)
+shape = SubResource("VoiceTube")
+
+[node name="Mouthpiece" type="CollisionShape3D" parent="SpeakingTube/Contact"]
+transform = Transform3D(1, 0, 0, 0, 0.5812382, -0.8137335, 0, 0.8137335, 0.5812382, 0, 1.1875, 0.2355)
+shape = SubResource("VoiceMouth")
+
+[node name="Contact" type="StaticBody3D" parent="OilskinRack"]
+
+[node name="Rack" type="CollisionShape3D" parent="OilskinRack/Contact"]
+position = Vector3(0, 1.75, 0)
+shape = SubResource("RackRail")
+
+[node name="HangingCoat" type="CollisionShape3D" parent="OilskinRack/Contact"]
+position = Vector3(0, 1.235, 0.163)
+shape = SubResource("FoldedCoat")
+
+[node name="Boot1" type="CollisionShape3D" parent="OilskinRack/Contact"]
+position = Vector3(-0.12, 0.132, 0.185)
+shape = SubResource("RubberBoot")
+
+[node name="Boot2" type="CollisionShape3D" parent="OilskinRack/Contact"]
+position = Vector3(0.11, 0.132, 0.185)
+shape = SubResource("RubberBoot")
+
+[node name="Contact" type="StaticBody3D" parent="SpareCable"]
+
+[node name="LeftFlange" type="CollisionShape3D" parent="SpareCable/Contact"]
+transform = Transform3D(0, 1, 0, 0, 0, 1, 1, 0, 0, -0.269, 0.39, 0)
+shape = SubResource("ReelFlange")
+
+[node name="RightFlange" type="CollisionShape3D" parent="SpareCable/Contact"]
+transform = Transform3D(0, 1, 0, 0, 0, 1, 1, 0, 0, 0.269, 0.39, 0)
+shape = SubResource("ReelFlange")
+
+[node name="CoiledCable" type="CollisionShape3D" parent="SpareCable/Contact"]
+transform = Transform3D(0, 1, 0, 0, 0, 1, 1, 0, 0, 0, 0.39, 0)
+shape = SubResource("CableCore")
+
+[node name="Contact" type="StaticBody3D" parent="FlareLocker"]
+
+[node name="Stack" type="CollisionShape3D" parent="FlareLocker/Contact"]
+position = Vector3(0, 0.284, 0)
+shape = SubResource("SignalCrates")

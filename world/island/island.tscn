@@ -1,6 +1,6 @@
-[gd_scene load_steps=15 format=3]
+[gd_scene format=3]
 
-[ext_resource type="Script" path="res://world/island/island.gd" id="root"]
+[ext_resource type="Script" path="res://world/island/Island.cs" id="root"]
 [ext_resource type="ArrayMesh" path="res://world/island/meshes/basalt_columns.res" id="rock"]
 [ext_resource type="Material" path="res://world/island/materials/basalt.tres" id="stone"]
 [ext_resource type="ConcavePolygonShape3D" path="res://world/island/meshes/cliff_collision.res" id="shape"]
@@ -15,11 +15,17 @@
 [ext_resource type="ArrayMesh" path="res://world/island/meshes/tower_paving.res" id="apron"]
 [ext_resource type="ConcavePolygonShape3D" path="res://world/island/meshes/tower_paving_collision.res" id="apron_collider"]
 [ext_resource type="Material" path="res://world/island/materials/masonry.tres" id="pavers"]
+[ext_resource type="PackedScene" path="res://world/island/satellite/main_approach.tscn" id="approach"]
+[ext_resource type="PackedScene" path="res://world/island/satellite/satellite.tscn" id="skerry"]
+[ext_resource type="PackedScene" path="res://world/island/rope_bridge/rope_bridge.tscn" id="bridge"]
+[ext_resource type="PackedScene" path="res://world/soundscape/rope_strain/rope_strain.tscn" id="strain"]
+[ext_resource type="PackedScene" path="res://world/island/littoral/littoral.tscn" id="littoral"]
+[ext_resource type="PackedScene" path="res://world/island/woodland/woodland.tscn" id="woodland"]
 
 [node name="BasaltHeadland" type="Node3D"]
 script = ExtResource("root")
 
-[node name="ColumnarBasalt" type="MeshInstance3D" parent="."]
+[node name="ColumnarBasalt" type="MeshInstance3D" parent="." groups=["detail_basalt"]]
 mesh = ExtResource("rock")
 material_override = ExtResource("stone")
 
@@ -32,7 +38,7 @@ shape = ExtResource("shape")
 mesh = ExtResource("flora")
 material_override = ExtResource("plants")
 
-[node name="LighthouseApron" type="MeshInstance3D" parent="."]
+[node name="LighthouseApron" type="MeshInstance3D" parent="." groups=["detail_apron"]]
 mesh = ExtResource("apron")
 material_override = ExtResource("pavers")
 
@@ -52,3 +58,16 @@ shape = ExtResource("apron_collider")
 [node name="South" parent="ServiceRoutes" instance=ExtResource("south")]
 
 [node name="Dock" parent="ServiceRoutes" instance=ExtResource("dock")]
+
+[node name="Littoral" parent="." instance=ExtResource("littoral")]
+
+[node name="Woodland" parent="." instance=ExtResource("woodland")]
+
+[node name="BridgeApproach" parent="." instance=ExtResource("approach")]
+
+[node name="Satellite" parent="." instance=ExtResource("skerry")]
+position = Vector3(-48, 0, 36)
+
+[node name="RopeBridge" parent="." instance=ExtResource("bridge")]
+
+[node name="RopeStrain" parent="RopeBridge" instance=ExtResource("strain")]

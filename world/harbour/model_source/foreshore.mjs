@@ -9,9 +9,10 @@ function stone(g,x,y,z,w,h,d,seed){
     g.face([point(j,-0.08,1),point(i,-0.08,1),point(i,0,0.945),point(j,0,0.945)],'masonry');
   }
   g.face(ring.map((_,i)=>point(i,0,0.945)).reverse(),'masonry');
+  g.face(ring.map((_,i)=>point(i,-h,1)),'masonry');
 }
 function buildQuay(g){
-  g.group('RivenQuay');
+  g.group('RivenQuay-col');
   for(let row=0;row<6;row++)for(let i=0;i<3;i++){
     if(row===5&&i!==0||row===4&&i===2)continue;
     const y=row*0.016;
@@ -19,20 +20,50 @@ function buildQuay(g){
     if(row<4)stone(g,(i-1)*1.11,-0.91-y,row*1.01,1.12,1.9,1.02,2*row-i);
   }
 }
+function buildQuayFootings(g){
+  g.group('QuayFooting-col');
+  g.block([0,-3.28,1.51],[3.10,4.87,3.90],'masonry');
+  g.group('TimberBents-col');
+  const capZ=4.77, top=-0.99;
+  g.block([0.04,top-0.15,capZ],[2.85,0.32,0.3],'timber');
+  for(const x of [-1.07,-0.06]){
+    g.block([x,top,4.38],[0.24,0.28,x < -1 ? 2.45 : 1.32],'timber');
+    g.block([x,top-0.28,capZ],[0.34,0.065,0.39],'oxide');
+    g.pipe([x,top-0.32,capZ],[x,top+0.17,capZ],0.038,'hardware',8);
+  }
+  g.beam([-1.09,-2.05,4.75],[0.78,-1.26,4.77],0.13,0.15,'timber');
+}
+function shatteredHead(g,centre,seed){
+  const sections=11, foot=[], rim=[];
+  for(let i=0;i<sections;i++){
+    const t=i*2*Math.PI/sections;
+    const edge=[0.145*Math.cos(t),0,0.145*Math.sin(t)];
+    const fracture=0.103*Math.sin(t+seed)+0.043*Math.sin(t*4-seed);
+    foot.push(add(centre,add(edge,[0,-0.14,0])));
+    rim.push(add(centre,add(edge,[0,fracture,0])));
+  }
+  for(let i=0;i<sections;i++){
+    const j=(i+1)%sections;
+    g.face([foot[i],rim[i],rim[j],foot[j]],'pile');
+    g.face([add(centre,[-0.017,0,0.03]),rim[j],rim[i]],i%4===0?'timber':'pile');
+  }
+}
 function buildPiles(g){
-  g.group('SplinteredPiles');
+  g.group('SplinteredPiles-col');
   for(const [x,z,h] of [[-1.22,4.67,0.65],[1.30,4.82,0.43],[-1.37,6.21,-0.20],[1.16,6.74,-0.45],[-0.92,8.32,-0.73]]){
-    const a=[x,-3.22,z],b=[x+0.14,h,z+0.11];
-    g.pipe(a,b,0.16,'timber',9,0.145);
-    g.pipe(add(b,[0,-0.23,0]),add(b,[0,-0.13,0]),0.16,'oxide',10);
-    for(let i=0;i<4;i++){
-      const theta=i*1.71,dx=0.09*Math.cos(theta),dz=0.09*Math.sin(theta);
-      g.pipe(add(b,[dx,-0.01,dz]),add(b,[dx*1.32,0.08+0.08*i,dz*1.27]),0.055,'timber',5,0.009);
+    const toe=[x,-5.85,z], head=[x+0.14,h,z+0.11];
+    const shoulder=add(head,[0,-0.14,0]);
+    g.pipe(toe,shoulder,0.163,'pile',11,0.146);
+    shatteredHead(g,head,z);
+    g.pipe(add(head,[0,-0.29,0]),add(head,[0,-0.20,0]),0.157,'oxide',16);
+    for(const side of [-1,1]){
+      const fastener=add(head,[side*0.147,-0.245,0]);
+      g.pipe(fastener,add(fastener,[0.028*side,0,0]),0.025,'hardware',6);
     }
   }
 }
 function buildMoorings(g){
-  g.group('OldMoorings');
+  g.group('OldMoorings-col');
   for(const [x,z] of [[-1.29,1.65],[1.22,3.12]]){
     g.block([x,0.06,z],[0.45,0.13,0.44],'oxide');
     g.pipe([x,0.11,z],[x,0.47,z],0.105,'beam');
@@ -48,6 +79,7 @@ function buildMoorings(g){
 export function jetty(){
   const g = new Asset('broken_jetty');
   buildQuay(g);
+  buildQuayFootings(g);
   buildPiles(g);
   buildMoorings(g);
   return g;
@@ -61,8 +93,8 @@ export function chainEye(){
   const g=new Asset('leviathan_mooring'),normal=unit([0.22,0.46,0.86]);
   const u=unit(cross(normal,Y)),v=unit(cross(normal,u)),radius=5.46;
   const radial=a=>add(mul(u,Math.cos(a)),mul(v,Math.sin(a)));
-  g.group('CastIronEye');g.ring([0,0,0],normal,radius,0.63,'oxide',80,12);
-  g.group('CastCollars');
+  g.group('CastIronEye-col');g.ring([0,0,0],normal,radius,0.63,'oxide',80,12);
+  g.group('CastCollars-col');
   for(const a of [0.54,3.9]){
     const r=radial(a),t=radial(a+Math.PI/2),p=mul(r,radius);
     g.pipe(add(p,mul(t,-0.22)),add(p,mul(t,0.22)),0.70,'beam',20);

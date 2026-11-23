@@ -1,0 +1,132 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://world/island/woodland/Woodland.cs" id="woodland"]
+[ext_resource type="Shader" path="res://world/island/woodland/turf.gdshader" id="turf"]
+[ext_resource type="Shader" path="res://world/island/woodland/foliage.gdshader" id="foliage"]
+[ext_resource type="ArrayMesh" path="res://world/island/woodland/species/shore_pine.res" id="shore"]
+[ext_resource type="ArrayMesh" path="res://world/island/woodland/species/forked_pine.res" id="forked"]
+[ext_resource type="ArrayMesh" path="res://world/island/woodland/species/salt_pine.res" id="salt"]
+
+[ext_resource type="Shader" path="res://world/island/woodland/pine.gdshader" id="pine_shader"]
+[ext_resource type="ConcavePolygonShape3D" path="res://world/island/woodland/species/shore_pine_trunk.res" id="shore_trunk"]
+[ext_resource type="ConcavePolygonShape3D" path="res://world/island/woodland/species/forked_pine_trunk.res" id="forked_trunk"]
+[ext_resource type="ConcavePolygonShape3D" path="res://world/island/woodland/species/salt_pine_trunk.res" id="salt_trunk"]
+
+[sub_resource type="ShaderMaterial" id="Turf"]
+shader = ExtResource("turf")
+
+[sub_resource type="ShaderMaterial" id="Botanical"]
+shader = ExtResource("foliage")
+
+[sub_resource type="ShaderMaterial" id="PineBarkAndNeedles"]
+shader = ExtResource("pine_shader")
+
+[node name="CoastalWoodland" type="Node3D"]
+script = ExtResource("woodland")
+
+[node name="MeadowTurf" type="MeshInstance3D" parent="."]
+material_override = SubResource("Turf")
+
+[node name="Grasses" type="Node3D" parent="."]
+
+[node name="Fescue" type="MultiMeshInstance3D" parent="Grasses"]
+material_override = SubResource("Botanical")
+extra_cull_margin = 0.45
+
+[node name="Marram" type="MultiMeshInstance3D" parent="Grasses"]
+material_override = SubResource("Botanical")
+extra_cull_margin = 0.45
+
+[node name="SeaThrift" type="MultiMeshInstance3D" parent="Grasses"]
+material_override = SubResource("Botanical")
+extra_cull_margin = 0.45
+
+[node name="ExposedRoots" type="MeshInstance3D" parent="."]
+material_override = SubResource("PineBarkAndNeedles")
+
+[node name="PineSites" type="Node3D" parent="."]
+
+[node name="HollowPine" type="Marker3D" parent="PineSites"]
+position = Vector3(-12.7, 0, 13.65)
+
+[node name="Pine" type="Node3D" parent="PineSites/HollowPine"]
+
+[node name="Crown" type="MeshInstance3D" parent="PineSites/HollowPine/Pine"]
+rotation = Vector3(0, 0.1, 0)
+scale = Vector3(1, 1, 1)
+mesh = ExtResource("shore")
+material_override = SubResource("PineBarkAndNeedles")
+extra_cull_margin = 0.28
+
+[node name="TrunkCollision" type="StaticBody3D" parent="PineSites/HollowPine/Pine"]
+
+[node name="Trunk" type="CollisionShape3D" parent="PineSites/HollowPine/Pine/TrunkCollision"]
+shape = ExtResource("shore_trunk")
+
+[node name="WestRidge" type="Marker3D" parent="PineSites"]
+position = Vector3(-18.1, 0, -6.2)
+
+[node name="Pine" type="Node3D" parent="PineSites/WestRidge"]
+
+[node name="Crown" type="MeshInstance3D" parent="PineSites/WestRidge/Pine"]
+rotation = Vector3(0, -0.34, 0)
+scale = Vector3(1.06, 1.06, 1.06)
+mesh = ExtResource("forked")
+material_override = SubResource("PineBarkAndNeedles")
+extra_cull_margin = 0.28
+
+[node name="TrunkCollision" type="StaticBody3D" parent="PineSites/WestRidge/Pine"]
+
+[node name="Trunk" type="CollisionShape3D" parent="PineSites/WestRidge/Pine/TrunkCollision"]
+shape = ExtResource("forked_trunk")
+
+[node name="NorthLee" type="Marker3D" parent="PineSites"]
+position = Vector3(11.9, 0, -8.2)
+
+[node name="Pine" type="Node3D" parent="PineSites/NorthLee"]
+
+[node name="Crown" type="MeshInstance3D" parent="PineSites/NorthLee/Pine"]
+rotation = Vector3(0, 0.44, 0)
+scale = Vector3(0.88, 0.88, 0.88)
+mesh = ExtResource("shore")
+material_override = SubResource("PineBarkAndNeedles")
+extra_cull_margin = 0.28
+
+[node name="TrunkCollision" type="StaticBody3D" parent="PineSites/NorthLee/Pine"]
+
+[node name="Trunk" type="CollisionShape3D" parent="PineSites/NorthLee/Pine/TrunkCollision"]
+shape = ExtResource("shore_trunk")
+
+[node name="EastBank" type="Marker3D" parent="PineSites"]
+position = Vector3(16.6, 0, 6.8)
+
+[node name="Pine" type="Node3D" parent="PineSites/EastBank"]
+
+[node name="Crown" type="MeshInstance3D" parent="PineSites/EastBank/Pine"]
+rotation = Vector3(0, 0.16, 0)
+scale = Vector3(0.78, 0.78, 0.78)
+mesh = ExtResource("forked")
+material_override = SubResource("PineBarkAndNeedles")
+extra_cull_margin = 0.28
+
+[node name="TrunkCollision" type="StaticBody3D" parent="PineSites/EastBank/Pine"]
+
+[node name="Trunk" type="CollisionShape3D" parent="PineSites/EastBank/Pine/TrunkCollision"]
+shape = ExtResource("forked_trunk")
+
+[node name="ShelteredSapling" type="Marker3D" parent="PineSites"]
+position = Vector3(-7.35, 0, 13.8)
+
+[node name="Pine" type="Node3D" parent="PineSites/ShelteredSapling"]
+
+[node name="Crown" type="MeshInstance3D" parent="PineSites/ShelteredSapling/Pine"]
+rotation = Vector3(0, -0.24, 0)
+scale = Vector3(0.66, 0.66, 0.66)
+mesh = ExtResource("salt")
+material_override = SubResource("PineBarkAndNeedles")
+extra_cull_margin = 0.28
+
+[node name="TrunkCollision" type="StaticBody3D" parent="PineSites/ShelteredSapling/Pine"]
+
+[node name="Trunk" type="CollisionShape3D" parent="PineSites/ShelteredSapling/Pine/TrunkCollision"]
+shape = ExtResource("salt_trunk")

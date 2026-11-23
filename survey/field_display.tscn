@@ -1,6 +1,8 @@
-[gd_scene load_steps=7 format=3]
+[gd_scene format=3]
 
-[ext_resource type="Script" path="res://survey/field_display.gd" id="1"]
+[ext_resource type="Script" path="res://survey/FieldDisplay.cs" id="1"]
+
+[ext_resource type="PackedScene" path="res://survey/oil_paint_panel.tscn" id="paint_panel"]
 
 [sub_resource type="SystemFont" id="StationFont"]
 font_names = PackedStringArray("Microsoft YaHei UI", "Noto Sans CJK SC", "PingFang SC", "Arial")
@@ -103,6 +105,9 @@ grow_horizontal = 0
 unique_name_in_owner = true
 theme_override_constants/separation = 5
 
+[node name="OilPaintPanel" parent="Layout" instance=ExtResource("paint_panel")]
+unique_name_in_owner = true
+
 [node name="Controls" type="PanelContainer" parent="Layout"]
 unique_name_in_owner = true
 visible = false
@@ -114,7 +119,7 @@ offset_bottom = -65.0
 grow_vertical = 0
 
 [node name="HelpText" type="Label" parent="Layout/Controls"]
-text = "拖动环视，滚轮调焦      [ / ]  切换观测点\n1 / 2 / 3  切换天气      H  隐藏界面\nTab  自由飞行      G  步行      Esc  返回观测点\nWASD  移动      Shift  加速      空格  上升 / 跳跃      Q  下降"
+text = "拖动环视，滚轮调焦      [ / ]  切换观测点\n1 / 2 / 3  切换天气      L  开关主灯      H  隐藏界面      F2  灰阶校样\nF3  油画面板      F4  开关油画滤镜\nTab  开关飞行      G  开关步行      Esc  返回\nWASD  移动      Shift  加速      空格  上升 / 跳跃      Q  下降"
 
 [node name="ModePlate" type="PanelContainer" parent="Layout"]
 anchor_top = 1.0
@@ -142,6 +147,35 @@ focus_mode = 0
 [node name="Walk" type="Button" parent="Layout/ModePlate/Modes"]
 unique_name_in_owner = true
 text = "步行"
+focus_mode = 0
+
+[node name="ClockFace" type="Label" parent="Layout/ModePlate/Modes"]
+unique_name_in_owner = true
+text = "12:00"
+
+[node name="ClockRate" type="OptionButton" parent="Layout/ModePlate/Modes"]
+unique_name_in_owner = true
+tooltip_text = "昼夜流速"
+focus_mode = 0
+item_count = 3
+popup/item_0/text = "0.5×"
+popup/item_0/id = 0
+popup/item_1/text = "1×"
+popup/item_1/id = 1
+popup/item_2/text = "2×"
+popup/item_2/id = 2
+selected = 1
+
+[node name="BeaconPower" type="Button" parent="Layout/ModePlate/Modes"]
+unique_name_in_owner = true
+tooltip_text = "开关菲涅尔主灯 [L]"
+toggle_mode = true
+focus_mode = 0
+
+[node name="PaintToggle" type="Button" parent="Layout/ModePlate/Modes"]
+unique_name_in_owner = true
+text = "油画"
+tooltip_text = "实时调整油画滤镜  F3"
 focus_mode = 0
 
 [node name="Help" type="Button" parent="Layout/ModePlate/Modes"]

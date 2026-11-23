@@ -2,25 +2,37 @@
 
 [ext_resource type="ShaderMaterial" path="res://world/weather/swell_spectrum.tres" id="1"]
 [ext_resource type="PackedScene" path="res://world/weather/surf.tscn" id="2"]
-
-[ext_resource type="Script" path="res://world/weather/planar_reflection.gd" id="3"]
-
-[ext_resource type="Script" path="res://world/weather/ocean.gd" id="4"]
+[ext_resource type="Script" path="res://world/weather/PlanarReflection.cs" id="3"]
+[ext_resource type="Script" path="res://world/weather/Ocean.cs" id="4"]
+[ext_resource type="PackedScene" path="res://world/weather/foam_transport.tscn" id="5"]
+[ext_resource type="Script" path="res://world/weather/WaveParticles.cs" id="6"]
+[ext_resource type="PackedScene" path="res://world/weather/spindrift.tscn" id="7"]
+[ext_resource type="Script" path="res://world/weather/FftSea.cs" id="8"]
 
 [sub_resource type="PlaneMesh" id="OceanGrid"]
 size = Vector2(2,2)
-subdivide_width = 270
-subdivide_depth = 270
+subdivide_width = 382
+subdivide_depth = 382
 
 [node name="Sea" type="MeshInstance3D"]
 script = ExtResource("4")
 layers = 524288
 cast_shadow = 0
-custom_aabb = AABB(-8300,-6,-8300,16600,12,16600)
+custom_aabb = AABB(-8300,-16,-8300,16600,32,16600)
 material_override = ExtResource("1")
 mesh = SubResource("OceanGrid")
 
 [node name="Surf" parent="." instance=ExtResource("2")]
+
+[node name="FoamTransport" parent="." instance=ExtResource("5")]
+
+[node name="FFTSea" type="Node" parent="."]
+script = ExtResource("8")
+
+[node name="WaveParticles" type="Node" parent="."]
+script = ExtResource("6")
+
+[node name="Spindrift" parent="." instance=ExtResource("7")]
 
 [node name="PlanarReflection" type="SubViewport" parent="."]
 size = Vector2i(560,315)
