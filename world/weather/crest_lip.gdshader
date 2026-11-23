@@ -1,10 +1,14 @@
 shader_type spatial;
-render_mode skip_vertex_transform, cull_disabled, depth_draw_never, diffuse_burley, specular_schlick_ggx;
+render_mode skip_vertex_transform, cull_disabled, depth_draw_never, diffuse_burley, specular_schlick_ggx, ambient_light_disabled;
 
+#include "res://world/weather/horizon_light.gdshaderinc"
 #include "res://world/weather/ocean_surface.gdshaderinc"
+#include "res://world/weather/sea_scattering.gdshaderinc"
+#include "res://world/weather/sea_cloud_light.gdshaderinc"
 
 uniform sampler2D breakup : repeat_enable, filter_linear_mipmap;
 uniform sampler2D wind_sea_detail : repeat_enable, filter_linear_mipmap_anisotropic;
+uniform vec3 sea_sky_fill = vec3(0.31, 0.39, 0.43);
 const float ROOT_SUBMERGENCE = 0.15;
 const float NOSE_FORWARD_REACH = 0.75;
 const float CROWN_HEIGHT = 0.45;
@@ -13,6 +17,7 @@ varying vec2 parcel_axes;
 varying float crown;
 varying float lip_energy;
 varying float lip_seed;
+varying vec3 lip_world;
 
 struct CrestVertex {
 	vec2 source;
@@ -64,6 +69,7 @@ void vertex() {
 	crown = roll * smoothstep(0.14, 0.54, strip.section);
 	lip_seed = INSTANCE_CUSTOM.b;
 	parcel_axes = vec2(dot(strip.source, strip.forward), dot(strip.source, strip.tangent));
+	lip_world = point;
 	VERTEX = (VIEW_MATRIX * vec4(point, 1.0)).xyz;
 	NORMAL = normalize(mat3(VIEW_MATRIX) * curl_normal(strip, slope, lip_energy));
 	POSITION = PROJECTION_MATRIX * vec4(VERTEX, 1.0);
@@ -73,9 +79,15 @@ void fragment() {
 	float clump = texture(breakup, parcel_axes * vec2(0.24, 0.105) + lip_seed).r;
 	float bubbles = texture(wind_sea_detail, parcel_axes * vec2(0.27, 0.35) + vec2(lip_seed, clump * 0.18)).b;
 	float lace = smoothstep(0.32, 0.78, clump + 0.19 * (bubbles - 0.5));
-	float froth = crown * (0.36 + 0.64 * lace);
+	float froth = smoothstep(0.0, 0.78, crown) * (0.46 + 0.54 * lace);
 	ALBEDO = mix(vec3(0.012, 0.059, 0.076), vec3(0.65, 0.70, 0.67), froth);
 	ROUGHNESS = mix(0.21, 0.76, froth);
 	SPECULAR = 0.34;
+	vec3 macro_normal = normalize(mat3(INV_VIEW_MATRIX) * NORMAL);
+	vec3 to_eye = normalize(CAMERA_POSITION_WORLD - lip_world);
+	float fresnel = 1.0 - sea_surface_transmission(abs(dot(macro_normal, to_eye)));
+	vec3 sky = maritime_atmosphere(reflect(-to_eye, macro_normal), squall, 0.0);
+	EMISSION = sea_sky_fill * ALBEDO + sky * fresnel * (1.0 - froth);
+	sea_sun_visibility = sea_cloud_transmission(lip_world);
 	ALPHA = smoothstep(0.04, 0.42, lip_energy) * mix(0.27, 0.97, froth);
 }

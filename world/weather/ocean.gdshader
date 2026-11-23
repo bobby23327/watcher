@@ -115,10 +115,13 @@ vec3 wind_ruffled_normal(vec2 fine_slope, float foam) {
 	return normalize(vec3(-slope.x, 1.0, -slope.y));
 }
 
-vec3 water_color(vec2 p, float depth_m, Whitewater whitewater) {
-	float shelf = seabed_shoaling_weight(depth_m + water_position.y);
+vec3 water_color(vec2 p, vec2 sounding, Whitewater whitewater) {
+	float thickness = max(0.0, sounding.x + water_position.y);
+	float shelf = seabed_shoaling_weight(thickness);
 	vec3 deep = mix(DEEP_WATER_SCATTER, vec3(0.006,0.030,0.043), squall);
 	vec3 tidal = mix(deep, vec3(0.021,0.100,0.104), shelf * 0.66);
+	vec3 bottom = mix(vec3(0.21,0.225,0.14), vec3(0.040,0.082,0.078), sounding.y);
+	tidal += bottom * exp(-SEA_EXTINCTION_PER_M * (2.0 * thickness)) * shelf;
 	float interference = 0.5+0.5*sin(length(p*0.065)+texture(breakup,p*0.018).r*4.0);
 	vec3 oil = mix(vec3(0.006,0.014,0.022),vec3(0.032,0.016,0.055),interference);
 	tidal = mix(tidal, ENTRAINED_AIR_TINT, whitewater.entrained_air);
@@ -176,13 +179,13 @@ void fragment() {
 	float view_range = length(water_position - CAMERA_POSITION_WORLD);
 	vec3 geometric_normal = normalize(vec3(-swell_gradient.x, 1.0, -swell_gradient.y));
 	WaterContact contact = sample_water_contact(SCREEN_UV, VERTEX, water_position, geometric_normal, INV_PROJECTION_MATRIX, VIEW_MATRIX);
-	float depth_m = coastal_bed_depth_m(p);
+	vec2 sounding = coastal_sounding(p);
 	Whitewater whitewater;
 	float roughness;
-	vec3 world_normal = sea_face_normal(contact, depth_m, whitewater, roughness);
+	vec3 world_normal = sea_face_normal(contact, sounding.x, whitewater, roughness);
 	float foam = whitewater.surface_foam;
 	NORMAL = normalize((VIEW_MATRIX*vec4(world_normal,0.0)).xyz);
-	ALBEDO = water_color(p, depth_m, whitewater);
+	ALBEDO = water_color(p, sounding, whitewater);
 	ROUGHNESS = roughness;
 	METALLIC = anomaly * 0.185 * (1.0 - foam);
 	SPECULAR = sqrt(SEA_NORMAL_INCIDENCE_REFLECTANCE / 0.16);

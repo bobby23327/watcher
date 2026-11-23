@@ -12,6 +12,11 @@ public partial class CrestFronts : MultiMeshInstance3D
     private const float SurveyWarmupS = 0.85f;
     private static readonly StringName DomainParameter = "crest_front_domain";
     private static readonly StringName FieldParameter = "crest_front_field";
+    private static readonly StringName[] LipLighting =
+    [
+        "sea_sky_fill", "solar_direction", "sea_scatter_to_sun", "sea_cloud_blend",
+        "sea_cloud_active", "sea_cloud_earlier", "sea_cloud_later", "sea_cloud_domain_m"
+    ];
     private CrestFrontTracker _tracker;
     private CrestFrontField _field;
     private ShaderMaterial _lip;
@@ -93,6 +98,8 @@ public partial class CrestFronts : MultiMeshInstance3D
 
     private void SyncLip(ShaderMaterial water)
     {
+        foreach (var parameter in LipLighting)
+            _lip.SetShaderParameter(parameter, water.GetShaderParameter(parameter));
         foreach (StringName parameter in Spindrift.SurfaceInputs)
             _lip.SetShaderParameter(parameter, water.GetShaderParameter(parameter));
         foreach (StringName parameter in Spindrift.SurfaceTextures)

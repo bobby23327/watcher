@@ -55,6 +55,15 @@ void sample_swell_surface(vec2 source, float span, out vec3 displacement, out ve
 	sample_swell_surface_at(source, span, wave_clock, displacement, gradient, mapping);
 }
 
+float shoal_breaking_weight(float elevation, vec2 slope, float depth_m) {
+	const vec2 BREAKER_HEIGHT_DEPTH_RATIO = vec2(0.56, 0.94);
+	const vec2 SWASH_FACE_SLOPE = vec2(0.09, 0.34);
+	float wet = smoothstep(0.04, 0.45, depth_m + elevation);
+	float crest_to_depth = 2.0 * max(elevation, 0.0) / max(depth_m, 0.28);
+	float overshoot = smoothstep(BREAKER_HEIGHT_DEPTH_RATIO.x, BREAKER_HEIGHT_DEPTH_RATIO.y, crest_to_depth);
+	return wet * overshoot * smoothstep(SWASH_FACE_SLOPE.x, SWASH_FACE_SLOPE.y, length(slope));
+}
+
 float swell_breaking_weight(float height_m, float compression, vec2 world_gradient, float depth_m) {
 	float shoal = seabed_shoaling_weight(depth_m / shoreline_extent);
 	float relative_height = height_m / max(wave_scale, 0.001);
@@ -67,7 +76,7 @@ float swell_breaking_weight(float height_m, float compression, vec2 world_gradie
 	float back_slope = -face_slope / max(wave_scale, 0.001);
 	float spilling = 1.0 - smoothstep(TRAILING_SLOPE_RANGE.x, TRAILING_SLOPE_RANGE.y, back_slope);
 	float wind_break = smoothstep(SPILLING_FACE_SLOPE.x, SPILLING_FACE_SLOPE.y, face_slope) * squall * smoothstep(0.025, threshold, compression);
-	return high_water * max(folding * spilling, wind_break);
+	return max(high_water * max(folding * spilling, wind_break), shoal * shoal_breaking_weight(height_m, world_gradient, depth_m));
 }
 
 float crest_front_breaking(vec2 source, float instability) {
