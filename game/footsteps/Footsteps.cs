@@ -21,6 +21,10 @@ public partial class Footsteps : Node
     public const float WalkSpeed = 2.4f;
     public const float BriskSpeed = 4.2f;
     public const float StartStep = 0.36f;
+    private const float FootOffset = 0.10f;
+    private const float SoleReach = 0.20f;
+    public readonly record struct Footfall(Node Collider, Vector3 Position, Vector3 Forward, bool Left, float Pace);
+    public event Action<Footfall> Planted;
     public const float BaseGainDb = -8.0f;
     public const float GainVariationDb = 1.25f;
     public const float PitchVariation = 0.06f;
@@ -61,22 +65,36 @@ public partial class Footsteps : Node
         _remaining -= groundedTravel;
         if (_remaining > 0.0f)
             return;
-        var surface = waterDepth >= SplashDepth ? Surface.Shallows : GroundSurface(body);
-        PlayStep(surface);
         var speed = body.Velocity.Slide(body.UpDirection).Length();
         var pace = Mathf.Clamp(Mathf.InverseLerp(WalkSpeed, BriskSpeed, speed), 0.0f, 1.0f);
+        PlantFoot(body, waterDepth, pace);
         _remaining += Mathf.Lerp(WalkStep, BriskStep, pace);
     }
 
-    private Surface GroundSurface(CharacterBody3D body)
+    private void PlantFoot(CharacterBody3D body, float waterDepth, float pace)
     {
-        var feet = body.GlobalPosition;
+        bool left = _nextFoot == 0;
+        var feet = body.GlobalPosition + body.GlobalBasis.X * (left ? -FootOffset : FootOffset);
         var up = body.UpDirection;
         var ray = PhysicsRayQueryParameters3D.Create(feet + up * FloorRayAbove, feet - up * FloorRayBelow, body.CollisionMask, new Godot.Collections.Array<Rid> { body.GetRid() });
         var hit = body.GetWorld3D().DirectSpaceState.IntersectRay(ray);
+        Surface ground;
         if (hit.Count != 0)
-            return Classify((Node)hit["collider"]);
-        // A capsule can stand on a ledge even when the ray through its centre misses.
+        {
+            var collider = hit["collider"].As<Node>();
+            var position = hit["position"].AsVector3();
+            if (Mathf.Abs((feet - position).Dot(up)) <= SoleReach && hit["normal"].AsVector3().Dot(up) >= Mathf.Cos(body.FloorMaxAngle))
+                Planted?.Invoke(new Footfall(collider, position, -body.GlobalBasis.Z, left, pace));
+            ground = Classify(collider);
+        }
+        else ground = SupportingSurface(body);
+        PlayStep(waterDepth >= SplashDepth ? Surface.Shallows : ground);
+    }
+
+    private static Surface SupportingSurface(CharacterBody3D body)
+    {
+        // A capsule can stand on a ledge even when the swinging foot misses it.
+        var up = body.UpDirection;
         for (int index = 0; index < body.GetSlideCollisionCount(); index++)
         {
             var contact = body.GetSlideCollision(index);

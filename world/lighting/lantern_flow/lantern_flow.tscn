@@ -2,5 +2,5 @@
 
 [ext_resource type="Script" path="res://world/lighting/lantern_flow/LanternFogFlow.cs" id="transport"]
 
-[node name="LanternFlow" type="Node"]
+[node name="LanternFlow" type="Node3D"]
 script = ExtResource("transport")

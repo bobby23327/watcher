@@ -21,6 +21,8 @@ F5 进入 `Main.Session.Patrol`。进入开发导览时停用玩家控制，启�
 
 ## 海况从请求传到设备
 
+自动天气、编排过程和玩法事件的入口已更新，见[天气过程与空间事件](2026-11-24-weather-programs.md)。以下记录旧预设与设备信号的兼容行为。
+
 1. 玩法或导览调用 `WatchStation.SetWeatherPreset(WeatherPreset)`。就绪前的请求设置 `InitialPreset`，导览监听 `Weather.PresetChanged`。原有 `SetWeather(SeaState)` 继续选择对应的基础预设。无效值返回 `Error.InvalidParameter`。
 2. 天气模块通过 `SeaChanged` 告知站点当前海况。站点在装配后发布一次初值，随后通过[整岛场景](../../world/watch_station.tscn)的 `WeatherChanged` 把海况变化转发给设备。乳状云铺满时进入暴雨海况，导览继续显示所选的乳状云。
 3. `BlueHour = 0` 表示常态海风，`Squall = 1` 表示暴雨，`DeadCalm = 2` 表示异常静海。天色由 `IslandClock` 决定。需要向材质传递连续权重时，调用 [AtmosphereBlend](../../world/weather/SeaStateAtmosphere.cs)，X 为暴雨，Y 为异常静海。海面、主灯和水下光学分别控制自己的过渡速度。
@@ -35,6 +37,20 @@ F5 进入 `Main.Session.Patrol`。进入开发导览时停用玩家控制，启�
 - 运行时增删设备后调用 `IndexFixtures()`。只有完整扫描通过才替换索引。空标识、重复标识或错误的元数据类型返回 `Error.InvalidData`，并报告节点位置。重建后再次查询即可取得新实例，已持有旧节点的订阅者需要重新绑定。
 - 新增观测点时编辑 [viewpoints.tscn](../../survey/viewpoints.tscn)。`Facility` 相对站点解析，`EyeMarker` 和 `TargetMarker` 相对设施解析。省略标记时使用设施局部坐标。显式填写的路径必须能解析到 `Marker3D`，眼点和目标必须分开。
 
+## 让物体响应玩家碰撞
+
+在物体的物理体或单个 `CollisionShape3D` 脚本上实现 `IPlayerContactReceiver.OnPlayerContact(PlayerContact)` 即可接入。巡视和导览步行共用这条入口，行走与游泳都在 `MoveAndSlide()` 后分发实际接触。命中的形状优先接收，形状未实现接口时才交给所属物理体。参数是世界坐标接触点、朝向角色的表面法线，以及角色滑动前速度减去被碰物在接触处的速度。持续顶住物体可以连续触发，同一物理步也可能报告多个接触点。[接触接口](../../game/PlayerContact.cs)
+
+两端固定的护栏可复用 `FlexibleSpan`。每跨各自设置最大侧移、摆动频率和阻尼，用 `SpanContact` 把接触交给对应跨度。物理步推进一次后，用同一位移更新模型和碰撞形状。两端位移为零，中段让位最大。五条巡检路的桩位和开口来自各自的 `RouteProfile`，吊桥绳索则每步跟随活动桥板更新锚点。[铁链接入](../../world/island/routes/RailingChain.cs) · [吊桥绳索接入](../../world/island/rope_bridge/BridgeRopes.cs)
+
+## 让物体响应风
+
+把物体放在 `WatchStation` 场景下，在节点脚本实现 `IWindReceiver.SetWind(HorizontalWind wind)`。`Speed` 单位为米/秒，`FromDegrees` 是气象来向，`Heading` 和 `Velocity` 是风吹往的世界 X/Z 方向与速度。北风吹向世界 +Z。[风输入接口](../../world/weather/wind/HorizontalWind.cs)
+
+每个站点的 `SceneWind` 从绑定的 `Weather.Conditions` 取当前风。节点就绪时收到一次初值，之后只在风速或风向变化时收到更新。运行中加入的节点也会收到初值，移出该站点即停止接收。接收方可保存本次风，在游戏物理步或材质中持续使用。独立测试某个物体时可以直接调用它的 `SetWind`。[场景接线](../../world/weather/wind/SceneWind.cs)
+
+草叶、松针和电缆把风转成材质弯曲量。桥面取横桥方向的风分量，链条和扶手绳把风偏移与玩家碰撞位移合成后，同步更新模型和碰撞。环境时钟控制风致运动，角色碰撞和回弹使用物理时间。[沿岸摆动](../../world/island/CoastalWindSway.cs) · [护栏响应](../../world/interaction/FlexibleSpan.cs)
+
 ## 按改动选择回归
 
 先运行 `dotnet build watcher.csproj`。下表中的脚本位于 `res://tests/`。前三行可用 `godot --headless --fixed-fps 60 --path . --script res://tests/PlayerPatrol.cs` 的形式运行。最后一行需要图形设备，运行时去掉 `--headless`。
@@ -42,6 +58,8 @@ F5 进入 `Main.Session.Patrol`。进入开发导览时停用玩家控制，启�
 | 改动 | 检查 |
 | --- | --- |
 | 场景入口、输入或镜头 | `PlayerPatrol.cs` 检查 F5、暂停导览输入、面板 Esc 顺序和玩家恢复。 `StationSmoke.cs` 运行 F6 导览并检查时钟、主灯和站点。 |
+| 玩家接触与柔性护栏 | `PlayerContactTest.cs` 用实际角色检查铁链和扶手绳的局部让位、阻挡和回弹。`CrossingGeometry.cs` 检查各海况下完整扶手和断口的通行表现。 |
+| 风输入与植被、护栏、桥体 | `WindReceiverTest.cs` 在同一海况下切换正反横风、顺桥风和静风，检查新接收方进出场景。使用图形设备运行时还核对植被材质。 |
 | 设备或海况信号 | `StationSmoke.cs` 检查设备索引重建、重复标识、海面、针塔和咖啡材质。 `InstrumentGeometry.cs` 和 `CrossingGeometry.cs` 逐种海况检查运动与碰撞。 |
 | 观测点、地形或水面 | `SceneContacts.cs` 检查镜头接地与标记绑定。 `CoastalTraversal.cs` 检查水陆切换。 `CoastalDetailTest.cs -- --require-bake` 检查既有细节烘焙能否命中。 |
 | 镜头合成或灯光 | 在支持 Forward+ 的设备上运行 `OilPaint.cs` 和 `BeaconLightingPatrol.cs`，检验真实渲染输出。 |

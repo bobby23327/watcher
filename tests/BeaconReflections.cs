@@ -29,6 +29,11 @@ public partial class BeaconReflections : AsyncSceneTest
         PopulateOpticsProbe();
         await Settle();
         VerifyPool();
+        Root.World3D.Environment.FogSkyAffect = 0.09f;
+        await Settle();
+        var mirror = _pool.GetNode<Camera3D>("PlanarReflection/MirrorCamera");
+        Require(Mathf.IsEqualApprox(mirror.Environment.FogSkyAffect, Root.World3D.Environment.FogSkyAffect),
+            "An active puddle kept its old sky fog after the weather changed.");
         await VerifyImmersion();
         await VerifySea();
         Quit(0);

@@ -3,7 +3,7 @@ using System;
 
 [Tool]
 [GlobalClass]
-public partial class CoastalRopeBridge : Node3D, IEnvironmentPlayback
+public partial class CoastalRopeBridge : Node3D, IEnvironmentPlayback, IWindReceiver
 {
     public float EnvironmentRate { private get; set; } = 1;
     public const float MinSpan = 2.0f;
@@ -70,6 +70,7 @@ public partial class CoastalRopeBridge : Node3D, IEnvironmentPlayback
         get => _motion.RiderLoad;
     }
     private BridgeMotion _motion = new BridgeMotion();
+    private HorizontalWind _wind = HorizontalWind.SeaBreeze;
     private BridgeRopes _rig;
     private Node3D _assembly;
     private Godot.Collections.Array<AnimatableBody3D> _bays = new();
@@ -85,8 +86,12 @@ public partial class CoastalRopeBridge : Node3D, IEnvironmentPlayback
 
     public Error SetWeather(WatchStation.SeaState state)
     {
-        return _motion.SetWeather(state);
+        if (!Enum.IsDefined(state)) return Error.InvalidParameter;
+        SetWind(state.DefaultWind());
+        return Error.Ok;
     }
+
+    public void SetWind(HorizontalWind wind) => _wind = wind;
 
     public Vector3 SampleDeckPosition(float progress)
     {
@@ -123,7 +128,7 @@ public partial class CoastalRopeBridge : Node3D, IEnvironmentPlayback
         _assembly.Name = "SuspensionAssembly";
         AddChild(_assembly);
         BuildComponents();
-        Pose();
+        Pose(0);
         GetNode<Marker3D>("MainLanding").Position = MainAnchor;
         GetNode<Marker3D>("OuterLanding").Position = OuterAnchor;
     }
@@ -163,8 +168,12 @@ public partial class CoastalRopeBridge : Node3D, IEnvironmentPlayback
         float delta = (float)deltaSeconds;
         if (Engine.IsEditorHint() || _bays.Count == 0)
             return;
-        _motion.Tick(delta * EnvironmentRate, LoadProgress(), delta);
-        Pose();
+        var side = (GlobalBasis * _motion.Across).Normalized();
+        float crosswind = new Vector2(side.X, side.Z).Dot(_wind.Heading) * _wind.SwayStrength();
+        var centre = ToGlobal(_motion.RestingPoint(0.5f));
+        float gust = _wind.GustAt(centre, _motion.Clock);
+        _motion.Tick(delta * EnvironmentRate, crosswind * Mathf.Lerp(0.26f, 1f, gust), LoadProgress(), delta);
+        Pose(delta);
     }
 
     private float LoadProgress()
@@ -181,7 +190,7 @@ public partial class CoastalRopeBridge : Node3D, IEnvironmentPlayback
         return -1.0f;
     }
 
-    private void Pose()
+    private void Pose(float delta)
     {
         for (int i = 0; i < _centers.Length; i++)
         {
@@ -197,6 +206,6 @@ public partial class CoastalRopeBridge : Node3D, IEnvironmentPlayback
             var frame = new Basis(up.Cross(along), up, along);
             _bays[i].Transform = new Transform3D(frame, (_centers[i + 1] + _centers[i]) * 0.5f);
         }
-        _rig.Refit(_centers, _banks, ClearWidth);
+        _rig.Refit(_centers, _banks, ClearWidth, delta, _wind, _motion.Clock, delta * EnvironmentRate);
     }
 }

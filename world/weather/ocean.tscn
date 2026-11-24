@@ -20,7 +20,7 @@ script = ExtResource("4")
 layers = 524288
 cast_shadow = 0
 gi_mode = 0
-custom_aabb = AABB(-8300,-16,-8300,16600,32,16600)
+custom_aabb = AABB(-8300,-16,-8300,16600,92,16600)
 material_override = ExtResource("1")
 mesh = SubResource("OceanGrid")
 

@@ -4,18 +4,35 @@ using System;
 public partial class BakeSpecies : ResourceBake
 {
     public const string Output = "res://world/island/woodland/species/";
+    private const int ShoreSeed = 1729;
+    private const float ShoreHeight = 5.9f;
+    private const float ShoreLean = 0.32f;
 
     protected override void Bake()
     {
+        bool westHollowOnly = OS.GetCmdlineUserArgs() switch
+        {
+            [] => false,
+            ["--west-hollow"] => true,
+            _ => throw new ArgumentException("BakeSpecies accepts only the optional --west-hollow argument.")
+        };
         var status = DirAccess.MakeDirRecursiveAbsolute(Output);
         if (status != Error.Ok)
             throw new System.IO.IOException($"Cannot create the species output directory {Output} ({status}).");
         Store("red_fescue", new GrassModel().Build(GrassModel.Habit.Fescue, 4713));
+        Store("swept_fescue", new GrassModel().Build(GrassModel.Habit.SweptFescue, 2957));
+        Store("open_fescue", new GrassModel().Build(GrassModel.Habit.OpenFescue, 6301));
         Store("marram", new GrassModel().Build(GrassModel.Habit.Tussock, 1833));
         Store("sea_thrift", new GrassModel().Build(GrassModel.Habit.Flowering, 104));
-        Pine("shore_pine", 1729, 5.9f, 0.32f);
-        Pine("forked_pine", 832, 4.6f, 0.2f);
-        Pine("salt_pine", 1923, 3.9f, 0.44f);
+        Store("bank_straw", new GrassModel().Build(GrassModel.Habit.BankStraw, 293));
+        // The west hollow and the north lee share the shore pine's trunk and collider.
+        Store("hollow_pine", new PineModel().Build(ShoreSeed, ShoreHeight, ShoreLean, PineSprays.Form.LayeredFans));
+        if (!westHollowOnly)
+        {
+            Pine("shore_pine", ShoreSeed, ShoreHeight, ShoreLean);
+            Pine("forked_pine", 832, 4.6f, 0.2f);
+            Pine("salt_pine", 1923, 3.9f, 0.44f);
+        }
         Quit();
     }
 

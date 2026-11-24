@@ -6,9 +6,8 @@ internal sealed class LanternAirflow
     private const int ProjectionIterations = 72;
     private const float GustAmplitude = 0.5f;
     private const float FairSpeed = 1.9f, SquallSpeed = 3.2f, CalmSpeedRatio = 0.23f;
-    private static readonly Vector3 SeaWind = new(0.8105f, 0f, -0.5858f);
-    private static readonly Vector3 CrossWind = new(-SeaWind.Z, 0f, SeaWind.X);
-    private readonly float[][] _wind = AllocateFaces(), _gust = AllocateFaces();
+    private readonly float[][] _east = AllocateFaces(), _south = AllocateFaces();
+    private readonly float[][] _eastShear = AllocateFaces(), _southShear = AllocateFaces(), _lift = AllocateFaces();
     private readonly LanternFlowDomain _domain;
     public readonly float[][] Velocity = AllocateFaces();
 
@@ -19,8 +18,8 @@ internal sealed class LanternAirflow
         for (int y = 0; y <= LanternFlowDomain.Height; y++)
         for (int x = 0; x <= LanternFlowDomain.Width; x++)
             SetWind(x, y, z);
-        Project(_wind);
-        Project(_gust);
+        foreach (var field in new[] { _east, _south, _eastShear, _southShear, _lift })
+            Project(field);
     }
 
     private static float[][] AllocateFaces() => new[] {
@@ -32,13 +31,18 @@ internal sealed class LanternAirflow
         Vector3 p = LanternFlowDomain.Position(x,y,z);
         // A vertically sheared gust exchanges air through the single open bay.
         float shear = MathF.Sin((p.Y - LanternFlowDomain.Centre.Y) * 0.9f);
-        Vector3 gust = CrossWind * shear + Vector3.Up * (0.28f * MathF.Sin(p.X * 0.8f + p.Z * 0.4f));
-        for (int a = 0; a < _wind.Length; a++)
+        if (_domain.FaceOpen[0][i])
         {
-            if (!_domain.FaceOpen[a][i]) continue;
-            _wind[a][i] = SeaWind[a];
-            _gust[a][i] = gust[a];
+            _east[0][i] = 1f;
+            _southShear[0][i] = -shear;
         }
+        if (_domain.FaceOpen[2][i])
+        {
+            _south[2][i] = 1f;
+            _eastShear[2][i] = shear;
+        }
+        if (_domain.FaceOpen[1][i])
+            _lift[1][i] = 0.28f * MathF.Sin(p.X * 0.8f + p.Z * 0.4f);
     }
 
     private void Project(float[][] u)
@@ -70,13 +74,31 @@ internal sealed class LanternAirflow
         }
     }
 
-    public void SetWeather(float seconds, Vector2 weather)
+    internal static Vector2 PresetVentilation(Vector2 weather)
     {
+        if (!weather.IsFinite() || weather != weather.Clamp(Vector2.Zero, Vector2.One))
+            throw new ArgumentOutOfRangeException(nameof(weather));
         float speed = Mathf.Lerp(FairSpeed, SquallSpeed, weather.X) * Mathf.Lerp(1.0f, CalmSpeedRatio, weather.Y);
+        return HorizontalWind.SeaBreeze.Heading * speed;
+    }
+
+    internal static float ShelteredSpeed(float windSpeed)
+    {
+        if (windSpeed <= HorizontalWind.FairSpeed)
+            return FairSpeed * windSpeed / HorizontalWind.FairSpeed;
+        float weight = Mathf.Clamp(Mathf.InverseLerp(HorizontalWind.FairSpeed, HorizontalWind.GaleSpeed, windSpeed), 0, 1);
+        return Mathf.Lerp(FairSpeed, SquallSpeed, weight);
+    }
+
+    public void SetVentilation(float seconds, Vector2 wind)
+    {
+        if (!wind.IsFinite()) throw new ArgumentOutOfRangeException(nameof(wind));
+        float speed = wind.Length();
         float gust = GustAmplitude * MathF.Sin(seconds * 0.57f) + 0.22f * MathF.Sin(seconds * 1.13f);
-        // Pressure projection is linear with fixed walls. Reusing projected basis flows avoids solving Poisson every tick.
+        // Pressure projection is linear for fixed walls, including when the external wind turns.
         for (int a = 0; a < Velocity.Length; a++)
         for (int i = 0; i < Velocity[a].Length; i++)
-            Velocity[a][i] = speed * (_wind[a][i] + _gust[a][i] * gust);
+            Velocity[a][i] = wind.X * _east[a][i] + wind.Y * _south[a][i]
+                + gust * (wind.X * _eastShear[a][i] + wind.Y * _southShear[a][i] + speed * _lift[a][i]);
     }
 }

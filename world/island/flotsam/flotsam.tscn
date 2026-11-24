@@ -1,0 +1,14 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://world/island/flotsam/OffshoreFlotsam.cs" id="source"]
+[ext_resource type="Script" path="res://world/island/flotsam/FlotsamSupply.cs" id="settings"]
+[ext_resource type="PackedScene" path="res://world/island/flotsam/cargo_board.tscn" id="board"]
+[ext_resource type="PackedScene" path="res://world/island/flotsam/net_float.tscn" id="float"]
+
+[sub_resource type="Resource" id="Supply"]
+script = ExtResource("settings")
+Cargo = Array[PackedScene]([ExtResource("board"), ExtResource("float")])
+
+[node name="OffshoreFlotsam" type="Node3D"]
+script = ExtResource("source")
+Supply = SubResource("Supply")

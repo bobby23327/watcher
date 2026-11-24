@@ -10,6 +10,21 @@ uniform float squall : hint_range(0.0, 1.0) = 0.0;
 uniform float shoreline_extent : hint_range(0.3, 2.0) = 1.0;
 uniform sampler2D crest_front_field : hint_default_black, repeat_disable, filter_linear;
 uniform vec4 crest_front_domain = vec4(0.0);
+uniform float offshore_rise_m = 0.0;
+
+float offshore_height(vec2 world_xz) {
+	vec2 domain = vec2(textureSize(coastal_bed, 0)) * BED_CELL_M;
+	return offshore_rise_m * textureLod(coastal_bed, world_xz / domain + 0.5, 0.0).b;
+}
+
+vec3 offshore_surface(vec2 world_xz) {
+	float height = offshore_height(world_xz);
+	if (height == 0.0 || height == offshore_rise_m) return vec3(height, 0.0, 0.0);
+	vec2 step_x = vec2(BED_CELL_M, 0.0);
+	vec2 slope = vec2(offshore_height(world_xz + step_x) - offshore_height(world_xz - step_x),
+			offshore_height(world_xz + step_x.yx) - offshore_height(world_xz - step_x.yx));
+	return vec3(height, slope / (2.0 * BED_CELL_M));
+}
 
 const vec2 WHITECAP_HEIGHT_RANGE_M = vec2(0.36, 0.78);
 const float SHOAL_BREAK_HEIGHT_RELIEF_M = 0.12;

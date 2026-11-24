@@ -3,9 +3,8 @@ using System;
 using SeaState = WatchStation.SeaState;
 
 [Tool]
-public partial class Woodland : Node3D
+public partial class Woodland : Node3D, IWindReceiver
 {
-    public const float DuskWind = 0.29f;
     public static readonly ConcavePolygonShape3D RockCap = GD.Load<ConcavePolygonShape3D>("res://world/island/meshes/planting_caps.res");
     [Export]
     public ConcavePolygonShape3D Terrain { get; set; } = RockCap;
@@ -21,8 +20,7 @@ public partial class Woodland : Node3D
     public float StormNeedleTravel { get; set; } = 0.087f;
     [ExportToolButton("Replant woodland")]
     public Callable ReplantAction => Callable.From(Replant);
-    private float _windStrength = DuskWind;
-    private Vector2 _heading = AirConditions.DefaultHeading;
+    private HorizontalWind _wind = HorizontalWind.SeaBreeze;
 
     public override void _Ready()
     {
@@ -38,13 +36,13 @@ public partial class Woodland : Node3D
         var growth = new MeadowScatter();
         growth.Build(rock, field, TuftsPerSquareMetre, BotanicalSeed);
         GetNode<MeshInstance3D>("MeadowTurf").Mesh = growth.Turf.Mesh();
-        foreach (int species in Enum.GetValues<MeadowScatter.Species>())
+        foreach (var tuft in Enum.GetValues<MeadowScatter.Tuft>())
         {
-            var grasses = (MultiMeshInstance3D)GetNode<Node3D>("Grasses").GetChild(species);
-            grasses.Multimesh = growth.Batch((MeadowScatter.Species)species);
+            var grasses = GetNode<MultiMeshInstance3D>($"Grasses/{tuft}");
+            grasses.Multimesh = growth.Batch(tuft);
         }
         PlantPines(rock, field);
-        SetWind(_windStrength, _heading);
+        SetWind(_wind);
     }
 
     private void PlantPines(RockSurface rock, MeadowField field)
@@ -75,30 +73,19 @@ public partial class Woodland : Node3D
         GetNode<MeshInstance3D>("ExposedRoots").Mesh = roots.Mesh();
     }
 
-    public void SetWeather(SeaState state)
-    {
-        var wind = state switch
-        {
-            SeaState.BlueHour => DuskWind,
-            SeaState.Squall => 1.0f,
-            SeaState.DeadCalm => 0.0f,
-            _ => throw new ArgumentOutOfRangeException(nameof(state), state, "Unknown woodland sea state.")
-        };
-        SetWind(wind, AirConditions.DefaultHeading);
-    }
+    public void SetWeather(SeaState state) => SetWind(state.DefaultWind());
 
-    public void SetWind(float wind, Vector2 heading)
+    public void SetWind(HorizontalWind wind)
     {
-        _windStrength = wind;
-        _heading = heading;
+        _wind = wind;
         foreach (MultiMeshInstance3D grasses in GetNode<Node3D>("Grasses").GetChildren())
         {
-            Island.Bend(grasses, wind * StormGrassTravel, heading);
+            wind.Bend(grasses, StormGrassTravel);
         }
         foreach (var marker in GetNode<Node3D>("PineSites").GetChildren())
         {
             var crown = marker.GetNode<MeshInstance3D>("Pine/Crown");
-            Island.Bend(crown, wind * StormNeedleTravel, heading);
+            wind.Bend(crown, StormNeedleTravel);
         }
     }
 }

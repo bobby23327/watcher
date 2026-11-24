@@ -10,6 +10,13 @@
 [ext_resource type="AudioStream" path="res://world/soundscape/plunge.wav" id="plunge"]
 [ext_resource type="AudioStream" path="res://world/soundscape/resurface.wav" id="surface"]
 
+[ext_resource type="Script" path="res://world/soundscape/thunder/StormThunder.cs" id="thunder"]
+[ext_resource type="AudioStream" path="res://world/soundscape/thunder/crack_short.ogg" id="crack1"]
+[ext_resource type="AudioStream" path="res://world/soundscape/thunder/crack_split.ogg" id="crack2"]
+[ext_resource type="AudioStream" path="res://world/soundscape/thunder/roll_short.ogg" id="roll1"]
+[ext_resource type="AudioStream" path="res://world/soundscape/thunder/roll_broad.ogg" id="roll2"]
+[ext_resource type="AudioStream" path="res://world/soundscape/thunder/roll_long.ogg" id="roll3"]
+
 [node name="Soundscape" type="Node3D"]
 script = ExtResource("1")
 
@@ -20,6 +27,10 @@ volume_db = -17.0
 [node name="Wind" type="AudioStreamPlayer" parent="."]
 stream = ExtResource("3")
 volume_db = -22.0
+
+[node name="Windward" type="AudioStreamPlayer" parent="."]
+stream = ExtResource("3")
+volume_db = -60.0
 
 [node name="BuoyBell" type="AudioStreamPlayer3D" parent="."]
 stream = ExtResource("4")
@@ -45,3 +56,8 @@ stream = ExtResource("plunge")
 
 [node name="Surface" type="AudioStreamPlayer" parent="Immersion"]
 stream = ExtResource("surface")
+
+[node name="Thunder" type="Node3D" parent="."]
+script = ExtResource("thunder")
+Cracks = Array[AudioStream]([ExtResource("crack1"), ExtResource("crack2")])
+Rolls = Array[AudioStream]([ExtResource("roll1"), ExtResource("roll2"), ExtResource("roll3")])

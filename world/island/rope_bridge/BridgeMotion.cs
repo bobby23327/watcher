@@ -1,15 +1,14 @@
 using Godot;
 using System;
-using SeaState = WatchStation.SeaState;
 
 [Tool]
 public partial class BridgeMotion : RefCounted
 {
-    public static readonly Godot.Collections.Array<float> StateWind = new() { 0.2f, 1.0f, 0.024f };
     public const float RiderSideTolerance = 0.14f;
     public const float MaxLoadDepression = 0.25f;
     public const float FootprintFalloff = 56.0f;
-    public const float WeatherResponse = 0.23f;
+    private const float SwayDamping = 1.7f;
+    private const float SwayAngularFrequency = 2.25f;
     public const float WeightResponse = 1.9f;
     public const float RiderReach = 0.38f;
     public Vector3 Origin = Vector3.Zero;
@@ -20,8 +19,8 @@ public partial class BridgeMotion : RefCounted
     public Vector3 Across = Vector3.Right;
     public float HorizontalLength = 1.0f;
     public float LandingFraction = 0.05f;
-    public float Wind = 0.2f;
-    public float TargetWind = 0.2f;
+    private float _crosswind;
+    private float _swayRate;
     public float RiderLoad = 0.0f;
     public float RiderAt = 0.5f;
     public float Clock = 0.0f;
@@ -43,23 +42,26 @@ public partial class BridgeMotion : RefCounted
         Across = Vector3.Up.Cross(Horizontal);
     }
 
-    public Error SetWeather(SeaState state)
-    {
-        if (!Enum.IsDefined(state))
-            return Error.InvalidParameter;
-        TargetWind = StateWind[(int)state];
-        return Error.Ok;
-    }
-
-    public void Tick(float windSeconds, float loadProgress, float riderSeconds)
+    public void Tick(float windSeconds, float crosswind, float loadProgress, float riderSeconds)
     {
         Clock += windSeconds;
-        Wind = Mathf.MoveToward(Wind, TargetWind, windSeconds * WeatherResponse);
+        AdvanceSway(windSeconds, crosswind);
         if (loadProgress >= 0.0f)
         {
             RiderAt = loadProgress;
         }
         RiderLoad = Mathf.MoveToward(RiderLoad, loadProgress >= 0.0f ? 1.0f : 0.0f, riderSeconds * WeightResponse);
+    }
+
+    private void AdvanceSway(float delta, float target)
+    {
+        // The deck rings down after a passing load. A steady load leaves it at rest.
+        float offset = _crosswind - target;
+        float quadrature = (_swayRate + SwayDamping * offset) / SwayAngularFrequency;
+        float decay = Mathf.Exp(-SwayDamping * delta);
+        float cosine = Mathf.Cos(SwayAngularFrequency * delta), sine = Mathf.Sin(SwayAngularFrequency * delta);
+        _crosswind = target + decay * (offset * cosine + quadrature * sine);
+        _swayRate = decay * (_swayRate * cosine - (SwayDamping * quadrature + SwayAngularFrequency * offset) * sine);
     }
 
     public Vector3 RestingPoint(float u)
@@ -81,15 +83,15 @@ public partial class BridgeMotion : RefCounted
         if (u >= 1.0f)
             return Destination;
         var envelope = Mathf.Sin(Mathf.Pi * SuspendedProgress(u));
-        var gust = Mathf.Sin(Clock * 1.2f + u * 1.8f) + 0.28f * Mathf.Sin(Clock * 2.27f - u * 3.4f);
-        var heave = Mathf.Sin(Clock * 1.67f - u * 2.2f) * 0.086f * Wind;
+        var heave = 0.06f * _crosswind * _crosswind;
         var footfall = Mathf.Exp(-FootprintFalloff * (u - RiderAt) * (u - RiderAt)) * RiderLoad;
-        return RestingPoint(u) + envelope * (Across * gust * Wind * 0.42f + Vector3.Up * (heave - MaxLoadDepression * footfall));
+        var sway = _crosswind * 0.42f;
+        return RestingPoint(u) + envelope * (Across * sway + Vector3.Up * (heave - MaxLoadDepression * footfall));
     }
 
     public Vector3 Bank(float u)
     {
-        var roll = Mathf.Sin(Mathf.Pi * SuspendedProgress(u)) * Wind * 0.077f * Mathf.Sin(Clock * 1.54f + u * 2.86f);
+        var roll = Mathf.Sin(Mathf.Pi * SuspendedProgress(u)) * _crosswind * 0.077f;
         return Across.Rotated(Horizontal, roll);
     }
 

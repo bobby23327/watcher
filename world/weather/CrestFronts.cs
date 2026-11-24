@@ -16,7 +16,8 @@ public partial class CrestFronts : MultiMeshInstance3D
     private static readonly StringName[] LipLighting =
     [
         "sea_sky_fill", "solar_direction", "sea_scatter_to_sun", "sea_cloud_blend",
-        "sea_cloud_active", "sea_cloud_earlier", "sea_cloud_later", "sea_cloud_domain_m"
+        "sea_cloud_active", "sea_cloud_earlier", "sea_cloud_later", "sea_cloud_domain_m", "island_solar_gain",
+        "sea_sky_bound", "sea_sky_previous", "sea_sky_current", "sea_sky_blend"
     ];
     private CrestFrontTracker _tracker;
     private CrestFrontField _field;
@@ -32,6 +33,12 @@ public partial class CrestFronts : MultiMeshInstance3D
     private float _lastClock = -1.0f;
     private float _firstObservation;
     private Vector2 _lastEye;
+
+    internal void SetOffshoreRise(float meters)
+    {
+        _tracker.OffshoreRiseMeters = meters;
+        _lip.SetShaderParameter("offshore_rise_m", meters);
+    }
 
     public void Setup(Vector2 wind, float steepness, ShaderMaterial water, CoastalBathymetry bed)
     {
@@ -53,12 +60,27 @@ public partial class CrestFronts : MultiMeshInstance3D
         if (_tracker == null) throw new InvalidOperationException("Set up the crest survey before advancing it.");
         if (!(float.IsFinite(clock) && clock >= 0.0f && weather.IsFinite() && float.IsFinite(scale) && scale >= 0.0f))
             throw new ArgumentOutOfRangeException(nameof(clock), "Crest time, weather and sea scale must be valid.");
-        if (!GodotObject.IsInstanceValid(eye) || weather.Y >= CalmCutoff || scale == 0.0f || eye.GlobalPosition.Y >= MaximumEyeHeightM)
+        if (!GodotObject.IsInstanceValid(eye) || weather.Y >= CalmCutoff || scale == 0.0f)
         {
             Suspend(water);
             return;
         }
         var position = new Vector2(eye.GlobalPosition.X, eye.GlobalPosition.Z);
+        float eyeHeight = eye.GlobalPosition.Y - _tracker.MeanHeightAt(position);
+        if (eyeHeight >= MaximumEyeHeightM)
+        {
+            Suspend(water);
+            return;
+        }
+        RecenterSurvey(position, clock);
+        _tracker.Survey(position, clock, scale, weather.X, sea);
+        float coverage = Mathf.SmoothStep(0.0f, SurveyWarmupS, clock - _firstObservation) * (1.0f - weather.Y);
+        coverage *= 1.0f - Mathf.SmoothStep(AerialFadeStartM, MaximumEyeHeightM, eyeHeight);
+        DrawSegments(position, clock, weather.X, coverage, water);
+    }
+
+    private void RecenterSurvey(Vector2 position, float clock)
+    {
         if (_lastClock < 0.0f || clock < _lastClock || clock - _lastClock > ResetGapS || position.DistanceTo(_lastEye) > RecenterJumpM)
         {
             _tracker.Reset();
@@ -66,10 +88,6 @@ public partial class CrestFronts : MultiMeshInstance3D
         }
         _lastClock = clock;
         _lastEye = position;
-        _tracker.Survey(position, clock, scale, weather.X, sea);
-        float coverage = Mathf.SmoothStep(0.0f, SurveyWarmupS, clock - _firstObservation) * (1.0f - weather.Y);
-        coverage *= 1.0f - Mathf.SmoothStep(AerialFadeStartM, MaximumEyeHeightM, eye.GlobalPosition.Y);
-        DrawSegments(position, clock, weather.X, coverage, water);
     }
 
     private void Suspend(ShaderMaterial water)
@@ -103,7 +121,7 @@ public partial class CrestFronts : MultiMeshInstance3D
     {
         var along = new Vector3(segment.Tangent.X, 0.0f, segment.Tangent.Y) * segment.HalfLength;
         var across = new Vector3(segment.Normal.X, 0.0f, segment.Normal.Y) * segment.Width;
-        var root = new Vector3(segment.Center.X, 0.0f, segment.Center.Y);
+        var root = new Vector3(segment.Center.X, _tracker.MeanHeightAt(segment.Center), segment.Center.Y);
         Multimesh.SetInstanceTransform(index, new Transform3D(new Basis(along, Vector3.Up, across), root));
         Multimesh.SetInstanceCustomData(index, new Color(segment.Strength, segment.Bend, segment.Seed, 0.0f));
     }

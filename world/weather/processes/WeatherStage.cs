@@ -1,0 +1,56 @@
+using Godot;
+using System;
+
+public enum WeatherCellKind { None, Supercell, Thundershower }
+public enum MammatusScope { None, Global, Cell }
+
+[Tool, GlobalClass]
+public partial class WeatherStage : Resource
+{
+    [Export] public string DisplayName { get; set; } = "";
+    [Export(PropertyHint.Range, "0.1,7200,0.1,or_greater,suffix:s")]
+    public double DurationSeconds { get; set; } = 60;
+    [Export] public WatchStation.SeaState Sea { get; set; }
+    [Export] public WeatherProfile Air { get; set; }
+    [Export] public WeatherCellKind Cell { get; set; }
+    [Export] public MammatusScope Mammatus { get; set; }
+    [Export(PropertyHint.Range, "0,1,0.01")] public float MammatusStrength { get; set; }
+    [Export(PropertyHint.Range, "0.1,60,0.1,or_greater,suffix:km")]
+    public float MammatusRadiusKm { get; set; } = 12f;
+    [Export(PropertyHint.Range, "0,7200,0.1,or_greater,suffix:s")]
+    public float CoverageTransitionSeconds { get; set; }
+    [Export] public Godot.Collections.Array<WeatherStageEffect> Effects { get; set; } = new();
+
+    internal void Validate()
+    {
+        if (string.IsNullOrWhiteSpace(DisplayName))
+            throw new ArgumentException("A weather stage needs a display name.", nameof(DisplayName));
+        if (!double.IsFinite(DurationSeconds) || DurationSeconds <= 0)
+            throw new ArgumentOutOfRangeException(nameof(DurationSeconds));
+        if (!Enum.IsDefined(Sea)) throw new ArgumentOutOfRangeException(nameof(Sea));
+        if (!Enum.IsDefined(Cell)) throw new ArgumentOutOfRangeException(nameof(Cell));
+        ValidateMammatus();
+        Air?.Read();
+        ArgumentNullException.ThrowIfNull(Effects);
+        foreach (var effect in Effects)
+        {
+            if (effect is null) throw new ArgumentException($"Missing effect in stage {DisplayName}.", nameof(Effects));
+            effect.Validate();
+        }
+    }
+
+    private void ValidateMammatus()
+    {
+        if (!Enum.IsDefined(Mammatus)) throw new ArgumentOutOfRangeException(nameof(Mammatus));
+        if (!float.IsFinite(MammatusStrength) || MammatusStrength is < 0 or > 1)
+            throw new ArgumentOutOfRangeException(nameof(MammatusStrength));
+        if (!float.IsFinite(MammatusRadiusKm) || MammatusRadiusKm <= 0)
+            throw new ArgumentOutOfRangeException(nameof(MammatusRadiusKm));
+        if (!float.IsFinite(CoverageTransitionSeconds) || CoverageTransitionSeconds < 0)
+            throw new ArgumentOutOfRangeException(nameof(CoverageTransitionSeconds));
+        if (Mammatus == MammatusScope.Cell && Cell == WeatherCellKind.None)
+            throw new ArgumentException("Local mammatus needs a storm cell to follow.", nameof(Cell));
+        if (Mammatus == MammatusScope.None && MammatusStrength > 0)
+            throw new ArgumentException("Mammatus strength requires a coverage scope.", nameof(MammatusStrength));
+    }
+}

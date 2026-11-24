@@ -19,13 +19,15 @@ public partial class WaveParticlesSolver : RefCounted
     private Godot.Collections.Array<WaveParticlesRay> _rays = new();
     private RandomNumberGenerator _rng = new RandomNumberGenerator();
     private Vector2 _initialHeading;
+    private float _offshoreRiseMeters;
 
-    public void Start(Vector2 windDirection)
+    public void Start(Vector2 windDirection, float offshoreRiseMeters = 0)
     {
         if (!(windDirection.IsFinite() && windDirection.LengthSquared() > 0.0f))
             throw new InvalidOperationException("Wave particles require a wind direction.");
         Bed = new CoastalBathymetry();
-        Field.SurveyWetCells(Bed);
+        _offshoreRiseMeters = offshoreRiseMeters;
+        Field.SurveyWetCells(Bed, offshoreRiseMeters);
         _rng.Seed = (ulong)FieldSeed;
         var wind = windDirection.Normalized();
         _initialHeading = wind;
@@ -35,7 +37,7 @@ public partial class WaveParticlesSolver : RefCounted
             var ray = new WaveParticlesRay();
             if (slot < FairCount)
             {
-                ray.Spawn(wind, 0.0f, _rng, WaveParticlesRay.Birth.EstablishedSea, Bed);
+                ray.Spawn(wind, 0.0f, _rng, WaveParticlesRay.Birth.EstablishedSea, Bed, offshoreRiseMeters: offshoreRiseMeters);
             }
             _rays.Add(ray);
         }
@@ -45,10 +47,15 @@ public partial class WaveParticlesSolver : RefCounted
         Field.PublishSnapshot();
     }
 
-    public void PrepareStep(Vector2 weather, Population population) => PrepareSteps(weather, population, _initialHeading, 1.0f, 1);
+    public void PrepareStep(Vector2 weather, Population population) => PrepareSteps(weather, population, _initialHeading, 1.0f, 1, _offshoreRiseMeters);
 
-    internal void PrepareSteps(Vector2 weather, Population population, Vector2 heading, float windGain, int steps)
+    internal void PrepareSteps(Vector2 weather, Population population, Vector2 heading, float windGain, int steps, float offshoreRiseMeters)
     {
+        if (_offshoreRiseMeters != offshoreRiseMeters)
+        {
+            Field.SurveyWetCells(Bed, offshoreRiseMeters);
+            _offshoreRiseMeters = offshoreRiseMeters;
+        }
         for (int i = 0; i < steps; i++)
             AdvanceRays(weather, i == 0 ? population : Population.Continue, heading, windGain);
         Field.Rasterize(_rays);
@@ -69,9 +76,9 @@ public partial class WaveParticlesSolver : RefCounted
             {
                 if (slot >= target || windGain == 0.0f)
                     continue;
-                ray.Spawn(heading, weather.X, _rng, WaveParticlesRay.Birth.NewWindWave, Bed, windGain);
+                ray.Spawn(heading, weather.X, _rng, WaveParticlesRay.Birth.NewWindWave, Bed, windGain, _offshoreRiseMeters);
             }
-            ray.Advance(StepSeconds, Bed);
+            ray.Advance(StepSeconds, Bed, _offshoreRiseMeters);
         }
     }
 }

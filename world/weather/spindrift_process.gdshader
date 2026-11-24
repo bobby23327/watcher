@@ -6,6 +6,7 @@ render_mode disable_velocity, disable_force;
 
 uniform vec2 observer_heading = vec2(0.0, -1.0);
 uniform float sea_activity = 1.0;
+uniform float driving_rain = 0.0;
 
 const uint DROPLETS_PER_GUST = 8u;
 const int SOURCE_ATTEMPTS = 3;
@@ -18,7 +19,9 @@ const vec2 GUST_SELECTION = vec2(0.35, 0.83);
 const vec2 GUST_SCATTER_M = vec2(0.38, 1.85);
 const vec2 FAIR_STORM_EMISSION_CHANCE = vec2(0.16, 1.0);
 uniform vec2 air_velocity = vec2(3.24, -2.34);
-const vec2 DROP_DRAG_PER_SECOND = vec2(0.62, 2.1);
+const vec2 BEAD_DRAG_PER_SECOND = vec2(0.65, 1.45);
+const vec2 MIST_DRAG_PER_SECOND = vec2(4.2, 7.0);
+const float MAX_MIST_FRACTION = 0.44;
 
 struct SurfaceParcel {
 	vec2 source;
@@ -59,10 +62,12 @@ SurfaceParcel sample_parcel(vec2 source) {
 	parcel.position = vec3(source.x, 0.0, source.y) + displacement;
 	float coast = basalt_shoal_distance(parcel.position.xz);
 	vec2 slope = ocean_world_gradient(parcel.mapping, parcel.gradient);
-	float depth_m = coastal_bed_depth_m(parcel.position.xz);
+	float mean_height = offshore_height(parcel.position.xz);
+	float depth_m = coastal_bed_depth_m(parcel.position.xz) + mean_height;
 	float instability = swell_breaking_weight(parcel.position.y, 1.0 - determinant(parcel.mapping), slope, depth_m);
 	parcel.breaking = crest_front_breaking(source, instability);
 	parcel.breaking *= smoothstep(-0.2, 1.3, coast);
+	parcel.position.y += mean_height;
 	return parcel;
 }
 
@@ -72,6 +77,7 @@ vec3 orbital_velocity(SurfaceParcel parcel) {
 	mat2 mapping;
 	sample_swell_surface_at(parcel.source, parcel.span, wave_clock - WATER_VELOCITY_INTERVAL_S, previous, gradient, mapping);
 	previous += vec3(parcel.source.x, 0.0, parcel.source.y);
+	previous.y += offshore_height(previous.xz);
 	float clock_rate = mix(0.10, 1.0, sea_activity);
 	return (parcel.position - previous) * (clock_rate / WATER_VELOCITY_INTERVAL_S);
 }
@@ -99,7 +105,8 @@ bool find_breaker(vec2 observer, vec2 wind, uint cluster, inout uint seed, out S
 
 void start() {
 	uint seed = mix_bits(NUMBER + RANDOM_SEED);
-	float chance = mix(FAIR_STORM_EMISSION_CHANCE.x, FAIR_STORM_EMISSION_CHANCE.y, squall) * sea_activity;
+	float weather = mix(squall, 1.0, 0.17 * driving_rain);
+	float chance = mix(FAIR_STORM_EMISSION_CHANCE.x, FAIR_STORM_EMISSION_CHANCE.y, weather) * sea_activity;
 	ACTIVE = draw_random(seed) < chance;
 	if (ACTIVE) {
 		float seed_size = draw_random(seed);
@@ -108,11 +115,15 @@ void start() {
 		SurfaceParcel parcel;
 		ACTIVE = find_breaker(EMISSION_TRANSFORM[3].xz, wind, mix_bits(NUMBER / DROPLETS_PER_GUST + RANDOM_SEED), seed, parcel);
 		if (ACTIVE) {
+			float wind_speed = length(air_velocity);
+			bool mist = draw_random(seed) < (MAX_MIST_FRACTION + 0.09 * driving_rain) * smoothstep(2.0, 12.0, wind_speed);
 			TRANSFORM = mat4(1.0);
 			TRANSFORM[3].xyz = parcel.position + vec3(0.0, DETACHMENT_HEIGHT_M, 0.0);
 			VELOCITY = launch_velocity(parcel, wind, seed_size, seed_kick);
-			CUSTOM = vec4(parcel.source, 0.0, seed_size);
-			COLOR = vec4(seed_kick, mix(0.34, 1.0, seed_size), parcel.span, parcel.breaking);
+			// A negative size marks a mist parcel for both transport and rendering.
+			CUSTOM = vec4(parcel.source, 0.0, mist ? -max(seed_size, 0.0001) : seed_size);
+			float lifetime_s = mist ? mix(0.73, 1.0, seed_size) : mix(0.39, 0.70, seed_size);
+			COLOR = vec4(seed_kick, lifetime_s, parcel.span, parcel.breaking);
 		}
 	}
 }
@@ -124,18 +135,28 @@ float track_surface(vec3 point, float span, inout vec2 source) {
 	sample_swell_surface(source, span, wave, gradient, mapping);
 	vec2 correction = ocean_parcel_step(mapping, point.xz - source - wave.xz);
 	source += correction;
-	return wave.y + dot(gradient, correction);
+	return offshore_height(point.xz) + wave.y + dot(gradient, correction);
+}
+
+vec3 air_transport(vec3 velocity, vec2 wind, float size, float age, float dt) {
+	bool mist = size < 0.0;
+	vec2 drag_range = mist ? MIST_DRAG_PER_SECOND : BEAD_DRAG_PER_SECOND;
+	float drag = mix(drag_range.y, drag_range.x, abs(size));
+	// Air rising over the breaking crest briefly carries the atomized sheet.
+	float updraft = mist ? 0.16 * length(wind) * (1.0 - smoothstep(0.0, 0.46, age)) : 0.0;
+	vec3 terminal = vec3(wind.x, updraft - SPRAY_GRAVITY_MPS2 / drag, wind.y);
+	return mix(terminal, velocity, exp(-drag * dt));
 }
 
 void process() {
 	// The emission sample already uses this tick's wave clock.
 	if (ACTIVE && !RESTART) {
 		vec2 wind = air_velocity;
-		float drag = mix(DROP_DRAG_PER_SECOND.x, DROP_DRAG_PER_SECOND.y, CUSTOM.w);
-		VELOCITY += (vec3(wind.x, 0.0, wind.y) - VELOCITY) * (1.0 - exp(-drag * DELTA));
-		VELOCITY.y -= SPRAY_GRAVITY_MPS2 * DELTA;
-		TRANSFORM[3].xyz += VELOCITY * DELTA;
-		vec3 flight = normalize(VELOCITY);
+		vec3 previous = VELOCITY;
+		VELOCITY = air_transport(previous, wind, CUSTOM.w, CUSTOM.z, DELTA);
+		TRANSFORM[3].xyz += 0.5 * (previous + VELOCITY) * DELTA;
+		vec3 along = CUSTOM.w < 0.0 ? VELOCITY + vec3(wind.x, 0.0, wind.y) : VELOCITY;
+		vec3 flight = length(along) > 0.001 ? normalize(along) : vec3(0, 1, 0);
 		vec3 reference = abs(flight.y) < 0.98 ? vec3(0, 1, 0) : vec3(0, 0, 1);
 		TRANSFORM[0].xyz = flight;
 		TRANSFORM[1].xyz = normalize(cross(flight, reference));

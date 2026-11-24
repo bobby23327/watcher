@@ -54,7 +54,7 @@ public partial class SatelliteLandform : RefCounted
         Cliff.Joints.Add(new Vector2I(col, row), site, rim, cap);
         if (grade.X > 2.2f && top > 4.5f)
         {
-            Cliff.Dressing.Scatter(site, cap, field, Cliff.Random);
+            Cliff.Dressing.Scatter(Geology.CrownPeak(site, top), cap, field, Cliff.Random);
         }
     }
 

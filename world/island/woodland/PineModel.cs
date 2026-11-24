@@ -9,15 +9,14 @@ public partial class PineModel : RefCounted
     public static readonly Godot.Collections.Array<float> TrunkStations = new() { 0.0f, 0.07f, 0.19f, 0.34f, 0.49f, 0.67f, 0.8f, 0.92f, 1.0f };
     private MeshBuilder _mesh = new MeshBuilder(MeshBuilder.VertexData.WindWeighted);
     private RandomNumberGenerator _random = new RandomNumberGenerator();
-    private readonly PineSprays _needles;
-
-    public PineModel() => _needles = new PineSprays(_mesh, _random);
+    private PineSprays _needles;
     private List<Vector3> _trunk = new();
     private List<float> _trunkRadii = new();
 
-    public ArrayMesh Build(int seedValue, float height, float lean)
+    public ArrayMesh Build(int seedValue, float height, float lean, PineSprays.Form crown = PineSprays.Form.NeedleSprays)
     {
         _random.Seed = (ulong)seedValue;
+        _needles = new PineSprays(_mesh, _random) { CrownForm = crown };
         MakeTrunk(height, lean);
         var count = _random.RandiRange(15, 19);
         for (int i = 0; i < count; i++)

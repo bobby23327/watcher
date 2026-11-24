@@ -1,0 +1,9 @@
+[gd_resource type="Resource" format=3]
+[ext_resource type="Script" path="res://world/island/littoral/FlotationProfile.cs" id="profile"]
+[resource]
+script = ExtResource("profile")
+FullLiftToWeight = 0.38
+DragPerSecond = 2.1
+AngularDamping = 0.45
+DistributedLift = false
+BoxVolumeFraction = 0.5

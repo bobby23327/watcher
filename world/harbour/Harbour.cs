@@ -19,8 +19,7 @@ public partial class Harbour : Node3D
     {
         ArgumentNullException.ThrowIfNull(surface);
         _buoy.BindHeightSampler(surface.SampleHeight);
-        surface.ConditionsChanged += _station.SetWind;
-        _station.SetWind(surface.Conditions);
+        _station.BindWind(surface);
     }
 
     public void SetWeather(SeaState state)

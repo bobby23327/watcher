@@ -120,7 +120,7 @@ vec2 aeration_history(vec2 history, float breaking) {
 void fragment() {
 	vec2 p = (UV - 0.5) * FOAM_DOMAIN_METERS;
 	float coast = basalt_shoal_distance(p);
-	float depth_m = coastal_bed_depth_m(p);
+	float depth_m = coastal_bed_depth_m(p) + offshore_height(p);
 	vec2 history = vec2(0.0);
 	// The sounding saturates on high ground. The coastline mask disambiguates those dry inland cells.
 	if (depth_m > BED_DEPTH_RANGE_M.x + 0.02 || coast > WET_MARGIN_METERS.x) {

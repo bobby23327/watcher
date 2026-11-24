@@ -11,6 +11,7 @@ public partial class PatrolPlayer : SurveyWalker
     public float DegreesPerMousePixel { get; set; } = 0.105f;
     public Camera3D Lens { get; private set; }
     private Footsteps _footsteps;
+    private PatrolStorm _storm;
     private float _pitch = 0.0f;
     private Vector3 _lastEye = Vector3.Zero;
     private Vector3 _currentEye = Vector3.Zero;
@@ -26,8 +27,17 @@ public partial class PatrolPlayer : SurveyWalker
         _eyeToHead = collider.Position.Y + capsule.Height * 0.5f - EyeHeight;
     }
 
+    internal void BindStorm(PatrolStorm storm, WatchStation station)
+    {
+        _storm = storm;
+        storm.Bind(this, station);
+    }
+
+    protected override Vector3 WalkTarget(Vector3 intended) => _storm?.WalkVelocity(intended) ?? intended;
+
     public void SpawnAt(Marker3D marker)
     {
+        _storm?.Reset();
         var forward = -marker.GlobalBasis.Z;
         var horizontal = new Vector2(forward.X, forward.Z);
         if (horizontal.IsZeroApprox())
@@ -43,6 +53,9 @@ public partial class PatrolPlayer : SurveyWalker
 
     public void SetControlled(bool active)
     {
+        _storm?.SetControlled(active);
+        AimLens();
+        Lens.GlobalPosition = _currentEye;
         SetPhysicsProcess(active);
         SetProcess(active);
         SetProcessUnhandledInput(active);
@@ -58,7 +71,7 @@ public partial class PatrolPlayer : SurveyWalker
             Vector2 motion = ((InputEventMouseMotion)@event).ScreenRelative * Mathf.DegToRad(DegreesPerMousePixel);
             RotateY(-motion.X);
             _pitch = Mathf.Clamp(_pitch - motion.Y, -PitchLimit, PitchLimit);
-            AimLens();
+            if (_storm == null) AimLens();
         }
     }
 
@@ -70,6 +83,7 @@ public partial class PatrolPlayer : SurveyWalker
     public override void _PhysicsProcess(double deltaSeconds)
     {
         float delta = (float)deltaSeconds;
+        _storm?.SamplePhysics(delta);
         var axis = Input.GetVector("survey_left", "survey_right", "survey_forward", "survey_back");
         var direction = GlobalBasis * new Vector3(axis.X, 0.0f, axis.Y);
         var fast = Input.IsActionPressed("survey_fast");
@@ -100,9 +114,11 @@ public partial class PatrolPlayer : SurveyWalker
         }
     }
 
-    public override void _Process(double _delta)
+    public override void _Process(double delta)
     {
         // Render between physics poses so a high-refresh display sees continuous travel.
-        Lens.GlobalPosition = _lastEye.Lerp(_currentEye, (float)Engine.GetPhysicsInterpolationFraction());
+        var eye = _lastEye.Lerp(_currentEye, (float)Engine.GetPhysicsInterpolationFraction());
+        if (_storm == null) Lens.GlobalPosition = eye;
+        else _storm.Present((float)delta, eye, new Vector3(_pitch, GlobalRotation.Y, 0));
     }
 }

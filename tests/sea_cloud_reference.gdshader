@@ -10,7 +10,7 @@ const int REFERENCE_STEPS = 240;
 void fragment() {
 	vec2 surface = (UV - 0.5) * shadow_domain_m * KM_PER_METRE;
 	vec3 origin = vec3(surface.x, 0.0, surface.y);
-	vec2 span = cloud_ray_segment(origin, sun_direction, vec2(scud_heights_km().x, CLOUD_TOP_KM));
+	vec2 span = cloud_ray_segment(origin, sun_direction, vec2(scud_heights_km().x, CLOUD_TOP_KM), CLOUD_RANGE_KM);
 	float step_km = (span.y - span.x) / float(REFERENCE_STEPS);
 	vec2 drift = cloud_drift_km();
 	vec2 optical_depth = vec2(0.0);

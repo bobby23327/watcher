@@ -29,6 +29,7 @@ public partial class PatrolCoveLightingTest : AsyncSceneTest
             throw new NotSupportedException("The patrol cove regression requires a Forward+ graphics device.");
         SetUpPatrol();
         await WaitForDraws(WarmupFrames);
+        VerifyCoastalSunlight();
         Paused = true;
         var cliff = _game.Station.GetNode<VoxelGI>("BeaconBounce/ColumnarCliffs");
         if (cliff.Data == null || !cliff.IsVisibleInTree() || Root.GetCamera3D() != _eye)
@@ -43,6 +44,24 @@ public partial class PatrolCoveLightingTest : AsyncSceneTest
         if (sea > MaximumSeaColorShift || stone < MinimumStoneColorShift)
             throw new InvalidOperationException("The visible cliff volume must light the dock without outlining its footprint on the sea.");
         Quit();
+    }
+
+    private void VerifyCoastalSunlight()
+    {
+        var station = _game.Station;
+        var water = (ShaderMaterial)station.GetNode<Ocean>("Weather/Sea").MaterialOverride;
+        var later = water.GetShaderParameter("sea_cloud_later").As<Texture2D>();
+        if (later == null || water.GetShaderParameter("sea_cloud_active").AsSingle() != 1f)
+            throw new InvalidOperationException("The afternoon sea must receive a live solar projection.");
+        string[] paths = ["BasaltIsland/ColumnarBasalt", "BasaltIsland/Littoral/ContinentalShelf",
+            "BasaltIsland/LighthouseApron", "LighthouseSite/Lighthouse/Shaft"];
+        foreach (string path in paths)
+        {
+            var material = (ShaderMaterial)station.GetNode<MeshInstance3D>(path).GetActiveMaterial(0);
+            if (material.GetShaderParameter("sea_cloud_later").As<Texture2D>() != later
+                || material.GetShaderParameter("island_solar_gain").AsSingle() != water.GetShaderParameter("island_solar_gain").AsSingle())
+                throw new InvalidOperationException($"The sea and {path} must receive sunlight from the same weather instance.");
+        }
     }
 
     private void SetUpPatrol()

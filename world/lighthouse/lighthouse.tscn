@@ -4,6 +4,7 @@
 [ext_resource type="Shader" path="res://world/lighthouse/plaster.gdshader" id="2_plaster"]
 [ext_resource type="PackedScene" path="res://world/lighthouse/models/Masonry.glb" id="3_masonry"]
 [ext_resource type="PackedScene" path="res://world/lighthouse/models/Porch.glb" id="4_porch"]
+[ext_resource type="PackedScene" path="res://game/storm_interaction/porch_door.tscn" id="porch_door"]
 [ext_resource type="PackedScene" path="res://world/lighthouse/models/StudyWindow.glb" id="5_window"]
 [ext_resource type="PackedScene" path="res://world/lighthouse/models/Gallery.glb" id="6_gallery"]
 [ext_resource type="PackedScene" path="res://world/lighthouse/models/LanternFrame.glb" id="7_frame"]
@@ -90,8 +91,13 @@ shape = ExtResource("27_service")
 [node name="EntryPorch" parent="." groups=["rain_exterior"] instance=ExtResource("4_porch")]
 
 [node name="PorchFittings" type="StaticBody3D" parent="EntryPorch"]
-[node name="DoorChairAndThreshold" type="CollisionShape3D" parent="EntryPorch/PorchFittings"]
+[node name="ChairAndThreshold" type="CollisionShape3D" parent="EntryPorch/PorchFittings"]
 shape = ExtResource("24_porch")
+
+[node name="PorchDoor" parent="EntryPorch" instance=ExtResource("porch_door")]
+position = Vector3(-0.73, 0, 4.12)
+rotation = Vector3(0, -1.35, 0)
+metadata/fixture_id = &"lighthouse_porch_door"
 
 [node name="InspectionPlaque" type="Label3D" parent="EntryPorch"]
 position = Vector3(1.44915,1.66,3.90917)

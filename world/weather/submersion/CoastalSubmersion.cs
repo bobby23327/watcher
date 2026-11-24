@@ -13,6 +13,7 @@ public partial class CoastalSubmersion : Node3D
     public const int AirborneLayer = 19;
     public const int AirborneMask = 1 << AirborneLayer - 1;
     public const float WeatherResponseSeconds = 1.6f;
+    private const float LensSamplingBandMeters = 0.6f;
     [Export]
     public CoastalWaterOptics Optics { get; set; }
     [Export]
@@ -25,29 +26,27 @@ public partial class CoastalSubmersion : Node3D
         new NodePath("../Weather/Rain"),
         new NodePath("../Weather/Rain/NearDrops"),
         new NodePath("../Weather/SuspendedRain"),
-        new NodePath("../Weather/Sea/Surf")
+        new NodePath("../Weather/Sea/Surf"),
+        new NodePath("../Weather/Sea/Spindrift")
     };
-    public bool IsSubmerged
-    {
-        get => _waterEnvironment != null;
-    }
+    public bool IsSubmerged { get; private set; }
     public float DepthBelowSurface
     {
         get => _depth;
     }
     private float _depth = 0.0f;
-    private Camera3D _camera;
-    private Godot.Environment _originalEnvironment;
+    private Godot.Environment _airSource;
     private Godot.Environment _waterEnvironment;
-    private bool _originalAirborneVisibility = false;
-    private Godot.Collections.Array<GeometryInstance3D> _precipitation = new();
-    private List<uint> _originalLayers = new();
+    private readonly Godot.Collections.Array<GeometryInstance3D> _precipitation = new();
+    private readonly List<uint> _originalLayers = new();
     private Vector2 _weatherMix = Vector2.Zero;
     private Camera3D _observer;
     private float _underwaterSeconds;
     private float _maximumDepth;
     private float _previousImmersion;
     private WetLens _lens;
+    private WaterlineView _split;
+    private Ocean _sea;
 
     public override void _Ready()
     {
@@ -56,6 +55,9 @@ public partial class CoastalSubmersion : Node3D
             throw new InvalidOperationException("Submersion requires the weather surface it samples.");
         if (Optics == null)
             throw new InvalidOperationException("Submersion requires a CoastalWaterOptics resource.");
+        _split = GetNode<WaterlineView>("WaterlineView");
+        _sea = Surface.GetNode<Ocean>("Sea");
+        _split.Bind(_sea, GetParent());
         foreach (var path in AtmosphericGeometry)
         {
             var geometry = (GeometryInstance3D)GetNode(path);
@@ -75,23 +77,81 @@ public partial class CoastalSubmersion : Node3D
         if (!GodotObject.IsInstanceValid(observer))
             return;
         var eye = observer.GetCameraTransform().Origin;
-        var immersion = Surface.SampleHeight(new Vector2(eye.X, eye.Z)) - eye.Y;
+        float immersion = Surface.SampleHeight(new Vector2(eye.X, eye.Z)) - eye.Y;
         _depth = Mathf.Max(0.0f, immersion);
-        UpdateWaterline(observer, immersion, delta, continuous);
+        UpdateWaterline(immersion, delta, continuous);
         _previousImmersion = immersion;
         if (IsSubmerged)
         {
             _underwaterSeconds += delta;
             _maximumDepth = Mathf.Max(_maximumDepth, _depth);
-            UpdateEnvironment((float)(deltaSeconds * Surface.Clock.RateMultiplier));
+            float elapsed = delta * (float)Surface.Clock.RateMultiplier;
+            _weatherMix = _weatherMix.Lerp(Surface.CurrentWeather.AtmosphereBlend(), 1.0f - Mathf.Exp(-elapsed / WeatherResponseSeconds));
         }
+        UpdateLensContact(observer, immersion, delta);
     }
 
-    private void UpdateWaterline(Camera3D observer, float immersion, float delta, bool continuous)
+    private float RenderedDepth(Vector3 point) => _sea.SampleRenderedHeight(new Vector2(point.X, point.Z)) - point.Y;
+
+    private void UpdateLensContact(Camera3D camera, float immersion, float seconds)
+    {
+        if (Mathf.Abs(immersion) > LensSamplingBandMeters)
+        {
+            _lens.SetWaterline(Vector4.One * immersion, seconds);
+            if (immersion > 0) DrawWaterView(camera, Vector4.One, coversView: true);
+            else DrawAirView(camera);
+            return;
+        }
+        var size = camera.GetViewport().GetVisibleRect().Size;
+        var depths = new Vector4(RenderedDepth(camera.ProjectPosition(Vector2.Zero, camera.Near)),
+            RenderedDepth(camera.ProjectPosition(new Vector2(size.X, 0), camera.Near)),
+            RenderedDepth(camera.ProjectPosition(new Vector2(0, size.Y), camera.Near)),
+            RenderedDepth(camera.ProjectPosition(size, camera.Near)));
+        _lens.SetWaterline(depths, seconds);
+        if (depths[(int)depths.MaxAxisIndex()] < -WetLens.MeniscusMarginMeters)
+        {
+            DrawAirView(camera);
+            return;
+        }
+        DrawWaterView(camera, depths, coversView: depths[(int)depths.MinAxisIndex()] > WetLens.MeniscusMarginMeters);
+    }
+
+    private void DrawWaterView(Camera3D camera, Vector4 depths, bool coversView)
+    {
+        SeparateAirborneGeometry();
+        _split.Draw(camera, depths, coversView, WaterEnvironment(camera));
+    }
+
+    private void DrawAirView(Camera3D camera)
+    {
+        EndSplitView();
+        // Warm the capped target offscreen. Waves can cross the eye repeatedly in a single swim.
+        if (_split.NeedsPreparation(camera)) _split.Prepare(camera, WaterEnvironment(camera));
+    }
+
+    private Godot.Environment WaterEnvironment(Camera3D camera)
+    {
+        var air = ResolveAtmosphere(camera);
+        if (air != _airSource)
+        {
+            _airSource = air;
+            _waterEnvironment = Optics.MakeCameraEnvironment(air);
+        }
+        Optics.Apply(_waterEnvironment, air, _depth, IsSubmerged ? _weatherMix : Surface.CurrentWeather.AtmosphereBlend());
+        return _waterEnvironment;
+    }
+
+    private void EndSplitView()
+    {
+        _split.EndCapture();
+        RestoreAirborneGeometry();
+    }
+
+    private void UpdateWaterline(float immersion, float delta, bool continuous)
     {
         if (!IsSubmerged && immersion >= WaterlineHysteresis)
         {
-            EnterWater(observer);
+            EnterWater();
             if (continuous)
             {
                 const float FullPlungeMps = 2.4f;
@@ -119,6 +179,7 @@ public partial class CoastalSubmersion : Node3D
     {
         if (IsSubmerged)
             LeaveWater();
+        EndSplitView();
         _observer = next;
         _depth = 0.0f;
         _lens.ClearFilm();
@@ -137,39 +198,34 @@ public partial class CoastalSubmersion : Node3D
         ResetObservation(null);
     }
 
-    private void EnterWater(Camera3D observer)
+    private void EnterWater()
     {
         _underwaterSeconds = 0.0f;
         _maximumDepth = 0.0f;
-        _camera = observer;
-        _originalEnvironment = _camera.Environment;
-        _waterEnvironment = Optics.MakeCameraEnvironment(Atmosphere());
         _weatherMix = Surface.CurrentWeather.AtmosphereBlend();
-        Optics.Apply(_waterEnvironment, Atmosphere(), _depth, _weatherMix);
-        _camera.Environment = _waterEnvironment;
-        // Precipitation shares the sea's reflection layer. Only the submerged observer filters it.
-        _originalAirborneVisibility = _camera.GetCullMaskValue(AirborneLayer);
-        _originalLayers.Clear();
+        IsSubmerged = true;
+        EmitSignal(SignalName.ImmersionChanged, true);
+    }
+
+    private void SeparateAirborneGeometry()
+    {
+        if (_originalLayers.Count > 0) return;
         foreach (var geometry in _precipitation)
         {
             _originalLayers.Add(geometry.Layers);
             geometry.Layers = (uint)AirborneMask;
         }
-        _camera.SetCullMaskValue(AirborneLayer, false);
-        EmitSignal(SignalName.ImmersionChanged, true);
     }
 
     private void LeaveWater()
     {
-        if (GodotObject.IsInstanceValid(_camera))
-        {
-            if (_camera.Environment == _waterEnvironment)
-            {
-                _camera.Environment = _originalEnvironment;
-            }
-            _camera.SetCullMaskValue(AirborneLayer, _originalAirborneVisibility);
-        }
-        for (int index = 0; index < _precipitation.Count; index++)
+        IsSubmerged = false;
+        EmitSignal(SignalName.ImmersionChanged, false);
+    }
+
+    private void RestoreAirborneGeometry()
+    {
+        for (int index = 0; index < _originalLayers.Count; index++)
         {
             var geometry = _precipitation[index];
             if (GodotObject.IsInstanceValid(geometry) && geometry.Layers == AirborneMask)
@@ -177,26 +233,17 @@ public partial class CoastalSubmersion : Node3D
                 geometry.Layers = (uint)_originalLayers[index];
             }
         }
-        _camera = null;
-        _originalEnvironment = null;
-        _waterEnvironment = null;
-        EmitSignal(SignalName.ImmersionChanged, false);
+        _originalLayers.Clear();
     }
 
-    private Godot.Environment Atmosphere()
+    private static Godot.Environment ResolveAtmosphere(Camera3D camera)
     {
-        if (_originalEnvironment != null)
-            return _originalEnvironment;
-        var world = _camera.GetWorld3D();
+        if (camera.Environment != null)
+            return camera.Environment;
+        var world = camera.GetWorld3D();
         var air = world.Environment != null ? world.Environment : world.FallbackEnvironment;
         if (air == null)
             throw new InvalidOperationException("WatchStation needs a WorldEnvironment for water lighting.");
         return air;
-    }
-
-    private void UpdateEnvironment(float delta)
-    {
-        _weatherMix = _weatherMix.Lerp(Surface.CurrentWeather.AtmosphereBlend(), 1.0f - Mathf.Exp(-delta / WeatherResponseSeconds));
-        Optics.Apply(_waterEnvironment, Atmosphere(), _depth, _weatherMix);
     }
 }

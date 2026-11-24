@@ -1,0 +1,14 @@
+[remap]
+
+importer="glsl"
+type="RDShaderFile"
+uid="uid://1dhpuw11lmca"
+path="res://.godot/imported/film_transport.glsl-23191dfa1b14539fcd7036f77b28a095.res"
+
+[deps]
+
+source_file="res://game/storm_optics/film_transport.glsl"
+dest_files=["res://.godot/imported/film_transport.glsl-23191dfa1b14539fcd7036f77b28a095.res"]
+
+[params]
+

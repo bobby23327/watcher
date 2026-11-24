@@ -18,8 +18,14 @@ public partial class WatchStation : Node3D
     public delegate void ShelterChangedEventHandler(bool sheltered);
 
     public const string FixtureKey = "fixture_id";
+    [Export] public WeatherProcess InitialProcess { get; set; }
+    private WeatherPreset? _initialPreset;
     [Export]
-    public WeatherPreset InitialPreset { get; set; } = WeatherPreset.SeaBreeze;
+    public WeatherPreset InitialPreset
+    {
+        get => _initialPreset ?? WeatherPreset.SeaBreeze;
+        set => _initialPreset = value;
+    }
     public SeaState InitialWeather { get => InitialPreset.InitialSea(); set => InitialPreset = value.ToPreset(); }
     public IslandClock Clock { get; private set; }
     public Weather Ocean { get; private set; }
@@ -45,7 +51,8 @@ public partial class WatchStation : Node3D
         BindCoast();
         BindClock();
         Clock.BindEnvironment(this);
-        Ocean.SelectPreset(InitialPreset);
+        if (InitialProcess != null) Ocean.PlayProcess(InitialProcess);
+        else if (_initialPreset.HasValue) Ocean.SelectPreset(_initialPreset.Value);
         Ocean.SeaChanged += PublishWeather;
         PublishWeather(Ocean.CurrentWeather);
     }
@@ -53,19 +60,28 @@ public partial class WatchStation : Node3D
     private void BindCoast()
     {
         var island = GetNode<Island>("BasaltIsland");
+        var sea = Ocean.GetNode<Ocean>("Sea");
+        island.GetNode<Strandline>("Littoral/ShingleAndWrack").BindOcean(sea);
+        GetNode<OffshoreFlotsam>("OffshoreFlotsam").BindOcean(sea);
+        var shelf = island.GetNode<MeshInstance3D>("Littoral/ContinentalShelf");
+        sea.BindShelf((ShaderMaterial)shelf.MaterialOverride);
         var heights = GD.Load<Image>(WindEffects.ObstacleMapPath)
             ?? throw new InvalidOperationException("The wind obstacle survey is missing.");
         Ocean.Wind.BindObstacleMap(heights, GlobalTransform);
+        Ocean.GetNode<Gulls>("Gulls").BindCoast(heights, GlobalTransform,
+            GetNode<CollisionShape3D>("LighthouseSite/Lighthouse/IronGallery/Walkway/RingAndBalustrade"),
+            island.GetNode<CollisionShape3D>("CliffCollision/CliffFacesAndCaps"),
+            island.GetNode<CollisionShape3D>("Satellite/RockCollision/JointedCliffs"));
         Ocean.Wind.BindIsland(GetNode<Node3D>("LighthouseSite/Lighthouse"),
             island.GetNode<Node3D>("Woodland/PineSites/HollowPine/Pine"),
             island.GetNode<Node3D>("Woodland/PineSites/WestRidge/Pine"));
-        Ocean.ConditionsChanged += island.ApplyWind;
-        island.ApplyWind(Ocean.Conditions);
         GetNode<Soundscape>("Soundscape").ListenTo(RequireFixture("buoy_bell"), RequireFixture("diesel_engine"));
         GetNode<Harbour>("Harbour").ConfigureOcean(Ocean);
         GetNode<Surf>("Weather/Sea/Surf").BindRockFaces(
             GetNode<MeshInstance3D>("BasaltIsland/ColumnarBasalt"),
             GetNode<MeshInstance3D>("BasaltIsland/Satellite/ShatteredBasalt"));
+        Ocean.BindSunlight(this);
+        island.BindStoneReflections(sea.TerrainSurvey);
     }
 
     private void BindClock()
@@ -101,10 +117,11 @@ public partial class WatchStation : Node3D
         if (!Enum.IsDefined(preset)) return Error.InvalidParameter;
         if (!IsNodeReady())
         {
+            InitialProcess = null;
             InitialPreset = preset;
             return Error.Ok;
         }
-        if (preset != Ocean.Preset) Ocean.SelectPreset(preset);
+        if (Ocean.CurrentProcess != null || preset != Ocean.Preset) Ocean.SelectPreset(preset);
         return Error.Ok;
     }
 

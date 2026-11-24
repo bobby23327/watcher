@@ -27,14 +27,12 @@ internal sealed class LanternFogTransport
         }
     }
 
-    public void Advance(Vector2 weather, byte[] output)
+    public void Advance(Vector2 ventilation, byte[] output)
     {
-        if (!weather.IsFinite() || weather != weather.Clamp(Vector2.Zero, Vector2.One))
-            throw new ArgumentOutOfRangeException(nameof(weather));
         if (output.Length != _domain.Cells.Length)
             throw new ArgumentException("Density snapshot must match the lantern grid.", nameof(output));
         _time += StepSeconds;
-        _air.SetWeather(_time, weather);
+        _air.SetVentilation(_time, ventilation);
         FillBoundary();
         for (int i = 0; i < FluxSubsteps; i++) Transport();
         for (int n = 0; n < output.Length; n++)

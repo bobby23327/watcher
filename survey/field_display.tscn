@@ -124,21 +124,30 @@ grow_horizontal = 0
 
 [node name="PresetRow" type="HBoxContainer" parent="Layout/Weather/WeatherMenu"]
 
-[node name="WeatherButtons" type="GridContainer" parent="Layout/Weather/WeatherMenu/PresetRow"]
+[node name="WeatherPrograms" type="MenuButton" parent="Layout/Weather/WeatherMenu/PresetRow"]
 unique_name_in_owner = true
-columns = 3
-theme_override_constants/h_separation = 5
+focus_mode = 0
+tooltip_text = "选择天气过程；再次选择可用相同种子重演"
 
 [node name="AirToggle" type="Button" parent="Layout/Weather/WeatherMenu/PresetRow"]
 unique_name_in_owner = true
 focus_mode = 0
 text = "调风雨"
-tooltip_text = "调节风向、风速与雨量  [V]"
+tooltip_text = "调节风向、风速、雨量和外海抬升  [V]"
 toggle_mode = true
 
 [node name="AirSettings" type="VBoxContainer" parent="Layout/Weather/WeatherMenu"]
 unique_name_in_owner = true
 visible = false
+
+[node name="WeatherButtons" type="GridContainer" parent="Layout/Weather/WeatherMenu/AirSettings"]
+unique_name_in_owner = true
+columns = 3
+theme_override_constants/h_separation = 5
+
+[node name="MeasuredWeather" type="Label" parent="Layout/Weather/WeatherMenu/AirSettings"]
+unique_name_in_owner = true
+tooltip_text = "当前镜头位置的实际风雨"
 
 [node name="Rule" type="HSeparator" parent="Layout/Weather/WeatherMenu/AirSettings"]
 
@@ -212,6 +221,27 @@ theme_override_styles/grabber_area = SubResource("WeatherSliderFill")
 theme_override_styles/grabber_area_highlight = SubResource("WeatherSliderFill")
 scrollable = false
 
+[node name="SeaRow" type="HBoxContainer" parent="Layout/Weather/WeatherMenu/AirSettings/Instruments/Intensity"]
+
+[node name="Caption" type="Label" parent="Layout/Weather/WeatherMenu/AirSettings/Instruments/Intensity/SeaRow"]
+size_flags_horizontal = 3
+text = "外海抬升"
+
+[node name="OffshoreRise" type="SpinBox" parent="Layout/Weather/WeatherMenu/AirSettings/Instruments/Intensity/SeaRow"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(100, 0)
+step = 0.5
+suffix = "m"
+
+[node name="OffshoreRiseSlider" type="HSlider" parent="Layout/Weather/WeatherMenu/AirSettings/Instruments/Intensity"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 26)
+tooltip_text = "从两座岛的岸边向外弯起，数值为远海与岸边的平均水位差"
+theme_override_styles/slider = SubResource("WeatherSliderTrack")
+theme_override_styles/grabber_area = SubResource("WeatherSliderFill")
+theme_override_styles/grabber_area_highlight = SubResource("WeatherSliderFill")
+scrollable = false
+
 [node name="OilPaintPanel" parent="Layout" instance=ExtResource("paint_panel")]
 unique_name_in_owner = true
 
@@ -226,7 +256,7 @@ offset_bottom = -65.0
 grow_vertical = 0
 
 [node name="HelpText" type="Label" parent="Layout/Controls"]
-text = "拖动环视，滚轮调焦      [ / ]  切换观测点\n1–6  切换天气      V  调风雨      L  开关主灯      H  隐藏界面\nF2  灰阶校样      F3  油画面板      F4  开关油画滤镜\nTab  开关飞行      G  开关步行      Esc  返回\nWASD  移动      Shift  加速      空格  上升 / 跳跃      Q  下降"
+text = "拖动环视，滚轮调焦      [ / ]  切换观测点\n1–6  调试天气快照      V  调风雨      L  开关主灯      H  隐藏界面\nF2  灰阶校样      F3  油画面板      F4  开关油画滤镜\nTab  开关飞行      G  开关步行      Esc  返回\nWASD  移动      Shift  加速      空格  上升 / 跳跃      Q  下降"
 
 [node name="ModePlate" type="PanelContainer" parent="Layout"]
 anchor_top = 1.0

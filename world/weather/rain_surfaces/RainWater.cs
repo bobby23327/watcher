@@ -17,6 +17,10 @@ public sealed class RainWater
     // Outward normals +X, -X, +Z, -Z retain their water independently when the wind turns.
     public Vector4 Walls { get; private set; }
 
+    internal void CopyFrom(RainWater source) => (Ground, Pool, Walls) = (source.Ground, source.Pool, source.Walls);
+
+    internal bool Matches(RainWater other) => Ground == other.Ground && Pool == other.Pool && Walls == other.Walls;
+
     public void Advance(AirConditions air, float seconds)
     {
         if (!float.IsFinite(seconds) || seconds < 0)

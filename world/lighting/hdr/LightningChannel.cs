@@ -3,83 +3,105 @@ using Godot;
 [Tool]
 public partial class LightningChannel : MultiMeshInstance3D
 {
-    private const int TrunkSegments = 18;
-    private const int BranchSegments = 5;
-    private const int BranchJunction = 7;
-    private const float CloudBaseMetres = 1150.0f;
-    private const float OffshoreDistanceMetres = 610.0f;
-    private const float TrunkRadiusMetres = 1.1f;
-    private const float PeakRadiance = 64.0f;
-    private const float VisibleFlashFloor = 0.0005f;
-    private readonly StandardMaterial3D _plasma = new()
-    {
-        AlbedoColor = Colors.Black,
-        EmissionEnabled = true,
-        Emission = new Color(0.81f, 0.89f, 1.0f),
-        SpecularMode = BaseMaterial3D.SpecularModeEnum.Disabled
-    };
-    private int _strike = -1;
+    private const int SpineSegments = 64;
+    private const int ForkSegments = 16;
+    private const int TwigSegments = 8;
+    private const int ForkCount = 6;
+    private const float CoreRadius = 0.78f;
+    private readonly Vector3[] _spine = new Vector3[SpineSegments + 1];
+    private readonly Vector3[] _fork = new Vector3[ForkSegments + 1];
+    private readonly Vector3[] _twig = new Vector3[TwigSegments + 1];
+    private ShaderMaterial _plasma;
+    private int _strike;
+    private int _used;
 
     public override void _Ready()
     {
-        Visible = false;
+        Hide();
         CastShadow = ShadowCastingSetting.Off;
         GIMode = GIModeEnum.Disabled;
-        var tube = new CylinderMesh { TopRadius = 1, BottomRadius = 1, Height = 1, RadialSegments = 5, Rings = 0 };
-        Multimesh = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, Mesh = tube };
-        Multimesh.InstanceCount = TrunkSegments + BranchSegments;
+        var tube = new CylinderMesh { TopRadius = 1, BottomRadius = 1, Height = 1, RadialSegments = 6, Rings = 0 };
+        Multimesh = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, UseCustomData = true, Mesh = tube };
+        Multimesh.InstanceCount = SpineSegments + ForkCount * (ForkSegments + TwigSegments);
+        _plasma = new ShaderMaterial { Shader = GD.Load<Shader>("res://world/lighting/hdr/lightning_plasma.gdshader") };
         MaterialOverride = _plasma;
     }
 
-    public void Illuminate(float flash, int strike, Vector3 toSource)
+    internal void Illuminate(LightningStrike strike, LightningPulse pulse)
     {
-        Visible = flash > VisibleFlashFloor;
-        if (!Visible)
-            return;
-        if (_strike != strike)
+        Visible = strike.ReachesSea && pulse.Core > 0f;
+        if (!Visible) return;
+        if (_strike != strike.Number)
         {
-            _strike = strike;
-            Rebuild(strike, new Vector3(toSource.X, 0, toSource.Z).Normalized());
+            _strike = strike.Number;
+            GlobalPosition = strike.Cloud;
+            Rebuild(ToLocal(strike.End), strike.Number);
         }
-        _plasma.EmissionEnergyMultiplier = flash * PeakRadiance;
+        _plasma.SetShaderParameter("leader", pulse.Leader);
+        _plasma.SetShaderParameter("core", pulse.Core);
+        _plasma.SetShaderParameter("branches", pulse.Branches);
     }
 
-    private void Rebuild(int strike, Vector3 bearing)
+    private void Rebuild(Vector3 foot, int serial)
     {
-        using var rng = new RandomNumberGenerator { Seed = (ulong)strike + 1 };
-        var azimuth = bearing.Rotated(Vector3.Up, rng.RandfRange(-0.32f, 0.32f));
-        var foot = azimuth * OffshoreDistanceMetres;
-        var start = foot + Vector3.Up * CloudBaseMetres;
-        var joint = start;
-        var branchOrigin = start;
-        for (int i = 0; i < TrunkSegments; i++)
+        using var random = new RandomNumberGenerator { Seed = (ulong)serial };
+        _used = 0;
+        Subdivide(_spine, Vector3.Zero, foot, 0.17f, random);
+        WritePath(_spine, CoreRadius, 0f, 1f, 0);
+        int count = random.RandiRange(3, ForkCount);
+        for (int i = 0; i < count; i++)
         {
-            var end = start.Lerp(foot, (i + 1.0f) / TrunkSegments);
-            end += new Vector3(rng.RandfRange(-23, 23), 0, rng.RandfRange(-18, 18));
-            SetSegment(i, joint, end, TrunkRadiusMetres);
-            joint = end;
-            if (i == BranchJunction)
-                branchOrigin = joint;
+            int joint = random.RandiRange(5, SpineSegments - 13);
+            GrowFork(joint, random);
         }
-        BuildFork(branchOrigin, azimuth.Cross(Vector3.Up), rng);
+        Multimesh.VisibleInstanceCount = _used;
     }
 
-    private void BuildFork(Vector3 joint, Vector3 sideways, RandomNumberGenerator rng)
+    private void GrowFork(int joint, RandomNumberGenerator random)
     {
-        for (int i = 0; i < BranchSegments; i++)
+        float start = (float)joint / SpineSegments;
+        float azimuth = random.RandfRange(-Mathf.Pi, Mathf.Pi);
+        var direction = new Vector3(Mathf.Cos(azimuth), random.RandfRange(-1.5f, -0.4f), Mathf.Sin(azimuth));
+        float reach = random.RandfRange(48, 170) * (1f - 0.46f * start);
+        var tip = _spine[joint] + direction * reach;
+        Subdivide(_fork, _spine[joint], tip, 0.22f, random);
+        WritePath(_fork, CoreRadius * 0.59f, start, 0.21f, 1);
+        int forkJoint = random.RandiRange(4, 11);
+        var split = direction.Rotated(Vector3.Up, random.RandfRange(0.62f, 1.48f)) * reach * 0.44f;
+        Subdivide(_twig, _fork[forkJoint], _fork[forkJoint] + split, 0.24f, random);
+        WritePath(_twig, CoreRadius * 0.32f, start + 0.08f, 0.12f, 1);
+    }
+
+    // Midpoint displacement preserves broad changes of heading underneath the finer kinks.
+    private static void Subdivide(Vector3[] points, Vector3 from, Vector3 to, float kink, RandomNumberGenerator random)
+    {
+        int last = points.Length - 1;
+        points[0] = from;
+        points[last] = to;
+        for (int span = last; span >= 2; span /= 2)
         {
-            var end = joint + sideways * rng.RandfRange(9, 28) + Vector3.Down * rng.RandfRange(18, 39);
-            var taper = 1.0f - (float)i / BranchSegments;
-            SetSegment(TrunkSegments + i, joint, end, TrunkRadiusMetres * taper * 0.58f);
-            joint = end;
+            for (int i = 0; i < last; i += span)
+            {
+                var a = points[i];
+                var b = points[i + span];
+                var bend = new Vector3(random.RandfRange(-1, 1), random.RandfRange(-0.16f, 0.16f), random.RandfRange(-1, 1));
+                points[i + span / 2] = (a + b) * 0.5f + bend * a.DistanceTo(b) * kink;
+            }
         }
     }
 
-    private void SetSegment(int index, Vector3 start, Vector3 end, float radius)
+    private void WritePath(Vector3[] points, float radius, float start, float span, int branch)
     {
-        var axis = end - start;
-        var frame = new Basis(new Quaternion(Vector3.Up, axis.Normalized()));
-        var scaled = frame * Basis.FromScale(new Vector3(radius, axis.Length(), radius));
-        Multimesh.SetInstanceTransform(index, new Transform3D(scaled, (start + end) * 0.5f));
+        for (int i = 1; i < points.Length; i++)
+        {
+            float t = (i - 0.5f) / (points.Length - 1);
+            var a = points[i - 1];
+            var b = points[i];
+            float width = radius * (branch == 0 ? 1f - 0.15f * t : 1f - 0.78f * t);
+            var frame = new Basis(new Quaternion(Vector3.Up, (b - a).Normalized()));
+            var scale = new Vector3(width, a.DistanceTo(b) + 0.7f * width, width);
+            Multimesh.SetInstanceTransform(_used, new Transform3D(frame * Basis.FromScale(scale), (a + b) * 0.5f));
+            Multimesh.SetInstanceCustomData(_used++, new Color(start + t * span, branch, 1f - branch * 0.69f * t, span / (points.Length - 1)));
+        }
     }
 }

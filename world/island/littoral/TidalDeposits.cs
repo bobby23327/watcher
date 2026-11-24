@@ -15,7 +15,8 @@ public partial class TidalDeposits : RefCounted
     public const int ShoalRocks = 132;
     public const int ShingleBanks = 36;
     public const int KelpBeds = 88;
-    public MeshBuilder Shingle = new MeshBuilder();
+    internal readonly StrandlineBake Strandline = new();
+    private MeshBuilder Shingle => Strandline.Surface;
     public MeshBuilder Outcrops = new MeshBuilder();
     public MeshBuilder Kelp = new MeshBuilder(MeshBuilder.VertexData.WindWeighted);
     public RandomNumberGenerator Rng = new RandomNumberGenerator();
@@ -32,6 +33,9 @@ public partial class TidalDeposits : RefCounted
         ScatterShells();
         ScatterKelp();
         Driftwood();
+        DressSwash();
+        DressRockLedges("cliff_collision", Vector2.Zero);
+        DressRockLedges("satellite_cliff_collision", SiteLayout.Horizontal(CoastalLayout.SatelliteOrigin));
     }
 
     private Vector3 Ground(Vector2 point)
@@ -70,7 +74,7 @@ public partial class TidalDeposits : RefCounted
         }
     }
 
-    private void Cobble(MeshBuilder surface, Vector3 @base, float size, Color tint)
+    private void Cobble(MeshBuilder surface, Vector3 @base, float size, Color tint, Vector3? ledgeNormal = null)
     {
         var sides = Rng.RandiRange(6, 8);
         var turning = Rng.RandfRange(-0.7f, 0.7f) + 0.48f;
@@ -83,14 +87,26 @@ public partial class TidalDeposits : RefCounted
             shape *= Rng.RandfRange(0.81f, 1.16f);
             rim.Add(new Vector3(shape.X, 0, shape.Y));
         }
-        var feet = FittedSkirt(@base, size, rim);
+        bool loose = surface == Shingle;
+        var feet = loose ? rim.ConvertAll(p => LooseFoot(@base, p * 0.77f, ledgeNormal)).ToArray() : FittedSkirt(@base, size, rim);
         var flank = @base + Vector3.Up * size * 0.09f;
         for (int i = 0; i < sides; i++)
         {
             int next = (i + 1) % sides;
-            surface.Quad(feet[i], flank + rim[i], flank + rim[next], feet[next], tint.Darkened(0.17f));
-            surface.Triangle(top, flank + rim[next], flank + rim[i], tint.Lightened(Rng.RandfRange(0.01f, 0.12f)));
+            var a = flank + rim[i];
+            var b = flank + rim[next];
+            if (loose) { a.Y += feet[i].Y - @base.Y; b.Y += feet[next].Y - @base.Y; }
+            surface.Quad(feet[i], a, b, feet[next], tint.Darkened(0.17f));
+            surface.Triangle(top, b, a, tint.Lightened(Rng.RandfRange(0.01f, 0.12f)));
+            if (loose) surface.Triangle(@base, feet[i], feet[next], tint.Darkened(0.18f));
         }
+    }
+
+    private Vector3 LooseFoot(Vector3 centre, Vector3 offset, Vector3? ledgeNormal)
+    {
+        var foot = centre + offset;
+        foot.Y = ledgeNormal is Vector3 n ? centre.Y - n.Dot(offset) / n.Y : Survey.SurfaceHeight(SiteLayout.Horizontal(foot));
+        return foot;
     }
 
     private Vector3[] FittedSkirt(Vector3 centre, float size, List<Vector3> rim)
@@ -127,6 +143,7 @@ public partial class TidalDeposits : RefCounted
                 if (Survey.SurfaceHeight(site) > 0.06f)
                 {
                     var tint = WetSlate.Lerp(Ferric, Rng.Randf());
+                    Strandline.Begin(ShoreBody.MaterialKind.Pebble, Vector3.Right);
                     Cobble(Shingle, Ground(site), Rng.RandfRange(0.045f, 0.24f), tint);
                 }
             }
@@ -149,6 +166,7 @@ public partial class TidalDeposits : RefCounted
     private void Shell(Vector3 @base, float width)
     {
         var theta = Rng.Randf() * Mathf.Tau;
+        Strandline.Begin(ShoreBody.MaterialKind.Shell, new Vector3(Mathf.Cos(theta), 0, Mathf.Sin(theta)));
         var crown = @base + Vector3.Up * width * 0.42f;
         for (int i = 0; i < ShellRibs; i++)
         {
@@ -159,7 +177,9 @@ public partial class TidalDeposits : RefCounted
             var right = Ground(bed + b * width);
             var shade = ShellTint.Darkened((float)(i % 2) * 0.16f);
             Shingle.Triangle(crown, right, left, shade);
-            Shingle.Triangle(@base, right, crown, shade.Darkened(0.2f));
+            if (i == 0) Shingle.Triangle(@base, crown, left, shade.Darkened(0.2f));
+            if (i == ShellRibs - 1) Shingle.Triangle(@base, right, crown, shade.Darkened(0.2f));
+            Shingle.Triangle(@base, left, right, shade.Darkened(0.12f));
         }
     }
 
@@ -220,12 +240,82 @@ public partial class TidalDeposits : RefCounted
             var crossShore = Vector2.FromAngle(Rng.RandfRange(-0.47f, 0.38f));
             float length = Rng.RandfRange(1.25f, 2.75f);
             float radius = Rng.RandfRange(0.06f, 0.12f);
-            var seating = Vector3.Up * (radius * 0.78f);
-            var a = Ground(site) + seating;
-            var b = Ground(site + crossShore * length) + seating;
-            Shingle.Tube(a, b, radius, Wood, 7);
-            var fork = a.Lerp(b, 0.6f);
-            Shingle.Tube(fork, fork + new Vector3(0.5f, 0.13f, 0.26f), 0.043f, WornEnd, 6);
+            Branch(site, crossShore, length, radius);
+        }
+    }
+
+    private void Branch(Vector2 site, Vector2 axis, float length, float radius)
+    {
+        var a = Ground(site) + Vector3.Up * radius;
+        var b = Ground(site + axis * length) + Vector3.Up * radius;
+        Strandline.Begin(ShoreBody.MaterialKind.Driftwood, b - a);
+        Shingle.Tube(a, b, radius, Wood, 7);
+        var fork = a.Lerp(b, 0.60f);
+        var spur = axis.Rotated(0.68f) * Mathf.Min(length * 0.36f, 0.55f);
+        Shingle.Tube(fork, fork + new Vector3(spur.X, radius * 1.25f, spur.Y), radius * 0.46f, WornEnd, 6);
+    }
+
+    private Vector2 BeachOutward(float x)
+    {
+        float dz = Profile.SwashZ(x + 0.5f) - Profile.SwashZ(x - 0.5f);
+        return new Vector2(-dz, 1).Normalized();
+    }
+
+    private void DressRockLedges(string shape, Vector2 origin)
+    {
+        var caps = new RockSurface(GD.Load<ConcavePolygonShape3D>($"res://world/island/meshes/{shape}.res"));
+        var used = new List<Vector2>();
+        for (int face = 0; face < caps.Vertices.Count && used.Count < 12; face += 3)
+        {
+            var centre = (caps.Vertices[face] + caps.Vertices[face + 1] + caps.Vertices[face + 2]) / 3;
+            var local = SiteLayout.Horizontal(centre);
+            var world = local + origin;
+            float bed = caps.ElevationAt(local);
+            if (Mathf.Abs(bed - centre.Y) > 0.015f || bed < -0.45f || bed > 1.2f || bed < Survey.SurfaceHeight(world) + 0.06f) continue;
+            if (used.Exists(p => p.DistanceSquaredTo(local) < 2.25f)) continue;
+            used.Add(local);
+            Strandline.Begin(ShoreBody.MaterialKind.Pebble, Vector3.Right);
+            var normal = (caps.Vertices[face + 2] - centre).Cross(caps.Vertices[face + 1] - centre).Normalized();
+            Cobble(Shingle, new Vector3(world.X, bed, world.Y), Rng.RandfRange(0.09f, 0.18f), WetSlate, normal);
+        }
+        if (used.Count == 0) throw new System.InvalidOperationException($"No tidal ledges on {shape}.");
+    }
+
+    private void DressSwash()
+    {
+        const int patches = 12;
+        for (int i = 0; i < patches; i++)
+        {
+            float x = Mathf.Lerp(-18.2f, -2.6f, (i + 0.5f) / patches);
+            var p = new Vector2(x, Profile.SwashZ(x) + Rng.RandfRange(-1.2f, 0.65f));
+            var outward = BeachOutward(x);
+            Strandline.Begin(ShoreBody.MaterialKind.Pebble, Vector3.Right);
+            Cobble(Shingle, Ground(p), Rng.RandfRange(0.09f, 0.18f), WetSlate.Lerp(Ferric, Rng.Randf()));
+            Shell(Ground(p + outward * 0.40f), Rng.RandfRange(0.065f, 0.11f));
+            if (i % 3 == 1) Plank(p - outward * 0.5f, outward);
+            if (i % 6 == 3) Branch(p + outward * 0.85f, outward.Orthogonal(), 0.92f, 0.055f);
+        }
+    }
+
+    private void Plank(Vector2 p, Vector2 outward)
+    {
+        var axis = outward.Orthogonal().Rotated(Rng.RandfRange(-0.55f, 0.55f));
+        var cross = axis.Orthogonal() * Rng.RandfRange(0.08f, 0.14f);
+        var end = axis * Rng.RandfRange(0.42f, 0.82f);
+        Vector2[] rim = [p - end - cross, p + end - cross, p + end * 0.86f,
+            p + end * 1.06f + cross * 0.46f, p + end * 0.94f + cross, p - end + cross];
+        var a = Ground(p - end);
+        var b = Ground(p + end);
+        Strandline.Begin(ShoreBody.MaterialKind.Plank, b - a);
+        Vector3 Bottom(Vector2 pos) => new(pos.X, a.Lerp(b, 0.5f + (pos - p).Dot(end) / (2 * end.LengthSquared())).Y, pos.Y);
+        var thick = Vector3.Up * 0.052f;
+        for (int i = 0; i < rim.Length; i++)
+        {
+            var here = Bottom(rim[i]);
+            var next = Bottom(rim[(i + 1) % rim.Length]);
+            Shingle.Triangle(Bottom(p) + thick, here + thick, next + thick, Wood.Lightened(0.11f));
+            Shingle.Triangle(Bottom(p), next, here, Wood.Darkened(0.13f));
+            Shingle.Quad(here, next, next + thick, here + thick, i is 0 or 4 ? Wood : WornEnd);
         }
     }
 }

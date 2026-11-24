@@ -22,7 +22,10 @@ internal sealed class CloudWind
     internal const float ShowerBaseKm = 1.2f;
     internal const float ShowerCoreKm = 0.5f;
     internal const float ShowerEdgeKm = 1.65f;
-    private WeatherPreset _preset;
+    internal WeatherPreset Preset { get; private set; }
+    private float _spawnRangeKm;
+    private float _crossTrackKm;
+    private Vector2 _originKm;
     private Vector2 _upper;
     private Vector2 _lower;
     private Vector2 _axis;
@@ -35,13 +38,14 @@ internal sealed class CloudWind
     internal float ShowerPeakRain => 24f * CellVisibility;
     internal Vector2 LowDriftKm => _lowDrift;
     internal Vector2 UpperDriftKm => _upperDrift;
+    internal Vector2 CellAxis => _axis;
     private static readonly Vector4 ForwardRain = new(5.8f, -4.6f, 9.5f, 6.8f);
     private Vector4 _rearRain;
     private Vector4 _hookRain;
-    private bool HasCell => _preset is WeatherPreset.Supercell or WeatherPreset.Thundershower;
-    private float RetirementRange => _preset == WeatherPreset.Thundershower ? ShowerSpawnKm * 2 : RetireRangeKm;
-    private float CellVisibility => HasCell ? Mathf.SmoothStep(0, FormationSeconds, _birthSeconds)
-        * (1f - Mathf.SmoothStep(RetirementRange * (1f - FadeRangeKm / RetireRangeKm), RetirementRange, CenterKm.Length())) : 0;
+    private bool HasCell => Preset is WeatherPreset.Supercell or WeatherPreset.Thundershower;
+    private float _retirementRange;
+    internal float CellVisibility => HasCell ? Mathf.SmoothStep(0, FormationSeconds, _birthSeconds)
+        * (1f - Mathf.SmoothStep(_retirementRange * (1f - FadeRangeKm / RetireRangeKm), _retirementRange, CenterKm.DistanceTo(_originKm))) : 0;
 
     internal CloudWind(AirConditions initial)
     {
@@ -52,8 +56,31 @@ internal sealed class CloudWind
 
     internal void Select(WeatherPreset preset)
     {
-        _preset = preset;
+        _originKm = Vector2.Zero;
+        _spawnRangeKm = preset == WeatherPreset.Thundershower ? ShowerSpawnKm : SpawnRangeKm;
+        _crossTrackKm = preset == WeatherPreset.Thundershower ? 0.45f : CrossTrackKm;
+        SelectCell(preset);
+    }
+
+    internal void SetCourse(WeatherPreset preset, AirConditions air, Vector2 originKm, float rangeKm, float crossTrackKm, int seed)
+    {
+        _lower = air.Velocity;
+        _upper = UpperTarget(air);
+        _axis = air.Heading.Rotated(VeerRadians);
+        _originKm = originKm;
+        _spawnRangeKm = rangeKm;
+        _crossTrackKm = crossTrackKm;
+        _generation = (uint)seed % 97;
+        SelectCell(preset);
+    }
+
+    private void SelectCell(WeatherPreset preset)
+    {
+        Preset = preset;
         if (!HasCell) return;
+        float nominal = preset == WeatherPreset.Thundershower ? ShowerSpawnKm * 2 : RetireRangeKm;
+        float birthRange = new Vector2(_spawnRangeKm, _crossTrackKm).Length();
+        _retirementRange = Mathf.Max(nominal, birthRange * 1.5f);
         Spawn(CellMotion());
         _birthSeconds = FormationSeconds;
         if (preset == WeatherPreset.Supercell) WrapRain();
@@ -76,14 +103,12 @@ internal sealed class CloudWind
     private void Spawn(Vector2 motion)
     {
         var track = motion.LengthSquared() > 0.0001f ? motion.Normalized() : _axis;
-        bool compact = _preset == WeatherPreset.Thundershower;
-        CenterKm = -track * (compact ? ShowerSpawnKm : SpawnRangeKm)
-            + new Vector2(-track.Y, track.X) * (compact ? 0.45f : CrossTrackKm);
+        CenterKm = _originKm - track * _spawnRangeKm + new Vector2(-track.Y, track.X) * _crossTrackKm;
         _anvilSlip = Vector2.Zero;
         _birthSeconds = 0;
     }
 
-    private Vector2 CellMotion() => _preset == WeatherPreset.Thundershower ? _lower.Lerp(_upper, 0.36f) : Steering();
+    private Vector2 CellMotion() => Preset == WeatherPreset.Thundershower ? _lower.Lerp(_upper, 0.36f) : Steering();
 
     internal float ShowerRainAt(Vector3 pointKm, Vector2 air, float reachKm = 0)
     {
@@ -104,8 +129,8 @@ internal sealed class CloudWind
 
     internal float CellRainAt(Vector3 pointKm, Vector2 air)
     {
-        if (_preset == WeatherPreset.Thundershower) return ShowerRainAt(pointKm, air);
-        if (_preset != WeatherPreset.Supercell || pointKm.Y >= 4.6f) return 0;
+        if (Preset == WeatherPreset.Thundershower) return ShowerRainAt(pointKm, air);
+        if (Preset != WeatherPreset.Supercell || pointKm.Y >= 4.6f) return 0;
         var offset = new Vector2(pointKm.X, pointKm.Z) - CenterKm;
         var slope = air / Weather.RainFallSpeed;
         var tilt = new Vector2(_axis.Dot(slope) + 0.55f, _axis.Cross(slope) - 0.16f);
@@ -139,23 +164,33 @@ internal sealed class CloudWind
         _anvilSlip += new Vector2(relative.Dot(_axis), _axis.Cross(relative));
         CenterKm += motion * (MetresToKm * seconds);
         _birthSeconds += seconds;
-        if (CenterKm.Length() >= RetirementRange)
+        if (CenterKm.DistanceTo(_originKm) >= _retirementRange)
         {
             _generation = (_generation + 1f) % 97f;
             Spawn(motion);
         }
-        if (_preset == WeatherPreset.Supercell) WrapRain();
+        if (Preset == WeatherPreset.Supercell) WrapRain();
     }
 
     internal void ApplyTo(ShaderMaterial material)
     {
-        material.SetShaderParameter("compact_cell", _preset == WeatherPreset.Thundershower);
+        ApplyDrift(material);
+        ApplyCell(material);
+    }
+
+    internal void ApplyDrift(ShaderMaterial material)
+    {
         material.SetShaderParameter("cloud_drift", _lowDrift);
         material.SetShaderParameter("cirrus_drift", _upperDrift);
+    }
+
+    internal void ApplyCell(ShaderMaterial material)
+    {
+        material.SetShaderParameter("compact_cell", Preset == WeatherPreset.Thundershower);
         material.SetShaderParameter("cell_axis", _axis);
         material.SetShaderParameter("anvil_slip", _anvilSlip);
         material.SetShaderParameter("storm_cell", new Vector4(CenterKm.X, CenterKm.Y, CellVisibility, _generation));
-        if (_preset == WeatherPreset.Supercell)
+        if (Preset == WeatherPreset.Supercell)
         {
             material.SetShaderParameter("hp_forward", ForwardRain);
             material.SetShaderParameter("hp_rear", _rearRain);

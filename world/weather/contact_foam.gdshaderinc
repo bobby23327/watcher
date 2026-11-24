@@ -9,7 +9,7 @@ const float CONTACT_DEPTH_STEP_M = 0.08;
 const float MAX_AERATED_WIDTH_RATIO = 1.86;
 
 struct WaterContact {
-	float view_depth;
+	float water_path_m;
 	float edge_m;
 	float filter_m;
 	float visibility;
@@ -45,7 +45,7 @@ WaterContact sample_water_contact(vec2 uv, vec3 water_view, vec3 water_world, ve
 	float measured = length(gap);
 	float projected = abs(dot(gap, solid)) / max(tilt, CONTACT_MIN_BANK_TILT.x);
 	WaterContact contact;
-	contact.view_depth = max(0.0, -gap.z);
+	contact.water_path_m = gap.z <= 0.0 ? measured : 0.0;
 	// A tangent plane on the silhouette of a thin pile can intersect water metres away from the sampled wood.
 	contact.edge_m = mix(measured, max(measured * CONTACT_HIT_DISTANCE_WEIGHT, projected), continuous);
 	contact.filter_m = clamp(footprint, CONTACT_PIXEL_FILTER_M.x, CONTACT_PIXEL_FILTER_M.y);

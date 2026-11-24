@@ -1,0 +1,53 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://game/storm_optics/PatrolStormOptics.cs" id="view"]
+[ext_resource type="Shader" path="res://game/storm_optics/storm_optics.gdshader" id="drops"]
+
+[ext_resource type="Shader" path="res://game/storm_optics/runoff.gdshader" id="trail"]
+
+[ext_resource type="Shader" path="res://game/storm_optics/wet_scatter.gdshader" id="scatter"]
+
+[ext_resource type="Shader" path="res://game/storm_optics/wet_film.gdshader" id="sheet"]
+[ext_resource type="Texture2D" path="res://world/weather/wind_sea_detail.res" id="water_detail"]
+
+[sub_resource type="ShaderMaterial" id="Sheet"]
+resource_local_to_scene = true
+shader = ExtResource("sheet")
+shader_parameter/water_detail = ExtResource("water_detail")
+
+[sub_resource type="ShaderMaterial" id="Scatter"]
+resource_local_to_scene = true
+shader = ExtResource("scatter")
+
+[sub_resource type="ShaderMaterial" id="Film"]
+resource_local_to_scene = true
+shader = ExtResource("trail")
+shader_parameter/water_detail = ExtResource("water_detail")
+
+[sub_resource type="ShaderMaterial" id="Water"]
+resource_local_to_scene = true
+shader = ExtResource("drops")
+
+[node name="StormOptics" type="CanvasLayer"]
+layer = 1
+visible = false
+script = ExtResource("view")
+
+[node name="CoastCopy" type="BackBufferCopy" parent="."]
+copy_mode = 2
+
+[node name="ThinFilm" type="ColorRect" parent="."]
+visible = false
+anchor_right = 1.0
+anchor_bottom = 1.0
+mouse_filter = 2
+material = SubResource("Sheet")
+
+[node name="LightScatter" type="MultiMeshInstance2D" parent="."]
+material = SubResource("Scatter")
+
+[node name="Runoff" type="MultiMeshInstance2D" parent="."]
+material = SubResource("Film")
+
+[node name="Drops" type="MultiMeshInstance2D" parent="."]
+material = SubResource("Water")

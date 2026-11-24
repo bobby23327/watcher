@@ -7,6 +7,15 @@ public partial class BakeIsland : ResourceBake
 
     protected override void Bake()
     {
+        if (OS.GetCmdlineUserArgs() is ["--mainland-vegetation"])
+        {
+            var mainland = new Geology();
+            mainland.Build();
+            WriteResource("vegetation", mainland.Dressing.Flora.Commit());
+            Quit();
+            return;
+        }
+        if (OS.GetCmdlineUserArgs().Length != 0) throw new ArgumentException("Expected no arguments or --mainland-vegetation.");
         foreach (var profile in SiteLayout.Routes)
         {
             profile.Validate();

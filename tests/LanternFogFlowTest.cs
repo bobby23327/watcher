@@ -17,6 +17,7 @@ public partial class LanternFogFlowTest : AsyncSceneTest
     {
         TestImpermeability();
         TestTransport();
+        TestMarineWind();
         if (RenderingServer.GetRenderingDevice() != null)
             await CheckRenderer();
         Quit();
@@ -26,7 +27,7 @@ public partial class LanternFogFlowTest : AsyncSceneTest
     {
         var domain = new LanternFlowDomain();
         var airflow = new LanternAirflow(domain);
-        airflow.SetWeather(4.5f, new Vector2(Storm, 0f));
+        airflow.SetVentilation(4.5f, LanternAirflow.PresetVentilation(new Vector2(Storm, 0f)));
         int glass = LanternFlowDomain.Index(13, 6, 6);
         int door = LanternFlowDomain.Index(13, 6, 18);
         Check(!domain.FaceOpen[2][glass], "Northern glass should close its normal flux.");
@@ -48,6 +49,22 @@ public partial class LanternFogFlowTest : AsyncSceneTest
         GD.Print($"Projected velocity divergence RMS {rms:F4} m/s per cell.");
         Check(rms < 0.08, "Projection left excessive divergence.");
         TestCourantNumber(domain, airflow);
+        TestWindTurn(domain, airflow);
+    }
+
+    private static void TestWindTurn(LanternFlowDomain domain, LanternAirflow airflow)
+    {
+        var east = Vector2.Right * LanternAirflow.ShelteredSpeed(HorizontalWind.GaleSpeed);
+        airflow.SetVentilation(0, east);
+        float forward = 0f;
+        foreach (int i in domain.Cells) forward += airflow.Velocity[0][i];
+        airflow.SetVentilation(0, -east);
+        float reverse = 0f;
+        foreach (int i in domain.Cells) reverse += airflow.Velocity[0][i];
+        Check(forward > 0 && Mathf.IsEqualApprox(forward, -reverse), "The projected lantern wind must reverse with the outdoor wind.");
+        airflow.SetVentilation(2f, Vector2.Zero);
+        foreach (var component in airflow.Velocity)
+            Check(Array.TrueForAll(component, speed => speed == 0f), "Still air left a residual lantern flux.");
     }
 
     private static void TestCourantNumber(LanternFlowDomain domain, LanternAirflow airflow)
@@ -55,7 +72,8 @@ public partial class LanternFogFlowTest : AsyncSceneTest
         float peak = 0f;
         for (int tick = 0; tick < 120; tick++)
         {
-            airflow.SetWeather(tick * 0.45f, new Vector2(Storm, 0));
+            var heading = Vector2.FromAngle(tick * Mathf.Tau / 17f);
+            airflow.SetVentilation(tick * 0.45f, heading * LanternAirflow.ShelteredSpeed(40f));
             foreach (int i in domain.Cells)
             {
                 float incoming = 0;
@@ -79,9 +97,10 @@ public partial class LanternFogFlowTest : AsyncSceneTest
         double setup = timer.Elapsed.TotalMilliseconds;
         float highestAtDoor = 0f, low = 1f, high = 0f;
         timer.Restart();
+        var ventilation = LanternAirflow.PresetVentilation(new Vector2(Storm, 0f));
         for (int i = 0; i < Samples; i++)
         {
-            solver.Advance(new Vector2(Storm, 0f), density);
+            solver.Advance(ventilation, density);
             highestAtDoor = MathF.Max(highestAtDoor, LanternFlowDomain.Sample(density, Door));
             float exterior = LanternFlowDomain.Sample(density, OpenGallery);
             low = MathF.Min(low, exterior);
@@ -90,6 +109,32 @@ public partial class LanternFogFlowTest : AsyncSceneTest
         GD.Print($"Lamp flow init {setup:F2} ms, worker {timer.Elapsed.TotalMilliseconds/Samples:F3} ms/step, doorway {highestAtDoor:F3}, gallery range {high-low:F3}.");
         Check(high - low > 0.18f && highestAtDoor > 0.06f, "Wind failed to transport a changing fog bank into the doorway.");
         Check(LanternFlowDomain.Sample(density, Machinery) == 0f, "Solid lamp pedestal accumulated fog.");
+    }
+
+    private void TestMarineWind()
+    {
+        var tower = GD.Load<PackedScene>("res://world/lighthouse/lighthouse.tscn").Instantiate<Node3D>();
+        Root.AddChild(tower);
+        var fog = tower.GetNode<MarineFog>("MarineFog");
+        var mist = (ShaderMaterial)fog.Material;
+        var beam = (ShaderMaterial)tower.GetNode<MeshInstance3D>("Beacon/Beam").MaterialOverride;
+        fog.SetWind(new HorizontalWind(270, HorizontalWind.GaleSpeed));
+        fog._Process(0.25);
+        var east = mist.GetShaderParameter("wind_phase").AsVector3();
+        Check(east.X > 0.001f && east.X < 0.5f, "Marine fog did not drift east in a westerly.");
+        fog.SetWind(new HorizontalWind(90, HorizontalWind.GaleSpeed));
+        fog._Process(0.25);
+        var returned = mist.GetShaderParameter("wind_phase").AsVector3();
+        Check(Math.Min(returned.X, 1f - returned.X) < 0.00001f, "Reversing the wind did not reverse marine fog transport.");
+        fog.SetWind(new HorizontalWind(90, 0));
+        fog._Process(1);
+        Check(mist.GetShaderParameter("wind_phase").AsVector3() == returned, "Calm air displaced the marine fog.");
+        fog.SetWind(HorizontalWind.SeaBreeze);
+        fog.EnvironmentRate = 0;
+        fog._Process(1);
+        Check(mist.GetShaderParameter("wind_phase").AsVector3() == returned
+            && beam.GetShaderParameter("wind_phase").AsVector3() == returned, "Paused near fog and offshore beam lost their shared phase.");
+        tower.Free();
     }
 
     private async Task CheckRenderer()

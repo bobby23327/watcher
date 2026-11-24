@@ -7,6 +7,8 @@ public partial class CoastalWaterOptics : Resource
     public const float SquallSightFactor = 0.72f;
     public static readonly Color ShallowAmbient = new Color("#9cc5bd");
     public static readonly Color DeepAmbient = new Color("#6295a7");
+    private static readonly Shader BackgroundShader = GD.Load<Shader>("res://world/weather/submersion/water_background.gdshader");
+    private static readonly StringName ScatterColor = "scatter_color";
     [ExportGroup("Visibility at ten percent contrast")]
     [Export(PropertyHint.Range, "1.0,120.0,0.5,suffix:m")]
     public float ShallowVisibility { get; set; } = 45.0f;
@@ -24,15 +26,20 @@ public partial class CoastalWaterOptics : Resource
     public Godot.Environment MakeCameraEnvironment(Godot.Environment air)
     {
         var water = (Godot.Environment)air.Duplicate(false);
-        water.BackgroundMode = Godot.Environment.BGMode.Color;
-        water.Sky = null;
+        // The far field already is the fog's limiting radiance. Drawing it directly also covers the first frame of a dive.
+        var backdrop = new ShaderMaterial { Shader = BackgroundShader };
+        backdrop.SetShaderParameter(ScatterColor, ShallowScatter);
+        water.BackgroundMode = Godot.Environment.BGMode.Sky;
+        water.Sky = new Sky { SkyMaterial = backdrop, RadianceSize = Sky.RadianceSizeEnum.Size32 };
+        water.BackgroundColor = ShallowScatter;
         water.AmbientLightSource = Godot.Environment.AmbientSource.Color;
         water.AmbientLightSkyContribution = 0.0f;
         water.ReflectedLightSource = Godot.Environment.ReflectionSource.Disabled;
+        water.SsrEnabled = false;
         water.FogEnabled = true;
         water.FogMode = Godot.Environment.FogModeEnum.Exponential;
         water.FogAerialPerspective = 0.0f;
-        water.FogSkyAffect = 1.0f;
+        water.FogSkyAffect = 0.0f;
         water.FogSunScatter = 0.0f;
         water.FogHeightDensity = 0.0f;
         water.VolumetricFogEnabled = false;
@@ -50,7 +57,11 @@ public partial class CoastalWaterOptics : Resource
         water.FogDensity = DecimalExtinction / visibility;
         water.FogLightColor = tint;
         water.FogLightEnergy = illumination;
-        water.BackgroundColor = tint;
+        if (water.BackgroundColor != tint)
+        {
+            ((ShaderMaterial)water.Sky.SkyMaterial).SetShaderParameter(ScatterColor, tint);
+            water.BackgroundColor = tint;
+        }
         water.BackgroundEnergyMultiplier = illumination;
         water.AmbientLightColor = ShallowAmbient.Lerp(DeepAmbient, depthWeight);
         water.AmbientLightEnergy = illumination * Mathf.Lerp(1.12f, 0.72f, depthWeight);

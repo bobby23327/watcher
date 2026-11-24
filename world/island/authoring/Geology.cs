@@ -55,7 +55,7 @@ public partial class Geology : RefCounted
         Joints.Add(new Vector2I(col, row), site, baseRing, upper);
         if (top > 3 && !SiteLayout.ReservedSurface(site, SiteLayout.RouteFootprint.Excavation) && CoastalLayout.RouteGrade(site, CoastalLayout.MainApproach).X > 2.0f)
         {
-            Dressing.Scatter(site, upper, roughness, Random);
+            Dressing.Scatter(CrownPeak(site, top), upper, roughness, Random);
         }
     }
 
@@ -142,7 +142,7 @@ public partial class Geology : RefCounted
 
     public void CapColumn(Vector2 site, Vector3[] rim, float summit, float tone)
     {
-        var peak = new Vector3(site.X, summit + 0.018f, site.Y);
+        var peak = CrownPeak(site, summit);
         for (int i = 0; i < HexSides; i++)
         {
             var j = (i + 1) % HexSides;
@@ -154,4 +154,6 @@ public partial class Geology : RefCounted
             Ground.Quad(floorA, rim[i], rim[j], floorB, Colors.White);
         }
     }
+
+    public static Vector3 CrownPeak(Vector2 site, float summit) => new(site.X, summit + 0.018f, site.Y);
 }

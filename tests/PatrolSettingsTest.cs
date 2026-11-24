@@ -1,0 +1,209 @@
+using Godot;
+using System;
+using System.IO;
+using System.Threading.Tasks;
+
+public partial class PatrolSettingsTest : AsyncSceneTest
+{
+    private const int QualityTab = 1;
+    private Main _game;
+    private SettingsPanel _panel;
+    private SubViewport _preview;
+    private Button _settingsButton;
+
+    protected override async Task RunTest()
+    {
+        string configPath = Path.Combine(OS.GetTempDir(), $"watcher-settings-{Guid.NewGuid():N}.cfg");
+        try
+        {
+            LoadGame(configPath);
+            float original = Root.Scaling3DScale;
+            await CheckCancel(configPath, original);
+            SeedOtherCategory(configPath);
+            float saved = SaveWithEscape(configPath);
+            CheckReload(configPath, original, saved);
+            float completed = SaveWithDone();
+            CheckReload(configPath, saved, completed);
+            await UnloadGame();
+        }
+        finally
+        {
+            File.Delete(configPath);
+        }
+        GD.Print("Patrol settings preview, cancel and persistence checks passed.");
+        Quit();
+    }
+
+    private void LoadGame(string path)
+    {
+        string entry = (string)ProjectSettings.GetSetting("application/run/main_scene");
+        _game = GD.Load<PackedScene>(entry).Instantiate<Main>();
+        _panel = _game.GetNode<SettingsPanel>("SettingsPanel");
+        _panel.ConfigPath = path;
+        Root.AddChild(_game);
+        _preview = _panel.GetNode<SubViewport>("%PreviewViewport");
+        _settingsButton = _game.GetNode<Button>("%Settings");
+        Require(_preview.RenderTargetUpdateMode == SubViewport.UpdateMode.Disabled,
+            "The preview must start with rendering disabled.");
+        Escape();
+        Require(_settingsButton.IsVisibleInTree(), "Esc must expose the settings entry in the patrol menu.");
+    }
+
+    private async Task UnloadGame()
+    {
+        _game.QueueFree();
+        await ToSignal(_game, Node.SignalName.TreeExited);
+        await ToSignal(this, SignalName.ProcessFrame);
+    }
+
+    private void OpenQualityPage()
+    {
+        _settingsButton.EmitSignal(BaseButton.SignalName.Pressed);
+        Require(_panel.GetNode<Button>("%Done").IsVisibleInTree(), "Settings button did not open the panel.");
+        var pages = _panel.GetNode<TabContainer>("%Pages");
+        pages.CurrentTab = QualityTab;
+        Require(_preview.RenderTargetUpdateMode != SubViewport.UpdateMode.Disabled,
+            "Opening settings must activate the preview.");
+        var camera = _preview.GetCamera3D();
+        Require(camera != null && camera != _game.Player.Lens && Root.GetCamera3D() == _game.Player.Lens,
+            "The preview and the patrol must keep independent current cameras.");
+        Require(!camera.GlobalPosition.IsEqualApprox(_game.Player.Lens.GlobalPosition),
+            "The lighthouse preview must use its own fixed vantage point.");
+    }
+
+    private float ChangeRenderScale()
+    {
+        var pages = _panel.GetNode<TabContainer>("%Pages");
+        var scale = pages.GetTabControl(QualityTab).GetNode<OptionButton>("%RenderScale");
+        Require(scale.IsVisibleInTree() && !scale.Disabled && scale.ItemCount >= 2 && scale.Selected >= 0,
+            "The graphics tab must offer at least two selectable render scales.");
+        int next = scale.Selected == 0 ? 1 : scale.Selected - 1;
+        float previous = Root.Scaling3DScale;
+        scale.Select(next);
+        scale.EmitSignal(OptionButton.SignalName.ItemSelected, next);
+        Require(!Mathf.IsEqualApprox(Root.Scaling3DScale, previous), "Changing render scale did not update the game.");
+        Require(Mathf.IsEqualApprox(_preview.Scaling3DScale, Root.Scaling3DScale),
+            "The fixed preview must render at the selected scale.");
+        return Root.Scaling3DScale;
+    }
+
+    private async Task CheckCancel(string path, float original)
+    {
+        var playerPose = _game.Player.Lens.GlobalTransform;
+        int originalFps = Engine.MaxFps;
+        var originalMsaa = Root.Msaa3D;
+        OpenQualityPage();
+        CheckCrossTabEdits();
+        ChangeRenderScale();
+        if (DisplayServer.GetName() != "headless")
+            await CheckPreviewImage();
+        _panel.GetNode<Button>("%Cancel").EmitSignal(BaseButton.SignalName.Pressed);
+        CheckBackAtMenu();
+        Require(Mathf.IsEqualApprox(Root.Scaling3DScale, original), "Cancel did not restore the original scale.");
+        Require(Engine.MaxFps == originalFps && Root.Msaa3D == originalMsaa, "Cancel lost changes from another tab.");
+        Require(!File.Exists(path), "Cancel wrote the discarded edits to disk.");
+        Require(_game.Player.Lens.GlobalTransform.IsEqualApprox(playerPose), "Previewing moved the player's camera.");
+    }
+
+    private void CheckCrossTabEdits()
+    {
+        var pages = _panel.GetNode<TabContainer>("%Pages");
+        pages.CurrentTab = 0;
+        var fps = pages.GetTabControl(0).GetNode<OptionButton>("%FpsLimit");
+        int cap = Engine.MaxFps == 60 ? 30 : 60;
+        int index = fps.GetItemIndex(cap);
+        fps.Select(index);
+        fps.EmitSignal(OptionButton.SignalName.ItemSelected, index);
+        pages.CurrentTab = QualityTab;
+        var aa = pages.GetTabControl(QualityTab).GetNode<OptionButton>("%Msaa");
+        int sampling = aa.Selected == 0 ? 1 : 0;
+        aa.Select(sampling);
+        aa.EmitSignal(OptionButton.SignalName.ItemSelected, sampling);
+        Require(Engine.MaxFps == cap && (int)Root.Msaa3D == sampling && _preview.Msaa3D == Root.Msaa3D,
+            "Switching tabs lost the FPS cap or failed to update preview antialiasing.");
+    }
+
+    private static void SeedOtherCategory(string path)
+    {
+        using var config = new ConfigFile();
+        config.SetValue("other_category", "kept", true);
+        Require(config.Save(path) == Error.Ok, "Could not create the test settings file.");
+    }
+
+    private float SaveWithEscape(string path)
+    {
+        OpenQualityPage();
+        float saved = ChangeRenderScale();
+        Escape();
+        CheckBackAtMenu();
+        Require(File.Exists(path) && Mathf.IsEqualApprox(Root.Scaling3DScale, saved),
+            "Esc must save and retain the edited graphics settings.");
+        return saved;
+    }
+
+    private float SaveWithDone()
+    {
+        OpenQualityPage();
+        float saved = ChangeRenderScale();
+        _panel.GetNode<Button>("%Done").EmitSignal(BaseButton.SignalName.Pressed);
+        CheckBackAtMenu();
+        Require(Mathf.IsEqualApprox(Root.Scaling3DScale, saved), "Done did not retain the selected scale.");
+        return saved;
+    }
+
+    private void CheckReload(string path, float otherScale, float saved)
+    {
+        using var stored = new ConfigFile();
+        Require(stored.Load(path) == Error.Ok && stored.GetValue("other_category", "kept", false).AsBool(),
+            "Saving dropped another category's configuration.");
+        Root.Scaling3DScale = otherScale;
+        var fresh = GD.Load<PackedScene>(_panel.SceneFilePath).Instantiate<SettingsPanel>();
+        fresh.ConfigPath = path;
+        Root.AddChild(fresh);
+        Require(Mathf.IsEqualApprox(Root.Scaling3DScale, saved), "Opening a new settings instance did not restore the saved scale.");
+        fresh.Free();
+    }
+
+    private void CheckBackAtMenu()
+    {
+        Require(_settingsButton.IsVisibleInTree() && !_panel.GetNode<Button>("%Done").IsVisibleInTree(),
+            "Closing settings must return to the patrol menu.");
+        Require(_settingsButton.HasFocus(), "Focus must return to the settings entry.");
+        Require(_preview.RenderTargetUpdateMode == SubViewport.UpdateMode.Disabled,
+            "Closing settings must stop rendering the preview.");
+    }
+
+    private async Task CheckPreviewImage()
+    {
+        for (int frame = 0; frame < 3; frame++)
+            await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+        using var image = _preview.GetTexture().GetImage();
+        Require(image != null && !image.IsEmpty(), "The lighthouse preview returned no image.");
+        image.Resize(16, 16, Image.Interpolation.Bilinear);
+        float darkest = float.PositiveInfinity, brightest = float.NegativeInfinity;
+        for (int y = 0; y < image.GetHeight(); y++)
+        for (int x = 0; x < image.GetWidth(); x++)
+        {
+            float luminance = image.GetPixel(x, y).Luminance;
+            darkest = Mathf.Min(darkest, luminance);
+            brightest = Mathf.Max(brightest, luminance);
+        }
+        Require(brightest - darkest > 0.01f, "The fixed camera rendered a uniform image.");
+        if (Array.Exists(OS.GetCmdlineUserArgs(), value => value == "--capture-settings"))
+        {
+            using var screen = SdrReferenceCapture.Read(Root);
+            Require(screen.SavePng("res://.godot/patrol-settings-preview.png") == Error.Ok, "Could not save the settings preview.");
+        }
+    }
+
+    private void Escape()
+    {
+        Root.PushInput(new InputEventKey { PhysicalKeycode = Key.Escape, Keycode = Key.Escape, Pressed = true });
+        Root.PushInput(new InputEventKey { PhysicalKeycode = Key.Escape, Keycode = Key.Escape, Pressed = false });
+    }
+
+    private static void Require(bool condition, string message)
+    {
+        if (!condition) throw new InvalidOperationException(message);
+    }
+}

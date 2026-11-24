@@ -14,6 +14,7 @@ public sealed class ShoreFilmReceiver
         _stone = mesh.MaterialOverride as ShaderMaterial
             ?? throw new InvalidOperationException("A shore film receiver requires the basalt shader material.");
         _film = (ShaderMaterial)_stone.Duplicate();
+        _film.ResourceLocalToScene = true;
         _film.SetShaderParameter("coast_from_mesh", coastFromWorld * mesh.GlobalTransform);
         _film.SetShaderParameter("shore_film_grid", new Vector4(RockFilmVolume.Origin.X, RockFilmVolume.Origin.Y,
             RockFilmVolume.CellMeters, RockFilmVolume.Side));

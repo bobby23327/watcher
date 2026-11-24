@@ -9,14 +9,47 @@ internal sealed class RainReceivers
     private static readonly StringName Walls = "rain_walls";
     private readonly Dictionary<Shader, bool> _shaders = new();
     private readonly Dictionary<StandardMaterial3D, ShaderMaterial> _harbourFinishes = new();
-    private readonly HashSet<GeometryInstance3D> _receivers = new();
+    private sealed class Receiver(GeometryInstance3D mesh)
+    {
+        public readonly Vector3 LocalCenter = mesh.GetAabb().GetCenter();
+        private RainWater _local;
+        private Vector2? _presentedGround;
+        private Vector4 _presentedWalls;
+
+        public RainWater WaterAt(AirConditions air, AirConditions station, float seconds,
+            RainWater previous, RainWater current)
+        {
+            if (_local == null)
+            {
+                if (air == station) return current;
+                _local = new();
+                _local.CopyFrom(previous);
+            }
+            _local.Advance(air, seconds);
+            if (!_local.Matches(current)) return _local;
+            _local = null;
+            return current;
+        }
+
+        public void Present(RainWater water)
+        {
+            var ground = new Vector2(water.Ground, water.Pool);
+            if (_presentedGround == ground && _presentedWalls == water.Walls) return;
+            mesh.SetInstanceShaderParameter(Ground, ground);
+            mesh.SetInstanceShaderParameter(Walls, water.Walls);
+            _presentedGround = ground;
+            _presentedWalls = water.Walls;
+        }
+    }
+
+    private readonly Dictionary<GeometryInstance3D, Receiver> _receivers = new();
     private readonly Shader _harbourShader = GD.Load<Shader>("res://world/weather/rain_surfaces/harbour_finish.gdshader");
 
     internal void Register(GeometryInstance3D geometry, bool harbour)
     {
         if (geometry.MaterialOverride != null)
         {
-            if (AcceptsRain(geometry.MaterialOverride)) _receivers.Add(geometry);
+            if (AcceptsRain(geometry.MaterialOverride)) RegisterSurface(geometry);
             return;
         }
         if (geometry is not MeshInstance3D { Mesh: not null } mesh) return;
@@ -28,8 +61,13 @@ internal sealed class RainReceivers
                 material = HarbourFinish(standard, absorption);
                 mesh.SetSurfaceOverrideMaterial(i, material);
             }
-            if (AcceptsRain(material)) _receivers.Add(mesh);
+            if (AcceptsRain(material)) RegisterSurface(mesh);
         }
+    }
+
+    private void RegisterSurface(GeometryInstance3D geometry)
+    {
+        if (!_receivers.ContainsKey(geometry)) _receivers.Add(geometry, new(geometry));
     }
 
     private bool AcceptsRain(Material material)
@@ -66,13 +104,13 @@ internal sealed class RainReceivers
 
     internal void Remove(GeometryInstance3D geometry) => _receivers.Remove(geometry);
 
-    internal void Present(RainWater water)
+    internal void Advance(AirConditions station, float seconds, RainWater previous, RainWater current,
+        Func<Vector3, AirConditions> sampleAt)
     {
-        var ground = new Vector2(water.Ground, water.Pool);
-        foreach (var receiver in _receivers)
+        foreach (var (mesh, receiver) in _receivers)
         {
-            receiver.SetInstanceShaderParameter(Ground, ground);
-            receiver.SetInstanceShaderParameter(Walls, water.Walls);
+            var air = sampleAt?.Invoke(mesh.ToGlobal(receiver.LocalCenter)) ?? station;
+            receiver.Present(receiver.WaterAt(air, station, seconds, previous, current));
         }
     }
 }

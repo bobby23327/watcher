@@ -1,6 +1,8 @@
 shader_type spatial;
 #include "res://world/weather/rain_surfaces/rain_surface.gdshaderinc"
+#include "res://world/weather/solar_land_light.gdshaderinc"
 #include "res://world/materials/impasto.gdshaderinc"
+#include "res://world/island/materials/stone_reflection.gdshaderinc"
 varying vec3 point;
 varying float upward;
 void vertex() {
@@ -18,6 +20,12 @@ void fragment() {
 	NORMAL = bristle_normal(NORMAL, VIEW_MATRIX, paint, mix(0.8, 0.08, puddle));
 	ALBEDO = broken_color(COLOR.rgb,paint.pigment) * (0.71 + 0.14 * mineral + 0.07 * variation) * (1.0 - puddle * 0.64);
 	ROUGHNESS = mix(0.60 + mineral * 0.18, 0.095, puddle);
+	// An exposed tread sees the sky hemisphere; a riser also faces the neighboring course.
+	AO = mix(0.73, 1.0, clamp(rain_face.y, 0.0, 1.0));
 	SPECULAR = 0.62;
 	rain_finish(surface_moisture(rain_face), 0.5 + 0.5 * variation, 0.44, ALBEDO, ROUGHNESS);
+	vec3 world_point = (INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	RADIANCE = stone_sky_occlusion(world_point, mat3(INV_VIEW_MATRIX) * reflect(-VIEW, NORMAL), ROUGHNESS);
+	land_sun_visibility = solar_cloud_transmission(world_point, solar_direction);
+	land_specular = SPECULAR;
 }

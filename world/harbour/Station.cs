@@ -11,6 +11,7 @@ public partial class Station : Node3D, IEnvironmentPlayback
     private float _twistDegrees = 4.0f;
     private float _phase = 0.0f;
     private AirConditions? _air;
+    private Weather _weather;
     private Vector3 _restAngles;
     private bool _calm;
     private float _environmentRate = 1;
@@ -37,6 +38,8 @@ public partial class Station : Node3D, IEnvironmentPlayback
 
     public void SetWind(AirConditions air) => _air = air;
 
+    internal void BindWind(Weather weather) => _weather = weather;
+
     public void SetDeadCalm(bool calm)
     {
         _calm = calm;
@@ -53,6 +56,7 @@ public partial class Station : Node3D, IEnvironmentPlayback
     {
         float delta = (float)deltaSeconds * _environmentRate;
         _phase = (_phase + delta * Mathf.Tau / GustPeriodSeconds) % Mathf.Tau;
+        if (_weather != null) _air = _weather.SampleAt(GlobalPosition);
         if (_air is not AirConditions air)
         {
             _coat.Rotation = _restAngles + Vector3.Right * Mathf.DegToRad(_twistDegrees) * Mathf.Sin(_phase);

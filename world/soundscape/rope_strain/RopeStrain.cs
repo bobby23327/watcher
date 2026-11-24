@@ -1,7 +1,7 @@
 using Godot;
 using System;
 
-public partial class RopeStrain : Node3D, IEnvironmentPlayback
+public partial class RopeStrain : Node3D, IEnvironmentPlayback, IWindReceiver
 {
     public const string RiderGroup = CoastalRopeBridge.RiderGroup;
     public const float DiscoveryInterval = 0.5f;
@@ -29,7 +29,7 @@ public partial class RopeStrain : Node3D, IEnvironmentPlayback
     private Timer _sampleClock;
     private StrainVoice _timber;
     private StrainVoice _hemp;
-    private WatchStation.SeaState _weather = WatchStation.SeaState.BlueHour;
+    private float _windSpeed = AirConditions.FairSpeed;
     private Func<float, Vector3> _sampleDeck;
     private CharacterBody3D _rider;
     private RandomNumberGenerator _random = new RandomNumberGenerator();
@@ -75,12 +75,14 @@ public partial class RopeStrain : Node3D, IEnvironmentPlayback
     {
         if (!Enum.IsDefined(state))
             return Error.InvalidParameter;
-        if (_weather != state)
-        {
-            _weather = state;
-            _untilGust = InRange(WindStartDelay);
-        }
+        SetWind(state.DefaultWind());
         return Error.Ok;
+    }
+
+    public void SetWind(HorizontalWind wind)
+    {
+        if (_windSpeed == 0 && wind.Speed > 0) _untilGust = InRange(WindStartDelay);
+        _windSpeed = wind.Speed;
     }
 
     private void SampleLoad()
@@ -182,13 +184,13 @@ public partial class RopeStrain : Node3D, IEnvironmentPlayback
 
     private void AdvanceGust(float elapsed, float deckSpeed)
     {
-        if (_weather == WatchStation.SeaState.DeadCalm)
+        if (_windSpeed == 0)
             return;
         _untilGust -= elapsed;
         if (_untilGust > 0.0f || deckSpeed < MinGustSpeed)
             return;
-        var storm = _weather == WatchStation.SeaState.Squall;
-        _untilGust = InRange(storm ? StormWindInterval : FairWindInterval);
+        float gale = Mathf.SmoothStep(AirConditions.FairSpeed, AirConditions.GaleSpeed, _windSpeed);
+        _untilGust = InRange(FairWindInterval.Lerp(StormWindInterval, gale));
         Vector3 strainedPoint = _sampleDeck(InRange(WindStrainSection));
         var pressure = Mathf.Clamp(deckSpeed / FullGustSpeed, 0.0f, 1.0f);
         PlayHemp(strainedPoint, Mathf.Lerp(GustGainDb.X, GustGainDb.Y, pressure), true);

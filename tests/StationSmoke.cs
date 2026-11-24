@@ -18,19 +18,39 @@ public partial class StationSmoke : AsyncSceneTest
         Root.AddChild(survey);
         await ToSignal(this, SceneTree.SignalName.PhysicsFrame);
         WatchStation station = survey.GetNode<WatchStation>("WatchStation");
+        Check(station.Ocean.ControlMode == WeatherControlMode.Automatic, "An ordinary patrol station must start automatic weather.");
         VerifyDaylight(survey);
         await VerifyEnvironmentPlayback(survey);
         await VerifyBuoy(station);
         await VerifyShelter(survey);
         await VerifyDoorway(survey);
         await VerifySpiralStair(survey);
+        VerifyMovingStoneReflectionFrame(station);
         VerifyWeatherControls(survey);
+        VerifyWeatherPrograms(survey);
         VerifyFixtureCatalog(station);
         VerifyInputs();
         survey.QueueFree();
         await ToSignal(this, SceneTree.SignalName.ProcessFrame);
         GD.Print(string.Format("Station smoke test finished with {0} failure(s).", _failures));
         Quit(_failures > 0 ? 1 : 0);
+    }
+
+    private void VerifyMovingStoneReflectionFrame(WatchStation station)
+    {
+        var island = station.GetNode<Island>("BasaltIsland");
+        var stair = island.GetNode<MeshInstance3D>("Satellite/PilotsLookoutTrail");
+        var stone = (ShaderMaterial)stair.MaterialOverride;
+        var original = station.Transform;
+        var localPoint = new Vector3(-40.1f, 16.5f, 32f);
+        station.Transform = new Transform3D(new Basis(Vector3.Up, 0.4f), new Vector3(73, 4, 28)) * original;
+        island.ForceUpdateTransform();
+        var frame = stone.GetShaderParameter("stone_coast_from_world").AsTransform3D();
+        var error = (frame * island.ToGlobal(localPoint)).DistanceTo(localPoint);
+        station.Transform = original;
+        island.ForceUpdateTransform();
+        GD.Print($"Relocated island reflection survey error: {error:F4} m.");
+        Check(error < 0.001f, "The stone reflection survey stayed behind when the station moved.");
     }
 
     private void VerifyDaylight(Survey survey)
@@ -222,6 +242,19 @@ public partial class StationSmoke : AsyncSceneTest
             }
         }
         Check(station.SetWeather((WatchStation.SeaState)(-1)) == Error.InvalidParameter, "Unknown weather must be rejected.");
+    }
+
+    private void VerifyWeatherPrograms(Survey survey)
+    {
+        var menu = survey.Display.GetNode<MenuButton>("%WeatherPrograms");
+        var weather = survey.Station.Ocean;
+        var process = weather.Processes[1];
+        menu.GetPopup().EmitSignal(PopupMenu.SignalName.IdPressed, 2);
+        Check(weather.CurrentProcess == process && weather.ControlMode == WeatherControlMode.Directed
+            && menu.Text.Contains(process.DisplayName), "Process menu did not direct the live station.");
+        menu.GetPopup().EmitSignal(PopupMenu.SignalName.IdPressed, 0);
+        Check(weather.CurrentProcess != null && weather.ControlMode == WeatherControlMode.Automatic
+            && menu.Text.Contains("自动"), "Process menu did not hand control back to the scheduler.");
     }
 
     private void VerifyFixtureCatalog(WatchStation station)

@@ -1,5 +1,6 @@
 shader_type spatial;
 #include "res://world/weather/environment_time.gdshaderinc"
+#include "res://world/weather/solar_land_light.gdshaderinc"
 #include "res://world/weather/rain_surfaces/rain_surface.gdshaderinc"
 #include "coastal_wind.gdshaderinc"
 varying vec3 point;
@@ -20,4 +21,6 @@ void fragment() {
 	METALLIC = mix(0.64, 0.11, rubber);
 	ROUGHNESS = mix(0.54, 0.32, rubber) + fleck * 0.07;
 	rain_finish(surface_moisture(rain_face), fleck, mix(0.10, 0.22, rubber), ALBEDO, ROUGHNESS);
+	land_sun_visibility = solar_cloud_transmission((INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz, solar_direction);
+	land_specular = SPECULAR;
 }

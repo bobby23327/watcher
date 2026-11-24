@@ -34,12 +34,14 @@ public partial class WaveParticles : Node
     private float _gain = 0.0f;
     private Vector2 _initialHeading;
     private Vector2? _airVelocity;
+    private float _offshoreRiseMeters;
     private Vector2 _times = new Vector2(0.0f, WaveParticlesSolver.StepSeconds);
 
-    public void Setup(Vector2 windDirection)
+    public void Setup(Vector2 windDirection, float offshoreRiseMeters = 0)
     {
         JoinTask();
-        _solver.Start(windDirection);
+        SetOffshoreRise(offshoreRiseMeters);
+        _solver.Start(windDirection, offshoreRiseMeters);
         _initialHeading = windDirection.Normalized();
         _airVelocity = null;
         _solver.Field.Upload();
@@ -60,6 +62,13 @@ public partial class WaveParticles : Node
     }
 
     internal void SetAirVelocity(Vector2 velocity) => _airVelocity = velocity;
+
+    public void SetOffshoreRise(float meters)
+    {
+        if (!float.IsFinite(meters) || meters < 0)
+            throw new ArgumentOutOfRangeException(nameof(meters));
+        _offshoreRiseMeters = meters;
+    }
 
     public void UpdateField(float clock, Vector2 weather)
     {
@@ -127,7 +136,8 @@ public partial class WaveParticles : Node
         // Integrate the skipped wave ticks in one worker and upload only the final snapshot.
         int steps = Mathf.Clamp(Mathf.CeilToInt(seconds / WaveParticlesSolver.StepSeconds), 1, MaxStepsPerSnapshot);
         _queuedStep = steps * WaveParticlesSolver.StepSeconds;
-        _task = WorkerThreadPool.AddTask(Callable.From(() => _solver.PrepareSteps(weather, population, heading, windGain, steps)), false, "Coastal wave particles");
+        float rise = _offshoreRiseMeters;
+        _task = WorkerThreadPool.AddTask(Callable.From(() => _solver.PrepareSteps(weather, population, heading, windGain, steps, rise)), false, "Coastal wave particles");
         _nextPopulation = WaveParticlesSolver.Population.Continue;
     }
 

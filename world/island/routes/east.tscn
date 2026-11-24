@@ -1,4 +1,4 @@
-[gd_scene load_steps=8 format=3]
+[gd_scene load_steps=10 format=3]
 
 [ext_resource type="ArrayMesh" path="res://world/island/meshes/east_treads.res" id="1"]
 [ext_resource type="ArrayMesh" path="res://world/island/meshes/east_chain.res" id="2"]
@@ -8,6 +8,8 @@
 [ext_resource type="Material" path="res://world/island/materials/hardware.tres" id="6"]
 
 [ext_resource type="ConcavePolygonShape3D" path="res://world/island/meshes/east_guard.res" id="guard"]
+[ext_resource type="Script" path="res://world/island/routes/ChainRailing.cs" id="railing"]
+[ext_resource type="Resource" path="res://world/island/routes/east.tres" id="route"]
 
 [node name="EastCircuit" type="Node3D"]
 
@@ -18,6 +20,8 @@ material_override = ExtResource("5")
 [node name="IronBollardsAndChain" type="MeshInstance3D" parent="."]
 mesh = ExtResource("2")
 material_override = ExtResource("6")
+script = ExtResource("railing")
+Route = ExtResource("route")
 
 [node name="PowerCables" type="MeshInstance3D" parent="."]
 mesh = ExtResource("3")

@@ -10,17 +10,19 @@ uniform vec2 cell_axis = vec2(1.0, 0.0);
 uniform bool compact_cell = false;
 uniform vec2 rain_slope = vec2(0.0);
 
-const float EARTH_RADIUS_KM = 6371.0;
+// A shorter visual radius brings the offshore cloud bank into the island's visible range.
+const float CLOUD_CURVATURE_RADIUS_KM = 300.0;
+const float SEA_CURVATURE_RADIUS_KM = 6371.0;
 const float CLOUD_BASE_KM = 1.15;
 const float SQUALL_BASE_KM = 0.65;
 const float CLOUD_TOP_KM = 4.25;
-const float CLOUD_RANGE_KM = 112.0;
+const float CLOUD_RANGE_KM = 40.0;
 const float EXTINCTION_PER_KM = 21.0;
-const float SCUD_RANGE_KM = 22.0;
-const float CUMULUS_STEP_KM = 0.145;
-const float SCUD_STEP_KM = 0.078;
-const vec2 CUMULUS_STEP_LIMITS = vec2(20.0, 82.0);
-const vec2 SCUD_STEP_LIMITS = vec2(8.0, 44.0);
+const float SCUD_RANGE_KM = 12.0;
+const float CUMULUS_STEP_KM = 0.18;
+const float SCUD_STEP_KM = 0.10;
+const vec2 CUMULUS_STEP_LIMITS = vec2(16.0, 44.0);
+const vec2 SCUD_STEP_LIMITS = vec2(6.0, 24.0);
 
 #include "res://world/weather/cloud_volume.gdshaderinc"
 #include "res://world/weather/mammatus.gdshaderinc"
@@ -29,9 +31,16 @@ float cloud_base_km() {
 	return mix(CLOUD_BASE_KM, SQUALL_BASE_KM, squall);
 }
 
-vec2 deck_heights_km() {
-	// A low pendant can enter the scud band or cross the gap above it. March both in one interval.
-	return vec2(mammatus_cover > 0.0 ? min(0.25, scud_heights_km().x) : cloud_base_km(), CLOUD_TOP_KM);
+vec2 deck_segment(vec3 eye, vec3 ray, out bool joined_scud) {
+	joined_scud = false;
+	if (mammatus_cover > 0.0 || mammatus_patch_count > 0) {
+		// A low pendant can cross the gap above the scud. Use a single interval only on affected rays.
+		vec2 heights = vec2(min(0.25, scud_heights_km().x), CLOUD_TOP_KM);
+		vec2 span = cloud_ray_segment(eye, ray, heights, CLOUD_RANGE_KM);
+		joined_scud = mammatus_crosses_ray(eye, ray, span);
+		if (joined_scud) { return span; }
+	}
+	return cloud_ray_segment(eye, ray, vec2(cloud_base_km(), CLOUD_TOP_KM), CLOUD_RANGE_KM);
 }
 
 float cloud_height(float altitude_km) {
@@ -47,17 +56,19 @@ float cumulus_density(vec3 p) {
 	if (bank <= 0.12) { return 0.0; }
 	vec3 volume_uv = rising * vec3(0.079, 0.129, 0.093);
 	vec2 lobes = textureLod(billows, volume_uv, 0.0).rg;
-	float billow = mix(lobes.r, lobes.g, 0.12 * height);
-	float shape = 0.83 * bank - 0.33 + (0.56 + 0.40 * height) * (billow - 0.50);
-	float cap = (0.72 + 0.24 * anomaly) * height * height;
-	float base = smoothstep(0.01, 0.16, height + (0.20 + 0.26 * squall) * (billow - 0.5));
+	// Broad updrafts build towers inside a bank. Smaller billows scallop their shoulders and bases.
+	float updraft = smoothstep(0.26, 0.73, lobes.r);
+	float billow = lobes.r - 0.5 + 0.32 * (lobes.g - 0.5);
+	float shape = 0.83 * bank - 0.33 + (0.66 + 0.45 * height) * billow;
+	float cap = (mix(0.96, 0.55, updraft) + 0.24 * anomaly) * height * height;
+	float base = smoothstep(0.0, 0.13, height + (0.30 + 0.24 * squall) * billow);
 	return max(shape - cap, 0.0) * 1.8 * base * (1.0 - smoothstep(0.83, 1.0, height));
 }
 
 float cloud_density(vec3 p, vec2 drift) {
-	float fair = p.y < cloud_base_km() ? scud_density(p, scud_heights_km(), drift) : cumulus_density(p);
-	if (mammatus_cover <= 0.0) { return fair; }
 	float cover = mammatus_front(p.xz);
+	if (cover >= 1.0) { return mammatus_density(p); }
+	float fair = p.y < cloud_base_km() ? scud_density(p, scud_heights_km(), drift) : cumulus_density(p);
 	if (cover <= 0.0) { return fair; }
 	return mix(fair, mammatus_density(p), cover);
 }

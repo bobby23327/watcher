@@ -1,4 +1,5 @@
 using Godot;
+using System;
 using System.Linq;
 using System.Threading.Tasks;
 
@@ -61,7 +62,9 @@ public partial class PlayerPatrol : AsyncSceneTest
         PhysicsFrame -= RecordGroundSounds;
         CheckGroundSounds();
         _game.QueueFree();
-        await ToSignal(this, SceneTree.SignalName.ProcessFrame);
+        await ToSignal(_game, Node.SignalName.TreeExited);
+        // Fixed-step physics can finish a patrol before the audio thread retires the final peal.
+        await Task.Delay(TimeSpan.FromMilliseconds(160));
         GD.Print(string.Format("Player patrol finished with {0} failure(s).", _failures));
         Quit(_failures > 0 ? 1 : 0);
     }
@@ -294,9 +297,13 @@ public partial class PlayerPatrol : AsyncSceneTest
         Vector3 farEnd = bridge.SampleDeckPosition(1.0f);
         _station.SetWeather(WatchStation.SeaState.Squall);
         await Respawn(nearEnd + Vector3.Up * SpawnClearance);
-        await WalkTo(Horizontal(farEnd));
+        var storm = _game.GetNode<PatrolStorm>("Storm");
+        float upwindPace = _player.WalkingSpeed * (1 - storm.HeadwindSpeedLoss) - storm.DownwindDrift;
+        if (upwindPace <= 0) throw new InvalidOperationException("The configured gale must allow forward progress on foot.");
+        float crossingSeconds = 2f + nearEnd.DistanceTo(farEnd) / upwindPace;
+        await WalkTo(Horizontal(farEnd), crossingSeconds);
         Check(Mathf.Abs(_player.GlobalPosition.Y - farEnd.Y) < ArrivalRadius, "Player missed the far bridge landing.");
-        await WalkTo(Horizontal(nearEnd));
+        await WalkTo(Horizontal(nearEnd), crossingSeconds);
         Check(Mathf.Abs(_player.GlobalPosition.Y - nearEnd.Y) < ArrivalRadius, "Return bridge crossing lost the deck.");
     }
 
@@ -310,15 +317,15 @@ public partial class PlayerPatrol : AsyncSceneTest
             await WalkTo(target);
         }
         Check(_player.CurrentMedium == SurveyWalker.Medium.Surface, "Walk into sea must become surface swimming.");
-        var air = _camera.Environment;
+        var water = _station.GetNode<CoastalSubmersion>("Submersion");
         Input.ActionPress(Dive);
         await WaitSeconds(DiveHoldTime);
         Input.ActionRelease(Dive);
-        Check(_player.CurrentMedium == SurveyWalker.Medium.Diving && _camera.Environment != air, "Dive input must submerge the lens.");
+        Check(_player.CurrentMedium == SurveyWalker.Medium.Diving && water.IsSubmerged, "Dive input must submerge the lens.");
         Input.ActionPress(Rise);
         await WaitSeconds(AscentHoldTime);
         Input.ActionRelease(Rise);
-        Check(_player.CurrentMedium == SurveyWalker.Medium.Surface && _camera.Environment == air, "Surfacing must restore air optics.");
+        Check(_player.CurrentMedium == SurveyWalker.Medium.Surface && !water.IsSubmerged, "Rise input must bring the lens above water.");
         for (int index = CoastalTraversal.BeachRoute.Count - 1; index > -1; index += -1)
         {
             await WalkTo(CoastalTraversal.BeachRoute[index]);
@@ -326,9 +333,9 @@ public partial class PlayerPatrol : AsyncSceneTest
         Check(_player.CurrentMedium == SurveyWalker.Medium.Land && _player.IsOnFloor(), "Could not swim back and walk ashore.");
     }
 
-    private async Task WalkTo(Vector2 target)
+    private async Task WalkTo(Vector2 target, float timeBudget = WalkTimeout)
     {
-        for (int tick = 0; tick < Ticks(WalkTimeout); tick++)
+        for (int tick = 0; tick < Ticks(timeBudget); tick++)
         {
             var offset = target - Horizontal(_player.GlobalPosition);
             if (offset.Length() < ArrivalRadius)

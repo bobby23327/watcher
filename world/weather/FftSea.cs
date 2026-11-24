@@ -288,17 +288,23 @@ public partial class FftSea : Node
     }
 
     public Vector3 SampleDisplacement(Vector2 source, float gridSpan)
+        => SampleBands(source, gridSpan, derivative: false);
+
+    internal Vector3 SampleOrbitalVelocity(Vector2 source, float gridSpan)
+        => SampleBands(source, gridSpan, derivative: true);
+
+    private Vector3 SampleBands(Vector2 source, float gridSpan, bool derivative)
     {
         if (!(_lower != null && source.IsFinite() && float.IsFinite(gridSpan) && gridSpan >= 0.0f))
             throw new InvalidOperationException("Invalid FFT surface sample.");
-        var swell = SampleCascade(_lower.Swell.Samples, _upper.Swell.Samples, source, DomainM.X);
-        var chop = SampleCascade(_lower.Chop.Samples, _upper.Chop.Samples, source, DomainM.Y);
+        var swell = SampleCascade(_lower.Swell.Samples, _upper.Swell.Samples, source, DomainM.X, derivative);
+        var chop = SampleCascade(_lower.Chop.Samples, _upper.Chop.Samples, source, DomainM.Y, derivative);
         var gains = new Vector2(Resolved(gridSpan, SwellPeakM), Resolved(gridSpan, PeakLengthM.Y)) * _gains;
         var xyz = swell * gains.X + chop * gains.Y;
         return new Vector3(xyz.X, xyz.Y, xyz.Z);
     }
 
-    private Vector4 SampleCascade(Vector4[] lower, Vector4[] upper, Vector2 source, float domain)
+    private Vector4 SampleCascade(Vector4[] lower, Vector4[] upper, Vector2 source, float domain, bool derivative)
     {
         var grid = source * (Side / domain);
         var cell = (Vector2I)grid.Floor();
@@ -307,10 +313,11 @@ public partial class FftSea : Node
         var z = cell.Y & Side - 1;
         var nextX = x + 1 & Side - 1;
         var nextZ = z + 1 & Side - 1;
-        var a = lower[z * Side + x].Lerp(upper[z * Side + x], _mix);
-        var b = lower[z * Side + nextX].Lerp(upper[z * Side + nextX], _mix);
-        var c = lower[nextZ * Side + x].Lerp(upper[nextZ * Side + x], _mix);
-        var d = lower[nextZ * Side + nextX].Lerp(upper[nextZ * Side + nextX], _mix);
+        Vector4 Read(int i) => derivative ? (upper[i] - lower[i]) * SnapshotHz : lower[i].Lerp(upper[i], _mix);
+        var a = Read(z * Side + x);
+        var b = Read(z * Side + nextX);
+        var c = Read(nextZ * Side + x);
+        var d = Read(nextZ * Side + nextX);
         return a.Lerp(b, uv.X).Lerp(c.Lerp(d, uv.X), uv.Y);
     }
 

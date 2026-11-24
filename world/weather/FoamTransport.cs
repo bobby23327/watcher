@@ -16,6 +16,7 @@ public partial class FoamTransport : Node
         "wave_scale",
         "orbital_steepness",
         "shoreline_extent",
+        "offshore_rise_m",
         "particle_wave_times",
         "particle_wave_gain",
         "fft_sea_times",

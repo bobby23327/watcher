@@ -1,0 +1,26 @@
+[gd_resource type="Resource" script_class="WeatherProcess" format=3]
+
+[ext_resource type="Script" path="res://world/weather/processes/WeatherProcess.cs" id="process"]
+[ext_resource type="Script" path="res://world/weather/processes/WeatherStage.cs" id="stage"]
+
+[sub_resource type="Resource" id="Stage1"]
+script = ExtResource("stage")
+DisplayName = "风浪平息"
+DurationSeconds = 90.0
+Sea = 2
+
+[sub_resource type="Resource" id="Stage2"]
+script = ExtResource("stage")
+DisplayName = "静海持续"
+DurationSeconds = 110.0
+Sea = 2
+
+[sub_resource type="Resource" id="Stage3"]
+script = ExtResource("stage")
+DisplayName = "海风恢复"
+DurationSeconds = 75.0
+
+[resource]
+script = ExtResource("process")
+DisplayName = "异常静海"
+Stages = Array[ExtResource("stage")]([SubResource("Stage1"), SubResource("Stage2"), SubResource("Stage3")])

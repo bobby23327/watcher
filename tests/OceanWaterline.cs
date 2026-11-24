@@ -15,6 +15,7 @@ public partial class OceanWaterline : AsyncSceneTest
     public static readonly Godot.Collections.Array<float> SampleIntervals = new() { 0.25f, 7.0f, 19.0f, 41.0f };
     public static readonly Godot.Collections.Array<string> MaterialInputs = new()
     {
+        "offshore_rise_m",
         "ocean_wind",
         "fft_sea_field",
         "fft_sea_times",
@@ -54,6 +55,7 @@ public partial class OceanWaterline : AsyncSceneTest
         _sea = Ocean.Instantiate<global::Ocean>();
         Root.AddChild(_sea);
         _sea.SetProcess(false);
+        _sea.SetOffshoreRise(0f);
         BuildProbe();
         var maximumError = 0.0f;
         var relief = new List<double>();
@@ -67,15 +69,34 @@ public partial class OceanWaterline : AsyncSceneTest
         GD.Print("Fair / squall / calm sampled surface relief in meters: ", string.Join(" / ", relief));
         bool continuous = await CheckBreakerSeams();
         _probe.SetShaderParameter("probe_mode", (int)ProbeMode.Waterline);
+        maximumError = Mathf.Max(maximumError, await MeasureWindTurn());
+        CheckReversedRipples();
+        maximumError = Mathf.Max(maximumError, await MeasureOffshoreWaterline());
+        var wavesPresent = relief[0] > MinFairReliefM && relief[1] > MinStormReliefM && relief[2] < MaxCalmReliefM;
+        Quit(!continuous || !wavesPresent || !float.IsFinite(maximumError) || maximumError > ToleranceMeters ? 1 : 0);
+    }
+
+    private async Task<float> MeasureWindTurn()
+    {
         _sea.SetAirVelocity(Vector2.Right * AirConditions.GaleSpeed);
         float turnedError = (await MeasureState(Vector2.Zero)).X;
         _sea.SetAirVelocity(Vector2.Down * AirConditions.GaleSpeed);
         turnedError = Mathf.Max(turnedError, (await MeasureState(Vector2.Zero)).X);
         GD.Print($"Waterline error through a quarter-turn in live wind: {turnedError:F6} m.");
-        maximumError = Mathf.Max(maximumError, turnedError);
-        CheckReversedRipples();
-        var wavesPresent = relief[0] > MinFairReliefM && relief[1] > MinStormReliefM && relief[2] < MaxCalmReliefM;
-        Quit(!continuous || !wavesPresent || !float.IsFinite(maximumError) || maximumError > ToleranceMeters ? 1 : 0);
+        return turnedError;
+    }
+
+    private async Task<float> MeasureOffshoreWaterline()
+    {
+        const float domain = CoastalBathymetry.Side * CoastalBathymetry.CellM;
+        _sea.SetOffshoreRise(8f);
+        BindSurfaceInputs();
+        _probe.SetShaderParameter("domain_meters", domain);
+        await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+        using var image = _field.GetTexture().GetImage();
+        float error = WaterlineMetrics(image, domain).X;
+        GD.Print($"Offshore CPU / GPU waterline error: {error:F6} m.");
+        return error;
     }
 
     private void CheckReversedRipples()
@@ -164,7 +185,7 @@ public partial class OceanWaterline : AsyncSceneTest
         _field.AddChild(plane);
     }
 
-    private Vector2 WaterlineMetrics(Image image)
+    private Vector2 WaterlineMetrics(Image image, float domainMeters = DomainMeters)
     {
         var maximum = 0.0f;
         var lowest = float.PositiveInfinity;
@@ -174,7 +195,7 @@ public partial class OceanWaterline : AsyncSceneTest
             for (int column = 0; column < SampleGrid.X; column++)
             {
                 var uv = (new Vector2(column, row) + new Vector2(0.5f, 0.5f)) / (Vector2)SampleGrid;
-                var source = (uv - new Vector2(0.5f, 0.5f)) * DomainMeters;
+                var source = (uv - new Vector2(0.5f, 0.5f)) * domainMeters;
                 var offset = image.GetPixel(column, row);
                 float sampled = _sea.SampleHeight(source + new Vector2(offset.R, offset.B));
                 var error = Mathf.Abs(sampled - offset.G);

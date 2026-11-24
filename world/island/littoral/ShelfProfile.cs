@@ -1,6 +1,7 @@
 using Godot;
 using System;
 
+[Tool]
 public partial class ShelfProfile : Resource
 {
     public const float SubmergedColumnFoot = -4.0f;

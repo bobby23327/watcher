@@ -3,4 +3,5 @@
 [ext_resource type="Shader" path="res://world/island/littoral/sediment.gdshader" id="1"]
 
 [resource]
+resource_local_to_scene = true
 shader = ExtResource("1")

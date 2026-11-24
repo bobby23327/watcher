@@ -62,6 +62,9 @@ public partial class SurveyControls : Node
         _display.ClockRateRequested += SetClockRate;
         _display.WeatherRequested += SetWeather;
         _display.BindConditions(_station.Ocean);
+        _display.ProcessRequested += process => _station.Ocean.PlayProcess(process);
+        _display.AutomaticWeatherRequested += _station.Ocean.ResumeAutomatic;
+        _display.BindPrograms(_station.Ocean);
         _station.Ocean.PresetChanged += _display.ShowWeather;
         _display.ShowWeather(_station.Ocean.Preset);
         _station.Clock.MinuteChanged += _display.ShowTime;

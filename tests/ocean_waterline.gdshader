@@ -39,5 +39,6 @@ void fragment() {
 	vec2 gradient;
 	mat2 mapping;
 	sample_swell_surface(source, span, displacement, gradient, mapping);
+	displacement.y += offshore_surface(source + displacement.xz).x;
 	COLOR = probe_mode == PROBE_WATERLINE ? vec4(displacement, 1.0) : boundary_probe(source);
 }

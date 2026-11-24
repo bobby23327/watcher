@@ -46,11 +46,18 @@ void fragment() {
 	vec2 wind = flow_seconds * vec2(0.00072, -0.00031);
 	float belt = textureLod(moisture, UV - wind, 2.0).r;
 	vec2 curl = vec2(belt, textureLod(moisture, UV + wind.yx + 0.37, 2.0).r) - 0.5;
-	vec2 uv = UV + 0.058 * curl;
+	vec2 folds_uv = UV * 4.0 - wind * 0.7;
+	vec2 folds = vec2(textureLod(moisture, folds_uv, 0.0).r,
+			textureLod(moisture, folds_uv + 0.43, 0.0).r) - 0.5;
+	vec2 uv = UV + 0.083 * curl + 0.014 * folds;
 	float deep = clustered_sag(uv, vec2(17.0, 20.0), flow_seconds);
 	float buds = clustered_sag(uv + 0.018 * curl.yx + 0.21, vec2(34.0, 39.0), flow_seconds * 0.83);
-	float sag = max(deep, 0.55 * buds) + 0.18 * buds;
-	float folds = textureLod(moisture, uv * 4.0 - wind * 0.7, 0.0).r;
-	float floor_km = 2.61 + 0.53 * (belt - 0.5) + 0.13 * (folds - 0.5) - sag;
-	COLOR = vec4(floor_km * 0.25, clamp(sag, 0.0, 1.0), folds, 1.0);
+	float cluster = smoothstep(0.24, 0.72, belt);
+	deep *= mix(0.52, 1.15, cluster);
+	buds *= mix(0.76, 0.35, cluster);
+	float sag = max(deep, buds) + 0.24 * min(deep, buds);
+	vec2 eddy_uv = uv * 11.0 + 0.16 * folds - wind.yx * 2.3;
+	float condensate = smoothstep(0.23, 0.77, textureLod(moisture, eddy_uv, 0.0).r);
+	float floor_km = 2.61 + 0.53 * (belt - 0.5) + 0.31 * folds.x - sag - 0.15 * (condensate - 0.5);
+	COLOR = vec4(floor_km * 0.25, clamp(sag, 0.0, 1.0), condensate, 1.0);
 }

@@ -44,12 +44,12 @@ float maritime_bank(vec2 advected_xz) {
 	return bank;
 }
 
-vec2 cloud_shell_roots(vec3 eye_km, vec3 ray, float shell_height) {
-	float along = (EARTH_RADIUS_KM + eye_km.y) * ray.y + dot(eye_km.xz, ray.xz);
-	float radial = (eye_km.y - shell_height) * (2.0 * EARTH_RADIUS_KM + eye_km.y + shell_height)
+vec2 shell_roots(vec3 eye_km, vec3 ray, float radius_km, float shell_height) {
+	float along = (radius_km + eye_km.y) * ray.y + dot(eye_km.xz, ray.xz);
+	float radial = (eye_km.y - shell_height) * (2.0 * radius_km + eye_km.y + shell_height)
 			+ dot(eye_km.xz, eye_km.xz);
 	float discriminant = along * along - radial;
-	if (discriminant < 0.0) { return vec2(CLOUD_RANGE_KM, -CLOUD_RANGE_KM); }
+	if (discriminant < 0.0) { return vec2(1.0, -1.0); }
 	// The second root uses the product of the roots to retain precision for vertical rays.
 	float far_root = -along - (along >= 0.0 ? 1.0 : -1.0) * sqrt(discriminant);
 	if (far_root == 0.0) { return vec2(0.0); }
@@ -57,15 +57,15 @@ vec2 cloud_shell_roots(vec3 eye_km, vec3 ray, float shell_height) {
 	return vec2(min(near_root, far_root), max(near_root, far_root));
 }
 
-vec2 cloud_ray_segment(vec3 eye_km, vec3 ray, vec2 heights) {
-	vec2 outer = cloud_shell_roots(eye_km, ray, heights.y);
-	vec2 segment = vec2(max(0.0, outer.x), min(CLOUD_RANGE_KM, outer.y));
+vec2 cloud_ray_segment(vec3 eye_km, vec3 ray, vec2 heights, float range_km) {
+	vec2 outer = shell_roots(eye_km, ray, CLOUD_CURVATURE_RADIUS_KM, heights.y);
+	vec2 segment = vec2(max(0.0, outer.x), min(range_km, outer.y));
 	// The mirrored observer sits under the sea and must see the same open sky.
 	if (eye_km.y >= 0.0 && ray.y < 0.0) {
-		vec2 sea = cloud_shell_roots(eye_km, ray, 0.0);
+		vec2 sea = shell_roots(eye_km, ray, SEA_CURVATURE_RADIUS_KM, 0.0);
 		if (sea.x >= 0.0 && sea.x <= sea.y) { segment.y = min(segment.y, sea.x); }
 	}
-	vec2 inner = cloud_shell_roots(eye_km, ray, heights.x);
+	vec2 inner = shell_roots(eye_km, ray, CLOUD_CURVATURE_RADIUS_KM, heights.x);
 	if (inner.x < inner.y && inner.y > segment.x) {
 		if (inner.x <= segment.x) {
 			segment.x = inner.y;
@@ -76,6 +76,10 @@ vec2 cloud_ray_segment(vec3 eye_km, vec3 ray, vec2 heights) {
 	return segment;
 }
 
+float cloud_range_visibility(float distance_km, float range_km) {
+	return 1.0 - smoothstep(0.75 * range_km, range_km, distance_km);
+}
+
 vec2 cloud_step_interval(int index, int count, float span, float stretch) {
 	// Long grazing rays still need small steps near the eye to resolve the nearest cloud edges.
 	vec2 fraction = vec2(float(index), float(index + 1)) / float(count);
@@ -84,8 +88,8 @@ vec2 cloud_step_interval(int index, int count, float span, float stretch) {
 
 vec3 cloud_sample_position(vec3 eye_km, vec3 ray, float distance_km, vec2 drift_km) {
 	vec3 point = eye_km + distance_km * ray;
-	// Use height above the curved sea surface, also for long, nearly horizontal rays.
-	float radius = EARTH_RADIUS_KM + point.y;
+	// Evaluate the same shell as the ray bounds, before advecting the density field.
+	float radius = CLOUD_CURVATURE_RADIUS_KM + point.y;
 	float lateral_sq = dot(point.xz, point.xz);
 	point.y += lateral_sq / (sqrt(radius * radius + lateral_sq) + radius);
 	point.xz -= drift_km;

@@ -6,9 +6,9 @@ const LENS_SIDES=48, PRISM_COUNT=19, GEAR_TEETH=36;
 export const OPTIC_AXIS=14.27;
 const PRISM_HEIGHT=1.86, OPTIC_COLUMNS=4;
 
-function doorLeaf(mesh) {
-    const angle=-1.35,frame=axes(angle),hinge=[-0.73,0,4.12];
-    const pos=(x,y,z)=>place(hinge,frame,[x,y,z]);
+export function porchDoor() {
+    const mesh=surface(),angle=0,frame=axes(angle);
+    const pos=(x,y,z)=>[x,y,z];
     const plate=[[-0.01,0.08],[1.40,0.08],[1.40,1.84],[1.29,2.12],[1.12,2.28],[0.78,2.38],[0.57,2.38],[0.27,2.27],[0.07,2.07],[-0.01,1.90]];
     for(const sign of [-1,1]) face(mesh,'green',plate.map(([x,y])=>pos(x,y,sign*0.065)),mul(radial(angle),sign));
     for(let i=0;i<plate.length;i++) {
@@ -25,6 +25,7 @@ function doorLeaf(mesh) {
     }
     rod(mesh,'brass',pos(0.92,1.11,0.07),pos(0.92,1.11,0.26),0.063);
     doorIronwork(mesh,pos,frame);
+    return mesh;
 }
 
 function doorIronwork(mesh,pos,frame) {
@@ -32,7 +33,6 @@ function doorIronwork(mesh,pos,frame) {
         box(mesh,'iron',pos(0.32,y,-0.086),[0.81,0.095,0.041],frame);
         rod(mesh,'brass',pos(-0.025,y-0.105,-0.03),pos(-0.025,y+0.105,-0.03),0.064,0.064,10);
         for(const x of [0.19,0.57]) rod(mesh,'rust',pos(x,y,-0.104),pos(x,y,-0.129),0.031,0.028,6);
-        box(mesh,'iron',[-0.79,y,4.10],[0.15,0.19,0.078]);
     }
     for(const y of [0.93,1.24]) {
         box(mesh,'iron',pos(1.13,y,-0.085),[0.15,0.12,0.044],frame);
@@ -66,9 +66,13 @@ function chair(mesh) {
     for(let i=0;i<3;i++) box(mesh,'timber',pos(0,0.70+i*0.12,-0.32-i*0.012),[0.63,0.082,0.035],frame,0.86);
 }
 
+function hingePlates(mesh) {
+    for(const y of [0.46,1.72]) box(mesh,'iron',[-0.79,y,4.10],[0.15,0.19,0.078]);
+}
+
 export function porch() {
     const mesh=surface();
-    doorLeaf(mesh);
+    hingePlates(mesh);
     porchLamp(mesh);
     chair(mesh);
     doorThreshold(mesh);
@@ -84,7 +88,7 @@ export function porch() {
 
 export function porchFittingsContact() {
     const mesh=surface();
-    doorLeaf(mesh);
+    hingePlates(mesh);
     chair(mesh);
     doorThreshold(mesh);
     return mesh;

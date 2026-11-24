@@ -1,7 +1,10 @@
 shader_type spatial;
 render_mode diffuse_burley, specular_schlick_ggx;
 #include "res://world/weather/rain_surfaces/rain_surface.gdshaderinc"
+#define LAND_CLEARCOAT
+#include "res://world/weather/solar_land_light.gdshaderinc"
 #include "res://world/materials/impasto.gdshaderinc"
+#include "res://world/island/materials/stone_reflection.gdshaderinc"
 #include "res://world/island/materials/shore_rock_film.gdshaderinc"
 
 instance uniform float anomaly : hint_range(0.0, 1.0) = 0.0;
@@ -70,12 +73,17 @@ void fragment() {
 	NORMAL = bristle_normal(NORMAL, VIEW_MATRIX, paint, mix(1.15, 0.29, wetness * (1.0 - salt)));
 	ALBEDO = broken_color(rock * (1.0 - 0.51 * wall.x), paint.pigment) + film * vec3(0.029, 0.006, 0.076);
 	METALLIC = 0.03 + anomaly*0.17;
-	ROUGHNESS = mix(mix(0.59,0.85,max(salt,paint.ridge)),mix(0.06,0.12,paint.ridge),wetness*(1.0-salt));
+	// Exposed, damp basalt scatters the sky more broadly than a flowing sheet of water.
+	float wet_roughness = mix(0.08, 0.24, tide) + 0.06 * paint.ridge;
+	ROUGHNESS = mix(mix(0.59,0.85,max(salt,paint.ridge)),wet_roughness,wetness*(1.0-salt));
 	SPECULAR = mix(0.36,0.57,wetness);
 	CLEARCOAT = flowing * 0.92;
 	CLEARCOAT_ROUGHNESS = mix(0.25, 0.085, flowing);
 	BACKLIGHT = vec3(0.025,0.011,0.006) * paint.ridge * dry;
-	RIM = 0.10 * dry;
-	RIM_TINT = 0.35;
 	rain_finish(surface_moisture(rain_face), clamp(0.62 * wash + 0.38 * seams, 0.0, 1.0), 0.40, ALBEDO, ROUGHNESS);
+	vec3 world_point = (INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	RADIANCE = stone_sky_occlusion(world_point, mat3(INV_VIEW_MATRIX) * reflect(-VIEW, NORMAL), ROUGHNESS);
+	land_sun_visibility = solar_cloud_transmission(world_point, solar_direction);
+	land_specular = SPECULAR;
+	land_coat = vec2(CLEARCOAT, CLEARCOAT_ROUGHNESS);
 }

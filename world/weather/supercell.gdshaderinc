@@ -179,6 +179,9 @@ float hp_rain_density(vec3 q) {
 	return wet * (1.0 - smoothstep(3.0, 4.6, local.y)) * mix(0.42, 1.9, smoothstep(0.28, 0.72, streak));
 }
 
+// The offshore storm can still be visible beyond the background deck's draw distance.
+const float STORM_RAIN_RANGE_KM = 112.0;
+
 // Accumulate only droplets between the sea and the nearest opaque cloud surface.
 vec2 core_rain(vec3 eye, vec3 ray, float limit_km) {
 	if (compact_cell || storm_cell.z < 0.001 || (eye.y < 0.0 && ray.y <= 0.0)) { return vec2(0.0); }

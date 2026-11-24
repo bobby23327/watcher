@@ -1,0 +1,31 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://game/breath_vapor/PatrolBreathVapor.cs" id="emitter"]
+[ext_resource type="Shader" path="res://game/breath_vapor/condensation.gdshader" id="scatter"]
+
+[sub_resource type="FastNoiseLite" id="swirls"]
+seed = 6197
+frequency = 0.086
+fractal_octaves = 3
+
+[sub_resource type="NoiseTexture3D" id="mixture"]
+width = 40
+height = 40
+depth = 40
+seamless = true
+noise = SubResource("swirls")
+
+[sub_resource type="ShaderMaterial" id="droplets"]
+resource_local_to_scene = true
+shader = ExtResource("scatter")
+shader_parameter/mixture = SubResource("mixture")
+
+[sub_resource type="BoxMesh" id="volume"]
+resource_local_to_scene = true
+size = Vector3(2, 2, 2)
+material = SubResource("droplets")
+
+[node name="PatrolBreathVapor" type="Node3D"]
+top_level = true
+script = ExtResource("emitter")
+ParcelVolume = SubResource("volume")

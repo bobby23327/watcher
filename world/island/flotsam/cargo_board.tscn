@@ -1,0 +1,48 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://world/island/flotsam/DriftItem.cs" id="body"]
+[ext_resource type="Resource" path="res://world/island/littoral/board.tres" id="response"]
+[ext_resource type="Shader" path="res://world/island/flotsam/driftwood.gdshader" id="wood"]
+
+[sub_resource type="ShaderMaterial" id="Weathered"]
+shader = ExtResource("wood")
+
+[sub_resource type="BoxMesh" id="Board"]
+size = Vector3(1.24, 0.065, 0.24)
+material = SubResource("Weathered")
+
+[sub_resource type="BoxShape3D" id="Hull"]
+size = Vector3(1.24, 0.065, 0.24)
+
+[sub_resource type="StandardMaterial3D" id="Rust"]
+albedo_color = Color(0.16, 0.095, 0.054, 1)
+roughness = 0.85
+
+[sub_resource type="CylinderMesh" id="Nail"]
+material = SubResource("Rust")
+top_radius = 0.009
+bottom_radius = 0.009
+height = 0.002
+radial_segments = 7
+rings = 0
+
+[node name="CargoBoard" type="RigidBody3D"]
+script = ExtResource("body")
+TypeId = &"packing_board"
+Kind = 3
+Response = ExtResource("response")
+HalfSize = Vector3(0.62, 0.0325, 0.12)
+collision_layer = 0
+continuous_cd = true
+freeze = true
+
+[node name="Board" type="MeshInstance3D" parent="."]
+mesh = SubResource("Board")
+[node name="IronNail" type="MeshInstance3D" parent="."]
+position = Vector3(0.51, 0.0326, 0.072)
+mesh = SubResource("Nail")
+[node name="BentNail" type="MeshInstance3D" parent="."]
+position = Vector3(0.52, 0.0326, -0.065)
+mesh = SubResource("Nail")
+[node name="Hull" type="CollisionShape3D" parent="."]
+shape = SubResource("Hull")

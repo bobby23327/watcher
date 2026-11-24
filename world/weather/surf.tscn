@@ -3,16 +3,19 @@
 [ext_resource type="Script" path="res://world/weather/Surf.cs" id="1"]
 [ext_resource type="Shader" path="res://world/weather/surf.gdshader" id="2"]
 
-[ext_resource type="Texture2D" path="res://world/weather/marine_noise.tres" id="3"]
+[ext_resource type="Texture3D" path="res://world/weather/cloud_billows.res" id="billows"]
+[ext_resource type="Resource" path="res://world/island/littoral/profile.tres" id="beach"]
 
 [sub_resource type="ShaderMaterial" id="Spray"]
 resource_local_to_scene = true
+render_priority = 2
 shader = ExtResource("2")
-shader_parameter/spray_noise = ExtResource("3")
+shader_parameter/spray_billows = ExtResource("billows")
 
 [node name="Surf" type="MultiMeshInstance3D"]
 material_override = SubResource("Spray")
 layers = 524288
 cast_shadow = 0
-custom_aabb = AABB(-73,-12,-43,122,41,109)
+custom_aabb = AABB(-134,-12,-92,242,48,212)
 script = ExtResource("1")
+BeachProfile = ExtResource("beach")

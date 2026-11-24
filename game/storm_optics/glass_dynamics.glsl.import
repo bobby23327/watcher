@@ -1,0 +1,14 @@
+[remap]
+
+importer="glsl"
+type="RDShaderFile"
+uid="uid://bfcexxxbihgj1"
+path="res://.godot/imported/glass_dynamics.glsl-1cdd303bb14532d40087c31f36b45940.res"
+
+[deps]
+
+source_file="res://game/storm_optics/glass_dynamics.glsl"
+dest_files=["res://.godot/imported/glass_dynamics.glsl-1cdd303bb14532d40087c31f36b45940.res"]
+
+[params]
+

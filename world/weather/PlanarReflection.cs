@@ -15,7 +15,7 @@ public partial class PlanarReflection : SubViewport
     private const float OverheadTiltStart = 0.15f;
     private const float HorizonTiltEnd = 0.85f;
     private const uint ReflectingSurfaces = 1u << 19;
-    private readonly ReflectionEnvironment _radiance = new();
+    private readonly CaptureLighting _radiance = new();
     private bool _hasCapture;
     private float _hiddenSeconds;
     private Camera3D _mirror;
@@ -29,20 +29,22 @@ public partial class PlanarReflection : SubViewport
         _mirror.KeepAspect = Camera3D.KeepAspectEnum.Height;
     }
 
-    public void UpdateFrom(Camera3D observer, ShaderMaterial surface, float amount)
+    public void UpdateFrom(Camera3D observer, ShaderMaterial surface, float amount, float planeHeight = 0f)
     {
-        if (!CanCapture(observer, amount, 0.0f))
+        if (!CanCapture(observer, amount, planeHeight))
         {
             Disable(surface);
             return;
         }
         var eye = observer.GetCameraTransform().Origin;
         var horizonWeight = Mathf.SmoothStep(OverheadTiltStart, HorizonTiltEnd, 1.0f - observer.GlobalBasis.Z.Y);
-        var depth = Mathf.Lerp(eye.Y * OverheadCaptureDepthPerEyeHeight, Mathf.Max(MinimumSeaCaptureMeters, eye.Y * SeaCaptureDepthPerEyeHeight), horizonWeight);
+        float eyeHeight = eye.Y - planeHeight;
+        var depth = Mathf.Lerp(eyeHeight * OverheadCaptureDepthPerEyeHeight, Mathf.Max(MinimumSeaCaptureMeters, eyeHeight * SeaCaptureDepthPerEyeHeight), horizonWeight);
         var heading = SeaHeading(observer);
-        var center = new Vector3(eye.X, 0, eye.Z) + heading * (depth * ForwardCaptureOffset * horizonWeight);
+        var center = new Vector3(eye.X, planeHeight, eye.Z) + heading * (depth * ForwardCaptureOffset * horizonWeight);
         var target = (Vector2I)((Vector2)observer.GetViewport().GetTexture().GetSize() * SeaCaptureScale).Ceil();
         Draw(observer, surface, amount, center, heading, depth, target);
+        surface.SetShaderParameter("sea_mirror_height", planeHeight);
     }
 
     public void UpdatePool(Camera3D observer, ShaderMaterial surface, Vector3 center, float width, int pixels, float weight = 1.0f)

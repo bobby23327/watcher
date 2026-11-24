@@ -103,7 +103,7 @@ public partial class CoastalTraversal : AsyncSceneTest
             await Travel(target);
         }
         Check(_body.CurrentMedium == SurveyWalker.Medium.Surface, "Walker never began swimming from the shore.");
-        Check(Mathf.Abs(_rig.Camera.GlobalPosition.Y) < 1.0f, "Swimmer's eye should be near the calm surface.");
+        Check(Mathf.Abs(EyeAboveWater()) < 1.0f, "Swimmer's eye should be near the local calm surface.");
     }
 
     private async Task DiveAndSurface()
@@ -115,8 +115,11 @@ public partial class CoastalTraversal : AsyncSceneTest
             await Step(Vector2.Zero);
         }
         Input.ActionRelease("survey_descend");
-        Check(_rig.Camera.GlobalPosition.Y < -1.0f, "Dive input did not take the observer below water.");
-        Check(_rig.Camera.Environment != original, "Camera optics did not change after submersion.");
+        Check(EyeAboveWater() < -1.0f, "Dive input did not take the observer below water.");
+        var waterView = _station.GetNode<WaterlineView>("Submersion/WaterlineView");
+        var wetEnvironment = waterView.GetNode<Camera3D>("Capture/Camera").Environment;
+        Check(waterView.Visible && wetEnvironment != null && wetEnvironment != original && wetEnvironment.FogEnabled,
+            "The submerged view must render through its water environment.");
         var audio = _station.GetNode<ImmersionAudio>("Soundscape/Immersion");
         var filter = (AudioEffectLowPassFilter)AudioServer.GetBusEffect(AudioServer.GetBusIndex(audio.ExteriorBus), 0);
         Check(audio.WaterMix > 0.65f && filter.CutoffHz < 1500, "Diving did not filter the exterior soundscape.");
@@ -170,6 +173,12 @@ public partial class CoastalTraversal : AsyncSceneTest
     private Vector2 FeetXz()
     {
         return new Vector2(_body.GlobalPosition.X, _body.GlobalPosition.Z);
+    }
+
+    private float EyeAboveWater()
+    {
+        var eye = _rig.Camera.GlobalPosition;
+        return eye.Y - _station.SeaHeightAt(new Vector2(eye.X, eye.Z));
     }
 
     private void Check(bool condition, string message)

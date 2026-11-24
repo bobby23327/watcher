@@ -21,6 +21,7 @@ public partial class WindEffects : Node3D, IEnvironmentPlayback
     private GpuParticles3D _litter;
     private Node3D _tower;
     private Vector2 _wind;
+    private Vector2 _litterWind;
     private ShaderMaterial _brush;
     private Vector3? _lastEye;
     public float EnvironmentRate { set => _ribbons.SpeedScale = _litter.SpeedScale = value; }
@@ -83,15 +84,24 @@ public partial class WindEffects : Node3D, IEnvironmentPlayback
 
     internal void SetWind(Vector2 velocity)
     {
-        _wind = velocity;
-        float speed = velocity.Length();
-        Configure(_ribbons, speed);
-        Configure(_litter, _tower != null ? speed : 0);
+        _wind = _litterWind = velocity;
+        Configure(_ribbons, velocity);
+        Configure(_litter, _tower != null ? velocity : Vector2.Zero);
     }
 
-    private void Configure(GpuParticles3D pool, float speed)
+    internal void SampleWind(Weather weather, Vector2 viewerWind)
     {
-        Motion(pool).SetShaderParameter("air_velocity", _wind);
+        var litter = _tower != null && weather.HasWindInfluences
+            ? weather.SampleAt(_litter.GlobalPosition).Velocity : viewerWind;
+        if (_wind != viewerWind) Configure(_ribbons, _wind = viewerWind);
+        if (_litterWind != litter) Configure(_litter, _tower == null ? Vector2.Zero : litter);
+        _litterWind = litter;
+    }
+
+    private static void Configure(GpuParticles3D pool, Vector2 velocity)
+    {
+        float speed = velocity.Length();
+        Motion(pool).SetShaderParameter("air_velocity", velocity);
         pool.AmountRatio = Mathf.SmoothStep(0, 16, speed);
         pool.Emitting = pool.AmountRatio > 0.001f;
         pool.Visible = pool.Emitting;

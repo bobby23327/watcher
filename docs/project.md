@@ -12,7 +12,7 @@
 
 C# 工程的构建配置、资源 UID 和对照验证见[C# 脚本迁移记录](tasks/csharp-migration.md)。
 
-F5 默认启动[游戏主场景](../game/main.tscn)。在编辑器内移动、旋转 `PlayerStart` 并保存，即可调整脚底位置和初始视线。玩家在门廊出生，可直接自由巡视。调步速、快走速度、视角灵敏度和固定视野角时编辑[玩家场景](../game/player.tscn)。
+F5 默认启动[游戏主场景](../game/main.tscn)。在编辑器内移动、旋转 `PlayerStart` 并保存，即可调整脚底位置和初始视线。玩家在门廊出生，可直接自由巡视。步速、快走速度、视角灵敏度和基础视野角均可在[玩家场景](../game/player.tscn)调整。主场景的 `Storm` 节点控制逆风阻力与漂移。镜头、声场、风压门和望远镜的试玩入口见[第一人称风暴巡视](tasks/patrol-storm.md)。
 
 开发导览与玩家共用同一个 [WatchStation](../world/watch_station.tscn)。切换导览时玩家留在原处，返回时恢复玩家镜头。原有[独立导览](../survey/island_survey.tscn)仍可通过 F6 运行。操作与回归命令见[项目首页](../README.md)，实测路线见[正式玩家入口回归](tasks/player-patrol-tests.md)。
 
@@ -33,12 +33,15 @@ F5 默认启动[游戏主场景](../game/main.tscn)。在编辑器内移动、�
 | [声学镜和针塔](tasks/instruments.md) | 调整镜碗俯角、针塔陀螺转速和风杯，独立摆放掩体、拉索等组件。 |
 | [机房、栈桥与浮标](tasks/harbour.md) | 替换绞盘、作业灯、柴油棚、补给品或浮标。浮体和空间钟声跟随同一处水面。 |
 | [海洋、天空与远景](tasks/weather.md) | 调节双级 FFT 海谱、近岸小波、破浪与接触白沫。暴雨和静海的能量参数见[动态海洋](tasks/dynamic-ocean.md)。 |
+| [海鸥](../world/weather/Gulls.cs) | 银鸥依邻鸟、风向和地形沿崖与塔身滑翔，在外廊栏杆和两岛岩台停栖。打开[银鸥场景](../world/weather/gulls/silver_gull.tscn)，选中 `AnimationPlayer` 可在时间轴调整七段骨骼动作。`takeoff` 中的 `toe_off` 标记控制实际离地时刻。[模型近照](media/gull-perch.webp) · [落栏](media/gull-landing.mp4) · [起飞](media/gull-takeoff.mp4) · [蒙皮与接地回归](../tests/GullRigTest.cs) · [飞行与撤离回归](../tests/GullFlightTest.cs) |
 
 日照、游戏时钟、笔触材质、灰阶标准和图形性能的复测方式见[昼夜与油画材质](tasks/nordic-light.md)。
 
 旋转主灯的局部体积雾、灯室雾流、动态反弹光、静海与南阶水洼倒影、HDR 输出和线性辉光共同使用正式玩家场景。[实现、观察位置与实机验收](tasks/beacon-lighting.md)
 
 ## 玩法接入
+
+巡视默认自动推进天气。剧情可指定可复现的过程，也可在当前过程中施加局部风、雨或乳状云。接入与验证见[天气过程与空间事件](decisions/2026-11-24-weather-programs.md)。
 
 [场景接缝与碰撞记录](tasks/scene-joints.md)列出各模块的可通行开口、碰撞形状和实测入口，调整楼梯、桥面、门窗或地形后可据此复测。
 

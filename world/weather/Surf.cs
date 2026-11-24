@@ -10,7 +10,13 @@ public partial class Surf : MultiMeshInstance3D, IEnvironmentPlayback
     public static readonly float BeachEastBound = Mathf.DegToRad(84.0f);
     public static readonly float BeachWestBound = Mathf.DegToRad(142.0f);
     public const float WaveToeRadius = 1.035f;
-    public const int SpraySheetsPerImpact = 14;
+    public const int SpraySheetsPerImpact = 32;
+    private const int RockSheetCount = BreakerSites * SpraySheetsPerImpact;
+    private const int TotalSites = BreakerSites + BeachSites;
+    private const int PrimarySheets = RockSheetCount + BeachSites * BeachSheets;
+    private const float MaximumSprayLifetime = 2.8f;
+    // At a 0.8 s minimum interval at most three earlier launches can still be airborne.
+    private const int TailCapacity = 3 * BreakerSites;
     public const int SurfSeed = 12349;
 
     private const float ImpactSampleInterval = 1.0f / 15.0f;
@@ -25,9 +31,11 @@ public partial class Surf : MultiMeshInstance3D, IEnvironmentPlayback
     private const float MinimumCliffSlope = 0.65f;
     private const float MinimumToeHeightRatio = -0.12f;
     private const float ShelterFloor = 0.18f;
+    private const float SprayDownpourMmH = 40f;
+    private const int RockSurveyDraws = 14;
     private static readonly Vector2 RiseThresholdMps = new(0.32f, 0.62f);
     private static readonly Vector2 LaunchSpeedRange = new(2.9f, 9.0f);
-    private enum ImpactPhase { MissingRock, Unobserved, Armed, Discharged }
+    private enum ImpactPhase { Unanchored, Unobserved, Armed, Discharged }
     private sealed class ImpactSite
     {
         public Vector2 Position;
@@ -35,12 +43,24 @@ public partial class Surf : MultiMeshInstance3D, IEnvironmentPlayback
         public float PreviousHeight;
         public float LaunchSpeed;
         public float LastImpact = -MinimumImpactInterval;
+        public float BedHeight;
         public ImpactPhase Phase;
     }
 
-    private readonly ImpactSite[] _sites = new ImpactSite[BreakerSites];
-    private readonly Vector2[] _waterlines = new Vector2[BreakerSites];
-    private readonly float[] _sheetSeeds = new float[BreakerSites * SpraySheetsPerImpact];
+    private readonly ImpactSite[] _sites = new ImpactSite[TotalSites];
+    private readonly Vector2[] _waterlines = new Vector2[TotalSites];
+    private readonly float[] _sheetSeeds = new float[PrimarySheets];
+    private readonly Vector4[] _impactAir = new Vector4[TotalSites + TailCapacity];
+    private readonly record struct SprayBurst(float Birth, float Height, float Speed, int Count);
+    private readonly SprayBurst[] _lastRockBurst = new SprayBurst[BreakerSites];
+    private readonly Transform3D[] _rockSheets = new Transform3D[RockSheetCount];
+    private readonly int[] _tailSites = new int[TailCapacity];
+    private readonly float[] _tailEnds = new float[TailCapacity];
+    private int _tailCount;
+    private bool _tailLayoutChanged;
+    private Func<Vector3, AirConditions> _airAt;
+    private Vector2 _regionalWind;
+    private bool _airChanged;
     private Func<Vector2, float> _heightAt;
     private Vector2 _swellDirection;
     private float _lastObservation;
@@ -49,23 +69,31 @@ public partial class Surf : MultiMeshInstance3D, IEnvironmentPlayback
     private readonly ShoreRockFilm _runup = new();
     private ShoreFilmReceiver[] _cliffs = Array.Empty<ShoreFilmReceiver>();
     public Texture2D WashTexture => _wash.Texture;
+    internal event Action<Vector3, float> RockStruck;
 
     public override void _Ready()
     {
+        if (BeachProfile == null) throw new InvalidOperationException("Shore spray requires the baked beach's profile.");
         _spray = (ShaderMaterial)MaterialOverride;
         _wash = new ShoreImpactWash();
         _spray.SetShaderParameter("sheets_per_impact", SpraySheetsPerImpact);
+        _spray.SetShaderParameter("rock_sheets", RockSheetCount);
+        _spray.SetShaderParameter("primary_sheets", PrimarySheets);
+        _spray.SetShaderParameter("maximum_age", MaximumSprayLifetime);
+        _spray.SetShaderParameter("beach_sheets", BeachSheets);
         var mist = new MultiMesh();
         mist.TransformFormat = MultiMesh.TransformFormatEnum.Transform3D;
         mist.UseCustomData = true;
-        mist.Mesh = new QuadMesh();
-        mist.InstanceCount = BreakerSites * SpraySheetsPerImpact;
+        mist.Mesh = new BoxMesh();
+        mist.InstanceCount = PrimarySheets + TailCapacity * SpraySheetsPerImpact;
+        mist.VisibleInstanceCount = PrimarySheets;
         var random = new RandomNumberGenerator();
         random.Seed = (ulong)SurfSeed;
+        var details = new RandomNumberGenerator { Seed = SurfSeed + 1 };
         for (int site = 0; site < BreakerSites; site++)
-        {
-            PlaceBreaker(mist, site, random);
-        }
+            PlaceBreaker(mist, site, random, details);
+        for (int beach = 0; beach < BeachSites; beach++)
+            PlaceBeach(mist, beach, details);
         Multimesh = mist;
     }
 
@@ -103,8 +131,10 @@ public partial class Surf : MultiMeshInstance3D, IEnvironmentPlayback
     public override void _PhysicsProcess(double delta)
     {
         var space = GetWorld3D().DirectSpaceState;
-        for (int i = 0; i < _sites.Length; i++)
+        for (int i = 0; i < BreakerSites; i++)
             AnchorToRock(space, i);
+        for (int i = BreakerSites; i < TotalSites; i++)
+            AnchorToSand(space, i);
         SetPhysicsProcess(false);
     }
 
@@ -139,7 +169,9 @@ public partial class Surf : MultiMeshInstance3D, IEnvironmentPlayback
         {
             int slot = index * SpraySheetsPerImpact + sheet;
             float spread = (Multimesh.GetInstanceTransform(slot).Origin - oldCenter).Dot(tangent);
-            Multimesh.SetInstanceTransform(slot, new Transform3D(frame, toe + tangent * spread));
+            var transform = new Transform3D(frame, toe + tangent * spread);
+            Multimesh.SetInstanceTransform(slot, transform);
+            _rockSheets[slot] = transform;
         }
     }
 
@@ -153,7 +185,14 @@ public partial class Surf : MultiMeshInstance3D, IEnvironmentPlayback
         SetAirVelocity(wind * 4f);
     }
 
-    public void SetAirVelocity(Vector2 velocity) => _spray.SetShaderParameter("air_velocity", velocity);
+    internal void BindAtmosphere(Func<Vector3, AirConditions> airAt) =>
+        _airAt = airAt ?? throw new ArgumentNullException(nameof(airAt));
+
+    public void SetAirVelocity(Vector2 velocity)
+    {
+        if (!velocity.IsFinite()) throw new ArgumentOutOfRangeException(nameof(velocity));
+        _regionalWind = velocity;
+    }
 
     public void UpdateSeaState(float clock, float scaleFactor, Vector2 blend)
     {
@@ -180,18 +219,38 @@ public partial class Surf : MultiMeshInstance3D, IEnvironmentPlayback
         if (_heightAt == null)
             throw new InvalidOperationException("Bind the ocean surface before sampling shoreline impacts.");
         _lastObservation = clock;
+        while (_tailCount > 0 && _tailEnds[_tailCount - 1] <= clock) _tailCount--;
         _spray.SetShaderParameter("observation_period", new Vector2(clock, interval));
         _wash.Begin();
-        for (int site = 0; site < _sites.Length; site++)
+        for (int site = 0; site < BreakerSites; site++)
         {
             ObserveImpact(site, clock, interval, scaleFactor, storm);
             var impact = _sites[site];
             _wash.Deposit(impact.Position, impact.Seaward, clock - impact.LastImpact, impact.LaunchSpeed);
         }
+        for (int site = BreakerSites; site < TotalSites; site++)
+            ObserveSwash(site, clock, interval);
         _runup.Advance(clock, interval, _waterlines, _wash);
         PresentWetRock(clock, interval);
         _wash.Publish();
         _spray.SetShaderParameter("shore_waterlines", _waterlines);
+        PresentSpray();
+    }
+
+    private void PresentSpray()
+    {
+        int visible = PrimarySheets + _tailCount * SpraySheetsPerImpact;
+        if (Multimesh.VisibleInstanceCount != visible) Multimesh.VisibleInstanceCount = visible;
+        if (_tailLayoutChanged)
+        {
+            _spray.SetShaderParameter("tail_sites", _tailSites);
+            _tailLayoutChanged = false;
+        }
+        if (_airChanged)
+        {
+            _spray.SetShaderParameter("impact_air", _impactAir);
+            _airChanged = false;
+        }
     }
 
     private void Settle(float clock)
@@ -204,19 +263,21 @@ public partial class Surf : MultiMeshInstance3D, IEnvironmentPlayback
         for (int i = 0; i < _sites.Length; i++)
         {
             var site = _sites[i];
-            if (site.Phase == ImpactPhase.MissingRock)
+            if (site.Phase == ImpactPhase.Unanchored)
                 continue;
             site.Phase = ImpactPhase.Unobserved;
             site.LaunchSpeed = 0.0f;
             site.LastImpact = clock - MinimumImpactInterval;
             EmitImpact(i, clock, 0.0f, 0.0f);
         }
+        Multimesh.VisibleInstanceCount = PrimarySheets;
+        _tailCount = 0;
     }
 
     private void ObserveImpact(int index, float clock, float interval, float swellScale, float storm)
     {
         var site = _sites[index];
-        if (site.Phase == ImpactPhase.MissingRock)
+        if (site.Phase == ImpactPhase.Unanchored)
             return;
         float height = _heightAt(site.Position);
         _waterlines[index] = new Vector2(site.Phase == ImpactPhase.Unobserved ? height : site.PreviousHeight, height);
@@ -247,6 +308,7 @@ public partial class Surf : MultiMeshInstance3D, IEnvironmentPlayback
         var rock = site.Position - site.Seaward * JetClearanceMeters;
         _runup.Strike(index, rock, site.Seaward, clock, height, site.LaunchSpeed);
         EmitImpact(index, clock, height, site.LaunchSpeed);
+        RockStruck?.Invoke(ToGlobal(new Vector3(rock.X, height, rock.Y)), speed);
         site.LastImpact = clock;
         site.Phase = ImpactPhase.Discharged;
     }
@@ -259,14 +321,61 @@ public partial class Surf : MultiMeshInstance3D, IEnvironmentPlayback
 
     private void EmitImpact(int site, float clock, float height, float launchSpeed)
     {
-        for (int sheet = 0; sheet < SpraySheetsPerImpact; sheet++)
-        {
-            int index = site * SpraySheetsPerImpact + sheet;
-            Multimesh.SetInstanceCustomData(index, new Color(clock, height, launchSpeed, _sheetSeeds[index]));
-        }
+        int first = site < BreakerSites ? site * SpraySheetsPerImpact : RockSheetCount + (site - BreakerSites) * BeachSheets;
+        int count = site < BreakerSites ? SpraySheetsPerImpact : BeachSheets;
+        if (site < BreakerSites && launchSpeed > 0) KeepPreviousFlight(site, clock);
+        int active = launchSpeed > 0 ? CaptureSprayWeather(site, height, launchSpeed, count) : 0;
+        var burst = new SprayBurst(clock, height, launchSpeed, active);
+        WriteBurst(first, first, count, burst);
+        if (site < BreakerSites) _lastRockBurst[site] = burst;
     }
 
-    private void PlaceBreaker(MultiMesh mist, int site, RandomNumberGenerator random)
+    private void KeepPreviousFlight(int site, float clock)
+    {
+        int first = site * SpraySheetsPerImpact;
+        var previous = _lastRockBurst[site];
+        float end = previous.Birth + MaximumSprayLifetime;
+        if (previous.Count == 0 || clock >= end) return;
+        int tail = 0;
+        while (tail < _tailCount && _tailEnds[tail] > clock) tail++;
+        if (tail >= TailCapacity) throw new InvalidOperationException("Shore impact cadence exceeded the spray flight pool.");
+        int start = PrimarySheets + tail * SpraySheetsPerImpact;
+        if (tail == _tailCount || _tailSites[tail] != site)
+            for (int lane = 0; lane < SpraySheetsPerImpact; lane++)
+                Multimesh.SetInstanceTransform(start + lane, _rockSheets[first + lane]);
+        _tailCount = Math.Max(_tailCount, tail + 1);
+        _tailEnds[tail] = end;
+        _tailSites[tail] = site;
+        _impactAir[TotalSites + tail] = _impactAir[site];
+        _tailLayoutChanged = true;
+        WriteBurst(start, first, SpraySheetsPerImpact, previous);
+    }
+
+    private void WriteBurst(int start, int seeds, int capacity, SprayBurst burst)
+    {
+        for (int lane = 0; lane < capacity; lane++)
+            Multimesh.SetInstanceCustomData(start + lane, new Color(burst.Birth, burst.Height,
+                lane < burst.Count ? burst.Speed : 0, _sheetSeeds[seeds + lane]));
+    }
+
+    private int CaptureSprayWeather(int site, float height, float speed, int capacity)
+    {
+        var p = _sites[site].Position;
+        AirConditions? local = _airAt?.Invoke(ToGlobal(new Vector3(p.X, height, p.Y)));
+        var velocity = local?.Velocity ?? _regionalWind;
+        float wind = Mathf.SmoothStep(0, AirConditions.GaleSpeed, velocity.Length());
+        float rain = Mathf.SmoothStep(0, SprayDownpourMmH, local?.RainRate ?? 0);
+        // Rain cells and gusts belong to the impact position. A later weather change must not move airborne drops.
+        _impactAir[site] = new(velocity.X, velocity.Y, wind, rain);
+        _airChanged = true;
+        bool sand = site >= BreakerSites;
+        int minimum = sand ? 7 : 15;
+        float impact = sand ? Mathf.SmoothStep(1.55f, MaxSandLaunchMps, speed) : Mathf.SmoothStep(LaunchSpeedRange.X, LaunchSpeedRange.Y, speed);
+        float density = 0.18f * impact + 0.47f * wind + 0.35f * rain;
+        return Mathf.RoundToInt(Mathf.Lerp(minimum, capacity, density));
+    }
+
+    private void PlaceBreaker(MultiMesh mist, int site, RandomNumberGenerator random, RandomNumberGenerator details)
     {
         bool skerry = site >= MainImpacts;
         float bearing = ImpactBearing(site, random.RandfRange(0.25f, 0.75f));
@@ -277,11 +386,13 @@ public partial class Surf : MultiMeshInstance3D, IEnvironmentPlayback
         var orientation = new Basis(-tangent, Vector3.Up, seaward);
         for (int sheet = 0; sheet < SpraySheetsPerImpact; sheet++)
         {
-            float angle = bearing + random.RandfRange(-0.055f, 0.055f);
-            var point = CoastPoint(angle, skerry, random.RandfRange(0.0f, 0.75f));
+            // Preserve the seeded rock survey when the budget for flying spray changes.
+            var sheetRandom = sheet < RockSurveyDraws ? random : details;
+            float angle = bearing + sheetRandom.RandfRange(-0.055f, 0.055f);
+            var point = CoastPoint(angle, skerry, sheetRandom.RandfRange(0.0f, 0.75f));
             int index = site * SpraySheetsPerImpact + sheet;
             mist.SetInstanceTransform(index, new Transform3D(orientation, point));
-            _sheetSeeds[index] = random.Randf();
+            _sheetSeeds[index] = sheetRandom.Randf();
             mist.SetInstanceCustomData(index, new Color(0.0f, 0.0f, 0.0f, _sheetSeeds[index]));
         }
     }

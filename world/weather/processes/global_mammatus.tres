@@ -1,0 +1,44 @@
+[gd_resource type="Resource" script_class="WeatherProcess" format=3]
+
+[ext_resource type="Script" path="res://world/weather/processes/WeatherProcess.cs" id="process"]
+[ext_resource type="Script" path="res://world/weather/processes/WeatherStage.cs" id="stage"]
+[ext_resource type="Script" path="res://world/weather/WeatherProfile.cs" id="profile"]
+
+[sub_resource type="Resource" id="lull"]
+script = ExtResource("profile")
+WindSpeed = 0.7
+
+[sub_resource type="Resource" id="Stage1"]
+script = ExtResource("stage")
+DisplayName = "云底铺展"
+DurationSeconds = 75.0
+Air = SubResource("lull")
+Mammatus = 1
+MammatusStrength = 0.85
+CoverageTransitionSeconds = 75.0
+
+[sub_resource type="Resource" id="Stage2"]
+script = ExtResource("stage")
+DisplayName = "阵风暴雨"
+DurationSeconds = 120.0
+Sea = 1
+Mammatus = 1
+MammatusStrength = 1
+
+[sub_resource type="Resource" id="Stage3"]
+script = ExtResource("stage")
+DisplayName = "云底消散"
+DurationSeconds = 60.0
+Mammatus = 1
+MammatusStrength = 0.12
+CoverageTransitionSeconds = 50.0
+
+[sub_resource type="Resource" id="Stage4"]
+script = ExtResource("stage")
+DisplayName = "海风恢复"
+DurationSeconds = 60.0
+
+[resource]
+script = ExtResource("process")
+DisplayName = "乳状云压境"
+Stages = Array[ExtResource("stage")]([SubResource("Stage1"), SubResource("Stage2"), SubResource("Stage3"), SubResource("Stage4")])

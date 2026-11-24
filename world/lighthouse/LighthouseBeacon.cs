@@ -244,7 +244,9 @@ public partial class LighthouseBeacon : Node3D, IEnvironmentPlayback
 
     public void SetSolarAltitude(float altitude)
     {
-        _beamMaterial.SetShaderParameter("daylight", Mathf.SmoothStep(-0.16f, 0.25f, altitude));
+        var daylight = Mathf.SmoothStep(-0.16f, 0.25f, altitude);
+        _beamMaterial.SetShaderParameter("daylight", daylight);
+        _apertureMaterial.SetShaderParameter("daylight", daylight);
     }
 
     private void TintPrism(Color tint)

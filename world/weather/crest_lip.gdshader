@@ -2,6 +2,7 @@ shader_type spatial;
 render_mode skip_vertex_transform, cull_disabled, depth_draw_never, diffuse_burley, specular_schlick_ggx, ambient_light_disabled;
 
 #include "res://world/weather/horizon_light.gdshaderinc"
+#include "res://world/weather/sea_sky_reflection.gdshaderinc"
 #include "res://world/weather/ocean_surface.gdshaderinc"
 #include "res://world/weather/sea_scattering.gdshaderinc"
 #include "res://world/weather/sea_cloud_light.gdshaderinc"
@@ -81,15 +82,20 @@ void vertex() {
 	sample_swell_surface(strip.source, span, displacement, gradient, mapping);
 	vec3 point = vec3(strip.source.x, 0.0, strip.source.y) + displacement;
 	vec2 slope = ocean_world_gradient(mapping, gradient);
-	float depth_m = coastal_bed_depth_m(point.xz);
+	float mean_height = offshore_height(point.xz);
+	float depth_m = coastal_bed_depth_m(point.xz) + mean_height;
 	float unstable = swell_breaking_weight(point.y, 1.0 - determinant(mapping), slope, depth_m);
 	lip_energy = INSTANCE_CUSTOM.r * strip.span_fade * smoothstep(0.04, 0.70, unstable);
 	lip_energy *= smoothstep(-0.03, 0.45, depth_m + point.y);
-	lip_energy *= smoothstep(EYE_CROSSING_FADE_M.x, EYE_CROSSING_FADE_M.y, distance(point, CAMERA_POSITION_WORLD));
+	vec3 crest_position = vec3(point.x, point.y + mean_height, point.z);
+	lip_energy *= smoothstep(EYE_CROSSING_FADE_M.x, EYE_CROSSING_FADE_M.y, distance(crest_position, CAMERA_POSITION_WORLD));
 	float spill = textureLod(breakup, strip.source * 0.14, 0.0).r;
 	lip_energy *= mix(0.68, 1.0, smoothstep(0.30, 0.66, spill));
 	float roll = sin(PI * strip.section);
 	float exposed = lift_lip(strip, mapping, span, roll, lip_energy, point);
+	vec3 offshore = offshore_surface(point.xz);
+	point.y += offshore.x;
+	slope += offshore.yz;
 	crown = roll * smoothstep(0.14, 0.54, strip.section);
 	lip_seed = INSTANCE_CUSTOM.b;
 	parcel_axes = vec2(dot(strip.source, strip.forward), dot(strip.source, strip.tangent));
@@ -112,7 +118,7 @@ void fragment() {
 	vec3 to_eye = normalize(CAMERA_POSITION_WORLD - lip_world);
 	float fresnel = 1.0 - sea_surface_transmission(abs(dot(macro_normal, to_eye)));
 	vec3 reflected = reflect(-to_eye, macro_normal);
-	vec3 sky = maritime_atmosphere(reflected, squall, 0.0) * smoothstep(-0.18, 0.22, reflected.y);
+	vec3 sky = sea_sky_radiance(reflected, ROUGHNESS, squall, 0.0) * smoothstep(-0.18, 0.22, reflected.y);
 	EMISSION = sea_sky_fill * ALBEDO + sky * fresnel * (1.0 - froth);
 	sea_sun_visibility = sea_cloud_transmission(lip_world);
 	ALPHA = smoothstep(0.04, 0.42, lip_energy) * (0.085 + 0.84 * froth);

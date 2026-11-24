@@ -3,6 +3,12 @@
 [ext_resource type="PackedScene" path="res://game/island_visit.tscn" id="1"]
 [ext_resource type="Script" path="res://game/Main.cs" id="2"]
 [ext_resource type="PackedScene" path="res://game/player.tscn" id="3"]
+[ext_resource type="PackedScene" path="res://game/settings/settings_panel.tscn" id="settings"]
+[ext_resource type="Script" path="res://survey/ObservationPoint.cs" id="observation"]
+[ext_resource type="Script" path="res://game/storm/PatrolStorm.cs" id="storm"]
+[ext_resource type="PackedScene" path="res://game/storm_optics/storm_optics.tscn" id="optics"]
+[ext_resource type="PackedScene" path="res://game/breath_vapor/breath_vapor.tscn" id="breath"]
+[ext_resource type="Script" path="res://game/storm_interaction/PatrolStormInteraction.cs" id="interaction"]
 
 [node name="IslandPatrol" instance=ExtResource("1")]
 script = ExtResource("2")
@@ -13,6 +19,16 @@ rotation = Vector3(-0.22, -2.68, 0)
 gizmo_extents = 0.7
 
 [node name="Player" parent="." instance=ExtResource("3")]
+
+[node name="Storm" type="Node" parent="."]
+script = ExtResource("storm")
+
+[node name="Optics" parent="Storm" instance=ExtResource("optics")]
+
+[node name="Breath" parent="Storm" instance=ExtResource("breath")]
+
+[node name="Interaction" type="Node" parent="Storm"]
+script = ExtResource("interaction")
 
 [node name="PatrolBreak" type="CanvasLayer" parent="."]
 visible = false
@@ -33,6 +49,20 @@ unique_name_in_owner = true
 custom_minimum_size = Vector2(180, 42)
 text = "继续巡视  [Esc]"
 
+[node name="Settings" type="Button" parent="PatrolBreak/Center/Panel/Actions"]
+unique_name_in_owner = true
+text = "设置"
+
 [node name="Tools" type="Button" parent="PatrolBreak/Center/Panel/Actions"]
 unique_name_in_owner = true
 text = "开发导览  [～]"
+
+[node name="SettingsPanel" parent="." instance=ExtResource("settings")]
+
+[node name="SettingsView" type="Marker3D" parent="."]
+position = Vector3(-40.87, -4.38, 33.04)
+script = ExtResource("observation")
+Title = "灯塔外景"
+Facility = NodePath("LighthouseSite")
+Sightline = Vector3(0, 9.27, 0)
+FieldOfView = 38.0

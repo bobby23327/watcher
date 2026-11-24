@@ -1,6 +1,8 @@
 [gd_scene format=3]
 
 [ext_resource type="Script" path="res://world/WatchStation.cs" id="1"]
+[ext_resource type="PackedScene" path="res://world/island/flotsam/flotsam.tscn" id="offshore_flotsam"]
+[ext_resource type="Script" path="res://world/weather/wind/SceneWind.cs" id="scene_wind"]
 [ext_resource type="Script" path="res://world/weather/rain_surfaces/SurfaceRain.cs" id="surface_rain"]
 [ext_resource type="Script" path="res://world/weather/rain_surfaces/RainSplashes.cs" id="splashes"]
 [ext_resource type="Shader" path="res://world/weather/rain_surfaces/impact_spray.gdshader" id="spray"]
@@ -30,6 +32,8 @@ script = ExtResource("1")
 
 [node name="BasaltIsland" parent="." groups=["rain_exterior"] instance=ExtResource("3")]
 
+[node name="OffshoreFlotsam" parent="." instance=ExtResource("offshore_flotsam")]
+
 [node name="BeaconBounce" parent="." instance=ExtResource("beacon_bounce")]
 
 [node name="OuterLandingPuddle" parent="." instance=ExtResource("porch_puddle")]
@@ -57,7 +61,7 @@ Listener = NodePath("../Submersion")
 
 [node name="Submersion" parent="." node_paths=PackedStringArray("Surface") instance=ExtResource("submersion")]
 Surface = NodePath("../Weather")
-AtmosphericGeometry = Array[NodePath]([NodePath("../Weather/Rain"), NodePath("../Weather/Rain/NearDrops"), NodePath("../Weather/SuspendedRain"), NodePath("../Weather/Sea/Surf"), NodePath("../SurfaceRain/Splashes")])
+AtmosphericGeometry = Array[NodePath]([NodePath("../Weather/Rain"), NodePath("../Weather/Rain/NearDrops"), NodePath("../Weather/SuspendedRain"), NodePath("../Weather/Sea/Surf"), NodePath("../Weather/Sea/Spindrift"), NodePath("../SurfaceRain/Splashes")])
 
 [node name="CoastalDetails" type="Node3D" parent="."]
 script = ExtResource("details")
@@ -75,9 +79,13 @@ script = ExtResource("splashes")
 [node name="RainSoundscape" type="Node3D" parent="."]
 script = ExtResource("rain_sound")
 
+[node name="SceneWind" type="Node" parent="." node_paths=PackedStringArray("Source")]
+script = ExtResource("scene_wind")
+Source = NodePath("../Weather")
+
 [connection signal="WeatherChanged" from="." to="CoastalDetails" method="SetWeather"]
 [connection signal="WeatherChanged" from="." to="Instruments" method="SetWeather"]
-[connection signal="WeatherChanged" from="." to="BasaltIsland" method="SetWeather"]
+[connection signal="WeatherChanged" from="." to="BasaltIsland" method="SetSeaAppearance"]
 [connection signal="WeatherChanged" from="." to="Harbour" method="SetWeather"]
 [connection signal="WeatherChanged" from="." to="LighthouseSite/Quarters" method="SetWeather"]
 [connection signal="WeatherChanged" from="." to="LighthouseSite/Lighthouse/Beacon" method="SetWeather"]

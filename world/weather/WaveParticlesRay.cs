@@ -46,9 +46,9 @@ public partial class WaveParticlesRay : RefCounted
     private float _dispersiveSpread = 0.0f;
 
     public void Spawn(Vector2 wind, float squall, RandomNumberGenerator rng, Birth birth, CoastalBathymetry bed,
-        float windGain = 1.0f)
+        float windGain = 1.0f, float offshoreRiseMeters = 0)
     {
-        Center = SeedPosition(rng, bed);
+        Center = SeedPosition(rng, bed, offshoreRiseMeters);
         var spread = Mathf.Lerp(DirectionSpread.X, DirectionSpread.Y, squall);
         Heading = wind.Rotated(rng.RandfRange(-spread, spread));
         float exposure = bed.WindExposure(Center, wind);
@@ -63,32 +63,32 @@ public partial class WaveParticlesRay : RefCounted
         _sourceAmplitude = rng.RandfRange(0.58f, 1.18f) * exposure * windGain;
         Lifetime = rng.RandfRange(LifetimeSeconds.X, LifetimeSeconds.Y);
         Age = birth == Birth.EstablishedSea ? rng.RandfRange(BirthSeconds, Lifetime - FadeSeconds) : 0.0f;
-        float depth = bed.Sample(Center).X;
+        float depth = bed.SampleWaterColumn(Center, offshoreRiseMeters).X;
         var wave = ResolveBand(depth);
         _dispersiveSpread = GroupSpread(depth, wave.GroupSpeed) * Age;
         UpdateProfile(wave.GroupSpeed, depth);
     }
 
-    private static Vector2 SeedPosition(RandomNumberGenerator rng, CoastalBathymetry bed)
+    private static Vector2 SeedPosition(RandomNumberGenerator rng, CoastalBathymetry bed, float offshoreRiseMeters)
     {
         var radius = Mathf.Sqrt(Mathf.Lerp(SpawnRadius.X * SpawnRadius.X, SpawnRadius.Y * SpawnRadius.Y, rng.Randf()));
         var start = Vector2.FromAngle(rng.Randf() * Mathf.Tau) * radius;
-        if (bed.Sample(start).X > FiniteDepthWave.MinNavigableDepthM)
+        if (bed.SampleWaterColumn(start, offshoreRiseMeters).X > FiniteDepthWave.MinNavigableDepthM)
             return start;
         var opposite = -start;
-        if (bed.Sample(opposite).X > FiniteDepthWave.MinNavigableDepthM)
+        if (bed.SampleWaterColumn(opposite, offshoreRiseMeters).X > FiniteDepthWave.MinNavigableDepthM)
             return opposite;
         throw new System.InvalidOperationException("The surveyed packet emission ring must have an open-water side.");
     }
 
-    public void Advance(float seconds, CoastalBathymetry bed)
+    public void Advance(float seconds, CoastalBathymetry bed, float offshoreRiseMeters = 0)
     {
         Age += seconds;
-        float depth = bed.Sample(Center).X;
+        float depth = bed.SampleWaterColumn(Center, offshoreRiseMeters).X;
         var wave = ResolveBand(depth);
         if (wave.RefractionRate > 0.0f)
-            Refract(bed.DepthGradient(Center), wave.RefractionRate, seconds);
-        if (!Travel(wave.GroupSpeed * seconds, bed))
+            Refract(bed.DepthGradient(Center, offshoreRiseMeters), wave.RefractionRate, seconds);
+        if (!Travel(wave.GroupSpeed * seconds, bed, offshoreRiseMeters))
             return;
         var intrinsic = _deepK * _deepSpeed * SpectralFrequencyRatios;
         Phases = (Phases + (intrinsic - wave.GroupSpeed * WaveNumbers) * seconds).PosMod(Mathf.Tau);
@@ -116,16 +116,16 @@ public partial class WaveParticlesRay : RefCounted
         Heading = Heading.Rotated(Mathf.Clamp(turn, -MaxHeadingChangePerSecond, MaxHeadingChangePerSecond) * seconds);
     }
 
-    private bool Travel(float distance, CoastalBathymetry bed)
+    private bool Travel(float distance, CoastalBathymetry bed, float offshoreRiseMeters)
     {
         var next = Center + distance * Heading;
-        var sounding = bed.Sample(next);
+        var sounding = bed.SampleWaterColumn(next, offshoreRiseMeters);
         if (sounding.X >= FiniteDepthWave.MinNavigableDepthM)
         {
             Center = next;
             return true;
         }
-        var normal = bed.DepthGradient(next).Normalized();
+        var normal = bed.DepthGradient(next, offshoreRiseMeters).Normalized();
         if (sounding.Y >= RockCoverForReflection && Heading.Dot(normal) < 0)
         {
             Heading = Heading.Bounce(normal).Normalized();

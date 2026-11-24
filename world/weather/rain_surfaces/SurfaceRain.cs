@@ -1,4 +1,6 @@
 using Godot;
+using System;
+using System.Collections.Generic;
 
 public partial class SurfaceRain : Node
 {
@@ -12,14 +14,18 @@ public partial class SurfaceRain : Node
     private PorchPuddle[] _basins;
     private RainSplashes _splashes;
     private float _elapsed;
-    private bool _changed;
+    private readonly RainWater _previous = new();
+    private readonly Dictionary<Node3D, RainWater> _samplePoints = new();
+    private Func<Vector3, AirConditions> _sampleAt;
 
     public override void _Ready()
     {
         _station = GetParent<WatchStation>();
         _weather = _station.GetNode<Weather>("Weather");
+        _sampleAt = _weather.SampleAt;
         _harbour = _station.GetNode<Node3D>("Harbour");
         _basins = [_station.GetNode<PorchPuddle>("LighthouseSite/PorchPuddle"), _station.GetNode<PorchPuddle>("OuterLandingPuddle")];
+        foreach (var basin in _basins) TrackWater(basin);
         _splashes = GetNode<RainSplashes>("Splashes");
         _splashes.Bind(_weather, _station.GetNode<TowerShelter>("LighthouseSite/Shelter"), _basins);
         foreach (Node root in GetTree().GetNodesInGroup(ExteriorGroup))
@@ -34,11 +40,19 @@ public partial class SurfaceRain : Node
         Advance(_weather.Conditions, 0);
     }
 
+    internal RainWater TrackWater(Node3D point)
+    {
+        if (_samplePoints.TryGetValue(point, out var water)) return water;
+        water = new RainWater();
+        water.CopyFrom(Water);
+        _samplePoints.Add(point, water);
+        return water;
+    }
+
     private void Register(GeometryInstance3D geometry)
     {
         _receivers.Register(geometry, _harbour.IsAncestorOf(geometry));
         if (geometry is MeshInstance3D mesh) _splashes.Register(mesh);
-        _changed = true;
     }
 
     private void OnNodeAdded(Node node)
@@ -54,6 +68,7 @@ public partial class SurfaceRain : Node
 
     private void OnNodeRemoved(Node node)
     {
+        if (node is Node3D point) _samplePoints.Remove(point);
         if (node is GeometryInstance3D geometry) _receivers.Remove(geometry);
         if (node is MeshInstance3D mesh) _splashes.Remove(mesh);
     }
@@ -62,23 +77,22 @@ public partial class SurfaceRain : Node
     {
         _elapsed += (float)(delta * _weather.Clock.RateMultiplier);
         if (_elapsed < UpdateInterval) return;
-        Advance(_weather.Conditions, _elapsed, _weather.RainRateAt);
+        Advance(_weather.Conditions, _elapsed, _weather.HasSpatialAir ? _sampleAt : null);
         _elapsed = 0;
     }
 
-    internal void Advance(AirConditions air, float seconds, System.Func<Vector3, float> rainAt = null)
+    internal void Advance(AirConditions air, float seconds, Func<Vector3, AirConditions> sampleAt = null)
     {
-        float ground = Water.Ground, pool = Water.Pool;
-        var walls = Water.Walls;
+        _previous.CopyFrom(Water);
         Water.Advance(air, seconds);
-        if (_changed || ground != Water.Ground || pool != Water.Pool || walls != Water.Walls)
-            _receivers.Present(Water);
-        foreach (var basin in _basins)
+        _receivers.Advance(air, seconds, _previous, Water, sampleAt);
+        foreach (var (point, water) in _samplePoints)
         {
-            float rate = rainAt?.Invoke(basin.GlobalPosition) ?? air.RainRate;
-            basin.SetRainwater(Water.Pool, Mathf.Sqrt(rate / 100f));
+            var local = sampleAt?.Invoke(point.GlobalPosition) ?? air;
+            water.Advance(local, seconds);
+            if (point is PorchPuddle basin)
+                basin.SetRainwater(water.Pool, Mathf.Sqrt(local.RainRate / 100f));
         }
-        _changed = false;
     }
 
     public override void _ExitTree()

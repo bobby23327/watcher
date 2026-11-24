@@ -2,7 +2,7 @@ using Godot;
 using System;
 using System.Threading.Tasks;
 
-public partial class LanternFogFlow : Node, ILanternMistDensity, IEnvironmentPlayback
+public partial class LanternFogFlow : Node3D, ILanternMistDensity, IEnvironmentPlayback, IWindReceiver
 {
     private const float ClearReach = 29f, StormReach = 36f, CalmReach = 23f;
     private const float TransitionMetres = 6f, BlendSeconds = 0.35f;
@@ -16,12 +16,16 @@ public partial class LanternFogFlow : Node, ILanternMistDensity, IEnvironmentPla
     private byte[] _visible = new byte[CellCount], _staging = new byte[CellCount];
     private float _elapsed;
     private bool _published;
+    private HorizontalWind? _measuredWind;
     public float GridMix { get; private set; }
     public float EnvironmentRate { private get; set; } = 1;
+
+    public void SetWind(HorizontalWind wind) => _measuredWind = wind;
 
     public override void _Ready()
     {
         _volume = GetParent() as FogVolume ?? throw new InvalidOperationException("LanternFlow needs a FogVolume parent.");
+        Position = LanternFlowDomain.Centre;
         _fog = _volume.Material as ShaderMaterial ?? throw new InvalidOperationException("LanternFlow needs a fog shader.");
         if (!_fog.ResourceLocalToScene)
             throw new InvalidOperationException("Lantern fog must own its material to isolate local density grids.");
@@ -52,7 +56,7 @@ public partial class LanternFogFlow : Node, ILanternMistDensity, IEnvironmentPla
         _elapsed = Mathf.Min(_elapsed + delta * EnvironmentRate,
             2f * Mathf.Max(1, EnvironmentRate) * LanternFogTransport.StepSeconds);
         if (EnvironmentRate > 0 && _worker == null && _elapsed >= LanternFogTransport.StepSeconds)
-            QueueStep(weather);
+            QueueStep(LocalVentilation(weather));
     }
 
     private static float Influence(Vector3 localEye, Vector2 weather)
@@ -61,7 +65,15 @@ public partial class LanternFogFlow : Node, ILanternMistDensity, IEnvironmentPla
         return 1f - Mathf.SmoothStep(reach - TransitionMetres, reach, localEye.DistanceTo(LanternFlowDomain.Centre));
     }
 
-    private void QueueStep(Vector2 weather)
+    private Vector2 LocalVentilation(Vector2 weather)
+    {
+        if (_measuredWind is not HorizontalWind wind) return LanternAirflow.PresetVentilation(weather);
+        var direction = new Vector3(wind.Heading.X, 0f, wind.Heading.Y);
+        var local = _volume.GlobalBasis.Orthonormalized().Inverse() * direction;
+        return new Vector2(local.X, local.Z) * LanternAirflow.ShelteredSpeed(wind.Speed);
+    }
+
+    private void QueueStep(Vector2 ventilation)
     {
         int steps = Mathf.FloorToInt(_elapsed / LanternFogTransport.StepSeconds);
         _elapsed -= steps * LanternFogTransport.StepSeconds;
@@ -69,7 +81,7 @@ public partial class LanternFogFlow : Node, ILanternMistDensity, IEnvironmentPla
         _worker = Task.Run(() =>
         {
             _transport ??= new LanternFogTransport();
-            for (int i = 0; i < steps; i++) _transport.Advance(weather, output);
+            for (int i = 0; i < steps; i++) _transport.Advance(ventilation, output);
         });
     }
 

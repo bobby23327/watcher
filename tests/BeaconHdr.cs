@@ -130,7 +130,9 @@ public partial class BeaconHdr : AsyncSceneTest
     private async Task VerifyLightning()
     {
         var channel = _air.GetNode<LightningChannel>("LightningChannel");
-        channel.Illuminate(1, 3, Vector3.Forward);
+        var strike = new LightningStrike(3, new Vector3(0, 750, -400), new Vector3(0, 18, -400),
+            true, 1, 0.12f, 0.28f, 1);
+        channel.Illuminate(strike, new LightningPulse(1, 1, 1, 1));
         var origin = channel.ToGlobal(channel.Multimesh.GetInstanceTransform(0).Origin);
         var camera = Root.GetCamera3D();
         camera.Size = 32;
@@ -141,7 +143,7 @@ public partial class BeaconHdr : AsyncSceneTest
         var core = on.GetPixelv(on.GetSize() / 2);
         GD.Print($"Linear lightning core {core}.");
         Require(core.B > FilamentRadiance && core.B > core.R, "The cold lightning core must exceed the lamp.");
-        channel.Illuminate(0, 3, Vector3.Forward);
+        channel.Illuminate(strike, default);
         Require(!channel.Visible, "The channel must extinguish with the storm flash.");
     }
 

@@ -25,7 +25,7 @@ public partial class OceanContactFoam : AsyncSceneTest
             WaterContact contact = sample_water_contact(SCREEN_UV, VERTEX, world_position,
                     vec3(0, 1, 0), INV_PROJECTION_MATRIX, VIEW_MATRIX);
             vec2 foam = contact_foam_weights(contact, world_position.xz, vec2(0.0), 2.0, 0.75, 0.55, 0.65, 0.60);
-            ALBEDO = vec3(foam.x, step(1.0, contact.view_depth), 0.0);
+            ALBEDO = vec3(foam.x, step(1.0, contact.water_path_m), 0.0);
             ALPHA = 1.0;
         }
         """;

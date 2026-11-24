@@ -1,0 +1,207 @@
+using Godot;
+using System;
+using System.Linq;
+using System.Threading.Tasks;
+using SeaState = WatchStation.SeaState;
+
+public partial class WeatherProcessIntegration : AsyncSceneTest
+{
+    private const int ReplaySeed = 718;
+    private Weather _weather;
+    private ShaderMaterial _sky;
+    private Vector4 Cloud => _sky.GetShaderParameter("storm_cell").AsVector4();
+    private float GlobalCover => _sky.GetShaderParameter("mammatus_cover").AsSingle();
+    private int Patches => _sky.GetShaderParameter("mammatus_patch_count").AsInt32();
+    private Vector4 FirstPatch => _sky.GetShaderParameter("mammatus_patches").AsVector4Array()[0];
+
+    protected override Task RunTest()
+    {
+        _weather = GD.Load<PackedScene>("res://world/weather/weather.tscn").Instantiate<Weather>();
+        Root.AddChild(_weather);
+        _sky = _weather.GetNode<MaritimeLight>("MaritimeAir").Clouds;
+        Require(_weather.ControlMode == WeatherControlMode.Automatic && _weather.CurrentStage != null,
+            "The independent weather scene did not start its automatic process.");
+        var landfall = LoadProcess("storm_landfall");
+        VerifyLocalReplay(landfall);
+        VerifyGlobalCover();
+        VerifyTracks(landfall, LoadProcess("storm_offshore"));
+        VerifyLocalInfluence();
+        VerifyStageEffect();
+        VerifyIndependentStorm();
+        VerifyGameplayTakeover();
+        _weather.ResumeAutomatic();
+        Require(_weather.ControlMode == WeatherControlMode.Automatic && _weather.CurrentStage != null,
+            "Returning to automatic weather left the scene without a process.");
+        var handle = _weather.AddInfluence(new WeatherInfluence(WeatherArea.Global, 60, rain: RainInfluence.AtLeast(8)));
+        _weather.Free();
+        Require(!handle.IsActive, "Unloading the island left a live weather influence.");
+        GD.Print("Weather scene replay, regional cloud coverage, island rain tracks and cancellable influences passed.");
+        Quit();
+        return Task.CompletedTask;
+    }
+
+    private static WeatherProcess LoadProcess(string name) =>
+        GD.Load<WeatherProcess>($"res://world/weather/processes/{name}.tres");
+
+    private void VerifyLocalReplay(WeatherProcess storm)
+    {
+        var snapshot = ReplayToLocalCloud(storm);
+        _weather.Clock.SetRateMultiplier(0);
+        _weather._Process(storm.Stages[1].DurationSeconds);
+        Require(_weather.CurrentStage == storm.Stages[1] && Cloud == snapshot.Cell && FirstPatch == snapshot.Patch,
+            "Pausing the environment moved the cloud, changed coverage, or advanced the process.");
+        _weather.Clock.SetRateMultiplier(1);
+        var replay = ReplayToLocalCloud(storm);
+        Require(replay.Cell.IsEqualApprox(snapshot.Cell) && replay.Patch.IsEqualApprox(snapshot.Patch),
+            $"Identical process and seed diverged: {snapshot} versus {replay}.");
+    }
+
+    private (Vector4 Cell, Vector4 Patch) ReplayToLocalCloud(WeatherProcess storm)
+    {
+        _weather.PlayProcess(storm, ReplaySeed);
+        Require(_weather.ControlMode == WeatherControlMode.Directed && _weather.CurrentProcess == storm &&
+            _weather.CurrentStage == storm.Stages[0], "Specified weather did not restart at its opening stage.");
+        Advance(storm.Stages[0].DurationSeconds + storm.Stages[1].DurationSeconds * 0.5);
+        Require(_weather.CurrentStage == storm.Stages[1] && Patches == 1 && GlobalCover == 0,
+            "Local mammatus did not arrive as a single patch over the storm.");
+        var patch = FirstPatch;
+        var cloud = Cloud;
+        Require(new Vector2(patch.X, patch.Y).DistanceTo(new(cloud.X, cloud.Y)) < 0.1f &&
+            patch.Z > 0 && patch.W > 0, $"Mammatus footprint does not follow its active cloud: {cloud}, {patch}.");
+        return (cloud, patch);
+    }
+
+    private void VerifyGlobalCover()
+    {
+        var process = LoadProcess("global_mammatus");
+        _weather.PlayProcess(process, ReplaySeed);
+        Advance(30);
+        float spreading = GlobalCover;
+        Require(spreading > 0 && spreading < process.Stages[0].MammatusStrength,
+            "The 75-second cloud spread jumped to its full stage strength.");
+        Advance(process.Stages[0].DurationSeconds - 30 + process.Stages[1].DurationSeconds * 0.5);
+        Require(_weather.CurrentStage == process.Stages[1] && Patches == 0 && GlobalCover > 0.5f,
+            "Global mammatus failed to cover the sky or retained the earlier local patch.");
+        Advance(process.Stages[1].DurationSeconds * 0.5 + 25);
+        Require(_weather.CurrentStage == process.Stages[2] && GlobalCover > process.Stages[2].MammatusStrength &&
+            GlobalCover < process.Stages[1].MammatusStrength, "Cloud clearance skipped the configured 50-second transition.");
+    }
+
+    private void VerifyTracks(WeatherProcess landfall, WeatherProcess offshore)
+    {
+        var hit = SampleTrack(landfall);
+        var miss = SampleTrack(offshore);
+        GD.Print($"Peak island rainfall: landfall {hit.PeakRain:F1} mm/h, offshore {miss.PeakRain:F1} mm/h.");
+        Require(hit.Squall && !miss.Squall && hit.PeakRain > 5 && miss.PeakRain < 0.1f,
+            $"Expected wet landfall and dry offshore passage. Island peaks were {hit} and {miss}.");
+    }
+
+    private (float PeakRain, bool Squall) SampleTrack(WeatherProcess process)
+    {
+        _weather.PlayProcess(process, ReplaySeed);
+        float peakRain = 0;
+        bool sawSquall = false;
+        double stormSeconds = process.Stages.TakeWhile(stage => stage.Cell != WeatherCellKind.None)
+            .Sum(stage => stage.DurationSeconds);
+        for (double elapsed = 0; elapsed < stormSeconds; elapsed += 10)
+        {
+            _weather._Process(Math.Min(10, stormSeconds - elapsed));
+            sawSquall |= _weather.CurrentWeather == SeaState.Squall;
+            peakRain = Math.Max(peakRain, _weather.SampleAt(_weather.GlobalPosition).RainRate);
+        }
+        return (peakRain, sawSquall);
+    }
+
+    private void VerifyLocalInfluence()
+    {
+        _weather.PlayProcess(LoadProcess("sea_breeze"), ReplaySeed);
+        Advance(20);
+        var island = _weather.GlobalPosition;
+        var coast = island + new Vector3(150, 0, 20);
+        var baseline = _weather.SampleAt(island);
+        using var influence = _weather.AddInfluence(new WeatherInfluence(
+            WeatherArea.Circle(new Vector2(coast.X, coast.Z), 20, 5), 120,
+            wind: new HorizontalWind(0, 0), rain: RainInfluence.AtLeast(48), fadeInSeconds: 0, fadeOutSeconds: 0));
+        _weather._Process(0);
+        var local = _weather.SampleAt(coast);
+        Require(local.WindSpeed == 0 && local.RainRate >= 48 &&
+            _weather.SampleAt(island) == baseline && _weather.Conditions == baseline,
+            "A local wind/rain override failed to stay within its footprint.");
+        influence.Dispose();
+        _weather._Process(0);
+        Require(_weather.SampleAt(coast) == baseline, "Cancelling an immediate influence left a stale local override.");
+    }
+
+    private void VerifyStageEffect()
+    {
+        using var rain = new WeatherRainAreaEffect
+        {
+            CenterOffsetMeters = new Vector2(-130, 70), RadiusMeters = 30, FeatherMeters = 6, RainRate = 48
+        };
+        using var wet = new WeatherStage { DisplayName = "Coastal rain", DurationSeconds = 12, Effects = { rain } };
+        using var dry = new WeatherStage { DisplayName = "Dry", DurationSeconds = 10 };
+        using var process = new WeatherProcess { DisplayName = "Rain area", Stages = { wet, dry } };
+        var island = _weather.GlobalPosition;
+        var coast = island + new Vector3(rain.CenterOffsetMeters.X, 0, rain.CenterOffsetMeters.Y);
+        _weather.PlayProcess(process, ReplaySeed);
+        Advance(2);
+        Require(_weather.SampleAt(coast).RainRate == rain.RainRate && _weather.SampleAt(island).RainRate == 0,
+            "The authored rain area failed to stay at the stage's island-relative position.");
+        Advance(wet.DurationSeconds);
+        Require(_weather.CurrentStage == dry && _weather.SampleAt(coast).RainRate == 0,
+            "The authored area remained after its stage ended.");
+        _weather.PlayProcess(process, ReplaySeed);
+        Advance(2);
+        _weather.PlayProcess(LoadProcess("sea_breeze"), ReplaySeed);
+        Advance(2);
+        Require(_weather.SampleAt(coast).RainRate == 0, "Taking over mid-stage failed to release its rain area.");
+    }
+
+    private void VerifyIndependentStorm()
+    {
+        var fair = LoadProcess("sea_breeze");
+        _weather.PlayProcess(fair, ReplaySeed);
+        Advance(15);
+        var island = _weather.GlobalPosition;
+        var offshore = island + new Vector3(8000, 0, -1000);
+        var baseline = _weather.SampleAt(island);
+        using var cell = _weather.SpawnStormCell(WeatherCellKind.Thundershower,
+            new Vector2(offshore.X, offshore.Z), 100, ReplaySeed);
+        Advance(15);
+        Require(_weather.CurrentProcess == fair && _weather.CurrentWeather == SeaState.BlueHour &&
+            _weather.SampleAt(island) == baseline && _weather.SampleAt(offshore).RainRate > baseline.RainRate,
+            "Adding a shower failed to produce rain offshore while preserving island weather.");
+        cell.Dispose();
+        Advance(10);
+        Require(_weather.SampleAt(offshore).RainRate == baseline.RainRate, "Cancelled offshore shower kept producing rain.");
+    }
+
+    private void VerifyGameplayTakeover()
+    {
+        using var approach = new WeatherStage { DisplayName = "Approach", DurationSeconds = 2 };
+        using var storm = new WeatherStage { DisplayName = "Storm", Sea = SeaState.Squall, DurationSeconds = 3 };
+        using var process = new WeatherProcess { DisplayName = "Mission", Stages = { approach, storm } };
+        void React(SeaState state)
+        {
+            if (state == SeaState.Squall) _weather.SelectPreset(WeatherPreset.DeadCalm);
+        }
+        _weather.SeaChanged += React;
+        _weather.PlayProcess(process);
+        _weather._Process(10);
+        _weather.SeaChanged -= React;
+        Require(_weather.ControlMode == WeatherControlMode.PresetPreview && _weather.CurrentWeather == SeaState.DeadCalm,
+            "An expired stage overrode a gameplay takeover in the same time step.");
+    }
+
+    private void Advance(double seconds)
+    {
+        const double step = 10;
+        for (double elapsed = 0; elapsed < seconds; elapsed += step)
+            _weather._Process(Math.Min(step, seconds - elapsed));
+    }
+
+    private static void Require(bool condition, string message)
+    {
+        if (!condition) throw new InvalidOperationException(message);
+    }
+}

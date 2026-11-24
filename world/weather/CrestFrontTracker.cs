@@ -43,6 +43,8 @@ internal sealed class CrestFrontTracker
     private readonly Vector2 _wind;
     private readonly float _steepness;
     private readonly CoastalBathymetry _bed;
+    public float OffshoreRiseMeters { get; set; }
+    public float MeanHeightAt(Vector2 point) => _bed.OffshoreRiseAt(point, OffshoreRiseMeters);
     private float _surveyClock = float.NegativeInfinity;
     private int _sequence;
 
@@ -106,7 +108,8 @@ internal sealed class CrestFrontTracker
         Vector3 wave = sea.SampleDisplacement(source, ProbeGridSpanM);
         float high = Mathf.SmoothStep(SeedHeightInSeaScales.X, SeedHeightInSeaScales.Y, wave.Y / waveScale);
         if (high <= 0.0f) return new Probe(0.0f, _wind);
-        float depth = _bed.Sample(source + _steepness * new Vector2(wave.X, wave.Z)).X;
+        var point = source + _steepness * new Vector2(wave.X, wave.Z);
+        float depth = _bed.SampleWaterColumn(point, OffshoreRiseMeters).X;
         if (depth + wave.Y < MinimumWaterColumnM) return new Probe(0.0f, _wind);
         Vector3 dx = (sea.SampleDisplacement(source + Vector2.Right * ProbeStepM, ProbeGridSpanM) - wave) / ProbeStepM;
         Vector3 dz = (sea.SampleDisplacement(source + Vector2.Down * ProbeStepM, ProbeGridSpanM) - wave) / ProbeStepM;

@@ -12,17 +12,28 @@ public partial class CoastalBathymetryTest : AsyncSceneTest
     private const float MaxGpuDepthErrorM = 0.015f;
     private const float ProbeStepM = 1.25f;
     private const float ProbeZ = 34.25f;
+    private const float RaisedSeaM = 18f;
     private const string ShaderSource = """
         shader_type canvas_item;
         render_mode unshaded, blend_disabled;
         #include "res://world/weather/wave_particles.gdshaderinc"
+        #include "res://world/island/materials/stone_reflection.gdshaderinc"
         uniform float profile_start;
         uniform float profile_step;
         uniform float profile_z;
         void fragment() {
-            vec2 point = vec2(profile_start + FRAGCOORD.x * profile_step, profile_z);
-            float depth = coastal_bed_depth_m(point);
-            COLOR = vec4(depth - BED_DEPTH_RANGE_M.x, seabed_shoaling_weight(depth), local_wind_exposure(point, vec2(0, 1)), 1.0);
+            if (FRAGCOORD.y < 1.0) {
+                vec2 point = vec2(profile_start + FRAGCOORD.x * profile_step, profile_z);
+                float depth = coastal_bed_depth_m(point);
+                COLOR = vec4(depth - BED_DEPTH_RANGE_M.x, seabed_shoaling_weight(depth), local_wind_exposure(point, vec2(0, 1)), 1.0);
+            } else {
+                vec3 stair = vec3(-40.1, 16.5, 32.0);
+                vec3 uphill = normalize(vec3(-1, 0.12, 0));
+                vec3 downhill = normalize(vec3(1, 0.12, 0));
+                COLOR = vec4(stone_sky_occlusion(stair, uphill, 0.25).a,
+                    stone_sky_occlusion(stair, downhill, 0.25).a,
+                    stone_sky_occlusion(stair + vec3(0, 12, 0), uphill, 0.25).a, 1.0);
+            }
         }
         """;
 
@@ -31,6 +42,9 @@ public partial class CoastalBathymetryTest : AsyncSceneTest
         var bed = new CoastalBathymetry();
         CheckSurvey(bed);
         CheckWavePath(bed);
+        CheckRaisedWave(bed);
+        CheckFloodedBank(bed);
+        CheckWetMask(bed);
         CheckFetch(bed);
         if (RenderingServer.GetRenderingDevice() != null)
             await CompareGpu(bed);
@@ -86,14 +100,77 @@ public partial class CoastalBathymetryTest : AsyncSceneTest
             throw new InvalidOperationException("The shallow packet must lose excess energy relative to the incident wave.");
     }
 
-    private static WaveParticlesRay ReleasePacket(CoastalBathymetry bed, Vector2 position)
+    private static void CheckRaisedWave(CoastalBathymetry bed)
+    {
+        var flat = ReleasePacket(bed, Sandbar);
+        var raised = ReleasePacket(bed, Sandbar, RaisedSeaM);
+        float deepK = ReleasePacket(bed, Vector2.Right * CoastalBathymetry.HalfExtentM).WaveNumbers.Y;
+        float WaterDepth(Vector2 point) => bed.Sample(point).X + bed.OffshoreRiseAt(point, RaisedSeaM);
+        float depth = WaterDepth(Sandbar);
+        var expected = FiniteDepthWave.Resolve(deepK, depth);
+        var step = Vector2.Down * CoastalBathymetry.CellM;
+        float gradientZ = (WaterDepth(Sandbar + step) - WaterDepth(Sandbar - step)) / (2 * CoastalBathymetry.CellM);
+        float expectedTurn = -expected.RefractionRate * gradientZ * WaveParticlesSolver.StepSeconds;
+        float speed = Sandbar.DistanceTo(raised.Center) / WaveParticlesSolver.StepSeconds;
+        GD.Print($"Raised sandbar: depth {depth:F3} m, wavelength {Mathf.Tau / raised.WaveNumbers.Y:F3} m, " +
+            $"group speed {speed:F3} m/s, bend {Mathf.RadToDeg(raised.Heading.Angle()):F3}°, amplitude {raised.Amplitude:F3} m.");
+        if (Mathf.Abs(speed - expected.GroupSpeed) > 0.0001f || Mathf.Abs(raised.WaveNumbers.Y - expected.WaveNumber) > 0.0001f
+            || Mathf.Abs(raised.Heading.Angle() - expectedTurn) > 0.0001f || raised.Amplitude <= flat.Amplitude
+            || raised.Amplitude > 0.5f * FiniteDepthWave.BreakerHeightRatio * depth + 0.0001f)
+            throw new InvalidOperationException("Raised packets must refract, disperse and break at the effective water depth.");
+    }
+
+    private static void CheckFloodedBank(CoastalBathymetry bed)
+    {
+        // This emission site is just below the packet draft on the flat survey.
+        const ulong shallowBankSeed = 25277;
+        using var random = new RandomNumberGenerator { Seed = shallowBankSeed };
+        var flat = new WaveParticlesRay();
+        flat.Spawn(Vector2.Right, 0, random, WaveParticlesRay.Birth.EstablishedSea, bed);
+        random.Seed = shallowBankSeed;
+        var raised = new WaveParticlesRay();
+        raised.Spawn(Vector2.Right, 0, random, WaveParticlesRay.Birth.EstablishedSea, bed, offshoreRiseMeters: RaisedSeaM);
+        var bank = raised.Center;
+        if (!flat.Center.IsEqualApprox(-bank) || bed.Sample(bank).X >= FiniteDepthWave.MinNavigableDepthM
+            || bed.SampleWaterColumn(bank, RaisedSeaM).X <= FiniteDepthWave.MinNavigableDepthM)
+            throw new InvalidOperationException("The newly navigable sandbank should admit a wave birth.");
+        raised.Advance(0.001f, bed, RaisedSeaM);
+        if (raised.Age >= raised.Lifetime || raised.Center == bank)
+            throw new InvalidOperationException("The packet grounded while there was still water to travel through.");
+        raised.Advance(0.001f, bed, 0);
+        if (raised.Age < raised.Lifetime || raised.Amplitude != 0)
+            throw new InvalidOperationException("The packet on exposed sand must run out after lowering the water.");
+    }
+
+    private static void CheckWetMask(CoastalBathymetry bed)
+    {
+        var point = new Vector2(-9, 37);
+        var ray = new WaveParticlesRay { Center = point, AlongRadius = 5, CrestRadius = 5, Lifetime = 1, Amplitude = 1 };
+        var rays = new Godot.Collections.Array<WaveParticlesRay> { ray };
+        var solver = new WaveParticlesSolver();
+        solver.Start(Vector2.Right);
+        var field = solver.Field;
+        foreach (float rise in new[] { 0f, RaisedSeaM, 0f })
+        {
+            solver.PrepareSteps(Vector2.Zero, WaveParticlesSolver.Population.Continue, Vector2.Right, 1, 1, rise);
+            field.Rasterize(rays);
+            field.PublishSnapshot();
+            float crest = WaveParticlesRay.SpectralWeights.Dot(Vector3.One);
+            float depth = bed.Sample(point).X + bed.OffshoreRiseAt(point, rise);
+            float expected = crest * Mathf.SmoothStep(0, WaveParticlesField.FullPacketDepthM, depth);
+            if (Mathf.Abs(field.HeightAt(point, 1) - expected) > 0.0001f)
+                throw new InvalidOperationException("The wave atlas must reconstruct the crest with the current water column.");
+        }
+    }
+
+    private static WaveParticlesRay ReleasePacket(CoastalBathymetry bed, Vector2 position, float offshoreRiseMeters = 0)
     {
         using var random = new RandomNumberGenerator { Seed = 153 };
         var ray = new WaveParticlesRay();
         ray.Spawn(Vector2.Right, 0.6f, random, WaveParticlesRay.Birth.EstablishedSea, bed);
         ray.Center = position;
         ray.Heading = Vector2.Right;
-        ray.Advance(WaveParticlesSolver.StepSeconds, bed);
+        ray.Advance(WaveParticlesSolver.StepSeconds, bed, offshoreRiseMeters);
         return ray;
     }
 
@@ -108,11 +185,18 @@ public partial class CoastalBathymetryTest : AsyncSceneTest
         probe.SetShaderParameter("profile_step", ProbeStepM);
         probe.SetShaderParameter("profile_z", ProbeZ);
         probe.SetShaderParameter("coastal_bed", bed.Texture);
+        probe.SetShaderParameter("stone_terrain", bed.Texture);
+        probe.SetShaderParameter("stone_cell_m", CoastalBathymetry.CellM);
+        probe.SetShaderParameter("stone_coast_from_world", Transform3D.Identity);
         field.AddChild(new ColorRect { Material = probe, Size = (Vector2)field.Size });
         for (int frame = 0; frame < 3; frame++)
             await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
         using var image = field.GetTexture().GetImage();
         CheckProfile(bed, image, start);
+        var rock = image.GetPixel(0, 1);
+        GD.Print($"Lookout stair sky obstruction toward rock / open sea / above crest: {rock.R:F3}, {rock.G:F3}, {rock.B:F3}.");
+        if (rock.R < 0.95f || rock.G > 0.02f || rock.B > 0.02f)
+            throw new InvalidOperationException("Only the reflection ray entering the lookout's rock wall should lose the sky.");
     }
 
     private static void CheckProfile(CoastalBathymetry bed, Image image, float start)

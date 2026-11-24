@@ -4,6 +4,13 @@
 [ext_resource type="Resource" path="res://world/weather/submersion/continental_shelf.tres" id="2"]
 [ext_resource type="Script" path="res://world/weather/submersion/WetLens.cs" id="lens"]
 [ext_resource type="Shader" path="res://world/weather/submersion/wet_lens.gdshader" id="water"]
+[ext_resource type="Script" path="res://world/weather/submersion/WaterlineView.cs" id="view"]
+[ext_resource type="Shader" path="res://world/weather/submersion/waterline_view.gdshader" id="split"]
+[ext_resource type="Script" path="res://world/weather/submersion/FogHistoryCamera.cs" id="fog_camera"]
+
+[sub_resource type="ShaderMaterial" id="Split"]
+resource_local_to_scene = true
+shader = ExtResource("split")
 
 [sub_resource type="ShaderMaterial" id="Film"]
 resource_local_to_scene = true
@@ -13,6 +20,29 @@ shader = ExtResource("water")
 process_priority = 100
 script = ExtResource("1")
 Optics = ExtResource("2")
+
+[node name="WaterlineView" type="CanvasLayer" parent="."]
+visible = false
+layer = -2
+script = ExtResource("view")
+
+[node name="Capture" type="SubViewport" parent="WaterlineView"]
+size = Vector2i(2, 2)
+use_hdr_2d = true
+screen_space_aa = 1
+render_target_update_mode = 0
+
+[node name="Camera" type="Camera3D" parent="WaterlineView/Capture"]
+current = true
+
+[node name="FogHistory" type="Camera3D" parent="WaterlineView/Capture"]
+script = ExtResource("fog_camera")
+
+[node name="Split" type="ColorRect" parent="WaterlineView"]
+anchor_right = 1.0
+anchor_bottom = 1.0
+mouse_filter = 2
+material = SubResource("Split")
 
 [node name="WetLens" type="CanvasLayer" parent="."]
 visible = false

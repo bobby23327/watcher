@@ -44,11 +44,34 @@ public partial class SeaCloudShadowTest : AsyncSceneTest
         using var ready = noise.GetImage();
         if (ready == null) await ToSignal(noise, Resource.SignalName.Changed);
         await CheckProjection(sky);
+        await CheckFairWeatherIsland();
         await CheckAnvilShadow(sky);
         await CheckIslandLightDirection(sky);
         ConfigureRig();
         await CheckLights();
         Quit();
+    }
+
+    private async Task CheckFairWeatherIsland()
+    {
+        const float MaximumCoveredTransmission = 0.7f;
+        for (int heading = 0; heading < 8; heading++)
+        {
+            float angle = heading * Mathf.Tau / 8;
+            var sun = new Vector3(Mathf.Cos(angle), 0.18f, Mathf.Sin(angle)).Normalized();
+            _cache.Update(_water, sun, Vector2.Zero, 100f, 1f);
+            await WaitForIslandSample();
+            using var map = _water.GetShaderParameter("sea_cloud_later").As<Texture2D>().GetImage();
+            int mid = map.GetWidth() / 2;
+            float direct = (map.GetPixel(mid, mid).R + map.GetPixel(mid - 1, mid).R
+                + map.GetPixel(mid, mid - 1).R + map.GetPixel(mid - 1, mid - 1).R) * 0.25f;
+            if (Mathf.Abs(direct - _cache.IslandTransmission) > 0.002f)
+                throw new InvalidOperationException("Ordinary cloud cover must drive the island's directional light.");
+            if (direct > MaximumCoveredTransmission) continue;
+            GD.Print($"Fair-weather cloud over the island: direct transmission {direct:F4}.");
+            return;
+        }
+        throw new InvalidOperationException("The reference sky must contain a shaded heading without a storm cell.");
     }
 
     private async Task CheckIslandLightDirection(ShaderMaterial sky)
@@ -58,10 +81,10 @@ public partial class SeaCloudShadowTest : AsyncSceneTest
         var blocked = new Vector3(-1, 0.24f, 0).Normalized();
         var clear = new Vector3(1, 0.24f, 0).Normalized();
         _cache.Update(_water, blocked, Vector2.Zero, 0, 1, true);
-        await WaitForReadback();
+        await WaitForIslandSample();
         float shadow = _cache.IslandTransmission;
         _cache.Update(_water, clear, Vector2.Zero, 0, 1, true);
-        await WaitForReadback();
+        await WaitForIslandSample();
         float open = _cache.IslandTransmission;
         if (shadow > 0.10 || open < 0.98)
             throw new InvalidOperationException($"Fixed HP storm failed directional light check: {shadow} vs {open}.");
@@ -211,6 +234,13 @@ public partial class SeaCloudShadowTest : AsyncSceneTest
     private async Task WaitForReadback()
     {
         for (int i = 0; i < ReadbackFrames; i++)
+            await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+    }
+
+    private async Task WaitForIslandSample()
+    {
+        int frames = (int)RenderingServer.GetRenderingDevice().GetFrameDelay() + ReadbackFrames;
+        for (int frame = 0; frame < frames; frame++)
             await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
     }
 

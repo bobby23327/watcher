@@ -24,6 +24,11 @@ public partial class FieldDisplay : CanvasLayer
     [Signal]
     public delegate void EditingChangedEventHandler(bool open);
 
+    public event System.Action<WeatherProcess> ProcessRequested;
+    public event System.Action AutomaticWeatherRequested;
+    private Weather _weather;
+    private Label _measured;
+    private double _readingSeconds;
     public static readonly Godot.Collections.Array<string> WeatherLabels = new() { "海风", "狂风暴雨", "异常静海", "超级单体", "乳状云", "小雷雨云团" };
     public static readonly Godot.Collections.Array<string> CameraLabels = new() { "观测", "飞行", "步行" };
     public OilPaintPanel Paint { get; private set; }
@@ -134,12 +139,51 @@ public partial class FieldDisplay : CanvasLayer
     {
         foreach (Button button in WeatherButtons.GetChildren())
         {
-            button.SetPressedNoSignal(button.GetIndex() == (int)preset);
+            button.SetPressedNoSignal(_weather?.CurrentProcess == null && button.GetIndex() == (int)preset);
         }
+    }
+
+    public void BindPrograms(Weather weather)
+    {
+        _weather = weather;
+        _measured = GetNode<Label>("%MeasuredWeather");
+        var menu = GetNode<MenuButton>("%WeatherPrograms");
+        var popup = menu.GetPopup();
+        popup.AddItem("恢复自动天气", 0);
+        popup.AddSeparator();
+        for (int i = 0; i < weather.Processes.Count; i++)
+            popup.AddItem(weather.Processes[i].DisplayName, i + 1);
+        popup.IdPressed += id =>
+        {
+            if (id == 0) AutomaticWeatherRequested?.Invoke();
+            else ProcessRequested?.Invoke(weather.Processes[(int)id - 1]);
+        };
+        void ShowProgram()
+        {
+            string mode = weather.ControlMode == WeatherControlMode.Automatic ? "自动" : "编排";
+            menu.Text = weather.CurrentProcess == null ? $"调试 · {WeatherLabels[(int)weather.Preset]}"
+                : $"{mode} · {weather.CurrentProcess.DisplayName} / {weather.CurrentStage.DisplayName}";
+        }
+        weather.ProgramChanged += ShowProgram;
+        TreeExiting += () => weather.ProgramChanged -= ShowProgram;
+        ShowProgram();
+    }
+
+    public override void _Process(double delta)
+    {
+        if (!Visible || _weather == null || !_airToggle.ButtonPressed) return;
+        _readingSeconds -= delta;
+        if (_readingSeconds > 0) return;
+        _readingSeconds = 0.25;
+        var camera = GetViewport().GetCamera3D();
+        if (camera == null) return;
+        var air = _weather.SampleAt(camera.GlobalPosition);
+        _measured.Text = $"观测点  {air.WindFromDegrees:0}°  {air.WindSpeed:0.0} m/s  ·  {air.RainRate:0.0} mm/h";
     }
 
     public void BindConditions(Weather weather)
     {
+        BindOffshoreRise(weather);
         var dial = GetNode<WindDirectionDial>("%WindDial");
         var direction = GetNode<SpinBox>("%WindFrom");
         var speed = GetNode<SpinBox>("%WindSpeed");
@@ -163,6 +207,15 @@ public partial class FieldDisplay : CanvasLayer
             weather.TargetConditions.WindFromDegrees, (float)metersPerSecond, weather.TargetConditions.RainRate));
         rain.ValueChanged += millimetersPerHour => weather.SetConditions(new AirConditions(
             weather.TargetConditions.WindFromDegrees, weather.TargetConditions.WindSpeed, (float)millimetersPerHour));
+    }
+
+    private void BindOffshoreRise(Weather weather)
+    {
+        var number = GetNode<SpinBox>("%OffshoreRise");
+        number.MaxValue = Ocean.MaxOffshoreRiseM;
+        number.Share(GetNode<HSlider>("%OffshoreRiseSlider"));
+        number.SetValueNoSignal(weather.OffshoreRiseMeters);
+        number.ValueChanged += meters => weather.OffshoreRiseMeters = (float)meters;
     }
 
     public void ShowMode(SurveyCamera.Mode mode)

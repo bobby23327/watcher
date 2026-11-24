@@ -5,7 +5,7 @@
 [ext_resource type="Shape3D" path="res://world/island/littoral/baked/shelf_collision.res" id="3"]
 [ext_resource type="ArrayMesh" path="res://world/island/littoral/baked/outcrops.res" id="4"]
 [ext_resource type="Shape3D" path="res://world/island/littoral/baked/outcrop_collision.res" id="5"]
-[ext_resource type="ArrayMesh" path="res://world/island/littoral/baked/strandline.res" id="6"]
+[ext_resource type="PackedScene" path="res://world/island/littoral/baked/strandline.res" id="6"]
 [ext_resource type="ArrayMesh" path="res://world/island/littoral/baked/kelp.res" id="7"]
 [ext_resource type="Shader" path="res://world/island/littoral/debris.gdshader" id="8"]
 
@@ -31,14 +31,12 @@ shape = ExtResource("3")
 mesh = ExtResource("4")
 material_override = SubResource("WeatheredDebris")
 
-[node name="BoulderBody" type="StaticBody3D" parent="BasaltTalus"]
+[node name="BoulderBody" type="StaticBody3D" parent="BasaltTalus" groups=["shore_rock"]]
 
 [node name="RockFaces" type="CollisionShape3D" parent="BasaltTalus/BoulderBody"]
 shape = ExtResource("5")
 
-[node name="ShingleAndWrack" type="MeshInstance3D" parent="."]
-mesh = ExtResource("6")
-material_override = SubResource("WeatheredDebris")
+[node name="ShingleAndWrack" parent="." instance=ExtResource("6")]
 
 [node name="KelpBeds" type="MeshInstance3D" parent="."]
 cast_shadow = 0

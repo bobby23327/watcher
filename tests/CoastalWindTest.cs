@@ -13,6 +13,7 @@ public partial class CoastalWindTest : AsyncSceneTest
         Root.AddChild(survey);
         var weather = survey.Station.Ocean;
         await VerifyControls(survey, weather);
+        VerifyOffshoreRise(survey.Display, weather);
         VerifyIsolation(weather);
         weather.SetWeather(WatchStation.SeaState.Squall);
         weather.SetConditions(fair);
@@ -27,6 +28,32 @@ public partial class CoastalWindTest : AsyncSceneTest
         }
         GD.Print("Coastal wind checks passed.");
         Quit();
+    }
+
+    private void VerifyOffshoreRise(FieldDisplay hud, Weather weather)
+    {
+        var slider = hud.GetNode<HSlider>("%OffshoreRiseSlider");
+        var number = hud.GetNode<SpinBox>("%OffshoreRise");
+        Require(slider.Value == weather.OffshoreRiseMeters, "The sea control must open at the current rise.");
+        DragSlider(slider, () => weather.OffshoreRiseMeters, Ocean.MaxOffshoreRiseM);
+        const float rise = 23.5f;
+        float RiseAt(Vector2 point)
+        {
+            number.Value = 0;
+            float flat = weather.SampleHeight(point);
+            number.Value = rise;
+            return weather.SampleHeight(point) - flat;
+        }
+        Require(RiseAt(Vector2.Zero) == 0 && RiseAt(CoastalLayout.Horizontal(CoastalLayout.SatelliteOrigin)) == 0,
+            "Both islands must sit at the bottom of the basin.");
+        foreach (var axis in new[] { Vector2.Right, Vector2.Up, Vector2.Left, Vector2.Down, Vector2.One.Normalized() })
+            Require(Mathf.Abs(RiseAt(axis * 250) - rise) < 0.001f, "Open water did not reach the selected rise.");
+        var bank = new Vector2(-10, 35);
+        float near = RiseAt(bank + Vector2.Down * 10);
+        Require(near > 0.5f && near > 2 * RiseAt(bank + Vector2.Down * 5) && RiseAt(bank + Vector2.Down * 20) > 2 * near,
+            "The beach must curve up visibly in the first ten metres.");
+        hud.EmitSignal(FieldDisplay.SignalName.WeatherRequested, (int)WeatherPreset.DeadCalm);
+        Require(slider.Value == rise && weather.OffshoreRiseMeters == rise, "A preset reset the offshore rise.");
     }
 
     private async Task VerifyControls(Survey survey, Weather weather)

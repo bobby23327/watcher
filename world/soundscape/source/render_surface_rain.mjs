@@ -11,6 +11,8 @@ const surfaces = {
   needles: [106, 1900, 4100, 0.010, 0.85, 0.90],
   puddle: [37, 760, 1340, 0.024, 0.58, 0.34],
   drip: [2.8, 620, 1130, 0.035, 0.38, 0.35],
+  roof: [72, 420, 1750, 0.045, 0.87, 0.53],
+  sea: [240, 1480, 2880, 0.018, 0.46, 0.94],
 };
 
 function render(name, [density, low, high, decay, colour, noiseShare], seed) {

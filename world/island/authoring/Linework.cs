@@ -20,24 +20,36 @@ public partial class Linework : RefCounted
 
     public void Build(Vector3[] route, float side, int circuits)
     {
-        Vector3? priorEye = null, priorClip = null;
+        Vector3? priorClip = null;
         var priorSide = Vector3.Zero;
         int index = 0;
         foreach (var mount in LocateSupports(route, side))
         {
             bool gate = ServiceGates.IsOpen(mount.Foot, mount.Clip);
-            Vector3? eye = gate ? null : Bollard(mount.Foot, mount.Lateral);
+            if (!gate)
+                Bollard(mount.Foot, mount.Lateral);
             Vector3? clip = gate ? null : CableMount(mount.Clip, mount.Lateral, index);
-            if (priorEye is Vector3 start && eye is Vector3 end && !ServiceGates.IsOpen(start, end))
-                ChainSpan(start,end);
             if (priorClip is Vector3 a && clip is Vector3 b && !ServiceGates.IsOpen(a,b))
                 CableSpan(a, b, priorSide, mount.Lateral, circuits);
-            (priorEye, priorClip, priorSide) = (eye, clip, mount.Lateral);
+            (priorClip, priorSide) = (clip, mount.Lateral);
             index++;
         }
     }
 
-    private IEnumerable<Support> LocateSupports(Vector3[] route, float side)
+    internal static IEnumerable<(Vector3 Start, Vector3 End)> ChainSpans(RouteProfile route)
+    {
+        Vector3? previous = null;
+        foreach (var mount in LocateSupports(route.Waypoints, route.RailingSide))
+        {
+            Vector3? eye = ServiceGates.IsOpen(mount.Foot, mount.Clip) ? null :
+                BollardCap(mount.Foot, mount.Lateral) - Vector3.Up * 0.102f;
+            if (previous is Vector3 a && eye is Vector3 b && !ServiceGates.IsOpen(a, b))
+                yield return (a, b);
+            previous = eye;
+        }
+    }
+
+    private static IEnumerable<Support> LocateSupports(Vector3[] route, float side)
     {
         for (int i = 0; i < route.Length - 1; i++)
         {
@@ -55,7 +67,7 @@ public partial class Linework : RefCounted
         }
     }
 
-    public Vector3 BlendedTangent(Vector3[] route, int segment, float fraction)
+    private static Vector3 BlendedTangent(Vector3[] route, int segment, float fraction)
     {
         var forward = (route[segment + 1] - route[segment]).Normalized();
         if (fraction == 0 && segment > 0)
@@ -65,16 +77,17 @@ public partial class Linework : RefCounted
         return forward;
     }
 
-    public Vector3 Bollard(Vector3 @base, Vector3 normal)
+    private static Vector3 BollardCap(Vector3 foot, Vector3 normal) => foot + Vector3.Up * 0.95f - normal * 0.095f;
+
+    private void Bollard(Vector3 @base, Vector3 normal)
     {
         var foot = @base + Vector3.Up * 0.04f;
-        var cap = foot + Vector3.Up * 0.91f - normal * 0.095f;
+        var cap = BollardCap(@base, normal);
         Rail.Tube(@base - Vector3.Up * 0.19f, foot, 0.105f, Iron, 6);
         Rail.Tube(foot, cap, 0.041f, BollardTint);
         Guard.Tube(foot, cap, 0.045f, Iron, 6);
         Rail.Tube(cap - Vector3.Up * 0.16f, cap - Vector3.Up * 0.112f, 0.06f, Iron);
         Rail.Tube(cap - Vector3.Up * 0.044f, cap + Vector3.Up * 0.014f, 0.057f, BollardTint);
-        return cap - Vector3.Up * 0.102f;
     }
 
     public Vector3 CableMount(Vector3 @base, Vector3 normal, int index)
@@ -86,34 +99,14 @@ public partial class Linework : RefCounted
         return cap + Vector3.Up * 0.051f;
     }
 
-    public Vector3 SagPoint(Vector3 a, Vector3 b, float t, float sag)
+    internal static Vector3 SagPoint(Vector3 a, Vector3 b, float t, float sag)
     {
         return a.Lerp(b, t) - Vector3.Up * (4.0f * sag * t * (1.0f - t));
     }
 
-    public void ChainSpan(Vector3 a, Vector3 b)
+    internal static ArrayMesh MakeChainLink()
     {
-        const int guardSegments = 4;
-        for (int i = 0; i < guardSegments; i++)
-            Guard.Tube(SagPoint(a,b,(float)i/guardSegments,ChainSag), SagPoint(a,b,(float)(i+1)/guardSegments,ChainSag), 0.045f, Iron, 6);
-        var count = Mathf.Max(1, Mathf.RoundToInt(a.DistanceTo(b) / LinkPitch));
-        for (int i = 0; i < count; i++)
-        {
-            var p = SagPoint(a, b, (float)i / count, ChainSag);
-            var q = SagPoint(a, b, (float)(i + 1) / count, ChainSag);
-            var axis = (q - p).Normalized();
-            var width = axis.Cross(Vector3.Up).Normalized();
-            if (i % 2 == 0)
-            {
-                width = width.Cross(axis).Normalized();
-            }
-            Link(p.Lerp(q, 0.5f), axis, width, p.DistanceTo(q) * 0.69f);
-        }
-    }
-
-    public void Link(Vector3 mid, Vector3 axis, Vector3 across, float length)
-    {
-        var normal = axis.Cross(across);
+        using var link = new MeshBuilder();
         const int segments = 10;
         const int sections = 4;
         for (int i = 0; i < segments; i++)
@@ -124,16 +117,18 @@ public partial class Linework : RefCounted
             {
                 var p0 = Mathf.Tau * j / sections;
                 var p1 = Mathf.Tau * (j + 1) / sections;
-                Rail.Quad(LinkPoint(mid, axis, across, normal, length, t0, p0), LinkPoint(mid, axis, across, normal, length, t1, p0), LinkPoint(mid, axis, across, normal, length, t1, p1), LinkPoint(mid, axis, across, normal, length, t0, p1), Iron);
+                link.Quad(LinkPoint(t0, p0), LinkPoint(t1, p0), LinkPoint(t1, p1), LinkPoint(t0, p1), Iron);
             }
         }
+        return link.Commit();
     }
 
-    public Vector3 LinkPoint(Vector3 c, Vector3 axis, Vector3 width, Vector3 normal, float length, float t, float angle)
+    private static Vector3 LinkPoint(float t, float angle)
     {
-        var oval = axis * length * Mathf.Cos(t) + width * 0.046f * Mathf.Sin(t);
-        var radial = (axis * 0.046f * Mathf.Cos(t) + width * length * Mathf.Sin(t)).Normalized();
-        return c + oval + (radial * Mathf.Cos(angle) + normal * Mathf.Sin(angle)) * 0.014f;
+        const float halfLength = LinkPitch * 0.69f, halfWidth = 0.046f, wireRadius = 0.014f;
+        var oval = new Vector3(halfWidth * Mathf.Sin(t), 0, halfLength * Mathf.Cos(t));
+        var radial = new Vector3(halfLength * Mathf.Sin(t), 0, halfWidth * Mathf.Cos(t)).Normalized();
+        return oval + wireRadius * (radial * Mathf.Cos(angle) + Vector3.Up * Mathf.Sin(angle));
     }
 
     public void CableSpan(Vector3 a, Vector3 b, Vector3 fromSide, Vector3 toSide, int count)

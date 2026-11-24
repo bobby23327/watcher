@@ -1,0 +1,48 @@
+[gd_scene format=3]
+
+[ext_resource type="PackedScene" path="res://world/lighthouse/models/PorchDoor.glb" id="leaf"]
+[ext_resource type="Script" path="res://game/storm_interaction/PorchPressureDoor.cs" id="script"]
+[ext_resource type="AudioStream" path="res://game/storm_interaction/hinge.wav" id="hinge"]
+[ext_resource type="AudioStream" path="res://game/storm_interaction/strike.wav" id="strike"]
+
+[sub_resource type="ConvexPolygonShape3D" id="arched_plate"]
+points = PackedVector3Array(-0.01,0.08,-0.065, 1.4,0.08,-0.065, 1.4,1.84,-0.065, 1.29,2.12,-0.065, 1.12,2.28,-0.065, 0.78,2.38,-0.065, 0.57,2.38,-0.065, 0.27,2.27,-0.065, 0.07,2.07,-0.065, -0.01,1.9,-0.065, -0.01,0.08,0.065, 1.4,0.08,0.065, 1.4,1.84,0.065, 1.29,2.12,0.065, 1.12,2.28,0.065, 0.78,2.38,0.065, 0.57,2.38,0.065, 0.27,2.27,0.065, 0.07,2.07,0.065, -0.01,1.9,0.065)
+
+[sub_resource type="BoxShape3D" id="wheel_contact"]
+size = Vector3(0.52,0.52,0.18)
+
+[node name="PorchDoor" type="AnimatableBody3D"]
+sync_to_physics = false
+script = ExtResource("script")
+
+[node name="Plate" parent="." instance=ExtResource("leaf")]
+
+[node name="Leaf" parent="." type="CollisionShape3D"]
+shape = SubResource("arched_plate")
+
+[node name="Wheel" parent="." type="CollisionShape3D"]
+position = Vector3(0.92,1.11,0.16)
+shape = SubResource("wheel_contact")
+
+[node name="Hinge" parent="." type="AudioStreamPlayer3D"]
+position = Vector3(0,1.25,0)
+stream = ExtResource("hinge")
+volume_db = -11.0
+unit_size = 1.8
+max_distance = 12.0
+
+[node name="Strike" parent="." type="AudioStreamPlayer3D"]
+position = Vector3(1.29,1.15,0)
+stream = ExtResource("strike")
+unit_size = 2.2
+max_distance = 25.0
+
+[node name="PushHint" parent="." type="Label3D"]
+position = Vector3(0.89,1.55,0)
+visible = false
+billboard = 1
+no_depth_test = true
+pixel_size = 0.0016
+font_size = 42
+outline_size = 9
+text = "按住 E 或手柄西侧键推门"

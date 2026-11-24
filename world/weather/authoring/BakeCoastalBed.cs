@@ -1,11 +1,16 @@
 using Godot;
 using System;
+using System.Collections.Generic;
 
 public partial class BakeCoastalBed : ResourceBake
 {
     private const string IslandScene = "res://world/island/island.tscn";
     private const float OffshoreBlendM = 14.0f;
     private const float MinimumArea = 0.000001f;
+    private const int OffshoreShoulderPower = 5;
+    private const float ShoreBlendM = 10f;
+    private const float ShoreSmoothingSigmaM = 5f;
+    private const int KernelHalfWidth = 15;
     private readonly float[] _depths = new float[CoastalBathymetry.Side * CoastalBathymetry.Side];
     private readonly bool[] _rock = new bool[CoastalBathymetry.Side * CoastalBathymetry.Side];
 
@@ -84,7 +89,8 @@ public partial class BakeCoastalBed : ResourceBake
 
     private Image MakeImage()
     {
-        var image = Image.CreateEmpty(CoastalBathymetry.Side, CoastalBathymetry.Side, false, Image.Format.Rgh);
+        var riseWeights = BakeRiseWeights();
+        var image = Image.CreateEmpty(CoastalBathymetry.Side, CoastalBathymetry.Side, false, Image.Format.Rgbah);
         for (int z = 0; z < CoastalBathymetry.Side; z++)
         for (int x = 0; x < CoastalBathymetry.Side; x++)
         {
@@ -95,9 +101,80 @@ public partial class BakeCoastalBed : ResourceBake
             float edge = CoastalBathymetry.HalfExtentM - CoastalBathymetry.CellM * 0.5f - Mathf.Max(point.X, point.Y);
             float surveyed = Mathf.SmoothStep(0, OffshoreBlendM, edge);
             float normalized = Mathf.Clamp(Mathf.InverseLerp(CoastalBathymetry.MinDepthM, CoastalBathymetry.OffshoreDepthM, _depths[index]), 0, 1);
-            image.SetPixel(x, z, new Color(Mathf.Lerp(1, normalized, surveyed), _rock[index] ? surveyed : 0, 0));
+            // Waves use a clamped depth. Dry-land reflections need the full elevation of the same surface.
+            image.SetPixel(x, z, new Color(Mathf.Lerp(1, normalized, surveyed), _rock[index] ? surveyed : 0, riseWeights[index], -_depths[index]));
         }
         return image;
+    }
+
+    private List<Vector2> ShorelineCrossings()
+    {
+        var crossings = new List<Vector2>();
+        for (int z = 0; z < CoastalBathymetry.Side; z++)
+        for (int x = 0; x < CoastalBathymetry.Side; x++)
+        {
+            int index = z * CoastalBathymetry.Side + x;
+            var point = World(x, z);
+            if (x + 1 < CoastalBathymetry.Side) AddCrossing(crossings, point, Vector2.Right, _depths[index], _depths[index + 1]);
+            if (z + 1 < CoastalBathymetry.Side) AddCrossing(crossings, point, Vector2.Down, _depths[index], _depths[index + CoastalBathymetry.Side]);
+        }
+        if (crossings.Count == 0) throw new InvalidOperationException("The coastal survey contains no shoreline.");
+        return crossings;
+    }
+
+    private static void AddCrossing(List<Vector2> crossings, Vector2 point, Vector2 axis, float from, float to)
+    {
+        if ((from > 0) == (to > 0)) return;
+        crossings.Add(point + axis * (CoastalBathymetry.CellM * from / (from - to)));
+    }
+
+    private float[] BakeRiseWeights()
+    {
+        var crossings = ShorelineCrossings();
+        var distance = new float[_depths.Length];
+        for (int i = 0; i < distance.Length; i++)
+        {
+            var point = World(i % CoastalBathymetry.Side, i / CoastalBathymetry.Side);
+            float nearestSquared = float.PositiveInfinity;
+            foreach (var crossing in crossings)
+                nearestSquared = Mathf.Min(nearestSquared, point.DistanceSquaredTo(crossing));
+            distance[i] = Mathf.Sqrt(nearestSquared) * Mathf.Sign(_depths[i]);
+        }
+        // Round the ridge where two headlands are equally close, keeping the measured waterline pinned.
+        var rounded = BlurDistance(BlurDistance(distance, true), false);
+        for (int i = 0; i < distance.Length; i++)
+        {
+            float d = Mathf.Lerp(distance[i], rounded[i], Mathf.SmoothStep(0, ShoreBlendM, distance[i]));
+            float t = Mathf.Clamp(d / CoastalBathymetry.OffshoreRiseReachM, 0, 1);
+            rounded[i] = 1f - Mathf.Pow(1f - t * t, OffshoreShoulderPower);
+        }
+        return rounded;
+    }
+
+    private static float[] BlurDistance(float[] source, bool horizontal)
+    {
+        const int side = CoastalBathymetry.Side;
+        var kernel = new float[2 * KernelHalfWidth + 1];
+        float sum = 0;
+        for (int k = -KernelHalfWidth; k <= KernelHalfWidth; k++)
+        {
+            float offset = k * CoastalBathymetry.CellM / ShoreSmoothingSigmaM;
+            kernel[k + KernelHalfWidth] = Mathf.Exp(-0.5f * offset * offset);
+            sum += kernel[k + KernelHalfWidth];
+        }
+        var result = new float[source.Length];
+        for (int z = 0; z < side; z++)
+        for (int x = 0; x < side; x++)
+        {
+            float total = 0;
+            for (int k = -KernelHalfWidth; k <= KernelHalfWidth; k++)
+            {
+                int sample = horizontal ? z * side + Mathf.Clamp(x + k, 0, side - 1) : Mathf.Clamp(z + k, 0, side - 1) * side + x;
+                total += source[sample] * kernel[k + KernelHalfWidth];
+            }
+            result[z * side + x] = total / sum;
+        }
+        return result;
     }
 
     private static Vector2 Grid(Vector2 point) => point / CoastalBathymetry.CellM + Vector2.One * ((CoastalBathymetry.Side - 1) * 0.5f);

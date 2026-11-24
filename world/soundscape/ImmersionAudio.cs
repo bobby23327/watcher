@@ -9,6 +9,10 @@ public partial class ImmersionAudio : Node, IEnvironmentPlayback
     private const float WaterBedDb = -12.0f;
     private const float Silence = 0.001f;
     internal StringName ExteriorBus { get; private set; }
+    internal StringName AmbienceBus { get; private set; }
+    internal StringName ThunderBus { get; private set; }
+    internal StringName WindBus { get; private set; }
+    internal AudioEffectPanner WindPanner { get; } = new();
     internal float WaterMix { get; private set; }
     internal bool ListenerUnderwater => _listener.IsSubmerged;
     private readonly AudioEffectLowPassFilter _filter = new();
@@ -26,13 +30,28 @@ public partial class ImmersionAudio : Node, IEnvironmentPlayback
     public override void _EnterTree()
     {
         // Each station owns its exterior mix, including stations in independent viewports.
-        ExteriorBus = $"Coast-{GetInstanceId()}";
+        ExteriorBus = AddBus("Coast", "Master", _filter, bypass: true);
+        // Godot mixes right to left. The thunder detector must receive this block before the ambience compressor.
+        var duck = new AudioEffectCompressor { Threshold = -22, Ratio = 3f, Mix = 0.30f, AttackUs = 1800, ReleaseMs = 320 };
+        AmbienceBus = AddBus("Ambience", ExteriorBus, duck, bypass: false);
+        var peal = new AudioEffectCompressor { Threshold = -20f, Ratio = 3f, Gain = 15f, AttackUs = 800, ReleaseMs = 95 };
+        ThunderBus = AddBus("Thunder", ExteriorBus, peal, bypass: false);
+        AudioServer.AddBusEffect(AudioServer.GetBusIndex(ThunderBus), new AudioEffectHardLimiter { CeilingDb = -3f });
+        duck.Sidechain = ThunderBus;
+        WindBus = AddBus("Wind", AmbienceBus, WindPanner, bypass: false);
+        WaterMix = 0;
+    }
+
+    private StringName AddBus(string label, StringName send, AudioEffect effect, bool bypass)
+    {
+        StringName name = $"{label}-{GetInstanceId()}";
         AudioServer.AddBus();
         int slot = AudioServer.BusCount - 1;
-        AudioServer.SetBusName(slot, ExteriorBus);
-        AudioServer.AddBusEffect(slot, _filter);
-        AudioServer.SetBusBypassEffects(slot, true);
-        WaterMix = 0;
+        AudioServer.SetBusName(slot, name);
+        AudioServer.SetBusSend(slot, send);
+        AudioServer.AddBusEffect(slot, effect);
+        AudioServer.SetBusBypassEffects(slot, bypass);
+        return name;
     }
 
     public override void _Ready()
@@ -82,5 +101,9 @@ public partial class ImmersionAudio : Node, IEnvironmentPlayback
         voice.Play();
     }
 
-    public override void _ExitTree() => AudioServer.RemoveBus(AudioServer.GetBusIndex(ExteriorBus));
+    public override void _ExitTree()
+    {
+        foreach (var bus in new[] { WindBus, AmbienceBus, ThunderBus, ExteriorBus })
+            AudioServer.RemoveBus(AudioServer.GetBusIndex(bus));
+    }
 }

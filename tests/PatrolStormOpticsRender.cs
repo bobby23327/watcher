@@ -1,0 +1,548 @@
+using Godot;
+using System;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Threading.Tasks;
+
+public partial class PatrolStormOpticsRender : AsyncSceneTest
+{
+    private const int ParticleSlots = 1536, TrailSlots = 4096;
+    private const float Step = 1f / 30f;
+    private PatrolStormOptics _lens;
+    private ShaderMaterial _drops, _trails, _scatter, _sheet;
+    private readonly Vector2 _wind = new(17, 0);
+    private static readonly Rect2 Whole = new(0, 0, 1, 1);
+    private const string BeginMarker = "rain_compute_begin_";
+    private const string EndMarker = "rain_compute_end";
+    private int _profileSample = -1;
+    private readonly ConcurrentDictionary<int, (double Gpu, double Cpu)> _cost = new();
+
+    protected override async Task RunTest()
+    {
+        if (RenderingServer.GetRenderingDevice() == null)
+            throw new InvalidOperationException("Storm optics requires Forward+ graphics.");
+        var plate = new TextureRect { Texture = Chart(), ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize };
+        Root.AddChild(plate);
+        plate.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
+        bool profile = Array.IndexOf(OS.GetCmdlineUserArgs(), "--profile") >= 0;
+        if (profile) RenderingServer.FramePreDraw += MarkComputeStart;
+        _lens = GD.Load<PackedScene>("res://game/storm_optics/storm_optics.tscn").Instantiate<PatrolStormOptics>();
+        Root.AddChild(_lens);
+        _drops = Material("Drops");
+        _trails = Material("Runoff");
+        _scatter = Material("LightScatter");
+        _sheet = Material("ThinFilm");
+        if (profile)
+            await ProfileDownpour();
+        else
+            await VerifyOptics();
+        Quit();
+    }
+
+    private ShaderMaterial Material(string node) => (ShaderMaterial)_lens.GetNode<CanvasItem>(node).Material;
+
+    private async Task VerifyOptics()
+    {
+        foreach (var size in new[] { new Vector2I(640, 360), new Vector2I(896, 560) })
+        {
+            Root.Size = size;
+            _lens.Reset();
+            using var dry = await Frame();
+            await CheckRain(dry);
+            await CheckMerging();
+            await CheckDownstreamPulse(dry);
+            await CheckContact(dry);
+            await CheckLightScatter();
+            await CheckFilmPool(dry);
+        }
+        GD.Print("GPU rain deposition, collection, runoff, flow refraction, scattering and drying passed.");
+    }
+
+    private static Texture2Drd State(ShaderMaterial material, string name) =>
+        material.GetShaderParameter(name).AsGodotObject() as Texture2Drd
+        ?? throw new InvalidOperationException($"Missing GPU rain state texture {name}.");
+
+    private static Image Read(ShaderMaterial material, string name, Vector2I size, Image.Format format)
+    {
+        var image = State(material, name).GetImage();
+        if (image == null || image.GetSize() != size || image.GetFormat() != format)
+            throw new InvalidOperationException($"Cannot read {name} as {size} {format}.");
+        return image;
+    }
+
+    private Image Particles() => Read(_drops, "glass_particles", new Vector2I(ParticleSlots, 4), Image.Format.Rgbaf);
+    private Image Trails() => Read(_trails, "glass_trails", new Vector2I(TrailSlots, 3), Image.Format.Rgbaf);
+    private Image Film() => Read(_sheet, "lens_flow", new Vector2I(48, 28), Image.Format.Rgbah);
+
+    private async Task ProfileDownpour()
+    {
+        // The two callbacks surround the solver's FramePreDraw subscription in signal order.
+        RenderingServer.FramePreDraw += MarkComputeEnd;
+        Root.Size = new Vector2I(1280, 720);
+        var viewport = Root.GetViewportRid();
+        RenderingServer.ViewportSetMeasureRenderTime(viewport, true);
+        for (int i = 0; i < 480; i++)
+        {
+            _lens.Advance(1f / 60f, 0.65f, _wind);
+            await DrawFrame();
+        }
+        var cpu = new double[240];
+        var gpu = new double[cpu.Length];
+        for (int i = -60; i < cpu.Length; i++)
+        {
+            _profileSample = i;
+            long start = Stopwatch.GetTimestamp();
+            _lens.Advance(1f / 60f, 0.65f, _wind);
+            double ms = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+            await DrawFrame();
+            if (i < 0) continue;
+            cpu[i] = ms;
+            gpu[i] = RenderingServer.ViewportGetMeasuredRenderTimeGpu(viewport);
+        }
+        _profileSample = -1;
+        int latency = (int)RenderingServer.GetRenderingDevice().GetFrameDelay();
+        for (int i = 0; i < latency + 3; i++) await DrawFrame();
+        RenderingServer.FramePreDraw -= MarkComputeStart;
+        RenderingServer.FramePreDraw -= MarkComputeEnd;
+        ReportProfile(cpu, gpu);
+    }
+
+    private void ReportProfile(double[] cpu, double[] gpu)
+    {
+        using var particles = Particles();
+        using var trails = Trails();
+        var solveGpu = new double[cpu.Length];
+        var submitCpu = new double[cpu.Length];
+        for (int i = 0; i < cpu.Length; i++)
+        {
+            if (!_cost.TryGetValue(i, out var elapsed))
+                throw new InvalidOperationException($"Missing completed rain compute markers for sample {i}.");
+            solveGpu[i] = elapsed.Gpu;
+            submitCpu[i] = elapsed.Cpu;
+        }
+        Array.Sort(cpu);
+        Array.Sort(gpu);
+        Array.Sort(solveGpu);
+        Array.Sort(submitCpu);
+        if (cpu[228] <= 0 || gpu[228] <= 0 || solveGpu[228] <= 0 || submitCpu[228] <= 0)
+            throw new InvalidOperationException("The CPU and GPU profile must contain positive timings at the 95th percentile.");
+        float time = _trails.GetShaderParameter("glass_time").AsSingle();
+        GD.Print($"65 mm/h, {Root.Size}, {CountDrops(particles)} beads, {CountStrips(trails, time)} strips, " +
+            $"CPU Advance p50/p95 {cpu[120]:F3}/{cpu[228]:F3} ms, render-thread submit {submitCpu[120]:F3}/{submitCpu[228]:F3} ms, " +
+            $"rain compute GPU {solveGpu[120]:F3}/{solveGpu[228]:F3} ms, chart + lens viewport GPU {gpu[120]:F3}/{gpu[228]:F3} ms.");
+    }
+
+    private void MarkComputeStart()
+    {
+        int sample = _profileSample;
+        if (sample >= 0) RenderingServer.CallOnRenderThread(Callable.From(() =>
+            RenderingServer.GetRenderingDevice().CaptureTimestamp(BeginMarker + sample)));
+    }
+
+    private void MarkComputeEnd()
+    {
+        int sample = _profileSample;
+        RenderingServer.CallOnRenderThread(Callable.From(() =>
+        {
+            var rd = RenderingServer.GetRenderingDevice();
+            if (sample >= 0) rd.CaptureTimestamp(EndMarker);
+            CollectTimestamps(rd);
+        }));
+    }
+
+    private void CollectTimestamps(RenderingDevice rd)
+    {
+        int frame = -1;
+        ulong gpu = 0, cpu = 0;
+        uint count = rd.GetCapturedTimestampsCount();
+        for (uint i = 0; i < count; i++)
+        {
+            string name = rd.GetCapturedTimestampName(i);
+            if (name.StartsWith(BeginMarker, StringComparison.Ordinal))
+            {
+                frame = int.Parse(name.AsSpan(BeginMarker.Length));
+                cpu = rd.GetCapturedTimestampCpuTime(i);
+                gpu = rd.GetCapturedTimestampGpuTime(i);
+            }
+            if (name == EndMarker && frame >= 0)
+            {
+                // RD driver GPU timestamps use nanoseconds, host capture uses microseconds.
+                _cost[frame] = ((rd.GetCapturedTimestampGpuTime(i) - gpu) / 1e6,
+                    (rd.GetCapturedTimestampCpuTime(i) - cpu) / 1e3);
+                return;
+            }
+        }
+    }
+
+    private async Task DrawFrame() => await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+
+    private static ImageTexture Chart()
+    {
+        using var image = Image.CreateEmpty(320, 180, false, Image.Format.Rgb8);
+        for (int y = 0; y < image.GetHeight(); y++)
+        for (int x = 0; x < image.GetWidth(); x++)
+        {
+            bool tile = ((x / 2 + y / 2) % 2) != 0;
+            image.SetPixel(x, y, tile ? new Color(0.84f, 0.69f, 0.60f) : new Color(0.12f, 0.21f, 0.25f));
+        }
+        return ImageTexture.CreateFromImage(image);
+    }
+
+    private async Task CheckRain(Image dry)
+    {
+        _lens.Advance(3, 0.03f, _wind);
+        using var drizzle = await Frame();
+        using var lightDrops = Particles();
+        int few = CountDrops(lightDrops);
+        _lens.Reset();
+        // Several simulation calls can precede one draw, including a reset and a new storm.
+        for (int i = 0; i < 90; i++) _lens.Advance(Step, 0.40f, _wind);
+        using var storm = await Frame();
+        using var heavyDrops = Particles();
+        int many = CountDrops(heavyDrops);
+        CheckDistribution(heavyDrops, many);
+        var sparse = Change(dry, drizzle, Whole);
+        var dense = Change(dry, storm, Whole);
+        GD.Print($"Rain {dry.GetSize()} 3mm/h={few} drops {sparse.Coverage:P2}, 40mm/h={many} drops {dense.Coverage:P2}");
+        if (!(few > 0 && many > 2 * few && sparse.Coverage > 0 && dense.Coverage > 2 * sparse.Coverage && dense.Coverage < 0.25f))
+            throw new InvalidOperationException("Rain rates must yield discrete droplets and leave clear glass between impacts.");
+        using var trails = Trails();
+        CheckTrailGeometry(trails);
+        using var pool = Film();
+        if (WaterDepth(pool) <= 0 || LargestMomentum(pool) <= 0)
+            throw new InvalidOperationException("GPU rain must feed both depth and momentum into the optical film.");
+        await CheckShelter(dry, storm, heavyDrops);
+    }
+
+    private static int CountDrops(Image particles)
+    {
+        int count = 0;
+        for (int i = 0; i < particles.GetWidth(); i++)
+            if (particles.GetPixel(i, 1).A > 0.5f) count++;
+        return count;
+    }
+
+    private static int CountStrips(Image trails, float time = 0)
+    {
+        int count = 0;
+        for (int i = 0; i < trails.GetWidth(); i++)
+        {
+            var widths = trails.GetPixel(i, 1);
+            if (widths.R + widths.G > 0 && time - widths.B < 3.8f) count++;
+        }
+        return count;
+    }
+
+    private static void CheckDistribution(Image particles, int count)
+    {
+        int fine = 0, central = 0, sides = 0;
+        for (int i = 0; i < particles.GetWidth(); i++)
+        {
+            if (particles.GetPixel(i, 1).A < 0.5f) continue;
+            var p = particles.GetPixel(i, 0);
+            if (p.B < 0.0045f) fine++;
+            if (p.G < 0.30f || p.G >= 0.70f) continue;
+            if (p.R >= 0.34f && p.R < 0.66f) central++;
+            if (p.R < 0.16f || p.R >= 0.84f) sides++;
+        }
+        GD.Print($"Equal-area bead counts, centre {central}, sides {sides}.");
+        if (count < 240 || fine < count * 0.65f || central == 0 || central >= sides * 0.53f)
+            throw new InvalidOperationException("The central sightline should retain occasional beads and fewer arrivals than the sides.");
+    }
+
+    private static void CheckTrailGeometry(Image trails)
+    {
+        var ends = new Dictionary<(float, Vector2), float>();
+        var starts = new List<(float Seed, Vector2 From, float Slope)>();
+        for (int i = 0; i < trails.GetWidth(); i++)
+        {
+            var w = trails.GetPixel(i, 1);
+            if (w.R + w.G <= 0) continue;
+            var p = trails.GetPixel(i, 0);
+            var a = new Vector2(p.R, p.G);
+            var b = new Vector2(p.B, p.A);
+            if (b.Y <= a.Y || w.R < 0 || w.G < 0)
+                throw new InvalidOperationException("Wet segments must have a downward tangent and non-negative bank widths.");
+            float slope = (b.X - a.X) / (b.Y - a.Y);
+            ends[(w.A, b)] = slope;
+            starts.Add((w.A, a, slope));
+        }
+        foreach (var (seed, a, slope) in starts)
+            if (ends.TryGetValue((seed, a), out var previous) && Mathf.Abs(slope - previous) > 0.001f) return;
+        throw new InvalidOperationException($"Missing a continuous, bending runoff track in {starts.Count} live segments.");
+    }
+
+    private static float WaterDepth(Image film)
+    {
+        float depth = 0;
+        for (int y = 0; y < film.GetHeight(); y++)
+        for (int x = 0; x < film.GetWidth(); x++) depth += film.GetPixel(x, y).B;
+        return depth;
+    }
+
+    private static float LargestMomentum(Image film)
+    {
+        float peak = 0;
+        for (int y = 0; y < film.GetHeight(); y++)
+        for (int x = 0; x < film.GetWidth(); x++)
+        {
+            var state = film.GetPixel(x, y);
+            peak = Mathf.Max(peak, Mathf.Abs(state.R) + Mathf.Abs(state.G));
+        }
+        return peak;
+    }
+
+    private async Task CheckShelter(Image dry, Image storm, Image before)
+    {
+        _lens.Advance(0.35f, 0, _wind);
+        using var draining = await Frame();
+        using var after = Particles();
+        int still = 0;
+        for (int i = 0; i < before.GetWidth(); i++)
+        {
+            if (after.GetPixel(i, 1).A == 0) continue;
+            var old = before.GetPixel(i, 0);
+            var p = after.GetPixel(i, 0);
+            if (before.GetPixel(i, 1).A == 0 || p.A != old.A)
+                throw new InvalidOperationException("Shelter must stop new arrivals immediately.");
+            if (after.GetPixel(i, 1).A != 1 || before.GetPixel(i, 1).A != 1) continue;
+            if (p.R != old.R || p.G != old.G)
+                throw new InvalidOperationException("An attached bead moved before release.");
+            still++;
+        }
+        if (!_lens.Visible || still == 0 || Change(storm, draining, Whole).Coverage < 0.001f)
+            throw new InvalidOperationException("Sheltering should retain pinned beads while wet streaks advance.");
+        _lens.Advance(30, 0, _wind);
+        await CheckCleared(dry);
+        _lens.Advance(1, 0.65f, _wind);
+        _lens.Reset();
+        await CheckCleared(dry);
+    }
+
+    private async Task CheckCleared(Image dry)
+    {
+        using var clear = await Frame();
+        using var p = Particles();
+        using var t = Trails();
+        using var f = Film();
+        if (_lens.Visible || Change(dry, clear, Whole).Coverage != 0 || CountDrops(p) != 0 || CountStrips(t) != 0 || WaterDepth(f) != 0)
+            throw new InvalidOperationException("Dry or reset glass must clear all GPU history and reproduce the background.");
+    }
+
+    private static void Bead(Image p, int slot, Vector2 pos, float radius, float seed, float age, bool sliding)
+    {
+        p.SetPixel(slot, 0, new Color(pos.X, pos.Y, radius, seed));
+        p.SetPixel(slot, 1, new Color(age, 0, 1, sliding ? 2 : 1));
+        p.SetPixel(slot, 2, new Color(sliding ? 0.2f : 0, 0, 0, 0));
+        p.SetPixel(slot, 3, new Color(pos.X, pos.Y, 0, 0));
+    }
+
+    private async Task CheckMerging()
+    {
+        _lens.Advance(Step, 0.40f, _wind);
+        await DrawFrame();
+        using var input = Image.CreateEmpty(ParticleSlots, 4, false, Image.Format.Rgbaf);
+        Bead(input, 0, new Vector2(0.2f, 0.4f), 0.005f, 0.14f, 0.8f, false);
+        Bead(input, 1, new Vector2(0.202f, 0.4f), 0.005f, 0.29f, 0.5f, false);
+        Bead(input, 2, new Vector2(0.6f, 0.3f), 0.009f, 0.44f, 0.8f, true);
+        Bead(input, 3, new Vector2(0.6f, 0.310f), 0.004f, 0.56f, 0.5f, false);
+        await UploadState(_drops, "glass_particles", input);
+        _lens.Advance(Step, 0, _wind);
+        await DrawFrame();
+        using var result = Particles();
+        if (CountDrops(result) != 2 || result.GetPixel(0, 0).B < 0.0058f || result.GetPixel(2, 0).B <= 0.00905f ||
+            result.GetPixel(1, 1).A != 0 || result.GetPixel(3, 1).A != 0)
+            throw new InvalidOperationException("Both a pinned bead and a sliding front must collect the volume they touch.");
+        _lens.Reset();
+        await DrawFrame();
+    }
+
+    private static async Task UploadState(ShaderMaterial material, string name, Image input)
+    {
+        var texture = State(material, name).TextureRdRid;
+        var bytes = input.GetData();
+        var upload = new TaskCompletionSource<Error>(TaskCreationOptions.RunContinuationsAsynchronously);
+        RenderingServer.CallOnRenderThread(Callable.From(() =>
+            upload.SetResult(RenderingServer.GetRenderingDevice().TextureUpdate(texture, 0, bytes))));
+        if (await upload.Task != Error.Ok) throw new InvalidOperationException($"Could not seed {name} on the GPU.");
+    }
+
+    private async Task CheckDownstreamPulse(Image dry)
+    {
+        const int first = 1901, second = first + 1;
+        _lens.Advance(0, 0.03f, _wind);
+        _lens.Advance(1.7f, 0, _wind);
+        await DrawFrame();
+        using var path = Image.CreateEmpty(TrailSlots, 3, false, Image.Format.Rgbaf);
+        SetSegment(path, first, 0.32f, 0.44f, 0, 0, 1);
+        SetSegment(path, second, 0.44f, 0.56f, 1.6f, first + 1, 0);
+        await UploadState(_trails, "glass_trails", path);
+        _lens.Advance(Step, 0, _wind);
+        using var running = await Frame();
+        using var widths = Trails();
+        if (widths.GetPixel(first, 2).A >= 1 || widths.GetPixel(second, 2).A < 0.015f ||
+            widths.GetPixel(second, 1).R <= path.GetPixel(second, 1).R * 1.015f)
+            throw new InvalidOperationException("An upstream pulse must transfer water and widen the connected segment.");
+        _lens.Advance(2.4f, 0, _wind);
+        using var receded = await Frame();
+        var upper = new Rect2(0.49f, 0.34f, 0.02f, 0.08f);
+        var lower = new Rect2(0.49f, 0.46f, 0.02f, 0.08f);
+        if (Change(dry, running, upper).Coverage < 0.15f || Change(dry, receded, upper).Coverage != 0 ||
+            Change(dry, receded, lower).Coverage < 0.05f)
+            throw new InvalidOperationException("The older upstream film must dry while its downstream continuation still refracts.");
+        _lens.Reset();
+        await DrawFrame();
+    }
+
+    private static void SetSegment(Image trail, int slot, float from, float to, float born, int link, float pulse)
+    {
+        const float width = 0.009f;
+        trail.SetPixel(slot, 0, new Color(0.5f, from, 0.5f, to));
+        trail.SetPixel(slot, 1, new Color(width * (1 + pulse), width * (1 + pulse), born, 0.37f));
+        trail.SetPixel(slot, 2, new Color(link, width, width, pulse));
+    }
+
+    private async Task CheckContact(Image dry)
+    {
+        _lens.Show();
+        using var bead = Image.CreateEmpty(ParticleSlots, 4, false, Image.Format.Rgbaf);
+        Bead(bead, 0, Vector2.One * 0.5f, 0.0069f, 0.17f, 0.04f, false);
+        using var texture = ImageTexture.CreateFromImage(bead);
+        var original = _drops.GetShaderParameter("glass_particles");
+        _drops.SetShaderParameter("glass_particles", texture);
+        using var hit = await Frame();
+        Bead(bead, 0, Vector2.One * 0.5f, 0.0069f, 0.17f, 0.4f, false);
+        texture.Update(bead);
+        using var settled = await Frame();
+        var centre = new Rect2(0.4975f, 0.495f, 0.005f, 0.01f);
+        float softened = Change(hit, settled, centre).Mean;
+        float fresh = Contrast(hit, centre), held = Contrast(settled, centre);
+        GD.Print($"Lens contact change={softened:F5}, fresh contrast={fresh:F5}, held={held:F5}.");
+        if (softened <= 0.001f || fresh >= 0.96f * held || Change(dry, hit, new Rect2(0.02f, 0.1f, 0.42f, 0.82f)).Coverage != 0)
+            throw new InvalidOperationException("A fresh bead must change local refraction and keep adjacent dry glass clear.");
+        _drops.SetShaderParameter("glass_particles", original);
+        _lens.Reset();
+    }
+
+    private async Task CheckFilmPool(Image dry)
+    {
+        _lens.Show();
+        _lens.GetNode<ColorRect>("ThinFilm").Show();
+        var original = _sheet.GetShaderParameter("lens_flow");
+        var originalTime = _sheet.GetShaderParameter("film_time");
+        using var water = Image.CreateEmpty(48, 28, false, Image.Format.Rgbah);
+        FillFilmPatch(water, 0.19f);
+        using var texture = ImageTexture.CreateFromImage(water);
+        _sheet.SetShaderParameter("lens_flow", texture);
+        _sheet.SetShaderParameter("film_time", 0.0f);
+        using var right = await Frame();
+        var patch = new Rect2(0.04f, 0.35f, 0.08f, 0.09f);
+        float margin = Change(dry, right, patch).Coverage;
+        if (margin < 0.32f || Change(dry, right, new Rect2(0.30f, 0.20f, 0.40f, 0.60f)).Coverage != 0)
+            throw new InvalidOperationException($"A saturated patch must produce continuous local refraction ({margin:P2}).");
+        FillFilmPatch(water, -0.19f);
+        texture.Update(water);
+        await CheckFlowSampling(right, patch);
+        _sheet.SetShaderParameter("lens_flow", original);
+        _sheet.SetShaderParameter("film_time", originalTime);
+        _lens.Reset();
+    }
+
+    private static void FillFilmPatch(Image image, float speedX)
+    {
+        for (int y = 8; y < 15; y++)
+        for (int x = 1; x < 8; x++)
+            image.SetPixel(x, y, new Color(speedX, 0.28f, 1, 0));
+    }
+
+    private async Task CheckFlowSampling(Image right, Rect2 patch)
+    {
+        using var left = await Frame();
+        _sheet.SetShaderParameter("film_time", 0.45f);
+        using var moving = await Frame();
+        _sheet.SetShaderParameter("film_time", 1.9999f);
+        using var wrap = await Frame();
+        float turn = Change(right, left, patch).Mean;
+        float travel = Change(left, moving, patch).Mean;
+        float seam = Change(left, wrap, patch).Mean;
+        GD.Print($"Film refraction: reversed flow {turn:F4}, advancing {travel:F4}, cycle seam {seam:F5}.");
+        if (turn < 0.004f || travel < 0.004f || seam > travel * 0.08f)
+            throw new InvalidOperationException("The water detail must follow local flow continuously across its phase wrap.");
+    }
+
+    private async Task CheckLightScatter()
+    {
+        var wall = new ColorRect { Color = new Color(0.32f, 0.32f, 0.32f) };
+        Root.AddChild(wall);
+        wall.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
+        var size = Root.GetVisibleRect().Size;
+        var lamp = new ColorRect { Color = new Color(1, 0.93f, 0.79f), Size = Vector2.One * (0.037f * size.Y),
+            Position = size * new Vector2(0.515f, 0.45f) };
+        wall.AddChild(lamp);
+        using var dry = await Frame();
+        using var bead = Image.CreateEmpty(ParticleSlots, 4, false, Image.Format.Rgbaf);
+        Bead(bead, 0, Vector2.One * 0.5f, 0.011f, 0.93f, 0.30f, false);
+        using var texture = ImageTexture.CreateFromImage(bead);
+        var original = _scatter.GetShaderParameter("glass_particles");
+        _scatter.SetShaderParameter("glass_particles", texture);
+        _lens.Show();
+        using var lit = await Frame();
+        await CheckLightResponse(lamp, dry, lit);
+        _scatter.SetShaderParameter("glass_particles", original);
+        _lens.Reset();
+        wall.Free();
+    }
+
+    private async Task CheckLightResponse(ColorRect lamp, Image dry, Image lit)
+    {
+        var patch = new Rect2(0.455f, 0.48f, 0.11f, 0.11f);
+        var glow = Change(dry, lit, patch);
+        if (glow.Coverage < 0.08f || Change(dry, lit, new Rect2(0.10f, 0.20f, 0.22f, 0.60f)).Coverage != 0)
+            throw new InvalidOperationException($"A nearby lamp must spread light only through the wet footprint: {glow}.");
+        lamp.Position = new Vector2(0.15f, 0.20f) * Root.GetVisibleRect().Size;
+        using var away = await Frame();
+        _lens.Hide();
+        using var plate = await Frame();
+        if (Change(away, plate, Whole).Coverage != 0)
+            throw new InvalidOperationException("The damp lens must lose the halo when the lamp moves away.");
+        GD.Print($"Wet light near the lamp: {glow.Mean:F4} mean change; lamp outside footprint: clear.");
+    }
+
+    private async Task<Image> Frame()
+    {
+        for (int i = 0; i < 3; i++)
+            await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+        return Root.GetTexture().GetImage();
+    }
+
+    private static (float Mean, float Coverage) Change(Image a, Image b, Rect2 region)
+    {
+        float sum = 0;
+        int count = 0, changed = 0;
+        for (int y = (int)(a.GetHeight() * region.Position.Y); y < a.GetHeight() * region.End.Y; y++)
+        for (int x = (int)(a.GetWidth() * region.Position.X); x < a.GetWidth() * region.End.X; x++)
+        {
+            Color d = a.GetPixel(x, y) - b.GetPixel(x, y);
+            float difference = (Mathf.Abs(d.R) + Mathf.Abs(d.G) + Mathf.Abs(d.B)) / 3f;
+            sum += difference;
+            if (difference > 0.003f) changed++;
+            count++;
+        }
+        return (sum / count, (float)changed / count);
+    }
+
+    private static float Contrast(Image source, Rect2 region)
+    {
+        float sum = 0;
+        int count = 0;
+        for (int y = (int)(source.GetHeight() * region.Position.Y); y < source.GetHeight() * region.End.Y; y++)
+        for (int x = (int)(source.GetWidth() * region.Position.X); x < source.GetWidth() * region.End.X; x++)
+        {
+            float r = source.GetPixel(x, y).R;
+            sum += Mathf.Abs(r - source.GetPixel(x + 1, y).R) + Mathf.Abs(r - source.GetPixel(x, y + 1).R);
+            count++;
+        }
+        return sum / count;
+    }
+}

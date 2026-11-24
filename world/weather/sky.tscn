@@ -101,6 +101,7 @@ mouse_filter = 2
 material = SubResource("PouchFlow")
 
 [node name="Sun" type="DirectionalLight3D" parent="."]
+light_angular_distance = 0.53
 rotation = Vector3(-0.37,-1.98,0)
 light_color = Color(1.0,0.77,0.58,1)
 light_energy = 1.27
@@ -108,7 +109,7 @@ shadow_enabled = true
 directional_shadow_split_1 = 0.035
 directional_shadow_split_2 = 0.12
 directional_shadow_split_3 = 0.35
-directional_shadow_blend_splits = true
+directional_shadow_blend_splits = false
 directional_shadow_max_distance = 170.0
 
 [node name="Moon" type="DirectionalLight3D" parent="."]
@@ -116,10 +117,24 @@ light_color = Color(0.63,0.72,0.84,1)
 light_energy = 0.0
 shadow_enabled = true
 directional_shadow_split_1 = 0.06
-directional_shadow_blend_splits = true
+directional_shadow_blend_splits = false
 directional_shadow_max_distance = 100.0
 
 [node name="SheetLightning" type="DirectionalLight3D" parent="."]
-rotation = Vector3(-0.58,2.32,0.0)
-light_color = Color(0.72,0.86,1.0,1)
+visible = false
+light_color = Color(0.84,0.88,1.0,1)
 light_energy = 0.0
+light_specular = 0.30
+light_volumetric_fog_energy = 0.52
+shadow_enabled = true
+directional_shadow_max_distance = 135.0
+sky_mode = 1
+
+[node name="ChannelLight" type="OmniLight3D" parent="."]
+visible = false
+light_color = Color(0.90,0.95,1.0,1)
+light_energy = 0.0
+light_volumetric_fog_energy = 0.24
+omni_range = 1450.0
+omni_attenuation = 1.80
+shadow_enabled = true

@@ -18,7 +18,7 @@
 ## 玩法接口
 
 - 根节点 `CoastalRopeBridge` 加入 `suspension_bridge` 组，设备标识为 `coastal_rope_bridge`。两个 `Marker3D` 子节点 `MainLanding`、`OuterLanding` 标出固定落点。
-- `set_weather(mode: int) -> Error` 接受 0 蓝调黄昏、1 暴雨、2 异常静海，非法枚举值返回 `ERR_INVALID_PARAMETER`。改变天气后，横摆、升沉和扭转幅度连续过渡。
+- 站点通过 `IWindReceiver.SetWind` 传入风速和世界风向，横风驱动桥体和绳索，反向风会改变侧移方向。单独实例化时仍可调用 `SetWeather` 选择三个基础预设的默认风，无效枚举返回 `Error.InvalidParameter`。
 - `sample_deck_position(progress: float) -> Vector3` 接受 0 至 1 的归一化跨度，返回世界坐标。0 为主岛锚点，1 为副岛锚点。该位置包含动态风摆和局部负载，可用于相机、声音和任务触发。
 - 实际步行的 `CharacterBody3D` 加入 `rope_bridge_rider`，原点应为脚底，离开步行模式时移出该组。角色落脚处会局部下沉，离桥后卸载；只读 `rider_load` 范围为 0 至 1。桥节采用可动碰撞体，站立角色随桥移动。
 - 若移动场景实例，两个锚点均随实例变换。两侧接岸岩台须由相邻地形模块对齐。为保持各桥节几何和物理尺度一致，可通过跨度、宽度和垂度调节尺寸。

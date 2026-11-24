@@ -1,0 +1,58 @@
+[gd_resource type="Resource" script_class="WeatherProcess" format=3]
+
+[ext_resource type="Script" path="res://world/weather/processes/WeatherProcess.cs" id="process"]
+[ext_resource type="Script" path="res://world/weather/processes/WeatherStage.cs" id="stage"]
+[ext_resource type="Script" path="res://world/weather/WeatherProfile.cs" id="profile"]
+
+[sub_resource type="Resource" id="wind"]
+script = ExtResource("profile")
+WindSpeed = 14
+
+[sub_resource type="Resource" id="Stage1"]
+script = ExtResource("stage")
+DisplayName = "上风海面生成"
+DurationSeconds = 260.0
+Air = SubResource("wind")
+Cell = 1
+
+[sub_resource type="Resource" id="Stage2"]
+script = ExtResource("stage")
+DisplayName = "砧云接近"
+DurationSeconds = 240.0
+Air = SubResource("wind")
+Cell = 1
+Mammatus = 2
+MammatusStrength = 0.8
+MammatusRadiusKm = 14.0
+
+[sub_resource type="Resource" id="Stage3"]
+script = ExtResource("stage")
+DisplayName = "雨核过岛"
+DurationSeconds = 380.0
+Sea = 1
+Air = SubResource("wind")
+Cell = 1
+Mammatus = 2
+MammatusStrength = 1
+MammatusRadiusKm = 14.0
+
+[sub_resource type="Resource" id="Stage4"]
+script = ExtResource("stage")
+DisplayName = "云团远离"
+DurationSeconds = 360.0
+Air = SubResource("wind")
+Cell = 1
+Mammatus = 2
+MammatusStrength = 0.35
+MammatusRadiusKm = 11.0
+
+[sub_resource type="Resource" id="Stage5"]
+script = ExtResource("stage")
+DisplayName = "海风恢复"
+DurationSeconds = 90.0
+
+[resource]
+script = ExtResource("process")
+DisplayName = "风暴登陆"
+Stages = Array[ExtResource("stage")]([SubResource("Stage1"), SubResource("Stage2"), SubResource("Stage3"), SubResource("Stage4"), SubResource("Stage5")])
+SpawnDistanceKm = 18

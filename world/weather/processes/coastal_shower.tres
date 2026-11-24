@@ -1,0 +1,42 @@
+[gd_resource type="Resource" script_class="WeatherProcess" format=3]
+
+[ext_resource type="Script" path="res://world/weather/processes/WeatherProcess.cs" id="process"]
+[ext_resource type="Script" path="res://world/weather/processes/WeatherStage.cs" id="stage"]
+[ext_resource type="Script" path="res://world/weather/WeatherProfile.cs" id="profile"]
+
+[sub_resource type="Resource" id="wind"]
+script = ExtResource("profile")
+WindSpeed = 9
+
+[sub_resource type="Resource" id="Stage1"]
+script = ExtResource("stage")
+DisplayName = "近海生成"
+DurationSeconds = 120.0
+Air = SubResource("wind")
+Cell = 2
+
+[sub_resource type="Resource" id="Stage2"]
+script = ExtResource("stage")
+DisplayName = "阵雨过岸"
+DurationSeconds = 300.0
+Air = SubResource("wind")
+Cell = 2
+
+[sub_resource type="Resource" id="Stage3"]
+script = ExtResource("stage")
+DisplayName = "雨带移出"
+DurationSeconds = 140.0
+Air = SubResource("wind")
+Cell = 2
+
+[sub_resource type="Resource" id="Stage4"]
+script = ExtResource("stage")
+DisplayName = "海风恢复"
+DurationSeconds = 55.0
+
+[resource]
+script = ExtResource("process")
+DisplayName = "沿岸雷阵雨"
+Stages = Array[ExtResource("stage")]([SubResource("Stage1"), SubResource("Stage2"), SubResource("Stage3"), SubResource("Stage4")])
+SpawnDistanceKm = 4.5
+CrossTrackKm = 0.35

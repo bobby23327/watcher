@@ -3,7 +3,11 @@
 [ext_resource type="Script" path="res://world/island/woodland/Woodland.cs" id="woodland"]
 [ext_resource type="Shader" path="res://world/island/woodland/turf.gdshader" id="turf"]
 [ext_resource type="Shader" path="res://world/island/woodland/foliage.gdshader" id="foliage"]
+[ext_resource type="Texture2D" path="res://world/island/woodland/species/turf_detail.png" id="turf_detail"]
+[ext_resource type="Texture2D" path="res://world/island/woodland/species/turf_slope.png" id="turf_slope"]
+[ext_resource type="Texture2D" path="res://world/island/woodland/species/blade_detail.png" id="blade_detail"]
 [ext_resource type="ArrayMesh" path="res://world/island/woodland/species/shore_pine.res" id="shore"]
+[ext_resource type="ArrayMesh" path="res://world/island/woodland/species/hollow_pine.res" id="hollow"]
 [ext_resource type="ArrayMesh" path="res://world/island/woodland/species/forked_pine.res" id="forked"]
 [ext_resource type="ArrayMesh" path="res://world/island/woodland/species/salt_pine.res" id="salt"]
 
@@ -13,10 +17,14 @@
 [ext_resource type="ConcavePolygonShape3D" path="res://world/island/woodland/species/salt_pine_trunk.res" id="salt_trunk"]
 
 [sub_resource type="ShaderMaterial" id="Turf"]
+resource_local_to_scene = true
 shader = ExtResource("turf")
+shader_parameter/turf_detail = ExtResource("turf_detail")
+shader_parameter/turf_slope = ExtResource("turf_slope")
 
 [sub_resource type="ShaderMaterial" id="Botanical"]
 shader = ExtResource("foliage")
+shader_parameter/blade_detail = ExtResource("blade_detail")
 
 [sub_resource type="ShaderMaterial" id="PineBarkAndNeedles"]
 shader = ExtResource("pine_shader")
@@ -41,6 +49,18 @@ extra_cull_margin = 0.45
 material_override = SubResource("Botanical")
 extra_cull_margin = 0.45
 
+[node name="SweptFescue" type="MultiMeshInstance3D" parent="Grasses"]
+material_override = SubResource("Botanical")
+extra_cull_margin = 0.45
+
+[node name="OpenFescue" type="MultiMeshInstance3D" parent="Grasses"]
+material_override = SubResource("Botanical")
+extra_cull_margin = 0.45
+
+[node name="BankStraw" type="MultiMeshInstance3D" parent="Grasses"]
+material_override = SubResource("Botanical")
+extra_cull_margin = 0.45
+
 [node name="ExposedRoots" type="MeshInstance3D" parent="."]
 material_override = SubResource("PineBarkAndNeedles")
 
@@ -54,7 +74,7 @@ position = Vector3(-12.7, 0, 13.65)
 [node name="Crown" type="MeshInstance3D" parent="PineSites/HollowPine/Pine"]
 rotation = Vector3(0, 0.1, 0)
 scale = Vector3(1, 1, 1)
-mesh = ExtResource("shore")
+mesh = ExtResource("hollow")
 material_override = SubResource("PineBarkAndNeedles")
 extra_cull_margin = 0.28
 

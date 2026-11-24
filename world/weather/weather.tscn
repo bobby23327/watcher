@@ -13,6 +13,14 @@
 [ext_resource type="PackedScene" path="res://world/weather/wind/wind_effects.tscn" id="wind"]
 [ext_resource type="Script" path="res://world/weather/WeatherProfile.cs" id="profile"]
 
+[ext_resource type="Script" path="res://world/weather/processes/WeatherProcess.cs" id="process_type"]
+[ext_resource type="Resource" path="res://world/weather/processes/sea_breeze.tres" id="sea_breeze"]
+[ext_resource type="Resource" path="res://world/weather/processes/storm_landfall.tres" id="storm_landfall"]
+[ext_resource type="Resource" path="res://world/weather/processes/storm_offshore.tres" id="storm_offshore"]
+[ext_resource type="Resource" path="res://world/weather/processes/global_mammatus.tres" id="global_mammatus"]
+[ext_resource type="Resource" path="res://world/weather/processes/coastal_shower.tres" id="coastal_shower"]
+[ext_resource type="Resource" path="res://world/weather/processes/dead_calm.tres" id="dead_calm"]
+
 [sub_resource type="Resource" id="FairProfile"]
 script = ExtResource("profile")
 
@@ -27,6 +35,7 @@ WindSpeed = 0.0
 
 [node name="Weather" type="Node3D"]
 script = ExtResource("1")
+Processes = Array[ExtResource("process_type")]([ExtResource("sea_breeze"), ExtResource("storm_landfall"), ExtResource("storm_offshore"), ExtResource("global_mammatus"), ExtResource("coastal_shower"), ExtResource("dead_calm")])
 FairWeather = SubResource("FairProfile")
 StormWeather = SubResource("StormProfile")
 CalmWeather = SubResource("CalmProfile")
@@ -42,7 +51,7 @@ script = ExtResource("8_clock")
 
 [node name="Horizon" parent="." instance=ExtResource("4")]
 
-[node name="Gulls" type="MultiMeshInstance3D" parent="."]
+[node name="Gulls" type="Node3D" parent="."]
 script = ExtResource("5")
 
 [node name="Rain" parent="." instance=ExtResource("6")]

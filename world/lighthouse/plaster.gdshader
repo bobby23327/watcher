@@ -1,5 +1,7 @@
 shader_type spatial;
 #include "res://world/weather/rain_surfaces/rain_surface.gdshaderinc"
+#define LAND_CLEARCOAT
+#include "res://world/weather/solar_land_light.gdshaderinc"
 #include "res://world/materials/impasto.gdshaderinc"
 
 uniform vec4 limewash : source_color = vec4(0.74, 0.73, 0.66, 1.0);
@@ -77,6 +79,11 @@ void fragment() {
     NORMAL = bristle_normal(layered,VIEW_MATRIX,paint,0.84);
     BACKLIGHT = vec3(0.034,0.016,0.007)*paint.ridge*(1.0-peel);
     float exterior = smoothstep(3.36, 3.54, length(wall_position.xz));
+    // Diffuse view factor below the gallery's approximately one-metre overhang.
+    const float GALLERY_UNDERSIDE = 11.86, OVERHANG_METRES = 1.0;
+    float gap = max(GALLERY_UNDERSIDE - wall_position.y, 0.0);
+    float covered = 0.5 * (1.0 - gap * inversesqrt(gap * gap + OVERHANG_METRES * OVERHANG_METRES));
+    AO = 1.0 - exterior * covered;
     float moisture = surface_moisture(rain_face) * exterior;
     rain_finish(moisture, clamp(streak * 1.8, 0.0, 1.0), 0.39, ALBEDO, ROUGHNESS);
     float channels = grain(vec2(uv.x * 7.3 + erosion * 0.47, uv.y * 0.48));
@@ -84,4 +91,7 @@ void fragment() {
     ALBEDO *= 1.0 - 0.23 * rivulets;
     ROUGHNESS = mix(ROUGHNESS, 0.13, rivulets);
     CLEARCOAT = rivulets;
+    land_sun_visibility = solar_cloud_transmission((INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz, solar_direction);
+    land_specular = SPECULAR;
+    land_coat = vec2(CLEARCOAT, CLEARCOAT_ROUGHNESS);
 }

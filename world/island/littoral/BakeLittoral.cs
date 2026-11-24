@@ -12,6 +12,11 @@ public partial class BakeLittoral : ResourceBake
         var substrate = terrain.Build(Profile);
         var dressing = new TidalDeposits();
         dressing.Build(Profile, terrain);
+        if (System.Array.IndexOf(OS.GetCmdlineUserArgs(), "--strandline-only") >= 0)
+        {
+            SaveProducts(new Godot.Collections.Dictionary { ["strandline"] = dressing.Strandline.Pack() });
+            return;
+        }
         var boulders = dressing.Outcrops.Commit();
         var products = new Godot.Collections.Dictionary
         {
@@ -19,7 +24,7 @@ public partial class BakeLittoral : ResourceBake
             ["shelf_collision"] = substrate.CreateTrimeshShape(),
             ["outcrops"] = boulders,
             ["outcrop_collision"] = boulders.CreateTrimeshShape(),
-            ["strandline"] = dressing.Shingle.Commit(),
+            ["strandline"] = dressing.Strandline.Pack(),
             ["kelp"] = dressing.Kelp.Commit()
         };
         SaveProducts(products);

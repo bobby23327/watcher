@@ -3,7 +3,7 @@ import {mkdirSync,writeFileSync} from 'node:fs';
 import {metal,writeGlb,writeObj,surface,face,polar,TAU,sweep,rod} from './mesh.mjs';
 import {facade,masonry,gallery,lanternStructure,markedLantern,roof,roofLining,STUDY_WINDOW,
     SERVICE_WINDOWS,LANTERN_BAYS,BAY_ANGLE,GLASS_RADIUS,windowPostOptics} from './architecture.mjs';
-import {porch,porchFittingsContact,mount,optic,rotorContact,filterRack} from './fittings.mjs';
+import {porch,porchDoor,porchFittingsContact,mount,optic,rotorContact,filterRack} from './fittings.mjs';
 import {windowAssembly} from './portals.mjs';
 
 const directory = fileURLToPath(new URL('../models/',import.meta.url));
@@ -33,7 +33,7 @@ for(const key of ['old_glass','amber_filter','cobalt_filter','ruby_filter']){
 const room=lanternStructure();
 const glazed=facade();
 collider('GlassCollision',room.panes,room.mesh);
-const assets={Masonry:masonry(),Porch:porch(),StudyWindow:windowAssembly([STUDY_WINDOW]),ServiceWindows:windowAssembly(SERVICE_WINDOWS),Gallery:gallery(),
+const assets={Masonry:masonry(),Porch:porch(),PorchDoor:porchDoor(),StudyWindow:windowAssembly([STUDY_WINDOW]),ServiceWindows:windowAssembly(SERVICE_WINDOWS),Gallery:gallery(),
     CopperRoof:roof(),Clockwork:mount(),FresnelRotor:optic(),FilterRack:filterRack()};
 for (const [name,geometry] of Object.entries(assets)) writeGlb(directory+name+'.glb',{[name]:geometry},material);
 const uprights=surface();

@@ -126,14 +126,33 @@ public partial class TerrainJoints : AsyncSceneTest
         var chair = new Aabb(new Vector3(1.35f, 21.65f, 3.56f), new Vector3(1.12f, 2f, 1.2f));
         int conflicts = 0;
         foreach (var route in SiteLayout.Routes)
-        foreach (var type in new[] { "_chain", "_cables" })
         {
-            var arrays = GD.Load<ArrayMesh>(MeshDirectory + route.Station + type + ".res").SurfaceGetArrays(0);
-            foreach (var point in arrays[(int)Mesh.ArrayType.Vertex].AsVector3Array())
-                if (doorway.HasPoint(point) || chair.HasPoint(point)) conflicts++;
+            foreach (var type in new[] { "_chain", "_cables" })
+            {
+                var arrays = GD.Load<ArrayMesh>(MeshDirectory + route.Station + type + ".res").SurfaceGetArrays(0);
+                foreach (var point in arrays[(int)Mesh.ArrayType.Vertex].AsVector3Array())
+                    if (doorway.HasPoint(point) || chair.HasPoint(point)) conflicts++;
+            }
+            foreach (var (a, b) in Linework.ChainSpans(route))
+                if (ChainEnters(doorway, a, b) || ChainEnters(chair, a, b)) conflicts++;
         }
-        GD.Print($"Door and chair clearance: {conflicts} hardware vertices inside.");
+        GD.Print($"Door and chair clearance: {conflicts} hardware conflicts.");
         Check(conflicts == 0);
+    }
+
+    private static bool ChainEnters(Aabb clearance, Vector3 a, Vector3 b)
+    {
+        const float linkRadius = 0.06f;
+        var volume = clearance.Grow(linkRadius);
+        int count = Mathf.Max(1, Mathf.RoundToInt(a.DistanceTo(b) / Linework.LinkPitch));
+        var previous = a;
+        for (int i = 1; i <= count; i++)
+        {
+            var next = Linework.SagPoint(a, b, (float)i / count, Linework.ChainSag);
+            if (volume.IntersectsSegment(previous, next)) return true;
+            previous = next;
+        }
+        return false;
     }
 
     private void AuditFootings()

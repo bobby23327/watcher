@@ -117,7 +117,7 @@ public partial class SurveyWalker : CharacterBody3D
         {
             acceleration = Braking;
         }
-        var planar = new Vector3(Velocity.X, 0.0f, Velocity.Z).MoveToward(horizontal * speed, acceleration * delta);
+        var planar = new Vector3(Velocity.X, 0.0f, Velocity.Z).MoveToward(WalkTarget(horizontal * speed), acceleration * delta);
         Velocity = Velocity with { X = planar.X };
         Velocity = Velocity with { Z = planar.Z };
         _jumpBuffer = jump ? JumpBufferSeconds : Mathf.Max(0.0f, _jumpBuffer - delta);
@@ -132,8 +132,10 @@ public partial class SurveyWalker : CharacterBody3D
         {
             Velocity += GetGravity() * delta;
         }
-        MoveAndSlide();
+        MoveWithContacts();
     }
+
+    protected virtual Vector3 WalkTarget(Vector3 intended) => intended;
 
     private void UpdateMedium(float depth, float verticalInput)
     {
@@ -164,6 +166,14 @@ public partial class SurveyWalker : CharacterBody3D
             target.Y = Mathf.Clamp((depth - WaterlineAtChest) * FloatResponse, -MaxFloatSpeed, MaxFloatSpeed);
         }
         Velocity = Velocity.Lerp(target, 1.0f - Mathf.Exp(-WaterDragPerSecond * delta));
+        MoveWithContacts();
+    }
+
+    private void MoveWithContacts()
+    {
+        var incoming = Velocity;
         MoveAndSlide();
+        for (int i = 0; i < GetSlideCollisionCount(); i++)
+            PlayerContact.Dispatch(GetSlideCollision(i), incoming);
     }
 }

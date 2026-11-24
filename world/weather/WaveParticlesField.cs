@@ -28,7 +28,7 @@ public partial class WaveParticlesField : RefCounted
         _profile = new float[ProfileIntervals + 1 + 2 * ProfilePadding];
     }
 
-    public void SurveyWetCells(CoastalBathymetry bed)
+    public void SurveyWetCells(CoastalBathymetry bed, float offshoreRiseMeters = 0)
     {
         for (int row = 0; row < GridSize; row++)
         {
@@ -36,7 +36,7 @@ public partial class WaveParticlesField : RefCounted
             {
                 var p = (new Vector2(column, row) + new Vector2(0.5f, 0.5f)) * CellMeters - Vector2.One * HalfDomainM;
                 var edge = HalfDomainM - Mathf.Max(Mathf.Abs(p.X), Mathf.Abs(p.Y));
-                var wet = Mathf.SmoothStep(0.0f, FullPacketDepthM, bed.Sample(p).X);
+                var wet = Mathf.SmoothStep(0.0f, FullPacketDepthM, bed.SampleWaterColumn(p, offshoreRiseMeters).X);
                 _wetMask[row * GridSize + column] = wet * Mathf.SmoothStep(CellMeters, EdgeFadeM, edge);
             }
         }

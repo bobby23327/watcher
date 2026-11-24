@@ -13,8 +13,33 @@ public partial class WetLensRender : AsyncSceneTest
 
     protected override async Task RunTest()
     {
+        SetUpCoast();
+        await CheckEntryBackground();
+        await CheckExitSky();
+        await CheckSplitViews();
+        if (OS.GetCmdlineUserArgs().Contains("--capture"))
+            await CaptureSeaCrossing();
+        await CheckMeniscusGradient();
+        await FreezeCoast();
+        using var dry = await Frame();
+        await CheckSweepDefocus(dry, entering: true);
+        await CheckSweepDefocus(dry, entering: false);
+        await CheckPlunge(dry);
+        CheckCrossings();
+        await CheckDrying(dry);
+        CheckCameraCut();
+        _survey.QueueFree();
+        await ToSignal(_survey, Node.SignalName.TreeExited);
+        await ToSignal(this, SceneTree.SignalName.ProcessFrame);
+        GD.Print("Wet lens waterline, plunge, drainage, re-entry and camera-cut regression passed.");
+        Quit();
+    }
+
+    private void SetUpCoast()
+    {
         if (RenderingServer.GetRenderingDevice() == null)
             throw new InvalidOperationException("Wet lens regression requires Forward+ graphics.");
+        if (OS.GetCmdlineUserArgs().Contains("--capture")) Root.HdrOutputRequested = false;
         Root.Size = new Vector2I(800, 450);
         _survey = GD.Load<PackedScene>("res://survey/island_survey.tscn").Instantiate<Survey>();
         Root.AddChild(_survey);
@@ -26,17 +51,314 @@ public partial class WetLensRender : AsyncSceneTest
         _water = _survey.Station.GetNode<CoastalSubmersion>("Submersion");
         _lens = _water.GetNode<WetLens>("WetLens");
         _water.SurfaceCrossed += (_, _) => _crossings++;
+        PlaceAtDepth(-1.2f);
         _water._Process(0.016);
-        await FreezeCoast();
-        using var dry = await Frame();
-        CheckCrossings();
-        await CheckDrying(dry);
-        CheckCameraCut();
-        _survey.QueueFree();
-        await ToSignal(_survey, Node.SignalName.TreeExited);
-        await ToSignal(this, SceneTree.SignalName.ProcessFrame);
-        GD.Print("Wet lens render, re-entry and camera-cut regression passed.");
-        Quit();
+    }
+
+    private void PlaceAtDepth(float depth)
+    {
+        Vector3 eye = _eye.GlobalPosition;
+        float height = _water.Surface.SampleHeight(new Vector2(eye.X, eye.Z));
+        _eye.GlobalPosition = new Vector3(eye.X, height - depth, eye.Z);
+    }
+
+    private void RestoreCamera(Transform3D transform)
+    {
+        _water.CameraRelocated(_eye);
+        _eye.GlobalTransform = transform;
+        _water._Process(0);
+    }
+
+    private static Vector4 HorizontalWaterline(float y) => 0.1f * new Vector4(-y, -y, 1f - y, 1f - y);
+
+    private async Task CheckMeniscusGradient()
+    {
+        var grey = new ColorRect { Color = new Color(0.7f, 0.7f, 0.7f) };
+        _survey.GetNode<CanvasLayer>("PaintFinish").AddChild(grey);
+        grey.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
+        foreach (bool rolled in new[] { false, true })
+        {
+            _lens.ClearFilm();
+            _lens.SetWaterline(rolled ? new Vector4(-0.05f, 0.05f, -0.05f, 0.05f) : HorizontalWaterline(0.5f));
+            using var film = await Frame();
+            CheckMeniscusProfile(film, rolled);
+        }
+        _lens.ClearFilm();
+        grey.Free();
+    }
+
+    private static void CheckMeniscusProfile(Image film, bool rolled)
+    {
+        var centre = film.GetSize() / 2;
+        var normal = rolled ? Vector2I.Right : Vector2I.Down;
+        int radius = Mathf.CeilToInt(0.04f * film.GetHeight());
+        Color Sample(int distance) => film.GetPixelv(centre + normal * distance);
+        var clear = Sample(-radius);
+        var profile = Enumerable.Range(-radius, 2 * radius + 1)
+            .Select(d => (clear.Luminance - Sample(d).Luminance) / clear.Luminance).ToArray();
+        float peak = profile.Max();
+        int offset = Array.IndexOf(profile, peak) - radius;
+        int width = profile.Count(loss => loss > peak * 0.5f);
+        var darkest = Sample(offset);
+        GD.Print($"Meniscus rolled={rolled}: peak loss {peak:P1}, offset {offset} px, half-peak width {width} px at {film.GetHeight()} px.");
+        if (peak < 0.06f || peak > 0.35f || offset < 0 || offset > 0.012f * film.GetHeight()
+            || width < 0.005f * film.GetHeight() || width > 0.016f * film.GetHeight()
+            || darkest.R >= darkest.B || Mathf.Abs(profile[^1]) > 0.005f)
+            throw new InvalidOperationException("The meniscus must absorb light in a narrow gradient on the wet side.");
+    }
+
+    private async Task CheckSweepDefocus(Image dry, bool entering)
+    {
+        _lens.ClearFilm();
+        float edge = entering ? 0.4f : 0.65f;
+        _lens.SetWaterline(HorizontalWaterline(entering ? 0.8f : 0.2f), 0);
+        _lens.SetWaterline(HorizontalWaterline(edge), 1f / 60);
+        using var passing = await Frame();
+        _lens._Process(0.11);
+        using var recovering = await Frame();
+        _lens._Process(0.13);
+        using var steady = await Frame();
+        _lens.ClearFilm();
+        _lens.SetWaterline(HorizontalWaterline(edge), 0);
+        using var fresh = await Frame();
+        var swept = new Rect2(0.10f, 0.47f, 0.80f, 0.10f);
+        var untouched = new Rect2(0.10f, 0.84f, 0.80f, 0.10f);
+        float initial = Difference(passing, steady, swept), fading = Difference(recovering, steady, swept);
+        float contrast = DetailContrast(passing, swept) / DetailContrast(steady, swept);
+        float outside = Difference(passing, steady, untouched), residual = Difference(steady, fresh);
+        GD.Print($"Sweep entering={entering}: initial {initial:F6}, fading {fading:F6}, detail {contrast:F3}, outside {outside:F6}, residual {residual:F6}.");
+        if (!(initial > fading && fading > 0.00001f && contrast < 0.92f &&
+            outside < 0.00001f && residual < 0.00001f && Difference(fresh, dry, new Rect2(0.1f, edge - 0.01f, 0.8f, 0.02f)) > 0.0001f))
+            throw new InvalidOperationException("The waterline must briefly soften detail only where it passed.");
+        _lens.ClearFilm();
+    }
+
+    private static float DetailContrast(Image image, Rect2 region)
+    {
+        var size = (Vector2)image.GetSize();
+        var first = (Vector2I)(region.Position * size);
+        var end = (Vector2I)(region.End * size);
+        float contrast = 0;
+        for (int y = first.Y; y < end.Y; y += 2)
+        for (int x = first.X; x < end.X; x += 2)
+            contrast += Mathf.Abs(image.GetPixel(x + 1, y).Luminance - 2f * image.GetPixel(x, y).Luminance
+                + image.GetPixel(x - 1, y).Luminance);
+        return contrast;
+    }
+
+    private async Task CheckEntryBackground()
+    {
+        var original = _eye.GlobalTransform;
+        var coast = new Vector3(-24, 1, 45);
+        _eye.LookAtFromPosition(coast, coast + new Vector3(-0.1f, 0.3f, 1));
+        PlaceAtDepth(-0.8f);
+        _water.CameraRelocated(_eye);
+        _water._Process(0);
+        using var approach = await Frame();
+        CentreWaterline();
+        await CheckFirstWetFrame("first split view");
+        PlaceAtDepth(_water.WaterlineHysteresis + 0.005f);
+        _water._Process(1.0 / 60);
+        await CheckFirstWetFrame("eye crossing into water");
+        PlaceAtDepth(-0.8f);
+        _water._Process(1.0 / 60);
+        using var surfaced = await Frame();
+        PlaceAtDepth(0.9f);
+        _water._Process(1.0 / 60);
+        await CheckFirstWetFrame("direct plunge");
+        RestoreCamera(original);
+    }
+
+    private async Task CheckFirstWetFrame(string stage)
+    {
+        var split = _water.GetNode<WaterlineView>("WaterlineView");
+        var material = (ShaderMaterial)split.GetNode<ColorRect>("Split").Material;
+        var capture = split.GetNode<SubViewport>("Capture");
+        if (capture.GetCamera3D() != capture.GetNode<Camera3D>("Camera") || Root.GetCamera3D() != _eye)
+            throw new InvalidOperationException($"The live observer and the underwater camera must retain their viewports at {stage}.");
+        var depths = split.Visible ? (Vector4)material.GetShaderParameter("corner_depth_m") : Vector4.One;
+        if (!split.Visible && !_water.IsSubmerged) throw new InvalidOperationException($"Expected water at {stage}.");
+        await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+        using var first = Root.GetTexture().GetImage();
+        using var settled = await Frame();
+        // Freeze the pose and the lens for both exposures. Count newly white pixels on the wet side only.
+        int samples = 0, flashes = 0;
+        for (int y = 2; y < first.GetHeight(); y += 4)
+        for (int x = 2; x < first.GetWidth(); x += 4)
+        {
+            float u = (x + 0.5f) / first.GetWidth(), v = (y + 0.5f) / first.GetHeight();
+            if (Mathf.Lerp(Mathf.Lerp(depths.X, depths.Y, u), Mathf.Lerp(depths.Z, depths.W, u), v) <= 0.003f) continue;
+            samples++;
+            var pixel = first.GetPixel(x, y);
+            if (Mathf.Min(pixel.R, Mathf.Min(pixel.G, pixel.B)) > 0.65f &&
+                pixel.Luminance - settled.GetPixel(x, y).Luminance > 0.25f) flashes++;
+        }
+        GD.Print($"{stage}: {flashes} newly white pixels in {samples} wet samples.");
+        if (samples == 0 || flashes > samples * 0.001f)
+            throw new InvalidOperationException($"Underwater background flashed on the first draw of {stage}.");
+    }
+
+    private async Task CheckExitSky()
+    {
+        var original = _eye.GlobalTransform;
+        var coast = new Vector3(-24, 1, 45);
+        _eye.LookAtFromPosition(coast, coast + new Vector3(0.4f, 0.55f, -1));
+        PlaceAtDepth(1.2f);
+        _water.CameraRelocated(_eye);
+        _water._Process(0);
+        using var dive = await Frame();
+        CentreWaterline();
+        await CheckFirstSkyFrame("first sky at the waterline");
+        PlaceAtDepth(-_water.WaterlineHysteresis - 0.005f);
+        _water._Process(1.0 / 60);
+        await CheckFirstSkyFrame("surfacing", savePreview: OS.GetCmdlineUserArgs().Contains("--capture"));
+        PlaceAtDepth(1.2f);
+        _water._Process(1.0 / 60);
+        using var redive = await Frame();
+        _eye.RotateY(Mathf.DegToRad(35f));
+        _water._Process(1.0 / 60);
+        using var turned = await Frame();
+        PlaceAtDepth(-0.8f);
+        _water._Process(1.0 / 60);
+        await CheckFirstSkyFrame("rapid resurfacing after an underwater turn");
+        RestoreCamera(original);
+    }
+
+    private async Task CheckFirstSkyFrame(string stage, bool savePreview = false)
+    {
+        await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+        using var first = Root.GetTexture().GetImage();
+        if (savePreview) SaveSkyPreview("first");
+        using var settled = await Frame();
+        if (savePreview) SaveSkyPreview("settled");
+        // The upper strip is entirely above the wave for both the half-wet and fully surfaced poses.
+        var sky = new Rect2(0.05f, 0.02f, 0.90f, 0.18f);
+        float difference = Difference(first, settled, sky);
+        GD.Print($"{stage}: first / settled sky RGB difference {difference:F6}.");
+        if (difference > 0.008f)
+            throw new InvalidOperationException($"The sky changed brightness while the camera was stationary at {stage}.");
+    }
+
+    private void SaveSkyPreview(string exposure)
+    {
+        using var image = SdrReferenceCapture.Read(Root);
+        if (image.SavePng($"res://.godot/wet-lens-exit-{exposure}.png") != Error.Ok)
+            throw new InvalidOperationException($"Cannot save the {exposure} sky on surfacing.");
+    }
+
+    private async Task CheckPlunge(Image dry)
+    {
+        var original = _eye.GlobalTransform;
+        float skim = await MeasurePlunge(dry, 8f);
+        RestoreCamera(original);
+        float plunge = await MeasurePlunge(dry, 0.016f);
+        GD.Print($"Mean plunge RGB difference: grazing={skim:F6}, fast={plunge:F6}.");
+        if (!(skim > 0 && plunge > 1.6f * skim))
+            throw new InvalidOperationException("Fast entries must entrain more air than a slow crossing.");
+        RestoreCamera(original);
+    }
+
+    private async Task<float> MeasurePlunge(Image dry, float seconds)
+    {
+        PlaceAtDepth(-0.25f);
+        _water.CameraRelocated(_eye);
+        _water._Process(0.016);
+        PlaceAtDepth(1.2f);
+        _water._Process(seconds);
+        _lens._Process(0.09);
+        using var first = await Frame();
+        _lens._Process(0.14);
+        using var rising = await Frame();
+        float motion = Difference(first, rising);
+        if (!_water.IsSubmerged || motion < 0.00001f)
+            throw new InvalidOperationException($"Entrained air must move after entry: motion={motion}, submerged={_water.IsSubmerged}, depth={_water.DepthBelowSurface}, visible={_lens.Visible}.");
+        return Difference(first, dry);
+    }
+
+    private void CentreWaterline()
+    {
+        var centre = _eye.ProjectPosition(_eye.GetViewport().GetVisibleRect().Size / 2f, _eye.Near);
+        float height = _water.Surface.GetNode<Ocean>("Sea").SampleRenderedHeight(new Vector2(centre.X, centre.Z));
+        _eye.GlobalPosition += Vector3.Up * (height - centre.Y);
+        _water._Process(0.016);
+    }
+
+    private async Task CheckSplitViews()
+    {
+        var original = _eye.GlobalTransform;
+        var split = _water.GetNode<WaterlineView>("WaterlineView");
+        var capture = split.GetNode<SubViewport>("Capture");
+        var warmedSize = capture.Size;
+        _eye.GlobalRotation = Vector3.Zero;
+        PlaceAtDepth(-1.2f);
+        _water.CameraRelocated(_eye);
+        _water._Process(0);
+        float hysteresis = _water.WaterlineHysteresis;
+        // Approach the same wave from both sides, including a rolled camera below the surface.
+        _water.WaterlineHysteresis = 0.3f;
+        CentreWaterline();
+        if (_water.IsSubmerged) throw new InvalidOperationException("Expected to approach the wave from the air.");
+        await CheckSplitFrame(split, new Rect2(0.43f, 0.03f, 0.14f, 0.12f), new Rect2(0.43f, 0.85f, 0.14f, 0.12f));
+        PlaceAtDepth(1.2f);
+        _water.CameraRelocated(_eye);
+        _water._Process(0);
+        _eye.RotateObjectLocal(Vector3.Back, Mathf.Pi / 2);
+        CentreWaterline();
+        if (!_water.IsSubmerged) throw new InvalidOperationException("Expected to approach the wave from below.");
+        await CheckSplitFrame(split, new Rect2(0.85f, 0.43f, 0.12f, 0.14f), new Rect2(0.03f, 0.43f, 0.12f, 0.14f));
+        _water.WaterlineHysteresis = hysteresis;
+        RestoreCamera(original);
+        if (Root.Disable3D || split.Visible || capture.RenderTargetUpdateMode != SubViewport.UpdateMode.Disabled
+            || capture.Size != warmedSize || warmedSize.X < 3)
+            throw new InvalidOperationException("A camera cut to dry land must park the warmed target without resizing it.");
+    }
+
+    private async Task CheckSplitFrame(WaterlineView split, Rect2 air, Rect2 water)
+    {
+        var mat = (ShaderMaterial)split.GetNode<ColorRect>("Split").Material;
+        var depths = mat.GetShaderParameter("corner_depth_m");
+        if (!split.Visible) throw new InvalidOperationException($"Expected both media, depths {depths}, eye {_eye.GlobalPosition}, submerged {_water.IsSubmerged}.");
+        using var both = await Frame();
+        split.Hide();
+        using var mainOnly = await Frame();
+        split.Show();
+        float primary = Difference(both, mainOnly, air);
+        float secondary = Difference(both, mainOnly, water);
+        GD.Print($"Half-wet RGB difference, primary={primary:F6}, secondary={secondary:F6}, submerged={_water.IsSubmerged}, depths={depths}.");
+        if (!(secondary > 0.003f && primary < 0.15f * secondary))
+            throw new InvalidOperationException("Only the portion across the waterline may receive the other camera's environment.");
+    }
+
+    private async Task CaptureSeaCrossing()
+    {
+        var original = _eye.GlobalTransform;
+        _eye.LookAtFromPosition(new Vector3(-24, 1, 45), new Vector3(-12, 2.5f, 22));
+        PlaceAtDepth(-0.65f);
+        _water.CameraRelocated(_eye);
+        _water._Process(0);
+        foreach (var (name, depth, elapsed) in new[] { ("contact", 0f, 0.016), ("plunge", 0.32f, 0.10),
+            ("submerged", 1.8f, 1.5), ("emerge", -0.22f, 0.18), ("runoff", -0.62f, 0.85) })
+        {
+            if (name == "contact") CentreWaterline();
+            else PlaceAtDepth(depth);
+            _water._Process(elapsed);
+            if (_lens.IsProcessing()) _lens._Process(elapsed);
+            using var settled = await Frame();
+            using var image = SdrReferenceCapture.Read(Root);
+            if (image.SavePng($"res://.godot/wet-lens-{name}.png") != Error.Ok)
+                throw new InvalidOperationException($"Cannot save the {name} view.");
+            if (name == "contact") await CaptureRecoveredContact();
+        }
+        RestoreCamera(original);
+    }
+
+    private async Task CaptureRecoveredContact()
+    {
+        _lens._Process(0.24);
+        using var settled = await Frame();
+        using var image = SdrReferenceCapture.Read(Root);
+        if (image.SavePng("res://.godot/wet-lens-refocused.png") != Error.Ok)
+            throw new InvalidOperationException("Cannot save the refocused waterline.");
     }
 
     private async Task FreezeCoast()
@@ -50,14 +372,16 @@ public partial class WetLensRender : AsyncSceneTest
 
     private void CheckCrossings()
     {
+        PlaceAtDepth(-0.8f);
+        _water._Process(0.016);
         int before = _crossings;
-        _eye.Position += Vector3.Down * 4;
+        PlaceAtDepth(1.6f);
         _water._Process(0.016);
         if (!_water.IsSubmerged || !_lens.Visible)
             throw new InvalidOperationException("Physical entry must start a plunge film.");
-        _lens._Process(0.5);
+        _lens._Process(1.0);
         _water._Process(1.5);
-        _eye.Position += Vector3.Up * 4;
+        PlaceAtDepth(-0.8f);
         _water._Process(0.016);
         if (_water.IsSubmerged || !_lens.Visible || _crossings != before + 2)
             throw new InvalidOperationException("Physical surfacing must leave a fresh wet lens.");
@@ -130,9 +454,9 @@ public partial class WetLensRender : AsyncSceneTest
     {
         int before = _crossings;
         CheckCrossings();
-        _eye.Position += Vector3.Down * 4;
+        PlaceAtDepth(1.6f);
         _water._Process(0.016);
-        _lens._Process(0.5);
+        _lens._Process(1.0);
         if (!_water.IsSubmerged || _lens.Visible)
             throw new InvalidOperationException("Re-immersion must wash away the previous retained drops.");
         _survey.Rig.Frame(_survey.GetNode<ObservationPoint>("Viewpoints/Headland"));

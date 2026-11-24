@@ -1,0 +1,48 @@
+#include "res://world/weather/solar_cloud_projection.gdshaderinc"
+#include "res://world/weather/solar_surface_brdf.gdshaderinc"
+
+uniform vec3 solar_direction = vec3(0.0, 1.0, 0.0);
+varying float land_sun_visibility;
+varying float land_specular;
+#ifdef LAND_CLEARCOAT
+varying vec2 land_coat;
+
+float coat_reflection(float nl, float nh, float lh, float fresnel) {
+	float distribution = ggx_distribution(nh, mix(0.001, 0.1, land_coat.y));
+	return distribution * fresnel * nl * 0.25 / (lh * lh + 0.0001);
+}
+#endif
+#ifdef LAND_RIM
+varying vec2 land_rim;
+#endif
+
+void light() {
+	if (LIGHT_IS_AREA) {
+		DIFFUSE_LIGHT += LIGHT_COLOR * ATTENUATION * LIGHT_AREA_DIFFUSE_MULTIPLIER;
+		SPECULAR_LIGHT += LIGHT_COLOR * ATTENUATION * LIGHT_AREA_SPECULAR_MULTIPLIER * SPECULAR_AMOUNT;
+	} else {
+		bool sun = LIGHT_IS_DIRECTIONAL && dot(normalize(LIGHT), mat3(VIEW_MATRIX) * solar_direction) > SOLAR_DIRECTION_MATCH;
+		vec3 source = LIGHT_COLOR * (sun ? land_sun_visibility : 1.0);
+		vec3 incident = source * ATTENUATION;
+		vec3 half_direction = (LIGHT + VIEW) / max(length(LIGHT + VIEW), 1e-5);
+		float nl = max(dot(NORMAL, LIGHT), 0.0), nv = max(dot(NORMAL, VIEW), 0.0001);
+		float nh = clamp(dot(NORMAL, half_direction), 0.0, 1.0), lh = clamp(dot(LIGHT, half_direction), 0.0, 1.0);
+		float diffuse = burley_diffuse(nl, nv, lh, ROUGHNESS);
+		vec3 f0 = mix(vec3(0.16 * land_specular * land_specular), ALBEDO, METALLIC);
+		float base = 1.0;
+#ifdef LAND_CLEARCOAT
+		float fresnel = land_coat.x * mix(0.04, 1.0, schlick_weight(lh));
+		base -= fresnel;
+		vec3 coated_f0 = clamp(f0 * (f0 * (0.941892 - 0.263008 * f0) + 0.346479) - 0.0285998, 0.0, 1.0);
+		f0 = mix(f0, coated_f0, land_coat.x);
+		SPECULAR_LIGHT += incident * SPECULAR_AMOUNT * coat_reflection(nl, nh, lh, fresnel);
+		DIFFUSE_LIGHT += incident * BACKLIGHT * (1.0 / PI - diffuse);
+#endif
+#ifdef LAND_RIM
+		float rim = pow(max(0.0001, 1.0 - nv), max(0.0, (1.0 - ROUGHNESS) * 16.0));
+		DIFFUSE_LIGHT += source * rim * land_rim.x * mix(vec3(1.0), ALBEDO, land_rim.y);
+#endif
+		DIFFUSE_LIGHT += incident * base * diffuse;
+		SPECULAR_LIGHT += incident * base * SPECULAR_AMOUNT * ggx_reflection(vec4(nl, nv, nh, lh), ROUGHNESS, f0, METALLIC);
+	}
+}

@@ -23,6 +23,7 @@ public partial class Spindrift : GpuParticles3D, IEnvironmentPlayback
         "wave_scale",
         "orbital_steepness",
         "shoreline_extent",
+        "offshore_rise_m",
         "crest_front_domain",
         "ocean_wind",
         "fft_sea_times",
@@ -33,12 +34,12 @@ public partial class Spindrift : GpuParticles3D, IEnvironmentPlayback
     };
     public static readonly Godot.Collections.Array<string> SurfaceTextures = new() { "fft_sea_field", "particle_wave_field", "coastal_bed", "crest_front_field" };
 
-    public void UpdateFrom(Camera3D observer, ShaderMaterial water, bool sheltered)
+    public void UpdateFrom(Camera3D observer, ShaderMaterial water, bool sheltered, float meanHeight = 0)
     {
         if (!(water != null && water.Shader != null))
             throw new InvalidOperationException("Breaking spray requires a water shader material.");
         var calm = (float)water.GetShaderParameter("anomaly");
-        if (sheltered || calm >= 0.99f || !CanSeeSea(observer))
+        if (sheltered || calm >= 0.99f || !CanSeeSea(observer, meanHeight))
         {
             if (Visible)
             {
@@ -73,12 +74,13 @@ public partial class Spindrift : GpuParticles3D, IEnvironmentPlayback
         ((ShaderMaterial)ProcessMaterial).SetShaderParameter("observer_heading", heading.Normalized());
     }
 
-    private bool CanSeeSea(Camera3D observer)
+    private bool CanSeeSea(Camera3D observer, float meanHeight)
     {
         if (!GodotObject.IsInstanceValid(observer))
             return false;
         var eye = observer.GlobalPosition;
-        return eye.Y >= MinHeightM && eye.Y < MaxHeightM && Mathf.Max(Mathf.Abs(eye.X), Mathf.Abs(eye.Z)) < MaxSurveyRadiusM;
+        float height = eye.Y - meanHeight;
+        return height >= MinHeightM && height < MaxHeightM && Mathf.Max(Mathf.Abs(eye.X), Mathf.Abs(eye.Z)) < MaxSurveyRadiusM;
     }
 
     private void SyncSurface(ShaderMaterial water)

@@ -35,8 +35,8 @@ function gusts(seed) {
     body += 0.015 * (sample - body);
     breath += 0.075 * (sample - breath);
     air += 0.32 * (sample - air);
-    const gust = 0.6 + 0.21 * Math.cos(t * 0.75) + 0.15 * Math.sin(t * 1.44);
-    return gust * (body * 3.4 + breath * 0.95 + air * 0.27);
+    const hiss = 0.6 + 0.21 * Math.cos(t * 0.75) + 0.15 * Math.sin(t * 1.44);
+    return 0.62 * (body * 3.4 + breath * 1.22) + hiss * (air - breath) * 0.27;
   };
 }
 
@@ -109,23 +109,27 @@ function header(samples) {
   return wav;
 }
 
-function render(name, duration, sampleAt, blendLoop = true) {
+const linearBlend = (tail, head, t) => (1 - t) * tail + t * head;
+// Uncorrelated wind samples need equal-power gains across the loop seam.
+const equalPowerBlend = (tail, head, t) => Math.cos(t * TAU / 4) * tail + Math.sin(t * TAU / 4) * head;
+
+function render(name, duration, sampleAt, blend = linearBlend) {
   const length = Math.round(duration * RATE);
-  const overlap = blendLoop ? Math.round(CROSSFADE * RATE) : 0;
+  const overlap = blend ? Math.round(CROSSFADE * RATE) : 0;
   const samples = Float32Array.from({ length: length + overlap }, (_, i) => sampleAt(i / RATE));
   const wav = header(length);
   for (let i = 0; i < length; i++) {
     const weight = i < overlap ? i / overlap : 1;
-    const sample = weight === 1 ? samples[i] : weight * samples[i] + (1 - weight) * samples[length + i];
+    const sample = weight === 1 ? samples[i] : blend(samples[length + i], samples[i], weight);
     wav.writeInt16LE(Math.round(32767 * Math.tanh(sample)), 44 + i * 2);
   }
   writeFileSync(new URL("../" + name + ".wav", import.meta.url), wav);
 }
 
 render("surf", 17, beach(421));
-render("wind", 13, gusts(219));
+render("wind", 13, gusts(219), equalPowerBlend);
 render("diesel", 4, motor);
-render("bell", 9, buoyBell, false);
+render("bell", 9, buoyBell, null);
 render("water_bed", 12, waterBed(1703));
-render("plunge", 1.0, waterCrossing(917, false), false);
-render("resurface", 1.05, waterCrossing(731, true), false);
+render("plunge", 1.0, waterCrossing(917, false), null);
+render("resurface", 1.05, waterCrossing(731, true), null);

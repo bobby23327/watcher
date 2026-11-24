@@ -1,39 +1,115 @@
 shader_type spatial;
-render_mode cull_disabled, shadows_disabled, depth_draw_never, skip_vertex_transform;
+render_mode cull_front, shadows_disabled, ambient_light_disabled, blend_add, depth_draw_never;
 
-uniform sampler2D droplet_noise : repeat_enable, filter_linear_mipmap;
-varying vec2 noise_offset;
-varying float opacity;
-varying float seed;
+#include "res://world/weather/spray_volume.gdshaderinc"
+
+instance uniform vec3 spray_sky_fill = vec3(0.31, 0.39, 0.43);
+const int MIST_SAMPLES = 4;
+varying flat vec3 parcel_center;
+varying flat mat3 world_to_parcel;
+varying flat float bead_filter;
+varying flat float signed_size;
+varying flat float life;
+varying flat float seed;
+varying flat float opacity;
+
+vec3 parcel_radii(float size, float age) {
+	if (size >= 0.0) return vec3(mix(0.050, 0.105, size));
+	float reach = mix(0.50, 0.92, -size);
+	// The particle's first axis follows the wind. The cloud expands sideways as the atomized sheet mixes with air.
+	return reach * vec3(0.65 + 1.37 * age, 0.15 + 0.33 * age, 0.19 + 0.43 * age);
+}
 
 void vertex() {
-	seed = INSTANCE_CUSTOM.w;
-	float age = INSTANCE_CUSTOM.z;
-	float life = clamp(age / max(0.01, COLOR.g), 0.0, 1.0);
-	float floc = smoothstep(0.88, 0.98, seed);
-	float diameter_m = mix(0.046, 0.32 + 0.18 * floc, seed * seed) * (0.70 + 0.95 * life);
-	vec3 center = MODELVIEW_MATRIX[3].xyz;
-	vec2 travel = MODELVIEW_MATRIX[0].xy;
-	vec2 axis = length(travel) > 0.005 ? normalize(travel) : vec2(1.0, 0.0);
-	center.xy += mat2(axis, vec2(-axis.y, axis.x)) * (VERTEX.xy * diameter_m * vec2(1.55, 0.68));
-	VERTEX = center;
-	NORMAL = normalize((VIEW_MATRIX * vec4(0.12, 0.97, -0.17, 0.0)).xyz);
-	POSITION = PROJECTION_MATRIX * vec4(center, 1.0);
-	noise_offset = vec2(seed * 5.0, COLOR.r * 3.1 + 0.09 * age);
-	opacity = COLOR.a * smoothstep(0.0, 0.08, life) * (1.0 - smoothstep(0.48, 1.0, life));
+	signed_size = INSTANCE_CUSTOM.w;
+	life = clamp(INSTANCE_CUSTOM.z / max(0.01, COLOR.g), 0.0, 1.0);
+	seed = COLOR.r;
+	opacity = COLOR.a * smoothstep(0.0, 0.06, life) * (1.0 - smoothstep(0.38, 1.0, life));
+	parcel_center = MODEL_MATRIX[3].xyz;
+	vec3 radii = parcel_radii(signed_size, life);
+	mat3 flight = mat3(MODEL_MATRIX);
+	world_to_parcel = transpose(mat3(flight[0] / radii.x, flight[1] / radii.y, flight[2] / radii.z));
+	// Broaden unresolved droplets by a fraction of a pixel and compensate their projected area in the fragment.
+	float clip_w = (PROJECTION_MATRIX * MODELVIEW_MATRIX[3]).w;
+	float pixel_m = 2.0 * max(0.0, clip_w) / (VIEWPORT_SIZE.y * abs(PROJECTION_MATRIX[1][1]));
+	bead_filter = signed_size >= 0.0 ? min(1.0, 0.50 * pixel_m / radii.x) : 0.0;
+	VERTEX *= 2.0 * radii * (1.0 + bead_filter);
+}
+
+float mist_density(vec3 point) {
+	vec3 variation = fract(seed * vec3(7.13, 11.71, 19.31));
+	// Wind strips a thin, curling filament from the crest. Its core opens and breaks up downwind.
+	vec3 uv = point * vec3(0.22, 0.38, 0.49) + variation - vec3(0.19, 0.08, 0.02) * life;
+	vec2 billow = textureLod(spray_billows, uv, 0.0).rg;
+	float curl = sin(4.0 * point.x + 5.1 * seed - 3.0 * life);
+	float radial = length(vec2(point.y + 0.34 * curl,
+			point.z + 0.30 * sin(3.3 * point.x + seed * 6.0) + 0.24 * point.y));
+	float core = 1.0 - smoothstep(0.05, 0.55 + 0.24 * billow.r, radial + 0.18 * (billow.g - 0.5));
+	float envelope = max(0.0, 1.0 - dot(point, point));
+	float filaments = smoothstep(0.37, 0.69, billow.r + 0.50 * (billow.g - 0.50));
+	return envelope * core * (0.035 + 1.35 * filaments);
+}
+
+float integrate_mist(vec3 origin, vec3 direction, vec2 span) {
+	float step_m = (span.y - span.x) / float(MIST_SAMPLES);
+	vec3 point = origin + direction * (span.x + 0.5 * step_m);
+	float density = 0.0;
+	for (int i = 0; i < MIST_SAMPLES; i++) {
+		density += mist_density(point);
+		point += direction * step_m;
+	}
+	float extinction = mix(0.83, 0.29, life);
+	return 1.0 - exp(-extinction * density * step_m);
+}
+
+void intersect_bead(vec3 origin, vec3 direction, vec4 sphere, inout float first, inout vec3 normal, inout float coverage) {
+	float radius = sqrt(sphere.w * sphere.w + bead_filter * bead_filter);
+	vec3 offset = origin - sphere.xyz;
+	vec2 span = spray_sphere_span(offset / radius, direction / radius);
+	float front = max(0.0, span.x);
+	if (span.y <= front || front >= first) return;
+	first = front;
+	normal = (offset + direction * front) / radius;
+	float chord = (span.y - span.x) * length(direction) / (2.0 * radius);
+	coverage = smoothstep(0.0, 0.55, chord) * (sphere.w * sphere.w / (radius * radius));
+}
+
+float bead_cluster(vec3 origin, vec3 direction, inout float first, out vec3 normal) {
+	float spread = 0.70 + 0.38 * life;
+	float coverage = 0.0;
+	normal = vec3(0.0, 1.0, 0.0);
+	intersect_bead(origin, direction, vec4(spread * vec3(-0.42, 0.13 - 0.38 * seed, 0.31), 0.26), first, normal, coverage);
+	intersect_bead(origin, direction, vec4(spread * vec3(0.18, -0.34 + 0.43 * seed, -0.36), 0.20), first, normal, coverage);
+	intersect_bead(origin, direction, vec4(spread * vec3(0.49, 0.34 - 0.25 * seed, 0.14), 0.14), first, normal, coverage);
+	return coverage;
 }
 
 void fragment() {
-	vec2 local = UV * 2.0 - 1.0;
-	float density = texture(droplet_noise, UV * vec2(0.68, 0.57) + noise_offset).r;
-	float radius = length(local) + 0.78 * (density - 0.5);
-	float veil = 1.0 - smoothstep(0.18, 0.98, radius);
-	float grains = texture(droplet_noise, UV * vec2(1.15, 2.45) + noise_offset.yx).r;
-	float beads = smoothstep(0.32, 0.64, density * 0.34 + grains * 0.66);
-	float floc = smoothstep(0.88, 0.98, seed);
-	ALBEDO = mix(vec3(0.45, 0.52, 0.54), vec3(0.77, 0.81, 0.82), beads);
-	ALBEDO = mix(ALBEDO, vec3(0.91, 0.94, 0.90), floc);
-	ROUGHNESS = 0.89;
-	SPECULAR = 0.16;
-	ALPHA = veil * (0.25 + 0.75 * beads) * opacity * (mix(0.68, 0.34, seed) + floc * 0.44);
+	if (opacity <= 0.0) discard;
+	SprayRay ray = spray_view_ray(SCREEN_UV, INV_PROJECTION_MATRIX, INV_VIEW_MATRIX);
+	vec3 origin = world_to_parcel * (ray.origin - parcel_center);
+	vec3 direction = world_to_parcel * ray.direction;
+	float first = ray.limit;
+	if (signed_size < 0.0) {
+		vec2 span = spray_sphere_span(origin, direction);
+		span = vec2(max(0.0, span.x), min(span.y, ray.limit));
+		if (span.y <= span.x) discard;
+		first = span.x;
+		ALPHA = opacity * integrate_mist(origin, direction, span);
+		NORMAL = mat3(VIEW_MATRIX) * vec3(0.0, 1.0, 0.0);
+		ALBEDO = vec3(0.81, 0.88, 0.90);
+		ROUGHNESS = 0.92;
+		SPECULAR = 0.08;
+	} else {
+		vec3 surface_normal;
+		float coverage = bead_cluster(origin, direction, first, surface_normal);
+		if (coverage <= 0.0) discard;
+		NORMAL = normalize(mat3(VIEW_MATRIX) * transpose(world_to_parcel) * surface_normal);
+		ALBEDO = vec3(0.63, 0.73, 0.78);
+		ROUGHNESS = 0.23;
+		SPECULAR = 0.62;
+		ALPHA = 0.70 * coverage * opacity;
+	}
+	DEPTH = spray_fragment_depth(ray.origin + ray.direction * first, VIEW_MATRIX, PROJECTION_MATRIX);
+	EMISSION = ALBEDO * spray_sky_fill;
 }

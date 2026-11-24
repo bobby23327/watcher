@@ -8,9 +8,11 @@ public partial class MeshBuilder : RefCounted
     {
         Rigid,
         WindWeighted,
+        TexturedFoliage,
     }
 
     public const int TubeSides = 7;
+    public readonly record struct ShadedVertex(Vector3 Position, Vector3 Normal, Color Tint, float Flexibility, Vector2? Uv = null);
     private SurfaceTool _surface = new SurfaceTool();
     private VertexData _vertexData;
 
@@ -18,6 +20,12 @@ public partial class MeshBuilder : RefCounted
     {
         _vertexData = vertexData;
         _surface.Begin(Mesh.PrimitiveType.Triangles);
+    }
+
+    public void BindRigidBone(int index)
+    {
+        _surface.SetBones([index, 0, 0, 0]);
+        _surface.SetWeights([1, 0, 0, 0]);
     }
 
     public void Triangle(Vector3 a, Vector3 b, Vector3 c, Color tint, Vector3 weights = default)
@@ -31,15 +39,23 @@ public partial class MeshBuilder : RefCounted
         AddPoint(b, normal, tint, weights.Y);
     }
 
-    public void AddPoint(Vector3 point, Vector3 normal, Color tint, float flexibility)
+    public void AddPoint(Vector3 point, Vector3 normal, Color tint, float flexibility, Vector2? uv = null)
     {
-        if (_vertexData == VertexData.WindWeighted)
+        if (_vertexData != VertexData.Rigid)
         {
             _surface.SetUV2(new Vector2(flexibility, 0.0f));
         }
+        if (_vertexData == VertexData.TexturedFoliage) _surface.SetUV(uv ?? new Vector2(-1, -1));
         _surface.SetNormal(normal);
         _surface.SetColor(tint);
         _surface.AddVertex(point);
+    }
+
+    public void Triangle(ShadedVertex a, ShadedVertex b, ShadedVertex c)
+    {
+        AddPoint(a.Position, a.Normal, a.Tint, a.Flexibility, a.Uv);
+        AddPoint(c.Position, c.Normal, c.Tint, c.Flexibility, c.Uv);
+        AddPoint(b.Position, b.Normal, b.Tint, b.Flexibility, b.Uv);
     }
 
     public void Quad(Vector3 a, Vector3 b, Vector3 c, Vector3 d, Color tint, Vector4 weights = default)

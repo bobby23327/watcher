@@ -30,6 +30,9 @@ const float REFERENCE_PROJECTOR_ENERGY = 10.0;
 const vec2 SHADOW_RANGE_FRACTION = vec2(0.48, 0.92);
 const float MATCH_PROJECTOR_DIRECTION = 0.9998;
 const float CHORD_EXTINCTION_PER_METRE = 0.038;
+const float CLEAR_NIGHT_SCATTER_GAIN = 0.68;
+const float SQUALL_NIGHT_SCATTER_GAIN = 1.35;
+const float DAY_SCATTER_GAIN = 0.34;
 varying flat vec3 exit_view;
 varying flat vec3 axis_view;
 varying flat vec3 right_view;
@@ -99,7 +102,8 @@ vec3 path_radiance(vec3 camera_plane, vec3 ray, vec2 limits, mat4 view_to_world)
 	}
 	float forward = max(0.0,dot(-ray,axis_view));
 	float phase = 0.80 + 0.65*forward*forward;
-	return sum * (path/(1.0+CHORD_EXTINCTION_PER_METRE*path))*phase*mix(1.35,0.34,daylight);
+	float night_gain = mix(CLEAR_NIGHT_SCATTER_GAIN,SQUALL_NIGHT_SCATTER_GAIN,marine_air.x);
+	return sum * (path/(1.0+CHORD_EXTINCTION_PER_METRE*path))*phase*mix(night_gain,DAY_SCATTER_GAIN,daylight);
 }
 
 float view_gain(vec3 to_eye, vec3 ray, float outside_fog) {

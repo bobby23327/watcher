@@ -18,6 +18,7 @@ public partial class LayeredRain : GpuParticles3D, IEnvironmentPlayback
     private double _bandSeconds;
     private Vector3? _lastEye;
     private float _dropRate = -1f;
+    private float? _uniformRate;
     private TowerShelter _shelter;
     private Transform3D _shelterFrame;
     private Vector2 _envelope;
@@ -56,10 +57,13 @@ public partial class LayeredRain : GpuParticles3D, IEnvironmentPlayback
 
     public void SetRainRate(float rate)
     {
+        if (_uniformRate == rate) return;
         SetDropRate(rate);
+        _uniformRate = rate;
         Visible = _curtain.Visible = rate > 0;
         _bands.SetShaderParameter("downpour", rate * 0.01f);
         _bands.SetShaderParameter("shower_base_m", 0f);
+        _bands.SetShaderParameter("rain_slope", _wind / Weather.RainFallSpeed);
     }
 
     private void SetDropRate(float rate)
@@ -79,16 +83,21 @@ public partial class LayeredRain : GpuParticles3D, IEnvironmentPlayback
         _nearStreaks.SetShaderParameter("rain_contrast", contrast);
     }
 
-    internal void SetLocalShower(CloudWind shower, Vector3 eye)
+    internal void SetLocalShower(CloudWind shower, Vector3 eye) =>
+        SetLocalShower(shower, eye, shower.ShowerRainAt(eye * 0.001f, _wind), _wind);
+
+    internal void SetLocalShower(CloudWind shower, Vector3 eye, float localRate, Vector2 columnWind)
     {
         const float metresToKm = 0.001f;
-        SetDropRate(shower.ShowerRainAt(eye * metresToKm, _wind));
+        _uniformRate = null;
+        SetDropRate(localRate);
         float reach = 0.5f * _curtain.Size.X * metresToKm;
-        bool nearby = shower.ShowerRainAt(eye * metresToKm, _wind, reach) > 0;
+        bool nearby = shower.ShowerRainAt(eye * metresToKm, columnWind, reach) > 0;
         Visible = _curtain.Visible = nearby;
         if (!nearby) return;
         // Drop emission follows the eye. Froxels at the dry edge sample the tilted column at their own height.
         _bands.SetShaderParameter("shower_base_m", CloudWind.ShowerBaseKm / metresToKm);
+        _bands.SetShaderParameter("rain_slope", columnWind / Weather.RainFallSpeed);
         _bands.SetShaderParameter("shower_centre_m", shower.CenterKm / metresToKm);
         _bands.SetShaderParameter("shower_radii_m", new Vector2(CloudWind.ShowerCoreKm, CloudWind.ShowerEdgeKm) / metresToKm);
         _bands.SetShaderParameter("downpour", shower.ShowerPeakRain * 0.01f);

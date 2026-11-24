@@ -1,0 +1,51 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://game/settings/QualitySettingsPage.cs" id="page"]
+
+[node name="Quality" type="GridContainer"]
+size_flags_horizontal = 3
+size_flags_vertical = 0
+columns = 2
+theme_override_constants/h_separation = 16
+theme_override_constants/v_separation = 12
+script = ExtResource("page")
+
+[node name="ScaleLabel" type="Label" parent="."]
+text = "3D 渲染比例"
+
+[node name="RenderScale" type="OptionButton" parent="."]
+unique_name_in_owner = true
+size_flags_horizontal = 3
+tooltip_text = "调整三维画面的内部像素数量。100% 对应原生分辨率。"
+
+[node name="MsaaLabel" type="Label" parent="."]
+text = "多重采样抗锯齿"
+
+[node name="Msaa" type="OptionButton" parent="."]
+unique_name_in_owner = true
+size_flags_horizontal = 3
+tooltip_text = "提高 MSAA 采样数可以让栏杆、灯塔等模型的轮廓更平滑。"
+
+[node name="ShadowLabel" type="Label" parent="."]
+text = "日光阴影过滤"
+
+[node name="SunShadows" type="OptionButton" parent="."]
+unique_name_in_owner = true
+size_flags_horizontal = 3
+tooltip_text = "提高采样质量可减轻日光阴影边缘的颗粒感。"
+
+[node name="OcclusionLabel" type="Label" parent="."]
+text = "环境光遮蔽"
+
+[node name="Occlusion" type="OptionButton" parent="."]
+unique_name_in_owner = true
+size_flags_horizontal = 3
+tooltip_text = "调整岩缝、墙角等接触处的屏幕空间遮蔽采样质量。"
+
+[node name="FogLabel" type="Label" parent="."]
+text = "体积雾精度"
+
+[node name="Fog" type="OptionButton" parent="."]
+unique_name_in_owner = true
+size_flags_horizontal = 3
+tooltip_text = "提高雾体网格分辨率可以保留更多灯束和局部雾的细节。"
