@@ -33,6 +33,7 @@ F5 默认启动[游戏主场景](../game/main.tscn)。在编辑器内移动、�
 | [声学镜和针塔](tasks/instruments.md) | 调整镜碗俯角、针塔陀螺转速和风杯，独立摆放掩体、拉索等组件。 |
 | [机房、栈桥与浮标](tasks/harbour.md) | 替换绞盘、作业灯、柴油棚、补给品或浮标。浮体和空间钟声跟随同一处水面。 |
 | [海洋、天空与远景](tasks/weather.md) | 调节双级 FFT 海谱、近岸小波、破浪与接触白沫。暴雨和静海的能量参数见[动态海洋](tasks/dynamic-ocean.md)。 |
+| [模型挡浪](tasks/wave-block-geometry.md) | 岛岸、补给码头、北礁锚环和外海防波墩会削弱背侧涌浪。给新静态模型添加 `wave_barrier` 组即可接入，水线会随外海抬升更新。[实机对照](media/breakwater-swell.mp4) |
 | [海鸥](../world/weather/Gulls.cs) | 银鸥依邻鸟、风向和地形沿崖与塔身滑翔，在外廊栏杆和两岛岩台停栖。打开[银鸥场景](../world/weather/gulls/silver_gull.tscn)，选中 `AnimationPlayer` 可在时间轴调整七段骨骼动作。`takeoff` 中的 `toe_off` 标记控制实际离地时刻。[模型近照](media/gull-perch.webp) · [落栏](media/gull-landing.mp4) · [起飞](media/gull-takeoff.mp4) · [蒙皮与接地回归](../tests/GullRigTest.cs) · [飞行与撤离回归](../tests/GullFlightTest.cs) |
 
 日照、游戏时钟、笔触材质、灰阶标准和图形性能的复测方式见[昼夜与油画材质](tasks/nordic-light.md)。

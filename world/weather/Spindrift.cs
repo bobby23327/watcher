@@ -28,11 +28,13 @@ public partial class Spindrift : GpuParticles3D, IEnvironmentPlayback
         "ocean_wind",
         "fft_sea_times",
         "fft_swell_peak_m",
+        "swell_shelter_domain",
         "fft_sea_gains",
         "particle_wave_times",
         "particle_wave_gain"
     };
-    public static readonly Godot.Collections.Array<string> SurfaceTextures = new() { "fft_sea_field", "particle_wave_field", "coastal_bed", "crest_front_field" };
+    public static readonly Godot.Collections.Array<string> SurfaceTextures = new()
+        { "fft_sea_field", "particle_wave_field", "coastal_bed", "crest_front_field", "swell_shelter_field" };
 
     public void UpdateFrom(Camera3D observer, ShaderMaterial water, bool sheltered, float meanHeight = 0)
     {

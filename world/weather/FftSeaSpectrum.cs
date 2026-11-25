@@ -39,6 +39,10 @@ public sealed class FftSeaSpectrum
     private static readonly SeaSystem FairWindSea = new(0.0f, 0.48f, 0.88f, 0.19f, 6.0f, 5.0f);
     private static readonly SeaSystem SquallWindSea = new(0.0f, 0.32f, 0.86f, 0.10f, 12.0f, 8.0f);
 
+    // Remote swell keeps arriving from offshore when the local wind turns.
+    internal static Vector2 OffshoreSwellHeading(Vector2 wind) =>
+        wind.Rotated((FairSwell.PrimaryBearing + SquallSwell.PrimaryBearing) * 0.5f);
+
     public FftSeaSpectrum(FftSeaTransform plan, float domainM, float peakLength, Vector2 wind, int randomSeed,
         float? stormPeakLength = null, Band band = Band.OffshoreSwell)
     {

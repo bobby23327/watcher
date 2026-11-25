@@ -6,7 +6,6 @@ using System.Threading.Tasks;
 
 public partial class SwellShelterTest : AsyncSceneTest
 {
-    private const string BarrierGroup = "wave_barrier";
     private const float PierSpacingM = 24f;
     private const float FloodedRiseM = 60f;
     private const float SideProbeM = 7f;
@@ -64,7 +63,7 @@ public partial class SwellShelterTest : AsyncSceneTest
         var wharf = new Node3D();
         wharf.Transform = oceanFrame * new Transform3D(new Basis(Vector3.Up, Mathf.Pi / 2),
             new Vector3(TestWharf.X, 0, TestWharf.Y));
-        wharf.AddToGroup(BarrierGroup);
+        wharf.AddToGroup(WaveBarrierGeometry.BarrierGroup);
         var pierSize = new Vector3(12, 8, 4);
         foreach (float side in new[] { -1f, 1f })
             wharf.AddChild(MakeBox(Vector3.Right * side * PierSpacingM / 2, pierSize));

@@ -24,7 +24,10 @@ public partial class CrestFronts : MultiMeshInstance3D
     private ShaderMaterial _lip;
     private bool _surfaceFieldsBound;
     private static readonly StringName[] StaticSurfaceInputs =
-        ["ocean_wind", "orbital_steepness", "shoreline_extent", "fft_sea_field", "particle_wave_field", "coastal_bed"];
+    [
+        "ocean_wind", "orbital_steepness", "shoreline_extent", "fft_sea_field", "particle_wave_field",
+        "coastal_bed", "swell_shelter_domain", "swell_shelter_field"
+    ];
     private static readonly StringName[] AnimatedSurfaceInputs =
     [
         "wave_clock", "wave_scale", "squall", "fft_sea_times", "fft_sea_gains", "fft_swell_peak_m",

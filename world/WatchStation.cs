@@ -61,6 +61,7 @@ public partial class WatchStation : Node3D
     {
         var island = GetNode<Island>("BasaltIsland");
         var sea = Ocean.GetNode<Ocean>("Sea");
+        sea.BindWaveBarriers(this);
         island.GetNode<Strandline>("Littoral/ShingleAndWrack").BindOcean(sea);
         GetNode<OffshoreFlotsam>("OffshoreFlotsam").BindOcean(sea);
         var shelf = island.GetNode<MeshInstance3D>("Littoral/ContinentalShelf");
