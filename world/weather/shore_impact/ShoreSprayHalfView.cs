@@ -11,6 +11,7 @@ internal sealed class ShoreSprayHalfView : IDisposable
     private readonly Camera3D _capture;
     private readonly ShoreSprayViewLayers _layers;
     private readonly CaptureLighting _lighting = new();
+    private readonly ShoreSprayExposure _exposure = new();
     private readonly Godot.Environment _unlit = new() { BackgroundMode = Godot.Environment.BGMode.Color };
     private readonly ShoreSprayResolveEffect _resolve = new();
     private readonly ShoreSprayCaptureEffect _handoff = new();
@@ -83,7 +84,7 @@ internal sealed class ShoreSprayHalfView : IDisposable
         if (Viewport.Size != target) Viewport.Size = target;
         if (Viewport.World3D != eye.GetWorld3D()) Viewport.World3D = eye.GetWorld3D();
         WaterlineView.AlignProjection(_capture, eye, eye.Far);
-        if (_capture.Attributes != eye.Attributes) _capture.Attributes = eye.Attributes;
+        _exposure.Apply(eye, _capture);
         // The receiving scene already integrates the volumetric fog field; the spray keeps distance fog.
         var air = _lighting.GetFor(eye, includeVolumeFog: false) ?? _unlit;
         air.BackgroundMode = Godot.Environment.BGMode.Color;
