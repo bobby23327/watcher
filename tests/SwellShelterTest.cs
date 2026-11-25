@@ -15,6 +15,7 @@ public partial class SwellShelterTest : AsyncSceneTest
     private const float ProfileWidthM = 4.5f;
     private const float RequiredContrast = 0.18f;
     private const float OpenWaterGain = 0.9f;
+    private static readonly TimeSpan MixerDrainInterval = TimeSpan.FromMilliseconds(160);
     private static readonly Vector2 TestWharf = new(20, -126);
     private static readonly Vector2 FirstBreakwater = new(-112, -93);
     private const string OrbitProbe = """
@@ -39,6 +40,8 @@ public partial class SwellShelterTest : AsyncSceneTest
     {
         CheckWharf(new CoastalBathymetry());
         await CheckStation();
+        // The island's surf and wind players release their samples on the audio thread.
+        await Task.Delay(MixerDrainInterval);
         Quit();
     }
 
