@@ -3,7 +3,11 @@ uniform sampler2D spray_flow : repeat_disable, filter_linear;
 uniform sampler2D spray_light_positive : repeat_disable, filter_linear;
 uniform sampler2D spray_light_negative : repeat_disable, filter_linear;
 #ifndef COASTAL_HALF_PASS
+#ifdef COASTAL_REPLAY_OPAQUE_DEPTH
+uniform sampler2D opaque_depth : repeat_disable, filter_nearest;
+#else
 uniform sampler2D opaque_depth : hint_depth_texture, repeat_disable, filter_nearest;
+#endif
 #endif
 uniform sampler2D coastal_wind_field : repeat_disable, filter_linear;
 uniform sampler2D coastal_events : repeat_disable, filter_nearest;

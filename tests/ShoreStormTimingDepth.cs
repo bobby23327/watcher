@@ -9,6 +9,7 @@ internal partial class ShoreStormTimingDepth : CompositorEffect
     internal Vector2I ExpectedSize;
     internal ShoreStormTimingQueries Queries;
     internal volatile int Publications;
+    internal volatile int CapturedFrame = -1;
     private int _requested;
     private readonly RDShaderFile _source = GD.Load<RDShaderFile>("res://tests/ShoreStormTimingDepth.glsl");
     private RenderingDevice _rd;
@@ -26,12 +27,13 @@ internal partial class ShoreStormTimingDepth : CompositorEffect
     {
         var buffers = (RenderSceneBuffersRD)data.GetRenderSceneBuffers();
         if (buffers.GetRenderTarget() != ExpectedTarget) return;
-        Queries.MarkHalf();
+        if (EffectCallbackType == EffectCallbackTypeEnum.PreTransparent) Queries.MarkHalf();
         if (Interlocked.Exchange(ref _requested, 0) == 0) return;
         if (buffers.GetInternalSize() != ExpectedSize || buffers.GetViewCount() != 1)
             throw new InvalidOperationException("Full-resolution spray timing requires a mono camera at native resolution.");
         if (!_snapshot.IsValid) Prepare();
         Copy(buffers.GetDepthLayer(0, false));
+        CapturedFrame = Engine.GetFramesDrawn();
         Publications++;
     }
 
