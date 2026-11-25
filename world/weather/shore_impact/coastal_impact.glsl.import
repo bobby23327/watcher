@@ -11,3 +11,4 @@ source_file="res://world/weather/shore_impact/coastal_impact.glsl"
 dest_files=["res://.godot/imported/coastal_impact.glsl-f9d28357a4802b2b0e813580918f642e.res"]
 
 [params]
+
