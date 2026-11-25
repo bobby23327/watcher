@@ -4,205 +4,157 @@ using System.Threading.Tasks;
 
 public partial class ShoreImpactTest : AsyncSceneTest
 {
-    private const float Step = 0.1f;
-    private const int HoldSteps = 20;
-    private Surf _surf;
-    private float _height;
+    private const float DeepLeeTransmission = 0.08f;
+    private const float LiftMeters = 3f;
+    private const float BedRiseWeight = 0.5f;
+    private const float CrestHeight = 1.4f;
+    private const float TroughHeight = -0.6f;
+    private const float ProbeStep = 0.1f;
+    private const int AtlasFrames = 2;
+    private const int AtlasBands = 2;
+    private static readonly CoastalImpactCell Exposed = new(new(-30, -18), Vector2.Left, CoastalImpactKind.Rock);
+    private static readonly CoastalImpactCell FacingAway = new(new(-5, -18), Vector2.Right, CoastalImpactKind.Rock);
+    private static readonly CoastalImpactCell BehindWall = new(new(-30, 18), Vector2.Left, CoastalImpactKind.Rock);
+    private static readonly CoastalImpactCell Sand = new(new(6, -18), Vector2.Left, CoastalImpactKind.Beach);
+    private static readonly CoastalImpactCell Pile = new(new(18, -18), Vector2.Right, CoastalImpactKind.Pile);
+    private static readonly CoastalImpactCell Moved = Exposed with { Position = new Vector2(-18, -18) };
+    private readonly ShaderMaterial _water = new();
+    private CoastalImpactGpu _field;
     private float _clock;
 
     protected override async Task RunTest()
     {
         if (RenderingServer.GetRenderingDevice() == null)
-            throw new InvalidOperationException("Reading GPU spray instances and the wash texture requires a graphics device.");
-        AddCliff();
-        var sand = new StaticBody3D();
-        sand.AddToGroup("footstep_sand");
-        sand.AddChild(new CollisionShape3D { Shape = GD.Load<Shape3D>("res://world/island/littoral/baked/shelf_collision.res") });
-        Root.AddChild(sand);
-        _surf = GD.Load<PackedScene>("res://world/weather/surf.tscn").Instantiate<Surf>();
-        Root.AddChild(_surf);
-        _surf.BindOcean(_ => _height, Vector2.Right);
-        for (int frame = 0; frame < 3; frame++)
-            await ToSignal(this, SceneTree.SignalName.PhysicsFrame);
-        StepSea(0.0f);
-        StepSea(0.4f);
-        int struck = ActiveSites();
-        if (struck == 0 || struck == Surf.BreakerSites)
-            throw new InvalidOperationException("Only exposed sites along the test cliff should break.");
-        float birth = LatestBirth();
-        StepSea(0.46f);
-        await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
-        if (!HasWash())
-            throw new InvalidOperationException("A fresh impact must seed attached whitewater.");
-        CheckFallingSea(birth);
-        CheckCalmReset();
-        CheckSwashCrossings();
-        _surf.UpdateSeaState(_clock + Step, 0.01f, Vector2.Down);
-        for (int i = 0; i < Surf.BeachSites; i++)
-            if (SandStrike(i).B != 0) throw new InvalidOperationException("Dead calm retained a beach splash.");
-        CheckWeatherDensity();
-        CheckOverlappingFlights();
-        _surf.UpdateSeaState(_clock + Step, 0.01f, Vector2.Down);
-        await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
-        if (HasWash())
-            throw new InvalidOperationException("Calm water retained a shoreline wash source.");
-        GD.Print($"Shore impacts passed: {struck} exposed sites, receding water quiet, distinct second crest.");
+            throw new NotSupportedException("Coastal impact readback requires Forward+ or Mobile rendering.");
+        ConfigureWater();
+        using (_field = new CoastalImpactGpu())
+        {
+            _field.Rebuild([Exposed, FacingAway, BehindWall, Sand, Pile]);
+            await CheckCrestGates();
+            await CheckCadence();
+            await CheckGeometryChange();
+            await CheckClockReset();
+        }
+        await DrawFrame();
+        GD.Print("Coastal impact events passed crest, incidence, transmission, cooldown, moved geometry and clock reset checks.");
         Quit();
     }
 
-    private bool HasWash() => _surf.WashTexture.GetImage().GetData().AsSpan().ContainsAnyExcept((byte)0);
-
-    private void CheckFallingSea(float birth)
+    private void ConfigureWater()
     {
-        for (int i = 0; i < HoldSteps; i++)
-            StepSea(0.4f - i * 0.02f);
-        if (LatestBirth() != birth)
-            throw new InvalidOperationException("A falling surface emitted another impact.");
-        StepSea(0.4f);
-        if (LatestBirth() <= birth)
-            throw new InvalidOperationException("The next rising crest did not strike the cliff.");
+        _water.Shader = GD.Load<Shader>("res://world/weather/ocean.gdshader");
+        _water.SetShaderParameter("fft_sea_gains", Vector2.Right);
+        _water.SetShaderParameter("particle_wave_gain", 0f);
+        _water.SetShaderParameter("particle_wave_times", new Vector2(0, 1));
+        _water.SetShaderParameter("particle_wave_field", SolidTexture(2, 4, Colors.Black));
+        _water.SetShaderParameter("coastal_bed", SolidTexture(4, 4, new Color(0.04f, 0, BedRiseWeight)));
+        _water.SetShaderParameter("offshore_rise_m", LiftMeters);
+        _water.SetShaderParameter("swell_shelter_field", DirectionalShadow());
+        float span = CoastalImpactGpu.Side;
+        _water.SetShaderParameter("swell_shelter_domain", new Vector4(-span / 2, -span / 2, 1 / span, 1 / span));
+        _water.SetShaderParameter("swell_shelter_blend", 0.5f);
     }
 
-    private void AddCliff()
+    private static ImageTexture SolidTexture(int width, int height, Color value)
     {
-        var rock = new StaticBody3D();
-        rock.AddChild(new CollisionShape3D { Shape = new CylinderShape3D { Radius = 30.0f, Height = 8.0f } });
-        Root.AddChild(rock);
+        using var image = Image.CreateEmpty(width, height, false, Image.Format.Rgbaf);
+        image.Fill(value);
+        return ImageTexture.CreateFromImage(image);
     }
 
-    private void StepSea(float elevation)
+    private static ImageTexture DirectionalShadow()
     {
-        _height = elevation;
-        _clock += Step;
-        _surf.UpdateSeaState(_clock, 1.0f, Vector2.Zero);
+        int side = CoastalImpactGpu.Side;
+        using var image = Image.CreateEmpty(side, side, false, Image.Format.Rgbaf);
+        image.Fill(Colors.White);
+        image.FillRect(new Rect2I(0, side / 2, side, side / 2), new Color(DeepLeeTransmission, DeepLeeTransmission, 0));
+        return ImageTexture.CreateFromImage(image);
     }
 
-    private Color Strike(int site) => _surf.Multimesh.GetInstanceCustomData(site * Surf.SpraySheetsPerImpact);
-
-    private int SandSlot(int index) => Surf.BreakerSites * Surf.SpraySheetsPerImpact + index * Surf.BeachSheets;
-    private Color SandStrike(int site) => _surf.Multimesh.GetInstanceCustomData(SandSlot(site));
-
-    private void CheckSwashCrossings()
+    private static ImageTexture SwellAtlas(float earlier, float later)
     {
-        StepSea(-2.5f);
-        var births = new float[Surf.BeachSites];
-        int strikes = 0;
-        for (int step = 1; step <= 32; step++)
-        {
-            float previous = _height;
-            StepSea(-2.5f + step * 0.125f);
-            for (int site = 0; site < births.Length; site++)
-            {
-                var hit = SandStrike(site);
-                if (hit.B <= 0 || hit.R == births[site]) continue;
-                float ground = _surf.Multimesh.GetInstanceTransform(SandSlot(site)).Origin.Y;
-                if (!(births[site] == 0 && previous <= ground && ground < _height && Mathf.IsEqualApprox(ground, hit.G)
-                    && hit.B <= Surf.MaxSandLaunchMps && hit.R >= _clock - Step - 1e-5f && hit.R <= _clock))
-                    throw new InvalidOperationException("Sand spray must start at the advancing wet/dry crossing.");
-                births[site] = hit.R;
-                strikes++;
-            }
-        }
-        if (strikes < Surf.BeachSites / 2) throw new InvalidOperationException($"Only {strikes} sand contacts crossed the tide.");
-        for (int step = 1; step <= 32; step++) StepSea(1.5f - step * 0.125f);
-        for (int site = 0; site < births.Length; site++)
-            if (SandStrike(site).B > 0 && SandStrike(site).R != births[site]) throw new InvalidOperationException("Retreating sand emitted spray.");
-        GD.Print($"Beach swash: {strikes} sampled bed crossings, no new spray on retreat.");
+        const int tileRows = FftSeaSpectrum.LayerRows * FftSeaSpectrum.LayersPerTile;
+        const int snapshotRows = AtlasBands * tileRows;
+        using var image = Image.CreateEmpty(FftSea.Side, AtlasFrames * snapshotRows, false, Image.Format.Rgbaf);
+        image.Fill(Colors.Black);
+        image.FillRect(new Rect2I(0, 0, FftSea.Side, FftSeaSpectrum.LayerRows), new Color(0, earlier, 0));
+        image.FillRect(new Rect2I(0, snapshotRows, FftSea.Side, FftSeaSpectrum.LayerRows), new Color(0, later, 0));
+        return ImageTexture.CreateFromImage(image);
     }
 
-    private void CheckWeatherDensity()
+    private async Task Step(float before, float after, float elapsed = ProbeStep, float activity = 1)
     {
-        var dry = CountSheets(0, 0);
-        var wind = CountSheets(18, 0);
-        var rain = CountSheets(0, 40);
-        var gale = CountSheets(18, 40);
-        if (!(wind.X > dry.X && wind.Y > dry.Y && rain.X > dry.X && rain.Y > dry.Y
-            && gale.X > Math.Max(wind.X, rain.X) && gale.Y > Math.Max(wind.Y, rain.Y)))
-            throw new InvalidOperationException($"The same crest must throw more independent sheets with wind or rain: {dry}, {wind}, {rain}, {gale}.");
-        GD.Print($"Identical crest active sheets (rock, sand), dry={dry}, wind={wind}, rain={rain}, both={gale}.");
+        _clock += elapsed;
+        using var atlas = SwellAtlas(before, after);
+        _water.SetShaderParameter("fft_sea_field", atlas);
+        _water.SetShaderParameter("fft_sea_times", new Vector2(_clock - ProbeStep, _clock));
+        _field.Advance(_clock, Vector2.Right, activity, _water);
+        await DrawFrame();
+        await DrawFrame();
     }
 
-    private Vector2I CountSheets(float wind, float rain)
+    private Color Read(CoastalImpactCell cell)
     {
-        _surf.BindAtmosphere(_ => new AirConditions(240, wind, rain));
-        _clock += Step;
-        _surf.UpdateSeaState(_clock, 0.01f, Vector2.Down);
-        StepSea(-1f);
-        StepSea(1f);
-        int rockSlots = Surf.BreakerSites * Surf.SpraySheetsPerImpact;
-        var total = Vector2I.Zero;
-        int primary = rockSlots + Surf.BeachSites * Surf.BeachSheets;
-        for (int slot = 0; slot < primary; slot++)
-            if (_surf.Multimesh.GetInstanceCustomData(slot).B > 0)
-            {
-                if (slot < rockSlots) total.X++;
-                else total.Y++;
-            }
-        return total;
+        using var image = _field.Events.GetImage();
+        var pixel = (Vector2I)(cell.Position + Vector2.One * (CoastalImpactGpu.Side / 2)).Floor();
+        return image.GetPixelv(pixel);
     }
 
-    private void CheckOverlappingFlights()
+    private async Task CheckCrestGates()
     {
-        _surf.UpdateSeaState(_clock += Step, 0.01f, Vector2.Down);
-        StepSea(-1f);
-        var births = new float[3];
-        int site = 0;
-        for (int hit = 0; hit < births.Length; hit++)
-        {
-            var weather = new AirConditions(240, hit * 9, hit * 20);
-            _surf.BindAtmosphere(_ => weather);
-            StepSea(0.7f);
-            if (hit == 0)
-                while (site < Surf.BreakerSites && Strike(site).B <= 0) site++;
-            if (site == Surf.BreakerSites) throw new InvalidOperationException("The overlap test requires an exposed rock.");
-            births[hit] = Strike(site).R;
-            if (hit < births.Length - 1)
-                for (int frame = 0; frame < 8; frame++) StepSea(-1f);
-        }
-        var material = (ShaderMaterial)_surf.MaterialOverride;
-        var sites = material.GetShaderParameter("tail_sites").AsInt32Array();
-        var air = material.GetShaderParameter("impact_air").AsVector4Array();
-        int primary = Surf.BreakerSites * Surf.SpraySheetsPerImpact + Surf.BeachSites * Surf.BeachSheets;
-        int retained = 0;
-        for (int slot = primary; slot < _surf.Multimesh.VisibleInstanceCount; slot += Surf.SpraySheetsPerImpact)
-        {
-            int tail = (slot - primary) / Surf.SpraySheetsPerImpact;
-            if (sites[tail] != site) continue;
-            var launch = _surf.Multimesh.GetInstanceCustomData(slot);
-            var weather = air[Surf.BreakerSites + Surf.BeachSites + tail];
-            if (launch.R == births[0] && weather.W == 0) retained |= 1;
-            if (launch.R == births[1] && Mathf.IsEqualApprox(weather.W, 0.5f)) retained |= 2;
-        }
-        if (retained != 3) throw new InvalidOperationException("A third crest replaced an earlier flight or its launch weather.");
+        await Step(TroughHeight * 2, TroughHeight);
+        Check(Read(Exposed).B == 0, "A rising trough launched spray before the crest.");
+        await Step(TroughHeight, CrestHeight);
+        var launch = Read(Exposed);
+        Check(launch.B > 0 && launch.B <= 1 && Mathf.IsEqualApprox(launch.R, _clock), "Missing or mistimed rising crest.");
+        Check(Mathf.IsEqualApprox(launch.G, LiftMeters * BedRiseWeight + CrestHeight), $"Wrong local waterline {launch.G}.");
+        Check(launch.A == (float)Exposed.Kind && Read(FacingAway).B == 0 && Read(BehindWall).B == 0,
+            "A back-facing or shadowed wall launched a splash.");
+        Check(Read(Sand).B > 0 && Read(Sand).A == (float)Sand.Kind, "Swash missed the beach.");
+        Check(Read(Pile).B > 0 && Read(Pile).A == (float)Pile.Kind, "Slender post lost its wraparound event.");
     }
 
-    private int ActiveSites()
+    private async Task CheckCadence()
     {
-        int total = 0;
-        for (int site = 0; site < Surf.BreakerSites; site++)
-            if (Strike(site).B > 0.0f)
-                total++;
-        return total;
+        float first = Read(Exposed).R;
+        await Step(CrestHeight, TroughHeight);
+        Check(Read(Exposed).R == first, "Receding water emitted a new strike.");
+        await Step(TroughHeight, CrestHeight);
+        Check(Read(Exposed).R == first, "A second strike broke the cell cooldown.");
+        await Step(CrestHeight, TroughHeight, 1.6f);
+        await Step(TroughHeight, CrestHeight);
+        Check(Read(Exposed).R > first, "A rearmed cell missed the next crest.");
+        first = Read(Exposed).R;
+        await Step(CrestHeight, CrestHeight * 2, 1.6f);
+        Check(Read(Exposed).R == first, "A continuous rising face emitted twice after cooldown.");
     }
 
-    private float LatestBirth()
+    private async Task CheckGeometryChange()
     {
-        float latest = 0.0f;
-        for (int site = 0; site < Surf.BreakerSites; site++)
-            if (Strike(site).B > 0.0f)
-                latest = Mathf.Max(latest, Strike(site).R);
-        return latest;
+        float originalBeach = Read(Sand).R;
+        _field.Rebuild([Moved, Sand]);
+        await Step(CrestHeight, TroughHeight);
+        Check(Read(Exposed).B == 0 && Read(Pile).B == 0, "Removed geometry retained its foam or wetting source.");
+        Check(Read(Sand).R == originalBeach && Read(Sand).B > 0, "Moving one contact erased an unrelated wet beach.");
+        await Step(TroughHeight, CrestHeight);
+        Check(Read(Moved).B > 0, "Moving a barrier did not move the strike.");
     }
 
-    private void CheckCalmReset()
+    private async Task CheckClockReset()
     {
-        _surf.UpdateSeaState(_clock + Step, 0.01f, Vector2.Down);
-        if (_surf.Visible || ActiveSites() != 0)
-            throw new InvalidOperationException("Calm water must clear airborne impacts.");
-        _clock += Step;
-        StepSea(0.0f);
-        StepSea(0.0f);
-        if (ActiveSites() != 0)
-            throw new InvalidOperationException("Returning to still water replayed a stale spray event.");
+        await Step(CrestHeight, CrestHeight, activity: 0);
+        Check(Read(Moved).B == 0, "Dead calm displayed a previous impact.");
+        await Step(TroughHeight, CrestHeight);
+        Check(Read(Moved).B > 0, "Waves did not resume after calm.");
+        _clock = 0;
+        await Step(CrestHeight, TroughHeight);
+        Check(Read(Moved).B == 0, "Rewinding the environment resurrected a future event.");
     }
+
+    private static void Check(bool passed, string message)
+    {
+        if (!passed) throw new InvalidOperationException(message);
+    }
+
+    private async Task DrawFrame() => await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
 }
