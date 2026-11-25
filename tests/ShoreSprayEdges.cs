@@ -108,16 +108,26 @@ public partial class ShoreSprayEdges : AsyncSceneTest
         {
             var offset = phase * new Vector2(0.5f, 0.5f);
             obstacle.Position = _eye.ProjectPosition(centre + offset, OccluderRange) - obstacle.Scale * anchor;
-            await CapturePhase(obstacle, $"{label}-{phase}");
+            var cull = label == "rock" ? BaseMaterial3D.CullModeEnum.Disabled : PileCullMode(obstacle.Mesh);
+            await CapturePhase(obstacle, $"{label}-{phase}", cull);
         }
         obstacle.QueueFree();
         await ToSignal(obstacle, Node.SignalName.TreeExited);
     }
 
-    private async Task CapturePhase(MeshInstance3D obstacle, string prefix)
+    private static BaseMaterial3D.CullModeEnum PileCullMode(Mesh mesh)
+    {
+        var mode = ((BaseMaterial3D)mesh.SurfaceGetMaterial(0)).CullMode;
+        for (int s = 1; s < mesh.GetSurfaceCount(); s++)
+            if (((BaseMaterial3D)mesh.SurfaceGetMaterial(s)).CullMode != mode)
+                throw new InvalidOperationException("Use one silhouette material per distinct pile culling mode.");
+        return mode;
+    }
+
+    private async Task CapturePhase(MeshInstance3D obstacle, string prefix, BaseMaterial3D.CullModeEnum cull)
     {
         using var white = new StandardMaterial3D { ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded, AlbedoColor = Colors.White,
-            CullMode = BaseMaterial3D.CullModeEnum.Disabled };
+            CullMode = cull };
         _surf.Resolution = Surf.SprayResolution.Full;
         _surf.Hide();
         using var bare = await Capture(prefix + "-bare");
