@@ -9,19 +9,13 @@ const US_PER_MS := 1000.0
 var scene := Scene.STATION
 var target: Viewport
 var game: Node3D
+var expected_msaa := Viewport.MSAA_2X
 var viewport_names := {}
 var gpu_frames := {}
 var stamp_mutex := Mutex.new()
 
 func run() -> void:
-	if not configure() or not choose_beach_camera(): return
-	for arg in OS.get_cmdline_user_args():
-		if arg.begins_with("--scene="):
-			var name := arg.trim_prefix("--scene=")
-			if name not in ["station", "patrol"]:
-				fail("Choose --scene=station or --scene=patrol.")
-				return
-			scene = Scene.PATROL if name == "patrol" else Scene.STATION
+	if not configure() or not choose_beach_camera() or not choose_timing_options(): return
 	if scene == Scene.PATROL:
 		if beach_camera != BeachCamera.PLAYER:
 			fail("The patrol scene requires --camera=player to simulate the actor at the shore.")
@@ -38,6 +32,20 @@ func run() -> void:
 		passed = SDR_CAPTURE.new().WritePng(root, output + "/patrol.png") == OK
 	quit(0 if passed else 1)
 
+func choose_timing_options() -> bool:
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--scene="):
+			var name := arg.trim_prefix("--scene=")
+			if name not in ["station", "patrol"]:
+				return fail("Choose --scene=station or --scene=patrol.")
+			scene = Scene.PATROL if name == "patrol" else Scene.STATION
+		elif arg.begins_with("--msaa="):
+			match arg.trim_prefix("--msaa="):
+				"off": expected_msaa = Viewport.MSAA_DISABLED
+				"2x": expected_msaa = Viewport.MSAA_2X
+				_: return fail("Choose --msaa=off or --msaa=2x.")
+	return scene == Scene.PATROL or expected_msaa == Viewport.MSAA_2X or fail("The MSAA comparison requires the patrol scene.")
+
 func start_patrol() -> bool:
 	seed(40352)
 	root.content_scale_mode = Window.CONTENT_SCALE_MODE_DISABLED
@@ -45,6 +53,8 @@ func start_patrol() -> bool:
 	root.size = TIMING_WARMUP_SIZE
 	game = PATROL_SCENE.instantiate()
 	root.add_child(game)
+	if expected_msaa == Viewport.MSAA_DISABLED:
+		root.msaa_3d = expected_msaa
 	station = game.get_node("WatchStation")
 	if station.SetWeather(STORM) != OK or station.Clock.SetHour(AFTERNOON_HOUR) != OK:
 		return fail("Cannot configure the patrol storm and its time.")
@@ -80,8 +90,8 @@ func check_native_target() -> bool:
 	var actual := target.get_texture().get_size()
 	print("Beach camera ", eye.global_transform, " size=", actual, " scale=", target.scaling_3d_scale,
 		" msaa=", target.msaa_3d, " HDR2D=", target.use_hdr_2d, " lens=", eye.compositor != null)
-	if actual != Vector2(size) or target.scaling_3d_scale != 1.0 or target.msaa_3d != Viewport.MSAA_2X:
-		return fail("A native target with the requested extent and 2x MSAA is required.")
+	if actual != Vector2(size) or target.scaling_3d_scale != 1.0 or target.msaa_3d != expected_msaa:
+		return fail("A native target with the requested extent and MSAA setting is required.")
 	return target.get_camera_3d() == eye or fail("The patrol lens must remain current.")
 
 func enable_viewport_timing() -> void:
@@ -127,7 +137,7 @@ func measure_clocks() -> bool:
 	var active := gpu_frames.duplicate(true)
 	stamp_mutex.unlock()
 	if gpu.has(0.0) or active.size() < shot_frames - 2: return fail("Incomplete GPU frame capture.")
-	var report := {"extent": str(size), "scene": Scene.keys()[scene], "camera": BeachCamera.keys()[beach_camera],
+	var report := {"extent": str(size), "msaa": target.msaa_3d, "scene": Scene.keys()[scene], "camera": BeachCamera.keys()[beach_camera],
 		"observed": str(target.get_path()), "wall_ms": Array(wall), "gpu_ms": Array(gpu), "viewport_gpu_ms": active,
 		"video_memory_bytes": RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_VIDEO_MEM_USED)}
 	var file := FileAccess.open(output + "/native-beach-timing.json", FileAccess.WRITE)
