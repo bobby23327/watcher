@@ -6,6 +6,12 @@ using System.Threading.Tasks;
 
 public partial class SwellShelterTest : AsyncSceneTest
 {
+    private const float SurveyStepSeconds = 1f / 15f;
+    private const int SurveyStepsPerFrame = 8;
+    private const float TransmissionTolerance = 0.012f;
+    private static readonly TimeSpan SurveyTimeout = TimeSpan.FromSeconds(30);
+    private readonly List<double> _publicationMs = new();
+    private readonly List<double> _ordinaryMs = new();
     private const float PierSpacingM = 24f;
     private const float FloodedRiseM = 60f;
     private const float SideProbeM = 7f;
@@ -38,7 +44,9 @@ public partial class SwellShelterTest : AsyncSceneTest
 
     protected override async Task RunTest()
     {
-        CheckWharf(new CoastalBathymetry());
+        var bed = new CoastalBathymetry();
+        CheckWharf(bed);
+        await CheckOpening(bed);
         await CheckStation();
         // The island's surf and wind players release their samples on the audio thread.
         await Task.Delay(MixerDrainInterval);
@@ -58,6 +66,7 @@ public partial class SwellShelterTest : AsyncSceneTest
         CheckWharfDirection(bed, sections, Vector2.Right);
         CheckWharfDirection(bed, sections, Vector2.Left);
         Require(geometry.WaterlineAt(FloodedRiseM).Count == 0, "A fully submerged model still intercepts surface waves.");
+        geometry.Shutdown();
         station.Free();
     }
 
@@ -93,6 +102,45 @@ public partial class SwellShelterTest : AsyncSceneTest
         Require(recovered - lee > RequiredContrast, "The finite-width pier shadow did not recover offshore.");
         field.Rebuild(Array.Empty<(Vector2, Vector2)>());
         Require(field.TransmissionAt(pier + heading * SideProbeM) > OpenWaterGain, "Removing a barrier left its wave shadow behind.");
+        field.Shutdown();
+    }
+
+    private async Task CheckOpening(CoastalBathymetry bed)
+    {
+        var center = new Vector2(0, -190);
+        const float HalfWidthMeters = 30;
+        float[] distances = [5, 20, 40];
+        var field = new SwellShelterField(bed, Vector2.Right);
+        field.Initialize([(center + Vector2.Up * HalfWidthMeters, center + Vector2.Down * HalfWidthMeters)], Vector2.Right, 0);
+        try
+        {
+            var initial = distances.Select(d => field.TransmissionAt(center + Vector2.Right * d)).ToArray();
+            Require(initial.All(gain => gain < OpenWaterGain), "The wall must shelter all three probes before the breach.");
+            field.SetForcing(Array.Empty<(Vector2, Vector2)>(), Vector2.Right, 0);
+            int tick = 0;
+            var arrivals = new int[distances.Length];
+            await AdvanceUntil(() => arrivals.All(t => t > 0), () =>
+            {
+                field.Advance(SurveyStepSeconds, FftSea.PeakLengthM.X);
+                tick++;
+                for (int i = 0; i < distances.Length; i++)
+                    if (arrivals[i] == 0 && field.TransmissionAt(center + Vector2.Right * distances[i]) > (initial[i] + 1) / 2)
+                        arrivals[i] = tick;
+            }, "Waves did not reach the far probe after opening the wall.");
+            Require(arrivals[0] < arrivals[1] && arrivals[1] < arrivals[2], "The 5/20/40 m probes must recover in distance order.");
+            GD.Print($"Breach half-recovery order at 5/20/40 m: ticks {string.Join("/", arrivals)}.");
+            await CheckTurn(field, center, HalfWidthMeters);
+        }
+        finally { field.Shutdown(); }
+    }
+
+    private async Task CheckTurn(SwellShelterField field, Vector2 center, float halfWidth)
+    {
+        field.SetForcing([(center + Vector2.Up * halfWidth, center + Vector2.Down * halfWidth)], Vector2.Left, 0);
+        float West() => field.TransmissionAt(center + Vector2.Left * SideProbeM);
+        float East() => field.TransmissionAt(center + Vector2.Right * SideProbeM);
+        await AdvanceUntil(() => West() < OpenWaterGain - RequiredContrast && East() > OpenWaterGain,
+            () => field.Advance(SurveyStepSeconds, FftSea.PeakLengthM.X), "Turning the swell did not move the lee to the west.");
     }
 
     private async Task CheckStation()
@@ -107,24 +155,126 @@ public partial class SwellShelterTest : AsyncSceneTest
         var footingXZ = new Vector2(footing.X, footing.Z);
         Require(survey.WaterlineAt(0).Any(edge => edge.A.DistanceTo(footingXZ) < 3f),
             "The playable supply jetty is missing from the blocking geometry.");
-        var water = (ShaderMaterial)sea.MaterialOverride;
-        var wind = water.GetShaderParameter("ocean_wind").AsVector2().Normalized();
-        var advance = FftSeaSpectrum.OffshoreSwellHeading(wind) * SideProbeM;
-        CheckBreakwater(sea, advance);
-        if (RenderingServer.GetRenderingDevice() != null) await CheckGpuBreakwater(sea, advance);
+        var wind = ((ShaderMaterial)sea.MaterialOverride).GetShaderParameter("ocean_wind").AsVector2().Normalized();
+        var advance = FftSeaSpectrum.OffshoreSwellHeading(wind, 0) * SideProbeM;
+        var reference = MakeReference(sea, survey, advance);
+        survey.Shutdown();
+        await CheckBreakwater(sea, advance, reference);
+        if (RenderingServer.GetRenderingDevice() != null) await CheckGpuBreakwater(sea, advance, reference);
+        await CheckDynamicModels(station, sea, advance, reference);
+        PrintShelterTiming("upload", _publicationMs);
+        PrintShelterTiming("no-upload", _ordinaryMs);
         station.Free();
     }
 
-    private static void CheckBreakwater(Ocean sea, Vector2 advance)
+    private static Vector2 MakeReference(Ocean sea, WaveBarrierGeometry survey, Vector2 advance)
+    {
+        var heading = advance.Normalized();
+        var field = new SwellShelterField(sea.TerrainSurvey, heading);
+        float Sample(float rise)
+        {
+            field.Initialize(survey.WaterlineAt(rise), heading, rise);
+            return field.TransmissionAt(FirstBreakwater + advance);
+        }
+        try { return new Vector2(Sample(0), Sample(FloodedRiseM)); }
+        finally { field.Shutdown(); }
+    }
+
+    private async Task AdvanceUntil(Func<bool> reached, Action step, string failure)
+    {
+        var deadline = System.Diagnostics.Stopwatch.StartNew();
+        while (!reached())
+        {
+            if (deadline.Elapsed > SurveyTimeout) throw new TimeoutException(failure);
+            for (int i = 0; i < SurveyStepsPerFrame && !reached(); i++) step();
+            await ToSignal(this, SceneTree.SignalName.ProcessFrame);
+        }
+    }
+
+    private void AdvanceShelter(Ocean sea, float waveDelta)
+    {
+        long prior = sea.ShelterPublicationCount;
+        ulong start = Time.GetTicksUsec();
+        sea.AdvanceWaveShelter(SurveyStepSeconds, waveDelta);
+        var elapsed = Time.GetTicksUsec() - start;
+        var durations = sea.ShelterPublicationCount != prior ? _publicationMs : _ordinaryMs;
+        durations.Add(elapsed / 1000.0);
+    }
+
+    private static void PrintShelterTiming(string condition, List<double> durations)
+    {
+        Require(durations.Count > 0, $"The shelter test never sampled a {condition} tick.");
+        GD.Print($"Shelter main thread {condition} n={durations.Count}, P50/P95/max ms={SwellShelterPerformance.Percentiles(durations)}");
+    }
+
+    private Task ReachTransmission(Ocean sea, Vector2 probe, float expected)
+    {
+        return AdvanceUntil(() => Mathf.Abs(sea.SwellTransmissionAt(probe) - expected) <= TransmissionTolerance,
+            () => AdvanceShelter(sea, SurveyStepSeconds),
+            $"Transmission at {probe} did not approach {expected:F3}.");
+    }
+
+    private async Task CheckBreakwater(Ocean sea, Vector2 advance, Vector2 reference)
     {
         var fft = sea.GetNode<FftSea>("FFTSea");
         Vector2 Probe() => new(fft.SampleDisplacement(FirstBreakwater - advance, SwellOnlySpanM).Length(),
             fft.SampleDisplacement(FirstBreakwater + advance, SwellOnlySpanM).Length());
         sea.SetOffshoreRise(0);
+        await ReachTransmission(sea, FirstBreakwater + advance, reference.X);
         Vector2 emerged = Probe();
+        float before = sea.SwellTransmissionAt(FirstBreakwater + advance);
         sea.SetOffshoreRise(FloodedRiseM);
+        for (int i = 0; i < SurveyStepsPerFrame; i++) AdvanceShelter(sea, 0);
+        Require(sea.SwellTransmissionAt(FirstBreakwater + advance) == before, "A paused clock advanced the wave shadow.");
+        await ReachTransmission(sea, FirstBreakwater + advance, reference.Y);
         Vector2 submerged = Probe();
         CheckPierGain(emerged, submerged, "CPU");
+    }
+
+    private async Task CheckDynamicModels(WatchStation station, Ocean sea, Vector2 advance, Vector2 reference)
+    {
+        var pillars = station.GetNode<MeshInstance3D>("Weather/Horizon/AbandonedBreakwaters");
+        var lee = FirstBreakwater + advance;
+        sea.SetOffshoreRise(0);
+        await ReachTransmission(sea, lee, reference.X);
+        pillars.Hide();
+        await ReachTransmission(sea, lee, reference.Y);
+        pillars.Show();
+        await ReachTransmission(sea, lee, reference.X);
+        sea.SetAirVelocity(Vector2.Left * AirConditions.FairSpeed);
+        for (int i = 0; i < SurveyStepsPerFrame; i++) AdvanceShelter(sea, SurveyStepSeconds);
+        Require(Mathf.Abs(sea.SwellTransmissionAt(lee) - reference.X) < TransmissionTolerance * 2,
+            "Turning the local wind displaced the shadow of the remote swell.");
+        var original = pillars.Position;
+        pillars.Position += Vector3.Back * PierSpacingM;
+        await ReachTransmission(sea, lee, reference.Y);
+        pillars.Position = original;
+        await ReachTransmission(sea, lee, reference.X);
+        pillars.RemoveFromGroup(WaveBarrierGeometry.BarrierGroup);
+        await ReachTransmission(sea, lee, reference.Y);
+        pillars.AddToGroup(WaveBarrierGeometry.BarrierGroup);
+        await ReachTransmission(sea, lee, reference.X);
+        await CheckTreeMembership(sea, pillars, lee, reference);
+        await CheckTideDrag(sea, lee, reference.Y);
+    }
+
+    private async Task CheckTreeMembership(Ocean sea, MeshInstance3D pillars, Vector2 lee, Vector2 reference)
+    {
+        var parent = pillars.GetParent();
+        parent.RemoveChild(pillars);
+        await ReachTransmission(sea, lee, reference.Y);
+        parent.AddChild(pillars);
+        await ReachTransmission(sea, lee, reference.X);
+    }
+
+    private async Task CheckTideDrag(Ocean sea, Vector2 lee, float expected)
+    {
+        for (int rise = 1; rise <= FloodedRiseM; rise++)
+        {
+            sea.SetOffshoreRise(rise);
+            AdvanceShelter(sea, SurveyStepSeconds);
+        }
+        await ReachTransmission(sea, lee, expected);
     }
 
     private static void CheckPierGain(Vector2 emerged, Vector2 submerged, string sampler)
@@ -136,7 +286,7 @@ public partial class SwellShelterTest : AsyncSceneTest
             "The live station swell must respond to the emergent breakwater at a fixed spectral phase.");
     }
 
-    private async Task CheckGpuBreakwater(Ocean sea, Vector2 advance)
+    private async Task CheckGpuBreakwater(Ocean sea, Vector2 advance, Vector2 reference)
     {
         var probe = new ShaderMaterial { Shader = new Shader { Code = OrbitProbe } };
         var view = new SubViewport { Size = new Vector2I(ProfileColumns, 2), UseHdr2D = true, Disable3D = true,
@@ -148,20 +298,30 @@ public partial class SwellShelterTest : AsyncSceneTest
         probe.SetShaderParameter("probe_advance", advance);
         probe.SetShaderParameter("probe_transect", transect);
         probe.SetShaderParameter("probe_grid_span", SwellOnlySpanM);
-        async Task<Vector2> ReadAt(float rise)
-        {
-            sea.SetOffshoreRise(rise);
-            var water = (ShaderMaterial)sea.MaterialOverride;
-            foreach (StringName parameter in OceanWaterline.MaterialInputs)
-                probe.SetShaderParameter(parameter, water.GetShaderParameter(parameter));
-            await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
-            using var image = view.GetTexture().GetImage();
-            return CheckOrbitProfile(sea, advance, transect, image);
-        }
-        var emerged = await ReadAt(0);
-        var submerged = await ReadAt(FloodedRiseM);
+        Task<Vector2> ReadCurrent() => ReadProfile(sea, advance, transect, probe, view);
+        var lee = FirstBreakwater + advance;
+        sea.SetOffshoreRise(0);
+        await ReachTransmission(sea, lee, reference.X);
+        var emerged = await ReadCurrent();
+        sea.SetOffshoreRise(FloodedRiseM);
+        await AdvanceUntil(() => sea.SwellTransmissionAt(lee) > reference.X + TransmissionTolerance * 2,
+            () => AdvanceShelter(sea, SurveyStepSeconds), "GPU transition did not begin.");
+        Require(sea.SwellTransmissionAt(lee) < reference.Y - TransmissionTolerance, "The visible wave shadow snapped to its final state.");
+        await ReadCurrent();
+        await ReachTransmission(sea, lee, reference.Y);
+        var submerged = await ReadCurrent();
         CheckPierGain(emerged, submerged, "GPU");
         view.Free();
+    }
+
+    private async Task<Vector2> ReadProfile(Ocean sea, Vector2 advance, Vector2 transect, ShaderMaterial probe, SubViewport view)
+    {
+        var water = (ShaderMaterial)sea.MaterialOverride;
+        foreach (StringName parameter in OceanWaterline.MaterialInputs)
+            probe.SetShaderParameter(parameter, water.GetShaderParameter(parameter));
+        await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+        using var image = view.GetTexture().GetImage();
+        return CheckOrbitProfile(sea, advance, transect, image);
     }
 
     private static Vector2 CheckOrbitProfile(Ocean sea, Vector2 advance, Vector2 transect, Image image)
