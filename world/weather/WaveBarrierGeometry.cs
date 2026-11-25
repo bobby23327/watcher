@@ -1,36 +1,72 @@
 using Godot;
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 internal sealed class WaveBarrierGeometry
 {
     internal const string BarrierGroup = "wave_barrier";
-    private readonly List<Face> _faces = new();
+    private readonly Node3D _station, _ocean;
+    private readonly CoastalBathymetry _bed;
+    private readonly SceneTree _tree;
+    private readonly HashSet<ulong> _rootIds = [];
+    private readonly HashSet<ulong> _polledRootIds = [];
+    private readonly Dictionary<ulong, TrackedMesh> _meshes = [];
+    private bool _membershipDirty = true;
+    private bool _disposed;
+    private WaveBarrierSlice[] _slices = [];
 
-    private readonly record struct Vertex(Vector2 Xz, float Elevation, float RiseWeight)
+    private sealed class TrackedMesh(MeshInstance3D node)
     {
-        public float Freeboard(float rise) => Elevation - rise * RiseWeight;
-    }
+        private Mesh _resource;
+        private Vector3[] _triangles = [];
+        private Transform3D _pose;
+        private bool _meshDirty;
+        public WaveBarrierSlice Slice { get; private set; }
 
-    private readonly record struct Face(Vertex A, Vertex B, Vertex C)
-    {
-        public void AppendWaterline(float rise, List<(Vector2 A, Vector2 B)> segments)
+        public bool Refresh(Transform3D toSea, CoastalBathymetry bed)
         {
-            float a = A.Freeboard(rise), b = B.Freeboard(rise), c = C.Freeboard(rise);
-            if ((a > 0) == (b > 0) && (b > 0) == (c > 0)) return;
-            // A vertex on the plane belongs to the submerged half, including when two faces share that vertex.
-            if ((a > 0) == (b > 0)) AddCrossing(C.Xz, A.Xz, B.Xz, c, a, b, segments);
-            else if ((b > 0) == (c > 0)) AddCrossing(A.Xz, B.Xz, C.Xz, a, b, c, segments);
-            else AddCrossing(B.Xz, C.Xz, A.Xz, b, c, a, segments);
+            BindResource(node.Mesh);
+            if (_resource == null || !node.IsVisibleInTree())
+                return RetireSlice();
+            bool changed = ReadChangedFaces();
+            if (_triangles.Length == 0) return RetireSlice();
+            Transform3D pose = toSea * node.GlobalTransform;
+            if (Slice != null && !changed && pose == _pose) return false;
+            if (!pose.IsFinite() || pose.Basis.Determinant() == 0)
+                throw new InvalidOperationException($"Invalid wave barrier transform at {node.GetPath()}.");
+            _pose = pose;
+            Slice = new WaveBarrierSlice(_triangles, pose, bed);
+            return true;
         }
 
-        private static void AddCrossing(Vector2 tip, Vector2 left, Vector2 right, float tipHeight,
-            float leftHeight, float rightHeight, List<(Vector2 A, Vector2 B)> segments)
+        private bool ReadChangedFaces()
         {
-            Vector2 a = tip.Lerp(left, tipHeight / (tipHeight - leftHeight));
-            Vector2 b = tip.Lerp(right, tipHeight / (tipHeight - rightHeight));
-            if (a != b) segments.Add((a, b));
+            if (!_meshDirty) return false;
+            _meshDirty = false;
+            var faces = _resource.GetFaces();
+            if (_triangles.AsSpan().SequenceEqual(faces)) return false;
+            _triangles = faces;
+            return true;
         }
+
+        private bool RetireSlice()
+        {
+            bool retired = Slice != null;
+            Slice = null;
+            return retired;
+        }
+
+        public void BindResource(Mesh resource)
+        {
+            if (_resource == resource) return;
+            if (_resource != null) _resource.Changed -= InvalidateFaces;
+            _resource = resource;
+            if (_resource != null) _resource.Changed += InvalidateFaces;
+            InvalidateFaces();
+        }
+
+        private void InvalidateFaces() => _meshDirty = true;
     }
 
     public WaveBarrierGeometry(Node3D station, Node3D ocean, CoastalBathymetry bed)
@@ -40,51 +76,109 @@ internal sealed class WaveBarrierGeometry
         ArgumentNullException.ThrowIfNull(bed);
         if (!station.IsInsideTree() || !station.IsAncestorOf(ocean))
             throw new ArgumentException("Wave barriers require an ocean in the station's active subtree.", nameof(ocean));
-        var toSea = ocean.GlobalTransform.AffineInverse();
-        var captured = new HashSet<ulong>();
-        foreach (Node host in station.GetTree().GetNodesInGroup(BarrierGroup))
+        (_station, _ocean, _bed, _tree) = (station, ocean, bed, station.GetTree());
+        Refresh();
+        _tree.NodeAdded += OnNodeAdded;
+        _tree.NodeRemoved += OnNodeRemoved;
+        _ocean.TreeExiting += Shutdown;
+    }
+
+    public bool Refresh()
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        var roots = _tree.GetNodesInGroup(BarrierGroup);
+        CollectRootIds(roots);
+        bool changed = false;
+        if (_membershipDirty || !_rootIds.SetEquals(_polledRootIds))
+            changed = RefreshMembership(roots);
+        var toSea = _ocean.GlobalTransform.AffineInverse();
+        foreach (var mesh in _meshes.Values) changed |= mesh.Refresh(toSea, _bed);
+        if (changed)
+            _slices = _meshes.Values.Select(mesh => mesh.Slice).Where(slice => slice != null).ToArray();
+        return changed;
+    }
+
+    private void CollectRootIds(Godot.Collections.Array<Node> roots)
+    {
+        _polledRootIds.Clear();
+        foreach (var host in roots)
         {
-            if (station != host && !station.IsAncestorOf(host)) continue;
-            if (host is not Node3D barrier)
+            if (host != _station && !_station.IsAncestorOf(host)) continue;
+            if (host is not Node3D)
                 throw new InvalidOperationException($"Wave barrier {host.GetPath()} needs a spatial model.");
-            CaptureBarrier(barrier, toSea, bed, captured);
+            _polledRootIds.Add(host.GetInstanceId());
         }
     }
 
-    private void CaptureBarrier(Node3D barrier, Transform3D toSea, CoastalBathymetry bed, HashSet<ulong> captured)
+    private bool RefreshMembership(Godot.Collections.Array<Node> roots)
     {
-        var children = barrier.FindChildren("*", "MeshInstance3D", recursive: true, owned: false);
-        if (barrier is MeshInstance3D mesh) CaptureMesh(mesh, toSea, bed, captured);
-        else if (children.Count == 0)
-            throw new InvalidOperationException($"Wave barrier {barrier.GetPath()} contains no mesh.");
-        foreach (MeshInstance3D child in children) CaptureMesh(child, toSea, bed, captured);
+        _rootIds.Clear();
+        _rootIds.UnionWith(_polledRootIds);
+        _membershipDirty = false;
+        var active = new HashSet<ulong>();
+        foreach (var host in roots)
+        {
+            if (!_rootIds.Contains(host.GetInstanceId())) continue;
+            if (host is MeshInstance3D model) Track(model, active);
+            var children = host.FindChildren("*", "MeshInstance3D", recursive: true, owned: false);
+            foreach (MeshInstance3D child in children) Track(child, active);
+        }
+        bool retired = false;
+        foreach (var id in _meshes.Keys.Where(id => !active.Contains(id)).ToArray())
+        {
+            retired |= _meshes[id].Slice != null;
+            _meshes[id].BindResource(null);
+            _meshes.Remove(id);
+        }
+        return retired;
     }
 
-    private void CaptureMesh(MeshInstance3D mesh, Transform3D toSea, CoastalBathymetry bed, HashSet<ulong> captured)
+    private void Track(MeshInstance3D mesh, HashSet<ulong> active)
     {
-        if (!captured.Add(mesh.GetInstanceId()) || !mesh.IsVisibleInTree()) return;
-        var triangles = mesh.Mesh?.GetFaces() ?? throw new InvalidOperationException($"Missing wave barrier mesh at {mesh.GetPath()}.");
-        var pose = toSea * mesh.GlobalTransform;
-        if (!pose.IsFinite() || pose.Basis.Determinant() == 0)
-            throw new InvalidOperationException($"Invalid wave barrier transform at {mesh.GetPath()}.");
-        for (int i = 0; i < triangles.Length; i += 3)
-            _faces.Add(new Face(Survey(pose * triangles[i], bed), Survey(pose * triangles[i + 1], bed),
-                Survey(pose * triangles[i + 2], bed)));
+        ulong id = mesh.GetInstanceId();
+        if (active.Add(id) && !_meshes.ContainsKey(id))
+            _meshes.Add(id, new TrackedMesh(mesh));
     }
 
-    private static Vertex Survey(Vector3 point, CoastalBathymetry bed)
+    private void OnNodeAdded(Node node)
     {
-        if (!point.IsFinite()) throw new InvalidOperationException("Wave barrier vertices must be finite.");
-        var xz = new Vector2(point.X, point.Z);
-        return new Vertex(xz, point.Y, bed.OffshoreRiseAt(xz, 1f));
+        if (_membershipDirty || node is not MeshInstance3D) return;
+        for (Node parent = node; parent != null; parent = parent.GetParent())
+            if (_rootIds.Contains(parent.GetInstanceId()))
+            {
+                _membershipDirty = true;
+                return;
+            }
+    }
+
+    private void OnNodeRemoved(Node node)
+    {
+        if (node is MeshInstance3D && _meshes.ContainsKey(node.GetInstanceId()))
+            _membershipDirty = true;
+    }
+
+    public Func<float, IReadOnlyList<(Vector2 A, Vector2 B)>> CaptureWaterlineSampler()
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        var snapshot = _slices;
+        return rise => WaveBarrierSlice.WaterlineAt(snapshot, rise);
     }
 
     public IReadOnlyList<(Vector2 A, Vector2 B)> WaterlineAt(float offshoreRiseMeters)
     {
-        if (!float.IsFinite(offshoreRiseMeters) || offshoreRiseMeters < 0 || offshoreRiseMeters > Ocean.MaxOffshoreRiseM)
-            throw new ArgumentOutOfRangeException(nameof(offshoreRiseMeters));
-        var segments = new List<(Vector2 A, Vector2 B)>();
-        foreach (Face face in _faces) face.AppendWaterline(offshoreRiseMeters, segments);
-        return segments;
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        return WaveBarrierSlice.WaterlineAt(_slices, offshoreRiseMeters);
+    }
+
+    public void Shutdown()
+    {
+        if (_disposed) return;
+        _disposed = true;
+        _tree.NodeAdded -= OnNodeAdded;
+        _tree.NodeRemoved -= OnNodeRemoved;
+        _ocean.TreeExiting -= Shutdown;
+        foreach (var mesh in _meshes.Values) mesh.BindResource(null);
+        _meshes.Clear();
+        _slices = [];
     }
 }
