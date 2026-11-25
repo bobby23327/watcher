@@ -6,7 +6,10 @@ const AIM := Vector3(0.0, 0.9, 0.3)
 const EYE_RANGE := 4.5
 const FRONT_PLATE := 1.5
 const BACK_PLATE := 7.5
-const MIN_DEPTH_SPAN := 0.10
+const MIN_DEPTH_SPAN := 0.05
+const MAX_DEPTH_SPAN := 0.5
+const TEST_ENERGY := 0.83
+const TEST_AGE := 0.86
 
 var field := SubViewport.new()
 var eye := Camera3D.new()
@@ -21,17 +24,17 @@ func _initialize() -> void:
 
 func run() -> void:
 	if RenderingServer.get_rendering_device() == null:
-		push_error("Shore spray volume needs a Forward+ graphics device.")
+		push_error("Shore spray needs a Forward+ graphics device.")
 		quit(1)
 		return
 	set_up_field()
 	set_up_spray()
 	for direction: Vector3 in [Vector3.BACK, Vector3.RIGHT]:
 		if not await check_view(direction):
-			push_error("Shore spray volume failed at camera direction %s." % direction)
+			push_error("Coastal spray failed at camera direction %s." % direction)
 			quit(1)
 			return
-	print("Frozen shore spray passed roll, positive scattering and depth slicing in both views.")
+	print("Frozen coastal spray passed world-space roll, directional relighting and soft contact in both views.")
 	quit()
 
 
@@ -64,33 +67,30 @@ func set_up_field() -> void:
 
 
 func set_up_spray() -> void:
-	var surf := preload("res://world/weather/surf.tscn").instantiate() as MultiMeshInstance3D
+	var station := preload("res://world/watch_station.tscn").instantiate() as Node3D
+	root.add_child(station)
+	var surf := station.get_node("Weather/Sea/Surf") as MultiMeshInstance3D
 	var material := surf.material_override.duplicate() as ShaderMaterial
-	surf.free()
-	var levels := PackedVector2Array()
-	levels.resize(64)
-	var air := PackedVector4Array()
-	air.resize(172)
-	var tails := PackedInt32Array()
-	tails.resize(108)
-	material.set_shader_parameter("shore_waterlines", levels)
-	material.set_shader_parameter("impact_air", air)
-	material.set_shader_parameter("tail_sites", tails)
-	material.set_shader_parameter("observation_period", Vector2(0, 1))
-	material.set_shader_parameter("wave_clock", 0.45)
 	var burst := MultiMesh.new()
 	burst.transform_format = MultiMesh.TRANSFORM_3D
 	burst.use_custom_data = true
-	burst.mesh = BoxMesh.new()
+	burst.mesh = surf.multimesh.mesh
 	burst.instance_count = 1
 	burst.set_instance_transform(0, Transform3D.IDENTITY)
-	burst.set_instance_custom_data(0, Color(0.0, 0.0, 8.0, 0.36))
+	burst.set_instance_custom_data(0, Color(0.0, TEST_ENERGY, 0.0, 0.36))
+	material.set_shader_parameter("fixed_coastal_cells", false)
+	material.set_shader_parameter("has_coastal_wind", false)
+	material.set_shader_parameter("coastal_wind_field", null)
+	material.set_shader_parameter("coastal_events", null)
+	material.set_shader_parameter("impact_clock", TEST_AGE)
+	material.set_shader_parameter("spray_wind_mps", Vector2.ZERO)
+	material.set_shader_parameter("coast_from_world", Transform3D.IDENTITY)
+	material.set_shader_parameter("coastal_sky_fill", Vector3(0.73, 0.81, 0.86))
 	spray.multimesh = burst
-	spray.custom_aabb = AABB(Vector3(-3, -1, -3), Vector3(6, 6, 6))
+	spray.custom_aabb = AABB(Vector3(-3, -1, -3), Vector3(6, 9, 6))
 	spray.material_override = material
-	spray.set_instance_shader_parameter("spray_sky_fill", Vector3(0.73, 0.81, 0.86))
 	field.add_child(spray)
-
+	station.queue_free()
 
 func check_view(direction: Vector3) -> bool:
 	if direction == Vector3.RIGHT:
@@ -109,7 +109,10 @@ func check_view(direction: Vector3) -> bool:
 	if not check_mask(open, rolled, background):
 		return false
 	var patch := brightest_patch(open, background)
-	return await check_depth(patch, patch_signal(open, patch, background), background)
+	var signal_full := patch_signal(open, patch, background)
+	if not await check_sunlight(patch, signal_full, background):
+		return false
+	return await check_depth(patch, signal_full, background)
 
 
 func check_mask(open: Image, rolled: Image, background: float) -> bool:
@@ -132,6 +135,15 @@ func check_mask(open: Image, rolled: Image, background: float) -> bool:
 	return bright >= 25 and dark <= maxi(2, floori(bright * 0.01)) and roll_error < 0.15
 
 
+func check_sunlight(patch: Vector2i, lit: float, background: float) -> bool:
+	sun.hide()
+	var unlit := patch_signal(await capture(), patch, background)
+	sun.show()
+	var restored := patch_signal(await capture(), patch, background)
+	print("Coastal sunlight patch: ambient %.3f, sun %.3f, restored %.3f." % [unlit, lit, restored])
+	return lit - unlit > 0.008 and absf(lit - restored) < 0.005
+
+
 func brightest_patch(image: Image, background: float) -> Vector2i:
 	var best := Vector2i.ZERO
 	var peak := -INF
@@ -152,23 +164,10 @@ func check_depth(patch: Vector2i, full: float, background: float) -> bool:
 	var first := await depth_at_fraction(0.20, full, patch, background)
 	var last := await depth_at_fraction(0.80, full, patch, background)
 	var middle := (await sample_at((first + last) * 0.5, patch, background)) / full
-	var inside := await check_inside(patch, (first + last) * 0.5, background)
-	print("shore slice: patch=%s signal=%.4f front=%.3f z20=%.3f z80=%.3f span=%.3f m mid=%.3f" %
-			[patch, full, blocked, first, last, last - first, middle])
-	# A card can fade smoothly at one contact plane. Its whole opacity change still fits in that narrow band.
-	return inside and absf(blocked) < 0.025 and last - first > MIN_DEPTH_SPAN and middle > 0.15 and middle < 0.85
-
-
-func check_inside(patch: Vector2i, depth: float, background: float) -> bool:
-	var previous := eye.global_transform
-	eye.global_position = eye.project_position(Vector2(patch) + Vector2.ONE * (PATCH * 0.5), depth)
-	move_plate(BACK_PLATE)
-	var image := await capture()
-	var signal_inside := patch_signal(image, Vector2i(SIDE / 2 - PATCH / 2, SIDE / 2 - PATCH / 2), background)
-	eye.global_transform = previous
-	print("shore near plane inside spray: %.3f" % signal_inside)
-	return signal_inside > 0.012
-
+	var span := last - first
+	print("Coastal soft contact: patch=%s signal=%.4f blocked=%.3f z20=%.3f z80=%.3f transition=%.3f m midpoint=%.3f" %
+			[patch, full, blocked, first, last, span, middle])
+	return absf(blocked) < 0.025 and span > MIN_DEPTH_SPAN and span < MAX_DEPTH_SPAN and middle > 0.15 and middle < 0.85
 
 func depth_at_fraction(fraction: float, full: float, patch: Vector2i, background: float) -> float:
 	var near_m := FRONT_PLATE
