@@ -30,7 +30,7 @@ internal sealed class ShoreSprayHalfView : IDisposable
             RenderTargetUpdateMode = SubViewport.UpdateMode.Disabled };
         _owner.AddChild(Viewport);
         _handoff.Destination = _resolve;
-        _capture = new Camera3D { CullMask = ShoreSprayViewLayers.Capture,
+        _capture = new Camera3D { CullMask = ShoreSprayViewLayers.Capture, PhysicsInterpolationMode = Node.PhysicsInterpolationModeEnum.Off,
             Compositor = new Compositor { CompositorEffects = [_handoff] } };
         Viewport.AddChild(_capture);
         _sheets = new MultiMeshInstance3D { Name = "HalfSpraySheets", Visible = false,
@@ -77,8 +77,9 @@ internal sealed class ShoreSprayHalfView : IDisposable
     private void ConfigureCapture(Camera3D eye)
     {
         var source = eye.GetViewport();
-        Vector2 pixels = source.GetTexture().GetSize() * source.Scaling3DScale;
-        var target = ((Vector2I)(pixels / Divisor).Ceil()).Max(Vector2I.One * Divisor);
+        // Godot truncates the scaled scene dimensions before allocating the 3D buffers.
+        var pixels = (Vector2I)(source.GetTexture().GetSize() * source.Scaling3DScale);
+        var target = ((pixels + Vector2I.One) / Divisor).Max(Vector2I.One * Divisor);
         if (Viewport.Size != target) Viewport.Size = target;
         if (Viewport.World3D != eye.GetWorld3D()) Viewport.World3D = eye.GetWorld3D();
         WaterlineView.AlignProjection(_capture, eye, eye.Far);
