@@ -33,6 +33,7 @@ F5 默认启动[游戏主场景](../game/main.tscn)。在编辑器内移动、�
 | [声学镜和针塔](tasks/instruments.md) | 调整镜碗俯角、针塔陀螺转速和风杯，独立摆放掩体、拉索等组件。 |
 | [机房、栈桥与浮标](tasks/harbour.md) | 替换绞盘、作业灯、柴油棚、补给品或浮标。浮体和空间钟声跟随同一处水面。 |
 | [海洋、天空与远景](tasks/weather.md) | 调节双级 FFT 海谱、近岸小波、破浪与接触白沫。暴雨和静海的能量参数见[动态海洋](tasks/dynamic-ocean.md)。 |
+| [拍岸浪花与湿面](tasks/coastal-impact.md) | 海滩平推白沫，陡礁产生受光水柱，细桩产生低矮绕流。事件同时控制海面泡沫和岸面干湿，导览和正式巡视共用。 |
 | [模型挡浪](tasks/swell-runtime.md) | 岛岸、码头和防波墩会削弱背侧涌浪。给网格或其父节点添加 `wave_barrier` 组即可接入。模型移动、开缺口或被水淹没后，涌浪按距离逐步传入背侧。[防波墩实机对照](media/breakwater-swell.mp4) |
 | [海鸥](../world/weather/Gulls.cs) | 银鸥依邻鸟、风向和地形沿崖与塔身滑翔，在外廊栏杆和两岛岩台停栖。打开[银鸥场景](../world/weather/gulls/silver_gull.tscn)，选中 `AnimationPlayer` 可在时间轴调整七段骨骼动作。`takeoff` 中的 `toe_off` 标记控制实际离地时刻。[模型近照](media/gull-perch.webp) · [落栏](media/gull-landing.mp4) · [起飞](media/gull-takeoff.mp4) · [蒙皮与接地回归](../tests/GullRigTest.cs) · [飞行与撤离回归](../tests/GullFlightTest.cs) |
 

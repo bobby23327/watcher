@@ -16,13 +16,16 @@ internal sealed class WaveShelterUpdates
     private float _untilSurvey = SurveyIntervalSeconds;
     private Boundary _boundary;
     private Task<Boundary> _slice;
+    private bool _hasImpactCoast;
+    internal Vector2 Heading => _heading;
+    internal event Action<CoastalImpactCell[]> CoastChanged;
 
-    private sealed record Boundary(float Rise, IReadOnlyList<(Vector2 A, Vector2 B)> Edges, WaveBarrierSegments Reflectors)
+    private sealed record Boundary(float Rise, IReadOnlyList<(Vector2 A, Vector2 B)> Edges,
+        WaveBarrierSegments Reflectors, CoastalImpactCell[] Cells)
     {
-        public static Boundary Slice(float rise, Func<float, IReadOnlyList<(Vector2 A, Vector2 B)>> sample)
+        public static Boundary Slice(float rise, CoastalBathymetry bed, IReadOnlyList<(Vector2 A, Vector2 B)> edges)
         {
-            var edges = sample(rise);
-            return new Boundary(rise, edges, new WaveBarrierSegments(edges));
+            return new Boundary(rise, edges, new WaveBarrierSegments(edges), CoastalImpactCells.Build(bed, rise, edges));
         }
     }
 
@@ -32,16 +35,16 @@ internal sealed class WaveShelterUpdates
         _particles = particles;
         _offshoreAxis = offshoreAxis;
         _heading = FftSeaSpectrum.OffshoreSwellHeading(offshoreAxis, 0);
-        _boundary = new Boundary(initialRise, Array.Empty<(Vector2, Vector2)>(), WaveBarrierSegments.Empty);
+        _boundary = new Boundary(initialRise, [], WaveBarrierSegments.Empty, []);
     }
 
     public void Bind(WaveBarrierGeometry geometry, float rise)
     {
         if (_geometry != null) throw new InvalidOperationException("The island's wave barriers are already bound.");
         _geometry = geometry ?? throw new ArgumentNullException(nameof(geometry));
-        _boundary = Boundary.Slice(rise, geometry.CaptureWaterlineSampler());
+        _boundary = Boundary.Slice(rise, _particles.Bed, geometry.CaptureWaterlineSampler()(rise));
         _field.Initialize(_boundary.Edges, _heading, rise);
-        _particles.SetBarrierWaterline(_boundary.Reflectors);
+        PublishCoast();
     }
 
     public void Advance(float frameSeconds, float waveSeconds, float rise, float stormWeight, float peakMeters)
@@ -64,17 +67,13 @@ internal sealed class WaveShelterUpdates
         var bearing = FftSeaSpectrum.OffshoreSwellHeading(_offshoreAxis, stormWeight);
         bool turned = Mathf.Abs(_heading.AngleTo(bearing)) >= BearingResolutionRad;
         if (turned) _heading = bearing;
-        if (_geometry == null && rise != _boundary.Rise)
-        {
-            _boundary = _boundary with { Rise = rise };
-            RequestPropagation();
-        }
-        else if (turned) RequestPropagation();
-        if (_slice != null || _geometry == null) return;
-        bool geometryChanged = _geometry.Refresh();
-        if (!geometryChanged && rise == _boundary.Rise) return;
-        var sample = _geometry.CaptureWaterlineSampler();
-        _slice = Task.Run(() => Boundary.Slice(rise, sample));
+        if (turned) RequestPropagation();
+        if (_slice != null) return;
+        bool geometryChanged = _geometry?.Refresh() == true;
+        if (_hasImpactCoast && !geometryChanged && rise == _boundary.Rise) return;
+        var sample = _geometry?.CaptureWaterlineSampler();
+        var bed = _particles.Bed;
+        _slice = Task.Run(() => Boundary.Slice(rise, bed, sample?.Invoke(rise) ?? Array.Empty<(Vector2, Vector2)>()));
     }
 
     private void PublishReadyBoundary()
@@ -82,8 +81,15 @@ internal sealed class WaveShelterUpdates
         if (_slice == null || !_slice.IsCompleted) return;
         _boundary = _slice.GetAwaiter().GetResult();
         _slice = null;
-        _particles.SetBarrierWaterline(_boundary.Reflectors);
+        PublishCoast();
         RequestPropagation();
+    }
+
+    private void PublishCoast()
+    {
+        _particles.SetBarrierWaterline(_boundary.Reflectors);
+        _hasImpactCoast = true;
+        CoastChanged?.Invoke(_boundary.Cells);
     }
 
     private void RequestPropagation() => _field.SetForcing(_boundary.Edges, _heading, _boundary.Rise);

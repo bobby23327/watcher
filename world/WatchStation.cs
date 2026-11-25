@@ -78,9 +78,6 @@ public partial class WatchStation : Node3D
             island.GetNode<Node3D>("Woodland/PineSites/WestRidge/Pine"));
         GetNode<Soundscape>("Soundscape").ListenTo(RequireFixture("buoy_bell"), RequireFixture("diesel_engine"));
         GetNode<Harbour>("Harbour").ConfigureOcean(Ocean);
-        GetNode<Surf>("Weather/Sea/Surf").BindRockFaces(
-            GetNode<MeshInstance3D>("BasaltIsland/ColumnarBasalt"),
-            GetNode<MeshInstance3D>("BasaltIsland/Satellite/ShatteredBasalt"));
         Ocean.BindSunlight(this);
         island.BindStoneReflections(sea.TerrainSurvey);
     }
