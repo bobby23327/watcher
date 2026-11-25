@@ -16,6 +16,7 @@ internal sealed class CoastalSprayDrawIndirect : IDisposable
     private readonly Surf _owner;
     private readonly Mesh _cutout;
     private readonly Aabb _bounds;
+    private Rid _multiMesh;
     private Rid _shader, _pipeline, _inputs, _cells, _commands;
     private int _count;
     private bool _disposed;
@@ -61,13 +62,14 @@ internal sealed class CoastalSprayDrawIndirect : IDisposable
     {
         ReleaseInputs();
         _count = 0;
-        _commands = RenderingServer.MultimeshGetCommandBufferRdRid(mesh.GetRid());
+        _multiMesh = mesh.GetRid();
+        _commands = RenderingServer.MultimeshGetCommandBufferRdRid(_multiMesh);
         if (!_commands.IsValid) throw new InvalidOperationException("Missing indirect coastal spray commands.");
         ClearDrawCount();
         if (candidates.Length == 0) return;
         byte[] data = MemoryMarshal.AsBytes(candidates.AsSpan()).ToArray();
         _cells = _device.StorageBufferCreate((uint)data.Length, data);
-        BindInputs(RenderingServer.MultimeshGetBufferRdRid(mesh.GetRid()));
+        BindInputs(RenderingServer.MultimeshGetBufferRdRid(_multiMesh));
         _count = candidates.Length;
     }
 
@@ -99,6 +101,8 @@ internal sealed class CoastalSprayDrawIndirect : IDisposable
         if (_count == 0) return;
         ClearDrawCount();
         if (activity <= 0) return;
+        // Temporal render passes can replace Godot's transform buffer when they enable motion vectors.
+        if (!_device.UniformSetIsValid(_inputs)) BindInputs(RenderingServer.MultimeshGetBufferRdRid(_multiMesh));
         var frame = new Frame(eyeAndClock, (uint)_count, activity, 0, 0);
         var bytes = MemoryMarshal.AsBytes(MemoryMarshal.CreateReadOnlySpan(ref frame, 1));
         long list = _device.ComputeListBegin();
