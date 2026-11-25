@@ -1,6 +1,8 @@
 uniform sampler2D fft_sea_field : hint_default_black, repeat_enable, filter_linear;
 uniform vec2 fft_sea_times = vec2(0.0, 1.0);
 uniform vec2 fft_sea_gains = vec2(0.0);
+uniform sampler2D swell_shelter_field : hint_default_white, repeat_disable, filter_linear;
+uniform vec4 swell_shelter_domain = vec4(0.0);
 
 const float FFT_GRID_SIDE = 64.0;
 const float FFT_LAYER_ROWS = FFT_GRID_SIDE + 1.0;
@@ -31,6 +33,24 @@ void accumulate_fft_cascade(vec2 source, float domain_m, float tile_row, float b
 	mapping[1] += dz.xz;
 }
 
+void shelter_offshore_swell(vec2 source, inout vec3 displacement, inout vec2 gradient, inout mat2 mapping) {
+	vec2 uv = (source - swell_shelter_domain.xy) * swell_shelter_domain.zw;
+	if (swell_shelter_domain.z <= 0.0 || any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) return;
+	float transmission = textureLod(swell_shelter_field, uv, 0.0).r;
+	if (transmission >= 1.0) return;
+	vec2 texel = 1.0 / vec2(textureSize(swell_shelter_field, 0));
+	vec2 delta = vec2(textureLod(swell_shelter_field, uv + vec2(texel.x, 0.0), 0.0).r
+			- textureLod(swell_shelter_field, uv - vec2(texel.x, 0.0), 0.0).r,
+			textureLod(swell_shelter_field, uv + vec2(0.0, texel.y), 0.0).r
+			- textureLod(swell_shelter_field, uv - vec2(0.0, texel.y), 0.0).r);
+	vec2 slope = delta * swell_shelter_domain.zw / (2.0 * texel);
+	// Compression and normals include the change in transmitted amplitude across the edge of the lee.
+	mapping[0] = mix(vec2(1.0, 0.0), mapping[0], transmission) + displacement.xz * slope.x;
+	mapping[1] = mix(vec2(0.0, 1.0), mapping[1], transmission) + displacement.xz * slope.y;
+	gradient = gradient * transmission + displacement.y * slope;
+	displacement *= transmission;
+}
+
 void sample_fft_orbits(vec2 source, float span, float clock, float choppiness,
 		out vec3 displacement, out vec2 gradient, out mat2 mapping) {
 	displacement = vec3(0.0);
@@ -43,6 +63,7 @@ void sample_fft_orbits(vec2 source, float span, float clock, float choppiness,
 	vec3 axes = vec3(choppiness, 1.0, choppiness);
 	if (gains.x > 0.0) {
 		accumulate_fft_cascade(source, FFT_DOMAIN_M.x, 0.0, t, axes * gains.x, displacement, gradient, mapping);
+		shelter_offshore_swell(source, displacement, gradient, mapping);
 	}
 	if (gains.y > 0.0) {
 		accumulate_fft_cascade(source, FFT_DOMAIN_M.y, FFT_TILE_ROWS, t, axes * gains.y, displacement, gradient, mapping);

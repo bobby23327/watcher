@@ -21,6 +21,8 @@ public partial class OceanWaterline : AsyncSceneTest
         "fft_sea_times",
         "fft_swell_peak_m",
         "fft_sea_gains",
+        "swell_shelter_field",
+        "swell_shelter_domain",
         "orbital_steepness",
         "wave_clock",
         "wave_scale",

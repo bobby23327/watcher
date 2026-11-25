@@ -25,6 +25,7 @@ public partial class FftSea : Node
     private Image _uploadImage;
     private FftSeaSpectrum _long;
     private FftSeaSpectrum _short;
+    private SwellShelterField _shelter;
     private WindSeaHistory _windHistory;
     private Vector2 _windHeading;
     private float? _windSpeed;
@@ -82,11 +83,14 @@ public partial class FftSea : Node
     private float SwellPeakM => Mathf.Lerp(PeakLengthM.X, StormSwellPeakM, _spectralWeather.X);
     private Vector2 _gains = FairRmsM;
 
-    public void Setup(Vector2 windDirection)
+    public void Setup(Vector2 windDirection) => Setup(windDirection, null);
+
+    internal void Setup(Vector2 windDirection, SwellShelterField shelter)
     {
         if (!(windDirection.IsFinite() && windDirection.LengthSquared() > 0.0f))
             throw new InvalidOperationException("Ocean spectra require a wind direction.");
         JoinFuture();
+        _shelter = shelter;
         var wind = windDirection.Normalized();
         var plan = new FftSeaTransform(Side);
         _long = new FftSeaSpectrum(plan, DomainM.X, PeakLengthM.X, wind, LongSeed, StormSwellPeakM);
@@ -285,6 +289,9 @@ public partial class FftSea : Node
         material.SetShaderParameter("fft_sea_times", _times);
         material.SetShaderParameter("fft_sea_gains", _gains);
         material.SetShaderParameter("fft_swell_peak_m", SwellPeakM);
+        material.SetShaderParameter("swell_shelter_domain", _shelter?.Domain ?? Vector4.Zero);
+        if (_shelter != null && material.GetShaderParameter("swell_shelter_field").AsGodotObject() != _shelter.Texture)
+            material.SetShaderParameter("swell_shelter_field", _shelter.Texture);
     }
 
     public Vector3 SampleDisplacement(Vector2 source, float gridSpan)
@@ -300,7 +307,8 @@ public partial class FftSea : Node
         var swell = SampleCascade(_lower.Swell.Samples, _upper.Swell.Samples, source, DomainM.X, derivative);
         var chop = SampleCascade(_lower.Chop.Samples, _upper.Chop.Samples, source, DomainM.Y, derivative);
         var gains = new Vector2(Resolved(gridSpan, SwellPeakM), Resolved(gridSpan, PeakLengthM.Y)) * _gains;
-        var xyz = swell * gains.X + chop * gains.Y;
+        float transmission = _shelter?.TransmissionAt(source) ?? 1f;
+        var xyz = swell * (gains.X * transmission) + chop * gains.Y;
         return new Vector3(xyz.X, xyz.Y, xyz.Z);
     }
 

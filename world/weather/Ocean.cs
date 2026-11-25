@@ -36,6 +36,8 @@ public partial class Ocean : MeshInstance3D, IEnvironmentPlayback, IDriftSea
     private PlanarReflection _mirror;
     private WaveParticles _localWaves;
     private FftSea _oceanFft;
+    private SwellShelterField _swellShelter;
+    private WaveBarrierGeometry _waveBarriers;
     private float _choppiness = 0.0f;
     private float _waveClock = 0.0f;
     private float _waveScale = 1.0f;
@@ -71,11 +73,26 @@ public partial class Ocean : MeshInstance3D, IEnvironmentPlayback, IDriftSea
     {
         if (!float.IsFinite(meters) || meters < 0 || meters > MaxOffshoreRiseM)
             throw new ArgumentOutOfRangeException(nameof(meters));
+        bool changed = OffshoreRiseMeters != meters;
         OffshoreRiseMeters = meters;
         _water.SetShaderParameter("offshore_rise_m", meters);
         _shelf?.SetShaderParameter("offshore_rise_m", meters);
         _fronts.SetOffshoreRise(meters);
         _localWaves.SetOffshoreRise(meters);
+        if (changed && _waveBarriers != null) RebuildWaveShelter();
+    }
+
+    internal void BindWaveBarriers(Node3D station)
+    {
+        _waveBarriers = new WaveBarrierGeometry(station, this, _localWaves.Bed);
+        RebuildWaveShelter();
+    }
+
+    private void RebuildWaveShelter()
+    {
+        var waterline = _waveBarriers.WaterlineAt(OffshoreRiseMeters);
+        _swellShelter.Rebuild(waterline);
+        _localWaves.SetBarrierWaterline(waterline);
     }
 
     private float MeanHeightAt(Vector2 worldXz) => _localWaves.Bed.OffshoreRiseAt(worldXz, OffshoreRiseMeters);
@@ -114,8 +131,9 @@ public partial class Ocean : MeshInstance3D, IEnvironmentPlayback, IDriftSea
         _rippleFrom = _rippleTo = _windHeading = wind;
         UpdateRipples(0);
         _surf.BindOcean(SampleHeight, wind);
-        _oceanFft.Setup(wind);
         _localWaves.Setup(wind, OffshoreRiseMeters);
+        _swellShelter = new SwellShelterField(_localWaves.Bed, FftSeaSpectrum.OffshoreSwellHeading(wind));
+        _oceanFft.Setup(wind, _swellShelter);
         _fronts.Setup(wind, _choppiness, _water, _localWaves.Bed);
         _foam.Setup(wind, _surf.WashTexture);
     }
