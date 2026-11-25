@@ -61,7 +61,7 @@ float local_foam_coverage(vec2 p, CoastContact hit, float cone_m) {
 	vec3 history = foam_history_at(p);
 	vec2 uv = abs(foam_field_uv(p) - 0.5);
 	float edge = 1.0 - smoothstep(FOAM_HISTORY_EDGE_UV.x, FOAM_HISTORY_EDGE_UV.y, max(uv.x, uv.y));
-	float near_strike = edge * coast_foam_supply(hit);
+	float near_strike = edge * (hit.isolated_rock ? islet_breaker(hit, shore_wave_heading, 0.0) : coast_foam_supply(hit));
 	float mass = max(near_strike, dot(history, vec3(0.58, 0.20, 1.0)));
 	const float WEB_UV_PER_M = 0.23;
 	float lod = log2(max(1.0, cone_m * WEB_UV_PER_M * float(textureSize(wind_sea_detail, 0).x)));

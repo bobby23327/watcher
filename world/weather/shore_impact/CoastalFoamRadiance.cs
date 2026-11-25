@@ -11,7 +11,7 @@ internal sealed class CoastalFoamRadiance
         "swell_shelter_field", "swell_shelter_domain", "swell_shelter_blend",
         "particle_wave_field", "particle_wave_gain", "particle_wave_times",
         "coastal_bed", "offshore_rise_m", "foam_previous", "foam_history",
-        "wind_sea_detail"
+        "wind_sea_detail", "shore_wave_heading"
     ];
     private static readonly StringName HistoryBlend = "foam_history_blend";
     private static readonly StringName SkyFill = "sea_sky_fill";
