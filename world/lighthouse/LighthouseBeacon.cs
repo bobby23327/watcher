@@ -25,6 +25,10 @@ public partial class LighthouseBeacon : Node3D, IEnvironmentPlayback
     private const float PrismSurfaceAlpha = 0.24f;
     private const float PrismScatterEnergy = 0.06f;
     private const float IncandescentWickEnergy = 7.0f;
+    private const float SpillSkirtWeight = 0.48f;
+    private const float DaylightSpillFraction = 0.45f;
+    private const float NightContrastSunHeight = -0.16f;
+    private const float DayContrastSunHeight = 0.25f;
     [Export]
     public Shader ArcFilamentShader { get; set; }
     [Export(PropertyHint.Range, "0.0,12.0,0.1,suffix:rpm")]
@@ -76,6 +80,7 @@ public partial class LighthouseBeacon : Node3D, IEnvironmentPlayback
     private SpotLight3D _projector;
     private SpotLight3D _lensExit;
     private SpotLight3D _lowerSpill;
+    private float _nightSpillEnergy;
     private OmniLight3D _chamberLight;
     private StandardMaterial3D _crystal;
     private ShaderMaterial _wick;
@@ -104,6 +109,7 @@ public partial class LighthouseBeacon : Node3D, IEnvironmentPlayback
         BindBeamOptics();
         _lensExit = GetNode<SpotLight3D>("%LensExit");
         _lowerSpill = GetNode<SpotLight3D>("%LowerSpill");
+        _nightSpillEnergy = _lowerSpill.LightEnergy;
         _chamberLight = GetNode<OmniLight3D>("%ChamberLight");
         _supportsVolumetricFog = RenderingServer.GetCurrentRenderingMethod() == "forward_plus";
         BindOpticalSurfaces();
@@ -231,7 +237,7 @@ public partial class LighthouseBeacon : Node3D, IEnvironmentPlayback
         _chamberLight.Visible = Powered;
         var skirt = CurrentOpticalFilter == OpticalFilter.Amber ? new Color("#f29930") : color.Darkened(0.15f);
         _projector.LightColor = CurrentOpticalFilter == OpticalFilter.Amber ? color.Lerp(skirt, 0.38f) : color;
-        _lowerSpill.LightColor = skirt;
+        _lowerSpill.LightColor = color.Lerp(skirt, SpillSkirtWeight);
         _lensExit.LightColor = color.Lerp(skirt, 0.24f);
         _chamberLight.LightColor = color;
         _beamMaterial.SetShaderParameter("beam_color", color);
@@ -244,7 +250,10 @@ public partial class LighthouseBeacon : Node3D, IEnvironmentPlayback
 
     public void SetSolarAltitude(float altitude)
     {
-        var daylight = Mathf.SmoothStep(-0.16f, 0.25f, altitude);
+        if (!float.IsFinite(altitude))
+            throw new ArgumentOutOfRangeException(nameof(altitude));
+        var daylight = Mathf.SmoothStep(NightContrastSunHeight, DayContrastSunHeight, altitude);
+        _lowerSpill.LightEnergy = _nightSpillEnergy * Mathf.Lerp(1.0f, DaylightSpillFraction, daylight);
         _beamMaterial.SetShaderParameter("daylight", daylight);
         _apertureMaterial.SetShaderParameter("daylight", daylight);
     }

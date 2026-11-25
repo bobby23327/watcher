@@ -60,6 +60,18 @@ shader = ExtResource("13_aperture")
 [sub_resource type="QuadMesh" id="FresnelPupil"]
 size = Vector2(1.0,1.0)
 
+[sub_resource type="Gradient" id="SpillAcrossBearing"]
+interpolation_mode = 2
+offsets = PackedFloat32Array(0.10, 0.28, 0.42, 0.50, 0.58, 0.72, 0.90)
+colors = PackedColorArray(0,0,0,1, 0.26,0.26,0.26,1, 0.75,0.75,0.75,1, 1,1,1,1, 0.75,0.75,0.75,1, 0.26,0.26,0.26,1, 0,0,0,1)
+
+[sub_resource type="GradientTexture2D" id="SpillProjection"]
+gradient = SubResource("SpillAcrossBearing")
+width = 128
+height = 4
+fill_from = Vector2(0, 0.5)
+fill_to = Vector2(1, 0.5)
+
 [node name="Lighthouse" type="Node3D"]
 
 [node name="MarineFog" parent="." instance=ExtResource("gallery_fog")]
@@ -204,14 +216,15 @@ light_volumetric_fog_energy = 0.95
 [node name="LowerSpill" type="SpotLight3D" parent="Beacon/Projector"]
 unique_name_in_owner = true
 position = Vector3(0,0,-3.81)
-rotation = Vector3(-0.74,0,0)
-light_energy = 4.8
-light_indirect_energy = 3.0
+rotation = Vector3(-0.55,0,0)
+light_energy = 7.8
+light_projector = SubResource("SpillProjection")
+light_indirect_energy = 1.85
 light_bake_mode = 2
-light_volumetric_fog_energy = 0.22
-spot_range = 128.0
-spot_angle = 13.0
-spot_attenuation = 0.51
+light_volumetric_fog_energy = 0.20
+spot_range = 245.0
+spot_angle = 28.0
+spot_attenuation = 0.43
 shadow_enabled = true
 
 [node name="LensExit" type="SpotLight3D" parent="Beacon"]
