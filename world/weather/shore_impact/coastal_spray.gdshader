@@ -25,6 +25,8 @@ const float TILE_PIXELS = 128.0;
 const float ATLAS_SIDE = 8.0;
 const float FRAMES_PER_ROW = 4.0;
 const float FLOW_UV_RANGE = 0.5;
+const vec3 WORLD_UP = vec3(0.0, 1.0, 0.0);
+const vec2 OVERHEAD_AXIS_BLEND = vec2(0.035, 0.16);
 
 varying flat int lane;
 varying flat float seed;
@@ -93,6 +95,23 @@ vec4 fixed_hit(vec4 custom, vec3 origin, vec3 vertical, vec3 eye) {
     return hit;
 }
 
+mat3 spray_frame(vec3 front, vec3 outward) {
+    vec3 horizon = cross(WORLD_UP, front);
+    float horizontal = length(horizon);
+    if (horizontal >= OVERHEAD_AXIS_BLEND.y) {
+        vec3 right = horizon / horizontal;
+        return mat3(right, cross(front, right), front);
+    }
+    // At the zenith gravity has no screen projection. The shore tangent stays fixed when the camera rolls.
+    vec3 tangent = cross(WORLD_UP, outward);
+    vec3 reference = normalize(tangent - front * dot(front, tangent));
+    vec3 up = cross(front, reference);
+    float angle = horizontal > OVERHEAD_AXIS_BLEND.x ? atan(dot(horizon, up), dot(horizon, reference)) : 0.0;
+    angle *= smoothstep(OVERHEAD_AXIS_BLEND.x, OVERHEAD_AXIS_BLEND.y, horizontal);
+    vec3 right = cos(angle) * reference + sin(angle) * up;
+    return mat3(right, cross(front, right), front);
+}
+
 void vertex() {
     lane = int(INSTANCE_CUSTOM.z + 0.5);
     vec3 origin = MODEL_MATRIX[3].xyz;
@@ -106,15 +125,15 @@ void vertex() {
     seed = fract(INSTANCE_CUSTOM.w + hash(floor(birth * 7.0)));
     POSITION = vec4(-2.0, -2.0, 0.0, 1.0);
     if (strength > 0.0 && age >= 0.0 && life < 1.0 && spray_activity > 0.0) {
-        vec3 right = normalize(INV_VIEW_MATRIX[0].xyz);
+        vec3 outward = normalize(MODEL_MATRIX[2].xyz);
         vec3 front = normalize(INV_VIEW_MATRIX[2].xyz);
-        vec3 up = normalize(cross(front, right));
+        mat3 frame = lane == PILE_RING ? mat3(1.0) : spray_frame(front, outward);
         sprite_coordinates = lane == COLUMN || lane == MIST ? UV : UV2;
-        vec3 offset = spray_offset(sprite_coordinates, normalize(MODEL_MATRIX[2].xyz), right, up, local_wind(origin), age);
+        vec3 offset = spray_offset(sprite_coordinates, outward, frame[0], frame[1], local_wind(origin), age);
         VERTEX = (VIEW_MATRIX * vec4(origin + offset, 1.0)).xyz;
-        sheet_right = mat3(VIEW_MATRIX) * right;
-        sheet_up = mat3(VIEW_MATRIX) * up;
-        sheet_front = mat3(VIEW_MATRIX) * front;
+        sheet_right = mat3(VIEW_MATRIX) * frame[0];
+        sheet_up = mat3(VIEW_MATRIX) * frame[1];
+        sheet_front = mat3(VIEW_MATRIX) * frame[2];
         above_launch = offset.y;
         POSITION = PROJECTION_MATRIX * vec4(VERTEX, 1.0);
     }
