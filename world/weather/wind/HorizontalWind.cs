@@ -18,6 +18,16 @@ public readonly record struct HorizontalWind
     public Vector2 Heading => Vector2.Down.Rotated(Mathf.DegToRad(FromDegrees));
     public Vector2 Velocity => Heading * Speed;
 
+    internal static Vector2 TurnToward(Vector2 heading, Vector2 target, float seconds, float responseSeconds)
+    {
+        if (seconds == 0.0f) return heading;
+        float arc = heading.AngleTo(target);
+        if (Mathf.IsEqualApprox(Mathf.Abs(arc), Mathf.Pi)) arc = -Mathf.Pi;
+        float remaining = Mathf.Exp(-seconds / responseSeconds);
+        if (Mathf.IsZeroApprox(arc * remaining)) return target;
+        return heading.Rotated(arc * (1.0f - remaining)).Normalized();
+    }
+
     public HorizontalWind(float fromDegrees, float speed)
     {
         if (!float.IsFinite(fromDegrees) || fromDegrees < 0 || fromDegrees > 360)

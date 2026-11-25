@@ -37,7 +37,7 @@ internal sealed class WindSeaHistory
     private void Retarget(Vector2 heading, float storm)
     {
         if (!heading.IsEqualApprox(_heading))
-            _targetSpectrum = _targetSpectrum.WithLocalWind(heading);
+            _targetSpectrum = _targetSpectrum.WithHeading(heading);
         _heading = heading;
         _storm = storm;
         _target = _targetSpectrum.DirectionalSeeds(storm);

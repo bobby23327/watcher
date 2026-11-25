@@ -25,17 +25,19 @@ public partial class CrestFronts : MultiMeshInstance3D
     private bool _surfaceFieldsBound;
     private static readonly StringName[] StaticSurfaceInputs =
     [
-        "ocean_wind", "orbital_steepness", "shoreline_extent", "fft_sea_field", "particle_wave_field",
+        "orbital_steepness", "shoreline_extent", "fft_sea_field", "particle_wave_field",
         "coastal_bed", "swell_shelter_domain", "swell_shelter_field"
     ];
     private static readonly StringName[] AnimatedSurfaceInputs =
     [
-        "wave_clock", "wave_scale", "squall", "fft_sea_times", "fft_sea_gains", "fft_swell_peak_m",
+        "ocean_wind", "wave_clock", "wave_scale", "squall", "fft_sea_times", "fft_sea_gains", "fft_swell_peak_m",
         "particle_wave_times", "particle_wave_gain", "swell_shelter_blend"
     ];
     private float _lastClock = -1.0f;
     private float _firstObservation;
     private Vector2 _lastEye;
+
+    internal void SetWindHeading(Vector2 heading) => _tracker.SetWindHeading(heading);
 
     internal void SetOffshoreRise(float meters)
     {

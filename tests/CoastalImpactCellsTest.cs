@@ -21,6 +21,7 @@ public partial class CoastalImpactCellsTest : AsyncSceneTest
         var coast = CoastalImpactCells.Build(bed, TideM, []);
         var result = CoastalImpactCells.Build(bed, TideM, edges);
         CheckTerrain(coast, bed);
+        CheckIslets(coast);
         CheckBarriers(result);
         edges.Reverse();
         Require(result.SequenceEqual(CoastalImpactCells.Build(bed, TideM, edges)), "Mesh order changed emitter assignments.");
@@ -72,6 +73,24 @@ public partial class CoastalImpactCellsTest : AsyncSceneTest
         Require(wall.Length > 3 && wall.All(c => c.Kind == CoastalImpactKind.Rock), "The long wall was lost or treated as piles.");
         Require(wall.All(c => (c.Position - Wall).Dot(c.Outward) > 0), "A wall normal faces the solid interior.");
         Require(wall.Any(c => c.Outward.Y > 0.9f) && wall.Any(c => c.Outward.Y < -0.9f), "One face of the wall is missing.");
+    }
+
+    private static void CheckIslets(CoastalImpactCell[] coast)
+    {
+        var outcrops = coast.Where(c => c.IsletCenter.HasValue).ToArray();
+        Require(outcrops.Any(c => c.IsletCenter.Value.Length() < 40f), "No foreground talus has a wraparound breaker.");
+        Require(outcrops.All(c => c.Kind == CoastalImpactKind.Rock), "Only isolated bedrock can seed a rock ring.");
+        Require(outcrops.Select(c => c.IsletCenter).Distinct().Count() == outcrops.Length, "Two emitters share a compact rock.");
+        using var footprints = CoastalImpactFootprints.Bake(outcrops);
+        foreach (var c in outcrops)
+        {
+            var source = (Vector2I)(c.Position + Vector2.One * CoastalImpactCells.HalfExtentMeters).Floor();
+            var pixel = footprints.GetPixelv(source);
+            var delta = (new Vector2(pixel.B, pixel.A) * 2 - Vector2.One) * 8;
+            var decoded = (Vector2)source + Vector2.One * (0.5f - CoastalImpactCells.HalfExtentMeters) - delta;
+            Require(decoded.DistanceTo(c.IsletCenter.Value) < 0.05f, "Fragment ring centre diverges from the surveyed rock.");
+        }
+        GD.Print($"Wraparound rocks at production tide: {outcrops.Length}; first centre {outcrops[0].IsletCenter}.");
     }
 
     private static void AddRectangle(List<(Vector2, Vector2)> edges, Vector2 origin, Vector2 halfSize)

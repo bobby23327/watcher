@@ -17,6 +17,7 @@ public partial class FftSea : Node
     public const float StormSwellPeakM = 108.0f;
     private static readonly Vector2 SeaBuildSeconds = new(8.5f, 1.2f);
     private static readonly Vector2 SeaDecaySeconds = new(24.0f, 2.8f);
+    private const float SwellTurnSeconds = 8.0f;
     public const float NominalStormScale = 2.75f;
     public static readonly Vector2 ResolvedStep = new Vector2(1.2f, 2.8f);
     private const int AtlasTiles = 4;
@@ -25,6 +26,12 @@ public partial class FftSea : Node
     private Image _uploadImage;
     private FftSeaSpectrum _long;
     private FftSeaSpectrum _short;
+    private FftSeaSpectrum _swellSpectrum;
+    private Vector2 _swellSpectrumAxis;
+    private Vector2 _initialHeading;
+    private Vector2 _swellAxis;
+    private Vector2 _swellTurnStart;
+    private float _swellTurnElapsed;
     private SwellShelterField _shelter;
     private WindSeaHistory _windHistory;
     private Vector2 _windHeading;
@@ -48,13 +55,16 @@ public partial class FftSea : Node
     {
         public int Tick { get; }
         public Vector2 Weather { get; }
+        public Vector2 SwellAxis { get; }
         public Tile Swell { get; }
         public Tile Chop { get; }
 
-        public Frame(int tick, FftSeaSpectrum swell, FftSeaSpectrum chop, Vector2 weather, IReadOnlyList<Vector4> windSeeds)
+        public Frame(int tick, FftSeaSpectrum swell, FftSeaSpectrum chop, Vector2 weather, Vector2 swellAxis,
+            IReadOnlyList<Vector4> windSeeds)
         {
             Tick = tick;
             Weather = weather;
+            SwellAxis = swellAxis;
             float seconds = tick / SnapshotHz;
             Swell = new Tile(swell, seconds, weather.X);
             Chop = new Tile(chop, seconds, weather.Y, windSeeds);
@@ -81,6 +91,8 @@ public partial class FftSea : Node
     internal Vector2 BandWeather => _spectralWeather;
     internal Vector2 RmsMeters => _gains;
     internal float SwellPeakM => Mathf.Lerp(PeakLengthM.X, StormSwellPeakM, _spectralWeather.X);
+    internal Vector2 SwellHeading => FftSeaSpectrum.OffshoreSwellHeading(
+        _lower.SwellAxis.Rotated(_lower.SwellAxis.AngleTo(_upper.SwellAxis) * _mix).Normalized(), _spectralWeather.X);
     private Vector2 _gains = FairRmsM;
 
     public void Setup(Vector2 windDirection) => Setup(windDirection, null);
@@ -94,6 +106,9 @@ public partial class FftSea : Node
         var wind = windDirection.Normalized();
         var plan = new FftSeaTransform(Side);
         _long = new FftSeaSpectrum(plan, DomainM.X, PeakLengthM.X, wind, LongSeed, StormSwellPeakM);
+        _swellSpectrum = _long;
+        _swellSpectrumAxis = _initialHeading = _swellAxis = _swellTurnStart = wind;
+        _swellTurnElapsed = 0.0f;
         _short = new FftSeaSpectrum(plan, DomainM.Y, PeakLengthM.Y, wind, ShortSeed, band: FftSeaSpectrum.Band.LocalWindSea);
         _windHistory = new WindSeaHistory(_short, wind);
         _windHeading = wind;
@@ -147,6 +162,9 @@ public partial class FftSea : Node
         if (!(float.IsFinite(deadCalmScale) && deadCalmScale >= 0.0f))
             throw new ArgumentOutOfRangeException(nameof(deadCalmScale));
         _liveWind = _windSpeed.HasValue;
+        _swellTurnStart = _swellAxis;
+        _swellTurnElapsed = deltaSeconds;
+        _swellAxis = HorizontalWind.TurnToward(_swellTurnStart, _windHeading, deltaSeconds, SwellTurnSeconds);
         UpdateWeatherHistory(clock, deltaSeconds, weather);
         var variance = (StormRmsM * StormRmsM) * Mathf.Pow(stormScale / NominalStormScale, 2.0f);
         var fairVariance = FairRmsM * FairRmsM;
@@ -265,12 +283,27 @@ public partial class FftSea : Node
 
     private Frame Request(int tick)
     {
-        float lead = Mathf.Max(0.0f, tick / SnapshotHz - _forcingClock) * _secondsPerWaveSecond;
+        float clockOffset = (tick / SnapshotHz - _forcingClock) * _secondsPerWaveSecond;
+        float lead = Mathf.Max(0.0f, clockOffset);
         var weather = lead > 0.0f ? AdvanceBands(_spectralWeather, _forcingTarget, lead) : _spectralWeather;
         float elapsed = Mathf.Max(0, tick - _lastWindTick) / SnapshotHz * _secondsPerWaveSecond;
         _lastWindTick = tick;
         var seeds = _liveWind ? _windHistory.Advance(_windHeading, weather.Y, elapsed) : null;
-        return new Frame(tick, _long, _short, weather, seeds);
+        var axis = _liveWind
+            ? HorizontalWind.TurnToward(_swellTurnStart, _windHeading, Mathf.Max(0.0f, _swellTurnElapsed + clockOffset), SwellTurnSeconds)
+            : _initialHeading;
+        var spectrum = _liveWind ? SwellSpectrumAt(axis) : _long;
+        return new Frame(tick, spectrum, _short, weather, axis, seeds);
+    }
+
+    private FftSeaSpectrum SwellSpectrumAt(Vector2 axis)
+    {
+        if (!axis.IsEqualApprox(_swellSpectrumAxis))
+        {
+            _swellSpectrum = _long.WithHeading(axis);
+            _swellSpectrumAxis = axis;
+        }
+        return _swellSpectrum;
     }
 
     private void JoinFuture()

@@ -4,6 +4,7 @@ using System.Threading.Tasks;
 
 public partial class ShoreRockFilmTest : AsyncSceneTest
 {
+    private enum ProbeSurface { Rock, Beach, Islet }
     private const float ImpactTime = 1f;
     private const float TransportStep = 0.125f;
     private const int ProbeCount = 4;
@@ -14,15 +15,35 @@ public partial class ShoreRockFilmTest : AsyncSceneTest
     private const string ProbeShader = """
         shader_type canvas_item;
         render_mode unshaded, blend_disabled;
-        #include "res://world/weather/shore_impact/coast_impact.gdshaderinc"
+        uniform sampler2D wind_sea_detail : hint_default_white;
+        uniform sampler2D breakup : hint_default_white;
+        uniform float wave_clock;
+        #include "res://world/weather/shore_impact/coastal_swash.gdshaderinc"
         uniform vec2 probe_center;
-        uniform float probe_clock;
+        uniform int probe_surface;
+        vec3 beach_probe(int index) {
+            vec2 p = probe_center - vec2(0, 1.5);
+            float column = index == 0 ? 0.0 : (index == 1 ? 0.035 : 0.18);
+            SwashEdge edge = water_swash(p, column, column, 0.01, 3.0, SwashFlow(vec2(0), 0.75, 1.0));
+            float exposed = index == 3 ? -0.5 : -0.09;
+            return vec3(edge.opacity, edge.core, stranded_lace(p, 0.62, exposed, 0.01, vec2(0, 1)));
+        }
+        float islet_probe(int index) {
+            CoastContact hit = coast_impact(probe_center, wave_clock);
+            vec2 center = probe_center - hit.rock_radius;
+            vec2 p = center + vec2(index == 0 ? -1.18 : 1.18, 0);
+            return islet_breaker(coast_impact(p, wave_clock), shore_wave_heading, 0.0);
+        }
         void fragment() {
             int index = int(FRAGCOORD.x);
             vec2 offset = index == 2 ? vec2(18.0, 0.0) : vec2(0.0);
             float height_m = index == 1 ? 10.0 : 0.10;
-            CoastContact contact = coast_impact(probe_center + offset, probe_clock);
-            COLOR = vec4(coast_wet_cover(height_m, contact), coast_foam_supply(contact), 0.0, 1.0);
+            CoastContact contact = coast_impact(probe_center + offset, wave_clock);
+            float high_rock = coast_wet_cover(5.7, contact, 6.0);
+            float high_quay = coast_wet_cover(5.7, contact);
+            COLOR = vec4(coast_wet_cover(height_m, contact), coast_foam_supply(contact), high_rock - high_quay, 1.0);
+            if (probe_surface == 1) COLOR.rgb = beach_probe(index);
+            if (probe_surface == 2) COLOR.rgb = vec3(islet_probe(index));
         }
         """;
     private ShaderMaterial _probe;
@@ -39,23 +60,26 @@ public partial class ShoreRockFilmTest : AsyncSceneTest
         using var events = RecordedImpact(1);
         BuildProbe(footprints.Texture, events);
         await CheckWetFeedback();
+        await CheckSwashPhases();
+        await CheckIsletWrap();
         using var noStrike = RecordedImpact(0);
         var baseline = await FoamSeries(noStrike);
         var withStrike = await FoamSeries(events);
         CheckFoamLifetime(baseline, withStrike);
+        await CheckSandMemory(noStrike);
         _view.QueueFree();
         await DrawFrame();
         GD.Print("Coastal feedback passed the high-water, dry-down, backwash and foam retention checks.");
         Quit();
     }
 
-    private static ImageTexture RecordedImpact(float energy)
+    private static ImageTexture RecordedImpact(float energy, CoastalImpactKind kind = CoastalImpactKind.Rock)
     {
         const int side = CoastalImpactGpu.Side;
         using var image = Image.CreateEmpty(side, side, false, Image.Format.Rgbaf);
         image.Fill(new Color(0, 0, 0, 0));
         var texel = (Vector2I)(Strike.Position + Vector2.One * (side / 2)).Floor();
-        image.SetPixelv(texel, new Color(ImpactTime, 0, energy, (float)Strike.Kind));
+        image.SetPixelv(texel, new Color(ImpactTime, 0, energy, (float)kind));
         return ImageTexture.CreateFromImage(image);
     }
 
@@ -73,10 +97,46 @@ public partial class ShoreRockFilmTest : AsyncSceneTest
 
     private async Task<Image> Probe(float age)
     {
-        _probe.SetShaderParameter("probe_clock", ImpactTime + age);
+        _probe.SetShaderParameter("wave_clock", ImpactTime + age);
         await DrawFrame();
         await DrawFrame();
         return _view.GetTexture().GetImage();
+    }
+
+    private async Task CheckSwashPhases()
+    {
+        using var beach = RecordedImpact(1, CoastalImpactKind.Beach);
+        _probe.SetShaderParameter("coastal_impacts", beach);
+        _probe.SetShaderParameter("probe_surface", (int)ProbeSurface.Beach);
+        using var advancing = await Probe(0.35f);
+        using var draining = await Probe(3f);
+        using var gone = await Probe(8f);
+        var middle = advancing.GetPixel(1, 0);
+        var lip = advancing.GetPixel(2, 0);
+        if (advancing.GetPixel(0, 0).R > 0.001f || middle.R <= 0.01f || middle.R >= 0.99f || lip.R < 0.99f || lip.G < 0.1f)
+            throw new InvalidOperationException($"Swash edge, feather and advancing lip disagree: middle={middle}, lip={lip}.");
+        if (draining.GetPixel(2, 0).G < 0.15f || gone.GetPixel(2, 0).G < 0.15f)
+            throw new InvalidOperationException("Shallow water lost its roller after the point impact expired.");
+        if (draining.GetPixel(2, 0).B < 0.02f || draining.GetPixel(3, 0).B > 0.001f)
+            throw new InvalidOperationException("Sand remnants must stay close to the newly exposed waterline.");
+    }
+
+    private async Task CheckIsletWrap()
+    {
+        using var rock = RecordedImpact(1);
+        var footprints = new CoastalImpactFootprints();
+        footprints.Rebuild([Strike with { IsletCenter = Strike.Position - Vector2.Right * 0.5f }]);
+        _probe.SetShaderParameter("coastal_footprints", footprints.Texture);
+        _probe.SetShaderParameter("coastal_impacts", rock);
+        _probe.SetShaderParameter("probe_surface", (int)ProbeSurface.Islet);
+        using var windward = await Probe(0.32f);
+        using var leeward = await Probe(0.76f);
+        if (windward.GetPixel(0, 0).R < 0.5f || windward.GetPixel(1, 0).R > 0.01f || leeward.GetPixel(1, 0).R < 0.5f)
+            throw new InvalidOperationException("The isolated rock must break on its incident side before the fragments wrap around it.");
+        _probe.SetShaderParameter("shore_wave_heading", Vector2.Left);
+        using var reverse = await Probe(0.32f);
+        if (reverse.GetPixel(0, 0).R > 0.01f || reverse.GetPixel(1, 0).R < 0.5f)
+            throw new InvalidOperationException("Turning the incoming swell must reverse the leading side of the breaker ring.");
     }
 
     private async Task CheckWetFeedback()
@@ -88,9 +148,13 @@ public partial class ShoreRockFilmTest : AsyncSceneTest
         using var receded = await Probe(6f);
         float stain = receded.GetPixel(0, 0).R;
         using var dry = await Probe(DryingSeconds);
+        float upperRock = recent.GetPixel(3, 0).B;
+        if (upperRock < 0.95f || dry.GetPixel(3, 0).B > 0.001f || recent.GetPixel(2, 0).B > 0.001f)
+            throw new InvalidOperationException($"A full-energy strike must wet basalt at 5.7 m locally and then dry: {upperRock:F3}.");
         if (stain <= 0 || stain >= foot || dry.GetPixel(0, 0).R > 0.001f || receded.GetPixel(0, 0).G > 0.001f)
             throw new InvalidOperationException($"Invalid drying sequence {foot:F3}, {stain:F3}, {dry.GetPixel(0, 0).R:F3}.");
         GD.Print($"Rock toe wet coverage, +0.5 s {foot:F3}, +6 s {stain:F3}, +{DryingSeconds:F0} s {dry.GetPixel(0, 0).R:F3}.");
+        GD.Print($"Upper basalt wetness at 5.7 m above the strike minus the quay control: {upperRock:F3}.");
     }
 
     private void SetupFoam(Texture2D events)
@@ -138,6 +202,47 @@ public partial class ShoreRockFilmTest : AsyncSceneTest
         _transport.QueueFree();
         await DrawFrame();
         return result;
+    }
+
+    private async Task CheckSandMemory(Texture2D noStrike)
+    {
+        SetupFoam(noStrike);
+        const float crestHeight = 1.0f;
+        SetTestSandHeight(crestHeight - 0.18f);
+        const int fullyWetTick = 19;
+        const int firstDryTick = fullyWetTick + 1;
+        const int sixDrySeconds = 144;
+        float first = await SandMemoryAcross(1, 1);
+        float wetted = await SandMemoryAcross(2, fullyWetTick);
+        SetTestSandHeight(crestHeight + 0.2f);
+        float firstDry = await SandMemoryAcross(firstDryTick, firstDryTick);
+        float drained = await SandMemoryAcross(firstDryTick + 1, firstDryTick + sixDrySeconds);
+        if (first <= 0 || first > 0.12f || wetted < 0.5f || firstDry >= wetted || firstDry < 0.89f * wetted || drained >= 0.009f)
+            throw new InvalidOperationException($"Invalid sand wetting, first receding tick or drainage: {first}, {wetted}, {firstDry}, {drained}.");
+        GD.Print($"Sand retention, first tick / wetted / first dry tick / drained: {first:F3} / {wetted:F3} / {firstDry:F3} / {drained:F3}.");
+        _transport.QueueFree();
+        await DrawFrame();
+    }
+
+    private void SetTestSandHeight(float elevation)
+    {
+        using var bed = Image.CreateEmpty(4, 4, false, Image.Format.Rgbaf);
+        float encodedDepth = Mathf.InverseLerp(CoastalBathymetry.MinDepthM, CoastalBathymetry.OffshoreDepthM, -elevation);
+        bed.Fill(new Color(encodedDepth, 0, 0, elevation));
+        _water.SetShaderParameter("coastal_bed", ImageTexture.CreateFromImage(bed));
+    }
+
+    private async Task<float> SandMemoryAcross(int firstTick, int lastTick)
+    {
+        for (int tick = firstTick; tick <= lastTick; tick++)
+        {
+            _transport.UpdateTransport(FoamTransport.StepSeconds, tick * FoamTransport.StepSeconds, Vector2.Zero, _water);
+            await DrawFrame();
+        }
+        var history = _water.GetShaderParameter("foam_history").AsGodotObject() as Texture2D
+            ?? throw new InvalidOperationException("Sand wetting did not publish a history.");
+        using var snapshot = history.GetImage();
+        return snapshot.GetPixel(FoamTransport.FieldSide / 2, FoamTransport.FieldSide / 2).A;
     }
 
     private static void CheckFoamLifetime(FoamMass[] baseline, FoamMass[] withStrike)

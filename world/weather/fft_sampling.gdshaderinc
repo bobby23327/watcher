@@ -20,10 +20,14 @@ vec3 fft_interpolated_field(vec2 uv, float blend) {
 	return mix(earlier, later, blend);
 }
 
+vec2 fft_tile_uv(vec2 source, float domain_m, float tile_row) {
+	vec2 grid = fract(source / domain_m) * FFT_GRID_SIDE;
+	return (grid + vec2(0.5, 0.5 + tile_row)) / vec2(FFT_GRID_SIDE, FFT_ATLAS_ROWS);
+}
+
 void accumulate_fft_cascade(vec2 source, float domain_m, float tile_row, float blend, vec3 amplitude,
 		inout vec3 displacement, inout vec2 gradient, inout mat2 mapping) {
-	vec2 grid = fract(source / domain_m) * FFT_GRID_SIDE;
-	vec2 uv = (grid + vec2(0.5, 0.5 + tile_row)) / vec2(FFT_GRID_SIDE, FFT_ATLAS_ROWS);
+	vec2 uv = fft_tile_uv(source, domain_m, tile_row);
 	vec2 layer = vec2(0.0, FFT_LAYER_ROWS / FFT_ATLAS_ROWS);
 	displacement += fft_interpolated_field(uv, blend) * amplitude;
 	// Filtering nodal derivatives keeps compression continuous as a breaking front crosses FFT cells.

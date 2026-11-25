@@ -3,9 +3,13 @@ const float BED_CELL_M = 1.0;
 const vec2 BED_DEPTH_RANGE_M = vec2(-2.0, 48.0);
 const vec2 SHOALING_DEPTH_M = vec2(1.0, 11.0);
 
-vec2 coastal_sounding(vec2 world_xz) {
+vec4 coastal_bed_sample(vec2 world_xz) {
 	vec2 domain_m = vec2(textureSize(coastal_bed, 0)) * BED_CELL_M;
-	vec2 encoded = textureLod(coastal_bed, world_xz / domain_m + vec2(0.5), 0.0).rg;
+	return textureLod(coastal_bed, world_xz / domain_m + vec2(0.5), 0.0);
+}
+
+vec2 coastal_sounding(vec2 world_xz) {
+	vec2 encoded = coastal_bed_sample(world_xz).rg;
 	return vec2(mix(BED_DEPTH_RANGE_M.x, BED_DEPTH_RANGE_M.y, encoded.r), encoded.g);
 }
 

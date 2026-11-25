@@ -77,6 +77,7 @@ public partial class Surf : MultiMeshInstance3D
         float activity = 1 - weather.Y;
         _impacts?.Advance(clock, heading, activity, water);
         _air?.Update(clock, GlobalTransform);
+        _draw?.BindMistWaterline(fft, bed, rise);
         _draw?.Advance(clock, _regionalWind, activity);
         var observer = GetViewport().GetCamera3D();
         if (RockStruck != null && observer != null && weather.X > 0 && activity > 0)

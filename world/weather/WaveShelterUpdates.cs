@@ -10,14 +10,12 @@ internal sealed class WaveShelterUpdates
     private const float BearingResolutionRad = Mathf.Pi / 360f;
     private readonly SwellShelterField _field;
     private readonly WaveParticles _particles;
-    private readonly Vector2 _offshoreAxis;
     private WaveBarrierGeometry _geometry;
     private Vector2 _heading;
     private float _untilSurvey = SurveyIntervalSeconds;
     private Boundary _boundary;
     private Task<Boundary> _slice;
     private bool _hasImpactCoast;
-    internal Vector2 Heading => _heading;
     internal event Action<CoastalImpactCell[]> CoastChanged;
 
     private sealed record Boundary(float Rise, IReadOnlyList<(Vector2 A, Vector2 B)> Edges,
@@ -29,12 +27,11 @@ internal sealed class WaveShelterUpdates
         }
     }
 
-    public WaveShelterUpdates(SwellShelterField field, WaveParticles particles, Vector2 offshoreAxis, float initialRise)
+    public WaveShelterUpdates(SwellShelterField field, WaveParticles particles, Vector2 heading, float initialRise)
     {
         _field = field;
         _particles = particles;
-        _offshoreAxis = offshoreAxis;
-        _heading = FftSeaSpectrum.OffshoreSwellHeading(offshoreAxis, 0);
+        _heading = heading;
         _boundary = new Boundary(initialRise, [], WaveBarrierSegments.Empty, []);
     }
 
@@ -47,7 +44,7 @@ internal sealed class WaveShelterUpdates
         PublishCoast();
     }
 
-    public void Advance(float frameSeconds, float waveSeconds, float rise, float stormWeight, float peakMeters)
+    public void Advance(float frameSeconds, float waveSeconds, float rise, Vector2 bearing, float peakMeters)
     {
         if (!float.IsFinite(frameSeconds) || frameSeconds < 0) throw new ArgumentOutOfRangeException(nameof(frameSeconds));
         if (!float.IsFinite(waveSeconds) || waveSeconds < 0) throw new ArgumentOutOfRangeException(nameof(waveSeconds));
@@ -57,14 +54,13 @@ internal sealed class WaveShelterUpdates
         if (_untilSurvey <= 0)
         {
             _untilSurvey = SurveyIntervalSeconds;
-            Survey(rise, stormWeight);
+            Survey(rise, bearing);
         }
         _field.Advance(waveSeconds, peakMeters);
     }
 
-    private void Survey(float rise, float stormWeight)
+    private void Survey(float rise, Vector2 bearing)
     {
-        var bearing = FftSeaSpectrum.OffshoreSwellHeading(_offshoreAxis, stormWeight);
         bool turned = Mathf.Abs(_heading.AngleTo(bearing)) >= BearingResolutionRad;
         if (turned) _heading = bearing;
         if (turned) RequestPropagation();

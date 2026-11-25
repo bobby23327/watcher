@@ -20,6 +20,7 @@ public partial class FftSeaTransformTest : SceneTree
         CheckSpectralDisplacement();
         CheckSurfaceDerivatives();
         CheckStormSwellScale();
+        CheckStormOrbitGain();
         var sea = new FftSea();
         Root.AddChild(sea);
         sea.Setup(Wind);
@@ -126,6 +127,34 @@ public partial class FftSeaTransformTest : SceneTree
             power += new Vector2(h * h, slope.LengthSquared());
         }
         return power;
+    }
+
+    private void CheckStormOrbitGain()
+    {
+        var plan = new FftSeaTransform(FftSea.Side);
+        var swell = new FftSeaSpectrum(plan, FftSea.DomainM.X, FftSea.PeakLengthM.X, Wind.Normalized(),
+            FftSea.LongSeed, FftSea.StormSwellPeakM);
+        var chop = new FftSeaSpectrum(plan, FftSea.DomainM.Y, FftSea.PeakLengthM.Y, Wind.Normalized(),
+            FftSea.ShortSeed, band: FftSeaSpectrum.Band.LocalWindSea);
+        const float sampleTime = 3.37f;
+        float fair = OrbitToHeightRms(swell.Snapshot(sampleTime));
+        float storm = OrbitToHeightRms(swell.Snapshot(sampleTime, 1));
+        float wind = OrbitToHeightRms(chop.Snapshot(sampleTime, 1));
+        GD.Print($"Orbital RMS / height RMS, fair, storm swell, storm wind sea: {fair:F3}, {storm:F3}, {wind:F3}.");
+        Check(Mathf.Abs(fair - 1) < Tolerance && storm > wind && wind > fair,
+            "The storm must compress the long crest most strongly while preserving fair orbits.");
+    }
+
+    private static float OrbitToHeightRms(Vector4[] samples)
+    {
+        float horizontal = 0, vertical = 0;
+        for (int cell = 0; cell < FftSea.Side * FftSea.Side; cell++)
+        {
+            var wave = samples[cell];
+            horizontal += wave.X * wave.X + wave.Z * wave.Z;
+            vertical += wave.Y * wave.Y;
+        }
+        return Mathf.Sqrt(horizontal / vertical);
     }
 
     private void CheckPeriodAndTime(FftSea sea)

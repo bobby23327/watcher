@@ -12,6 +12,8 @@ internal sealed class CoastalSprayDraw : IDisposable
     private readonly CoastalSprayDrawIndirect _indirect;
     private readonly Mesh _cutout;
     private Transform3D _coast;
+    private Texture2D _bed;
+    private float _seaRise = float.NaN;
 
     public CoastalSprayDraw(Surf owner, Texture2D events)
     {
@@ -118,6 +120,20 @@ internal sealed class CoastalSprayDraw : IDisposable
         ArgumentNullException.ThrowIfNull(coastWind);
         SetInput("coastal_wind_field", coastWind);
         SetInput("has_coastal_wind", true);
+    }
+
+    internal void BindMistWaterline(FftSea waves, CoastalBathymetry bed, float rise)
+    {
+        waves.BindTo(_spray);
+        if (_owner.Resolution == Surf.SprayResolution.Half) waves.BindTo(_offscreen);
+        if (_bed != bed.Texture)
+        {
+            _bed = bed.Texture;
+            SetInput("coastal_bed", _bed);
+        }
+        if (_seaRise == rise) return;
+        _seaRise = rise;
+        SetInput("offshore_rise_m", rise);
     }
 
     public void SetSkyFill(Vector3 skyFill) => SetInput("coastal_sky_fill", skyFill);

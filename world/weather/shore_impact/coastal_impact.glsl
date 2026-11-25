@@ -33,7 +33,7 @@ layout(push_constant, std430) uniform Forcing {
     int resurvey;
 } sea;
 
-const int RETIRED = -1, PILE = 2;
+const int RETIRED = -1, ROCK = 1, PILE = 2, ISOLATED_ROCK = 3;
 const float SWELL_DOMAIN_M = 384.0, CHOP_DOMAIN_M = 80.0, PACKET_CELL_M = 2.0;
 const float UPSTREAM_PROBE_M = 2.0;
 const vec2 CREST_GATE_M = vec2(0.16, 0.48);
@@ -90,7 +90,8 @@ vec2 coastal_surface(vec2 p) {
 }
 
 float impulse(Cell cell, vec2 surface) {
-    float incidence = cell.kind == PILE ? 1.0 : max(0.0, -dot(cell.outward, sea.heading));
+    bool wrapped = cell.kind == PILE || cell.kind == ISOLATED_ROCK;
+    float incidence = wrapped ? 1.0 : max(0.0, -dot(cell.outward, sea.heading));
     vec2 upstream = cell.position - UPSTREAM_PROBE_M * sea.heading;
     float exposure = transmission(upstream);
     float crest_gate = mix(CREST_GATE_M.x, CREST_GATE_M.y, clamp(sea.fft_gains.x / INCIDENT_AMPLITUDE_M.y, 0.0, 1.0));
@@ -122,7 +123,8 @@ void strike(Cell cell, ivec2 pixel) {
     if (energy < MIN_IMPULSE || (last.b > 0.0 && sea.clock - last.r < cooldown(pixel))) return;
     vec2 uv = cell.position / vec2(textureSize(bed, 0)) + 0.5;
     float waterline = textureLod(bed, uv, 0.0).b * sea.sea_rise + surface.x;
-    imageStore(impacts, pixel, vec4(sea.clock, waterline, energy, float(cell.kind)));
+    int surface_kind = cell.kind == ISOLATED_ROCK ? ROCK : cell.kind;
+    imageStore(impacts, pixel, vec4(sea.clock, waterline, energy, float(surface_kind)));
     imageStore(spent, pixel, uvec4(1));
 }
 

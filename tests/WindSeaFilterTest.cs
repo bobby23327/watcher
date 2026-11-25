@@ -9,15 +9,26 @@ public partial class WindSeaFilterTest : AsyncSceneTest
     private const float FarPixelM = 8.0f;
     private const float MinimumRoughnessGain = 0.05f;
     private const float MaxResidualSlopeRatio = 0.12f;
+    private const float WindrowPixelM = 0.11f;
+    private const float WindrowOnsetSpeedMps = 12.0f;
+    private const float WindrowAspectThreshold = 2.0f;
     private const string ProbeShader = """
         shader_type canvas_item;
         render_mode unshaded, blend_disabled;
         #include "res://world/weather/wind_sea_face.gdshaderinc"
         uniform float pixel_m;
         uniform float calm;
+        uniform bool measure_windrows;
+        uniform float wind_speed_mps;
         void fragment() {
-            WindFace face = sample_wind_face(FRAGCOORD.xy * pixel_m, 2.2, 0.57, 0.7, calm);
-            COLOR = vec4(dot(face.slope, face.slope), face.roughness, 0.0, 1.0);
+            vec2 parcel = FRAGCOORD.xy * pixel_m;
+            if (measure_windrows) {
+                float cover = windrow_cover(parcel, vec2(1.0, 0.0), 2.2) * windrow_forcing(wind_speed_mps);
+                COLOR = vec4(abs(dFdx(cover)), abs(dFdy(cover)), 0.0, 1.0);
+            } else {
+                WindFace face = sample_wind_face(parcel, 2.2, 0.57, 0.7, calm);
+                COLOR = vec4(dot(face.slope, face.slope), face.roughness, 0.0, 1.0);
+            }
         }
         """;
 
@@ -37,7 +48,20 @@ public partial class WindSeaFilterTest : AsyncSceneTest
             throw new InvalidOperationException("Subpixel slope energy must broaden the reflection as the ripple field recedes.");
         if (!(Mathf.IsZeroApprox(calm.X) && calm.Y > 0 && calm.Y < near.Y))
             throw new InvalidOperationException("Dead calm must keep a smooth, stationary reflection.");
+        await CheckWindrows();
         Quit();
+    }
+
+    private async Task CheckWindrows()
+    {
+        _probe.SetShaderParameter("measure_windrows", true);
+        _probe.SetShaderParameter("wind_speed_mps", WindrowOnsetSpeedMps);
+        var onset = await SamplePatch(WindrowPixelM, 0);
+        _probe.SetShaderParameter("wind_speed_mps", HorizontalWind.GaleSpeed);
+        var gale = await SamplePatch(WindrowPixelM, 0);
+        GD.Print($"Windrow along/across gradients at onset and gale: {onset}, {gale}.");
+        if (!onset.IsZeroApprox() || gale.X <= 0 || gale.Y < WindrowAspectThreshold * gale.X)
+            throw new InvalidOperationException("Only gale foam should present elongated, wind-aligned convergence lines.");
     }
 
     private void BuildProbe()
@@ -49,6 +73,7 @@ public partial class WindSeaFilterTest : AsyncSceneTest
         Root.AddChild(_field);
         _probe.Shader = new Shader { Code = ProbeShader };
         _probe.SetShaderParameter("wind_sea_detail", GD.Load<Texture2D>("res://world/weather/wind_sea_detail.res"));
+        _probe.SetShaderParameter("breakup", GD.Load<Texture2D>("res://world/weather/marine_noise.tres"));
         _field.AddChild(new ColorRect { Size = (Vector2)_field.Size, Material = _probe });
     }
 

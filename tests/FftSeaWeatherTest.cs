@@ -24,7 +24,9 @@ public partial class FftSeaWeatherTest : SceneTree
         CheckWindChange(sea);
         CheckCadence(sea);
         CheckLocalWind(sea);
+        CheckSwellTurn(sea);
         sea.Free();
+        CheckFoamTurn();
         var plan = new FftSeaTransform(FftSea.Side);
         var swell = new FftSeaSpectrum(plan, FftSea.DomainM.X, FftSea.PeakLengthM.X, Wind, FftSea.LongSeed, FftSea.StormSwellPeakM);
         var local = new FftSeaSpectrum(plan, FftSea.DomainM.Y, FftSea.PeakLengthM.Y, Wind,
@@ -123,26 +125,101 @@ public partial class FftSeaWeatherTest : SceneTree
     private void CheckStoppedWind(FftSea sea)
     {
         float windRms = sea.RmsMeters.Y;
+        var before = sea.SwellHeading;
         sea.SetAirVelocity(Vector2.Zero);
         sea.AdvanceField(75, 1 - 1 / FftSea.SnapshotHz, Vector2.Zero, FftSea.NominalStormScale, CalmAmplitude);
         Check(sea.RmsMeters.Y > 0 && sea.RmsMeters.Y < windRms, "Old chop must decay after wind stops.");
         sea.AdvanceField(140, 65, Vector2.Zero, FftSea.NominalStormScale, CalmAmplitude);
-        var longWave = sea.SampleDisplacement(Buoy, 5);
         Check(sea.RmsMeters.Y < 0.001f && sea.RmsMeters.X == FftSea.FairRmsM.X, "Still air must leave the swell intact.");
-        sea.Setup(Vector2.Right);
-        sea.UpdateField(140, Vector2.Zero, 1);
-        Check(longWave.DistanceTo(sea.SampleDisplacement(Buoy, 5)) < 1e-5f, "Local wind changed the offshore swell phase.");
+        Check(Mathf.Abs(before.AngleTo(sea.SwellHeading)) < Mathf.Pi / 8, "Still air must retain the last swell course.");
     }
 
-    private static Vector2 ShortWaveFlux(FftSea sea, float clock, float elapsed)
+    private void CheckSwellTurn(FftSea sea)
+    {
+        const float TurnSampleSeconds = 2.0f;
+        const float SettledSampleSeconds = 55.0f;
+        float step = 1 / FftSea.SnapshotHz;
+        sea.Setup(Vector2.Right);
+        sea.SetAirVelocity(Vector2.Right * 12);
+        var before = WaveFlux(sea, 0, 0, FftSeaSpectrum.Band.OffshoreSwell);
+        var displacement = sea.SampleDisplacement(Buoy, 5);
+        sea.SetAirVelocity(Vector2.Down * 12);
+        sea.AdvanceField(step, 0, Vector2.Zero, FftSea.NominalStormScale, CalmAmplitude);
+        Check(sea.SampleDisplacement(Buoy, 5) == displacement, "Setting the wind must not jump the long-wave surface.");
+        var turning = WaveFlux(sea, step + TurnSampleSeconds, TurnSampleSeconds, FftSeaSpectrum.Band.OffshoreSwell);
+        var after = WaveFlux(sea, SettledSampleSeconds, SettledSampleSeconds - TurnSampleSeconds - 2 * step,
+            FftSeaSpectrum.Band.OffshoreSwell);
+        GD.Print($"Measured long-wave flux: before {before}, turning {turning}, after {after}.");
+        float earlyTurn = Mathf.RadToDeg(before.AngleTo(turning));
+        float fullTurn = Mathf.RadToDeg(before.AngleTo(after));
+        Check(earlyTurn > 4 && earlyTurn < 45 && fullTurn > 65 && fullTurn < 110,
+            "The offshore spectrum must respond gradually to a sustained turn.");
+    }
+
+    private static Vector2 ShortWaveFlux(FftSea sea, float clock, float elapsed) =>
+        WaveFlux(sea, clock, elapsed, FftSeaSpectrum.Band.LocalWindSea);
+
+    private void CheckFoamTurn()
+    {
+        const float StepSeconds = 1f / 24;
+        var ocean = GD.Load<PackedScene>("res://world/weather/ocean.tscn").Instantiate<Ocean>();
+        Root.AddChild(ocean);
+        var water = (ShaderMaterial)ocean.MaterialOverride;
+        var initial = water.GetShaderParameter("ocean_wind").AsVector2();
+        var initialSwell = ocean.GetNode<FftSea>("FFTSea").SwellHeading;
+        ocean._Process(StepSeconds);
+        var history = water.GetShaderParameter("foam_history").AsGodotObject();
+        ocean.SetAirVelocity(initial.Orthogonal() * AirConditions.GaleSpeed);
+        ocean._Process(0);
+        Check(water.GetShaderParameter("ocean_wind").AsVector2() == initial, "Setting wind alone jumped the whitecap heading.");
+        ocean._Process(StepSeconds);
+        Check(history != null && water.GetShaderParameter("foam_previous").AsGodotObject() == history,
+            "A wind edit must preserve the existing foam concentration.");
+        for (int frame = 1; frame < 24; frame++) ocean._Process(StepSeconds);
+        CheckFoamPasses(ocean, water, initial, initialSwell);
+        CheckFoamReversal(ocean, water, StepSeconds);
+        ocean.Free();
+    }
+
+    private void CheckFoamPasses(Ocean ocean, ShaderMaterial water, Vector2 initial, Vector2 initialSwell)
+    {
+        var whitecap = water.GetShaderParameter("ocean_wind").AsVector2();
+        var drift = water.GetShaderParameter("foam_drift_heading").AsVector2();
+        float freshTurn = Mathf.Abs(initial.AngleTo(whitecap));
+        float driftTurn = Mathf.Abs(initial.AngleTo(drift));
+        float swellTurn = Mathf.Abs(initialSwell.AngleTo(ocean.GetNode<FftSea>("FFTSea").SwellHeading));
+        GD.Print($"One-second turn in degrees: fresh {Mathf.RadToDeg(freshTurn):F1}, film {Mathf.RadToDeg(driftTurn):F1}, swell {Mathf.RadToDeg(swellTurn):F1}.");
+        Check(swellTurn > 0 && swellTurn < driftTurn && driftTurn < freshTurn && freshTurn < Mathf.Pi / 2,
+            "Fresh foam, old foam and swell must turn at different speeds.");
+        foreach (var viewport in ocean.GetNode<FoamTransport>("FoamTransport").GetChildren())
+        {
+            var pass = (ShaderMaterial)viewport.GetChild<ColorRect>(0).Material;
+            const float StepToleranceRad = 0.05f;
+            Check(Mathf.Abs(pass.GetShaderParameter("ocean_wind").AsVector2().AngleTo(whitecap)) < StepToleranceRad &&
+                Mathf.Abs(pass.GetShaderParameter("foam_drift_heading").AsVector2().AngleTo(drift)) < StepToleranceRad,
+                "Both history passes must use current headings.");
+        }
+    }
+
+    private void CheckFoamReversal(Ocean ocean, ShaderMaterial water, float stepSeconds)
+    {
+        var before = water.GetShaderParameter("ocean_wind").AsVector2();
+        ocean.SetAirVelocity(-before * AirConditions.GaleSpeed);
+        ocean._Process(stepSeconds);
+        var next = water.GetShaderParameter("ocean_wind").AsVector2();
+        Check(next.IsNormalized() && Mathf.Abs(before.AngleTo(next)) is > 0 and < 0.15f,
+            "A 180-degree turn must produce a finite, gradual rotation.");
+    }
+
+    private static Vector2 WaveFlux(FftSea sea, float clock, float elapsed, FftSeaSpectrum.Band band)
     {
         sea.AdvanceField(clock, elapsed, Vector2.Zero, FftSea.NominalStormScale, CalmAmplitude);
         const int side = FftSea.Side;
-        float pitch = FftSea.DomainM.Y / side;
+        float pitch = (band == FftSeaSpectrum.Band.LocalWindSea ? FftSea.DomainM.Y : FftSea.DomainM.X) / side;
         var heights = new float[side, side];
         for (int z = 0; z < side; z++)
         for (int x = 0; x < side; x++)
-            heights[x, z] = ShortHeight(sea, new Vector2(x, z) * pitch);
+            heights[x, z] = BandHeight(sea, new Vector2(x, z) * pitch, band);
         float dt = 1 / FftSea.SnapshotHz;
         sea.AdvanceField(clock + dt, dt, Vector2.Zero, FftSea.NominalStormScale, CalmAmplitude);
         var flux = Vector2.Zero;
@@ -151,14 +228,17 @@ public partial class FftSeaWeatherTest : SceneTree
         {
             var slope = new Vector2(heights[(x + 1) % side, z] - heights[(x + side - 1) % side, z],
                 heights[x, (z + 1) % side] - heights[x, (z + side - 1) % side]);
-            flux -= slope * (ShortHeight(sea, new Vector2(x, z) * pitch) - heights[x, z]);
+            flux -= slope * (BandHeight(sea, new Vector2(x, z) * pitch, band) - heights[x, z]);
         }
         return flux.Normalized();
     }
 
     // At 5 m grid pitch the short band is filtered out and the entire long band is resolved.
-    private static float ShortHeight(FftSea sea, Vector2 point) =>
-        sea.SampleDisplacement(point, 0).Y - sea.SampleDisplacement(point, 5).Y;
+    private static float BandHeight(FftSea sea, Vector2 point, FftSeaSpectrum.Band band)
+    {
+        float swell = sea.SampleDisplacement(point, 5).Y;
+        return band == FftSeaSpectrum.Band.LocalWindSea ? sea.SampleDisplacement(point, 0).Y - swell : swell;
+    }
 
     private static Vector2 EnergyDirection(FftSeaSpectrum spectrum, float strength)
     {

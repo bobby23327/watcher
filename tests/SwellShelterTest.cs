@@ -258,7 +258,7 @@ public partial class SwellShelterTest : AsyncSceneTest
         sea.SetAirVelocity(Vector2.Left * AirConditions.FairSpeed);
         for (int i = 0; i < SurveyStepsPerFrame; i++) AdvanceShelter(sea, SurveyStepSeconds);
         Require(Mathf.Abs(sea.SwellTransmissionAt(lee) - reference.X) < TransmissionTolerance * 2,
-            "Turning the local wind displaced the shadow of the remote swell.");
+            "The wave shadow moved before the FFT advanced its swell heading.");
         var original = pillars.Position;
         pillars.Position += Vector3.Back * PierSpacingM;
         await ReachTransmission(sea, lee, reference.Y);

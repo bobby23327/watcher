@@ -1,18 +1,26 @@
 #include "res://world/weather/foam_transport_domain.gdshaderinc"
 
-uniform sampler2D foam_history : hint_default_black, repeat_disable, filter_linear;
+uniform sampler2D foam_history : hint_default_transparent, repeat_disable, filter_linear;
 
-uniform sampler2D foam_previous : hint_default_black, repeat_disable, filter_linear;
+uniform sampler2D foam_previous : hint_default_transparent, repeat_disable, filter_linear;
 uniform float foam_history_blend = 0.0;
 
-vec3 foam_history_at(vec2 world_xz) {
-	vec2 uv = foam_field_uv(world_xz);
+const vec2 FOAM_HISTORY_EDGE_UV = vec2(0.48, 0.50);
+
+vec3 foam_history_at(vec2 sea_xz) {
+	vec2 uv = foam_field_uv(sea_xz);
 	vec2 edge = abs(uv - 0.5);
-	float fade = 1.0 - smoothstep(0.48, 0.50, max(edge.x, edge.y));
-	vec3 previous = texture(foam_previous, uv).rgb;
-	return mix(previous, texture(foam_history, uv).rgb, foam_history_blend) * fade;
+	float radius = max(edge.x, edge.y);
+	if (radius >= FOAM_HISTORY_EDGE_UV.y) return vec3(0.0);
+	float fade = 1.0 - smoothstep(FOAM_HISTORY_EDGE_UV.x, FOAM_HISTORY_EDGE_UV.y, radius);
+	vec3 previous = textureLod(foam_previous, uv, 0.0).rgb;
+	return mix(previous, textureLod(foam_history, uv, 0.0).rgb, foam_history_blend) * fade;
 }
 
-vec2 transported_foam(vec2 world_xz) {
-	return foam_history_at(world_xz).rg;
+float retained_sand_at(vec2 p) {
+	vec2 uv = foam_field_uv(p);
+	if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) return 0.0;
+	float previous = textureLod(foam_previous, uv, 0.0).a;
+	float current = textureLod(foam_history, uv, 0.0).a;
+	return mix(previous, current, foam_history_blend);
 }

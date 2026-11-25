@@ -6,7 +6,7 @@ render_mode unshaded, blend_disabled;
 #include "res://world/weather/shoal_current.gdshaderinc"
 #include "res://world/weather/shore_impact/coast_impact.gdshaderinc"
 
-uniform sampler2D previous_foam : hint_default_black, repeat_disable, filter_linear;
+uniform sampler2D previous_foam : hint_default_transparent, repeat_disable, filter_linear;
 uniform float step_seconds = 0.0;
 uniform float previous_wave_clock = 0.0;
 uniform float calm = 0.0;
@@ -15,6 +15,8 @@ const float BUBBLE_DECAY_PER_SECOND = 2.65;
 const float FILM_DECAY_PER_SECOND = 0.57;
 const float SHORE_FILM_DECAY_PER_SECOND = 0.32;
 const float IMPACT_SUPPLY_PER_SECOND = 5.5;
+const float SAND_WETTING_PER_SECOND = 2.1;
+const float SAND_DRAINAGE_PER_SECOND = 0.79;
 const float FILM_YIELD = 0.27;
 const float BREAKER_SUPPLY_PER_SECOND = 3.2;
 const vec2 WET_MARGIN_METERS = vec2(-0.7, 1.0);
@@ -107,7 +109,7 @@ vec3 advected_foam(vec2 p, FoamSurface surface, float cell_m) {
 	}
 	vec2 drift = shoal_current(p) * step_seconds;
 	vec2 previous_position = surface.source + previous_orbit.xz - bounded_foam_offset(pullback * drift, MAX_STENCIL_STRETCH * length(drift));
-	vec2 along = principal_spread_axis(surface.mapping, normalize(ocean_wind));
+	vec2 along = principal_spread_axis(surface.mapping, normalize(foam_drift_heading));
 	return progressive_blur(previous_position, pullback, along, cell_m) * concentration;
 }
 
@@ -122,11 +124,22 @@ vec3 aeration_history(vec3 history, float breaking, float impact) {
 			shore_film + (1.0 - shore_film) * shore_supply), vec3(0.0), vec3(1.0));
 }
 
+float sand_memory(float signed_depth, float rock, vec2 uv) {
+	if (rock >= 0.75) return 0.0;
+	float previous = textureLod(previous_foam, uv, 0.0).a;
+	float wash = smoothstep(0.015, 0.16, signed_depth) * (1.0 - smoothstep(0.35, 0.85, signed_depth));
+	float remaining = previous * exp(-step_seconds * SAND_DRAINAGE_PER_SECOND);
+	return mix(remaining, 1.0, 1.0 - exp(-SAND_WETTING_PER_SECOND * wash * step_seconds * (1.0 - calm)));
+}
+
 void fragment() {
 	vec2 p = (UV - 0.5) * FOAM_DOMAIN_METERS;
 	float coast = basalt_shoal_distance(p);
-	float depth_m = coastal_bed_depth_m(p) + offshore_height(p);
+	vec4 bed = coastal_bed_sample(p);
+	float mean_y = offshore_rise_m * bed.b;
+	float depth_m = mix(BED_DEPTH_RANGE_M.x, BED_DEPTH_RANGE_M.y, bed.r) + mean_y;
 	vec3 history = vec3(0.0);
+	float sand = 0.0;
 	// The sounding saturates on high ground. The coastline mask disambiguates those dry inland cells.
 	if (depth_m > BED_DEPTH_RANGE_M.x + 0.02 || coast > WET_MARGIN_METERS.x) {
 		FoamSurface surface = foam_surface_at(p);
@@ -134,9 +147,12 @@ void fragment() {
 		float instability = swell_breaking_weight(surface.displacement.y, 1.0 - determinant(surface.mapping), world_gradient, depth_m);
 		float breaking = crest_front_breaking(surface.source, instability);
 		float wet = smoothstep(0.0, 0.40, depth_m + surface.displacement.y);
-		float impact = coast_foam_supply(coast_impact(p, wave_clock));
+		sand = sand_memory(mean_y - bed.a + surface.displacement.y, bed.g, UV);
+		CoastContact strike = coast_impact(p, wave_clock);
+		float impact = strike.isolated_rock ? islet_breaker(strike, shore_wave_heading, 0.0) : coast_foam_supply(strike);
 		vec3 previous = advected_foam(p, surface, SCREEN_PIXEL_SIZE.x * FOAM_DOMAIN_METERS);
 		history = aeration_history(previous, breaking, impact) * wet;
 	}
-	COLOR = vec4(history, 1.0);
+	// Half floats retain more precision near zero, so old deposits can drain all the way out.
+	COLOR = vec4(history, sand);
 }

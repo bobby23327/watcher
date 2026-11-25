@@ -40,7 +40,7 @@ internal sealed class CrestFrontTracker
     private static readonly Vector2 SeedHeightInSeaScales = new(0.27f, 0.82f);
     private static readonly Vector2 SeedCompression = new(0.057f, 0.115f);
     private readonly Event[] _events = new Event[Capacity];
-    private readonly Vector2 _wind;
+    private Vector2 _wind;
     private readonly float _steepness;
     private readonly CoastalBathymetry _bed;
     public float OffshoreRiseMeters { get; set; }
@@ -58,11 +58,17 @@ internal sealed class CrestFrontTracker
 
     public CrestFrontTracker(Vector2 wind, float steepness, CoastalBathymetry bed)
     {
-        if (!wind.IsNormalized() || !float.IsFinite(steepness) || steepness is < 0.0f or > 1.0f)
-            throw new ArgumentOutOfRangeException(nameof(steepness), "Crest tracking requires unit wind and bounded choppiness.");
-        _wind = wind;
+        if (!float.IsFinite(steepness) || steepness is < 0.0f or > 1.0f)
+            throw new ArgumentOutOfRangeException(nameof(steepness));
+        SetWindHeading(wind);
         _steepness = steepness;
         _bed = bed ?? throw new ArgumentNullException(nameof(bed));
+    }
+
+    internal void SetWindHeading(Vector2 heading)
+    {
+        if (!heading.IsNormalized()) throw new ArgumentOutOfRangeException(nameof(heading));
+        _wind = heading;
     }
 
     public void Reset()

@@ -21,6 +21,7 @@ const float DROPLET_DISTANCE_M = 25.0;
 const float MIST_ENERGY = 0.40;
 const float DROPLET_ENERGY = 0.22;
 const float DOMAIN_HALF_M = 128.0;
+const vec2 MIST_LIFETIME_S = vec2(1.85, 3.20);
 
 void emit_sheet(vec4 cell, vec4 event, int lane, float seed) {
     uint slot = atomicAdd(instance_count, 1u);
@@ -38,13 +39,13 @@ void main() {
     vec4 event = imageLoad(events, address);
     int kind = int(event.w + 0.5);
     float age = eye_and_clock.w - event.x;
-    if (event.z <= 0.0 || (kind != ROCK && kind != PILE) || age < 0.0 || age >= 2.6) return;
+    if (event.z <= 0.0 || (kind != ROCK && kind != PILE) || age < 0.0 || age >= MIST_LIFETIME_S.y) return;
     float seed = fract(sin(dot(cell.xy, vec2(12.9898, 78.233))) * 43758.5453);
     float length_s = kind == ROCK ? mix(1.15, 2.6, event.z) : mix(0.65, 1.15, event.z);
     if (age < length_s) emit_sheet(cell, event, kind == ROCK ? COLUMN : RING, seed);
     if (kind != ROCK) return;
     float distance_m = distance(eye_and_clock.xyz, vec3(cell.x, event.y, cell.y));
-    if (distance_m < MIST_DISTANCE_M && event.z > MIST_ENERGY && age < mix(1.3, 2.45, event.z))
+    if (distance_m < MIST_DISTANCE_M && event.z > MIST_ENERGY && age < mix(MIST_LIFETIME_S.x, MIST_LIFETIME_S.y, event.z))
         emit_sheet(cell, event, MIST, seed);
     if (distance_m < DROPLET_DISTANCE_M && event.z > DROPLET_ENERGY && age < mix(0.70, 1.45, event.z)) {
         for (int i = 0; i < DROPLETS_PER_BURST; i++) emit_sheet(cell, event, FIRST_DROPLET + i, seed);

@@ -3,9 +3,18 @@ uniform sampler2D breakup : repeat_enable, filter_linear_mipmap;
 
 const float GRAVITY_MPS2 = 9.81;
 const float SLOPE_SECOND_MOMENT_RANGE = 0.25;
-const vec2 SHORT_RIPPLE_TILE_M = vec2(4.8, 1.7);
+const vec2 SHORT_RIPPLE_TILE_M = vec2(4.8, 1.12);
 const vec2 SHORT_RIPPLE_DRIFT_MPS = vec2(1.10, 0.54);
 const float RIPPLE_SLOPE_RATIO = 0.53;
+const float GALE_CAPILLARY_SLOPE_RATIO = 0.67;
+const vec2 WINDROW_TILE_M = vec2(92.0, 8.6);
+// The baked tile contains sixteen cells per axis. Each strand spans metres along the wind and centimetres across it.
+const vec2 WINDROW_FILAMENT_TILE_M = vec2(39.0, 5.2);
+const vec2 WINDROW_BREAKUP_TILE_M = vec2(9.7, 2.1);
+const vec2 WINDROW_CROSS_PIXEL_FADE_M = vec2(0.12, 0.43);
+const vec2 WINDROW_ONSET_MPS = vec2(12.0, 18.0);
+const float WINDROW_DRIFT_MPS = 0.34;
+const float MAX_WINDROW_COVER = 0.042;
 const float MIN_WATER_ROUGHNESS = 0.115;
 const vec2 FILTER_PHASE_RAD = vec2(1.1, 3.14);
 
@@ -20,6 +29,28 @@ mat2 wind_frame(vec2 direction) {
 
 vec2 wind_gust_uv(vec2 axes, float clock) {
 	return axes * vec2(0.014, 0.009) - vec2(clock * 0.011, 0.0);
+}
+
+float windrow_cover(vec2 parcel, vec2 heading, float clock) {
+	vec2 axes = transpose(wind_frame(heading)) * parcel;
+	axes.x -= clock * WINDROW_DRIFT_MPS;
+	vec2 uv = axes / WINDROW_TILE_M;
+	uv.y += 0.08 * sin(TAU * (uv.x + 0.17 * uv.y));
+	float convergence = texture(breakup, uv).r;
+	vec2 filament_uv = axes / WINDROW_FILAMENT_TILE_M;
+	filament_uv.y += 0.11 * (convergence - 0.5);
+	float wall = texture(wind_sea_detail, filament_uv).b;
+	vec2 seams = vec2(axes.x, axes.y + 0.045 * axes.x) / WINDROW_BREAKUP_TILE_M;
+	float fragments = texture(breakup, seams + vec2(0.37, 0.23)).r;
+	float height = 0.72 * wall + 0.28 * fragments;
+	float threshold = mix(1.08, 0.67, smoothstep(0.46, 0.75, convergence));
+	// A distant convergence zone can span several pixels after its individual filaments disappear.
+	float resolved = 1.0 - smoothstep(WINDROW_CROSS_PIXEL_FADE_M.x, WINDROW_CROSS_PIXEL_FADE_M.y, fwidth(axes.y));
+	return smoothstep(threshold - 0.045, threshold + 0.045, height) * resolved;
+}
+
+float windrow_forcing(float wind_speed_mps) {
+	return smoothstep(WINDROW_ONSET_MPS.x, WINDROW_ONSET_MPS.y, wind_speed_mps);
 }
 
 vec2 wind_chop_uv(vec2 axes, float clock, float gust) {
@@ -51,9 +82,10 @@ vec3 filtered_wind_slopes(vec4 sample_value, float gain) {
 
 WindFace sample_wind_face(vec2 axes, float clock, float gust, float storm, float calm) {
 	mat2 crossing = wind_frame(vec2(0.848, 0.530));
-	vec2 fine_uv = (transpose(crossing) * axes - vec2(clock * SHORT_RIPPLE_DRIFT_MPS.y, 0.0)) / SHORT_RIPPLE_TILE_M.y;
+	vec2 fine_uv = transpose(crossing) * (axes - vec2(clock * SHORT_RIPPLE_DRIFT_MPS.y, 0.0)) / SHORT_RIPPLE_TILE_M.y;
 	vec3 chop = filtered_wind_slopes(texture(wind_sea_detail, wind_chop_uv(axes, clock, gust)), 1.0);
-	vec3 fine = filtered_wind_slopes(texture(wind_sea_detail, fine_uv + vec2(0.31, gust)), RIPPLE_SLOPE_RATIO);
+	float capillary_gain = mix(RIPPLE_SLOPE_RATIO, GALE_CAPILLARY_SLOPE_RATIO, storm);
+	vec3 fine = filtered_wind_slopes(texture(wind_sea_detail, fine_uv + vec2(0.31, gust)), capillary_gain);
 	vec3 trains = short_wave_train(axes, clock, vec2(0.932, -0.362), 3.85, 0.135, 1.7);
 	trains += short_wave_train(axes, clock, vec2(0.714, 0.700), 2.45, 0.11, 4.1);
 	trains += short_wave_train(axes, clock, vec2(0.998, 0.063), 1.38, 0.080, 0.6);

@@ -3,6 +3,8 @@ render_mode diffuse_burley, specular_schlick_ggx, ambient_light_disabled;
 #include "res://world/weather/rain_surfaces/rain_surface.gdshaderinc"
 #include "res://world/weather/solar_land_light.gdshaderinc"
 #include "res://world/weather/shallow_caustics.gdshaderinc"
+#include "res://world/weather/shore_impact/coastal_swash.gdshaderinc"
+#include "res://world/weather/foam_transport_sampling.gdshaderinc"
 #include "res://world/island/tracks/boot_relief.gdshaderinc"
 
 uniform vec4 shell_sand : source_color = vec4(0.70, 0.625, 0.515, 1.0);
@@ -10,6 +12,7 @@ uniform vec4 washed_sand : source_color = vec4(0.43, 0.40, 0.36, 1.0);
 uniform vec4 drowned_silt : source_color = vec4(0.36, 0.40, 0.35, 1.0);
 uniform vec4 basalt_scree : source_color = vec4(0.19, 0.23, 0.235, 1.0);
 uniform vec3 shelf_sky_irradiance = vec3(0.0);
+uniform float swash_activity = 0.0;
 varying vec3 site;
 
 float hash(vec2 p) {
@@ -28,7 +31,8 @@ float field(vec2 p) {
 
 void vertex() {
 	site = VERTEX;
-	caustic_parcel_depth = caustic_receiver((MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz, solar_direction.y);
+	caustic_parcel_depth = shelf_receiver((MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz,
+			caustic_strength > 0.0 && solar_direction.y > 0.0, swash_activity > 0.0);
 	rain_face = normalize(MODEL_NORMAL_MATRIX * NORMAL);
 }
 
@@ -64,6 +68,12 @@ vec3 sediment_pigment(float sand_mask, float pixel_m, out SandDetail detail) {
 	return mix(stone, grains * (1.0 + ridge * (0.022 + 0.025 * underwater) + mica * resolution * 0.20), sand);
 }
 
+float sand_afterwash(float sand, float column, float pixel_m) {
+	if (swash_activity <= 0.0 || sand <= 0.01 || pixel_m > 0.32 || exposed_afterwash(column) <= 0.0) return 0.0;
+	vec2 downhill = length(rain_face.xz) > 0.01 ? normalize(rain_face.xz) : shore_wave_heading;
+	return sand * swash_activity * stranded_lace(site.xz, retained_sand_at(site.xz), column, pixel_m, downhill);
+}
+
 void fragment() {
 	float pixel_m = max(fwidth(site.x), fwidth(site.z));
 	SandDetail detail;
@@ -81,6 +91,9 @@ void fragment() {
 	AO = 1.0 - 0.32 * cavity;
 	ALBEDO *= 1.0 - print_relief.y * mix(0.34, 0.22, detail.dry);
 	ROUGHNESS = mix(ROUGHNESS, min(ROUGHNESS, mix(0.24, 0.74, detail.dry)), clamp(print_relief.y, 0.0, 1.0));
+	float lace = sand_afterwash(COLOR.r, caustic_parcel_depth.z, pixel_m);
+	ALBEDO = mix(ALBEDO, STRANDED_LACE_PIGMENT, lace);
+	ROUGHNESS = mix(ROUGHNESS, 0.72, lace);
 	float sunlight = solar_cloud_transmission(world, solar_direction);
 	vec2 focus = shallow_light_gains(caustic_parcel_depth, solar_direction, sunlight * island_solar_gain);
 	land_sun_visibility = sunlight * focus.x;

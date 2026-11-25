@@ -10,6 +10,8 @@ const float MAX_AERATED_WIDTH_RATIO = 1.86;
 
 struct WaterContact {
 	float water_path_m;
+	float wet_depth_m;
+	float local_hit_weight;
 	float edge_m;
 	float filter_m;
 	float visibility;
@@ -27,27 +29,39 @@ vec3 contact_scene_view(vec2 uv, mat4 inverse_projection) {
 	return point.xyz / max(point.w, 0.000001);
 }
 
+vec3 contact_plane(vec3 hit, float footprint, out float continuous) {
+	vec3 hit_dx = dFdx(hit);
+	vec3 hit_dy = dFdy(hit);
+	float hit_footprint = max(length(hit_dx), length(hit_dy));
+	float depth_step = CONTACT_DEPTH_STEP_M + footprint * 4.0;
+	continuous = 1.0 - smoothstep(depth_step, depth_step * 2.0, hit_footprint);
+	vec3 area = cross(hit_dx, hit_dy);
+	return area * inversesqrt(max(dot(area, area), 1e-16));
+}
+
 WaterContact sample_water_contact(vec2 uv, vec3 water_view, vec3 water_world, vec3 normal_world,
 		mat4 inverse_projection, mat4 view) {
 	vec3 hit = contact_scene_view(uv, inverse_projection);
 	vec3 gap = hit - water_view;
 	vec3 normal = normalize(mat3(view) * normal_world);
-	vec3 hit_dx = dFdx(hit);
-	vec3 hit_dy = dFdy(hit);
-	vec3 area = cross(hit_dx, hit_dy);
-	vec3 solid = area * inversesqrt(max(dot(area, area), 1e-16));
+	float footprint = max(length(dFdx(water_world)), length(dFdy(water_world)));
+	float continuous;
+	vec3 solid = contact_plane(hit, footprint, continuous);
 	vec3 across = solid - normal * dot(solid, normal);
 	float tilt = length(across);
-	float footprint = max(length(dFdx(water_world)), length(dFdy(water_world)));
-	float hit_footprint = max(length(hit_dx), length(hit_dy));
-	float depth_step = CONTACT_DEPTH_STEP_M + footprint * 4.0;
-	float continuous = 1.0 - smoothstep(depth_step, depth_step * 2.0, hit_footprint);
 	float measured = length(gap);
-	float projected = abs(dot(gap, solid)) / max(tilt, CONTACT_MIN_BANK_TILT.x);
+	float plane_gap = abs(dot(gap, solid));
+	float projected = plane_gap / max(tilt, CONTACT_MIN_BANK_TILT.x);
 	WaterContact contact;
 	contact.water_path_m = gap.z <= 0.0 ? measured : 0.0;
 	// A tangent plane on the silhouette of a thin pile can intersect water metres away from the sampled wood.
 	contact.edge_m = mix(measured, max(measured * CONTACT_HIT_DISTANCE_WEIGHT, projected), continuous);
+	// A sloping beach needs the water column directly beneath the fragment, especially in a grazing view.
+	float bed_up = abs(dot(solid, view[1].xyz));
+	const vec2 LOCAL_BED_HIT_RANGE_M = vec2(1.0, 3.5);
+	contact.local_hit_weight = continuous * (1.0 - smoothstep(LOCAL_BED_HIT_RANGE_M.x, LOCAL_BED_HIT_RANGE_M.y, measured));
+	float beach = contact.local_hit_weight * smoothstep(0.38, 0.70, bed_up);
+	contact.wet_depth_m = mix(contact.edge_m, plane_gap / max(bed_up, 0.38), beach);
 	contact.filter_m = clamp(footprint, CONTACT_PIXEL_FILTER_M.x, CONTACT_PIXEL_FILTER_M.y);
 	float range_fade = 1.0 - smoothstep(CONTACT_RANGE_M.x, CONTACT_RANGE_M.y, length(water_view));
 	contact.visibility = range_fade * mix(1.0, smoothstep(CONTACT_MIN_BANK_TILT.x, CONTACT_MIN_BANK_TILT.y, tilt), continuous);

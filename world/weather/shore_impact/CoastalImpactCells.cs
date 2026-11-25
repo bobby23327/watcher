@@ -4,7 +4,7 @@ using System.Collections.Generic;
 
 internal enum CoastalImpactKind { Beach = 0, Rock = 1, Pile = 2 }
 
-internal readonly record struct CoastalImpactCell(Vector2 Position, Vector2 Outward, CoastalImpactKind Kind);
+internal readonly record struct CoastalImpactCell(Vector2 Position, Vector2 Outward, CoastalImpactKind Kind, Vector2? IsletCenter = null);
 
 internal static class CoastalImpactCells
 {
@@ -38,6 +38,7 @@ internal static class CoastalImpactCells
     private static void AddTerrain(List<CoastalImpactCell> candidates, CoastalBathymetry bed, float rise)
     {
         var previousRow = new float[FieldSide];
+        var islets = new CoastalIslets(bed, rise);
         for (int z = 0; z < FieldSide; z++)
         {
             float left = 0;
@@ -45,14 +46,14 @@ internal static class CoastalImpactCells
             {
                 Vector2 point = SurveyOrigin + new Vector2(x, z) * CoastalBathymetry.CellM;
                 float depth = bed.SampleWaterColumn(point, rise).X;
-                if (x > 0) AddCrossing(candidates, bed, rise, point, Vector2.Left, depth, left);
-                if (z > 0) AddCrossing(candidates, bed, rise, point, Vector2.Up, depth, previousRow[x]);
+                if (x > 0) AddCrossing(candidates, bed, rise, islets, point, Vector2.Left, depth, left);
+                if (z > 0) AddCrossing(candidates, bed, rise, islets, point, Vector2.Up, depth, previousRow[x]);
                 left = previousRow[x] = depth;
             }
         }
     }
 
-    private static void AddCrossing(List<CoastalImpactCell> cells, CoastalBathymetry bed, float rise,
+    private static void AddCrossing(List<CoastalImpactCell> cells, CoastalBathymetry bed, float rise, CoastalIslets islets,
         Vector2 point, Vector2 axis, float depth, float neighbor)
     {
         if ((depth > 0) == (neighbor > 0)) return;
@@ -60,7 +61,9 @@ internal static class CoastalImpactCells
         Vector2 gradient = bed.DepthGradient(zero, rise);
         Vector2 outward = gradient.IsZeroApprox() ? (depth > 0 ? -axis : axis) : gradient.Normalized();
         var kind = TerrainKind(bed, zero, outward, gradient.LengthSquared());
-        AddWet(cells, bed, rise, zero + outward * WetOffsetMeters, outward, kind);
+        var dry = depth > 0 ? point + axis * CoastalBathymetry.CellM : point;
+        var center = kind == CoastalImpactKind.Rock ? islets.CenterAt(dry) : null;
+        AddWet(cells, bed, rise, zero + outward * WetOffsetMeters, outward, kind, center);
     }
 
     private static CoastalImpactKind TerrainKind(CoastalBathymetry bed, Vector2 contact, Vector2 outward, float slopeSquared)
@@ -188,10 +191,10 @@ internal static class CoastalImpactCells
     }
 
     private static void AddWet(List<CoastalImpactCell> cells, CoastalBathymetry bed, float rise,
-        Vector2 p, Vector2 outward, CoastalImpactKind kind)
+        Vector2 p, Vector2 outward, CoastalImpactKind kind, Vector2? islet = null)
     {
         if (p.X < -HalfExtentMeters || p.Y < -HalfExtentMeters || p.X >= HalfExtentMeters || p.Y >= HalfExtentMeters) return;
-        if (bed.SampleWaterColumn(p, rise).X > 0) cells.Add(new(p, outward, kind));
+        if (bed.SampleWaterColumn(p, rise).X > 0) cells.Add(new(p, outward, kind, islet));
     }
 
     private static CoastalImpactCell[] SpaceEmitters(List<CoastalImpactCell> proposals)
@@ -205,6 +208,7 @@ internal static class CoastalImpactCells
             return a.Outward < b.Outward ? -1 : 1;
         });
         var occupied = new HashSet<Vector2I>();
+        var islets = new HashSet<Vector2>();
         var buckets = new Dictionary<Vector2I, List<CoastalImpactCell>>();
         var cells = new List<CoastalImpactCell>();
         foreach (var cell in proposals)
@@ -212,6 +216,7 @@ internal static class CoastalImpactCells
             var texel = (Vector2I)(cell.Position + HalfExtent).Floor();
             var bucket = (Vector2I)(cell.Position / EmitterSpacingMeters).Floor();
             if (occupied.Contains(texel) || IsCrowded(cell, bucket, buckets)) continue;
+            if (cell.IsletCenter is Vector2 center && !islets.Add(center)) continue;
             occupied.Add(texel);
             if (!buckets.TryGetValue(bucket, out var neighbors)) buckets.Add(bucket, neighbors = []);
             neighbors.Add(cell);

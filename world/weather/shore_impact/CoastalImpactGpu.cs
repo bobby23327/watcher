@@ -10,6 +10,7 @@ internal sealed partial class CoastalImpactGpu : IDisposable
     private const float SamplePeriod = 1f / 30f;
     private const float MaximumClockGap = 2f;
     private const int Retired = -1;
+    private const int IsolatedRock = 3;
 
     [StructLayout(LayoutKind.Sequential)]
     private readonly record struct Cell(Vector2 Position, Vector2 Outward, int Kind, int Changed);
@@ -59,7 +60,7 @@ internal sealed partial class CoastalImpactGpu : IDisposable
         foreach (var (pixel, cell) in _pending)
         {
             bool changed = !_published.TryGetValue(pixel, out var previous) || !previous.Equals(cell);
-            rows.Add(new(cell.Position, cell.Outward, (int)cell.Kind, changed ? 1 : 0));
+            rows.Add(new(cell.Position, cell.Outward, cell.IsletCenter.HasValue ? IsolatedRock : (int)cell.Kind, changed ? 1 : 0));
         }
         foreach (var (pixel, old) in _published)
             if (!_pending.ContainsKey(pixel)) rows.Add(new(old.Position, old.Outward, Retired, 1));

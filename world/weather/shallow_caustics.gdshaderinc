@@ -12,12 +12,13 @@ const vec2 CAUSTIC_FADE_DEPTH_M = vec2(3.0, 7.0);
 const float MIN_BUNDLE_AREA = 0.45;
 varying vec3 caustic_parcel_depth;
 
-vec3 caustic_receiver(vec3 bed, float solar_elevation) {
-	if (caustic_strength <= 0.0 || solar_elevation <= 0.0) return vec3(0.0);
+vec3 shelf_receiver(vec3 bed, bool sunlight, bool afterwash) {
+	if (!sunlight && !afterwash) return vec3(0.0);
 	float mean_depth = offshore_height(bed.xz) - bed.y;
 	// Outside wave reach the whole triangle remains dry or below the optical cutoff.
 	const float CREST_MARGIN_M = 8.0;
-	if (mean_depth < -CREST_MARGIN_M || mean_depth > CAUSTIC_FADE_DEPTH_M.y + CREST_MARGIN_M)
+	float max_depth = CREST_MARGIN_M + (sunlight ? CAUSTIC_FADE_DEPTH_M.y : 0.0);
+	if (mean_depth < -CREST_MARGIN_M || mean_depth > max_depth)
 		return vec3(bed.xz, mean_depth);
 	// The shelf needs just the orbital offset and elevation. Evaluate these at its vertices.
 	vec3 orbit;
@@ -36,6 +37,10 @@ vec3 caustic_receiver(vec3 bed, float solar_elevation) {
 		depth = mix(depth, still_depth + orbit.y, correction);
 	}
 	return vec3(parcel, depth);
+}
+
+vec3 caustic_receiver(vec3 bed, float solar_elevation) {
+	return shelf_receiver(bed, caustic_strength > 0.0 && solar_elevation > 0.0, false);
 }
 
 float focused_sun(vec2 surface, vec2 heading, float focus_m, float filter_m) {

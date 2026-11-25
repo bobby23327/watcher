@@ -4,6 +4,7 @@ const float EDDY_WANDER_METERS = 4.0;
 const float EDDY_WANDER_FREQUENCY = 0.11;
 const float EDDY_SPIN_PER_SECOND = 0.18;
 const float EDDY_RADIUS_SQUARED = 210.0;
+uniform vec2 foam_drift_heading = vec2(0.8105, -0.5858);
 
 vec2 lee_eddy(vec2 p, vec2 wind, float flank) {
 	vec2 crosswind = vec2(-wind.y, wind.x);
@@ -14,7 +15,7 @@ vec2 lee_eddy(vec2 p, vec2 wind, float flank) {
 }
 
 vec2 shoal_current(vec2 p) {
-	vec2 wind = normalize(ocean_wind);
+	vec2 wind = normalize(foam_drift_heading);
 	vec2 ellipse = p / SHOAL_RADII_METERS;
 	float radius_sq = max(1.0, dot(ellipse, ellipse));
 	vec2 radial = ellipse * inversesqrt(radius_sq);

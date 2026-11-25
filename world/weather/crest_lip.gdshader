@@ -5,6 +5,7 @@ render_mode skip_vertex_transform, cull_disabled, depth_draw_never, diffuse_burl
 #include "res://world/weather/sea_sky_reflection.gdshaderinc"
 #include "res://world/weather/ocean_surface.gdshaderinc"
 #include "res://world/weather/sea_scattering.gdshaderinc"
+#define AERATED_FOAM_LIGHT
 #include "res://world/weather/sea_cloud_light.gdshaderinc"
 
 uniform sampler2D breakup : repeat_enable, filter_linear_mipmap;
@@ -16,7 +17,10 @@ const float CROWN_HEIGHT = 0.45;
 const float MAX_FREEBOARD_RATIO = 0.29;
 const vec2 ATTACHMENT_BLEND_M = vec2(0.025, 0.20);
 const vec2 EYE_CROSSING_FADE_M = vec2(1.4, 4.8);
+const vec2 LIP_GRAIN_UV_PER_M = vec2(0.27, 0.35);
+const float LIP_SHADOW_STEP_M = 0.042;
 varying vec2 parcel_axes;
+varying vec2 sun_offset_uv;
 varying float crown;
 varying float lip_energy;
 varying float lip_seed;
@@ -99,6 +103,7 @@ void vertex() {
 	crown = roll * smoothstep(0.14, 0.54, strip.section);
 	lip_seed = INSTANCE_CUSTOM.b;
 	parcel_axes = vec2(dot(strip.source, strip.forward), dot(strip.source, strip.tangent));
+	sun_offset_uv = vec2(dot(strip.forward, sea_scatter_to_sun.xz), dot(strip.tangent, sea_scatter_to_sun.xz)) * LIP_GRAIN_UV_PER_M * LIP_SHADOW_STEP_M;
 	lip_world = point;
 	VERTEX = (VIEW_MATRIX * vec4(point, 1.0)).xyz;
 	NORMAL = normalize(mat3(VIEW_MATRIX) * curl_normal(strip, slope, lip_energy));
@@ -108,10 +113,13 @@ void vertex() {
 
 void fragment() {
 	float clump = texture(breakup, parcel_axes * vec2(0.24, 0.105) + lip_seed).r;
-	vec2 grains = texture(wind_sea_detail, parcel_axes * vec2(0.27, 0.35) + vec2(lip_seed, clump * 0.08)).rb;
+	vec2 grain_uv = parcel_axes * LIP_GRAIN_UV_PER_M + vec2(lip_seed, clump * 0.08);
+	vec2 grains = texture(wind_sea_detail, grain_uv).rb;
+	float lit_height = texture(wind_sea_detail, grain_uv + sun_offset_uv).b;
 	float lace = smoothstep(0.34, 0.77, clump + 0.78 * (grains.x - 0.5) + 0.24 * (grains.y - 0.5));
 	float froth = smoothstep(0.11, 0.87, crown) * lace;
-	ALBEDO = mix(vec3(0.018, 0.087, 0.089), vec3(0.59, 0.66, 0.64), froth);
+	sea_foam_light = vec2(froth, max(0.0, lit_height - grains.y));
+	ALBEDO = mix(vec3(0.018, 0.087, 0.089), AERATED_CORE_ALBEDO, froth);
 	ROUGHNESS = mix(0.21, 0.76, froth);
 	SPECULAR = 0.34;
 	vec3 macro_normal = normalize(mat3(INV_VIEW_MATRIX) * NORMAL);
@@ -121,5 +129,5 @@ void fragment() {
 	vec3 sky = sea_sky_radiance(reflected, ROUGHNESS, squall, 0.0) * smoothstep(-0.18, 0.22, reflected.y);
 	EMISSION = sea_sky_fill * ALBEDO + sky * fresnel * (1.0 - froth);
 	sea_sun_visibility = sea_cloud_transmission(lip_world);
-	ALPHA = smoothstep(0.04, 0.42, lip_energy) * (0.085 + 0.84 * froth);
+	ALPHA = smoothstep(0.04, 0.42, lip_energy) * (0.085 + 0.90 * froth);
 }

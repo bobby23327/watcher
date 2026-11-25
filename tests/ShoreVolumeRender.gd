@@ -10,6 +10,10 @@ const MIN_DEPTH_SPAN := 0.05
 const MAX_DEPTH_SPAN := 0.5
 const TEST_ENERGY := 0.83
 const TEST_AGE := 0.86
+const MIST_LANE := 2
+const MIST_VIEW_HEIGHT_M := 6.0
+const MIST_WIND_MPS := 6.0
+const TEST_WATER_RISE_M := 1.0
 
 var field := SubViewport.new()
 var eye := Camera3D.new()
@@ -34,7 +38,11 @@ func run() -> void:
 			push_error("Coastal spray failed at camera direction %s." % direction)
 			quit(1)
 			return
-	print("Frozen coastal spray passed world-space roll, directional relighting and soft contact in both views.")
+	if not await check_mist_drift():
+		push_error("Coastal mist did not follow the FFT waterline and wind in the rendered view.")
+		quit(1)
+		return
+	print("Frozen coastal spray passed world-space roll, relighting, soft contact and low mist drift.")
 	quit()
 
 
@@ -113,6 +121,42 @@ func check_view(direction: Vector3) -> bool:
 	if not await check_sunlight(patch, signal_full, background):
 		return false
 	return await check_depth(patch, signal_full, background)
+
+
+func check_mist_drift() -> bool:
+	var material := spray.material_override as ShaderMaterial
+	spray.multimesh.set_instance_custom_data(0, Color(0.0, TEST_ENERGY, MIST_LANE, 0.36))
+	plate.hide()
+	eye.set_orthogonal(MIST_VIEW_HEIGHT_M, 0.05, 12.0)
+	eye.look_at_from_position(Vector3(0.0, 0.6, EYE_RANGE), Vector3(0.0, 0.6, 0.0), Vector3.UP)
+	spray.hide()
+	var bare := await capture()
+	spray.show()
+	var atlas := Image.create(2, 2, false, Image.FORMAT_RGBAF)
+	atlas.fill(Color(0.0, TEST_WATER_RISE_M, 0.0, 1.0))
+	material.set_shader_parameter("fft_sea_field", ImageTexture.create_from_image(atlas))
+	material.set_shader_parameter("swell_shelter_domain", Vector4.ZERO)
+	material.set_shader_parameter("offshore_rise_m", 0.0)
+	material.set_shader_parameter("fft_sea_gains", Vector2.ZERO)
+	var calm := mist_moments(await capture(), bare)
+	material.set_shader_parameter("fft_sea_gains", Vector2.RIGHT)
+	var raised := mist_moments(await capture(), bare)
+	material.set_shader_parameter("spray_wind_mps", Vector2.RIGHT * MIST_WIND_MPS)
+	var wind := mist_moments(await capture(), bare)
+	if minf(calm.z, minf(raised.z, wind.z)) < 1.0: return false
+	var rise_m := (calm.y / calm.z - raised.y / raised.z) * MIST_VIEW_HEIGHT_M / SIDE
+	var drift_m := (wind.x / wind.z - raised.x / raised.z) * MIST_VIEW_HEIGHT_M / SIDE
+	print("Coastal mist vertical lift %.3f m, downwind displacement %.3f m." % [rise_m, drift_m])
+	return absf(rise_m - TEST_WATER_RISE_M) < 0.12 and drift_m > 0.45
+
+
+func mist_moments(frame: Image, bare: Image) -> Vector3:
+	var moments := Vector3.ZERO
+	for y in SIDE:
+		for x in SIDE:
+			var delta := frame.get_pixel(x, y).get_luminance() - bare.get_pixel(x, y).get_luminance()
+			moments += Vector3(x, y, 1.0) * maxf(delta, 0.0)
+	return moments
 
 
 func check_mask(open: Image, rolled: Image, background: float) -> bool:
