@@ -9,6 +9,8 @@ public partial class CoastalImpactCellsTest : AsyncSceneTest
     private const float TideM = 18f;
     private static readonly Vector2 Pile = new(80, -64);
     private static readonly Vector2 Wall = new(94, -84);
+    private static readonly Vector2 SandScarp = new(-19.6f, 23.58f);
+    private static readonly Vector2 CoveBasalt = new(-18.923f, 29.603f);
 
     protected override Task RunTest()
     {
@@ -51,8 +53,11 @@ public partial class CoastalImpactCellsTest : AsyncSceneTest
 
     private static void CheckTerrain(CoastalImpactCell[] coast, CoastalBathymetry bed)
     {
-        Require(coast.Any(c => c.Kind == CoastalImpactKind.Rock), "No cliff crossed the terrain waterline.");
-        Require(coast.Any(c => c.Kind == CoastalImpactKind.Beach), "No low bank crossed the terrain waterline.");
+        Require(coast.Any(c => c.Position.DistanceTo(CoveBasalt) < 1 && c.Kind == CoastalImpactKind.Rock),
+            "The basalt outcrop at the western beach edge should make a plume.");
+        var sand = coast.Where(c => c.Position.DistanceTo(SandScarp) < 2.5f).ToArray();
+        Require(sand.Length > 0 && sand.All(c => c.Kind == CoastalImpactKind.Beach),
+            "The steep, soft sand scarp on the western beach should receive only swash.");
         Require(coast.All(c => c.Outward.IsNormalized()), "A coast normal is not unit length.");
         int facingSea = coast.Count(c => bed.SampleWaterColumn(c.Position + c.Outward, TideM).X >
             bed.SampleWaterColumn(c.Position - c.Outward, TideM).X);
