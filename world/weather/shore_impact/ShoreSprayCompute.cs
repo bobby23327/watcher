@@ -3,21 +3,23 @@ using System;
 
 internal sealed class ShoreSprayCompute : IDisposable
 {
-    internal readonly record struct Images(Rid First, Rid Second, Rid Third, Rid Fourth);
+    internal enum Pass { Capture, Resolve, ResolveMsaa }
+    internal readonly record struct Images(Rid First, Rid Second, Rid Third, Rid Fourth, Rid Samples = default);
     private const int Workgroup = 8;
     private readonly RenderingDevice _device;
     private readonly Rid _shader, _pipeline;
-    private readonly int _sampledSlots;
+    private readonly Pass _pass;
     private readonly Rid _sampler;
     private Images _bound;
     private Rid _uniforms;
 
-    internal ShoreSprayCompute(RenderingDevice device, RDShaderFile file, int sampledSlots, Rid sampler)
+    internal ShoreSprayCompute(RenderingDevice device, RDShaderFile file, Pass pass, Rid sampler)
     {
         _device = device;
-        _sampledSlots = sampledSlots;
+        _pass = pass;
         _sampler = sampler;
-        using var spirv = file.GetSpirV();
+        string variant = pass switch { Pass.Resolve => "single", Pass.ResolveMsaa => "msaa", _ => "" };
+        using var spirv = file.GetSpirV(variant);
         string error = spirv.GetStageCompileError(RenderingDevice.ShaderStage.Compute);
         if (error.Length != 0) throw new InvalidOperationException(error);
         _shader = Require(device.ShaderCreateFromSpirV(spirv), file.ResourcePath);
@@ -40,12 +42,11 @@ internal sealed class ShoreSprayCompute : IDisposable
     {
         FreeUniforms();
         var bindings = new Godot.Collections.Array<RDUniform>();
-        foreach (Rid image in new[] { images.First, images.Second, images.Third, images.Fourth })
+        foreach (Rid image in new[] { images.First, images.Second, images.Third, images.Fourth, images.Samples })
         {
-            bool sampled = bindings.Count < _sampledSlots;
-            var uniform = new RDUniform { Binding = bindings.Count, UniformType = sampled
-                ? RenderingDevice.UniformType.SamplerWithTexture : RenderingDevice.UniformType.Image };
-            if (sampled) uniform.AddId(_sampler);
+            if (bindings.Count == 4 && _pass != Pass.ResolveMsaa) break;
+            var uniform = new RDUniform { Binding = bindings.Count, UniformType = ImageBinding(bindings.Count) };
+            if (uniform.UniformType == RenderingDevice.UniformType.SamplerWithTexture) uniform.AddId(_sampler);
             uniform.AddId(image);
             bindings.Add(uniform);
         }
@@ -53,6 +54,13 @@ internal sealed class ShoreSprayCompute : IDisposable
         foreach (var binding in bindings) binding.Dispose();
         _bound = images;
     }
+
+    private RenderingDevice.UniformType ImageBinding(int index) => index switch {
+        0 or 1 => RenderingDevice.UniformType.SamplerWithTexture,
+        2 when _pass == Pass.Resolve => RenderingDevice.UniformType.SamplerWithTexture,
+        2 or 4 when _pass == Pass.ResolveMsaa => RenderingDevice.UniformType.Texture,
+        _ => RenderingDevice.UniformType.Image
+    };
 
     internal static Rid Require(Rid handle, string name) => handle.IsValid ? handle
         : throw new InvalidOperationException($"Could not allocate {name}.");

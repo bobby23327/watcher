@@ -11,7 +11,7 @@ public partial class ShoreSprayResolveEffect : CompositorEffect
     private readonly RDShaderFile _captureProgram = GD.Load<RDShaderFile>(ShaderRoot + "shore_spray_capture.glsl");
     private readonly RDShaderFile _resolveProgram = GD.Load<RDShaderFile>(ShaderRoot + "shore_spray_resolve.glsl");
     private RenderingDevice _device;
-    private ShoreSprayCompute _capture, _resolve;
+    private ShoreSprayCompute _capture, _resolve, _resolveMsaa;
     private Rid _color, _depth, _linear, _nearest;
     private Vector2I _extent;
     private Transform3D _sourceCamera;
@@ -23,10 +23,10 @@ public partial class ShoreSprayResolveEffect : CompositorEffect
     {
         EffectCallbackType = EffectCallbackTypeEnum.PostTransparent;
         AccessResolvedColor = true;
-        AccessResolvedDepth = true;
+        AccessResolvedDepth = false;
     }
 
-    internal void ResetSource() => RenderingServer.CallOnRenderThread(Callable.From(() => _sourceFrame = null));
+    internal void ResetSource() => RenderingServer.CallOnRenderThread(Callable.From(() => { _sourceFrame = null; }));
     internal void ReleaseOnRenderThread() => RenderingServer.CallOnRenderThread(Callable.From(Release));
 
     internal void Capture(RenderData data)
@@ -53,12 +53,14 @@ public partial class ShoreSprayResolveEffect : CompositorEffect
         Vector2I size = buffers.GetInternalSize();
         Vector2I mismatch = (_extent * 2 - size).Abs();
         if (mismatch.X > 1 || mismatch.Y > 1) return;
-        var images = new ShoreSprayCompute.Images(_color, _depth, buffers.GetDepthLayer(0, false), buffers.GetColorLayer(0, false));
+        bool msaa = buffers.GetTextureSamples() != RenderingDevice.TextureSamples.Samples1;
+        var images = new ShoreSprayCompute.Images(_color, _depth, buffers.GetDepthLayer(0, msaa), buffers.GetColorLayer(0, false),
+            msaa ? buffers.GetColorLayer(0, true) : default);
         Projection inverse = camera.GetCamProjection().Inverse();
         ReadOnlySpan<float> coefficients = stackalloc float[] { inverse.Z.Z, inverse.W.Z, inverse.Z.W, inverse.W.W };
         bool measure = MeasureGpu;
         if (measure) _device.CaptureTimestamp(BeginMarker);
-        _resolve.Dispatch(size, images, MemoryMarshal.AsBytes(coefficients));
+        (msaa ? _resolveMsaa : _resolve).Dispatch(size, images, MemoryMarshal.AsBytes(coefficients));
         if (measure) _device.CaptureTimestamp(EndMarker);
     }
 
@@ -68,8 +70,9 @@ public partial class ShoreSprayResolveEffect : CompositorEffect
         _device = RenderingServer.GetRenderingDevice() ?? throw new InvalidOperationException("Shore spray needs Forward+.");
         _linear = MakeSampler(RenderingDevice.SamplerFilter.Linear);
         _nearest = MakeSampler(RenderingDevice.SamplerFilter.Nearest);
-        _capture = new ShoreSprayCompute(_device, _captureProgram, 2, _nearest);
-        _resolve = new ShoreSprayCompute(_device, _resolveProgram, 3, _linear);
+        _capture = new ShoreSprayCompute(_device, _captureProgram, ShoreSprayCompute.Pass.Capture, _nearest);
+        _resolve = new ShoreSprayCompute(_device, _resolveProgram, ShoreSprayCompute.Pass.Resolve, _linear);
+        _resolveMsaa = new ShoreSprayCompute(_device, _resolveProgram, ShoreSprayCompute.Pass.ResolveMsaa, _linear);
     }
 
     private Rid MakeSampler(RenderingDevice.SamplerFilter filter)
@@ -109,6 +112,7 @@ public partial class ShoreSprayResolveEffect : CompositorEffect
         if (_device == null) return;
         _capture?.Dispose();
         _resolve?.Dispose();
+        _resolveMsaa?.Dispose();
         FreeImages();
         _device.FreeRid(_linear);
         _device.FreeRid(_nearest);
