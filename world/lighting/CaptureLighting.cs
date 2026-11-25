@@ -5,7 +5,7 @@ internal sealed class CaptureLighting
     private Environment _source;
     private Environment _capture;
 
-    public Environment GetFor(Camera3D observer)
+    public Environment GetFor(Camera3D observer, bool includeVolumeFog = true)
     {
         var source = observer.Environment ?? observer.GetWorld3D().Environment ?? observer.GetWorld3D().FallbackEnvironment;
         if (source != _source)
@@ -13,7 +13,7 @@ internal sealed class CaptureLighting
             _source = source;
             _capture = source == null ? null : MakeCapture(source);
         }
-        if (source != null) SyncWeather(source, _capture);
+        if (source != null) SyncWeather(source, _capture, includeVolumeFog);
         return _capture;
     }
 
@@ -29,7 +29,7 @@ internal sealed class CaptureLighting
         return copy;
     }
 
-    private static void SyncWeather(Environment source, Environment copy)
+    private static void SyncWeather(Environment source, Environment copy, bool includeVolumeFog)
     {
         copy.Sky = source.Sky;
         copy.AmbientLightSource = source.AmbientLightSource;
@@ -42,7 +42,8 @@ internal sealed class CaptureLighting
         copy.FogSkyAffect = source.FogSkyAffect;
         copy.FogAerialPerspective = source.FogAerialPerspective;
         copy.FogDensity = source.FogDensity;
-        copy.VolumetricFogEnabled = source.VolumetricFogEnabled;
+        copy.FogEnabled = source.FogEnabled;
+        copy.VolumetricFogEnabled = includeVolumeFog && source.VolumetricFogEnabled;
         copy.VolumetricFogDensity = source.VolumetricFogDensity;
     }
 }

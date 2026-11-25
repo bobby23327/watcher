@@ -8,6 +8,7 @@ internal sealed class CoastalSprayDraw : IDisposable
     private static readonly Aabb FlightBounds = new(new Vector3(-168, -10, -168), new Vector3(336, 92, 336));
     private readonly Surf _owner;
     private readonly ShaderMaterial _spray;
+    private ShaderMaterial _offscreen;
     private readonly CoastalSprayDrawIndirect _indirect;
     private readonly Mesh _cutout;
     private Transform3D _coast;
@@ -61,6 +62,30 @@ internal sealed class CoastalSprayDraw : IDisposable
         return mesh;
     }
 
+    internal ShaderMaterial BindOffscreen()
+    {
+        if (_offscreen != null) return _offscreen;
+        _offscreen = new ShaderMaterial { RenderPriority = AfterSeaPriority,
+            Shader = GD.Load<Shader>(AssetRoot + "coastal_spray_half.gdshader")
+                ?? throw new InvalidOperationException("The half-resolution coastal spray shader is missing.") };
+        return _offscreen;
+    }
+
+    internal void CopyOffscreenInputs()
+    {
+        foreach (var input in _offscreen.Shader.GetShaderUniformList())
+        {
+            StringName name = input.AsGodotDictionary()["name"].AsStringName();
+            _offscreen.SetShaderParameter(name, _spray.GetShaderParameter(name));
+        }
+    }
+
+    private void SetInput(StringName name, Variant value)
+    {
+        _spray.SetShaderParameter(name, value);
+        _offscreen?.SetShaderParameter(name, value);
+    }
+
     public void Rebuild(CoastalImpactCell[] cells)
     {
         if (_indirect != null) _indirect.Rebuild(cells);
@@ -71,13 +96,13 @@ internal sealed class CoastalSprayDraw : IDisposable
     {
         if (!float.IsFinite(clock) || !windMps.IsFinite() || !(activity >= 0 && activity <= 1))
             throw new ArgumentOutOfRangeException(nameof(clock), "Invalid coastal spray forcing.");
-        _spray.SetShaderParameter("impact_clock", clock);
-        _spray.SetShaderParameter("spray_wind_mps", windMps);
-        _spray.SetShaderParameter("spray_activity", activity);
+        SetInput("impact_clock", clock);
+        SetInput("spray_wind_mps", windMps);
+        SetInput("spray_activity", activity);
         var coast = _owner.GlobalTransform;
         if (coast != _coast)
         {
-            _spray.SetShaderParameter("coast_from_world", coast.AffineInverse());
+            SetInput("coast_from_world", coast.AffineInverse());
             _coast = coast;
         }
         if (_indirect == null) return;
@@ -90,11 +115,11 @@ internal sealed class CoastalSprayDraw : IDisposable
     public void SetWindField(Texture2D coastWind)
     {
         ArgumentNullException.ThrowIfNull(coastWind);
-        _spray.SetShaderParameter("coastal_wind_field", coastWind);
-        _spray.SetShaderParameter("has_coastal_wind", true);
+        SetInput("coastal_wind_field", coastWind);
+        SetInput("has_coastal_wind", true);
     }
 
-    public void SetSkyFill(Vector3 skyFill) => _spray.SetShaderParameter("coastal_sky_fill", skyFill);
+    public void SetSkyFill(Vector3 skyFill) => SetInput("coastal_sky_fill", skyFill);
 
     public void Dispose() => _indirect?.Dispose();
 }

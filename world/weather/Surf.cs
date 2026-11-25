@@ -4,6 +4,23 @@ using System;
 [Tool]
 public partial class Surf : MultiMeshInstance3D
 {
+    public enum SprayResolution { Full, Half }
+
+    private SprayResolution _resolution = SprayResolution.Full;
+    private ShoreSprayHalfView _half;
+    [Export]
+    public SprayResolution Resolution
+    {
+        get => _resolution;
+        set
+        {
+            if (!Enum.IsDefined(value)) throw new ArgumentOutOfRangeException(nameof(value));
+            _resolution = value;
+            ApplyResolution();
+        }
+    }
+
+    internal SubViewport HalfSprayViewport => _half?.Viewport;
     private readonly ShoreImpactFeedback _feedback = new();
     private CoastalImpactGpu _impacts;
     private CoastalSprayDraw _draw;
@@ -19,6 +36,15 @@ public partial class Surf : MultiMeshInstance3D
         if (RenderingServer.GetRenderingDevice() == null) return;
         _impacts = new CoastalImpactGpu();
         _draw = new CoastalSprayDraw(this, _impacts.Events);
+        ApplyResolution();
+    }
+
+    private void ApplyResolution()
+    {
+        if (_draw == null) return;
+        if (_resolution == SprayResolution.Half)
+            _half ??= new ShoreSprayHalfView(this, _draw);
+        _half?.SetEnabled(_resolution == SprayResolution.Half);
     }
 
     internal void BindAtmosphere(Func<Vector3, AirConditions> airAt)
@@ -61,7 +87,10 @@ public partial class Surf : MultiMeshInstance3D
 
     public override void _ExitTree()
     {
+        _half?.Dispose();
+        _half = null;
         _draw?.Dispose();
+        _draw = null;
         _impacts?.Dispose();
         _air?.Dispose();
     }
