@@ -1,0 +1,14 @@
+[remap]
+
+importer="glsl"
+type="RDShaderFile"
+uid="uid://b65uyf2fsm8v1"
+path="res://.godot/imported/ShoreStormTimingDepth.glsl-4e3602acd05409ae3b1a08eaa239e0ec.res"
+
+[deps]
+
+source_file="res://tests/ShoreStormTimingDepth.glsl"
+dest_files=["res://.godot/imported/ShoreStormTimingDepth.glsl-4e3602acd05409ae3b1a08eaa239e0ec.res"]
+
+[params]
+
