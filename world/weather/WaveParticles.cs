@@ -1,5 +1,6 @@
 using Godot;
 using System;
+using System.Collections.Generic;
 
 [Tool]
 public partial class WaveParticles : Node
@@ -22,6 +23,7 @@ public partial class WaveParticles : Node
     }
     public CoastalBathymetry Bed => _solver.Bed ?? throw new InvalidOperationException("Set up coastal particles before reading bathymetry.");
     private readonly WaveParticlesSolver _solver = new();
+    private WaveBarrierSegments _barriers = WaveBarrierSegments.Empty;
     private long _task = NoTask;
     private bool _discardPending = false;
     private WaveParticlesSolver.Population _nextPopulation = WaveParticlesSolver.Population.Continue;
@@ -62,6 +64,9 @@ public partial class WaveParticles : Node
     }
 
     internal void SetAirVelocity(Vector2 velocity) => _airVelocity = velocity;
+
+    internal void SetBarrierWaterline(IReadOnlyList<(Vector2 A, Vector2 B)> segments) =>
+        _barriers = new WaveBarrierSegments(segments);
 
     public void SetOffshoreRise(float meters)
     {
@@ -137,7 +142,9 @@ public partial class WaveParticles : Node
         int steps = Mathf.Clamp(Mathf.CeilToInt(seconds / WaveParticlesSolver.StepSeconds), 1, MaxStepsPerSnapshot);
         _queuedStep = steps * WaveParticlesSolver.StepSeconds;
         float rise = _offshoreRiseMeters;
-        _task = WorkerThreadPool.AddTask(Callable.From(() => _solver.PrepareSteps(weather, population, heading, windGain, steps, rise)), false, "Coastal wave particles");
+        var barriers = _barriers;
+        var advance = Callable.From(() => _solver.PrepareSteps(weather, population, heading, windGain, steps, rise, barriers));
+        _task = WorkerThreadPool.AddTask(advance, false, "Coastal wave particles");
         _nextPopulation = WaveParticlesSolver.Population.Continue;
     }
 

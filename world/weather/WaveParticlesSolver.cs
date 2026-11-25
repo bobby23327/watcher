@@ -49,7 +49,11 @@ public partial class WaveParticlesSolver : RefCounted
 
     public void PrepareStep(Vector2 weather, Population population) => PrepareSteps(weather, population, _initialHeading, 1.0f, 1, _offshoreRiseMeters);
 
-    internal void PrepareSteps(Vector2 weather, Population population, Vector2 heading, float windGain, int steps, float offshoreRiseMeters)
+    internal void PrepareSteps(Vector2 weather, Population population, Vector2 heading, float windGain, int steps, float offshoreRiseMeters) =>
+        PrepareSteps(weather, population, heading, windGain, steps, offshoreRiseMeters, WaveBarrierSegments.Empty);
+
+    internal void PrepareSteps(Vector2 weather, Population population, Vector2 heading, float windGain, int steps,
+        float offshoreRiseMeters, WaveBarrierSegments barriers)
     {
         if (_offshoreRiseMeters != offshoreRiseMeters)
         {
@@ -57,11 +61,11 @@ public partial class WaveParticlesSolver : RefCounted
             _offshoreRiseMeters = offshoreRiseMeters;
         }
         for (int i = 0; i < steps; i++)
-            AdvanceRays(weather, i == 0 ? population : Population.Continue, heading, windGain);
+            AdvanceRays(weather, i == 0 ? population : Population.Continue, heading, windGain, barriers);
         Field.Rasterize(_rays);
     }
 
-    private void AdvanceRays(Vector2 weather, Population population, Vector2 heading, float windGain)
+    private void AdvanceRays(Vector2 weather, Population population, Vector2 heading, float windGain, WaveBarrierSegments barriers)
     {
         var target = Mathf.RoundToInt(Mathf.Lerp(FairCount, StormCount, weather.X) * (1.0f - weather.Y));
         for (int slot = 0; slot < _rays.Count; slot++)
@@ -78,7 +82,7 @@ public partial class WaveParticlesSolver : RefCounted
                     continue;
                 ray.Spawn(heading, weather.X, _rng, WaveParticlesRay.Birth.NewWindWave, Bed, windGain, _offshoreRiseMeters);
             }
-            ray.Advance(StepSeconds, Bed, _offshoreRiseMeters);
+            ray.AdvanceWithBarriers(StepSeconds, Bed, _offshoreRiseMeters, barriers);
         }
     }
 }

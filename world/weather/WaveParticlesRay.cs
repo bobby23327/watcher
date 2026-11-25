@@ -12,6 +12,7 @@ public partial class WaveParticlesRay : RefCounted
     private const float DepthBreakingLossPerSecond = 1.45f;
     private const float MaxHeadingChangePerSecond = 1.8f;
     private const float RockCoverForReflection = 0.5f;
+    private const float ReflectedClearanceM = 0.001f;
     public const float DeepGroupRatio = 0.5f;
     public const float ReflectedAmplitude = 0.55f;
     public const float ExtinctionPerSecond = 0.013f;
@@ -81,14 +82,17 @@ public partial class WaveParticlesRay : RefCounted
         throw new System.InvalidOperationException("The surveyed packet emission ring must have an open-water side.");
     }
 
-    public void Advance(float seconds, CoastalBathymetry bed, float offshoreRiseMeters = 0)
+    public void Advance(float seconds, CoastalBathymetry bed, float offshoreRiseMeters = 0) =>
+        AdvanceWithBarriers(seconds, bed, offshoreRiseMeters, WaveBarrierSegments.Empty);
+
+    internal void AdvanceWithBarriers(float seconds, CoastalBathymetry bed, float offshoreRiseMeters, WaveBarrierSegments barriers)
     {
         Age += seconds;
         float depth = bed.SampleWaterColumn(Center, offshoreRiseMeters).X;
         var wave = ResolveBand(depth);
         if (wave.RefractionRate > 0.0f)
             Refract(bed.DepthGradient(Center, offshoreRiseMeters), wave.RefractionRate, seconds);
-        if (!Travel(wave.GroupSpeed * seconds, bed, offshoreRiseMeters))
+        if (!Travel(wave.GroupSpeed * seconds, bed, offshoreRiseMeters, barriers))
             return;
         var intrinsic = _deepK * _deepSpeed * SpectralFrequencyRatios;
         Phases = (Phases + (intrinsic - wave.GroupSpeed * WaveNumbers) * seconds).PosMod(Mathf.Tau);
@@ -116,26 +120,39 @@ public partial class WaveParticlesRay : RefCounted
         Heading = Heading.Rotated(Mathf.Clamp(turn, -MaxHeadingChangePerSecond, MaxHeadingChangePerSecond) * seconds);
     }
 
-    private bool Travel(float distance, CoastalBathymetry bed, float offshoreRiseMeters)
+    private bool Travel(float distance, CoastalBathymetry bed, float offshoreRiseMeters, WaveBarrierSegments barriers)
     {
         var next = Center + distance * Heading;
+        bool hitBarrier = barriers.TryHit(Center, next, out var contact);
+        if (hitBarrier) next = Center.Lerp(next, contact.Fraction);
         var sounding = bed.SampleWaterColumn(next, offshoreRiseMeters);
         if (sounding.X >= FiniteDepthWave.MinNavigableDepthM)
         {
             Center = next;
+            if (hitBarrier)
+            {
+                // Restart on the incident side so the same triangle seam cannot consume energy twice.
+                Center += contact.Normal * ReflectedClearanceM;
+                Reflect(contact.Normal);
+            }
             return true;
         }
         var normal = bed.DepthGradient(next, offshoreRiseMeters).Normalized();
         if (sounding.Y >= RockCoverForReflection && Heading.Dot(normal) < 0)
         {
-            Heading = Heading.Bounce(normal).Normalized();
-            _sourceAmplitude *= ReflectedAmplitude;
+            Reflect(normal);
             return true;
         }
         // A grounded packet runs out on sediment. Keeping it alive would seed standing crests over dry sand.
         Age = Lifetime;
         Amplitude = 0;
         return false;
+    }
+
+    private void Reflect(Vector2 normal)
+    {
+        Heading = Heading.Bounce(normal).Normalized();
+        _sourceAmplitude *= ReflectedAmplitude;
     }
 
     private float UnbrokenAmplitude(float groupSpeed)
