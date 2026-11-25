@@ -12,9 +12,10 @@ uniform float previous_wave_clock = 0.0;
 uniform float calm = 0.0;
 
 const float BUBBLE_DECAY_PER_SECOND = 2.65;
-const float FILM_DECAY_PER_SECOND = 0.32;
+const float FILM_DECAY_PER_SECOND = 0.57;
+const float SHORE_FILM_DECAY_PER_SECOND = 0.32;
 const float IMPACT_SUPPLY_PER_SECOND = 5.5;
-const float FILM_YIELD = 0.43;
+const float FILM_YIELD = 0.27;
 const float BREAKER_SUPPLY_PER_SECOND = 3.2;
 const vec2 WET_MARGIN_METERS = vec2(-0.7, 1.0);
 const int SURFACE_INVERSE_STEPS = 3;
@@ -56,9 +57,9 @@ FoamSurface foam_surface_at(vec2 p) {
 	return surface;
 }
 
-vec2 foam_from_history(vec2 uv) {
+vec3 foam_from_history(vec2 uv) {
 	float in_bounds = float(all(equal(uv, clamp(uv, vec2(0.0), vec2(1.0)))));
-	return texture(previous_foam, uv).rg * in_bounds;
+	return texture(previous_foam, uv).rgb * in_bounds;
 }
 
 vec2 principal_spread_axis(mat2 mapping, vec2 wind) {
@@ -74,22 +75,22 @@ vec2 principal_spread_axis(mat2 mapping, vec2 wind) {
 	return normalize((difference >= 0.0) ? vec2(gap + difference, shear) : vec2(shear, gap - difference));
 }
 
-vec2 progressive_blur(vec2 origin, mat2 pullback, vec2 along, float cell_m) {
+vec3 progressive_blur(vec2 origin, mat2 pullback, vec2 along, float cell_m) {
 	vec2 film = vec2(mix(FILM_ALONG_M2PS.x, FILM_ALONG_M2PS.y, squall), mix(FILM_ACROSS_M2PS.x, FILM_ACROSS_M2PS.y, squall));
 	// Enlarging the stencil on a long frame keeps every diffusion weight positive.
 	float radius = max(cell_m, sqrt(2.0 * (film.x + film.y) * step_seconds / MAX_DIFFUSED_FRACTION));
-	vec2 along_weight = vec2(BUBBLE_DIFFUSIVITY_M2PS.x, film.x) * (step_seconds / (radius * radius));
-	vec2 across_weight = vec2(BUBBLE_DIFFUSIVITY_M2PS.y, film.y) * (step_seconds / (radius * radius));
+	vec3 along_weight = vec3(BUBBLE_DIFFUSIVITY_M2PS.x, film.xx) * (step_seconds / (radius * radius));
+	vec3 across_weight = vec3(BUBBLE_DIFFUSIVITY_M2PS.y, film.yy) * (step_seconds / (radius * radius));
 	vec2 center_uv = foam_field_uv(origin);
 	vec2 major = bounded_foam_offset(pullback * along, MAX_STENCIL_STRETCH) * (radius / FOAM_DOMAIN_METERS);
 	vec2 minor = bounded_foam_offset(pullback * vec2(-along.y, along.x), MAX_STENCIL_STRETCH) * (radius / FOAM_DOMAIN_METERS);
-	vec2 center = foam_from_history(center_uv) * (1.0 - 2.0 * (along_weight + across_weight));
-	vec2 parallel = foam_from_history(center_uv + major) + foam_from_history(center_uv - major);
-	vec2 transverse = foam_from_history(center_uv + minor) + foam_from_history(center_uv - minor);
+	vec3 center = foam_from_history(center_uv) * (1.0 - 2.0 * (along_weight + across_weight));
+	vec3 parallel = foam_from_history(center_uv + major) + foam_from_history(center_uv - major);
+	vec3 transverse = foam_from_history(center_uv + minor) + foam_from_history(center_uv - minor);
 	return center + parallel * along_weight + transverse * across_weight;
 }
 
-vec2 advected_bubbles(vec2 p, FoamSurface surface, float cell_m) {
+vec3 advected_foam(vec2 p, FoamSurface surface, float cell_m) {
 	vec3 previous_orbit;
 	vec2 ignored_gradient;
 	mat2 previous_mapping;
@@ -110,20 +111,22 @@ vec2 advected_bubbles(vec2 p, FoamSurface surface, float cell_m) {
 	return progressive_blur(previous_position, pullback, along, cell_m) * concentration;
 }
 
-vec2 aeration_history(vec2 history, float breaking, float impact) {
+vec3 aeration_history(vec3 history, float breaking, float impact) {
 	float bubbles = history.r * exp(-step_seconds * BUBBLE_DECAY_PER_SECOND);
 	float film = history.g * exp(-step_seconds * FILM_DECAY_PER_SECOND) + (history.r - bubbles) * FILM_YIELD;
-	float supply = BREAKER_SUPPLY_PER_SECOND * breaking + IMPACT_SUPPLY_PER_SECOND * impact;
-	float emission = 1.0 - exp(-step_seconds * supply * (1.0 - calm));
-	film += (1.0 - film) * (1.0 - exp(-step_seconds * IMPACT_SUPPLY_PER_SECOND * impact * (1.0 - calm)));
-	return clamp(vec2(bubbles + (1.0 - bubbles) * emission, film), vec2(0.0), vec2(1.0));
+	float water_time = step_seconds * (1.0 - calm);
+	float breaking_supply = 1.0 - exp(-water_time * BREAKER_SUPPLY_PER_SECOND * breaking);
+	float shore_supply = 1.0 - exp(-water_time * IMPACT_SUPPLY_PER_SECOND * impact);
+	float shore_film = history.b * exp(-step_seconds * SHORE_FILM_DECAY_PER_SECOND);
+	return clamp(vec3(bubbles + (1.0 - bubbles) * breaking_supply, film,
+			shore_film + (1.0 - shore_film) * shore_supply), vec3(0.0), vec3(1.0));
 }
 
 void fragment() {
 	vec2 p = (UV - 0.5) * FOAM_DOMAIN_METERS;
 	float coast = basalt_shoal_distance(p);
 	float depth_m = coastal_bed_depth_m(p) + offshore_height(p);
-	vec2 history = vec2(0.0);
+	vec3 history = vec3(0.0);
 	// The sounding saturates on high ground. The coastline mask disambiguates those dry inland cells.
 	if (depth_m > BED_DEPTH_RANGE_M.x + 0.02 || coast > WET_MARGIN_METERS.x) {
 		FoamSurface surface = foam_surface_at(p);
@@ -132,8 +135,8 @@ void fragment() {
 		float breaking = crest_front_breaking(surface.source, instability);
 		float wet = smoothstep(0.0, 0.40, depth_m + surface.displacement.y);
 		float impact = coast_foam_supply(coast_impact(p, wave_clock));
-		vec2 previous = advected_bubbles(p, surface, SCREEN_PIXEL_SIZE.x * FOAM_DOMAIN_METERS);
+		vec3 previous = advected_foam(p, surface, SCREEN_PIXEL_SIZE.x * FOAM_DOMAIN_METERS);
 		history = aeration_history(previous, breaking, impact) * wet;
 	}
-	COLOR = vec4(history, 0.0, 1.0);
+	COLOR = vec4(history, 1.0);
 }
