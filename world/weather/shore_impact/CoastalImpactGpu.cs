@@ -1,0 +1,116 @@
+using Godot;
+using System;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+
+internal sealed partial class CoastalImpactGpu : IDisposable
+{
+    internal const int Side = 256;
+    private const int WorkgroupWidth = 64;
+    private const float SamplePeriod = 1f / 30f;
+    private const float MaximumClockGap = 2f;
+    private const int Retired = -1;
+
+    [StructLayout(LayoutKind.Sequential)]
+    private readonly record struct Cell(Vector2 Position, Vector2 Outward, int Kind, int Changed);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private readonly record struct Forcing(Vector4 ShelterDomain, Vector2 Heading, Vector2 Gains, Vector2 FftTimes,
+        Vector2 PacketTimes, float Clock, float Activity, float ShelterBlend, float Rise, float Choppiness,
+        float PacketGain, int Count, int Resurvey);
+
+    private readonly record struct Fields(Rid Fft, Rid Shelter, Rid Bed, Rid Packets);
+    private sealed record Survey(Cell[] Rows);
+    private readonly Texture2Drd _events = new();
+    private Dictionary<Vector2I, CoastalImpactCell> _published = new();
+    private Dictionary<Vector2I, CoastalImpactCell> _pending;
+    private float _lastEvaluation = float.NegativeInfinity;
+    private float _lastFrame;
+    private bool _calm, _disposed;
+    internal Texture2D Events => _events;
+
+    internal CoastalImpactGpu()
+    {
+        _device = RenderingServer.GetRenderingDevice() ?? throw new InvalidOperationException("Coastal impacts require a rendering device.");
+        _source = GD.Load<RDShaderFile>("res://world/weather/shore_impact/coastal_impact.glsl")
+            ?? throw new InvalidOperationException("The coastal impact compute shader is missing.");
+        RenderingServer.CallOnRenderThread(Callable.From(Initialize));
+    }
+
+    internal void Rebuild(CoastalImpactCell[] cells)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        ArgumentNullException.ThrowIfNull(cells);
+        var next = new Dictionary<Vector2I, CoastalImpactCell>(cells.Length);
+        foreach (var cell in cells)
+        {
+            if (!cell.Position.IsFinite() || !cell.Outward.IsNormalized() || !Enum.IsDefined(cell.Kind))
+                throw new ArgumentException("Coastal impact positions, seaward normals and surface types must be valid.", nameof(cells));
+            var pixel = (Vector2I)(cell.Position + Vector2.One * (Side / 2)).Floor();
+            if (pixel.X < 0 || pixel.Y < 0 || pixel.X >= Side || pixel.Y >= Side || !next.TryAdd(pixel, cell))
+                throw new ArgumentException($"Coastal impact texel {pixel} is out of bounds or appears twice.", nameof(cells));
+        }
+        _pending = next;
+    }
+
+    private Survey ConsumeSurvey()
+    {
+        var rows = new List<Cell>(_pending.Count);
+        foreach (var (pixel, cell) in _pending)
+        {
+            bool changed = !_published.TryGetValue(pixel, out var previous) || !previous.Equals(cell);
+            rows.Add(new(cell.Position, cell.Outward, (int)cell.Kind, changed ? 1 : 0));
+        }
+        foreach (var (pixel, old) in _published)
+            if (!_pending.ContainsKey(pixel)) rows.Add(new(old.Position, old.Outward, Retired, 1));
+        _published = _pending;
+        _pending = null;
+        return new(rows.ToArray());
+    }
+
+    internal void Advance(float waveClock, Vector2 heading, float activity, ShaderMaterial water)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        ArgumentNullException.ThrowIfNull(water);
+        if (!float.IsFinite(waveClock) || waveClock < 0 || !heading.IsNormalized() || !(activity >= 0 && activity <= 1))
+            throw new ArgumentOutOfRangeException(nameof(waveClock), "Invalid shore observation clock, wave bearing or activity.");
+        bool reset = waveClock < _lastFrame || waveClock - _lastFrame > MaximumClockGap || (activity == 0 && !_calm);
+        _lastFrame = waveClock;
+        _calm = activity == 0;
+        if (reset)
+        {
+            _lastEvaluation = float.NegativeInfinity;
+            RenderingServer.CallOnRenderThread(Callable.From(ClearHistory));
+        }
+        if (_calm || (!reset && _pending == null && waveClock - _lastEvaluation < SamplePeriod)) return;
+        _lastEvaluation = waveClock;
+        var survey = _pending == null ? null : ConsumeSurvey();
+        int count = survey?.Rows.Length ?? _published.Count;
+        if (count == 0 && survey == null) return;
+        var forcing = ReadForcing(waveClock, heading, activity, water, count, survey != null);
+        var fields = new Fields(Texture(water, "fft_sea_field"), Texture(water, "swell_shelter_field"),
+            Texture(water, "coastal_bed"), Texture(water, "particle_wave_field"));
+        RenderingServer.CallOnRenderThread(Callable.From(() => Evaluate(forcing, fields, survey)));
+    }
+
+    private static Forcing ReadForcing(float clock, Vector2 heading, float activity, ShaderMaterial water, int count, bool resurvey)
+    {
+        var times = (Vector2)water.GetShaderParameter("fft_sea_times");
+        if (!(times.Y > times.X)) throw new InvalidOperationException("Shore impacts need two FFT snapshots.");
+        return new((Vector4)water.GetShaderParameter("swell_shelter_domain"), heading, (Vector2)water.GetShaderParameter("fft_sea_gains"),
+            times, (Vector2)water.GetShaderParameter("particle_wave_times"), clock, activity, (float)water.GetShaderParameter("swell_shelter_blend"),
+            (float)water.GetShaderParameter("offshore_rise_m"), (float)water.GetShaderParameter("orbital_steepness"),
+            (float)water.GetShaderParameter("particle_wave_gain"), count, resurvey ? 1 : 0);
+    }
+
+    private static Rid Texture(ShaderMaterial water, string name) =>
+        (water.GetShaderParameter(name).AsGodotObject() as Texture2D)?.GetRid()
+            ?? throw new InvalidOperationException($"The shore solver requires the ocean's {name} texture.");
+
+    public void Dispose()
+    {
+        if (_disposed) return;
+        _disposed = true;
+        RenderingServer.CallOnRenderThread(Callable.From(Release));
+    }
+}
