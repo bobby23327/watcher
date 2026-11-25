@@ -4,17 +4,17 @@ render_mode unshaded, blend_disabled;
 #include "res://world/weather/foam_transport_domain.gdshaderinc"
 #include "res://world/weather/ocean_surface.gdshaderinc"
 #include "res://world/weather/shoal_current.gdshaderinc"
+#include "res://world/weather/shore_impact/coast_impact.gdshaderinc"
 
 uniform sampler2D previous_foam : hint_default_black, repeat_disable, filter_linear;
-uniform sampler2D shore_impact_wash : hint_default_black, repeat_disable, filter_linear;
 uniform float step_seconds = 0.0;
 uniform float previous_wave_clock = 0.0;
 uniform float calm = 0.0;
 
 const float BUBBLE_DECAY_PER_SECOND = 2.65;
-const float FILM_DECAY_PER_SECOND = 0.57;
-const float REBOUND_BUBBLE_SUPPLY = 1.65;
-const float FILM_YIELD = 0.27;
+const float FILM_DECAY_PER_SECOND = 0.32;
+const float IMPACT_SUPPLY_PER_SECOND = 5.5;
+const float FILM_YIELD = 0.43;
 const float BREAKER_SUPPLY_PER_SECOND = 3.2;
 const vec2 WET_MARGIN_METERS = vec2(-0.7, 1.0);
 const int SURFACE_INVERSE_STEPS = 3;
@@ -110,10 +110,12 @@ vec2 advected_bubbles(vec2 p, FoamSurface surface, float cell_m) {
 	return progressive_blur(previous_position, pullback, along, cell_m) * concentration;
 }
 
-vec2 aeration_history(vec2 history, float breaking) {
+vec2 aeration_history(vec2 history, float breaking, float impact) {
 	float bubbles = history.r * exp(-step_seconds * BUBBLE_DECAY_PER_SECOND);
 	float film = history.g * exp(-step_seconds * FILM_DECAY_PER_SECOND) + (history.r - bubbles) * FILM_YIELD;
-	float emission = 1.0 - exp(-step_seconds * BREAKER_SUPPLY_PER_SECOND * breaking * (1.0 - calm));
+	float supply = BREAKER_SUPPLY_PER_SECOND * breaking + IMPACT_SUPPLY_PER_SECOND * impact;
+	float emission = 1.0 - exp(-step_seconds * supply * (1.0 - calm));
+	film += (1.0 - film) * (1.0 - exp(-step_seconds * IMPACT_SUPPLY_PER_SECOND * impact * (1.0 - calm)));
 	return clamp(vec2(bubbles + (1.0 - bubbles) * emission, film), vec2(0.0), vec2(1.0));
 }
 
@@ -129,9 +131,9 @@ void fragment() {
 		float instability = swell_breaking_weight(surface.displacement.y, 1.0 - determinant(surface.mapping), world_gradient, depth_m);
 		float breaking = crest_front_breaking(surface.source, instability);
 		float wet = smoothstep(0.0, 0.40, depth_m + surface.displacement.y);
-		float impact = REBOUND_BUBBLE_SUPPLY * texture(shore_impact_wash, UV).r;
+		float impact = coast_foam_supply(coast_impact(p, wave_clock));
 		vec2 previous = advected_bubbles(p, surface, SCREEN_PIXEL_SIZE.x * FOAM_DOMAIN_METERS);
-		history = aeration_history(previous, breaking + impact) * wet;
+		history = aeration_history(previous, breaking, impact) * wet;
 	}
 	COLOR = vec4(history, 0.0, 1.0);
 }
