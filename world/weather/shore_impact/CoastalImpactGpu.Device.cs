@@ -44,7 +44,7 @@ internal sealed partial class CoastalImpactGpu
     private void ClearHistory()
     {
         foreach (var image in new[] { _eventImage, _spentImage })
-            if (_device.TextureClear(image, Colors.Transparent, 0, 1, 0, 1) != Error.Ok)
+            if (_device.TextureClear(image, new Color(0, 0, 0, 0), 0, 1, 0, 1) != Error.Ok)
                 throw new InvalidOperationException("Could not clear coastal impact history.");
     }
 
