@@ -6,7 +6,7 @@ public partial class FoamTransport : Node
 {
     public static readonly Shader TransportShader = GD.Load<Shader>("res://world/weather/foam_transport.gdshader");
     public const int FieldSide = 192;
-    public const float DomainMeters = 192.0f;
+    public const float DomainMeters = CoastalImpactFootprints.Side;
     public static readonly Vector2I FieldSize = new(FieldSide, FieldSide);
     public const float StepSeconds = 1.0f / 24.0f;
     public const float MaxStepSeconds = 0.25f;
@@ -37,10 +37,12 @@ public partial class FoamTransport : Node
     private float _elapsed = 0.0f;
     private float _previousWaveClock = 0.0f;
     private float _lastFrameClock;
+    private Texture2D _events;
+    private CoastalImpactFootprints _footprints;
+    private CoastalWetReceivers _wetReceivers;
 
-    public void Setup(Vector2 windDirection, Texture2D shoreWash)
+    public void Setup(Vector2 windDirection)
     {
-        ArgumentNullException.ThrowIfNull(shoreWash);
         if (!(windDirection.IsFinite() && !windDirection.IsZeroApprox()))
             throw new InvalidOperationException("Foam transport needs a finite wind direction.");
         if (_fields.Count == 0)
@@ -51,13 +53,46 @@ public partial class FoamTransport : Node
             }
         }
         foreach (var passMaterial in _passes)
-        {
             passMaterial.SetShaderParameter("ocean_wind", windDirection.Normalized());
-            passMaterial.SetShaderParameter("shore_impact_wash", shoreWash);
-        }
         _historyValid = false;
         _elapsed = 0.0f;
         _lastFrameClock = 0.0f;
+    }
+
+    internal void BindImpactEvents(Texture2D events)
+    {
+        ArgumentNullException.ThrowIfNull(events);
+        if (_passes.Count != TargetCount || _events != null)
+            throw new InvalidOperationException("Bind shoreline events once after foam setup.");
+        _events = events;
+        _footprints = new CoastalImpactFootprints();
+        foreach (var pass in _passes)
+        {
+            pass.SetShaderParameter("coastal_impacts", events);
+            pass.SetShaderParameter("coastal_footprints", _footprints.Texture);
+        }
+    }
+
+    internal void RebuildImpactFootprints(CoastalImpactCell[] cells)
+    {
+        if (_footprints == null) throw new InvalidOperationException("Bind impact events before mapping the coast.");
+        _footprints.Rebuild(cells);
+        _wetReceivers?.Refresh();
+    }
+
+    internal void BindWetReceivers(Node3D station, Node3D sea)
+    {
+        ArgumentNullException.ThrowIfNull(station);
+        ArgumentNullException.ThrowIfNull(sea);
+        if (_events == null || _wetReceivers != null)
+            throw new InvalidOperationException("Bind the island's wet receivers once after its impact events.");
+        _wetReceivers = new(station, sea, _events, _footprints.Texture);
+    }
+
+    public override void _ExitTree()
+    {
+        _wetReceivers?.Dispose();
+        _wetReceivers = null;
     }
 
     private void AddField()
@@ -85,6 +120,7 @@ public partial class FoamTransport : Node
         if (_fields.Count != TargetCount)
             throw new InvalidOperationException("Set the ocean wind before updating foam.");
         float clockDelta = waveClock - _lastFrameClock;
+        _wetReceivers?.Advance(waveClock);
         _lastFrameClock = waveClock;
         if (blend.Y >= 1.0f)
         {

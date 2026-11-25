@@ -47,6 +47,7 @@ struct FoamPattern {
 	float web;
 	float grains;
 	float film_web;
+	float fine_web;
 };
 
 struct Whitewater {
@@ -92,8 +93,17 @@ FoamPattern foam_pattern(vec2 axes) {
 	pat.web = texture(wind_sea_detail, web_uv).b;
 	vec4 grain = texture(wind_sea_detail, wind_frame(vec2(0.80, 0.60)) * web_uv * FOAM_GRAIN_SCALE);
 	pat.grains = clamp(0.48 + 2.7 * (grain.r - 0.5) + 0.42 * (grain.b - 0.5), 0.0, 1.0);
+	pat.fine_web = grain.b;
 	pat.film_web = drifting_film(web_uv);
 	return pat;
+}
+
+float retained_lace(FoamPattern pat, float coverage) {
+	float wall = max(pat.film_web, pat.fine_web * (0.48 + 0.35 * pat.eddy));
+	float threshold = mix(1.08, -0.18, coverage);
+	float filter_width = clamp(0.5 * fwidth(wall), 0.045, 0.20);
+	float strands = smoothstep(threshold - filter_width, threshold + filter_width, wall);
+	return strands * smoothstep(0.025, 0.18, coverage) * (0.63 + 0.37 * pat.grains);
 }
 
 Whitewater breaking_water(vec2 p, float depth_m, WaterContact contact) {
@@ -105,10 +115,10 @@ Whitewater breaking_water(vec2 p, float depth_m, WaterContact contact) {
 	float fresh = smoothstep(0.16, 0.92, breaker);
 	float sheet = smoothstep(0.65, 1.03, turbulence + 0.31 * fresh + 0.09 * (pat.web - 0.5)) * fresh;
 	float film = clamp(0.38 * history.r + 1.10 * history.g, 0.0, 1.0);
-	float lace = (0.40 * pat.web * fresh + 0.78 * pat.film_web * film) * (0.15 + 0.85 * pat.grains);
-	lace *= smoothstep(0.30, 0.67, turbulence);
+	float lace = max(retained_lace(pat, film), 0.4 * pat.web * fresh * pat.grains);
 	float cover = sheet * (0.45 + 0.55 * pat.grains) + (1.0 - sheet) * lace;
 	vec2 wash = contact_foam_weights(contact, p, orbital_sweep, wave_clock, squall, pat.eddy, pat.froth, pat.grains);
+	wash *= smoothstep(0.02, 0.32, max(history.r, film));
 	Whitewater water;
 	water.entrained_air = clamp((0.17 * breaker + 0.54 * history.r + 0.52 * history.g) * whitecap_strength + wash.y, 0.0, 1.0) * (1.0 - anomaly);
 	water.surface_foam = clamp(cover * whitecap_strength + wash.x, 0.0, 1.0) * (1.0 - anomaly);

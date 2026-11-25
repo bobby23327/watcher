@@ -1,6 +1,6 @@
 #include "res://world/weather/submersion/coastal_shore.gdshaderinc"
 
-const float FOAM_DOMAIN_METERS = 192.0;
+const float FOAM_DOMAIN_METERS = 256.0;
 const vec2 SHOAL_RADII_METERS = vec2(32.5, 22.5);
 
 vec2 foam_field_uv(vec2 world_xz) {

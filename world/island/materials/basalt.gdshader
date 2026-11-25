@@ -5,7 +5,7 @@ render_mode diffuse_burley, specular_schlick_ggx;
 #include "res://world/weather/solar_land_light.gdshaderinc"
 #include "res://world/materials/impasto.gdshaderinc"
 #include "res://world/island/materials/stone_reflection.gdshaderinc"
-#include "res://world/island/materials/shore_rock_film.gdshaderinc"
+#include "res://world/weather/shore_impact/coast_wet_surface.gdshaderinc"
 
 instance uniform float anomaly : hint_range(0.0, 1.0) = 0.0;
 varying vec3 point;
@@ -28,7 +28,9 @@ float field(vec3 p) {
 }
 
 void vertex() {
-	paint_position = (MODEL_MATRIX * vec4(VERTEX,1.0)).xyz / BRUSH_TILE_METRES;
+	vec4 world = MODEL_MATRIX * vec4(VERTEX, 1.0);
+	paint_position = world.xyz / BRUSH_TILE_METRES;
+	wet_coast_point = (wet_coast_from_world * world).xyz;
 	paint_face = normalize(MODEL_NORMAL_MATRIX * NORMAL);
 	rain_face = normalize(MODEL_NORMAL_MATRIX * NORMAL);
 	point = VERTEX;
@@ -52,35 +54,50 @@ float basalt_seams(vec3 p, float body) {
 	return 1.0 - smoothstep(0.02, 0.09, strata);
 }
 
-void fragment() {
-	PaintSample paint = oil_paint();
+struct StoneFace {
+	vec3 rock;
+	float damp;
+	float dry;
+	float tide;
+	float salt;
+	float wash;
+	float seams;
+};
+
+StoneFace coastal_minerals(PaintSample paint, float tint) {
 	float body = field(point * vec3(0.46, 0.39, 0.46));
 	float wash = field(point * vec3(1.68, 0.19, 1.68));
-	float crystals = field(point * 8.4);
 	float seams = basalt_seams(point, body);
 	float dry = smoothstep(6.5, 17.8, point.y + (body - 0.5) * 7.0 + (wash - 0.5) * 3.0);
 	float tide = smoothstep(3.0, 9.5, point.y + (wash - 0.5) * 3.8);
-	float up = smoothstep(0.63, 0.91, face.y);
-	float wetness = smoothstep(0.37,0.57,wash + (0.48-paint.ridge)*0.53 - dry*0.16);
-	vec3 rock = basalt_pigment(dry,wetness,body,wash);
-	rock *= (0.80 + COLOR.r * 0.28) * (0.83 + crystals * 0.29) * (1.0 - 0.20 * seams * (1.0 - up));
+	float crystals = field(point * 8.4);
 	float salt = smoothstep(0.66, 0.79, wash * 0.54 + crystals * 0.46) * dry;
+	float wetness = smoothstep(0.37,0.57,wash + (0.48-paint.ridge)*0.53 - dry*0.16);
+	float up = smoothstep(0.63, 0.91, face.y);
+	vec3 rock = basalt_pigment(dry, wetness, body, wash);
+	rock *= (0.80 + tint * 0.28) * (0.83 + crystals * 0.29) * (1.0 - 0.20 * seams * (1.0 - up));
 	rock = mineral_coat(rock * (0.69 + 0.31 * tide), body, wash, dry, up, salt, paint.ridge);
-	vec2 wall = wall_water(point);
-	float flowing = crack_water(wall, wash, seams, paint.ridge, point.y);
-	wetness = mix(wetness, 1.0, flowing);
-	float film = (0.4 + 0.6 * sin(wash * 10.0 + dot(NORMAL, VIEW) * 4.0)) * anomaly;
-	NORMAL = bristle_normal(NORMAL, VIEW_MATRIX, paint, mix(1.15, 0.29, wetness * (1.0 - salt)));
-	ALBEDO = broken_color(rock * (1.0 - 0.51 * wall.x), paint.pigment) + film * vec3(0.029, 0.006, 0.076);
+	return StoneFace(rock, wetness, dry, tide, salt, wash, seams);
+}
+
+void fragment() {
+	PaintSample paint = oil_paint();
+	StoneFace stone = coastal_minerals(paint, COLOR.r);
+	float flowing = seawater_film(wet_coast_point);
+	float film = (0.4 + 0.6 * sin(stone.wash * 10.0 + dot(NORMAL, VIEW) * 4.0)) * anomaly;
+	float damp = stone.damp * (1.0 - stone.salt);
+	NORMAL = bristle_normal(NORMAL, VIEW_MATRIX, paint, mix(1.15, 0.29, max(damp, flowing)));
+	ALBEDO = broken_color(stone.rock, paint.pigment) + film * vec3(0.029, 0.006, 0.076);
 	METALLIC = 0.03 + anomaly*0.17;
 	// Exposed, damp basalt scatters the sky more broadly than a flowing sheet of water.
-	float wet_roughness = mix(0.08, 0.24, tide) + 0.06 * paint.ridge;
-	ROUGHNESS = mix(mix(0.59,0.85,max(salt,paint.ridge)),wet_roughness,wetness*(1.0-salt));
-	SPECULAR = mix(0.36,0.57,wetness);
+	float wet_roughness = mix(0.08, 0.24, stone.tide) + 0.06 * paint.ridge;
+	ROUGHNESS = mix(mix(0.59,0.85,max(stone.salt,paint.ridge)),wet_roughness,damp);
+	SPECULAR = mix(0.36,0.57,max(stone.damp, flowing));
 	CLEARCOAT = flowing * 0.92;
 	CLEARCOAT_ROUGHNESS = mix(0.25, 0.085, flowing);
-	BACKLIGHT = vec3(0.025,0.011,0.006) * paint.ridge * dry;
-	rain_finish(surface_moisture(rain_face), clamp(0.62 * wash + 0.38 * seams, 0.0, 1.0), 0.40, ALBEDO, ROUGHNESS);
+	BACKLIGHT = vec3(0.025,0.011,0.006) * paint.ridge * stone.dry;
+	rain_finish(surface_moisture(rain_face), clamp(0.62 * stone.wash + 0.38 * stone.seams, 0.0, 1.0), 0.40, ALBEDO, ROUGHNESS);
+	coat_with_seawater(flowing, ALBEDO, ROUGHNESS);
 	vec3 world_point = (INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	RADIANCE = stone_sky_occlusion(world_point, mat3(INV_VIEW_MATRIX) * reflect(-VIEW, NORMAL), ROUGHNESS);
 	land_sun_visibility = solar_cloud_transmission(world_point, solar_direction);
