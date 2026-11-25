@@ -1,0 +1,108 @@
+using Godot;
+using System;
+using System.Collections.Generic;
+using System.Threading.Tasks;
+
+public partial class SwellShelterPerformance : AsyncSceneTest
+{
+    private enum Load { Static, ChangingWaterline }
+    private const int WarmupFrames = 120;
+    private const int SampleFrames = 360;
+    private const int TidePeriodFrames = 150;
+    private const float RiseSwingM = 14;
+    private const float MicrosecondsPerMillisecond = 1000;
+    private static readonly Vector2I WindowSize = new(1280, 720);
+    private static readonly TimeSpan MixerDrainInterval = TimeSpan.FromMilliseconds(180);
+    private Node _game;
+    private Ocean _sea;
+
+    protected override async Task RunTest()
+    {
+        if (RenderingServer.GetRenderingDevice() == null)
+            throw new InvalidOperationException("Wave shelter profiling requires a graphics device.");
+        SetUpPatrol();
+        GD.Print($"Shelter timing: {RenderingServer.GetVideoAdapterName()}, {Root.Size}, 3D scale {Root.Scaling3DScale}, MSAA {Root.Msaa3D}.");
+        await Measure(Load.Static);
+        await Measure(Load.ChangingWaterline);
+        _game.Free();
+        await Task.Delay(MixerDrainInterval);
+        Quit();
+    }
+
+    private void SetUpPatrol()
+    {
+        _game = GD.Load<PackedScene>("res://game/main.tscn").Instantiate();
+        Root.AddChild(_game);
+        Root.Mode = Window.ModeEnum.Windowed;
+        Root.Size = WindowSize;
+        Root.Scaling3DScale = 1;
+        Root.Msaa3D = Viewport.Msaa.Msaa2X;
+        DisplayServer.WindowSetVsyncMode(DisplayServer.VSyncMode.Disabled);
+        Engine.MaxFps = 0;
+        var station = _game.GetNode<WatchStation>("WatchStation");
+        station.Ocean.SelectPreset(WeatherPreset.SeaBreeze);
+        _sea = station.GetNode<Ocean>("Weather/Sea");
+        _game.GetNode<Node>("Player").ProcessMode = Node.ProcessModeEnum.Disabled;
+        _game.GetNode<CanvasLayer>("FieldDisplay").Hide();
+        var camera = _game.GetNode<Camera3D>("Player/Lens");
+        camera.LookAtFromPosition(new Vector3(-60, 24, -46), new Vector3(-112, 16, -93));
+        camera.MakeCurrent();
+        RenderingServer.ViewportSetMeasureRenderTime(Root.GetViewportRid(), true);
+    }
+
+    private async Task Measure(Load load)
+    {
+        var timings = new Timings();
+        float startingRise = _sea.OffshoreRiseMeters;
+        ulong previous = Time.GetTicksUsec();
+        for (int i = -WarmupFrames; i < SampleFrames; i++)
+        {
+            long prior = _sea.ShelterPublicationCount;
+            ulong inputStart = Time.GetTicksUsec();
+            if (load == Load.ChangingWaterline)
+                _sea.SetOffshoreRise(startingRise + RiseSwingM * Mathf.Sin(Mathf.Tau * i / TidePeriodFrames));
+            double setter = (Time.GetTicksUsec() - inputStart) / MicrosecondsPerMillisecond;
+            await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+            ulong now = Time.GetTicksUsec();
+            if (i >= 0) timings.Record((now - previous) / MicrosecondsPerMillisecond, setter,
+                RenderingServer.ViewportGetMeasuredRenderTimeGpu(Root.GetViewportRid()), _sea.ShelterPublicationCount - prior);
+            previous = now;
+        }
+        timings.Report(load);
+    }
+
+    private sealed class Timings
+    {
+        private readonly List<double> _wall = new(SampleFrames);
+        private readonly List<double> _gpu = new(SampleFrames);
+        private readonly List<double> _input = new(SampleFrames);
+        private readonly List<double> _uploadFrames = new();
+        private long _updates;
+
+        public void Record(double duration, double input, double gpu, long publications)
+        {
+            _wall.Add(duration);
+            _gpu.Add(gpu);
+            _input.Add(input);
+            if (publications > 0) _uploadFrames.Add(duration);
+            _updates += publications;
+        }
+
+        public void Report(Load load)
+        {
+            GD.Print($"{load} n={_wall.Count} publications={_updates} publishedFrames={_uploadFrames.Count}; " +
+                $"P50/P95/max ms frame={Percentiles(_wall)} viewportGPU={Percentiles(_gpu)}");
+            if (_uploadFrames.Count > 0) GD.Print($"Publication frame wall P50/P95/max ms={Percentiles(_uploadFrames)}");
+            if (load != Load.ChangingWaterline) return;
+            GD.Print($"Water-level setter P50/P95/max ms={Percentiles(_input)}");
+            if (_updates == 0) throw new InvalidOperationException("The changing-waterline run published no shelter snapshots.");
+        }
+    }
+
+    internal static string Percentiles(List<double> samples)
+    {
+        samples.Sort();
+        double At(double percentile) => samples[(int)Math.Ceiling(samples.Count * percentile) - 1];
+        return $"{At(0.5):F3}/{At(0.95):F3}/{samples[^1]:F3}";
+    }
+}
