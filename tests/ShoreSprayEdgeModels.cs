@@ -14,9 +14,21 @@ internal static class ShoreSprayEdgeModels
     internal static MeshInstance3D Rock()
     {
         var original = GD.Load<ArrayMesh>(Talus);
-        var connected = FirstRock(original.GetFaces());
+        var connected = FirstRock(AuthoringFaces(original));
         var stone = new ShaderMaterial { Shader = GD.Load<Shader>("res://world/island/littoral/debris.gdshader") };
         return new MeshInstance3D { Mesh = Extract(original, connected.Contains), MaterialOverride = stone };
+    }
+
+    private static Vector3[] AuthoringFaces(ArrayMesh mesh)
+    {
+        using var data = new MeshDataTool();
+        if (data.CreateFromSurface(mesh, 0) != Error.Ok)
+            throw new InvalidOperationException("Cannot read the basalt talus.");
+        var points = new Vector3[3 * data.GetFaceCount()];
+        for (int triangle = 0; triangle < data.GetFaceCount(); triangle++)
+        for (int corner = 0; corner < 3; corner++)
+            points[triangle * 3 + corner] = data.GetVertex(data.GetFaceVertex(triangle, corner));
+        return points;
     }
 
     private static HashSet<Vector3> FirstRock(Vector3[] faces)
