@@ -1,0 +1,13 @@
+[remap]
+
+importer="glsl"
+type="RDShaderFile"
+uid="uid://bxm8eafp51tnb"
+path="res://.godot/imported/compact_spray.glsl-fed84ca164fad5f17e8b5582b798baae.res"
+
+[deps]
+
+source_file="res://world/weather/shore_impact/compact_spray.glsl"
+dest_files=["res://.godot/imported/compact_spray.glsl-fed84ca164fad5f17e8b5582b798baae.res"]
+
+[params]
