@@ -83,7 +83,8 @@ internal sealed class CoastalSprayDraw : IDisposable
     private void SetInput(StringName name, Variant value)
     {
         _spray.SetShaderParameter(name, value);
-        _offscreen?.SetShaderParameter(name, value);
+        if (_owner.Resolution == Surf.SprayResolution.Half)
+            _offscreen?.SetShaderParameter(name, value);
     }
 
     public void Rebuild(CoastalImpactCell[] cells)

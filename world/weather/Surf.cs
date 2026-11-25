@@ -92,6 +92,8 @@ public partial class Surf : MultiMeshInstance3D
         _draw?.Dispose();
         _draw = null;
         _impacts?.Dispose();
+        _impacts = null;
         _air?.Dispose();
+        _air = null;
     }
 }

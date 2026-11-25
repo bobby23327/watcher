@@ -30,7 +30,12 @@ internal sealed class ShoreSprayViewLayers : IDisposable
         var world = eye.GetWorld3D();
         foreach (var camera in _cameras)
         {
-            if (camera == capture || camera.GetWorld3D() != world) continue;
+            if (camera == capture) continue;
+            if (camera.GetWorld3D() != world)
+            {
+                ClearCamera(camera);
+                continue;
+            }
             bool native = camera != eye && (camera.CullMask & _owner.Layers) != 0;
             uint mask = native ? camera.CullMask | NativeAuxiliary : camera.CullMask & ~NativeAuxiliary;
             if (mask == camera.CullMask) continue;
@@ -44,7 +49,11 @@ internal sealed class ShoreSprayViewLayers : IDisposable
 
     private void SetLightLayers(Light3D light, Camera3D eye, World3D world)
     {
-        if (light.GetWorld3D() != world) return;
+        if (light.GetWorld3D() != world)
+        {
+            ClearLight(light);
+            return;
+        }
         bool affectsSurf = (light.LightCullMask & _owner.Layers) != 0;
         bool seenByEye = (light.Layers & eye.CullMask & ~PrivateLayers) != 0;
         uint instances = light.Layers & ~Capture;

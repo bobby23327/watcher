@@ -127,5 +127,10 @@ internal sealed class ShoreSprayHalfView : IDisposable
         SetEnabled(false);
         _layers.Dispose();
         _resolve.ReleaseOnRenderThread();
+        // A detached Surf can be rebound in the same frame, before the deletion queue drains.
+        _owner.RemoveChild(_sheets);
+        _owner.RemoveChild(Viewport);
+        _sheets.QueueFree();
+        Viewport.QueueFree();
     }
 }
