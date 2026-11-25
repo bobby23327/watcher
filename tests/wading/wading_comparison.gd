@@ -6,6 +6,8 @@ const SAMPLE_FRAMES := 240
 const EXTENT := Vector2i(1920, 1080)
 const OUTPUT := "res://.godot/wading-comparison"
 const SWE_WINDOW := &"wading_window"
+var timing_start_unix: float
+var timing_end_unix: float
 
 func _initialize() -> void:
     run.call_deferred()
@@ -43,6 +45,7 @@ func measure(lab: Node, off: bool) -> bool:
     var gpu := PackedFloat64Array()
     var steps_before: int = lab.SolveCount
     var wet_before: int = lab.SourceTicks
+    timing_start_unix = Time.get_unix_time_from_system()
     var previous := Time.get_ticks_usec()
     for frame in SAMPLE_FRAMES:
         await RenderingServer.frame_post_draw
@@ -50,6 +53,7 @@ func measure(lab: Node, off: bool) -> bool:
         wall.append((now - previous) * 0.001)
         previous = now
         gpu.append(RenderingServer.viewport_get_measured_render_time_gpu(root.get_viewport_rid()))
+    timing_end_unix = Time.get_unix_time_from_system()
     var steps: int = lab.SolveCount - steps_before
     var wet: int = lab.SourceTicks - wet_before
     return save_report(off, lab.ViewPosition, wall, gpu, steps, wet)
@@ -64,7 +68,8 @@ func save_report(off: bool, camera: Vector3, wall: PackedFloat64Array, gpu: Pack
     var file := FileAccess.open(OUTPUT + "/" + mode + ".json", FileAccess.WRITE)
     if file == null: return fail("Cannot write timing samples.")
     var data := {"mode": mode, "camera": [camera.x, camera.y, camera.z], "extent": [EXTENT.x, EXTENT.y],
-        "steps": steps, "wet_ticks": wet_ticks, "wall_ms": Array(wall), "viewport_gpu_ms": Array(gpu)}
+        "steps": steps, "wet_ticks": wet_ticks, "wall_ms": Array(wall), "viewport_gpu_ms": Array(gpu),
+        "start_unix": timing_start_unix, "end_unix": timing_end_unix}
     file.store_string(JSON.stringify(data))
     file.close()
     print("Wading ", mode, " camera=", camera, " wet ticks=", wet_ticks, " compute steps=", steps)

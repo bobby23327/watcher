@@ -16,6 +16,7 @@ internal sealed class PlayerWadingRipples : IDisposable
     private int _historySteps;
     private double _remainder, _sinceMotion = SleepSeconds;
     internal int StepsPublished { get; private set; }
+    internal bool MeasureDispatch { set => _gpu.MeasureDispatch = value; }
 
     internal PlayerWadingRipples(SurveyWalker walker, Ocean sea, ShaderMaterial water)
     {

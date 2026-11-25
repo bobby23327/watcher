@@ -15,6 +15,7 @@ internal sealed class WadingRippleGpu : IDisposable
     private readonly Texture2Drd[] _textures = { new(), new(), new() };
     private Rid _shader, _pipeline;
     private int _nextSlot;
+    internal bool MeasureDispatch { get; set; }
 
     internal WadingRippleGpu()
     {
@@ -63,13 +64,15 @@ internal sealed class WadingRippleGpu : IDisposable
     {
         if (count is < 1 or > 2) throw new ArgumentOutOfRangeException(nameof(count));
         int start = _nextSlot;
+        bool timed = MeasureDispatch;
         _nextSlot = (start + count) % HistorySlots;
-        RenderingServer.CallOnRenderThread(Callable.From(() => Solve(first, second, count, start)));
+        RenderingServer.CallOnRenderThread(Callable.From(() => Solve(first, second, count, start, timed)));
         return _textures[(start + count - 1) % HistorySlots];
     }
 
-    private void Solve(Step first, Step second, int count, int start)
+    private void Solve(Step first, Step second, int count, int start, bool timed)
     {
+        if (timed) _device.CaptureTimestamp("wading.solve.begin");
         long list = _device.ComputeListBegin();
         _device.ComputeListBindComputePipeline(list, _pipeline);
         Dispatch(list, start, first);
@@ -79,6 +82,7 @@ internal sealed class WadingRippleGpu : IDisposable
             Dispatch(list, (start + 1) % HistorySlots, second);
         }
         _device.ComputeListEnd();
+        if (timed) _device.CaptureTimestamp("wading.solve.end");
     }
 
     private void Dispatch(long list, int slot, Step step)

@@ -1,5 +1,6 @@
 using Godot;
 using System;
+using System.Diagnostics;
 
 public partial class WadingLab : Node3D
 {
@@ -12,6 +13,10 @@ public partial class WadingLab : Node3D
     private PlayerWadingRipples _ripples;
     private bool _manual, _placed;
     private int _ticks;
+    private bool _timing, _holdHeight;
+    public double RippleCpuUs { get; private set; }
+    public int Gen0Collections => GC.CollectionCount(0);
+    public double ManagedPauseUs => GC.GetTotalPauseDuration().TotalMicroseconds;
     public int SolveCount => _ripples?.StepsPublished ?? 0;
     public int SourceTicks { get; private set; }
     public Vector3 ViewPosition => _camera.GlobalPosition;
@@ -32,7 +37,7 @@ public partial class WadingLab : Node3D
         _manual = Array.IndexOf(arguments, "--manual") >= 0;
         if (Array.IndexOf(arguments, "--swe-off") < 0)
         {
-            RippleSurfaceVariant.Install(water);
+            RippleSurfaceVariant.Install(water, Array.IndexOf(arguments, "--solve-only") < 0);
             _ripples = new PlayerWadingRipples(_walker, sea, water);
         }
         ProcessPriority = 1;
@@ -80,7 +85,18 @@ public partial class WadingLab : Node3D
 
     public override void _Process(double delta)
     {
-        if (_placed) _ripples?.Advance(delta, _station.Clock.RateMultiplier);
+        if (!_placed || _holdHeight) return;
+        long start = _timing ? Stopwatch.GetTimestamp() : 0;
+        _ripples?.Advance(delta, _station.Clock.RateMultiplier);
+        if (_timing) RippleCpuUs = Stopwatch.GetElapsedTime(start).TotalMicroseconds;
+    }
+
+    public void StartProfiling(bool holdActiveHeight)
+    {
+        if (holdActiveHeight && SolveCount == 0) throw new InvalidOperationException("An active ripple field is required.");
+        _timing = true;
+        _holdHeight = holdActiveHeight;
+        if (_ripples != null) _ripples.MeasureDispatch = true;
     }
 
     public override void _ExitTree()
