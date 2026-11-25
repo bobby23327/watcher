@@ -1,0 +1,99 @@
+using Godot;
+using System;
+
+internal sealed class CoastalSprayDraw : IDisposable
+{
+    private const string AssetRoot = "res://world/weather/shore_impact/";
+    private const int AfterSeaPriority = 2;
+    private static readonly Aabb FlightBounds = new(new Vector3(-168, -10, -168), new Vector3(336, 92, 336));
+    private readonly Surf _owner;
+    private readonly ShaderMaterial _spray;
+    private readonly CoastalSprayDrawIndirect _indirect;
+    private readonly Mesh _cutout;
+    private Transform3D _coast;
+
+    public CoastalSprayDraw(Surf owner, Texture2D events)
+    {
+        _owner = owner ?? throw new ArgumentNullException(nameof(owner));
+        ArgumentNullException.ThrowIfNull(events);
+        _spray = LoadSpray();
+        _cutout = Cutout();
+        // D3D12 4.7.2 can lose its device when Forward+ submits an indexed indirect MultiMesh.
+        if (RenderingServer.GetCurrentRenderingDriverName().Equals("d3d12", StringComparison.OrdinalIgnoreCase))
+        {
+            _spray.SetShaderParameter("fixed_coastal_cells", true);
+            _spray.SetShaderParameter("coastal_events", events);
+        }
+        else _indirect = new CoastalSprayDrawIndirect(events, owner, _cutout, FlightBounds);
+        owner.CustomAabb = FlightBounds;
+        owner.MaterialOverride = _spray;
+    }
+
+    private static ShaderMaterial LoadSpray()
+    {
+        var material = new ShaderMaterial { Shader = ResourceLoader.Load<Shader>(AssetRoot + "coastal_spray.gdshader"),
+            RenderPriority = AfterSeaPriority };
+        foreach (string atlas in new[] { "spray_density", "spray_flow", "spray_light_positive", "spray_light_negative" })
+        {
+            var image = ResourceLoader.Load<Texture2D>(AssetRoot + "art/" + atlas + ".png");
+            if (image == null) throw new InvalidOperationException($"Missing impact spray atlas {atlas}.");
+            material.SetShaderParameter(atlas, image);
+        }
+        return material;
+    }
+
+    private static ArrayMesh Cutout()
+    {
+        // Union of the four baked silhouettes, including their interpolated landing wings.
+        Vector2[] outline = [new(0.244f, 0.359f), new(0.761f, 0.377f), new(0.842f, 0.518f), new(0.991f, 0.951f),
+            new(0.963f, 1), new(0, 1), new(0, 0.846f), new(0.118f, 0.485f)];
+        Vector2[] round = [new(0.29f, 0), new(0.71f, 0), new(1, 0.29f), new(1, 0.71f),
+            new(0.71f, 1), new(0.29f, 1), new(0, 0.71f), new(0, 0.29f)];
+        using var arrays = new Godot.Collections.Array();
+        arrays.Resize((int)Mesh.ArrayType.Max);
+        arrays[(int)Mesh.ArrayType.Vertex] = Array.ConvertAll(outline, uv => new Vector3(uv.X - 0.5f, 1 - uv.Y, 0));
+        arrays[(int)Mesh.ArrayType.TexUV] = outline;
+        arrays[(int)Mesh.ArrayType.TexUV2] = round;
+        arrays[(int)Mesh.ArrayType.Index] = new int[] { 0, 1, 2, 0, 2, 3, 0, 3, 4, 0, 4, 5, 0, 5, 6, 0, 6, 7 };
+        var mesh = new ArrayMesh();
+        mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays);
+        return mesh;
+    }
+
+    public void Rebuild(CoastalImpactCell[] cells)
+    {
+        if (_indirect != null) _indirect.Rebuild(cells);
+        else _owner.Multimesh = CoastalSprayDrawCells.Build(cells, _cutout, FlightBounds);
+    }
+
+    public void Advance(float clock, Vector2 windMps, float activity)
+    {
+        if (!float.IsFinite(clock) || !windMps.IsFinite() || !(activity >= 0 && activity <= 1))
+            throw new ArgumentOutOfRangeException(nameof(clock), "Invalid coastal spray forcing.");
+        _spray.SetShaderParameter("impact_clock", clock);
+        _spray.SetShaderParameter("spray_wind_mps", windMps);
+        _spray.SetShaderParameter("spray_activity", activity);
+        var coast = _owner.GlobalTransform;
+        if (coast != _coast)
+        {
+            _spray.SetShaderParameter("coast_from_world", coast.AffineInverse());
+            _coast = coast;
+        }
+        if (_indirect == null) return;
+        var observer = _owner.GetViewport().GetCamera3D();
+        // Editor previews without an observer retain the main sheet and omit close-up detail.
+        var eye = observer == null ? new Vector3(0, FlightBounds.End.Y + 100, 0) : _owner.ToLocal(observer.GlobalPosition);
+        _indirect.Advance(clock, activity, eye);
+    }
+
+    public void SetWindField(Texture2D coastWind)
+    {
+        ArgumentNullException.ThrowIfNull(coastWind);
+        _spray.SetShaderParameter("coastal_wind_field", coastWind);
+        _spray.SetShaderParameter("has_coastal_wind", true);
+    }
+
+    public void SetSkyFill(Vector3 skyFill) => _spray.SetShaderParameter("coastal_sky_fill", skyFill);
+
+    public void Dispose() => _indirect?.Dispose();
+}
