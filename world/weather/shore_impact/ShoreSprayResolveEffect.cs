@@ -8,6 +8,7 @@ public partial class ShoreSprayResolveEffect : CompositorEffect
     internal const string BeginMarker = "ShoreSprayResolveBegin", EndMarker = "ShoreSprayResolveEnd";
     internal static volatile bool MeasureGpu = false;
     private const string ShaderRoot = "res://world/weather/shore_impact/";
+    private const double ContactFadeMeters = 0.26;
     private readonly RDShaderFile _captureProgram = GD.Load<RDShaderFile>(ShaderRoot + "shore_spray_capture.glsl");
     private readonly RDShaderFile _resolveProgram = GD.Load<RDShaderFile>(ShaderRoot + "shore_spray_resolve.glsl");
     private RenderingDevice _device;
@@ -53,15 +54,23 @@ public partial class ShoreSprayResolveEffect : CompositorEffect
         Vector2I size = buffers.GetInternalSize();
         Vector2I mismatch = (_extent * 2 - size).Abs();
         if (mismatch.X > 1 || mismatch.Y > 1) return;
-        bool msaa = buffers.GetTextureSamples() != RenderingDevice.TextureSamples.Samples1;
+        var samples = buffers.GetTextureSamples();
+        bool msaa = samples != RenderingDevice.TextureSamples.Samples1;
         var images = new ShoreSprayCompute.Images(_color, _depth, buffers.GetDepthLayer(0, msaa), buffers.GetColorLayer(0, false),
             msaa ? buffers.GetColorLayer(0, true) : default);
-        Projection inverse = camera.GetCamProjection().Inverse();
-        ReadOnlySpan<float> coefficients = stackalloc float[] { inverse.Z.Z, inverse.W.Z, inverse.Z.W, inverse.W.W };
+        Vector4 depth = DepthParameters(camera.GetCamProjection(), samples);
         bool measure = MeasureGpu;
         if (measure) _device.CaptureTimestamp(BeginMarker);
-        (msaa ? _resolveMsaa : _resolve).Dispatch(size, images, MemoryMarshal.AsBytes(coefficients));
+        (msaa ? _resolveMsaa : _resolve).Dispatch(size, images, MemoryMarshal.AsBytes(MemoryMarshal.CreateReadOnlySpan(ref depth, 1)));
         if (measure) _device.CaptureTimestamp(EndMarker);
+    }
+
+    private static Vector4 DepthParameters(Projection projection, RenderingDevice.TextureSamples samples)
+    {
+        var inverse = projection.Inverse();
+        double determinant = (double)inverse.Z.Z * inverse.W.W - (double)inverse.W.Z * inverse.Z.W;
+        if (!(determinant > 0)) throw new InvalidOperationException("Shore spray needs a reverse-Z camera projection.");
+        return new(inverse.Z.W, inverse.W.W, (float)(ContactFadeMeters / determinant), 1 << (int)samples);
     }
 
     private void EnsureDevice()
