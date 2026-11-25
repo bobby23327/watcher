@@ -6,6 +6,7 @@ render_mode diffuse_burley, specular_schlick_ggx;
 #include "res://world/materials/impasto.gdshaderinc"
 #include "res://world/island/materials/stone_reflection.gdshaderinc"
 #include "res://world/weather/shore_impact/coast_wet_surface.gdshaderinc"
+#include "res://world/island/materials/foam_reflection.gdshaderinc"
 
 instance uniform float anomaly : hint_range(0.0, 1.0) = 0.0;
 varying vec3 point;
@@ -86,9 +87,8 @@ StoneFace coastal_minerals(PaintSample paint, float tint) {
 	return StoneFace(rock, wetness, dry, tide, salt, wash, seams);
 }
 
-vec2 basalt_water_film(float relief) {
+vec2 basalt_water_film(float relief, CoastContact hit) {
 	if (!coastal_wet_enabled) return vec2(0.0);
-	CoastContact hit = coast_impact(wet_coast_point.xz, coastal_wet_clock);
 	if (hit.energy <= 0.0 || hit.age >= ROCK_DRYING_S) return vec2(0.0);
 	float upper = mix(BASALT_STORM_REACH_M.x, BASALT_STORM_REACH_M.y, relief);
 	float cover = hit.kind == COAST_BEACH || hit.kind == COAST_PILE ? coast_wet_cover(wet_coast_point.y, hit)
@@ -114,28 +114,38 @@ vec3 runoff_normal(vec3 normal, mat4 view, float flow, float relief, float pixel
 	return normalize(normal - mat3(view) * (inverse(mat3(wet_coast_from_world)) * slope) * (flow * pitch * resolved));
 }
 
+void basalt_seawater_finish(PaintSample paint, StoneFace stone, vec2 wet, vec3 normal, inout vec3 pigment, inout float roughness) {
+	float wet_roughness = mix(0.08, 0.24, stone.tide) + 0.06 * paint.ridge;
+	float damp = stone.damp * (1.0 - stone.salt);
+	roughness = mix(mix(0.59, 0.85, max(stone.salt, paint.ridge)), wet_roughness, damp);
+	rain_finish(surface_moisture(normal) * (1.0 - wet.x), clamp(0.62 * stone.wash + 0.38 * stone.seams, 0.0, 1.0), 0.40, pigment, roughness);
+	pigment *= mix(1.0, mix(SATURATED_ALBEDO_FACTOR.x, SATURATED_ALBEDO_FACTOR.y, paint.ridge), wet.x);
+	roughness = mix(roughness, mix(SATURATED_ROUGHNESS.x, SATURATED_ROUGHNESS.y, paint.ridge), wet.x);
+}
+
 void fragment() {
 	PaintSample paint = oil_paint();
 	StoneFace stone = coastal_minerals(paint, COLOR.r);
-	vec2 wet = basalt_water_film(stone.wash);
+	CoastContact hit = coast_impact(wet_coast_point.xz, coastal_wet_clock);
+	vec2 wet = basalt_water_film(stone.wash, hit);
 	float film = (0.4 + 0.6 * sin(stone.wash * 10.0 + dot(NORMAL, VIEW) * 4.0)) * anomaly;
 	float damp = stone.damp * (1.0 - stone.salt);
 	NORMAL = bristle_normal(NORMAL, VIEW_MATRIX, paint, mix(1.15, 0.29, max(damp, wet.x)));
 	NORMAL = runoff_normal(NORMAL, VIEW_MATRIX, wet.y, stone.wash, length(fwidth(wet_coast_point)));
 	ALBEDO = broken_color(stone.rock, paint.pigment) + film * vec3(0.029, 0.006, 0.076);
 	METALLIC = 0.03 + anomaly*0.17;
-	// Exposed, damp basalt scatters the sky more broadly than a flowing sheet of water.
-	float wet_roughness = mix(0.08, 0.24, stone.tide) + 0.06 * paint.ridge;
-	ROUGHNESS = mix(mix(0.59,0.85,max(stone.salt,paint.ridge)),wet_roughness,damp);
+	basalt_seawater_finish(paint, stone, wet, rain_face, ALBEDO, ROUGHNESS);
 	SPECULAR = mix(0.36,0.57,max(stone.damp, wet.x));
 	CLEARCOAT = wet.y * 0.92;
 	CLEARCOAT_ROUGHNESS = mix(0.25, 0.065, wet.y);
 	BACKLIGHT = vec3(0.025,0.011,0.006) * paint.ridge * stone.dry;
-	rain_finish(surface_moisture(rain_face) * (1.0 - wet.x), clamp(0.62 * stone.wash + 0.38 * stone.seams, 0.0, 1.0), 0.40, ALBEDO, ROUGHNESS);
-	ALBEDO *= mix(1.0, mix(SATURATED_ALBEDO_FACTOR.x, SATURATED_ALBEDO_FACTOR.y, paint.ridge), wet.x);
-	ROUGHNESS = mix(ROUGHNESS, mix(SATURATED_ROUGHNESS.x, SATURATED_ROUGHNESS.y, paint.ridge), wet.x);
 	vec3 world_point = (INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz;
-	RADIANCE = stone_sky_occlusion(world_point, mat3(INV_VIEW_MATRIX) * reflect(-VIEW, NORMAL), ROUGHNESS);
+	vec3 ray = mat3(INV_VIEW_MATRIX) * reflect(-VIEW, NORMAL);
+	vec4 sky = stone_sky_occlusion(world_point, ray, ROUGHNESS);
+	vec4 foam = foam_in_rock(hit, normalize(mat3(wet_coast_from_world) * ray), ROUGHNESS, wet.x * (1.0 - anomaly));
+	// The near-field reflection replaces this portion of the sky lobe and carries its own water-film Fresnel.
+	RADIANCE = vec4(sky.rgb, mix(sky.a, 1.0, foam.a));
+	EMISSION = wet_foam_specular(foam, dot(NORMAL, VIEW));
 	land_sun_visibility = solar_cloud_transmission(world_point, solar_direction);
 	land_specular = SPECULAR;
 	land_coat = vec2(CLEARCOAT, CLEARCOAT_ROUGHNESS);

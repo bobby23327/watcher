@@ -1,0 +1,95 @@
+#include "res://world/weather/fft_sampling.gdshaderinc"
+#include "res://world/weather/wave_particles.gdshaderinc"
+#include "res://world/weather/foam_transport_sampling.gdshaderinc"
+
+uniform float offshore_rise_m;
+uniform float orbital_steepness;
+uniform vec3 sea_sky_fill;
+uniform vec4 sea_scatter_irradiance;
+uniform mat4 foam_world_from_coast = mat4(1.0);
+uniform sampler2D wind_sea_detail : repeat_enable, filter_linear_mipmap;
+
+const float FOAM_REFLECTION_REACH_M = 9.0;
+const float MIN_DESCENT = 0.065;
+const vec3 FOAM_SCATTER_COLOR = vec3(0.91, 0.95, 0.98);
+
+vec3 reflection_orbit(vec2 p, vec2 gains, float blend) {
+	vec2 swell_uv = fft_tile_uv(p, FFT_DOMAIN_M.x, 0.0);
+	vec2 chop_uv = fft_tile_uv(p, FFT_DOMAIN_M.y, FFT_TILE_ROWS);
+	return gains.x * fft_interpolated_field(swell_uv, blend) + gains.y * fft_interpolated_field(chop_uv, blend);
+}
+
+float reflected_water_height(vec2 p) {
+	vec2 uv = (p - swell_shelter_domain.xy) * swell_shelter_domain.zw;
+	vec2 gains = fft_sea_gains;
+	if (swell_shelter_domain.z > 0.0 && all(equal(uv, clamp(uv, vec2(0), vec2(1)))))
+		gains.x *= swell_transmission(uv);
+	float blend = clamp((coastal_wet_clock - fft_sea_times.x) / max(fft_sea_times.y - fft_sea_times.x, 0.0001), 0.0, 1.0);
+	vec2 parcel = p - orbital_steepness * reflection_orbit(p, gains, blend).xz;
+	float wave = reflection_orbit(parcel, gains, blend).y + particle_wave_surface(p, coastal_wet_clock).x;
+	return coastal_bed_sample(p).b * offshore_rise_m + wave;
+}
+
+float water_intersection(vec3 origin, vec3 ray, float impact_height) {
+	float seed = clamp((impact_height - origin.y) / ray.y, 0.0, FOAM_REFLECTION_REACH_M);
+	float height = reflected_water_height(origin.xz + seed * ray.xz);
+	float distance_m = (height - origin.y) / ray.y;
+	if (abs(distance_m - seed) <= 0.35) return distance_m;
+	// Correct against the displaced wave, including when the original impact crest has already passed.
+	float second = clamp(distance_m, 0.0, FOAM_REFLECTION_REACH_M);
+	float residual = origin.y + second * ray.y - reflected_water_height(origin.xz + second * ray.xz);
+	float first_residual = origin.y + seed * ray.y - height;
+	float interval = first_residual - residual;
+	if (abs(interval) < 0.025) return abs(residual) < 0.12 ? second : -1.0;
+	return seed + (second - seed) * first_residual / interval;
+}
+
+float visible_reflected_water(vec3 origin, vec3 ray, float distance_m) {
+	if (distance_m <= 0.0 || distance_m >= FOAM_REFLECTION_REACH_M) return 0.0;
+	float visibility = 1.0;
+	// The first terrain texel contains the reflecting wall itself. Test terrain strictly in front of it.
+	for (float t = 1.5 * BED_CELL_M; t < distance_m; t += BED_CELL_M) {
+		vec3 sample_point = origin + ray * t;
+		visibility = min(visibility, smoothstep(-0.09, 0.14, sample_point.y - coastal_bed_sample(sample_point.xz).a));
+		if (visibility <= 0.0) return 0.0;
+	}
+	vec3 water = origin + ray * distance_m;
+	return visibility * smoothstep(0.0, 0.18, water.y - coastal_bed_sample(water.xz).a);
+}
+
+float local_foam_coverage(vec2 p, CoastContact hit, float cone_m) {
+	vec3 history = foam_history_at(p);
+	vec2 uv = abs(foam_field_uv(p) - 0.5);
+	float edge = 1.0 - smoothstep(FOAM_HISTORY_EDGE_UV.x, FOAM_HISTORY_EDGE_UV.y, max(uv.x, uv.y));
+	float near_strike = edge * coast_foam_supply(hit);
+	float mass = max(near_strike, dot(history, vec3(0.58, 0.20, 1.0)));
+	const float WEB_UV_PER_M = 0.23;
+	float lod = log2(max(1.0, cone_m * WEB_UV_PER_M * float(textureSize(wind_sea_detail, 0).x)));
+	float lace = textureLod(wind_sea_detail, p * WEB_UV_PER_M, lod).b;
+	return smoothstep(0.045, 0.78, mass) * mix(0.28, 1.0, lace);
+}
+
+vec4 foam_in_rock(CoastContact hit, vec3 ray, float roughness, float wetness) {
+	if (wetness <= 0.001 || ray.y >= -MIN_DESCENT || roughness >= 0.36) return vec4(0.0);
+	vec3 coast_normal = normalize(mat3(wet_coast_from_world) * rain_face);
+	float exposure = smoothstep(0.02, 0.48, dot(coast_normal.xz, hit.outward));
+	exposure *= smoothstep(0.02, 0.45, dot(ray.xz, hit.outward)) * (1.0 - smoothstep(0.12, 0.36, roughness));
+	if (exposure <= 0.0) return vec4(0.0);
+	float distance_m = water_intersection(wet_coast_point, ray, hit.height);
+	float visible = visible_reflected_water(wet_coast_point, ray, distance_m);
+	if (visible <= 0.0) return vec4(0.0);
+	vec3 surface = wet_coast_point + ray * distance_m;
+	hit.offset += ray.xz * distance_m;
+	float coverage = local_foam_coverage(surface.xz, hit, max(0.04, distance_m * roughness * roughness));
+	float weight = wetness * exposure * visible * coverage * (1.0 - smoothstep(5.0, FOAM_REFLECTION_REACH_M, distance_m));
+	if (weight <= 0.0) return vec4(0.0);
+	vec3 world = (foam_world_from_coast * vec4(surface, 1.0)).xyz;
+	float sunlight = max(0.0, solar_direction.y) * solar_cloud_transmission(world, solar_direction) * island_solar_gain;
+	vec3 radiance = FOAM_SCATTER_COLOR * (sea_sky_fill + sea_scatter_irradiance.rgb * (sunlight / PI));
+	return vec4(radiance, weight);
+}
+
+vec3 wet_foam_specular(vec4 incoming, float normal_to_eye) {
+	const float SEAWATER_F0 = 0.0204;
+	return incoming.rgb * incoming.a * mix(SEAWATER_F0, 1.0, schlick_weight(clamp(normal_to_eye, 0.0, 1.0)));
+}

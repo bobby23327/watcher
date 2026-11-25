@@ -257,6 +257,14 @@ void add_breaker_core(inout Whitewater water, float coverage) {
 	water.aerated_core = mix(water.aerated_core, 1.0, core);
 }
 
+void add_breaker_core(inout Whitewater water, float coverage, float sun_occlusion) {
+	float covered = clamp(coverage, 0.0, 1.0);
+	float visible_prior_core = water.aerated_core * (1.0 - covered);
+	float blocked = water.sun_occlusion * visible_prior_core + covered * sun_occlusion;
+	add_breaker_core(water, covered);
+	water.sun_occlusion = blocked / max(water.aerated_core, 0.00001);
+}
+
 Whitewater finish_foam(float air, vec2 crest, float film, float submerged, float occlusion) {
 	vec2 coverage = vec2(mix(film, 1.0, crest.x), crest.y);
 	vec2 visible = clamp(coverage * whitecap_strength, vec2(0.0), vec2(1.0)) * (1.0 - anomaly);
@@ -271,20 +279,19 @@ float offshore_film(float turbulence, vec2 wall_and_width, float density) {
 	return THIN_FILM_COVERAGE * smoothstep(threshold - wall_and_width.y, threshold + wall_and_width.y, wall);
 }
 
-float backwash_threads(RetainedFoam film, float density, float column, float filter_width) {
+float backwash_threads(RetainedFoam film, float density, float column, float filter_width, float pixel_m) {
 	float dilution = smoothstep(BACKWASH_DILUTION_DEPTH_M.x, BACKWASH_DILUTION_DEPTH_M.y, column);
 	float threshold = mix(BACKWASH_WALL_THRESHOLD.x, BACKWASH_WALL_THRESHOLD.y, smoothstep(0.0, 0.94, density));
 	float knots = smoothstep(0.26, 0.79, 0.63 * film.fine_wall + 0.37 * film.turbulence);
 	// A sheltered cell can retain foam through several waves. Only the independently moving strands remain optically thick.
 	float wall = film.wall * mix(0.58, 1.0, knots);
-	float width = max(0.085, filter_width);
-	float threads = smoothstep(threshold + 0.15 * dilution - width, threshold + 0.15 * dilution + width, wall);
+	float threads = filtered_backwash(wall, threshold + 0.15 * dilution, filter_width, pixel_m);
 	return threads * mix(0.48, 0.23, dilution) * (0.70 + 0.30 * film.grains);
 }
 
-Whitewater resolved_foam(FoamPattern pat, vec3 history, vec2 crest, float air, vec2 wall_and_width, float resolved, float column) {
-	float old_film = offshore_film(pat.film.turbulence, wall_and_width, dot(history.rg, vec2(0.38, 1.10)));
-	float shore = backwash_threads(pat.film, history.b, column, wall_and_width.y);
+Whitewater resolved_foam(FoamPattern pat, vec3 history, vec2 crest, float air, vec3 wall_footprint, float resolved, float column) {
+	float old_film = offshore_film(pat.film.turbulence, wall_footprint.xy, dot(history.rg, vec2(0.38, 1.10)));
+	float shore = backwash_threads(pat.film, history.b, column, wall_footprint.y, wall_footprint.z);
 	float submerged = eroded_foam(pat.film.submerged, 0.16, history.g) * (0.15 * resolved);
 	return finish_foam(air, crest, max(old_film, shore), submerged, pat.sun_occlusion * resolved);
 }
@@ -320,7 +327,7 @@ Whitewater breaking_water(vec2 p, vec2 depths, WaterContact contact, float view_
 	float width = clamp(0.5 * fwidth(wall), 0.035, 0.16);
 	if (!needs_pattern) return finish_foam(air, distant * filter_weight, 0.0, 0.0, 0.0);
 	vec2 crest = mix(fresh_coverage(pat, fresh), distant, filter_weight);
-	Whitewater water = resolved_foam(pat, history, crest, air, vec2(wall, width), 1.0 - filter_weight, depths.y);
+	Whitewater water = resolved_foam(pat, history, crest, air, vec3(wall, width, max(length(parcel_grad[0]), length(parcel_grad[1]))), 1.0 - filter_weight, depths.y);
 	add_contact_foam(water, contact, p, pat, history.b);
 	return water;
 }
@@ -497,7 +504,7 @@ Whitewater sample_upper_face(vec2 uv, vec3 view_position, vec3 geometric_normal,
 	vec3 refracted = refract(incident, geometric_normal, AIR_TO_WATER_IOR);
 	vec2 parallax = refracted.xz * (RESIDUAL_BUBBLE_DEPTH_M / max(0.4, -dot(refracted, geometric_normal)));
 	Whitewater whitewater = breaking_water(water_position.xz, vec2(sounding.x + mean_height, depth), contact, view_range, parallax);
-	add_breaker_core(whitewater, edge.core * (1.0 - anomaly));
+	add_breaker_core(whitewater, edge.core * (1.0 - anomaly), edge.sun_occlusion);
 	whitewater.surface_foam = max(whitewater.surface_foam, windrow_foam(water_position.xz - orbital_sweep));
 	return whitewater;
 }
@@ -517,7 +524,7 @@ void fragment() {
 	vec3 sounding = vec3(mix(BED_DEPTH_RANGE_M.x, BED_DEPTH_RANGE_M.y, bed.r), bed.g, bed.a);
 	Whitewater whitewater = Whitewater(0.0, 0.0, 0.0, 0.0, 0.0);
 	float water_path_m = 0.0;
-	SwashEdge edge = SwashEdge(1.0, 0.0, 0.0);
+	SwashEdge edge = SwashEdge(1.0, 0.0, 0.0, 0.0);
 	if (FRONT_FACING) {
 		whitewater = sample_upper_face(SCREEN_UV, VERTEX, geometric_normal, sounding, view_range, INV_PROJECTION_MATRIX, VIEW_MATRIX, water_path_m, edge);
 	} else edge.opacity = underside_shore_opacity(water_position.xz, vec2(-sounding.z, sounding.y), water_position.y, view_range, length(fwidth(water_position.xz)));

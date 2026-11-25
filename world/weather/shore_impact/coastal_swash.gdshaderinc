@@ -7,6 +7,17 @@ const float CONTACT_SHADOW_DEPTH_M = 0.042;
 const vec2 SWASH_VIEW_RANGE_M = vec2(48.0, 80.0);
 const vec2 SHELF_ROCK_FRACTION = vec2(0.2, 0.75);
 const vec2 SWASH_FACE_SLOPE_RANGE = vec2(-0.19, 0.23);
+const vec2 ROLLER_UV_PER_M = vec2(0.65, 0.43);
+const float ROLLER_FINE_SCALE = 1.93;
+const float LIP_RELIEF_HEIGHT_M = 0.040;
+const float LIP_LIGHT_STEP_M = 0.030;
+const vec2 BACKWASH_FILTER_RANGE_M = vec2(0.012, 0.095);
+const vec2 STRANDED_FILTER_RANGE_M = vec2(0.002, 0.019);
+const vec2 STRANDED_WALL_UV_PER_M = vec2(0.75, 1.45);
+const float STRANDED_CROSS_SCALE = 1.83;
+const float STRANDED_SUBPIXEL_STEP = 0.16;
+const float STRANDED_RESOLVED_FOOTPRINT_FRACTION = 0.42;
+const vec2 STRANDED_FAR_FADE_M = vec2(0.16, 0.32);
 const float STRANDED_LACE_MAX_COVER = 0.19;
 const vec3 STRANDED_LACE_PIGMENT = vec3(0.40, 0.46, 0.47);
 const vec2 AFTERWASH_EXPOSURE_M = vec2(0.08, 0.38);
@@ -15,6 +26,7 @@ struct SwashEdge {
 	float opacity;
 	float contact_shadow;
 	float core;
+	float sun_occlusion;
 };
 
 float swash_noise(vec2 p, float clock, float footprint_m) {
@@ -59,16 +71,22 @@ float swash_wall(vec2 uv, float texels_per_m, float footprint_m) {
 	return textureLod(wind_sea_detail, uv, lod).b;
 }
 
-float beach_roller(vec2 p, float depth, SwashFlow flow, float fleck, float footprint_m) {
+struct RollerRelief {
+	vec2 uv;
+	float height;
+};
+
+float beach_roller(vec2 p, float depth, SwashFlow flow, float fleck, float footprint_m, out RollerRelief relief) {
 	vec2 parcel = p - 0.52 * flow.orbit;
 	vec2 sideways = vec2(-shore_wave_heading.y, shore_wave_heading.x);
 	vec2 axes = vec2(dot(parcel, shore_wave_heading), dot(parcel, sideways));
 	vec2 travel = vec2(wave_clock * 0.18 + flow.advance * 0.31, wave_clock * 0.047);
 	float fold = swash_noise(parcel * 0.32, wave_clock * 0.66, footprint_m * 0.32);
-	vec2 uv = (axes - travel) * vec2(0.65, 0.43) + vec2(fold, fleck) * 0.20;
+	vec2 uv = (axes - travel) * ROLLER_UV_PER_M + vec2(fold, fleck) * 0.20;
 	float wall = swash_wall(uv, 0.65, footprint_m);
-	vec2 cross_uv = uv.yx * 1.93 + vec2(0.41, 0.12 * fold - 0.07 * flow.advance);
-	float fine = swash_wall(cross_uv, 1.26, footprint_m);
+	vec2 cross_uv = uv.yx * ROLLER_FINE_SCALE + vec2(0.41, 0.12 * fold - 0.07 * flow.advance);
+	float fine = swash_wall(cross_uv, ROLLER_UV_PER_M.x * ROLLER_FINE_SCALE, footprint_m);
+	relief = RollerRelief(cross_uv, fine);
 	float front_m = mix(0.12, 0.21, flow.advance) + 0.17 * fold + 0.072 * fleck;
 	float crest = smoothstep(0.015, 0.075, depth) * (1.0 - smoothstep(front_m - 0.035, front_m + 0.065, depth));
 	float fringe = smoothstep(0.055, 0.12, depth) * (1.0 - smoothstep(front_m, SWASH_LIP_DEPTH_M.y, depth));
@@ -77,36 +95,102 @@ float beach_roller(vec2 p, float depth, SwashFlow flow, float fleck, float footp
 	return clamp(crest * (0.28 + 0.70 * bubbles) + fringe * threads * (0.34 + 0.49 * bubbles), 0.0, 1.0);
 }
 
+#ifdef AERATED_FOAM_LIGHT
+float lip_sun_occlusion(RollerRelief relief, vec2 p, float fleck, float footprint_m, bool beach) {
+	if (sea_scatter_to_sun.y <= 0.0) return 0.0;
+	vec2 offset_m = LIP_LIGHT_STEP_M * sea_scatter_to_sun.xz;
+	float rise;
+	if (beach) {
+		vec2 sideways = vec2(-shore_wave_heading.y, shore_wave_heading.x);
+		vec2 offset_uv = vec2(dot(offset_m, shore_wave_heading), dot(offset_m, sideways)) * ROLLER_UV_PER_M;
+		float lit = swash_wall(relief.uv + offset_uv.yx * ROLLER_FINE_SCALE, ROLLER_UV_PER_M.x * ROLLER_FINE_SCALE, footprint_m);
+		rise = lit - relief.height;
+	} else {
+		rise = swash_noise(p + offset_m, wave_clock, footprint_m) - fleck;
+	}
+	// A ridge blocks only the part that rises above the light ray between the two samples.
+	float excess_m = rise * LIP_RELIEF_HEIGHT_M - LIP_LIGHT_STEP_M * sea_scatter_to_sun.y;
+	return smoothstep(0.0, LIP_RELIEF_HEIGHT_M * 0.58, excess_m);
+}
+#endif
+
+float swash_strike(vec2 p, float depth, bool near_lip, float footprint_m, inout float fleck) {
+	CoastContact hit = coast_impact(p, wave_clock);
+	if (hit.kind == COAST_WALL && !hit.isolated_rock) {
+		float rebound = wall_rebound(hit);
+		if (rebound > 0.0 && !near_lip) fleck = swash_noise(p, wave_clock, footprint_m);
+		return rebound;
+	}
+	if (hit.isolated_rock) {
+		if (!near_lip) fleck = swash_noise(p, wave_clock, footprint_m);
+		return islet_breaker(hit, shore_wave_heading, 0.35 * fleck);
+	}
+	if (!near_lip || hit.energy <= 0.0) return 0.0;
+	float lip = smoothstep(SWASH_LIP_DEPTH_M.x, 0.09, depth) * (1.0 - smoothstep(0.27, SWASH_LIP_DEPTH_M.y, depth));
+	return lip * beach_front(hit, 0.32 * fleck) * smoothstep(0.0, 0.38, hit.age);
+}
+
 SwashEdge water_swash(vec2 p, float water_column, float surveyed_column, float footprint_m, float range_m, SwashFlow flow) {
-	SwashEdge edge = SwashEdge(1.0, 0.0, 0.0);
+	SwashEdge edge = SwashEdge(1.0, 0.0, 0.0, 0.0);
 	float near_weight = 1.0 - smoothstep(SWASH_VIEW_RANGE_M.x, SWASH_VIEW_RANGE_M.y, range_m);
-	if (near_weight <= 0.0) return SwashEdge(smoothstep(0.0, WATER_EDGE_DEPTH_M, water_column), 0.0, 0.0);
-	if (water_column > SWASH_LIP_DEPTH_M.y + EDGE_NOISE_M && surveyed_column > 6.0) return edge;
+	if (near_weight <= 0.0) return SwashEdge(smoothstep(0.0, WATER_EDGE_DEPTH_M, water_column), 0.0, 0.0, 0.0);
 	bool near_lip = water_column < SWASH_LIP_DEPTH_M.y + EDGE_NOISE_M;
 	float fleck = near_lip ? swash_noise(p, wave_clock, footprint_m) : 0.0;
 	float depth = rippled_column(water_column, fleck * near_weight);
+	float strike = swash_strike(p, depth, near_lip, footprint_m, fleck);
+	if (!near_lip && strike <= 0.0) return edge;
 	edge.opacity = smoothstep(0.0, WATER_EDGE_DEPTH_M, depth);
 	edge.contact_shadow = near_weight * smoothstep(0.004, 0.014, depth) * (1.0 - smoothstep(0.014, CONTACT_SHADOW_DEPTH_M, depth));
 	// The wet-side roller follows the continuous wave even between sparse impact cells.
 	float beach = flow.sand * (1.0 - smoothstep(0.48, 0.85, surveyed_column));
+	RollerRelief relief = RollerRelief(vec2(0.0), 0.0);
+	float roller = 0.0;
 	if (near_lip && beach > 0.0 && depth > 0.0)
-		edge.core = beach * beach_roller(p, depth, flow, fleck, footprint_m);
-	CoastContact hit = coast_impact(p, wave_clock);
-	float strike = 0.0;
-	if (hit.isolated_rock) {
-		if (!near_lip) fleck = swash_noise(p, wave_clock, footprint_m);
-		strike = islet_breaker(hit, shore_wave_heading, 0.35 * fleck);
-	} else if (near_lip && hit.energy > 0.0) {
-		float lip = smoothstep(SWASH_LIP_DEPTH_M.x, 0.09, depth) * (1.0 - smoothstep(0.27, SWASH_LIP_DEPTH_M.y, depth));
-		strike = lip * beach_front(hit, 0.32 * fleck) * smoothstep(0.0, 0.38, hit.age);
-	}
-	edge.core = near_weight * max(edge.core, strike * smoothstep(-0.36, 0.09, fleck));
+		roller = beach * beach_roller(p, depth, flow, fleck, footprint_m, relief);
+	strike *= smoothstep(-0.36, 0.09, fleck);
+	edge.core = near_weight * max(roller, strike);
+	#ifdef AERATED_FOAM_LIGHT
+		if (edge.core > 0.0)
+			edge.sun_occlusion = lip_sun_occlusion(relief, p, fleck, footprint_m, roller >= strike);
+	#endif
 	return edge;
 }
 
 float exposed_afterwash(float column) {
 	return smoothstep(-AFTERWASH_EXPOSURE_M.y, -AFTERWASH_EXPOSURE_M.x, column)
 			* (1.0 - smoothstep(-0.015, 0.055, column));
+}
+
+float filtered_backwash(float wall, float threshold, float filter_width, float pixel_m) {
+	float unresolved = smoothstep(BACKWASH_FILTER_RANGE_M.x, BACKWASH_FILTER_RANGE_M.y, pixel_m);
+	float width = max(mix(0.085, 0.18, unresolved), filter_width);
+	float resolved = smoothstep(threshold - width, threshold + width, wall);
+	float thin = 0.30 * max(1.015 - threshold, 0.0);
+	float dense = 0.28 * (1.0 - smoothstep(0.52, 0.72, threshold));
+	return mix(resolved, thin + dense, unresolved);
+}
+
+float stranded_wall_height(vec2 uv, vec2 cross_offset, float filter_m) {
+	float main = swash_wall(uv, STRANDED_WALL_UV_PER_M.y, filter_m);
+	float fine = swash_wall(uv.yx * STRANDED_CROSS_SCALE + cross_offset, STRANDED_WALL_UV_PER_M.y * STRANDED_CROSS_SCALE, filter_m);
+	return main * (0.65 + 0.35 * fine);
+}
+
+float stranded_thread_coverage(vec2 uv, vec2 cross_offset, float threshold, float pixel_m) {
+	// Mipmapping heights before thresholding erases sparse threads. Preserve their measured footprint coverage.
+	float area = 0.65 * max(1.025 - threshold, 0.0);
+	if (pixel_m >= STRANDED_FILTER_RANGE_M.y) return area;
+	float unresolved = smoothstep(STRANDED_FILTER_RANGE_M.x, STRANDED_FILTER_RANGE_M.y, pixel_m);
+	float width = mix(0.075, 0.15, unresolved);
+	float footprint = pixel_m * STRANDED_RESOLVED_FOOTPRINT_FRACTION;
+	if (pixel_m <= STRANDED_FILTER_RANGE_M.x)
+		return smoothstep(threshold - width, threshold + width, stranded_wall_height(uv, cross_offset, footprint));
+	// Two symmetric subpixel samples integrate the surviving wall through a camera pan.
+	vec2 spread = STRANDED_WALL_UV_PER_M * (STRANDED_SUBPIXEL_STEP * pixel_m);
+	float left = stranded_wall_height(uv - spread, cross_offset, footprint);
+	float right = stranded_wall_height(uv + spread, cross_offset, footprint);
+	vec2 sides = smoothstep(vec2(threshold - width), vec2(threshold + width), vec2(left, right));
+	return mix(0.5 * (sides.x + sides.y), area, unresolved);
 }
 
 float stranded_lace(vec2 p, float retained, float column, float pixel_m, vec2 seaward) {
@@ -117,10 +201,9 @@ float stranded_lace(vec2 p, float retained, float column, float pixel_m, vec2 se
 	// Draining grains move only centimetres; a broken strand should still be recognizable on the next frame.
 	float clump = swash_noise(p * 0.67, wave_clock * 0.30, pixel_m * 0.67);
 	vec2 drift = vec2(0.13 * pull + wave_clock * 0.022, 0.032 * clump);
-	vec2 uv = (axes - drift) * vec2(0.75, 1.45) + vec2(clump * 0.22);
-	float thread = swash_wall(uv, 1.45, pixel_m);
-	float grain = swash_wall(uv.yx * 1.83 + vec2(0.31, 0.13 * pull), 2.65, pixel_m);
+	vec2 uv = (axes - drift) * STRANDED_WALL_UV_PER_M + vec2(clump * 0.22);
 	float threshold = mix(1.10, 0.70, sqrt(retained));
-	float remnants = smoothstep(threshold - 0.075, threshold + 0.075, thread * (0.65 + 0.35 * grain) + 0.18 * clump);
+	float remnants = stranded_thread_coverage(uv, vec2(0.31, 0.13 * pull), threshold - 0.18 * clump, pixel_m);
+	remnants *= 1.0 - smoothstep(STRANDED_FAR_FADE_M.x, STRANDED_FAR_FADE_M.y, pixel_m);
 	return exposed * STRANDED_LACE_MAX_COVER * remnants;
 }

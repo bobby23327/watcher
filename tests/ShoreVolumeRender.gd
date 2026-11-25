@@ -38,6 +38,10 @@ func run() -> void:
 			push_error("Coastal spray failed at camera direction %s." % direction)
 			quit(1)
 			return
+	if not await check_column_normals():
+		push_error("The water column's baked normals did not respond to sky and grazing light.")
+		quit(1)
+		return
 	if not await check_mist_drift():
 		push_error("Coastal mist did not follow the FFT waterline and wind in the rendered view.")
 		quit(1)
@@ -121,6 +125,57 @@ func check_view(direction: Vector3) -> bool:
 	if not await check_sunlight(patch, signal_full, background):
 		return false
 	return await check_depth(patch, signal_full, background)
+
+
+func check_column_normals() -> bool:
+	var full := spray.material_override as ShaderMaterial
+	var half := ShaderMaterial.new()
+	half.shader = preload("res://world/weather/shore_impact/coastal_spray_half.gdshader")
+	for input in half.shader.get_shader_uniform_list():
+		var value: Variant = full.get_shader_parameter(input.name)
+		if value != null: half.set_shader_parameter(input.name, value)
+	eye.look_at_from_position(AIM + Vector3.BACK * EYE_RANGE, AIM, Vector3.UP)
+	plate.hide()
+	spray.hide()
+	var bare := await capture()
+	spray.show()
+	var image := Image.create(1, 1, false, Image.FORMAT_RGB8)
+	image.fill(Color8(128, 128, 255, 255))
+	var flat := ImageTexture.create_from_image(image)
+	for material: ShaderMaterial in [full, half]:
+		spray.material_override = material
+		if not await check_normal_sources(material, bare, flat): return false
+	spray.material_override = full
+	return true
+
+
+func check_normal_sources(material: ShaderMaterial, bare: Image, flat: Texture2D) -> bool:
+	var normal := material.get_shader_parameter("spray_normal") as Texture2D
+	if normal == null or normal.get_size() != Vector2(512, 512): return false
+	var sky: Vector3 = material.get_shader_parameter("coastal_sky_fill")
+	var contrasts := PackedFloat32Array()
+	for light: Vector3 in [Vector3.ZERO, Vector3.LEFT, Vector3.RIGHT]:
+		sun.visible = light != Vector3.ZERO
+		if sun.visible: sun.look_at_from_position(AIM + light * EYE_RANGE, AIM, Vector3.UP)
+		material.set_shader_parameter("coastal_sky_fill", Vector3.ZERO if sun.visible else sky)
+		material.set_shader_parameter("spray_normal", flat)
+		var planar := await capture()
+		material.set_shader_parameter("spray_normal", normal)
+		contrasts.append(normal_relief(await capture(), planar, bare))
+	material.set_shader_parameter("coastal_sky_fill", sky)
+	print("Column normal relief (sky, left, right), %s %s" % [material.shader.resource_path, contrasts])
+	return contrasts[0] > 0.004 and contrasts[1] > 0.012 and contrasts[2] > 0.012
+
+
+func normal_relief(folded: Image, flat: Image, bare: Image) -> float:
+	var energy := 0.0
+	var difference := 0.0
+	for y in SIDE:
+		for x in SIDE:
+			var planar := flat.get_pixel(x, y).get_luminance()
+			difference += absf(folded.get_pixel(x, y).get_luminance() - planar)
+			energy += absf(planar - bare.get_pixel(x, y).get_luminance())
+	return difference / maxf(energy, 1.0)
 
 
 func check_mist_drift() -> bool:

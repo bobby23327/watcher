@@ -1,0 +1,286 @@
+extends "res://tests/BeachSwashReplay.gd"
+
+const SURVEY := preload("res://tests/CoastCircuitSites.cs")
+const RING_TICKS := 15
+const MIN_PATROL_TICKS := 720
+const DEFAULT_PATROL_TICKS := 960
+const SCREEN_GRID := 4
+const MIN_WATER_SAMPLES := 16
+const DRY_LACE_THRESHOLD := 0.035
+const SUDDEN_COVERAGE_STEP := 0.3
+const REPORTABLE_FLASH_FRACTION := 0.40
+const STRIKE_SITES := [Vector2(-32.07, -8.37), Vector2(-37.17, -121.01), Vector2(-64.51, 36.36),
+	Vector2(-22.30, 11.66), Vector2(-30.46, 15.15)]
+const STRIKE_WINDOW_TICKS := 900
+const NORMAL_OUTPUT := """
+	uniform vec2 circuit_source;
+	uniform int circuit_kind;
+"""
+const CONTACT_OUTPUT := """
+	float span = distance(water_position.xz, circuit_source);
+	CoastContact event = coast_impact(circuit_source, wave_clock);
+	float survey_depth = water_position.y - coastal_bed_sample(water_position.xz).a;
+	bool scope = span <= (circuit_kind == 0 ? 7.0 : 3.5);
+	if (circuit_kind == 0) scope = scope && survey_depth >= 0.05 && survey_depth <= 0.40 && surveyed_sand(sounding.y) > 0.5;
+	bool recent = event.energy >= 0.10 && event.age >= 0.0 && event.age <= 4.0;
+	bool active = event.energy >= 0.25 && event.age >= 0.18 && event.age <= 1.10;
+	float tag = active ? 0.19 : (recent ? 0.40 : 0.64);
+	float distance_code = 0.10 * clamp(span / (circuit_kind == 0 ? 7.0 : 3.5), 0.0, 1.0);
+	ALBEDO = !FRONT_FACING || !scope ? vec3(0.0) : vec3(1.0, 0.5 * foam * edge.opacity, tag + distance_code);
+	EMISSION = vec3(0.0);
+	ALPHA = 1.0;
+"""
+const LAND_OUTPUT := """
+	bool sand = COLOR.r > 0.20;
+	float column = caustic_parcel_depth.z;
+	ALBEDO = sand && column < -0.45 ? vec3(0.02, lace, 0.96) : vec3(0.0);
+	EMISSION = vec3(0.0);
+"""
+
+var coastal_night := false
+var route: Array
+var patrol_ticks := DEFAULT_PATROL_TICKS
+var summaries: Array[Dictionary] = []
+var previous := PackedByteArray()
+var patrol_series: Dictionary = {}
+var completed_kinds := {}
+var case_name: String
+var survey
+var strike_only := false
+
+func run() -> void:
+	if RenderingServer.get_rendering_device() == null:
+		fail("The coast circuit requires a real rendering device.")
+		return
+	if not configure() or not configure_circuit(): return
+	if not set_up_station(): return
+	survey = SURVEY.new()
+	survey.SetCase(station, coastal_night)
+	pose(SHOTS[0], 0)
+	await draw_frames(warmup_frames)
+	if not validate_water(): return
+	route = survey.Route(station.get_node("Weather/Sea"))
+	if run_kind == Run.SOURCES and not prepare_contact_probe(): return
+	if strike_only:
+		if not await observe_strikes(): return
+	else:
+		if not await observe_circuit(): return
+		if not await observe_patrols(): return
+	if not write_report(): return
+	await release_station()
+	quit()
+
+func configure_circuit() -> bool:
+	if run_kind not in [Run.REPLAY, Run.SOURCES] or variant != "b":
+		return fail("Use --mode=replay or --mode=sources with the production materials.")
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--case="):
+			var choice := arg.trim_prefix("--case=")
+			if choice not in ["day", "night"]: return fail("Choose --case=day or --case=night.")
+			coastal_night = choice == "night"
+		if arg.begins_with("--frames="): patrol_ticks = shot_frames
+		if arg == "--scope=strikes": strike_only = true
+	if patrol_ticks < MIN_PATROL_TICKS: return fail("Each moving patrol must be at least 12 seconds.")
+	case_name = "night" if coastal_night else "day"
+	return true
+
+func prepare_contact_probe() -> bool:
+	if not prepare_mask_view(): return false
+	var code := SURFACE.code
+	if code.count(HISTORY_SAMPLE) != 1 or code.count(WINDROW_SAMPLE) != 1:
+		return fail("The coast probe requires the production whitewater history and wind rows.")
+	# Retain contact foam, impact history and the shoreline roller while excluding offshore whitecaps.
+	code = code.replace(HISTORY_SAMPLE, HISTORY_SAMPLE + " breaker = 0.0; history.rg = vec2(0.0);")
+	code = code.replace(WINDROW_SAMPLE, "0.0").replace("render_mode ", "render_mode unshaded, fog_disabled, ")
+	code = code.insert(code.find(";", code.find("render_mode")) + 1, NORMAL_OUTPUT)
+	var probe := Shader.new()
+	probe.code = code.insert(code.rfind("\n}"), CONTACT_OUTPUT)
+	if not select_surface(probe): return false
+	var sand := sand_material().shader.code
+	if not sand.contains("float lace ="): return fail("Missing production dry-sand coverage.")
+	var checker := Shader.new()
+	checker.code = sand.insert(sand.rfind("\n}"), LAND_OUTPUT).replace("render_mode ", "render_mode unshaded, fog_disabled, ")
+	return select_sand_shader(checker)
+
+func observe_circuit() -> bool:
+	for site in route:
+		completed_kinds[site.kind] = true
+		set_site(site)
+		position_camera(site, 0.0)
+		await draw_frames(RING_TICKS)
+		var frame := view.get_texture().get_image()
+		if not save_keyframe(frame, "ring-%03d" % site.id): return false
+		var entry: Dictionary = site.duplicate()
+		entry.merge(strike_at(site))
+		if run_kind == Run.SOURCES: entry.merge(scan(frame))
+		summaries.append(entry)
+	if completed_kinds.size() != 3: return fail("The island circuit did not cover the beach, rocks and harbour piles.")
+	return true
+
+func strike_at(site: Dictionary) -> Dictionary:
+	var events: Texture2D = water.get_shader_parameter("coastal_impacts")
+	var image := events.get_image()
+	var p := Vector2i((site.p as Vector2).floor()) + image.get_size() / 2
+	var event := image.get_pixelv(p)
+	return {"event_age_s": float(water.get_shader_parameter("wave_clock")) - event.r, "event_energy": event.b}
+
+func named_strike(point: Vector2) -> Dictionary:
+	var chosen := {}
+	var shortest := 1.0
+	for site in route:
+		var d: float = site.p.distance_to(point)
+		if site.kind == "rock" and d < shortest:
+			chosen = site
+			shortest = d
+	return chosen
+
+func observe_strikes() -> bool:
+	for point in STRIKE_SITES:
+		var site := named_strike(point)
+		if site.is_empty(): return fail("The historical strike location is missing: " + str(point))
+		set_site(site)
+		position_camera(site, 0.0)
+		await draw_frames(RING_TICKS)
+		var samples: Array[Dictionary] = []
+		for tick in STRIKE_WINDOW_TICKS:
+			await RenderingServer.frame_post_draw
+			if tick % 6 != 0: continue
+			var row := strike_at(site)
+			var frame := view.get_texture().get_image()
+			if run_kind == Run.SOURCES: row.merge(scan(frame))
+			row["tick"] = tick
+			samples.append(row)
+			if (row.event_energy >= 0.25 and row.event_age_s >= 0.18 and row.event_age_s <= 1.10) or tick == 0:
+				if not save_keyframe(frame, "strike-%03d-%04d" % [site.id, tick]): return false
+		patrol_series[str(site.id)] = {"site": site, "ticks": STRIKE_WINDOW_TICKS, "samples": samples}
+	return true
+
+func observe_patrols() -> bool:
+	var sand := closest_beach()
+	var rock := exposed_rock()
+	for site in [sand, rock]:
+		if site.is_empty(): return fail("Missing a surveyed long-shot site.")
+		set_site(site)
+		position_camera(site, 0.0)
+		await draw_frames(RING_TICKS)
+		previous.clear()
+		var rows: Array[Dictionary] = []
+		for tick in patrol_ticks:
+			position_camera(site, sin(tick * 2.0 * PI / (FIXED_FPS * 9.0)))
+			await RenderingServer.frame_post_draw
+			if not await patrol_sample(site, tick, rows): return false
+		patrol_series[site.kind] = {"site": site, "ticks": patrol_ticks, "samples": rows}
+	return true
+
+func patrol_sample(site: Dictionary, tick: int, rows: Array[Dictionary]) -> bool:
+	var keyframe := tick % 12 == 0
+	if run_kind != Run.SOURCES and not keyframe: return true
+	var frame := view.get_texture().get_image()
+	if keyframe and not save_keyframe(frame, "player-%s-%04d" % [site.kind, tick]): return false
+	if run_kind == Run.SOURCES:
+		var entry := scan(frame)
+		entry["tick"] = tick
+		rows.append(entry)
+	return true
+
+func closest_beach() -> Dictionary:
+	var best := {}
+	var shortest := INF
+	for site in route:
+		if site.kind != "beach": continue
+		var d: float = site.p.distance_to(Vector2(BEACH_X, 35.0))
+		if d < shortest:
+			shortest = d
+			best = site
+	return best
+
+func exposed_rock() -> Dictionary:
+	var best := {}
+	var maximum := -INF
+	for site in route:
+		if site.kind != "rock" or site.islet: continue
+		var weight: float = site.transmission * (1.0 + site.swell_incidence)
+		if weight > maximum:
+			maximum = weight
+			best = site
+	return best
+
+func set_site(site: Dictionary) -> void:
+	previous.clear()
+	if run_kind == Run.SOURCES:
+		water.set_shader_parameter("circuit_source", site.p)
+		water.set_shader_parameter("circuit_kind", 0 if site.kind == "beach" else 1)
+
+func position_camera(site: Dictionary, glide: float) -> void:
+	var p: Vector2 = site.p
+	var facing: Vector2 = site.outward
+	var along := Vector2(-facing.y, facing.x)
+	var shore := p + along * (0.8 * glide)
+	var stance := shore + facing * (-1.75 if site.kind == "beach" else 4.3) + along * (0.45 * glide)
+	var level: float = station.SeaHeightAt(shore)
+	var foot := bed_y(stance) if site.kind == "beach" else maxf(bed_y(stance), station.SeaHeightAt(stance))
+	eye.fov = 74.0
+	eye.look_at_from_position(Vector3(stance.x, foot + PATROL_EYE_HEIGHT_M, stance.y), Vector3(shore.x, level, shore.y))
+
+func save_keyframe(image: Image, label: String) -> bool:
+	var path := "%s/%s-%s.png" % [output, case_name, label]
+	return image.save_png(path) == OK or fail("Cannot save coast-circuit keyframe at " + path)
+
+func scan(image: Image) -> Dictionary:
+	var counts := {"wet": 0, "foam": 0, "active": 0, "active_foam": 0, "dry": 0, "dry_white": 0,
+		"persistent": 0, "large_step": 0, "strength": 0.0, "recent": 0, "recent_foam": 0,
+		"nearest_fraction": 1.0, "furthest_fraction": 0.0}
+	var current := PackedByteArray()
+	current.resize(ceili(float(image.get_width()) / SCREEN_GRID) * ceili(float(image.get_height()) / SCREEN_GRID))
+	var i := 0
+	for y in range(0, image.get_height(), SCREEN_GRID):
+		for x in range(0, image.get_width(), SCREEN_GRID):
+			var pixel := image.get_pixel(x, y).srgb_to_linear()
+			if absf(pixel.b - 0.96) < 0.02 and absf(pixel.r - 0.02) < 0.006:
+				counts.dry += 1
+				counts.dry_white += int(pixel.g > DRY_LACE_THRESHOLD)
+			elif pixel.r > 0.95 and pixel.g < 0.53:
+				var active := absf(pixel.b - 0.24) < 0.057
+				var recent := absf(pixel.b - 0.45) < 0.057
+				if active or recent or absf(pixel.b - 0.69) < 0.06:
+					var radius := (pixel.b - (0.19 if active else (0.40 if recent else 0.64))) / 0.10
+					counts.nearest_fraction = minf(counts.nearest_fraction, clampf(radius, 0.0, 1.0))
+					counts.furthest_fraction = maxf(counts.furthest_fraction, clampf(radius, 0.0, 1.0))
+					current[i] = 1 + roundi(254.0 * clampf(2.0 * pixel.g, 0.0, 1.0))
+					counts.wet += 1
+					counts.foam += int(pixel.g > 0.045)
+					counts.active += int(active)
+					counts.active_foam += int(active and pixel.g > 0.045)
+					counts.recent += int(active or recent)
+					counts.recent_foam += int((active or recent) and pixel.g > 0.045)
+					counts.strength += 2.0 * pixel.g
+					if previous.size() == current.size() and previous[i] > 0:
+						counts.persistent += 1
+						counts.large_step += int(current[i] - previous[i] > 254.0 * SUDDEN_COVERAGE_STEP)
+			i += 1
+	previous = current
+	return counts
+
+func anomalies() -> Array[String]:
+	var warnings: Array[String] = []
+	for row in summaries:
+		var exposed: bool = row.transmission > 0.42 and row.swell_incidence > 0.0
+		if row.active >= MIN_WATER_SAMPLES and row.active_foam == 0 and exposed:
+			warnings.append("%s %s-%d has visible exposed struck water with zero contact foam." % [case_name, row.kind, row.id])
+		if row.dry_white > 2: warnings.append("%s %s-%d has foam on deeply exposed sand." % [case_name, row.kind, row.id])
+	for kind in patrol_series:
+		for row in patrol_series[kind].samples:
+			if row.persistent >= MIN_WATER_SAMPLES and float(row.large_step) / row.persistent > REPORTABLE_FLASH_FRACTION:
+				warnings.append("%s %s tick %d: inspect large positive motion on the persistent wet pixels." % [case_name, kind, row.tick])
+			if row.dry_white > 2: warnings.append("%s %s tick %d: inspect bright dry sand." % [case_name, kind, row.tick])
+	return warnings
+
+func write_report() -> bool:
+	var warnings: Array = anomalies() if run_kind == Run.SOURCES else []
+	var report := FileAccess.open(output + "/circuit-" + case_name + ".json", FileAccess.WRITE)
+	if report == null: return fail("Cannot write the coastal circuit report.")
+	report.store_string(JSON.stringify({"case": case_name, "ring": summaries, "players": patrol_series, "review": warnings}))
+	report.close()
+	print("Coastal circuit %s covered %d production contacts, %d ticks each for two moving viewpoints, %d candidates for visual review." %
+		[case_name, route.size(), patrol_ticks, warnings.size()])
+	return true

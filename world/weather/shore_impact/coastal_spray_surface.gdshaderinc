@@ -1,6 +1,7 @@
 #include "res://world/weather/fft_sampling.gdshaderinc"
 uniform sampler2D spray_density : repeat_disable, filter_linear;
 uniform sampler2D spray_flow : repeat_disable, filter_linear;
+uniform sampler2D spray_normal : hint_normal, repeat_disable, filter_linear;
 uniform sampler2D spray_light_positive : repeat_disable, filter_linear;
 uniform sampler2D spray_light_negative : repeat_disable, filter_linear;
 #ifndef COASTAL_HALF_PASS
@@ -28,6 +29,13 @@ const int MIST = 2;
 const float GRAVITY_MPS2 = 9.81;
 const float LAST_FRAME = 15.0;
 const float TILE_PIXELS = 128.0;
+const float NORMAL_TILE_PIXELS = 64.0;
+const vec2 NORMAL_FILTER_TEXELS = vec2(0.65, 1.65);
+const float COLUMN_DIFFUSE_WRAP = 0.58;
+const float COLUMN_RELIEF_WEIGHT = 0.64;
+const float COLUMN_SKY_RELIEF = 0.28;
+const vec2 SMALL_COLUMN_SIZE_M = vec2(1.4, 1.8);
+const vec2 LARGE_COLUMN_SIZE_M = vec2(5.0, 7.7);
 const float ATLAS_SIDE = 8.0;
 const float FRAMES_PER_ROW = 4.0;
 const float FLOW_UV_RANGE = 0.5;
@@ -79,7 +87,7 @@ vec3 flight(vec3 initial, vec3 terminal, float drag, float age) {
 
 vec3 column_offset(vec2 uv, vec3 outward, mat3 frame, vec3 wind, float age) {
     vec2 plane = vec2(uv.x - 0.5, 0.965 - uv.y);
-    vec2 size = mix(vec2(1.4, 1.8), vec2(5.0, 7.7), strength);
+    vec2 size = mix(SMALL_COLUMN_SIZE_M, LARGE_COLUMN_SIZE_M, strength);
     float tip = max(0.0, plane.y);
     // The bake already contains the fall under gravity. Only the upper sheet rolls back out of the impact plane.
     vec3 roll = outward * (1.55 * strength * smoothstep(0.12, 0.62, life) * tip * tip);
@@ -203,7 +211,23 @@ vec2 sprite_uv(float frame, vec2 uv, float variant) {
     return (tile + clamp(uv, vec2(0.5 / TILE_PIXELS), vec2(1.0 - 0.5 / TILE_PIXELS))) / ATLAS_SIDE;
 }
 
-float column_density(vec2 uv, out vec3 positive, out vec3 negative) {
+vec2 normal_tilt(vec2 atlas_uv) {
+    vec2 tile = floor(atlas_uv * ATLAS_SIDE);
+    vec2 margin = vec2(0.5 / NORMAL_TILE_PIXELS);
+    vec2 local = clamp(atlas_uv * ATLAS_SIDE - tile, margin, 1.0 - margin);
+    return (texture(spray_normal, (tile + local) / ATLAS_SIDE).rg * 255.0 - 128.0) / 127.0;
+}
+
+vec3 column_normal(vec2 earlier, vec2 later, vec2 weights, float resolved) {
+    if (resolved <= 0.0) return vec3(0.0, 0.0, 1.0);
+    vec2 tilt = (normal_tilt(earlier) * weights.x + normal_tilt(later) * weights.y) * resolved;
+    float front = sqrt(max(0.0001, 1.0 - dot(tilt, tilt)));
+    // The height and width of the displayed water sheet stretch the two baked tangents differently.
+    vec2 size_m = mix(SMALL_COLUMN_SIZE_M, LARGE_COLUMN_SIZE_M, strength);
+    return normalize(vec3(tilt.x, tilt.y * size_m.x / size_m.y, front));
+}
+
+float column_density(vec2 uv, out vec3 positive, out vec3 negative, out vec3 surface_normal) {
     float frame = life * LAST_FRAME;
     float first = floor(frame), fraction = fract(frame), variant = floor(seed * 4.0);
     vec2 flow = (texture(spray_flow, sprite_uv(first, uv, variant)).rg - 0.5) * FLOW_UV_RANGE;
@@ -217,6 +241,9 @@ float column_density(vec2 uv, out vec3 positive, out vec3 negative) {
     vec2 weights = weighted / max(density, 0.001);
     positive = texture(spray_light_positive, earlier).rgb * weights.x + texture(spray_light_positive, later).rgb * weights.y;
     negative = texture(spray_light_negative, earlier).rgb * weights.x + texture(spray_light_negative, later).rgb * weights.y;
+    float footprint = max(length(dFdx(uv)), length(dFdy(uv))) * NORMAL_TILE_PIXELS;
+    float resolved = 1.0 - smoothstep(NORMAL_FILTER_TEXELS.x, NORMAL_FILTER_TEXELS.y, footprint);
+    surface_normal = column_normal(earlier, later, weights, resolved * smoothstep(0.012, 0.12, density));
     return density;
 }
 
@@ -263,7 +290,8 @@ void fragment() {
     positive_light = vec3(0.65, 0.88, 0.72);
     negative_light = vec3(0.65, 0.44, 0.57);
     float density;
-    if (lane == COLUMN) density = column_density(sprite_coordinates, positive_light, negative_light);
+    vec3 sheet_normal = vec3(0.0, 0.0, 1.0);
+    if (lane == COLUMN) density = column_density(sprite_coordinates, positive_light, negative_light, sheet_normal);
     else if (lane == PILE_RING) density = ring_density(sprite_coordinates);
     else if (lane == MIST) density = mist_density(sprite_coordinates);
     else density = droplet_density(sprite_coordinates);
@@ -276,13 +304,24 @@ void fragment() {
 #endif
     if (ALPHA < 0.002) discard;
     ALBEDO = mix(vec3(0.69, 0.76, 0.80), vec3(0.90, 0.94, 0.97), density);
-    EMISSION = ALBEDO * coastal_sky_fill * mix(0.45, 0.95, positive_light.y);
+    float sky_fill = mix(0.45, 0.95, positive_light.y);
+    if (lane == COLUMN) {
+        NORMAL = normalize(mat3(sheet_right, sheet_up, sheet_front) * sheet_normal);
+        vec3 sky_up = mat3(VIEW_MATRIX) * WORLD_UP;
+        sky_fill *= 1.0 + COLUMN_SKY_RELIEF * dot(NORMAL - sheet_front, sky_up);
+    }
+    EMISSION = ALBEDO * coastal_sky_fill * sky_fill;
 }
 
 void light() {
     vec3 direction = vec3(dot(LIGHT, sheet_right), dot(LIGHT, sheet_up), dot(LIGHT, sheet_front));
     vec3 response = mix(negative_light, positive_light, step(vec3(0.0), direction));
     float scatter = dot(direction * direction, response);
+    if (lane == COLUMN) {
+        float surface_light = max(0.0, dot(NORMAL, LIGHT) + COLUMN_DIFFUSE_WRAP);
+        float planar_light = max(0.0, direction.z + COLUMN_DIFFUSE_WRAP);
+        scatter *= 1.0 + COLUMN_RELIEF_WEIGHT * (surface_light - planar_light) / (1.0 + COLUMN_DIFFUSE_WRAP);
+    }
     float transmission = pow(max(0.0, -dot(VIEW, LIGHT)), 4.0) * (1.0 - 0.55 * ALPHA);
     DIFFUSE_LIGHT += LIGHT_COLOR * ATTENUATION * (scatter + 0.32 * transmission) / PI;
 }

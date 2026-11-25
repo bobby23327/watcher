@@ -16,6 +16,7 @@ internal sealed class CoastalWetReceivers : IDisposable
     private readonly Texture2D _events, _footprints;
     private Transform3D _worldFromCoast;
     private float _clock;
+    internal CoastalFoamRadiance Reflections { get; } = new();
 
     internal CoastalWetReceivers(Node3D station, Node3D sea, Texture2D events, Texture2D footprints)
     {
@@ -24,6 +25,7 @@ internal sealed class CoastalWetReceivers : IDisposable
         _events = events;
         _footprints = footprints;
         _worldFromCoast = sea.GlobalTransform;
+        Reflections.SetFrame(_worldFromCoast);
         Refresh();
     }
 
@@ -69,6 +71,7 @@ internal sealed class CoastalWetReceivers : IDisposable
             wet.SetShaderParameter("wet_coast_from_world", _worldFromCoast.AffineInverse());
             wet.SetShaderParameter("coastal_wet_clock", _clock);
             wet.SetShaderParameter("coastal_wet_enabled", true);
+            Reflections.Add(wet);
             _materials.Add(material, wet);
         }
         _slots.Add(new(mesh, surface, previous, material, wet));
@@ -80,6 +83,7 @@ internal sealed class CoastalWetReceivers : IDisposable
     {
         var transform = _sea.GlobalTransform;
         bool moved = transform != _worldFromCoast;
+        if (moved) Reflections.SetFrame(transform);
         if (!moved && _clock == clock) return;
         foreach (var wet in _materials.Values)
         {
@@ -102,7 +106,11 @@ internal sealed class CoastalWetReceivers : IDisposable
             else if (surface >= 0 && surface < mesh.GetSurfaceOverrideMaterialCount() &&
                      mesh.GetSurfaceOverrideMaterial(surface) == wet) mesh.SetSurfaceOverrideMaterial(surface, previous);
             _slots.RemoveAt(i);
-            if (!_slots.Any(slot => slot.Source == source)) _materials.Remove(source);
+            if (!_slots.Any(slot => slot.Source == source))
+            {
+                Reflections.Remove(wet);
+                _materials.Remove(source);
+            }
         }
     }
 

@@ -4,7 +4,7 @@ using System.Threading.Tasks;
 
 public partial class ShoreRockFilmTest : AsyncSceneTest
 {
-    private enum ProbeSurface { Rock, Beach, Islet }
+    private enum ProbeSurface { Rock, Beach, Islet, Wall }
     private const float ImpactTime = 1f;
     private const float TransportStep = 0.125f;
     private const int ProbeCount = 4;
@@ -44,6 +44,10 @@ public partial class ShoreRockFilmTest : AsyncSceneTest
             COLOR = vec4(coast_wet_cover(height_m, contact), coast_foam_supply(contact), high_rock - high_quay, 1.0);
             if (probe_surface == 1) COLOR.rgb = beach_probe(index);
             if (probe_surface == 2) COLOR.rgb = vec3(islet_probe(index));
+            if (probe_surface == 3) {
+                float sea_m = index == 0 ? 0.5 : (index == 1 ? 2.8 : (index == 2 ? -1.0 : 3.6));
+                COLOR.rgb = vec3(coast_foam_supply(coast_impact(probe_center + vec2(0, sea_m), wave_clock)));
+            }
         }
         """;
     private ShaderMaterial _probe;
@@ -60,6 +64,7 @@ public partial class ShoreRockFilmTest : AsyncSceneTest
         using var events = RecordedImpact(1);
         BuildProbe(footprints.Texture, events);
         await CheckWetFeedback();
+        await CheckWallRebound();
         await CheckSwashPhases();
         await CheckIsletWrap();
         using var noStrike = RecordedImpact(0);
@@ -119,6 +124,20 @@ public partial class ShoreRockFilmTest : AsyncSceneTest
             throw new InvalidOperationException("Shallow water lost its roller after the point impact expired.");
         if (draining.GetPixel(2, 0).B < 0.02f || draining.GetPixel(3, 0).B > 0.001f)
             throw new InvalidOperationException("Sand remnants must stay close to the newly exposed waterline.");
+    }
+
+    private async Task CheckWallRebound()
+    {
+        _probe.SetShaderParameter("probe_surface", (int)ProbeSurface.Wall);
+        using var first = await Probe(0.15f);
+        using var last = await Probe(0.96f);
+        float toe = first.GetPixel(0, 0).R;
+        float outer = last.GetPixel(1, 0).R;
+        if (toe < 0.65f || first.GetPixel(1, 0).R > 0.01f || last.GetPixel(0, 0).R > 0.01f || outer < 0.65f)
+            throw new InvalidOperationException($"Wave rebound must travel seaward from the wall: toe {toe}, outer {outer}.");
+        if (first.GetPixel(2, 0).R > 0.001f || last.GetPixel(3, 0).R > 0.001f)
+            throw new InvalidOperationException("Wall rebound crossed inland or extended past its 3.5 m reach.");
+        GD.Print($"Wall rebound, 0.5 m at +0.15 s / 2.8 m at +0.96 s: {toe:F3} / {outer:F3}.");
     }
 
     private async Task CheckIsletWrap()

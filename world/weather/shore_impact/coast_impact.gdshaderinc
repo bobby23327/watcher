@@ -8,10 +8,17 @@ const float ISLET_OFFSET_BIAS = 64.0;
 const float ISLET_CENTER_RANGE_M = 8.0;
 const vec2 SHORE_FOAM_RADIUS_M = vec2(1.35, 3.5);
 const int COAST_BEACH = 0;
+const int COAST_WALL = 1;
 const int COAST_PILE = 2;
 const float ROCK_DRYING_S = 15.0;
 const float SWASH_DURATION_S = 1.35;
 const float ROCK_WASH_DURATION_S = 0.80;
+const float WALL_REBOUND_DURATION_S = 1.65;
+const vec2 WALL_SHEET_HALF_WIDTH_M = vec2(0.70, 1.15);
+const vec2 WALL_LATERAL_REACH_M = vec2(1.3, 2.4);
+const vec2 WALL_FRONT_FADE_PHASE = vec2(0.11, 0.52);
+const float WALL_SOURCE_INSET_M = 0.55;
+const float WALL_OUTER_FADE_M = 0.30;
 
 struct CoastContact {
 	float age;
@@ -76,20 +83,37 @@ float beach_front(CoastContact hit, float breakup_m) {
 	return hit.energy * swath * (1.0 - smoothstep(0.65, 1.0, t));
 }
 
+float wall_rebound(CoastContact hit) {
+	float t = hit.age / WALL_REBOUND_DURATION_S;
+	if (t <= 0.0 || t >= 1.0) return 0.0;
+	float reach = mix(SHORE_FOAM_RADIUS_M.x, SHORE_FOAM_RADIUS_M.y, hit.energy);
+	float sea_m = dot(hit.offset, hit.outward);
+	float along_m = abs(dot(hit.offset, vec2(-hit.outward.y, hit.outward.x)));
+	float spread = mix(WALL_LATERAL_REACH_M.x, WALL_LATERAL_REACH_M.y, hit.energy);
+	float side = 1.0 - smoothstep(0.35 * spread, spread, along_m);
+	float wet_side = smoothstep(-WALL_SOURCE_INSET_M, 0.0, sea_m) * (1.0 - smoothstep(reach - WALL_OUTER_FADE_M, reach, sea_m));
+	// The rebound fans back out to sea. Its flanks trail the centre of the reflected front.
+	float progress = 1.0 - (1.0 - t) * (1.0 - t);
+	float front = reach * progress * mix(0.68, 1.0, side);
+	float width = mix(WALL_SHEET_HALF_WIDTH_M.x, WALL_SHEET_HALF_WIDTH_M.y, t);
+	float sheet = 1.0 - smoothstep(0.12, width, abs(sea_m - front));
+	float pulse = smoothstep(0.0, WALL_FRONT_FADE_PHASE.x, t) * (1.0 - smoothstep(WALL_FRONT_FADE_PHASE.y, 1.0, t));
+	return hit.energy * side * wet_side * sheet * pulse;
+}
+
 float coast_foam_supply(CoastContact hit) {
 	if (hit.energy <= 0.0) return 0.0;
+	if (hit.kind == COAST_WALL) return wall_rebound(hit);
 	float duration = hit.kind == COAST_BEACH ? SWASH_DURATION_S : ROCK_WASH_DURATION_S;
 	float t = hit.age / duration;
 	if (t >= 1.0) return 0.0;
 	float radius = mix(SHORE_FOAM_RADIUS_M.x, SHORE_FOAM_RADIUS_M.y, hit.energy);
-	vec2 offset = hit.offset;
-	if (hit.kind == COAST_BEACH) {
-		// The sheet leads toward dry sand as the crest runs up the beach.
-		offset += hit.outward * beach_runup_m(hit, t);
-	} else if (hit.kind == COAST_PILE) {
-		float ring = abs(length(offset) - mix(0.15, 1.65, t));
+	if (hit.kind == COAST_PILE) {
+		float ring = abs(length(hit.offset) - mix(0.15, 1.65, t));
 		return hit.energy * (1.0 - t) * (1.0 - smoothstep(0.10, 0.85, ring));
 	}
+	// Beach sources run inland with the advancing crest.
+	vec2 offset = hit.offset + hit.outward * beach_runup_m(hit, t);
 	float cross_shore = dot(offset, hit.outward);
 	float along = dot(offset, vec2(hit.outward.y, -hit.outward.x));
 	float d = length(vec2(cross_shore * 1.15, along * 0.85));

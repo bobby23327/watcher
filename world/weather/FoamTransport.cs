@@ -143,6 +143,7 @@ public partial class FoamTransport : Node
             throw new InvalidOperationException("Set the ocean wind before updating foam.");
         float clockDelta = waveClock - _lastFrameClock;
         _wetReceivers?.Advance(waveClock);
+        _wetReceivers?.Reflections.UpdateIllumination(water);
         _lastFrameClock = waveClock;
         if (blend.Y >= 1.0f)
         {
@@ -163,6 +164,7 @@ public partial class FoamTransport : Node
         float blendWeight = Mathf.Clamp(_elapsed / StepSeconds, 0.0f, 1.0f);
         water.SetShaderParameter("foam_history_blend", blendWeight);
         _beach?.SetShaderParameter("foam_history_blend", blendWeight);
+        _wetReceivers?.Reflections.Interpolate(blendWeight);
     }
 
     private void ClearHistory(ShaderMaterial water)
@@ -193,6 +195,7 @@ public partial class FoamTransport : Node
         water.SetShaderParameter("foam_history", current);
         _beach?.SetShaderParameter("foam_previous", previous);
         _beach?.SetShaderParameter("foam_history", current);
+        _wetReceivers?.Reflections.Publish(water);
     }
 
     private void UpdatePass(int destination, float waveClock, float stepSeconds, Vector2 blend, ShaderMaterial water)

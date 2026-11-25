@@ -1,4 +1,4 @@
-"""Bake coast-local density, signed motion and six-direction single-scattering atlases."""
+"""Bake coast-local density, signed motion, visible-surface normals and six-way scattering."""
 
 from dataclasses import dataclass
 from pathlib import Path
@@ -8,6 +8,7 @@ from PIL import Image
 
 
 TILE = 128
+NORMAL_TILE = TILE // 2
 FRAME_COLUMNS = 4
 FRAME_COUNT = FRAME_COLUMNS**2
 VARIANT_COLUMNS = 2
@@ -23,6 +24,8 @@ FLOW_UV_RANGE = 0.5
 FLOW_PADDING_PIXELS = 20
 PARTICLE_COUNT = 64000
 EMPTY = 1e-6
+MIN_NORMAL_MASS = 1 / 255
+FULL_NORMAL_MASS = 0.16
 
 
 @dataclass(frozen=True)
@@ -134,6 +137,34 @@ def extrapolate_flow(flow, present):
     return flow
 
 
+def normal_moments(visibility, projected):
+    centers = ((np.arange(DEPTH_SLICES, dtype=np.float32) + 0.5) / DEPTH_SLICES - 0.5) * DEPTH_METERS
+    depth_mass = np.einsum("z,zyx->yx", centers, visibility)
+    moments = np.stack((projected, depth_mass), axis=-1)
+    reduced = moments.reshape(NORMAL_TILE, TILE // NORMAL_TILE, NORMAL_TILE, TILE // NORMAL_TILE, 2).mean(axis=(1, 3))
+    # Filter moments before dividing so empty neighbors cannot drag the front surface back to the origin.
+    padded = np.pad(reduced, ((1, 1), (1, 1), (0, 0)), mode="edge")
+    rows = (padded[:-2] + 2 * padded[1:-1] + padded[2:]) * 0.25
+    smooth = (rows[:, :-2] + 2 * rows[:, 1:-1] + rows[:, 2:]) * 0.25
+    return reduced[..., 0], smooth[..., 0], smooth[..., 1]
+
+
+def visible_surface_normal(visibility, projected):
+    coverage, mass, depth_mass = normal_moments(visibility, projected)
+    depth = depth_mass / np.maximum(mass, EMPTY)
+    # The quotient rule avoids a fictitious cliff where a neighbor has no water.
+    cell_m = SPRITE_METERS / NORMAL_TILE
+    row_mass, col_mass = np.gradient(mass, cell_m)
+    row_flux, col_flux = np.gradient(depth_mass, cell_m)
+    confidence = np.clip((coverage - MIN_NORMAL_MASS) / FULL_NORMAL_MASS, 0, 1)
+    gain = confidence / np.maximum(mass, EMPTY)
+    right = -(col_flux - depth * col_mass) * gain
+    up = (row_flux - depth * row_mass) * gain
+    normal = np.stack((right, up, np.ones_like(right)), axis=-1)
+    normal /= np.linalg.norm(normal, axis=-1, keepdims=True)
+    return (128 + 127 * normal) / 255
+
+
 def frame_textures(volumes):
     density, x_flux, y_flux = volumes
     front = transmittance(density, axis=0, from_high=True)
@@ -153,21 +184,23 @@ def frame_textures(volumes):
             incident = transmittance(density * (axis_length[axis] / axis_length[0]), axis, positive != (axis == 1))
             channels.append((incident * visibility).sum(axis=0) * inverse_mass)
         lighting.append(np.stack(channels, axis=-1))
-    return opacity[..., None], np.dstack((flow, np.zeros_like(opacity))), *lighting
+    return opacity[..., None], np.dstack((flow, np.zeros_like(opacity))), *lighting, visible_surface_normal(visibility, projected)
 
 
 def render_atlases():
-    side = TILE * FRAME_COLUMNS * VARIANT_COLUMNS
-    images = {key: np.zeros((side, side, count), np.uint8) for key, count in
-              (("density", 1), ("flow", 3), ("light_positive", 3), ("light_negative", 3))}
+    tiles = FRAME_COLUMNS * VARIANT_COLUMNS
+    images = {key: np.zeros((tile * tiles, tile * tiles, channels), np.uint8) for key, tile, channels in
+              (("density", TILE, 1), ("flow", TILE, 3), ("light_positive", TILE, 3),
+               ("light_negative", TILE, 3), ("normal", NORMAL_TILE, 3))}
     for variant, breaker in enumerate(BREAKERS):
         sheet = launch_sheet(breaker)
         for frame in range(FRAME_COUNT):
-            x = TILE * (variant % VARIANT_COLUMNS * FRAME_COLUMNS + frame % FRAME_COLUMNS)
-            y = TILE * (variant // VARIANT_COLUMNS * FRAME_COLUMNS + frame // FRAME_COLUMNS)
+            column = variant % VARIANT_COLUMNS * FRAME_COLUMNS + frame % FRAME_COLUMNS
+            row = variant // VARIANT_COLUMNS * FRAME_COLUMNS + frame // FRAME_COLUMNS
             parcels = visible_parcels(sheet, FIRST_SAMPLE_SECONDS + frame * FRAME_SECONDS)
             for image, field in zip(images.values(), frame_textures(trilinear_splat(*parcels)), strict=True):
-                image[y:y + TILE, x:x + TILE] = np.rint(np.clip(field, 0, 1) * 255).astype(np.uint8)
+                h, w = field.shape[:2]
+                image[row*h:(row+1)*h, column*w:(column+1)*w] = np.rint(np.clip(field, 0, 1) * 255).astype(np.uint8)
     return images
 
 

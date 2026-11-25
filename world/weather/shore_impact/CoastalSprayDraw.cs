@@ -37,7 +37,7 @@ internal sealed class CoastalSprayDraw : IDisposable
         var shader = ResourceLoader.Load<Shader>(AssetRoot + "coastal_spray.gdshader")
             ?? throw new InvalidOperationException("The coastal spray shader is missing.");
         var material = new ShaderMaterial { Shader = shader, RenderPriority = AfterSeaPriority };
-        foreach (string atlas in new[] { "spray_density", "spray_flow", "spray_light_positive", "spray_light_negative" })
+        foreach (string atlas in new[] { "spray_density", "spray_flow", "spray_normal", "spray_light_positive", "spray_light_negative" })
         {
             var image = ResourceLoader.Load<Texture2D>(AssetRoot + "art/" + atlas + ".png");
             if (image == null) throw new InvalidOperationException($"Missing impact spray atlas {atlas}.");
