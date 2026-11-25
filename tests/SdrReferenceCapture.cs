@@ -2,10 +2,16 @@ using Godot;
 using System;
 using System.Runtime.InteropServices;
 
-internal static class SdrReferenceCapture
+public partial class SdrReferenceCapture : RefCounted
 {
     private static readonly ushort ReferenceWhite = BitConverter.HalfToUInt16Bits((Half)1);
     private static readonly byte[] SrgbCodes = CreateSrgbCodes();
+
+    public Error WritePng(Window window, string path)
+    {
+        using var capture = Read(window);
+        return capture.SavePng(path);
+    }
 
     public static Image Read(Window window)
     {

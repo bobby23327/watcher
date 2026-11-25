@@ -15,18 +15,23 @@ public partial class OilPaintEffect : CompositorEffect
     public static readonly RDShaderFile Program = GD.Load<RDShaderFile>("res://world/materials/oil_paint/oil_paint.glsl");
     public static readonly RDShaderFile Copy = GD.Load<RDShaderFile>("res://world/materials/oil_paint/copy_scene.glsl");
     public static readonly RDShaderFile Moments = GD.Load<RDShaderFile>("res://world/materials/oil_paint/quadrant_moments.glsl");
+    private static readonly RDShaderFile TileMoments = GD.Load<RDShaderFile>("res://world/materials/oil_paint/quadrant_tile.glsl");
     public static readonly Texture2D Brush = GD.Load<Texture2D>("res://world/materials/impasto.png");
     public const string Context = "watcher_oil_paint";
     public const string Source = "scene_copy";
     public const int LocalSize = 8;
     public const int StripeLanes = 64;
     public const int MaxRadius = 48;
+    private const int TileRadiusLimit = 8;
+    private static readonly Vector2I MomentTile = new(16, 8);
     public const RenderingDevice.TextureUsageBits CopyUsage = RenderingDevice.TextureUsageBits.SamplingBit | RenderingDevice.TextureUsageBits.StorageBit;
     private RenderingDevice _device;
     private Rid _shader = new Rid();
     private Rid _pipeline = new Rid();
     private Rid _momentShader = new Rid();
     private Rid _momentPipeline = new Rid();
+    private Rid _tileShader;
+    private Rid _tilePipeline;
     private Rid _copyShader = new Rid();
     private Rid _copyPipeline = new Rid();
     private Rid _linear = new Rid();
@@ -87,15 +92,17 @@ public partial class OilPaintEffect : CompositorEffect
         _shader = _device.ShaderCreateFromSpirV(Program.GetSpirV());
         _copyShader = _device.ShaderCreateFromSpirV(Copy.GetSpirV());
         _momentShader = _device.ShaderCreateFromSpirV(Moments.GetSpirV());
-        if (!_shader.IsValid || !_copyShader.IsValid || !_momentShader.IsValid)
+        _tileShader = _device.ShaderCreateFromSpirV(TileMoments.GetSpirV());
+        if (!_shader.IsValid || !_copyShader.IsValid || !_momentShader.IsValid || !_tileShader.IsValid)
             return false;
         _pipeline = _device.ComputePipelineCreate(_shader);
         _copyPipeline = _device.ComputePipelineCreate(_copyShader);
         _momentPipeline = _device.ComputePipelineCreate(_momentShader);
+        _tilePipeline = _device.ComputePipelineCreate(_tileShader);
         _linear = Sampler(RenderingDevice.SamplerFilter.Linear, RenderingDevice.SamplerRepeatMode.ClampToEdge);
         _nearest = Sampler(RenderingDevice.SamplerFilter.Nearest, RenderingDevice.SamplerRepeatMode.ClampToEdge);
         _repeat = Sampler(RenderingDevice.SamplerFilter.Linear, RenderingDevice.SamplerRepeatMode.Repeat);
-        return _pipeline.IsValid && _copyPipeline.IsValid && _momentPipeline.IsValid;
+        return _pipeline.IsValid && _copyPipeline.IsValid && _momentPipeline.IsValid && _tilePipeline.IsValid;
     }
 
     private Rid Sampler(RenderingDevice.SamplerFilter filter, RenderingDevice.SamplerRepeatMode wrap)
@@ -144,8 +151,13 @@ public partial class OilPaintEffect : CompositorEffect
 
     private Godot.Collections.Array<Rid> MeasureRegions(RenderSceneBuffersRD buffers, Godot.Collections.Array<Rid> inputs, Vector2I size, int radius, float[] projection)
     {
-        var rows = MomentTextures(buffers, "rows", size + new Vector2I(MaxRadius, 0));
         var boxes = MomentTextures(buffers, "boxes", size + new Vector2I(MaxRadius, MaxRadius));
+        if (radius <= TileRadiusLimit)
+        {
+            ReduceTile(inputs, boxes, size, radius, projection);
+            return boxes;
+        }
+        var rows = MomentTextures(buffers, "rows", size + new Vector2I(MaxRadius, 0));
         Reduce(Axis.Horizontal, inputs, rows, size, radius, projection);
         Reduce(Axis.Vertical, rows, boxes, size, radius, projection);
         return boxes;
@@ -164,14 +176,7 @@ public partial class OilPaintEffect : CompositorEffect
 
     private void Reduce(Axis axis, Godot.Collections.Array<Rid> inputs, Godot.Collections.Array<Rid> outputs, Vector2I size, int radius, float[] projection)
     {
-        Godot.Collections.Array<RDUniform> bindings = new()
-        {
-            Sampled(0, _nearest, inputs[0]),
-            Sampled(1, _nearest, inputs[1]),
-            Storage(2, outputs[0]),
-            Storage(3, outputs[1])
-        };
-        var uniforms = UniformSetCacheRD.GetCache(_momentShader, (uint)0, bindings);
+        var uniforms = MomentBindings(_momentShader, inputs, outputs);
         float[] constants = [size.X, size.Y, radius, (float)axis, .. projection];
         var tiles = new Vector2I(Mathf.CeilToInt((float)(size.X + radius) / StripeLanes), size.Y);
         if (axis == Axis.Vertical)
@@ -179,6 +184,20 @@ public partial class OilPaintEffect : CompositorEffect
             tiles = new Vector2I(Mathf.CeilToInt((float)(size.Y + radius) / StripeLanes), size.X + radius);
         }
         Dispatch(_momentPipeline, uniforms, tiles, System.Runtime.InteropServices.MemoryMarshal.AsBytes(constants.AsSpan()).ToArray());
+    }
+
+    private Rid MomentBindings(Rid shader, Godot.Collections.Array<Rid> inputs, Godot.Collections.Array<Rid> outputs)
+        => UniformSetCacheRD.GetCache(shader, 0,
+            [Sampled(0, _nearest, inputs[0]), Sampled(1, _nearest, inputs[1]), Storage(2, outputs[0]), Storage(3, outputs[1])]);
+
+    private void ReduceTile(Godot.Collections.Array<Rid> inputs, Godot.Collections.Array<Rid> outputs, Vector2I size, int radius, float[] projection)
+    {
+        var extent = size + Vector2I.One * radius;
+        var groups = (extent + MomentTile - Vector2I.One) / MomentTile;
+        int[] window = [size.X, size.Y, radius, 0];
+        byte[] constants = [.. System.Runtime.InteropServices.MemoryMarshal.AsBytes(window.AsSpan()),
+            .. System.Runtime.InteropServices.MemoryMarshal.AsBytes(projection.AsSpan())];
+        Dispatch(_tilePipeline, MomentBindings(_tileShader, inputs, outputs), groups, constants);
     }
 
     private void Dispatch(Rid pipeline, Rid uniforms, Vector2I groups, byte[] constants)
@@ -239,12 +258,13 @@ public partial class OilPaintEffect : CompositorEffect
         if (!GodotObject.IsInstanceValid(_device))
             return;
 
-        Rid[] handles = [_pipeline, _copyPipeline, _momentPipeline, _shader, _copyShader, _momentShader, _linear, _nearest, _repeat];
+        Rid[] handles = [_pipeline, _copyPipeline, _momentPipeline, _tilePipeline, _shader, _copyShader, _momentShader, _tileShader, _linear, _nearest, _repeat];
         foreach (var handle in handles)
             if (handle.IsValid)
                 _device.FreeRid(handle);
 
         _pipeline = _copyPipeline = _momentPipeline = default;
+        _tilePipeline = _tileShader = default;
         _shader = _copyShader = _momentShader = default;
         _linear = _nearest = _repeat = default;
         _device = null;

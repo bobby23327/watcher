@@ -11,7 +11,7 @@ const SUDDEN_COVERAGE_STEP := 0.3
 const REPORTABLE_FLASH_FRACTION := 0.40
 const STRIKE_SITES := [Vector2(-32.07, -8.37), Vector2(-37.17, -121.01), Vector2(-64.51, 36.36),
 	Vector2(-22.30, 11.66), Vector2(-30.46, 15.15)]
-const STRIKE_WINDOW_TICKS := 900
+const MIN_STRIKE_WINDOW_TICKS := 900
 const NORMAL_OUTPUT := """
 	uniform vec2 circuit_source;
 	uniform int circuit_kind;
@@ -47,6 +47,8 @@ var completed_kinds := {}
 var case_name: String
 var survey
 var strike_only := false
+var focus_site_id := -1
+var coast_center := Vector2.ZERO
 
 func run() -> void:
 	if RenderingServer.get_rendering_device() == null:
@@ -60,6 +62,7 @@ func run() -> void:
 	await draw_frames(warmup_frames)
 	if not validate_water(): return
 	route = survey.Route(station.get_node("Weather/Sea"))
+	set_geographic_sectors()
 	if run_kind == Run.SOURCES and not prepare_contact_probe(): return
 	if strike_only:
 		if not await observe_strikes(): return
@@ -80,9 +83,44 @@ func configure_circuit() -> bool:
 			coastal_night = choice == "night"
 		if arg.begins_with("--frames="): patrol_ticks = shot_frames
 		if arg == "--scope=strikes": strike_only = true
+		if arg.begins_with("--site-id="):
+			var site_id := arg.trim_prefix("--site-id=")
+			if not site_id.is_valid_int() or site_id.to_int() < 0: return fail("Invalid --site-id for a strike observation.")
+			focus_site_id = site_id.to_int()
 	if patrol_ticks < MIN_PATROL_TICKS: return fail("Each moving patrol must be at least 12 seconds.")
 	case_name = "night" if coastal_night else "day"
 	return true
+
+func set_geographic_sectors() -> void:
+	var inland := {}
+	const SAMPLE_STEP_M := 2
+	var rise: float = station.Ocean.OffshoreRiseMeters
+	for z in range(0, BED.get_height(), SAMPLE_STEP_M):
+		for x in range(0, BED.get_width(), SAMPLE_STEP_M):
+			var tile := BED.get_pixel(x, z)
+			if tile.a > rise * tile.b: inland[Vector2i(x, z)] = true
+	var largest := 0
+	while not inland.is_empty():
+		var component := land_component(inland, SAMPLE_STEP_M)
+		if component.z > largest:
+			largest = roundi(component.z)
+			coast_center = Vector2(component.x, component.y) / component.z - 0.5 * Vector2(BED.get_size() - Vector2i.ONE)
+	for row in route:
+		var d: Vector2 = row.p - coast_center
+		row.sector = ("N" if d.y < 0 else "S") + ("W" if d.x < 0 else "E")
+
+func land_component(cells: Dictionary, stride_m: int) -> Vector3:
+	var first: Vector2i = cells.keys()[0]
+	var stack: Array[Vector2i] = [first]
+	cells.erase(first)
+	var total := Vector3.ZERO
+	while not stack.is_empty():
+		var p: Vector2i = stack.pop_back()
+		total += Vector3(p.x, p.y, 1.0)
+		for direction: Vector2i in [Vector2i.LEFT, Vector2i.RIGHT, Vector2i.UP, Vector2i.DOWN]:
+			var adjacent := p + direction * stride_m
+			if cells.erase(adjacent): stack.append(adjacent)
+	return total
 
 func prepare_contact_probe() -> bool:
 	if not prepare_mask_view(): return false
@@ -135,14 +173,16 @@ func named_strike(point: Vector2) -> Dictionary:
 	return chosen
 
 func observe_strikes() -> bool:
-	for point in STRIKE_SITES:
-		var site := named_strike(point)
-		if site.is_empty(): return fail("The historical strike location is missing: " + str(point))
+	var sites: Array = route.filter(func(s): return s.id == focus_site_id) if focus_site_id >= 0 else STRIKE_SITES.map(named_strike)
+	if sites.is_empty(): return fail("The requested strike sites are outside the production survey.")
+	var ticks := maxi(MIN_STRIKE_WINDOW_TICKS, patrol_ticks)
+	for site in sites:
+		if site.is_empty(): return fail("A historical strike location is missing.")
 		set_site(site)
 		position_camera(site, 0.0)
 		await draw_frames(RING_TICKS)
 		var samples: Array[Dictionary] = []
-		for tick in STRIKE_WINDOW_TICKS:
+		for tick in ticks:
 			await RenderingServer.frame_post_draw
 			if tick % 6 != 0: continue
 			var row := strike_at(site)
@@ -152,7 +192,7 @@ func observe_strikes() -> bool:
 			samples.append(row)
 			if (row.event_energy >= 0.25 and row.event_age_s >= 0.18 and row.event_age_s <= 1.10) or tick == 0:
 				if not save_keyframe(frame, "strike-%03d-%04d" % [site.id, tick]): return false
-		patrol_series[str(site.id)] = {"site": site, "ticks": STRIKE_WINDOW_TICKS, "samples": samples}
+		patrol_series[str(site.id)] = {"site": site, "ticks": ticks, "samples": samples}
 	return true
 
 func observe_patrols() -> bool:
@@ -269,18 +309,25 @@ func anomalies() -> Array[String]:
 			warnings.append("%s %s-%d has visible exposed struck water with zero contact foam." % [case_name, row.kind, row.id])
 		if row.dry_white > 2: warnings.append("%s %s-%d has foam on deeply exposed sand." % [case_name, row.kind, row.id])
 	for kind in patrol_series:
+		var struck_samples := 0
+		var foamy_samples := 0
 		for row in patrol_series[kind].samples:
-			if row.persistent >= MIN_WATER_SAMPLES and float(row.large_step) / row.persistent > REPORTABLE_FLASH_FRACTION:
+			if row.active >= MIN_WATER_SAMPLES:
+				struck_samples += 1
+				foamy_samples += int(row.active_foam > 0)
+			if not strike_only and row.persistent >= MIN_WATER_SAMPLES and float(row.large_step) / row.persistent > REPORTABLE_FLASH_FRACTION:
 				warnings.append("%s %s tick %d: inspect large positive motion on the persistent wet pixels." % [case_name, kind, row.tick])
 			if row.dry_white > 2: warnings.append("%s %s tick %d: inspect bright dry sand." % [case_name, kind, row.tick])
+		if struck_samples >= 4 and foamy_samples == 0:
+			warnings.append("%s site %s: all %d visible samples in the active strike window lacked contact foam." % [case_name, kind, struck_samples])
 	return warnings
 
 func write_report() -> bool:
 	var warnings: Array = anomalies() if run_kind == Run.SOURCES else []
 	var report := FileAccess.open(output + "/circuit-" + case_name + ".json", FileAccess.WRITE)
 	if report == null: return fail("Cannot write the coastal circuit report.")
-	report.store_string(JSON.stringify({"case": case_name, "ring": summaries, "players": patrol_series, "review": warnings}))
+	report.store_string(JSON.stringify({"case": case_name, "mainland_center_xz": coast_center, "ring": summaries, "players": patrol_series, "review": warnings}))
 	report.close()
-	print("Coastal circuit %s covered %d production contacts, %d ticks each for two moving viewpoints, %d candidates for visual review." %
-		[case_name, route.size(), patrol_ticks, warnings.size()])
+	print("Coastal circuit %s: %d snapshots, %d observation tracks, %d candidates for visual review." %
+		[case_name, summaries.size(), patrol_series.size(), warnings.size()])
 	return true
