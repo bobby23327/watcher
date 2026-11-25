@@ -11,17 +11,36 @@ public partial class SwellShelterTest : AsyncSceneTest
     private const float FloodedRiseM = 60f;
     private const float SideProbeM = 7f;
     private const float RecoveryProbeM = 85f;
+    private const float SwellOnlySpanM = 8f;
+    private const int ProfileColumns = 9;
+    private const float ProfileWidthM = 4.5f;
     private const float RequiredContrast = 0.18f;
     private const float OpenWaterGain = 0.9f;
     private static readonly Vector2 TestWharf = new(20, -126);
     private static readonly Vector2 FirstBreakwater = new(-112, -93);
+    private const string OrbitProbe = """
+        shader_type canvas_item;
+        render_mode unshaded, blend_disabled;
+        #include "res://world/weather/ocean_surface.gdshaderinc"
+        uniform vec2 probe_center;
+        uniform vec2 probe_advance;
+        uniform vec2 probe_transect;
+        uniform float probe_grid_span;
+        void fragment() {
+            vec2 source = probe_center + probe_advance * (UV.y < 0.5 ? -1.0 : 1.0) + (UV.x - 0.5) * probe_transect;
+            vec3 displacement;
+            vec2 gradient;
+            mat2 mapping;
+            sample_swell_orbits_at(source, probe_grid_span, wave_clock, displacement, gradient, mapping);
+            COLOR = vec4(displacement, 1.0);
+        }
+        """;
 
-    protected override Task RunTest()
+    protected override async Task RunTest()
     {
         CheckWharf(new CoastalBathymetry());
-        CheckStation();
+        await CheckStation();
         Quit();
-        return Task.CompletedTask;
     }
 
     private void CheckWharf(CoastalBathymetry bed)
@@ -74,10 +93,11 @@ public partial class SwellShelterTest : AsyncSceneTest
         Require(field.TransmissionAt(pier + heading * SideProbeM) > OpenWaterGain, "Removing a barrier left its wave shadow behind.");
     }
 
-    private void CheckStation()
+    private async Task CheckStation()
     {
         var station = GD.Load<PackedScene>("res://world/watch_station.tscn").Instantiate<WatchStation>();
         Root.AddChild(station);
+        station.ProcessMode = Node.ProcessModeEnum.Disabled;
         var sea = station.GetNode<Ocean>("Weather/Sea");
         var survey = new WaveBarrierGeometry(station, sea, sea.TerrainSurvey);
         var jetty = station.GetNode<Node3D>("Harbour/SupplyJetty");
@@ -85,28 +105,85 @@ public partial class SwellShelterTest : AsyncSceneTest
         var footingXZ = new Vector2(footing.X, footing.Z);
         Require(survey.WaterlineAt(0).Any(edge => edge.A.DistanceTo(footingXZ) < 3f),
             "The playable supply jetty is missing from the blocking geometry.");
-        CheckBreakwater(sea);
-        station.Free();
-    }
-
-    private static void CheckBreakwater(Ocean sea)
-    {
-        const float swellOnlySpanM = 8f;
-        var fft = sea.GetNode<FftSea>("FFTSea");
         var water = (ShaderMaterial)sea.MaterialOverride;
         var wind = water.GetShaderParameter("ocean_wind").AsVector2().Normalized();
         var advance = FftSeaSpectrum.OffshoreSwellHeading(wind) * SideProbeM;
-        Vector2 Probe() => new(fft.SampleDisplacement(FirstBreakwater - advance, swellOnlySpanM).Length(),
-            fft.SampleDisplacement(FirstBreakwater + advance, swellOnlySpanM).Length());
+        CheckBreakwater(sea, advance);
+        if (RenderingServer.GetRenderingDevice() != null) await CheckGpuBreakwater(sea, advance);
+        station.Free();
+    }
+
+    private static void CheckBreakwater(Ocean sea, Vector2 advance)
+    {
+        var fft = sea.GetNode<FftSea>("FFTSea");
+        Vector2 Probe() => new(fft.SampleDisplacement(FirstBreakwater - advance, SwellOnlySpanM).Length(),
+            fft.SampleDisplacement(FirstBreakwater + advance, SwellOnlySpanM).Length());
         sea.SetOffshoreRise(0);
         Vector2 emerged = Probe();
         sea.SetOffshoreRise(FloodedRiseM);
         Vector2 submerged = Probe();
+        CheckPierGain(emerged, submerged, "CPU");
+    }
+
+    private static void CheckPierGain(Vector2 emerged, Vector2 submerged, string sampler)
+    {
         Require(submerged.X > 0 && submerged.Y > 0, "The open-sea probes must resolve an incident swell.");
-        Vector2 gain = emerged / submerged;
-        GD.Print($"First breakwater FFT displacement relative to the submerged pier: upwave {gain.X:F3}, downwave {gain.Y:F3}.");
+        var gain = emerged / submerged;
+        GD.Print($"{sampler} breakwater displacement relative to the submerged pier: upwave {gain.X:F3}, downwave {gain.Y:F3}.");
         Require(gain.X > OpenWaterGain && gain.X - gain.Y > RequiredContrast,
             "The live station swell must respond to the emergent breakwater at a fixed spectral phase.");
+    }
+
+    private async Task CheckGpuBreakwater(Ocean sea, Vector2 advance)
+    {
+        var probe = new ShaderMaterial { Shader = new Shader { Code = OrbitProbe } };
+        var view = new SubViewport { Size = new Vector2I(ProfileColumns, 2), UseHdr2D = true, Disable3D = true,
+            RenderTargetUpdateMode = SubViewport.UpdateMode.Always };
+        view.AddChild(new ColorRect { Size = (Vector2)view.Size, Material = probe });
+        Root.AddChild(view);
+        var transect = advance.Orthogonal().Normalized() * ProfileWidthM;
+        probe.SetShaderParameter("probe_center", FirstBreakwater);
+        probe.SetShaderParameter("probe_advance", advance);
+        probe.SetShaderParameter("probe_transect", transect);
+        probe.SetShaderParameter("probe_grid_span", SwellOnlySpanM);
+        async Task<Vector2> ReadAt(float rise)
+        {
+            sea.SetOffshoreRise(rise);
+            var water = (ShaderMaterial)sea.MaterialOverride;
+            foreach (StringName parameter in OceanWaterline.MaterialInputs)
+                probe.SetShaderParameter(parameter, water.GetShaderParameter(parameter));
+            await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+            using var image = view.GetTexture().GetImage();
+            return CheckOrbitProfile(sea, advance, transect, image);
+        }
+        var emerged = await ReadAt(0);
+        var submerged = await ReadAt(FloodedRiseM);
+        CheckPierGain(emerged, submerged, "GPU");
+        view.Free();
+    }
+
+    private static Vector2 CheckOrbitProfile(Ocean sea, Vector2 advance, Vector2 transect, Image image)
+    {
+        var water = (ShaderMaterial)sea.MaterialOverride;
+        float chop = (float)water.GetShaderParameter("orbital_steepness");
+        var axes = new Vector3(chop, 1f, chop);
+        var fft = sea.GetNode<FftSea>("FFTSea");
+        var centerOrbits = Vector2.Zero;
+        float maxError = 0;
+        for (int row = 0; row < image.GetHeight(); row++)
+        for (int column = 0; column < ProfileColumns; column++)
+        {
+            float across = (column + 0.5f) / ProfileColumns - 0.5f;
+            var source = FirstBreakwater + (row == 0 ? -advance : advance) + across * transect;
+            var expected = fft.SampleDisplacement(source, SwellOnlySpanM) * axes;
+            var color = image.GetPixel(column, row);
+            var gpu = new Vector3(color.R, color.G, color.B);
+            maxError = Mathf.Max(maxError, expected.DistanceTo(gpu));
+            if (column == ProfileColumns / 2) centerOrbits[row] = gpu.Length();
+        }
+        GD.Print($"Breakwater CPU/GPU displacement error at {sea.OffshoreRiseMeters:F0} m rise: {maxError:F5} m.");
+        Require(maxError <= OceanWaterline.ToleranceMeters, "Rendered breakwater orbit disagrees with the physics sampler.");
+        return centerOrbits;
     }
 
     private static void Require(bool condition, string message)
