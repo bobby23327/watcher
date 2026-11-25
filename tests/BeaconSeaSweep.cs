@@ -27,6 +27,19 @@ public partial class BeaconSeaSweep : AsyncSceneTest
         if (DirAccess.MakeDirRecursiveAbsolute(ProjectSettings.GlobalizePath(CaptureDirectory)) != Error.Ok)
             throw new InvalidOperationException("Cannot create the sea sweep capture directory.");
         StageCoast();
+        try
+        {
+            await InspectSweep();
+        }
+        finally
+        {
+            await ReleaseCoast();
+        }
+        Quit();
+    }
+
+    private async Task InspectSweep()
+    {
         using var facing = await Capture("Facing");
         var facingRotation = _beacon.Rotation;
         _beacon.RotateY(Mathf.DegToRad(TurnPastWaterDegrees));
@@ -39,7 +52,16 @@ public partial class BeaconSeaSweep : AsyncSceneTest
         using var off = await Capture("Off");
         CheckFootprint(facing, past, off, violet);
         await CheckSurfaceOnly();
-        Quit();
+    }
+
+    private async Task ReleaseCoast()
+    {
+        foreach (AudioStreamPlayer3D voice in _game.FindChildren("*", "AudioStreamPlayer3D", true, false)) voice.Stop();
+        foreach (AudioStreamPlayer voice in _game.FindChildren("*", "AudioStreamPlayer", true, false)) voice.Stop();
+        _game.QueueFree();
+        await ToSignal(_game, Node.SignalName.TreeExited);
+        ulong deadline = Time.GetTicksMsec() + OceanParticlesBenchmark.AudioDrainMs;
+        while (Time.GetTicksMsec() < deadline) await ToSignal(this, SignalName.ProcessFrame);
     }
 
     private void StageCoast()

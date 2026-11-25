@@ -1,11 +1,19 @@
-# 午夜扫海光的实机回归
+# 灯塔扫过夜间海面
+
+![午夜从南偏东的外海看灯塔，暖光随转子扫过波峰](../media/lighthouse-sea-sweep.webp)
+
+灯廊上能看到白沫一排排泛起暖色。从海上迎光看，朝向镜头的浪面会闪出金色，背光的浪谷仍可辨认。日间的下射光随太阳升高渐弱。
 
 | 派工项 | 约定 |
 | --- | --- |
-| 负责人 | visual_test |
-| 分支与起始提交 | `codex/beacon-sea-visual`，`f28d612` |
-| 可写范围 | [海面扫光测试](../../tests/BeaconSeaSweep.cs)、配套 UID 和本记录 |
-| 依赖 | 正式玩家相机、旋转主灯、海面采样与 SDR 捕获。集成灯光后在同一机位复测。 |
+| 负责人 | Codex 负责灯光与集成，visual_test 负责水面图形回归 |
+| 分支与起始提交 | `codex/beacon-sea-light` 与 `codex/beacon-sea-visual` 均从 `f28d612` 开始 |
+| 可写范围 | [灯塔场景](../../world/lighthouse/lighthouse.tscn)、[主灯控制](../../world/lighthouse/LighthouseBeacon.cs)、[海面扫光测试](../../tests/BeaconSeaSweep.cs)及配套记录与实录 |
+| 依赖 | 正式玩家相机、转子、实时聚光阴影，以及已有的波面法线、泡沫和材质反射 |
+
+## 光型
+
+在灯塔场景的 `Beacon/Projector/LowerSpill` 调整下射光。光轴下倾约 31.5°、半角 28°、射程 245 米，纵向覆盖近岸到外海。横向的渐变投影收窄两侧，让亮带边缘逐渐过渡到暗水。光色由当前滤镜生成。海面直接用浪面法线、粗糙度和白沫响应聚光，岸壁也能投下阴影。
 
 ## 目标与验收
 
@@ -23,4 +31,6 @@ godot --path . --resolution 960x540 --disable-vsync --fixed-fps 60 --audio-drive
 
 图像保存在本地 `.godot/beacon-sea/`，其中 `Facing.png`、`Past.png`、`Violet.png` 和 `Off.png` 保留正式场景的显示效果。
 
-起始提交在 Godot 4.7.2 .NET、D3D12 Forward+、RTX 4060 上实拍。灯室已发亮，水面取样区的红通道 P75 增量为 0.000，低于验收下限。
+在 Godot 4.7.2 .NET、D3D12 Forward+、RTX 4060 上复测，起始版本的灯室已发亮，水面取样区的红通道 P75 增量为 0.000。调整后同机位的增量为 0.831。关闭体积雾与辉光并隐藏灯束和透镜光晕后，水面增量仍为 0.835。换紫色滤镜后，蓝通道相对琥珀光和关灯的 P75 增量为 0.298。
+
+页首实录取自同一玩家相机，波浪和转子按游戏的 1× 速度运行，时长 5.7 秒。近崖反弹光、灯窗遮挡、体积光和 1080p 巡视机位的图形回归均已通过。
