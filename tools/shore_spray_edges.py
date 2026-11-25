@@ -56,11 +56,19 @@ def partial_transmission(captures, opened, blank, partial):
         observed = linear(captures[mode][partial]) - bare
         # Projection uses each path's local RGB spray signal, so changes in the flipbook itself cancel.
         transmission[mode] = (spray * observed).sum(axis=1) / (spray * spray).sum(axis=1)
-    return transmission["half"] - transmission["full"]
+    return transmission
 
 
 def report_partial(label, phase, captures, opened, blank, partial):
-    delta = partial_transmission(captures, opened, blank, partial)
+    transmission = partial_transmission(captures, opened, blank, partial)
+    mask = captures["mask"].min(axis=2)
+    expected = 1.0 - linear(mask[partial]) / linear(mask.max())
+    for mode, observed in transmission.items():
+        error = observed - expected
+        print(f"{label},{phase},{mode},MSAA_geometry_excess_gt10pp={(error > TRANSMISSION_TOLERANCE).sum()},"
+              f"MSAA_geometry_loss_gt10pp={(error < -TRANSMISSION_TOLERANCE).sum()},"
+              f"peak_geometry_excess_pp={max(0, error.max()) * 100:.1f},peak_geometry_loss_pp={max(0, -error.min()) * 100:.1f}")
+    delta = transmission["half"] - transmission["full"]
     excess = delta > TRANSMISSION_TOLERANCE
     loss = delta < -TRANSMISSION_TOLERANCE
     print(f"{label},{phase},MSAA partial={delta.size},excess_gt10pp={excess.sum()},loss_gt10pp={loss.sum()},"
