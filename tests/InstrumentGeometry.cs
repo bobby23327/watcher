@@ -176,8 +176,8 @@ public partial class InstrumentGeometry : AsyncSceneTest
         var route=GD.Load<RouteProfile>("res://world/island/routes/east.tres");
         var walker=GD.Load<PackedScene>("res://game/walker.tscn").Instantiate<SurveyWalker>();
         Root.AddChild(walker);
-        var start=route.Waypoints[^2];
-        var sill=route.Waypoints[^1];
+        var start=route.SurveyedWaypoints()[^2];
+        var sill=route.SurveyedWaypoints()[^1];
         var ladder=mast.ToGlobal(new Vector3(-.08f,.077f,.22f));
         walker.PlaceEye(start + Vector3.Up * 1.73f);
         for (int settle=0; settle<12; settle++) await WalkStep(walker,Vector3.Zero);

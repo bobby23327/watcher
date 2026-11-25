@@ -22,6 +22,7 @@ public partial class WindReceiverTest : AsyncSceneTest
 
     protected override async Task RunTest()
     {
+        CheckDeckWindLaw();
         _station = GD.Load<PackedScene>("res://world/watch_station.tscn").Instantiate<WatchStation>();
         Root.AddChild(_station);
         _station.Clock.SetRateMultiplier(3);
@@ -50,6 +51,32 @@ public partial class WindReceiverTest : AsyncSceneTest
         Quit();
     }
 
+    private static void CheckDeckWindLaw()
+    {
+        const int bays = 19;
+        const float tick = 1f / 60f;
+        var rest = new Vector3[bays + 1];
+        for (int i = 0; i <= bays; i++) rest[i] = Vector3.Back * i;
+        var light = new BridgeAerodynamics(bays);
+        var gale = new BridgeAerodynamics(bays);
+        var lightWind = new HorizontalWind(270f, 9f);
+        var galeWind = new HorizontalWind(270f, 18f);
+        for (int i = 0; i < 360; i++)
+        {
+            light.Advance(tick, lightWind, Transform3D.Identity, Vector3.Right, rest);
+            gale.Advance(tick, galeWind, Transform3D.Identity, Vector3.Right, rest);
+        }
+        var strong = gale.Pose(bays / 2);
+        Require(strong.Sway > light.Pose(bays / 2).Sway * 2.8f && strong.Roll < -0.02f,
+            "Crosswind drag did not grow with speed squared or tip the leeward edge down.");
+        Require(gale.Pose(1) == default && gale.Pose(bays - 1) == default, "The wind moved a shore bearing.");
+        float phase = gale.Phase;
+        gale.Advance(0f, lightWind, Transform3D.Identity, Vector3.Right, rest);
+        Require(gale.Phase == phase, "Weather pause let the cloth phase advance.");
+        gale.Advance(tick, lightWind, Transform3D.Identity, Vector3.Right, rest);
+        Require(gale.Phase > phase && gale.Phase - phase < 0.25f, "A wind-speed change jumped the accumulated cloth phase.");
+    }
+
     private async Task CheckCrosswind(int sign)
     {
         SetWind(_across * sign, HorizontalWind.GaleSpeed);
@@ -57,14 +84,29 @@ public partial class WindReceiverTest : AsyncSceneTest
         Require(_station.Weather == WatchStation.SeaState.BlueHour, "Editing wind changed the sea state.");
         Require((End(_chain, 1) - _chainRest).Dot(_across) * sign > 0.004f, "Chain did not lean downwind.");
         Require(HandBend() * sign > 0.015f, "The handrope did not bow independently of its moving anchors.");
+        await CheckDeckTravel(sign);
+        if (DisplayServer.GetName() != "headless") CheckVegetation(_across * sign);
+    }
+
+    private async Task CheckDeckTravel(int sign)
+    {
+        const int window = 120;
         float meanSway = 0;
-        for (int i = 0; i < 120; i++)
+        var low = new Vector2(float.PositiveInfinity, float.PositiveInfinity);
+        var high = new Vector2(float.NegativeInfinity, float.NegativeInfinity);
+        for (int i = 0; i < window; i++)
         {
             await ToSignal(this, SignalName.PhysicsFrame);
-            meanSway += (_bridge.SampleDeckPosition(0.5f) - _deckRest).Dot(_across) / 120;
+            var offset = _bridge.SampleDeckPosition(0.5f) - _deckRest;
+            var sample = new Vector2(offset.Dot(_across), offset.Y);
+            meanSway += sample.X / window;
+            low = low.Min(sample);
+            high = high.Max(sample);
         }
-        Require(meanSway * sign > 0.06f, "Deck did not shift with the crosswind.");
-        if (DisplayServer.GetName() != "headless") CheckVegetation(_across * sign);
+        var travel = high - low;
+        Require(meanSway * sign > 0.29f && travel.X > 0.25f && travel.Y > 0.29f,
+            $"The span only moved {travel.X:F3} m across and {travel.Y:F3} m high with a mean drift of {meanSway:F3} m.");
+        GD.Print($"Crosswind {sign}: {travel.X:F3} m sway, {travel.Y:F3} m rise and fall.");
     }
 
     private void CheckVegetation(Vector3 heading)
@@ -84,7 +126,8 @@ public partial class WindReceiverTest : AsyncSceneTest
     {
         SetWind(_bridge.OuterAnchor - _bridge.MainAnchor, HorizontalWind.GaleSpeed);
         await Frames(130);
-        Require(Mathf.Abs(HandBend()) < 0.002f && _bridge.SampleDeckPosition(0.5f).DistanceTo(_deckRest) < 0.002f,
+        var drift = _bridge.SampleDeckPosition(0.5f) - _deckRest;
+        Require(Mathf.Abs(HandBend()) < 0.002f && Mathf.Abs(drift.Dot(_across)) < 0.002f,
             "Along-span wind produced a lateral bridge load.");
         SetWind(_across, 0);
         await Frames(90);

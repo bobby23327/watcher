@@ -6,7 +6,9 @@ render_mode unshaded, blend_disabled;
 uniform float domain_meters;
 
 const int PROBE_WATERLINE = 0;
+const int PROBE_PIT_BANK = 2;
 uniform int probe_mode;
+uniform vec2 pit_bank_center;
 uniform vec2 seam_axis;
 uniform vec2 seam_pitch_origin;
 const float SEAM_SIDE_METERS = 0.001;
@@ -27,18 +29,38 @@ vec4 boundary_probe(vec2 source) {
 	float origin = seam_pitch_origin.y;
 	vec2 aligned = round((source - origin) / pitch) * pitch + origin;
 	vec2 seam = mix(source, aligned, seam_axis);
-	vec2 earlier = crest_signals(seam - seam_axis * SEAM_SIDE_METERS);
-	vec2 later = crest_signals(seam + seam_axis * SEAM_SIDE_METERS);
+	vec2 before = seam - seam_axis * SEAM_SIDE_METERS;
+	vec2 after = seam + seam_axis * SEAM_SIDE_METERS;
+	vec2 earlier = crest_signals(before);
+	vec2 later = crest_signals(after);
 	return vec4(abs(later - earlier), max(earlier.y, later.y), 1.0);
 }
 
-void fragment() {
-	vec2 source = (UV - 0.5) * domain_meters;
+vec4 waterline_probe(vec2 source) {
 	float span = swell_grid_span_at(source);
 	vec3 displacement;
 	vec2 gradient;
 	mat2 mapping;
-	sample_swell_surface(source, span, displacement, gradient, mapping);
-	displacement.y += offshore_surface(source + displacement.xz).x;
-	COLOR = probe_mode == PROBE_WATERLINE ? vec4(displacement, 1.0) : boundary_probe(source);
+	float attenuation = sample_swell_surface(source, span, displacement, gradient, mapping);
+	vec2 displaced_xz = source + displacement.xz;
+	displacement.y += tide_mean_surface(displaced_xz, attenuation).x;
+	displacement.y += attenuation * rock_climb(displaced_xz, rock_section(displaced_xz, displacement.y).x, wave_clock);
+	vec2 barrier = tide_pool_barrier(displaced_xz);
+	if (barrier.g > 0.0 && u_WaveEnvelope <= barrier.r)
+		displacement.y = tide_pool_state(displaced_xz).r;
+	return vec4(displacement, 1.0);
+}
+
+vec4 pit_bank_probe(vec2 p) {
+	vec2 offset = vec2(SEAM_SIDE_METERS, 0.0);
+	float dx = abs(tide_wave_at_source(p + offset) - tide_wave_at_source(p - offset));
+	float dz = abs(tide_wave_at_source(p + offset.yx) - tide_wave_at_source(p - offset.yx));
+	return vec4(tide_wave_at_source(p), tide_pool_barrier(p).g, max(dx, dz), 1.0);
+}
+
+void fragment() {
+	vec2 source = (UV - 0.5) * domain_meters;
+	if (probe_mode == PROBE_PIT_BANK) COLOR = pit_bank_probe(source + pit_bank_center);
+	else if (probe_mode == PROBE_WATERLINE) COLOR = waterline_probe(source);
+	else COLOR = boundary_probe(source);
 }

@@ -15,6 +15,7 @@ public partial class CoastalWindTest : AsyncSceneTest
         await VerifyControls(survey, weather);
         VerifyOffshoreRise(survey.Display, weather);
         VerifyIsolation(weather);
+        await VerifyLocalRibbonWind(weather);
         weather.SetWeather(WatchStation.SeaState.Squall);
         weather.SetConditions(fair);
         await ToSignal(this, SignalName.ProcessFrame);
@@ -154,6 +155,7 @@ public partial class CoastalWindTest : AsyncSceneTest
         wind.GetNode<GpuParticles3D>("GrassAndFeathers").Hide();
         await DrawFrames(180);
         VerifyEmitter(wind, eye);
+        wind.GetNode<GpuParticles3D>("WindHaze").Hide();
         await VerifyStrokePixels(wind);
         wind.QueueFree();
         tower.QueueFree();
@@ -166,8 +168,32 @@ public partial class CoastalWindTest : AsyncSceneTest
         var ribbons = wind.GetNode<GpuParticles3D>("Ribbons");
         var field = (ShaderMaterial)ribbons.ProcessMaterial;
         Require(ribbons.GlobalPosition.IsEqualApprox(eye.GlobalPosition), "Ribbon source must follow the observer.");
+        var haze = wind.GetNode<GpuParticles3D>("WindHaze");
+        Require(haze.Emitting && haze.GlobalPosition.IsEqualApprox(eye.GlobalPosition),
+            "Gale haze must follow the same observer.");
+        Require(ribbons.Amount + haze.Amount <= 48, "Wind ribbons exceeded the original GPU particle budget.");
         Require(field.GetShaderParameter("tower_base_radius").AsVector4().W >= wind.TowerRadius + 5,
             "Ribbons lost their standoff from the physical tower.");
+    }
+
+    private async Task VerifyLocalRibbonWind(Weather weather)
+    {
+        var observer = Root.GetCamera3D()?.GlobalPosition ?? weather.GlobalPosition;
+        float cell = weather.Wind.HazeFarMeters / 2;
+        var center = CoastalLayout.Horizontal(observer) + Vector2.Right * cell;
+        var ribbons = weather.Wind.GetNode<GpuParticles3D>("Ribbons");
+        var motion = (ShaderMaterial)ribbons.ProcessMaterial;
+        weather.SetConditions(new AirConditions(270, 0, 0));
+        using var gust = weather.AddInfluence(new WeatherInfluence(WeatherArea.Circle(center, 6, 2), 10,
+            new HorizontalWind(270, 18), fadeInSeconds: 0, fadeOutSeconds: 0));
+        await ToSignal(this, SignalName.ProcessFrame);
+        var grid = motion.GetShaderParameter("ribbon_wind_grid").AsVector2Array();
+        Require(ribbons.Emitting && grid.Length == 25 && grid[12].IsZeroApprox()
+            && grid[13].IsEqualApprox(Vector2.Right * 18), "Ribbon wind grid lost a gust next to a still observer.");
+        gust.Cancel();
+        await ToSignal(this, SignalName.ProcessFrame);
+        Require(!ribbons.Emitting && motion.GetShaderParameter("ribbon_wind_cell").AsSingle() == 0,
+            "The ribbon wind grid survived the local event.");
     }
 
     private async Task VerifyStrokePixels(WindEffects wind)

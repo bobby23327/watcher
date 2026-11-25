@@ -19,7 +19,13 @@ public partial class ObservationPoint : Marker3D
     [Export]
     public bool Enclosed { get; set; } = false;
     [Export]
-    public bool WalkFromEye { get; set; } = false;
+    public bool WalkFromEye
+    {
+        // Earlier room resources supplied only Enclosed and started walking at their camera.
+        get => _walkFromEye ?? Enclosed;
+        set => _walkFromEye = value;
+    }
+    private bool? _walkFromEye;
     private Node3D _anchor;
     private Node3D _eye;
     private Node3D _target;

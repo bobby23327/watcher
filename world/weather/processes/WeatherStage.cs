@@ -1,7 +1,9 @@
 using Godot;
 using System;
+using Watcher.Domain.Weather;
 
 public enum WeatherCellKind { None, Supercell, Thundershower }
+public enum StageTiming { Fixed, CloudFormation }
 public enum MammatusScope { None, Global, Cell }
 
 [Tool, GlobalClass]
@@ -11,6 +13,13 @@ public partial class WeatherStage : Resource
     [Export(PropertyHint.Range, "0.1,7200,0.1,or_greater,suffix:s")]
     public double DurationSeconds { get; set; } = 60;
     [Export] public WatchStation.SeaState Sea { get; set; }
+    [Export] public StageTiming Timing { get; set; }
+    [Export] public AirEvolution Evolution { get; set; }
+    [Export] public bool DryBackground { get; set; }
+    [Export(PropertyHint.Range, "0.01,1,0.01")] public float CalmAtProgress { get; set; } = 1;
+    [Export] public float GustBaseline { get; set; } = 1;
+    [Export] public float GustAmplitude { get; set; }
+    [Export] public LightningOpeningCue OpeningDischarge { get; set; }
     [Export] public WeatherProfile Air { get; set; }
     [Export] public WeatherCellKind Cell { get; set; }
     [Export] public MammatusScope Mammatus { get; set; }
@@ -29,6 +38,8 @@ public partial class WeatherStage : Resource
             throw new ArgumentOutOfRangeException(nameof(DurationSeconds));
         if (!Enum.IsDefined(Sea)) throw new ArgumentOutOfRangeException(nameof(Sea));
         if (!Enum.IsDefined(Cell)) throw new ArgumentOutOfRangeException(nameof(Cell));
+        if (!Enum.IsDefined(Timing)) throw new ArgumentOutOfRangeException(nameof(Timing));
+        CompileAir(DurationSeconds);
         ValidateMammatus();
         Air?.Read();
         ArgumentNullException.ThrowIfNull(Effects);
@@ -38,6 +49,9 @@ public partial class WeatherStage : Resource
             effect.Validate();
         }
     }
+
+    internal StageAirDefinition CompileAir(double duration) =>
+        new(Evolution, duration, DryBackground, CalmAtProgress, GustBaseline, GustAmplitude);
 
     private void ValidateMammatus()
     {

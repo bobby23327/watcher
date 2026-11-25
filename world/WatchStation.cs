@@ -1,5 +1,6 @@
 using Godot;
 using System;
+using Watcher.Domain.Stations;
 
 [GlobalClass]
 public partial class WatchStation : Node3D
@@ -18,90 +19,114 @@ public partial class WatchStation : Node3D
     public delegate void ShelterChangedEventHandler(bool sheltered);
 
     public const string FixtureKey = "fixture_id";
+    [Export] public StationCoastBindings Coast { get; set; }
     [Export] public WeatherProcess InitialProcess { get; set; }
     private WeatherPreset? _initialPreset;
+    private WeatherPreset? _pendingPreset;
     [Export]
     public WeatherPreset InitialPreset
     {
         get => _initialPreset ?? WeatherPreset.SeaBreeze;
         set => _initialPreset = value;
     }
-    public SeaState InitialWeather { get => InitialPreset.InitialSea(); set => InitialPreset = value.ToPreset(); }
+    public SeaState InitialWeather
+    {
+        get => (Coast?.WeatherSystem?.PreviewCatalog ?? WeatherPreviewCatalog.Standard).InitialSea(InitialPreset);
+        set => InitialPreset = value.ToPreset();
+    }
     public IslandClock Clock { get; private set; }
     public Weather Ocean { get; private set; }
     public TowerShelter Shelter { get; private set; }
     public SeaState Weather { get; private set; }
+    public ExposureField Exposure { get; private set; }
+    private ShipsClock _dial;
+    private FixtureId _beaconId;
+    private bool _initialized;
     private bool _listenerSheltered;
     private readonly StationFixtures _fixtures = new();
 
     public override void _Ready()
     {
-        if (!Enum.IsDefined(InitialPreset))
-            throw new ArgumentOutOfRangeException(nameof(InitialPreset));
-        Ocean = GetNode<Weather>("Weather");
-        Clock = Ocean.Clock;
-        Shelter = GetNode<TowerShelter>("LighthouseSite/Shelter");
-        Ocean.Rain.BindShelter(Shelter);
-        var status = IndexFixtures();
-        if (status != Error.Ok)
+        SetProcess(false);
+        if (!_initialized) InitializeStation();
+        if (_pendingPreset is { } pending)
         {
-            GetTree().Quit((int)status);
-            throw new InvalidOperationException($"Cannot initialize the fixture catalog at {GetPath()}.");
+            Ocean.ReplayPreview(pending);
+            _pendingPreset = null;
         }
-        BindCoast();
-        BindClock();
         Clock.BindEnvironment(this);
+        Clock.MinuteChanged += SyncClock;
+        Ocean.SeaChanged += PublishWeather;
+        SyncClock(Clock.MinuteOfDay);
+        PublishWeather(Ocean.CurrentWeather);
+        SetProcess(true);
+    }
+
+    private void InitializeStation()
+    {
+        ArgumentNullException.ThrowIfNull(Coast);
+        Coast.Validate(this);
+        if (!Enum.IsDefined(InitialPreset)) throw new ArgumentOutOfRangeException(nameof(InitialPreset));
+        Ocean = Coast.WeatherSystem;
+        Clock = Ocean.Clock;
+        Exposure = Coast.ExposureField;
+        Shelter = Coast.PrimaryShelter;
+        if (IndexFixtures() != Error.Ok)
+            throw new InvalidOperationException($"Cannot initialize the fixture catalog at {GetPath()}.");
+        _dial = Coast.ClockDial;
+        _beaconId = Id(Coast.BeaconFixture);
+        _fixtures.Require<LighthouseBeacon>(_beaconId);
+        Coast.BindSea(this, Ocean.Sea);
+        BindAtmosphere();
+        Coast.Soundscape.ListenTo(
+            RequireFixture(Coast.BellFixture), RequireFixture(Coast.EngineFixture));
         if (InitialProcess != null) Ocean.PlayProcess(InitialProcess);
         else if (_initialPreset.HasValue) Ocean.SelectPreset(_initialPreset.Value);
-        Ocean.SeaChanged += PublishWeather;
-        PublishWeather(Ocean.CurrentWeather);
+        _initialized = true;
     }
 
-    private void BindCoast()
+    private void BindAtmosphere()
     {
-        var island = GetNode<Island>("BasaltIsland");
-        var sea = Ocean.GetNode<Ocean>("Sea");
-        sea.BindWaveBarriers(this);
-        island.GetNode<Strandline>("Littoral/ShingleAndWrack").BindOcean(sea);
-        GetNode<OffshoreFlotsam>("OffshoreFlotsam").BindOcean(sea);
-        var shelf = island.GetNode<MeshInstance3D>("Littoral/ContinentalShelf");
-        sea.BindShelf((ShaderMaterial)shelf.MaterialOverride);
-        var heights = GD.Load<Image>(WindEffects.ObstacleMapPath)
-            ?? throw new InvalidOperationException("The wind obstacle survey is missing.");
-        Ocean.Wind.BindObstacleMap(heights, GlobalTransform);
-        Ocean.GetNode<Gulls>("Gulls").BindCoast(heights, GlobalTransform,
-            GetNode<CollisionShape3D>("LighthouseSite/Lighthouse/IronGallery/Walkway/RingAndBalustrade"),
-            island.GetNode<CollisionShape3D>("CliffCollision/CliffFacesAndCaps"),
-            island.GetNode<CollisionShape3D>("Satellite/RockCollision/JointedCliffs"));
-        Ocean.Wind.BindIsland(GetNode<Node3D>("LighthouseSite/Lighthouse"),
-            island.GetNode<Node3D>("Woodland/PineSites/HollowPine/Pine"),
-            island.GetNode<Node3D>("Woodland/PineSites/WestRidge/Pine"));
-        GetNode<Soundscape>("Soundscape").ListenTo(RequireFixture("buoy_bell"), RequireFixture("diesel_engine"));
-        GetNode<Harbour>("Harbour").ConfigureOcean(Ocean);
-        Ocean.BindSunlight(this);
-        island.BindStoneReflections(sea.TerrainSurvey);
+        var survey = Coast.WindSurvey;
+        var heights = survey.Heights;
+        Ocean.Rain.BindShelters(Exposure);
+        Ocean.Wind.BindObstacleMap(heights, GlobalTransform, survey.CellMeters);
+        Ocean.Wind.BindIsland(this, Coast.WindObstacle, survey.WakeRadius, survey.WakeHeight, Coast.LitterSources);
+        Ocean.Birds.BindCoast(heights, this, survey.CellMeters);
+        Ocean.Birds.RouteCalls(Coast.Soundscape.AmbienceBus);
+        SetNotifyTransform(true);
     }
 
-    private void BindClock()
+    public override void _Notification(int what)
     {
-        var dial = GetNode<ShipsClock>("LighthouseSite/Quarters/WatchRoom/ShipsClock");
-        Clock.MinuteChanged += dial.ShowTime;
-        dial.ShowTime(Clock.MinuteOfDay);
-        Clock.MinuteChanged += SyncLampContrast;
-        SyncLampContrast(Clock.MinuteOfDay);
+        if (what == NotificationTransformChanged && IsInsideTree() && _initialized)
+            Ocean.Wind.SetCoastFrame(GlobalTransform);
     }
 
-    private void SyncLampContrast(int _minute)
+    public override void _ExitTree()
     {
-        var beacon = RequireFixture<LighthouseBeacon>("lighthouse_beacon");
-        beacon.SetSolarAltitude(Clock.SunDirection().Y);
+        if (_initialized)
+        {
+            Clock.MinuteChanged -= SyncClock;
+            Ocean.SeaChanged -= PublishWeather;
+        }
+        RequestReady();
+    }
+
+    private void SyncClock(int minute)
+    {
+        _dial.ShowTime(minute);
+        _fixtures.Require<LighthouseBeacon>(_beaconId).SetSolarAltitude(Clock.SunDirection().Y);
     }
 
     public Error IndexFixtures() => _fixtures.Rebuild(this);
 
-    public Node3D RequireFixture(StringName id) => _fixtures.Require<Node3D>(id);
+    public Node3D RequireFixture(StringName id) => RequireFixture<Node3D>(id);
 
-    public T RequireFixture<T>(StringName id) where T : Node3D => _fixtures.Require<T>(id);
+    public T RequireFixture<T>(StringName id) where T : Node3D => _fixtures.Require<T>(Id(id));
+
+    private static FixtureId Id(StringName value) =>
+        new(value?.ToString() ?? throw new ArgumentNullException(nameof(value)));
 
     public Error SetWeather(SeaState state)
     {
@@ -117,6 +142,7 @@ public partial class WatchStation : Node3D
         {
             InitialProcess = null;
             InitialPreset = preset;
+            if (_initialized) _pendingPreset = preset;
             return Error.Ok;
         }
         if (Ocean.CurrentProcess != null || preset != Ocean.Preset) Ocean.SelectPreset(preset);
@@ -139,7 +165,7 @@ public partial class WatchStation : Node3D
         var listener = GetViewport().GetCamera3D();
         if (listener == null)
             return;
-        var sheltered = Shelter.Encloses(listener.GlobalPosition);
+        var sheltered = Exposure.Sample(listener.GlobalPosition).Sheltered;
         if (sheltered != _listenerSheltered)
         {
             _listenerSheltered = sheltered;

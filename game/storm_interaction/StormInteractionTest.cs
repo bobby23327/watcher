@@ -29,7 +29,7 @@ public partial class StormInteractionTest : AsyncSceneTest
         _interaction.Bind(_player, _station);
         _interaction.SetPhysicsProcess(false);
         _interaction.SetControlled(true);
-        _interaction.DoorSlam += _ => _slams++;
+        _interaction.DoorSlam += CountSlam;
         _door = _station.RequireFixture<PorchPressureDoor>("lighthouse_porch_door");
         _porch = _door.GetParentNode3D();
         await ToSignal(this, SignalName.PhysicsFrame);
@@ -38,6 +38,14 @@ public partial class StormInteractionTest : AsyncSceneTest
         CheckObservationAndFocus();
         GD.Print("Porch interaction passed: pressure, release, clearance, two-way passage and observation.");
         Quit();
+    }
+
+    private void CountSlam(float force) => _slams++;
+
+    public override void _Finalize()
+    {
+        if (_interaction != null) _interaction.DoorSlam -= CountSlam;
+        base._Finalize();
     }
 
     private async Task CheckPressureAndRelease()
@@ -115,11 +123,14 @@ public partial class StormInteractionTest : AsyncSceneTest
         Advance(1);
         Input.ActionPress(Interact);
         Advance(24);
-        _player.CurrentMedium = SurveyWalker.Medium.Diving;
+        var shore = _player.EyePosition();
+        float sea = _station.SeaHeightAt(new(shore.X, shore.Z));
+        _player.PlaceEye(new Vector3(shore.X, sea - 1f, shore.Z));
+        Expect(_player.CurrentMedium == SurveyWalker.Medium.Diving, "Submerged placement must enter diving.");
         Advance(1);
         Expect(_interaction.ObservationAmount == 0f && !reticle.Visible, "Diving must lower the binoculars and clear the reticle.");
         Input.ActionRelease(Interact);
-        _player.CurrentMedium = SurveyWalker.Medium.Land;
+        _player.PlaceEye(shore);
         _station.Ocean.SetConditions(new AirConditions(234, 4, 0));
         Advance(90);
         Expect(_door.Opening > 0.99f, "Calm conditions must restore the original patrol passage.");

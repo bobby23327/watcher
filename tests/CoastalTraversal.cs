@@ -1,37 +1,39 @@
 using Godot;
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 
 public partial class CoastalTraversal : AsyncSceneTest
 {
-    public static readonly PackedScene Survey = GD.Load<PackedScene>("res://survey/island_survey.tscn");
+    public static PackedScene Survey => GD.Load<PackedScene>("res://survey/island_survey.tscn");
     public const float ArrivalRadius = 0.24f;
     public const float PhysicsStep = 1.0f / 60.0f;
     public const int MaxTravelTicks = 1000;
-    public static readonly Godot.Collections.Array<Vector2> BeachRoute = new()
-    {
+    public static IReadOnlyList<Vector2> BeachRoute { get; } =
+    [
         new Vector2(0.03f, 22.5f),
         new Vector2(-3, 25),
         new Vector2(-8, 30),
         new Vector2(-12, 35),
         new Vector2(-12, 44)
-    };
-    private int _failures = 0;
-    private Node3D _survey;
+    ];
+    private static readonly TimeSpan AudioMixerDrain = TimeSpan.FromMilliseconds(200);
+    private int _failures;
+    private global::Survey _survey;
     private WatchStation _station;
     private SurveyCamera _rig;
     private SurveyWalker _body;
 
     protected override async Task RunTest()
     {
-        _survey = Survey.Instantiate<Node3D>();
+        _survey = Survey.Instantiate<global::Survey>();
         Root.AddChild(_survey);
         _station = _survey.GetNode<WatchStation>("WatchStation");
-        _rig = _survey.GetNode<SurveyCamera>("SurveyCamera");
+        _rig = _survey.Rig;
         _body = _rig.Walker;
         await ToSignal(this, SceneTree.SignalName.PhysicsFrame);
-        _rig.Frame(_survey.GetNode<ObservationPoint>("Viewpoints/BridgeCrossing"));
+        _rig.Frame(_survey.Tour.Viewpoints.GetNode<ObservationPoint>("BridgeCrossing"));
         _rig.ToggleWalk();
         _rig.SetPhysicsProcess(false);
         await WalkTrail(CoastalLayout.MainApproach, Vector3.Zero, true);
@@ -40,10 +42,30 @@ public partial class CoastalTraversal : AsyncSceneTest
         await EnterFromBeach();
         await DiveAndSurface();
         await ReturnToBeach();
-        _survey.QueueFree();
-        await ToSignal(this, SceneTree.SignalName.ProcessFrame);
+        await ReleaseSurvey();
         GD.Print(string.Format("Coastal traversal finished with {0} failure(s).", _failures));
         Quit(_failures > 0 ? 1 : 0);
+    }
+
+    private async Task ReleaseSurvey()
+    {
+        StopAudioPlayers(_survey);
+        var left = ToSignal(_survey, Node.SignalName.TreeExited);
+        _survey.QueueFree();
+        await left;
+        // Godot retires Ogg playback on the audio thread rather than on the fixed physics clock.
+        await Task.Delay(AudioMixerDrain);
+        // Release scene-owned native wrappers before the engine unloads its bindings.
+        GC.Collect();
+        GC.WaitForPendingFinalizers();
+    }
+
+    private static void StopAudioPlayers(Node node)
+    {
+        if (node is AudioStreamPlayer3D spatial) spatial.Stop();
+        else if (node is AudioStreamPlayer ambient) ambient.Stop();
+        for (int index = 0; index < node.GetChildCount(); index++)
+            StopAudioPlayers(node.GetChild(index));
     }
 
     private async Task CrossBridge()
@@ -52,7 +74,7 @@ public partial class CoastalTraversal : AsyncSceneTest
         _station.SetWeather(WatchStation.SeaState.Squall);
         Vector3 start = bridge.SampleDeckPosition(0.0f);
         Vector3 end = bridge.SampleDeckPosition(1.0f);
-        foreach (Vector3 goal in new Godot.Collections.Array<Vector3> { end, start })
+        foreach (Vector3 goal in new[] { end, start })
         {
             for (int tick = 0; tick < MaxTravelTicks; tick++)
             {
@@ -139,9 +161,7 @@ public partial class CoastalTraversal : AsyncSceneTest
 
     private async Task ReturnToBeach()
     {
-        var reversed = BeachRoute.Duplicate();
-        reversed.Reverse();
-        foreach (Vector2 target in reversed)
+        foreach (Vector2 target in BeachRoute.Reverse())
         {
             await Travel(target);
         }
@@ -166,7 +186,8 @@ public partial class CoastalTraversal : AsyncSceneTest
     private async Task Step(Vector2 direction)
     {
         await ToSignal(this, SceneTree.SignalName.PhysicsFrame);
-        _body.Step(new Vector3(direction.X, 0, direction.Y), false, PhysicsStep);
+        _body.AdvanceMotion(new Vector3(direction.X, 0, direction.Y).Normalized(), false, false,
+            Input.GetAxis("survey_descend", "survey_rise"), PhysicsStep);
         _rig.Camera.GlobalPosition = _body.EyePosition();
     }
 

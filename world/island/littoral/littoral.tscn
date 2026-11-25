@@ -1,5 +1,9 @@
 [gd_scene format=3]
 
+[ext_resource type="Resource" path="res://world/interaction/sandbed.tres" id="sandbed_surface"]
+[ext_resource type="Resource" path="res://world/interaction/shore_stone.tres" id="shore_stone_surface"]
+[ext_resource type="Script" path="res://world/island/tracks/SedimentFootprints.cs" id="sand_prints"]
+[ext_resource type="Resource" path="res://world/island/littoral/profile.tres" id="sediment_profile"]
 [ext_resource type="ArrayMesh" path="res://world/island/littoral/baked/shelf.res" id="1"]
 [ext_resource type="Material" path="res://world/island/littoral/sediment.tres" id="2"]
 [ext_resource type="Shape3D" path="res://world/island/littoral/baked/shelf_collision.res" id="3"]
@@ -22,7 +26,13 @@ shader_parameter/submerged_foliage = true
 mesh = ExtResource("1")
 material_override = ExtResource("2")
 
-[node name="WalkableBed" type="StaticBody3D" parent="ContinentalShelf" groups=["footstep_sand"]]
+[node name="WalkableBed" type="StaticBody3D" parent="ContinentalShelf"]
+metadata/ground_surface = ExtResource("sandbed_surface")
+
+[node name="Footprints" type="Node" parent="ContinentalShelf/WalkableBed" node_paths=PackedStringArray("SurfaceMesh")]
+script = ExtResource("sand_prints")
+SurfaceMesh = NodePath("../..")
+Sediment = ExtResource("sediment_profile")
 
 [node name="Bathymetry" type="CollisionShape3D" parent="ContinentalShelf/WalkableBed"]
 shape = ExtResource("3")
@@ -31,7 +41,8 @@ shape = ExtResource("3")
 mesh = ExtResource("4")
 material_override = SubResource("WeatheredDebris")
 
-[node name="BoulderBody" type="StaticBody3D" parent="BasaltTalus" groups=["shore_rock"]]
+[node name="BoulderBody" type="StaticBody3D" parent="BasaltTalus"]
+metadata/ground_surface = ExtResource("shore_stone_surface")
 
 [node name="RockFaces" type="CollisionShape3D" parent="BasaltTalus/BoulderBody"]
 shape = ExtResource("5")

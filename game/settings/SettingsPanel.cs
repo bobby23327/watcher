@@ -36,7 +36,17 @@ public partial class SettingsPanel : CanvasLayer
             Apply(saved);
     }
 
-    public void BindPreview(ObservationPoint point, Camera3D player) => _preview.Frame(point, player);
+    public void BindPreview(ObservationPoint point, Camera3D player, Compositor compositor) =>
+        _preview.Frame(point, player, compositor);
+
+    public override void _ExitTree()
+    {
+        if (_pages != null)
+            foreach (var page in _pages) page.Edited -= PreviewChanges;
+        _baseline?.Dispose();
+        _draft?.Dispose();
+        _baseline = _draft = null;
+    }
 
     public void Open()
     {
@@ -118,6 +128,7 @@ public partial class SettingsPanel : CanvasLayer
         Hide();
         _draft.Dispose();
         _baseline.Dispose();
+        _baseline = _draft = null;
         Closed?.Invoke();
     }
 }

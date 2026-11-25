@@ -17,6 +17,8 @@ public partial class IslandClock : Node
     public const double StandardRate = 1.0;
     public const double MaxRate = 20.0;
     private EnvironmentPlayback _environment;
+    private Node _environmentRoot;
+    private double _environmentSeconds;
     public static readonly float Latitude = Mathf.DegToRad(61.0f);
     public static readonly float AutumnDeclination = Mathf.DegToRad(-8.0f);
     [Export(PropertyHint.Range, "0.0,23.99,0.01")]
@@ -36,10 +38,31 @@ public partial class IslandClock : Node
 
     internal void BindEnvironment(Node root)
     {
-        if (!Engine.IsEditorHint()) _environment = new EnvironmentPlayback(root, (float)RateMultiplier);
+        if (Engine.IsEditorHint() || (_environment != null && _environmentRoot == root)) return;
+        DetachEnvironment();
+        _environmentRoot = root;
+        _environment = new EnvironmentPlayback(root, (float)RateMultiplier, _environmentSeconds);
     }
 
-    public override void _ExitTree() => _environment?.Detach(GetTree());
+    public override void _EnterTree()
+    {
+        if (_environmentRoot == null) return;
+        Callable.From(() =>
+        {
+            if (IsInstanceValid(this) && IsInsideTree() && IsInstanceValid(_environmentRoot) &&
+                _environmentRoot.IsAncestorOf(this)) BindEnvironment(_environmentRoot);
+        }).CallDeferred();
+    }
+
+    public override void _ExitTree() => DetachEnvironment();
+
+    private void DetachEnvironment()
+    {
+        if (_environment == null) return;
+        _environmentSeconds = _environment.Seconds;
+        _environment.Dispose();
+        _environment = null;
+    }
 
     public Error SetHour(double value)
     {

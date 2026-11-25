@@ -1,5 +1,6 @@
 [gd_scene load_steps=10 format=3]
 
+[ext_resource type="Resource" path="res://world/interaction/shore_stone.tres" id="shore_stone_surface"]
 [ext_resource type="ArrayMesh" path="res://world/island/meshes/north_treads.res" id="1"]
 [ext_resource type="ArrayMesh" path="res://world/island/meshes/north_chain.res" id="2"]
 [ext_resource type="ArrayMesh" path="res://world/island/meshes/north_cables.res" id="3"]
@@ -28,6 +29,7 @@ mesh = ExtResource("3")
 material_override = ExtResource("6")
 
 [node name="WalkingSurface" type="StaticBody3D" parent="." groups=["island_walkable"]]
+metadata/ground_surface = ExtResource("shore_stone_surface")
 
 [node name="Ramp" type="CollisionShape3D" parent="WalkingSurface"]
 shape = ExtResource("4")

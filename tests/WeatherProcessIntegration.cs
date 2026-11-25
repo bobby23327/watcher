@@ -27,8 +27,11 @@ public partial class WeatherProcessIntegration : AsyncSceneTest
         VerifyTracks(landfall, LoadProcess("storm_offshore"));
         VerifyLocalInfluence();
         VerifyStageEffect();
+        VerifyRejectedTransition();
+        VerifyIndependentOverrides();
         VerifyIndependentStorm();
         VerifyGameplayTakeover();
+        VerifyAtmosphericTakeover();
         _weather.ResumeAutomatic();
         Require(_weather.ControlMode == WeatherControlMode.Automatic && _weather.CurrentStage != null,
             "Returning to automatic weather left the scene without a process.");
@@ -157,6 +160,59 @@ public partial class WeatherProcessIntegration : AsyncSceneTest
         Require(_weather.SampleAt(coast).RainRate == 0, "Taking over mid-stage failed to release its rain area.");
     }
 
+    private partial class RejectedStageEffect : WeatherStageEffect
+    {
+        public override StageInfluenceFactory Compile() =>
+            (frame, duration) => throw new InvalidOperationException("Unplaceable test effect.");
+    }
+
+    private void VerifyRejectedTransition()
+    {
+        _weather.PlayProcess(LoadProcess("sea_breeze"));
+        Advance(20);
+        var prior = _weather.CurrentProcess;
+        using var rain = new WeatherRainAreaEffect { RainRate = 85 };
+        using var reject = new RejectedStageEffect();
+        using var stage = new WeatherStage { DisplayName = "Rejected", Sea = SeaState.Squall, Effects = { rain, reject } };
+        using var process = new WeatherProcess { DisplayName = "Rejected", Stages = { stage } };
+        var before = _weather.Conditions;
+        int changes = 0;
+        void CountChange() => changes++;
+        _weather.ProgramChanged += CountChange;
+        try
+        {
+            try { _weather.PlayProcess(process); }
+            catch (InvalidOperationException error) when (error.Message == "Unplaceable test effect.") { }
+        }
+        finally { _weather.ProgramChanged -= CountChange; }
+        Advance(1);
+        Require(changes == 0 && _weather.CurrentProcess == prior && _weather.Conditions == before,
+            "A rejected stage published a change, leaked its first effect, or displaced the prior program.");
+    }
+
+    private void VerifyIndependentOverrides()
+    {
+        _weather.ReplayPreview(WeatherPreset.SeaBreeze);
+        Advance(_weather.TransitionSeconds);
+        _weather.ReplayPreview(WeatherPreset.Squall);
+        Advance(_weather.TransitionSeconds / 4);
+        var wind = _weather.Conditions.WindSpeed;
+        _weather.SetRainOverride(19);
+        Require(_weather.Conditions.WindSpeed == wind && _weather.Conditions.RainRate == 19,
+            "Setting rain snapped the wind to its destination.");
+        Advance(_weather.TransitionSeconds / 4);
+        Require(_weather.Conditions.WindSpeed > wind && _weather.Conditions.RainRate == 19,
+            "Setting rain interrupted the wind transition.");
+        _weather.ReplayPreview(WeatherPreset.SeaBreeze);
+        Advance(_weather.TransitionSeconds / 4);
+        var rain = _weather.Conditions.RainRate;
+        _weather.SetWindOverride(135, 9);
+        Require(_weather.Conditions.RainRate == rain, "Setting wind snapped the rain to its destination.");
+        Advance(_weather.TransitionSeconds / 4);
+        Require(_weather.Conditions.RainRate < rain && _weather.Conditions.Wind == new HorizontalWind(135, 9),
+            "Setting wind interrupted the rain transition.");
+    }
+
     private void VerifyIndependentStorm()
     {
         var fair = LoadProcess("sea_breeze");
@@ -191,6 +247,28 @@ public partial class WeatherProcessIntegration : AsyncSceneTest
         _weather.SeaChanged -= React;
         Require(_weather.ControlMode == WeatherControlMode.PresetPreview && _weather.CurrentWeather == SeaState.DeadCalm,
             "An expired stage overrode a gameplay takeover in the same time step.");
+    }
+
+    private void VerifyAtmosphericTakeover()
+    {
+        _weather.ReplayPreview(WeatherPreset.Mammatus);
+        Advance(_weather.MammatusBuildSeconds);
+        using var rain = new WeatherRainAreaEffect { RainRate = 85 };
+        using var stage = new WeatherStage { DisplayName = "Rescue shower", DurationSeconds = 8, Effects = { rain } };
+        using var rescue = new WeatherProcess { DisplayName = "Rescue", Stages = { stage } };
+        bool requested = false;
+        void TakeOver(AirConditions conditions)
+        {
+            if (requested) return;
+            requested = true;
+            _weather.PlayProcess(rescue);
+        }
+        _weather.TargetConditionsChanged += TakeOver;
+        try { _weather._Process(20); }
+        finally { _weather.TargetConditionsChanged -= TakeOver; }
+        _weather._Process(1);
+        Require(requested && _weather.CurrentProcess == rescue && _weather.Conditions.RainRate == rain.RainRate,
+            "A gust observer's newly installed effect was aged by the preceding program's consumed time.");
     }
 
     private void Advance(double seconds)

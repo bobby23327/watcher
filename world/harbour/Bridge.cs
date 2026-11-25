@@ -1,4 +1,5 @@
 using Godot;
+using Watcher.Domain.Equipment;
 
 public partial class Bridge : Node3D, IEnvironmentPlayback
 {
@@ -9,7 +10,8 @@ public partial class Bridge : Node3D, IEnvironmentPlayback
     public float LampPeriodSeconds { get; set; } = 2.3f;
     private Node3D _lamp;
     private Node3D _salt;
-    private float _swingDegrees = 3.0f;
+    private const float BreezeLampSwingDegrees = 3f;
+    private float _swingDegrees = BreezeLampSwingDegrees;
     private float _phase = 0.0f;
 
     public override void _Ready()
@@ -18,18 +20,10 @@ public partial class Bridge : Node3D, IEnvironmentPlayback
         _salt = GetNode<Node3D>("AnomalySalt");
     }
 
-    public void SetStorm(bool storm)
+    internal void ApplyRigging(WindMotion motion, bool saltDeposits)
     {
-        _swingDegrees = storm ? StormLampSwingDegrees : 3.0f;
-    }
-
-    public void ShowSalt(bool active)
-    {
-        _salt.Visible = active;
-        if (active)
-        {
-            _swingDegrees = 0.0f;
-        }
+        _swingDegrees = motion.At(BreezeLampSwingDegrees, StormLampSwingDegrees);
+        _salt.Visible = saltDeposits;
     }
 
     public override void _Process(double deltaSeconds)

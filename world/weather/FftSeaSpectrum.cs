@@ -127,16 +127,39 @@ public sealed class FftSeaSpectrum
         return new FftSeaSpectrum(this, heading);
     }
 
-    public Vector4[] Snapshot(float seconds, float storm = 0.0f)
-        => Snapshot(seconds, storm, null);
+    internal sealed class SnapshotBuffer
+    {
+        internal Vector4[] Frequencies { get; } = new Vector4[Resolution * Resolution];
+        internal Vector4[] Spatial { get; } = new Vector4[Resolution * Resolution];
+        internal Vector4[] Samples { get; } = new Vector4[LayersPerTile * LayerSamples];
+    }
 
-    internal Vector4[] Snapshot(float seconds, float storm, IReadOnlyList<Vector4> windSeeds)
+    public Vector4[] Snapshot(float seconds, float storm = 0.0f)
+    {
+        var buffer = new SnapshotBuffer();
+        WriteSnapshot(seconds, storm, null, buffer);
+        return buffer.Samples;
+    }
+
+    internal void WriteSnapshot(float seconds, float storm, IReadOnlyList<Vector4> windSeeds, SnapshotBuffer buffer)
     {
         if (!float.IsFinite(seconds))
             throw new ArgumentOutOfRangeException(nameof(seconds));
+        ArgumentNullException.ThrowIfNull(buffer);
+        if (windSeeds != null && windSeeds.Count != _seeds.Count)
+            throw new ArgumentException("Wind history must cover the spectrum's modes.", nameof(windSeeds));
         float gain = InterpolationGain(storm);
         float orbitGain = Mathf.Lerp(1, _localWindSea ? StormWindSeaOrbitGain : StormSwellOrbitGain, storm);
-        var frequencies = new Vector4[Resolution * Resolution];
+        // Modes excluded by this spectrum must have the same zero value as a fresh frequency grid.
+        Array.Clear(buffer.Frequencies);
+        WriteFrequencies(buffer.Frequencies, seconds, storm, gain, orbitGain, windSeeds);
+        _plan.InversePair(buffer.Frequencies, buffer.Spatial);
+        WriteAtlas(buffer.Spatial, buffer.Samples);
+    }
+
+    private void WriteFrequencies(Vector4[] frequencies, float seconds, float storm, float gain, float orbitGain,
+        IReadOnlyList<Vector4> windSeeds)
+    {
         for (int mode = 0; mode < _seeds.Count; mode++)
         {
             var travel = _propagation[mode];
@@ -153,7 +176,6 @@ public sealed class FftSeaSpectrum
             frequencies[_positive[mode]] = new Vector4(realH * (1.0f - orbitX), imagH * (1.0f - orbitX), -orbitZ * imagH, orbitZ * realH);
             frequencies[_negative[mode]] = new Vector4(realH * (1.0f + orbitX), -imagH * (1.0f + orbitX), -orbitZ * imagH, -orbitZ * realH);
         }
-        return AtlasSamples(_plan.InversePair(frequencies));
     }
 
     private float InterpolationGain(float storm)
@@ -178,9 +200,8 @@ public sealed class FftSeaSpectrum
         return seeds;
     }
 
-    private Vector4[] AtlasSamples(Vector4[] spatial)
+    private void WriteAtlas(Vector4[] spatial, Vector4[] samples)
     {
-        var samples = new Vector4[LayersPerTile * LayerSamples];
         for (int row = 0; row < Resolution; row++)
         {
             for (int column = 0; column < Resolution; column++)
@@ -189,7 +210,6 @@ public sealed class FftSeaSpectrum
         // A duplicate row lets hardware filtering wrap within a cascade at both signs of world Z.
         for (int layer = 0; layer < LayersPerTile; layer++)
             Array.Copy(samples, layer * LayerSamples, samples, layer * LayerSamples + Resolution * Resolution, Resolution);
-        return samples;
     }
 
     private void WriteSurfaceSample(Vector4[] spatial, Vector4[] samples, int x, int z)

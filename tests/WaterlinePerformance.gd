@@ -47,7 +47,6 @@ func set_up() -> void:
 	else:
 		# Fix the wave between runs to isolate the cost of drawing the same coastline.
 		game.process_mode = Node.PROCESS_MODE_DISABLED
-	game.get_node("FieldDisplay").hide()
 	eye = game.get_node("Player/Lens")
 	eye.make_current()
 	water = game.get_node("WatchStation/Submersion")

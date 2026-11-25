@@ -160,19 +160,19 @@ public partial class LighthouseBeacon : Node3D, IEnvironmentPlayback
         _weather = state;
         if (IsNodeReady())
         {
-            TransitionAtmosphere();
+            TransitionAtmosphere(state.AtmosphereBlend());
         }
         return Error.Ok;
     }
 
-    private void TransitionAtmosphere()
+    private void TransitionAtmosphere(Vector2 target)
     {
         if (_weatherTransition != null)
         {
             _weatherTransition.Kill();
         }
         _weatherTransition = CreateTween().SetSpeedScale(_environmentRate).SetTrans(Tween.TransitionType.Sine).SetEase(Tween.EaseType.InOut);
-        _weatherTransition.TweenMethod(Callable.From<Vector2>(ScatterLight), _atmosphere, _weather.AtmosphereBlend(), WeatherTransitionSeconds);
+        _weatherTransition.TweenMethod(Callable.From<Vector2>(ScatterLight), _atmosphere, target, WeatherTransitionSeconds);
     }
 
     private void ScatterLight(Vector2 blend)

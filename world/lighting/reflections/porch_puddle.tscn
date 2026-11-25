@@ -4,6 +4,9 @@
 [ext_resource type="Script" path="res://world/weather/PlanarReflection.cs" id="mirror"]
 [ext_resource type="Shader" path="res://world/lighting/reflections/porch_puddle.gdshader" id="wet"]
 
+[ext_resource type="Script" path="res://world/soundscape/rain/RainAudioEmitter.cs" id="rain_emitter"]
+[ext_resource type="AudioStreamWAV" path="res://world/soundscape/rain/puddle.wav" id="rain_puddle"]
+
 [sub_resource type="ShaderMaterial" id="Surface"]
 resource_local_to_scene = true
 shader = ExtResource("wet")
@@ -29,3 +32,11 @@ script = ExtResource("mirror")
 
 [node name="MirrorCamera" type="Camera3D" parent="PlanarReflection"]
 cull_mask = 524287
+
+[node name="Puddle" type="AudioStreamPlayer3D" parent="."]
+stream = ExtResource("rain_puddle")
+unit_size = 2.0
+max_distance = 6.0
+script = ExtResource("rain_emitter")
+RainResponse = 4
+FullRainGainDb = -8.0

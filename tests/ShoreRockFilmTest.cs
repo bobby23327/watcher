@@ -72,10 +72,34 @@ public partial class ShoreRockFilmTest : AsyncSceneTest
         var withStrike = await FoamSeries(events);
         CheckFoamLifetime(baseline, withStrike);
         await CheckSandMemory(noStrike);
+        await CheckAmbientRockTransport();
         _view.QueueFree();
         await DrawFrame();
         GD.Print("Coastal feedback passed the high-water, dry-down, backwash and foam retention checks.");
         Quit();
+    }
+
+    private async Task CheckAmbientRockTransport()
+    {
+        const string controls = """
+            int probe = int(FRAGCOORD.x);
+            vec3 wall = vec3(probe == 2 ? 2.0 : (probe == 3 ? -0.5 : 0.35), 1.0, 0.0);
+            float pulse = rock_micro_source(vec2(0.0), probe == 1 ? -0.12 : 0.12, 0.0, wall.x, 1.0, 1.0);
+            vec2 drift = along_rock(vec2(-0.5, 0.41), wall, 1.0);
+            COLOR = vec4(pulse, drift, 1.0);
+            """;
+        string code = FoamTransport.TransportShader.Code;
+        _probe.Shader = new Shader { Code = code.Insert(code.LastIndexOf('}'), controls) };
+        _probe.SetShaderParameter("previous_wave_clock", 1.0f);
+        _probe.SetShaderParameter("foam_drift_heading", Vector2.Down);
+        using var sample = await Probe(0.5f);
+        var rising = sample.GetPixel(0, 0);
+        GD.Print($"Rock micro-pulse {rising.R:F3}, outgoing/tangential current {rising.G:F3}/{rising.B:F3} m/s.");
+        if (rising.R < 0.8f || Mathf.Abs(rising.G - 0.16f) > 0.005f || Mathf.Abs(rising.B - 0.69f) > 0.005f)
+            throw new InvalidOperationException("A 12 cm rise must seed foam and send a side current along the wall.");
+        for (int x = 1; x < ProbeCount; x++)
+            if (sample.GetPixel(x, 0).R > 0.001f)
+                throw new InvalidOperationException("A falling surface, dry rock or open water received a wall micro-pulse.");
     }
 
     private static ImageTexture RecordedImpact(float energy, CoastalImpactKind kind = CoastalImpactKind.Rock)

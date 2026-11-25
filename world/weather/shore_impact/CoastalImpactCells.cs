@@ -9,17 +9,18 @@ internal readonly record struct CoastalImpactCell(Vector2 Position, Vector2 Outw
 internal static class CoastalImpactCells
 {
     public const int FieldSide = 256;
-    public const float HalfExtentMeters = FieldSide * CoastalBathymetry.CellM / 2;
+    public const float CellMeters = 1;
+    public const float HalfExtentMeters = FieldSide * CellMeters / 2;
     private const float WetOffsetMeters = 0.42f;
     private const float MinimumCliffGradient = 0.65f;
-    private const float CliffProbeInlandMeters = CoastalBathymetry.CellM * 0.5f;
+    private const float CliffProbeInlandMeters = CellMeters * 0.5f;
     private const float MinimumRockFraction = 0.5f;
     private const float EmitterSpacingMeters = 3.2f;
     private const float MaximumPileSpanMeters = 1.65f;
     private const float MeshWeldMeters = 0.002f;
     private const float FaceProbeMeters = 0.008f;
     private static readonly Vector2 HalfExtent = Vector2.One * HalfExtentMeters;
-    private static readonly Vector2 SurveyOrigin = Vector2.One * (CoastalBathymetry.CellM * 0.5f) - HalfExtent;
+    private static readonly Vector2 SurveyOrigin = Vector2.One * (CellMeters * 0.5f) - HalfExtent;
     private readonly record struct Edge(Vector2 A, Vector2 B);
 
     public static CoastalImpactCell[] Build(CoastalBathymetry bed, float rise, IReadOnlyList<(Vector2 A, Vector2 B)> edges)
@@ -44,7 +45,7 @@ internal static class CoastalImpactCells
             float left = 0;
             for (int x = 0; x < FieldSide; x++)
             {
-                Vector2 point = SurveyOrigin + new Vector2(x, z) * CoastalBathymetry.CellM;
+                Vector2 point = SurveyOrigin + new Vector2(x, z) * CellMeters;
                 float depth = bed.SampleWaterColumn(point, rise).X;
                 if (x > 0) AddCrossing(candidates, bed, rise, islets, point, Vector2.Left, depth, left);
                 if (z > 0) AddCrossing(candidates, bed, rise, islets, point, Vector2.Up, depth, previousRow[x]);
@@ -57,11 +58,11 @@ internal static class CoastalImpactCells
         Vector2 point, Vector2 axis, float depth, float neighbor)
     {
         if ((depth > 0) == (neighbor > 0)) return;
-        Vector2 zero = point + axis * (CoastalBathymetry.CellM * depth / (depth - neighbor));
+        Vector2 zero = point + axis * (CellMeters * depth / (depth - neighbor));
         Vector2 gradient = bed.DepthGradient(zero, rise);
         Vector2 outward = gradient.IsZeroApprox() ? (depth > 0 ? -axis : axis) : gradient.Normalized();
         var kind = TerrainKind(bed, zero, outward, gradient.LengthSquared());
-        var dry = depth > 0 ? point + axis * CoastalBathymetry.CellM : point;
+        var dry = depth > 0 ? point + axis * CellMeters : point;
         var center = kind == CoastalImpactKind.Rock ? islets.CenterAt(dry) : null;
         AddWet(cells, bed, rise, zero + outward * WetOffsetMeters, outward, kind, center);
     }
@@ -172,7 +173,7 @@ internal static class CoastalImpactCells
         Vector2 a = edge.A.Lerp(edge.B, enter), b = edge.A.Lerp(edge.B, leave);
         Vector2 outward = delta.Normalized().Orthogonal();
         if (closed && IsInside((a + b) * 0.5f + outward * FaceProbeMeters, contour)) outward = -outward;
-        int count = Math.Max(1, Mathf.CeilToInt(a.DistanceTo(b) / CoastalBathymetry.CellM));
+        int count = Math.Max(1, Mathf.CeilToInt(a.DistanceTo(b) / CellMeters));
         for (int i = 0; i < count; i++)
         {
             var contact = a.Lerp(b, (i + 0.5f) / count);

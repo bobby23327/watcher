@@ -1,10 +1,16 @@
-uniform mat4 world_to_shelter = mat4(1.0);
-uniform vec2 shelter_envelope = vec2(0.0);
+const int MAX_RAIN_SHELTERS = 16;
+uniform int shelter_count = 0;
+uniform vec4 shelter_cylinders[MAX_RAIN_SHELTERS];
+uniform float shelter_heights[MAX_RAIN_SHELTERS];
 
 float exposed_rain(vec3 world) {
-    vec3 local = (world_to_shelter * vec4(world, 1.0)).xyz;
-    float radius = shelter_envelope.x;
-    float inside = (1.0 - smoothstep(radius - 0.08, radius + 0.08, length(local.xz)))
-        * step(-0.1, local.y) * (1.0 - smoothstep(shelter_envelope.y, shelter_envelope.y + 0.2, local.y));
-    return 1.0 - step(0.01, radius) * inside;
+    float exposure = 1.0;
+    for (int i = 0; i < shelter_count; ++i) {
+        vec4 cylinder = shelter_cylinders[i];
+        vec3 local = world - cylinder.xyz;
+        float inside = (1.0 - smoothstep(cylinder.w - 0.08, cylinder.w + 0.08, length(local.xz)))
+            * step(-0.1, local.y) * (1.0 - smoothstep(shelter_heights[i], shelter_heights[i] + 0.2, local.y));
+        exposure = min(exposure, 1.0 - inside);
+    }
+    return exposure;
 }

@@ -11,7 +11,7 @@ const PROFILE_VERTEX := """
 void vertex() {
 	water_position = VERTEX;
 	surface_gradient = vec2(0); swell_gradient = vec2(0); orbital_sweep = vec2(0);
-	foam_drift = vec2(0); inverse_surface_map = vec4(1, 0, 0, 1); crest_height = 0.0;
+	foam_drift = vec2(0); inverse_surface_map = vec4(1, 0, 0, 1); crest_height = 0.0; local_crest_m = 0.0;
 	crest_compression = 0.0; ripple_exposure = vec2(0);
 }
 """

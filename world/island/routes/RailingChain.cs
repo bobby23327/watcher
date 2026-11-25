@@ -6,8 +6,8 @@ public partial class RailingChain : StaticBody3D, IWindReceiver, IEnvironmentPla
     private const int Segments = 4;
     private const float GuardRadius = 0.045f;
     private const float Travel = 0.11f;
-    private const float FrequencyHz = 2.3f;
-    private const float Damping = 4.5f;
+    private const float FrequencyHz = 1.8f;
+    private const float Damping = 2.4f;
     private const float GaleTravel = 0.035f;
     private HorizontalWind _wind;
     private float _windSeconds;
@@ -15,18 +15,17 @@ public partial class RailingChain : StaticBody3D, IWindReceiver, IEnvironmentPla
     public void SetWind(HorizontalWind wind) => _wind = wind;
     private readonly SpanContact[] _contacts = new SpanContact[Segments];
     private FlexibleSpan _span;
-    private MultiMesh _links;
+    private ChainVisualBatch _batch;
+    private int _spanIndex;
     private Vector3 _start;
     private Vector3 _end;
 
-    internal void Assemble(Vector3 a, Vector3 b, Mesh link, Material iron)
+    internal void Assemble(Vector3 a, Vector3 b, ChainVisualBatch batch, int spanIndex)
     {
         (_start, _end) = (a, b);
         _span = new FlexibleSpan(this, Travel, FrequencyHz, Damping);
         _span.SetAnchors(a, b);
-        _links = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, Mesh = link,
-            InstanceCount = Mathf.Max(1, Mathf.RoundToInt(a.DistanceTo(b) / Linework.LinkPitch)) };
-        AddChild(new MultiMeshInstance3D { Multimesh = _links, MaterialOverride = iron });
+        (_batch, _spanIndex) = (batch, spanIndex);
         for (int i = 0; i < Segments; i++)
         {
             _contacts[i] = new SpanContact { Span = _span, Shape = new CapsuleShape3D { Radius = GuardRadius } };
@@ -39,27 +38,25 @@ public partial class RailingChain : StaticBody3D, IWindReceiver, IEnvironmentPla
     {
         float windDelta = (float)delta * EnvironmentRate;
         _windSeconds += windDelta;
-        var drift = _wind.GustDisplacement(ToGlobal((_start + _end) * 0.5f), _windSeconds, GaleTravel);
+        var drift = _wind.GustDisplacement(ToGlobal((_start + _end) * 0.5f), _windSeconds, GaleTravel)
+            * _wind.SwayStrength();
         if (_span.Advance((float)delta, windDelta, drift))
             Refit();
     }
 
-    private Vector3 Point(float t) => Linework.SagPoint(_start, _end, t, Linework.ChainSag) + _span.Deflection(t);
+    private Vector3 Point(float t, Vector3 bend) => _start.Lerp(_end, t) + bend * (4f * t * (1f - t));
 
     private void Refit()
     {
+        var sweep = _span.Deflection(0.5f);
+        float sag = Mathf.Sqrt(Linework.ChainSag * Linework.ChainSag - sweep.LengthSquared());
+        var bend = sweep + Vector3.Down * sag;
+        _batch.SetBend(_spanIndex, bend);
+        var a = Point(0f, bend);
         for (int i = 0; i < Segments; i++)
-            SpanContact.Fit(_contacts[i], Point((float)i / Segments), Point((i + 1f) / Segments));
-        int count = _links.InstanceCount;
-        var a = _start;
-        for (int i = 0; i < count; i++)
         {
-            var b = Point((i + 1f) / count);
-            var along = a.DirectionTo(b);
-            var width = along.Cross(Vector3.Up).Normalized();
-            if (i % 2 == 0) width = width.Cross(along);
-            var axes = new Basis(width, along.Cross(width), (b - a) / Linework.LinkPitch);
-            _links.SetInstanceTransform(i, new Transform3D(axes, (a + b) * 0.5f));
+            var b = Point((i + 1f) / Segments, bend);
+            SpanContact.Fit(_contacts[i], a, b);
             a = b;
         }
     }

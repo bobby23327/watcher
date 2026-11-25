@@ -1,0 +1,11 @@
+[gd_resource type="Resource" format=3]
+
+[ext_resource type="Script" path="res://world/island/authoring/ServiceGates.cs" id="gates"]
+
+[resource]
+script = ExtResource("gates")
+Junctions = Dictionary[StringName, Vector3]({&"west_fork":Vector3(-6.3,21.45,4.6), &"bridge_approach":Vector3(-16.4,18,5.8), &"dock_fork":Vector3(2.5,13,15.9), &"beach_entry":Vector3(2,2,21), &"beach_exit":Vector3(0,1.8,22.5)})
+Approaches = Array[AABB]([AABB(-2.70,20,2.95,5.55,0,3.95)])
+GateRadius = 1.26
+ClearanceAbove = 1.6
+ClearanceBelow = 0.6

@@ -17,6 +17,7 @@ public partial class SpanContact : CollisionShape3D, IPlayerContactReceiver
         var axis = a.DirectionTo(b);
         var reference = Mathf.Abs(axis.Y) < 0.91f ? Vector3.Up : Vector3.Right;
         var x = axis.Cross(reference).Normalized();
-        contact.Transform = new Transform3D(new Basis(x, axis, x.Cross(axis)), (a + b) * 0.5f);
+        var pose = new Transform3D(new Basis(x, axis, x.Cross(axis)), (a + b) * 0.5f);
+        if (!contact.Transform.IsEqualApprox(pose)) contact.Transform = pose;
     }
 }

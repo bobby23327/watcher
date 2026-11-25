@@ -2,6 +2,8 @@
 
 正式巡视和导览共用 `WatchStation.Ocean`。默认由岛上的环境时钟推进自动天气。导览右上角可以选择过程、重演和恢复自动。数字键 1–6 和“调风雨”中的旧预设保留原有演示，包括乳状云闭合后转暴雨。
 
+六种预览由天气场景的 `PreviewCatalog` 资源表装配。切换与重演使用相同的阶段时序，调风、调雨分别接管各自通道。[站点装配](2026-11-25-station-composition.md)
+
 ## 编排与接管
 
 在[天气场景](../../world/weather/weather.tscn)的 `Processes` 中配置自动列表。第一项是开场，之后由 `WeatherSeed` 选择下一项。要给某座岛指定开场过程，可在 `WatchStation.InitialProcess` 绑定资源。已有场景的 `InitialPreset` 和 `WeatherChanged(SeaState)` 接线仍然有效。
@@ -15,14 +17,14 @@ weather.PlayProcess(passage, 718);
 weather.ResumeAutomatic(); // 剧情提前结束时交还调度。
 ```
 
-重播会恢复阶段和同一种子的单体配置。昼夜、海面模拟和仍在生效的玩法事件沿用当前世界时间。指定过程自然结束后也会接回自动天气。用 `ProgramChanged` 监听过程与阶段切换，读取 `CurrentProcess`、`CurrentStage` 和 `ControlMode`。旧调试预设使用 `PresetPreview` 模式，当前过程和阶段为空。
+重播会恢复阶段和同一种子的单体配置。昼夜、海面模拟和仍在生效的玩法事件沿用当前世界时间。指定过程自然结束后也会接回自动天气。用 `ProgramChanged` 监听过程与阶段切换，读取 `CurrentProcess`、`CurrentStage` 和 `ControlMode`。`Weather.ReplayPreview(preset)` 按 `weather.tscn` 的 `PreviewCatalog` 目录重播同一类过程。六个预览均配置 `HoldFinalStage`，最后一段持续接受环境时间。兼容接口在 `PresetPreview` 模式下返回空的 `CurrentProcess` 和 `CurrentStage`。单独调整雨率或风时使用 `SetRainOverride` 或 `SetWindOverride`，另一分量继续原来的过渡。
 
 ## 让玩法影响天气
 
 - 改变局部风雨或云层时，向 `AddInfluence` 传入影响区域、持续时间和涉及的分量。返回的句柄可以提前撤销。观察者和物件用 `SampleAt(worldPosition)` 读取实际风雨，雨量单位为 mm/h。港区静风、多个雨区重叠、淡入淡出和优先级的例子见[玩法接口](../tasks/weather-influence.md)。
 - 在世界坐标生成一团限时雷雨云，可调用 `SpawnStormCell(WeatherCellKind.Thundershower, centerXZ, durationSeconds, seed)`。当前渲染器每岛支持一个对流单体。玩法单体临时占用此通道，背景过程继续推进，事件结束时恢复当前阶段的单体。并发申请第二个玩法单体会抛出异常。
 - 乳状云与对流单体可以共存。每座岛支持全域覆盖与四片局部覆盖，其中一个局部槽位留给过程，另外三个供玩法使用。覆盖区使用世界 X/Z 米。天空、岛上云影和海面倒影复用同一份空间数据。[覆盖渲染](../tasks/weather-coverage.md)
-- 把可复用的效果资源添加到 `WeatherStage.Effects`，阶段进入时激活，切换、打断或重播时释放句柄。内置区域降雨效果可直接配置岛中心偏移、半径与雨率。新的效果类型继承 `WeatherStageEffect`，在 `Validate` 中校验配置，在 `Activate` 中注册本次激活的影响并返回句柄。每次激活的可变状态归句柄所有，资源可由多个站点共享。
+- 把可复用的效果资源添加到 `WeatherStage.Effects`，阶段进入时激活，切换、打断或重播时释放句柄。内置区域降雨效果可直接配置岛中心偏移、半径与雨率。新的效果类型继承 `WeatherStageEffect`，在 `Validate` 中校验配置，在 `Compile` 中复制配置并返回工厂。工厂接收站点变换与阶段时长，构建所需的 `WeatherInfluence`。运行时先准备整段的影响并检查容量，成功后统一更换句柄并通知观察者。每次激活的可变状态归句柄所有，资源可由多个站点共享。
 
 ## 验证
 

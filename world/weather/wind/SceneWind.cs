@@ -19,6 +19,7 @@ public partial class SceneWind : Node
     }
 
     private readonly Dictionary<IWindReceiver, Binding> _receivers = new();
+    private ScopedSceneNodes _nodes;
     private bool _sampledLocally;
     private HorizontalWind _current;
 
@@ -27,25 +28,8 @@ public partial class SceneWind : Node
         ArgumentNullException.ThrowIfNull(Source);
         _current = Source.Conditions.Wind;
         Source.ConditionsChanged += OnConditions;
-        GetTree().NodeAdded += OnAdded;
-        GetTree().NodeRemoved += OnRemoved;
-        foreach (var node in GetParent().FindChildren("*", "", true, false))
-            if (node is IWindReceiver receiver)
-            {
-                if (node.IsNodeReady()) Register(receiver);
-                else OnAdded(node);
-            }
-    }
-
-    private void OnAdded(Node node)
-    {
-        if (node is not IWindReceiver receiver || !GetParent().IsAncestorOf(node)) return;
-        // NodeAdded precedes the receiver's _Ready, where procedural meshes can be built.
-        Callable.From(() =>
-        {
-            if (IsInstanceValid(this) && IsInsideTree() && IsInstanceValid(node) && GetParent().IsAncestorOf(node))
-                Register(receiver);
-        }).CallDeferred();
+        _nodes = new ScopedSceneNodes(GetParent(), node => node is IWindReceiver,
+            node => Register((IWindReceiver)node), OnRemoved);
     }
 
     private void Register(IWindReceiver receiver)
@@ -70,6 +54,7 @@ public partial class SceneWind : Node
 
     public override void _Process(double delta)
     {
+        _nodes.Flush();
         if (Source.HasWindInfluences)
         {
             foreach (var binding in _receivers.Values)
@@ -87,8 +72,8 @@ public partial class SceneWind : Node
     public override void _ExitTree()
     {
         Source.ConditionsChanged -= OnConditions;
-        GetTree().NodeAdded -= OnAdded;
-        GetTree().NodeRemoved -= OnRemoved;
+        _nodes?.Dispose();
+        _sampledLocally = false;
         _receivers.Clear();
         RequestReady();
     }

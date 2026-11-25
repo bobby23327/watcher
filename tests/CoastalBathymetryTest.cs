@@ -1,5 +1,6 @@
 using Godot;
 using System;
+using System.Linq;
 using System.Threading.Tasks;
 
 public partial class CoastalBathymetryTest : AsyncSceneTest
@@ -39,17 +40,86 @@ public partial class CoastalBathymetryTest : AsyncSceneTest
 
     protected override async Task RunTest()
     {
-        var bed = new CoastalBathymetry();
+        var bed = CoastTestSurvey.Load();
         CheckSurvey(bed);
+        CheckOffsetSurvey();
         CheckWavePath(bed);
         CheckRaisedWave(bed);
         CheckFloodedBank(bed);
         CheckWetMask(bed);
+        CheckShoreBreakerTravel(bed);
         CheckFetch(bed);
         if (RenderingServer.GetRenderingDevice() != null)
             await CompareGpu(bed);
         GD.Print("Surveyed coastal bathymetry and finite-depth packets passed.");
         Quit();
+    }
+
+    private static void CheckOffsetSurvey()
+    {
+        using var image = Image.CreateEmpty(3, 2, false, Image.Format.Rgbah);
+        using var shore = Image.CreateEmpty(3, 2, false, Image.Format.Rh);
+        image.SetPixel(2, 1, new Color(1, 0.75f, 0, 0));
+        using var grid = new CoastSurveyGrid { Size = new(3, 2), CenterMeters = new(30, -20), CellMeters = 2 };
+        using var profile = new CoastSurveyDefinition { Soundings = image, ShoreDistance = shore, Grid = grid };
+        var bed = new CoastalBathymetry(profile);
+        var sample = bed.Sample(new(32, -19));
+        if (sample != new Vector2(CoastalBathymetry.OffshoreDepthM, 0.75f) || bed.Bounds.Size != new Vector2(6, 4))
+            throw new InvalidOperationException("The rectangular sounding raster ignored its local origin or cell size.");
+        var uv = new Vector2(32 * bed.GridMapping.X + bed.GridMapping.Z, -19 * bed.GridMapping.Y + bed.GridMapping.W);
+        if (!uv.IsEqualApprox(new(2.5f / 3, 1.5f / 2))) throw new InvalidOperationException("GPU mapping missed the surveyed cell center.");
+    }
+
+    private static void CheckShoreBreakerTravel(CoastalBathymetry bed)
+    {
+        const int sampleHz = 24;
+        const int sampleCount = sampleHz * 8;
+        var shoreward = new Vector2(-9, 37);
+        var seaward = shoreward + Vector2.Down * WaveParticlesField.CellMeters;
+        using var field = new WaveParticlesField();
+        var emptySea = new Godot.Collections.Array<WaveParticlesRay>();
+        field.SurveyBreakers(bed, RaisedSeaM, WaveBarrierSegments.Empty);
+        var inner = new float[sampleCount];
+        var outer = new float[sampleCount];
+        for (int i = 0; i < sampleCount; i++)
+        {
+            field.Rasterize(emptySea);
+            field.AddShoreBreakers(i / (double)sampleHz, 0, 1);
+            field.PublishSnapshot();
+            inner[i] = WaveParticles.FairGain * field.HeightAt(shoreward, 1);
+            outer[i] = WaveParticles.FairGain * field.HeightAt(seaward, 1);
+            if (field.HeightAt(CliffCap, 1) != 0 || field.HeightAt(Channel, 1) != 0)
+                throw new InvalidOperationException("Beach breakers reached the cliff or deep channel.");
+        }
+        int arrival = RisingCrossing(outer, 1);
+        float delay = (RisingCrossing(inner, arrival) - arrival) / (float)sampleHz;
+        var limits = new Vector2(outer.Min(), outer.Max());
+        GD.Print($"Beach breaker crossed 2 m shoreward in {delay:F2} s; seaward trough/crest {limits.X:F2}/{limits.Y:F2} m.");
+        if (delay < 0.20f || delay > 1.5f || limits.Y - limits.X < 0.20f)
+            throw new InvalidOperationException("The small breaker must lift the water and arrive inshore after its offshore crossing.");
+        CheckBlockedBreaker(field, bed, seaward, emptySea);
+    }
+
+    private static void CheckBlockedBreaker(WaveParticlesField field, CoastalBathymetry bed, Vector2 point,
+        Godot.Collections.Array<WaveParticlesRay> emptySea)
+    {
+        field.Rasterize(emptySea);
+        field.AddShoreBreakers(1, -bed.ShoreProfile(point, RaisedSeaM).Depth - 1, 1);
+        field.PublishSnapshot();
+        if (field.HeightAt(point, 1) != 0) throw new InvalidOperationException("A drained beach cell still carried a breaker.");
+        var wall = new WaveBarrierSegments([(new(-100, 41), new(100, 41))]);
+        field.SurveyBreakers(bed, RaisedSeaM, wall);
+        field.Rasterize(emptySea);
+        field.AddShoreBreakers(1, 0, 1);
+        field.PublishSnapshot();
+        if (field.HeightAt(point, 1) != 0) throw new InvalidOperationException("A closed approach admitted a shore breaker.");
+    }
+
+    private static int RisingCrossing(float[] heights, int start)
+    {
+        for (int i = start; i < heights.Length; i++)
+            if (heights[i - 1] <= 0 && heights[i] > 0) return i;
+        throw new InvalidOperationException("The beach did not receive a travelling wave.");
     }
 
     private static void CheckFetch(CoastalBathymetry bed)
@@ -79,7 +149,7 @@ public partial class CoastalBathymetryTest : AsyncSceneTest
         var reef = bed.Sample(SubmergedReef);
         if (!(reef.X > 0 && reef.X < 2 && reef.Y > 0.95f))
             throw new InvalidOperationException("The submerged basalt must contribute its cap above the sediment bed.");
-        var ocean = bed.Sample(Vector2.One * (CoastalBathymetry.HalfExtentM + 10));
+        var ocean = bed.Sample(Vector2.One * (bed.Bounds.End.X + 10));
         GD.Print($"Mean-water depths in channel and on sandbar: {channel.X:F2} and {bank.X:F2} m");
         if (!(channel.X > 7 && bank.X > FiniteDepthWave.MinNavigableDepthM && bank.X < 1.5f))
             throw new InvalidOperationException("The baked channel and sandbar do not match the island survey.");
@@ -104,12 +174,12 @@ public partial class CoastalBathymetryTest : AsyncSceneTest
     {
         var flat = ReleasePacket(bed, Sandbar);
         var raised = ReleasePacket(bed, Sandbar, RaisedSeaM);
-        float deepK = ReleasePacket(bed, Vector2.Right * CoastalBathymetry.HalfExtentM).WaveNumbers.Y;
+        float deepK = ReleasePacket(bed, Vector2.Right * bed.Bounds.End.X).WaveNumbers.Y;
         float WaterDepth(Vector2 point) => bed.Sample(point).X + bed.OffshoreRiseAt(point, RaisedSeaM);
         float depth = WaterDepth(Sandbar);
         var expected = FiniteDepthWave.Resolve(deepK, depth);
-        var step = Vector2.Down * CoastalBathymetry.CellM;
-        float gradientZ = (WaterDepth(Sandbar + step) - WaterDepth(Sandbar - step)) / (2 * CoastalBathymetry.CellM);
+        var step = Vector2.Down * bed.CellMeters;
+        float gradientZ = (WaterDepth(Sandbar + step) - WaterDepth(Sandbar - step)) / (2 * bed.CellMeters);
         float expectedTurn = -expected.RefractionRate * gradientZ * WaveParticlesSolver.StepSeconds;
         float speed = Sandbar.DistanceTo(raised.Center) / WaveParticlesSolver.StepSeconds;
         GD.Print($"Raised sandbar: depth {depth:F3} m, wavelength {Mathf.Tau / raised.WaveNumbers.Y:F3} m, " +
@@ -148,7 +218,7 @@ public partial class CoastalBathymetryTest : AsyncSceneTest
         var ray = new WaveParticlesRay { Center = point, AlongRadius = 5, CrestRadius = 5, Lifetime = 1, Amplitude = 1 };
         var rays = new Godot.Collections.Array<WaveParticlesRay> { ray };
         var solver = new WaveParticlesSolver();
-        solver.Start(Vector2.Right);
+        solver.Start(Vector2.Right, bed);
         var field = solver.Field;
         foreach (float rise in new[] { 0f, RaisedSeaM, 0f })
         {
@@ -185,8 +255,9 @@ public partial class CoastalBathymetryTest : AsyncSceneTest
         probe.SetShaderParameter("profile_step", ProbeStepM);
         probe.SetShaderParameter("profile_z", ProbeZ);
         probe.SetShaderParameter("coastal_bed", bed.Texture);
+        probe.SetShaderParameter("coastal_grid", bed.GridMapping);
         probe.SetShaderParameter("stone_terrain", bed.Texture);
-        probe.SetShaderParameter("stone_cell_m", CoastalBathymetry.CellM);
+        probe.SetShaderParameter("stone_cell_m", bed.CellMeters);
         probe.SetShaderParameter("stone_coast_from_world", Transform3D.Identity);
         field.AddChild(new ColorRect { Material = probe, Size = (Vector2)field.Size });
         for (int frame = 0; frame < 3; frame++)

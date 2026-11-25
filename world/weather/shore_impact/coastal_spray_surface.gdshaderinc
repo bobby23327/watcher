@@ -15,6 +15,7 @@ uniform sampler2D coastal_wind_field : repeat_disable, filter_linear;
 uniform sampler2D coastal_events : repeat_disable, filter_nearest;
 uniform bool fixed_coastal_cells = false;
 uniform bool has_coastal_wind = false;
+#include "res://world/weather/coastal_grid.gdshaderinc"
 uniform mat4 coast_from_world;
 uniform vec2 spray_wind_mps;
 uniform vec3 coastal_sky_fill = vec3(0.31, 0.39, 0.43);
@@ -103,7 +104,7 @@ float mist_waterline(vec2 p) {
     vec2 swell_uv = fft_tile_uv(p, FFT_DOMAIN_M.x, 0.0);
     vec2 chop_uv = fft_tile_uv(p, FFT_DOMAIN_M.y, FFT_TILE_ROWS);
     vec2 heights = vec2(fft_interpolated_field(swell_uv, t).y * exposure, fft_interpolated_field(chop_uv, t).y);
-    vec2 bed_uv = p / vec2(textureSize(coastal_bed, 0)) + 0.5;
+    vec2 bed_uv = survey_uv(p, textureSize(coastal_bed, 0));
     return dot(heights, fft_sea_gains) + textureLod(coastal_bed, bed_uv, 0.0).b * offshore_rise_m;
 }
 

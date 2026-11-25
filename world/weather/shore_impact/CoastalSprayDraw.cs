@@ -130,6 +130,7 @@ internal sealed class CoastalSprayDraw : IDisposable
         {
             _bed = bed.Texture;
             SetInput("coastal_bed", _bed);
+            SetInput("coastal_grid", bed.GridMapping);
         }
         if (_seaRise == rise) return;
         _seaRise = rise;

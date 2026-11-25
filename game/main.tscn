@@ -12,6 +12,7 @@
 
 [node name="IslandPatrol" instance=ExtResource("1")]
 script = ExtResource("2")
+DeveloperSurveyPath = "res://survey/survey_module.tscn"
 
 [node name="PlayerStart" type="Marker3D" parent="."]
 position = Vector3(0, 22.04, 5.14)

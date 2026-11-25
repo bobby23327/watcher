@@ -60,14 +60,15 @@ SurfaceParcel sample_parcel(vec2 source) {
 	vec3 displacement;
 	sample_swell_surface(source, parcel.span, displacement, parcel.gradient, parcel.mapping);
 	parcel.position = vec3(source.x, 0.0, source.y) + displacement;
-	float coast = basalt_shoal_distance(parcel.position.xz);
+	float coast = surveyed_shore_distance(parcel.position.xz);
 	vec2 slope = ocean_world_gradient(parcel.mapping, parcel.gradient);
-	float mean_height = offshore_height(parcel.position.xz);
+	float mean_height = tide_mean_height(source, parcel.position.xz);
 	float depth_m = coastal_bed_depth_m(parcel.position.xz) + mean_height;
 	float instability = swell_breaking_weight(parcel.position.y, 1.0 - determinant(parcel.mapping), slope, depth_m);
 	parcel.breaking = crest_front_breaking(source, instability);
 	parcel.breaking *= smoothstep(-0.2, 1.3, coast);
 	parcel.position.y += mean_height;
+	parcel.breaking *= tide_pool_ocean_alpha(parcel.position.xz, parcel.position.y);
 	return parcel;
 }
 
@@ -77,7 +78,7 @@ vec3 orbital_velocity(SurfaceParcel parcel) {
 	mat2 mapping;
 	sample_swell_surface_at(parcel.source, parcel.span, wave_clock - WATER_VELOCITY_INTERVAL_S, previous, gradient, mapping);
 	previous += vec3(parcel.source.x, 0.0, parcel.source.y);
-	previous.y += offshore_height(previous.xz);
+	previous.y += tide_mean_height(parcel.source, previous.xz);
 	float clock_rate = mix(0.10, 1.0, sea_activity);
 	return (parcel.position - previous) * (clock_rate / WATER_VELOCITY_INTERVAL_S);
 }
@@ -113,13 +114,13 @@ void start() {
 		float seed_kick = draw_random(seed);
 		vec2 wind = normalize(ocean_wind);
 		SurfaceParcel parcel;
-		ACTIVE = find_breaker(EMISSION_TRANSFORM[3].xz, wind, mix_bits(NUMBER / DROPLETS_PER_GUST + RANDOM_SEED), seed, parcel);
+		ACTIVE = find_breaker((coast_from_world * EMISSION_TRANSFORM[3]).xz, wind, mix_bits(NUMBER / DROPLETS_PER_GUST + RANDOM_SEED), seed, parcel);
 		if (ACTIVE) {
 			float wind_speed = length(air_velocity);
 			bool mist = draw_random(seed) < (MAX_MIST_FRACTION + 0.09 * driving_rain) * smoothstep(2.0, 12.0, wind_speed);
 			TRANSFORM = mat4(1.0);
-			TRANSFORM[3].xyz = parcel.position + vec3(0.0, DETACHMENT_HEIGHT_M, 0.0);
-			VELOCITY = launch_velocity(parcel, wind, seed_size, seed_kick);
+			TRANSFORM[3].xyz = (inverse(coast_from_world) * vec4(parcel.position + vec3(0.0, DETACHMENT_HEIGHT_M, 0.0), 1.0)).xyz;
+			VELOCITY = transpose(mat3(coast_from_world)) * launch_velocity(parcel, wind, seed_size, seed_kick);
 			// A negative size marks a mist parcel for both transport and rendering.
 			CUSTOM = vec4(parcel.source, 0.0, mist ? -max(seed_size, 0.0001) : seed_size);
 			float lifetime_s = mist ? mix(0.73, 1.0, seed_size) : mix(0.39, 0.70, seed_size);
@@ -129,13 +130,15 @@ void start() {
 }
 
 float track_surface(vec3 point, float span, inout vec2 source) {
+	vec2 barrier = tide_pool_barrier(point.xz);
+	if (barrier.g > 0.0 && u_WaveEnvelope <= barrier.r) return tide_pool_state(point.xz).r;
 	vec3 wave;
 	vec2 gradient;
 	mat2 mapping;
 	sample_swell_surface(source, span, wave, gradient, mapping);
 	vec2 correction = ocean_parcel_step(mapping, point.xz - source - wave.xz);
 	source += correction;
-	return offshore_height(point.xz) + wave.y + dot(gradient, correction);
+	return tide_mean_height(source, point.xz) + wave.y + dot(gradient, correction);
 }
 
 vec3 air_transport(vec3 velocity, vec2 wind, float size, float age, float dt) {
@@ -151,7 +154,7 @@ vec3 air_transport(vec3 velocity, vec2 wind, float size, float age, float dt) {
 void process() {
 	// The emission sample already uses this tick's wave clock.
 	if (ACTIVE && !RESTART) {
-		vec2 wind = air_velocity;
+		vec2 wind = (transpose(mat3(coast_from_world)) * vec3(air_velocity.x, 0.0, air_velocity.y)).xz;
 		vec3 previous = VELOCITY;
 		VELOCITY = air_transport(previous, wind, CUSTOM.w, CUSTOM.z, DELTA);
 		TRANSFORM[3].xyz += 0.5 * (previous + VELOCITY) * DELTA;
@@ -162,7 +165,8 @@ void process() {
 		TRANSFORM[1].xyz = normalize(cross(flight, reference));
 		TRANSFORM[2].xyz = cross(flight, TRANSFORM[1].xyz);
 		CUSTOM.z += DELTA;
-		float water = track_surface(TRANSFORM[3].xyz, COLOR.b, CUSTOM.xy);
-		ACTIVE = CUSTOM.z < COLOR.g && TRANSFORM[3].y > water - REENTRY_TOLERANCE_M;
+		vec3 local = (coast_from_world * TRANSFORM[3]).xyz;
+		float water = track_surface(local, COLOR.b, CUSTOM.xy);
+		ACTIVE = CUSTOM.z < COLOR.g && local.y > water - REENTRY_TOLERANCE_M;
 	}
 }

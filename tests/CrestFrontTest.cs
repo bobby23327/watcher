@@ -2,11 +2,16 @@ using Godot;
 using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
+using Reason = CrestFronts.ResetReason;
 
 public partial class CrestFrontTest : AsyncSceneTest
 {
     private const float FrameS = 1.0f / 30.0f;
     private const int FrameCount = 180;
+    private const float SeekS = 15.0f;
+    private const float CameraCutM = 180.0f;
+    private const float StormRate = 20.0f;
+    private const int SlowRenderFps = 20;
     private readonly Camera3D _camera = new() { Position = new Vector3(-72, 5, 12) };
     private readonly FftSea _fft = new();
     private CrestFronts _fronts;
@@ -23,19 +28,20 @@ public partial class CrestFrontTest : AsyncSceneTest
         for (int frame = 1; frame <= FrameCount; frame++)
         {
             Advance(frame * FrameS);
+            if (frame == 1) ExpectReason(Reason.FirstObservation);
             await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
             ReadFronts(frame % 20 == 0);
         }
-        CheckReset();
         GD.Print($"Crest fronts: concurrent={_maxCount}, growth={_maxGrowth:F2} m, lateral={_maxLateral:F2} m, mask={_peakCoverage:F3}");
         if (_maxCount < 3 || _maxGrowth < 1.0f || _maxLateral < 0.30f || _peakCoverage < 0.35f)
             throw new InvalidOperationException("Real FFT crests must propagate along part of a ridge and write their foam/spindrift source.");
+        await CheckTimeAndVisibility();
         Quit();
     }
 
     private void SetupSurvey()
     {
-        var bed = new CoastalBathymetry();
+        var bed = CoastTestSurvey.Load();
         _fronts = GD.Load<PackedScene>("res://world/weather/crest_fronts.tscn").Instantiate<CrestFronts>();
         _water = (ShaderMaterial)GD.Load<ShaderMaterial>("res://world/weather/swell_spectrum.tres").Duplicate();
         var wind = ((Vector2)_water.GetShaderParameter("ocean_wind")).Normalized();
@@ -48,13 +54,13 @@ public partial class CrestFrontTest : AsyncSceneTest
         _fronts.Setup(wind, 0.8f, _water, bed);
     }
 
-    private void Advance(float clock)
+    private void Advance(float clock, CrestFronts.ClockChange change = CrestFronts.ClockChange.Continuous)
     {
         _fft.UpdateField(clock, Vector2.Right, FftSea.NominalStormScale);
         _fft.BindTo(_water);
         _water.SetShaderParameter("wave_clock", clock);
         _water.SetShaderParameter("wave_scale", FftSea.NominalStormScale);
-        _fronts.UpdateFronts(_camera, clock, Vector2.Right, FftSea.NominalStormScale, _fft, _water);
+        _fronts.UpdateFronts(_camera, clock, Vector2.Right, FftSea.NominalStormScale, _fft, _water, change);
     }
 
     private void ReadFronts(bool readField)
@@ -86,14 +92,115 @@ public partial class CrestFrontTest : AsyncSceneTest
         _peakCoverage = Mathf.Max(_peakCoverage, image.GetPixelv(pixel).R);
     }
 
-    private void CheckReset()
+    private Vector4 Domain => (Vector4)_water.GetShaderParameter("crest_front_domain");
+
+    private void RequireLive(ref float clock)
     {
-        _fronts.UpdateFronts(_camera, FrameCount * FrameS, Vector2.Down, 0.009f, _fft, _water);
-        if (_fronts.Multimesh.VisibleInstanceCount != 0 || ((Vector4)_water.GetShaderParameter("crest_front_domain")).W != 0.0f)
-            throw new InvalidOperationException("Calm must retire every lip and front source.");
-        _camera.Position += Vector3.Right * 180;
-        Advance(FrameCount * FrameS + FrameS);
-        if (_fronts.Multimesh.VisibleInstanceCount != 0)
-            throw new InvalidOperationException("A new observer survey must start with unbroken water.");
+        for (int i = 0; i < FrameCount && (_fronts.Multimesh.VisibleInstanceCount == 0 || Domain.W < 0.99f); i++)
+            Advance(clock += FrameS);
+        if (_fronts.Multimesh.VisibleInstanceCount == 0 || Domain.W < 0.99f)
+            throw new InvalidOperationException("The reset case must start with a mature visible front.");
+    }
+
+    private void ExpectReason(Reason reason)
+    {
+        if (_fronts.LastResetReason != reason)
+            throw new InvalidOperationException($"Expected {reason}, observed {_fronts.LastResetReason}.");
+    }
+
+    private void ExpectEmpty(Reason reason)
+    {
+        ExpectReason(reason);
+        if (_fronts.Multimesh.VisibleInstanceCount != 0 || Domain.W != 0 || !Domain.IsFinite())
+            throw new InvalidOperationException($"{reason} retained visible crests or mask coverage.");
+        GD.Print($"CREST_TRANSITION {reason} visible=0");
+    }
+
+    private async Task CheckTimeAndVisibility()
+    {
+        float clock = FrameCount * FrameS;
+        RequireLive(ref clock);
+        await CheckFrozen(clock);
+        CheckFast(ref clock);
+        RequireLive(ref clock);
+        Advance(clock += SeekS, CrestFronts.ClockChange.Seek);
+        ExpectEmpty(Reason.Seek);
+        RequireLive(ref clock);
+        Advance(clock -= SeekS);
+        ExpectEmpty(Reason.Rewind);
+        RequireLive(ref clock);
+        var oldEye = _camera.Position;
+        _camera.Position += Vector3.Left * CameraCutM;
+        Advance(clock);
+        ExpectEmpty(Reason.ObserverMoved);
+        _camera.Position = oldEye;
+        Advance(clock);
+        ExpectEmpty(Reason.ObserverMoved);
+        await CheckSuspension(clock);
+    }
+
+    private async Task CheckSuspension(float clock)
+    {
+        RequireLive(ref clock);
+        _fronts.UpdateFronts(_camera, clock, Vector2.Down, 0.009f, _fft, _water);
+        ExpectEmpty(Reason.Calm);
+        byte[] mask = await ReadMask();
+        if (Array.Exists(mask, value => value != 0))
+            throw new InvalidOperationException("A calm reset left nonzero R8 texels.");
+        Advance(clock += FrameS);
+        ExpectEmpty(Reason.Resumed);
+        RequireLive(ref clock);
+        _fronts.UpdateFronts(null, clock, Vector2.Right, FftSea.NominalStormScale, _fft, _water);
+        ExpectEmpty(Reason.NoObserver);
+        Advance(clock);
+        ExpectEmpty(Reason.Resumed);
+        RequireLive(ref clock);
+        _camera.Position += Vector3.Up * CameraCutM;
+        Advance(clock);
+        ExpectEmpty(Reason.Aerial);
+    }
+
+    private async Task<byte[]> ReadMask()
+    {
+        await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+        using var image = ((Texture2D)_water.GetShaderParameter("crest_front_field")).GetImage();
+        return image.GetData();
+    }
+
+    private async Task CheckFrozen(float clock)
+    {
+        var mesh = _fronts.Multimesh;
+        var before = new (Transform3D, Color)[mesh.VisibleInstanceCount];
+        for (int i = 0; i < before.Length; i++) before[i] = (mesh.GetInstanceTransform(i), mesh.GetInstanceCustomData(i));
+        var domain = Domain;
+        byte[] mask = await ReadMask();
+        Advance(clock);
+        ExpectReason(Reason.None);
+        byte[] frozen = await ReadMask();
+        if (domain != Domain || mesh.VisibleInstanceCount != before.Length || !mask.AsSpan().SequenceEqual(frozen))
+            throw new InvalidOperationException("Paused crest field changed.");
+        for (int i = 0; i < before.Length; i++)
+            if (before[i] != (mesh.GetInstanceTransform(i), mesh.GetInstanceCustomData(i)))
+                throw new InvalidOperationException("Paused crest geometry changed.");
+        GD.Print("CREST_TRANSITION paused field, identity and geometry exact");
+    }
+
+    private void CheckFast(ref float clock)
+    {
+        foreach (float step in new[] { FrameS, StormRate / SlowRenderFps, StormRate / SlowRenderFps, SeekS, FrameS })
+        {
+            Advance(clock += step);
+            ExpectReason(Reason.None);
+            var mesh = _fronts.Multimesh;
+            if (Domain.W < 0.99f || !Domain.IsFinite() || mesh.VisibleInstanceCount > CrestFrontTracker.Capacity)
+                throw new InvalidOperationException("Long continuous steps lost coverage or exceeded the event budget.");
+            for (int i = 0; i < mesh.VisibleInstanceCount; i++)
+            {
+                var frame = mesh.GetInstanceTransform(i);
+                if (!frame.IsFinite() || frame.Basis.X.Length() > CrestSegment.MaximumRollingHalfLengthM + Mathf.Epsilon)
+                    throw new InvalidOperationException("Unbounded crest on a continuous step.");
+            }
+        }
+        GD.Print("CREST_TRANSITION continuous 1x/20x, including a 15-wave-second hitch");
     }
 }

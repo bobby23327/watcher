@@ -1,0 +1,16 @@
+[gd_resource type="Resource" format=3]
+
+[ext_resource type="Script" path="res://world/island/authoring/IslandRouteCatalog.cs" id="catalog"]
+[ext_resource type="Script" path="res://world/island/authoring/RouteProfile.cs" id="profile"]
+[ext_resource type="Resource" path="res://world/island/routes/service_gates.tres" id="gates"]
+[ext_resource type="Resource" path="res://world/island/routes/north.tres" id="north"]
+[ext_resource type="Resource" path="res://world/island/routes/west.tres" id="west"]
+[ext_resource type="Resource" path="res://world/island/routes/east.tres" id="east"]
+[ext_resource type="Resource" path="res://world/island/routes/south.tres" id="south"]
+[ext_resource type="Resource" path="res://world/island/routes/dock.tres" id="dock"]
+
+[resource]
+script = ExtResource("catalog")
+Routes = Array[ExtResource("profile")]([ExtResource("north"), ExtResource("west"), ExtResource("east"), ExtResource("south"), ExtResource("dock")])
+Gates = ExtResource("gates")
+StationPads = Array[AABB]([AABB(-4.8,22,-5.1,9.6,0,10.2), AABB(-10.45,18,-18.4,16.5,0,7.4), AABB(-25.4,15,0.4,1.8,0,3.2), AABB(19.4,19,-5.75,7.2,0,7.5), AABB(3.4,13,9.75,9.2,0,6.5), AABB(0.5,2,20.05,3,0,2.1)])

@@ -1,11 +1,16 @@
-[gd_resource type="Resource" load_steps=2 format=3]
+[gd_resource type="Resource" format=3]
 
 [ext_resource type="Script" path="res://world/island/authoring/RouteProfile.cs" id="1"]
+
+[ext_resource type="Resource" path="res://world/island/routes/service_gates.tres" id="gates"]
 
 [resource]
 script = ExtResource("1")
 Station = &"north"
-Waypoints = PackedVector3Array(0.6, 22, 6.25, -1.5, 22, 6.04, -4.8, 21.45, 5.07, -6.3, 21.45, 4.6, -6.92, 21.45, 2.90, -8.4, 20.65, -1, -8.6, 19.75, -6.5, -7.1, 18, -12.1)
+Gates = ExtResource("gates")
+Terminus = 1
+JunctionStops = Dictionary[int, StringName]({3: &"west_fork"})
+Waypoints = PackedVector3Array(0.6, 22, 6.25, -1.5, 22, 6.04, -4.8, 21.45, 5.07, -6.92, 21.45, 2.90, -8.4, 20.65, -1, -8.6, 19.75, -6.5, -7.1, 18, -12.1)
 RailingSide = 1
 CableCount = 3
 MasonrySeed = 54689

@@ -1,5 +1,6 @@
 using Godot;
 using System.Collections.Generic;
+using Watcher.Domain.Routes;
 
 public partial class Linework : RefCounted
 {
@@ -18,32 +19,35 @@ public partial class Linework : RefCounted
     public MeshBuilder Guard { get; } = new();
     private readonly record struct Support(Vector3 Foot, Vector3 Clip, Vector3 Lateral);
 
-    public void Build(Vector3[] route, float side, int circuits)
+    public void Build(Vector3[] route, float side, int circuits, RailingClearance gates)
     {
         Vector3? priorClip = null;
         var priorSide = Vector3.Zero;
         int index = 0;
         foreach (var mount in LocateSupports(route, side))
         {
-            bool gate = ServiceGates.IsOpen(mount.Foot, mount.Clip);
+            bool gate = gates.IsOpen(ServiceGates.PointAt(mount.Foot), ServiceGates.PointAt(mount.Clip));
             if (!gate)
                 Bollard(mount.Foot, mount.Lateral);
             Vector3? clip = gate ? null : CableMount(mount.Clip, mount.Lateral, index);
-            if (priorClip is Vector3 a && clip is Vector3 b && !ServiceGates.IsOpen(a,b))
+            if (priorClip is Vector3 a && clip is Vector3 b && !gates.IsOpen(ServiceGates.PointAt(a), ServiceGates.PointAt(b)))
                 CableSpan(a, b, priorSide, mount.Lateral, circuits);
             (priorClip, priorSide) = (clip, mount.Lateral);
             index++;
         }
     }
 
-    internal static IEnumerable<(Vector3 Start, Vector3 End)> ChainSpans(RouteProfile route)
+    internal static IEnumerable<(Vector3 Start, Vector3 End)> ChainSpans(RouteProfile route) => ChainSpans(route.Compile());
+
+    internal static IEnumerable<(Vector3 Start, Vector3 End)> ChainSpans(RoutePlan plan)
     {
+        var gates = plan.Clearance;
         Vector3? previous = null;
-        foreach (var mount in LocateSupports(route.Waypoints, route.RailingSide))
+        foreach (var mount in LocateSupports(RouteProfile.LocalLine(plan.WalkingLine), plan.RailingSide))
         {
-            Vector3? eye = ServiceGates.IsOpen(mount.Foot, mount.Clip) ? null :
+            Vector3? eye = gates.IsOpen(ServiceGates.PointAt(mount.Foot), ServiceGates.PointAt(mount.Clip)) ? null :
                 BollardCap(mount.Foot, mount.Lateral) - Vector3.Up * 0.102f;
-            if (previous is Vector3 a && eye is Vector3 b && !ServiceGates.IsOpen(a, b))
+            if (previous is Vector3 a && eye is Vector3 b && !gates.IsOpen(ServiceGates.PointAt(a), ServiceGates.PointAt(b)))
                 yield return (a, b);
             previous = eye;
         }

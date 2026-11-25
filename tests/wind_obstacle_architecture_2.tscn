@@ -1,0 +1,601 @@
+[gd_scene format=3]
+
+[ext_resource type="ArrayMesh" path="res://tests/wind_obstacle_architecture_2/gateway_arch.obj" id="1_arch"]
+[ext_resource type="ArrayMesh" path="res://tests/wind_obstacle_architecture_2/exedra_wall.obj" id="2_curve"]
+
+[sub_resource type="StandardMaterial3D" id="Stone"]
+albedo_color = Color(0.86, 0.87, 0.88, 1)
+roughness = 0.91
+
+[sub_resource type="StandardMaterial3D" id="Inset"]
+albedo_color = Color(0.66, 0.68, 0.71, 1)
+roughness = 0.91
+
+[sub_resource type="StandardMaterial3D" id="Cap"]
+albedo_color = Color(0.93, 0.92, 0.9, 1)
+roughness = 0.91
+
+[sub_resource type="BoxMesh" id="Plinth"]
+material = SubResource("Inset")
+size = Vector3(53, 2.8, 43)
+
+[sub_resource type="BoxMesh" id="Foundation"]
+material = SubResource("Stone")
+size = Vector3(48, 18, 38)
+
+[sub_resource type="BoxMesh" id="TerraceBand"]
+material = SubResource("Cap")
+size = Vector3(49, 1.8, 39)
+
+[sub_resource type="BoxMesh" id="UpperKeep"]
+material = SubResource("Stone")
+size = Vector3(36, 15, 28)
+
+[sub_resource type="BoxMesh" id="UpperBand"]
+material = SubResource("Cap")
+size = Vector3(38, 2.4, 30)
+
+[sub_resource type="BoxMesh" id="WallRib"]
+material = SubResource("Inset")
+size = Vector3(1.7, 13.5, 2.4)
+
+[sub_resource type="PrismMesh" id="Buttress"]
+material = SubResource("Stone")
+left_to_right = 1
+size = Vector3(5, 14, 3)
+
+[sub_resource type="CylinderMesh" id="Drum"]
+material = SubResource("Stone")
+top_radius = 12.8
+bottom_radius = 14
+height = 17
+radial_segments = 8
+rings = 0
+
+[sub_resource type="CylinderMesh" id="CrownDeck"]
+material = SubResource("Cap")
+top_radius = 13.4
+bottom_radius = 13.4
+height = 2.8
+radial_segments = 8
+rings = 0
+
+[sub_resource type="CylinderMesh" id="Cupola"]
+material = SubResource("Inset")
+top_radius = 5.3
+bottom_radius = 7.8
+height = 6.5
+radial_segments = 12
+rings = 0
+
+[sub_resource type="CylinderMesh" id="Apex"]
+material = SubResource("Cap")
+top_radius = 4.5
+bottom_radius = 5.6
+height = 1.2
+radial_segments = 12
+rings = 0
+
+[sub_resource type="BoxMesh" id="RoofTooth"]
+material = SubResource("Cap")
+size = Vector3(3, 2.5, 1.7)
+
+[sub_resource type="BoxMesh" id="Annex"]
+material = SubResource("Inset")
+size = Vector3(18, 15, 25)
+
+[sub_resource type="BoxMesh" id="AnnexCornice"]
+material = SubResource("Cap")
+size = Vector3(18.8, 1.4, 25.8)
+
+[sub_resource type="PrismMesh" id="GabledRoof"]
+material = SubResource("Stone")
+left_to_right = 0.5
+size = Vector3(18, 7, 25)
+
+[sub_resource type="CylinderMesh" id="GateFoot"]
+material = SubResource("Inset")
+top_radius = 9.4
+bottom_radius = 10.8
+height = 5
+radial_segments = 10
+rings = 0
+
+[sub_resource type="CylinderMesh" id="GateTurret"]
+material = SubResource("Stone")
+top_radius = 8.2
+bottom_radius = 9.4
+height = 30
+radial_segments = 10
+rings = 0
+
+[sub_resource type="CylinderMesh" id="GateCoping"]
+material = SubResource("Cap")
+top_radius = 9.45
+bottom_radius = 9.45
+height = 2.6
+radial_segments = 10
+rings = 0
+
+[sub_resource type="CylinderMesh" id="TurretLid"]
+material = SubResource("Stone")
+top_radius = 7.1
+bottom_radius = 8.5
+height = 3.2
+radial_segments = 10
+rings = 0
+
+[sub_resource type="CylinderMesh" id="CourtTurret"]
+material = SubResource("Stone")
+top_radius = 6.9
+bottom_radius = 8.5
+height = 29
+radial_segments = 8
+rings = 0
+
+[sub_resource type="CylinderMesh" id="CourtCoping"]
+material = SubResource("Cap")
+top_radius = 7.7
+bottom_radius = 7.7
+height = 2.4
+radial_segments = 8
+rings = 0
+
+[sub_resource type="BoxMesh" id="GateJamb"]
+material = SubResource("Stone")
+size = Vector3(9, 12, 4.5)
+
+[sub_resource type="BoxMesh" id="Impost"]
+material = SubResource("Cap")
+size = Vector3(9.7, 1.4, 5.4)
+
+[sub_resource type="BoxMesh" id="CourtWest"]
+material = SubResource("Stone")
+size = Vector3(2.5, 12, 32)
+
+[sub_resource type="BoxMesh" id="CourtEast"]
+material = SubResource("Stone")
+size = Vector3(3, 13.5, 33)
+
+[sub_resource type="BoxMesh" id="CourtEnd"]
+material = SubResource("Inset")
+size = Vector3(36, 14, 3.5)
+
+[sub_resource type="BoxMesh" id="CourtCap"]
+material = SubResource("Cap")
+size = Vector3(3.6, 1.4, 31)
+
+[sub_resource type="BoxMesh" id="CourtReturn"]
+material = SubResource("Stone")
+size = Vector3(8, 9, 3)
+
+[sub_resource type="BoxMesh" id="BridgeDeck"]
+material = SubResource("Inset")
+size = Vector3(5.4, 3, 24)
+
+[sub_resource type="BoxMesh" id="BridgeParapet"]
+material = SubResource("Cap")
+size = Vector3(0.7, 2, 24)
+
+[sub_resource type="BoxMesh" id="Pier"]
+material = SubResource("Stone")
+size = Vector3(3.4, 16, 3.6)
+
+[sub_resource type="BoxMesh" id="BridgeCapital"]
+material = SubResource("Cap")
+size = Vector3(4.4, 1.6, 4.5)
+
+[sub_resource type="BoxMesh" id="Landing"]
+material = SubResource("Stone")
+size = Vector3(7.3, 7, 5.8)
+
+[sub_resource type="PrismMesh" id="RampSlope"]
+material = SubResource("Stone")
+left_to_right = 0
+size = Vector3(6.5, 7, 10)
+
+[sub_resource type="BoxMesh" id="ArcEnd"]
+material = SubResource("Cap")
+size = Vector3(4, 11.5, 4)
+
+[sub_resource type="BoxMesh" id="ThinBlade"]
+material = SubResource("Stone")
+size = Vector3(0.5, 12, 15)
+
+[sub_resource type="BoxMesh" id="DiagonalBlade"]
+material = SubResource("Inset")
+size = Vector3(0.8, 8.5, 14)
+
+[sub_resource type="BoxMesh" id="LowBlade"]
+material = SubResource("Cap")
+size = Vector3(1.5, 5.5, 10)
+
+[sub_resource type="CylinderMesh" id="MarkerColumn"]
+material = SubResource("Stone")
+top_radius = 1.4
+bottom_radius = 1.8
+height = 8.7
+radial_segments = 6
+rings = 0
+
+[sub_resource type="CylinderMesh" id="MarkerBase"]
+material = SubResource("Inset")
+top_radius = 2.1
+bottom_radius = 2.1
+height = 1.7
+radial_segments = 6
+rings = 0
+
+[node name="WindObstacleArchitecture2" type="Node3D"]
+
+[node name="TerracedKeep" type="Node3D" parent="."]
+
+[node name="Plinth" type="MeshInstance3D" parent="TerracedKeep"]
+position = Vector3(12, 1.4, -20)
+mesh = SubResource("Plinth")
+
+[node name="LowerKeep" type="MeshInstance3D" parent="TerracedKeep"]
+position = Vector3(12, 9, -20)
+mesh = SubResource("Foundation")
+
+[node name="TerraceLip" type="MeshInstance3D" parent="TerracedKeep"]
+position = Vector3(12, 17.9, -20)
+mesh = SubResource("TerraceBand")
+
+[node name="UpperKeep" type="MeshInstance3D" parent="TerracedKeep"]
+position = Vector3(12, 25.5, -20)
+mesh = SubResource("UpperKeep")
+
+[node name="UpperCoping" type="MeshInstance3D" parent="TerracedKeep"]
+position = Vector3(12, 32.9, -20)
+mesh = SubResource("UpperBand")
+
+[node name="FacetedDrum" type="MeshInstance3D" parent="TerracedKeep"]
+position = Vector3(12, 40.5, -20)
+rotation_degrees = Vector3(0, 22.5, 0)
+mesh = SubResource("Drum")
+
+[node name="CrownDeck" type="MeshInstance3D" parent="TerracedKeep"]
+position = Vector3(12, 50.1, -20)
+rotation_degrees = Vector3(0, 22.5, 0)
+mesh = SubResource("CrownDeck")
+
+[node name="LanternCupola" type="MeshInstance3D" parent="TerracedKeep"]
+position = Vector3(12, 54.6, -20)
+rotation_degrees = Vector3(0, 15, 0)
+mesh = SubResource("Cupola")
+
+[node name="LanternCap" type="MeshInstance3D" parent="TerracedKeep"]
+position = Vector3(12, 57.4, -20)
+rotation_degrees = Vector3(0, 15, 0)
+mesh = SubResource("Apex")
+
+[node name="SouthRib1" type="MeshInstance3D" parent="TerracedKeep"]
+position = Vector3(-4, 8, -0.5)
+mesh = SubResource("WallRib")
+
+[node name="SouthButtress1" type="MeshInstance3D" parent="TerracedKeep"]
+position = Vector3(-4, 7, 1.35)
+rotation_degrees = Vector3(0, 90, 0)
+mesh = SubResource("Buttress")
+
+[node name="SouthRib2" type="MeshInstance3D" parent="TerracedKeep"]
+position = Vector3(4, 8, -0.5)
+mesh = SubResource("WallRib")
+
+[node name="SouthButtress2" type="MeshInstance3D" parent="TerracedKeep"]
+position = Vector3(4, 7, 1.35)
+rotation_degrees = Vector3(0, 90, 0)
+mesh = SubResource("Buttress")
+
+[node name="SouthRib3" type="MeshInstance3D" parent="TerracedKeep"]
+position = Vector3(12, 8, -0.5)
+mesh = SubResource("WallRib")
+
+[node name="SouthButtress3" type="MeshInstance3D" parent="TerracedKeep"]
+position = Vector3(12, 7, 1.35)
+rotation_degrees = Vector3(0, 90, 0)
+mesh = SubResource("Buttress")
+
+[node name="SouthRib4" type="MeshInstance3D" parent="TerracedKeep"]
+position = Vector3(20, 8, -0.5)
+mesh = SubResource("WallRib")
+
+[node name="SouthButtress4" type="MeshInstance3D" parent="TerracedKeep"]
+position = Vector3(20, 7, 1.35)
+rotation_degrees = Vector3(0, 90, 0)
+mesh = SubResource("Buttress")
+
+[node name="SouthRib5" type="MeshInstance3D" parent="TerracedKeep"]
+position = Vector3(28, 8, -0.5)
+mesh = SubResource("WallRib")
+
+[node name="SouthButtress5" type="MeshInstance3D" parent="TerracedKeep"]
+position = Vector3(28, 7, 1.35)
+rotation_degrees = Vector3(0, 90, 0)
+mesh = SubResource("Buttress")
+
+[node name="WestButtress1" type="MeshInstance3D" parent="TerracedKeep"]
+position = Vector3(-13.65, 7, -34)
+mesh = SubResource("Buttress")
+
+[node name="WestButtress2" type="MeshInstance3D" parent="TerracedKeep"]
+position = Vector3(-13.65, 7, -27)
+mesh = SubResource("Buttress")
+
+[node name="WestButtress3" type="MeshInstance3D" parent="TerracedKeep"]
+position = Vector3(-13.65, 7, -12)
+mesh = SubResource("Buttress")
+
+[node name="WestButtress4" type="MeshInstance3D" parent="TerracedKeep"]
+position = Vector3(-13.65, 7, -5)
+mesh = SubResource("Buttress")
+
+[node name="Parapet1" type="MeshInstance3D" parent="TerracedKeep"]
+position = Vector3(-4, 34.65, -5.9)
+mesh = SubResource("RoofTooth")
+
+[node name="Parapet2" type="MeshInstance3D" parent="TerracedKeep"]
+position = Vector3(4, 34.65, -5.9)
+mesh = SubResource("RoofTooth")
+
+[node name="Parapet3" type="MeshInstance3D" parent="TerracedKeep"]
+position = Vector3(12, 34.65, -5.9)
+mesh = SubResource("RoofTooth")
+
+[node name="Parapet4" type="MeshInstance3D" parent="TerracedKeep"]
+position = Vector3(20, 34.65, -5.9)
+mesh = SubResource("RoofTooth")
+
+[node name="Parapet5" type="MeshInstance3D" parent="TerracedKeep"]
+position = Vector3(28, 34.65, -5.9)
+mesh = SubResource("RoofTooth")
+
+[node name="EastAnnex" type="MeshInstance3D" parent="TerracedKeep"]
+position = Vector3(39, 7.5, -20)
+mesh = SubResource("Annex")
+
+[node name="AnnexLip" type="MeshInstance3D" parent="TerracedKeep"]
+position = Vector3(39, 15, -20)
+mesh = SubResource("AnnexCornice")
+
+[node name="Gable" type="MeshInstance3D" parent="TerracedKeep"]
+position = Vector3(39, 18.5, -20)
+mesh = SubResource("GabledRoof")
+
+[node name="WestGate" type="Node3D" parent="."]
+
+[node name="NorthTowerBase" type="MeshInstance3D" parent="WestGate"]
+position = Vector3(-34, 2.5, -7)
+rotation_degrees = Vector3(0, 18, 0)
+mesh = SubResource("GateFoot")
+
+[node name="NorthTower" type="MeshInstance3D" parent="WestGate"]
+position = Vector3(-34, 19, -7)
+rotation_degrees = Vector3(0, 18, 0)
+mesh = SubResource("GateTurret")
+
+[node name="NorthCoping" type="MeshInstance3D" parent="WestGate"]
+position = Vector3(-34, 34.1, -7)
+rotation_degrees = Vector3(0, 18, 0)
+mesh = SubResource("GateCoping")
+
+[node name="NorthSlopedLid" type="MeshInstance3D" parent="WestGate"]
+position = Vector3(-34, 36.7, -7)
+rotation_degrees = Vector3(0, 18, 0)
+mesh = SubResource("TurretLid")
+
+[node name="SouthTowerBase" type="MeshInstance3D" parent="WestGate"]
+position = Vector3(-34, 2.5, 37)
+rotation_degrees = Vector3(0, 18, 0)
+mesh = SubResource("GateFoot")
+
+[node name="SouthTower" type="MeshInstance3D" parent="WestGate"]
+position = Vector3(-34, 19, 37)
+rotation_degrees = Vector3(0, 18, 0)
+mesh = SubResource("GateTurret")
+
+[node name="SouthCoping" type="MeshInstance3D" parent="WestGate"]
+position = Vector3(-34, 34.1, 37)
+rotation_degrees = Vector3(0, 18, 0)
+mesh = SubResource("GateCoping")
+
+[node name="SouthSlopedLid" type="MeshInstance3D" parent="WestGate"]
+position = Vector3(-34, 36.7, 37)
+rotation_degrees = Vector3(0, 18, 0)
+mesh = SubResource("TurretLid")
+
+[node name="NorthJamb" type="MeshInstance3D" parent="WestGate"]
+position = Vector3(-34, 6, 2.75)
+mesh = SubResource("GateJamb")
+
+[node name="SouthJamb" type="MeshInstance3D" parent="WestGate"]
+position = Vector3(-34, 6, 27.25)
+mesh = SubResource("GateJamb")
+
+[node name="NorthImpost" type="MeshInstance3D" parent="WestGate"]
+position = Vector3(-34, 11.6, 2.55)
+mesh = SubResource("Impost")
+
+[node name="SouthImpost" type="MeshInstance3D" parent="WestGate"]
+position = Vector3(-34, 11.6, 27.45)
+mesh = SubResource("Impost")
+
+[node name="OpenGatewayArch" type="MeshInstance3D" parent="WestGate"]
+position = Vector3(-34, 12, 15)
+mesh = ExtResource("1_arch")
+material_override = SubResource("Stone")
+
+[node name="SouthCourt" type="Node3D" parent="."]
+
+[node name="WestWall" type="MeshInstance3D" parent="SouthCourt"]
+position = Vector3(17, 6, 29)
+mesh = SubResource("CourtWest")
+
+[node name="EastWall" type="MeshInstance3D" parent="SouthCourt"]
+position = Vector3(51, 6.75, 29.5)
+mesh = SubResource("CourtEast")
+
+[node name="NorthWall" type="MeshInstance3D" parent="SouthCourt"]
+position = Vector3(34, 7, 12.25)
+mesh = SubResource("CourtEnd")
+
+[node name="WestCap" type="MeshInstance3D" parent="SouthCourt"]
+position = Vector3(17, 12.25, 29)
+mesh = SubResource("CourtCap")
+
+[node name="EastCap" type="MeshInstance3D" parent="SouthCourt"]
+position = Vector3(51, 13.75, 29.5)
+mesh = SubResource("CourtCap")
+
+[node name="SouthwestReturn" type="MeshInstance3D" parent="SouthCourt"]
+position = Vector3(19.5, 4.5, 44)
+mesh = SubResource("CourtReturn")
+
+[node name="SoutheastReturn" type="MeshInstance3D" parent="SouthCourt"]
+position = Vector3(48.5, 4.5, 44)
+mesh = SubResource("CourtReturn")
+
+[node name="SoutheastTower" type="MeshInstance3D" parent="SouthCourt"]
+position = Vector3(52, 14.5, 5)
+rotation_degrees = Vector3(0, 27, 0)
+mesh = SubResource("CourtTurret")
+
+[node name="SoutheastCoping" type="MeshInstance3D" parent="SouthCourt"]
+position = Vector3(52, 29.2, 5)
+rotation_degrees = Vector3(0, 27, 0)
+mesh = SubResource("CourtCoping")
+
+[node name="EastGalleryPier" type="MeshInstance3D" parent="SouthCourt"]
+position = Vector3(43, 4.35, 25)
+rotation_degrees = Vector3(0, 30, 0)
+mesh = SubResource("MarkerColumn")
+material_override = SubResource("Inset")
+
+[node name="WestGalleryPier" type="MeshInstance3D" parent="SouthCourt"]
+position = Vector3(25, 4.35, 25)
+rotation_degrees = Vector3(0, 30, 0)
+mesh = SubResource("MarkerColumn")
+material_override = SubResource("Inset")
+
+[node name="EastPierPlinth" type="MeshInstance3D" parent="SouthCourt"]
+position = Vector3(43, 0.85, 25)
+rotation_degrees = Vector3(0, 30, 0)
+mesh = SubResource("MarkerBase")
+
+[node name="WestPierPlinth" type="MeshInstance3D" parent="SouthCourt"]
+position = Vector3(25, 0.85, 25)
+rotation_degrees = Vector3(0, 30, 0)
+mesh = SubResource("MarkerBase")
+
+[node name="SkyGallery" type="Node3D" parent="."]
+
+[node name="OpenSpan" type="MeshInstance3D" parent="SkyGallery"]
+position = Vector3(9.5, 17.35, 11.5)
+mesh = SubResource("BridgeDeck")
+
+[node name="WestParapet" type="MeshInstance3D" parent="SkyGallery"]
+position = Vector3(7.2, 19.55, 11.5)
+mesh = SubResource("BridgeParapet")
+
+[node name="EastParapet" type="MeshInstance3D" parent="SkyGallery"]
+position = Vector3(11.8, 19.55, 11.5)
+mesh = SubResource("BridgeParapet")
+
+[node name="Support1" type="MeshInstance3D" parent="SkyGallery"]
+position = Vector3(9.5, 8, 3)
+mesh = SubResource("Pier")
+
+[node name="Capital1" type="MeshInstance3D" parent="SkyGallery"]
+position = Vector3(9.5, 15.8, 3)
+mesh = SubResource("BridgeCapital")
+
+[node name="Support2" type="MeshInstance3D" parent="SkyGallery"]
+position = Vector3(9.5, 8, 21.5)
+mesh = SubResource("Pier")
+
+[node name="Capital2" type="MeshInstance3D" parent="SkyGallery"]
+position = Vector3(9.5, 15.8, 21.5)
+mesh = SubResource("BridgeCapital")
+
+[node name="SouthLanding" type="MeshInstance3D" parent="SkyGallery"]
+position = Vector3(9.5, 3.5, 35.5)
+mesh = SubResource("Landing")
+
+[node name="Ramp" type="MeshInstance3D" parent="SkyGallery"]
+position = Vector3(9.5, 3.5, 41.5)
+rotation_degrees = Vector3(0, 90, 0)
+mesh = SubResource("RampSlope")
+
+[node name="CurvedForecourt" type="Node3D" parent="."]
+
+[node name="Exedra" type="MeshInstance3D" parent="CurvedForecourt"]
+position = Vector3(-37, 0, 45)
+mesh = ExtResource("2_curve")
+material_override = SubResource("Inset")
+
+[node name="SouthTerminal" type="MeshInstance3D" parent="CurvedForecourt"]
+position = Vector3(-41, 5.75, 65.25)
+rotation_degrees = Vector3(0, -10, 0)
+mesh = SubResource("ArcEnd")
+
+[node name="NorthTerminal" type="MeshInstance3D" parent="CurvedForecourt"]
+position = Vector3(-47, 5.75, 27.1)
+rotation_degrees = Vector3(0, 30, 0)
+mesh = SubResource("ArcEnd")
+
+[node name="MarkerFoot1" type="MeshInstance3D" parent="CurvedForecourt"]
+position = Vector3(-20, 0.85, 44)
+rotation_degrees = Vector3(0, 30, 0)
+mesh = SubResource("MarkerBase")
+
+[node name="MarkerColumn1" type="MeshInstance3D" parent="CurvedForecourt"]
+position = Vector3(-20, 4.35, 44)
+rotation_degrees = Vector3(0, 30, 0)
+mesh = SubResource("MarkerColumn")
+
+[node name="MarkerFoot2" type="MeshInstance3D" parent="CurvedForecourt"]
+position = Vector3(-17, 0.85, 50)
+rotation_degrees = Vector3(0, 30, 0)
+mesh = SubResource("MarkerBase")
+
+[node name="MarkerColumn2" type="MeshInstance3D" parent="CurvedForecourt"]
+position = Vector3(-17, 4.35, 50)
+rotation_degrees = Vector3(0, 30, 0)
+mesh = SubResource("MarkerColumn")
+
+[node name="MarkerFoot3" type="MeshInstance3D" parent="CurvedForecourt"]
+position = Vector3(-14, 0.85, 56)
+rotation_degrees = Vector3(0, 30, 0)
+mesh = SubResource("MarkerBase")
+
+[node name="MarkerColumn3" type="MeshInstance3D" parent="CurvedForecourt"]
+position = Vector3(-14, 4.35, 56)
+rotation_degrees = Vector3(0, 30, 0)
+mesh = SubResource("MarkerColumn")
+
+[node name="StaggeredBaffles" type="Node3D" parent="."]
+
+[node name="ThinWall" type="MeshInstance3D" parent="StaggeredBaffles"]
+position = Vector3(57.25, 6, 48)
+mesh = SubResource("ThinBlade")
+
+[node name="ObliqueWall" type="MeshInstance3D" parent="StaggeredBaffles"]
+position = Vector3(65, 4.25, 33)
+rotation_degrees = Vector3(0, 32, 0)
+mesh = SubResource("DiagonalBlade")
+
+[node name="EndWall" type="MeshInstance3D" parent="StaggeredBaffles"]
+position = Vector3(67, 2.75, 59)
+rotation_degrees = Vector3(0, -37, 0)
+mesh = SubResource("LowBlade")
+
+[node name="ApproachBlade" type="MeshInstance3D" parent="StaggeredBaffles"]
+position = Vector3(-16, 2.75, 29)
+rotation_degrees = Vector3(0, -36, 0)
+mesh = SubResource("LowBlade")
+
+[node name="CourtSideBlade" type="MeshInstance3D" parent="StaggeredBaffles"]
+position = Vector3(61.5, 4.25, 16)
+rotation_degrees = Vector3(0, -22, 0)
+mesh = SubResource("DiagonalBlade")

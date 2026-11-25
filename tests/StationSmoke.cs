@@ -23,13 +23,16 @@ public partial class StationSmoke : AsyncSceneTest
         await VerifyEnvironmentPlayback(survey);
         await VerifyBuoy(station);
         await VerifyShelter(survey);
+        await VerifyWalkEditor(survey);
         await VerifyDoorway(survey);
         await VerifySpiralStair(survey);
         VerifyMovingStoneReflectionFrame(station);
         VerifyWeatherControls(survey);
         VerifyWeatherPrograms(survey);
+        VerifyDisplayReplacement(survey);
         VerifyFixtureCatalog(station);
         VerifyInputs();
+        await VerifyDivingEditor(survey);
         survey.QueueFree();
         await ToSignal(this, SceneTree.SignalName.ProcessFrame);
         GD.Print(string.Format("Station smoke test finished with {0} failure(s).", _failures));
@@ -160,7 +163,9 @@ public partial class StationSmoke : AsyncSceneTest
         double elapsed = (fast.Hour - start.Hour) * IslandClock.DaySeconds / IslandClock.HoursPerDay;
         Check(Math.Abs(fast.Wave - start.Wave - elapsed) < 0.001 && Math.Abs(fast.Grass - start.Grass - elapsed) < 0.001
             && fast.Cloud >= start.Cloud + elapsed * 0.99 && fast.Air.RainRate > start.Air.RainRate
-            && station.Ocean.Rain.SpeedScale == 20 && !fast.Beam.IsEqualApprox(start.Beam), "Environmental clocks lost sync.");
+            && station.Ocean.Rain.SpeedScale == 20 && !fast.Beam.IsEqualApprox(start.Beam), $"Environmental clocks lost sync: elapsed {elapsed:F4}, waves {fast.Wave - start.Wave:F4}, " +
+            $"grass {fast.Grass - start.Grass:F4}, clouds {fast.Cloud - start.Cloud:F4}, rain {start.Air.RainRate:F2}->{fast.Air.RainRate:F2}, " +
+            $"rain speed {station.Ocean.Rain.SpeedScale}, beam moved {!fast.Beam.IsEqualApprox(start.Beam)}.");
         CheckAmbientAudio(station, false);
         clock.SetRateMultiplier(0);
         await CheckPausedEnvironment(station, fast);
@@ -203,15 +208,15 @@ public partial class StationSmoke : AsyncSceneTest
 
     private async Task VerifyShelter(Survey survey)
     {
-        SurveyCamera rig = survey.GetNode<SurveyCamera>("SurveyCamera");
+        SurveyCamera rig = survey.Rig;
         WatchStation station = survey.GetNode<WatchStation>("WatchStation");
-        foreach (ObservationPoint point in survey.GetNode<Node3D>("Viewpoints").GetChildren())
+        foreach (ObservationPoint point in survey.Tour.Viewpoints.GetChildren())
         {
             rig.Frame(point);
             Check(rig.Camera.GlobalPosition.IsEqualApprox(point.EyePosition()), "Invalid camera mount for " + point.Title);
             Check(station.Shelter.Encloses(point.EyePosition()) == point.Enclosed, "Unexpected shelter at " + point.Title);
         }
-        rig.Frame(survey.GetNode<ObservationPoint>("Viewpoints/LanternApproach"));
+        rig.Frame(survey.Tour.Viewpoints.GetNode<ObservationPoint>("LanternApproach"));
         await ToSignal(this, SceneTree.SignalName.ProcessFrame);
         rig.ToggleWalk();
         for (int step = 0; step < 30; step++)
@@ -224,7 +229,7 @@ public partial class StationSmoke : AsyncSceneTest
     private void VerifyWeatherControls(Survey survey)
     {
         WatchStation station = survey.GetNode<WatchStation>("WatchStation");
-        FieldDisplay hud = survey.GetNode<FieldDisplay>("FieldDisplay");
+        FieldDisplay hud = survey.Display;
         var instruments = station.GetNode<Instruments>("Instruments");
         var quarters = station.GetNode<Quarters>("LighthouseSite/Quarters");
         var coffee = (ShaderMaterial)quarters.CoffeeSurface.MaterialOverride;
@@ -257,6 +262,33 @@ public partial class StationSmoke : AsyncSceneTest
             && menu.Text.Contains("自动"), "Process menu did not hand control back to the scheduler.");
     }
 
+    private void VerifyDisplayReplacement(Survey survey)
+    {
+        var tour = survey.Tour;
+        var old = survey.Display;
+        var clock = survey.Station.Clock;
+        var oldRate = old.GetNode<SpinBox>("%ClockRate");
+        double recorded = oldRate.Value;
+        tour.RemoveChild(old);
+        var next = GD.Load<PackedScene>("res://survey/field_display.tscn").Instantiate<FieldDisplay>();
+        tour.AddChild(next);
+        tour.AttachDisplay(next);
+        var rate = next.GetNode<SpinBox>("%ClockRate");
+        double changed = recorded == 3 ? 4 : 3;
+        clock.SetRateMultiplier(changed);
+        Check(oldRate.Value == recorded && rate.Value == changed, "A detached display still follows the station clock.");
+        old.EmitSignal(FieldDisplay.SignalName.ClockRateRequested, 7.0);
+        Check(clock.RateMultiplier == changed, "A detached display still controls the station clock.");
+        old.Free();
+        var beacon = survey.Station.RequireFixture<LighthouseBeacon>("lighthouse_beacon");
+        bool before = beacon.Powered;
+        next.EmitSignal(FieldDisplay.SignalName.PowerRequested);
+        Check(beacon.Powered != before, "The replacement HUD must issue exactly one power change.");
+        survey.Station.Ocean.SetRainOverride(17);
+        Check(next.GetNode<SpinBox>("%RainRate").Value == 17, "Replacement weather readout is stale.");
+        clock.SetRateMultiplier(recorded);
+    }
+
     private void VerifyFixtureCatalog(WatchStation station)
     {
         const string id = "smoke_fixture";
@@ -272,13 +304,54 @@ public partial class StationSmoke : AsyncSceneTest
         Check(station.IndexFixtures() == Error.InvalidData && station.RequireFixture(id) == fixture,
             "A duplicate must leave the last valid fixture catalog available.");
         duplicate.Free();
+        fixture.Reparent(Root);
+        bool rejected = false;
+        try { station.RequireFixture(id); }
+        catch (InvalidOperationException) { rejected = true; }
+        Check(rejected, "A moved fixture must leave its previous station's lookup scope.");
         fixture.Free();
         Check(station.IndexFixtures() == Error.Ok, "A repaired fixture catalog must be accepted.");
     }
 
+    private async Task VerifyWalkEditor(Survey survey)
+    {
+        var walker = survey.Rig.Walker;
+        var position = walker.GlobalPosition;
+        survey.Display.ToggleConditions();
+        Input.ActionPress("survey_forward");
+        Input.ActionPress("survey_rise");
+        for (int tick = 0; tick < 8; tick++)
+            await ToSignal(this, SceneTree.SignalName.PhysicsFrame);
+        Input.ActionRelease("survey_rise");
+        Input.ActionRelease("survey_forward");
+        survey.Display.CloseEditor();
+        Check(walker.IsOnFloor() && walker.GlobalPosition.DistanceTo(position) < 0.05f,
+            "Editing the survey let a move or jump reach the grounded walker.");
+    }
+
+    private async Task VerifyDivingEditor(Survey survey)
+    {
+        var rig = survey.Rig;
+        rig.SetPhysicsProcess(true);
+        var openWater = new Vector2(0, 100);
+        var eye = new Vector3(openWater.X, survey.Station.SeaHeightAt(openWater) - 3, openWater.Y);
+        rig.Walker.PlaceEye(eye);
+        survey.Display.ToggleConditions();
+        foreach (var action in new[] { "survey_rise", "survey_descend" })
+        {
+            Input.ActionPress(action);
+            for (int tick = 0; tick < 8; tick++)
+                await ToSignal(this, SceneTree.SignalName.PhysicsFrame);
+            Input.ActionRelease(action);
+            Check(rig.Walker.EyePosition().DistanceTo(eye) < 0.05f,
+                $"Editing the survey let {action} reach the submerged walker.");
+        }
+        survey.Display.CloseEditor();
+    }
+
     private async Task VerifyDoorway(Survey survey)
     {
-        SurveyCamera rig = survey.GetNode<SurveyCamera>("SurveyCamera");
+        SurveyCamera rig = survey.Rig;
         TowerShelter shelter = survey.GetNode<TowerShelter>("WatchStation/LighthouseSite/Shelter");
         Input.ActionPress("survey_forward");
         for (int step = 0; step < 90; step++)
@@ -308,7 +381,7 @@ public partial class StationSmoke : AsyncSceneTest
 
     private async Task VerifySpiralStair(Survey survey)
     {
-        SurveyCamera rig = survey.GetNode<SurveyCamera>("SurveyCamera");
+        SurveyCamera rig = survey.Rig;
         Node3D quarters = survey.GetNode<Node3D>("WatchStation/LighthouseSite/Quarters");
         Node3D landing = quarters.GetNode<Node3D>("LanternControls");
         var body = rig.Walker;

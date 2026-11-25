@@ -4,14 +4,14 @@ using System.Threading.Tasks;
 
 public partial class WaveBarrierReflectionTest : AsyncSceneTest
 {
-    private static readonly Vector2 DeepWater = new(CoastalBathymetry.HalfExtentM + 5f, 0f);
+    private static readonly Vector2 DeepWater = new(CoastTestSurvey.Definition.Soundings.GetWidth() * CoastTestSurvey.Definition.Grid.CellMeters / 2 + 5f, 0f);
     private const float StepSeconds = WaveParticlesSolver.StepSeconds;
     private const float AmplitudeTolerance = 0.0001f;
 
     protected override Task RunTest()
     {
         CheckNearestContact();
-        CheckReflection(new CoastalBathymetry());
+        CheckReflection(CoastTestSurvey.Load());
         GD.Print("Waterline intersections, open gaps and packet energy loss passed.");
         Quit();
         return Task.CompletedTask;

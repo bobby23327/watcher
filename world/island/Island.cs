@@ -32,7 +32,8 @@ public partial class Island : Node3D, IWindReceiver
             var material = (ShaderMaterial)mesh.MaterialOverride;
             if (!_stoneMaterials.Add(material)) continue;
             material.SetShaderParameter("stone_terrain", survey.Texture);
-            material.SetShaderParameter("stone_cell_m", CoastalBathymetry.CellM);
+            material.SetShaderParameter("coastal_grid", survey.GridMapping);
+            material.SetShaderParameter("stone_cell_m", survey.CellMeters);
         }
         SetNotifyTransform(true);
         UpdateStoneFrame();

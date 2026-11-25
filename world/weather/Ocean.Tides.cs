@@ -1,0 +1,128 @@
+using Godot;
+using System;
+
+public partial class Ocean
+{
+    private const double TidePeriodHours = 12;
+    private const float NearshoreSwellFraction = 0.22f;
+    private const double MaxPoolFrameSeconds = 0.25;
+    [ExportGroup("Tides and retained water")]
+    [Export] public IslandClock TideClock { get; set; }
+    [Export(PropertyHint.Range, "0,3,0.01,suffix:m")] public float TidalAmplitudeMeters { get; set; } = 0.9f;
+    [Export(PropertyHint.Range, "0,0.1,0.001,suffix:m/s")] public float PoolDrainRate { get; set; } = 0.01f;
+    [Export(PropertyHint.Range, "0,1,0.01")] public float SandDryRate { get; set; } = 1f / 15;
+    [Export] public TidePoolDebugMode TidePoolDebugMode
+    {
+        get => _poolDebug;
+        set
+        {
+            if (!Enum.IsDefined(value)) throw new ArgumentOutOfRangeException(nameof(value));
+            _poolDebug = value;
+            PublishDebugMode();
+        }
+    }
+
+    private TidePoolStateController _pools;
+    private RockWaterlineField _rockWaterlines;
+    private ShaderMaterial _poolSurface;
+    private float? _tideOverride;
+    private TidePoolDebugMode _poolDebug;
+    private double _poolSeconds;
+    private Vector2 _poolWind;
+    public float TideLevel { get; private set; }
+    public float WaveEnvelope { get; private set; }
+
+    public void SetTideLevel(float meters)
+    {
+        if (!float.IsFinite(meters)) throw new ArgumentOutOfRangeException(nameof(meters));
+        _tideOverride = meters;
+        if (_pools != null) UpdateTide(0, seek: true);
+    }
+
+    public void ResumeClockTide()
+    {
+        _tideOverride = null;
+        if (_pools != null) UpdateTide(0, seek: true);
+    }
+
+    private void ReadTide()
+    {
+        if (!float.IsFinite(TidalAmplitudeMeters) || TidalAmplitudeMeters < 0)
+            throw new ArgumentOutOfRangeException(nameof(TidalAmplitudeMeters));
+        double hour = TideClock?.Hour ?? 0;
+        TideLevel = _tideOverride ?? TidalAmplitudeMeters * (float)Math.Sin(Math.Tau * hour / TidePeriodHours);
+        WaveEnvelope = TideLevel + _oceanFft.RmsMeters.X * NearshoreSwellFraction;
+    }
+
+    private void InitializeTide()
+    {
+        _pools = new(Survey, WaveEnvelope, PoolDrainRate, SandDryRate);
+        if (Survey.RockWaterlines != null)
+        {
+            _rockWaterlines = new(Survey.RockWaterlines, Survey.TidalGrid);
+            _rockWaterlines.Bind(_water);
+        }
+        BindTideMaterial(_water);
+    }
+
+    internal void AttachPoolSurface(MeshInstance3D shelf)
+    {
+        _poolSurface = TidePoolSurface.Attach(shelf, this, Survey.TidalBarriers, Survey.TidalGrid.Bounds);
+        BindTideMaterial(_poolSurface);
+    }
+
+    private void BindTideMaterial(ShaderMaterial material)
+    {
+        _pools.BindMaps(material);
+        PublishLevels(material);
+        material.SetShaderParameter("u_TidePoolDebugMode", (int)_poolDebug);
+        material.SetShaderParameter("u_PoolWind", _poolWind);
+        material.SetShaderParameter("u_PoolSeconds", (float)_poolSeconds);
+    }
+
+    private void PublishLevels(ShaderMaterial material)
+    {
+        material.SetShaderParameter("u_TideLevel", TideLevel);
+        material.SetShaderParameter("u_WaveEnvelope", WaveEnvelope);
+    }
+
+    private void PublishDebugMode()
+    {
+        _water?.SetShaderParameter("u_TidePoolDebugMode", (int)_poolDebug);
+        _shelf?.SetShaderParameter("u_TidePoolDebugMode", (int)_poolDebug);
+        _poolSurface?.SetShaderParameter("u_TidePoolDebugMode", (int)_poolDebug);
+    }
+
+    private void UpdateTide(double realSeconds, bool seek = false)
+    {
+        if (seek) _shoreQueryVersion++;
+        float seconds = (float)Math.Min(realSeconds, MaxPoolFrameSeconds) * EnvironmentRate;
+        if (seek) ReadTide();
+        _pools.Advance(seconds, WaveEnvelope, seek);
+        _poolSeconds += seconds;
+        PublishLevels(_water);
+        if (_shelf != null) PublishLevels(_shelf);
+        if (_poolSurface != null)
+        {
+            PublishLevels(_poolSurface);
+            _poolSurface.SetShaderParameter("u_PoolSeconds", (float)_poolSeconds);
+        }
+    }
+
+    private void SetPoolWind(Vector2 velocity)
+    {
+        _poolWind = velocity;
+        _poolSurface?.SetShaderParameter("u_PoolWind", velocity);
+        _shelf?.SetShaderParameter("u_PoolWind", velocity);
+    }
+
+    private float ParcelHeight(Vector2 source, Vector2 position, float fftHeight) =>
+        AttenuatedParcelHeight(position, fftHeight, _pools.Attenuation(source));
+
+    private float AttenuatedParcelHeight(Vector2 position, float fftHeight, float attenuation)
+    {
+        float mean = Mathf.Lerp(WaveEnvelope, MeanLocalHeight(position), attenuation);
+        float level = mean + fftHeight + attenuation * _localWaves.HeightAt(position);
+        return level + (_rockWaterlines?.Climb(position, level, _waveClock, attenuation * (1 - _weatherBlend.Y)) ?? 0);
+    }
+}

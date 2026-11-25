@@ -1,4 +1,5 @@
 using Godot;
+using Watcher.Domain.Routes;
 
 public static class StationSill
 {
@@ -6,10 +7,10 @@ public static class StationSill
     private const float MaximumDrop = 0.24f;
     private const float SeatClearance = 0.015f;
 
-    public static void Seat(Walkway flight, Vector3[] points, BedrockBearing bed)
+    public static void Seat(Walkway flight, SillApproach sill, BedrockBearing bed)
     {
-        var end = points[^1];
-        var forward = (end - points[^2]).Slide(Vector3.Up).Normalized();
+        var end = RouteProfile.LocalPoint(sill.Landing);
+        var forward = (end - RouteProfile.LocalPoint(sill.Previous)).Slide(Vector3.Up).Normalized();
         var across = Vector3.Up.Cross(forward) * SiteLayout.PathHalfWidth;
         var left = end - across;
         var right = end + across;

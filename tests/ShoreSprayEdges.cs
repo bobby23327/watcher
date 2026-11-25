@@ -54,21 +54,21 @@ public partial class ShoreSprayEdges : AsyncSceneTest
         _set.AddChild(sun);
         _surf = GD.Load<PackedScene>("res://world/weather/surf.tscn").Instantiate<Surf>();
         _set.AddChild(_surf);
-        ConfigureFrozenSheet();
+        ConfigureFrozenSheet(_surf);
     }
 
-    private void ConfigureFrozenSheet()
+    internal static void ConfigureFrozenSheet(Surf surf)
     {
-        _surf.BindSea(Vector2.Right);
-        _surf.Rebuild([new(Vector2.Zero, Vector2.Right, CoastalImpactKind.Rock)]);
+        surf.BindSea(Vector2.Right);
+        surf.Rebuild([new(Vector2.Zero, Vector2.Right, CoastalImpactKind.Rock)]);
         var sheet = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, UseCustomData = true,
-            Mesh = _surf.Multimesh.Mesh, InstanceCount = 1, CustomAabb = _surf.CustomAabb };
+            Mesh = surf.Multimesh.Mesh, InstanceCount = 1, CustomAabb = surf.CustomAabb };
         sheet.SetInstanceTransform(0, Transform3D.Identity);
         sheet.SetInstanceCustomData(0, new Color(0, FixtureEnergy, 0, 0.36f));
-        _surf.Multimesh = sheet;
-        var material = (ShaderMaterial)_surf.MaterialOverride;
+        surf.Multimesh = sheet;
+        var material = (ShaderMaterial)surf.MaterialOverride;
         material.SetShaderParameter("fixed_coastal_cells", false);
-        material.SetShaderParameter("coast_from_world", Transform3D.Identity);
+        material.SetShaderParameter("coast_from_world", surf.GlobalTransform.AffineInverse());
         material.SetShaderParameter("impact_clock", FixtureAge);
         material.SetShaderParameter("coastal_sky_fill", new Vector3(0.73f, 0.81f, 0.86f));
     }

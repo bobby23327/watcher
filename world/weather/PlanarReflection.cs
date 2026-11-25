@@ -23,6 +23,8 @@ public partial class PlanarReflection : SubViewport
     public override void _Ready()
     {
         _mirror = GetNode<Camera3D>("MirrorCamera");
+        // The reflected observer already includes this render frame's interpolated eye position.
+        _mirror.PhysicsInterpolationMode = PhysicsInterpolationModeEnum.Off;
         UseHdr2D = true;
         DebugDraw = DebugDrawEnum.InternalBuffer;
         _mirror.Attributes = new CameraAttributesPractical();

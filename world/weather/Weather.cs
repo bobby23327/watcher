@@ -1,5 +1,6 @@
 using Godot;
 using System;
+using Watcher.Domain.Weather;
 using SeaState = WatchStation.SeaState;
 
 [Tool]
@@ -21,7 +22,8 @@ public partial class Weather : Node3D, IEnvironmentPlayback
         get => _mammatusBuildSeconds;
         set => _mammatusBuildSeconds = PositiveSeconds(value, nameof(MammatusBuildSeconds));
     }
-    private float _mammatusBuildSeconds = 75f;
+    internal const float DefaultCloudFormationSeconds = 75f;
+    private float _mammatusBuildSeconds = DefaultCloudFormationSeconds;
 
     private static float PositiveSeconds(float value, string name) => float.IsFinite(value) && value > 0
         ? value : throw new ArgumentOutOfRangeException(name);
@@ -30,14 +32,9 @@ public partial class Weather : Node3D, IEnvironmentPlayback
     /// <summary>One event per discharge, with its world-space acoustic origin in metres and a station-local serial.</summary>
     public event Action<Vector3, int> LightningDischarged;
     public event Action<SeaState> SeaChanged;
-    private float _mammatusSeconds;
-    private AirConditions _mammatusEntry;
-    private const float CalmAtCover = 0.8f;
-    private bool _manualWind;
-    private bool _manualRain;
+    private readonly AtmosphericPlayback _atmosphere = new();
     private CloudWind ActiveCell => _eventCell ?? _cloudWind;
-    private bool CellRain => !_manualRain && ActiveCell?.Preset is WeatherPreset.Thundershower or WeatherPreset.Supercell;
-    private float MammatusCover => Mathf.Min(1f, _mammatusSeconds / MammatusBuildSeconds);
+    private bool CellRain => !_atmosphere.OverridesRain && ActiveCell?.Preset is WeatherPreset.Thundershower or WeatherPreset.Supercell;
     [Export] public WeatherProfile FairWeather { get; set; }
     [Export] public WeatherProfile StormWeather { get; set; }
     [Export] public WeatherProfile CalmWeather { get; set; }
@@ -47,14 +44,16 @@ public partial class Weather : Node3D, IEnvironmentPlayback
     public event Action<AirConditions> ConditionsChanged;
     public event Action<AirConditions> TargetConditionsChanged;
     internal const float RainFallSpeed = 14;
-    private AirConditions _backgroundAir, _airStart, _airDestination;
-    private double _airElapsed, _seaElapsed;
+    private AirConditions BackgroundAir => new(_atmosphere.Current);
+    private double _seaElapsed;
     private Vector2 _seaStart, _seaDestination;
-    private bool _blendingAir, _blendingSea;
+    private bool _blendingSea;
     private Vector2? _dropWind, _seaWind;
-    private AirConditions RegionalAir => _influences.SampleGlobal(_backgroundAir);
+    private AirConditions RegionalAir => _influences.SampleGlobal(BackgroundAir);
     public IslandClock Clock { get; private set; }
     private Ocean _sea;
+    internal Ocean Sea => _sea;
+    internal Gulls Birds => _gulls;
     public float OffshoreRiseMeters
     {
         get => _sea.OffshoreRiseMeters;
@@ -71,9 +70,8 @@ public partial class Weather : Node3D, IEnvironmentPlayback
     private double _cloudClock;
     private CloudWind _cloudWind;
     private (Vector2 DriftKm, Vector2 CellAxis) _publishedCloudWind;
-    private readonly StormDischarges _lightning = new();
+    private StormDischarges _lightning;
     private Vector4 _clearingCell;
-    private Func<Vector2, float> _strikeSeaHeight;
     private float _environmentRate = 1;
 
     public float EnvironmentRate
@@ -106,10 +104,11 @@ public partial class Weather : Node3D, IEnvironmentPlayback
         Clock = GetNode<IslandClock>("Clock");
         _sea = GetNode<Ocean>("Sea");
         _sea.GetNode<Surf>("Surf").BindAtmosphere(SampleAt);
-        _strikeSeaHeight = _sea.SampleHeight;
+        _lightning = new StormDischarges(() => GlobalTransform, _sea.MeanDepthAt, _sea.SampleHeight);
         _air = GetNode<MaritimeLight>("MaritimeAir");
         Rain = GetNode<LayeredRain>("Rain");
         Wind = GetNode<WindEffects>("Wind");
+        Wind.BindOceanSurface((ShaderMaterial)_sea.MaterialOverride);
         _gulls = GetNode<Gulls>("Gulls");
     }
 
@@ -131,54 +130,22 @@ public partial class Weather : Node3D, IEnvironmentPlayback
         return Error.Ok;
     }
 
-    public void SelectPreset(WeatherPreset preset) => ChangeProgram(() => ApplyPreset(preset));
+    public void SelectPreset(WeatherPreset preset) => ReplayPreview(preset);
 
-    private void ApplyPreset(WeatherPreset preset)
+    public void ReplayPreview(WeatherPreset preset)
     {
-        var sea = preset.InitialSea();
-        ReleaseStageEffects();
-        _director.Suspend();
-        if (_eventCell == null)
-        {
-            CaptureClearingCell();
-            _lightning.Reset();
-        }
-        _stageCover = _localStageCover = default;
-        Preset = preset;
-        _mammatusSeconds = 0;
-        _manualWind = _manualRain = false;
-        _cloudWind.Select(preset);
-        InvalidateCloudMaps();
-        AdvanceCloudWind(0);
-        TransitionPresetAir(preset, sea);
-        SetSea(sea);
-        PresetChanged?.Invoke(preset);
-        ProgramChanged?.Invoke();
-    }
-
-    private void TransitionPresetAir(WeatherPreset preset, SeaState sea)
-    {
-        var target = Profile(sea).Read();
-        _mammatusEntry = new(_backgroundAir.WindFromDegrees, _backgroundAir.WindSpeed, 0);
-        if (preset is WeatherPreset.Mammatus or WeatherPreset.Thundershower)
-        {
-            _blendingAir = false;
-            ApplyConditions(_mammatusEntry);
-            target = preset == WeatherPreset.Mammatus ? _mammatusEntry : new(target.WindFromDegrees, target.WindSpeed, 0);
-        }
-        TransitionAir(target);
+        if (!_previews.TryGetValue(preset, out var program)) throw new ArgumentOutOfRangeException(nameof(preset));
+        ChangeProgram(() => _director.Preview(program));
     }
 
     private void SetSea(SeaState state)
     {
-        bool changed = CurrentWeather != state;
         CurrentWeather = state;
         var target = state.AtmosphereBlend();
         _seaStart = _weatherBlend;
         _seaDestination = target;
         _seaElapsed = 0;
         _blendingSea = _seaStart != target;
-        if (changed) SeaChanged?.Invoke(state);
     }
 
     private WeatherProfile Profile(SeaState state) => state switch
@@ -189,20 +156,11 @@ public partial class Weather : Node3D, IEnvironmentPlayback
         _ => throw new ArgumentOutOfRangeException(nameof(state))
     };
 
-    private void TransitionAir(AirConditions target)
-    {
-        _airStart = _backgroundAir;
-        _airDestination = target;
-        _airElapsed = 0;
-        _blendingAir = _airStart != target;
-        SetAirTarget(target);
-    }
-
     private void SetAirTarget(AirConditions target)
     {
         if (TargetConditions == target) return;
         TargetConditions = target;
-        TargetConditionsChanged?.Invoke(target);
+        if (!_installingStage) TargetConditionsChanged?.Invoke(target);
     }
 
     private float Ease(double seconds) =>
@@ -210,12 +168,6 @@ public partial class Weather : Node3D, IEnvironmentPlayback
 
     private void AdvanceTransitions(double seconds)
     {
-        if (_blendingAir)
-        {
-            _airElapsed += seconds;
-            _blendingAir = _airElapsed < TransitionSeconds;
-            _backgroundAir = _blendingAir ? _airStart.BlendTo(_airDestination, Ease(_airElapsed)) : _airDestination;
-        }
         if (_blendingSea)
         {
             _seaElapsed += seconds;
@@ -224,18 +176,27 @@ public partial class Weather : Node3D, IEnvironmentPlayback
         }
     }
 
-    public void SetConditions(AirConditions conditions)
+    public void SetWindOverride(float fromDegrees, float speed)
     {
-        _manualWind |= TargetConditions.WindSpeed != conditions.WindSpeed || TargetConditions.WindFromDegrees != conditions.WindFromDegrees;
-        _manualRain |= TargetConditions.RainRate != conditions.RainRate;
-        _blendingAir = false;
-        SetAirTarget(conditions);
-        ApplyConditions(conditions);
+        _atmosphere.SetWind(new WindReading(fromDegrees, speed));
+        PublishAir();
     }
 
-    private void ApplyConditions(AirConditions conditions)
+    public void SetRainOverride(float rainRate)
     {
-        _backgroundAir = conditions;
+        _atmosphere.SetRain(rainRate);
+        PublishAir();
+    }
+
+    public void SetConditions(AirConditions conditions)
+    {
+        _atmosphere.SetSnapshot(conditions.Reading);
+        PublishAir();
+    }
+
+    private void PublishAir()
+    {
+        SetAirTarget(new(_atmosphere.Target));
         RefreshAir();
     }
 
@@ -245,7 +206,7 @@ public partial class Weather : Node3D, IEnvironmentPlayback
         if (measured != Conditions)
         {
             Conditions = measured;
-            ConditionsChanged?.Invoke(measured);
+            if (!_installingStage) ConditionsChanged?.Invoke(measured);
         }
         var wind = RegionalAir.Velocity;
         if (_seaWind != wind)
@@ -260,7 +221,7 @@ public partial class Weather : Node3D, IEnvironmentPlayback
 
     public AirConditions SampleAt(Vector3 worldPosition)
     {
-        var baseline = _backgroundAir;
+        var baseline = BackgroundAir;
         if (CellRain)
         {
             float rain = ActiveCell.CellRainAt(worldPosition * 0.001f, RegionalAir.Velocity);
@@ -278,7 +239,7 @@ public partial class Weather : Node3D, IEnvironmentPlayback
         var position = GetViewport().GetCamera3D()?.GlobalPosition ?? GlobalPosition;
         var local = SampleAt(position);
         _sea.SetCrestRainRate(local.RainRate);
-        Wind.SampleWind(this, local.Velocity);
+        Wind.SampleWind(this, position, local.Velocity);
         if (_dropWind != local.Velocity)
         {
             Rain.SetWind(local.Velocity);
@@ -306,7 +267,7 @@ public partial class Weather : Node3D, IEnvironmentPlayback
     {
         double elapsed = deltaSeconds * _environmentRate;
         float delta = (float)elapsed;
-        if (HasProcess && elapsed > 0) _director.Advance(elapsed, _advanceSlice);
+        if (elapsed > 0) _director.Advance(elapsed, _advanceSlice);
         else AdvanceSlice(elapsed);
         RefreshAir();
         UpdateLight(delta);
@@ -318,32 +279,18 @@ public partial class Weather : Node3D, IEnvironmentPlayback
         }
     }
 
-    private void UpdateCloudWeather(float delta)
+    private void AdvanceAirEnvelope(double seconds)
     {
-        if (HasProcess || Preset != WeatherPreset.Mammatus || delta <= 0) return;
-        float previous = _mammatusSeconds;
-        _mammatusSeconds += delta;
-        if (previous < MammatusBuildSeconds && _mammatusSeconds >= MammatusBuildSeconds) SetSea(SeaState.Squall);
-        var scheduled = MammatusAir();
-        var wind = _manualWind ? TargetConditions : scheduled;
-        var air = new AirConditions(wind.WindFromDegrees, wind.WindSpeed, _manualRain ? TargetConditions.RainRate : scheduled.RainRate);
-        _backgroundAir = air;
-        SetAirTarget(air);
+        bool gusty = _activeStage?.AirProgram.Evolution == AirEvolution.GustFront;
+        float gust = gusty ? _stageAir.Wind.GustAt(GlobalPosition, (float)(_atmosphere.Age + seconds)) : 0;
+        _atmosphere.Advance(seconds, TransitionSeconds, gust);
+        SetAirTarget(new(_atmosphere.Target));
     }
 
-    private AirConditions MammatusAir()
-    {
-        float stormSeconds = _mammatusSeconds - MammatusBuildSeconds;
-        float lull = 1f - Mathf.SmoothStep(0, CalmAtCover, MammatusCover);
-        var approach = new AirConditions(_mammatusEntry.WindFromDegrees, _mammatusEntry.WindSpeed * lull, 0);
-        if (stormSeconds <= 0) return approach;
-        var storm = StormWeather.Read();
-        float gust = 1.04f + 0.90f * storm.Wind.GustAt(GlobalPosition, stormSeconds);
-        var gale = new AirConditions(storm.WindFromDegrees, Mathf.Min(40f, storm.WindSpeed * gust), storm.RainRate);
-        return approach.BlendTo(gale, Mathf.SmoothStep(0, TransitionSeconds, stormSeconds));
-    }
+    private void AdvanceSlice(double seconds) =>
+        RunTransaction(seconds, static (weather, elapsed) => weather.AdvanceEnvironment(elapsed));
 
-    private void AdvanceSlice(double seconds)
+    private void AdvanceEnvironment(double seconds)
     {
         if (_eventCell != null && seconds >= _eventSeconds)
         {
@@ -362,7 +309,7 @@ public partial class Weather : Node3D, IEnvironmentPlayback
         _weatherClock += delta;
         Wind.SetMotionTime(_weatherClock);
         AdvanceTransitions(seconds);
-        UpdateCloudWeather(delta);
+        AdvanceAirEnvelope(seconds);
         _influences.Advance(seconds);
         if (_eventCell != null)
         {
@@ -379,7 +326,7 @@ public partial class Weather : Node3D, IEnvironmentPlayback
         var speedRatio = 1.0f + (SquallCloudSpeedRatio - 1.0f) * _weatherBlend.X
             + (DeadCalmCloudSpeedRatio - 1.0f) * _weatherBlend.Y;
         _cloudClock += deltaSeconds * speedRatio;
-        var steering = HasProcess ? _influences.SampleGlobal(_manualWind ? _backgroundAir : _stageAir) : RegionalAir;
+        var steering = HasProcess ? _influences.SampleGlobal(new(_atmosphere.WithOverrides(_stageAir.Reading))) : RegionalAir;
         _cloudWind.Advance(steering, (float)deltaSeconds);
         UpdateCoverage((float)deltaSeconds);
         if (_coverage.Active) _air.UpdatePouches((float)_cloudClock);
@@ -426,7 +373,7 @@ public partial class Weather : Node3D, IEnvironmentPlayback
             WeatherPreset.Squall => Mathf.Lerp(0.7f, 1f, _weatherBlend.X),
             _ => 0f
         };
-        bool started = _lightning.Advance(delta, frameSeconds, source, charge, ActiveCell.CenterKm, _strikeSeaHeight);
+        bool started = _lightning.Advance(delta, frameSeconds, source, charge, ActiveCell.CenterKm);
         var strike = _lightning.Strike;
         _air.IlluminateDischarge(strike, _lightning.Pulse);
         if (started) LightningDischarged?.Invoke(strike.SoundOrigin, strike.Number);
@@ -438,7 +385,7 @@ public partial class Weather : Node3D, IEnvironmentPlayback
         _sea.SetSeaState(blend);
         _air.Clouds.SetShaderParameter("squall", blend.X);
         _air.Clouds.SetShaderParameter("anomaly", blend.Y);
-        _gulls.SetDeparture(Mathf.Max(blend.X, blend.Y));
+        _gulls.SetDeparture(blend);
         GetNode<Horizon>("Horizon").SetVisibilityBlend(blend);
         GetNode<GpuParticles3D>("SuspendedRain").Visible = blend.Y > 0.08f;
         GetNode<GpuParticles3D>("SuspendedRain").Emitting = GetNode<GpuParticles3D>("SuspendedRain").Visible;

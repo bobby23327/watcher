@@ -21,7 +21,7 @@ internal sealed class PatrolExposureProbe
     private const float CoverProbeSeconds = 0.12f;
     private readonly WatchStation _station;
     private readonly PatrolPlayer _player;
-    private readonly Node3D _watchDeck;
+    private readonly ExposureField _field;
     private readonly Godot.Collections.Array<Rid> _exclude;
     private float _probeIn;
     private float _windAccess, _rainAccess;
@@ -30,7 +30,7 @@ internal sealed class PatrolExposureProbe
     {
         _station = station;
         _player = player;
-        _watchDeck = station.GetNode<Node3D>("LighthouseSite/Quarters/WatchRoom");
+        _field = station.Exposure ?? throw new System.InvalidOperationException("Station exposure must be bound before patrol starts.");
         _exclude = new() { player.GetRid() };
     }
 
@@ -44,10 +44,11 @@ internal sealed class PatrolExposureProbe
         float gale = Mathf.SmoothStep(7, HorizontalWind.GaleSpeed, air.WindSpeed);
         float rain = air.RainRate / 100f;
         float cold = Mathf.Max(gale, Mathf.SmoothStep(0, 40, air.RainRate));
-        if (_station.Shelter.Encloses(eye))
+        var exposure = _field.Sample(eye);
+        if (exposure.Sheltered)
         {
             Reset();
-            return new(Vector3.Zero, 0, 0, 0, 0, _watchDeck.ToLocal(eye).Y < 0 ? cold * 0.72f : 0);
+            return new(Vector3.Zero, 0, 0, 0, 0, cold * exposure.ColdBreathFactor);
         }
         var downwind = new Vector3(air.Heading.X, 0, air.Heading.Y);
         _probeIn -= delta;

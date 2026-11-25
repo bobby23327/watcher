@@ -18,6 +18,7 @@ layout(set = 1, binding = 2) uniform sampler2D bed;
 layout(set = 1, binding = 3) uniform sampler2D packets;
 
 layout(push_constant, std430) uniform Forcing {
+    vec4 coastal_grid;
     vec4 shelter_domain;
     vec2 heading;
     vec2 fft_gains;
@@ -121,7 +122,7 @@ void strike(Cell cell, ivec2 pixel) {
     float energy = impulse(cell, surface);
     vec4 last = imageLoad(impacts, pixel);
     if (energy < MIN_IMPULSE || (last.b > 0.0 && sea.clock - last.r < cooldown(pixel))) return;
-    vec2 uv = cell.position / vec2(textureSize(bed, 0)) + 0.5;
+    vec2 uv = cell.position * sea.coastal_grid.xy + sea.coastal_grid.zw;
     float waterline = textureLod(bed, uv, 0.0).b * sea.sea_rise + surface.x;
     int surface_kind = cell.kind == ISOLATED_ROCK ? ROCK : cell.kind;
     imageStore(impacts, pixel, vec4(sea.clock, waterline, energy, float(surface_kind)));

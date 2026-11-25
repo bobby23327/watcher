@@ -64,6 +64,7 @@ EyeMarker = NodePath("GuideEye")
 TargetMarker = NodePath("GuideTarget")
 FieldOfView = 76.0
 Enclosed = true
+WalkFromEye = true
 
 [node name="WatchOffice" type="Marker3D" parent="."]
 script = ExtResource("1")
@@ -73,6 +74,7 @@ EyeMarker = NodePath("GuideEye")
 TargetMarker = NodePath("GuideTarget")
 FieldOfView = 74.0
 Enclosed = true
+WalkFromEye = true
 
 [node name="LensChamber" type="Marker3D" parent="."]
 script = ExtResource("1")
@@ -82,6 +84,7 @@ EyeMarker = NodePath("GuideEye")
 TargetMarker = NodePath("GuideTarget")
 FieldOfView = 77.0
 Enclosed = true
+WalkFromEye = true
 
 [node name="OpenWater" type="Marker3D" parent="."]
 position = Vector3(-68, 4.9, 20)

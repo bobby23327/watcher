@@ -1,5 +1,6 @@
 using Godot;
 using System.Collections.Generic;
+using System;
 
 public partial class FogHistoryCamera : Camera3D
 {
@@ -13,6 +14,9 @@ public partial class FogHistoryCamera : Camera3D
 
     internal void Bind(Node station)
     {
+        ArgumentNullException.ThrowIfNull(station);
+        if (_station == station) return;
+        if (_station != null) Disconnect();
         _station = station;
         CullMask = HistoryLayer;
         foreach (var light in station.FindChildren("*", "Light3D", true, false)) Register(light);
@@ -59,8 +63,10 @@ public partial class FogHistoryCamera : Camera3D
 
     private void Register(Node node)
     {
-        if (node is VisualInstance3D source && node is Light3D or FogVolume && _station.IsAncestorOf(node))
-            _sources.Add(source);
+        if (node is not VisualInstance3D source || node is not (Light3D or FogVolume)) return;
+        for (var parent = node.GetParent(); parent != _station; parent = parent.GetParent())
+            if (parent == null || parent is WatchStation) return;
+        _sources.Add(source);
     }
 
     private void Unregister(Node node)
@@ -75,9 +81,15 @@ public partial class FogHistoryCamera : Camera3D
 
     public override void _ExitTree()
     {
+        if (_station != null) Disconnect();
+    }
+
+    private void Disconnect()
+    {
         Restore();
         GetTree().NodeAdded -= Register;
         GetTree().NodeRemoved -= Unregister;
         _sources.Clear();
+        _station = null;
     }
 }

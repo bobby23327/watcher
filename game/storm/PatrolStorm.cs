@@ -22,31 +22,41 @@ public partial class PatrolStorm : Node
     private CoastalSubmersion _water;
     private Surf _surf;
     private StormThunder _thunder;
-    private Footsteps _boots;
     private bool _controlled;
     private float _restFov, _waveRefractory;
 
     internal void Bind(PatrolPlayer player, WatchStation station)
     {
         if (_station != null) throw new InvalidOperationException("Patrol storm already has a listener.");
+        ArgumentNullException.ThrowIfNull(player);
+        ArgumentNullException.ThrowIfNull(station);
+        _probe = new(station, player);
+        _optics = Require<PatrolStormOptics>(this, "Optics");
+        _breath = Require<PatrolBreathVapor>(this, "Breath");
+        _interaction = Require<PatrolStormInteraction>(this, "Interaction");
+        _water = Require<CoastalSubmersion>(station, "Submersion");
+        _surf = Require<Surf>(station, "Weather/Sea/Surf");
+        _thunder = Require<StormThunder>(station, "Soundscape/Thunder");
+        RouteFootsteps(player, station);
+        _interaction.Bind(player, station);
+        _restFov = player.Lens.Fov;
         _player = player;
         _station = station;
-        _restFov = player.Lens.Fov;
-        _probe = new(station, player);
-        _optics = GetNode<PatrolStormOptics>("Optics");
-        _breath = GetNode<PatrolBreathVapor>("Breath");
-        _interaction = GetNode<PatrolStormInteraction>("Interaction");
-        _interaction.Bind(player, station);
         _interaction.DoorSlam += DoorSlam;
-        _water = station.GetNode<CoastalSubmersion>("Submersion");
-        _surf = station.GetNode<Surf>("Weather/Sea/Surf");
-        _thunder = station.GetNode<StormThunder>("Soundscape/Thunder");
-        _boots = player.GetNode<Footsteps>("Footsteps");
-        var ambience = station.GetNode<ImmersionAudio>("Soundscape/Immersion").AmbienceBus;
-        foreach (AudioStreamPlayer foot in _boots.GetChildren()) foot.Bus = ambience;
-        _boots.Planted += Footfall;
+        _player.Planted += OnFootfall;
+        _player.TreeExiting += Unbind;
         _surf.RockStruck += RockStruck;
         _thunder.NearPealArrived += VibrateOnImpact;
+    }
+
+    private static T Require<T>(Node parent, NodePath path) where T : Node =>
+        parent.GetNodeOrNull<T>(path) ?? throw new InvalidOperationException($"Patrol storm requires {typeof(T).Name} at {path}.");
+
+    private static void RouteFootsteps(PatrolPlayer player, WatchStation station)
+    {
+        var boots = Require<Footsteps>(player, "Footsteps");
+        var bus = Require<ImmersionAudio>(station, "Soundscape/Immersion").AmbienceBus;
+        foreach (AudioStreamPlayer foot in boots.GetChildren()) foot.Bus = bus;
     }
 
     internal void SetControlled(bool active)
@@ -73,7 +83,7 @@ public partial class PatrolStorm : Node
     internal Vector3 WalkVelocity(Vector3 intended) =>
         _exposure.WalkVelocity(intended, HeadwindSpeedLoss, DownwindDrift, StandingGustDrift);
 
-    internal void Present(float delta, Vector3 origin, Vector3 aim)
+    internal void Present(float delta, Vector3 origin, Vector3 aim, float movementFov)
     {
         var lens = _player.Lens;
         if (_water.IsSubmerged)
@@ -94,7 +104,7 @@ public partial class PatrolStorm : Node
         _head.Advance(delta, _exposure, side, observing);
         lens.GlobalRotation = aim + _head.Angle;
         lens.GlobalPosition = origin - Vector3.Up * _head.Drop;
-        lens.Fov = Mathf.Clamp((_restFov + _head.FovOffset) * Mathf.Lerp(1, BinocularFovRatio, observing), 1, 179);
+        lens.Fov = Mathf.Clamp((_restFov + movementFov + _head.FovOffset) * Mathf.Lerp(1, BinocularFovRatio, observing), 1, 179);
         PresentEnvironment(delta, new Vector2(side, -wind.Dot(basis.Y)));
     }
 
@@ -109,7 +119,7 @@ public partial class PatrolStorm : Node
         _breath.Advance(delta, _player.Lens, _exposure.Breath, _exposure.Downwind * localFlow);
     }
 
-    private void Footfall(Footsteps.Footfall step)
+    private void OnFootfall(Footfall step)
     {
         var travel = _player.Velocity.Slide(Vector3.Up).Normalized();
         float headwind = Mathf.Max(0, -travel.Dot(_exposure.Downwind));
@@ -138,13 +148,20 @@ public partial class PatrolStorm : Node
         if (_controlled) _pad.Strike(strength);
     }
 
-    public override void _ExitTree()
+    public override void _ExitTree() => Unbind();
+
+    private void Unbind()
     {
         if (_station == null) return;
+        _controlled = false;
         _pad.Stop();
-        _boots.Planted -= Footfall;
+        _player.Planted -= OnFootfall;
+        _player.TreeExiting -= Unbind;
         _surf.RockStruck -= RockStruck;
         _thunder.NearPealArrived -= VibrateOnImpact;
         _interaction.DoorSlam -= DoorSlam;
+        _interaction.Unbind();
+        _station = null;
+        _player = null;
     }
 }

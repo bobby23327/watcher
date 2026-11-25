@@ -18,7 +18,7 @@ public partial class Spindrift : GpuParticles3D, IEnvironmentPlayback
     }
     public static readonly Godot.Collections.Array<string> SurfaceInputs = new()
     {
-        "wave_clock",
+        "wave_clock", "coastal_grid", "coast_from_world", "u_CoastBounds", "u_TideLevel", "u_WaveEnvelope",
         "squall",
         "wave_scale",
         "orbital_steepness",
@@ -35,7 +35,7 @@ public partial class Spindrift : GpuParticles3D, IEnvironmentPlayback
         "particle_wave_gain"
     };
     public static readonly Godot.Collections.Array<string> SurfaceTextures = new()
-        { "fft_sea_field", "particle_wave_field", "coastal_bed", "crest_front_field", "swell_shelter_field" };
+        { "fft_sea_field", "particle_wave_field", "coastal_bed", "shore_distance", "crest_front_field", "swell_shelter_field", "u_BarrierMap", "u_PitWaveSupport", "u_PoolStateMap" };
 
     public void UpdateFrom(Camera3D observer, ShaderMaterial water, bool sheltered, float meanHeight = 0)
     {
@@ -68,11 +68,13 @@ public partial class Spindrift : GpuParticles3D, IEnvironmentPlayback
     {
         var eye = observer.GlobalPosition;
         var forward = -observer.GlobalBasis.Z;
-        GlobalPosition = new Vector3(eye.X, 0.0f, eye.Z);
+        GlobalPosition = new Vector3(eye.X, GetParentNode3D().GlobalPosition.Y, eye.Z);
+        forward = GetParentNode3D().GlobalBasis.Inverse() * forward;
         var heading = new Vector2(forward.X, forward.Z);
         if (heading.LengthSquared() < 0.0001f)
         {
-            heading = new Vector2(observer.GlobalBasis.X.X, observer.GlobalBasis.X.Z).Orthogonal();
+            var right = GetParentNode3D().GlobalBasis.Inverse() * observer.GlobalBasis.X;
+            heading = new Vector2(right.X, right.Z).Orthogonal();
         }
         ((ShaderMaterial)ProcessMaterial).SetShaderParameter("observer_heading", heading.Normalized());
     }
@@ -82,8 +84,10 @@ public partial class Spindrift : GpuParticles3D, IEnvironmentPlayback
         if (!GodotObject.IsInstanceValid(observer))
             return false;
         var eye = observer.GlobalPosition;
+        var local = GetParentNode3D().ToLocal(eye);
+        float localRadius = Mathf.Max(Mathf.Abs(local.X), Mathf.Abs(local.Z));
         float height = eye.Y - meanHeight;
-        return height >= MinHeightM && height < MaxHeightM && Mathf.Max(Mathf.Abs(eye.X), Mathf.Abs(eye.Z)) < MaxSurveyRadiusM;
+        return height >= MinHeightM && height < MaxHeightM && localRadius < MaxSurveyRadiusM;
     }
 
     private void SyncSurface(ShaderMaterial water)

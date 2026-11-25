@@ -39,11 +39,14 @@ public partial class PatrolSettingsTest : AsyncSceneTest
     {
         string entry = (string)ProjectSettings.GetSetting("application/run/main_scene");
         _game = GD.Load<PackedScene>(entry).Instantiate<Main>();
+        _game.DeveloperSurveyPath = string.Empty;
         _panel = _game.GetNode<SettingsPanel>("SettingsPanel");
         _panel.ConfigPath = path;
         Root.AddChild(_game);
         _preview = _panel.GetNode<SubViewport>("%PreviewViewport");
         _settingsButton = _game.GetNode<Button>("%Settings");
+        Require(!_game.HasSurvey && !_game.GetNode<Button>("%Tools").Visible,
+            "A patrol without a developer module must still offer settings and own its camera.");
         Require(_preview.RenderTargetUpdateMode == SubViewport.UpdateMode.Disabled,
             "The preview must start with rendering disabled.");
         Escape();

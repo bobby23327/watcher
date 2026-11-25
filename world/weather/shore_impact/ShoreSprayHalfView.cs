@@ -1,88 +1,108 @@
 using Godot;
 using System;
+using System.Collections.Generic;
 using System.Linq;
 
-internal sealed class ShoreSprayHalfView : IDisposable
+[Tool]
+internal partial class ShoreSprayHalfView : SubViewport
 {
     private const int Divisor = 2;
-    private readonly Surf _owner;
-    private readonly CoastalSprayDraw _draw;
-    private readonly MultiMeshInstance3D _sheets;
-    private readonly Camera3D _capture;
-    private readonly ShoreSprayViewLayers _layers;
+    private readonly List<ShoreSprayEmitter> _emitters = new();
     private readonly CaptureLighting _lighting = new();
     private readonly ShoreSprayExposure _exposure = new();
     private readonly Godot.Environment _unlit = new() { BackgroundMode = Godot.Environment.BGMode.Color };
     private readonly ShoreSprayResolveEffect _resolve = new();
     private readonly ShoreSprayCaptureEffect _handoff = new();
+    private Camera3D _capture;
+    private ShoreSprayViewLayers _layers;
     private Camera3D _observer;
     private Compositor _original, _installed;
-    private bool _enabled;
-    internal SubViewport Viewport { get; }
+    private Viewport _source;
+    private bool _updating;
 
-    internal ShoreSprayHalfView(Surf owner, CoastalSprayDraw draw)
+    internal static ShoreSprayEmitter Register(Surf owner, CoastalSprayDraw draw)
     {
-        _owner = owner;
-        _draw = draw;
-        Viewport = new SubViewport { Name = "ShoreSprayHalf", TransparentBg = true, UseHdr2D = true,
-            OwnWorld3D = false, World3D = owner.GetWorld3D(), Msaa3D = Godot.Viewport.Msaa.Disabled,
-            UseTaa = false, ScreenSpaceAA = Godot.Viewport.ScreenSpaceAAEnum.Disabled,
-            UseDebanding = false, DebugDraw = Godot.Viewport.DebugDrawEnum.InternalBuffer,
-            RenderTargetUpdateMode = SubViewport.UpdateMode.Disabled };
-        _owner.AddChild(Viewport);
-        _handoff.Destination = _resolve;
-        _capture = new Camera3D { CullMask = ShoreSprayViewLayers.Capture, PhysicsInterpolationMode = Node.PhysicsInterpolationModeEnum.Off,
-            Compositor = new Compositor { CompositorEffects = [_handoff] } };
-        Viewport.AddChild(_capture);
-        _sheets = new MultiMeshInstance3D { Name = "HalfSpraySheets", Visible = false,
-            Layers = ShoreSprayViewLayers.Capture, MaterialOverride = draw.BindOffscreen(),
-            CastShadow = GeometryInstance3D.ShadowCastingSetting.Off, CustomAabb = owner.CustomAabb };
-        _owner.AddChild(_sheets);
-        _layers = new ShoreSprayViewLayers(owner);
+        var source = owner.GetViewport();
+        var shared = source.GetChildren().OfType<ShoreSprayHalfView>()
+            .FirstOrDefault(view => !view.IsQueuedForDeletion());
+        if (shared == null)
+        {
+            shared = new ShoreSprayHalfView();
+            shared.Initialize(source, owner.GetWorld3D());
+        }
+        var emitter = new ShoreSprayEmitter(owner, draw, shared);
+        shared._emitters.Add(emitter);
+        return emitter;
     }
 
-    internal void SetEnabled(bool enabled)
+    private void Initialize(Viewport source, World3D world)
     {
-        if (_enabled == enabled) return;
-        _enabled = enabled;
-        if (enabled)
+        _source = source;
+        Name = "ShoreSprayHalf";
+        TransparentBg = true;
+        UseHdr2D = true;
+        OwnWorld3D = false;
+        World3D = world;
+        Msaa3D = Msaa.Disabled;
+        UseTaa = false;
+        ScreenSpaceAA = ScreenSpaceAAEnum.Disabled;
+        UseDebanding = false;
+        DebugDraw = DebugDrawEnum.InternalBuffer;
+        RenderTargetUpdateMode = UpdateMode.Disabled;
+        _handoff.Destination = _resolve;
+        _capture = new Camera3D { CullMask = ShoreSprayViewLayers.Capture,
+            PhysicsInterpolationMode = PhysicsInterpolationModeEnum.Off,
+            Compositor = new Compositor { CompositorEffects = [_handoff] } };
+        AddChild(_capture);
+        source.AddChild(this);
+        _layers = new ShoreSprayViewLayers(source.GetTree());
+    }
+
+    internal void Refresh()
+    {
+        if (_layers == null) return;
+        bool enabled = _emitters.Exists(emitter => emitter.Enabled);
+        if (enabled != _updating)
         {
-            _draw.CopyOffscreenInputs();
-            RenderingServer.FramePreDraw += Sync;
-            Sync();
+            if (enabled) RenderingServer.FramePreDraw += Sync;
+            else RenderingServer.FramePreDraw -= Sync;
+            _updating = enabled;
         }
-        else
-        {
-            RenderingServer.FramePreDraw -= Sync;
-            Deactivate();
-        }
+        Sync();
+    }
+
+    internal void Unregister(ShoreSprayEmitter emitter)
+    {
+        _emitters.Remove(emitter);
+        if (_layers == null) return;
+        Refresh();
+        if (_emitters.Count == 0) QueueFree();
     }
 
     private void Sync()
     {
-        var source = _owner.GetViewport();
-        var eye = source.GetCamera3D();
-        if (eye == null || !_owner.IsVisibleInTree() || source.Disable3D || (eye.CullMask & _owner.Layers) == 0)
+        var eye = _source.GetCamera3D();
+        uint visibleLayers = 0;
+        foreach (var emitter in _emitters)
+            visibleLayers |= emitter.Sync(eye, _source.Disable3D);
+        if (visibleLayers == 0)
         {
             if (_observer != null) Deactivate();
             return;
         }
         if (eye != _observer || eye.Compositor != _installed) Attach(eye);
-        _layers.Apply(eye, _capture);
-        if (_sheets.Multimesh != _owner.Multimesh) _sheets.Multimesh = _owner.Multimesh;
-        _sheets.Visible = true;
+        _layers.Apply(eye, _capture, visibleLayers);
         ConfigureCapture(eye);
-        Viewport.RenderTargetUpdateMode = SubViewport.UpdateMode.Always;
+        RenderTargetUpdateMode = UpdateMode.Always;
     }
 
     private void ConfigureCapture(Camera3D eye)
     {
-        var source = eye.GetViewport();
         // Godot truncates the scaled scene dimensions before allocating the 3D buffers.
-        var pixels = (Vector2I)(source.GetTexture().GetSize() * source.Scaling3DScale);
+        var pixels = (Vector2I)(_source.GetTexture().GetSize() * _source.Scaling3DScale);
         var target = ((pixels + Vector2I.One) / Divisor).Max(Vector2I.One * Divisor);
-        if (Viewport.Size != target) Viewport.Size = target;
-        if (Viewport.World3D != eye.GetWorld3D()) Viewport.World3D = eye.GetWorld3D();
+        if (Size != target) Size = target;
+        if (World3D != eye.GetWorld3D()) World3D = eye.GetWorld3D();
         WaterlineView.AlignProjection(_capture, eye, eye.Far);
         _exposure.Apply(eye, _capture);
         // The receiving scene already integrates the volumetric fog field; the spray keeps distance fog.
@@ -97,7 +117,7 @@ internal sealed class ShoreSprayHalfView : IDisposable
         Detach();
         _observer = eye;
         _original = eye.Compositor;
-        var inherited = _original ?? _owner.GetTree().Root.FindChildren("*", "WorldEnvironment", true, false)
+        var inherited = _original ?? _source.GetTree().Root.FindChildren("*", "WorldEnvironment", true, false)
             .OfType<WorldEnvironment>().FirstOrDefault(w => w.GetViewport().FindWorld3D() == eye.GetWorld3D()
                 && w.Compositor != null)?.Compositor;
         Godot.Collections.Array<CompositorEffect> effects = [_resolve];
@@ -119,19 +139,16 @@ internal sealed class ShoreSprayHalfView : IDisposable
     {
         Detach();
         _layers.Restore();
-        _sheets.Visible = false;
-        Viewport.RenderTargetUpdateMode = SubViewport.UpdateMode.Disabled;
+        RenderTargetUpdateMode = UpdateMode.Disabled;
     }
 
-    public void Dispose()
+    public override void _ExitTree()
     {
-        SetEnabled(false);
-        _layers.Dispose();
+        if (_updating) RenderingServer.FramePreDraw -= Sync;
+        _updating = false;
+        Detach();
+        _layers?.Dispose();
+        _layers = null;
         _resolve.ReleaseOnRenderThread();
-        // A detached Surf can be rebound in the same frame, before the deletion queue drains.
-        _owner.RemoveChild(_sheets);
-        _owner.RemoveChild(Viewport);
-        _sheets.QueueFree();
-        Viewport.QueueFree();
     }
 }

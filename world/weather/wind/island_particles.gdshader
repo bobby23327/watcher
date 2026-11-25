@@ -3,76 +3,142 @@ render_mode disable_velocity, disable_force;
 #include "airflow.gdshaderinc"
 #include "ribbon_clearance.gdshaderinc"
 #include "ribbon_steering.gdshaderinc"
+#include "ribbon_weather.gdshaderinc"
+#include "ribbon_emission.gdshaderinc"
+#include "ribbon_coast.gdshaderinc"
 
-uniform bool debris = false;
 uniform float wind_seconds = -1.0;
-uniform float trail_seconds = 0.68;
 uniform float turn_seconds : hint_range(0.1, 2.0) = 0.55;
-uniform vec3 meadow_source;
-uniform vec3 ridge_source;
+const int MAX_LITTER_SOURCES = 32;
+uniform int litter_source_count;
+uniform vec3 litter_sources[MAX_LITTER_SOURCES];
 
-float next_random(inout uint seed) {
-	seed = seed * 1664525u + 1013904223u;
-	return float(seed >> 8u) / 16777216.0;
+vec3 litter_birth(vec3 randoms) {
+	int source = clamp(int(randoms.x * float(litter_source_count)), 0, max(0, litter_source_count - 1));
+	vec3 ground = litter_sources[source];
+	ground.xz += (randoms.yz - 0.5) * 2.4;
+	ground.y += 0.7;
+	return ground;
 }
 
-vec3 emission_point(vec3 randoms, vec2 along, vec2 across, vec3 eye) {
-	if (debris) {
-		vec3 ground = randoms.x < 0.5 ? meadow_source : ridge_source;
-		ground.xz += (randoms.yz - 0.5) * 2.4;
-		ground.y += 0.7;
-		return ground;
+vec3 random_triplet(inout uint seed) {
+	float x = next_random(seed);
+	float y = next_random(seed);
+	return vec3(x, y, next_random(seed));
+}
+
+bool find_ribbon_birth(vec3 eye, float stand_off, bool seek_sea, inout uint seed, out vec3 birth, out vec2 wind, out bool coast) {
+	coast = false;
+	bool clear_air = false;
+	for (int attempt = 0; attempt < BIRTH_ATTEMPTS; attempt++) {
+		vec3 candidate = random_birth(random_triplet(seed), eye);
+		vec2 candidate_wind = wind_at(candidate);
+		float speed = length(candidate_wind);
+		if (seek_sea && speed >= COASTAL_MIN_WIND) {
+			vec3 sea_birth = candidate;
+			if (coastal_birth(eye, stand_off, sea_birth)) {
+				birth = sea_birth;
+				wind = candidate_wind;
+				coast = true;
+				return true;
+			}
+		}
+		if (!clear_air && speed > 0.3 && clear_birth(candidate)) {
+			birth = candidate;
+			wind = candidate_wind;
+			clear_air = true;
+			if (!seek_sea) { return true; }
+		}
 	}
-	float angle = TAU * randoms.x;
-	float radius = sqrt(mix(ribbon_range.x * ribbon_range.x, ribbon_range.y * ribbon_range.y, randoms.y));
-	vec2 horizontal = along * cos(angle) + across * sin(angle);
-	return eye + normalize(vec3(horizontal.x, (randoms.z - 0.5) * 0.65, horizontal.y)) * radius;
+	return clear_air;
+}
+
+bool start_litter(inout uint seed, float seconds, out vec3 position, out vec3 velocity, out vec4 custom, out vec4 color) {
+	vec3 randoms = random_triplet(seed);
+	vec3 birth = litter_birth(randoms);
+	position = outside_tower(birth);
+	velocity = local_airflow(birth, seconds) * 0.2;
+	custom = vec4(0.0, randoms.y * TAU, 0.65 + 0.8 * randoms.z, step(0.955, next_random(seed)));
+	color = vec4(1.0, 1.0, 1.0, 0.0);
+	return litter_source_count > 0;
+}
+
+bool start_ribbon(vec3 eye, inout uint seed, float seconds, inout vec3 position, inout vec3 velocity, inout vec4 custom, inout vec4 color) {
+	vec3 birth;
+	vec2 wind;
+	bool coast;
+	uint coastal_seed = seed ^ 2481496717u;
+	float stand_off = mix(SEA_STANDOFF_M.x, SEA_STANDOFF_M.y, next_random(coastal_seed));
+	bool seek_sea = ribbon_ocean_bound && particle_kind == PARTICLE_STROKE
+		&& (length(air_velocity) >= COASTAL_MIN_WIND || ribbon_wind_cell > 0.0)
+		&& next_random(coastal_seed) < ribbon_coastal_share;
+	if (!find_ribbon_birth(eye, stand_off, seek_sea, seed, birth, wind, coast)) { return false; }
+	position = birth;
+	vec3 air = airflow_for_wind(birth, seconds, wind);
+	velocity = coast ? coastal_advection(air) : air * ribbon_motion_scale;
+	float side = next_random(seed) < 0.5 ? -1.0 : 1.0;
+	float mark = coast ? COASTAL_BRUSH_MARK : STRAIGHT_BRUSH_MARK;
+	custom = vec4(0.0, 0.0, 1.0, side * mark);
+	float speed = length(wind);
+	float span = coast ? mix(SEA_STROKE_LENGTH_M.x, SEA_STROKE_LENGTH_M.y, smoothstep(8.0, 24.0, speed)) : stroke_length(speed);
+	color = vec4(0.0, span * ribbon_length_scale, coast ? stand_off : 0.0, 0.0);
+	return true;
 }
 
 void start() {
 	uint seed = (NUMBER + 1u) * 747796405u ^ RANDOM_SEED;
-	float a = next_random(seed);
-	float b = next_random(seed);
-	float c = next_random(seed);
-	vec2 along = air_velocity / max(length(air_velocity), 0.001);
-	vec3 birth = emission_point(vec3(a, b, c), along, vec2(-along.y, along.x), EMISSION_TRANSFORM[3].xyz);
-	TRANSFORM = mat4(1.0);
-	TRANSFORM[3].xyz = outside_tower(birth);
-	VELOCITY = local_airflow(birth, wind_seconds >= 0.0 ? wind_seconds : TIME) * (debris ? 0.2 : 1.0);
-	CUSTOM = vec4(0.0, b * TAU, 0.65 + 0.8 * c, step(0.955, next_random(seed)));
-	if (!debris) {
-		// Remaining fade and preferred side persist through the lifetime of this stroke.
-		CUSTOM.yzw = vec3(0.0, 1.0, b < 0.5 ? -1.0 : 1.0);
+	ACTIVE = next_random(seed) < AMOUNT_RATIO;
+	if (ACTIVE) {
+		TRANSFORM = mat4(1.0);
+		float seconds = wind_seconds >= 0.0 ? wind_seconds : TIME;
+		if (particle_kind == PARTICLE_LITTER) {
+			ACTIVE = start_litter(seed, seconds, TRANSFORM[3].xyz, VELOCITY, CUSTOM, COLOR);
+		} else {
+			ACTIVE = start_ribbon(EMISSION_TRANSFORM[3].xyz, seed, seconds, TRANSFORM[3].xyz, VELOCITY, CUSTOM, COLOR);
+		}
 	}
-	float wall_gap = distance(birth.xz, tower_base_radius.xz) - cylinder_radius(birth.y);
-	ACTIVE = next_random(seed) < AMOUNT_RATIO && birth.y > 0.1 && (debris || (wall_gap > 0.0 && obstacle_gap(birth) > ROUTE_CLEARANCE_M));
-	COLOR = vec4(1.0, 1.0, 1.0, 0.0);
+}
+
+vec3 step_litter(vec3 point, float seconds, float dt, vec4 custom, inout vec3 velocity) {
+	vec3 air = local_airflow(point, seconds);
+	float flutter = sin(custom.y + custom.x * mix(6.3, 3.7, custom.w));
+	air.y += length(air_velocity) * (0.15 + 0.12 * flutter) - mix(1.0, 0.55, custom.w);
+	velocity = mix(velocity, air, 1.0 - exp(-dt * mix(2.4, 1.4, custom.w)));
+	return outside_tower(point + velocity * dt);
+}
+
+vec3 step_ribbon(vec3 point, float seconds, float dt, float stand_off, inout vec4 custom, inout vec3 velocity) {
+	vec3 air = airflow_for_wind(point, seconds, wind_at(point));
+	if (abs(custom.w) >= COASTAL_BRUSH_MARK) {
+		return advance_coastal_ribbon(point, air, seconds, dt, stand_off, turn_seconds, velocity, custom);
+	}
+	return advance_ribbon(point, air * ribbon_motion_scale, sign(custom.w), dt, turn_seconds, velocity, custom.z);
+}
+
+void record_ribbon_step(vec3 point, float seconds, float dt, vec3 eye, inout vec3 position,
+		inout vec4 custom, inout vec4 color, inout vec3 velocity, inout bool active) {
+	position = step_ribbon(point, seconds, dt, color.b, custom, velocity);
+	custom.y += distance(point, position);
+	// Each skinned section carries the arc and time at which the head passed through it.
+	color.r = custom.y;
+	color.a = custom.x;
+	const float TRAIL_SCREEN_MARGIN = 2.0;
+	float limit = ribbon_range.y + color.g + TRAIL_SCREEN_MARGIN;
+	if (distance(position, eye) > limit || custom.z <= 0.0 || (coastal_elevation(position) < 0.1 && color.b <= 0.0)) {
+		active = false;
+	}
 }
 
 void process() {
 	vec3 point = TRANSFORM[3].xyz;
-	vec3 air = local_airflow(point, wind_seconds >= 0.0 ? wind_seconds : TIME);
+	float seconds = wind_seconds >= 0.0 ? wind_seconds : TIME;
 	CUSTOM.x += DELTA;
-	if (debris) {
-		float flutter = sin(CUSTOM.y + CUSTOM.x * mix(6.3, 3.7, CUSTOM.w));
-		air.y += length(air_velocity) * (0.15 + 0.12 * flutter) - mix(1.0, 0.55, CUSTOM.w);
-		VELOCITY = mix(VELOCITY, air, 1.0 - exp(-DELTA * mix(2.4, 1.4, CUSTOM.w)));
-		TRANSFORM[3].xyz = outside_tower(point + VELOCITY * DELTA);
+	if (particle_kind == PARTICLE_LITTER) {
+		float life = CUSTOM.x / LIFETIME;
+		COLOR.a = smoothstep(0.0, 0.08, life) * (1.0 - smoothstep(0.72, 1.0, life));
+		TRANSFORM[3].xyz = step_litter(point, seconds, DELTA, CUSTOM, VELOCITY);
+		if (coastal_elevation(TRANSFORM[3].xyz) < 0.1) { ACTIVE = false; }
 	} else {
-		TRANSFORM[3].xyz = advance_ribbon(point, air, CUSTOM.w, DELTA, turn_seconds, VELOCITY, CUSTOM.z);
-	}
-	if (TRANSFORM[3].y < 0.1) {
-		ACTIVE = false;
-	}
-	float life = CUSTOM.x / LIFETIME;
-	COLOR.a = smoothstep(0.0, 0.08, life) * (1.0 - smoothstep(0.72, 1.0, life));
-	if (!debris) {
-		float distance_m = distance(TRANSFORM[3].xyz, EMISSION_TRANSFORM[3].xyz);
-		// A head outside the shell may still have visible history inside it.
-		CUSTOM.y = distance_m > ribbon_range.y ? CUSTOM.y + DELTA : 0.0;
-		COLOR.a *= CUSTOM.z;
-		if (CUSTOM.y > trail_seconds || CUSTOM.z <= 0.0) {
-			ACTIVE = false;
-		}
+		record_ribbon_step(point, seconds, DELTA, EMISSION_TRANSFORM[3].xyz, TRANSFORM[3].xyz, CUSTOM, COLOR, VELOCITY, ACTIVE);
 	}
 }

@@ -1,0 +1,23 @@
+[gd_resource type="Resource" script_class="PatrolViewProfile" format=3]
+
+[ext_resource type="Script" path="res://game/locomotion/PatrolViewProfile.cs" id="1"]
+
+[sub_resource type="Curve" id="StepHeight"]
+_data = [Vector2(0, 0), 0.0, 0.0, 0, 0, Vector2(0.5, 1), 0.0, 0.0, 0, 0, Vector2(1, 0), 0.0, 0.0, 0, 0]
+point_count = 3
+
+[resource]
+script = ExtResource("1")
+StepHeight = SubResource("StepHeight")
+UphillLean = 0.025
+StairResponse = 18.0
+MaxStairLag = 0.18
+WalkBob = 0.012
+RunBob = 0.021
+StrafeRollDegrees = 1.2
+RollDegreesPerSecond = 12.0
+RunFovDegrees = 3.0
+MotionResponse = 14.0
+LookDeadzone = 0.15
+LookExponent = 1.8
+LookDegreesPerSecond = 170.0

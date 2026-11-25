@@ -5,7 +5,6 @@ using System;
 public partial class CrestFronts : MultiMeshInstance3D
 {
     private const float CalmCutoff = 0.992f;
-    private const float ResetGapS = 0.65f;
     private const float MaximumEyeHeightM = 105.0f;
     private const float AerialFadeStartM = 72.0f;
     private const float RecenterJumpM = 48.0f;
@@ -26,14 +25,21 @@ public partial class CrestFronts : MultiMeshInstance3D
     private static readonly StringName[] StaticSurfaceInputs =
     [
         "orbital_steepness", "shoreline_extent", "fft_sea_field", "particle_wave_field",
-        "coastal_bed", "swell_shelter_domain", "swell_shelter_field"
+        "coastal_grid", "coastal_bed", "swell_shelter_domain", "swell_shelter_field", "u_CoastBounds", "u_BarrierMap", "u_PitWaveSupport"
     ];
     private static readonly StringName[] AnimatedSurfaceInputs =
     [
         "ocean_wind", "wave_clock", "wave_scale", "squall", "fft_sea_times", "fft_sea_gains", "fft_swell_peak_m",
-        "particle_wave_times", "particle_wave_gain", "swell_shelter_blend"
+        "particle_wave_times", "particle_wave_gain", "swell_shelter_blend", "u_TideLevel", "u_WaveEnvelope", "u_TidePoolDebugMode"
     ];
-    private float _lastClock = -1.0f;
+    public enum ClockChange { Continuous, Seek }
+    internal enum ResetReason { None, FirstObservation, Seek, Rewind, ObserverChanged, ObserverMoved, Calm, NoWaves, NoObserver, Aerial, Resumed }
+    private enum SurveyState { Unobserved, Active, Suspended }
+    internal ResetReason LastResetReason { get; private set; }
+    private SurveyState _state;
+    private ulong _observerId;
+    private Vector3I _surveyWork;
+    private float _lastClock;
     private float _firstObservation;
     private Vector2 _lastEye;
 
@@ -46,9 +52,15 @@ public partial class CrestFronts : MultiMeshInstance3D
     }
 
     public void Setup(Vector2 wind, float steepness, ShaderMaterial water, CoastalBathymetry bed)
+        => Setup(wind, steepness, water, bed, null);
+
+    internal void Setup(Vector2 wind, float steepness, ShaderMaterial water, CoastalBathymetry bed,
+        Func<Vector2, float, Vector3> publishedSurface)
     {
         ArgumentNullException.ThrowIfNull(water);
-        _tracker = new CrestFrontTracker(wind, steepness, bed);
+        _tracker = new CrestFrontTracker(wind, steepness, bed, publishedSurface);
+        _state = SurveyState.Unobserved;
+        LastResetReason = ResetReason.None;
         _field = new CrestFrontField();
         _lip = MaterialOverride as ShaderMaterial ?? throw new InvalidOperationException("A spilling crest requires its water material.");
         _surfaceFieldsBound = false;
@@ -60,45 +72,88 @@ public partial class CrestFronts : MultiMeshInstance3D
         water.SetShaderParameter(DomainParameter, Vector4.Zero);
     }
 
-    public void UpdateFronts(Camera3D eye, float clock, Vector2 weather, float scale, FftSea sea, ShaderMaterial water)
+    public string GetResetReason() => LastResetReason.ToString();
+    public Vector3I GetSurveyWork() => _surveyWork;
+
+    public void UpdateFronts(Camera3D eye, float clock, Vector2 weather, float scale, FftSea sea, ShaderMaterial water,
+        ClockChange change = ClockChange.Continuous, float tideLevel = 0f)
     {
-        if (_tracker == null) throw new InvalidOperationException("Set up the crest survey before advancing it.");
-        if (!(float.IsFinite(clock) && clock >= 0.0f && weather.IsFinite() && float.IsFinite(scale) && scale >= 0.0f))
-            throw new ArgumentOutOfRangeException(nameof(clock), "Crest time, weather and sea scale must be valid.");
-        if (!GodotObject.IsInstanceValid(eye) || weather.Y >= CalmCutoff || scale == 0.0f)
+        ValidateObservation(clock, weather, scale, change, tideLevel);
+        LastResetReason = ResetReason.None;
+        _surveyWork = Vector3I.Zero;
+        var suspension = SuspensionReason(eye, weather.Y, scale);
+        if (suspension != ResetReason.None)
         {
-            Suspend(water);
+            Suspend(suspension, water);
             return;
         }
-        var position = new Vector2(eye.GlobalPosition.X, eye.GlobalPosition.Z);
-        float eyeHeight = eye.GlobalPosition.Y - _tracker.MeanHeightAt(position);
+        var local = ToLocal(eye.GlobalPosition);
+        var position = new Vector2(local.X, local.Z);
+        float eyeHeight = local.Y - _tracker.MeanHeightAt(position);
         if (eyeHeight >= MaximumEyeHeightM)
         {
-            Suspend(water);
+            Suspend(ResetReason.Aerial, water);
             return;
         }
-        RecenterSurvey(position, clock);
-        _tracker.Survey(position, clock, scale, weather.X, sea);
+        if (BeginObservation(eye.GetInstanceId(), position, clock, change))
+        {
+            _tracker.TideLevel = tideLevel;
+            _tracker.Survey(position, clock, scale, weather.X, sea);
+            _surveyWork = _tracker.LastSurveyWork;
+        }
         float coverage = Mathf.SmoothStep(0.0f, SurveyWarmupS, clock - _firstObservation) * (1.0f - weather.Y);
         coverage *= 1.0f - Mathf.SmoothStep(AerialFadeStartM, MaximumEyeHeightM, eyeHeight);
         DrawSegments(position, clock, weather.X, coverage, water);
     }
 
-    private void RecenterSurvey(Vector2 position, float clock)
+    private void ValidateObservation(float clock, Vector2 weather, float scale, ClockChange change, float tideLevel)
     {
-        if (_lastClock < 0.0f || clock < _lastClock || clock - _lastClock > ResetGapS || position.DistanceTo(_lastEye) > RecenterJumpM)
+        if (_tracker == null) throw new InvalidOperationException("Set up the crest survey before advancing it.");
+        if (!float.IsFinite(clock) || clock < 0) throw new ArgumentOutOfRangeException(nameof(clock));
+        if (!weather.IsFinite() || weather != weather.Clamp(Vector2.Zero, Vector2.One)) throw new ArgumentOutOfRangeException(nameof(weather));
+        if (!float.IsFinite(scale) || scale < 0) throw new ArgumentOutOfRangeException(nameof(scale));
+        if (!float.IsFinite(tideLevel)) throw new ArgumentOutOfRangeException(nameof(tideLevel));
+        if (change is not (ClockChange.Continuous or ClockChange.Seek)) throw new ArgumentOutOfRangeException(nameof(change));
+    }
+
+    private static ResetReason SuspensionReason(Camera3D eye, float calm, float scale)
+    {
+        if (!GodotObject.IsInstanceValid(eye)) return ResetReason.NoObserver;
+        if (calm >= CalmCutoff) return ResetReason.Calm;
+        return scale == 0.0f ? ResetReason.NoWaves : ResetReason.None;
+    }
+
+    private bool BeginObservation(ulong observerId, Vector2 position, float clock, ClockChange change)
+    {
+        LastResetReason = ObservationReason(observerId, position, clock, change);
+        bool survey = LastResetReason != ResetReason.None || clock > _lastClock;
+        if (LastResetReason != ResetReason.None)
         {
             _tracker.Reset();
             _firstObservation = clock;
         }
+        _state = SurveyState.Active;
+        _observerId = observerId;
         _lastClock = clock;
         _lastEye = position;
+        return survey;
     }
 
-    private void Suspend(ShaderMaterial water)
+    private ResetReason ObservationReason(ulong observerId, Vector2 position, float clock, ClockChange change)
     {
-        if (_lastClock < 0.0f) return;
-        _lastClock = -1.0f;
+        if (change == ClockChange.Seek) return ResetReason.Seek;
+        if (_state == SurveyState.Unobserved) return ResetReason.FirstObservation;
+        if (_state == SurveyState.Suspended) return ResetReason.Resumed;
+        if (clock < _lastClock) return ResetReason.Rewind;
+        if (_observerId != observerId) return ResetReason.ObserverChanged;
+        return position.DistanceTo(_lastEye) > RecenterJumpM ? ResetReason.ObserverMoved : ResetReason.None;
+    }
+
+    private void Suspend(ResetReason reason, ShaderMaterial water)
+    {
+        if (_state == SurveyState.Suspended) return;
+        LastResetReason = reason;
+        _state = SurveyState.Suspended;
         _tracker.Reset();
         Multimesh.VisibleInstanceCount = 0;
         _field.Begin(_lastEye);
@@ -133,6 +188,7 @@ public partial class CrestFronts : MultiMeshInstance3D
 
     private void SyncLip(ShaderMaterial water)
     {
+        _lip.SetShaderParameter("coast_from_world", water.GetShaderParameter("coast_from_world"));
         foreach (var parameter in LipLighting)
             _lip.SetShaderParameter(parameter, water.GetShaderParameter(parameter));
         if (!_surfaceFieldsBound)

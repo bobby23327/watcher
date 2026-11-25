@@ -31,7 +31,7 @@ F5 默认启动[游戏主场景](../game/main.tscn)。在编辑器内移动、�
 
 开发导览与玩家共用同一个 [WatchStation](../world/watch_station.tscn)。切换导览时玩家留在原处，返回时恢复玩家镜头。原有[独立导览](../survey/island_survey.tscn)仍可通过 F6 运行。操作与回归命令见[项目首页](../README.md)，实测路线见[正式玩家入口回归](tasks/player-patrol-tests.md)。
 
-两条入口复用 [IslandVisit 场景](../game/island_visit.tscn)。场景如何装配、各层拥有哪些状态，以及新增设备、海况响应和观测点时应修改的位置，见[运行时架构与扩展入口](decisions/2026-11-23-runtime-architecture.md)。
+F5 延迟加载开发导览模块，F6 直接装配同一模块。两条入口复用 [IslandVisit 场景](../game/island_visit.tscn)。场景如何装配、各层拥有哪些状态，以及新增设备、海况响应和观测点时应修改的位置，见[运行时架构与扩展入口](decisions/2026-11-23-runtime-architecture.md)。
 
 ## 组件与编辑入口
 
@@ -41,7 +41,7 @@ F5 默认启动[游戏主场景](../game/main.tscn)。在编辑器内移动、�
 | [双岛地形](tasks/coastal-relief.md)与[海滩、海床](tasks/coastal-shelf.md) | 主岛山脊、鞍部、桥头和副岛登高路线由地形烘焙工具生成。沙湾形状、贝砂坡度和海床深度在独立的海岸剖面资源中调整。 |
 | [海岸实体细节与接地过渡](tasks/coastal-details.md) | 木桩附着、钢构漆片和焊道、岩缝碎砾及墙脚湿痕可随换模和场景调整局部重建。 |
 | [草甸与风剪树](tasks/coastal-woodland.md) | 草皮与主要树木按主岛岩面落地，随海况改变摆幅。 |
-| [悬索木桥](tasks/coastal-bridge.md)与[桥体音效](tasks/coastal-bridge-audio.md) | 可独立调整锚点、净宽、节数和垂度。游戏角色行走时加入 `rope_bridge_rider` 组，桥面与绳索声音会响应脚底载荷。 |
+| [悬索木桥](tasks/coastal-bridge.md)与[桥体音效](tasks/coastal-bridge-audio.md) | 可独立调整锚点、净宽、节数和垂度。角色脚底与承重桥板实际接触时登记载荷，桥面与绳索声音据此响应。 |
 | [水下视野](tasks/coastal-optics.md) | 镜头越过实际波面触发 `CoastalSubmersion.ImmersionChanged`，可订阅该信号切换潜水音效或交互提示。 |
 | [塔身与光学装置](tasks/tower.md) | 单独摆放门廊、风廊、玻璃、棱镜等组件，或设置主灯供电、滤色、转速。 |
 | [三层塔内设施](tasks/quarters.md) | 按层调整家具、工作台及其子设备。在楼层内移动 `GuideEye` 和 `GuideTarget` 可直接修改对应导览机位。 |
@@ -50,11 +50,19 @@ F5 默认启动[游戏主场景](../game/main.tscn)。在编辑器内移动、�
 | [海洋、天空与远景](tasks/weather.md) | 调节双级 FFT 海谱、近岸小波、破浪与接触白沫。暴雨和静海的能量参数见[动态海洋](tasks/dynamic-ocean.md)。 |
 | [拍岸浪花与湿面](tasks/coastal-impact.md) | 海滩平推白沫，陡礁产生受光水柱，细桩产生低矮绕流。事件同时控制海面泡沫和岸面干湿，导览和正式巡视共用。 |
 | [模型挡浪](tasks/swell-runtime.md) | 岛岸、码头和防波墩会削弱背侧涌浪。给网格或其父节点添加 `wave_barrier` 组即可接入。模型移动、开缺口或被水淹没后，涌浪按距离逐步传入背侧。[防波墩实机对照](media/breakwater-swell.mp4) |
-| [海鸥](../world/weather/Gulls.cs) | 银鸥依邻鸟、风向和地形沿崖与塔身滑翔，在外廊栏杆和两岛岩台停栖。打开[银鸥场景](../world/weather/gulls/silver_gull.tscn)，选中 `AnimationPlayer` 可在时间轴调整七段骨骼动作。`takeoff` 中的 `toe_off` 标记控制实际离地时刻。[模型近照](media/gull-perch.webp) · [落栏](media/gull-landing.mp4) · [起飞](media/gull-takeoff.mp4) · [蒙皮与接地回归](../tests/GullRigTest.cs) · [飞行与撤离回归](../tests/GullFlightTest.cs) |
+| [海鸥](../world/weather/Gulls.cs) | 银鸥按局部风、坡面升力与六个可见近邻飞行，沿崖或塔身滑翔，靠近栏杆和岩台时检查实际净空。近场巡岛玩家能引起注视与连锁惊飞。[动画与模拟说明](#海鸥飞行与表现) · [蒙皮与接地回归](../tests/GullRigTest.cs) · [飞行与撤离回归](../tests/GullFlightTest.cs) |
 
 日照、游戏时钟、笔触材质、灰阶标准和图形性能的复测方式见[昼夜与油画材质](tasks/nordic-light.md)。
 
 旋转主灯的局部体积雾、灯室雾流、动态反弹光、静海与南阶水洼倒影、HDR 输出和线性辉光共同使用正式玩家场景。[实现、观察位置与实机验收](tasks/beacon-lighting.md)
+
+### 海鸥飞行与表现
+
+位置由空速加局部风推进，拍翼负荷和侧倾以空速计算。正常天气下可借坡面升力盘旋。暴雨中鸟群边拉升边迎风拍翼，异常静海中受惊后低空急飞。栏杆和岩台优先检查低进拉起曲线，在净空不足时改走高位进近。落脚以姿态和脚底为准，起飞仍由 `takeoff` 的 `toe_off` 标记控制离地。可在[银鸥场景](../world/weather/gulls/silver_gull.tscn)的 `AnimationPlayer` 时间轴调整七段动作。
+
+每个物理帧更新四只鸟的巡航决策。整个巡航位移在地形高度图及灯塔包络均留有净空时可跳过精确扫掠。进近、落脚和离地仍检查碰撞。时钟倍率超过 4× 时，最大子步从 1/24 秒改为 1/12 秒，受阻时探测两个避障方向。视锥外暂停采样姿态，35 米外按约 18 Hz 更新，18 米外停用骨骼微调，30 米外关闭海鸥阴影投射。收翼权重变化时才写入网格，动画混合仍按原曲线推进。
+
+相关依据见[落栖轨迹](https://www.nature.com/articles/s41586-022-04861-4)、[海鸥翼型与俯仰稳定性](https://pmc.ncbi.nlm.nih.gov/articles/PMC9477410/)与[椋鸟群的拓扑近邻观测](https://pmc.ncbi.nlm.nih.gov/articles/PMC2234121/)。
 
 ## 玩法接入
 

@@ -57,7 +57,8 @@ public partial class LayeredRainTest : AsyncSceneTest
     {
         var air = new AirConditions(270, 13, 0);
         var shower = new CloudWind(air);
-        shower.Select(WeatherPreset.Thundershower);
+        var course = GD.Load<WeatherPreview>("res://world/weather/processes/previews/shower.tres");
+        shower.SetCourse(course.Preset, air, Vector2.Zero, course.SpawnDistanceKm, course.CrossTrackKm, 0);
         var centre = shower.CenterKm * 1000 + air.Velocity * (CloudWind.ShowerBaseKm * 1000 / Weather.RainFallSpeed);
         var dryEdge = new Vector3(centre.X + 1000 * CloudWind.ShowerEdgeKm + 28, 0, centre.Y);
         _rain.SetWind(air.Velocity);

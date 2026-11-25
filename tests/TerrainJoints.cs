@@ -28,7 +28,7 @@ public partial class TerrainJoints : AsyncSceneTest
         AuditPorchHardware();
         AuditFootings();
         foreach (var route in SiteLayout.Routes)
-            AuditPath(route.Station, route.Waypoints, Vector3.Zero);
+            AuditPath(route.Station, route.SurveyedWaypoints(), Vector3.Zero);
         AuditPath("main bridgehead", CoastalLayout.MainApproach, Vector3.Zero);
         AuditPath("outer trail", CoastalLayout.SatelliteClimb, CoastalLayout.SatelliteOrigin);
         foreach (Node fixture in Root.GetChildren()) fixture.QueueFree();

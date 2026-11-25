@@ -1,5 +1,7 @@
 using Godot;
+using Watcher.Domain.Bridges;
 using System;
+using System.Collections.Generic;
 
 [Tool]
 [GlobalClass]
@@ -7,7 +9,12 @@ public partial class CoastalRopeBridge : Node3D, IEnvironmentPlayback, IWindRece
 {
     public float EnvironmentRate { private get; set; } = 1;
     public const float MinSpan = 2.0f;
-    public const string RiderGroup = "rope_bridge_rider";
+    private const int DeckPhysicsPriority = -10;
+    private const float LandingImpactThreshold = 0.8f;
+    private const float MaxLandingImpactSpeed = 6.5f;
+    private const float LandingMomentumTransfer = 0.58f;
+    private const float WalkingFootfallSpeed = 0.18f;
+    private const float BriskFootfallSpeed = 0.82f;
     [ExportGroup("Surveyed landings")]
     private Vector3 _mainAnchor = new Vector3(-20, 15, 12);
     [Export]
@@ -65,22 +72,37 @@ public partial class CoastalRopeBridge : Node3D, IEnvironmentPlayback, IWindRece
             QueueRebuild();
         }
     }
-    public float RiderLoad
+    private BridgeConditionProfile _condition;
+    [Export]
+    public BridgeConditionProfile Condition
     {
-        get => _motion.RiderLoad;
+        get => _condition;
+        set
+        {
+            _condition = value;
+            QueueRebuild();
+        }
     }
-    private BridgeMotion _motion = new BridgeMotion();
+
+    public float RiderLoad => _motion.RiderLoad;
+    internal float WindSwaySpeed => _air.SwaySpeed;
+    private readonly BridgeMotion _motion = new();
+    private readonly HashSet<CharacterBody3D> _riders = new();
+    private readonly HashSet<ulong> _landedActors = new();
     private HorizontalWind _wind = HorizontalWind.SeaBreeze;
     private BridgeRopes _rig;
+    private BridgeAerodynamics _air;
     private Node3D _assembly;
-    private Godot.Collections.Array<AnimatableBody3D> _bays = new();
+    private BridgeDeckBay[] _bays = [];
     private Vector3[] _centers = [];
     private Vector3[] _banks = [];
+    private Vector3[] _rest = [];
+    private float[] _rolls = [];
     private bool _rebuildPending = false;
 
     public override void _Ready()
     {
-        ProcessPhysicsPriority = -10;
+        ProcessPhysicsPriority = DeckPhysicsPriority;
         Rebuild();
     }
 
@@ -95,9 +117,17 @@ public partial class CoastalRopeBridge : Node3D, IEnvironmentPlayback, IWindRece
 
     public Vector3 SampleDeckPosition(float progress)
     {
-        if (!(progress >= 0.0f && progress <= 1.0f))
-            throw new InvalidOperationException("Deck progress must be between its two fixed landings.");
-        return ToGlobal(_motion.Point(progress));
+        if (!(progress >= 0f && progress <= 1f)) throw new ArgumentOutOfRangeException(nameof(progress));
+        if (_bays.Length == 0) throw new InvalidOperationException("The bridge deck has not been built.");
+        float position = progress * _bays.Length;
+        int bay = BayIndex(progress);
+        return ToGlobal(_centers[bay].Lerp(_centers[bay + 1], position - bay));
+    }
+
+    internal (Vector3 Position, float Speed) SampleStrain()
+    {
+        var (progress, speed) = _motion.PeakStrain(ClearWidth * 0.5f);
+        return (SampleDeckPosition(progress), speed);
     }
 
     private void QueueRebuild()
@@ -112,13 +142,10 @@ public partial class CoastalRopeBridge : Node3D, IEnvironmentPlayback, IWindRece
     private void Rebuild()
     {
         _rebuildPending = false;
-        var run = new Vector2(OuterAnchor.X - MainAnchor.X, OuterAnchor.Z - MainAnchor.Z).Length();
-        if (run <= MinSpan || ClearWidth <= 0.0f || CableSag <= 0.0f || ArticulatedBays < 3)
-        {
-            GD.PushError("Rope bridge needs distinct landings, positive width and sag, and at least three bays.");
-            return;
-        }
+        var condition = Condition?.Compile(ArticulatedBays, BridgeJoinery.PlanksPerBay)
+            ?? BridgeCondition.Compile(ArticulatedBays, BridgeJoinery.PlanksPerBay, [], []);
         _motion.Configure(MainAnchor, OuterAnchor, CableSag, ClearWidth, ArticulatedBays);
+        _riders.Clear();
         if (GodotObject.IsInstanceValid(_assembly))
         {
             RemoveChild(_assembly);
@@ -127,38 +154,43 @@ public partial class CoastalRopeBridge : Node3D, IEnvironmentPlayback, IWindRece
         _assembly = new Node3D();
         _assembly.Name = "SuspensionAssembly";
         AddChild(_assembly);
-        BuildComponents();
+        BuildComponents(condition);
         Pose(0);
         GetNode<Marker3D>("MainLanding").Position = MainAnchor;
         GetNode<Marker3D>("OuterLanding").Position = OuterAnchor;
     }
 
-    private void BuildComponents()
+    private void BuildComponents(BridgeCondition condition)
     {
         var joinery = new BridgeJoinery();
-        _bays.Clear();
+        _bays = new BridgeDeckBay[ArticulatedBays];
         _centers = new Vector3[ArticulatedBays + 1];
         _banks = new Vector3[ArticulatedBays + 1];
+        _rest = new Vector3[ArticulatedBays + 1];
+        _rolls = new float[ArticulatedBays + 1];
+        _air = new BridgeAerodynamics(ArticulatedBays);
+        for (int i = 0; i < _rest.Length; i++) _rest[i] = _motion.RestingPoint((float)i / ArticulatedBays);
         for (int i = 0; i < ArticulatedBays; i++)
         {
-            var a = _motion.RestingPoint((float)i / ArticulatedBays);
-            var b = _motion.RestingPoint((float)(i + 1) / ArticulatedBays);
-            var bay = joinery.BuildBay(i, a.DistanceTo(b), ClearWidth);
-            _bays.Add(bay);
+            bool suspended = i > 0 && i < ArticulatedBays - 1;
+            var bay = joinery.BuildBay(this, i, _rest[i].DistanceTo(_rest[i + 1]), ClearWidth, suspended, condition);
+            _bays[i] = bay;
             _assembly.AddChild(bay);
         }
-        AddLanding(joinery, MainAnchor, _motion.Horizontal, "MainMooring");
-        AddLanding(joinery, OuterAnchor, -_motion.Horizontal, "OuterMooring");
+        var shoreCords = new List<BridgeRigVisuals.ShoreCord>();
+        AddLanding(joinery, MainAnchor, _motion.Horizontal, "MainMooring", shoreCords);
+        AddLanding(joinery, OuterAnchor, -_motion.Horizontal, "OuterMooring", shoreCords);
         _rig = new BridgeRopes();
         _rig.Name = "HandropesAndHangers";
-        _rig.Prepare(_bays, joinery.MakeHitch(), joinery.Fittings);
+        _rig.Prepare(_bays, joinery.MakeHitch(), _rest, _motion.Across, ClearWidth, shoreCords, condition);
         _assembly.AddChild(_rig);
     }
 
-    private void AddLanding(BridgeJoinery joinery, Vector3 at, Vector3 travel, string id)
+    private void AddLanding(BridgeJoinery joinery, Vector3 at, Vector3 travel, string id,
+        List<BridgeRigVisuals.ShoreCord> shoreCords)
     {
         var bearingLength = _motion.HorizontalLength / ArticulatedBays;
-        Node3D landing = joinery.BuildLanding(at, travel, _motion.Across, ClearWidth, bearingLength);
+        Node3D landing = joinery.BuildLanding(at, travel, _motion.Across, ClearWidth, bearingLength, shoreCords);
         landing.Name = id;
         _assembly.AddChild(landing);
     }
@@ -166,46 +198,94 @@ public partial class CoastalRopeBridge : Node3D, IEnvironmentPlayback, IWindRece
     public override void _PhysicsProcess(double deltaSeconds)
     {
         float delta = (float)deltaSeconds;
-        if (Engine.IsEditorHint() || _bays.Count == 0)
+        if (Engine.IsEditorHint() || _bays.Length == 0)
             return;
-        var side = (GlobalBasis * _motion.Across).Normalized();
-        float crosswind = new Vector2(side.X, side.Z).Dot(_wind.Heading) * _wind.SwayStrength();
-        var centre = ToGlobal(_motion.RestingPoint(0.5f));
-        float gust = _wind.GustAt(centre, _motion.Clock);
-        _motion.Tick(delta * EnvironmentRate, crosswind * Mathf.Lerp(0.26f, 1f, gust), LoadProgress(), delta);
+        GatherLoads();
+        _landedActors.Clear();
+        _air.Advance(delta * EnvironmentRate, _wind, GlobalTransform, _motion.Across, _rest);
+        _motion.Tick(delta);
         Pose(delta);
     }
 
-    private float LoadProgress()
+    internal void AddRider(CharacterBody3D actor) => _riders.Add(actor);
+    internal void RemoveRider(CharacterBody3D actor) => _riders.Remove(actor);
+
+    private void GatherLoads()
     {
-        foreach (var actor in GetTree().GetNodesInGroup(RiderGroup))
+        _motion.BeginLoads();
+        foreach (var bay in _bays) bay.ClearBoardLoads();
+        foreach (var body in _riders)
         {
-            if (actor is CharacterBody3D body && body.IsOnFloor())
-            {
-                var progress = _motion.RiderProgress(ToLocal(body.GlobalPosition));
-                if (progress >= 0.0f)
-                    return progress;
-            }
+            if (!TryTread(body.GlobalPosition, out var progress, out var feet)) continue;
+            _motion.AddRider(progress, AcrossOffset(feet), body.GetGravity().Length());
+            _bays[BayIndex(progress)].LoadBoard(feet.Z);
         }
-        return -1.0f;
     }
+
+    internal void LandOnDeck(PlayerContact contact)
+    {
+        var actor = contact.Actor;
+        if (actor is not IWeightBearingActor { BearsWeight: true })
+            return;
+        float impactSpeed = -contact.RelativeVelocity.Dot(actor.UpDirection);
+        if (impactSpeed >= LandingImpactThreshold && _landedActors.Add(actor.GetInstanceId()))
+            LoadImpulse(contact.Position, Mathf.Min(impactSpeed, MaxLandingImpactSpeed) * LandingMomentumTransfer);
+    }
+
+    internal void PlantFoot(Vector3 position, float pace) =>
+        LoadImpulse(position, Mathf.Lerp(WalkingFootfallSpeed, BriskFootfallSpeed, pace));
+
+    private void LoadImpulse(Vector3 position, float equivalentSpeed)
+    {
+        if (!TryTread(position, out var progress, out var feet)) return;
+        _motion.AddImpulse(progress, AcrossOffset(feet), equivalentSpeed);
+        _bays[BayIndex(progress)].KickBoard(feet.Z, equivalentSpeed);
+    }
+
+    private bool TryTread(Vector3 worldPoint, out float progress, out Vector3 bayPoint)
+    {
+        var local = ToLocal(worldPoint);
+        progress = _motion.LongitudinalProgress(local);
+        if (progress < 0f || progress > 1f)
+        {
+            bayPoint = default;
+            return false;
+        }
+        var bay = _bays[BayIndex(progress)];
+        bayPoint = bay.Transform.AffineInverse() * local;
+        return bay.ReachesTread(bayPoint);
+    }
+
+    private int BayIndex(float progress) => Mathf.Min(Mathf.FloorToInt(progress * _bays.Length), _bays.Length - 1);
+
+    private float AcrossOffset(Vector3 feet) => Mathf.Clamp(feet.X, -ClearWidth * 0.5f, ClearWidth * 0.5f);
 
     private void Pose(float delta)
     {
+        int bays = _bays.Length;
         for (int i = 0; i < _centers.Length; i++)
         {
-            var u = (float)i / ArticulatedBays;
-            _centers[i] = _motion.Point(u);
-            _banks[i] = _motion.Bank(u);
+            var u = (float)i / bays;
+            var wind = _air.Pose(i);
+            _centers[i] = _rest[i] + _motion.Across * wind.Sway + Vector3.Up * (_motion.HeightOffset(u) + wind.Heave);
+            _rolls[i] = _motion.BankAngle(u, wind.Roll);
+            _banks[i] = _motion.Across.Rotated(_motion.Horizontal, _rolls[i]);
         }
-        for (int i = 0; i < _bays.Count; i++)
+        for (int i = 0; i < bays; i++)
         {
-            var along = (_centers[i + 1] - _centers[i]).Normalized();
-            var approxSide = (_banks[i + 1] + _banks[i]).Normalized();
-            var up = along.Cross(approxSide).Normalized();
-            var frame = new Basis(up.Cross(along), up, along);
-            _bays[i].Transform = new Transform3D(frame, (_centers[i + 1] + _centers[i]) * 0.5f);
+            if (delta > 0f && (i == 0 || i == bays - 1)) continue;
+            _bays[i].Transform = BayPose(i);
+            _bays[i].AnimateBoards(delta);
         }
-        _rig.Refit(_centers, _banks, ClearWidth, delta, _wind, _motion.Clock, delta * EnvironmentRate);
+        _rig.Refit(_centers, _banks, _rolls, delta, delta * EnvironmentRate, _wind, _air);
+    }
+
+    private Transform3D BayPose(int index)
+    {
+        var a = _centers[index];
+        var b = _centers[index + 1];
+        var along = a.DirectionTo(b);
+        var up = along.Cross(_banks[index] + _banks[index + 1]).Normalized();
+        return new Transform3D(new Basis(up.Cross(along), up, along), (a + b) * 0.5f);
     }
 }

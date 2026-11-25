@@ -13,7 +13,12 @@ uniform vec4 drowned_silt : source_color = vec4(0.36, 0.40, 0.35, 1.0);
 uniform vec4 basalt_scree : source_color = vec4(0.19, 0.23, 0.235, 1.0);
 uniform vec3 shelf_sky_irradiance = vec3(0.0);
 uniform float swash_activity = 0.0;
+const float DAMP_SAND_REACH_M = 0.75;
+const float SATURATED_SAND_DARKENING = 0.38;
+const float CAPILLARY_OFFSET_M = 0.12;
 varying vec3 site;
+varying vec3 surveyed_bed;
+varying vec3 view_grain_tilt;
 
 float hash(vec2 p) {
 	vec3 q = fract(vec3(p.xyx) * 0.1031);
@@ -31,7 +36,9 @@ float field(vec2 p) {
 
 void vertex() {
 	site = VERTEX;
-	caustic_parcel_depth = shelf_receiver((MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz,
+	view_grain_tilt = MODELVIEW_NORMAL_MATRIX * vec3(0.020, 0.0, 0.059);
+	surveyed_bed = (coast_from_world * MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	caustic_parcel_depth = shelf_receiver(surveyed_bed,
 			caustic_strength > 0.0 && solar_direction.y > 0.0, swash_activity > 0.0);
 	rain_face = normalize(MODEL_NORMAL_MATRIX * NORMAL);
 }
@@ -68,37 +75,93 @@ vec3 sediment_pigment(float sand_mask, float pixel_m, out SandDetail detail) {
 	return mix(stone, grains * (1.0 + ridge * (0.022 + 0.025 * underwater) + mica * resolution * 0.20), sand);
 }
 
-float sand_afterwash(float sand, float column, float pixel_m) {
-	if (swash_activity <= 0.0 || sand <= 0.01 || pixel_m > 0.32 || exposed_afterwash(column) <= 0.0) return 0.0;
-	vec2 downhill = length(rain_face.xz) > 0.01 ? normalize(rain_face.xz) : shore_wave_heading;
-	return sand * swash_activity * stranded_lace(site.xz, retained_sand_at(site.xz), column, pixel_m, downhill);
+float sand_afterwash(float sand, float column, float pixel_m, inout vec3 pigment) {
+	if (swash_activity <= 0.0 || sand <= 0.01 || column <= -DAMP_SAND_REACH_M || column >= WATER_EDGE_DEPTH_M) return 0.0;
+	float retained = retained_sand_at(surveyed_bed.xz);
+	float damp = smoothstep(-DAMP_SAND_REACH_M, -AFTERWASH_EXPOSURE_M.x, column)
+			* (1.0 - smoothstep(0.0, WATER_EDGE_DEPTH_M, column));
+	pigment *= 1.0 - SATURATED_SAND_DARKENING * damp * retained * sand * swash_activity;
+	if (pixel_m >= STRANDED_FAR_FADE_M.y || exposed_afterwash(column) <= 0.0) return 0.0;
+	return sand * swash_activity * stranded_lace(surveyed_bed.xz, retained, column, pixel_m, backwash_direction(rain_face));
+}
+
+const vec3 DEBUG_BACKGROUND = vec3(0.018);
+
+float cell_water_column(vec2 barrier, float level) {
+	if (barrier.g <= 0.0) return 0.0;
+	ivec2 cell = tide_pool_cell(surveyed_bed.xz, textureSize(u_TidalTerrain, 0));
+	return level - texelFetch(u_TidalTerrain, cell, 0).r;
+}
+
+vec3 pool_debug_color(vec2 barrier, vec2 state, float bed_y) {
+	if (u_TidePoolDebugMode == TIDE_DEBUG_CUTOUT)
+		return barrier.g > 0.0 && u_WaveEnvelope <= barrier.r ? vec3(1.0, 0.0, 1.0) : DEBUG_BACKGROUND;
+	if (u_TidePoolDebugMode == TIDE_DEBUG_PITS)
+		return barrier.g > 0.0 ? vec3(0.0, 0.62, 1.0) : DEBUG_BACKGROUND;
+	if (u_TidePoolDebugMode == TIDE_DEBUG_STATE) {
+		float stored = cell_water_column(barrier, state.r);
+		float column = barrier.g > 0.0 && stored > 0.001 ? clamp(state.r - bed_y, 0.0, 1.0) : 0.0;
+		return vec3(column, state.g, 0.0);
+	}
+	// Centre the heat ramp on the intertidal zone while retaining contrast on the deeper shelf.
+	float heat = 0.5 + atan(barrier.r) / PI;
+	return mix(mix(vec3(0.025, 0.02, 0.32), vec3(0.0, 0.68, 0.74), min(2.0 * heat, 1.0)),
+			vec3(1.0, 0.48, 0.03), max(2.0 * heat - 1.0, 0.0));
+}
+
+void sediment_footprint(vec3 view_position, vec3 world, SandDetail detail, float moisture, float pixel_m,
+		inout vec3 pigment, inout float roughness, inout vec3 normal, out float ao) {
+	vec3 mark = ground_print(world, true, detail.dry * (1.0 - moisture), detail.mica, pixel_m) * detail.sand;
+	normal = relief_normal(view_position, normal, mark.x);
+	ao = 1.0 - 0.32 * clamp(-mark.x / 0.015, 0.0, 1.0);
+	pigment *= 1.0 - mark.y * mix(0.34, 0.22, detail.dry);
+	roughness = mix(roughness, min(roughness, mix(0.24, 0.74, detail.dry)), clamp(mark.y, 0.0, 1.0));
+}
+
+vec3 sediment_light(vec3 world, mat4 inverse_view, float connected, vec3 normal, float ao, vec3 pigment,
+		out float sun_visibility) {
+	float sunlight = solar_cloud_transmission(world, solar_direction);
+	vec2 focus = mix(vec2(1.0), shallow_light_gains(caustic_parcel_depth, mat3(coast_from_world) * solar_direction,
+			sunlight * island_solar_gain), connected);
+	sun_visibility = sunlight * focus.x;
+	// The continuous shelf extends outside the cliff GI volume. Its sky fill must survive frustum culling of the cliffs.
+	float sky_exposure = 0.5 + 0.5 * (mat3(inverse_view) * normal).y;
+	return pigment * shelf_sky_irradiance * (sky_exposure * ao * focus.y);
+}
+
+void finish_wet_sand(float wet, float connected, float sand, float pixel_m, vec3 macro_normal,
+		inout vec3 pigment, inout float roughness, inout vec3 normal) {
+	pigment *= mix(1.0, 0.38, wet);
+	roughness = mix(roughness, 0.08, wet);
+	normal = normalize(mix(normal, macro_normal, wet * 0.6));
+	float lace = sand_afterwash(sand * connected, caustic_parcel_depth.z, pixel_m, pigment);
+	pigment = mix(pigment, STRANDED_LACE_PIGMENT, lace);
+	roughness = mix(roughness, 0.72, lace);
 }
 
 void fragment() {
+	float connected = tide_pool_ocean_alpha(surveyed_bed.xz, u_WaveEnvelope);
 	float pixel_m = max(fwidth(site.x), fwidth(site.z));
 	SandDetail detail;
 	ALBEDO = sediment_pigment(COLOR.r, pixel_m, detail);
-	vec3 tilt = (VIEW_MATRIX * vec4(0.020, 0.0, 0.059, 0.0)).xyz;
-	NORMAL = normalize(NORMAL + tilt * detail.ridge * detail.sand);
+	vec2 capillary_m = vec2(detail.strata - 0.5, detail.gravel - 0.5) * CAPILLARY_OFFSET_M;
+	float wet = tide_pool_sand_wetness(surveyed_bed.xz, capillary_m) * COLOR.r;
+	vec3 macro_normal = NORMAL;
+	NORMAL = normalize(NORMAL + view_grain_tilt * detail.ridge * detail.sand);
 	ROUGHNESS = mix(0.40, 0.88, detail.dry) + 0.09 * detail.gravel;
 	SPECULAR = mix(0.42, 0.25, detail.dry);
 	float moisture = surface_moisture(rain_face);
 	rain_finish(moisture * detail.dry, detail.strata * 0.65, 0.46, ALBEDO, ROUGHNESS);
 	vec3 world = (INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz;
-	vec3 print_relief = ground_print(world, true, detail.dry * (1.0 - moisture), detail.mica, pixel_m) * detail.sand;
-	NORMAL = relief_normal(VERTEX, NORMAL, print_relief.x);
-	float cavity = clamp(-print_relief.x / 0.015, 0.0, 1.0);
-	AO = 1.0 - 0.32 * cavity;
-	ALBEDO *= 1.0 - print_relief.y * mix(0.34, 0.22, detail.dry);
-	ROUGHNESS = mix(ROUGHNESS, min(ROUGHNESS, mix(0.24, 0.74, detail.dry)), clamp(print_relief.y, 0.0, 1.0));
-	float lace = sand_afterwash(COLOR.r, caustic_parcel_depth.z, pixel_m);
-	ALBEDO = mix(ALBEDO, STRANDED_LACE_PIGMENT, lace);
-	ROUGHNESS = mix(ROUGHNESS, 0.72, lace);
-	float sunlight = solar_cloud_transmission(world, solar_direction);
-	vec2 focus = shallow_light_gains(caustic_parcel_depth, solar_direction, sunlight * island_solar_gain);
-	land_sun_visibility = sunlight * focus.x;
+	sediment_footprint(VERTEX, world, detail, moisture, pixel_m, ALBEDO, ROUGHNESS, NORMAL, AO);
+	finish_wet_sand(wet, connected, COLOR.r, pixel_m, macro_normal, ALBEDO, ROUGHNESS, NORMAL);
+	float sun_visibility;
+	EMISSION = sediment_light(world, INV_VIEW_MATRIX, connected, NORMAL, AO, ALBEDO, sun_visibility);
+	land_sun_visibility = sun_visibility;
 	land_specular = SPECULAR;
-	// The continuous shelf extends outside the cliff GI volume. Its sky fill must survive frustum culling of the cliffs.
-	float sky_exposure = 0.5 + 0.5 * (mat3(INV_VIEW_MATRIX) * NORMAL).y;
-	EMISSION = ALBEDO * shelf_sky_irradiance * (sky_exposure * AO * focus.y);
+	if (u_TidePoolDebugMode != TIDE_DEBUG_OFF && tide_pool_in_survey(surveyed_bed.xz)) {
+		ALBEDO = vec3(0.0);
+		EMISSION = pool_debug_color(tide_pool_barrier(surveyed_bed.xz), tide_pool_state(surveyed_bed.xz), surveyed_bed.y);
+		land_specular = 0.0;
+	}
 }

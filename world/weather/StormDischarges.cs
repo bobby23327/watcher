@@ -16,40 +16,50 @@ internal readonly record struct LightningPulse(float Leader, float Core, float B
 internal sealed class StormDischarges
 {
     private enum Phase { Quiet, Discharging, Clearing }
-    private const float FirstStrikeSeconds = 4.5f;
+    private readonly Func<Transform3D> _stationFrame;
+    private readonly Func<Vector2, float> _meanDepth;
+    private readonly Func<Vector2, float> _seaHeight;
+    private OpeningStrike? _opening;
     private const float LeaderSeconds = 0.13f;
     private const float ExtinctionSeconds = 1.16f;
     private const float ClearingSeconds = 0.36f;
     private const float MaxVisualStep = 1f / 30f;
     private Random _random = new(47149);
-    private double _next = FirstStrikeSeconds;
+    private double _next;
     private float _age;
     private Phase _phase;
     private LightningPulse _releaseFrom;
     private int _serial;
-    private bool _first = true;
     internal LightningStrike Strike { get; private set; }
     internal LightningPulse Pulse { get; private set; }
     internal bool IsLightingCloud => _phase == Phase.Discharging && Pulse.Cloud > 0;
     internal float ClearingGain => _phase == Phase.Clearing ? 1f - Mathf.SmoothStep(0f, ClearingSeconds, _age) : 0f;
 
-    internal void Reseed(int seed)
+    internal StormDischarges(Func<Transform3D> stationFrame, Func<Vector2, float> meanDepth, Func<Vector2, float> seaHeight)
     {
-        _random = new Random(seed);
+        _stationFrame = stationFrame ?? throw new ArgumentNullException(nameof(stationFrame));
+        _meanDepth = meanDepth ?? throw new ArgumentNullException(nameof(meanDepth));
+        _seaHeight = seaHeight ?? throw new ArgumentNullException(nameof(seaHeight));
         Reset();
     }
 
-    internal void Reset()
+    internal void Reseed(int seed, OpeningStrike? opening = null)
     {
-        _first = true;
-        _next = FirstStrikeSeconds;
+        _random = new Random(seed);
+        Reset(opening);
+    }
+
+    internal void Reset(OpeningStrike? opening = null)
+    {
+        _opening = opening;
+        _next = opening?.Delay ?? Range(10, 24);
         if (_phase != Phase.Discharging) return;
         _releaseFrom = Pulse;
         _age = 0;
         _phase = Phase.Clearing;
     }
 
-    internal bool Advance(float delta, float frameSeconds, WeatherPreset preset, float charge, Vector2 cellKm, Func<Vector2, float> seaHeight)
+    internal bool Advance(float delta, float frameSeconds, WeatherPreset preset, float charge, Vector2 cellKm)
     {
         if (delta < 0 || !float.IsFinite(delta) || frameSeconds < 0 || !float.IsFinite(frameSeconds))
             throw new ArgumentOutOfRangeException(nameof(delta));
@@ -62,10 +72,10 @@ internal sealed class StormDischarges
             return false;
         }
         if (charge <= 0 || _next > 0) return false;
-        Strike = Place(preset, charge, cellKm, seaHeight);
+        Strike = Place(preset, charge, cellKm);
         _age = Mathf.Min((float)-_next, visualStep);
         _next = preset == WeatherPreset.Supercell ? Range(7, 15) : Range(10, 24);
-        _first = false;
+        _opening = null;
         _phase = Phase.Discharging;
         Pulse = Sample(_age);
         return true;
@@ -86,25 +96,35 @@ internal sealed class StormDischarges
             : Sample(_age);
     }
 
-    private LightningStrike Place(WeatherPreset preset, float charge, Vector2 cellKm, Func<Vector2, float> seaHeight)
+    private LightningStrike Place(WeatherPreset preset, float charge, Vector2 cellKm)
     {
         bool cell = preset is WeatherPreset.Thundershower or WeatherPreset.Supercell;
-        bool ground = _first ? !cell : _random.NextDouble() < (cell ? 0.42 : 0.76);
-        float angle = !cell && _first ? Range(0.31f, 0.63f) : Range(-Mathf.Pi, Mathf.Pi);
+        bool surface = _opening?.Terminal == LightningTerminal.Sea ||
+            (_opening == null && _random.NextDouble() < (cell ? 0.42 : 0.76));
+        var angles = _opening?.Bearings ?? new Vector2(-Mathf.Pi, Mathf.Pi);
+        float angle = Range(angles.X, angles.Y);
         var bearing = new Vector2(Mathf.Sin(angle), Mathf.Cos(angle));
-        float radius = preset == WeatherPreset.Supercell ? Range(1100, 5400) : Range(220, 1150);
-        var xz = cell ? cellKm * 1000 + bearing * radius : bearing * (_first ? Range(280, 430) : Range(170, 1450));
-        // Keep ground terminals clear of both islands when a compact cell passes over the station.
-        if (ground && xz.Length() < 165f) xz = (xz.LengthSquared() > 0 ? xz.Normalized() : bearing) * 165f;
+        var xz = StrikePosition(preset, cellKm, bearing, cell);
+        bool ground = surface && _meanDepth(xz) > 0;
         float glowRadius = preset == WeatherPreset.Supercell ? 7f : cell ? 1.4f : 0.62f;
-        float baseY = cell ? CloudWind.ShowerBaseKm * 1000f : Range(670, 880);
+        float baseY = _stationFrame().Origin.Y + (cell ? CloudWind.ShowerBaseKm * 1000f : Range(670, 880));
         float cloudY = ground ? baseY : baseY + Range(380, preset == WeatherPreset.Supercell ? 3300 : 1400);
         var cloud = new Vector3(xz.X + Range(-100, 100), cloudY, xz.Y + Range(-100, 100));
-        var end = ground ? new Vector3(xz.X, seaHeight(xz), xz.Y)
+        var end = ground ? new Vector3(xz.X, _seaHeight(xz), xz.Y)
             : cloud + new Vector3(bearing.X, 0.24f, bearing.Y) * (glowRadius * 900f);
         float second = Range(0.19f, 0.29f);
         float third = _random.NextDouble() < 0.45 ? second + Range(0.16f, 0.24f) : float.PositiveInfinity;
         return new(++_serial, cloud, end, ground, Range(0.84f, 1.14f) * charge, second, third, glowRadius);
+    }
+
+    private Vector2 StrikePosition(WeatherPreset preset, Vector2 cellKm, Vector2 bearing, bool cell)
+    {
+        var distances = _opening?.Distances ?? (preset == WeatherPreset.Supercell ? new Vector2(1100, 5400) :
+            cell ? new Vector2(220, 1150) : new Vector2(170, 1450));
+        var offset = bearing * Range(distances.X, distances.Y);
+        if (cell) return cellKm * 1000 + offset;
+        var world = _stationFrame() * new Vector3(offset.X, 0, offset.Y);
+        return new Vector2(world.X, world.Z);
     }
 
     private LightningPulse Sample(float age)

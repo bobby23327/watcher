@@ -13,9 +13,11 @@ public partial class FoamTransport : Node
     public const int TargetCount = 2;
     public static readonly Godot.Collections.Array<StringName> SurfaceControls = new()
     {
-        "wave_scale",
+        "shoal_radii_m", "eddy_center_m", "current_speeds", "eddy_motion",
+        "coastal_grid", "wave_scale", "u_CoastBounds", "u_TideLevel", "u_WaveEnvelope",
         "orbital_steepness",
         "shore_wave_heading",
+        "rock_chart", "rock_slices", "rock_lap_activity",
         "shoreline_extent",
         "offshore_rise_m",
         "particle_wave_times",
@@ -29,7 +31,7 @@ public partial class FoamTransport : Node
     };
     public static readonly Godot.Collections.Array<StringName> SurfaceFields = new()
     {
-        "particle_wave_field", "fft_sea_field", "coastal_bed", "crest_front_field", "swell_shelter_field"
+        "particle_wave_field", "fft_sea_field", "coastal_bed", "shore_distance", "rock_waterlines", "crest_front_field", "swell_shelter_field", "u_BarrierMap", "u_PitWaveSupport"
     };
     private Godot.Collections.Array<SubViewport> _fields = new();
     private Godot.Collections.Array<ShaderMaterial> _passes = new();
@@ -76,7 +78,7 @@ public partial class FoamTransport : Node
         if (_passes.Count != TargetCount || _events != null)
             throw new InvalidOperationException("Bind shoreline events once after foam setup.");
         _events = events;
-        _footprints = new CoastalImpactFootprints();
+        _footprints ??= new CoastalImpactFootprints();
         foreach (var pass in _passes) BindImpactMaps(pass);
     }
 
@@ -114,6 +116,7 @@ public partial class FoamTransport : Node
     {
         _wetReceivers?.Dispose();
         _wetReceivers = null;
+        _events = null;
     }
 
     private void AddField()
@@ -223,8 +226,8 @@ public partial class FoamTransport : Node
         }
         foreach (var parameter in SurfaceFields)
         {
-            Texture2D field = (Texture2D)water.GetShaderParameter(parameter);
-            if (destination.GetShaderParameter(parameter).AsGodotObject() != field)
+            var field = water.GetShaderParameter(parameter);
+            if (destination.GetShaderParameter(parameter).AsGodotObject() != field.AsGodotObject())
             {
                 destination.SetShaderParameter(parameter, field);
             }

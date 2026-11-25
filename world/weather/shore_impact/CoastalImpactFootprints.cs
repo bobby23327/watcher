@@ -50,7 +50,7 @@ internal sealed class CoastalImpactFootprints
             direction = (center - rock) / CenterEncodingRangeM;
             if (!direction.IsFinite() || direction.Length() >= 1)
                 throw new ArgumentOutOfRangeException(nameof(cell), "The offshore rock exceeds the footprint encoding range.");
-            radius = center.DistanceTo(rock) + MaxRingWidthM + CoastalBathymetry.CellM;
+            radius = center.DistanceTo(rock) + MaxRingWidthM + CoastalImpactCells.CellMeters;
             center = rock;
             bias = IsletOffsetBias;
         }

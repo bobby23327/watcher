@@ -15,26 +15,40 @@ internal sealed class CloudShadowReceivers
     }
     private readonly record struct Slot(int Surface, Finish Finish, Material Previous);
     private readonly Dictionary<ShaderMaterial, Finish> _local = new();
-    private readonly HashSet<GeometryInstance3D> _bound = new();
+    private readonly Dictionary<GeometryInstance3D, List<Slot>> _bound = new();
     private readonly Dictionary<StringName, Variant> _state = new();
-    private readonly HashSet<ShaderMaterial> _materials = new();
+    private readonly Dictionary<ShaderMaterial, Dictionary<StringName, Variant>> _materials = new();
 
     internal void Add(ShaderMaterial material)
     {
-        if (!_materials.Add(material)) return;
-        foreach (var (name, value) in _state) material.SetShaderParameter(name, value);
+        if (!_materials.TryAdd(material, new())) return;
+        foreach (var (name, value) in _state) Apply(material, name, value);
     }
 
     internal void Set(StringName name, Variant value)
     {
         if (_state.TryGetValue(name, out var previous) && previous.Equals(value)) return;
         _state[name] = value;
-        foreach (var material in _materials) material.SetShaderParameter(name, value);
+        foreach (var material in _materials.Keys) Apply(material, name, value);
+    }
+
+    private void Apply(ShaderMaterial material, StringName name, Variant value)
+    {
+        var originals = _materials[material];
+        if (!originals.ContainsKey(name)) originals.Add(name, material.GetShaderParameter(name));
+        material.SetShaderParameter(name, value);
+    }
+
+    private void Restore(ShaderMaterial material)
+    {
+        if (!_materials.Remove(material, out var originals)) return;
+        foreach (var (name, original) in originals)
+            if (material.GetShaderParameter(name).Equals(_state[name])) material.SetShaderParameter(name, original);
     }
 
     internal void Bind(GeometryInstance3D geometry)
     {
-        if (_bound.Contains(geometry)) return;
+        if (_bound.ContainsKey(geometry)) return;
         var slots = new List<Slot>();
         if (geometry.MaterialOverride != null)
         {
@@ -45,14 +59,20 @@ internal sealed class CloudShadowReceivers
         else if (geometry is MeshInstance3D { Mesh: not null } mesh)
             BindSurfaces(mesh, slots);
         if (slots.Count == 0) return;
-        _bound.Add(geometry);
-        void Release()
-        {
-            geometry.TreeExiting -= Release;
-            _bound.Remove(geometry);
-            foreach (var slot in slots) Unbind(geometry, slot);
-        }
-        geometry.TreeExiting += Release;
+        _bound.Add(geometry, slots);
+    }
+
+    internal void Remove(Node node)
+    {
+        if (node is not GeometryInstance3D geometry || !_bound.Remove(geometry, out var slots)) return;
+        foreach (var slot in slots) Unbind(geometry, slot);
+    }
+
+    internal void Clear()
+    {
+        foreach (var geometry in new List<GeometryInstance3D>(_bound.Keys)) Remove(geometry);
+        foreach (var material in new List<ShaderMaterial>(_materials.Keys)) Restore(material);
+        _state.Clear();
     }
 
     private void BindSurfaces(MeshInstance3D mesh, List<Slot> slots)
@@ -90,6 +110,6 @@ internal sealed class CloudShadowReceivers
         if (--finish.Users > 0) return;
         _local.Remove(finish.Source);
         _local.Remove(finish.Local);
-        _materials.Remove(finish.Local);
+        Restore(finish.Local);
     }
 }

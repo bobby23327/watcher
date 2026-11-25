@@ -19,6 +19,7 @@ LIMBS = [("UpperWing","Body",(.057,.05,.04)), ("ForeWing","UpperWing",(.27,.075,
 for sign, side in (RIGHT, LEFT):
     for joint, parent, (x,y,z) in LIMBS:
         BONES.append((f"{joint}_{side}",parent if parent=="Body" else f"{parent}_{side}",(x*sign,y,z)))
+BONES.append(("Jaw", "Head", (0, .068, .243)))
 M = Mesh(BONES)
 
 
@@ -191,25 +192,50 @@ def oval(center,radii,color,joint):
 
 
 def bill():
-    profile=[(.261,.075,.031,.026,.020),(.286,.074,.030,.023,.016),(.31,.073,.025,.019,.014),
-             (.334,.071,.021,.018,.017),(.350,.069,.016,.019,.016),(.365,.063,.010,.016,.010),
-             (.375,.054,.001,.002,.002)]
-    # One closed upper and lower mandible. Closely spaced rings at the gape give a hairline crease.
-    angles=sorted(set([tau*i/32 for i in range(32)]+[.032,pi-.032,pi+.032,tau-.032]))
-    prev=[]
-    for z,y,w,above,below in subdivide(profile,3):
-        row=[]
-        for a in angles:
-            rise=sin(a)
-            p=(w*cos(a),y+rise*(above if rise>=0 else below),z)
-            color=mix(BILL_EDGE,GOLD,.59+.36*rise)
-            mask=smooth(.316,.337,z)*(1-smooth(.344,.356,z))*smooth(.10,.60,-rise)
-            color=mix(color,pigment("b94c32"),mask)
-            crease=(1-smooth(.006,.04,abs(rise)))*smooth(.267,.287,z)*(1-smooth(.352,.370,z))
-            row.append(M.vertex(p,mix(color,pigment("81623c"),crease*.88),{"Head":1}))
-        if prev: M.bridge(prev,row)
-        prev=row
-    for i in range(1,len(row)-1): M.tri(row[0],row[i],row[i+1],(0,0,1))
+    profile = [(.261,.075,.031,.026,.020),(.286,.074,.030,.023,.016),(.31,.073,.025,.019,.014),
+               (.334,.071,.021,.018,.017),(.350,.069,.016,.019,.016),(.365,.063,.010,.016,.010),
+               (.375,.054,.001,.002,.002)]
+    sections = subdivide(profile, 3)
+    mandible(sections, 1, "Head")
+    mandible(sections, -1, "Jaw")
+
+
+def mandible(sections, facing, bone):
+    angles = sorted([pi*i/16 for i in range(17)] + [.032, pi-.032])
+    inside = pigment("694535")
+    skin = {bone: 1}
+    previous_arc, previous_lip = [], []
+    for z, y, width, above, below in sections:
+        gap = facing * .00018
+        depth = above if facing > 0 else below
+        arc = []
+        for angle in angles:
+            rise = sin(angle)
+            p = (width*cos(angle), y + facing*depth*rise + gap*(1-rise), z)
+            arc.append(M.vertex(p, beak_color(z, facing*rise), skin))
+        # A separate inner surface keeps the cutting edge sharp when the jaw opens.
+        lip = [M.vertex(M.positions[i], inside, skin) for i in (arc[0], arc[-1])]
+        if previous_arc:
+            join_mandible(previous_arc, arc, (0, y, z))
+            M.quad(*previous_lip, *reversed(lip), (0, -facing, 0))
+        previous_arc, previous_lip = arc, lip
+    for i in range(1, len(arc)-1):
+        M.tri(arc[0], arc[i], arc[i+1], (0, 0, 1))
+
+
+def join_mandible(previous, current, center):
+    for i in range(len(current)-1):
+        a, b = current[i:i+2]
+        outward = sub(mix(M.positions[a], M.positions[b], .5), center)
+        M.quad(previous[i], previous[i+1], b, a, outward)
+
+
+def beak_color(z, rise):
+    color = mix(BILL_EDGE, GOLD, .59 + .36*rise)
+    mask = smooth(.316,.337,z) * (1-smooth(.344,.356,z)) * smooth(.10,.60,-rise)
+    color = mix(color, pigment("b94c32"), mask)
+    crease = (1-smooth(.006,.04,abs(rise))) * smooth(.267,.287,z) * (1-smooth(.352,.370,z))
+    return mix(color, pigment("81623c"), crease*.88)
 
 
 def eye(sign):

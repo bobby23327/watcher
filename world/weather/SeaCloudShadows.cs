@@ -34,12 +34,20 @@ public partial class SeaCloudShadows : Node
     {
         RenderingServer.FramePostDraw += ReadIslandLight;
         GetTree().NodeAdded += OnNodeAdded;
+        GetTree().NodeRemoved += _receivers.Remove;
+        if (_station != null)
+        {
+            _receivers.Set("sea_cloud_domain_m", DomainMeters);
+            BindIsland(_station);
+        }
     }
 
     public override void _ExitTree()
     {
         RenderingServer.FramePostDraw -= ReadIslandLight;
         GetTree().NodeAdded -= OnNodeAdded;
+        GetTree().NodeRemoved -= _receivers.Remove;
+        _receivers.Clear();
         Invalidate(false);
     }
 
@@ -47,17 +55,24 @@ public partial class SeaCloudShadows : Node
     {
         _station = station;
         foreach (GeometryInstance3D geometry in station.FindChildren("*", "GeometryInstance3D", true, false))
-            _receivers.Bind(geometry);
+            if (IsMember(geometry)) _receivers.Bind(geometry);
     }
 
     private void OnNodeAdded(Node node)
     {
-        if (node is GeometryInstance3D geometry && _station != null && _station.IsAncestorOf(node))
+        if (node is GeometryInstance3D geometry && _station != null && IsMember(geometry))
             Callable.From(() =>
             {
-                if (IsInstanceValid(geometry) && IsInstanceValid(_station) && _station.IsAncestorOf(geometry))
+                if (IsInstanceValid(this) && IsInsideTree() && IsInstanceValid(geometry) && geometry.IsInsideTree() && IsMember(geometry))
                     _receivers.Bind(geometry);
             }).CallDeferred();
+    }
+
+    private bool IsMember(Node node)
+    {
+        for (var parent = node.GetParent(); parent != _station; parent = parent.GetParent())
+            if (parent == null || parent is WatchStation) return false;
+        return true;
     }
 
     private void ReadIslandLight()

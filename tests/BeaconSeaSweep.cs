@@ -72,7 +72,6 @@ public partial class BeaconSeaSweep : AsyncSceneTest
         Root.AddChild(_game);
         _game.Player.SetControlled(false);
         _game.Player.ProcessMode = Node.ProcessModeEnum.Disabled;
-        _game.Display.Hide();
         var station = _game.Station;
         if (station.SetWeather(WatchStation.SeaState.BlueHour) != Error.Ok ||
             station.Clock.SetHour(Midnight) != Error.Ok || station.Clock.SetRateMultiplier(0) != Error.Ok)

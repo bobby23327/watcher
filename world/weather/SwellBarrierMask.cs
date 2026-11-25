@@ -20,7 +20,7 @@ internal sealed class SwellBarrierMask
         for (int x = 0; x < GridSide; x++)
         {
             var point = (new Vector2(x, z) + Vector2.One * 0.5f) * CellMeters - Vector2.One * HalfExtentMeters;
-            if (Mathf.Max(Mathf.Abs(point.X), Mathf.Abs(point.Y)) >= CoastalBathymetry.HalfExtentM) continue;
+            if (!bed.Bounds.HasPoint(point)) continue;
             float depth = bed.Sample(point).X;
             if (depth > 0) continue;
             float weight = bed.OffshoreRiseAt(point, 1);

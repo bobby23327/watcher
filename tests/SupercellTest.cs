@@ -11,6 +11,11 @@ public partial class SupercellTest : AsyncSceneTest
     private Camera3D _eye;
     private ShaderMaterial _sky;
     private float _elapsedSeconds;
+    private static WeatherPreview Course => GD.Load<WeatherPreview>("res://world/weather/processes/previews/supercell.tres");
+
+    private static void StartCell(CloudWind cell, AirConditions air) =>
+        cell.SetCourse(Course.Preset, air, Vector2.Zero, Course.SpawnDistanceKm, Course.CrossTrackKm, 0);
+
     private const string ShelfProbe = """
         shader_type canvas_item;
         #include "res://world/weather/maritime_cloud_density.gdshaderinc"
@@ -33,7 +38,7 @@ public partial class SupercellTest : AsyncSceneTest
 
     protected override async Task RunTest()
     {
-        _wind.Select(WeatherPreset.Supercell);
+        StartCell(_wind, Westerly);
         VerifyTrack();
         VerifyOffshoreCycle();
         if (DisplayServer.GetName() != "headless")
@@ -117,18 +122,18 @@ public partial class SupercellTest : AsyncSceneTest
     {
         var calm = new AirConditions(0, 0, 0);
         var still = new CloudWind(calm);
-        still.Select(WeatherPreset.Supercell);
+        StartCell(still, calm);
         var start = still.CenterKm;
         still.Advance(calm, 30);
         if (still.CenterKm != start) throw new InvalidOperationException("Still air moved the new storm.");
         var wind = new CloudWind(Westerly);
-        wind.Select(WeatherPreset.Supercell);
+        StartCell(wind, Westerly);
         for (int i = 0; i < 8000; i++)
         {
             var previous = wind.CenterKm;
             wind.Advance(Westerly, 1);
             if (previous.DistanceTo(wind.CenterKm) < 1) continue;
-            if (previous.Length() < 70 || wind.CenterKm.X >= 0 || wind.CenterKm.Length() < CloudWind.SpawnRangeKm)
+            if (previous.Length() < 70 || wind.CenterKm.X >= 0 || wind.CenterKm.Length() < Course.SpawnDistanceKm)
                 throw new InvalidOperationException("Storm recycled within the approach or spawned downwind.");
             return;
         }
@@ -138,9 +143,9 @@ public partial class SupercellTest : AsyncSceneTest
     private static void VerifyTrack()
     {
         var wind = new CloudWind(Westerly);
-        wind.Select(WeatherPreset.Supercell);
+        StartCell(wind, Westerly);
         var start = wind.CenterKm;
-        if (start.X >= 0 || start.Length() < CloudWind.SpawnRangeKm)
+        if (start.X >= 0 || start.Length() < Course.SpawnDistanceKm)
             throw new InvalidOperationException($"Expected an offshore upwind cell, got {start}.");
         wind.Advance(Westerly, 60);
         var arrived = wind.CenterKm;

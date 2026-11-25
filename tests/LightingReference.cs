@@ -41,7 +41,7 @@ public partial class LightingReference : AsyncSceneTest
         await Capture("noon", 12.0f, true);
         await Capture("dusk", 17.1f, true);
         await Capture("midnight", 0.0f, false);
-        _survey.Rig.Frame(_survey.GetNode<ObservationPoint>("Viewpoints/OpenWater"));
+        _survey.Rig.Frame(_survey.Tour.Viewpoints.GetNode<ObservationPoint>("OpenWater"));
         await Capture("dusk_water", 17.1f, true);
         await SaveValueStudy();
         _station.SetWeather(WatchStation.SeaState.Squall);
@@ -145,7 +145,7 @@ public partial class LightingReference : AsyncSceneTest
     {
         foreach (var stop in new Godot.Collections.Array<string> { "LanternApproach", "AcousticStation", "Generator", "WatchOffice", "Mooring" })
         {
-            _survey.Rig.Frame(_survey.GetNode<Node3D>("Viewpoints").GetNode<ObservationPoint>(new NodePath(stop)));
+            _survey.Rig.Frame(_survey.Tour.Viewpoints.GetNode<ObservationPoint>(new NodePath(stop)));
             await Capture(stop, 14.0f, true);
         }
     }

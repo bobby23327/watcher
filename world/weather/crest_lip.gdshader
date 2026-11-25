@@ -78,40 +78,43 @@ float lift_lip(CrestVertex strip, mat2 mapping, float span, float roll, float en
 }
 
 void vertex() {
-	CrestVertex strip = lip_section(VERTEX.xz, MODEL_MATRIX, INSTANCE_CUSTOM);
+	CrestVertex strip = lip_section(VERTEX.xz, coast_from_world * MODEL_MATRIX, INSTANCE_CUSTOM);
 	vec3 displacement;
 	vec2 gradient;
 	mat2 mapping;
 	float span = swell_grid_span_at(strip.source);
-	sample_swell_surface(strip.source, span, displacement, gradient, mapping);
+	float attenuation = sample_swell_surface(strip.source, span, displacement, gradient, mapping);
 	vec3 point = vec3(strip.source.x, 0.0, strip.source.y) + displacement;
 	vec2 slope = ocean_world_gradient(mapping, gradient);
-	float mean_height = offshore_height(point.xz);
+	float mean_height = mix(u_WaveEnvelope, u_TideLevel + offshore_height(point.xz), attenuation);
 	float depth_m = coastal_bed_depth_m(point.xz) + mean_height;
 	float unstable = swell_breaking_weight(point.y, 1.0 - determinant(mapping), slope, depth_m);
 	lip_energy = INSTANCE_CUSTOM.r * strip.span_fade * smoothstep(0.04, 0.70, unstable);
 	lip_energy *= smoothstep(-0.03, 0.45, depth_m + point.y);
 	vec3 crest_position = vec3(point.x, point.y + mean_height, point.z);
-	lip_energy *= smoothstep(EYE_CROSSING_FADE_M.x, EYE_CROSSING_FADE_M.y, distance(crest_position, CAMERA_POSITION_WORLD));
+	lip_energy *= smoothstep(EYE_CROSSING_FADE_M.x, EYE_CROSSING_FADE_M.y, distance(crest_position, (coast_from_world * vec4(CAMERA_POSITION_WORLD, 1.0)).xyz));
 	float spill = textureLod(breakup, strip.source * 0.14, 0.0).r;
 	lip_energy *= mix(0.68, 1.0, smoothstep(0.30, 0.66, spill));
 	float roll = sin(PI * strip.section);
 	float exposed = lift_lip(strip, mapping, span, roll, lip_energy, point);
-	vec3 offshore = offshore_surface(point.xz);
+	vec3 offshore = tide_mean_surface(point.xz, attenuation);
 	point.y += offshore.x;
 	slope += offshore.yz;
 	crown = roll * smoothstep(0.14, 0.54, strip.section);
 	lip_seed = INSTANCE_CUSTOM.b;
 	parcel_axes = vec2(dot(strip.source, strip.forward), dot(strip.source, strip.tangent));
-	sun_offset_uv = vec2(dot(strip.forward, sea_scatter_to_sun.xz), dot(strip.tangent, sea_scatter_to_sun.xz)) * LIP_GRAIN_UV_PER_M * LIP_SHADOW_STEP_M;
-	lip_world = point;
-	VERTEX = (VIEW_MATRIX * vec4(point, 1.0)).xyz;
-	NORMAL = normalize(mat3(VIEW_MATRIX) * curl_normal(strip, slope, lip_energy));
+	sun_offset_uv = vec2(dot(strip.forward, coastal_horizontal_direction(sea_scatter_to_sun)), dot(strip.tangent, coastal_horizontal_direction(sea_scatter_to_sun))) * LIP_GRAIN_UV_PER_M * LIP_SHADOW_STEP_M;
+	lip_world = (inverse(coast_from_world) * vec4(point, 1.0)).xyz;
+	VERTEX = (VIEW_MATRIX * vec4(lip_world, 1.0)).xyz;
+	NORMAL = normalize(mat3(VIEW_MATRIX) * transpose(mat3(coast_from_world)) * curl_normal(strip, slope, lip_energy));
 	lip_energy *= exposed;
 	POSITION = PROJECTION_MATRIX * vec4(VERTEX, 1.0);
 }
 
 void fragment() {
+	vec3 coast = (coast_from_world * vec4(lip_world, 1.0)).xyz;
+	float connected = tide_pool_ocean_alpha(coast.xz, coast.y);
+	if (u_TidePoolDebugMode != TIDE_DEBUG_OFF || connected < MIN_OCEAN_COVER) discard;
 	float clump = texture(breakup, parcel_axes * vec2(0.24, 0.105) + lip_seed).r;
 	vec2 grain_uv = parcel_axes * LIP_GRAIN_UV_PER_M + vec2(lip_seed, clump * 0.08);
 	vec2 grains = texture(wind_sea_detail, grain_uv).rb;
@@ -129,5 +132,5 @@ void fragment() {
 	vec3 sky = sea_sky_radiance(reflected, ROUGHNESS, squall, 0.0) * smoothstep(-0.18, 0.22, reflected.y);
 	EMISSION = sea_sky_fill * ALBEDO + sky * fresnel * (1.0 - froth);
 	sea_sun_visibility = sea_cloud_transmission(lip_world);
-	ALPHA = smoothstep(0.04, 0.42, lip_energy) * (0.085 + 0.90 * froth);
+	ALPHA = connected * smoothstep(0.04, 0.42, lip_energy) * (0.085 + 0.90 * froth);
 }

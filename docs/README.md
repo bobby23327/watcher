@@ -3,10 +3,17 @@
 | 要做的事 | 文档入口 |
 | --- | --- |
 | 确认引擎版本、渲染设置和资源位置 | [工程概况](project.md) |
+| 查阅油画、光照、体积光、海岸与镜头的完整渲染链路 | [画面渲染机制](rendering.md) |
+| 开发第一人称移动、镜头与无 UI 设备交互 | [《灯塔守望》第一人称 3C 开发计划](tasks/first-person-3c.md) |
 | 检查沙岸泡沫、干沙残丝、湿岩倒影与暴风海面的实际帧时间 | [海浪实景与回归](tasks/storm-sea-rendering.md) |
+| 核对 FFT 快照复用、20× 暴雨真实时钟和近岸卷浪门禁 | [P0-1 验收与后续分批审批](tasks/fft-snapshot-buffer-2026-11-25.md) |
+| 核对三轮真实时钟的逐帧卷浪、GPU 遮罩、重置与物理追帧 | [Batch 2 近岸卷浪连续性验收](tasks/crest-continuity-2026-11-25.md) |
+| 比较 388 件岸物的实际水面查询、物理追帧、搁浅与恢复首步 | [Batch 3 岸物独占实测](tasks/shore-physics-2026-11-25.md) |
+| 烘焙潮池门槛、检查退潮积水和运行潮汐像素回归 | [沙滩潮池与外海交接](tasks/tide-pools.md) |
 | 编排自动天气、触发区域风雨或扩展天气事件 | [每座岛的天气过程与空间事件](decisions/2026-11-24-weather-programs.md) |
 | 调整岸边物件、风暴漂流物的出现机会或接入搁浅玩法 | [岸边小物件、风暴来物与后续玩法](decisions/2026-11-24-shore-flotsam.md) |
 | 为灯塔、岸线与巡岛路线寻找音频素材，比较录音并记录授权 | [灯塔岛音频素材搜集与试听指南](audio-sourcing.md) |
+| 修改站点装配、领域规则、调试预览或多实例行为 | [站点装配与规则的所有者](decisions/2026-11-25-station-composition.md) · [集成回归与对照](tasks/station-architecture-integration.md) |
 | 扩展巡视、导览、设备或海况响应，选择对应回归 | [运行时架构与扩展入口](decisions/2026-11-23-runtime-architecture.md) |
 | 分配并行任务、创建工作区、交接改动 | [多 agent 协作流程](collaboration.md) |
 | 记录一个任务的范围、负责人、验收和结果 | [任务目录](tasks/) · [任务模板](tasks/TEMPLATE.md) |

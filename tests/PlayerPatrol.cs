@@ -57,10 +57,16 @@ public partial class PlayerPatrol : AsyncSceneTest
         await CheckHop();
         await CheckStairs();
         await CheckDeveloperReturn();
+        await CheckSurveyRemoval();
         await CheckBridge();
         await CheckShore();
         PhysicsFrame -= RecordGroundSounds;
         CheckGroundSounds();
+        var spectator = new Camera3D { Transform = _camera.GlobalTransform };
+        _game.AddChild(spectator);
+        spectator.MakeCurrent();
+        _player.Free();
+        await ToSignal(this, SceneTree.SignalName.PhysicsFrame);
         _game.QueueFree();
         await ToSignal(_game, Node.SignalName.TreeExited);
         // Fixed-step physics can finish a patrol before the audio thread retires the final peal.
@@ -117,16 +123,16 @@ public partial class PlayerPatrol : AsyncSceneTest
 
     private async Task CheckDeveloperReturn()
     {
-        CanvasLayer display = _game.GetNode<CanvasLayer>("FieldDisplay");
         var keptPose = _player.GlobalTransform;
-        var keptHeading = _camera.GlobalBasis;
-        Check(!display.Visible, "Patrol starts with the survey HUD visible.");
+        var keptSight = -_camera.GlobalBasis.Z;
+        Check(!_game.HasSurvey, "Patrol eagerly loaded the developer survey.");
         var weather = _station.Weather;
         SendKey(Key.F3);
         SendKey(Key.V);
         SendKey(Key.Key2);
-        Check(!display.Visible && _station.Weather == weather, "Survey shortcuts leaked into patrol.");
+        Check(!_game.HasSurvey && _station.Weather == weather, "Survey shortcuts leaked into patrol.");
         SendKey(Key.Quoteleft);
+        var display = _game.Display;
         Check(Root.GetCamera3D() != _camera && display.Visible, "Developer shortcut must switch camera and HUD.");
         CheckPaintEscape();
         SendKey(Key.Key2);
@@ -143,7 +149,23 @@ public partial class PlayerPatrol : AsyncSceneTest
         Check(Root.GetCamera3D() == _camera && !display.Visible, "Escape must restore the player camera and HUD.");
         Check(_game.GetNode<WatchStation>("WatchStation") == _station, "Leaving developer tools replaced the world.");
         Check(_player.GlobalTransform.IsEqualApprox(keptPose), "Flying in developer tools moved the patrol player.");
-        Check(_camera.GlobalBasis.IsEqualApprox(keptHeading), "Developer camera leaked its heading into the patrol.");
+        Check((-_camera.GlobalBasis.Z).IsEqualApprox(keptSight), "Developer camera leaked its heading into the patrol.");
+        Check(Mathf.IsZeroApprox(_camera.GlobalRotation.Z), "Returning to patrol retained the previous strafe tilt.");
+    }
+
+    private async Task CheckSurveyRemoval()
+    {
+        var profile = _game.PaintProfile;
+        SendKey(Key.Quoteleft);
+        _game.Tour.Free();
+        await ToSignal(this, SceneTree.SignalName.ProcessFrame);
+        await ToSignal(this, SceneTree.SignalName.ProcessFrame);
+        Check(!_game.HasSurvey && Root.GetCamera3D() == _camera && _player.IsPhysicsProcessing(),
+            "Removing the active tour failed to return patrol controls.");
+        SendKey(Key.Quoteleft);
+        Check(_game.Display.Paint.Profile == profile && Root.GetCamera3D() == _game.Rig.Camera,
+            "Reattaching the survey lost its session profile or lens.");
+        SendKey(Key.Quoteleft);
     }
 
     private async Task CheckFlightAtEnvironmentRates()

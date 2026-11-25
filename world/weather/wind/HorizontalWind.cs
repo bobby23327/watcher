@@ -14,8 +14,15 @@ public readonly record struct HorizontalWind
     public static HorizontalWind SeaBreeze => new(DefaultBearing, FairSpeed);
     public float FromDegrees { get; }
     public float Speed { get; }
-    // A northerly blows toward world +Z (south).
-    public Vector2 Heading => Vector2.Down.Rotated(Mathf.DegToRad(FromDegrees));
+    // Meteorological bearings point into the wind. Half turns preserve exact cardinal headings.
+    public Vector2 Heading
+    {
+        get
+        {
+            var (sine, cosine) = double.SinCosPi(FromDegrees / 180d);
+            return new Vector2((float)-sine, (float)cosine);
+        }
+    }
     public Vector2 Velocity => Heading * Speed;
 
     internal static Vector2 TurnToward(Vector2 heading, Vector2 target, float seconds, float responseSeconds)

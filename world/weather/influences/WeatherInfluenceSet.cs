@@ -15,6 +15,21 @@ public sealed class WeatherInfluenceSet
     public bool HasWind => _windCount > 0;
     public int Count => _entries.Count;
 
+    internal void ValidateReplacement(IEnumerable<WeatherInfluence> next, IEnumerable<WeatherInfluenceHandle> outgoing)
+    {
+        int used = _localCloudCount;
+        foreach (var handle in outgoing)
+            if (handle.IsActive && HasLocalCloud(handle.Spec) &&
+                (handle.Spec.FadeOutSeconds == 0 || handle.Strength == 0)) used--;
+        foreach (var influence in next)
+        {
+            ArgumentNullException.ThrowIfNull(influence);
+            if (HasLocalCloud(influence)) used++;
+        }
+        if (used > LocalCloudCapacity)
+            throw new InvalidOperationException($"Weather stage exceeds {LocalCloudCapacity} simultaneous local cloud areas.");
+    }
+
     public WeatherInfluenceHandle Add(WeatherInfluence spec)
     {
         ArgumentNullException.ThrowIfNull(spec);

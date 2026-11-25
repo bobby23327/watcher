@@ -16,6 +16,8 @@ public partial class OceanWaterline : AsyncSceneTest
     public static readonly Godot.Collections.Array<string> MaterialInputs = new()
     {
         "offshore_rise_m",
+        "rock_waterlines", "rock_chart", "rock_slices", "rock_lap_activity",
+        "u_CoastBounds", "u_BarrierMap", "u_PitWaveSupport", "u_PoolStateMap", "u_TideLevel", "u_WaveEnvelope",
         "ocean_wind",
         "fft_sea_field",
         "fft_sea_times",
@@ -29,11 +31,11 @@ public partial class OceanWaterline : AsyncSceneTest
         "wave_scale",
         "squall",
         "particle_wave_field",
-        "coastal_bed",
+        "coastal_bed", "coastal_grid",
         "particle_wave_times",
         "particle_wave_gain"
     };
-    private enum ProbeMode { Waterline, BreakerSeam }
+    private enum ProbeMode { Waterline, BreakerSeam, PitBank }
     private const float MaxSeamContrast = 0.05f;
     private const float MinBreakingSignal = 0.55f;
     private static readonly Vector2[] SeamPitchOrigin =
@@ -50,10 +52,8 @@ public partial class OceanWaterline : AsyncSceneTest
     {
         if (RenderingServer.GetRenderingDevice() == null)
         {
-            GD.PushError("The waterline comparison requires a rendering device with a floating-point render target.");
             _field.Free();
-            Quit(1);
-            return;
+            throw new System.NotSupportedException("The waterline comparison requires a rendering device with a floating-point render target.");
         }
         _sea = Ocean.Instantiate<global::Ocean>();
         Root.AddChild(_sea);
@@ -75,8 +75,45 @@ public partial class OceanWaterline : AsyncSceneTest
         maximumError = Mathf.Max(maximumError, await MeasureWindTurn());
         CheckReversedRipples();
         maximumError = Mathf.Max(maximumError, await MeasureOffshoreWaterline());
+        await CheckPitBank();
         var wavesPresent = relief[0] > MinFairReliefM && relief[1] > MinStormReliefM && relief[2] < MaxCalmReliefM;
         Quit(!continuous || !wavesPresent || !float.IsFinite(maximumError) || maximumError > ToleranceMeters ? 1 : 0);
+    }
+
+    private async Task CheckPitBank()
+    {
+        const float IsolatedReach = -1.2f, Diameter = 8f;
+        var east = new Vector2(-5.5f, 31.5f);
+        var state = new TidePoolStateController(_sea.Survey, IsolatedReach, _sea.PoolDrainRate, _sea.SandDryRate);
+        _probe.SetShaderParameter("probe_mode", (int)ProbeMode.PitBank);
+        _probe.SetShaderParameter("u_WaveEnvelope", IsolatedReach);
+        _probe.SetShaderParameter("domain_meters", Diameter);
+        _probe.SetShaderParameter("pit_bank_center", east);
+        await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+        using var image = _field.GetTexture().GetImage();
+        VerifyPitBank(image, state, east, Diameter);
+    }
+
+    private static void VerifyPitBank(Image image, TidePoolStateController state, Vector2 center, float diameter)
+    {
+        const float WeightTolerance = 0.003f, MaximumChangeAcrossTwoMillimeters = 0.01f;
+        int interior = 0, bank = 0, outside = 0;
+        for (int y = 0; y < SampleGrid.Y; y++)
+        for (int x = 0; x < SampleGrid.X; x++)
+        {
+            var uv = (new Vector2(x, y) + Vector2.One * 0.5f) / (Vector2)SampleGrid;
+            var point = center + (uv - Vector2.One * 0.5f) * diameter;
+            var sample = image.GetPixel(x, y);
+            if (!float.IsFinite(sample.R) || (sample.G > 0 && sample.R != 0) ||
+                Mathf.Abs(sample.R - state.Attenuation(point)) > WeightTolerance || sample.B > MaximumChangeAcrossTwoMillimeters)
+                throw new System.InvalidOperationException($"Discontinuous or mismatched bank wave weight at {point}: {sample}.");
+            if (sample.G > 0 && sample.R == 0) interior++;
+            if (sample.G <= 0 && sample.R > WeightTolerance && sample.R < 1f - WeightTolerance) bank++;
+            if (sample.R == 1f) outside++;
+        }
+        if (interior == 0 || bank == 0 || outside == 0)
+            throw new System.InvalidOperationException($"Missing closed pit, feathered bank or open sea: {interior}/{bank}/{outside}.");
+        GD.Print($"Low-tide wave support: {interior} closed pit samples, {bank} bank samples and {outside} full-wave controls.");
     }
 
     private async Task<float> MeasureWindTurn()
@@ -91,7 +128,7 @@ public partial class OceanWaterline : AsyncSceneTest
 
     private async Task<float> MeasureOffshoreWaterline()
     {
-        const float domain = CoastalBathymetry.Side * CoastalBathymetry.CellM;
+        float domain = CoastTestSurvey.Definition.Soundings.GetWidth() * CoastTestSurvey.Definition.Grid.CellMeters;
         _sea.SetOffshoreRise(8f);
         BindSurfaceInputs();
         _probe.SetShaderParameter("domain_meters", domain);
@@ -200,13 +237,16 @@ public partial class OceanWaterline : AsyncSceneTest
                 var uv = (new Vector2(column, row) + new Vector2(0.5f, 0.5f)) / (Vector2)SampleGrid;
                 var source = (uv - new Vector2(0.5f, 0.5f)) * domainMeters;
                 var offset = image.GetPixel(column, row);
-                float sampled = _sea.SampleHeight(source + new Vector2(offset.R, offset.B));
+                var position = source + new Vector2(offset.R, offset.B);
+                float sampled = _sea.SampleHeight(position);
                 var error = Mathf.Abs(sampled - offset.G);
                 if (!float.IsFinite(error))
                     return new Vector2(float.PositiveInfinity, 0.0f);
+                maximum = Mathf.Max(maximum, error);
+                // Dry inland basins return their bed elevation, which is independent of sea-state relief.
+                if (_sea.MeanDepthAt(position) <= 0) continue;
                 lowest = Mathf.Min(lowest, offset.G);
                 highest = Mathf.Max(highest, offset.G);
-                maximum = Mathf.Max(maximum, error);
             }
         }
         return new Vector2(maximum, highest - lowest);

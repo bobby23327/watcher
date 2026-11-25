@@ -23,7 +23,11 @@ public partial class RainSurfacePatrol : AsyncSceneTest
         bool gpu = RenderingServer.GetRenderingDevice() != null;
         if (gpu) await VerifyRenderedRain();
         else VerifyRainCycle();
+        VerifyDynamicReceivers();
+        VerifyAdditionalShelter();
         await VerifySound();
+        VerifyViewportOwnership();
+        VerifyCloudReceiverRelease();
         _surfaces.Advance(Dry, 28);
         Require(_surfaces.Water.Pool == 0 && _surfaces.Water.Ground > 0.4f, "Pools must drain before the ground dries.");
         _surfaces.Advance(Dry, 90);
@@ -76,6 +80,42 @@ public partial class RainSurfacePatrol : AsyncSceneTest
                 $"Unfilled basin at {path}.");
     }
 
+    private void VerifyDynamicReceivers()
+    {
+        var pool = GD.Load<PackedScene>("res://world/lighting/reflections/porch_puddle.tscn").Instantiate<PorchPuddle>();
+        _station.AddChild(pool);
+        var pigment = GD.Load<Texture2D>("res://world/harbour/materials/roof.png");
+        var original = new StandardMaterial3D { ResourceName = "NewMetalRoof", AlbedoTexture = pigment };
+        var mesh = new MeshInstance3D { Mesh = new BoxMesh(), MaterialOverride = original };
+        mesh.AddToGroup("rain_exterior");
+        _station.AddChild(mesh);
+        _surfaces.Advance(WestRain, 1);
+        Require(((ShaderMaterial)pool.MaterialOverride).GetShaderParameter("fill").AsSingle() == 1, "New basin did not fill.");
+        Require(mesh.MaterialOverride is ShaderMaterial && mesh.GetInstanceShaderParameter("rain_ground").AsVector2().Y == 1,
+            "A renamed metal finish outside the harbour did not receive rain.");
+        _station.RemoveChild(mesh);
+        Require(mesh.MaterialOverride == original, "Removing a rain receiver lost its original material.");
+        _station.AddChild(mesh);
+        var later = new StandardMaterial3D();
+        mesh.MaterialOverride = later;
+        _station.RemoveChild(mesh);
+        Require(mesh.MaterialOverride == later, "Rain cleanup overwrote a newer material.");
+        mesh.Free();
+        pool.Free();
+        _surfaces.Advance(WestRain, 0);
+    }
+
+    private void VerifyAdditionalShelter()
+    {
+        var zone = new TowerShelter { Position = new Vector3(60, 30, 0), ColdBreathFactor = 0.4f };
+        _station.AddChild(zone);
+        var field = _station.GetNode<ExposureField>("Exposure");
+        var point = zone.GlobalPosition + Vector3.Up;
+        Require(field.Sample(point) == new ExposureField.Exposure(true, 0.4f), "Additional thermal zone was ignored.");
+        zone.Free();
+        Require(!field.Sample(point).Sheltered, "A removed shelter still affected exposure.");
+    }
+
     private void VerifyHarbourFinish(string name)
     {
         var shed = _station.GetNode("Harbour/DieselStation");
@@ -88,6 +128,70 @@ public partial class RainSurfacePatrol : AsyncSceneTest
                 return;
             }
         throw new InvalidOperationException($"Missing {name} surface at the diesel shed.");
+    }
+
+    private void VerifyViewportOwnership()
+    {
+        var primary = _station.GetNode<CoastalSubmersion>("Submersion");
+        var other = GD.Load<PackedScene>("res://world/weather/submersion/submersion.tscn").Instantiate<CoastalSubmersion>();
+        Require(primary.AtmosphericGeometry.Length == 6 && other.AtmosphericGeometry.Length == 0,
+            "The station must supply its own airborne geometry to the waterline view.");
+        var transient = new MeshInstance3D();
+        other.AddChild(transient);
+        other.AtmosphericGeometry = [transient];
+        other.Surface = _station.Ocean;
+        _station.AddChild(other);
+        _eye.GlobalPosition = new Vector3(0, -20, 0);
+        primary._Process(0.016);
+        other._Process(0.016);
+        Require(primary.IsSubmerged && !other.IsSubmerged, "Two submersion controllers took the same listener.");
+        _station.RemoveChild(primary);
+        other._Process(0.016);
+        Require(other.IsSubmerged && transient.Layers == CoastalSubmersion.AirborneMask,
+            "Removing the first controller stranded the viewport or its airborne geometry.");
+        transient.Free();
+        _station.AddChild(primary);
+        primary._Process(0.016);
+        Require(!primary.IsSubmerged, "A re-entering controller stole the current listener.");
+        other.Free();
+        primary._Process(0.016);
+        Require(primary.IsSubmerged, "The re-entered controller failed to resume.");
+        _eye.GlobalPosition = Vector3.Up * 24;
+        primary._Process(0.016);
+        VerifyFogRegistration(primary);
+    }
+
+    private void VerifyFogRegistration(CoastalSubmersion primary)
+    {
+        var light = new OmniLight3D();
+        _station.AddChild(light);
+        uint original = light.Layers;
+        var fog = primary.GetNode<FogHistoryCamera>("WaterlineView/Capture/FogHistory");
+        fog.Draw(_eye);
+        Require(light.Layers != original, "Re-entered fog capture missed a dynamically added light.");
+        fog.Restore();
+        Require(light.Layers == original, "Fog history left its private layer on the scene.");
+        light.Free();
+    }
+
+    private void VerifyCloudReceiverRelease()
+    {
+        var receiver = new CloudShadowReceivers();
+        var material = new ShaderMaterial { Shader = GD.Load<Shader>("res://world/island/materials/basalt.gdshader"), ResourceLocalToScene = true };
+        var mesh = new MeshInstance3D { Mesh = new BoxMesh(), MaterialOverride = material };
+        _station.AddChild(mesh);
+        material.SetShaderParameter("sea_cloud_blend", 0.2f);
+        receiver.Bind(mesh);
+        receiver.Set("sea_cloud_blend", 0.8f);
+        Require(material.GetShaderParameter("sea_cloud_blend").AsSingle() == 0.8f, "Cloud receiver did not bind.");
+        receiver.Clear();
+        Require(material.GetShaderParameter("sea_cloud_blend").AsSingle() == 0.2f, "Cloud teardown lost the prior material value.");
+        receiver.Bind(mesh);
+        receiver.Set("sea_cloud_blend", 0.6f);
+        material.SetShaderParameter("sea_cloud_blend", 0.1f);
+        receiver.Clear();
+        Require(material.GetShaderParameter("sea_cloud_blend").AsSingle() == 0.1f, "Cloud teardown overwrote another writer.");
+        mesh.Free();
     }
 
     private async Task VerifySound()

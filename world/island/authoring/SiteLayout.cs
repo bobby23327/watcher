@@ -1,4 +1,7 @@
 using Godot;
+using System.Linq;
+using System.Collections.Generic;
+using Watcher.Domain.Routes;
 
 public partial class SiteLayout : RefCounted
 {
@@ -8,24 +11,14 @@ public partial class SiteLayout : RefCounted
     public const float PathHalfWidth = 1.04f;
     public const float RockUnderTread = 0.68f;
     public const float PadClearance = 0.105f;
-    public static readonly Godot.Collections.Array<RouteProfile> Routes = new()
-    {
-        GD.Load<RouteProfile>("res://world/island/routes/north.tres"),
-        GD.Load<RouteProfile>("res://world/island/routes/west.tres"),
-        GD.Load<RouteProfile>("res://world/island/routes/east.tres"),
-        GD.Load<RouteProfile>("res://world/island/routes/south.tres"),
-        GD.Load<RouteProfile>("res://world/island/routes/dock.tres")
-    };
-    // A pad describes its x/z centre, half extents and finished walking elevation.
-    public static readonly Godot.Collections.Array<Godot.Collections.Array> StationPads = new()
-    {
-        new Godot.Collections.Array { new Vector2(0, 0), new Vector2(4.8f, 5.1f), 22.0f },
-        new Godot.Collections.Array { new Vector2(-2.2f, -14.7f), new Vector2(8.25f, 3.7f), 18.0f },
-        new Godot.Collections.Array { new Vector2(-24.5f, 2), new Vector2(0.9f, 1.6f), 15.0f },
-        new Godot.Collections.Array { new Vector2(23, -2), new Vector2(3.6f, 3.75f), 19.0f },
-        new Godot.Collections.Array { new Vector2(8, 13), new Vector2(4.6f, 3.25f), 13.0f },
-        new Godot.Collections.Array { new Vector2(2, 21.1f), new Vector2(1.5f, 1.05f), 2.0f }
-    };
+    private static readonly IslandRouteCatalog Catalog = GD.Load<IslandRouteCatalog>("res://world/island/routes/island_routes.tres")
+        ?? throw new System.InvalidOperationException("The island needs an authored route catalog.");
+    public static Godot.Collections.Array<RouteProfile> Routes => Catalog.Routes;
+    private static readonly (JunctionSurvey Junctions, IReadOnlyList<RoutePlan> Routes) Survey = Catalog.Compile();
+    internal static JunctionSurvey Junctions => Survey.Junctions;
+    internal static IReadOnlyList<RoutePlan> Plans => Survey.Routes;
+    private static readonly Vector3[][] WalkingLines = Plans.Select(plan => RouteProfile.LocalLine(plan.WalkingLine)).ToArray();
+    private static readonly Vector3[][] Cuts = Plans.Select(plan => RouteProfile.LocalLine(plan.ExcavationLine)).ToArray();
 
     public static Vector2 Horizontal(Vector3 point)
     {
@@ -46,19 +39,19 @@ public partial class SiteLayout : RefCounted
         return point.X < -25.0f && Mathf.Abs(point.Y - 2.0f) < 3.2f;
     }
 
-    public static float PadEdge(Vector2 point, Godot.Collections.Array pad)
+    public static float PadEdge(Vector2 point, Aabb pad)
     {
-        Vector2 delta = (point - (Vector2)pad[0]).Abs() - (Vector2)pad[1];
+        Vector2 delta = (point - Horizontal(pad.GetCenter())).Abs() - Horizontal(pad.Size) * 0.5f;
         return Mathf.Max(delta.X, delta.Y);
     }
 
     public static float LocalSurface(Vector2 point, float elevation)
     {
-        foreach (Godot.Collections.Array pad in StationPads)
+        foreach (var pad in Catalog.StationPads)
         {
             var distance = PadEdge(point, pad);
             var influence = 1.0f - Mathf.SmoothStep(0.1f, 2.2f, distance);
-            elevation = Mathf.Lerp(elevation, (float)pad[2] - PadClearance, influence);
+            elevation = Mathf.Lerp(elevation, pad.Position.Y - PadClearance, influence);
         }
         return CarveRoutes(point, elevation);
     }
@@ -70,9 +63,8 @@ public partial class SiteLayout : RefCounted
     private static Vector2 ClosestGrade(Vector2 point, RouteFootprint footprint)
     {
         var solution = new Vector2(float.PositiveInfinity, 0.0f);
-        foreach (var profile in Routes)
+        foreach (var route in footprint == RouteFootprint.Excavation ? Cuts : WalkingLines)
         {
-            Vector3[] route = footprint == RouteFootprint.Excavation ? profile.ExcavationLine : profile.Waypoints;
             for (int i = 0; i < route.Length - 1; i++)
             {
                 var a = Horizontal(route[i]);
@@ -97,14 +89,13 @@ public partial class SiteLayout : RefCounted
 
     public static bool ReservedSurface(Vector2 point, RouteFootprint footprint = RouteFootprint.WalkingSurface)
     {
-        foreach (Godot.Collections.Array pad in StationPads)
+        foreach (var pad in Catalog.StationPads)
         {
             if (PadEdge(point, pad) < 0.75f)
                 return true;
         }
-        foreach (var profile in Routes)
+        foreach (var route in footprint == RouteFootprint.Excavation ? Cuts : WalkingLines)
         {
-            Vector3[] route = footprint == RouteFootprint.Excavation ? profile.ExcavationLine : profile.Waypoints;
             for (int i = 0; i < route.Length - 1; i++)
             {
                 var closest = Geometry2D.GetClosestPointToSegment(point, Horizontal(route[i]), Horizontal(route[i + 1]));

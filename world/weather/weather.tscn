@@ -21,6 +21,8 @@
 [ext_resource type="Resource" path="res://world/weather/processes/coastal_shower.tres" id="coastal_shower"]
 [ext_resource type="Resource" path="res://world/weather/processes/dead_calm.tres" id="dead_calm"]
 
+[ext_resource type="Resource" path="res://world/weather/processes/previews/standard.tres" id="previews"]
+
 [sub_resource type="Resource" id="FairProfile"]
 script = ExtResource("profile")
 
@@ -36,6 +38,7 @@ WindSpeed = 0.0
 [node name="Weather" type="Node3D"]
 script = ExtResource("1")
 Processes = Array[ExtResource("process_type")]([ExtResource("sea_breeze"), ExtResource("storm_landfall"), ExtResource("storm_offshore"), ExtResource("global_mammatus"), ExtResource("coastal_shower"), ExtResource("dead_calm")])
+PreviewCatalog = ExtResource("previews")
 FairWeather = SubResource("FairProfile")
 StormWeather = SubResource("StormProfile")
 CalmWeather = SubResource("CalmProfile")
@@ -47,7 +50,8 @@ script = ExtResource("8_clock")
 
 [node name="MaritimeAir" parent="." instance=ExtResource("3")]
 
-[node name="Sea" parent="." instance=ExtResource("2")]
+[node name="Sea" parent="." node_paths=PackedStringArray("TideClock") instance=ExtResource("2")]
+TideClock = NodePath("../Clock")
 
 [node name="Horizon" parent="." instance=ExtResource("4")]
 

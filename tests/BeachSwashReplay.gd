@@ -4,11 +4,15 @@ const CAMERA_OFFSET_M := Vector3(0.8, 7.4, -6.2)
 const PATROL := preload("res://game/player.tscn")
 const PATROL_EYE_HEIGHT_M := 1.58
 const DRY_STANCE_M := Vector2(0.0, -1.75)
-enum BeachCamera { OVERLOOK, PLAYER }
+const ALONGSHORE_STANCE_M := Vector2(5.0, -4.0)
+enum BeachCamera { OVERLOOK, PLAYER, ALONGSHORE }
+const BEACH_CAMERAS := {"overlook": BeachCamera.OVERLOOK, "player": BeachCamera.PLAYER, "alongshore": BeachCamera.ALONGSHORE}
 const RECORD_STRIDE := 1
 const PIXEL_STRIDE := 4
 const MIN_LIP_PIXEL_SHARE := 0.04
 const MAX_DEEP_LIP_SHARE := 0.05
+const MIN_ALONGSHORE_OBSERVATION_FRAMES := 180
+const MIN_BREEZE_ALONGSHORE_LIP_SHARE := 0.65
 const CAPTURED_SHORE_TEXTURES := [&"coastal_impacts", &"coastal_footprints", &"wind_sea_detail", &"breakup"]
 enum Layer { FULL, SAND, HISTORY_SHORE, HISTORY_OFFSHORE, FRESH, SWASH, WINDROWS, SURFACE_FOAM, CREST_MESH, CAUSTICS, REPEAT }
 const HISTORY_SAMPLE := "vec3 history = foam_history_at(p);"
@@ -25,7 +29,7 @@ const EXPOSED_SAND_OUTPUT := """
 """
 const PROBE_OUTPUT := """
 	if (!FRONT_FACING || surveyed_sand(sounding.y) < 0.5) discard;
-	float survey_m = water_position.y + sounding.x;
+	float survey_m = water_position.y - coastal_bed_sample(water_position.xz).a;
 	CoastContact recent = coast_impact(water_position.xz, wave_clock);
 	bool active = recent.energy > 0.0 && recent.age < SWASH_DURATION_S;
 	bool shallow = survey_m >= 0.05 && survey_m <= 0.40;
@@ -78,8 +82,8 @@ func choose_beach_camera() -> bool:
 	for arg in OS.get_cmdline_user_args():
 		if not arg.begins_with(OPTION): continue
 		var choice := arg.trim_prefix(OPTION)
-		if choice not in ["overlook", "player"]: return fail("Choose --camera=overlook or --camera=player.")
-		beach_camera = BeachCamera.PLAYER if choice == "player" else BeachCamera.OVERLOOK
+		if not BEACH_CAMERAS.has(choice): return fail("Choose --camera=overlook, --camera=player or --camera=alongshore.")
+		beach_camera = BEACH_CAMERAS[choice]
 	return true
 
 func place_beach_camera(shore: Vector2) -> void:
@@ -93,7 +97,7 @@ func place_beach_camera(shore: Vector2) -> void:
 	eye.near = lens.near
 	eye.far = lens.far
 	patrol.free()
-	var stance := shore + DRY_STANCE_M
+	var stance := shore + (ALONGSHORE_STANCE_M if beach_camera == BeachCamera.ALONGSHORE else DRY_STANCE_M)
 	eye.look_at_from_position(Vector3(stance.x, bed_y(stance) + PATROL_EYE_HEIGHT_M, stance.y), target)
 
 func time_beach() -> bool:
@@ -296,15 +300,21 @@ func measure_beach(image: Image, frame: int) -> Dictionary:
 func check_shallow_coverage() -> bool:
 	var quiet_frames := 0
 	var visible_frames := 0
+	var shallows := Vector2i.ZERO
 	var deep := Vector2i.ZERO
 	for visit in visits:
 		deep += Vector2i(visit.deep, visit.deep_lip)
 		if visit.quiet_shallows < 16: continue
 		quiet_frames += 1
+		shallows += Vector2i(visit.quiet_shallows, visit.quiet_lip)
 		if float(visit.quiet_lip) / visit.quiet_shallows >= MIN_LIP_PIXEL_SHARE: visible_frames += 1
 	print("Quiet shallows with a moving swash lip on %d/%d resolved frames. Deep hits %d/%d." % [
 		visible_frames, quiet_frames, deep.y, deep.x])
 	if variant == "a": return true
 	if quiet_frames < 3 or 2 * visible_frames < quiet_frames: return fail("Shallows lost their lip between discrete impacts.")
 	if deep.x < 16 or float(deep.y) / deep.x > MAX_DEEP_LIP_SHARE: return fail("The sand swash reached deep water or the deep control was invisible.")
+	if replay_sea == ReplaySea.BREEZE and beach_camera == BeachCamera.ALONGSHORE and quiet_frames >= MIN_ALONGSHORE_OBSERVATION_FRAMES:
+		var share := float(shallows.y) / shallows.x
+		print("Alongshore breeze lip covers %.1f%% of quiet shallow samples." % (100.0 * share))
+		if share < MIN_BREEZE_ALONGSHORE_LIP_SHARE: return fail("Breeze foam is too narrow from the alongshore player stance.")
 	return true

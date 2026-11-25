@@ -1,0 +1,14 @@
+[gd_resource type="Resource" format=3]
+
+[ext_resource type="Script" path="res://world/weather/processes/WeatherPreviewCatalog.cs" id="catalog"]
+[ext_resource type="Script" path="res://world/weather/processes/WeatherPreview.cs" id="preview"]
+[ext_resource type="Resource" path="res://world/weather/processes/previews/breeze.tres" id="breeze"]
+[ext_resource type="Resource" path="res://world/weather/processes/previews/squall.tres" id="squall"]
+[ext_resource type="Resource" path="res://world/weather/processes/previews/calm.tres" id="calm"]
+[ext_resource type="Resource" path="res://world/weather/processes/previews/supercell.tres" id="supercell"]
+[ext_resource type="Resource" path="res://world/weather/processes/previews/mammatus.tres" id="mammatus"]
+[ext_resource type="Resource" path="res://world/weather/processes/previews/shower.tres" id="shower"]
+
+[resource]
+script = ExtResource("catalog")
+Entries = Array[ExtResource("preview")]([ExtResource("breeze"), ExtResource("squall"), ExtResource("calm"), ExtResource("supercell"), ExtResource("mammatus"), ExtResource("shower")])

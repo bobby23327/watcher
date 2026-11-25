@@ -11,7 +11,7 @@
 ## 玩法接入
 
 - 通过 `WatchStation.require_fixture(&"coastal_rope_bridge")` 取得吊桥。`sample_deck_position(t)` 返回从主岛到副岛的实时桥面世界坐标，`t` 取 0 至 1。
-- 在步行角色激活时将其加入 `rope_bridge_rider` 组，脚底作为角色原点。角色离开控制时移出此组，桥面卸载回弹。
+- 进入步行模式时启用角色承载，脚底的实际支承面接收重量。退出步行模式时释放支承，桥面卸载回弹。
 - [SurveyWalker](../../survey/SurveyWalker.cs) 使用 `configure_water(station.sea_height_at)` 接入与浮标相同的波面。坡上涉水、海面漂浮和主动潜水共用角色碰撞体。浮游时按 `Q` 下潜、空格上浮。
 - 水下镜头、天气响应和设备可直接随整站实例使用。[各组件的调整和烘焙入口](../project.md)列出地形、林地、海床与索桥的独立参数。
 

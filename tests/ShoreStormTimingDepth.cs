@@ -25,7 +25,7 @@ internal partial class ShoreStormTimingDepth : CompositorEffect
 
     public override void _RenderCallback(int stage, RenderData data)
     {
-        var buffers = (RenderSceneBuffersRD)data.GetRenderSceneBuffers();
+        using var buffers = (RenderSceneBuffersRD)data.GetRenderSceneBuffers();
         if (buffers.GetRenderTarget() != ExpectedTarget) return;
         if (EffectCallbackType == EffectCallbackTypeEnum.PreTransparent) Queries.MarkHalf();
         if (Interlocked.Exchange(ref _requested, 0) == 0) return;

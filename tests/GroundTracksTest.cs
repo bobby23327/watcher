@@ -8,7 +8,7 @@ public partial class GroundTracksTest : AsyncSceneTest
 {
     private readonly Camera3D _eye = new() { Fov = 40 };
     private readonly GroundTracks _tracks = new();
-    private readonly List<Footsteps.Footfall> _steps = new();
+    private readonly List<Footfall> _steps = new();
     private Island _island;
     private PatrolPlayer _walker;
     private float _water = -20;
@@ -35,6 +35,7 @@ public partial class GroundTracksTest : AsyncSceneTest
         await CheckHighGround(_steps[1]);
         await CheckPeat();
         await CheckOverlappingCells(beach);
+        CheckAdditionalSediment();
         GD.Print($"Ground tracks passed. Sand mean RGB change fresh={freshDelta:F5}, partly washed={washedDelta:F5}.");
         Quit();
     }
@@ -52,7 +53,7 @@ public partial class GroundTracksTest : AsyncSceneTest
         _walker = GD.Load<PackedScene>("res://game/player.tscn").Instantiate<PatrolPlayer>();
         Root.AddChild(_walker);
         _walker.ConfigureWater(_ => -20);
-        _walker.GetNode<Footsteps>("Footsteps").Planted += _steps.Add;
+        _walker.Planted += _steps.Add;
         Root.AddChild(_eye);
         _eye.Environment = new Godot.Environment { BackgroundMode = Godot.Environment.BGMode.Color,
             AmbientLightSource = Godot.Environment.AmbientSource.Color, AmbientLightColor = Colors.White, AmbientLightEnergy = 0.45f };
@@ -60,6 +61,12 @@ public partial class GroundTracksTest : AsyncSceneTest
         var sun = new DirectionalLight3D { LightEnergy = 1.45f };
         Root.AddChild(sun);
         sun.LookAtFromPosition(new Vector3(-1.5f, 0.55f, 0.6f), Vector3.Zero);
+    }
+
+    public override void _Finalize()
+    {
+        if (_walker != null) _walker.Planted -= _steps.Add;
+        base._Finalize();
     }
 
     private async Task WalkOnBeach()
@@ -73,11 +80,34 @@ public partial class GroundTracksTest : AsyncSceneTest
         Input.ActionRelease("survey_forward");
         _walker.SetControlled(false);
         if (_steps.Count != 3 || _steps[0].Left == _steps[1].Left || _steps[1].Left == _steps[2].Left
-            || _steps.Any(s => !s.Collider.IsInGroup(Footsteps.SandGroup)) || _steps[1].Position.Z <= _steps[0].Position.Z + 0.5f)
+            || _steps.Any(s => GroundSurface.AcousticsAt(s.Collider) != SurfaceAcoustics.Sand) || _steps[1].Position.Z <= _steps[0].Position.Z + 0.5f)
             throw new InvalidOperationException("Expected three alternating grounded boot contacts on the shell beach.");
     }
 
-    private async Task CheckHighGround(Footsteps.Footfall dryFoot)
+    private void CheckAdditionalSediment()
+    {
+        var patch = new StaticBody3D();
+        var original = (ShaderMaterial)_island.GetNode<MeshInstance3D>("Littoral/ContinentalShelf").MaterialOverride;
+        var material = new ShaderMaterial { Shader = original.Shader, ResourceLocalToScene = true };
+        var mesh = new MeshInstance3D { MaterialOverride = material };
+        patch.AddChild(mesh);
+        patch.AddChild(new SedimentFootprints { SurfaceMesh = mesh });
+        _island.AddChild(patch);
+        var step = new Footfall(patch, new Vector3(8, 13, 19), Vector3.Back, true, 0);
+        _tracks.Plant(step);
+        using var poses = material.GetShaderParameter("sole_poses").As<Texture2D>().GetImage();
+        bool present = Enumerable.Range(0, poses.GetWidth()).Any(i =>
+        {
+            var p = poses.GetPixel(i, 0);
+            return step.Position.IsEqualApprox(new(p.R, p.G, p.B)) && poses.GetPixel(i, 1).A > 0;
+        });
+        if (!present) throw new InvalidOperationException("The new sediment patch did not register a tidal footprint.");
+        patch.Free();
+        if (material.GetShaderParameter("sole_poses").AsGodotObject() != null)
+            throw new InvalidOperationException("Removed sediment still retains the footprint field.");
+    }
+
+    private async Task CheckHighGround(Footfall dryFoot)
     {
         Observe(dryFoot.Position);
         using var before = await Capture();
@@ -104,7 +134,7 @@ public partial class GroundTracksTest : AsyncSceneTest
         var center = turf.ToGlobal((faces[face] + faces[face + 1] + faces[face + 2]) / 3);
         var ray = PhysicsRayQueryParameters3D.Create(center + Vector3.Up * 0.2f, center - Vector3.Up * 0.2f);
         var hit = _island.GetWorld3D().DirectSpaceState.IntersectRay(ray);
-        var foot = new Footsteps.Footfall(hit["collider"].As<Node>(), hit["position"].AsVector3(), Vector3.Forward, false, 0.5f);
+        var foot = new Footfall(hit["collider"].As<Node>(), hit["position"].AsVector3(), Vector3.Forward, false, 0.5f);
         Observe(center);
         using var clean = await Capture("peat-clean");
         _tracks.Plant(foot);
@@ -118,7 +148,7 @@ public partial class GroundTracksTest : AsyncSceneTest
     private void Observe(Vector3 center) =>
         _eye.LookAtFromPosition(center + new Vector3(0.34f, 0.84f, 0.69f), center, Vector3.Up);
 
-    private async Task CheckOverlappingCells(Footsteps.Footfall foot)
+    private async Task CheckOverlappingCells(Footfall foot)
     {
         using var field = new FootprintField();
         var shelf = _island.GetNode<MeshInstance3D>("Littoral/ContinentalShelf");

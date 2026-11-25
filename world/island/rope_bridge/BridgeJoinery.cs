@@ -1,5 +1,7 @@
 using Godot;
+using Watcher.Domain.Bridges;
 using System;
+using System.Collections.Generic;
 
 [Tool]
 public partial class BridgeJoinery : RefCounted
@@ -9,7 +11,6 @@ public partial class BridgeJoinery : RefCounted
     public const float PlankThickness = 0.115f;
     public const float DeckRopeOffset = 0.4f;
     public const int PlankSeed = 42053;
-    public const int PitchedPlankBay = 8;
     public static readonly Color LashingTint = new Color("#94826a");
     public static readonly Color IronTint = new Color("#475054");
     public static readonly Color BronzeTint = new Color("#797052");
@@ -27,45 +28,57 @@ public partial class BridgeJoinery : RefCounted
         Fittings.Roughness = 0.79f;
     }
 
-    private static MeshInstance3D MeshPart(StaticBody3D parent, string id, MeshBuilder surface, Material material, bool solid)
+    private static MeshInstance3D MeshPart(Node3D parent, string id, MeshBuilder surface, Material material)
     {
         var part = new MeshInstance3D();
         part.Name = id;
         part.Mesh = surface.Commit();
         part.MaterialOverride = material;
         parent.AddChild(part);
-        if (solid)
-            parent.AddChild(new CollisionShape3D { Name = id + "Contact", Shape = part.Mesh.CreateTrimeshShape() });
         return part;
     }
 
-    public AnimatableBody3D BuildBay(int index, float length, float width)
+    private static void SolidPart(StaticBody3D parent, string id, MeshBuilder surface, Material material)
     {
-        var bay = new AnimatableBody3D();
-        bay.Name = string.Format("DeckBay{0:D2}", index);
-        bay.SyncToPhysics = false;
-        var timber = new MeshBuilder();
-        var ties = new MeshBuilder();
-        var rng = new RandomNumberGenerator();
-        rng.Seed = (ulong)(PlankSeed + index);
-        for (int plank = 0; plank < PlanksPerBay; plank++)
-        {
-            Plank(timber, ties, rng, index, plank, length, width);
-        }
-        MeshPart(bay, "SplitOak", timber, Wood, true).AddToGroup(RainSplashes.DeckGroup);
-        MeshPart(bay, "Lashings", ties, Fittings, false);
+        var part = MeshPart(parent, id, surface, material);
+        parent.AddChild(new CollisionShape3D { Name = id + "Contact", Shape = part.Mesh.CreateTrimeshShape() });
+    }
+
+    internal BridgeDeckBay BuildBay(CoastalRopeBridge bridge, int index, float length, float width, bool suspended, BridgeCondition condition)
+    {
+        var bay = new BridgeDeckBay { Name = $"DeckBay{index:D2}" };
+        bay.Configure(bridge, length, width, suspended);
+        using var rng = new RandomNumberGenerator { Seed = (ulong)(PlankSeed + index) };
+        float pitch = length / PlanksPerBay;
+        for (int i = 0; i < PlanksPerBay; i++)
+            AddBoard(bay, rng, i, pitch, width, condition.IsWorn(new(index, i)));
         return bay;
     }
 
-    private void Plank(MeshBuilder timber, MeshBuilder ties, RandomNumberGenerator rng, int bay, int plank, float length, float width)
+    private void AddBoard(BridgeDeckBay bay, RandomNumberGenerator rng, int plank, float pitch, float width, bool worn)
     {
-        var pitch = length / PlanksPerBay;
+        var pivot = new Node3D
+        {
+            Name = $"Plank{plank:D2}", Position = Vector3.Back * ((plank + 0.5f - PlanksPerBay * 0.5f) * pitch)
+        };
+        var timber = new MeshBuilder();
+        var ties = new MeshBuilder();
+        Plank(timber, ties, rng, pitch, width, worn);
+        MeshPart(pivot, "SplitOak", timber, Wood).AddToGroup(RainSplashes.DeckGroup);
+        MeshPart(pivot, "Lashings", ties, Fittings);
+        float compliance = rng.RandfRange(0.48f, 0.90f);
+        float lean = rng.RandfRange(-1f, 1f);
+        bay.AddBoard(plank, pivot, compliance, lean);
+    }
+
+    private void Plank(MeshBuilder timber, MeshBuilder ties, RandomNumberGenerator rng, float pitch, float width, bool pitched)
+    {
         var gap = rng.RandfRange(0.023f, 0.052f);
         var halfW = width * 0.5f + rng.RandfRange(-0.03f, 0.052f);
         var halfD = (pitch - gap) * 0.5f;
-        var offset = new Vector3(rng.RandfRange(-0.055f, 0.055f), rng.RandfRange(-0.014f, 0.006f), (plank + 0.5f) * pitch - length * 0.5f);
+        var offset = new Vector3(rng.RandfRange(-0.055f, 0.055f), rng.RandfRange(-0.014f, 0.006f), 0f);
         var roll = rng.RandfRange(-0.009f, 0.009f);
-        if (bay == PitchedPlankBay && plank == 1)
+        if (pitched)
         {
             roll = 0.067f;
             halfD *= 0.84f;
@@ -152,7 +165,8 @@ public partial class BridgeJoinery : RefCounted
         }
     }
 
-    public Node3D BuildLanding(Vector3 origin, Vector3 travel, Vector3 across, float width, float bearingLength)
+    internal Node3D BuildLanding(Vector3 origin, Vector3 travel, Vector3 across, float width, float bearingLength,
+        List<BridgeRigVisuals.ShoreCord> cords)
     {
         var landing = new StaticBody3D();
         var timber = new MeshBuilder();
@@ -165,22 +179,28 @@ public partial class BridgeJoinery : RefCounted
             var head = foot + Vector3.Up * 1.43f + side * 0.11f;
             timber.Tube(foot - Vector3.Up * 0.33f, head, 0.12f, new Color(0.2f, 0.66f, 1), 7);
             Chocks(metal, foot, head, travel, side);
-            ShoreGuy(metal, foot, head, travel, side);
-            SecureCables(metal, origin, foot, head, travel, side, width);
+            AddShoreGuy(metal, foot, head, travel, side, cords);
+            AddCarrierLead(cords, origin, foot, travel, side, width);
+            WrapHandrope(metal, foot, head, travel, side);
             BearingSill(sills, metal, origin + side * width * 0.34f, travel, bearingLength);
         }
-        MeshPart(landing, "PairedOakBollards", timber, Posts, true);
-        MeshPart(landing, "IronShoesAndBackstays", metal, Fittings, true);
-        MeshPart(landing, "ShoreBearingSills", sills, Wood, true);
+        SolidPart(landing, "PairedOakBollards", timber, Posts);
+        SolidPart(landing, "IronShoesAndBackstays", metal, Fittings);
+        SolidPart(landing, "ShoreBearingSills", sills, Wood);
         return landing;
     }
 
-    private static void SecureCables(MeshBuilder fittings, Vector3 origin, Vector3 foot, Vector3 head, Vector3 travel, Vector3 side, float width)
+    private static void AddCarrierLead(List<BridgeRigVisuals.ShoreCord> cords, Vector3 origin, Vector3 foot,
+        Vector3 travel, Vector3 side, float width)
     {
-        var carrier = origin + side * (width * DeckRopeOffset) - Vector3.Up * BridgeRopes.CarrierDepth;
+        var start = origin + side * (width * DeckRopeOffset) - Vector3.Up * BridgeRopes.CarrierDepth;
+        var end = foot + side * 0.10f + Vector3.Up * 0.13f;
         var heel = foot - travel * 0.27f + Vector3.Up * 0.10f;
-        fittings.Tube(carrier, heel, BridgeRopes.FootRope, LashingTint, 9);
-        fittings.Tube(heel, foot + side * 0.10f + Vector3.Up * 0.13f, BridgeRopes.FootRope, LashingTint, 9);
+        cords.Add(new BridgeRigVisuals.ShoreCord(start, end, heel - (start + end) * 0.5f, BridgeRopes.FootRope));
+    }
+
+    private static void WrapHandrope(MeshBuilder fittings, Vector3 foot, Vector3 head, Vector3 travel, Vector3 side)
+    {
         var belay = foot.Lerp(head, BridgeRopes.HandHeight / (head.Y - foot.Y));
         const int segments = 25;
         Vector3 turn = belay + travel * 0.12f;
@@ -215,15 +235,14 @@ public partial class BridgeJoinery : RefCounted
         surface.Tube(foot - side * 0.065f, foot + side * 0.066f, 0.149f, IronTint, 6);
     }
 
-    private void ShoreGuy(MeshBuilder surface, Vector3 foot, Vector3 head, Vector3 travel, Vector3 side)
+    private static void AddShoreGuy(MeshBuilder surface, Vector3 foot, Vector3 head, Vector3 travel, Vector3 side,
+        List<BridgeRigVisuals.ShoreCord> cords)
     {
         var pin = foot - travel * 0.87f + side * 0.39f;
         surface.Tube(pin - Vector3.Up * 0.12f, pin + Vector3.Up * 0.18f, 0.07f, IronTint, 7);
         var start = head - Vector3.Up * 0.21f;
         var end = pin + Vector3.Up * 0.14f;
-        var bend = start.Lerp(end, 0.54f) - Vector3.Up * 0.065f;
-        surface.Tube(start, bend, 0.026f, LashingTint, 7);
-        surface.Tube(bend, end, 0.026f, LashingTint, 7);
+        cords.Add(new BridgeRigVisuals.ShoreCord(start, end, Vector3.Down * 0.065f, 0.026f));
     }
 
     public ArrayMesh MakeHitch()

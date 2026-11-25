@@ -12,31 +12,47 @@ const vec2 CAUSTIC_FADE_DEPTH_M = vec2(3.0, 7.0);
 const float MIN_BUNDLE_AREA = 0.45;
 varying vec3 caustic_parcel_depth;
 
-vec3 shelf_receiver(vec3 bed, bool sunlight, bool afterwash) {
-	if (!sunlight && !afterwash) return vec3(0.0);
-	float mean_depth = offshore_height(bed.xz) - bed.y;
-	// Outside wave reach the whole triangle remains dry or below the optical cutoff.
-	const float CREST_MARGIN_M = 8.0;
-	float max_depth = CREST_MARGIN_M + (sunlight ? CAUSTIC_FADE_DEPTH_M.y : 0.0);
-	if (mean_depth < -CREST_MARGIN_M || mean_depth > max_depth)
-		return vec3(bed.xz, mean_depth);
-	// The shelf needs just the orbital offset and elevation. Evaluate these at its vertices.
+float shelf_parcel_depth(vec3 bed, vec2 source, float local_wave, out vec2 residual, out mat2 mapping) {
 	vec3 orbit;
 	vec2 gradient;
+	float attenuation = sample_swell_orbits_at(source, swell_grid_span_at(source), wave_clock, orbit, gradient, mapping);
+	residual = source + orbit.xz - bed.xz;
+	return mix(u_WaveEnvelope, u_TideLevel + offshore_height(bed.xz), attenuation) + orbit.y + attenuation * local_wave - bed.y;
+}
+
+vec3 connected_shelf_parcel(vec3 bed) {
+	vec2 source = bed.xz, residual;
 	mat2 mapping;
-	sample_swell_orbits_at(bed.xz, 0.0, wave_clock, orbit, gradient, mapping);
-	vec2 parcel = bed.xz - orbit.xz;
-	float still_depth = mean_depth + particle_wave_surface(bed.xz, wave_clock).x;
-	float depth = still_depth + orbit.y;
-	// At the moving shoreline, evaluate elevation at the parcel that actually displaced onto this vertex.
-	float correction = 1.0 - smoothstep(1.0, 2.0, abs(depth));
-	if (correction > 0.0) {
-		vec2 source = bed.xz - ocean_parcel_step(mapping, orbit.xz);
-		sample_swell_orbits_at(source, 0.0, wave_clock, orbit, gradient, mapping);
-		parcel = mix(parcel, source, correction);
-		depth = mix(depth, still_depth + orbit.y, correction);
+	float local_wave = particle_wave_surface(bed.xz, wave_clock).x;
+	float depth = shelf_parcel_depth(bed, source, local_wave, residual, mapping);
+	vec3 best = vec3(source - residual, depth);
+	if (abs(depth) >= 2.0) return best;
+	float error = dot(residual, residual);
+	// The parcel which reaches the sand can originate on the opposite side of a sill.
+	for (int i = 0; i < 7; i++) {
+		if (error < 0.000001) break;
+		source -= i < 3 ? residual : ocean_parcel_step(mapping, residual);
+		depth = shelf_parcel_depth(bed, source, local_wave, residual, mapping);
+		float next_error = dot(residual, residual);
+		if (next_error < error) { error = next_error; best = vec3(source, depth); }
 	}
-	return vec3(parcel, depth);
+	return best;
+}
+
+vec3 shelf_receiver(vec3 bed, bool sunlight, bool afterwash) {
+	if (!sunlight && !afterwash) return vec3(0.0);
+	vec2 barrier = tide_pool_barrier(bed.xz);
+	if (barrier.g > 0.0 && u_WaveEnvelope <= barrier.r) return vec3(bed.xz, tide_pool_state(bed.xz).r - bed.y);
+	float mean_depth = u_TideLevel + offshore_height(bed.xz) - bed.y;
+	const float CREST_MARGIN_M = 8.0;
+	if (mean_depth < -CREST_MARGIN_M || mean_depth > CREST_MARGIN_M + (sunlight ? CAUSTIC_FADE_DEPTH_M.y : 0.0))
+		return vec3(bed.xz, mean_depth);
+	vec3 parcel = connected_shelf_parcel(bed);
+	if (rock_chart.z > 0.0 && rock_lap_activity > 0.0) {
+		float wall_distance = rock_section(bed.xz, bed.y + parcel.z).x;
+		parcel.z += tide_wave_at_source(parcel.xy) * rock_climb(bed.xz, wall_distance, wave_clock);
+	}
+	return parcel;
 }
 
 vec3 caustic_receiver(vec3 bed, float solar_elevation) {

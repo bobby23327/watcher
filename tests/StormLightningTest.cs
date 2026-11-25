@@ -22,6 +22,7 @@ public partial class StormLightningTest : AsyncSceneTest
         _capture = Array.Exists(OS.GetCmdlineUserArgs(), arg => arg == "--capture-lightning");
         foreach (int fps in new[] { 15, 30, 60 }) VerifyEnvelope(fps, 1);
         VerifyEnvelope(30, 20);
+        VerifyStationRelativeStrike();
         SetUpWeather();
         _weather._Process(60);
         Require(_discharges == 0, "A fair-weather minute produced a discharge.");
@@ -214,14 +215,15 @@ public partial class StormLightningTest : AsyncSceneTest
 
     private static void VerifyEnvelope(int fps, int rate)
     {
-        var storm = new StormDischarges();
+        var storm = new StormDischarges(() => Transform3D.Identity, _ => 100, _ => 0);
+        storm.Reset(new OpeningStrike(4.5f, LightningTerminal.Sea, Vector2.Zero, new Vector2(300, 300)));
         float step = 1f / fps;
-        storm.Advance(4.5f, step, WeatherPreset.Squall, 1, Vector2.Zero, _ => 0);
+        storm.Advance(4.5f, step, WeatherPreset.Squall, 1, Vector2.Zero);
         float peak = 0, maxStep = 0, previous = 0;
         int rising = 0, falling = 0;
         for (int i = 0; i < 160; i++)
         {
-            storm.Advance(step * rate, step, WeatherPreset.Squall, 1, Vector2.Zero, _ => 0);
+            storm.Advance(step * rate, step, WeatherPreset.Squall, 1, Vector2.Zero);
             float core = storm.Pulse.Core / storm.Strike.Strength;
             maxStep = Mathf.Max(maxStep, Mathf.Abs(core - previous));
             if (core > previous && peak < 0.9f) rising++;
@@ -232,6 +234,23 @@ public partial class StormLightningTest : AsyncSceneTest
         }
         Require(peak > 0.9f && rising >= 4 && falling >= 8 && maxStep < 0.43f && previous < 0.001f,
             $"Abrupt lightning envelope at {fps} FPS / {rate}x: peak {peak}, step {maxStep}, tail {previous}.");
+    }
+
+    private static void VerifyStationRelativeStrike()
+    {
+        var station = new Transform3D(new Basis(Vector3.Up, Mathf.Pi / 2), new Vector3(3000, 65, -1000));
+        var target = station * new Vector3(0, 0, 120);
+        var xz = new Vector2(target.X, target.Z);
+        var cue = new OpeningStrike(1, LightningTerminal.Sea, Vector2.Zero, new Vector2(120, 120));
+        var wet = new StormDischarges(() => station, p => p.IsEqualApprox(xz) ? 10 : -1, _ => 17);
+        wet.Reset(cue);
+        Require(wet.Advance(1, 0.01f, WeatherPreset.Squall, 1, Vector2.Zero) &&
+            wet.Strike.End.IsEqualApprox(new Vector3(xz.X, 17, xz.Y)),
+            "The opening cue did not resolve against the translated and rotated station.");
+        var dry = new StormDischarges(() => station, _ => -1, _ => throw new InvalidOperationException("Sampled land."));
+        dry.Reset(cue);
+        Require(dry.Advance(1, 0.01f, WeatherPreset.Squall, 1, Vector2.Zero) && !dry.Strike.ReachesSea,
+            "The discharge landed outside the water column.");
     }
 
     private void RequireDark()
