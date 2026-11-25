@@ -4,7 +4,7 @@
 
 [node name="SupplyJetty" type="Node3D"]
 
-[node name="MasonryAndPiles" parent="." instance=ExtResource("1") groups=["detail_piles"]]
+[node name="MasonryAndPiles" parent="." instance=ExtResource("1") groups=["detail_piles", "wave_barrier"]]
 metadata/detail_finish = "pile"
 
 [node name="SupplyLanding" type="Marker3D" parent="." groups=["watcher_interaction_anchor"]]
