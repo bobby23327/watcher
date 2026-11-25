@@ -12,6 +12,21 @@
 
 C# 工程的构建配置、资源 UID 和对照验证见[C# 脚本迁移记录](tasks/csharp-migration.md)。
 
+### Windows 下从 Codex 运行 Godot
+
+在目标 worktree 根目录运行以下命令。首次运行会从已解压的 Godot .NET 安装复制引擎和 `GodotSharp`，随后复用该副本。引擎、编辑器配置和 `user://` 数据都放在该 worktree 的 `.godot/windows-godot/` 下。
+
+```powershell
+& .\tools\godot.ps1 --headless --editor --build-solutions --quit
+& .\tools\godot.ps1 --headless --fixed-fps 60 --script res://tests/StationSmoke.cs
+```
+
+入口默认查找系统盘 `Godot` 目录下与工程 SDK 版本对应的官方 Windows x64 .NET 包。其他安装位置可通过当前终端的 `WATCHER_GODOT_DIRECTORY` 指定，值为两个 `.exe` 与 `GodotSharp` 所在的目录。需有 x64 .NET 8 SDK 和运行时。若旧 worktree 尚无入口文件，在该 worktree 根目录用 `&` 加上已有入口的绝对路径即可。
+
+Codex 的 Windows 工作区沙箱可能让 Godot 无法从外部安装目录查询程序集，弹出 `.NET assemblies not found`。工作区副本解决程序集访问，进程内的可写目录用于编辑器配置和日志，Godot 使用与 SDK 匹配的 .NET 8 运行时。C# 构建通过安装包自带的 NuGet 源还原 Godot 依赖。
+
+## 场景入口
+
 F5 默认启动[游戏主场景](../game/main.tscn)。在编辑器内移动、旋转 `PlayerStart` 并保存，即可调整脚底位置和初始视线。玩家在门廊出生，可直接自由巡视。步速、快走速度、视角灵敏度和基础视野角均可在[玩家场景](../game/player.tscn)调整。主场景的 `Storm` 节点控制逆风阻力与漂移。镜头、声场、风压门和望远镜的试玩入口见[第一人称风暴巡视](tasks/patrol-storm.md)。
 
 开发导览与玩家共用同一个 [WatchStation](../world/watch_station.tscn)。切换导览时玩家留在原处，返回时恢复玩家镜头。原有[独立导览](../survey/island_survey.tscn)仍可通过 F6 运行。操作与回归命令见[项目首页](../README.md)，实测路线见[正式玩家入口回归](tasks/player-patrol-tests.md)。

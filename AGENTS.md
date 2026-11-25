@@ -2,6 +2,10 @@
 
 本规范适用于整个仓库。动手前先阅读[项目文档库](docs/README.md)，检查当前分支和工作区状态，梳理调用方、失败路径、资源引用及与其他任务的依赖。根据任务约定的验收条件选择验证方法。
 
+## Windows 下运行 Godot
+
+在 Codex 中，从要验证的 worktree 根目录用 `& .\tools\godot.ps1` 运行 Godot，导入、运行场景和测试时照常传递 Godot 参数。机器安装目录中的 `godot.exe` 或 `*_console.exe` 在工作区沙箱内可能误报 `.NET assemblies not found`。入口会准备工作区内的引擎副本，并使用可写的运行目录。安装目录设置和旧 worktree 用法见[工程概况](docs/project.md#windows-下从-codex-运行-godot)。
+
 ## 工程实践
 
 1. **快速失败（Fail-Fast）**。在输入和依赖进入模块时校验前提。支持异常的语言优先抛出具体的标准异常。GDScript 需要向调用方报告可恢复的失败时，显式返回有语义的错误并由调用方处理。禁止用空值、模拟值或笼统捕获来掩盖失败。
