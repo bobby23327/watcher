@@ -12,7 +12,6 @@ public partial class SwellShelterPerformance : AsyncSceneTest
     private const float RiseSwingM = 14;
     private const float MicrosecondsPerMillisecond = 1000;
     private static readonly Vector2I WindowSize = new(1280, 720);
-    private static readonly TimeSpan MixerDrainInterval = TimeSpan.FromMilliseconds(180);
     private Node _game;
     private Ocean _sea;
 
@@ -24,9 +23,18 @@ public partial class SwellShelterPerformance : AsyncSceneTest
         GD.Print($"Shelter timing: {RenderingServer.GetVideoAdapterName()}, {Root.Size}, 3D scale {Root.Scaling3DScale}, MSAA {Root.Msaa3D}.");
         await Measure(Load.Static);
         await Measure(Load.ChangingWaterline);
-        _game.Free();
-        await Task.Delay(MixerDrainInterval);
+        await ReleasePatrol();
         Quit();
+    }
+
+    private async Task ReleasePatrol()
+    {
+        foreach (AudioStreamPlayer3D voice in _game.FindChildren("*", "AudioStreamPlayer3D", true, false)) voice.Stop();
+        foreach (AudioStreamPlayer voice in _game.FindChildren("*", "AudioStreamPlayer", true, false)) voice.Stop();
+        _game.QueueFree();
+        await ToSignal(_game, Node.SignalName.TreeExited);
+        ulong deadline = Time.GetTicksMsec() + OceanParticlesBenchmark.AudioDrainMs;
+        while (Time.GetTicksMsec() < deadline) await ToSignal(this, SignalName.ProcessFrame);
     }
 
     private void SetUpPatrol()

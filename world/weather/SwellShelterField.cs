@@ -160,6 +160,7 @@ internal sealed class SwellShelterField
         if (_closed) return;
         _closed = true;
         JoinPrediction();
+        Texture.Dispose();
         _image.Dispose();
     }
 

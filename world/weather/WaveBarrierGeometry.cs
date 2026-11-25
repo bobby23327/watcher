@@ -87,6 +87,8 @@ internal sealed class WaveBarrierGeometry
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         var roots = _tree.GetNodesInGroup(BarrierGroup);
+        // The typed view shares this native collection. Release it on the scene thread after the survey.
+        using var rootStorage = (Godot.Collections.Array)roots;
         CollectRootIds(roots);
         bool changed = false;
         if (_membershipDirty || !_rootIds.SetEquals(_polledRootIds))
@@ -121,6 +123,7 @@ internal sealed class WaveBarrierGeometry
             if (!_rootIds.Contains(host.GetInstanceId())) continue;
             if (host is MeshInstance3D model) Track(model, active);
             var children = host.FindChildren("*", "MeshInstance3D", recursive: true, owned: false);
+            using var childStorage = (Godot.Collections.Array)children;
             foreach (MeshInstance3D child in children) Track(child, active);
         }
         bool retired = false;

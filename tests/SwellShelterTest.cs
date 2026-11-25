@@ -109,29 +109,43 @@ public partial class SwellShelterTest : AsyncSceneTest
     {
         var center = new Vector2(0, -190);
         const float HalfWidthMeters = 30;
-        float[] distances = [5, 20, 40];
         var field = new SwellShelterField(bed, Vector2.Right);
-        field.Initialize([(center + Vector2.Up * HalfWidthMeters, center + Vector2.Down * HalfWidthMeters)], Vector2.Right, 0);
         try
         {
-            var initial = distances.Select(d => field.TransmissionAt(center + Vector2.Right * d)).ToArray();
-            Require(initial.All(gain => gain < OpenWaterGain), "The wall must shelter all three probes before the breach.");
-            field.SetForcing(Array.Empty<(Vector2, Vector2)>(), Vector2.Right, 0);
-            int tick = 0;
-            var arrivals = new int[distances.Length];
-            await AdvanceUntil(() => arrivals.All(t => t > 0), () =>
-            {
-                field.Advance(SurveyStepSeconds, FftSea.PeakLengthM.X);
-                tick++;
-                for (int i = 0; i < distances.Length; i++)
-                    if (arrivals[i] == 0 && field.TransmissionAt(center + Vector2.Right * distances[i]) > (initial[i] + 1) / 2)
-                        arrivals[i] = tick;
-            }, "Waves did not reach the far probe after opening the wall.");
-            Require(arrivals[0] < arrivals[1] && arrivals[1] < arrivals[2], "The 5/20/40 m probes must recover in distance order.");
-            GD.Print($"Breach half-recovery order at 5/20/40 m: ticks {string.Join("/", arrivals)}.");
+            var thirty = await MeasureBreach(field, center, HalfWidthMeters, 30);
+            var oneTwenty = await MeasureBreach(field, center, HalfWidthMeters, 120);
+            const float ArrivalToleranceSeconds = 0.25f;
+            Require(thirty.Zip(oneTwenty, (a, b) => Mathf.Abs(a - b)).All(d => d < ArrivalToleranceSeconds),
+                "The breach must propagate at the same speed at 30 and 120 FPS.");
             await CheckTurn(field, center, HalfWidthMeters);
         }
         finally { field.Shutdown(); }
+    }
+
+    private static async Task<float[]> MeasureBreach(SwellShelterField field, Vector2 center, float halfWidth, int fps)
+    {
+        float[] distances = [5, 20, 40];
+        var probes = distances.Select(d => center + Vector2.Right * d).ToArray();
+        field.Initialize([(center + Vector2.Up * halfWidth, center + Vector2.Down * halfWidth)], Vector2.Right, 0);
+        var initial = probes.Select(field.TransmissionAt).ToArray();
+        Require(initial.All(gain => gain < OpenWaterGain), "The wall must shelter every probe before the breach.");
+        field.SetForcing(Array.Empty<(Vector2, Vector2)>(), Vector2.Right, 0);
+        var arrivals = new float[probes.Length];
+        const int MaxSimulationSeconds = 15;
+        for (int tick = 1; tick <= fps * MaxSimulationSeconds; tick++)
+        {
+            field.Advance(1f / fps, FftSea.PeakLengthM.X);
+            for (int i = 0; i < probes.Length; i++)
+                if (arrivals[i] == 0 && field.TransmissionAt(probes[i]) >= (initial[i] + 1) / 2)
+                    arrivals[i] = (float)tick / fps;
+            if (arrivals[^1] > 0) break;
+            // A paced clock gives the background solver time to finish each forecast on a headless runner.
+            await Task.Delay(TimeSpan.FromSeconds(1.0 / fps));
+        }
+        Require(arrivals[0] > 0 && arrivals[0] < arrivals[1] && arrivals[1] < arrivals[2],
+            "The 5/20/40 m probes must recover in distance order.");
+        GD.Print($"Breach half-recovery at {fps} FPS, 5/20/40 m: {string.Join("/", arrivals.Select(t => t.ToString("F2")))} s.");
+        return arrivals;
     }
 
     private async Task CheckTurn(SwellShelterField field, Vector2 center, float halfWidth)
