@@ -1,0 +1,117 @@
+using Godot;
+using System;
+using System.Runtime.InteropServices;
+
+[Tool]
+public partial class ShoreSprayResolveEffect : CompositorEffect
+{
+    internal const string BeginMarker = "ShoreSprayResolveBegin", EndMarker = "ShoreSprayResolveEnd";
+    internal static volatile bool MeasureGpu = false;
+    private const string ShaderRoot = "res://world/weather/shore_impact/";
+    private readonly RDShaderFile _captureProgram = GD.Load<RDShaderFile>(ShaderRoot + "shore_spray_capture.glsl");
+    private readonly RDShaderFile _resolveProgram = GD.Load<RDShaderFile>(ShaderRoot + "shore_spray_resolve.glsl");
+    private RenderingDevice _device;
+    private ShoreSprayCompute _capture, _resolve;
+    private Rid _color, _depth, _linear, _nearest;
+    private Vector2I _extent;
+    private Transform3D _sourceCamera;
+    private int? _sourceFrame;
+    private bool _released;
+    internal Rid Target { get; set; }
+
+    public ShoreSprayResolveEffect()
+    {
+        EffectCallbackType = EffectCallbackTypeEnum.PostTransparent;
+        AccessResolvedColor = true;
+        AccessResolvedDepth = true;
+    }
+
+    internal void ResetSource() => RenderingServer.CallOnRenderThread(Callable.From(() => _sourceFrame = null));
+    internal void ReleaseOnRenderThread() => RenderingServer.CallOnRenderThread(Callable.From(Release));
+
+    internal void Capture(RenderData data)
+    {
+        if (_released) return;
+        var buffers = (RenderSceneBuffersRD)data.GetRenderSceneBuffers();
+        Vector2I size = buffers.GetInternalSize();
+        if (size.X < 1 || size.Y < 1 || buffers.GetViewCount() != 1) return;
+        EnsureDevice();
+        if (size != _extent) Resize(size);
+        // Scene buffers are only owned by the viewport during its render. The main view samples our private HDR/depth pair.
+        var images = new ShoreSprayCompute.Images(buffers.GetColorLayer(0, false), buffers.GetDepthLayer(0, false), _color, _depth);
+        _capture.Dispatch(size, images, default);
+        _sourceFrame = Engine.GetFramesDrawn();
+        _sourceCamera = data.GetRenderSceneData().GetCamTransform();
+    }
+
+    public override void _RenderCallback(int stage, RenderData data)
+    {
+        var buffers = (RenderSceneBuffersRD)data.GetRenderSceneBuffers();
+        if (_sourceFrame != Engine.GetFramesDrawn() || buffers.GetRenderTarget() != Target || buffers.GetViewCount() != 1) return;
+        var camera = data.GetRenderSceneData();
+        if (!_sourceCamera.IsEqualApprox(camera.GetCamTransform())) return;
+        Vector2I size = buffers.GetInternalSize();
+        Vector2I mismatch = (_extent * 2 - size).Abs();
+        if (mismatch.X > 1 || mismatch.Y > 1) return;
+        var images = new ShoreSprayCompute.Images(_color, _depth, buffers.GetDepthLayer(0, false), buffers.GetColorLayer(0, false));
+        Projection inverse = camera.GetCamProjection().Inverse();
+        ReadOnlySpan<float> coefficients = stackalloc float[] { inverse.Z.Z, inverse.W.Z, inverse.Z.W, inverse.W.W };
+        bool measure = MeasureGpu;
+        if (measure) _device.CaptureTimestamp(BeginMarker);
+        _resolve.Dispatch(size, images, MemoryMarshal.AsBytes(coefficients));
+        if (measure) _device.CaptureTimestamp(EndMarker);
+    }
+
+    private void EnsureDevice()
+    {
+        if (_device != null) return;
+        _device = RenderingServer.GetRenderingDevice() ?? throw new InvalidOperationException("Shore spray needs Forward+.");
+        _linear = MakeSampler(RenderingDevice.SamplerFilter.Linear);
+        _nearest = MakeSampler(RenderingDevice.SamplerFilter.Nearest);
+        _capture = new ShoreSprayCompute(_device, _captureProgram, 2, _nearest);
+        _resolve = new ShoreSprayCompute(_device, _resolveProgram, 3, _linear);
+    }
+
+    private Rid MakeSampler(RenderingDevice.SamplerFilter filter)
+    {
+        using var state = new RDSamplerState { MinFilter = filter, MagFilter = filter,
+            RepeatU = RenderingDevice.SamplerRepeatMode.ClampToEdge, RepeatV = RenderingDevice.SamplerRepeatMode.ClampToEdge };
+        return ShoreSprayCompute.Require(_device.SamplerCreate(state), "shore spray sampler");
+    }
+
+    private void Resize(Vector2I size)
+    {
+        FreeImages();
+        _color = Image(size, RenderingDevice.DataFormat.R16G16B16A16Sfloat);
+        _depth = Image(size, RenderingDevice.DataFormat.R32Sfloat);
+        _extent = size;
+    }
+
+    private Rid Image(Vector2I size, RenderingDevice.DataFormat format)
+    {
+        using var layout = new RDTextureFormat { Width = (uint)size.X, Height = (uint)size.Y, Format = format,
+            UsageBits = RenderingDevice.TextureUsageBits.SamplingBit | RenderingDevice.TextureUsageBits.StorageBit };
+        using var view = new RDTextureView();
+        return ShoreSprayCompute.Require(_device.TextureCreate(layout, view), $"shore spray {format}");
+    }
+
+    private void FreeImages()
+    {
+        if (_color.IsValid) _device.FreeRid(_color);
+        if (_depth.IsValid) _device.FreeRid(_depth);
+        _color = _depth = default;
+    }
+
+    private void Release()
+    {
+        _released = true;
+        _sourceFrame = null;
+        if (_device == null) return;
+        _capture?.Dispose();
+        _resolve?.Dispose();
+        FreeImages();
+        _device.FreeRid(_linear);
+        _device.FreeRid(_nearest);
+        _device = null;
+    }
+}
