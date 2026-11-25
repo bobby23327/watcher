@@ -23,6 +23,7 @@ internal static class ShoreSprayDrawTiming
         {
             surf.Layers |= TestLayer;
             RenderingServer.ViewportSetMeasureRenderTime(view.GetViewportRid(), true);
+            await ConfirmIsolatedSpray(view, camera);
             await Compare(view, camera);
         }
         finally
@@ -30,6 +31,22 @@ internal static class ShoreSprayDrawTiming
             surf.Layers = previous;
             view.QueueFree();
         }
+    }
+
+    private static async Task ConfirmIsolatedSpray(SubViewport view, Camera3D camera)
+    {
+        camera.CullMask = 0;
+        for (int i = 0; i < WarmupFrames; i++) await NextFrame(view);
+        using var bare = view.GetTexture().GetImage();
+        camera.CullMask = TestLayer;
+        for (int i = 0; i < WarmupFrames; i++) await NextFrame(view);
+        using var spray = view.GetTexture().GetImage();
+        int changed = 0;
+        for (int y = 0; y < bare.GetHeight(); y += 2)
+        for (int x = 0; x < bare.GetWidth(); x += 2)
+            if (Mathf.Abs(spray.GetPixel(x, y).Luminance - bare.GetPixel(x, y).Luminance) > 0.005f) changed++;
+        if (changed < 10) throw new InvalidOperationException("The isolated timing view is missing its spray layer.");
+        GD.Print($"Isolated 1080p spray present at {changed} of the quarter-rate pixel probes.");
     }
 
     private static async Task Compare(SubViewport view, Camera3D camera)

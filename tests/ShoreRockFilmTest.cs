@@ -12,13 +12,13 @@ public partial class ShoreRockFilmTest : AsyncSceneTest
         shader_type canvas_item;
         render_mode unshaded, blend_disabled;
         #include "res://world/weather/shore_impact/coast_impact.gdshaderinc"
-        uniform vec2 center;
-        uniform float clock;
+        uniform vec2 probe_center;
+        uniform float probe_clock;
         void fragment() {
             int index = int(FRAGCOORD.x);
             vec2 offset = index == 2 ? vec2(18.0, 0.0) : vec2(0.0);
             float height_m = index == 1 ? 10.0 : 0.10;
-            CoastContact contact = coast_impact(center + offset, clock);
+            CoastContact contact = coast_impact(probe_center + offset, probe_clock);
             COLOR = vec4(coast_wet_cover(height_m, contact), coast_foam_supply(contact), 0.0, 1.0);
         }
         """;
@@ -60,7 +60,7 @@ public partial class ShoreRockFilmTest : AsyncSceneTest
         _view = new SubViewport { Size = new Vector2I(ProbeCount, 2), Disable3D = true, UseHdr2D = true,
             RenderTargetUpdateMode = SubViewport.UpdateMode.Always };
         _probe = new ShaderMaterial { Shader = new Shader { Code = ProbeShader } };
-        _probe.SetShaderParameter("center", Strike.Position);
+        _probe.SetShaderParameter("probe_center", Strike.Position);
         _probe.SetShaderParameter("coastal_impacts", events);
         _probe.SetShaderParameter("coastal_footprints", footprints);
         _view.AddChild(new ColorRect { Size = (Vector2)_view.Size, Material = _probe });
@@ -69,7 +69,7 @@ public partial class ShoreRockFilmTest : AsyncSceneTest
 
     private async Task<Image> Probe(float age)
     {
-        _probe.SetShaderParameter("clock", ImpactTime + age);
+        _probe.SetShaderParameter("probe_clock", ImpactTime + age);
         await DrawFrame();
         await DrawFrame();
         return _view.GetTexture().GetImage();
@@ -80,7 +80,7 @@ public partial class ShoreRockFilmTest : AsyncSceneTest
         using var recent = await Probe(0.5f);
         float foot = recent.GetPixel(0, 0).R;
         if (foot <= 0.1f || recent.GetPixel(1, 0).R > 0.001f || recent.GetPixel(2, 0).R > 0.001f)
-            throw new InvalidOperationException("A single strike must wet the toe, spare the high face and stay local.");
+            throw new InvalidOperationException($"Unexpected coverage: toe {foot:F3}, wall {recent.GetPixel(1, 0).R:F3}, remote {recent.GetPixel(2, 0).R:F3}.");
         using var receded = await Probe(6f);
         float stain = receded.GetPixel(0, 0).R;
         using var dry = await Probe(18f);
