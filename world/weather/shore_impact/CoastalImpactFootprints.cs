@@ -3,7 +3,7 @@ using System;
 
 internal sealed class CoastalImpactFootprints
 {
-    internal const int Side = 256;
+    internal const int Side = CoastalImpactCells.FieldSide;
     private const int ReachMeters = 5;
     private const int OffsetBias = 128;
     private const int Channels = 4;

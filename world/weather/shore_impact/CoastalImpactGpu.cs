@@ -5,7 +5,7 @@ using System.Runtime.InteropServices;
 
 internal sealed partial class CoastalImpactGpu : IDisposable
 {
-    internal const int Side = 256;
+    internal const int Side = CoastalImpactCells.FieldSide;
     private const int WorkgroupWidth = 64;
     private const float SamplePeriod = 1f / 30f;
     private const float MaximumClockGap = 2f;

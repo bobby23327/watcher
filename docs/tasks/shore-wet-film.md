@@ -1,5 +1,7 @@
 # 礁岸湿痕、岩缝水膜与回流
 
+本文记录旧版岩壁体素湿度和体积浪花的验收结果。当前的拍岸实现、取景和计时见[拍岸浪花与湿面](coastal-impact.md)。
+
 | 派工项 | 约定 |
 | --- | --- |
 | 负责人 | rockwash |
@@ -21,9 +23,9 @@
 
 36 个礁岸候选撞点沿两座岛的真实迎浪岩面定位。南湾另取 7 条断面，每条 4 处，向下探测可行走的沙床。涨浪首次越过沙面时触发低浪花，退浪露出沙面后重新武装。岩岸按浪头上升速度、岸壁朝向和外侧水头发射高射流。岩面湿痕、回落补给与撞击反馈共用岩岸事件。
 
-每次撞击在撞点采样风速、风向和雨量。每团的尺度、初速、分离延迟和发射方向随事件变化。粗滴受重力落回水面，细雾更快趋向当地风速，风弱时缓慢沉降。强浪回落可再扬起一层低飞沫。按同一强浪比较，岩岸每次击发的水团数由无风无雨的 18 增至风雨齐备的 32，沙岸由 8 增至 14。风速和降雨强度连续变化。[撞岸逻辑](../../world/weather/Surf.cs) · [沙面检测](../../world/weather/Surf.Beach.cs)
+每次撞击在撞点采样风速、风向和雨量。每团的尺度、初速、分离延迟和发射方向随事件变化。粗滴受重力落回水面，细雾更快趋向当地风速，风弱时缓慢沉降。强浪回落可再扬起一层低飞沫。按同一强浪比较，岩岸每次击发的水团数由无风无雨的 18 增至风雨齐备的 32，沙岸由 8 增至 14。风速和降雨强度连续变化。旧实现可在提交 `30fa75e` 的 `world/weather/Surf.cs` 和 `world/weather/Surf.Beach.cs` 中查看。
 
-岸边的水扇、水柱和薄雾各有三维范围。着色器沿视线穿过这个范围，在岩石深度和局部波面处裁切，沿可见光程计算散射。水扇的薄膜弯曲、撕裂成条，内部噪声随水团移动。较重的水珠成簇单独求交。整段岸线复用一个实例池和天空已有的三维噪声；每段雾取 7 个密度样本。海面的小尺度风沫使用 4 个样本。[岸涌着色器](../../world/weather/surf.gdshader) · [海面风沫](spindrift.md) · [雨溅水珠](bridge-rain-spray.md)
+岸边的水扇、水柱和薄雾各有三维范围。着色器沿视线穿过这个范围，在岩石深度和局部波面处裁切，沿可见光程计算散射。水扇的薄膜弯曲、撕裂成条，内部噪声随水团移动。较重的水珠成簇单独求交。整段岸线复用一个实例池和天空已有的三维噪声；每段雾取 7 个密度样本。海面的小尺度风沫使用 4 个样本。旧版岸涌着色器位于提交 `30fa75e` 的 `world/weather/surf.gdshader`。[海面风沫](spindrift.md) · [雨溅水珠](bridge-rain-spray.md)
 
 实时实现采用局部规则近似雾滴输运。粒子与体积分别处理可分辨水滴和密集微滴，有限光程决定厚度和透明度。它借鉴了 Nielsen 与 Østerby 对雾滴随风与沉降的区分，以及 Chentanez 与 Müller 从破浪水面释放飞溅的做法。[ACM TOG，2013](https://pure.au.dk/portal/en/publications/a-two-continua-approach-to-eulerian-simulation-of-water-spray/) · [SCA，2010](https://matthias-research.github.io/pages/publications/hfFluid.pdf) · [GPU Gems 3，第 30 章](https://developer.nvidia.com/gpugems/gpugems3/part-v-physics-simulation/chapter-30-real-time-simulation-and-rendering-3d-fluids)
 
