@@ -10,10 +10,14 @@ public partial class ShoreStormReplay : AsyncSceneTest
 {
     internal const string Output = "res://.godot/shore-storm-replay/";
     private const int Samples = 60, FixedRate = 60, WarmupSeconds = 8, MaxWait = 1200;
+    private const int CaptureInterval = 20;
+    private const float FullScreenFraction = 0.80f;
     private const float HitMinEnergy = 0.55f, HitMinAge = 0.67f, HitMaxAge = 0.79f;
     private const float NearDistance = 0.31f, LocateDistance = 3.8f, LocateEyeHeight = 1.35f;
     private static readonly Vector2I FrameSize = new(1920, 1080);
     private readonly List<string> _inputs = ["sample,wave_seconds,events_sha256,positive_energy_texels"];
+    private readonly List<string> _coverage =
+        ["sample,wave_seconds,changed,total,fraction,left,top,right_exclusive,bottom_exclusive,touches_all_edges,full_screen"];
     private readonly Camera3D _eye = new();
     private readonly record struct Impact(CoastalImpactCell Cell, Color Event);
     private WatchStation _world;
@@ -23,6 +27,7 @@ public partial class ShoreStormReplay : AsyncSceneTest
     private Transform3D _close, _island;
     private float _closeFov, _maxCloseCoverage;
     private int _maxIslandPixels;
+    private int _fullScreenSamples;
 
     protected override async Task RunTest()
     {
@@ -140,7 +145,7 @@ public partial class ShoreStormReplay : AsyncSceneTest
         _eye.Fov = 55;
         await Settle();
         var island = await CaptureFullCoverage(Output + "island-locator");
-        _maxCloseCoverage = close.Fraction;
+        RecordCloseCoverage(0, close);
         _maxIslandPixels = island.Changed;
         GD.Print($"Storm framing: close {close.Fraction:P2} ({close.Bounds}), island {island.Changed} pixels ({island.Bounds}).");
     }
@@ -151,39 +156,78 @@ public partial class ShoreStormReplay : AsyncSceneTest
         {
             float clock = Clock;
             RecordInput(sample, clock);
+            await InspectCloseSample(sample);
             bool reverse = sample % 2 != 0;
             await MeasureShot(timer, sample, close: reverse);
             await MeasureShot(timer, sample, close: !reverse);
             if (Clock != clock) throw new InvalidOperationException("The storm advanced during the A/B pair.");
             if (sample + 1 < Samples) await NextSourceFrame(clock);
         }
-        await timer.Finish(Output + "timing.csv");
         File.WriteAllLines(ProjectSettings.GlobalizePath(Output + "inputs.csv"), _inputs);
+        File.WriteAllLines(ProjectSettings.GlobalizePath(Output + "coverage.csv"), _coverage);
+        await timer.Finish(Output + "timing.csv");
     }
+
+    private async Task InspectCloseSample(int sample)
+    {
+        SetShot(close: true);
+        string prefix = Representative(sample) ? $"{Output}close-{sample:D2}" : null;
+        var map = await CaptureFullCoverage(prefix);
+        RecordCloseCoverage(sample, map);
+        if (prefix == null) return;
+        await SaveHalf(prefix);
+        PrintCoverage("close", sample, map);
+    }
+
+    private void RecordCloseCoverage(int sample, ShoreStormReplayCoverage map)
+    {
+        var rect = map.Bounds;
+        bool edges = rect.Position == Vector2I.Zero && rect.End == FrameSize;
+        bool full = edges && map.Fraction >= FullScreenFraction;
+        if (full) _fullScreenSamples++;
+        _maxCloseCoverage = Math.Max(_maxCloseCoverage, map.Fraction);
+        _coverage.Add(FormattableString.Invariant($"{sample},{Clock:F6},{map.Changed},{FrameSize.X * FrameSize.Y},{map.Fraction:F8},{rect.Position.X},{rect.Position.Y},{rect.End.X},{rect.End.Y},{(edges ? 1 : 0)},{(full ? 1 : 0)}"));
+    }
+
+    private static bool Representative(int sample) => sample % CaptureInterval == 0 || sample == Samples - 1;
 
     private async Task MeasureShot(ShoreStormTiming timer, int sample, bool close)
     {
         string scene = close ? "close" : "island";
+        SetShot(close);
+        await Frame();
+        if (!close && Representative(sample)) await PhotographIsland(sample);
+        await timer.Measure(scene, sample);
+    }
+
+    private void SetShot(bool close)
+    {
         _eye.GlobalTransform = close ? _close : _island;
         _eye.Fov = close ? _closeFov : 55;
         _surf.Resolution = Surf.SprayResolution.Full;
         _surf.Show();
-        await Frame();
-        if (sample % 20 == 0 || sample == Samples - 1) await Photograph(scene, sample, close);
-        await timer.Measure(scene, sample);
     }
 
-    private async Task Photograph(string scene, int sample, bool close)
+    private async Task PhotographIsland(int sample)
     {
-        string prefix = $"{Output}{scene}-{sample:D2}";
+        string prefix = $"{Output}island-{sample:D2}";
         var map = await CaptureFullCoverage(prefix);
+        await SaveHalf(prefix);
+        _maxIslandPixels = Math.Max(_maxIslandPixels, map.Changed);
+        PrintCoverage("island", sample, map);
+    }
+
+    private async Task SaveHalf(string prefix)
+    {
         _surf.Resolution = Surf.SprayResolution.Half;
         await Settle();
         using var half = SdrReferenceCapture.Read(Root);
         Save(half, prefix + "-half.png");
         _surf.Resolution = Surf.SprayResolution.Full;
-        if (close) _maxCloseCoverage = Math.Max(_maxCloseCoverage, map.Fraction);
-        else _maxIslandPixels = Math.Max(_maxIslandPixels, map.Changed);
+    }
+
+    private void PrintCoverage(string scene, int sample, ShoreStormReplayCoverage map)
+    {
         GD.Print($"STORM_COVERAGE scene={scene} sample={sample} clock={Clock:F4} " +
             $"changed={map.Changed}/{FrameSize.X * FrameSize.Y} fraction={map.Fraction:F6} bounds={map.Bounds}");
     }
@@ -243,7 +287,7 @@ public partial class ShoreStormReplay : AsyncSceneTest
 
     private void RequireCoverage()
     {
-        if (_maxCloseCoverage < 0.80f || _maxIslandPixels < 30)
+        if (_fullScreenSamples == 0 || _maxIslandPixels < 30)
             throw new InvalidOperationException($"Full-frame crest/whole-island visibility not established: " +
                 $"close peak {_maxCloseCoverage:P2}, island {_maxIslandPixels} changed pixels.");
     }
