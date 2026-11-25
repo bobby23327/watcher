@@ -7,9 +7,11 @@ public partial class ShoreSprayViewTest : AsyncSceneTest
 {
     private const int MaxWaitFrames = 1200;
     private const int ProbeEveryFrames = 6;
-    private const float MinimumEnergy = 0.2f;
-    private const float FirstVisibleAge = 0.28f;
-    private const float LastVisibleAge = 0.65f;
+    private const float MinimumEnergy = 0.55f;
+    private const float StormWarmupSeconds = 8f;
+    private const float IslandViewRadiusM = 45f;
+    private const float FirstVisibleAge = 0.65f;
+    private const float LastVisibleAge = 0.98f;
     private const float MinimumLuminanceChange = 0.025f;
     private const int MinimumVisiblePixels = 35;
     private readonly bool _capture = OS.GetCmdlineUserArgs().Contains("--capture");
@@ -68,6 +70,7 @@ public partial class ShoreSprayViewTest : AsyncSceneTest
             if (frame % ProbeEveryFrames != 0) continue;
             using var events = _ocean.ImpactEvents.GetImage();
             float clock = (float)water.GetShaderParameter("wave_clock");
+            if (clock < StormWarmupSeconds) continue;
             var hit = StrongestRock(events, clock);
             if (hit.HasValue) return hit.Value;
         }
@@ -79,7 +82,7 @@ public partial class ShoreSprayViewTest : AsyncSceneTest
         Contact? strongest = null;
         foreach (var cell in _ocean.ImpactCells)
         {
-            if (cell.Kind != CoastalImpactKind.Rock) continue;
+            if (cell.Kind != CoastalImpactKind.Rock || cell.Position.LengthSquared() > IslandViewRadiusM * IslandViewRadiusM) continue;
             var pixel = (Vector2I)(cell.Position + (Vector2)events.GetSize() * 0.5f).Floor();
             var hit = events.GetPixelv(pixel);
             float age = clock - hit.R;
@@ -93,7 +96,8 @@ public partial class ShoreSprayViewTest : AsyncSceneTest
     {
         var center = _ocean.ToGlobal(new Vector3(hit.Cell.Position.X, hit.Event.G + 1, hit.Cell.Position.Y));
         var outward = _ocean.GlobalBasis * new Vector3(hit.Cell.Outward.X, 0, hit.Cell.Outward.Y);
-        var eye = center + outward * 12f + Vector3.Up * 5f;
+        var along = outward.Cross(Vector3.Up);
+        var eye = center + outward * 10f + along * 4f + Vector3.Up * 2.8f;
         var height = Vector3.Up * SurveyWalker.EyeHeight;
         _game.Start.LookAtFromPosition(eye - height, center - height);
         _game.SpawnPlayer();
