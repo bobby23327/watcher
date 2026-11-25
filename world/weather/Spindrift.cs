@@ -29,6 +29,7 @@ public partial class Spindrift : GpuParticles3D, IEnvironmentPlayback
         "fft_sea_times",
         "fft_swell_peak_m",
         "swell_shelter_domain",
+        "swell_shelter_blend",
         "fft_sea_gains",
         "particle_wave_times",
         "particle_wave_gain"

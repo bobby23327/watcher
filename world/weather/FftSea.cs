@@ -80,7 +80,7 @@ public partial class FftSea : Node
     private float _previousCalm;
     internal Vector2 BandWeather => _spectralWeather;
     internal Vector2 RmsMeters => _gains;
-    private float SwellPeakM => Mathf.Lerp(PeakLengthM.X, StormSwellPeakM, _spectralWeather.X);
+    internal float SwellPeakM => Mathf.Lerp(PeakLengthM.X, StormSwellPeakM, _spectralWeather.X);
     private Vector2 _gains = FairRmsM;
 
     public void Setup(Vector2 windDirection) => Setup(windDirection, null);
@@ -290,6 +290,7 @@ public partial class FftSea : Node
         material.SetShaderParameter("fft_sea_gains", _gains);
         material.SetShaderParameter("fft_swell_peak_m", SwellPeakM);
         material.SetShaderParameter("swell_shelter_domain", _shelter?.Domain ?? Vector4.Zero);
+        material.SetShaderParameter("swell_shelter_blend", _shelter?.Blend ?? 1f);
         if (_shelter != null && material.GetShaderParameter("swell_shelter_field").AsGodotObject() != _shelter.Texture)
             material.SetShaderParameter("swell_shelter_field", _shelter.Texture);
     }

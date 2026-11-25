@@ -22,6 +22,7 @@ public partial class FoamTransport : Node
         "fft_sea_times",
         "fft_swell_peak_m",
         "swell_shelter_domain",
+        "swell_shelter_blend",
         "crest_front_domain",
         "fft_sea_gains"
     };

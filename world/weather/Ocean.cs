@@ -37,7 +37,7 @@ public partial class Ocean : MeshInstance3D, IEnvironmentPlayback, IDriftSea
     private WaveParticles _localWaves;
     private FftSea _oceanFft;
     private SwellShelterField _swellShelter;
-    private WaveBarrierGeometry _waveBarriers;
+    private WaveShelterUpdates _shelterUpdates;
     private float _choppiness = 0.0f;
     private float _waveClock = 0.0f;
     private float _waveScale = 1.0f;
@@ -66,34 +66,27 @@ public partial class Ocean : MeshInstance3D, IEnvironmentPlayback, IDriftSea
         BindSeaComponents();
         SetOffshoreRise(OffshoreRiseMeters);
         SetSeaState(Vector2.Zero);
-        UpdateDisplacementFields(0.0f);
+        UpdateDisplacementFields(0, 0, 0);
     }
+
+    public override void _ExitTree() => _shelterUpdates?.Shutdown();
 
     public void SetOffshoreRise(float meters)
     {
         if (!float.IsFinite(meters) || meters < 0 || meters > MaxOffshoreRiseM)
             throw new ArgumentOutOfRangeException(nameof(meters));
-        bool changed = OffshoreRiseMeters != meters;
         OffshoreRiseMeters = meters;
         _water.SetShaderParameter("offshore_rise_m", meters);
         _shelf?.SetShaderParameter("offshore_rise_m", meters);
         _fronts.SetOffshoreRise(meters);
         _localWaves.SetOffshoreRise(meters);
-        if (changed && _waveBarriers != null) RebuildWaveShelter();
     }
 
-    internal void BindWaveBarriers(Node3D station)
-    {
-        _waveBarriers = new WaveBarrierGeometry(station, this, _localWaves.Bed);
-        RebuildWaveShelter();
-    }
+    internal void BindWaveBarriers(Node3D station) =>
+        _shelterUpdates.Bind(new WaveBarrierGeometry(station, this, _localWaves.Bed), OffshoreRiseMeters);
 
-    private void RebuildWaveShelter()
-    {
-        var waterline = _waveBarriers.WaterlineAt(OffshoreRiseMeters);
-        _swellShelter.Rebuild(waterline);
-        _localWaves.SetBarrierWaterline(waterline);
-    }
+    internal long ShelterPublicationCount => _swellShelter.PublishedSteps;
+    internal float SwellTransmissionAt(Vector2 source) => _swellShelter.TransmissionAt(source);
 
     private float MeanHeightAt(Vector2 worldXz) => _localWaves.Bed.OffshoreRiseAt(worldXz, OffshoreRiseMeters);
 
@@ -106,6 +99,7 @@ public partial class Ocean : MeshInstance3D, IEnvironmentPlayback, IDriftSea
         foreach (string name in new[] { "breakup", "wind_sea_detail", "orbital_steepness", "offshore_rise_m", "ripple_headings", "ripple_blend" })
             shelf.SetShaderParameter(name, _water.GetShaderParameter(name));
         shelf.SetShaderParameter("shelf_sky_irradiance", _water.GetShaderParameter("sea_sky_fill"));
+        _oceanFft.BindTo(shelf);
         UpdateShelfLighting();
     }
 
@@ -114,7 +108,6 @@ public partial class Ocean : MeshInstance3D, IEnvironmentPlayback, IDriftSea
         if (_shelf == null) return;
         _shelf.SetShaderParameter("wave_clock", _waveClock);
         _shelf.SetShaderParameter("caustic_strength", _rippleGain * (1f - _weatherBlend.Y) * (1f - 0.8f * _weatherBlend.X));
-        _oceanFft.BindTo(_shelf);
         _localWaves.BindTo(_shelf);
     }
 
@@ -132,7 +125,8 @@ public partial class Ocean : MeshInstance3D, IEnvironmentPlayback, IDriftSea
         UpdateRipples(0);
         _surf.BindOcean(SampleHeight, wind);
         _localWaves.Setup(wind, OffshoreRiseMeters);
-        _swellShelter = new SwellShelterField(_localWaves.Bed, FftSeaSpectrum.OffshoreSwellHeading(wind));
+        _swellShelter = new SwellShelterField(_localWaves.Bed, FftSeaSpectrum.OffshoreSwellHeading(wind, 0));
+        _shelterUpdates = new WaveShelterUpdates(_swellShelter, _localWaves, wind, OffshoreRiseMeters);
         _oceanFft.Setup(wind, _swellShelter);
         _fronts.Setup(wind, _choppiness, _water, _localWaves.Bed);
         _foam.Setup(wind, _surf.WashTexture);
@@ -150,10 +144,11 @@ public partial class Ocean : MeshInstance3D, IEnvironmentPlayback, IDriftSea
     public override void _Process(double deltaSeconds)
     {
         float delta = (float)deltaSeconds * EnvironmentRate;
-        _waveClock += delta * Mathf.Lerp(1.0f, CalmClockRate, _weatherBlend.Y);
+        float waveSeconds = delta * Mathf.Lerp(1.0f, CalmClockRate, _weatherBlend.Y);
+        _waveClock += waveSeconds;
         _water.SetShaderParameter("wave_clock", _waveClock);
         UpdateRipples(delta);
-        UpdateDisplacementFields(delta);
+        UpdateDisplacementFields((float)deltaSeconds, delta, waveSeconds);
         var observer = GetViewport().GetCamera3D();
         _fronts.UpdateFronts(observer, _waveClock, _weatherBlend, _waveScale, _oceanFft, _water);
         _surf.UpdateSeaState(_waveClock, _waveScale, _weatherBlend);
@@ -257,14 +252,21 @@ public partial class Ocean : MeshInstance3D, IEnvironmentPlayback, IDriftSea
         _water.SetShaderParameter("sea_scatter_irradiance", irradiance);
     }
 
-    private void UpdateDisplacementFields(float deltaSeconds)
+    private void UpdateDisplacementFields(float frameSeconds, float environmentSeconds, float waveSeconds)
     {
-        _waveScale = _oceanFft.AdvanceField(_waveClock, deltaSeconds, _weatherBlend, StormWaveScale, DeadCalmWaveScale);
+        _waveScale = _oceanFft.AdvanceField(_waveClock, environmentSeconds, _weatherBlend, StormWaveScale, DeadCalmWaveScale);
         _water.SetShaderParameter("wave_scale", _waveScale);
+        AdvanceWaveShelter(frameSeconds, waveSeconds);
         _localWaves.UpdateField(_waveClock, _weatherBlend);
-        _oceanFft.BindTo(_water);
         _localWaves.BindTo(_water);
         UpdateShelfLighting();
+    }
+
+    internal void AdvanceWaveShelter(float realDeltaSeconds, float waveDeltaSeconds)
+    {
+        _shelterUpdates.Advance(realDeltaSeconds, waveDeltaSeconds, OffshoreRiseMeters, _oceanFft.BandWeather.X, _oceanFft.SwellPeakM);
+        _oceanFft.BindTo(_water);
+        if (_shelf != null) _oceanFft.BindTo(_shelf);
     }
 
     public float SampleHeight(Vector2 worldXz)

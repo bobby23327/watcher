@@ -1,6 +1,5 @@
 using Godot;
 using System;
-using System.Collections.Generic;
 
 [Tool]
 public partial class WaveParticles : Node
@@ -65,8 +64,8 @@ public partial class WaveParticles : Node
 
     internal void SetAirVelocity(Vector2 velocity) => _airVelocity = velocity;
 
-    internal void SetBarrierWaterline(IReadOnlyList<(Vector2 A, Vector2 B)> segments) =>
-        _barriers = new WaveBarrierSegments(segments);
+    internal void SetBarrierWaterline(WaveBarrierSegments barriers) =>
+        _barriers = barriers ?? throw new ArgumentNullException(nameof(barriers));
 
     public void SetOffshoreRise(float meters)
     {

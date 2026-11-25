@@ -31,7 +31,7 @@ public partial class CrestFronts : MultiMeshInstance3D
     private static readonly StringName[] AnimatedSurfaceInputs =
     [
         "wave_clock", "wave_scale", "squall", "fft_sea_times", "fft_sea_gains", "fft_swell_peak_m",
-        "particle_wave_times", "particle_wave_gain"
+        "particle_wave_times", "particle_wave_gain", "swell_shelter_blend"
     ];
     private float _lastClock = -1.0f;
     private float _firstObservation;
