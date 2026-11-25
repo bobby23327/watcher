@@ -11,3 +11,4 @@ source_file="res://world/weather/shore_impact/shore_spray_resolve.glsl"
 dest_files=["res://.godot/imported/shore_spray_resolve.glsl-b12d13fd25a818cd326653041a771e34.res"]
 
 [params]
+
