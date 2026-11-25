@@ -6,7 +6,11 @@ const BED: Image = preload("res://world/weather/coastal_bed.res")
 const PROFILE := preload("res://prototypes/wave_profile/profile_lip.gdshader")
 const SECTION := preload("res://prototypes/wave_profile/section.res")
 const SLOPES := preload("res://prototypes/wave_profile/section_slopes.res")
+const SHORE := preload("res://prototypes/wave_profile/shore_guide.res")
 const CAPTURE := preload("res://prototypes/wave_profile/capture.gd")
+const REVIEW := preload("res://prototypes/wave_profile/review.gd")
+const LIVE := preload("res://prototypes/wave_profile/live_replay.gd")
+const ALONG_SUBDIVISIONS := 14
 const BAY := Rect2(-21, 32, 23, 13)
 const SHOREWARD := Vector2(0, -1)
 const MIN_SHOREWARD := 0.25
@@ -43,6 +47,8 @@ var phase := FREEZE_PHASE
 var animating := false
 var last_tick := 0
 var frozen_clock := 0.0
+var fine_mesh: PlaneMesh
+var profile_mesh: PlaneMesh
 
 func _ready() -> void:
 	if RenderingServer.get_rendering_device() == null:
@@ -60,12 +66,31 @@ func _ready() -> void:
 		return
 	sea = station.get_node("Weather/Sea")
 	fronts = sea.get_node("CrestFronts")
+	fine_mesh = fronts.multimesh.mesh
+	profile_mesh = fine_mesh.duplicate()
+	profile_mesh.subdivide_width = ALONG_SUBDIVISIONS
+	await run_lab()
+
+func run_lab() -> void:
+	var args := OS.get_cmdline_user_args()
+	if args.has("--wave-profile-live"):
+		caption.hide()
+		await LIVE.new().play(self)
+		return
+	if args.has("--wave-profile-motion"):
+		caption.hide()
+		var passed: bool = await LIVE.new().record(self)
+		await release_bay()
+		get_tree().quit(0 if passed else 1)
+		return
 	if not await find_visible_strip():
 		fail("Found no visibly breaking incoming crest over the south bay sandbar.")
 		return
-	if OS.get_cmdline_user_args().has("--wave-profile-capture"):
+	if args.has("--wave-profile-capture") or args.has("--wave-profile-timing"):
 		caption.hide()
-		var passed: bool = await CAPTURE.new().record(self)
+		var passed: bool
+		if args.has("--wave-profile-timing"): passed = await REVIEW.new().time_bay(self)
+		else: passed = await CAPTURE.new().record(self)
 		await release_bay()
 		get_tree().quit(0 if passed else 1)
 
@@ -119,7 +144,7 @@ func release_bay() -> void:
 	for voice in station.find_children("*", "AudioStreamPlayer3D", true, false): voice.stop()
 	for voice in station.find_children("*", "AudioStreamPlayer", true, false): voice.stop()
 	station.queue_free()
-	strip.queue_free()
+	if is_instance_valid(strip): strip.queue_free()
 	strip = null
 	baseline = null
 	profile = null
@@ -163,18 +188,23 @@ func single_strip(tr: Transform3D, event: Color) -> MultiMesh:
 	return mesh
 
 func make_profile_material() -> ShaderMaterial:
+	var mat := material_from_shader(PROFILE)
+	mat.set_shader_parameter("section_map", SECTION)
+	mat.set_shader_parameter("section_slopes", SLOPES)
+	mat.set_shader_parameter("shore_guide", SHORE)
+	return mat
+
+func material_from_shader(shader: Shader) -> ShaderMaterial:
 	var mat := ShaderMaterial.new()
-	mat.shader = PROFILE
+	mat.shader = shader
 	mat.render_priority = baseline.render_priority
 	var names := {}
-	for uniform in PROFILE.get_shader_uniform_list():
+	for uniform in shader.get_shader_uniform_list():
 		names[uniform.name] = true
 	for uniform in baseline.shader.get_shader_uniform_list():
 		if names.has(uniform.name):
 			var value: Variant = baseline.get_shader_parameter(uniform.name)
 			if value != null: mat.set_shader_parameter(uniform.name, value)
-	mat.set_shader_parameter("section_map", SECTION)
-	mat.set_shader_parameter("section_slopes", SLOPES)
 	return mat
 
 func place_eye(tr: Transform3D) -> void:
@@ -191,6 +221,7 @@ func set_variant(variant: Variant, life: float) -> void:
 	mode = variant
 	phase = life
 	strip.material_override = baseline if mode == Variant.EXISTING else profile
+	strip.multimesh.mesh = fine_mesh if mode == Variant.EXISTING else profile_mesh
 	profile.set_shader_parameter("life", life)
 	caption.text = "%s    |    Tab  A/B     Space  cycle     ← / →  phase %.2f" % [
 		"A   Existing lip" if mode == Variant.EXISTING else "B   Wave Profile", phase]

@@ -1,5 +1,5 @@
 shader_type spatial;
-render_mode skip_vertex_transform, cull_disabled, diffuse_burley, specular_schlick_ggx, ambient_light_disabled;
+render_mode skip_vertex_transform, cull_disabled, depth_draw_never, diffuse_burley, specular_schlick_ggx, ambient_light_disabled;
 
 #include "res://world/weather/horizon_light.gdshaderinc"
 #include "res://world/weather/sea_sky_reflection.gdshaderinc"
@@ -10,97 +10,131 @@ render_mode skip_vertex_transform, cull_disabled, diffuse_burley, specular_schli
 
 uniform sampler2D section_map : repeat_disable, filter_linear;
 uniform sampler2D section_slopes : repeat_disable, filter_linear;
+uniform sampler2D shore_guide : repeat_disable, filter_linear;
+uniform sampler2D wind_sea_detail : repeat_enable, filter_linear_mipmap;
 uniform sampler2D breakup : repeat_enable, filter_linear_mipmap;
-uniform sampler2D wind_sea_detail : repeat_enable, filter_linear_mipmap_anisotropic;
 uniform vec3 sea_sky_fill = vec3(0.31, 0.39, 0.43);
 uniform float life : hint_range(0.0, 1.0) = 0.58;
-const float MATERIAL_SPAN = 1.10;
-const float MATERIAL_ORIGIN = -0.52;
-const float ROOT_SINK = 0.04;
-const float VERTICAL_SCALE = 0.76;
-const float PEEL_FRACTION = 0.065;
-const vec2 GRAIN_PER_M = vec2(0.27, 0.35);
-varying vec2 material_uv;
-varying vec2 grain_axes;
+uniform bool use_front_age = false;
+const float SECTION_SPAN = 1.10;
+const float SECTION_START = -0.52;
+const float HEIGHT_SCALE = 0.62;
+const float ROOT_SINK_M = 0.095;
+const float SOUTH_BAY_FFT_SPAN_M = 0.80;
+const vec2 GUIDE_ORIGIN = vec2(-40.0, 8.0);
+const float TANGENT_RANGE = 4.0;
+const float MAX_OPTICAL_THICKNESS = 0.20;
+varying vec2 section_uv;
+varying vec2 axes;
 varying vec3 lip_world;
-varying vec3 base_forward;
-varying vec3 base_tangent;
+varying vec3 carrier_forward;
+varying vec3 carrier_tangent;
 varying vec3 advance;
-varying float energy;
-varying float section_width;
-varying float seed;
+varying float weight;
+varying float exposure;
+varying float width_m;
+varying float cloud_light;
 
-vec2 lut_uv(vec2 uv) {
-	vec2 size = vec2(textureSize(section_map, 0));
-	return (clamp(uv, vec2(0.0), vec2(1.0)) * (size - 1.0) + 0.5) / size;
+vec2 section_texel(float u, float phase) {
+	const vec2 size = vec2(64.0, 128.0);
+	return (clamp(vec2(u, phase), vec2(0.0), vec2(1.0)) * (size - 1.0) + 0.5) / size;
 }
 
-vec3 base_derivative(vec2 along, mat2 jacobian, vec2 gradient, vec2 offshore_slope) {
-	vec2 dxz = jacobian * along;
-	return vec3(dxz.x, dot(gradient, along) + dot(offshore_slope, dxz), dxz.y);
+float break_phase(float along, float seed, vec4 coast, float age) {
+	float ramp = sin(PI * age);
+	float shore_progress = smoothstep(2.0, 26.0, max(coast.r, 0.0));
+	float peel = along * (0.24 + 0.07 * seed) + 0.055 * sin(along * 2.6 + seed * TAU);
+	return age + ramp * (peel + 0.07 * (0.5 - shore_progress));
+}
+
+float bay_exposure(vec4 coast, vec2 forward) {
+	float shallow_band = smoothstep(-0.5, 1.3, coast.r) * (1.0 - smoothstep(24.0, 45.0, coast.r));
+	float incidence = smoothstep(-0.1, 0.55, dot(forward, -coast.gb));
+	return coast.a * shallow_band * incidence;
+}
+
+vec3 surface_tangent(vec2 direction, mat2 jacobian, vec2 gradient, vec2 bed_slope) {
+	vec2 xz = jacobian * direction;
+	return vec3(xz.x, dot(gradient, direction) + dot(bed_slope, xz), xz.y);
 }
 
 void vertex() {
-	vec2 forward = normalize(MODEL_MATRIX[2].xz);
-	vec2 tangent = normalize(MODEL_MATRIX[0].xz);
-	section_width = length(MODEL_MATRIX[2].xz);
-	seed = INSTANCE_CUSTOM.b;
-	float u = VERTEX.z + 0.5;
-	float across = VERTEX.x;
-	material_uv = lut_uv(vec2(u, life + PEEL_FRACTION * across * sin(PI * life)));
-	vec2 change = textureLod(section_map, material_uv, 0.0).rg;
-	float abscissa = section_width * (MATERIAL_ORIGIN + MATERIAL_SPAN * u);
-	vec2 source = MODEL_MATRIX[3].xz + MODEL_MATRIX[0].xz * across + forward * (INSTANCE_CUSTOM.g * across * across + abscissa);
-	vec3 surface;
-	vec2 gradient;
-	mat2 jacobian;
-	sample_swell_surface(source, swell_grid_span_at(source), surface, gradient, jacobian);
+	float along = VERTEX.x, u = VERTEX.z + 0.5;
+	width_m = length(MODEL_MATRIX[2].xz);
+	vec2 d = MODEL_MATRIX[2].xz / width_m, t = normalize(MODEL_MATRIX[0].xz);
+	vec2 source = MODEL_MATRIX[3].xz + MODEL_MATRIX[0].xz * along + d * (INSTANCE_CUSTOM.g * along * along + width_m * (SECTION_START + SECTION_SPAN * u));
+	vec4 coast = textureLod(shore_guide, (source - GUIDE_ORIGIN) / vec2(textureSize(shore_guide, 0)), 0.0);
+	section_uv = section_texel(u, break_phase(along, INSTANCE_CUSTOM.b, coast, use_front_age ? INSTANCE_CUSTOM.a : life));
+	vec2 change = textureLod(section_map, section_uv, 0.0).rg;
+	vec3 surface; vec2 gradient; mat2 jacobian;
+	sample_swell_surface(source, SOUTH_BAY_FFT_SPAN_M, surface, gradient, jacobian);
 	vec2 anchor = source + surface.xz;
-	float depth_m = coastal_bed_depth_m(anchor) + offshore_height(anchor);
-	float unstable = swell_breaking_weight(surface.y, 1.0 - determinant(jacobian), ocean_world_gradient(jacobian, gradient), depth_m);
-	energy = INSTANCE_CUSTOM.r * (1.0 - smoothstep(0.16, 1.0, abs(across))) * smoothstep(0.04, 0.70, unstable);
-	advance = vec3(forward.x, 0.0, forward.y);
-	vec2 xz = anchor + forward * section_width * energy * change.x;
-	vec3 offshore = offshore_surface(xz);
-	lip_world = vec3(xz.x, offshore.x + surface.y + section_width * (energy * VERTICAL_SCALE * change.y - ROOT_SINK), xz.y);
-	base_forward = base_derivative(forward, jacobian, gradient, offshore.yz);
-	base_tangent = base_derivative(tangent, jacobian, gradient, offshore.yz);
-	grain_axes = vec2(dot(source, forward), dot(source, tangent));
+	vec2 slope = ocean_world_gradient(jacobian, gradient);
+	vec3 bed = offshore_surface(anchor);
+	float depth_m = coastal_bed_depth_m(anchor) + bed.x;
+	float unstable = swell_breaking_weight(surface.y, 1.0 - determinant(jacobian), slope, depth_m);
+	float tip_taper = 1.0 - smoothstep(0.10, 1.0, abs(along));
+	weight = INSTANCE_CUSTOM.r * tip_taper * bay_exposure(coast, d) * smoothstep(0.035, 0.53, unstable);
+	advance = vec3(d.x, 0.0, d.y);
+	vec2 push = d * width_m * weight * change.x;
+	exposure = width_m * weight * HEIGHT_SCALE * change.y - ROOT_SINK_M;
+	lip_world = vec3(anchor.x + push.x, surface.y + bed.x + dot(slope + bed.yz, push) + exposure, anchor.y + push.y);
+	carrier_forward = surface_tangent(d, jacobian, gradient, bed.yz);
+	carrier_tangent = surface_tangent(t, jacobian, gradient, bed.yz);
+	advance.y = dot(slope + bed.yz, d);
+	axes = vec2(dot(source, d), dot(source, t)) + INSTANCE_CUSTOM.b * 11.0;
+	cloud_light = sea_cloud_transmission(lip_world);
 	VERTEX = (VIEW_MATRIX * vec4(lip_world, 1.0)).xyz;
 	POSITION = PROJECTION_MATRIX * vec4(VERTEX, 1.0);
 }
 
-float foam_coverage(vec3 grain, float generation) {
-	float clump = texture(breakup, grain_axes * vec2(0.24, 0.105) + seed).r;
-	float bubbles = texture(wind_sea_detail, grain_axes * vec2(0.83, 0.68) + 0.19 * grain.rg + seed).b;
-	float lather = 0.34 + 0.32 * grain.b + 0.34 * bubbles;
-	float ridge = generation * energy + 0.46 * (clump - 0.50);
-	float soft_edge = max(0.06, fwidth(ridge));
-	return lather * smoothstep(0.14 - soft_edge, 0.88 + soft_edge, ridge);
+vec3 lip_sky(vec3 ray) {
+	if (!sea_sky_bound) return maritime_atmosphere(ray, squall, 0.0);
+	vec2 p = ray.xz / max(0.001, abs(ray.x) + max(0.0, ray.y) + abs(ray.z));
+	vec2 uv = 0.5 + 0.5 * vec2(p.x + p.y, p.x - p.y);
+	vec3 sky = texture(sea_sky_current, uv).rgb;
+	if (sea_sky_blend < 1.0) sky = mix(texture(sea_sky_previous, uv).rgb, sky, sea_sky_blend);
+	return sky * smoothstep(-0.12, 0.08, ray.y);
+}
+
+vec2 foam_cells(vec3 grain, float clump, float source) {
+	float coverage = source * sqrt(max(weight, 0.0));
+	float impact = smoothstep(0.53, 0.74, section_uv.y);
+	float field = coverage + (clump - 0.52) * 1.7 + 0.30 * (grain.r - 0.5);
+	field += 0.15 * grain.b - mix(0.55, 0.39, impact);
+	float edge = max(0.05, fwidth(field));
+	float bubbles = smoothstep(0.28, 0.72, 0.55 * grain.r + 0.30 * grain.g + 0.15 * grain.b);
+	return vec2(smoothstep(-edge, 0.32 + edge, field) * smoothstep(0.10, 0.42, coverage), bubbles);
+}
+
+float lip_opacity(float join, float clump, float fresnel, float cavity, float foam) {
+	float rim = 1.0 - smoothstep(0.90, 1.0, section_uv.x) * (1.0 - smoothstep(0.25, 0.70, clump));
+	return join * rim * mix(0.10 + 0.39 * fresnel + 0.09 * cavity, 0.94, foam);
 }
 
 void fragment() {
-	vec4 profile = texture(section_map, material_uv);
-	vec2 derivative = texture(section_slopes, material_uv).rg;
-	vec3 du = base_forward * MATERIAL_SPAN + energy * (advance * derivative.x + vec3(0.0, VERTICAL_SCALE * derivative.y, 0.0));
-	vec3 n = normalize(mat3(VIEW_MATRIX) * cross(base_tangent, du));
+	float join = smoothstep(-0.015, 0.11, exposure);
+	if (join <= 0.0 || weight <= 0.001) discard;
+	vec4 optical = texture(section_slopes, section_uv);
+	vec2 slope = (2.0 * optical.rg - 1.0) * TANGENT_RANGE;
+	vec3 du = carrier_forward * SECTION_SPAN + weight * (advance * slope.x + vec3(0.0, HEIGHT_SCALE * slope.y, 0.0));
+	vec3 normal = normalize(cross(carrier_tangent, du));
+	float clump = texture(breakup, axes * vec2(0.28, 0.14)).r;
+	vec3 wind = texture(wind_sea_detail, axes * vec2(1.24, 0.77) + vec2(0.17, 0.13) * clump).rgb;
+	vec2 foam = foam_cells(wind, clump, optical.b);
+	vec3 ripple = normalize(carrier_tangent) * (wind.g - 0.5) + normalize(advance) * (wind.r - 0.5);
+	vec3 n = normalize(mat3(VIEW_MATRIX) * (normal + ripple * mix(0.19, 0.07, foam.x)));
 	NORMAL = dot(n, VIEW) < 0.0 ? -n : n;
-	vec3 grain = texture(wind_sea_detail, grain_axes * GRAIN_PER_M + seed).rgb;
-	float froth = foam_coverage(grain, profile.b);
-	NORMAL = normalize(NORMAL + mat3(VIEW_MATRIX) * (advance * (grain.r - 0.5) + normalize(base_tangent) * (grain.g - 0.5)) * 0.24);
-	float cavity = smoothstep(0.0, 0.65, -normalize(du).y) * (1.0 - froth);
-	vec3 eye = normalize(CAMERA_POSITION_WORLD - lip_world);
-	float transmit = exp(-7.0 * section_width * profile.a) * pow(max(0.0, dot(-eye, sea_scatter_to_sun)), 2.0);
-	ALBEDO = mix(vec3(0.018, 0.087, 0.089) * (1.0 - 0.42 * cavity), AERATED_CORE_ALBEDO, froth);
-	ROUGHNESS = mix(0.21, 0.76, froth);
-	SPECULAR = 0.34;
 	vec3 world_n = mat3(INV_VIEW_MATRIX) * NORMAL;
-	vec3 reflected = reflect(-eye, world_n);
-	vec3 sky = sea_sky_radiance(reflected, ROUGHNESS, squall, 0.0) * smoothstep(-0.18, 0.22, reflected.y);
-	EMISSION = sea_sky_fill * ALBEDO + (1.0 - froth) * (vec3(0.015, 0.15, 0.10) * transmit + sky * (1.0 - sea_surface_transmission(abs(dot(world_n, eye)))));
-	sea_sun_visibility = sea_cloud_transmission(lip_world);
-	sea_foam_light = vec2(froth, 0.0);
-	// The overturned sheet must depth-test against itself when the near and far walls overlap.
-	ALPHA_SCISSOR_THRESHOLD = 0.5;
-	ALPHA = smoothstep(0.0, 0.04, section_width * (energy * VERTICAL_SCALE * profile.g - ROOT_SINK));
+	vec3 eye = normalize(CAMERA_POSITION_WORLD - lip_world);
+	float fresnel = 1.0 - sea_surface_transmission(abs(dot(world_n, eye)));
+	float cavity = smoothstep(0.05, 0.80, -normal.y);
+	float transmission = exp(-9.0 * width_m * optical.a * MAX_OPTICAL_THICKNESS) * smoothstep(0.25, 0.94, dot(-eye, sea_scatter_to_sun));
+	ALBEDO = mix(vec3(0.016, 0.081, 0.092) * (1.0 - 0.45 * cavity), mix(vec3(0.56, 0.68, 0.70), AERATED_CORE_ALBEDO, foam.y), foam.x);
+	ROUGHNESS = mix(0.18, 0.77, foam.x);
+	SPECULAR = 0.34;
+	EMISSION = sea_sky_fill * ALBEDO + (1.0 - foam.x) * (lip_sky(reflect(-eye, world_n)) * fresnel + vec3(0.026, 0.18, 0.14) * transmission);
+	sea_sun_visibility = cloud_light;
+	sea_foam_light = vec2(foam.x, 0.28 * (1.0 - foam.y));
+	ALPHA = lip_opacity(join, clump, fresnel, cavity, foam.x);
 }
