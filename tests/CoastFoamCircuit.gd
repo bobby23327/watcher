@@ -10,7 +10,9 @@ const DRY_LACE_THRESHOLD := 0.035
 const SUDDEN_COVERAGE_STEP := 0.3
 const REPORTABLE_FLASH_FRACTION := 0.40
 const PATROL_FOV_DEGREES := 74.0
-enum CircuitScope { ALL, STRIKES, PLAYER_FILM, VISIBILITY }
+enum CircuitScope { ALL, STRIKES, PLAYER_FILM, VISIBILITY, STORM_ONSET }
+const CIRCUIT_SCOPES := {"circuit": CircuitScope.ALL, "strikes": CircuitScope.STRIKES,
+	"players": CircuitScope.PLAYER_FILM, "visibility": CircuitScope.VISIBILITY, "onset": CircuitScope.STORM_ONSET}
 const STRIKE_SITES := [Vector2(-32.07, -8.37), Vector2(-37.17, -121.01), Vector2(-64.51, 36.36),
 	Vector2(-22.30, 11.66), Vector2(-30.46, 15.15)]
 const MIN_STRIKE_WINDOW_TICKS := 900
@@ -59,17 +61,20 @@ func run() -> void:
 		return
 	if not configure() or not configure_circuit(): return
 	if not set_up_station(): return
+	if circuit_scope in [CircuitScope.STORM_ONSET, CircuitScope.VISIBILITY]:
+		view.process_mode = Node.PROCESS_MODE_ALWAYS
+		station.process_mode = Node.PROCESS_MODE_PAUSABLE
 	survey = SURVEY.new()
 	survey.SetCase(station, coastal_night)
 	pose(SHOTS[0], 0)
 	await draw_frames(warmup_frames)
-	if not validate_water(): return
+	if not validate_observation_start(): return
 	route = survey.Route(station.get_node("Weather/Sea"))
 	set_geographic_sectors()
 	if run_kind == Run.SOURCES and not prepare_contact_probe(): return
 	if circuit_scope == CircuitScope.VISIBILITY:
 		if not await retake_occluded_sites(): return
-	elif circuit_scope == CircuitScope.STRIKES:
+	elif circuit_scope in [CircuitScope.STRIKES, CircuitScope.STORM_ONSET]:
 		if not await observe_strikes(): return
 	else:
 		if circuit_scope == CircuitScope.ALL and not await observe_circuit(): return
@@ -88,9 +93,8 @@ func configure_circuit() -> bool:
 			coastal_night = choice == "night"
 		if arg.begins_with("--frames="): patrol_ticks = shot_frames
 		if arg.begins_with("--scope="):
-			var scopes := {"circuit": CircuitScope.ALL, "strikes": CircuitScope.STRIKES, "players": CircuitScope.PLAYER_FILM, "visibility": CircuitScope.VISIBILITY}
-			if not scopes.has(arg.trim_prefix("--scope=")): return fail("Unknown coastal route.")
-			circuit_scope = scopes[arg.trim_prefix("--scope=")]
+			if not CIRCUIT_SCOPES.has(arg.trim_prefix("--scope=")): return fail("Unknown coastal route.")
+			circuit_scope = CIRCUIT_SCOPES[arg.trim_prefix("--scope=")]
 		if arg.begins_with("--site-ids="):
 			for item in arg.trim_prefix("--site-ids=").split(",", false):
 				if not item.is_valid_int() or item.to_int() < 0: return fail("Invalid --site-ids.")
@@ -102,6 +106,17 @@ func configure_circuit() -> bool:
 	if patrol_ticks < MIN_PATROL_TICKS: return fail("Each moving patrol must be at least 12 seconds.")
 	case_name = "night" if coastal_night else "day"
 	return true
+
+func validate_observation_start() -> bool:
+	if circuit_scope != CircuitScope.STORM_ONSET: return validate_water()
+	# A real impact can occur while scripted weather is still building toward the full storm.
+	if focus_site_id < 0 or run_kind != Run.SOURCES: return fail("Storm onset requires --mode=sources and an explicit --site-id.")
+	if view.get_camera_3d() != eye or view.get_texture().get_size() != Vector2(size): return fail("Unexpected onset camera or viewport.")
+	for uniform in ["breakup", "foam_history", "coastal_impacts"]:
+		if water.get_shader_parameter(uniform) is not Texture2D: return fail("Missing onset texture " + uniform)
+	var storm: float = water.get_shader_parameter("squall")
+	var clock: float = water.get_shader_parameter("wave_clock")
+	return clock > 0.0 and storm > 0.0 or fail("The requested natural storm has not started.")
 
 func retake_occluded_sites() -> bool:
 	if retake_sites.is_empty(): return fail("Provide the unresolved camera sites in --site-ids.")
@@ -125,7 +140,45 @@ func retake_occluded_sites() -> bool:
 			entry.merge(strike_at(site))
 			if run_kind == Run.SOURCES: entry.merge(scan(frame))
 			summaries.append(entry)
+			if run_kind == Run.SOURCES and size.x >= 512 and entry.wet > 0 and entry.wet < MIN_WATER_SAMPLES:
+				if not await magnify_wet_patch(site, entry, frame): return false
 	return true
+
+func magnify_wet_patch(site: Dictionary, entry: Dictionary, frame: Image) -> bool:
+	const CLOSEUP_FOV := 20.0
+	var pixel := closest_visible_water(frame)
+	if pixel.x < 0: return true
+	var direction := eye.project_ray_normal(Vector2(pixel))
+	var original := eye.global_transform
+	var angle := eye.fov
+	paused = true
+	eye.look_at(eye.global_position + direction)
+	eye.fov = CLOSEUP_FOV
+	await settle_frozen_camera()
+	var magnified := view.get_texture().get_image()
+	var sample := entry.duplicate()
+	sample.merge(scan(magnified), true)
+	sample["closeup_fov"] = CLOSEUP_FOV
+	summaries.append(sample)
+	eye.global_transform = original
+	eye.fov = angle
+	await settle_frozen_camera()
+	paused = false
+	return save_keyframe(magnified, "alternate-%03d-%d-close" % [site.id, entry.bearing])
+
+func closest_visible_water(frame: Image) -> Vector2i:
+	var closest := INF
+	var pixel := Vector2i(-1, -1)
+	for y in range(0, frame.get_height(), SCREEN_GRID):
+		for x in range(0, frame.get_width(), SCREEN_GRID):
+			var tag := frame.get_pixel(x, y).srgb_to_linear()
+			if tag.r <= 0.95 or tag.g >= 0.53: continue
+			if minf(absf(tag.b - 0.24), minf(absf(tag.b - 0.45), absf(tag.b - 0.69))) > 0.057: continue
+			var distance := Vector2(x, y).distance_squared_to(0.5 * Vector2(frame.get_size()))
+			if distance >= closest: continue
+			closest = distance
+			pixel = Vector2i(x, y)
+	return pixel
 
 func set_geographic_sectors() -> void:
 	var inland := {}
@@ -196,7 +249,8 @@ func strike_at(site: Dictionary) -> Dictionary:
 	var image := events.get_image()
 	var p := Vector2i((site.p as Vector2).floor()) + image.get_size() / 2
 	var event := image.get_pixelv(p)
-	return {"event_age_s": float(water.get_shader_parameter("wave_clock")) - event.r, "event_energy": event.b}
+	return {"event_age_s": float(water.get_shader_parameter("wave_clock")) - event.r, "event_energy": event.b,
+		"squall": water.get_shader_parameter("squall")}
 
 func named_strike(point: Vector2) -> Dictionary:
 	var chosen := {}
@@ -215,9 +269,11 @@ func observe_strikes() -> bool:
 	for site in sites:
 		if site.is_empty(): return fail("A historical strike location is missing.")
 		set_site(site)
-		position_camera(site, 0.0)
+		if site.kind == "beach" and focus_site_id >= 0: aim_at_shallow_sand(site)
+		else: position_camera(site, 0.0)
 		await draw_frames(RING_TICKS)
 		var samples: Array[Dictionary] = []
+		var bearing := -1
 		for tick in ticks:
 			await RenderingServer.frame_post_draw
 			if tick % 6 != 0: continue
@@ -225,11 +281,56 @@ func observe_strikes() -> bool:
 			var frame := view.get_texture().get_image()
 			if run_kind == Run.SOURCES: row.merge(scan(frame))
 			row["tick"] = tick
+			if circuit_scope == CircuitScope.STORM_ONSET: row["bearing"] = bearing
 			samples.append(row)
-			if (row.event_energy >= 0.25 and row.event_age_s >= 0.18 and row.event_age_s <= 1.10) or tick == 0:
+			if active_event(row) or tick == 0:
 				if not save_keyframe(frame, "strike-%03d-%04d" % [site.id, tick]): return false
+			if circuit_scope == CircuitScope.STORM_ONSET and active_event(row):
+				bearing = (bearing + 1) % 8
+				move_to_onset_bearing(site, bearing)
 		patrol_series[str(site.id)] = {"site": site, "ticks": ticks, "samples": samples}
 	return true
+
+func active_event(row: Dictionary) -> bool:
+	return row.event_energy >= 0.25 and row.event_age_s >= 0.18 and row.event_age_s <= 1.10
+
+func move_to_onset_bearing(site: Dictionary, bearing: int) -> void:
+	const BEARINGS := 8
+	var p: Vector2 = site.p
+	var target := Vector3(p.x, float(station.SeaHeightAt(p)), p.y)
+	var direction := Vector2.from_angle(float(bearing) * TAU / BEARINGS)
+	var place := p + 4.0 * direction
+	var height := maxf(bed_y(place), target.y) + (5.0 if bearing % 2 else 11.0)
+	eye.look_at_from_position(Vector3(place.x, height, place.y), target)
+
+func settle_frozen_camera() -> void:
+	# SceneTree pause preserves the FFT step but also suspends Camera3D's automatic transform delivery.
+	eye.force_update_transform()
+	eye.reset_physics_interpolation()
+	RenderingServer.camera_set_transform(eye.get_camera_rid(), eye.get_camera_transform())
+	await draw_frames(4)
+
+func aim_at_shallow_sand(site: Dictionary) -> void:
+	const SEARCH_RADIUS_M := 6
+	const LIP_MID_DEPTH := 0.22
+	const SAND_MAX_ROCK := 0.475
+	var origin: Vector2 = site.p
+	var selected := origin
+	var minimum_error := INF
+	for z in range(-SEARCH_RADIUS_M, SEARCH_RADIUS_M + 1):
+		for x in range(-SEARCH_RADIUS_M, SEARCH_RADIUS_M + 1):
+			var p := origin + Vector2(x, z)
+			if p.distance_to(origin) > SEARCH_RADIUS_M: continue
+			var grid := Vector2i((p + 0.5 * Vector2(BED.get_size() - Vector2i.ONE)).round())
+			if BED.get_pixelv(grid).g > SAND_MAX_ROCK: continue
+			var error := absf(column(p) - LIP_MID_DEPTH)
+			if error < minimum_error:
+				minimum_error = error
+				selected = p
+	var target := Vector3(selected.x, bed_y(selected), selected.y)
+	var camera_xz := selected + 1.8 * (site.outward as Vector2)
+	var y := maxf(target.y, bed_y(camera_xz)) + 5.0
+	eye.look_at_from_position(Vector3(camera_xz.x, y, camera_xz.y), target)
 
 func observe_patrols() -> bool:
 	var sand := closest_beach()
@@ -357,7 +458,7 @@ func anomalies() -> Array[String]:
 			if row.active >= MIN_WATER_SAMPLES:
 				struck_samples += 1
 				foamy_samples += int(row.active_foam > 0)
-			if circuit_scope != CircuitScope.STRIKES and row.persistent >= MIN_WATER_SAMPLES and float(row.large_step) / row.persistent > REPORTABLE_FLASH_FRACTION:
+			if circuit_scope in [CircuitScope.ALL, CircuitScope.PLAYER_FILM] and row.persistent >= MIN_WATER_SAMPLES and float(row.large_step) / row.persistent > REPORTABLE_FLASH_FRACTION:
 				warnings.append("%s %s tick %d: inspect large positive motion on the persistent wet pixels." % [case_name, kind, row.tick])
 			if row.dry_white > 2: warnings.append("%s %s tick %d: inspect bright dry sand." % [case_name, kind, row.tick])
 		if struck_samples >= 4 and foamy_samples == 0:
