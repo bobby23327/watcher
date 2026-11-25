@@ -133,28 +133,31 @@ public partial class OilPaintEffect : CompositorEffect
     private void DrawView(RenderSceneBuffersRD buffers, int view, Rid source, Vector2I size, float[] parameters)
     {
         var target = buffers.GetColorLayer((uint)view, false);
-        Godot.Collections.Array<RDUniform> images = new() { Storage(0, target), Storage(1, source) };
-        var snapshot = UniformSetCacheRD.GetCache(_copyShader, (uint)0, images);
         var groups = new Vector2I(Mathf.CeilToInt((float)size.X / LocalSize), Mathf.CeilToInt((float)size.Y / LocalSize));
-        Dispatch(_copyPipeline, snapshot, groups, Array.Empty<byte>());
         var depth = buffers.GetDepthLayer((uint)view, false);
-        Godot.Collections.Array<Rid> boxes = new() { source, depth };
-        if ((int)parameters[_algorithmSlot] == (int)OilPaintProfile.Algorithm.Kuwahara)
-        {
-            var radius = Mathf.RoundToInt(parameters[_radiusSlot]);
-            var projection = parameters[^4..];
-            boxes = MeasureRegions(buffers, boxes, size, radius, projection);
-        }
+        var kuwahara = (int)parameters[_algorithmSlot] == (int)OilPaintProfile.Algorithm.Kuwahara;
+        var radius = Mathf.RoundToInt(parameters[_radiusSlot]);
+        if (!kuwahara || radius > TileRadiusLimit) CopyFrame(target, source, groups);
+        Godot.Collections.Array<Rid> inputs = [source, depth];
+        var boxes = kuwahara ? MeasureRegions(buffers, target, inputs, size, radius, parameters[^4..]) : inputs;
         var bindings = Bindings(source, depth, target, boxes);
         Dispatch(_pipeline, bindings, groups, System.Runtime.InteropServices.MemoryMarshal.AsBytes(parameters.AsSpan()).ToArray());
     }
 
-    private Godot.Collections.Array<Rid> MeasureRegions(RenderSceneBuffersRD buffers, Godot.Collections.Array<Rid> inputs, Vector2I size, int radius, float[] projection)
+    private void CopyFrame(Rid target, Rid source, Vector2I groups)
+    {
+        var snapshot = UniformSetCacheRD.GetCache(_copyShader, 0, [Storage(0, target), Storage(1, source)]);
+        Dispatch(_copyPipeline, snapshot, groups, Array.Empty<byte>());
+    }
+
+    private Godot.Collections.Array<Rid> MeasureRegions(RenderSceneBuffersRD buffers, Rid target, Godot.Collections.Array<Rid> inputs, Vector2I size, int radius, float[] projection)
     {
         var boxes = MomentTextures(buffers, "boxes", size + new Vector2I(MaxRadius, MaxRadius));
         if (radius <= TileRadiusLimit)
         {
-            ReduceTile(inputs, boxes, size, radius, projection);
+            var uniforms = UniformSetCacheRD.GetCache(_tileShader, 0, [Storage(0, target), Sampled(1, _nearest, inputs[1]),
+                Storage(2, boxes[0]), Storage(3, boxes[1]), Storage(4, inputs[0])]);
+            ReduceTile(uniforms, size, radius, projection);
             return boxes;
         }
         var rows = MomentTextures(buffers, "rows", size + new Vector2I(MaxRadius, 0));
@@ -176,7 +179,8 @@ public partial class OilPaintEffect : CompositorEffect
 
     private void Reduce(Axis axis, Godot.Collections.Array<Rid> inputs, Godot.Collections.Array<Rid> outputs, Vector2I size, int radius, float[] projection)
     {
-        var uniforms = MomentBindings(_momentShader, inputs, outputs);
+        var uniforms = UniformSetCacheRD.GetCache(_momentShader, 0,
+            [Sampled(0, _nearest, inputs[0]), Sampled(1, _nearest, inputs[1]), Storage(2, outputs[0]), Storage(3, outputs[1])]);
         float[] constants = [size.X, size.Y, radius, (float)axis, .. projection];
         var tiles = new Vector2I(Mathf.CeilToInt((float)(size.X + radius) / StripeLanes), size.Y);
         if (axis == Axis.Vertical)
@@ -186,18 +190,14 @@ public partial class OilPaintEffect : CompositorEffect
         Dispatch(_momentPipeline, uniforms, tiles, System.Runtime.InteropServices.MemoryMarshal.AsBytes(constants.AsSpan()).ToArray());
     }
 
-    private Rid MomentBindings(Rid shader, Godot.Collections.Array<Rid> inputs, Godot.Collections.Array<Rid> outputs)
-        => UniformSetCacheRD.GetCache(shader, 0,
-            [Sampled(0, _nearest, inputs[0]), Sampled(1, _nearest, inputs[1]), Storage(2, outputs[0]), Storage(3, outputs[1])]);
-
-    private void ReduceTile(Godot.Collections.Array<Rid> inputs, Godot.Collections.Array<Rid> outputs, Vector2I size, int radius, float[] projection)
+    private void ReduceTile(Rid uniforms, Vector2I size, int radius, float[] projection)
     {
         var extent = size + Vector2I.One * radius;
         var groups = (extent + MomentTile - Vector2I.One) / MomentTile;
         int[] window = [size.X, size.Y, radius, 0];
         byte[] constants = [.. System.Runtime.InteropServices.MemoryMarshal.AsBytes(window.AsSpan()),
             .. System.Runtime.InteropServices.MemoryMarshal.AsBytes(projection.AsSpan())];
-        Dispatch(_tilePipeline, MomentBindings(_tileShader, inputs, outputs), groups, constants);
+        Dispatch(_tilePipeline, uniforms, groups, constants);
     }
 
     private void Dispatch(Rid pipeline, Rid uniforms, Vector2I groups, byte[] constants)

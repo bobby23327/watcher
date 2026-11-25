@@ -1,10 +1,11 @@
 #[compute]
 #version 450
 layout(local_size_x=16, local_size_y=8) in;
-layout(set=0, binding=0) uniform sampler2D scene;
+layout(rgba16f, set=0, binding=0) uniform readonly image2D scene;
 layout(set=0, binding=1) uniform sampler2D scene_depth;
 layout(rgba32f, set=0, binding=2) uniform writeonly image2D moments;
 layout(rg16f, set=0, binding=3) uniform writeonly image2D depth_range;
+layout(rgba16f, set=0, binding=4) uniform writeonly image2D snapshot;
 layout(push_constant, std430) uniform Window {
 	ivec2 size;
 	int radius;
@@ -25,8 +26,13 @@ shared vec2 bounds[ROW_CELLS];
 void load_halo(ivec2 origin, ivec2 extent) {
 	for (int slot = int(gl_LocalInvocationIndex); slot < extent.x * extent.y; slot += LANES) {
 		ivec2 xy = ivec2(slot % extent.x, slot / extent.x);
-		ivec2 pixel = clamp(origin + xy - w.radius, ivec2(0), w.size - 1);
-		vec3 pigment = sqrt(max(texelFetch(scene, pixel, 0).rgb, vec3(0.0)));
+		ivec2 candidate = origin + xy - w.radius;
+		ivec2 pixel = clamp(candidate, ivec2(0), w.size - 1);
+		vec4 raw_color = imageLoad(scene, pixel);
+		// Halo pixels belong to a neighbour. Exactly one workgroup publishes each source texel.
+		if (all(greaterThanEqual(xy, ivec2(w.radius))) && all(lessThan(candidate, w.size)))
+			imageStore(snapshot, candidate, raw_color);
+		vec3 pigment = sqrt(max(raw_color.rgb, vec3(0.0)));
 		source[slot] = vec4(pigment, dot(pigment, pigment));
 		float raw = texelFetch(scene_depth, pixel, 0).r;
 		vec4 z = w.inverse_z;

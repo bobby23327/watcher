@@ -5,6 +5,7 @@ const TILE := preload("res://world/materials/oil_paint/quadrant_tile.glsl")
 const SIZE := Vector2i(37, 21)
 const CASES := [0, 1, 5, 8]
 const RGBA32 := RenderingDevice.DATA_FORMAT_R32G32B32A32_SFLOAT
+const RGBA16 := RenderingDevice.DATA_FORMAT_R16G16B16A16_SFLOAT
 const RG16 := RenderingDevice.DATA_FORMAT_R16G16_SFLOAT
 
 var rd: RenderingDevice
@@ -54,18 +55,21 @@ func make_inputs() -> Array[RID]:
 			var texel := (x * 13 + y * 17 + x * y) % 57
 			pigment.append_array(PackedFloat32Array([texel / 6.0, 1.0 / (texel + 1.0), y / 13.0, 1.0]))
 			depth.append(1.0 / (0.2 + texel * 1.5 + (360.0 if x > 17 else 0.0)))
-	return [image(SIZE, RGBA32, [pigment.to_byte_array()]), image(SIZE, RenderingDevice.DATA_FORMAT_R32_SFLOAT, [depth.to_byte_array()])]
+	var hdr := Image.create_from_data(SIZE.x, SIZE.y, false, Image.FORMAT_RGBAF, pigment.to_byte_array())
+	hdr.convert(Image.FORMAT_RGBAH)
+	return [image(SIZE, RGBA16, [hdr.get_data()]), image(SIZE, RenderingDevice.DATA_FORMAT_R32_SFLOAT, [depth.to_byte_array()])]
 
 func fields(size: Vector2i) -> Array[RID]:
 	return [image(size, RGBA32), image(size, RG16)]
 
 func dispatch(shader: RID, pipeline: RID, src: Array[RID], dst: Array[RID], groups: Vector2i, constants: PackedByteArray) -> void:
 	var bindings: Array[RDUniform] = []
-	for slot in 4:
+	for slot in 2 + dst.size():
 		var u := RDUniform.new()
 		u.binding = slot
-		u.uniform_type = RenderingDevice.UNIFORM_TYPE_SAMPLER_WITH_TEXTURE if slot < 2 else RenderingDevice.UNIFORM_TYPE_IMAGE
-		if slot < 2: u.add_id(sampler)
+		var sampled := slot == 1 or (slot == 0 and dst.size() == 2)
+		u.uniform_type = RenderingDevice.UNIFORM_TYPE_SAMPLER_WITH_TEXTURE if sampled else RenderingDevice.UNIFORM_TYPE_IMAGE
+		if sampled: u.add_id(sampler)
 		u.add_id(src[slot] if slot < 2 else dst[slot - 2])
 		bindings.append(u)
 	var set_id := keep(rd.uniform_set_create(bindings, shader, 0))
@@ -81,6 +85,7 @@ func compare(strip: RID, strip_pipe: RID, tile: RID, tile_pipe: RID, src: Array[
 	var rows := fields(Vector2i(extent.x, SIZE.y))
 	var baseline := fields(extent)
 	var result := fields(extent)
+	result.append(image(SIZE, RGBA16))
 	var projection := PackedFloat32Array([0.0, -1.0, 1.0, 0.0]).to_byte_array()
 	var info := PackedFloat32Array([SIZE.x, SIZE.y, radius, 0])
 	dispatch(strip, strip_pipe, src, rows, Vector2i(ceili(extent.x / 64.0), SIZE.y), info.to_byte_array() + projection)
@@ -90,6 +95,12 @@ func compare(strip: RID, strip_pipe: RID, tile: RID, tile_pipe: RID, src: Array[
 	dispatch(tile, tile_pipe, src, result, (extent + Vector2i(15, 7)) / Vector2i(16, 8), tile_info + projection)
 	rd.submit()
 	rd.sync()
+	if rd.texture_get_data(src[0], 0) != rd.texture_get_data(result[2], 0):
+		push_error("The native HDR snapshot differs from the input frame.")
+		return false
+	return compare_quadrants(radius, baseline, result)
+
+func compare_quadrants(radius: int, baseline: Array[RID], result: Array[RID]) -> bool:
 	var original := rd.texture_get_data(baseline[0], 0).to_float32_array()
 	var fused := rd.texture_get_data(result[0], 0).to_float32_array()
 	var peak := 0.0
