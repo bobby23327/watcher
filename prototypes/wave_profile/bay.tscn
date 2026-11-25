@@ -1,0 +1,24 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://prototypes/wave_profile/bay.gd" id="lab"]
+
+[node name="SouthBayComparison" type="Node3D"]
+script = ExtResource("lab")
+
+[node name="Camera" type="Camera3D" parent="."]
+current = true
+near = 0.06
+fov = 47.0
+position = Vector3(-15, 3, 34)
+
+[node name="SurfaceFill" type="DirectionalLight3D" parent="."]
+rotation_degrees = Vector3(-50, -28, 0)
+light_color = Color(0.82, 0.91, 1, 1)
+light_energy = 0.65
+sky_mode = 1
+
+[node name="Mode" type="Label" parent="."]
+offset_left = 18.0
+offset_top = 12.0
+theme_override_constants/outline_size = 4
+text = "Locating an incoming crest at the shell beach…"

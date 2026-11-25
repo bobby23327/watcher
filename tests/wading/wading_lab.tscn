@@ -1,0 +1,16 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://tests/wading/WadingLab.cs" id="lab"]
+[ext_resource type="PackedScene" path="res://world/watch_station.tscn" id="station"]
+[ext_resource type="PackedScene" path="res://game/walker.tscn" id="walker"]
+
+[node name="WadingLab" type="Node3D"]
+script = ExtResource("lab")
+
+[node name="Camera" type="Camera3D" parent="."]
+position = Vector3(-9, 2, 30)
+current = true
+
+[node name="Station" parent="." instance=ExtResource("station")]
+
+[node name="Walker" parent="." instance=ExtResource("walker")]

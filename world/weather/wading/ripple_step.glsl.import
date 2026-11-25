@@ -1,0 +1,13 @@
+[remap]
+
+importer="glsl"
+type="RDShaderFile"
+uid="uid://b0wir7b17m7ce"
+path="res://.godot/imported/ripple_step.glsl-99195c8c89d80c7fed62663f3af58a2c.res"
+
+[deps]
+
+source_file="res://world/weather/wading/ripple_step.glsl"
+dest_files=["res://.godot/imported/ripple_step.glsl-99195c8c89d80c7fed62663f3af58a2c.res"]
+
+[params]
