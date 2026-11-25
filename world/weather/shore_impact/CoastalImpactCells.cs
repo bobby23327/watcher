@@ -12,6 +12,8 @@ internal static class CoastalImpactCells
     public const float HalfExtentMeters = FieldSide * CoastalBathymetry.CellM / 2;
     private const float WetOffsetMeters = 0.42f;
     private const float MinimumCliffGradient = 0.65f;
+    private const float CliffProbeInlandMeters = CoastalBathymetry.CellM * 0.5f;
+    private const float MinimumRockFraction = 0.5f;
     private const float EmitterSpacingMeters = 3.2f;
     private const float MaximumPileSpanMeters = 1.65f;
     private const float MeshWeldMeters = 0.002f;
@@ -57,9 +59,16 @@ internal static class CoastalImpactCells
         Vector2 zero = point + axis * (CoastalBathymetry.CellM * depth / (depth - neighbor));
         Vector2 gradient = bed.DepthGradient(zero, rise);
         Vector2 outward = gradient.IsZeroApprox() ? (depth > 0 ? -axis : axis) : gradient.Normalized();
-        var kind = gradient.LengthSquared() >= MinimumCliffGradient * MinimumCliffGradient
-            ? CoastalImpactKind.Rock : CoastalImpactKind.Beach;
+        var kind = TerrainKind(bed, zero, outward, gradient.LengthSquared());
         AddWet(cells, bed, rise, zero + outward * WetOffsetMeters, outward, kind);
+    }
+
+    private static CoastalImpactKind TerrainKind(CoastalBathymetry bed, Vector2 contact, Vector2 outward, float slopeSquared)
+    {
+        if (slopeSquared < MinimumCliffGradient * MinimumCliffGradient) return CoastalImpactKind.Beach;
+        // The seaward toe of a vertical cliff can sample sand. Its absorbing face lies just inland of the crossing.
+        float rockFraction = (bed.Sample(contact).Y + bed.Sample(contact - outward * CliffProbeInlandMeters).Y) * 0.5f;
+        return rockFraction >= MinimumRockFraction ? CoastalImpactKind.Rock : CoastalImpactKind.Beach;
     }
 
     private static List<List<Edge>> ConnectedContours(IReadOnlyList<(Vector2 A, Vector2 B)> segments)
