@@ -4,9 +4,11 @@ using ShadowFilter = Godot.RenderingServer.ShadowQuality;
 using OcclusionQuality = Godot.RenderingServer.EnvironmentSsaoQuality;
 
 internal readonly record struct RenderQuality(
-    float Scale, Viewport.Msaa Msaa, ShadowFilter SunShadows, OcclusionQuality Occlusion, Vector2I Fog)
+    float Scale, Viewport.Msaa Msaa, ShadowFilter SunShadows, OcclusionQuality Occlusion, Vector2I Fog,
+    Surf.SprayResolution ShoreSpray)
 {
     private const string Section = "quality";
+    private const string ShoreSprayKey = "shore_spray_resolution";
     private const string SsaoSettings = "rendering/environment/ssao/";
     private const string FogSettings = "rendering/environment/volumetric_fog/";
     private const float MinRenderScale = 0.1f, MaxRenderScale = 2f;
@@ -16,8 +18,8 @@ internal readonly record struct RenderQuality(
     private static OcclusionQuality _occlusion = (OcclusionQuality)(int)Setting(SsaoSettings + "quality");
     private static Vector2I _fog = new((int)Setting(FogSettings + "volume_size"), (int)Setting(FogSettings + "volume_depth"));
 
-    internal static RenderQuality Current(Viewport view) =>
-        new(view.Scaling3DScale, view.Msaa3D, _sun, _occlusion, _fog);
+    internal static RenderQuality Current(Viewport view, Surf surf) =>
+        new(view.Scaling3DScale, view.Msaa3D, _sun, _occlusion, _fog, surf.Resolution);
 
     internal RenderQuality Read(ConfigFile state)
     {
@@ -26,7 +28,8 @@ internal readonly record struct RenderQuality(
             (Viewport.Msaa)(long)ReadValue(state, "msaa", (int)Msaa),
             (ShadowFilter)(long)ReadValue(state, "sun_shadow_filter", (int)SunShadows),
             (OcclusionQuality)(long)ReadValue(state, "ssao_quality", (int)Occlusion),
-            (Vector2I)ReadValue(state, "fog_volume", Fog));
+            (Vector2I)ReadValue(state, "fog_volume", Fog),
+            ReadShoreSpray(state));
         if (!float.IsFinite(quality.Scale) || quality.Scale < MinRenderScale || quality.Scale > MaxRenderScale)
             throw new InvalidDataException($"3D render scale outside [{MinRenderScale}, {MaxRenderScale}]: {quality.Scale}");
         if (quality.Msaa is < Viewport.Msaa.Disabled or >= Viewport.Msaa.Max)
@@ -38,6 +41,17 @@ internal readonly record struct RenderQuality(
         if (quality.Fog.X is < MinFogDimension or > MaxFogDimension || quality.Fog.Y is < MinFogDimension or > MaxFogDimension)
             throw new InvalidDataException($"Unsupported volumetric fog grid: {quality.Fog}");
         return quality;
+    }
+
+    private static Surf.SprayResolution ReadShoreSpray(ConfigFile state)
+    {
+        long value = (long)ReadValue(state, ShoreSprayKey, (int)Surf.SprayResolution.Full);
+        return value switch
+        {
+            (int)Surf.SprayResolution.Full => Surf.SprayResolution.Full,
+            (int)Surf.SprayResolution.Half => Surf.SprayResolution.Half,
+            _ => throw new InvalidDataException($"Unsupported shore spray resolution: {value}.")
+        };
     }
 
     private static Variant ReadValue(ConfigFile state, string key, Variant fallback)
@@ -55,9 +69,10 @@ internal readonly record struct RenderQuality(
         state.SetValue(Section, "sun_shadow_filter", (int)SunShadows);
         state.SetValue(Section, "ssao_quality", (int)Occlusion);
         state.SetValue(Section, "fog_volume", Fog);
+        state.SetValue(Section, ShoreSprayKey, (int)ShoreSpray);
     }
 
-    internal void Apply(Viewport view)
+    internal void Apply(Viewport view, Surf surf)
     {
         if (view.Scaling3DScale != Scale) view.Scaling3DScale = Scale;
         if (view.Msaa3D != Msaa) view.Msaa3D = Msaa;
@@ -65,6 +80,7 @@ internal readonly record struct RenderQuality(
         if (_occlusion != Occlusion) ApplyOcclusion(Occlusion);
         if (_fog != Fog) RenderingServer.EnvironmentSetVolumetricFogVolumeSize(Fog.X, Fog.Y);
         (_sun, _occlusion, _fog) = (SunShadows, Occlusion, Fog);
+        if (surf.Resolution != ShoreSpray) surf.Resolution = ShoreSpray;
     }
 
     private static Variant Setting(string path) => ProjectSettings.GetSettingWithOverride(path);

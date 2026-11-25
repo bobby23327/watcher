@@ -20,10 +20,11 @@ public partial class PatrolSettingsTest : AsyncSceneTest
             float original = Root.Scaling3DScale;
             await CheckCancel(configPath, original);
             SeedOtherCategory(configPath);
+            CheckReload(configPath, original, original, Surf.SprayResolution.Full);
             float saved = SaveWithEscape(configPath);
-            CheckReload(configPath, original, saved);
+            CheckReload(configPath, original, saved, Surf.SprayResolution.Half);
             float completed = SaveWithDone();
-            CheckReload(configPath, saved, completed);
+            CheckReload(configPath, saved, completed, Surf.SprayResolution.Full);
             await UnloadGame();
         }
         finally
@@ -87,6 +88,18 @@ public partial class PatrolSettingsTest : AsyncSceneTest
         return Root.Scaling3DScale;
     }
 
+    private void ChangeShoreSpray(Surf.SprayResolution resolution)
+    {
+        var pages = _panel.GetNode<TabContainer>("%Pages");
+        var button = pages.GetTabControl(QualityTab).GetNode<OptionButton>("%ShoreSpray");
+        Require(button.GetSelectedId() == (int)_panel.Shore.Resolution, "The quality page shows a stale spray setting.");
+        int index = button.GetItemIndex((int)resolution);
+        Require(index >= 0 && !button.Disabled, "The requested spray resolution is unavailable.");
+        button.Select(index);
+        button.EmitSignal(OptionButton.SignalName.ItemSelected, index);
+        Require(_panel.Shore.Resolution == resolution, "Changing spray resolution did not update the patrol view.");
+    }
+
     private async Task CheckCancel(string path, float original)
     {
         var playerPose = _game.Player.Lens.GlobalTransform;
@@ -95,12 +108,14 @@ public partial class PatrolSettingsTest : AsyncSceneTest
         OpenQualityPage();
         CheckCrossTabEdits();
         ChangeRenderScale();
+        ChangeShoreSpray(Surf.SprayResolution.Half);
         if (DisplayServer.GetName() != "headless")
             await CheckPreviewImage();
         _panel.GetNode<Button>("%Cancel").EmitSignal(BaseButton.SignalName.Pressed);
         CheckBackAtMenu();
         Require(Mathf.IsEqualApprox(Root.Scaling3DScale, original), "Cancel did not restore the original scale.");
         Require(Engine.MaxFps == originalFps && Root.Msaa3D == originalMsaa, "Cancel lost changes from another tab.");
+        Require(_panel.Shore.Resolution == Surf.SprayResolution.Full, "Cancel did not restore full-resolution spray.");
         Require(!File.Exists(path), "Cancel wrote the discarded edits to disk.");
         Require(_game.Player.Lens.GlobalTransform.IsEqualApprox(playerPose), "Previewing moved the player's camera.");
     }
@@ -134,6 +149,7 @@ public partial class PatrolSettingsTest : AsyncSceneTest
     {
         OpenQualityPage();
         float saved = ChangeRenderScale();
+        ChangeShoreSpray(Surf.SprayResolution.Half);
         Escape();
         CheckBackAtMenu();
         Require(File.Exists(path) && Mathf.IsEqualApprox(Root.Scaling3DScale, saved),
@@ -145,22 +161,26 @@ public partial class PatrolSettingsTest : AsyncSceneTest
     {
         OpenQualityPage();
         float saved = ChangeRenderScale();
+        ChangeShoreSpray(Surf.SprayResolution.Full);
         _panel.GetNode<Button>("%Done").EmitSignal(BaseButton.SignalName.Pressed);
         CheckBackAtMenu();
         Require(Mathf.IsEqualApprox(Root.Scaling3DScale, saved), "Done did not retain the selected scale.");
         return saved;
     }
 
-    private void CheckReload(string path, float otherScale, float saved)
+    private void CheckReload(string path, float otherScale, float saved, Surf.SprayResolution spray)
     {
         using var stored = new ConfigFile();
         Require(stored.Load(path) == Error.Ok && stored.GetValue("other_category", "kept", false).AsBool(),
             "Saving dropped another category's configuration.");
         Root.Scaling3DScale = otherScale;
+        _panel.Shore.Resolution = spray == Surf.SprayResolution.Full ? Surf.SprayResolution.Half : Surf.SprayResolution.Full;
         var fresh = GD.Load<PackedScene>(_panel.SceneFilePath).Instantiate<SettingsPanel>();
         fresh.ConfigPath = path;
+        fresh.Shore = _panel.Shore;
         Root.AddChild(fresh);
         Require(Mathf.IsEqualApprox(Root.Scaling3DScale, saved), "Opening a new settings instance did not restore the saved scale.");
+        Require(fresh.Shore.Resolution == spray, "Reloading did not restore the expected shore spray resolution.");
         fresh.Free();
     }
 

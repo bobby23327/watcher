@@ -7,6 +7,7 @@ public partial class SettingsPanel : CanvasLayer
 {
     [Export(PropertyHint.File, "*.cfg")]
     public string ConfigPath { get; set; } = "user://settings.cfg";
+    [Export] public Surf Shore { get; set; }
     public event Action Closed;
 
     private TabContainer _tabs;
@@ -24,7 +25,10 @@ public partial class SettingsPanel : CanvasLayer
             throw new InvalidOperationException("The settings panel needs at least one category.");
         _preview = GetNode<LighthousePreview>("%PreviewViewport");
         foreach (var page in _pages)
+        {
+            if (page is QualitySettingsPage quality) quality.BindShore(Shore);
             page.Edited += PreviewChanges;
+        }
         GetNode<Button>("%Done").Pressed += SaveAndClose;
         GetNode<Button>("%Cancel").Pressed += Cancel;
         using var saved = LoadConfig();

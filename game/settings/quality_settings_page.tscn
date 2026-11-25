@@ -49,3 +49,11 @@ text = "体积雾精度"
 unique_name_in_owner = true
 size_flags_horizontal = 3
 tooltip_text = "提高雾体网格分辨率可以保留更多灯束和局部雾的细节。"
+
+[node name="ShoreSprayLabel" type="Label" parent="."]
+text = "拍岸浪花"
+
+[node name="ShoreSpray" type="OptionButton" parent="."]
+unique_name_in_owner = true
+size_flags_horizontal = 3
+tooltip_text = "调整巡视镜头中的飞溅浪花。半分辨率沿宽、高各绘制一半，再按场景深度合成。"
