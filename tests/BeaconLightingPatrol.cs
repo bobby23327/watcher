@@ -22,6 +22,7 @@ public partial class BeaconLightingPatrol : AsyncSceneTest
     private const float MinimumNightFlashContrast = 0.07f;
     private const float ReferencePatchScreenHeight = 540.0f;
     private Main _game;
+    private Node3D _viewpoints;
     private LighthouseBeacon _beacon;
     private Camera3D _eye;
     private bool _profile;
@@ -69,7 +70,8 @@ public partial class BeaconLightingPatrol : AsyncSceneTest
         _referencePose = _eye.GlobalTransform;
         Root.FocusEntered += RestoreReferencePose;
         Root.FocusExited += RestoreReferencePose;
-        _game.Display.Hide();
+        _viewpoints = GD.Load<PackedScene>("res://survey/viewpoints.tscn").Instantiate<Node3D>();
+        _game.AddChild(_viewpoints);
         _game.Station.Clock.SetProcess(false);
         _game.Station.Ocean.TransitionSeconds = PreviewTransitionSeconds;
         _beacon = (LighthouseBeacon)_game.Station.RequireFixture("lighthouse_beacon");
@@ -176,7 +178,8 @@ public partial class BeaconLightingPatrol : AsyncSceneTest
         var station = _game.Station;
         if (station.Clock.SetHour(hour) != Error.Ok || station.SetWeather(state) != Error.Ok)
             throw new InvalidOperationException($"Cannot stage {viewpoint} in {state}.");
-        var point = _game.GetNode<ObservationPoint>("Viewpoints/" + viewpoint);
+        var point = _viewpoints.GetNode<ObservationPoint>(new NodePath(viewpoint));
+        point.Attach(station);
         _eye.Fov = point.FieldOfView;
         _eye.LookAtFromPosition(point.EyePosition(), point.TargetPosition(), Vector3.Up);
         _beacon.RotationsPerMinute = 0.0f;

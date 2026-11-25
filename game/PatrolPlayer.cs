@@ -1,39 +1,76 @@
 using Godot;
 using System;
+using Watcher.Domain.Locomotion;
 
 [GlobalClass]
 public partial class PatrolPlayer : SurveyWalker
 {
+    public enum Movement { Standing, Walking, Sprinting, Crouching, Climbing, Airborne, Swimming }
+    public Movement CurrentMovement { get; private set; }
     public static readonly float PitchLimit = Mathf.DegToRad(85.0f);
-    public const float StairResponse = 18.0f;
-    public const float MaxEyeLag = 0.14f;
     [Export(PropertyHint.Range, "0.02,0.4,0.01,degrees")]
     public float DegreesPerMousePixel { get; set; } = 0.105f;
+    [Export] public PatrolGroundProfile GroundProfile { get; set; }
+    [Export] public PatrolViewProfile ViewProfile { get; set; }
     public Camera3D Lens { get; private set; }
-    private Footsteps _footsteps;
+    private PatrolGroundMotor _ground;
+    private PatrolControls _controls;
+    private PatrolClimb _climb;
+    private PatrolView _view;
+    private CollisionShape3D _collider;
+    private CapsuleShape3D _capsule;
     private PatrolStorm _storm;
-    private float _pitch = 0.0f;
-    private Vector3 _lastEye = Vector3.Zero;
-    private Vector3 _currentEye = Vector3.Zero;
-    private float _eyeToHead;
+    private float _pitch, _pendingYaw, _restFov;
+    private float LookYaw => GlobalRotation.Y + _pendingYaw;
+    private Vector3 _lastEye, _currentEye;
+    private float _lastCeiling, _currentCeiling;
+    protected override float CurrentEyeHeight => _ground.EyeLevel;
 
     public override void _Ready()
     {
         Lens = GetNode<Camera3D>("Lens");
-        _footsteps = GetNode<Footsteps>("Footsteps");
-        var collider = GetNode<CollisionShape3D>("Shape");
-        var capsule = collider.Shape as CapsuleShape3D
+        _collider = GetNode<CollisionShape3D>("Shape");
+        _capsule = _collider.Shape as CapsuleShape3D
             ?? throw new InvalidOperationException("Patrol eye clearance requires a capsule.");
-        _eyeToHead = collider.Position.Y + capsule.Height * 0.5f - EyeHeight;
+        _restFov = Lens.Fov;
+        _ground = new(this, _collider, GroundProfile);
+        _controls = new(ViewProfile);
+        _climb = new(this);
+        _view = new(ViewProfile);
+        ResetEyeHistory();
     }
 
     internal void BindStorm(PatrolStorm storm, WatchStation station)
     {
-        _storm = storm;
+        ArgumentNullException.ThrowIfNull(storm);
+        if (_storm != null) throw new InvalidOperationException("The player already has a bound storm.");
         storm.Bind(this, station);
+        _storm = storm;
+        _storm.TreeExiting += ReleaseStorm;
     }
 
-    protected override Vector3 WalkTarget(Vector3 intended) => _storm?.WalkVelocity(intended) ?? intended;
+    private void ReleaseStorm()
+    {
+        if (_storm == null) return;
+        _storm.TreeExiting -= ReleaseStorm;
+        _storm = null;
+    }
+
+    public override void _ExitTree()
+    {
+        ReleaseStorm();
+        _climb?.Reset();
+        _ground?.Reset();
+        _ground?.Dispose();
+        if (IsInstanceValid(Lens)) Lens.Fov = _restFov;
+        base._ExitTree();
+        RequestReady();
+    }
+
+    protected override Vector3 GroundVelocity(Vector3 current, Vector3 target, bool grounded, float delta) =>
+        _ground.GroundVelocity(current, _storm?.WalkVelocity(target) ?? target, grounded, delta);
+
+    protected override void PrepareGroundTravel(Vector3 displacement) => _ground.TryStep(displacement);
 
     public void SpawnAt(Marker3D marker)
     {
@@ -43,82 +80,166 @@ public partial class PatrolPlayer : SurveyWalker
         if (horizontal.IsZeroApprox())
             throw new InvalidOperationException("PlayerStart must have a horizontal facing direction.");
         GlobalRotation = new Vector3(0.0f, Mathf.Atan2(-forward.X, -forward.Z), 0.0f);
+        _pendingYaw = 0;
         _pitch = Mathf.Clamp(Mathf.Atan2(forward.Y, horizontal.Length()), -PitchLimit, PitchLimit);
         PlaceEye(marker.GlobalPosition + Vector3.Up * EyeHeight);
-        _currentEye = EyePosition();
-        _lastEye = _currentEye;
-        Lens.GlobalPosition = _currentEye;
-        AimLens();
+    }
+
+    public override void PlaceEye(Vector3 eye)
+    {
+        _climb.Reset();
+        _ground.Reset();
+        _controls.Reset();
+        _view.Reset();
+        base.PlaceEye(eye);
+        CurrentMovement = CurrentMedium == Medium.Land ? Movement.Airborne : Movement.Swimming;
+        ResetPhysicsInterpolation();
+        ResetEyeHistory();
+        PresentNeutral();
     }
 
     public void SetControlled(bool active)
     {
         _storm?.SetControlled(active);
-        AimLens();
-        Lens.GlobalPosition = _currentEye;
+        _view.Reset();
+        _controls.Reset();
+        ResetEyeHistory();
+        PresentNeutral();
         SetPhysicsProcess(active);
         SetProcess(active);
         SetProcessUnhandledInput(active);
-        SetBridgeRider(active);
+        SetLoadBearing(active);
         if (active)
             Lens.MakeCurrent();
     }
 
     public override void _UnhandledInput(InputEvent @event)
     {
-        if (@event is InputEventMouseMotion && Input.MouseMode == Input.MouseModeEnum.Captured)
-        {
-            Vector2 motion = ((InputEventMouseMotion)@event).ScreenRelative * Mathf.DegToRad(DegreesPerMousePixel);
-            RotateY(-motion.X);
-            _pitch = Mathf.Clamp(_pitch - motion.Y, -PitchLimit, PitchLimit);
-            if (_storm == null) AimLens();
-        }
+        if (@event is InputEventMouseMotion mouse && Input.MouseMode == Input.MouseModeEnum.Captured)
+            Turn(mouse.ScreenRelative * Mathf.DegToRad(DegreesPerMousePixel));
     }
 
-    private void AimLens()
+    private void Turn(Vector2 radians)
     {
-        Lens.GlobalRotation = new Vector3(_pitch, GlobalRotation.Y, 0.0f);
+        if (radians == Vector2.Zero) return;
+        _pendingYaw -= radians.X;
+        _pitch = Mathf.Clamp(_pitch - radians.Y, -PitchLimit, PitchLimit);
     }
 
     public override void _PhysicsProcess(double deltaSeconds)
     {
         float delta = (float)deltaSeconds;
+        // The lens consumes look immediately; only the physics tick turns the collision body.
+        if (_pendingYaw != 0f)
+        {
+            RotateY(_pendingYaw);
+            _pendingYaw = 0;
+        }
+        bool land = CurrentMedium == Medium.Land;
+        Vector2 axes = PatrolControls.ReadAxes();
+        _ground.SetCrouch(land && !_climb.Active && Input.IsActionPressed("patrol_crouch"), delta);
+        bool fast = _controls.ReadFast(axes, land) && !_ground.Crouched;
         _storm?.SamplePhysics(delta);
-        var axis = Input.GetVector("survey_left", "survey_right", "survey_forward", "survey_back");
-        var direction = GlobalBasis * new Vector3(axis.X, 0.0f, axis.Y);
-        var fast = Input.IsActionPressed("survey_fast");
-        var jump = Input.IsActionJustPressed("survey_rise");
-        var lift = Input.GetAxis("survey_descend", "survey_rise");
-        AdvanceMotion(direction, fast, jump, lift, delta);
-        var travel = axis.IsZeroApprox() ? 0.0f : TravelOnFloor(delta);
-        _footsteps.Advance(this, travel, WaterDepth, CurrentMedium != Medium.Land);
+        if (Climb(axes, land, delta))
+        {
+            CurrentMovement = Movement.Climbing;
+            _view.Reset();
+        }
+        else AdvanceMotion(MoveInput(axes, fast), delta);
         SampleEye(delta);
     }
 
-    private float TravelOnFloor(float delta)
+    private bool Climb(Vector2 axes, bool land, float delta)
     {
-        var displacement = GetPositionDelta() - GetPlatformVelocity() * delta;
-        return new Vector2(displacement.X, displacement.Z).Length();
+        if (!land || _ground.Crouched) return false;
+        bool entering = !_climb.Active;
+        bool climbed = _climb.Advance(-axes.Y, Input.IsActionJustPressed("patrol_climb"), delta);
+        if (entering && climbed) ReleaseFloorForClimb();
+        return climbed;
+    }
+
+    private LocomotionInput MoveInput(Vector2 axes, bool fast)
+    {
+        Vector3 direction = GlobalBasis * new Vector3(axes.X, 0, axes.Y);
+        bool jump = !_ground.Crouched && (Input.IsActionJustPressed("survey_rise") || Input.IsActionJustPressed("patrol_pad_rise"));
+        float lift = Input.GetAxis("survey_descend", "survey_rise") + Input.GetAxis("patrol_pad_dive", "patrol_pad_rise");
+        return new(new(direction.X, direction.Z), fast, jump, Mathf.Clamp(lift, -1, 1));
+    }
+
+    public override void AdvanceMotion(LocomotionInput input, float delta)
+    {
+        Vector3 before = GlobalPosition;
+        base.AdvanceMotion(input, delta);
+        CurrentMovement = MovingState(input);
+        Vector3 travel = GlobalPosition - before - GetPlatformVelocity() * delta;
+        bool supported = CurrentMedium == Medium.Land && IsOnFloor();
+        _ground.ObserveTravel(travel, supported, delta);
+        var local = GlobalBasis.Inverse() * new Vector3(input.Horizontal.X, 0, input.Horizontal.Y);
+        _view.Sample(GlobalBasis.Inverse() * travel, new(local.X, local.Z), supported,
+            CurrentMovement == Movement.Sprinting, WalkingSpeed, FastWalkingSpeed, delta, StepPhase);
+    }
+
+    private Movement MovingState(LocomotionInput input)
+    {
+        if (CurrentMedium != Medium.Land) return Movement.Swimming;
+        if (!IsOnFloor()) return Movement.Airborne;
+        if (_ground.Crouched) return Movement.Crouching;
+        if (input.Horizontal == System.Numerics.Vector2.Zero) return Movement.Standing;
+        return input.Fast ? Movement.Sprinting : Movement.Walking;
+    }
+
+    private float EyeCeiling()
+    {
+        float dome = GlobalPosition.Y + _collider.Position.Y + _capsule.Height * 0.5f;
+        float safe = dome - OrbitClearance.LensRadius(Lens) - ViewProfile.UphillLean;
+        float wanted = _currentEye.Y + Mathf.Max(ViewProfile.WalkBob, ViewProfile.RunBob);
+        if (wanted <= safe) return safe;
+        // On open stairs the view can settle above the descending capsule. A low lintel takes precedence.
+        return TestMove(GlobalTransform, Vector3.Up * (wanted - safe)) ? safe : wanted;
+    }
+
+    private void ResetEyeHistory()
+    {
+        _lastEye = _currentEye = EyePosition();
+        _lastCeiling = _currentCeiling = EyeCeiling();
+    }
+
+    private void PresentNeutral()
+    {
+        Lens.GlobalPosition = _currentEye;
+        Lens.GlobalRotation = new Vector3(_pitch, LookYaw, 0);
+        Lens.Fov = _restFov;
     }
 
     private void SampleEye(float delta)
     {
         _lastEye = _currentEye;
         _currentEye = EyePosition();
-        if (CurrentMedium == Medium.Land && IsOnFloor())
+        _lastCeiling = _currentCeiling;
+        if (!_climb.Active && CurrentMedium == Medium.Land && IsOnFloor())
         {
-            var lag = (_lastEye.Y - _currentEye.Y) * Mathf.Exp(-StairResponse * delta);
-            // On a descending step the near plane must also fit under the physical capsule dome.
-            var headroom = Mathf.Clamp(_eyeToHead - OrbitClearance.LensRadius(Lens), 0f, MaxEyeLag);
-            _currentEye = _currentEye with { Y = _currentEye.Y + Mathf.Clamp(lag, -MaxEyeLag, headroom) };
+            var lag = (_lastEye.Y - _currentEye.Y) * Mathf.Exp(-ViewProfile.StairResponse * delta);
+            _currentEye.Y += Mathf.Clamp(lag, -ViewProfile.MaxStairLag, ViewProfile.MaxStairLag);
+            _currentEye += Velocity.Slide(Vector3.Up).Normalized() * (_ground.UphillGrade * ViewProfile.UphillLean);
         }
+        _currentCeiling = EyeCeiling();
+        _currentEye.Y = Mathf.Min(_currentEye.Y, _currentCeiling);
     }
 
     public override void _Process(double delta)
     {
-        // Render between physics poses so a high-refresh display sees continuous travel.
-        var eye = _lastEye.Lerp(_currentEye, (float)Engine.GetPhysicsInterpolationFraction());
-        if (_storm == null) Lens.GlobalPosition = eye;
-        else _storm.Present((float)delta, eye, new Vector3(_pitch, GlobalRotation.Y, 0));
+        Turn(_controls.LookDelta((float)delta));
+        float fraction = (float)Engine.GetPhysicsInterpolationFraction();
+        var offset = _view.OffsetAt(fraction);
+        var eye = _lastEye.Lerp(_currentEye, fraction);
+        eye.Y = Mathf.Min(eye.Y + offset.Bob, Mathf.Lerp(_lastCeiling, _currentCeiling, fraction));
+        var aim = new Vector3(_pitch, LookYaw, offset.Roll);
+        if (_storm != null) _storm.Present((float)delta, eye, aim, offset.Fov);
+        else
+        {
+            Lens.GlobalPosition = eye;
+            Lens.GlobalRotation = aim;
+            Lens.Fov = _restFov + offset.Fov;
+        }
     }
 }

@@ -44,7 +44,7 @@ public partial class SwellShelterTest : AsyncSceneTest
 
     protected override async Task RunTest()
     {
-        var bed = new CoastalBathymetry();
+        var bed = CoastTestSurvey.Load();
         CheckWharf(bed);
         await CheckOpening(bed);
         await CheckStation();

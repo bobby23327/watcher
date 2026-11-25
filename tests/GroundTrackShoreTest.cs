@@ -73,7 +73,7 @@ public partial class GroundTrackShoreTest : AsyncSceneTest
     private void MeasureWash()
     {
         using var field = new FootprintField();
-        var foot = new Footsteps.Footfall(null, Vector3.Zero, Vector3.Back, false, 1);
+        var foot = new Footfall(null, Vector3.Zero, Vector3.Back, false, 1);
         for (int i = 0; i < FootprintField.Capacity; i++)
             field.Stamp(new Vector3(-17 + i % 16, -0.65f, 30 + i / 16), foot, true);
         Func<Vector2, float> sea = _game.Station.SeaHeightAt;

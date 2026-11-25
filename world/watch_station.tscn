@@ -21,12 +21,48 @@
 [ext_resource type="PackedScene" path="res://world/lighting/bounce/beacon_bounce.tscn" id="beacon_bounce"]
 [ext_resource type="PackedScene" path="res://world/lighting/reflections/porch_puddle.tscn" id="porch_puddle"]
 
+[ext_resource type="Script" path="res://world/StationCoastBindings.cs" id="coast_bindings"]
+[ext_resource type="Resource" path="res://world/station_coast.tres" id="station_coast"]
+[ext_resource type="Script" path="res://world/ExposureField.cs" id="exposure"]
+[ext_resource type="Resource" path="res://world/weather/rain_surfaces/island_rain_profile.tres" id="rain_profile"]
+[ext_resource type="Script" path="res://world/weather/gulls/GullPerchSource.cs" id="perches"]
+[ext_resource type="Script" path="res://world/soundscape/rain/RainAudioEmitter.cs" id="rain_emitter"]
+[ext_resource type="AudioStreamWAV" path="res://world/soundscape/rain/stone.wav" id="rain_stone"]
+[ext_resource type="AudioStreamWAV" path="res://world/soundscape/rain/timber.wav" id="rain_timber"]
+[ext_resource type="AudioStreamWAV" path="res://world/soundscape/rain/sand.wav" id="rain_sand"]
+[ext_resource type="AudioStreamWAV" path="res://world/soundscape/rain/sea.wav" id="rain_sea"]
+[ext_resource type="AudioStreamWAV" path="res://world/soundscape/rain/roof.wav" id="rain_roof"]
+[ext_resource type="AudioStreamMP3" path="res://world/soundscape/rain/gutter.mp3" id="rain_gutter"]
+[ext_resource type="AudioStreamWAV" path="res://world/soundscape/rain/canvas.wav" id="rain_canvas"]
+[ext_resource type="AudioStreamWAV" path="res://world/soundscape/rain/glass.wav" id="rain_glass"]
+
 [sub_resource type="ShaderMaterial" id="ImpactWater"]
 resource_local_to_scene = true
 shader = ExtResource("spray")
 
-[node name="WatchStation" type="Node3D"]
+[node name="WatchStation" type="Node3D" node_paths=PackedStringArray("Coast")]
 script = ExtResource("1")
+Coast = NodePath("Coast")
+
+[node name="Coast" type="Node" parent="." node_paths=PackedStringArray("WeatherSystem", "ExposureField", "PrimaryShelter", "Island", "Strandline", "Shelf", "Flotsam", "Harbour", "Soundscape", "ClockDial", "WindObstacle", "LitterSources", "SurveyRoots")]
+script = ExtResource("coast_bindings")
+WeatherSystem = NodePath("../Weather")
+ExposureField = NodePath("../Exposure")
+PrimaryShelter = NodePath("../LighthouseSite/Shelter")
+Island = NodePath("../BasaltIsland")
+Strandline = NodePath("../BasaltIsland/Littoral/ShingleAndWrack")
+Shelf = NodePath("../BasaltIsland/Littoral/ContinentalShelf")
+Flotsam = NodePath("../OffshoreFlotsam")
+Harbour = NodePath("../Harbour")
+Soundscape = NodePath("../Soundscape")
+ClockDial = NodePath("../LighthouseSite/Quarters/WatchRoom/ShipsClock")
+WindObstacle = NodePath("../LighthouseSite/Lighthouse")
+LitterSources = Array[NodePath]([NodePath("../BasaltIsland/Woodland/PineSites/HollowPine/Pine"), NodePath("../BasaltIsland/Woodland/PineSites/WestRidge/Pine")])
+SurveyRoots = Array[NodePath]([NodePath("../BasaltIsland"), NodePath("../Harbour"), NodePath("../Instruments"), NodePath("../LighthouseSite")])
+WindSurvey = ExtResource("station_coast")
+BellFixture = &"buoy_bell"
+EngineFixture = &"diesel_engine"
+BeaconFixture = &"lighthouse_beacon"
 
 [node name="Weather" parent="." instance=ExtResource("2")]
 
@@ -52,6 +88,12 @@ position = Vector3(0, 22, 0)
 [node name="Shelter" type="Marker3D" parent="LighthouseSite"]
 script = ExtResource("9")
 
+[node name="EntryAir" type="Marker3D" parent="LighthouseSite"]
+script = ExtResource("9")
+RoofHeight = 5.0
+ColdBreathFactor = 0.72
+ThermalPriority = 1
+
 [node name="Instruments" parent="." groups=["rain_exterior"] instance=ExtResource("6")]
 
 [node name="Harbour" parent="." groups=["rain_exterior"] instance=ExtResource("7")]
@@ -59,15 +101,21 @@ script = ExtResource("9")
 [node name="Soundscape" parent="." node_paths=PackedStringArray("Listener") instance=ExtResource("8")]
 Listener = NodePath("../Submersion")
 
-[node name="Submersion" parent="." node_paths=PackedStringArray("Surface") instance=ExtResource("submersion")]
+[node name="Submersion" parent="." node_paths=PackedStringArray("Surface", "AtmosphericGeometry") instance=ExtResource("submersion")]
 Surface = NodePath("../Weather")
 AtmosphericGeometry = Array[NodePath]([NodePath("../Weather/Rain"), NodePath("../Weather/Rain/NearDrops"), NodePath("../Weather/SuspendedRain"), NodePath("../Weather/Sea/Surf"), NodePath("../Weather/Sea/Spindrift"), NodePath("../SurfaceRain/Splashes")])
 
 [node name="CoastalDetails" type="Node3D" parent="."]
 script = ExtResource("details")
 
-[node name="SurfaceRain" type="Node" parent="."]
+[node name="Exposure" type="Node" parent="."]
+script = ExtResource("exposure")
+
+[node name="SurfaceRain" type="Node" parent="." node_paths=PackedStringArray("WeatherSource", "Exposure")]
 script = ExtResource("surface_rain")
+WeatherSource = NodePath("../Weather")
+Exposure = NodePath("../Exposure")
+Profile = ExtResource("rain_profile")
 
 [node name="Splashes" type="MultiMeshInstance3D" parent="SurfaceRain"]
 layers = 524288
@@ -75,9 +123,123 @@ cast_shadow = 0
 gi_mode = 0
 material_override = SubResource("ImpactWater")
 script = ExtResource("splashes")
+StoneImpactGroups = Array[StringName]([&"detail_steps", &"detail_apron"])
 
-[node name="RainSoundscape" type="Node3D" parent="."]
+[node name="RainSoundscape" type="Node3D" parent="." node_paths=PackedStringArray("Sea", "WeatherSource", "Exposure", "Rain", "Output")]
 script = ExtResource("rain_sound")
+Sea = NodePath("../Weather/Sea")
+WeatherSource = NodePath("../Weather")
+Exposure = NodePath("../Exposure")
+Rain = NodePath("../SurfaceRain")
+Output = NodePath("../Soundscape/Immersion")
+
+[node name="Stone" type="AudioStreamPlayer3D" parent="RainSoundscape"]
+stream = ExtResource("rain_stone")
+unit_size = 2.0
+max_distance = 9.0
+script = ExtResource("rain_emitter")
+RainResponse = 1
+FullRainGainDb = -8.0
+
+[node name="Timber" type="AudioStreamPlayer3D" parent="RainSoundscape"]
+stream = ExtResource("rain_timber")
+unit_size = 2.0
+max_distance = 9.0
+script = ExtResource("rain_emitter")
+RainResponse = 2
+FullRainGainDb = -8.0
+
+[node name="Sand" type="AudioStreamPlayer3D" parent="RainSoundscape"]
+stream = ExtResource("rain_sand")
+unit_size = 2.0
+max_distance = 9.0
+script = ExtResource("rain_emitter")
+RainResponse = 3
+FullRainGainDb = -8.0
+
+[node name="Sea" type="AudioStreamPlayer3D" parent="RainSoundscape"]
+stream = ExtResource("rain_sea")
+unit_size = 2.0
+max_distance = 18.0
+script = ExtResource("rain_emitter")
+RainResponse = 8
+FullRainGainDb = -9.0
+
+[node name="Roof" type="AudioStreamPlayer3D" parent="RainSoundscape" node_paths=PackedStringArray("Anchor")]
+stream = ExtResource("rain_roof")
+unit_size = 2.0
+max_distance = 12.0
+script = ExtResource("rain_emitter")
+RainResponse = 7
+FullRainGainDb = -7.0
+Anchor = NodePath("../../Harbour/DieselStation")
+AnchorOffset = Vector3(0, 3, 0)
+
+[node name="CopperRoof" type="AudioStreamPlayer3D" parent="RainSoundscape" node_paths=PackedStringArray("Anchor")]
+stream = ExtResource("rain_roof")
+unit_size = 2.0
+max_distance = 10.0
+script = ExtResource("rain_emitter")
+RainResponse = 7
+FullRainGainDb = -10.0
+Anchor = NodePath("../../LighthouseSite/Lighthouse/LanternRoom/CopperRoof")
+AnchorOffset = Vector3(0, 16.6, 0)
+
+[node name="Gutter" type="AudioStreamPlayer3D" parent="RainSoundscape" node_paths=PackedStringArray("Anchor")]
+stream = ExtResource("rain_gutter")
+unit_size = 2.0
+max_distance = 18.0
+script = ExtResource("rain_emitter")
+RainResponse = 0
+FullRainGainDb = -14.0
+Anchor = NodePath("../../Harbour/DieselStation")
+AnchorOffset = Vector3(2.9, 2.75, 0)
+
+[node name="Canvas" type="AudioStreamPlayer3D" parent="RainSoundscape" node_paths=PackedStringArray("Anchor")]
+stream = ExtResource("rain_canvas")
+unit_size = 2.0
+max_distance = 7.0
+script = ExtResource("rain_emitter")
+RainResponse = 0
+FullRainGainDb = -6.0
+Anchor = NodePath("../../Harbour/DieselStation/Clothesline")
+AnchorOffset = Vector3(-3.9, 0.55, -0.6)
+
+[node name="Glass" type="AudioStreamPlayer3D" parent="RainSoundscape" node_paths=PackedStringArray("Anchor")]
+stream = ExtResource("rain_glass")
+unit_size = 2.0
+max_distance = 9.0
+script = ExtResource("rain_emitter")
+RainResponse = 6
+FullRainGainDb = -12.0
+Anchor = NodePath("../../LighthouseSite/Lighthouse")
+AnchorOffset = Vector3(0, 14.1, 3.36)
+
+[node name="StudyWindow" type="AudioStreamPlayer3D" parent="RainSoundscape" node_paths=PackedStringArray("Anchor")]
+stream = ExtResource("rain_glass")
+unit_size = 2.0
+max_distance = 7.0
+script = ExtResource("rain_emitter")
+RainResponse = 6
+FullRainGainDb = -13.0
+Anchor = NodePath("../../LighthouseSite/Lighthouse/Shaft/StudyWindowLight")
+AnchorOffset = Vector3(0, 0, 0)
+
+[node name="GalleryPerches" type="Node" parent="." node_paths=PackedStringArray("Surface")]
+script = ExtResource("perches")
+Surface = NodePath("../LighthouseSite/Lighthouse/IronGallery/Walkway/RingAndBalustrade")
+Support = 1
+
+[node name="CliffPerches" type="Node" parent="." node_paths=PackedStringArray("Surface")]
+script = ExtResource("perches")
+Surface = NodePath("../BasaltIsland/CliffCollision/CliffFacesAndCaps")
+Support = 0
+
+[node name="SatellitePerches" type="Node" parent="." node_paths=PackedStringArray("Surface")]
+script = ExtResource("perches")
+Surface = NodePath("../BasaltIsland/Satellite/RockCollision/JointedCliffs")
+Support = 0
+
 
 [node name="SceneWind" type="Node" parent="." node_paths=PackedStringArray("Source")]
 script = ExtResource("scene_wind")

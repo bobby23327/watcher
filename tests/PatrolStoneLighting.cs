@@ -66,7 +66,6 @@ public partial class PatrolStoneLighting : AsyncSceneTest
         station.InitialPreset = WeatherPreset.SeaBreeze;
         Root.AddChild(_game);
         _game.Player.ProcessMode = Node.ProcessModeEnum.Disabled;
-        _game.Display.Hide();
         _view = Views[0];
         Root.FocusEntered += HoldLens;
         Root.FocusExited += HoldLens;

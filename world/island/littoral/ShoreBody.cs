@@ -29,11 +29,13 @@ public partial class ShoreBody : RigidBody3D
         AngularDamp = Response.AngularDamping;
     }
 
-    internal void Observe(IDriftSea sea, double clock)
+    internal void Observe(IDriftSea sea, double clock, ShoreWaterSampler sampler = null, int index = 0)
     {
         if (_observed && clock == _lastSample) return;
-        var site = SiteLayout.Horizontal(GlobalPosition);
-        var water = sea.SampleDrift(site);
+        var position = GlobalPosition;
+        var site = SiteLayout.Horizontal(position);
+        float wetAbove = position.Y - HalfSize.Length();
+        var water = sampler == null ? sea.SampleDrift(site) : sampler.Center(index, site, wetAbove);
         float height = water.Height;
         _rise = _observed ? Mathf.Clamp((height - WaterAt(site)) / (float)(clock - _lastSample), -MaxSwashSpeed, MaxSwashSpeed) : 0;
         _lastSample = clock;
@@ -41,11 +43,19 @@ public partial class ShoreBody : RigidBody3D
         _sampleAt = site;
         _observed = true;
         _gradient = Vector2.Zero;
-        _nearWater = height > GlobalPosition.Y - HalfSize.Length();
+        _nearWater = height > wetAbove;
         if (Response.DistributedLift && _nearWater)
-            _gradient = new Vector2(sea.SampleHeight(site + Vector2.Right * SurfaceProbeReach) - height,
-                sea.SampleHeight(site + Vector2.Down * SurfaceProbeReach) - height) / SurfaceProbeReach;
+            _gradient = SurfaceGradient(sea, sampler, index, site, height);
         _current = water.Velocity;
+    }
+
+    private static Vector2 SurfaceGradient(IDriftSea sea, ShoreWaterSampler sampler, int index, Vector2 site, float height)
+    {
+        var east = site + Vector2.Right * SurfaceProbeReach;
+        var south = site + Vector2.Down * SurfaceProbeReach;
+        float x = sampler == null ? sea.SampleHeight(east) : sampler.Side(index, ShoreWaterSampler.SlopeProbe.East, east);
+        float z = sampler == null ? sea.SampleHeight(south) : sampler.Side(index, ShoreWaterSampler.SlopeProbe.South, south);
+        return new Vector2(x - height, z - height) / SurfaceProbeReach;
     }
 
     internal void Launch(Vector2 waterVelocity)

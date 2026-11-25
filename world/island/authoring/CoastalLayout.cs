@@ -11,7 +11,7 @@ public partial class CoastalLayout : RefCounted
     public const float ChannelClearance = 4.6f;
     public static readonly Vector3[] MainApproach = new Vector3[]
     {
-        new Vector3(-16.4f, 18, 5.8f),
+        RouteProfile.LocalPoint(SiteLayout.Junctions.Locate(new("bridge_approach"))),
         new Vector3(-16.75f, 18, 7.0f),
         new Vector3(-17.5f, 16.95f, 8.7f),
         new Vector3(-18.7f, 15.65f, 10.4f),
@@ -31,8 +31,8 @@ public partial class CoastalLayout : RefCounted
     };
     public static readonly Vector3[] BeachAccess = new Vector3[]
     {
-        new Vector3(2, 2, 21),
-        new Vector3(0, 1.8f, 22.5f),
+        RouteProfile.LocalPoint(SiteLayout.Junctions.Locate(new("beach_entry"))),
+        RouteProfile.LocalPoint(SiteLayout.Junctions.Locate(new("beach_exit"))),
         new Vector3(-3, 1.6f, 25),
         new Vector3(-8, 0.7f, 30),
         new Vector3(-12, -0.3f, 35)

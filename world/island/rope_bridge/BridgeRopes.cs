@@ -1,17 +1,12 @@
 using Godot;
+using Watcher.Domain.Bridges;
 using System.Collections.Generic;
 
 [Tool]
-public partial class BridgeRopes : MultiMeshInstance3D
+public partial class BridgeRopes : Node3D
 {
-    public static readonly Shader Hemp = GD.Load<Shader>("res://world/island/rope_bridge/hemp.gdshader");
-    public const int SegmentsPerBayBudget = 16;
-    public const int FrayBudget = 40;
-    public const int RopeSides = 15;
-    public const int BraidRings = 10;
     public const float HandRope = 0.038f;
     public const float FootRope = 0.043f;
-    public const float HangerRope = 0.019f;
     public const float HandHeight = 1.18f;
     public const float HandrailOutset = 0.17f;
     public const float MidspanHandropeSag = 0.036f;
@@ -20,188 +15,194 @@ public partial class BridgeRopes : MultiMeshInstance3D
     private const float HandropeTravel = 0.14f;
     private const float HandropeFrequencyHz = 1.7f;
     private const float HandropeDamping = 3.8f;
-    private const float GaleTravel = 0.065f;
-    public const float FrayedSpot = 0.56f;
-    private readonly record struct RiggingBay(Vector3 FootA, Vector3 HandA, Vector3 FootB, Vector3 HandB);
-    private int _used;
-    private int _contactIndex;
-    private int _bayIndex;
-    private Godot.Collections.Array<AnimatableBody3D> _deck;
-    private List<CollisionShape3D>[] _contacts;
-    private FlexibleSpan[,] _spans;
-    private FlexibleSpan _otherTornEnd;
-    private Transform3D _toBay;
-    private MultiMeshInstance3D _hitches = new MultiMeshInstance3D();
+    private const float GaleTravel = 0.077f;
+    private const float MaxHandSag = 0.105f;
+    private const int FirstFreeEndRow = 3;
 
-    public void Prepare(Godot.Collections.Array<AnimatableBody3D> deck, ArrayMesh hitchMesh, Material fittings)
+    private readonly record struct RiggingBay(Vector3 FootA, Vector3 HandA, Vector3 FootB, Vector3 HandB);
+    private readonly record struct Guard(SpanContact A, SpanContact B);
+    private sealed class HandSpan
+    {
+        internal FlexibleSpan Flex;
+        internal Guard Rail;
+        internal Guard? Lower;
+        internal Guard? Diagonal;
+        internal Vector3 Midpoint;
+        internal Vector3 Velocity;
+        internal Vector3 Inertia;
+    }
+
+    private HandSpan[,] _hands;
+    private BridgeDeckBay[] _deck;
+    private sealed class TornHandrail
+    {
+        internal readonly BridgeFreeEnd LongEnd = new(0.52f, 0.019f);
+        internal readonly BridgeFreeEnd ShortEnd = new(0.38f, 0.026f);
+    }
+
+    private TornHandrail[] _torn;
+    private BridgeCondition _condition;
+    private float[] _handLengths;
+    private Vector3 _origin;
+    private Vector3 _run;
+    private Vector3 _across;
+    private Vector3 _along;
+    private float _width;
+    private DeformationTexture _state;
+    private BridgeRigVisuals _visuals;
+    internal ImageTexture StateTexture => _state.Texture;
+
+    internal void Prepare(BridgeDeckBay[] deck, ArrayMesh hitch, Vector3[] rest, Vector3 across, float width,
+        List<BridgeRigVisuals.ShoreCord> shoreCords, BridgeCondition condition)
     {
         _deck = deck;
-        int bays = deck.Count;
-        _contacts = new List<CollisionShape3D>[bays];
-        _spans = new FlexibleSpan[bays, 2];
-        for (int i = 0; i < bays; i++)
+        _width = width;
+        _across = across;
+        _origin = rest[0];
+        _run = rest[^1] - _origin;
+        _along = _run.Slide(Vector3.Up).Normalized();
+        _condition = condition;
+        _torn = new TornHandrail[condition.Breaks.Count];
+        for (int i = 0; i < _torn.Length; i++) _torn[i] = new TornHandrail();
+        _state = new DeformationTexture(Mathf.Max(rest.Length, BridgeFreeEnd.Nodes), FirstFreeEndRow + 2 * _torn.Length);
+        _visuals = new BridgeRigVisuals(this, _state, rest, across, width);
+        MakeGuards(rest);
+        _visuals.Build(condition, hitch, shoreCords);
+    }
+
+    private void MakeGuards(Vector3[] rest)
+    {
+        _hands = new HandSpan[_deck.Length, 2];
+        _handLengths = new float[_deck.Length];
+        for (int bay = 0; bay < _deck.Length; bay++)
         {
-            _contacts[i] = new List<CollisionShape3D>();
+            float chord = rest[bay].DistanceTo(rest[bay + 1]);
+            _handLengths[bay] = chord + (8f / 3f) * MidspanHandropeSag * MidspanHandropeSag / chord;
             for (int side = 0; side < 2; side++)
-                _spans[i, side] = NewHandrope();
-        }
-        _otherTornEnd = NewHandrope();
-        MakeStrands(bays);
-        MakeHitches(bays, hitchMesh, fittings);
-    }
-
-    private FlexibleSpan NewHandrope() => new(this, HandropeTravel, HandropeFrequencyHz, HandropeDamping);
-
-    private void MakeStrands(int bays)
-    {
-        var strand = new CylinderMesh();
-        strand.TopRadius = 1.0f;
-        strand.BottomRadius = 1.0f;
-        strand.Height = 1.0f;
-        strand.RadialSegments = RopeSides;
-        strand.Rings = BraidRings;
-        strand.CapTop = false;
-        strand.CapBottom = false;
-        var fibres = new ShaderMaterial();
-        fibres.Shader = Hemp;
-        strand.Material = fibres;
-        Multimesh = new MultiMesh();
-        Multimesh.TransformFormat = MultiMesh.TransformFormatEnum.Transform3D;
-        Multimesh.UseCustomData = true;
-        Multimesh.Mesh = strand;
-        Multimesh.InstanceCount = SegmentsPerBayBudget * bays + FrayBudget;
-        Multimesh.VisibleInstanceCount = 0;
-    }
-
-    private void MakeHitches(int bays, ArrayMesh hitchMesh, Material fittings)
-    {
-        _hitches.Name = "CloveHitches";
-        _hitches.MaterialOverride = fittings;
-        _hitches.Multimesh = new MultiMesh();
-        _hitches.Multimesh.TransformFormat = MultiMesh.TransformFormatEnum.Transform3D;
-        _hitches.Multimesh.Mesh = hitchMesh;
-        _hitches.Multimesh.InstanceCount = bays * 2;
-        AddChild(_hitches);
-    }
-
-    public void Refit(Vector3[] centers, Vector3[] banks, float width, float delta, HorizontalWind wind, float windSeconds, float windDelta)
-    {
-        _used = 0;
-        var last = centers.Length - 1;
-        var breach = Mathf.Clamp(Mathf.RoundToInt(last * FrayedSpot), 1, last - 2);
-        for (int i = 0; i < last; i++)
-        {
-            _bayIndex = i;
-            _contactIndex = 0;
-            _toBay = _deck[i].Transform.AffineInverse();
-            for (int sign = -1; sign <= 1; sign += 2)
             {
-                RiggingBay bounds = Ends(centers, banks, i, sign, width);
-                var drift = wind.GustDisplacement(ToGlobal((bounds.HandA + bounds.HandB) * 0.5f), windSeconds, GaleTravel);
-                var flex = _spans[i, sign > 0 ? 1 : 0];
-                flex.SetAnchors(bounds.HandA, bounds.HandB);
-                flex.Advance(delta, windDelta, drift);
-                bool torn = i == breach && sign > 0;
-                if (torn)
+                if (_condition.TryGetBreak(new(bay, (HandrailSide)side), out _)) continue;
+                var flex = new FlexibleSpan(this, HandropeTravel, HandropeFrequencyHz, HandropeDamping);
+                _hands[bay, side] = new HandSpan
                 {
-                    _otherTornEnd.SetAnchors(bounds.HandA, bounds.HandB);
-                    _otherTornEnd.Advance(delta, windDelta, drift);
-                }
-                Span(bounds, i, torn, flex);
-                Hanger(bounds, i, sign, torn, flex);
+                    Flex = flex, Rail = MakeGuard(_deck[bay], flex, HandRope),
+                    Lower = bay % 3 != 1 ? MakeGuard(_deck[bay], flex, 0.014f) : null,
+                    Diagonal = bay % 2 == side ? MakeGuard(_deck[bay], flex, 0.012f) : null
+                };
             }
         }
-        Multimesh.VisibleInstanceCount = _used;
     }
 
-    private static RiggingBay Ends(Vector3[] centers, Vector3[] banks, int i, int side, float width)
+    private static Guard MakeGuard(Node3D deck, FlexibleSpan flex, float radius)
     {
-        float carrierOffset = side * width * BridgeJoinery.DeckRopeOffset;
-        float railOffset = side * (width * 0.5f + HandrailOutset);
-        return new RiggingBay(
-            centers[i] + banks[i] * carrierOffset - Vector3.Up * CarrierDepth,
-            centers[i] + banks[i] * railOffset + Vector3.Up * HandHeight,
-            centers[i + 1] + banks[i + 1] * carrierOffset - Vector3.Up * CarrierDepth,
-            centers[i + 1] + banks[i + 1] * railOffset + Vector3.Up * HandHeight);
+        var a = new SpanContact { Span = flex, Shape = new CapsuleShape3D { Radius = radius } };
+        var b = new SpanContact { Span = flex, Shape = new CapsuleShape3D { Radius = radius } };
+        deck.AddChild(a);
+        deck.AddChild(b);
+        return new Guard(a, b);
     }
 
-    private void Span(RiggingBay pins, int index, bool torn, FlexibleSpan flex)
+    internal void Refit(Vector3[] centers, Vector3[] banks, float[] rolls, float delta, float windDelta,
+        HorizontalWind wind, BridgeAerodynamics air)
     {
-        Cord(pins.FootA, pins.FootB, FootRope);
-        if (torn)
+        WriteDeck(centers, rolls);
+        for (int bay = 0; bay < _deck.Length; bay++)
         {
-            FrayedEnd(pins.HandA, pins.HandB, 0.26f, flex);
-            FrayedEnd(pins.HandB, pins.HandA, 0.17f, _otherTornEnd);
-            return;
+            var toBay = _deck[bay].Transform.AffineInverse();
+            for (int side = 0; side < 2; side++)
+            {
+                var pins = Ends(centers, banks, bay, side * 2 - 1);
+                if (_condition.TryGetBreak(new(bay, (HandrailSide)side), out int index)) RefitTails(index, pins, wind, air, delta);
+                else RefitHand(_hands[bay, side], pins, bay, side, toBay, wind, delta, windDelta, air.Time);
+            }
         }
-        FlexibleCord(pins.HandA, pins.HandB, HandRope, MidspanHandropeSag, flex);
-        if (index % 3 != 1)
-            FlexibleCord(pins.FootA.Lerp(pins.HandA, 0.46f), pins.FootB.Lerp(pins.HandB, 0.46f), 0.014f, 0, flex);
+        _visuals.Wind(air.Airflow, air.Phase);
+        _state.Upload();
     }
 
-    private void FlexibleCord(Vector3 a, Vector3 b, float radius, float sag, FlexibleSpan flex)
+    private void WriteDeck(Vector3[] centers, float[] rolls)
     {
-        var middle = (a + b) * 0.5f - Vector3.Up * sag + flex.Deflection(0.5f);
-        Cord(a, middle, radius, flex);
-        Cord(middle, b, radius, flex);
-    }
-
-    private void Hanger(RiggingBay pins, int index, int side, bool torn, FlexibleSpan flex)
-    {
-        Cord(pins.FootA, pins.HandA, HangerRope);
-        var z = pins.HandA.DirectionTo(pins.HandB);
-        var x = Vector3.Up.Cross(z).Normalized();
-        var turn = new Transform3D(new Basis(x, z.Cross(x), z), pins.HandA);
-        _hitches.Multimesh.SetInstanceTransform(index * 2 + (side > 0 ? 1 : 0), turn);
-        if (!torn && index % 2 == (side > 0 ? 1 : 0))
-            FlexibleCord(pins.FootA.Lerp(pins.HandA, 0.045f), pins.FootB.Lerp(pins.HandB, 0.81f), 0.012f, 0, flex);
-    }
-
-    private void FrayedEnd(Vector3 knot, Vector3 other, float fraction, FlexibleSpan flex)
-    {
-        var reach = (other - knot) * fraction;
-        var elbow = knot + reach * 0.52f - Vector3.Up * 0.063f + flex.Deflection(fraction * 0.52f);
-        var torn = knot + reach - Vector3.Up * 0.31f + flex.Deflection(fraction);
-        Cord(knot, elbow, HandRope, flex);
-        Cord(elbow, torn, 0.028f, flex);
-        var crosswise = reach.Normalized().Cross(Vector3.Up);
-        for (int i = 0; i < 5; i++)
+        for (int i = 0; i < centers.Length; i++)
         {
-            var tip = torn + crosswise * (i - 2) * 0.021f + reach * (0.05f + i * 0.032f) - Vector3.Up * (0.08f + 0.02f * (i % 3));
-            Piece(torn, tip, 0.0055f);
+            var change = centers[i] - (_origin + _run * ((float)i / _deck.Length));
+            _state.Write(i, 0, new Vector3(change.Dot(_across), change.Y, rolls[i]));
         }
     }
 
-    private void Cord(Vector3 a, Vector3 b, float radius, FlexibleSpan flex = null)
+    private RiggingBay Ends(Vector3[] centers, Vector3[] banks, int i, int side)
     {
-        Piece(a, b, radius);
-        SpanContact.Fit(Contact(radius, flex), _toBay * a, _toBay * b);
+        float carrier = side * _width * BridgeJoinery.DeckRopeOffset;
+        float rail = side * (_width * 0.5f + HandrailOutset);
+        var upA = _along.Cross(banks[i]);
+        var upB = _along.Cross(banks[i + 1]);
+        return new RiggingBay(centers[i] + banks[i] * carrier - upA * CarrierDepth,
+            centers[i] + banks[i] * rail + upA * HandHeight,
+            centers[i + 1] + banks[i + 1] * carrier - upB * CarrierDepth,
+            centers[i + 1] + banks[i + 1] * rail + upB * HandHeight);
     }
 
-    private CollisionShape3D Contact(float radius, FlexibleSpan flex)
+    private void RefitTails(int index, RiggingBay pins, HorizontalWind wind, BridgeAerodynamics air, float delta)
     {
-        var contacts = _contacts[_bayIndex];
-        if (_contactIndex == contacts.Count)
+        var along = pins.HandA.DirectionTo(pins.HandB);
+        var tails = _torn[index];
+        int row = FirstFreeEndRow + 2 * index;
+        tails.LongEnd.Advance(pins.HandA, along, TailWind(pins.HandA, wind, air, 0f), delta);
+        tails.ShortEnd.Advance(pins.HandB, -along, TailWind(pins.HandB, wind, air, Mathf.Pi * 0.5f), delta);
+        tails.LongEnd.Write(_state, row, _visuals.Origin);
+        tails.ShortEnd.Write(_state, row + 1, _visuals.Origin);
+    }
+
+    private Vector3 TailWind(Vector3 anchor, HorizontalWind wind, BridgeAerodynamics air, float phaseOffset)
+    {
+        const float steadyWind = 0.85f;
+        const float gustGain = 0.48f;
+        const float wakeGain = 0.12f;
+        float gust = wind.GustAt(ToGlobal(anchor), air.Time);
+        float wake = Mathf.Sin(air.Phase * 0.76f + phaseOffset);
+        return air.Airflow * (steadyWind + gustGain * gust) + _across * (wake * wakeGain * air.Airflow.Length());
+    }
+
+    private void RefitHand(HandSpan hand, RiggingBay pins, int bay, int side, Transform3D toBay,
+        HorizontalWind wind, float delta, float windDelta, float windTime)
+    {
+        hand.Flex.SetAnchors(pins.HandA, pins.HandB);
+        var midpoint = (pins.HandA + pins.HandB) * 0.5f;
+        var drift = wind.GustDisplacement(ToGlobal(midpoint), windTime, GaleTravel);
+        hand.Flex.Advance(delta, windDelta, drift);
+        var bow = hand.Flex.Deflection(0.5f) + InertialDrift(hand, midpoint, delta);
+        float chord = pins.HandA.DistanceTo(pins.HandB);
+        float sag = Mathf.Min(MaxHandSag, Mathf.Sqrt(0.375f * chord * Mathf.Max(0f, _handLengths[bay] - chord)));
+        _state.Write(bay, side + 1, bow, sag);
+        Fit(hand.Rail, pins.HandA, pins.HandB, bow - Vector3.Up * sag, toBay);
+        if (hand.Lower is { } lower)
+            Fit(lower, pins.FootA.Lerp(pins.HandA, 0.46f), pins.FootB.Lerp(pins.HandB, 0.46f), bow, toBay);
+        if (hand.Diagonal is { } diagonal)
+            Fit(diagonal, pins.FootA.Lerp(pins.HandA, 0.045f), pins.FootB.Lerp(pins.HandB, 0.81f), bow, toBay);
+    }
+
+    private static Vector3 InertialDrift(HandSpan hand, Vector3 midpoint, float delta)
+    {
+        if (delta <= 0f)
         {
-            CollisionShape3D contact = flex == null ? new CollisionShape3D() : new SpanContact { Span = flex };
-            contact.Name = $"CordContact{_contactIndex:D2}";
-            contact.Shape = new CapsuleShape3D { Radius = radius };
-            _deck[_bayIndex].AddChild(contact);
-            contacts.Add(contact);
+            hand.Midpoint = midpoint;
+            return Vector3.Zero;
         }
-        return contacts[_contactIndex++];
+        const float velocityResponse = 15f;
+        const float swayResponse = 12f;
+        const float transfer = 0.005f;
+        const float limit = 0.046f;
+        var speed = (midpoint - hand.Midpoint) / delta;
+        var previous = hand.Velocity;
+        hand.Velocity = previous.Lerp(speed, 1f - Mathf.Exp(-velocityResponse * delta));
+        hand.Midpoint = midpoint;
+        var target = (transfer * (previous - hand.Velocity) / delta).LimitLength(limit);
+        hand.Inertia = hand.Inertia.Lerp(target, 1f - Mathf.Exp(-swayResponse * delta));
+        return hand.Inertia;
     }
 
-    private void Piece(Vector3 a, Vector3 b, float radius)
+    private static void Fit(Guard guard, Vector3 a, Vector3 b, Vector3 bow, Transform3D toBay)
     {
-        var span = b - a;
-        var axis = span.Normalized();
-        var anchor = Mathf.Abs(axis.Y) < 0.91f ? Vector3.Up : Vector3.Right;
-        var x = axis.Cross(anchor).Normalized();
-        var z = x.Cross(axis);
-        var basis = new Basis(x * radius, span, z * radius);
-        Multimesh.SetInstanceTransform(_used, new Transform3D(basis, (a + b) * 0.5f));
-        Multimesh.SetInstanceCustomData(_used, new Color(span.Length() * 0.25f, 0, 0));
-        _used += 1;
+        var middle = toBay * ((a + b) * 0.5f + bow);
+        SpanContact.Fit(guard.A, toBay * a, middle);
+        SpanContact.Fit(guard.B, middle, toBay * b);
     }
 }

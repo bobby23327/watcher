@@ -7,42 +7,34 @@ internal interface IEnvironmentPlayback
     float EnvironmentRate { set; }
 }
 
-internal sealed class EnvironmentPlayback
+internal sealed class EnvironmentPlayback : IDisposable
 {
     private static readonly StringName SecondsUniform = "environment_seconds";
-    private readonly Node _root;
+    private readonly ScopedSceneNodes _nodes;
     private readonly HashSet<IEnvironmentPlayback> _actors = new();
     private readonly HashSet<GeometryInstance3D> _animated = new();
-    private readonly HashSet<Node> _added = new();
     private readonly Dictionary<Shader, bool> _shaders = new();
     private float _rate;
-    private double _seconds;
 
-    internal EnvironmentPlayback(Node root, float rate)
+    internal double Seconds { get; private set; }
+
+    internal EnvironmentPlayback(Node root, float rate, double seconds)
     {
-        _root = root;
         _rate = rate;
-        Register(root);
-        foreach (var child in root.FindChildren("*", "", true, false)) Register(child);
-        root.GetTree().NodeAdded += OnAdded;
-        root.GetTree().NodeRemoved += OnRemoved;
+        Seconds = seconds;
+        _nodes = new ScopedSceneNodes(root, node => node is IEnvironmentPlayback or GeometryInstance3D, Register, OnRemoved);
     }
 
-    internal void Detach(SceneTree tree)
+    public void Dispose()
     {
-        tree.NodeAdded -= OnAdded;
-        tree.NodeRemoved -= OnRemoved;
-    }
-
-    private void OnAdded(Node node)
-    {
-        if ((node is IEnvironmentPlayback || node is GeometryInstance3D) && _root.IsAncestorOf(node))
-            _added.Add(node);
+        _nodes.Dispose();
+        _actors.Clear();
+        _animated.Clear();
+        _shaders.Clear();
     }
 
     private void OnRemoved(Node node)
     {
-        _added.Remove(node);
         if (node is IEnvironmentPlayback actor) _actors.Remove(actor);
         if (node is GeometryInstance3D geometry) _animated.Remove(geometry);
     }
@@ -55,13 +47,11 @@ internal sealed class EnvironmentPlayback
 
     internal void Advance(double elapsed)
     {
-        // Procedural meshes may only acquire their materials after they enter the scene.
-        foreach (var node in _added) Register(node);
-        _added.Clear();
+        _nodes.Flush();
         if (elapsed == 0) return;
-        _seconds += elapsed;
+        Seconds += elapsed;
         foreach (var geometry in _animated)
-            geometry.SetInstanceShaderParameter(SecondsUniform, (float)_seconds);
+            geometry.SetInstanceShaderParameter(SecondsUniform, (float)Seconds);
     }
 
     private void Register(Node node)
@@ -74,7 +64,7 @@ internal sealed class EnvironmentPlayback
         if (node is GeometryInstance3D geometry && UsesClock(geometry))
         {
             _animated.Add(geometry);
-            geometry.SetInstanceShaderParameter(SecondsUniform, (float)_seconds);
+            geometry.SetInstanceShaderParameter(SecondsUniform, (float)Seconds);
         }
     }
 

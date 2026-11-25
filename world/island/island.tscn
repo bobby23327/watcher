@@ -1,5 +1,7 @@
 [gd_scene format=3]
 
+[ext_resource type="Resource" path="res://world/interaction/shore_stone.tres" id="shore_stone_surface"]
+[ext_resource type="Script" path="res://world/island/tracks/TurfFootprints.cs" id="peat_prints"]
 [ext_resource type="Script" path="res://world/island/Island.cs" id="root"]
 [ext_resource type="ArrayMesh" path="res://world/island/meshes/basalt_columns.res" id="rock"]
 [ext_resource type="Material" path="res://world/island/materials/basalt.tres" id="stone"]
@@ -30,6 +32,11 @@ mesh = ExtResource("rock")
 material_override = ExtResource("stone")
 
 [node name="CliffCollision" type="StaticBody3D" parent="." groups=["island_walkable"]]
+metadata/ground_surface = ExtResource("shore_stone_surface")
+
+[node name="Footprints" type="Node" parent="CliffCollision" node_paths=PackedStringArray("SurfaceMesh")]
+script = ExtResource("peat_prints")
+SurfaceMesh = NodePath("../../Woodland/MeadowTurf")
 
 [node name="CliffFacesAndCaps" type="CollisionShape3D" parent="CliffCollision"]
 shape = ExtResource("shape")
@@ -43,6 +50,7 @@ mesh = ExtResource("apron")
 material_override = ExtResource("pavers")
 
 [node name="PavedSurface" type="StaticBody3D" parent="LighthouseApron" groups=["island_walkable"]]
+metadata/ground_surface = ExtResource("shore_stone_surface")
 
 [node name="Flagging" type="CollisionShape3D" parent="LighthouseApron/PavedSurface"]
 shape = ExtResource("apron_collider")

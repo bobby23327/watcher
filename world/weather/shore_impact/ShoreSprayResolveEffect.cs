@@ -33,7 +33,7 @@ public partial class ShoreSprayResolveEffect : CompositorEffect
     internal void Capture(RenderData data)
     {
         if (_released) return;
-        var buffers = (RenderSceneBuffersRD)data.GetRenderSceneBuffers();
+        using var buffers = (RenderSceneBuffersRD)data.GetRenderSceneBuffers();
         Vector2I size = buffers.GetInternalSize();
         if (size.X < 1 || size.Y < 1 || buffers.GetViewCount() != 1) return;
         EnsureDevice();
@@ -47,7 +47,7 @@ public partial class ShoreSprayResolveEffect : CompositorEffect
 
     public override void _RenderCallback(int stage, RenderData data)
     {
-        var buffers = (RenderSceneBuffersRD)data.GetRenderSceneBuffers();
+        using var buffers = (RenderSceneBuffersRD)data.GetRenderSceneBuffers();
         if (_sourceFrame != Engine.GetFramesDrawn() || buffers.GetRenderTarget() != Target || buffers.GetViewCount() != 1) return;
         var camera = data.GetRenderSceneData();
         if (!_sourceCamera.IsEqualApprox(camera.GetCamTransform())) return;

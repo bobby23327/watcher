@@ -90,7 +90,7 @@ internal sealed class WaveShelterUpdates
 
     private void RequestPropagation() => _field.SetForcing(_boundary.Edges, _heading, _boundary.Rise);
 
-    public void Shutdown()
+    public void Detach()
     {
         try
         {
@@ -99,7 +99,10 @@ internal sealed class WaveShelterUpdates
         finally
         {
             _geometry?.Shutdown();
-            _field.Shutdown();
+            _geometry = null;
+            _slice = null;
+            _hasImpactCoast = false;
+            _field.FinishPrediction();
         }
     }
 }

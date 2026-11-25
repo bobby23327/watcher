@@ -1,4 +1,6 @@
 using Godot;
+using System;
+using System.Collections.Generic;
 
 [GlobalClass]
 public partial class FieldDisplay : CanvasLayer
@@ -26,10 +28,16 @@ public partial class FieldDisplay : CanvasLayer
 
     public event System.Action<WeatherProcess> ProcessRequested;
     public event System.Action AutomaticWeatherRequested;
+    internal event Action<float, float> WindRequested;
+    internal event Action<float> RainRequested;
+    internal event Action<float> OffshoreRiseRequested;
     private Weather _weather;
     private Label _measured;
+    private MenuButton _programMenu;
+    private WindDirectionDial _dial;
+    private SpinBox _direction, _speed, _rain, _rise;
     private double _readingSeconds;
-    public static readonly Godot.Collections.Array<string> WeatherLabels = new() { "海风", "狂风暴雨", "异常静海", "超级单体", "乳状云", "小雷雨云团" };
+    private readonly Dictionary<WeatherPreset, Button> _previewButtons = new();
     public static readonly Godot.Collections.Array<string> CameraLabels = new() { "观测", "飞行", "步行" };
     public OilPaintPanel Paint { get; private set; }
     public GridContainer WeatherButtons { get; private set; }
@@ -59,7 +67,7 @@ public partial class FieldDisplay : CanvasLayer
         GetNode<Button>("%Walk").Pressed += () => EmitSignal(SignalName.ModeRequested, (int)SurveyCamera.Mode.Walk);
         BindClockRateControls();
         GetNode<Button>("%BeaconPower").Pressed += () => EmitSignal(SignalName.PowerRequested);
-        AddWeatherButtons();
+        BindWeatherWidgets();
     }
 
     private void BindClockRateControls()
@@ -101,24 +109,32 @@ public partial class FieldDisplay : CanvasLayer
         _airToggle.ButtonPressed = false;
     }
 
-    private void AddWeatherButtons()
+    private void PopulatePreviews(Weather weather)
     {
-        var choices = new ButtonGroup();
-        for (int i = 0; i < WeatherLabels.Count; i++)
+        foreach (var item in _previewButtons.Values)
         {
-            var button = new Button();
-            button.Text = WeatherLabels[i];
-            button.ToggleMode = true;
-            button.FocusMode = Control.FocusModeEnum.None;
-            button.ButtonGroup = choices;
-            int weatherIndex = i;
-            button.Pressed += () => EmitSignal(SignalName.WeatherRequested, weatherIndex);
+            WeatherButtons.RemoveChild(item);
+            item.QueueFree();
+        }
+        _previewButtons.Clear();
+        var choices = new ButtonGroup();
+        foreach (var preview in weather.Previews)
+        {
+            var preset = preview.Preset;
+            var button = new Button
+            {
+                Text = preview.DisplayName, ToggleMode = true,
+                FocusMode = Control.FocusModeEnum.None, ButtonGroup = choices
+            };
+            button.Pressed += () => EmitSignal(SignalName.WeatherRequested, (int)preset);
+            _previewButtons.Add(preset, button);
             WeatherButtons.AddChild(button);
         }
     }
 
     public void Populate(Godot.Collections.Array<ObservationPoint> points)
     {
+        IndexMenu.GetPopup().Clear();
         for (int i = 0; i < points.Count; i++)
         {
             IndexMenu.GetPopup().AddRadioCheckItem(points[i].Title, i);
@@ -137,37 +153,58 @@ public partial class FieldDisplay : CanvasLayer
 
     public void ShowWeather(WeatherPreset preset)
     {
-        foreach (Button button in WeatherButtons.GetChildren())
-        {
-            button.SetPressedNoSignal(_weather?.CurrentProcess == null && button.GetIndex() == (int)preset);
-        }
+        foreach (var (key, button) in _previewButtons)
+            button.SetPressedNoSignal(_weather?.CurrentProcess == null && key == preset);
     }
 
-    public void BindPrograms(Weather weather)
+    internal void BindWeather(Weather weather)
     {
+        ArgumentNullException.ThrowIfNull(weather);
+        if (_weather != null) throw new InvalidOperationException("The display already observes a weather source.");
         _weather = weather;
-        _measured = GetNode<Label>("%MeasuredWeather");
-        var menu = GetNode<MenuButton>("%WeatherPrograms");
-        var popup = menu.GetPopup();
+        PopulatePreviews(weather);
+        PopulatePrograms();
+        _rise.SetValueNoSignal(weather.OffshoreRiseMeters);
+        ShowConditions(weather.TargetConditions);
+        ShowProgram();
+        weather.ProgramChanged += ShowProgram;
+        weather.TargetConditionsChanged += ShowConditions;
+        weather.TreeExiting += UnbindWeather;
+    }
+
+    private void PopulatePrograms()
+    {
+        var popup = _programMenu.GetPopup();
+        popup.Clear();
         popup.AddItem("恢复自动天气", 0);
         popup.AddSeparator();
-        for (int i = 0; i < weather.Processes.Count; i++)
-            popup.AddItem(weather.Processes[i].DisplayName, i + 1);
-        popup.IdPressed += id =>
-        {
-            if (id == 0) AutomaticWeatherRequested?.Invoke();
-            else ProcessRequested?.Invoke(weather.Processes[(int)id - 1]);
-        };
-        void ShowProgram()
-        {
-            string mode = weather.ControlMode == WeatherControlMode.Automatic ? "自动" : "编排";
-            menu.Text = weather.CurrentProcess == null ? $"调试 · {WeatherLabels[(int)weather.Preset]}"
-                : $"{mode} · {weather.CurrentProcess.DisplayName} / {weather.CurrentStage.DisplayName}";
-        }
-        weather.ProgramChanged += ShowProgram;
-        TreeExiting += () => weather.ProgramChanged -= ShowProgram;
-        ShowProgram();
+        for (int i = 0; i < _weather.Processes.Count; i++)
+            popup.AddItem(_weather.Processes[i].DisplayName, i + 1);
     }
+
+    private void SelectProgram(long id)
+    {
+        if (id == 0) AutomaticWeatherRequested?.Invoke();
+        else ProcessRequested?.Invoke(_weather.Processes[(int)id - 1]);
+    }
+
+    private void ShowProgram()
+    {
+        string mode = _weather.ControlMode == WeatherControlMode.Automatic ? "自动" : "编排";
+        _programMenu.Text = _weather.CurrentProcess == null ? $"调试 · {_previewButtons[_weather.Preset].Text}"
+            : $"{mode} · {_weather.CurrentProcess.DisplayName} / {_weather.CurrentStage.DisplayName}";
+    }
+
+    internal void UnbindWeather()
+    {
+        if (_weather == null) return;
+        _weather.ProgramChanged -= ShowProgram;
+        _weather.TargetConditionsChanged -= ShowConditions;
+        if (IsInstanceValid(_weather)) _weather.TreeExiting -= UnbindWeather;
+        _weather = null;
+    }
+
+    public override void _ExitTree() => UnbindWeather();
 
     public override void _Process(double delta)
     {
@@ -181,41 +218,35 @@ public partial class FieldDisplay : CanvasLayer
         _measured.Text = $"观测点  {air.WindFromDegrees:0}°  {air.WindSpeed:0.0} m/s  ·  {air.RainRate:0.0} mm/h";
     }
 
-    public void BindConditions(Weather weather)
+    private void BindWeatherWidgets()
     {
-        BindOffshoreRise(weather);
-        var dial = GetNode<WindDirectionDial>("%WindDial");
-        var direction = GetNode<SpinBox>("%WindFrom");
-        var speed = GetNode<SpinBox>("%WindSpeed");
-        var rain = GetNode<SpinBox>("%RainRate");
-        speed.Share(GetNode<HSlider>("%WindSlider"));
-        rain.Share(GetNode<HSlider>("%RainSlider"));
-        void SetBearing(double degrees) => weather.SetConditions(new AirConditions(
-            (float)degrees, weather.TargetConditions.WindSpeed, weather.TargetConditions.RainRate));
-        void Show(AirConditions air)
-        {
-            dial.SetBearing(air.WindFromDegrees);
-            direction.SetValueNoSignal(air.WindFromDegrees);
-            speed.SetValueNoSignal(air.WindSpeed);
-            rain.SetValueNoSignal(air.RainRate);
-        }
-        Show(weather.TargetConditions);
-        weather.TargetConditionsChanged += Show;
-        dial.BearingSelected += degrees => SetBearing(degrees);
-        direction.ValueChanged += SetBearing;
-        speed.ValueChanged += metersPerSecond => weather.SetConditions(new AirConditions(
-            weather.TargetConditions.WindFromDegrees, (float)metersPerSecond, weather.TargetConditions.RainRate));
-        rain.ValueChanged += millimetersPerHour => weather.SetConditions(new AirConditions(
-            weather.TargetConditions.WindFromDegrees, weather.TargetConditions.WindSpeed, (float)millimetersPerHour));
+        _measured = GetNode<Label>("%MeasuredWeather");
+        _programMenu = GetNode<MenuButton>("%WeatherPrograms");
+        _programMenu.GetPopup().IdPressed += SelectProgram;
+        _dial = GetNode<WindDirectionDial>("%WindDial");
+        _direction = GetNode<SpinBox>("%WindFrom");
+        _speed = GetNode<SpinBox>("%WindSpeed");
+        _rain = GetNode<SpinBox>("%RainRate");
+        _rise = GetNode<SpinBox>("%OffshoreRise");
+        _speed.Share(GetNode<HSlider>("%WindSlider"));
+        _rain.Share(GetNode<HSlider>("%RainSlider"));
+        _rise.MaxValue = Ocean.MaxOffshoreRiseM;
+        _rise.Share(GetNode<HSlider>("%OffshoreRiseSlider"));
+        _dial.BearingSelected += degrees => SetBearing(degrees);
+        _direction.ValueChanged += SetBearing;
+        _speed.ValueChanged += speed => WindRequested?.Invoke(_weather.TargetConditions.WindFromDegrees, (float)speed);
+        _rain.ValueChanged += rain => RainRequested?.Invoke((float)rain);
+        _rise.ValueChanged += rise => OffshoreRiseRequested?.Invoke((float)rise);
     }
 
-    private void BindOffshoreRise(Weather weather)
+    private void SetBearing(double degrees) => WindRequested?.Invoke((float)degrees, _weather.TargetConditions.WindSpeed);
+
+    private void ShowConditions(AirConditions air)
     {
-        var number = GetNode<SpinBox>("%OffshoreRise");
-        number.MaxValue = Ocean.MaxOffshoreRiseM;
-        number.Share(GetNode<HSlider>("%OffshoreRiseSlider"));
-        number.SetValueNoSignal(weather.OffshoreRiseMeters);
-        number.ValueChanged += meters => weather.OffshoreRiseMeters = (float)meters;
+        _dial.SetBearing(air.WindFromDegrees);
+        _direction.SetValueNoSignal(air.WindFromDegrees);
+        _speed.SetValueNoSignal(air.WindSpeed);
+        _rain.SetValueNoSignal(air.RainRate);
     }
 
     public void ShowMode(SurveyCamera.Mode mode)

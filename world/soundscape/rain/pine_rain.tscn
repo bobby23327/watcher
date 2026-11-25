@@ -1,0 +1,25 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://world/soundscape/rain/RainAudioEmitter.cs" id="rain_emitter"]
+[ext_resource type="AudioStreamWAV" path="res://world/soundscape/rain/needles.wav" id="rain_needles"]
+[ext_resource type="AudioStreamWAV" path="res://world/soundscape/rain/drip.wav" id="rain_drip"]
+
+[node name="Rain" type="Node3D"]
+
+[node name="Needles" type="AudioStreamPlayer3D" parent="."]
+stream = ExtResource("rain_needles")
+unit_size = 2.0
+max_distance = 10.0
+script = ExtResource("rain_emitter")
+RainResponse = 0
+FullRainGainDb = -9.0
+position = Vector3(0, 2.5, 0)
+
+[node name="Drip" type="AudioStreamPlayer3D" parent="."]
+stream = ExtResource("rain_drip")
+unit_size = 2.0
+max_distance = 6.0
+script = ExtResource("rain_emitter")
+RainResponse = 5
+FullRainGainDb = -10.0
+position = Vector3(0, 1, 0)

@@ -21,26 +21,17 @@ public partial class CoastalSubmersion : Node3D
     [Export(PropertyHint.Range, "0.01,0.3,0.01,suffix:m")]
     public float WaterlineHysteresis { get; set; } = 0.06f;
     [Export]
-    public Godot.Collections.Array<NodePath> AtmosphericGeometry { get; set; } = new Godot.Collections.Array<NodePath>
-    {
-        new NodePath("../Weather/Rain"),
-        new NodePath("../Weather/Rain/NearDrops"),
-        new NodePath("../Weather/SuspendedRain"),
-        new NodePath("../Weather/Sea/Surf"),
-        new NodePath("../Weather/Sea/Spindrift")
-    };
+    public GeometryInstance3D[] AtmosphericGeometry { get; set; } = [];
     public bool IsSubmerged { get; private set; }
-    public float DepthBelowSurface
-    {
-        get => _depth;
-    }
+    public float DepthBelowSurface => _depth;
     private float _depth = 0.0f;
     private Godot.Environment _airSource;
     private Godot.Environment _waterEnvironment;
-    private readonly Godot.Collections.Array<GeometryInstance3D> _precipitation = new();
-    private readonly List<uint> _originalLayers = new();
+    private readonly Dictionary<GeometryInstance3D, uint> _originalLayers = new();
     private Vector2 _weatherMix = Vector2.Zero;
     private Camera3D _observer;
+    private Viewport _listenerViewport;
+    private static readonly StringName ListenerOwner = "_watcher_submersion_listener";
     private float _underwaterSeconds;
     private float _maximumDepth;
     private float _previousImmersion;
@@ -58,19 +49,17 @@ public partial class CoastalSubmersion : Node3D
         _split = GetNode<WaterlineView>("WaterlineView");
         _sea = Surface.GetNode<Ocean>("Sea");
         _split.Bind(_sea, GetParent());
-        foreach (var path in AtmosphericGeometry)
-        {
-            var geometry = (GeometryInstance3D)GetNode(path);
-            if (geometry == null)
-                throw new InvalidOperationException(string.Format("Expected atmospheric geometry at {0}.", path));
-            _precipitation.Add(geometry);
-        }
+        ArgumentNullException.ThrowIfNull(AtmosphericGeometry);
+        foreach (var geometry in AtmosphericGeometry)
+            if (!GodotObject.IsInstanceValid(geometry))
+                throw new InvalidOperationException("AtmosphericGeometry must reference live geometry.");
     }
 
     public override void _Process(double deltaSeconds)
     {
         float delta = (float)deltaSeconds;
-        var observer = GetViewport().GetCamera3D();
+        if (!OwnsListener()) return;
+        var observer = _listenerViewport.GetCamera3D();
         bool continuous = GodotObject.IsInstanceValid(observer) && observer == _observer;
         if (!continuous)
             ResetObservation(observer);
@@ -89,6 +78,16 @@ public partial class CoastalSubmersion : Node3D
             _weatherMix = _weatherMix.Lerp(Surface.CurrentWeather.AtmosphereBlend(), 1.0f - Mathf.Exp(-elapsed / WeatherResponseSeconds));
         }
         UpdateLensContact(observer, immersion, delta);
+    }
+
+    private bool OwnsListener()
+    {
+        if (_listenerViewport != null) return true;
+        var viewport = GetViewport();
+        if (viewport.HasMeta(ListenerOwner)) return false;
+        viewport.SetMeta(ListenerOwner, this);
+        _listenerViewport = viewport;
+        return true;
     }
 
     private float RenderedDepth(Vector3 point) => _sea.SampleRenderedHeight(new Vector2(point.X, point.Z)) - point.Y;
@@ -195,7 +194,13 @@ public partial class CoastalSubmersion : Node3D
 
     public override void _ExitTree()
     {
-        ResetObservation(null);
+        if (_listenerViewport != null)
+        {
+            ResetObservation(null);
+            _listenerViewport.RemoveMeta(ListenerOwner);
+            _listenerViewport = null;
+        }
+        RequestReady();
     }
 
     private void EnterWater()
@@ -210,9 +215,10 @@ public partial class CoastalSubmersion : Node3D
     private void SeparateAirborneGeometry()
     {
         if (_originalLayers.Count > 0) return;
-        foreach (var geometry in _precipitation)
+        foreach (var geometry in AtmosphericGeometry)
         {
-            _originalLayers.Add(geometry.Layers);
+            if (!GodotObject.IsInstanceValid(geometry) || geometry.IsQueuedForDeletion()) continue;
+            if (!_originalLayers.TryAdd(geometry, geometry.Layers)) continue;
             geometry.Layers = (uint)AirborneMask;
         }
     }
@@ -225,14 +231,9 @@ public partial class CoastalSubmersion : Node3D
 
     private void RestoreAirborneGeometry()
     {
-        for (int index = 0; index < _originalLayers.Count; index++)
-        {
-            var geometry = _precipitation[index];
+        foreach (var (geometry, layers) in _originalLayers)
             if (GodotObject.IsInstanceValid(geometry) && geometry.Layers == AirborneMask)
-            {
-                geometry.Layers = (uint)_originalLayers[index];
-            }
-        }
+                geometry.Layers = layers;
         _originalLayers.Clear();
     }
 

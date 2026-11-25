@@ -14,6 +14,20 @@ public partial class WetLensRender : AsyncSceneTest
     protected override async Task RunTest()
     {
         SetUpCoast();
+        try
+        {
+            await CheckWetLens();
+        }
+        finally
+        {
+            await ReleaseCoast();
+        }
+        GD.Print("Wet lens waterline, plunge, drainage, re-entry and camera-cut regression passed.");
+        Quit();
+    }
+
+    private async Task CheckWetLens()
+    {
         await CheckEntryBackground();
         await CheckExitSky();
         await CheckSplitViews();
@@ -28,12 +42,20 @@ public partial class WetLensRender : AsyncSceneTest
         CheckCrossings();
         await CheckDrying(dry);
         CheckCameraCut();
+    }
+
+    private async Task ReleaseCoast()
+    {
+        _water.SurfaceCrossed -= CountCrossing;
         _survey.QueueFree();
         await ToSignal(_survey, Node.SignalName.TreeExited);
-        await ToSignal(this, SceneTree.SignalName.ProcessFrame);
-        GD.Print("Wet lens waterline, plunge, drainage, re-entry and camera-cut regression passed.");
-        Quit();
+        await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+        // Expose render-device references left on the finalizer queue while the renderer is still alive.
+        GC.Collect();
+        GC.WaitForPendingFinalizers();
     }
+
+    private void CountCrossing(bool submerged, float strength) => _crossings++;
 
     private void SetUpCoast()
     {
@@ -50,7 +72,7 @@ public partial class WetLensRender : AsyncSceneTest
         _eye.LookAtFromPosition(new Vector3(-15, 2.0f, 48), new Vector3(0, 16, 0));
         _water = _survey.Station.GetNode<CoastalSubmersion>("Submersion");
         _lens = _water.GetNode<WetLens>("WetLens");
-        _water.SurfaceCrossed += (_, _) => _crossings++;
+        _water.SurfaceCrossed += CountCrossing;
         PlaceAtDepth(-1.2f);
         _water._Process(0.016);
     }
@@ -459,7 +481,7 @@ public partial class WetLensRender : AsyncSceneTest
         _lens._Process(1.0);
         if (!_water.IsSubmerged || _lens.Visible)
             throw new InvalidOperationException("Re-immersion must wash away the previous retained drops.");
-        _survey.Rig.Frame(_survey.GetNode<ObservationPoint>("Viewpoints/Headland"));
+        _survey.Rig.Frame(_survey.Tour.Viewpoints.GetNode<ObservationPoint>("Headland"));
         _water._Process(0.016);
         if (_water.IsSubmerged || _lens.Visible || _crossings != before + 3)
             throw new InvalidOperationException("A cut from the reef to land must restore dry optics silently.");

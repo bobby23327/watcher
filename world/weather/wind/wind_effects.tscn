@@ -16,15 +16,32 @@ shader = ExtResource("brush")
 shader_parameter/grain = ExtResource("grain")
 
 [sub_resource type="RibbonTrailMesh" id="KnifeStroke"]
-size = 0.15
-sections = 18
-section_length = 0.035
+shape = 0
+sections = 72
+section_segments = 3
+
+[sub_resource type="ShaderMaterial" id="HazeMotion"]
+resource_local_to_scene = true
+shader = ExtResource("motion")
+shader_parameter/particle_kind = 1
+shader_parameter/curl_strength = 0.65
+
+[sub_resource type="ShaderMaterial" id="HazeBrush"]
+resource_local_to_scene = true
+shader = ExtResource("brush")
+shader_parameter/grain = ExtResource("grain")
+shader_parameter/ribbon_width_m = 0.16
+shader_parameter/pigment = Color(0.77, 0.83, 0.85, 0.18)
+
+[sub_resource type="RibbonTrailMesh" id="HazeStroke"]
+shape = 0
+sections = 56
 section_segments = 2
 
 [sub_resource type="ShaderMaterial" id="LitterMotion"]
 resource_local_to_scene = true
 shader = ExtResource("motion")
-shader_parameter/debris = true
+shader_parameter/particle_kind = 2
 
 [sub_resource type="ShaderMaterial" id="LitterDraw"]
 shader = ExtResource("litter")
@@ -39,16 +56,31 @@ script = ExtResource("wind")
 material_override = SubResource("Bristles")
 cast_shadow = 0
 emitting = false
-amount = 48
-lifetime = 3.4
+amount = 24
+lifetime = 6.8
 fixed_fps = 60
+interpolate = true
 local_coords = false
 transform_align = 2
 trail_enabled = true
-trail_lifetime = 0.68
-visibility_aabb = AABB(-33, -33, -33, 66, 66, 66)
+trail_lifetime = 4.25
 process_material = SubResource("RibbonMotion")
 draw_pass_1 = SubResource("KnifeStroke")
+
+[node name="WindHaze" type="GPUParticles3D" parent="."]
+material_override = SubResource("HazeBrush")
+cast_shadow = 0
+emitting = false
+amount = 20
+lifetime = 7.4
+fixed_fps = 60
+interpolate = true
+local_coords = false
+transform_align = 2
+trail_enabled = true
+trail_lifetime = 4.5
+process_material = SubResource("HazeMotion")
+draw_pass_1 = SubResource("HazeStroke")
 
 [node name="GrassAndFeathers" type="GPUParticles3D" parent="."]
 cast_shadow = 0

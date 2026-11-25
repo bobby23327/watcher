@@ -1,5 +1,7 @@
 using Godot;
 using System;
+using System.Collections.Generic;
+using System.Linq;
 
 // Each cell points to its newest sole. A sole is narrower than a cell and can
 // therefore use cell parity to store its four possible predecessors in one texel.
@@ -18,6 +20,11 @@ internal sealed class FootprintField : IDisposable
         internal bool Tidal;
     }
 
+    private sealed record MaterialState(Variant Cells, Variant Poses, Variant CellMeters, Variant Wash)
+    {
+        public int Users = 1;
+    }
+    private readonly Dictionary<ShaderMaterial, MaterialState> _materials = new();
     private readonly Print[] _prints = new Print[Capacity];
     private readonly Image _cells = Image.CreateEmpty(GridSide, GridSide, false, Image.Format.R8);
     private readonly Image _poses = Image.CreateEmpty(Capacity, 3, false, Image.Format.Rgbaf);
@@ -35,12 +42,34 @@ internal sealed class FootprintField : IDisposable
 
     internal void Bind(ShaderMaterial surface)
     {
+        if (_materials.TryGetValue(surface, out var bound))
+        {
+            bound.Users++;
+            return;
+        }
+        _materials.Add(surface, new(surface.GetShaderParameter("sole_cells"), surface.GetShaderParameter("sole_poses"),
+            surface.GetShaderParameter("sole_cell_m"), surface.GetShaderParameter("sole_wash_fraction")));
         surface.SetShaderParameter("sole_cells", _grid);
         surface.SetShaderParameter("sole_poses", _data);
         surface.SetShaderParameter("sole_cell_m", CellMeters);
     }
 
-    internal void Stamp(Vector3 center, Footsteps.Footfall foot, bool tidal)
+    internal void Unbind(ShaderMaterial surface)
+    {
+        if (--_materials[surface].Users == 0) Restore(surface);
+    }
+
+    private void Restore(ShaderMaterial surface)
+    {
+        _materials.Remove(surface, out var previous);
+        if (!GodotObject.IsInstanceValid(surface) || surface.GetShaderParameter("sole_cells").AsGodotObject() != _grid) return;
+        surface.SetShaderParameter("sole_cells", previous.Cells);
+        surface.SetShaderParameter("sole_poses", previous.Poses);
+        surface.SetShaderParameter("sole_cell_m", previous.CellMeters);
+        surface.SetShaderParameter("sole_wash_fraction", previous.Wash);
+    }
+
+    internal void Stamp(Vector3 center, Footfall foot, bool tidal)
     {
         var heading = new Vector2(foot.Forward.X, foot.Forward.Z).Normalized();
         if (!center.IsFinite() || !heading.IsNormalized() || !float.IsFinite(foot.Pace))
@@ -111,6 +140,7 @@ internal sealed class FootprintField : IDisposable
 
     public void Dispose()
     {
+        foreach (var surface in _materials.Keys.ToArray()) Restore(surface);
         _grid.Dispose();
         _data.Dispose();
         _cells.Dispose();

@@ -22,6 +22,7 @@ public partial class WaveParticles : Node
     }
     public CoastalBathymetry Bed => _solver.Bed ?? throw new InvalidOperationException("Set up coastal particles before reading bathymetry.");
     private readonly WaveParticlesSolver _solver = new();
+    internal ulong ShoreSamplingVersion { get; private set; }
     private WaveBarrierSegments _barriers = WaveBarrierSegments.Empty;
     private long _task = NoTask;
     private bool _discardPending = false;
@@ -38,11 +39,12 @@ public partial class WaveParticles : Node
     private float _offshoreRiseMeters;
     private Vector2 _times = new Vector2(0.0f, WaveParticlesSolver.StepSeconds);
 
-    public void Setup(Vector2 windDirection, float offshoreRiseMeters = 0)
+    internal void Setup(Vector2 windDirection, CoastalBathymetry bed, float offshoreRiseMeters)
     {
+        ShoreSamplingVersion++;
         JoinTask();
         SetOffshoreRise(offshoreRiseMeters);
-        _solver.Start(windDirection, offshoreRiseMeters);
+        _solver.Start(windDirection, bed, offshoreRiseMeters);
         _initialHeading = windDirection.Normalized();
         _airVelocity = null;
         _solver.Field.Upload();
@@ -74,10 +76,12 @@ public partial class WaveParticles : Node
         _offshoreRiseMeters = meters;
     }
 
-    public void UpdateField(float clock, Vector2 weather)
+    public void UpdateField(float clock, Vector2 weather, float tideLevel = 0f)
     {
+        if (!float.IsFinite(tideLevel)) throw new ArgumentOutOfRangeException(nameof(tideLevel));
         if (!(clock >= _lastClock && float.IsFinite(clock)))
             throw new InvalidOperationException("Wave particle time must advance monotonically.");
+        ShoreSamplingVersion++;
         var delta = clock - _lastClock;
         _lastClock = clock;
         if (weather.Y >= 1.0f)
@@ -98,9 +102,7 @@ public partial class WaveParticles : Node
         _elapsed = Mathf.Min(_elapsed + delta, _visibleStep + MaxStepsPerSnapshot * WaveParticlesSolver.StepSeconds);
         PresentReadySnapshot();
         if (_task == NoTask)
-        {
-            QueueNext(weather, Mathf.Max(delta, _elapsed - _visibleStep));
-        }
+            QueueNext(weather, Mathf.Max(delta, _elapsed - _visibleStep), tideLevel);
         _fraction = Mathf.Min(1.0f, _elapsed / _visibleStep);
         _times = new Vector2(clock - _elapsed, clock - _elapsed + _visibleStep);
     }
@@ -124,7 +126,7 @@ public partial class WaveParticles : Node
         }
     }
 
-    private void QueueNext(Vector2 weather, float seconds)
+    private void QueueNext(Vector2 weather, float seconds, float tideLevel)
     {
         // The worker owns the ray state and the third grid. Sampling and GPU uploads use only the two published grids.
         var population = _nextPopulation;
@@ -142,7 +144,7 @@ public partial class WaveParticles : Node
         _queuedStep = steps * WaveParticlesSolver.StepSeconds;
         float rise = _offshoreRiseMeters;
         var barriers = _barriers;
-        var advance = Callable.From(() => _solver.PrepareSteps(weather, population, heading, windGain, steps, rise, barriers));
+        var advance = Callable.From(() => _solver.PrepareSteps(weather, population, heading, windGain, steps, rise, barriers, tideLevel));
         _task = WorkerThreadPool.AddTask(advance, false, "Coastal wave particles");
         _nextPopulation = WaveParticlesSolver.Population.Continue;
     }
@@ -181,14 +183,18 @@ public partial class WaveParticles : Node
     public void BindTo(ShaderMaterial material)
     {
         if (material.GetShaderParameter("coastal_bed").AsGodotObject() != _solver.Bed.Texture)
-            material.SetShaderParameter("coastal_bed", _solver.Bed.Texture);
+        {
+            material.SetShaderParameter("coastal_bed", Bed.Texture);
+            material.SetShaderParameter("coastal_grid", Bed.GridMapping);
+            material.SetShaderParameter("shore_distance", Bed.ShoreDistance);
+        }
         material.SetShaderParameter("particle_wave_field", _solver.Field.Texture);
         material.SetShaderParameter("particle_wave_times", _times);
         material.SetShaderParameter("particle_wave_gain", _gain);
     }
 
-    public float HeightAt(Vector2 worldXz)
+    public float HeightAt(Vector2 coastXz)
     {
-        return _gain * _solver.Field.HeightAt(worldXz, _fraction);
+        return _gain * _solver.Field.HeightAt(coastXz, _fraction);
     }
 }

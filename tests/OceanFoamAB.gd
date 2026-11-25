@@ -2,12 +2,13 @@ extends SceneTree
 
 enum Run { TIMING, CAPTURE, MASK, REPLAY, SOURCES }
 enum Probe { FRESH = 1, SHORE, FILM, CORE }
+enum ReplaySea { BREEZE, STORM }
 
 const STATION := preload("res://world/watch_station.tscn")
 const SURFACE := preload("res://world/weather/ocean.gdshader")
 const BASELINE_PATH := "res://.godot/foam_ab/baseline.gdshader"
 const OUTPUT_PATH := "res://.godot/foam_ab"
-const STORM := 1
+const REPLAY_SEAS := {"breeze": ReplaySea.BREEZE, "storm": ReplaySea.STORM}
 const AFTERNOON_HOUR := 15.0
 const FIXED_FPS := 60
 const WARMUP_FRAMES := 480
@@ -31,6 +32,7 @@ var baseline: Shader
 var surface_parameters := {}
 var output: String
 var run_kind: Run
+var replay_sea := ReplaySea.STORM
 var variant: String
 var size: Vector2i
 var warmup_frames: int
@@ -71,6 +73,9 @@ func configure() -> bool:
 	variant = args.get("--variant", "b")
 	if not modes.has(mode) or variant not in ["a", "b"]: return fail("Invalid foam comparison mode or variant.")
 	run_kind = modes[mode]
+	var sea: String = args.get("--sea", "storm")
+	if not REPLAY_SEAS.has(sea): return fail("Choose --sea=breeze or --sea=storm.")
+	replay_sea = REPLAY_SEAS[sea]
 	var extent: String = args.get("--size", "1920x1080" if run_kind == Run.TIMING else "640x360")
 	size = Vector2i(extent.get_slice("x", 0).to_int(), extent.get_slice("x", 1).to_int())
 	warmup_frames = str(args.get("--warmup", WARMUP_FRAMES)).to_int()
@@ -100,7 +105,7 @@ func set_up_station() -> bool:
 	view.add_child(eye)
 	eye.make_current()
 	station = STATION.instantiate()
-	station.InitialWeather = STORM
+	station.InitialWeather = replay_sea
 	view.add_child(station)
 	if station.Clock.SetHour(AFTERNOON_HOUR) != OK:
 		return fail("Cannot set the observation hour.")
@@ -126,12 +131,14 @@ func select_surface(shader: Shader) -> bool:
 
 func validate_water() -> bool:
 	if view.get_camera_3d() != eye or view.get_texture().get_size() != Vector2(size):
-		return fail("The storm replay requires the configured observation camera and viewport.")
+		return fail("The replay requires the configured observation camera and viewport.")
 	var clock: float = water.get_shader_parameter("wave_clock")
 	var storm: float = water.get_shader_parameter("squall")
-	if clock <= 0.0 or storm <= 0.9: return fail("The sea is not in storm state at %.3f seconds (squall %.3f)." % [clock, storm])
+	var expected := 1.0 if replay_sea == ReplaySea.STORM else 0.0
+	if clock <= 0.0 or absf(storm - expected) >= 0.1:
+		return fail("Sea mismatch at %.3f seconds (squall %.3f, expected %.1f)." % [clock, storm, expected])
 	for name in ["breakup", "foam_history"]:
-		if water.get_shader_parameter(name) is not Texture2D: return fail("Missing storm surface texture " + name)
+		if water.get_shader_parameter(name) is not Texture2D: return fail("Missing sea surface texture " + name)
 	return true
 
 func pose(shot: Array, frame: int) -> void:

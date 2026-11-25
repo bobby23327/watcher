@@ -2,6 +2,10 @@
 #include "res://world/weather/wave_particles.gdshaderinc"
 #include "res://world/weather/fft_sampling.gdshaderinc"
 
+#include "res://world/weather/coast_frame.gdshaderinc"
+#include "res://world/weather/tide_pools.gdshaderinc"
+#include "res://world/weather/shore_impact/rock_waterline.gdshaderinc"
+
 uniform vec2 ocean_wind = vec2(0.8105, -0.5858);
 uniform float wave_clock = 0.0;
 uniform float wave_scale = 1.0;
@@ -11,19 +15,34 @@ uniform float shoreline_extent : hint_range(0.3, 2.0) = 1.0;
 uniform sampler2D crest_front_field : hint_default_black, repeat_disable, filter_linear;
 uniform vec4 crest_front_domain = vec4(0.0);
 uniform float offshore_rise_m = 0.0;
+uniform sampler2D u_PitWaveSupport : hint_default_black, repeat_disable, filter_linear;
+
+float tide_wave_at_source(vec2 source) {
+	if (u_CoastBounds.z <= 0.0) return 1.0;
+	vec2 size = vec2(textureSize(u_PitWaveSupport, 0));
+	vec2 survey = vec2(textureSize(u_BarrierMap, 0));
+	vec2 padding = (size - survey - 1.0) * 0.5;
+	vec2 point = (source - u_CoastBounds.xy) * (survey / u_CoastBounds.zw) + padding;
+	if (any(lessThan(point, vec2(0.0))) || any(greaterThanEqual(point, size - 1.0))) return 1.0;
+	// The sill is premultiplied so interpolation into dry banks never creates a fictitious sea-level sill.
+	vec2 support = textureLod(u_PitWaveSupport, (point + 0.5) / size, 0.0).rg;
+	if (support.g <= 0.0) return 1.0;
+	float clearance = u_WaveEnvelope - support.r / support.g;
+	return mix(1.0, smoothstep(0.0, PIT_WAVE_RECOVERY_M, clearance), support.g);
+}
 
 float offshore_height(vec2 world_xz) {
-	vec2 domain = vec2(textureSize(coastal_bed, 0)) * BED_CELL_M;
-	return offshore_rise_m * textureLod(coastal_bed, world_xz / domain + 0.5, 0.0).b;
+	return offshore_rise_m * coastal_bed_sample(world_xz).b;
 }
 
 vec3 offshore_surface(vec2 world_xz) {
 	float height = offshore_height(world_xz);
 	if (height == 0.0 || height == offshore_rise_m) return vec3(height, 0.0, 0.0);
-	vec2 step_x = vec2(BED_CELL_M, 0.0);
+	float cell_m = sounding_spacing_m();
+	vec2 step_x = vec2(cell_m, 0.0);
 	vec2 slope = vec2(offshore_height(world_xz + step_x) - offshore_height(world_xz - step_x),
 			offshore_height(world_xz + step_x.yx) - offshore_height(world_xz - step_x.yx));
-	return vec3(height, slope / (2.0 * BED_CELL_M));
+	return vec3(height, slope / (2.0 * cell_m));
 }
 
 const vec2 WHITECAP_HEIGHT_RANGE_M = vec2(0.36, 0.78);
@@ -34,9 +53,25 @@ const float BREAKING_COMPRESSION_RAMP = 0.084;
 const vec2 TRAILING_SLOPE_RANGE = vec2(0.11, 0.40);
 const vec2 SPILLING_FACE_SLOPE = vec2(0.35, 0.73);
 
-void sample_swell_orbits_at(vec2 source, float span, float clock,
+float tide_mean_height(vec2 source, vec2 surface_xz) {
+	float attenuation = tide_wave_at_source(source);
+	return mix(u_WaveEnvelope, u_TideLevel + offshore_height(surface_xz), attenuation);
+}
+
+vec3 tide_mean_surface(vec2 surface_xz, float attenuation) {
+	vec3 mean = offshore_surface(surface_xz);
+	return vec3(mix(u_WaveEnvelope, u_TideLevel + mean.x, attenuation), mean.yz * attenuation);
+}
+
+float sample_swell_orbits_at(vec2 source, float span, float clock,
 		out vec3 displacement, out vec2 gradient, out mat2 mapping) {
 	sample_fft_orbits(source, span, clock, orbital_steepness, displacement, gradient, mapping);
+	float attenuation = tide_wave_at_source(source);
+	displacement *= attenuation;
+	gradient *= attenuation;
+	mapping[0] = mix(vec2(1.0, 0.0), mapping[0], attenuation);
+	mapping[1] = mix(vec2(0.0, 1.0), mapping[1], attenuation);
+	return attenuation;
 }
 
 vec2 ocean_parcel_step(mat2 mapping, vec2 residual) {
@@ -55,19 +90,32 @@ vec2 ocean_world_gradient(mat2 mapping, vec2 gradient) {
 			-mapping[1].x * gradient.x + mapping[0].x * gradient.y) / denominator;
 }
 
-void apply_local_surface(vec2 source, float span, float clock, mat2 mapping, inout vec3 displacement, inout vec2 gradient) {
-	vec3 local_wave = particle_wave_surface(source + displacement.xz, clock);
+float apply_local_surface(vec2 source, float attenuation, float clock, mat2 mapping, inout vec3 displacement, inout vec2 gradient) {
+	vec3 local_wave = particle_wave_surface(source + displacement.xz, clock) * attenuation;
 	displacement.y += local_wave.x;
 	gradient += transpose(mapping) * local_wave.yz;
+	return local_wave.x;
 }
 
-void sample_swell_surface_at(vec2 source, float span, float clock, out vec3 displacement, out vec2 gradient, out mat2 mapping) {
-	sample_swell_orbits_at(source, span, clock, displacement, gradient, mapping);
-	apply_local_surface(source, span, clock, mapping, displacement, gradient);
+float spilling_shore_crest(float packet_height_m, float column, float rock) {
+	const vec2 SPILL_HEIGHT_M = vec2(0.045, 0.20);
+	const vec2 SPILL_HEIGHT_DEPTH_RATIO = vec2(0.065, 0.20);
+	const vec2 OUTER_BREAK_DEPTH_M = vec2(1.4, 2.8);
+	float shoal = (1.0 - smoothstep(OUTER_BREAK_DEPTH_M.x, OUTER_BREAK_DEPTH_M.y, column))
+			* (1.0 - smoothstep(0.20, 0.75, rock)) * smoothstep(0.0, 0.12, column);
+	float steep = packet_height_m / max(column - packet_height_m, 0.20);
+	return shoal * smoothstep(SPILL_HEIGHT_M.x, SPILL_HEIGHT_M.y, packet_height_m)
+			* smoothstep(SPILL_HEIGHT_DEPTH_RATIO.x, SPILL_HEIGHT_DEPTH_RATIO.y, steep);
 }
 
-void sample_swell_surface(vec2 source, float span, out vec3 displacement, out vec2 gradient, out mat2 mapping) {
-	sample_swell_surface_at(source, span, wave_clock, displacement, gradient, mapping);
+float sample_swell_surface_at(vec2 source, float span, float clock, out vec3 displacement, out vec2 gradient, out mat2 mapping) {
+	float attenuation = sample_swell_orbits_at(source, span, clock, displacement, gradient, mapping);
+	apply_local_surface(source, attenuation, clock, mapping, displacement, gradient);
+	return attenuation;
+}
+
+float sample_swell_surface(vec2 source, float span, out vec3 displacement, out vec2 gradient, out mat2 mapping) {
+	return sample_swell_surface_at(source, span, wave_clock, displacement, gradient, mapping);
 }
 
 float shoal_breaking_weight(float elevation, vec2 slope, float depth_m) {

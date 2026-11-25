@@ -37,6 +37,7 @@ struct FoamSurface {
 	vec2 gradient;
 	mat2 mapping;
 	float grid_span;
+	float local_crest_m;
 };
 
 vec2 bounded_foam_offset(vec2 delta, float limit) {
@@ -46,16 +47,17 @@ vec2 bounded_foam_offset(vec2 delta, float limit) {
 FoamSurface foam_surface_at(vec2 p) {
 	FoamSurface surface;
 	surface.source = p;
+	float attenuation = 1.0;
 	for (int i = 0; i < SURFACE_INVERSE_STEPS; i++) {
 		surface.grid_span = swell_grid_span_at(surface.source);
-		sample_swell_orbits_at(surface.source, surface.grid_span, wave_clock, surface.displacement, surface.gradient, surface.mapping);
+		attenuation = sample_swell_orbits_at(surface.source, surface.grid_span, wave_clock, surface.displacement, surface.gradient, surface.mapping);
 		vec2 residual = surface.source + surface.displacement.xz - p;
 		if (i == SURFACE_INVERSE_STEPS - 1 || dot(residual, residual) < PARCEL_TOLERANCE_METERS * PARCEL_TOLERANCE_METERS) {
 			break;
 		}
 		surface.source -= ocean_parcel_step(surface.mapping, residual);
 	}
-	apply_local_surface(surface.source, surface.grid_span, wave_clock, surface.mapping, surface.displacement, surface.gradient);
+	surface.local_crest_m = apply_local_surface(surface.source, attenuation, wave_clock, surface.mapping, surface.displacement, surface.gradient);
 	return surface;
 }
 
@@ -92,7 +94,22 @@ vec3 progressive_blur(vec2 origin, mat2 pullback, vec2 along, float cell_m) {
 	return center + parallel * along_weight + transverse * across_weight;
 }
 
-vec3 advected_foam(vec2 p, FoamSurface surface, float cell_m) {
+vec2 along_rock(vec2 velocity, vec3 wall, float weight) {
+	vec2 normal = wall.yz / max(length(wall.yz), 0.08);
+	const float BACKWASH_MPS = 0.16;
+	vec2 current = velocity + 0.28 * foam_drift_heading;
+	return mix(velocity, current - normal * dot(current, normal) + BACKWASH_MPS * normal, weight);
+}
+
+float rock_micro_source(vec2 p, float current_y, float earlier_orbit_y, float d, float near_wall, float cell_m) {
+	if (near_wall <= 0.0 || d < 0.0 || d >= 0.8 + 0.5 * cell_m) return 0.0;
+	float previous_y = earlier_orbit_y + particle_wave_surface(p, previous_wave_clock).x;
+	float rising_mps = (current_y - previous_y) / max(0.005, wave_clock - previous_wave_clock);
+	float covered = clamp((0.80 + 0.5 * cell_m - d) / cell_m, 0.0, 1.0);
+	return covered * near_wall * smoothstep(0.012, 0.22, rising_mps);
+}
+
+vec3 advected_foam(vec2 p, FoamSurface surface, float cell_m, vec3 wall, out float micro_source) {
 	vec3 previous_orbit;
 	vec2 ignored_gradient;
 	mat2 previous_mapping;
@@ -107,8 +124,13 @@ vec3 advected_foam(vec2 p, FoamSurface surface, float cell_m) {
 		float change_limit = 1.0 + MAX_CONCENTRATION_RATE * step_seconds;
 		concentration = clamp(area_before / area_now, 1.0 / change_limit, change_limit);
 	}
-	vec2 drift = shoal_current(p) * step_seconds;
-	vec2 previous_position = surface.source + previous_orbit.xz - bounded_foam_offset(pullback * drift, MAX_STENCIL_STRETCH * length(drift));
+	float near_wall = rock_lap_activity * smoothstep(-0.12, 0.10, wall.x) * (1.0 - smoothstep(0.35, ROCK_RIPPLE_REACH_M, wall.x));
+	vec2 drift = along_rock(shoal_current(p), wall, near_wall) * step_seconds;
+	micro_source = rock_micro_source(p, surface.displacement.y, previous_orbit.y, wall.x, near_wall, cell_m);
+	vec2 orbital_delta = surface.source + previous_orbit.xz - p;
+	vec2 normal = wall.yz / max(length(wall.yz), 0.08);
+	orbital_delta -= normal * dot(normal, orbital_delta) * near_wall;
+	vec2 previous_position = p + orbital_delta - bounded_foam_offset(pullback * drift, MAX_STENCIL_STRETCH * length(drift));
 	vec2 along = principal_spread_axis(surface.mapping, normalize(foam_drift_heading));
 	return progressive_blur(previous_position, pullback, along, cell_m) * concentration;
 }
@@ -134,24 +156,30 @@ float sand_memory(float signed_depth, float rock, vec2 uv) {
 
 void fragment() {
 	vec2 p = (UV - 0.5) * FOAM_DOMAIN_METERS;
-	float coast = basalt_shoal_distance(p);
+	float coast = surveyed_shore_distance(p);
 	vec4 bed = coastal_bed_sample(p);
-	float mean_y = offshore_rise_m * bed.b;
+	vec2 barrier = tide_pool_barrier(p);
+	float mean_y = mix(u_WaveEnvelope, u_TideLevel + offshore_rise_m * bed.b, tide_wave_at_source(p));
 	float depth_m = mix(BED_DEPTH_RANGE_M.x, BED_DEPTH_RANGE_M.y, bed.r) + mean_y;
 	vec3 history = vec3(0.0);
 	float sand = 0.0;
 	// The sounding saturates on high ground. The coastline mask disambiguates those dry inland cells.
-	if (depth_m > BED_DEPTH_RANGE_M.x + 0.02 || coast > WET_MARGIN_METERS.x) {
+	bool connected = barrier.g <= 0.0 || u_WaveEnvelope > barrier.r;
+	if (connected && (depth_m > BED_DEPTH_RANGE_M.x + 0.02 || coast > WET_MARGIN_METERS.x)) {
 		FoamSurface surface = foam_surface_at(p);
 		vec2 world_gradient = ocean_world_gradient(surface.mapping, surface.gradient);
 		float instability = swell_breaking_weight(surface.displacement.y, 1.0 - determinant(surface.mapping), world_gradient, depth_m);
 		float breaking = crest_front_breaking(surface.source, instability);
 		float wet = smoothstep(0.0, 0.40, depth_m + surface.displacement.y);
-		sand = sand_memory(mean_y - bed.a + surface.displacement.y, bed.g, UV);
+		float column = mean_y - bed.a + surface.displacement.y;
+		sand = sand_memory(column, bed.g, UV);
 		CoastContact strike = coast_impact(p, wave_clock);
 		float impact = strike.isolated_rock ? islet_breaker(strike, shore_wave_heading, 0.0) : coast_foam_supply(strike);
-		vec3 previous = advected_foam(p, surface, SCREEN_PIXEL_SIZE.x * FOAM_DOMAIN_METERS);
-		history = aeration_history(previous, breaking, impact) * wet;
+		vec3 wall = rock_section(p, mean_y + surface.displacement.y);
+		float source;
+		vec3 previous = advected_foam(p, surface, SCREEN_PIXEL_SIZE.x * FOAM_DOMAIN_METERS, wall, source);
+		float spill = spilling_shore_crest(surface.local_crest_m, column, bed.g);
+		history = aeration_history(previous, max(breaking, 0.30 * source), max(max(impact, spill), 0.42 * source)) * wet;
 	}
 	// Half floats retain more precision near zero, so old deposits can drain all the way out.
 	COLOR = vec4(history, sand);

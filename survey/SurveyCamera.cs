@@ -23,10 +23,9 @@ public partial class SurveyCamera : Node3D
     public const float MinZoom = 0.24f;
     public const float MaxZoom = 3.5f;
     public const float ZoomStep = 1.13f;
-    public static readonly Vector3 PorchEyeOffset = new Vector3(0, 1.95f, 1.0f);
     public Camera3D Camera { get; private set; }
     public SurveyWalker Walker { get; private set; }
-    private Node3D _entrance;
+    private ObservationPoint _walkStart;
     public Mode CurrentMode { get; private set; } = Mode.Observe;
     public ObservationPoint Stop { get; private set; }
     private float _orbitHeading = 0.0f;
@@ -43,20 +42,11 @@ public partial class SurveyCamera : Node3D
         Walker = GetNode<SurveyWalker>("Walker");
     }
 
-    internal void BindWorld(Node3D entrance, Func<Vector2, float> sampleHeight)
+    internal void BindWorld(ObservationPoint walkStart, Func<Vector2, float> sampleHeight)
     {
-        ArgumentNullException.ThrowIfNull(entrance);
+        ArgumentNullException.ThrowIfNull(walkStart);
         Walker.ConfigureWater(sampleHeight);
-        _entrance = entrance;
-    }
-
-    public override void _ExitTree()
-    {
-        if (Camera?.Compositor is not { } compositor)
-            return;
-        foreach (var effect in compositor.CompositorEffects)
-            if (effect is OilPaintEffect paint)
-                paint.ReleaseOnRenderThread();
+        _walkStart = walkStart;
     }
 
     public void Frame(ObservationPoint point)
@@ -91,10 +81,9 @@ public partial class SurveyCamera : Node3D
             Frame(Stop);
             return;
         }
-        if (CurrentMode == Mode.Observe && !(Stop.Enclosed || Stop.WalkFromEye))
+        if (CurrentMode == Mode.Observe && !Stop.WalkFromEye)
         {
-            var spawnEye = _entrance.ToGlobal(PorchEyeOffset);
-            Camera.LookAtFromPosition(spawnEye, spawnEye - _entrance.GlobalBasis.Z, Vector3.Up);
+            Camera.LookAtFromPosition(_walkStart.EyePosition(), _walkStart.TargetPosition(), Vector3.Up);
             EmitSignal(SignalName.CameraRelocated, Camera);
         }
         Walker.PlaceEye(Camera.GlobalPosition);
@@ -104,7 +93,7 @@ public partial class SurveyCamera : Node3D
 
     private void SetMode(Mode next)
     {
-        Walker.SetBridgeRider(next == Mode.Walk);
+        Walker.SetLoadBearing(next == Mode.Walk);
         CurrentMode = next;
         _orbitPending = false;
         _dragging = false;
@@ -127,7 +116,7 @@ public partial class SurveyCamera : Node3D
 
     public override void _UnhandledInput(InputEvent @event)
     {
-        if (_editingPanel && CurrentMode != Mode.Observe)
+        if (_editingPanel)
             return;
         if (@event is InputEventMouseButton && CurrentMode == Mode.Observe)
         {
@@ -196,24 +185,17 @@ public partial class SurveyCamera : Node3D
             if (_orbitPending) Orbit();
             return;
         }
-        if (_editingPanel)
-        {
-            if (CurrentMode == Mode.Walk)
-            {
-                Walker.Step(Vector3.Zero, false, delta);
-                Camera.GlobalPosition = Walker.EyePosition();
-            }
-            return;
-        }
-        var axis = Input.GetVector("survey_left", "survey_right", "survey_forward", "survey_back");
-        var fast = Input.IsActionPressed("survey_fast");
         if (CurrentMode == Mode.Walk)
         {
-            Walker.Step(new Basis(Vector3.Up, Camera.Rotation.Y) * new Vector3(axis.X, 0, axis.Y), fast, delta);
+            Walker.GlobalRotation = Vector3.Up * Camera.GlobalRotation.Y;
+            var input = _editingPanel ? Watcher.Domain.Locomotion.LocomotionInput.Neutral : SurveyWalker.ReadInput(Walker.GlobalBasis);
+            Walker.AdvanceMotion(input, delta);
             Camera.GlobalPosition = Walker.EyePosition();
         }
-        else
+        else if (!_editingPanel)
         {
+            var axis = Input.GetVector("survey_left", "survey_right", "survey_forward", "survey_back");
+            var fast = Input.IsActionPressed("survey_fast");
             var rise = Input.GetAxis("survey_descend", "survey_rise");
             var velocity = Camera.Basis * new Vector3(axis.X, 0, axis.Y) + Vector3.Up * rise;
             var speed = FlySpeed * (fast ? FastMultiplier : 1.0f);

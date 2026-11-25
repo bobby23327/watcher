@@ -4,8 +4,6 @@ using System;
 // Kilometres in the sky, metres per second in the weather controls. World X/Z is east/south.
 internal sealed class CloudWind
 {
-    internal const float SpawnRangeKm = 40f;
-    private const float CrossTrackKm = -12f;
     private const float RetireRangeKm = 72f;
     private const float FadeRangeKm = 12f;
     private const float FormationSeconds = 90f;
@@ -18,7 +16,7 @@ internal sealed class CloudWind
     private const float DeckSpeedRatio = 1.55f;
     private const float UpperSteeringWeight = 0.58f;
     private const float CrossShearRatio = 0.32f;
-    private const float ShowerSpawnKm = 9f;
+    private const float ShowerRetirementKm = 18f;
     internal const float ShowerBaseKm = 1.2f;
     internal const float ShowerCoreKm = 0.5f;
     internal const float ShowerEdgeKm = 1.65f;
@@ -54,19 +52,15 @@ internal sealed class CloudWind
         _axis = initial.Heading.Rotated(VeerRadians);
     }
 
-    internal void Select(WeatherPreset preset)
+    internal void SetCourse(WeatherPreset preset, AirConditions air, Vector2 originKm, float rangeKm, float crossTrackKm, int seed,
+        CourseWind windSource = CourseWind.StageProfile)
     {
-        _originKm = Vector2.Zero;
-        _spawnRangeKm = preset == WeatherPreset.Thundershower ? ShowerSpawnKm : SpawnRangeKm;
-        _crossTrackKm = preset == WeatherPreset.Thundershower ? 0.45f : CrossTrackKm;
-        SelectCell(preset);
-    }
-
-    internal void SetCourse(WeatherPreset preset, AirConditions air, Vector2 originKm, float rangeKm, float crossTrackKm, int seed)
-    {
-        _lower = air.Velocity;
-        _upper = UpperTarget(air);
-        _axis = air.Heading.Rotated(VeerRadians);
+        if (windSource == CourseWind.StageProfile)
+        {
+            _lower = air.Velocity;
+            _upper = UpperTarget(air);
+            _axis = air.Heading.Rotated(VeerRadians);
+        }
         _originKm = originKm;
         _spawnRangeKm = rangeKm;
         _crossTrackKm = crossTrackKm;
@@ -78,7 +72,7 @@ internal sealed class CloudWind
     {
         Preset = preset;
         if (!HasCell) return;
-        float nominal = preset == WeatherPreset.Thundershower ? ShowerSpawnKm * 2 : RetireRangeKm;
+        float nominal = preset == WeatherPreset.Thundershower ? ShowerRetirementKm : RetireRangeKm;
         float birthRange = new Vector2(_spawnRangeKm, _crossTrackKm).Length();
         _retirementRange = Mathf.Max(nominal, birthRange * 1.5f);
         Spawn(CellMotion());

@@ -10,6 +10,8 @@
 [ext_resource type="Script" path="res://world/weather/FftSea.cs" id="8"]
 [ext_resource type="PackedScene" path="res://world/weather/crest_fronts.tscn" id="fronts"]
 
+[ext_resource type="Resource" path="res://world/weather/island_survey.tres" id="survey"]
+
 [sub_resource type="PlaneMesh" id="OceanGrid"]
 size = Vector2(2,2)
 subdivide_width = 382
@@ -17,6 +19,7 @@ subdivide_depth = 382
 
 [node name="Sea" type="MeshInstance3D"]
 script = ExtResource("4")
+Survey = ExtResource("survey")
 layers = 524288
 cast_shadow = 0
 gi_mode = 0

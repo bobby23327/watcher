@@ -40,8 +40,8 @@ internal sealed class ShoreImpactFeedback
             float incidence = -cell.Outward.Dot(heading);
             if (incidence < MinimumIncidence) continue;
             var probe = cell.Position - heading * ProbeMeters;
-            float elevation = fft.SampleDisplacement(probe, CoastalBathymetry.CellM).Y;
-            float rise = fft.SampleOrbitalVelocity(probe, CoastalBathymetry.CellM).Y;
+            float elevation = fft.SampleDisplacement(probe, CoastalImpactCells.CellMeters).Y;
+            float rise = fft.SampleOrbitalVelocity(probe, CoastalImpactCells.CellMeters).Y;
             bool crest = elevation > MinimumCrestM && rise > MinimumRiseMps;
             bool arrived = crest && !_rising[i] && clock - _lastStrikes[i] >= MinInterval;
             _rising[i] = crest;

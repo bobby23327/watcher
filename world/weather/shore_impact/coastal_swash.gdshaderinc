@@ -1,13 +1,23 @@
 #include "res://world/weather/shore_impact/coast_impact.gdshaderinc"
+#include "res://world/weather/coast_frame.gdshaderinc"
 
 const float WATER_EDGE_DEPTH_M = 0.08;
 const vec2 SWASH_LIP_DEPTH_M = vec2(0.05, 0.40);
+const float BEACH_BREAKER_LIMIT_M = 0.65;
+const vec2 ROLLER_CENTER_DEPTH_M = vec2(0.105, 0.28);
+const vec2 ROLLER_HALF_WIDTH_M = vec2(0.092, 0.16);
+const float ROLLER_SCALLOP_DEPTH_M = 0.19;
+const float ROLLER_FOLD_SCALE = 0.13;
+const float MIN_IMPACT_CORE_FRACTION = 0.50;
 const float EDGE_NOISE_M = 0.027;
+const float DRAINAGE_RELIEF_M = 0.065;
+const float DRAINAGE_FADE_DEPTH_M = 0.22;
+const float DRAINING_SHEET_FRACTION = 0.52;
 const float CONTACT_SHADOW_DEPTH_M = 0.042;
 const vec2 SWASH_VIEW_RANGE_M = vec2(48.0, 80.0);
 const vec2 SHELF_ROCK_FRACTION = vec2(0.2, 0.75);
-const vec2 SWASH_FACE_SLOPE_RANGE = vec2(-0.19, 0.23);
-const vec2 ROLLER_UV_PER_M = vec2(0.65, 0.43);
+const vec2 SWASH_FACE_SLOPE_RANGE = vec2(-0.11, 0.13);
+const vec2 ROLLER_UV_PER_M = vec2(0.46, 0.25);
 const float ROLLER_FINE_SCALE = 1.93;
 const float LIP_RELIEF_HEIGHT_M = 0.040;
 const float LIP_LIGHT_STEP_M = 0.030;
@@ -18,8 +28,8 @@ const float STRANDED_CROSS_SCALE = 1.83;
 const float STRANDED_SUBPIXEL_STEP = 0.16;
 const float STRANDED_RESOLVED_FOOTPRINT_FRACTION = 0.42;
 const vec2 STRANDED_FAR_FADE_M = vec2(0.16, 0.32);
-const float STRANDED_LACE_MAX_COVER = 0.19;
-const vec3 STRANDED_LACE_PIGMENT = vec3(0.40, 0.46, 0.47);
+const float STRANDED_LACE_MAX_COVER = 0.30;
+const vec3 STRANDED_LACE_PIGMENT = vec3(0.54, 0.60, 0.61);
 const vec2 AFTERWASH_EXPOSURE_M = vec2(0.08, 0.38);
 
 struct SwashEdge {
@@ -40,7 +50,7 @@ float surveyed_sand(float rock_fraction) {
 }
 
 float shoreline_column(float scene_column, float local_hit, float survey_column, float rock_fraction) {
-	float lip_limit = SWASH_LIP_DEPTH_M.y + EDGE_NOISE_M;
+	float lip_limit = BEACH_BREAKER_LIMIT_M + EDGE_NOISE_M;
 	if (survey_column >= lip_limit || local_hit >= 1.0) return scene_column;
 	// A grazing ray can see sky or a distant cliff beyond the wet sand immediately below the wave.
 	float fallback = surveyed_sand(rock_fraction) * (1.0 - local_hit);
@@ -48,16 +58,27 @@ float shoreline_column(float scene_column, float local_hit, float survey_column,
 	return mix(min(scene_column, lip_limit), survey_column, fallback);
 }
 
-float rippled_column(float column, float fleck) {
-	return max(0.0, column + EDGE_NOISE_M * fleck * smoothstep(0.0, 0.02, column));
+float sand_drainage(vec2 p) {
+	// Shallow rivulets recur in the same depressions as successive sheets recede.
+	float bend = sin(dot(p, vec2(0.87, -0.56))) + 0.55 * sin(dot(p, vec2(1.42, 0.68)));
+	float channel = sin(dot(p, vec2(3.8, 1.3)) + 1.6 * bend);
+	return smoothstep(-0.70, 0.85, channel + 0.38 * sin(dot(p, vec2(-2.1, 5.4)) + bend));
+}
+
+float rippled_column(float column, float fleck, float raised_sand) {
+	float relief = EDGE_NOISE_M * fleck * smoothstep(0.0, 0.02, column);
+	float sheet = max(0.0, column + relief);
+	float drained = min(DRAINAGE_RELIEF_M, DRAINING_SHEET_FRACTION * sheet) * raised_sand;
+	return sheet - drained * (1.0 - smoothstep(WATER_EDGE_DEPTH_M, DRAINAGE_FADE_DEPTH_M, column));
 }
 
 float underside_shore_opacity(vec2 p, vec2 sounding, float height, float range_m, float footprint_m) {
 	float column = height + sounding.x;
-	if (column >= WATER_EDGE_DEPTH_M + EDGE_NOISE_M) return 1.0;
+	if (column >= DRAINAGE_FADE_DEPTH_M) return 1.0;
 	float detail = 1.0 - smoothstep(SWASH_VIEW_RANGE_M.x, SWASH_VIEW_RANGE_M.y, range_m);
 	float fleck = detail > 0.0 ? swash_noise(p, wave_clock, footprint_m) * detail : 0.0;
-	return mix(1.0, smoothstep(0.0, WATER_EDGE_DEPTH_M, rippled_column(column, fleck)), surveyed_sand(sounding.y));
+	float depth = rippled_column(column, fleck, detail * sand_drainage(p));
+	return mix(1.0, smoothstep(0.0, WATER_EDGE_DEPTH_M, depth), surveyed_sand(sounding.y));
 }
 
 struct SwashFlow {
@@ -76,29 +97,38 @@ struct RollerRelief {
 	float height;
 };
 
+float roller_band(float depth, float advance, float fold, float bubbles, float threads) {
+	float center = mix(ROLLER_CENTER_DEPTH_M.x, ROLLER_CENTER_DEPTH_M.y, advance) + ROLLER_SCALLOP_DEPTH_M * fold;
+	float width = mix(ROLLER_HALF_WIDTH_M.x, ROLLER_HALF_WIDTH_M.y, advance);
+	float rim = 1.0 - smoothstep(0.30 * width, width, abs(depth - center));
+	// A spilling lip traps air across the front. The sheet behind it drains first through the open cells.
+	float sheet = 1.0 - smoothstep(center, center + width, depth);
+	float wake = smoothstep(center - width, center, depth) * (1.0 - smoothstep(center, BEACH_BREAKER_LIMIT_M, depth));
+	float clumps = smoothstep(0.08, 0.72, bubbles + 0.25 * threads);
+	float coverage = max(rim * mix(0.16 + 0.22 * advance, 1.0, clumps), sheet * mix(0.08, 0.72, bubbles));
+	return smoothstep(0.0, WATER_EDGE_DEPTH_M, depth) * max(coverage, wake * threads);
+}
+
 float beach_roller(vec2 p, float depth, SwashFlow flow, float fleck, float footprint_m, out RollerRelief relief) {
 	vec2 parcel = p - 0.52 * flow.orbit;
 	vec2 sideways = vec2(-shore_wave_heading.y, shore_wave_heading.x);
 	vec2 axes = vec2(dot(parcel, shore_wave_heading), dot(parcel, sideways));
 	vec2 travel = vec2(wave_clock * 0.18 + flow.advance * 0.31, wave_clock * 0.047);
-	float fold = swash_noise(parcel * 0.32, wave_clock * 0.66, footprint_m * 0.32);
+	float fold = swash_noise(parcel * ROLLER_FOLD_SCALE, wave_clock * 0.66, footprint_m * ROLLER_FOLD_SCALE);
 	vec2 uv = (axes - travel) * ROLLER_UV_PER_M + vec2(fold, fleck) * 0.20;
-	float wall = swash_wall(uv, 0.65, footprint_m);
+	float wall = swash_wall(uv, ROLLER_UV_PER_M.x, footprint_m);
 	vec2 cross_uv = uv.yx * ROLLER_FINE_SCALE + vec2(0.41, 0.12 * fold - 0.07 * flow.advance);
 	float fine = swash_wall(cross_uv, ROLLER_UV_PER_M.x * ROLLER_FINE_SCALE, footprint_m);
 	relief = RollerRelief(cross_uv, fine);
-	float front_m = mix(0.12, 0.21, flow.advance) + 0.17 * fold + 0.072 * fleck;
-	float crest = smoothstep(0.015, 0.075, depth) * (1.0 - smoothstep(front_m - 0.035, front_m + 0.065, depth));
-	float fringe = smoothstep(0.055, 0.12, depth) * (1.0 - smoothstep(front_m, SWASH_LIP_DEPTH_M.y, depth));
 	float bubbles = smoothstep(-0.28, 0.16, fold + 0.58 * fleck + 0.22 * fine);
-	float threads = smoothstep(0.26, 0.77, wall * (0.67 + 0.33 * fine) + 0.30 * fold);
-	return clamp(crest * (0.28 + 0.70 * bubbles) + fringe * threads * (0.34 + 0.49 * bubbles), 0.0, 1.0);
+	float threads = smoothstep(0.17, 0.62, wall * (0.72 + 0.28 * fine) + 0.28 * fold);
+	return roller_band(depth, flow.advance, fold, bubbles, threads);
 }
 
 #ifdef AERATED_FOAM_LIGHT
 float lip_sun_occlusion(RollerRelief relief, vec2 p, float fleck, float footprint_m, bool beach) {
 	if (sea_scatter_to_sun.y <= 0.0) return 0.0;
-	vec2 offset_m = LIP_LIGHT_STEP_M * sea_scatter_to_sun.xz;
+	vec2 offset_m = LIP_LIGHT_STEP_M * coastal_horizontal_direction(sea_scatter_to_sun);
 	float rise;
 	if (beach) {
 		vec2 sideways = vec2(-shore_wave_heading.y, shore_wave_heading.x);
@@ -134,9 +164,10 @@ SwashEdge water_swash(vec2 p, float water_column, float surveyed_column, float f
 	SwashEdge edge = SwashEdge(1.0, 0.0, 0.0, 0.0);
 	float near_weight = 1.0 - smoothstep(SWASH_VIEW_RANGE_M.x, SWASH_VIEW_RANGE_M.y, range_m);
 	if (near_weight <= 0.0) return SwashEdge(smoothstep(0.0, WATER_EDGE_DEPTH_M, water_column), 0.0, 0.0, 0.0);
-	bool near_lip = water_column < SWASH_LIP_DEPTH_M.y + EDGE_NOISE_M;
+	bool near_lip = water_column < BEACH_BREAKER_LIMIT_M + EDGE_NOISE_M;
 	float fleck = near_lip ? swash_noise(p, wave_clock, footprint_m) : 0.0;
-	float depth = rippled_column(water_column, fleck * near_weight);
+	float ridges = near_lip && flow.sand > 0.0 ? sand_drainage(p) * flow.sand * near_weight : 0.0;
+	float depth = rippled_column(water_column, fleck * near_weight, ridges);
 	float strike = swash_strike(p, depth, near_lip, footprint_m, fleck);
 	if (!near_lip && strike <= 0.0) return edge;
 	edge.opacity = smoothstep(0.0, WATER_EDGE_DEPTH_M, depth);
@@ -147,7 +178,8 @@ SwashEdge water_swash(vec2 p, float water_column, float surveyed_column, float f
 	float roller = 0.0;
 	if (near_lip && beach > 0.0 && depth > 0.0)
 		roller = beach * beach_roller(p, depth, flow, fleck, footprint_m, relief);
-	strike *= smoothstep(-0.36, 0.09, fleck);
+	// Even the troughs between clumps carry whitewater across an active rebound.
+	strike *= mix(MIN_IMPACT_CORE_FRACTION, 1.0, smoothstep(-0.36, 0.09, fleck));
 	edge.core = near_weight * max(roller, strike);
 	#ifdef AERATED_FOAM_LIGHT
 		if (edge.core > 0.0)
@@ -191,6 +223,11 @@ float stranded_thread_coverage(vec2 uv, vec2 cross_offset, float threshold, floa
 	float right = stranded_wall_height(uv + spread, cross_offset, footprint);
 	vec2 sides = smoothstep(vec2(threshold - width), vec2(threshold + width), vec2(left, right));
 	return mix(0.5 * (sides.x + sides.y), area, unresolved);
+}
+
+vec2 backwash_direction(vec3 world_normal) {
+	vec2 slope = coastal_horizontal_direction(world_normal);
+	return length(slope) > 0.01 ? normalize(slope) : shore_wave_heading;
 }
 
 float stranded_lace(vec2 p, float retained, float column, float pixel_m, vec2 seaward) {

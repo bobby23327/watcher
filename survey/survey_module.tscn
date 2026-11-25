@@ -1,0 +1,25 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://survey/SurveyControls.cs" id="controls"]
+[ext_resource type="PackedScene" path="res://survey/survey_camera.tscn" id="rig"]
+[ext_resource type="PackedScene" path="res://survey/viewpoints.tscn" id="points"]
+[ext_resource type="PackedScene" path="res://survey/field_display.tscn" id="hud"]
+[ext_resource type="Script" path="res://survey/ObservationPoint.cs" id="observation"]
+
+[node name="SurveyModule" type="Node3D"]
+process_mode = 4
+script = ExtResource("controls")
+
+[node name="Viewpoints" parent="." instance=ExtResource("points")]
+
+[node name="DefaultWalkStart" type="Marker3D" parent="."]
+script = ExtResource("observation")
+Title = "门廊步行入口"
+Facility = NodePath("LighthouseSite/Lighthouse/EntryPorch/Entrance")
+position = Vector3(0, 1.95, 1)
+Sightline = Vector3(0, 1.95, 0)
+
+[node name="SurveyCamera" parent="." instance=ExtResource("rig")]
+
+[node name="FieldDisplay" parent="." instance=ExtResource("hud")]
+visible = false

@@ -1,4 +1,4 @@
-uniform vec2 air_velocity = vec2(3.24, -2.34);
+uniform vec2 air_velocity = vec2(0.0);
 uniform vec4 tower_base_radius = vec4(0.0);
 uniform float tower_height = 18.0;
 uniform float curl_strength : hint_range(0.0, 2.0) = 1.0;
@@ -23,13 +23,13 @@ vec2 shed_vortex(vec2 local, float side, float phase, float radius) {
 	return side * vec2(-offset.y, offset.x) * envelope * 2.8;
 }
 
-vec3 local_airflow(vec3 point, float seconds) {
-	float speed = length(air_velocity);
-	vec2 along = air_velocity / max(speed, 0.001);
+vec3 airflow_for_wind(vec3 point, float seconds, vec2 wind) {
+	float speed = length(wind);
+	vec2 along = wind / max(speed, 0.001);
 	vec2 across = vec2(-along.y, along.x);
-	vec3 moving = point * 0.17 - vec3(air_velocity.x, 0.0, air_velocity.y) * seconds * 0.045;
+	vec3 moving = point * 0.17 - vec3(wind.x, 0.0, wind.y) * seconds * 0.045;
 	vec3 eddy = 0.105 * curl_eddy(moving) + 0.025 * curl_eddy(2.17 * moving + 3.1);
-	float roll = dot(moving.xz, along) + 0.4 * sin(dot(moving.xz, across));
+	float roll = dot(moving.xz, along);
 	eddy.xz += across * (0.15 * cos(roll));
 	eddy.y += 0.15 * sin(roll);
 	eddy *= curl_strength;
@@ -46,6 +46,10 @@ vec3 local_airflow(vec3 point, float seconds) {
 		flow += blockage * (flow - 2.0 * dot(flow, normal) * normal);
 	}
 	return vec3(flow.x, eddy.y, flow.y) * speed;
+}
+
+vec3 local_airflow(vec3 point, float seconds) {
+	return airflow_for_wind(point, seconds, air_velocity);
 }
 
 vec3 outside_tower(vec3 point) {

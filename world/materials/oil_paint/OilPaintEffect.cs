@@ -25,22 +25,11 @@ public partial class OilPaintEffect : CompositorEffect
     private const int TileRadiusLimit = 8;
     private static readonly Vector2I MomentTile = new(16, 8);
     public const RenderingDevice.TextureUsageBits CopyUsage = RenderingDevice.TextureUsageBits.SamplingBit | RenderingDevice.TextureUsageBits.StorageBit;
-    private RenderingDevice _device;
-    private Rid _shader = new Rid();
-    private Rid _pipeline = new Rid();
-    private Rid _momentShader = new Rid();
-    private Rid _momentPipeline = new Rid();
-    private Rid _tileShader;
-    private Rid _tilePipeline;
-    private Rid _copyShader = new Rid();
-    private Rid _copyPipeline = new Rid();
-    private Rid _linear = new Rid();
-    private Rid _nearest = new Rid();
-    private Rid _repeat = new Rid();
+    private readonly OilPaintGpu _gpu = new();
     private readonly object _settingsLock = new();
     private float[] _settings = new OilPaintProfile().Pack(0.0f);
-    private bool _failed = false;
-    private int _algorithmSlot = OilPaintProfile.Dials.Count + 1;
+    private bool _failed;
+    private readonly int _algorithmSlot = OilPaintProfile.Dials.Count + 1;
     private readonly int _strengthSlot = Array.IndexOf(OilPaintProfile.Dials.Keys.ToArray(), "strength");
     private readonly int _radiusSlot = Array.IndexOf(OilPaintProfile.Dials.Keys.ToArray(), "radius");
 
@@ -63,13 +52,13 @@ public partial class OilPaintEffect : CompositorEffect
     {
         if (_failed)
             return;
-        if (!_pipeline.IsValid && !PreparePipeline())
+        if (!_gpu.Main.Pipeline.IsValid && !_gpu.Prepare(Program, Copy, Moments, TileMoments))
         {
             _failed = true;
             GD.PushError("Unable to initialize the oil paint compute pipeline.");
             return;
         }
-        var buffers = (RenderSceneBuffersRD)data.GetRenderSceneBuffers();
+        using var buffers = (RenderSceneBuffersRD)data.GetRenderSceneBuffers();
         var size = buffers.GetInternalSize();
         if (size.X == 0 || size.Y == 0)
             return;
@@ -82,38 +71,6 @@ public partial class OilPaintEffect : CompositorEffect
         {
             DrawView(buffers, (int)view, source, size, settings);
         }
-    }
-
-    private bool PreparePipeline()
-    {
-        _device = RenderingServer.GetRenderingDevice();
-        if (_device == null)
-            return false;
-        _shader = _device.ShaderCreateFromSpirV(Program.GetSpirV());
-        _copyShader = _device.ShaderCreateFromSpirV(Copy.GetSpirV());
-        _momentShader = _device.ShaderCreateFromSpirV(Moments.GetSpirV());
-        _tileShader = _device.ShaderCreateFromSpirV(TileMoments.GetSpirV());
-        if (!_shader.IsValid || !_copyShader.IsValid || !_momentShader.IsValid || !_tileShader.IsValid)
-            return false;
-        _pipeline = _device.ComputePipelineCreate(_shader);
-        _copyPipeline = _device.ComputePipelineCreate(_copyShader);
-        _momentPipeline = _device.ComputePipelineCreate(_momentShader);
-        _tilePipeline = _device.ComputePipelineCreate(_tileShader);
-        _linear = Sampler(RenderingDevice.SamplerFilter.Linear, RenderingDevice.SamplerRepeatMode.ClampToEdge);
-        _nearest = Sampler(RenderingDevice.SamplerFilter.Nearest, RenderingDevice.SamplerRepeatMode.ClampToEdge);
-        _repeat = Sampler(RenderingDevice.SamplerFilter.Linear, RenderingDevice.SamplerRepeatMode.Repeat);
-        return _pipeline.IsValid && _copyPipeline.IsValid && _momentPipeline.IsValid && _tilePipeline.IsValid;
-    }
-
-    private Rid Sampler(RenderingDevice.SamplerFilter filter, RenderingDevice.SamplerRepeatMode wrap)
-    {
-        var state = new RDSamplerState();
-        state.MinFilter = filter;
-        state.MagFilter = filter;
-        state.MipFilter = filter;
-        state.RepeatU = wrap;
-        state.RepeatV = wrap;
-        return _device.SamplerCreate(state);
     }
 
     private Rid SceneCopy(RenderSceneBuffersRD buffers, Vector2I size)
@@ -141,13 +98,13 @@ public partial class OilPaintEffect : CompositorEffect
         Godot.Collections.Array<Rid> inputs = [source, depth];
         var boxes = kuwahara ? MeasureRegions(buffers, target, inputs, size, radius, parameters[^4..]) : inputs;
         var bindings = Bindings(source, depth, target, boxes);
-        Dispatch(_pipeline, bindings, groups, System.Runtime.InteropServices.MemoryMarshal.AsBytes(parameters.AsSpan()).ToArray());
+        Dispatch(_gpu.Main.Pipeline, bindings, groups, System.Runtime.InteropServices.MemoryMarshal.AsBytes(parameters.AsSpan()).ToArray());
     }
 
     private void CopyFrame(Rid target, Rid source, Vector2I groups)
     {
-        var snapshot = UniformSetCacheRD.GetCache(_copyShader, 0, [Storage(0, target), Storage(1, source)]);
-        Dispatch(_copyPipeline, snapshot, groups, Array.Empty<byte>());
+        var snapshot = UniformSetCacheRD.GetCache(_gpu.Copy.Shader, 0, [Storage(0, target), Storage(1, source)]);
+        Dispatch(_gpu.Copy.Pipeline, snapshot, groups, Array.Empty<byte>());
     }
 
     private Godot.Collections.Array<Rid> MeasureRegions(RenderSceneBuffersRD buffers, Rid target, Godot.Collections.Array<Rid> inputs, Vector2I size, int radius, float[] projection)
@@ -155,7 +112,7 @@ public partial class OilPaintEffect : CompositorEffect
         var boxes = MomentTextures(buffers, "boxes", size + new Vector2I(MaxRadius, MaxRadius));
         if (radius <= TileRadiusLimit)
         {
-            var uniforms = UniformSetCacheRD.GetCache(_tileShader, 0, [Storage(0, target), Sampled(1, _nearest, inputs[1]),
+            var uniforms = UniformSetCacheRD.GetCache(_gpu.Tile.Shader, 0, [Storage(0, target), Sampled(1, _gpu.Nearest, inputs[1]),
                 Storage(2, boxes[0]), Storage(3, boxes[1]), Storage(4, inputs[0])]);
             ReduceTile(uniforms, size, radius, projection);
             return boxes;
@@ -179,15 +136,15 @@ public partial class OilPaintEffect : CompositorEffect
 
     private void Reduce(Axis axis, Godot.Collections.Array<Rid> inputs, Godot.Collections.Array<Rid> outputs, Vector2I size, int radius, float[] projection)
     {
-        var uniforms = UniformSetCacheRD.GetCache(_momentShader, 0,
-            [Sampled(0, _nearest, inputs[0]), Sampled(1, _nearest, inputs[1]), Storage(2, outputs[0]), Storage(3, outputs[1])]);
+        var uniforms = UniformSetCacheRD.GetCache(_gpu.Moments.Shader, 0,
+            [Sampled(0, _gpu.Nearest, inputs[0]), Sampled(1, _gpu.Nearest, inputs[1]), Storage(2, outputs[0]), Storage(3, outputs[1])]);
         float[] constants = [size.X, size.Y, radius, (float)axis, .. projection];
         var tiles = new Vector2I(Mathf.CeilToInt((float)(size.X + radius) / StripeLanes), size.Y);
         if (axis == Axis.Vertical)
         {
             tiles = new Vector2I(Mathf.CeilToInt((float)(size.Y + radius) / StripeLanes), size.X + radius);
         }
-        Dispatch(_momentPipeline, uniforms, tiles, System.Runtime.InteropServices.MemoryMarshal.AsBytes(constants.AsSpan()).ToArray());
+        Dispatch(_gpu.Moments.Pipeline, uniforms, tiles, System.Runtime.InteropServices.MemoryMarshal.AsBytes(constants.AsSpan()).ToArray());
     }
 
     private void ReduceTile(Rid uniforms, Vector2I size, int radius, float[] projection)
@@ -197,30 +154,30 @@ public partial class OilPaintEffect : CompositorEffect
         int[] window = [size.X, size.Y, radius, 0];
         byte[] constants = [.. System.Runtime.InteropServices.MemoryMarshal.AsBytes(window.AsSpan()),
             .. System.Runtime.InteropServices.MemoryMarshal.AsBytes(projection.AsSpan())];
-        Dispatch(_tilePipeline, uniforms, groups, constants);
+        Dispatch(_gpu.Tile.Pipeline, uniforms, groups, constants);
     }
 
     private void Dispatch(Rid pipeline, Rid uniforms, Vector2I groups, byte[] constants)
     {
-        var commands = _device.ComputeListBegin();
-        _device.ComputeListBindComputePipeline(commands, pipeline);
-        _device.ComputeListBindUniformSet(commands, uniforms, (uint)0);
+        var commands = _gpu.Device.ComputeListBegin();
+        _gpu.Device.ComputeListBindComputePipeline(commands, pipeline);
+        _gpu.Device.ComputeListBindUniformSet(commands, uniforms, (uint)0);
         if (constants.Length != 0)
         {
-            _device.ComputeListSetPushConstant(commands, constants, (uint)constants.Length);
+            _gpu.Device.ComputeListSetPushConstant(commands, constants, (uint)constants.Length);
         }
-        _device.ComputeListDispatch(commands, (uint)groups.X, (uint)groups.Y, (uint)1);
-        _device.ComputeListEnd();
+        _gpu.Device.ComputeListDispatch(commands, (uint)groups.X, (uint)groups.Y, (uint)1);
+        _gpu.Device.ComputeListEnd();
     }
 
     private Rid Bindings(Rid source, Rid depth, Rid target, Godot.Collections.Array<Rid> boxes)
     {
         var brush = RenderingServer.TextureGetRdTexture(Brush.GetRid());
-        Godot.Collections.Array<RDUniform> bindings = new() { Sampled(0, _linear, source), Sampled(1, _nearest, depth), Sampled(2, _repeat, brush) };
+        Godot.Collections.Array<RDUniform> bindings = new() { Sampled(0, _gpu.Linear, source), Sampled(1, _gpu.Nearest, depth), Sampled(2, _gpu.Repeat, brush) };
         bindings.Add(Storage(3, target));
-        bindings.Add(Sampled(4, _nearest, boxes[0]));
-        bindings.Add(Sampled(5, _nearest, boxes[1]));
-        return UniformSetCacheRD.GetCache(_shader, (uint)0, bindings);
+        bindings.Add(Sampled(4, _gpu.Nearest, boxes[0]));
+        bindings.Add(Sampled(5, _gpu.Nearest, boxes[1]));
+        return UniformSetCacheRD.GetCache(_gpu.Main.Shader, (uint)0, bindings);
     }
 
     private RDUniform Storage(int slot, Rid image)
@@ -244,29 +201,8 @@ public partial class OilPaintEffect : CompositorEffect
 
     public override void _Notification(int what)
     {
-        if (what == NotificationPredelete && GodotObject.IsInstanceValid(_device))
-            ReleaseGpuResources();
+        if (what == NotificationPredelete && GodotObject.IsInstanceValid(_gpu.Device)) _gpu.ReleaseOnRenderThread();
     }
 
-    internal void ReleaseOnRenderThread()
-    {
-        RenderingServer.CallOnRenderThread(Callable.From(ReleaseGpuResources));
-    }
-
-    private void ReleaseGpuResources()
-    {
-        if (!GodotObject.IsInstanceValid(_device))
-            return;
-
-        Rid[] handles = [_pipeline, _copyPipeline, _momentPipeline, _tilePipeline, _shader, _copyShader, _momentShader, _tileShader, _linear, _nearest, _repeat];
-        foreach (var handle in handles)
-            if (handle.IsValid)
-                _device.FreeRid(handle);
-
-        _pipeline = _copyPipeline = _momentPipeline = default;
-        _tilePipeline = _tileShader = default;
-        _shader = _copyShader = _momentShader = default;
-        _linear = _nearest = _repeat = default;
-        _device = null;
-    }
+    internal void ReleaseOnRenderThread() => _gpu.ReleaseOnRenderThread();
 }

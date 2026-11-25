@@ -155,6 +155,11 @@ internal sealed class SwellShelterField
         return Mathf.Lerp(near, far, uv.Y) / byte.MaxValue;
     }
 
+    internal void FinishPrediction()
+    {
+        if (_prediction != null) PublishPrediction();
+    }
+
     public void Shutdown()
     {
         if (_closed) return;

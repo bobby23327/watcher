@@ -28,14 +28,23 @@ internal sealed class CrestFrontTracker
     public const int Capacity = 32;
     public const float SurveyRadiusM = 55.0f;
     private const float SurveyPeriodS = 0.10f;
+    private const float CorrectionHorizonS = SurveyPeriodS * 2.0f;
+    private const float BreakingOnsetS = 0.32f;
+    private const float InitialHalfLengthM = 0.38f;
+    private const float LateralDriftFraction = 0.40f;
     private const int TrialSites = 88;
     private const int MaxBirthsPerSurvey = 4;
     private const float ProbeStepM = 1.20f;
-    private const float ProbeGridSpanM = 0.8f;
+    internal const float ProbeGridSpanM = 0.8f;
     private const float MinimumBirthScore = 0.36f;
+    private const float ContinuingRidgeScore = MinimumBirthScore * 0.5f;
     private const float LostCrestDecayPerSecond = 2.2f;
     private const float MinimumWaterColumnM = 0.35f;
+    private const float VisibleStrength = 0.008f;
     private const float ShoalCompressionRelief = 0.026f;
+    private static readonly Vector2 BreakerHeightDepthRatio = new(0.56f, 0.94f);
+    private static readonly Vector2 SwashFaceSlope = new(0.09f, 0.34f);
+    private static readonly Vector2 WindFaceSlope = new(0.35f, 0.73f);
     private static readonly Vector2 FairStormCrestSpeedMps = new(3.1f, 5.9f);
     private static readonly Vector2 SeedHeightInSeaScales = new(0.27f, 0.82f);
     private static readonly Vector2 SeedCompression = new(0.057f, 0.115f);
@@ -43,10 +52,14 @@ internal sealed class CrestFrontTracker
     private Vector2 _wind;
     private readonly float _steepness;
     private readonly CoastalBathymetry _bed;
+    private readonly CrestSurveySites _sites;
+    private readonly Func<Vector2, float, Vector3> _publishedSurface;
     public float OffshoreRiseMeters { get; set; }
+    public float TideLevel { get; set; }
     public float MeanHeightAt(Vector2 point) => _bed.OffshoreRiseAt(point, OffshoreRiseMeters);
     private float _surveyClock = float.NegativeInfinity;
     private int _sequence;
+    internal Vector3I LastSurveyWork { get; private set; }
 
     private struct Event
     {
@@ -55,14 +68,17 @@ internal sealed class CrestFrontTracker
     }
 
     private readonly record struct Probe(float Score, Vector2 Normal);
+    private enum Observation { Regular, MissedSurveys }
 
-    public CrestFrontTracker(Vector2 wind, float steepness, CoastalBathymetry bed)
+    public CrestFrontTracker(Vector2 wind, float steepness, CoastalBathymetry bed, Func<Vector2, float, Vector3> publishedSurface)
     {
         if (!float.IsFinite(steepness) || steepness is < 0.0f or > 1.0f)
             throw new ArgumentOutOfRangeException(nameof(steepness));
         SetWindHeading(wind);
         _steepness = steepness;
         _bed = bed ?? throw new ArgumentNullException(nameof(bed));
+        _sites = new(_bed);
+        _publishedSurface = publishedSurface;
     }
 
     internal void SetWindHeading(Vector2 heading)
@@ -76,49 +92,110 @@ internal sealed class CrestFrontTracker
         Array.Clear(_events);
         _surveyClock = float.NegativeInfinity;
         _sequence = 0;
+        LastSurveyWork = Vector3I.Zero;
     }
 
     public void Survey(Vector2 eye, float clock, float waveScale, float storm, FftSea sea)
     {
+        LastSurveyWork = Vector3I.Zero;
         if (clock - _surveyClock < SurveyPeriodS)
             return;
-        float elapsed = Mathf.Min(clock - _surveyClock, SurveyPeriodS * 2.0f);
+        float elapsed = float.IsFinite(_surveyClock) ? clock - _surveyClock : 0.0f;
+        var observation = elapsed > CorrectionHorizonS ? Observation.MissedSurveys : Observation.Regular;
         _surveyClock = clock;
         for (int i = 0; i < Capacity; i++)
-            Track(ref _events[i], eye, clock, elapsed, waveScale, storm, sea);
-        int births = 0;
-        for (int i = 0; i < TrialSites && births < MaxBirthsPerSurvey; i++)
+            Track(ref _events[i], eye, clock, elapsed, waveScale, storm, sea, observation);
+        DiscoverCrests(eye, clock, elapsed, waveScale, storm, sea, observation);
+    }
+
+    private void DiscoverCrests(Vector2 eye, float clock, float elapsed, float waveScale, float storm, FftSea sea, Observation observation)
+    {
+        int births = 0, budget = TrialSites;
+        bool missedSurvey = observation == Observation.MissedSurveys;
+        if (missedSurvey)
+        {
+            _sites.Locate(eye, TideLevel, OffshoreRiseMeters, sea.RmsMeters.Length(), _steepness, _publishedSurface ?? sea.SampleDisplacement);
+            budget -= CrestSurveySites.FieldSamples;
+        }
+        Event narrowOnset = default;
+        int rank = 0;
+        while (budget > 0 && births < MaxBirthsPerSurvey)
         {
             int slot = FreeSlot();
             if (slot < 0) break;
-            Vector2 p = Candidate(eye, ++_sequence);
-            Probe probe = ReadInstability(p, waveScale, storm, sea);
-            if (probe.Score < MinimumBirthScore || Occupied(p))
+            _sequence++;
+            Vector2 p = missedSurvey ? _sites.Ranked(rank++) : CrestSurveySites.Regular(eye, _sequence);
+            budget--;
+            Probe probe = ReadInstability(p, waveScale, storm, sea, observation);
+            if (probe.Score < (missedSurvey ? ContinuingRidgeScore : MinimumBirthScore) || Occupied(p))
                 continue;
-            _events[slot] = NewEvent(p, probe, clock, storm, _sequence);
+            var item = NewEvent(p, probe, clock, storm, _sequence);
+            if (missedSurvey && !ConfirmObservedRidge(ref item, ref narrowOnset, ref budget, clock, elapsed, waveScale, storm, sea))
+                continue;
+            _events[slot] = item;
             births++;
         }
+        int narrow = births < MaxBirthsPerSurvey ? SeedNarrowOnset(narrowOnset) : 0;
+        LastSurveyWork = new(TrialSites - budget, births + narrow, missedSurvey ? births : 0);
     }
 
-    private static Vector2 Candidate(Vector2 eye, int sequence)
+    private int SeedNarrowOnset(Event onset)
     {
-        // An R2 sequence revisits a patch with different sites. Every other probe samples the foreground.
-        float across = (float)((sequence * 0.7548776662466927) % 1.0) * 2.0f - 1.0f;
-        float along = (float)((sequence * 0.5698402909980532) % 1.0) * 2.0f - 1.0f;
-        float reach = sequence % 2 == 0 ? SurveyRadiusM : SurveyRadiusM * 0.48f;
-        return eye + new Vector2(across, along) * reach;
+        if (onset.Life <= 0 || Occupied(onset.Origin)) return 0;
+        int slot = FreeSlot();
+        if (slot < 0) return 0;
+        _events[slot] = onset;
+        return 1;
     }
 
-    private Probe ReadInstability(Vector2 source, float waveScale, float storm, FftSea sea)
+    private bool ConfirmObservedRidge(ref Event item, ref Event narrowOnset, ref int budget, float clock,
+        float elapsed, float scale, float storm, FftSea sea)
     {
-        Vector3 wave = sea.SampleDisplacement(source, ProbeGridSpanM);
+        if (budget >= 2)
+        {
+            budget -= 2;
+            if (ObserveRidgeExtent(ref item, clock, elapsed, scale, storm, sea)) return true;
+        }
+        if (item.Energy >= MinimumBirthScore && item.Energy > narrowOnset.Energy) narrowOnset = item;
+        return false;
+    }
+
+    private bool ObserveRidgeExtent(ref Event item, float clock, float elapsed, float scale, float storm, FftSea sea)
+    {
+        var tangent = new Vector2(-item.Normal.Y, item.Normal.X);
+        float left = ReadInstability(item.Origin - tangent * ProbeStepM, scale, storm, sea, Observation.MissedSurveys).Score;
+        float right = ReadInstability(item.Origin + tangent * ProbeStepM, scale, storm, sea, Observation.MissedSurveys).Score;
+        bool both = Mathf.Min(left, right) >= ContinuingRidgeScore;
+        if (!both && Mathf.Max(left, right) < ContinuingRidgeScore) return false;
+        if (Mathf.Max(item.Energy, Mathf.Max(left, right)) < MinimumBirthScore) return false;
+        // A ridge already breaking across neighbouring parcels has grown during the missed observation interval.
+        float halfLength = both ? ProbeStepM : ProbeStepM * 0.5f;
+        if (!both) item.Origin += tangent * (right > left ? halfLength : -halfLength);
+        float age = (halfLength - InitialHalfLengthM) / GrowthSpeed(storm, item.Seed);
+        age = Mathf.Min(age, Mathf.Min(elapsed, BreakingOnsetS));
+        item.Birth = clock - age;
+        item.Origin -= tangent * (item.Side * SpreadSpeed(storm) * age * LateralDriftFraction);
+        return true;
+    }
+
+    private static float SpreadSpeed(float storm) => Mathf.Lerp(2.2f, 4.7f, storm);
+    private static float GrowthSpeed(float storm, float seed) => SpreadSpeed(storm) * (0.65f + 0.24f * seed);
+
+    private Vector3 SampleParcel(Vector2 source, FftSea sea, Observation observation) =>
+        observation == Observation.MissedSurveys && _publishedSurface != null
+            ? _publishedSurface(source, ProbeGridSpanM) : sea.SampleDisplacement(source, ProbeGridSpanM);
+
+    private Probe ReadInstability(Vector2 source, float waveScale, float storm, FftSea sea, Observation observation)
+    {
+        Vector3 wave = SampleParcel(source, sea, observation);
         float high = Mathf.SmoothStep(SeedHeightInSeaScales.X, SeedHeightInSeaScales.Y, wave.Y / waveScale);
-        if (high <= 0.0f) return new Probe(0.0f, _wind);
+        if (wave.Y <= 0 || (high <= 0 && observation == Observation.Regular)) return new Probe(0.0f, _wind);
         var point = source + _steepness * new Vector2(wave.X, wave.Z);
         float depth = _bed.SampleWaterColumn(point, OffshoreRiseMeters).X;
+        if (observation == Observation.MissedSurveys) depth += TideLevel;
         if (depth + wave.Y < MinimumWaterColumnM) return new Probe(0.0f, _wind);
-        Vector3 dx = (sea.SampleDisplacement(source + Vector2.Right * ProbeStepM, ProbeGridSpanM) - wave) / ProbeStepM;
-        Vector3 dz = (sea.SampleDisplacement(source + Vector2.Down * ProbeStepM, ProbeGridSpanM) - wave) / ProbeStepM;
+        Vector3 dx = (SampleParcel(source + Vector2.Right * ProbeStepM, sea, observation) - wave) / ProbeStepM;
+        Vector3 dz = (SampleParcel(source + Vector2.Down * ProbeStepM, sea, observation) - wave) / ProbeStepM;
         Vector2 jx = Vector2.Right + _steepness * new Vector2(dx.X, dx.Z);
         Vector2 jz = Vector2.Down + _steepness * new Vector2(dz.X, dz.Z);
         float area = jx.Cross(jz);
@@ -127,28 +204,49 @@ internal sealed class CrestFrontTracker
         float pinch = Mathf.SmoothStep(threshold, threshold + 0.12f, 1.0f - area);
         float spills = 1.0f - Mathf.SmoothStep(0.04f, 0.38f, slope.Dot(_wind) / waveScale);
         Vector2 normal = (_wind - slope.LimitLength(0.62f)).Normalized();
-        return new Probe(high * pinch * spills, normal);
+        float score = high * pinch * spills;
+        if (observation == Observation.MissedSurveys)
+            score = Mathf.Max(score, SurfaceSpill(wave.Y, depth, slope, high, 1.0f - area, threshold, storm));
+        return new Probe(score, normal);
     }
 
-    private void Track(ref Event item, Vector2 eye, float clock, float dt, float scale, float storm, FftSea sea)
+    private float SurfaceSpill(float height, float depth, Vector2 slope, float high, float compression, float threshold, float storm)
+    {
+        // A sparse observer can encounter an already spilling shoal or wind face between spectral onsets.
+        // These are the depth-limited and wind-face terms used by the visible lip in ocean_surface.gdshaderinc.
+        float wet = Mathf.SmoothStep(0.04f, 0.45f, depth + height);
+        float ratio = 2.0f * height / Mathf.Max(depth, 0.28f);
+        float breaker = Mathf.SmoothStep(BreakerHeightDepthRatio.X, BreakerHeightDepthRatio.Y, ratio);
+        float shore = wet * breaker * Mathf.SmoothStep(SwashFaceSlope.X, SwashFaceSlope.Y, slope.Length());
+        float wind = Mathf.SmoothStep(WindFaceSlope.X, WindFaceSlope.Y, -slope.Dot(_wind));
+        return Mathf.Max(CoastalBathymetry.ShoalingWeight(depth) * shore, high * wind * storm * Mathf.SmoothStep(0.025f, threshold, compression));
+    }
+
+    private void Track(ref Event item, Vector2 eye, float clock, float elapsed, float scale, float storm, FftSea sea, Observation observation)
     {
         if (item.Life <= 0.0f) return;
-        Vector2 predicted = item.Origin + item.Velocity * dt;
-        if (clock >= item.Birth + item.Life || predicted.DistanceSquaredTo(eye) > SurveyRadiusM * SurveyRadiusM * 1.8f)
+        if (clock >= item.Birth + item.Life)
         {
             item.Life = 0.0f;
             return;
         }
-        Probe center = ReadInstability(predicted, scale, storm, sea);
-        float ahead = ReadInstability(predicted + item.Normal * ProbeStepM, scale, storm, sea).Score;
-        float behind = ReadInstability(predicted - item.Normal * ProbeStepM, scale, storm, sea).Score;
+        Vector2 predicted = item.Origin + item.Velocity * elapsed;
+        if (predicted.DistanceSquaredTo(eye) > SurveyRadiusM * SurveyRadiusM * 1.8f)
+        {
+            item.Life = 0.0f;
+            return;
+        }
+        Probe center = ReadInstability(predicted, scale, storm, sea, observation);
+        float ahead = ReadInstability(predicted + item.Normal * ProbeStepM, scale, storm, sea, observation).Score;
+        float behind = ReadInstability(predicted - item.Normal * ProbeStepM, scale, storm, sea, observation).Score;
         float correction = Mathf.Clamp(ahead - behind, -1.0f, 1.0f);
         item.Normal = item.Normal.Lerp(center.Normal, 0.16f).Normalized();
         float speed = Mathf.Lerp(FairStormCrestSpeedMps.X, FairStormCrestSpeedMps.Y, storm) + correction * 4.0f;
         item.Velocity = item.Velocity.Lerp(item.Normal * speed, 0.36f);
-        item.Origin = predicted + item.Normal * (correction * dt * 3.0f);
+        item.Origin = predicted + item.Normal * (correction * Mathf.Min(elapsed, CorrectionHorizonS) * 3.0f);
         float target = Mathf.Max(center.Score, Mathf.Max(ahead, behind) * 0.74f);
-        item.Energy = Mathf.MoveToward(item.Energy, target, dt * LostCrestDecayPerSecond);
+        item.Energy = Mathf.MoveToward(item.Energy, target, elapsed * LostCrestDecayPerSecond);
+        if (observation == Observation.MissedSurveys && item.Energy < VisibleStrength) item.Life = 0.0f;
     }
 
     private int FreeSlot()
@@ -187,15 +285,15 @@ internal sealed class CrestFrontTracker
         segment = default;
         float age = clock - item.Birth;
         if (item.Life <= 0.0f || age <= 0.0f || age >= item.Life) return false;
-        float rise = Mathf.SmoothStep(0.0f, 0.32f, age);
+        float rise = Mathf.SmoothStep(0.0f, BreakingOnsetS, age);
         float fall = Mathf.SmoothStep(0.0f, 0.64f, item.Life - age);
         float strength = item.Energy * rise * fall * activity;
-        if (strength < 0.008f) return false;
-        float spread = Mathf.Lerp(2.2f, 4.7f, storm) * age;
-        float halfLength = 0.38f + spread * (0.65f + 0.24f * item.Seed);
+        if (strength < VisibleStrength) return false;
+        float spread = SpreadSpeed(storm) * age;
+        float halfLength = InitialHalfLengthM + spread * (0.65f + 0.24f * item.Seed);
         Vector2 tangent = new(-item.Normal.Y, item.Normal.X);
         Vector2 origin = item.Origin + item.Velocity * Mathf.Clamp(clock - _surveyClock, 0.0f, SurveyPeriodS);
-        origin += tangent * item.Side * spread * 0.40f;
+        origin += tangent * item.Side * spread * LateralDriftFraction;
         float width = Mathf.Lerp(0.98f, 1.78f, storm) * (0.88f + 0.26f * item.Seed);
         float bend = (item.Seed - 0.5f) * Mathf.Min(2.8f, halfLength * 0.55f);
         segment = new CrestSegment(origin, item.Normal, halfLength, width, strength, bend, item.Seed, item.Side);

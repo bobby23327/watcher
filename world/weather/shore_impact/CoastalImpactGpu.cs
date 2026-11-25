@@ -16,7 +16,7 @@ internal sealed partial class CoastalImpactGpu : IDisposable
     private readonly record struct Cell(Vector2 Position, Vector2 Outward, int Kind, int Changed);
 
     [StructLayout(LayoutKind.Sequential)]
-    private readonly record struct Forcing(Vector4 ShelterDomain, Vector2 Heading, Vector2 Gains, Vector2 FftTimes,
+    private readonly record struct Forcing(Vector4 CoastalGrid, Vector4 ShelterDomain, Vector2 Heading, Vector2 Gains, Vector2 FftTimes,
         Vector2 PacketTimes, float Clock, float Activity, float ShelterBlend, float Rise, float Choppiness,
         float PacketGain, int Count, int Resurvey);
 
@@ -98,7 +98,7 @@ internal sealed partial class CoastalImpactGpu : IDisposable
     {
         var times = (Vector2)water.GetShaderParameter("fft_sea_times");
         if (!(times.Y > times.X)) throw new InvalidOperationException("Shore impacts need two FFT snapshots.");
-        return new((Vector4)water.GetShaderParameter("swell_shelter_domain"), heading, (Vector2)water.GetShaderParameter("fft_sea_gains"),
+        return new((Vector4)water.GetShaderParameter("coastal_grid"), (Vector4)water.GetShaderParameter("swell_shelter_domain"), heading, (Vector2)water.GetShaderParameter("fft_sea_gains"),
             times, (Vector2)water.GetShaderParameter("particle_wave_times"), clock, activity, (float)water.GetShaderParameter("swell_shelter_blend"),
             (float)water.GetShaderParameter("offshore_rise_m"), (float)water.GetShaderParameter("orbital_steepness"),
             (float)water.GetShaderParameter("particle_wave_gain"), count, resurvey ? 1 : 0);

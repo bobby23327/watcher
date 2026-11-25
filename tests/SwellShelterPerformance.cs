@@ -54,7 +54,6 @@ public partial class SwellShelterPerformance : AsyncSceneTest
         station.Ocean.SelectPreset(WeatherPreset.SeaBreeze);
         _sea = station.GetNode<Ocean>("Weather/Sea");
         _game.Player.ProcessMode = Node.ProcessModeEnum.Disabled;
-        _game.Display.Hide();
         var camera = _game.Player.Lens;
         camera.LookAtFromPosition(new Vector3(-60, 24, -46), new Vector3(-112, 16, -93));
         _referencePose = camera.GlobalTransform;

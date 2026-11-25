@@ -12,15 +12,15 @@ public partial class RainSplashes : MultiMeshInstance3D
     private const float PeripheralRadius = 1.5f;
     private const float WalkingRampClearance = 0.30f;
     private const float OverhangCheckHeight = 5f;
-    private const float CoastalWaterBand = 10f;
+    [Export] public StringName[] StoneImpactGroups { get; set; } = [];
     private readonly record struct Strike(ImpactSurface Surface, Transform3D Local, float Age, float Seed);
     private readonly Dictionary<MeshInstance3D, ImpactSurface> _surfaces = new();
     private readonly List<Strike> _live = new(Capacity);
     private readonly RandomNumberGenerator _random = new();
     private readonly PhysicsRayQueryParameters3D _cover = new();
     private Weather _weather;
-    private TowerShelter _shelter;
-    private PorchPuddle[] _basins;
+    private ExposureField _exposure;
+    private IReadOnlyCollection<IRainBasin> _basins;
 
     public override void _Ready()
     {
@@ -28,10 +28,10 @@ public partial class RainSplashes : MultiMeshInstance3D
             Mesh = MakeSpray(), InstanceCount = Capacity, VisibleInstanceCount = 0 };
     }
 
-    internal void Bind(Weather weather, TowerShelter shelter, PorchPuddle[] basins)
+    internal void Bind(Weather weather, ExposureField exposure, IReadOnlyCollection<IRainBasin> basins)
     {
         _weather = weather;
-        _shelter = shelter;
+        _exposure = exposure;
         _basins = basins;
         ((ShaderMaterial)MaterialOverride).SetShaderParameter("fall_speed", Weather.RainFallSpeed);
     }
@@ -39,8 +39,15 @@ public partial class RainSplashes : MultiMeshInstance3D
     internal void Register(MeshInstance3D mesh)
     {
         bool deck = mesh.IsInGroup(DeckGroup);
-        if (deck || mesh.IsInGroup("detail_steps") || mesh.IsInGroup("detail_apron"))
+        if (deck || Array.Exists(StoneImpactGroups, mesh.IsInGroup))
             _surfaces.Add(mesh, new ImpactSurface(mesh, deck));
+    }
+
+    internal void ClearSurfaces()
+    {
+        _surfaces.Clear();
+        _live.Clear();
+        Multimesh.VisibleInstanceCount = 0;
     }
 
     internal void Remove(MeshInstance3D mesh)
@@ -99,8 +106,8 @@ public partial class RainSplashes : MultiMeshInstance3D
     private bool Exposed(Vector3 point)
     {
         var air = _weather.SampleAt(point);
-        if (air.RainRate <= 0 || _shelter.Encloses(point)) return false;
-        if (point.Y < CoastalWaterBand && point.Y < _weather.SampleHeight(new Vector2(point.X, point.Z))) return false;
+        if (air.RainRate <= 0 || _exposure.Sample(point).Sheltered) return false;
+        if (point.Y < _weather.SampleHeight(new Vector2(point.X, point.Z))) return false;
         foreach (var pool in _basins)
             if (pool.Covers(point)) return false;
         var wind = air.Velocity / Weather.RainFallSpeed;

@@ -1,0 +1,13 @@
+[gd_resource type="Resource" format=3]
+
+[ext_resource type="Script" path="res://world/weather/wind/WindSurveyDefinition.cs" id="definition"]
+
+[resource]
+script = ExtResource("definition")
+HeightsPath = "res://world/weather/wind/island_clearance.res"
+GridSide = 384
+CellMeters = 0.5
+SweepRadius = 1.15
+ElevationRange = Vector2(0, 80)
+WakeRadius = 4.55
+WakeHeight = 18

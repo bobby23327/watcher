@@ -1,9 +1,14 @@
 using Godot;
 using System;
+using Watcher.Domain.Weather;
+
+public enum CourseWind { StageProfile, CurrentFlow }
 
 [Tool, GlobalClass]
 public partial class WeatherProcess : Resource
 {
+    [Export] public ProgramCompletion Completion { get; set; }
+    [Export] public CourseWind InitialCourseWind { get; set; }
     [Export] public string DisplayName { get; set; } = "";
     [Export] public Godot.Collections.Array<WeatherStage> Stages { get; set; } = new();
     [Export(PropertyHint.Range, "0.1,100,0.1,or_greater,suffix:km")]
@@ -15,6 +20,8 @@ public partial class WeatherProcess : Resource
     {
         if (string.IsNullOrWhiteSpace(DisplayName))
             throw new ArgumentException("A weather process needs a display name.", nameof(DisplayName));
+        if (!Enum.IsDefined(Completion)) throw new ArgumentOutOfRangeException(nameof(Completion));
+        if (!Enum.IsDefined(InitialCourseWind)) throw new ArgumentOutOfRangeException(nameof(InitialCourseWind));
         if (!float.IsFinite(SpawnDistanceKm) || SpawnDistanceKm <= 0)
             throw new ArgumentOutOfRangeException(nameof(SpawnDistanceKm));
         if (!float.IsFinite(CrossTrackKm))

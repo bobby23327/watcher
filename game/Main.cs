@@ -1,4 +1,5 @@
 using Godot;
+using System;
 
 public partial class Main : IslandVisit
 {
@@ -11,6 +12,10 @@ public partial class Main : IslandVisit
         Settings,
     }
 
+    [Export(PropertyHint.File, "*.tscn")] public string DeveloperSurveyPath { get; set; } = "";
+    private bool CanTour => OS.IsDebugBuild() && !string.IsNullOrEmpty(DeveloperSurveyPath);
+    private GroundTracks _tracks;
+    private Window _window;
     public PatrolPlayer Player { get; private set; }
     public Marker3D Start { get; private set; }
     private CanvasLayer _breakPanel;
@@ -26,29 +31,87 @@ public partial class Main : IslandVisit
         base._Ready();
         Player.ConfigureWater(Station.SeaHeightAt);
         Player.BindStorm(GetNode<PatrolStorm>("Storm"), Station);
-        var tracks = new GroundTracks();
-        Station.AddChild(tracks);
-        tracks.Bind(Station.GetNode<Island>("BasaltIsland"), Station.SeaHeightAt);
-        Player.GetNode<Footsteps>("Footsteps").Planted += tracks.Plant;
-        Player.Lens.Compositor = Rig.Camera.Compositor;
+        BindTracks();
+        Player.Lens.Compositor = BaseCompositor;
         var view = GetNode<ObservationPoint>("SettingsView");
         view.Attach(Station);
-        _settings.BindPreview(view, Player.Lens);
+        _settings.BindPreview(view, Player.Lens, BaseCompositor);
         BindMenus();
-        GetWindow().FocusExited += SuspendForFocusLoss;
-        GetWindow().FocusEntered += ResumeOnFocus;
+        _window = GetWindow();
+        _window.FocusExited += SuspendForFocusLoss;
+        _window.FocusEntered += ResumeOnFocus;
         SpawnPlayer();
         SetSession(Session.Patrol);
+    }
+
+    private void BindTracks()
+    {
+        _tracks = new GroundTracks();
+        Station.AddChild(_tracks);
+        _tracks.Bind(Station.Coast.Island, Station.SeaHeightAt);
+        Player.Planted += _tracks.Plant;
+        Player.TreeExiting += UnbindTracks;
+        _tracks.TreeExiting += UnbindTracks;
+    }
+
+    private void UnbindTracks()
+    {
+        if (_tracks == null) return;
+        Player.Planted -= _tracks.Plant;
+        Player.TreeExiting -= UnbindTracks;
+        _tracks.TreeExiting -= UnbindTracks;
+        _tracks = null;
     }
 
     private void BindMenus()
     {
         GetNode<Button>("%Resume").Pressed += () => SetSession(Session.Patrol);
         GetNode<Button>("%Settings").Pressed += () => SetSession(Session.Settings);
-        _settings.Closed += () => SetSession(Session.CursorReleased);
+        _settings.Closed += OnSettingsClosed;
         var tools = GetNode<Button>("%Tools");
-        tools.Visible = OS.IsDebugBuild();
+        tools.Visible = CanTour;
         tools.Pressed += () => SetSession(Session.DeveloperSurvey);
+    }
+
+    private void OnSettingsClosed() => SetSession(Session.CursorReleased);
+
+    public override void _ExitTree()
+    {
+        UnbindTracks();
+        if (IsInstanceValid(_settings)) _settings.Closed -= OnSettingsClosed;
+        if (IsInstanceValid(_window))
+        {
+            _window.FocusExited -= SuspendForFocusLoss;
+            _window.FocusEntered -= ResumeOnFocus;
+        }
+        base._ExitTree();
+    }
+
+    private void LoadSurvey()
+    {
+        if (HasSurvey) return;
+        var scene = GD.Load<PackedScene>(DeveloperSurveyPath)
+            ?? throw new InvalidOperationException($"Cannot load the developer survey at {DeveloperSurveyPath}.");
+        var module = scene.Instantiate<SurveyControls>();
+        AddChild(module);
+        try { AttachSurvey(module); }
+        catch
+        {
+            RemoveChild(module);
+            module.QueueFree();
+            throw;
+        }
+    }
+
+    protected override void OnSurveyDetached()
+    {
+        if (_session == Session.DeveloperSurvey) Callable.From(ResumeAfterSurveyRemoval).CallDeferred();
+    }
+
+    private void ResumeAfterSurveyRemoval()
+    {
+        if (IsInstanceValid(this) && IsInsideTree() && !HasSurvey && _session == Session.DeveloperSurvey)
+            SetSession(Session.Patrol);
     }
 
     public void SpawnPlayer()
@@ -60,12 +123,14 @@ public partial class Main : IslandVisit
     private void SetSession(Session next)
     {
         var previous = _session;
-        _session = next;
         var touring = next == Session.DeveloperSurvey;
+        if (touring) LoadSurvey();
+        _session = next;
         var walking = next == Session.Patrol;
-        Tour.SetActive(touring);
+        if (!touring && HasSurvey && previous == Session.DeveloperSurvey) Tour.SetActive(false);
         _breakPanel.Visible = next == Session.CursorReleased;
         Player.SetControlled(walking);
+        if (touring) Tour.SetActive(true);
         Input.MouseMode = walking ? Input.MouseModeEnum.Captured : Input.MouseModeEnum.Visible;
         if (next == Session.Settings)
             _settings.Open();
@@ -102,11 +167,11 @@ public partial class Main : IslandVisit
             }
             return;
         }
-        if (key.PhysicalKeycode == Key.Quoteleft && OS.IsDebugBuild())
+        if (key.PhysicalKeycode == Key.Quoteleft && CanTour)
         {
             SetSession(_session == Session.DeveloperSurvey ? Session.Patrol : Session.DeveloperSurvey);
         }
-        else if (key.PhysicalKeycode == Key.Escape && !Display.IsEditing)
+        else if (key.PhysicalKeycode == Key.Escape && (!HasSurvey || !Tour.IsEditing))
         {
             SetSession(_session == Session.Patrol ? Session.CursorReleased : Session.Patrol);
         }

@@ -1,7 +1,7 @@
 using Godot;
 
 [Tool]
-public partial class PorchPuddle : MeshInstance3D, IEnvironmentPlayback
+public partial class PorchPuddle : MeshInstance3D, IEnvironmentPlayback, IRainBasin
 {
     private const float CaptureWidthMeters = 2.4f;
     private const float FadeStartMeters = 15.0f;
@@ -36,6 +36,7 @@ public partial class PorchPuddle : MeshInstance3D, IEnvironmentPlayback
         _surface = (ShaderMaterial)MaterialOverride;
         _size = ((PlaneMesh)Mesh).Size;
         _surface.SetShaderParameter("basin_size", _size);
+        _surface.SetShaderParameter("fill", _fill);
         _capture = GetNode<PlanarReflection>("PlanarReflection");
     }
 
@@ -60,7 +61,7 @@ public partial class PorchPuddle : MeshInstance3D, IEnvironmentPlayback
         _capture.UpdatePool(observer, _surface, GlobalPosition, CaptureWidthMeters, CapturePixels, weight);
     }
 
-    internal bool Covers(Vector3 world)
+    public bool Covers(Vector3 world)
     {
         var local = ToLocal(world);
         return IsVisibleInTree() && Mathf.Abs(local.Y) < 0.075f && IsWater(new Vector2(local.X, local.Z));

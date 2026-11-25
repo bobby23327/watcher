@@ -1,5 +1,6 @@
 [gd_scene load_steps=4 format=3]
 
+[ext_resource type="Resource" path="res://world/interaction/shore_stone.tres" id="shore_stone_surface"]
 [ext_resource type="ArrayMesh" path="res://world/island/meshes/main_bridge_approach.res" id="steps"]
 [ext_resource type="Material" path="res://world/island/materials/masonry.tres" id="stone"]
 [ext_resource type="ConcavePolygonShape3D" path="res://world/island/meshes/main_bridge_grade.res" id="grade"]
@@ -11,6 +12,7 @@ mesh = ExtResource("steps")
 material_override = ExtResource("stone")
 
 [node name="WalkingSurface" type="StaticBody3D" parent="." groups=["island_walkable"]]
+metadata/ground_surface = ExtResource("shore_stone_surface")
 
 [node name="LandingAndGrade" type="CollisionShape3D" parent="WalkingSurface"]
 shape = ExtResource("grade")

@@ -1,63 +1,67 @@
 using Godot;
 using System;
+using System.Collections.Generic;
+using System.Linq;
 
 internal partial class GroundTracks : Node, IEnvironmentPlayback
 {
     private const float WashInterval = 0.2f;
-    private const float TurfReach = TurfMesh.TurfCushion + TurfMesh.TurfEdgeHeight + 0.04f;
-    private readonly FootprintField _field = new();
-    private readonly ShelfProfile _sediment = GD.Load<ShelfProfile>("res://world/island/littoral/profile.tres")
-        ?? throw new InvalidOperationException("Ground tracks require the shell beach sediment profile.");
-    private MeshInstance3D _shelf, _turf;
-    private StaticBody3D _beach, _bedrock;
+    private FootprintField _field;
+    private readonly record struct Receiver(FootprintSurface Surface, ShaderMaterial Material);
+    private readonly Dictionary<Node, Receiver> _surfaces = new();
+    private Node _terrain;
     private Func<Vector2, float> _seaHeight;
     private float _washClock;
     private bool _blending;
     public float EnvironmentRate { private get; set; } = 1;
 
-    public override void _Notification(int what)
+    internal void Bind(Node terrain, Func<Vector2, float> seaHeight)
     {
-        if (what == NotificationPredelete) _field.Dispose();
-    }
-
-    internal void Bind(Island island, Func<Vector2, float> seaHeight)
-    {
+        ArgumentNullException.ThrowIfNull(terrain);
         ArgumentNullException.ThrowIfNull(seaHeight);
+        if (_terrain != null) throw new InvalidOperationException("Ground tracks already have a terrain.");
+        if (!terrain.IsInsideTree() || !IsInsideTree() || terrain.GetTree() != GetTree())
+            throw new InvalidOperationException("Ground tracks and terrain must share an active tree.");
+        _field = new FootprintField();
+        _terrain = terrain;
         _seaHeight = seaHeight;
-        _shelf = island.GetNode<MeshInstance3D>("Littoral/ContinentalShelf");
-        _beach = _shelf.GetNode<StaticBody3D>("WalkableBed");
-        _turf = island.GetNode<MeshInstance3D>("Woodland/MeadowTurf");
-        _bedrock = island.GetNode<StaticBody3D>("CliffCollision");
-        foreach (var receiver in new[] { _shelf, _turf })
-        {
-            if (receiver.MaterialOverride is not ShaderMaterial { ResourceLocalToScene: true } surface)
-                throw new InvalidOperationException($"Ground tracks require an island-local material on {receiver.Name}.");
-            _field.Bind(surface);
-        }
+        foreach (var receiver in terrain.FindChildren("*", "", true, false).OfType<FootprintSurface>())
+            Register(receiver);
+        GetTree().NodeRemoved += Forget;
     }
 
-    internal void Plant(Footsteps.Footfall foot)
+    private void Register(FootprintSurface receiver)
     {
-        if (foot.Collider == _beach)
+        var material = receiver.Material;
+        if (!_surfaces.TryAdd(receiver.Support, new(receiver, material)))
+            throw new InvalidOperationException($"Multiple footprint receivers on {receiver.Support.GetPath()}.");
+        _field.Bind(material);
+    }
+
+    private void Forget(Node node)
+    {
+        var body = node is FootprintSurface surface ? surface.GetParent() : node;
+        if (body != null && _surfaces.Remove(body, out var removed)) _field.Unbind(removed.Material);
+        if (node == _terrain) DisconnectTerrain();
+    }
+
+    internal void Plant(Footfall foot)
+    {
+        if (_terrain == null || !_terrain.IsAncestorOf(foot.Collider)) return;
+        if (!_surfaces.TryGetValue(foot.Collider, out var receiver))
         {
-            var p = _shelf.ToLocal(foot.Position);
-            if (_sediment.SandExtent(new Vector2(p.X, p.Z)) > 0.1f)
-                _field.Stamp(foot.Position, foot, true);
+            var surface = foot.Collider.GetChildren().OfType<FootprintSurface>().SingleOrDefault();
+            if (surface == null) return;
+            Register(surface);
+            receiver = _surfaces[foot.Collider];
         }
-        else if (foot.Collider == _bedrock && _turf.Mesh.GetSurfaceCount() > 0)
-        {
-            // The player stands on rock collision underneath a thinner, discontinuous peat mesh.
-            var reach = Vector3.Up * TurfReach;
-            var hit = _turf.Mesh.GenerateTriangleMesh().IntersectSegment(
-                _turf.ToLocal(foot.Position + reach), _turf.ToLocal(foot.Position - reach));
-            if (hit.Count != 0)
-                _field.Stamp(_turf.ToGlobal(hit["position"].AsVector3()), foot, false);
-        }
+        if (receiver.Surface.TryProject(foot.Position, out var mark))
+            _field.Stamp(mark, foot, receiver.Surface.Tidal);
     }
 
     public override void _Process(double delta)
     {
-        if (EnvironmentRate == 0) return;
+        if (_terrain == null || EnvironmentRate == 0) return;
         _washClock += (float)delta * EnvironmentRate;
         if (_washClock >= WashInterval)
         {
@@ -65,6 +69,22 @@ internal partial class GroundTracks : Node, IEnvironmentPlayback
             _washClock = 0;
         }
         if (_blending)
-            ((ShaderMaterial)_shelf.MaterialOverride).SetShaderParameter("sole_wash_fraction", _washClock / WashInterval);
+            foreach (var surface in _surfaces.Values)
+                if (surface.Surface.Tidal) surface.Material.SetShaderParameter("sole_wash_fraction", _washClock / WashInterval);
     }
+
+    private void DisconnectTerrain()
+    {
+        if (_terrain == null) return;
+        GetTree().NodeRemoved -= Forget;
+        _field.Dispose();
+        _field = null;
+        _surfaces.Clear();
+        _washClock = 0;
+        _blending = false;
+        _terrain = null;
+        _seaHeight = null;
+    }
+
+    public override void _ExitTree() => DisconnectTerrain();
 }

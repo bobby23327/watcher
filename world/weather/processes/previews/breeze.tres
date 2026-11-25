@@ -1,0 +1,18 @@
+[gd_resource type="Resource" script_class="WeatherPreview" format=3]
+
+[ext_resource type="Script" path="res://world/weather/processes/WeatherPreview.cs" id="preview"]
+[ext_resource type="Script" path="res://world/weather/processes/WeatherStage.cs" id="stage"]
+
+[sub_resource type="Resource" id="Entry"]
+script = ExtResource("stage")
+DisplayName = "海风"
+Sea = 0
+Cell = 0
+
+[resource]
+script = ExtResource("preview")
+Completion = 1
+InitialCourseWind = 1
+DisplayName = "海风"
+Preset = 0
+Stages = Array[ExtResource("stage")]([SubResource("Entry")])

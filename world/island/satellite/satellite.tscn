@@ -1,5 +1,6 @@
 [gd_scene load_steps=10 format=3]
 
+[ext_resource type="Resource" path="res://world/interaction/shore_stone.tres" id="shore_stone_surface"]
 [ext_resource type="Script" path="res://world/island/satellite/Satellite.cs" id="root"]
 [ext_resource type="ArrayMesh" path="res://world/island/meshes/satellite_columns.res" id="cliff"]
 [ext_resource type="ConcavePolygonShape3D" path="res://world/island/meshes/satellite_cliff_collision.res" id="surface"]
@@ -22,6 +23,7 @@ mesh = ExtResource("flora")
 material_override = ExtResource("plants")
 
 [node name="RockCollision" type="StaticBody3D" parent="." groups=["island_walkable"]]
+metadata/ground_surface = ExtResource("shore_stone_surface")
 
 [node name="JointedCliffs" type="CollisionShape3D" parent="RockCollision"]
 shape = ExtResource("surface")
@@ -31,6 +33,7 @@ mesh = ExtResource("trail")
 material_override = ExtResource("stone")
 
 [node name="WalkingSurface" type="StaticBody3D" parent="PilotsLookoutTrail" groups=["island_walkable"]]
+metadata/ground_surface = ExtResource("shore_stone_surface")
 
 [node name="ApproachAndLookout" type="CollisionShape3D" parent="PilotsLookoutTrail/WalkingSurface"]
 shape = ExtResource("grade")

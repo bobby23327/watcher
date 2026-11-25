@@ -1,290 +1,240 @@
 using Godot;
 using System;
+using Watcher.Domain.Environment;
+using Activity = Watcher.Domain.Environment.GullActivity;
+using static Watcher.Domain.Environment.GullFlightDecisions;
 using static GullHabitat;
 
 [Tool]
 public partial class Gulls : Node3D, IEnvironmentPlayback
 {
     public const int FlockSize = 32;
-    private const float NeighbourRadius = 10, SeparationRadius = 2.8f, OffshoreRadius = 145;
-    private const float DecisionInterval = 0.17f, MaxStep = 1f / 24;
-    private enum Activity { Soaring, Entering, Landing, Settling, Perched, Turning, PushOff, Launching, Offshore }
+    private const ulong FlockSeed = 42179;
+    private const float OffshoreRadius = 145;
+    private const float WingStandOffMeters = 0.07f;
+    private const float EnvelopeMarginMeters = 0.015f;
+    internal const float MaxBodyScale = 1.07f;
+    private const float NormalStep = 1f / 24, AcceleratedStep = 1f / 12, AcceleratedRate = 4;
+    private const float PreviewTerrainHeight = 17;
+    private const int DecisionBatchSize = 4;
+    private const int SpawnClearanceAttempts = 24;
 
-    private sealed class Bird
+    private struct Bird
     {
-        public Vector3 Position, Velocity, Heading, Cruise, Runway;
+        public Vector3 Position, AirVelocity, Heading, CruiseAir, Wind, WindTarget, LocalRunway;
+        public Vector3 LaunchTarget, LaunchDirection, LandingStart, PlayerLook, CalmExit;
         public float Pace, Endurance, RestIn, RetryIn, Bank, Lift, LiftDebt, BeatTime, YawRate;
-        public GullModel Model;
+        public float Size, Boldness, Gust, Flare, StrongLiftTime, LaunchAge, LandingPhase, LandingRate, LandingEnergy;
+        public float RailGrip, CallIn, CallPose, AlarmIn;
+        public GullFlightCycle Motion;
         public Activity Mode;
         public GullPerch Perch;
-    }
-
-    private struct Neighbours
-    {
-        public Vector3 Alignment, Toward, Separation;
-        public float Weight;
+        public ApproachKind Approach;
+        public TakeoffKind Takeoff;
+        public readonly Vector3 GroundVelocity => AirVelocity + Wind;
+        public readonly Vector3 Runway => Perch.Surface.ToGlobal(LocalRunway);
     }
 
     private float _environmentRate = 1;
     public float EnvironmentRate
     {
-        set => _environmentRate = float.IsFinite(value) && value >= 0
-            ? value : throw new ArgumentOutOfRangeException(nameof(value));
+        set
+        {
+            if (!float.IsFinite(value) || value < 0) throw new ArgumentOutOfRangeException(nameof(value));
+            _environmentRate = value;
+            _calls?.SetPaused(value == 0);
+        }
     }
+
     private readonly Bird[] _birds = new Bird[FlockSize];
     private readonly GullModel[] _models = new GullModel[FlockSize];
-    private readonly Neighbours[] _near = new Neighbours[FlockSize];
-    private readonly RandomNumberGenerator _random = new() { Seed = 42179 };
-    private PhysicsShapeQueryParameters3D _sweep;
-    private SphereShape3D _wings;
+    private readonly RandomNumberGenerator _random = new() { Seed = FlockSeed };
+    private readonly RandomNumberGenerator _detailRandom = new() { Seed = FlockSeed };
+    private PhysicsShapeQueryParameters3D _sweep, _flightSweep, _largeFlightSweep, _envelopeSweep;
+    private PhysicsRayQueryParameters3D _bodyRay;
+    private Shape3D _sweepShape;
+    private SphereShape3D _wingEnvelope;
     private CylinderShape3D _levelWings;
     private GullHabitat _habitat;
     private Weather _weather;
-    private float _departure, _nextDecision;
+    private GullCalls _calls;
+    private Vector2 _departureBlend;
+    private float _simulatedSeconds;
+    private int _nextBird, _exactSweeps, _broadPhaseSweeps, _lowApproachLandings;
+    private float _touchdownVerticalSpeed;
     private bool _spawned, _allOffshore;
+    private bool Accelerated => _environmentRate > AcceleratedRate;
     private Vector3 Home => _habitat?.Home ?? GlobalPosition;
+    private float DepartureWeight => Mathf.Min(1, _departureBlend.X + _departureBlend.Y);
+    private bool DeadCalm => _departureBlend.Y >= _departureBlend.X && _departureBlend.Y > 0;
+    internal (int Exact, int BroadPhase) SweepStats => (_exactSweeps, _broadPhaseSweeps);
+    internal (float TouchdownVerticalSpeed, int LowApproachLandings) LandingStats =>
+        (_touchdownVerticalSpeed, _lowApproachLandings);
 
-    internal (Vector3 Position, Vector3 Heading, bool Soaring, bool Launching, bool Perched, bool OnRail) Observe(int index)
+    internal (Vector3 Position, Vector3 Heading, bool Soaring, bool Launching, bool Perched, bool OnRail, Activity Mode) Observe(int index)
     {
-        var b = _birds[index];
-        bool perched = OnSupport(b.Mode);
-        return (b.Position, b.Heading, b.Mode == Activity.Soaring, b.Mode == Activity.Launching,
-            perched, perched && b.Perch.Support == GullSupport.Rail);
+        ref readonly var bird = ref _birds[index];
+        bool perched = OnSupport(bird.Mode);
+        return (bird.Position, bird.Heading, bird.Mode == Activity.Soaring, bird.Mode == Activity.Launching,
+            perched, perched && bird.Perch.Support == GullSupport.Rail, bird.Mode);
     }
-
-    private static bool OnSupport(Activity mode) =>
-        mode is Activity.Settling or Activity.Perched or Activity.Turning or Activity.PushOff;
 
     public override void _Ready()
     {
         _weather = GetParent() as Weather;
-        _wings = new SphereShape3D { Radius = GullModel.HalfSpan + 0.07f };
+        _flightSweep = new PhysicsShapeQueryParameters3D { Shape = new SphereShape3D { Radius = GullModel.HalfSpan } };
+        _largeFlightSweep = new PhysicsShapeQueryParameters3D { Shape = new SphereShape3D { Radius = GullModel.HalfSpan * MaxBodyScale } };
+        _wingEnvelope = new SphereShape3D { Radius = GullModel.HalfSpan + WingStandOffMeters };
         _levelWings = new CylinderShape3D { Radius = GullModel.HalfSpan + 0.03f, Height = 0.36f };
-        _sweep = new PhysicsShapeQueryParameters3D { Shape = _wings, Margin = 0.015f };
+        _envelopeSweep = new PhysicsShapeQueryParameters3D { Shape = _wingEnvelope, Margin = EnvelopeMarginMeters };
+        _sweep = new PhysicsShapeQueryParameters3D { Shape = _levelWings, Margin = EnvelopeMarginMeters };
+        _sweepShape = _levelWings;
+        _bodyRay = new PhysicsRayQueryParameters3D { HitBackFaces = true };
         for (int i = 0; i < FlockSize; i++) _models[i] = new GullModel(this, i);
+        _calls = new GullCalls(this);
         PhysicsInterpolationMode = PhysicsInterpolationModeEnum.Off;
     }
 
-    internal void BindCoast(Image heights, Transform3D coast, CollisionShape3D gallery, params CollisionShape3D[] rocks)
+    internal void BindCoast(Image heights, Node3D coast, float cellMeters)
     {
-        _habitat = new GullHabitat(heights, coast, gallery, rocks);
+        _habitat = new GullHabitat(heights, coast, cellMeters);
+        float heaviestSpan = GullModel.HalfSpan * MaxBodyScale;
+        _wingEnvelope.Radius = heaviestSpan + WingStandOffMeters;
+        _levelWings.Radius = heaviestSpan + 0.03f;
         _spawned = false;
     }
 
-    public void SetDeparture(float weight)
+    public void SetDeparture(float weight) => SetDeparture(new Vector2(weight, 0));
+
+    internal void RouteCalls(StringName bus) => _calls.SetBus(bus);
+
+    internal void SetDeparture(Vector2 blend)
     {
-        if (!float.IsFinite(weight) || weight < 0 || weight > 1) throw new ArgumentOutOfRangeException(nameof(weight));
-        _departure = weight;
+        if (!blend.IsFinite() || blend.X < 0 || blend.X > 1 || blend.Y < 0 || blend.Y > 1)
+            throw new ArgumentOutOfRangeException(nameof(blend));
+        _departureBlend = blend;
     }
 
     private void Spawn(PhysicsDirectSpaceState3D space)
     {
-        for (int i = 0; i < FlockSize; i++)
-        {
-            float angle = _random.RandfRange(0, Mathf.Tau);
-            var radial = new Vector3(Mathf.Cos(angle), 0, Mathf.Sin(angle));
-            var p = Home + radial * _random.RandfRange(9, 38);
-            p.Y = Mathf.Max(Height(p), Home.Y + 11) + _random.RandfRange(5, 14);
-            while (!Clear(space, p, Basis.Identity, _wings)) p.Y += 2;
-            var heading = radial.Cross(Vector3.Up) * (_random.Randf() > 0.45f ? 1 : -1);
-            var b = new Bird { Position = p, Heading = heading, Pace = _random.RandfRange(5.3f, 7.6f),
-                Endurance = _random.RandfRange(23, 53), RestIn = _random.RandfRange(1, 32), Model = _models[i] };
-            b.Cruise = b.Velocity = heading * b.Pace;
-            b.Model.Advance(GullClip.Glide, angle / Mathf.Tau * b.Model.Length(GullClip.Glide));
-            _birds[i] = b;
-        }
-        _nextDecision = 0;
+        _random.Seed = _detailRandom.Seed = FlockSeed;
+        for (int i = 0; i < FlockSize; i++) _birds[i] = SpawnBird(space, i);
+        _nextBird = 0;
         _spawned = true;
+    }
+
+    private Bird SpawnBird(PhysicsDirectSpaceState3D space, int index)
+    {
+        float angle = _random.RandfRange(0, Mathf.Tau);
+        var radial = new Vector3(Mathf.Cos(angle), 0, Mathf.Sin(angle));
+        var p = Home + radial * _random.RandfRange(9, 38);
+        p.Y = Mathf.Max(Height(p), Home.Y + 11) + _random.RandfRange(5, 14);
+        for (int lift = 0; lift < SpawnClearanceAttempts && !Clear(space, p, Basis.Identity, _wingEnvelope); lift++)
+        {
+            if (lift == SpawnClearanceAttempts - 1) throw new InvalidOperationException("No clear spawn volume for gull flock.");
+            p.Y += 2;
+        }
+        var heading = radial.Cross(Vector3.Up) * (_random.Randf() > 0.45f ? 1 : -1);
+        var bird = new Bird { Position = p, Heading = heading, Pace = _random.RandfRange(5.3f, 7.6f),
+            Endurance = _random.RandfRange(23, 53), RestIn = _random.RandfRange(1, 32),
+            Motion = new(_models[index].Profile), Size = _detailRandom.RandfRange(0.93f, MaxBodyScale),
+            Boldness = _detailRandom.Randf(), CallIn = _detailRandom.RandfRange(16, 42), AlarmIn = float.PositiveInfinity };
+        UpdateAirField(ref bird);
+        bird.Wind = bird.WindTarget;
+        bird.CruiseAir = bird.AirVelocity = heading * bird.Pace;
+        bird.Motion.Advance(GullClip.Glide, angle / Mathf.Tau * bird.Motion.Duration(GullClip.Glide));
+        return bird;
     }
 
     public override void _PhysicsProcess(double delta)
     {
-        if (_spawned && (_environmentRate == 0 || _allOffshore && _departure >= 0.99f)) return;
+        var camera = GetViewport().GetCamera3D();
+        if (_spawned && _environmentRate == 0) { DrawFlock(camera, 0); return; }
+        if (_spawned && _allOffshore && DepartureWeight >= 0.99f) return;
         var space = GetWorld3D().DirectSpaceState;
+        _habitat?.RefreshClearanceFrame();
         if (!_spawned) Spawn(space);
-        var wind2 = _weather?.Conditions.Velocity ?? Vector2.Zero;
-        var wind = new Vector3(wind2.X, 0, wind2.Y);
+        var observer = PatrolObserver(camera);
         float elapsed = (float)delta * _environmentRate;
+        if (elapsed > 0) DecideBatch(space);
         while (elapsed > 0)
         {
-            float dt = Mathf.Min(elapsed, MaxStep);
-            Step(space, wind, dt);
+            float dt = Mathf.Min(elapsed, Accelerated ? AcceleratedStep : NormalStep);
+            _simulatedSeconds += dt;
+            for (int i = 0; i < FlockSize; i++) Advance(space, i, observer, dt);
             elapsed -= dt;
         }
-        DrawFlock();
+        DrawFlock(camera, (float)delta);
     }
 
-    private void Step(PhysicsDirectSpaceState3D space, Vector3 wind, float dt)
+    private void DecideBatch(PhysicsDirectSpaceState3D space)
     {
-        _nextDecision -= dt;
-        if (_nextDecision <= 0)
+        CacheDistances();
+        for (int count = 0; count < DecisionBatchSize; count++)
         {
-            FindNeighbours();
-            for (int i = 0; i < FlockSize; i++) Decide(space, _birds[i], _near[i], wind);
-            _nextDecision += DecisionInterval;
-        }
-        foreach (var b in _birds) Advance(space, b, dt);
-    }
-
-    private void FindNeighbours()
-    {
-        Array.Clear(_near);
-        for (int i = 0; i < FlockSize; i++)
-        {
-            if (_birds[i].Mode != Activity.Soaring) continue;
-            for (int j = i + 1; j < FlockSize; j++)
-            {
-                if (_birds[j].Mode != Activity.Soaring) continue;
-                var offset = _birds[j].Position - _birds[i].Position;
-                float distance = offset.Length();
-                if (distance >= NeighbourRadius || distance < 0.001f) continue;
-                float w = 1 - distance / NeighbourRadius;
-                var repel = -offset / distance * Mathf.Max(0, 1 - distance / SeparationRadius);
-                AddNeighbour(ref _near[i], _birds[j].Velocity, offset, repel, w);
-                AddNeighbour(ref _near[j], _birds[i].Velocity, -offset, -repel, w);
-            }
+            Decide(space, _nextBird);
+            _nextBird = (_nextBird + 1) % FlockSize;
         }
     }
 
-    private static void AddNeighbour(ref Neighbours near, Vector3 velocity, Vector3 offset, Vector3 repel, float w)
+    private void Decide(PhysicsDirectSpaceState3D space, int index)
     {
-        near.Alignment += velocity * w;
-        near.Toward += offset * w;
-        near.Separation += repel;
-        near.Weight += w;
-    }
-
-    private void Decide(PhysicsDirectSpaceState3D space, Bird b, Neighbours near, Vector3 wind)
-    {
-        bool departing = _departure > (b.Pace - 5) * 0.16f + 0.10f;
-        if (b.Mode == Activity.Offshore && !departing) b.Mode = Activity.Soaring;
-        if (b.Mode == Activity.Perched && (departing || b.RestIn <= 0)) b.Mode = Activity.Turning;
-        if (departing && b.Mode == Activity.Entering) GoAround(b, space);
-        if (departing && b.Mode == Activity.Landing) Launch(b);
-        if (b.Mode != Activity.Soaring) return;
-        var radial = Flat(b.Position - Home);
-        if (departing && radial.Length() >= OffshoreRadius)
+        ref var bird = ref _birds[index];
+        if (RequiresPerch(bird.Mode) && !bird.Perch.Available) ResumeFlight(ref bird);
+        UpdateAirField(ref bird);
+        bool departing = IsDeparting(bird);
+        if (!departing || !DeadCalm) bird.CalmExit = Vector3.Zero;
+        if (bird.Mode == Activity.Perched && departing && float.IsPositiveInfinity(bird.AlarmIn))
+            ScheduleAlarm(ref bird);
+        float rest = bird.Mode == Activity.Perched && float.IsFinite(bird.AlarmIn) ? float.PositiveInfinity : bird.RestIn;
+        var (next, action) = Evaluate(bird.Mode, departing && bird.Mode != Activity.Perched, rest);
+        bird.Mode = next;
+        if (action is DepartureAction.FlyAround or DepartureAction.Launch) GoAround(space, ref bird);
+        if (bird.Mode != Activity.Soaring) return;
+        var radial = Flat(bird.Position - Home);
+        if (departing && radial.LengthSquared() >= OffshoreRadius * OffshoreRadius)
         {
-            b.Mode = Activity.Offshore;
+            bird.Mode = Activity.Offshore;
             return;
         }
-        var aim = departing ? radial.Normalized() * b.Pace + Vector3.Up * Mathf.Clamp(Home.Y + 45 - b.Position.Y, -1, 2)
-            : RidgeFlight(b, radial, wind);
-        if (near.Weight > 0)
-            aim += (near.Alignment / near.Weight - b.Velocity) * 0.34f
-                + near.Toward / near.Weight * 0.26f + near.Separation * 6;
-        b.Cruise = Avoid(space, b, aim);
-        if (!departing && b.RestIn <= 0 && b.RetryIn <= 0 && _habitat != null) SeekPerch(space, b, wind);
+        var aim = departing ? EscapeFlight(ref bird, radial) : RidgeFlight(bird, radial);
+        aim += FlockSteering(index, departing);
+        bird.CruiseAir = Avoid(space, bird, aim);
+        if (!departing && bird.RestIn <= 0 && bird.RetryIn <= 0 && _habitat != null)
+            SeekPerch(space, index);
     }
 
-    private float Height(Vector3 p) => _habitat?.Height(p) ?? Home.Y + 17;
+    private bool IsDeparting(in Bird bird) => ShouldDepart(DepartureWeight, bird.Pace);
 
-    private Vector3 RidgeFlight(Bird b, Vector3 radial, Vector3 wind)
-    {
-        const float sample = 4;
-        var p = b.Position;
-        var slope = new Vector3(Height(p + Vector3.Right * sample) - Height(p - Vector3.Right * sample), 0,
-            Height(p + Vector3.Back * sample) - Height(p - Vector3.Back * sample)) / (2 * sample);
-        var contour = slope.Cross(Vector3.Up).Normalized();
-        if (contour.Dot(b.Heading) < 0) contour = -contour;
-        var aim = Flat(b.Heading) * 4 + contour * Mathf.Min(slope.Length() * 3, 4);
-        aim -= radial.Normalized() * Mathf.Clamp((radial.Length() - 27) * 0.32f, 0, 13);
-        aim += wind.LimitLength(12) * 0.12f;
-        b.Lift = Mathf.Clamp(wind.Dot(slope) * 0.27f, -1, 2);
-        float level = Mathf.Max(Home.Y + 18, Height(p + Flat(b.Heading) * 4) + b.Pace + 2);
-        return aim.Normalized() * b.Pace + Vector3.Up * Mathf.Clamp((level - p.Y) * 0.57f + b.Lift, -2.1f, 3.3f);
-    }
+    private static bool RequiresPerch(Activity mode) => mode is not (Activity.Soaring or Activity.Offshore);
 
-    private Vector3 Avoid(PhysicsDirectSpaceState3D space, Bird b, Vector3 desired)
+    private float Height(Vector3 p) => _habitat?.Height(p) ?? Home.Y + PreviewTerrainHeight;
+
+    private void Advance(PhysicsDirectSpaceState3D space, int index, PlayerObservation? observer, float dt)
     {
-        float look = Mathf.Max(7, b.Velocity.Length() * 2.0f);
-        var route = (b.Velocity.Normalized() + desired.Normalized()).Normalized() * look;
-        if (Sweep(space, b.Position, route, Basis.Identity, _wings) >= 1) return desired;
-        var forward = b.Heading;
-        var side = Vector3.Up.Cross(forward).Normalized();
-        var best = Vector3.Up;
-        float bestScore = float.NegativeInfinity;
-        foreach (var offset in AvoidanceDirections)
+        ref var bird = ref _birds[index];
+        bird.RetryIn -= dt;
+        bird.RestIn -= dt;
+        if (bird.Mode == Activity.Offshore) return;
+        if (RequiresPerch(bird.Mode) && !bird.Perch.Available) ResumeFlight(ref bird);
+        var previousGround = bird.GroundVelocity;
+        bird.Wind = bird.Wind.MoveToward(bird.WindTarget, WindResponse * dt);
+        if (OnSupport(bird.Mode)) bird.Position = Seat(bird.Perch, bird.Size);
+        if (bird.Mode == Activity.Settling && bird.Motion.Finished) bird.Mode = Activity.Perched;
+        UpdateSocial(space, ref bird, index, observer, dt);
+        if (bird.Mode == Activity.PushOff)
         {
-            var dir = (forward * offset.Z + side * offset.X + Vector3.Up * offset.Y).Normalized();
-            float clear = Sweep(space, b.Position, dir * look, Basis.Identity, _wings);
-            float score = clear * 5 + dir.Dot(desired.Normalized());
-            if (score > bestScore) { best = dir; bestScore = score; }
-        }
-        return best * b.Pace;
-    }
-
-    private static readonly Vector3[] AvoidanceDirections = {
-        new(-0.9f, 0.15f, 0.7f), new(0.9f, 0.15f, 0.7f), new(0, 0.9f, 0.7f),
-        new(-1, 0.4f, 0), new(1, 0.4f, 0), Vector3.Up };
-
-    private void Advance(PhysicsDirectSpaceState3D space, Bird b, float dt)
-    {
-        b.RetryIn -= dt;
-        b.RestIn -= dt;
-        if (b.Mode == Activity.Offshore) return;
-        if (b.Mode == Activity.Settling && b.Model.Finished) b.Mode = Activity.Perched;
-        if (b.Mode == Activity.PushOff)
-        {
-            float planted = Mathf.Clamp((float)(b.Model.ToeOff - b.Model.Time), 0, dt);
-            b.Model.Advance(GullClip.Takeoff, planted);
+            float planted = bird.Motion.PlantedSeconds(dt);
+            bird.Heading = TurnToward(bird.Heading, bird.LaunchDirection, planted * 3.8f);
+            bird.Motion.Advance(GullClip.Takeoff, planted);
             dt -= planted;
             if (dt <= 0) return;
-            Launch(b);
+            Launch(space, ref bird);
         }
-        if (b.Mode == Activity.Soaring) Fly(space, b, dt);
-        else if (b.Mode == Activity.Turning) TurnForLaunch(b, dt);
-        else if (!OnSupport(b.Mode)) Manoeuvre(space, b, dt);
-        Animate(b, dt);
-    }
-
-    private void Fly(PhysicsDirectSpaceState3D space, Bird b, float dt)
-    {
-        var velocity = Steer(b, dt);
-        float downstroke = b.Model.LiftFromStroke();
-        velocity += (Vector3.Up * 1.7f + Flat(b.Heading) * 0.8f) * downstroke * dt;
-        var motion = velocity * dt;
-        float safe = Sweep(space, b.Position, motion, Basis.Identity, _wings);
-        b.Position += motion * safe;
-        if (safe < 1)
-        {
-            b.Cruise = Avoid(space, b, b.Cruise);
-            Orient(b, velocity, dt);
-            b.Velocity *= safe;
-            return;
-        }
-        Orient(b, velocity, dt);
-    }
-
-    private static Vector3 Steer(Bird b, float dt)
-    {
-        const float maxBank = 0.68f, gravity = 9.81f;
-        float speed = Mathf.MoveToward(b.Velocity.Length(), b.Cruise.Length(), 3.8f * dt);
-        var heading = b.Velocity.LengthSquared() > 0.01f ? b.Velocity.Normalized() : b.Heading;
-        var goal = b.Cruise.Normalized();
-        float yaw = Mathf.Atan2(heading.X, heading.Z);
-        float error = Mathf.AngleDifference(yaw, Mathf.Atan2(goal.X, goal.Z));
-        float turnLimit = Mathf.Min(1.65f, gravity * Mathf.Tan(maxBank) / Mathf.Max(speed, 1));
-        b.YawRate = Mathf.MoveToward(b.YawRate, Mathf.Clamp(error * 2.4f, -turnLimit, turnLimit), 2.2f * dt);
-        yaw += b.YawRate * dt;
-        float pitch = Mathf.MoveToward(Mathf.Asin(Mathf.Clamp(heading.Y, -1, 1)),
-            Mathf.Asin(Mathf.Clamp(goal.Y, -1, 1)), 0.85f * dt);
-        return new Vector3(Mathf.Sin(yaw) * Mathf.Cos(pitch), Mathf.Sin(pitch), Mathf.Cos(yaw) * Mathf.Cos(pitch)) * speed;
-    }
-
-    private static void Orient(Bird b, Vector3 velocity, float dt)
-    {
-        var direction = velocity.Normalized();
-        var previous = b.Velocity.LengthSquared() > 0.01f ? b.Velocity.Normalized() : b.Heading;
-        float turn = Flat(previous).Cross(Flat(direction)).Y;
-        float bank = Mathf.Clamp(Mathf.Atan2(-turn * b.Velocity.Length(), 9.81f * dt), -0.68f, 0.68f);
-        b.Bank = Mathf.Lerp(b.Bank, bank, 1 - Mathf.Exp(-4 * dt));
-        if (direction.LengthSquared() > 0.5f)
-        {
-            float angle = b.Heading.AngleTo(direction);
-            b.Heading = b.Heading.Slerp(direction, Mathf.Min(1, 2.4f * dt / Mathf.Max(angle, 0.001f))).Normalized();
-        }
-        b.Velocity = velocity;
+        if (bird.Mode == Activity.Soaring) Fly(space, ref bird, previousGround, dt);
+        else if (bird.Mode == Activity.Turning) TurnForLaunch(space, ref bird, dt);
+        else if (!OnSupport(bird.Mode)) Manoeuvre(space, index, dt);
+        Animate(ref bird, dt);
     }
 
     private static Basis Facing(Vector3 heading)
@@ -293,36 +243,101 @@ public partial class Gulls : Node3D, IEnvironmentPlayback
         return Basis.LookingAt(heading, Vector3.Up, true);
     }
 
+    internal float WingTravelFraction(PhysicsDirectSpaceState3D space, Vector3 from, Vector3 motion)
+    {
+        return CanSkipSweep(space, from, motion) ? 1 : ExactWingTravel(space, from, motion);
+    }
+
+    private bool CanSkipSweep(PhysicsDirectSpaceState3D space, Vector3 from, Vector3 motion)
+    {
+        if (_habitat?.CanSkipWingSweep(space, from, motion) != true) return false;
+        _broadPhaseSweeps++;
+        return true;
+    }
+
+    private float ExactWingTravel(PhysicsDirectSpaceState3D space, Vector3 from, Vector3 motion) =>
+        CastWingMotion(space, WingSweepAt(space, from), motion);
+
+    private PhysicsShapeQueryParameters3D WingSweepAt(PhysicsDirectSpaceState3D space, Vector3 from)
+    {
+        var pose = new Transform3D(Basis.Identity, from);
+        _envelopeSweep.Transform = pose;
+        _envelopeSweep.Motion = Vector3.Zero;
+        using var overlaps = (Godot.Collections.Array)space.IntersectShape(_envelopeSweep, 1);
+        if (overlaps.Count == 0) return _envelopeSweep;
+        // Jolt skips colliders overlapping the starting shape. A smaller physical envelope can still test remaining travel.
+        _flightSweep.Transform = pose;
+        _largeFlightSweep.Transform = pose;
+        return _habitat == null ? _flightSweep : _largeFlightSweep;
+    }
+
+    private float CastWingMotion(PhysicsDirectSpaceState3D space, PhysicsShapeQueryParameters3D wings, Vector3 motion)
+    {
+        _exactSweeps++;
+        wings.Motion = motion;
+        float safe = space.CastMotion(wings)[0];
+        if (wings == _largeFlightSweep && safe > 0)
+            return Mathf.Min(safe, CastWingMotion(space, _flightSweep, motion));
+        if (wings != _flightSweep || safe <= 0) return safe;
+        // A concave cliff can already overlap the wing shape. The body still needs its own unobstructed path.
+        var origin = wings.Transform.Origin;
+        _bodyRay.From = origin;
+        _bodyRay.To = origin + motion * safe;
+        using var hit = space.IntersectRay(_bodyRay);
+        return hit.Count == 0 ? safe : 0;
+    }
+
     private float Sweep(PhysicsDirectSpaceState3D space, Vector3 from, Vector3 motion, Basis basis, Shape3D shape)
     {
-        _sweep.Shape = shape;
+        SelectSweepShape(shape);
         _sweep.Transform = new Transform3D(basis, from);
-        _sweep.Motion = motion;
-        return space.CastMotion(_sweep)[0];
+        return CastWingMotion(space, _sweep, motion);
     }
 
     private bool Clear(PhysicsDirectSpaceState3D space, Vector3 at, Basis basis, Shape3D shape)
     {
-        _sweep.Shape = shape;
+        SelectSweepShape(shape);
         _sweep.Transform = new Transform3D(basis, at);
         _sweep.Motion = Vector3.Zero;
-        return space.IntersectShape(_sweep, 1).Count == 0;
+        using var overlaps = (Godot.Collections.Array)space.IntersectShape(_sweep, 1);
+        return overlaps.Count == 0;
     }
 
-    private void DrawFlock()
+    private void SelectSweepShape(Shape3D shape)
+    {
+        if (_sweepShape == shape) return;
+        _sweep.Shape = _sweepShape = shape;
+    }
+
+    private void DrawFlock(Camera3D camera, float delta)
     {
         var inverse = GlobalTransform.AffineInverse();
+        var view = GullView.FromCamera(camera);
         bool any = false;
         for (int i = 0; i < FlockSize; i++)
         {
-            var b = _birds[i];
-            float scale = 1 - Mathf.SmoothStep(OffshoreRadius - 20, OffshoreRadius, Flat(b.Position - Home).Length());
-            any |= b.Mode != Activity.Offshore;
-            var basis = Facing(b.Heading) * new Basis(Vector3.Back, b.Bank);
-            b.Model.Present(inverse * new Transform3D(basis.Scaled(Vector3.One * scale), b.Position), b.Bank,
-                b.Mode != Activity.Offshore && scale > 0.001f);
+            ref readonly var bird = ref _birds[i];
+            any |= bird.Mode != Activity.Offshore;
+            PresentBird(_models[i], bird, inverse, view, delta);
         }
         Visible = any;
         _allOffshore = !any;
+    }
+
+    private void PresentBird(GullModel model, in Bird bird, Transform3D inverse, in GullView view, float delta)
+    {
+        float fade = 1 - Mathf.SmoothStep(OffshoreRadius - 20, OffshoreRadius, Flat(bird.Position - Home).Length());
+        var basis = Facing(bird.Heading) * new Basis(Vector3.Back, bird.Bank);
+        var placement = inverse * new Transform3D(basis.Scaled(Vector3.One * (bird.Size * fade)), bird.Position);
+        var look = basis.Transposed() * bird.PlayerLook;
+        float sweep = bird.Mode == Activity.Soaring
+            ? Mathf.SmoothStep(bird.Pace, bird.Pace + 5, bird.AirVelocity.Length() + bird.Gust * 2) : 0;
+        float tilt = bird.PlayerLook == Vector3.Zero ? 0
+            : Mathf.Max(0, Mathf.Sin(_simulatedSeconds * (1.7f + bird.Boldness) + bird.Boldness * Mathf.Tau));
+        var trim = new GullTrim(sweep, bird.Flare, look, tilt, Mathf.Sin(Mathf.Pi * bird.CallPose / CallPoseSeconds));
+        bool visible = bird.Mode != Activity.Offshore && fade > 0.001f;
+        bool shadow = bird.Mode != Activity.Soaring || bird.Position.Y - Height(bird.Position) <= ShadowClearance;
+        model.GripRail(bird.RailGrip);
+        model.Present(bird.Motion, placement, bird.Bank, visible, bird.Position, view, delta, trim, shadow);
     }
 }

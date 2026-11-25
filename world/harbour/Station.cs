@@ -1,4 +1,5 @@
 using Godot;
+using Watcher.Domain.Equipment;
 
 public partial class Station : Node3D, IEnvironmentPlayback
 {
@@ -8,19 +9,20 @@ public partial class Station : Node3D, IEnvironmentPlayback
     public float GustPeriodSeconds { get; set; } = 1.9f;
     private Node3D _coat;
     private GpuParticles3D _exhaust;
-    private float _twistDegrees = 4.0f;
+    private const float BreezeOilskinTwistDegrees = 4f;
+    private float _twistDegrees = BreezeOilskinTwistDegrees;
     private float _phase = 0.0f;
     private AirConditions? _air;
     private Weather _weather;
     private Vector3 _restAngles;
-    private bool _calm;
+    private float _exhaustRate = 1;
     private float _environmentRate = 1;
     public float EnvironmentRate
     {
         set
         {
             _environmentRate = value;
-            UpdateSteamSpeed();
+            if (_exhaust != null) UpdateSteamSpeed();
         }
     }
 
@@ -29,28 +31,21 @@ public partial class Station : Node3D, IEnvironmentPlayback
         _coat = GetNode<Node3D>("Clothesline/Oilskin");
         _restAngles = _coat.Rotation;
         _exhaust = GetNode<GpuParticles3D>("ExhaustOutlet/Steam");
+        UpdateSteamSpeed();
     }
 
-    public void SetStorm(bool storm)
+    internal void ApplyMachinery(WindMotion motion, float exhaustRate)
     {
-        _twistDegrees = storm ? OilskinStormTwistDegrees : 4.0f;
+        _twistDegrees = motion.At(BreezeOilskinTwistDegrees, OilskinStormTwistDegrees);
+        _exhaustRate = exhaustRate;
+        UpdateSteamSpeed();
     }
 
     public void SetWind(AirConditions air) => _air = air;
 
     internal void BindWind(Weather weather) => _weather = weather;
 
-    public void SetDeadCalm(bool calm)
-    {
-        _calm = calm;
-        UpdateSteamSpeed();
-        if (calm)
-        {
-            _twistDegrees = 0.0f;
-        }
-    }
-
-    private void UpdateSteamSpeed() => _exhaust.SpeedScale = (_calm ? 0.25f : 1.0f) * _environmentRate;
+    private void UpdateSteamSpeed() => _exhaust.SpeedScale = _exhaustRate * _environmentRate;
 
     public override void _Process(double deltaSeconds)
     {

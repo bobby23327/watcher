@@ -1,41 +1,94 @@
 using Godot;
 using System;
 using System.Collections.Generic;
+using Watcher.Domain.Coast;
 
 public partial class BakeCoastalBed : ResourceBake
 {
-    private const string IslandScene = "res://world/island/island.tscn";
+    private const string DefaultDefinition = "res://world/weather/authoring/island_bake.tres";
     private const float OffshoreBlendM = 14.0f;
     private const float MinimumArea = 0.000001f;
     private const int OffshoreShoulderPower = 5;
     private const float ShoreBlendM = 10f;
     private const float ShoreSmoothingSigmaM = 5f;
     private const int KernelHalfWidth = 15;
-    private readonly float[] _depths = new float[CoastalBathymetry.Side * CoastalBathymetry.Side];
-    private readonly bool[] _rock = new bool[CoastalBathymetry.Side * CoastalBathymetry.Side];
+    private CoastBakeDefinition _plan;
+    private CoastSurveyGrid _grid;
+    private float[] _depths;
+    private bool[] _rock;
 
     protected override void Bake()
     {
+        string[] arguments = OS.GetCmdlineUserArgs();
+        if (arguments.Length > 1) throw new ArgumentException("Pass a single coast bake definition path.");
+        _plan = GD.Load<CoastBakeDefinition>(arguments.Length == 1 ? arguments[0] : DefaultDefinition)
+            ?? throw new ArgumentException("Missing coast bake definition.");
+        ArgumentNullException.ThrowIfNull(_plan.Terrain);
+        SurveyGrid(_plan.Grid);
+        SaveSurvey();
+        SurveyGrid(_plan.TidalGrid);
+        SaveTidalSurvey();
+        if (_plan.RockWaterlineMeshes.Length > 0) BakeRockWaterlines.Save(_plan);
+        GD.Print($"Baked {_plan.Grid.Size} soundings and {_plan.TidalGrid.Size} tidal elevations and barriers.");
+        Quit();
+    }
+
+    private void SurveyGrid(CoastSurveyGrid grid)
+    {
+        ArgumentNullException.ThrowIfNull(grid);
+        _grid = grid;
+        _grid.Validate();
+        _depths = new float[checked(_grid.Size.X * _grid.Size.Y)];
+        _rock = new bool[_depths.Length];
         Array.Fill(_depths, float.PositiveInfinity);
         SurveyIsland();
-        using var image = MakeImage();
-        var result = ResourceSaver.Save(image, CoastalBathymetry.ResourcePath, ResourceSaver.SaverFlags.Compress);
-        if (result != Error.Ok)
-            throw new InvalidOperationException($"Bathymetry save failed ({result}).");
-        GD.Print($"Baked {CoastalBathymetry.Side} × {CoastalBathymetry.Side} coastal soundings from terrain collisions.");
-        Quit();
+    }
+
+    private void SaveSurvey()
+    {
+        float[] distance = BakeShoreDistance();
+        using var image = MakeImage(distance);
+        using var shore = Image.CreateEmpty(_grid.Size.X, _grid.Size.Y, false, Image.Format.Rh);
+        for (int i = 0; i < distance.Length; i++)
+            shore.SetPixel(i % _grid.Size.X, i / _grid.Size.X, new Color(distance[i], 0, 0));
+        SaveImage(image, _plan.SoundingsPath);
+        SaveImage(shore, _plan.ShoreDistancePath);
+    }
+
+    private void SaveTidalSurvey()
+    {
+        int width = _grid.Size.X, height = _grid.Size.Y;
+        var terrain = new float[checked(width * height)];
+        using var elevations = Image.CreateEmpty(width, height, false, Image.Format.Rh);
+        for (int i = 0; i < terrain.Length; i++)
+        {
+            terrain[i] = (float)(Half)(-_depths[i]);
+            bool edge = i < width || i >= terrain.Length - width || i % width == 0 || i % width == width - 1;
+            if (edge && terrain[i] >= 0)
+                throw new InvalidOperationException($"Tidal grid boundary at {World(i % width, i / width)} crosses dry land.");
+            elevations.SetPixel(i % width, i / width, new Color(terrain[i], 0, 0));
+        }
+        var flood = CoastalFlood.Bake(width, height, terrain);
+        using var image = Image.CreateEmpty(width, height, false, Image.Format.Rgh);
+        for (int i = 0; i < terrain.Length; i++)
+            image.SetPixel(i % width, i / width, new Color(flood.Barrier[i], flood.PitDepth[i], 0));
+        SaveImage(elevations, _plan.TidalTerrainPath);
+        SaveImage(image, _plan.TidalBarriersPath);
+    }
+
+    private static void SaveImage(Image image, string path)
+    {
+        var error = ResourceSaver.Save(image, path, ResourceSaver.SaverFlags.Compress);
+        if (error != Error.Ok) throw new InvalidOperationException($"Could not save {path} ({error}).");
     }
 
     private void SurveyIsland()
     {
-        var scene = GD.Load<PackedScene>(IslandScene) ?? throw new InvalidOperationException("No island for the coastal survey.");
-        var island = scene.Instantiate<Node3D>();
+        var island = _plan.Terrain.Instantiate<Node3D>();
         try
         {
-            RasterizeCollider(island, "Littoral/ContinentalShelf/WalkableBed/Bathymetry", false);
-            RasterizeCollider(island, "Littoral/BasaltTalus/BoulderBody/RockFaces", true);
-            RasterizeCollider(island, "CliffCollision/CliffFacesAndCaps", true);
-            RasterizeCollider(island, "Satellite/RockCollision/JointedCliffs", true);
+            foreach (var path in _plan.SedimentSurfaces) RasterizeCollider(island, path, false);
+            foreach (var path in _plan.RockSurfaces) RasterizeCollider(island, path, true);
         }
         finally
         {
@@ -43,7 +96,7 @@ public partial class BakeCoastalBed : ResourceBake
         }
     }
 
-    private void RasterizeCollider(Node3D island, string path, bool hardBed)
+    private void RasterizeCollider(Node3D island, NodePath path, bool hardBed)
     {
         var collider = island.GetNode<CollisionShape3D>(path);
         if (collider.Shape is not ConcavePolygonShape3D mesh)
@@ -68,14 +121,14 @@ public partial class BakeCoastalBed : ResourceBake
         var low = (Vector2I)Grid(origin.Min(origin + ab).Min(origin + ac)).Ceil();
         var high = (Vector2I)Grid(origin.Max(origin + ab).Max(origin + ac)).Floor();
         low = low.Max(Vector2I.Zero);
-        high = high.Min(Vector2I.One * (CoastalBathymetry.Side - 1));
+        high = high.Min(_grid.Size - Vector2I.One);
         for (int z = low.Y; z <= high.Y; z++)
         for (int x = low.X; x <= high.X; x++)
         {
             var delta = World(x, z) - origin;
             float u = delta.Cross(ac) / area, v = ab.Cross(delta) / area;
             if (u >= 0 && v >= 0 && u + v <= 1)
-                RecordDepth(z * CoastalBathymetry.Side + x, -(a.Y + u * (b.Y - a.Y) + v * (c.Y - a.Y)), hardBed);
+                RecordDepth(z * _grid.Size.X + x, -(a.Y + u * (b.Y - a.Y) + v * (c.Y - a.Y)), hardBed);
         }
     }
 
@@ -87,18 +140,18 @@ public partial class BakeCoastalBed : ResourceBake
         _rock[index] = hardBed;
     }
 
-    private Image MakeImage()
+    private Image MakeImage(float[] distance)
     {
-        var riseWeights = BakeRiseWeights();
-        var image = Image.CreateEmpty(CoastalBathymetry.Side, CoastalBathymetry.Side, false, Image.Format.Rgbah);
-        for (int z = 0; z < CoastalBathymetry.Side; z++)
-        for (int x = 0; x < CoastalBathymetry.Side; x++)
+        var riseWeights = BakeRiseWeights(distance);
+        var image = Image.CreateEmpty(_grid.Size.X, _grid.Size.Y, false, Image.Format.Rgbah);
+        for (int z = 0; z < _grid.Size.Y; z++)
+        for (int x = 0; x < _grid.Size.X; x++)
         {
-            int index = z * CoastalBathymetry.Side + x;
+            int index = z * _grid.Size.X + x;
             if (!float.IsFinite(_depths[index]))
                 throw new InvalidOperationException($"No surveyed bed at {World(x, z)}.");
-            var point = World(x, z).Abs();
-            float edge = CoastalBathymetry.HalfExtentM - CoastalBathymetry.CellM * 0.5f - Mathf.Max(point.X, point.Y);
+            var margins = new Vector2I(x, z).Min(_grid.Size - new Vector2I(x, z) - Vector2I.One);
+            float edge = Mathf.Min(margins.X, margins.Y) * _grid.CellMeters;
             float surveyed = Mathf.SmoothStep(0, OffshoreBlendM, edge);
             float normalized = Mathf.Clamp(Mathf.InverseLerp(CoastalBathymetry.MinDepthM, CoastalBathymetry.OffshoreDepthM, _depths[index]), 0, 1);
             // Waves use a clamped depth. Dry-land reflections need the full elevation of the same surface.
@@ -110,36 +163,41 @@ public partial class BakeCoastalBed : ResourceBake
     private List<Vector2> ShorelineCrossings()
     {
         var crossings = new List<Vector2>();
-        for (int z = 0; z < CoastalBathymetry.Side; z++)
-        for (int x = 0; x < CoastalBathymetry.Side; x++)
+        for (int z = 0; z < _grid.Size.Y; z++)
+        for (int x = 0; x < _grid.Size.X; x++)
         {
-            int index = z * CoastalBathymetry.Side + x;
+            int index = z * _grid.Size.X + x;
             var point = World(x, z);
-            if (x + 1 < CoastalBathymetry.Side) AddCrossing(crossings, point, Vector2.Right, _depths[index], _depths[index + 1]);
-            if (z + 1 < CoastalBathymetry.Side) AddCrossing(crossings, point, Vector2.Down, _depths[index], _depths[index + CoastalBathymetry.Side]);
+            if (x + 1 < _grid.Size.X) AddCrossing(crossings, point, Vector2.Right, _depths[index], _depths[index + 1]);
+            if (z + 1 < _grid.Size.Y) AddCrossing(crossings, point, Vector2.Down, _depths[index], _depths[index + _grid.Size.X]);
         }
         if (crossings.Count == 0) throw new InvalidOperationException("The coastal survey contains no shoreline.");
         return crossings;
     }
 
-    private static void AddCrossing(List<Vector2> crossings, Vector2 point, Vector2 axis, float from, float to)
+    private void AddCrossing(List<Vector2> crossings, Vector2 point, Vector2 axis, float from, float to)
     {
         if ((from > 0) == (to > 0)) return;
-        crossings.Add(point + axis * (CoastalBathymetry.CellM * from / (from - to)));
+        crossings.Add(point + axis * (_grid.CellMeters * from / (from - to)));
     }
 
-    private float[] BakeRiseWeights()
+    private float[] BakeShoreDistance()
     {
         var crossings = ShorelineCrossings();
         var distance = new float[_depths.Length];
         for (int i = 0; i < distance.Length; i++)
         {
-            var point = World(i % CoastalBathymetry.Side, i / CoastalBathymetry.Side);
+            var point = World(i % _grid.Size.X, i / _grid.Size.X);
             float nearestSquared = float.PositiveInfinity;
             foreach (var crossing in crossings)
                 nearestSquared = Mathf.Min(nearestSquared, point.DistanceSquaredTo(crossing));
             distance[i] = Mathf.Sqrt(nearestSquared) * Mathf.Sign(_depths[i]);
         }
+        return distance;
+    }
+
+    private float[] BakeRiseWeights(float[] distance)
+    {
         // Round the ridge where two headlands are equally close, keeping the measured waterline pinned.
         var rounded = BlurDistance(BlurDistance(distance, true), false);
         for (int i = 0; i < distance.Length; i++)
@@ -151,34 +209,33 @@ public partial class BakeCoastalBed : ResourceBake
         return rounded;
     }
 
-    private static float[] BlurDistance(float[] source, bool horizontal)
+    private float[] BlurDistance(float[] source, bool horizontal)
     {
-        const int side = CoastalBathymetry.Side;
         var kernel = new float[2 * KernelHalfWidth + 1];
         float sum = 0;
         for (int k = -KernelHalfWidth; k <= KernelHalfWidth; k++)
         {
-            float offset = k * CoastalBathymetry.CellM / ShoreSmoothingSigmaM;
+            float offset = k * _grid.CellMeters / ShoreSmoothingSigmaM;
             kernel[k + KernelHalfWidth] = Mathf.Exp(-0.5f * offset * offset);
             sum += kernel[k + KernelHalfWidth];
         }
         var result = new float[source.Length];
-        for (int z = 0; z < side; z++)
-        for (int x = 0; x < side; x++)
+        for (int z = 0; z < _grid.Size.Y; z++)
+        for (int x = 0; x < _grid.Size.X; x++)
         {
             float total = 0;
             for (int k = -KernelHalfWidth; k <= KernelHalfWidth; k++)
             {
-                int sample = horizontal ? z * side + Mathf.Clamp(x + k, 0, side - 1) : Mathf.Clamp(z + k, 0, side - 1) * side + x;
+                int sample = horizontal ? z * _grid.Size.X + Mathf.Clamp(x + k, 0, _grid.Size.X - 1) : Mathf.Clamp(z + k, 0, _grid.Size.Y - 1) * _grid.Size.X + x;
                 total += source[sample] * kernel[k + KernelHalfWidth];
             }
-            result[z * side + x] = total / sum;
+            result[z * _grid.Size.X + x] = total / sum;
         }
         return result;
     }
 
-    private static Vector2 Grid(Vector2 point) => point / CoastalBathymetry.CellM + Vector2.One * ((CoastalBathymetry.Side - 1) * 0.5f);
+    private Vector2 Grid(Vector2 point) => (point - _grid.CenterMeters) / _grid.CellMeters + (Vector2)(_grid.Size - Vector2I.One) * 0.5f;
 
-    private static Vector2 World(int x, int z) =>
-        (new Vector2(x, z) - Vector2.One * ((CoastalBathymetry.Side - 1) * 0.5f)) * CoastalBathymetry.CellM;
+    private Vector2 World(int x, int z) =>
+        (new Vector2(x, z) - (Vector2)(_grid.Size - Vector2I.One) * 0.5f) * _grid.CellMeters + _grid.CenterMeters;
 }

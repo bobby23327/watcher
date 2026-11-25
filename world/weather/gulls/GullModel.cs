@@ -1,26 +1,69 @@
 using Godot;
 using System;
+using Watcher.Domain.Environment;
 
-internal enum GullClip { Glide, Flap, Land, Settle, Perch, Turn, Takeoff }
+internal readonly record struct GullTrim(float WingSweep, float Flare, Vector3 LookDirection, float HeadTilt, float Call);
+
+internal readonly struct GullView
+{
+    private const int FrustumPlaneCount = 6;
+    private readonly Plane _near, _far, _left, _top, _right, _bottom;
+    private readonly bool _hasCamera;
+    private readonly Vector3 _position;
+
+    private GullView(Vector3 position, Godot.Collections.Array planes)
+    {
+        if (planes.Count != FrustumPlaneCount) throw new InvalidOperationException("Expected six gull view frustum planes.");
+        _position = position;
+        _hasCamera = true;
+        _near = planes[0].AsPlane();
+        _far = planes[1].AsPlane();
+        _left = planes[2].AsPlane();
+        _top = planes[3].AsPlane();
+        _right = planes[4].AsPlane();
+        _bottom = planes[5].AsPlane();
+    }
+
+    internal static GullView FromCamera(Camera3D camera)
+    {
+        if (camera == null) return default;
+        using var planes = (Godot.Collections.Array)camera.GetFrustum();
+        return new(camera.GetCameraTransform().Origin, planes);
+    }
+
+    internal float DistanceSquared(Vector3 point) => _hasCamera ? _position.DistanceSquaredTo(point) : 0;
+
+    internal bool ContainsGull(Vector3 point)
+    {
+        const float perchAndWingMargin = GullModel.HalfSpan * 1.1f;
+        return !_hasCamera || (_near.DistanceTo(point) <= perchAndWingMargin && _far.DistanceTo(point) <= perchAndWingMargin
+            && _left.DistanceTo(point) <= perchAndWingMargin && _top.DistanceTo(point) <= perchAndWingMargin
+            && _right.DistanceTo(point) <= perchAndWingMargin && _bottom.DistanceTo(point) <= perchAndWingMargin);
+    }
+}
 
 internal sealed class GullModel
 {
     internal const float HalfSpan = 0.96f;
     internal const float FootHeight = 0.215f;
+    private const float ModifierDistanceMeters = 18, ShadowDistanceMeters = 30, FullPoseDistanceMeters = 35;
+    private const float DistantPoseInterval = 1f / 18;
+    private const int DistantPoseStagger = 8;
+    private const double ContactBlendSeconds = 0.06, FlightBlendSeconds = 0.14;
     private static readonly PackedScene Scene = GD.Load<PackedScene>("res://world/weather/gulls/silver_gull.tscn");
     private static readonly StringName[] Names = { "glide", "flap", "land", "settle", "perch", "turn", "takeoff" };
     private readonly AnimationPlayer _player;
+    private readonly Skeleton3D _skeleton;
     private readonly GullPoseModifier _trim;
     private readonly Node3D _root;
-    private readonly double[] _lengths = new double[Names.Length];
-    private readonly double _powerStart, _powerEnd;
-    internal double ToeOff { get; }
-    internal GullClip Clip { get; private set; } = GullClip.Glide;
-    internal double Time { get; private set; }
-    internal double Length(GullClip clip) => _lengths[(int)clip];
-    internal bool Finished => Time >= Length(Clip);
-    private double _pending;
-    private bool _changed = true;
+    private readonly MeshInstance3D _mesh;
+    private readonly GeometryInstance3D.ShadowCastingSetting _authoredShadow;
+    internal GullFlightProfile Profile { get; }
+    private long _presentedRevision = -1;
+    private GullFlightCycle _presentedMotion;
+    private double _presentedTime;
+    private float _distantPoseTime;
+    private bool _visible, _needsSync = true, _castsShadow = true, _trimActive;
 
     internal GullModel(Node3D parent, int index)
     {
@@ -30,14 +73,18 @@ internal sealed class GullModel
         parent.AddChild(_root);
         _player = _root.GetNode<AnimationPlayer>("AnimationPlayer");
         _player.CallbackModeProcess = AnimationMixer.AnimationCallbackModeProcess.Manual;
-        _trim = new GullPoseModifier();
-        _player.GetNode<Skeleton3D>(_player.RootNode).AddChild(_trim);
+        _skeleton = _player.GetNode<Skeleton3D>(_player.RootNode);
+        _skeleton.ModifierCallbackModeProcess = Skeleton3D.ModifierCallbackModeProcessEnum.Manual;
+        _trim = new GullPoseModifier { Active = false };
+        _skeleton.AddChild(_trim);
+        _mesh = _skeleton.GetNode<MeshInstance3D>("SilverGull");
+        GullWingFold.Install(_player, _skeleton, _mesh);
+        _authoredShadow = _mesh.CastShadow;
+        _distantPoseTime = DistantPoseInterval * (index % DistantPoseStagger) / DistantPoseStagger;
+        var lengths = new double[Names.Length];
         foreach (var clip in Enum.GetValues<GullClip>())
-            _lengths[(int)clip] = _player.GetAnimation(Names[(int)clip]).Length;
-        ToeOff = Marker(GullClip.Takeoff, "toe_off");
-        _powerStart = Marker(GullClip.Flap, "power_start");
-        _powerEnd = Marker(GullClip.Flap, "power_end");
-        if (_powerEnd <= _powerStart) throw new InvalidOperationException("Invalid gull downstroke markers.");
+            lengths[(int)clip] = _player.GetAnimation(Names[(int)clip]).Length;
+        Profile = new(lengths, Marker(GullClip.Takeoff, "toe_off"), Marker(GullClip.Flap, "power_start"), Marker(GullClip.Flap, "power_end"));
     }
 
     private double Marker(GullClip clip, StringName name)
@@ -47,54 +94,68 @@ internal sealed class GullModel
         return animation.GetMarkerTime(name);
     }
 
-    internal float LiftFromStroke()
-    {
-        if (Clip != GullClip.Flap) return 0;
-        double phase = Time % Length(Clip);
-        if (phase <= _powerStart || phase >= _powerEnd) return 0;
-        return (float)Math.Sin(Math.PI * (phase - _powerStart) / (_powerEnd - _powerStart));
-    }
+    internal void GripRail(float amount) => _trim.RailGrip = amount;
 
-    internal void GripRail(bool supported, float dt) =>
-        _trim.RailGrip = Mathf.MoveToward(_trim.RailGrip, supported ? 1 : 0, 6 * dt);
-
-    internal void Advance(GullClip clip, double seconds)
+    internal void Present(GullFlightCycle motion, Transform3D placement, float bank, bool visible,
+        Vector3 worldPosition, in GullView view, float realDelta, in GullTrim trim, bool shadowEligible)
     {
-        Select(clip);
-        Time += seconds;
-        _pending += seconds;
-    }
-
-    internal void Land(float approachFraction)
-    {
-        Select(GullClip.Land);
-        // The feet reach the support at the end of the authored approach even when the bird brakes early.
-        double target = Mathf.Clamp(approachFraction, 0, 1) * Length(GullClip.Land);
-        Advance(GullClip.Land, Math.Max(0, target - Time));
-    }
-
-    private void Select(GullClip clip)
-    {
-        if (Clip == clip) return;
-        Clip = clip;
-        Time = _pending = 0;
-        _changed = true;
-    }
-
-    internal void Present(Transform3D placement, float bank, bool visible)
-    {
-        _root.Visible = visible;
-        if (!visible) return;
+        if (_visible != visible) _root.Visible = _visible = visible;
+        if (!visible) { _needsSync = true; return; }
+        _needsSync |= !ReferenceEquals(_presentedMotion, motion);
         _root.Transform = placement;
-        _trim.Bank = Clip is GullClip.Glide or GullClip.Flap ? bank : 0;
-        if (_changed)
+        float distance = view.DistanceSquared(worldPosition);
+        UpdateShadow(shadowEligible && distance <= ShadowDistanceMeters * ShadowDistanceMeters);
+        bool inView = view.ContainsGull(worldPosition);
+        bool trimActive = inView && distance <= ModifierDistanceMeters * ModifierDistanceMeters;
+        if (_trimActive != trimActive) _trim.Active = _trimActive = trimActive;
+        if (!inView) { _needsSync = true; return; }
+        if (!_needsSync && realDelta == 0) return;
+        if (!PoseDue(distance, realDelta)) return;
+        _trim.Bank = motion.Clip is GullClip.Glide or GullClip.Flap ? bank : 0;
+        _trim.Input = trim;
+        if (_needsSync) SynchronizePose(motion);
+        else AdvancePose(motion);
+        if (trimActive) _skeleton.Advance(realDelta);
+        _presentedRevision = motion.Revision;
+        _presentedMotion = motion;
+        _presentedTime = motion.Time;
+        _needsSync = false;
+    }
+
+    private void UpdateShadow(bool enabled)
+    {
+        if (_castsShadow == enabled) return;
+        _mesh.CastShadow = enabled ? _authoredShadow : GeometryInstance3D.ShadowCastingSetting.Off;
+        _castsShadow = enabled;
+    }
+
+    private bool PoseDue(float distanceSquared, float dt)
+    {
+        if (distanceSquared <= FullPoseDistanceMeters * FullPoseDistanceMeters) return true;
+        _distantPoseTime += dt;
+        if (_distantPoseTime < DistantPoseInterval) return _needsSync;
+        _distantPoseTime %= DistantPoseInterval;
+        return true;
+    }
+
+    private void SynchronizePose(GullFlightCycle motion)
+    {
+        var name = Names[(int)motion.Clip];
+        var clip = _player.GetAnimation(name);
+        double sample = clip.LoopMode == Animation.LoopModeEnum.Linear ? motion.Time % clip.Length : Math.Min(motion.Time, clip.Length);
+        _player.Stop(keepState: true);
+        _player.Play(name, 0);
+        _player.Seek(sample, update: true, updateOnly: true);
+    }
+
+    private void AdvancePose(GullFlightCycle motion)
+    {
+        if (_presentedRevision != motion.Revision)
         {
-            double blend = Clip is GullClip.Takeoff or GullClip.Settle ? 0.06 : 0.14;
-            _player.Play(Names[(int)Clip], _player.IsPlaying() ? blend : 0);
+            double blend = motion.Clip is GullClip.Takeoff or GullClip.Settle ? ContactBlendSeconds : FlightBlendSeconds;
+            _player.Play(Names[(int)motion.Clip], _player.IsPlaying() ? blend : 0);
+            _presentedTime = 0;
         }
-        // At accelerated island time physics takes substeps. Skin each bird only once after the last one.
-        if (_changed || _pending > 0) _player.Advance(_pending);
-        _pending = 0;
-        _changed = false;
+        _player.Advance(motion.Time - _presentedTime);
     }
 }

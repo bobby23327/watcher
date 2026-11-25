@@ -1,0 +1,67 @@
+[gd_resource type="Resource" script_class="RainSurfaceProfile" format=3]
+
+[ext_resource type="Script" path="res://world/weather/rain_surfaces/RainSurfaceProfile.cs" id="profile"]
+[ext_resource type="Script" path="res://world/weather/rain_surfaces/RainFinish.cs" id="finish"]
+[ext_resource type="Shader" path="res://world/island/littoral/sediment.gdshader" id="shader0"]
+[ext_resource type="Shader" path="res://world/island/materials/basalt.gdshader" id="shader1"]
+[ext_resource type="Shader" path="res://world/island/materials/fescue.gdshader" id="shader2"]
+[ext_resource type="Shader" path="res://world/island/materials/hardware.gdshader" id="shader3"]
+[ext_resource type="Shader" path="res://world/island/materials/masonry.gdshader" id="shader4"]
+[ext_resource type="Shader" path="res://world/island/rope_bridge/plank.gdshader" id="shader5"]
+[ext_resource type="Shader" path="res://world/island/woodland/foliage.gdshader" id="shader6"]
+[ext_resource type="Shader" path="res://world/island/woodland/pine.gdshader" id="shader7"]
+[ext_resource type="Shader" path="res://world/island/woodland/turf.gdshader" id="shader8"]
+[ext_resource type="Shader" path="res://world/lighthouse/lantern_glass.gdshader" id="shader9"]
+[ext_resource type="Shader" path="res://world/lighthouse/patina.gdshader" id="shader10"]
+[ext_resource type="Shader" path="res://world/lighthouse/plaster.gdshader" id="shader11"]
+[ext_resource type="Shader" path="res://world/materials/painted_finish.gdshader" id="shader12"]
+[ext_resource type="Shader" path="res://world/weather/rain_surfaces/harbour_finish.gdshader" id="shader13"]
+[ext_resource type="Texture2D" path="res://world/harbour/materials/roof.png" id="pigment_roof"]
+[ext_resource type="Texture2D" path="res://world/harbour/materials/teal.png" id="pigment_teal"]
+[ext_resource type="Texture2D" path="res://world/harbour/materials/hardware.png" id="pigment_hardware"]
+[ext_resource type="Texture2D" path="res://world/harbour/materials/red.png" id="pigment_red"]
+[ext_resource type="Texture2D" path="res://world/harbour/materials/ivory.png" id="pigment_ivory"]
+[ext_resource type="Texture2D" path="res://world/harbour/materials/ochre.png" id="pigment_ochre"]
+[ext_resource type="Texture2D" path="res://world/harbour/materials/beam.png" id="pigment_beam"]
+[ext_resource type="Texture2D" path="res://world/harbour/materials/brass.png" id="pigment_brass"]
+[ext_resource type="Texture2D" path="res://world/harbour/materials/oxide.png" id="pigment_oxide"]
+[ext_resource type="Texture2D" path="res://world/harbour/materials/masonry.png" id="pigment_masonry"]
+[ext_resource type="Texture2D" path="res://world/harbour/materials/coal.png" id="pigment_coal"]
+[ext_resource type="Texture2D" path="res://world/harbour/materials/timber.png" id="pigment_timber"]
+[ext_resource type="Texture2D" path="res://world/harbour/materials/pile.png" id="pigment_pile"]
+[ext_resource type="Texture2D" path="res://world/harbour/materials/crate.png" id="pigment_crate"]
+[ext_resource type="Texture2D" path="res://world/harbour/materials/rope.png" id="pigment_rope"]
+[ext_resource type="Texture2D" path="res://world/harbour/materials/canvas.png" id="pigment_canvas"]
+[ext_resource type="Texture2D" path="res://world/harbour/materials/tire.png" id="pigment_tire"]
+[ext_resource type="Texture2D" path="res://world/harbour/materials/raincoat.png" id="pigment_raincoat"]
+
+[sub_resource type="Resource" id="metal"]
+script = ExtResource("finish")
+Absorbency = 0.13
+Pigments = Array[Texture2D]([ExtResource("pigment_roof"), ExtResource("pigment_teal"), ExtResource("pigment_hardware"), ExtResource("pigment_red"), ExtResource("pigment_ivory"), ExtResource("pigment_ochre"), ExtResource("pigment_beam"), ExtResource("pigment_brass"), ExtResource("pigment_oxide")])
+
+[sub_resource type="Resource" id="masonry"]
+script = ExtResource("finish")
+Absorbency = 0.4
+Pigments = Array[Texture2D]([ExtResource("pigment_masonry"), ExtResource("pigment_coal")])
+
+[sub_resource type="Resource" id="wood"]
+script = ExtResource("finish")
+Absorbency = 0.51
+Pigments = Array[Texture2D]([ExtResource("pigment_timber"), ExtResource("pigment_pile"), ExtResource("pigment_crate"), ExtResource("pigment_rope")])
+
+[sub_resource type="Resource" id="canvas"]
+script = ExtResource("finish")
+Absorbency = 0.34
+Pigments = Array[Texture2D]([ExtResource("pigment_canvas")])
+
+[sub_resource type="Resource" id="rubber"]
+script = ExtResource("finish")
+Absorbency = 0.2
+Pigments = Array[Texture2D]([ExtResource("pigment_tire"), ExtResource("pigment_raincoat")])
+
+[resource]
+script = ExtResource("profile")
+ConvertedFinish = ExtResource("shader13")
+WetShaders = Array[Shader]([ExtResource("shader0"), ExtResource("shader1"), ExtResource("shader2"), ExtResource("shader3"), ExtResource("shader4"), ExtResource("shader5"), ExtResource("shader6"), ExtResource("shader7"), ExtResource("shader8"), ExtResource("shader9"), ExtResource("shader10"), ExtResource("shader11"), ExtResource("shader12"), ExtResource("shader13")])
+Finishes = Array[ExtResource("finish")]([SubResource("metal"), SubResource("masonry"), SubResource("wood"), SubResource("canvas"), SubResource("rubber")])

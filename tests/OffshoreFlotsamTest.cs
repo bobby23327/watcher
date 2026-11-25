@@ -26,7 +26,7 @@ public partial class OffshoreFlotsamTest : AsyncSceneTest, IDriftSea
         }
         await LiveSquall();
         var beach = new StaticBody3D { Position = new Vector3(0, -0.25f, -1), Rotation = Vector3.Right * 0.13f };
-        beach.AddToGroup("footstep_sand");
+        beach.SetMeta(GroundSurface.Metadata, new GroundSurface { SupportsStranding = true });
         beach.AddChild(new CollisionShape3D { Shape = new BoxShape3D { Size = new Vector3(16, 0.5f, 9) } });
         Root.AddChild(beach);
         await LandAndRefloat();
@@ -84,11 +84,11 @@ public partial class OffshoreFlotsamTest : AsyncSceneTest, IDriftSea
         station.Free();
     }
 
-    private void OpenSource(float z)
+    private void OpenSource(float z, Rect2? waters = null)
     {
         _source = GD.Load<PackedScene>("res://world/island/flotsam/flotsam.tscn").Instantiate<OffshoreFlotsam>();
         _source.Supply = new FlotsamSupply { Seed = 73, Capacity = 1, IntervalSeconds = new(0.25f, 0.25f),
-            SourceArea = new(-0.05f, z, 0.10f, 0.10f), Cargo = [GD.Load<PackedScene>("res://world/island/flotsam/cargo_board.tscn")] };
+            OperatingArea = waters ?? new Rect2(-160, -160, 320, 320), SourceArea = new(-0.05f, z, 0.10f, 0.10f), Cargo = [GD.Load<PackedScene>("res://world/island/flotsam/cargo_board.tscn")] };
         _events.Clear();
         _source.PassageChanged += (_, _, state, _) => _events.Add(state);
         Root.AddChild(_source);
@@ -130,8 +130,14 @@ public partial class OffshoreFlotsamTest : AsyncSceneTest, IDriftSea
             $"Opposite flow should carry the same board offshore: {item.Position}.");
         GD.Print($"Same source and seed with outgoing flow: floating at {item.Position}.");
         _source.Free();
-        OpenSource(CoastalBathymetry.HalfExtentM - 0.8f);
+        var waters = new Rect2(-4, -2, 8, 12);
+        OpenSource(waters.End.Y - 0.8f, waters);
+        _source.Transform = new Transform3D(new Basis(Vector3.Up, 0.7f), new Vector3(430, 0, -270));
+        var outgoing = _source.Basis * new Vector3(0, 0, 1.8f);
+        _flow = new Vector2(outgoing.X, outgoing.Z);
         await Frames(26);
+        Require(_source.ActiveItems.Count == 1 && _events.SequenceEqual(new[] { DriftItem.Passage.Afloat }),
+            "The translated station retired a board still inside its local waters.");
         WaveRmsMeters = 0;
         await Frames(120);
         Require(_source.ActiveItems.Count == 0 && _events.SequenceEqual(new[] { DriftItem.Passage.Afloat, DriftItem.Passage.LeftWaters }),

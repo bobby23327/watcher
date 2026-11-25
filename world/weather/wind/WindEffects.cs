@@ -4,9 +4,12 @@ using System;
 [Tool]
 public partial class WindEffects : Node3D, IEnvironmentPlayback
 {
-    internal const string ObstacleMapPath = "res://world/weather/wind/island_clearance.res";
-    internal const int ObstacleMapSide = 384;
-    internal const float ObstacleCellMeters = 0.5f;
+    private const float StrokeFullWind = 12;
+    private const float HazeStartWind = 5;
+    private const float HazeFullWind = 19;
+    private const float LitterFullWind = 16;
+    private const float MinimumEmission = 0.001f;
+    private const int WindGridSide = 5;
     [Export(PropertyHint.Range, "1,12,0.1,suffix:m")]
     public float TowerRadius { get; set; } = 4.55f;
     [Export(PropertyHint.Range, "5,35,0.1,suffix:m")]
@@ -17,18 +20,34 @@ public partial class WindEffects : Node3D, IEnvironmentPlayback
     public float RibbonFarMeters { get; set; } = 32;
     [Export(PropertyHint.Range, "0,12,0.5,suffix:m")]
     public float RibbonWallClearance { get; set; } = 6;
-    private GpuParticles3D _ribbons;
+    [Export(PropertyHint.Range, "12,64,0.5,suffix:m")]
+    public float HazeNearMeters { get; set; } = 20;
+    [Export(PropertyHint.Range, "20,96,0.5,suffix:m")]
+    public float HazeFarMeters { get; set; } = 52;
+    private WindRibbonLayer _strokes;
+    private WindRibbonLayer _haze;
+    private WindRibbonSurface _surface;
     private GpuParticles3D _litter;
+    private const int MaximumLitterSources = 32;
+    private Node _sourceRoot;
+    private int _liveSources;
+    private Node3D[] _sources = [];
+    private Vector3[] _sourcePositions = [];
+    private ImageTexture _clearance;
+    private float _inverseMapSpan;
+    private Vector3? _towerPosition;
     private Node3D _tower;
     private Vector2 _wind;
     private Vector2 _litterWind;
-    private ShaderMaterial _brush;
-    private Vector3? _lastEye;
-    public float EnvironmentRate { set => _ribbons.SpeedScale = _litter.SpeedScale = value; }
+    private readonly Vector2[] _windGrid = new Vector2[WindGridSide * WindGridSide];
+    private (Transform3D Lens, Vector2 Slope)? _lastLens;
+    private Vector2? _windGridOrigin;
+    public float EnvironmentRate { set => _strokes.Particles.SpeedScale = _haze.Particles.SpeedScale = _litter.SpeedScale = value; }
 
     internal void SetMotionTime(float seconds)
     {
-        Motion(_ribbons).SetShaderParameter("wind_seconds", seconds);
+        _strokes.Motion.SetShaderParameter("wind_seconds", seconds);
+        _haze.Motion.SetShaderParameter("wind_seconds", seconds);
         Motion(_litter).SetShaderParameter("wind_seconds", seconds);
     }
 
@@ -36,91 +55,193 @@ public partial class WindEffects : Node3D, IEnvironmentPlayback
     {
         // Follow the interpolated patrol lens after its frame update.
         ProcessPriority = 1;
-        _ribbons = GetNode<GpuParticles3D>("Ribbons");
+        _strokes = new WindRibbonLayer(GetNode<GpuParticles3D>("Ribbons"), RibbonNearMeters, RibbonFarMeters);
+        _haze = new WindRibbonLayer(GetNode<GpuParticles3D>("WindHaze"), HazeNearMeters, HazeFarMeters);
         _litter = GetNode<GpuParticles3D>("GrassAndFeathers");
-        _brush = (ShaderMaterial)_ribbons.MaterialOverride;
-        if (!(RibbonNearMeters >= 0 && RibbonFarMeters > RibbonNearMeters))
-            throw new ArgumentOutOfRangeException(nameof(RibbonFarMeters), "The outer wind ribbon radius must exceed the inner radius.");
-        SetRibbonParameter("ribbon_range", new Vector2(RibbonNearMeters, RibbonFarMeters));
-        Motion(_ribbons).SetShaderParameter("trail_seconds", _ribbons.TrailLifetime);
-        var extent = Vector3.One * (RibbonFarMeters + 1);
-        _ribbons.VisibilityAabb = new Aabb(-extent, extent * 2);
     }
 
-    internal void BindObstacleMap(Image heights, Transform3D coastFrame)
+    internal void BindObstacleMap(Image heights, Transform3D coastFrame, float cellMeters)
     {
-        if (heights.GetFormat() != Image.Format.Rh || heights.GetSize() != new Vector2I(ObstacleMapSide, ObstacleMapSide))
-            throw new ArgumentException("Wind clearance requires the baked half-float island height map.", nameof(heights));
-        SetRibbonParameter("obstacle_heights", ImageTexture.CreateFromImage(heights));
-        SetRibbonParameter("world_to_coast", coastFrame.AffineInverse());
-        SetRibbonParameter("inverse_map_span", 1f / (ObstacleMapSide * ObstacleCellMeters));
+        ArgumentNullException.ThrowIfNull(heights);
+        if (heights.GetFormat() != Image.Format.Rh || heights.GetWidth() < 2 || heights.GetWidth() != heights.GetHeight())
+            throw new ArgumentException("Wind clearance requires a square half-float height survey.", nameof(heights));
+        if (!float.IsFinite(cellMeters) || cellMeters <= 0) throw new ArgumentOutOfRangeException(nameof(cellMeters));
+        _clearance = ImageTexture.CreateFromImage(heights);
+        _inverseMapSpan = 1f / (heights.GetWidth() * cellMeters);
+        SetCoastFrame(coastFrame);
     }
 
-    private void SetRibbonParameter(StringName name, Variant value)
+    internal void SetCoastFrame(Transform3D coastFrame)
     {
-        Motion(_ribbons).SetShaderParameter(name, value);
-        _brush.SetShaderParameter(name, value);
+        var worldToCoast = coastFrame.AffineInverse();
+        Motion(_litter).SetShaderParameter("world_to_coast", worldToCoast);
+        Motion(_litter).SetShaderParameter("inverse_map_span", _inverseMapSpan);
+        _strokes.BindClearance(_clearance, worldToCoast, _inverseMapSpan);
+        _haze.BindClearance(_clearance, worldToCoast, _inverseMapSpan);
     }
 
-    public void BindIsland(Node3D tower, Node3D meadow, Node3D ridge)
+    internal void BindOceanSurface(ShaderMaterial ocean) => _surface = new WindRibbonSurface(ocean, _strokes.Motion);
+
+    public void BindIsland(Node3D obstacle, params Node3D[] litterSources) =>
+        BindIsland(null, obstacle, TowerRadius, TowerHeight, litterSources);
+
+    internal void BindIsland(Node sourceRoot, Node3D obstacle, float radius, float height, Node3D[] litterSources)
     {
-        _tower = tower;
-        _litter.GlobalPosition = (meadow.GlobalPosition + ridge.GlobalPosition) * 0.5f;
-        Motion(_litter).SetShaderParameter("meadow_source", meadow.GlobalPosition);
-        Motion(_litter).SetShaderParameter("ridge_source", ridge.GlobalPosition);
+        if (!float.IsFinite(radius) || radius <= 0) throw new ArgumentOutOfRangeException(nameof(radius));
+        if (!float.IsFinite(height) || height <= 0) throw new ArgumentOutOfRangeException(nameof(height));
+        ArgumentNullException.ThrowIfNull(litterSources);
+        if (litterSources.Length > MaximumLitterSources)
+            throw new ArgumentException($"Wind supports up to {MaximumLitterSources} litter sources.", nameof(litterSources));
+        foreach (var source in litterSources) ArgumentNullException.ThrowIfNull(source);
+        TowerRadius = radius;
+        TowerHeight = height;
+        _sourceRoot = sourceRoot;
+        _tower = obstacle;
+        _sources = (Node3D[])litterSources.Clone();
+        _sourcePositions = new Vector3[MaximumLitterSources];
+        RefreshSourcePositions(true);
+        UpdateTower(true);
         SetWind(_wind);
-        UpdateTower();
     }
 
-    private void UpdateTower()
+    private bool IsActiveSource(Node3D source) =>
+        IsInstanceValid(source) && source.IsInsideTree() && !source.IsQueuedForDeletion() &&
+        (_sourceRoot == null || _sourceRoot.IsAncestorOf(source));
+
+    private void RefreshSourcePositions(bool force)
     {
-        var basePoint = _tower.GlobalPosition;
-        var cylinder = new Vector4(basePoint.X, basePoint.Y, basePoint.Z, TowerRadius);
+        var center = Vector3.Zero;
+        int count = 0;
+        foreach (var source in _sources)
+        {
+            if (!IsActiveSource(source)) continue;
+            var point = source.GlobalPosition;
+            force |= _sourcePositions[count] != point;
+            _sourcePositions[count++] = point;
+            center += point;
+        }
+        bool countChanged = _liveSources != count;
+        if (!force && !countChanged) return;
+        _liveSources = count;
+        var material = Motion(_litter);
+        material.SetShaderParameter("litter_source_count", count);
+        material.SetShaderParameter("litter_sources", _sourcePositions);
+        if (count > 0) _litter.GlobalPosition = center / count;
+        if (countChanged) Configure(_litter, count > 0 ? _litterWind : Vector2.Zero, 0, LitterFullWind);
+    }
+
+    private void UpdateTower(bool force = false)
+    {
+        Vector3? activePosition = IsActiveSource(_tower) ? _tower.GlobalPosition : null;
+        if (!force && _towerPosition == activePosition) return;
+        _towerPosition = activePosition;
+        var basePoint = activePosition.GetValueOrDefault();
+        var cylinder = new Vector4(basePoint.X, basePoint.Y, basePoint.Z, activePosition == null ? 0 : TowerRadius);
         Motion(_litter).SetShaderParameter("tower_base_radius", cylinder);
-        Motion(_ribbons).SetShaderParameter("tower_base_radius", cylinder with { W = TowerRadius + RibbonWallClearance });
         Motion(_litter).SetShaderParameter("tower_height", TowerHeight);
-        Motion(_ribbons).SetShaderParameter("tower_height", TowerHeight);
+        var clearance = cylinder with { W = activePosition == null ? 0 : TowerRadius + RibbonWallClearance };
+        _strokes.BindTower(clearance, TowerHeight);
+        _haze.BindTower(clearance, TowerHeight);
     }
 
     internal void SetWind(Vector2 velocity)
     {
-        _wind = _litterWind = velocity;
-        Configure(_ribbons, velocity);
-        Configure(_litter, _tower != null ? velocity : Vector2.Zero);
+        SetRibbonWind(velocity, velocity.Length());
+        DisableWindGrid();
+        Configure(_litter, _liveSources > 0 ? velocity : Vector2.Zero, 0, LitterFullWind);
+        _litterWind = velocity;
     }
 
-    internal void SampleWind(Weather weather, Vector2 viewerWind)
+    internal void SampleWind(Weather weather, Vector3 viewerPosition, Vector2 viewerWind)
     {
-        var litter = _tower != null && weather.HasWindInfluences
+        if (weather.HasWindInfluences && weather.HasSpatialAir)
+            SampleWindGrid(weather, viewerPosition, viewerWind);
+        else
+        {
+            if (_wind != viewerWind || _windGridOrigin.HasValue) SetRibbonWind(viewerWind, viewerWind.Length());
+            DisableWindGrid();
+        }
+        var litter = _liveSources > 0 && weather.HasWindInfluences
             ? weather.SampleAt(_litter.GlobalPosition).Velocity : viewerWind;
-        if (_wind != viewerWind) Configure(_ribbons, _wind = viewerWind);
-        if (_litterWind != litter) Configure(_litter, _tower == null ? Vector2.Zero : litter);
+        if (_litterWind != litter) Configure(_litter, _liveSources == 0 ? Vector2.Zero : litter, 0, LitterFullWind);
         _litterWind = litter;
     }
 
-    private static void Configure(GpuParticles3D pool, Vector2 velocity)
+    private void SampleWindGrid(Weather weather, Vector3 position, Vector2 viewerWind)
     {
-        float speed = velocity.Length();
+        const int middle = WindGridSide / 2;
+        float cell = Mathf.Max(RibbonFarMeters, HazeFarMeters) / middle;
+        var center = CoastalLayout.Horizontal(position);
+        var origin = center - Vector2.One * (cell * middle);
+        bool changed = _windGridOrigin != origin;
+        float speed = viewerWind.Length();
+        for (int z = 0; z < WindGridSide; z++)
+        for (int x = 0; x < WindGridSide; x++)
+        {
+            int index = z * WindGridSide + x;
+            var fieldPoint = new Vector3(origin.X + x * cell, position.Y, origin.Y + z * cell);
+            var sample = x == middle && z == middle ? viewerWind : weather.SampleAt(fieldPoint).Velocity;
+            changed |= _windGrid[index] != sample;
+            _windGrid[index] = sample;
+            speed = Mathf.Max(speed, sample.Length());
+        }
+        if (changed)
+        {
+            _strokes.SetWindGrid(_windGrid, origin, cell);
+            _haze.SetWindGrid(_windGrid, origin, cell);
+            _windGridOrigin = origin;
+        }
+        SetRibbonWind(viewerWind, speed);
+    }
+
+    private void DisableWindGrid()
+    {
+        if (!_windGridOrigin.HasValue) return;
+        _strokes.Motion.SetShaderParameter("ribbon_wind_cell", 0f);
+        _haze.Motion.SetShaderParameter("ribbon_wind_cell", 0f);
+        _windGridOrigin = null;
+    }
+
+    private void SetRibbonWind(Vector2 wind, float peakSpeed)
+    {
+        if (_wind != wind)
+        {
+            _strokes.Motion.SetShaderParameter("air_velocity", wind);
+            _haze.Motion.SetShaderParameter("air_velocity", wind);
+            _wind = wind;
+        }
+        SetEmission(_strokes.Particles, peakSpeed, 0, StrokeFullWind);
+        SetEmission(_haze.Particles, peakSpeed, HazeStartWind, HazeFullWind);
+    }
+
+    private static void Configure(GpuParticles3D pool, Vector2 velocity, float startWind, float fullWind)
+    {
         Motion(pool).SetShaderParameter("air_velocity", velocity);
-        pool.AmountRatio = Mathf.SmoothStep(0, 16, speed);
-        pool.Emitting = pool.AmountRatio > 0.001f;
-        pool.Visible = pool.Emitting;
+        SetEmission(pool, velocity.Length(), startWind, fullWind);
+    }
+
+    private static void SetEmission(GpuParticles3D pool, float speed, float startWind, float fullWind)
+    {
+        float ratio = Mathf.SmoothStep(startWind, fullWind, speed);
+        if (pool.AmountRatio != ratio) pool.AmountRatio = ratio;
+        bool emitting = ratio > MinimumEmission;
+        if (pool.Emitting != emitting) pool.Emitting = emitting;
+        if (pool.Visible != emitting) pool.Visible = emitting;
     }
 
     private static ShaderMaterial Motion(GpuParticles3D pool) => (ShaderMaterial)pool.ProcessMaterial;
 
     public override void _Process(double delta)
     {
-        var eye = GetViewport().GetCamera3D();
-        if (eye != null && _ribbons.Emitting)
-        {
-            var position = eye.GetCameraTransform().Origin;
-            if (_lastEye == position) return;
-            _lastEye = position;
-            bool relocated = _ribbons.GlobalPosition.DistanceTo(position) > RibbonFarMeters;
-            _ribbons.GlobalPosition = position;
-            _brush.SetShaderParameter("ribbon_eye", position);
-            if (relocated && _ribbons.SpeedScale > 0) _ribbons.Restart();
-        }
+        if (_tower != null) UpdateTower();
+        if (_sources.Length > 0) RefreshSourcePositions(false);
+        if (_strokes.Particles.Emitting) _surface?.Sync();
+        if (GetViewport().GetCamera3D() is not Camera3D eye) return;
+        var lens = eye.GetCameraTransform();
+        var slope = eye.GetCameraProjection().GetViewportHalfExtents() / eye.Near;
+        if (_lastLens == (lens, slope)) return;
+        _lastLens = (lens, slope);
+        _strokes.SetCamera(lens, slope);
+        _haze.SetCamera(lens, slope);
     }
 }

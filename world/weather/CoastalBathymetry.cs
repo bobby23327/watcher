@@ -3,26 +3,39 @@ using System;
 
 public sealed class CoastalBathymetry
 {
-    public const string ResourcePath = "res://world/weather/coastal_bed.res";
-    public const int Side = 320;
-    public const float CellM = 1.0f;
     public const float MinDepthM = -2.0f;
     public const float OffshoreDepthM = 48.0f;
     public const float OffshoreRiseReachM = 90f;
-    public const float HalfExtentM = Side * CellM * 0.5f;
     public const float ShallowStartM = 1.0f;
     public const float ShallowEndM = 11.0f;
 
     private const int ChannelCount = 4;
     private const int RiseChannel = 2;
     private readonly byte[] _survey;
+    private readonly byte[] _shoreDistances;
     public ImageTexture Texture { get; }
+    public ImageTexture ShoreDistance { get; }
+    public float CellMeters { get; }
+    public Rect2 Bounds { get; }
+    public Vector4 GridMapping { get; }
+    private readonly Vector2I _size;
 
-    public CoastalBathymetry()
+    public CoastalBathymetry(CoastSurveyDefinition definition)
     {
-        var image = GD.Load<Image>(ResourcePath) ?? throw new InvalidOperationException("The baked coastal soundings are missing.");
-        if (image.GetSize() != new Vector2I(Side, Side) || image.GetFormat() != Image.Format.Rgbah)
-            throw new InvalidOperationException("Rebake the coastal depth, rock and offshore rise survey with BakeCoastalBed.");
+        ArgumentNullException.ThrowIfNull(definition);
+        var image = definition.Soundings ?? throw new ArgumentException("The coastal survey requires soundings.", nameof(definition));
+        var shore = definition.ShoreDistance ?? throw new ArgumentException("The coastal survey requires signed shore distances.", nameof(definition));
+        var grid = definition.Grid ?? throw new ArgumentException("The coastal survey requires a grid.", nameof(definition));
+        grid.Validate();
+        if (image.GetSize() != grid.Size || image.GetFormat() != Image.Format.Rgbah || shore.GetSize() != image.GetSize() || shore.GetFormat() != Image.Format.Rh)
+            throw new ArgumentException("The sounding and distance images must use the same grid with RGBAh and Rh formats.", nameof(definition));
+        CellMeters = grid.CellMeters;
+        _size = image.GetSize();
+        Bounds = grid.Bounds;
+        var span = Bounds.Size;
+        GridMapping = new(1 / span.X, 1 / span.Y, -Bounds.Position.X / span.X, -Bounds.Position.Y / span.Y);
+        ShoreDistance = ImageTexture.CreateFromImage(shore);
+        _shoreDistances = shore.GetData();
         _survey = image.GetData();
         Texture = ImageTexture.CreateFromImage(image);
     }
@@ -45,6 +58,25 @@ public sealed class CoastalBathymetry
 
     public Vector2 Sample(Vector2 point) => SampleWaterColumn(point, 0);
 
+    internal (float Distance, float Depth, float Rock) ShoreProfile(Vector2 point, float rise)
+    {
+        var (corner, next, weight) = SampleCell(point);
+        var near = ShoreTexel(corner.X, corner.Y, rise).Lerp(ShoreTexel(next.X, corner.Y, rise), weight.X);
+        var far = ShoreTexel(corner.X, next.Y, rise).Lerp(ShoreTexel(next.X, next.Y, rise), weight.X);
+        var sample = near.Lerp(far, weight.Y);
+        return (sample.X, sample.Y, sample.Z);
+    }
+
+    private Vector3 ShoreTexel(int x, int z, float rise)
+    {
+        int texel = (z * _size.X + x) * sizeof(ushort);
+        int start = texel * ChannelCount;
+        float distance = (float)BitConverter.ToHalf(_shoreDistances, texel);
+        float elevation = (float)BitConverter.ToHalf(_survey, start + 3 * sizeof(ushort));
+        float rock = (float)BitConverter.ToHalf(_survey, start + sizeof(ushort));
+        return new(distance, rise * RiseWeight(x, z) - elevation, rock);
+    }
+
     public Vector2 SampleWaterColumn(Vector2 point, float offshoreRiseMeters)
     {
         var (corner, next, weight) = SampleCell(point);
@@ -61,27 +93,28 @@ public sealed class CoastalBathymetry
         return riseMeters * Mathf.Lerp(near, far, weight.Y);
     }
 
-    private static (Vector2I, Vector2I, Vector2) SampleCell(Vector2 point)
+    private (Vector2I, Vector2I, Vector2) SampleCell(Vector2 point)
     {
         if (!point.IsFinite())
             throw new ArgumentOutOfRangeException(nameof(point));
-        var grid = (point / CellM + Vector2.One * ((Side - 1) * 0.5f)).Clamp(Vector2.Zero, Vector2.One * (Side - 1));
+        var last = _size - Vector2I.One;
+        var grid = ((point - Bounds.Position) / CellMeters - Vector2.One * 0.5f).Clamp(Vector2.Zero, last);
         var corner = (Vector2I)grid.Floor();
-        var next = (corner + Vector2I.One).Min(new Vector2I(Side - 1, Side - 1));
+        var next = (corner + Vector2I.One).Min(last);
         return (corner, next, grid - (Vector2)corner);
     }
 
     public Vector2 DepthGradient(Vector2 point, float offshoreRiseMeters = 0)
     {
-        var east = Vector2.Right * CellM;
-        var north = Vector2.Down * CellM;
+        var east = Vector2.Right * CellMeters;
+        var north = Vector2.Down * CellMeters;
         return new Vector2(SampleWaterColumn(point + east, offshoreRiseMeters).X - SampleWaterColumn(point - east, offshoreRiseMeters).X,
-            SampleWaterColumn(point + north, offshoreRiseMeters).X - SampleWaterColumn(point - north, offshoreRiseMeters).X) / (2.0f * CellM);
+            SampleWaterColumn(point + north, offshoreRiseMeters).X - SampleWaterColumn(point - north, offshoreRiseMeters).X) / (2.0f * CellMeters);
     }
 
     private Vector2 Sounding(int x, int z, float offshoreRiseMeters)
     {
-        int offset = (z * Side + x) * ChannelCount * sizeof(ushort);
+        int offset = (z * _size.X + x) * ChannelCount * sizeof(ushort);
         float depth = (float)BitConverter.ToHalf(_survey, offset);
         float rock = (float)BitConverter.ToHalf(_survey, offset + sizeof(ushort));
         float riseWeight = (float)BitConverter.ToHalf(_survey, offset + RiseChannel * sizeof(ushort));
@@ -89,5 +122,5 @@ public sealed class CoastalBathymetry
     }
 
     private float RiseWeight(int x, int z) =>
-        (float)BitConverter.ToHalf(_survey, ((z * Side + x) * ChannelCount + RiseChannel) * sizeof(ushort));
+        (float)BitConverter.ToHalf(_survey, ((z * _size.X + x) * ChannelCount + RiseChannel) * sizeof(ushort));
 }

@@ -10,8 +10,8 @@ internal sealed class CoastalFoamRadiance
         "fft_sea_field", "fft_sea_times", "fft_sea_gains", "orbital_steepness",
         "swell_shelter_field", "swell_shelter_domain", "swell_shelter_blend",
         "particle_wave_field", "particle_wave_gain", "particle_wave_times",
-        "coastal_bed", "offshore_rise_m", "foam_previous", "foam_history",
-        "wind_sea_detail", "shore_wave_heading"
+        "coastal_bed", "coastal_grid", "offshore_rise_m", "foam_previous", "foam_history",
+        "wind_sea_detail", "shore_wave_heading", "rock_waterlines", "rock_chart", "rock_slices"
     ];
     private static readonly StringName HistoryBlend = "foam_history_blend";
     private static readonly StringName SkyFill = "sea_sky_fill";
@@ -43,6 +43,8 @@ internal sealed class CoastalFoamRadiance
         if (_materials.Count == 0) return;
         Set(SkyFill, water.GetShaderParameter(SkyFill));
         Set(SunIrradiance, water.GetShaderParameter(SunIrradiance));
+        Set("u_TideLevel", water.GetShaderParameter("u_TideLevel"));
+        Set("rock_lap_activity", water.GetShaderParameter("rock_lap_activity"));
     }
 
     private void Set(StringName key, Variant value)

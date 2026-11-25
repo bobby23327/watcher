@@ -3,23 +3,31 @@ using Godot;
 public partial class LighthousePreview : SubViewport
 {
     private TextureRect _surface;
+    private Window _window;
 
     public override void _Ready()
     {
         _surface = GetNode<TextureRect>("%PreviewImage");
         _surface.Texture = GetTexture();
         _surface.Resized += ResizePreview;
-        GetWindow().SizeChanged += ResizePreview;
+        _window = GetWindow();
+        _window.SizeChanged += ResizePreview;
     }
 
-    public void Frame(ObservationPoint point, Camera3D player)
+    public override void _ExitTree()
+    {
+        if (IsInstanceValid(_window)) _window.SizeChanged -= ResizePreview;
+        if (IsInstanceValid(_surface)) _surface.Resized -= ResizePreview;
+    }
+
+    public void Frame(ObservationPoint point, Camera3D player, Compositor compositor)
     {
         World3D = player.GetWorld3D();
         var lens = GetNode<Camera3D>("Lens");
         lens.LookAtFromPosition(point.EyePosition(), point.TargetPosition());
         lens.Fov = point.FieldOfView;
         lens.Far = player.Far;
-        lens.Compositor = player.Compositor;
+        lens.Compositor = compositor;
     }
 
     public void StartPreview()

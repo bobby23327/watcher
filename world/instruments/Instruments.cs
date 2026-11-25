@@ -29,7 +29,8 @@ public partial class Instruments : Node3D
 
     public void ApplyWeather()
     {
-        Needle.SetWeather(CurrentWeather);
-        Mirror.SetSaltBloom(CurrentWeather == SeaState.DeadCalm);
+        var response = SeaEquipmentProfiles.For(CurrentWeather);
+        Needle.Apply(CurrentWeather, response.Needle);
+        Mirror.SetSaltBloom(response.MirrorSalt);
     }
 }

@@ -18,7 +18,7 @@ public partial class StrainVoice : AudioStreamPlayer3D
             throw new InvalidOperationException("Strain voice requires audio samples.");
     }
 
-    public void ReleaseAt(Vector3 deckPoint, float loadLevelDb)
+    public void ReleaseAt(Vector3 deckPoint, float loadLevelDb, float pitch)
     {
         if (Playing)
             return;
@@ -26,7 +26,7 @@ public partial class StrainVoice : AudioStreamPlayer3D
         Stream = Variations[_lastVariation];
         GlobalPosition = deckPoint;
         VolumeDb = _unloadedLevelDb + loadLevelDb;
-        PitchScale = _random.RandfRange(1.0f - PitchSpread, 1.0f + PitchSpread);
+        PitchScale = pitch * _random.RandfRange(1.0f - PitchSpread, 1.0f + PitchSpread);
         Play();
     }
 

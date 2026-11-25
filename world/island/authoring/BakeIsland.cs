@@ -1,5 +1,6 @@
 using Godot;
 using System;
+using Watcher.Domain.Routes;
 
 public partial class BakeIsland : ResourceBake
 {
@@ -16,17 +17,13 @@ public partial class BakeIsland : ResourceBake
             return;
         }
         if (OS.GetCmdlineUserArgs().Length != 0) throw new ArgumentException("Expected no arguments or --mainland-vegetation.");
-        foreach (var profile in SiteLayout.Routes)
-        {
-            profile.Validate();
-        }
         var mainlandBed = BakeGeology();
         BakeCourt();
         var satelliteBed = BakeSatellite();
         BakeCoastalPaths(mainlandBed, satelliteBed);
-        foreach (var profile in SiteLayout.Routes)
+        foreach (var plan in SiteLayout.Plans)
         {
-            BakeRoute(profile, mainlandBed);
+            BakeRoute(plan, mainlandBed);
         }
         Quit();
     }
@@ -74,13 +71,11 @@ public partial class BakeIsland : ResourceBake
         WriteResource("tower_paving_collision", court.Collision.Commit().CreateTrimeshShape());
     }
 
-    public void BakeRoute(RouteProfile profile, BedrockBearing bed)
+    public void BakeRoute(RoutePlan plan, BedrockBearing bed)
     {
         var route = new Walkway();
-        route.Build(profile.Waypoints, profile.RailingSide, profile.CableCount, profile.MasonrySeed, bed);
-        var station = profile.Station.ToString();
-        if (station is "north" or "east" or "south")
-            StationSill.Seat(route, profile.Waypoints, bed);
+        route.Build(plan, bed);
+        var station = plan.Station;
         WriteResource(station + "_treads", route.Stairs.Commit());
         WriteResource(station + "_ramp", route.Ramp.Commit().CreateTrimeshShape());
         WriteResource(station + "_chain", route.Lines.Rail.Commit());

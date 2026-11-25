@@ -7,7 +7,7 @@ public partial class Surf : MultiMeshInstance3D
     public enum SprayResolution { Full, Half }
 
     private SprayResolution _resolution = SprayResolution.Full;
-    private ShoreSprayHalfView _half;
+    private ShoreSprayEmitter _half;
     [Export]
     public SprayResolution Resolution
     {
@@ -20,11 +20,12 @@ public partial class Surf : MultiMeshInstance3D
         }
     }
 
-    internal SubViewport HalfSprayViewport => _half?.Viewport;
+    internal SubViewport HalfSprayViewport => _half?.View;
     private readonly ShoreImpactFeedback _feedback = new();
     private CoastalImpactGpu _impacts;
     private CoastalSprayDraw _draw;
     private CoastalAirField _air;
+    private Func<Vector3, AirConditions> _airAt;
     private Vector2 _regionalWind;
     internal event Action<Vector3, float> RockStruck;
     internal Texture2D Events => _impacts?.Events;
@@ -37,20 +38,24 @@ public partial class Surf : MultiMeshInstance3D
         _impacts = new CoastalImpactGpu();
         _draw = new CoastalSprayDraw(this, _impacts.Events);
         ApplyResolution();
+        if (_airAt != null) BindAtmosphere(_airAt);
     }
 
     private void ApplyResolution()
     {
         if (_draw == null) return;
         if (_resolution == SprayResolution.Half)
-            _half ??= new ShoreSprayHalfView(this, _draw);
+            _half ??= ShoreSprayHalfView.Register(this, _draw);
         _half?.SetEnabled(_resolution == SprayResolution.Half);
     }
 
     internal void BindAtmosphere(Func<Vector3, AirConditions> airAt)
     {
         ArgumentNullException.ThrowIfNull(airAt);
+        if (_airAt == airAt && _air != null) return;
+        _airAt = airAt;
         if (_draw == null) return;
+        _air?.Dispose();
         _air = new CoastalAirField(airAt);
         _air.Update(0, GlobalTransform);
         _draw.SetWindField(_air.Texture);

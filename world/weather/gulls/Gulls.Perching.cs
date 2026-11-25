@@ -1,187 +1,406 @@
 using Godot;
+using Watcher.Domain.Environment;
+using Activity = Watcher.Domain.Environment.GullActivity;
+using static Watcher.Domain.Environment.GullFlightDecisions;
 using static GullHabitat;
 
 public partial class Gulls
 {
-    private const float ApproachRadius = 21;
-    private const float WingClearance = 2 * GullModel.HalfSpan + 0.35f;
+    private enum ApproachKind { LowFlare, HighDescent }
+    private enum TakeoffKind { Drop, WindLift, Climb, Recovery }
 
-    private void SeekPerch(PhysicsDirectSpaceState3D space, Bird b, Vector3 wind)
+    private const float ApproachRadius = 22;
+    private const float WingClearance = 2.27f;
+    private const float LowRunwayDistance = 4.5f, LowRunwayHeight = -0.65f;
+    private const float HighRunwayDistance = 4, HighRunwayHeight = 2.5f;
+    private const float EntryTolerance = 0.28f;
+    private const float DropClearance = 1.25f, DropDistance = 3.4f;
+    private const float DropHeight = 0.46f;
+    private const float WindLiftSpeed = 4.5f;
+    private const int CurveClearanceSamples = 8;
+    private const float RecoveryLookAhead = 3;
+    private static readonly Vector3[] LaunchRecoveryOffsets = {
+        Vector3.Up, new(0.8f, 1, 0), new(-0.8f, 1, 0), new(0, 1, -0.8f), new(0, 1, 0.8f) };
+
+    private static Vector3 Seat(GullPerch perch, float size) => perch.Feet + Vector3.Up * (GullModel.FootHeight * size);
+
+    private void SeekPerch(PhysicsDirectSpaceState3D space, int index)
     {
-        b.RetryIn = 1 + (b.Pace - 5) * 0.5f;
+        ref var bird = ref _birds[index];
+        bird.RetryIn = 1 + (bird.Pace - 5) * 0.5f;
         float best = ApproachRadius;
         foreach (var site in _habitat.Sites)
         {
-            var outwards = site.Support == GullSupport.Rail || wind.LengthSquared() < 1
-                ? site.Outward : wind.Normalized();
-            var runway = site.Seat + outwards * 4 + Vector3.Up * 2.5f;
-            var delta = runway - b.Position;
-            float cost = delta.Length() + Mathf.Max(0, wind.Dot(-outwards)) * 0.75f
-                + (1 - delta.Normalized().Dot(b.Heading)) * 2;
-            if (cost >= best || Busy(site, b) || !Reachable(space, b, site, runway)) continue;
-            b.Perch = site;
-            b.Runway = runway;
-            b.Mode = Activity.Entering;
-            best = cost;
+            if (!site.Available) continue;
+            var seat = Seat(site, bird.Size);
+            if (bird.Position.DistanceSquaredTo(seat) > (ApproachRadius + LowRunwayDistance) * (ApproachRadius + LowRunwayDistance)
+                || Busy(site, index, out float company)) continue;
+            var outward = site.Outward;
+            if (outward.LengthSquared() < 0.5f) continue;
+            if (TryApproach(space, ref bird, site, outward, company, ApproachKind.LowFlare, ref best)) continue;
+            TryApproach(space, ref bird, site, outward, company, ApproachKind.HighDescent, ref best);
         }
     }
 
-    private bool Busy(GullPerch site, Bird bird)
+    private bool TryApproach(PhysicsDirectSpaceState3D space, ref Bird bird, GullPerch site, Vector3 outward,
+        float company, ApproachKind kind, ref float best)
     {
-        foreach (var other in _birds)
+        bool low = kind == ApproachKind.LowFlare;
+        var seat = Seat(site, bird.Size);
+        var runway = seat + outward * (low ? LowRunwayDistance : HighRunwayDistance)
+            + Vector3.Up * (low ? LowRunwayHeight : HighRunwayHeight);
+        var delta = runway - bird.Position;
+        float cost = ApproachCost(delta.Length(), Flat(bird.Wind).Dot(-outward), delta.Normalized().Dot(bird.Heading));
+        cost += (low ? -1.1f : 0) - company;
+        if (cost >= best || !Reachable(space, bird.Position, runway, seat, outward, kind)) return false;
+        bird.Perch = site;
+        bird.LocalRunway = site.Surface.ToLocal(runway);
+        bird.Approach = kind;
+        bird.Mode = Activity.Entering;
+        best = cost;
+        return true;
+    }
+
+    private bool Busy(GullPerch site, int index, out float company)
+    {
+        company = 0;
+        var seat = site.Seat;
+        for (int i = 0; i < FlockSize; i++)
         {
-            if (other == bird || other.Mode == Activity.Offshore) continue;
-            if (other.Position.DistanceSquaredTo(site.Seat) < WingClearance * WingClearance) return true;
-            if ((OnSupport(other.Mode) || other.Mode is Activity.Landing or Activity.Entering) &&
-                other.Perch.Seat.DistanceSquaredTo(site.Seat) < WingClearance * WingClearance) return true;
+            ref readonly var other = ref _birds[i];
+            if (i == index || other.Mode == Activity.Offshore) continue;
+            float distance = other.Position.DistanceSquaredTo(seat);
+            if (distance < WingClearance * WingClearance) return true;
+            if (RequiresPerch(other.Mode) && other.Mode != Activity.Launching && other.Perch.Available &&
+                other.Perch.Seat.DistanceSquaredTo(seat) < WingClearance * WingClearance) return true;
+            if (other.Mode == Activity.Perched && distance >= 3 * 3 && distance <= 8 * 8)
+                company = Mathf.Min(1.25f, company + 0.45f);
         }
         return false;
     }
 
-    private bool Reachable(PhysicsDirectSpaceState3D space, Bird b, GullPerch site, Vector3 runway)
+    private bool Reachable(PhysicsDirectSpaceState3D space, Vector3 from, Vector3 runway, Vector3 seat,
+        Vector3 outward, ApproachKind kind)
     {
-        var basis = Facing(Flat(site.Seat - runway).Normalized());
-        return Flat(runway - b.Position).Normalized().Dot(basis.Z) > 0.25f
-            && Clear(space, site.Seat, basis, _levelWings)
-            && Sweep(space, b.Position, runway - b.Position, Basis.Identity, _wings) >= 1
-            && Clear(space, runway, Basis.Identity, _wings)
-            && Sweep(space, runway, site.Seat - runway, basis, _levelWings) >= 1;
+        var basis = Facing(-outward);
+        var entry = runway - from;
+        return Flat(entry).Normalized().Dot(-outward) > 0.2f
+            && Clear(space, seat, basis, _levelWings)
+            && Clear(space, runway, Basis.Identity, _wingEnvelope)
+            && ExactWingTravel(space, from, entry) >= 1
+            && ClearApproach(space, runway, seat, outward, basis, kind);
     }
 
-    private static void Launch(Bird b)
+    private bool ClearApproach(PhysicsDirectSpaceState3D space, Vector3 start, Vector3 seat,
+        Vector3 outward, Basis basis, ApproachKind kind)
     {
-        if (b.Mode == Activity.PushOff)
-            b.Velocity = (b.Runway - b.Position).Normalized() * 1.4f;
-        b.Mode = Activity.Launching;
-        b.RestIn = b.Endurance;
-    }
-
-    private static void TurnForLaunch(Bird b, float dt)
-    {
-        var outward = Flat(b.Runway - b.Perch.Seat).Normalized();
-        b.Heading = TurnLevel(b.Heading, outward, dt * 3.8f);
-        if (b.Heading.Dot(outward) > 0.995f) b.Mode = Activity.PushOff;
-    }
-
-    private static Vector3 TurnLevel(Vector3 from, Vector3 toward, float maxAngle)
-    {
-        float yaw = Mathf.RotateToward(Mathf.Atan2(from.X, from.Z), Mathf.Atan2(toward.X, toward.Z), maxAngle);
-        float pitch = Mathf.MoveToward(Mathf.Asin(Mathf.Clamp(from.Y, -1, 1)), 0, maxAngle);
-        return new(Mathf.Sin(yaw) * Mathf.Cos(pitch), Mathf.Sin(pitch), Mathf.Cos(yaw) * Mathf.Cos(pitch));
-    }
-
-    private void Manoeuvre(PhysicsDirectSpaceState3D space, Bird b, float dt)
-    {
-        bool final = b.Mode == Activity.Landing;
-        var target = final ? b.Perch.Seat : b.Runway;
-        var offset = target - b.Position;
-        float speed = final ? Mathf.Clamp(offset.Length() * 1.4f, 0.35f, 4) : b.Pace;
-        var desired = offset.Normalized() * speed;
-        var velocity = b.Velocity.MoveToward(desired, (final ? 7 : 9) * dt);
-        var motion = b.Mode == Activity.Launching ? velocity * dt : (velocity * dt).LimitLength(offset.Length());
-        var level = Flat(final ? b.Perch.Seat - b.Runway : b.Heading).Normalized();
-        var basis = Facing(level.LengthSquared() > 0.5f ? level : Vector3.Back);
-        var shape = b.Mode == Activity.Entering ? (Shape3D)_wings : _levelWings;
-        float safe = Sweep(space, b.Position, motion, basis, shape);
-        b.Position += motion * safe;
-        if (safe < 1 || final && Busy(b.Perch, b)) { GoAround(b, space); return; }
-        PoseManoeuvre(b, velocity, basis.Z, dt);
-        bool cleared = b.Mode == Activity.Launching && (target - b.Position).Dot(offset) <= 0;
-        if (cleared || b.Position.DistanceTo(target) < (final ? 0.025f : 0.22f)) Arrive(space, b);
-    }
-
-    private static void PoseManoeuvre(Bird b, Vector3 velocity, Vector3 level, float dt)
-    {
-        if (b.Mode == Activity.Launching)
+        var from = start;
+        for (int i = 1; i <= CurveClearanceSamples; i++)
         {
-            float climb = Mathf.SmoothStep(0, 1.4f, b.Position.Y - b.Perch.Seat.Y);
-            var airborne = Flat(velocity) + Vector3.Up * velocity.Y * climb;
-            if (airborne.LengthSquared() > 0.01f)
-                b.Heading = b.Heading.Slerp(airborne.Normalized(), 1 - Mathf.Exp(-5 * dt)).Normalized();
-            b.Velocity = velocity;
+            var to = ApproachPoint(start, seat, outward, kind, i / (float)CurveClearanceSamples);
+            if (Sweep(space, from, to - from, basis, _levelWings) < 1
+                || !Clear(space, to, basis, _levelWings)) return false;
+            from = to;
         }
-        else if (b.Mode == Activity.Landing)
-        {
-            b.Heading = TurnLevel(b.Heading, level, dt * 3);
-            b.Bank = Mathf.MoveToward(b.Bank, 0, dt * 2);
-            b.Velocity = velocity;
-        }
-        else Orient(b, velocity, dt);
+        return true;
     }
 
-    private void Arrive(PhysicsDirectSpaceState3D space, Bird b)
+    private static Vector3 ApproachPoint(Vector3 start, Vector3 seat, Vector3 outward, ApproachKind kind, float u)
     {
-        switch (b.Mode)
-        {
-            case Activity.Entering:
-                b.Mode = Activity.Landing;
-                b.Velocity *= 0.35f;
-                break;
-            case Activity.Landing:
-                b.Mode = Activity.Settling;
-                b.Position = b.Perch.Seat;
-                b.Velocity = Vector3.Zero;
-                b.RestIn = b.Endurance * 0.4f;
-                break;
-            case Activity.Launching:
-                if (Clear(space, b.Position, Basis.Identity, _wings)) ResumeFlight(b);
-                else b.Runway += (b.Runway - b.Perch.Seat).Normalized() * GullModel.HalfSpan;
-                break;
-        }
+        var first = FirstControl(start, seat, outward, kind);
+        var second = kind == ApproachKind.LowFlare ? seat + outward * 1.35f + Vector3.Up * 1.35f
+            : seat + outward * 0.65f + Vector3.Up * 0.25f;
+        return start.BezierInterpolate(first, second, seat, u);
     }
 
-    private void GoAround(Bird b, PhysicsDirectSpaceState3D space)
+    private static Vector3 FirstControl(Vector3 start, Vector3 seat, Vector3 outward, ApproachKind kind) =>
+        kind == ApproachKind.LowFlare ? seat + outward * 3.05f - Vector3.Up * 0.72f : start.Lerp(seat, 0.33f);
+
+    private void Manoeuvre(PhysicsDirectSpaceState3D space, int index, float dt)
     {
-        if (!Clear(space, b.Position, Basis.Identity, _wings))
+        ref var bird = ref _birds[index];
+        if (bird.Mode == Activity.Landing) Land(space, index, dt);
+        else if (bird.Mode == Activity.Launching) FlyLaunch(space, ref bird, dt);
+        else FlyEntry(space, ref bird, dt);
+    }
+
+    private void FlyEntry(PhysicsDirectSpaceState3D space, ref Bird bird, float dt)
+    {
+        var runway = bird.Runway;
+        var offset = runway - bird.Position;
+        var ground = bird.GroundVelocity.MoveToward(offset.Normalized() * bird.Pace, 9 * dt);
+        var motion = (ground * dt).LimitLength(offset.Length());
+        if (ExactWingTravel(space, bird.Position, motion) < 1) { GoAround(space, ref bird); return; }
+        bird.Position += motion;
+        Orient(ref bird, ground - bird.Wind, dt);
+        if (bird.Position.DistanceSquaredTo(runway) <= EntryTolerance * EntryTolerance) StartLanding(ref bird);
+    }
+
+    private static void StartLanding(ref Bird bird)
+    {
+        var seat = Seat(bird.Perch, bird.Size);
+        var outward = Flat(bird.Runway - seat).Normalized();
+        var tangent = FirstControl(bird.Position, seat, outward, bird.Approach) - bird.Position;
+        float speed = Mathf.Clamp(bird.GroundVelocity.Dot(tangent.Normalized()), 2.8f, 8.5f);
+        bird.LandingRate = speed / (6 * Mathf.Max(0.55f, tangent.Length()));
+        bird.LandingEnergy = speed * speed;
+        bird.LandingStart = bird.Perch.Surface.ToLocal(bird.Position);
+        bird.LandingPhase = 0;
+        bird.Mode = Activity.Landing;
+    }
+
+    private void Land(PhysicsDirectSpaceState3D space, int index, float dt)
+    {
+        ref var bird = ref _birds[index];
+        var seat = Seat(bird.Perch, bird.Size);
+        var outward = Flat(bird.Runway - seat).Normalized();
+        var basis = Facing(-outward);
+        var start = bird.Perch.Surface.ToGlobal(bird.LandingStart);
+        float phase = Mathf.Min(1, bird.LandingPhase + dt * ApproachRate(bird, start));
+        float u = 1 - (1 - phase) * (1 - phase);
+        var position = ApproachPoint(start, seat, outward, bird.Approach, u);
+        var motion = position - bird.Position;
+        if (Busy(bird.Perch, index, out _) || Sweep(space, bird.Position, motion, basis, _levelWings) < 1)
         {
-            Launch(b);
+            GoAround(space, ref bird);
             return;
         }
-        ResumeFlight(b);
+        bird.LandingPhase = phase;
+        bird.Position = position;
+        bird.AirVelocity = motion / dt - bird.Wind;
+        PoseLanding(ref bird, basis.Z, u, dt);
+        if (phase >= 1) TouchDown(index, motion.Y / dt);
     }
 
-    private static void ResumeFlight(Bird b)
+    private static float ApproachRate(in Bird bird, Vector3 start)
     {
-        b.Mode = Activity.Soaring;
-        b.Cruise = b.Velocity.LengthSquared() > 0.01f ? b.Velocity : b.Heading * b.Pace;
-        b.YawRate = 0;
-        b.RetryIn = 4;
+        if (bird.Approach != ApproachKind.LowFlare) return bird.LandingRate;
+        const float minimumPoweredShare = 0.55f;
+        float potential = 2 * Gravity * (bird.Position.Y - start.Y);
+        float retained = Mathf.Clamp(1 - potential / bird.LandingEnergy, minimumPoweredShare, 1.1f);
+        return bird.LandingRate * Mathf.Sqrt(retained);
     }
 
-    private static void Animate(Bird b, float dt)
+    private static void PoseLanding(ref Bird bird, Vector3 level, float u, float dt)
     {
-        b.Model.GripRail(OnSupport(b.Mode) && b.Perch.Support == GullSupport.Rail, dt);
-        if (b.Mode == Activity.Landing)
+        bird.Flare = Mathf.SmoothStep(0.17f, 0.56f, u) * (1 - Mathf.SmoothStep(0.78f, 1, u));
+        float pitch = bird.Approach == ApproachKind.LowFlare ? 0.42f : 0.20f;
+        var heading = (level + Vector3.Up * (pitch * bird.Flare)).Normalized();
+        bird.Heading = TurnToward(bird.Heading, heading, 4.3f * dt);
+        bird.Bank = Mathf.MoveToward(bird.Bank, 0, dt * 2.5f);
+        bird.Motion.Approach(u);
+    }
+
+    private void TouchDown(int index, float verticalSpeed)
+    {
+        ref var bird = ref _birds[index];
+        _touchdownVerticalSpeed = Mathf.Max(_touchdownVerticalSpeed, Mathf.Abs(verticalSpeed));
+        if (bird.Approach == ApproachKind.LowFlare) _lowApproachLandings++;
+        bird.Mode = Activity.Settling;
+        bird.Heading = Flat(bird.Runway - bird.Position).Normalized() * -1;
+        bird.Bank = bird.Flare = 0;
+        bird.AirVelocity = -bird.Wind;
+        bird.AlarmIn = float.PositiveInfinity;
+        bird.RestIn = bird.Endurance * 0.4f;
+        if (bird.CallIn < 5) Call(ref bird, GullCall.Perch);
+    }
+
+    private void PrepareLaunch(PhysicsDirectSpaceState3D space, ref Bird bird, Vector3 awayFromPlayer = default)
+    {
+        var seat = Seat(bird.Perch, bird.Size);
+        var outward = Flat(bird.Runway - seat).Normalized();
+        var upwind = -Flat(bird.Wind).Normalized();
+        float wind = -outward.Dot(bird.Wind);
+        var direction = outward.Lerp(upwind, Mathf.SmoothStep(1, 8, Mathf.Max(0, wind)) * 0.42f).Normalized();
+        if (awayFromPlayer.LengthSquared() > 0.5f)
+            direction = LateralLaunch(space, seat, direction, awayFromPlayer);
+        var basis = Facing(direction);
+        bool clearDrop = AllowsDrop(space, seat, direction, basis);
+        bird.Takeoff = wind > WindLiftSpeed ? TakeoffKind.WindLift : clearDrop ? TakeoffKind.Drop : TakeoffKind.Climb;
+        bird.LaunchDirection = direction;
+        bird.LaunchTarget = seat + direction * 4.6f + Vector3.Up * 1.35f;
+    }
+
+    private Vector3 LateralLaunch(PhysicsDirectSpaceState3D space, Vector3 seat, Vector3 outward, Vector3 away)
+    {
+        const float sideKickAngle = 0.53f;
+        var left = outward.Rotated(Vector3.Up, sideKickAngle);
+        var right = outward.Rotated(Vector3.Up, -sideKickAngle);
+        var first = left.Dot(away) > right.Dot(away) ? left : right;
+        var second = first == left ? right : left;
+        if (Sweep(space, seat, first * DropClearance, Facing(first), _levelWings) >= 1) return first;
+        if (Sweep(space, seat, second * DropClearance, Facing(second), _levelWings) >= 1) return second;
+        return outward;
+    }
+
+    private bool AllowsDrop(PhysicsDirectSpaceState3D space, Vector3 seat, Vector3 direction, Basis basis)
+    {
+        var clearance = direction * DropClearance;
+        var drop = direction * DropDistance - Vector3.Up * DropHeight;
+        return Clear(space, seat + drop, basis, _levelWings) &&
+            Sweep(space, seat, clearance, basis, _levelWings) >= 1 &&
+            Sweep(space, seat + clearance, drop - clearance, basis, _levelWings) >= 1;
+    }
+
+    private void TurnForLaunch(PhysicsDirectSpaceState3D space, ref Bird bird, float dt)
+    {
+        if (bird.LaunchDirection == Vector3.Zero) PrepareLaunch(space, ref bird);
+        bird.Heading = TurnToward(bird.Heading, bird.LaunchDirection, dt * 3.8f);
+        if (bird.Heading.Dot(bird.LaunchDirection) > 0.995f) bird.Mode = Activity.PushOff;
+    }
+
+    private void Launch(PhysicsDirectSpaceState3D space, ref Bird bird)
+    {
+        if (bird.LaunchDirection == Vector3.Zero) PrepareLaunch(space, ref bird);
+        float vertical = bird.Takeoff switch { TakeoffKind.Drop => 0, TakeoffKind.WindLift => 0.8f, _ => 0.22f };
+        bird.AirVelocity = bird.LaunchDirection * 1.65f + Vector3.Up * vertical - bird.Wind;
+        bird.Mode = Activity.Launching;
+        bird.RestIn = bird.Endurance;
+        bird.LaunchAge = 0;
+        if (bird.CallPose <= 0 && bird.CallIn < 6) Call(ref bird, GullCall.Launch);
+    }
+
+    private void FlyLaunch(PhysicsDirectSpaceState3D space, ref Bird bird, float dt)
+    {
+        bird.LaunchAge += dt;
+        var toExit = bird.LaunchTarget - bird.Position;
+        var target = LaunchVelocity(bird, toExit);
+        var ground = bird.GroundVelocity.MoveToward(target, 8 * dt);
+        var basis = Facing(bird.LaunchDirection);
+        var motion = ground * dt;
+        if (Sweep(space, bird.Position, motion, basis, _levelWings) < 1)
         {
-            float approach = b.Perch.Seat.DistanceTo(b.Runway);
-            b.Model.Land(1 - b.Position.DistanceTo(b.Perch.Seat) / approach);
+            RedirectLaunch(space, ref bird, basis);
             return;
         }
-        var clip = b.Mode switch
+        bird.Position += motion;
+        PoseLaunch(ref bird, ground, dt);
+        if (bird.Takeoff == TakeoffKind.Recovery)
+        {
+            if (ClearDeparture(space, ref bird, ground)) return;
+            if (toExit.LengthSquared() <= 0.25f || toExit.Dot(ground) <= 0) RedirectLaunch(space, ref bird, basis);
+        }
+        else if (toExit.Dot(bird.LaunchDirection) <= 0 || bird.LaunchAge > 1.25f && ground.Y >= 0)
+            TryClearDeparture(space, ref bird, ground);
+    }
+
+    private void TryClearDeparture(PhysicsDirectSpaceState3D space, ref Bird bird, Vector3 ground)
+    {
+        if (ClearDeparture(space, ref bird, ground)) return;
+        bird.Takeoff = TakeoffKind.Climb;
+        bird.LaunchTarget.Y = Mathf.Max(bird.LaunchTarget.Y, bird.Position.Y + 2.2f);
+    }
+
+    private bool ClearDeparture(PhysicsDirectSpaceState3D space, ref Bird bird, Vector3 ground)
+    {
+        if (!Clear(space, bird.Position, Basis.Identity, _wingEnvelope) ||
+            ExactWingTravel(space, bird.Position, ground * 0.8f) < 1) return false;
+        ResumeFlight(ref bird);
+        return true;
+    }
+
+    private void RedirectLaunch(PhysicsDirectSpaceState3D space, ref Bird bird, Basis basis)
+    {
+        var best = Vector3.Up;
+        float bestSpan = 0;
+        foreach (var offset in LaunchRecoveryOffsets)
+        {
+            var direction = (basis * offset).Normalized();
+            float span = Sweep(space, bird.Position, direction * RecoveryLookAhead, basis, _levelWings);
+            if (span <= bestSpan) continue;
+            best = direction;
+            bestSpan = span;
+            if (span >= 1) break;
+        }
+        bird.Takeoff = TakeoffKind.Recovery;
+        bird.LaunchTarget = bird.Position + best * RecoveryLookAhead * Mathf.Max(0.4f, bestSpan);
+        bird.AirVelocity = -bird.Wind;
+    }
+
+    private static Vector3 LaunchVelocity(in Bird bird, Vector3 toExit)
+    {
+        if (bird.Takeoff == TakeoffKind.Recovery) return toExit.Normalized() * (bird.Pace * 0.7f);
+        if (bird.Takeoff == TakeoffKind.Drop)
+        {
+            var offset = bird.Position - Seat(bird.Perch, bird.Size);
+            float progress = offset.Dot(bird.LaunchDirection);
+            if (progress < DropDistance)
+            {
+                float descent = progress < DropClearance || offset.Y <= -DropHeight ? 0 : 1.08f;
+                return bird.LaunchDirection * (bird.Pace * 0.85f) - Vector3.Up * descent;
+            }
+        }
+        var direction = (bird.LaunchDirection * 2.5f + Vector3.Up * Mathf.Clamp(toExit.Y, 0, 2.5f)).Normalized();
+        return direction * bird.Pace;
+    }
+
+    private static void PoseLaunch(ref Bird bird, Vector3 ground, float dt)
+    {
+        bird.Bank = Mathf.MoveToward(bird.Bank, 0, 2.5f * dt);
+        var air = ground - bird.Wind;
+        var direction = Flat(ground) + Vector3.Up * (ground.Y * Mathf.SmoothStep(0.3f, 1.3f, bird.LaunchAge));
+        if (direction.LengthSquared() > 0.01f)
+            bird.Heading = TurnToward(bird.Heading, direction.Normalized(), 2.4f * dt);
+        bird.AirVelocity = air;
+    }
+
+    private void GoAround(PhysicsDirectSpaceState3D space, ref Bird bird)
+    {
+        bird.Flare = bird.LandingPhase = 0;
+        if (Clear(space, bird.Position, Basis.Identity, _wingEnvelope))
+        {
+            ResumeFlight(ref bird);
+            return;
+        }
+        bird.Mode = Activity.Launching;
+        bird.LaunchDirection = Flat(bird.Runway - Seat(bird.Perch, bird.Size)).Normalized();
+        bird.LaunchTarget = bird.Position + bird.LaunchDirection * 4 + Vector3.Up * 2.1f;
+        bird.Takeoff = TakeoffKind.Climb;
+        bird.LaunchAge = 0;
+    }
+
+    private static void ResumeFlight(ref Bird bird)
+    {
+        bird.Mode = Activity.Soaring;
+        bird.CruiseAir = bird.AirVelocity.LengthSquared() > 0.01f ? bird.AirVelocity : bird.Heading * bird.Pace;
+        bird.YawRate = bird.Flare = 0;
+        bird.RetryIn = 4;
+        bird.AlarmIn = float.PositiveInfinity;
+        bird.LaunchDirection = Vector3.Zero;
+    }
+
+    private void Animate(ref Bird bird, float dt)
+    {
+        bool rail = OnSupport(bird.Mode) && bird.Perch.Support == GullSupport.Rail;
+        bird.RailGrip = Mathf.MoveToward(bird.RailGrip, rail ? 1 : 0, 6 * dt);
+        if (bird.Mode == Activity.Landing) return;
+        var clip = bird.Mode switch
         {
             Activity.Settling => GullClip.Settle,
             Activity.Perched => GullClip.Perch,
             Activity.Turning => GullClip.Turn,
-            Activity.PushOff => GullClip.Takeoff,
-            _ when b.Model.Clip == GullClip.Takeoff && !b.Model.Finished => GullClip.Takeoff,
+            _ when bird.Motion.Clip == GullClip.Takeoff && !bird.Motion.Finished => GullClip.Takeoff,
+            Activity.Launching when bird.Takeoff == TakeoffKind.WindLift && bird.LaunchAge > 0.65f => GullClip.Glide,
             Activity.Launching => GullClip.Flap,
-            _ => CruiseClip(b, dt)
+            _ => CruiseClip(ref bird, dt)
         };
-        b.Model.Advance(clip, dt);
+        float rate = clip == GullClip.Flap ? (IsDeparting(bird) ? DeadCalm ? 1.36f : 1.52f : 1) / bird.Size : 1;
+        bird.Motion.Advance(clip, dt * rate);
     }
 
-    private static GullClip CruiseClip(Bird b, float dt)
+    private GullClip CruiseClip(ref Bird bird, float dt)
     {
-        float demand = Mathf.Max(0, b.Pace - b.Velocity.Length()) + Mathf.Max(0, b.Cruise.Y - b.Lift);
-        b.LiftDebt += dt * Mathf.Clamp(0.19f - 0.12f * b.Lift + 0.55f * demand + 0.3f * Mathf.Abs(b.Bank), 0.025f, 2);
-        if (b.BeatTime <= 0 && b.LiftDebt >= 1)
+        if (IsDeparting(bird)) return GullClip.Flap;
+        float demand = Mathf.Max(0, bird.Pace - bird.AirVelocity.Length()) + Mathf.Max(0, bird.CruiseAir.Y - bird.Lift);
+        bird.LiftDebt += dt * Mathf.Clamp(0.19f - 0.12f * bird.Lift + 0.55f * demand + 0.3f * Mathf.Abs(bird.Bank), 0.025f, 2);
+        if (bird.BeatTime <= 0 && bird.LiftDebt >= 1)
         {
             int beats = demand > 1.5f ? 3 : 2;
-            b.BeatTime = beats * (float)b.Model.Length(GullClip.Flap);
-            b.LiftDebt = 0;
+            bird.BeatTime = beats * (float)bird.Motion.Duration(GullClip.Flap) * bird.Size;
+            bird.LiftDebt = 0;
         }
-        var clip = b.BeatTime > 0 ? GullClip.Flap : GullClip.Glide;
-        b.BeatTime -= dt;
+        var clip = bird.BeatTime > 0 ? GullClip.Flap : GullClip.Glide;
+        bird.BeatTime -= dt;
         return clip;
     }
 }

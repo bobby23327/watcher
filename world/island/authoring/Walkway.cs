@@ -1,6 +1,7 @@
 using Godot;
 using System;
 using System.Collections.Generic;
+using Watcher.Domain.Routes;
 
 public partial class Walkway : RefCounted
 {
@@ -14,12 +15,13 @@ public partial class Walkway : RefCounted
     public Linework Lines = new Linework();
     public RandomNumberGenerator Random = new RandomNumberGenerator();
 
-    public void Build(Vector3[] points, float railSide, int circuits, int seedValue, BedrockBearing bed)
+    public void Build(RoutePlan plan, BedrockBearing bed)
     {
-        if (!(circuits > 0))
-            throw new ArgumentOutOfRangeException(nameof(circuits), "A walkway needs at least one circuit.");
-        BuildMasonry(points, seedValue, bed);
-        Lines.Build(points, railSide, circuits);
+        ArgumentNullException.ThrowIfNull(plan);
+        var points = RouteProfile.LocalLine(plan.WalkingLine);
+        BuildMasonry(points, plan.MasonrySeed, bed);
+        Lines.Build(points, plan.RailingSide, plan.CableCount, plan.Clearance);
+        if (plan.Sill is { } sill) StationSill.Seat(this, sill, bed);
     }
 
     public void BuildMasonry(Vector3[] points, int seedValue, BedrockBearing bed)

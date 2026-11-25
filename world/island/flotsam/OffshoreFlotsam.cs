@@ -1,4 +1,5 @@
 using Godot;
+using Watcher.Domain.Coast;
 using System;
 using System.Collections.Generic;
 
@@ -12,6 +13,7 @@ public partial class OffshoreFlotsam : Node3D, IEnvironmentPlayback
     private const float ObserveSeconds = 1f / 12f;
     private const int SourceAttempts = 12;
     private IDriftSea _sea;
+    private OperatingWaters _operatingWaters;
     private long _serial;
     private double _clock, _lastObservation;
     private float _remaining, _rate = 1;
@@ -20,6 +22,7 @@ public partial class OffshoreFlotsam : Node3D, IEnvironmentPlayback
     {
         set
         {
+            if (!float.IsFinite(value) || value < 0) throw new ArgumentOutOfRangeException(nameof(value));
             if ((_rate == 0) != (value == 0))
             {
                 foreach (var item in _items) item.PauseWater(value == 0);
@@ -32,7 +35,7 @@ public partial class OffshoreFlotsam : Node3D, IEnvironmentPlayback
     public override void _Ready()
     {
         ArgumentNullException.ThrowIfNull(Supply);
-        Supply.Validate();
+        _operatingWaters = Supply.Validate();
         _rng.Seed = (ulong)Supply.Seed;
         _remaining = NextInterval();
         SetPhysicsProcess(_sea != null);
@@ -65,8 +68,9 @@ public partial class OffshoreFlotsam : Node3D, IEnvironmentPlayback
 
     private bool ObserveItem(DriftItem item, int index, float interval)
     {
-        var site = SiteLayout.Horizontal(item.GlobalPosition);
-        if (item.State == DriftItem.Passage.Afloat && Mathf.Max(Mathf.Abs(site.X), Mathf.Abs(site.Y)) > CoastalBathymetry.HalfExtentM)
+        var local = ToLocal(item.GlobalPosition);
+        var site = new CoastXZ(new(local.X, local.Z));
+        if (item.State == DriftItem.Passage.Afloat && !_operatingWaters.Contains(site))
         {
             _items.RemoveAt(index);
             Notify(item, DriftItem.Passage.LeftWaters);

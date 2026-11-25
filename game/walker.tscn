@@ -3,6 +3,7 @@
 [ext_resource type="Script" path="res://survey/SurveyWalker.cs" id="1"]
 
 [sub_resource type="CapsuleShape3D" id="Capsule"]
+resource_local_to_scene = true
 radius = 0.24
 height = 1.72
 

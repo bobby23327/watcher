@@ -165,4 +165,5 @@ gui_disable_input = true
 script = ExtResource("preview")
 
 [node name="Lens" type="Camera3D" parent="PreviewViewport"]
+physics_interpolation_mode = 2
 current = true

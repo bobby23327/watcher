@@ -13,14 +13,14 @@ public partial class TerrainPatrol : AsyncSceneTest
 
     protected override async Task RunTest()
     {
-        var survey = CoastalTraversal.Survey.Instantiate<Node3D>();
+        var survey = CoastalTraversal.Survey.Instantiate<Survey>();
         Root.AddChild(survey);
-        _rig = survey.GetNode<SurveyCamera>("SurveyCamera");
+        _rig = survey.Rig;
         _walker = _rig.Walker;
         _rig.ToggleWalk();
         _rig.SetPhysicsProcess(false);
         foreach (var profile in SiteLayout.Routes)
-            await RoundTrip(profile.Station, profile.Waypoints);
+            await RoundTrip(profile.Station, profile.SurveyedWaypoints());
         await RoundTrip("suspension approach", CoastalLayout.MainApproach);
         await RoundTrip("skerry ascent", CoastalLayout.SatelliteClimb.Select(p => p + CoastalLayout.SatelliteOrigin).ToArray());
         survey.QueueFree();

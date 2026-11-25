@@ -1,11 +1,13 @@
 [gd_scene format=3]
 
+[ext_resource type="Resource" path="res://world/interaction/wood.tres" id="wood_surface"]
 [ext_resource type="PackedScene" path="res://world/harbour/models/freight_case.gltf" id="1"]
 
 [sub_resource type="BoxShape3D" id="Body"]
 size = Vector3(1.16, 0.72, 0.86)
 
-[node name="FreightCase" type="StaticBody3D" groups=["footstep_wood"]]
+[node name="FreightCase" type="StaticBody3D"]
+metadata/ground_surface = ExtResource("wood_surface")
 
 [node name="Model" parent="." instance=ExtResource("1")]
 

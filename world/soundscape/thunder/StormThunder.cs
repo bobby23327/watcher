@@ -37,6 +37,11 @@ public partial class StormThunder : Node3D, IEnvironmentPlayback
         }
     }
 
+    public override void _EnterTree()
+    {
+        if (_weather != null) _weather.LightningDischarged += OnDischarge;
+    }
+
     public override void _Ready()
     {
         ValidateClips(Cracks, nameof(Cracks));
@@ -60,7 +65,7 @@ public partial class StormThunder : Node3D, IEnvironmentPlayback
         _mix = mix;
         for (int i = 0; i < MaxOverlappingPeals; i++)
             _voices.Add(new Peal(MakeVoice($"Crack{i}", 1), MakeVoice($"Roll{i}", 0.72f)));
-        _weather.LightningDischarged += OnDischarge;
+        if (IsInsideTree()) _weather.LightningDischarged += OnDischarge;
     }
 
     private AudioStreamPlayer3D MakeVoice(string name, float panning)
@@ -142,6 +147,8 @@ public partial class StormThunder : Node3D, IEnvironmentPlayback
     public override void _ExitTree()
     {
         if (_weather != null) _weather.LightningDischarged -= OnDischarge;
+        _waves.Clear();
+        SetProcess(false);
         foreach (var voice in _voices)
         {
             voice.Roll.Stop();

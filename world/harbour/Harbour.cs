@@ -1,9 +1,11 @@
 using Godot;
 using System;
+using Watcher.Domain.Equipment;
 using SeaState = WatchStation.SeaState;
 
 public partial class Harbour : Node3D
 {
+    private SeaState _weather = SeaState.BlueHour;
     private Buoy _buoy;
     private Bridge _bridge;
     private Station _station;
@@ -13,6 +15,7 @@ public partial class Harbour : Node3D
         _buoy = GetNode<Buoy>("WarningBuoy");
         _bridge = GetNode<Bridge>("HydrophoneCantilever");
         _station = GetNode<Station>("DieselStation");
+        Apply(SeaEquipmentProfiles.For(_weather).Harbour);
     }
 
     public void ConfigureOcean(Weather surface)
@@ -24,11 +27,14 @@ public partial class Harbour : Node3D
 
     public void SetWeather(SeaState state)
     {
-        if (!Enum.IsDefined(state))
-            throw new ArgumentOutOfRangeException(nameof(state), state, "Unknown harbour sea state.");
-        _bridge.SetStorm(state == SeaState.Squall);
-        _bridge.ShowSalt(state == SeaState.DeadCalm);
-        _station.SetStorm(state == SeaState.Squall);
-        _station.SetDeadCalm(state == SeaState.DeadCalm);
+        var response = SeaEquipmentProfiles.For(state).Harbour;
+        _weather = state;
+        if (IsNodeReady()) Apply(response);
+    }
+
+    private void Apply(HarbourResponse response)
+    {
+        _bridge.ApplyRigging(response.Rigging, response.SaltDeposits);
+        _station.ApplyMachinery(response.Rigging, response.ExhaustRate);
     }
 }

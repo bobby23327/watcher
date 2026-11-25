@@ -1,0 +1,8 @@
+[gd_resource type="Resource" script_class="GroundSurface" format=3]
+
+[ext_resource type="Script" path="res://world/interaction/GroundSurface.cs" id="profile"]
+
+[resource]
+script = ExtResource("profile")
+Acoustics = 1
+SupportsStranding = false

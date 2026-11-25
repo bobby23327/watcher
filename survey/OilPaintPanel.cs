@@ -11,8 +11,8 @@ public partial class OilPaintPanel : PanelContainer
     public static readonly Godot.Collections.Array<string> GroupTitles = new() { "笔触", "颜料", "肌理", "空间" };
     public static readonly Godot.Collections.Array<string> PresetTitles = new() { "日常薄涂", "干刷厚涂", "宽刮刀", "参考图 · 空间色块" };
     public const int CustomPreset = 4;
-    public OilPaintProfile Profile = new OilPaintProfile();
-    private OilPaintEffect _effect;
+    public OilPaintProfile Profile => _visit.PaintProfile;
+    private IslandVisit _visit;
 
     public override void _Ready()
     {
@@ -25,8 +25,6 @@ public partial class OilPaintPanel : PanelContainer
         GetNode<Button>("%Save").Pressed += Save;
         GetNode<Button>("%Load").Pressed += LoadSaved;
         GetNode<Button>("%Load").Disabled = !Godot.FileAccess.FileExists(SavePath);
-        BuildDials(GetNode<VBoxContainer>("%GlobalDial"), OilPaintProfile.Group.Mix);
-        ShowGroup((int)OilPaintProfile.Group.Stroke);
     }
 
     private void ConfigureSelectors()
@@ -36,7 +34,6 @@ public partial class OilPaintPanel : PanelContainer
         var tabs = GetNode<TabBar>("%Tabs");
         algorithm.AddItem("随形笔触", (int)OilPaintProfile.Algorithm.Directional);
         algorithm.AddItem("四象限色块 · Kuwahara", (int)OilPaintProfile.Algorithm.Kuwahara);
-        algorithm.Select((int)Profile.CurrentAlgorithm);
         algorithm.ItemSelected += index => ChangeAlgorithm((int)index);
         foreach (var title in PresetTitles)
         {
@@ -48,7 +45,7 @@ public partial class OilPaintPanel : PanelContainer
         {
             tabs.AddTab(title);
         }
-        tabs.TabChanged += index => ShowGroup((int)index);
+        tabs.TabChanged += index => { if (_visit != null) ShowGroup((int)index); };
         presets.ItemSelected += index => SelectPreset((int)index);
     }
 
@@ -59,14 +56,19 @@ public partial class OilPaintPanel : PanelContainer
         Refresh();
     }
 
-    public void Bind(OilPaintEffect effect)
+    internal void Bind(IslandVisit visit)
     {
-        if (effect == null)
-            throw new InvalidOperationException("The paint controls require the survey lens compositor.");
-        _effect = effect;
-        GetNode<CheckButton>("%Enabled").SetPressedNoSignal(effect.Enabled);
-        Apply();
+        _visit = visit ?? throw new ArgumentNullException(nameof(visit));
+        GetNode<CheckButton>("%Enabled").SetPressedNoSignal(visit.Paint.Enabled);
+        GetNode<CheckButton>("%Compare").SetPressedNoSignal(visit.ComparingPaint);
+        var divider = GetNode<HSlider>("%Divider");
+        divider.SetValueNoSignal(visit.ComparisonDivider);
+        divider.Visible = visit.ComparingPaint;
+        GetNode<OptionButton>("%Presets").Select(visit.PaintPreset);
+        RefreshControls();
     }
+
+    internal void Unbind() => _visit = null;
 
     public void SetOpen(bool open)
     {
@@ -89,7 +91,7 @@ public partial class OilPaintPanel : PanelContainer
 
     private void Enable(bool active)
     {
-        _effect.Enabled = active;
+        _visit.Paint.Enabled = active;
     }
 
     private void Compare(bool active)
@@ -100,7 +102,10 @@ public partial class OilPaintPanel : PanelContainer
 
     internal void Apply()
     {
-        _effect.Apply(Profile, (float)(GetNode<CheckButton>("%Compare").ButtonPressed ? GetNode<HSlider>("%Divider").Value : 0.0f));
+        _visit.ComparingPaint = GetNode<CheckButton>("%Compare").ButtonPressed;
+        _visit.ComparisonDivider = (float)GetNode<HSlider>("%Divider").Value;
+        _visit.PaintPreset = GetNode<OptionButton>("%Presets").Selected;
+        _visit.ApplyPaint();
     }
 
     private void ShowGroup(int tab)
@@ -172,10 +177,15 @@ public partial class OilPaintPanel : PanelContainer
 
     private void Refresh()
     {
+        RefreshControls();
+        Apply();
+    }
+
+    private void RefreshControls()
+    {
         GetNode<OptionButton>("%Algorithm").Select((int)Profile.CurrentAlgorithm);
         BuildDials(GetNode<VBoxContainer>("%GlobalDial"), OilPaintProfile.Group.Mix);
         ShowGroup(GetNode<TabBar>("%Tabs").CurrentTab);
-        Apply();
     }
 
     private void Save()

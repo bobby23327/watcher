@@ -26,12 +26,32 @@ public partial class ThunderPropagationTest : AsyncSceneTest
         CheckNearPeal(mix);
         await CheckAudibleOnset(mix);
         _sound.Free();
+        VerifyWeatherReentry();
         weather.Free();
         _eye.Free();
         // The audio mixer retires playing Ogg decoders on its own thread.
         await Task.Delay(TimeSpan.FromMilliseconds(160));
         GD.Print("Thunder propagation, duplicate rejection, spatial mix and playback rate passed.");
         Quit();
+    }
+
+    private void VerifyWeatherReentry()
+    {
+        var station = GD.Load<PackedScene>("res://world/watch_station.tscn").Instantiate<WatchStation>();
+        Root.AddChild(station);
+        var thunder = station.GetNode<StormThunder>("Soundscape/Thunder");
+        var sound = thunder.GetParent();
+        int voices = thunder.GetChildCount();
+        sound.RemoveChild(thunder);
+        sound.AddChild(thunder);
+        station.Ocean.TransitionSeconds = 0.1f;
+        station.Ocean.SelectPreset(WeatherPreset.Squall);
+        for (int step = 0; step < 600 && !thunder.IsProcessing(); step++) station.Ocean._Process(0.05);
+        Require(thunder.IsProcessing(), "Re-entered thunder failed to receive a real lightning discharge.");
+        thunder._Process(60);
+        Require(thunder.GetChildCount() == voices && thunder.GetNode<AudioStreamPlayer3D>("Roll0").Stream != null,
+            "Re-entered thunder failed to reuse its voice pool.");
+        station.Free();
     }
 
     private void CheckPropagation(StringName bus)

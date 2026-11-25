@@ -17,8 +17,8 @@ var stamp_mutex := Mutex.new()
 func run() -> void:
 	if not configure() or not choose_beach_camera() or not choose_timing_options(): return
 	if scene == Scene.PATROL:
-		if beach_camera != BeachCamera.PLAYER:
-			fail("The patrol scene requires --camera=player to simulate the actor at the shore.")
+		if beach_camera == BeachCamera.OVERLOOK:
+			fail("Choose --camera=player or --camera=alongshore for a grounded patrol camera.")
 			return
 		if not await start_patrol(): return
 	else:
@@ -56,8 +56,8 @@ func start_patrol() -> bool:
 	if expected_msaa == Viewport.MSAA_DISABLED:
 		root.msaa_3d = expected_msaa
 	station = game.get_node("WatchStation")
-	if station.SetWeather(STORM) != OK or station.Clock.SetHour(AFTERNOON_HOUR) != OK:
-		return fail("Cannot configure the patrol storm and its time.")
+	if station.SetWeather(replay_sea) != OK or station.Clock.SetHour(AFTERNOON_HOUR) != OK:
+		return fail("Cannot configure the patrol sea and its time.")
 	var player: Node3D = game.get_node("Player")
 	player.process_mode = Node.PROCESS_MODE_DISABLED
 	eye = player.get_node("Lens")

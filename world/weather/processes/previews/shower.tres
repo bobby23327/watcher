@@ -1,0 +1,30 @@
+[gd_resource type="Resource" script_class="WeatherPreview" format=3]
+
+[ext_resource type="Script" path="res://world/weather/processes/WeatherPreview.cs" id="preview"]
+[ext_resource type="Script" path="res://world/weather/processes/WeatherStage.cs" id="stage"]
+[ext_resource type="Script" path="res://world/weather/processes/LightningOpeningCue.cs" id="opening"]
+
+[sub_resource type="Resource" id="Opening"]
+script = ExtResource("opening")
+DelaySeconds = 4.5
+Terminal = 1
+BearingsRadians = Vector2(-3.14159, 3.14159)
+DistancesMeters = Vector2(220, 1150)
+
+[sub_resource type="Resource" id="Entry"]
+script = ExtResource("stage")
+OpeningDischarge = SubResource("Opening")
+DisplayName = "小雷雨云团"
+Sea = 0
+Cell = 2
+DryBackground = true
+
+[resource]
+script = ExtResource("preview")
+Completion = 1
+InitialCourseWind = 1
+DisplayName = "小雷雨云团"
+Preset = 5
+SpawnDistanceKm = 9.0
+CrossTrackKm = 0.45
+Stages = Array[ExtResource("stage")]([SubResource("Entry")])

@@ -1,11 +1,16 @@
+#include "res://world/weather/coastal_grid.gdshaderinc"
+
 uniform sampler2D coastal_bed : hint_default_white, repeat_disable, filter_linear;
-const float BED_CELL_M = 1.0;
+
 const vec2 BED_DEPTH_RANGE_M = vec2(-2.0, 48.0);
 const vec2 SHOALING_DEPTH_M = vec2(1.0, 11.0);
 
+float sounding_spacing_m() {
+    return coastal_grid.x > 0.0 ? 1.0 / (coastal_grid.x * float(textureSize(coastal_bed, 0).x)) : 1.0;
+}
+
 vec4 coastal_bed_sample(vec2 world_xz) {
-	vec2 domain_m = vec2(textureSize(coastal_bed, 0)) * BED_CELL_M;
-	return textureLod(coastal_bed, world_xz / domain_m + vec2(0.5), 0.0);
+	return textureLod(coastal_bed, survey_uv(world_xz, textureSize(coastal_bed, 0)), 0.0);
 }
 
 vec2 coastal_sounding(vec2 world_xz) {
@@ -18,7 +23,6 @@ float coastal_bed_depth_m(vec2 world_xz) {
 }
 
 float local_wind_exposure(vec2 point, vec2 heading) {
-	if (max(abs(point.x), abs(point.y)) > 130.0) return 1.0;
 	float shelter = 0.0;
 	for (int i = 1; i <= 4; i++) {
 		float depth = coastal_bed_depth_m(point - heading * (8.0 * float(i)));

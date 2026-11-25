@@ -1,16 +1,32 @@
 using Godot;
 using System;
 using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 
 internal sealed class RainReceivers
 {
-    private const string Include = "rain_surface.gdshaderinc";
+    private readonly record struct Replacement(int Slot, Material Previous, ShaderMaterial Installed);
     private static readonly StringName Ground = "rain_ground";
     private static readonly StringName Walls = "rain_walls";
-    private readonly Dictionary<Shader, bool> _shaders = new();
-    private readonly Dictionary<StandardMaterial3D, ShaderMaterial> _harbourFinishes = new();
+    private readonly HashSet<Shader> _wetShaders;
+    private readonly Dictionary<Texture2D, float> _pigments;
+    private readonly Dictionary<MeshInstance3D, List<Replacement>> _replacements = new();
+    private readonly Dictionary<GeometryInstance3D, (Material Original, ShaderMaterial Installed)> _overrides = new();
+    private readonly ConditionalWeakTable<StandardMaterial3D, ShaderMaterial> _finishes = new();
     private sealed class Receiver(GeometryInstance3D mesh)
     {
+        private readonly Variant _originalGround = mesh.GetInstanceShaderParameter(Ground);
+        private readonly Variant _originalWalls = mesh.GetInstanceShaderParameter(Walls);
+
+        public void Restore()
+        {
+            if (!_presentedGround.HasValue) return;
+            if (mesh.GetInstanceShaderParameter(Ground).AsVector2() == _presentedGround)
+                mesh.SetInstanceShaderParameter(Ground, _originalGround);
+            if (mesh.GetInstanceShaderParameter(Walls).AsVector4() == _presentedWalls)
+                mesh.SetInstanceShaderParameter(Walls, _originalWalls);
+        }
+
         public readonly Vector3 LocalCenter = mesh.GetAabb().GetCenter();
         private RainWater _local;
         private Vector2? _presentedGround;
@@ -43,12 +59,27 @@ internal sealed class RainReceivers
     }
 
     private readonly Dictionary<GeometryInstance3D, Receiver> _receivers = new();
-    private readonly Shader _harbourShader = GD.Load<Shader>("res://world/weather/rain_surfaces/harbour_finish.gdshader");
+    private readonly Shader _conversionShader;
 
-    internal void Register(GeometryInstance3D geometry, bool harbour)
+    internal RainReceivers(RainSurfaceProfile profile)
+    {
+        ArgumentNullException.ThrowIfNull(profile);
+        _pigments = profile.IndexPigments();
+        _wetShaders = new(profile.WetShaders) { profile.ConvertedFinish };
+        if (_wetShaders.Contains(null)) throw new InvalidOperationException("A wet shader reference is missing.");
+        _conversionShader = profile.ConvertedFinish;
+    }
+
+    internal void Register(GeometryInstance3D geometry)
     {
         if (geometry.MaterialOverride != null)
         {
+            var original = geometry.MaterialOverride;
+            if (TryConvert(original, out var wet))
+            {
+                _overrides.Add(geometry, (original, wet));
+                geometry.MaterialOverride = wet;
+            }
             if (AcceptsRain(geometry.MaterialOverride)) RegisterSurface(geometry);
             return;
         }
@@ -56,10 +87,12 @@ internal sealed class RainReceivers
         for (int i = 0; i < mesh.Mesh.GetSurfaceCount(); i++)
         {
             var material = mesh.GetActiveMaterial(i);
-            if (harbour && material is StandardMaterial3D standard && Absorbency(standard.ResourceName) is float absorption)
+            if (TryConvert(material, out var wet))
             {
-                material = HarbourFinish(standard, absorption);
-                mesh.SetSurfaceOverrideMaterial(i, material);
+                if (!_replacements.TryGetValue(mesh, out var slots)) _replacements.Add(mesh, slots = new());
+                slots.Add(new(i, mesh.GetSurfaceOverrideMaterial(i), wet));
+                mesh.SetSurfaceOverrideMaterial(i, wet);
+                material = wet;
             }
             if (AcceptsRain(material)) RegisterSurface(mesh);
         }
@@ -70,39 +103,50 @@ internal sealed class RainReceivers
         if (!_receivers.ContainsKey(geometry)) _receivers.Add(geometry, new(geometry));
     }
 
-    private bool AcceptsRain(Material material)
+    private bool AcceptsRain(Material material) =>
+        material is ShaderMaterial shader && _wetShaders.Contains(shader.Shader);
+
+    private bool TryConvert(Material material, out ShaderMaterial wet)
     {
-        if (material is not ShaderMaterial { Shader: { } shader }) return false;
-        if (!_shaders.TryGetValue(shader, out bool supported))
-            _shaders.Add(shader, supported = shader.Code.Contains(Include, StringComparison.Ordinal));
-        return supported;
+        if (material is StandardMaterial3D { AlbedoTexture: { } texture } standard && _pigments.TryGetValue(texture, out var absorption))
+        {
+            wet = ConvertFinish(standard, absorption);
+            return true;
+        }
+        wet = default;
+        return false;
     }
 
-    private static float? Absorbency(string surface) => surface switch
+    private ShaderMaterial ConvertFinish(StandardMaterial3D source, float absorption)
     {
-        "roof" or "teal" or "hardware" or "red" or "ivory" or "ochre" or "beam" or "brass" or "oxide" => 0.13f,
-        "masonry" or "coal" => 0.40f,
-        "timber" or "pile" or "crate" or "rope" => 0.51f,
-        "canvas" => 0.34f,
-        "tire" or "raincoat" => 0.20f,
-        _ => null
-    };
-
-    private ShaderMaterial HarbourFinish(StandardMaterial3D source, float absorption)
-    {
-        if (_harbourFinishes.TryGetValue(source, out var finish)) return finish;
-        finish = new ShaderMaterial { Shader = _harbourShader, ResourceName = source.ResourceName };
+        if (_finishes.TryGetValue(source, out var finish)) return finish;
+        finish = new ShaderMaterial { Shader = _conversionShader, ResourceName = source.ResourceName };
         finish.SetShaderParameter("base_map", source.AlbedoTexture ??
-            throw new InvalidOperationException($"Missing harbour pigment on {source.ResourceName}."));
+            throw new InvalidOperationException($"Missing rain finish pigment on {source.ResourceName}."));
         finish.SetShaderParameter("tint", source.AlbedoColor);
         finish.SetShaderParameter("dry_roughness", source.Roughness);
         finish.SetShaderParameter("metallic", source.Metallic);
         finish.SetShaderParameter("absorbency", absorption);
-        _harbourFinishes.Add(source, finish);
+        _finishes.Add(source, finish);
         return finish;
     }
 
-    internal void Remove(GeometryInstance3D geometry) => _receivers.Remove(geometry);
+    internal void Remove(GeometryInstance3D geometry)
+    {
+        if (_receivers.Remove(geometry, out var receiver)) receiver.Restore();
+        if (_overrides.Remove(geometry, out var original) && geometry.MaterialOverride == original.Installed)
+            geometry.MaterialOverride = original.Original;
+        if (geometry is not MeshInstance3D mesh || !_replacements.Remove(mesh, out var slots)) return;
+        foreach (var entry in slots)
+            if (entry.Slot < mesh.GetSurfaceOverrideMaterialCount() && mesh.GetSurfaceOverrideMaterial(entry.Slot) == entry.Installed)
+                mesh.SetSurfaceOverrideMaterial(entry.Slot, entry.Previous);
+    }
+
+    internal void Clear()
+    {
+        foreach (var mesh in new List<GeometryInstance3D>(_receivers.Keys)) Remove(mesh);
+        _finishes.Clear();
+    }
 
     internal void Advance(AirConditions station, float seconds, RainWater previous, RainWater current,
         Func<Vector3, AirConditions> sampleAt)

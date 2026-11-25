@@ -18,11 +18,16 @@ public partial class WeatherRainAreaEffect : WeatherStageEffect
         RainInfluence.AtLeast(RainRate);
     }
 
-    public override IDisposable Activate(Weather weather, double durationSeconds)
+    public override StageInfluenceFactory Compile()
     {
-        ArgumentNullException.ThrowIfNull(weather);
-        var origin = weather.GlobalPosition;
-        var area = WeatherArea.Circle(new Vector2(origin.X, origin.Z) + CenterOffsetMeters, RadiusMeters, FeatherMeters);
-        return weather.AddInfluence(new WeatherInfluence(area, durationSeconds, rain: RainInfluence.AtLeast(RainRate)));
+        var offset = new Vector3(CenterOffsetMeters.X, 0, CenterOffsetMeters.Y);
+        float radius = RadiusMeters, feather = FeatherMeters;
+        var rain = RainInfluence.AtLeast(RainRate);
+        return (station, duration) =>
+        {
+            var center = station * offset;
+            var area = WeatherArea.Circle(new Vector2(center.X, center.Z), radius, feather);
+            return new WeatherInfluence(area, duration, rain: rain);
+        };
     }
 }

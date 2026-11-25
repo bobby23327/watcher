@@ -33,9 +33,11 @@ screen_space_aa = 1
 render_target_update_mode = 0
 
 [node name="Camera" type="Camera3D" parent="WaterlineView/Capture"]
+physics_interpolation_mode = 2
 current = true
 
 [node name="FogHistory" type="Camera3D" parent="WaterlineView/Capture"]
+physics_interpolation_mode = 2
 script = ExtResource("fog_camera")
 
 [node name="Split" type="ColorRect" parent="WaterlineView"]

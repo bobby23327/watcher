@@ -1,5 +1,6 @@
 using Godot;
 using System;
+using System.Collections.Generic;
 
 [Tool]
 public partial class LayeredRain : GpuParticles3D, IEnvironmentPlayback
@@ -19,9 +20,10 @@ public partial class LayeredRain : GpuParticles3D, IEnvironmentPlayback
     private Vector3? _lastEye;
     private float _dropRate = -1f;
     private float? _uniformRate;
-    private TowerShelter _shelter;
-    private Transform3D _shelterFrame;
-    private Vector2 _envelope;
+    private IReadOnlyList<TowerShelter> _shelters = Array.Empty<TowerShelter>();
+    private readonly Vector4[] _cylinders = new Vector4[ExposureField.MaxShelters];
+    private readonly float[] _heights = new float[ExposureField.MaxShelters];
+    private int _publishedCount = -1;
     public float EnvironmentRate { set => SpeedScale = _near.SpeedScale = value; }
 
     public override void _Ready()
@@ -105,23 +107,35 @@ public partial class LayeredRain : GpuParticles3D, IEnvironmentPlayback
 
     public void BindShelter(TowerShelter shelter)
     {
-        _shelter = shelter ?? throw new ArgumentNullException(nameof(shelter));
+        ArgumentNullException.ThrowIfNull(shelter);
+        _shelters = new[] { shelter };
+        SyncShelter();
+    }
+
+    public void BindShelters(ExposureField field)
+    {
+        ArgumentNullException.ThrowIfNull(field);
+        _shelters = field.Zones;
         SyncShelter();
     }
 
     private void SyncShelter()
     {
-        if (_shelter == null) return;
-        var frame = _shelter.GlobalTransform;
-        var envelope = new Vector2(_shelter.InnerRadius, _shelter.RoofHeight);
-        if (frame == _shelterFrame && envelope == _envelope) return;
-        _shelterFrame = frame;
-        _envelope = envelope;
-        var local = frame.AffineInverse();
+        bool changed = _publishedCount != _shelters.Count;
+        for (int i = 0; i < _shelters.Count; i++)
+        {
+            var (cylinder, height) = _shelters[i].Envelope();
+            changed |= cylinder != _cylinders[i] || height != _heights[i];
+            _cylinders[i] = cylinder;
+            _heights[i] = height;
+        }
+        if (!changed) return;
+        _publishedCount = _shelters.Count;
         foreach (var material in new[] { _midStreaks, _nearStreaks, _bands })
         {
-            material.SetShaderParameter("world_to_shelter", local);
-            material.SetShaderParameter("shelter_envelope", envelope);
+            material.SetShaderParameter("shelter_count", _publishedCount);
+            material.SetShaderParameter("shelter_cylinders", _cylinders);
+            material.SetShaderParameter("shelter_heights", _heights);
         }
     }
 

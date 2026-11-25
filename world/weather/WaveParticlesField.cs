@@ -18,6 +18,7 @@ public partial class WaveParticlesField : RefCounted
     private float[] _staging = [];
     private float[] _wetMask = [];
     private float[] _profile = [];
+    private readonly ShoreBreakerTrain _shoreBreakers = new();
 
     public WaveParticlesField()
     {
@@ -34,13 +35,22 @@ public partial class WaveParticlesField : RefCounted
         {
             for (int column = 0; column < GridSize; column++)
             {
-                var p = (new Vector2(column, row) + new Vector2(0.5f, 0.5f)) * CellMeters - Vector2.One * HalfDomainM;
+                var p = CellCenter(column, row);
                 var edge = HalfDomainM - Mathf.Max(Mathf.Abs(p.X), Mathf.Abs(p.Y));
                 var wet = Mathf.SmoothStep(0.0f, FullPacketDepthM, bed.SampleWaterColumn(p, offshoreRiseMeters).X);
                 _wetMask[row * GridSize + column] = wet * Mathf.SmoothStep(CellMeters, EdgeFadeM, edge);
             }
         }
     }
+
+    internal static Vector2 CellCenter(int column, int row) =>
+        new((column + 0.5f) * CellMeters - HalfDomainM, (row + 0.5f) * CellMeters - HalfDomainM);
+
+    internal void SurveyBreakers(CoastalBathymetry bed, float rise, WaveBarrierSegments barriers) =>
+        _shoreBreakers.Survey(bed, rise, barriers);
+
+    internal void AddShoreBreakers(double seconds, float tideLevel, float forcing) =>
+        _shoreBreakers.AddTo(_staging, seconds, tideLevel, forcing);
 
     public void PublishSnapshot()
     {

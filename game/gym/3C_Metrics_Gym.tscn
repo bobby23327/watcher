@@ -1,0 +1,39 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://game/gym/TraversalGym.cs" id="1"]
+[ext_resource type="PackedScene" path="res://game/player.tscn" id="2"]
+
+[sub_resource type="ProceduralSkyMaterial" id="SkyMaterial"]
+sky_top_color = Color(0.38, 0.57, 0.62, 1)
+sky_horizon_color = Color(0.78, 0.84, 0.82, 1)
+ground_bottom_color = Color(0.34, 0.43, 0.43, 1)
+ground_horizon_color = Color(0.78, 0.84, 0.82, 1)
+sun_angle_max = 3.0
+
+[sub_resource type="Sky" id="Sky"]
+sky_material = SubResource("SkyMaterial")
+
+[sub_resource type="Environment" id="Environment"]
+background_mode = 2
+sky = SubResource("Sky")
+ambient_light_source = 2
+ambient_light_color = Color(0.78, 0.85, 0.87, 1)
+ambient_light_energy = 0.8
+tonemap_mode = 2
+
+[node name="TraversalGym" type="Node3D"]
+script = ExtResource("1")
+
+[node name="Environment" type="WorldEnvironment" parent="."]
+environment = SubResource("Environment")
+
+[node name="Daylight" type="DirectionalLight3D" parent="."]
+rotation = Vector3(-0.89, -0.65, 0)
+light_color = Color(1, 0.94, 0.82, 1)
+light_energy = 1.05
+shadow_enabled = true
+directional_shadow_max_distance = 38.0
+
+[node name="Markers" type="Node3D" parent="."]
+
+[node name="Player" parent="." instance=ExtResource("2")]

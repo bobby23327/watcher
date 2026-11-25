@@ -33,7 +33,7 @@ public partial class SceneContacts : AsyncSceneTest
 
     private static void VerifyMarkerRebinding(Survey survey)
     {
-        var point = (ObservationPoint)survey.GetNode<ObservationPoint>("Viewpoints/WatchOffice").Duplicate();
+        var point = (ObservationPoint)survey.Tour.Viewpoints.GetNode<ObservationPoint>("WatchOffice").Duplicate();
         point.Attach(survey.Station);
         var mountedPosition = point.EyePosition();
         point.EyeMarker = new NodePath("MissingMarker");
@@ -59,7 +59,7 @@ public partial class SceneContacts : AsyncSceneTest
     private void VerifyAuthoredEyes(Survey survey)
     {
         var camera = survey.Rig.Camera;
-        foreach (ObservationPoint point in survey.GetNode("Viewpoints").GetChildren())
+        foreach (ObservationPoint point in survey.Tour.Viewpoints.GetChildren())
         {
             survey.Rig.Frame(point);
             using var query = EyeQuery(camera);
@@ -72,7 +72,7 @@ public partial class SceneContacts : AsyncSceneTest
     private async Task VerifyShorelineZoom(Survey survey)
     {
         var rig = survey.Rig;
-        var view = survey.GetNode<ObservationPoint>("Viewpoints/OpenWater");
+        var view = survey.Tour.Viewpoints.GetNode<ObservationPoint>("OpenWater");
         rig.Frame(view);
         var eye = rig.Camera.GlobalPosition;
         using var query = EyeQuery(rig.Camera);

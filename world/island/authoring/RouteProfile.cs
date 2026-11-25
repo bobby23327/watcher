@@ -1,9 +1,16 @@
 using Godot;
 using System;
+using System.Linq;
+using System.Collections.Generic;
+using Watcher.Domain.Routes;
+using Point = System.Numerics.Vector3;
 
 [Tool]
 public partial class RouteProfile : Resource
 {
+    [Export] public RouteTermination Terminus { get; set; }
+    [Export] public ServiceGates Gates { get; set; } = new();
+    [Export] public Godot.Collections.Dictionary<int, StringName> JunctionStops { get; set; } = new();
     [Export]
     public StringName Station { get; set; } = new();
     [Export]
@@ -17,25 +24,17 @@ public partial class RouteProfile : Resource
     [Export]
     public int MasonrySeed { get; set; } = 400;
 
-    // A rebuilt station apron may change direction on an already excavated rock bench.
-    public Vector3[] ExcavationLine => RetainedCut.Length == 0 ? Waypoints : RetainedCut;
+    internal RoutePlan Compile() => Compile(Gates?.Compile() ??
+        throw new InvalidOperationException($"Route {Station} requires a station junction survey."));
 
-    public void Validate()
-    {
-        if (Station.IsEmpty)
-            throw new InvalidOperationException("A route needs a stable station identifier.");
-        if (Mathf.Abs(RailingSide) != 1 || CableCount <= 0)
-            throw new InvalidOperationException("Select the left or right railing and at least one cable.");
-        ValidateLine(Waypoints);
-        if (RetainedCut.Length > 0) ValidateLine(RetainedCut);
-    }
+    internal RoutePlan Compile(JunctionSurvey junctions) => new(Station.ToString(),
+        Waypoints.Select(ServiceGates.PointAt).ToArray(),
+        JunctionStops.ToDictionary(entry => entry.Key, entry => new JunctionId(entry.Value.ToString())),
+        RetainedCut.Select(ServiceGates.PointAt).ToArray(), junctions, Terminus, RailingSide, CableCount, MasonrySeed);
 
-    private static void ValidateLine(Vector3[] points)
-    {
-        if (points.Length < 2)
-            throw new InvalidOperationException("A survey line needs at least two points.");
-        for (int i = 1; i < points.Length; i++)
-            if (SiteLayout.Horizontal(points[i - 1]).DistanceSquaredTo(SiteLayout.Horizontal(points[i])) <= 0.0025f)
-                throw new InvalidOperationException("Consecutive surveyed landings need distinct horizontal positions.");
-    }
+    public void Validate() => Compile();
+    public Vector3[] SurveyedWaypoints() => LocalLine(Compile().WalkingLine);
+    public Vector3[] ExcavationLine => LocalLine(Compile().ExcavationLine);
+    internal static Vector3 LocalPoint(Point value) => new(value.X, value.Y, value.Z);
+    internal static Vector3[] LocalLine(IReadOnlyList<Point> points) => points.Select(LocalPoint).ToArray();
 }

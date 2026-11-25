@@ -1,0 +1,30 @@
+[gd_resource type="Resource" format=3]
+
+[ext_resource type="Script" path="res://world/weather/equipment/SeaEquipmentProfiles.cs" id="catalog"]
+[ext_resource type="Script" path="res://world/weather/equipment/SeaEquipmentProfile.cs" id="profile"]
+
+[sub_resource type="Resource" id="Breeze"]
+script = ExtResource("profile")
+RiggingBreezeAndGaleWeights = Vector2(1, 0)
+CupBreezeAndGaleWeights = Vector2(1, 0)
+
+[sub_resource type="Resource" id="Squall"]
+script = ExtResource("profile")
+State = 1
+Atmosphere = Vector2(1, 0)
+RiggingBreezeAndGaleWeights = Vector2(0, 1)
+CupBreezeAndGaleWeights = Vector2(0, 1)
+
+[sub_resource type="Resource" id="DeadCalm"]
+script = ExtResource("profile")
+State = 2
+Atmosphere = Vector2(0, 1)
+HarbourSalt = true
+ExhaustRate = 0.25
+Drive = 1
+Corona = true
+MirrorSalt = true
+
+[resource]
+script = ExtResource("catalog")
+Profiles = Array[ExtResource("profile")]([SubResource("Breeze"), SubResource("Squall"), SubResource("DeadCalm")])

@@ -4,9 +4,9 @@ using System.Collections.Generic;
 
 public sealed class FftSeaTransform
 {
-    private int _side;
-    private List<int> _bitReversed = new();
-    private List<Vector4> _butterflies = new();
+    private readonly int _side;
+    private readonly List<int> _bitReversed = new();
+    private readonly List<Vector4> _butterflies = new();
 
     public FftSeaTransform(int side)
     {
@@ -24,6 +24,16 @@ public sealed class FftSeaTransform
         if (frequencies.Length != _side * _side)
             throw new ArgumentException("The FFT input must fill a square grid.", nameof(frequencies));
         var values = new Vector4[frequencies.Length];
+        InversePair(frequencies, values);
+        return values;
+    }
+
+    internal void InversePair(ReadOnlySpan<Vector4> frequencies, Span<Vector4> values)
+    {
+        if (frequencies.Length != _side * _side || values.Length != frequencies.Length)
+            throw new ArgumentException("The FFT input and output must each fill the transform grid.");
+        if (frequencies.Overlaps(values))
+            throw new ArgumentException("Bit reversal requires independent input and output.", nameof(values));
         for (int index = 0; index < frequencies.Length; index++)
         {
             values[_bitReversed[index]] = frequencies[index];
@@ -43,7 +53,6 @@ public sealed class FftSeaTransform
         {
             values[index] *= normalization;
         }
-        return values;
     }
 
     private void BuildPermutation()

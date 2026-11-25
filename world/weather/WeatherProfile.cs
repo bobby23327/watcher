@@ -1,5 +1,6 @@
 using Godot;
 using System;
+using Watcher.Domain.Weather;
 using SeaState = WatchStation.SeaState;
 
 public enum WeatherPreset { SeaBreeze = 0, Squall = 1, DeadCalm = 2, Supercell = 3, Mammatus = 4, Thundershower = 5 }
@@ -22,14 +23,6 @@ internal static class WeatherPresets
         _ => throw new ArgumentOutOfRangeException(nameof(state))
     };
 
-    internal static SeaState InitialSea(this WeatherPreset preset) => preset switch
-    {
-        WeatherPreset.Squall => SeaState.Squall,
-        WeatherPreset.DeadCalm => SeaState.DeadCalm,
-        WeatherPreset.SeaBreeze or WeatherPreset.Supercell or WeatherPreset.Mammatus or WeatherPreset.Thundershower
-            => SeaState.BlueHour,
-        _ => throw new ArgumentOutOfRangeException(nameof(preset))
-    };
 }
 
 [Tool, GlobalClass]
@@ -67,10 +60,8 @@ public readonly record struct AirConditions
     public Vector2 Heading => Wind.Heading;
     public Vector2 Velocity => Wind.Velocity;
 
-    internal AirConditions BlendTo(AirConditions target, float weight)
-    {
-        float arc = Mathf.PosMod(target.WindFromDegrees - WindFromDegrees + 180, 360) - 180;
-        return new(Mathf.PosMod(WindFromDegrees + arc * weight, 360),
-            Mathf.Lerp(WindSpeed, target.WindSpeed, weight), Mathf.Lerp(RainRate, target.RainRate, weight));
-    }
+    internal AirReading Reading => new(new WindReading(WindFromDegrees, WindSpeed), RainRate);
+    internal AirConditions(AirReading reading) : this(reading.Wind.FromDegrees, reading.Wind.Speed, reading.RainRate) { }
+
+    internal AirConditions BlendTo(AirConditions target, float weight) => new(Reading.BlendTo(target.Reading, weight));
 }
