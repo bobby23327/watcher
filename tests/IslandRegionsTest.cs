@@ -20,12 +20,13 @@ public partial class IslandRegionsTest : AsyncSceneTest
 
     private const float Headroom = 2.4f, FloorTolerance = 0.15f, GeometryTolerance = 0.10f;
     private const float SampleSpacing = 0.35f, ProbeDistance = 0.45f, SampleBorder = 0.015f;
-    private const float ElevationArrival = 0.65f, Arrival = 0.22f, BrakingDistance = 0.48f;
+    private const float ElevationArrival = 0.65f, Arrival = 0.22f;
     private const float LegTimeoutSeconds = 22f, UnsupportedLimit = 0.65f, SettleSeconds = 0.22f;
     private const float LowWater = -0.9f, HighWater = 0.9f, DryAllowance = 0.04f;
     private const float NorthWind = 20f, RainRate = 16f, MinimumWindDifference = 0.5f;
     private const float ClimateProbeHeight = 1.55f, MinimumPassageTime = 55f, MaximumPassageTime = 70f;
     private const uint VisualLayer = 1u << 30;
+    private static readonly StringName WalkForward = "survey_forward";
     private Main _game;
     private PatrolPlayer Player => _game.Player;
     private WatchStation Station => _game.Station;
@@ -44,15 +45,22 @@ public partial class IslandRegionsTest : AsyncSceneTest
             [string subset] when subset is "geometry" or "passage" or "loops" or "tide" or "exposure" => subset,
             _ => throw new ArgumentException("Pass one of geometry, passage, loops, tide or exposure."),
         };
-        await LoadPatrol();
-        if (mode is "all" or "geometry") await CheckSites();
-        if (mode is "all" or "passage") await CheckPassage();
-        if (mode is "all" or "loops") await CheckLoops();
-        if (mode is "all" or "tide") await CheckTide();
-        if (mode is "all" or "exposure") await CheckExposure();
-        GD.Print($"Twin-island validation passed ({mode}).");
-        _game.QueueFree();
-        await ToSignal(this, SignalName.ProcessFrame);
+        try
+        {
+            await LoadPatrol();
+            if (mode is "all" or "geometry") await CheckSites();
+            if (mode is "all" or "passage") await CheckPassage();
+            if (mode is "all" or "loops") await CheckLoops();
+            if (mode is "all" or "tide") await CheckTide();
+            if (mode is "all" or "exposure") await CheckExposure();
+            GD.Print($"Twin-island validation passed ({mode}).");
+        }
+        finally
+        {
+            Input.ActionRelease(WalkForward);
+            if (IsInstanceValid(_game)) _game.QueueFree();
+            await ToSignal(this, SignalName.ProcessFrame);
+        }
         Quit();
     }
 
@@ -69,7 +77,6 @@ public partial class IslandRegionsTest : AsyncSceneTest
         for (int step = 0; step < 120 && !coast.RequiredReady(Xz(berth)); step++)
             await ToSignal(this, SignalName.PhysicsFrame);
         Require(coast.RequiredReady(Xz(berth)), "The chart's official landing did not stream.");
-        Player.SetPhysicsProcess(false);
         await ToSignal(this, SignalName.PhysicsFrame);
     }
 
@@ -161,8 +168,9 @@ public partial class IslandRegionsTest : AsyncSceneTest
         Station.Ocean.Sea.SetTideLevel(LowWater);
         await Place(_game.Voyage.Chart.HomeBerth.Land);
         int start = _steps;
-        await Follow("landing ramp and beach", LandingApproach());
-        await Follow("south stairs", Route("dock").Reverse().Concat(Route("south").Take(12).Reverse()));
+        await Follow("landing ramp and shore connection", LandingApproach());
+        await Follow("south stairs", RouteThrough("dock", IslandRegions.BerthConnector[^1]).Reverse()
+            .Concat(Route("south").Take(12).Reverse()));
         await Follow("tower to bridge", TakeWestApproach());
         await Cross(false);
         await Follow("outer passage", Outer(CoastalLayout.SatelliteClimb.Skip(1).Take(1).Concat(IslandRegions.SatellitePass)));
@@ -175,7 +183,7 @@ public partial class IslandRegionsTest : AsyncSceneTest
     private static Vector3[] LandingApproach() =>
     [
         new(-6.2f, 1.45f, 33.4f), new(-6.2f, 1.0f, 28.3f),
-        CoastalLayout.BeachAccess[2], CoastalLayout.BeachAccess[1], CoastalLayout.BeachAccess[0],
+        .. IslandRegions.BerthConnector,
     ];
 
     private static IEnumerable<Vector3> TakeWestApproach() => Route("north").Take(4)
@@ -186,8 +194,9 @@ public partial class IslandRegionsTest : AsyncSceneTest
         Station.Ocean.Sea.SetTideLevel(HighWater);
         await RoundTrip("east coast loop", IslandRegions.EastLoop
             .Concat(Route("south").Take(12)).Concat(Route("dock")).Concat(CoastalLayout.BeachAccess.Take(2)));
-        await RoundTrip("west saddle loop", IslandRegions.WestLoop.Concat(Route("west").Take(2).Reverse())
-            .Concat(Route("north").Take(4).Reverse()).Concat(Route("south").Take(7)));
+        await RoundTrip("west saddle loop", IslandRegions.WestLoop
+            .Concat(RouteThrough("west", IslandRegions.WestLoop[^1]).Reverse())
+            .Concat(Route("north").Take(4).Reverse()).Concat(RouteThrough("south", IslandRegions.WestLoop[0])));
         await RoundTrip("bridge overhang spur", IslandRegions.MainOverhang);
         await Place(CoastalLayout.MainApproach[^2]);
         await Follow("main bridge landing", CoastalLayout.MainApproach.TakeLast(2));
@@ -256,6 +265,14 @@ public partial class IslandRegionsTest : AsyncSceneTest
     private IEnumerable<Vector3> Outer(IEnumerable<Vector3> local) => local.Select(Satellite.ToGlobal);
     private static Vector3[] Route(string name) => SiteLayout.Routes.Single(route => route.Station == name).SurveyedWaypoints();
 
+    private static IEnumerable<Vector3> RouteThrough(string name, Vector3 junction)
+    {
+        var points = Route(name);
+        int next = Array.FindIndex(points, point => point.IsEqualApprox(junction));
+        if (next < 0) throw new InvalidOperationException($"Route {name} has no junction at {junction}.");
+        return points.Take(next + 1);
+    }
+
     private async Task RoundTrip(string name, IEnumerable<Vector3> path, bool place = true)
     {
         var points = path.ToArray();
@@ -279,7 +296,7 @@ public partial class IslandRegionsTest : AsyncSceneTest
             var offset = target - Player.GlobalPosition;
             var horizontal = offset.Slide(Vector3.Up);
             if (horizontal.Length() < Arrival && Mathf.Abs(offset.Y) < ElevationArrival) return;
-            await Step((horizontal / BrakingDistance).LimitLength());
+            await Step(horizontal.Normalized());
             Require(Player.CurrentMedium == SurveyWalker.Medium.Land, $"{name}: the route entered water at {Player.GlobalPosition}.");
             Require(_unsupported <= UnsupportedLimit,
                 $"{name}: lost floor for {_unsupported:F2} s at {Player.GlobalPosition}, toward {target}.");
@@ -298,9 +315,13 @@ public partial class IslandRegionsTest : AsyncSceneTest
 
     private async Task Step(Vector3 direction)
     {
+        if (direction.IsZeroApprox()) Input.ActionRelease(WalkForward);
+        else
+        {
+            Player.GlobalRotation = Vector3.Up * Mathf.Atan2(-direction.X, -direction.Z);
+            Input.ActionPress(WalkForward);
+        }
         await ToSignal(this, SignalName.PhysicsFrame);
-        Player.AdvanceMotion(direction, false, false, 0f, StepTime);
-        Player.Lens.GlobalPosition = Player.EyePosition();
         _unsupported = Player.IsOnFloor() ? 0 : _unsupported + StepTime;
         _steps++;
     }
