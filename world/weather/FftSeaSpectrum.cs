@@ -1,6 +1,7 @@
 using Godot;
 using System;
 using System.Collections.Generic;
+using System.Runtime.InteropServices;
 
 public sealed class FftSeaSpectrum
 {
@@ -73,7 +74,7 @@ public sealed class FftSeaSpectrum
         BuildModes(domainM, new Vector2(peakLength, stormPeak), wind, randomSeed);
         NormalizeVariance(_seeds);
         NormalizeVariance(_stormSeeds);
-        _commonPower = SharedPower();
+        _commonPower = SharedPower(_seeds, _stormSeeds);
     }
 
     private void BuildModes(float domainM, Vector2 peaks, Vector2 wind, int randomSeed)
@@ -93,38 +94,61 @@ public sealed class FftSeaSpectrum
         }
     }
 
-    // Retarget only the directional weights. Lattice, dispersion, radial envelope and
-    // random phases are immutable and shared with every in-flight forecast.
-    private FftSeaSpectrum(FftSeaSpectrum basis, Vector2 heading)
+    private void FillDirection(Vector2 heading, List<Vector4> fairSeeds, List<Vector4> stormSeeds)
     {
-        _localWindSea = basis._localWindSea;
-        _systems = basis._systems;
-        _plan = basis._plan;
-        _centralDifferencePerMeter = basis._centralDifferencePerMeter;
-        _wavenumberCutoff = basis._wavenumberCutoff;
-        _positive = basis._positive;
-        _negative = basis._negative;
-        _propagation = basis._propagation;
-        _windModes = basis._windModes;
+        if (!heading.IsNormalized()) throw new ArgumentOutOfRangeException(nameof(heading));
+        fairSeeds.Clear();
+        stormSeeds.Clear();
         var fair = Bearings(heading, _systems.Fair);
         var storm = Bearings(heading, _systems.Squall);
         for (int i = 0; i < _windModes.Count; i++)
         {
             var mode = _windModes[i];
             var direction = new Vector2(_propagation[i].X, _propagation[i].Y);
-            _seeds.Add(mode.Phase * TravellingWeights(mode.FairPower, direction, fair, _systems.Fair));
-            _stormSeeds.Add(mode.Phase * TravellingWeights(mode.StormPower, direction, storm, _systems.Squall));
+            fairSeeds.Add(mode.Phase * TravellingWeights(mode.FairPower, direction, fair, _systems.Fair));
+            stormSeeds.Add(mode.Phase * TravellingWeights(mode.StormPower, direction, storm, _systems.Squall));
         }
-        NormalizeVariance(_seeds);
-        NormalizeVariance(_stormSeeds);
-        _commonPower = SharedPower();
+        NormalizeVariance(fairSeeds);
+        NormalizeVariance(stormSeeds);
     }
 
-    internal FftSeaSpectrum WithHeading(Vector2 heading)
+    internal sealed class DirectionalWeights(FftSeaSpectrum basis)
     {
-        if (!heading.IsNormalized())
-            throw new ArgumentOutOfRangeException(nameof(heading));
-        return new FftSeaSpectrum(this, heading);
+        private readonly List<Vector4> _fair = new(basis._seeds);
+        private readonly List<Vector4> _storm = new(basis._stormSeeds);
+        private float _commonPower = basis._commonPower;
+
+        internal void Retarget(Vector2 heading)
+        {
+            basis.FillDirection(heading, _fair, _storm);
+            _commonPower = SharedPower(_fair, _storm);
+        }
+
+        internal void WriteWindTarget(float storm, Span<Vector4> target)
+        {
+            RequireStorage(target);
+            // Wind history uses the normalized storm weights directly at the endpoint.
+            if (storm == 1f) CollectionsMarshal.AsSpan(_storm).CopyTo(target);
+            else WriteBlendedSeeds(storm, target);
+        }
+
+        internal void WriteSnapshotSeeds(float storm, Span<Vector4> target)
+        {
+            RequireStorage(target);
+            WriteBlendedSeeds(storm, target);
+        }
+
+        private void WriteBlendedSeeds(float storm, Span<Vector4> target)
+        {
+            float gain = InterpolationGain(storm, _commonPower);
+            for (int i = 0; i < target.Length; i++)
+                target[i] = BlendSeed(_fair[i], _storm[i], storm, gain);
+        }
+
+        private void RequireStorage(Span<Vector4> target)
+        {
+            if (target.Length != _fair.Count) throw new ArgumentException("Seed storage must cover every spectral mode.", nameof(target));
+        }
     }
 
     internal sealed class SnapshotBuffer
@@ -148,7 +172,7 @@ public sealed class FftSeaSpectrum
         ArgumentNullException.ThrowIfNull(buffer);
         if (windSeeds != null && windSeeds.Count != _seeds.Count)
             throw new ArgumentException("Wind history must cover the spectrum's modes.", nameof(windSeeds));
-        float gain = InterpolationGain(storm);
+        float gain = InterpolationGain(storm, _commonPower);
         float orbitGain = Mathf.Lerp(1, _localWindSea ? StormWindSeaOrbitGain : StormSwellOrbitGain, storm);
         // Modes excluded by this spectrum must have the same zero value as a fresh frequency grid.
         Array.Clear(buffer.Frequencies);
@@ -163,7 +187,7 @@ public sealed class FftSeaSpectrum
         for (int mode = 0; mode < _seeds.Count; mode++)
         {
             var travel = _propagation[mode];
-            var seedPair = windSeeds == null ? SeedAt(mode, storm, gain) : windSeeds[mode];
+            var seedPair = windSeeds == null ? BlendSeed(_seeds[mode], _stormSeeds[mode], storm, gain) : windSeeds[mode];
             var phase = travel.Z * seconds;
             var c = Mathf.Cos(phase);
             var s = Mathf.Sin(phase);
@@ -178,27 +202,16 @@ public sealed class FftSeaSpectrum
         }
     }
 
-    private float InterpolationGain(float storm)
+    private static float InterpolationGain(float storm, float commonPower)
     {
         if (!float.IsFinite(storm) || storm < 0.0f || storm > 1.0f)
             throw new ArgumentOutOfRangeException(nameof(storm));
         // Shared phases preserve trajectories; covariance keeps the requested variance through a heading change.
-        return 1.0f / Mathf.Sqrt(1.0f - 2.0f * storm * (1.0f - storm) * (1.0f - _commonPower));
+        return 1.0f / Mathf.Sqrt(1.0f - 2.0f * storm * (1.0f - storm) * (1.0f - commonPower));
     }
 
-    private Vector4 SeedAt(int mode, float storm, float gain) =>
-        storm == 0.0f ? _seeds[mode] : _seeds[mode].Lerp(_stormSeeds[mode], storm) * gain;
-
-    internal IReadOnlyList<Vector4> DirectionalSeeds(float storm)
-    {
-        if (storm == 0) return _seeds;
-        if (storm == 1) return _stormSeeds;
-        float gain = InterpolationGain(storm);
-        var seeds = new Vector4[_seeds.Count];
-        for (int i = 0; i < seeds.Length; i++)
-            seeds[i] = SeedAt(i, storm, gain);
-        return seeds;
-    }
+    private static Vector4 BlendSeed(Vector4 fair, Vector4 stormSeed, float storm, float gain) =>
+        storm == 0f ? fair : fair.Lerp(stormSeed, storm) * gain;
 
     private void WriteAtlas(Vector4[] spatial, Vector4[] samples)
     {
@@ -277,11 +290,11 @@ public sealed class FftSeaSpectrum
 
     private static float AngularPower(float cosine, float spread) => Mathf.Pow(Mathf.Max(0.0f, cosine), spread);
 
-    private float SharedPower()
+    private static float SharedPower(List<Vector4> fair, List<Vector4> storm)
     {
         float crossPower = 0.0f;
-        for (int i = 0; i < _seeds.Count; i++)
-            crossPower += 2.0f * _seeds[i].Dot(_stormSeeds[i]);
+        for (int i = 0; i < fair.Count; i++)
+            crossPower += 2.0f * fair[i].Dot(storm[i]);
         float samples = Resolution * Resolution;
         return Mathf.Clamp(crossPower / (samples * samples), 0.0f, 1.0f);
     }

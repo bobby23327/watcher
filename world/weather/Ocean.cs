@@ -21,6 +21,27 @@ public partial class Ocean : MeshInstance3D, IEnvironmentPlayback, IDriftSea, IS
     internal static readonly float FullyResolvedShoreRadiusMeters = FindFullyResolvedShoreRadius(GridHalfIntervals);
     public const float CalmClockRate = 0.1f;
     public const float MaxOffshoreRiseM = 60f;
+    private static class SurfaceUniform
+    {
+        internal static readonly StringName WaveClock = "wave_clock";
+        internal static readonly StringName WaveScale = "wave_scale";
+        internal static readonly StringName ShoreHeading = "shore_wave_heading";
+        internal static readonly StringName OceanWind = "ocean_wind";
+        internal static readonly StringName FoamDrift = "foam_drift_heading";
+        internal static readonly StringName WindSpeed = "sea_wind_speed_mps";
+        internal static readonly StringName ParticleWind = "air_velocity";
+        internal static readonly StringName RippleHeadings = "ripple_headings";
+        internal static readonly StringName RippleBlend = "ripple_blend";
+        internal static readonly StringName RippleGain = "ripple_gain";
+        internal static readonly StringName SwashActivity = "swash_activity";
+        internal static readonly StringName ShelfCaustics = "caustic_strength";
+        internal static readonly StringName SkyFill = "sea_sky_fill";
+        internal static readonly StringName ShelfSky = "shelf_sky_irradiance";
+        internal static readonly StringName SpraySky = "spray_sky_fill";
+        internal static readonly StringName DirectionToSun = "sea_scatter_to_sun";
+        internal static readonly StringName SunIrradiance = "sea_scatter_irradiance";
+    }
+
     public float OffshoreRiseMeters { get; private set; } = 18f;
     [Export] public CoastSurveyDefinition Survey { get; set; }
     private ShoalCirculation _current;
@@ -247,7 +268,7 @@ public partial class Ocean : MeshInstance3D, IEnvironmentPlayback, IDriftSea, IS
         _foam.BindBeach(shelf);
         foreach (string name in new[] { "breakup", "wind_sea_detail", "orbital_steepness", "offshore_rise_m", "ocean_wind", "ripple_headings", "ripple_blend", "rock_lap_activity" })
             shelf.SetShaderParameter(name, _water.GetShaderParameter(name));
-        shelf.SetShaderParameter("shelf_sky_irradiance", _water.GetShaderParameter("sea_sky_fill"));
+        shelf.SetShaderParameter(SurfaceUniform.ShelfSky, _water.GetShaderParameter(SurfaceUniform.SkyFill));
         _oceanFft.BindTo(shelf);
         UpdateShelfLighting();
     }
@@ -255,15 +276,15 @@ public partial class Ocean : MeshInstance3D, IEnvironmentPlayback, IDriftSea, IS
     private void UpdateShelfLighting()
     {
         if (_shelf == null) return;
-        _shelf.SetShaderParameter("wave_clock", _waveClock);
-        _shelf.SetShaderParameter("swash_activity", 1f - _weatherBlend.Y);
-        _shelf.SetShaderParameter("caustic_strength", _rippleGain * (1f - _weatherBlend.Y) * (1f - 0.8f * _weatherBlend.X));
+        _shelf.SetShaderParameter(SurfaceUniform.WaveClock, _waveClock);
+        _shelf.SetShaderParameter(SurfaceUniform.SwashActivity, 1f - _weatherBlend.Y);
+        _shelf.SetShaderParameter(SurfaceUniform.ShelfCaustics, _rippleGain * (1f - _weatherBlend.Y) * (1f - 0.8f * _weatherBlend.X));
         _localWaves.BindTo(_shelf);
     }
 
     private void BindSeaComponents()
     {
-        Vector2 wind = (Vector2)_water.GetShaderParameter("ocean_wind");
+        Vector2 wind = (Vector2)_water.GetShaderParameter(SurfaceUniform.OceanWind);
         if (!(wind.IsFinite() && wind.LengthSquared() > 0.0f))
             throw new InvalidOperationException("The FFT sea needs a nonzero wind direction.");
         _choppiness = (float)_water.GetShaderParameter("orbital_steepness");
@@ -271,8 +292,8 @@ public partial class Ocean : MeshInstance3D, IEnvironmentPlayback, IDriftSea, IS
             throw new InvalidOperationException("Ocean choppiness must lie in [0, 1].");
         wind = wind.Normalized();
         _whitecapHeading = _foamDriftHeading = wind;
-        _water.SetShaderParameter("ocean_wind", wind);
-        _water.SetShaderParameter("foam_drift_heading", wind);
+        _water.SetShaderParameter(SurfaceUniform.OceanWind, wind);
+        _water.SetShaderParameter(SurfaceUniform.FoamDrift, wind);
         _rippleFrom = _rippleTo = _windHeading = wind;
         UpdateRipples(0);
         _surf.BindSea(wind);
@@ -280,7 +301,7 @@ public partial class Ocean : MeshInstance3D, IEnvironmentPlayback, IDriftSea, IS
         var swellHeading = FftSeaSpectrum.OffshoreSwellHeading(wind, 0);
         _swellShelter = new SwellShelterField(_localWaves.Bed, swellHeading);
         _shelterUpdates = new WaveShelterUpdates(_swellShelter, _localWaves, swellHeading, OffshoreRiseMeters);
-        _water.SetShaderParameter("shore_wave_heading", swellHeading);
+        _water.SetShaderParameter(SurfaceUniform.ShoreHeading, swellHeading);
         _shelterUpdates.CoastChanged += PublishImpactCoast;
         _oceanFft.Setup(wind, _swellShelter);
         _fronts.Setup(wind, _choppiness, _water, _localWaves.Bed, CrestParcelDisplacement, _localWaves);
@@ -320,7 +341,7 @@ public partial class Ocean : MeshInstance3D, IEnvironmentPlayback, IDriftSea, IS
         _waveClock += waveSeconds;
         var observer = GetViewport().GetCamera3D();
         UpdateVoyageObserver(observer);
-        _water.SetShaderParameter("wave_clock", _waveClock);
+        _water.SetShaderParameter(SurfaceUniform.WaveClock, _waveClock);
         UpdateRipples(delta);
         UpdateFoamWind(delta);
         UpdateDisplacementFields((float)deltaSeconds, delta, waveSeconds);
@@ -393,13 +414,13 @@ public partial class Ocean : MeshInstance3D, IEnvironmentPlayback, IDriftSea, IS
         Vector2 velocity = new(local.X, local.Y);
         SetPoolWind(velocity);
         float speed = velocity.Length();
-        _water.SetShaderParameter("sea_wind_speed_mps", speed);
+        _water.SetShaderParameter(SurfaceUniform.WindSpeed, speed);
         if (speed > 0) _windHeading = velocity / speed;
         _targetRippleGain = Mathf.Min(speed / AirConditions.FairSpeed, 1) *
             Mathf.Lerp(1, 1.4f, Mathf.SmoothStep(AirConditions.FairSpeed, AirConditions.GaleSpeed, speed));
         _oceanFft.SetAirVelocity(velocity);
         _localWaves.SetAirVelocity(velocity);
-        ((ShaderMaterial)_spindrift.ProcessMaterial).SetShaderParameter("air_velocity", velocity);
+        ((ShaderMaterial)_spindrift.ProcessMaterial).SetShaderParameter(SurfaceUniform.ParticleWind, velocity);
         _surf.SetAirVelocity(velocity);
     }
 
@@ -410,9 +431,9 @@ public partial class Ocean : MeshInstance3D, IEnvironmentPlayback, IDriftSea, IS
         if (whitecap == _whitecapHeading && drift == _foamDriftHeading) return;
         _whitecapHeading = whitecap;
         _foamDriftHeading = drift;
-        _water.SetShaderParameter("ocean_wind", whitecap);
-        _water.SetShaderParameter("foam_drift_heading", drift);
-        _shelf?.SetShaderParameter("ocean_wind", whitecap);
+        _water.SetShaderParameter(SurfaceUniform.OceanWind, whitecap);
+        _water.SetShaderParameter(SurfaceUniform.FoamDrift, drift);
+        _shelf?.SetShaderParameter(SurfaceUniform.OceanWind, whitecap);
         _fronts.SetWindHeading(whitecap);
         _foam.SetWindHeadings(whitecap, drift);
     }
@@ -443,11 +464,11 @@ public partial class Ocean : MeshInstance3D, IEnvironmentPlayback, IDriftSea, IS
         if (Mathf.IsEqualApprox(_rippleGain, target)) _rippleGain = target;
         var headings = new Vector4(_rippleFrom.X, _rippleFrom.Y, _rippleTo.X, _rippleTo.Y);
         float blend = Mathf.SmoothStep(0, 1, _rippleTurn);
-        _water.SetShaderParameter("ripple_headings", headings);
-        _water.SetShaderParameter("ripple_blend", blend);
-        _shelf?.SetShaderParameter("ripple_headings", headings);
-        _shelf?.SetShaderParameter("ripple_blend", blend);
-        _water.SetShaderParameter("ripple_gain", _rippleGain);
+        _water.SetShaderParameter(SurfaceUniform.RippleHeadings, headings);
+        _water.SetShaderParameter(SurfaceUniform.RippleBlend, blend);
+        _shelf?.SetShaderParameter(SurfaceUniform.RippleHeadings, headings);
+        _shelf?.SetShaderParameter(SurfaceUniform.RippleBlend, blend);
+        _water.SetShaderParameter(SurfaceUniform.RippleGain, _rippleGain);
         _ripplesBound = true;
     }
 
@@ -458,19 +479,19 @@ public partial class Ocean : MeshInstance3D, IEnvironmentPlayback, IDriftSea, IS
         irradiance.W = atmosphere.AmbientLightEnergy;
         var sky = atmosphere.AmbientLightColor.SrgbToLinear();
         var skyFill = new Vector3(sky.R, sky.G, sky.B) * irradiance.W;
-        _water.SetShaderParameter("sea_sky_fill", skyFill);
-        _shelf?.SetShaderParameter("shelf_sky_irradiance", skyFill);
+        _water.SetShaderParameter(SurfaceUniform.SkyFill, skyFill);
+        _shelf?.SetShaderParameter(SurfaceUniform.ShelfSky, skyFill);
         _surf.SetSkyFill(skyFill);
-        _spindrift.SetInstanceShaderParameter("spray_sky_fill", skyFill);
-        _water.SetShaderParameter("sea_scatter_to_sun", sun.GlobalBasis.Z.Normalized());
-        _water.SetShaderParameter("sea_scatter_irradiance", irradiance);
+        _spindrift.SetInstanceShaderParameter(SurfaceUniform.SpraySky, skyFill);
+        _water.SetShaderParameter(SurfaceUniform.DirectionToSun, sun.GlobalBasis.Z.Normalized());
+        _water.SetShaderParameter(SurfaceUniform.SunIrradiance, irradiance);
     }
 
     private void UpdateDisplacementFields(float frameSeconds, float environmentSeconds, float waveSeconds)
     {
         _waveScale = _oceanFft.AdvanceField(_waveClock, environmentSeconds, _weatherBlend, StormWaveScale, DeadCalmWaveScale);
         ReadTide();
-        _water.SetShaderParameter("wave_scale", _waveScale);
+        _water.SetShaderParameter(SurfaceUniform.WaveScale, _waveScale);
         if (!_voyageCoastActive)
         {
             _oceanFft.BindTo(_water);
@@ -489,7 +510,7 @@ public partial class Ocean : MeshInstance3D, IEnvironmentPlayback, IDriftSea, IS
         var heading = _oceanFft.IncidentHeading;
         _shelterUpdates.SetCrossing(preview);
         _oceanFft.CrossingShelter = _shelterUpdates.CrossingField;
-        _water.SetShaderParameter("shore_wave_heading", heading);
+        _water.SetShaderParameter(SurfaceUniform.ShoreHeading, heading);
         _shelterUpdates.Advance(realDeltaSeconds, waveDeltaSeconds, OffshoreRiseMeters, heading,
             Mathf.Lerp(_oceanFft.SwellPeakM, CrossSea.PrimaryLength, preview.Blend));
         _oceanFft.BindTo(_water);

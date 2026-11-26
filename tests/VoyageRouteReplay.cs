@@ -21,7 +21,8 @@ public partial class VoyageRouteReplay : Node
     private const int CostProbeFrames = 120;
     private const double HarbourPreparationTimeoutSeconds = 120d;
     private const float HelmSettlingSeconds = 3f;
-    private const double FrameBudget60HzMs = 1000d / 60d;
+    private const int TargetFramesPerSecond = 60;
+    private const double FrameBudget60HzMs = 1000d / TargetFramesPerSecond;
     private const float WalkDirectionSeconds = 2f;
     private const float MinimumWalkSeconds = 8f;
     private const float MinimumWalkTravelMeters = 1f;
@@ -97,14 +98,16 @@ public partial class VoyageRouteReplay : Node
             _profileViewport = Root.GetViewportRid();
             RenderingServer.ViewportSetMeasureRenderTime(_profileViewport, true);
         }
-        Engine.MaxFps = 0;
+        Engine.MaxFps = HasOption("limit-60") ? TargetFramesPerSecond : 0;
         _game.Station.SetWeatherPreset(HasOption("squall") ? WeatherPreset.Squall : WeatherPreset.SeaBreeze);
         if (HasOption("night")) _game.Station.Clock.SetHour(22d);
         if (HasOption("without-paint")) _game.Paint.SetPaintEnabled(false);
         if (HasOption("audit")) _audit = new VoyageReplayAudit(_game);
         await NextFrame();
+        string frameLimit = Engine.MaxFps == 0 ? "uncapped" : $"{Engine.MaxFps} FPS cap";
+        string gcMode = System.Runtime.GCSettings.IsServerGC ? "server GC" : "workstation GC";
         Report($"Voyage route at {Root.Size}, {_game.Station.Ocean.Preset}, {RenderingServer.GetCurrentRenderingDriverName()}, " +
-            $"{RenderingServer.GetVideoAdapterName()}.", clear: true);
+            $"{RenderingServer.GetVideoAdapterName()}, {frameLimit}, {gcMode}.", clear: true);
     }
 
     private async Task PrepareHelm()

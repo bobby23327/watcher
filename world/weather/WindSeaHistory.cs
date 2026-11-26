@@ -1,46 +1,56 @@
 using Godot;
-using System.Collections.Generic;
+using System;
 
 internal sealed class WindSeaHistory
 {
     private const float DirectionResponseSeconds = 2.6f;
     private const float SettledFraction = 0.00001f;
-    private FftSeaSpectrum _targetSpectrum;
+    private readonly FftSeaSpectrum.DirectionalWeights _direction;
     private Vector2 _heading;
     private float _storm;
     private float _remaining;
-    private IReadOnlyList<Vector4> _target;
-    private IReadOnlyList<Vector4> _current;
+    private readonly Vector4[] _target;
+    private readonly Vector4[] _current;
 
     internal WindSeaHistory(FftSeaSpectrum initial, Vector2 heading)
     {
         _heading = heading;
-        _targetSpectrum = initial;
-        _current = _target = initial.DirectionalSeeds(0);
+        _direction = new(initial);
+        _target = new Vector4[initial.SeedsModes.Count];
+        _direction.WriteWindTarget(0f, _target);
+        _current = (Vector4[])_target.Clone();
     }
 
-    internal IReadOnlyList<Vector4> Advance(Vector2 heading, float storm, float seconds)
+    internal void Advance(Vector2 heading, float storm, float seconds, Span<Vector4> snapshot)
     {
+        if (snapshot.Length != _current.Length) throw new ArgumentException("Snapshot storage must cover the wind sea.", nameof(snapshot));
         if (!heading.IsEqualApprox(_heading) || !Mathf.IsEqualApprox(storm, _storm))
             Retarget(heading, storm);
-        if (seconds <= 0 || _current == _target) return _current;
+        if (seconds > 0 && _remaining > 0) BlendTowardTarget(seconds);
+        _current.AsSpan().CopyTo(snapshot);
+    }
+
+    private void BlendTowardTarget(float seconds)
+    {
         float retain = Mathf.Exp(-seconds / DirectionResponseSeconds);
         _remaining *= retain;
-        if (_remaining < SettledFraction) return _current = _target;
-        var next = new Vector4[_target.Count];
-        for (int i = 0; i < next.Length; i++)
-            next[i] = BlendPower(_target[i], _current[i], retain);
-        // Published arrays are immutable while the FFT workers sample them.
-        return _current = next;
+        if (_remaining < SettledFraction)
+        {
+            _target.AsSpan().CopyTo(_current);
+            _remaining = 0;
+            return;
+        }
+        for (int i = 0; i < _current.Length; i++)
+            _current[i] = BlendPower(_target[i], _current[i], retain);
     }
 
     private void Retarget(Vector2 heading, float storm)
     {
         if (!heading.IsEqualApprox(_heading))
-            _targetSpectrum = _targetSpectrum.WithHeading(heading);
+            _direction.Retarget(heading);
         _heading = heading;
         _storm = storm;
-        _target = _targetSpectrum.DirectionalSeeds(storm);
+        _direction.WriteWindTarget(storm, _target);
         _remaining = 1.0f;
     }
 

@@ -51,4 +51,4 @@ New-Item -ItemType Directory -Force .godot/voyage-export | Out-Null
 
 性能用 Windows Release 和 Forward+ D3D12 原生 1080p 测整段航程。关闭限帧和垂直同步，区分冷、热缓存。分别记录主岛出港、外海、Kittiwake 进港和折返的帧时分位数、流送耗时和驻留数量。预计门槛为 P95 不超过 16.7 ms、P99 不超过 22.2 ms，启用和首次绘制的阻塞峰值不超过 33.3 ms。数据应注明显卡、画质、天气、缓存与窗口设置。
 
-用 `watcher.exe --rendering-driver d3d12 --resolution 1920x1080 -- voyage-replay` 运行导出包的自动回放。可追加 `round-trip`、`squall` 或 `night`。`probe` 采样出港、深水和新岛岸外，追加 `look-ashore` 增测港外回望主岛。`walk` 从正式巡视出生点横向往返步行。`audit` 逐帧记录模拟耗时、物理步数、托管分配和反射遮挡图重建次数。`without-paint` 用于分离厚涂开销。整段指标写入 `user://voyage-replay-metrics.log`，逐帧数据写入同目录的 `voyage-audit-*.csv`。[实施记录与帧时](../tasks/voyage-north-reach.md)
+用 `watcher.exe --rendering-driver d3d12 --resolution 1920x1080 -- voyage-replay` 运行导出包的自动回放。可追加 `round-trip`、`squall` 或 `night`。`probe` 采样出港、深水和新岛岸外，追加 `look-ashore` 增测港外回望主岛。`walk` 从正式巡视出生点横向往返步行。`audit` 逐帧记录模拟耗时、各回调的主线程分配、进程托管分配、CLR 暂停时间、物理步数和反射遮挡图重建次数。`limit-60` 以实际墙钟限制在 60 FPS，复查同一帧率预算下的分配量和 GC 暂停。`without-paint` 用于分离厚涂开销。整段指标写入 `user://voyage-replay-metrics.log`，逐帧数据写入同目录的 `voyage-audit-*.csv`。[实施记录与帧时](../tasks/voyage-north-reach.md)

@@ -1,4 +1,5 @@
 using Godot;
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
@@ -8,14 +9,15 @@ internal sealed partial class VoyageReplayAudit
 {
     private const int ScenePriority = 100_000;
     private const double SecondsToMilliseconds = 1000d;
-    private const string Columns = "wall_ms,root_gpu_ms,physics_steps,active_bodies,collision_pairs,main_alloc_bytes,gen0,gen1,gen2,waterline_visible,spray_emitting,reflection_atlases";
+    private const string Columns = "wall_ms,root_gpu_ms,physics_steps,active_bodies,collision_pairs,main_alloc_bytes,total_alloc_bytes,gc_pause_ms,gen0,gen1,gen2,waterline_visible,spray_emitting,reflection_atlases";
     private readonly List<(string Name, Span Time)> _spans = new();
     private readonly StringBuilder _rows = new();
     private readonly CanvasLayer _waterline;
     private readonly GpuParticles3D _spray;
     private readonly Ocean _ocean;
     private long _lastFrame;
-    private long _lastAllocated;
+    private long _lastAllocated, _lastTotalAllocated;
+    private TimeSpan _lastGcPause;
     private ulong _lastPhysics;
 
     internal VoyageReplayAudit(Main game)
@@ -28,6 +30,7 @@ internal sealed partial class VoyageReplayAudit
         var root = game.GetTree().Root;
         BoundScene(root, "process", false);
         BoundScene(root, "physics", true);
+        BoundNode(station, "station", false);
         BoundNode(weather, "weather", false);
         BoundNode(_ocean, "ocean", false);
         BoundNode(station.GetNode("Submersion"), "submersion", false);
@@ -45,32 +48,42 @@ internal sealed partial class VoyageReplayAudit
         _rows.Append(Columns);
         foreach (var (name, span) in _spans)
         {
-            _rows.Append(',').Append(name).Append("_ms");
-            span.TakeMillis();
+            _rows.Append(',').Append(name).Append("_ms,").Append(name).Append("_alloc_bytes");
+            span.Take();
         }
         _rows.AppendLine();
         _lastFrame = now;
         _lastPhysics = Engine.GetPhysicsFrames();
-        _lastAllocated = System.GC.GetAllocatedBytesForCurrentThread();
+        _lastAllocated = GC.GetAllocatedBytesForCurrentThread();
+        _lastTotalAllocated = GC.GetTotalAllocatedBytes();
+        _lastGcPause = GC.GetTotalPauseDuration();
     }
 
     internal void Capture(long now, Rid viewport)
     {
         ulong physics = Engine.GetPhysicsFrames();
-        long allocated = System.GC.GetAllocatedBytesForCurrentThread();
+        long allocated = GC.GetAllocatedBytesForCurrentThread();
+        long totalAllocated = GC.GetTotalAllocatedBytes();
+        TimeSpan gcPause = GC.GetTotalPauseDuration();
         double gpu = viewport.IsValid ? RenderingServer.ViewportGetMeasuredRenderTimeGpu(viewport) : 0d;
         var bodies = Performance.GetMonitor(Performance.Monitor.Physics3DActiveObjects);
         var pairs = Performance.GetMonitor(Performance.Monitor.Physics3DCollisionPairs);
         _rows.Append(CultureInfo.InvariantCulture,
             $"{Stopwatch.GetElapsedTime(_lastFrame, now).TotalMilliseconds:F3},{gpu:F3},{physics - _lastPhysics},{bodies},{pairs},{allocated - _lastAllocated}");
-        _rows.Append(CultureInfo.InvariantCulture, $",{System.GC.CollectionCount(0)},{System.GC.CollectionCount(1)},{System.GC.CollectionCount(2)}");
+        _rows.Append(CultureInfo.InvariantCulture, $",{totalAllocated - _lastTotalAllocated},{(gcPause - _lastGcPause).TotalMilliseconds:F3}");
+        _rows.Append(CultureInfo.InvariantCulture, $",{GC.CollectionCount(0)},{GC.CollectionCount(1)},{GC.CollectionCount(2)}");
         _rows.Append(CultureInfo.InvariantCulture, $",{(_waterline.Visible ? 1 : 0)},{(_spray.Emitting ? 1 : 0)},{_ocean.ReflectionAtlasBuilds}");
         foreach (var (_, span) in _spans)
-            _rows.Append(CultureInfo.InvariantCulture, $",{span.TakeMillis():F3}");
+        {
+            var (milliseconds, bytes) = span.Take();
+            _rows.Append(CultureInfo.InvariantCulture, $",{milliseconds:F3},{bytes}");
+        }
         _rows.AppendLine();
         _lastFrame = now;
         _lastPhysics = physics;
         _lastAllocated = allocated;
+        _lastTotalAllocated = totalAllocated;
+        _lastGcPause = gcPause;
     }
 
     internal void Write(string label)
@@ -116,20 +129,29 @@ internal sealed partial class VoyageReplayAudit
 
     internal sealed class Span
     {
-        private long _start, _elapsed;
+        private long _start, _elapsed, _startAllocated, _allocated;
 
         internal void Stamp(bool start)
         {
             long now = Stopwatch.GetTimestamp();
-            if (start) _start = now;
-            else _elapsed += now - _start;
+            long allocated = GC.GetAllocatedBytesForCurrentThread();
+            if (start)
+            {
+                _start = now;
+                _startAllocated = allocated;
+            }
+            else
+            {
+                _elapsed += now - _start;
+                _allocated += allocated - _startAllocated;
+            }
         }
 
-        internal double TakeMillis()
+        internal (double Milliseconds, long Bytes) Take()
         {
-            double milliseconds = _elapsed * SecondsToMilliseconds / Stopwatch.Frequency;
-            _elapsed = 0;
-            return milliseconds;
+            var totals = (_elapsed * SecondsToMilliseconds / Stopwatch.Frequency, _allocated);
+            _elapsed = _allocated = 0;
+            return totals;
         }
     }
 

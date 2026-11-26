@@ -28,7 +28,7 @@ public partial class FftSea : Node
     private Image _uploadImage;
     private FftSeaSpectrum _long;
     private FftSeaSpectrum _short;
-    private FftSeaSpectrum _swellSpectrum;
+    private FftSeaSpectrum.DirectionalWeights _swellDirection;
     private Vector2 _swellSpectrumAxis;
     private Vector2 _initialHeading;
     private Vector2 _swellAxis;
@@ -57,24 +57,25 @@ public partial class FftSea : Node
         public Vector4[] Samples => _buffer.Samples;
     }
 
-    private sealed class Frame
+    private sealed class Frame(int swellModes, int windModes)
     {
         public int Tick { get; private set; }
         public Vector2 Weather { get; private set; }
         public Vector2 SwellAxis { get; private set; }
         public Tile Swell { get; } = new();
         public Tile Chop { get; } = new();
+        public Vector4[] SwellSeeds { get; } = new Vector4[swellModes];
+        public Vector4[] WindSeeds { get; } = new Vector4[windModes];
 
         public void Schedule(int tick, FftSeaSpectrum swell, FftSeaSpectrum chop, Vector2 weather, Vector2 swellAxis,
-            IReadOnlyList<Vector4> windSeeds)
+            (Vector4[] Swell, Vector4[] Wind) seeds)
         {
-            Join();
             Tick = tick;
             Weather = weather;
             SwellAxis = swellAxis;
             float seconds = tick / SnapshotHz;
-            Swell.Schedule(swell, seconds, weather.X);
-            Chop.Schedule(chop, seconds, weather.Y, windSeeds);
+            Swell.Schedule(swell, seconds, weather.X, seeds.Swell);
+            Chop.Schedule(chop, seconds, weather.Y, seeds.Wind);
         }
 
         public void Join()
@@ -127,7 +128,7 @@ public partial class FftSea : Node
         var wind = windDirection.Normalized();
         var plan = new FftSeaTransform(Side);
         _long = new FftSeaSpectrum(plan, DomainM.X, PeakLengthM.X, wind, LongSeed, StormSwellPeakM);
-        _swellSpectrum = _long;
+        _swellDirection = new(_long);
         _swellSpectrumAxis = _initialHeading = _swellAxis = _swellTurnStart = wind;
         _swellTurnElapsed = 0.0f;
         _short = new FftSeaSpectrum(plan, DomainM.Y, PeakLengthM.Y, wind, ShortSeed, band: FftSeaSpectrum.Band.LocalWindSea);
@@ -336,26 +337,28 @@ public partial class FftSea : Node
         var weather = lead > 0.0f ? AdvanceBands(_spectralWeather, _forcingTarget, lead) : _spectralWeather;
         float elapsed = Mathf.Max(0, tick - _lastWindTick) / SnapshotHz * _secondsPerWaveSecond;
         _lastWindTick = tick;
-        var seeds = _liveWind ? _windHistory.Advance(_windHeading, weather.Y, elapsed) : null;
         var axis = _liveWind
             ? HorizontalWind.TurnToward(_swellTurnStart, _windHeading, Mathf.Max(0.0f, _swellTurnElapsed + clockOffset), SwellTurnSeconds)
             : _initialHeading;
-        var spectrum = _liveWind ? SwellSpectrumAt(axis) : _long;
         // The interpolation pair and forecast are consecutive ticks, so their buffers never alias.
         int index = tick % _slots.Length;
-        var slot = _slots[index] ??= new Frame();
-        slot.Schedule(tick, spectrum, _short, weather, axis, seeds);
+        var slot = _slots[index] ??= new Frame(_long.SeedsModes.Count, _short.SeedsModes.Count);
+        slot.Join();
+        var seeds = _liveWind ? PrepareDirectionalSeeds(slot, axis, weather, elapsed) : default;
+        slot.Schedule(tick, _long, _short, weather, axis, seeds);
         return slot;
     }
 
-    private FftSeaSpectrum SwellSpectrumAt(Vector2 axis)
+    private (Vector4[] Swell, Vector4[] Wind) PrepareDirectionalSeeds(Frame slot, Vector2 axis, Vector2 weather, float elapsed)
     {
         if (!axis.IsEqualApprox(_swellSpectrumAxis))
         {
-            _swellSpectrum = _long.WithHeading(axis);
+            _swellDirection.Retarget(axis);
             _swellSpectrumAxis = axis;
         }
-        return _swellSpectrum;
+        _swellDirection.WriteSnapshotSeeds(weather.X, slot.SwellSeeds);
+        _windHistory.Advance(_windHeading, weather.Y, elapsed, slot.WindSeeds);
+        return (slot.SwellSeeds, slot.WindSeeds);
     }
 
     private void DrainSlots()

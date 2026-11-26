@@ -15,6 +15,19 @@ public partial class SeaCloudShadows : Node
     private const float MinimumSolarGain = 1f / 1024f;
     private const float StormMoonMinimum = 0.22f;
     private const string ProjectionShader = "res://world/weather/sea_cloud_projection.gdshader";
+    private static class Uniform
+    {
+        internal static readonly StringName SolarDirection = "solar_direction";
+        internal static readonly StringName Active = "sea_cloud_active";
+        internal static readonly StringName NearActive = "sea_cloud_near_active";
+        internal static readonly StringName Center = "sea_cloud_center_xz";
+        internal static readonly StringName IslandSolarGain = "island_solar_gain";
+        internal static readonly StringName ProjectionLight = "sun_direction";
+        internal static readonly StringName ProjectionCenter = "shadow_center_xz";
+        internal static readonly StringName Squall = "squall";
+        internal static readonly StringName Calm = "anomaly";
+        internal static readonly StringName Clock = "cloud_clock";
+    }
     internal readonly record struct CascadeSnapshot(Texture2D Earlier, Texture2D Later, float DomainMeters, float Blend);
     internal readonly record struct Snapshot(CascadeSnapshot Near, CascadeSnapshot Far, Vector2 CenterXZ, bool Active);
 
@@ -171,8 +184,8 @@ public partial class SeaCloudShadows : Node
         if (moon != _moon || daylight != _daylight) Invalidate(false);
         _daylight = daylight;
         _moon = moon;
-        _receivers.Set("solar_direction", sun);
-        _receivers.Set("sea_cloud_active", _daylight ? 1f : 0f);
+        _receivers.Set(Uniform.SolarDirection, sun);
+        _receivers.Set(Uniform.Active, _daylight ? 1f : 0f);
         SetIslandSampling((_daylight || sampleIsland) && _canReadLight);
         if (_daylight || _sampleIsland)
         {
@@ -197,7 +210,7 @@ public partial class SeaCloudShadows : Node
         _receivers.Set(_far.BlendParameter, _far.Blend);
         IslandGain = _daylight ? Mathf.Max(MinimumSolarGain, IslandTransmission)
             : _sampleIsland ? Mathf.Lerp(StormMoonMinimum, 1f, IslandTransmission) : 1f;
-        _receivers.Set("island_solar_gain", _daylight ? IslandGain : 1f);
+        _receivers.Set(Uniform.IslandSolarGain, _daylight ? IslandGain : 1f);
     }
 
     private void SetIslandSampling(bool enabled)
@@ -224,8 +237,8 @@ public partial class SeaCloudShadows : Node
         }
         if (_daylight && (reset || !_nearNext)) Publish(_far, sun, weather, clock, reset);
         if (_daylight && !reset) _nearNext = !_nearNext;
-        _receivers.Set("sea_cloud_center_xz", _center);
-        _receivers.Set("sea_cloud_near_active", _daylight ? 1f : 0f);
+        _receivers.Set(Uniform.Center, _center);
+        _receivers.Set(Uniform.NearActive, _daylight ? 1f : 0f);
         _lastSun = sun;
         _valid = true;
         _sampleAge = _realAge = 0f;
@@ -238,11 +251,11 @@ public partial class SeaCloudShadows : Node
         cascade.Earlier = reset ? cascade.Latest : previous;
         cascade.Age = reset ? CascadeInterval : 0f;
         var pass = cascade.Projection[cascade.Latest];
-        pass.SetShaderParameter("sun_direction", sun);
-        pass.SetShaderParameter("squall", weather.X);
-        pass.SetShaderParameter("anomaly", weather.Y);
-        pass.SetShaderParameter("cloud_clock", clock);
-        pass.SetShaderParameter("shadow_center_xz", _center);
+        pass.SetShaderParameter(Uniform.ProjectionLight, sun);
+        pass.SetShaderParameter(Uniform.Squall, weather.X);
+        pass.SetShaderParameter(Uniform.Calm, weather.Y);
+        pass.SetShaderParameter(Uniform.Clock, clock);
+        pass.SetShaderParameter(Uniform.ProjectionCenter, _center);
         foreach (var parameter in TransportParameters)
             pass.SetShaderParameter(parameter, _sky.GetShaderParameter(parameter));
         cascade.Targets[cascade.Latest].RenderTargetUpdateMode = SubViewport.UpdateMode.Once;
