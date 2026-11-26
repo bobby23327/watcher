@@ -15,6 +15,7 @@ internal sealed partial class VoyageRuntime : Node3D
     private const float TelemetryTimeout = 2.6f;
     private const int BeforePlayerPhysics = -20;
     private const int AfterCameraAndOcean = 20;
+    private const float CurtainSamplingLeadMeters = 0.5f;
     private readonly VoyageFrame _frame = new();
     private VoyageChart _chart;
     private VoyageStreaming _stream;
@@ -23,6 +24,7 @@ internal sealed partial class VoyageRuntime : Node3D
     private VoyageCoastDepth _shelf;
     private SurveyBoat _boat;
     private BoatCrestSplash _crestSplash;
+    private BoatWaveCurtain _waveCurtain;
     private PatrolPlayer _player;
     private WatchStation _station;
     private CoastalSubmersion _submersion;
@@ -85,6 +87,9 @@ internal sealed partial class VoyageRuntime : Node3D
         _boat.Configure(SampleBoatWater, SoundBoatDepth, Sea.SampleVoyageHeight, Sea.SampleRenderedHeight);
         _boat.Tie(_chart.HomeBerth.Boat, _chart.HomeBerth.Yaw);
         Sea.BindVoyageHull(_boat);
+        _waveCurtain = new BoatWaveCurtain { Name = "BoatWaveCurtain" };
+        _waveCurtain.Configure(Sea, _boat);
+        AddChild(_waveCurtain);
         _crestSplash = new BoatCrestSplash { Name = "BoatCrestSplash" };
         _crestSplash.Configure(Sea.SampleRenderedHeight, CrestIllumination);
         AddChild(_crestSplash);
@@ -146,10 +151,15 @@ internal sealed partial class VoyageRuntime : Node3D
         if (!_playerActive || _pending != null || !_player.Piloting || GetViewport().GetCamera3D() != _player.Lens)
         {
             _crestSplash.Clear();
+            _waveCurtain.Clear();
+            _crestSplash.SetWorldCurtain(false);
             return;
         }
         uint previousPulse = _crestSplash.ConfirmedPulseSerial;
         _crestSplash.Observe(_player.Lens, (float)seconds);
+        if (_waveCurtain.Visible || _crestSplash.EyeDepth >= -CurtainSamplingLeadMeters)
+            _waveCurtain.Observe(_player.Lens.GetCameraTransform().Origin, CrestIllumination());
+        _crestSplash.SetWorldCurtain(_waveCurtain.Visible);
         if (_crestSplash.ConfirmedPulseSerial != previousPulse) _boat.Overtop(_crestSplash.ImpactStrength);
     }
 

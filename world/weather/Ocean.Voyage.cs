@@ -64,6 +64,7 @@ public partial class Ocean
         TreeExiting -= UnbindVoyageHull;
         _voyageHull.TreeExiting -= UnbindVoyageHull;
         SetVisibleHull(default);
+        SetVoyageCurtain(default, Vector3.Zero);
         _voyageHull = null;
         _hullWaterLayers = null;
     }

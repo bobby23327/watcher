@@ -1,6 +1,8 @@
 #include "res://world/weather/launch_stations.gdshaderinc"
 
 uniform mat4 launch_hull_from_world = mat4(0.0);
+uniform mat4 launch_curtain_from_world = mat4(0.0);
+uniform vec3 launch_curtain_footprint;
 
 const float LAUNCH_WATER_OVERLAP_M = 0.018;
 const float LAUNCH_GUNWALE_OVERLAP_M = 0.075;
@@ -62,6 +64,13 @@ LaunchWaterline sample_launch_waterline(vec3 world_point, float reach) {
 	return line;
 }
 
+bool inside_launch_curtain(vec3 world_point) {
+	if (launch_curtain_from_world[3].w == 0.0) return false;
+	vec2 point = abs((launch_curtain_from_world * vec4(world_point, 1.0)).xz);
+	vec3 rim = launch_curtain_footprint;
+	return all(lessThan(point, rim.xy)) && point.x + point.y < rim.x + rim.y - rim.z;
+}
+
 bool inside_launch(vec3 world_point) {
-	return sample_launch_waterline(world_point, 0.0).clipped;
+	return inside_launch_curtain(world_point) || sample_launch_waterline(world_point, 0.0).clipped;
 }

@@ -38,11 +38,20 @@ public partial class BoatCrestSplash : CanvasLayer
     private float _impact;
     private int _pulseIndex;
     private bool _armed;
+    private bool _worldCurtain;
 
     internal float Opacity { get; private set; }
     internal uint PulseSerial { get; private set; }
     internal uint ConfirmedPulseSerial { get; private set; }
     internal float ImpactStrength => _impact;
+    internal float EyeDepth => _lastDepth;
+
+    internal void SetWorldCurtain(bool visible)
+    {
+        if (_worldCurtain == visible) return;
+        _worldCurtain = visible;
+        _material.SetShaderParameter("world_curtain", visible);
+    }
 
     internal void Configure(Func<Vector2, float> sampleRenderedHeight, Func<float> illumination = null)
     {

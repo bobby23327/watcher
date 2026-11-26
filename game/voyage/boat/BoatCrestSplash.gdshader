@@ -10,6 +10,7 @@ uniform float pulse_age = 0.0;
 uniform float impact = 0.0;
 uniform float variation = 0.0;
 uniform float illumination = 1.0;
+uniform bool world_curtain = false;
 
 const vec2 FOAM = vec2(0.0, 0.0);
 const vec2 MIST = vec2(1.0, 0.0);
@@ -139,8 +140,8 @@ void fragment() {
 		vec2 p = sweep_space(UV);
 		splash = airborne(p, pulse_age, offset);
 		if (pulse_age < WATERLINE_SECONDS) {
-			splash = over(crest_body(UV, pulse_age, offset), splash);
-			splash = over(splash, broken_sheet(p, pulse_age, offset));
+			if (!world_curtain) splash = over(crest_body(UV, pulse_age, offset), splash);
+			splash = over(splash, broken_sheet(p, pulse_age, offset) * (world_curtain ? 0.34 : 1.0));
 		}
 		if (pulse_age < 0.65) splash = over(splash, flying_drops(p, pulse_age, offset));
 	}

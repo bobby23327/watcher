@@ -766,6 +766,7 @@ void blend_voyage_distance_lod(vec3 ray, vec3 geometric_normal, float view_range
 }
 
 void fragment() {
+	if (inside_launch_curtain(world_surface)) discard;
 	LaunchWaterline launch = sample_launch_waterline(world_surface, LAUNCH_CONTACT_REACH_M);
 	if (launch.clipped) discard;
 	if (hidden_at_waterline(CAMERA_POSITION_WORLD, SCREEN_UV, FRONT_FACING)) discard;

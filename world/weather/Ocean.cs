@@ -581,6 +581,9 @@ public partial class Ocean : MeshInstance3D, IEnvironmentPlayback, IDriftSea, IS
     }
 
     private float SampleLocalTriangle(Vector2 local)
+        => LocateSurfaceTriangle(local).Height(local);
+
+    private SurfaceTriangle LocateSurfaceTriangle(Vector2 local)
     {
         var source = FindWaveSource(local).Source - _voyageGridCenter;
         var grid = new Vector2(SignedGridParameter(source.X), SignedGridParameter(source.Y));
@@ -591,14 +594,12 @@ public partial class Ocean : MeshInstance3D, IEnvironmentPlayback, IDriftSea, IS
             Vector2 diagonal = Xz(right - left);
             bool lower = diagonal.Cross(local - Xz(left)) <= 0;
             Vector3 corner = GridVertex(lower ? cell : cell + Vector2I.One);
-            Vector2 a = Xz(left - corner), b = Xz(right - corner), p = local - Xz(corner);
-            float determinant = a.Cross(b);
-            if (Mathf.IsZeroApprox(determinant)) throw new InvalidOperationException("Degenerate ocean grid triangle.");
-            float u = p.Cross(b) / determinant, v = a.Cross(p) / determinant;
-            if (u >= -0.00001f && v >= -0.00001f)
-                return corner.Y + u * (left.Y - corner.Y) + v * (right.Y - corner.Y);
+            var triangle = new SurfaceTriangle(corner, left, right);
+            var weights = triangle.Weights(local);
+            if (weights.Y >= -0.00001f && weights.Z >= -0.00001f) return triangle;
             // Horizontal orbital displacement can put the visible point in the neighbouring grid cell.
-            cell += lower ? (u < v ? Vector2I.Up : Vector2I.Left) : (u < v ? Vector2I.Right : Vector2I.Down);
+            cell += lower ? (weights.Y < weights.Z ? Vector2I.Up : Vector2I.Left)
+                : (weights.Y < weights.Z ? Vector2I.Right : Vector2I.Down);
         }
         throw new InvalidOperationException($"Cannot locate ocean grid triangle at {local}.");
     }
