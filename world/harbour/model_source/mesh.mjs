@@ -12,13 +12,18 @@ function perpendicular(axis) {
   return [side,cross(axis,side)];
 }
 export class Asset {
-  constructor(name) { this.name=name;this.parts=new Map();this.group(name); }
+  constructor(name, finishAliases = {}) {
+    this.name=name;
+    this.finishAliases=finishAliases;
+    this.parts=new Map();
+    this.group(name);
+  }
   group(name) {
     if(!this.parts.has(name))this.parts.set(name,new Map());
     this.active=this.parts.get(name);return this;
   }
   surface(name) {
-    if(!surfaces[name])throw new Error('Unknown surface '+name);
+    if(!surfaces[this.finishAliases[name] ?? name])throw new Error('Unknown surface '+name);
     if(!this.active.has(name))this.active.set(name,{p:[],n:[],uv:[],i:[]});
     return this.active.get(name);
   }
@@ -87,16 +92,16 @@ function accessor(doc,buffers,data,kind,target) {
   }
   return doc.accessors.push(record)-1;
 }
-function material(doc,name) {
+function material(doc,name,pigment) {
   const found=doc.materials.findIndex(m=>m.name===name);
   if(found!==-1)return found;
-  const [hex,,,roughnessFactor,metallicFactor,,emissiveFactor]=surfaces[name];
+  const [hex,,,roughnessFactor,metallicFactor,,emissiveFactor]=surfaces[pigment];
   const pbr={roughnessFactor,metallicFactor},mat={name,pbrMetallicRoughness:pbr};
   if(emissiveFactor){
     pbr.baseColorFactor=[0,2,4].map(i=>parseInt(hex.slice(i,i+2),16)/255).concat(1);
     mat.emissiveFactor=emissiveFactor;
   }else{
-    const source=doc.images.push({uri:'../materials/'+name+'.png',name})-1;
+    const source=doc.images.push({uri:'../materials/'+pigment+'.png',name:pigment})-1;
     pbr.baseColorTexture={index:doc.textures.push({source})-1};
   }
   return doc.materials.push(mat)-1;
@@ -109,7 +114,8 @@ export function save(asset,dir) {
     const primitives=[];
     for(const [surface,g] of materials){
       const attributes={POSITION:accessor(doc,buffers,g.p,'VEC3',34962),NORMAL:accessor(doc,buffers,g.n,'VEC3',34962),TEXCOORD_0:accessor(doc,buffers,g.uv,'VEC2',34962)};
-      primitives.push({attributes,indices:accessor(doc,buffers,g.i,'INDEX',34963),material:material(doc,surface)});
+      const pigment=asset.finishAliases[surface] ?? surface;
+      primitives.push({attributes,indices:accessor(doc,buffers,g.i,'INDEX',34963),material:material(doc,surface,pigment)});
     }
     const mesh=doc.meshes.push({name,primitives})-1;
     doc.scenes[0].nodes.push(doc.nodes.push({name,mesh})-1);

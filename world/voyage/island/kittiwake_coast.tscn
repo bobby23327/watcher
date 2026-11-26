@@ -4,281 +4,25 @@
 
 [ext_resource type="ConcavePolygonShape3D" path="res://world/voyage/island/kittiwake_collision.tres" id="shape"]
 
-[sub_resource type="StandardMaterial3D" id="Timber"]
-albedo_color = Color(0.22, 0.15, 0.10, 1)
-roughness = 0.83
+[ext_resource type="PackedScene" path="res://world/harbour/models/kittiwake_jetty.gltf" id="jetty"]
 
-[sub_resource type="StandardMaterial3D" id="Creosote"]
-albedo_color = Color(0.069, 0.057, 0.045, 1)
-roughness = 0.83
-
-[sub_resource type="StandardMaterial3D" id="DarkTimber"]
-albedo_color = Color(0.11, 0.073, 0.045, 1)
-roughness = 0.83
-
-[sub_resource type="StandardMaterial3D" id="Zinc"]
-albedo_color = Color(0.28, 0.30, 0.29, 1)
-roughness = 0.83
-
-[sub_resource type="StandardMaterial3D" id="MarkerLight"]
-albedo_color = Color(0.68, 0.41, 0.095, 1)
-roughness = 0.83
-emission_enabled = true
-emission = Color(1, 0.53, 0.14, 1)
-emission_energy_multiplier = 2.0
-
-[sub_resource type="BoxMesh" id="LandingDeckMesh"]
-material = SubResource("Timber")
-size = Vector3(2.4, 0.18, 16.5)
+[ext_resource type="Resource" path="res://world/interaction/wood.tres" id="footfalls"]
 
 [sub_resource type="BoxShape3D" id="LandingDeckShape"]
 size = Vector3(2.4, 0.18, 16.5)
 
-[sub_resource type="BoxMesh" id="ApproachMesh"]
-material = SubResource("Timber")
-size = Vector3(2.2, 0.14, 7.5)
-
 [sub_resource type="BoxShape3D" id="ApproachShape"]
 size = Vector3(2.2, 0.14, 7.5)
 
-[sub_resource type="BoxMesh" id="Pile0Mesh"]
-material = SubResource("Creosote")
-size = Vector3(0.24, 7.25, 0.24)
-
-[sub_resource type="BoxShape3D" id="Pile0Shape"]
-size = Vector3(0.24, 7.25, 0.24)
-
-[sub_resource type="BoxMesh" id="PileCollar0Mesh"]
-material = SubResource("DarkTimber")
-size = Vector3(0.34, 0.54, 0.34)
-
-[sub_resource type="BoxMesh" id="Pile1Mesh"]
-material = SubResource("Creosote")
-size = Vector3(0.24, 7.25, 0.24)
-
-[sub_resource type="BoxShape3D" id="Pile1Shape"]
-size = Vector3(0.24, 7.25, 0.24)
-
-[sub_resource type="BoxMesh" id="PileCollar1Mesh"]
-material = SubResource("DarkTimber")
-size = Vector3(0.34, 0.54, 0.34)
-
-[sub_resource type="BoxMesh" id="DeckJoist2Mesh"]
-material = SubResource("DarkTimber")
-size = Vector3(2.53, 0.16, 0.21)
-
-[sub_resource type="BoxMesh" id="Pile2Mesh"]
-material = SubResource("Creosote")
-size = Vector3(0.24, 7.25, 0.24)
-
-[sub_resource type="BoxShape3D" id="Pile2Shape"]
-size = Vector3(0.24, 7.25, 0.24)
-
-[sub_resource type="BoxMesh" id="PileCollar2Mesh"]
-material = SubResource("DarkTimber")
-size = Vector3(0.34, 0.54, 0.34)
-
-[sub_resource type="BoxMesh" id="Pile3Mesh"]
-material = SubResource("Creosote")
-size = Vector3(0.24, 7.25, 0.24)
-
-[sub_resource type="BoxShape3D" id="Pile3Shape"]
-size = Vector3(0.24, 7.25, 0.24)
-
-[sub_resource type="BoxMesh" id="PileCollar3Mesh"]
-material = SubResource("DarkTimber")
-size = Vector3(0.34, 0.54, 0.34)
-
-[sub_resource type="BoxMesh" id="DeckJoist4Mesh"]
-material = SubResource("DarkTimber")
-size = Vector3(2.53, 0.16, 0.21)
-
-[sub_resource type="BoxMesh" id="Pile4Mesh"]
-material = SubResource("Creosote")
-size = Vector3(0.24, 7.25, 0.24)
-
-[sub_resource type="BoxShape3D" id="Pile4Shape"]
-size = Vector3(0.24, 7.25, 0.24)
-
-[sub_resource type="BoxMesh" id="PileCollar4Mesh"]
-material = SubResource("DarkTimber")
-size = Vector3(0.34, 0.54, 0.34)
-
-[sub_resource type="BoxMesh" id="Pile5Mesh"]
-material = SubResource("Creosote")
-size = Vector3(0.24, 7.25, 0.24)
-
-[sub_resource type="BoxShape3D" id="Pile5Shape"]
-size = Vector3(0.24, 7.25, 0.24)
-
-[sub_resource type="BoxMesh" id="PileCollar5Mesh"]
-material = SubResource("DarkTimber")
-size = Vector3(0.34, 0.54, 0.34)
-
-[sub_resource type="BoxMesh" id="DeckJoist6Mesh"]
-material = SubResource("DarkTimber")
-size = Vector3(2.53, 0.16, 0.21)
-
-[sub_resource type="BoxMesh" id="DeckSeam0Mesh"]
-material = SubResource("DarkTimber")
-size = Vector3(2.25, 0.006, 0.024)
-
-[sub_resource type="BoxMesh" id="DeckSeam1Mesh"]
-material = SubResource("DarkTimber")
-size = Vector3(2.25, 0.006, 0.024)
-
-[sub_resource type="BoxMesh" id="DeckSeam2Mesh"]
-material = SubResource("DarkTimber")
-size = Vector3(2.25, 0.006, 0.024)
-
-[sub_resource type="BoxMesh" id="DeckSeam3Mesh"]
-material = SubResource("DarkTimber")
-size = Vector3(2.25, 0.006, 0.024)
-
-[sub_resource type="BoxMesh" id="DeckSeam4Mesh"]
-material = SubResource("DarkTimber")
-size = Vector3(2.25, 0.006, 0.024)
-
-[sub_resource type="BoxMesh" id="DeckSeam5Mesh"]
-material = SubResource("DarkTimber")
-size = Vector3(2.25, 0.006, 0.024)
-
-[sub_resource type="BoxMesh" id="DeckSeam6Mesh"]
-material = SubResource("DarkTimber")
-size = Vector3(2.25, 0.006, 0.024)
-
-[sub_resource type="BoxMesh" id="DeckSeam7Mesh"]
-material = SubResource("DarkTimber")
-size = Vector3(2.25, 0.006, 0.024)
-
-[sub_resource type="BoxMesh" id="DeckSeam8Mesh"]
-material = SubResource("DarkTimber")
-size = Vector3(2.25, 0.006, 0.024)
-
-[sub_resource type="BoxMesh" id="DeckSeam9Mesh"]
-material = SubResource("DarkTimber")
-size = Vector3(2.25, 0.006, 0.024)
-
-[sub_resource type="BoxMesh" id="DeckSeam10Mesh"]
-material = SubResource("DarkTimber")
-size = Vector3(2.25, 0.006, 0.024)
-
-[sub_resource type="BoxMesh" id="DeckSeam11Mesh"]
-material = SubResource("DarkTimber")
-size = Vector3(2.25, 0.006, 0.024)
-
-[sub_resource type="BoxMesh" id="DeckSeam12Mesh"]
-material = SubResource("DarkTimber")
-size = Vector3(2.25, 0.006, 0.024)
-
-[sub_resource type="BoxMesh" id="DeckSeam13Mesh"]
-material = SubResource("DarkTimber")
-size = Vector3(2.25, 0.006, 0.024)
-
-[sub_resource type="BoxMesh" id="DeckSeam14Mesh"]
-material = SubResource("DarkTimber")
-size = Vector3(2.25, 0.006, 0.024)
-
-[sub_resource type="BoxMesh" id="DeckSeam15Mesh"]
-material = SubResource("DarkTimber")
-size = Vector3(2.25, 0.006, 0.024)
-
-[sub_resource type="BoxMesh" id="DeckSeam16Mesh"]
-material = SubResource("DarkTimber")
-size = Vector3(2.25, 0.006, 0.024)
-
-[sub_resource type="BoxMesh" id="DeckSeam17Mesh"]
-material = SubResource("DarkTimber")
-size = Vector3(2.25, 0.006, 0.024)
-
-[sub_resource type="BoxMesh" id="DeckSeam18Mesh"]
-material = SubResource("DarkTimber")
-size = Vector3(2.25, 0.006, 0.024)
-
-[sub_resource type="BoxMesh" id="DeckSeam19Mesh"]
-material = SubResource("DarkTimber")
-size = Vector3(2.25, 0.006, 0.024)
-
-[sub_resource type="BoxMesh" id="DeckSeam20Mesh"]
-material = SubResource("DarkTimber")
-size = Vector3(2.25, 0.006, 0.024)
-
-[sub_resource type="BoxMesh" id="DeckSeam21Mesh"]
-material = SubResource("DarkTimber")
-size = Vector3(2.25, 0.006, 0.024)
-
-[sub_resource type="BoxMesh" id="DeckSeam22Mesh"]
-material = SubResource("DarkTimber")
-size = Vector3(2.25, 0.006, 0.024)
-
-[sub_resource type="BoxMesh" id="DeckSeam23Mesh"]
-material = SubResource("DarkTimber")
-size = Vector3(2.25, 0.006, 0.024)
-
-[sub_resource type="BoxMesh" id="DeckSeam24Mesh"]
-material = SubResource("DarkTimber")
-size = Vector3(2.25, 0.006, 0.024)
-
-[sub_resource type="BoxMesh" id="DeckSeam25Mesh"]
-material = SubResource("DarkTimber")
-size = Vector3(2.25, 0.006, 0.024)
-
-[sub_resource type="BoxMesh" id="DeckSeam26Mesh"]
-material = SubResource("DarkTimber")
-size = Vector3(2.25, 0.006, 0.024)
-
-[sub_resource type="BoxMesh" id="OuterFenderMesh"]
-material = SubResource("DarkTimber")
-size = Vector3(0.16, 0.45, 13.53)
-
-[sub_resource type="BoxMesh" id="CrownedRailMesh"]
-material = SubResource("DarkTimber")
-size = Vector3(0.12, 0.16, 8.745000000000001)
-
 [sub_resource type="BoxShape3D" id="CrownedRailShape"]
-size = Vector3(0.12, 0.16, 8.745000000000001)
+size = Vector3(0.12, 0.16, 8.745)
 
-[sub_resource type="BoxMesh" id="RailStandard0Mesh"]
-material = SubResource("DarkTimber")
+[sub_resource type="BoxShape3D" id="RailStandardShape"]
 size = Vector3(0.15, 1, 0.15)
 
-[sub_resource type="BoxShape3D" id="RailStandard0Shape"]
-size = Vector3(0.15, 1, 0.15)
-
-[sub_resource type="BoxMesh" id="RailStandard2Mesh"]
-material = SubResource("DarkTimber")
-size = Vector3(0.15, 1, 0.15)
-
-[sub_resource type="BoxShape3D" id="RailStandard2Shape"]
-size = Vector3(0.15, 1, 0.15)
-
-[sub_resource type="BoxMesh" id="LadderTread0Mesh"]
-material = SubResource("Zinc")
-size = Vector3(0.22, 0.046, 0.47)
-
-[sub_resource type="BoxMesh" id="LadderTread1Mesh"]
-material = SubResource("Zinc")
-size = Vector3(0.22, 0.046, 0.47)
-
-[sub_resource type="BoxMesh" id="LadderTread2Mesh"]
-material = SubResource("Zinc")
-size = Vector3(0.22, 0.046, 0.47)
-
-[sub_resource type="BoxMesh" id="LadderTread3Mesh"]
-material = SubResource("Zinc")
-size = Vector3(0.22, 0.046, 0.47)
-
-[sub_resource type="BoxMesh" id="LadderTread4Mesh"]
-material = SubResource("Zinc")
-size = Vector3(0.22, 0.046, 0.47)
-
-[sub_resource type="BoxMesh" id="HarbourLampPostMesh"]
-material = SubResource("Zinc")
-size = Vector3(0.095, 2.28, 0.095)
-
-[sub_resource type="BoxMesh" id="HarbourLampMesh"]
-material = SubResource("MarkerLight")
-size = Vector3(0.255, 0.16, 0.23)
+[sub_resource type="CylinderShape3D" id="PileShape"]
+height = 7.72
+radius = 0.16
 
 [node name="KittiwakeCoast" type="Node3D"]
 
@@ -289,293 +33,74 @@ size = Vector3(0.255, 0.16, 0.23)
 [node name="Collision" type="CollisionShape3D" parent="BakedCoastalCollision"]
 shape = ExtResource("shape")
 
-[node name="LandingDeck" type="MeshInstance3D" parent="."]
-position = Vector3(3, 1.36, -134.25)
-mesh = SubResource("LandingDeckMesh")
+[node name="TimberLanding" parent="." instance=ExtResource("jetty")]
+position = Vector3(3, 0, -134.25)
 
-[node name="LandingDeckBody" type="StaticBody3D" parent="."]
-position = Vector3(3, 1.36, -134.25)
+[node name="Walkway" type="StaticBody3D" parent="."]
+metadata/ground_surface = ExtResource("footfalls")
 
-[node name="Collision" type="CollisionShape3D" parent="LandingDeckBody"]
+[node name="Structure" type="StaticBody3D" parent="."]
+
+[node name="LandingDeck" type="CollisionShape3D" parent="Walkway"]
+position = Vector3(3, 1.36, -134.25)
 shape = SubResource("LandingDeckShape")
 
-[node name="Approach" type="MeshInstance3D" parent="."]
+[node name="Approach" type="CollisionShape3D" parent="Walkway"]
 position = Vector3(3, 1.21, -122.34)
 rotation = Vector3(0.046, 0, 0)
-mesh = SubResource("ApproachMesh")
-
-[node name="ApproachBody" type="StaticBody3D" parent="."]
-position = Vector3(3, 1.21, -122.34)
-rotation = Vector3(0.046, 0, 0)
-
-[node name="Collision" type="CollisionShape3D" parent="ApproachBody"]
 shape = SubResource("ApproachShape")
 
-[node name="Pile0" type="MeshInstance3D" parent="."]
-position = Vector3(2.14, -2.22, -141.5)
-mesh = SubResource("Pile0Mesh")
+[node name="Pile0" type="CollisionShape3D" parent="Structure"]
+position = Vector3(2.14, -1.98, -141.5)
+shape = SubResource("PileShape")
 
-[node name="Pile0Body" type="StaticBody3D" parent="."]
-position = Vector3(2.14, -2.22, -141.5)
+[node name="Pile1" type="CollisionShape3D" parent="Structure"]
+position = Vector3(3.86, -1.98, -141.5)
+shape = SubResource("PileShape")
 
-[node name="Collision" type="CollisionShape3D" parent="Pile0Body"]
-shape = SubResource("Pile0Shape")
+[node name="Pile2" type="CollisionShape3D" parent="Structure"]
+position = Vector3(2.14, -1.98, -134.25)
+shape = SubResource("PileShape")
 
-[node name="PileCollar0" type="MeshInstance3D" parent="."]
-position = Vector3(2.14, 1.66, -141.5)
-mesh = SubResource("PileCollar0Mesh")
+[node name="Pile3" type="CollisionShape3D" parent="Structure"]
+position = Vector3(3.86, -1.98, -134.25)
+shape = SubResource("PileShape")
 
-[node name="Pile1" type="MeshInstance3D" parent="."]
-position = Vector3(3.86, -2.22, -141.5)
-mesh = SubResource("Pile1Mesh")
+[node name="Pile4" type="CollisionShape3D" parent="Structure"]
+position = Vector3(2.14, -1.98, -127)
+shape = SubResource("PileShape")
 
-[node name="Pile1Body" type="StaticBody3D" parent="."]
-position = Vector3(3.86, -2.22, -141.5)
+[node name="Pile5" type="CollisionShape3D" parent="Structure"]
+position = Vector3(3.86, -1.98, -127)
+shape = SubResource("PileShape")
 
-[node name="Collision" type="CollisionShape3D" parent="Pile1Body"]
-shape = SubResource("Pile1Shape")
-
-[node name="PileCollar1" type="MeshInstance3D" parent="."]
-position = Vector3(3.86, 1.66, -141.5)
-mesh = SubResource("PileCollar1Mesh")
-
-[node name="DeckJoist2" type="MeshInstance3D" parent="."]
-position = Vector3(3, 1.2, -141.5)
-mesh = SubResource("DeckJoist2Mesh")
-
-[node name="Pile2" type="MeshInstance3D" parent="."]
-position = Vector3(2.14, -2.22, -134.25)
-mesh = SubResource("Pile2Mesh")
-
-[node name="Pile2Body" type="StaticBody3D" parent="."]
-position = Vector3(2.14, -2.22, -134.25)
-
-[node name="Collision" type="CollisionShape3D" parent="Pile2Body"]
-shape = SubResource("Pile2Shape")
-
-[node name="PileCollar2" type="MeshInstance3D" parent="."]
-position = Vector3(2.14, 1.66, -134.25)
-mesh = SubResource("PileCollar2Mesh")
-
-[node name="Pile3" type="MeshInstance3D" parent="."]
-position = Vector3(3.86, -2.22, -134.25)
-mesh = SubResource("Pile3Mesh")
-
-[node name="Pile3Body" type="StaticBody3D" parent="."]
-position = Vector3(3.86, -2.22, -134.25)
-
-[node name="Collision" type="CollisionShape3D" parent="Pile3Body"]
-shape = SubResource("Pile3Shape")
-
-[node name="PileCollar3" type="MeshInstance3D" parent="."]
-position = Vector3(3.86, 1.66, -134.25)
-mesh = SubResource("PileCollar3Mesh")
-
-[node name="DeckJoist4" type="MeshInstance3D" parent="."]
-position = Vector3(3, 1.2, -134.25)
-mesh = SubResource("DeckJoist4Mesh")
-
-[node name="Pile4" type="MeshInstance3D" parent="."]
-position = Vector3(2.14, -2.22, -127)
-mesh = SubResource("Pile4Mesh")
-
-[node name="Pile4Body" type="StaticBody3D" parent="."]
-position = Vector3(2.14, -2.22, -127)
-
-[node name="Collision" type="CollisionShape3D" parent="Pile4Body"]
-shape = SubResource("Pile4Shape")
-
-[node name="PileCollar4" type="MeshInstance3D" parent="."]
-position = Vector3(2.14, 1.66, -127)
-mesh = SubResource("PileCollar4Mesh")
-
-[node name="Pile5" type="MeshInstance3D" parent="."]
-position = Vector3(3.86, -2.22, -127)
-mesh = SubResource("Pile5Mesh")
-
-[node name="Pile5Body" type="StaticBody3D" parent="."]
-position = Vector3(3.86, -2.22, -127)
-
-[node name="Collision" type="CollisionShape3D" parent="Pile5Body"]
-shape = SubResource("Pile5Shape")
-
-[node name="PileCollar5" type="MeshInstance3D" parent="."]
-position = Vector3(3.86, 1.66, -127)
-mesh = SubResource("PileCollar5Mesh")
-
-[node name="DeckJoist6" type="MeshInstance3D" parent="."]
-position = Vector3(3, 1.2, -127)
-mesh = SubResource("DeckJoist6Mesh")
-
-[node name="DeckSeam0" type="MeshInstance3D" parent="."]
-position = Vector3(3, 1.454, -142.24)
-mesh = SubResource("DeckSeam0Mesh")
-
-[node name="DeckSeam1" type="MeshInstance3D" parent="."]
-position = Vector3(3, 1.454, -141.65)
-mesh = SubResource("DeckSeam1Mesh")
-
-[node name="DeckSeam2" type="MeshInstance3D" parent="."]
-position = Vector3(3, 1.454, -141.06)
-mesh = SubResource("DeckSeam2Mesh")
-
-[node name="DeckSeam3" type="MeshInstance3D" parent="."]
-position = Vector3(3, 1.454, -140.47)
-mesh = SubResource("DeckSeam3Mesh")
-
-[node name="DeckSeam4" type="MeshInstance3D" parent="."]
-position = Vector3(3, 1.454, -139.88)
-mesh = SubResource("DeckSeam4Mesh")
-
-[node name="DeckSeam5" type="MeshInstance3D" parent="."]
-position = Vector3(3, 1.454, -139.29000000000002)
-mesh = SubResource("DeckSeam5Mesh")
-
-[node name="DeckSeam6" type="MeshInstance3D" parent="."]
-position = Vector3(3, 1.454, -138.70000000000002)
-mesh = SubResource("DeckSeam6Mesh")
-
-[node name="DeckSeam7" type="MeshInstance3D" parent="."]
-position = Vector3(3, 1.454, -138.11)
-mesh = SubResource("DeckSeam7Mesh")
-
-[node name="DeckSeam8" type="MeshInstance3D" parent="."]
-position = Vector3(3, 1.454, -137.52)
-mesh = SubResource("DeckSeam8Mesh")
-
-[node name="DeckSeam9" type="MeshInstance3D" parent="."]
-position = Vector3(3, 1.454, -136.93)
-mesh = SubResource("DeckSeam9Mesh")
-
-[node name="DeckSeam10" type="MeshInstance3D" parent="."]
-position = Vector3(3, 1.454, -136.34)
-mesh = SubResource("DeckSeam10Mesh")
-
-[node name="DeckSeam11" type="MeshInstance3D" parent="."]
-position = Vector3(3, 1.454, -135.75)
-mesh = SubResource("DeckSeam11Mesh")
-
-[node name="DeckSeam12" type="MeshInstance3D" parent="."]
-position = Vector3(3, 1.454, -135.16)
-mesh = SubResource("DeckSeam12Mesh")
-
-[node name="DeckSeam13" type="MeshInstance3D" parent="."]
-position = Vector3(3, 1.454, -134.57000000000002)
-mesh = SubResource("DeckSeam13Mesh")
-
-[node name="DeckSeam14" type="MeshInstance3D" parent="."]
-position = Vector3(3, 1.454, -133.98000000000002)
-mesh = SubResource("DeckSeam14Mesh")
-
-[node name="DeckSeam15" type="MeshInstance3D" parent="."]
-position = Vector3(3, 1.454, -133.39000000000001)
-mesh = SubResource("DeckSeam15Mesh")
-
-[node name="DeckSeam16" type="MeshInstance3D" parent="."]
-position = Vector3(3, 1.454, -132.8)
-mesh = SubResource("DeckSeam16Mesh")
-
-[node name="DeckSeam17" type="MeshInstance3D" parent="."]
-position = Vector3(3, 1.454, -132.21)
-mesh = SubResource("DeckSeam17Mesh")
-
-[node name="DeckSeam18" type="MeshInstance3D" parent="."]
-position = Vector3(3, 1.454, -131.62)
-mesh = SubResource("DeckSeam18Mesh")
-
-[node name="DeckSeam19" type="MeshInstance3D" parent="."]
-position = Vector3(3, 1.454, -131.03)
-mesh = SubResource("DeckSeam19Mesh")
-
-[node name="DeckSeam20" type="MeshInstance3D" parent="."]
-position = Vector3(3, 1.454, -130.44)
-mesh = SubResource("DeckSeam20Mesh")
-
-[node name="DeckSeam21" type="MeshInstance3D" parent="."]
-position = Vector3(3, 1.454, -129.85000000000002)
-mesh = SubResource("DeckSeam21Mesh")
-
-[node name="DeckSeam22" type="MeshInstance3D" parent="."]
-position = Vector3(3, 1.454, -129.26000000000002)
-mesh = SubResource("DeckSeam22Mesh")
-
-[node name="DeckSeam23" type="MeshInstance3D" parent="."]
-position = Vector3(3, 1.454, -128.67000000000002)
-mesh = SubResource("DeckSeam23Mesh")
-
-[node name="DeckSeam24" type="MeshInstance3D" parent="."]
-position = Vector3(3, 1.454, -128.08)
-mesh = SubResource("DeckSeam24Mesh")
-
-[node name="DeckSeam25" type="MeshInstance3D" parent="."]
-position = Vector3(3, 1.454, -127.49000000000001)
-mesh = SubResource("DeckSeam25Mesh")
-
-[node name="DeckSeam26" type="MeshInstance3D" parent="."]
-position = Vector3(3, 1.454, -126.9)
-mesh = SubResource("DeckSeam26Mesh")
-
-[node name="OuterFender" type="MeshInstance3D" parent="."]
-position = Vector3(4.16, 1.15, -134.25)
-mesh = SubResource("OuterFenderMesh")
-
-[node name="CrownedRail" type="MeshInstance3D" parent="."]
+[node name="CrownedRail" type="CollisionShape3D" parent="Structure"]
 position = Vector3(1.95, 2.36, -134.25)
-mesh = SubResource("CrownedRailMesh")
-
-[node name="CrownedRailBody" type="StaticBody3D" parent="."]
-position = Vector3(1.95, 2.36, -134.25)
-
-[node name="Collision" type="CollisionShape3D" parent="CrownedRailBody"]
 shape = SubResource("CrownedRailShape")
 
-[node name="RailStandard0" type="MeshInstance3D" parent="."]
+[node name="RailStandard0" type="CollisionShape3D" parent="Structure"]
 position = Vector3(1.95, 1.92, -138.375)
-mesh = SubResource("RailStandard0Mesh")
+shape = SubResource("RailStandardShape")
 
-[node name="RailStandard0Body" type="StaticBody3D" parent="."]
-position = Vector3(1.95, 1.92, -138.375)
-
-[node name="Collision" type="CollisionShape3D" parent="RailStandard0Body"]
-shape = SubResource("RailStandard0Shape")
-
-[node name="RailStandard2" type="MeshInstance3D" parent="."]
+[node name="RailStandard2" type="CollisionShape3D" parent="Structure"]
 position = Vector3(1.95, 1.92, -130.125)
-mesh = SubResource("RailStandard2Mesh")
+shape = SubResource("RailStandardShape")
 
-[node name="RailStandard2Body" type="StaticBody3D" parent="."]
-position = Vector3(1.95, 1.92, -130.125)
+[node name="IntermediatePile11" type="CollisionShape3D" parent="Structure"]
+position = Vector3(2.14, -1.98, -137.87)
+shape = SubResource("PileShape")
 
-[node name="Collision" type="CollisionShape3D" parent="RailStandard2Body"]
-shape = SubResource("RailStandard2Shape")
+[node name="IntermediatePile12" type="CollisionShape3D" parent="Structure"]
+position = Vector3(3.86, -1.98, -137.87)
+shape = SubResource("PileShape")
 
-[node name="LadderTread0" type="MeshInstance3D" parent="."]
-position = Vector3(4.23, 1.25, -134.86)
-mesh = SubResource("LadderTread0Mesh")
+[node name="IntermediatePile13" type="CollisionShape3D" parent="Structure"]
+position = Vector3(2.14, -1.98, -130.63)
+shape = SubResource("PileShape")
 
-[node name="LadderTread1" type="MeshInstance3D" parent="."]
-position = Vector3(4.23, 0.9, -134.86)
-mesh = SubResource("LadderTread1Mesh")
-
-[node name="LadderTread2" type="MeshInstance3D" parent="."]
-position = Vector3(4.23, 0.55, -134.86)
-mesh = SubResource("LadderTread2Mesh")
-
-[node name="LadderTread3" type="MeshInstance3D" parent="."]
-position = Vector3(4.23, 0.20000000000000018, -134.86)
-mesh = SubResource("LadderTread3Mesh")
-
-[node name="LadderTread4" type="MeshInstance3D" parent="."]
-position = Vector3(4.23, -0.1499999999999999, -134.86)
-mesh = SubResource("LadderTread4Mesh")
-
-[node name="HarbourLampPost" type="MeshInstance3D" parent="."]
-position = Vector3(2, 2.6, -141.5)
-mesh = SubResource("HarbourLampPostMesh")
-
-[node name="HarbourLamp" type="MeshInstance3D" parent="."]
-position = Vector3(2, 3.69, -141.5)
-mesh = SubResource("HarbourLampMesh")
+[node name="IntermediatePile14" type="CollisionShape3D" parent="Structure"]
+position = Vector3(3.86, -1.98, -130.63)
+shape = SubResource("PileShape")
 
 [node name="BerthLanding" type="Marker3D" parent="."]
 position = Vector3(3, 1.45, -133)

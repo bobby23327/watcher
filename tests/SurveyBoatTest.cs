@@ -60,13 +60,17 @@ public partial class SurveyBoatTest : SceneTree
 
     private async Task VerifyCollision()
     {
+        const float WallThickness = 0.25f;
         var wall = new StaticBody3D { Position = new Vector3(0f, 0f, 42f) };
-        wall.AddChild(new CollisionShape3D { Shape = new BoxShape3D { Size = new Vector3(30f, 6f, 0.25f) } });
+        wall.AddChild(new CollisionShape3D { Shape = new BoxShape3D { Size = new Vector3(30f, 6f, WallThickness) } });
         Root.AddChild(wall);
         Place(new Vector3(0f, 0f, 50f));
         await Drive(250, Ahead);
         float impact = _boat.GlobalPosition.Z;
-        Require(impact is > 44f and < 45f, $"swept collision at {impact:F2}");
+        var bow = _boat.GetNode<CollisionShape3D>("HullSweep/Shape");
+        float bowReach = ((BoxShape3D)bow.Shape).Size.Z * 0.5f - bow.Position.Z;
+        float expectedContact = wall.Position.Z + WallThickness * 0.5f + bowReach;
+        Require(Near(impact, expectedContact, PositionTolerance), $"swept collision at {impact:F2}, expected {expectedContact:F2}");
         await Drive(100, Astern);
         Require(_boat.GlobalPosition.Z > impact + 0.8f, "can reverse away from collision");
         wall.QueueFree();
@@ -79,7 +83,7 @@ public partial class SurveyBoatTest : SceneTree
         Place(new Vector3(0f, 0f, 16f));
         await Drive(190, Ahead);
         float grounded = _boat.GlobalPosition.Z;
-        Require(grounded is >= 12.16f and < 12.30f, $"draft clips final step at shore ({grounded:F3})");
+        Require(grounded is >= 12.48f and < 12.60f, $"draft clips final step at shore ({grounded:F3})");
         await Drive(100, Astern);
         Require(_boat.GlobalPosition.Z > grounded + 0.8f, "reverse into deeper water");
         _shoal = false;

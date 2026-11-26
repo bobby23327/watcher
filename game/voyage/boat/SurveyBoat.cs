@@ -15,8 +15,7 @@ public partial class SurveyBoat : Node3D
     private const float RemoteStepSeconds = 0.5f;
     private const float DraftWithClearance = 0.6f;
     private const float DeepWaterSoundingMeters = 8f;
-    private const float HullHalfLengthAtDraft = 2.18f;
-    private const float HullHalfBeamAtDraft = 0.77f;
+    private const float HullHalfLengthAtDraft = 2.50f;
     private const float ContactMargin = 0.015f;
     private const float MaximumAnchorDepth = 16f;
     private const float MinimumAnchorScope = 3f;
@@ -109,7 +108,9 @@ public partial class SurveyBoat : Node3D
         var motion = sounding ? ClipToDepth(Xz(start), requested, forward) : requested - Xz(start);
         var distance = Sweep(start, yaw, ToWorld(motion));
         Vector3 reached = start + distance;
-        VelocityXZ = Xz(distance) / delta;
+        // Jolt can push a touching hull back out of a quay. That correction carries no momentum.
+        var travel = Xz(distance);
+        VelocityXZ = travel.Dot(motion) > 0f ? travel.LimitLength(motion.Length()) / delta : Vector2.Zero;
         return (reached, ClearRotation(reached, yaw, requestedYaw, sounding));
     }
 
@@ -181,8 +182,8 @@ public partial class SurveyBoat : Node3D
         return new Transform3D(Basis.FromEuler(attitude), position);
     }
 
-    private const float FloatLengthHalf = 2.1f;
-    private const float FloatBeamHalf = 0.88f;
+    private const float FloatLengthHalf = 2.42f;
+    private const float FloatBeamHalf = 0.95f;
     private const float HeaveResponse = 6.5f;
     private const float AttitudeResponse = 5.0f;
     private const float MaximumPitchDegrees = 11f;

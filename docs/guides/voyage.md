@@ -1,6 +1,6 @@
 # 群岛航行
 
-从正式巡视进入，沿主岛南岸走到新木栈桥，靠近船时按 E 登上甲板，再按 E 驾驶。W/S 是推进和倒车，A/D 是转向。T 解缆或系缆，R 下锚或起锚。按 E 离开驾驶位后可在甲板走动，也可以直接入水。游到船尾梯附近按 E 重新登船。手柄用左摇杆驾驶，X 交互，Y 操作锚，右肩键操作缆绳。
+从正式巡视进入，沿主岛南岸走到木栈桥，靠近船时按 E 登上甲板，再按 E 驾驶。W/S 是推进和倒车，A/D 是转向。T 解缆或系缆，R 下锚或起锚。按 E 离开驾驶位后可在甲板走动，也可以直接入水。游到船尾梯附近按 E 重新登船。手柄用左摇杆驾驶，X 交互，Y 操作锚，右肩键操作缆绳。
 
 首条航线由主岛向南约 1.5 公里到 Kittiwake 岛的北岸码头。码头西侧的沙岸可以游上去，岸上路径通往信号瞭望站。驾驶台有实体罗盘与海图屏幕。玩家进入海图外缘前 100 米时可见能量屏障。暂停菜单提供保存和返回最近系缆的安全泊位，关窗会尝试保存。续玩先准备玩家所在区域，再恢复驾驶、步行或游泳。
 
@@ -11,8 +11,11 @@
 | 海图范围、岛岸坐标和泊位 | [north_reach.tres](../../world/voyage/north_reach.tres)。同一坐标用于渲染、寻址、测深、碰撞和存档。海图 X 朝东，Z 朝南。 |
 | 岛体、岸线和信号站 | 近场地形与碰撞、设施、远景代理分开发布。使用 [Kittiwake 烘焙脚本](../../world/voyage/authoring/bake_kittiwake.mjs) 生成划分后的岛体网格。 |
 | 船体与驾驶 | [小艇场景](../../game/voyage/boat/survey_boat.tscn) 保存驾驶席、甲板、船梯和仪表安装位置。[BoatDrive](../../game/voyage/boat/BoatDrive.cs) 保存操船参数。 |
+| 工作艇与两岸栈桥模型 | 在仓库根目录运行 `node world/harbour/model_source/bake_voyage.mjs` 重新烘焙。[船体线型](../../world/harbour/model_source/survey_launch.mjs)、[驾驶棚与舷外机](../../world/harbour/model_source/survey_wheelhouse.mjs)、[栈桥木作与系泊件](../../world/harbour/model_source/timber_landing.mjs) 可分别调整。木板顺纹、节疤和磨损由[栈桥木材质](../../world/voyage/island/jetty_timber.gdshader)控制。 |
 | 正式场景装配 | [VoyageRuntime](../../game/voyage/VoyageRuntime.cs) 管理小艇、玩家、场景原点和交互。`VoyageStreaming` 每帧最多推进一个分区装配阶段，后台最多两份读取。 |
 | 水面 | [Ocean.Voyage](../../world/weather/Ocean.Voyage.cs) 启用共享海面。主岛继续用完整海岸测绘和潮池求解；Kittiwake 使用局部测深、潮位与近岸泡沫。 |
+
+[巡视实机画面 · 工作艇靠泊主岛南岸栈桥](../media/survey-launch-at-berth.webp)
 
 海图以 512 米格登记靠岸内容。流送器用当前位置和预测位置选近岸候选，按海岸边界的距离在 512 米内预读、256 米内装配、640 米外释放。近岸碰撞要完成一个物理步才算就绪。远景每移动 256 米重选，最多选 12 个代理，近岸装配优先于远景。每个渲染帧最多实例化、挂载或卸载一个场景，物理追帧共用这个额度。
 

@@ -8,12 +8,10 @@ internal sealed partial class VoyageRuntime
     private const float LadderReach = 2.1f;
     private const float QuayReach = 1.8f;
     private const float HelmReach = 2.3f;
+    private const float DeckArrivalTolerance = 0.24f;
     private const float TieReach = 3.5f;
     private const float TieSpeed = 0.80f;
     private const float InstrumentRange = 5f;
-    private const float DeckBeamHalfWidth = 1.03f;
-    private const float DeckHalfLength = 2.5f;
-    private const float DeckFootTolerance = 0.24f;
 
     private enum Interaction { None, Helm, ClimbAboard, Anchor, Tie, RetryShore }
     private Interaction _requested;
@@ -42,7 +40,7 @@ internal sealed partial class VoyageRuntime
     private Interaction PlayerTarget()
     {
         if (_player.Piloting) return Interaction.Helm;
-        if (IsAboard() && Near(_boat.Seat.GlobalPosition, HelmReach)) return Interaction.Helm;
+        if (Near(_boat.Seat.GlobalPosition, HelmReach) && IsAboard()) return Interaction.Helm;
         if (Near(_boat.Ladder.GlobalPosition, LadderReach)) return Interaction.ClimbAboard;
         if (IsTiedAtPlayerQuay()) return Interaction.ClimbAboard;
         return Interaction.None;
@@ -51,10 +49,10 @@ internal sealed partial class VoyageRuntime
     private bool IsAboard()
     {
         if (_player.Piloting) return true;
-        var local = _boat.ToLocal(_player.GlobalPosition);
+        // Boarding places the feet just above the sole before the next floor contact is recorded.
         return _player.CurrentMedium == SurveyWalker.Medium.Land
-            && Mathf.Abs(local.X) < DeckBeamHalfWidth && Mathf.Abs(local.Z) < DeckHalfLength
-            && Mathf.Abs(local.Y - _boat.ToLocal(_boat.DeckExit.GlobalPosition).Y) < DeckFootTolerance;
+            && (Near(_boat.DeckExit.GlobalPosition, DeckArrivalTolerance)
+                || FootContacts.TryFloor(_player, out var contact) && _boat.IsAncestorOf(contact.Collider));
     }
 
     private bool Near(Vector3 interaction, float reach) =>
