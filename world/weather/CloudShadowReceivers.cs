@@ -14,37 +14,59 @@ internal sealed class CloudShadowReceivers
         internal int Users;
     }
     private readonly record struct Slot(int Surface, Finish Finish, Material Previous);
+    private enum Scope { All, Land }
+    private readonly record struct Uniform(Scope Scope, Variant Value);
+    private sealed class Binding(Scope scope)
+    {
+        internal readonly Scope Scope = scope;
+        internal readonly Dictionary<StringName, Variant> Originals = new();
+    }
     private readonly Dictionary<ShaderMaterial, Finish> _local = new();
     private readonly Dictionary<GeometryInstance3D, List<Slot>> _bound = new();
-    private readonly Dictionary<StringName, Variant> _state = new();
-    private readonly Dictionary<ShaderMaterial, Dictionary<StringName, Variant>> _materials = new();
+    private readonly Dictionary<StringName, Uniform> _state = new();
+    private readonly Dictionary<ShaderMaterial, Binding> _materials = new();
 
-    internal void Add(ShaderMaterial material)
+    internal void Add(ShaderMaterial material) => Register(material, Scope.All);
+
+    private void Register(ShaderMaterial material, Scope scope)
     {
         if (_materials.ContainsKey(material)) return;
-        _materials.Add(material, new());
-        foreach (var (name, value) in _state) Apply(material, name, value);
+        var binding = new Binding(scope);
+        _materials.Add(material, binding);
+        foreach (var (name, uniform) in _state)
+            if (Applies(binding, uniform)) Apply(material, binding, name, uniform.Value);
     }
 
-    internal void Set(StringName name, Variant value)
+    internal void Set(StringName name, Variant value) => SetUniform(name, new(Scope.All, value));
+
+    internal void SetLand(StringName name, Variant value) => SetUniform(name, new(Scope.Land, value));
+
+    private void SetUniform(StringName name, Uniform uniform)
     {
-        if (_state.TryGetValue(name, out var previous) && previous.Equals(value)) return;
-        _state[name] = value;
-        foreach (var material in _materials.Keys) Apply(material, name, value);
+        if (_state.TryGetValue(name, out var previous))
+        {
+            if (previous.Scope != uniform.Scope) throw new InvalidOperationException($"Receiver scope changed for {name}.");
+            if (previous.Value.Equals(uniform.Value)) return;
+        }
+        _state[name] = uniform;
+        foreach (var (material, binding) in _materials)
+            if (Applies(binding, uniform)) Apply(material, binding, name, uniform.Value);
     }
 
-    private void Apply(ShaderMaterial material, StringName name, Variant value)
+    private static bool Applies(Binding binding, Uniform uniform) => uniform.Scope == Scope.All || binding.Scope == Scope.Land;
+
+    private static void Apply(ShaderMaterial material, Binding binding, StringName name, Variant value)
     {
-        var originals = _materials[material];
+        var originals = binding.Originals;
         if (!originals.ContainsKey(name)) originals.Add(name, material.GetShaderParameter(name));
         material.SetShaderParameter(name, value);
     }
 
     private void Restore(ShaderMaterial material)
     {
-        if (!_materials.Remove(material, out var originals)) return;
-        foreach (var (name, original) in originals)
-            if (material.GetShaderParameter(name).Equals(_state[name])) material.SetShaderParameter(name, original);
+        if (!_materials.Remove(material, out var binding)) return;
+        foreach (var (name, original) in binding.Originals)
+            if (material.GetShaderParameter(name).Equals(_state[name].Value)) material.SetShaderParameter(name, original);
     }
 
     internal void Bind(GeometryInstance3D geometry)
@@ -94,7 +116,7 @@ internal sealed class CloudShadowReceivers
             if (!shader.Code.Contains(LandLighting, StringComparison.Ordinal)) return null;
             receiver = new Finish(material);
             _local[material] = _local[receiver.Local] = receiver;
-            Add(receiver.Local);
+            Register(receiver.Local, Scope.Land);
         }
         receiver.Users++;
         return receiver;

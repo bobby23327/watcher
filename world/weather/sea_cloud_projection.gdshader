@@ -7,6 +7,7 @@ render_mode unshaded, blend_disabled;
 uniform vec3 sun_direction = vec3(0.0, 1.0, 0.0);
 uniform float shadow_domain_m;
 uniform vec2 shadow_center_xz;
+uniform float shadow_plane_y_m = 0.0;
 const float OPAQUE_OPTICAL_DEPTH = 7.0;
 
 float cloud_band_transmission(vec3 origin_km, vec2 drift, vec2 span, float range_km, float target_step_km, vec2 step_limits) {
@@ -28,7 +29,7 @@ float cloud_band_transmission(vec3 origin_km, vec2 drift, vec2 span, float range
 
 void fragment() {
 	vec2 point = ((UV - 0.5) * shadow_domain_m + shadow_center_xz) * KM_PER_METRE;
-	vec3 origin = vec3(point.x, 0.0, point.y);
+	vec3 origin = vec3(point.x, shadow_plane_y_m * KM_PER_METRE, point.y);
 	float sunlight = 1.0;
 	float cell_light = 1.0;
 	if (sun_direction.y > 0.0) {

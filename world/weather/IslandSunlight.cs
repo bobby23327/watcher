@@ -4,7 +4,7 @@ using System.Collections.Concurrent;
 
 internal sealed class IslandSunlight
 {
-    private const int CropSide = 2;
+    internal const int CropSide = 2;
     private Rid _crop;
     private int _epoch;
     private float _earlier = 1f, _later = 1f;
@@ -31,20 +31,26 @@ internal sealed class IslandSunlight
         _blend = 1f;
     }
 
-    internal void Request(Rid viewportTexture, bool reset, bool moon)
+    internal void Request(Rid viewportTexture, bool reset, bool moon, bool crop)
     {
         int epoch = _epoch;
         RenderingServer.CallOnRenderThread(Callable.From(() =>
         {
             var texture = RenderingServer.TextureGetRdTexture(viewportTexture);
             var device = RenderingServer.GetRenderingDevice();
-            if (!_crop.IsValid) _crop = CreateCrop(device);
-            const int start = SeaCloudShadows.MapSide / 2 - 1;
-            Check(device.TextureCopy(texture, _crop, new Vector3(start, start, 0), Vector3.Zero,
-                new Vector3(CropSide, CropSide, 1), 0, 0, 0, 0), "copy");
+            if (crop) texture = CopyCenter(device, texture);
             var callback = Callable.From<byte[]>(bytes => _samples.Enqueue((epoch, reset, CenterTransmission(bytes, moon))));
-            Check(device.TextureGetDataAsync(_crop, 0, callback), "read");
+            Check(device.TextureGetDataAsync(texture, 0, callback), "read");
         }));
+    }
+
+    private Rid CopyCenter(RenderingDevice device, Rid texture)
+    {
+        if (!_crop.IsValid) _crop = CreateCrop(device);
+        const int start = SeaCloudShadows.MapSide / 2 - CropSide / 2;
+        Check(device.TextureCopy(texture, _crop, new(start, start, 0), Vector3.Zero,
+            new(CropSide, CropSide, 1), 0, 0, 0, 0), "copy");
+        return _crop;
     }
 
     internal void ReleaseOnRenderThread() => RenderingServer.CallOnRenderThread(Callable.From(() =>
@@ -85,6 +91,6 @@ internal sealed class IslandSunlight
         int channel = moon ? sizeof(ushort) : 0;
         for (int pixel = 0; pixel < CropSide * CropSide; pixel++)
             total += (float)BitConverter.ToHalf(rgbaHalf, pixel * PixelBytes + channel);
-        return total * 0.25f;
+        return total / (CropSide * CropSide);
     }
 }
