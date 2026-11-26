@@ -6,7 +6,11 @@ internal sealed class OffshoreBeamGpu
 {
     private enum Inputs { Composite, Shaft, Highlight, Horizontal, Vertical, ShaftCamera, StarCamera }
     private enum StarPass { FirstExposure = -2, Highlight = 0, Horizontal = 1, Vertical = 2 }
-    private const int CameraFloats = 44;
+    private const int CameraFloats = 48;
+    private const float SubpixelPupilDiameter = 0.6f, ResolvedPupilDiameter = 1.7f;
+    private const float SignalGlow = 0.65f, SignalFlash = 10f;
+    private static readonly float FlashEdgeCosine = Mathf.Cos(Mathf.DegToRad(7f));
+    private static readonly float FlashCoreCosine = Mathf.Cos(Mathf.DegToRad(1.5f));
     private static readonly StringName Context = "watcher_offshore_beam", Shaft = "shaft", StarB = "star_filter";
     private static readonly Vector2I StarTile = new(24, 24);
     private readonly System.Collections.Generic.List<StringName> _pupilImages = new();
@@ -37,7 +41,7 @@ internal sealed class OffshoreBeamGpu
         Span<float> values = stackalloc float[CameraFloats];
         var size = buffers.GetInternalSize();
         var low = beam.Active ? Divide(size, beam.ResolutionDivisor) : Vector2I.One;
-        var region = WriteView(values, scene, layer, beam, wind, low);
+        var region = WriteView(values, scene, layer, beam, wind, low, size.Y);
         Rid shaft = depth, star = depth;
         if (beam.Active && region.HasArea())
             shaft = Target(buffers, Shaft, low, RenderingDevice.DataFormat.R16G16Sfloat);
@@ -63,7 +67,8 @@ internal sealed class OffshoreBeamGpu
         return _pupilImages[(int)view];
     }
 
-    private static Rect2I WriteView(Span<float> values, RenderSceneData scene, uint layer, OffshoreBeam beam, float wind, Vector2I low)
+    private static Rect2I WriteView(Span<float> values, RenderSceneData scene, uint layer, OffshoreBeam beam, float wind,
+        Vector2I low, int height)
     {
         var pose = scene.GetCamTransform().TranslatedLocal(scene.GetViewEyeOffset(layer));
         var projection = scene.GetViewProjection(layer);
@@ -84,6 +89,7 @@ internal sealed class OffshoreBeamGpu
             if (bounds.HasArea()) region = region.HasArea() ? region.Merge(bounds) : bounds;
         }
         CloudShaderSource.Copy(values[40..], new(region.Position.X, region.Position.Y, region.End.X, region.End.Y));
+        CloudShaderSource.Copy(values[44..], ProjectSignal(beam, pose, projection, clip, height));
         return region;
     }
 
@@ -114,17 +120,44 @@ internal sealed class OffshoreBeamGpu
 
     private static Vector4 ProjectPupil(OffshoreBeam beam, Vector3 eye, Projection clip)
     {
-        if (!beam.Active) return default;
-        var lens = beam.Position;
-        var screen = clip * new Vector4(lens.X, lens.Y, lens.Z, 1);
-        if (screen.W <= 0 || screen.Z < 0 || screen.Z > screen.W) return default;
-        var uv = new Vector2(screen.X, screen.Y) * (0.5f / screen.W) + Vector2.One * 0.5f;
-        if (uv.X <= 0 || uv.X >= 1 || uv.Y <= 0 || uv.Y >= 1) return default;
-        var direction = (eye - lens).Normalized();
+        if (!beam.Active || !TryProject(clip, beam.Position, out var screen)) return default;
+        float alignment = FaceAlignment(beam, (eye - beam.Position).Normalized());
+        return new(screen.X, screen.Y, screen.Z, Mathf.SmoothStep(0.978f, 0.998f, alignment));
+    }
+
+    private static Vector4 ProjectSignal(OffshoreBeam beam, Transform3D pose, Projection projection, Projection clip, int height)
+    {
+        if (!beam.Active || !TryProject(clip, beam.LanternCenter, out var screen)) return default;
+        float diameter = Mathf.Abs(projection.Y.Y) * OffshoreBeam.PupilRadiusMeters * height / screen.W;
+        float unresolved = 1f - Mathf.SmoothStep(SubpixelPupilDiameter, ResolvedPupilDiameter, diameter);
+        if (unresolved <= 0f) return default;
+
+        var toEye = projection.W.W > 0.5f ? pose.Basis.Z : (pose.Origin - beam.LanternCenter).Normalized();
+        // At this scale the room's own frame can cover the same texel as its lamp.
+        var front = ClipPoint(clip, beam.LanternCenter + toEye * beam.LanternRadius);
+        float depth = front.W > 0f ? Mathf.Min(1f, front.Z / front.W) : 1f;
+        float flash = Mathf.SmoothStep(FlashEdgeCosine, FlashCoreCosine, FaceAlignment(beam, toEye));
+        return new(screen.X, screen.Y, depth, unresolved * (SignalGlow + SignalFlash * flash));
+    }
+
+    private static bool TryProject(Projection clip, Vector3 position, out Vector4 screen)
+    {
+        var projected = ClipPoint(clip, position);
+        screen = default;
+        if (projected.W <= 0 || projected.Z < 0 || projected.Z > projected.W) return false;
+        var uv = new Vector2(projected.X, projected.Y) * (0.5f / projected.W) + Vector2.One * 0.5f;
+        screen = new(uv.X, uv.Y, projected.Z / projected.W, projected.W);
+        return uv.X > 0 && uv.X < 1 && uv.Y > 0 && uv.Y < 1;
+    }
+
+    private static Vector4 ClipPoint(Projection clip, Vector3 point) => clip * new Vector4(point.X, point.Y, point.Z, 1f);
+
+    private static float FaceAlignment(OffshoreBeam beam, Vector3 direction)
+    {
         float alignment = -1f;
         for (int i = 0; i < (int)beam.Lens.W; ++i)
             alignment = Mathf.Max(alignment, direction.Dot(beam.FaceDirection(i)));
-        return new(uv.X, uv.Y, screen.Z/screen.W, Mathf.SmoothStep(0.978f, 0.998f, alignment));
+        return alignment;
     }
 
     private void Trace(RenderSceneBuffersRD buffers, uint layer, Rid shaft, Vector2I size)

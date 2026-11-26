@@ -19,9 +19,12 @@ float beacon_profile(float along, float perpendicular_sq) {
 	return 0.86 * exp(-perpendicular_sq / (core * core)) + 0.14 * halo * halo;
 }
 
+float beacon_extinction(float metres, float rain) {
+	return exp(-mix(0.00013, 0.0046, rain) * metres);
+}
+
 float beacon_transmission(float along, float rain) {
-	float extinction = mix(0.00013, 0.0046, rain);
-	return exp(-extinction * along) * pow(1.0 + along / 320.0, -0.76)
+	return beacon_extinction(along, rain) * pow(1.0 + along / 320.0, -0.76)
 		* (1.0 - smoothstep(0.78 * BEAM_REACH_M, BEAM_REACH_M, along));
 }
 

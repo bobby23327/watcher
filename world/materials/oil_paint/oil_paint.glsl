@@ -6,6 +6,7 @@ layout(set=0,binding=1) uniform sampler2D depth_buffer;
 layout(set=0,binding=2) uniform sampler2D brush_tile;
 layout(rgba16f,set=0,binding=3) uniform image2D destination;
 #include "res://world/lighthouse/offshore_camera.gdshaderinc"
+#include "res://world/lighthouse/offshore_profile.gdshaderinc"
 layout(set=1,binding=1) uniform sampler2D offshore_shaft;
 layout(set=1,binding=2) uniform sampler2D offshore_star;
 
@@ -480,9 +481,28 @@ vec3 adapted_beacon(vec3 color, float exposure) {
 	return color*(1.0-0.28*shadows*exposure);
 }
 
-vec3 beacon_light(ivec2 px, vec2 uv) {
+float lantern_signal(ivec2 size, vec2 uv) {
+	if (beam.signal.w <= 0.0) return 0.0;
+	const float REFERENCE_HEIGHT = 1080.0;
+	const float CORE_RADIUS = 1.2;
+	const float HALO_RADIUS = 5.8;
+	const float SIGNAL_RADIUS = 32.0;
+	vec2 delta = (uv - beam.signal.xy) * vec2(size) / max(1.0, float(size.y) / REFERENCE_HEIGHT);
+	float radius2 = dot(delta, delta);
+	if (radius2 >= SIGNAL_RADIUS * SIGNAL_RADIUS) return 0.0;
+	ivec2 center = ivec2(beam.signal.xy * vec2(size));
+	if (texelFetch(depth_buffer, center, 0).r > beam.signal.z) return 0.0;
+	float core = exp2(-radius2 / (CORE_RADIUS * CORE_RADIUS));
+	float halo = 0.09 * exp2(-radius2 / (HALO_RADIUS * HALO_RADIUS));
+	vec2 streak = delta / vec2(12.0, 1.0);
+	float gleam = 0.025 * exp2(-dot(streak, streak));
+	float transmission = beacon_extinction(distance(beam.eye.xyz, beam.lens.xyz), beam.axis.w);
+	return (core + halo + gleam) * transmission * beam.signal.w;
+}
+
+vec3 beacon_light(ivec2 px, ivec2 size, vec2 uv) {
 	if (beam.lens.w < 1.0) return vec3(0.0);
-	vec3 star = prism_streak(uv);
+	vec3 star = prism_streak(uv) + vec3(lantern_signal(size, uv));
 	vec2 cell = vec2(px) / beam.radiance.w;
 	if (any(lessThan(cell,beam.region.xy)) || any(greaterThanEqual(cell,beam.region.zw))) return beam.radiance.rgb*star;
 	float z = texelFetch(depth_buffer,px,0).r * 1024.0;
@@ -557,7 +577,7 @@ void main() {
 	float progress = near_paint_progress(depth);
 	float mask = p.strength * mix(progress, sqrt(progress), spatial_finish(device_depth));
 	bool storm = (p.strike_depth_shadow | p.bleach_wave) != 0u;
-	vec3 offshore = beacon_light(px, uv);
+	vec3 offshore = beacon_light(px, size, uv);
 	float adaptation = pupil_recovery();
 	bool painting = mask > 0.00001 && uv.x >= p.split;
 	if (!painting && !storm && adaptation <= 0.0 && all(lessThanEqual(offshore, vec3(0)))) return;

@@ -1,7 +1,8 @@
 using Godot;
 using System;
 
-internal readonly record struct OffshoreBeam(Vector4 Lens, Vector4 Axis, Vector4 Radiance, float SeaLevel)
+internal readonly record struct OffshoreBeam(Vector4 Lens, Vector4 Axis, Vector4 Radiance, float SeaLevel,
+    Vector3 LanternCenter, float LanternRadius)
 {
     // Match the circumscribed caps in offshore_profile and offshore_trace.
     internal const float StartMeters = 100f, ReachMeters = 6500f, PupilRadiusMeters = 0.49f, HaloSlope = 0.145f;
@@ -41,6 +42,7 @@ public partial class LighthouseBeacon
         float gain = Mathf.Lerp(1f, 0.12f, _daylight) * _window.Transmission;
         return new(new(origin.X, origin.Y, origin.Z, (int)OffshoreFaces),
             new(axis.X, axis.Y, axis.Z, _atmosphere.X),
-            new(tint.R * gain, tint.G * gain, tint.B * gain, (int)OffshoreQuality), seaLevel);
+            new(tint.R * gain, tint.G * gain, tint.B * gain, (int)OffshoreQuality), seaLevel,
+            GlobalPosition, _window.LanternRadius);
     }
 }

@@ -63,7 +63,13 @@ float integrate_face(vec3 origin, vec3 ray, vec3 direction, float limit, float j
 	}
 	float phase = mix(phase_lobe(cosine, 0.35), min(phase_lobe(cosine, 0.86), 15.0), 0.42);
 	float view_transmission = exp(-mix(0.00008,0.0021,beam.axis.w) * (hit.x+hit.y)*0.5);
-	return total * stride * phase * view_transmission * 0.007;
+	float scatter = total * stride * phase * view_transmission * 0.007;
+	// Looking up the shaft can integrate kilometres of lit mist behind a single pixel.
+	const vec2 FORWARD_SCATTER_LIMITS = vec2(0.045, 0.27);
+	float forward = smoothstep(0.60, 0.965, cosine);
+	float core = smoothstep(0.965, 0.999, cosine);
+	float capacity = mix(FORWARD_SCATTER_LIMITS.x, FORWARD_SCATTER_LIMITS.y, core);
+	return scatter / (1.0 + forward * scatter / capacity);
 }
 
 void main() {

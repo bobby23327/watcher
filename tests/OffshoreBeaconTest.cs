@@ -7,11 +7,17 @@ using System.Threading.Tasks;
 public partial class OffshoreBeaconTest : AsyncSceneTest
 {
     private const string Output = "res://.godot/offshore-beacon";
+    private const float BoatEyeHeight = 3.5f;
+    private static readonly (float Distance, float Yaw, LighthouseBeacon.BeamQuality Quality)[] SignalViews =
+    [
+        (1500f, Mathf.Pi, LighthouseBeacon.BeamQuality.High),
+        (3200f, 0f, LighthouseBeacon.BeamQuality.High),
+        (6500f, 0f, LighthouseBeacon.BeamQuality.Economy),
+    ];
     private static readonly Vector2I NativeSize = new(1920, 1080);
     private Main _game;
     private LighthouseBeacon _lamp;
     private Camera3D _camera;
-    private Transform3D _referencePose;
 
     protected override async Task RunTest()
     {
@@ -23,15 +29,7 @@ public partial class OffshoreBeaconTest : AsyncSceneTest
         Root.Unresizable = true;
         if (DirAccess.MakeDirRecursiveAbsolute(ProjectSettings.GlobalizePath(Output)) != Error.Ok)
             throw new InvalidOperationException("Cannot create the offshore capture directory.");
-        _game = GD.Load<PackedScene>("res://game/main.tscn").Instantiate<Main>();
-        _game.GetNode<SettingsPanel>("SettingsPanel").ConfigPath = Output + "/fixture.cfg";
-        Root.AddChild(_game);
-        _lamp = _game.Station.RequireFixture<LighthouseBeacon>(_game.Station.Coast.BeaconFixture);
-        _camera = _game.Player.Lens;
-        _game.Player.SetControlled(false);
-        _referencePose = _camera.GlobalTransform;
-        Root.FocusEntered += KeepCameraPose;
-        Root.FocusExited += KeepCameraPose;
+        OpenPatrol();
         _game.Station.Clock.SetHour(0);
         _game.Station.Clock.SetRateMultiplier(0);
         _lamp.RotationsPerMinute = 0;
@@ -39,24 +37,26 @@ public partial class OffshoreBeaconTest : AsyncSceneTest
         await Frames(24);
         await CheckOffshore();
         if (OS.GetCmdlineUserArgs().Contains("--benchmark")) await Benchmark();
-        Root.FocusEntered -= KeepCameraPose;
-        Root.FocusExited -= KeepCameraPose;
         _game.QueueFree();
         await Frames(8);
         Quit();
     }
 
-    private void KeepCameraPose()
+    private void OpenPatrol()
     {
-        _game.Player.SetControlled(false);
-        _camera.GlobalTransform = _referencePose;
+        _game = GD.Load<PackedScene>("res://game/main.tscn").Instantiate<Main>();
+        _game.VoyageSavePath = ProjectSettings.GlobalizePath($"{Output}/voyage-{Guid.NewGuid():N}.json");
+        _game.SuspendOnFocusLoss = false;
+        _game.GetNode<SettingsPanel>("SettingsPanel").ConfigPath = Output + "/fixture.cfg";
+        Root.AddChild(_game);
+        _lamp = _game.Station.RequireFixture<LighthouseBeacon>(_game.Station.Coast.BeaconFixture);
+        _game.Voyage.SetPlayerActive(false);
+        _camera = (Camera3D)_game.Player.Lens.Duplicate();
+        _game.AddChild(_camera);
+        _camera.MakeCurrent();
     }
 
-    private void Aim(Vector3 position, Vector3 target)
-    {
-        _camera.LookAtFromPosition(position, target, Vector3.Up);
-        _referencePose = _camera.GlobalTransform;
-    }
+    private void Aim(Vector3 position, Vector3 target) => _camera.LookAtFromPosition(position, target, Vector3.Up);
 
     private Vector3 PlaceSideView()
     {
@@ -81,8 +81,9 @@ public partial class OffshoreBeaconTest : AsyncSceneTest
         _lamp.CurrentOpticalFilter = LighthouseBeacon.OpticalFilter.Amber;
         _lamp.Powered = true;
         await CheckLensAndStorm(high, off);
-        await CheckBlocker();
+        await CheckBlocker("occluded");
         await CheckPupil();
+        await CheckDistantPupil();
         Aim(_lamp.GlobalPosition + new Vector3(190,18,80), _lamp.GlobalPosition + Vector3.Forward*130);
         await Capture("coast-off", LighthouseBeacon.BeamQuality.Off);
         await Capture("coast-high", LighthouseBeacon.BeamQuality.High);
@@ -119,29 +120,76 @@ public partial class OffshoreBeaconTest : AsyncSceneTest
         if (on.R < off.R + 0.01f) throw new InvalidOperationException("The aligned pupil did not produce an HDR streak.");
     }
 
-    private async Task CheckBlocker()
+    private async Task CheckDistantPupil()
+    {
+        var lantern = _lamp.GlobalPosition;
+        foreach (var (distance, yaw, quality) in SignalViews)
+        {
+            var eye = lantern + Vector3.Forward.Rotated(Vector3.Up, yaw) * distance;
+            eye.Y = BoatEyeHeight;
+            Aim(eye, lantern);
+            await CheckDistantContrast(distance, yaw, quality);
+        }
+        await CheckBlocker("signal-blocked", radius: 1);
+    }
+
+    private async Task CheckDistantContrast(float distance, float yaw, LighthouseBeacon.BeamQuality quality)
+    {
+        string label = $"signal-{distance:0}";
+        _lamp.Rotation = new Vector3(0, yaw, 0);
+        using var frame = await CaptureFrame(label + "-flash", quality);
+        float flash = MeanAt(frame, default, radius: 1).R;
+        float sky = MeanAt(frame, new Vector2I(0, -frame.GetHeight() / 4), radius: 4).R;
+        _lamp.Rotation = new Vector3(0, yaw + Mathf.Pi / 2, 0);
+        var glow = await Capture(label + "-glow", quality, radius: 1);
+        _lamp.Powered = false;
+        var dark = await Capture(label + "-dark", quality, radius: 1);
+        _lamp.Powered = true;
+        _lamp.Rotation = Vector3.Zero;
+        GD.Print($"{distance:0} m lantern, SDR red dark {dark.R:F3}, glow {glow.R:F3}, flash {flash:F3}, sky {sky:F3}.");
+        if (glow.R < dark.R + 0.07f || flash < glow.R + 0.12f)
+            throw new InvalidOperationException("The distant lantern lost its steady glow or directional flash.");
+        if (sky > 0.60f) throw new InvalidOperationException("Looking into the distant shaft washed out the night sky.");
+    }
+
+    private async Task CheckBlocker(string label, int radius = 4)
     {
         var blocker = new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(6,6,1) } };
         _game.AddChild(blocker);
         blocker.GlobalTransform = _camera.GlobalTransform.TranslatedLocal(Vector3.Forward * 12);
-        var lit = await Capture("occluded", LighthouseBeacon.BeamQuality.High);
-        var dark = await Capture("occluded-off", LighthouseBeacon.BeamQuality.Off);
+        var lit = await Capture(label, LighthouseBeacon.BeamQuality.High, radius: radius);
+        var dark = await Capture(label + "-off", LighthouseBeacon.BeamQuality.Off, radius: radius);
         blocker.QueueFree();
         if (Mathf.Abs(lit.R-dark.R) > 0.018f)
-            throw new InvalidOperationException($"A foreground blocker leaked offshore light: {lit}, {dark}.");
+            throw new InvalidOperationException($"A foreground blocker leaked offshore light in {label}: {lit}, {dark}.");
     }
 
-    private async Task<Color> Capture(string label, LighthouseBeacon.BeamQuality quality, Vector2I offset = default)
+    private async Task<Color> Capture(string label, LighthouseBeacon.BeamQuality quality, Vector2I offset = default, int radius = 4)
+    {
+        using var image = await CaptureFrame(label, quality);
+        return MeanAt(image, offset, radius);
+    }
+
+    private async Task<Image> CaptureFrame(string label, LighthouseBeacon.BeamQuality quality)
     {
         _lamp.OffshoreQuality = quality;
         await Frames(12);
-        using var image = SdrReferenceCapture.Read(Root);
-        if (image.SavePng(Output.PathJoin(label + ".png")) != Error.Ok) throw new InvalidOperationException(label);
+        if (Root.GetCamera3D() != _camera) throw new InvalidOperationException("The offshore capture camera lost the viewport.");
+        var image = SdrReferenceCapture.Read(Root);
+        var result = image.SavePng(Output.PathJoin(label + ".png"));
+        if (result == Error.Ok) return image;
+        image.Dispose();
+        throw new InvalidOperationException($"Cannot save the offshore capture {label}: {result}.");
+    }
+
+    private static Color MeanAt(Image image, Vector2I offset, int radius)
+    {
         var center = image.GetSize()/2 + offset;
-        var sum = Colors.Transparent;
-        for (int y=-4; y<=4; ++y)
-            for (int x=-4; x<=4; ++x) sum += image.GetPixelv(center + new Vector2I(x,y));
-        return sum/81f;
+        Color sum = default;
+        for (int y = -radius; y <= radius; ++y)
+            for (int x = -radius; x <= radius; ++x) sum += image.GetPixelv(center + new Vector2I(x, y));
+        int width = 2 * radius + 1;
+        return sum / (width * width);
     }
 
     private async Task Benchmark()

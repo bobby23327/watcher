@@ -14,6 +14,7 @@ internal sealed class LanternWindowTransmission
     private readonly Aabb _bounds;
     private Vector4 _appliedProfile;
     internal float Transmission => _appliedProfile.W;
+    internal float LanternRadius => _orbit + Mathf.Max(_footRadius, _headRadius);
 
     public LanternWindowTransmission(MeshInstance3D posts, SpotLight3D source, ShaderMaterial beam, CylinderMesh envelope)
     {

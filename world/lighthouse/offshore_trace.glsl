@@ -1,6 +1,7 @@
 #[compute]
 #version 450
 // Single-sample scene depth for viewports with MSAA disabled.
+// List dependencies here because the compute importer expands one level of includes.
 #include "res://world/lighthouse/offshore_camera.gdshaderinc"
 #include "res://world/lighthouse/offshore_profile.gdshaderinc"
 #include "res://world/lighthouse/beam_path.gdshaderinc"
