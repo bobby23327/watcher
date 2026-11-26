@@ -1,5 +1,6 @@
 using Godot;
 using System;
+using System.Collections.Generic;
 using System.Threading.Tasks;
 using System.Runtime.InteropServices;
 
@@ -17,6 +18,8 @@ public partial class RainCoverParity : AsyncSceneTest
     private ShaderMaterial _receiver;
     private SubViewport _reference;
     private Camera3D _capture;
+    private readonly Dictionary<Light3D, uint> _illuminationMasks = new();
+    private bool _depthOnly;
     private uint _particleLayer;
     private MeshInstance3D _solid, _cutout;
     private uint _originalSolid, _originalCutout;
@@ -28,6 +31,7 @@ public partial class RainCoverParity : AsyncSceneTest
         Root.ContentScaleMode = Window.ContentScaleModeEnum.Disabled;
         Root.Size = new Vector2I(320, 180);
         Root.AddChild(new Camera3D { CullMask = 0, Current = true });
+        _depthOnly = Array.IndexOf(OS.GetCmdlineUserArgs(), "--depth-only") >= 0;
         LoadStation();
         CreateReference();
         try
@@ -36,14 +40,16 @@ public partial class RainCoverParity : AsyncSceneTest
             _station.GlobalTransform = new Transform3D(new Basis(Vector3.Up, Mathf.DegToRad(53)), new Vector3(94, 7, -119));
             await VerifyPose();
             await ToSignal(this, SignalName.ProcessFrame);
-            if (Array.IndexOf(OS.GetCmdlineUserArgs(), "--depth-only") < 0) VerifyLayerOwnership();
+            if (!_depthOnly) VerifyLayerOwnership();
         }
         finally
         {
             await ReleaseFixture();
         }
         GD.Print("Station rain cover passed against the opaque scene depth before and after a station transform.");
+        Root.TreeExiting += () => GD.Print("Rain quality test root leaving the scene tree.");
         Quit();
+        GD.Print("Rain quality test requested normal exit.");
     }
 
     private async Task VerifyPose()
@@ -59,10 +65,22 @@ public partial class RainCoverParity : AsyncSceneTest
         _reference.QueueFree();
         await ToSignal(_reference, Node.SignalName.TreeExited);
         _referenceDepth.Release();
+        foreach (AudioStreamPlayer3D voice in _station.FindChildren("*", "AudioStreamPlayer3D", true, false)) voice.Stop();
+        foreach (AudioStreamPlayer bed in _station.FindChildren("*", "AudioStreamPlayer", true, false)) bed.Stop();
         _station.QueueFree();
         await ToSignal(_station, Node.SignalName.TreeExited);
         await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+        // Fixed render frames can finish before Godot's real-time audio mixer retires Ogg decoders.
+        await Task.Delay(TimeSpan.FromMilliseconds(200));
+        _referenceDepth.Depth.Dispose();
+        _referenceDepth.Dispose();
+        _illuminationMasks.Clear();
         _receiver = null;
+        _rain = null;
+        _station = null;
+        _cliff = _solid = _cutout = null;
+        _capture = null;
+        _reference = null;
         GD.Print("Rain depth reference and station left the scene tree; draining render-device references.");
         // Release scene-owned wrappers while their render device can still service finalizers.
         GC.Collect();
@@ -75,6 +93,8 @@ public partial class RainCoverParity : AsyncSceneTest
         AddMaterialProbe();
         _station.ProcessMode = Node.ProcessModeEnum.Disabled;
         Root.AddChild(_station);
+        foreach (Light3D light in _station.FindChildren("*", "Light3D", true, false))
+            _illuminationMasks.Add(light, light.LightCullMask);
         _cliff = _station.GetNode<MeshInstance3D>("BasaltIsland/ColumnarBasalt");
         _rain = _station.Ocean.Rain;
         _rain.SetRainRate(100);
@@ -130,8 +150,11 @@ public partial class RainCoverParity : AsyncSceneTest
         const uint capture = stationary | moving;
         Require((_solid.Layers & ~capture) == _originalSolid && (_solid.Layers & capture) == stationary,
             "Static rain membership overwrote the original geometry layers.");
-        foreach (Light3D light in _station.FindChildren("*", "Light3D", true, false))
-            Require(((light.Layers | light.LightCullMask) & capture) == 0, $"{light.Name} leaked into the rain camera.");
+        foreach (var (light, originalMask) in _illuminationMasks)
+        {
+            Require((light.Layers & capture) == 0, $"{light.Name} is visible to the rain camera.");
+            Require(light.LightCullMask == originalMask, $"Rain capture altered the illumination mask of {light.Name}.");
+        }
         _solid.Layers |= extra;
         _cutout.Layers |= extra;
         var holder = _solid.GetParent();
@@ -243,7 +266,7 @@ public partial class RainCoverParity : AsyncSceneTest
         var pose = new Transform3D(Basis.LookingAt(direction, Vector3.Back), eye - direction * (Far * 0.5f));
         _capture.GlobalTransform = pose;
         _reference.RenderTargetUpdateMode = SubViewport.UpdateMode.Once;
-        for (int i = 0; i < 4; i++) await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+        await WaitForCaptures(label);
         var domain = _receiver.GetShaderParameter("rain_capture").AsVector3();
         Require(domain.IsEqualApprox(new Vector3(1f / Span, Far, 1f / (Far - Near))), "Rain projection extent changed.");
         var view = _receiver.GetShaderParameter("rain_view").AsTransform3D();
@@ -255,6 +278,24 @@ public partial class RainCoverParity : AsyncSceneTest
         Compare(label, map);
         return map;
     }
+
+    private async Task WaitForCaptures(string label)
+    {
+        int nativeShadows = 0, rainShadows = 0;
+        var field = _rain.GetNode<SubViewport>("PrecipitationDepth");
+        var moving = _rain.GetNodeOrNull<SubViewport>("PrecipitationMovingDepth");
+        for (int i = 0; i < 4; i++)
+        {
+            await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+            nativeShadows = Math.Max(nativeShadows, ShadowDraws(_reference));
+            rainShadows = Math.Max(rainShadows, ShadowDraws(field) + (moving == null ? 0 : ShadowDraws(moving)));
+        }
+        GD.Print($"{label} shadow draws: regular layers {nativeShadows}, precipitation layers {rainShadows}.");
+        Require(_depthOnly || rainShadows == 0, "A light issued shadow draws into a precipitation capture.");
+    }
+
+    private static int ShadowDraws(SubViewport viewport) =>
+        viewport.GetRenderInfo(Viewport.RenderInfoType.Shadow, Viewport.RenderInfo.DrawCallsInFrame);
 
     private static void Compare(string label, Snapshot map)
     {
