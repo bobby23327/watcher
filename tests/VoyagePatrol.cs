@@ -373,24 +373,81 @@ public partial class VoyagePatrol : AsyncSceneTest
     private async Task CruiseToLegacyBerth(VoyageBerth berth)
     {
         const float ApproachLength = 24f;
-        const float MooringArrivalRadius = 2.5f;
         MoveBoatAtGlobal(berth.Boat.X, berth.Boat.Z + ApproachLength, 0f);
         await WaitFor(() => CoastReady(berth), "The translated legacy terrain and facilities did not stream.");
-        Input.ActionPress(Forward);
         try
         {
-            await WaitFor(() =>
-            {
-                var boat = Voyage.Boat.GlobalPosition;
-                var point = new Vector2(boat.X, boat.Z) + Voyage.Origin;
-                return point.DistanceTo(new(berth.Boat.X, berth.Boat.Z)) < MooringArrivalRadius;
-            }, "Powered approach could not reach the old twin-island berth.");
+            await PilotLegacyApproach(new(berth.Boat.X, berth.Boat.Z));
         }
         finally
         {
             Input.ActionRelease(Forward);
+            Input.ActionRelease(Port);
+            Input.ActionRelease(Starboard);
         }
-        Voyage.Boat.Halt();
+    }
+
+    private async Task PilotLegacyApproach(Vector2 mooring)
+    {
+        const float MooringArrivalRadius = 2.5f;
+        const float MooringApproachSpeed = 0.75f;
+        const int CourseUpdateTicks = 6;
+        const int ApproachBudgetSeconds = 24;
+        var boat = Voyage.Boat;
+        int tickRate = Engine.PhysicsTicksPerSecond;
+        ulong started = Engine.GetPhysicsFrames();
+        ulong deadline = started + (ulong)(tickRate * ApproachBudgetSeconds);
+        float nearest = float.PositiveInfinity;
+        while (Engine.GetPhysicsFrames() < deadline)
+        {
+            Require(Player.Piloting, "Legacy approach lost the helm.");
+            Vector2 offset = mooring - BoatChartPoint();
+            float range = offset.Length();
+            nearest = Mathf.Min(nearest, range);
+            if (range < MooringArrivalRadius && boat.VelocityXZ.Length() <= MooringApproachSpeed)
+            {
+                float seconds = (Engine.GetPhysicsFrames() - started) / (float)tickRate;
+                GD.Print($"Steered LEGACY approach reached {range:F2}m at {boat.VelocityXZ.Length():F2}m/s in {seconds:F1}s.");
+                return;
+            }
+            SetApproachControls(offset, coast: range < MooringArrivalRadius);
+            await Ticks(CourseUpdateTicks);
+        }
+        throw new InvalidOperationException(LegacyApproachFailure(mooring, nearest, ApproachBudgetSeconds));
+    }
+
+    private void SetApproachControls(Vector2 offset, bool coast)
+    {
+        const float FullRudderAngle = 0.45f;
+        const float ThrottleFalloffMeters = 14f;
+        Input.ActionRelease(Port);
+        Input.ActionRelease(Starboard);
+        if (coast)
+        {
+            Input.ActionRelease(Forward);
+            return;
+        }
+        var bow = BoatDrive.Forward(Voyage.Boat.GlobalRotation.Y);
+        float rudder = Mathf.Clamp(bow.AngleTo(offset) / FullRudderAngle, -1f, 1f);
+        if (rudder < 0f) Input.ActionPress(Port, -rudder);
+        else if (rudder > 0f) Input.ActionPress(Starboard, rudder);
+        Input.ActionPress(Forward, Mathf.Clamp(offset.Length() / ThrottleFalloffMeters, 0.22f, 0.8f));
+    }
+
+    private Vector2 BoatChartPoint()
+    {
+        var position = Voyage.Boat.GlobalPosition;
+        return new Vector2(position.X, position.Z) + Voyage.Origin;
+    }
+
+    private string LegacyApproachFailure(Vector2 mooring, float nearest, int seconds)
+    {
+        var point = BoatChartPoint();
+        float depth = Voyage.Chart.DepthAt(point);
+        var boat = Voyage.Boat;
+        return $"Powered LEGACY approach exceeded {seconds}s of simulation. Nearest {nearest:F2}m, " +
+            $"offset {point - mooring}, velocity {boat.VelocityXZ}, yaw {Mathf.RadToDeg(boat.GlobalRotation.Y):F1}°, " +
+            $"charted depth {depth:F2}m, tide {_game.Station.Ocean.Sea.TideLevel:F2}m.";
     }
 
     private bool IsAtQuay(VoyageBerth berth)
