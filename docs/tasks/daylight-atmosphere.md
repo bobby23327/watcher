@@ -26,11 +26,20 @@
 - 可选朔望月驱动月轮方向和亮度。月面的受光边界由月面法线与太阳方向逐像素求值，现有对日满月在 `lunar_cycle_active` 关闭时继续生效。[天体盘面](../../world/weather/maritime_sky.gdshaderinc)
 - 远雨沿光线与观察方向的夹角求前向散射，并用同一空气透视表输运。Oklab 可用于黎明暖粉、日落金黄与蓝调的美术端点混色，散射仍在线性空间积分。[大气外观](../../world/weather/atmosphere/appearance.gdshaderinc) · [Oklab](https://bottosson.github.io/posts/oklab/)
 
+## 远处不透明几何的空气透视
+
+启用远场合成后使用独立的天空探针变体。半分辨率通道输出黑底，四分之一通道输出白底，Forward+ 将同一段原生体积雾应用到两张图。黑底读出近处散射，两者之差除以天空背景能量得到当前曝光下的原生雾透射。黑图匹配白图的采样网格后再求差，较高分辨率的黑图仍用于恢复灯雾散射。其余模式沿用单个半分辨率通道。[天空变体](../../world/weather/atmosphere/sky_probes.gdshader) · [探针合成](../../world/weather/atmosphere/opaque_aerial.gdshaderinc)
+
+透明层之前，合成器对超过原生雾网格末端的不透明深度取样。先从全段空气透视中除去原生雾所覆盖的前段，再把远段的散射与透射按顺序放进已有近雾的线性颜色。硬件混合保持近雾散射，远空与场景色一起被近雾衰减。2× MSAA 按实际深度样本判断是否覆盖。局部雾网格内的几何和透明层继续走原生路径，天空仍由天空着色器和云合成器处理。物理合成接管普通场景距离雾时，关闭该环境的普通雾，保留原生体积雾。[合成回调](../../world/weather/atmosphere/MaritimeAerialPerspective.cs)
+
 ## 验证
 
 ```powershell
 & .\tools\godot.ps1 --headless --import --build-solutions
 & .\tools\godot.ps1 --fixed-fps 60 --resolution 256x144 --script res://tests/PhysicalAtmosphereTest.cs
+& .\tools\godot.ps1 --fixed-fps 60 --resolution 320x180 --script res://tests/OpaqueAerialPerspectiveTest.cs
 ```
 
 Godot 4.7.2 D3D12 Forward+ 定向测试通过。日间向阳和背日查找表红通道分别约 0.743、0.364，近、中、远三段透射率分别为 1.0000、0.5508、0.1909。地平线样条上几何日轮的中心、直径为 73、57 像素，折射后为 125、49 像素。覆盖查找表生成、日间向阳差异、透射率变化和恢复现有调色模式。该测试以低分辨率读回单项验证，整帧成本由集成验证记录。[定向测试](../../tests/PhysicalAtmosphereTest.cs)
+
+远处不透明几何测试在关闭 MSAA 和 2× MSAA 时读回相同值。只有原生体积雾时，远卡的绿色散射为 0.2168，合上空气透视后仍为 0.2168。空气透视增加的蓝光被前景雾从 0.2212 衰减到 0.0919。近卡与天空验证保持原色，测试天空能量设为 1.7。[合成顺序测试](../../tests/OpaqueAerialPerspectiveTest.cs)

@@ -20,6 +20,8 @@ internal sealed class MaritimeAtmosphere
     }
 
     private const string LookupShader = "res://world/weather/atmosphere/lookups.gdshader";
+    private const string DefaultSkyShader = "res://world/weather/sky.gdshader";
+    private const string NativeProbeSky = "res://world/weather/atmosphere/sky_probes.gdshader";
     private const float KilometersPerMeter = 0.001f;
     private const float MinEyeAltitudeKm = 0.001f;
     private const float MaxEyeAltitudeKm = 1f;
@@ -33,6 +35,8 @@ internal sealed class MaritimeAtmosphere
     private static readonly Vector2I AerialSize = new(32, 24 * 24);
 
     private readonly Node _owner;
+    private readonly ShaderMaterial _sky;
+    private readonly Shader _initialSky;
     private readonly HashSet<ShaderMaterial> _consumers = new();
     private readonly Texture2D _emptyLookup;
     private Map _transmittance, _multiscatter, _skyView, _aerial;
@@ -43,12 +47,16 @@ internal sealed class MaritimeAtmosphere
     private MaritimeAtmosphereMode _mode;
     private bool _apparentDisc;
     private bool _perceptualPalette;
+    private bool _aerialCompositor;
     private float _rainDirectionality;
 
     internal MaritimeAtmosphere(Node owner, ShaderMaterial sky)
     {
         ArgumentNullException.ThrowIfNull(owner);
+        ArgumentNullException.ThrowIfNull(sky);
         _owner = owner;
+        _sky = sky;
+        _initialSky = sky.Shader ?? throw new InvalidOperationException("The weather sky must contain a shader.");
         using var image = Image.CreateEmpty(1, 1, false, Image.Format.Rgba8);
         image.Fill(new Color(0f, 0f, 0f, 1f));
         _emptyLookup = ImageTexture.CreateFromImage(image);
@@ -59,6 +67,48 @@ internal sealed class MaritimeAtmosphere
 
     internal Color Palette(Color start, Color end, float weight) =>
         _perceptualPalette ? SolarPalette.Lerp(start, end, weight) : start.Lerp(end, weight);
+
+    internal void SetAerialCompositorEnabled(bool enabled)
+    {
+        if (enabled)
+        {
+            if (_aerialCompositor) return;
+            if (!UsesPhysicalLook) throw new InvalidOperationException("Opaque aerial perspective requires ready physical lookups.");
+            PrepareAerialCompositor();
+            _sky.SetShaderParameter("atmosphere_aerial_compositor", true);
+        }
+        else if (_sky.Shader != _initialSky)
+        {
+            SetSkyShader(_initialSky);
+        }
+        else if (_aerialCompositor)
+        {
+            _sky.SetShaderParameter("atmosphere_aerial_compositor", false);
+        }
+        _aerialCompositor = enabled;
+    }
+
+    internal void PrepareAerialCompositor()
+    {
+        if (_sky.Shader.ResourcePath == NativeProbeSky) return;
+        if (_sky.Shader.ResourcePath != DefaultSkyShader)
+            throw new NotSupportedException("Opaque aerial perspective requires the maritime sky.");
+        SetSkyShader(GD.Load<Shader>(NativeProbeSky)
+            ?? throw new InvalidOperationException("The native fog probe shader is missing."));
+    }
+
+    private void SetSkyShader(Shader shader)
+    {
+        var parameters = new Dictionary<StringName, Variant>();
+        foreach (var uniform in shader.GetShaderUniformList())
+        {
+            var name = uniform.AsGodotDictionary()["name"].AsStringName();
+            Variant value = _sky.GetShaderParameter(name);
+            if (value.VariantType != Variant.Type.Nil) parameters.Add(name, value);
+        }
+        _sky.Shader = shader;
+        foreach (var (name, value) in parameters) _sky.SetShaderParameter(name, value);
+    }
 
     internal void Configure(MaritimeAtmosphereMode mode, bool apparentDisc, bool perceptualPalette, float rainDirectionality)
     {
@@ -71,6 +121,7 @@ internal sealed class MaritimeAtmosphere
         _apparentDisc = apparentDisc;
         _perceptualPalette = perceptualPalette;
         _rainDirectionality = rainDirectionality;
+        if (_mode != MaritimeAtmosphereMode.Physical) SetAerialCompositorEnabled(false);
         Publish();
     }
 

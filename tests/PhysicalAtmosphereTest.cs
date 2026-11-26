@@ -18,6 +18,7 @@ public partial class PhysicalAtmosphereTest : AsyncSceneTest
         CheckSky(sky);
         CheckAerial(sky);
         CheckPalette(atmosphere);
+        CheckProbeShader(atmosphere, sky);
         await CheckRefraction();
         atmosphere.Configure(MaritimeAtmosphereMode.Painted, false, false, 0f);
         Require(!atmosphere.UsesPhysicalLook && sky.GetShaderParameter("atmosphere_mode").AsInt32() == 0,
@@ -68,6 +69,21 @@ public partial class PhysicalAtmosphereTest : AsyncSceneTest
         Require(atmosphere.Palette(dawn, dusk, 0f) == dawn && atmosphere.Palette(dawn, dusk, 1f) == dusk
             && middle.G < dawn.G && middle.G > dusk.G,
             "Perceptual interpolation must preserve both authored endpoints and a finite intermediate colour.");
+    }
+
+    private static void CheckProbeShader(MaritimeAtmosphere atmosphere, ShaderMaterial sky)
+    {
+        var original = sky.Shader;
+        sky.SetShaderParameter("compositor_clouds", true);
+        var lookup = sky.GetShaderParameter("atmosphere_aerial").As<Texture2D>();
+        atmosphere.SetAerialCompositorEnabled(true);
+        Require(sky.Shader != original && sky.GetShaderParameter("atmosphere_aerial_compositor").AsBool()
+            && sky.GetShaderParameter("atmosphere_aerial").As<Texture2D>() == lookup
+            && sky.GetShaderParameter("compositor_clouds").AsBool(),
+            "The probe shader lost the active weather parameters.");
+        atmosphere.SetAerialCompositorEnabled(false);
+        Require(sky.Shader == original && sky.GetShaderParameter("atmosphere_aerial").As<Texture2D>() == lookup,
+            "Disabling the compositor must recover the original shader with its optical lookup.");
     }
 
     private async Task CheckRefraction()

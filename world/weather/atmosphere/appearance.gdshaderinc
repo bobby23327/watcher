@@ -7,6 +7,8 @@ uniform float atmosphere_rain_directionality : hint_range(0.0, 1.0) = 0.0;
 uniform sampler2D atmosphere_sky_view : hint_default_black, repeat_disable, filter_linear;
 uniform sampler2D atmosphere_aerial : hint_default_black, repeat_disable, filter_linear;
 
+#include "res://world/weather/atmosphere/aerial_sampling.gdshaderinc"
+
 const int ATM_PHYSICAL_MODE = 1;
 const float ATM_LOW_SUN_DEGREES = -1.25;
 const float ATM_HIGH_SUN_DEGREES = 5.0;
@@ -23,28 +25,8 @@ bool physical_atmosphere() {
 	return atmosphere_mode == ATM_PHYSICAL_MODE;
 }
 
-vec2 atmosphere_angles(vec3 ray) {
-	float horizontal_cosine = dot(ray.xz, solar_direction.xz) / max(length(ray.xz) * length(solar_direction.xz), 0.00001);
-	return vec2(acos(clamp(horizontal_cosine, -1.0, 1.0)) / ATM_PI, atmosphere_cosine_to_unit(ray.y));
-}
-
 vec3 physical_sky_radiance(vec3 ray) {
 	return textureLod(atmosphere_sky_view, atmosphere_table_uv(atmosphere_angles(ray), ATM_SKY_SIZE), 0.0).rgb;
-}
-
-vec4 aerial_slice(vec2 angles, float slice) {
-	vec2 size = vec2(ATM_AERIAL_ANGLE_SIZE);
-	vec2 local_pixel = angles * (size - 1.0) + 0.5;
-	local_pixel.y += size.y * slice;
-	return textureLod(atmosphere_aerial, local_pixel / (size * vec2(1.0, float(ATM_AERIAL_SLICES))), 0.0);
-}
-
-vec4 aerial_perspective(vec3 ray, float distance_km) {
-	vec2 angles = atmosphere_angles(ray);
-	float position = float(ATM_AERIAL_SLICES - 1) * sqrt(clamp(distance_km / ATM_AERIAL_REACH_KM, 0.0, 1.0));
-	float earlier = floor(position);
-	float later = min(earlier + 1.0, float(ATM_AERIAL_SLICES - 1));
-	return mix(aerial_slice(angles, earlier), aerial_slice(angles, later), fract(position));
 }
 
 vec3 receive_aerial_perspective(vec3 radiance, vec3 ray, float distance_km) {
