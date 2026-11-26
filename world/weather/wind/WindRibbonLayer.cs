@@ -4,6 +4,9 @@ using System;
 internal sealed class WindRibbonLayer
 {
     private const float CullingMarginMeters = 1;
+    private static readonly StringName RibbonEye = "ribbon_eye";
+    private static readonly StringName CameraBasis = "ribbon_camera_basis";
+    private static readonly StringName ViewSlope = "ribbon_view_slope";
     public GpuParticles3D Particles { get; }
     public ShaderMaterial Motion { get; }
     private readonly ShaderMaterial _brush;
@@ -54,9 +57,9 @@ internal sealed class WindRibbonLayer
     {
         bool relocated = Particles.GlobalPosition.DistanceTo(lens.Origin) > _far;
         Particles.GlobalPosition = lens.Origin;
-        _brush.SetShaderParameter("ribbon_eye", lens.Origin);
-        Motion.SetShaderParameter("ribbon_camera_basis", lens.Basis);
-        Motion.SetShaderParameter("ribbon_view_slope", slope);
+        _brush.SetShaderParameter(RibbonEye, lens.Origin);
+        Motion.SetShaderParameter(CameraBasis, lens.Basis);
+        Motion.SetShaderParameter(ViewSlope, slope);
         if (relocated && Particles.Emitting && Particles.SpeedScale > 0) Particles.Restart();
     }
 

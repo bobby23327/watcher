@@ -88,8 +88,10 @@ public partial class WaveParticlesField : RefCounted
     public void Rasterize(Godot.Collections.Array<WaveParticlesRay> rays)
     {
         Array.Clear(_staging);
-        foreach (var ray in rays)
+        int count = rays.Count;
+        for (int index = 0; index < count; index++)
         {
+            var ray = rays[index];
             if (ray.Age < ray.Lifetime && ray.Amplitude > 0.0f)
             {
                 ReconstructProfile(ray);

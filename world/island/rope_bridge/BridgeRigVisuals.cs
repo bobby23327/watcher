@@ -9,6 +9,8 @@ internal sealed class BridgeRigVisuals
     private const float NearRange = 30f;
     private const float FarRange = 80f;
     private const int FrayStrands = 5;
+    private static readonly StringName Airflow = "bridge_airflow";
+    private static readonly StringName Phase = "bridge_phase";
     private static readonly Shader Hemp = GD.Load<Shader>("res://world/island/rope_bridge/hemp.gdshader");
     private static readonly Shader Hitch = GD.Load<Shader>("res://world/island/rope_bridge/bridge_hitch.gdshader");
     private static readonly Shader Ribbon = GD.Load<Shader>("res://world/island/rope_bridge/bridge_ribbon.gdshader");
@@ -147,8 +149,8 @@ internal sealed class BridgeRigVisuals
         _lastPhase = phase;
         foreach (var material in _windMaterials)
         {
-            material.SetShaderParameter("bridge_airflow", velocity);
-            material.SetShaderParameter("bridge_phase", phase);
+            material.SetShaderParameter(Airflow, velocity);
+            material.SetShaderParameter(Phase, phase);
         }
     }
 

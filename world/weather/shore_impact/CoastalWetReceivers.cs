@@ -7,6 +7,8 @@ internal sealed class CoastalWetReceivers : IDisposable
 {
     private const string WetSurfaceShader = "coast_wet_surface.gdshaderinc";
     private const int GeometryOverride = -1;
+    private static readonly StringName WetClock = "coastal_wet_clock";
+    private static readonly StringName CoastFromWorld = "wet_coast_from_world";
     private readonly record struct Slot(MeshInstance3D Mesh, int Surface, Material Previous, ShaderMaterial Source, ShaderMaterial Wet);
     private readonly List<Slot> _slots = new();
     private readonly Dictionary<ShaderMaterial, ShaderMaterial> _materials = new();
@@ -68,8 +70,8 @@ internal sealed class CoastalWetReceivers : IDisposable
             wet.ResourceLocalToScene = true;
             wet.SetShaderParameter("coastal_impacts", _events);
             wet.SetShaderParameter("coastal_footprints", _footprints);
-            wet.SetShaderParameter("wet_coast_from_world", _worldFromCoast.AffineInverse());
-            wet.SetShaderParameter("coastal_wet_clock", _clock);
+            wet.SetShaderParameter(CoastFromWorld, _worldFromCoast.AffineInverse());
+            wet.SetShaderParameter(WetClock, _clock);
             wet.SetShaderParameter("coastal_wet_enabled", true);
             Reflections.Add(wet);
             _materials.Add(material, wet);
@@ -87,8 +89,8 @@ internal sealed class CoastalWetReceivers : IDisposable
         if (!moved && _clock == clock) return;
         foreach (var wet in _materials.Values)
         {
-            wet.SetShaderParameter("coastal_wet_clock", clock);
-            if (moved) wet.SetShaderParameter("wet_coast_from_world", transform.AffineInverse());
+            wet.SetShaderParameter(WetClock, clock);
+            if (moved) wet.SetShaderParameter(CoastFromWorld, transform.AffineInverse());
         }
         _worldFromCoast = transform;
         _clock = clock;
@@ -117,5 +119,6 @@ internal sealed class CoastalWetReceivers : IDisposable
     public void Dispose()
     {
         foreach (var mesh in _bound.Keys.ToArray()) Release(mesh);
+        Reflections.Dispose();
     }
 }

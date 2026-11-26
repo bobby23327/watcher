@@ -8,6 +8,7 @@ internal sealed class CloudShaderSource
 {
     private const string Root = "res://world/weather/";
     private const string Kernel = Root + "cloud_rendering/";
+    private static readonly StringName PouchField = "pouch_field";
     private static readonly Regex Includes = new("^[ \t]*#include \"([^\"]+)\"[ \t]*$", RegexOptions.Multiline);
     private static readonly Regex Uniforms = new(@"^uniform (\w+) (\w+)(?:\[(\d+)\])?[^;]*;[^\r\n]*", RegexOptions.Multiline);
     private readonly record struct Parameter(string Name, StringName Key);
@@ -17,6 +18,7 @@ internal sealed class CloudShaderSource
     private int _slots;
 
     internal readonly string Trace, Vertex, Resolve;
+    internal int ValueCount => _slots * 4;
     internal int TextureCount => _textures.Count;
     internal string TextureName(int index) => _textures[index].Name;
 
@@ -53,20 +55,39 @@ internal sealed class CloudShaderSource
         return "";
     }
 
-    internal (float[] Values, Rid[] Textures) Capture(ShaderMaterial sky, SeaCloudShadows.Snapshot shadows)
+    internal void Capture(ShaderMaterial sky, SeaCloudShadows.Snapshot shadows, float[] values, Rid[] textures)
     {
-        float[] values = new float[_slots * 4];
-        foreach (var field in _fields) Pack(values, field, Value(sky, shadows, field.Parameter));
-        Rid[] textures = new Rid[_textures.Count];
-        for (int i = 0; i < textures.Length; i++)
+        if (values.Length != ValueCount || textures.Length != TextureCount)
+            throw new ArgumentException("Cloud capture storage must match the shader layout.");
+        Array.Clear(values);
+        foreach (var field in _fields)
         {
-            var parameter = _textures[i];
-            var texture = Value(sky, shadows, parameter).As<Texture>();
-            if (texture == null && !shadows.Active && parameter.Name.StartsWith("sea_cloud_", StringComparison.Ordinal))
-                texture = sky.GetShaderParameter("pouch_field").As<Texture2D>();
-            textures[i] = (texture ?? throw new InvalidOperationException($"Missing cloud texture {parameter.Name}.")).GetRid();
+            using var value = Value(sky, shadows, field.Parameter);
+            Pack(values, field, value);
         }
-        return (values, textures);
+        for (int i = 0; i < textures.Length; i++)
+            textures[i] = ReadTexture(sky, shadows, _textures[i]);
+    }
+
+    private static Rid ReadTexture(ShaderMaterial sky, SeaCloudShadows.Snapshot shadows, Parameter parameter)
+    {
+        Texture texture = parameter.Name switch
+        {
+            "sea_cloud_earlier" => shadows.Far.Earlier,
+            "sea_cloud_later" => shadows.Far.Later,
+            "sea_cloud_near_earlier" => shadows.Near.Earlier,
+            "sea_cloud_near_later" => shadows.Near.Later,
+            _ => null
+        };
+        if (texture != null) return texture.GetRid();
+        using var value = Value(sky, shadows, parameter);
+        texture = value.As<Texture>();
+        if (texture == null && !shadows.Active && parameter.Name.StartsWith("sea_cloud_", StringComparison.Ordinal))
+        {
+            using var fallback = sky.GetShaderParameter(PouchField);
+            texture = fallback.As<Texture2D>();
+        }
+        return (texture ?? throw new InvalidOperationException($"Missing cloud texture {parameter.Name}.")).GetRid();
     }
 
     private static Variant Value(ShaderMaterial sky, SeaCloudShadows.Snapshot shadows, Parameter parameter)

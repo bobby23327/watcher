@@ -10,6 +10,13 @@ public partial class Spindrift : GpuParticles3D, IEnvironmentPlayback
     private static readonly Vector2 VoyageSprayRatio = new(0.125f, 0.30f);
     private const float CalmSprayCutoff = 0.99f;
     private const float SpumeSquallThreshold = 0.30f;
+    private static readonly StringName Calm = "anomaly";
+    private static readonly StringName Storm = "squall";
+    private static readonly StringName SeaActivity = "sea_activity";
+    private static readonly StringName WindCell = "ribbon_wind_cell";
+    private static readonly StringName AirVelocity = "air_velocity";
+    private static readonly StringName ObserverHeading = "observer_heading";
+    private static readonly StringName VoyageShelf = "voyage_shelf";
     public enum Observation { CoastalSurvey, Voyage }
     private float _environmentRate = 1;
     private float _coastAmountRatio;
@@ -74,8 +81,8 @@ public partial class Spindrift : GpuParticles3D, IEnvironmentPlayback
     {
         if (!(water != null && water.Shader != null))
             throw new InvalidOperationException("Breaking spray requires a water shader material.");
-        float calm = water.GetShaderParameter("anomaly").AsSingle();
-        float storm = water.GetShaderParameter("squall").AsSingle();
+        float calm = water.GetShaderParameter(Calm).AsSingle();
+        float storm = water.GetShaderParameter(Storm).AsSingle();
         bool seaView = calm < CalmSprayCutoff && CanSeeSea(observer, meanHeight);
         bool coastalView = seaView && WithinCoastalSurvey(observer);
         bool voyage = observation == Observation.Voyage;
@@ -91,7 +98,7 @@ public partial class Spindrift : GpuParticles3D, IEnvironmentPlayback
         if (spray)
         {
             SyncSurface(water, (ShaderMaterial)ProcessMaterial);
-            ((ShaderMaterial)ProcessMaterial).SetShaderParameter("sea_activity", 1.0f - calm);
+            ((ShaderMaterial)ProcessMaterial).SetShaderParameter(SeaActivity, 1.0f - calm);
         }
         ShowDroplets(spray, gale);
     }
@@ -103,8 +110,8 @@ public partial class Spindrift : GpuParticles3D, IEnvironmentPlayback
     }
 
     private bool CanStripFoam() =>
-        SpumeMaterial.GetShaderParameter("ribbon_wind_cell").AsSingle() > 0 ||
-        SpumeMaterial.GetShaderParameter("air_velocity").AsVector2().LengthSquared() > 13 * 13;
+        SpumeMaterial.GetShaderParameter(WindCell).AsSingle() > 0 ||
+        SpumeMaterial.GetShaderParameter(AirVelocity).AsVector2().LengthSquared() > 13 * 13;
 
     private void ShowDroplets(bool spray, bool gale)
     {
@@ -154,8 +161,8 @@ public partial class Spindrift : GpuParticles3D, IEnvironmentPlayback
             heading = new Vector2(right.X, right.Z).Orthogonal();
         }
         heading = heading.Normalized();
-        ((ShaderMaterial)ProcessMaterial).SetShaderParameter("observer_heading", heading);
-        if (_spume.Visible) SpumeMaterial.SetShaderParameter("observer_heading", heading);
+        ((ShaderMaterial)ProcessMaterial).SetShaderParameter(ObserverHeading, heading);
+        if (_spume.Visible) SpumeMaterial.SetShaderParameter(ObserverHeading, heading);
     }
 
     private bool CanSeeSea(Camera3D observer, float meanHeight)
@@ -175,29 +182,33 @@ public partial class Spindrift : GpuParticles3D, IEnvironmentPlayback
     private static void SyncVoyageSurface(ShaderMaterial water, ShaderMaterial droplets)
     {
         foreach (var parameter in VoyageInputs)
-            droplets.SetShaderParameter(parameter, water.GetShaderParameter(parameter));
-        BindTexture(droplets, "voyage_shelf", water.GetShaderParameter("voyage_shelf").As<Texture2D>());
+        {
+            using var value = water.GetShaderParameter(parameter);
+            droplets.SetShaderParameter(parameter, value);
+        }
+        using var shelf = water.GetShaderParameter(VoyageShelf);
+        BindTexture(droplets, VoyageShelf, shelf);
     }
 
     private static void SyncSurface(ShaderMaterial water, ShaderMaterial receiver)
     {
         foreach (StringName parameter in SurfaceInputs)
         {
-            receiver.SetShaderParameter(parameter, water.GetShaderParameter(parameter));
+            using var value = water.GetShaderParameter(parameter);
+            receiver.SetShaderParameter(parameter, value);
         }
         foreach (StringName parameter in SurfaceTextures)
         {
-            Texture2D field = (Texture2D)water.GetShaderParameter(parameter);
-            if (receiver.GetShaderParameter(parameter).AsGodotObject() != field)
-            {
-                receiver.SetShaderParameter(parameter, field);
-            }
+            using var texture = water.GetShaderParameter(parameter);
+            BindTexture(receiver, parameter, texture);
         }
     }
 
-    private static void BindTexture(ShaderMaterial receiver, StringName parameter, Texture2D texture)
+    private static void BindTexture(ShaderMaterial receiver, StringName parameter, Variant texture)
     {
-        if (receiver != null && receiver.GetShaderParameter(parameter).AsGodotObject() != texture)
+        if (receiver == null) return;
+        using var current = receiver.GetShaderParameter(parameter);
+        if (current.AsGodotObject() != texture.AsGodotObject())
             receiver.SetShaderParameter(parameter, texture);
     }
 }

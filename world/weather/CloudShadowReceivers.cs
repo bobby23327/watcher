@@ -28,9 +28,14 @@ internal sealed class CloudShadowReceivers
 
     internal void Set(StringName name, Variant value)
     {
-        if (_state.TryGetValue(name, out var previous) && previous.Equals(value)) return;
+        if (_state.TryGetValue(name, out var previous) && ShaderUniformValue.Same(previous, value))
+        {
+            value.Dispose();
+            return;
+        }
         _state[name] = value;
         foreach (var material in _materials.Keys) Apply(material, name, value);
+        previous.Dispose();
     }
 
     private void Apply(ShaderMaterial material, StringName name, Variant value)
@@ -44,7 +49,11 @@ internal sealed class CloudShadowReceivers
     {
         if (!_materials.Remove(material, out var originals)) return;
         foreach (var (name, original) in originals)
-            if (material.GetShaderParameter(name).Equals(_state[name])) material.SetShaderParameter(name, original);
+        {
+            using var current = material.GetShaderParameter(name);
+            if (ShaderUniformValue.Same(current, _state[name])) material.SetShaderParameter(name, original);
+            original.Dispose();
+        }
     }
 
     internal void Bind(GeometryInstance3D geometry)
@@ -73,6 +82,7 @@ internal sealed class CloudShadowReceivers
     {
         foreach (var geometry in new List<GeometryInstance3D>(_bound.Keys)) Remove(geometry);
         foreach (var material in new List<ShaderMaterial>(_materials.Keys)) Restore(material);
+        foreach (var value in _state.Values) value.Dispose();
         _state.Clear();
     }
 

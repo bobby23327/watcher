@@ -6,18 +6,37 @@ using System.Collections.Generic;
 public partial class CloudRenderEffect : CompositorEffect
 {
     private const int CameraFloats = 80;
+    private const int PublicationSlots = 3;
     private const uint KeepHistoryFrames = 120;
     private const float CutDistanceSquared = 80f * 80f;
+    private static readonly StringName StormCell = "storm_cell";
+    private static readonly StringName Drift = "cloud_drift";
+    private static readonly StringName Sun = "solar_direction";
+    private static readonly StringName Clock = "cloud_clock";
+    private static readonly StringName Lightning = "lightning";
+    private static readonly StringName LightningPosition = "lightning_cloud_km";
     private readonly CloudShaderSource _source = new();
     private readonly Dictionary<Rid, ViewHistory> _history = new();
     private readonly CloudRenderGpu[] _gpu = new CloudRenderGpu[2];
     private readonly object _frameLock = new();
     private readonly HashSet<Rid> _reflections = new();
+    private readonly Frame[] _publications = new Frame[PublicationSlots];
     private Frame _frame;
+    private Frame _renderingFrame;
+    private long _publication;
     private int _revision;
     private uint _lastSweep;
 
-    private sealed record Frame(Rid Environment, float Background, float[] Values, Rid[] Textures, Motion Weather, OffshoreBeam Beam);
+    private sealed class Frame(CloudShaderSource source)
+    {
+        internal readonly float[] Values = new float[source.ValueCount];
+        internal readonly Rid[] Textures = new Rid[source.TextureCount];
+        internal Rid Environment;
+        internal float Background;
+        internal Motion Weather;
+        internal OffshoreBeam Beam;
+        internal long Publication;
+    }
     private readonly record struct ViewHistory(uint GlobalFrame, int Sequence, Motion Weather, Transform3D Eye,
         Projection Clip, Projection WorldToClip, Projection ClipToWorld, Vector2I Size, bool Reflection);
     private readonly record struct Motion(Vector2 Drift, Vector2 Cell, Vector3 Sun, float Clock, float Flash,
@@ -25,6 +44,7 @@ public partial class CloudRenderEffect : CompositorEffect
 
     public CloudRenderEffect()
     {
+        for (int i = 0; i < _publications.Length; i++) _publications[i] = new(_source);
         EffectCallbackType = EffectCallbackTypeEnum.PostSky;
         AccessResolvedColor = true;
         AccessResolvedDepth = true;
@@ -34,13 +54,26 @@ public partial class CloudRenderEffect : CompositorEffect
 
     internal void Publish(ShaderMaterial sky, Godot.Environment environment, SeaCloudShadows.Snapshot shadows, OffshoreBeam beam = default)
     {
-        var (values, textures) = _source.Capture(sky, shadows);
-        var storm = sky.GetShaderParameter("storm_cell").AsVector4();
-        var frame = new Frame(environment.GetRid(), environment.BackgroundEnergyMultiplier, values, textures,
-            new(sky.GetShaderParameter("cloud_drift").AsVector2(), new(storm.X, storm.Y),
-            sky.GetShaderParameter("solar_direction").AsVector3(), sky.GetShaderParameter("cloud_clock").AsSingle(),
-            sky.GetShaderParameter("lightning").AsSingle(), sky.GetShaderParameter("lightning_cloud_km").AsVector3(), _revision), beam);
+        var frame = NextPublication();
+        _source.Capture(sky, shadows, frame.Values, frame.Textures);
+        var storm = sky.GetShaderParameter(StormCell).AsVector4();
+        frame.Environment = environment.GetRid();
+        frame.Background = environment.BackgroundEnergyMultiplier;
+        frame.Weather = new(sky.GetShaderParameter(Drift).AsVector2(), new(storm.X, storm.Y),
+            sky.GetShaderParameter(Sun).AsVector3(), sky.GetShaderParameter(Clock).AsSingle(),
+            sky.GetShaderParameter(Lightning).AsSingle(), sky.GetShaderParameter(LightningPosition).AsVector3(), _revision);
+        frame.Beam = beam;
+        frame.Publication = ++_publication;
         lock (_frameLock) _frame = frame;
+    }
+
+    private Frame NextPublication()
+    {
+        // A slot can be reused only when neither the current publication nor the render thread owns it.
+        lock (_frameLock)
+            foreach (var candidate in _publications)
+                if (candidate != _frame && candidate != _renderingFrame) return candidate;
+        throw new InvalidOperationException("No cloud capture slot is available.");
     }
 
     internal void SetReflection(Rid previous, Rid current)
@@ -54,22 +87,32 @@ public partial class CloudRenderEffect : CompositorEffect
 
     public override void _RenderCallback(int stage, RenderData data)
     {
-        var environment = data.GetEnvironment();
-        Frame frame;
-        bool reflection;
+        var frame = AcquireFrame(data.GetEnvironment(), out bool reflection);
+        if (frame == null) return;
+        try { RenderFrame(data, frame, reflection); }
+        finally { lock (_frameLock) _renderingFrame = null; }
+    }
+
+    private Frame AcquireFrame(Rid environment, out bool reflection)
+    {
         lock (_frameLock)
         {
-            frame = _frame;
             reflection = _reflections.Contains(environment);
+            if (_frame == null || (environment != _frame.Environment && !reflection)) return null;
+            if (_renderingFrame != null) throw new InvalidOperationException("Cloud view callbacks must be serial.");
+            return _renderingFrame = _frame;
         }
-        if (frame == null || (environment != frame.Environment && !reflection)) return;
+    }
+
+    private void RenderFrame(RenderData data, Frame frame, bool reflection)
+    {
         using var buffers = (RenderSceneBuffersRD)data.GetRenderSceneBuffers();
         var size = buffers.GetInternalSize();
         if (size.X <= 0 || size.Y <= 0) return;
         using var scene = data.GetRenderSceneData();
         bool msaa = buffers.GetMsaa3D() != RenderingServer.ViewportMsaa.Disabled;
         var gpu = _gpu[msaa ? 1 : 0] ??= new CloudRenderGpu(_source, msaa, CameraFloats, frame.Values.Length);
-        gpu.UploadWeather(frame.Values);
+        gpu.UploadWeather(frame.Values, frame.Publication);
         uint globalFrame = (uint)Engine.GetFramesDrawn();
         PruneHistory(globalFrame);
         for (uint view = 0; view < buffers.GetViewCount(); view++)

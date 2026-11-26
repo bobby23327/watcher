@@ -1,11 +1,14 @@
 using Godot;
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Threading.Tasks;
 
 internal sealed class SeaReflectionOccluders : IDisposable
 {
     internal static readonly StringName Group = "sea_reflection_occluder";
+    private const double CaptureBudgetMilliseconds = 0.75;
+    private const int MaximumCapturesPerSlice = 4;
 
     private sealed class Source(MeshInstance3D node) : IDisposable
     {
@@ -15,15 +18,17 @@ internal sealed class SeaReflectionOccluders : IDisposable
         private bool _dirty;
         public Lazy<SeaReflectionRaster> Raster { get; private set; }
 
-        public bool Refresh(Transform3D coastFromWorld)
+        public bool Observe(Transform3D coastFromWorld)
         {
             var mesh = Node.IsVisibleInTree() ? Node.Mesh : null;
+            bool changed = _dirty && Raster != null;
             if (_mesh != mesh)
             {
                 Dispose();
                 _mesh = mesh;
                 if (_mesh != null) _mesh.Changed += Invalidate;
                 _dirty = true;
+                changed = true;
             }
             if (_mesh != null)
             {
@@ -32,12 +37,20 @@ internal sealed class SeaReflectionOccluders : IDisposable
                 {
                     _pose = pose;
                     _dirty = true;
+                    changed = true;
                 }
             }
-            if (!_dirty) return false;
-            Raster = _mesh == null ? null : Capture(_mesh, _pose);
+            if (_dirty) Raster = null;
+            return changed;
+        }
+
+        public bool NeedsCapture => _dirty && _mesh != null;
+
+        public Lazy<SeaReflectionRaster> Capture()
+        {
+            Raster = Capture(_mesh, _pose);
             _dirty = false;
-            return true;
+            return Raster;
         }
 
         private void Invalidate() => _dirty = true;
@@ -68,6 +81,7 @@ internal sealed class SeaReflectionOccluders : IDisposable
     private Dictionary<MeshInstance3D, Source> _sources = new();
     private Dictionary<MeshInstance3D, Source> _previousSources = new();
     private bool _membershipChanged = true;
+    private Task _rasterizing;
     private Task<SeaReflectionRaster.Region[]> _building;
     private long _revision, _buildingRevision, _publishedRevision;
     internal int AtlasBuilds { get; private set; }
@@ -89,10 +103,46 @@ internal sealed class SeaReflectionOccluders : IDisposable
         bool changed = _membershipChanged;
         if (changed) CollectSources();
         var coastFromWorld = _sea.GlobalTransform.AffineInverse();
-        foreach (var source in _sources.Values) changed |= source.Refresh(coastFromWorld);
+        foreach (var source in _sources.Values) changed |= source.Observe(coastFromWorld);
         if (changed) _revision++;
         PublishReady();
         if (_building != null || _publishedRevision == _revision) return;
+        if (!FinishRasterSlice() || BeginRasterSlice()) return;
+        BeginAtlas();
+    }
+
+    private bool FinishRasterSlice()
+    {
+        if (_rasterizing == null) return true;
+        if (!_rasterizing.IsCompleted) return false;
+        _rasterizing.GetAwaiter().GetResult();
+        _rasterizing = null;
+        return true;
+    }
+
+    private bool BeginRasterSlice()
+    {
+        long start = Stopwatch.GetTimestamp();
+        List<Lazy<SeaReflectionRaster>> slice = null;
+        foreach (var source in _sources.Values)
+        {
+            if (!source.NeedsCapture) continue;
+            slice ??= new(MaximumCapturesPerSlice);
+            slice.Add(source.Capture());
+            if (slice.Count >= MaximumCapturesPerSlice ||
+                Stopwatch.GetElapsedTime(start).TotalMilliseconds >= CaptureBudgetMilliseconds) break;
+        }
+        if (slice == null) return false;
+        // Rasterize each slice before taking the next one so large face arrays can be reclaimed early.
+        _rasterizing = Task.Run(() =>
+        {
+            foreach (var snapshot in slice) _ = snapshot.Value;
+        });
+        return true;
+    }
+
+    private void BeginAtlas()
+    {
         var snapshots = new List<Lazy<SeaReflectionRaster>>(_sources.Count);
         foreach (var source in _sources.Values)
             if (source.Raster is { } raster) snapshots.Add(raster);
@@ -157,6 +207,8 @@ internal sealed class SeaReflectionOccluders : IDisposable
         _tree.NodeRemoved -= OnSceneNodeChanged;
         foreach (var source in _sources.Values) source.Dispose();
         _sources.Clear();
+        _rasterizing?.GetAwaiter().GetResult();
+        _rasterizing = null;
         _building?.GetAwaiter().GetResult();
         _building = null;
     }

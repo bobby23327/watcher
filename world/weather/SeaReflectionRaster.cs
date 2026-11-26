@@ -15,8 +15,41 @@ internal sealed class SeaReflectionRaster
     private static readonly StringName RegionTable = "sea_reflection_regions";
     private static readonly StringName Heights = "sea_reflection_surface";
     private static readonly StringName Peaks = "sea_reflection_heights";
-    private readonly Dictionary<Vector2I, float[]> _regions = new();
+    private readonly Dictionary<Vector2I, ElevationTiles> _regions = new();
     internal sealed record Region(Vector2 Origin, float Peak, byte[] Surface, byte[] TilePeaks);
+
+    private sealed class ElevationTiles
+    {
+        internal readonly float[][] Cells = new float[TilesPerRegion * TilesPerRegion][];
+
+        internal void Record(Vector2I local, float height)
+        {
+            int tile = local.Y / TileCells * TilesPerRegion + local.X / TileCells;
+            if (Cells[tile] == null)
+            {
+                Cells[tile] = new float[TileCells * TileCells];
+                Array.Fill(Cells[tile], EmptyElevation);
+            }
+            var samples = Cells[tile];
+            int index = local.Y % TileCells * TileCells + local.X % TileCells;
+            samples[index] = Mathf.Max(samples[index], height);
+        }
+
+        internal void Merge(ElevationTiles incoming)
+        {
+            for (int tile = 0; tile < Cells.Length; tile++)
+            {
+                if (incoming.Cells[tile] is not { } source) continue;
+                if (Cells[tile] is not { } target)
+                {
+                    Cells[tile] = (float[])source.Clone();
+                    continue;
+                }
+                for (int sample = 0; sample < target.Length; sample++)
+                    target[sample] = Mathf.Max(target[sample], source[sample]);
+            }
+        }
+    }
 
     internal void Add(Vector3[] faces, Transform3D pose)
     {
@@ -31,13 +64,7 @@ internal sealed class SeaReflectionRaster
     {
         foreach (var (region, incoming) in source._regions)
         {
-            if (!_regions.TryGetValue(region, out var elevations))
-            {
-                _regions.Add(region, (float[])incoming.Clone());
-                continue;
-            }
-            for (int i = 0; i < elevations.Length; i++)
-                elevations[i] = Mathf.Max(elevations[i], incoming[i]);
+            GetTiles(region).Merge(incoming);
         }
     }
 
@@ -72,28 +99,49 @@ internal sealed class SeaReflectionRaster
     private void Record(Vector2I cell, float height)
     {
         var region = (Vector2I)(((Vector2)cell / RegionCells).Floor());
-        if (!_regions.TryGetValue(region, out var elevations))
-        {
-            elevations = new float[RegionCells * RegionCells];
-            Array.Fill(elevations, EmptyElevation);
-            _regions.Add(region, elevations);
-        }
-        var local = cell - region * RegionCells;
-        int index = local.Y * RegionCells + local.X;
-        elevations[index] = Mathf.Max(elevations[index], height);
+        GetTiles(region).Record(cell - region * RegionCells, height);
+    }
+
+    private ElevationTiles GetTiles(Vector2I region)
+    {
+        if (!_regions.TryGetValue(region, out var tiles)) _regions.Add(region, tiles = new());
+        return tiles;
     }
 
     internal Region[] PrepareRegions()
     {
         var regions = new Region[_regions.Count];
         int index = 0;
-        foreach (var (region, heights) in _regions)
-        {
-            var maximums = TileHeights(heights, out float highest);
-            var origin = (Vector2)region * (RegionCells * CellMeters);
-            regions[index++] = new(origin, highest, HeightBytes(heights), HeightBytes(maximums));
-        }
+        foreach (var (region, tiles) in _regions)
+            regions[index++] = PackRegion((Vector2)region * (RegionCells * CellMeters), tiles);
         return regions;
+    }
+
+    private static Region PackRegion(Vector2 origin, ElevationTiles tiles)
+    {
+        var surfaceBytes = new byte[RegionCells * RegionCells * sizeof(float)];
+        var peakBytes = new byte[TilesPerRegion * TilesPerRegion * sizeof(float)];
+        var surface = MemoryMarshal.Cast<byte, float>(surfaceBytes);
+        var peaks = MemoryMarshal.Cast<byte, float>(peakBytes);
+        surface.Fill(EmptyElevation);
+        peaks.Fill(EmptyElevation);
+        float highest = EmptyElevation;
+        for (int tile = 0; tile < peaks.Length; tile++)
+        {
+            if (tiles.Cells[tile] is not { } samples) continue;
+            CopyTile(samples, surface, tile);
+            foreach (float height in samples) peaks[tile] = Mathf.Max(peaks[tile], height);
+            highest = Mathf.Max(highest, peaks[tile]);
+        }
+        return new(origin, highest, surfaceBytes, peakBytes);
+    }
+
+    private static void CopyTile(ReadOnlySpan<float> samples, Span<float> surface, int tile)
+    {
+        int x = tile % TilesPerRegion * TileCells;
+        int z = tile / TilesPerRegion * TileCells;
+        for (int row = 0; row < TileCells; row++)
+            samples.Slice(row * TileCells, TileCells).CopyTo(surface.Slice((z + row) * RegionCells + x, TileCells));
     }
 
     internal static void Bind(Region[] layers, ShaderMaterial[] materials)
@@ -118,24 +166,6 @@ internal sealed class SeaReflectionRaster
         var table = ImageTexture.CreateFromImage(regions);
         foreach (var material in materials) SetInputs(material, layer, table, surfaceTexture, peakTexture);
     }
-
-    private static float[] TileHeights(float[] heights, out float highest)
-    {
-        var peaks = new float[TilesPerRegion * TilesPerRegion];
-        Array.Fill(peaks, EmptyElevation);
-        highest = EmptyElevation;
-        for (int z = 0; z < RegionCells; z++)
-        for (int x = 0; x < RegionCells; x++)
-        {
-            float height = heights[z * RegionCells + x];
-            int tile = z / TileCells * TilesPerRegion + x / TileCells;
-            peaks[tile] = Mathf.Max(peaks[tile], height);
-            highest = Mathf.Max(highest, height);
-        }
-        return peaks;
-    }
-
-    private static byte[] HeightBytes(float[] heights) => MemoryMarshal.AsBytes(heights.AsSpan()).ToArray();
 
     private static Image HeightImage(int size, byte[] heights) =>
         Image.CreateFromData(size, size, false, Image.Format.Rf, heights);

@@ -17,7 +17,7 @@ internal sealed class CloudRenderGpu
     private Rid[] _boundWeatherTextures;
     private Rid _weatherSet;
     private readonly bool _msaa, _compactHistory;
-    private float[] _uploadedWeather;
+    private long _uploadedWeather;
 
     internal CloudRenderGpu(CloudShaderSource source, bool msaa, int cameraFloats, int weatherFloats)
     {
@@ -87,11 +87,11 @@ internal sealed class CloudRenderGpu
             Require(buffers.CreateTexture(Context, name, format, Usage,
                 RenderingDevice.TextureSamples.Samples1, size, 1, 1, false, false), name);
 
-    internal void UploadWeather(float[] values)
+    internal void UploadWeather(float[] values, long publication)
     {
-        if (ReferenceEquals(_uploadedWeather, values)) return;
+        if (_uploadedWeather == publication) return;
         Upload(_weather, values);
-        _uploadedWeather = values;
+        _uploadedWeather = publication;
     }
 
     internal void Draw(RenderSceneBuffersRD buffers, uint view, Vector2I size, ReadOnlySpan<float> camera,

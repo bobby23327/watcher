@@ -2,12 +2,15 @@ using Godot;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
 
 public partial class VoyageRouteReplay : Node
 {
     private const string GamePath = "res://game/main.tscn";
-    private const string Forward = "survey_forward", Left = "survey_left", Right = "survey_right";
+    private static readonly StringName Forward = "survey_forward";
+    private static readonly StringName Left = "survey_left";
+    private static readonly StringName Right = "survey_right";
     private const float OpenSeaArrival = 9f;
     private const float HarbourArrival = 3f;
     private const float FullPowerDistance = 25f;
@@ -28,10 +31,12 @@ public partial class VoyageRouteReplay : Node
     private const float MinimumWalkTravelMeters = 1f;
     private const string MetricsFile = "user://voyage-replay-metrics.log";
     private Main _game;
+    private SceneTree _tree;
+    private readonly ProcessFrameClock _frameClock = new();
     private Window Root => GetTree().Root;
     private VoyageRuntime Runtime => _game.Voyage;
     private SurveyBoat Boat => Runtime.Boat;
-    private VoyageStreaming Streaming => Runtime.GetNode<VoyageStreaming>("Sectors");
+    private VoyageStreaming _streaming;
     private readonly List<double> _frameMs = new();
     private readonly List<double> _gpuMs = new();
     private readonly List<double> _renderCpuMs = new();
@@ -42,29 +47,53 @@ public partial class VoyageRouteReplay : Node
     private Rid _profileViewport;
     private VoyageReplayAudit _audit;
 
-    public override void _Ready() => Callable.From(RunReplay).CallDeferred();
+    public override void _Ready()
+    {
+        _tree = GetTree();
+        _tree.ProcessFrame += _frameClock.Advance;
+        Callable.From(RunReplay).CallDeferred();
+    }
+
+    public override void _ExitTree() => StopFrameClock();
 
     private async void RunReplay()
     {
+        int exitCode = 0;
         try
         {
             await OpenPatrol();
             bool walk = HasOption("walk");
             if (walk) await RunWalkingProbe();
             if (!walk || HasOption("probe")) await RunSailingReplay();
-            GetTree().Quit();
         }
         catch (Exception failure)
         {
             GD.PushError(failure.ToString());
             Report(failure.ToString());
-            GetTree().Quit(1);
+            exitCode = 1;
         }
-        finally
-        {
-            DriveInput(Vector2.Zero);
-            if (GodotObject.IsInstanceValid(_game)) _game.QueueFree();
-        }
+        await ClosePatrol();
+        var tree = _tree;
+        StopFrameClock();
+        tree.Quit(exitCode);
+    }
+
+    private async Task ClosePatrol()
+    {
+        DriveInput(Vector2.Zero);
+        if (!GodotObject.IsInstanceValid(_game)) return;
+        // Scene exit enqueues renderer cleanup. Drain that work while the managed runtime is still active.
+        if (_profileViewport.IsValid) RenderingServer.ForceSync();
+        _game.QueueFree();
+        await NextFrame();
+        if (_profileViewport.IsValid) RenderingServer.ForceSync();
+    }
+
+    private void StopFrameClock()
+    {
+        if (_tree == null) return;
+        _tree.ProcessFrame -= _frameClock.Advance;
+        _tree = null;
     }
 
     private async Task RunSailingReplay()
@@ -90,6 +119,7 @@ public partial class VoyageRouteReplay : Node
         _game.VoyageSavePath = $"user://voyage-replay-{Guid.NewGuid():N}.json";
         _game.SuspendOnFocusLoss = false;
         Root.AddChild(_game);
+        _streaming = Runtime.GetNode<VoyageStreaming>("Sectors");
         Root.Scaling3DScale = 1f;
         Root.Msaa3D = Viewport.Msaa.Msaa2X;
         DisplayServer.WindowSetVsyncMode(DisplayServer.VSyncMode.Disabled);
@@ -115,11 +145,11 @@ public partial class VoyageRouteReplay : Node
         var boat = Runtime.Chart.HomeBerth.Boat;
         var harbour = new Vector2(boat.X, boat.Z);
         long started = Stopwatch.GetTimestamp();
-        while (!Streaming.RequiredReady(harbour))
+        while (!_streaming.RequiredReady(harbour))
         {
             if (Stopwatch.GetElapsedTime(started).TotalSeconds > HarbourPreparationTimeoutSeconds)
-                throw new TimeoutException($"Home pier did not load. {Streaming.BlockedReason(harbour)} " +
-                    $"Physics frames: {Engine.GetPhysicsFrames()}, sectors: {Streaming.Metrics}.");
+                throw new TimeoutException($"Home pier did not load. {_streaming.BlockedReason(harbour)} " +
+                    $"Physics frames: {Engine.GetPhysicsFrames()}, sectors: {_streaming.Metrics}.");
             await NextFrame();
         }
         Runtime.SetPlayerActive(true);
@@ -295,7 +325,7 @@ public partial class VoyageRouteReplay : Node
         SetAction(Right, control.X);
     }
 
-    private static void SetAction(string action, float value)
+    private static void SetAction(StringName action, float value)
     {
         if (value > 0f) Input.ActionPress(action, value);
         else Input.ActionRelease(action);
@@ -307,7 +337,7 @@ public partial class VoyageRouteReplay : Node
         _audit?.Capture(now, _profileViewport);
         _frameMs.Add(Stopwatch.GetElapsedTime(_lastFrame, now).TotalMilliseconds);
         _lastFrame = now;
-        _streamPeakMs = Math.Max(_streamPeakMs, Streaming.Metrics.MainThreadMillis);
+        _streamPeakMs = Math.Max(_streamPeakMs, _streaming.Metrics.MainThreadMillis);
         if (_profileViewport.IsValid)
         {
             _gpuMs.Add(RenderingServer.ViewportGetMeasuredRenderTimeGpu(_profileViewport));
@@ -330,14 +360,14 @@ public partial class VoyageRouteReplay : Node
             $"max={_frameMs[^1]:F2}, above 60 Hz budget={overBudget}/{_frameMs.Count}, GPU p95={Percentile(_gpuMs, 0.95):F2}, " +
             $"render CPU p95={Percentile(_renderCpuMs, 0.95):F2}, " +
             $"stream max={_streamPeakMs:F2} ms, process peak={_peakProcessMib:F0} MiB, video peak={_peakVideoMib:F0} MiB, " +
-            $"installed peak={Streaming.PeakInstalled}, origin={Runtime.Origin}, point={BoatPoint()}.");
+            $"installed peak={_streaming.PeakInstalled}, origin={Runtime.Origin}, point={BoatPoint()}.");
         ReportStreaming();
         _audit?.Write(label);
     }
 
     private void ReportStreaming()
     {
-        var stream = Streaming.Metrics;
+        var stream = _streaming.Metrics;
         Report($"Sectors: tracked={stream.TrackedSlots}, proxies={stream.SelectedProxies}, " +
             $"LRU entries={stream.Cached}, hits={stream.CacheHits}, misses={stream.CacheMisses}, evictions={stream.CacheEvictions}, " +
             $"stage={stream.PeakStageMillis:F2}, install={stream.PeakInstallMillis:F2}, release={stream.PeakReleaseMillis:F2} ms max.");
@@ -346,7 +376,29 @@ public partial class VoyageRouteReplay : Node
     private static double Percentile(List<double> data, double fraction) =>
         data.Count == 0 ? 0d : data[(int)Math.Ceiling(fraction * data.Count) - 1];
 
-    private SignalAwaiter NextFrame() => ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+    private ProcessFrameClock NextFrame() => _frameClock;
+
+    private sealed class ProcessFrameClock : INotifyCompletion
+    {
+        private Action _pending;
+
+        public ProcessFrameClock GetAwaiter() => this;
+        public bool IsCompleted => false;
+        public void GetResult() { }
+
+        public void OnCompleted(Action continuation)
+        {
+            if (_pending != null) throw new InvalidOperationException("Only one replay step can wait for the next frame.");
+            _pending = continuation;
+        }
+
+        public void Advance()
+        {
+            var next = _pending;
+            _pending = null;
+            next?.Invoke();
+        }
+    }
     private static bool HasOption(string option) => Array.IndexOf(OS.GetCmdlineUserArgs(), option) >= 0;
 
     private static void Report(string message, bool clear = false)

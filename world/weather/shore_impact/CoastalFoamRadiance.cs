@@ -2,7 +2,7 @@ using Godot;
 using System;
 using System.Collections.Generic;
 
-internal sealed class CoastalFoamRadiance
+internal sealed class CoastalFoamRadiance : IDisposable
 {
     private const string ReflectionInclude = "foam_reflection.gdshaderinc";
     private static readonly StringName[] Inputs =
@@ -18,6 +18,8 @@ internal sealed class CoastalFoamRadiance
     private static readonly StringName SkyFill = "sea_sky_fill";
     private static readonly StringName SunIrradiance = "sea_scatter_irradiance";
     private static readonly StringName WorldFromCoast = "foam_world_from_coast";
+    private static readonly StringName TideLevel = "u_TideLevel";
+    private static readonly StringName RockLapActivity = "rock_lap_activity";
     private readonly Dictionary<StringName, Variant> _snapshot = new();
     private readonly HashSet<ShaderMaterial> _materials = new();
 
@@ -44,14 +46,26 @@ internal sealed class CoastalFoamRadiance
         if (_materials.Count == 0) return;
         Set(SkyFill, water.GetShaderParameter(SkyFill));
         Set(SunIrradiance, water.GetShaderParameter(SunIrradiance));
-        Set("u_TideLevel", water.GetShaderParameter("u_TideLevel"));
-        Set("rock_lap_activity", water.GetShaderParameter("rock_lap_activity"));
+        Set(TideLevel, water.GetShaderParameter(TideLevel));
+        Set(RockLapActivity, water.GetShaderParameter(RockLapActivity));
     }
 
     private void Set(StringName key, Variant value)
     {
-        if (_snapshot.TryGetValue(key, out Variant previous) && previous.Equals(value)) return;
+        if (_snapshot.TryGetValue(key, out Variant previous) && ShaderUniformValue.Same(previous, value))
+        {
+            value.Dispose();
+            return;
+        }
         _snapshot[key] = value;
         foreach (var material in _materials) material.SetShaderParameter(key, value);
+        previous.Dispose();
+    }
+
+    public void Dispose()
+    {
+        foreach (var value in _snapshot.Values) value.Dispose();
+        _snapshot.Clear();
+        _materials.Clear();
     }
 }
