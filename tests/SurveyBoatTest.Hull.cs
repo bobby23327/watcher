@@ -30,7 +30,7 @@ public partial class SurveyBoatTest
     {
         using var query = PhysicsRayQueryParameters3D.Create(from, to);
         var result = Root.World3D.DirectSpaceState.IntersectRay(query);
-        Require(result.Count > 0 && result["collider"].AsGodotObject() == _boat.GetNode("Deck"),
+        Require(result.Count > 0 && result["collider"].AsGodotObject() == _boat,
             $"missing hull surface from {from} to {to}");
         return result["position"].AsVector3();
     }
@@ -44,6 +44,7 @@ public partial class SurveyBoatTest
         for (int i = 0; i < 100; i++)
         {
             await ToSignal(this, SignalName.PhysicsFrame);
+            _boat.Step(Tick, Vector2.Zero, true);
             swimmer.AdvanceMotion(Vector3.Left, true, false, 0, Tick);
         }
         Require(swimmer.GlobalPosition.X is > 1.27f and < 1.46f, $"swimmer pushed through or missed the side at {swimmer.GlobalPosition.X}");

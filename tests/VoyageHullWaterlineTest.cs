@@ -32,10 +32,12 @@ public partial class VoyageHullWaterlineTest : AsyncSceneTest
         _deck.GlobalTransform = new(Basis.FromEuler(new(0.15f, 1.18f, -0.18f)), Offshore + new Vector3(2f, -0.95f, 0f));
         _deck.ResetPhysicsInterpolation();
         await CheckHull(intact, empty);
+        await CheckContactFoam(empty);
         _deck.QueueFree();
+        _sea.SetSeaState(Vector2.Down);
         using var released = await Capture();
-        CheckPixel(released, intact, _eye.UnprojectPosition(Offshore + Vector3.Right * 2f), "released hull");
-        GD.Print("VoyageHullWaterlineTest passed for the keel, cockpit, gunwales, rotated bow and released hull.");
+        CheckPixel(released, intact, _eye.UnprojectPosition(Offshore), "released hull");
+        GD.Print("VoyageHullWaterlineTest passed for the keel, cockpit, gunwales, rotated bow, animated foam and released hull.");
         Quit();
     }
 
@@ -70,6 +72,36 @@ public partial class VoyageHullWaterlineTest : AsyncSceneTest
         CheckSample(picture, wet, dry, new(1.27f, 0, 0), "outside beam");
         CheckSample(picture, wet, dry, new(0.85f, 0, -3.01f), "outside raked bow");
         CheckSample(picture, wet, dry, new(0, 0, 3.42f), "behind transom");
+    }
+
+    private async Task CheckContactFoam(Image dry)
+    {
+        // Hold the calm wave geometry still while isolating the contact foam and its animated texture.
+        _sea.SetSeaState(Vector2.Zero);
+        _deck.GlobalTransform = new(Basis.Identity, Offshore);
+        _deck.ResetPhysicsInterpolation();
+        _deck.Hide();
+        using var bare = await Capture();
+        _deck.Show();
+        using var rim = await Capture();
+        var material = (ShaderMaterial)_sea.MaterialOverride;
+        using var clock = material.GetShaderParameter("wave_clock");
+        material.SetShaderParameter("wave_clock", clock.AsSingle() + 1.7f);
+        using var moved = await Capture();
+        material.SetShaderParameter("wave_clock", clock);
+        CheckPixel(rim, bare, _eye.UnprojectPosition(Offshore + Vector3.Right * 1.45f), "outside contact foam");
+        var probe = (Vector2I)_eye.UnprojectPosition(Offshore + new Vector3(1.05f, 0f, 0.35f)).Round();
+        float brighter = 0f, animated = 0f;
+        for (int y = probe.Y - 18; y <= probe.Y + 18; y++)
+        {
+            Color open = bare.GetPixel(probe.X, y), contact = rim.GetPixel(probe.X, y);
+            if (Difference(contact, dry.GetPixel(probe.X, y)) < 0.2f)
+                throw new InvalidOperationException("A gap opened in the water beside the launch plating.");
+            brighter = Mathf.Max(brighter, contact.G - open.G);
+            animated = Mathf.Max(animated, Difference(contact, moved.GetPixel(probe.X, y)));
+        }
+        if (brighter < 0.025f || animated < 0.01f)
+            throw new InvalidOperationException($"The launch contact foam is missing or static ({brighter:F3}, {animated:F3}).");
     }
 
     private void CheckSample(Image picture, Image expected, Image opposite, Vector3 local, string label)

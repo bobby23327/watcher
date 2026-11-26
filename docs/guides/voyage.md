@@ -24,7 +24,7 @@
 | --- | --- |
 | 海图范围、岛岸坐标和泊位 | [north_reach.tres](../../world/voyage/north_reach.tres)。同一坐标用于渲染、寻址、测深、碰撞和存档。海图 X 朝东，Z 朝南。 |
 | 岛体、岸线和信号站 | 近场地形与碰撞、设施、远景代理分开发布。使用 [Kittiwake 烘焙脚本](../../world/voyage/authoring/bake_kittiwake.mjs) 生成划分后的岛体网格。 |
-| 船体与驾驶 | [小艇场景](../../game/voyage/boat/survey_boat.tscn) 保存驾驶席、甲板、船梯和仪表安装位置。[BoatDrive](../../game/voyage/boat/BoatDrive.cs) 保存操船参数。 |
+| 船体与驾驶 | [小艇场景](../../game/voyage/boat/survey_boat.tscn) 保存驾驶席、甲板、船梯和仪表安装位置。[SurveyBoat](../../game/voyage/boat/SurveyBoat.cs) 将操船力与浮力交给 Jolt 刚体，[BoatDrive](../../game/voyage/boat/BoatDrive.cs) 保存操船参数。 |
 | 工作艇与两岸栈桥模型 | 在仓库根目录运行 `node world/harbour/model_source/bake_voyage.mjs` 重新烘焙。[船体线型](../../world/harbour/model_source/survey_launch.mjs)、[驾驶棚与舷外机](../../world/harbour/model_source/survey_wheelhouse.mjs)、[栈桥木作与系泊件](../../world/harbour/model_source/timber_landing.mjs) 可分别调整。木板顺纹、节疤和磨损由[栈桥木材质](../../world/voyage/island/jetty_timber.gdshader)控制。 |
 | 正式场景装配 | [VoyageRuntime](../../game/voyage/VoyageRuntime.cs) 管理小艇、玩家、场景原点和交互。`VoyageStreaming` 每帧最多推进一个分区装配阶段，后台最多两份读取。 |
 | 水面 | [Ocean.Voyage](../../world/weather/Ocean.Voyage.cs) 启用共享海面。主岛继续用完整海岸测绘和潮池求解；Kittiwake 使用局部测深、潮位与近岸泡沫。 |
@@ -33,7 +33,9 @@
 
 驾驶时平视船首，低头可见小型测向仪。指针以船首为零度，显示目标岛在左舷或右舷的方向。主岛出港时呼号为 `KITTIWAKE`，在对岸系缆后自动切到主岛 `WATCH`。按住 A/D 时，方向盘起转加速，接近满舵时放缓。手柄可控制中间舵角，反打时轮盘先减速，松开后平顺回中。入座后玩家挂在甲板的 `Seat` 节点下，镜头以座椅为基准随船移动，并保留部分横摇和纵倾。离座后恢复步行镜头。[驾驶位实机画面](../media/survey-launch-helm.webp)
 
-船壳、凹入的后甲板、舷沿和水线裁切共用模型截面。调整船形后运行同一烘焙命令，生成甲板碰撞和海面使用的剖面。船首、船侧和舷外机分别测深，船旁的游泳者可以沿外壳游到船尾梯。[碰撞烘焙](../../world/harbour/model_source/survey_collision.mjs) · [船壳水线](../tasks/launch-waterline.md)
+船壳和凹入的后甲板由贴合船形的凸多面体组成，共用一个 Jolt 刚体。烘焙从同一套船壳截面生成水线裁切数据和左右各四个浮力采样点。近处逐物理步查询各点浪高，按浸水量和垂向阻力计算浮力，合并为一次施力和一次施加力矩。远处船体每半秒更新一次共用海况，各物理步继续积分。系缆锁定水平平移和偏航，保留随浪升沉、横摇和纵倾。[碰撞烘焙](../../world/harbour/model_source/survey_collision.mjs) · [浮力](../../game/voyage/boat/BoatBuoyancy.cs)
+
+船首、船侧和舷外机分别测深，船旁的游泳者可以沿外壳游到船尾梯。渲染使用刚体的插值位姿计算水线，水面在船壳接触处保留少量重叠，并沿随浪移动的外缘生成断续泡沫。[船壳水线](../../world/weather/launch_waterline.gdshaderinc)
 
 ## 流送、缓存与原点迁移
 

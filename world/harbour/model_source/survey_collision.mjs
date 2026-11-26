@@ -63,6 +63,37 @@ function hullShapes(fore, aft) {
   return shapes;
 }
 
+function immersedSection(frame) {
+  const skin = section(frame, 1);
+  let area = 0;
+  for (let i = 1; i < skin.length; i++) {
+    const lower = skin[i-1], upper = skin[i];
+    if (lower[1] >= 0) return {beam:0, area};
+    const end = upper[1] > 0 ? blend(lower, upper, -lower[1]/(upper[1]-lower[1])) : upper;
+    area += (lower[0]+end[0])*(end[1]-lower[1])*.5;
+    if (upper[1] >= 0) return {beam:end[0], area};
+  }
+  throw new RangeError('The launch waterline must be below the gunwale.');
+}
+
+function floatProbes() {
+  const stripLimits = [0,4,6,8,11];
+  return stripLimits.slice(1).flatMap((last,i) => {
+    let area = 0, volume = 0, moment = 0, side = 0;
+    for (let j = stripLimits[i]+1; j <= last; j++) {
+      const fore = stations[j-1], aft = stations[j];
+      const center = blend(fore, aft, .5), section = immersedSection(center);
+      const length = aft[0]-fore[0];
+      area += section.beam*length;
+      volume += section.area*length;
+      moment += section.beam*length*center[0];
+      side += section.beam**2*length*.62;
+    }
+    if (area <= 0 || volume <= 0) throw new RangeError('Each flotation strip must meet the design waterline.');
+    return [-1,1].map(sign => [sign*side/area,-volume/area,moment/area,area]);
+  });
+}
+
 export function bakeLaunchCollision() {
   const {fore, aft} = sectionsAtBulkhead();
   const shapes = hullShapes(fore, aft);
@@ -71,7 +102,7 @@ export function bakeLaunchCollision() {
     ...aft.map(frame => drySection(frame,soleHeight))];
   const resources = Array.from(shapes, ([name,points]) =>
     `[sub_resource type="ConvexPolygonShape3D" id="${name}"]\npoints = PackedVector3Array(${coordinates(points)})`);
-  const node = `[node name="Deck" type="AnimatableBody3D"]\nmetadata/dry_sections = PackedVector3Array(${coordinates(drySections)})`;
+  const node = `[node name="LaunchHull" type="RigidBody3D"]\nmetadata/dry_sections = PackedVector3Array(${coordinates(drySections)})\nmetadata/float_probes = PackedVector4Array(${coordinates(floatProbes())})`;
   const children = Array.from(shapes.keys(), name =>
     `[node name="${name}" type="CollisionShape3D" parent="."]\nshape = SubResource("${name}")`);
   writeFileSync(hullOutput, ['[gd_scene format=3]', ...resources, node, ...children].join('\n\n')+'\n');

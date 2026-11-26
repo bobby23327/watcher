@@ -8,7 +8,7 @@ internal static class BoatDrive
     private const float ReverseAcceleration = 1.1f;
     private const float NeutralBraking = 0.85f;
     private const float CounterThrustBraking = 2.3f;
-    private const float SideGrip = 2.1f;
+    private const float SideGrip = 2.85f;
     private const float WindFactor = 0.024f;
     private const float MaximumDriftSpeed = 0.65f;
     private const float RudderDegreesPerSecond = 37f;

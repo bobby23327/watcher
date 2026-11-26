@@ -13,6 +13,9 @@ public partial class SurveyBoatTest : SceneTree
 
     private SurveyBoat _boat;
     private Vector2 _flow;
+    private Vector2 _surfaceSlope;
+    private float _surfaceLevel;
+    private int _waterSamples;
     private enum Seabed { OpenWater, Shore, IsolatedShoal }
     private Seabed _seabed;
 
@@ -24,7 +27,8 @@ public partial class SurveyBoatTest : SceneTree
         {
             _boat = GD.Load<PackedScene>(BoatScene).Instantiate<SurveyBoat>();
             Root.AddChild(_boat);
-            _boat.Configure(Sample);
+            _boat.Configure(Sample, Sounding, SurfaceHeight);
+            await VerifyFlotation();
             await VerifyHandling();
             await VerifyCollision();
             await VerifyHullShell();
@@ -34,7 +38,7 @@ public partial class SurveyBoatTest : SceneTree
             await VerifyDeck();
             _boat.QueueFree();
             await DrainAudio();
-            GD.Print("SurveyBoatTest passed: cruise, steering, reverse, collision, shoal, anchor, rebase, remote drift and deck.");
+            GD.Print("SurveyBoatTest passed: flotation, cruise, steering, reverse, collision, shoal, anchor, rebase, remote drift and deck.");
             Quit();
         }
         catch (Exception ex)
@@ -46,13 +50,38 @@ public partial class SurveyBoatTest : SceneTree
 
     private BoatWater Sample(Vector2 point)
     {
-        bool shallow = _seabed switch
+        _waterSamples++;
+        return new(SurfaceHeight(point), Sounding(point), _flow, Vector2.Zero);
+    }
+
+    private float SurfaceHeight(Vector2 point) => _surfaceLevel + _surfaceSlope.Dot(point);
+
+    private float Sounding(Vector2 point) =>
+        (_seabed switch
         {
             Seabed.Shore => point.Y < 10f,
             Seabed.IsolatedShoal => point.X is > 0.65f and < 1.10f && point.Y is > 9.5f and < 10f,
             _ => false,
-        };
-        return new(0f, shallow ? 0.15f : 6f, _flow, Vector2.Zero);
+        }) ? 0.15f : 6f;
+
+    private async Task VerifyFlotation()
+    {
+        Place(Vector3.Zero);
+        _surfaceLevel = 0.45f;
+        _surfaceSlope = new(0.18f, -0.09f);
+        for (int i = 0; i < 180; i++)
+        {
+            var previous = _boat.GlobalTransform;
+            await Drive(1, Vector2.Zero);
+            var current = _boat.GlobalTransform;
+            Require(Mathf.Abs(current.Origin.Y - previous.Origin.Y) < 0.04f, "heave integrates a step in wave height");
+            Require(current.Basis.Y.AngleTo(previous.Basis.Y) < 0.035f, "pitch and roll integrate a step in wave slope");
+        }
+        var up = _boat.GlobalBasis.Y;
+        Require(Near(_boat.GlobalPosition.Y, _surfaceLevel, 0.06f) && up.X < -0.10f && up.Z > 0.06f,
+            $"the launch follows the level, pitch and roll of the water (y={_boat.GlobalPosition.Y:F3}, up={up})");
+        _surfaceLevel = 0f;
+        _surfaceSlope = Vector2.Zero;
     }
 
     private async Task VerifyHandling()
@@ -64,7 +93,8 @@ public partial class SurveyBoatTest : SceneTree
         await Drive(10, Vector2.Zero);
         Require(_boat.VelocityXZ.Length() is > 5f && _boat.VelocityXZ.Length() < before, "neutral has inertia");
         await Drive(50, new Vector2(1f, 1f));
-        Require(_boat.GlobalRotation.Y < -0.30f && _boat.GlobalPosition.X > 0.55f, "starboard steering");
+        Require(_boat.GlobalRotation.Y < -0.30f && _boat.GlobalPosition.X > 0.55f,
+            $"starboard steering (yaw {_boat.GlobalRotation.Y:F3} rad, x {_boat.GlobalPosition.X:F3} m)");
         await Drive(330, Astern);
         Require(Near(_boat.VelocityXZ.Length(), BoatDrive.ReverseMetersPerSecond, 0.02f), "reverse speed");
     }
@@ -160,9 +190,9 @@ public partial class SurveyBoatTest : SceneTree
     {
         Place(new Vector3(0f, 0f, 24f));
         _flow = new Vector2(0.55f, 0f);
-        await Drive(25, Ahead, nearby: false);
-        Require(Mathf.IsZeroApprox(_boat.GlobalPosition.X), "detached boat skips full-rate simulation");
-        await Drive(70, Ahead, nearby: false);
+        int sampled = _waterSamples;
+        await Drive(95, Ahead, nearby: false);
+        Require(_waterSamples - sampled == 4, "detached boat samples water at half-second intervals");
         Require(_boat.GlobalPosition.X > 0.5f && Mathf.IsEqualApprox(_boat.GlobalPosition.Z, 24f),
             "detached boat drifts without accepting drive input");
         _flow = Vector2.Zero;

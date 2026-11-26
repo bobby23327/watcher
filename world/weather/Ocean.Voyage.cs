@@ -29,13 +29,13 @@ public partial class Ocean
     private ShaderMaterial[] _hullWaterLayers;
     private Projection _displayedHull;
 
-    internal void BindVoyageHull(Node3D deck)
+    internal void BindVoyageHull(Node3D hull)
     {
         RequireVoyage();
-        ArgumentNullException.ThrowIfNull(deck);
-        if (!deck.IsInsideTree() || _voyageHull != null)
-            throw new InvalidOperationException("A voyage sea binds one live deck.");
-        _voyageHull = deck;
+        ArgumentNullException.ThrowIfNull(hull);
+        if (!hull.IsInsideTree() || _voyageHull != null)
+            throw new InvalidOperationException("A voyage sea binds one live hull.");
+        _voyageHull = hull;
         _hullWaterLayers = [_water, (ShaderMaterial)_fronts.MaterialOverride,
             (ShaderMaterial)_fronts.GetNode<MultiMeshInstance3D>("BeachRollers").MaterialOverride];
         _voyageHull.TreeExiting += UnbindVoyageHull;
@@ -46,7 +46,7 @@ public partial class Ocean
 
     private void PresentVoyageHull()
     {
-        // Rendering interpolates the tilting deck independently of the level navigation body.
+        // Match the hull mesh's render pose between rigid-body steps.
         var pose = _voyageHull.IsVisibleInTree() ? new Projection(_voyageHull.GetGlobalTransformInterpolated().AffineInverse()) : default;
         if (pose == _displayedHull) return;
         SetVisibleHull(pose);

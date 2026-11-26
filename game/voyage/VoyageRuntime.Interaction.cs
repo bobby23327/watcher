@@ -53,7 +53,7 @@ internal sealed partial class VoyageRuntime
         // Boarding places the feet just above the sole before the next floor contact is recorded.
         return _player.CurrentMedium == SurveyWalker.Medium.Land
             && (Near(_boat.DeckExit.GlobalPosition, DeckArrivalTolerance)
-                || FootContacts.TryFloor(_player, out var contact) && _boat.IsAncestorOf(contact.Collider));
+                || FootContacts.TryFloor(_player, out var contact) && contact.Collider == _boat);
     }
 
     private bool Near(Vector3 interaction, float reach) =>

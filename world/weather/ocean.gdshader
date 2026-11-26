@@ -694,6 +694,34 @@ SeaShoreFace sample_shore_face(vec2 uv, vec3 view_position, vec3 sightline, vec3
 	return face;
 }
 
+void add_launch_contact(inout SeaShoreFace face, LaunchWaterline launch, float column_m, float view_range) {
+	if (launch.edge_m >= LAUNCH_CONTACT_REACH_M) return;
+	// A close hit on the vertical plating is not an exposed sandbank. Keep the water joined to the hull.
+	float alongside = 1.0 - smoothstep(0.12, LAUNCH_CONTACT_REACH_M, launch.edge_m);
+	float open_column = smoothstep(WATER_EDGE_DEPTH_M, 0.32, column_m);
+	face.edge.opacity = mix(face.edge.opacity, 1.0, alongside * open_column);
+	face.edge.contact_shadow *= 1.0 - alongside * open_column;
+	float activity = launch.wet_side * open_column * (1.0 - anomaly) * (1.0 - smoothstep(22.0, 42.0, view_range));
+	if (activity <= 0.0) return;
+	const float LAUNCH_FOAM_WIDTH_SCALE = 0.54;
+	vec3 coast_orbit = vec3(orbital_sweep.x, 0.0, orbital_sweep.y);
+	vec2 orbit = (mat3(launch_hull_from_world) * transpose(mat3(coast_from_world)) * coast_orbit).xz;
+	float footprint = clamp(length(fwidth(water_position.xz)), CONTACT_PIXEL_FILTER_M.x, CONTACT_PIXEL_FILTER_M.y);
+	WaterContact contact;
+	contact.edge_m = max(0.0, launch.edge_m) / LAUNCH_FOAM_WIDTH_SCALE;
+	contact.filter_m = footprint / LAUNCH_FOAM_WIDTH_SCALE;
+	contact.outward_xz = launch.outward;
+	contact.visibility = activity;
+	vec2 parcel = launch.local_xz - 0.55 * orbit;
+	float eddy = swash_noise(parcel, wave_clock, footprint) + 0.5;
+	vec2 grain_uv = parcel * vec2(1.32, 0.78) + vec2(0.028, -0.092) * wave_clock;
+	float lod = log2(max(1.0, footprint * 1.32 * float(textureSize(wind_sea_detail, 0).x)));
+	vec2 grains = textureLod(wind_sea_detail, grain_uv, lod).rb;
+	vec2 wash = contact_foam_weights(contact, launch.local_xz, orbit, wave_clock, squall, eddy, grains.x, grains.y);
+	add_breaker_core(face.whitewater, wash.x);
+	face.whitewater.entrained_air = max(face.whitewater.entrained_air, wash.y);
+}
+
 vec3 sea_normal_with_shore_ripples(float foam, float reflection_cover, vec2 lap_slope, bool front,
 		mat3 model, out float roughness) {
 	vec3 ripple_normal = sea_face_normal(foam, reflection_cover, roughness);
@@ -773,7 +801,8 @@ void blend_voyage_distance_lod(vec3 ray, vec3 geometric_normal, float view_range
 }
 
 void fragment() {
-	if (inside_launch(world_surface)) discard;
+	LaunchWaterline launch = sample_launch_waterline(world_surface, LAUNCH_CONTACT_REACH_M);
+	if (launch.clipped) discard;
 	if (hidden_at_waterline(CAMERA_POSITION_WORLD, SCREEN_UV, FRONT_FACING)) discard;
 	float connected = tide_pool_ocean_alpha(water_position.xz, water_position.y);
 	if (hidden_by_tide_pool(connected)) discard;
@@ -793,6 +822,7 @@ void fragment() {
 	} else {
 		SeaShoreFace shore = sample_shore_face(SCREEN_UV, VERTEX, sightline, geometric_normal, sounding,
 				view_range, INV_PROJECTION_MATRIX, VIEW_MATRIX, FRONT_FACING);
+		if (FRONT_FACING) add_launch_contact(shore, launch, water_position.y - sounding.z, view_range);
 		if (shore.edge.opacity <= 0.0) discard;
 		Whitewater whitewater = shore.whitewater;
 		if (FRONT_FACING) add_breaker_core(whitewater, voyage_shelf_foam(shelf_coverage, sounding.z, view_range));

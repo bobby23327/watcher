@@ -18,6 +18,7 @@
 | 波面细节及散射 | 海面材质合成宏观坡度、局地风纹与毛细波。正面用真实光源、Fresnel、天空反光和海水色层，背光薄浪峰有方向性次表面散射近似；水色随水深、沙床颜色、悬浮气泡和静海权重变化，远距逐步并入地平线色和空气透视。[主海面着色器](../../world/weather/ocean.gdshader) · [风纹法线](../../world/weather/wind_sea_face.gdshaderinc) · [浪峰透光](../../world/weather/sea_scattering.gdshaderinc) |
 | 白沫与泡沫保存 | 新生破浪白核、溶入水体的气泡、表面薄膜、轨迹残泡、风列白沫和回流细丝各有贡献。`FoamTransport` 的历史场使白沫随水漂移和衰减，局部岸浪追加源项。近处保留泡核遮阳、溶解泡视差和细丝，远处用像素覆盖近似抑制闪烁；异常静海压低破浪、风纹和泡沫。[海面光学](../../world/weather/ocean.gdshader) · [泡沫历史](../../world/weather/FoamTransport.cs) · [风浪白沫细节](../tasks/storm-foam-optics.md) |
 | 实际水线与岸面 | 利用屏幕深度及烘焙测深共同识别沙床和前后遮挡。极薄水边有羽化和窄接触影，退水后沙床保留湿带及短时断丝。岩石用不同水位的断面场确定贴岩泡沫和近岸回冲；拍岸、浸水、排干与降雨共同改动岸面色泽、粗糙度和反射。[沙面材质](../../world/island/littoral/sediment.gdshader) · [岸涌着色](../../world/weather/shore_impact/coastal_swash.gdshaderinc) · [岩壁水线](../../world/weather/shore_impact/rock_waterline.gdshaderinc) · [岸线像素回放](../tasks/storm-sea-rendering.md) |
+| 工作艇水线 | 主海面、外海卷浪和沙滩破浪按刚体插值位姿与船壳剖面裁切，在舷侧保留少量水面搭接。主海面以真实浪面距船壳的距离生成贴船泡沫和卷入空气，宽度随海况改变，纹理随波钟和水体轨道位移变化。在有足够水深的船边抑制沙滩羽化，避免贴船水面出现透明缝。[船壳剖面采样](../../world/weather/launch_waterline.gdshaderinc) · [水线回归](../../tests/VoyageHullWaterlineTest.cs) |
 | 浅水焦散与潮池 | 沙床接收器从实际波面坡度近似折射聚光，按日照透射、水深和像素尺寸渐退。潮池以 0.25 m 网格烘焙海床和外海连通门槛，运行时更新积水高度与湿度。涌浪越过门槛时重新接入外海浪形与泡沫；退潮后独立池面保留折射、吸收、波纹和湿边。默认宏潮振幅 0.9 m，周期为岛时 12 小时。[浅水焦散](../../world/weather/shallow_caustics.gdshaderinc) · [潮池着色](../../world/island/littoral/tide_pool_surface.gdshader) · [潮池与外海交接](../tasks/tide-pools.md) |
 
 ## 光源与环境如何进入反射

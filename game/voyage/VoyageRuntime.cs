@@ -32,6 +32,7 @@ internal sealed partial class VoyageRuntime : Node3D
     private string _notice = "";
     private float _noticeTime;
     private Vector2 _boatWind;
+    private Vector2 _lastBoatVelocity;
     private bool _sampledBoatWind;
     private Ocean Sea => _station.Ocean.Sea;
 
@@ -78,9 +79,9 @@ internal sealed partial class VoyageRuntime : Node3D
         var scene = GD.Load<PackedScene>(BoatScene) ?? throw new InvalidOperationException($"Cannot load {BoatScene}.");
         _boat = scene.Instantiate<SurveyBoat>();
         AddChild(_boat);
-        _boat.Configure(SampleBoatWater, SoundBoatDepth);
+        _boat.Configure(SampleBoatWater, SoundBoatDepth, Sea.SampleVoyageHeight);
         _boat.Tie(_chart.HomeBerth.Boat, _chart.HomeBerth.Yaw);
-        Sea.BindVoyageHull(_boat.GetNode<Node3D>("Deck"));
+        Sea.BindVoyageHull(_boat);
     }
 
     private void PrepareInterface()
@@ -130,8 +131,13 @@ internal sealed partial class VoyageRuntime : Node3D
     {
         if (!IsInstanceValid(_player)) return;
         float delta = (float)seconds;
-        if (AdvancePlacement(delta)) return;
         _sampledBoatWind = false;
+        if (AdvancePlacement(delta))
+        {
+            _boat.Step(delta, Vector2.Zero, nearby: false, holdPosition: _pending != null);
+            _lastBoatVelocity = _boat.VelocityXZ;
+            return;
+        }
         RebaseNear(_player.GlobalPosition);
         EnforcePlayerBounds();
         var playerGlobal = _frame.ChartPoint(Xz(_player.GlobalPosition));
@@ -142,7 +148,7 @@ internal sealed partial class VoyageRuntime : Node3D
         bool blocked = IsApproachingUnloadedShore(playerGlobal, velocity, delta);
         SetWaitingForShore(blocked);
         ResolveInteraction();
-        if (!blocked || !_player.Piloting) AdvanceBoat(delta);
+        AdvanceBoat(delta, blocked && _player.Piloting);
         PresentVoyage(playerGlobal, delta);
     }
 
@@ -177,21 +183,21 @@ internal sealed partial class VoyageRuntime : Node3D
     {
         if (_waitingForShore == waiting) return;
         _waitingForShore = waiting;
-        if (waiting && _player.Piloting) _boat.Halt();
         ApplyPlayerControl();
     }
 
-    private void AdvanceBoat(float delta)
+    private void AdvanceBoat(float delta, bool holdPosition)
     {
+        EnforceBoatBounds();
         var position = _boat.GlobalPosition;
         var axes = _player.Piloting && _playerActive ? PatrolControls.ReadAxes() : Vector2.Zero;
         bool nearby = position.DistanceSquaredTo(_player.GlobalPosition) <= NearBoatMeters * NearBoatMeters;
-        Vector2 before = _boat.VelocityXZ;
-        _boat.Step(delta, new(axes.X, -axes.Y), nearby);
-        Vector2 loss = before - _boat.VelocityXZ;
+        var velocity = _boat.VelocityXZ;
+        Vector2 loss = _lastBoatVelocity - velocity;
         if (loss.LengthSquared() >= HullHitSpeedLoss * HullHitSpeedLoss)
-            _boundary.RecordContact(_frame.ChartPoint(Xz(_boat.GlobalPosition)), _boat.GlobalPosition.Y, BoundaryHullContact, loss);
-        EnforceBoatBounds();
+            _boundary.RecordContact(_frame.ChartPoint(Xz(position)), position.Y, BoundaryHullContact, loss);
+        _lastBoatVelocity = velocity;
+        _boat.Step(delta, new(axes.X, -axes.Y), nearby, holdPosition);
     }
 
     private void EnforceBoatBounds()

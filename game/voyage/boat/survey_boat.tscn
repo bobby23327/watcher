@@ -49,47 +49,53 @@ roughness = 0.12
 material = SubResource("SafetyGlass")
 size = Vector2(1.60, 0.765)
 
-[node name="SurveyBoat" type="Node3D"]
-physics_interpolation_mode = 1
-script = ExtResource("boat")
+[sub_resource type="PhysicsMaterial" id="HullContact"]
+friction = 0.23
 
-[node name="Deck" parent="." instance=ExtResource("hull")]
-top_level = true
+[node name="SurveyBoat" instance=ExtResource("hull")]
 physics_interpolation_mode = 1
-sync_to_physics = false
+physics_material_override = SubResource("HullContact")
+continuous_cd = true
+can_sleep = false
+linear_damp_mode = 1
+angular_damp_mode = 1
+angular_damp = 0.8
+script = ExtResource("boat")
 metadata/ground_surface = ExtResource("wood_footfalls")
 
-[node name="ScreenGlass" type="CollisionShape3D" parent="Deck"]
+[node name="ScreenGlass" type="CollisionShape3D" parent="."]
 position = Vector3(-0.025, 1.545, -0.819)
 rotation = Vector3(0.2254, 0, 0)
 shape = SubResource("GlassCollision")
 
-[node name="Canopy" type="CollisionShape3D" parent="Deck"]
+[node name="Canopy" type="CollisionShape3D" parent="."]
 shape = SubResource("CanopyCollision")
 
-[node name="HelmChair" type="CollisionShape3D" parent="Deck"]
+[node name="HelmChair" type="CollisionShape3D" parent="."]
 position = Vector3(-0.25, 0.705, 0.65)
 shape = SubResource("SeatCushion")
 
-[node name="HelmBack" type="CollisionShape3D" parent="Deck"]
+[node name="HelmBack" type="CollisionShape3D" parent="."]
 position = Vector3(-0.25, 0.936, 0.94)
 rotation = Vector3(0.14, 0, 0)
 shape = SubResource("SeatBack")
 
-[node name="OutboardCover" type="CollisionShape3D" parent="Deck"]
+[node name="OutboardCover" type="CollisionShape3D" parent="."]
 position = Vector3(0, 0.61, 3.35)
 shape = SubResource("MotorCover")
 
-[node name="OutboardLeg" type="CollisionShape3D" parent="Deck"]
+[node name="OutboardLeg" type="CollisionShape3D" parent="."]
 shape = SubResource("Gearcase")
 
-[node name="ForedeckStep" type="CollisionShape3D" parent="Deck"]
+[node name="ForedeckStep" type="CollisionShape3D" parent="."]
 position = Vector3(0, 0.477, -1.695)
 shape = SubResource("StepFooting")
 
-[node name="Pedestal" type="CollisionShape3D" parent="Deck"]
+[node name="Pedestal" type="CollisionShape3D" parent="."]
 position = Vector3(-0.25, 0.845, -0.47)
 shape = SubResource("ConsoleFooting")
+
+[node name="Deck" type="Node3D" parent="."]
 
 [node name="Launch" parent="Deck" instance=ExtResource("launch")]
 
