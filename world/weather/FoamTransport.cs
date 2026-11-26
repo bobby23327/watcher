@@ -11,8 +11,8 @@ public partial class FoamTransport : Node
     public const float StepSeconds = 1.0f / 24.0f;
     public const float MaxStepSeconds = 0.25f;
     public const int TargetCount = 2;
-    public static readonly Godot.Collections.Array<StringName> SurfaceControls = new()
-    {
+    public static readonly Godot.Collections.Array<StringName> SurfaceControls =
+    [
         "shoal_radii_m", "eddy_center_m", "current_speeds", "eddy_motion",
         "coastal_grid", "wave_scale", "u_CoastBounds", "u_TideLevel", "u_WaveEnvelope",
         "orbital_steepness",
@@ -22,13 +22,14 @@ public partial class FoamTransport : Node
         "offshore_rise_m",
         "particle_wave_times",
         "particle_wave_gain",
+        ..CrossSea.ShaderInputs, ..SpecialSea.ShaderInputs,
         "fft_sea_times",
         "fft_swell_peak_m",
         "swell_shelter_domain",
         "swell_shelter_blend",
         "crest_front_domain",
         "fft_sea_gains"
-    };
+    ];
     public static readonly Godot.Collections.Array<StringName> SurfaceFields = new()
     {
         "particle_wave_field", "fft_sea_field", "coastal_bed", "shore_distance", "rock_waterlines", "crest_front_field", "swell_shelter_field", "u_BarrierMap", "u_PitWaveSupport"

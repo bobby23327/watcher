@@ -1,6 +1,7 @@
 shader_type spatial;
 render_mode depth_draw_always, cull_back, specular_schlick_ggx;
 #include "res://world/weather/tide_pools.gdshaderinc"
+#include "res://world/weather/wading/ripple_normal.gdshaderinc"
 
 uniform sampler2D pool_scene : hint_screen_texture, repeat_disable, filter_linear;
 uniform sampler2D pool_scene_depth : hint_depth_texture, repeat_disable, filter_nearest;
@@ -15,6 +16,9 @@ varying vec3 coast_surface;
 varying float depth_over_bed;
 varying flat float retained_cover;
 varying flat vec2 owning_cell;
+
+#include "res://world/weather/rain_surfaces/capillary_rain.gdshaderinc"
+#include "res://world/weather/precipitation_cover.gdshaderinc"
 
 void vertex() {
 	vec2 barrier = tide_pool_barrier(UV);
@@ -109,7 +113,13 @@ void fragment() {
 			any(lessThan(corner, vec2(-0.5))) || any(greaterThanEqual(corner, vec2(0.5)))) discard;
 	float cover = bank_edge(corner, cell_m) * smoothstep(0.0, BANK_FEATHER_M, depth_over_bed) * retained_cover;
 	if (cover < MIN_OCEAN_COVER) discard;
-	vec3 coast_normal = pool_normal(coast_surface.xz);
+	vec3 rain_hit = vec3(0.0);
+    if (rain_mm_h > 30.0) {
+        vec3 world = (MODEL_MATRIX * vec4(coast_surface, 1.0)).xyz;
+        rain_hit = capillary_rain(coast_surface.xz, u_PoolSeconds, precipitation_exposure(world + vec3(0.0, 0.04, 0.0)));
+    }
+    vec3 coast_normal = normalize(pool_normal(coast_surface.xz) + vec3(rain_hit.x, 0.0, rain_hit.y));
+	coast_normal = wading_face(coast_normal, coast_surface.xz, FRONT_FACING);
 	mat4 coast_view = VIEW_MATRIX * MODEL_MATRIX;
 	NORMAL = normalize(mat3(coast_view) * coast_normal);
 	float cosine = clamp(dot(VIEW, NORMAL), 0.0, 1.0);
@@ -120,7 +130,7 @@ void fragment() {
 	ALBEDO = SILT_SCATTER * (1.0 - transmission);
 	EMISSION = bed * transmission * (1.0 - fresnel);
 	ROUGHNESS = mix(0.02, 0.04, smoothstep(0.0, 16.0, length(u_PoolWind)));
-	SPECULAR = sqrt(WATER_F0 / 0.16);
+	SPECULAR = mix(sqrt(WATER_F0 / 0.16), 1.0, clamp(rain_hit.z, 0.0, 1.0));
 	vec3 mirror = reflect(-VIEW, NORMAL);
 	RADIANCE = reflected_bank(transpose(mat3(coast_view)) * mirror, coast_view, PROJECTION_MATRIX, INV_PROJECTION_MATRIX);
 	ALPHA = cover;

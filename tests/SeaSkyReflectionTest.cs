@@ -25,7 +25,7 @@ public partial class SeaSkyReflectionTest : AsyncSceneTest
         if (RenderingServer.GetRenderingDevice() == null) throw new NotSupportedException("The sky comparison requires Forward+.");
         var air = GD.Load<PackedScene>("res://world/weather/sky.tscn").Instantiate<MaritimeLight>();
         Root.AddChild(air);
-        SetUpViews(air.Environment.Sky);
+        SetUpViews(air);
         Root.AddChild(_cache);
         _cache.Bind(air.Clouds, _probe);
         var vapor = air.Clouds.GetShaderParameter("vapor").As<Texture2D>();
@@ -36,11 +36,13 @@ public partial class SeaSkyReflectionTest : AsyncSceneTest
         Quit();
     }
 
-    private void SetUpViews(Sky sky)
+    private void SetUpViews(MaritimeLight air)
     {
         _skyView = new SubViewport { Size = new Vector2I(33, 33), UseHdr2D = true, World3D = new World3D(),
             DebugDraw = Viewport.DebugDrawEnum.InternalBuffer, RenderTargetUpdateMode = SubViewport.UpdateMode.Always };
-        _eye.Environment = new Godot.Environment { BackgroundMode = Godot.Environment.BGMode.Sky, Sky = sky };
+        _eye.Environment = new Godot.Environment { BackgroundMode = Godot.Environment.BGMode.Sky, Sky = air.Environment.Sky };
+        _eye.Compositor = air.Compositor;
+        MaritimeLight.RendererFor(air.Environment).SetReflection(default, _eye.Environment.GetRid());
         _eye.Position = new Vector3(-10, 3, 32);
         _skyView.AddChild(_eye);
         Root.AddChild(_skyView);

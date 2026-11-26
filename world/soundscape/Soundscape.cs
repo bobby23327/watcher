@@ -82,7 +82,7 @@ public partial class Soundscape : Node3D, IEnvironmentPlayback
     public void SetSheltered(bool inside)
     {
         _wallLoss = inside ? MuffledLevel : 0.0f;
-        _thunder.Sheltered = inside;
+        _thunder.Sheltered = _immersion.Sheltered = inside;
     }
 
     public override void _Process(double deltaSeconds)

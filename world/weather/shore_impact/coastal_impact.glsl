@@ -1,5 +1,12 @@
 #[compute]
 #version 450
+// RDShaderFile imports expand direct includes. Keep the shared wave definitions at this level.
+#include "res://world/weather/special/sea_wave_shape.gdshaderinc"
+#include "res://world/weather/special/cleanup_set.gdshaderinc"
+#include "res://world/weather/special/rogue_wave.gdshaderinc"
+#include "res://world/weather/special/rogue_barrier.gdshaderinc"
+#include "res://world/weather/special/clapotis.gdshaderinc"
+#include "res://world/weather/special/combined_wave_shape.gdshaderinc"
 
 layout(local_size_x = 64) in;
 
@@ -16,6 +23,8 @@ layout(set = 1, binding = 0) uniform sampler2D fft_atlas;
 layout(set = 1, binding = 1) uniform sampler2D shelter;
 layout(set = 1, binding = 2) uniform sampler2D bed;
 layout(set = 1, binding = 3) uniform sampler2D packets;
+layout(set = 1, binding = 4) uniform sampler2D crossing_shelter;
+layout(set = 1, binding = 5) uniform sampler2D wave_events;
 
 layout(push_constant, std430) uniform Forcing {
     vec4 coastal_grid;
@@ -30,8 +39,10 @@ layout(push_constant, std430) uniform Forcing {
     float sea_rise;
     float choppiness;
     float packet_gain;
-    int count;
-    int resurvey;
+    int signed_count;
+    float crossing_blend;
+    vec4 primary;
+    vec4 crossing;
 } sea;
 
 const int RETIRED = -1, ROCK = 1, PILE = 2, ISOLATED_ROCK = 3;
@@ -55,16 +66,36 @@ vec3 fft_snapshot(vec2 p, float domain, int cascade, int frame) {
     return textureLod(fft_atlas, uv, 0.0).xyz;
 }
 
-float transmission(vec2 position) {
+float directional_transmission(vec2 position, sampler2D field, float blend) {
     vec2 uv = (position - sea.shelter_domain.xy) * sea.shelter_domain.zw;
     if (any(lessThan(uv, vec2(0))) || any(greaterThan(uv, vec2(1)))) return 1.0;
-    vec2 pair = textureLod(shelter, uv, 0.0).rg;
-    return mix(pair.x, pair.y, sea.shelter_blend);
+    vec2 pair = textureLod(field, uv, 0.0).rg;
+    return mix(pair.x, pair.y, blend);
+}
+
+float transmission(vec2 position) {
+    return directional_transmission(position, shelter, sea.shelter_blend);
+}
+
+vec3 peak_orbit(vec4 mode, vec2 source, float offset_seconds) {
+    float phase = dot(mode.xy, source) + mode.z - sqrt(9.81 * length(mode.xy)) * offset_seconds;
+    vec2 orbit = -normalize(mode.xy) * sin(phase);
+    return vec3(orbit.x, cos(phase), orbit.y) * mode.w;
 }
 
 vec3 orbit(vec2 source, int frame) {
     vec3 swell = fft_snapshot(source, SWELL_DOMAIN_M, 0, frame) * sea.fft_gains.x;
-    return swell * transmission(source) + fft_snapshot(source, CHOP_DOMAIN_M, 1, frame) * sea.fft_gains.y;
+    vec3 chop = fft_snapshot(source, CHOP_DOMAIN_M, 1, frame) * sea.fft_gains.y;
+    if (sea.primary.w > 0.0) {
+        float dt = sea.fft_times[frame] - sea.clock;
+        swell += peak_orbit(sea.primary, source, dt);
+        chop += peak_orbit(sea.crossing, source, dt) * directional_transmission(source, crossing_shelter, sea.crossing_blend);
+    }
+    vec3 background = swell * transmission(source) + chop;
+    int mask = abs(sea.signed_count) & 7;
+    if (mask == 0) return background;
+    SeaWaveShape wave = special_sea_shape(wave_events, mask, sea.activity, source, sea.fft_times[frame]);
+    return background * wave.gain + wave.displacement;
 }
 
 vec2 height_and_rate(vec2 pair, vec2 times) {
@@ -95,12 +126,30 @@ float impulse(Cell cell, vec2 surface) {
     float incidence = wrapped ? 1.0 : max(0.0, -dot(cell.outward, sea.heading));
     vec2 upstream = cell.position - UPSTREAM_PROBE_M * sea.heading;
     float exposure = transmission(upstream);
+    if (sea.primary.w > 0.0) {
+        vec2 across = normalize(sea.crossing.xy);
+        float cross_exposure = directional_transmission(cell.position - UPSTREAM_PROBE_M * across, crossing_shelter, sea.crossing_blend);
+        incidence = max(incidence * exposure, cross_exposure * (wrapped ? 1.0 : max(0.0, -dot(cell.outward, across))));
+        exposure = max(exposure, cross_exposure);
+        incidence /= max(exposure, 0.0001);
+    }
+    int mask = abs(sea.signed_count) & 7;
+    if (mask != 0) {
+        SeaWaveShape local = special_sea_shape(wave_events, mask, sea.activity, cell.position, sea.clock);
+        // The emitted wave has already crossed its local barrier. A strong rising crest can strike from the reflected side.
+        float local_crest = smoothstep(0.10, 0.80, local.displacement.y);
+        exposure = max(exposure, local_crest);
+        incidence = max(incidence, local_crest);
+    }
     float crest_gate = mix(CREST_GATE_M.x, CREST_GATE_M.y, clamp(sea.fft_gains.x / INCIDENT_AMPLITUDE_M.y, 0.0, 1.0));
     if (surface.x < crest_gate || surface.y <= RISE_BAND_MPS.x || exposure <= SHELTER_CUTOFF.x) return 0.0;
     vec2 snapshots = vec2(fft_snapshot(upstream, SWELL_DOMAIN_M, 0, 0).y, fft_snapshot(upstream, SWELL_DOMAIN_M, 0, 1).y);
     vec2 wave = height_and_rate(snapshots, sea.fft_times) * sea.fft_gains.x;
     // Height and vertical velocity are in quadrature, so large incoming waves already carry strong energy on the rising face.
     float amplitude = length(wave * vec2(1.0, SWELL_RATE_TO_HEIGHT_S));
+    if (sea.primary.w > 0.0) amplitude = length(vec3(amplitude, sea.primary.w, sea.crossing.w));
+    if ((abs(sea.signed_count) & 7) != 0)
+        amplitude = max(amplitude, length(surface * vec2(1.0, SWELL_RATE_TO_HEIGHT_S)));
     float swell = smoothstep(INCIDENT_AMPLITUDE_M.x, INCIDENT_AMPLITUDE_M.y, amplitude);
     float rise = smoothstep(RISE_BAND_MPS.x, RISE_BAND_MPS.y, surface.y);
     return sea.activity * incidence * exposure * smoothstep(SHELTER_CUTOFF.x, SHELTER_CUTOFF.y, exposure) * swell * sqrt(rise);
@@ -131,10 +180,10 @@ void strike(Cell cell, ivec2 pixel) {
 
 void main() {
     int index = int(gl_GlobalInvocationID.x);
-    if (index >= sea.count) return;
+    if (index >= (abs(sea.signed_count) >> 3)) return;
     Cell cell = cells[index];
     ivec2 pixel = ivec2(floor(cell.position + vec2(imageSize(impacts)) * 0.5));
-    if (sea.resurvey != 0 && cell.changed != 0) {
+    if (sea.signed_count < 0 && cell.changed != 0) {
         imageStore(impacts, pixel, vec4(0));
         imageStore(spent, pixel, uvec4(0));
     }

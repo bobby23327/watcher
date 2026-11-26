@@ -30,6 +30,8 @@ public partial class LayeredRainTest : AsyncSceneTest
         int midShift = await MeasureShift(Layer.Middle);
         Require(nearShift >= midShift + 3, $"Insufficient rain parallax: {nearShift} vs {midShift} pixels.");
         await VerifyCurtain();
+        await VerifyWindwardCover();
+        await VerifySquallAdvection();
         await VerifyShelter();
         VerifyShowerEdge();
         _rain.SetRainRate(0);
@@ -160,6 +162,72 @@ public partial class LayeredRainTest : AsyncSceneTest
         GD.Print($"Curtain contrast behind open air {openAir:F4}, across near wall {nearWall:F4}.");
         Require(openAir > 0.008f && nearWall < openAir * 0.12f, "Distant rain must extinguish the background behind the wall.");
         wall.QueueFree();
+        await Frames(2);
+    }
+
+    private async Task VerifyWindwardCover()
+    {
+        var awning = new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(3.2f, 0.3f, 3.2f) },
+            Position = _eye.Position + new Vector3(6, 3, -8) };
+        _stage.AddChild(awning);
+        _rain.BindMovingRoofs([awning]);
+        var velocity = new Vector2(21, 4);
+        _rain.SetWind(velocity);
+        _rain.Follow(_eye.GlobalPosition, 0);
+        await Frames(5);
+        var travel = new Vector3(velocity.X, -Weather.RainFallSpeed, velocity.Y).Normalized();
+        var behind = awning.Position + travel * 4;
+        Require(IsCovered(behind), "The windward roof did not shield a downwind point.");
+        Require(!IsCovered(behind + Vector3.Back * 6), "Rain outside the roof footprint was removed.");
+        awning.Position += Vector3.Back * 7;
+        _rain.Follow(_eye.GlobalPosition, 0);
+        await Frames(5);
+        Require(!IsCovered(behind), "Moving the roof left its old rain shadow at a stationary observer.");
+        awning.QueueFree();
+        _rain.BindMovingRoofs([]);
+        _rain.SetWind(new Vector2(13, 0));
+        _rain.Follow(_eye.GlobalPosition, 0);
+        await Frames(3);
+    }
+
+    private bool IsCovered(Vector3 world)
+    {
+        var material = ((PrimitiveMesh)_rain.DrawPass1).Material as ShaderMaterial;
+        var capture = material.GetShaderParameter("rain_capture").AsVector3();
+        var local = material.GetShaderParameter("rain_view").AsTransform3D() * world;
+        var uv = Vector2.One * 0.5f + new Vector2(local.X, -local.Y) * capture.X;
+        var tex = material.GetShaderParameter("precipitation_depth").As<Texture2Drd>();
+        using var map = tex.GetImage();
+        Require(map.GetSize() == Vector2I.One * 256, "Rain cover must capture at 256 square.");
+        var sample = map.GetPixelv((Vector2I)(uv * map.GetSize())).R;
+        return sample > (capture.Y + local.Z + 0.2f) * capture.Z;
+    }
+
+    private async Task VerifySquallAdvection()
+    {
+        var screen = new MeshInstance3D { Mesh = new QuadMesh { Size = Vector2.One * 12 },
+            MaterialOverride = new StandardMaterial3D { ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded, AlbedoColor = Colors.Black },
+            Position = _eye.Position + Vector3.Forward * 10 };
+        _stage.AddChild(screen);
+        _rain.SetRainRate(100);
+        _rain.SetWind(Vector2.Right * 24);
+        float dark = 1, bright = 0;
+        for (int i = 0; i < 24; i++)
+        {
+            _rain.Follow(_eye.GlobalPosition, 0.45f);
+            using var view = await ReadLayer(Layer.Far);
+            float sum = 0;
+            for (int x = -12; x <= 12; x += 4)
+            for (int y = -12; y <= 12; y += 4)
+                sum += view.GetPixelv(view.GetSize() / 2 + new Vector2I(x, y)).G;
+            dark = Mathf.Min(dark, sum / 49);
+            bright = Mathf.Max(bright, sum / 49);
+        }
+        GD.Print($"Squall on a fixed 10 m target: {dark:F3} to {bright:F3}.");
+        Require(bright - dark > 0.05f, "Sweeping sheets failed to obscure and reveal the same close target.");
+        screen.QueueFree();
+        _rain.SetWind(Vector2.Right * 13);
+        _rain.SetRainRate(40);
         await Frames(2);
     }
 

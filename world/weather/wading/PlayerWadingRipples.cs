@@ -12,8 +12,7 @@ internal sealed class PlayerWadingRipples : IDisposable
     private readonly Ocean _sea;
     private readonly ShaderMaterial _water;
     private readonly WadingRippleGpu _gpu;
-    private Vector2I _lastOrigin, _olderOrigin;
-    private int _historySteps;
+    private bool _active;
     private double _remainder, _sinceMotion = SleepSeconds;
     internal int StepsPublished { get; private set; }
     internal bool MeasureDispatch { set => _gpu.MeasureDispatch = value; }
@@ -61,26 +60,18 @@ internal sealed class PlayerWadingRipples : IDisposable
     private void Publish(Vector2 focus, Vector2 drive, int count)
     {
         var origin = (Vector2I)(focus / CellMeters).Floor() - Vector2I.One * (WadingRippleGpu.Resolution / 2);
-        var first = NextStep(origin, focus, drive);
-        var second = count == MaxSteps ? NextStep(origin, focus, drive) : default;
-        _water.SetShaderParameter(HeightParameter, _gpu.Advance(first, second, count));
+        var background = new WadingBackground(origin, _sea.SampleWadingColumn);
+        _water.SetShaderParameter(HeightParameter, _gpu.Advance(background, focus, drive, count));
         _water.SetShaderParameter(WindowParameter, new Vector4(origin.X * CellMeters, origin.Y * CellMeters, WidthMeters, CellMeters));
+        _active = true;
         StepsPublished += count;
-    }
-
-    private WadingRippleGpu.Step NextStep(Vector2I origin, Vector2 focus, Vector2 drive)
-    {
-        var step = new WadingRippleGpu.Step(origin, _lastOrigin, _olderOrigin, _historySteps, CellMeters, focus, drive);
-        _olderOrigin = _lastOrigin;
-        _lastOrigin = origin;
-        _historySteps = Math.Min(_historySteps + 1, 2);
-        return step;
     }
 
     private void Sleep()
     {
-        if (_historySteps > 0) _water.SetShaderParameter(WindowParameter, Vector4.Zero);
-        _historySteps = 0;
+        if (_active) _water.SetShaderParameter(WindowParameter, Vector4.Zero);
+        _active = false;
+        _gpu.ResetHistory();
         _remainder = 0;
     }
 

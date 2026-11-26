@@ -156,7 +156,7 @@ void fragment() {
 	float film = (0.4 + 0.6 * sin(stone.wash * 10.0 + dot(NORMAL, VIEW) * 4.0)) * anomaly;
 	float damp = stone.damp * (1.0 - stone.salt);
 	NORMAL = bristle_normal(NORMAL, VIEW_MATRIX, paint, mix(1.15, 0.29, max(damp, wet.x)));
-	NORMAL = runoff_normal(NORMAL, VIEW_MATRIX, strike.y, stone.wash, length(fwidth(wet_coast_point)));
+	NORMAL = runoff_normal(NORMAL, VIEW_MATRIX, max(strike.y, smoothstep(0.38, 0.94, surface_moisture(rain_face))), stone.wash, length(fwidth(wet_coast_point)));
 	ALBEDO = broken_color(stone.rock, paint.pigment) + film * vec3(0.029, 0.006, 0.076);
 	METALLIC = 0.03 + anomaly*0.17;
 	basalt_seawater_finish(paint, stone, wet, rain_face, ALBEDO, ROUGHNESS);

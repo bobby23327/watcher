@@ -96,7 +96,7 @@ public partial class CoastalSubmersion : Node3D
     {
         if (Mathf.Abs(immersion) > LensSamplingBandMeters)
         {
-            _lens.SetWaterline(Vector4.One * immersion, seconds);
+            _lens.ObserveCamera(camera, Surface, Vector4.One * immersion, seconds);
             if (immersion > 0) DrawWaterView(camera, Vector4.One, coversView: true);
             else DrawAirView(camera);
             return;
@@ -106,7 +106,7 @@ public partial class CoastalSubmersion : Node3D
             RenderedDepth(camera.ProjectPosition(new Vector2(size.X, 0), camera.Near)),
             RenderedDepth(camera.ProjectPosition(new Vector2(0, size.Y), camera.Near)),
             RenderedDepth(camera.ProjectPosition(size, camera.Near)));
-        _lens.SetWaterline(depths, seconds);
+        _lens.ObserveCamera(camera, Surface, depths, seconds);
         if (depths[(int)depths.MaxAxisIndex()] < -WetLens.MeniscusMarginMeters)
         {
             DrawAirView(camera);

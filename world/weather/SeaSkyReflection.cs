@@ -16,7 +16,7 @@ public partial class SeaSkyReflection : Node
     private int _latest;
     private bool _valid;
     private float _age, _sampleClock, _sampleFlash;
-    private Vector3 _sampleEye, _sampleSun;
+    private Vector3 _sampleEye, _sampleSun, _sampleFlashPosition;
     private WeatherPreset _samplePreset;
 
     public void Bind(ShaderMaterial sky, ShaderMaterial water)
@@ -28,7 +28,8 @@ public partial class SeaSkyReflection : Node
         _source = sky;
         _water = water;
         _pass = new ShaderMaterial { Shader = GD.Load<Shader>("res://world/weather/sea_sky_cache.gdshader") };
-        _inputs = sky.Shader.GetShaderUniformList().Select(input => input.AsGodotDictionary()["name"].AsStringName()).ToArray();
+        _inputs = _pass.Shader.GetShaderUniformList().Select(input => input.AsGodotDictionary()["name"].AsStringName())
+            .Where(name => name != "observer_km").ToArray();
         for (int i = 0; i < _maps.Length; i++)
         {
             var map = new SubViewport { Name = $"SkyMap{i}", Size = new Vector2I(Side, Side),
@@ -48,15 +49,18 @@ public partial class SeaSkyReflection : Node
             throw new ArgumentException("Sky capture requires a finite observer, unit sun and valid clocks.");
         _age += frameSeconds;
         float flash = _source.GetShaderParameter("lightning").AsSingle();
+        var flashPosition = _source.GetShaderParameter("lightning_cloud_km").AsVector3();
+        bool flashChanged = flash != _sampleFlash || (flash > 0f && flashPosition != _sampleFlashPosition);
         bool pausedSeek = cloudClock == _sampleClock && !sun.IsEqualApprox(_sampleSun);
         bool cut = !_valid || preset != _samplePreset || pausedSeek || sun.Dot(_sampleSun) < SunCutCosine
-            || eye.DistanceSquaredTo(_sampleEye) > RecenterMeters * RecenterMeters || flash != _sampleFlash;
+            || eye.DistanceSquaredTo(_sampleEye) > RecenterMeters * RecenterMeters || flashChanged;
         if (cut || (_age >= RefreshSeconds && cloudClock != _sampleClock))
         {
             Publish(eye, cut);
             _sampleEye = eye;
             _sampleSun = sun;
             _sampleFlash = flash;
+            _sampleFlashPosition = flashPosition;
             _sampleClock = cloudClock;
             _samplePreset = preset;
             _age = 0;

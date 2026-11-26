@@ -1,0 +1,14 @@
+[remap]
+
+importer="glsl"
+type="RDShaderFile"
+uid="uid://c3dd25foltqeo"
+path="res://.godot/imported/offshore_trace_msaa.glsl-f7cca3e26e79d005b7c5dd6b12dc2d4c.res"
+
+[deps]
+
+source_file="res://world/lighthouse/offshore_trace_msaa.glsl"
+dest_files=["res://.godot/imported/offshore_trace_msaa.glsl-f7cca3e26e79d005b7c5dd6b12dc2d4c.res"]
+
+[params]
+

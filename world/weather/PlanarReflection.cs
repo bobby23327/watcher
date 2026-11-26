@@ -19,6 +19,8 @@ public partial class PlanarReflection : SubViewport
     private bool _hasCapture;
     private float _hiddenSeconds;
     private Camera3D _mirror;
+    private CloudRenderEffect _cloudRenderer;
+    private Rid _cloudEnvironment;
 
     public override void _Ready()
     {
@@ -99,7 +101,7 @@ public partial class PlanarReflection : SubViewport
         var world = observer.GetWorld3D();
         if (World3D != world)
             World3D = world;
-        _mirror.Environment = _radiance.GetFor(observer);
+        ApplyCaptureEnvironment(_radiance.GetFor(observer));
         _mirror.CullMask = observer.CullMask & ~ReflectingSurfaces;
         SetAperture(observer, center, heading, depth);
         _hiddenSeconds = 0.0f;
@@ -110,6 +112,25 @@ public partial class PlanarReflection : SubViewport
         surface.SetShaderParameter("mirror_projection", projection);
         surface.SetShaderParameter("mirror_eye", _mirror.GlobalPosition);
         surface.SetShaderParameter("mirror_visibility", amount);
+    }
+
+    private void ApplyCaptureEnvironment(Godot.Environment environment)
+    {
+        var renderer = MaritimeLight.RendererFor(environment);
+        if (_mirror.Environment == environment && _cloudRenderer == renderer) return;
+        _cloudRenderer?.SetReflection(_cloudEnvironment, default);
+        _mirror.Environment = environment;
+        _cloudRenderer = renderer;
+        _cloudEnvironment = environment?.GetRid() ?? default;
+        _cloudRenderer?.SetReflection(default, _cloudEnvironment);
+        _mirror.Compositor = _cloudRenderer == null ? null : new Compositor { CompositorEffects = [_cloudRenderer] };
+    }
+
+    public override void _ExitTree()
+    {
+        _cloudRenderer?.SetReflection(_cloudEnvironment, default);
+        _cloudEnvironment = default;
+        _cloudRenderer = null;
     }
 
     private void SetAperture(Camera3D observer, Vector3 center, Vector3 heading, float depth)

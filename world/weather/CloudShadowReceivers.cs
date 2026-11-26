@@ -21,7 +21,8 @@ internal sealed class CloudShadowReceivers
 
     internal void Add(ShaderMaterial material)
     {
-        if (!_materials.TryAdd(material, new())) return;
+        if (_materials.ContainsKey(material)) return;
+        _materials.Add(material, new());
         foreach (var (name, value) in _state) Apply(material, name, value);
     }
 

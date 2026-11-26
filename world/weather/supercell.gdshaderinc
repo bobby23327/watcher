@@ -138,7 +138,7 @@ uniform vec4 hp_hook = vec4(-8.7, 0.8, 4.9, 7.0);
 const vec3 RAIN_CORE_KM = vec3(0.0, 1.40, -2.0);
 const vec3 RAIN_AXES_KM = vec3(22.0, 7.0, 19.0);
 
-float incoming_light(vec3 p, vec3 toward) {
+float incoming_optical_depth(vec3 p, vec3 toward) {
 	vec2 bounds = cell_bounds(p, toward);
 	float t = bounds.x, optical = 0.0;
 	for (int i = 0; i < 48; i++) {
@@ -149,7 +149,11 @@ float incoming_light(vec3 p, vec3 toward) {
 		optical += density * step_km * 1.16;
 		t += step_km;
 	}
-	return exp(-optical);
+	return optical;
+}
+
+float incoming_light(vec3 p, vec3 toward) {
+	return exp(-incoming_optical_depth(p, toward));
 }
 
 vec2 core_tilt() { return cell_frame(vec3(rain_slope.x, 0.0, rain_slope.y)).xz + vec2(0.55, -0.16); }
@@ -207,22 +211,34 @@ vec2 core_rain(vec3 eye, vec3 ray, float limit_km) {
 }
 
 // Return an opacity-weighted first surface and optical coverage. Both renderers march the same skin.
-vec2 trace_cell(vec3 eye, vec3 ray) {
+vec2 trace_cell_volume(vec3 eye, vec3 ray, float limit_km, out vec3 flash) {
+	flash = vec3(0.0);
 	float strength = storm_cell.z * (1.0 - anomaly);
 	if (strength < 0.001) { return vec2(0.0); }
 	vec2 bounds = cell_bounds(eye, ray);
+	float end_km = min(bounds.y, limit_km);
 	float distance_km = bounds.x, depth = 0.0, opacity = 0.0;
 	for (int i = 0; i < 112; i++) {
-		if (distance_km >= bounds.y || opacity > 0.992) { break; }
+		if (distance_km >= end_km || opacity > 0.992) { break; }
 		vec3 p = eye + ray * distance_km;
 		float field = cell_distance(p);
-		float step_km = max(0.095, (field - CELL_SKIN_KM) * 0.62);
+		float step_km = min(end_km - distance_km, max(0.095, (field - CELL_SKIN_KM) * 0.62));
 		float density = 1.0 - smoothstep(-CELL_SKIN_KM, CELL_SKIN_KM, field);
 		float extinction = compact_cell ? mix(0.32, 6.5, smoothstep(0.98, 1.38, p.y)) : 6.5;
 		float weight = (1.0 - opacity) * (1.0 - exp(-density * extinction * step_km));
+#ifdef CLOUD_VIEW_LIGHTING
+		if (weight > 0.0 && lightning > 0.0) {
+			flash += weight * discharge_scatter(p - cell_eye(lightning_cloud_km));
+		}
+#endif
 		depth += distance_km * weight;
 		opacity += weight;
 		distance_km += step_km;
 	}
 	return vec2(depth / max(opacity, 0.00001), opacity * strength);
+}
+
+vec2 trace_cell(vec3 eye, vec3 ray) {
+	vec3 unused_flash;
+	return trace_cell_volume(eye, ray, STORM_RAIN_RANGE_KM, unused_flash);
 }

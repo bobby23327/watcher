@@ -75,7 +75,7 @@ public partial class WatchStation : Node3D
             throw new InvalidOperationException($"Cannot initialize the fixture catalog at {GetPath()}.");
         _dial = Coast.ClockDial;
         _beaconId = Id(Coast.BeaconFixture);
-        _fixtures.Require<LighthouseBeacon>(_beaconId);
+        Ocean.BindOffshoreBeacon(_fixtures.Require<LighthouseBeacon>(_beaconId));
         Coast.BindSea(this, Ocean.Sea);
         BindAtmosphere();
         Coast.Soundscape.ListenTo(
@@ -90,6 +90,9 @@ public partial class WatchStation : Node3D
         var survey = Coast.WindSurvey;
         var heights = survey.Heights;
         Ocean.Rain.BindShelters(Exposure);
+        Ocean.Rain.BindMovingRoofs(Coast.MovingRainOccluders);
+        Ocean.Rain.BindBeam(_fixtures.Require<LighthouseBeacon>(_beaconId).BeamScattering);
+        foreach (var drop in Ocean.Rain.DropMotion) Ocean.Wind.BindAirflowMaterial(drop);
         Ocean.Wind.BindObstacleMap(heights, GlobalTransform, survey.CellMeters);
         Ocean.Wind.BindIsland(this, Coast.WindObstacle, survey.WakeRadius, survey.WakeHeight, Coast.LitterSources);
         Ocean.Birds.BindCoast(heights, this, survey.CellMeters);

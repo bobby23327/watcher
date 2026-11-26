@@ -55,6 +55,7 @@ public partial class LanternMistScattering : AsyncSceneTest
     {
         const string shader = """
             shader_type fog;
+            #include "res://world/weather/fog/density_scale.gdshaderinc"
             uniform vec2 marine_air = vec2(0);
             uniform vec2 grid_extinction = vec2(0.058,0.135);
             uniform float calm_extinction_ratio = 0.46;

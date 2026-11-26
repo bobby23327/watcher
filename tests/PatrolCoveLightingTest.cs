@@ -67,7 +67,7 @@ public partial class PatrolCoveLightingTest : AsyncSceneTest
     private void SetUpPatrol()
     {
         Root.Size = new Vector2I(864, 486);
-        _game = GD.Load<PackedScene>((string)ProjectSettings.GetSetting("application/run/main_scene")).Instantiate<Main>();
+        _game = GD.Load<PackedScene>(PlayerPatrol.GameScene).Instantiate<Main>();
         Root.AddChild(_game);
         _game.Player.ProcessMode = Node.ProcessModeEnum.Disabled;
         _eye = _game.Player.Lens;

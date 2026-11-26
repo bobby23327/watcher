@@ -34,6 +34,7 @@ public partial class CloudVolume : AsyncSceneTest
             await ToSignal(banks, Resource.SignalName.Changed);
         await VerifyShoreView();
         await VerifyDownwardView();
+        await VerifyMsaaDepth(air);
         GD.Print("Cloud motion, parallax and shell intersections passed.");
         Quit();
     }
@@ -60,6 +61,36 @@ public partial class CloudVolume : AsyncSceneTest
         if (Difference(top, movingTop) < VisibleDifference || Difference(below, movingBelow) > RepeatTolerance)
             throw new InvalidOperationException("A downward ray should see moving clouds only from above the layer.");
     }
+
+    private async Task VerifyMsaaDepth(MaritimeLight air)
+    {
+        Root.Msaa3D = Viewport.Msaa.Msaa2X;
+        _camera.LookAtFromPosition(AboveCloudEye, AboveCloudEye + TowardCloudTop, Vector3.Up);
+        var shield = new MeshInstance3D
+        {
+            Mesh = new QuadMesh { Size = new Vector2(4, 7) },
+            MaterialOverride = new StandardMaterial3D { ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
+                AlbedoColor = Colors.Magenta }
+        };
+        Root.AddChild(shield);
+        shield.GlobalTransform = _camera.GlobalTransform.TranslatedLocal(Vector3.Forward * 10);
+        var clouds = air.Compositor;
+        air.Compositor = new Compositor();
+        using var clear = await Observe(AboveCloudEye, TowardCloudTop, 0.0f);
+        air.Compositor = clouds;
+        using var cloudy = await Observe(AboveCloudEye, TowardCloudTop, 0.0f);
+        int x = cloudy.GetWidth() / 2, y = cloudy.GetHeight() / 2;
+        var foreground = clear.GetPixel(x, y);
+        var composed = cloudy.GetPixel(x, y);
+        if (foreground.R < foreground.G + 0.2f || Distance(foreground, composed) > RepeatTolerance)
+            throw new InvalidOperationException("MSAA cloud resolve changed an opaque foreground sample.");
+        if (Difference(clear, cloudy) < VisibleDifference)
+            throw new InvalidOperationException("The MSAA color resolve lost the cloud behind the foreground silhouette.");
+        shield.QueueFree();
+    }
+
+    private static float Distance(Color a, Color b) =>
+        Mathf.Abs(a.R - b.R) + Mathf.Abs(a.G - b.G) + Mathf.Abs(a.B - b.B);
 
     private async Task<Image> Observe(Vector3 eye, Vector3 direction, float windSeconds)
     {

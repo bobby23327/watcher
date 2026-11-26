@@ -26,6 +26,7 @@ public partial class StormThunder : Node3D, IEnvironmentPlayback
     private float _rate = 1;
     internal bool Sheltered { get; set; }
     internal event Action<float> NearPealArrived;
+    internal event Action<Vector3, float> PressureArrived;
 
     public float EnvironmentRate
     {
@@ -129,6 +130,8 @@ public partial class StormThunder : Node3D, IEnvironmentPlayback
         MixVoice(voice, distance);
         float near = 1f - Mathf.SmoothStep(NearPealFullMeters, NearPealLimitMeters, distance);
         if (near > 0) NearPealArrived?.Invoke(Sheltered ? near * 0.55f : near);
+        if (distance < 400f) PressureArrived?.Invoke(wave.Source,
+            (1f - Mathf.SmoothStep(100, 400, distance)) * (Sheltered ? 0.55f : 1f));
         voice.Roll.Play();
         voice.Crack.Play();
     }

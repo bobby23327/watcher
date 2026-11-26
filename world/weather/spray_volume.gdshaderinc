@@ -4,7 +4,8 @@ uniform sampler3D spray_billows : repeat_enable, filter_linear;
 struct SprayRay {
 	vec3 origin;
 	vec3 direction;
-	float limit;
+	vec3 view_origin;
+	vec3 view_direction;
 };
 
 vec3 spray_unproject(vec2 screen, float depth, mat4 inv_proj) {
@@ -14,15 +15,18 @@ vec3 spray_unproject(vec2 screen, float depth, mat4 inv_proj) {
 
 // The near plane supplies a per-pixel origin for perspective, orthographic and inside-volume views.
 SprayRay spray_view_ray(vec2 screen, mat4 inv_proj, mat4 inv_view) {
-	vec3 near_view = spray_unproject(screen, 1.0, inv_proj);
-	vec3 dir_view = normalize(spray_unproject(screen, 0.5, inv_proj) - near_view);
+	SprayRay ray;
+	ray.view_origin = spray_unproject(screen, 1.0, inv_proj);
+	ray.view_direction = normalize(spray_unproject(screen, 0.5, inv_proj) - ray.view_origin);
+	ray.origin = (inv_view * vec4(ray.view_origin, 1.0)).xyz;
+	ray.direction = mat3(inv_view) * ray.view_direction;
+	return ray;
+}
+
+float spray_solid_distance(vec2 screen, mat4 inv_proj, SprayRay ray) {
 	float depth = textureLod(solid_depth, screen, 0.0).r;
 	vec3 hit = spray_unproject(screen, depth, inv_proj);
-	SprayRay ray;
-	ray.origin = (inv_view * vec4(near_view, 1.0)).xyz;
-	ray.direction = mat3(inv_view) * dir_view;
-	ray.limit = dot(hit - near_view, dir_view);
-	return ray;
+	return dot(hit - ray.view_origin, ray.view_direction);
 }
 
 // Local direction retains its world-ray parameter in metres even for a long, thin jet.
@@ -34,6 +38,15 @@ vec2 spray_sphere_span(vec3 local_origin, vec3 local_dir) {
 	if (h <= 0.0) return vec2(0.0, -1.0);
 	float half_chord = sqrt(h / a);
 	return middle + vec2(-half_chord, half_chord);
+}
+
+vec2 visible_mist_span(vec3 origin, vec3 direction, vec2 screen, mat4 inv_proj, SprayRay ray) {
+	vec2 span = spray_sphere_span(origin, direction);
+	span.x = max(0.0, span.x);
+	if (span.y > span.x) {
+		span.y = min(span.y, spray_solid_distance(screen, inv_proj, ray));
+	}
+	return span;
 }
 
 float spray_fragment_depth(vec3 world_point, mat4 view, mat4 proj) {

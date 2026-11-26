@@ -76,6 +76,8 @@ public partial class LighthouseBeacon : Node3D, IEnvironmentPlayback
     private ShaderMaterial _apertureMaterial;
     private MarineFog _marineFog;
     private ShaderMaterial _beamMaterial;
+    internal ShaderMaterial BeamScattering => _beamMaterial;
+    internal void SetOffshoreHandoff(bool active) => _beamMaterial.SetShaderParameter("offshore_handoff", active);
     private LanternWindowTransmission _window;
     private SpotLight3D _projector;
     private SpotLight3D _lensExit;
@@ -253,6 +255,7 @@ public partial class LighthouseBeacon : Node3D, IEnvironmentPlayback
         if (!float.IsFinite(altitude))
             throw new ArgumentOutOfRangeException(nameof(altitude));
         var daylight = Mathf.SmoothStep(NightContrastSunHeight, DayContrastSunHeight, altitude);
+        _daylight = daylight;
         _lowerSpill.LightEnergy = _nightSpillEnergy * Mathf.Lerp(1.0f, DaylightSpillFraction, daylight);
         _beamMaterial.SetShaderParameter("daylight", daylight);
         _apertureMaterial.SetShaderParameter("daylight", daylight);

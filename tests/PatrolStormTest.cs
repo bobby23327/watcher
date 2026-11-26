@@ -31,7 +31,7 @@ public partial class PatrolStormTest : AsyncSceneTest
         _game.QueueFree();
         await ToSignal(_game, Node.SignalName.TreeExited);
         await Task.Delay(TimeSpan.FromMilliseconds(160));
-        GD.Print("Patrol gusts, shelter, binoculars and steady eye through thunder and surf passed.");
+        GD.Print("Patrol gusts, shelter, binoculars, impact impulse and recovery passed.");
         Quit();
     }
 
@@ -133,17 +133,20 @@ public partial class PatrolStormTest : AsyncSceneTest
         thunder.OnDischarge(_player.EyePosition() + Vector3.Back * 110f, int.MaxValue);
         float height = _player.Lens.GlobalPosition.Y;
         int quietFrames = 0;
+        bool feltPressure = false;
         for (int i = 0; i < 2400 && quietFrames < 24; i++)
         {
             await ToSignal(this, SignalName.ProcessFrame);
-            Require(Mathf.Abs(_player.Lens.GlobalRotationDegrees.X) < 0.01f &&
+            float pitch = Mathf.Abs(_player.Lens.GlobalRotationDegrees.X);
+            if (heardThunder && pitch > 0.03f) feltPressure = true;
+            Require(pitch <= 4.01f &&
                 Mathf.Abs(_player.Lens.GlobalPosition.Y - height) < 0.001f,
-                "Thunder or surf displaced the stationary patrol camera.");
-            if (heardThunder && feltBreaker) quietFrames++;
+                "A pressure pulse displaced the eye or exceeded the recoil range.");
+            quietFrames = heardThunder && feltBreaker && pitch < 0.01f ? quietFrames + 1 : 0;
         }
         surf.RockStruck -= Breaker;
         thunder.NearPealArrived -= Peal;
-        Require(quietFrames == 24, "The stationary camera check needs a near peal and a strong nearby breaker.");
+        Require(feltPressure && quietFrames == 24, "A near peal must move the view briefly and allow it to settle after the breaker.");
     }
 
     private async Task Frames(int count)

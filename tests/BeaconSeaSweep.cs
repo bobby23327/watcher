@@ -56,12 +56,16 @@ public partial class BeaconSeaSweep : AsyncSceneTest
 
     private async Task ReleaseCoast()
     {
+        Root.FocusEntered -= RestoreCamera;
+        Root.FocusExited -= RestoreCamera;
         foreach (AudioStreamPlayer3D voice in _game.FindChildren("*", "AudioStreamPlayer3D", true, false)) voice.Stop();
         foreach (AudioStreamPlayer voice in _game.FindChildren("*", "AudioStreamPlayer", true, false)) voice.Stop();
         _game.QueueFree();
         await ToSignal(_game, Node.SignalName.TreeExited);
         ulong deadline = Time.GetTicksMsec() + OceanParticlesBenchmark.AudioDrainMs;
-        while (Time.GetTicksMsec() < deadline) await ToSignal(this, SignalName.ProcessFrame);
+        // Let the renderer retire the released camera's in-flight buffers before quitting the graphics driver.
+        for (int frame = 0; frame < 8 || Time.GetTicksMsec() < deadline; frame++)
+            await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
     }
 
     private void StageCoast()
@@ -71,6 +75,7 @@ public partial class BeaconSeaSweep : AsyncSceneTest
         _game.GetNode<SettingsPanel>("SettingsPanel").ConfigPath = CaptureDirectory.PathJoin("settings.cfg");
         Root.AddChild(_game);
         _game.Player.SetControlled(false);
+        _game.Player.DisableMode = CollisionObject3D.DisableModeEnum.KeepActive;
         _game.Player.ProcessMode = Node.ProcessModeEnum.Disabled;
         var station = _game.Station;
         if (station.SetWeather(WatchStation.SeaState.BlueHour) != Error.Ok ||
@@ -78,9 +83,17 @@ public partial class BeaconSeaSweep : AsyncSceneTest
             throw new InvalidOperationException("Cannot freeze midnight swells for the sweep reference.");
         _eye = _game.Player.Lens;
         _eye.Fov = OffshoreFov;
-        _eye.LookAtFromPosition(OffshoreEye, CoastFraming, Vector3.Up);
+        RestoreCamera();
+        Root.FocusEntered += RestoreCamera;
+        Root.FocusExited += RestoreCamera;
         _beacon = station.RequireFixture<LighthouseBeacon>("lighthouse_beacon");
         _beacon.Rotation = Vector3.Up * Mathf.Atan2(-SweepHeading.X, -SweepHeading.Y);
+    }
+
+    private void RestoreCamera()
+    {
+        _game.Player.SetControlled(false);
+        _eye.LookAtFromPosition(OffshoreEye, CoastFraming, Vector3.Up);
     }
 
     private async Task<Image> Capture(string frameName)

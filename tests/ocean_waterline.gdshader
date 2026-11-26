@@ -4,6 +4,7 @@ render_mode unshaded, blend_disabled;
 #include "res://world/weather/ocean_surface.gdshaderinc"
 
 uniform float domain_meters;
+uniform vec2 probe_origin;
 
 const int PROBE_WATERLINE = 0;
 const int PROBE_PIT_BANK = 2;
@@ -59,7 +60,7 @@ vec4 pit_bank_probe(vec2 p) {
 }
 
 void fragment() {
-	vec2 source = (UV - 0.5) * domain_meters;
+	vec2 source = probe_origin + (UV - 0.5) * domain_meters;
 	if (probe_mode == PROBE_PIT_BANK) COLOR = pit_bank_probe(source + pit_bank_center);
 	else if (probe_mode == PROBE_WATERLINE) COLOR = waterline_probe(source);
 	else COLOR = boundary_probe(source);

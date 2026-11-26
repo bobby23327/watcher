@@ -42,6 +42,78 @@ public partial class WetLensRender : AsyncSceneTest
         CheckCrossings();
         await CheckDrying(dry);
         CheckCameraCut();
+        await CheckWindAndClock(dry);
+        await CheckSheetDirection();
+    }
+
+    private async Task CheckWindAndClock(Image dry)
+    {
+        var source = _water.Surface;
+        foreach (float wind in new[] { 4f, 18f })
+        {
+            _lens.ClearFilm();
+            source.SetConditions(new AirConditions(0, wind, 0));
+            if (!Mathf.IsEqualApprox(source.SampleAt(_eye.GlobalPosition).WindSpeed, wind))
+                throw new InvalidOperationException("The lens must receive the fixture wind.");
+            source.Clock.SetRateMultiplier(1);
+            _lens.ObserveCamera(_eye, source, Vector4.One, 0);
+            _lens.ObserveCamera(_eye, source, -Vector4.One, 1f / 60);
+            await DrainFor(0.3f);
+            using var moving = await Frame();
+            source.Clock.SetRateMultiplier(0);
+            _lens.ObserveCamera(_eye, source, -Vector4.One, 2f);
+            using var paused = await Frame();
+            if (Difference(moving, paused) > 0.00001f || Difference(moving, dry) < 0.0001f)
+                throw new InvalidOperationException("Pausing must hold a visibly wet lens.");
+            source.Clock.SetRateMultiplier(20);
+            _lens.ObserveCamera(_eye, source, -Vector4.One, 0);
+            float secondsToDry = await TimeToDry();
+            float limit = wind == 4 ? 1.95f : 0.90f;
+            GD.Print($"Wet lens at {wind} m/s, 20x after 0.3 s at 1x: dry in {secondsToDry:F3} real seconds.");
+            if (Mathf.Abs(secondsToDry - limit) > 0.04f)
+                throw new InvalidOperationException("Wind and capped playback must set the drainage time.");
+        }
+        source.Clock.SetRateMultiplier(1);
+    }
+
+    private async Task CheckSheetDirection()
+    {
+        var original = _eye.GlobalTransform;
+        var source = _water.Surface;
+        source.SetConditions(new AirConditions(0, 4, 0));
+        foreach (float roll in new[] { 0f, Mathf.Pi / 2 })
+        {
+            _eye.GlobalBasis = new Basis(Vector3.Back, roll);
+            _eye.ResetPhysicsInterpolation();
+            _lens.ClearFilm();
+            _lens.ObserveCamera(_eye, source, Vector4.One, 0);
+            _lens.ObserveCamera(_eye, source, -Vector4.One, 1f / 60);
+            await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+            await DrainFor(0.2f);
+            var glass = (ShaderMaterial)_lens.GetNode<ColorRect>("Film").Material;
+            using var map = glass.GetShaderParameter("wet_map").As<Texture2D>().GetImage();
+            var gravity = new Vector2(-_eye.GlobalBasis.X.Y, _eye.GlobalBasis.Y.Y);
+            var offset = gravity * 0.44f;
+            var up = (Vector2I)((new Vector2(0.5f, 0.5f) - offset) * map.GetSize());
+            var down = (Vector2I)((new Vector2(0.5f, 0.5f) + offset) * map.GetSize());
+            GD.Print($"Sheet roll {roll:F2}, upstream {map.GetPixelv(up).R:F3}, downstream {map.GetPixelv(down).R:F3}.");
+            if (map.GetPixelv(up).R > 0.04f || map.GetPixelv(down).R < 0.25f)
+                throw new InvalidOperationException($"The sheet must clear upstream first at roll {roll}.");
+        }
+        _eye.GlobalTransform = original;
+    }
+
+    private async Task<float> TimeToDry()
+    {
+        const float step = 1f / 60;
+        int frames = 0;
+        while (_lens.Visible && frames < 300)
+        {
+            _lens.AdvanceHeld(step);
+            await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+            frames++;
+        }
+        return frames * step;
     }
 
     private async Task ReleaseCoast()
@@ -136,21 +208,21 @@ public partial class WetLensRender : AsyncSceneTest
         _lens.SetWaterline(HorizontalWaterline(entering ? 0.8f : 0.2f), 0);
         _lens.SetWaterline(HorizontalWaterline(edge), 1f / 60);
         using var passing = await Frame();
-        _lens._Process(0.11);
+        _lens.AdvanceHeld(0.11);
         using var recovering = await Frame();
-        _lens._Process(0.13);
+        _lens.AdvanceHeld(0.13);
         using var steady = await Frame();
         _lens.ClearFilm();
         _lens.SetWaterline(HorizontalWaterline(edge), 0);
         using var fresh = await Frame();
         var swept = new Rect2(0.10f, 0.47f, 0.80f, 0.10f);
-        var untouched = new Rect2(0.10f, 0.84f, 0.80f, 0.10f);
-        float initial = Difference(passing, steady, swept), fading = Difference(recovering, steady, swept);
-        float contrast = DetailContrast(passing, swept) / DetailContrast(steady, swept);
-        float outside = Difference(passing, steady, untouched), residual = Difference(steady, fresh);
+        var untouched = new Rect2(0.10f, 0.035f, 0.80f, 0.075f);
+        float initial = Difference(passing, fresh, swept), fading = Difference(recovering, fresh, swept);
+        float contrast = DetailContrast(passing, swept) / DetailContrast(fresh, swept);
+        float outside = Difference(passing, dry, untouched), residual = Difference(steady, fresh, swept);
         GD.Print($"Sweep entering={entering}: initial {initial:F6}, fading {fading:F6}, detail {contrast:F3}, outside {outside:F6}, residual {residual:F6}.");
-        if (!(initial > fading && fading > 0.00001f && contrast < 0.92f &&
-            outside < 0.00001f && residual < 0.00001f && Difference(fresh, dry, new Rect2(0.1f, edge - 0.01f, 0.8f, 0.02f)) > 0.0001f))
+        if (!(initial > 0.00001f && fading > 0.00001f && contrast < 0.92f &&
+            outside < 0.00001f && (entering ? initial > fading && residual < 0.00001f : residual > 0.00001f) && Difference(fresh, dry, new Rect2(0.1f, edge - 0.01f, 0.8f, 0.02f)) > 0.0001f))
             throw new InvalidOperationException("The waterline must briefly soften detail only where it passed.");
         _lens.ClearFilm();
     }
@@ -287,9 +359,9 @@ public partial class WetLensRender : AsyncSceneTest
         _water._Process(0.016);
         PlaceAtDepth(1.2f);
         _water._Process(seconds);
-        _lens._Process(0.09);
+        _lens.AdvanceHeld(0.09);
         using var first = await Frame();
-        _lens._Process(0.14);
+        _lens.AdvanceHeld(0.14);
         using var rising = await Frame();
         float motion = Difference(first, rising);
         if (!_water.IsSubmerged || motion < 0.00001f)
@@ -364,7 +436,6 @@ public partial class WetLensRender : AsyncSceneTest
             if (name == "contact") CentreWaterline();
             else PlaceAtDepth(depth);
             _water._Process(elapsed);
-            if (_lens.IsProcessing()) _lens._Process(elapsed);
             using var settled = await Frame();
             using var image = SdrReferenceCapture.Read(Root);
             if (image.SavePng($"res://.godot/wet-lens-{name}.png") != Error.Ok)
@@ -376,7 +447,7 @@ public partial class WetLensRender : AsyncSceneTest
 
     private async Task CaptureRecoveredContact()
     {
-        _lens._Process(0.24);
+        _lens.AdvanceHeld(0.24);
         using var settled = await Frame();
         using var image = SdrReferenceCapture.Read(Root);
         if (image.SavePng("res://.godot/wet-lens-refocused.png") != Error.Ok)
@@ -401,7 +472,7 @@ public partial class WetLensRender : AsyncSceneTest
         _water._Process(0.016);
         if (!_water.IsSubmerged || !_lens.Visible)
             throw new InvalidOperationException("Physical entry must start a plunge film.");
-        _lens._Process(1.0);
+        _lens.AdvanceHeld(1.0);
         _water._Process(1.5);
         PlaceAtDepth(-0.8f);
         _water._Process(0.016);
@@ -413,15 +484,15 @@ public partial class WetLensRender : AsyncSceneTest
     {
         if (OS.GetCmdlineUserArgs().Contains("--sequence"))
             await CaptureFlow();
-        _lens._Process(0.70);
+        await DrainFor(0.70f);
         using var flowing = await Frame();
-        _lens._Process(0.60);
+        await DrainFor(0.60f);
         using var wet = await Frame();
-        VerifyFlowAndSightline(dry, flowing, wet);
+        VerifyFlow(dry, flowing, wet);
         await CheckDispersion(dry, wet);
-        _lens._Process(3.35);
+        await DrainFor(1.95f);
         using var fading = await Frame();
-        _lens._Process(1.0);
+        await DrainFor(1.3f);
         using var clear = await Frame();
         float held = Difference(wet, dry), late = Difference(fading, dry), clearError = Difference(clear, dry);
         GD.Print($"Lens mean RGB difference: held={held:F6}, fading={late:F6}, dry={clearError:F6}");
@@ -439,19 +510,26 @@ public partial class WetLensRender : AsyncSceneTest
         using var achromatic = await Frame();
         material.SetShaderParameter("dispersion_pixels", pixels);
         float separation = Difference(achromatic, wet);
+        GD.Print($"Wet edge dispersion {separation:F8}, wet scene difference {Difference(wet, dry):F6}.");
         if (!(separation > 0 && separation < 0.25f * Difference(wet, dry)))
             throw new InvalidOperationException("Water dispersion must be visible but weaker than refraction.");
     }
 
-    private static void VerifyFlowAndSightline(Image dry, Image earlier, Image later)
+    private async Task DrainFor(float seconds)
     {
-        var centre = new Rect2(0.38f, 0.37f, 0.24f, 0.26f);
-        var edge = new Rect2(0.01f, 0.05f, 0.28f, 0.90f);
-        float central = Difference(later, dry, centre), peripheral = Difference(later, dry, edge);
-        float motion = Difference(earlier, later, edge);
-        GD.Print($"Lens mean RGB difference: centre={central:F6}, periphery={peripheral:F6}, motion={motion:F6}");
-        if (!(central < 0.25f * peripheral && motion > 0.0001f))
-            throw new InvalidOperationException("Water must flow at the periphery while the centre remains legible.");
+        int steps = Mathf.CeilToInt(seconds * 60);
+        for (int i = 0; i < steps; i++)
+        {
+            _lens.AdvanceHeld(seconds / steps);
+            await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+        }
+    }
+
+    private static void VerifyFlow(Image dry, Image earlier, Image later)
+    {
+        float motion = Difference(earlier, later);
+        if (motion <= 0.0001f || Difference(later, dry) <= 0.0001f)
+            throw new InvalidOperationException("Retained tracks must move and continue refracting after sheet drainage.");
     }
 
     private async Task CaptureFlow()
@@ -466,7 +544,7 @@ public partial class WetLensRender : AsyncSceneTest
             if (image.SavePng($"{folder}/{frame:D3}.png") != Error.Ok)
                 throw new InvalidOperationException("Cannot save lens preview frame.");
             if (_lens.Visible)
-                _lens._Process(1.0 / framesPerSecond);
+                _lens.AdvanceHeld(1.0 / framesPerSecond);
         }
         // Restore a freshly surfaced lens for the timed assertions.
         CheckCrossings();
@@ -478,7 +556,7 @@ public partial class WetLensRender : AsyncSceneTest
         CheckCrossings();
         PlaceAtDepth(1.6f);
         _water._Process(0.016);
-        _lens._Process(1.0);
+        _lens.AdvanceHeld(1.0);
         if (!_water.IsSubmerged || _lens.Visible)
             throw new InvalidOperationException("Re-immersion must wash away the previous retained drops.");
         _survey.Rig.Frame(_survey.Tour.Viewpoints.GetNode<ObservationPoint>("Headland"));

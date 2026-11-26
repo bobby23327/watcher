@@ -1,5 +1,6 @@
 using Godot;
 using System;
+using System.Collections.Generic;
 
 [Tool]
 public partial class WindEffects : Node3D, IEnvironmentPlayback
@@ -24,6 +25,9 @@ public partial class WindEffects : Node3D, IEnvironmentPlayback
     public float HazeNearMeters { get; set; } = 20;
     [Export(PropertyHint.Range, "20,96,0.5,suffix:m")]
     public float HazeFarMeters { get; set; } = 52;
+    private readonly HashSet<ShaderMaterial> _airflowMaterials = new();
+    private float _windSeconds, _gridCell;
+    private Transform3D _worldToCoast = Transform3D.Identity;
     private WindRibbonLayer _strokes;
     private WindRibbonLayer _haze;
     private WindRibbonSurface _surface;
@@ -46,6 +50,8 @@ public partial class WindEffects : Node3D, IEnvironmentPlayback
 
     internal void SetMotionTime(float seconds)
     {
+        _windSeconds = seconds;
+        foreach (var material in _airflowMaterials) material.SetShaderParameter("wind_seconds", seconds);
         _strokes.Motion.SetShaderParameter("wind_seconds", seconds);
         _haze.Motion.SetShaderParameter("wind_seconds", seconds);
         Motion(_litter).SetShaderParameter("wind_seconds", seconds);
@@ -58,6 +64,43 @@ public partial class WindEffects : Node3D, IEnvironmentPlayback
         _strokes = new WindRibbonLayer(GetNode<GpuParticles3D>("Ribbons"), RibbonNearMeters, RibbonFarMeters);
         _haze = new WindRibbonLayer(GetNode<GpuParticles3D>("WindHaze"), HazeNearMeters, HazeFarMeters);
         _litter = GetNode<GpuParticles3D>("GrassAndFeathers");
+    }
+
+    internal void BindAirflowMaterial(ShaderMaterial receiver)
+    {
+        ArgumentNullException.ThrowIfNull(receiver);
+        if (!_airflowMaterials.Add(receiver)) return;
+        receiver.SetShaderParameter("air_velocity", _wind);
+        receiver.SetShaderParameter("wind_seconds", _windSeconds);
+        BindTerrain(receiver);
+        BindWake(receiver, _towerPosition);
+        if (_windGridOrigin is { } origin) BindGrid(receiver, origin, _gridCell);
+        else receiver.SetShaderParameter("ribbon_wind_cell", 0f);
+    }
+
+    internal void UnbindAirflowMaterial(ShaderMaterial receiver) => _airflowMaterials.Remove(receiver);
+
+    private void BindTerrain(ShaderMaterial material)
+    {
+        material.SetShaderParameter("obstacle_heights", _clearance);
+        material.SetShaderParameter("ribbon_flow_heights", _clearance);
+        material.SetShaderParameter("world_to_coast", _worldToCoast);
+        material.SetShaderParameter("inverse_map_span", _inverseMapSpan);
+    }
+
+    private void BindWake(ShaderMaterial material, Vector3? position)
+    {
+        var basePoint = position.GetValueOrDefault();
+        material.SetShaderParameter("tower_base_radius", new Vector4(basePoint.X, basePoint.Y, basePoint.Z,
+            position.HasValue ? TowerRadius : 0));
+        material.SetShaderParameter("tower_height", TowerHeight);
+    }
+
+    private void BindGrid(ShaderMaterial material, Vector2 origin, float cell)
+    {
+        material.SetShaderParameter("ribbon_wind_grid", _windGrid);
+        material.SetShaderParameter("ribbon_wind_origin", origin);
+        material.SetShaderParameter("ribbon_wind_cell", cell);
     }
 
     internal void BindObstacleMap(Image heights, Transform3D coastFrame, float cellMeters)
@@ -76,6 +119,8 @@ public partial class WindEffects : Node3D, IEnvironmentPlayback
         var worldToCoast = coastFrame.AffineInverse();
         Motion(_litter).SetShaderParameter("world_to_coast", worldToCoast);
         Motion(_litter).SetShaderParameter("inverse_map_span", _inverseMapSpan);
+        _worldToCoast = worldToCoast;
+        foreach (var material in _airflowMaterials) BindTerrain(material);
         _strokes.BindClearance(_clearance, worldToCoast, _inverseMapSpan);
         _haze.BindClearance(_clearance, worldToCoast, _inverseMapSpan);
     }
@@ -137,6 +182,7 @@ public partial class WindEffects : Node3D, IEnvironmentPlayback
         _towerPosition = activePosition;
         var basePoint = activePosition.GetValueOrDefault();
         var cylinder = new Vector4(basePoint.X, basePoint.Y, basePoint.Z, activePosition == null ? 0 : TowerRadius);
+        foreach (var material in _airflowMaterials) BindWake(material, activePosition);
         Motion(_litter).SetShaderParameter("tower_base_radius", cylinder);
         Motion(_litter).SetShaderParameter("tower_height", TowerHeight);
         var clearance = cylinder with { W = activePosition == null ? 0 : TowerRadius + RibbonWallClearance };
@@ -187,6 +233,8 @@ public partial class WindEffects : Node3D, IEnvironmentPlayback
         }
         if (changed)
         {
+            _gridCell = cell;
+            foreach (var material in _airflowMaterials) BindGrid(material, origin, cell);
             _strokes.SetWindGrid(_windGrid, origin, cell);
             _haze.SetWindGrid(_windGrid, origin, cell);
             _windGridOrigin = origin;
@@ -199,6 +247,7 @@ public partial class WindEffects : Node3D, IEnvironmentPlayback
         if (!_windGridOrigin.HasValue) return;
         _strokes.Motion.SetShaderParameter("ribbon_wind_cell", 0f);
         _haze.Motion.SetShaderParameter("ribbon_wind_cell", 0f);
+        foreach (var motion in _airflowMaterials) motion.SetShaderParameter("ribbon_wind_cell", 0f);
         _windGridOrigin = null;
     }
 
@@ -206,6 +255,7 @@ public partial class WindEffects : Node3D, IEnvironmentPlayback
     {
         if (_wind != wind)
         {
+            foreach (var material in _airflowMaterials) material.SetShaderParameter("air_velocity", wind);
             _strokes.Motion.SetShaderParameter("air_velocity", wind);
             _haze.Motion.SetShaderParameter("air_velocity", wind);
             _wind = wind;

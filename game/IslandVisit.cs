@@ -24,7 +24,12 @@ public partial class IslandVisit : Node3D
         _finish = GetNode<ColorRect>("PaintFinish/ShadowGrain").Material as ShaderMaterial
             ?? throw new InvalidOperationException("The visit needs a color grading material.");
         ArgumentNullException.ThrowIfNull(BaseCompositor);
+        BaseCompositor = Station.Ocean.WithClouds(BaseCompositor);
         Paint = BaseCompositor.CompositorEffects.OfType<OilPaintEffect>().Single();
+        Station.Ocean.BindOffshorePaint(Paint);
+        var observer = new StormObserver();
+        AddChild(observer);
+        observer.Bind(Station, Paint);
         ApplyPaint();
     }
 

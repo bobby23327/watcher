@@ -1,0 +1,106 @@
+using Godot;
+using System;
+using System.Collections.Generic;
+
+internal sealed class FixtureCircuit : IDisposable
+{
+    private readonly List<(Light3D Lamp, float Energy)> _lights = new();
+    private readonly List<(MeshInstance3D Mesh, int Slot, Material Original, BaseMaterial3D Lamp, float Energy)> _bulbs = new();
+    private readonly List<(MeshInstance3D Mesh, float Height)> _tips = new();
+    private readonly NeedleMotion _needle;
+    private float _age = 3, _gain, _charge, _power = 1, _flickerTime;
+
+    internal FixtureCircuit(WatchStation station)
+    {
+        var tower = station.GetNode<Node3D>("LighthouseSite/Lighthouse");
+        var rooms = station.GetNode<Node3D>("LighthouseSite/Quarters");
+        _needle = station.GetNode<NeedleMotion>("Instruments/CalibrationNeedle");
+        AddTip(tower.GetNode<Node3D>("LanternRoom/CopperRoof"), 18.61f);
+        AddTip(tower.GetNode<Node3D>("IronGallery"), 13.06f);
+        AddLight(tower.GetNode<Light3D>("EntryPorch/PorchLamp"));
+        AddLight(tower.GetNode<Light3D>("Shaft/StudyWindowLight"));
+        AddLight(rooms.GetNode<Light3D>("ServiceRoom/ServiceLampPool"));
+        AddLight(rooms.GetNode<Light3D>("WatchRoom/ObservationDesk/LampPool"));
+        AddLight(rooms.GetNode<Light3D>("LanternControls/ReflectedGlassLight"));
+        AddBulbs(rooms.GetNode<Node3D>("ServiceRoom/InspectionLamp"));
+        AddBulbs(rooms.GetNode<Node3D>("WatchRoom/ObservationDesk/DeskLamp"));
+        AddBulbs(rooms.GetNode<Node3D>("LanternControls/Bathometer"));
+        AddBulbs(tower.GetNode<Node3D>("EntryPorch"));
+    }
+
+    private static IEnumerable<MeshInstance3D> Meshes(Node3D root)
+    {
+        if (root is MeshInstance3D mesh) yield return mesh;
+        foreach (var node in root.FindChildren("*", "MeshInstance3D", true, false)) yield return (MeshInstance3D)node;
+    }
+
+    private void AddTip(Node3D root, float height)
+    {
+        foreach (var mesh in Meshes(root)) _tips.Add((mesh, height));
+    }
+
+    private void AddLight(Light3D light) => _lights.Add((light, light.LightEnergy));
+
+    private void AddBulbs(Node3D root)
+    {
+        foreach (var mesh in Meshes(root))
+        for (int slot = 0; slot < mesh.Mesh.GetSurfaceCount(); slot++)
+        {
+            if (mesh.GetActiveMaterial(slot) is not BaseMaterial3D source) continue;
+            bool dial = source.ResourceName is "barometer_face" or "geiger_face";
+            if (!dial && !source.EmissionEnabled) continue;
+            var lamp = (BaseMaterial3D)source.Duplicate();
+            if (dial)
+            {
+                lamp.EmissionEnabled = true;
+                lamp.Emission = new Color(0.56f, 0.37f, 0.17f);
+                lamp.EmissionTexture = lamp.AlbedoTexture;
+                lamp.EmissionEnergyMultiplier = 0.28f;
+            }
+            _bulbs.Add((mesh, slot, mesh.GetSurfaceOverrideMaterial(slot), lamp, lamp.EmissionEnergyMultiplier));
+            mesh.SetSurfaceOverrideMaterial(slot, lamp);
+        }
+    }
+
+    internal void Discharge(float distance)
+    {
+        if (distance >= 400) return;
+        _gain = 1 - Mathf.SmoothStep(200, 400, distance);
+        _age = 0;
+    }
+
+    internal void Advance(float seconds, float forecast)
+    {
+        _age += seconds;
+        float hold = Mathf.Lerp(0.3f, 0.7f, _gain);
+        float flutter = 0.07f * Mathf.Sin(83 * _age) + 0.06f * Mathf.Sin(127 * _age);
+        float power = 1 - (0.87f + flutter) * _gain * (1 - Mathf.SmoothStep(hold * 0.55f, hold + 0.5f, _age));
+        SetPower(power);
+        _flickerTime = (_flickerTime + seconds) % 32;
+        float charge = forecast * (0.77f + 0.23f * Mathf.Sin(77 * _flickerTime));
+        if (_charge == charge) return;
+        _charge = charge;
+        _needle.StormCharge = charge;
+        foreach (var tip in _tips) tip.Mesh.SetInstanceShaderParameter("corona_tip", new Vector2(charge, tip.Height));
+    }
+
+    private void SetPower(float power)
+    {
+        if (_power == power) return;
+        _power = power;
+        foreach (var light in _lights) light.Lamp.LightEnergy = light.Energy * power;
+        foreach (var bulb in _bulbs) bulb.Lamp.EmissionEnergyMultiplier = bulb.Energy * power;
+    }
+
+    public void Dispose()
+    {
+        SetPower(1);
+        _needle.StormCharge = 0;
+        foreach (var tip in _tips) tip.Mesh.SetInstanceShaderParameter("corona_tip", Vector2.Zero);
+        foreach (var bulb in _bulbs)
+        {
+            bulb.Mesh.SetSurfaceOverrideMaterial(bulb.Slot, bulb.Original);
+            bulb.Lamp.Dispose();
+        }
+    }
+}

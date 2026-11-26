@@ -1,7 +1,7 @@
 $ErrorActionPreference = 'Stop'
 
 function Get-GodotPackageName([string] $ProjectFile) {
-    $project = [xml](Get-Content -LiteralPath $ProjectFile -Raw)
+    $project = [xml](Get-Content -Encoding UTF8 -LiteralPath $ProjectFile -Raw)
     if ($project.Project.Sdk -notmatch '^Godot\.NET\.Sdk/(?<Version>\d+\.\d+\.\d+)$') {
         throw [IO.InvalidDataException]::new("Expected a versioned Godot.NET.Sdk in '$ProjectFile'.")
     }
@@ -10,7 +10,7 @@ function Get-GodotPackageName([string] $ProjectFile) {
 }
 
 function Assert-DotNet8 {
-    $dotnet = Get-Command dotnet.exe -CommandType Application
+    $dotnet = Get-Command dotnet.exe -CommandType Application | Select-Object -First 1
     $sdks = & $dotnet.Source --list-sdks
     if ($LASTEXITCODE -ne 0 -or -not ($sdks -match '^8\.0\.\d+\s')) {
         throw [InvalidOperationException]::new('Install the x64 .NET 8 SDK for watcher.')

@@ -80,6 +80,8 @@ public partial class SurveyControls : Node3D
         _display.WindRequested += _visit.Station.Ocean.SetWindOverride;
         _display.RainRequested += _visit.Station.Ocean.SetRainOverride;
         _display.OffshoreRiseRequested += SetOffshoreRise;
+        _display.SquareSeaRequested += SetSquareSea;
+        _display.WaveRequested += TriggerWave;
     }
 
     private void ConnectReadouts()
@@ -114,6 +116,8 @@ public partial class SurveyControls : Node3D
         _display.WindRequested -= station.Ocean.SetWindOverride;
         _display.RainRequested -= station.Ocean.SetRainOverride;
         _display.OffshoreRiseRequested -= SetOffshoreRise;
+        _display.SquareSeaRequested -= SetSquareSea;
+        _display.WaveRequested -= TriggerWave;
         DisconnectReadouts(station);
         if (_display.IsEditing && IsInstanceValid(Rig) && Rig.Camera.Current) Rig.SetPanelEditing(false);
         _display.UnbindWeather();
@@ -136,6 +140,7 @@ public partial class SurveyControls : Node3D
     private void Unbind()
     {
         if (_visit == null) return;
+        if (IsInstanceValid(_visit.Station.Ocean.Sea)) ClearPreview();
         DetachDisplay();
         if (IsInstanceValid(Rig)) Rig.CameraRelocated -= _water.CameraRelocated;
         _visit.Station.TreeExiting -= Unbind;
@@ -146,6 +151,31 @@ public partial class SurveyControls : Node3D
     public override void _ExitTree() => Unbind();
 
     private void SetOffshoreRise(float rise) => _visit.Station.Ocean.OffshoreRiseMeters = rise;
+    private void SetSquareSea(bool enabled) => _visit.Station.Ocean.Sea.SquareSeaPreview = enabled;
+
+    private void ClearPreview()
+    {
+        SetSquareSea(false);
+        _visit.Station.Ocean.Sea.ClearSpecialWaves();
+    }
+
+    private void TriggerWave(SpecialWave wave)
+    {
+        var sea = _visit.Station.Ocean.Sea;
+        _display.ShowWaveNotice("");
+        if (wave == SpecialWave.Clapotis && sea.SpecialWaves.Active(wave)) sea.StopWave(wave);
+        else if (sea.TryStartWave(wave, sea.WaveAim(Rig.Camera), out var site))
+        {
+            var center = wave == SpecialWave.Clapotis ? Clapotis.JetSource(sea.SpecialWaves.Parameters(wave)) : site.Position;
+            var target = sea.ToGlobal(new Vector3(center.X, 0, center.Y));
+            target.Y = sea.SampleHeight(new Vector2(target.X, target.Z));
+            var heading = sea.GlobalBasis * new Vector3(site.Direction.X, 0, site.Direction.Y);
+            Rig.FrameWave(target, heading, wave, sea.SampleHeight);
+        }
+        else if (sea.CanStartWave && !sea.SpecialWaves.Active(wave))
+            _display.ShowWaveNotice(wave == SpecialWave.Clapotis ? "当前水线没有迎浪岩壁。" : "当前水线没有连通的浅水沙岸。");
+        _display.ShowWaveEvents();
+    }
     private void PlayProcess(WeatherProcess process) => _visit.Station.Ocean.PlayProcess(process);
     private void TogglePower() => _beacon.Powered = !_beacon.Powered;
 
@@ -168,6 +198,9 @@ public partial class SurveyControls : Node3D
         }
         else
         {
+            ClearPreview();
+            _display?.ShowSquareSea(false);
+            _display?.ShowWaveNotice("");
             _display?.CloseEditor();
             Rig.Walker.SetLoadBearing(false);
         }

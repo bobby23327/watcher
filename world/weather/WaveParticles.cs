@@ -197,4 +197,7 @@ public partial class WaveParticles : Node
     {
         return _gain * _solver.Field.HeightAt(coastXz, _fraction);
     }
+
+    internal int DrawBreakers(MultiMesh ribbons, CrestFrontField foam, Vector2 eye, float coverage) =>
+        _solver.Field.DrawBreakers(ribbons, foam, eye, _fraction, coverage * _gain / FairGain);
 }

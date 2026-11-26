@@ -8,6 +8,8 @@ uniform vec4 deposit : source_color = vec4(0.34,0.23,0.16,1.0);
 uniform float metalness : hint_range(0,1) = 0.5;
 uniform float pitting : hint_range(0,1) = 0.48;
 uniform float timber_grain : hint_range(0,1) = 0.0;
+// Assigned only to the surveyed lightning rod and gallery post meshes.
+instance uniform vec2 corona_tip = vec2(0.0); // charge, height of tip in mesh space
 varying vec3 sample_position;
 varying vec3 surface_direction;
 
@@ -50,5 +52,11 @@ void fragment() {
     ROUGHNESS = mix(mix(0.68,0.25,metalness),0.88,max(stain,salt*0.65));
     rain_finish(surface_moisture(rain_face), runs, mix(0.40, 0.12, metalness), ALBEDO, ROUGHNESS);
     land_sun_visibility = solar_cloud_transmission((INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz, solar_direction);
+    if (corona_tip.x > 0.0) {
+        float top = smoothstep(corona_tip.y - 0.22, corona_tip.y, sample_position.y);
+        float posts = cos(32.0 * atan(sample_position.z, sample_position.x + 0.00001));
+        float tip = length(sample_position.xz) < 0.28 ? top : top * smoothstep(0.965, 0.999, posts);
+        EMISSION += vec3(0.30, 0.15, 1.0) * (3.8 * tip * corona_tip.x);
+    }
     land_specular = SPECULAR;
 }

@@ -20,6 +20,9 @@ public partial class ImmersionAudio : Node, IEnvironmentPlayback
     private AudioStreamPlayer _bed;
     private AudioStreamPlayer _plunge;
     private AudioStreamPlayer _surface;
+    private const float IndoorCutoffHz = 4600;
+    private float _shelterMix;
+    internal bool Sheltered { get; set; }
     private bool _playback;
     private bool _environmentPaused;
     public float EnvironmentRate
@@ -39,7 +42,7 @@ public partial class ImmersionAudio : Node, IEnvironmentPlayback
         AudioServer.AddBusEffect(AudioServer.GetBusIndex(ThunderBus), new AudioEffectHardLimiter { CeilingDb = -3f });
         duck.Sidechain = ThunderBus;
         WindBus = AddBus("Wind", AmbienceBus, WindPanner, bypass: false);
-        WaterMix = 0;
+        WaterMix = _shelterMix = 0;
     }
 
     private StringName AddBus(string label, StringName send, AudioEffect effect, bool bypass)
@@ -74,15 +77,20 @@ public partial class ImmersionAudio : Node, IEnvironmentPlayback
     {
         float depth = 1.0f - Mathf.Exp(-_listener.DepthBelowSurface / DepthScaleMeters);
         float target = _listener.IsSubmerged ? Mathf.Lerp(0.72f, 1.0f, depth) : 0.0f;
-        if (target == 0 && WaterMix == 0)
-            return;
+        float shelterTarget = Sheltered ? 1 : 0;
+        float inside = Mathf.Lerp(shelterTarget, _shelterMix, Mathf.Exp(-(float)delta / 0.22f));
+        if (Mathf.Abs(inside - shelterTarget) < Silence) inside = shelterTarget;
+        bool before = _shelterMix > 0 || WaterMix > 0;
+        if (target == 0 && WaterMix == 0 && _shelterMix == inside) return;
+        _shelterMix = inside;
         float seconds = target > WaterMix ? 0.13f : 0.32f;
         float next = Mathf.Lerp(target, WaterMix, Mathf.Exp(-(float)delta / seconds));
         bool active = next >= Silence;
-        if (active != (WaterMix > 0))
-            AudioServer.SetBusBypassEffects(AudioServer.GetBusIndex(ExteriorBus), !active);
+        bool filtered = active || _shelterMix > 0;
+        if (filtered != before) AudioServer.SetBusBypassEffects(AudioServer.GetBusIndex(ExteriorBus), !filtered);
         WaterMix = active ? next : 0;
-        _filter.CutoffHz = AirCutoffHz * Mathf.Pow(DeepCutoffHz / AirCutoffHz, WaterMix);
+        float airCutoff = AirCutoffHz * Mathf.Pow(IndoorCutoffHz / AirCutoffHz, _shelterMix);
+        _filter.CutoffHz = airCutoff * Mathf.Pow(DeepCutoffHz / airCutoff, WaterMix);
         _bed.VolumeLinear = WaterMix * Mathf.DbToLinear(WaterBedDb);
         if (_playback && !_environmentPaused && active && !_bed.Playing)
             _bed.Play();

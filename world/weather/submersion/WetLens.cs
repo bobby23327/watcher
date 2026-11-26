@@ -3,153 +3,140 @@ using System;
 
 public partial class WetLens : CanvasLayer
 {
-    // Values match film_phase in wet_lens.gdshader.
-    private enum FilmPhase { Dry, Plunge, Drain }
-    private const float GrazingPlungeSeconds = 0.28f;
-    private const float FullPlungeSeconds = 0.82f;
     internal const float MeniscusMarginMeters = 0.012f;
-    private const float PatternStride = 17.31f;
-    [Export(PropertyHint.Range, "0.1,5.0,0.05,suffix:s")]
-    public float HoldSeconds { get; set; } = 1.4f;
-    [Export(PropertyHint.Range, "0.2,10.0,0.05,suffix:s")]
-    public float DrySeconds { get; set; } = 4.2f;
+    private const float GrazingPlungeSeconds = 0.28f, FullPlungeSeconds = 0.82f;
     private ShaderMaterial _glass;
-    private FilmPhase _phase;
-    private bool _waterlineVisible;
-    private WaterlineSweep _sweep;
-    private bool _warmingSceneCopy;
-    private float _age;
-    private float _hold;
-    private float _duration;
-    private float _pattern;
+    private LensHistory _history;
+    private Vector4 _depths;
+    private bool _observed, _warming, _line;
+    private float _plungeAge, _plungeDuration, _pattern;
+    private LensForces _forces = new(Vector2.Down, Vector2.Zero, 0, 16f / 9f);
+    private Basis _lastBasis;
+    private bool _hasPose, _freshPlunge;
+    private float _rate = 1;
+    internal void SetDrivingRain(float rain) => _history.DrivingRain = rain;
+    internal void Splash(Vector2 centre, float strength) => _history.Splash(centre, strength);
 
     public override void _Ready()
     {
-        if (!(float.IsFinite(HoldSeconds) && HoldSeconds > 0 && float.IsFinite(DrySeconds) && DrySeconds > 0))
-            throw new ArgumentOutOfRangeException(nameof(DrySeconds), "Wet lens timings must be finite and positive.");
         _glass = GetNode<ColorRect>("Film").Material as ShaderMaterial
             ?? throw new InvalidOperationException("Lens film requires a shader material.");
-        _sweep = new WaterlineSweep();
-        _glass.SetShaderParameter("sweep_mask", _sweep.Mask);
-        _warmingSceneCopy = RenderingServer.GetRenderingDevice() != null;
-        if (_warmingSceneCopy) RenderingServer.FramePostDraw += FinishWarmup;
+        _history = new LensHistory(this);
+        _warming = RenderingServer.GetRenderingDevice() != null;
+        if (_warming) RenderingServer.FramePostDraw += FinishWarmup;
         ClearFilm();
     }
 
-    // One dry pass allocates the full-resolution screen copy and film pipeline before the first splash.
     private void FinishWarmup()
     {
         RenderingServer.FramePostDraw -= FinishWarmup;
-        _warmingSceneCopy = false;
-        UpdateActivity();
+        _warming = false;
+        UpdateVisibility();
     }
 
     public override void _ExitTree()
     {
-        if (_warmingSceneCopy) RenderingServer.FramePostDraw -= FinishWarmup;
-        _warmingSceneCopy = false;
+        if (_warming) RenderingServer.FramePostDraw -= FinishWarmup;
+        _warming = false;
     }
 
     public void ClearFilm()
     {
-        _sweep.Clear();
-        _glass.SetShaderParameter("sweep_active", false);
-        HideWaterline();
-        FinishFilm();
+        _history.Clear();
+        _observed = _hasPose = _line = false;
+        _plungeAge = _plungeDuration = 0;
+        _glass.SetShaderParameter("wet_history", false);
+        _glass.SetShaderParameter("show_waterline", false);
+        _glass.SetShaderParameter("plunging", false);
+        UpdateVisibility();
     }
 
-    public void SetWaterline(Vector4 depths, float seconds = 0f)
+    internal void ObserveCamera(Camera3D camera, Weather weather, Vector4 depths, float seconds)
+    {
+        _rate = Mathf.Min(2, (float)weather.Clock.RateMultiplier);
+        bool contact = LensHistory.Min(depths) < MeniscusMarginMeters && (LensHistory.Max(depths) >= -MeniscusMarginMeters ||
+            (_observed && LensHistory.Max(_depths) >= 0));
+        if (_history.Active || _history.DrivingRain > 0 || _plungeDuration > 0 || contact)
+            SampleForces(camera, weather, seconds);
+        else _hasPose = false;
+        SetWaterline(depths, seconds);
+    }
+
+    private void SampleForces(Camera3D camera, Weather weather, float seconds)
+    {
+        var pose = camera.GetCameraTransform();
+        var air = weather.SampleAt(pose.Origin);
+        var wind = new Vector3(air.Velocity.X, 0, air.Velocity.Y);
+        var turn = _hasPose && seconds > 0 ? Project((_lastBasis.Z - pose.Basis.Z) / seconds, pose.Basis) : Vector2.Zero;
+        float drag = Mathf.Lerp(0.009f, 0.065f, Mathf.SmoothStep(10, 20, air.WindSpeed));
+        var shear = drag * Project(wind, pose.Basis) - 0.075f * turn.LimitLength(4);
+        _forces = new(Project(Vector3.Down, pose.Basis), shear, air.WindSpeed, camera.GetViewport().GetVisibleRect().Size.Aspect());
+        _lastBasis = pose.Basis;
+        _hasPose = true;
+    }
+
+    private static Vector2 Project(Vector3 world, Basis basis) => new(world.Dot(basis.X), -world.Dot(basis.Y));
+
+    public void SetWaterline(Vector4 depths, float seconds = 0)
     {
         if (!depths.IsFinite()) throw new ArgumentOutOfRangeException(nameof(depths));
         if (!float.IsFinite(seconds) || seconds < 0) throw new ArgumentOutOfRangeException(nameof(seconds));
-        if (_sweep.Observe(depths, seconds))
-        {
-            _glass.SetShaderParameter("sweep_active", true);
-            _glass.SetShaderParameter("sweep_decay", 0f);
-            UpdateActivity();
-        }
-        float shallowest = depths[(int)depths.MinAxisIndex()];
-        float deepest = depths[(int)depths.MaxAxisIndex()];
-        if (shallowest > MeniscusMarginMeters || deepest < -MeniscusMarginMeters)
-        {
-            HideWaterline();
-            return;
-        }
-        _glass.SetShaderParameter("corner_depth_m", depths);
-        if (_waterlineVisible) return;
-        _waterlineVisible = true;
-        _glass.SetShaderParameter("show_waterline", true);
-        Show();
+        float elapsed = seconds * _rate;
+        var before = _observed ? _depths : depths;
+        bool active = _history.Active;
+        bool changed = depths != _depths || !_observed;
+        _depths = depths;
+        _observed = true;
+        if (_history.Step(before, depths, elapsed, seconds > 0, _forces))
+            _glass.SetShaderParameter("wet_map", _history.Texture);
+        if (active != _history.Active) _glass.SetShaderParameter("wet_history", _history.Active);
+        bool line = LensHistory.Min(depths) <= MeniscusMarginMeters && LensHistory.Max(depths) >= -MeniscusMarginMeters;
+        if ((changed || active != _history.Active) && (line || _history.Active))
+            _glass.SetShaderParameter("corner_depth_m", depths);
+        if (line != _line) _glass.SetShaderParameter("show_waterline", line);
+        _line = line;
+        AdvancePlunge(elapsed);
+        UpdateVisibility();
     }
 
-    public void HideWaterline()
-    {
-        if (!_waterlineVisible) return;
-        _glass.SetShaderParameter("show_waterline", false);
-        _waterlineVisible = false;
-        UpdateActivity();
-    }
+    internal void AdvanceHeld(double seconds) => SetWaterline(_depths, (float)seconds);
 
-    private void FinishFilm()
+    private void UpdateVisibility()
     {
-        _phase = FilmPhase.Dry;
-        _glass.SetShaderParameter("film_phase", (int)_phase);
-        UpdateActivity();
-    }
-
-    private void UpdateActivity()
-    {
-        bool timed = _phase != FilmPhase.Dry || _sweep.Active;
-        Visible = _warmingSceneCopy || _waterlineVisible || timed;
-        SetProcess(timed);
+        bool visible = _warming || _line || _history.Active || _plungeDuration > 0;
+        if (Visible != visible) Visible = visible;
     }
 
     public void CrossSurface(bool submerged, float strength)
     {
         if (!float.IsFinite(strength) || strength < 0 || strength > 1)
             throw new ArgumentOutOfRangeException(nameof(strength));
-        _phase = submerged ? FilmPhase.Plunge : FilmPhase.Drain;
-        _age = 0;
-        _hold = submerged ? 0 : HoldSeconds * strength;
-        _duration = submerged ? Mathf.Lerp(GrazingPlungeSeconds, FullPlungeSeconds, strength)
-            : _hold + DrySeconds * Mathf.Lerp(0.45f, 1.0f, strength);
-        _pattern = Mathf.PosMod(_pattern + PatternStride, 251.0f);
-        _glass.SetShaderParameter("pattern_seed", _pattern);
-        _glass.SetShaderParameter("film_phase", (int)_phase);
-        _glass.SetShaderParameter("coverage", strength);
-        SetFilmTime();
-        Show();
-        SetProcess(true);
+        _plungeDuration = submerged ? Mathf.Lerp(GrazingPlungeSeconds, FullPlungeSeconds, strength) : 0;
+        _plungeAge = 0;
+        _freshPlunge = submerged;
+        _glass.SetShaderParameter("plunging", submerged);
+        if (submerged)
+        {
+            _pattern = Mathf.PosMod(_pattern + 17.31f, 251f);
+            _glass.SetShaderParameter("pattern_seed", _pattern);
+            _glass.SetShaderParameter("coverage", strength);
+        }
+        UpdateVisibility();
     }
 
-    public override void _Process(double delta)
+    private void AdvancePlunge(float seconds)
     {
-        if (_sweep.Active)
+        if (_plungeDuration <= 0) return;
+        if (!_freshPlunge) _plungeAge += seconds;
+        _freshPlunge = false;
+        if (_plungeAge >= _plungeDuration)
         {
-            _sweep.Advance(delta);
-            _glass.SetShaderParameter("sweep_decay", _sweep.Decay);
-            if (!_sweep.Active)
-            {
-                _glass.SetShaderParameter("sweep_active", false);
-                UpdateActivity();
-            }
+            _plungeDuration = 0;
+            _glass.SetShaderParameter("plunging", false);
+            return;
         }
-        if (_phase == FilmPhase.Dry) return;
-        _age += (float)delta;
-        if (_age >= _duration)
-            FinishFilm();
-        else
-            SetFilmTime();
-    }
-
-    private void SetFilmTime()
-    {
-        if (_phase == FilmPhase.Plunge && GetViewport().GetCamera3D() is Camera3D camera)
-        {
-            var basis = camera.GetCameraTransform().Basis;
-            _glass.SetShaderParameter("buoyancy_screen", new Vector2(basis.X.Y, -basis.Y.Y));
-        }
-        _glass.SetShaderParameter("film_age", _age);
-        _glass.SetShaderParameter("dry_fraction", Mathf.Clamp((_age - _hold) / (_duration - _hold), 0, 1));
+        _glass.SetShaderParameter("buoyancy_screen", -_forces.Gravity);
+        _glass.SetShaderParameter("film_age", _plungeAge);
+        _glass.SetShaderParameter("dry_fraction", _plungeAge / _plungeDuration);
     }
 }

@@ -21,11 +21,11 @@ float mammatus_floor(vec2 xz) {
 float local_mammatus_cover(vec2 world) {
 	float cover = 0.0;
 	for (int i = 0; i < mammatus_patch_count; i++) {
-		vec4 patch = mammatus_patches[i];
+		vec4 pouch_patch = mammatus_patches[i];
 		float feather = mammatus_feather_km[i];
-		float radius = distance(world, patch.xy);
-		float edge = feather > 0.0 ? smoothstep(patch.z - feather, patch.z, radius) : step(patch.z, radius);
-		cover = max(cover, patch.w * (1.0 - edge));
+		float radius = distance(world, pouch_patch.xy);
+		float edge = feather > 0.0 ? smoothstep(pouch_patch.z - feather, pouch_patch.z, radius) : step(pouch_patch.z, radius);
+		cover = max(cover, pouch_patch.w * (1.0 - edge));
 	}
 	return cover;
 }
@@ -35,11 +35,11 @@ bool mammatus_crosses_ray(vec3 eye, vec3 ray, vec2 span) {
 	if (span.y <= span.x) { return false; }
 	float horizontal_speed_sq = max(dot(ray.xz, ray.xz), 1e-12);
 	for (int i = 0; i < mammatus_patch_count; i++) {
-		vec4 patch = mammatus_patches[i];
-		vec2 offset = patch.xy - eye.xz;
+		vec4 pouch_patch = mammatus_patches[i];
+		vec2 offset = pouch_patch.xy - eye.xz;
 		float closest = clamp(dot(offset, ray.xz) / horizontal_speed_sq, span.x, span.y);
 		vec2 separation = offset - ray.xz * closest;
-		if (dot(separation, separation) < patch.z * patch.z && patch.w > 0.0) { return true; }
+		if (dot(separation, separation) < pouch_patch.z * pouch_patch.z && pouch_patch.w > 0.0) { return true; }
 	}
 	return false;
 }

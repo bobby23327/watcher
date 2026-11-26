@@ -57,3 +57,10 @@ text = "拍岸浪花"
 unique_name_in_owner = true
 size_flags_horizontal = 3
 tooltip_text = "调整巡视镜头中的飞溅浪花。半分辨率沿宽、高各绘制一半，再按场景深度合成。"
+
+[node name="OffshoreLabel" type="Label" parent="."]
+text = "灯塔远光"
+
+[node name="OffshoreBeam" type="OptionButton" parent="."]
+unique_name_in_owner = true
+size_flags_horizontal = 3

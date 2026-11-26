@@ -173,6 +173,21 @@ internal sealed class WaveBarrierGeometry
         return WaveBarrierSlice.WaterlineAt(_slices, offshoreRiseMeters);
     }
 
+    internal RogueBarrier RogueBarrierAt(Vector2 focus, Vector2 heading, float rise, float tide)
+    {
+        const float FocusReach = 100;
+        float nearest = FocusReach * FocusReach;
+        RogueBarrier best = default;
+        foreach (var mesh in _slices)
+        {
+            if (!mesh.TryRogueBarrier(rise, tide, focus, heading, out var barrier, out float distance) || distance >= nearest)
+                continue;
+            nearest = distance;
+            best = barrier;
+        }
+        return best;
+    }
+
     public void Shutdown()
     {
         if (_disposed) return;

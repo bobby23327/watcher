@@ -47,6 +47,7 @@ vec3 ribbon_wave_displacement(vec2 source, float blend) {
 	if (fft_sea_gains.y > 0.0) {
 		wave += fft_interpolated_field(fft_tile_uv(source, FFT_DOMAIN_M.y, FFT_TILE_ROWS), blend) * fft_sea_gains.y;
 	}
+	wave = special_sea_orbit(source, wave_clock, wave + cross_sea_displacement(source));
 	wave.xz *= orbital_steepness;
 	return wave;
 }

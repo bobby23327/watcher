@@ -13,13 +13,14 @@ public partial class OceanWaterline : AsyncSceneTest
     public const float MinStormReliefM = 4.0f;
     public const float MaxCalmReliefM = 0.12f;
     public static readonly Godot.Collections.Array<float> SampleIntervals = new() { 0.25f, 7.0f, 19.0f, 41.0f };
-    public static readonly Godot.Collections.Array<string> MaterialInputs = new()
-    {
+    public static readonly Godot.Collections.Array<string> MaterialInputs =
+    [
         "offshore_rise_m",
         "rock_waterlines", "rock_chart", "rock_slices", "rock_lap_activity",
         "u_CoastBounds", "u_BarrierMap", "u_PitWaveSupport", "u_PoolStateMap", "u_TideLevel", "u_WaveEnvelope",
         "ocean_wind",
         "fft_sea_field",
+        ..CrossSea.ShaderInputs, ..SpecialSea.ShaderInputs,
         "fft_sea_times",
         "fft_swell_peak_m",
         "fft_sea_gains",
@@ -34,7 +35,7 @@ public partial class OceanWaterline : AsyncSceneTest
         "coastal_bed", "coastal_grid",
         "particle_wave_times",
         "particle_wave_gain"
-    };
+    ];
     private enum ProbeMode { Waterline, BreakerSeam, PitBank }
     private const float MaxSeamContrast = 0.05f;
     private const float MinBreakingSignal = 0.55f;
@@ -76,8 +77,36 @@ public partial class OceanWaterline : AsyncSceneTest
         CheckReversedRipples();
         maximumError = Mathf.Max(maximumError, await MeasureOffshoreWaterline());
         await CheckPitBank();
+        maximumError = Mathf.Max(maximumError, await MeasureSquareSea());
         var wavesPresent = relief[0] > MinFairReliefM && relief[1] > MinStormReliefM && relief[2] < MaxCalmReliefM;
         Quit(!continuous || !wavesPresent || !float.IsFinite(maximumError) || maximumError > ToleranceMeters ? 1 : 0);
+    }
+
+    private async Task<float> MeasureSquareSea()
+    {
+        _sea.SetOffshoreRise(0);
+        _sea.SquareSeaPreview = true;
+        _sea.SetSeaState(Vector2.Zero);
+        _probe.SetShaderParameter("probe_mode", (int)ProbeMode.Waterline);
+        _probe.SetShaderParameter("domain_meters", 0f);
+        float maxError = 0;
+        foreach (float step in new[] { 2f, 2f, 1f, 2f })
+        {
+            _sea._Process(step);
+            BindSurfaceInputs();
+            foreach (var point in SquareSeaTest.ProbePositions)
+            {
+                _probe.SetShaderParameter("probe_origin", point);
+                await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+                using var image = _field.GetTexture().GetImage();
+                var wave = image.GetPixel(0, 0);
+                float error = Mathf.Abs(_sea.SampleHeight(point + new Vector2(wave.R, wave.B)) - wave.G);
+                if (!float.IsFinite(error)) throw new System.InvalidOperationException($"Invalid square sea at {point}.");
+                maxError = Mathf.Max(maxError, error);
+            }
+        }
+        GD.Print($"Cross-sea fixed-probe CPU/GPU waterline error: {maxError:F6} m.");
+        return maxError;
     }
 
     private async Task CheckPitBank()

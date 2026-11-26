@@ -1,0 +1,135 @@
+using Godot;
+using System;
+using System.Collections.Generic;
+
+internal sealed class RainDepthLayers : IDisposable
+{
+    // Bits 20–23 are used by the waterline and shore-spray renderers. Only rain cameras see these two.
+    internal const uint StaticLayer = 1u << 24, MovingLayer = 1u << 25;
+    private const uint SourceMask = 1u | (1u << 17);
+    private readonly World3D _world;
+    private readonly ScopedSceneNodes _scope;
+    private readonly HashSet<Node3D> _movingRoots;
+    private readonly HashSet<Shader> _transparent;
+    private readonly Dictionary<GeometryInstance3D, Member> _stationary = new(), _moving = new();
+    private bool _staticChanged, _movingChanged;
+
+    private sealed class Member(GeometryInstance3D source)
+    {
+        private uint _owned;
+        internal bool Mark(uint layer, bool include)
+        {
+            uint before = source.Layers;
+            if (include && (before & layer) == 0)
+            {
+                source.Layers = before | layer;
+                _owned |= layer;
+            }
+            else if (!include && (_owned & layer) != 0) Restore();
+            return include;
+        }
+
+        internal void Restore()
+        {
+            if (_owned != 0) source.Layers &= ~_owned;
+            _owned = 0;
+        }
+    }
+
+    internal RainDepthLayers(Node3D owner, Shader[] transparent, Node3D[] movingRoots)
+    {
+        _world = owner.GetWorld3D();
+        _movingRoots = new(movingRoots);
+        _transparent = new(transparent);
+        Node root = owner;
+        while (root is not WatchStation && root.GetParent() != null && root is not Viewport)
+            root = root.GetParent();
+        _scope = new ScopedSceneNodes(root, node => node is GeometryInstance3D, Register, Remove);
+    }
+
+    private bool MovesWithRoof(Node node)
+    {
+        for (Node parent = node; parent is not null and not Viewport; parent = parent.GetParent())
+            if (parent is Node3D spatial && _movingRoots.Contains(spatial)) return true;
+        return false;
+    }
+
+    private void Register(Node node)
+    {
+        var source = (GeometryInstance3D)node;
+        if (source.GetWorld3D() != _world) return;
+        bool moving = MovesWithRoof(source);
+        var set = moving ? _moving : _stationary;
+        if (!set.TryAdd(source, new Member(source))) return;
+        if (moving) _movingChanged |= Eligible(source);
+        else _staticChanged |= Eligible(source);
+    }
+
+    private void Remove(Node node)
+    {
+        var source = (GeometryInstance3D)node;
+        if (_stationary.Remove(source, out var member)) _staticChanged |= (source.Layers & StaticLayer) != 0;
+        else if (_moving.Remove(source, out member)) _movingChanged |= (source.Layers & MovingLayer) != 0;
+        else return;
+        member.Restore();
+    }
+
+    internal void SetMovingRoofs(Node3D[] roots)
+    {
+        if (_movingRoots.SetEquals(roots)) return;
+        _movingRoots.Clear();
+        _movingRoots.UnionWith(roots);
+        var changed = new List<GeometryInstance3D>();
+        foreach (var source in _stationary.Keys) if (MovesWithRoof(source)) changed.Add(source);
+        foreach (var source in _moving.Keys) if (!MovesWithRoof(source)) changed.Add(source);
+        foreach (var source in changed) { Remove(source); Register(source); }
+    }
+
+    // The compositor reads after opaque drawing. A material that only blends afterwards cannot add depth.
+    private bool Eligible(GeometryInstance3D source)
+    {
+        if ((source.Layers & SourceMask) == 0) return false;
+        if (source.MaterialOverlay != null || source.MaterialOverride?.NextPass != null) return true;
+        return source.MaterialOverride switch
+        {
+            ShaderMaterial shader => !_transparent.Contains(shader.Shader),
+            BaseMaterial3D standard => standard.Transparency != BaseMaterial3D.TransparencyEnum.Alpha,
+            _ => true
+        };
+    }
+
+    internal (bool Stationary, bool Moving) FlushChanges()
+    {
+        _scope.Flush();
+        var changes = (_staticChanged, _movingChanged);
+        _staticChanged = _movingChanged = false;
+        return changes;
+    }
+
+    internal void SynchronizeStatic()
+    {
+        foreach (var (source, member) in _stationary)
+            member.Mark(StaticLayer, Eligible(source));
+    }
+
+    internal bool SynchronizeMoving(Transform3D view, Aabb volume)
+    {
+        bool inView = false;
+        foreach (var (source, member) in _moving)
+        {
+            if (!member.Mark(MovingLayer, Eligible(source)) || !source.IsVisibleInTree()) continue;
+            var bounds = source.CustomAabb == default ? source.GetAabb() : source.CustomAabb;
+            inView |= volume.Intersects((view * source.GlobalTransform) * bounds.Grow(source.ExtraCullMargin + 0.25f));
+        }
+        return inView;
+    }
+
+    public void Dispose()
+    {
+        _scope.Dispose();
+        foreach (var member in _stationary.Values) member.Restore();
+        foreach (var member in _moving.Values) member.Restore();
+        _stationary.Clear();
+        _moving.Clear();
+    }
+}

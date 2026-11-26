@@ -16,6 +16,8 @@ public partial class PorchPuddle : MeshInstance3D, IEnvironmentPlayback, IRainBa
     private readonly Vector4[] _rings = new Vector4[RingCapacity];
     private readonly RandomNumberGenerator _rain = new();
     private Vector2 _size;
+    private const float PressureSeconds = 0.38f;
+    private float _pressureAge = PressureSeconds;
     private float _rainRate, _credit, _rate = 1;
     internal int ActiveRings { get; private set; }
     public float EnvironmentRate { set => _rate = value; }
@@ -25,10 +27,36 @@ public partial class PorchPuddle : MeshInstance3D, IEnvironmentPlayback, IRainBa
         if (!float.IsFinite(fill) || !float.IsFinite(impacts) || fill < 0 || fill > 1 || impacts < 0 || impacts > 1)
             throw new System.ArgumentOutOfRangeException(nameof(fill), "Pool fill and rain impacts must be fractions.");
         _rainRate = impacts * impacts;
+        _surface.SetShaderParameter("rain_mm_h", 100 * _rainRate);
         if (fill == _fill) return;
         _fill = fill;
         if (fill == 0) ClearRings();
         _surface.SetShaderParameter("fill", fill);
+    }
+
+    private LayeredRain _cover;
+
+    internal void BindRainCover(LayeredRain rain)
+    {
+        _cover = rain;
+        rain.BindPrecipitationCover((ShaderMaterial)MaterialOverride);
+    }
+
+    public override void _ExitTree()
+    {
+        _cover?.UnbindPrecipitationCover((ShaderMaterial)MaterialOverride);
+        _cover = null;
+        RequestReady();
+    }
+
+    public void ApplyPressure(float strength)
+    {
+        if (!float.IsFinite(strength) || strength < 0 || strength > 1)
+            throw new System.ArgumentOutOfRangeException(nameof(strength));
+        if (_fill <= 0 || _rate == 0) return;
+        _pressureAge = 0;
+        _surface.SetShaderParameter("pressure_strength", strength);
+        _surface.SetShaderParameter("pressure_age", _pressureAge);
     }
 
     public override void _Ready()
@@ -42,6 +70,11 @@ public partial class PorchPuddle : MeshInstance3D, IEnvironmentPlayback, IRainBa
 
     public override void _Process(double delta)
     {
+        if (_pressureAge < PressureSeconds && _rate > 0)
+        {
+            _pressureAge = Mathf.Min(PressureSeconds, _pressureAge + (float)delta);
+            _surface.SetShaderParameter("pressure_age", _pressureAge);
+        }
         var observer = GetViewport().GetCamera3D();
         if (_fill <= 0 || !IsVisibleInTree() || !GodotObject.IsInstanceValid(observer))
         {

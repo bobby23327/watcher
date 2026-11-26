@@ -20,10 +20,15 @@ public partial class PatrolStorm : Node
     private PatrolBreathVapor _breath;
     private PatrolStormInteraction _interaction;
     private CoastalSubmersion _water;
+    private WetLens _wetLens;
     private Surf _surf;
     private StormThunder _thunder;
     private bool _controlled;
+    private bool _inOvertoppingWave;
     private float _restFov, _waveRefractory;
+    private bool _sampled;
+    private float _stumble;
+    private StormWaterPressure _pressure;
 
     internal void Bind(PatrolPlayer player, WatchStation station)
     {
@@ -35,6 +40,7 @@ public partial class PatrolStorm : Node
         _breath = Require<PatrolBreathVapor>(this, "Breath");
         _interaction = Require<PatrolStormInteraction>(this, "Interaction");
         _water = Require<CoastalSubmersion>(station, "Submersion");
+        _wetLens = Require<WetLens>(_water, "WetLens");
         _surf = Require<Surf>(station, "Weather/Sea/Surf");
         _thunder = Require<StormThunder>(station, "Soundscape/Thunder");
         RouteFootsteps(player, station);
@@ -47,6 +53,7 @@ public partial class PatrolStorm : Node
         _player.TreeExiting += Unbind;
         _surf.RockStruck += RockStruck;
         _thunder.NearPealArrived += VibrateOnImpact;
+        _thunder.PressureArrived += PressureArrived;
     }
 
     private static T Require<T>(Node parent, NodePath path) where T : Node =>
@@ -70,24 +77,61 @@ public partial class PatrolStorm : Node
     {
         _head.Reset();
         _optics.Reset();
+        _wetLens.SetDrivingRain(0);
         _breath.Reset();
         _pad.Stop();
         _probe.Reset();
         _exposure = default;
         _waveRefractory = 0;
+        _sampled = false;
+        _inOvertoppingWave = false;
+        _stumble = 0;
+        _pressure?.Clear();
         _player.Lens.Fov = _restFov;
     }
 
-    internal void SamplePhysics(float delta) => _exposure = _probe.Sample(delta);
+    internal void SamplePhysics(float delta)
+    {
+        var next = _probe.Sample(delta);
+        if (_sampled && next.WindSpeed >= 17 && next.Gale - _exposure.Gale > 0.45f && _stumble == 0)
+        {
+            var basis = _player.Lens.GlobalBasis;
+            _head.WindSlam(new(next.Downwind.Dot(basis.X), next.Downwind.Dot(basis.Z)));
+            _stumble = 0.32f;
+        }
+        _sampled = true;
+        _exposure = next;
+        _stumble = Mathf.Max(0, _stumble - delta);
+        SampleOvertopping();
+        _pressure?.Advance(delta, _player.GlobalPosition, _station.Clock.RateMultiplier);
+    }
 
-    internal Vector3 WalkVelocity(Vector3 intended) =>
-        _exposure.WalkVelocity(intended, HeadwindSpeedLoss, DownwindDrift, StandingGustDrift);
+    private void SampleOvertopping()
+    {
+        float load = _surf.OvertoppingLoadAt(_player.GlobalPosition);
+        if (!_inOvertoppingWave && load > 0.12f)
+        {
+            _head.Pressure(load);
+            _pad.Strike(load);
+            Ripple(load);
+            _inOvertoppingWave = true;
+        }
+        if (load <= 0) _inOvertoppingWave = false;
+    }
+
+    internal Vector3 WalkVelocity(Vector3 intended)
+    {
+        var walking = _exposure.WalkVelocity(intended * (1 - 1.6f * _stumble), HeadwindSpeedLoss,
+            DownwindDrift, StandingGustDrift);
+        return _surf.ApplyOvertopping(_player.GlobalPosition, walking);
+    }
 
     internal void Present(float delta, Vector3 origin, Vector3 aim, float movementFov)
     {
         var lens = _player.Lens;
         if (_water.IsSubmerged)
         {
+            _wetLens.SetDrivingRain(0);
             _head.Reset();
             _optics.Reset();
             _breath.Reset();
@@ -115,7 +159,11 @@ public partial class PatrolStorm : Node
         float structure = Mathf.SmoothStep(7, HorizontalWind.GaleSpeed, speed);
         _pad.Advance(delta, structure, _exposure.Load);
         float localFlow = _exposure.WindSpeed * Mathf.Lerp(0.85f, 1.25f, _exposure.Gust);
-        _optics.Advance(delta, _exposure.Rain, projectedWind * localFlow);
+        var basis = _player.Lens.GlobalBasis;
+        float facing = Mathf.Max(0, basis.Z.Dot(_exposure.Downwind)) * Mathf.SmoothStep(-0.55f, -0.1f, -basis.Z.Y);
+        float storm = Mathf.SmoothStep(9, 17, _exposure.WindSpeed);
+        _wetLens.SetDrivingRain(_exposure.Rain * facing * storm);
+        _optics.Advance(delta, _exposure.Rain * (1 - storm), projectedWind * localFlow);
         _breath.Advance(delta, _player.Lens, _exposure.Breath, _exposure.Downwind * localFlow);
     }
 
@@ -128,13 +176,26 @@ public partial class PatrolStorm : Node
 
     private void RockStruck(Vector3 source, float launchSpeed)
     {
-        if (!_controlled || _water.IsSubmerged || _waveRefractory > 0 || _station.Weather != WatchStation.SeaState.Squall) return;
+        if (!_controlled || _water.IsSubmerged || _waveRefractory > 0) return;
+        var sea = _station.Ocean.Sea;
+        bool rogue = sea.SpecialWaves.Active(SpecialWave.RogueWave)
+            && sea.SpecialWaves.AffectsSurface(sea.ToCoastXZ(new Vector2(source.X, source.Z)));
+        if (_station.Weather != WatchStation.SeaState.Squall && !rogue) return;
         float height = Mathf.SmoothStep(5.5f, 8.4f, launchSpeed);
         float distance = source.DistanceTo(_player.EyePosition());
         float load = height * (1f - Mathf.SmoothStep(12, 78, distance));
         if (load < 0.22f) return;
         _waveRefractory = 2.8f;
-        _pad.Strike(0.82f * load);
+        _pad.Strike((rogue ? 1f : 0.82f) * load);
+        _head.Pressure(load * 0.55f);
+        Ripple(load * 0.4f);
+        var eye = _player.Lens;
+        var direction = (source - eye.GlobalPosition).Normalized();
+        float splash = load * (1 - Mathf.SmoothStep(5, 22, distance)) * Mathf.Max(0, -eye.GlobalBasis.Z.Dot(direction));
+        if (splash <= 0.08f || _station.Exposure.Sample(eye.GlobalPosition).Sheltered) return;
+        var uv = eye.UnprojectPosition(source) / eye.GetViewport().GetVisibleRect().Size;
+        _wetLens.Splash(uv.Clamp(Vector2.One * 0.08f, Vector2.One * 0.92f), splash);
+        _head.Recoil(splash);
     }
 
     private void VibrateOnImpact(float strength)
@@ -148,6 +209,20 @@ public partial class PatrolStorm : Node
         if (_controlled) _pad.Strike(strength);
     }
 
+    private void PressureArrived(Vector3 source, float load)
+    {
+        if (!_controlled || _water.IsSubmerged) return;
+        _head.Pressure(load);
+        Ripple(load);
+    }
+
+    private void Ripple(float load)
+    {
+        if (RenderingServer.GetRenderingDevice() == null) return;
+        _pressure ??= new StormWaterPressure(_station.Ocean.Sea);
+        _pressure.Strike(load);
+    }
+
     public override void _ExitTree() => Unbind();
 
     private void Unbind()
@@ -159,6 +234,9 @@ public partial class PatrolStorm : Node
         _player.TreeExiting -= Unbind;
         _surf.RockStruck -= RockStruck;
         _thunder.NearPealArrived -= VibrateOnImpact;
+        _thunder.PressureArrived -= PressureArrived;
+        _pressure?.Dispose();
+        _pressure = null;
         _interaction.DoorSlam -= DoorSlam;
         _interaction.Unbind();
         _station = null;

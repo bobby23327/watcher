@@ -29,6 +29,30 @@ public partial class OilPaintEffect : CompositorEffect
     private readonly object _settingsLock = new();
     private float[] _settings = new OilPaintProfile().Pack(0.0f);
     private bool _failed;
+    private Vector3 _strike;
+    private Vector4 _storm;
+    private OffshoreBeam _beam;
+    private float _beamWind;
+
+    internal void PublishBeam(OffshoreBeam beam, float wind)
+    {
+        lock (_settingsLock) (_beam, _beamWind) = (beam, wind);
+    }
+    internal bool PaintEnabled { get; private set; } = true;
+
+    internal void SetPaintEnabled(bool enabled)
+    {
+        lock (_settingsLock) PaintEnabled = enabled;
+    }
+
+    internal void StormFrame(Vector3 strike, float shadow, float bleach, float ring, float pressure)
+    {
+        lock (_settingsLock)
+        {
+            _strike = strike;
+            _storm = new(shadow, bleach, ring >= 0 ? 1 + ring : 0, pressure);
+        }
+    }
     private readonly int _algorithmSlot = OilPaintProfile.Dials.Count + 1;
     private readonly int _strengthSlot = Array.IndexOf(OilPaintProfile.Dials.Keys.ToArray(), "strength");
     private readonly int _radiusSlot = Array.IndexOf(OilPaintProfile.Dials.Keys.ToArray(), "radius");
@@ -62,14 +86,19 @@ public partial class OilPaintEffect : CompositorEffect
         var size = buffers.GetInternalSize();
         if (size.X == 0 || size.Y == 0)
             return;
-        var camera = data.GetRenderSceneData().GetCamProjection();
-        var settings = FrameConstants(camera);
-        if (settings[_strengthSlot] <= 0.0f)
+        using var camera = data.GetRenderSceneData();
+        var settings = FrameConstants(camera.GetCamProjection(), camera.GetCamTransform());
+        OffshoreBeam beam;
+        float wind;
+        lock (_settingsLock) (beam, wind) = (_beam, _beamWind);
+        bool paint = settings[_strengthSlot] > 0.0f || settings[^6] != 0 || settings[^5] != 0;
+        if (!paint && !beam.Active)
             return;
-        var source = SceneCopy(buffers, size);
         for (int view = 0; view < buffers.GetViewCount(); view++)
         {
-            DrawView(buffers, (int)view, source, size, settings);
+            var source = paint ? SceneCopy(buffers, size) : buffers.GetDepthLayer((uint)view, false);
+            var optics = _gpu.Offshore.Prepare(buffers, camera, (uint)view, beam, wind);
+            DrawView(buffers, view, source, size, settings, optics, paint);
         }
     }
 
@@ -80,25 +109,39 @@ public partial class OilPaintEffect : CompositorEffect
         return buffers.CreateTexture(Context, Source, RenderingDevice.DataFormat.R16G16B16A16Sfloat, (uint)CopyUsage, RenderingDevice.TextureSamples.Samples1, size, (uint)1, (uint)1, false, false);
     }
 
-    private float[] FrameConstants(Projection camera)
+    private static float Pair(float lo, float hi) => BitConverter.Int32BitsToSingle(
+        BitConverter.HalfToUInt16Bits((Half)lo) | (BitConverter.HalfToUInt16Bits((Half)hi) << 16));
+
+    private float[] FrameConstants(Projection camera, Transform3D pose)
     {
         var inverse = camera.Inverse();
         lock (_settingsLock)
-            return [.. _settings, inverse.Z.Z, inverse.W.Z, inverse.Z.W, inverse.W.W];
+        {
+            float[] frame = [.. _settings, inverse.Z.Z, inverse.W.Z, inverse.Z.W, inverse.W.W];
+            if (!PaintEnabled) frame[_strengthSlot] = 0;
+            if (_storm.X > 0)
+            {
+                var light = pose.AffineInverse() * _strike;
+                frame[^7] = Pair(light.X * camera.X.X, -light.Y * Mathf.Abs(camera.Y.Y));
+                frame[^6] = Pair(-light.Z, _storm.X);
+            }
+            frame[^5] = Pair(_storm.Y, _storm.Z > 0 ? _storm.Z + Mathf.Round(_storm.W * 8) * 2 : 0);
+            return frame;
+        }
     }
 
-    private void DrawView(RenderSceneBuffersRD buffers, int view, Rid source, Vector2I size, float[] parameters)
+    private void DrawView(RenderSceneBuffersRD buffers, int view, Rid source, Vector2I size, float[] parameters, Rid optics, bool paint)
     {
         var target = buffers.GetColorLayer((uint)view, false);
         var groups = new Vector2I(Mathf.CeilToInt((float)size.X / LocalSize), Mathf.CeilToInt((float)size.Y / LocalSize));
         var depth = buffers.GetDepthLayer((uint)view, false);
-        var kuwahara = (int)parameters[_algorithmSlot] == (int)OilPaintProfile.Algorithm.Kuwahara;
+        var kuwahara = parameters[_strengthSlot] > 0 && (int)parameters[_algorithmSlot] == (int)OilPaintProfile.Algorithm.Kuwahara;
         var radius = Mathf.RoundToInt(parameters[_radiusSlot]);
-        if (!kuwahara || radius > TileRadiusLimit) CopyFrame(target, source, groups);
+        if (paint && (!kuwahara || radius > TileRadiusLimit)) CopyFrame(target, source, groups);
         Godot.Collections.Array<Rid> inputs = [source, depth];
         var boxes = kuwahara ? MeasureRegions(buffers, target, inputs, size, radius, parameters[^4..]) : inputs;
         var bindings = Bindings(source, depth, target, boxes);
-        Dispatch(_gpu.Main.Pipeline, bindings, groups, System.Runtime.InteropServices.MemoryMarshal.AsBytes(parameters.AsSpan()).ToArray());
+        Dispatch(_gpu.Main.Pipeline, bindings, groups, System.Runtime.InteropServices.MemoryMarshal.AsBytes(parameters.AsSpan()).ToArray(), optics);
     }
 
     private void CopyFrame(Rid target, Rid source, Vector2I groups)
@@ -157,11 +200,12 @@ public partial class OilPaintEffect : CompositorEffect
         Dispatch(_gpu.Tile.Pipeline, uniforms, groups, constants);
     }
 
-    private void Dispatch(Rid pipeline, Rid uniforms, Vector2I groups, byte[] constants)
+    private void Dispatch(Rid pipeline, Rid uniforms, Vector2I groups, byte[] constants, Rid optics = default)
     {
         var commands = _gpu.Device.ComputeListBegin();
         _gpu.Device.ComputeListBindComputePipeline(commands, pipeline);
         _gpu.Device.ComputeListBindUniformSet(commands, uniforms, (uint)0);
+        if (optics.IsValid) _gpu.Device.ComputeListBindUniformSet(commands, optics, 1);
         if (constants.Length != 0)
         {
             _gpu.Device.ComputeListSetPushConstant(commands, constants, (uint)constants.Length);

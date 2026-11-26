@@ -41,7 +41,7 @@ public partial class WeatherLightContinuity : AsyncSceneTest
 
     private void CheckPublishedLight()
     {
-        using var map = _water.GetShaderParameter("sea_cloud_later").As<Texture2D>().GetImage();
+        using var map = _water.GetShaderParameter("sea_cloud_near_later").As<Texture2D>().GetImage();
         int centre = map.GetWidth() / 2;
         float expected = 0;
         for (int y = centre - 1; y <= centre; y++)

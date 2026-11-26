@@ -1,6 +1,7 @@
 using Godot;
 using System;
 using System.Collections.Generic;
+using System.Runtime.InteropServices;
 
 public partial class RainSplashes : MultiMeshInstance3D
 {
@@ -8,24 +9,58 @@ public partial class RainSplashes : MultiMeshInstance3D
     private const float Radius = 7f;
     private const float Life = 0.28f;
     private const int Capacity = 1024;
+    // The native bulk setter copies every allocated slot, including the hidden part of a light shower.
+    internal const int BulkThreshold = 128;
+    private const int FloatsPerInstance = 16;
     private const float StrikesPerMm = 0.24f;
     private const float PeripheralRadius = 1.5f;
     private const float WalkingRampClearance = 0.30f;
     private const float OverhangCheckHeight = 5f;
     [Export] public StringName[] StoneImpactGroups { get; set; } = [];
-    private readonly record struct Strike(ImpactSurface Surface, Transform3D Local, float Age, float Seed);
+    internal readonly record struct Strike(ulong Id, ImpactSurface Surface, Transform3D Local, float Age, float Seed);
+    internal readonly record struct SlotOwner(ulong StrikeId, ulong SplashRevision);
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct InstanceData
+    {
+        private Vector4 _rowX, _rowY, _rowZ;
+        internal Color Custom;
+
+        internal void SetPose(in Transform3D pose)
+        {
+            _rowX = Row(pose.Basis.Row0, pose.Origin.X);
+            _rowY = Row(pose.Basis.Row1, pose.Origin.Y);
+            _rowZ = Row(pose.Basis.Row2, pose.Origin.Z);
+        }
+
+        private static Vector4 Row(Vector3 basis, float origin) => new(basis.X, basis.Y, basis.Z, origin);
+    }
+
+    private static readonly StringName WindParameter = "wind";
     private readonly Dictionary<MeshInstance3D, ImpactSurface> _surfaces = new();
     private readonly List<Strike> _live = new(Capacity);
     private readonly RandomNumberGenerator _random = new();
     private readonly PhysicsRayQueryParameters3D _cover = new();
+    private readonly float[] _instanceBuffer = new float[Capacity * FloatsPerInstance];
+    private readonly SlotOwner[] _slotOwners = new SlotOwner[Capacity];
+    private MultiMesh _spray;
+    private int _visibleCount;
+    private ulong _poseStep;
+    private ulong _nextStrikeId;
+    private ShaderMaterial _windMaterial;
+    private Vector2 _wind;
     private Weather _weather;
     private ExposureField _exposure;
     private IReadOnlyCollection<IRainBasin> _basins;
 
     public override void _Ready()
     {
-        Multimesh = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, UseCustomData = true,
+        _spray = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, UseCustomData = true,
             Mesh = MakeSpray(), InstanceCount = Capacity, VisibleInstanceCount = 0 };
+        Multimesh = _spray;
+        _visibleCount = 0;
+        Array.Clear(_instanceBuffer);
+        Array.Clear(_slotOwners);
     }
 
     internal void Bind(Weather weather, ExposureField exposure, IReadOnlyCollection<IRainBasin> basins)
@@ -47,7 +82,7 @@ public partial class RainSplashes : MultiMeshInstance3D
     {
         _surfaces.Clear();
         _live.Clear();
-        Multimesh.VisibleInstanceCount = 0;
+        SetVisibleCount(0);
     }
 
     internal void Remove(MeshInstance3D mesh)
@@ -58,36 +93,37 @@ public partial class RainSplashes : MultiMeshInstance3D
     public override void _PhysicsProcess(double delta)
     {
         var camera = GetViewport().GetCamera3D();
-        if (camera == null) { _live.Clear(); Multimesh.VisibleInstanceCount = 0; return; }
+        if (camera == null) { _live.Clear(); SetVisibleCount(0); return; }
         float seconds = (float)(delta * _weather.Clock.RateMultiplier);
         var eye = camera.GlobalPosition;
-        AdvanceStrikes(seconds, eye);
+        var inverse = GlobalTransform.AffineInverse();
+        _poseStep++;
+        AdvanceStrikes(_live, seconds, eye, _poseStep, inverse);
         if (seconds > 0)
         {
             foreach (var surface in _surfaces.Values)
-                Emit(surface, camera, Mathf.Min(seconds, Life));
+                Emit(surface, camera, eye, Mathf.Min(seconds, Life));
         }
-        DrawStrikes(eye);
+        DrawStrikes(eye, inverse);
     }
 
-    private void AdvanceStrikes(float seconds, Vector3 eye)
+    internal static void AdvanceStrikes(List<Strike> live, float seconds, Vector3 eye, ulong step, in Transform3D inverse)
     {
-        for (int i = _live.Count - 1; i >= 0; i--)
+        for (int i = live.Count - 1; i >= 0; i--)
         {
-            var hit = _live[i];
+            var hit = live[i];
             float age = hit.Age + seconds;
-            if (age >= Life || hit.Surface.Owner.ToGlobal(hit.Local.Origin).DistanceSquaredTo(eye) > Radius * Radius)
+            if (age >= Life || hit.Surface.WorldPoint(hit.Local.Origin, step, inverse).DistanceSquaredTo(eye) > Radius * Radius)
             {
-                _live[i] = _live[^1];
-                _live.RemoveAt(_live.Count - 1);
+                live[i] = live[^1];
+                live.RemoveAt(live.Count - 1);
             }
-            else _live[i] = hit with { Age = age };
+            else if (age != hit.Age) live[i] = hit with { Age = age };
         }
     }
 
-    private void Emit(ImpactSurface surface, Camera3D camera, float seconds)
+    private void Emit(ImpactSurface surface, Camera3D camera, Vector3 eye, float seconds)
     {
-        var eye = camera.GlobalPosition;
         var closest = surface.ClosestTo(eye);
         if (closest.DistanceSquaredTo(eye) > Radius * Radius || !surface.Owner.IsVisibleInTree()) return;
         float rate = _weather.RainRateAt(closest);
@@ -99,7 +135,7 @@ public partial class RainSplashes : MultiMeshInstance3D
             float distance = eye.DistanceSquaredTo(point);
             if (distance > Radius * Radius || (distance > PeripheralRadius * PeripheralRadius && !camera.IsPositionInFrustum(point))) continue;
             if (!Exposed(point)) continue;
-            _live.Add(new Strike(surface, local, _random.Randf() * seconds, _random.Randf()));
+            _live.Add(new Strike(++_nextStrikeId, surface, local, _random.Randf() * seconds, _random.Randf()));
         }
     }
 
@@ -118,20 +154,67 @@ public partial class RainSplashes : MultiMeshInstance3D
         return blocker.Count == 0;
     }
 
-    private void DrawStrikes(Vector3 eye)
+    private void DrawStrikes(Vector3 eye, in Transform3D inverse)
     {
-        var inverse = GlobalTransform.AffineInverse();
+        bool bulk = _live.Count >= BulkThreshold;
+        bool changed = false;
+        var slots = MemoryMarshal.Cast<float, InstanceData>(_instanceBuffer);
         for (int i = 0; i < _live.Count; i++)
         {
             var hit = _live[i];
-            Multimesh.SetInstanceTransform(i, inverse * hit.Surface.Owner.GlobalTransform * hit.Local);
-            Multimesh.SetInstanceCustomData(i, new Color(hit.Age, hit.Surface.Timber ? 1 : 0, hit.Seed, 1));
+            hit.Surface.CaptureFrames(_poseStep, inverse);
+            changed |= StageStrike(_spray, i, ref _slotOwners[i], ref slots[i], hit, bulk);
         }
-        Multimesh.VisibleInstanceCount = _live.Count;
+        if (bulk && changed) _spray.Buffer = _instanceBuffer;
+        SetVisibleCount(_live.Count);
         if (_live.Count == 0) return;
+        UpdateBounds(inverse * eye);
+        SetWind(_weather.SampleAt(eye).Velocity);
+    }
+
+    internal void UpdateBounds(Vector3 localEye)
+    {
         var extent = Vector3.One * (Radius + 1f);
-        CustomAabb = new Aabb(inverse * eye - extent, extent * 2);
-        ((ShaderMaterial)MaterialOverride).SetShaderParameter("wind", _weather.SampleAt(eye).Velocity);
+        var bounds = new Aabb(localEye - extent, extent * 2);
+        if (CustomAabb != bounds) CustomAabb = bounds;
+        // The RD backend otherwise rebuilds mesh bounds for each interpolated buffer upload.
+        if (_spray.CustomAabb != bounds) _spray.CustomAabb = bounds;
+    }
+
+    internal static bool StageStrike(MultiMesh mesh, int index, ref SlotOwner owner, ref InstanceData slot, in Strike hit, bool bulk)
+    {
+        bool newStrike = owner.StrikeId != hit.Id;
+        bool moved = newStrike || owner.SplashRevision != hit.Surface.SplashRevision;
+        bool aged = newStrike || slot.Custom.R != hit.Age;
+        if (moved)
+        {
+            var pose = hit.Surface.SplashFrame * hit.Local;
+            slot.SetPose(pose);
+            if (!bulk) mesh.SetInstanceTransform(index, pose);
+            owner = new SlotOwner(hit.Id, hit.Surface.SplashRevision);
+        }
+        if (aged)
+        {
+            slot.Custom = new Color(hit.Age, hit.Surface.Timber ? 1 : 0, hit.Seed, 1);
+            if (!bulk) mesh.SetInstanceCustomData(index, slot.Custom);
+        }
+        return moved || aged;
+    }
+
+    private void SetVisibleCount(int count)
+    {
+        if (_visibleCount == count) return;
+        _spray.VisibleInstanceCount = count;
+        _visibleCount = count;
+    }
+
+    private void SetWind(Vector2 wind)
+    {
+        var material = (ShaderMaterial)MaterialOverride;
+        if (material == _windMaterial && wind == _wind) return;
+        material.SetShaderParameter(WindParameter, wind);
+        _windMaterial = material;
+        _wind = wind;
     }
 
     private static ArrayMesh MakeSpray()

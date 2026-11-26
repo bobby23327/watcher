@@ -145,9 +145,39 @@ unique_name_in_owner = true
 columns = 3
 theme_override_constants/h_separation = 5
 
+[node name="SquareSea" type="CheckButton" parent="Layout/Weather/WeatherMenu/AirSettings"]
+unique_name_in_owner = true
+layout_mode = 2
+focus_mode = 0
+text = "方形浪"
+
+[node name="WaveEvents" type="HBoxContainer" parent="Layout/Weather/WeatherMenu/AirSettings"]
+
+[node name="CleanupSet" type="Button" parent="Layout/Weather/WeatherMenu/AirSettings/WaveEvents"]
+unique_name_in_owner = true
+focus_mode = 0
+text = "拍岸浪群"
+tooltip_text = "转向沙岸，先观察静水，再看四道长浪接连上岸"
+
+[node name="RogueWave" type="Button" parent="Layout/Weather/WeatherMenu/AirSettings/WaveEvents"]
+unique_name_in_owner = true
+focus_mode = 0
+text = "疯狗浪"
+tooltip_text = "在镜头前方的开放水面触发，12 个波秒后聚焦"
+
+[node name="Clapotis" type="Button" parent="Layout/Weather/WeatherMenu/AirSettings/WaveEvents"]
+unique_name_in_owner = true
+focus_mode = 0
+text = "驻波"
+tooltip_text = "转向迎浪的岩壁或防波堤，再按一次结束驻波"
+
 [node name="MeasuredWeather" type="Label" parent="Layout/Weather/WeatherMenu/AirSettings"]
 unique_name_in_owner = true
 tooltip_text = "当前镜头位置的实际风雨"
+
+[node name="WaveNotice" type="Label" parent="Layout/Weather/WeatherMenu/AirSettings"]
+unique_name_in_owner = true
+visible = false
 
 [node name="Rule" type="HSeparator" parent="Layout/Weather/WeatherMenu/AirSettings"]
 

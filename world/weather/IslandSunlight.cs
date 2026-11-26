@@ -4,6 +4,8 @@ using System.Collections.Concurrent;
 
 internal sealed class IslandSunlight
 {
+    private const int CropSide = 2;
+    private Rid _crop;
     private int _epoch;
     private float _earlier = 1f, _later = 1f;
     private float _blend = 1f;
@@ -36,10 +38,35 @@ internal sealed class IslandSunlight
         {
             var texture = RenderingServer.TextureGetRdTexture(viewportTexture);
             var device = RenderingServer.GetRenderingDevice();
+            if (!_crop.IsValid) _crop = CreateCrop(device);
+            const int start = SeaCloudShadows.MapSide / 2 - 1;
+            Check(device.TextureCopy(texture, _crop, new Vector3(start, start, 0), Vector3.Zero,
+                new Vector3(CropSide, CropSide, 1), 0, 0, 0, 0), "copy");
             var callback = Callable.From<byte[]>(bytes => _samples.Enqueue((epoch, reset, CenterTransmission(bytes, moon))));
-            var status = device.TextureGetDataAsync(texture, 0, callback);
-            if (status != Error.Ok) throw new InvalidOperationException($"Cannot read island sunlight: {status}.");
+            Check(device.TextureGetDataAsync(_crop, 0, callback), "read");
         }));
+    }
+
+    internal void ReleaseOnRenderThread() => RenderingServer.CallOnRenderThread(Callable.From(() =>
+    {
+        if (!_crop.IsValid) return;
+        RenderingServer.GetRenderingDevice().FreeRid(_crop);
+        _crop = default;
+    }));
+
+    private static Rid CreateCrop(RenderingDevice device)
+    {
+        using var format = new RDTextureFormat { Width = CropSide, Height = CropSide,
+            Format = RenderingDevice.DataFormat.R16G16B16A16Sfloat,
+            UsageBits = RenderingDevice.TextureUsageBits.CanCopyFromBit | RenderingDevice.TextureUsageBits.CanCopyToBit };
+        using var view = new RDTextureView();
+        var texture = device.TextureCreate(format, view);
+        return texture.IsValid ? texture : throw new InvalidOperationException("Cannot create island sunlight crop.");
+    }
+
+    private static void Check(Error error, string operation)
+    {
+        if (error != Error.Ok) throw new InvalidOperationException($"Cannot {operation} island sunlight: {error}.");
     }
 
     private void Accept(bool reset, float transmission)
@@ -51,13 +78,13 @@ internal sealed class IslandSunlight
 
     private static float CenterTransmission(byte[] rgbaHalf, bool moon)
     {
-        const int Side = SeaCloudShadows.MapSide, PixelBytes = 4 * sizeof(ushort);
-        if (rgbaHalf.Length != Side * Side * PixelBytes)
+        const int PixelBytes = 4 * sizeof(ushort);
+        if (rgbaHalf.Length != CropSide * CropSide * PixelBytes)
             throw new InvalidOperationException("The HDR solar projection requires RGBA half-float texels.");
         float total = 0f;
-        for (int y = Side / 2 - 1; y <= Side / 2; y++)
-        for (int x = Side / 2 - 1; x <= Side / 2; x++)
-            total += (float)BitConverter.ToHalf(rgbaHalf, (y * Side + x) * PixelBytes + (moon ? sizeof(ushort) : 0));
+        int channel = moon ? sizeof(ushort) : 0;
+        for (int pixel = 0; pixel < CropSide * CropSide; pixel++)
+            total += (float)BitConverter.ToHalf(rgbaHalf, pixel * PixelBytes + channel);
         return total * 0.25f;
     }
 }

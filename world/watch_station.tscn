@@ -1,5 +1,7 @@
 [gd_scene format=3]
 
+[ext_resource type="Script" path="res://world/weather/rain_surfaces/RunoffCurtain.cs" id="runoff_edge"]
+[ext_resource type="Script" path="res://world/storm_fixtures/StormFixtures.cs" id="storm_fixtures"]
 [ext_resource type="Script" path="res://world/WatchStation.cs" id="1"]
 [ext_resource type="PackedScene" path="res://world/island/flotsam/flotsam.tscn" id="offshore_flotsam"]
 [ext_resource type="Script" path="res://world/weather/wind/SceneWind.cs" id="scene_wind"]
@@ -44,7 +46,7 @@ shader = ExtResource("spray")
 script = ExtResource("1")
 Coast = NodePath("Coast")
 
-[node name="Coast" type="Node" parent="." node_paths=PackedStringArray("WeatherSystem", "ExposureField", "PrimaryShelter", "Island", "Strandline", "Shelf", "Flotsam", "Harbour", "Soundscape", "ClockDial", "WindObstacle", "LitterSources", "SurveyRoots")]
+[node name="Coast" type="Node" parent="." node_paths=PackedStringArray("WeatherSystem", "ExposureField", "PrimaryShelter", "Island", "Strandline", "Shelf", "Flotsam", "OvertoppingJetty", "LanternGlass", "Harbour", "Soundscape", "ClockDial", "WindObstacle", "MovingRainOccluders", "LitterSources", "SurveyRoots")]
 script = ExtResource("coast_bindings")
 WeatherSystem = NodePath("../Weather")
 ExposureField = NodePath("../Exposure")
@@ -54,9 +56,12 @@ Strandline = NodePath("../BasaltIsland/Littoral/ShingleAndWrack")
 Shelf = NodePath("../BasaltIsland/Littoral/ContinentalShelf")
 Flotsam = NodePath("../OffshoreFlotsam")
 Harbour = NodePath("../Harbour")
+OvertoppingJetty = NodePath("../Harbour/SupplyJetty")
+LanternGlass = NodePath("../LighthouseSite/Lighthouse/LanternRoom/Glazing")
 Soundscape = NodePath("../Soundscape")
 ClockDial = NodePath("../LighthouseSite/Quarters/WatchRoom/ShipsClock")
 WindObstacle = NodePath("../LighthouseSite/Lighthouse")
+MovingRainOccluders = [NodePath("../LighthouseSite/Lighthouse/EntryPorch/PorchDoor")]
 LitterSources = Array[NodePath]([NodePath("../BasaltIsland/Woodland/PineSites/HollowPine/Pine"), NodePath("../BasaltIsland/Woodland/PineSites/WestRidge/Pine")])
 SurveyRoots = Array[NodePath]([NodePath("../BasaltIsland"), NodePath("../Harbour"), NodePath("../Instruments"), NodePath("../LighthouseSite")])
 WindSurvey = ExtResource("station_coast")
@@ -171,6 +176,7 @@ unit_size = 2.0
 max_distance = 12.0
 script = ExtResource("rain_emitter")
 RainResponse = 7
+SurfaceNormal = Vector3(0.30, 0.95, 0)
 FullRainGainDb = -7.0
 Anchor = NodePath("../../Harbour/DieselStation")
 AnchorOffset = Vector3(0, 3, 0)
@@ -181,6 +187,7 @@ unit_size = 2.0
 max_distance = 10.0
 script = ExtResource("rain_emitter")
 RainResponse = 7
+SurfaceNormal = Vector3(0, 0.72, 0.69)
 FullRainGainDb = -10.0
 Anchor = NodePath("../../LighthouseSite/Lighthouse/LanternRoom/CopperRoof")
 AnchorOffset = Vector3(0, 16.6, 0)
@@ -211,6 +218,7 @@ unit_size = 2.0
 max_distance = 9.0
 script = ExtResource("rain_emitter")
 RainResponse = 6
+SurfaceNormal = Vector3(0, 0, 1)
 FullRainGainDb = -12.0
 Anchor = NodePath("../../LighthouseSite/Lighthouse")
 AnchorOffset = Vector3(0, 14.1, 3.36)
@@ -221,6 +229,7 @@ unit_size = 2.0
 max_distance = 7.0
 script = ExtResource("rain_emitter")
 RainResponse = 6
+SurfaceNormal = Vector3(-0.707107, 0, 0.707107)
 FullRainGainDb = -13.0
 Anchor = NodePath("../../LighthouseSite/Lighthouse/Shaft/StudyWindowLight")
 AnchorOffset = Vector3(0, 0, 0)
@@ -241,9 +250,64 @@ Surface = NodePath("../BasaltIsland/Satellite/RockCollision/JointedCliffs")
 Support = 0
 
 
+[node name="Runoff" type="Node3D" parent="."]
+
+[node name="LanternEave" type="MeshInstance3D" parent="Runoff" node_paths=PackedStringArray("Anchor", "WeatherSource")]
+layers = 524288
+cast_shadow = 0
+gi_mode = 0
+script = ExtResource("runoff_edge")
+Anchor = NodePath("../../LighthouseSite/Lighthouse")
+WeatherSource = NodePath("../../Weather")
+Lip = PackedVector3Array(3.613, 16.04, -0.968, 3.613, 16.04, 0.968, 2.645, 16.04, 2.645, 0.968, 16.04, 3.613, -0.968, 16.04, 3.613, -2.645, 16.04, 2.645, -3.613, 16.04, 0.968, -3.613, 16.04, -0.968, -2.645, 16.04, -2.645, -0.968, 16.04, -3.613, 0.968, 16.04, -3.613, 2.645, 16.04, -2.645, 3.613, 16.04, -0.968)
+FallMeters = 3.35
+
+[node name="ShedEave" type="MeshInstance3D" parent="Runoff" node_paths=PackedStringArray("Anchor", "WeatherSource")]
+layers = 524288
+cast_shadow = 0
+gi_mode = 0
+script = ExtResource("runoff_edge")
+Anchor = NodePath("../../Harbour/DieselStation")
+WeatherSource = NodePath("../../Weather")
+Lip = PackedVector3Array(3.27, 2.73, -2.4, 3.27, 2.73, 2.4)
+FallMeters = 2.1
+
+[node name="JettyEdge" type="MeshInstance3D" parent="Runoff" node_paths=PackedStringArray("Anchor", "WeatherSource")]
+layers = 524288
+cast_shadow = 0
+gi_mode = 0
+script = ExtResource("runoff_edge")
+Anchor = NodePath("../../Harbour/SupplyJetty")
+WeatherSource = NodePath("../../Weather")
+Lip = PackedVector3Array(1.67, -0.05, -0.42, 1.67, -0.06, 3.42)
+FallMeters = 1.35
+
+[node name="WestLedge" type="MeshInstance3D" parent="Runoff" node_paths=PackedStringArray("Anchor", "WeatherSource")]
+layers = 524288
+cast_shadow = 0
+gi_mode = 0
+script = ExtResource("runoff_edge")
+Anchor = NodePath("../../BasaltIsland")
+WeatherSource = NodePath("../../Weather")
+Lip = PackedVector3Array(-14.68, 12.68, 16.72, -14.85, 12.71, 15.82)
+FallMeters = 2.8
+
+[node name="EastLedge" type="MeshInstance3D" parent="Runoff" node_paths=PackedStringArray("Anchor", "WeatherSource")]
+layers = 524288
+cast_shadow = 0
+gi_mode = 0
+script = ExtResource("runoff_edge")
+Anchor = NodePath("../../BasaltIsland")
+WeatherSource = NodePath("../../Weather")
+Lip = PackedVector3Array(13.72, 13.08, 9.78, 12.83, 13.06, 9.48)
+FallMeters = 2.4
+
 [node name="SceneWind" type="Node" parent="." node_paths=PackedStringArray("Source")]
 script = ExtResource("scene_wind")
 Source = NodePath("../Weather")
+
+[node name="StormFixtures" type="Node3D" parent="."]
+script = ExtResource("storm_fixtures")
 
 [connection signal="WeatherChanged" from="." to="CoastalDetails" method="SetWeather"]
 [connection signal="WeatherChanged" from="." to="Instruments" method="SetWeather"]

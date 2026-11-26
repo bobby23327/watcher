@@ -2,11 +2,32 @@
 
 [ext_resource type="Script" path="res://world/weather/CrestFronts.cs" id="1"]
 [ext_resource type="Shader" path="res://world/weather/crest_lip.gdshader" id="2"]
+[ext_resource type="Texture2D" path="res://world/weather/breaker_section.res" id="shape"]
+[ext_resource type="Texture2D" path="res://world/weather/breaker_section_slopes.res" id="optics"]
+[ext_resource type="Shader" path="res://world/weather/beach_roller.gdshader" id="beach"]
 
 [sub_resource type="ShaderMaterial" id="LipWater"]
 resource_local_to_scene = true
 render_priority = 1
 shader = ExtResource("2")
+
+[sub_resource type="ShaderMaterial" id="BeachWater"]
+resource_local_to_scene = true
+render_priority = 2
+shader = ExtResource("beach")
+shader_parameter/breaker_section = ExtResource("shape")
+shader_parameter/breaker_optics = ExtResource("optics")
+
+[sub_resource type="PlaneMesh" id="BeachSection"]
+size = Vector2(2, 1)
+subdivide_width = 5
+subdivide_depth = 15
+
+[sub_resource type="MultiMesh" id="BeachRibbons"]
+resource_local_to_scene = true
+transform_format = 1
+use_custom_data = true
+mesh = SubResource("BeachSection")
 
 [sub_resource type="PlaneMesh" id="CurlSection"]
 size = Vector2(2, 1)
@@ -20,6 +41,7 @@ use_custom_data = true
 mesh = SubResource("CurlSection")
 
 [node name="CrestFronts" type="MultiMeshInstance3D"]
+physics_interpolation_mode = 2
 script = ExtResource("1")
 layers = 524288
 cast_shadow = 0
@@ -27,3 +49,11 @@ gi_mode = 0
 extra_cull_margin = 14.0
 multimesh = SubResource("Lips")
 material_override = SubResource("LipWater")
+
+[node name="BeachRollers" type="MultiMeshInstance3D" parent="."]
+layers = 524288
+cast_shadow = 0
+gi_mode = 0
+custom_aabb = AABB(-120, -16, -120, 240, 108, 240)
+multimesh = SubResource("BeachRibbons")
+material_override = SubResource("BeachWater")

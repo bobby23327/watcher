@@ -79,7 +79,8 @@ internal sealed partial class CoastalImpactGpu
         if (_bound == input && _seaSet.IsValid && _device.UniformSetIsValid(_seaSet)) return;
         if (_seaSet.IsValid && _device.UniformSetIsValid(_seaSet)) Free(ref _seaSet);
         _seaSet = CreateSet(1, Sampled(0, _wrap, input.Fft), Sampled(1, _clamp, input.Shelter),
-            Sampled(2, _clamp, input.Bed), Sampled(3, _clamp, input.Packets));
+            Sampled(2, _clamp, input.Bed), Sampled(3, _clamp, input.Packets), Sampled(4, _clamp, input.Crossing),
+            Sampled(5, _clamp, input.WaveEvents));
         _bound = input;
     }
 

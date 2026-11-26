@@ -66,6 +66,7 @@ public partial class BeaconLightingPatrol : AsyncSceneTest
             throw new InvalidOperationException("The patrol did not start on its player camera.");
         _game.Player.SetControlled(false);
         // Focus changes can re-enable patrol input; the benchmark owns only the player's camera pose.
+        _game.Player.DisableMode = CollisionObject3D.DisableModeEnum.KeepActive;
         _game.Player.ProcessMode = Node.ProcessModeEnum.Disabled;
         _referencePose = _eye.GlobalTransform;
         Root.FocusEntered += RestoreReferencePose;

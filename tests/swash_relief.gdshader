@@ -38,7 +38,7 @@ float reference_coverage(vec2 p) {
 SwashEdge sample_shore(vec2 uv) {
 	vec2 p = (uv - 0.5) * 2.4;
 	float depth = mix(0.02, 0.30, uv.y);
-	return water_swash(p, depth, depth, 0.005, 3.0, SwashFlow(vec2(0.13, -0.08), 0.78, 1.0));
+	return water_swash(p, depth, depth, 0.005, 3.0, SwashFlow(vec2(0.13, -0.08), 0.78, 1.0, 1.0));
 }
 
 void fragment() {

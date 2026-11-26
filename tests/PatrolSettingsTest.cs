@@ -37,8 +37,7 @@ public partial class PatrolSettingsTest : AsyncSceneTest
 
     private void LoadGame(string path)
     {
-        string entry = (string)ProjectSettings.GetSetting("application/run/main_scene");
-        _game = GD.Load<PackedScene>(entry).Instantiate<Main>();
+        _game = GD.Load<PackedScene>(PlayerPatrol.GameScene).Instantiate<Main>();
         _game.DeveloperSurveyPath = string.Empty;
         _panel = _game.GetNode<SettingsPanel>("SettingsPanel");
         _panel.ConfigPath = path;
@@ -103,6 +102,16 @@ public partial class PatrolSettingsTest : AsyncSceneTest
         Require(_panel.Shore.Resolution == resolution, "Changing spray resolution did not update the patrol view.");
     }
 
+    private void ChangeBeam(LighthouseBeacon.BeamQuality quality)
+    {
+        var page = _panel.GetNode<TabContainer>("%Pages").GetTabControl(QualityTab);
+        var control = page.GetNode<OptionButton>("%OffshoreBeam");
+        int index = control.GetItemIndex((int)quality);
+        control.Select(index);
+        control.EmitSignal(OptionButton.SignalName.ItemSelected, index);
+        Require(_panel.Beacon.OffshoreQuality == quality, "The quality preview did not update the beacon.");
+    }
+
     private async Task CheckCancel(string path, float original)
     {
         var playerPose = _game.Player.Lens.GlobalTransform;
@@ -110,6 +119,7 @@ public partial class PatrolSettingsTest : AsyncSceneTest
         var originalMsaa = Root.Msaa3D;
         OpenQualityPage();
         CheckCrossTabEdits();
+        ChangeBeam(LighthouseBeacon.BeamQuality.Off);
         ChangeRenderScale();
         ChangeShoreSpray(Surf.SprayResolution.Half);
         if (DisplayServer.GetName() != "headless")
@@ -119,6 +129,7 @@ public partial class PatrolSettingsTest : AsyncSceneTest
         Require(Mathf.IsEqualApprox(Root.Scaling3DScale, original), "Cancel did not restore the original scale.");
         Require(Engine.MaxFps == originalFps && Root.Msaa3D == originalMsaa, "Cancel lost changes from another tab.");
         Require(_panel.Shore.Resolution == Surf.SprayResolution.Full, "Cancel did not restore full-resolution spray.");
+        Require(_panel.Beacon.OffshoreQuality == LighthouseBeacon.BeamQuality.High, "Cancel did not restore the far beam.");
         Require(!File.Exists(path), "Cancel wrote the discarded edits to disk.");
         Require(_game.Player.Lens.GlobalTransform.IsEqualApprox(playerPose), "Previewing moved the player's camera.");
     }
@@ -151,6 +162,7 @@ public partial class PatrolSettingsTest : AsyncSceneTest
     private float SaveWithEscape(string path)
     {
         OpenQualityPage();
+        ChangeBeam(LighthouseBeacon.BeamQuality.Economy);
         float saved = ChangeRenderScale();
         ChangeShoreSpray(Surf.SprayResolution.Half);
         Escape();
@@ -181,9 +193,13 @@ public partial class PatrolSettingsTest : AsyncSceneTest
         var fresh = GD.Load<PackedScene>(_panel.SceneFilePath).Instantiate<SettingsPanel>();
         fresh.ConfigPath = path;
         fresh.Shore = _panel.Shore;
+        fresh.Beacon = _panel.Beacon;
+        var expectedBeam = (LighthouseBeacon.BeamQuality)(long)stored.GetValue("quality", "offshore_beam", (int)fresh.Beacon.OffshoreQuality);
+        if (stored.HasSectionKey("quality", "offshore_beam")) fresh.Beacon.OffshoreQuality = LighthouseBeacon.BeamQuality.Off;
         Root.AddChild(fresh);
         Require(Mathf.IsEqualApprox(Root.Scaling3DScale, saved), "Opening a new settings instance did not restore the saved scale.");
         Require(fresh.Shore.Resolution == spray, "Reloading did not restore the expected shore spray resolution.");
+        Require(fresh.Beacon.OffshoreQuality == expectedBeam, "Reloading lost the offshore beam quality.");
         fresh.Free();
     }
 

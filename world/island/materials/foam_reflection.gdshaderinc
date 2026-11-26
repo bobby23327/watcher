@@ -18,7 +18,8 @@ const vec3 FOAM_SCATTER_COLOR = vec3(0.91, 0.95, 0.98);
 vec3 reflection_orbit(vec2 p, vec2 gains, float blend) {
 	vec2 swell_uv = fft_tile_uv(p, FFT_DOMAIN_M.x, 0.0);
 	vec2 chop_uv = fft_tile_uv(p, FFT_DOMAIN_M.y, FFT_TILE_ROWS);
-	return gains.x * fft_interpolated_field(swell_uv, blend) + gains.y * fft_interpolated_field(chop_uv, blend);
+	vec3 wave = cross_sea_displacement(p) + gains.x * fft_interpolated_field(swell_uv, blend) + gains.y * fft_interpolated_field(chop_uv, blend);
+	return special_sea_orbit(p, coastal_wet_clock, wave);
 }
 
 float reflected_water_height(vec2 p) {

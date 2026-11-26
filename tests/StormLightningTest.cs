@@ -219,21 +219,22 @@ public partial class StormLightningTest : AsyncSceneTest
         storm.Reset(new OpeningStrike(4.5f, LightningTerminal.Sea, Vector2.Zero, new Vector2(300, 300)));
         float step = 1f / fps;
         storm.Advance(4.5f, step, WeatherPreset.Squall, 1, Vector2.Zero);
-        float peak = 0, maxStep = 0, previous = 0;
-        int rising = 0, falling = 0;
+        float peak = 0, previous = 0, valley = 1;
+        bool fell = false, restruck = false;
         for (int i = 0; i < 160; i++)
         {
             storm.Advance(step * rate, step, WeatherPreset.Squall, 1, Vector2.Zero);
             float core = storm.Pulse.Core / storm.Strike.Strength;
-            maxStep = Mathf.Max(maxStep, Mathf.Abs(core - previous));
-            if (core > previous && peak < 0.9f) rising++;
-            if (core < previous && core > 0) falling++;
+            Require(float.IsFinite(core) && core >= 0 && core < 1.4f, "Invalid return-stroke energy.");
+            if (peak > 0.65f && core < peak * 0.58f) fell = true;
+            if (fell) valley = Mathf.Min(valley, core);
+            restruck |= fell && core > valley + 0.22f && storm.ReturnAge < 0.26f;
             peak = Mathf.Max(peak, core);
-            if (peak > 0 && core == 0) break;
+            if (!storm.HasActiveStrike) break;
             previous = core;
         }
-        Require(peak > 0.9f && rising >= 4 && falling >= 8 && maxStep < 0.43f && previous < 0.001f,
-            $"Abrupt lightning envelope at {fps} FPS / {rate}x: peak {peak}, step {maxStep}, tail {previous}.");
+        Require(peak > 0.74f && restruck && previous < 0.001f && storm.Pulse.Core == 0,
+            $"Unresolved lightning strokes at {fps} FPS / {rate}x: peak {peak}, valley {valley}, tail {previous}.");
     }
 
     private static void VerifyStationRelativeStrike()

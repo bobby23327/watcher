@@ -15,12 +15,17 @@ internal sealed partial class CoastalImpactGpu : IDisposable
     [StructLayout(LayoutKind.Sequential)]
     private readonly record struct Cell(Vector2 Position, Vector2 Outward, int Kind, int Changed);
 
+    // Low three bits select wave events. The sign marks a resurvey within the 128-byte push-constant budget.
     [StructLayout(LayoutKind.Sequential)]
     private readonly record struct Forcing(Vector4 CoastalGrid, Vector4 ShelterDomain, Vector2 Heading, Vector2 Gains, Vector2 FftTimes,
         Vector2 PacketTimes, float Clock, float Activity, float ShelterBlend, float Rise, float Choppiness,
-        float PacketGain, int Count, int Resurvey);
+        float PacketGain, int SignedCount, float CrossingBlend, Vector4 Primary, Vector4 Crossing)
+    {
+        internal int Count => Math.Abs(SignedCount) >> 3;
+        internal bool HasWaveEvents => (Math.Abs(SignedCount) & 7) != 0;
+    }
 
-    private readonly record struct Fields(Rid Fft, Rid Shelter, Rid Bed, Rid Packets);
+    private readonly record struct Fields(Rid Fft, Rid Shelter, Rid Bed, Rid Packets, Rid Crossing, Rid WaveEvents);
     private sealed record Survey(Cell[] Rows);
     private readonly Texture2Drd _events = new();
     private Dictionary<Vector2I, CoastalImpactCell> _published = new();
@@ -89,19 +94,25 @@ internal sealed partial class CoastalImpactGpu : IDisposable
         int count = survey?.Rows.Length ?? _published.Count;
         if (count == 0 && survey == null) return;
         var forcing = ReadForcing(waveClock, heading, activity, water, count, survey != null);
-        var fields = new Fields(Texture(water, "fft_sea_field"), Texture(water, "swell_shelter_field"),
-            Texture(water, "coastal_bed"), Texture(water, "particle_wave_field"));
+        var shelter = Texture(water, "swell_shelter_field");
+        var fields = new Fields(Texture(water, "fft_sea_field"), shelter,
+            Texture(water, "coastal_bed"), Texture(water, "particle_wave_field"),
+            forcing.Crossing.W > 0 ? Texture(water, "cross_shelter_field") : shelter,
+            forcing.HasWaveEvents ? Texture(water, "special_sea_parameters") : shelter);
         RenderingServer.CallOnRenderThread(Callable.From(() => Evaluate(forcing, fields, survey)));
     }
 
     private static Forcing ReadForcing(float clock, Vector2 heading, float activity, ShaderMaterial water, int count, bool resurvey)
     {
         var times = (Vector2)water.GetShaderParameter("fft_sea_times");
+        int packed = checked(count * 8) | (int)water.GetShaderParameter("special_sea_state").AsVector3().X;
         if (!(times.Y > times.X)) throw new InvalidOperationException("Shore impacts need two FFT snapshots.");
         return new((Vector4)water.GetShaderParameter("coastal_grid"), (Vector4)water.GetShaderParameter("swell_shelter_domain"), heading, (Vector2)water.GetShaderParameter("fft_sea_gains"),
             times, (Vector2)water.GetShaderParameter("particle_wave_times"), clock, activity, (float)water.GetShaderParameter("swell_shelter_blend"),
             (float)water.GetShaderParameter("offshore_rise_m"), (float)water.GetShaderParameter("orbital_steepness"),
-            (float)water.GetShaderParameter("particle_wave_gain"), count, resurvey ? 1 : 0);
+            (float)water.GetShaderParameter("particle_wave_gain"), resurvey ? -packed : packed,
+            (float)water.GetShaderParameter("cross_shelter_blend"), (Vector4)water.GetShaderParameter("cross_sea_primary"),
+            (Vector4)water.GetShaderParameter("cross_sea_secondary"));
     }
 
     private static Rid Texture(ShaderMaterial water, string name) =>

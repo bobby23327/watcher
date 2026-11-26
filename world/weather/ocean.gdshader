@@ -14,6 +14,10 @@ render_mode cull_disabled, depth_draw_always, diffuse_burley, specular_schlick_g
 #include "res://world/weather/wind_sea_face.gdshaderinc"
 #include "res://world/weather/shore_impact/coastal_swash.gdshaderinc"
 #include "res://world/lighting/reflections/planar_water.gdshaderinc"
+#include "res://world/lighthouse/offshore_profile.gdshaderinc"
+uniform vec4 beacon_lens = vec4(0.0);
+uniform vec4 beacon_axis = vec4(0.0);
+uniform vec4 beacon_radiance = vec4(0.0);
 uniform float whitecap_strength : hint_range(0.0,2.0) = 1.0;
 uniform float anomaly : hint_range(0.0,1.0) = 0.0;
 uniform float sea_mirror_height = 0.0;
@@ -34,6 +38,7 @@ varying vec4 inverse_surface_map;
 varying float crest_height;
 varying float local_crest_m;
 varying float crest_compression;
+varying float crossed_ridge_air;
 varying vec2 ripple_exposure;
 #include "res://world/weather/shore_impact/rock_lapping.gdshaderinc"
 
@@ -97,6 +102,16 @@ struct Whitewater {
 	float sun_occlusion;
 };
 
+float crossed_ridge_scatter(mat2 mapping) {
+	if (cross_sea_primary.w <= 0.0) return 0.0;
+	vec2 a = normalize(cross_sea_primary.xy);
+	vec2 b = normalize(cross_sea_secondary.xy);
+	// Total area compression picks out intersections. Directional compression also follows each transmitted ridge.
+	float compression = 1.0 - min(dot(a, mapping * a), dot(b, mapping * b));
+	const vec2 RIDGE_COMPRESSION = vec2(0.034, 0.092);
+	return smoothstep(RIDGE_COMPRESSION.x, RIDGE_COMPRESSION.y, compression) * smoothstep(0.0, 0.6, cross_sea_primary.w);
+}
+
 void vertex() {
 	vec2 source = swell_grid_point(VERTEX.xz);
 	float exposure = local_wind_exposure(source, ripple_headings.zw);
@@ -119,6 +134,7 @@ void vertex() {
 	surface_gradient = swell_gradient + offshore.yz;
 	inverse_surface_map = vec4(to_world_slope[0], to_world_slope[1]);
 	crest_compression = 1.0 - determinant(mapping);
+	crossed_ridge_air = crossed_ridge_scatter(mapping);
 	crest_height = displacement.y / max(0.001, wave_scale);
 	VERTEX = water_position;
 	world_surface = (MODEL_MATRIX * vec4(water_position, 1.0)).xyz;
@@ -334,6 +350,10 @@ Whitewater breaking_water(vec2 p, vec2 depths, WaterContact contact, float view_
 	float width = clamp(0.5 * fwidth(wall), 0.035, 0.16);
 	if (!needs_pattern) return finish_foam(air, distant * filter_weight, 0.0, 0.0, 0.0);
 	vec2 crest = mix(fresh_coverage(pat, fresh), distant, filter_weight);
+	// A plunging sand breaker carries a connected tongue of aerated water along the raised front.
+	float roller = smoothstep(0.35, 0.92, min(breaker, spill)) * (1.0 - filter_weight);
+	float aeration = smoothstep(0.28, 0.68, 0.67 * pat.eddy + 0.33 * pat.froth);
+	crest = max(crest, roller * aeration * vec2(0.32 + 0.60 * pat.froth, 0.19 + 0.51 * pat.froth));
 	Whitewater water = resolved_foam(pat, history, crest, air, vec3(wall, width, max(length(parcel_grad[0]), length(parcel_grad[1]))), 1.0 - filter_weight, depths.y);
 	add_contact_foam(water, contact, p, pat, history.b);
 	return water;
@@ -356,7 +376,8 @@ vec3 water_color(vec2 p, vec2 sounding, Whitewater whitewater) {
 	vec3 tidal = mix(deep, shelf_pigment, shelf * 0.66);
 	vec3 bottom = mix(vec3(0.21,0.225,0.14), vec3(0.040,0.082,0.078), sounding.y);
 	tidal += bottom * exp(-SEA_EXTINCTION_PER_M * (2.0 * thickness)) * shelf;
-	tidal = mix(tidal, mix(ENTRAINED_AIR_TINT, STORM_ENTRAINED_AIR, squall), whitewater.entrained_air);
+	float crest_air = max(whitewater.entrained_air, 0.65 * crossed_ridge_air);
+	tidal = mix(tidal, mix(ENTRAINED_AIR_TINT, STORM_ENTRAINED_AIR, squall), crest_air);
 	if (anomaly > 0.0) {
 		float interference = 0.5 + 0.5 * sin(length(p * 0.065) + texture(breakup, p * 0.018).r * 4.0);
 		vec3 oil = mix(vec3(0.006, 0.014, 0.022), vec3(0.032, 0.016, 0.055), interference);
@@ -472,6 +493,20 @@ float surface_opacity(float path_m, float incidence, float range_m, float foam) 
 	return 1.0 - transmission * (1.0 - foam);
 }
 
+vec3 offshore_glint(vec3 ray, vec3 normal_ws, float foam, float roughness) {
+	if (beacon_lens.w < 1.0) return vec3(0.0);
+	float light = beacon_irradiance(world_surface, beacon_lens, beacon_axis);
+	if (light <= 0.0) return vec3(0.0);
+	vec3 incident = normalize(beacon_lens.xyz - world_surface);
+	vec3 half_sum = incident - ray;
+	float nh = max(dot(normal_ws, half_sum) * inversesqrt(max(dot(half_sum, half_sum), 0.000001)), 0.0);
+	float a2 = pow(max(roughness, 0.16), 4.0);
+	float denom = 1.0 - nh * nh * (1.0 - a2);
+	float gloss = min(12.0, a2 / (3.14159 * denom * denom));
+	float nl = max(0.0, dot(normal_ws, incident));
+	return light * beacon_radiance.rgb * nl * (foam * 2.5 + gloss * (1.0 - foam));
+}
+
 void shade_open_surface(vec3 ray, vec3 normal_ws, vec3 geometric_normal, vec2 sounding, Whitewater whitewater,
 		float reflection_cover, float roughness, float range_m, SwashEdge edge, inout vec3 albedo, inout vec3 emission, inout float metallic) {
 	float foam = whitewater.surface_foam;
@@ -483,6 +518,7 @@ void shade_open_surface(vec3 ray, vec3 normal_ws, vec3 geometric_normal, vec2 so
 	emission += sea_subsurface_radiance(geometric_normal, -ray, crest_height, crest_compression,
 			vec2(whitewater.entrained_air, foam), anomaly, sea_sun_visibility, squall);
 	blend_sea_horizon(ray, range_m, albedo, emission);
+	emission += offshore_glint(ray, normal_ws, foam, roughness);
 	const float CONTACT_SHADOW_STRENGTH = 0.32;
 	float edge_shade = 1.0 - CONTACT_SHADOW_STRENGTH * edge.contact_shadow * (1.0 - foam);
 	albedo *= edge_shade;
@@ -509,7 +545,12 @@ Whitewater sample_water_face(vec2 uv, vec3 view_position, vec3 geometric_normal,
 	float bathymetric_column = water_position.y - sounding.z;
 	float depth = shoreline_column(contact.wet_depth_m, contact.local_hit_weight, bathymetric_column, sounding.y);
 	float advance = smoothstep(SWASH_FACE_SLOPE_RANGE.x, SWASH_FACE_SLOPE_RANGE.y, -dot(swell_gradient, shore_wave_heading));
-	SwashFlow flow = SwashFlow(orbital_sweep, advance, surveyed_sand(sounding.y) * (1.0 - anomaly));
+	float runup = smoothstep(-0.12, 0.30, local_crest_m);
+	if (depth < BEACH_BREAKER_LIMIT_M && sounding.y < SHELF_ROCK_FRACTION.y && anomaly < 1.0) {
+		float spent = foam_history_at(water_position.xz).b;
+		runup = max(runup, 0.72 * smoothstep(0.015, 0.28, spent));
+	}
+	SwashFlow flow = SwashFlow(orbital_sweep, advance, surveyed_sand(sounding.y) * (1.0 - anomaly), runup);
 	edge = water_swash(water_position.xz, depth, bathymetric_column, contact.filter_m, view_range, flow);
 	if (anomaly >= 1.0) return Whitewater(0.0, 0.0, 0.0, 0.0, 0.0);
 	float mean_height = water_position.y - crest_height * max(0.001, wave_scale);
@@ -519,6 +560,10 @@ Whitewater sample_water_face(vec2 uv, vec3 view_position, vec3 geometric_normal,
 	float spill = spilling_shore_crest(local_crest_m, bathymetric_column, sounding.y);
 	Whitewater whitewater = breaking_water(water_position.xz, vec2(sounding.x + mean_height, depth), contact, view_range, parallax, spill);
 	add_breaker_core(whitewater, edge.core * (1.0 - anomaly), edge.sun_occlusion);
+	if ((int(special_sea_state.x) & 4) != 0) {
+		float jet = clapotis_foam_core(special_sea_parameters, water_position.xz - orbital_sweep, wave_clock);
+		add_breaker_core(whitewater, jet * special_sea_state.y);
+	}
 	whitewater.surface_foam = max(whitewater.surface_foam, windrow_foam(water_position.xz - orbital_sweep));
 	return whitewater;
 }
@@ -558,6 +603,7 @@ vec3 water_sounding(vec2 coast_xz) {
 	return vec3(mix(BED_DEPTH_RANGE_M.x, BED_DEPTH_RANGE_M.y, bed.r), bed.g, floor_m);
 }
 
+#include "res://world/weather/wading/ripple_normal.gdshaderinc"
 void fragment() {
 	if (hidden_at_waterline(CAMERA_POSITION_WORLD, SCREEN_UV, FRONT_FACING)) discard;
 	float connected = tide_pool_ocean_alpha(water_position.xz, water_position.y);
@@ -579,6 +625,7 @@ void fragment() {
 	float foam = whitewater.surface_foam;
 	float reflection_cover = foam_reflection_cover(foam, view_range);
 	vec3 local_normal = sea_face_normal(foam, reflection_cover, ROUGHNESS);
+	local_normal = wading_face(local_normal, water_position.xz, FRONT_FACING);
 	vec3 world_normal = mat3(MODEL_MATRIX) * normalize(local_normal - vec3(lap.slope.x, 0.0, lap.slope.y));
 	NORMAL = normalize((VIEW_MATRIX*vec4(world_normal,0.0)).xyz);
 	METALLIC = anomaly * 0.185 * (1.0 - foam);

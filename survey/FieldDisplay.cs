@@ -31,6 +31,10 @@ public partial class FieldDisplay : CanvasLayer
     internal event Action<float, float> WindRequested;
     internal event Action<float> RainRequested;
     internal event Action<float> OffshoreRiseRequested;
+    internal event Action<bool> SquareSeaRequested;
+    internal event Action<SpecialWave> WaveRequested;
+    private Button _cleanup, _rogue, _clapotis;
+    private CheckButton _squareSea;
     private Weather _weather;
     private Label _measured;
     private MenuButton _programMenu;
@@ -103,6 +107,8 @@ public partial class FieldDisplay : CanvasLayer
 
     public void ToggleConditions() => _airToggle.ButtonPressed = !_airToggle.ButtonPressed;
 
+    internal void ShowSquareSea(bool requested) => _squareSea.SetPressedNoSignal(requested);
+
     public void CloseEditor()
     {
         Paint.SetOpen(false);
@@ -165,6 +171,8 @@ public partial class FieldDisplay : CanvasLayer
         PopulatePreviews(weather);
         PopulatePrograms();
         _rise.SetValueNoSignal(weather.OffshoreRiseMeters);
+        ShowSquareSea(weather.Sea.SquareSeaPreview);
+        ShowWaveEvents();
         ShowConditions(weather.TargetConditions);
         ShowProgram();
         weather.ProgramChanged += ShowProgram;
@@ -212,6 +220,7 @@ public partial class FieldDisplay : CanvasLayer
         _readingSeconds -= delta;
         if (_readingSeconds > 0) return;
         _readingSeconds = 0.25;
+        ShowWaveEvents();
         var camera = GetViewport().GetCamera3D();
         if (camera == null) return;
         var air = _weather.SampleAt(camera.GlobalPosition);
@@ -223,6 +232,11 @@ public partial class FieldDisplay : CanvasLayer
         _measured = GetNode<Label>("%MeasuredWeather");
         _programMenu = GetNode<MenuButton>("%WeatherPrograms");
         _programMenu.GetPopup().IdPressed += SelectProgram;
+        _squareSea = GetNode<CheckButton>("%SquareSea");
+        _squareSea.Toggled += enabled => SquareSeaRequested?.Invoke(enabled);
+        _cleanup = WaveButton("%CleanupSet", SpecialWave.CleanupSet);
+        _rogue = WaveButton("%RogueWave", SpecialWave.RogueWave);
+        _clapotis = WaveButton("%Clapotis", SpecialWave.Clapotis);
         _dial = GetNode<WindDirectionDial>("%WindDial");
         _direction = GetNode<SpinBox>("%WindFrom");
         _speed = GetNode<SpinBox>("%WindSpeed");
@@ -237,6 +251,33 @@ public partial class FieldDisplay : CanvasLayer
         _speed.ValueChanged += speed => WindRequested?.Invoke(_weather.TargetConditions.WindFromDegrees, (float)speed);
         _rain.ValueChanged += rain => RainRequested?.Invoke((float)rain);
         _rise.ValueChanged += rise => OffshoreRiseRequested?.Invoke((float)rise);
+    }
+
+    private Button WaveButton(string path, SpecialWave wave)
+    {
+        var button = GetNode<Button>(path);
+        button.Pressed += () => WaveRequested?.Invoke(wave);
+        return button;
+    }
+
+    internal void ShowWaveEvents()
+    {
+        var sea = _weather.Sea;
+        var waves = sea.SpecialWaves;
+        _cleanup.Disabled = !sea.CanStartWave || waves.Active(SpecialWave.CleanupSet);
+        _rogue.Disabled = !sea.CanStartWave || waves.Active(SpecialWave.RogueWave);
+        _clapotis.Disabled = !sea.CanStartWave;
+        _clapotis.Text = waves.Active(SpecialWave.Clapotis) ? "停止驻波" : "驻波";
+        _cleanup.Text = waves.Active(SpecialWave.CleanupSet) ? $"浪群 {waves.Remaining(SpecialWave.CleanupSet):0}s" : "拍岸浪群";
+        float focus = waves.Remaining(SpecialWave.RogueWave) - RogueWave.FocusLeadSeconds;
+        _rogue.Text = !waves.Active(SpecialWave.RogueWave) ? "疯狗浪" : focus > 0 ? $"聚焦 {focus:0}s" : "浪峰消散中";
+    }
+
+    internal void ShowWaveNotice(string message)
+    {
+        var notice = GetNode<Label>("%WaveNotice");
+        notice.Text = message;
+        notice.Visible = message.Length > 0;
     }
 
     private void SetBearing(double degrees) => WindRequested?.Invoke((float)degrees, _weather.TargetConditions.WindSpeed);

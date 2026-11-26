@@ -5,18 +5,18 @@
 [ext_resource type="Shader" path="res://world/weather/rain_curtain.gdshader" id="curtain"]
 [ext_resource type="Texture2D" path="res://world/weather/marine_noise.tres" id="noise"]
 
-[sub_resource type="ParticleProcessMaterial" id="Rainfall"]
+[ext_resource type="Shader" path="res://world/weather/rain_motion.gdshader" id="motion"]
+
+[ext_resource type="Shader" path="res://world/island/littoral/tide_pool_surface.gdshader" id="late_0"]
+[ext_resource type="Shader" path="res://world/lighthouse/beacon_beam.gdshader" id="late_1"]
+[ext_resource type="Shader" path="res://world/coastal_detail/contact.gdshader" id="late_2"]
+[ext_resource type="Shader" path="res://world/lighthouse/lantern_glass.gdshader" id="late_3"]
+[ext_resource type="Shader" path="res://world/harbour/halo.gdshader" id="late_4"]
+[ext_resource type="Shader" path="res://world/lighthouse/lens_aperture.gdshader" id="late_5"]
+
+[sub_resource type="ShaderMaterial" id="Rainfall"]
 resource_local_to_scene = true
-emission_shape = 3
-emission_box_extents = Vector3(30,7,30)
-particle_flag_align_y = true
-direction = Vector3(0,-1,0)
-spread = 3.0
-initial_velocity_min = 13.2
-initial_velocity_max = 14.8
-gravity = Vector3(0,0,0)
-scale_min = 0.5
-scale_max = 1.4
+shader = ExtResource("motion")
 
 [sub_resource type="ShaderMaterial" id="SilverDroplet"]
 resource_local_to_scene = true
@@ -27,18 +27,12 @@ shader_parameter/rain_noise = ExtResource("noise")
 resource_local_to_scene = true
 material = SubResource("SilverDroplet")
 
-[sub_resource type="ParticleProcessMaterial" id="CloseFall"]
+[sub_resource type="ShaderMaterial" id="CloseFall"]
 resource_local_to_scene = true
-emission_shape = 3
-emission_box_extents = Vector3(6.8, 2.8, 6.8)
-particle_flag_align_y = true
-direction = Vector3(0, -1, 0)
-spread = 3.0
-initial_velocity_min = 9.4
-initial_velocity_max = 10.6
-gravity = Vector3(0, 0, 0)
-scale_min = 0.65
-scale_max = 1.25
+shader = ExtResource("motion")
+shader_parameter/birth_extents = Vector3(6.8, 2.8, 6.8)
+shader_parameter/terminal_speed = 15.0
+shader_parameter/scale_range = Vector2(0.65, 1.25)
 
 [sub_resource type="ShaderMaterial" id="CloseDroplet"]
 resource_local_to_scene = true
@@ -60,6 +54,7 @@ shader_parameter/rain_noise = ExtResource("noise")
 
 [node name="Rain" type="GPUParticles3D"]
 script = ExtResource("layers")
+TransparentOnlyShaders = Array[Shader]([ExtResource("late_0"), ExtResource("late_1"), ExtResource("late_2"), ExtResource("late_3"), ExtResource("late_4"), ExtResource("late_5")])
 cast_shadow = 0
 emitting = false
 amount = 12000

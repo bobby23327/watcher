@@ -1,0 +1,14 @@
+[remap]
+
+importer="glsl"
+type="RDShaderFile"
+uid="uid://c6hc0ids4e4b6"
+path="res://.godot/imported/precipitation_depth.glsl-edb7e462e3bf2a726a1dcda96b12c264.res"
+
+[deps]
+
+source_file="res://world/weather/precipitation_depth.glsl"
+dest_files=["res://.godot/imported/precipitation_depth.glsl-edb7e462e3bf2a726a1dcda96b12c264.res"]
+
+[params]
+

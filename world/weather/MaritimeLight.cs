@@ -1,4 +1,5 @@
 using Godot;
+using System.Runtime.CompilerServices;
 
 [Tool]
 public partial class MaritimeLight : WorldEnvironment
@@ -41,6 +42,10 @@ public partial class MaritimeLight : WorldEnvironment
     private const float PouchSampleSeconds = 1f / 20f;
     private float _lastPouchSeconds = float.NegativeInfinity;
     private float _clearSkyFog;
+    private static readonly ConditionalWeakTable<ShaderMaterial, CloudRenderEffect> CloudRenderers = new();
+    private CloudRenderEffect _cloudRenderer;
+    private Compositor _previousCompositor;
+    private SeaCloudShadows _cloudShadows;
 
     public override void _Ready()
     {
@@ -57,6 +62,81 @@ public partial class MaritimeLight : WorldEnvironment
         AddChild(_channel);
         _displayCurve = new MaritimeDisplayCurve(Environment);
         RefreshDisplayCurve();
+        if (RenderingServer.GetRenderingDevice() != null) InstallCloudRenderer();
+    }
+
+    public override void _EnterTree()
+    {
+        if (Clouds != null && RenderingServer.GetRenderingDevice() != null) InstallCloudRenderer();
+    }
+
+    private void InstallCloudRenderer()
+    {
+        _cloudRenderer ??= new CloudRenderEffect();
+        CloudRenderers.Add(Clouds, _cloudRenderer);
+        _previousCompositor = Compositor;
+        Compositor = WithClouds(Compositor);
+        Clouds.SetShaderParameter("compositor_clouds", true);
+        RenderingServer.FramePreDraw += PublishClouds;
+    }
+
+    internal Compositor WithClouds(Compositor previous)
+    {
+        if (_cloudRenderer == null || (previous?.CompositorEffects.Contains(_cloudRenderer) ?? false)) return previous;
+        Godot.Collections.Array<CompositorEffect> effects = [_cloudRenderer];
+        if (previous != null) effects.AddRange(previous.CompositorEffects);
+        return new Compositor { CompositorEffects = effects };
+    }
+
+    internal static CloudRenderEffect RendererFor(Godot.Environment environment) =>
+        environment?.Sky?.SkyMaterial is ShaderMaterial sky && CloudRenderers.TryGetValue(sky, out var renderer)
+            ? renderer : null;
+
+    internal void BindCloudShadows(SeaCloudShadows shadows) => _cloudShadows = shadows;
+
+    internal void InvalidateCloudHistory() => _cloudRenderer?.Invalidate();
+
+    private LighthouseBeacon _beacon;
+    private ShaderMaterial _offshoreWater;
+    private Ocean _offshoreSea;
+    private OffshoreBeam _publishedBeam;
+    private bool _offshoreHandoff;
+    private static readonly StringName CloudClockKey = "cloud_clock";
+    internal OilPaintEffect OffshorePaint { private get; set; }
+
+    internal void BindOffshoreBeacon(LighthouseBeacon beacon, Ocean sea)
+    {
+        _beacon = beacon;
+        _offshoreSea = sea;
+        _offshoreWater = (ShaderMaterial)sea.MaterialOverride;
+    }
+
+    private void PublishClouds()
+    {
+        var beam = _beacon?.CaptureOffshore(_offshoreSea.GlobalPosition.Y + _offshoreSea.TideLevel) ?? default;
+        bool handoff = beam.Active && OffshorePaint != null;
+        if (handoff != _offshoreHandoff)
+        {
+            _beacon.SetOffshoreHandoff(handoff);
+            _offshoreHandoff = handoff;
+        }
+        if (beam != _publishedBeam)
+        {
+            beam.Apply(_offshoreWater);
+            _publishedBeam = beam;
+        }
+        OffshorePaint?.PublishBeam(beam, Clouds.GetShaderParameter(CloudClockKey).AsSingle());
+        _cloudRenderer.Publish(Clouds, Environment, _cloudShadows?.Capture() ?? default, beam);
+    }
+
+    public override void _ExitTree()
+    {
+        if (_cloudRenderer == null) return;
+        RenderingServer.FramePreDraw -= PublishClouds;
+        CloudRenderers.Remove(Clouds);
+        Clouds.SetShaderParameter("compositor_clouds", false);
+        Compositor = _previousCompositor;
+        _cloudRenderer.ReleaseOnRenderThread();
     }
 
     internal void UpdatePouches(float seconds)

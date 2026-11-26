@@ -2,7 +2,7 @@ using Godot;
 using System;
 
 internal readonly record struct LightningStrike(int Number, Vector3 Cloud, Vector3 End, bool ReachesSea,
-    float Strength, float SecondStroke, float ThirdStroke, float CloudRadiusKm)
+    float Strength, float SecondStroke, float ThirdStroke, float CloudRadiusKm, float FourthStroke = float.PositiveInfinity)
 {
     internal Vector3 SoundOrigin => ReachesSea ? End : Cloud;
 }
@@ -20,6 +20,8 @@ internal sealed class StormDischarges
     private readonly Func<Vector2, float> _meanDepth;
     private readonly Func<Vector2, float> _seaHeight;
     private OpeningStrike? _opening;
+    private LightningStrike? _forecast;
+    private float _warningSeconds;
     private const float LeaderSeconds = 0.13f;
     private const float ExtinctionSeconds = 1.16f;
     private const float ClearingSeconds = 0.36f;
@@ -32,6 +34,17 @@ internal sealed class StormDischarges
     private int _serial;
     internal LightningStrike Strike { get; private set; }
     internal LightningPulse Pulse { get; private set; }
+    internal float ReturnAge => _phase == Phase.Discharging ? _age - LeaderSeconds : -1;
+    internal float Corona
+    {
+        get
+        {
+            if (_forecast is not { ReachesSea: true } strike ||
+                strike.End.DistanceSquaredTo(_stationFrame().Origin) >= 300f * 300f) return 0;
+            return 1f - Mathf.SmoothStep(0, _warningSeconds, (float)_next);
+        }
+    }
+    internal bool HasActiveStrike => _phase == Phase.Discharging;
     internal bool IsLightingCloud => _phase == Phase.Discharging && Pulse.Cloud > 0;
     internal float ClearingGain => _phase == Phase.Clearing ? 1f - Mathf.SmoothStep(0f, ClearingSeconds, _age) : 0f;
 
@@ -52,6 +65,8 @@ internal sealed class StormDischarges
     internal void Reset(OpeningStrike? opening = null)
     {
         _opening = opening;
+        _forecast = null;
+        _warningSeconds = Range(1f, 1.8f);
         _next = opening?.Delay ?? Range(10, 24);
         if (_phase != Phase.Discharging) return;
         _releaseFrom = Pulse;
@@ -71,8 +86,12 @@ internal sealed class StormDischarges
             AdvanceEnvelope(visualStep);
             return false;
         }
-        if (charge <= 0 || _next > 0) return false;
-        Strike = Place(preset, charge, cellKm);
+        if (charge <= 0) { _forecast = null; return false; }
+        if (_next <= _warningSeconds) _forecast ??= Place(preset, charge, cellKm);
+        if (_next > 0) return false;
+        Strike = _forecast.Value;
+        _forecast = null;
+        _warningSeconds = Range(1f, 1.8f);
         _age = Mathf.Min((float)-_next, visualStep);
         _next = preset == WeatherPreset.Supercell ? Range(7, 15) : Range(10, 24);
         _opening = null;
@@ -93,7 +112,7 @@ internal sealed class StormDischarges
         }
         Pulse = _phase == Phase.Clearing
             ? _releaseFrom.Fade(ClearingGain)
-            : Sample(_age);
+            : Sample(_age, step);
     }
 
     private LightningStrike Place(WeatherPreset preset, float charge, Vector2 cellKm)
@@ -112,9 +131,11 @@ internal sealed class StormDischarges
         var cloud = new Vector3(xz.X + Range(-100, 100), cloudY, xz.Y + Range(-100, 100));
         var end = ground ? new Vector3(xz.X, _seaHeight(xz), xz.Y)
             : cloud + new Vector3(bearing.X, 0.24f, bearing.Y) * (glowRadius * 900f);
-        float second = Range(0.19f, 0.29f);
-        float third = _random.NextDouble() < 0.45 ? second + Range(0.16f, 0.24f) : float.PositiveInfinity;
-        return new(++_serial, cloud, end, ground, Range(0.84f, 1.14f) * charge, second, third, glowRadius);
+        float second = ground ? Range(0.072f, 0.09f) : Range(0.19f, 0.29f);
+        float third = _random.NextDouble() < 0.55 ? second + (ground ? Range(0.065f, 0.081f) : Range(0.16f, 0.24f)) : float.PositiveInfinity;
+        float fourth = ground && float.IsFinite(third) && _random.NextDouble() < 0.35
+            ? third + Range(0.055f, 0.065f) : float.PositiveInfinity;
+        return new(++_serial, cloud, end, ground, Range(0.84f, 1.14f) * charge, second, third, glowRadius, fourth);
     }
 
     private Vector2 StrikePosition(WeatherPreset preset, Vector2 cellKm, Vector2 bearing, bool cell)
@@ -127,12 +148,15 @@ internal sealed class StormDischarges
         return new Vector2(world.X, world.Z);
     }
 
-    private LightningPulse Sample(float age)
+    private LightningPulse Sample(float age, float interval = 0)
     {
         float t = age - LeaderSeconds;
-        float first = Stroke(t, 0.14f, 0.045f);
-        float later = 0.75f * Stroke(t - Strike.SecondStroke, 0.12f, 0.053f)
-            + 0.46f * Stroke(t - Strike.ThirdStroke, 0.12f, 0.052f);
+        float attack = Strike.ReachesSea ? 0.018f : 0.14f;
+        float decay = Strike.ReachesSea ? 0.014f : 0.045f;
+        float first = Stroke(t, attack, decay, interval);
+        float later = 0.85f * Stroke(t - Strike.SecondStroke, attack, decay, interval)
+            + 0.65f * Stroke(t - Strike.ThirdStroke, attack, decay, interval)
+            + 0.53f * Stroke(t - Strike.FourthStroke, attack, decay, interval);
         float leader = Mathf.SmoothStep(0f, LeaderSeconds, age);
         float pilot = 0.045f * leader * (1f - Mathf.SmoothStep(0f, 0.14f, t));
         float afterglow = Stroke(t, 0.15f, 0.14f);
@@ -142,10 +166,12 @@ internal sealed class StormDischarges
             strength * (first + 0.16f * later + pilot), strength * (0.72f * (first + later) + 0.26f * afterglow + pilot), travel);
     }
 
-    private static float Stroke(float age, float attack, float decay)
+    private static float Stroke(float age, float attack, float decay, float interval = 0)
     {
         if (age <= 0) return 0;
         if (age < attack) return Mathf.SmoothStep(0, attack, age);
+        // Preserve a brief peak that falls between two rendered frames.
+        if (age - interval < attack) return 1;
         float elapsed = (age - attack) / decay;
         return (1f + elapsed) * Mathf.Exp(-elapsed);
     }

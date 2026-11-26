@@ -27,7 +27,27 @@ Codex 的 Windows 工作区沙箱可能让 Godot 无法从外部安装目录查�
 
 ## 场景入口
 
-F5 默认启动[游戏主场景](../game/main.tscn)。在编辑器内移动、旋转 `PlayerStart` 并保存，即可调整脚底位置和初始视线。玩家在门廊出生，可直接自由巡视。步速、快走速度、视角灵敏度和基础视野角均可在[玩家场景](../game/player.tscn)调整。主场景的 `Storm` 节点控制逆风阻力与漂移。镜头、声场、风压门和望远镜的试玩入口见[第一人称风暴巡视](tasks/patrol-storm.md)。
+F5 先显示[加载画面](../game/startup.tscn)。后台线程读取岛屿资源，进度条显示 Godot 报告的资源加载进度。随后主线程装配站点、玩家和碰撞，渲染器绘制第一帧，自动进入巡视。按所选场景导出时，将加载画面和[游戏主场景](../game/main.tscn)一起纳入资源。
+
+在游戏主场景内移动、旋转 `PlayerStart` 并保存，即可调整脚底位置和初始视线。玩家在门廊出生，可直接自由巡视。步速、快走速度、视角灵敏度和基础视野角均可在[玩家场景](../game/player.tscn)调整。主场景的 `Storm` 节点控制逆风阻力与漂移。镜头、声场、风压门和望远镜的试玩入口见[第一人称风暴巡视](tasks/patrol-storm.md)。
+
+[开屏计时](../tests/StartupTiming.gd)使用工程窗口和正式玩家镜头，记录引擎启动至加载画面首次绘制、装配提示首次绘制、巡视场景就绪和巡视首次绘制的累计毫秒。使用相同着色器缓存、分辨率和 GPU 负载分别运行以下命令，即可比较两条路径。首次导入和 C# 构建在计时窗口之外。
+
+```powershell
+& .\tools\godot.ps1 --audio-driver Dummy --script res://tests/StartupTiming.gd
+& .\tools\godot.ps1 --audio-driver Dummy --script res://tests/StartupTiming.gd '--' --direct
+```
+
+2026-11-25，RTX 4060 Laptop、D3D12、已有缓存和默认游戏窗口下，相邻两次启动的累计用时如下。两条路径使用同一程序集和同一份场景资源。
+
+| 路径 | 加载画面首帧 | 资源读完并显示装配提示 | 巡视场景就绪 | 玩家镜头首帧 |
+| --- | ---: | ---: | ---: | ---: |
+| F5 后台加载 | 1.26 秒 | 3.07 秒 | 5.41 秒 | 15.51 秒 |
+| 直接加载巡视场景 | — | — | 7.14 秒 | 20.80 秒 |
+
+启动前采到的 GPU 利用率分别为 34% 和 42%。另一轮开始时 GPU 已达 100%，加载画面在 1.43 秒显示，玩家镜头首帧为 39.87 秒。比较首帧时需一并记录同时运行的图形测试和游戏实例。
+
+天际线上的静海冰墙使用[已烘焙网格](../world/weather/crystal_wall.res)。调整 [Horizon 的截面或卷浪形状](../world/weather/Horizon.cs)后，打开[天际线场景](../world/weather/horizon.tscn)，在根节点点击 `Bake crystal wall` 并保存生成的资源。显隐和浮现幅度继续由当前海况控制。
 
 开发导览与玩家共用同一个 [WatchStation](../world/watch_station.tscn)。切换导览时玩家留在原处，返回时恢复玩家镜头。原有[独立导览](../survey/island_survey.tscn)仍可通过 F6 运行。操作与回归命令见[项目首页](../README.md)，实测路线见[正式玩家入口回归](tasks/player-patrol-tests.md)。
 

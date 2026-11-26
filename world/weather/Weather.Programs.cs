@@ -193,6 +193,7 @@ public partial class Weather
     private void InvalidateCloudMaps()
     {
         _cloudShadows.Invalidate();
+        _air.InvalidateCloudHistory();
         _skyReflection.Invalidate();
     }
 

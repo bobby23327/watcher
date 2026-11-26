@@ -1,4 +1,5 @@
 #include "res://world/weather/fog/fog_extent.gdshaderinc"
+#include "res://world/weather/fog/density_scale.gdshaderinc"
 uniform sampler3D water_vapor : repeat_enable, filter_linear;
 uniform sampler3D density_grid : repeat_disable, filter_linear;
 uniform float enable_grid = 0.0;
@@ -58,5 +59,5 @@ float marine_density(vec3 world, vec3 local) {
 	float spray_air = 1.0 - smoothstep(SPRAY_FALLOFF_RADIUS_M.x, SPRAY_FALLOFF_RADIUS_M.y, radius);
 	float sea_spray = mix(NEAR_TOWER_AEROSOL_PER_METRE.x, NEAR_TOWER_AEROSOL_PER_METRE.y, marine_air.x)
 		* open_air * spray_air;
-	return (density + coast * sea_spray) * mix(1.0, calm_extinction_ratio, marine_air.y);
+	return marine_fog_scale * (density + coast * sea_spray) * mix(1.0, calm_extinction_ratio, marine_air.y);
 }

@@ -1,5 +1,6 @@
 shader_type spatial;
 #include "res://world/weather/rain_surfaces/rain_surface.gdshaderinc"
+#include "res://world/weather/environment_time.gdshaderinc"
 #include "res://world/weather/solar_land_light.gdshaderinc"
 #include "res://world/materials/impasto.gdshaderinc"
 #include "res://world/island/materials/stone_reflection.gdshaderinc"
@@ -25,6 +26,18 @@ void fragment() {
 	SPECULAR = 0.62;
 	rain_finish(surface_moisture(rain_face), 0.5 + 0.5 * variation, 0.44, ALBEDO, ROUGHNESS);
 	vec3 world_point = (INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz;
+    vec3 across = cross(vec3(0.0, -1.0, 0.0), rain_face);
+    float slope = length(across);
+    float runoff = smoothstep(0.4, 0.95, surface_moisture(rain_face)) * slope
+        * (1.0 - smoothstep(0.03, 0.12, length(fwidth(world_point))));
+    if (runoff > 0.0) {
+        across /= slope;
+        vec3 downhill = cross(rain_face, across);
+        float pulse = sin(dot(world_point, downhill) * 8.0 - ENVIRONMENT_TIME * (2.5 + 4.0 * slope));
+        float channel = sin(dot(world_point, across) * 45.0 + 1.3 * variation + pulse * 0.35);
+        NORMAL = normalize(NORMAL + mat3(VIEW_MATRIX) * across * channel * runoff * 0.10);
+        ROUGHNESS = mix(ROUGHNESS, 0.09, runoff * smoothstep(0.45, 1.0, channel));
+    }
 	RADIANCE = stone_sky_occlusion(world_point, mat3(INV_VIEW_MATRIX) * reflect(-VIEW, NORMAL), ROUGHNESS);
 	land_sun_visibility = solar_cloud_transmission(world_point, solar_direction);
 	land_specular = SPECULAR;

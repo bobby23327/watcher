@@ -67,6 +67,13 @@ public sealed class CoastalBathymetry
         return (sample.X, sample.Y, sample.Z);
     }
 
+    internal Vector2 ShoreNormal(Vector2 point)
+    {
+        Vector2 dx = Vector2.Right * CellMeters, dz = Vector2.Down * CellMeters;
+        return new Vector2(ShoreProfile(point + dx, 0).Distance - ShoreProfile(point - dx, 0).Distance,
+            ShoreProfile(point + dz, 0).Distance - ShoreProfile(point - dz, 0).Distance).Normalized();
+    }
+
     private Vector3 ShoreTexel(int x, int z, float rise)
     {
         int texel = (z * _size.X + x) * sizeof(ushort);

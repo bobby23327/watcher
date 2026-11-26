@@ -73,14 +73,17 @@ public partial class CoastalBathymetryTest : AsyncSceneTest
     private static void CheckShoreBreakerTravel(CoastalBathymetry bed)
     {
         const int sampleHz = 24;
-        const int sampleCount = sampleHz * 8;
+        int sampleCount = Mathf.CeilToInt(sampleHz * 2 * ShoreBreakerTrain.GroupPeriodS);
         var shoreward = new Vector2(-9, 37);
         var seaward = shoreward + Vector2.Down * WaveParticlesField.CellMeters;
+        var alongshore = new Vector2(-1, 33);
         using var field = new WaveParticlesField();
         var emptySea = new Godot.Collections.Array<WaveParticlesRay>();
         field.SurveyBreakers(bed, RaisedSeaM, WaveBarrierSegments.Empty);
         var inner = new float[sampleCount];
         var outer = new float[sampleCount];
+        var side = new float[sampleCount];
+        var approach = new ShoreApproachTrace(sampleCount);
         for (int i = 0; i < sampleCount; i++)
         {
             field.Rasterize(emptySea);
@@ -88,16 +91,94 @@ public partial class CoastalBathymetryTest : AsyncSceneTest
             field.PublishSnapshot();
             inner[i] = WaveParticles.FairGain * field.HeightAt(shoreward, 1);
             outer[i] = WaveParticles.FairGain * field.HeightAt(seaward, 1);
+            side[i] = WaveParticles.FairGain * field.HeightAt(alongshore, 1);
+            approach.Sample(field, i);
             if (field.HeightAt(CliffCap, 1) != 0 || field.HeightAt(Channel, 1) != 0)
                 throw new InvalidOperationException("Beach breakers reached the cliff or deep channel.");
         }
+        CheckTravelAndRelief(outer, inner, sampleHz);
+        CheckArrivalIntervals(outer, sampleHz);
+        CheckSeparateArrivals(outer, side, seaward, alongshore, sampleHz);
+        CheckIncomingSwell(approach.Far, approach.Middle, outer, sampleHz);
+        approach.CheckMovingPeaks(sampleHz);
+        CheckBlockedBreaker(field, bed, seaward, emptySea);
+    }
+
+    private static void CheckIncomingSwell(float[] far, float[] middle, float[] inner, int hz)
+    {
+        float relief = far.Max() - far.Min();
+        var offshore = PropagationLag(far, middle, hz);
+        var inshore = PropagationLag(middle, inner, hz);
+        GD.Print($"Sand approach at 30 / 16 / 4 m from shore: outer relief {relief:F2} m, " +
+            $"lags {offshore.Delay:F2} / {inshore.Delay:F2} s, correlations {offshore.Fit:F2} / {inshore.Fit:F2}.");
+        if (relief < 0.35f || Math.Min(offshore.Delay, inshore.Delay) < 1.0f || Math.Min(offshore.Fit, inshore.Fit) < 0.7f)
+            throw new InvalidOperationException("The outside shoulder must rise first and travel through both nearer gauges.");
+    }
+
+    private static (float Delay, float Fit) PropagationLag(float[] outside, float[] inside, int hz)
+    {
+        int limit = hz * 5;
+        double best = double.NegativeInfinity;
+        int bestLag = 0;
+        for (int lag = -limit; lag <= limit; lag++)
+        {
+            double sx = 0, sy = 0, xx = 0, yy = 0, xy = 0;
+            int count = outside.Length - 2 * limit;
+            for (int i = limit; i < outside.Length - limit; i++)
+            {
+                double x = outside[i], y = inside[i + lag];
+                sx += x; sy += y; xx += x * x; yy += y * y; xy += x * y;
+            }
+            double power = (xx - sx * sx / count) * (yy - sy * sy / count);
+            if (power <= 0) continue;
+            double fit = (xy - sx * sy / count) / Math.Sqrt(power);
+            if (fit > best) (best, bestLag) = (fit, lag);
+        }
+        return (bestLag / (float)hz, (float)best);
+    }
+
+    private static void CheckTravelAndRelief(float[] outer, float[] inner, int sampleHz)
+    {
+        const float minimumFairBreakerRangeM = 0.95f;
         int arrival = RisingCrossing(outer, 1);
         float delay = (RisingCrossing(inner, arrival) - arrival) / (float)sampleHz;
         var limits = new Vector2(outer.Min(), outer.Max());
         GD.Print($"Beach breaker crossed 2 m shoreward in {delay:F2} s; seaward trough/crest {limits.X:F2}/{limits.Y:F2} m.");
-        if (delay < 0.20f || delay > 1.5f || limits.Y - limits.X < 0.20f)
-            throw new InvalidOperationException("The small breaker must lift the water and arrive inshore after its offshore crossing.");
-        CheckBlockedBreaker(field, bed, seaward, emptySea);
+        if (delay < 0.20f || delay > 1.5f || limits.Y - limits.X < minimumFairBreakerRangeM)
+            throw new InvalidOperationException("The fair-weather breaker lost its trough-to-crest relief or its shoreward propagation.");
+    }
+
+    private static void CheckSeparateArrivals(float[] a, float[] b, Vector2 first, Vector2 second, int hz)
+    {
+        const float raisedM = 0.18f, quietM = 0.02f;
+        int firstOnly = 0, secondOnly = 0;
+        for (int i = 0; i < a.Length; i++)
+        {
+            if (a[i] >= raisedM && b[i] <= quietM) firstOnly++;
+            if (b[i] >= raisedM && a[i] <= quietM) secondOnly++;
+        }
+        GD.Print($"Beach gauges {first} / {second}, independently raised: {firstOnly / (float)hz:F2} / {secondOnly / (float)hz:F2} s.");
+        if (Math.Min(firstOnly, secondOnly) < hz / 2)
+            throw new InvalidOperationException("The two sand reaches have started breaking in lockstep.");
+    }
+
+    private static void CheckArrivalIntervals(float[] heights, int sampleHz)
+    {
+        int previous = -1, shortest = int.MaxValue, longest = 0, count = 0;
+        for (int i = 1; i < heights.Length; i++)
+        {
+            if (heights[i - 1] > 0 || heights[i] <= 0) continue;
+            if (previous >= 0)
+            {
+                shortest = Math.Min(shortest, i - previous);
+                longest = Math.Max(longest, i - previous);
+                count++;
+            }
+            previous = i;
+        }
+        GD.Print($"Fair beach: {count} successive arrival intervals, {shortest / (float)sampleHz:F2}–{longest / (float)sampleHz:F2} s.");
+        if (count < 4 || longest - shortest < sampleHz)
+            throw new InvalidOperationException("Successive surveyed waves have lost their arrival-time variation.");
     }
 
     private static void CheckBlockedBreaker(WaveParticlesField field, CoastalBathymetry bed, Vector2 point,
@@ -113,6 +194,8 @@ public partial class CoastalBathymetryTest : AsyncSceneTest
         field.AddShoreBreakers(1, 0, 1);
         field.PublishSnapshot();
         if (field.HeightAt(point, 1) != 0) throw new InvalidOperationException("A closed approach admitted a shore breaker.");
+        if (field.HeightAt(new(-9, 65), 1) != 0)
+            throw new InvalidOperationException("An offshore packet claimed a receiving beach across a closed breakwater.");
     }
 
     private static int RisingCrossing(float[] heights, int start)

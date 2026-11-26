@@ -2,7 +2,7 @@ extends SceneTree
 
 const SHORE := preload("res://prototypes/wave_profile/bake_shore.gd")
 const SIZE := Vector2i(64, 128)
-const DIRECTORY := "res://prototypes/wave_profile/"
+const DIRECTORY := "res://world/weather/"
 const SPAN := 1.10
 const CREST_PHASE := 0.56
 const DERIVATIVE_RANGE := 4.0
@@ -13,10 +13,10 @@ const MESH_INTERVALS := 13
 const MAX_DERIVATIVE_ERROR := 0.16
 # The leading end is free until impact. The underlying sea already supplies the foot of the wave.
 const SECTION := [
-	Vector2(0, 0), Vector2(0.12, 0), Vector2(0.25, 0.08), Vector2(0.42, 0.20),
-	Vector2(0.59, 0.32), Vector2(0.71, 0.51), Vector2(0.86, 0.53),
-	Vector2(1.01, 0.55), Vector2(1.10, 0.48), Vector2(1.10, 0.385),
-	Vector2(1.10, 0.290), Vector2(1.045, 0.21), Vector2(0.96, 0.19)
+	Vector2(0, 0), Vector2(0.13, 0), Vector2(0.40, 0.085), Vector2(0.52, 0.17),
+	Vector2(0.64, 0.255), Vector2(0.81, 0.605), Vector2(0.87, 0.62),
+	Vector2(0.93, 0.635), Vector2(1.18, 0.56), Vector2(1.20, 0.335),
+	Vector2(1.22, 0.11), Vector2(1.10, 0.055), Vector2(1.015, 0.070)
 ]
 
 func _initialize() -> void:
@@ -43,7 +43,7 @@ func _initialize() -> void:
 	quit(0 if error == OK else 1)
 
 static func save_bake(positions: Image, shading: Image) -> Error:
-	for pair in [[positions, "section.res"], [shading, "section_slopes.res"]]:
+	for pair in [[positions, "breaker_section.res"], [shading, "breaker_section_slopes.res"]]:
 		var error := ResourceSaver.save(ImageTexture.create_from_image(pair[0]), DIRECTORY + pair[1], ResourceSaver.FLAG_COMPRESS)
 		if error != OK: return error
 	return SHORE.bake()
@@ -59,8 +59,9 @@ static func evaluate(u: float, life: float) -> Vector4:
 	var runout := smoothstep(0.58, 0.84, life) * (1.0 - smoothstep(0.86, 1.0, life))
 	var toe := u * u * u
 	var dtoe := 3.0 * u * u
-	var roller := 0.095 * u + 0.12 * pow(sin(PI * u), 2)
-	var droller := 0.095 + 0.12 * PI * sin(TAU * u)
+	# Once the lip spills, the leading toe returns to the receiving water as well as the trailing root.
+	var roller := 0.06 * u * (1.0 - u) + 0.14 * pow(sin(PI * u), 2)
+	var droller := 0.06 * (1.0 - 2.0 * u) + 0.14 * PI * sin(TAU * u)
 	return Vector4((p.x - SPAN * u) * pitch + runout * 0.32 * toe,
 		p.y * rise - fall * 0.32 * toe + runout * roller,
 		(dp.x - SPAN) * pitch + runout * 0.32 * dtoe,
@@ -68,8 +69,8 @@ static func evaluate(u: float, life: float) -> Vector4:
 
 static func whitewater_and_thickness(u: float, life: float) -> Vector2:
 	var impact := smoothstep(0.45, 0.74, life)
-	var center := lerpf(0.69, 0.86, impact)
-	var ribbon := 1.0 - smoothstep(0.05, lerpf(0.27, 0.55, impact), absf(u - center))
+	var center := lerpf(0.69, 0.90, impact)
+	var ribbon := 1.0 - smoothstep(0.035, lerpf(0.18, 0.46, impact), absf(u - center))
 	var foam := ribbon * smoothstep(0.18, 0.58, life) * (1.0 - smoothstep(0.79, 1.0, life))
 	var thin := smoothstep(0.22, 0.86, u) * smoothstep(0.12, 0.46, life) * (1.0 - smoothstep(0.66, 0.89, life))
 	return Vector2(foam, lerpf(REST_THICKNESS, TIP_THICKNESS, thin))

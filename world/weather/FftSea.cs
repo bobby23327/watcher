@@ -35,6 +35,9 @@ public partial class FftSea : Node
     private Vector2 _swellTurnStart;
     private float _swellTurnElapsed;
     private SwellShelterField _shelter;
+    internal CrossSea CrossSeaPreview { get; } = new();
+    internal SpecialSea Events { get; } = new();
+    internal SwellShelterField CrossingShelter { get; set; }
     private WindSeaHistory _windHistory;
     private Vector2 _windHeading;
     private float? _windSpeed;
@@ -95,8 +98,9 @@ public partial class FftSea : Node
     private float _secondsPerWaveSecond;
     private float _previousCalm;
     internal Vector2 BandWeather => _spectralWeather;
-    internal Vector2 RmsMeters => _gains;
+    internal Vector2 RmsMeters => CrossSeaPreview.CombinedRms(_gains);
     internal float SwellPeakM => Mathf.Lerp(PeakLengthM.X, StormSwellPeakM, _spectralWeather.X);
+    internal Vector2 IncidentHeading => CrossSeaPreview.Blend > 0 ? CrossSeaPreview.Heading : SwellHeading;
     internal Vector2 SwellHeading
     {
         get
@@ -117,6 +121,8 @@ public partial class FftSea : Node
         ShoreSamplingVersion++;
         _hasPublishedPair = false;
         DrainSlots();
+        Events.Clear();
+        Events.Advance(0, 0);
         _shelter = shelter;
         var wind = windDirection.Normalized();
         var plan = new FftSeaTransform(Side);
@@ -142,6 +148,11 @@ public partial class FftSea : Node
 
     public override void _ExitTree() => DrainSlots();
 
+    public override void _Notification(int what)
+    {
+        if (what == NotificationPredelete) Events?.Dispose();
+    }
+
     internal void SetAirVelocity(Vector2 velocity)
     {
         if (!velocity.IsFinite()) throw new ArgumentOutOfRangeException(nameof(velocity));
@@ -163,6 +174,8 @@ public partial class FftSea : Node
         bool refresh = _liveWind || _lower.Weather != _spectralWeather || _upper.Weather != _spectralWeather || _future.Weather != _spectralWeather;
         _liveWind = false;
         PublishAt(clock, refresh);
+        Events.Advance(clock, weather.Y);
+        if (CrossSeaPreview.Blend > 0) CrossSeaPreview.Publish(clock, _gains.X, weather.Y);
     }
 
     public float AdvanceField(float clock, float deltaSeconds, Vector2 weather, float stormScale, float deadCalmScale)
@@ -186,7 +199,10 @@ public partial class FftSea : Node
         var rms = new Vector2(Mathf.Sqrt(power.X), Mathf.Sqrt(power.Y * _windPowerScale));
         _gains = rms.Lerp(FairRmsM * deadCalmScale, weather.Y);
         PublishAt(clock, false);
-        return _gains.Length() / FairRmsM.Length();
+        Events.Advance(clock, weather.Y);
+        if (CrossSeaPreview.Requested || CrossSeaPreview.Blend > 0)
+            CrossSeaPreview.Advance(clock, deltaSeconds, SwellHeading, _gains.X, weather.Y);
+        return RmsMeters.Length() / FairRmsM.Length();
     }
 
     private void UpdateWeatherHistory(float clock, float elapsed, Vector2 weather)
@@ -375,8 +391,15 @@ public partial class FftSea : Node
     {
         RequirePublishedPair();
         material.SetShaderParameter("fft_sea_field", _atlas);
+        Events.BindTo(material);
         material.SetShaderParameter("fft_sea_times", _times);
-        material.SetShaderParameter("fft_sea_gains", _gains);
+        material.SetShaderParameter("fft_sea_gains", CrossSeaPreview.Background(_gains));
+        material.SetShaderParameter("cross_sea_clock", CrossSeaPreview.Clock);
+        material.SetShaderParameter("cross_sea_primary", CrossSeaPreview.Primary);
+        material.SetShaderParameter("cross_sea_secondary", CrossSeaPreview.Crossing);
+        material.SetShaderParameter("cross_shelter_blend", CrossingShelter?.Blend ?? 1f);
+        if (material.GetShaderParameter("cross_shelter_field").AsGodotObject() != CrossingShelter?.Texture)
+            material.SetShaderParameter("cross_shelter_field", CrossingShelter?.Texture);
         material.SetShaderParameter("fft_swell_peak_m", SwellPeakM);
         material.SetShaderParameter("swell_shelter_domain", _shelter?.Domain ?? Vector4.Zero);
         material.SetShaderParameter("swell_shelter_blend", _shelter?.Blend ?? 1f);
@@ -385,22 +408,56 @@ public partial class FftSea : Node
     }
 
     public Vector3 SampleDisplacement(Vector2 source, float gridSpan)
-        => SampleBands(source, gridSpan, derivative: false);
+    {
+        ValidateSample(source, gridSpan);
+        if (Events.Mask == 0) return SampleBands(source, gridSpan, derivative: false);
+        var wave = Events.Sample(source, withVelocity: false);
+        return wave.Gain == 0 ? wave.Offset : SampleBands(source, gridSpan, derivative: false) * wave.Gain + wave.Offset;
+    }
 
     internal Vector3 SampleOrbitalVelocity(Vector2 source, float gridSpan)
-        => SampleBands(source, gridSpan, derivative: true);
+    {
+        ValidateSample(source, gridSpan);
+        if (Events.Mask == 0) return SampleBands(source, gridSpan, derivative: true);
+        var wave = Events.Sample(source);
+        var rate = wave.Velocity;
+        if (wave.Gain != 0) rate += SampleBands(source, gridSpan, derivative: true) * wave.Gain;
+        if (wave.GainRate != 0) rate += SampleBands(source, gridSpan, derivative: false) * wave.GainRate;
+        return rate;
+    }
 
-    private Vector3 SampleBands(Vector2 source, float gridSpan, bool derivative)
+    private void ValidateSample(Vector2 source, float gridSpan)
     {
         RequirePublishedPair();
         if (!(source.IsFinite() && float.IsFinite(gridSpan) && gridSpan >= 0.0f))
             throw new InvalidOperationException("Invalid FFT surface sample.");
+    }
+
+    private Vector3 SampleBands(Vector2 source, float gridSpan, bool derivative)
+    {
+        if (CrossSeaPreview.Blend > 0) return SampleCrossSea(source, gridSpan, derivative);
         var swell = SampleCascade(_lower.Swell.Samples, _upper.Swell.Samples, source, DomainM.X, derivative);
         var chop = SampleCascade(_lower.Chop.Samples, _upper.Chop.Samples, source, DomainM.Y, derivative);
         var gains = new Vector2(Resolved(gridSpan, SwellPeakM), Resolved(gridSpan, PeakLengthM.Y)) * _gains;
         float transmission = _shelter?.TransmissionAt(source) ?? 1f;
         var xyz = swell * (gains.X * transmission) + chop * gains.Y;
         return new Vector3(xyz.X, xyz.Y, xyz.Z);
+    }
+
+    private Vector3 SampleCrossSea(Vector2 source, float span, bool velocity)
+    {
+        var background = CrossSeaPreview.Background(_gains);
+        float incident = _shelter?.TransmissionAt(source) ?? 1f;
+        var main = CrossSea.Sample(CrossSeaPreview.Primary, CrossSeaPreview.Heading, source,
+            incident * Resolved(span, CrossSea.PrimaryLength), velocity);
+        var crossing = CrossSea.Sample(CrossSeaPreview.Crossing, CrossSeaPreview.CrossingHeading, source,
+            CrossingShelter.TransmissionAt(source) * Resolved(span, CrossSea.CrossingLength), velocity);
+        var chop = SampleCascade(_lower.Chop.Samples, _upper.Chop.Samples, source, DomainM.Y, velocity)
+            * (background.Y * Resolved(span, PeakLengthM.Y));
+        if (background.X > 0)
+            chop += SampleCascade(_lower.Swell.Samples, _upper.Swell.Samples, source, DomainM.X, velocity)
+                * (background.X * incident * Resolved(span, SwellPeakM));
+        return main + crossing + new Vector3(chop.X, chop.Y, chop.Z);
     }
 
     private Vector4 SampleCascade(Vector4[] lower, Vector4[] upper, Vector2 source, float domain, bool derivative)

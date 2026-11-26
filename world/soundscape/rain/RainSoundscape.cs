@@ -58,7 +58,8 @@ public partial class RainSoundscape : Node3D, IEnvironmentPlayback
 
     private void Unregister(Node node)
     {
-        if (node is RainAudioEmitter voice && _sources.Remove(voice)) voice.Stop();
+        // The player has already left its process group when SceneTree emits NodeRemoved.
+        if (node is RainAudioEmitter voice) _sources.Remove(voice);
     }
 
     public override void _ExitTree()
@@ -105,7 +106,7 @@ public partial class RainSoundscape : Node3D, IEnvironmentPlayback
                 Response.Pool => rate * source.Water.Pool,
                 Response.Drip => source.Water.Ground * source.Water.Ground,
                 Response.Sea => rate * coverage,
-                Response.Glass => rate * (0.28f + 0.72f * Mathf.Clamp(air.WindSpeed / 18f, 0, 1)),
+                Response.Glass or Response.Roof => rate * source.Voice.RainIncidence(air),
                 _ => rate
             };
             if (inside && source.Voice.RainResponse is not (Response.Glass or Response.Roof)) level *= 0.25f;

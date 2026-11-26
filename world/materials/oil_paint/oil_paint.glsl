@@ -4,7 +4,10 @@ layout(local_size_x=8, local_size_y=8, local_size_z=1) in;
 layout(set=0,binding=0) uniform sampler2D scene;
 layout(set=0,binding=1) uniform sampler2D depth_buffer;
 layout(set=0,binding=2) uniform sampler2D brush_tile;
-layout(rgba16f,set=0,binding=3) uniform writeonly image2D destination;
+layout(rgba16f,set=0,binding=3) uniform image2D destination;
+#include "res://world/lighthouse/offshore_camera.gdshaderinc"
+layout(set=1,binding=1) uniform sampler2D offshore_shaft;
+layout(set=1,binding=2) uniform sampler2D offshore_star;
 
 layout(set=0,binding=4) uniform sampler2D quadrants;
 layout(set=0,binding=5) uniform sampler2D quadrant_depth;
@@ -35,9 +38,9 @@ layout(push_constant, std430) uniform Settings {
 	float haze_reach;
 	float split;
 	float algorithm;
-	float padding0;
-	float padding1;
-	float padding2;
+	uint strike_xy;
+	uint strike_depth_shadow;
+	uint bleach_wave;
 	vec4 inverse_projection_z;
 } p;
 
@@ -140,6 +143,83 @@ vec3 surface_marks(vec3 color,vec2 screen_px,float scale) {
 	return color*exp2(vec3(0.25,0.015,-0.23)*(ridge.a-0.5)*p.broken);
 }
 
+vec3 storm_light(vec3 color, vec2 uv, vec2 pixel, float depth) {
+	vec2 flash = unpackHalf2x16(p.strike_depth_shadow);
+	if (flash.y > 0.0 && depth < 160.0) {
+		vec3 start = vec3((uv * 2.0 - 1.0) * depth, depth);
+		vec3 to_light = vec3(unpackHalf2x16(p.strike_xy), flash.x) - start;
+		vec3 stride = to_light / max(length(to_light), 0.01) * 0.28;
+		for (int i = 1; i <= 7; ++i) {
+			vec3 ray = start + float(i) * stride;
+			if (ray.z <= 0.01) break;
+			vec2 hit = 0.5 + 0.5 * ray.xy / ray.z;
+			if (any(lessThan(hit, vec2(0))) || any(greaterThan(hit, vec2(1)))) break;
+			float gap = ray.z - distance_at(hit);
+			if (gap > 0.045 && gap < 0.55) { color *= 1.0 - 0.72 * flash.y; break; }
+		}
+	}
+	vec2 vision = unpackHalf2x16(p.bleach_wave);
+	if (vision.y > 0.0) {
+		float phase = mod(vision.y - 1.0, 2.0);
+		vec2 radial = (uv - 0.5) * vec2(pixel.y / pixel.x, 1.0);
+		float band = 1.0 - smoothstep(0.0, 0.085, abs(length(radial) - phase * 1.2));
+		vec2 shift = radial / max(length(radial), 0.001) * pixel * band * (1.5 + 0.1875 * floor(vision.y / 2.0));
+		if (band > 0.0) {
+			vec3 bent = textureLod(scene, uv + shift, 0.0).rgb;
+			bent.b = textureLod(scene, uv + 1.15 * shift, 0.0).b;
+			color = max(vec3(0.0), color + bent - textureLod(scene, uv, 0.0).rgb);
+		}
+	}
+	float dark = vision.x * (1.0 - smoothstep(0.08, 1.2, dot(color,LUMA)));
+	return color * mix(vec3(1), vec3(0.13,0.24,0.31), dark);
+}
+
+vec3 prism_streak(vec2 uv) {
+	if (beam.pupil.w <= 0.0) return vec3(0.0);
+	vec2 grid = ceil(vec2(imageSize(destination))/8.0);
+	vec2 size = vec2(textureSize(offshore_star,0));
+	vec2 point = uv*grid - floor(beam.pupil.xy*grid) + size*0.5;
+	if (any(lessThan(point,vec2(1))) || any(greaterThan(point,size-1.0))) return vec3(0.0);
+	vec2 local = point/size;
+	vec2 dispersion = (point-size*0.5)*0.018/size;
+	return 0.25 * vec3(textureLod(offshore_star,local+dispersion,0).r,
+		textureLod(offshore_star,local,0).r,textureLod(offshore_star,local-dispersion,0).r);
+}
+
+float pupil_recovery() {
+	if (beam.pupil.w == 0.0) return 0.0;
+	vec2 exposure = texelFetch(offshore_star,ivec2(0),0).rg;
+	return exposure.x*(1.0-smoothstep(0.0,0.4,beam.motion.y-exposure.y));
+}
+
+vec3 adapted_beacon(vec3 color, float exposure) {
+	float shadows = 1.0-smoothstep(0.04,0.65,dot(color,LUMA));
+	return color*(1.0-0.28*shadows*exposure);
+}
+
+vec3 beacon_light(ivec2 px, vec2 uv) {
+	if (beam.lens.w < 1.0) return vec3(0.0);
+	vec3 star = prism_streak(uv);
+	vec2 cell = vec2(px) / beam.radiance.w;
+	if (any(lessThan(cell,beam.region.xy)) || any(greaterThanEqual(cell,beam.region.zw))) return beam.radiance.rgb*star;
+	float z = texelFetch(depth_buffer,px,0).r * 1024.0;
+	float divisor = beam.radiance.w;
+	vec2 pos = (vec2(px) - floor(divisor * 0.5)) / divisor;
+	ivec2 base = ivec2(floor(pos));
+	vec2 fraction = fract(pos);
+	float sum = 0.0, weights = 0.0;
+	for (int i = 0; i < 4; ++i) {
+		ivec2 offset = ivec2(i & 1,i >> 1);
+		vec2 sample_rg = texelFetch(offshore_shaft,clamp(base+offset,ivec2(beam.region.xy),ivec2(beam.region.zw)-1),0).rg;
+		vec2 w = mix(1.0-fraction,fraction,vec2(offset));
+		float edge = abs(z-sample_rg.y)/max(0.0001,0.035*z);
+		float weight = w.x*w.y / (1.0 + edge*edge);
+		sum += sample_rg.x*weight;
+		weights += weight;
+	}
+	return beam.radiance.rgb * (sum/max(0.25,weights) + star);
+}
+
 void main() {
 	ivec2 px = ivec2(gl_GlobalInvocationID.xy);
 	ivec2 size = imageSize(destination);
@@ -148,7 +228,17 @@ void main() {
 	vec2 uv = (vec2(px)+0.5)*texel;
 	float depth = distance_at(uv);
 	float mask = p.strength*smoothstep(p.near_keep,p.near_keep+p.fade_span,depth);
-	if (mask <= 0.00001 || uv.x < p.split) return;
+	bool storm = (p.strike_depth_shadow | p.bleach_wave) != 0u;
+	vec3 offshore = beacon_light(px, uv);
+	float adaptation = pupil_recovery();
+	if (mask <= 0.00001 || uv.x < p.split) {
+		if (storm || adaptation > 0.0 || any(greaterThan(offshore,vec3(0)))) {
+			vec4 base = imageLoad(destination,px);
+			vec3 lit = adapted_beacon(base.rgb + offshore, adaptation);
+			imageStore(destination,px,vec4(storm ? storm_light(lit,uv,texel,depth) : lit,base.a));
+		}
+		return;
+	}
 	vec4 original = texelFetch(scene,px,0);
 	vec3 source = sqrt(max(original.rgb,vec3(0.0)));
 	float scale = float(size.y)/REFERENCE_HEIGHT;
@@ -163,5 +253,6 @@ void main() {
 	paint *= mix(1.0,clamp(form_value/max(painted_value,0.0001),0.33,3.0),p.form_keep);
 	mask *= 1.0-p.haze_keep*smoothstep(p.haze_reach*0.4,p.haze_reach,depth);
 	mask *= 1.0-p.glare*smoothstep(0.75,2.2,dot(source,LUMA));
-	imageStore(destination,px,vec4(mix(original.rgb,paint*paint,mask),original.a));
+	vec3 color = adapted_beacon(mix(original.rgb,paint*paint,mask) + offshore, adaptation);
+	imageStore(destination,px,vec4(storm ? storm_light(color,uv,texel,depth) : color,original.a));
 }

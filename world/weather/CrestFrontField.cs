@@ -18,10 +18,15 @@ internal sealed class CrestFrontField
         Texture = ImageTexture.CreateFromImage(_image);
     }
 
-    public void Begin(Vector2 eye)
+    public void Begin(Vector2 eye) => Begin(eye, eye);
+
+    public void Begin(Vector2 eye, Vector2 nearestTip)
     {
-        // A world-locked texel lattice keeps the mask on the wave when the camera moves.
-        _center = (eye / CellM).Round() * CellM;
+        // A surviving tip can travel beyond the observation square during a slow 20x frame.
+        // Shift by whole texels only as far as needed to retain its footprint on the world lattice.
+        var tipCell = (nearestTip / CellM).Round();
+        var interior = Vector2.One * (Side / 2 - 2);
+        _center = (eye / CellM).Round().Clamp(tipCell - interior, tipCell + interior) * CellM;
         Array.Clear(_values);
     }
 
@@ -30,29 +35,45 @@ internal sealed class CrestFrontField
         Vector2 pixel = (segment.Center - _center) / CellM + Vector2.One * (Side * 0.5f - 0.5f);
         float width = segment.Width * FootprintWidthRatio + Mathf.Abs(segment.Bend);
         Vector2 extent = (segment.Tangent.Abs() * segment.HalfLength + segment.Normal.Abs() * width) / CellM;
+        bool subpixel = segment.HalfLength < CellM;
+        if (subpixel) extent += Vector2.One * 0.5f;
         int left = Mathf.Max(0, Mathf.CeilToInt(pixel.X - extent.X));
         int right = Mathf.Min(Side - 1, Mathf.FloorToInt(pixel.X + extent.X));
         int top = Mathf.Max(0, Mathf.CeilToInt(pixel.Y - extent.Y));
         int bottom = Mathf.Min(Side - 1, Mathf.FloorToInt(pixel.Y + extent.Y));
         Vector2 along = segment.Tangent * (CellM / segment.HalfLength);
         Vector2 across = segment.Normal * CellM;
+        Vector2 du = new Vector2(along.X + along.Y, along.X - along.Y) * 0.25f;
+        Vector2 dv = new Vector2(across.X + across.Y, across.X - across.Y) * 0.25f;
         for (int y = top; y <= bottom; y++)
         {
             Vector2 rowStart = new Vector2(left, y) - pixel;
             float u = rowStart.Dot(along), v = rowStart.Dot(across);
             for (int x = left; x <= right; x++, u += along.X, v += across.X)
-                Deposit(y * Side + x, u, v, segment);
+                Deposit(y * Side + x, u, v, segment, subpixel, du, dv);
         }
     }
 
-    private void Deposit(int index, float u, float v, CrestSegment segment)
+    private void Deposit(int index, float u, float v, CrestSegment segment, bool subpixel, Vector2 du, Vector2 dv)
     {
-        if (Mathf.Abs(u) >= 1.0f) return;
-        float crossRatio = Mathf.Abs(v - u * u * segment.Bend) / segment.Width;
-        if (crossRatio >= FootprintWidthRatio) return;
-        float intensity = (1.0f - Mathf.SmoothStep(0.15f, 1.0f, Mathf.Abs(u)))
-            * (1.0f - Mathf.SmoothStep(0.14f, FootprintWidthRatio, crossRatio));
+        float intensity;
+        if (subpixel)
+        {
+            // Integrate the young core over the texel even when it falls between texel centres.
+            intensity = 0.25f * (Footprint(u - du.X, v - dv.X, segment) + Footprint(u + du.X, v + dv.X, segment)
+                + Footprint(u - du.Y, v - dv.Y, segment) + Footprint(u + du.Y, v + dv.Y, segment));
+        }
+        else intensity = Footprint(u, v, segment);
         _values[index] += (byte)Mathf.RoundToInt((byte.MaxValue - _values[index]) * intensity * segment.Strength);
+    }
+
+    private static float Footprint(float u, float v, CrestSegment segment)
+    {
+        if (Mathf.Abs(u) >= 1.0f) return 0;
+        float crossRatio = Mathf.Abs(v - u * u * segment.Bend) / segment.Width;
+        if (crossRatio >= FootprintWidthRatio) return 0;
+        return (1.0f - Mathf.SmoothStep(0.15f, 1.0f, Mathf.Abs(u)))
+            * (1.0f - Mathf.SmoothStep(0.14f, FootprintWidthRatio, crossRatio));
     }
 
     public Vector4 Publish(float reach)

@@ -41,15 +41,7 @@ public partial class PlayerPatrol : AsyncSceneTest
 
     protected override async Task RunTest()
     {
-        string configuredScene = (string)ProjectSettings.GetSetting("application/run/main_scene");
-        var entry = (PackedScene)GD.Load<Resource>(configuredScene);
-        if (entry == null || entry.ResourcePath != GameScene)
-        {
-            GD.PushError(string.Format("F5 must launch the patrol scene. Found {0}.", configuredScene));
-            Quit(1);
-            return;
-        }
-        LoadPlayer(entry);
+        await StartPatrol();
         ListenForGroundSounds();
         CheckSpawn();
         await CheckPaces();
@@ -75,10 +67,18 @@ public partial class PlayerPatrol : AsyncSceneTest
         Quit(_failures > 0 ? 1 : 0);
     }
 
-    private void LoadPlayer(PackedScene entry)
+    private async Task StartPatrol()
     {
-        _game = entry.Instantiate<Main>();
-        Root.AddChild(_game);
+        string configuredScene = (string)ProjectSettings.GetSetting("application/run/main_scene");
+        if (ChangeSceneToFile(configuredScene) != Error.Ok)
+            throw new InvalidOperationException($"Cannot start {configuredScene}.");
+        await ToSignal(this, SceneTree.SignalName.SceneChanged);
+        if (CurrentScene.Get("patrol_scene").AsString() != GameScene)
+            throw new InvalidOperationException($"The startup scene must load {GameScene}.");
+        await ToSignal(this, SceneTree.SignalName.SceneChanged);
+        _game = CurrentScene as Main ?? throw new InvalidOperationException("F5 must enter the patrol scene.");
+        if (_game.SceneFilePath != GameScene)
+            throw new InvalidOperationException($"Unexpected patrol scene {_game.SceneFilePath}.");
         _player = _game.GetNode<SurveyWalker>("Player");
         _camera = _player.GetNode<Camera3D>("Lens");
         _start = _game.GetNode<Marker3D>("PlayerStart");

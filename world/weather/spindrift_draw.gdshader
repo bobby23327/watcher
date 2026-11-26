@@ -33,7 +33,8 @@ void vertex() {
 	float clip_w = (PROJECTION_MATRIX * MODELVIEW_MATRIX[3]).w;
 	float pixel_m = 2.0 * max(0.0, clip_w) / (VIEWPORT_SIZE.y * abs(PROJECTION_MATRIX[1][1]));
 	bead_filter = signed_size >= 0.0 ? min(1.0, 0.50 * pixel_m / radii.x) : 0.0;
-	VERTEX *= 2.0 * radii * (1.0 + bead_filter);
+	// All vertices of the particle box share opacity, so its projection can collapse exactly at zero.
+	VERTEX = opacity <= 0.0 ? vec3(0.0) : VERTEX * (2.0 * radii * (1.0 + bead_filter));
 }
 
 float mist_density(vec3 point) {
@@ -67,14 +68,15 @@ void intersect_bead(vec3 origin, vec3 direction, vec4 sphere, inout float first,
 	vec3 offset = origin - sphere.xyz;
 	vec2 span = spray_sphere_span(offset / radius, direction / radius);
 	float front = max(0.0, span.x);
-	if (span.y <= front || front >= first) return;
+	if (span.y <= front || (first >= 0.0 && front >= first)) return;
 	first = front;
 	normal = (offset + direction * front) / radius;
 	float chord = (span.y - span.x) * length(direction) / (2.0 * radius);
 	coverage = smoothstep(0.0, 0.55, chord) * (sphere.w * sphere.w / (radius * radius));
 }
 
-float bead_cluster(vec3 origin, vec3 direction, inout float first, out vec3 normal) {
+float bead_cluster(vec3 origin, vec3 direction, out float first, out vec3 normal) {
+	first = -1.0;
 	float spread = 0.70 + 0.38 * life;
 	float coverage = 0.0;
 	normal = vec3(0.0, 1.0, 0.0);
@@ -85,14 +87,12 @@ float bead_cluster(vec3 origin, vec3 direction, inout float first, out vec3 norm
 }
 
 void fragment() {
-	if (opacity <= 0.0) discard;
 	SprayRay ray = spray_view_ray(SCREEN_UV, INV_PROJECTION_MATRIX, INV_VIEW_MATRIX);
 	vec3 origin = world_to_parcel * (ray.origin - parcel_center);
 	vec3 direction = world_to_parcel * ray.direction;
-	float first = ray.limit;
+	float first;
 	if (signed_size < 0.0) {
-		vec2 span = spray_sphere_span(origin, direction);
-		span = vec2(max(0.0, span.x), min(span.y, ray.limit));
+		vec2 span = visible_mist_span(origin, direction, SCREEN_UV, INV_PROJECTION_MATRIX, ray);
 		if (span.y <= span.x) discard;
 		first = span.x;
 		ALPHA = opacity * integrate_mist(origin, direction, span);
@@ -104,6 +104,7 @@ void fragment() {
 		vec3 surface_normal;
 		float coverage = bead_cluster(origin, direction, first, surface_normal);
 		if (coverage <= 0.0) discard;
+		if (first >= spray_solid_distance(SCREEN_UV, INV_PROJECTION_MATRIX, ray)) discard;
 		NORMAL = normalize(mat3(VIEW_MATRIX) * transpose(world_to_parcel) * surface_normal);
 		ALBEDO = vec3(0.63, 0.73, 0.78);
 		ROUGHNESS = 0.23;

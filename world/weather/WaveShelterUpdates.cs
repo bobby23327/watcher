@@ -10,6 +10,8 @@ internal sealed class WaveShelterUpdates
     private const float BearingResolutionRad = Mathf.Pi / 360f;
     private readonly SwellShelterField _field;
     private readonly WaveParticles _particles;
+    internal SwellShelterField CrossingField { get; private set; }
+    private Vector2 _crossingHeading;
     private WaveBarrierGeometry _geometry;
     private Vector2 _heading;
     private float _untilSurvey = SurveyIntervalSeconds;
@@ -17,6 +19,10 @@ internal sealed class WaveShelterUpdates
     private Task<Boundary> _slice;
     private bool _hasImpactCoast;
     internal event Action<CoastalImpactCell[]> CoastChanged;
+    internal IReadOnlyList<CoastalImpactCell> Coast => _boundary.Cells;
+
+    internal RogueBarrier RogueBarrierAt(Vector2 focus, Vector2 heading, float rise, float tide) =>
+        _geometry?.RogueBarrierAt(focus, heading, rise, tide) ?? default;
 
     private sealed record Boundary(float Rise, IReadOnlyList<(Vector2 A, Vector2 B)> Edges,
         WaveBarrierSegments Reflectors, CoastalImpactCell[] Cells)
@@ -41,6 +47,7 @@ internal sealed class WaveShelterUpdates
         _geometry = geometry ?? throw new ArgumentNullException(nameof(geometry));
         _boundary = Boundary.Slice(rise, _particles.Bed, geometry.CaptureWaterlineSampler()(rise));
         _field.Initialize(_boundary.Edges, _heading, rise);
+        CrossingField?.Initialize(_boundary.Edges, _crossingHeading, rise);
         PublishCoast();
     }
 
@@ -57,6 +64,25 @@ internal sealed class WaveShelterUpdates
             Survey(rise, bearing);
         }
         _field.Advance(waveSeconds, peakMeters);
+        CrossingField?.Advance(waveSeconds, CrossSea.CrossingLength);
+    }
+
+    internal void SetCrossing(CrossSea sea)
+    {
+        if (sea.Blend == 0)
+        {
+            CloseCrossing();
+            return;
+        }
+        if (CrossingField != null) return;
+        _crossingHeading = sea.CrossingHeading;
+        CrossingField = new SwellShelterField(_particles.Bed, _crossingHeading, _boundary.Edges, _boundary.Rise);
+    }
+
+    internal void CloseCrossing()
+    {
+        CrossingField?.Shutdown();
+        CrossingField = null;
     }
 
     private void Survey(float rise, Vector2 bearing)
@@ -79,6 +105,7 @@ internal sealed class WaveShelterUpdates
         _slice = null;
         PublishCoast();
         RequestPropagation();
+        CrossingField?.SetForcing(_boundary.Edges, _crossingHeading, _boundary.Rise);
     }
 
     private void PublishCoast()
@@ -103,6 +130,7 @@ internal sealed class WaveShelterUpdates
             _slice = null;
             _hasImpactCoast = false;
             _field.FinishPrediction();
+            CrossingField?.FinishPrediction();
         }
     }
 }

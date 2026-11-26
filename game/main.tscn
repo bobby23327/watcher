@@ -58,8 +58,9 @@ text = "设置"
 unique_name_in_owner = true
 text = "开发导览  [～]"
 
-[node name="SettingsPanel" parent="." node_paths=PackedStringArray("Shore") instance=ExtResource("settings")]
+[node name="SettingsPanel" parent="." node_paths=PackedStringArray("Shore", "Beacon") instance=ExtResource("settings")]
 Shore = NodePath("../WatchStation/Weather/Sea/Surf")
+Beacon = NodePath("../WatchStation/LighthouseSite/Lighthouse/Beacon")
 
 [node name="SettingsView" type="Marker3D" parent="."]
 position = Vector3(-40.87, -4.38, 33.04)

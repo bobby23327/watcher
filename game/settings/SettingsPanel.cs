@@ -8,6 +8,7 @@ public partial class SettingsPanel : CanvasLayer
     [Export(PropertyHint.File, "*.cfg")]
     public string ConfigPath { get; set; } = "user://settings.cfg";
     [Export] public Surf Shore { get; set; }
+    [Export] public LighthouseBeacon Beacon { get; set; }
     public event Action Closed;
 
     private TabContainer _tabs;
@@ -26,7 +27,7 @@ public partial class SettingsPanel : CanvasLayer
         _preview = GetNode<LighthousePreview>("%PreviewViewport");
         foreach (var page in _pages)
         {
-            if (page is QualitySettingsPage quality) quality.BindShore(Shore);
+            if (page is QualitySettingsPage quality) quality.BindLighting(Shore, Beacon);
             page.Edited += PreviewChanges;
         }
         GetNode<Button>("%Done").Pressed += SaveAndClose;

@@ -1,0 +1,14 @@
+[remap]
+
+importer="glsl"
+type="RDShaderFile"
+uid="uid://cfcss0siqlpea"
+path="res://.godot/imported/offshore_star.glsl-535abbe54f446db18dfa2b86ce3e95f8.res"
+
+[deps]
+
+source_file="res://world/lighthouse/offshore_star.glsl"
+dest_files=["res://.godot/imported/offshore_star.glsl-535abbe54f446db18dfa2b86ce3e95f8.res"]
+
+[params]
+

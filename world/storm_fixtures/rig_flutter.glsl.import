@@ -1,0 +1,14 @@
+[remap]
+
+importer="glsl"
+type="RDShaderFile"
+uid="uid://bjffrawfryker"
+path="res://.godot/imported/rig_flutter.glsl-e94f19f20651a0a857d55b3b9f6e9573.res"
+
+[deps]
+
+source_file="res://world/storm_fixtures/rig_flutter.glsl"
+dest_files=["res://.godot/imported/rig_flutter.glsl-e94f19f20651a0a857d55b3b9f6e9573.res"]
+
+[params]
+

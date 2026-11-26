@@ -53,6 +53,9 @@ public partial class Weather : Node3D, IEnvironmentPlayback
     public IslandClock Clock { get; private set; }
     private Ocean _sea;
     internal Ocean Sea => _sea;
+    internal void BindOffshoreBeacon(LighthouseBeacon beacon) =>
+        _air.BindOffshoreBeacon(beacon, _sea);
+    internal void BindOffshorePaint(OilPaintEffect paint) => _air.OffshorePaint = paint;
     internal Gulls Birds => _gulls;
     public float OffshoreRiseMeters
     {
@@ -71,6 +74,7 @@ public partial class Weather : Node3D, IEnvironmentPlayback
     private CloudWind _cloudWind;
     private (Vector2 DriftKm, Vector2 CellAxis) _publishedCloudWind;
     private StormDischarges _lightning;
+    internal StormDischarges Discharges => _lightning;
     private Vector4 _clearingCell;
     private float _environmentRate = 1;
 
@@ -117,6 +121,7 @@ public partial class Weather : Node3D, IEnvironmentPlayback
         _cloudShadows = new SeaCloudShadows { Name = "SeaCloudShadows" };
         AddChild(_cloudShadows);
         _cloudShadows.Setup(_air.Clouds, (ShaderMaterial)_sea.MaterialOverride);
+        _air.BindCloudShadows(_cloudShadows);
         _skyReflection = new SeaSkyReflection { Name = "SeaSkyReflection" };
         AddChild(_skyReflection);
         _skyReflection.Bind(_air.Clouds, (ShaderMaterial)_sea.MaterialOverride);
@@ -270,7 +275,7 @@ public partial class Weather : Node3D, IEnvironmentPlayback
         if (elapsed > 0) _director.Advance(elapsed, _advanceSlice);
         else AdvanceSlice(elapsed);
         RefreshAir();
-        UpdateLight(delta);
+        UpdateLight(delta, (float)deltaSeconds);
         if (GetViewport().GetCamera3D() is Camera3D eye)
         {
             var position = eye.GetCameraTransform().Origin;
@@ -352,12 +357,15 @@ public partial class Weather : Node3D, IEnvironmentPlayback
 
     internal void BindSunlight(WatchStation station) => _cloudShadows.BindIsland(station);
 
-    private void UpdateLight(float delta)
+    internal Compositor WithClouds(Compositor previous) => _air.WithClouds(previous);
+
+    private void UpdateLight(float delta, float realDelta = 0f)
     {
         var sun = Clock.SunDirection();
         var water = (ShaderMaterial)_sea.MaterialOverride;
-        _cloudShadows.Update(water, sun, _weatherBlend, (float)_cloudClock, delta, ActiveCell.Preset == WeatherPreset.Supercell);
         var island = new Vector2(GlobalPosition.X, GlobalPosition.Z);
+        _cloudShadows.Update(water, sun, _weatherBlend, (float)_cloudClock, delta, realDelta, island,
+            ActiveCell.Preset == WeatherPreset.Supercell);
         float overcast = _coverage.OvercastAt(island, _publishedCloudWind.DriftKm, _publishedCloudWind.CellAxis);
         _air.Illuminate(sun, _weatherBlend, overcast, _cloudShadows.IslandGain);
         _sea.UpdateScattering(_air.Sun, _air.Environment);

@@ -59,7 +59,7 @@ public partial class OilPaintPanel : PanelContainer
     internal void Bind(IslandVisit visit)
     {
         _visit = visit ?? throw new ArgumentNullException(nameof(visit));
-        GetNode<CheckButton>("%Enabled").SetPressedNoSignal(visit.Paint.Enabled);
+        GetNode<CheckButton>("%Enabled").SetPressedNoSignal(visit.Paint.PaintEnabled);
         GetNode<CheckButton>("%Compare").SetPressedNoSignal(visit.ComparingPaint);
         var divider = GetNode<HSlider>("%Divider");
         divider.SetValueNoSignal(visit.ComparisonDivider);
@@ -91,7 +91,7 @@ public partial class OilPaintPanel : PanelContainer
 
     private void Enable(bool active)
     {
-        _visit.Paint.Enabled = active;
+        _visit.Paint.SetPaintEnabled(active);
     }
 
     private void Compare(bool active)

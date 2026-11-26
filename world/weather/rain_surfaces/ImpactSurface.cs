@@ -10,6 +10,11 @@ internal sealed class ImpactSurface
     private readonly Aabb _bounds;
     internal MeshInstance3D Owner { get; }
     internal bool Timber { get; }
+    internal Transform3D SplashFrame { get; private set; }
+    internal ulong SplashRevision { get; private set; }
+    private ulong _poseStep;
+    private Transform3D _worldFrame;
+    private Transform3D _splashInverse;
     private float _credit;
 
     internal ImpactSurface(MeshInstance3D owner, bool timber)
@@ -41,6 +46,26 @@ internal sealed class ImpactSurface
 
     internal Vector3 ClosestTo(Vector3 eye) =>
         Owner.ToGlobal(Owner.ToLocal(eye).Clamp(_bounds.Position, _bounds.End));
+
+    internal void CaptureFrames(ulong step, in Transform3D splashInverse)
+    {
+        if (_poseStep == step) return;
+        var world = Owner.GlobalTransform;
+        if (world != _worldFrame || splashInverse != _splashInverse || _poseStep == 0)
+        {
+            _worldFrame = world;
+            _splashInverse = splashInverse;
+            SplashFrame = splashInverse * world;
+            SplashRevision++;
+        }
+        _poseStep = step;
+    }
+
+    internal Vector3 WorldPoint(Vector3 local, ulong step, in Transform3D splashInverse)
+    {
+        CaptureFrames(step, splashInverse);
+        return _worldFrame * local;
+    }
 
     internal int TakeStrikes(float perSquareMetre, float seconds)
     {

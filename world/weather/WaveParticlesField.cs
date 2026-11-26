@@ -18,7 +18,12 @@ public partial class WaveParticlesField : RefCounted
     private float[] _staging = [];
     private float[] _wetMask = [];
     private float[] _profile = [];
+    private byte[] _uploadPixels;
+    private Image _uploadImage;
     private readonly ShoreBreakerTrain _shoreBreakers = new();
+    private readonly record struct BreakerFrame(double Seconds, float Tide, float Forcing, Vector2 Heading);
+    private BreakerFrame _earlierBreak, _laterBreak, _preparedBreak;
+    private ShoreBreakerChart _publishedChart;
 
     public WaveParticlesField()
     {
@@ -49,11 +54,23 @@ public partial class WaveParticlesField : RefCounted
     internal void SurveyBreakers(CoastalBathymetry bed, float rise, WaveBarrierSegments barriers) =>
         _shoreBreakers.Survey(bed, rise, barriers);
 
-    internal void AddShoreBreakers(double seconds, float tideLevel, float forcing) =>
-        _shoreBreakers.AddTo(_staging, seconds, tideLevel, forcing);
+    internal void AddShoreBreakers(double seconds, float tideLevel, float forcing, Vector2 heading = default)
+    {
+        _preparedBreak = new(seconds, tideLevel, forcing, heading);
+        _shoreBreakers.AddTo(_staging, seconds, tideLevel, forcing, heading);
+    }
+
+    internal int DrawBreakers(MultiMesh ribbons, CrestFrontField foam, Vector2 eye, float fraction, float gain) =>
+        _publishedChart.Draw(ribbons, foam, eye, Mathf.Lerp(_earlierBreak.Seconds, _laterBreak.Seconds, fraction),
+            Mathf.Lerp(_earlierBreak.Tide, _laterBreak.Tide, fraction),
+            Mathf.Lerp(_earlierBreak.Forcing, _laterBreak.Forcing, fraction) * gain,
+            _earlierBreak.Heading.Lerp(_laterBreak.Heading, fraction));
 
     public void PublishSnapshot()
     {
+        _earlierBreak = _laterBreak;
+        _laterBreak = _preparedBreak;
+        _publishedChart = _shoreBreakers.Chart;
         var recycled = _previous;
         _previous = _next;
         _next = _staging;
@@ -62,6 +79,8 @@ public partial class WaveParticlesField : RefCounted
 
     public void ClearVisible()
     {
+        _earlierBreak = _earlierBreak with { Forcing = 0 };
+        _laterBreak = _laterBreak with { Forcing = 0 };
         Array.Clear(_previous);
         Array.Clear(_next);
     }
@@ -145,18 +164,16 @@ public partial class WaveParticlesField : RefCounted
 
     public void Upload()
     {
-        var layers = new byte[2 * _previous.Length * sizeof(float)];
-        Buffer.BlockCopy(_previous, 0, layers, 0, layers.Length / 2);
-        Buffer.BlockCopy(_next, 0, layers, layers.Length / 2, layers.Length / 2);
-        var image = Image.CreateFromData(GridSize, GridSize * 2, false, Image.Format.Rf, layers);
+        int layerBytes = _previous.Length * sizeof(float);
+        _uploadPixels ??= new byte[2 * layerBytes];
+        Buffer.BlockCopy(_previous, 0, _uploadPixels, 0, layerBytes);
+        Buffer.BlockCopy(_next, 0, _uploadPixels, layerBytes, layerBytes);
+        _uploadImage ??= new Image();
+        _uploadImage.SetData(GridSize, GridSize * 2, false, Image.Format.Rf, _uploadPixels);
         if (Texture == null)
-        {
-            Texture = ImageTexture.CreateFromImage(image);
-        }
+            Texture = ImageTexture.CreateFromImage(_uploadImage);
         else
-        {
-            Texture.Update(image);
-        }
+            Texture.Update(_uploadImage);
     }
 
     public float HeightAt(Vector2 point, float fraction)

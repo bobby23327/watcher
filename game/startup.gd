@@ -1,0 +1,37 @@
+extends ColorRect
+
+@export_file("*.tscn") var patrol_scene: String
+@onready var status_label: Label = %Status
+@onready var progress_bar: ProgressBar = %Progress
+var progress: Array = []
+var preparing := false
+
+func _ready() -> void:
+	# Load shared shader includes on one worker while the main thread presents the loading screen.
+	var error := ResourceLoader.load_threaded_request(patrol_scene, "PackedScene")
+	if error != OK:
+		fail("Cannot request %s (%s)." % [patrol_scene, error_string(error)])
+
+func _process(_delta: float) -> void:
+	if preparing:
+		set_process(false)
+		var scene: PackedScene = ResourceLoader.load_threaded_get(patrol_scene)
+		var error := get_tree().change_scene_to_packed(scene)
+		if error != OK:
+			fail("Cannot open %s (%s)." % [patrol_scene, error_string(error)])
+		return
+	match ResourceLoader.load_threaded_get_status(patrol_scene, progress):
+		ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+			progress_bar.value = progress[0]
+		ResourceLoader.THREAD_LOAD_LOADED:
+			# Present the assembly stage before the scene tree and renderer take the main thread.
+			status_label.text = "正在准备巡视现场…"
+			progress_bar.value = progress_bar.max_value
+			preparing = true
+		_:
+			fail("Failed to load patrol scene %s." % patrol_scene)
+
+func fail(message: String) -> void:
+	set_process(false)
+	push_error(message)
+	get_tree().quit(1)

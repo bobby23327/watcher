@@ -5,6 +5,21 @@
 [ext_resource type="Shader" path="res://world/weather/spindrift_draw.gdshader" id="3"]
 [ext_resource type="Texture3D" path="res://world/weather/cloud_billows.res" id="4"]
 
+[ext_resource type="Shader" path="res://world/weather/spume_process.gdshader" id="chunks"]
+[ext_resource type="Shader" path="res://world/weather/spume_surface.gdshader" id="cutout"]
+
+[sub_resource type="ShaderMaterial" id="ChunkMotion"]
+resource_local_to_scene = true
+shader = ExtResource("chunks")
+
+[sub_resource type="ShaderMaterial" id="ChunkFace"]
+resource_local_to_scene = true
+shader = ExtResource("cutout")
+
+[sub_resource type="QuadMesh" id="ChunkMesh"]
+resource_local_to_scene = true
+material = SubResource("ChunkFace")
+
 [sub_resource type="ShaderMaterial" id="SprayMotion"]
 resource_local_to_scene = true
 shader = ExtResource("2")
@@ -31,3 +46,17 @@ local_coords = false
 visibility_aabb = AABB(-76, -10, -76, 152, 86, 152)
 process_material = SubResource("SprayMotion")
 draw_pass_1 = SubResource("DropletCloud")
+
+[node name="Spume" type="GPUParticles3D" parent="."]
+visible = false
+layers = 524288
+cast_shadow = 0
+emitting = false
+amount = 384
+lifetime = 4.2
+fixed_fps = 60
+interpolate = false
+local_coords = false
+visibility_aabb = AABB(-160, -12, -160, 320, 100, 320)
+process_material = SubResource("ChunkMotion")
+draw_pass_1 = SubResource("ChunkMesh")

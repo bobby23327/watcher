@@ -105,7 +105,8 @@ float mist_waterline(vec2 p) {
     vec2 chop_uv = fft_tile_uv(p, FFT_DOMAIN_M.y, FFT_TILE_ROWS);
     vec2 heights = vec2(fft_interpolated_field(swell_uv, t).y * exposure, fft_interpolated_field(chop_uv, t).y);
     vec2 bed_uv = survey_uv(p, textureSize(coastal_bed, 0));
-    return dot(heights, fft_sea_gains) + textureLod(coastal_bed, bed_uv, 0.0).b * offshore_rise_m;
+    vec3 orbit = cross_sea_displacement(p) + vec3(0.0, dot(heights, fft_sea_gains), 0.0);
+    return special_sea_orbit(p, impact_clock, orbit).y + textureLod(coastal_bed, bed_uv, 0.0).b * offshore_rise_m;
 }
 
 vec3 mist_offset(vec2 uv, vec3 outward, mat3 frame, vec3 wind, float age, vec3 origin, out float clearance) {

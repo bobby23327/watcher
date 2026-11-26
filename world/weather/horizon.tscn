@@ -4,6 +4,7 @@
 [ext_resource type="Shader" path="res://world/weather/breakwater.gdshader" id="2"]
 [ext_resource type="Shader" path="res://world/weather/crystal.gdshader" id="3"]
 [ext_resource type="Texture2D" path="res://world/weather/marine_noise.tres" id="4"]
+[ext_resource type="ArrayMesh" path="res://world/weather/crystal_wall.res" id="wall"]
 
 [sub_resource type="ShaderMaterial" id="Breakwater"]
 shader = ExtResource("2")
@@ -21,6 +22,7 @@ script = ExtResource("1")
 material_override = SubResource("Breakwater")
 
 [node name="CrystallizedSea" type="MeshInstance3D" parent="."]
+mesh = ExtResource("wall")
 material_override = SubResource("CrystallizedSea")
 cast_shadow = 0
 custom_aabb = AABB(-720,-160,-720,1440,410,1440)

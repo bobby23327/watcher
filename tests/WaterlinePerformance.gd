@@ -8,7 +8,6 @@ enum Motion { STILL, TURN, CROSSINGS }
 var game: Node
 var eye: Camera3D
 var water: Node
-var lens: CanvasLayer
 var capture: SubViewport
 var sea: Node
 var live_sea: bool
@@ -51,7 +50,6 @@ func set_up() -> void:
 	eye.make_current()
 	water = game.get_node("WatchStation/Submersion")
 	sea = game.get_node("WatchStation/Weather/Sea")
-	lens = water.get_node("WetLens")
 	capture = water.get_node("WaterlineView/Capture")
 	if OS.get_cmdline_user_args().has("--reference"):
 		root.mode = Window.MODE_WINDOWED
@@ -69,7 +67,6 @@ func pose(depth: float, angle: float) -> void:
 	eye.look_at_from_position(origin, origin + forward)
 	if not live_sea:
 		water._process(STEP)
-		if lens.is_processing(): lens._process(STEP)
 
 func measure(stage: String, depth: float, count: int, warmup: int, motion: Motion = Motion.STILL) -> void:
 	var wall: Array[float] = []

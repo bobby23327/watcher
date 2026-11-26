@@ -25,9 +25,10 @@ internal sealed class SwellShelterField
     internal bool IsSettled => _converged && ReferenceEquals(_requested, _scheduled) && _prediction == null && Blend == 1;
     internal long PublishedSteps { get; private set; }
 
-    public SwellShelterField(CoastalBathymetry bed, Vector2 heading)
+    public SwellShelterField(CoastalBathymetry bed, Vector2 heading,
+        IReadOnlyList<(Vector2 A, Vector2 B)> waterline = null, float rise = 0)
     {
-        _requested = Capture(Array.Empty<(Vector2, Vector2)>(), heading, 0);
+        _requested = Capture(waterline ?? Array.Empty<(Vector2, Vector2)>(), heading, rise);
         _transport = new SwellShadowTransport(bed);
         Array.Fill(_visible, byte.MaxValue);
         Array.Fill(_standby, byte.MaxValue);

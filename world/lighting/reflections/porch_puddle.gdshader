@@ -10,6 +10,8 @@ varying vec3 surface_position;
 varying vec2 basin_position;
 uniform float fill : hint_range(0.0, 1.0) = 1.0;
 uniform vec2 basin_size = vec2(1.37, 1.62);
+uniform float pressure_age = 0.38;
+uniform float pressure_strength = 0.0;
 uniform int strike_count = 0;
 uniform vec4 strikes[64];
 
@@ -36,6 +38,9 @@ vec3 rain_waves(vec2 p) {
 	return wave;
 }
 
+#include "res://world/weather/rain_surfaces/capillary_rain.gdshaderinc"
+#include "res://world/weather/precipitation_cover.gdshaderinc"
+
 void vertex() {
 	surface_position = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	basin_position = VERTEX.xz;
@@ -50,7 +55,16 @@ void fragment() {
 	if (film <= 0.0) discard;
 	vec2 p = surface_position.xz;
 	vec2 ripples = 0.003 * vec2(sin(p.x * 15.3 + p.y * 7.2 - ENVIRONMENT_TIME * 1.6), cos(p.y * 11.7 - p.x * 4.6 - ENVIRONMENT_TIME));
-	vec3 wave = rain_waves(basin_position);
+	vec3 wave = vec3(0.0);
+    if (strike_count > 0 || rain_mm_h > 30.0) {
+        float exposed = precipitation_exposure(surface_position + vec3(0.0, 0.04, 0.0));
+        wave = rain_waves(basin_position) * exposed + capillary_rain(p, ENVIRONMENT_TIME, exposed);
+    }
+    if (pressure_age < 0.38) {
+        float envelope = pressure_strength * (1.0 - smoothstep(0.0, 0.38, pressure_age));
+        vec2 fronts = basin_position * vec2(92.0, 71.0) + pressure_age * vec2(96.0, -85.0);
+        wave.xy += sin(fronts) * (0.075 * envelope) * (1.0 - smoothstep(0.01, 0.06, length(fwidth(p))));
+    }
 	ripples += (mat3(MODEL_MATRIX) * vec3(wave.x, 0.0, wave.y)).xz;
 	vec3 normal = normalize(vec3(ripples.x, 1.0, ripples.y));
 	vec3 to_surface = normalize(surface_position - CAMERA_POSITION_WORLD);

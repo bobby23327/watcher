@@ -65,6 +65,7 @@ internal sealed class CrestFrontTracker
     {
         public Vector2 Origin, Normal, Velocity;
         public float Birth, Life, Energy, Seed, Side;
+        public bool ObservedCore;
     }
 
     private readonly record struct Probe(float Score, Vector2 Normal);
@@ -144,6 +145,8 @@ internal sealed class CrestFrontTracker
         if (onset.Life <= 0 || Occupied(onset.Origin)) return 0;
         int slot = FreeSlot();
         if (slot < 0) return 0;
+        // A missed survey measured this isolated core already breaking. Its span still starts at zero elapsed age.
+        onset.ObservedCore = true;
         _events[slot] = onset;
         return 1;
     }
@@ -284,8 +287,8 @@ internal sealed class CrestFrontTracker
         var item = _events[index];
         segment = default;
         float age = clock - item.Birth;
-        if (item.Life <= 0.0f || age <= 0.0f || age >= item.Life) return false;
-        float rise = Mathf.SmoothStep(0.0f, BreakingOnsetS, age);
+        if (item.Life <= 0.0f || age < 0.0f || age >= item.Life) return false;
+        float rise = item.ObservedCore ? 1.0f : Mathf.SmoothStep(0.0f, BreakingOnsetS, age);
         float fall = Mathf.SmoothStep(0.0f, 0.64f, item.Life - age);
         float strength = item.Energy * rise * fall * activity;
         if (strength < VisibleStrength) return false;

@@ -85,6 +85,7 @@ struct SwashFlow {
 	vec2 orbit;
 	float advance;
 	float sand;
+	float runup;
 };
 
 float swash_wall(vec2 uv, float texels_per_m, float footprint_m) {
@@ -177,7 +178,7 @@ SwashEdge water_swash(vec2 p, float water_column, float surveyed_column, float f
 	RollerRelief relief = RollerRelief(vec2(0.0), 0.0);
 	float roller = 0.0;
 	if (near_lip && beach > 0.0 && depth > 0.0)
-		roller = beach * beach_roller(p, depth, flow, fleck, footprint_m, relief);
+		roller = beach * mix(0.49, 1.0, flow.runup) * beach_roller(p, depth, flow, fleck, footprint_m, relief);
 	// Even the troughs between clumps carry whitewater across an active rebound.
 	strike *= mix(MIN_IMPACT_CORE_FRACTION, 1.0, smoothstep(-0.36, 0.09, fleck));
 	edge.core = near_weight * max(roller, strike);

@@ -12,7 +12,8 @@ public partial class StormAcousticsTest : AsyncSceneTest
     {
         _station = GD.Load<PackedScene>("res://world/watch_station.tscn").Instantiate<WatchStation>();
         Root.AddChild(_station);
-        _eye = new Camera3D();
+        // This fixture advances the mixer in a tight loop without rendering an interpolated camera frame.
+        _eye = new Camera3D { PhysicsInterpolationMode = Node.PhysicsInterpolationModeEnum.Off };
         Root.AddChild(_eye);
         _eye.MakeCurrent();
         _rain = _station.GetNode<RainSoundscape>("RainSoundscape");
@@ -56,7 +57,7 @@ public partial class StormAcousticsTest : AsyncSceneTest
         var sound = _station.GetNode<Soundscape>("Soundscape");
         sound.SetProcess(false);
         using var capture = new WindCapture(sound);
-        _eye.LookAt(_eye.GlobalPosition + Vector3.Forward);
+        Face(Vector3.Forward);
         sound.MixWind(_eye, 10f);
         Vector2 calm = await capture.Measure();
         var local = WeatherArea.Circle(new Vector2(_eye.GlobalPosition.X, _eye.GlobalPosition.Z), 8, 0);
@@ -72,15 +73,15 @@ public partial class StormAcousticsTest : AsyncSceneTest
 
     private async Task CheckRapidTurn(Soundscape sound, WindCapture capture, Vector2 north)
     {
-        _eye.LookAt(_eye.GlobalPosition + Vector3.Back);
+        Face(Vector3.Back);
         Vector2 early = await AdvanceAndMeasure(sound, capture, 0.15f);
         Vector2 middle = await AdvanceAndMeasure(sound, capture, 0.45f);
         Vector2 late = await AdvanceAndMeasure(sound, capture, 1.4f);
         Require(early.X > early.Y * 1.18f && Mathf.Abs(Asymmetry(middle)) < 0.14f && late.Y > 1.45f * late.X,
             $"Rapid turn should cross stereo center near 0.6 seconds. L/R at 0.15s {early}, 0.6s {middle}, 2s {late}.");
-        _eye.LookAt(_eye.GlobalPosition + Vector3.Left);
+        Face(Vector3.Left);
         Vector2 facing = await AdvanceAndMeasure(sound, capture, 8f);
-        _eye.LookAt(_eye.GlobalPosition + Vector3.Right);
+        Face(Vector3.Right);
         Vector2 away = await AdvanceAndMeasure(sound, capture, 8f);
         float minimum = Power(north), maximum = minimum;
         foreach (var sample in new[] { early, middle, late, facing, away })
@@ -90,9 +91,16 @@ public partial class StormAcousticsTest : AsyncSceneTest
         }
         float spanDb = Mathf.LinearToDb(Mathf.Sqrt(maximum / minimum));
         Require(spanDb < 1.2f && Mathf.Abs(Asymmetry(facing)) < 0.08f && Mathf.Abs(Asymmetry(away)) < 0.08f,
-            $"The combined wind bed and rush lost power while turning ({spanDb:F2} dB).");
+            $"Wind direction or level drifted: spread {spanDb:F2} dB, facing {facing}, away {away}.");
         GD.Print($"Combined wind L/R north {north}, 0.15s {early}, 0.6s {middle}, 2s {late}; " +
             $"facing {facing}, away {away}; total level spread {spanDb:F2} dB.");
+    }
+
+    private void Face(Vector3 heading)
+    {
+        _eye.LookAt(_eye.GlobalPosition + heading);
+        _eye.ForceUpdateTransform();
+        _eye.ResetPhysicsInterpolation();
     }
 
     private async Task<Vector2> AdvanceAndMeasure(Soundscape sound, WindCapture capture, float seconds)

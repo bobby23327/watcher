@@ -12,7 +12,9 @@ const PIXEL_STRIDE := 4
 const MIN_LIP_PIXEL_SHARE := 0.04
 const MAX_DEEP_LIP_SHARE := 0.05
 const MIN_ALONGSHORE_OBSERVATION_FRAMES := 180
-const MIN_BREEZE_ALONGSHORE_LIP_SHARE := 0.65
+const BROAD_LIP_SHARE := 0.65
+const EXPOSED_WATER_LIP_SHARE := 0.50
+const MIN_SWASH_PHASE_FRAMES := 30
 const CAPTURED_SHORE_TEXTURES := [&"coastal_impacts", &"coastal_footprints", &"wind_sea_detail", &"breakup"]
 enum Layer { FULL, SAND, HISTORY_SHORE, HISTORY_OFFSHORE, FRESH, SWASH, WINDROWS, SURFACE_FOAM, CREST_MESH, CAUSTICS, REPEAT }
 const HISTORY_SAMPLE := "vec3 history = foam_history_at(p);"
@@ -316,5 +318,23 @@ func check_shallow_coverage() -> bool:
 	if replay_sea == ReplaySea.BREEZE and beach_camera == BeachCamera.ALONGSHORE and quiet_frames >= MIN_ALONGSHORE_OBSERVATION_FRAMES:
 		var share := float(shallows.y) / shallows.x
 		print("Alongshore breeze lip covers %.1f%% of quiet shallow samples." % (100.0 * share))
-		if share < MIN_BREEZE_ALONGSHORE_LIP_SHARE: return fail("Breeze foam is too narrow from the alongshore player stance.")
+		return check_swash_phases()
+	return true
+
+func check_swash_phases() -> bool:
+	var wide := 0
+	var clear := 0
+	var longest := Vector2i.ZERO
+	for visit in visits:
+		if visit.quiet_shallows < 16:
+			wide = 0
+			clear = 0
+			continue
+		var cover: float = float(visit.quiet_lip) / visit.quiet_shallows
+		wide = wide + 1 if cover >= BROAD_LIP_SHARE else 0
+		clear = clear + 1 if cover <= EXPOSED_WATER_LIP_SHARE else 0
+		longest = longest.max(Vector2i(wide, clear))
+	print("Longest broad foam / exposed-water intervals: %d / %d frames." % [longest.x, longest.y])
+	if longest.x < MIN_SWASH_PHASE_FRAMES: return fail("No sustained runup spread a broad swash lip.")
+	if longest.y < MIN_SWASH_PHASE_FRAMES: return fail("The shallow beach stayed covered by a continuous foam band.")
 	return true

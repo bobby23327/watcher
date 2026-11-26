@@ -14,6 +14,7 @@ public partial class SurfaceRain : Node
     private WatchStation _station;
     private readonly HashSet<IRainBasin> _basins = new();
     private RainSplashes _splashes;
+    private StormThunder _thunder;
     private float _elapsed;
     private readonly RainWater _previous = new();
     private readonly Dictionary<Node3D, RainWater> _samplePoints = new();
@@ -28,6 +29,8 @@ public partial class SurfaceRain : Node
         _sampleAt = WeatherSource.SampleAt;
         _splashes = GetNode<RainSplashes>("Splashes");
         _splashes.Bind(WeatherSource, Exposure, _basins);
+        _thunder = _station.Coast.Soundscape.GetNode<StormThunder>("Thunder");
+        _thunder.PressureArrived += OnThunderPressure;
         foreach (var node in _station.FindChildren("*", "", true, false)) OnNodeAdded(node);
         GetTree().NodeAdded += OnNodeAdded;
         GetTree().NodeRemoved += OnNodeRemoved;
@@ -43,6 +46,11 @@ public partial class SurfaceRain : Node
         return water;
     }
 
+    private void OnThunderPressure(Vector3 source, float strength)
+    {
+        foreach (var basin in _basins) basin.ApplyPressure(strength);
+    }
+
     private void OnNodeAdded(Node node)
     {
         if (node is not Node3D point || !_station.IsAncestorOf(point)) return;
@@ -53,6 +61,7 @@ public partial class SurfaceRain : Node
             exterior |= branch.IsInGroup(ExteriorGroup);
         }
         if (point is IRainBasin basin && _basins.Add(basin)) TrackWater(point);
+        if (point is PorchPuddle puddle) puddle.BindRainCover(WeatherSource.Rain);
         if (!exterior || point is not GeometryInstance3D geometry) return;
         _receivers.Register(geometry);
         if (geometry is MeshInstance3D mesh) _splashes.Register(mesh);
@@ -82,6 +91,8 @@ public partial class SurfaceRain : Node
         foreach (var (point, water) in _samplePoints)
         {
             var local = sampleAt?.Invoke(point.GlobalPosition) ?? air;
+            if (point is IRainBasin && Exposure.Sample(point.GlobalPosition).Sheltered)
+                local = new(local.WindFromDegrees, local.WindSpeed, 0);
             water.Advance(local, seconds);
             if (point is IRainBasin basin) basin.SetRainwater(water.Pool, Mathf.Sqrt(local.RainRate / 100f));
         }
@@ -89,6 +100,7 @@ public partial class SurfaceRain : Node
 
     public override void _ExitTree()
     {
+        _thunder.PressureArrived -= OnThunderPressure;
         GetTree().NodeAdded -= OnNodeAdded;
         GetTree().NodeRemoved -= OnNodeRemoved;
         _receivers?.Clear();

@@ -25,6 +25,13 @@ public partial class Ocean
     private TidePoolStateController _pools;
     private RockWaterlineField _rockWaterlines;
     private ShaderMaterial _poolSurface;
+    internal void SetPressureSurface(Texture2D field, Vector4 window)
+    {
+        _water.SetShaderParameter("wading_window", window);
+        _water.SetShaderParameter("wading_height", field);
+        _poolSurface?.SetShaderParameter("wading_window", window);
+        _poolSurface?.SetShaderParameter("wading_height", field);
+    }
     private float? _tideOverride;
     private TidePoolDebugMode _poolDebug;
     private double _poolSeconds;
@@ -65,10 +72,12 @@ public partial class Ocean
         BindTideMaterial(_water);
     }
 
-    internal void AttachPoolSurface(MeshInstance3D shelf)
+    internal void AttachPoolSurface(MeshInstance3D shelf, LayeredRain rain)
     {
         _poolSurface = TidePoolSurface.Attach(shelf, this, Survey.TidalBarriers, Survey.TidalGrid.Bounds);
         BindTideMaterial(_poolSurface);
+        _poolSurface.SetShaderParameter("rain_mm_h", _crestRainRate);
+        rain.BindPrecipitationCover(_poolSurface);
     }
 
     private void BindTideMaterial(ShaderMaterial material)

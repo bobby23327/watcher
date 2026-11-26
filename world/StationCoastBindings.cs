@@ -11,10 +11,13 @@ public partial class StationCoastBindings : Node
     [Export] public Strandline Strandline { get; set; }
     [Export] public MeshInstance3D Shelf { get; set; }
     [Export] public OffshoreFlotsam Flotsam { get; set; }
+    [Export] public Node3D OvertoppingJetty { get; set; }
+    [Export] public MeshInstance3D LanternGlass { get; set; }
     [Export] public Harbour Harbour { get; set; }
     [Export] public Soundscape Soundscape { get; set; }
     [Export] public ShipsClock ClockDial { get; set; }
     [Export] public Node3D WindObstacle { get; set; }
+    [Export] public Node3D[] MovingRainOccluders { get; set; } = [];
     [Export] public Node3D[] LitterSources { get; set; } = [];
     [Export] public Node3D[] SurveyRoots { get; set; } = [];
     [Export] public WindSurveyDefinition WindSurvey { get; set; }
@@ -32,9 +35,12 @@ public partial class StationCoastBindings : Node
         Require(station, Shelf);
         Require(station, Flotsam);
         Require(station, Harbour);
+        Require(station, OvertoppingJetty);
+        Require(station, LanternGlass);
         Require(station, Soundscape);
         Require(station, ClockDial);
         if (WindObstacle != null) Require(station, WindObstacle);
+        foreach (var roof in MovingRainOccluders) Require(station, roof);
         foreach (var source in LitterSources) Require(station, source);
         foreach (var root in SurveyRoots) Require(station, root);
         ArgumentNullException.ThrowIfNull(WindSurvey);
@@ -56,8 +62,12 @@ public partial class StationCoastBindings : Node
         Strandline.BindOcean(sea);
         Flotsam.BindOcean(sea);
         sea.BindShelf(shelf);
-        sea.AttachPoolSurface(Shelf);
+        sea.AttachPoolSurface(Shelf, WeatherSystem.Rain);
         Harbour.ConfigureOcean(station.Ocean);
+        var spray = sea.GetNode<Spindrift>("Spindrift");
+        station.Ocean.Wind.BindAirflowMaterial(spray.SpumeMaterial);
+        spray.BindGlass(LanternGlass);
+        sea.GetNode<Surf>("Surf").BindOvertopping(OvertoppingJetty, sea);
         station.Ocean.BindSunlight(station);
         Island.BindStoneReflections(sea.TerrainSurvey);
     }

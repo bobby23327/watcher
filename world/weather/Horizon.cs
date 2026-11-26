@@ -53,14 +53,25 @@ public partial class Horizon : Node3D
         new Vector3(1.16f, 0.865f, 0.006f)
     };
     public const int CityWindows = 94;
+    [ExportToolButton("Bake crystal wall")]
+    public Callable BakeWallButton => Callable.From(BakeCrystalWall);
     private MeshInstance3D _wall;
 
     public override void _Ready()
     {
         _wall = GetNode<MeshInstance3D>("CrystallizedSea");
         GetNode<MeshInstance3D>("AbandonedBreakwaters").Mesh = BuildPillars();
-        _wall.Mesh = BuildCrystalWall();
         GetNode<MultiMeshInstance3D>("Mainland").Multimesh = BuildCity();
+    }
+
+    private void BakeCrystalWall()
+    {
+        const string path = "res://world/weather/crystal_wall.res";
+        var mesh = BuildCrystalWall();
+        var error = ResourceSaver.Save(mesh, path, ResourceSaver.SaverFlags.Compress);
+        if (error != Error.Ok) throw new InvalidOperationException($"Cannot bake {path}: {error}.");
+        mesh.TakeOverPath(path);
+        _wall.Mesh = mesh;
     }
 
     public void SetVisibilityBlend(Vector2 blend)

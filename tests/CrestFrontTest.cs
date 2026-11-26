@@ -24,6 +24,7 @@ public partial class CrestFrontTest : AsyncSceneTest
     {
         if (RenderingServer.GetRenderingDevice() == null)
             throw new InvalidOperationException("Crest geometry and mask readback require a graphics device.");
+        await CheckOutlyingTip();
         SetupSurvey();
         for (int frame = 1; frame <= FrameCount; frame++)
         {
@@ -37,6 +38,22 @@ public partial class CrestFrontTest : AsyncSceneTest
             throw new InvalidOperationException("Real FFT crests must propagate along part of a ridge and write their foam/spindrift source.");
         await CheckTimeAndVisibility();
         Quit();
+    }
+
+    private async Task CheckOutlyingTip()
+    {
+        var field = new CrestFrontField();
+        Vector2 eye = new(4, -2);
+        Vector2 tip = eye + new Vector2(-68, 12.4f);
+        field.Begin(eye, tip);
+        field.Stamp(new(tip, Vector2.Down, 0.38f, 1.1f, 0.9f, 0, 0, 1));
+        var domain = field.Publish(1);
+        await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+        using var mask = field.Texture.GetImage();
+        var center = new Vector2(domain.X, domain.Y);
+        var pixel = (Vector2I)(((tip - center) * domain.Z + Vector2.One * 0.5f) * mask.GetWidth()).Floor();
+        if (!new Rect2I(Vector2I.Zero, mask.GetSize()).HasPoint(pixel) || mask.GetPixelv(pixel).R <= 0)
+            throw new InvalidOperationException("The last tracked crest drifted outside its published foam mask.");
     }
 
     private void SetupSurvey()

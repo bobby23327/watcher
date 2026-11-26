@@ -13,6 +13,7 @@ internal sealed class LanternWindowTransmission
     private readonly float _footRadius, _headRadius, _apertureRadius, _divergence;
     private readonly Aabb _bounds;
     private Vector4 _appliedProfile;
+    internal float Transmission => _appliedProfile.W;
 
     public LanternWindowTransmission(MeshInstance3D posts, SpotLight3D source, ShaderMaterial beam, CylinderMesh envelope)
     {

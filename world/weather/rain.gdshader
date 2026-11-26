@@ -2,7 +2,8 @@ shader_type spatial;
 render_mode skip_vertex_transform, cull_disabled, depth_draw_never;
 
 #include "rain_shelter.gdshaderinc"
-#include "rain_bands.gdshaderinc"
+#include "precipitation_cover.gdshaderinc"
+#include "squall_sheets.gdshaderinc"
 uniform vec4 fade_range = vec4(3.2, 7.0, 29.0, 47.0);
 uniform vec2 streak_metres = vec2(0.019, 0.43);
 uniform float opacity = 0.72;
@@ -26,10 +27,13 @@ void vertex() {
 	float pixel = 2.0 * abs(point.z) / (abs(PROJECTION_MATRIX[1][1]) * VIEWPORT_SIZE.y);
 	float drawn_width = max(width, 1.75 * pixel);
 	softness = smoothstep(fade_range.x, fade_range.y, distance_m) * (1.0 - smoothstep(fade_range.z, fade_range.w, distance_m));
-	softness *= exposed_rain(rain_world) * sqrt(width / drawn_width) * rain_contrast;
+	softness *= exposed_rain(rain_world) * precipitation_exposure(rain_world) * sqrt(width / drawn_width) * rain_contrast;
 	// Standalone weather scenes can report an indoor observer without supplying a building envelope.
 	if (sheltered && shelter_count == 0) softness *= smoothstep(6.0, 7.5, distance_m);
-	if (grouped && softness > 0.0) softness *= mix(0.42, 1.45, rain_band_density(rain_world));
+	if (softness > 0.0) {
+        if (grouped) softness *= mix(0.42, 1.45, rain_band_density(rain_world));
+        softness *= 1.0 + 0.72 * squall_sheet(rain_world, local_rain(rain_world));
+    }
 	point.xy += across * VERTEX.x * drawn_width + along * VERTEX.y * max(width, streak_metres.y * scale_m * min(projected_length, 1.8));
 	// Lighting must evaluate at the raindrop, including the billboard offset.
 	VERTEX = point.xyz;

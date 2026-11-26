@@ -21,7 +21,7 @@ public partial class LanternMistScatter : OmniLight3D
 
     public override void _Ready()
     {
-        if (RenderingServer.GetCurrentRenderingMethod() != "forward_plus")
+        if (RenderingServer.GetRenderingDevice() == null || RenderingServer.GetCurrentRenderingMethod() != "forward_plus")
         {
             Hide();
             SetPhysicsProcess(false);
@@ -34,9 +34,17 @@ public partial class LanternMistScatter : OmniLight3D
         _mist = _fog.Material as ShaderMaterial
             ?? throw new InvalidOperationException("Mist scattering requires the marine density shader.");
         _shadowRay = new PhysicsRayQueryParameters3D { HitFromInside = true, HitBackFaces = true };
-        _extinction = _mist.GetShaderParameter(ExtinctionParameter).AsVector2();
+        const string scaleName = "marine_fog_scale";
+        var scale = _mist.GetShaderParameter(scaleName);
+        if (scale.VariantType == Variant.Type.Nil)
+            scale = RenderingServer.ShaderGetParameterDefault(_mist.Shader.GetRid(), scaleName);
+        if (scale.VariantType != Variant.Type.Float)
+            throw new InvalidOperationException("Marine mist requires its volumetric density scale.");
+        float densityScale = scale.AsSingle();
+        _extinction = _mist.GetShaderParameter(ExtinctionParameter).AsVector2() * densityScale;
         _calmFactor = _mist.GetShaderParameter(CalmFactorParameter).AsSingle();
-        if (!_extinction.IsFinite() || _extinction.X <= 0 || _extinction.Y < _extinction.X
+        if (!float.IsFinite(densityScale) || densityScale < 0 || densityScale > 1
+            || !_extinction.IsFinite() || _extinction.X < 0 || _extinction.Y < _extinction.X
             || !float.IsFinite(_calmFactor) || _calmFactor <= 0 || _calmFactor > 1)
             throw new InvalidOperationException("Mist scattering needs valid weather extinction coefficients.");
     }

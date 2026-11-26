@@ -67,28 +67,36 @@ public partial class ShoreBody : RigidBody3D
 
     private float WaterAt(Vector2 position) => _height + _gradient.Dot(position - _sampleAt);
 
-    internal float FloatSupport => Response.FullLiftToWeight * Mathf.Clamp(0.5f +
-        (WaterAt(SiteLayout.Horizontal(GlobalPosition)) - GlobalPosition.Y) / (2 * HalfSize.Y), 0, 1);
+    internal float FloatSupport
+    {
+        get
+        {
+            var position = GlobalPosition;
+            return Response.FullLiftToWeight * Mathf.Clamp(0.5f +
+                (WaterAt(SiteLayout.Horizontal(position)) - position.Y) / (2 * HalfSize.Y), 0, 1);
+        }
+    }
 
     internal void ApplyWater()
     {
         if (!_observed || !_nearWater) return;
+        var pose = GlobalTransform;
         if (!Response.DistributedLift)
         {
-            PushAt(new Vector3(HalfSize.X * 0.13f, HalfSize.Y * 0.45f, 0), 1);
+            PushAt(pose, new Vector3(HalfSize.X * 0.13f, HalfSize.Y * 0.45f, 0), 1);
             return;
         }
         var corner = new Vector3(HalfSize.X * 0.72f, 0, HalfSize.Z * 0.60f);
-        PushAt(corner, 0.25f);
-        PushAt(-corner, 0.25f);
-        PushAt(corner with { Z = -corner.Z }, 0.25f);
-        PushAt(corner with { X = -corner.X }, 0.25f);
+        PushAt(pose, corner, 0.25f);
+        PushAt(pose, -corner, 0.25f);
+        PushAt(pose, corner with { Z = -corner.Z }, 0.25f);
+        PushAt(pose, corner with { X = -corner.X }, 0.25f);
     }
 
-    private void PushAt(Vector3 probe, float share)
+    private void PushAt(in Transform3D pose, Vector3 probe, float share)
     {
-        var offset = GlobalBasis * probe;
-        var point = GlobalPosition + offset;
+        var offset = pose.Basis * probe;
+        var point = pose.Origin + offset;
         float depth = WaterAt(SiteLayout.Horizontal(point)) - point.Y;
         float immersed = Mathf.Clamp(0.5f + depth / (2 * HalfSize.Y), 0, 1);
         if (immersed <= 0) return;

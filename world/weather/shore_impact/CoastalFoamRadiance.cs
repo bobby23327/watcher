@@ -7,6 +7,7 @@ internal sealed class CoastalFoamRadiance
     private const string ReflectionInclude = "foam_reflection.gdshaderinc";
     private static readonly StringName[] Inputs =
     [
+        ..CrossSea.ShaderInputs, ..SpecialSea.ShaderInputs,
         "fft_sea_field", "fft_sea_times", "fft_sea_gains", "orbital_steepness",
         "swell_shelter_field", "swell_shelter_domain", "swell_shelter_blend",
         "particle_wave_field", "particle_wave_gain", "particle_wave_times",

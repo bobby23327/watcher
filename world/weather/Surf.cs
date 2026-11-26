@@ -27,7 +27,18 @@ public partial class Surf : MultiMeshInstance3D
     private CoastalAirField _air;
     private Func<Vector3, AirConditions> _airAt;
     private Vector2 _regionalWind;
+    private JettyOvertopping _overtopping;
     internal event Action<Vector3, float> RockStruck;
+
+    internal void BindOvertopping(Node3D quay, Ocean sea)
+    {
+        ArgumentNullException.ThrowIfNull(sea);
+        _overtopping?.Release();
+        _overtopping = new JettyOvertopping(quay, sea.SampleHeight);
+    }
+
+    internal float OvertoppingLoadAt(Vector3 feet) => _overtopping?.LoadAt(feet) ?? 0;
+    internal Vector3 ApplyOvertopping(Vector3 feet, Vector3 intended) => _overtopping?.Apply(feet, intended) ?? intended;
     internal Texture2D Events => _impacts?.Events;
     internal CoastalImpactCell[] Cells { get; private set; } = [];
 
@@ -85,14 +96,32 @@ public partial class Surf : MultiMeshInstance3D
         _draw?.BindMistWaterline(fft, bed, rise);
         _draw?.Advance(clock, _regionalWind, activity);
         var observer = GetViewport().GetCamera3D();
-        if (RockStruck != null && observer != null && weather.X > 0 && activity > 0)
-            _feedback.Observe(clock, heading, ToLocal(observer.GlobalPosition), Cells, fft, bed, rise, PublishStrike);
+        if (_overtopping != null)
+        {
+            float forcing = weather.X;
+            if (fft.Events.Mask != 0 && _overtopping.IsAttached && fft.Events.AffectsSurface(LocalXz(_overtopping.ProbePosition))) forcing = 1;
+            _overtopping.Update(clock, forcing * activity, observer);
+        }
+        if (RockStruck != null && observer != null && (weather.X > 0 || fft.Events.Mask != 0) && activity > 0)
+            _feedback.Observe(clock, heading, ToLocal(observer.GlobalPosition), Cells, fft, bed, rise, PublishStrike, weather.X == 0);
+    }
+
+    private Vector2 LocalXz(Vector3 world)
+    {
+        var local = ToLocal(world);
+        return new(local.X, local.Z);
     }
 
     private void PublishStrike(Vector3 local, float speed) => RockStruck?.Invoke(ToGlobal(local), speed);
 
+    public override void _Notification(int what)
+    {
+        if (what == NotificationPredelete) _overtopping?.Release();
+    }
+
     public override void _ExitTree()
     {
+        _overtopping?.Clear();
         _half?.Dispose();
         _half = null;
         _draw?.Dispose();

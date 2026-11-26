@@ -27,7 +27,7 @@ internal sealed class ShoreImpactFeedback
     }
 
     internal void Observe(float clock, Vector2 heading, Vector3 listener, CoastalImpactCell[] cells, FftSea fft,
-        CoastalBathymetry bed, float seaRise, Action<Vector3, float> strike)
+        CoastalBathymetry bed, float seaRise, Action<Vector3, float> strike, bool eventsOnly = false)
     {
         if (clock < _lastClock) Rebuild(cells.Length);
         else if (clock - _lastClock < SamplePeriod) return;
@@ -37,9 +37,14 @@ internal sealed class ShoreImpactFeedback
         {
             var cell = cells[i];
             if (cell.Kind != CoastalImpactKind.Rock || ear.DistanceSquaredTo(cell.Position) > FeedbackRange * FeedbackRange) continue;
-            float incidence = -cell.Outward.Dot(heading);
+            var approach = heading;
+            var preview = fft.CrossSeaPreview;
+            if (preview.Crossing.W > 0 && cell.Outward.Dot(preview.CrossingHeading) < cell.Outward.Dot(approach))
+                approach = preview.CrossingHeading;
+            float incidence = -cell.Outward.Dot(approach);
             if (incidence < MinimumIncidence) continue;
-            var probe = cell.Position - heading * ProbeMeters;
+            var probe = cell.Position - approach * ProbeMeters;
+            if (eventsOnly && !fft.Events.AffectsSurface(probe)) continue;
             float elevation = fft.SampleDisplacement(probe, CoastalImpactCells.CellMeters).Y;
             float rise = fft.SampleOrbitalVelocity(probe, CoastalImpactCells.CellMeters).Y;
             bool crest = elevation > MinimumCrestM && rise > MinimumRiseMps;

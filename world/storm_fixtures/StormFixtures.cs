@@ -1,0 +1,63 @@
+using Godot;
+
+public partial class StormFixtures : Node3D, IEnvironmentPlayback
+{
+    private Weather _weather;
+    private StormThunder _thunder;
+    private FixtureCircuit _circuit;
+    private FixtureResonance _sound;
+    private StormRigging _rigging;
+    private float _rate = 1;
+
+    public float EnvironmentRate
+    {
+        set { _rate = value; _sound?.Pause(value == 0); }
+    }
+
+    public override void _Ready()
+    {
+        var station = GetParent<WatchStation>();
+        _weather = station.GetNode<Weather>("Weather");
+        _thunder = station.GetNode<StormThunder>("Soundscape/Thunder");
+        _circuit = new FixtureCircuit(station);
+        if (DisplayServer.GetName() != "headless") _sound = new(this,station);
+        if (RenderingServer.GetRenderingDevice() != null) _rigging = new(this,station);
+        _weather.LightningDischarged += Discharged;
+        _thunder.PressureArrived += Pressure;
+    }
+
+    private void Discharged(Vector3 source, int sequence)
+    {
+        if (_weather.Discharges.Strike.ReachesSea)
+            _circuit.Discharge(source.DistanceTo(GlobalPosition));
+    }
+
+    private void Pressure(Vector3 source, float gain)
+    {
+        _sound?.Pressure(gain);
+        _rigging?.Pressure(gain);
+    }
+
+    public override void _Process(double delta)
+    {
+        if (_rate == 0) return;
+        // A fast-forwarded clock shortens storm intervals. Filaments and cables still have visible response times.
+        float seconds = (float)delta * Mathf.Min(_rate,1);
+        float forecast = _weather.Discharges.Corona;
+        _circuit.Advance(seconds,forecast);
+        var eye = GetViewport().GetCamera3D();
+        if (eye == null) return;
+        _sound?.Advance(seconds,_weather,eye,forecast);
+        _rigging?.Advance(seconds,_weather,eye.GlobalPosition);
+    }
+
+    public override void _ExitTree()
+    {
+        _weather.LightningDischarged -= Discharged;
+        _thunder.PressureArrived -= Pressure;
+        _circuit.Dispose();
+        _sound?.Dispose();
+        _rigging?.Dispose();
+        RequestReady();
+    }
+}

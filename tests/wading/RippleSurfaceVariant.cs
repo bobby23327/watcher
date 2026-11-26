@@ -3,17 +3,12 @@ using System;
 
 internal static class RippleSurfaceVariant
 {
-    private const string Functions = "void fragment() {";
-    private const string SurfaceNormal = "sea_face_normal(foam, reflection_cover, ROUGHNESS)";
-    private const string Include = "#include \"res://world/weather/wading/ripple_normal.gdshaderinc\"";
-    private const string Perturb = "wading_face(" + SurfaceNormal + ", water_position.xz, FRONT_FACING)";
+    private const string Perturb = "local_normal = wading_face(local_normal, water_position.xz, FRONT_FACING);";
 
     internal static void Install(ShaderMaterial material, bool sampleNormals = true)
     {
-        string source = material.Shader.Code;
-        // Only the laboratory instance specializes the production shader, keeping the control scene intact.
-        source = InsertOnce(source, Functions, Include + "\n" + Functions);
-        var variant = new Shader { Code = InsertOnce(source, SurfaceNormal, sampleNormals ? Perturb : SurfaceNormal) };
+        if (sampleNormals) return;
+        var variant = new Shader { Code = InsertOnce(material.Shader.Code, Perturb, "") };
         if (variant.GetShaderUniformList().Count == 0) throw new InvalidOperationException("Invalid ripple surface shader.");
         var parameters = new System.Collections.Generic.Dictionary<StringName, Variant>();
         foreach (var uniform in material.Shader.GetShaderUniformList())

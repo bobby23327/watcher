@@ -74,6 +74,29 @@ public partial class SurveyCamera : Node3D
         }
     }
 
+    internal void FrameWave(Vector3 target, Vector3 direction, SpecialWave wave, Func<Vector2, float> heightAt)
+    {
+        SetMode(Mode.Fly);
+        if (wave == SpecialWave.RogueWave)
+        {
+            var eyePosition = Camera.GlobalPosition;
+            eyePosition.Y = Mathf.Max(eyePosition.Y, heightAt(new(eyePosition.X, eyePosition.Z)) + 3);
+            if (new Vector2(eyePosition.X - target.X, eyePosition.Z - target.Z).LengthSquared() < 9)
+                eyePosition -= direction * 12;
+            Camera.LookAtFromPosition(eyePosition, target, Vector3.Up);
+            EmitSignal(SignalName.CameraRelocated, Camera);
+            return;
+        }
+        var outward = wave == SpecialWave.CleanupSet ? -direction : direction;
+        var tangent = outward.Cross(Vector3.Up);
+        bool atWall = wave == SpecialWave.Clapotis;
+        var eye = target + outward * (atWall ? 8f : 12f) + tangent * (atWall ? 9f : 33f);
+        eye.Y = Mathf.Max(target.Y, heightAt(new(eye.X, eye.Z))) + (atWall ? 4f : 10f);
+        Camera.Fov = atWall ? 48f : 58f;
+        Camera.LookAtFromPosition(eye, target + outward * (atWall ? 0 : 5f), Vector3.Up);
+        EmitSignal(SignalName.CameraRelocated, Camera);
+    }
+
     public void ToggleWalk()
     {
         if (CurrentMode == Mode.Walk)

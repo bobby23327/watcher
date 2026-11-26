@@ -127,6 +127,8 @@ public partial class Main : IslandVisit
         if (touring) LoadSurvey();
         _session = next;
         var walking = next == Session.Patrol;
+        if (touring && previous != Session.DeveloperSurvey) Station.Ocean.Sea.ClearSpecialWaves();
+        Station.Ocean.Sea.SetPatrolWaves(walking, Station.Ocean.WeatherSeed);
         if (!touring && HasSurvey && previous == Session.DeveloperSurvey) Tour.SetActive(false);
         _breakPanel.Visible = next == Session.CursorReleased;
         Player.SetControlled(walking);

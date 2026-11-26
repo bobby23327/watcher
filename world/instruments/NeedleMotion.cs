@@ -39,6 +39,7 @@ public partial class NeedleMotion : Node3D, IEnvironmentPlayback
     public const float BeaconDutyCycle = 0.28f;
     public SeaState CurrentWeather { get; private set; } = SeaState.BlueHour;
     private NeedleResponse _response;
+    internal float StormCharge { get; set; }
     public float FaultTime = 0.0f;
     public float BeaconPhase = 0.0f;
 
@@ -98,6 +99,6 @@ public partial class NeedleMotion : Node3D, IEnvironmentPlayback
         Beacon.Visible = BeaconPhase < BeaconPeriod * BeaconDutyCycle;
         var arcPhase = FaultTime % CoronaInterval;
         var restriking = arcPhase >= CoronaSecondFlash.X && arcPhase < CoronaSecondFlash.Y;
-        Corona.Visible = _response.Corona && (arcPhase < CoronaFirstFlash || restriking);
+        Corona.Visible = StormCharge > 0.15f || (_response.Corona && (arcPhase < CoronaFirstFlash || restriking));
     }
 }

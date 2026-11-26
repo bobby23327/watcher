@@ -12,9 +12,20 @@
 resource_local_to_scene = true
 shader = ExtResource("split")
 
+[sub_resource type="FastNoiseLite" id="GlassNoise"]
+frequency = 0.07
+fractal_octaves = 2
+
+[sub_resource type="NoiseTexture2D" id="GlassGrain"]
+width = 256
+height = 256
+seamless = true
+noise = SubResource("GlassNoise")
+
 [sub_resource type="ShaderMaterial" id="Film"]
 resource_local_to_scene = true
 shader = ExtResource("water")
+shader_parameter/grain = SubResource("GlassGrain")
 
 [node name="Submersion" type="Node3D"]
 process_priority = 100

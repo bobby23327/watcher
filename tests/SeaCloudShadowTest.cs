@@ -47,6 +47,7 @@ public partial class SeaCloudShadowTest : AsyncSceneTest
         await CheckFairWeatherIsland();
         await CheckAnvilShadow(sky);
         await CheckIslandLightDirection(sky);
+        CheckCascadeScheduling();
         ConfigureRig();
         await CheckLights();
         Quit();
@@ -61,7 +62,7 @@ public partial class SeaCloudShadowTest : AsyncSceneTest
             var sun = new Vector3(Mathf.Cos(angle), 0.18f, Mathf.Sin(angle)).Normalized();
             _cache.Update(_water, sun, Vector2.Zero, 100f, 1f);
             await WaitForIslandSample();
-            using var map = _water.GetShaderParameter("sea_cloud_later").As<Texture2D>().GetImage();
+            using var map = _water.GetShaderParameter("sea_cloud_near_later").As<Texture2D>().GetImage();
             int mid = map.GetWidth() / 2;
             float direct = (map.GetPixel(mid, mid).R + map.GetPixel(mid - 1, mid).R
                 + map.GetPixel(mid, mid - 1).R + map.GetPixel(mid - 1, mid - 1).R) * 0.25f;
@@ -72,6 +73,28 @@ public partial class SeaCloudShadowTest : AsyncSceneTest
             return;
         }
         throw new InvalidOperationException("The reference sky must contain a shaded heading without a storm cell.");
+    }
+
+    private void CheckCascadeScheduling()
+    {
+        var center = new Vector2(23f, -67f);
+        _cache.Update(_water, Noon, Vector2.Zero, 100, 0, 0, center);
+        var initial = _cache.Capture();
+        if (!initial.Active || initial.CenterXZ != center || initial.Near.DomainMeters != 1024f
+            || initial.Far.DomainMeters != 8192f || initial.Near.Later == initial.Far.Later)
+            throw new InvalidOperationException("Near and offshore shadows require separate projections centered on the station.");
+        _cache.Update(_water, Noon, Vector2.Zero, 101, 1, 0.02f, center);
+        var throttled = _cache.Capture();
+        if (throttled.Near.Later != initial.Near.Later || throttled.Far.Later != initial.Far.Later)
+            throw new InvalidOperationException("Fast environmental time bypassed the cloud projection cadence.");
+        _cache.Update(_water, Noon, Vector2.Zero, 102, 1, 0.031f, center);
+        var near = _cache.Capture();
+        if (near.Near.Earlier != initial.Near.Later || near.Near.Later == initial.Near.Later || near.Far.Later != initial.Far.Later)
+            throw new InvalidOperationException("The first periodic refresh must advance only the near cascade.");
+        _cache.Update(_water, Noon, Vector2.Zero, 103, 1, 0.06f, center);
+        var far = _cache.Capture();
+        if (far.Near.Later != near.Near.Later || far.Far.Earlier != near.Far.Later || far.Far.Later == near.Far.Later)
+            throw new InvalidOperationException("The next periodic refresh must advance only the far cascade.");
     }
 
     private async Task CheckIslandLightDirection(ShaderMaterial sky)

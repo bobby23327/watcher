@@ -8,7 +8,7 @@
 
 | 入口或阶段 | 当前配置和职责 |
 | --- | --- |
-| 正式巡视 | F5 从 `game/main.tscn` 启动 `IslandPatrol`，复用 `IslandVisit` 并装配玩家、风暴镜头效果、暂停菜单和设置预览。默认玩家镜头 FOV 74°，近裁面 0.06 m，远裁面 2,400 m。[主场景](../game/main.tscn) · [玩家](../game/player.tscn) |
+| 正式巡视 | F5 从 `game/main.tscn` 启动 `IslandPatrol`，复用 `IslandVisit` 并装配玩家、风暴镜头效果、暂停菜单和设置预览。默认玩家镜头 FOV 74°，近裁面 0.06 m。玩家和导览的远裁面为 8,000 m，可显示公里级扫光照到的远海网格。[主场景](../game/main.tscn) · [玩家](../game/player.tscn) |
 | 共用世界 | `IslandVisit` 装配 `WatchStation`、局部于场景实例的 `LensFinish` 合成器和 `ShadowGrain`。`WatchStation` 装配天气、岛体、灯塔、二处水洼、体素反弹光、海岸、水下视图及雨面响应。[访问场景](../game/island_visit.tscn) · [站点](../world/watch_station.tscn) |
 | 导览和设置预览 | F5 的开发导览在 Debug 构建按需加载，沿用同一座岛与同一油画参数。F6 的 `survey/island_survey.tscn` 直接装配同一导览模块。设置预览复制观测点构图及玩家镜头属性，独立 `SubViewport` 复用世界和合成器，仅在预览开启时持续绘制。[主控](../game/Main.cs) · [导览控制](../survey/SurveyControls.cs) · [设置预览](../game/settings/LighthousePreview.cs) |
 | 引擎及画质 | Godot 4.7.2 .NET，Forward+，Windows 走 D3D12。工程视口基准 1,440 × 810，窗口覆盖值 1,280 × 720，实际内部 3D 尺寸随窗口和渲染缩放而变。启用 HDR 2D，向系统请求窗口 HDR，项目默认 3D MSAA 2×，GI 半分辨率，方向阴影 Soft Ultra。[工程设置](../project.godot) · [画质应用](../game/settings/RenderQuality.cs) |
@@ -74,8 +74,8 @@ flowchart TD
 | 岛时与太阳轨迹 | 岛时从当地太阳时 12:00 开始，纬度 61°、太阳赤纬 −8°。1× 下 20 分钟为一昼夜，0× 暂停站点环境，20× 下一分钟为一昼夜。太阳高度和东西方向同时控制直射、暮色和海雾，月亮采用对日方向并在越过海平线后渐亮。角色和镜头输入另用正常帧时间。[岛时](../world/weather/IslandClock.cs) · [日月和天空补光](../world/weather/MaritimeLight.cs) |
 | 天气过程与局地采样 | `WeatherDirector` 推进过程及阶段，正式巡视默认自动运行。海风、风暴登陆、外海风暴、全域乳状云、小雷雨及异常静海由场景资源配置。海况把 `squall/anomaly` 混合权重送给天空、海面等消费者。风向、风速、雨量可另外覆盖，风雨体和云团也会按地点采样。雨量改变会进入镜头、飞沫、湿面和雨滴分层，实际画面由当地条件和阶段共同决定。[天气接线](../world/weather/weather.tscn) · [天气更新](../world/weather/Weather.cs) · [过程与空间事件](decisions/2026-11-24-weather-programs.md) |
 | 真实方向光 | 太阳、月亮和片状闪电各有方向光与阴影。太阳角径 0.53°，日/月/闪电的阴影距离约为 170/100/135 m。日月近级联约 6 m，太阳与月亮关闭级联混合。直射之上叠加同一时刻的环境光、天空贡献和海雾底色，黄昏与暴雨白天各有不同的暖冷过渡。[方向光节点](../world/weather/sky.tscn) · [昼夜控制](../world/weather/MaritimeLight.cs) |
-| 天空背景与体积云 | 半分辨率 pass 沿视线积分依赖三维位置的云密度和受光，全分辨率 pass 再与清空、日月盘和星空合成。低云、风切碎云、卷云及乳状云由噪声和风漂移驱动。超级单体额外使用云塔、砧云、弧状棚云与降水柱的形状及遮光计算。乳状云局部细节取 512² 流场，活跃时目标按云时钟约 20 Hz 更新。[天空入口](../world/weather/sky.gdshader) · [云层积分](../world/weather/maritime_sky.gdshaderinc) · [风暴形状](../world/weather/supercell.gdshaderinc) |
-| 云影落海和落岛 | `SeaCloudShadows` 用与天空共享的密度输入，制作 8,192 m 域内的双缓冲 96² 光透射图，约每 0.30 环境秒更新并插值。支持的陆地材质和水面按各自位置取值。岛上透射经异步读回调节方向光与环境散射，陆地接收着色再补偿区域传输差异。白天主要使用太阳透射，超级单体等活动工况还可影响月光。[投影与采样](../world/weather/SeaCloudShadows.cs) · [接收材质](../world/weather/CloudShadowReceivers.cs) · [陆地直射](../world/weather/solar_land_light.gdshaderinc) |
+| 天空背景与体积云 | Forward+ 在 `PostSky` 积分可见云和远雨。半宽、半高的 2×2 棋盘格每帧更新一个相位，其余像素按相机视点与云平流重投影。遮挡变化时重采样，最后用全分辨率深度和 MSAA 样本做双边合成。立方图和海面方向倒影使用同一套云函数。 [合成器](../world/weather/cloud_rendering/CloudRenderEffect.cs) · [云层积分](../world/weather/maritime_sky.gdshaderinc) · [相函数](../world/weather/cloud_scattering.gdshaderinc) |
+| 云影落海和落岛 | 近场 1,024 m 与外海 8,192 m 各有一套 96² 双缓冲投影。常规刷新交替进行，要求经过 0.30 环境秒与至少 50 ms 未缩放时间。水面、浪冠和陆地按位置查图，近级边缘过渡到远级。岛心方向光异步读取近级，低空云隙光沿视线积分同一透射场。 [投影](../world/weather/SeaCloudShadows.cs) · [接收着色器](../world/weather/solar_cloud_projection.gdshaderinc) · [云隙光](../world/weather/cloud_rendering/cloud_trace.gdshaderinc) |
 | 雷电 | `StormDischarges` 产出云内脉冲与到海通道。当同一次闪电传到不同位置，天空里的云内亮斑、照地 `SheetLightning`、海面附近的 `ChannelLight`、发光闪电网格和天空反射都有相应变化。耀斑交给线性辉光处理。[放电调度](../world/weather/StormDischarges.cs) · [灯光耦合](../world/weather/MaritimeLight.cs) · [闪电通道](../world/lighting/hdr/LightningChannel.cs) |
 
 普通雾给陆地远景、海平线和物体之间建立距离层次。`MaritimeLight` 在运行时改变雾色、消光、亮度和天空影响值，`horizon_light` 给天空和水面共用方向渐变与日轮附近的空气亮度。`Horizon` 装配防波墩、大陆灯窗和随异常静海显现的晶墙。天空盘面、实际方向光和波面反射共享太阳方向，局部遮挡与各自的执行阶段继续决定可见性。[远雾控制](../world/weather/MaritimeLight.cs) · [地平线光](../world/weather/horizon_light.gdshaderinc) · [远景场景](../world/weather/horizon.tscn)
@@ -101,9 +101,10 @@ flowchart TD
 | 全景空气透视 | `Environment.fog` 始终提供远景消光和整体色层，参数按日夜、暮光、风暴和静海动态改变。该分支主要塑造前后景的对比度。[环境场景](../world/weather/sky.tscn) · [雾色驱动](../world/weather/MaritimeLight.cs) |
 | 原生体积雾 | `volumetric_fog_enabled` 开启，全局体积密度为 0，局部雾体可注入密度。主视口默认雾长为 112 m，各向异性 0.32，环境注入 0.22，GI 注入为 0，时间重投影关闭。灯塔 `MarineFog` 是 200 × 72 × 200 m 的 `FogVolume`，三维噪声、风相位、距塔与海面高度共同决定雾团密度。雨的远帘也有独立 `FogVolume`。真实聚光的阴影让窗框及障碍物能挡住体积光。[环境参数](../world/weather/sky.tscn) · [Godot 局部体积雾](https://docs.godotengine.org/en/stable/tutorials/3d/volumetric_fog.html) · [海雾节点](../world/weather/fog/marine_fog.tscn) · [密度场](../world/weather/fog/marine_density.gdshaderinc) · [雨帘](../world/weather/rain.tscn) |
 | 灯室局部雾流与侧散射 | 灯室雾在 24 × 16 × 24 的格点推进，每格 0.5 m，标称 20 Hz 并做两个通量子步。门允许海雾交换，玻璃、屋面和楼板划为障碍。密度格以三维纹理提供给局部雾着色器。`LanternMistScatter` 沿灯口采样雾密度、遮挡和透过率，再以局部 `OmniLight3D` 近似雾向墙面和顶棚的侧向散射。[雾流域](../world/lighting/lantern_flow/LanternFlowDomain.cs) · [输运](../world/lighting/lantern_flow/LanternFogTransport.cs) · [侧散射](../world/lighting/mist_bounce/LanternMistScatter.cs) |
-| 远距光束 | `beacon_beam` 用长 1,248 m 的光锥包络与观察射线求交，受场景深度截断。在有效区间做三点加权采样，计算海雾密度、透过率、前向散射、窗格透射和末端淡出。支持原生体积雾时，沿轴观察的额外亮度按雾视距和本地雾域范围交接。近程借主聚光的阴影，随后过渡到受窗格透射调节的自发光散射。[光束包络](../world/lighthouse/lighthouse.tscn) · [光束散射](../world/lighthouse/beacon_beam.gdshader) · [射线路径](../world/lighthouse/beam_path.gdshaderinc) |
+| 近海与远光交接 | 近场沿光锥做三点雾密度积分，保留窗框透射和主灯实体遮挡。主灯阴影随观察距离从 80 m 开始渐退。正式巡视和导览在距灯 100–240 m 之间将近场散射渐交给远束。画质中关闭「灯塔远光」可切回原有 1,248 m 光束包络。[灯塔场景](../world/lighthouse/lighthouse.tscn) · [近场散射](../world/lighthouse/beacon_beam.gdshader) |
+| 公里级光束 | 截锥延伸至 6.5 km，按风雨消光、海平面及场景深度裁剪。高档以半宽半高积分 14 步，沿光轴观察时降至 12 步。省耗档以四分之一宽高积分 12 步。油画末次写回完成双边上采样，关闭油画也能看到远光。海面浪峰与云雨的可见前缘根据同一转子、滤镜及天气受光。[远场积分](../world/lighthouse/offshore_trace.gdshaderinc) · [海面与云雨共用光型](../world/lighthouse/offshore_profile.gdshaderinc) · [复测方法](tasks/beacon-lighting.md#公里级远光) |
 
-天空积雨云的半分辨率积分、上述 FogVolume、光锥积分和空气中的雨／飞沫各有自己的取样域。同一轮扫光同时出现近处窗框投影、远处雾中的光柱和水面上的亮带，分别由聚光阴影、空气散射和接收表面的照明与反射产生。[天空云](../world/weather/sky.gdshader) · [雾光与复测](tasks/beacon-lighting.md)
+合成器中的体积云与云隙光积分、上述 FogVolume、光锥积分和空气中的雨／飞沫各有自己的取样域。同一轮扫光同时出现近处窗框投影、远处雾中的光柱和水面上的亮带，分别由聚光阴影、空气散射和接收表面的照明与反射产生。[天空云](../world/weather/sky.gdshader) · [雾光与复测](tasks/beacon-lighting.md)
 
 ### 4.2 体素反弹光与项目边界
 
@@ -120,7 +121,7 @@ flowchart TD
 | 视觉来源 | 数据与画法 |
 | --- | --- |
 | 开阔海面形体 | CPU FFT 计算两套 64² 频带，384 m 域负责长涌，80 m 域负责短风浪。按波时 12 Hz 生成快照，上下端点插值，海面顶点与 CPU 水位查询读同源数据。风浪能量、转向惯性和静海权重决定幅度、坡度和移动节奏。岸外抬升默认 18 m，依据离岸距离平滑弯起地平线前的水面。地形和波形共同决定海平线、远处波脊与灯光掠过哪一侧。[FFT 海谱](../world/weather/FftSea.cs) · [海面运行更新](../world/weather/Ocean.cs) · [海面顶点](../world/weather/ocean_surface.gdshaderinc) |
-| 岛近处波形 | 烘焙海床深度、岸坡与模型挡浪场控制浅化、折射、背侧波幅和反射。局部波包和岸侧破浪接入海面，`CrestFronts` 从波形提取浪脊，近处绘制可见的浪唇几何。`ShoreBreakerTrain` 与岩壁水线辅助对齐沙湾卷浪、退水和岩边涨落。[测深](../world/weather/CoastalBathymetry.cs) · [挡浪](../world/weather/SwellShelterField.cs) · [波包](../world/weather/WaveParticles.cs) · [浪脊](../world/weather/CrestFronts.cs) · [近岸破浪](../world/weather/ShoreBreakerTrain.cs) |
+| 岛近处波形 | 烘焙海床深度、岸坡与模型挡浪场控制浅化、折射、背侧波幅和反射。面向沙湾的水脊在向岸传播时逐步增高、缩短峰距，各岸段的波包有独立的到达时序。`ShoreBreakerChart` 沿每个波包的相位连接局部浪脊，以侧写动画贴图绘制前倾水唇、落水和滚沫。风浪的局部卷尖沿用 `CrestFronts` 追踪，岩壁使用切片水线。[测深](../world/weather/CoastalBathymetry.cs) · [挡浪](../world/weather/SwellShelterField.cs) · [波包](../world/weather/WaveParticles.cs) · [沙岸卷浪实录与回归](tasks/storm-shore.md) |
 | 波面细节及散射 | 海面材质合成宏观坡度、局地风纹与毛细波。粗糙度随微坡和泡沫变化，正面用真实光源、Fresnel、天空反光和海水色层，背光薄浪峰有方向性次表面散射近似。水色随水深、沙床颜色、悬浮气泡和静海权重变化。海面正反面分别计算，远距逐步并入地平线色和空气透视。[主海面着色器](../world/weather/ocean.gdshader) · [风纹法线](../world/weather/wind_sea_face.gdshaderinc) · [浪峰透光](../world/weather/sea_scattering.gdshaderinc) |
 | 白沫与泡沫保存 | 新生破浪白核、溶入水体的气泡、表面薄膜、轨迹残泡、风列白沫和回流细丝有各自贡献。`FoamTransport` 的历史场使白沫随水漂移和衰减，局部岸浪追加源项。近处保留泡核遮阳、溶解泡视差和细丝，远处用像素覆盖近似抑制闪烁。异常静海逐步压低破浪、风纹和泡沫。[海面光学](../world/weather/ocean.gdshader) · [泡沫历史](../world/weather/FoamTransport.cs) · [风浪白沫细节](tasks/storm-foam-optics.md) |
 | 实际水线与岸面 | 利用屏幕深度及烘焙测深共同识别沙床和前后遮挡。极薄水边有羽化和窄接触影，退水后沙床保留湿带及短时断丝。岩石用不同水位的断面场确定贴岩泡沫和近岸回冲。拍岸、持续浸水、排干与降雨可同时改动岸面色泽、粗糙度和反射。[沙面材质](../world/island/littoral/sediment.gdshader) · [岸涌着色](../world/weather/shore_impact/coastal_swash.gdshaderinc) · [岩壁水线](../world/weather/shore_impact/rock_waterline.gdshaderinc) · [岸线像素回放](tasks/storm-sea-rendering.md) |
@@ -137,6 +138,8 @@ flowchart TD
 
 ## 6. 风雨、飞沫和视线中的水
 
+正式站点现在用风向深度图处理屋檐遮雨，近处雨墙与旋转灯束共享密度。玩家迎风镜片、近雷声压、局部水面波纹和码头越顶冲刷的触发条件、观察点与实测记录见[风暴反馈与港口通行](tasks/storm-feedback-integration.md)。
+
 | 系统 | 触发、遮挡与画面结果 |
 | --- | --- |
 | 空中雨和远处雨带 | 世界中的中景及近景雨滴用 `GPUParticles3D`。下落速度叠加区域风，发射密度和对比随降雨量改变。近处雨滴为世界坐标，发射位置随当前主镜头调整。远处以雾体雨幕和天空降水柱形成雨带，局部雷雨可以只盖住一段海岸。塔体及登记遮蔽区域限制雨的可见范围。异常静海另有悬停／倒向雨滴的绘制路径。[雨层控制](../world/weather/LayeredRain.cs) · [雨滴与远帘](../world/weather/rain.tscn) · [静海雨粒子](../world/weather/inverted_rain.tscn) |
@@ -145,7 +148,7 @@ flowchart TD
 | 飞沫分辨率 | 默认全分辨率直接画入主三维场景。半分辨率路径按观察相机汇集飞沫，在子视口取 HDR 和深度，用主场景深度感知合成，再进入油画。D3D12 使用固定 MultiMesh 绘制路径，支持的其他路径可用 indirect。高覆盖与远景低覆盖的耗时分布分别见专项记录。[模式入口](../world/weather/Surf.cs) · [GPU 绘制](../world/weather/shore_impact/CoastalSprayDraw.cs) · [半分辨率合成](../world/weather/shore_impact/ShoreSprayResolveEffect.cs) · [画质回归](tasks/shared-shore-spray.md) |
 | 可见风与环境动作 | `WindEffects` 绘制近处干刷状风线、远处风雾、草屑及羽片。5 × 5 局部风网格、地形障碍高度图、塔身和实时海面约束运动。近远默认 8–32 m 与 20–52 m，依当前镜头裁剪发射范围。草叶、树冠、绳索和布带另外通过各自的风接收器或着色器变形。[风线与风场](../world/weather/wind/WindEffects.cs) · [地物风响应](../world/weather/wind/SceneWind.cs) · [风线实景验证](tasks/wind-ribbon-full-validation.md) |
 | 半浸没与水下镜头 | `CoastalSubmersion` 以实际水面高度判断浸没，水线附近在镜头近裁面四角取渲染波形。跨水线时用独立水下视图按四角深度合成。水下视图采用随深度和天气变化的散射背景与指数消光，排除空气粒子。捕获通常按源视口 0.75 缩放，像素上限 1,280 × 720，可复用镜头合成器。完全浸没时减少被遮住的水上视口刷新，保留出水所需的雾状态。[浸没条件](../world/weather/submersion/CoastalSubmersion.cs) · [水线捕获](../world/weather/submersion/WaterlineView.cs) · [水下环境](../world/weather/submersion/CoastalWaterOptics.cs) |
-| 入水、出水湿膜 | 共用 `WetLens` 绘制贴近镜头的水线弯月、入水冲过的薄层及离水残膜。连续出入水有迟滞，强度受入水速度、停留时间和浸没深度影响。观察相机跳转会清理旧水膜和水线状态。[湿膜](../world/weather/submersion/WetLens.cs) · [湿膜着色器](../world/weather/submersion/wet_lens.gdshader) |
+| 入水、出水湿膜 | `WetLens` 按近裁面四角深度绘制弯月和局部退水痕迹。入水速度控制卷入的气泡。160 × 90 的历史图保存水膜、拖尾、珠头和入水扫线，局部厚度决定画面的模糊半径。风速影响排干时间，切换相机清除残膜。[湿膜](../world/weather/submersion/WetLens.cs) · [湿膜着色器](../world/weather/submersion/wet_lens.gdshader) |
 | 玩家暴雨镜头 | `PatrolStormOptics` 是正式巡视的 Canvas 叠层。GPU 维护上限 1,536 水珠和 4,096 水痕段，按雨量、重力和投影风向驱动附着、合并、下滑、再润湿和干燥。屏幕拷贝用于折射，薄膜、散射、径流与水珠批次分别渲染。水下、切换控制状态等时机由正式玩家控制路径重置这层水。[镜头控制](../game/storm_optics/PatrolStormOptics.cs) · [水膜 compute](../game/storm_optics/WetGlassGpu.cs) · [折射与水痕](tasks/storm-optics.md) |
 | 呼吸白汽与镜头运动 | 寒冷暴露产生贴近玩家的三维白汽，每次呼吸发出多团，随局部风、角色移动和环境采光扩散。玩家走跑与蹲伏改变视点，步态摆动、风压偏头、阵风 FOV 和望远镜缩放改变构图。望远镜全开时使用基础组合 FOV 的约 0.40 倍。相同机位对照应固定镜头姿态及运动状态。[呼吸白汽](../game/breath_vapor/PatrolBreathVapor.cs) · [玩家视点](../game/locomotion/PatrolView.cs) · [风暴镜头](../game/storm/PatrolStorm.cs) |
 
