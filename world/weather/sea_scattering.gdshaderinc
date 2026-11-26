@@ -13,6 +13,27 @@ const float SEA_PHASE_ANISOTROPY = 0.53;
 const float SEA_SCATTER_WRAP = 0.72;
 const float SEA_NORMAL_INCIDENCE_REFLECTANCE = 0.0204;
 
+const vec3 SEA_WATER_ABSORPTION_PER_M = vec3(0.42, 0.07, 0.03);
+const vec3 SEA_WATER_SCATTERING_PER_M = vec3(0.018, 0.041, 0.033);
+const vec3 SEA_STORM_ABSORPTION_PER_M = vec3(0.06, 0.04, 0.09);
+const vec3 SEA_STORM_SCATTERING_PER_M = vec3(0.025, 0.043, 0.041);
+const float SEA_AIR_BUBBLE_SCATTERING_PER_M = 0.32;
+const float SEA_SKY_SCATTER_GAIN = 0.28;
+const float SEA_SUN_SCATTER_GAIN = 0.20;
+const float SEA_DIFFUSE_ENTRY_COSINE = 0.72;
+const float SEA_MIN_SOLAR_ENTRY_COSINE = 0.20;
+
+struct SeaMedium {
+	vec3 absorption;
+	vec3 scattering;
+};
+
+SeaMedium sea_water_medium(float storm, float aeration) {
+	return SeaMedium(SEA_WATER_ABSORPTION_PER_M + SEA_STORM_ABSORPTION_PER_M * storm,
+			SEA_WATER_SCATTERING_PER_M + SEA_STORM_SCATTERING_PER_M * storm
+			+ aeration * SEA_AIR_BUBBLE_SCATTERING_PER_M);
+}
+
 float sea_thin_crest(float height, float compression) {
 	float elevation = smoothstep(SEA_CREST_HEIGHT_RANGE.x, SEA_CREST_HEIGHT_RANGE.y, height);
 	float pinching = smoothstep(SEA_CREST_COMPRESSION_RANGE.x, SEA_CREST_COMPRESSION_RANGE.y, compression);
@@ -32,6 +53,29 @@ float sea_surface_transmission(float normal_to_eye) {
 	float edge = 1.0 - clamp(normal_to_eye, 0.0, 1.0);
 	float edge_sq = edge * edge;
 	return (1.0 - SEA_NORMAL_INCIDENCE_REFLECTANCE) * (1.0 - edge_sq * edge_sq * edge);
+}
+
+float sea_rough_fresnel(float normal_to_eye, float roughness) {
+	float edge = 1.0 - clamp(normal_to_eye, 0.0, 1.0);
+	float edge_sq = edge * edge;
+	float grazing = max(1.0 - roughness, SEA_NORMAL_INCIDENCE_REFLECTANCE);
+	return mix(SEA_NORMAL_INCIDENCE_REFLECTANCE, grazing, edge_sq * edge_sq * edge);
+}
+
+vec3 sea_volume_source(SeaMedium medium, vec3 to_eye, vec3 sky_fill, float solar_visibility) {
+	vec3 albedo = medium.scattering / (medium.absorption + medium.scattering);
+	float phase = sea_forward_scatter(dot(-sea_scatter_to_sun, to_eye));
+	vec3 sunlight = sea_scatter_irradiance.rgb * (SEA_SUN_SCATTER_GAIN * phase * solar_visibility);
+	return albedo * (sky_fill * SEA_SKY_SCATTER_GAIN + sunlight);
+}
+
+vec3 sea_water_radiance(SeaMedium medium, vec3 source, vec3 bed, vec2 view_and_column_m, float solar_visibility) {
+	float direct = solar_visibility * smoothstep(0.0, SEA_MIN_SOLAR_ENTRY_COSINE, sea_scatter_to_sun.y);
+	float entry_cosine = mix(SEA_DIFFUSE_ENTRY_COSINE, max(sea_scatter_to_sun.y, SEA_MIN_SOLAR_ENTRY_COSINE), direct);
+	float light_path_m = view_and_column_m.y / entry_cosine;
+	vec3 view_transmission = exp(-(medium.absorption + medium.scattering) * view_and_column_m.x);
+	return bed * exp(-medium.absorption * light_path_m) * view_transmission
+			+ source * (vec3(1.0) - view_transmission);
 }
 
 vec3 sea_subsurface_radiance(vec3 normal_ws, vec3 to_eye_ws, float height_in_sea_scales, float compression,

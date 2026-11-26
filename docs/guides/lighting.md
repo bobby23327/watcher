@@ -47,7 +47,7 @@
 | --- | --- |
 | 局部雾、窗框遮挡和远光锥 | [BeaconVolume](../../tests/BeaconVolume.cs) · [BeaconWindowSweep](../../tests/BeaconWindowSweep.cs) · [灯塔回归与机位](../tasks/beacon-lighting.md) |
 | 局部间接光、灯室雾流与侧散射 | [BeaconBounce](../../tests/BeaconBounce.cs) · [LanternFogFlowTest](../../tests/LanternFogFlowTest.cs) · [LanternMistScattering](../../tests/LanternMistScattering.cs) |
-| 扫海、近岸亮光与画外积水/静海镜像 | [BeaconSeaSweep](../../tests/BeaconSeaSweep.cs) · [BeaconReflections](../../tests/BeaconReflections.cs) |
+| 扫海、近岸亮光与积水中的画外倒影 | [BeaconSeaSweep](../../tests/BeaconSeaSweep.cs) · [BeaconReflections](../../tests/BeaconReflections.cs) |
 | 灯芯和闪电的线性亮度、色调映射 | [BeaconHdr](../../tests/BeaconHdr.cs) · [显示链路](oil-paint.md#景深色调映射和暗部颗粒) |
 
 [灯塔参考帧](../media/beacon-lighting.jpg) · [画面任务索引](../tasks/index/rendering.md)

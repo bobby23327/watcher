@@ -15,14 +15,12 @@ render_mode cull_disabled, depth_draw_always, diffuse_burley, specular_schlick_g
 #include "res://world/weather/sea_cloud_light.gdshaderinc"
 #include "res://world/weather/wind_sea_face.gdshaderinc"
 #include "res://world/weather/shore_impact/coastal_swash.gdshaderinc"
-#include "res://world/lighting/reflections/planar_water.gdshaderinc"
 #include "res://world/lighthouse/offshore_profile.gdshaderinc"
 uniform vec4 beacon_lens = vec4(0.0);
 uniform vec4 beacon_axis = vec4(0.0);
 uniform vec4 beacon_radiance = vec4(0.0);
 uniform float whitecap_strength : hint_range(0.0,2.0) = 1.0;
 uniform float anomaly : hint_range(0.0,1.0) = 0.0;
-uniform float sea_mirror_height = 0.0;
 uniform vec4 ripple_headings = vec4(0.8105, -0.5858, 0.8105, -0.5858);
 uniform float ripple_blend = 1.0;
 uniform float ripple_gain = 1.0;
@@ -44,11 +42,9 @@ varying float crossed_ridge_air;
 varying vec2 ripple_exposure;
 #include "res://world/weather/shore_impact/rock_lapping.gdshaderinc"
 
-const vec3 DEEP_WATER_SCATTER = vec3(0.010, 0.052, 0.071);
-const vec3 STORM_DEEP_PIGMENT = vec3(0.009, 0.022, 0.034);
-const vec3 STORM_SHELF_PIGMENT = vec3(0.020, 0.044, 0.052);
-const vec3 STORM_ENTRAINED_AIR = vec3(0.054, 0.100, 0.110);
-const vec3 ENTRAINED_AIR_TINT = vec3(0.062, 0.195, 0.175);
+const vec3 SURVEYED_SAND_ALBEDO = vec3(0.21, 0.225, 0.14);
+const vec3 SURVEYED_ROCK_ALBEDO = vec3(0.040, 0.082, 0.078);
+const float SURVEYED_BED_SUN_GAIN = 0.24;
 const vec3 FOAM_STRAND_ALBEDO = vec3(0.68, 0.76, 0.78);
 const vec3 SUBMERGED_FOAM_ALBEDO = vec3(0.30, 0.42, 0.42);
 const float RESIDUAL_BUBBLE_DEPTH_M = 0.085;
@@ -391,26 +387,16 @@ vec3 wind_ruffled_normal(vec2 fine_slope, float foam) {
 	return normalize(vec3(-slope.x, 1.0, -slope.y));
 }
 
-vec3 water_color(vec2 p, vec2 sounding, Whitewater whitewater, SeaBedOptics bed) {
-	float thickness = max(0.0, sounding.x + water_position.y);
-	float shelf = seabed_shoaling_weight(thickness);
-	vec3 deep = mix(DEEP_WATER_SCATTER, STORM_DEEP_PIGMENT, squall);
-	vec3 shelf_pigment = mix(vec3(0.021, 0.100, 0.104), STORM_SHELF_PIGMENT, squall);
-	vec3 tidal = mix(deep, shelf_pigment, shelf * 0.66);
-	vec3 bottom = mix(vec3(0.21,0.225,0.14), vec3(0.040,0.082,0.078), sounding.y);
-	tidal *= 1.0 - bed.transmission * bed.weight;
-	tidal += bottom * exp(-SEA_EXTINCTION_PER_M * (2.0 * thickness)) * shelf * (1.0 - bed.weight);
-	float crest_air = max(whitewater.entrained_air, 0.65 * crossed_ridge_air);
-	tidal = mix(tidal, mix(ENTRAINED_AIR_TINT, STORM_ENTRAINED_AIR, squall), crest_air);
-	if (anomaly > 0.0) {
-		float interference = 0.5 + 0.5 * sin(length(p * 0.065) + texture(breakup, p * 0.018).r * 4.0);
-		vec3 oil = mix(vec3(0.006, 0.014, 0.022), vec3(0.032, 0.016, 0.055), interference);
-		tidal = mix(tidal, oil, anomaly);
-	}
-	vec3 absorbed = SUBMERGED_FOAM_ALBEDO * exp(-2.0 * RESIDUAL_BUBBLE_DEPTH_M * SEA_EXTINCTION_PER_M);
-	tidal = mix(tidal, absorbed, whitewater.submerged_foam);
-	return tidal * (1.0 - whitewater.surface_foam) + FOAM_STRAND_ALBEDO * (whitewater.surface_foam - whitewater.aerated_core)
-			+ AERATED_CORE_ALBEDO * whitewater.aerated_core;
+vec3 anomaly_pigment(vec2 p) {
+	float interference = 0.5 + 0.5 * sin(length(p * 0.065) + texture(breakup, p * 0.018).r * 4.0);
+	return mix(vec3(0.006, 0.014, 0.022), vec3(0.032, 0.016, 0.055), interference);
+}
+
+vec3 sea_foam_albedo(Whitewater water, float reflection_cover, float fresnel) {
+	float foam = water.surface_foam;
+	float wet = (foam - reflection_cover) / max(foam, MIN_VISIBLE_FOAM_FILM);
+	vec3 pigment = FOAM_STRAND_ALBEDO * (foam - water.aerated_core) + AERATED_CORE_ALBEDO * water.aerated_core;
+	return pigment * (1.0 - fresnel * wet);
 }
 
 WindFace local_ripple_face(vec2 parcel, vec2 heading, float exposure) {
@@ -442,7 +428,17 @@ float foam_reflection_cover(float foam, float view_range) {
 	return foam * (1.0 - WET_FOAM_REFLECTANCE_FRACTION * close * thin);
 }
 
-vec3 sea_face_normal(float foam, float reflection_cover, out float roughness) {
+float sea_macro_slope_variance() {
+	vec2 gx = dFdx(surface_gradient), gy = dFdy(surface_gradient);
+	return (dot(gx, gx) + dot(gy, gy)) / 12.0;
+}
+
+float sea_filtered_roughness(float base, float variance) {
+	float alpha = base * base;
+	return sqrt(sqrt(min(1.0, alpha * alpha + 0.60 * variance)));
+}
+
+vec3 sea_face_normal(float foam, float reflection_cover, float macro_variance, out float roughness) {
 	vec2 parcel = water_position.xz - orbital_sweep;
 	if (anomaly >= 1.0) {
 		roughness = 0.065;
@@ -458,63 +454,29 @@ vec3 sea_face_normal(float foam, float reflection_cover, out float roughness) {
 		}
 	}
 	// The FFT normals are vertex-filtered. Integrate their remaining variation over the pixel into the GGX lobe.
-	vec2 gx = dFdx(surface_gradient), gy = dFdy(surface_gradient);
-	float variance = (dot(gx, gx) + dot(gy, gy)) / 12.0;
-	roughness = mix(sqrt(sqrt(min(1.0, pow(face.roughness, 4.0) + 0.60 * variance))), THICK_FOAM_ROUGHNESS, reflection_cover);
+	roughness = mix(sea_filtered_roughness(face.roughness, macro_variance), THICK_FOAM_ROUGHNESS, reflection_cover);
 	return wind_ruffled_normal(face.slope, foam);
 }
 
-vec4 reflected_wave_face(vec3 ray, vec3 normal_ws, float roughness, float foam) {
-	float elevation = reflect(ray, normal_ws).y;
+float reflected_wave_face(vec3 reflection_ray, float roughness, float foam) {
 	float crest = sea_thin_crest(crest_height, crest_compression);
 	float wave_horizon = mix(0.10 + 0.07 * squall, -0.035, crest);
 	float spread = 0.16 + roughness * roughness;
-	float occluded = 1.0 - smoothstep(wave_horizon - spread, wave_horizon + spread, elevation);
-	vec3 nearby_water = DEEP_WATER_SCATTER * sea_scatter_irradiance.a;
-	return vec4(nearby_water, 0.62 * occluded * (1.0 - foam) * (1.0 - anomaly));
+	float occluded = 1.0 - smoothstep(wave_horizon - spread, wave_horizon + spread, reflection_ray.y);
+	return 0.62 * occluded * (1.0 - foam) * (1.0 - anomaly);
 }
 
-void blend_planar_water(vec3 ray, vec3 normal_ws, float roughness, float foam,
-		inout vec4 environment_light, inout vec3 emission, inout vec3 base_color, inout float metallic) {
-	vec4 mirror = water_mirror(ray, normal_ws, sea_mirror_height, roughness);
-	float capture = mirror.a * (1.0 - foam);
-	if (capture <= 0.0) return;
-	float fresnel = 1.0 - sea_surface_transmission(clamp(dot(normal_ws, -ray), 0.0, 1.0));
-	// Preserve the neighbouring wave's occlusion outside the portion covered by the mirror.
-	float wave_weight = environment_light.a * (1.0 - capture);
-	float override_weight = wave_weight + capture;
-	environment_light = vec4(environment_light.rgb * (wave_weight / override_weight), override_weight);
-	emission += mirror.rgb * (fresnel * capture);
-	base_color *= 1.0 - fresnel * capture;
-	metallic *= 1.0 - capture;
-}
-
-vec3 open_sea_fill(vec3 view_ray, vec3 normal_ws, vec4 reflected, vec3 pigment, float foam, float roughness, float fresnel) {
+vec3 sea_reflected_radiance(vec3 sky_ray, vec3 nearby_water, float roughness, float foam) {
 	// The ocean crosses the cliff GI volume. A single sky evaluation keeps its boundary out of the water.
-	vec3 sky_ray = reflect(view_ray, normal_ws);
-	float skylight = 0.5 + 0.5 * normal_ws.y;
 	vec3 sky = sea_sky_radiance(sky_ray, roughness, squall, anomaly);
 	sky *= sea_sky_geometry_visibility(water_position, sky_ray, roughness);
-	vec3 reflected_light = mix(sky, reflected.rgb, reflected.a);
-	float reflected_fraction = fresnel * (1.0 - foam);
-	return pigment * sea_sky_fill * skylight * (1.0 - reflected_fraction) + reflected_light * reflected_fraction;
+	return mix(sky, nearby_water, reflected_wave_face(sky_ray, roughness, foam));
 }
 
 void blend_sea_horizon(vec3 ray, float range_m, inout vec3 albedo, inout vec3 emission) {
 	float haze = 0.22 * smoothstep(300.0, 1100.0, range_m);
 	albedo *= 1.0 - haze;
 	emission = mix(emission, horizon_light(ray, squall, anomaly), haze);
-}
-
-float surface_opacity(float path_m, float incidence, float range_m, float foam) {
-	float transmission = 0.36 * exp(-path_m * (1.8 + 0.72 * squall));
-	const vec2 BED_DETAIL_RANGE_M = vec2(5.0, 14.0);
-	if (range_m < BED_DETAIL_RANGE_M.y && squall < 1.0 && anomaly < 1.0) {
-		float clear = (1.0 - smoothstep(BED_DETAIL_RANGE_M.x, BED_DETAIL_RANGE_M.y, range_m)) * (1.0 - squall) * (1.0 - anomaly);
-		float clear_transmission = sea_surface_transmission(incidence) * exp(-SEA_EXTINCTION_PER_M.g * path_m);
-		transmission = mix(transmission, clear_transmission, clear);
-	}
-	return 1.0 - transmission * (1.0 - foam);
 }
 
 vec3 offshore_glint(vec3 ray, vec3 normal_ws, float foam, float roughness) {
@@ -531,20 +493,24 @@ vec3 offshore_glint(vec3 ray, vec3 normal_ws, float foam, float roughness) {
 	return light * beacon_radiance.rgb * nl * (foam * 2.5 + gloss * (1.0 - foam));
 }
 
-void shade_open_surface(vec3 ray, vec3 normal_ws, vec3 geometric_normal, vec2 sounding, Whitewater whitewater,
-		float reflection_cover, float roughness, float range_m, float contact_shadow, SeaBedOptics bed,
-		inout vec3 albedo, inout vec3 emission, inout float metallic) {
+void shade_open_surface(vec3 ray, vec3 normal_ws, vec3 geometric_normal, Whitewater whitewater,
+		float reflection_cover, float roughness, float range_m, float contact_shadow, SeaBedSample bed,
+		out vec3 albedo, out vec3 emission) {
 	float foam = whitewater.surface_foam;
-	float interface_transmission = sea_surface_transmission(dot(normal_ws, -ray));
-	albedo = water_color(water_position.xz, sounding, whitewater, bed);
-	vec3 sky_pigment = albedo;
-	vec4 reflection = reflected_wave_face(ray, normal_ws, roughness, reflection_cover);
-	blend_planar_water(ray, normal_ws, roughness, reflection_cover, reflection, emission, albedo, metallic);
-	emission += open_sea_fill(ray, normal_ws, reflection, sky_pigment, reflection_cover, roughness, 1.0 - interface_transmission);
-	float aeration = max(whitewater.submerged_foam, whitewater.entrained_air);
-	float clear_water = (1.0 - foam) * (1.0 - aeration);
-	emission += bed.radiance * (bed.weight * interface_transmission * clear_water);
-	albedo *= mix(1.0, interface_transmission, bed.weight * (1.0 - foam));
+	float fresnel = sea_rough_fresnel(dot(normal_ws, -ray), roughness);
+	float transmitted = (1.0 - fresnel) * (1.0 - foam);
+	float aeration = max(whitewater.entrained_air, 0.65 * crossed_ridge_air);
+	SeaMedium medium = sea_water_medium(squall, aeration);
+	vec3 source = sea_volume_source(medium, -ray, sea_sky_fill, sea_sun_visibility);
+	vec3 volume = sea_water_radiance(medium, source, bed.color, bed.view_and_column_m, sea_sun_visibility);
+	float bubbles = transmitted * whitewater.submerged_foam;
+	vec3 bubble_pigment = SUBMERGED_FOAM_ALBEDO * exp(-2.0 * RESIDUAL_BUBBLE_DEPTH_M * SEA_EXTINCTION_PER_M);
+	albedo = sea_foam_albedo(whitewater, reflection_cover, fresnel) + bubble_pigment * bubbles;
+	if (anomaly > 0.0) albedo += anomaly_pigment(water_position.xz) * (transmitted * anomaly);
+	emission = volume * ((transmitted - bubbles) * (1.0 - anomaly));
+	emission += albedo * sea_sky_fill * (0.5 + 0.5 * normal_ws.y);
+	vec3 reflected = sea_reflected_radiance(reflect(ray, normal_ws), source, roughness, reflection_cover);
+	emission += reflected * (fresnel * (1.0 - reflection_cover));
 	emission += sea_subsurface_radiance(geometric_normal, -ray, crest_height, crest_compression,
 			vec2(whitewater.entrained_air, foam), anomaly, sea_sun_visibility, squall);
 	blend_sea_horizon(ray, range_m, albedo, emission);
@@ -657,18 +623,19 @@ float voyage_shelf_foam(float coverage, float floor_m, float view_range) {
 	return coverage * band * crest * detail * (1.0 - anomaly) * (1.0 - smoothstep(SIGHT_RANGE_M.x, SIGHT_RANGE_M.y, view_range));
 }
 
-SeaBedOptics resolve_sea_bed(SeaRefractionView eye, vec3 normal_view, vec2 depth, float view_range,
-		float cover, float foam, inout float opacity) {
-	float incidence = dot(normal_view, eye.to_eye);
-	float weight = depth.y > 0.0 ? south_bay_refraction_weight(water_position.xz, view_range, depth.y, cover, incidence) : 0.0;
+SeaBedSample resolve_sea_bed(SeaRefractionView eye, vec3 normal_view, float scene_path_m, vec3 sounding,
+		float view_range, float cover, float foam) {
+	float down = clamp(dot(eye.to_eye, eye.up), 0.0, 1.0);
+	float descent = sqrt(1.0 - AIR_TO_WATER_IOR * AIR_TO_WATER_IOR * (1.0 - down * down));
+	float column_m = max(0.0, water_position.y - sounding.z);
+	vec3 bed_pigment = mix(SURVEYED_SAND_ALBEDO, SURVEYED_ROCK_ALBEDO, sounding.y);
+	float sunlight = max(0.0, sea_scatter_to_sun.y) * sea_sun_visibility * SURVEYED_BED_SUN_GAIN;
+	vec3 bed_light = sea_sky_fill + sea_scatter_irradiance.rgb * sunlight;
+	SeaBedSample surveyed = SeaBedSample(bed_pigment * bed_light, vec2(column_m / descent, column_m));
+	vec2 scene_path = vec2(scene_path_m, scene_path_m * down);
+	float weight = sea_refraction_weight(view_range, scene_path, cover, dot(normal_view, eye.to_eye));
 	weight *= (1.0 - anomaly) * (1.0 - squall) * (1.0 - foam);
-	SeaBedOptics bed = sample_sea_bed(eye, normal_view, depth.x, weight);
-	if (bed.weight > 0.0) {
-		// The new term already contains the background. Blend the two interfaces in premultiplied coverage.
-		opacity = mix(opacity, 1.0, bed.weight);
-		bed.weight /= opacity;
-	}
-	return bed;
+	return sample_sea_bed(eye, normal_view, scene_path, weight, surveyed);
 }
 
 #include "res://world/weather/wading/ripple_normal.gdshaderinc"
@@ -722,24 +689,21 @@ void add_launch_contact(inout SeaShoreFace face, LaunchWaterline launch, float c
 	face.whitewater.entrained_air = max(face.whitewater.entrained_air, wash.y);
 }
 
-vec3 sea_normal_with_shore_ripples(float foam, float reflection_cover, vec2 lap_slope, bool front,
+vec3 sea_normal_with_shore_ripples(float foam, float reflection_cover, float macro_variance, vec2 lap_slope, bool front,
 		mat3 model, out float roughness) {
-	vec3 ripple_normal = sea_face_normal(foam, reflection_cover, roughness);
+	vec3 ripple_normal = sea_face_normal(foam, reflection_cover, macro_variance, roughness);
 	ripple_normal = wading_face(ripple_normal, water_position.xz, front);
 	return model * normalize(ripple_normal - vec3(lap_slope.x, 0.0, lap_slope.y));
 }
 
 void shade_upper_face(SeaRefractionView eye, vec3 sightline, vec3 world_normal, vec3 geometric_normal, mat3 view,
 		vec3 sounding, vec2 range_and_path, SwashEdge edge, float connected, Whitewater whitewater,
-		vec2 reflection_and_roughness, inout vec3 albedo, inout vec3 emission, inout float metallic, out float alpha) {
+		vec2 reflection_and_roughness, out vec3 albedo, out vec3 emission) {
 	float foam = whitewater.surface_foam;
-	float opacity = surface_opacity(range_and_path.y, dot(-sightline, world_normal), range_and_path.x, foam);
-	vec2 depth = vec2(range_and_path.y, water_position.y - sounding.z);
-	SeaBedOptics bed = resolve_sea_bed(eye, normalize(view * geometric_normal), depth, range_and_path.x,
-			edge.opacity * connected, foam, opacity);
-	shade_open_surface(sightline, world_normal, geometric_normal, sounding.xy, whitewater, reflection_and_roughness.x,
-			reflection_and_roughness.y, range_and_path.x, edge.contact_shadow, bed, albedo, emission, metallic);
-	alpha = edge.opacity * opacity;
+	SeaBedSample bed = resolve_sea_bed(eye, normalize(view * geometric_normal), range_and_path.y, sounding,
+			range_and_path.x, edge.opacity * connected, foam);
+	shade_open_surface(sightline, world_normal, geometric_normal, whitewater, reflection_and_roughness.x,
+			reflection_and_roughness.y, range_and_path.x, edge.contact_shadow, bed, albedo, emission);
 }
 
 vec3 voyage_deep_sky(vec3 ray) {
@@ -754,42 +718,45 @@ vec3 voyage_deep_sky(vec3 ray) {
 float voyage_far_surface_weight(float view_range, float column, bool front) {
 	const vec2 DETAIL_FADE_METERS = vec2(36.0, 88.0);
 	const vec2 COAST_OPTICS_DEPTH_METERS = vec2(10.0, 24.0);
-	const vec2 MIRROR_FADE = vec2(0.0, 0.10);
+	const vec2 ANOMALY_FADE = vec2(0.0, 0.10);
 	if (!voyage_open_water || !front) return 0.0;
 	return smoothstep(DETAIL_FADE_METERS.x, DETAIL_FADE_METERS.y, view_range)
 			* smoothstep(COAST_OPTICS_DEPTH_METERS.x, COAST_OPTICS_DEPTH_METERS.y, column)
-			* (1.0 - smoothstep(MIRROR_FADE.x, MIRROR_FADE.y, anomaly));
+			* (1.0 - smoothstep(ANOMALY_FADE.x, ANOMALY_FADE.y, anomaly));
 }
 
-float shade_voyage_depth(vec3 ray, vec3 macro_normal, float view_range, mat3 world_to_view,
+float shade_voyage_depth(vec3 ray, vec3 macro_normal, float view_range, float macro_variance, mat3 world_to_view,
 		out vec3 normal, out vec3 pigment, out vec3 emission, out float roughness) {
 	const vec2 DETAIL_RANGE_M = vec2(50.0, 120.0);
 	float resolved = 1.0 - smoothstep(DETAIL_RANGE_M.x, DETAIL_RANGE_M.y, view_range);
 	vec2 uv = (water_position.xz - orbital_sweep) * 0.56 - ocean_wind * (wave_clock * 0.042);
-	vec3 grain = texture(wind_sea_detail, uv).rgb;
-	vec2 ripple = (grain.rg * 2.0 - 1.0) * (0.065 + 0.07 * squall) * resolved;
+	vec4 grain = texture(wind_sea_detail, uv);
+	vec3 slope = filtered_wind_slopes(grain, 0.13 + 0.14 * squall);
+	vec2 ripple = slope.xy * resolved;
 	vec3 world_normal = normalize(macro_normal + vec3(ripple.x, 0.0, ripple.y));
 	float whitecap = smoothstep(0.065, 0.17, crest_compression) * smoothstep(0.09, 0.44, crest_height);
 	float local_crest = resolved > 0.0 ? crest_front_breaking(water_position.xz - orbital_sweep, whitecap) : whitecap;
 	float foam = mix(whitecap, local_crest, resolved) * mix(0.42, smoothstep(0.33, 0.73, grain.b), resolved) * (1.0 - anomaly);
-	float reflectance = 1.0 - sea_surface_transmission(dot(world_normal, -ray));
-	vec3 water = mix(DEEP_WATER_SCATTER, STORM_DEEP_PIGMENT, squall);
-	pigment = mix(water, FOAM_STRAND_ALBEDO, foam);
-	roughness = mix(0.13 + 0.17 * squall, THICK_FOAM_ROUGHNESS, foam);
+	float unresolved = macro_variance + slope.z + dot(slope.xy, slope.xy) * (1.0 - resolved * resolved);
+	roughness = mix(sea_filtered_roughness(0.13 + 0.17 * squall, unresolved), THICK_FOAM_ROUGHNESS, foam);
+	float fresnel = sea_rough_fresnel(dot(world_normal, -ray), roughness);
+	pigment = FOAM_STRAND_ALBEDO * foam;
 	normal = normalize(world_to_view * world_normal);
-	emission = pigment * sea_sky_fill * (1.0 - reflectance * (1.0 - foam));
-	emission += voyage_deep_sky(reflect(ray, world_normal)) * reflectance * (1.0 - foam);
+	vec3 volume = sea_volume_source(sea_water_medium(squall, 0.0), -ray, sea_sky_fill, sea_sun_visibility);
+	vec3 reflection = voyage_deep_sky(reflect(ray, world_normal));
+	emission = pigment * sea_sky_fill + mix(volume, reflection, fresnel) * (1.0 - foam);
 	emission += offshore_glint(ray, world_normal, foam, roughness);
 	blend_sea_horizon(ray, view_range, pigment, emission);
 	return foam;
 }
 
-void blend_voyage_distance_lod(vec3 ray, vec3 geometric_normal, float view_range, mat3 world_to_view, float far_weight,
+void blend_voyage_distance_lod(vec3 ray, vec3 geometric_normal, float view_range, float macro_variance,
+		mat3 world_to_view, float far_weight,
 		inout vec3 normal, inout vec3 pigment, inout vec3 emission, inout float roughness, inout float metallic,
 		inout float alpha, inout vec2 foam_light) {
 	vec3 far_normal, far_pigment, far_emission;
 	float far_roughness;
-	float far_foam = shade_voyage_depth(ray, geometric_normal, view_range, world_to_view,
+	float far_foam = shade_voyage_depth(ray, geometric_normal, view_range, macro_variance, world_to_view,
 			far_normal, far_pigment, far_emission, far_roughness);
 	normal = normalize(mix(normal, far_normal, far_weight));
 	pigment = mix(pigment, far_pigment, far_weight);
@@ -809,12 +776,14 @@ void fragment() {
 	vec3 sightline = normalize(world_surface - CAMERA_POSITION_WORLD);
 	float view_range = length(world_surface - CAMERA_POSITION_WORLD);
 	vec3 geometric_normal = normalize(mat3(MODEL_MATRIX) * vec3(-surface_gradient.x, 1.0, -surface_gradient.y));
+	float macro_variance = sea_macro_slope_variance();
 	float shelf_coverage;
 	vec3 sounding = water_sounding(water_position.xz, shelf_coverage);
 	float far_weight = voyage_far_surface_weight(view_range, water_position.y - sounding.z, FRONT_FACING);
 	sea_sun_visibility = sea_cloud_transmission(world_surface);
 	if (far_weight >= 1.0) {
-		float deep_foam = shade_voyage_depth(sightline, geometric_normal, view_range, mat3(VIEW_MATRIX), NORMAL, ALBEDO, EMISSION, ROUGHNESS);
+		float deep_foam = shade_voyage_depth(sightline, geometric_normal, view_range, macro_variance,
+				mat3(VIEW_MATRIX), NORMAL, ALBEDO, EMISSION, ROUGHNESS);
 		sea_foam_light = vec2(deep_foam, 0.0);
 		METALLIC = 0.0;
 		SPECULAR = sqrt(SEA_NORMAL_INCIDENCE_REFLECTANCE / 0.16);
@@ -828,7 +797,8 @@ void fragment() {
 		if (FRONT_FACING) add_breaker_core(whitewater, voyage_shelf_foam(shelf_coverage, sounding.z, view_range));
 		float foam = whitewater.surface_foam;
 		float reflection_cover = foam_reflection_cover(foam, view_range);
-		vec3 world_normal = sea_normal_with_shore_ripples(foam, reflection_cover, shore.lap_slope, FRONT_FACING, mat3(MODEL_MATRIX), ROUGHNESS);
+		vec3 world_normal = sea_normal_with_shore_ripples(foam, reflection_cover, macro_variance,
+				shore.lap_slope, FRONT_FACING, mat3(MODEL_MATRIX), ROUGHNESS);
 		NORMAL = normalize(mat3(VIEW_MATRIX) * world_normal);
 		METALLIC = anomaly * 0.185 * (1.0 - foam);
 		SPECULAR = sqrt(SEA_NORMAL_INCIDENCE_REFLECTANCE / 0.16);
@@ -838,12 +808,13 @@ void fragment() {
 			SeaRefractionView eye = SeaRefractionView(SCREEN_UV, VERTEX, eye_view, VIEW_MATRIX[1].xyz,
 					PROJECTION_MATRIX, INV_PROJECTION_MATRIX, INV_VIEW_MATRIX);
 			shade_upper_face(eye, sightline, world_normal, geometric_normal, mat3(VIEW_MATRIX), sounding, vec2(view_range, shore.path_m),
-					shore.edge, connected, whitewater, vec2(reflection_cover, ROUGHNESS), ALBEDO, EMISSION, METALLIC, ALPHA);
+					shore.edge, connected, whitewater, vec2(reflection_cover, ROUGHNESS), ALBEDO, EMISSION);
+			ALPHA = shore.edge.opacity;
 		} else {
 			shade_lower_face(world_normal, sightline, sounding.xy, shore.edge.opacity, ALBEDO, EMISSION, ALPHA);
 		}
 		if (far_weight > 0.0) {
-			blend_voyage_distance_lod(sightline, geometric_normal, view_range, mat3(VIEW_MATRIX), far_weight,
+			blend_voyage_distance_lod(sightline, geometric_normal, view_range, macro_variance, mat3(VIEW_MATRIX), far_weight,
 					NORMAL, ALBEDO, EMISSION, ROUGHNESS, METALLIC, ALPHA, sea_foam_light);
 		}
 		apply_pool_cover(connected, ALBEDO, EMISSION, SPECULAR, ALPHA);

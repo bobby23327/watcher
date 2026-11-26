@@ -18,8 +18,7 @@ struct WaterContact {
 	vec2 outward_xz;
 };
 
-vec3 contact_scene_view(vec2 uv, mat4 inverse_projection) {
-	float depth = textureLod(terrain_depth, uv, 0.0).r;
+vec3 contact_view_from_depth(vec2 uv, float depth, mat4 inverse_projection) {
 	#if CURRENT_RENDERER == RENDERER_COMPATIBILITY
 		vec3 ndc = vec3(uv, depth) * 2.0 - 1.0;
 	#else
@@ -27,6 +26,10 @@ vec3 contact_scene_view(vec2 uv, mat4 inverse_projection) {
 	#endif
 	vec4 point = inverse_projection * vec4(ndc, 1.0);
 	return point.xyz / max(point.w, 0.000001);
+}
+
+vec3 contact_scene_view(vec2 uv, mat4 inverse_projection) {
+	return contact_view_from_depth(uv, textureLod(terrain_depth, uv, 0.0).r, inverse_projection);
 }
 
 vec3 contact_plane(vec3 hit, float footprint, out float continuous) {

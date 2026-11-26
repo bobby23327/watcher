@@ -50,7 +50,8 @@
 | [礁岸湿痕、岩缝水膜与回流](../shore-wet-film.md) | 实施 | 历史/已替代 | 旧版岩壁体素湿度与体积浪花记录；现行方案见[拍岸浪花与湿面](../coastal-impact.md) |
 | [拍岸后的水面白沫与材质湿润](../shore-foam-film.md) | 实施 | 已落地 | 泡沫历史 B 通道单独存 24 Hz 拍岸沉积，同步驱动沙岩港材湿润与变暗 |
 | [沙滩潮池与外海交接](../tide-pools.md) | 实施 | 已落地 | 0.25 m 格距 512×448 Priority-Flood 门槛图驱动潮池蓄水、阻尼与波浪越槛交接 |
-| [南湾海底折射](../south-bay-refraction.md) | 实施 | 已落地 | 南湾主海面读取不透明场景颜色与水柱光程做浅水折射，隔离潮池走独立路径 |
+| [南湾海底折射](../south-bay-refraction.md) | 实施 | 历史/已替代 | 南湾限定折射和水深模糊的配对样本 |
+| [海面双程吸收与折射](../ocean-optics.md) | 实施 | 已落地 | 港口与浅滩屏幕折射、RGB 双程吸收、解析散射及粗糙度菲涅耳 |
 | [沿岸水下光学](../coastal-optics.md) | 实施 | 已落地 | `CoastalSubmersion` 跨水线视图合成、水下散射消光与 `WetLens` 湿膜 |
 | [南湾碎浪截面与实景回放](../wave-profile-bay.md) | 实验 | 独立原型 | `codex/wave-profile-bay` 南湾单浪唇/全湾截面独立原型与 GPU 对比样本 |
 | [玩家涉水微扰实验](../player-wading-ripples.md) | 实验 | 实验 | `codex/player-water-ripples` 16×16 m 移动探针微扰实验与同进程配对帧时数据 |

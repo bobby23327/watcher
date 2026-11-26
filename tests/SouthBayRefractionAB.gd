@@ -2,17 +2,21 @@ extends "res://tests/OceanFoamAB.gd"
 
 enum RunMode { PAIRED, CAPTURE, TIMING }
 enum Surface { BASELINE, REFRACTION }
-enum Comparison { ORIGINAL, DEPTH_BLUR, COPY_CONTROL }
+enum Comparison { ORIGINAL, DEPTH_BLUR, COPY_CONTROL, OCEAN_OPTICS }
 
 const PATROL := preload("res://game/main.tscn")
 const SDR_CAPTURE := preload("res://tests/SdrReferenceCapture.cs")
 const SCREEN_TIMING := preload("res://tests/SouthBayScreenTiming.gd")
 const BASELINE_REVISION := "dfbc67c"
+const OPTICS_BASELINE_REVISION := "74d3cde"
 const REPORT_PATH := "res://.godot/south-bay-refraction"
 const BLUR_REPORT_PATH := "res://.godot/south-bay-refraction-blur"
+const OPTICS_REPORT_PATH := "res://.godot/ocean-optics-ab"
 const REFERENCE_SOURCE := REPORT_PATH + "/baseline.gdshader"
+const OPTICS_REFERENCE_SOURCE := OPTICS_REPORT_PATH + "/baseline.gdshader"
 const REPLAY_SEED := 40352
 const DAYLIGHT_HOUR := 10.0
+const DOCK_NIGHT_HOUR := 22.0
 const DEFAULT_TIMING_FRAMES := 96
 const MIN_TIMING_FRAMES := 24
 const MIN_TARGET_SIDE := 64
@@ -29,6 +33,7 @@ const MATERIAL_WARMUP_FRAMES := 30
 const CAMERA_PREWARM_FRAMES := 96
 const CAPTURE_SETTLE_FRAMES := 8
 const PHASE_WARMUP_FRAMES := 180
+const HOME_BERTH_TIMEOUT_FRAMES := 240
 const GPU_TIMESTAMP_LATENCY_FRAMES := 4
 const STEADY_WATERLINE_REST_FRAMES := 20
 const WARMUP_TARGET := Vector2i(320, 180)
@@ -43,8 +48,15 @@ const POOL_CAMERA_OFFSET := Vector3(1.9, 1.50, 2.25)
 const POOL_AIR_CLEARANCE_M := 0.85
 const POOL_LEVEL_TOLERANCE_M := 0.02
 const FROZEN_INPUTS := [&"wave_clock", &"fft_sea_field", &"fft_sea_times", &"foam_history", &"u_PoolStateMap"]
+const HULL_POSE_INPUT := &"launch_hull_from_world"
 const SHALLOWS_SHOT := ["shallows", Vector3(-7.0, 2.0, 34.9), Vector3(-7.5, -0.48, 39.5)]
 const REEF_SHOT := ["reef", Vector3(-25.0, 2.65, 39.4), Vector3(-23.0, -0.22, 34.4)]
+const HORIZON_SHOT := ["horizon", Vector3(-25.0, 2.65, 39.4), Vector3(-120.0, 1.5, 119.4)]
+const OPTICS_SHALLOWS_SHOT := ["shallows", Vector3(-10.5, 2.25, 35.0), Vector3(-10.8, -0.48, 39.5)]
+const OPTICS_DAY_SHOTS := [OPTICS_SHALLOWS_SHOT, REEF_SHOT, HORIZON_SHOT]
+const DOCK_SHOT := "night-dock"
+const DOCK_EYE_OFFSET := Vector3(-2.40, 2.70, -2.60)
+const DOCK_FOCUS_OFFSET := Vector3(0.06, 0.32, 0.55)
 const TIMING_ORDER := [Surface.BASELINE, Surface.REFRACTION, Surface.REFRACTION, Surface.BASELINE]
 const CAPTURE_ORDER := [Surface.BASELINE, Surface.REFRACTION, Surface.BASELINE]
 
@@ -56,6 +68,7 @@ var sdr := SDR_CAPTURE.new()
 var selected_mode := RunMode.PAIRED
 var comparison := Comparison.ORIGINAL
 var selected_msaa := Viewport.MSAA_2X
+var selected_shot := ""
 var comparison_dir: String
 var results := {}
 var stages: RefCounted
@@ -65,8 +78,12 @@ func run() -> void:
 		fail("South Bay A/B needs Forward+ and a 60 Hz physics clock.")
 		return
 	if not configure_run() or not read_baseline() or not await start_patrol(): return
-	var succeeded := await exercise_shore()
-	if succeeded and selected_mode != RunMode.TIMING: succeeded = await exercise_crossings()
+	var succeeded := false
+	if comparison == Comparison.OCEAN_OPTICS:
+		succeeded = await exercise_optics()
+	else:
+		succeeded = await exercise_shore()
+		if succeeded and selected_mode != RunMode.TIMING: succeeded = await exercise_crossings()
 	if succeeded: succeeded = write_report()
 	await close_patrol()
 	quit(0 if succeeded else 1)
@@ -80,10 +97,14 @@ func configure_run() -> bool:
 		return fail("Viewport or timing interval too small.")
 	if comparison == Comparison.COPY_CONTROL and selected_mode != RunMode.TIMING:
 		return fail("The single-level scene copy control only supports timings.")
+	if not selected_shot.is_empty() and comparison != Comparison.OCEAN_OPTICS:
+		return fail("Choosing one shot requires the ocean optics comparison.")
 	var output := REPORT_PATH if comparison == Comparison.ORIGINAL else BLUR_REPORT_PATH
+	if comparison == Comparison.OCEAN_OPTICS: output = OPTICS_REPORT_PATH
 	var aa := 4 if selected_msaa == Viewport.MSAA_4X else 2
 	comparison_dir = "%s/%dx%d-%dx" % [output, size.x, size.y, aa]
 	if comparison == Comparison.COPY_CONTROL: comparison_dir = comparison_dir.path_join("copy-control")
+	if not selected_shot.is_empty(): comparison_dir = comparison_dir.path_join(selected_shot)
 	return DirAccess.make_dir_recursive_absolute(comparison_dir) == OK or fail("Cannot create comparison directory.")
 
 func configure_option(option: String) -> bool:
@@ -102,25 +123,36 @@ func configure_option(option: String) -> bool:
 			if mode < 0: return fail("Unknown comparison mode.")
 			selected_mode = mode as RunMode
 		"--comparison":
-			var match_index := ["original", "depth-blur", "copy-control"].find(value)
+			var match_index := ["original", "depth-blur", "copy-control", "ocean-optics"].find(value)
 			if match_index < 0: return fail("Unknown refraction comparison.")
 			comparison = match_index as Comparison
 		"--msaa":
 			if value not in ["2x", "4x"]: return fail("Choose --msaa=2x or --msaa=4x.")
 			selected_msaa = Viewport.MSAA_4X if value == "4x" else Viewport.MSAA_2X
+		"--shot":
+			if value not in [SHALLOWS_SHOT[0], REEF_SHOT[0], HORIZON_SHOT[0], DOCK_SHOT]:
+				return fail("Choose --shot=shallows, --shot=reef, --shot=horizon or --shot=night-dock.")
+			selected_shot = value
 		_: return fail("Unknown South Bay A/B option " + option)
 	return true
 
 func read_baseline() -> bool:
-	if comparison != Comparison.ORIGINAL:
+	if comparison in [Comparison.DEPTH_BLUR, Comparison.COPY_CONTROL]:
 		baseline = Shader.new()
 		baseline.code = "#define SEA_REFRACTION_LOD_ZERO\n" + SURFACE.code
 		return true
-	if not FileAccess.file_exists(REFERENCE_SOURCE):
-		return fail("Save %s:world/weather/ocean.gdshader to %s before launching this comparison." % [BASELINE_REVISION, REFERENCE_SOURCE])
+	var source := OPTICS_REFERENCE_SOURCE if comparison == Comparison.OCEAN_OPTICS else REFERENCE_SOURCE
+	if not FileAccess.file_exists(source):
+		return fail("Save %s:world/weather/ocean.gdshader to %s before launching this comparison." % [baseline_revision(), source])
 	baseline = Shader.new()
-	baseline.code = FileAccess.get_file_as_string(REFERENCE_SOURCE)
+	baseline.code = FileAccess.get_file_as_string(source)
 	return baseline.code.begins_with("shader_type spatial;") or fail("Invalid baseline ocean source.")
+
+func baseline_revision() -> String:
+	match comparison:
+		Comparison.ORIGINAL: return BASELINE_REVISION
+		Comparison.OCEAN_OPTICS: return OPTICS_BASELINE_REVISION
+		_: return "SEA_REFRACTION_LOD_ZERO"
 
 func start_patrol() -> bool:
 	seed(REPLAY_SEED)
@@ -131,6 +163,8 @@ func start_patrol() -> bool:
 	root.msaa_3d = selected_msaa
 	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
 	game = PATROL.instantiate()
+	if comparison == Comparison.OCEAN_OPTICS:
+		game.VoyageSavePath = "user://ocean-optics-ab-voyage.json"
 	root.add_child(game)
 	station = game.get_node("WatchStation")
 	sea_node = station.get_node("Weather/Sea")
@@ -142,22 +176,43 @@ func start_patrol() -> bool:
 	player.process_mode = Node.PROCESS_MODE_DISABLED
 	eye = player.get_node("Lens")
 	eye.make_current()
-	if station.SetWeather(ReplaySea.BREEZE) != OK or station.Clock.SetHour(DAYLIGHT_HOUR) != OK:
-		return fail("Could not set the bay weather or daylight.")
-	station.Clock.set_process(false)
-	sea_node.SetTideLevel(BAY_TIDE_M)
-	place_camera(SHALLOWS_SHOT[1], SHALLOWS_SHOT[2])
+	if not set_observation_weather(): return false
 	print("Warming the South Bay patrol and waiting for a published sea state.")
 	await draw_frames(PHASE_WARMUP_FRAMES)
+	if comparison == Comparison.OCEAN_OPTICS and not await wait_for_home_berth(): return false
 	game.process_mode = Node.PROCESS_MODE_DISABLED
 	return await use_native_target()
+
+func set_observation_weather() -> bool:
+	var hour := DOCK_NIGHT_HOUR if selected_shot == DOCK_SHOT else DAYLIGHT_HOUR
+	if station.SetWeather(ReplaySea.BREEZE) != OK or station.Clock.SetHour(hour) != OK:
+		return fail("Could not set the bay weather or observation hour.")
+	station.Clock.set_process(false)
+	sea_node.SetTideLevel(BAY_TIDE_M)
+	if selected_shot == DOCK_SHOT:
+		place_dock_camera(game.get_node("Voyage/SurveyBoat/Deck") as Node3D)
+	else:
+		var shot := OPTICS_SHALLOWS_SHOT if comparison == Comparison.OCEAN_OPTICS else SHALLOWS_SHOT
+		place_camera(shot[1], shot[2])
+	return true
+
+func wait_for_home_berth() -> bool:
+	var streaming := game.get_node("Voyage/Sectors")
+	var deck := game.get_node("Voyage/SurveyBoat/Deck") as Node3D
+	var berth := Vector2(deck.global_position.x, deck.global_position.z)
+	for frame in HOME_BERTH_TIMEOUT_FRAMES:
+		if streaming.RequiredReady(berth):
+			await draw_frames(CAPTURE_SETTLE_FRAMES)
+			return true
+		await RenderingServer.frame_post_draw
+	return fail("The home berth failed to stream before the fixed ocean optics replay.")
 
 func use_native_target() -> bool:
 	if comparison == Comparison.COPY_CONTROL:
 		if not select_variant(Surface.BASELINE): return false
 		# Both copy controls keep exposure defaults while avoiding DOF's reads of the same buffer's higher levels.
 		eye.attributes = CameraAttributesPractical.new()
-	if comparison != Comparison.ORIGINAL and selected_mode != RunMode.CAPTURE:
+	if comparison in [Comparison.DEPTH_BLUR, Comparison.COPY_CONTROL] and selected_mode != RunMode.CAPTURE:
 		stages = SCREEN_TIMING.new()
 		stages.install(eye, root, size, comparison == Comparison.COPY_CONTROL)
 	root.size = size
@@ -175,12 +230,43 @@ func place_camera(origin: Vector3, focus: Vector3) -> void:
 	eye.reset_physics_interpolation()
 
 func exercise_shore() -> bool:
-	for shot in [SHALLOWS_SHOT, REEF_SHOT]:
+	if not await exercise_shore_shots([SHALLOWS_SHOT, REEF_SHOT]): return false
+	return await exercise_tide_pool()
+
+func exercise_optics() -> bool:
+	if not await exercise_shore_shots(OPTICS_DAY_SHOTS): return false
+	if not selected_shot.is_empty() and selected_shot != DOCK_SHOT: return true
+	return await exercise_dock()
+
+func exercise_shore_shots(shots: Array) -> bool:
+	for shot in shots:
+		if not selected_shot.is_empty() and selected_shot != shot[0]: continue
 		place_camera(shot[1], shot[2])
 		submersion.CameraRelocated(eye)
 		submersion._process(STEP_SECONDS)
 		if not await shore_pair(shot[0]): return false
-	return await exercise_tide_pool()
+	return true
+
+func exercise_dock() -> bool:
+	var deck := game.get_node("Voyage/SurveyBoat/Deck") as Node3D
+	if selected_shot != DOCK_SHOT:
+		if station.Clock.SetHour(DOCK_NIGHT_HOUR) != OK:
+			return fail("Could not set the dock lighting.")
+		game.process_mode = Node.PROCESS_MODE_INHERIT
+		place_dock_camera(deck)
+		await draw_frames(PHASE_WARMUP_FRAMES)
+		game.process_mode = Node.PROCESS_MODE_DISABLED
+	# The ocean updates the displayed hull mask in FramePreDraw even while game processing is frozen.
+	deck.reset_physics_interpolation()
+	place_dock_camera(deck)
+	await draw_frames(CAPTURE_SETTLE_FRAMES)
+	return await shore_pair(DOCK_SHOT)
+
+func place_dock_camera(deck: Node3D) -> void:
+	var berth := deck.global_position
+	place_camera(berth + DOCK_EYE_OFFSET, berth + DOCK_FOCUS_OFFSET)
+	submersion.CameraRelocated(eye)
+	submersion._process(STEP_SECONDS)
 
 func exercise_tide_pool() -> bool:
 	var sill := sample_pool_map(&"u_BarrierMap").r
@@ -216,6 +302,7 @@ func shore_pair(label: String) -> bool:
 	var frozen := state_key()
 	var pose_before := eye.global_transform
 	var row := {"wave_clock": frozen[0], "lens": str(pose_before), "wave_envelope_m": sea_node.WaveEnvelope}
+	if comparison == Comparison.OCEAN_OPTICS: row["hour"] = station.Clock.Hour
 	results[label] = row
 	if selected_mode != RunMode.CAPTURE:
 		var windows := await time_pair(label)
@@ -227,7 +314,17 @@ func shore_pair(label: String) -> bool:
 			await draw_frames(CAPTURE_SETTLE_FRAMES)
 			if not save_capture(label, index): return false
 		row["image_difference"] = compare_capture(label)
-	return (state_key() == frozen and eye.global_transform == pose_before) or fail("The paired render lost its fixed wave phase or camera.")
+	return check_frozen_shot(label, frozen, pose_before)
+
+func check_frozen_shot(label: String, frozen: Array, pose_before: Transform3D) -> bool:
+	if eye.global_transform != pose_before:
+		return fail("The camera moved during the paired render of " + label + ".")
+	var current := state_key()
+	for index in frozen.size():
+		if frozen[index] == current[index]: continue
+		var input: StringName = FROZEN_INPUTS[index] if index < FROZEN_INPUTS.size() else HULL_POSE_INPUT
+		return fail("The frozen %s changed during the paired render of %s." % [input, label])
+	return true
 
 func time_pair(label: String) -> Array:
 	if comparison != Comparison.COPY_CONTROL and not await prewarm_camera_materials(): return []
@@ -288,6 +385,7 @@ func select_variant(surface: Surface) -> bool:
 func state_key() -> Array:
 	var state := []
 	for uniform_name in FROZEN_INPUTS: state.append(water.get_shader_parameter(uniform_name))
+	if comparison == Comparison.OCEAN_OPTICS: state.append(water.get_shader_parameter(HULL_POSE_INPUT))
 	return state
 
 func exercise_crossings() -> bool:
@@ -375,9 +473,8 @@ func channel_delta(a: Color, b: Color) -> float:
 func write_report() -> bool:
 	var report := FileAccess.open("%s/%s.json" % [comparison_dir, RunMode.keys()[selected_mode].to_lower()], FileAccess.WRITE)
 	if report == null: return fail("Could not open the South Bay comparison report.")
-	var reference := BASELINE_REVISION if comparison == Comparison.ORIGINAL else "SEA_REFRACTION_LOD_ZERO"
 	report.store_string(JSON.stringify({"gpu": RenderingServer.get_video_adapter_name(), "extent": str(size),
-		"msaa": root.msaa_3d, "baseline_revision": reference, "comparison": Comparison.keys()[comparison], "shots": results}, "\t"))
+		"msaa": root.msaa_3d, "baseline_revision": baseline_revision(), "comparison": Comparison.keys()[comparison], "shots": results}, "\t"))
 	return true
 
 func close_patrol() -> void:
