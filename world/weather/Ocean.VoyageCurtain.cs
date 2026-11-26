@@ -40,11 +40,13 @@ public partial class Ocean
         Vector2 from = ToCoastXZ(Xz(worldFrom)), to = TransformToCoastXZ(Xz(worldTo));
         float step = EdgeStepMeters / from.DistanceTo(to);
         float progress = 0f;
+        // The next crossing starts in or next to the previous displaced grid cell.
+        var cell = SurfaceCellAt(from);
         for (int crossing = 0; crossing < MaximumCrossings; crossing++)
         {
             float inside = Mathf.Min(1f, progress + step);
             Vector2 current = from.Lerp(to, inside);
-            var triangle = LocateSurfaceTriangle(current);
+            var triangle = LocateSurfaceTriangle(current, ref cell);
             if (crossing == 0) profile.Add(SurfacePoint(from, triangle));
             float next = Mathf.Lerp(inside, 1f, triangle.Exit(current, to));
             profile.Add(SurfacePoint(from.Lerp(to, next), triangle));

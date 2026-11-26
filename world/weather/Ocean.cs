@@ -585,9 +585,19 @@ public partial class Ocean : MeshInstance3D, IEnvironmentPlayback, IDriftSea, IS
 
     private SurfaceTriangle LocateSurfaceTriangle(Vector2 local)
     {
+        var cell = SurfaceCellAt(local);
+        return LocateSurfaceTriangle(local, ref cell);
+    }
+
+    private Vector2I SurfaceCellAt(Vector2 local)
+    {
         var source = FindWaveSource(local).Source - _voyageGridCenter;
         var grid = new Vector2(SignedGridParameter(source.X), SignedGridParameter(source.Y));
-        var cell = (Vector2I)((grid + Vector2.One) * MeshHalfIntervals).Floor();
+        return (Vector2I)((grid + Vector2.One) * MeshHalfIntervals).Floor();
+    }
+
+    private SurfaceTriangle LocateSurfaceTriangle(Vector2 local, ref Vector2I cell)
+    {
         for (int step = 0; step < MaxInverseSteps; step++)
         {
             Vector3 left = GridVertex(cell + Vector2I.Down), right = GridVertex(cell + Vector2I.Right);

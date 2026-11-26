@@ -50,7 +50,8 @@ vec3 air_position(vec3 quad_vertex, mat4 model, mat4 view, float age, float dura
 	vec2 size = vec2(length(model[0].xyz), length(model[1].xyz));
 	float life = age / duration;
 	float growth = mix(0.64 + seed * 0.29, mist ? 1.56 : 1.14, smoothstep(0.0, 0.68, life));
-	float heel = curl ? 0.26 * (1.0 - smoothstep(0.0, 0.62, life)) : 0.0;
+	bool crest = tile == OVERWASH_CURL || tile == OVERWASH_PLUME;
+	float heel = crest ? mix(0.44, 0.16, life) : (curl ? 0.26 * (1.0 - smoothstep(0.0, 0.62, life)) : 0.0);
 	position_view.xy += growth * (across * quad_vertex.x * size.x + along * (quad_vertex.y + heel) * size.y);
 	return position_view;
 }
@@ -75,7 +76,8 @@ void vertex() {
 		VERTEX = air_position(VERTEX, MODEL_MATRIX, VIEW_MATRIX, age, data.y, tile, texture_phase);
 	}
 	hull_point = (launch_hull_from_world * (INV_VIEW_MATRIX * vec4(VERTEX, 1.0))).xyz;
-	vec3 normal_world = vec3(0.0, 1.0, 0.0);
+	vec3 normal_world = surface_foam && sprite_atlas > 0.5
+			? normalize(cross(MODEL_MATRIX[0].xyz, MODEL_MATRIX[1].xyz)) : vec3(0.0, 1.0, 0.0);
 	NORMAL = normalize((VIEW_MATRIX * vec4(normal_world, 0.0)).xyz);
 }
 

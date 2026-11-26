@@ -159,21 +159,41 @@ public partial class BoatSprayRender : AsyncSceneTest
         AdvanceBoat(24, 0f);
         RequireEmptySpray("High water alone generated perimeter spray before an overtopping");
         using var before = await Frame("perimeter-clear");
-        _boat.Overtop(1f);
+        var rim = new BoatOverwash(new Transform3D(Basis.Identity, Offshore + Vector3.Forward * 0.3f),
+            new(1.72f, 4.21f, 0.22f), 1.38f, 1f);
+        _boat.SetOverwash(rim);
         AdvanceBoat(16, 0f);
         using var crest = await Frame("perimeter-crest");
         RequirePerimeterSpray(before, crest);
         RequireClearDeck(before, crest);
+        _boat.SetOverwash(default);
         AdvanceBoat(120, 0f);
-        RequireEmptySpray("Prolonged high water kept generating perimeter spray");
+        RequireEmptySpray("Perimeter spray persisted after the overtopping ended");
+        await CheckOneSidedOverwash(before, rim);
         _perimeterLift = 0f;
         _sea.SetTideLevel(0f);
     }
 
+    private async Task CheckOneSidedOverwash(Image before, BoatOverwash rim)
+    {
+        _perimeterLift = 0.92f;
+        _sideSlope = 0.60f;
+        _boat.SetOverwash(rim);
+        AdvanceBoat(20, 0f);
+        using var spray = await Frame("perimeter-starboard-approach");
+        int wet = Compare(before, spray, Starboard).Changed;
+        int dry = Compare(before, spray, Port).Changed;
+        GD.Print($"Directional overwash: wet side {wet}px, sheltered side {dry}px.");
+        if (wet < 140 || dry * 4 >= wet)
+            throw new InvalidOperationException("The low side must stay clear when only the opposite wave reaches the view.");
+        _boat.SetOverwash(default);
+        AdvanceBoat(120, 0f);
+    }
+
     private void RequirePerimeterSpray(Image before, Image crest)
     {
-        var positions = new Vector3[] { new(0f, 1.4f, -4.1f), new(-1.5f, 1.4f, -2.7f),
-            new(1.5f, 1.4f, -2.7f), new(0f, 1.4f, 3.6f) };
+        var positions = new Vector3[] { new(0f, 1.4f, -4.60f), new(-1.84f, 1.4f, -4.20f),
+            new(1.84f, 1.4f, -4.20f), new(0f, 1.4f, 4.03f) };
         var counts = new int[positions.Length];
         var size = new Vector2(0.13f, 0.17f);
         for (int index = 0; index < positions.Length; index++)

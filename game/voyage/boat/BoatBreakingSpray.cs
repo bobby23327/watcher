@@ -11,9 +11,8 @@ public partial class BoatBreakingSpray : Node3D
     private const float WindCarry = 0.065f;
     private const float MaximumWindCarry = 1.25f;
     private const float CulledDistance = 70f;
-    private const float OverwashDuration = 0.56f;
     private const float OverwashEmissionInterval = 0.08f;
-    private const float OverwashFadeStart = 0.17f;
+    private const float OverwashSlopeReach = 0.42f;
     private const float MinimumVisibleStrength = 0.015f;
     private const int FoamCapacity = 96;
     private const int AirCapacity = 192;
@@ -52,8 +51,9 @@ public partial class BoatBreakingSpray : Node3D
     private float _step;
     private float _untilEmission;
     private double _nextOverwashEmission;
-    private float _overwashAge = OverwashDuration;
-    private float _overwashStrength;
+    private readonly float[] _previousCrests = new float[OverwashStations.Length];
+    private BoatOverwash _overwash;
+    private bool _sampledOverwash;
 
     public override void _Ready()
     {
@@ -97,14 +97,14 @@ public partial class BoatBreakingSpray : Node3D
         if (nearby)
         {
             EmitFromMotion(pose, velocity, flow, wind, surfaceHeight, delta, time);
-            EmitOverwash(pose, flow, wind, surfaceHeight, delta, time);
+            EmitOverwash(pose, flow, wind, surfaceHeight, time);
             _foam.Upload();
             _air.Upload();
         }
         else
         {
             _untilEmission = 0f;
-            _overwashAge = OverwashDuration;
+            SetOverwash(default);
         }
         bool visible = _foam.Active || _air.Active;
         if (IsProcessing() != visible) SetProcess(visible);
@@ -139,68 +139,73 @@ public partial class BoatBreakingSpray : Node3D
         EmitSide(pose, -starboard, aft, current, breeze, surfaceHeight, motion, reverse, true, time);
     }
 
-    internal void Overtop(float strength)
+    internal void SetOverwash(BoatOverwash contact)
     {
-        if (!(strength >= 0f && strength <= 1f)) throw new ArgumentOutOfRangeException(nameof(strength));
-        _overwashStrength = strength;
-        _overwashAge = 0f;
-        _nextOverwashEmission = _clock;
+        if (!(contact.Strength >= 0f && contact.Strength <= 1f)) throw new ArgumentOutOfRangeException(nameof(contact));
+        if (contact.Strength == 0f) _sampledOverwash = false;
+        else if (_overwash.Strength == 0f) _nextOverwashEmission = _clock;
+        _overwash = contact;
     }
 
     private void EmitOverwash(Transform3D pose, Vector2 flow, Vector2 wind, Func<Vector2, float> surfaceHeight,
-        float delta, float time)
+        float time)
     {
-        if (_overwashAge >= OverwashDuration) return;
-        float age = _overwashAge;
-        _overwashAge += delta;
-        if (_clock < _nextOverwashEmission) return;
+        if (_overwash.Strength <= 0f || _clock < _nextOverwashEmission) return;
         _nextOverwashEmission = _clock + OverwashEmissionInterval;
-        float force = _overwashStrength * (1f - Mathf.SmoothStep(OverwashFadeStart, OverwashDuration, age));
         var current = Horizontal(flow);
         var breeze = WindDrift(wind);
-        foreach (var station in OverwashStations)
+        for (int index = 0; index < OverwashStations.Length; index++)
         {
-            Contact contact = SampleOverwash(pose, station, surfaceHeight, force);
+            var station = OverwashStations[index];
+            Contact contact = SampleOverwash(pose, station, surfaceHeight, index);
             if (contact.Strength >= MinimumVisibleStrength)
                 EmitOverwashLayers(pose.Origin, station.AirTile, contact, current, breeze, time);
         }
+        _sampledOverwash = true;
     }
 
-    private static Contact SampleOverwash(Transform3D pose, OverwashStation station, Func<Vector2, float> surfaceHeight, float force)
+    private Contact SampleOverwash(Transform3D pose, OverwashStation station, Func<Vector2, float> surfaceHeight, int index)
     {
-        const float SplashThreshold = 0.03f;
-        const float FullSplashLoad = 0.64f;
         var worldPoint = pose * station.Position;
         var outward = ((pose.Basis * station.Normal) with { Y = 0f }).Normalized();
-        float height = surfaceHeight(new(worldPoint.X, worldPoint.Z));
-        if (!float.IsFinite(height)) throw new InvalidOperationException("Launch overwash requires a finite rendered water height.");
-        float inundation = height - worldPoint.Y;
-        float load = Mathf.SmoothStep(SplashThreshold, FullSplashLoad, inundation);
-        // The stem rakes forward and the shoulders flare as the wave rises up the hull.
-        float sweep = WaterClearance + Mathf.Clamp(inundation, 0f, 0.8f) * 0.28f;
-        var point = (worldPoint + outward * sweep) with { Y = height + WaterClearance };
-        return new(point, outward, 0f, force * load, station.Position.X < 0f);
+        worldPoint += Vector3.Up.Cross(outward) * Range(-0.36f, 0.36f);
+        var rim = _overwash.Outside(worldPoint, outward);
+        float height = surfaceHeight(new(rim.X, rim.Z));
+        if (!float.IsFinite(height)) throw new InvalidOperationException("Overwash requires a finite crest height.");
+        float rise = _sampledOverwash ? (height - _previousCrests[index]) / OverwashEmissionInterval : 0f;
+        _previousCrests[index] = height;
+        float contact = Mathf.SmoothStep(-0.29f, 0.22f, height - _overwash.EyeHeight);
+        if (contact <= 0f) return default;
+        var outside = rim + outward * OverwashSlopeReach;
+        float farther = surfaceHeight(new(outside.X, outside.Z));
+        if (!float.IsFinite(farther)) throw new InvalidOperationException("Overwash requires a finite approach height.");
+        float slope = Mathf.Clamp((farther - height) / OverwashSlopeReach, -0.95f, 0.95f);
+        float impulse = Mathf.Max(Mathf.SmoothStep(0f, 2.2f, rise), Mathf.SmoothStep(0.04f, 0.7f, slope));
+        float energy = contact * _overwash.Strength * Mathf.Lerp(0.36f, 1f, impulse);
+        return new(rim with { Y = height + WaterClearance }, outward, slope, energy, station.Position.X < 0f);
     }
 
     private void EmitOverwashLayers(Vector3 anchor, Tile airTile, Contact hit, Vector3 current, Vector3 breeze, float time)
     {
         float energy = hit.Strength;
         var lateral = Vector3.Up.Cross(hit.Outward);
-        var waterDrift = hit.Outward * (0.7f + energy * 1.1f) + current;
-        var strip = hit with { Point = hit.Point + hit.Outward * 0.18f };
-        EmitSurfacePatch(anchor, strip, waterDrift, hit.Outward, new(1.2f + energy, 0.92f + 0.7f * energy),
-            time, 0.44f + energy * 0.14f, 0.92f * Mathf.Sqrt(energy), Tile.OverwashFoam);
+        var waterDrift = Flight(hit, lateral, current, 0.64f + energy * 0.8f, Range(-0.2f, 0.2f));
+        EmitSurfacePatch(anchor, hit, waterDrift, lateral, new(0.43f + energy * 0.58f, 1.28f + energy * 0.72f),
+            time, 0.30f + energy * 0.16f, 0.88f * Mathf.Sqrt(energy), Tile.OverwashFoam);
 
-        var jet = waterDrift + breeze * 0.7f + lateral * Range(-0.48f, 0.48f);
-        EmitAir(anchor, hit.Point + hit.Outward * 0.12f, jet, new(0.82f + energy, 0.72f + 1.48f * energy),
-            time, Range(0.49f, 0.64f) + energy * 0.14f, airTile, hit.Port, 0.95f * Mathf.Sqrt(energy));
+        var jet = Flight(hit, lateral, current + breeze * 0.65f, 0.58f + energy * 0.97f, Range(-0.42f, 0.42f));
+        float variation = Range(0.83f, 1.15f);
+        // The rolling part of the crest leans back over the rim before the wind carries it away.
+        var curl = hit.Point - hit.Outward * 0.14f;
+        EmitAir(anchor, curl, jet, new Vector2(0.49f + energy * 0.69f, 0.46f + 0.89f * energy) * variation,
+            time, Range(0.37f, 0.49f) + energy * 0.16f, airTile, hit.Port, 0.86f * Mathf.Sqrt(energy));
 
         float billow = Mathf.SmoothStep(0.32f, 0.78f, energy);
         if (billow < MinimumVisibleStrength) return;
-        var mist = waterDrift * 1.5f + breeze + lateral * Range(-0.8f, 0.8f);
-        var mistOrigin = hit.Point + hit.Outward * 0.38f + Vector3.Up * (0.16f + billow * 0.24f);
-        EmitAir(anchor, mistOrigin, mist, new(1.38f + 0.9f * billow, 0.94f + 0.73f * billow),
-            time, 0.57f + billow * 0.26f, Tile.OverwashMist, !hit.Port, 0.62f * billow);
+        var mist = Flight(hit, lateral, current + breeze, 1.5f, Range(-0.8f, 0.8f));
+        var mistOrigin = hit.Point + hit.Outward * 0.19f + Vector3.Up * (0.14f + billow * 0.24f);
+        EmitAir(anchor, mistOrigin, mist, new(0.82f + 0.75f * billow, 0.52f + 0.61f * billow),
+            time, 0.41f + billow * 0.24f, Tile.OverwashMist, !hit.Port, 0.57f * billow);
     }
 
     private bool TakeEmissionStep(float delta)
@@ -316,7 +321,7 @@ public partial class BoatBreakingSpray : Node3D
         _foam.Clear();
         _air.Clear();
         _untilEmission = 0f;
-        _overwashAge = OverwashDuration;
+        SetOverwash(default);
         SetProcess(false);
     }
 
@@ -324,6 +329,8 @@ public partial class BoatBreakingSpray : Node3D
     {
         _foam.Rebase(shift);
         _air.Rebase(shift);
+        if (_overwash.Strength > 0f)
+            _overwash = _overwash with { Frame = _overwash.Frame.Translated(shift) };
     }
 
     private float Seed(Tile tile, bool port) => (float)tile + (port ? 0.50f : 0f) + Range(0.025f, 0.475f);

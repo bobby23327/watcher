@@ -247,7 +247,7 @@ public partial class SurveyBoat : RigidBody3D
         AngularVelocity = AngularVelocity with { Y = 0f };
     }
 
-    internal void Overtop(float strength) => _breakingSpray.Overtop(strength);
+    internal void SetOverwash(BoatOverwash contact) => _breakingSpray.SetOverwash(contact);
 
     public void Place(Vector3 position, float yaw, Vector2 velocity, BoatMooring mooring, Vector2 anchor, float anchorLength)
     {

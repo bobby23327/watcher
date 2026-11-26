@@ -72,5 +72,5 @@ bool inside_launch_curtain(vec3 world_point) {
 }
 
 bool inside_launch(vec3 world_point) {
-	return inside_launch_curtain(world_point) || sample_launch_waterline(world_point, 0.0).clipped;
+	return sample_launch_waterline(world_point, 0.0).clipped;
 }

@@ -6,13 +6,12 @@ internal sealed partial class BoatWaveCurtain : MeshInstance3D
 {
     private const string ShaderPath = "res://game/voyage/boat/boat_wave_curtain.gdshader";
     private const string FoamPath = "res://game/voyage/boat/spray/boat_crest_volume.png";
-    private const float Approach = -0.07f;
-    private const float Release = -0.20f;
     private const float CornerBevel = 0.22f;
     private const float HullClearance = 0.36f;
-    private const float SeamOverlap = 0.025f;
+    private const float LipSubmergence = 0.015f;
     private const float LipReach = 0.13f;
     private const float DepthBelowEye = 5f;
+    private const int AfterSeaBeforeSpray = 1;
     private static readonly Vector3 HullCenter = new(0f, 1.1f, -0.3f);
     private static readonly Vector3 HullHalfSize = new(1.34f, 2f, 3.83f);
     private readonly ImmediateMesh _wall = new();
@@ -20,6 +19,9 @@ internal sealed partial class BoatWaveCurtain : MeshInstance3D
     private Ocean _sea;
     private Node3D _hull;
     private ShaderMaterial _material;
+    private bool _rendering;
+
+    internal BoatOverwash Overwash { get; private set; }
 
     internal void Configure(Ocean sea, Node3D hull)
     {
@@ -27,9 +29,11 @@ internal sealed partial class BoatWaveCurtain : MeshInstance3D
         ArgumentNullException.ThrowIfNull(hull);
         _sea = sea;
         _hull = hull;
+        _rendering = DisplayServer.GetName() != "headless";
         var shader = GD.Load<Shader>(ShaderPath) ?? throw new InvalidOperationException($"Cannot load {ShaderPath}.");
         var foam = GD.Load<Texture2D>(FoamPath) ?? throw new InvalidOperationException($"Cannot load {FoamPath}.");
-        _material = new ShaderMaterial { Shader = shader };
+        // The upper sea writes depth first and does not refract the submerged curtain.
+        _material = new ShaderMaterial { Shader = shader, RenderPriority = AfterSeaBeforeSpray };
         _material.SetShaderParameter("whitewater_atlas", foam);
         MaterialOverride = _material;
         CastShadow = ShadowCastingSetting.Off;
@@ -39,33 +43,42 @@ internal sealed partial class BoatWaveCurtain : MeshInstance3D
         Hide();
     }
 
-    internal void Observe(Vector3 eye, float illumination)
+    internal void Observe(Camera3D camera, float illumination)
     {
-        float height = _sea.SampleRenderedHeight(new(eye.X, eye.Z));
-        if (height - eye.Y < (Visible ? Release : Approach))
-        {
-            Clear();
-            return;
-        }
+        if (!_rendering) return;
+        var (frame, extent) = MeasureFootprint();
+        Present(frame, extent, camera, illumination);
+    }
+
+    private (Transform3D Frame, Vector2 Extent) MeasureFootprint()
+    {
         var pose = _hull.GetGlobalTransformInterpolated();
         var frame = new Transform3D(new Basis(Vector3.Up, pose.Basis.GetEuler().Y), pose * HullCenter);
         var hullBasis = frame.Basis.Transposed() * pose.Basis;
         var halfSize = hullBasis.X.Abs() * HullHalfSize.X + hullBasis.Y.Abs() * HullHalfSize.Y + hullBasis.Z.Abs() * HullHalfSize.Z;
-        var extent = new Vector2(halfSize.X + HullClearance, halfSize.Z + HullClearance);
-        BuildMesh(frame, extent, eye.Y - DepthBelowEye);
+        return (frame, new(halfSize.X + HullClearance, halfSize.Z + HullClearance));
+    }
+
+    private void Present(Transform3D frame, Vector2 extent, Camera3D camera, float illumination)
+    {
+        const float SurfaceCutOverlap = 0.020f;
+        var footprint = new Vector3(extent.X + SurfaceCutOverlap, extent.Y + SurfaceCutOverlap, CornerBevel);
+        var fromWorld = new Projection(frame.AffineInverse());
+        float eyeHeight = camera.GetCameraTransform().Origin.Y;
+        float peak = BuildMesh(frame, extent, eyeHeight - DepthBelowEye);
         _material.SetShaderParameter("flow_time", _sea.VoyageWaveSeconds);
         _material.SetShaderParameter("daylight", illumination);
-        const float SurfaceCutOverlap = 0.020f;
-        _sea.SetVoyageCurtain(new Projection(frame.AffineInverse()),
-            new(extent.X + SurfaceCutOverlap, extent.Y + SurfaceCutOverlap, CornerBevel));
+        _sea.SetVoyageCurtain(fromWorld, footprint);
+        Overwash = new(frame, footprint, eyeHeight, Mathf.SmoothStep(-0.29f, 0.22f, peak - eyeHeight));
         Show();
     }
 
-    private void BuildMesh(Transform3D frame, Vector2 extent, float bottom)
+    private float BuildMesh(Transform3D frame, Vector2 extent, float bottom)
     {
         Span<Vector2> rim = stackalloc Vector2[8];
         WriteRim(extent, rim);
-        float baseHeight = TraceRim(frame, rim, bottom) - frame.Origin.Y;
+        var (lowest, peak) = TraceRim(frame, rim, bottom);
+        float baseHeight = lowest - frame.Origin.Y;
         _wall.ClearSurfaces();
         _wall.SurfaceBegin(Godot.Mesh.PrimitiveType.Triangles);
         float distance = 0f;
@@ -73,10 +86,12 @@ internal sealed partial class BoatWaveCurtain : MeshInstance3D
         AddDeepSeal(frame.Basis, rim, baseHeight);
         _wall.SurfaceEnd();
         GlobalTransform = new Transform3D(Basis.Identity, frame.Origin);
+        return peak;
     }
 
-    private float TraceRim(Transform3D frame, ReadOnlySpan<Vector2> rim, float bottom)
+    private (float Bottom, float Peak) TraceRim(Transform3D frame, ReadOnlySpan<Vector2> rim, float bottom)
     {
+        float peak = float.NegativeInfinity;
         for (int index = 0; index < rim.Length; index++)
         {
             var from = frame * new Vector3(rim[index].X, 0f, rim[index].Y);
@@ -85,9 +100,13 @@ internal sealed partial class BoatWaveCurtain : MeshInstance3D
             var face = _faces[index];
             face.Clear();
             _sea.TraceVoyageSurface(from, to, face);
-            foreach (var point in face) bottom = Mathf.Min(bottom, point.Y - 0.35f);
+            foreach (var point in face)
+            {
+                bottom = Mathf.Min(bottom, point.Y - 0.35f);
+                peak = Mathf.Max(peak, point.Y);
+            }
         }
-        return bottom;
+        return (bottom, peak);
     }
 
     private static void WriteRim(Vector2 extent, Span<Vector2> rim)
@@ -105,8 +124,8 @@ internal sealed partial class BoatWaveCurtain : MeshInstance3D
         var normal = Vector3.Up.Cross(along).Normalized();
         for (int index = 1; index < edge.Count; index++)
         {
-            var a = edge[index - 1] - origin + Vector3.Up * SeamOverlap;
-            var b = edge[index] - origin + Vector3.Up * SeamOverlap;
+            var a = edge[index - 1] - origin;
+            var b = edge[index] - origin;
             float span = new Vector2(b.X - a.X, b.Z - a.Z).Length();
             if (span <= 0.00001f) continue;
             var lowA = a with { Y = bottom };
@@ -141,8 +160,8 @@ internal sealed partial class BoatWaveCurtain : MeshInstance3D
     private void AddCrestLip(Vector3 a, Vector3 b, float distance, float span)
     {
         // Overlap the ocean at the roof so near-coplanar water cannot leak through the join.
-        var outerA = a + new Vector3(a.X, 0f, a.Z).Normalized() * LipReach - Vector3.Up * SeamOverlap;
-        var outerB = b + new Vector3(b.X, 0f, b.Z).Normalized() * LipReach - Vector3.Up * SeamOverlap;
+        var outerA = a + new Vector3(a.X, 0f, a.Z).Normalized() * LipReach - Vector3.Up * LipSubmergence;
+        var outerB = b + new Vector3(b.X, 0f, b.Z).Normalized() * LipReach - Vector3.Up * LipSubmergence;
         _wall.SurfaceSetNormal(Vector3.Up);
         WallVertex(a, distance, 0f);
         WallVertex(b, distance + span, 0f);
@@ -160,6 +179,7 @@ internal sealed partial class BoatWaveCurtain : MeshInstance3D
 
     internal void Clear()
     {
+        Overwash = default;
         if (!Visible) return;
         Hide();
         _sea.SetVoyageCurtain(default, Vector3.Zero);

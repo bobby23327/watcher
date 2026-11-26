@@ -1,9 +1,10 @@
 shader_type spatial;
-render_mode cull_disabled, shadows_disabled, diffuse_burley, specular_schlick_ggx;
+render_mode blend_mix, depth_draw_always, cull_disabled, shadows_disabled, diffuse_burley, specular_schlick_ggx;
 
 uniform sampler2D whitewater_atlas : source_color, filter_linear, repeat_disable;
 uniform float flow_time;
 uniform float daylight = 1.0;
+
 
 float hash_cell(vec2 p) {
 	vec3 q = fract(p.xyx * 0.1031);
@@ -21,12 +22,16 @@ float flow_noise(vec2 p) {
 vec2 crest_foam(vec2 uv, vec2 flow, float ripple) {
 	float crest = uv.y + (ripple - 0.5) * 0.17;
 	float plunge = flow_noise(flow * vec2(2.7, 0.8));
-	float cap = (1.0 - smoothstep(0.028, 0.39 + plunge * 0.32, crest));
+	float cap = (1.0 - smoothstep(0.024, 0.33 + plunge * 0.27, crest));
 	vec2 tile = vec2(fract((uv.x + flow_time * 0.18) * 0.56),
 			clamp(0.22 + crest * 0.76 + plunge * 0.12, 0.12, 0.88));
-	vec4 curl = texture(whitewater_atlas, (vec2(1.0, 0.0) + mix(vec2(0.05), vec2(0.95), tile)) * 0.5);
+	vec2 alternate = vec2(fract(tile.x + 0.5), tile.y);
+	const vec2 AERATION = vec2(1.0, 0.0);
+	float main = texture(whitewater_atlas, (AERATION + mix(vec2(0.05), vec2(0.95), tile)) * 0.5).a;
+	float seam = texture(whitewater_atlas, (AERATION + mix(vec2(0.05), vec2(0.95), alternate)) * 0.5).a;
+	float curl = mix(seam, main, smoothstep(0.0, 0.21, min(tile.x, 1.0 - tile.x)));
 	float lace = smoothstep(0.48, 0.8, plunge + ripple * 0.17);
-	return vec2(cap * (0.37 + 0.53 * curl.a + 0.10 * lace), lace * (1.0 - smoothstep(0.2, 1.75, crest)));
+	return vec2(cap * (0.37 + 0.53 * curl + 0.10 * lace), lace * (1.0 - smoothstep(0.2, 1.75, crest)));
 }
 
 void fragment() {
@@ -48,4 +53,5 @@ void fragment() {
 	ROUGHNESS = mix(0.25, 0.77, froth);
 	SPECULAR = mix(0.34, 0.13, froth);
 	EMISSION = pigment * (0.06 + 0.22 * daylight);
+	ALPHA = 1.0;
 }

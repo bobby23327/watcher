@@ -15,7 +15,6 @@ internal sealed partial class VoyageRuntime : Node3D
     private const float TelemetryTimeout = 2.6f;
     private const int BeforePlayerPhysics = -20;
     private const int AfterCameraAndOcean = 20;
-    private const float CurtainSamplingLeadMeters = 0.5f;
     private readonly VoyageFrame _frame = new();
     private VoyageChart _chart;
     private VoyageStreaming _stream;
@@ -153,14 +152,13 @@ internal sealed partial class VoyageRuntime : Node3D
             _crestSplash.Clear();
             _waveCurtain.Clear();
             _crestSplash.SetWorldCurtain(false);
+            _boat.SetOverwash(default);
             return;
         }
-        uint previousPulse = _crestSplash.ConfirmedPulseSerial;
         _crestSplash.Observe(_player.Lens, (float)seconds);
-        if (_waveCurtain.Visible || _crestSplash.EyeDepth >= -CurtainSamplingLeadMeters)
-            _waveCurtain.Observe(_player.Lens.GetCameraTransform().Origin, CrestIllumination());
+        _waveCurtain.Observe(_player.Lens, CrestIllumination());
         _crestSplash.SetWorldCurtain(_waveCurtain.Visible);
-        if (_crestSplash.ConfirmedPulseSerial != previousPulse) _boat.Overtop(_crestSplash.ImpactStrength);
+        _boat.SetOverwash(_waveCurtain.Overwash);
     }
 
     public override void _PhysicsProcess(double seconds)

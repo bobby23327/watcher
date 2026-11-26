@@ -43,8 +43,6 @@ public partial class BoatCrestSplash : CanvasLayer
     internal float Opacity { get; private set; }
     internal uint PulseSerial { get; private set; }
     internal uint ConfirmedPulseSerial { get; private set; }
-    internal float ImpactStrength => _impact;
-    internal float EyeDepth => _lastDepth;
 
     internal void SetWorldCurtain(bool visible)
     {

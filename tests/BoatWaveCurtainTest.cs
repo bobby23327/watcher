@@ -21,18 +21,87 @@ public partial class BoatWaveCurtainTest : AsyncSceneTest
         _sea.RestoreVoyageWaveTime(84f);
         _sea.SetTideLevel(2.35f);
         _sea._Process(0);
+        await CheckSubmergedWhenDry();
         float surface = _sea.SampleRenderedHeight(new(Offshore.X, Offshore.Z));
+        await CheckContactAtWaterline(surface);
         _eye.GlobalPosition = Offshore with { Y = surface - 0.72f };
         await CheckView(Vector3.Forward, 4.49f, "bow");
         await CheckView(Vector3.Right, 1.70f, "starboard");
         await CheckView(Vector3.Left, 1.70f, "port");
         await CheckView(Vector3.Back, 3.89f, "stern");
+        await CheckJoinedSpray();
         CheckMovingCrest();
         await CheckRolledHull();
-        _curtain.Observe(_eye.GlobalPosition + Vector3.Up * 8f, 1f);
-        if (_curtain.Visible) throw new InvalidOperationException("The curtain survived the passing wave.");
+        _eye.GlobalPosition += Vector3.Up * 8f;
+        _curtain.Observe(_eye, 1f);
+        if (!_curtain.Visible) throw new InvalidOperationException("The curtain is still switched by the eye height.");
+        _curtain.Clear();
+        if (_curtain.Visible) throw new InvalidOperationException("Leaving the helm did not release the curtain.");
         GD.Print("BoatWaveCurtainTest passed for bow, port, starboard, stern, mesh seams, wave motion and clearing.");
         Quit();
+    }
+
+    private async Task CheckContactAtWaterline(float surface)
+    {
+        _eye.Near = 0.20f;
+        _eye.GlobalPosition = Offshore with { Y = surface + 0.01f };
+        _eye.LookAt(_eye.GlobalPosition + Vector3.Right);
+        _eye.ResetPhysicsInterpolation();
+        using var settled = await Capture();
+        var top = _eye.ProjectPosition(new(Size.X * 0.5f, Size.Y * 0.15f), _eye.Near);
+        var bottom = _eye.ProjectPosition(new(Size.X * 0.5f, Size.Y * 0.85f), _eye.Near);
+        if (_sea.SampleRenderedHeight(new(top.X, top.Z)) >= top.Y || _sea.SampleRenderedHeight(new(bottom.X, bottom.Z)) <= bottom.Y)
+            throw new InvalidOperationException("The waterline fixture requires simultaneously dry and wet viewing rays.");
+        _curtain.Observe(_eye, 1f);
+        using var contact = await Capture("waterline-contact");
+        _eye.Near = 0.05f;
+    }
+
+    private async Task CheckJoinedSpray()
+    {
+        _boat.Configure(at => new BoatWater(_sea.SampleRenderedHeight(at), 30f, Vector2.Zero, Vector2.Zero),
+            surfaceHeight: _sea.SampleRenderedHeight);
+        _boat.Tie(Offshore, 0f);
+        _eye.LookAt(_eye.GlobalPosition + Vector3.Right);
+        _eye.ResetPhysicsInterpolation();
+        _curtain.Observe(_eye, 1f);
+        using var before = await Capture();
+        _boat.SetOverwash(_curtain.Overwash);
+        for (int tick = 0; tick < 17; tick++) _boat.Step(1f / 60f, Vector2.Zero, nearby: true);
+        using var spray = await Capture("rim-spray");
+        int changed = ChangedSamples(before, spray, 0.045f);
+        GD.Print($"Joined curtain and live whitewater: {changed} changed samples.");
+        if (changed < 45) throw new InvalidOperationException("The joined curtain hid the spray above its rim.");
+        _boat.SetOverwash(default);
+        for (int tick = 0; tick < 90; tick++) _boat.Step(1f / 60f, Vector2.Zero, nearby: true);
+    }
+
+    private async Task CheckSubmergedWhenDry()
+    {
+        _sea.SetTideLevel(0f);
+        _sea._Process(0);
+        _eye.GlobalPosition = Offshore with { Y = 1.80f };
+        _eye.LookAt(_eye.GlobalPosition + Vector3.Right + Vector3.Down * 0.23f);
+        _eye.ResetPhysicsInterpolation();
+        using var seaOnly = await Capture();
+        _curtain.Observe(_eye, 1f);
+        if (!_curtain.Visible || _curtain.Mesh.GetSurfaceCount() == 0)
+            throw new InvalidOperationException("The underwater curtain must already exist below ordinary water.");
+        using var submerged = await Capture("dry-eye");
+        int changed = ChangedSamples(seaOnly, submerged, 0.085f);
+        GD.Print($"Curtain below the visible sea: {changed} changed samples.");
+        if (changed > 50) throw new InvalidOperationException("The underwater curtain showed through the upper sea.");
+        _sea.SetTideLevel(2.35f);
+        _sea._Process(0);
+    }
+
+    private static int ChangedSamples(Image before, Image after, float threshold)
+    {
+        int changed = 0;
+        for (int y = 0; y < Size.Y; y += 4)
+        for (int x = 0; x < Size.X; x += 4)
+            if (Difference(before.GetPixel(x, y), after.GetPixel(x, y)) > threshold) changed++;
+        return changed;
     }
 
     private void PrepareScene()
@@ -68,7 +137,7 @@ public partial class BoatWaveCurtainTest : AsyncSceneTest
     {
         _eye.LookAt(_eye.GlobalPosition + direction);
         _eye.ResetPhysicsInterpolation();
-        _curtain.Observe(_eye.GlobalPosition, 1f);
+        _curtain.Observe(_eye, 1f);
         if (!_curtain.Visible) throw new InvalidOperationException("The overtopping wave did not create a curtain.");
         using var joined = await Capture(label);
         _sea.Hide();
@@ -124,7 +193,7 @@ public partial class BoatWaveCurtainTest : AsyncSceneTest
         _boat.Rotation = new(0.17f, 0.48f, 0.31f);
         _boat.ResetPhysicsInterpolation();
         using var settled = await Capture();
-        _curtain.Observe(_eye.GlobalPosition, 1f);
+        _curtain.Observe(_eye, 1f);
         var volume = new Aabb(new(-1.30f, -0.8f, -4.10f), new(2.60f, 3.8f, 7.60f));
         var toHull = _boat.GlobalTransform.AffineInverse() * _curtain.GlobalTransform;
         using var arrays = _curtain.Mesh.SurfaceGetArrays(0);
