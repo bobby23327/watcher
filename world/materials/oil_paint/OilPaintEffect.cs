@@ -1,5 +1,6 @@
 using Godot;
 using System;
+using System.Collections.Generic;
 
 [Tool]
 [GlobalClass]
@@ -29,6 +30,7 @@ public partial class OilPaintEffect : CompositorEffect
     public const RenderingDevice.TextureUsageBits CopyUsage = RenderingDevice.TextureUsageBits.SamplingBit | RenderingDevice.TextureUsageBits.StorageBit;
     private readonly OilPaintGpu _gpu = new();
     private readonly object _settingsLock = new();
+    private readonly HashSet<Rid> _waterEnvironments = new();
     private float[] _settings = new OilPaintProfile().Pack(0.0f);
     private bool _failed;
     private Vector3 _strike;
@@ -39,6 +41,15 @@ public partial class OilPaintEffect : CompositorEffect
     internal void PublishBeam(OffshoreBeam beam, float cloudSeconds)
     {
         lock (_settingsLock) (_beam, _cloudSeconds) = (beam, cloudSeconds);
+    }
+
+    internal void SetWaterEnvironment(Rid environment, bool submerged)
+    {
+        lock (_settingsLock)
+        {
+            if (submerged) _waterEnvironments.Add(environment);
+            else _waterEnvironments.Remove(environment);
+        }
     }
     internal bool PaintEnabled { get; private set; } = true;
 
@@ -83,7 +94,7 @@ public partial class OilPaintEffect : CompositorEffect
         if (size.X == 0 || size.Y == 0)
             return;
         using var camera = data.GetRenderSceneData();
-        var (settings, beam, cloudSeconds) = FrameConstants(camera.GetCamProjection(), camera.GetCamTransform(), size.Y);
+        var (settings, beam, cloudSeconds) = FrameConstants(camera.GetCamProjection(), camera.GetCamTransform(), size.Y, data.GetEnvironment());
         bool paint = settings[StrengthSlot] > 0.0f || settings[^6] != 0 || settings[^5] != 0;
         if (!paint && !beam.Active)
             return;
@@ -130,7 +141,7 @@ public partial class OilPaintEffect : CompositorEffect
         _ => throw new ArgumentOutOfRangeException(nameof(algorithm))
     };
 
-    private (float[] Settings, OffshoreBeam Beam, float CloudSeconds) FrameConstants(Projection camera, Transform3D pose, int height)
+    private (float[] Settings, OffshoreBeam Beam, float CloudSeconds) FrameConstants(Projection camera, Transform3D pose, int height, Rid environment)
     {
         var inverse = camera.Inverse();
         lock (_settingsLock)
@@ -138,6 +149,8 @@ public partial class OilPaintEffect : CompositorEffect
             float[] frame = [.. _settings, inverse.Z.Z, inverse.W.Z, inverse.Z.W, inverse.W.W];
             frame[BrushSlot] = BrushCode((OilPaintProfile.Algorithm)frame[BrushSlot], frame[RadiusSlot], height);
             if (!PaintEnabled) frame[StrengthSlot] = 0;
+            // These air effects add light after the paint pass has sampled the underwater radiance.
+            if (_waterEnvironments.Contains(environment)) return (frame, default, _cloudSeconds);
             if (_storm.X > 0)
             {
                 var light = pose.AffineInverse() * _strike;

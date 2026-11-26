@@ -32,7 +32,10 @@ public partial class WetLensRender : AsyncSceneTest
         await CheckExitSky();
         await CheckSplitViews();
         if (OS.GetCmdlineUserArgs().Contains("--capture"))
+        {
             await CaptureSeaCrossing();
+            await CaptureOpenWater();
+        }
         await CheckMeniscusGradient();
         await FreezeCoast();
         using var dry = await Frame();
@@ -300,7 +303,9 @@ public partial class WetLensRender : AsyncSceneTest
         PlaceAtDepth(1.2f);
         _water.CameraRelocated(_eye);
         _water._Process(0);
+        await CheckNativeDive();
         using var dive = await Frame();
+        await CheckCappedAscent();
         CentreWaterline();
         await CheckFirstSkyFrame("first sky at the waterline");
         PlaceAtDepth(-_water.WaterlineHysteresis - 0.005f);
@@ -308,6 +313,7 @@ public partial class WetLensRender : AsyncSceneTest
         await CheckFirstSkyFrame("surfacing", savePreview: OS.GetCmdlineUserArgs().Contains("--capture"));
         PlaceAtDepth(1.2f);
         _water._Process(1.0 / 60);
+        await CheckNativeDive();
         using var redive = await Frame();
         _eye.RotateY(Mathf.DegToRad(35f));
         _water._Process(1.0 / 60);
@@ -316,6 +322,34 @@ public partial class WetLensRender : AsyncSceneTest
         _water._Process(1.0 / 60);
         await CheckFirstSkyFrame("rapid resurfacing after an underwater turn");
         RestoreCamera(original);
+    }
+
+    private async Task CheckCappedAscent()
+    {
+        PlaceAtDepth(0.45f);
+        var split = _water.GetNode<WaterlineView>("WaterlineView");
+        _water._Process(1.0 / 60);
+        if (split.RendersFullResolution || !split.Visible)
+            throw new InvalidOperationException("The covered ascent must restore the capped underwater view.");
+        await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+    }
+
+    private async Task CheckNativeDive()
+    {
+        var split = _water.GetNode<WaterlineView>("WaterlineView");
+        var capture = split.GetNode<SubViewport>("Capture");
+        var full = split.GetNode<SubViewport>("FullCapture");
+        var size = capture.Size;
+        for (int frame = 0; frame < 8; frame++)
+        {
+            _water._Process(1.0 / 60);
+            await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+        }
+        var expected = (Vector2I)(Root.GetTexture().GetSize() * Root.Scaling3DScale).Floor();
+        if (!split.RendersFullResolution || !split.Visible || Root.GetCamera3D() != _eye || full.Size != expected
+            || full.RenderTargetUpdateMode != SubViewport.UpdateMode.Always
+            || capture.RenderTargetUpdateMode != SubViewport.UpdateMode.Disabled || capture.Size != size)
+            throw new InvalidOperationException("A stable dive must render at the configured 3D resolution with the capped target parked.");
     }
 
     private async Task CheckFirstSkyFrame(string stage, bool savePreview = false)
@@ -442,6 +476,21 @@ public partial class WetLensRender : AsyncSceneTest
                 throw new InvalidOperationException($"Cannot save the {name} view.");
             if (name == "contact") await CaptureRecoveredContact();
         }
+        RestoreCamera(original);
+    }
+
+    private async Task CaptureOpenWater()
+    {
+        var original = _eye.GlobalTransform;
+        var coast = new Vector3(-24f, 1f, 45f);
+        _eye.LookAtFromPosition(coast, coast + new Vector3(-0.12f, 0.28f, 1f));
+        PlaceAtDepth(3.2f);
+        _water.CameraRelocated(_eye);
+        _water._Process(0.12);
+        using var ready = await Frame();
+        using var image = SdrReferenceCapture.Read(Root);
+        if (image.SavePng("res://.godot/wet-lens-open-water.png") != Error.Ok)
+            throw new InvalidOperationException("Cannot save the open-water lighting view.");
         RestoreCamera(original);
     }
 

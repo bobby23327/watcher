@@ -139,8 +139,9 @@ public partial class CoastalTraversal : AsyncSceneTest
         Input.ActionRelease("survey_descend");
         Check(EyeAboveWater() < -1.0f, "Dive input did not take the observer below water.");
         var waterView = _station.GetNode<WaterlineView>("Submersion/WaterlineView");
-        var wetEnvironment = waterView.GetNode<Camera3D>("Capture/Camera").Environment;
-        Check(waterView.Visible && wetEnvironment != null && wetEnvironment != original && wetEnvironment.FogEnabled,
+        var wetEnvironment = waterView.GetNode<Camera3D>("FullCapture/Camera").Environment;
+        Check(waterView.RendersFullResolution && waterView.Visible && _rig.Camera.Environment == original
+            && wetEnvironment != null && wetEnvironment != original && wetEnvironment.FogEnabled != waterView.UsesSpectralFog,
             "The submerged view must render through its water environment.");
         var audio = _station.GetNode<ImmersionAudio>("Soundscape/Immersion");
         var filter = (AudioEffectLowPassFilter)AudioServer.GetBusEffect(AudioServer.GetBusIndex(audio.ExteriorBus), 0);

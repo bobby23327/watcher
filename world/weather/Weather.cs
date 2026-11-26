@@ -64,6 +64,7 @@ public partial class Weather : Node3D, IEnvironmentPlayback
         set => _sea.SetOffshoreRise(value);
     }
     private MaritimeLight _air;
+    internal MaritimeLight Atmosphere => _air;
     private SeaCloudShadows _cloudShadows;
     private SeaSkyReflection _skyReflection;
     public LayeredRain Rain { get; private set; }

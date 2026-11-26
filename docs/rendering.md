@@ -20,15 +20,15 @@ flowchart TD
     B --> D["三维不透明与透明场景（HDR 颜色与深度）"]
     C --> D
     E["表面厚涂与场景材质"] --> D
-    D --> F["PostTransparent：半分辨率飞沫合成 → 油画合成与远光写回"]
+    D --> F["PostTransparent：飞沫或水下光学 → 油画合成与远光写回"]
     F --> G["景深、辉光、色调映射与颜色校正"]
     G --> H["Canvas 层：-2 水线 / -1 暗部颗粒 / 0 离水湿膜 / 1 风雨镜头 / 2 暂停 / 8 设置"]
 ```
 
 1. `IslandVisit` 装配站点和相机合成器。F5 从加载场景进入正式巡视，Debug 导览复用当前岛和油画设置，F6 装配独立导览。设置预览在开启期间使用独立 `SubViewport` 共享世界和合成器。[场景](../game/island_visit.tscn) · [设置预览](../game/settings/LighthousePreview.cs)
 2. Forward+ 在 `PostSky` 合成可见云和远雨。场景几何、阴影、实体材质、海面和透明物组成 HDR 场景颜色。玩家默认镜头 FOV 74°、近裁面 0.06 m，玩家和导览的远裁面为 8,000 m。[玩家场景](../game/player.tscn) · [云合成器](../world/weather/cloud_rendering/CloudRenderEffect.cs)
-3. `PostTransparent` 中先合成启用的半分辨率飞沫，再进行油画与远光写回。随后由引擎处理远焦、辉光、色调映射和颜色校正。[飞沫合成](../world/weather/shore_impact/ShoreSprayHalfView.cs) · [油画合成器](../world/materials/oil_paint/OilPaintEffect.cs)
-4. Canvas 层按水线 −2、暗部颗粒 −1、离水湿膜 0、风雨镜头 1、暂停 2、设置 8 绘制。水线捕获相机沿用观察相机的合成器，因此水下与水上侧均可经过油画。[水线分层](../world/weather/submersion/submersion.tscn)
+3. `PostTransparent` 中，空气视图合成启用的半分辨率飞沫、油画和远光。水下视图先用 HDR 颜色和深度做 RGB 吸收与散射，再进行油画合成。随后由引擎处理远焦、辉光、色调映射和颜色校正。[飞沫合成](../world/weather/shore_impact/ShoreSprayHalfView.cs) · [水下合成器](../world/weather/submersion/UnderwaterOpticsEffect.cs) · [油画合成器](../world/materials/oil_paint/OilPaintEffect.cs)
+4. Canvas 层按水线 −2、暗部颗粒 −1、离水湿膜 0、风雨镜头 1、暂停 2、设置 8 绘制。半浸没在水线层合并两侧，稳定全潜显示独立的全分辨率水下目标，主视口保留空气雾缓冲。[水线分层](../world/weather/submersion/submersion.tscn) · [视口切换](../world/weather/submersion/WaterlineView.cs)
 
 ## 画质设置
 

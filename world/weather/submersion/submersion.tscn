@@ -51,6 +51,15 @@ current = true
 physics_interpolation_mode = 2
 script = ExtResource("fog_camera")
 
+[node name="FullCapture" type="SubViewport" parent="WaterlineView"]
+size = Vector2i(2, 2)
+use_hdr_2d = true
+render_target_update_mode = 0
+
+[node name="Camera" type="Camera3D" parent="WaterlineView/FullCapture"]
+physics_interpolation_mode = 2
+current = true
+
 [node name="Split" type="ColorRect" parent="WaterlineView"]
 anchor_right = 1.0
 anchor_bottom = 1.0

@@ -1,25 +1,27 @@
-vec3 reflected_water_column(vec3 ray, vec3 normal, vec2 sounding, float storm) {
+const float WATER_TO_AIR_IOR = 1.333;
+
+vec3 reflected_water_column(vec3 ray, vec3 normal, vec2 sounding, float storm, vec3 sky_fill, float sunlight) {
 	vec3 reflected = reflect(ray, normal);
 	float path_m = max(0.0, sounding.x) / max(0.06, -reflected.y);
-	vec3 transmission = exp(-vec3(0.18, 0.084, 0.064) * path_m);
-	vec3 seabed = mix(vec3(0.14, 0.13, 0.083), vec3(0.048, 0.065, 0.062), sounding.y);
-	vec3 scatter = mix(vec3(0.070, 0.15, 0.145), vec3(0.041, 0.095, 0.099), storm);
+	SeaMedium medium = sea_water_medium(storm, 0.0);
+	vec3 transmission = exp(-(medium.absorption + medium.scattering) * path_m);
+	vec3 seabed = mix(vec3(0.10, 0.086, 0.058), vec3(0.031, 0.049, 0.048), sounding.y) * sky_fill;
+	vec3 scatter = sea_volume_source(medium, -reflected, sky_fill, sunlight);
 	return mix(scatter, seabed, transmission);
 }
 
-void shade_submerged_surface(vec3 normal,vec3 ray,vec2 point,float clock,float storm,vec2 sounding,float ambient_energy,
-		inout vec3 albedo,inout vec3 emission,inout float opacity) {
-	// The critical angle of a water–air interface confines the bright sky to Snell's window.
-	float incidence = max(0.0,dot(normal,ray));
-	float sky_window = smoothstep(0.61,0.83,incidence);
-	float ripple = sin(dot(point,vec2(0.83,0.41))-clock*1.7+3.1*normal.x);
-	float crosswind = sin(dot(point,vec2(-0.53,1.19))+clock*1.05+2.7*normal.z);
-	float ridges = smoothstep(0.10,0.95,ripple*0.60+crosswind*0.40);
-	vec3 reflected_water = vec3(0.024,0.103,0.113);
-	vec3 transmitted_sky = mix(vec3(0.29,0.50,0.47),vec3(0.12,0.25,0.28),storm);
-	albedo = mix(reflected_water,transmitted_sky,sky_window)*(0.76+0.32*ridges);
-	emission = vec3(0.002,0.007,0.008)*(0.42+sky_window);
-	// Outside Snell's window the wave reflects the water column and the local seabed.
-	emission += reflected_water_column(ray, normal, sounding, storm) * ambient_energy * (1.0 - sky_window);
-	opacity = 1.0;
+vec3 submerged_interface_radiance(vec3 normal, vec3 ray, vec2 sounding, vec2 weather, vec3 sky_fill, float sunlight) {
+	vec3 reflected = reflected_water_column(ray, normal, sounding, weather.x, sky_fill, sunlight);
+	float water_cosine = clamp(dot(normal, ray), 0.0, 1.0);
+	float eta = WATER_TO_AIR_IOR;
+	float air_cosine_squared = 1.0 - eta * eta * (1.0 - water_cosine * water_cosine);
+	if (air_cosine_squared <= 0.0) return reflected;
+	float air_cosine = sqrt(air_cosine_squared);
+	vec3 air_ray = eta * (ray - water_cosine * normal) + air_cosine * normal;
+	// Unpolarized Fresnel transmission tends to zero at the critical angle.
+	float s = (eta * water_cosine - air_cosine) / (eta * water_cosine + air_cosine);
+	float p = (water_cosine - eta * air_cosine) / (water_cosine + eta * air_cosine);
+	float transmission = 1.0 - 0.5 * (s * s + p * p);
+	vec3 sky = sea_sky_radiance(air_ray, 0.0, weather.x, weather.y);
+	return mix(reflected, sky * (eta * eta), transmission);
 }

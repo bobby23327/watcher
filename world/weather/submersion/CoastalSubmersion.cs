@@ -50,7 +50,7 @@ public partial class CoastalSubmersion : Node3D
             throw new InvalidOperationException("Submersion requires a CoastalWaterOptics resource.");
         _split = GetNode<WaterlineView>("WaterlineView");
         _sea = Surface.GetNode<Ocean>("Sea");
-        _split.Bind(_sea, GetParent());
+        _split.Bind(_sea, Surface.Atmosphere, GetParent());
         ArgumentNullException.ThrowIfNull(AtmosphericGeometry);
         foreach (var geometry in AtmosphericGeometry)
             if (!GodotObject.IsInstanceValid(geometry))
@@ -101,8 +101,8 @@ public partial class CoastalSubmersion : Node3D
         if (Mathf.Abs(immersion) > LensSamplingBandMeters)
         {
             _lens.ObserveCamera(camera, Surface, Vector4.One * immersion, seconds);
-            if (immersion > 0) DrawWaterView(camera, Vector4.One, coversView: true);
-            else DrawAirView(camera);
+            if (immersion > 0) DrawWaterView(camera, new(Vector4.One, immersion, true), seconds);
+            else DrawAirView(camera, immersion);
             return;
         }
         var size = camera.GetViewport().GetVisibleRect().Size;
@@ -113,35 +113,39 @@ public partial class CoastalSubmersion : Node3D
         _lens.ObserveCamera(camera, Surface, depths, seconds);
         if (depths[(int)depths.MaxAxisIndex()] < -WetLens.MeniscusMarginMeters)
         {
-            DrawAirView(camera);
+            DrawAirView(camera, immersion);
             return;
         }
-        DrawWaterView(camera, depths, coversView: depths[(int)depths.MinAxisIndex()] > WetLens.MeniscusMarginMeters);
+        bool covered = depths[(int)depths.MinAxisIndex()] > WetLens.MeniscusMarginMeters;
+        DrawWaterView(camera, new(depths, immersion, covered), seconds);
     }
 
-    private void DrawWaterView(Camera3D camera, Vector4 depths, bool coversView)
+    private void DrawWaterView(Camera3D camera, WaterlineView.Contact contact, float seconds)
     {
         SeparateAirborneGeometry();
-        _split.Draw(camera, depths, coversView, WaterEnvironment(camera));
+        var lighting = WaterLighting(camera);
+        _split.Draw(camera, contact, seconds, lighting.Environment, lighting.Medium);
     }
 
-    private void DrawAirView(Camera3D camera)
+    private void DrawAirView(Camera3D camera, float immersion)
     {
         EndSplitView();
         // Warm the capped target offscreen. Waves can cross the eye repeatedly in a single swim.
-        if (_split.NeedsPreparation(camera)) _split.Prepare(camera, WaterEnvironment(camera));
+        if (!_split.NeedsPreparation(camera)) return;
+        var lighting = WaterLighting(camera);
+        _split.Prepare(camera, lighting.Environment, lighting.Medium, immersion);
     }
 
-    private Godot.Environment WaterEnvironment(Camera3D camera)
+    private (Godot.Environment Environment, CoastalWaterOptics.Medium Medium) WaterLighting(Camera3D camera)
     {
         var air = ResolveAtmosphere(camera);
         if (air != _airSource)
         {
             _airSource = air;
-            _waterEnvironment = Optics.MakeCameraEnvironment(air);
+            _waterEnvironment = Optics.MakeCameraEnvironment(air, _split.UsesSpectralFog);
         }
-        Optics.Apply(_waterEnvironment, air, _depth, IsSubmerged ? _weatherMix : Surface.CurrentWeather.AtmosphereBlend());
-        return _waterEnvironment;
+        var medium = Optics.Apply(_waterEnvironment, air, _depth, IsSubmerged ? _weatherMix : Surface.CurrentWeather.AtmosphereBlend());
+        return (_waterEnvironment, medium);
     }
 
     private void EndSplitView()

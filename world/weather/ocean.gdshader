@@ -3,7 +3,6 @@ render_mode cull_disabled, depth_draw_always, diffuse_burley, specular_schlick_g
 
 #include "res://world/weather/horizon_light.gdshaderinc"
 #include "res://world/weather/sea_sky_reflection.gdshaderinc"
-#include "res://world/weather/submersion/coastal_optics.gdshaderinc"
 #include "res://world/weather/ocean_surface.gdshaderinc"
 #include "res://world/weather/launch_waterline.gdshaderinc"
 #include "res://world/weather/sea_sky_occlusion.gdshaderinc"
@@ -11,6 +10,7 @@ render_mode cull_disabled, depth_draw_always, diffuse_burley, specular_schlick_g
 #include "res://world/weather/shoal_current.gdshaderinc"
 #include "res://world/weather/contact_foam.gdshaderinc"
 #include "res://world/weather/sea_scattering.gdshaderinc"
+#include "res://world/weather/submersion/coastal_optics.gdshaderinc"
 #define AERATED_FOAM_LIGHT
 #include "res://world/weather/sea_cloud_light.gdshaderinc"
 #include "res://world/weather/wind_sea_face.gdshaderinc"
@@ -564,11 +564,9 @@ Whitewater sample_water_face(vec2 uv, vec3 view_position, vec3 geometric_normal,
 	return whitewater;
 }
 
-void shade_lower_face(vec3 world_normal, vec3 ray, vec2 sounding, float cover, inout vec3 pigment, inout vec3 emission, inout float opacity) {
+vec3 shade_lower_face(vec3 world_normal, vec3 ray, vec2 sounding) {
 	vec2 water_column = vec2(sounding.x + water_position.y, sounding.y);
-	shade_submerged_surface(world_normal, ray, water_position.xz, wave_clock, squall, water_column, sea_scatter_irradiance.a, pigment, emission, opacity);
-	emission += pigment * sea_sky_fill;
-	opacity *= cover;
+	return submerged_interface_radiance(world_normal, ray, water_column, vec2(squall, anomaly), sea_sky_fill, sea_sun_visibility);
 }
 
 bool hidden_by_tide_pool(float connected) {
@@ -811,7 +809,10 @@ void fragment() {
 					shore.edge, connected, whitewater, vec2(reflection_cover, ROUGHNESS), ALBEDO, EMISSION);
 			ALPHA = shore.edge.opacity;
 		} else {
-			shade_lower_face(world_normal, sightline, sounding.xy, shore.edge.opacity, ALBEDO, EMISSION, ALPHA);
+			ALBEDO = vec3(0.0);
+			SPECULAR = 0.0;
+			EMISSION = shade_lower_face(world_normal, sightline, sounding.xy);
+			ALPHA = shore.edge.opacity;
 		}
 		if (far_weight > 0.0) {
 			blend_voyage_distance_lod(sightline, geometric_normal, view_range, macro_variance, mat3(VIEW_MATRIX), far_weight,

@@ -10,5 +10,6 @@ void fragment() {
 	float depth_per_pixel = length(vec2(dFdx(depth), dFdy(depth)));
 	float half_width = max(0.00005, depth_per_pixel * max(1.0, 0.012 / SCREEN_PIXEL_SIZE.y));
 	float wet = smoothstep(-half_width, half_width, depth);
+	if (wet == 0.0) discard;
 	COLOR = vec4(texture(water_view, UV).rgb, wet);
 }

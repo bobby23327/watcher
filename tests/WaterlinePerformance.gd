@@ -9,6 +9,7 @@ var game: Node
 var eye: Camera3D
 var water: Node
 var capture: SubViewport
+var full_capture: SubViewport
 var sea: Node
 var live_sea: bool
 
@@ -51,6 +52,7 @@ func set_up() -> void:
 	water = game.get_node("WatchStation/Submersion")
 	sea = game.get_node("WatchStation/Weather/Sea")
 	capture = water.get_node("WaterlineView/Capture")
+	full_capture = water.get_node_or_null("WaterlineView/FullCapture")
 	if OS.get_cmdline_user_args().has("--reference"):
 		root.mode = Window.MODE_WINDOWED
 		root.size = REFERENCE_SIZE
@@ -60,6 +62,8 @@ func set_up() -> void:
 	Engine.max_fps = 0
 	for target: Viewport in [root, capture]:
 		RenderingServer.viewport_set_measure_render_time(target.get_viewport_rid(), true)
+	if full_capture != null:
+		RenderingServer.viewport_set_measure_render_time(full_capture.get_viewport_rid(), true)
 
 func pose(depth: float, angle: float) -> void:
 	var origin := Vector3(BAY.x, sea.SampleHeight(BAY) - depth, BAY.y)
@@ -72,6 +76,7 @@ func measure(stage: String, depth: float, count: int, warmup: int, motion: Motio
 	var wall: Array[float] = []
 	var air_gpu: Array[float] = []
 	var water_gpu: Array[float] = []
+	var full_gpu: Array[float] = []
 	var previous := Time.get_ticks_usec()
 	for frame in count + warmup:
 		var immersion := -1.2 * cos(TAU * frame / 36.0) if motion == Motion.CROSSINGS else depth
@@ -84,10 +89,13 @@ func measure(stage: String, depth: float, count: int, warmup: int, motion: Motio
 			air_gpu.append(RenderingServer.viewport_get_measured_render_time_gpu(root.get_viewport_rid()))
 			var active := capture.render_target_update_mode != SubViewport.UPDATE_DISABLED
 			water_gpu.append(RenderingServer.viewport_get_measured_render_time_gpu(capture.get_viewport_rid()) if active else 0.0)
+			var full := full_capture != null and full_capture.render_target_update_mode != SubViewport.UPDATE_DISABLED
+			full_gpu.append(RenderingServer.viewport_get_measured_render_time_gpu(full_capture.get_viewport_rid()) if full else 0.0)
 		previous = now
 	var first := wall[0]
 	print(stage, ": first ", snappedf(first, 0.01), " ms, median/P95/max ms ", percentiles(wall),
-			", main GPU ", percentiles(air_gpu), ", water GPU ", percentiles(water_gpu), ", target ", capture.size)
+			", main GPU ", percentiles(air_gpu), ", split GPU ", percentiles(water_gpu), ", full GPU ", percentiles(full_gpu),
+			", split target ", capture.size, ", full target ", full_capture.size if full_capture != null else Vector2i.ZERO)
 
 func percentiles(samples: Array[float]) -> Vector3:
 	samples.sort()
