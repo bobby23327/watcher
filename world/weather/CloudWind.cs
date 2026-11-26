@@ -166,6 +166,14 @@ internal sealed class CloudWind
         if (Preset == WeatherPreset.Supercell) WrapRain();
     }
 
+    internal void Rebase(Vector2 shiftKm)
+    {
+        _originKm += shiftKm;
+        CenterKm += shiftKm;
+        _lowDrift += shiftKm;
+        _upperDrift += shiftKm;
+    }
+
     internal void ApplyTo(ShaderMaterial material)
     {
         ApplyDrift(material);

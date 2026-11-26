@@ -1,0 +1,155 @@
+using Godot;
+using System;
+
+public partial class Ocean
+{
+    private const float GridFollowStartMeters = 120f;
+    private const float GridFollowFullMeters = 400f;
+    private const float CoastResumeMeters = 180f;
+    private const float CoastSuspendMeters = 256f;
+    private const float SeawardObserverMinimumMeters = 30f;
+    private const float SeawardSuspendDot = 0.82f;
+    private const float SeawardResumeDot = 0.70f;
+    private const float VoyageMeshExtentMeters = 17000f;
+    private const int VoyageGridSubdivisions = 254;
+    private const float VoyageHalfIntervals = (VoyageGridSubdivisions + 1) * 0.5f;
+    private static readonly float VoyageGridSnapMeters = 2f * InnerGridScale / VoyageHalfIntervals;
+    private static readonly float VoyageFullyResolvedRadius = FindFullyResolvedShoreRadius(VoyageHalfIntervals);
+    private bool _voyageEnabled;
+    private bool _voyageCoastActive = true;
+    private bool _voyageCoastVisuals = true;
+    private bool _voyageHelm;
+    private Vector2 _voyageOrigin;
+    private Vector2 _voyageGridCenter;
+    private float MeshHalfIntervals => _voyageEnabled ? VoyageHalfIntervals : GridHalfIntervals;
+    internal float VoyageWaveSeconds => _waveClock;
+    internal void SetVoyageHelm(bool piloting) => _voyageHelm = piloting;
+
+    public void EnableVoyage()
+    {
+        if (_pools == null) throw new InvalidOperationException("The sea must be ready before enabling voyages.");
+        if (_voyageEnabled) return;
+        _voyageEnabled = true;
+        SetOffshoreRise(0f);
+        _water.SetShaderParameter("voyage_open_water", true);
+        Mesh = new PlaneMesh { Size = new(2f, 2f), SubdivideWidth = VoyageGridSubdivisions, SubdivideDepth = VoyageGridSubdivisions };
+        _water.SetShaderParameter("swell_grid_half_intervals", VoyageHalfIntervals);
+        _shelf?.SetShaderParameter("swell_grid_half_intervals", VoyageHalfIntervals);
+        CustomAabb = new Aabb(new Vector3(-VoyageMeshExtentMeters, -16f, -VoyageMeshExtentMeters),
+            new Vector3(2f * VoyageMeshExtentMeters, 92f, 2f * VoyageMeshExtentMeters));
+    }
+
+    public void SetVoyageOrigin(Vector2 originOffset)
+    {
+        RequireVoyage();
+        if (!originOffset.IsFinite()) throw new ArgumentOutOfRangeException(nameof(originOffset));
+        if (_voyageOrigin == originOffset) return;
+        _voyageOrigin = originOffset;
+        RefreshFrame();
+        _water.SetShaderParameter("voyage_origin", originOffset);
+        _water.SetShaderParameter("mirror_visibility", 0f);
+    }
+
+    public void SetVoyageShelf(Texture2D depth, Rect2 globalBounds)
+    {
+        RequireVoyage();
+        ArgumentNullException.ThrowIfNull(depth);
+        if (!globalBounds.Position.IsFinite() || !globalBounds.Size.IsFinite()
+            || globalBounds.Size.X <= 0f || globalBounds.Size.Y <= 0f || depth.GetWidth() < 2 || depth.GetHeight() < 2)
+            throw new ArgumentOutOfRangeException(nameof(globalBounds), "The shelf requires a finite nonempty coverage and a depth raster.");
+        var scale = Vector2.One / globalBounds.Size;
+        var offset = -globalBounds.Position * scale;
+        _water.SetShaderParameter("voyage_shelf", depth);
+        _water.SetShaderParameter("voyage_shelf_domain", new Vector4(scale.X, scale.Y, offset.X, offset.Y));
+    }
+
+    public float SampleVoyageHeight(Vector2 engineXZ)
+    {
+        RequireVoyage();
+        return SampleHeight(engineXZ);
+    }
+
+    public DriftWater SampleVoyageDrift(Vector2 engineXZ)
+    {
+        RequireVoyage();
+        return SampleDrift(engineXZ);
+    }
+
+    public float MeanVoyageDepthAt(Vector2 engineXZ)
+    {
+        RequireVoyage();
+        return MeanDepthAt(engineXZ);
+    }
+
+    internal void RestoreVoyageWaveTime(float seconds)
+    {
+        RequireVoyage();
+        if (!float.IsFinite(seconds) || seconds < 0f || seconds >= int.MaxValue / FftSea.SnapshotHz - 1f)
+            throw new ArgumentOutOfRangeException(nameof(seconds));
+        ClearSpecialWaves();
+        _waveClock = seconds;
+        _localWaves.SeekVoyageClock(seconds);
+        _water.SetShaderParameter("wave_clock", seconds);
+        _foam.ResetVoyageHistory(seconds, _water);
+        _fronts.UpdateFronts(null, seconds, _weatherBlend, _waveScale, _oceanFft, _water);
+        UpdateDisplacementFields(0f, 0f, 0f);
+        UpdateTide(0, seek: true);
+    }
+
+    private void RequireVoyage()
+    {
+        if (!_voyageEnabled) throw new InvalidOperationException("Voyage sampling requires the shared voyage sea.");
+    }
+
+    private float MeanCoastalDepth(Vector2 local)
+    {
+        var bed = _localWaves.Bed;
+        float depth = _voyageEnabled && !bed.Bounds.HasPoint(local)
+            ? CoastalBathymetry.OffshoreDepthM : bed.SampleWaterColumn(local, OffshoreRiseMeters).X;
+        return TideLevel + depth;
+    }
+
+    private void UpdateVoyageObserver(Camera3D observer)
+    {
+        if (!_voyageEnabled || !GodotObject.IsInstanceValid(observer)) return;
+        var eye = ToCoastXZ(Xz(observer.GlobalPosition));
+        UpdateVoyageGrid(eye);
+        float margin = _voyageCoastActive ? CoastSuspendMeters : CoastResumeMeters;
+        bool coastActive = _localWaves.Bed.Bounds.Grow(margin).HasPoint(eye);
+        UpdateVoyageCoastSimulation(coastActive);
+        bool drawCoast = coastActive && !LookingSeaward(eye, observer);
+        if (drawCoast == _voyageCoastVisuals) return;
+        _voyageCoastVisuals = drawCoast;
+        _surf.Visible = drawCoast;
+        _foam.ResetVoyageHistory(_waveClock, _water);
+        if (!drawCoast) _fronts.UpdateFronts(null, _waveClock, _weatherBlend, _waveScale, _oceanFft, _water);
+    }
+
+    private void UpdateVoyageCoastSimulation(bool coastActive)
+    {
+        if (coastActive == _voyageCoastActive) return;
+        _voyageCoastActive = coastActive;
+        if (coastActive) return;
+        _localWaves.UpdateField(_waveClock, new Vector2(_weatherBlend.X, 1f), TideLevel);
+        _localWaves.BindTo(_water);
+    }
+
+    private bool LookingSeaward(Vector2 eye, Camera3D observer)
+    {
+        if (!_voyageHelm || eye.LengthSquared() < SeawardObserverMinimumMeters * SeawardObserverMinimumMeters)
+            return false;
+        var direction = _pose.Basis.Inverse() * -observer.GlobalBasis.Z;
+        float threshold = _voyageCoastVisuals ? SeawardSuspendDot : SeawardResumeDot;
+        return eye.Normalized().Dot(Xz(direction).Normalized()) > threshold;
+    }
+
+    private void UpdateVoyageGrid(Vector2 eye)
+    {
+        // Keep the established dense grid at the island until the observer leaves its survey views.
+        float follow = Mathf.SmoothStep(GridFollowStartMeters, GridFollowFullMeters, Mathf.Max(Mathf.Abs(eye.X), Mathf.Abs(eye.Y)));
+        var center = (eye * follow / VoyageGridSnapMeters).Round() * VoyageGridSnapMeters;
+        if (center == _voyageGridCenter) return;
+        _voyageGridCenter = center;
+        _water.SetShaderParameter("voyage_grid_center", center);
+    }
+}

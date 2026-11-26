@@ -17,19 +17,35 @@ public partial class OffshoreFlotsam : Node3D, IEnvironmentPlayback
     private long _serial;
     private double _clock, _lastObservation;
     private float _remaining, _rate = 1;
+    private bool _voyageDormant;
+    private bool WaterPaused => _rate == 0f || _voyageDormant;
 
     public float EnvironmentRate
     {
         set
         {
             if (!float.IsFinite(value) || value < 0) throw new ArgumentOutOfRangeException(nameof(value));
-            if ((_rate == 0) != (value == 0))
-            {
-                foreach (var item in _items) item.PauseWater(value == 0);
-                _lastObservation = _clock - ObserveSeconds;
-            }
+            bool wasPaused = WaterPaused;
             _rate = value;
+            ApplyWaterPause(wasPaused);
         }
+    }
+
+    internal void SetVoyageDormant(bool dormant)
+    {
+        if (_voyageDormant == dormant) return;
+        bool wasPaused = WaterPaused;
+        _voyageDormant = dormant;
+        ApplyWaterPause(wasPaused);
+        SetPhysicsProcess(!dormant && _sea != null);
+    }
+
+    private void ApplyWaterPause(bool wasPaused)
+    {
+        bool paused = WaterPaused;
+        if (paused == wasPaused) return;
+        foreach (var item in _items) item.PauseWater(paused);
+        _lastObservation = _clock - ObserveSeconds;
     }
 
     public override void _Ready()
@@ -38,14 +54,14 @@ public partial class OffshoreFlotsam : Node3D, IEnvironmentPlayback
         _operatingWaters = Supply.Validate();
         _rng.Seed = (ulong)Supply.Seed;
         _remaining = NextInterval();
-        SetPhysicsProcess(_sea != null);
+        SetPhysicsProcess(_sea != null && !_voyageDormant);
     }
 
     public void BindOcean(IDriftSea sea)
     {
         ArgumentNullException.ThrowIfNull(sea);
         _sea = sea;
-        SetPhysicsProcess(true);
+        SetPhysicsProcess(!_voyageDormant);
     }
 
     public override void _PhysicsProcess(double delta)

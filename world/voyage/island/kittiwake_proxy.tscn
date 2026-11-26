@@ -1,0 +1,88 @@
+[gd_scene format=3]
+
+[ext_resource type="PackedScene" path="res://world/voyage/island/kittiwake_far.glb" id="mesh"]
+
+[sub_resource type="StandardMaterial3D" id="Rock"]
+albedo_color = Color(0.17, 0.20, 0.19, 1)
+roughness = 0.83
+
+[sub_resource type="StandardMaterial3D" id="SaltPaint"]
+albedo_color = Color(0.55, 0.53, 0.45, 1)
+roughness = 0.83
+
+[sub_resource type="StandardMaterial3D" id="SignalRed"]
+albedo_color = Color(0.44, 0.106, 0.070, 1)
+roughness = 0.83
+
+[sub_resource type="StandardMaterial3D" id="Zinc"]
+albedo_color = Color(0.28, 0.30, 0.29, 1)
+roughness = 0.83
+
+[sub_resource type="StandardMaterial3D" id="MarkerLight"]
+albedo_color = Color(0.68, 0.41, 0.095, 1)
+roughness = 0.83
+emission_enabled = true
+emission = Color(1, 0.53, 0.14, 1)
+emission_energy_multiplier = 2.0
+
+[sub_resource type="BoxMesh" id="StonePlinthMesh"]
+material = SubResource("Rock")
+size = Vector3(5.8, 0.64, 4.9)
+
+[sub_resource type="BoxMesh" id="SignalHouseBackMesh"]
+material = SubResource("SaltPaint")
+size = Vector3(5.1, 2.7, 0.22)
+
+[sub_resource type="BoxMesh" id="GabledRedRoofMesh"]
+material = SubResource("SignalRed")
+size = Vector3(5.74, 0.22, 2.55)
+
+[sub_resource type="BoxMesh" id="GabledRedRoofLeewardMesh"]
+material = SubResource("SignalRed")
+size = Vector3(5.74, 0.22, 2.55)
+
+[sub_resource type="BoxMesh" id="SignalPoleMesh"]
+material = SubResource("Zinc")
+size = Vector3(0.16, 6.4, 0.16)
+
+[sub_resource type="BoxMesh" id="SignalBeamMesh"]
+material = SubResource("SignalRed")
+size = Vector3(0.09, 0.12, 2.6)
+
+[sub_resource type="BoxMesh" id="SignalLampMesh"]
+material = SubResource("MarkerLight")
+size = Vector3(0.31, 0.32, 0.31)
+
+[node name="KittiwakeFar" type="Node3D" groups=["sea_reflection_occluder"]]
+
+[node name="Silhouette" parent="." instance=ExtResource("mesh")]
+
+[node name="StonePlinth" type="MeshInstance3D" parent="."]
+position = Vector3(0, 21.22, -35)
+mesh = SubResource("StonePlinthMesh")
+
+[node name="SignalHouseBack" type="MeshInstance3D" parent="."]
+position = Vector3(0, 22.89, -33)
+mesh = SubResource("SignalHouseBackMesh")
+
+[node name="GabledRedRoof" type="MeshInstance3D" parent="."]
+position = Vector3(0, 24.25, -36.09)
+rotation = Vector3(-0.31, 0, 0)
+mesh = SubResource("GabledRedRoofMesh")
+
+[node name="GabledRedRoofLeeward" type="MeshInstance3D" parent="."]
+position = Vector3(0, 24.25, -33.67)
+rotation = Vector3(0.31, 0, 0)
+mesh = SubResource("GabledRedRoofLeewardMesh")
+
+[node name="SignalPole" type="MeshInstance3D" parent="."]
+position = Vector3(3.9, 24.23, -34)
+mesh = SubResource("SignalPoleMesh")
+
+[node name="SignalBeam" type="MeshInstance3D" parent="."]
+position = Vector3(3.9, 26.98, -34)
+mesh = SubResource("SignalBeamMesh")
+
+[node name="SignalLamp" type="MeshInstance3D" parent="."]
+position = Vector3(3.9, 27.61, -34)
+mesh = SubResource("SignalLampMesh")

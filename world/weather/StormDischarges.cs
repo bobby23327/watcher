@@ -62,6 +62,15 @@ internal sealed class StormDischarges
         Reset(opening);
     }
 
+    internal void Rebase(Vector3 shift)
+    {
+        if (Strike.Number != 0) Strike = Translate(Strike, shift);
+        if (_forecast is LightningStrike forecast) _forecast = Translate(forecast, shift);
+    }
+
+    private static LightningStrike Translate(LightningStrike strike, Vector3 shift) =>
+        strike with { Cloud = strike.Cloud + shift, End = strike.End + shift };
+
     internal void Reset(OpeningStrike? opening = null)
     {
         _opening = opening;

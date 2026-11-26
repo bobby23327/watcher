@@ -1,0 +1,372 @@
+using Godot;
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+
+public readonly record struct VoyageStreamingMetrics(
+    int Reading, int Prepared, int Installed, double MainThreadMillis,
+    int Cached, int CacheHits, int CacheMisses, int CacheEvictions, int TrackedSlots, int SelectedProxies,
+    double PeakStageMillis, double PeakInstallMillis, double PeakReleaseMillis);
+
+public partial class VoyageStreaming : Node3D
+{
+    private const float PrefetchDistance = 512f;
+    private const float InstallDistance = 256f;
+    private const float ReleaseDistance = 640f;
+    private const float SafeApproachDistance = 72f;
+    private const float ProxyDistance = 8000f;
+    private const float ProxyReleaseDistance = 8300f;
+    private const float RefreshMovement = 8f;
+    private const float ProxyRefreshMovement = VoyageChart.SectorMeters / 2;
+    private const double StreamBudgetMillis = 1;
+    private const int ParallelReads = 2;
+    internal const int NearCacheCapacity = 6;
+    internal const int ProxyCapacity = 12;
+
+    private readonly Dictionary<VoyageCoastDefinition, CoastSlots> _coasts = new();
+    private readonly HashSet<VoyageSceneSlot> _working = new();
+    private readonly HashSet<VoyageSceneSlot> _failed = new();
+    private HashSet<VoyageCoastDefinition> _nearby = new();
+    private HashSet<VoyageCoastDefinition> _trackedNear = new();
+    private readonly HashSet<VoyageCoastDefinition> _forecast = new();
+    private readonly HashSet<VoyageCoastDefinition> _safety = new();
+    private readonly HashSet<VoyageCoastDefinition> _horizon = new();
+    private HashSet<VoyageCoastDefinition> _proxies = new();
+    private HashSet<VoyageCoastDefinition> _nextProxies = new();
+    private readonly List<ProxyCandidate> _proxyOptions = new();
+    private readonly VoyageSceneCache _cache = new(NearCacheCapacity);
+    private VoyageChart _chart;
+    private Vector2 _origin;
+    private Vector2? _focus;
+    private Vector2? _proxyFocus;
+    private Vector2 _prediction;
+    private ulong? _processedFrame;
+    private int _peakInstalled;
+    private int _cacheMisses;
+    private double _peakStageMillis;
+    private double _peakInstallMillis;
+    private double _peakReleaseMillis;
+
+    public VoyageStreamingMetrics Metrics { get; private set; }
+    public int PeakInstalled => _peakInstalled;
+
+    public void Configure(VoyageChart chart)
+    {
+        ArgumentNullException.ThrowIfNull(chart);
+        if (_chart != null) throw new InvalidOperationException("The voyage streamer is configured once.");
+        _chart = chart;
+        foreach (var coast in chart.Coasts)
+            _coasts.Add(coast, new CoastSlots(coast));
+    }
+
+    public void SetOrigin(Vector2 origin)
+    {
+        if (!origin.IsFinite()) throw new ArgumentOutOfRangeException(nameof(origin));
+        if (_origin == origin) return;
+        _origin = origin;
+        foreach (var slot in _working) slot.Rebase(origin);
+    }
+
+    public void Tick(Vector2 playerGlobal, Vector2 predictedGlobal)
+    {
+        EnsureConfigured();
+        ValidatePoint(playerGlobal);
+        ValidatePoint(predictedGlobal);
+        // A slow draw can run several physics steps before the next frame.
+        ulong frame = Engine.GetProcessFrames();
+        if (_processedFrame == frame) return;
+        _processedFrame = frame;
+        long started = Stopwatch.GetTimestamp();
+        if (HasMoved(_focus, playerGlobal, RefreshMovement) || HasMoved(_prediction, predictedGlobal, RefreshMovement))
+            RefreshNear(playerGlobal, predictedGlobal);
+        if (HasMoved(_proxyFocus, playerGlobal, ProxyRefreshMovement)) RefreshProxies(playerGlobal);
+        int reading = PollReading();
+        ProcessOneChange();
+        BeginReads(reading, started);
+        UpdateVisibility();
+        _working.RemoveWhere(static slot => !slot.WantsRead && !slot.HasAsset && slot.State != VoyageSceneSlot.Phase.Reading);
+        CaptureMetrics(started);
+    }
+
+    public bool CanEnter(Vector2 globalXz)
+    {
+        QuerySafety(globalXz, SafeApproachDistance);
+        foreach (var coast in _safety)
+            if (!_coasts[coast].Terrain.Available) return false;
+        return true;
+    }
+
+    public bool RequiredReady(Vector2 globalXz)
+    {
+        QuerySafety(globalXz, InstallDistance);
+        foreach (var coast in _safety)
+            if (!_coasts[coast].IsReady) return false;
+        return true;
+    }
+
+    public string BlockedReason(Vector2 globalXz)
+    {
+        QuerySafety(globalXz, InstallDistance);
+        foreach (var coast in _safety)
+        {
+            var slots = _coasts[coast];
+            if (slots.IsReady) continue;
+            return slots.Failure.Length == 0 ? $"正在准备海岸 {coast.Id}…" : $"海岸资源加载失败 {slots.Failure}";
+        }
+        return "";
+    }
+
+    public void Retry()
+    {
+        EnsureConfigured();
+        foreach (var slot in _failed) slot.Retry();
+        _failed.Clear();
+        _focus = _proxyFocus = null;
+    }
+
+    private void QuerySafety(Vector2 point, float radius)
+    {
+        EnsureConfigured();
+        ValidatePoint(point);
+        _chart.Index.Query(point, radius, _safety);
+    }
+
+    private void EnsureConfigured()
+    {
+        if (_chart is null) throw new InvalidOperationException("Configure the voyage streamer before use.");
+    }
+
+    private static void ValidatePoint(Vector2 point)
+    {
+        if (!point.IsFinite()) throw new ArgumentOutOfRangeException(nameof(point));
+    }
+
+    private static bool HasMoved(Vector2? previous, Vector2 point, float minimum) =>
+        previous is not Vector2 origin || origin.DistanceSquaredTo(point) >= minimum * minimum;
+
+    private void RefreshNear(Vector2 player, Vector2 predicted)
+    {
+        _focus = player;
+        _prediction = predicted;
+        _chart.Index.Query(player, ReleaseDistance, _nearby);
+        _chart.Index.Query(predicted, PrefetchDistance, _forecast);
+        _nearby.UnionWith(_forecast);
+        foreach (var coast in _trackedNear)
+            if (!_nearby.Contains(coast)) SetNear(_coasts[coast], float.PositiveInfinity, float.PositiveInfinity);
+        foreach (var coast in _nearby)
+            SetNear(_coasts[coast], VoyageChartIndex.Distance(coast, player), VoyageChartIndex.Distance(coast, predicted));
+        (_trackedNear, _nearby) = (_nearby, _trackedNear);
+    }
+
+    private void SetNear(CoastSlots coast, float distance, float forecast)
+    {
+        SetNearSlot(coast.Terrain, distance, forecast, 0f);
+        if (coast.Facilities != null) SetNearSlot(coast.Facilities, distance, forecast, CoastSlots.FacilitiesPriorityOffset);
+    }
+
+    private void SetNearSlot(VoyageSceneSlot slot, float distance, float forecast, float priorityBias)
+    {
+        bool insideRelease = distance <= ReleaseDistance;
+        bool wantsEntry = distance <= InstallDistance || (insideRelease && slot.HasScene);
+        bool wantsRead = wantsEntry || distance <= PrefetchDistance || forecast <= PrefetchDistance
+            || (insideRelease && slot.WantsRead);
+        float priority = wantsEntry ? distance : MathF.Min(distance, forecast);
+        SetDemand(slot, wantsRead, wantsEntry, priority + priorityBias);
+        if (wantsRead && slot.State == VoyageSceneSlot.Phase.Unloaded && _cache.TryTake(slot, out var resource))
+            slot.Reuse(resource);
+    }
+
+    private void RefreshProxies(Vector2 player)
+    {
+        _proxyFocus = player;
+        CollectProxyOptions(player);
+        _nextProxies.Clear();
+        for (int i = 0; i < Math.Min(ProxyCapacity, _proxyOptions.Count); i++)
+        {
+            var candidate = _proxyOptions[i];
+            _nextProxies.Add(candidate.Coast);
+            SetDemand(_coasts[candidate.Coast].Proxy, true, true, candidate.Distance);
+        }
+        foreach (var coast in _proxies)
+            if (!_nextProxies.Contains(coast)) SetDemand(_coasts[coast].Proxy, false, false, float.PositiveInfinity);
+        (_proxies, _nextProxies) = (_nextProxies, _proxies);
+    }
+
+    private void CollectProxyOptions(Vector2 player)
+    {
+        _chart.Index.Query(player, ProxyReleaseDistance, _horizon);
+        _proxyOptions.Clear();
+        foreach (var coast in _horizon)
+        {
+            if (_coasts[coast].Proxy == null) continue;
+            float distance = VoyageChartIndex.Distance(coast, player);
+            bool selected = _proxies.Contains(coast);
+            if (!selected && distance > ProxyDistance) continue;
+            float rank = selected ? distance - ProxyRefreshMovement : distance;
+            _proxyOptions.Add(new(coast, distance, rank));
+        }
+        _proxyOptions.Sort(static (left, right) => left.Rank != right.Rank ? left.Rank.CompareTo(right.Rank)
+            : StringComparer.Ordinal.Compare(left.Coast.Id, right.Coast.Id));
+    }
+
+    private void SetDemand(VoyageSceneSlot slot, bool wantsRead, bool wantsEntry, float priority)
+    {
+        slot.WantsRead = wantsRead;
+        slot.WantsEntry = wantsEntry;
+        slot.Priority = priority;
+        if (wantsRead) _working.Add(slot);
+    }
+
+    private int PollReading()
+    {
+        int reading = 0;
+        foreach (var slot in _working)
+        {
+            if (slot.State != VoyageSceneSlot.Phase.Reading) continue;
+            slot.Poll();
+            if (slot.State == VoyageSceneSlot.Phase.Reading) reading++;
+            RememberFailure(slot);
+        }
+        return reading;
+    }
+
+    private void ProcessOneChange()
+    {
+        VoyageSceneSlot next = null;
+        foreach (var slot in _working)
+        {
+            if ((!slot.WantsRead && slot.HasAsset) || (!slot.WantsEntry && slot.HasScene))
+            {
+                long started = Stopwatch.GetTimestamp();
+                Release(slot);
+                _peakReleaseMillis = Math.Max(_peakReleaseMillis, Stopwatch.GetElapsedTime(started).TotalMilliseconds);
+                return;
+            }
+            if (!slot.WantsEntry || slot.State is not (VoyageSceneSlot.Phase.Prepared or VoyageSceneSlot.Phase.Staged))
+                continue;
+            if (Precedes(slot, next)) next = slot;
+        }
+        if (next != null) Enter(next);
+    }
+
+    private static bool Precedes(VoyageSceneSlot candidate, VoyageSceneSlot incumbent)
+    {
+        if (incumbent == null) return true;
+        if (candidate.Detail != incumbent.Detail) return candidate.Detail == VoyageSceneSlot.Layer.Near;
+        if (candidate.WantsEntry != incumbent.WantsEntry) return candidate.WantsEntry;
+        return candidate.Priority < incumbent.Priority;
+    }
+
+    private void Enter(VoyageSceneSlot slot)
+    {
+        long started = Stopwatch.GetTimestamp();
+        if (slot.State == VoyageSceneSlot.Phase.Prepared)
+        {
+            slot.Stage(_origin);
+            RememberFailure(slot);
+            _peakStageMillis = Math.Max(_peakStageMillis, Stopwatch.GetElapsedTime(started).TotalMilliseconds);
+        }
+        else
+        {
+            slot.Install(this);
+            _peakInstallMillis = Math.Max(_peakInstallMillis, Stopwatch.GetElapsedTime(started).TotalMilliseconds);
+        }
+    }
+
+    private void Release(VoyageSceneSlot slot)
+    {
+        if (slot.WantsRead)
+        {
+            slot.Deactivate();
+            return;
+        }
+        var resource = slot.Release();
+        if (slot.Detail == VoyageSceneSlot.Layer.Near) _cache.Keep(slot, resource);
+    }
+
+    private void BeginReads(int reading, long started)
+    {
+        while (reading < ParallelReads && Stopwatch.GetElapsedTime(started).TotalMilliseconds < StreamBudgetMillis)
+        {
+            VoyageSceneSlot next = null;
+            foreach (var slot in _working)
+            {
+                if (!slot.WantsRead || slot.State != VoyageSceneSlot.Phase.Unloaded) continue;
+                if (Precedes(slot, next)) next = slot;
+            }
+            if (next == null) return;
+            if (next.Detail == VoyageSceneSlot.Layer.Near) _cacheMisses++;
+            next.Request();
+            if (next.State == VoyageSceneSlot.Phase.Reading) reading++;
+            RememberFailure(next);
+        }
+    }
+
+    private void RememberFailure(VoyageSceneSlot slot)
+    {
+        if (slot.State == VoyageSceneSlot.Phase.Failed) _failed.Add(slot);
+    }
+
+    private void UpdateVisibility()
+    {
+        foreach (var coast in _trackedNear) _coasts[coast].UpdateProxy();
+        foreach (var coast in _proxies)
+            if (!_trackedNear.Contains(coast)) _coasts[coast].UpdateProxy();
+    }
+
+    private void CaptureMetrics(long started)
+    {
+        int reading = 0, prepared = 0, installed = 0;
+        foreach (var slot in _working)
+        {
+            switch (slot.State)
+            {
+                case VoyageSceneSlot.Phase.Reading: reading++; break;
+                case VoyageSceneSlot.Phase.Prepared:
+                case VoyageSceneSlot.Phase.Staged: prepared++; break;
+                case VoyageSceneSlot.Phase.Installed: installed++; break;
+            }
+        }
+        _peakInstalled = Math.Max(_peakInstalled, installed);
+        Metrics = new(reading, prepared, installed, Stopwatch.GetElapsedTime(started).TotalMilliseconds,
+            _cache.Count, _cache.Hits, _cacheMisses, _cache.Evictions, _working.Count, _proxies.Count,
+            _peakStageMillis, _peakInstallMillis, _peakReleaseMillis);
+    }
+
+    private readonly record struct ProxyCandidate(VoyageCoastDefinition Coast, float Distance, float Rank);
+
+    private sealed class CoastSlots
+    {
+        public const float FacilitiesPriorityOffset = 48f;
+        public VoyageSceneSlot Terrain { get; }
+        public VoyageSceneSlot Facilities { get; }
+        public VoyageSceneSlot Proxy { get; }
+        public bool IsReady => Terrain.Available && (Facilities?.Available ?? true);
+        public string Failure => Terrain.Failure.Length > 0 ? Terrain.Failure : Facilities?.Failure ?? "";
+
+        public CoastSlots(VoyageCoastDefinition coast)
+        {
+            Terrain = new(coast.CollisionAndTerrain, coast.Center, VoyageSceneSlot.Layer.Near);
+            if (coast.Facilities.Length > 0) Facilities = new(coast.Facilities, coast.Center, VoyageSceneSlot.Layer.Near);
+            if (coast.Proxy.Length == 0) return;
+            Proxy = new(coast.Proxy, coast.Center, VoyageSceneSlot.Layer.Proxy);
+            Terrain.Show = false;
+            if (Facilities != null) Facilities.Show = false;
+        }
+
+        public void UpdateProxy()
+        {
+            if (Proxy == null) return;
+            bool showNear = IsReady;
+            Terrain.Show = showNear;
+            Terrain.ApplyVisibility();
+            if (Facilities != null)
+            {
+                Facilities.Show = showNear;
+                Facilities.ApplyVisibility();
+            }
+            Proxy.Show = !showNear;
+            Proxy.ApplyVisibility();
+        }
+    }
+}

@@ -1,5 +1,8 @@
 extends ColorRect
 
+const VOYAGE_REPLAY_ARGUMENT := "voyage-replay"
+const VOYAGE_REPLAY_SCENE := "res://tests/voyage_route_replay.tscn"
+
 @export_file("*.tscn") var patrol_scene: String
 @onready var status_label: Label = %Status
 @onready var progress_bar: ProgressBar = %Progress
@@ -7,6 +10,8 @@ var progress: Array = []
 var preparing := false
 
 func _ready() -> void:
+	if OS.get_cmdline_user_args().has(VOYAGE_REPLAY_ARGUMENT):
+		patrol_scene = VOYAGE_REPLAY_SCENE
 	# Load shared shader includes on one worker while the main thread presents the loading screen.
 	var error := ResourceLoader.load_threaded_request(patrol_scene, "PackedScene")
 	if error != OK:

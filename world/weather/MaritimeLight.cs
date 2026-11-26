@@ -214,6 +214,11 @@ public partial class MaritimeLight : WorldEnvironment
         _channel.Illuminate(strike, pulse);
     }
 
+    internal void RebaseDischarge(LightningStrike strike, LightningPulse pulse)
+    {
+        if (pulse.Cloud > 0f) AimCloudLight(strike.Cloud.Lerp(strike.End, pulse.CloudTravel));
+    }
+
     private void AimCloudLight(Vector3 cloudPosition)
     {
         const float CloudLightRange = 1350f;

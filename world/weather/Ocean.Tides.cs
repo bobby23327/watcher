@@ -125,9 +125,6 @@ public partial class Ocean
         _shelf?.SetShaderParameter("u_PoolWind", velocity);
     }
 
-    private float ParcelHeight(Vector2 source, Vector2 position, float fftHeight) =>
-        AttenuatedParcelHeight(position, fftHeight, _pools.Attenuation(source));
-
     private float AttenuatedParcelHeight(Vector2 position, float fftHeight, float attenuation)
     {
         float mean = Mathf.Lerp(WaveEnvelope, MeanLocalHeight(position), attenuation);

@@ -1,16 +1,23 @@
 #include "res://world/weather/coastal_grid.gdshaderinc"
 
 uniform sampler2D coastal_bed : hint_default_white, repeat_disable, filter_linear;
+uniform bool voyage_open_water = false;
 
 const vec2 BED_DEPTH_RANGE_M = vec2(-2.0, 48.0);
 const vec2 SHOALING_DEPTH_M = vec2(1.0, 11.0);
+const float WIND_FETCH_PROBE_STEP_M = 8.0;
+const int WIND_FETCH_PROBES = 4;
 
 float sounding_spacing_m() {
     return coastal_grid.x > 0.0 ? 1.0 / (coastal_grid.x * float(textureSize(coastal_bed, 0).x)) : 1.0;
 }
 
 vec4 coastal_bed_sample(vec2 world_xz) {
-	return textureLod(coastal_bed, survey_uv(world_xz, textureSize(coastal_bed, 0)), 0.0);
+	vec2 uv = survey_uv(world_xz, textureSize(coastal_bed, 0));
+	if (voyage_open_water && any(notEqual(uv, clamp(uv, vec2(0.0), vec2(1.0))))) {
+		return vec4(1.0, 0.0, 0.0, -BED_DEPTH_RANGE_M.y);
+	}
+	return textureLod(coastal_bed, uv, 0.0);
 }
 
 vec2 coastal_sounding(vec2 world_xz) {
@@ -23,9 +30,14 @@ float coastal_bed_depth_m(vec2 world_xz) {
 }
 
 float local_wind_exposure(vec2 point, vec2 heading) {
+	if (voyage_open_water) {
+		vec2 uv = survey_uv(point, textureSize(coastal_bed, 0));
+		vec2 reach = coastal_grid.xy * WIND_FETCH_PROBE_STEP_M * float(WIND_FETCH_PROBES);
+		if (any(lessThan(uv, -reach)) || any(greaterThan(uv, vec2(1.0) + reach))) return 1.0;
+	}
 	float shelter = 0.0;
-	for (int i = 1; i <= 4; i++) {
-		float depth = coastal_bed_depth_m(point - heading * (8.0 * float(i)));
+	for (int i = 1; i <= WIND_FETCH_PROBES; i++) {
+		float depth = coastal_bed_depth_m(point - heading * (WIND_FETCH_PROBE_STEP_M * float(i)));
 		float land = 1.0 - smoothstep(-1.4, 0.3, depth);
 		shelter = max(shelter, land * (1.0 - 0.17 * float(i)));
 	}

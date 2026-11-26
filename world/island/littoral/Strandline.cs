@@ -11,18 +11,35 @@ public partial class Strandline : Skeleton3D, IEnvironmentPlayback
     private bool _sampleAll;
     private double _elapsed;
     private float _rate = 1;
+    private bool _voyageDormant;
+    private bool WaterPaused => _rate == 0f || _voyageDormant;
 
     public float EnvironmentRate
     {
         set
         {
-            if ((value == 0) != (_rate == 0) && _bodies != null)
-            {
-                foreach (var body in _bodies) body.PauseWater(value == 0);
-                _sampleAll = value > 0;
-            }
+            if (!float.IsFinite(value) || value < 0f) throw new ArgumentOutOfRangeException(nameof(value));
+            bool wasPaused = WaterPaused;
             _rate = value;
+            ApplyWaterPause(wasPaused, sampleOnResume: true);
         }
+    }
+
+    internal void SetVoyageDormant(bool dormant)
+    {
+        if (_voyageDormant == dormant) return;
+        bool wasPaused = WaterPaused;
+        _voyageDormant = dormant;
+        ApplyWaterPause(wasPaused, sampleOnResume: false);
+        SetPhysicsProcess(!dormant && _sea != null);
+    }
+
+    private void ApplyWaterPause(bool wasPaused, bool sampleOnResume)
+    {
+        bool paused = WaterPaused;
+        if (paused == wasPaused || _bodies == null) return;
+        foreach (var body in _bodies) body.PauseWater(paused);
+        _sampleAll = !paused && sampleOnResume;
     }
 
     public override void _Ready()
@@ -31,7 +48,7 @@ public partial class Strandline : Skeleton3D, IEnvironmentPlayback
         for (int i = 0; i < _bodies.Length; i++)
             _bodies[i] = GetNode<ShoreBody>(GetBoneName(i).ToString());
         if (_sea != null) _samples = new ShoreWaterSampler(_sea, _bodies.Length);
-        SetPhysicsProcess(_sea != null);
+        SetPhysicsProcess(_sea != null && !_voyageDormant);
     }
 
     public void BindOcean(IDriftSea sea)
@@ -39,7 +56,7 @@ public partial class Strandline : Skeleton3D, IEnvironmentPlayback
         ArgumentNullException.ThrowIfNull(sea);
         _sea = sea;
         if (_bodies != null) _samples = new ShoreWaterSampler(sea, _bodies.Length);
-        SetPhysicsProcess(true);
+        SetPhysicsProcess(!_voyageDormant);
     }
 
     public long[] GetShoreQueryTotals() =>

@@ -1,0 +1,36 @@
+using Godot;
+
+public partial class Weather
+{
+    private const float WeatherKilometresPerMetre = 0.001f;
+    private Vector2 _voyageOrigin;
+
+    internal void SetVoyageOrigin(Vector2 originOffset)
+    {
+        _sea.SetVoyageOrigin(originOffset);
+        var shift = _voyageOrigin - originOffset;
+        if (shift == Vector2.Zero) return;
+        _voyageOrigin = originOffset;
+        RebaseWeatherCells(shift * WeatherKilometresPerMetre);
+        _influences.SetVoyageOrigin(originOffset);
+        _patchCenterMeters += shift;
+        _lightning.Rebase(new Vector3(shift.X, 0, shift.Y));
+        _air.RebaseDischarge(_lightning.Strike, _lightning.Pulse);
+        UpdateCoverage(0);
+        InvalidateCloudMaps();
+    }
+
+    private void RebaseWeatherCells(Vector2 shift)
+    {
+        _cloudWind.Rebase(shift);
+        _eventCell?.Rebase(shift);
+        if (_clearingCell.Z > 0)
+        {
+            _clearingCell.X += shift.X;
+            _clearingCell.Y += shift.Y;
+            _cloudWind.ApplyDrift(_air.Clouds);
+        }
+        _publishedCloudWind = (_cloudWind.LowDriftKm, ActiveCell.CellAxis);
+        PublishCloudWind();
+    }
+}

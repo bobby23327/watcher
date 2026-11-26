@@ -49,7 +49,13 @@ internal sealed class EnvironmentPlayback : IDisposable
     {
         _nodes.Flush();
         if (elapsed == 0) return;
-        Seconds += elapsed;
+        SetSeconds(Seconds + elapsed);
+    }
+
+    internal void SetSeconds(double seconds)
+    {
+        if (!double.IsFinite(seconds) || seconds < 0d) throw new ArgumentOutOfRangeException(nameof(seconds));
+        Seconds = seconds;
         foreach (var geometry in _animated)
             geometry.SetInstanceShaderParameter(SecondsUniform, (float)Seconds);
     }

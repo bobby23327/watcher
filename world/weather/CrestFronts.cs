@@ -25,6 +25,7 @@ public partial class CrestFronts : MultiMeshInstance3D
     private readonly CrestSegment[] _activeSegments = new CrestSegment[CrestFrontTracker.Capacity];
     private readonly CrestSegment[] _rollingTips = new CrestSegment[CrestFrontTracker.Capacity];
     private ShaderMaterial _lip;
+    internal ShaderMaterial SkyReflectionMaterial => _lip;
     private ShaderMaterial _beachLip;
     private MultiMesh _beachRibbons;
     private WaveParticles _localWaves;

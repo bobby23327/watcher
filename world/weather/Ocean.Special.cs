@@ -118,9 +118,12 @@ public partial class Ocean
         var seaward = -_oceanFft.IncidentHeading;
         int steps = Mathf.CeilToInt(TerrainSurvey.Bounds.Size.Length() / ProbeStep) + 1;
         for (int i = 0; i < steps; i++, probe += seaward * ProbeStep)
-            if (TerrainSurvey.ShoreProfile(probe, OffshoreRiseMeters).Depth + TideLevel >= MinDepth) return probe;
+            if (RogueDepthAt(probe) >= MinDepth) return probe;
         throw new InvalidOperationException("No open water was found along the incoming swell.");
     }
+
+    private float RogueDepthAt(Vector2 probe) => _voyageEnabled && !TerrainSurvey.Bounds.HasPoint(probe)
+        ? MeanCoastalDepth(probe) : TerrainSurvey.ShoreProfile(probe, OffshoreRiseMeters).Depth + TideLevel;
 
     internal void StopWave(SpecialWave wave)
     {

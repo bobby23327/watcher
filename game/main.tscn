@@ -13,6 +13,7 @@
 [node name="IslandPatrol" instance=ExtResource("1")]
 script = ExtResource("2")
 DeveloperSurveyPath = "res://survey/survey_module.tscn"
+EnableVoyage = true
 
 [node name="PlayerStart" type="Marker3D" parent="."]
 position = Vector3(0, 22.04, 5.14)
@@ -57,6 +58,25 @@ text = "设置"
 [node name="Tools" type="Button" parent="PatrolBreak/Center/Panel/Actions"]
 unique_name_in_owner = true
 text = "开发导览  [～]"
+
+[node name="SaveVoyage" type="Button" parent="PatrolBreak/Center/Panel/Actions"]
+unique_name_in_owner = true
+visible = false
+custom_minimum_size = Vector2(180, 42)
+text = "保存航程"
+
+[node name="RecoverVoyage" type="Button" parent="PatrolBreak/Center/Panel/Actions"]
+unique_name_in_owner = true
+visible = false
+custom_minimum_size = Vector2(180, 42)
+text = "返回安全泊位"
+
+[node name="ConfirmRecovery" type="ConfirmationDialog" parent="."]
+unique_name_in_owner = true
+title = "返回安全泊位"
+ok_button_text = "返回"
+dialog_text = "将你和小艇送回最近确认的安全泊位。"
+cancel_button_text = "取消"
 
 [node name="SettingsPanel" parent="." node_paths=PackedStringArray("Shore", "Beacon") instance=ExtResource("settings")]
 Shore = NodePath("../WatchStation/Weather/Sea/Surf")

@@ -15,7 +15,7 @@ public partial class FoamTransport : Node
     [
         "shoal_radii_m", "eddy_center_m", "current_speeds", "eddy_motion",
         "coastal_grid", "wave_scale", "u_CoastBounds", "u_TideLevel", "u_WaveEnvelope",
-        "orbital_steepness",
+        "orbital_steepness", "swell_grid_half_intervals",
         "shore_wave_heading",
         "rock_chart", "rock_slices", "rock_lap_activity",
         "shoreline_extent",
@@ -169,6 +169,12 @@ public partial class FoamTransport : Node
         water.SetShaderParameter("foam_history_blend", blendWeight);
         _beach?.SetShaderParameter("foam_history_blend", blendWeight);
         _wetReceivers?.Reflections.Interpolate(blendWeight);
+    }
+
+    internal void ResetVoyageHistory(float clock, ShaderMaterial water)
+    {
+        _lastFrameClock = clock;
+        ClearHistory(water);
     }
 
     private void ClearHistory(ShaderMaterial water)

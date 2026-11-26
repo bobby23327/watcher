@@ -1,0 +1,224 @@
+using Godot;
+using System;
+using System.Collections.Generic;
+using System.Threading.Tasks;
+
+public partial class VoyageContentTest : AsyncSceneTest
+{
+    private const ulong MaximumLoadMilliseconds = 15_000;
+    private const float GroundTolerance = 0.10f;
+    private readonly VoyageChart _chart = VoyageChart.Load();
+    private VoyageStreaming _streamer;
+
+    protected override async Task RunTest()
+    {
+        ValidateChart();
+        _streamer = AttachStreamer(_chart);
+        AttachExistingBeach();
+        await SettleAt(_chart.HomeBerth, 2);
+        CheckMainLanding();
+        await CheckDestination();
+        await CheckWarmReturn();
+        CheckCacheOrder();
+        await CheckSparseSelection();
+        GD.Print("Voyage chart passed: sector selection, bounded proxy and cache residency, warm collision re-entry and walkable landings.");
+        Quit();
+    }
+
+    private VoyageStreaming AttachStreamer(VoyageChart chart)
+    {
+        var streamer = new VoyageStreaming();
+        streamer.Configure(chart);
+        Root.AddChild(streamer);
+        return streamer;
+    }
+
+    private async Task CheckWarmReturn()
+    {
+        var destination = _chart.Berths[1];
+        int misses = _streamer.Metrics.CacheMisses;
+        _streamer.SetOrigin(Vector2.Zero);
+        await SettleAt(_chart.HomeBerth, 2);
+        Require(_streamer.GetNodeOrNull<Node3D>("KittiwakeCoast") == null, "Releasing the destination kept its collision.");
+        Require(_streamer.GetNode<Node3D>("KittiwakeFar").Visible, "Returning home should restore the distant silhouette.");
+        Require(_streamer.Metrics.Cached == 2 && _streamer.Metrics.CacheHits == 1, "Home did not reuse its warm scene.");
+        Require(!_streamer.CanEnter(Xz(destination.Land)), "The inactive cache must not make a coastline navigable.");
+        const float ReturnOrigin = 2048f;
+        _streamer.SetOrigin(new(0, ReturnOrigin));
+        await SettleAt(destination, 3);
+        Require(_streamer.Metrics.CacheHits == 3 && _streamer.Metrics.CacheMisses == misses,
+            "Revisiting the destination should reuse its terrain and facilities without another threaded read.");
+        CheckHeight(destination.Land - new Vector3(0, 0, ReturnOrigin), GroundTolerance, "warm translated jetty");
+    }
+
+    private static void CheckCacheOrder()
+    {
+        const string Path = "res://world/voyage/island/station_landing.tscn";
+        const int Capacity = 2;
+        var resource = GD.Load<PackedScene>(Path) ?? throw new InvalidOperationException($"Could not load {Path}.");
+        var oldest = new VoyageSceneSlot(Path, new(0, 0), VoyageSceneSlot.Layer.Near);
+        var next = new VoyageSceneSlot(Path, new(0, 512), VoyageSceneSlot.Layer.Near);
+        var newest = new VoyageSceneSlot(Path, new(0, 1024), VoyageSceneSlot.Layer.Near);
+        var cache = new VoyageSceneCache(Capacity);
+        cache.Keep(oldest, resource);
+        cache.Keep(next, resource);
+        Require(cache.TryTake(oldest, out var reused) && reused == resource, "The oldest scene should be reusable before eviction.");
+        cache.Keep(oldest, reused);
+        cache.Keep(newest, resource);
+        Require(cache.Count == Capacity && cache.Evictions == 1, "The inactive cache exceeded its capacity.");
+        Require(!cache.TryTake(next, out _) && cache.TryTake(oldest, out _), "The cache must evict the least recently used scene.");
+    }
+
+    private async Task CheckSparseSelection()
+    {
+        _streamer.QueueFree();
+        await ToSignal(this, SignalName.ProcessFrame);
+        var chart = CreateDenseChart();
+        _streamer = AttachStreamer(chart);
+        await SettleAt(chart.HomeBerth, 1 + VoyageStreaming.ProxyCapacity);
+        var metrics = _streamer.Metrics;
+        Require(metrics.TrackedSlots == 1 + VoyageStreaming.ProxyCapacity && metrics.SelectedProxies == VoyageStreaming.ProxyCapacity,
+            "The streamer tracked distant near-scenes or exceeded the proxy budget.");
+        var distant = Xz(chart.Berths[1].Land);
+        Require(!_streamer.CanEnter(distant), "An indexed but unloaded remote shore must stay guarded.");
+        var home = Xz(chart.HomeBerth.Land);
+        _streamer.Tick(home, home);
+        metrics = _streamer.Metrics;
+        _streamer.Tick(distant, distant);
+        Require(_streamer.Metrics == metrics, "Physics catch-up must spend at most one streaming slice per rendered frame.");
+    }
+
+    private VoyageChart CreateDenseChart()
+    {
+        const int DistanceBetweenIslands = 2600;
+        const int GridRadius = 2;
+        var home = _chart.Coasts[0];
+        var coasts = new List<VoyageCoastDefinition> { home };
+        for (int x = -GridRadius; x <= GridRadius; x++)
+        for (int z = -GridRadius; z <= GridRadius; z++)
+        {
+            if (x == 0 && z == 0) continue;
+            var center = new Vector2(x, z) * DistanceBetweenIslands;
+            coasts.Add(CopyDestination($"island_{x}_{z}", center));
+        }
+        return new VoyageChart(new VoyageChartDefinition
+        {
+            Bounds = _chart.Bounds, Coasts = coasts.ToArray(), HomeId = home.Id, DestinationId = coasts[1].Id,
+        });
+    }
+
+    private VoyageCoastDefinition CopyDestination(string id, Vector2 center)
+    {
+        var original = _chart.Coasts[1];
+        var offset = center - original.Center;
+        var shift = new Vector3(offset.X, 0, offset.Y);
+        return new VoyageCoastDefinition
+        {
+            Id = id, Center = center, Shoreline = original.Shoreline, DepthProfile = original.DepthProfile,
+            CoastalBounds = new(original.CoastalBounds.Position + offset, original.CoastalBounds.Size),
+            CollisionAndTerrain = original.CollisionAndTerrain, Facilities = original.Facilities, Proxy = original.Proxy,
+            Landing = original.Landing + shift, Mooring = original.Mooring + shift,
+        };
+    }
+
+    private void ValidateChart()
+    {
+        Require(_chart.Bounds.Size == new Vector2(16000, 16000), "Incorrect chart extent.");
+        Require(_chart.Shorelines.Length == 3 && _chart.Berths.Count == 2, "Expected two main coast contours and one destination.");
+        Require(VoyageChartIndex.Cell(new(-0.1f, 0)).X == -1, "Negative sectors must floor.");
+        Require(float.IsPositiveInfinity(_chart.DestinationDepth(Xz(_chart.HomeBerth.Boat))), "Home must use its own soundings.");
+        float approach = _chart.DestinationDepth(Xz(_chart.Berths[1].Boat));
+        Require(approach >= 1.5f, $"Destination berth has inadequate charted depth: {approach} m.");
+        using var depth = _chart.CreateDestinationDepthTexture();
+        Require(depth.GetWidth() == depth.GetHeight(), "Destination soundings should produce a square texture.");
+    }
+
+    private void AttachExistingBeach()
+    {
+        var shape = GD.Load<Shape3D>("res://world/island/littoral/baked/shelf_collision.res");
+        var beach = new StaticBody3D();
+        beach.AddChild(new CollisionShape3D { Shape = shape });
+        Root.AddChild(beach);
+    }
+
+    private async Task SettleAt(VoyageBerth berth, int expectedInstalled)
+    {
+        var global = Xz(berth.Land);
+        ulong started = Time.GetTicksMsec();
+        bool settled = false;
+        while (Time.GetTicksMsec() - started < MaximumLoadMilliseconds)
+        {
+            _streamer.Tick(global, global);
+            await ToSignal(this, SignalName.ProcessFrame);
+            await ToSignal(this, SignalName.PhysicsFrame);
+            var metrics = _streamer.Metrics;
+            Require(metrics.Reading <= 2, "The streaming read budget was exceeded.");
+            Require(metrics.Cached <= VoyageStreaming.NearCacheCapacity, "The inactive cache exceeded the scene budget.");
+            bool ready = _streamer.RequiredReady(global) && metrics.Installed == expectedInstalled && metrics.Reading == 0;
+            if (ready && settled) return;
+            settled = ready;
+        }
+        throw new InvalidOperationException($"Timed out preparing {berth.Id}. {_streamer.BlockedReason(global)}");
+    }
+
+    private void CheckMainLanding()
+    {
+        CheckHeight(_chart.HomeBerth.Land, GroundTolerance, "main jetty");
+        float beach = GroundHeight(new(-6.2f, 4, 27));
+        float ramp = GroundHeight(new(-6.2f, 4, 28.3f));
+        Require(Mathf.Abs(ramp - beach) < 0.38f, $"The ramp cannot be reached from the sand ({beach}, {ramp}).");
+        float keelClearance = -GroundHeight(_chart.HomeBerth.Boat + Vector3.Up * 3);
+        Require(keelClearance > 1, $"The home berth boat would bottom out ({keelClearance} m).");
+    }
+
+    private async Task CheckDestination()
+    {
+        var destination = _chart.Berths[1];
+        Require(!_streamer.CanEnter(Xz(destination.Land)), "An unloaded coastline was considered navigable.");
+        Require(_streamer.CanEnter(new(0, 800)), "Open ocean started a blocking load.");
+        await SettleAt(destination, 3);
+        Require(_streamer.CanEnter(Xz(destination.Land)), "The installed coastline remained blocked.");
+        Require(!_streamer.GetNode<Node3D>("KittiwakeFar").Visible, "Near and far destination models must not overlap.");
+        CheckHeight(destination.Land, GroundTolerance, "destination jetty");
+        CheckWalkingGrade();
+        _streamer.SetOrigin(new(0, 1536));
+        await ToSignal(this, SignalName.PhysicsFrame);
+        await ToSignal(this, SignalName.PhysicsFrame);
+        CheckHeight(destination.Land - new Vector3(0, 0, 1536), GroundTolerance, "translated destination jetty");
+    }
+
+    private void CheckWalkingGrade()
+    {
+        const int ShoreZ = 1528, LookoutZ = 1622, SamplesPerMeter = 2;
+        float last = GroundHeight(new(0, 40, ShoreZ));
+        for (int sample = 1; sample <= (LookoutZ - ShoreZ) * SamplesPerMeter; sample++)
+        {
+            float z = ShoreZ + (float)sample / SamplesPerMeter;
+            float ground = GroundHeight(new(0, 40, z));
+            Require(Mathf.Abs(ground - last) <= 0.39f, $"Walk to lookout hits a steep grade at {z}: {last} to {ground}.");
+            last = ground;
+        }
+        Require(last >= 20, "The walk should reach the signal house overlook.");
+    }
+
+    private void CheckHeight(Vector3 nominal, float tolerance, string label)
+    {
+        float actual = GroundHeight(nominal + Vector3.Up * 2);
+        Require(Mathf.Abs(actual - nominal.Y) < tolerance, $"Unexpected {label} height: {actual} instead of {nominal.Y}.");
+    }
+
+    private float GroundHeight(Vector3 above)
+    {
+        var query = PhysicsRayQueryParameters3D.Create(above, above - Vector3.Up * 65);
+        var hit = Root.World3D.DirectSpaceState.IntersectRay(query);
+        if (hit.Count == 0) throw new InvalidOperationException($"No ground was found beneath {above}.");
+        return hit["position"].AsVector3().Y;
+    }
+
+    private static Vector2 Xz(Vector3 point) => new(point.X, point.Z);
+
+    private static void Require(bool condition, string reason)
+    {
+        if (!condition) throw new InvalidOperationException(reason);
+    }
+}

@@ -13,6 +13,8 @@ public partial class Main : IslandVisit
     }
 
     [Export(PropertyHint.File, "*.tscn")] public string DeveloperSurveyPath { get; set; } = "";
+    [Export] public bool EnableVoyage { get; set; }
+    [Export] public string VoyageSavePath { get; set; } = "user://voyage.json";
     private bool CanTour => OS.IsDebugBuild() && !string.IsNullOrEmpty(DeveloperSurveyPath);
     private GroundTracks _tracks;
     private Window _window;
@@ -20,6 +22,8 @@ public partial class Main : IslandVisit
     public Marker3D Start { get; private set; }
     private CanvasLayer _breakPanel;
     private SettingsPanel _settings;
+    private VoyageRuntime _voyage;
+    internal VoyageRuntime Voyage => _voyage;
     private Session _session = Session.Patrol;
 
     public override void _Ready()
@@ -41,7 +45,15 @@ public partial class Main : IslandVisit
         _window.FocusExited += SuspendForFocusLoss;
         _window.FocusEntered += ResumeOnFocus;
         SpawnPlayer();
+        if (EnableVoyage) PrepareVoyage();
         SetSession(Session.Patrol);
+    }
+
+    private void PrepareVoyage()
+    {
+        _voyage = new VoyageRuntime { Name = "Voyage" };
+        AddChild(_voyage);
+        _voyage.Configure(this);
     }
 
     private void BindTracks()
@@ -71,6 +83,19 @@ public partial class Main : IslandVisit
         var tools = GetNode<Button>("%Tools");
         tools.Visible = CanTour;
         tools.Pressed += () => SetSession(Session.DeveloperSurvey);
+        if (EnableVoyage) BindVoyageMenu();
+    }
+
+    private void BindVoyageMenu()
+    {
+        var save = GetNode<Button>("%SaveVoyage");
+        var recover = GetNode<Button>("%RecoverVoyage");
+        var confirm = GetNode<ConfirmationDialog>("%ConfirmRecovery");
+        save.Show();
+        recover.Show();
+        save.Pressed += () => _voyage.SaveNow();
+        recover.Pressed += () => confirm.PopupCentered();
+        confirm.Confirmed += () => _voyage.RecoverToBerth();
     }
 
     private void OnSettingsClosed() => SetSession(Session.CursorReleased);
@@ -126,14 +151,15 @@ public partial class Main : IslandVisit
         var touring = next == Session.DeveloperSurvey;
         if (touring) LoadSurvey();
         _session = next;
-        var walking = next == Session.Patrol;
+        bool playing = next == Session.Patrol;
         if (touring && previous != Session.DeveloperSurvey) Station.Ocean.Sea.ClearSpecialWaves();
-        Station.Ocean.Sea.SetPatrolWaves(walking, Station.Ocean.WeatherSeed);
+        Station.Ocean.Sea.SetPatrolWaves(playing, Station.Ocean.WeatherSeed);
         if (!touring && HasSurvey && previous == Session.DeveloperSurvey) Tour.SetActive(false);
         _breakPanel.Visible = next == Session.CursorReleased;
-        Player.SetControlled(walking);
+        if (_voyage != null) _voyage.SetPlayerActive(playing);
+        else Player.SetControlled(playing);
         if (touring) Tour.SetActive(true);
-        Input.MouseMode = walking ? Input.MouseModeEnum.Captured : Input.MouseModeEnum.Visible;
+        Input.MouseMode = playing ? Input.MouseModeEnum.Captured : Input.MouseModeEnum.Visible;
         if (next == Session.Settings)
             _settings.Open();
         if (next == Session.CursorReleased)
@@ -158,6 +184,11 @@ public partial class Main : IslandVisit
 
     public override void _Input(InputEvent @event)
     {
+        if (_session == Session.Patrol && _voyage?.ReceiveInput(@event) == true)
+        {
+            GetViewport().SetInputAsHandled();
+            return;
+        }
         if (@event is not InputEventKey key || !key.Pressed || key.Echo)
             return;
         if (_session == Session.Settings)

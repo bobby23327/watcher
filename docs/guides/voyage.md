@@ -1,0 +1,43 @@
+# 群岛航行
+
+从正式巡视进入，沿主岛南岸走到新木栈桥，靠近船时按 E 登上甲板，再按 E 驾驶。W/S 是推进和倒车，A/D 是转向。T 解缆或系缆，R 下锚或起锚。按 E 离开驾驶位后可在甲板走动，也可以直接入水。游到船尾梯附近按 E 重新登船。手柄用左摇杆驾驶，X 交互，Y 操作锚，右肩键操作缆绳。
+
+首条航线由主岛向南约 1.5 公里到 Kittiwake 岛的北岸码头。码头西侧的沙岸可以游上去，岸上路径通往信号瞭望站。驾驶台有实体罗盘与海图屏幕。玩家进入海图外缘前 100 米时可见能量屏障。暂停菜单提供保存和返回最近系缆的安全泊位，关窗会尝试保存。续玩先准备玩家所在区域，再恢复驾驶、步行或游泳。
+
+## 制作与装配
+
+| 内容 | 编辑入口 |
+| --- | --- |
+| 海图范围、岛岸坐标和泊位 | [north_reach.tres](../../world/voyage/north_reach.tres)。同一坐标用于渲染、寻址、测深、碰撞和存档。海图 X 朝东，Z 朝南。 |
+| 岛体、岸线和信号站 | 近场地形与碰撞、设施、远景代理分开发布。使用 [Kittiwake 烘焙脚本](../../world/voyage/authoring/bake_kittiwake.mjs) 生成划分后的岛体网格。 |
+| 船体与驾驶 | [小艇场景](../../game/voyage/boat/survey_boat.tscn) 保存驾驶席、甲板、船梯和仪表安装位置。[BoatDrive](../../game/voyage/boat/BoatDrive.cs) 保存操船参数。 |
+| 正式场景装配 | [VoyageRuntime](../../game/voyage/VoyageRuntime.cs) 管理小艇、玩家、场景原点和交互。`VoyageStreaming` 每帧最多推进一个分区装配阶段，后台最多两份读取。 |
+| 水面 | [Ocean.Voyage](../../world/weather/Ocean.Voyage.cs) 启用共享海面。主岛继续用完整海岸测绘和潮池求解；Kittiwake 使用局部测深、潮位与近岸泡沫。 |
+
+海图以 512 米格登记靠岸内容。流送器用当前位置和预测位置选近岸候选，按海岸边界的距离在 512 米内预读、256 米内装配、640 米外释放。近岸碰撞要完成一个物理步才算就绪。远景每移动 256 米重选，最多选 12 个代理，近岸装配优先于远景。每个渲染帧最多实例化、挂载或卸载一个场景，物理追帧共用这个额度。
+
+离开岸区后，碰撞和场景节点卸载。LRU 最多保留 6 个最近卸载的近景 `PackedScene` 资源，折返时按当时的原点重新实例化。同一岛的地形与设施分别计项。上限以条目计量，Godot 管理底层共享贴图、网格依赖与实际显存释放。
+
+玩家离局部原点超过 1,024 米时迁移物理坐标。主岛远离后暂停部分岸上活动，保留主站点场景与远处的灯塔地标。正式航行使用每边 254 级细分的共享海面，CPU 水线查询与渲染采用同一网格间距。离岸驾驶时暂停岸物物理，背对主岛出航时减少画面外的岸沫和飞沫更新。
+
+导出预设 `Windows Voyage` 包含完整资源目录，因此海图中用字符串引用的流送素材也进入包体。使用选择性导出时，需显式纳入所有海图中的地形、设施、代理和小艇场景。导出模板版本与 `watcher.csproj` 的 Godot .NET SDK 匹配。
+
+```powershell
+node world/voyage/authoring/bake_kittiwake.mjs
+New-Item -ItemType Directory -Force .godot/voyage-export | Out-Null
+& .\tools\godot.ps1 --headless --export-release 'Windows Voyage' .godot/voyage-export/watcher.exe
+```
+
+## 验证
+
+```powershell
+& .\tools\godot.ps1 --headless --import --build-solutions
+& .\tools\godot.ps1 --headless --fixed-fps 60 --script res://tests/VoyagePatrol.cs
+& .\tools\godot.ps1 --headless --script res://tests/SurveyBoatTest.cs
+& .\tools\godot.ps1 --headless --script res://tests/VoyageSeaContinuity.cs
+& .\tools\godot.ps1 --headless --script res://world/voyage/authoring/VoyageContentTest.cs
+```
+
+性能用 Windows Release 和 Forward+ D3D12 原生 1080p 测整段航程。关闭限帧和垂直同步，区分冷、热缓存。分别记录主岛出港、外海、Kittiwake 进港和折返的帧时分位数、流送耗时和驻留数量。预计门槛为 P95 不超过 16.7 ms、P99 不超过 22.2 ms，启用和首次绘制的阻塞峰值不超过 33.3 ms。数据应注明显卡、画质、天气、缓存与窗口设置。
+
+用 `watcher.exe --rendering-driver d3d12 --resolution 1920x1080 -- voyage-replay` 运行导出包的自动回放。可追加 `round-trip`、`squall` 或 `night`。`probe` 采样出港、深水和新岛岸外，追加 `look-ashore` 增测港外回望主岛。`walk` 从正式巡视出生点横向往返步行。`audit` 逐帧记录模拟耗时、物理步数、托管分配和反射遮挡图重建次数。`without-paint` 用于分离厚涂开销。整段指标写入 `user://voyage-replay-metrics.log`，逐帧数据写入同目录的 `voyage-audit-*.csv`。[实施记录与帧时](../tasks/voyage-north-reach.md)

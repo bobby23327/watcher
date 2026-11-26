@@ -1,0 +1,291 @@
+using Godot;
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Threading.Tasks;
+
+public partial class VoyageRouteReplay : Node
+{
+    private const string GamePath = "res://game/main.tscn";
+    private const string Forward = "survey_forward", Left = "survey_left", Right = "survey_right";
+    private const float OpenSeaArrival = 9f;
+    private const float HarbourArrival = 3f;
+    private const float FullPowerDistance = 25f;
+    private const float SecondsPerLegLimit = 390f;
+    private const double BytesPerMib = 1024d * 1024d;
+    private const float MinimumThrottle = 0.34f;
+    private const float RudderRange = 0.45f;
+    private const int ProbeWarmupFrames = 60;
+    private const int ProbeSampleFrames = 240;
+    private const float WalkDirectionSeconds = 2f;
+    private const float MinimumWalkSeconds = 8f;
+    private const float MinimumWalkTravelMeters = 1f;
+    private const string MetricsFile = "user://voyage-replay-metrics.log";
+    private Main _game;
+    private Window Root => GetTree().Root;
+    private VoyageRuntime Runtime => _game.Voyage;
+    private SurveyBoat Boat => Runtime.Boat;
+    private VoyageStreaming Streaming => Runtime.GetNode<VoyageStreaming>("Sectors");
+    private readonly List<double> _frameMs = new();
+    private readonly List<double> _gpuMs = new();
+    private readonly List<double> _renderCpuMs = new();
+    private double _streamPeakMs;
+    private double _peakVideoMib;
+    private double _peakProcessMib;
+    private long _lastFrame;
+    private Rid _profileViewport;
+    private VoyageReplayAudit _audit;
+
+    public override void _Ready() => Callable.From(RunReplay).CallDeferred();
+
+    private async void RunReplay()
+    {
+        try
+        {
+            await OpenPatrol();
+            bool walk = HasOption("walk");
+            if (walk) await RunWalkingProbe();
+            if (!walk || HasOption("probe")) await RunSailingReplay();
+            GetTree().Quit();
+        }
+        catch (Exception failure)
+        {
+            GD.PushError(failure.ToString());
+            Report(failure.ToString());
+            GetTree().Quit(1);
+        }
+        finally
+        {
+            DriveInput(Vector2.Zero);
+            if (GodotObject.IsInstanceValid(_game)) _game.QueueFree();
+        }
+    }
+
+    private async Task RunSailingReplay()
+    {
+        await PrepareHelm();
+        if (HasOption("probe"))
+        {
+            await RunProbes();
+            return;
+        }
+        await RunOutbound();
+        if (HasOption("round-trip")) await RunReturn();
+    }
+
+    private async Task OpenPatrol()
+    {
+        _game = GD.Load<PackedScene>(GamePath).Instantiate<Main>();
+        _game.VoyageSavePath = $"user://voyage-replay-{Guid.NewGuid():N}.json";
+        Root.AddChild(_game);
+        Root.Scaling3DScale = 1f;
+        Root.Msaa3D = Viewport.Msaa.Msaa2X;
+        DisplayServer.WindowSetVsyncMode(DisplayServer.VSyncMode.Disabled);
+        if (DisplayServer.GetName() != "headless")
+        {
+            _profileViewport = Root.GetViewportRid();
+            RenderingServer.ViewportSetMeasureRenderTime(_profileViewport, true);
+        }
+        Engine.MaxFps = 0;
+        _game.Station.SetWeatherPreset(HasOption("squall") ? WeatherPreset.Squall : WeatherPreset.SeaBreeze);
+        if (HasOption("night")) _game.Station.Clock.SetHour(22d);
+        if (HasOption("without-paint")) _game.Paint.SetPaintEnabled(false);
+        if (HasOption("audit")) _audit = new VoyageReplayAudit(_game);
+        await NextFrame();
+        Report($"Voyage route at {Root.Size}, {_game.Station.Ocean.Preset}, {RenderingServer.GetCurrentRenderingDriverName()}, " +
+            $"{RenderingServer.GetVideoAdapterName()}.", clear: true);
+    }
+
+    private async Task PrepareHelm()
+    {
+        var boat = Runtime.Chart.HomeBerth.Boat;
+        long started = Stopwatch.GetTimestamp();
+        while (!Streaming.RequiredReady(new(boat.X, boat.Z)))
+        {
+            if (Stopwatch.GetElapsedTime(started).TotalSeconds > 20d) throw new TimeoutException("Home pier did not load.");
+            await NextFrame();
+        }
+        Runtime.SetPlayerActive(true);
+        _game.Player.TakeHelm(Boat.Seat, Boat.Seat.GlobalRotation.Y, -0.10f);
+        Boat.Release();
+        await NextFrame();
+    }
+
+    private async Task RunOutbound()
+    {
+        Vector3 outside = Runtime.Chart.Berths[1].Boat;
+        await RunLeg("home_departure", new(-4f, 170f), OpenSeaArrival);
+        await RunLeg("open_sea", new(12f, 1320f), OpenSeaArrival);
+        await RunLeg("kittiwake_approach", new(outside.X, outside.Z - 4f), HarbourArrival);
+    }
+
+    private async Task RunReturn()
+    {
+        Vector3 away = Runtime.Chart.Berths[1].Boat;
+        Boat.Tie(new(away.X - Runtime.Origin.X, Boat.GlobalPosition.Y, away.Z - Runtime.Origin.Y), Runtime.Chart.Berths[1].Yaw);
+        Boat.Release();
+        await RunLeg("kittiwake_departure", new(12f, 1320f), OpenSeaArrival);
+        await RunLeg("open_sea_return", new(-4f, 170f), OpenSeaArrival);
+        await RunLeg("home_approach", new(-3.75f, 41f), HarbourArrival);
+    }
+
+    private async Task RunLeg(string label, Vector2 target, float arrival)
+    {
+        StartSampling();
+        var elapsed = 0f;
+        while (BoatPoint().DistanceTo(target) > arrival)
+        {
+            if (elapsed > SecondsPerLegLimit) throw new TimeoutException($"{label}: {BoatPoint()} could not approach {target}.");
+            DriveInput(ControlToward(target, arrival));
+            await NextFrame();
+            elapsed += (float)_game.GetProcessDeltaTime();
+            RecordFrame();
+        }
+        DriveInput(Vector2.Zero);
+        PrintLeg(label, elapsed);
+    }
+
+    private async Task RunProbes()
+    {
+        await SampleStationaryView("watch_station_probe", new(-4f, 54f), Mathf.Pi);
+        if (HasOption("look-ashore"))
+            await SampleStationaryView("watch_station_ashore_probe", new(-4f, 110f), 0f);
+        if (HasOption("home-only")) return;
+        await SampleStationaryView("open_sea_probe", new(12f, 820f), Mathf.Pi);
+        await SampleStationaryView("kittiwake_probe", new(7f, 1482f), Mathf.Pi);
+    }
+
+    private async Task SampleStationaryView(string label, Vector2 point, float yaw)
+    {
+        var local = point - Runtime.Origin;
+        float height = _game.Station.SeaHeightAt(local);
+        Boat.Tie(new(local.X, height, local.Y), yaw);
+        _game.Player.TakeHelm(Boat.Seat, yaw, -0.10f);
+        for (int i = 0; i < ProbeWarmupFrames; i++) await NextFrame();
+        StartSampling();
+        long started = Stopwatch.GetTimestamp();
+        for (int i = 0; i < ProbeSampleFrames; i++)
+        {
+            await NextFrame();
+            RecordFrame();
+        }
+        PrintLeg(label, (float)Stopwatch.GetElapsedTime(started).TotalSeconds);
+    }
+
+    private async Task RunWalkingProbe()
+    {
+        Runtime.SetPlayerActive(true);
+        for (int i = 0; i < ProbeWarmupFrames; i++) await NextFrame();
+        Vector3 start = _game.Player.GlobalPosition;
+        float travel = 0f;
+        float elapsed = 0f;
+        StartSampling();
+        while (elapsed < MinimumWalkSeconds || _frameMs.Count < ProbeSampleFrames)
+        {
+            float direction = (int)(elapsed / WalkDirectionSeconds) % 2 == 0 ? -1f : 1f;
+            DriveInput(new(direction, 0f));
+            await NextFrame();
+            travel = Mathf.Max(travel, start.DistanceTo(_game.Player.GlobalPosition));
+            elapsed += (float)_game.GetProcessDeltaTime();
+            RecordFrame();
+        }
+        DriveInput(Vector2.Zero);
+        Report($"Main island walking displacement: {travel:F2} m from {start}.");
+        if (travel < MinimumWalkTravelMeters) throw new InvalidOperationException("The main island walking probe did not move the player.");
+        PrintLeg("watch_station_walk", elapsed);
+    }
+
+    private void StartSampling()
+    {
+        _frameMs.Clear();
+        _gpuMs.Clear();
+        _renderCpuMs.Clear();
+        _streamPeakMs = 0d;
+        _peakVideoMib = _peakProcessMib = 0d;
+        _lastFrame = Stopwatch.GetTimestamp();
+        _audit?.Reset(_lastFrame);
+    }
+
+    private Vector2 ControlToward(Vector2 target, float arrival)
+    {
+        Vector2 offset = target - BoatPoint();
+        float desired = Mathf.Atan2(-offset.X, -offset.Y);
+        float headingError = Mathf.AngleDifference(Boat.GlobalRotation.Y, desired);
+        float steering = Mathf.Clamp(-headingError / RudderRange, -1f, 1f);
+        float distance = offset.Length();
+        if (Mathf.Abs(headingError) > Mathf.Pi * 0.3f) return new(steering, MinimumThrottle);
+        float throttle = arrival == OpenSeaArrival ? 1f : Mathf.Clamp(distance / FullPowerDistance, MinimumThrottle, 1f);
+        return new(steering, throttle);
+    }
+
+    private Vector2 BoatPoint() => new(Boat.GlobalPosition.X + Runtime.Origin.X, Boat.GlobalPosition.Z + Runtime.Origin.Y);
+
+    private static void DriveInput(Vector2 control)
+    {
+        SetAction(Forward, control.Y);
+        SetAction(Left, -control.X);
+        SetAction(Right, control.X);
+    }
+
+    private static void SetAction(string action, float value)
+    {
+        if (value > 0f) Input.ActionPress(action, value);
+        else Input.ActionRelease(action);
+    }
+
+    private void RecordFrame()
+    {
+        long now = Stopwatch.GetTimestamp();
+        _audit?.Capture(now, _profileViewport);
+        _frameMs.Add(Stopwatch.GetElapsedTime(_lastFrame, now).TotalMilliseconds);
+        _lastFrame = now;
+        _streamPeakMs = Math.Max(_streamPeakMs, Streaming.Metrics.MainThreadMillis);
+        if (_profileViewport.IsValid)
+        {
+            _gpuMs.Add(RenderingServer.ViewportGetMeasuredRenderTimeGpu(_profileViewport));
+            _renderCpuMs.Add(RenderingServer.ViewportGetMeasuredRenderTimeCpu(_profileViewport));
+        }
+        if (_frameMs.Count % 120 != 1) return;
+        _peakProcessMib = Math.Max(_peakProcessMib, System.Environment.WorkingSet / BytesPerMib);
+        _peakVideoMib = Math.Max(_peakVideoMib, Performance.GetMonitor(Performance.Monitor.RenderVideoMemUsed) / BytesPerMib);
+    }
+
+    private void PrintLeg(string label, float elapsed)
+    {
+        if (_frameMs.Count == 0) throw new InvalidOperationException($"{label} recorded no frames.");
+        _frameMs.Sort();
+        _gpuMs.Sort();
+        _renderCpuMs.Sort();
+        Report($"{label}: {_frameMs.Count} frames / {elapsed:F1} game-seconds, " +
+            $"p50={Percentile(_frameMs, 0.50):F2} p95={Percentile(_frameMs, 0.95):F2} p99={Percentile(_frameMs, 0.99):F2} " +
+            $"max={_frameMs[^1]:F2}, GPU p95={Percentile(_gpuMs, 0.95):F2}, render CPU p95={Percentile(_renderCpuMs, 0.95):F2}, " +
+            $"stream max={_streamPeakMs:F2} ms, process peak={_peakProcessMib:F0} MiB, video peak={_peakVideoMib:F0} MiB, " +
+            $"installed peak={Streaming.PeakInstalled}, origin={Runtime.Origin}, point={BoatPoint()}.");
+        ReportStreaming();
+        _audit?.Write(label);
+    }
+
+    private void ReportStreaming()
+    {
+        var stream = Streaming.Metrics;
+        Report($"Sectors: tracked={stream.TrackedSlots}, proxies={stream.SelectedProxies}, " +
+            $"LRU entries={stream.Cached}, hits={stream.CacheHits}, misses={stream.CacheMisses}, evictions={stream.CacheEvictions}, " +
+            $"stage={stream.PeakStageMillis:F2}, install={stream.PeakInstallMillis:F2}, release={stream.PeakReleaseMillis:F2} ms max.");
+    }
+
+    private static double Percentile(List<double> data, double fraction) =>
+        data.Count == 0 ? 0d : data[(int)Math.Ceiling(fraction * data.Count) - 1];
+
+    private SignalAwaiter NextFrame() => ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+    private static bool HasOption(string option) => Array.IndexOf(OS.GetCmdlineUserArgs(), option) >= 0;
+
+    private static void Report(string message, bool clear = false)
+    {
+        GD.Print(message);
+        bool append = !clear && FileAccess.FileExists(MetricsFile);
+        using var output = FileAccess.Open(MetricsFile, append ? FileAccess.ModeFlags.ReadWrite : FileAccess.ModeFlags.Write)
+            ?? throw new System.IO.IOException($"Cannot open the voyage report: {FileAccess.GetOpenError()}.");
+        if (append) output.SeekEnd();
+        output.StoreLine(message);
+    }
+}

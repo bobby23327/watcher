@@ -25,6 +25,7 @@ public partial class IslandClock : Node
     public float ArrivalHour { get; set; } = 12.0f;
     public double Hour { get; private set; } = 12.0;
     public double RateMultiplier { get; private set; } = StandardRate;
+    internal double PlaybackSeconds => _environment?.Seconds ?? _environmentSeconds;
     public int MinuteOfDay => (int)(Hour * MinutesPerHour);
 
     public override void _Ready()
@@ -75,6 +76,15 @@ public partial class IslandClock : Node
             EmitSignal(SignalName.MinuteChanged, MinuteOfDay);
         }
         return Error.Ok;
+    }
+
+    internal void RestoreVoyageClock(double hour, double playbackSeconds)
+    {
+        if (!double.IsFinite(playbackSeconds) || playbackSeconds < 0d)
+            throw new ArgumentOutOfRangeException(nameof(playbackSeconds));
+        if (SetHour(hour) != Error.Ok) throw new ArgumentOutOfRangeException(nameof(hour));
+        _environmentSeconds = playbackSeconds;
+        _environment?.SetSeconds(playbackSeconds);
     }
 
     public Error SetRateMultiplier(double multiplier)

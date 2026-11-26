@@ -4,6 +4,7 @@ render_mode skip_vertex_transform, cull_disabled, depth_draw_never, diffuse_burl
 #include "res://world/weather/horizon_light.gdshaderinc"
 #include "res://world/weather/sea_sky_reflection.gdshaderinc"
 #include "res://world/weather/ocean_surface.gdshaderinc"
+#include "res://world/weather/sea_sky_occlusion.gdshaderinc"
 #include "res://world/weather/sea_scattering.gdshaderinc"
 #define AERATED_FOAM_LIGHT
 #include "res://world/weather/sea_cloud_light.gdshaderinc"
@@ -130,6 +131,7 @@ void fragment() {
 	float fresnel = 1.0 - sea_surface_transmission(abs(dot(macro_normal, to_eye)));
 	vec3 reflected = reflect(-to_eye, macro_normal);
 	vec3 sky = sea_sky_radiance(reflected, ROUGHNESS, squall, 0.0) * smoothstep(-0.18, 0.22, reflected.y);
+	sky *= sea_sky_geometry_visibility(coast, reflected, ROUGHNESS);
 	EMISSION = sea_sky_fill * ALBEDO + sky * fresnel * (1.0 - froth);
 	sea_sun_visibility = sea_cloud_transmission(lip_world);
 	ALPHA = connected * smoothstep(0.04, 0.42, lip_energy) * (0.085 + 0.90 * froth);

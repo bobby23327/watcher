@@ -1,0 +1,140 @@
+using Godot;
+using System;
+using System.IO;
+
+internal sealed class VoyageSceneSlot
+{
+    public enum Phase { Unloaded, Reading, Prepared, Staged, Installed, Failed }
+    public enum Layer { Near, Proxy }
+
+    private readonly string _path;
+    private PackedScene _packed;
+    private Node3D _scene;
+    private ulong _installedAt;
+    public Phase State { get; private set; }
+    public Layer Detail { get; }
+    public string Failure { get; private set; } = "";
+    public bool Available => State == Phase.Installed && Engine.GetPhysicsFrames() > _installedAt;
+    public bool HasScene => State is Phase.Staged or Phase.Installed;
+    public bool HasAsset => State is Phase.Prepared or Phase.Staged or Phase.Installed;
+    public bool WantsRead { get; set; }
+    public bool WantsEntry { get; set; }
+    public float Priority { get; set; }
+    public bool Show { get; set; } = true;
+    public Vector2 Center { get; }
+
+    public VoyageSceneSlot(string path, Vector2 center, Layer detail)
+    {
+        if (string.IsNullOrWhiteSpace(path)) throw new InvalidDataException("A voyage scene slot needs a resource path.");
+        _path = path;
+        Center = center;
+        Detail = detail;
+    }
+
+    public void Request()
+    {
+        RequireState(Phase.Unloaded);
+        var error = ResourceLoader.LoadThreadedRequest(_path, "PackedScene");
+        if (error == Error.Ok) State = Phase.Reading;
+        else Fail($"request: {error}");
+    }
+
+    public void Poll()
+    {
+        RequireState(Phase.Reading);
+        var status = ResourceLoader.LoadThreadedGetStatus(_path);
+        if (status == ResourceLoader.ThreadLoadStatus.InProgress) return;
+        if (status != ResourceLoader.ThreadLoadStatus.Loaded)
+        {
+            Fail($"load: {status}");
+            return;
+        }
+        _packed = ResourceLoader.LoadThreadedGet(_path) as PackedScene;
+        if (_packed is null) Fail("resource is not a PackedScene");
+        else State = Phase.Prepared;
+    }
+
+    public void Reuse(PackedScene packed)
+    {
+        RequireState(Phase.Unloaded);
+        ArgumentNullException.ThrowIfNull(packed);
+        _packed = packed;
+        State = Phase.Prepared;
+    }
+
+    public void Stage(Vector2 origin)
+    {
+        RequireState(Phase.Prepared);
+        var node = _packed.Instantiate();
+        if (node is not Node3D scene)
+        {
+            node.Free();
+            Fail("scene root must be Node3D");
+            return;
+        }
+        _scene = scene;
+        State = Phase.Staged;
+        Rebase(origin);
+    }
+
+    public void Install(Node3D parent)
+    {
+        RequireState(Phase.Staged);
+        _scene.Visible = Show;
+        parent.AddChild(_scene);
+        _installedAt = Engine.GetPhysicsFrames();
+        State = Phase.Installed;
+    }
+
+    public void Rebase(Vector2 origin)
+    {
+        if (_scene is null) return;
+        var offset = Center - origin;
+        _scene.Position = new(offset.X, 0f, offset.Y);
+        if (_scene.IsInsideTree()) _scene.ResetPhysicsInterpolation();
+    }
+
+    public void ApplyVisibility()
+    {
+        if (State == Phase.Installed && _scene.Visible != Show) _scene.Visible = Show;
+    }
+
+    public void Deactivate()
+    {
+        if (!HasScene) throw new InvalidOperationException($"The voyage scene {_path} is {State} and has no root to remove.");
+        if (_scene.IsInsideTree()) _scene.GetParent().RemoveChild(_scene);
+        _scene.QueueFree();
+        _scene = null;
+        State = Phase.Prepared;
+    }
+
+    public PackedScene Release()
+    {
+        if (HasScene) Deactivate();
+        RequireState(Phase.Prepared);
+        var packed = _packed;
+        _packed = null;
+        State = Phase.Unloaded;
+        return packed;
+    }
+
+    public void Retry()
+    {
+        if (State != Phase.Failed) return;
+        Failure = "";
+        State = Phase.Unloaded;
+    }
+
+    private void Fail(string reason)
+    {
+        State = Phase.Failed;
+        _packed = null;
+        Failure = $"{_path} ({reason})";
+        GD.PushError($"Cannot stream voyage scene {Failure}.");
+    }
+
+    private void RequireState(Phase expected)
+    {
+        if (State != expected) throw new InvalidOperationException($"Expected voyage scene {_path} to be {expected}, found {State}.");
+    }
+}

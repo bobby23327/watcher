@@ -2,7 +2,7 @@ const float INNER_GRID_SCALE = 112.0;
 const float SHELF_GRID_SCALE = 122.0;
 const float HORIZON_GRID_SCALE = 8000.0;
 const float HORIZON_STRETCH_POWER = 16.0;
-const float GRID_HALF_INTERVALS = 191.5;
+uniform float swell_grid_half_intervals = 191.5;
 
 const int GRID_BRACKET_STEPS = 3;
 const int GRID_NEWTON_STEPS = 3;
@@ -13,7 +13,7 @@ vec2 swell_grid_point(vec2 uv) {
 
 float swell_grid_span(float grid_radius) {
 	return (INNER_GRID_SCALE + 3.0 * SHELF_GRID_SCALE * grid_radius * grid_radius
-			+ (HORIZON_STRETCH_POWER + 1.0) * HORIZON_GRID_SCALE * pow(grid_radius, HORIZON_STRETCH_POWER)) / GRID_HALF_INTERVALS;
+			+ (HORIZON_STRETCH_POWER + 1.0) * HORIZON_GRID_SCALE * pow(grid_radius, HORIZON_STRETCH_POWER)) / swell_grid_half_intervals;
 }
 
 float swell_grid_span_at(vec2 p) {
@@ -32,7 +32,7 @@ float swell_grid_span_at(vec2 p) {
 	float u = (lower + upper) * 0.5;
 	for (int i = 0; i < GRID_NEWTON_STEPS; i++) {
 		float radius = swell_grid_point(vec2(u)).x;
-		u -= (radius - target) / (GRID_HALF_INTERVALS * swell_grid_span(u));
+		u -= (radius - target) / (swell_grid_half_intervals * swell_grid_span(u));
 	}
 	return swell_grid_span(u);
 }

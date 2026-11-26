@@ -11,7 +11,7 @@ public partial class StormThunder : Node3D, IEnvironmentPlayback
     private const float NearPealFullMeters = 210f;
     private const float NearPealLimitMeters = 540f;
     private const int MaxOverlappingPeals = 4;
-    private readonly record struct Wave(Vector3 Source, int Sequence, double Start);
+    private readonly record struct Wave(Vector3 LocalSource, int Sequence, double Start);
     private sealed record Peal(AudioStreamPlayer3D Crack, AudioStreamPlayer3D Roll);
     [Export] public Godot.Collections.Array<AudioStream> Cracks { get; set; } = new();
     [Export] public Godot.Collections.Array<AudioStream> Rolls { get; set; } = new();
@@ -83,7 +83,7 @@ public partial class StormThunder : Node3D, IEnvironmentPlayback
     {
         if (sequence <= _lastSequence) return;
         _lastSequence = sequence;
-        _waves.Add(new Wave(source, sequence, _seconds));
+        _waves.Add(new Wave(ToLocal(source), sequence, _seconds));
         SetProcess(true);
     }
 
@@ -109,28 +109,29 @@ public partial class StormThunder : Node3D, IEnvironmentPlayback
         for (int i = 0; i < _waves.Count;)
         {
             var wave = _waves[i];
+            var source = ToGlobal(wave.LocalSource);
             float radius = (float)(_seconds - wave.Start) * SoundSpeed;
-            float distance = listener?.DistanceTo(wave.Source) ?? float.PositiveInfinity;
+            float distance = listener?.DistanceTo(source) ?? float.PositiveInfinity;
             if (distance <= AudibleRange && radius >= distance)
-                PlayPeal(wave, distance);
+                PlayPeal(source, wave.Sequence, distance);
             else if (radius < AudibleRange) { i++; continue; }
             _waves.RemoveAt(i);
         }
     }
 
-    private void PlayPeal(Wave wave, float distance)
+    private void PlayPeal(Vector3 source, int sequence, float distance)
     {
         var voice = _voices[_nextVoice];
         _nextVoice = (_nextVoice + 1) % _voices.Count;
-        int crack = (int)((uint)wave.Sequence % (uint)Cracks.Count);
-        int roll = (int)((uint)wave.Sequence % (uint)Rolls.Count);
+        int crack = (int)((uint)sequence % (uint)Cracks.Count);
+        int roll = (int)((uint)sequence % (uint)Rolls.Count);
         voice.Crack.Stream = Cracks[crack];
         voice.Roll.Stream = Rolls[roll];
-        voice.Crack.GlobalPosition = voice.Roll.GlobalPosition = wave.Source;
+        voice.Crack.GlobalPosition = voice.Roll.GlobalPosition = source;
         MixVoice(voice, distance);
         float near = 1f - Mathf.SmoothStep(NearPealFullMeters, NearPealLimitMeters, distance);
         if (near > 0) NearPealArrived?.Invoke(Sheltered ? near * 0.55f : near);
-        if (distance < 400f) PressureArrived?.Invoke(wave.Source,
+        if (distance < 400f) PressureArrived?.Invoke(source,
             (1f - Mathf.SmoothStep(100, 400, distance)) * (Sheltered ? 0.55f : 1f));
         voice.Roll.Play();
         voice.Crack.Play();

@@ -32,6 +32,7 @@ float tide_wave_at_source(vec2 source) {
 }
 
 float offshore_height(vec2 world_xz) {
+	if (offshore_rise_m == 0.0) return 0.0;
 	return offshore_rise_m * coastal_bed_sample(world_xz).b;
 }
 

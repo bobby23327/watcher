@@ -149,6 +149,13 @@ public partial class WaveParticles : Node
         _nextPopulation = WaveParticlesSolver.Population.Continue;
     }
 
+    internal void SeekVoyageClock(float clock)
+    {
+        Settle();
+        _lastClock = clock;
+        _times = new Vector2(clock, clock + WaveParticlesSolver.StepSeconds);
+    }
+
     private void Settle()
     {
         if (!_settled)

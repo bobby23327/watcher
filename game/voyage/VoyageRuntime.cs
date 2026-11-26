@@ -1,0 +1,278 @@
+using Godot;
+using System;
+using System.Linq;
+
+internal sealed partial class VoyageRuntime : Node3D
+{
+    private const string BoatScene = "res://game/voyage/boat/survey_boat.tscn";
+    private const float ForecastSeconds = 12f;
+    private const float NearBoatMeters = 140f;
+    private const float BoundaryFallbackInset = 0.25f;
+    private const float BoundaryRiderContact = 0.42f;
+    private const float RiderContactHeight = 0.90f;
+    private const float BoundaryHullContact = 3.1f;
+    private const float HullHitSpeedLoss = 0.45f;
+    private const float ShorePredictionMeters = 0.8f;
+    private const float TelemetryTimeout = 2.6f;
+    private const int BeforePlayerPhysics = -20;
+    private readonly VoyageFrame _frame = new();
+    private VoyageChart _chart;
+    private VoyageStreaming _stream;
+    private VoyageBoundary _boundary;
+    private StationVoyageDetail _stationDetail;
+    private VoyageCoastDepth _shelf;
+    private SurveyBoat _boat;
+    private BoatNavigationInstruments _instruments;
+    private PatrolPlayer _player;
+    private WatchStation _station;
+    private CoastalSubmersion _submersion;
+    private Window _window;
+    private Label _hint;
+    private bool _savedAutoAcceptQuit;
+    private bool _playerActive;
+    private bool _waitingForShore;
+    private string _notice = "";
+    private float _noticeTime;
+    private Vector2 _boatWind;
+    private bool _sampledBoatWind;
+    private Ocean Sea => _station.Ocean.Sea;
+
+    internal SurveyBoat Boat => _boat;
+    internal VoyageChart Chart => _chart;
+    internal Vector2 Origin => _frame.Origin;
+    internal VoyagePosition GlobalPlayerPosition => _frame.ChartPosition(_player.GlobalPosition);
+
+    internal void Configure(Main main)
+    {
+        ArgumentNullException.ThrowIfNull(main);
+        _player = main.Player;
+        _station = main.Station;
+        _storage = new(main.VoyageSavePath);
+        _submersion = _station.GetNode<CoastalSubmersion>("Submersion");
+        ProcessPhysicsPriority = BeforePlayerPhysics;
+        _chart = VoyageChart.Load();
+        PrepareWorld();
+        PrepareBoat();
+        PrepareInterface();
+        _lastBerth = _chart.HomeBerth;
+        _tiedBerth = _lastBerth.Id;
+        _player.ConfigureWater(Sea.SampleVoyageHeight);
+        OpenSavedVoyage();
+    }
+
+    private void PrepareWorld()
+    {
+        Sea.EnableVoyage();
+        SelectShelf(Xz(_chart.HomeBerth.Boat));
+        _stream = new VoyageStreaming { Name = "Sectors" };
+        _stream.Configure(_chart);
+        AddChild(_stream);
+        _boundary = new VoyageBoundary { Name = "ChartBoundary" };
+        _boundary.Configure(_chart.Bounds);
+        AddChild(_boundary);
+        _stationDetail = new(_station);
+    }
+
+    private void PrepareBoat()
+    {
+        var scene = GD.Load<PackedScene>(BoatScene) ?? throw new InvalidOperationException($"Cannot load {BoatScene}.");
+        _boat = scene.Instantiate<SurveyBoat>();
+        AddChild(_boat);
+        _boat.Configure(SampleBoatWater);
+        _boat.Tie(_chart.HomeBerth.Boat, _chart.HomeBerth.Yaw);
+        _instruments = new BoatNavigationInstruments { Name = "NavigationInstruments" };
+        _instruments.Configure(_chart.Bounds, _chart.Shorelines, _chart.Berths.Select(b => Xz(b.Boat)).ToArray());
+        _boat.ChartMount.AddChild(_instruments);
+    }
+
+    private void PrepareInterface()
+    {
+        _window = GetWindow();
+        _savedAutoAcceptQuit = GetTree().AutoAcceptQuit;
+        GetTree().AutoAcceptQuit = false;
+        _window.CloseRequested += CloseWithSave;
+        var layer = new CanvasLayer { Name = "VoyagePrompts", Layer = 3 };
+        _hint = new Label { HorizontalAlignment = HorizontalAlignment.Center, MouseFilter = Control.MouseFilterEnum.Ignore };
+        _hint.AddThemeColorOverride("font_outline_color", new Color(0.024f, 0.04f, 0.055f));
+        _hint.AddThemeConstantOverride("outline_size", 5);
+        AddChild(layer);
+        layer.AddChild(_hint);
+        _hint.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.BottomWide);
+        _hint.OffsetTop = -82f;
+        _hint.OffsetBottom = -38f;
+    }
+
+    public override void _ExitTree()
+    {
+        if (!IsInstanceValid(_window)) return;
+        _window.CloseRequested -= CloseWithSave;
+        _stationDetail?.SetNear(true);
+        _stationDetail?.SetHelm(false);
+        GetTree().AutoAcceptQuit = _savedAutoAcceptQuit;
+    }
+
+    internal void SetPlayerActive(bool active)
+    {
+        _playerActive = active;
+        if (!active)
+        {
+            _stationDetail.SetNear(true);
+            _stationDetail.SetHelm(false);
+        }
+        ApplyPlayerControl();
+    }
+
+    private void ApplyPlayerControl() => _player.SetControlled(_playerActive && _pending == null && !_waitingForShore);
+
+    public override void _PhysicsProcess(double seconds)
+    {
+        if (!IsInstanceValid(_player)) return;
+        float delta = (float)seconds;
+        if (AdvancePlacement(delta)) return;
+        _sampledBoatWind = false;
+        RebaseNear(_player.GlobalPosition);
+        EnforcePlayerBounds();
+        var playerGlobal = _frame.ChartPoint(Xz(_player.GlobalPosition));
+        if (_player.IsOnWall() && !_player.Piloting)
+            _boundary.RecordContact(playerGlobal, _player.GlobalPosition.Y + RiderContactHeight, BoundaryRiderContact, -Xz(_player.GetWallNormal()));
+        var velocity = _player.Piloting ? _boat.VelocityXZ : Xz(_player.Velocity);
+        _stream.Tick(playerGlobal, playerGlobal + velocity * ForecastSeconds);
+        bool blocked = IsApproachingUnloadedShore(playerGlobal, velocity, delta);
+        SetWaitingForShore(blocked);
+        ResolveInteraction();
+        if (!blocked || !_player.Piloting) AdvanceBoat(delta);
+        PresentVoyage(playerGlobal, delta);
+    }
+
+    private void RebaseNear(Vector3 target)
+    {
+        Vector3 shift = _frame.RebaseNear(target);
+        if (shift == Vector3.Zero) return;
+        _station.Position += shift;
+        _station.ResetPhysicsInterpolation();
+        _player.ShiftVoyageFrame(shift);
+        _boat.Rebase(shift);
+        _boundary.SetOrigin(_frame.Origin);
+        _stream.SetOrigin(_frame.Origin);
+        _station.Ocean.SetVoyageOrigin(_frame.Origin);
+        _submersion.CameraRelocated(_player.Lens);
+    }
+
+    private bool IsApproachingUnloadedShore(Vector2 current, Vector2 velocity, float delta)
+    {
+        if (!_stream.CanEnter(current)) return true;
+        if (!_playerActive) return false;
+        Vector2 heading = velocity;
+        if (heading.IsZeroApprox())
+        {
+            var axes = PatrolControls.ReadAxes();
+            heading = Xz(_player.GlobalBasis * new Vector3(axes.X, 0f, axes.Y));
+        }
+        return !heading.IsZeroApprox() && !_stream.CanEnter(current + velocity * delta + heading.Normalized() * ShorePredictionMeters);
+    }
+
+    private void SetWaitingForShore(bool waiting)
+    {
+        if (_waitingForShore == waiting) return;
+        _waitingForShore = waiting;
+        if (waiting && _player.Piloting) _boat.Halt();
+        ApplyPlayerControl();
+    }
+
+    private void AdvanceBoat(float delta)
+    {
+        var position = _boat.GlobalPosition;
+        var axes = _player.Piloting && _playerActive ? PatrolControls.ReadAxes() : Vector2.Zero;
+        bool nearby = position.DistanceSquaredTo(_player.GlobalPosition) <= NearBoatMeters * NearBoatMeters;
+        Vector2 before = _boat.VelocityXZ;
+        _boat.Step(delta, new(axes.X, -axes.Y), nearby);
+        Vector2 loss = before - _boat.VelocityXZ;
+        if (loss.LengthSquared() >= HullHitSpeedLoss * HullHitSpeedLoss)
+            _boundary.RecordContact(_frame.ChartPoint(Xz(_boat.GlobalPosition)), _boat.GlobalPosition.Y, BoundaryHullContact, loss);
+        EnforceBoatBounds();
+    }
+
+    private void EnforceBoatBounds()
+    {
+        if (_boat.Mooring != BoatMooring.Free) return;
+        Vector3 position = _boat.GlobalPosition;
+        var current = _frame.ChartPoint(Xz(position));
+        var safe = _boundary.Constrain(current, BoundaryFallbackInset);
+        if (current == safe) return;
+        var velocity = _boat.VelocityXZ;
+        if (safe.X != current.X) velocity.X = 0f;
+        if (safe.Y != current.Y) velocity.Y = 0f;
+        _boat.Place(new(safe.X - _frame.Origin.X, position.Y, safe.Y - _frame.Origin.Y),
+            _boat.GlobalRotation.Y, velocity, BoatMooring.Free, Vector2.Zero, 0f);
+    }
+
+    private void EnforcePlayerBounds()
+    {
+        if (_player.Piloting) return;
+        var current = _frame.ChartPoint(Xz(_player.GlobalPosition));
+        var safe = _boundary.Constrain(current, BoundaryFallbackInset);
+        if (current == safe) return;
+        var correction = safe - current;
+        _player.ShiftVoyageFrame(new(correction.X, 0f, correction.Y));
+        var velocity = _player.Velocity;
+        if (safe.X != current.X) velocity.X = 0f;
+        if (safe.Y != current.Y) velocity.Z = 0f;
+        _player.Velocity = velocity;
+    }
+
+    private BoatWater SampleBoatWater(Vector2 engineXZ)
+    {
+        if (!_sampledBoatWind)
+        {
+            _boatWind = _station.Ocean.SampleAt(_boat.GlobalPosition).Velocity;
+            _sampledBoatWind = true;
+        }
+        var drift = Sea.SampleVoyageDrift(engineXZ);
+        float bed = _chart.DepthAt(_frame.ChartPoint(engineXZ));
+        float depth = float.IsFinite(bed) ? bed + Sea.TideLevel : Sea.MeanVoyageDepthAt(engineXZ);
+        return new(drift.Height, depth, drift.Velocity, _boatWind);
+    }
+
+    private void PresentVoyage(Vector2 playerGlobal, float delta)
+    {
+        var camera = GetViewport().GetCamera3D();
+        if (IsInstanceValid(camera)) _boundary.Present(_frame.ChartPoint(Xz(camera.GlobalPosition)), camera.GlobalPosition.Y);
+        SelectShelf(playerGlobal);
+        Sea.SetVoyageHelm(_playerActive && _player.Piloting);
+        if (_playerActive) _stationDetail.Update(playerGlobal, _player.Piloting);
+        _instruments.Present(_frame.ChartPoint(Xz(_boat.GlobalPosition)), _boat.GlobalRotation.Y,
+            _boat.GlobalPosition.DistanceSquaredTo(_player.GlobalPosition) <= InstrumentRange * InstrumentRange, delta);
+        _noticeTime = Mathf.Max(0f, _noticeTime - delta);
+        SetPrompt(playerGlobal);
+    }
+
+    private void SelectShelf(Vector2 playerGlobal)
+    {
+        var shelf = _chart.NearestShelf(playerGlobal);
+        if (ReferenceEquals(shelf, _shelf)) return;
+        Sea.SetVoyageShelf(shelf.RenderTexture, shelf.Bounds);
+        _shelf = shelf;
+    }
+
+    private void SetPrompt(Vector2 playerGlobal)
+    {
+        string prompt = _waitingForShore ? "正在准备海岸  ·  E 重试  ·  Esc 返回安全泊位" : InteractionHint();
+        if (_waitingForShore)
+        {
+            string reason = _stream.BlockedReason(playerGlobal);
+            if (!string.IsNullOrWhiteSpace(reason)) prompt = reason + "  ·  E 重试  ·  Esc 返回安全泊位";
+        }
+        if (!_playerActive && !_waitingForShore) prompt = "";
+        if (_noticeTime > 0f) prompt = _notice;
+        if (_hint.Text != prompt) _hint.Text = prompt;
+    }
+
+    private void NotifyPlayer(string notice)
+    {
+        _notice = notice;
+        _noticeTime = TelemetryTimeout;
+        _hint.Text = notice;
+    }
+
+    private static Vector2 Xz(Vector3 position) => new(position.X, position.Z);
+}

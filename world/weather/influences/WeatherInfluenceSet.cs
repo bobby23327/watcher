@@ -11,6 +11,7 @@ public sealed class WeatherInfluenceSet
     private int _localCloudCount;
     private int _localAirCount;
     private int _windCount;
+    private Vector2 _voyageOrigin;
     public bool HasLocalAir => _localAirCount > 0;
     public bool HasWind => _windCount > 0;
     public int Count => _entries.Count;
@@ -35,7 +36,7 @@ public sealed class WeatherInfluenceSet
         ArgumentNullException.ThrowIfNull(spec);
         if (HasLocalCloud(spec) && _localCloudCount == LocalCloudCapacity)
             throw new InvalidOperationException($"Gameplay supports {LocalCloudCapacity} simultaneous local mammatus areas.");
-        var handle = new WeatherInfluenceHandle(this, spec);
+        var handle = new WeatherInfluenceHandle(this, spec, _voyageOrigin);
         int index = _entries.Count;
         while (index > 0 && _entries[index - 1].Spec.Priority > spec.Priority) index--;
         _entries.Insert(index, handle);
@@ -51,6 +52,8 @@ public sealed class WeatherInfluenceSet
         for (int index = _entries.Count - 1; index >= 0; index--)
             if (!_entries[index].Advance(seconds)) RemoveAt(index);
     }
+
+    internal void SetVoyageOrigin(Vector2 origin) => _voyageOrigin = origin;
 
     public void Clear()
     {
@@ -88,7 +91,7 @@ public sealed class WeatherInfluenceSet
             var area = entry.Spec.Area;
             float cover = strength * entry.Strength;
             if (area.IsGlobal) globalStrength = Mathf.Max(globalStrength, cover);
-            else patches[count++] = new(area.Center, area.Radius, cover, area.Feather);
+            else patches[count++] = new(area.Center + entry.PlacementOrigin - _voyageOrigin, area.Radius, cover, area.Feather);
         }
         return count;
     }
@@ -107,7 +110,8 @@ public sealed class WeatherInfluenceSet
         {
             var area = entry.Spec.Area;
             if (globalOnly && !area.IsGlobal) continue;
-            float weight = entry.Strength * area.Weight(point);
+            var shift = _voyageOrigin - entry.PlacementOrigin;
+            float weight = entry.Strength * area.Weight(point + new Vector3(shift.X, 0, shift.Y));
             if (weight > 0) baseline = entry.Spec.Apply(baseline, weight);
         }
         return baseline;
@@ -117,6 +121,7 @@ public sealed class WeatherInfluenceSet
 public sealed class WeatherInfluenceHandle : IDisposable
 {
     internal WeatherInfluence Spec { get; }
+    internal Vector2 PlacementOrigin { get; }
     internal float Strength { get; private set; }
     public bool IsActive => _owner != null;
     private WeatherInfluenceSet _owner;
@@ -124,10 +129,11 @@ public sealed class WeatherInfluenceHandle : IDisposable
     private double? _cancelledAt;
     private float _cancelStrength;
 
-    internal WeatherInfluenceHandle(WeatherInfluenceSet owner, WeatherInfluence spec)
+    internal WeatherInfluenceHandle(WeatherInfluenceSet owner, WeatherInfluence spec, Vector2 placementOrigin)
     {
         _owner = owner;
         Spec = spec;
+        PlacementOrigin = placementOrigin;
         Advance(0);
     }
 

@@ -1,0 +1,43 @@
+#nullable enable
+using System.Text.Json.Serialization;
+
+public readonly record struct VoyageSavePosition(
+    [property: JsonRequired] double X,
+    [property: JsonRequired] float Y,
+    [property: JsonRequired] double Z);
+
+public readonly record struct VoyageSaveVelocity(
+    [property: JsonRequired] float X,
+    [property: JsonRequired] float Y,
+    [property: JsonRequired] float Z);
+
+public enum VoyageSaveMooring { Free, Anchored, Tied }
+
+public sealed record VoyagePlayerState(
+    [property: JsonRequired] VoyageSavePosition Position,
+    [property: JsonRequired] float Yaw,
+    [property: JsonRequired] float Pitch,
+    [property: JsonRequired] VoyageSaveVelocity Velocity,
+    [property: JsonRequired] bool Driving);
+
+public sealed record VoyageBoatState(
+    [property: JsonRequired] VoyageSavePosition Position,
+    [property: JsonRequired] float Yaw,
+    [property: JsonRequired] VoyageSaveVelocity Velocity,
+    [property: JsonRequired] VoyageSaveMooring Mooring,
+    [property: JsonRequired] double AnchorX,
+    [property: JsonRequired] double AnchorZ,
+    [property: JsonRequired] float AnchorLength,
+    string? TiedBerthId);
+
+public sealed record VoyageEnvironmentState(
+    [property: JsonRequired] double MinuteOfDay,
+    [property: JsonRequired] int WeatherPreset,
+    double PlaybackSeconds = 0d,
+    float WaveSeconds = 0f);
+
+public sealed record VoyageSnapshot(
+    [property: JsonRequired] VoyagePlayerState Player,
+    [property: JsonRequired] VoyageBoatState Boat,
+    [property: JsonRequired] string LastSafeBerthId,
+    [property: JsonRequired] VoyageEnvironmentState Environment);

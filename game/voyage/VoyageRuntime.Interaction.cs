@@ -1,0 +1,172 @@
+using Godot;
+
+internal sealed partial class VoyageRuntime
+{
+    private const string UseAction = "patrol_interact";
+    private const string AnchorAction = "voyage_anchor";
+    private const string TieAction = "voyage_tie";
+    private const float LadderReach = 2.1f;
+    private const float QuayReach = 1.8f;
+    private const float HelmReach = 2.3f;
+    private const float TieReach = 3.5f;
+    private const float TieSpeed = 0.80f;
+    private const float InstrumentRange = 5f;
+    private const float DeckBeamHalfWidth = 1.03f;
+    private const float DeckHalfLength = 2.5f;
+    private const float DeckFootTolerance = 0.24f;
+
+    private enum Interaction { None, Helm, ClimbAboard, Anchor, Tie, RetryShore }
+    private Interaction _requested;
+
+    internal bool ReceiveInput(InputEvent input)
+    {
+        if (!_playerActive) return false;
+        if (_pending != null) return RetryPlacement(input);
+        Interaction requested = Interaction.None;
+        if (input.IsActionPressed(UseAction)) requested = _waitingForShore ? Interaction.RetryShore : PlayerTarget();
+        else if (input.IsActionPressed(AnchorAction) && IsAboard()) requested = Interaction.Anchor;
+        else if (input.IsActionPressed(TieAction) && IsAboard()) requested = Interaction.Tie;
+        if (requested == Interaction.None) return false;
+        _requested = requested;
+        return true;
+    }
+
+    private bool RetryPlacement(InputEvent input)
+    {
+        if (_loadingSeconds < RestoreWarningSeconds || !input.IsActionPressed(UseAction)) return false;
+        _stream.Retry();
+        _loadingSeconds = 0f;
+        return true;
+    }
+
+    private Interaction PlayerTarget()
+    {
+        if (_player.Piloting) return Interaction.Helm;
+        if (IsAboard() && Near(_boat.Seat.GlobalPosition, HelmReach)) return Interaction.Helm;
+        if (Near(_boat.Ladder.GlobalPosition, LadderReach)) return Interaction.ClimbAboard;
+        if (IsTiedAtPlayerQuay()) return Interaction.ClimbAboard;
+        return Interaction.None;
+    }
+
+    private bool IsAboard()
+    {
+        if (_player.Piloting) return true;
+        var local = _boat.ToLocal(_player.GlobalPosition);
+        return _player.CurrentMedium == SurveyWalker.Medium.Land
+            && Mathf.Abs(local.X) < DeckBeamHalfWidth && Mathf.Abs(local.Z) < DeckHalfLength
+            && Mathf.Abs(local.Y - _boat.ToLocal(_boat.DeckExit.GlobalPosition).Y) < DeckFootTolerance;
+    }
+
+    private bool Near(Vector3 interaction, float reach) =>
+        interaction.DistanceSquaredTo(_player.GlobalPosition) <= reach * reach;
+
+    private bool IsTiedAtPlayerQuay() => _boat.Mooring == BoatMooring.Tied &&
+        TryBerth(_tiedBerth, out var berth) && Near(_frame.LocalPosition(berth.Land), QuayReach);
+
+    private void ResolveInteraction()
+    {
+        var requested = _requested;
+        _requested = Interaction.None;
+        if (requested == Interaction.RetryShore) { _stream.Retry(); return; }
+        if (!_playerActive || _waitingForShore) return;
+        switch (requested)
+        {
+            case Interaction.Helm: ToggleHelm(); break;
+            case Interaction.ClimbAboard: GoToDeck(); break;
+            case Interaction.Anchor: ToggleAnchor(); break;
+            case Interaction.Tie: ToggleTie(); break;
+        }
+    }
+
+    private void ToggleHelm()
+    {
+        if (_player.Piloting) { GoToDeck(); return; }
+        if (PlayerTarget() != Interaction.Helm) return;
+        _player.TakeHelm(_boat.Seat, _boat.Seat.GlobalRotation.Y, 0f);
+        _submersion.CameraRelocated(_player.Lens);
+    }
+
+    private void GoToDeck()
+    {
+        if (!_player.Piloting && PlayerTarget() != Interaction.ClimbAboard) return;
+        Vector3 feet = _boat.DeckExit.GlobalPosition;
+        if (!_player.HasStandingRoom(feet))
+        {
+            NotifyPlayer("甲板落脚处受阻");
+            return;
+        }
+        _player.PlaceVoyager(feet, _boat.Seat.GlobalRotation.Y, 0f, Vector3.Zero);
+        _submersion.CameraRelocated(_player.Lens);
+    }
+
+    private void ToggleAnchor()
+    {
+        if (!IsAboard()) return;
+        if (_boat.TryAnchor())
+            NotifyPlayer(_boat.Mooring == BoatMooring.Anchored ? "已下锚" : "已起锚");
+        else
+            NotifyPlayer("无法下锚。请解缆、降速并选择合适水深及回转空间。");
+    }
+
+    private void ToggleTie()
+    {
+        if (!IsAboard()) return;
+        if (_boat.Mooring == BoatMooring.Tied)
+        {
+            _boat.Release();
+            _tiedBerth = null;
+            NotifyPlayer("已解缆");
+        }
+        else if (TryNearestBerth(out var berth) && _boat.Mooring == BoatMooring.Free
+            && _boat.VelocityXZ.LengthSquared() <= TieSpeed * TieSpeed)
+            TieAt(berth);
+        else
+            NotifyPlayer("系缆前请起锚并低速驶近泊位");
+    }
+
+    private void TieAt(VoyageBerth berth)
+    {
+        var relativeFeet = _boat.ToLocal(_player.GlobalPosition);
+        bool ridingDeck = !_player.Piloting && IsAboard();
+        _boat.Tie(_frame.LocalPosition(berth.Boat), berth.Yaw);
+        if (ridingDeck) _player.PlaceVoyager(_boat.ToGlobal(relativeFeet), _player.VoyageYaw, _player.VoyagePitch, Vector3.Zero);
+        _tiedBerth = berth.Id;
+        _lastBerth = berth;
+        NotifyPlayer("已系缆  ·  更新安全泊位");
+    }
+
+    private bool TryNearestBerth(out VoyageBerth nearest)
+    {
+        float best = TieReach * TieReach;
+        var position = _frame.ChartPoint(Xz(_boat.GlobalPosition));
+        nearest = default;
+        foreach (var berth in _chart.Berths)
+        {
+            float distance = position.DistanceSquaredTo(Xz(berth.Boat));
+            if (distance > best || !_stream.RequiredReady(Xz(berth.Land))) continue;
+            best = distance;
+            nearest = berth;
+        }
+        return nearest.Id != null;
+    }
+
+    private bool TryBerth(string id, out VoyageBerth match)
+    {
+        foreach (var berth in _chart.Berths)
+        {
+            if (berth.Id != id) continue;
+            match = berth;
+            return true;
+        }
+        match = default;
+        return false;
+    }
+
+    private string InteractionHint() => PlayerTarget() switch
+    {
+        Interaction.Helm when _player.Piloting => "E 离开驾驶位  ·  R 锚  ·  T 缆绳",
+        Interaction.Helm => "E 驾驶小艇  ·  R 锚  ·  T 缆绳",
+        Interaction.ClimbAboard => "E 登上甲板",
+        _ => "",
+    };
+}

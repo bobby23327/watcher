@@ -1,0 +1,6 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://tests/VoyageRouteReplay.cs" id="replay"]
+
+[node name="VoyageRouteReplay" type="Node"]
+script = ExtResource("replay")

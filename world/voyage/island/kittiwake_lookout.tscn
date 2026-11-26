@@ -1,0 +1,263 @@
+[gd_scene format=3]
+
+[sub_resource type="StandardMaterial3D" id="Rock"]
+albedo_color = Color(0.17, 0.20, 0.19, 1)
+roughness = 0.83
+
+[sub_resource type="StandardMaterial3D" id="SaltPaint"]
+albedo_color = Color(0.55, 0.53, 0.45, 1)
+roughness = 0.83
+
+[sub_resource type="StandardMaterial3D" id="SignalRed"]
+albedo_color = Color(0.44, 0.106, 0.070, 1)
+roughness = 0.83
+
+[sub_resource type="StandardMaterial3D" id="Zinc"]
+albedo_color = Color(0.28, 0.30, 0.29, 1)
+roughness = 0.83
+
+[sub_resource type="StandardMaterial3D" id="MarkerLight"]
+albedo_color = Color(0.68, 0.41, 0.095, 1)
+roughness = 0.83
+emission_enabled = true
+emission = Color(1, 0.53, 0.14, 1)
+emission_energy_multiplier = 2.0
+
+[sub_resource type="StandardMaterial3D" id="DarkTimber"]
+albedo_color = Color(0.11, 0.073, 0.045, 1)
+roughness = 0.83
+
+[sub_resource type="StandardMaterial3D" id="Timber"]
+albedo_color = Color(0.22, 0.15, 0.10, 1)
+roughness = 0.83
+
+[sub_resource type="BoxMesh" id="StonePlinthMesh"]
+material = SubResource("Rock")
+size = Vector3(5.8, 0.64, 4.9)
+
+[sub_resource type="BoxShape3D" id="StonePlinthShape"]
+size = Vector3(5.8, 0.64, 4.9)
+
+[sub_resource type="BoxMesh" id="SignalHouseBackMesh"]
+material = SubResource("SaltPaint")
+size = Vector3(5.1, 2.7, 0.22)
+
+[sub_resource type="BoxShape3D" id="SignalHouseBackShape"]
+size = Vector3(5.1, 2.7, 0.22)
+
+[sub_resource type="BoxMesh" id="GabledRedRoofMesh"]
+material = SubResource("SignalRed")
+size = Vector3(5.74, 0.22, 2.55)
+
+[sub_resource type="BoxMesh" id="GabledRedRoofLeewardMesh"]
+material = SubResource("SignalRed")
+size = Vector3(5.74, 0.22, 2.55)
+
+[sub_resource type="BoxMesh" id="SignalPoleMesh"]
+material = SubResource("Zinc")
+size = Vector3(0.16, 6.4, 0.16)
+
+[sub_resource type="BoxShape3D" id="SignalPoleShape"]
+size = Vector3(0.16, 6.4, 0.16)
+
+[sub_resource type="BoxMesh" id="SignalBeamMesh"]
+material = SubResource("SignalRed")
+size = Vector3(0.09, 0.12, 2.6)
+
+[sub_resource type="BoxMesh" id="SignalLampMesh"]
+material = SubResource("MarkerLight")
+size = Vector3(0.31, 0.32, 0.31)
+
+[sub_resource type="BoxMesh" id="SignalJamb0Mesh"]
+material = SubResource("SaltPaint")
+size = Vector3(0.24, 2.7, 4.02)
+
+[sub_resource type="BoxShape3D" id="SignalJamb0Shape"]
+size = Vector3(0.24, 2.7, 4.02)
+
+[sub_resource type="BoxMesh" id="NorthWing0Mesh"]
+material = SubResource("SaltPaint")
+size = Vector3(1.69, 2.7, 0.24)
+
+[sub_resource type="BoxShape3D" id="NorthWing0Shape"]
+size = Vector3(1.69, 2.7, 0.24)
+
+[sub_resource type="BoxMesh" id="DoorTrim0Mesh"]
+material = SubResource("SignalRed")
+size = Vector3(0.135, 2.42, 0.17)
+
+[sub_resource type="BoxMesh" id="RoofFinish0Mesh"]
+material = SubResource("Zinc")
+size = Vector3(0.21, 0.43, 0.16)
+
+[sub_resource type="BoxMesh" id="SignalJamb2Mesh"]
+material = SubResource("SaltPaint")
+size = Vector3(0.24, 2.7, 4.02)
+
+[sub_resource type="BoxShape3D" id="SignalJamb2Shape"]
+size = Vector3(0.24, 2.7, 4.02)
+
+[sub_resource type="BoxMesh" id="NorthWing2Mesh"]
+material = SubResource("SaltPaint")
+size = Vector3(1.69, 2.7, 0.24)
+
+[sub_resource type="BoxShape3D" id="NorthWing2Shape"]
+size = Vector3(1.69, 2.7, 0.24)
+
+[sub_resource type="BoxMesh" id="DoorTrim2Mesh"]
+material = SubResource("SignalRed")
+size = Vector3(0.135, 2.42, 0.17)
+
+[sub_resource type="BoxMesh" id="RoofFinish2Mesh"]
+material = SubResource("Zinc")
+size = Vector3(0.21, 0.43, 0.16)
+
+[sub_resource type="BoxMesh" id="DoorHeaderMesh"]
+material = SubResource("SignalRed")
+size = Vector3(1.62, 0.19, 0.24)
+
+[sub_resource type="BoxMesh" id="RaftOfWeatherChartsMesh"]
+material = SubResource("DarkTimber")
+size = Vector3(1.58, 0.17, 0.71)
+
+[sub_resource type="BoxMesh" id="SurveyBenchMesh"]
+material = SubResource("Timber")
+size = Vector3(1.58, 0.17, 0.71)
+
+[sub_resource type="BoxMesh" id="ThresholdStepMesh"]
+material = SubResource("Rock")
+size = Vector3(1.88, 0.31, 0.61)
+
+[sub_resource type="BoxShape3D" id="ThresholdStepShape"]
+size = Vector3(1.88, 0.31, 0.61)
+
+[node name="KittiwakeSignalLookout" type="Node3D"]
+
+[node name="StonePlinth" type="MeshInstance3D" parent="." groups=["sea_reflection_occluder"]]
+position = Vector3(0, 21.22, -35)
+mesh = SubResource("StonePlinthMesh")
+
+[node name="StonePlinthBody" type="StaticBody3D" parent="."]
+position = Vector3(0, 21.22, -35)
+
+[node name="Collision" type="CollisionShape3D" parent="StonePlinthBody"]
+shape = SubResource("StonePlinthShape")
+
+[node name="SignalHouseBack" type="MeshInstance3D" parent="." groups=["sea_reflection_occluder"]]
+position = Vector3(0, 22.89, -33)
+mesh = SubResource("SignalHouseBackMesh")
+
+[node name="SignalHouseBackBody" type="StaticBody3D" parent="."]
+position = Vector3(0, 22.89, -33)
+
+[node name="Collision" type="CollisionShape3D" parent="SignalHouseBackBody"]
+shape = SubResource("SignalHouseBackShape")
+
+[node name="GabledRedRoof" type="MeshInstance3D" parent="." groups=["sea_reflection_occluder"]]
+position = Vector3(0, 24.25, -36.09)
+rotation = Vector3(-0.31, 0, 0)
+mesh = SubResource("GabledRedRoofMesh")
+
+[node name="GabledRedRoofLeeward" type="MeshInstance3D" parent="." groups=["sea_reflection_occluder"]]
+position = Vector3(0, 24.25, -33.67)
+rotation = Vector3(0.31, 0, 0)
+mesh = SubResource("GabledRedRoofLeewardMesh")
+
+[node name="SignalPole" type="MeshInstance3D" parent="."]
+position = Vector3(3.9, 24.23, -34)
+mesh = SubResource("SignalPoleMesh")
+
+[node name="SignalPoleBody" type="StaticBody3D" parent="."]
+position = Vector3(3.9, 24.23, -34)
+
+[node name="Collision" type="CollisionShape3D" parent="SignalPoleBody"]
+shape = SubResource("SignalPoleShape")
+
+[node name="SignalBeam" type="MeshInstance3D" parent="."]
+position = Vector3(3.9, 26.98, -34)
+mesh = SubResource("SignalBeamMesh")
+
+[node name="SignalLamp" type="MeshInstance3D" parent="."]
+position = Vector3(3.9, 27.61, -34)
+mesh = SubResource("SignalLampMesh")
+
+[node name="SignalJamb0" type="MeshInstance3D" parent="."]
+position = Vector3(-2.43, 22.89, -34.99)
+mesh = SubResource("SignalJamb0Mesh")
+
+[node name="SignalJamb0Body" type="StaticBody3D" parent="."]
+position = Vector3(-2.43, 22.89, -34.99)
+
+[node name="Collision" type="CollisionShape3D" parent="SignalJamb0Body"]
+shape = SubResource("SignalJamb0Shape")
+
+[node name="NorthWing0" type="MeshInstance3D" parent="."]
+position = Vector3(-1.71, 22.89, -37)
+mesh = SubResource("NorthWing0Mesh")
+
+[node name="NorthWing0Body" type="StaticBody3D" parent="."]
+position = Vector3(-1.71, 22.89, -37)
+
+[node name="Collision" type="CollisionShape3D" parent="NorthWing0Body"]
+shape = SubResource("NorthWing0Shape")
+
+[node name="DoorTrim0" type="MeshInstance3D" parent="."]
+position = Vector3(-0.8, 22.74, -37.08)
+mesh = SubResource("DoorTrim0Mesh")
+
+[node name="RoofFinish0" type="MeshInstance3D" parent="."]
+position = Vector3(-2.37, 24.38, -35)
+mesh = SubResource("RoofFinish0Mesh")
+
+[node name="SignalJamb2" type="MeshInstance3D" parent="."]
+position = Vector3(2.43, 22.89, -34.99)
+mesh = SubResource("SignalJamb2Mesh")
+
+[node name="SignalJamb2Body" type="StaticBody3D" parent="."]
+position = Vector3(2.43, 22.89, -34.99)
+
+[node name="Collision" type="CollisionShape3D" parent="SignalJamb2Body"]
+shape = SubResource("SignalJamb2Shape")
+
+[node name="NorthWing2" type="MeshInstance3D" parent="."]
+position = Vector3(1.71, 22.89, -37)
+mesh = SubResource("NorthWing2Mesh")
+
+[node name="NorthWing2Body" type="StaticBody3D" parent="."]
+position = Vector3(1.71, 22.89, -37)
+
+[node name="Collision" type="CollisionShape3D" parent="NorthWing2Body"]
+shape = SubResource("NorthWing2Shape")
+
+[node name="DoorTrim2" type="MeshInstance3D" parent="."]
+position = Vector3(0.8, 22.74, -37.08)
+mesh = SubResource("DoorTrim2Mesh")
+
+[node name="RoofFinish2" type="MeshInstance3D" parent="."]
+position = Vector3(2.37, 24.38, -35)
+mesh = SubResource("RoofFinish2Mesh")
+
+[node name="DoorHeader" type="MeshInstance3D" parent="."]
+position = Vector3(0, 23.97, -37.04)
+mesh = SubResource("DoorHeaderMesh")
+
+[node name="RaftOfWeatherCharts" type="MeshInstance3D" parent="."]
+position = Vector3(-0.62, 22.35, -33.49)
+mesh = SubResource("RaftOfWeatherChartsMesh")
+
+[node name="SurveyBench" type="MeshInstance3D" parent="."]
+position = Vector3(0.62, 22.55, -33.52)
+mesh = SubResource("SurveyBenchMesh")
+
+[node name="ThresholdStep" type="MeshInstance3D" parent="."]
+position = Vector3(0, 21.2, -37.78)
+mesh = SubResource("ThresholdStepMesh")
+
+[node name="ThresholdStepBody" type="StaticBody3D" parent="."]
+position = Vector3(0, 21.2, -37.78)
+
+[node name="Collision" type="CollisionShape3D" parent="ThresholdStepBody"]
+shape = SubResource("ThresholdStepShape")
+
+[node name="Lookout" type="Marker3D" parent="."]
+position = Vector3(0, 21.54, -38.1)

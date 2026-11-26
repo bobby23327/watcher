@@ -108,7 +108,7 @@ public partial class PatrolPlayer : SurveyWalker
         SetPhysicsProcess(active);
         SetProcess(active);
         SetProcessUnhandledInput(active);
-        SetLoadBearing(active);
+        SetLoadBearing(active && !Piloting);
         if (active)
             Lens.MakeCurrent();
     }
@@ -122,13 +122,22 @@ public partial class PatrolPlayer : SurveyWalker
     private void Turn(Vector2 radians)
     {
         if (radians == Vector2.Zero) return;
-        _pendingYaw -= radians.X;
+        if (Piloting)
+            _boatLookYaw = Mathf.Clamp(_boatLookYaw - radians.X, -HelmLookLimit, HelmLookLimit);
+        else
+            _pendingYaw -= radians.X;
         _pitch = Mathf.Clamp(_pitch - radians.Y, -PitchLimit, PitchLimit);
     }
 
     public override void _PhysicsProcess(double deltaSeconds)
     {
         float delta = (float)deltaSeconds;
+        if (Piloting)
+        {
+            FollowHelm();
+            _storm?.SamplePhysics(delta);
+            return;
+        }
         // The lens consumes look immediately; only the physics tick turns the collision body.
         if (_pendingYaw != 0f)
         {
@@ -229,6 +238,11 @@ public partial class PatrolPlayer : SurveyWalker
     public override void _Process(double delta)
     {
         Turn(_controls.LookDelta((float)delta));
+        if (Piloting)
+        {
+            PresentHelm((float)delta);
+            return;
+        }
         float fraction = (float)Engine.GetPhysicsInterpolationFraction();
         var offset = _view.OffsetAt(fraction);
         var eye = _lastEye.Lerp(_currentEye, fraction);

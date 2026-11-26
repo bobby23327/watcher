@@ -6,11 +6,21 @@
 
 可见天空和海面方向图在同一份着色代码中计算云体、雨幕和晴空。反射使用观察位置、云漂移、风暴形态和太阳方向。太阳和月亮的紧凑亮斑由已有直接光高光呈现。海面与卷起的浪尖按反射方向读取方向图，粗糙的浪面在相邻方向取样，泡沫和静海的局部平面倒影沿用各自的覆盖权重。[天空着色](../../world/weather/maritime_sky.gdshaderinc) · [海面采样](../../world/weather/sea_sky_reflection.gdshaderinc)
 
+海面与浪尖沿反射方向检查场景几何的高度图。分块最高值用来跳过低于光线的地形，再在可能相交的区间采样。浪面粗糙度控制越过崖顶时的过渡，静海平面倒影继续使用独立的场景捕获。[反射遮挡](../../world/weather/sea_sky_occlusion.gdshaderinc)
+
+将固定的实体岩体、墙体或屋顶网格加入 `sea_reflection_occluder` 组。只有整棵子树都由固定实体组成时，才标记其模型父节点。风动物件、布料、活动设施、玻璃、栏杆和架空桥面都放在静态采集分支外。高度图按已载入的静态几何生成，站点编辑、岛块装卸或近远代理切换时复用未变网格的高度区域，再合并上传。岛屿之间的海域无需高度图。[场景采集](../../world/weather/SeaReflectionOccluders.cs) · [网格预处理](../../world/weather/SeaReflectionRaster.cs)
+
 每个天气实例持有两张 96 × 96 的线性 HDR 上半球纹理。云层运动时每 0.2 秒刷新一次，显示帧在两次采样间插值。跳时、切换预设、大幅移动观测点或闪电突变会直接更新。暂停环境后可继续移动镜头。方向图始终留在 GPU。[缓存实现](../../world/weather/SeaSkyReflection.cs)
 
 在南湾固定镜头分别开关油画、距离雾和体积雾后，常态白昼的距离雾消光由 0.0015 调至 0.0011，让十几到几十米外的水坡显出更多明暗。过渡权重取自昼夜和海况。
 
-`tests/SeaSkyReflectionTest.cs` 在两个太阳高度分别朝 24 个方向渲染真实天空，比较同向水面采样与旋转 90° 的对照。另用 `tests/BeaconReflections.cs` 验证画外光源在静海的倒影，用 `tests/PatrolCoveLightingTest.cs` 检查近崖体素光照的边界。
+`tests/SeaSkyReflectionTest.cs` 在两个太阳高度分别朝 24 个方向渲染真实天空，比较同向水面采样与旋转 90° 的对照，并验证被崖壁挡住、越过崖顶、绕过侧面、跨区照向岛体，以及远处建筑载入、改高、移动和卸载后的反射遮挡。另用 `tests/BeaconReflections.cs` 验证画外光源在静海的倒影，用 `tests/PatrolCoveLightingTest.cs` 检查近崖体素光照的边界。
+
+可单独复测静态遮挡、海岸装卸和动画物件对遮挡图更新次数的影响。
+
+```powershell
+& .\tools\godot.ps1 --rendering-driver d3d12 --script res://tests/SeaSkyReflectionTest.cs '--' occluders-only
+```
 
 Godot 4.7.2 Forward+ 在 D3D12 和 Vulkan 上通过方向与水线回归。较高太阳和低太阳两组，同向采样的平均线性 RGB 绝对误差分别为 0.0376 和 0.0189。转错 90° 时分别为 0.2022 和 0.1558。开启抬升后的水线探针中，CPU 与 GPU 最大差约为 8.4 毫米。
 
