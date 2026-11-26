@@ -31,3 +31,23 @@ Use case stylized-concept. Production game square transparent RGBA sprite sheet 
 - `SurveyBoatTest` 的浮力、操船和碰撞通过，`VoyageHullWaterlineTest` 的水线和贴边泡沫通过。`VoyagePatrol` 有一次在游泳回船时距梯子 2.14 米，超过 2.10 米交互距离。独立复跑通过 1,050 米完整航线和靠泊。
 
 运行方式和代码入口见[群岛航行](../guides/voyage.md#回归)。返回[任务索引](README.md)。
+
+## 船周越浪与水下白水
+
+以 `4ff7cf7` 为起点，船周喷溅与驾驶镜头分别在 `codex/bow-spray-volumes` 和 `codex/crest-waterline-cover` 实现，主工作区负责素材打包、联动和回归。日常水花仍从两舷发出。确认浪峰越过眼点后，按八处的渲染浪高生成卷沫、水雾和贴水泡沫，涵盖整个船周。驾驶镜头的气泡和翻滚白水沿实际水线向下延伸。
+
+内置 ImageGen 分两次生成的八种素材打包为两张 1024 × 1024 透明图集。卷沫和雾层用不同的世界空间位置、速度与高度绘制，以便观察靠近船首或船尾时的前后层次。[船周白水图集](../../game/voyage/boat/spray/boat_bow_volume.png) · [越浪体积图集](../../game/voyage/boat/spray/boat_crest_volume.png)
+
+```text
+Use case stylized-concept. Transparent RGBA game atlas of four grounded layered maritime spray elements, matching North Atlantic slate blue/ivory thick oil-painted realism with photographic fluid shapes. Symmetric 2x2 equal cell layout, distinct independent sprite in each cell, separated by ample transparent gutters, no labels. TL a compact curved breaker with a deep blue-gray translucent body and thick chalk white finely laced ridge, bow-view three-quarter profile. TR a torn, tall diagonal spray plume that rolls back, layered white ridges and near/far droplets with dark cool midtone foam. BL low flattened crescent of aged white water viewed from shallow overhead, irregular frothy branching edge with eddies and holes. BR a compact cloud of airborne white spray, soft veil behind sharp little cool white bubble flecks with distinct depths and no gray rectangle. Three-dimensional curl, shading from soft upper-left overcast sky. Four isolated assets on truly transparent alpha. No landscape, boats, checkered backgrounds or other textures.
+
+Use case stylized-concept. Square RGBA game VFX atlas for a small workboat windscreen in a North Atlantic storm, four separated sprites in strict equal 2x2 grid with generous transparent gutters. Thick oil-painted realism, silvery off-white pushed whitewater with blue-gray shadows, rainlit storm diffuse lighting, tactile water with distinct thick ridges and thin translucent lace. TOP LEFT majestic asymmetrical tumbling front of opaque foamy seawater with hanging white filaments and blue-gray shaded cavities, irregular silhouette. TOP RIGHT long roughly horizontal narrow strip of submerged aerated seawater right beneath a breaking crest, with a very ragged milky top edge, blue-gray soft tapered bottom, small swirling bubbles and darker partly translucent gaps. BOTTOM LEFT a soft billowing cloud of cool blue-gray fine mist illuminated by scattered wave light, translucent ragged edges, some tiny near/far specks. BOTTOM RIGHT irregular sparse clusters of underwater bubbles and shattered strands of bright suspended seawater, varying sizes, dark blue-gray translucent bodies, sharp cool white rims. All sprites separated with transparent alpha, no printed checkerboard, no grid lines, no labels, no backdrops.
+```
+
+`BoatSprayRender` 在 D3D12 验证只在确认越浪后触发系缆船的船周喷溅，检查船首、两侧前舷、船尾与甲板遮挡。倾斜镜头的像素对照检查水线下约 5–17% 和 22–29% 画面高度的白水，并确认更深处的遮挡消退。浅浪谷之后的下一道浪可以再次触发。船体、船壳水线与 1,050 米完整航线一并通过回归。
+
+## 三维越浪水帘
+
+越浪时打开船体外侧的八边形海面开口。水帘沿边界逐段求取与渲染海面三角形的交点，连接浪顶与视点下方的闭合帘底。帘顶薄层搭接海面，材质复用越浪泡沫图集绘制下流水纹和卷沫。水位退下后关闭开口。常态两舷水花由船舷喷溅系统绘制。
+
+Forward+ D3D12 通过船首、两舷和船尾的近接缝像素对照，检查波形变化、横摇船壳净空和垂直俯视时的帘底封闭。船壳水线、两舷飞沫与 **1,050 米**完整航线通过回归。

@@ -41,9 +41,11 @@
 
 船首、船侧和舷外机分别测深，船旁的游泳者可以沿外壳游到船尾梯。渲染使用刚体的插值位姿计算水线，水面在船壳接触处保留少量重叠，并沿随浪移动的外缘生成断续泡沫。[船壳水线](../../world/weather/launch_waterline.gdshaderinc)
 
-航行破浪时，两舷根据相对水速与局部浪高发出贴水泡沫、翻起的白沫、水束和细碎水珠。两侧独立采样，浪高、船速和风改变喷溅的强弱与方向。水花在世界坐标中散开并淡出，迁移原点时跟随整片海面平移。[船舷破浪](../../game/voyage/boat/BoatBreakingSpray.cs)
+正常航行时，贴水泡沫、细水束和水珠由两舷独立发出，随浪高、相对水速和风变化。浪峰确实越过驾驶视点后，船首、前舷、中舷、后舷和船尾的八个站位按实际浪高短暂发出卷沫和水雾。世界空间的喷溅受船壳遮挡，靠近船板时沿烘焙的船壳截面渐隐。水花在世界坐标中散开并淡出，迁移原点时随整片海面平移。[船周破浪](../../game/voyage/boat/BoatBreakingSpray.cs)
 
-驾驶镜头使用当前画面的浪高判断来浪是否接近或越过视线。短促的白沫扫过视野，随即散成薄雾和水珠。离开驾驶位或切换镜头后清除残留，游泳仍由水线与湿膜系统处理。[越浪水花](../../game/voyage/boat/BoatCrestSplash.cs) · [风雨镜头](storm-effects.md#水线湿膜与玩家风暴镜头)
+驾驶镜头使用渲染浪高提前识别来浪。白沫沿镜头近裁面水线扫过，翻滚泡沫和气泡最多延至水线下方约画面高度的 **35%**，并随深度渐隐。白沫退去后可以从浅浪谷重新识别下一次浪峰。持续浸没时剩余镜头特效自行消退，离开驾驶位或切换镜头时清除残留。[越浪水花](../../game/voyage/boat/BoatCrestSplash.cs) · [风雨镜头](storm-effects.md#水线湿膜与玩家风暴镜头)
+
+浪面升到驾驶视点附近时，船外生成一圈不透明的三维水帘。帘顶沿渲染海面的三角形逐段追踪，船首、两舷和船尾的高度随当地浪形变化。海面和破浪共用开口，帘顶向外盖住接缝，帘底在视点下至少 **5 米**处闭合，避免俯视漏出缺口。船体滚转和纵倾时开口会为驾驶舱留出净空。水纹向下流动，帘顶有卷沫。[水帘几何](../../game/voyage/boat/BoatWaveCurtain.cs) · [海面接缝](../../world/weather/Ocean.VoyageCurtain.cs)
 
 ## 流送、缓存与原点迁移
 
@@ -84,6 +86,7 @@ New-Item -ItemType Directory -Force .godot/voyage-export | Out-Null
 & .\tools\godot.ps1 --rendering-driver d3d12 --script res://tests/VoyageSeaContinuity.cs
 & .\tools\godot.ps1 --rendering-driver d3d12 --script res://tests/VoyageWaterSurfaceTest.cs
 & .\tools\godot.ps1 --rendering-driver d3d12 --resolution 640x400 --script res://tests/VoyageHullWaterlineTest.cs
+& .\tools\godot.ps1 --rendering-driver d3d12 --resolution 800x450 --audio-driver Dummy --fixed-fps 60 --script res://tests/BoatWaveCurtainTest.cs -- --capture
 & .\tools\godot.ps1 --rendering-driver d3d12 --resolution 640x360 --audio-driver Dummy --fixed-fps 60 --script res://tests/BoatSprayRender.cs -- --capture
 & .\tools\godot.ps1 --headless --script res://world/voyage/authoring/VoyageContentTest.cs
 ```

@@ -52,6 +52,9 @@ const float SURGE_ATLAS_COVERAGE = 0.80;
 const vec2 SURGE_UV_PADDING = vec2(1.39, 1.14);
 const float SURGE_EDGE_FADE_UV = 0.035;
 const float ATLAS_WATERLINE_V = 0.965;
+const vec2 ROOT_FEATHER_UV = vec2(0.032, 0.118);
+const vec2 ROOT_EXPOSURE_M = vec2(0.36, 1.85);
+const float SHEET_BOTTOM_FEATHER_UV = 0.045;
 const vec2 SPRAY_ATLAS_TILES = vec2(8.0);
 const vec2 SURGE_ATLAS_TILES = vec2(16.0, 8.0);
 const float FRAMES_PER_ROW = 4.0;
@@ -271,6 +274,15 @@ vec3 column_normal(sampler2D normals, vec2 earlier, vec2 later, vec2 atlas_tiles
     return normalize(vec3(tilt.x, tilt.y * size_m.x / size_m.y, front));
 }
 
+vec2 atlas_root_feather(vec2 frame_v) {
+    float height_above_root = lane == SURGE_APRON ? 0.0 : (ATLAS_WATERLINE_V - sprite_coordinates.y) * sheet_size().y;
+    float root_gap = surface_clearance - height_above_root;
+    float exposed = smoothstep(ROOT_EXPOSURE_M.x, ROOT_EXPOSURE_M.y, root_gap);
+    float width = mix(ROOT_FEATHER_UV.x, ROOT_FEATHER_UV.y, exposed);
+    // Each advected frame carries its own baked waterline.
+    return smoothstep(vec2(0.0), vec2(width), ATLAS_WATERLINE_V - frame_v);
+}
+
 float column_density(vec2 uv, float variant, vec2 atlas_tiles, sampler2D density_map, sampler2D flow_map,
         sampler2D normals, sampler2D light_positive, sampler2D light_negative,
         out vec3 positive, out vec3 negative, out vec3 surface_normal) {
@@ -279,9 +291,12 @@ float column_density(vec2 uv, float variant, vec2 atlas_tiles, sampler2D density
     vec2 flow = (texture(flow_map, sprite_uv(first, uv, variant, atlas_tiles)).rg - 0.5) * FLOW_UV_RANGE;
     float next = min(first + 1.0, LAST_FRAME);
     vec2 next_flow = (texture(flow_map, sprite_uv(next, uv, variant, atlas_tiles)).rg - 0.5) * FLOW_UV_RANGE;
-    vec2 earlier = sprite_uv(first, uv - fraction * flow, variant, atlas_tiles);
-    vec2 later = sprite_uv(next, uv + (1.0 - fraction) * next_flow, variant, atlas_tiles);
+    vec2 earlier_uv = uv - fraction * flow;
+    vec2 later_uv = uv + (1.0 - fraction) * next_flow;
+    vec2 earlier = sprite_uv(first, earlier_uv, variant, atlas_tiles);
+    vec2 later = sprite_uv(next, later_uv, variant, atlas_tiles);
     vec2 densities = vec2(texture(density_map, earlier).r, texture(density_map, later).r);
+    densities *= atlas_root_feather(vec2(earlier_uv.y, later_uv.y));
     vec2 weighted = densities * vec2(1.0 - fraction, fraction);
     float density = weighted.x + weighted.y;
     vec2 weights = weighted / max(density, 0.001);
@@ -399,6 +414,7 @@ float spray_envelope() {
     }
     float gain = smoothstep(rise.x, rise.y, life) * (1.0 - smoothstep(fall, 1.0, life));
     if (surge_sheet()) gain *= surge_edge_fade(sprite_coordinates);
+    if (water_sheet()) gain *= 1.0 - smoothstep(1.0 - SHEET_BOTTOM_FEATHER_UV, 1.0, sprite_coordinates.y);
     if (lane == SPRAY_COLUMN) gain *= 1.0 - 0.67 * surge;
     return gain * part_weight;
 }
