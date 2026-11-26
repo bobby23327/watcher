@@ -5,6 +5,7 @@ render_mode cull_disabled, depth_draw_always, diffuse_burley, specular_schlick_g
 #include "res://world/weather/sea_sky_reflection.gdshaderinc"
 #include "res://world/weather/submersion/coastal_optics.gdshaderinc"
 #include "res://world/weather/ocean_surface.gdshaderinc"
+#include "res://world/weather/launch_waterline.gdshaderinc"
 #include "res://world/weather/sea_sky_occlusion.gdshaderinc"
 #include "res://world/weather/foam_transport_sampling.gdshaderinc"
 #include "res://world/weather/shoal_current.gdshaderinc"
@@ -683,6 +684,7 @@ void blend_voyage_distance_lod(vec3 ray, vec3 geometric_normal, float view_range
 }
 
 void fragment() {
+	if (inside_launch(world_surface)) discard;
 	if (hidden_at_waterline(CAMERA_POSITION_WORLD, SCREEN_UV, FRONT_FACING)) discard;
 	float connected = tide_pool_ocean_alpha(water_position.xz, water_position.y);
 	if (hidden_by_tide_pool(connected)) discard;

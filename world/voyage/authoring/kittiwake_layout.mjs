@@ -7,8 +7,8 @@ export const homeOutline = [
 export const skerryOutline = [
   [-48, 24], [-37, 27], [-33, 35], [-37, 44], [-46, 47], [-56, 45], [-62, 39], [-60, 30],
 ];
-export const homeBerth = { land: [-6.2, 1.45, 37], boat: [-3.75, 0, 37.4], yaw: Math.PI };
-export const destinationBerth = { land: [3, 1.45, 1527], boat: [5.55, 0, 1522], yaw: 0 };
+export const homeBerth = { callsign: 'WATCH', land: [-6.2, 1.45, 37], boat: [-3.59, 0, 37.4], yaw: Math.PI };
+export const destinationBerth = { callsign: 'KITTIWAKE', land: [3, 1.45, 1527], boat: [5.55, 0, 1522], yaw: 0 };
 const shoreBearings = [
   128, 143, 151, 135, 151, 126, 143, 137, 156, 152, 140, 134,
   152, 142, 150, 142, 154, 143, 147, 147, 134, 151, 149, 143,

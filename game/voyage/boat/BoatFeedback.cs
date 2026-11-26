@@ -14,17 +14,24 @@ public partial class BoatFeedback : Node3D
     private const float IdlePitch = 0.77f;
     private const float PowerPitch = 1.55f;
     private const float QuietVolumeDb = -55f;
+    private static readonly float WheelLock = Mathf.DegToRad(108f);
+    private static readonly float WheelTravelPerSecond = Mathf.DegToRad(225f);
 
     private AudioStreamPlayer3D _engine;
     private MeshInstance3D _wake;
     private ShaderMaterial _wash;
     private float _power;
+    private MeshInstance3D _wheel;
+    private Basis _wheelAtCenter;
+    private float _wheelAngle;
 
     public override void _Ready()
     {
         _engine = GetNode<AudioStreamPlayer3D>("Engine");
         _wake = GetNode<MeshInstance3D>("PropellerWash");
         _wash = (ShaderMaterial)_wake.MaterialOverride;
+        _wheel = GetNode<MeshInstance3D>("../Launch/SteeringWheel");
+        _wheelAtCenter = _wheel.Basis;
         _engine.Stream = EngineLoop();
         _wake.Hide();
     }
@@ -36,16 +43,35 @@ public partial class BoatFeedback : Node3D
             _engine.Stop();
             _engine.Stream = null;
         }
+        if (IsInstanceValid(_wheel)) SetWheelAngle(0f);
         RequestReady();
     }
 
-    internal void Present(float speed, float throttle, float delta)
+    internal void Present(float speed, float throttle, float steering, float delta)
+    {
+        SetWheelAngle(Mathf.MoveToward(_wheelAngle, steering * WheelLock, WheelTravelPerSecond * delta));
+        PresentEngine(speed, throttle, delta);
+        PresentWash(speed);
+    }
+
+    private void SetWheelAngle(float angle)
+    {
+        if (_wheelAngle == angle) return;
+        _wheelAngle = angle;
+        _wheel.Basis = _wheelAtCenter * new Basis(Vector3.Forward, angle);
+    }
+
+    private void PresentEngine(float speed, float throttle, float delta)
     {
         float target = Math.Max(Mathf.Abs(throttle), speed / BoatDrive.CruiseMetersPerSecond * 0.68f);
         _power = Mathf.Lerp(_power, Mathf.Min(1f, target), 1f - Mathf.Exp(-EngineResponse * delta));
         _engine.VolumeDb = Mathf.Lerp(IdleVolumeDb, PowerVolumeDb, _power);
         _engine.PitchScale = Mathf.Lerp(IdlePitch, PowerPitch, _power);
         if (!_engine.Playing) _engine.Play();
+    }
+
+    private void PresentWash(float speed)
+    {
         float wake = Mathf.SmoothStep(WakeMinimumSpeed, WakeFullSpeed, speed);
         bool active = wake > 0.01f;
         if (_wake.Visible != active) _wake.Visible = active;
@@ -56,6 +82,7 @@ public partial class BoatFeedback : Node3D
     {
         if (_engine.Playing) _engine.Stop();
         if (_wake.Visible) _wake.Hide();
+        SetWheelAngle(0);
         _power = 0f;
     }
 

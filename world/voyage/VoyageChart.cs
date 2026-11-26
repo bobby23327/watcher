@@ -4,6 +4,11 @@ using System.Collections.Generic;
 using System.IO;
 
 public readonly record struct VoyageBerth(string Id, Vector3 Land, Vector3 Boat, float Yaw);
+internal readonly record struct VoyageBeacon(string Callsign, Vector2 Center)
+{
+    internal static VoyageBeacon ForCoast(VoyageCoastDefinition coast) =>
+        new(string.IsNullOrWhiteSpace(coast.BeaconCallsign) ? coast.Id.ToUpperInvariant() : coast.BeaconCallsign, coast.Center);
+}
 
 public sealed class VoyageChart
 {
@@ -18,6 +23,8 @@ public sealed class VoyageChart
     public Vector2[][] Shorelines { get; }
     public IReadOnlyList<VoyageBerth> Berths { get; }
     public VoyageBerth HomeBerth { get; }
+    private readonly VoyageBeacon _homeBeacon;
+    private readonly VoyageBeacon _destinationBeacon;
     public Rect2 DestinationBedBounds => _destinationDepth.Bounds;
 
     public static VoyageChart Load() => new(ResourceLoader.Load<VoyageChartDefinition>(ManifestPath)
@@ -45,12 +52,17 @@ public sealed class VoyageChart
         int home = berths.FindIndex(berth => berth.Id == definition.HomeId);
         if (home < 0) throw new InvalidDataException("The chart's home berth must exist.");
         HomeBerth = berths[home];
+        _homeBeacon = VoyageBeacon.ForCoast(coastById[definition.HomeId]);
+        _destinationBeacon = VoyageBeacon.ForCoast(coastById[definition.DestinationId]);
         Shorelines = shorelines.ToArray();
         _destinationDepth = ConfigureShelves(definition.HomeId, definition.DestinationId);
         Index = new(Coasts);
     }
 
     public float DestinationDepth(Vector2 globalXz) => _destinationDepth.Sample(globalXz);
+
+    internal VoyageBeacon BeaconFrom(string lastBerthId) =>
+        lastBerthId == HomeBerth.Id ? _destinationBeacon : _homeBeacon;
     public Texture2D CreateDestinationDepthTexture() => _destinationDepth.CreateTexture();
 
     internal float DepthAt(Vector2 globalXz) => Shelves.DepthAt(globalXz);

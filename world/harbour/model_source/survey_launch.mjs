@@ -3,14 +3,14 @@ import {casing, cleat, coil, tube} from './boatwright.mjs';
 import {fitWheelhouse, outboard} from './survey_wheelhouse.mjs';
 
 // Loft stations give half breadth, keel height and sheer height from the raked stem aft.
-const stations = [
+export const stations = [
   [-3.52,.028,.53,.96],[-3.38,.24,.05,.92],[-3.08,.51,-.19,.85],[-2.68,.76,-.34,.79],
   [-2.16,.94,-.43,.745],[-1.48,1.065,-.47,.71],[-.65,1.136,-.48,.69],[.35,1.154,-.47,.68],
   [1.28,1.147,-.45,.68],[2.15,1.116,-.40,.69],[2.77,1.065,-.34,.71],[3.15,.996,-.29,.735]
 ];
 const finishes = ['teal','teal','beam','HullEnamel','HullEnamel','ivory','tire','timber','timber','ivory','teal'];
 
-function section([z, w, keel, sheer], side) {
+export function section([z, w, keel, sheer], side) {
   const chine = keel + (sheer-keel)*.32;
   const boot = Math.max(chine+.025, .035);
   const offsets = [[0,keel],[.53,keel+.085],[.84,chine],[.855,chine+.026],[.89,boot+.018],
@@ -129,15 +129,18 @@ function foredeck(g) {
   cleat(g,0,.862,-3.08,.35);
 }
 
+const railingBases = [[.875,.75,-2.13],[.674,.79,-2.65],[.375,.85,-3.10]];
+export const bowRailPath = side => [[side*.94,.735,-1.82],
+  ...railingBases.map(([x,y,z]) => [side*x,y+.245,z]), [side*.18,.95,-3.29]];
+
 function bowRails(g) {
   for (const s of [-1,1]) {
-    const bases = [[.875,.75,-2.13],[.674,.79,-2.65],[.375,.85,-3.10]];
-    const tops = bases.map(([x,y,z]) => [s*x,y+.245,z]);
-    bases.forEach(([x,y,z],i) => {
-      g.pipe([s*x,y-.04,z],tops[i],.016,'hardware');
+    const path = bowRailPath(s);
+    railingBases.forEach(([x,y,z],i) => {
+      g.pipe([s*x,y-.04,z],path[i+1],.016,'hardware');
       g.pipe([s*x,y-.03,z],[s*x,y+.012,z],.038,'beam');
     });
-    tube(g,[[s*.94,.735,-1.82],...tops,[s*.18,.95,-3.29]],.022,'hardware');
+    tube(g,path,.022,'hardware');
     cleat(g,s*.93,.727,2.78,.29);
   }
 }
@@ -164,7 +167,7 @@ function boardingLadder(g) {
 }
 
 export function surveyLaunch() {
-  const g = new Asset('survey_launch',{HullEnamel:'red'});
+  const g = new Asset('survey_launch',{HullEnamel:'red',HelmVarnish:'timber'});
   shell(g);
   for (const side of [-1,1]) hullNumber(g,side);
   sole(g);

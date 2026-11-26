@@ -4,6 +4,7 @@ render_mode skip_vertex_transform, cull_disabled, depth_draw_never, diffuse_burl
 #include "res://world/weather/horizon_light.gdshaderinc"
 #include "res://world/weather/sea_sky_reflection.gdshaderinc"
 #include "res://world/weather/ocean_surface.gdshaderinc"
+#include "res://world/weather/launch_waterline.gdshaderinc"
 #include "res://world/weather/sea_sky_occlusion.gdshaderinc"
 #include "res://world/weather/sea_scattering.gdshaderinc"
 #define AERATED_FOAM_LIGHT
@@ -113,6 +114,7 @@ void vertex() {
 }
 
 void fragment() {
+	if (inside_launch(lip_world)) discard;
 	vec3 coast = (coast_from_world * vec4(lip_world, 1.0)).xyz;
 	float connected = tide_pool_ocean_alpha(coast.xz, coast.y);
 	if (u_TidePoolDebugMode != TIDE_DEBUG_OFF || connected < MIN_OCEAN_COVER) discard;

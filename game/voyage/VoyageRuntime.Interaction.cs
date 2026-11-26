@@ -8,6 +8,7 @@ internal sealed partial class VoyageRuntime
     private const float LadderReach = 2.1f;
     private const float QuayReach = 1.8f;
     private const float HelmReach = 2.3f;
+    private static readonly float HelmBoardingPitch = Mathf.DegToRad(-13f);
     private const float DeckArrivalTolerance = 0.24f;
     private const float TieReach = 3.5f;
     private const float TieSpeed = 0.80f;
@@ -80,7 +81,7 @@ internal sealed partial class VoyageRuntime
     {
         if (_player.Piloting) { GoToDeck(); return; }
         if (PlayerTarget() != Interaction.Helm) return;
-        _player.TakeHelm(_boat.Seat, _boat.Seat.GlobalRotation.Y, 0f);
+        _player.TakeHelm(_boat.Seat, _boat.Seat.GlobalRotation.Y, HelmBoardingPitch);
         _submersion.CameraRelocated(_player.Lens);
     }
 
@@ -124,10 +125,10 @@ internal sealed partial class VoyageRuntime
 
     private void TieAt(VoyageBerth berth)
     {
-        var relativeFeet = _boat.ToLocal(_player.GlobalPosition);
+        var relativeFeet = _boat.DeckExit.ToLocal(_player.GlobalPosition);
         bool ridingDeck = !_player.Piloting && IsAboard();
         _boat.Tie(_frame.LocalPosition(berth.Boat), berth.Yaw);
-        if (ridingDeck) _player.PlaceVoyager(_boat.ToGlobal(relativeFeet), _player.VoyageYaw, _player.VoyagePitch, Vector3.Zero);
+        if (ridingDeck) _player.PlaceVoyager(_boat.DeckExit.ToGlobal(relativeFeet), _player.VoyageYaw, _player.VoyagePitch, Vector3.Zero);
         _tiedBerth = berth.Id;
         _lastBerth = berth;
         NotifyPlayer("已系缆  ·  更新安全泊位");

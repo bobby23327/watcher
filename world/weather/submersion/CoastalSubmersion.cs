@@ -14,6 +14,7 @@ public partial class CoastalSubmersion : Node3D
     public const int AirborneMask = 1 << AirborneLayer - 1;
     public const float WeatherResponseSeconds = 1.6f;
     private const float LensSamplingBandMeters = 0.6f;
+    private const float DryDeckImmersion = -2f * LensSamplingBandMeters;
     [Export]
     public CoastalWaterOptics Optics { get; set; }
     [Export]
@@ -24,6 +25,7 @@ public partial class CoastalSubmersion : Node3D
     public GeometryInstance3D[] AtmosphericGeometry { get; set; } = [];
     public bool IsSubmerged { get; private set; }
     public float DepthBelowSurface => _depth;
+    internal Func<Vector3, bool> DryInteriorAt { get; set; }
     private float _depth = 0.0f;
     private Godot.Environment _airSource;
     private Godot.Environment _waterEnvironment;
@@ -66,7 +68,8 @@ public partial class CoastalSubmersion : Node3D
         if (!GodotObject.IsInstanceValid(observer))
             return;
         var eye = observer.GetCameraTransform().Origin;
-        float immersion = Surface.SampleHeight(new Vector2(eye.X, eye.Z)) - eye.Y;
+        float immersion = DryInteriorAt?.Invoke(eye) == true
+            ? DryDeckImmersion : Surface.SampleHeight(new Vector2(eye.X, eye.Z)) - eye.Y;
         _depth = Mathf.Max(0.0f, immersion);
         UpdateWaterline(immersion, delta, continuous);
         _previousImmersion = immersion;
@@ -90,7 +93,8 @@ public partial class CoastalSubmersion : Node3D
         return true;
     }
 
-    private float RenderedDepth(Vector3 point) => _sea.SampleRenderedHeight(new Vector2(point.X, point.Z)) - point.Y;
+    private float RenderedDepth(Vector3 point) => DryInteriorAt?.Invoke(point) == true
+        ? DryDeckImmersion : _sea.SampleRenderedHeight(new Vector2(point.X, point.Z)) - point.Y;
 
     private void UpdateLensContact(Camera3D camera, float immersion, float seconds)
     {

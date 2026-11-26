@@ -3,6 +3,8 @@
 [ext_resource type="Script" path="res://game/voyage/boat/SurveyBoat.cs" id="boat"]
 [ext_resource type="Script" path="res://game/voyage/boat/BoatFeedback.cs" id="feedback"]
 [ext_resource type="PackedScene" path="res://world/harbour/models/survey_launch.gltf" id="launch"]
+[ext_resource type="PackedScene" path="res://game/voyage/boat/launch_hull.tscn" id="hull"]
+[ext_resource type="PackedScene" path="res://game/voyage/instruments/island_bearing_receiver.tscn" id="receiver"]
 [ext_resource type="Shader" path="res://game/voyage/boat/propeller_wash.gdshader" id="wash"]
 [ext_resource type="Resource" path="res://world/interaction/wood.tres" id="wood_footfalls"]
 
@@ -10,14 +12,23 @@
 resource_local_to_scene = true
 shader = ExtResource("wash")
 
-[sub_resource type="BoxShape3D" id="PlaningSweep"]
-size = Vector3(1.96, 1.08, 5.72)
+[sub_resource type="BoxShape3D" id="GlassCollision"]
+size = Vector3(1.62, 0.78, 0.035)
 
-[sub_resource type="ConvexPolygonShape3D" id="CockpitFooting"]
-points = PackedVector3Array(-0.879, 0.4, -1.81, 0.879, 0.4, -1.81, 1.045, 0.4, -0.65, 1.05, 0.4, 1.28, 0.934, 0.4, 3.04, -0.934, 0.4, 3.04, -1.05, 0.4, 1.28, -1.045, 0.4, -0.65, -0.879, 0.26, -1.81, 0.879, 0.26, -1.81, 1.045, 0.26, -0.65, 1.05, 0.26, 1.28, 0.934, 0.26, 3.04, -0.934, 0.26, 3.04, -1.05, 0.26, 1.28, -1.045, 0.26, -0.65)
+[sub_resource type="ConvexPolygonShape3D" id="CanopyCollision"]
+points = PackedVector3Array(-0.69,2.28,-1.10, 0.69,2.28,-1.10, 0,2.425,-1.10, -0.92,2.33,-0.84, 0.92,2.33,-0.84, 0,2.48,-0.84, -0.94,2.32,0.62, 0.94,2.32,0.62, 0,2.47,0.62, -0.76,2.27,1.12, 0.76,2.27,1.12, 0,2.415,1.12)
 
-[sub_resource type="ConvexPolygonShape3D" id="BowFooting"]
-points = PackedVector3Array(-0.895, 0.707, -1.81, 0.895, 0.707, -1.81, 0.677, 0.779, -2.68, 0.46, 0.839, -3.08, 0.032, 0.942, -3.5, -0.032, 0.942, -3.5, -0.46, 0.839, -3.08, -0.677, 0.779, -2.68, -0.895, 0.567, -1.81, 0.895, 0.567, -1.81, 0.677, 0.639, -2.68, 0.46, 0.699, -3.08, 0.032, 0.802, -3.5, -0.032, 0.802, -3.5, -0.46, 0.699, -3.08, -0.677, 0.639, -2.68)
+[sub_resource type="BoxShape3D" id="SeatCushion"]
+size = Vector3(0.54, 0.107, 0.50)
+
+[sub_resource type="BoxShape3D" id="SeatBack"]
+size = Vector3(0.52, 0.242, 0.14)
+
+[sub_resource type="BoxShape3D" id="MotorCover"]
+size = Vector3(0.52, 0.48, 0.65)
+
+[sub_resource type="ConvexPolygonShape3D" id="Gearcase"]
+points = PackedVector3Array(-0.06,-0.47,3.23, 0.06,-0.47,3.23, -0.06,-0.47,3.58, 0.06,-0.47,3.58, -0.17,-0.28,3.69, 0.17,-0.28,3.69, 0,-0.28,3.73, -0.11,0.4,3.13, 0.11,0.4,3.13, -0.11,0.4,3.54, 0.11,0.4,3.54)
 
 [sub_resource type="BoxShape3D" id="StepFooting"]
 size = Vector3(1.12, 0.15, 0.25)
@@ -42,25 +53,35 @@ size = Vector2(1.60, 0.765)
 physics_interpolation_mode = 1
 script = ExtResource("boat")
 
-[node name="HullSweep" type="StaticBody3D" parent="."]
-collision_layer = 0
-
-[node name="Shape" type="CollisionShape3D" parent="HullSweep"]
-position = Vector3(0, 0.12, 0.12)
-shape = SubResource("PlaningSweep")
-
-[node name="Deck" type="AnimatableBody3D" parent="."]
+[node name="Deck" parent="." instance=ExtResource("hull")]
 top_level = true
 physics_interpolation_mode = 1
-collision_mask = 0
 sync_to_physics = false
 metadata/ground_surface = ExtResource("wood_footfalls")
 
-[node name="CockpitFloor" type="CollisionShape3D" parent="Deck"]
-shape = SubResource("CockpitFooting")
+[node name="ScreenGlass" type="CollisionShape3D" parent="Deck"]
+position = Vector3(-0.025, 1.545, -0.819)
+rotation = Vector3(0.2254, 0, 0)
+shape = SubResource("GlassCollision")
 
-[node name="ForedeckFloor" type="CollisionShape3D" parent="Deck"]
-shape = SubResource("BowFooting")
+[node name="Canopy" type="CollisionShape3D" parent="Deck"]
+shape = SubResource("CanopyCollision")
+
+[node name="HelmChair" type="CollisionShape3D" parent="Deck"]
+position = Vector3(-0.25, 0.705, 0.65)
+shape = SubResource("SeatCushion")
+
+[node name="HelmBack" type="CollisionShape3D" parent="Deck"]
+position = Vector3(-0.25, 0.936, 0.94)
+rotation = Vector3(0.14, 0, 0)
+shape = SubResource("SeatBack")
+
+[node name="OutboardCover" type="CollisionShape3D" parent="Deck"]
+position = Vector3(0, 0.61, 3.35)
+shape = SubResource("MotorCover")
+
+[node name="OutboardLeg" type="CollisionShape3D" parent="Deck"]
+shape = SubResource("Gearcase")
 
 [node name="ForedeckStep" type="CollisionShape3D" parent="Deck"]
 position = Vector3(0, 0.477, -1.695)
@@ -79,7 +100,7 @@ cast_shadow = 0
 mesh = SubResource("Windscreen")
 
 [node name="Seat" type="Marker3D" parent="Deck"]
-position = Vector3(-0.25, 0.42, 0.92)
+position = Vector3(-0.235, 0.42, 0.43)
 
 [node name="DeckExit" type="Marker3D" parent="Deck"]
 position = Vector3(0.20, 0.46, 1.56)
@@ -87,8 +108,9 @@ position = Vector3(0.20, 0.46, 1.56)
 [node name="Ladder" type="Marker3D" parent="Deck"]
 position = Vector3(1.155, -0.10, 2.195)
 
-[node name="ChartMount" type="Marker3D" parent="Deck"]
-position = Vector3(-0.20, 1.43, -0.19)
+[node name="IslandBearingReceiver" parent="Deck" instance=ExtResource("receiver")]
+position = Vector3(-0.025, 1.352, -0.132)
+rotation = Vector3(-0.285, -0.14, 0)
 
 [node name="Feedback" type="Node3D" parent="Deck"]
 script = ExtResource("feedback")

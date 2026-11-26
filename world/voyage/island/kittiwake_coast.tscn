@@ -24,6 +24,13 @@ size = Vector3(0.15, 1, 0.15)
 height = 7.72
 radius = 0.16
 
+[sub_resource type="CylinderShape3D" id="BerthingTire"]
+height = 0.166
+radius = 0.348
+
+[sub_resource type="BoxShape3D" id="QuayLadder"]
+size = Vector3(0.044, 2.22, 0.54)
+
 [node name="KittiwakeCoast" type="Node3D"]
 
 [node name="BakedCoastalRelief" parent="." groups=["sea_reflection_occluder"] instance=ExtResource("mesh")]
@@ -40,6 +47,20 @@ position = Vector3(3, 0, -134.25)
 metadata/ground_surface = ExtResource("footfalls")
 
 [node name="Structure" type="StaticBody3D" parent="."]
+
+[node name="ForwardFender" type="CollisionShape3D" parent="Structure"]
+position = Vector3(4.18, 0.70, -141.27)
+rotation = Vector3(0, 0, -1.431)
+shape = SubResource("BerthingTire")
+
+[node name="AftFender" type="CollisionShape3D" parent="Structure"]
+position = Vector3(4.18, 0.70, -127.26)
+rotation = Vector3(0, 0, -1.701)
+shape = SubResource("BerthingTire")
+
+[node name="WaterLadder" type="CollisionShape3D" parent="Structure"]
+position = Vector3(4.25, 0.58, -134.86)
+shape = SubResource("QuayLadder")
 
 [node name="LandingDeck" type="CollisionShape3D" parent="Walkway"]
 position = Vector3(3, 1.36, -134.25)

@@ -3,7 +3,8 @@ using System;
 
 public partial class PatrolPlayer
 {
-    private const float HelmEyeHeight = 1.25f;
+    private const float HelmEyeHeight = 1.10f;
+    private const float HelmAttitudeFollow = 0.65f;
     private const float PlacementClearance = 0.10f;
     private static readonly float HelmLookLimit = Mathf.DegToRad(115f);
     private Marker3D _helm;
@@ -72,7 +73,9 @@ public partial class PatrolPlayer
     {
         var pose = _helm.GetGlobalTransformInterpolated();
         var eye = pose.Origin + pose.Basis.Y * HelmEyeHeight;
-        var aim = new Vector3(_pitch, pose.Basis.GetEuler().Y + _boatLookYaw, 0);
+        var level = new Basis(Vector3.Up, pose.Basis.GetEuler().Y);
+        var seated = level.Slerp(pose.Basis, HelmAttitudeFollow);
+        var aim = (seated * Basis.FromEuler(new Vector3(_pitch, _boatLookYaw, 0))).GetEuler();
         if (_storm != null) _storm.Present(delta, eye, aim, 0f);
         else
         {

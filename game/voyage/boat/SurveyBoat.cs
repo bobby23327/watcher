@@ -10,12 +10,17 @@ public partial class SurveyBoat : Node3D
     public Marker3D Seat { get; private set; }
     public Marker3D DeckExit { get; private set; }
     public Marker3D Ladder { get; private set; }
-    public Marker3D ChartMount { get; private set; }
+    public IslandBearingReceiver BearingReceiver { get; private set; }
 
     private const float RemoteStepSeconds = 0.5f;
     private const float DraftWithClearance = 0.6f;
     private const float DeepWaterSoundingMeters = 8f;
-    private const float HullHalfLengthAtDraft = 2.50f;
+    private const float PropellerReach = 3.70f;
+    private static readonly Vector2[] SoundingPoints = [
+        new(0, -3.08f), new(-0.80f, -2.16f), new(0.80f, -2.16f),
+        new(-0.98f, 0.35f), Vector2.Zero, new(0.98f, 0.35f),
+        new(-0.90f, 2.77f), new(0.90f, 2.77f), new(0, PropellerReach),
+    ];
     private const float ContactMargin = 0.015f;
     private const float MaximumAnchorDepth = 16f;
     private const float MinimumAnchorScope = 3f;
@@ -24,8 +29,9 @@ public partial class SurveyBoat : Node3D
 
     private readonly KinematicCollision3D _contact = new();
     private Func<Vector2, BoatWater> _sample;
-    private StaticBody3D _hull;
+    private Func<Vector2, float> _soundDepth;
     private AnimatableBody3D _deck;
+    private Vector3[] _drySections;
     private BoatFeedback _feedback;
     private float _remoteElapsed;
     private float _pitch;
@@ -33,21 +39,22 @@ public partial class SurveyBoat : Node3D
 
     public override void _Ready()
     {
-        _hull = GetNode<StaticBody3D>("HullSweep");
         _deck = GetNode<AnimatableBody3D>("Deck");
-        _hull.AddCollisionExceptionWith(_deck);
+        _drySections = _deck.GetMeta("dry_sections").AsVector3Array();
+        if (_drySections.Length < 2) throw new InvalidOperationException("The launch needs dry sections from bow to stern.");
         _feedback = _deck.GetNode<BoatFeedback>("Feedback");
         Seat = _deck.GetNode<Marker3D>("Seat");
         DeckExit = _deck.GetNode<Marker3D>("DeckExit");
         Ladder = _deck.GetNode<Marker3D>("Ladder");
-        ChartMount = _deck.GetNode<Marker3D>("ChartMount");
+        BearingReceiver = _deck.GetNode<IslandBearingReceiver>("IslandBearingReceiver");
     }
 
-    public void Configure(Func<Vector2, BoatWater> sample)
+    public void Configure(Func<Vector2, BoatWater> sample, Func<Vector2, float> soundDepth = null)
     {
         ArgumentNullException.ThrowIfNull(sample);
         if (_sample != null) throw new InvalidOperationException("The boat already has a water sampler.");
         _sample = sample;
+        _soundDepth = soundDepth ?? (at => Sample(at).Depth);
     }
 
     public void Step(float delta, Vector2 drive, bool nearby)
@@ -88,10 +95,10 @@ public partial class SurveyBoat : Node3D
         var water = Sample(Xz(start));
         if (Mooring != BoatMooring.Tied)
             (start, yaw) = Navigate(start, yaw, drive, water, delta);
-        var pose = BuildPose(start, yaw, water, nearby, delta);
+        var pose = FloatAgainstShore(start, yaw, BuildPose(start, yaw, water, nearby, delta));
         GlobalTransform = new Transform3D(new Basis(Vector3.Up, yaw), pose.Origin);
         _deck.GlobalTransform = pose;
-        if (nearby) _feedback.Present(VelocityXZ.Length(), Mooring == BoatMooring.Free ? drive.Y : 0f, delta);
+        if (nearby) _feedback.Present(VelocityXZ.Length(), Mooring == BoatMooring.Free ? drive.Y : 0f, drive.X, delta);
     }
 
     private (Vector3 Position, float Yaw) Navigate(Vector3 start, float yaw, Vector2 input, BoatWater water, float delta)
@@ -136,22 +143,28 @@ public partial class SurveyBoat : Node3D
 
     private float ShallowestDepth(Vector2 at, Vector2 forward)
     {
-        float bow = Sample(at + forward * HullHalfLengthAtDraft).Depth;
-        float stern = Sample(at - forward * HullHalfLengthAtDraft).Depth;
-        return Mathf.Min(bow, stern);
+        Vector2 across = BoatDrive.Across(forward);
+        float shallowest = float.PositiveInfinity;
+        foreach (var local in SoundingPoints)
+        {
+            float depth = _soundDepth(at + across * local.X - forward * local.Y);
+            if (!float.IsFinite(depth)) throw new InvalidOperationException("Hull soundings must be finite.");
+            shallowest = Mathf.Min(shallowest, depth);
+        }
+        return shallowest;
     }
 
     private Vector3 Sweep(Vector3 start, float yaw, Vector3 motion)
     {
         if (motion.IsZeroApprox()) return Vector3.Zero;
-        var from = new Transform3D(new Basis(Vector3.Up, yaw), start);
-        if (!_hull.TestMove(from, motion, _contact, ContactMargin)) return motion;
+        var from = PoseAtHeading(start, yaw);
+        if (!_deck.TestMove(from, motion, _contact, ContactMargin)) return motion;
         Vector3 reach = _contact.GetTravel();
         var normal = Xz(_contact.GetNormal()).Normalized();
         var remaining = Xz(_contact.GetRemainder());
         var slide = ToWorld(remaining - normal * Mathf.Min(0f, remaining.Dot(normal)));
         from.Origin += reach;
-        if (!slide.IsZeroApprox() && _hull.TestMove(from, slide, _contact, ContactMargin))
+        if (!slide.IsZeroApprox() && _deck.TestMove(from, slide, _contact, ContactMargin))
             slide = _contact.GetTravel();
         return ToWorld(Xz(reach + slide));
     }
@@ -161,8 +174,41 @@ public partial class SurveyBoat : Node3D
         if (Mathf.IsEqualApprox(current, target)) return current;
         if (sounding && ShallowestDepth(Xz(at), BoatDrive.Forward(target)) < Mathf.Min(DraftWithClearance, ShallowestDepth(Xz(at), BoatDrive.Forward(current))))
             return current;
-        var pose = new Transform3D(new Basis(Vector3.Up, target), at);
-        return _hull.TestMove(pose, Vector3.Zero, null, ContactMargin, true) ? current : target;
+        return IsObstructed(PoseAtHeading(at, target)) ? current : target;
+    }
+
+    private Transform3D PoseAtHeading(Vector3 at, float yaw) =>
+        new(new Basis(Vector3.Up, Mathf.AngleDifference(GlobalRotation.Y, yaw)) * _deck.GlobalBasis, at);
+
+    private bool IsObstructed(Transform3D pose) =>
+        _deck.TestMove(pose, Vector3.Zero, null, ContactMargin, recoveryAsCollision: true);
+
+    private Transform3D FloatAgainstShore(Vector3 start, float yaw, Transform3D target)
+    {
+        var from = PoseAtHeading(start, yaw);
+        Vector3 heave = target.Origin - from.Origin;
+        if (!heave.IsZeroApprox() && _deck.TestMove(from, heave, _contact, ContactMargin))
+            target.Origin = from.Origin + Vector3.Up * Mathf.Clamp(_contact.GetTravel().Y, Mathf.Min(0f, heave.Y), Mathf.Max(0f, heave.Y));
+        from.Origin = target.Origin;
+        if (!from.Basis.IsEqualApprox(target.Basis) && IsObstructed(target))
+            target.Basis = from.Basis;
+        return target;
+    }
+
+    internal bool SheltersFromWaves(Vector3 point, bool interpolated)
+    {
+        var pose = interpolated ? _deck.GetGlobalTransformInterpolated() : _deck.GlobalTransform;
+        Vector3 local = pose.AffineInverse() * point;
+        if (local.Z < _drySections[0].Z || local.Z > _drySections[^1].Z) return false;
+        const float FootContactAllowance = 0.06f;
+        for (int i = 1; i < _drySections.Length; i++)
+        {
+            Vector3 a = _drySections[i - 1], b = _drySections[i];
+            if (local.Z > b.Z || a.Z == b.Z) continue;
+            Vector3 section = a.Lerp(b, (local.Z - a.Z) / (b.Z - a.Z));
+            return Mathf.Abs(local.X) <= section.X && local.Y >= section.Y - FootContactAllowance;
+        }
+        throw new InvalidOperationException("The baked dry sections must cover the length of the hull.");
     }
 
     private Transform3D BuildPose(Vector3 position, float yaw, BoatWater water, bool nearby, float delta)
@@ -228,7 +274,7 @@ public partial class SurveyBoat : Node3D
 
     private bool HasSwingRoom(Vector2 at, float scope)
     {
-        float reach = scope + HullHalfLengthAtDraft;
+        float reach = scope + PropellerReach;
         return Sample(at + Vector2.Right * reach).Depth >= DraftWithClearance
             && Sample(at + Vector2.Left * reach).Depth >= DraftWithClearance
             && Sample(at + Vector2.Up * reach).Depth >= DraftWithClearance

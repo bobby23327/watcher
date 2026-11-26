@@ -13,7 +13,8 @@ public partial class SurveyBoatTest : SceneTree
 
     private SurveyBoat _boat;
     private Vector2 _flow;
-    private bool _shoal;
+    private enum Seabed { OpenWater, Shore, IsolatedShoal }
+    private Seabed _seabed;
 
     public override void _Initialize() => CallDeferred(MethodName.Run);
 
@@ -26,6 +27,7 @@ public partial class SurveyBoatTest : SceneTree
             _boat.Configure(Sample);
             await VerifyHandling();
             await VerifyCollision();
+            await VerifyHullShell();
             await VerifyShoal();
             await VerifyAnchor();
             await VerifyDetachedDrift();
@@ -42,7 +44,16 @@ public partial class SurveyBoatTest : SceneTree
         }
     }
 
-    private BoatWater Sample(Vector2 point) => new(0f, _shoal && point.Y < 10f ? 0.15f : 6f, _flow, Vector2.Zero);
+    private BoatWater Sample(Vector2 point)
+    {
+        bool shallow = _seabed switch
+        {
+            Seabed.Shore => point.Y < 10f,
+            Seabed.IsolatedShoal => point.X is > 0.65f and < 1.10f && point.Y is > 9.5f and < 10f,
+            _ => false,
+        };
+        return new(0f, shallow ? 0.15f : 6f, _flow, Vector2.Zero);
+    }
 
     private async Task VerifyHandling()
     {
@@ -66,27 +77,34 @@ public partial class SurveyBoatTest : SceneTree
         Root.AddChild(wall);
         Place(new Vector3(0f, 0f, 50f));
         await Drive(250, Ahead);
+        const float Stem = -3.52f;
         float impact = _boat.GlobalPosition.Z;
-        var bow = _boat.GetNode<CollisionShape3D>("HullSweep/Shape");
-        float bowReach = ((BoxShape3D)bow.Shape).Size.Z * 0.5f - bow.Position.Z;
-        float expectedContact = wall.Position.Z + WallThickness * 0.5f + bowReach;
-        Require(Near(impact, expectedContact, PositionTolerance), $"swept collision at {impact:F2}, expected {expectedContact:F2}");
+        float wallFace = wall.Position.Z + WallThickness * 0.5f;
+        Require(Near(impact + Stem, wallFace, ContactTolerance), $"bow hit at {impact + Stem:F2}, wall at {wallFace:F2}");
         await Drive(100, Astern);
         Require(_boat.GlobalPosition.Z > impact + 0.8f, "can reverse away from collision");
+        _boat.Place(new(0,0,50), Mathf.Pi, Vector2.Zero, BoatMooring.Free, Vector2.Zero, 0);
+        await Drive(300, Astern);
+        const float PropellerEnd = 3.73f;
+        Require(Near(_boat.GlobalPosition.Z - PropellerEnd, wallFace, ContactTolerance), "outboard stops at quay in reverse");
         wall.QueueFree();
         await ToSignal(this, SignalName.PhysicsFrame);
     }
 
     private async Task VerifyShoal()
     {
-        _shoal = true;
+        _seabed = Seabed.Shore;
         Place(new Vector3(0f, 0f, 16f));
         await Drive(190, Ahead);
         float grounded = _boat.GlobalPosition.Z;
-        Require(grounded is >= 12.48f and < 12.60f, $"draft clips final step at shore ({grounded:F3})");
+        Require(grounded is >= 13.07f and < 13.10f, $"forward sounding clips final step at shore ({grounded:F3})");
         await Drive(100, Astern);
         Require(_boat.GlobalPosition.Z > grounded + 0.8f, "reverse into deeper water");
-        _shoal = false;
+        _seabed = Seabed.IsolatedShoal;
+        Place(new Vector3(0, 0, 16));
+        await Drive(190, Ahead);
+        Require(_boat.GlobalPosition.Z is >= 12.15f and < 12.18f, "starboard sounding detects an isolated shoal");
+        _seabed = Seabed.OpenWater;
     }
 
     private async Task VerifyAnchor()

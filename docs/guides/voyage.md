@@ -2,7 +2,7 @@
 
 从正式巡视进入，沿主岛南岸走到木栈桥，靠近船时按 E 登上甲板，再按 E 驾驶。W/S 是推进和倒车，A/D 是转向。T 解缆或系缆，R 下锚或起锚。按 E 离开驾驶位后可在甲板走动，也可以直接入水。游到船尾梯附近按 E 重新登船。手柄用左摇杆驾驶，X 交互，Y 操作锚，右肩键操作缆绳。
 
-首条航线由主岛向南约 1.5 公里到 Kittiwake 岛的北岸码头。码头西侧的沙岸可以游上去，岸上路径通往信号瞭望站。驾驶台有实体罗盘与海图屏幕。玩家进入海图外缘前 100 米时可见能量屏障。暂停菜单提供保存和返回最近系缆的安全泊位，关窗会尝试保存。续玩先准备玩家所在区域，再恢复驾驶、步行或游泳。
+首条航线由主岛向南约 1.5 公里到 Kittiwake 岛的北岸码头。码头西侧的沙岸可以游上去，岸上路径通往信号瞭望站。驾驶台的无线电测向仪指向此航段的目标岛。玩家进入海图外缘前 100 米时可见能量屏障。暂停菜单提供保存和返回最近系缆的安全泊位，关窗会尝试保存。续玩先准备玩家所在区域，再恢复驾驶、步行或游泳。
 
 ## 制作与装配
 
@@ -16,6 +16,10 @@
 | 水面 | [Ocean.Voyage](../../world/weather/Ocean.Voyage.cs) 启用共享海面。主岛继续用完整海岸测绘和潮池求解；Kittiwake 使用局部测深、潮位与近岸泡沫。 |
 
 [巡视实机画面 · 工作艇靠泊主岛南岸栈桥](../media/survey-launch-at-berth.webp)
+
+驾驶时平视船首，低头可见小型测向仪。指针以船首为零度，显示目标岛在左舷或右舷的方向。主岛出港时呼号为 `KITTIWAKE`，在对岸系缆后自动切到主岛 `WATCH`。方向盘随 A/D 或手柄左摇杆转动，松开后回中。[驾驶位实机画面](../media/survey-launch-helm.webp)
+
+船壳、凹入的后甲板、舷沿和水线裁切共用模型截面。调整船形后运行同一烘焙命令，生成甲板碰撞和海面使用的剖面。船首、船侧和舷外机分别测深，船旁的游泳者可以沿外壳游到船尾梯。[碰撞烘焙](../../world/harbour/model_source/survey_collision.mjs) · [船壳水线](../tasks/launch-waterline.md)
 
 海图以 512 米格登记靠岸内容。流送器用当前位置和预测位置选近岸候选，按海岸边界的距离在 512 米内预读、256 米内装配、640 米外释放。近岸碰撞要完成一个物理步才算就绪。远景每移动 256 米重选，最多选 12 个代理，近岸装配优先于远景。每个渲染帧最多实例化、挂载或卸载一个场景，物理追帧共用这个额度。
 
@@ -46,6 +50,7 @@ New-Item -ItemType Directory -Force .godot/voyage-export | Out-Null
 & .\tools\godot.ps1 --headless --script res://tests/VoyageSeaContinuity.cs
 & .\tools\godot.ps1 --rendering-driver d3d12 --script res://tests/VoyageSeaContinuity.cs
 & .\tools\godot.ps1 --rendering-driver d3d12 --script res://tests/VoyageWaterSurfaceTest.cs
+& .\tools\godot.ps1 --rendering-driver d3d12 --resolution 640x400 --script res://tests/VoyageHullWaterlineTest.cs
 & .\tools\godot.ps1 --headless --script res://world/voyage/authoring/VoyageContentTest.cs
 ```
 

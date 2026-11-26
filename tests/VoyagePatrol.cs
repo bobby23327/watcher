@@ -9,6 +9,8 @@ public partial class VoyagePatrol : AsyncSceneTest
     private const string Use = "patrol_interact";
     private const string Tie = "voyage_tie";
     private const string Forward = "survey_forward";
+    private const string Port = "survey_left";
+    private const string Starboard = "survey_right";
     private const float SpawnClearance = 0.10f;
     private const float OpenWaterPathX = 21f;
     private const float ArrivalTolerance = 0.7f;
@@ -24,6 +26,7 @@ public partial class VoyagePatrol : AsyncSceneTest
         {
             await OpenPatrol();
             await BoardAtHome();
+            await CheckIslandBearings();
             await DriveAcrossOrigin();
             await SwimAndReboard();
             await CheckSavedHelm();
@@ -35,6 +38,8 @@ public partial class VoyagePatrol : AsyncSceneTest
         finally
         {
             Input.ActionRelease(Forward);
+            Input.ActionRelease(Port);
+            Input.ActionRelease(Starboard);
             if (GodotObject.IsInstanceValid(_game)) _game.QueueFree();
             string path = ProjectSettings.GlobalizePath(_savePath);
             File.Delete(path);
@@ -60,6 +65,8 @@ public partial class VoyagePatrol : AsyncSceneTest
         Require(Player.GlobalPosition.DistanceTo(Voyage.Boat.DeckExit.GlobalPosition) < ArrivalTolerance, "Boarding missed the deck.");
         await Tap(Use);
         Require(Player.Piloting, "Second interaction should take the helm.");
+        CheckHelmSightline();
+        await CheckWheelTravel();
         await Tap(Tie);
         Require(Voyage.Boat.Mooring == BoatMooring.Free, "The home mooring did not release.");
         var initial = Voyage.GlobalPlayerPosition;
@@ -67,6 +74,66 @@ public partial class VoyagePatrol : AsyncSceneTest
         await Ticks(150);
         Input.ActionRelease(Forward);
         Require(Voyage.GlobalPlayerPosition.Z > initial.Z + 2.5d, "Engine throttle did not get the boat clear of its home mooring.");
+    }
+
+    private void CheckHelmSightline()
+    {
+        const float MaximumEyeToReceiverMeters = 0.70f;
+        const float MinimumHorizonGap = 0.06f;
+        var receiver = Voyage.Boat.BearingReceiver;
+        var casing = receiver.GetNode<MeshInstance3D>("Housing/ReceiverCabinet");
+        var face = casing.Mesh.GetAabb();
+        var eye = Player.Lens;
+        Require(eye.GlobalPosition.DistanceTo(receiver.GlobalPosition) < MaximumEyeToReceiverMeters,
+            "The bearing receiver must remain within arm's reach.");
+        var ahead = eye.GlobalPosition - Voyage.Boat.GlobalBasis.Z * 100f;
+        float horizon = eye.UnprojectPosition(ahead).Y;
+        for (int i = 0; i < 8; i++)
+        {
+            var corner = casing.ToGlobal(face.GetEndpoint(i));
+            Require(eye.IsPositionInFrustum(corner) && eye.UnprojectPosition(corner).Y > horizon + Root.Size.Y * MinimumHorizonGap,
+                "The receiver should be readable below the forward horizon.");
+        }
+        var wheel = Voyage.Boat.GetNode<MeshInstance3D>("Deck/Launch/SteeringWheel");
+        Require(eye.IsPositionInFrustum(wheel.GlobalPosition), "The wheel hub is outside the seated pilot's view.");
+    }
+
+    private async Task CheckIslandBearings()
+    {
+        const float MidPassageZ = 850f;
+        var receiver = Voyage.Boat.BearingReceiver;
+        var pointer = receiver.GetNode<Node3D>("Housing/BearingPointer");
+        Require(receiver.GetNode<Label3D>("Callsign").Text == "KITTIWAKE", "Departure should tune the destination island.");
+        foreach (float yaw in new[] { -Mathf.Pi / 2f, Mathf.Pi / 2f })
+        {
+            MoveBoatAtGlobal(0f, MidPassageZ, yaw);
+            await Ticks(5);
+            Require(Mathf.Abs(Mathf.AngleDifference(yaw, pointer.Rotation.Z)) < Mathf.DegToRad(2),
+                "The receiver did not distinguish port and starboard when crossing the island bearing.");
+        }
+    }
+
+    private async Task CheckWheelTravel()
+    {
+        var wheel = Voyage.Boat.GetNode<MeshInstance3D>("Deck/Launch/SteeringWheel");
+        var center = wheel.Basis;
+        float ClockwiseAngle()
+        {
+            var index = center.Inverse() * wheel.Basis * Vector3.Up;
+            return Mathf.RadToDeg(Mathf.Atan2(index.X, index.Y));
+        }
+        Input.ActionPress(Starboard);
+        await Ticks(4);
+        Require(ClockwiseAngle() is > 0f and < 70f, "Starboard helm should turn progressively clockwise.");
+        await Ticks(30);
+        Require(ClockwiseAngle() > 90f, "Starboard helm did not reach its lock.");
+        Input.ActionRelease(Starboard);
+        Input.ActionPress(Port);
+        await Ticks(65);
+        Require(ClockwiseAngle() < -90f, "Port helm did not turn counterclockwise through center.");
+        Input.ActionRelease(Port);
+        await Ticks(35);
+        Require(wheel.Basis.IsEqualApprox(center), "The steering wheel did not center on release.");
     }
 
     private async Task DriveAcrossOrigin()
@@ -120,6 +187,8 @@ public partial class VoyagePatrol : AsyncSceneTest
         MoveBoatAtGlobal(berth.Boat.X, berth.Boat.Z, berth.Yaw);
         await Tap(Tie);
         Require(Voyage.Boat.Mooring == BoatMooring.Tied, "Destination mooring did not register.");
+        Require(Voyage.Boat.BearingReceiver.GetNode<Label3D>("Callsign").Text == "WATCH",
+            "Mooring at Kittiwake should tune the home island.");
         Voyage.RecoverToBerth();
         await WaitFor(() => !Player.Piloting, "Recovery did not restore the destination quay.");
         Require(Math.Abs(Voyage.GlobalPlayerPosition.Z - berth.Land.Z) < ArrivalTolerance, "Recovery returned to the wrong berth.");

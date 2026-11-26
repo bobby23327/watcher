@@ -24,6 +24,50 @@ public partial class Ocean
     internal float VoyageWaveSeconds => _waveClock;
     internal void SetVoyageHelm(bool piloting) => _voyageHelm = piloting;
 
+    private static readonly StringName HullTransformParameter = "launch_hull_from_world";
+    private Node3D _voyageHull;
+    private ShaderMaterial[] _hullWaterLayers;
+    private Projection _displayedHull;
+
+    internal void BindVoyageHull(Node3D deck)
+    {
+        RequireVoyage();
+        ArgumentNullException.ThrowIfNull(deck);
+        if (!deck.IsInsideTree() || _voyageHull != null)
+            throw new InvalidOperationException("A voyage sea binds one live deck.");
+        _voyageHull = deck;
+        _hullWaterLayers = [_water, (ShaderMaterial)_fronts.MaterialOverride,
+            (ShaderMaterial)_fronts.GetNode<MultiMeshInstance3D>("BeachRollers").MaterialOverride];
+        _voyageHull.TreeExiting += UnbindVoyageHull;
+        TreeExiting += UnbindVoyageHull;
+        RenderingServer.FramePreDraw += PresentVoyageHull;
+        PresentVoyageHull();
+    }
+
+    private void PresentVoyageHull()
+    {
+        // Rendering interpolates the tilting deck independently of the level navigation body.
+        var pose = _voyageHull.IsVisibleInTree() ? new Projection(_voyageHull.GetGlobalTransformInterpolated().AffineInverse()) : default;
+        if (pose == _displayedHull) return;
+        SetVisibleHull(pose);
+    }
+
+    private void SetVisibleHull(Projection pose)
+    {
+        _displayedHull = pose;
+        foreach (var layer in _hullWaterLayers) layer.SetShaderParameter(HullTransformParameter, pose);
+    }
+
+    private void UnbindVoyageHull()
+    {
+        RenderingServer.FramePreDraw -= PresentVoyageHull;
+        TreeExiting -= UnbindVoyageHull;
+        _voyageHull.TreeExiting -= UnbindVoyageHull;
+        SetVisibleHull(default);
+        _voyageHull = null;
+        _hullWaterLayers = null;
+    }
+
     public void EnableVoyage()
     {
         if (_pools == null) throw new InvalidOperationException("The sea must be ready before enabling voyages.");

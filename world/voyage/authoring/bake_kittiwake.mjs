@@ -123,7 +123,7 @@ function writeCollision(mesh) {
 function coastDefinition(id, center, area, shoreline, secondary, berth, scene, facilities, proxy, depth) {
   const resourcePath = (file) => `res://world/voyage/island/${file}.tscn`;
   const fields = [
-    `Id = "${id}"`, `Center = ${vector(center)}`, `CoastalBounds = Rect2(${godotNumbers(area)})`,
+    `Id = "${id}"`, `BeaconCallsign = "${berth.callsign}"`, `Center = ${vector(center)}`, `CoastalBounds = Rect2(${godotNumbers(area)})`,
     `Shoreline = ${packed2(shoreline)}`, `SecondaryShoreline = ${packed2(secondary)}`,
     `Landing = ${vector(berth.land)}`, `Mooring = ${vector(berth.boat)}`, `Heading = ${godotNumbers([berth.yaw])}`,
     `CollisionAndTerrain = "${resourcePath(scene)}"`,

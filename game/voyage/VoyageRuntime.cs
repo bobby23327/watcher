@@ -1,6 +1,5 @@
 using Godot;
 using System;
-using System.Linq;
 
 internal sealed partial class VoyageRuntime : Node3D
 {
@@ -22,7 +21,6 @@ internal sealed partial class VoyageRuntime : Node3D
     private StationVoyageDetail _stationDetail;
     private VoyageCoastDepth _shelf;
     private SurveyBoat _boat;
-    private BoatNavigationInstruments _instruments;
     private PatrolPlayer _player;
     private WatchStation _station;
     private CoastalSubmersion _submersion;
@@ -56,7 +54,8 @@ internal sealed partial class VoyageRuntime : Node3D
         PrepareInterface();
         _lastBerth = _chart.HomeBerth;
         _tiedBerth = _lastBerth.Id;
-        _player.ConfigureWater(Sea.SampleVoyageHeight);
+        _player.ConfigureWater(PlayerWaterHeight);
+        _submersion.DryInteriorAt = point => _boat.SheltersFromWaves(point, interpolated: true);
         OpenSavedVoyage();
     }
 
@@ -79,11 +78,9 @@ internal sealed partial class VoyageRuntime : Node3D
         var scene = GD.Load<PackedScene>(BoatScene) ?? throw new InvalidOperationException($"Cannot load {BoatScene}.");
         _boat = scene.Instantiate<SurveyBoat>();
         AddChild(_boat);
-        _boat.Configure(SampleBoatWater);
+        _boat.Configure(SampleBoatWater, SoundBoatDepth);
         _boat.Tie(_chart.HomeBerth.Boat, _chart.HomeBerth.Yaw);
-        _instruments = new BoatNavigationInstruments { Name = "NavigationInstruments" };
-        _instruments.Configure(_chart.Bounds, _chart.Shorelines, _chart.Berths.Select(b => Xz(b.Boat)).ToArray());
-        _boat.ChartMount.AddChild(_instruments);
+        Sea.BindVoyageHull(_boat.GetNode<Node3D>("Deck"));
     }
 
     private void PrepareInterface()
@@ -99,12 +96,16 @@ internal sealed partial class VoyageRuntime : Node3D
         AddChild(layer);
         layer.AddChild(_hint);
         _hint.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.BottomWide);
-        _hint.OffsetTop = -82f;
-        _hint.OffsetBottom = -38f;
+        const float PromptInsetPixels = 22f;
+        _hint.OffsetLeft = PromptInsetPixels;
+        _hint.OffsetRight = -PromptInsetPixels;
+        _hint.OffsetTop = -62f;
+        _hint.OffsetBottom = -PromptInsetPixels;
     }
 
     public override void _ExitTree()
     {
+        if (IsInstanceValid(_submersion)) _submersion.DryInteriorAt = null;
         if (!IsInstanceValid(_window)) return;
         _window.CloseRequested -= CloseWithSave;
         _stationDetail?.SetNear(true);
@@ -229,9 +230,19 @@ internal sealed partial class VoyageRuntime : Node3D
             _sampledBoatWind = true;
         }
         var drift = Sea.SampleVoyageDrift(engineXZ);
+        return new(drift.Height, SoundBoatDepth(engineXZ), drift.Velocity, _boatWind);
+    }
+
+    private float SoundBoatDepth(Vector2 engineXZ)
+    {
         float bed = _chart.DepthAt(_frame.ChartPoint(engineXZ));
-        float depth = float.IsFinite(bed) ? bed + Sea.TideLevel : Sea.MeanVoyageDepthAt(engineXZ);
-        return new(drift.Height, depth, drift.Velocity, _boatWind);
+        return float.IsFinite(bed) ? bed + Sea.TideLevel : Sea.MeanVoyageDepthAt(engineXZ);
+    }
+
+    private float PlayerWaterHeight(Vector2 at)
+    {
+        var feet = _player.GlobalPosition;
+        return _boat.SheltersFromWaves(feet, interpolated: false) ? feet.Y : Sea.SampleVoyageHeight(at);
     }
 
     private void PresentVoyage(Vector2 playerGlobal, float delta)
@@ -241,8 +252,7 @@ internal sealed partial class VoyageRuntime : Node3D
         SelectShelf(playerGlobal);
         Sea.SetVoyageHelm(_playerActive && _player.Piloting);
         if (_playerActive) _stationDetail.Update(playerGlobal, _player.Piloting);
-        _instruments.Present(_frame.ChartPoint(Xz(_boat.GlobalPosition)), _boat.GlobalRotation.Y,
-            _boat.GlobalPosition.DistanceSquaredTo(_player.GlobalPosition) <= InstrumentRange * InstrumentRange, delta);
+        PresentIslandBearing();
         _noticeTime = Mathf.Max(0f, _noticeTime - delta);
         SetPrompt(playerGlobal);
     }
@@ -256,8 +266,20 @@ internal sealed partial class VoyageRuntime : Node3D
         _shelf = shelf;
     }
 
+    private void PresentIslandBearing()
+    {
+        if (_boat.GlobalPosition.DistanceSquaredTo(_player.GlobalPosition) > InstrumentRange * InstrumentRange) return;
+        var target = _chart.BeaconFrom(_lastBerth.Id);
+        Vector2 offset = target.Center - _frame.ChartPoint(Xz(_boat.GlobalPosition));
+        if (offset.IsZeroApprox()) return;
+        var forward = BoatDrive.Forward(_boat.GlobalRotation.Y);
+        _boat.BearingReceiver.ShowBearing(target.Callsign, forward.AngleTo(offset));
+    }
+
     private void SetPrompt(Vector2 playerGlobal)
     {
+        var alignment = _player.Piloting ? HorizontalAlignment.Right : HorizontalAlignment.Center;
+        if (_hint.HorizontalAlignment != alignment) _hint.HorizontalAlignment = alignment;
         string prompt = _waitingForShore ? "正在准备海岸  ·  E 重试  ·  Esc 返回安全泊位" : InteractionHint();
         if (_waitingForShore)
         {
