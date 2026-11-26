@@ -19,12 +19,14 @@ internal sealed class PatrolExposureProbe
 {
     private const float WindShadowMeters = 8f;
     private const float CoverProbeSeconds = 0.12f;
+    private const float WindCoverTransitionSeconds = 0.18f;
     private readonly WatchStation _station;
     private readonly PatrolPlayer _player;
     private readonly ExposureField _field;
     private readonly Godot.Collections.Array<Rid> _exclude;
     private float _probeIn;
-    private float _windAccess, _rainAccess;
+    private float _windAccess, _measuredWindAccess, _rainAccess;
+    private bool _coverMeasured;
 
     internal PatrolExposureProbe(WatchStation station, PatrolPlayer player)
     {
@@ -34,33 +36,56 @@ internal sealed class PatrolExposureProbe
         _exclude = new() { player.GetRid() };
     }
 
-    internal void Reset() => _probeIn = 0;
+    internal void Reset()
+    {
+        _probeIn = 0f;
+        _windAccess = _measuredWindAccess = _rainAccess = 0f;
+        _coverMeasured = false;
+    }
 
-    internal PatrolExposure Sample(float delta)
+    internal (PatrolExposure Exposure, float MeasuredWindSpeed, float MeasuredGale) Sample(float delta)
     {
         var eye = _player.EyePosition();
         var weather = _station.Ocean;
         var air = weather.SampleAt(eye);
         float gale = Mathf.SmoothStep(7, HorizontalWind.GaleSpeed, air.WindSpeed);
-        float rain = air.RainRate / 100f;
         float cold = Mathf.Max(gale, Mathf.SmoothStep(0, 40, air.RainRate));
-        var exposure = _field.Sample(eye);
-        if (exposure.Sheltered)
+        var cover = _field.Sample(eye);
+        UpdateCover(eye, air, cover.Sheltered, cold > 0f, delta);
+        _windAccess = Mathf.MoveToward(_windAccess, _measuredWindAccess, delta / WindCoverTransitionSeconds);
+        var heading = air.Heading;
+        var downwind = new Vector3(heading.X, 0, heading.Y);
+        float gust = _windAccess > 0f ? weather.GustAt(eye) : 0f;
+        var exposure = new PatrolExposure(downwind, air.WindSpeed * _windAccess, gale * _windAccess,
+            gust, air.RainRate / 100f * _rainAccess, cold * cover.ColdBreathFactor);
+        return (exposure, air.WindSpeed * _measuredWindAccess, gale * _measuredWindAccess);
+    }
+
+    private void UpdateCover(Vector3 eye, AirConditions air, bool sheltered, bool exposedToWeather, float delta)
+    {
+        if (sheltered)
         {
-            Reset();
-            return new(Vector3.Zero, 0, 0, 0, 0, cold * exposure.ColdBreathFactor);
+            _probeIn = 0f;
+            RecordWindAccess(0f);
+            _rainAccess = 0f;
+            return;
         }
-        var downwind = new Vector3(air.Heading.X, 0, air.Heading.Y);
         _probeIn -= delta;
-        if (_probeIn <= 0 && cold > 0)
-        {
-            _windAccess = Clearance(eye, -downwind);
-            var rainfall = new Vector3(air.Velocity.X, -Weather.RainFallSpeed, air.Velocity.Y);
-            _rainAccess = Clearance(eye, -rainfall.Normalized());
-            _probeIn = CoverProbeSeconds;
-        }
-        return new(downwind, air.WindSpeed * _windAccess, gale * _windAccess,
-            weather.GustAt(eye), rain * _rainAccess, cold);
+        if (_probeIn > 0f || !exposedToWeather) return;
+        var heading = air.Heading;
+        RecordWindAccess(Clearance(eye, new Vector3(-heading.X, 0, -heading.Y)));
+        var velocity = air.Velocity;
+        var rainfall = new Vector3(velocity.X, -Weather.RainFallSpeed, velocity.Y);
+        _rainAccess = Clearance(eye, -rainfall.Normalized());
+        _probeIn = CoverProbeSeconds;
+    }
+
+    private void RecordWindAccess(float access)
+    {
+        _measuredWindAccess = access;
+        if (_coverMeasured) return;
+        _windAccess = access;
+        _coverMeasured = true;
     }
 
     private float Clearance(Vector3 eye, Vector3 towardSource)

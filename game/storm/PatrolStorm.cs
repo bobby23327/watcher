@@ -11,6 +11,9 @@ public partial class PatrolStorm : Node
     public float StandingGustDrift { get; set; } = 0.18f;
     private const float BinocularFovRatio = 0.40f;
     private const float GaleRainBeadFraction = 0.55f;
+    private const float MinimumWindSlamSpeed = 17f;
+    private const float WindSlamGaleRise = 0.45f;
+    private const float WindStumbleSeconds = 0.32f;
     private readonly StormHeadMotion _head = new();
     private readonly StormVibration _pad = new();
     private WatchStation _station;
@@ -27,7 +30,7 @@ public partial class PatrolStorm : Node
     private bool _controlled;
     private bool _inOvertoppingWave;
     private float _restFov, _waveRefractory;
-    private bool _sampled;
+    private float? _previousMeasuredGale;
     private float _stumble;
     private StormWaterPressure _pressure;
 
@@ -84,7 +87,7 @@ public partial class PatrolStorm : Node
         _probe.Reset();
         _exposure = default;
         _waveRefractory = 0;
-        _sampled = false;
+        _previousMeasuredGale = null;
         _inOvertoppingWave = false;
         _stumble = 0;
         _pressure?.Clear();
@@ -93,15 +96,17 @@ public partial class PatrolStorm : Node
 
     internal void SamplePhysics(float delta)
     {
-        var next = _probe.Sample(delta);
-        if (_sampled && next.WindSpeed >= 17 && next.Gale - _exposure.Gale > 0.45f && _stumble == 0)
+        var (exposure, measuredSpeed, measuredGale) = _probe.Sample(delta);
+        // The impact uses the measured edge so that smoothing sustained wind does not remove the cue.
+        if (_previousMeasuredGale is float previous && measuredSpeed >= MinimumWindSlamSpeed
+            && measuredGale - previous > WindSlamGaleRise && _stumble == 0f)
         {
             var basis = _player.Lens.GlobalBasis;
-            _head.WindSlam(new(next.Downwind.Dot(basis.X), next.Downwind.Dot(basis.Z)));
-            _stumble = 0.32f;
+            _head.WindSlam(new(exposure.Downwind.Dot(basis.X), exposure.Downwind.Dot(basis.Z)));
+            _stumble = WindStumbleSeconds;
         }
-        _sampled = true;
-        _exposure = next;
+        _previousMeasuredGale = measuredGale;
+        _exposure = exposure;
         _stumble = Mathf.Max(0, _stumble - delta);
         SampleOvertopping();
         _pressure?.Advance(delta, _player.GlobalPosition, _station.Clock.RateMultiplier);

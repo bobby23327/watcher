@@ -28,6 +28,7 @@ public partial class PatrolStormTest : AsyncSceneTest
         await CheckObservation();
         await CheckShelter();
         await CheckStationaryStorm(porch);
+        await CheckWindCoverExit();
         _game.QueueFree();
         await ToSignal(_game, Node.SignalName.TreeExited);
         await Task.Delay(TimeSpan.FromMilliseconds(160));
@@ -152,6 +153,46 @@ public partial class PatrolStormTest : AsyncSceneTest
     private async Task Frames(int count)
     {
         for (int i = 0; i < count; i++) await ToSignal(this, SignalName.PhysicsFrame);
+    }
+
+    private async Task CheckWindCoverExit()
+    {
+        var wall = new StaticBody3D { Position = OffshorePlatform + new Vector3(-3f, 1.5f, 0f) };
+        wall.AddChild(new CollisionShape3D { Shape = new BoxShape3D { Size = new Vector3(0.2f, 3f, 4f) } });
+        _game.AddChild(wall);
+        _weather.SetConditions(new AirConditions(270, 24, 0));
+        Spawn(OffshorePlatform + Vector3.Up * 0.08f);
+        await Frames(24);
+        wall.CollisionLayer = 0;
+        await CheckWindSlamMotion();
+        wall.QueueFree();
+    }
+
+    private async Task CheckWindSlamMotion()
+    {
+        const float ObservationSeconds = 0.9f;
+        const float MaximumYawDegreesPerSecond = 36f;
+        const float AngleToleranceDegrees = 0.01f;
+        const float MinimumPeakDegrees = 2.6f;
+        float previousDelta = 0f;
+        float previousYaw = _player.Lens.RotationDegrees.Y;
+        float peak = 0f, maxStep = 0f;
+        for (float elapsed = 0f; elapsed < ObservationSeconds;)
+        {
+            await ToSignal(this, SignalName.ProcessFrame);
+            float yaw = _player.Lens.RotationDegrees.Y;
+            float step = Mathf.Abs(yaw - previousYaw);
+            Require(step <= MaximumYawDegreesPerSecond * previousDelta + AngleToleranceDegrees,
+                $"Leaving wind cover caused a {step:F3}° yaw jump over {previousDelta:F3}s.");
+            maxStep = Mathf.Max(maxStep, step);
+            peak = Mathf.Max(peak, Mathf.Abs(yaw));
+            previousYaw = yaw;
+            elapsed += previousDelta;
+            previousDelta = (float)_player.GetProcessDeltaTime();
+        }
+        Require(peak >= MinimumPeakDegrees && Mathf.Abs(previousYaw) < AngleToleranceDegrees,
+            $"The wind response must rise and settle. Peak {peak:F2}°, settled yaw {previousYaw:F3}°.");
+        GD.Print($"Wind cover exit peaked at {peak:F2}° with a {maxStep:F2}° maximum frame step.");
     }
 
     private static void Require(bool condition, string reason)

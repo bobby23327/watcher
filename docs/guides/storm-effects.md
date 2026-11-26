@@ -35,12 +35,14 @@
 | 入水、出水湿膜 | `WetLens` 按近裁面四角深度绘制弯月和局部退水痕迹，入水速度控制卷入的气泡。160 × 90 历史图保存水膜、拖尾、珠头和入水扫线，局部厚度决定模糊半径。微风下连续水膜最多保留约 1.45 秒，沿重力缓慢退去，薄处先恢复清晰，珠头和水痕继续滑落。风速影响排干时间，切换相机清除残膜。[湿膜](../../world/weather/submersion/WetLens.cs) · [湿膜着色器](../../world/weather/submersion/wet_lens.gdshader) |
 | 玩家暴雨镜头 | `PatrolStormOptics` 是正式巡视的 Canvas 叠层。GPU 维护上限 1,536 水珠和 4,096 水痕段，按雨量、重力和投影风向驱动附着、合并、下滑、再润湿和干燥。强风时雨珠层仍接收至少 55% 的有效雨量，与迎风湿膜叠加。屏幕拷贝用于折射，薄膜、散射、径流与水珠批次分别渲染。细珠近圆，大珠随滑动拉长并在水痕前缘保留珠头，掠射亮边取色于实际场景。水下或切换控制状态时由正式玩家控制路径重置这层水。[镜头控制](../../game/storm_optics/PatrolStormOptics.cs) · [水膜 compute](../../game/storm_optics/WetGlassGpu.cs) · [折射与水痕](../tasks/storm-optics.md) |
 | 呼吸白汽与镜头运动 | 寒冷暴露产生贴近玩家的三维白汽，每次呼吸发出多团并随局部风、角色移动和环境采光扩散。走跑蹲伏改变视点，步态摆动、风压偏头、阵风 FOV 和望远镜缩放（全开约基础组合 FOV 的 0.40 倍）改变构图。相同机位对照应固定镜头姿态及运动状态。[呼吸白汽](../../game/breath_vapor/PatrolBreathVapor.cs) · [玩家视点](../../game/locomotion/PatrolView.cs) · [风暴镜头](../../game/storm/PatrolStorm.cs) |
+| 风遮蔽与偏头 | 眼点射线和室内遮蔽给出目标透风系数，实际系数每个物理步向目标推进，从 0 到 1 约需 0.18 秒。强风冲击仍用未经平滑的局部风速和暴露强度触发踉跄和偏头。步行和驾驶的偏头均从当前附加角度起势，约 0.12 秒后衰减，附加角度变化限制在每秒 36°。[风遮蔽采样](../../game/storm/PatrolExposure.cs) · [偏头曲线](../../game/storm/StormHeadMotion.cs) |
 
 ## 回归
 
 | 现象 | 用例 |
 | --- | --- |
 | 近中远雨、遮蔽、湿面与声场 | [LayeredRainTest](../../tests/LayeredRainTest.cs) · [RainSurfacePatrol](../../tests/RainSurfacePatrol.cs) · [StormRainIntegrationTest](../../tests/StormRainIntegrationTest.cs) · [StormAcousticsTest](../../tests/StormAcousticsTest.cs) |
+| 步行受风、离开遮蔽与偏头速度 | [PatrolStormTest](../../tests/PatrolStormTest.cs)，固定帧率 60 |
 | 放电、声压抵达与掠过镜头 | [StormLightningTest](../../tests/StormLightningTest.cs) · [ThunderPropagationTest](../../tests/ThunderPropagationTest.cs) · [StormFlashRendering](../../tests/StormFlashRendering.cs) |
 | 风线、飞沫、码头越顶与遮挡边缘 | [WindRibbonRender](../../tests/WindRibbonRender.cs) · [SpindriftRender](../../tests/SpindriftRender.gd) · [OvertoppingTest](../../tests/OvertoppingTest.cs) · [ShoreSpraySharedViewTest](../../tests/ShoreSpraySharedViewTest.cs) · [ShoreSprayEdges](../../tests/ShoreSprayEdges.cs) |
 | 雨镜、呼气白雾、贴水与快速进出水 | [PatrolStormOpticsRender](../../tests/PatrolStormOpticsRender.cs) · [BreathVaporRender](../../tests/BreathVaporRender.cs) · [WetLensRender](../../tests/WetLensRender.cs) |
