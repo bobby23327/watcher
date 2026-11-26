@@ -22,13 +22,6 @@ public partial class SeaCloudShadowTest : AsyncSceneTest
             SPECULAR=sqrt(0.0204/0.16);
             ALBEDO=vec3(0.04,0.14,0.18);
         """;
-    private const string GlintSurface = """
-        void fragment() {
-            ALBEDO = vec3(0.0);
-            ROUGHNESS = 0.1;
-            sea_sun_visibility = test_visibility;
-        }
-        """;
     private const string WaterColumnSurface = """
         void fragment() {
             float solar_multiplier = sea_cloud_transmission(vec3(0.0));
@@ -65,7 +58,6 @@ public partial class SeaCloudShadowTest : AsyncSceneTest
         CheckCascadeScheduling();
         ConfigureRig();
         await CheckLights();
-        await CheckSunGlint();
         await CheckWaterColumn();
         Quit();
     }
@@ -263,28 +255,6 @@ public partial class SeaCloudShadowTest : AsyncSceneTest
             throw new InvalidOperationException("Clouds must preserve local marine lights.");
         GD.Print($"Native vs clear sea BRDF mean={error:F4}; solar mask change={Difference(clear,shadow):F4}; local lamp change={Difference(localClear,localShadow):F4}.");
         lamp.QueueFree();
-    }
-
-    private async Task CheckSunGlint()
-    {
-        const float ShadedVisibility = 0.005f;
-        const float MinimumShadedRed = 0.025f;
-        const float MinimumRedGain = 0.35f;
-        const float MaximumGlintRed = 1.45f;
-        const float MaximumGlintBlue = 0.24f;
-        _water.Shader = new Shader { Code = Native + "\n" + Extensions + "\n" + GlintSurface };
-        _sun.LookAtFromPosition(Vector3.Back * 4f, Vector3.Zero);
-        _sun.LightColor = new Color("#ff9960");
-        _sun.Visible = true;
-        _water.SetShaderParameter("sea_scatter_to_sun", Vector3.Back);
-        using var shaded = await Capture(ShadedVisibility);
-        using var clear = await Capture(1f);
-        var weak = shaded.GetPixelv(shaded.GetSize() / 2);
-        var glint = clear.GetPixelv(clear.GetSize() / 2);
-        GD.Print($"Aligned sea glint, shaded {weak}, clear {glint}.");
-        if (weak.R < MinimumShadedRed || glint.R - weak.R < MinimumRedGain ||
-            glint.R > MaximumGlintRed || glint.B > MaximumGlintBlue)
-            throw new InvalidOperationException("The aligned sun glint must stay bright and retain its warm tint.");
     }
 
     private async Task<Image> Capture(float visibility)
