@@ -62,6 +62,8 @@ vec3 pigment_at(vec2 uv) {
 	return sqrt(max(textureLod(scene,uv,0.0).rgb,vec3(0.0)));
 }
 
+#include "res://world/materials/oil_paint/paint_finish.gdshaderinc"
+
 vec2 local_gradient(vec2 uv, vec2 pixel) {
 	vec2 dx = vec2(pixel.x,0.0);
 	vec2 dy = vec2(0.0,pixel.y);
@@ -220,6 +222,25 @@ vec3 beacon_light(ivec2 px, vec2 uv) {
 	return beam.radiance.rgb * (sum/max(0.25,weights) + star);
 }
 
+vec3 painted_color(ivec2 px, ivec2 size, vec2 uv, vec3 original, float depth, float mask) {
+	vec2 texel = 1.0 / vec2(size);
+	vec3 source = sqrt(max(original, vec3(0.0)));
+	float scale = float(size.y) / REFERENCE_HEIGHT;
+	vec2 grad = local_gradient(uv, texel * max(1.0, scale * min(3.0, p.radius * 0.4)));
+	float form_value = dot(source, LUMA);
+	vec3 paint = p.algorithm > 0.5 ? kuwahara(px, source, depth, form_value)
+		: gather_paint(uv, brush_axes(grad), texel * p.radius * scale, source, depth);
+	paint = lay_pigment(paint, length(grad));
+	paint = finish.anchor_texture > 0.0 ? anchored_finish_marks(paint, px, size) : surface_marks(paint, vec2(px), scale);
+	paint = max(paint, vec3(0.0));
+	float painted_value = dot(paint, LUMA);
+	paint *= mix(1.0, clamp(form_value / max(painted_value, 0.0001), 0.33, 3.0), p.form_keep);
+	mask *= 1.0 - p.haze_keep * smoothstep(p.haze_reach * 0.4, p.haze_reach, depth);
+	mask *= 1.0 - p.glare * smoothstep(0.75, 2.2, dot(source, LUMA));
+	if (finish.highlight_source > 0.0) mask *= 1.0 - highlight_retention(px, size, original);
+	return mix(original, paint * paint, mask);
+}
+
 void main() {
 	ivec2 px = ivec2(gl_GlobalInvocationID.xy);
 	ivec2 size = imageSize(destination);
@@ -231,28 +252,10 @@ void main() {
 	bool storm = (p.strike_depth_shadow | p.bleach_wave) != 0u;
 	vec3 offshore = beacon_light(px, uv);
 	float adaptation = pupil_recovery();
-	if (mask <= 0.00001 || uv.x < p.split) {
-		if (storm || adaptation > 0.0 || any(greaterThan(offshore,vec3(0)))) {
-			vec4 base = imageLoad(destination,px);
-			vec3 lit = adapted_beacon(base.rgb + offshore, adaptation);
-			imageStore(destination,px,vec4(storm ? storm_light(lit,uv,texel,depth) : lit,base.a));
-		}
-		return;
-	}
-	vec4 original = texelFetch(scene,px,0);
-	vec3 source = sqrt(max(original.rgb,vec3(0.0)));
-	float scale = float(size.y)/REFERENCE_HEIGHT;
-	vec2 grad = local_gradient(uv,texel*max(1.0,scale*min(3.0,p.radius*0.4)));
-	vec3 paint = source;
-	float form_value=dot(source,LUMA);
-	if (p.algorithm>0.5) paint = kuwahara(px,source,depth,form_value);
-	else paint = gather_paint(uv,brush_axes(grad),texel*p.radius*scale,source,depth);
-	paint = lay_pigment(paint,length(grad));
-	paint = max(surface_marks(paint,vec2(px),scale),vec3(0.0));
-	float painted_value=dot(paint,LUMA);
-	paint *= mix(1.0,clamp(form_value/max(painted_value,0.0001),0.33,3.0),p.form_keep);
-	mask *= 1.0-p.haze_keep*smoothstep(p.haze_reach*0.4,p.haze_reach,depth);
-	mask *= 1.0-p.glare*smoothstep(0.75,2.2,dot(source,LUMA));
-	vec3 color = adapted_beacon(mix(original.rgb,paint*paint,mask) + offshore, adaptation);
-	imageStore(destination,px,vec4(storm ? storm_light(color,uv,texel,depth) : color,original.a));
+	bool paint = mask > 0.00001 && uv.x >= p.split;
+	if (!paint && !storm && finish.night_adaptation <= 0.0 && adaptation <= 0.0 && !any(greaterThan(offshore, vec3(0.0)))) return;
+	vec4 original = paint ? texelFetch(scene, px, 0) : imageLoad(destination, px);
+	vec3 color = paint ? painted_color(px, size, uv, original.rgb, depth, mask) : original.rgb;
+	color = adapted_beacon(mesopic_finish(color) + offshore, adaptation);
+	imageStore(destination, px, vec4(storm ? storm_light(color, uv, texel, depth) : color, original.a));
 }

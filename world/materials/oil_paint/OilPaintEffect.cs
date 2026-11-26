@@ -66,6 +66,7 @@ public partial class OilPaintEffect : CompositorEffect
 
     public void Apply(OilPaintProfile profile, float split)
     {
+        ArgumentNullException.ThrowIfNull(profile);
         if (!(split >= 0.0f && split <= 1.0f))
             throw new InvalidOperationException("The comparison divider must be inside the viewport.");
         var snapshot = profile.Pack(split);
@@ -90,15 +91,17 @@ public partial class OilPaintEffect : CompositorEffect
         var settings = FrameConstants(camera.GetCamProjection(), camera.GetCamTransform());
         OffshoreBeam beam;
         float wind;
-        lock (_settingsLock) (beam, wind) = (_beam, _beamWind);
+        OilPaintFinishParameters finish;
+        lock (_settingsLock) (beam, wind, finish) = (_beam, _beamWind, FinishConstants());
         bool paint = settings[_strengthSlot] > 0.0f || settings[^6] != 0 || settings[^5] != 0;
-        if (!paint && !beam.Active)
+        if (!paint && !beam.Active && finish.NightAdaptation <= 0)
             return;
         for (int view = 0; view < buffers.GetViewCount(); view++)
         {
             var source = paint ? SceneCopy(buffers, size) : buffers.GetDepthLayer((uint)view, false);
             var optics = _gpu.Offshore.Prepare(buffers, camera, (uint)view, beam, wind);
-            DrawView(buffers, view, source, size, settings, optics, paint);
+            var specular = BindFinishForView(buffers, view, finish);
+            DrawView(buffers, view, source, size, settings, optics, paint, specular);
         }
     }
 
@@ -130,7 +133,8 @@ public partial class OilPaintEffect : CompositorEffect
         }
     }
 
-    private void DrawView(RenderSceneBuffersRD buffers, int view, Rid source, Vector2I size, float[] parameters, Rid optics, bool paint)
+    private void DrawView(RenderSceneBuffersRD buffers, int view, Rid source, Vector2I size, float[] parameters,
+        Rid optics, bool paint, Rid specular)
     {
         var target = buffers.GetColorLayer((uint)view, false);
         var groups = new Vector2I(Mathf.CeilToInt((float)size.X / LocalSize), Mathf.CeilToInt((float)size.Y / LocalSize));
@@ -140,7 +144,7 @@ public partial class OilPaintEffect : CompositorEffect
         if (paint && (!kuwahara || radius > TileRadiusLimit)) CopyFrame(target, source, groups);
         Godot.Collections.Array<Rid> inputs = [source, depth];
         var boxes = kuwahara ? MeasureRegions(buffers, target, inputs, size, radius, parameters[^4..]) : inputs;
-        var bindings = Bindings(source, depth, target, boxes);
+        var bindings = Bindings(source, depth, target, boxes, specular);
         Dispatch(_gpu.Main.Pipeline, bindings, groups, System.Runtime.InteropServices.MemoryMarshal.AsBytes(parameters.AsSpan()).ToArray(), optics);
     }
 
@@ -214,14 +218,25 @@ public partial class OilPaintEffect : CompositorEffect
         _gpu.Device.ComputeListEnd();
     }
 
-    private Rid Bindings(Rid source, Rid depth, Rid target, Godot.Collections.Array<Rid> boxes)
+    private Rid Bindings(Rid source, Rid depth, Rid target, Godot.Collections.Array<Rid> boxes, Rid specular)
     {
+        const int specularBinding = 7;
         var brush = RenderingServer.TextureGetRdTexture(Brush.GetRid());
         Godot.Collections.Array<RDUniform> bindings = new() { Sampled(0, _gpu.Linear, source), Sampled(1, _gpu.Nearest, depth), Sampled(2, _gpu.Repeat, brush) };
         bindings.Add(Storage(3, target));
         bindings.Add(Sampled(4, _gpu.Nearest, boxes[0]));
         bindings.Add(Sampled(5, _gpu.Nearest, boxes[1]));
+        bindings.Add(FinishBinding(_gpu.Finish));
+        bindings.Add(Sampled(specularBinding, _gpu.Nearest, specular.IsValid ? specular : depth));
         return UniformSetCacheRD.GetCache(_gpu.Main.Shader, (uint)0, bindings);
+    }
+
+    private static RDUniform FinishBinding(Rid buffer)
+    {
+        const int finishBinding = 6;
+        var uniform = new RDUniform { UniformType = RenderingDevice.UniformType.UniformBuffer, Binding = finishBinding };
+        uniform.AddId(buffer);
+        return uniform;
     }
 
     private RDUniform Storage(int slot, Rid image)

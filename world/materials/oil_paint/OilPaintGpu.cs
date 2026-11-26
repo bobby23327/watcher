@@ -1,10 +1,13 @@
 using Godot;
+using System;
 using System.Collections.Generic;
+using System.Runtime.InteropServices;
 
 internal sealed class OilPaintGpu
 {
     internal readonly record struct Kernel(Rid Shader, Rid Pipeline);
 
+    private const int FinishBufferSize = 4 * sizeof(float);
     private readonly List<Rid> _handles = new();
     internal RenderingDevice Device { get; private set; }
     internal Kernel Main { get; private set; }
@@ -14,6 +17,8 @@ internal sealed class OilPaintGpu
     internal Rid Linear { get; private set; }
     internal Rid Nearest { get; private set; }
     internal Rid Repeat { get; private set; }
+    internal Rid Finish { get; private set; }
+    private OilPaintFinishParameters? _uploadedFinish;
     private OffshoreBeamGpu _offshore;
     internal OffshoreBeamGpu Offshore => _offshore ??= new OffshoreBeamGpu(this);
 
@@ -28,17 +33,29 @@ internal sealed class OilPaintGpu
         Linear = Sampler(RenderingDevice.SamplerFilter.Linear, RenderingDevice.SamplerRepeatMode.ClampToEdge);
         Nearest = Sampler(RenderingDevice.SamplerFilter.Nearest, RenderingDevice.SamplerRepeatMode.ClampToEdge);
         Repeat = Sampler(RenderingDevice.SamplerFilter.Linear, RenderingDevice.SamplerRepeatMode.Repeat);
+        Finish = Own(Device.UniformBufferCreate(FinishBufferSize));
         if (Main.Pipeline.IsValid && Copy.Pipeline.IsValid && Moments.Pipeline.IsValid && Tile.Pipeline.IsValid &&
-            Linear.IsValid && Nearest.IsValid && Repeat.IsValid) return true;
+            Linear.IsValid && Nearest.IsValid && Repeat.IsValid && Finish.IsValid) return true;
         Release();
         return false;
+    }
+
+    internal void UploadFinish(OilPaintFinishParameters values)
+    {
+        if (_uploadedFinish == values) return;
+        ReadOnlySpan<float> data = [values.AnchorTexture ? 1f : 0f, (float)values.Highlights,
+            values.NightAdaptation, values.PigmentGlaze ? 1f : 0f];
+        var bytes = MemoryMarshal.AsBytes(data);
+        if (Device.BufferUpdate(Finish, 0, (uint)bytes.Length, bytes) != Error.Ok)
+            throw new InvalidOperationException("Cannot upload oil paint finish parameters.");
+        _uploadedFinish = values;
     }
 
     internal Kernel Compile(RDShaderFile file)
     {
         using var code = file.GetSpirV();
         string error = code.GetStageCompileError(RenderingDevice.ShaderStage.Compute);
-        if (!string.IsNullOrEmpty(error)) throw new System.InvalidOperationException($"{file.ResourcePath}: {error}");
+        if (!string.IsNullOrEmpty(error)) throw new InvalidOperationException($"{file.ResourcePath}: {error}");
         var shader = Own(Device.ShaderCreateFromSpirV(code));
         return new(shader, shader.IsValid ? Own(Device.ComputePipelineCreate(shader)) : default);
     }
@@ -66,6 +83,8 @@ internal sealed class OilPaintGpu
         _offshore = null;
         Main = Copy = Moments = Tile = default;
         Linear = Nearest = Repeat = default;
+        Finish = default;
+        _uploadedFinish = null;
         Device = null;
     }
 }
