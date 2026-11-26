@@ -16,14 +16,15 @@ internal sealed class SeaReflectionRaster
     private static readonly StringName Heights = "sea_reflection_surface";
     private static readonly StringName Peaks = "sea_reflection_heights";
     private readonly Dictionary<Vector2I, float[]> _regions = new();
+    internal sealed record Region(Vector2 Origin, float Peak, byte[] Surface, byte[] TilePeaks);
 
-    internal void Add(Mesh mesh, Transform3D pose)
+    internal void Add(Vector3[] faces, Transform3D pose)
     {
-        ArgumentNullException.ThrowIfNull(mesh);
+        ArgumentNullException.ThrowIfNull(faces);
         if (!pose.IsFinite()) throw new ArgumentException("Reflection geometry requires a finite transform.", nameof(pose));
-        var vertices = mesh.GetFaces();
-        for (int i = 0; i < vertices.Length; i += 3)
-            Rasterize(pose * vertices[i], pose * vertices[i + 1], pose * vertices[i + 2]);
+        if (faces.Length % 3 != 0) throw new ArgumentException("Reflection geometry needs complete triangles.", nameof(faces));
+        for (int i = 0; i < faces.Length; i += 3)
+            Rasterize(pose * faces[i], pose * faces[i + 1], pose * faces[i + 2]);
     }
 
     internal void Merge(SeaReflectionRaster source)
@@ -82,24 +83,35 @@ internal sealed class SeaReflectionRaster
         elevations[index] = Mathf.Max(elevations[index], height);
     }
 
-    internal void Bind(ShaderMaterial[] materials)
+    internal Region[] PrepareRegions()
     {
-        if (_regions.Count == 0)
-        {
-            foreach (var material in materials) SetInputs(material, 0, null, null, null);
-            return;
-        }
-        using var regions = Image.CreateEmpty(_regions.Count, 1, false, Image.Format.Rgbaf);
-        var surfaces = new Godot.Collections.Array<Image>();
-        var peaks = new Godot.Collections.Array<Image>();
-        int layer = 0;
+        var regions = new Region[_regions.Count];
+        int index = 0;
         foreach (var (region, heights) in _regions)
         {
             var maximums = TileHeights(heights, out float highest);
             var origin = (Vector2)region * (RegionCells * CellMeters);
+            regions[index++] = new(origin, highest, HeightBytes(heights), HeightBytes(maximums));
+        }
+        return regions;
+    }
+
+    internal static void Bind(Region[] layers, ShaderMaterial[] materials)
+    {
+        if (layers.Length == 0)
+        {
+            foreach (var material in materials) SetInputs(material, 0, null, null, null);
+            return;
+        }
+        using var regions = Image.CreateEmpty(layers.Length, 1, false, Image.Format.Rgbaf);
+        var surfaces = new Godot.Collections.Array<Image>();
+        var peaks = new Godot.Collections.Array<Image>();
+        int layer = 0;
+        foreach (var (origin, highest, surface, tilePeaks) in layers)
+        {
             regions.SetPixel(layer++, 0, new Color(origin.X, origin.Y, highest));
-            surfaces.Add(HeightImage(RegionCells, heights));
-            peaks.Add(HeightImage(TilesPerRegion, maximums));
+            surfaces.Add(HeightImage(RegionCells, surface));
+            peaks.Add(HeightImage(TilesPerRegion, tilePeaks));
         }
         var surfaceTexture = Upload(surfaces);
         var peakTexture = Upload(peaks);
@@ -123,8 +135,10 @@ internal sealed class SeaReflectionRaster
         return peaks;
     }
 
-    private static Image HeightImage(int size, float[] heights) =>
-        Image.CreateFromData(size, size, false, Image.Format.Rf, MemoryMarshal.AsBytes(heights.AsSpan()).ToArray());
+    private static byte[] HeightBytes(float[] heights) => MemoryMarshal.AsBytes(heights.AsSpan()).ToArray();
+
+    private static Image HeightImage(int size, byte[] heights) =>
+        Image.CreateFromData(size, size, false, Image.Format.Rf, heights);
 
     private static Texture2DArray Upload(Godot.Collections.Array<Image> images)
     {

@@ -27,6 +27,7 @@ public partial class SeaSkyReflectionTest : AsyncSceneTest
         }
         """;
     private const float VisibilityTolerance = 0.01f;
+    private static readonly TimeSpan AtlasTimeout = TimeSpan.FromSeconds(10);
     private static readonly (string Name, Vector3 Origin, Vector3 Ray, bool Visible)[] TerrainProbes =
     [
         ("cliffs", new(10, 0.5f, 36), new(-1, 0.04f, 0), false),
@@ -124,10 +125,15 @@ public partial class SeaSkyReflectionTest : AsyncSceneTest
         probe.SetShaderParameter("coast_from_world", coast.GlobalTransform.AffineInverse());
         coast.AddChild(Occluder(new(-48, 12, 36), new(28, 26, 18)));
         using var occluders = new SeaReflectionOccluders(coast, probe);
-        occluders.Update();
+        await PublishAtlas(occluders);
         foreach (var (name, origin, ray, visible) in TerrainProbes)
             await CheckVisibility(probe, coast, name, origin, ray, visible);
+        float penumbra = await ReadVisibility(probe, coast, new(10, 0.5f, 36), new(-1, 0.542f, 0));
+        GD.Print($"Sky visibility in the cliff penumbra: {penumbra:F3}.");
+        if (penumbra is < 0.15f or > 0.85f)
+            throw new InvalidOperationException("A grazing ray must retain partial sky visibility at the cliff edge.");
         await CompareModelChanges(occluders, probe, coast);
+        await CompareSupersededAtlas(occluders, probe, coast);
         await CompareAnimatedDetail(occluders, probe, coast);
         coast.QueueFree();
     }
@@ -140,7 +146,7 @@ public partial class SeaSkyReflectionTest : AsyncSceneTest
         harbour.AddChild(Occluder(new(2480, 1, 36), new(4, 2, 4)));
         harbour.AddChild(oilskin);
         coast.AddChild(harbour);
-        occluders.Update();
+        await PublishAtlas(occluders);
         int atlasBuilds = occluders.AtlasBuilds;
         for (int frame = 0; frame < 8; frame++)
         {
@@ -161,18 +167,43 @@ public partial class SeaSkyReflectionTest : AsyncSceneTest
         var building = Occluder(new(2480, 10, 36), new(5, 20, 6));
         await CheckVisibility(probe, coast, "before streaming the building", origin, ray, true);
         coast.AddChild(building);
-        occluders.Update();
+        await PublishAtlas(occluders);
         await CheckVisibility(probe, coast, "after streaming the building", origin, ray, false);
         ((BoxMesh)building.Mesh).Size = new(5, 2, 6);
-        occluders.Update();
+        await PublishAtlas(occluders);
         await CheckVisibility(probe, coast, "above the edited roof", origin, ray, true);
         building.Position += Vector3.Up * 8;
-        occluders.Update();
+        await PublishAtlas(occluders);
         await CheckVisibility(probe, coast, "behind the moved building", origin, ray, false);
         coast.RemoveChild(building);
         building.QueueFree();
-        occluders.Update();
+        await PublishAtlas(occluders);
         await CheckVisibility(probe, coast, "after unloading the building", origin, ray, true);
+    }
+
+    private async Task CompareSupersededAtlas(SeaReflectionOccluders occluders, ShaderMaterial probe, Node3D coast)
+    {
+        var transient = Occluder(new(2480, 20, 36), new(5, 20, 6));
+        coast.AddChild(transient);
+        occluders.Update();
+        coast.RemoveChild(transient);
+        transient.QueueFree();
+        await PublishAtlas(occluders);
+        await CheckVisibility(probe, coast, "after unloading while the atlas was preparing",
+            new(2520, 12, 36), new(-1, 0.015f, 0), true);
+    }
+
+    private async Task PublishAtlas(SeaReflectionOccluders occluders)
+    {
+        int previous = occluders.AtlasBuilds;
+        long start = System.Diagnostics.Stopwatch.GetTimestamp();
+        while (occluders.AtlasBuilds == previous)
+        {
+            occluders.Update();
+            if (System.Diagnostics.Stopwatch.GetElapsedTime(start) > AtlasTimeout)
+                throw new TimeoutException("The static reflection atlas did not publish.");
+            await ToSignal(this, SignalName.ProcessFrame);
+        }
     }
 
     private static MeshInstance3D Occluder(Vector3 position, Vector3 size)
@@ -184,14 +215,19 @@ public partial class SeaSkyReflectionTest : AsyncSceneTest
 
     private async Task CheckVisibility(ShaderMaterial probe, Node3D coast, string name, Vector3 origin, Vector3 ray, bool visible)
     {
+        float visibility = await ReadVisibility(probe, coast, origin, ray);
+        GD.Print($"Sky visibility {name}: {visibility:F3}.");
+        if (Mathf.Abs(visibility - (visible ? 1 : 0)) > VisibilityTolerance)
+            throw new InvalidOperationException($"Sea reflection has incorrect sky visibility {name}.");
+    }
+
+    private async Task<float> ReadVisibility(ShaderMaterial probe, Node3D coast, Vector3 origin, Vector3 ray)
+    {
         probe.SetShaderParameter("sample_origin", origin);
         probe.SetShaderParameter("sample_ray", coast.GlobalBasis * ray.Normalized());
         for (int frame = 0; frame < 3; frame++)
             await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
         using var image = _waterView.GetTexture().GetImage();
-        float visibility = image.GetPixel(0, 0).R;
-        GD.Print($"Sky visibility {name}: {visibility:F3}.");
-        if (Mathf.Abs(visibility - (visible ? 1 : 0)) > VisibilityTolerance)
-            throw new InvalidOperationException($"Sea reflection has incorrect sky visibility {name}.");
+        return image.GetPixel(0, 0).R;
     }
 }

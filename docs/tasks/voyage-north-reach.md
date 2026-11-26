@@ -4,6 +4,8 @@
 
 ## 功能验证
 
+工作艇后续改动见[驾驶台与方向盘](launch-helm.md)和[工作艇船壳水线](launch-waterline.md)。船体碰撞回归 `SurveyBoatTest` 直接测量船首、舷外机与障碍的接触位置，检查游泳者顶住侧壳、龙骨水下接触、舱内围板、风挡及单侧浅滩。
+
 - Godot 4.7.2 .NET 导入和 C# 构建通过。Windows x64 Release 导出包含 C# 程序集和海图中的流送资源，D3D12 实际启动并完成航线。
 - `VoyagePatrol` 验证登船、解缆、外海航行、原点迁移、离驾驶位、游泳登船、续档、新岛系缆、返回安全泊位和船与潜水角色的边界约束。
 - `SurveyBoatTest` 验证巡航、转向、倒车、碰撞、浅滩脱困、锚泊、远距漂流和载人移动甲板。`VoyageContentTest` 验证两岸通路、泊位、测深、瞭望站、远近景切换、释放和以新原点安装碰撞。
@@ -92,3 +94,31 @@
 固定镜头、风、波时和光照的 D3D12 回归中，近景测深从 14 米改到 44 米，中央区域的平均 RGB 绝对差由 0.00543 降到 0.00000。远景细节过渡区改变测深后的误差为 0.00004。网格检查覆盖出港 64、180、310 米以及外海原点迁移，镜头距密网格中心均小于 1.3 米。[主海面像素回归](../../tests/VoyageWaterSurfaceTest.cs)
 
 工作区 Windows Release 在 RTX 4060、D3D12、原生 1080p、2× MSAA 暴雨固定机位复测，外海整帧 P95 为 11.30 ms，Kittiwake 岸外为 10.06 ms，主岛港外朝海及回望分别为 31.95 和 32.00 ms。样本各 240 帧，主岛暴雨仍高于 16.7 ms 的预算。
+
+## 主港暴雨的实际出港回放
+
+在 Windows Release 导出目录运行下列命令。第一条使用正式船控出港。第二条固定在港外 `(-4, 54)`，依次隔离海面、海面静态反射遮挡、雨层、厚涂、云、体积雾与太阳阴影，前后各测一次完整画面。
+
+```powershell
+.\watcher.exe --rendering-driver d3d12 --resolution 1920x1080 --disable-vsync --audio-driver Dummy -- voyage-replay squall departure-only audit
+.\watcher.exe --rendering-driver d3d12 --resolution 1920x1080 --disable-vsync --audio-driver Dummy --gpu-profile -- voyage-replay squall cost-sweep audit
+```
+
+以 `9cb1685` 的场景及资源冻结 A/B，Windows Release 使用 RTX 4060、Forward+ D3D12、原生 1920 × 1080、2× MSAA、正式厚涂和天气。关闭垂直同步和限帧，音频使用 Dummy。每轮在主岛泊位等 8.5 秒，确认降雨为 40.0 mm/h，再通过正式船控解缆驶向海图坐标 `(-4, 170)`。基线与最终版各运行两轮，每轮约 22.6–22.7 秒，记录全部出港帧。最终版回放可在窗口失焦时继续完成自动船控。[实际回放入口](../../tests/VoyageRouteReplay.cs)
+
+| 轮次 | 帧数 | 整帧 P95 / P99，ms | GPU P95，ms | 超过 16.67 ms |
+| --- | ---: | ---: | ---: | ---: |
+| A 首轮 | 1,899 | 19.74 / 28.94 | 17.67 | 183 |
+| A 复跑 | 2,030 | 14.92 / 16.28 | 11.63 | 16 |
+| B 首轮 | 1,994 | 15.50 / 18.06 | 11.18 | 35 |
+| B 复跑 | 1,966 | 15.39 / 17.25 | 11.77 | 28 |
+| A 合并 | 3,929 | 16.75 / 26.32 | 12.53 | 199 |
+| B 合并 | 3,960 | 15.41 / 17.54 | 11.40 | 63 |
+
+A 首轮约在离泊 7.5–9.6 秒出现接近 32 ms 的一串慢帧。对应的根视口 GPU 达 25–27 ms，部分慢帧场景处理仅 0.9–2.8 ms。最终版固定机位的最大 GPU 项是透明绘制，两次完整画面的 GPU P95 为 11.73 和 10.84 ms，隐藏主海面时为 7.59 ms，仅绕过海面的静态反射遮挡计算时为 9.85 ms。按开关采样各 120 帧，结果受波相和启动状态影响。航线流送主线程峰值为 0.06–0.47 ms，海面反射遮挡图在各轮的采样中保持两次已发布的构建。
+
+静态遮挡图现在在后台栅格化并打包，场景线程保留网格快照获取和 GPU 上传。分区加载期间，海面先沿用上一次完整图集，再发布当前几何对应的版本。射线只有在区域或细格的最高点可能盖过已找到的遮挡坡度时继续取样。风浪法线仍保留未解析短波对高光粗糙度的贡献。近处风纹、卷浪、飞沫以及 36–88 米的平滑过渡沿用原范围。[图集调度](../../world/weather/SeaReflectionOccluders.cs) · [遮挡着色](../../world/weather/sea_sky_occlusion.gdshaderinc) · [风纹着色](../../world/weather/wind_sea_face.gdshaderinc)
+
+优化版两轮 P95 和 P99 均进入航行预算，合计 98.41% 的帧在 16.67 ms 内。基线第二轮也能达到预算，GPU 的收益集中在原有突发慢帧。B 的 17 帧超过 33.33 ms，全部与 CLR Gen 1 回收同时出现，各帧根视口 GPU 为 8.39–11.90 ms，最长整帧为 123.32 ms。复测期间同机另有 Godot 实例运行，尾延迟仍需压低。逐帧文件保存在 `.godot/voyage-export/storm-frozen-A/route-{1,2}` 与 `.godot/voyage-export/storm-route-final/route-{1,2}`，渲染拆测位于最终版的 `cost-sweep` 目录。[群岛航行指南](../guides/voyage.md)
+
+D3D12 图形回归验证了静态岛岸的全遮挡与半影、构建期间卸载分区，以及动画细节的排除。近场测深对照的中央区域 RGB 平均差为 0.00000，密网格从港内到跨原点后一直跟随玩家。航行回归通过，外海连续性用例记录到 29 个并存卷浪。[反射回归](../../tests/SeaSkyReflectionTest.cs) · [近场画面回归](../../tests/VoyageWaterSurfaceTest.cs) · [外海连续性](../../tests/VoyageSeaContinuity.cs) · [驾驶回归](../../tests/VoyagePatrol.cs)

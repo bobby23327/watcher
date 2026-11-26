@@ -1,6 +1,7 @@
 using Godot;
 using System;
 using System.Collections.Generic;
+using System.Threading.Tasks;
 
 internal sealed class SeaReflectionOccluders : IDisposable
 {
@@ -12,7 +13,7 @@ internal sealed class SeaReflectionOccluders : IDisposable
         private Mesh _mesh;
         private Transform3D _pose;
         private bool _dirty;
-        public SeaReflectionRaster Raster { get; private set; }
+        public Lazy<SeaReflectionRaster> Raster { get; private set; }
 
         public bool Refresh(Transform3D coastFromWorld)
         {
@@ -34,17 +35,24 @@ internal sealed class SeaReflectionOccluders : IDisposable
                 }
             }
             if (!_dirty) return false;
-            Raster = null;
-            if (_mesh != null)
-            {
-                Raster = new SeaReflectionRaster();
-                Raster.Add(_mesh, _pose);
-            }
+            Raster = _mesh == null ? null : Capture(_mesh, _pose);
             _dirty = false;
             return true;
         }
 
         private void Invalidate() => _dirty = true;
+
+        private static Lazy<SeaReflectionRaster> Capture(Mesh mesh, Transform3D pose)
+        {
+            if (!pose.IsFinite()) throw new InvalidOperationException("A sea reflection caster needs a finite pose.");
+            var triangles = mesh.GetFaces();
+            return new Lazy<SeaReflectionRaster>(() =>
+            {
+                var raster = new SeaReflectionRaster();
+                raster.Add(triangles, pose);
+                return raster;
+            });
+        }
 
         public void Dispose()
         {
@@ -60,6 +68,8 @@ internal sealed class SeaReflectionOccluders : IDisposable
     private Dictionary<MeshInstance3D, Source> _sources = new();
     private Dictionary<MeshInstance3D, Source> _previousSources = new();
     private bool _membershipChanged = true;
+    private Task<SeaReflectionRaster.Region[]> _building;
+    private long _revision, _buildingRevision, _publishedRevision;
     internal int AtlasBuilds { get; private set; }
 
     public SeaReflectionOccluders(Node3D sea, params ShaderMaterial[] materials)
@@ -80,14 +90,34 @@ internal sealed class SeaReflectionOccluders : IDisposable
         if (changed) CollectSources();
         var coastFromWorld = _sea.GlobalTransform.AffineInverse();
         foreach (var source in _sources.Values) changed |= source.Refresh(coastFromWorld);
-        if (!changed) return;
-        var raster = new SeaReflectionRaster();
+        if (changed) _revision++;
+        PublishReady();
+        if (_building != null || _publishedRevision == _revision) return;
+        var snapshots = new List<Lazy<SeaReflectionRaster>>(_sources.Count);
         foreach (var source in _sources.Values)
-        {
-            if (source.Raster != null) raster.Merge(source.Raster);
-        }
-        raster.Bind(_materials);
+            if (source.Raster is { } raster) snapshots.Add(raster);
+        _buildingRevision = _revision;
+        _building = Task.Run(() => Prepare(snapshots));
+    }
+
+    private void PublishReady()
+    {
+        if (_building?.IsCompleted != true) return;
+        var completed = _building;
+        _building = null;
+        var atlas = completed.GetAwaiter().GetResult();
+        // Streaming can change the static set during a build. Keep the last complete atlas until the current set is ready.
+        if (_buildingRevision != _revision) return;
+        SeaReflectionRaster.Bind(atlas, _materials);
+        _publishedRevision = _buildingRevision;
         AtlasBuilds++;
+    }
+
+    private static SeaReflectionRaster.Region[] Prepare(List<Lazy<SeaReflectionRaster>> snapshots)
+    {
+        var raster = new SeaReflectionRaster();
+        foreach (var source in snapshots) raster.Merge(source.Value);
+        return raster.PrepareRegions();
     }
 
     private void CollectSources()
@@ -127,5 +157,7 @@ internal sealed class SeaReflectionOccluders : IDisposable
         _tree.NodeRemoved -= OnSceneNodeChanged;
         foreach (var source in _sources.Values) source.Dispose();
         _sources.Clear();
+        _building?.GetAwaiter().GetResult();
+        _building = null;
     }
 }

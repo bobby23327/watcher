@@ -15,6 +15,7 @@ public partial class Main : IslandVisit
     [Export(PropertyHint.File, "*.tscn")] public string DeveloperSurveyPath { get; set; } = "";
     [Export] public bool EnableVoyage { get; set; }
     [Export] public string VoyageSavePath { get; set; } = "user://voyage.json";
+    internal bool SuspendOnFocusLoss { get; set; } = true;
     private bool CanTour => OS.IsDebugBuild() && !string.IsNullOrEmpty(DeveloperSurveyPath);
     private GroundTracks _tracks;
     private Window _window;
@@ -42,8 +43,11 @@ public partial class Main : IslandVisit
         _settings.BindPreview(view, Player.Lens, BaseCompositor);
         BindMenus();
         _window = GetWindow();
-        _window.FocusExited += SuspendForFocusLoss;
-        _window.FocusEntered += ResumeOnFocus;
+        if (SuspendOnFocusLoss)
+        {
+            _window.FocusExited += SuspendForFocusLoss;
+            _window.FocusEntered += ResumeOnFocus;
+        }
         SpawnPlayer();
         if (EnableVoyage) PrepareVoyage();
         SetSession(Session.Patrol);
@@ -104,7 +108,7 @@ public partial class Main : IslandVisit
     {
         UnbindTracks();
         if (IsInstanceValid(_settings)) _settings.Closed -= OnSettingsClosed;
-        if (IsInstanceValid(_window))
+        if (SuspendOnFocusLoss && IsInstanceValid(_window))
         {
             _window.FocusExited -= SuspendForFocusLoss;
             _window.FocusEntered -= ResumeOnFocus;

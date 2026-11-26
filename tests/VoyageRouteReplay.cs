@@ -12,11 +12,16 @@ public partial class VoyageRouteReplay : Node
     private const float HarbourArrival = 3f;
     private const float FullPowerDistance = 25f;
     private const float SecondsPerLegLimit = 390f;
+    private const float DepartureTimeoutSeconds = 60f;
     private const double BytesPerMib = 1024d * 1024d;
     private const float MinimumThrottle = 0.34f;
     private const float RudderRange = 0.45f;
     private const int ProbeWarmupFrames = 60;
     private const int ProbeSampleFrames = 240;
+    private const int CostProbeFrames = 120;
+    private const double HarbourPreparationTimeoutSeconds = 120d;
+    private const float HelmSettlingSeconds = 3f;
+    private const double FrameBudget60HzMs = 1000d / 60d;
     private const float WalkDirectionSeconds = 2f;
     private const float MinimumWalkSeconds = 8f;
     private const float MinimumWalkTravelMeters = 1f;
@@ -64,19 +69,25 @@ public partial class VoyageRouteReplay : Node
     private async Task RunSailingReplay()
     {
         await PrepareHelm();
+        if (HasOption("cost-sweep"))
+        {
+            await RunCostSweep();
+            return;
+        }
         if (HasOption("probe"))
         {
             await RunProbes();
             return;
         }
         await RunOutbound();
-        if (HasOption("round-trip")) await RunReturn();
+        if (!HasOption("departure-only") && HasOption("round-trip")) await RunReturn();
     }
 
     private async Task OpenPatrol()
     {
         _game = GD.Load<PackedScene>(GamePath).Instantiate<Main>();
         _game.VoyageSavePath = $"user://voyage-replay-{Guid.NewGuid():N}.json";
+        _game.SuspendOnFocusLoss = false;
         Root.AddChild(_game);
         Root.Scaling3DScale = 1f;
         Root.Msaa3D = Viewport.Msaa.Msaa2X;
@@ -99,22 +110,40 @@ public partial class VoyageRouteReplay : Node
     private async Task PrepareHelm()
     {
         var boat = Runtime.Chart.HomeBerth.Boat;
+        var harbour = new Vector2(boat.X, boat.Z);
         long started = Stopwatch.GetTimestamp();
-        while (!Streaming.RequiredReady(new(boat.X, boat.Z)))
+        while (!Streaming.RequiredReady(harbour))
         {
-            if (Stopwatch.GetElapsedTime(started).TotalSeconds > 20d) throw new TimeoutException("Home pier did not load.");
+            if (Stopwatch.GetElapsedTime(started).TotalSeconds > HarbourPreparationTimeoutSeconds)
+                throw new TimeoutException($"Home pier did not load. {Streaming.BlockedReason(harbour)} " +
+                    $"Physics frames: {Engine.GetPhysicsFrames()}, sectors: {Streaming.Metrics}.");
             await NextFrame();
         }
         Runtime.SetPlayerActive(true);
         _game.Player.TakeHelm(Boat.Seat, Boat.Seat.GlobalRotation.Y, -0.10f);
+        if (HasOption("departure-only") || HasOption("cost-sweep")) await WarmHelm();
         Boat.Release();
         await NextFrame();
     }
 
+    private async Task WarmHelm()
+    {
+        var weather = _game.Station.Ocean;
+        float elapsed = 0f;
+        while (elapsed < weather.TransitionSeconds + HelmSettlingSeconds)
+        {
+            await NextFrame();
+            elapsed += (float)_game.GetProcessDeltaTime();
+        }
+        float rain = weather.RainRateAt(_game.Player.Lens.GlobalPosition);
+        Report($"Helm warmed for {elapsed:F1} game-seconds at the berth. Rain {rain:F1} mm/h.");
+    }
+
     private async Task RunOutbound()
     {
+        await RunLeg("home_departure", new(-4f, 170f), OpenSeaArrival, DepartureTimeoutSeconds);
+        if (HasOption("departure-only")) return;
         Vector3 outside = Runtime.Chart.Berths[1].Boat;
-        await RunLeg("home_departure", new(-4f, 170f), OpenSeaArrival);
         await RunLeg("open_sea", new(12f, 1320f), OpenSeaArrival);
         await RunLeg("kittiwake_approach", new(outside.X, outside.Z - 4f), HarbourArrival);
     }
@@ -129,13 +158,13 @@ public partial class VoyageRouteReplay : Node
         await RunLeg("home_approach", new(-3.75f, 41f), HarbourArrival);
     }
 
-    private async Task RunLeg(string label, Vector2 target, float arrival)
+    private async Task RunLeg(string label, Vector2 target, float arrival, float timeout = SecondsPerLegLimit)
     {
         StartSampling();
         var elapsed = 0f;
         while (BoatPoint().DistanceTo(target) > arrival)
         {
-            if (elapsed > SecondsPerLegLimit) throw new TimeoutException($"{label}: {BoatPoint()} could not approach {target}.");
+            if (elapsed > timeout) throw new TimeoutException($"{label}: {BoatPoint()} could not approach {target}.");
             DriveInput(ControlToward(target, arrival));
             await NextFrame();
             elapsed += (float)_game.GetProcessDeltaTime();
@@ -155,7 +184,43 @@ public partial class VoyageRouteReplay : Node
         await SampleStationaryView("kittiwake_probe", new(7f, 1482f), Mathf.Pi);
     }
 
-    private async Task SampleStationaryView(string label, Vector2 point, float yaw)
+    private async Task RunCostSweep()
+    {
+        var weather = _game.Station.Ocean;
+        var air = weather.GetNode<MaritimeLight>("MaritimeAir");
+        var sea = weather.Sea;
+        var clouds = MaritimeLight.RendererFor(air.Environment);
+        var seaMaterial = (ShaderMaterial)sea.MaterialOverride;
+        uint seaLayers = sea.Layers;
+        int reflectionRegions = seaMaterial.GetShaderParameter("sea_reflection_region_count").AsInt32();
+        bool volume = air.Environment.VolumetricFogEnabled;
+        bool sunShadow = air.Sun.ShadowEnabled;
+        bool rain = weather.Rain.Visible;
+        bool paint = _game.Paint.PaintEnabled;
+        bool cloud = clouds.Enabled;
+        await CostView("baseline");
+        await CostView("static_water_occlusion_off", on =>
+            seaMaterial.SetShaderParameter("sea_reflection_region_count", on ? reflectionRegions : 0));
+        await CostView("sea_mesh_off", on => sea.Layers = on ? seaLayers : 0);
+        await CostView("rain_off", on => weather.Rain.Visible = on && rain);
+        await CostView("paint_off", on => _game.Paint.SetPaintEnabled(on && paint));
+        await CostView("clouds_off", on => clouds.Enabled = on && cloud);
+        await CostView("volumetric_fog_off", on => air.Environment.VolumetricFogEnabled = on && volume);
+        await CostView("sun_shadows_off", on => air.Sun.ShadowEnabled = on && sunShadow);
+        await CostView("baseline_repeat");
+    }
+
+    private async Task CostView(string label, Action<bool> toggle = null)
+    {
+        toggle?.Invoke(false);
+        try
+        {
+            await SampleStationaryView(label, new(-4f, 54f), Mathf.Pi, CostProbeFrames);
+        }
+        finally { toggle?.Invoke(true); }
+    }
+
+    private async Task SampleStationaryView(string label, Vector2 point, float yaw, int samples = ProbeSampleFrames)
     {
         var local = point - Runtime.Origin;
         float height = _game.Station.SeaHeightAt(local);
@@ -164,7 +229,7 @@ public partial class VoyageRouteReplay : Node
         for (int i = 0; i < ProbeWarmupFrames; i++) await NextFrame();
         StartSampling();
         long started = Stopwatch.GetTimestamp();
-        for (int i = 0; i < ProbeSampleFrames; i++)
+        for (int i = 0; i < samples; i++)
         {
             await NextFrame();
             RecordFrame();
@@ -256,9 +321,11 @@ public partial class VoyageRouteReplay : Node
         _frameMs.Sort();
         _gpuMs.Sort();
         _renderCpuMs.Sort();
+        int overBudget = _frameMs.Count - 1 - _frameMs.FindLastIndex(static ms => ms <= FrameBudget60HzMs);
         Report($"{label}: {_frameMs.Count} frames / {elapsed:F1} game-seconds, " +
             $"p50={Percentile(_frameMs, 0.50):F2} p95={Percentile(_frameMs, 0.95):F2} p99={Percentile(_frameMs, 0.99):F2} " +
-            $"max={_frameMs[^1]:F2}, GPU p95={Percentile(_gpuMs, 0.95):F2}, render CPU p95={Percentile(_renderCpuMs, 0.95):F2}, " +
+            $"max={_frameMs[^1]:F2}, above 60 Hz budget={overBudget}/{_frameMs.Count}, GPU p95={Percentile(_gpuMs, 0.95):F2}, " +
+            $"render CPU p95={Percentile(_renderCpuMs, 0.95):F2}, " +
             $"stream max={_streamPeakMs:F2} ms, process peak={_peakProcessMib:F0} MiB, video peak={_peakVideoMib:F0} MiB, " +
             $"installed peak={Streaming.PeakInstalled}, origin={Runtime.Origin}, point={BoatPoint()}.");
         ReportStreaming();

@@ -68,10 +68,12 @@ vec3 short_wave_train(vec2 axes, float clock, vec2 direction, float length_m, fl
 	float envelope = 0.60 + 0.40 * sin(group_phase);
 	float amplitude = envelope * steepness;
 	float resolved = 1.0 - smoothstep(FILTER_PHASE_RAD.x, FILTER_PHASE_RAD.y, fwidth(k * along));
+	float variance = 0.5 * amplitude * amplitude * (1.0 - resolved * resolved);
+	if (resolved <= 0.0) return vec3(0.0, 0.0, variance);
 	// Differentiate the wave packet as a whole, including its crosswind envelope.
 	vec2 group_gradient = 0.24 * direction + (0.63 / k) * vec2(-direction.y, direction.x);
 	vec2 slope = direction * amplitude * cos(phase) + group_gradient * (0.40 * steepness * cos(group_phase) * sin(phase));
-	return vec3(slope * resolved, 0.5 * amplitude * amplitude * (1.0 - resolved * resolved));
+	return vec3(slope * resolved, variance);
 }
 
 vec3 filtered_wind_slopes(vec4 sample_value, float gain) {
