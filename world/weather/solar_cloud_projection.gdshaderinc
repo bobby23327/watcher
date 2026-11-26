@@ -24,27 +24,6 @@ float cloud_projection_weight(vec2 uv, float edge_start) {
 	return 1.0 - smoothstep(edge_start, 0.5, max(offset.x, offset.y));
 }
 
-float cloud_map_transmission(sampler2D earlier, sampler2D later, vec2 uv, float blend) {
-	if (blend == 1.0) { return textureLod(later, uv, 0.0).r; }
-	if (blend == 0.0) { return textureLod(earlier, uv, 0.0).r; }
-	return mix(textureLod(earlier, uv, 0.0).r, textureLod(later, uv, 0.0).r, blend);
-}
-
-float projected_cloud_transmission(vec2 receiver, vec2 far_uv, float far_weight) {
-	vec2 near_uv = receiver / sea_cloud_near_domain_m + 0.5;
-	float near_weight = cloud_projection_weight(near_uv, CLOUD_NEAR_EDGE_START) * sea_cloud_near_active;
-	float near_light = 1.0;
-	if (near_weight > 0.0) {
-		near_light = cloud_map_transmission(sea_cloud_near_earlier, sea_cloud_near_later, near_uv, sea_cloud_near_blend);
-	}
-	if (near_weight >= 1.0) { return mix(1.0, near_light, sea_cloud_active); }
-	float far_light = 1.0;
-	if (far_weight > 0.0) {
-		far_light = cloud_map_transmission(sea_cloud_earlier, sea_cloud_later, far_uv, sea_cloud_blend);
-	}
-	return mix(1.0, mix(mix(1.0, far_light, far_weight), near_light, near_weight), sea_cloud_active);
-}
-
 vec2 cloud_projected_sample(sampler2D atlas, vec3 surface, vec4 projection, float domain, float edge) {
 	vec2 receiver = surface.xz - sea_cloud_center_xz - (surface.y - projection.w) * projection.xz / projection.y;
 	vec2 uv = receiver / domain + 0.5;

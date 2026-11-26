@@ -93,5 +93,6 @@ void fragment() {
     CLEARCOAT = rivulets;
     land_sun_visibility = solar_cloud_transmission((INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz, solar_direction);
     land_specular = SPECULAR;
+    IRRADIANCE = land_sky_fill(NORMAL, INV_VIEW_MATRIX);
     land_coat = vec2(CLEARCOAT, CLEARCOAT_ROUGHNESS);
 }

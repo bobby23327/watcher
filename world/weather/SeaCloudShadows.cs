@@ -228,7 +228,8 @@ public partial class SeaCloudShadows : Node
         _moon = moon;
         _receivers.Set("solar_direction", sun);
         _receivers.Set("sea_cloud_active", _daylight ? 1f : 0f);
-        SetIslandSampling((_daylight || moon) && _canReadLight);
+        bool needsIslandProbe = moon || (daylight && SolarCarrier == SolarCarrierMode.IslandSample);
+        SetIslandSampling(needsIslandProbe && _canReadLight);
         if (_daylight || _sampleIsland)
         {
             var source = moon ? moonDirection : sun;

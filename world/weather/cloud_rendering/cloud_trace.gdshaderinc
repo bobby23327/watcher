@@ -52,14 +52,8 @@ float cloud_shafts(vec3 eye, vec3 ray, float limit_km) {
 	float integral = 0.0;
 	for (int i = 0; i < SHAFT_STEPS; i++) {
 		vec3 p = eye + ray * (start + (float(i) + cloud_jitter) * step_km);
-		vec3 world_m = p / KM_PER_METRE;
-		vec2 receiver = world_m.xz - world_m.y * solar_direction.xz / solar_direction.y - sea_cloud_center_xz;
-		vec2 far_uv = receiver / sea_cloud_domain_m + 0.5;
-		float coverage = cloud_projection_weight(far_uv, CLOUD_EDGE_START);
-		if (coverage > 0.0) {
-			float direct = projected_cloud_transmission(receiver, far_uv, coverage);
-			integral += coverage * direct * exp(-p.y * 13.0);
-		}
+		vec2 light = solar_cloud_transmission_and_coverage(p / KM_PER_METRE, solar_direction);
+		integral += light.x * light.y * exp(-p.y * 13.0);
 	}
 	float phase = cloud_hg(dot(ray, solar_direction), 0.63);
 	float horizon = smoothstep(0.015, 0.14, solar_direction.y);

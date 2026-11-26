@@ -5,6 +5,7 @@
 | 确认引擎版本、渲染设置和资源位置 | [工程概况](project.md) |
 | 配置群岛资源、航行流送与近岸性能 | [群岛航行](guides/voyage.md) |
 | 查阅油画、光照、体积光、海岸与镜头的完整渲染链路 | [画面渲染机制](rendering.md) |
+| 配置天空、方向补光、海天倒影和月潮升级 | [昼夜光照升级](tasks/daylight-upgrade.md) |
 | 开发第一人称移动、镜头与无 UI 设备交互 | [《灯塔守望》第一人称 3C 开发计划](tasks/first-person-3c.md) |
 | 检查沙岸泡沫、干沙残丝、湿岩倒影与暴风海面的实际帧时间 | [海浪实景与回归](tasks/storm-sea-rendering.md) |
 | 在导览开启方形浪，检查岛背主浪和副浪的透射 | [导览方形浪与固定测点](tasks/swell-runtime.md#导览方形浪) |

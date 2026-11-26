@@ -41,4 +41,5 @@ void fragment() {
 	RADIANCE = stone_sky_occlusion(world_point, mat3(INV_VIEW_MATRIX) * reflect(-VIEW, NORMAL), ROUGHNESS);
 	land_sun_visibility = solar_cloud_transmission(world_point, solar_direction);
 	land_specular = SPECULAR;
+	IRRADIANCE = land_sky_fill(NORMAL, INV_VIEW_MATRIX);
 }

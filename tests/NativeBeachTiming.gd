@@ -52,6 +52,9 @@ func start_patrol() -> bool:
 	root.borderless = true
 	root.size = TIMING_WARMUP_SIZE
 	game = PATROL_SCENE.instantiate()
+	if not configure_patrol(game):
+		game.free()
+		return false
 	root.add_child(game)
 	if expected_msaa == Viewport.MSAA_DISABLED:
 		root.msaa_3d = expected_msaa
@@ -71,6 +74,9 @@ func start_patrol() -> bool:
 	target = root
 	root.size = size
 	await draw_frames(TIMING_RESIZE_SETTLE_FRAMES)
+	return true
+
+func configure_patrol(_patrol: Node3D) -> bool:
 	return true
 
 func spawn_at_sea(player: Node3D, shore: Vector2) -> void:

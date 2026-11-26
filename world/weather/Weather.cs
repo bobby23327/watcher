@@ -38,6 +38,12 @@ public partial class Weather : Node3D, IEnvironmentPlayback
     [Export] public WeatherProfile FairWeather { get; set; }
     [Export] public WeatherProfile StormWeather { get; set; }
     [Export] public WeatherProfile CalmWeather { get; set; }
+    [ExportGroup("Daylight Rendering")]
+    [Export] public SeaSkyReflection.ReflectionQuality SkyReflectionQuality { get; set; } =
+        SeaSkyReflection.ReflectionQuality.Immediate;
+    [Export] public SeaCloudShadows.SolarCarrierMode SolarCarrier { get; set; } =
+        SeaCloudShadows.SolarCarrierMode.IslandSample;
+    [Export(PropertyHint.Range, "0,1,0.01")] public float DirectionalSkyBlend { get; set; }
     public WindEffects Wind { get; private set; }
     public AirConditions Conditions { get; private set; }
     public AirConditions TargetConditions { get; private set; }
@@ -55,7 +61,7 @@ public partial class Weather : Node3D, IEnvironmentPlayback
     internal Ocean Sea => _sea;
     internal void BindOffshoreBeacon(LighthouseBeacon beacon) =>
         _air.BindOffshoreBeacon(beacon, _sea);
-    internal void BindOffshorePaint(OilPaintEffect paint) => _air.OffshorePaint = paint;
+    internal void BindOffshorePaint(OilPaintEffect paint) => _air.BindPainterlyFinish(paint);
     internal Gulls Birds => _gulls;
     public float OffshoreRiseMeters
     {
@@ -65,6 +71,7 @@ public partial class Weather : Node3D, IEnvironmentPlayback
     private MaritimeLight _air;
     private SeaCloudShadows _cloudShadows;
     private SeaSkyReflection _skyReflection;
+    private SkyDiffuseIrradiance _directionalSky;
     public LayeredRain Rain { get; private set; }
     private Gulls _gulls;
     public SeaState CurrentWeather { get; private set; } = SeaState.BlueHour;
@@ -118,13 +125,35 @@ public partial class Weather : Node3D, IEnvironmentPlayback
 
     private void BindCloudMaps()
     {
-        _cloudShadows = new SeaCloudShadows { Name = "SeaCloudShadows" };
+        var water = (ShaderMaterial)_sea.MaterialOverride;
+        _cloudShadows = new SeaCloudShadows { Name = "SeaCloudShadows", SolarCarrier = SolarCarrier };
         AddChild(_cloudShadows);
-        _cloudShadows.Setup(_air.Clouds, (ShaderMaterial)_sea.MaterialOverride);
+        _cloudShadows.Setup(_air.Clouds, water);
         _air.BindCloudShadows(_cloudShadows);
-        _skyReflection = new SeaSkyReflection { Name = "SeaSkyReflection" };
+        _skyReflection = new SeaSkyReflection { Name = "SeaSkyReflection", Quality = SkyReflectionQuality };
         AddChild(_skyReflection);
-        _skyReflection.Bind(_air.Clouds, (ShaderMaterial)_sea.MaterialOverride);
+        _skyReflection.Bind(_air.Clouds, water);
+        _air.BindDaylightWater(water);
+        BindDirectionalSky();
+    }
+
+    private void BindDirectionalSky()
+    {
+        if (!float.IsFinite(DirectionalSkyBlend) || DirectionalSkyBlend is < 0f or > 1f)
+            throw new ArgumentOutOfRangeException(nameof(DirectionalSkyBlend));
+        if (DirectionalSkyBlend == 0f || RenderingServer.GetRenderingDevice() == null) return;
+        _directionalSky = new SkyDiffuseIrradiance { Name = "SkyDiffuseIrradiance" };
+        AddChild(_directionalSky);
+        _directionalSky.Bind(_air.Clouds, GlobalPosition);
+        _directionalSky.Changed += ApplyDirectionalSky;
+    }
+
+    private void ApplyDirectionalSky(SkyDiffuseCoefficients sky)
+    {
+        var water = (ShaderMaterial)_sea.MaterialOverride;
+        sky.Apply(water);
+        water.SetShaderParameter("sky_diffuse_strength", DirectionalSkyBlend);
+        _cloudShadows.ApplySkyDiffuse(sky.Mean, sky.East, sky.Up, sky.South, DirectionalSkyBlend);
     }
 
     public Error SetWeather(SeaState state)
@@ -205,7 +234,7 @@ public partial class Weather : Node3D, IEnvironmentPlayback
         RefreshAir();
     }
 
-    private void RefreshAir()
+    private float RefreshAir()
     {
         var measured = SampleAt(GlobalPosition);
         if (measured != Conditions)
@@ -221,7 +250,7 @@ public partial class Weather : Node3D, IEnvironmentPlayback
             if (_environmentRate == 0 && _seaWind.HasValue) InvalidateCloudMaps();
             _seaWind = wind;
         }
-        UpdateRainEmission();
+        return UpdateRainEmission();
     }
 
     public AirConditions SampleAt(Vector3 worldPosition)
@@ -239,7 +268,7 @@ public partial class Weather : Node3D, IEnvironmentPlayback
 
     internal float GustAt(Vector3 worldPosition) => SampleAt(worldPosition).Wind.GustAt(worldPosition, _weatherClock);
 
-    private void UpdateRainEmission()
+    private float UpdateRainEmission()
     {
         var position = GetViewport().GetCamera3D()?.GlobalPosition ?? GlobalPosition;
         var local = SampleAt(position);
@@ -254,6 +283,7 @@ public partial class Weather : Node3D, IEnvironmentPlayback
             ActiveCell.ShowerRainAt(position * 0.001f, RegionalAir.Velocity))
             Rain.SetLocalShower(ActiveCell, position, local.RainRate, RegionalAir.Velocity);
         else Rain.SetRainRate(local.RainRate);
+        return local.RainRate;
     }
 
     public void SetSheltered(bool inside)
@@ -274,8 +304,13 @@ public partial class Weather : Node3D, IEnvironmentPlayback
         float delta = (float)elapsed;
         if (elapsed > 0) _director.Advance(elapsed, _advanceSlice);
         else AdvanceSlice(elapsed);
-        RefreshAir();
-        UpdateLight(delta, (float)deltaSeconds);
+        float rainRate = RefreshAir();
+        UpdateLight(delta, (float)deltaSeconds, rainRate);
+        if (_directionalSky != null)
+        {
+            _directionalSky.SetAnchor(GlobalPosition);
+            _directionalSky.Update((float)deltaSeconds);
+        }
         if (GetViewport().GetCamera3D() is Camera3D eye)
         {
             var position = eye.GetCameraTransform().Origin;
@@ -359,15 +394,18 @@ public partial class Weather : Node3D, IEnvironmentPlayback
 
     internal Compositor WithClouds(Compositor previous) => _air.WithClouds(previous);
 
-    private void UpdateLight(float delta, float realDelta = 0f)
+    private void UpdateLight(float delta, float realDelta = 0f, float rainRate = 0f)
     {
         var sun = Clock.SunDirection();
+        var moon = Clock.SampleMoon();
         var water = (ShaderMaterial)_sea.MaterialOverride;
         var island = new Vector2(GlobalPosition.X, GlobalPosition.Z);
         _cloudShadows.Update(water, sun, _weatherBlend, (float)_cloudClock, delta, realDelta, island,
-            ActiveCell.Preset == WeatherPreset.Supercell);
+            ActiveCell.Preset == WeatherPreset.Supercell, moon.Direction);
         float overcast = _coverage.OvercastAt(island, _publishedCloudWind.DriftKm, _publishedCloudWind.CellAxis);
-        _air.Illuminate(sun, _weatherBlend, overcast, _cloudShadows.IslandGain);
+        float pathGain = SolarCarrier == SeaCloudShadows.SolarCarrierMode.Unoccluded && sun.Y > 0f
+            ? 1f - Mathf.Clamp(overcast, 0f, 1f) : _cloudShadows.IslandGain;
+        _air.Illuminate(sun, moon, _weatherBlend, overcast, pathGain, _cloudShadows.SolarCarrierGain, rainRate);
         _sea.UpdateScattering(_air.Sun, _air.Environment);
     }
 

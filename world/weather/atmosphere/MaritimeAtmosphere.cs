@@ -64,6 +64,7 @@ internal sealed class MaritimeAtmosphere
     }
 
     internal bool UsesPhysicalLook => _mode == MaritimeAtmosphereMode.Physical && _state == BakeState.Ready;
+    internal bool UsesAerialCompositor => _aerialCompositor;
 
     internal Color Palette(Color start, Color end, float weight) =>
         _perceptualPalette ? SolarPalette.Lerp(start, end, weight) : start.Lerp(end, weight);

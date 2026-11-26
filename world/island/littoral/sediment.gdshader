@@ -159,6 +159,7 @@ void fragment() {
 	EMISSION = sediment_light(world, INV_VIEW_MATRIX, connected, NORMAL, AO, ALBEDO, sun_visibility);
 	land_sun_visibility = sun_visibility;
 	land_specular = SPECULAR;
+	IRRADIANCE = land_sky_fill(NORMAL, INV_VIEW_MATRIX);
 	if (u_TidePoolDebugMode != TIDE_DEBUG_OFF && tide_pool_in_survey(surveyed_bed.xz)) {
 		ALBEDO = vec3(0.0);
 		EMISSION = pool_debug_color(tide_pool_barrier(surveyed_bed.xz), tide_pool_state(surveyed_bed.xz), surveyed_bed.y);

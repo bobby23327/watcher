@@ -4,6 +4,15 @@ using System.Runtime.CompilerServices;
 [Tool]
 public partial class MaritimeLight : WorldEnvironment
 {
+    public enum FlashShadowMode { Authored, SingleCascade, Disabled }
+
+    [ExportGroup("Directional Shadows")]
+    [Export] public FlashShadowMode SheetLightningShadows { get; set; } = FlashShadowMode.Authored;
+    [Export(PropertyHint.Range, "0,0.5,0.01")]
+    public float SolarContactStrength { get; set; }
+    [Export(PropertyHint.Range, "0,24,0.1,suffix:m")]
+    public float SolarFirstCascadeMeters { get; set; }
+
     public static readonly Color NightAmbient = new Color("#717997");
     public static readonly Color DayAmbient = new Color("#bcc9d1");
     public static readonly Color NightHaze = new Color("#414b5a");
@@ -44,6 +53,7 @@ public partial class MaritimeLight : WorldEnvironment
     private float _clearSkyFog;
     private static readonly ConditionalWeakTable<ShaderMaterial, CloudRenderEffect> CloudRenderers = new();
     private CloudRenderEffect _cloudRenderer;
+    private SolarContactShadows _contactShadows;
     private Compositor _previousCompositor;
     private SeaCloudShadows _cloudShadows;
 
@@ -52,17 +62,39 @@ public partial class MaritimeLight : WorldEnvironment
         Sun = GetNode<DirectionalLight3D>("Sun");
         Moon = GetNode<DirectionalLight3D>("Moon");
         Flash = GetNode<DirectionalLight3D>("SheetLightning");
+        ConfigureDirectionalShadows();
         _channelLight = GetNode<OmniLight3D>("ChannelLight");
         Clouds = (ShaderMaterial)Environment.Sky.SkyMaterial;
+        InitializeAtmosphere();
         _clearSkyFog = Environment.FogSkyAffect;
         _pouchField = GetNode<SubViewport>("MammatusField");
         _pouchFlow = (ShaderMaterial)_pouchField.GetNode<ColorRect>("Flow").Material;
         Clouds.SetShaderParameter("pouch_field", _pouchField.GetTexture());
         _channel = new LightningChannel { Name = "LightningChannel" };
         AddChild(_channel);
-        _displayCurve = new MaritimeDisplayCurve(Environment);
+        _displayCurve = new MaritimeDisplayCurve(Environment, DisplayMode);
         RefreshDisplayCurve();
         if (RenderingServer.GetRenderingDevice() != null) InstallCloudRenderer();
+    }
+
+    private void ConfigureDirectionalShadows()
+    {
+        if (!float.IsFinite(SolarContactStrength) || SolarContactStrength is < 0f or > 0.5f)
+            throw new System.ArgumentOutOfRangeException(nameof(SolarContactStrength));
+        if (!float.IsFinite(SolarFirstCascadeMeters) || SolarFirstCascadeMeters < 0f ||
+            SolarFirstCascadeMeters >= Sun.DirectionalShadowMaxDistance * Sun.DirectionalShadowSplit3)
+            throw new System.ArgumentOutOfRangeException(nameof(SolarFirstCascadeMeters));
+        if (!System.Enum.IsDefined(SheetLightningShadows))
+            throw new System.ArgumentOutOfRangeException(nameof(SheetLightningShadows));
+        if (SheetLightningShadows == FlashShadowMode.SingleCascade)
+            Flash.DirectionalShadowMode = DirectionalLight3D.ShadowMode.Orthogonal;
+        if (SheetLightningShadows == FlashShadowMode.Disabled)
+            Flash.ShadowEnabled = false;
+        if (SolarFirstCascadeMeters == 0f) return;
+        float firstSplit = SolarFirstCascadeMeters / Sun.DirectionalShadowMaxDistance;
+        if (firstSplit >= Sun.DirectionalShadowSplit2)
+            Sun.DirectionalShadowSplit2 = Mathf.Lerp(firstSplit, Sun.DirectionalShadowSplit3, 0.25f);
+        Sun.DirectionalShadowSplit1 = firstSplit;
     }
 
     public override void _EnterTree()
@@ -73,6 +105,13 @@ public partial class MaritimeLight : WorldEnvironment
     private void InstallCloudRenderer()
     {
         _cloudRenderer ??= new CloudRenderEffect();
+        _cloudRenderer.JitterSampling = CloudJitter;
+        if (AtmosphereMode == MaritimeAtmosphereMode.Physical && PhysicalOpaqueAerialPerspective)
+        {
+            _atmosphere.PrepareAerialCompositor();
+            _aerialPass ??= new MaritimeAerialPerspective();
+        }
+        if (SolarContactStrength > 0f) _contactShadows ??= new SolarContactShadows();
         CloudRenderers.Add(Clouds, _cloudRenderer);
         _previousCompositor = Compositor;
         Compositor = WithClouds(Compositor);
@@ -83,7 +122,10 @@ public partial class MaritimeLight : WorldEnvironment
     internal Compositor WithClouds(Compositor previous)
     {
         if (_cloudRenderer == null || (previous?.CompositorEffects.Contains(_cloudRenderer) ?? false)) return previous;
-        Godot.Collections.Array<CompositorEffect> effects = [_cloudRenderer];
+        Godot.Collections.Array<CompositorEffect> effects = [];
+        if (_contactShadows != null) effects.Add(_contactShadows);
+        if (_aerialPass != null) effects.Add(_aerialPass);
+        effects.Add(_cloudRenderer);
         if (previous != null) effects.AddRange(previous.CompositorEffects);
         return new Compositor { CompositorEffects = effects };
     }
@@ -126,6 +168,13 @@ public partial class MaritimeLight : WorldEnvironment
             _publishedBeam = beam;
         }
         OffshorePaint?.PublishBeam(beam, Clouds.GetShaderParameter(CloudClockKey).AsSingle());
+        if (_contactShadows != null)
+        {
+            const float OpaqueSunEnergy = 1.85f;
+            float strength = SolarContactStrength * Mathf.Clamp(Sun.LightEnergy / OpaqueSunEnergy, 0f, 1f);
+            _contactShadows.Publish(Environment.GetRid(), _lastSolarDirection, strength);
+        }
+        _aerialPass?.Publish(Environment, Clouds, _atmosphere.UsesAerialCompositor);
         _cloudRenderer.Publish(Clouds, Environment, _cloudShadows?.Capture() ?? default, beam);
     }
 
@@ -135,7 +184,11 @@ public partial class MaritimeLight : WorldEnvironment
         RenderingServer.FramePreDraw -= PublishClouds;
         CloudRenderers.Remove(Clouds);
         Clouds.SetShaderParameter("compositor_clouds", false);
+        _atmosphere.SetAerialCompositorEnabled(false);
+        Environment.FogEnabled = _authoredDistanceFog;
         Compositor = _previousCompositor;
+        _contactShadows?.ReleaseOnRenderThread();
+        _aerialPass?.ReleaseOnRenderThread();
         _cloudRenderer.ReleaseOnRenderThread();
     }
 
@@ -160,7 +213,11 @@ public partial class MaritimeLight : WorldEnvironment
         _displayCurve.SetHdrEnabled(enabled);
     }
 
-    internal void Illuminate(Vector3 direction, Vector2 weather, float overcast, float islandGain)
+    internal void Illuminate(Vector3 direction, Vector2 weather, float overcast, float islandGain) =>
+        Illuminate(direction, new LunarObservation(-direction, 1f, 1f, false), weather, overcast, islandGain, islandGain);
+
+    internal void Illuminate(Vector3 direction, LunarObservation moon, Vector2 weather, float overcast,
+        float islandGain, float solarCarrierGain, float rainRate = 0f)
     {
         var altitude = direction.Y;
         var daylight = Mathf.SmoothStep(-0.18f, 0.24f, altitude);
@@ -168,19 +225,22 @@ public partial class MaritimeLight : WorldEnvironment
         var sunset = Mathf.SmoothStep(-0.65f, 0.65f, -direction.X);
         // Fade in over the first seven degrees above the horizon, as in squall_daylight().
         float stormDay = weather.X * Mathf.SmoothStep(0f, 0.12f, altitude);
-        DirectLight(direction, weather, daylight, dusk, sunset, stormDay);
+        DirectLight(direction, moon, weather, daylight, dusk, sunset, stormDay);
         AirLight(daylight, dusk, sunset, weather, stormDay);
-        ApplyCloudLight(altitude, overcast, islandGain);
+        ApplyCloudLight(altitude, overcast, islandGain, solarCarrierGain);
+        UpdateAtmosphere(direction, weather, rainRate);
+        PublishMoon(moon);
+        UpdatePainterlyFinish(altitude);
         if (_lastSolarDirection == direction) return;
         Clouds.SetShaderParameter("solar_direction", direction);
         _lastSolarDirection = direction;
     }
 
-    private void ApplyCloudLight(float altitude, float overcast, float islandGain)
+    private void ApplyCloudLight(float altitude, float overcast, float islandGain, float solarCarrierGain)
     {
         float shade = Mathf.SmoothStep(0.25f, 0.90f, overcast);
         float scattered = altitude > 0f ? CloudDiffuseFraction * Sun.LightEnergy * (1f - islandGain) : 0f;
-        if (altitude >= 0) Sun.LightEnergy *= islandGain;
+        if (altitude >= 0) Sun.LightEnergy *= solarCarrierGain;
         Moon.LightEnergy *= (1f - 0.65f * shade) * (altitude < 0 ? islandGain : 1f);
         Environment.AmbientLightEnergy = Environment.AmbientLightEnergy * (1f - 0.30f * shade) + scattered;
         Environment.FogLightEnergy *= 1f - 0.32f * shade;
@@ -229,17 +289,19 @@ public partial class MaritimeLight : WorldEnvironment
         Clouds.SetShaderParameter("lightning_cloud_km", cloudPosition * 0.001f);
     }
 
-    private void DirectLight(Vector3 direction, Vector2 weather, float daylight, float dusk, float sunset, float stormDay)
+    private void DirectLight(Vector3 direction, LunarObservation moon, Vector2 weather,
+        float daylight, float dusk, float sunset, float stormDay)
     {
         Sun.LookAt(Sun.GlobalPosition - direction);
-        Moon.LookAt(Moon.GlobalPosition + direction);
-        var sunColor = Sunlight.Lerp(Sunrise.Lerp(Sunset, sunset), dusk).Lerp(StormLight, weather.X * 0.84f);
+        Moon.LookAt(Moon.GlobalPosition - moon.Direction);
+        var sunColor = _atmosphere.Palette(Sunlight, _atmosphere.Palette(Sunrise, Sunset, sunset), dusk)
+            .Lerp(StormLight, weather.X * 0.84f);
         Sun.LightColor = sunColor.Lerp(SquallSun, stormDay);
         float beamEnergy = 1.85f - 1.36f * weather.X - 0.52f * weather.Y + 0.47f * stormDay;
         Sun.LightEnergy = Mathf.SmoothStep(0f, 0.22f, direction.Y) * beamEnergy;
         Sun.LightVolumetricFogEnergy = Mathf.Lerp(1f, SquallSunFogFraction, stormDay);
-        float moonrise = Mathf.SmoothStep(0f, MoonriseFadeAltitude, -direction.Y);
-        Moon.LightEnergy = moonrise * (1.0f - daylight) * (0.26f - weather.X * 0.17f);
+        float moonrise = Mathf.SmoothStep(0f, MoonriseFadeAltitude, moon.Direction.Y);
+        Moon.LightEnergy = moonrise * (1.0f - daylight) * (0.26f - weather.X * 0.17f) * moon.Brightness;
         Sun.Visible = Sun.LightEnergy > 0.001f;
         Moon.Visible = Moon.LightEnergy > 0.001f;
     }
@@ -255,8 +317,9 @@ public partial class MaritimeLight : WorldEnvironment
         Environment.AmbientLightColor = NightAmbient.Lerp(DayAmbient.Lerp(DaySkyFill, fair), daylight)
             .Lerp(TwilightAmbient, fair * dusk).Lerp(SquallSkyFill, stormDay);
         Environment.AmbientLightEnergy = (Mathf.Lerp(0.28f, 0.86f, daylight) + 0.19f * dusk) * (1.0f - weather.X * 0.28f);
-        var twilightHaze = DuskHaze.Lerp(DawnHaze.Lerp(EveningHaze, sunset), fair);
-        Environment.FogLightColor = NightHaze.Lerp(DayHaze, daylight).Lerp(twilightHaze, dusk).Lerp(SquallHaze, stormDay);
+        var twilightHaze = DuskHaze.Lerp(_atmosphere.Palette(DawnHaze, EveningHaze, sunset), fair);
+        Environment.FogLightColor = _atmosphere.Palette(NightHaze.Lerp(DayHaze, daylight), twilightHaze, dusk)
+            .Lerp(SquallHaze, stormDay);
         // Distant spray takes its light from the same sky as the waves behind it.
         Environment.FogAerialPerspective = 0.72f * fair * dusk + 0.46f * stormDay;
         Environment.FogLightEnergy = Mathf.Lerp(0.45f, 1.0f, Mathf.Max(daylight, dusk));

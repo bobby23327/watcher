@@ -175,5 +175,6 @@ void fragment() {
 	RADIANCE = vec4(sky.rgb, mix(sky.a, 1.0, foam.a));
 	EMISSION = wet_foam_specular(foam, dot(NORMAL, VIEW));
 	land_specular = SPECULAR;
+	IRRADIANCE = land_sky_fill(NORMAL, INV_VIEW_MATRIX);
 	land_coat = vec2(CLEARCOAT, CLEARCOAT_ROUGHNESS);
 }

@@ -3,6 +3,7 @@ render_mode cull_disabled, depth_draw_always, diffuse_burley, specular_schlick_g
 
 #include "res://world/weather/horizon_light.gdshaderinc"
 #include "res://world/weather/sea_sky_reflection.gdshaderinc"
+#include "res://world/weather/sky_diffuse_irradiance.gdshaderinc"
 #include "res://world/weather/submersion/coastal_optics.gdshaderinc"
 #include "res://world/weather/ocean_surface.gdshaderinc"
 #include "res://world/weather/sea_sky_occlusion.gdshaderinc"
@@ -475,7 +476,11 @@ vec3 open_sea_fill(vec3 view_ray, vec3 normal_ws, vec4 reflected, vec3 pigment, 
 	sky *= sea_sky_geometry_visibility(water_position, sky_ray, roughness);
 	vec3 reflected_light = mix(sky, reflected.rgb, reflected.a);
 	float reflected_fraction = fresnel * (1.0 - foam);
-	return pigment * sea_sky_fill * skylight * (1.0 - reflected_fraction) + reflected_light * reflected_fraction;
+	vec3 diffuse_sky = sea_sky_fill * skylight;
+	if (sky_diffuse_strength > 0.0) {
+		diffuse_sky = mix(diffuse_sky, sky_diffuse_irradiance(normal_ws), sky_diffuse_strength);
+	}
+	return pigment * diffuse_sky * (1.0 - reflected_fraction) + reflected_light * reflected_fraction;
 }
 
 void blend_sea_horizon(vec3 ray, float range_m, inout vec3 albedo, inout vec3 emission) {

@@ -59,4 +59,5 @@ void fragment() {
         EMISSION += vec3(0.30, 0.15, 1.0) * (3.8 * tip * corona_tip.x);
     }
     land_specular = SPECULAR;
+    IRRADIANCE = land_sky_fill(NORMAL, INV_VIEW_MATRIX);
 }
