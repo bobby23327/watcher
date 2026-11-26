@@ -5,10 +5,10 @@
 [node name="Viewpoints" type="Node3D"]
 
 [node name="Headland" type="Marker3D" parent="."]
-position = Vector3(43, 37, 108)
+position = Vector3(45, 46, 122)
 script = ExtResource("1")
 Title = "双岛全景"
-Sightline = Vector3(-17, 17.5, 12)
+Sightline = Vector3(-17, 17, 10)
 FieldOfView = 34.0
 
 [node name="LanternApproach" type="Marker3D" parent="."]
@@ -152,9 +152,10 @@ FieldOfView = 60.0
 WalkFromEye = true
 
 [node name="WindPines" type="Marker3D" parent="."]
-position = Vector3(-11.5, 21.32, 6.5)
+position = Vector3(0, 1.62, 0)
 script = ExtResource("1")
-Title = "西坡风剪松"
-Sightline = Vector3(-12.7, 18.0, 14.0)
+Title = "西鞍草凹与风剪松"
+Facility = NodePath("BasaltIsland/DeviceSites/WestSaddle")
+Sightline = Vector3(3.5, -0.55, 4.0)
 FieldOfView = 65.0
 WalkFromEye = true

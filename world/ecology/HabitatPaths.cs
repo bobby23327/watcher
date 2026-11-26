@@ -9,12 +9,13 @@ internal sealed class HabitatPaths
     private readonly CoastSurveyGrid _grid;
     private readonly float[] _clearance;
 
-    public HabitatPaths(CoastSurveyGrid grid, List<(HabitatHost Host, DetailFace Face)> faces)
+    public HabitatPaths(CoastSurveyGrid grid, List<(HabitatHost Host, DetailFace Face)> faces, bool stationRegions)
     {
         _grid = grid;
         _clearance = new float[grid.Size.X * grid.Size.Y];
         foreach (var (host, face) in faces)
             if (host == HabitatHost.Walkway && face.Normal.Y >= TreadNormalY) Stamp(face);
+        if (stationRegions) StampStationRegions();
         Sweep(1);
         Sweep(-1);
     }
@@ -23,6 +24,18 @@ internal sealed class HabitatPaths
     {
         float edgeMeters = _clearance[z * _grid.Size.X + x] * _grid.CellMeters;
         return Mathf.SmoothStep(_grid.CellMeters * 0.65f, 0.83f + _grid.CellMeters * 0.5f, edgeMeters);
+    }
+
+    private void StampStationRegions()
+    {
+        var bounds = _grid.Bounds;
+        for (int z = 0; z < _grid.Size.Y; z++)
+        for (int x = 0; x < _grid.Size.X; x++)
+        {
+            var point = bounds.Position + new Vector2(x + 0.5f, z + 0.5f) * _grid.CellMeters;
+            if (IslandRegions.ReservedGround(point))
+                _clearance[z * _grid.Size.X + x] = float.PositiveInfinity;
+        }
     }
 
     private void Stamp(DetailFace face)

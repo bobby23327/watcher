@@ -79,7 +79,7 @@ internal sealed class HabitatScatter(HabitatBakePlan plan, HabitatGrid grid, Hab
         float highWater = plan.TideAmplitudeMeters + 0.38f * field.R;
         if (Mathf.Abs(shore) < 18 && Mathf.Abs(height - highWater) < 0.16f && _random.NextSingle() < 0.42f)
             _strandSites.Add((n, p));
-        if (soil.R > 0.05f && height < 2.6f && _random.NextSingle() < 0.31f * soil.R)
+        if (soil.B <= 0.12f && soil.R > 0.05f && height < 2.6f && _random.NextSingle() < 0.31f * soil.R)
             Place(soil.R > 0.66f ? HabitatSpecies.Boulder : HabitatSpecies.Pebble, p, n, Range(0.045f, 0.08f + 0.44f * soil.R));
         if (height < 3.5f || n.Y < 0.72f || Mathf.Abs(shore) > 22 || soil.B > 0.12f) return;
         if (plan.WindObstacles != null && climate.ObstacleAbove(p) > 1.4f) return;

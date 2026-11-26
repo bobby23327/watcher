@@ -1,4 +1,4 @@
-[gd_scene load_steps=10 format=3]
+[gd_scene format=3]
 
 [ext_resource type="Resource" path="res://world/interaction/shore_stone.tres" id="shore_stone_surface"]
 [ext_resource type="Script" path="res://world/island/satellite/Satellite.cs" id="root"]
@@ -10,6 +10,10 @@
 [ext_resource type="Material" path="res://world/island/materials/basalt.tres" id="basalt"]
 [ext_resource type="Material" path="res://world/island/materials/fescue.tres" id="plants"]
 [ext_resource type="Material" path="res://world/island/materials/masonry.tres" id="stone"]
+[ext_resource type="PackedScene" path="res://world/island/regions/satellite_device_sites.tscn" id="device_sites"]
+
+[ext_resource type="ArrayMesh" path="res://world/island/meshes/reef_steps.res" id="reef_steps"]
+[ext_resource type="ConcavePolygonShape3D" path="res://world/island/meshes/reef_steps_collision.res" id="reef_steps_shape"]
 
 [node name="OuterSkerry" type="Node3D"]
 script = ExtResource("root")
@@ -17,6 +21,7 @@ script = ExtResource("root")
 [node name="ShatteredBasalt" type="MeshInstance3D" parent="." groups=["detail_basalt", "sea_reflection_occluder"]]
 mesh = ExtResource("cliff")
 material_override = ExtResource("basalt")
+instance_shader_parameters/moss_strength = 0.57
 
 [node name="Halophytes" type="MeshInstance3D" parent="."]
 mesh = ExtResource("flora")
@@ -37,6 +42,18 @@ metadata/ground_surface = ExtResource("shore_stone_surface")
 
 [node name="ApproachAndLookout" type="CollisionShape3D" parent="PilotsLookoutTrail/WalkingSurface"]
 shape = ExtResource("grade")
+
+[node name="ReefSteps" type="MeshInstance3D" parent="." groups=["detail_steps"]]
+mesh = ExtResource("reef_steps")
+material_override = ExtResource("stone")
+
+[node name="WalkingSurface" type="StaticBody3D" parent="ReefSteps" groups=["island_walkable"]]
+metadata/ground_surface = ExtResource("shore_stone_surface")
+
+[node name="Grade" type="CollisionShape3D" parent="ReefSteps/WalkingSurface"]
+shape = ExtResource("reef_steps_shape")
+
+[node name="DeviceSites" parent="." instance=ExtResource("device_sites")]
 
 [node name="BridgeThreshold" type="Marker3D" parent="."]
 position = Vector3(12, 15, -7)

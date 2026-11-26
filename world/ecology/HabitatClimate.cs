@@ -23,7 +23,7 @@ internal sealed class HabitatClimate
         _grid = grid;
         _obstacles = plan.WindObstacles?.Heights;
         GroundGrid = plan.Survey?.TidalGrid ?? new CoastSurveyGrid { Size = new(HabitatGrid.Side, HabitatGrid.Side), CellMeters = 1 };
-        _paths = new HabitatPaths(GroundGrid, geometry.Faces);
+        _paths = new HabitatPaths(GroundGrid, geometry.Faces, geometry.StationRegions);
         var heading = FftSeaSpectrum.OffshoreSwellHeading(plan.PrevailingWind, 0);
         var triangles = geometry.Barriers.SelectMany(f => new[] { f.A, f.B, f.C }).ToArray();
         var barriers = new[] { new WaveBarrierSlice(triangles, Transform3D.Identity, grid.Bed) };

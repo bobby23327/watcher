@@ -42,15 +42,16 @@ public partial class IslandRegionsTest : AsyncSceneTest
         string mode = OS.GetCmdlineUserArgs() switch
         {
             [] => "all",
-            [string subset] when subset is "geometry" or "passage" or "loops" or "tide" or "exposure" => subset,
-            _ => throw new ArgumentException("Pass one of geometry, passage, loops, tide or exposure."),
+            [string subset] when subset is "geometry" or "passage" or "loops" or "satellite" or "tide" or "exposure" => subset,
+            _ => throw new ArgumentException("Pass one of geometry, passage, loops, satellite, tide or exposure."),
         };
         try
         {
             await LoadPatrol();
             if (mode is "all" or "geometry") await CheckSites();
             if (mode is "all" or "passage") await CheckPassage();
-            if (mode is "all" or "loops") await CheckLoops();
+            if (mode is "all" or "loops") await CheckMainlandLoops();
+            if (mode is "all" or "loops" or "satellite") await CheckSatelliteLoop();
             if (mode is "all" or "tide") await CheckTide();
             if (mode is "all" or "exposure") await CheckExposure();
             GD.Print($"Twin-island validation passed ({mode}).");
@@ -189,15 +190,20 @@ public partial class IslandRegionsTest : AsyncSceneTest
     private static IEnumerable<Vector3> TakeWestApproach() => Route("north").Take(4)
         .Concat(Route("west").Take(5)).Concat(CoastalLayout.MainApproach);
 
-    private async Task CheckLoops()
+    private async Task CheckMainlandLoops()
     {
         Station.Ocean.Sea.SetTideLevel(HighWater);
         await RoundTrip("east coast loop", IslandRegions.EastLoop
-            .Concat(Route("south").Take(12)).Concat(Route("dock")).Concat(CoastalLayout.BeachAccess.Take(2)));
+            .Concat(Route("south").Take(12)).Concat(Route("dock")));
         await RoundTrip("west saddle loop", IslandRegions.WestLoop
             .Concat(RouteThrough("west", IslandRegions.WestLoop[^1]).Reverse())
             .Concat(Route("north").Take(4).Reverse()).Concat(RouteThrough("south", IslandRegions.WestLoop[0])));
         await RoundTrip("bridge overhang spur", IslandRegions.MainOverhang);
+    }
+
+    private async Task CheckSatelliteLoop()
+    {
+        Station.Ocean.Sea.SetTideLevel(HighWater);
         await Place(CoastalLayout.MainApproach[^2]);
         await Follow("main bridge landing", CoastalLayout.MainApproach.TakeLast(2));
         await Cross(false);
@@ -301,8 +307,10 @@ public partial class IslandRegionsTest : AsyncSceneTest
             Require(_unsupported <= UnsupportedLimit,
                 $"{name}: lost floor for {_unsupported:F2} s at {Player.GlobalPosition}, toward {target}.");
         }
-        var contact = Player.GetSlideCollisionCount() == 0 ? null : Player.GetSlideCollision(0).GetCollider() as Node;
-        throw new TimeoutException($"{name}: cannot reach {target} from {Player.GlobalPosition}, contact {contact?.GetPath()}.");
+        var contacts = Enumerable.Range(0, Player.GetSlideCollisionCount()).Select(i => Player.GetSlideCollision(i))
+            .Select(hit => $"{(hit.GetCollider() as Node)?.GetPath()} normal {hit.GetNormal()}");
+        throw new TimeoutException($"{name}: cannot reach {target} from {Player.GlobalPosition} " +
+            $"with velocity {Player.Velocity}; contacts {string.Join(", ", contacts)}.");
     }
 
     private async Task Place(Vector3 feet)

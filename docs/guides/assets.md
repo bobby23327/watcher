@@ -28,6 +28,20 @@
 | [模型挡浪](../tasks/swell-runtime.md) | 岛岸、码头和防波墩会削弱背侧涌浪。给网格或其父节点添加 `wave_barrier` 组即可接入。模型移动、开缺口或被水淹没后，涌浪按距离逐步传入背侧。[防波墩实机对照](../media/breakwater-swell.mp4) |
 | [海鸥](../../world/weather/Gulls.cs) | 银鸥按局部风、坡面升力与六个可见近邻飞行，沿崖或塔身滑翔，靠近栏杆和岩台时检查实际净空。近场巡岛玩家能引起注视与连锁惊飞。[动画与模拟说明](#海鸥飞行与表现) · [蒙皮与接地回归](../../tests/GullRigTest.cs) · [飞行与撤离回归](../../tests/GullFlightTest.cs) |
 
+## 双岛小区与装置预留
+
+主岛巡检回路由港湾检修坪、东坡石台、北岬风口、灯塔和西鞍草凹串联。桥头岩檐从西巡检线下方接入吊桥。副岛从桥头穿过岩齿裂隙，到外海盐岩台，再经旧瞭望坪回桥。裂隙外侧的折返石阶接低位岩路，通往低潮礁台。低位岩面随水位出露，末端安装点位于高潮线上方。
+
+| 编辑内容 | 入口 |
+| --- | --- |
+| 安装点位置、朝向、净空与表面 | [主岛 DeviceSites](../../world/island/regions/main_device_sites.tscn) · [副岛 DeviceSites](../../world/island/regions/satellite_device_sites.tscn) |
+| 小区之间的测点与接路 | [IslandRegions](../../world/island/authoring/IslandRegions.cs) |
+| 人工地坪、挡墙与桥头岩檐 | [RegionWorks](../../world/island/authoring/RegionWorks.cs) |
+| 岩壁和石坪的笔触错位与尺度变化 | [Coastal brush](../../world/island/materials/coastal_brush.gdshaderinc) |
+| 整站点位、实走和环境读数校验 | [IslandRegionsTest](../../tests/IslandRegionsTest.cs) · [Forward+ 固定机位](../../tests/TwinIslandRegionRender.cs) |
+
+安装锚点的原点在底面中心，局部 −Z 朝向操作侧。每处按标注净空加 1.2 米操作带成形，地形植被沿地坪和步道边缘布置。变更点位或路径后依次运行 `BakeIsland`、`BakeLittoral`、`BakeCoastalBed` 和 `BakeWindObstacles`，再用 Forward+ 运行站点 `BakeHabitat`。同步核对 [海图轮廓](../../world/voyage/north_reach.tres) 和 [导览机位](../../survey/viewpoints.tscn)。
+
 ## 海鸥飞行与表现
 
 - **运动与动作**：位置由空速加局部风推进，拍翼负荷和侧倾以空速计算。正常天气借坡面升力盘旋，暴雨迎风边拉升边拍翼，异常静海受惊后低空急飞。栏杆和岩台优先检查低进拉起曲线，净空不足时改走高位进近。落脚以姿态和脚底为准，起飞由 `takeoff` 的 `toe_off` 标记控制离地；在[银鸥场景](../../world/weather/gulls/silver_gull.tscn)的 `AnimationPlayer` 时间轴可调七段动作。

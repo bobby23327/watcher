@@ -4,9 +4,13 @@ render_mode diffuse_burley, specular_schlick_ggx;
 #define LAND_CLEARCOAT
 #include "res://world/weather/solar_land_light.gdshaderinc"
 #include "res://world/materials/impasto.gdshaderinc"
+#include "res://world/island/materials/coastal_brush.gdshaderinc"
 #include "res://world/island/materials/stone_reflection.gdshaderinc"
 #include "res://world/weather/shore_impact/coast_wet_surface.gdshaderinc"
 #include "res://world/island/materials/foam_reflection.gdshaderinc"
+instance uniform float moss_strength : hint_range(0.0, 1.0) = 1.0;
+#define BASALT_MOSS_STRENGTH moss_strength
+#define BASALT_BRUSH_VARIATION
 #include "res://world/ecology/coastal_rock.gdshaderinc"
 
 instance uniform float anomaly : hint_range(0.0, 1.0) = 0.0;
@@ -67,9 +71,10 @@ vec3 mineral_coat(vec3 stone, float body, float wash, float dry, float top, floa
 	return mix(stone, weathered_mineral, salt * ridge * 0.60);
 }
 
-float basalt_seams(vec3 p, float body) {
-	float strata = abs(fract(p.y * 1.05 + body * 1.05 + p.x * 0.055 + p.z * 0.037) - 0.5);
-	return 1.0 - smoothstep(0.02, 0.09, strata);
+float basalt_seams(vec3 p, float body, float brush_height) {
+	float drift = 0.52 * (brush_height - p.y);
+	float strata = abs(fract(p.y * 0.94 + drift + body * 1.05 + p.x * 0.055 + p.z * 0.037) - 0.5);
+	return (1.0 - smoothstep(0.02, 0.086, strata)) * mix(0.32, 1.0, smoothstep(0.24, 0.73, body));
 }
 
 struct StoneFace {
@@ -82,10 +87,10 @@ struct StoneFace {
 	float seams;
 };
 
-StoneFace coastal_minerals(PaintSample paint, float tint) {
+StoneFace coastal_minerals(PaintSample paint, float tint, float brush_height) {
 	float body = field(point * vec3(0.46, 0.39, 0.46));
 	float wash = field(point * vec3(1.68, 0.19, 1.68));
-	float seams = basalt_seams(point, body);
+	float seams = basalt_seams(point, body, brush_height);
 	float dry = smoothstep(6.5, 17.8, point.y + (body - 0.5) * 7.0 + (wash - 0.5) * 3.0);
 	float tide = smoothstep(3.0, 9.5, point.y + (wash - 0.5) * 3.8);
 	float crystals = field(point * 8.4);
@@ -150,24 +155,26 @@ void basalt_seawater_finish(PaintSample paint, StoneFace stone, vec2 wet, vec3 n
 	roughness = mix(roughness, mix(SATURATED_ROUGHNESS.x, SATURATED_ROUGHNESS.y, paint.ridge), wet.x);
 }
 
-void paint_basalt(PaintSample fine, vec3 rock, float moisture, mat4 view, inout vec3 normal, out vec3 albedo) {
+void paint_basalt(PaintSample fine, vec3 brush, vec3 rock, float moisture, mat4 view, inout vec3 normal, out vec3 albedo) {
 	const float BASALT_BRUSH_TILE_M = 6.4;
-	PaintSample coat = broad_oil_paint(BASALT_BRUSH_TILE_M);
+	PaintSample coat = sample_oil_paint(brush / BASALT_BRUSH_TILE_M + vec3(0.31, 0.57, 0.12));
 	albedo = laid_pigment(broken_color(rock, fine.pigment), coat, mix(0.94, 0.62, moisture));
 	normal = bristle_normal(normal, view, fine, mix(1.15, 0.29, moisture));
 	normal = bristle_normal(normal, view, coat, mix(0.52, 0.18, moisture));
 }
 
 void fragment() {
-	PaintSample paint = oil_paint();
-	StoneFace stone = coastal_minerals(paint, COLOR.r);
+	vec3 brush = coastal_brush_point(wet_coast_point);
+	PaintSample paint = sample_oil_paint(brush / BRUSH_TILE_METRES);
+	StoneFace stone = coastal_minerals(paint, COLOR.r, point.y + brush.y - wet_coast_point.y);
 	CoastContact hit = coast_impact(wet_coast_point.xz, coastal_wet_clock);
 	vec2 strike = basalt_water_film(stone.wash, hit);
 	vec2 wet = max(strike, basalt_lap_film(stone.wash, hit));
 	float film = (0.4 + 0.6 * sin(stone.wash * 10.0 + dot(NORMAL, VIEW) * 4.0)) * anomaly;
 	float damp = stone.damp * (1.0 - stone.salt);
-	paint_basalt(paint, stone.rock, max(damp, wet.x), VIEW_MATRIX, NORMAL, ALBEDO);
+	paint_basalt(paint, brush, stone.rock, max(damp, wet.x), VIEW_MATRIX, NORMAL, ALBEDO);
 	NORMAL = runoff_normal(NORMAL, VIEW_MATRIX, max(strike.y, smoothstep(0.38, 0.94, surface_moisture(rain_face))), stone.wash, length(fwidth(wet_coast_point)));
+	ALBEDO *= mix(vec3(0.89, 0.94, 0.99), vec3(1.10, 1.04, 0.93), coastal_patina(wet_coast_point));
 	ALBEDO += film * vec3(0.029, 0.006, 0.076);
 	METALLIC = 0.03 + anomaly*0.17;
 	basalt_seawater_finish(paint, stone, wet, rain_face, ALBEDO, ROUGHNESS, NORMAL, mat3(VIEW_MATRIX));

@@ -7,6 +7,7 @@
 | 记录 | 类型 | 状态 | 摘要 / 关键结论 |
 | --- | --- | --- | --- |
 | [04 号灯塔整岛集成](../island-survey.md) | 集成 | 已验收 | 统一世界坐标与 `WatchStation` 装配，完成 `StationSmoke` 14 机位与登塔冒烟 |
+| [双岛小区扩展与旧双岛航区](../twin-island-expansion.md) | 实施 | 已落地 | 主站新增八处，原双岛作为可靠泊航区保留 |
 | [双岛与近岸探索](../coastal-survey.md) | 集成 | 已验收 | 串联主岛石阶、木索桥、副岛瞭望台与南岸潜水登岸，`CoastalTraversal` 通过 |
 | [玄武岩岛体与巡检石阶](../basalt.md) | 实施 | 已落地 | `island.tscn` 玄武岩地形、5 条巡检石阶及 `island_walkable` 碰撞分组 |
 | [双岛玄武岩地形与登岸路线](../coastal-relief.md) | 实施 | 已落地 | 通过 `CoastalLayout.cs` 生成主岛山脊鞍部、副岛岩齿与约 163 m 登岸路线 |

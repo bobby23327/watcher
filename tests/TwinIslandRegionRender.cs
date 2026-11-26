@@ -11,7 +11,7 @@ public partial class TwinIslandRegionRender : AsyncSceneTest
     private const int WarmupFrames = 24;
     private Main _game;
     private WatchStation Station => _game.Station;
-    private Camera3D Lens => _game.Player.Lens;
+    private Camera3D _lens;
     private readonly record struct View(string Name, Vector3 Eye, Vector3 Target);
 
     protected override async Task RunTest()
@@ -25,10 +25,12 @@ public partial class TwinIslandRegionRender : AsyncSceneTest
         await Capture(new("sea-approach", new(20, 8.5f, 93), new(-23, 11, 20)));
         await Capture(new("island-overview", new(35, 75, 57), new(-25, 9, 16)));
         await CheckBridge();
+        await Capture(new("satellite-fork", new(-36.1f, 16.65f, 30.1f), new(-37.55f, 15.05f, 33.4f)));
         foreach (var site in IslandRegionsTest.Sites)
             await Capture(FromApproach(Station.GetNode<DeviceSite>(site.Path)));
         await CaptureTidePair();
         GD.Print($"Twin-island images: {ProjectSettings.GlobalizePath(Output)}");
+        _lens.QueueFree();
         _game.QueueFree();
         await ToSignal(this, SignalName.ProcessFrame);
         Quit();
@@ -56,8 +58,12 @@ public partial class TwinIslandRegionRender : AsyncSceneTest
         Root.AddChild(_game);
         _game.Voyage.SetPlayerActive(false);
         _game.Player.SetControlled(false);
+        foreach (var layer in _game.FindChildren("*", "CanvasLayer", true, false).OfType<CanvasLayer>())
+            layer.Hide();
         Input.MouseMode = Input.MouseModeEnum.Visible;
-        Lens.MakeCurrent();
+        _lens = (Camera3D)_game.Player.Lens.Duplicate();
+        Root.AddChild(_lens);
+        _lens.MakeCurrent();
         if (Station.Clock.SetHour(ReviewHour) != Error.Ok || Station.Clock.SetRateMultiplier(0) != Error.Ok)
             throw new InvalidOperationException("Could not stage afternoon light for review.");
         Station.Ocean.Sea.SetTideLevel(LowWater);
@@ -75,9 +81,10 @@ public partial class TwinIslandRegionRender : AsyncSceneTest
 
     private static View FromApproach(DeviceSite site)
     {
-        float offset = site.Footprint.Y / 2 + DeviceSite.OperationClearance * 0.6f;
+        float offset = site.Name == "BridgeOverhang" ? 4.1f : site.Footprint.Y / 2 + DeviceSite.OperationClearance * 0.6f;
         var eye = site.ToGlobal(new(0f, EyeHeight, -offset));
-        var focus = site.ToGlobal(new(0, 0.70f, site.Footprint.Y / 4));
+        float focusHeight = site.Name == "BridgeOverhang" ? 2.1f : 0.70f;
+        var focus = site.ToGlobal(new(0, focusHeight, site.Footprint.Y / 4));
         return new(site.Name, eye, focus);
     }
 
@@ -95,11 +102,12 @@ public partial class TwinIslandRegionRender : AsyncSceneTest
 
     private async Task Capture(View view)
     {
-        Lens.LookAtFromPosition(view.Eye, view.Target);
-        var pose = Lens.GlobalTransform;
+        _lens.LookAtFromPosition(view.Eye, view.Target);
+        _lens.MakeCurrent();
+        var pose = _lens.GlobalTransform;
         for (int frame = 0; frame < WarmupFrames; frame++)
             await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
-        if (Root.GetCamera3D() != Lens || !Lens.GlobalTransform.IsEqualApprox(pose))
+        if (Root.GetCamera3D() != _lens || !_lens.GlobalTransform.IsEqualApprox(pose))
             throw new InvalidOperationException($"The patrol camera moved during {view.Name}.");
         using var image = SdrReferenceCapture.Read(Root);
         var result = image.SavePng($"{Output}/{view.Name}.png");

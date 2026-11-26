@@ -106,12 +106,14 @@ internal sealed class CoastGround
     private static Vector2I Cell(Vector3 p) => new(Mathf.FloorToInt(p.X / CellSize), Mathf.FloorToInt(p.Z / CellSize));
     private static Vector2 Xz(Vector3 p) => new(p.X, p.Z);
 
-    public ulong RegionStamp(Aabb region)
+    public ulong? RegionStamp(Aabb region)
     {
         var lo = Cell(region.Position); var hi = Cell(region.End);
-        ulong stamp = DetailStamp.Offset;
+        ulong? stamp = null;
         for (int x = lo.X; x <= hi.X; x++)
-            for (int z = lo.Y; z <= hi.Y; z++) stamp = DetailStamp.Mix(stamp, _stamps.GetValueOrDefault(new(x, z)));
+        for (int z = lo.Y; z <= hi.Y; z++)
+            if (_stamps.TryGetValue(new(x, z), out ulong cell))
+                stamp = DetailStamp.Mix(stamp ?? DetailStamp.Offset, cell);
         return stamp;
     }
 

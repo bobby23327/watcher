@@ -60,6 +60,9 @@ vec3 shore_pigment(vec3 p, vec3 n, RockHabitat h, inout vec3 color) {
     vec3 w = pow(abs(n), vec3(7.0));
     w /= max(dot(w, vec3(1.0)), 0.001);
     vec3 tile = p / 1.24;
+#ifdef BASALT_BRUSH_VARIATION
+    tile = coastal_brush_point(p) / 1.24;
+#endif
     tile += 0.11 * sin(tile.yzx * 0.73 + tile.zxy * 0.41);
     vec3 dx = dFdx(tile), dy = dFdy(tile);
     vec3 basalt = stone_paint(littoral_basalt_paint, tile, w, dx, dy);

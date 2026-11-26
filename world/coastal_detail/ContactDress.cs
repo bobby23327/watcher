@@ -11,13 +11,16 @@ internal sealed class ContactDress
     private readonly DetailOutput _out;
     private readonly Random _random;
     private readonly bool _footing;
+    private readonly Predicate<Vector3> _reserved;
     private const float ContactCell = 0.33f;
     private readonly Dictionary<Vector2I, List<(Vector3 Point, Vector3 Outward)>> _seats = new();
     private readonly record struct Foot(Vector3 Heel, Vector3 Ridge, Vector3 Toe, float Moss, float Salt);
 
-    public ContactDress(Func<Vector3, float> ground, CoastGround own, DetailOutput output, Random random, CoastRole role)
+    public ContactDress(Func<Vector3, float> ground, CoastGround own, DetailOutput output, Random random, CoastRole role,
+        Predicate<Vector3> reserved)
     {
         _ground = ground; _ownCap = own; _out = output; _random = random; _footing = role == CoastRole.Foundation;
+        _reserved = reserved;
     }
 
     public void Build(List<DetailFace> faces)
@@ -141,6 +144,7 @@ internal sealed class ContactDress
         float moss = Mathf.SmoothStep(0.26f, 0.72f, 1 - patch);
         float width = (_footing ? 0.18f : 0.26f) * (0.54f + 0.85f * patch);
         var toe = heel + outward * width;
+        if (IsReserved(heel) || IsReserved(heel.Lerp(toe, 0.5f)) || IsReserved(toe)) return null;
         float height = _ground(toe);
         if (!float.IsFinite(height) || Mathf.Abs(height - terrain) > MaxToeDrop) return null;
         toe.Y = height - 0.009f;
@@ -149,10 +153,13 @@ internal sealed class ContactDress
         return new(heel, ridge, toe, moss, salt);
     }
 
+    private bool IsReserved(Vector3 point) => _reserved?.Invoke(point) == true;
+
     private void Strip(Foot a, Foot b, Vector3 outward)
     {
         if (Mathf.Abs(a.Toe.Y - b.Toe.Y) > MaxToeDrop) return;
         var seat = a.Heel.Lerp(b.Heel, 0.5f);
+        if (IsReserved(seat) || IsReserved(a.Toe.Lerp(b.Toe, 0.5f))) return;
         var key = Cell(seat);
         if (!_seats.TryGetValue(key, out var list)) _seats[key] = list = new();
         list.Add((seat, outward));
@@ -192,7 +199,7 @@ internal sealed class ContactDress
             float size = 0.78f + 0.26f * _random.NextSingle();
             var edge = centre + new Vector3(angle.X * 0.19f, 0, angle.Y * 0.11f) * size;
             float ground = _ground(edge);
-            if (!float.IsFinite(ground) || Mathf.Abs(ground - floor) > 0.004f || _ownCap.Height(edge) > floor + 0.018f) return;
+            if (!float.IsFinite(ground) || Mathf.Abs(ground - floor) > 0.004f || _ownCap.Height(edge) > floor + 0.018f || IsReserved(edge)) return;
             rim[i] = edge with { Y = ground };
         }
         Basin(centre with { Y = floor + 0.005f }, rim);

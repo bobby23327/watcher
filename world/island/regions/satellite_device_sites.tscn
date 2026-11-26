@@ -1,0 +1,23 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://world/island/regions/DeviceSite.cs" id="site"]
+
+[node name="DeviceSites" type="Node3D"]
+
+[node name="OuterSaltLedge" type="Marker3D" parent="."]
+position = Vector3(-13, 15.8, 2.4)
+rotation = Vector3(0, 1.570796, 0)
+script = ExtResource("site")
+Footprint = Vector2(5, 5)
+
+[node name="RockToothGully" type="Marker3D" parent="."]
+position = Vector3(5, 12.85, 3.5)
+rotation = Vector3(0, -1.570796, 0)
+script = ExtResource("site")
+Footprint = Vector2(3, 3)
+
+[node name="LowTideReef" type="Marker3D" parent="."]
+position = Vector3(-18.15, 1.62, 9.30)
+rotation = Vector3(0, 1.570796, 0)
+script = ExtResource("site")
+Footprint = Vector2(2, 2)
