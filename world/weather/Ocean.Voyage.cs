@@ -90,7 +90,6 @@ public partial class Ocean
         if (_voyageOrigin == originOffset) return;
         _voyageOrigin = originOffset;
         RefreshFrame();
-        _water.SetShaderParameter("mirror_visibility", 0f);
         _spindrift.RestartVoyageSpray();
     }
 

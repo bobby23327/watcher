@@ -57,7 +57,6 @@ public partial class Ocean : MeshInstance3D, IEnvironmentPlayback, IDriftSea, IS
     public float StormWaveScale { get; set; } = 2.75f;
     [Export(PropertyHint.Range, "0.0,0.08,0.001")]
     public float DeadCalmWaveScale { get; set; } = 0.009f;
-    private readonly LandCover _dryGround = new();
     private ShaderMaterial _water;
     private ShaderMaterial _shelf;
     private Surf _surf;
@@ -65,7 +64,6 @@ public partial class Ocean : MeshInstance3D, IEnvironmentPlayback, IDriftSea, IS
     private FoamTransport _foam;
     private Spindrift _spindrift;
     private float _crestRainRate;
-    private PlanarReflection _mirror;
     private SeaReflectionOccluders _reflectionOccluders;
     internal int ReflectionAtlasBuilds => _reflectionOccluders?.AtlasBuilds ?? 0;
     private WaveParticles _localWaves;
@@ -131,7 +129,6 @@ public partial class Ocean : MeshInstance3D, IEnvironmentPlayback, IDriftSea, IS
         _fronts = GetNode<CrestFronts>("CrestFronts");
         _foam = GetNode<FoamTransport>("FoamTransport");
         _spindrift = GetNode<Spindrift>("Spindrift");
-        _mirror = GetNode<PlanarReflection>("PlanarReflection");
         _localWaves = GetNode<WaveParticles>("WaveParticles");
         _oceanFft = GetNode<FftSea>("FFTSea");
         RefreshFrame();
@@ -347,10 +344,10 @@ public partial class Ocean : MeshInstance3D, IEnvironmentPlayback, IDriftSea, IS
         UpdateDisplacementFields((float)deltaSeconds, delta, waveSeconds);
         UpdateTide(deltaSeconds);
         UpdateSpecialWaves(waveSeconds);
-        UpdateSurfaceObservation(observer, delta, (float)deltaSeconds);
+        UpdateSurfaceObservation(observer, delta);
     }
 
-    private void UpdateSurfaceObservation(Camera3D observer, float delta, float realDelta)
+    private void UpdateSurfaceObservation(Camera3D observer, float delta)
     {
         _fronts.DrawBeachRollers = _voyageCoastVisuals;
         _fronts.UpdateFronts(observer, _waveClock, _weatherBlend, _waveScale, _oceanFft, _water,
@@ -362,37 +359,8 @@ public partial class Ocean : MeshInstance3D, IEnvironmentPlayback, IDriftSea, IS
         }
         var eye = observer?.GetCameraTransform().Origin ?? Vector3.Zero;
         float planeHeight = _pose.Origin.Y + MeanLocalHeight(ToCoastXZ(Xz(eye)));
-        UpdateReflection(observer, realDelta, planeHeight);
         _spindrift.UpdateFrom(observer, _water, _sheltered, planeHeight,
             _voyageEnabled ? Spindrift.Observation.Voyage : Spindrift.Observation.CoastalSurvey);
-    }
-
-    public override void _PhysicsProcess(double delta)
-    {
-        if (_weatherBlend.Y > 0.0f) _dryGround.Check(GetViewport().GetCamera3D());
-    }
-
-    private void UpdateReflection(Camera3D observer, float delta, float planeHeight)
-    {
-        const float WaveCrossingBandMeters = 2.0f;
-        if (_weatherBlend.Y <= 0.0f || !GodotObject.IsInstanceValid(observer))
-        {
-            _mirror.Disable(_water);
-            return;
-        }
-        var eye = observer.GetCameraTransform().Origin;
-        var eyeXz = new Vector2(eye.X, eye.Z);
-        if (Mathf.Abs(eye.Y - planeHeight) < WaveCrossingBandMeters && eye.Y <= SampleHeight(eyeXz))
-        {
-            _mirror.Disable(_water);
-            return;
-        }
-        if (_dryGround.CoversView(observer))
-        {
-            _mirror.SuspendBehindGround(_water, delta);
-            return;
-        }
-        _mirror.UpdateFrom(observer, _water, _weatherBlend.Y, planeHeight);
     }
 
     public void SetSheltered(bool inside)

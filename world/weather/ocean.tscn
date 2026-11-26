@@ -2,7 +2,6 @@
 
 [ext_resource type="ShaderMaterial" path="res://world/weather/swell_spectrum.tres" id="1"]
 [ext_resource type="PackedScene" path="res://world/weather/surf.tscn" id="2"]
-[ext_resource type="Script" path="res://world/weather/PlanarReflection.cs" id="3"]
 [ext_resource type="Script" path="res://world/weather/Ocean.cs" id="4"]
 [ext_resource type="PackedScene" path="res://world/weather/foam_transport.tscn" id="5"]
 [ext_resource type="Script" path="res://world/weather/WaveParticles.cs" id="6"]
@@ -40,12 +39,3 @@ script = ExtResource("8")
 script = ExtResource("6")
 
 [node name="Spindrift" parent="." instance=ExtResource("7")]
-
-[node name="PlanarReflection" type="SubViewport" parent="."]
-size = Vector2i(2, 2)
-positional_shadow_atlas_size = 1024
-render_target_update_mode = 0
-script = ExtResource("3")
-
-[node name="MirrorCamera" type="Camera3D" parent="PlanarReflection"]
-cull_mask = 524287
