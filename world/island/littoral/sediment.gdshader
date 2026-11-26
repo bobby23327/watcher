@@ -6,6 +6,7 @@ render_mode diffuse_burley, specular_schlick_ggx, ambient_light_disabled;
 #include "res://world/weather/shore_impact/coastal_swash.gdshaderinc"
 #include "res://world/weather/foam_transport_sampling.gdshaderinc"
 #include "res://world/island/tracks/boot_relief.gdshaderinc"
+#include "res://world/ecology/shore_sediment.gdshaderinc"
 
 uniform vec4 shell_sand : source_color = vec4(0.70, 0.625, 0.515, 1.0);
 uniform vec4 washed_sand : source_color = vec4(0.43, 0.40, 0.36, 1.0);
@@ -149,6 +150,9 @@ void fragment() {
 	vec3 macro_normal = NORMAL;
 	NORMAL = normalize(NORMAL + view_grain_tilt * detail.ridge * detail.sand);
 	ROUGHNESS = mix(0.40, 0.88, detail.dry) + 0.09 * detail.gravel;
+	vec2 sill = tide_pool_barrier(surveyed_bed.xz);
+	float pit = smoothstep(0.02, 0.26, sill.g) * (1.0 - smoothstep(mean_tide_m + tidal_amplitude_m, mean_tide_m + 2.0, sill.r));
+	grade_sediment(surveyed_bed, rain_face, pit, detail.gravel, ALBEDO, ROUGHNESS);
 	SPECULAR = mix(0.42, 0.25, detail.dry);
 	float moisture = surface_moisture(rain_face);
 	rain_finish(moisture * detail.dry, detail.strata * 0.65, 0.46, ALBEDO, ROUGHNESS);

@@ -1,4 +1,5 @@
 shader_type spatial;
+#include "res://world/ecology/structure_age.gdshaderinc"
 
 uniform sampler2D tarred_wood : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 varying vec3 timber_position;
@@ -30,4 +31,5 @@ void fragment() {
 	float seed = timber_position.z * 0.18 + sign(timber_position.x) * 2.7;
 	ALBEDO = mix(timber, head_grain(UV,seed), cut_face);
 	ROUGHNESS = mix(0.84 - 0.38 * tide, 0.92, cut_face);
+	scale_at_draft(timber_position.y, clamp(fibre * 3.5, 0.0, 1.0), ALBEDO, ROUGHNESS);
 }

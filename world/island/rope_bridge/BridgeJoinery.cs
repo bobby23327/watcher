@@ -64,7 +64,9 @@ public partial class BridgeJoinery : RefCounted
         var timber = new MeshBuilder();
         var ties = new MeshBuilder();
         Plank(timber, ties, rng, pitch, width, worn);
-        MeshPart(pivot, "SplitOak", timber, Wood).AddToGroup(RainSplashes.DeckGroup);
+        var deck = MeshPart(pivot, "SplitOak", timber, Wood);
+        deck.AddToGroup(RainSplashes.DeckGroup);
+        deck.SetInstanceShaderParameter("deck_half_width", width * 0.5f);
         MeshPart(pivot, "Lashings", ties, Fittings);
         float compliance = rng.RandfRange(0.48f, 0.90f);
         float lean = rng.RandfRange(-1f, 1f);

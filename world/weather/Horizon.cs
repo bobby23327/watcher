@@ -81,7 +81,7 @@ public partial class Horizon : Node3D
         ((ShaderMaterial)_wall.MaterialOverride).SetShaderParameter("emergence", blend.Y);
     }
 
-    private ArrayMesh BuildPillars()
+    internal ArrayMesh BuildPillars()
     {
         var surfaces = new SurfaceTool();
         surfaces.Begin(Mesh.PrimitiveType.Triangles);

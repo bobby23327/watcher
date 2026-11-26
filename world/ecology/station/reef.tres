@@ -1,0 +1,15 @@
+[gd_resource type="ShaderMaterial" format=3]
+
+[ext_resource type="Shader" path="res://world/ecology/reef.gdshader" id="shader"]
+[ext_resource type="Texture2D" path="res://world/ecology/station/climate.png" id="climate"]
+[ext_resource type="Texture2D" path="res://world/ecology/station/ground.png" id="ground"]
+
+[resource]
+shader = ExtResource("shader")
+shader_parameter/habitat_climate = ExtResource("climate")
+shader_parameter/habitat_ground = ExtResource("ground")
+shader_parameter/swell_heading = Vector2(0.3169176, -0.948453)
+shader_parameter/mean_tide_m = 0.0
+shader_parameter/reference_offshore_rise_m = 18.0
+shader_parameter/tidal_amplitude_m = 0.9
+shader_parameter/habitat_ground_bounds = Vector4(-80.0, -48.0, 128.0, 112.0)

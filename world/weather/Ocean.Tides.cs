@@ -38,6 +38,7 @@ public partial class Ocean
     private Vector2 _poolWind;
     public float TideLevel { get; private set; }
     public float WaveEnvelope { get; private set; }
+    internal Texture2D CoastalWindTexture => _surf.SurfaceWind;
 
     public void SetTideLevel(float meters)
     {

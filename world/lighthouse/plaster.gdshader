@@ -4,6 +4,7 @@ shader_type spatial;
 #include "res://world/weather/solar_land_light.gdshaderinc"
 #include "res://world/materials/impasto.gdshaderinc"
 
+#include "res://world/ecology/structure_age.gdshaderinc"
 uniform vec4 limewash : source_color = vec4(0.74, 0.73, 0.66, 1.0);
 uniform vec4 brick : source_color = vec4(0.42, 0.225, 0.15, 1.0);
 uniform vec4 mortar : source_color = vec4(0.34, 0.32, 0.28, 1.0);
@@ -51,6 +52,19 @@ void vertex() {
     rain_face = normalize(MODEL_NORMAL_MATRIX * NORMAL);
 }
 
+// Openings and gallery posts use the angular datum of lighthouse/source/architecture.mjs.
+float sill_rust(float angle, float height, vec3 port) {
+    float offset = atan(sin(angle - port.x), cos(angle - port.x));
+    return runoff_from((abs(offset) - port.y * 0.78) * 3.82, port.z - height, 1.65, 0.065);
+}
+vec2 tower_runoff(vec3 p) {
+    float a = atan(p.x, p.z);
+    float iron = max(sill_rust(a, p.y, vec3(-PI / 4.0, PI / 16.0, 6.0)),
+        max(sill_rust(a, p.y, vec3(PI * 0.59, PI / 24.0, 8.0)), sill_rust(a, p.y, vec3(-PI * 0.92, PI / 25.0, 3.1))));
+    float under_post = (fract(a / TAU * 32.0 + 0.5) - 0.5) * TAU * 3.82 / 32.0;
+    return vec2(iron, runoff_from(under_post, 11.86 - p.y, 0.92, 0.045));
+}
+
 void fragment() {
     vec2 uv = unwrap_wall(wall_position);
     float course = floor(uv.y/0.18);
@@ -59,10 +73,15 @@ void fragment() {
     float joints = smoothstep(0.018,0.075,min(edge.x*2.4,edge.y));
     vec3 clay = mix(mortar.rgb,brick.rgb * (0.73+0.56*hash_cell(floor(bond))),joints);
     float erosion = grain(uv*0.65)*0.50+grain(uv*1.85)*0.24+grain(uv*6.3)*0.16+grain(uv*21.0)*0.10;
-    float peel = 1.0-smoothstep(0.34,0.365,erosion);
+    float outer_wall = smoothstep(3.36, 3.54, length(wall_position.xz));
+    float salt_load = face_salt(rain_face, paint_position.y * BRUSH_TILE_METRES) * outer_wall;
+    float peel = 1.0-smoothstep(0.32 + 0.12 * salt_load, 0.35 + 0.12 * salt_load, erosion);
     float salt = grain(uv*vec2(13,2.3))*0.13+grain(uv*34.0)*0.10;
     float streak = grain(uv*vec2(2.7,0.23))*grain(uv*vec2(9.5,0.51));
     vec3 pigment = limewash.rgb * (0.75+salt+erosion*0.23 - streak*0.45);
+    vec2 trails = tower_runoff(wall_position) * outer_wall;
+    pigment = mix(pigment, vec3(0.28, 0.081, 0.029), trails.x * (0.48 + 0.32 * streak));
+    pigment = mix(pigment, vec3(0.085, 0.217, 0.158), trails.y * 0.55);
     float unit_mark = station_number((uv-vec2(-2.65,9.72))/1.14) * smoothstep(0.36,0.46,erosion);
     pigment = mix(pigment,pigment*0.18,unit_mark*0.86);
     vec3 footing = damp_stone.rgb * (0.84+0.22*grain(uv*13.0));
@@ -78,7 +97,7 @@ void fragment() {
     vec3 layered = normalize(abs(det)*NORMAL-sign(det)*(dFdx(micro)*r1+dFdy(micro)*r2));
     NORMAL = bristle_normal(layered,VIEW_MATRIX,paint,0.84);
     BACKLIGHT = vec3(0.034,0.016,0.007)*paint.ridge*(1.0-peel);
-    float exterior = smoothstep(3.36, 3.54, length(wall_position.xz));
+    float exterior = outer_wall;
     // Diffuse view factor below the gallery's approximately one-metre overhang.
     const float GALLERY_UNDERSIDE = 11.86, OVERHANG_METRES = 1.0;
     float gap = max(GALLERY_UNDERSIDE - wall_position.y, 0.0);

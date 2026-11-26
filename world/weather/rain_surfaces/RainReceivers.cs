@@ -72,6 +72,7 @@ internal sealed class RainReceivers
 
     internal void Register(GeometryInstance3D geometry)
     {
+        HarbourPatina.BindHost(geometry);
         if (geometry.MaterialOverride != null)
         {
             var original = geometry.MaterialOverride;
@@ -123,6 +124,7 @@ internal sealed class RainReceivers
         finish = new ShaderMaterial { Shader = _conversionShader, ResourceName = source.ResourceName };
         finish.SetShaderParameter("base_map", source.AlbedoTexture ??
             throw new InvalidOperationException($"Missing rain finish pigment on {source.ResourceName}."));
+        finish.SetShaderParameter("salt_substrate", (int)HarbourPatina.Finish(source.AlbedoTexture));
         finish.SetShaderParameter("tint", source.AlbedoColor);
         finish.SetShaderParameter("dry_roughness", source.Roughness);
         finish.SetShaderParameter("metallic", source.Metallic);

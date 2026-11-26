@@ -39,6 +39,7 @@ public partial class Surf : MultiMeshInstance3D
 
     internal float OvertoppingLoadAt(Vector3 feet) => _overtopping?.LoadAt(feet) ?? 0;
     internal Vector3 ApplyOvertopping(Vector3 feet, Vector3 intended) => _overtopping?.Apply(feet, intended) ?? intended;
+    internal Texture2D SurfaceWind => _air?.Texture;
     internal Texture2D Events => _impacts?.Events;
     internal CoastalImpactCell[] Cells { get; private set; } = [];
 

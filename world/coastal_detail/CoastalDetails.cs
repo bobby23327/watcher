@@ -40,6 +40,13 @@ public partial class CoastalDetails : Node3D
         if (_elapsed < PollSeconds) return;
         _elapsed = 0;
         Refresh();
+        if (GetParent() is WatchStation { Ocean.Sea: { } sea } station)
+        {
+            var jetty = station.Coast.OvertoppingJetty.GlobalPosition;
+            var water = sea.SampleWadingColumn(SiteLayout.Horizontal(sea.ToLocal(jetty)));
+            _palette.Sculpted.SetShaderParameter("pile_water_y", sea.ToGlobal(Vector3.Up * water.Surface).Y);
+            _palette.Sculpted.SetShaderParameter("pile_flow", water.Velocity);
+        }
     }
 
     public void Refresh() => Synchronize(false);

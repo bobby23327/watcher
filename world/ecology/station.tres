@@ -1,0 +1,18 @@
+[gd_resource type="Resource" script_class="HabitatBakePlan" format=3]
+
+[ext_resource type="Script" path="res://world/ecology/HabitatBakePlan.cs" id="plan"]
+[ext_resource type="Resource" path="res://world/weather/island_survey.tres" id="survey"]
+[ext_resource type="Resource" path="res://world/station_coast.tres" id="wind"]
+
+[resource]
+script = ExtResource("plan")
+SourceScene = "res://world/watch_station.tscn"
+OutputDirectory = "res://world/ecology/station"
+Survey = ExtResource("survey")
+WindObstacles = ExtResource("wind")
+OffshoreRiseMeters = 18.0
+Rock = Array[NodePath]([NodePath("BasaltIsland/ColumnarBasalt"), NodePath("BasaltIsland/Satellite/ShatteredBasalt"), NodePath("BasaltIsland/Littoral/BasaltTalus")])
+Shore = Array[NodePath]([NodePath("BasaltIsland/Littoral/ContinentalShelf")])
+Concrete = Array[NodePath]([NodePath("Weather/Horizon/AbandonedBreakwaters")])
+Contact = Array[NodePath]([NodePath("BasaltIsland/LighthouseApron"), NodePath("LighthouseSite/Lighthouse/Shaft/StoneCoursesAndTieBands")])
+Walkways = Array[NodePath]([NodePath("BasaltIsland/ServiceRoutes/North/Masonry"), NodePath("BasaltIsland/ServiceRoutes/West/Masonry"), NodePath("BasaltIsland/ServiceRoutes/East/Masonry"), NodePath("BasaltIsland/ServiceRoutes/South/Masonry"), NodePath("BasaltIsland/ServiceRoutes/Dock/Masonry"), NodePath("BasaltIsland/BridgeApproach/CutStoneApproach"), NodePath("BasaltIsland/Satellite/PilotsLookoutTrail")])

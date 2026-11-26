@@ -47,3 +47,25 @@ Godot 4.7.2，D3D12 Forward+，1920 × 1080，关闭垂直同步。下表是同�
 | 补给码头木桩 | 26.69 ms | 29.77 ms | 29.24 / 32.45 ms |
 
 [整岛近景实拍](../media/coastal-details.jpg)
+
+## 潮间带生态与长期风化
+
+[双岛配置](../../world/ecology/station.tres)和 [Kittiwake 配置](../../world/ecology/kittiwake.tres)分别烘焙。气候图记录三个代表性浪向与潮位下的平均涌浪透射、上风地形遮蔽、带符号的离岸距离和当地海面的离岸抬升权重。地表图记录陡岩脚、可蓄潮水的池底、从实际踏面边缘量出的通行磨损和地形凹凸。双岛使用现有的岸线、0.25 米潮池和风障测绘。独立礁岛可以用本岛网格重测岸线、地形与潮池连通门槛。
+
+岩材按平均低潮基准划分藻膜与中潮壳簇，按累计浪曝、模拟潮周内的出水比例和接缝形状产生黑地衣、盐霜与高处橙地衣。沙面把粒径、滞水细泥和漂物线放在同一片地形上。参考高潮线采用项目的平均潮面、潮幅峰值及局部上冲量。塔身窗框和廊柱使用建筑模型的角度与标高限定流挂。浮标按船体局部吃水线着色，栈桥和石阶保留行走通道。
+
+玄武岩、盐霜、壳床、地衣各有一张 512 × 512 的[油画色稿](../../world/ecology/pigment/)。内置 ImageGen 先做平光材质参考，再用相同的绘画约束重绘四张：北欧海岸油画、五至七档邻近明度、宽而断续的笔触、炭灰主色。玄武岩留低对比青灰断面，盐霜用暖灰干擦，壳缘用零星灰褐短笔，地衣用暗赭和橄榄绿。导入前用 [Godot 拼接工具](../../world/ecology/authoring/prepare_coastal_paint.gd) 缩图并交叠四边。三平面投影按米取样，mipmap 会在巡视距离收起壳缘细节。
+
+散布在烘焙时沿可见面生成，按物种与 24 米分区合批。每个实例保存根部高程、暴露度、尺寸和离岸抬升权重，摆动相位由根部位置确定。草甸和灌木的固定弯折与枯色取自长期迎风程度。主站的运行时摆动读取局部风图，近处海带还读取镜头附近的水面高度和流速。独立礁岛随近场场景装卸，从当前天气和共享潮位更新动作。小件显示至 32 米，大块崩石至 60 米。
+
+新增外礁时，为烘焙配置指定本岛局部原点、岩面、沙床、接触面和步道。具有阻浪作用的设施沿用 `wave_barrier` 组。保留物种选择种子，按对应配置重烘地形或设施调整后的结果。近场场景挂载产出的 `dressing.scn`，模型导入的岩面材质绑定本岛自动产出的 `reef.tres`。该材质已经包含本岛的两张测绘图、潮差和浪向。沿用主站定制 PBR 的资产可引用本岛的 `datum.gdshaderinc`。海岸场覆盖以本岛原点为中心的 512 米正方形。
+
+```powershell
+& .\tools\godot.ps1 --headless --editor --build-solutions --quit
+& .\tools\godot.ps1 --rendering-driver d3d12 --script res://world/ecology/BakeHabitat.cs '--' res://world/ecology/station.tres
+& .\tools\godot.ps1 --rendering-driver d3d12 --script res://world/ecology/BakeHabitat.cs '--' res://world/ecology/kittiwake.tres
+& .\tools\godot.ps1 --headless --import
+& .\tools\godot.ps1 --rendering-driver d3d12 --resolution 960x540 --audio-driver Dummy --fixed-fps 60 --disable-vsync --script res://tests/CoastalHabitatTest.cs '--' --profile
+```
+
+回归从 GPU 批次读回放置数据，检查壳簇高程、十六类近景物、植被的迎背风差别和独立外礁的材质绑定。相机沿用游戏的油画合成与 SDR 输出。防波墩、迎浪礁低潮与高潮、朝阳岩面、午后巡视距离、内港、池底和风暴机位保存在 `.godot/coastal-habitat/`。性能开关仅切换新增实例的可见性。[低潮岩面实景](../media/coastal-habitat-basalt.png)。

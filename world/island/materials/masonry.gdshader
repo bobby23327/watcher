@@ -4,6 +4,7 @@ shader_type spatial;
 #include "res://world/weather/solar_land_light.gdshaderinc"
 #include "res://world/materials/impasto.gdshaderinc"
 #include "res://world/island/materials/stone_reflection.gdshaderinc"
+#include "res://world/ecology/shore_fields.gdshaderinc"
 varying vec3 point;
 varying float upward;
 void vertex() {
@@ -21,6 +22,11 @@ void fragment() {
 	NORMAL = bristle_normal(NORMAL, VIEW_MATRIX, paint, mix(0.8, 0.08, puddle));
 	ALBEDO = broken_color(COLOR.rgb,paint.pigment) * (0.71 + 0.14 * mineral + 0.07 * variation) * (1.0 - puddle * 0.64);
 	ROUGHNESS = mix(0.60 + mineral * 0.18, 0.095, puddle);
+	vec3 coast = (stone_coast_from_world * vec4(paint_position * BRUSH_TILE_METRES, 1.0)).xyz;
+	float lane = coast_deposits(coast.xz).b;
+	float moss = smoothstep(0.54, 0.78, mineral + 0.14 * variation) * (1.0 - lane) * max(rain_face.y, 0.0);
+	ALBEDO = mix(ALBEDO, vec3(0.048, 0.076, 0.032), 0.64 * moss);
+	ROUGHNESS = mix(ROUGHNESS, min(ROUGHNESS, 0.46), lane * max(rain_face.y, 0.0));
 	// An exposed tread sees the sky hemisphere; a riser also faces the neighboring course.
 	AO = mix(0.73, 1.0, clamp(rain_face.y, 0.0, 1.0));
 	SPECULAR = 0.62;

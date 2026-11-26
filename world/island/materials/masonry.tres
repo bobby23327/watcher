@@ -1,6 +1,11 @@
-[gd_resource type="ShaderMaterial" load_steps=2 format=3]
+[gd_resource type="ShaderMaterial" format=3]
 
 [ext_resource type="Shader" path="res://world/island/materials/masonry.gdshader" id="1"]
 
+[ext_resource type="Texture2D" path="res://world/ecology/station/climate.png" id="habitat_climate"]
+[ext_resource type="Texture2D" path="res://world/ecology/station/ground.png" id="habitat_ground"]
+
 [resource]
 shader = ExtResource("1")
+shader_parameter/habitat_climate = ExtResource("habitat_climate")
+shader_parameter/habitat_ground = ExtResource("habitat_ground")

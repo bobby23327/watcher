@@ -1,4 +1,5 @@
 shader_type spatial;
+#include "res://world/ecology/structure_age.gdshaderinc"
 #include "res://world/weather/rain_surfaces/rain_surface.gdshaderinc"
 
 uniform sampler2D sawn_wood : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
@@ -47,6 +48,7 @@ void fragment() {
 	ALBEDO *= 1.0 - 0.71 * max(end_check(wood, id, 1.0), end_check(wood, id, -1.0));
 	float polished = (1.0 - smoothstep(0.30, 0.95, abs(wood.x))) * max(board_normal.y, 0.0);
 	ROUGHNESS = 0.91 - 0.14 * polished + 0.035 * grain;
+	if (board_normal.y > 0.55) walked_planks(polished, max(fissure, grain * 0.74), ALBEDO, ROUGHNESS);
 	NORMAL_MAP = vec3(0.5, 0.5 + 0.105 * sin(phase) * (1.0 - smoothstep(0.6, 3.0, fwidth(phase))), 1.0);
 	rain_finish(surface_moisture(rain_face), earlywood, 0.82, ALBEDO, ROUGHNESS);
 }

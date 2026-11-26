@@ -1,8 +1,10 @@
 shader_type spatial;
 #include "res://world/weather/rain_surfaces/rain_surface.gdshaderinc"
+#include "res://world/ecology/structure_age.gdshaderinc"
 uniform vec4 dark_wood : source_color = vec4(0.24,0.185,0.12,1.0);
 uniform vec4 salt_wood : source_color = vec4(0.63,0.59,0.50,1.0);
 uniform bool vertical_grain = false;
+instance uniform float deck_half_width = 0.0;
 varying vec3 grain_position;
 
 float hash_cell(vec2 p) {
@@ -35,5 +37,9 @@ void fragment(){
     float sap=1.0-step(0.4,COLOR.r)*0.49*ring;
     ALBEDO=mix(dark_wood.rgb,salt_wood.rgb,bleaching)*(0.83+0.25*fibres)*(1.0-0.62*scars)*sap;
     ROUGHNESS=0.65+0.18*fibres;
+    if (deck_half_width > 0.0 && rain_face.y > 0.5) {
+        float edge = smoothstep(0.34, 0.90, abs(grain_position.x) / deck_half_width);
+        walked_planks(1.0 - edge, 0.40 + 0.60 * scars, ALBEDO, ROUGHNESS);
+    }
     rain_finish(surface_moisture(rain_face), growth, 0.51, ALBEDO, ROUGHNESS);
 }

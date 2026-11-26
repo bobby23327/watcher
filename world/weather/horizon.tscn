@@ -6,9 +6,14 @@
 [ext_resource type="Texture2D" path="res://world/weather/marine_noise.tres" id="4"]
 [ext_resource type="ArrayMesh" path="res://world/weather/crystal_wall.res" id="wall"]
 
+[ext_resource type="Texture2D" path="res://world/ecology/station/climate.png" id="habitat_climate"]
+[ext_resource type="Texture2D" path="res://world/ecology/station/ground.png" id="habitat_ground"]
+
 [sub_resource type="ShaderMaterial" id="Breakwater"]
 shader = ExtResource("2")
 shader_parameter/erosion = ExtResource("4")
+shader_parameter/habitat_climate = ExtResource("habitat_climate")
+shader_parameter/habitat_ground = ExtResource("habitat_ground")
 
 [sub_resource type="ShaderMaterial" id="CrystallizedSea"]
 resource_local_to_scene = true

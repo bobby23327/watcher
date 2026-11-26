@@ -7,6 +7,8 @@ uniform float rain : hint_range(0,1);
 uniform float current : hint_range(0,1) = 0.3;
 instance uniform float rough_finish = 0.66;
 instance uniform float metal_finish = 0.0;
+uniform float pile_water_y = 0.0;
+uniform vec2 pile_flow = vec2(0.0);
 instance uniform bool kelp = false;
 varying vec2 stroke_uv;
 
@@ -14,7 +16,10 @@ void vertex() {
     vec3 world = (MODEL_MATRIX * vec4(VERTEX,1.0)).xyz;
     stroke_uv = (world.xz + world.y*vec2(0.41,0.79))*1.7;
     if (kelp) {
-        float sway = COLOR.a*COLOR.a*current;
+        float immersed = 1.0 - smoothstep(-0.06, 0.08, world.y - pile_water_y);
+        float sway = COLOR.a * COLOR.a * current * immersed;
+        VERTEX.y *= mix(0.24, 1.0, immersed);
+        VERTEX += inverse(mat3(MODEL_MATRIX)) * vec3(pile_flow.x, 0.0, pile_flow.y) * (0.045 * sway);
         VERTEX.x += sway*(0.065*sin(ENVIRONMENT_TIME*1.3+world.z)+0.018*sin(ENVIRONMENT_TIME*2.1+world.x));
     }
 }

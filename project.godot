@@ -175,3 +175,19 @@ impasto_tile={
 "type": "sampler2D",
 "value": "res://world/materials/impasto.png"
 }
+littoral_basalt_paint={
+"type": "sampler2D",
+"value": "res://world/ecology/pigment/basalt.png"
+}
+littoral_salt_paint={
+"type": "sampler2D",
+"value": "res://world/ecology/pigment/salt.png"
+}
+littoral_shell_paint={
+"type": "sampler2D",
+"value": "res://world/ecology/pigment/shell.png"
+}
+littoral_lichen_paint={
+"type": "sampler2D",
+"value": "res://world/ecology/pigment/lichen.png"
+}

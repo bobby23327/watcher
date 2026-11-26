@@ -7,6 +7,7 @@ render_mode diffuse_burley, specular_schlick_ggx;
 #include "res://world/island/materials/stone_reflection.gdshaderinc"
 #include "res://world/weather/shore_impact/coast_wet_surface.gdshaderinc"
 #include "res://world/island/materials/foam_reflection.gdshaderinc"
+#include "res://world/ecology/coastal_rock.gdshaderinc"
 
 instance uniform float anomaly : hint_range(0.0, 1.0) = 0.0;
 varying vec3 point;
@@ -62,7 +63,8 @@ vec3 basalt_pigment(float dry, float wetness, float body, float wash) {
 vec3 mineral_coat(vec3 stone, float body, float wash, float dry, float top, float salt, float ridge) {
 	float lichen = smoothstep(0.54, 0.79, body * 0.55 + wash * 0.45) * dry * top;
 	stone = mix(stone, vec3(0.167, 0.170, 0.101), lichen * 0.72);
-	return mix(stone, vec3(0.38, 0.44, 0.45), salt * ridge * 0.62);
+	vec3 weathered_mineral = stone * 1.12 + vec3(0.025, 0.023, 0.018);
+	return mix(stone, weathered_mineral, salt * ridge * 0.60);
 }
 
 float basalt_seams(vec3 p, float body) {
@@ -138,10 +140,11 @@ vec3 runoff_normal(vec3 normal, mat4 view, float flow, float relief, float pixel
 	return normalize(normal - mat3(view) * (inverse(mat3(wet_coast_from_world)) * slope) * (flow * pitch * resolved));
 }
 
-void basalt_seawater_finish(PaintSample paint, StoneFace stone, vec2 wet, vec3 normal, inout vec3 pigment, inout float roughness) {
+void basalt_seawater_finish(PaintSample paint, StoneFace stone, vec2 wet, vec3 normal, inout vec3 pigment, inout float roughness, inout vec3 detail_normal, mat3 view) {
 	float wet_roughness = mix(0.08, 0.24, stone.tide) + 0.06 * paint.ridge;
 	float damp = stone.damp * (1.0 - stone.salt);
 	roughness = mix(mix(0.59, 0.85, max(stone.salt, paint.ridge)), wet_roughness, damp);
+	living_rock(wet_coast_point, normal, stone.seams, rain_ground.y, false, pigment, roughness, detail_normal, view);
 	rain_finish(surface_moisture(normal) * (1.0 - wet.x), clamp(0.62 * stone.wash + 0.38 * stone.seams, 0.0, 1.0), 0.40, pigment, roughness);
 	pigment *= mix(1.0, mix(SATURATED_ALBEDO_FACTOR.x, SATURATED_ALBEDO_FACTOR.y, paint.ridge), wet.x);
 	roughness = mix(roughness, mix(SATURATED_ROUGHNESS.x, SATURATED_ROUGHNESS.y, paint.ridge), wet.x);
@@ -159,7 +162,7 @@ void fragment() {
 	NORMAL = runoff_normal(NORMAL, VIEW_MATRIX, max(strike.y, smoothstep(0.38, 0.94, surface_moisture(rain_face))), stone.wash, length(fwidth(wet_coast_point)));
 	ALBEDO = broken_color(stone.rock, paint.pigment) + film * vec3(0.029, 0.006, 0.076);
 	METALLIC = 0.03 + anomaly*0.17;
-	basalt_seawater_finish(paint, stone, wet, rain_face, ALBEDO, ROUGHNESS);
+	basalt_seawater_finish(paint, stone, wet, rain_face, ALBEDO, ROUGHNESS, NORMAL, mat3(VIEW_MATRIX));
 	SPECULAR = mix(0.36,0.57,max(stone.damp, wet.x));
 	CLEARCOAT = wet.y * 0.92;
 	CLEARCOAT_ROUGHNESS = mix(0.25, 0.065, wet.y);
