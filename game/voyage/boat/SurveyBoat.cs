@@ -73,7 +73,7 @@ public partial class SurveyBoat : RigidBody3D
         var angular = AngularVelocity;
         SetPositionHold(holdPosition || Mooring == BoatMooring.Tied);
         UpdateRemoteWater(at, delta, nearby);
-        var (force, torque) = _buoyancy.Evaluate(pose, linear, angular, _surfaceHeight, nearby ? null : _remoteWater.Height);
+        var (force, torque) = _buoyancy.Evaluate(pose, linear, angular, _surfaceHeight, nearby ? null : _remoteWater.Height, delta);
         var helm = nearby && !holdPosition ? drive.Clamp(-Vector2.One, Vector2.One) : Vector2.Zero;
         var input = Mooring == BoatMooring.Free ? helm : Vector2.Zero;
         if (!_holdingPosition)
@@ -238,6 +238,7 @@ public partial class SurveyBoat : RigidBody3D
         LinearVelocity = mooring == BoatMooring.Tied ? Vector3.Zero : ToWorld(velocity);
         AngularVelocity = Vector3.Zero;
         _remoteElapsed = RemoteStepSeconds;
+        _buoyancy.ResetWavePrediction();
         _feedback.Relocate();
     }
 

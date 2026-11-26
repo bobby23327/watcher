@@ -284,9 +284,9 @@ public partial class VoyagePatrol : AsyncSceneTest
         Require(!Player.Piloting, "The player could not leave the helm in open water.");
         Require(Player.GetParent() == _game && Player.Lens.TopLevel, "Leaving the slot must restore the on-foot hierarchy.");
         var ladder = Voyage.Boat.Ladder.GlobalPosition;
-        float water = _game.Station.SeaHeightAt(new(ladder.X, ladder.Z));
-        float side = Voyage.Boat.GlobalBasis.X.X;
-        var inWater = new Vector3(ladder.X + side * 0.5f, water - SwimPlacementDepth, ladder.Z);
+        var starboard = (Voyage.Boat.GlobalBasis.X with { Y = 0f }).Normalized();
+        var inWater = ladder + starboard * 0.5f;
+        inWater.Y = _game.Station.SeaHeightAt(new(inWater.X, inWater.Z)) - SwimPlacementDepth;
         Player.PlaceVoyager(inWater, Mathf.Pi, 0f, Vector3.Zero);
         await Ticks(2);
         Require(Player.CurrentMedium != SurveyWalker.Medium.Land, "Open-water swimmer was treated as walking.");

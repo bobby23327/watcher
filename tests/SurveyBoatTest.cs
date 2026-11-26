@@ -8,6 +8,9 @@ public partial class SurveyBoatTest : SceneTree
     private const string WalkerScene = "res://game/walker.tscn";
     private const float Tick = 1f / 60f;
     private const float PositionTolerance = 0.12f;
+    private const float WaveAmplitude = 0.55f;
+    private const float WavePeriod = 3f;
+    private const float WaveLength = 15f;
     private static readonly Vector2 Ahead = new(0f, 1f);
     private static readonly Vector2 Astern = new(0f, -1f);
 
@@ -15,6 +18,9 @@ public partial class SurveyBoatTest : SceneTree
     private Vector2 _flow;
     private Vector2 _surfaceSlope;
     private float _surfaceLevel;
+    private Vector2 _waveDirection;
+    private float _wavePhase;
+    private float? _sideFront;
     private int _waterSamples;
     private enum Seabed { OpenWater, Shore, IsolatedShoal }
     private Seabed _seabed;
@@ -30,6 +36,8 @@ public partial class SurveyBoatTest : SceneTree
             _boat.Configure(Sample, Sounding, SurfaceHeight);
             await VerifyHeaveResponse();
             await VerifyFlotation();
+            await VerifyWaveFollowing();
+            await VerifyPreviewOutsideHull();
             await VerifyHandling();
             await VerifyCollision();
             await VerifyHullShell();
@@ -55,7 +63,17 @@ public partial class SurveyBoatTest : SceneTree
         return new(SurfaceHeight(point), Sounding(point), _flow, Vector2.Zero);
     }
 
-    private float SurfaceHeight(Vector2 point) => _surfaceLevel + _surfaceSlope.Dot(point);
+    private float SurfaceHeight(Vector2 point)
+    {
+        if (_sideFront is float front)
+        {
+            const float FrontHeight = 0.32f;
+            const float FrontWidth = 1.2f;
+            return FrontHeight * Mathf.SmoothStep(0f, FrontWidth, point.X - front);
+        }
+        return _surfaceLevel + _surfaceSlope.Dot(point) + (_waveDirection.IsZeroApprox() ? 0f :
+            WaveAmplitude * Mathf.Sin(_wavePhase - Mathf.Tau * _waveDirection.Dot(point) / WaveLength));
+    }
 
     private float Sounding(Vector2 point) =>
         (_seabed switch
@@ -124,6 +142,71 @@ public partial class SurveyBoatTest : SceneTree
             $"the launch follows the level, pitch and roll of the water (y={_boat.GlobalPosition.Y:F3}, up={up})");
         _surfaceLevel = 0f;
         _surfaceSlope = Vector2.Zero;
+    }
+
+    private async Task VerifyWaveFollowing()
+    {
+        var head = await TrackTravelingWave(Vector2.Down);
+        var beam = await TrackTravelingWave(Vector2.Left);
+        GD.Print($"Traveling waves: head-sea heave {head.HeaveLag:F3}s, pitch {head.TiltLag:F3}s, " +
+            $"beam-sea heave {beam.HeaveLag:F3}s, roll {beam.TiltLag:F3}s. " +
+            $"Peak pitch/roll steps {Mathf.RadToDeg(head.AngularStep):F2}/{Mathf.RadToDeg(beam.AngularStep):F2} degrees.");
+        Require(Mathf.Abs(head.HeaveLag) <= 0.10f && Mathf.Abs(beam.HeaveLag) <= 0.10f, "heave stays aligned with traveling crests");
+        Require(Mathf.Abs(head.TiltLag) <= 0.18f && Mathf.Abs(beam.TiltLag) <= 0.18f, "pitch and roll respond before the unassisted hull");
+        Require(Mathf.RadToDeg(Mathf.Max(head.AngularStep, beam.AngularStep)) < 0.95f, "wave anticipation keeps attitude changes gradual");
+    }
+
+    private async Task<(float HeaveLag, float TiltLag, float AngularStep)> TrackTravelingWave(Vector2 direction)
+    {
+        const int SettleCycles = 2;
+        const int SampleCycles = 3;
+        int waveTicks = Mathf.RoundToInt(WavePeriod / Tick);
+        _boat.Tie(Vector3.Zero, 0f);
+        _waveDirection = direction;
+        Vector2 heave = Vector2.Zero, tilt = Vector2.Zero;
+        float angularStep = 0f;
+        for (int i = 0; i < waveTicks * (SettleCycles + SampleCycles); i++)
+        {
+            _wavePhase = Mathf.Tau * i * Tick / WavePeriod;
+            var previousUp = _boat.GlobalBasis.Y;
+            await Drive(1, Vector2.Zero);
+            if (i < waveTicks * SettleCycles) continue;
+            var up = _boat.GlobalBasis.Y;
+            var phase = new Vector2(Mathf.Sin(_wavePhase), Mathf.Cos(_wavePhase));
+            heave += phase * _boat.GlobalPosition.Y;
+            tilt -= phase * direction.Dot(new(up.X, up.Z));
+            angularStep = Mathf.Max(angularStep, previousUp.AngleTo(up));
+        }
+        _waveDirection = Vector2.Zero;
+        Require(heave.Length() > 60f && tilt.Length() > 22f, "the launch follows both the height and slope of a traveling wave");
+        float secondsPerRadian = WavePeriod / Mathf.Tau;
+        return (-Vector2.Right.AngleTo(heave) * secondsPerRadian, -Vector2.Up.AngleTo(tilt) * secondsPerRadian, angularStep);
+    }
+
+    private async Task VerifyPreviewOutsideHull()
+    {
+        const float OffBeam = 3.55f;
+        const float OutsidePlating = 1.30f;
+        float incoming = await TrackOutboardFront(OffBeam, OutsidePlating);
+        float outgoing = await TrackOutboardFront(OutsidePlating, OffBeam);
+        GD.Print($"Front outside starboard plating: incoming roll {incoming:F2} degrees, outgoing roll {outgoing:F2} degrees.");
+        Require(incoming is > 0.8f and < 6f, "an incoming front raises the starboard side before reaching the hull");
+        Require(Mathf.Abs(outgoing) < 0.4f, "a retreating front does not pull the hull toward it");
+    }
+
+    private async Task<float> TrackOutboardFront(float from, float to)
+    {
+        const int TravelTicks = 45;
+        _boat.Tie(Vector3.Zero, 0f);
+        _sideFront = from;
+        await Drive(6, Vector2.Zero);
+        for (int tick = 1; tick <= TravelTicks; tick++)
+        {
+            _sideFront = Mathf.Lerp(from, to, tick / (float)TravelTicks);
+            await Drive(1, Vector2.Zero);
+        }
+        _sideFront = null;
+        return Mathf.RadToDeg(Mathf.Asin(Mathf.Clamp(-_boat.GlobalBasis.Y.X, -1f, 1f)));
     }
 
     private async Task VerifyHandling()
