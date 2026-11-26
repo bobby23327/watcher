@@ -4,6 +4,7 @@ render_mode skip_vertex_transform, cull_disabled, depth_draw_never, diffuse_burl
 #include "res://world/weather/horizon_light.gdshaderinc"
 #include "res://world/weather/sea_sky_reflection.gdshaderinc"
 #include "res://world/weather/ocean_surface.gdshaderinc"
+#include "res://world/weather/launch_waterline.gdshaderinc"
 #include "res://world/weather/foam_transport_domain.gdshaderinc"
 #include "res://world/weather/sea_scattering.gdshaderinc"
 #define AERATED_FOAM_LIGHT
@@ -121,6 +122,7 @@ vec3 reflected_sky(vec3 eye, vec3 n, float roughness, float cavity) {
 }
 
 void fragment() {
+	if (inside_launch(lit_position)) discard;
 	float wet = tide_pool_ocean_alpha(coast_position.xz, coast_position.y - exposure);
 	if (u_TidePoolDebugMode != TIDE_DEBUG_OFF || wet < MIN_OCEAN_COVER || exposure <= 0.0 || strength <= 0.002) discard;
 	vec4 profile = texture(breaker_optics, profile_uv);

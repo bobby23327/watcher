@@ -81,6 +81,7 @@ internal sealed partial class VoyageRuntime : Node3D
         AddChild(_boat);
         _boat.Configure(SampleBoatWater);
         _boat.Tie(_chart.HomeBerth.Boat, _chart.HomeBerth.Yaw);
+        Sea.BindVoyageHull(_boat.GetNode<Node3D>("Deck"));
         _instruments = new BoatNavigationInstruments { Name = "NavigationInstruments" };
         _instruments.Configure(_chart.Bounds, _chart.Shorelines, _chart.Berths.Select(b => Xz(b.Boat)).ToArray());
         _boat.ChartMount.AddChild(_instruments);
