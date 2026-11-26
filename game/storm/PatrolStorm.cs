@@ -10,6 +10,7 @@ public partial class PatrolStorm : Node
     [Export(PropertyHint.Range, "0,1.5,0.01,suffix:m/s")]
     public float StandingGustDrift { get; set; } = 0.18f;
     private const float BinocularFovRatio = 0.40f;
+    private const float GaleRainBeadFraction = 0.55f;
     private readonly StormHeadMotion _head = new();
     private readonly StormVibration _pad = new();
     private WatchStation _station;
@@ -164,7 +165,8 @@ public partial class PatrolStorm : Node
         float facing = Mathf.Max(0, basis.Z.Dot(_exposure.Downwind)) * Mathf.SmoothStep(-0.55f, -0.1f, -basis.Z.Y);
         float storm = Mathf.SmoothStep(9, 17, _exposure.WindSpeed);
         _wetLens.SetDrivingRain(_exposure.Rain * facing * storm);
-        _optics.Advance(delta, _exposure.Rain * (1 - storm), projectedWind * localFlow);
+        float beadRain = _exposure.Rain * Mathf.Lerp(1f, GaleRainBeadFraction, storm);
+        _optics.Advance(delta, beadRain, projectedWind * localFlow);
         _breath.Advance(delta, _player.Lens, _exposure.Breath, _exposure.Downwind * localFlow);
     }
 

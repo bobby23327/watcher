@@ -421,6 +421,11 @@ public partial class PatrolStormOpticsRender : AsyncSceneTest
         GD.Print($"Lens contact change={softened:F5}, fresh contrast={fresh:F5}, held={held:F5}.");
         if (softened <= 0.001f || fresh >= 0.96f * held || Change(dry, hit, new Rect2(0.02f, 0.1f, 0.42f, 0.82f)).Coverage != 0)
             throw new InvalidOperationException("A fresh bead must change local refraction and keep adjacent dry glass clear.");
+        Bead(bead, 0, Vector2.One * 0.5f, 0.0069f, 0.17f, 0.4f, true);
+        texture.Update(bead);
+        using var sliding = await Frame();
+        if (Change(dry, sliding, centre).Mean < 0.01f)
+            throw new InvalidOperationException("A released drop must keep a refracting head as it slides.");
         _drops.SetShaderParameter("glass_particles", original);
         _lens.Reset();
     }

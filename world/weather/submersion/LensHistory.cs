@@ -4,6 +4,7 @@ using Godot;
 internal sealed class LensHistory
 {
     private const float TrailSeconds = 4.2f, SweepSeconds = 0.22f;
+    private const float SheetFallHeightsPerSecond = 0.62f;
     private const float BreezeMps = 4, GaleMps = 18, StrongGaleMps = 20;
     private readonly SubViewport[] _targets = new SubViewport[2];
     private readonly ShaderMaterial[] _passes = new ShaderMaterial[2];
@@ -97,7 +98,7 @@ internal sealed class LensHistory
         pass.SetShaderParameter("now_m", now);
         pass.SetShaderParameter("delta", seconds);
         pass.SetShaderParameter("dry_step", seconds * drying);
-        pass.SetShaderParameter("sheet_step", (forces.Gravity * 1.45f + forces.Shear) / new Vector2(forces.Aspect, 1) * seconds);
+        pass.SetShaderParameter("sheet_step", (forces.Gravity * SheetFallHeightsPerSecond + forces.Shear) / new Vector2(forces.Aspect, 1) * seconds);
         pass.SetShaderParameter("rain_film", DrivingRain);
         pass.SetShaderParameter("splash", _splash);
         _splash = default;

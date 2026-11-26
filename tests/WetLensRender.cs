@@ -46,6 +46,7 @@ public partial class WetLensRender : AsyncSceneTest
         await CheckDrying(dry);
         CheckCameraCut();
         await CheckWindAndClock(dry);
+        await CheckExitDefocus(dry);
         await CheckSheetDirection();
     }
 
@@ -77,6 +78,27 @@ public partial class WetLensRender : AsyncSceneTest
                 throw new InvalidOperationException("Wind and capped playback must set the drainage time.");
         }
         source.Clock.SetRateMultiplier(1);
+    }
+
+    private async Task CheckExitDefocus(Image dry)
+    {
+        var source = _water.Surface;
+        source.SetConditions(new AirConditions(0, 4, 0));
+        _lens.ClearFilm();
+        _lens.ObserveCamera(_eye, source, Vector4.One, 0);
+        _lens.ObserveCamera(_eye, source, -Vector4.One, 1f / 60);
+        await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+        await DrainFor(0.75f);
+        using var draining = await Frame();
+        await DrainFor(0.85f);
+        using var recovered = await Frame();
+        var area = new Rect2(0.17f, 0.50f, 0.66f, 0.30f);
+        float baseline = DetailContrast(dry, area);
+        float wetDetail = DetailContrast(draining, area) / baseline;
+        float recoveredDetail = DetailContrast(recovered, area) / baseline;
+        GD.Print($"Exit detail at 0.75 s: {wetDetail:P1}, at 1.60 s: {recoveredDetail:P1}.");
+        if (!(wetDetail < 0.91f && recoveredDetail > wetDetail + 0.08f))
+            throw new InvalidOperationException("The surfacing sheet must soften detail past the initial crossing and then clear.");
     }
 
     private async Task CheckSheetDirection()

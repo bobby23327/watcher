@@ -16,6 +16,7 @@ uniform vec2 buoyancy_screen = vec2(0.0, -1.0);
 uniform float dispersion_pixels : hint_range(0.0, 1.5, 0.05) = 0.65;
 uniform float meniscus_width_heights : hint_range(0.003, 0.020, 0.001) = 0.008;
 const vec3 MENISCUS_ABSORPTION = vec3(0.32, 0.21, 0.15);
+const float SHEET_BLUR_HEIGHTS = 0.0125;
 
 vec3 drop_noise(vec2 cell) {
 	vec3 p = fract(vec3(cell.xyx) * vec3(0.1031, 0.1030, 0.0973));
@@ -96,14 +97,16 @@ vec3 refract_film(vec2 screen, vec2 pixel, float aspect, vec2 offset, vec3 beads
 // Work in screen heights so the same drop keeps its optical shape across render resolutions.
 vec3 runoff_light(vec2 uv, vec2 pixel, vec3 wet, vec2 grad, float aspect) {
 	float roughness = textureLod(grain, uv * vec2(aspect, 1.0) * 5.5, 0.0).r;
+	float sheet = wet.r * smoothstep(0.05 + 0.20 * roughness, 0.33 + 0.16 * roughness, wet.r);
 	float trail = smoothstep(0.018 + roughness * 0.09, 0.21 + roughness * 0.12, wet.g) * wet.g;
-	float thickness = wet.r + trail * 0.65 + wet.b;
+	float thickness = sheet + trail * 0.65 + wet.b;
 	vec2 normal = clamp(grad * 0.022, vec2(-1.0), vec2(1.0));
 	vec2 shift = normal * mix(0.002, 0.011, wet.b) / vec2(aspect, 1.0);
-	vec2 bent = uv - shift + vec2(0.0, wet.r * 0.002);
-	float blur = clamp(wet.r * 0.94 + trail * 0.80 * (1.0 - wet.b) + 0.16 * wet.b, 0.0, 1.0);
-	if (blur <= 0.001 && thickness <= 0.001) return textureLod(scene, uv, 0.0).rgb;
-	vec2 radius = pixel * (blur * 4.5);
+	vec2 bent = uv - shift + vec2(0.0, sheet * 0.002);
+	if (thickness <= 0.001) return textureLod(scene, uv, 0.0).rgb;
+	float runoff_blur = trail * 0.80 * (1.0 - wet.b) + 0.16 * wet.b;
+	float radius_pixels = max(sheet * SHEET_BLUR_HEIGHTS / pixel.y, runoff_blur * 4.5);
+	vec2 radius = pixel * radius_pixels;
 	vec2 a = radius * vec2(0.894, 0.447), b = radius * vec2(-0.447, 0.894);
 	vec3 color = 0.25 * (textureLod(scene, bent + a, 0.0).rgb + textureLod(scene, bent - a, 0.0).rgb
 			+ textureLod(scene, bent + b, 0.0).rgb + textureLod(scene, bent - b, 0.0).rgb);

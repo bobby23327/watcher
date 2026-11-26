@@ -32,7 +32,8 @@ void fragment() {
     cover *= smoothstep(0.0, aa * 1.4, width);
     if (cover <= 0.002) discard;
     float side = clamp(x / max(width, 0.001), -1.0, 1.0);
-    vec2 n = normalize(vec2(1.0, -strip.z)) * side;
+    float bank_slope = side * (1.35 - 0.35 * side * side);
+    vec2 n = normalize(vec2(1.0, -strip.z)) * bank_slope;
     vec2 position_h = SCREEN_UV * vec2(SCREEN_PIXEL_SIZE.y / SCREEN_PIXEL_SIZE.x, 1.0);
     vec3 flow = texture(lens_flow, SCREEN_UV).rgb;
     n += film_ripples(position_h, flow) * (0.42 * (1.0 - abs(side)));
@@ -41,6 +42,6 @@ void fragment() {
     // The curved meniscus concentrates transmitted light along one bank of the film.
     float bank = dot(n, normalize(vec2(-0.93, -0.37)));
     float rim = smoothstep(0.50, 0.95, abs(side));
-    col *= 1.0 + rim * (0.34 * max(bank, 0.0) - 0.27 * max(-bank, 0.0));
-    COLOR = vec4(col, cover * 0.49);
+    col *= 1.0 + rim * (0.24 * max(bank, 0.0) - 0.23 * max(-bank, 0.0));
+    COLOR = vec4(col, cover * (0.48 + 0.16 * rim));
 }

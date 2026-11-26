@@ -1,4 +1,5 @@
 uniform sampler2D scene : hint_screen_texture, repeat_disable, filter_linear;
+const float WATER_FRESNEL_F0 = 0.0204;
 
 // A small convex water surface can image a much wider patch of scenery than its footprint.
 vec3 water_light(vec2 uv, vec2 n, float thickness, vec2 pixel, float defocus, float hit) {
@@ -20,14 +21,15 @@ vec3 water_light(vec2 uv, vec2 n, float thickness, vec2 pixel, float defocus, fl
         soft += textureLod(scene, sample_uv - vec2(0.0, spread.y), 0.0).rgb;
         through = mix(through, soft * 0.25, 0.62 * hit);
     }
-    float shoulder = smoothstep(0.32, 0.97, slope);
-    float facing = dot(n, vec2(-0.49, -0.87));
-    vec2 mirror_ray = vec2(0.0, -0.20) + n * 0.29;
+    float shoulder = smoothstep(0.40, 0.97, slope);
+    float facing = dot(n, vec2(-0.43, -0.90));
+    vec2 mirror_ray = vec2(0.0, -0.18) + n * 0.27;
     vec3 reflection = textureLod(scene, uv + mirror_ray * metric, 0.0).rgb;
-    float reflection_weight = 0.035 + 0.44 * shoulder * shoulder;
+    float view = sqrt(max(0.0, 1.0 - slope * slope));
+    float reflection_weight = WATER_FRESNEL_F0 + mix(0.16 * shoulder * shoulder, 0.61, pow(1.0 - view, 5.0));
     vec3 water = mix(through, reflection, reflection_weight);
     float shadow = smoothstep(-0.05, 0.85, -facing);
-    water *= 1.0 - 0.37 * shoulder * shadow;
-    float crest = smoothstep(0.26, 0.88, facing) * shoulder;
-    return water + reflection * (0.52 * crest);
+    water *= 1.0 - 0.24 * shoulder * shadow;
+    float crest = smoothstep(0.30, 0.92, facing) * shoulder;
+    return water + 0.36 * crest * max(reflection - through, vec3(0.0));
 }

@@ -15,6 +15,8 @@ uniform int tile_beads[60];
 uniform vec4 segments[32];
 uniform vec2 shapes[32];
 
+const float SHEET_DRY_SECONDS = 1.45;
+
 float depth_at(vec4 corners, vec2 uv) {
 	return mix(mix(corners.x, corners.y, uv.x), mix(corners.z, corners.w, uv.x), uv.y);
 }
@@ -46,8 +48,8 @@ void fragment() {
 	} else {
 		float sheet = sheet_at(UV - sheet_step);
 		// A moving contact line may release a cell between two samples.
-		if (before >= 0.0) sheet = max(sheet, 1.0 - delta * now / (now - before) / 0.48);
-		sheet = max(0.0, sheet - dry_step / 0.48);
+		if (before >= 0.0) sheet = max(sheet, 1.0 - delta * now / (now - before) / SHEET_DRY_SECONDS);
+		sheet = max(0.0, sheet - dry_step / SHEET_DRY_SECONDS);
 		vec2 beads = vec2(max(0.0, old.g - dry_step / 3.35), 0.0);
 		ivec2 tile = min(ivec2(UV * vec2(10.0, 6.0)), ivec2(9, 5));
 		uint mask = uint(tile_beads[tile.y * 10 + tile.x]);
