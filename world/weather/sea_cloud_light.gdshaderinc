@@ -3,6 +3,17 @@
 
 varying float sea_sun_visibility;
 
+const float SEA_SUN_GLINT_KNEE = 0.75;
+const float SEA_SUN_GLINT_HEADROOM = 0.65;
+
+vec3 sea_sun_glint(vec3 radiance) {
+	// Keep grazing peaks in the HDR range where bloom can still reveal the wave contours.
+	float peak = max(radiance.r, max(radiance.g, radiance.b));
+	float excess = max(0.0, peak - SEA_SUN_GLINT_KNEE);
+	float compressed = SEA_SUN_GLINT_KNEE + SEA_SUN_GLINT_HEADROOM * excess / (SEA_SUN_GLINT_HEADROOM + excess);
+	return radiance * (compressed / max(peak, SEA_SUN_GLINT_KNEE));
+}
+
 #ifdef AERATED_FOAM_LIGHT
 const vec3 AERATED_CORE_ALBEDO = vec3(0.92, 0.96, 0.98);
 const float BUBBLE_LIGHT_WRAP = 0.33;
@@ -37,6 +48,7 @@ void light() {
 			diffuse = aerated_diffuse(dot(NORMAL, LIGHT), diffuse, sun);
 		#endif
 		DIFFUSE_LIGHT += incident * diffuse;
-		SPECULAR_LIGHT += incident * ggx_reflection(vec4(nl, nv, nh, lh), ROUGHNESS, f0, METALLIC) * SPECULAR_AMOUNT;
+		vec3 specular = incident * ggx_reflection(vec4(nl, nv, nh, lh), ROUGHNESS, f0, METALLIC) * SPECULAR_AMOUNT;
+		SPECULAR_LIGHT += sun ? sea_sun_glint(specular) : specular;
 	}
 }
