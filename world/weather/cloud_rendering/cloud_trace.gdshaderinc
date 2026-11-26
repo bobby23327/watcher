@@ -5,6 +5,8 @@ const float TAU = 6.28318530718;
 #include "res://world/weather/cloud_rendering/cloud_camera.gdshaderinc"
 #include "res://world/weather/cloud_rendering/cloud_history.gdshaderinc"
 
+uniform sampler2D cloud_blue_noise;
+
 float cloud_jitter;
 float front_km = CLOUD_VISIBLE_KM;
 float front_cell = 0.0;
@@ -160,6 +162,20 @@ void store_history(ivec2 pixel, vec4 color, vec4 geometry) {
 #endif
 }
 
+float jitter_sample(ivec2 pixel) {
+	if (temporal.z > 0.5) {
+		const int side = 32;
+		const int tiles_per_row = 8;
+		int slice = int(temporal.y);
+		ivec2 tile = ivec2(slice % tiles_per_row, slice / tiles_per_row) * side;
+		float rank = texelFetch(cloud_blue_noise, tile + pixel % side, 0).r;
+		return (255.0 * rank + 0.5) / 256.0;
+	}
+	float noise = fract(52.9829189 * fract(dot(vec2(pixel), vec2(0.06711056, 0.00583715))));
+	float time_slice = mod(floor(cloud_clock * 16.0), 1024.0);
+	return fract(noise + time_slice * 0.61803398875);
+}
+
 void main() {
 	ivec2 pixel = trace_pixel();
 	ivec2 half_size = imageSize(cloud_color);
@@ -175,9 +191,7 @@ void main() {
 	bool reuse = !FULL_TRACE && phase != int(temporal.x) && reuse_cloud(pixel, size, origin, ray, scene_km, color, geometry);
 	if (!reuse) {
 		float limit_km = min(scene_km, CLOUD_VISIBLE_KM);
-		float noise = fract(52.9829189 * fract(dot(vec2(pixel), vec2(0.06711056, 0.00583715))));
-		float time_slice = mod(floor(cloud_clock * 16.0), 1024.0);
-		cloud_jitter = fract(noise + time_slice * 0.61803398875);
+		cloud_jitter = jitter_sample(pixel);
 		vec3 eye = origin * WORLD_TO_KM;
 		color = sky_cloud_layers(eye, ray, vec2(pixel), limit_km);
 		geometry = vec4(front_km, scene_km, 4.0 * front_cell, cloud_shafts(eye, ray, limit_km));

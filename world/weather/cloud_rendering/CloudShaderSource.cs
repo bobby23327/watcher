@@ -8,6 +8,7 @@ internal sealed class CloudShaderSource
 {
     private const string Root = "res://world/weather/";
     private const string Kernel = Root + "cloud_rendering/";
+    private const int PaintedAtmosphereMode = 0;
     private static readonly Regex Includes = new("^[ \t]*#include \"([^\"]+)\"[ \t]*$", RegexOptions.Multiline);
     private static readonly Regex Uniforms = new(@"^uniform (\w+) (\w+)(?:\[(\d+)\])?[^;]*;[^\r\n]*", RegexOptions.Multiline);
     private readonly record struct Parameter(string Name, StringName Key);
@@ -59,20 +60,27 @@ internal sealed class CloudShaderSource
         foreach (var field in _fields) Pack(values, field, Value(sky, shadows, field.Parameter));
         Rid[] textures = new Rid[_textures.Count];
         for (int i = 0; i < textures.Length; i++)
-        {
-            var parameter = _textures[i];
-            var texture = Value(sky, shadows, parameter).As<Texture>();
-            if (texture == null && !shadows.Active && parameter.Name.StartsWith("sea_cloud_", StringComparison.Ordinal))
-                texture = sky.GetShaderParameter("pouch_field").As<Texture2D>();
-            textures[i] = (texture ?? throw new InvalidOperationException($"Missing cloud texture {parameter.Name}.")).GetRid();
-        }
+            textures[i] = TextureFor(sky, shadows, _textures[i]).GetRid();
         return (values, textures);
+    }
+
+    private static Texture TextureFor(ShaderMaterial sky, SeaCloudShadows.Snapshot shadows, Parameter parameter)
+    {
+        var texture = Value(sky, shadows, parameter).As<Texture>();
+        if (texture != null) return texture;
+        if (!shadows.Active && parameter.Name.StartsWith("sea_cloud_", StringComparison.Ordinal))
+            texture = sky.GetShaderParameter("pouch_field").As<Texture2D>();
+        if (parameter.Name is ("atmosphere_sky_view" or "atmosphere_aerial") &&
+            sky.GetShaderParameter("atmosphere_mode").AsInt32() == PaintedAtmosphereMode)
+            texture = sky.GetShaderParameter("vapor").As<Texture2D>();
+        return texture ?? throw new InvalidOperationException($"Missing cloud texture {parameter.Name}.");
     }
 
     private static Variant Value(ShaderMaterial sky, SeaCloudShadows.Snapshot shadows, Parameter parameter)
     {
         Variant value = parameter.Name switch
         {
+            "cloud_blue_noise" => CloudBlueNoise.Atlas,
             "sea_cloud_earlier" => shadows.Far.Earlier,
             "sea_cloud_later" => shadows.Far.Later,
             "sea_cloud_near_earlier" => shadows.Near.Earlier,
