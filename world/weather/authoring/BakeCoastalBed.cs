@@ -1,6 +1,7 @@
 using Godot;
 using System;
 using System.Collections.Generic;
+using System.Threading.Tasks;
 using Watcher.Domain.Coast;
 
 public partial class BakeCoastalBed : ResourceBake
@@ -185,15 +186,26 @@ public partial class BakeCoastalBed : ResourceBake
     {
         var crossings = ShorelineCrossings();
         var distance = new float[_depths.Length];
-        for (int i = 0; i < distance.Length; i++)
+        var size = _grid.Size;
+        var halfIntervals = (Vector2)(size - Vector2I.One) * 0.5f;
+        var center = _grid.CenterMeters;
+        float cellMeters = _grid.CellMeters;
+        Parallel.For(0, size.Y, z => BakeDistanceRow(z, size.X, halfIntervals, center, cellMeters, crossings, _depths, distance));
+        return distance;
+    }
+
+    private static void BakeDistanceRow(int z, int width, Vector2 halfIntervals, Vector2 center, float cellMeters,
+        List<Vector2> crossings, float[] depths, float[] distance)
+    {
+        int row = z * width;
+        for (int x = 0; x < width; x++)
         {
-            var point = World(i % _grid.Size.X, i / _grid.Size.X);
+            var point = (new Vector2(x, z) - halfIntervals) * cellMeters + center;
             float nearestSquared = float.PositiveInfinity;
             foreach (var crossing in crossings)
                 nearestSquared = Mathf.Min(nearestSquared, point.DistanceSquaredTo(crossing));
-            distance[i] = Mathf.Sqrt(nearestSquared) * Mathf.Sign(_depths[i]);
+            distance[row + x] = Mathf.Sqrt(nearestSquared) * Mathf.Sign(depths[row + x]);
         }
-        return distance;
     }
 
     private float[] BakeRiseWeights(float[] distance)
@@ -220,18 +232,26 @@ public partial class BakeCoastalBed : ResourceBake
             sum += kernel[k + KernelHalfWidth];
         }
         var result = new float[source.Length];
-        for (int z = 0; z < _grid.Size.Y; z++)
-        for (int x = 0; x < _grid.Size.X; x++)
+        var size = _grid.Size;
+        Parallel.For(0, size.Y, z => BlurRow(z, size, source, result, kernel, sum, horizontal));
+        return result;
+    }
+
+    private static void BlurRow(int z, Vector2I size, float[] source, float[] result, float[] kernel, float sum, bool horizontal)
+    {
+        int row = z * size.X;
+        for (int x = 0; x < size.X; x++)
         {
             float total = 0;
             for (int k = -KernelHalfWidth; k <= KernelHalfWidth; k++)
             {
-                int sample = horizontal ? z * _grid.Size.X + Mathf.Clamp(x + k, 0, _grid.Size.X - 1) : Mathf.Clamp(z + k, 0, _grid.Size.Y - 1) * _grid.Size.X + x;
+                int sample = horizontal
+                    ? row + Mathf.Clamp(x + k, 0, size.X - 1)
+                    : Mathf.Clamp(z + k, 0, size.Y - 1) * size.X + x;
                 total += source[sample] * kernel[k + KernelHalfWidth];
             }
-            result[z * _grid.Size.X + x] = total / sum;
+            result[row + x] = total / sum;
         }
-        return result;
     }
 
     private Vector2 Grid(Vector2 point) => (point - _grid.CenterMeters) / _grid.CellMeters + (Vector2)(_grid.Size - Vector2I.One) * 0.5f;
