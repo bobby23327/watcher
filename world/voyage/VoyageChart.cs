@@ -11,7 +11,7 @@ public sealed class VoyageChart
     public const float SectorMeters = 512f;
 
     private readonly VoyageCoastDepth _destinationDepth;
-    private readonly Dictionary<string, VoyageCoastDepth> _shelves = new(StringComparer.Ordinal);
+    internal VoyageShelfSectors Shelves { get; } = new();
     internal VoyageChartIndex Index { get; }
     internal IReadOnlyList<VoyageCoastDefinition> Coasts { get; }
     public Rect2 Bounds { get; }
@@ -46,52 +46,26 @@ public sealed class VoyageChart
         if (home < 0) throw new InvalidDataException("The chart's home berth must exist.");
         HomeBerth = berths[home];
         Shorelines = shorelines.ToArray();
-        ConfigureShelves(definition.HomeId);
-        _destinationDepth = _shelves[definition.DestinationId];
+        _destinationDepth = ConfigureShelves(definition.HomeId, definition.DestinationId);
         Index = new(Coasts);
     }
 
     public float DestinationDepth(Vector2 globalXz) => _destinationDepth.Sample(globalXz);
     public Texture2D CreateDestinationDepthTexture() => _destinationDepth.CreateTexture();
 
-    internal float DepthAt(Vector2 globalXz)
-    {
-        if (_shelves.Count == 1) return DestinationDepth(globalXz);
-        foreach (var shelf in _shelves.Values)
-        {
-            float depth = shelf.Sample(globalXz);
-            if (float.IsFinite(depth)) return depth;
-        }
-        return float.PositiveInfinity;
-    }
+    internal float DepthAt(Vector2 globalXz) => Shelves.DepthAt(globalXz);
 
-    internal VoyageCoastDepth NearestShelf(Vector2 globalXz)
+    private VoyageCoastDepth ConfigureShelves(string homeId, string destinationId)
     {
-        if (_shelves.Count == 1) return _destinationDepth;
-        var nearest = _destinationDepth;
-        float best = float.PositiveInfinity;
-        foreach (var shelf in _shelves.Values)
-        {
-            var extent = shelf.Bounds;
-            float distance = globalXz.DistanceSquaredTo(globalXz.Clamp(extent.Position, extent.End));
-            if (distance >= best) continue;
-            best = distance;
-            nearest = shelf;
-        }
-        return nearest;
-    }
-
-    private void ConfigureShelves(string homeId)
-    {
+        VoyageCoastDepth destination = null;
         foreach (var coast in Coasts)
         {
             if (coast.Id == homeId) continue;
             var shelf = new VoyageCoastDepth(coast);
-            foreach (var existing in _shelves.Values)
-                if (existing.Bounds.Intersects(shelf.Bounds))
-                    throw new InvalidDataException($"Surveyed shelf '{coast.Id}' overlaps another voyage shelf.");
-            _shelves.Add(coast.Id, shelf);
+            Shelves.Register(shelf);
+            if (coast.Id == destinationId) destination = shelf;
         }
+        return destination ?? throw new InvalidDataException("The chart requires a destination sounding.");
     }
 
     private void ValidateCoast(VoyageCoastDefinition coast, Dictionary<string, VoyageCoastDefinition> coastById)

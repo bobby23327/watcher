@@ -27,10 +27,6 @@ uniform float ripple_blend = 1.0;
 uniform float ripple_gain = 1.0;
 uniform float sea_wind_speed_mps = 0.0;
 uniform vec3 sea_sky_fill = vec3(0.31, 0.39, 0.43);
-uniform vec2 voyage_grid_center = vec2(0.0);
-uniform vec2 voyage_origin = vec2(0.0);
-uniform vec4 voyage_shelf_domain = vec4(0.0);
-uniform sampler2D voyage_shelf : hint_default_black, repeat_disable, filter_linear;
 instance uniform vec4 split_eye = vec4(0.0);
 instance uniform vec4 split_depths = vec4(0.0);
 varying vec3 water_position;
@@ -604,17 +600,8 @@ void apply_pool_cover(float connected, inout vec3 pigment, inout vec3 emission, 
 }
 
 vec3 water_sounding(vec2 coast_xz, out float shelf_coverage) {
-	shelf_coverage = 0.0;
-	if (voyage_shelf_domain.x > 0.0) {
-		vec2 uv = (world_surface.xz + voyage_origin) * voyage_shelf_domain.xy + voyage_shelf_domain.zw;
-		if (all(equal(uv, clamp(uv, vec2(0.0), vec2(1.0))))) {
-			const float SHELF_BLEND_M = 16.0;
-			vec2 distance_m = min(uv, 1.0 - uv) / voyage_shelf_domain.xy;
-			shelf_coverage = smoothstep(0.0, SHELF_BLEND_M, min(distance_m.x, distance_m.y));
-			float depth = mix(BED_DEPTH_RANGE_M.y, textureLod(voyage_shelf, uv, 0.0).r, shelf_coverage);
-			return vec3(depth, 0.0, -depth);
-		}
-	}
+	float depth = voyage_shelf_depth(coast_xz, shelf_coverage);
+	if (shelf_coverage > 0.0) return vec3(depth, 0.0, -depth);
 	vec4 bed = coastal_bed_sample(coast_xz);
 	float floor_m = tide_pool_in_survey(coast_xz) ? tide_pool_bed_height(coast_xz) : bed.a;
 	return vec3(mix(BED_DEPTH_RANGE_M.x, BED_DEPTH_RANGE_M.y, bed.r), bed.g, floor_m);
@@ -655,7 +642,8 @@ float shade_voyage_depth(vec3 ray, vec3 macro_normal, float view_range, mat3 wor
 	vec2 ripple = (grain.rg * 2.0 - 1.0) * (0.065 + 0.07 * squall) * resolved;
 	vec3 world_normal = normalize(macro_normal + vec3(ripple.x, 0.0, ripple.y));
 	float whitecap = smoothstep(0.065, 0.17, crest_compression) * smoothstep(0.09, 0.44, crest_height);
-	float foam = whitecap * mix(0.42, smoothstep(0.33, 0.73, grain.b), resolved) * (1.0 - anomaly);
+	float local_crest = resolved > 0.0 ? crest_front_breaking(water_position.xz - orbital_sweep, whitecap) : whitecap;
+	float foam = mix(whitecap, local_crest, resolved) * mix(0.42, smoothstep(0.33, 0.73, grain.b), resolved) * (1.0 - anomaly);
 	float reflectance = 1.0 - sea_surface_transmission(dot(world_normal, -ray));
 	vec3 water = mix(DEEP_WATER_SCATTER, STORM_DEEP_PIGMENT, squall);
 	pigment = mix(water, FOAM_STRAND_ALBEDO, foam);

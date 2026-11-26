@@ -331,16 +331,19 @@ public partial class Ocean : MeshInstance3D, IEnvironmentPlayback, IDriftSea, IS
 
     private void UpdateSurfaceObservation(Camera3D observer, float delta, float realDelta)
     {
+        _fronts.DrawBeachRollers = _voyageCoastVisuals;
+        _fronts.UpdateFronts(observer, _waveClock, _weatherBlend, _waveScale, _oceanFft, _water,
+            CrestFronts.ClockChange.Continuous, TideLevel);
         if (_voyageCoastVisuals)
         {
-            _fronts.UpdateFronts(observer, _waveClock, _weatherBlend, _waveScale, _oceanFft, _water, CrestFronts.ClockChange.Continuous, TideLevel);
             _surf.Advance(_waveClock, _oceanFft.IncidentHeading, _weatherBlend, _water, _oceanFft, _localWaves.Bed, OffshoreRiseMeters);
             _foam.UpdateTransport(delta, _waveClock, _weatherBlend, _water, EnvironmentRate);
         }
         var eye = observer?.GetCameraTransform().Origin ?? Vector3.Zero;
         float planeHeight = _pose.Origin.Y + MeanLocalHeight(ToCoastXZ(Xz(eye)));
         UpdateReflection(observer, realDelta, planeHeight);
-        _spindrift.UpdateFrom(observer, _water, _sheltered, planeHeight);
+        _spindrift.UpdateFrom(observer, _water, _sheltered, planeHeight,
+            _voyageEnabled ? Spindrift.Observation.Voyage : Spindrift.Observation.CoastalSurvey);
     }
 
     public override void _PhysicsProcess(double delta)

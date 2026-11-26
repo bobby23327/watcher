@@ -2,6 +2,9 @@
 
 uniform sampler2D coastal_bed : hint_default_white, repeat_disable, filter_linear;
 uniform bool voyage_open_water = false;
+uniform vec4 voyage_shelf_domain = vec4(0.0);
+uniform vec4 voyage_shelf_axes = vec4(1.0, 0.0, 0.0, 1.0);
+uniform sampler2D voyage_shelf : hint_default_black, repeat_disable, filter_linear;
 
 const vec2 BED_DEPTH_RANGE_M = vec2(-2.0, 48.0);
 const vec2 SHOALING_DEPTH_M = vec2(1.0, 11.0);
@@ -12,10 +15,29 @@ float sounding_spacing_m() {
     return coastal_grid.x > 0.0 ? 1.0 / (coastal_grid.x * float(textureSize(coastal_bed, 0).x)) : 1.0;
 }
 
+float voyage_shelf_depth(vec2 point, out float coverage) {
+	coverage = 0.0;
+	if (voyage_shelf_domain.x <= 0.0) return BED_DEPTH_RANGE_M.y;
+	vec2 aligned = vec2(dot(point, voyage_shelf_axes.xy), dot(point, voyage_shelf_axes.zw));
+	vec2 uv = aligned * voyage_shelf_domain.xy + voyage_shelf_domain.zw;
+	if (any(lessThanEqual(uv, vec2(0.0))) || any(greaterThanEqual(uv, vec2(1.0)))) return BED_DEPTH_RANGE_M.y;
+	const float SHELF_EDGE_BLEND_M = 16.0;
+	vec2 edge = min(uv, 1.0 - uv) / voyage_shelf_domain.xy;
+	coverage = smoothstep(0.0, SHELF_EDGE_BLEND_M, min(edge.x, edge.y));
+	return mix(BED_DEPTH_RANGE_M.y, textureLod(voyage_shelf, uv, 0.0).r, coverage);
+}
+
+bool outside_coastal_survey(vec2 uv) {
+	return any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)));
+}
+
 vec4 coastal_bed_sample(vec2 world_xz) {
 	vec2 uv = survey_uv(world_xz, textureSize(coastal_bed, 0));
-	if (voyage_open_water && any(notEqual(uv, clamp(uv, vec2(0.0), vec2(1.0))))) {
-		return vec4(1.0, 0.0, 0.0, -BED_DEPTH_RANGE_M.y);
+	if (voyage_open_water && outside_coastal_survey(uv)) {
+		float coverage;
+		float depth = voyage_shelf_depth(world_xz, coverage);
+		float encoded = (depth - BED_DEPTH_RANGE_M.x) / (BED_DEPTH_RANGE_M.y - BED_DEPTH_RANGE_M.x);
+		return vec4(encoded, 0.0, 0.0, -depth);
 	}
 	return textureLod(coastal_bed, uv, 0.0);
 }

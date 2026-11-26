@@ -10,9 +10,7 @@ internal sealed class VoyageCoastDepth
     private readonly Vector2[] _profile;
     private readonly Vector2 _center;
     private readonly float _segmentScale;
-    private Texture2D _texture;
     public Rect2 Bounds { get; }
-    internal Texture2D RenderTexture => _texture ??= CreateTexture();
 
     public VoyageCoastDepth(VoyageCoastDefinition coast)
     {

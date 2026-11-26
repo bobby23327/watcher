@@ -7,6 +7,8 @@ public partial class VoyageSeaContinuity : AsyncSceneTest
     private const float ToleranceMeters = 0.002f;
     private const float ReferenceWaveSeconds = 31.375f;
     private const float ScriptedRainRate = 65f;
+    private const int CrestObservationFrames = 300;
+    private const double CrestObservationStep = 1d / 30d;
     private static readonly Vector2 FarSurvey = new(6144f, -5632f);
     private static readonly Vector2 Shift = new(6144f, -5632f);
     private static readonly Vector2 HullPoint = FarSurvey + new Vector2(15.25f, 6.75f);
@@ -29,11 +31,92 @@ public partial class VoyageSeaContinuity : AsyncSceneTest
         if (RenderingServer.GetRenderingDevice() != null)
             await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
         CheckRebase(station, observer, sea);
+        await CheckOffshoreDetail(station, sea, observer);
         observer.Free();
         station.Free();
         CheckWeatherRebase();
+        CheckShelfCache();
         GD.Print("Open-water phase, coast suspension, and local weather survive voyage origin shifting.");
         Quit();
+    }
+
+    private async Task CheckOffshoreDetail(Node3D station, Ocean sea, Camera3D observer)
+    {
+        var front = sea.GetNode<CrestFronts>("CrestFronts");
+        var spray = sea.GetNode<Spindrift>("Spindrift");
+        var surf = sea.GetNode<Surf>("Surf");
+        var location = FarSurvey + new Vector2(-1f, 13f);
+        observer.Position = EnginePoint(location - Shift, 3f);
+        sea.SetSeaState(Vector2.Right);
+        sea.SetAirVelocity(Vector2.Right * AirConditions.GaleSpeed);
+        int crestCount = 0;
+        for (int frame = 0; frame < CrestObservationFrames; frame++)
+        {
+            sea._Process(CrestObservationStep);
+            crestCount = Math.Max(crestCount, front.Multimesh.VisibleInstanceCount);
+        }
+        Require(crestCount > 0, "A far-away storm never produced local crest geometry.");
+        Require(spray.Emitting && spray.AmountRatio < 1f, "Offshore spray did not follow the observer under its reduced budget.");
+        Require(!surf.Visible && front.GetNode<MultiMeshInstance3D>("BeachRollers").Multimesh.VisibleInstanceCount == 0,
+            "The offshore camera enabled shoreline breakers.");
+        var water = (ShaderMaterial)sea.MaterialOverride;
+        var domain = water.GetShaderParameter("crest_front_domain").AsVector4();
+        Require(new Vector2(domain.X, domain.Y).DistanceTo(location) < 90f, "The crest mask did not cover the offshore observer.");
+        CheckLiveCrestRebase(station, sea, observer, front, water);
+        if (RenderingServer.GetRenderingDevice() != null) await VerifyCrestMaskOnGpu(water);
+        sea.SetSeaState(Vector2.Down);
+        sea._Process(CrestObservationStep);
+        Require(!spray.Emitting && front.Multimesh.VisibleInstanceCount == 0, "Dead calm left offshore spray or crests active.");
+        GD.Print($"Offshore wave detail reached {crestCount} tracked crests beside a rebased observer.");
+    }
+
+    private async Task VerifyCrestMaskOnGpu(ShaderMaterial water)
+    {
+        await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+        using var mask = water.GetShaderParameter("crest_front_field").As<Texture2D>().GetImage();
+        Require(Array.Exists(mask.GetData(), value => value != 0), "The offshore crests never reached the GPU mask.");
+    }
+
+    private static void CheckLiveCrestRebase(Node3D station, Ocean sea, Camera3D observer, CrestFronts front, ShaderMaterial water)
+    {
+        var offset = new Vector2(VoyageChart.SectorMeters * 2f, 0f);
+        var domain = water.GetShaderParameter("crest_front_domain").AsVector4();
+        int visible = front.Multimesh.VisibleInstanceCount;
+        Require(visible > 0, "The live rebase did not start with visible sea crests.");
+        station.Position -= EnginePoint(offset, 0f);
+        observer.Position -= EnginePoint(offset, 0f);
+        sea.SetVoyageOrigin(Shift + offset);
+        sea._Process(0);
+        Require(front.Multimesh.VisibleInstanceCount == visible && front.LastResetReason == CrestFronts.ResetReason.None,
+            "Origin shifting reset the active offshore crests.");
+        Require(water.GetShaderParameter("crest_front_domain").AsVector4() == domain,
+            "Origin shifting moved the active offshore crest mask.");
+    }
+
+    private static void CheckShelfCache()
+    {
+        var chart = VoyageChart.Load();
+        var template = chart.Coasts[1];
+        var sectors = new VoyageShelfSectors();
+        var shelves = new VoyageCoastDepth[VoyageShelfSectors.TextureCapacity + 1];
+        for (int i = 0; i < shelves.Length; i++)
+        {
+            var center = new Vector2(-1024f * i, 0f);
+            shelves[i] = new(new VoyageCoastDefinition { Id = $"shelf_{i}", Center = center,
+                Shoreline = template.Shoreline, DepthProfile = template.DepthProfile });
+            sectors.Register(shelves[i]);
+            Require(sectors.TryVisibleShelf(center, out var visible) && ReferenceEquals(visible, shelves[i]), "Shelf sector returned the wrong coast.");
+            Near(sectors.DepthAt(center), shelves[i].Sample(center));
+        }
+        Require(!sectors.TryVisibleShelf(new Vector2(0f, 1000f), out _), "Open sea acquired a shoreline texture.");
+        var first = sectors.TextureFor(shelves[0]);
+        var second = sectors.TextureFor(shelves[1]);
+        for (int i = 2; i < VoyageShelfSectors.TextureCapacity; i++) sectors.TextureFor(shelves[i]);
+        Require(ReferenceEquals(first, sectors.TextureFor(shelves[0])), "Revisiting a shelf did not reuse its texture.");
+        sectors.TextureFor(shelves[^1]);
+        Require(ReferenceEquals(first, sectors.TextureFor(shelves[0])) && !ReferenceEquals(second, sectors.TextureFor(shelves[1])),
+            "The shelf cache did not evict the least recently used texture.");
+        Require(sectors.CachedTextures == VoyageShelfSectors.TextureCapacity, "The shelf cache exceeded its fixed capacity.");
     }
 
     private static void CheckOpenWater(Ocean sea)

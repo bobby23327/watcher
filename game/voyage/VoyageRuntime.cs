@@ -63,6 +63,7 @@ internal sealed partial class VoyageRuntime : Node3D
     private void PrepareWorld()
     {
         Sea.EnableVoyage();
+        Sea.ConfigureVoyageSoundings(_chart.DepthAt);
         SelectShelf(Xz(_chart.HomeBerth.Boat));
         _stream = new VoyageStreaming { Name = "Sectors" };
         _stream.Configure(_chart);
@@ -248,9 +249,10 @@ internal sealed partial class VoyageRuntime : Node3D
 
     private void SelectShelf(Vector2 playerGlobal)
     {
-        var shelf = _chart.NearestShelf(playerGlobal);
+        _chart.Shelves.TryVisibleShelf(playerGlobal, out var shelf);
         if (ReferenceEquals(shelf, _shelf)) return;
-        Sea.SetVoyageShelf(shelf.RenderTexture, shelf.Bounds);
+        if (shelf is null) Sea.ClearVoyageShelf();
+        else Sea.SetVoyageShelf(_chart.Shelves.TextureFor(shelf), shelf.Bounds);
         _shelf = shelf;
     }
 

@@ -18,6 +18,13 @@ internal sealed class CrestSurveySites(CoastalBathymetry bed)
     private readonly Proposal[] _ranked = new Proposal[SectorCount];
     private Vector2 _center;
     private bool _hasSoundings;
+    private Func<Vector2, float> _voyageDepthAt;
+
+    internal void EnableVoyageSoundings(Func<Vector2, float> depthAt)
+    {
+        _voyageDepthAt = depthAt ?? throw new ArgumentNullException(nameof(depthAt));
+        _hasSoundings = false;
+    }
 
     private readonly record struct Proposal(Vector2 Site, float Priority) : IComparable<Proposal>
     {
@@ -54,7 +61,9 @@ internal sealed class CrestSurveySites(CoastalBathymetry bed)
                 int i = z * LatticeSide + x;
                 var p = center + (new Vector2(x + 0.5f, z + 0.5f) - Vector2.One * (LatticeSide * 0.5f)) * Spacing;
                 _sites[i] = p;
-                _soundings[i] = new(bed.ShoreProfile(p, 0).Depth, bed.OffshoreRiseAt(p, 1));
+                _soundings[i] = _voyageDepthAt is null
+                    ? new(bed.ShoreProfile(p, 0).Depth, bed.OffshoreRiseAt(p, 1))
+                    : new(_voyageDepthAt(p), 0f);
             }
         _hasSoundings = true;
     }

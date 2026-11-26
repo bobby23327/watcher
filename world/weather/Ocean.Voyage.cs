@@ -21,6 +21,7 @@ public partial class Ocean
     private bool _voyageHelm;
     private Vector2 _voyageOrigin;
     private Vector2 _voyageGridCenter;
+    private Func<Vector2, float> _voyageDepthAt;
     private float MeshHalfIntervals => _voyageEnabled ? VoyageHalfIntervals : GridHalfIntervals;
     internal float VoyageWaveSeconds => _waveClock;
     internal void SetVoyageHelm(bool piloting) => _voyageHelm = piloting;
@@ -30,6 +31,7 @@ public partial class Ocean
         if (_pools == null) throw new InvalidOperationException("The sea must be ready before enabling voyages.");
         if (_voyageEnabled) return;
         _voyageEnabled = true;
+        _fronts.EnableVoyageSoundings(VoyageSoundingAt);
         SetOffshoreRise(0f);
         _water.SetShaderParameter("voyage_open_water", true);
         Mesh = new PlaneMesh { Size = new(2f, 2f), SubdivideWidth = VoyageGridSubdivisions, SubdivideDepth = VoyageGridSubdivisions };
@@ -46,8 +48,14 @@ public partial class Ocean
         if (_voyageOrigin == originOffset) return;
         _voyageOrigin = originOffset;
         RefreshFrame();
-        _water.SetShaderParameter("voyage_origin", originOffset);
         _water.SetShaderParameter("mirror_visibility", 0f);
+        _spindrift.RestartVoyageSpray();
+    }
+
+    internal void ConfigureVoyageSoundings(Func<Vector2, float> depthAt)
+    {
+        RequireVoyage();
+        _voyageDepthAt = depthAt ?? throw new ArgumentNullException(nameof(depthAt));
     }
 
     public void SetVoyageShelf(Texture2D depth, Rect2 globalBounds)
@@ -58,9 +66,28 @@ public partial class Ocean
             || globalBounds.Size.X <= 0f || globalBounds.Size.Y <= 0f || depth.GetWidth() < 2 || depth.GetHeight() < 2)
             throw new ArgumentOutOfRangeException(nameof(globalBounds), "The shelf requires a finite nonempty coverage and a depth raster.");
         var scale = Vector2.One / globalBounds.Size;
-        var offset = -globalBounds.Position * scale;
+        var offset = (Xz(_pose.Origin) + _voyageOrigin - globalBounds.Position) * scale;
+        var east = _pose.Basis.X;
+        var south = _pose.Basis.Z;
         _water.SetShaderParameter("voyage_shelf", depth);
         _water.SetShaderParameter("voyage_shelf_domain", new Vector4(scale.X, scale.Y, offset.X, offset.Y));
+        _water.SetShaderParameter("voyage_shelf_axes", new Vector4(east.X, south.X, east.Z, south.Z));
+    }
+
+    internal void ClearVoyageShelf()
+    {
+        RequireVoyage();
+        _water.SetShaderParameter("voyage_shelf_domain", Vector4.Zero);
+        _water.SetShaderParameter("voyage_shelf", default(Variant));
+    }
+
+    private float VoyageSoundingAt(Vector2 coastPoint)
+    {
+        var bed = _localWaves.Bed;
+        if (bed.Bounds.HasPoint(coastPoint)) return bed.SampleWaterColumn(coastPoint, 0f).X;
+        var world = _pose * new Vector3(coastPoint.X, 0f, coastPoint.Y);
+        float depth = _voyageDepthAt?.Invoke(Xz(world) + _voyageOrigin) ?? float.PositiveInfinity;
+        return float.IsPositiveInfinity(depth) ? CoastalBathymetry.OffshoreDepthM : depth;
     }
 
     public float SampleVoyageHeight(Vector2 engineXZ)
@@ -122,7 +149,6 @@ public partial class Ocean
         _voyageCoastVisuals = drawCoast;
         _surf.Visible = drawCoast;
         _foam.ResetVoyageHistory(_waveClock, _water);
-        if (!drawCoast) _fronts.UpdateFronts(null, _waveClock, _weatherBlend, _waveScale, _oceanFft, _water);
     }
 
     private void UpdateVoyageCoastSimulation(bool coastActive)

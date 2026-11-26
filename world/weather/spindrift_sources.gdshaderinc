@@ -38,13 +38,15 @@ SurfaceParcel sample_parcel(vec2 source) {
 	vec3 displacement;
 	sample_swell_surface(source, parcel.span, displacement, parcel.gradient, parcel.mapping);
 	parcel.position = vec3(source.x, 0.0, source.y) + displacement;
-	float coast = surveyed_shore_distance(parcel.position.xz);
+	vec2 shore_uv = survey_uv(parcel.position.xz, textureSize(shore_distance, 0));
+	bool remote = voyage_open_water && outside_coastal_survey(shore_uv);
 	vec2 slope = ocean_world_gradient(parcel.mapping, parcel.gradient);
 	float mean_height = tide_mean_height(source, parcel.position.xz);
 	float depth_m = coastal_bed_depth_m(parcel.position.xz) + mean_height;
 	float instability = swell_breaking_weight(parcel.position.y, 1.0 - determinant(parcel.mapping), slope, depth_m);
 	parcel.breaking = crest_front_breaking(source, instability);
-	parcel.breaking *= smoothstep(-0.2, 1.3, coast);
+	parcel.breaking *= remote ? smoothstep(0.0, 0.45, depth_m + parcel.position.y)
+			: smoothstep(-0.2, 1.3, surveyed_shore_distance(parcel.position.xz));
 	parcel.position.y += mean_height;
 	parcel.breaking *= tide_pool_ocean_alpha(parcel.position.xz, parcel.position.y);
 	return parcel;

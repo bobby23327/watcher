@@ -7,7 +7,12 @@ public partial class Spindrift : GpuParticles3D, IEnvironmentPlayback
     public const float MaxHeightM = 62.0f;
     public const float MinHeightM = -4.0f;
     public const float MaxSurveyRadiusM = 320.0f;
+    private static readonly Vector2 VoyageSprayRatio = new(0.125f, 0.30f);
+    private const float CalmSprayCutoff = 0.99f;
+    private const float SpumeSquallThreshold = 0.30f;
+    public enum Observation { CoastalSurvey, Voyage }
     private float _environmentRate = 1;
+    private float _coastAmountRatio;
     private GpuParticles3D _spume;
     private uint? _dropletLayers;
     private MeshInstance3D _glazing;
@@ -17,6 +22,7 @@ public partial class Spindrift : GpuParticles3D, IEnvironmentPlayback
     public override void _Ready()
     {
         _spume = GetNode<GpuParticles3D>("Spume");
+        _coastAmountRatio = AmountRatio;
         var face = (ShaderMaterial)((PrimitiveMesh)_spume.DrawPass1).Material;
         face.SetShaderParameter("particle_lifetime_s", _spume.Lifetime);
     }
@@ -58,18 +64,28 @@ public partial class Spindrift : GpuParticles3D, IEnvironmentPlayback
         "particle_wave_times",
         "particle_wave_gain"
     ];
+    private static readonly StringName[] VoyageInputs =
+        { "voyage_open_water", "voyage_grid_center", "swell_grid_half_intervals", "voyage_shelf_domain", "voyage_shelf_axes" };
     public static readonly Godot.Collections.Array<string> SurfaceTextures = new()
         { "fft_sea_field", "particle_wave_field", "coastal_bed", "shore_distance", "crest_front_field", "swell_shelter_field", "u_BarrierMap", "u_PitWaveSupport", "u_PoolStateMap" };
 
-    public void UpdateFrom(Camera3D observer, ShaderMaterial water, bool sheltered, float meanHeight = 0)
+    public void UpdateFrom(Camera3D observer, ShaderMaterial water, bool sheltered, float meanHeight = 0,
+        Observation observation = Observation.CoastalSurvey)
     {
         if (!(water != null && water.Shader != null))
             throw new InvalidOperationException("Breaking spray requires a water shader material.");
-        var calm = (float)water.GetShaderParameter("anomaly");
-        bool coastalView = calm < 0.99f && CanSeeSea(observer, meanHeight);
-        bool gale = coastalView && water.GetShaderParameter("squall").AsSingle() > 0.30f && CanStripFoam();
-        bool spray = coastalView && !sheltered;
+        float calm = water.GetShaderParameter("anomaly").AsSingle();
+        float storm = water.GetShaderParameter("squall").AsSingle();
+        bool seaView = calm < CalmSprayCutoff && CanSeeSea(observer, meanHeight);
+        bool coastalView = seaView && WithinCoastalSurvey(observer);
+        bool voyage = observation == Observation.Voyage;
+        bool gale = coastalView && storm > SpumeSquallThreshold && CanStripFoam();
+        bool spray = (coastalView || (voyage && seaView)) && !sheltered;
+        float ratio = coastalView || !voyage ? _coastAmountRatio : Mathf.Lerp(VoyageSprayRatio.X, VoyageSprayRatio.Y, storm);
+        if (AmountRatio != ratio) AmountRatio = ratio;
         Visible = spray || gale;
+        if (voyage && spray) SyncVoyageSurface(water, (ShaderMaterial)ProcessMaterial);
+        if (voyage && gale) SyncVoyageSurface(water, SpumeMaterial);
         UpdateSpume(water, gale);
         if (Visible) FollowObserver(observer);
         if (spray)
@@ -78,6 +94,12 @@ public partial class Spindrift : GpuParticles3D, IEnvironmentPlayback
             ((ShaderMaterial)ProcessMaterial).SetShaderParameter("sea_activity", 1.0f - calm);
         }
         ShowDroplets(spray, gale);
+    }
+
+    internal void RestartVoyageSpray()
+    {
+        if (Emitting) Restart();
+        if (_spume.Emitting) _spume.Restart();
     }
 
     private bool CanStripFoam() =>
@@ -140,11 +162,21 @@ public partial class Spindrift : GpuParticles3D, IEnvironmentPlayback
     {
         if (!GodotObject.IsInstanceValid(observer))
             return false;
-        var eye = observer.GlobalPosition;
-        var local = GetParentNode3D().ToLocal(eye);
-        float localRadius = Mathf.Max(Mathf.Abs(local.X), Mathf.Abs(local.Z));
-        float height = eye.Y - meanHeight;
-        return height >= MinHeightM && height < MaxHeightM && localRadius < MaxSurveyRadiusM;
+        float height = observer.GlobalPosition.Y - meanHeight;
+        return height >= MinHeightM && height < MaxHeightM;
+    }
+
+    private bool WithinCoastalSurvey(Camera3D observer)
+    {
+        var local = GetParentNode3D().ToLocal(observer.GlobalPosition);
+        return Mathf.Max(Mathf.Abs(local.X), Mathf.Abs(local.Z)) < MaxSurveyRadiusM;
+    }
+
+    private static void SyncVoyageSurface(ShaderMaterial water, ShaderMaterial droplets)
+    {
+        foreach (var parameter in VoyageInputs)
+            droplets.SetShaderParameter(parameter, water.GetShaderParameter(parameter));
+        BindTexture(droplets, "voyage_shelf", water.GetShaderParameter("voyage_shelf").As<Texture2D>());
     }
 
     private static void SyncSurface(ShaderMaterial water, ShaderMaterial receiver)
@@ -161,5 +193,11 @@ public partial class Spindrift : GpuParticles3D, IEnvironmentPlayback
                 receiver.SetShaderParameter(parameter, field);
             }
         }
+    }
+
+    private static void BindTexture(ShaderMaterial receiver, StringName parameter, Texture2D texture)
+    {
+        if (receiver != null && receiver.GetShaderParameter(parameter).AsGodotObject() != texture)
+            receiver.SetShaderParameter(parameter, texture);
     }
 }

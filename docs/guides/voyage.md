@@ -20,6 +20,12 @@
 
 玩家离局部原点超过 1,024 米时迁移物理坐标。主岛远离后暂停部分岸上活动，保留主站点场景与远处的灯塔地标。正式航行使用每边 254 级细分的共享海面，CPU 水线查询与渲染采用同一网格间距。离岸驾驶时暂停岸物物理，背对主岛出航时减少画面外的岸沫和飞沫更新。
 
+### 随玩家移动的海浪细节
+
+镜头周围约 55 米持续追踪 FFT 卷浪，最多绘制 32 个浪尖。卷浪、白沫遮罩和共享海面用同一组源坐标与波时，穿越流送区块或迁移原点时保持浪相。深水材质在镜头外约 50–120 米渐退到简化的法线与白沫。外海飞沫使用主岛粒子池的 12.5%–30% 发射比例，依海况变化，迁移原点时重新发射。拍岩、沙滩卷浪和残泡输运随主岛岸效单独启停。
+
+岛屿测深共用 512 米区块坐标。CPU 按采样点查实际浅滩；GPU 在 192 米范围内选最近的一片浅滩。LRU 保留最多 4 张 96² 测深纹理，航行回看或折返时可重用。开阔海域使用共享 FFT 和实时卷浪，海图增大时无需生成整片海域的动态浪场。新岛可产生附近的风浪卷尖与飞沫，其岸线沿用轻量近岸泡沫。
+
 导出预设 `Windows Voyage` 包含完整资源目录，因此海图中用字符串引用的流送素材也进入包体。使用选择性导出时，需显式纳入所有海图中的地形、设施、代理和小艇场景。导出模板版本与 `watcher.csproj` 的 Godot .NET SDK 匹配。
 
 ```powershell
@@ -35,6 +41,7 @@ New-Item -ItemType Directory -Force .godot/voyage-export | Out-Null
 & .\tools\godot.ps1 --headless --fixed-fps 60 --script res://tests/VoyagePatrol.cs
 & .\tools\godot.ps1 --headless --script res://tests/SurveyBoatTest.cs
 & .\tools\godot.ps1 --headless --script res://tests/VoyageSeaContinuity.cs
+& .\tools\godot.ps1 --rendering-driver d3d12 --script res://tests/VoyageSeaContinuity.cs
 & .\tools\godot.ps1 --headless --script res://world/voyage/authoring/VoyageContentTest.cs
 ```
 

@@ -30,6 +30,8 @@ public partial class CrestFronts : MultiMeshInstance3D
     private MultiMesh _beachRibbons;
     private WaveParticles _localWaves;
     private bool _surfaceFieldsBound;
+    private bool _frontMaskPublished;
+    internal bool DrawBeachRollers { get; set; } = true;
     private static readonly StringName[] StaticSurfaceInputs =
     [
         "orbital_steepness", "shoreline_extent", "fft_sea_field", "particle_wave_field",
@@ -41,6 +43,11 @@ public partial class CrestFronts : MultiMeshInstance3D
         "ocean_wind", "wave_clock", "wave_scale", "squall", "fft_sea_times", "fft_sea_gains", "fft_swell_peak_m",
         "particle_wave_times", "particle_wave_gain", "swell_shelter_blend", "u_TideLevel", "u_WaveEnvelope", "u_TidePoolDebugMode"
     ];
+    private static readonly StringName[] VoyageSurfaceInputs =
+    [
+        "voyage_open_water", "voyage_grid_center", "swell_grid_half_intervals", "voyage_shelf",
+        "voyage_shelf_domain", "voyage_shelf_axes"
+    ];
     public enum ClockChange { Continuous, Seek }
     internal enum ResetReason { None, FirstObservation, Seek, Rewind, ObserverChanged, ObserverMoved, Calm, NoWaves, NoObserver, Aerial, Resumed }
     private enum SurveyState { Unobserved, Active, Suspended }
@@ -51,6 +58,13 @@ public partial class CrestFronts : MultiMeshInstance3D
     private float _lastClock;
     private float _firstObservation;
     private Vector2 _lastEye;
+    private bool _voyageSoundings;
+
+    internal void EnableVoyageSoundings(Func<Vector2, float> depthAt)
+    {
+        _tracker.EnableVoyageSoundings(depthAt);
+        _voyageSoundings = true;
+    }
 
     internal void SetWindHeading(Vector2 heading) => _tracker.SetWindHeading(heading);
 
@@ -82,6 +96,7 @@ public partial class CrestFronts : MultiMeshInstance3D
         _beachLip.SetShaderParameter("wind_sea_detail", water.GetShaderParameter("wind_sea_detail"));
         _localWaves = localWaves;
         _surfaceFieldsBound = false;
+        _frontMaskPublished = false;
         Multimesh.InstanceCount = CrestFrontTracker.Capacity;
         Multimesh.VisibleInstanceCount = 0;
         _lip.SetShaderParameter("breakup", water.GetShaderParameter("breakup"));
@@ -174,14 +189,20 @@ public partial class CrestFronts : MultiMeshInstance3D
         _state = SurveyState.Suspended;
         _tracker.Reset();
         Multimesh.VisibleInstanceCount = 0;
-        _field.Begin(_lastEye);
         _beachRibbons.VisibleInstanceCount = 0;
-        water.SetShaderParameter(DomainParameter, _field.Publish(0.0f));
+        ClearMask(water);
     }
 
     private void DrawSegments(Vector2 eye, float clock, float storm, float coverage, ShaderMaterial water)
     {
         int count = CollectSegments(eye, clock, storm, coverage, out var nearest);
+        if (_voyageSoundings && !DrawBeachRollers && count == 0)
+        {
+            Multimesh.VisibleInstanceCount = 0;
+            _beachRibbons.VisibleInstanceCount = 0;
+            ClearMask(water);
+            return;
+        }
         _field.Begin(eye, nearest);
         for (int i = 0; i < count; i++)
         {
@@ -192,10 +213,19 @@ public partial class CrestFronts : MultiMeshInstance3D
             SetInstance(i, tip);
         }
         Multimesh.VisibleInstanceCount = count;
-        int beachCount = _localWaves?.DrawBreakers(_beachRibbons, _field, eye, coverage) ?? 0;
+        int beachCount = DrawBeachRollers && _localWaves != null ? _localWaves.DrawBreakers(_beachRibbons, _field, eye, coverage) : 0;
         _beachRibbons.VisibleInstanceCount = beachCount;
         water.SetShaderParameter(DomainParameter, _field.Publish(coverage));
+        _frontMaskPublished = true;
         if (count > 0 || beachCount > 0) SyncLip(water);
+    }
+
+    private void ClearMask(ShaderMaterial water)
+    {
+        if (!_frontMaskPublished) return;
+        _frontMaskPublished = false;
+        _field.Begin(_lastEye);
+        water.SetShaderParameter(DomainParameter, _field.Publish(0f));
     }
 
     private int CollectSegments(Vector2 eye, float clock, float storm, float coverage, out Vector2 nearest)
@@ -240,6 +270,9 @@ public partial class CrestFronts : MultiMeshInstance3D
         }
         foreach (StringName parameter in AnimatedSurfaceInputs)
             CopyParameter(water, parameter);
+        if (_voyageSoundings)
+            foreach (var parameter in VoyageSurfaceInputs)
+                CopyParameter(water, parameter);
     }
 
     private void CopyParameter(ShaderMaterial water, StringName parameter)

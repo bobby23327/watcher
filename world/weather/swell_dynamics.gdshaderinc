@@ -3,6 +3,7 @@ const float SHELF_GRID_SCALE = 122.0;
 const float HORIZON_GRID_SCALE = 8000.0;
 const float HORIZON_STRETCH_POWER = 16.0;
 uniform float swell_grid_half_intervals = 191.5;
+uniform vec2 voyage_grid_center = vec2(0.0);
 
 const int GRID_BRACKET_STEPS = 3;
 const int GRID_NEWTON_STEPS = 3;
@@ -17,6 +18,7 @@ float swell_grid_span(float grid_radius) {
 }
 
 float swell_grid_span_at(vec2 p) {
+	p -= voyage_grid_center;
 	float target = max(abs(p.x), abs(p.y));
 	float lower = 0.0;
 	float upper = min(1.0, target / INNER_GRID_SCALE);

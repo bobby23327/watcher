@@ -54,6 +54,7 @@ internal sealed class CrestFrontTracker
     private readonly CoastalBathymetry _bed;
     private readonly CrestSurveySites _sites;
     private readonly Func<Vector2, float, Vector3> _publishedSurface;
+    private Func<Vector2, float> _voyageDepthAt;
     public float OffshoreRiseMeters { get; set; }
     public float TideLevel { get; set; }
     public float MeanHeightAt(Vector2 point) => _bed.OffshoreRiseAt(point, OffshoreRiseMeters);
@@ -80,6 +81,12 @@ internal sealed class CrestFrontTracker
         _bed = bed ?? throw new ArgumentNullException(nameof(bed));
         _sites = new(_bed);
         _publishedSurface = publishedSurface;
+    }
+
+    internal void EnableVoyageSoundings(Func<Vector2, float> depthAt)
+    {
+        _voyageDepthAt = depthAt ?? throw new ArgumentNullException(nameof(depthAt));
+        _sites.EnableVoyageSoundings(depthAt);
     }
 
     internal void SetWindHeading(Vector2 heading)
@@ -194,8 +201,8 @@ internal sealed class CrestFrontTracker
         float high = Mathf.SmoothStep(SeedHeightInSeaScales.X, SeedHeightInSeaScales.Y, wave.Y / waveScale);
         if (wave.Y <= 0 || (high <= 0 && observation == Observation.Regular)) return new Probe(0.0f, _wind);
         var point = source + _steepness * new Vector2(wave.X, wave.Z);
-        float depth = _bed.SampleWaterColumn(point, OffshoreRiseMeters).X;
-        if (observation == Observation.MissedSurveys) depth += TideLevel;
+        float depth = _voyageDepthAt is null ? _bed.SampleWaterColumn(point, OffshoreRiseMeters).X : _voyageDepthAt(point);
+        if (_voyageDepthAt != null || observation == Observation.MissedSurveys) depth += TideLevel;
         if (depth + wave.Y < MinimumWaterColumnM) return new Probe(0.0f, _wind);
         Vector3 dx = (SampleParcel(source + Vector2.Right * ProbeStepM, sea, observation) - wave) / ProbeStepM;
         Vector3 dz = (SampleParcel(source + Vector2.Down * ProbeStepM, sea, observation) - wave) / ProbeStepM;
