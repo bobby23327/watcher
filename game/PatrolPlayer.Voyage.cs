@@ -22,9 +22,11 @@ public partial class PatrolPlayer
         _pitch = Mathf.Clamp(pitch, -PitchLimit, PitchLimit);
         _pendingYaw = 0f;
         Velocity = Vector3.Zero;
-        SetLoadBearing(false);
+        UpdateMovementProcessing();
         _collider.SetDeferred(CollisionShape3D.PropertyName.Disabled, true);
         FollowHelm();
+        Lens.GlobalTransform = HelmView(helm.GlobalTransform);
+        Lens.Fov = _restFov;
         ResetPhysicsInterpolation();
     }
 
@@ -37,7 +39,7 @@ public partial class PatrolPlayer
         _pitch = Mathf.Clamp(pitch, -PitchLimit, PitchLimit);
         PlaceEye(feet + Vector3.Up * EyeHeight);
         Velocity = velocity;
-        SetLoadBearing(IsPhysicsProcessing());
+        UpdateMovementProcessing();
     }
 
     internal bool HasStandingRoom(Vector3 feet)
@@ -71,16 +73,18 @@ public partial class PatrolPlayer
 
     private void PresentHelm(float delta)
     {
-        var pose = _helm.GetGlobalTransformInterpolated();
+        // The eye and cockpit share the deck's rendered pose, including turns between physics ticks.
+        var deck = _helm.GetParentNode3D();
+        var view = HelmView(deck.GetGlobalTransformInterpolated() * _helm.Transform);
+        if (_controlsEnabled && _storm != null) _storm.Present(delta, view.Origin, view.Basis.GetEuler(), 0f);
+        else Lens.GlobalTransform = view;
+    }
+
+    private Transform3D HelmView(Transform3D pose)
+    {
         var eye = pose.Origin + pose.Basis.Y * HelmEyeHeight;
         var level = new Basis(Vector3.Up, pose.Basis.GetEuler().Y);
         var seated = level.Slerp(pose.Basis, HelmAttitudeFollow);
-        var aim = (seated * Basis.FromEuler(new Vector3(_pitch, _boatLookYaw, 0))).GetEuler();
-        if (_storm != null) _storm.Present(delta, eye, aim, 0f);
-        else
-        {
-            Lens.GlobalPosition = eye;
-            Lens.GlobalRotation = aim;
-        }
+        return new Transform3D(seated * Basis.FromEuler(new Vector3(_pitch, _boatLookYaw, 0)), eye);
     }
 }

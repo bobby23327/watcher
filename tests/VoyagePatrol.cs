@@ -15,6 +15,8 @@ public partial class VoyagePatrol : AsyncSceneTest
     private const float OpenWaterPathX = 21f;
     private const float ArrivalTolerance = 0.7f;
     private const float SwimPlacementDepth = 1.4f;
+    private const float WheelLockDegrees = 108f;
+    private const int WheelSettleTicks = 45;
     private readonly string _savePath = $"user://voyage-test-{Guid.NewGuid():N}.json";
     private Main _game;
     private VoyageRuntime Voyage => _game.Voyage;
@@ -27,6 +29,7 @@ public partial class VoyagePatrol : AsyncSceneTest
             await OpenPatrol();
             await BoardAtHome();
             await CheckIslandBearings();
+            await CheckCoastingHelm();
             await DriveAcrossOrigin();
             await SwimAndReboard();
             await CheckSavedHelm();
@@ -117,23 +120,57 @@ public partial class VoyagePatrol : AsyncSceneTest
     {
         var wheel = Voyage.Boat.GetNode<MeshInstance3D>("Deck/Launch/SteeringWheel");
         var center = wheel.Basis;
-        float ClockwiseAngle()
-        {
-            var index = center.Inverse() * wheel.Basis * Vector3.Up;
-            return Mathf.RadToDeg(Mathf.Atan2(index.X, index.Y));
-        }
+        float Angle() => WheelDegrees(center, wheel.Basis);
         Input.ActionPress(Starboard);
-        await Ticks(4);
-        Require(ClockwiseAngle() is > 0f and < 70f, "Starboard helm should turn progressively clockwise.");
-        await Ticks(30);
-        Require(ClockwiseAngle() > 90f, "Starboard helm did not reach its lock.");
+        await CheckWheelEasing(Angle);
+        Require(Mathf.IsEqualApprox(Angle(), WheelLockDegrees), "Starboard helm did not reach its lock.");
         Input.ActionRelease(Starboard);
         Input.ActionPress(Port);
-        await Ticks(65);
-        Require(ClockwiseAngle() < -90f, "Port helm did not turn counterclockwise through center.");
+        await Ticks(WheelSettleTicks);
+        Require(Mathf.IsEqualApprox(Angle(), -WheelLockDegrees), "Port helm did not reach its opposite lock.");
         Input.ActionRelease(Port);
-        await Ticks(35);
+        await CheckWheelEasing(() => Angle() + WheelLockDegrees);
         Require(wheel.Basis.IsEqualApprox(center), "The steering wheel did not center on release.");
+        await CheckWheelReversal(Angle);
+    }
+
+    private async Task CheckWheelEasing(Func<float> angle)
+    {
+        const int SampleTicks = 2;
+        await Ticks(SampleTicks);
+        float start = angle();
+        await Ticks(SampleTicks);
+        float middleTravel = angle() - start;
+        await Ticks(12);
+        float nearTarget = angle();
+        await Ticks(SampleTicks);
+        float finalTravel = angle() - nearTarget;
+        Require(start > 0f && middleTravel > start && finalTravel > 0f && finalTravel < middleTravel,
+            $"Wheel should gather speed and ease to rest. Equal-interval travel: {start:F2}, {middleTravel:F2}, {finalTravel:F2} degrees.");
+        await Ticks(24);
+    }
+
+    private async Task CheckWheelReversal(Func<float> angle)
+    {
+        Input.ActionPress(Starboard);
+        await Ticks(2);
+        float turning = angle();
+        Input.ActionRelease(Starboard);
+        Input.ActionPress(Port, 0.7f);
+        float target = WheelLockDegrees * PatrolControls.ReadAxes().X;
+        await Ticks(1);
+        Require(angle() > turning, "Reversing in motion should first brake the moving wheel.");
+        await Ticks(WheelSettleTicks);
+        Require(target is < 0f and > -WheelLockDegrees && Mathf.Abs(angle() - target) < 0.1f,
+            "Partial helm input should settle at its requested angle.");
+        Input.ActionRelease(Port);
+        await Ticks(WheelSettleTicks);
+    }
+
+    private static float WheelDegrees(Basis center, Basis current)
+    {
+        var index = center.Inverse() * current * Vector3.Up;
+        return Mathf.RadToDeg(Mathf.Atan2(index.X, index.Y));
     }
 
     private async Task DriveAcrossOrigin()
@@ -141,12 +178,69 @@ public partial class VoyagePatrol : AsyncSceneTest
         MoveBoatAtGlobal(OpenWaterPathX, 1018f, Mathf.Pi);
         float before = (float)Voyage.GlobalPlayerPosition.Z;
         Input.ActionPress(Forward);
-        await WaitFor(() => Voyage.Origin.Y >= 1024f, "Driving did not cross the world origin threshold.");
+        const int CrossingTimeoutTicks = 400;
+        ulong deadline = Engine.GetPhysicsFrames() + CrossingTimeoutTicks;
+        do
+        {
+            await CheckNextSeatedFrame();
+            Require(Engine.GetPhysicsFrames() < deadline, "Driving did not cross the world origin threshold.");
+        } while (Voyage.Origin.Y < 1024f);
         Input.ActionRelease(Forward);
         var after = Voyage.GlobalPlayerPosition;
         Require(after.Z > before && after.Z < before + 16d, "Rebasing snapped the global position.");
-        Require(Player.GlobalPosition.DistanceTo(Voyage.Boat.Seat.GlobalPosition) < ArrivalTolerance, "Rebasing separated the pilot and boat.");
         Voyage.Boat.Halt();
+    }
+
+    private async Task CheckCoastingHelm()
+    {
+        const int AccelerationTicks = 100;
+        MoveBoatAtGlobal(OpenWaterPathX, 850f, Mathf.Pi);
+        Input.ActionPress(Forward);
+        await Ticks(AccelerationTicks);
+        Input.ActionRelease(Forward);
+        await SampleSeatedFrames();
+        var start = Voyage.Boat.GlobalPosition;
+        TogglePatrolMenu();
+        Require(_game.GetNode<CanvasLayer>("PatrolBreak").Visible, "The coasting check needs an open patrol menu.");
+        await SampleSeatedFrames();
+        Require(Voyage.Boat.GlobalPosition.DistanceTo(start) > 0.3f, "The coasting check needs a moving hull.");
+        TogglePatrolMenu();
+        await SampleSeatedFrames();
+        Root.EmitSignal(Window.SignalName.FocusExited);
+        await SampleSeatedFrames();
+        Root.EmitSignal(Window.SignalName.FocusEntered);
+        await SampleSeatedFrames();
+    }
+
+    private void TogglePatrolMenu()
+    {
+        Root.PushInput(new InputEventKey { PhysicalKeycode = Key.Escape, Pressed = true });
+        Root.PushInput(new InputEventKey { PhysicalKeycode = Key.Escape, Pressed = false });
+    }
+
+    private async Task SampleSeatedFrames()
+    {
+        const int SamplePhysicsTicks = 18;
+        ulong finish = Engine.GetPhysicsFrames() + SamplePhysicsTicks;
+        do await CheckNextSeatedFrame();
+        while (Engine.GetPhysicsFrames() < finish);
+    }
+
+    private async Task CheckNextSeatedFrame()
+    {
+        const float EyeHeight = 1.10f;
+        const float MaxTrackingError = 0.015f;
+        await ToSignal(CreateTimer(0), SceneTreeTimer.SignalName.Timeout);
+        var seat = Voyage.Boat.Seat;
+        var pose = seat.GetParentNode3D().GetGlobalTransformInterpolated() * seat.Transform;
+        var eyes = Vector3.Up * EyeHeight;
+        float eyeError = Player.Lens.GlobalPosition.DistanceTo(pose * eyes);
+        float bodyError = Player.GlobalPosition.DistanceTo(seat.GlobalPosition);
+        Require(bodyError < MaxTrackingError && eyeError < MaxTrackingError,
+            $"Seated pilot detached from the hull. Body error {bodyError:F3}m, eye error {eyeError:F3}m.");
+        float maxTickTravel = BoatDrive.CruiseMetersPerSecond / Engine.PhysicsTicksPerSecond + MaxTrackingError;
+        Require(Player.Lens.GlobalPosition.DistanceTo(seat.ToGlobal(eyes)) <= maxTickTravel,
+            "The seated camera fell more than a physics tick behind the moving hull.");
     }
 
     private async Task SwimAndReboard()

@@ -15,7 +15,9 @@ public partial class BoatFeedback : Node3D
     private const float PowerPitch = 1.55f;
     private const float QuietVolumeDb = -55f;
     private static readonly float WheelLock = Mathf.DegToRad(108f);
-    private static readonly float WheelTravelPerSecond = Mathf.DegToRad(225f);
+    private const float WheelResponsePerSecond = 18f;
+    private static readonly float WheelSettledAngle = Mathf.DegToRad(0.1f);
+    private static readonly float WheelSettledSpeed = Mathf.DegToRad(1.4f);
 
     private AudioStreamPlayer3D _engine;
     private MeshInstance3D _wake;
@@ -24,6 +26,7 @@ public partial class BoatFeedback : Node3D
     private MeshInstance3D _wheel;
     private Basis _wheelAtCenter;
     private float _wheelAngle;
+    private float _wheelSpeed;
 
     public override void _Ready()
     {
@@ -43,15 +46,37 @@ public partial class BoatFeedback : Node3D
             _engine.Stop();
             _engine.Stream = null;
         }
-        if (IsInstanceValid(_wheel)) SetWheelAngle(0f);
+        if (IsInstanceValid(_wheel)) ResetWheel();
         RequestReady();
     }
 
     internal void Present(float speed, float throttle, float steering, float delta)
     {
-        SetWheelAngle(Mathf.MoveToward(_wheelAngle, steering * WheelLock, WheelTravelPerSecond * delta));
+        TurnWheel(steering * WheelLock, delta);
         PresentEngine(speed, throttle, delta);
         PresentWash(speed);
+    }
+
+    private void TurnWheel(float target, float delta)
+    {
+        // Critical damping keeps angular velocity continuous when the pilot reverses or releases the helm.
+        float offset = _wheelAngle - target;
+        float response = _wheelSpeed + WheelResponsePerSecond * offset;
+        float decay = Mathf.Exp(-WheelResponsePerSecond * delta);
+        float nextOffset = (offset + response * delta) * decay;
+        _wheelSpeed = (_wheelSpeed - WheelResponsePerSecond * response * delta) * decay;
+        if (Mathf.Abs(nextOffset) <= WheelSettledAngle && Mathf.Abs(_wheelSpeed) <= WheelSettledSpeed)
+        {
+            _wheelSpeed = 0f;
+            SetWheelAngle(target);
+        }
+        else SetWheelAngle(target + nextOffset);
+    }
+
+    private void ResetWheel()
+    {
+        _wheelSpeed = 0f;
+        SetWheelAngle(0f);
     }
 
     private void SetWheelAngle(float angle)
@@ -82,7 +107,7 @@ public partial class BoatFeedback : Node3D
     {
         if (_engine.Playing) _engine.Stop();
         if (_wake.Visible) _wake.Hide();
-        SetWheelAngle(0);
+        ResetWheel();
         _power = 0f;
     }
 

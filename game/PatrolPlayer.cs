@@ -20,6 +20,7 @@ public partial class PatrolPlayer : SurveyWalker
     private CollisionShape3D _collider;
     private CapsuleShape3D _capsule;
     private PatrolStorm _storm;
+    private bool _controlsEnabled = true;
     private float _pitch, _pendingYaw, _restFov;
     private float LookYaw => GlobalRotation.Y + _pendingYaw;
     private Vector3 _lastEye, _currentEye;
@@ -100,17 +101,27 @@ public partial class PatrolPlayer : SurveyWalker
 
     public void SetControlled(bool active)
     {
+        _controlsEnabled = active;
         _storm?.SetControlled(active);
         _view.Reset();
         _controls.Reset();
-        ResetEyeHistory();
-        PresentNeutral();
-        SetPhysicsProcess(active);
-        SetProcess(active);
+        if (!Piloting)
+        {
+            ResetEyeHistory();
+            PresentNeutral();
+        }
+        UpdateMovementProcessing();
         SetProcessUnhandledInput(active);
-        SetLoadBearing(active && !Piloting);
         if (active)
             Lens.MakeCurrent();
+    }
+
+    private void UpdateMovementProcessing()
+    {
+        bool seated = Piloting;
+        SetPhysicsProcess(_controlsEnabled || seated);
+        SetProcess(_controlsEnabled || seated);
+        SetLoadBearing(_controlsEnabled && !seated);
     }
 
     public override void _UnhandledInput(InputEvent @event)
@@ -135,7 +146,7 @@ public partial class PatrolPlayer : SurveyWalker
         if (Piloting)
         {
             FollowHelm();
-            _storm?.SamplePhysics(delta);
+            if (_controlsEnabled) _storm?.SamplePhysics(delta);
             return;
         }
         // The lens consumes look immediately; only the physics tick turns the collision body.
@@ -237,7 +248,7 @@ public partial class PatrolPlayer : SurveyWalker
 
     public override void _Process(double delta)
     {
-        Turn(_controls.LookDelta((float)delta));
+        if (_controlsEnabled) Turn(_controls.LookDelta((float)delta));
         if (Piloting)
         {
             PresentHelm((float)delta);
