@@ -1,0 +1,78 @@
+[gd_scene format=3]
+
+[ext_resource type="Resource" path="res://world/interaction/shore_stone.tres" id="shore_stone_surface"]
+[ext_resource type="ArrayMesh" path="res://world/voyage/legacy_watch/terrain/meshes/basalt_columns.res" id="rock"]
+[ext_resource type="Material" path="res://world/voyage/legacy_watch/materials/basalt.tres" id="stone"]
+[ext_resource type="ConcavePolygonShape3D" path="res://world/voyage/legacy_watch/terrain/meshes/cliff_collision.res" id="shape"]
+[ext_resource type="ArrayMesh" path="res://world/voyage/legacy_watch/terrain/meshes/vegetation.res" id="flora"]
+[ext_resource type="Material" path="res://world/island/materials/fescue.tres" id="plants"]
+[ext_resource type="PackedScene" path="res://world/voyage/legacy_watch/terrain/routes/north.tscn" id="north"]
+[ext_resource type="PackedScene" path="res://world/voyage/legacy_watch/terrain/routes/west.tscn" id="west"]
+[ext_resource type="PackedScene" path="res://world/voyage/legacy_watch/terrain/routes/east.tscn" id="east"]
+[ext_resource type="PackedScene" path="res://world/voyage/legacy_watch/terrain/routes/south.tscn" id="south"]
+[ext_resource type="PackedScene" path="res://world/voyage/legacy_watch/terrain/routes/dock.tscn" id="dock"]
+
+[ext_resource type="ArrayMesh" path="res://world/voyage/legacy_watch/terrain/meshes/tower_paving.res" id="apron"]
+[ext_resource type="ConcavePolygonShape3D" path="res://world/voyage/legacy_watch/terrain/meshes/tower_paving_collision.res" id="apron_collider"]
+[ext_resource type="Material" path="res://world/voyage/legacy_watch/materials/masonry.tres" id="pavers"]
+[ext_resource type="PackedScene" path="res://world/voyage/legacy_watch/terrain/rockline/main_approach.tscn" id="approach"]
+[ext_resource type="PackedScene" path="res://world/voyage/legacy_watch/terrain/rockline/satellite.tscn" id="skerry"]
+[ext_resource type="PackedScene" path="res://world/voyage/legacy_watch/terrain/rope_bridge.tscn" id="bridge"]
+[ext_resource type="PackedScene" path="res://world/soundscape/rope_strain/rope_strain.tscn" id="strain"]
+[ext_resource type="PackedScene" path="res://world/voyage/legacy_watch/terrain/littoral.tscn" id="littoral"]
+[ext_resource type="PackedScene" path="res://world/voyage/legacy_watch/terrain/woodland.scn" id="woodland"]
+
+[ext_resource type="PackedScene" path="res://world/voyage/legacy_watch/ecology/dressing.scn" id="historic_habitat"]
+
+[node name="BasaltHeadland" type="Node3D"]
+
+[node name="ColumnarBasalt" type="MeshInstance3D" parent="." groups=["detail_basalt", "sea_reflection_occluder"]]
+mesh = ExtResource("rock")
+material_override = ExtResource("stone")
+
+[node name="CliffCollision" type="StaticBody3D" parent="." groups=["island_walkable"]]
+metadata/ground_surface = ExtResource("shore_stone_surface")
+
+[node name="CliffFacesAndCaps" type="CollisionShape3D" parent="CliffCollision"]
+shape = ExtResource("shape")
+
+[node name="FescueLichenAndSalt" type="MeshInstance3D" parent="."]
+mesh = ExtResource("flora")
+material_override = ExtResource("plants")
+
+[node name="LighthouseApron" type="MeshInstance3D" parent="." groups=["detail_apron"]]
+mesh = ExtResource("apron")
+material_override = ExtResource("pavers")
+
+[node name="PavedSurface" type="StaticBody3D" parent="LighthouseApron" groups=["island_walkable"]]
+metadata/ground_surface = ExtResource("shore_stone_surface")
+
+[node name="Flagging" type="CollisionShape3D" parent="LighthouseApron/PavedSurface"]
+shape = ExtResource("apron_collider")
+
+[node name="ServiceRoutes" type="Node3D" parent="."]
+
+[node name="North" parent="ServiceRoutes" instance=ExtResource("north")]
+
+[node name="West" parent="ServiceRoutes" instance=ExtResource("west")]
+
+[node name="East" parent="ServiceRoutes" instance=ExtResource("east")]
+
+[node name="South" parent="ServiceRoutes" instance=ExtResource("south")]
+
+[node name="Dock" parent="ServiceRoutes" instance=ExtResource("dock")]
+
+[node name="Littoral" parent="." instance=ExtResource("littoral")]
+
+[node name="Woodland" parent="." instance=ExtResource("woodland")]
+
+[node name="BridgeApproach" parent="." instance=ExtResource("approach")]
+
+[node name="Satellite" parent="." instance=ExtResource("skerry")]
+position = Vector3(-48, 0, 36)
+
+[node name="RopeBridge" parent="." instance=ExtResource("bridge")]
+
+[node name="RopeStrain" parent="RopeBridge" instance=ExtResource("strain")]
+
+[node name="CoastalHabitat" parent="." instance=ExtResource("historic_habitat")]

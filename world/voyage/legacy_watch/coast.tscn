@@ -1,0 +1,14 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://world/voyage/legacy_watch/LegacyWatchCoast.cs" id="site"]
+[ext_resource type="Image" path="res://world/voyage/legacy_watch/coastal_bed.res" id="survey"]
+[ext_resource type="PackedScene" path="res://world/voyage/legacy_watch/terrain/landform.tscn" id="terrain"]
+[ext_resource type="PackedScene" path="res://world/voyage/legacy_watch/landing.tscn" id="landing"]
+
+[node name="LegacyWatchCoast" type="Node3D"]
+script = ExtResource("site")
+Soundings = ExtResource("survey")
+
+[node name="BasaltIsland" parent="." instance=ExtResource("terrain")]
+
+[node name="WatchStationMooring" parent="." instance=ExtResource("landing")]

@@ -1,0 +1,70 @@
+using Godot;
+using System;
+using System.Collections.Generic;
+
+public partial class LegacyWatchCoast : Node3D
+{
+    private const float SurveyCellMetres = 1f;
+    private static readonly Vector2I SurveySize = new(320, 320);
+    private readonly HashSet<ShaderMaterial> _stone = [];
+    private readonly HashSet<ShaderMaterial> _basalt = [];
+    private readonly HashSet<ShaderMaterial> _habitat = [];
+    private ShaderMaterial _sediment;
+
+    [Export] public Image Soundings { get; set; }
+
+    public override void _Ready()
+    {
+        if (Soundings == null || Soundings.GetSize() != SurveySize || Soundings.GetFormat() != Image.Format.Rgbah)
+            throw new InvalidOperationException("The original watch needs its 320 by 320 RGBAh survey.");
+        var terrain = GetNode<Node3D>("BasaltIsland");
+        LoadStoneMaterials(terrain, ImageTexture.CreateFromImage(Soundings));
+        _sediment = RequireMaterial(terrain.GetNode<MeshInstance3D>("Littoral/ContinentalShelf"));
+        foreach (var child in terrain.GetNode<Node3D>("CoastalHabitat").FindChildren("*", "MultiMeshInstance3D", true, false))
+            _habitat.Add(RequireMaterial((MultiMeshInstance3D)child));
+        ApplySiteFrame();
+        SetNotifyTransform(true);
+    }
+
+    private void LoadStoneMaterials(Node3D terrain, ImageTexture survey)
+    {
+        foreach (var node in terrain.FindChildren("*", "MeshInstance3D", true, false))
+        {
+            if (!node.IsInGroup("detail_basalt") && !node.IsInGroup("detail_steps") && !node.IsInGroup("detail_apron"))
+                continue;
+            var stone = RequireMaterial((MeshInstance3D)node);
+            if (node.IsInGroup("detail_basalt")) _basalt.Add(stone);
+            if (!_stone.Add(stone)) continue;
+            stone.SetShaderParameter("stone_terrain", survey);
+            stone.SetShaderParameter("stone_cell_m", SurveyCellMetres);
+            stone.SetShaderParameter("coastal_grid", new Vector4(1f / SurveySize.X, 1f / SurveySize.Y, 0.5f, 0.5f));
+        }
+    }
+
+    public override void _Notification(int what)
+    {
+        if (what == NotificationTransformChanged && IsInsideTree() && IsNodeReady())
+            ApplySiteFrame();
+    }
+
+    private void ApplySiteFrame()
+    {
+        var frame = GlobalTransform.AffineInverse();
+        foreach (var material in _stone)
+        {
+            material.SetShaderParameter("stone_coast_from_world", frame);
+        }
+        foreach (var material in _basalt)
+        {
+            material.SetShaderParameter("wet_coast_from_world", frame);
+        }
+        foreach (var material in _habitat)
+        {
+            material.SetShaderParameter("site_from_world", frame);
+        }
+        _sediment.SetShaderParameter("coast_from_world", frame);
+    }
+
+    private static ShaderMaterial RequireMaterial(GeometryInstance3D mesh) =>
+        mesh.MaterialOverride as ShaderMaterial ?? throw new InvalidOperationException($"{mesh.Name} needs a site material.");
+}

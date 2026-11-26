@@ -1,0 +1,54 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://world/voyage/legacy_watch/LegacyWatchProps.cs" id="props"]
+[ext_resource type="PackedScene" path="res://world/voyage/legacy_watch/lighthouse.tscn" id="tower"]
+[ext_resource type="PackedScene" path="res://world/quarters/quarters.tscn" id="quarters"]
+[ext_resource type="PackedScene" path="res://world/instruments/acoustic_mirror.tscn" id="mirror"]
+[ext_resource type="PackedScene" path="res://world/instruments/weather_shelter.tscn" id="windbreak"]
+[ext_resource type="PackedScene" path="res://world/instruments/calibration_needle.tscn" id="needle"]
+[ext_resource type="PackedScene" path="res://world/harbour/hydrophone_bridge.tscn" id="cantilever"]
+[ext_resource type="PackedScene" path="res://world/harbour/warning_buoy.tscn" id="buoy"]
+[ext_resource type="PackedScene" path="res://world/harbour/diesel_station.tscn" id="diesel"]
+[ext_resource type="PackedScene" path="res://world/harbour/supply_jetty.tscn" id="jetty"]
+[ext_resource type="PackedScene" path="res://world/harbour/models/leviathan_mooring.gltf" id="mooring"]
+
+[node name="LegacyWatchFacilities" type="Node3D"]
+script = ExtResource("props")
+
+[node name="LighthouseSite" type="Node3D" parent="."]
+position = Vector3(0, 22, 0)
+
+[node name="Lighthouse" parent="LighthouseSite" instance=ExtResource("tower")]
+
+[node name="Quarters" parent="LighthouseSite" instance=ExtResource("quarters")]
+
+[node name="Instruments" type="Node3D" parent="."]
+
+[node name="AcousticMirror" parent="Instruments" instance=ExtResource("mirror")]
+position = Vector3(-6, 18, -15)
+rotation = Vector3(0, 0.46, 0)
+
+[node name="WeatherShelter" parent="Instruments" instance=ExtResource("windbreak")]
+position = Vector3(1, 18, -14)
+rotation = Vector3(0, 0.20, 0)
+
+[node name="CalibrationNeedle" parent="Instruments" instance=ExtResource("needle")]
+position = Vector3(23, 19, -2)
+rotation = Vector3(0, 0.59341195, 0)
+
+[node name="Harbour" type="Node3D" parent="."]
+
+[node name="HydrophoneCantilever" parent="Harbour" instance=ExtResource("cantilever")]
+position = Vector3(-25, 15, 2)
+
+[node name="WarningBuoy" parent="Harbour" instance=ExtResource("buoy")]
+position = Vector3(-77, 0, 2)
+
+[node name="DieselStation" parent="Harbour" instance=ExtResource("diesel")]
+position = Vector3(8, 13, 13)
+
+[node name="SupplyJetty" parent="Harbour" instance=ExtResource("jetty")]
+position = Vector3(2, 2, 21)
+
+[node name="SubmergedMooring" parent="Harbour" groups=["wave_barrier"] instance=ExtResource("mooring")]
+position = Vector3(-9.8, -2.3, -24.8)

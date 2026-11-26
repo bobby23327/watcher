@@ -1,0 +1,17 @@
+[gd_resource type="Resource" format=3]
+
+[ext_resource type="Script" path="res://world/island/authoring/RouteProfile.cs" id="1"]
+
+[ext_resource type="Resource" path="res://world/voyage/legacy_watch/terrain/routes/service_gates.tres" id="gates"]
+
+[resource]
+script = ExtResource("1")
+Station = &"south"
+Gates = ExtResource("gates")
+Terminus = 1
+JunctionStops = Dictionary[int, StringName]({11: &"dock_fork"})
+Waypoints = PackedVector3Array(0, 22, 5.1, 0.6, 22, 6.25, 1.19, 22, 7.64, 1.6, 21.77, 8.4, 0.5, 20.66, 10.2, -1.7, 19.35, 10.9, -3.5, 18.2, 12.5, -3.9, 17.2, 14.0, -3.0, 16.2, 15.33, -1.0, 15.07, 16.0, 0.95, 14.0, 15.68, 4.25, 13, 16.75, 5.55, 13, 17.18, 6.65, 13, 17.05)
+RetainedCut = PackedVector3Array(0,22,5.1, 0.6,22,6.25, 1.19,22,7.64, 1.6,21.77,8.4, 0.5,20.66,10.2, -1.7,19.35,10.9, -3.5,18.2,12.5, -3.9,17.2,14.0, -3.0,16.2,15.33, -1.0,15.07,16.0, 0.95,14.0,15.68, 2.5,13,15.9, 6,13,16.1)
+RailingSide = -1
+CableCount = 5
+MasonrySeed = 54752

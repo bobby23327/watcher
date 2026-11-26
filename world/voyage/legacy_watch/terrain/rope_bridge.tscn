@@ -1,0 +1,19 @@
+[gd_scene format=3]
+
+[ext_resource type="Resource" path="res://world/interaction/wood.tres" id="wood_surface"]
+
+[ext_resource type="Script" path="res://world/island/rope_bridge/CoastalRopeBridge.cs" id="1"]
+[ext_resource type="Resource" path="res://world/voyage/legacy_watch/terrain/coastal_bridge_condition.tres" id="2"]
+
+[node name="CoastalRopeBridge" type="Node3D" groups=["suspension_bridge"]]
+metadata/ground_surface = ExtResource("wood_surface")
+script = ExtResource("1")
+MainAnchor = Vector3(-20, 15, 12)
+OuterAnchor = Vector3(-36, 15, 29)
+Condition = ExtResource("2")
+
+[node name="MainLanding" type="Marker3D" parent="."]
+position = Vector3(-20, 15, 12)
+
+[node name="OuterLanding" type="Marker3D" parent="."]
+position = Vector3(-36, 15, 29)

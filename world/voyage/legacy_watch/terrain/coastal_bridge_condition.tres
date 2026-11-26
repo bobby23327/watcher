@@ -1,0 +1,20 @@
+[gd_resource type="Resource" script_class="BridgeConditionProfile" format=3]
+
+[ext_resource type="Script" path="res://world/island/rope_bridge/BridgeConditionProfile.cs" id="1"]
+[ext_resource type="Script" path="res://world/island/rope_bridge/HandrailBreakSpec.cs" id="2"]
+[ext_resource type="Script" path="res://world/island/rope_bridge/WornPlankSpec.cs" id="3"]
+
+[sub_resource type="Resource" id="Handrail"]
+script = ExtResource("2")
+Position = 0.56
+Side = 1
+
+[sub_resource type="Resource" id="Plank"]
+script = ExtResource("3")
+Bay = 8
+Plank = 1
+
+[resource]
+script = ExtResource("1")
+BrokenHandrails = Array[ExtResource("2")]([SubResource("Handrail")])
+WornPlanks = Array[ExtResource("3")]([SubResource("Plank")])
