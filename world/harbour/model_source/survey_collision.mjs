@@ -1,28 +1,27 @@
 import {writeFileSync} from 'node:fs';
 import {add, blend, cross, mul, sub, unit, X} from './mesh.mjs';
-import {bowRailPath, stations, section} from './survey_launch.mjs';
+import {bowRailPath, cockpitSole, foredeckEnd, stations, stationAt, section} from './survey_launch.mjs';
 import {canopyPosts} from './survey_wheelhouse.mjs';
 
-const foredeckEnd = -1.81;
-const soleHeight = .40;
 const transomThickness = .105;
+const soundingInset = .04;
+const propellerSoundingZ = 4.05;
 const hullOutput = new URL('../../../game/voyage/boat/launch_hull.tscn', import.meta.url);
 const coordinates = points => points.flat().map(value => Number(value.toFixed(4))).join(', ');
 
 function cockpitSection(station, side) {
   const skin = section(station, side);
-  const above = skin.findIndex(point => point[1] > soleHeight);
+  const above = skin.findIndex(point => point[1] > cockpitSole);
   if (above < 1) throw new RangeError('Cockpit sole must intersect the plated side.');
   const low = skin[above-1], high = skin[above];
-  const sole = blend(low, high, (soleHeight-low[1])/(high[1]-low[1]));
+  const sole = blend(low, high, (cockpitSole-low[1])/(high[1]-low[1]));
   return { bottom: [...skin.slice(0, above), sole], side: [sole, ...skin.slice(above)] };
 }
 
 function sectionsAtBulkhead() {
   const aft = stations.findIndex(([z]) => z > foredeckEnd);
   if (aft < 1) throw new RangeError('The cockpit bulkhead must lie between hull stations.');
-  const a = stations[aft-1], b = stations[aft];
-  const shared = blend(a, b, (foredeckEnd-a[0])/(b[0]-a[0]));
+  const shared = stationAt(foredeckEnd);
   return {fore: [...stations.slice(0,aft), shared], aft: [shared, ...stations.slice(aft)]};
 }
 
@@ -58,8 +57,8 @@ function hullShapes(fore, aft) {
   const stern = sides.flatMap(sign => cockpitSection(aft.at(-1),sign).side);
   shapes.set('Transom', [...stern, ...stern.map(([x,y,z]) => [x,y,z-transomThickness])]);
   canopyPosts.forEach((post,i) => fitRail(shapes,'CanopyPost'+i+'_',post,.031));
-  fitRail(shapes, 'PortBowRail', bowRailPath(-1), .022);
-  fitRail(shapes, 'StarboardBowRail', bowRailPath(1), .022);
+  fitRail(shapes, 'PortBowRail', bowRailPath(-1), .024);
+  fitRail(shapes, 'StarboardBowRail', bowRailPath(1), .024);
   return shapes;
 }
 
@@ -94,15 +93,25 @@ function floatProbes() {
   });
 }
 
+function soundingPoints() {
+  const bow = stations[2], forward = stations[4], midship = stations[7], aft = stations[10];
+  const pair = frame => {
+    const halfWidth = immersedSection(frame).beam - soundingInset;
+    if (halfWidth <= 0) throw new RangeError('A sounding pair must lie inside the design waterline.');
+    return [[-halfWidth, frame[0]], [halfWidth, frame[0]]];
+  };
+  return [[0,bow[0]], ...pair(forward), ...pair(midship), [0,midship[0]], ...pair(aft), [0,propellerSoundingZ]];
+}
+
 export function bakeLaunchCollision() {
   const {fore, aft} = sectionsAtBulkhead();
   const shapes = hullShapes(fore, aft);
   const drySection = (frame,floor) => [section(frame,1)[10][0],floor,frame[0]];
   const drySections = [...fore.map(frame => drySection(frame,frame[3]-.031)),
-    ...aft.map(frame => drySection(frame,soleHeight))];
+    ...aft.map(frame => drySection(frame,cockpitSole))];
   const resources = Array.from(shapes, ([name,points]) =>
     `[sub_resource type="ConvexPolygonShape3D" id="${name}"]\npoints = PackedVector3Array(${coordinates(points)})`);
-  const node = `[node name="LaunchHull" type="RigidBody3D"]\nmetadata/dry_sections = PackedVector3Array(${coordinates(drySections)})\nmetadata/float_probes = PackedVector4Array(${coordinates(floatProbes())})`;
+  const node = `[node name="LaunchHull" type="RigidBody3D"]\nmetadata/dry_sections = PackedVector3Array(${coordinates(drySections)})\nmetadata/float_probes = PackedVector4Array(${coordinates(floatProbes())})\nmetadata/sounding_points = PackedVector2Array(${coordinates(soundingPoints())})`;
   const children = Array.from(shapes.keys(), name =>
     `[node name="${name}" type="CollisionShape3D" parent="."]\nshape = SubResource("${name}")`);
   writeFileSync(hullOutput, ['[gd_scene format=3]', ...resources, node, ...children].join('\n\n')+'\n');

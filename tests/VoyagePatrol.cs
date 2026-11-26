@@ -62,6 +62,7 @@ public partial class VoyagePatrol : AsyncSceneTest
     {
         var berth = Voyage.Chart.HomeBerth;
         await WaitFor(() => CoastReady(berth), "Home berth did not load.");
+        CheckBerthHullClearance(berth);
         Player.PlaceVoyager(berth.Land + Vector3.Up * SpawnClearance, berth.Yaw, 0f, Vector3.Zero);
         await Ticks(3);
         await Tap(Use);
@@ -138,12 +139,17 @@ public partial class VoyagePatrol : AsyncSceneTest
 
     private void CheckHelmSightline()
     {
+        const float HelmEyeAboveWaterlineMeters = 1.80f;
+        const float EyeHeightToleranceMeters = 0.015f;
         const float MaximumEyeToReceiverMeters = 0.70f;
         const float MinimumHorizonGap = 0.06f;
         var receiver = Voyage.Boat.BearingReceiver;
         var casing = receiver.GetNode<MeshInstance3D>("Housing/ReceiverCabinet");
         var face = casing.Mesh.GetAabb();
         var eye = Player.Lens;
+        float eyeHeight = Voyage.Boat.ToLocal(eye.GlobalPosition).Y;
+        Require(Mathf.Abs(eyeHeight - HelmEyeAboveWaterlineMeters) < EyeHeightToleranceMeters,
+            $"The pilot's eye should be 1.80m above the launch waterline, got {eyeHeight:F3}m.");
         Require(eye.GlobalPosition.DistanceTo(receiver.GlobalPosition) < MaximumEyeToReceiverMeters,
             "The bearing receiver must remain within arm's reach.");
         var ahead = eye.GlobalPosition - Voyage.Boat.GlobalBasis.Z * 100f;
@@ -290,8 +296,11 @@ public partial class VoyagePatrol : AsyncSceneTest
         Player.PlaceVoyager(inWater, Mathf.Pi, 0f, Vector3.Zero);
         await Ticks(2);
         Require(Player.CurrentMedium != SurveyWalker.Medium.Land, "Open-water swimmer was treated as walking.");
+        float ladderDistance = Player.GlobalPosition.DistanceTo(Voyage.Boat.Ladder.GlobalPosition);
+        bool deckClear = Player.HasStandingRoom(Voyage.Boat.DeckExit.GlobalPosition);
         await Tap(Use);
-        Require(Player.GlobalPosition.DistanceTo(Voyage.Boat.DeckExit.GlobalPosition) < ArrivalTolerance, "Could not climb aboard from the water.");
+        Require(Player.GlobalPosition.DistanceTo(Voyage.Boat.DeckExit.GlobalPosition) < ArrivalTolerance,
+            $"Could not climb aboard from the water. Ladder distance {ladderDistance:F2} m, deck clear {deckClear}.");
         await Tap(Use);
         Require(Player.Piloting, "The pilot could not return to the helm.");
     }
@@ -314,6 +323,7 @@ public partial class VoyagePatrol : AsyncSceneTest
         var berth = Voyage.Chart.Berths[1];
         MoveBoatAtGlobal(berth.Boat.X, berth.Boat.Z - 3f, berth.Yaw);
         await WaitFor(() => CoastReady(berth), "Destination collision and facilities did not stream.");
+        CheckBerthHullClearance(berth);
         MoveBoatAtGlobal(berth.Boat.X, berth.Boat.Z, berth.Yaw);
         await Tap(Tie);
         Require(Voyage.Boat.Mooring == BoatMooring.Tied, "Destination mooring did not register.");
@@ -322,6 +332,16 @@ public partial class VoyagePatrol : AsyncSceneTest
         Voyage.RecoverToBerth();
         await WaitFor(() => !Player.Piloting, "Recovery did not restore the destination quay.");
         Require(Math.Abs(Voyage.GlobalPlayerPosition.Z - berth.Land.Z) < ArrivalTolerance, "Recovery returned to the wrong berth.");
+    }
+
+    private void CheckBerthHullClearance(VoyageBerth berth)
+    {
+        const float MinimumClearanceMeters = 0.015f;
+        var origin = Voyage.Origin;
+        var pose = new Transform3D(new Basis(Vector3.Up, berth.Yaw), berth.Boat - new Vector3(origin.X, 0, origin.Y));
+        using var contact = new KinematicCollision3D();
+        if (Voyage.Boat.TestMove(pose, Vector3.Zero, contact, MinimumClearanceMeters, recoveryAsCollision: true))
+            throw new InvalidOperationException($"The moored hull intersects {(contact.GetCollider() as Node)?.GetPath()} at {berth.Id}, contact {contact.GetPosition()}.");
     }
 
     private async Task CheckBoundary()

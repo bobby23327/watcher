@@ -69,9 +69,9 @@ public partial class VoyageHullWaterlineTest : AsyncSceneTest
         using var picture = await Capture();
         CheckSample(picture, dry, wet, new(0, 0, 0), "cockpit");
         CheckSample(picture, dry, wet, new(0.60f, 0, 1.70f), "quarter");
-        CheckSample(picture, wet, dry, new(1.27f, 0, 0), "outside beam");
-        CheckSample(picture, wet, dry, new(0.85f, 0, -3.01f), "outside raked bow");
-        CheckSample(picture, wet, dry, new(0, 0, 3.42f), "behind transom");
+        CheckSample(picture, wet, dry, new(1.47f, 0, 0), "outside beam");
+        CheckSample(picture, wet, dry, new(0.85f, 0, -3.63f), "outside raked bow");
+        CheckSample(picture, wet, dry, new(0, 0, 3.77f), "behind transom");
     }
 
     private async Task CheckContactFoam(Image dry)
@@ -89,8 +89,8 @@ public partial class VoyageHullWaterlineTest : AsyncSceneTest
         material.SetShaderParameter("wave_clock", clock.AsSingle() + 1.7f);
         using var moved = await Capture();
         material.SetShaderParameter("wave_clock", clock);
-        CheckPixel(rim, bare, _eye.UnprojectPosition(Offshore + Vector3.Right * 1.45f), "outside contact foam");
-        var probe = (Vector2I)_eye.UnprojectPosition(Offshore + new Vector3(1.05f, 0f, 0.35f)).Round();
+        CheckPixel(rim, bare, _eye.UnprojectPosition(Offshore + Vector3.Right * 1.59f), "outside contact foam");
+        var probe = (Vector2I)_eye.UnprojectPosition(Offshore + new Vector3(1.19f, 0f, 0.35f)).Round();
         float brighter = 0f, animated = 0f;
         for (int y = probe.Y - 18; y <= probe.Y + 18; y++)
         {

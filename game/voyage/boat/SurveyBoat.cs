@@ -15,12 +15,7 @@ public partial class SurveyBoat : RigidBody3D
     private const float RemoteStepSeconds = 0.5f;
     private const float DraftWithClearance = 0.6f;
     private const float DeepWaterSoundingMeters = 8f;
-    private const float PropellerReach = 3.70f;
-    private static readonly Vector2[] SoundingPoints = [
-        new(0, -3.08f), new(-0.80f, -2.16f), new(0.80f, -2.16f),
-        new(-0.98f, 0.35f), Vector2.Zero, new(0.98f, 0.35f),
-        new(-0.90f, 2.77f), new(0.90f, 2.77f), new(0, PropellerReach),
-    ];
+    private const string SoundingPointsMeta = "sounding_points";
     private const float MaximumAnchorDepth = 16f;
     private const float MinimumAnchorScope = 3f;
     private const float AnchorScopeRatio = 1.8f;
@@ -31,6 +26,8 @@ public partial class SurveyBoat : RigidBody3D
     private Func<Vector2, float> _soundDepth;
     private Func<Vector2, float> _surfaceHeight;
     private Vector3[] _drySections;
+    private Vector2[] _soundingPoints;
+    private float _hullSoundingRadius;
     private BoatBuoyancy _buoyancy;
     private BoatFeedback _feedback;
     private float _remoteElapsed = RemoteStepSeconds;
@@ -41,6 +38,7 @@ public partial class SurveyBoat : RigidBody3D
     {
         _drySections = GetMeta("dry_sections").AsVector3Array();
         if (_drySections.Length < 2) throw new InvalidOperationException("The launch needs dry sections from bow to stern.");
+        LoadHullSoundings();
         _buoyancy = new BoatBuoyancy(GetMeta("float_probes").AsVector4Array(),
             ProjectSettings.GetSetting("physics/3d/default_gravity").AsSingle());
         Mass = _buoyancy.Mass;
@@ -51,6 +49,26 @@ public partial class SurveyBoat : RigidBody3D
         DeckExit = GetNode<Marker3D>("Deck/DeckExit");
         Ladder = GetNode<Marker3D>("Deck/Ladder");
         BearingReceiver = GetNode<IslandBearingReceiver>("Deck/IslandBearingReceiver");
+    }
+
+    private void LoadHullSoundings()
+    {
+        if (!HasMeta(SoundingPointsMeta) || GetMeta(SoundingPointsMeta).VariantType != Variant.Type.PackedVector2Array)
+            throw new InvalidOperationException("The launch needs baked hull soundings in local XZ coordinates.");
+        _soundingPoints = GetMeta(SoundingPointsMeta).AsVector2Array();
+        Vector2 min = Vector2.Zero, max = Vector2.Zero;
+        float radiusSquared = 0f;
+        foreach (var point in _soundingPoints)
+        {
+            float lengthSquared = point.LengthSquared();
+            if (!float.IsFinite(lengthSquared)) throw new InvalidOperationException("Baked hull soundings must be finite.");
+            min = min.Min(point);
+            max = max.Max(point);
+            radiusSquared = Mathf.Max(radiusSquared, lengthSquared);
+        }
+        if (min.X >= 0f || min.Y >= 0f || max.X <= 0f || max.Y <= 0f)
+            throw new InvalidOperationException("Baked hull soundings must cover both ends and both sides of the launch.");
+        _hullSoundingRadius = Mathf.Sqrt(radiusSquared);
     }
 
     public void Configure(Func<Vector2, BoatWater> sample, Func<Vector2, float> soundDepth = null, Func<Vector2, float> surfaceHeight = null)
@@ -152,7 +170,7 @@ public partial class SurveyBoat : RigidBody3D
     {
         Vector2 across = BoatDrive.Across(forward);
         float shallowest = float.PositiveInfinity;
-        foreach (var local in SoundingPoints)
+        foreach (var local in _soundingPoints)
         {
             float depth = _soundDepth(at + across * local.X - forward * local.Y);
             if (!float.IsFinite(depth)) throw new InvalidOperationException("Hull soundings must be finite.");
@@ -199,7 +217,7 @@ public partial class SurveyBoat : RigidBody3D
 
     private bool HasSwingRoom(Vector2 at, float scope)
     {
-        float reach = scope + PropellerReach;
+        float reach = scope + _hullSoundingRadius;
         return Sample(at + Vector2.Right * reach).Depth >= DraftWithClearance
             && Sample(at + Vector2.Left * reach).Depth >= DraftWithClearance
             && Sample(at + Vector2.Up * reach).Depth >= DraftWithClearance

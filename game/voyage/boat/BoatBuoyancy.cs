@@ -8,9 +8,9 @@ internal sealed class BoatBuoyancy
     private const float LiftLimitHeight = 0.54f;
     private const float VerticalDragSeconds = 0.31f;
     private const float PitchDragGain = 1.22f;
-    private const float RollDragGain = 1.50f;
+    private const float RollDragGain = 1.38f;
     private const float ReserveLiftGain = 1f;
-    private const float ReserveDragSeconds = 0.08f;
+    private const float ReserveDragSeconds = 0.10f;
     private const float WaveLeadSeconds = 0.17f;
     private const float WaveLeadFilterSeconds = 0.13f;
     private const float MaximumWaveLeadMeters = 0.30f;

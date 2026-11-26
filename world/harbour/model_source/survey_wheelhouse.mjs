@@ -3,86 +3,111 @@ import {casing, tube} from './boatwright.mjs';
 
 const helmX = -.25;
 const chairZ = .65;
-const wheelHub = [helmX,1.12,.055];
+const helmRise = .28;
+const outboardSetback = .35;
+const wheelHub = [helmX,1.12+helmRise,.055];
 const shaftRake = -Math.PI/7;
-const forwardPosts = [-.84,.79];
-export const canopyPosts = forwardPosts.flatMap(x => [
-  [[x,.40,-.90],[x,1.15,-.92],[x,2.33,-.65]],
-  [[x,.40,1.37],[x,1.24,1.34],[x,2.32,.89]],
-]);
-const roofStations = [[-1.10,.69,2.31],[-1.03,.87,2.34],[-.84,.92,2.365],
-  [.62,.94,2.355],[1.02,.90,2.325],[1.12,.76,2.30]];
+const raised = ([x,y,z]) => [x,y+helmRise,z];
+const raisedRows = rows => rows.map(([y,...section]) => [y+helmRise,...section]);
 
-function canopyPoint([z,w,h], fraction, drop = 0) {
-  return [w*fraction, h+.115*(1-fraction*fraction)-drop, z];
+const windshieldRake = .2254;
+const windshieldHalfHeight = .3825;
+const windshieldHalfBeam = .88;
+const quarterBeam = .12;
+const quarterRun = .37;
+const roofRows = [[-1.28,.70,2.57],[-1.18,.89,2.625],[-.89,.98,2.665],
+  [-.58,1.02,2.67],[.68,1.035,2.64],[1.15,1.005,2.62],[1.27,.90,2.57]];
+const roofThickness = .072;
+
+function glassCorner(side, upper, quarter = false) {
+  const edge = upper * windshieldHalfHeight;
+  const run = quarter ? quarterRun : 0;
+  return [side*(windshieldHalfBeam+(quarter ? quarterBeam : 0)),
+    1.545+helmRise+edge*Math.cos(windshieldRake)-run*Math.tan(windshieldRake),
+    -.819+edge*Math.sin(windshieldRake)+run];
 }
 
-function canvasTop(g) {
-  for (let row = 1; row < roofStations.length; row++) {
-    const fore = roofStations[row-1], aft = roofStations[row];
-    for (let j = -4; j < 4; j++) {
-      const a = j/4, b = (j+1)/4;
-      const skin = [canopyPoint(fore,a),canopyPoint(aft,a),canopyPoint(aft,b),canopyPoint(fore,b)];
-      g.face(skin,'canvas');
-      g.face(skin.toReversed().map(p => add(p,[0,-.034,0])),'canvas');
+export const canopyPosts = [-1,1].flatMap(side => [
+  [[side*.93,.40,-.94],glassCorner(side,-1),glassCorner(side,1),[side*.97,2.60,-.64]],
+  [[side*1.03,.40,1.37],[side*1.025,1.49,1.35],[side*.975,2.58,1.02]],
+]);
+
+function roofPoint([z, halfBeam, edge], fraction, drop = 0) {
+  return [halfBeam*fraction, edge+.10*(1-fraction*fraction)-drop, z];
+}
+
+function hardtop(g) {
+  for (let row = 1; row < roofRows.length; row++) {
+    const fore = roofRows[row-1], aft = roofRows[row];
+    for (let j = -5; j < 5; j++) {
+      const a = j/5, b = (j+1)/5;
+      const skin = [roofPoint(fore,a),roofPoint(aft,a),roofPoint(aft,b),roofPoint(fore,b)];
+      g.face(skin,'ivory');
+      g.face(skin.toReversed().map(p => add(p,[0,-roofThickness,0])),'canvas');
     }
     for (const side of [-1,1]) {
-      const a = canopyPoint(fore,side), b = canopyPoint(aft,side);
-      const hem = [a,b,add(b,[0,-.081,0]),add(a,[0,-.081,0])];
-      g.face(side < 0 ? hem.toReversed() : hem,'canvas');
-      g.face(side < 0 ? hem : hem.toReversed(),'canvas');
-      tube(g,[add(a,[0,-.074,0]),add(b,[0,-.074,0])],.008,'rope');
+      const edge = [roofPoint(fore,side),roofPoint(aft,side),
+        roofPoint(aft,side,roofThickness),roofPoint(fore,side,roofThickness)];
+      g.face(side < 0 ? edge.toReversed() : edge,'teal');
     }
   }
-  for (const end of [roofStations[0],roofStations.at(-1)]) {
-    const arc = Array.from({length:9}, (_,i) => canopyPoint(end,i/4-1,.023));
-    tube(g,arc,.030,'timber');
+  roofEnd(g,roofRows[0],false);
+  roofEnd(g,roofRows.at(-1),true);
+  for (const side of [-1,1]) tube(g,roofRows.map(row => roofPoint(row,side,roofThickness)),.014,'tire');
+}
+
+function roofEnd(g, row, aft) {
+  for (let j = -5; j < 5; j++) {
+    const a = j/5, b = (j+1)/5;
+    const edge = [roofPoint(row,a),roofPoint(row,b),roofPoint(row,b,roofThickness),roofPoint(row,a,roofThickness)];
+    g.face(aft ? edge.toReversed() : edge,'teal');
   }
 }
 
 function frames(g) {
-  for (const [i,x] of forwardPosts.entries()) {
-    tube(g,canopyPosts[2*i],.031,'hardware');
-    tube(g,canopyPosts[2*i+1],.032,'hardware');
-    tube(g,[[x,1.80,1.07],[x,2.31,.46]],.018,'hardware');
-    for (const z of [-.90,1.37]) casing(g,x,z,[[.40,.16,.17,.025],[.43,.15,.16,.022]],['beam']);
-    g.pipe([x,2.32,-.70],[x,2.32,.93],.026,'timber');
+  for (const [i,side] of [-1,1].entries()) {
+    const fore = canopyPosts[2*i], aft = canopyPosts[2*i+1];
+    tube(g,fore,.035,'hardware');
+    tube(g,aft,.036,'hardware');
+    for (const [x,,z] of [fore[0],aft[0]])
+      casing(g,x,z,[[.40,.21,.20,.03],[.445,.19,.18,.03]],['beam']);
+    g.pipe(fore.at(-1),aft.at(-1),.023,'teal');
+    g.pipe([side*.94,2.38,.74],aft.at(-1),.021,'hardware');
   }
-  for (const [y,z] of [[1.17,-.905],[1.92,-.733],[2.31,-.65],[2.31,.89]])
-    g.pipe([forwardPosts[0],y,z],[forwardPosts[1],y,z],.025,'hardware');
-  g.pipe([-.013,1.17,-.905],[-.013,1.92,-.733],.012,'beam');
-  g.pipe([-.66,1.19,-.932],[-.30,1.61,-.834],.007,'beam');
-  g.pipe([-.42,1.49,-.86],[-.19,1.77,-.797],.012,'tire');
+  g.pipe(canopyPosts[0].at(-1),canopyPosts[2].at(-1),.026,'beam');
+  g.pipe(canopyPosts[1].at(-1),canopyPosts[3].at(-1),.026,'beam');
+  windscreenFrame(g);
 }
 
-function rolledSideCurtain(g) {
-  const x = -.877, y = 2.222;
-  const stations = [[-.56,.046],[-.49,.067],[-.21,.073],[-.18,.057],[.17,.073],
-    [.46,.070],[.49,.055],[.76,.069],[.81,.051]];
-  for (let i=1; i<stations.length; i++) {
-    const [za,ra] = stations[i-1], [zb,rb] = stations[i];
-    g.pipe([x,y,za],[x,y,zb],ra,'canvas',16,rb);
+function windscreenFrame(g) {
+  for (const edge of [-1,1]) {
+    const frame = [glassCorner(-1,edge,true),glassCorner(-1,edge),
+      glassCorner(1,edge),glassCorner(1,edge,true)];
+    tube(g,frame,.027,'beam');
   }
-  for (const z of [-.19,.49]) {
-    g.pipe([x,y,z-.018],[x,y,z+.018],.069,'rope',16);
-    g.beam([x-.035,y+.04,z],[x-.035,2.33,z],.025,.009,'rope');
+  for (const side of [-1,1]) {
+    const bottom = glassCorner(side,-1,true), top = glassCorner(side,1,true);
+    tube(g,[bottom,top,[side*.99,2.60,-.31]],.024,'hardware');
   }
-  for (const fraction of [-.48,.48]) {
-    const seam = roofStations.map(s => canopyPoint(s,fraction,-.002));
-    tube(g,seam,.003,'canvas',6);
-  }
+  g.pipe(glassCorner(0,-1),glassCorner(0,1),.015,'beam');
+  const blade = [[-.60,1.77,-.864],[-.25,2.03,-.801]];
+  g.pipe([-.78,1.48,-.924],blade[0],.009,'hardware');
+  tube(g,blade,.014,'tire');
 }
 
 function runningLights(g) {
-  for (const [x,glass] of [[-.89,'signal'],[.89,'marker']]) {
-    g.block([x,2.37,-.56],[.075,.075,.16],'beam');
-    g.pipe([x,2.39,-.56],[x,2.447,-.56],.039,glass,12);
-    g.pipe([x,2.445,-.56],[x,2.455,-.56],.042,'beam',12);
+  for (const [x,glass] of [[-.93,'signal'],[.93,'marker']]) {
+    g.block([x,2.691,-.56],[.145,.045,.17],'beam');
+    g.pipe([x,2.71,-.56],[x,2.76,-.56],.043,glass,12);
+    g.pipe([x,2.76,-.56],[x,2.777,-.56],.053,'beam',12);
   }
-  g.pipe([0,2.44,-.43],[0,2.72,-.40],.026,'ivory',12,.018);
-  g.pipe([0,2.71,-.40],[0,2.774,-.40],.039,'amber',14);
-  g.pipe([0,2.774,-.40],[0,2.79,-.40],.043,'beam');
-  g.pipe([.56,2.39,.84],[.60,2.96,.96],.009,'hardware',7,.003);
+  g.pipe([0,2.76,-.14],[0,3.06,-.06],.041,'hardware',12,.023);
+  g.pipe([0,3.04,-.06],[0,3.11,-.06],.046,'amber',14);
+  g.pipe([0,3.11,-.06],[0,3.129,-.06],.049,'beam',14);
+  g.pipe([.55,2.70,.72],[.59,3.27,.84],.013,'hardware',8,.004);
+  casing(g,0,.43,[[2.73,.24,.25,.04],[2.80,.27,.27,.054],[2.852,.23,.23,.05]],['beam','ivory']);
+  g.pipe([0,2.84,.43],[0,2.90,.43],.055,'hardware');
+  g.beam([-.32,2.914,.43],[.32,2.914,.43],.065,.096,'ivory');
 }
 
 function gauge(g, x, y, radius, heading) {
@@ -96,30 +121,32 @@ function gauge(g, x, y, radius, heading) {
       major ? .0035 : .002,.0028,i>11 ? 'ochre' : 'ivory');
   }
   g.beam([x,y,z+.016],[x+Math.sin(heading)*radius*.69,y+Math.cos(heading)*radius*.69,z+.016],.005,.003,'ochre');
-  g.pipe([x,y,z+.015],[x,y,z+.019],.006,'brass',12);
+  g.pipe([x,y,z+.017],[x,y,z+.019],.006,'brass',12);
 }
 
 function faceplateFasteners(g) {
   for (const x of [-.526,.026]) for (const y of [1.123,1.239]) {
-    g.pipe([x,y,-.089],[x,y,-.084],.008,'hardware',12);
-    g.beam([x-.004,y-.001,-.0838],[x+.004,y+.001,-.0838],.0016,.0018,'coal');
+    g.pipe(raised([x,y,-.089]),raised([x,y,-.084]),.008,'hardware',12);
+    g.beam(raised([x-.004,y-.001,-.0838]),raised([x+.004,y+.001,-.0838]),.0016,.0018,'coal');
   }
 }
 
 function dashboard(g) {
-  casing(g,helmX,-.47,[[.40,.54,.53,.055],[.46,.58,.56,.065],[.99,.59,.55,.065],
-    [1.06,.79,.70,.075],[1.285,.77,.70,.075],[1.306,.72,.66,.064]],['beam','teal','ivory','ivory','timber']);
-  g.block([helmX,1.18,-.106],[.59,.15,.034],'beam');
+  const upper = raisedRows([[.46,.58,.56,.065],[.99,.59,.55,.065],[1.06,.84,.70,.077],
+    [1.285,.82,.70,.075],[1.306,.77,.66,.064]]);
+  casing(g,helmX,-.47,[[.40,.60,.57,.055],[.46,.64,.59,.065],...upper],
+    ['beam','teal','teal','ivory','ivory','timber']);
+  g.block(raised([helmX,1.18,-.106]),[.59,.15,.034],'beam');
   faceplateFasteners(g);
-  gauge(g,-.43,1.19,.057,-.72);
-  gauge(g,-.30,1.19,.043,.91);
+  gauge(g,-.43,1.19+helmRise,.057,-.72);
+  gauge(g,-.30,1.19+helmRise,.043,.91);
   for (const x of [-.17,-.10,-.03]) {
-    g.pipe([x,1.18,-.098],[x,1.18,-.077],.016,'hardware');
-    g.pipe([x,1.18,-.079],[x,1.201,-.061],.007,'beam');
+    g.pipe(raised([x,1.18,-.098]),raised([x,1.18,-.077]),.016,'hardware');
+    g.pipe(raised([x,1.18,-.079]),raised([x,1.201,-.061]),.007,'beam');
   }
-  g.pipe([.116,1.15,-.34],[.18,1.33,-.28],.015,'hardware');
-  g.pipe([.16,1.335,-.28],[.203,1.335,-.28],.035,'tire');
-  g.pipe([helmX,1.017,-.16],wheelHub,.049,'beam');
+  g.pipe(raised([.116,1.15,-.34]),raised([.18,1.33,-.28]),.015,'hardware');
+  g.pipe(raised([.16,1.335,-.28]),raised([.203,1.335,-.28]),.035,'tire');
+  g.pipe(raised([helmX,1.017,-.16]),wheelHub,.049,'beam');
 }
 
 function steeringWheel(g) {
@@ -142,18 +169,20 @@ function steeringWheel(g) {
 
 function chair(g) {
   g.pipe([helmX,.402,chairZ],[helmX,.435,chairZ],.15,'beam');
-  g.pipe([helmX,.435,chairZ],[helmX,.673,chairZ],.065,'hardware');
-  casing(g,helmX,chairZ,[[.65,.47,.44,.07],[.67,.54,.50,.085],[.735,.54,.50,.085],
-    [.757,.48,.445,.07]],['teal','canvas','canvas']);
-  for (const dx of [-.17,.17]) tube(g,[[helmX+dx,.68,chairZ+.05],[helmX+dx,.70,chairZ+.24],[helmX+dx,.97,chairZ+.30]],.017,'hardware');
-  casing(g,helmX,chairZ+.27,[[.81,.45,.105,.03],[.83,.52,.13,.038],[1.03,.52,.13,.038,.035],
-    [1.052,.46,.105,.03,.038]],['canvas','canvas','canvas']);
+  g.pipe([helmX,.435,chairZ],[helmX,.715,chairZ],.084,'beam',12,.075);
+  g.pipe([helmX,.695,chairZ],raised([helmX,.673,chairZ]),.065,'hardware');
+  g.pipe([helmX,.713,chairZ],[helmX,.743,chairZ],.09,'hardware',12);
+  casing(g,helmX,chairZ,raisedRows([[.65,.47,.44,.07],[.67,.54,.50,.085],
+    [.735,.54,.50,.085],[.757,.48,.445,.07]]),['teal','canvas','canvas']);
+  for (const dx of [-.17,.17])
+    tube(g,[[helmX+dx,.68,chairZ+.05],[helmX+dx,.70,chairZ+.24],[helmX+dx,.97,chairZ+.30]].map(raised),.017,'hardware');
+  casing(g,helmX,chairZ+.27,raisedRows([[.81,.45,.105,.03],[.83,.52,.13,.038],
+    [1.03,.52,.13,.038,.035],[1.052,.46,.105,.03,.038]]),['canvas','canvas','canvas']);
 }
 
 export function fitWheelhouse(g) {
   frames(g);
-  canvasTop(g);
-  rolledSideCurtain(g);
+  hardtop(g);
   runningLights(g);
   dashboard(g);
   steeringWheel(g);
@@ -161,6 +190,7 @@ export function fitWheelhouse(g) {
 }
 
 export function outboard(g) {
+  g.group('Outboard',{translation:[0,0,outboardSetback]});
   for (const x of [-.15,.15]) g.beam([x,.71,3.04],[x,.36,3.38],.076,.08,'hardware');
   casing(g,0,3.37,[[-.47,.08,.36,.03,.04],[-.28,.16,.49,.045,.06],[.27,.19,.33,.06],
     [.39,.35,.49,.09]],['beam','beam','teal']);
@@ -176,4 +206,5 @@ export function outboard(g) {
     g.face(blade,'brass');
     g.face(blade.toReversed(),'brass');
   }
+  g.group(g.name);
 }

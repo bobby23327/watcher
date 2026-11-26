@@ -4,17 +4,19 @@ import {fitWheelhouse, outboard} from './survey_wheelhouse.mjs';
 
 // Loft stations give half breadth, keel height and sheer height from the raked stem aft.
 export const stations = [
-  [-3.52,.028,.53,.96],[-3.38,.24,.05,.92],[-3.08,.51,-.19,.85],[-2.68,.76,-.34,.79],
-  [-2.16,.94,-.43,.745],[-1.48,1.065,-.47,.71],[-.65,1.136,-.48,.69],[.35,1.154,-.47,.68],
-  [1.28,1.147,-.45,.68],[2.15,1.116,-.40,.69],[2.77,1.065,-.34,.71],[3.15,.996,-.29,.735]
+  [-4.10,.036,.52,1.17],[-3.93,.215,.055,1.12],[-3.57,.485,-.21,1.045],[-3.15,.755,-.365,.975],
+  [-2.56,1.012,-.46,.905],[-1.72,1.181,-.505,.855],[-.76,1.267,-.515,.825],[.34,1.307,-.505,.815],
+  [1.38,1.312,-.485,.815],[2.37,1.275,-.425,.825],[3.06,1.213,-.365,.85],[3.50,1.145,-.31,.875]
 ];
+export const foredeckEnd = -1.81;
+export const cockpitSole = .40;
 const finishes = ['teal','teal','beam','HullEnamel','HullEnamel','ivory','tire','timber','timber','ivory','teal'];
 
 export function section([z, w, keel, sheer], side) {
-  const chine = keel + (sheer-keel)*.32;
+  const chine = keel + (sheer-keel)*.29;
   const boot = Math.max(chine+.025, .035);
   const offsets = [[0,keel],[.53,keel+.085],[.84,chine],[.855,chine+.026],[.89,boot+.018],
-    [.975,sheer-.195],[.996,sheer-.095],[1.017,sheer-.068],[1.012,sheer-.027],
+    [.977,sheer-.232],[.990,sheer-.121],[1.017,sheer-.077],[1.012,sheer-.028],
     [.998,sheer],[.915,sheer-.012],[.845,Math.min(sheer-.03,.35)]];
   return offsets.map(([fraction,y]) => [side*w*fraction,y,z]);
 }
@@ -61,23 +63,26 @@ function endPlate(g, station, bow) {
   }
 }
 
-function breadth(z) {
+export function stationAt(z) {
   const index = stations.findIndex(s => s[0] >= z);
+  if (z === stations[0][0]) return stations[0];
   if (index < 1) throw new RangeError('Deck ordinate outside the loft.');
   const a = stations[index-1], b = stations[index];
-  return blend(a,b,(z-a[0])/(b[0]-a[0]))[1];
+  return blend(a,b,(z-a[0])/(b[0]-a[0]));
 }
 
 function paintedMark(g, side, points) {
   const plate = points.map(([u,v]) => {
-    const z = -1.14-side*u, y = .312+v;
+    const z = -1.94-side*u*1.24, y = .31+v*1.32;
     const index = stations.findIndex(s => s[0] >= z);
     const a = stations[index-1], b = stations[index];
-    const offset = s => {
-      const skin = section(s,side);
-      return blend(skin[4],skin[5],(y-skin[4][1])/(skin[5][1]-skin[4][1]))[0];
-    };
-    return [offset(a)+(offset(b)-offset(a))*(z-a[0])/(b[0]-a[0])+side*.004,y,z];
+    const fraction = (z-a[0])/(b[0]-a[0]);
+    const [lowA,highA] = section(a,side).slice(4,6);
+    const [lowB,highB] = section(b,side).slice(4,6);
+    const low = blend(lowA,lowB,fraction), high = blend(highA,highB,fraction);
+    const diagonal = side > 0 ? blend(lowA,highB,fraction) : blend(highA,lowB,fraction);
+    const [start,end] = y < diagonal[1] ? [low,diagonal] : [diagonal,high];
+    return [blend(start,end,(y-start[1])/(end[1]-start[1]))[0]+side*.006,y,z];
   });
   g.face(plate,'ivory');
 }
@@ -95,11 +100,17 @@ function hullNumber(g, side) {
 }
 
 function sole(g) {
-  const pitch = .148, top = .40;
-  for (let i = -7; i <= 7; i++) {
-    const x = pitch*i, rows = [-1.81,-1.48,-.65,.35,1.28,2.15,2.77,3.04];
+  const pitch = .148, top = cockpitSole;
+  const stern = stations.at(-1)[0]-.105;
+  const rows = [foredeckEnd,...stations.map(([z]) => z).filter(z => z > foredeckEnd && z < stern),stern];
+  const planksPerSide = Math.ceil(Math.max(...stations.map(([,w]) => w))*.92/pitch);
+  for (let i = -planksPerSide; i <= planksPerSide; i++) {
+    const x = pitch*i;
     for (let r = 1; r < rows.length; r++) {
-      const edges = z => [-1,1].map(s => Math.max(-breadth(z)*.92, Math.min(breadth(z)*.92, x+s*(pitch-.005)/2)));
+      const edges = z => {
+        const width = stationAt(z)[1]*.92;
+        return [-1,1].map(s => Math.max(-width, Math.min(width, x+s*(pitch-.005)/2)));
+      };
       const a = edges(rows[r-1]), b = edges(rows[r]);
       if (a[1] <= a[0] || b[1] <= b[0]) continue;
       const quad = [[a[0],top,rows[r-1]],[b[0],top,rows[r]],[b[1],top,rows[r]],[a[1],top,rows[r-1]]];
@@ -107,11 +118,11 @@ function sole(g) {
     }
   }
   for (const s of [-1,1])
-    g.beam([s*.72,.345,-1.70],[s*.72,.345,3.02],.08,.12,'pile');
+    g.beam([s*.84,top-.055,foredeckEnd+.08],[s*.84,top-.055,stern-.02],.08,.12,'pile');
 }
 
 function foredeck(g) {
-  const rows = stations.filter(s => s[0] <= -2.16).concat([[-1.81,breadth(-1.81),0,.725]]);
+  const rows = [...stations.filter(s => s[0] < foredeckEnd),stationAt(foredeckEnd)];
   const deckPoint = (station, fraction) => [fraction*station[1]*.923, station[3]-.031+.025*(1-Math.abs(fraction)),station[0]];
   for (let r = 1; r < rows.length; r++) {
     for (let i = -4; i < 4; i++) {
@@ -121,32 +132,39 @@ function foredeck(g) {
     }
   }
   const left = deckPoint(rows.at(-1),-1), right = deckPoint(rows.at(-1),1);
-  g.face([[left[0],.38,left[2]],[right[0],.38,right[2]],right,left],'teal');
-  casing(g,0,-2.42,[[.756,.74,.68,.075],[.786,.76,.70,.08],[.802,.70,.64,.065]],['beam','ivory']);
-  casing(g,0,-1.695,[[.40,1.09,.24,.027],[.535,1.12,.25,.026],[.552,1.10,.235,.020]],['teal','timber']);
-  for (const x of [-.22,.22]) g.block([x,.813,-2.70],[.09,.023,.055],'hardware');
-  g.pipe([-.065,.818,-2.19],[.065,.818,-2.19],.017,'brass');
-  cleat(g,0,.862,-3.08,.35);
+  g.face([[left[0],cockpitSole-.02,left[2]],[right[0],cockpitSole-.02,right[2]],right,left],'teal');
+  const hatchZ = -2.73, hatchTop = stationAt(hatchZ)[3]+.036;
+  casing(g,0,hatchZ,[[hatchTop-.07,.91,.72,.095],[hatchTop-.018,.93,.74,.10],[hatchTop,.86,.67,.085]],['beam','ivory']);
+  for (const x of [-.28,.28]) g.block([x,hatchTop+.011,hatchZ-.255],[.11,.023,.068],'hardware');
+  g.pipe([-.09,hatchTop+.026,hatchZ+.27],[.09,hatchTop+.026,hatchZ+.27],.019,'brass');
+  casing(g,0,foredeckEnd+.115,[[cockpitSole,1.34,.24,.032],[.57,1.36,.25,.032],[.59,1.32,.23,.025]],['teal','timber']);
+  const cleatZ = -3.53;
+  cleat(g,0,stationAt(cleatZ)[3]-.015,cleatZ,.39);
+  const fairleadZ = -3.27, [,width,,sheer] = stationAt(fairleadZ);
+  for (const side of [-1,1]) cleat(g, side*width*.70, sheer-.018,fairleadZ,.21);
 }
 
-const railingBases = [[.875,.75,-2.13],[.674,.79,-2.65],[.375,.85,-3.10]];
-export const bowRailPath = side => [[side*.94,.735,-1.82],
-  ...railingBases.map(([x,y,z]) => [side*x,y+.245,z]), [side*.18,.95,-3.29]];
+const railingBases = [-1.86,-2.37,-2.91,-3.43,-3.82].map(z => {
+  const [,width,,sheer] = stationAt(z);
+  return [width*.88,sheer-.012,z];
+});
+export const bowRailPath = side => railingBases.map(([x,y,z]) => [side*x,y+.30,z]);
 
 function bowRails(g) {
   for (const s of [-1,1]) {
     const path = bowRailPath(s);
     railingBases.forEach(([x,y,z],i) => {
-      g.pipe([s*x,y-.04,z],path[i+1],.016,'hardware');
-      g.pipe([s*x,y-.03,z],[s*x,y+.012,z],.038,'beam');
+      g.pipe([s*x,y-.038,z],path[i],.021,'hardware');
+      g.pipe([s*x,y-.022,z],[s*x,y+.013,z],.043,'beam');
     });
-    tube(g,path,.022,'hardware');
-    cleat(g,s*.93,.727,2.78,.29);
+    tube(g,path,.024,'hardware');
+    const studZ = 3.09, [,width,,sheer] = stationAt(studZ);
+    cleat(g,s*width*.86,sheer-.021,studZ,.34);
   }
 }
 
 function rescueRing(g) {
-  const centre = [-.64,.89,2.74], radius = .25, cord = .052;
+  const centre = [-.81,1.02,3.12], radius = .27, cord = .055;
   g.ring(centre,Z,radius,cord,'red',40,10);
   for (let band = 0; band < 4; band++) {
     const angle = band*Math.PI/2+.48;
@@ -154,15 +172,18 @@ function rescueRing(g) {
     tube(g,arc,cord+.003,'ivory');
   }
   g.ring(centre,Z,radius+.073,.009,'rope',40);
-  g.pipe([-.64,.40,2.82],[-.64,1.13,2.82],.024,'hardware');
+  g.pipe([centre[0],cockpitSole,centre[2]+.068],[centre[0],centre[1]+.27,centre[2]+.068],.025,'hardware');
 }
 
 function boardingLadder(g) {
-  for (const z of [2.01,2.38])
-    tube(g,[[.99,.69,z],[1.04,.80,z],[1.10,.81,z],[1.155,.75,z],[1.155,-.31,z]],.024,'hardware');
-  for (const y of [-.25,.00,.25,.50]) {
-    g.pipe([1.155,y,2.01],[1.155,y,2.38],.020,'hardware');
-    g.pipe([1.155,y,2.07],[1.155,y,2.32],.027,'tire');
+  const x = 1.39, fore = 2.31, aft = 2.73;
+  for (const z of [fore,aft]) {
+    const [,width,,sheer] = stationAt(z);
+    tube(g,[[width*.91,sheer-.022,z],[width*.96,sheer+.095,z],[x-.035,sheer+.08,z],[x,sheer-.036,z],[x,-.42,z]],.025,'hardware');
+  }
+  for (const y of [-.34,-.08,.18,.44,.70]) {
+    g.pipe([x,y,fore],[x,y,aft],.022,'hardware');
+    g.pipe([x,y,fore+.067],[x,y,aft-.067],.029,'tire');
   }
 }
 
@@ -177,7 +198,7 @@ export function surveyLaunch() {
   outboard(g);
   rescueRing(g);
   boardingLadder(g);
-  const bitterEnd = coil(g,[.64,.418,2.29],3,.07,.145,.013);
-  tube(g,[bitterEnd,[.86,.418,2.36],[.88,.46,2.56],[.93,.75,2.74]],.013,'rope');
+  const bitterEnd = coil(g,[.78,.418,2.67],3,.07,.156,.014);
+  tube(g,[bitterEnd,[.99,.418,2.77],[1.05,.46,2.92],[1.04,.855,3.09]],.014,'rope');
   return g;
 }
