@@ -56,8 +56,9 @@ public partial class CoastalHabitatTest : AsyncSceneTest
             var mesh = rock as MeshInstance3D ?? rock.FindChildren("*", "MeshInstance3D").Cast<MeshInstance3D>().First();
             if (mesh.GetActiveMaterial(0) is not ShaderMaterial material ||
                 material.ResourcePath != "res://world/ecology/kittiwake/reef.tres" ||
-                material.GetShaderParameter("habitat_climate").As<Texture2D>()?.ResourcePath != "res://world/ecology/kittiwake/climate.png")
-                throw new InvalidOperationException("Streamed relief did not bind its own island climate.");
+                material.GetShaderParameter("habitat_climate").As<Texture2D>()?.ResourcePath != "res://world/ecology/kittiwake/climate.png" ||
+                material.GetShaderParameter("habitat_moss").As<Texture2D>()?.ResourcePath != "res://world/ecology/kittiwake/moss.png")
+                throw new InvalidOperationException("Streamed relief did not bind its island climate and moss fields.");
             VerifyDistribution(reef.GetNode<HabitatMotion>("CoastalHabitat"), false);
         }
         finally { reef.Free(); }
@@ -144,10 +145,27 @@ public partial class CoastalHabitatTest : AsyncSceneTest
         await Capture("coast-patrol", _colony + (_colonyEye - _colony) * 2.4f + Vector3.Up * 1.5f,
             _colony + Vector3.Up * 1.6f, -0.9f);
         _station.Clock.SetHour(9.75);
+        await CaptureRockAndSand();
         await Capture("pool-floor", new(-15.5f, 1.84f, 32.5f), new(-15.5f, -0.55f, 30.5f), -0.9f);
         if (_station.SetWeather(WatchStation.SeaState.Squall) != Error.Ok) throw new InvalidOperationException("Cannot select storm.");
         _sea.SetSeaState(Vector2.Right);
         await Capture("outer-reef-squall", _colonyEye, _colony, 0.4f);
+    }
+
+    private async Task CaptureRockAndSand()
+    {
+        var seaward = (_colonyEye - _colony) * new Vector3(1, 0, 1);
+        var offshore = _colony + seaward * 5.1f;
+        const float boatTideM = -0.50f, eyeAboveSwellM = 3.8f;
+        offshore.Y = boatTideM + eyeAboveSwellM + _sea.TerrainSurvey.OffshoreRiseAt(SiteLayout.Horizontal(offshore), _sea.OffshoreRiseMeters);
+        await Capture("offshore-moss", offshore, _colony + Vector3.Up * 6.0f, boatTideM);
+        await Capture("exposed-sand", new(-12, 2.9f, 28.8f), new(-9, 0.55f, 25.0f), -0.90f);
+        var shore = _colony + seaward * 1.45f;
+        var bed = -_sea.TerrainSurvey.ShoreProfile(SiteLayout.Horizontal(shore), 0).Depth;
+        var target = new Vector3(shore.X, bed, shore.Z);
+        var eye = target + seaward * 0.62f;
+        eye.Y = Mathf.Min(0.40f, bed + 1.65f);
+        await Capture("submerged-shingle", eye, target, 0.95f);
     }
 
     private async Task Capture(string name, Vector3 eye, Vector3 target, float tide)

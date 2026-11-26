@@ -4,21 +4,24 @@ using System.IO;
 
 public partial class BakeHabitat : ResourceBake
 {
+    private enum Products { All, SurfaceMaterials }
+
     protected override void Bake()
     {
         if (RenderingServer.GetRenderingDevice() == null)
             throw new InvalidOperationException("Use Forward+ to persist MultiMesh transforms and custom data.");
         var args = OS.GetCmdlineUserArgs();
-        if (args.Length != 1) throw new ArgumentException("Pass one HabitatBakePlan resource path.");
+        var products = args.Length switch { 1 => Products.All, 2 when args[1] == "--surfaces" => Products.SurfaceMaterials,
+            _ => throw new ArgumentException("Pass a HabitatBakePlan path and optionally --surfaces.") };
         var plan = GD.Load<HabitatBakePlan>(args[0]) ?? throw new ArgumentException($"Invalid habitat plan {args[0]}.");
         plan.Validate();
         var root = GD.Load<PackedScene>(plan.SourceScene).Instantiate<Node3D>();
-        try { Generate(plan, root); }
+        try { Generate(plan, root, products); }
         finally { root.Free(); }
         Quit();
     }
 
-    private static void Generate(HabitatBakePlan plan, Node3D root)
+    private static void Generate(HabitatBakePlan plan, Node3D root, Products products)
     {
         if (root is WatchStation)
         {
@@ -28,12 +31,14 @@ public partial class BakeHabitat : ResourceBake
         var geometry = new HabitatGeometry(plan, root);
         var grid = new HabitatGrid(geometry, plan.Survey, plan.MeanTideMeters);
         var climate = new HabitatClimate(plan, geometry, grid);
+        SaveSurfaces(plan, climate, grid);
+        if (products == Products.SurfaceMaterials) return;
         var dressing = new HabitatScatter(plan, grid, climate).Build(geometry);
-        try { Save(plan, climate, dressing); }
+        try { SaveDressing(plan, dressing); }
         finally { dressing.Free(); }
     }
 
-    private static void Save(HabitatBakePlan plan, HabitatClimate climate, HabitatMotion dressing)
+    private static void SaveSurfaces(HabitatBakePlan plan, HabitatClimate climate, HabitatGrid grid)
     {
         var dir = plan.OutputDirectory;
         Directory.CreateDirectory(ProjectSettings.GlobalizePath(dir));
@@ -41,6 +46,14 @@ public partial class BakeHabitat : ResourceBake
         SaveReefMaterial(dir, plan, climate.GroundGrid.Bounds);
         Require(climate.Climate.SavePng($"{dir}/climate.png"));
         Require(climate.Ground.SavePng($"{dir}/ground.png"));
+        using var seepage = SeepageBake.Measure(grid, climate, plan);
+        Require(seepage.SavePng($"{dir}/moss.png"));
+        GD.Print($"Baked coastal surface fields to {dir}.");
+    }
+
+    private static void SaveDressing(HabitatBakePlan plan, HabitatMotion dressing)
+    {
+        var dir = plan.OutputDirectory;
         dressing.LivingMaterial.SetShaderParameter("prevailing_wind", plan.PrevailingWind);
         using var packed = new PackedScene();
         Require(packed.Pack(dressing));
@@ -69,9 +82,10 @@ public partial class BakeHabitat : ResourceBake
         string[] content = ["[gd_resource type=\"ShaderMaterial\" format=3]", "",
             "[ext_resource type=\"Shader\" path=\"res://world/ecology/reef.gdshader\" id=\"shader\"]",
             $"[ext_resource type=\"Texture2D\" path=\"{dir}/climate.png\" id=\"climate\"]",
-            $"[ext_resource type=\"Texture2D\" path=\"{dir}/ground.png\" id=\"ground\"]", "", "[resource]",
+            $"[ext_resource type=\"Texture2D\" path=\"{dir}/ground.png\" id=\"ground\"]",
+            $"[ext_resource type=\"Texture2D\" path=\"{dir}/moss.png\" id=\"moss\"]", "", "[resource]",
             "shader = ExtResource(\"shader\")", "shader_parameter/habitat_climate = ExtResource(\"climate\")",
-            "shader_parameter/habitat_ground = ExtResource(\"ground\")",
+            "shader_parameter/habitat_ground = ExtResource(\"ground\")", "shader_parameter/habitat_moss = ExtResource(\"moss\")",
             $"shader_parameter/swell_heading = Vector2({Number(swell.X)}, {Number(swell.Y)})",
             $"shader_parameter/mean_tide_m = {Number(plan.MeanTideMeters)}",
             $"shader_parameter/reference_offshore_rise_m = {Number(plan.OffshoreRiseMeters)}",

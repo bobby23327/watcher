@@ -1,6 +1,7 @@
 #include "res://world/ecology/shore_fields.gdshaderinc"
 
 struct RockHabitat {
+    float elevation;
     float film;
     float shells;
     float mud;
@@ -30,7 +31,7 @@ RockHabitat rock_habitat(vec3 p, vec3 n, float joint, float rain, bool pier) {
     float cavity = smoothstep(0.52, 0.77, relief);
     float rim = 1.0 - smoothstep(0.14, 0.49, relief);
     float topsoil = cap * upper * cavity;
-    return RockHabitat(coast * low, coast * middle * smoothstep(0.12, 0.42, energy * patch),
+    return RockHabitat(elevation, coast * low, coast * middle * smoothstep(0.12, 0.42, energy * patch),
         coast * middle * (1.0 - energy) * (0.55 + 0.45 * patch), coast * spray * smoothstep(0.22, 0.65, patch),
         coast * spray * energy * (0.18 + 0.82 * joint) * (0.48 + 0.52 * climate.g),
         coast * upper * energy * smoothstep(0.66, 0.88, patch) * (0.35 + 0.65 * rim),
@@ -52,6 +53,8 @@ vec3 stone_paint(sampler2D tile, vec3 p, vec3 weights, vec3 dx, vec3 dy) {
     if (weights.z > 0.005) load += weights.z * textureGrad(tile, p.xy, dx.xy, dy.xy).rgb;
     return load;
 }
+
+#include "res://world/ecology/rock_moss.gdshaderinc"
 
 vec3 shore_pigment(vec3 p, vec3 n, RockHabitat h, inout vec3 color) {
     vec3 w = pow(abs(n), vec3(7.0));
@@ -93,13 +96,13 @@ void living_rock(vec3 p, vec3 n, float joint, float rain, bool pier, inout vec3 
     float value = dot(paint, PIGMENT_LUMA);
     float stroke = smoothstep(0.018, 0.14, value);
     color = mix(color, color * 1.16 + vec3(0.012, 0.012, 0.010), 0.63 * h.bare_edge);
-    color = mix(color, mix(vec3(0.036, 0.030, 0.019), vec3(0.055, 0.077, 0.033), stroke), h.moss);
     color = mix(color, vec3(0.022, 0.040, 0.024), 0.77 * h.mud);
     color = mix(color, mix(vec3(0.019, 0.022, 0.014), vec3(0.012, 0.029, 0.024), stroke), 0.76 * h.film);
     rough = mix(rough, 0.86, max(max(h.salt, h.moss), max(h.bare_edge, h.black_lichen)));
     rough = mix(rough, 0.27, h.mud);
     rough = mix(rough, mix(0.75, 0.90, stroke), h.shells);
     rough = mix(rough, mix(0.05, 0.12, stroke), h.film);
+    if (!pier) value = paint_moss(p, n, joint, h, value, color, rough);
     rough = mix(rough, 0.09, h.puddle);
     color *= 1.0 - 0.44 * h.puddle;
     rock_brush_relief(p, n, value, (0.004 + 0.009 * h.shells) * (1.0 - h.film), view, shading_normal);

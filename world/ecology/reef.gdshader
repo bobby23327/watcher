@@ -1,5 +1,6 @@
 shader_type spatial;
 #define HABITAT_DATUM
+#define LOCAL_ROCK_GROWTH
 uniform vec2 swell_heading;
 uniform float mean_tide_m;
 uniform float reference_offshore_rise_m;

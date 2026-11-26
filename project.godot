@@ -191,3 +191,39 @@ littoral_lichen_paint={
 "type": "sampler2D",
 "value": "res://world/ecology/pigment/lichen.png"
 }
+station_moss_growth={
+"type": "sampler2D",
+"value": "res://world/ecology/station/moss.png"
+}
+littoral_moss_cushion={
+"type": "sampler2D",
+"value": "res://world/ecology/pigment/moss_cushion.png"
+}
+littoral_moss_seep={
+"type": "sampler2D",
+"value": "res://world/ecology/pigment/moss_seep.png"
+}
+littoral_moss_spray={
+"type": "sampler2D",
+"value": "res://world/ecology/pigment/moss_spray.png"
+}
+littoral_sand_fine={
+"type": "sampler2D",
+"value": "res://world/ecology/pigment/sand_fine.png"
+}
+littoral_sand_shingle={
+"type": "sampler2D",
+"value": "res://world/ecology/pigment/sand_shingle.png"
+}
+littoral_sand_silt={
+"type": "sampler2D",
+"value": "res://world/ecology/pigment/sand_silt.png"
+}
+littoral_rock_weeps={
+"type": "sampler2D",
+"value": "res://world/ecology/pigment/rock_weeps.png"
+}
+littoral_sand_strand={
+"type": "sampler2D",
+"value": "res://world/ecology/pigment/sand_strand.png"
+}
