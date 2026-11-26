@@ -5,9 +5,10 @@ public partial class BoatCrestSplash : CanvasLayer
 {
     private const string ShaderPath = "res://game/voyage/boat/BoatCrestSplash.gdshader";
     private const string AtlasPath = "res://game/voyage/boat/spray/boat_crest.png";
+    private const string VolumeAtlasPath = "res://game/voyage/boat/spray/boat_crest_volume.png";
     private const int HelmSplashLayer = 2;
     private const float SampleInterval = 1f / 30f;
-    private const float DryClearance = 0.36f;
+    private const float DryClearance = 0.16f;
     private const float ApproachBand = 0.26f;
     private const float ProbeDepthMargin = 0.08f;
     private const float MinimumApproachRise = 0.55f;
@@ -19,12 +20,14 @@ public partial class BoatCrestSplash : CanvasLayer
     private const float InitialPulseAge = 0.026f;
     private const float AttackSeconds = 0.085f;
     private const float RunoffStart = 0.24f;
+    private const float WaterlineSeconds = 0.52f;
     private static readonly StringName Impact = "impact";
     private static readonly StringName Direction = "sweep_direction";
     private static readonly StringName Variation = "variation";
     private static readonly StringName PulseAge = "pulse_age";
     private static readonly StringName Aspect = "viewport_aspect";
     private static readonly StringName Illumination = "illumination";
+    private static readonly StringName NearPlaneDepths = "near_plane_depths";
     private Func<Vector2, float> _sampleHeight;
     private Func<float> _sampleIllumination;
     private Camera3D _observer;
@@ -37,6 +40,9 @@ public partial class BoatCrestSplash : CanvasLayer
     private bool _armed;
 
     internal float Opacity { get; private set; }
+    internal uint PulseSerial { get; private set; }
+    internal uint ConfirmedPulseSerial { get; private set; }
+    internal float ImpactStrength => _impact;
 
     internal void Configure(Func<Vector2, float> sampleRenderedHeight, Func<float> illumination = null)
     {
@@ -50,16 +56,22 @@ public partial class BoatCrestSplash : CanvasLayer
         if (_sampleHeight is null)
             throw new InvalidOperationException("The helm splash requires a rendered water height sampler.");
         var shader = GD.Load<Shader>(ShaderPath) ?? throw new InvalidOperationException($"Cannot load {ShaderPath}.");
-        var atlas = GD.Load<Texture2D>(AtlasPath) ?? throw new InvalidOperationException($"Cannot load {AtlasPath}.");
-        if (atlas.GetWidth() % 2 != 0 || atlas.GetHeight() % 2 != 0)
-            throw new InvalidOperationException("The helm splash atlas requires four evenly sized tiles.");
         _material = new ShaderMaterial { Shader = shader };
-        _material.SetShaderParameter("splash_atlas", atlas);
+        _material.SetShaderParameter("splash_atlas", LoadAtlas(AtlasPath));
+        _material.SetShaderParameter("volume_atlas", LoadAtlas(VolumeAtlasPath));
         Layer = HelmSplashLayer;
         var sheet = new ColorRect { Material = _material, MouseFilter = Control.MouseFilterEnum.Ignore };
         AddChild(sheet);
         sheet.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
         Clear();
+    }
+
+    private static Texture2D LoadAtlas(string path)
+    {
+        var atlas = GD.Load<Texture2D>(path) ?? throw new InvalidOperationException($"Cannot load {path}.");
+        if (atlas.GetWidth() % 2 != 0 || atlas.GetHeight() % 2 != 0)
+            throw new InvalidOperationException($"The helm splash atlas at {path} requires four evenly sized tiles.");
+        return atlas;
     }
 
     internal void Observe(Camera3D camera, float seconds)
@@ -78,6 +90,11 @@ public partial class BoatCrestSplash : CanvasLayer
         if (!continuous || _sampleElapsed >= SampleInterval)
         {
             SampleCrest(camera.GetCameraTransform(), continuous ? _sampleElapsed : 0f);
+            if (_pulseAge < WaterlineSeconds)
+            {
+                if (_lastDepth >= 0f) ConfirmedPulseSerial = PulseSerial;
+                SampleNearPlane(camera);
+            }
             _sampleElapsed = 0f;
         }
         Present(camera.GetViewport());
@@ -106,8 +123,8 @@ public partial class BoatCrestSplash : CanvasLayer
         bool crossed = depth >= 0f && _lastDepth < 0f;
         float rise = (depth - _lastDepth) / sampleSeconds;
         _lastDepth = depth;
-        if (depth <= -DryClearance) _armed = true;
-        if (!_armed || _pulseAge < PulseSeconds) return;
+        if (depth <= -DryClearance && rise <= 0f) _armed = true;
+        if (!_armed || _pulseAge < WaterlineSeconds) return;
         bool approaching = depth >= -ApproachBand && rise >= MinimumApproachRise
             && depth + rise * LeadSeconds >= -ProbeDepthMargin;
         if (!crossed && !approaching) return;
@@ -137,10 +154,26 @@ public partial class BoatCrestSplash : CanvasLayer
         return water;
     }
 
+    private void SampleNearPlane(Camera3D camera)
+    {
+        // Match the near-plane geometry used by the waterline compositor, including camera roll.
+        Vector2 size = camera.GetViewport().GetVisibleRect().Size;
+        if (size.X <= 0f || size.Y <= 0f) return;
+        float plane = camera.Near;
+        var depths = new Vector4(DepthAt(camera.ProjectPosition(Vector2.Zero, plane)),
+            DepthAt(camera.ProjectPosition(new(size.X, 0f), plane)),
+            DepthAt(camera.ProjectPosition(new(0f, size.Y), plane)),
+            DepthAt(camera.ProjectPosition(size, plane)));
+        _material.SetShaderParameter(NearPlaneDepths, depths);
+    }
+
+    private float DepthAt(Vector3 point) => SampleHeight(new(point.X, point.Z)) - point.Y;
+
     private void StartSplash(float rise, float across, float ahead)
     {
         _armed = false;
         _pulseAge = InitialPulseAge;
+        PulseSerial++;
         _impact = Mathf.Lerp(0.64f, 1f, Mathf.SmoothStep(0f, FullImpactRise, rise));
         _pulseIndex = (_pulseIndex + 1) % 11;
         float variation = _pulseIndex / 11f;

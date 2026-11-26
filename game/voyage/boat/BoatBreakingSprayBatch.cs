@@ -8,12 +8,14 @@ internal sealed class BoatBreakingSprayBatch
     private const float RecenterDistanceMeters = 20f;
     private static readonly Vector3 HalfBounds = new(18f, 14f, 18f);
     private static readonly StringName ClockParameter = "spray_clock";
+    private static readonly StringName HullPoseParameter = "launch_hull_from_world";
 
     private readonly MultiMeshInstance3D _instance;
     private readonly MultiMesh _mesh;
     private readonly ShaderMaterial _material;
     private readonly int _capacity;
     private readonly float[] _buffer;
+    private Projection _lastHullPose;
     private Vector3 _origin;
     private Vector3 _boundsCenter;
     private float _liveUntil;
@@ -127,9 +129,13 @@ internal sealed class BoatBreakingSprayBatch
         _instance.CustomAabb = new Aabb(localCenter - HalfBounds, HalfBounds * 2f);
     }
 
-    internal void Advance(float time)
+    internal void Advance(float time, Projection hullFromWorld)
     {
-        if (Active) _material.SetShaderParameter(ClockParameter, time);
+        if (!Active) return;
+        _material.SetShaderParameter(ClockParameter, time);
+        if (_lastHullPose == hullFromWorld) return;
+        _lastHullPose = hullFromWorld;
+        _material.SetShaderParameter(HullPoseParameter, hullFromWorld);
     }
 
     internal void Expire(float time)

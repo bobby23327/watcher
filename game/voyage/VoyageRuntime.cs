@@ -143,10 +143,14 @@ internal sealed partial class VoyageRuntime : Node3D
 
     public override void _Process(double seconds)
     {
-        if (_playerActive && _pending == null && _player.Piloting && GetViewport().GetCamera3D() == _player.Lens)
-            _crestSplash.Observe(_player.Lens, (float)seconds);
-        else
+        if (!_playerActive || _pending != null || !_player.Piloting || GetViewport().GetCamera3D() != _player.Lens)
+        {
             _crestSplash.Clear();
+            return;
+        }
+        uint previousPulse = _crestSplash.ConfirmedPulseSerial;
+        _crestSplash.Observe(_player.Lens, (float)seconds);
+        if (_crestSplash.ConfirmedPulseSerial != previousPulse) _boat.Overtop(_crestSplash.ImpactStrength);
     }
 
     public override void _PhysicsProcess(double seconds)

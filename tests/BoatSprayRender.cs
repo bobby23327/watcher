@@ -21,6 +21,7 @@ public partial class BoatSprayRender : AsyncSceneTest
     private Ocean _sea;
     private BoatCrestSplash _crest;
     private float _sideSlope;
+    private float _perimeterLift;
     private float _eyeDepth;
     private float _crestSlope;
 
@@ -30,8 +31,10 @@ public partial class BoatSprayRender : AsyncSceneTest
             throw new InvalidOperationException("Boat spray regression requires Forward+ graphics.");
         PrepareScene();
         await CheckBreakingSpray();
+        await CheckPerimeterOvertop();
         await CheckCrestSplash();
-        GD.Print("Boat spray passed for both sides, airborne and surface layers, motion, calm, and directional helm overtopping.");
+        await CheckSubsurfaceCover();
+        GD.Print("Boat spray passed for ordinary sides, perimeter overtopping, directional helm spray, and subsurface cover.");
         Quit();
     }
 
@@ -79,7 +82,8 @@ public partial class BoatSprayRender : AsyncSceneTest
         _sea._Process(0);
     }
 
-    private float SampleSideHeight(Vector2 at) => 0.13f + _sideSlope * Mathf.Clamp(at.X - Offshore.X, -1f, 1f);
+    private float SampleSideHeight(Vector2 at) =>
+        0.13f + _perimeterLift + _sideSlope * Mathf.Clamp(at.X - Offshore.X, -1f, 1f);
 
     private float SampleCrestHeight(Vector2 at) =>
         _eye.GlobalPosition.Y + _eyeDepth + _crestSlope * (at.X - _eye.GlobalPosition.X);
@@ -139,6 +143,64 @@ public partial class BoatSprayRender : AsyncSceneTest
         if (starboard < port * 1.2f || starboard < 120)
             throw new InvalidOperationException("The higher wave at the starboard side must break more strongly.");
         AdvanceBoat(96, 0f);
+    }
+
+    private async Task CheckPerimeterOvertop()
+    {
+        _sideSlope = 0f;
+        _perimeterLift = 1.4f;
+        _eye.Size = 11.5f;
+        _eye.LookAtFromPosition(Offshore + Vector3.Up * 14f, Offshore, Vector3.Forward);
+        _eye.ResetPhysicsInterpolation();
+        _sea.BindVoyageHull(_boat);
+        _sea.SetTideLevel(1.4f);
+        _sea._Process(0);
+        _boat.Tie(Offshore, 0f);
+        AdvanceBoat(24, 0f);
+        RequireEmptySpray("High water alone generated perimeter spray before an overtopping");
+        using var before = await Frame("perimeter-clear");
+        _boat.Overtop(1f);
+        AdvanceBoat(16, 0f);
+        using var crest = await Frame("perimeter-crest");
+        RequirePerimeterSpray(before, crest);
+        RequireClearDeck(before, crest);
+        AdvanceBoat(120, 0f);
+        RequireEmptySpray("Prolonged high water kept generating perimeter spray");
+        _perimeterLift = 0f;
+        _sea.SetTideLevel(0f);
+    }
+
+    private void RequirePerimeterSpray(Image before, Image crest)
+    {
+        var positions = new Vector3[] { new(0f, 1.4f, -4.1f), new(-1.5f, 1.4f, -2.7f),
+            new(1.5f, 1.4f, -2.7f), new(0f, 1.4f, 3.6f) };
+        var counts = new int[positions.Length];
+        var size = new Vector2(0.13f, 0.17f);
+        for (int index = 0; index < positions.Length; index++)
+        {
+            var center = _eye.UnprojectPosition(Offshore + positions[index]) / (Vector2)FrameSize;
+            counts[index] = Compare(before, crest, new Rect2(center - size * 0.5f, size)).Changed;
+        }
+        GD.Print($"Perimeter crest pixels at stem, forward port, forward starboard and stern: {string.Join(", ", counts)}.");
+        if (Array.Exists(counts, count => count < 120))
+            throw new InvalidOperationException("Overtopping must cover the stem, both forward sides, and the stern.");
+    }
+
+    private void RequireEmptySpray(string failure)
+    {
+        var foam = _boat.GetNode<MultiMeshInstance3D>("BreakingSpray/Foam");
+        var air = _boat.GetNode<MultiMeshInstance3D>("BreakingSpray/Air");
+        if (foam.Multimesh.VisibleInstanceCount != 0 || air.Multimesh.VisibleInstanceCount != 0)
+            throw new InvalidOperationException(failure);
+    }
+
+    private void RequireClearDeck(Image before, Image crest)
+    {
+        var center = _eye.UnprojectPosition(Offshore + new Vector3(0f, 0.8f, 1.78f)) / (Vector2)FrameSize;
+        var size = new Vector2(0.055f, 0.14f);
+        int deckPixels = Compare(before, crest, new Rect2(center - size * 0.5f, size)).Changed;
+        if (deckPixels > 12)
+            throw new InvalidOperationException($"Spray penetrated the open aft deck in {deckPixels}px.");
     }
 
     private async Task CheckCrestSplash()
@@ -216,6 +278,93 @@ public partial class BoatSprayRender : AsyncSceneTest
         for (int tick = 0; tick < ticks; tick++) _crest.Observe(_eye, StepSeconds);
     }
 
+    private async Task CheckSubsurfaceCover()
+    {
+        _crest.Clear();
+        _eye.Near = 0.14f;
+        _eye.RotationDegrees = new(-12f, 0f, 9f);
+        _eye.ResetPhysicsInterpolation();
+        using (await Frame()) { }
+        _crestSlope = 0.28f;
+        _eyeDepth = -0.55f;
+        AdvanceCrest(24);
+        uint previousCrossing = _crest.ConfirmedPulseSerial;
+        RiseToContact();
+        if (_crest.ConfirmedPulseSerial != previousCrossing)
+            throw new InvalidOperationException("An approaching wave which stayed below the eye confirmed an overtopping.");
+        using var covered = await Frame("helm-waterline-cover");
+        using var uncovered = await WithoutContactBand();
+        RequireSubsurfaceBand(uncovered, covered);
+
+        uint firstPulse = _crest.PulseSerial;
+        _eyeDepth = 0.025f;
+        AdvanceCrest(4);
+        if (_crest.ConfirmedPulseSerial != firstPulse)
+            throw new InvalidOperationException("The confirmed crest did not report an actual eye crossing.");
+        AdvanceCrest(42);
+        _eyeDepth = -0.20f;
+        AdvanceCrest(5);
+        RiseToContact();
+        if (_crest.PulseSerial != firstPulse + 1)
+            throw new InvalidOperationException("A second rise from a shallow trough did not trigger a fresh overtopping.");
+    }
+
+    private void RiseToContact()
+    {
+        const float ContactEyeDepth = -0.015f;
+        const int RiseTicks = 12;
+        float start = _eyeDepth;
+        for (int tick = 1; tick <= RiseTicks; tick++)
+        {
+            _eyeDepth = Mathf.Lerp(start, ContactEyeDepth, (float)tick / RiseTicks);
+            AdvanceCrest(1);
+        }
+        AdvanceCrest(6);
+    }
+
+    private async Task<Image> WithoutContactBand()
+    {
+        var material = (ShaderMaterial)_crest.GetChild<ColorRect>(0).Material;
+        using var depths = material.GetShaderParameter("near_plane_depths");
+        material.SetShaderParameter("near_plane_depths", -Vector4.One);
+        var image = await Frame("helm-waterline-without-cover");
+        material.SetShaderParameter("near_plane_depths", depths);
+        return image;
+    }
+
+    private void RequireSubsurfaceBand(Image before, Image covered)
+    {
+        int core = 0, tail = 0, outside = 0, coreChanged = 0, tailChanged = 0, outsideChanged = 0;
+        var size = (Vector2)FrameSize;
+        float topLeft = ProjectedDepth(Vector2.Zero), topRight = ProjectedDepth(new(size.X, 0f));
+        float bottomLeft = ProjectedDepth(new(0f, size.Y)), bottomRight = ProjectedDepth(size);
+        for (int x = 0; x < FrameSize.X; x += 4)
+        {
+            float u = (x + 0.5f) / size.X;
+            float top = Mathf.Lerp(topLeft, topRight, u), bottom = Mathf.Lerp(bottomLeft, bottomRight, u);
+            for (int y = 0; y < FrameSize.Y; y += 4)
+            {
+                float v = (y + 0.5f) / size.Y;
+                float across = Mathf.Lerp(topRight - topLeft, bottomRight - bottomLeft, v) * size.Y / size.X;
+                float span = new Vector2(across, bottom - top).Length();
+                float depth = Mathf.Lerp(top, bottom, v) / span;
+                bool changed = ColorChanged(before.GetPixel(x, y), covered.GetPixel(x, y));
+                if (depth is > 0.05f and < 0.17f) { core++; if (changed) coreChanged++; }
+                if (depth is > 0.22f and < 0.29f) { tail++; if (changed) tailChanged++; }
+                if (depth > 0.41f) { outside++; if (changed) outsideChanged++; }
+            }
+        }
+        GD.Print($"Subsurface contact changed {coreChanged}/{core} near, {tailChanged}/{tail} deep and {outsideChanged}/{outside} beyond the foam.");
+        if (core < 80 || tail < 80 || outside < 80 || coreChanged < core / 20 || tailChanged < tail / 12 || outsideChanged > outside / 20)
+            throw new InvalidOperationException("The foam must cover the tilted waterline and taper below it.");
+    }
+
+    private float ProjectedDepth(Vector2 at)
+    {
+        var point = _eye.ProjectPosition(at, _eye.Near);
+        return SampleCrestHeight(new(point.X, point.Z)) - point.Y;
+    }
+
     private static (int Changed, float Centroid) Compare(Image before, Image after, Rect2 region)
     {
         int total = 0;
@@ -228,13 +377,15 @@ public partial class BoatSprayRender : AsyncSceneTest
         {
             var dry = before.GetPixel(x, y);
             var wet = after.GetPixel(x, y);
-            var change = new Vector3(dry.R - wet.R, dry.G - wet.G, dry.B - wet.B);
-            if (change.LengthSquared() < VisibleColorChange * VisibleColorChange) continue;
+            if (!ColorChanged(dry, wet)) continue;
             total++;
             center += x / dimensions.X;
         }
         return (total, total > 0 ? center / total : 0.5f);
     }
+
+    private static bool ColorChanged(Color dry, Color wet) =>
+        new Vector3(dry.R - wet.R, dry.G - wet.G, dry.B - wet.B).LengthSquared() >= VisibleColorChange * VisibleColorChange;
 
     private static void RequireDry(Image dry, Image candidate, string failure)
     {
