@@ -69,8 +69,8 @@ vec3 sea_volume_source(SeaMedium medium, vec3 to_eye, vec3 sky_fill, float solar
 	return albedo * (sky_fill * SEA_SKY_SCATTER_GAIN + sunlight);
 }
 
-vec3 sea_water_radiance(SeaMedium medium, vec3 source, vec3 bed, vec2 view_and_column_m, float solar_visibility) {
-	float direct = solar_visibility * smoothstep(0.0, SEA_MIN_SOLAR_ENTRY_COSINE, sea_scatter_to_sun.y);
+vec3 sea_water_column_radiance(SeaMedium medium, vec3 source, vec3 bed, vec2 view_and_column_m, float solar_transmission) {
+	float direct = clamp(solar_transmission, 0.0, 1.0) * smoothstep(0.0, SEA_MIN_SOLAR_ENTRY_COSINE, sea_scatter_to_sun.y);
 	float entry_cosine = mix(SEA_DIFFUSE_ENTRY_COSINE, max(sea_scatter_to_sun.y, SEA_MIN_SOLAR_ENTRY_COSINE), direct);
 	float light_path_m = view_and_column_m.y / entry_cosine;
 	vec3 view_transmission = exp(-(medium.absorption + medium.scattering) * view_and_column_m.x);

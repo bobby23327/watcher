@@ -49,7 +49,10 @@ float solar_cloud_direct_transmission(vec3 surface, vec3 to_sun) {
 	return projected_cloud_transmission(receiver, far_uv, cloud_projection_weight(far_uv, CLOUD_EDGE_START));
 }
 
+float solar_cloud_reference_gain(vec3 to_sun) {
+	return sea_cloud_active > 0.0 && to_sun.y > 0.0 ? island_solar_gain : 1.0;
+}
+
 float solar_cloud_transmission(vec3 surface, vec3 to_sun) {
-	if (sea_cloud_active <= 0.0 || to_sun.y <= 0.0) { return 1.0; }
-	return solar_cloud_direct_transmission(surface, to_sun) / island_solar_gain;
+	return solar_cloud_direct_transmission(surface, to_sun) / solar_cloud_reference_gain(to_sun);
 }

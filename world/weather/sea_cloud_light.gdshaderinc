@@ -31,6 +31,12 @@ float sea_cloud_transmission(vec3 surface) {
 	return solar_cloud_transmission(surface, sea_scatter_to_sun);
 }
 
+vec3 sea_water_radiance(SeaMedium medium, vec3 source, vec3 bed, vec2 view_and_column_m, float solar_multiplier) {
+	// Cloud compensation can exceed one when the island is darker than the water.
+	float solar_transmission = solar_multiplier * solar_cloud_reference_gain(sea_scatter_to_sun);
+	return sea_water_column_radiance(medium, source, bed, view_and_column_m, solar_transmission);
+}
+
 void light() {
 	if (LIGHT_IS_AREA) {
 		DIFFUSE_LIGHT += ATTENUATION * LIGHT_COLOR * LIGHT_AREA_DIFFUSE_MULTIPLIER;

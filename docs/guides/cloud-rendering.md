@@ -52,6 +52,7 @@
 | 海面天空倒影 | 两张 96 × 96 线性 HDR 上半球方向图，常规运动每隔至少 0.20 真实秒刷新并帧间插值。 | 海水和浪尖按反射方向读图，粗糙波面取相邻方向。门廊和桥头积水用各自的平面捕获。 |
 
 - **直射云影与异步读回**：红通道存普通云层、对流单体和远雨总透射率，绿通道单独存单体与雨核透射率（供夜间月光）。白天普通方向光取近级岛心 2×2 纹素异步读回均值（数据从 73,728 字节缩至 32 字节）。海面及接入的玄武岩、沙滩、铺石、五金与塔身材质按各自世界位置反投影到海平面取样；岛心增益保留至少 `1/1024`，部分被遮日光按 14% 经验权重补入漫射，普通夜晚停算海面太阳投影。各站点以自身世界位置为投影中心，近级边缘过渡到远级、远级边缘过渡到默认直射；陆地逐位置云影依赖材质接入。[云影缓存](../../world/weather/SeaCloudShadows.cs) · [投影 shader](../../world/weather/sea_cloud_projection.gdshader) · [高度修正](../../world/weather/solar_cloud_projection.gdshaderinc) · [陆地直射](../../world/weather/solar_land_light.gdshaderinc) · [接收材质](../../world/weather/CloudShadowReceivers.cs)
+- **水体入水光程**。直接光照使用相对岛心的亮度倍数，海床的入水光程则使用局地 0–1 的太阳透过率，在漫射天光与直射太阳的入水方向间插值。岛心落入阴影时，同一片水体仍按其实际透过率计算吸收。[海面光照](../../world/weather/sea_cloud_light.gdshaderinc) · [水体吸收](../../world/weather/sea_scattering.gdshaderinc)
 - **低空云隙光与天空倒影**：合成器沿视线在海面以上 0–240 m 介质内做 8 次采样，最长 2.5 km（由不透明深度截断）读取混合后透射率。倒影缓存复用可见天空函数并保留大尺度天光、云与雨（日月紧凑亮斑由水面 BRDF 承担）；移动超 60 m、预览变化、暂停改岛时、太阳显著转动或闪电突变触发直接刷新，云影更新期间保留上次实测岛心光防闪跳。[云隙光积分](../../world/weather/cloud_rendering/cloud_trace.gdshaderinc) · [倒影缓存](../../world/weather/SeaSkyReflection.cs) · [方向图 shader](../../world/weather/sea_sky_cache.gdshader) · [水面读取](../../world/weather/sea_sky_reflection.gdshaderinc)
 - **三层雾区分与跨剪影灯晕**：
 
@@ -76,6 +77,6 @@
 | 云相机视差、天气权重、乳状云、对流单体 | [CloudVolume](../../tests/CloudVolume.cs) · [CloudWeatherTest](../../tests/CloudWeatherTest.cs) · [MammatusCoverageTest](../../tests/MammatusCoverageTest.cs) · [SupercellTest](../../tests/SupercellTest.cs) |
 | 附件重建、MSAA 切换、进出树 | [CloudBindingReplay](../../tests/CloudBindingReplay.gd) |
 | 桥头灯雾跨过远处剪影与厚云时的亮度连续性 | [BridgeLampCloudFog](../../tests/BridgeLampCloudFog.gd) |
-| 陆海云影、灯光连续性与倒影 | [SeaCloudShadowTest](../../tests/SeaCloudShadowTest.cs) · [LandCloudShadowTest](../../tests/LandCloudShadowTest.cs) · [WeatherLightContinuity](../../tests/WeatherLightContinuity.cs) · [SeaSkyReflectionTest](../../tests/SeaSkyReflectionTest.cs) |
+| 陆海云影、低太阳角的水体吸收、灯光连续性与倒影 | [SeaCloudShadowTest](../../tests/SeaCloudShadowTest.cs) · [LandCloudShadowTest](../../tests/LandCloudShadowTest.cs) · [WeatherLightContinuity](../../tests/WeatherLightContinuity.cs) · [SeaSkyReflectionTest](../../tests/SeaSkyReflectionTest.cs) |
 
 实景对照：[晴云与暴雨对照](../media/volumetric-clouds.webp) · [云带翻卷实录](../media/cloud-bank-motion.webp) · [超级单体逼近](../media/supercell-approach.webp) · [云影日照对照](../media/solar-cloud-passage.jpg) · [构建与验证](../validation.md) · [天气任务索引](../tasks/index/weather.md) · [历史像素与 GPU 数据](../tasks/visual-regression-2026-11-25.md)

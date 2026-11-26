@@ -29,6 +29,14 @@ public partial class SeaCloudShadowTest : AsyncSceneTest
             sea_sun_visibility = test_visibility;
         }
         """;
+    private const string WaterColumnSurface = """
+        void fragment() {
+            float solar_multiplier = sea_cloud_transmission(vec3(0.0));
+            SeaMedium medium = sea_water_medium(0.0, 0.0);
+            ALBEDO = vec3(0.0);
+            EMISSION = sea_water_radiance(medium, vec3(0.0), vec3(0.23, 0.25, 0.20), vec2(6.0, 4.0), solar_multiplier);
+        }
+        """;
     private readonly ShaderMaterial _water = new();
     private readonly SeaCloudShadows _cache = new();
     private readonly DirectionalLight3D _sun = new();
@@ -58,6 +66,7 @@ public partial class SeaCloudShadowTest : AsyncSceneTest
         ConfigureRig();
         await CheckLights();
         await CheckSunGlint();
+        await CheckWaterColumn();
         Quit();
     }
 
@@ -283,6 +292,48 @@ public partial class SeaCloudShadowTest : AsyncSceneTest
         _water.SetShaderParameter("test_visibility", visibility);
         await WaitForReadback();
         return Root.GetTexture().GetImage();
+    }
+
+    private async Task CheckWaterColumn()
+    {
+        const float LocalTransmission = 0.72f;
+        _sun.Visible = false;
+        _water.Shader = new Shader { Code = "shader_type spatial; render_mode ambient_light_disabled;\n" +
+            Extensions + "\n" + WaterColumnSurface };
+        using var map = Image.CreateEmpty(1, 1, false, Image.Format.Rf);
+        map.Fill(new Color(LocalTransmission, 0f, 0f));
+        using var projection = ImageTexture.CreateFromImage(map);
+        _water.SetShaderParameter("sea_cloud_later", projection);
+        _water.SetShaderParameter("sea_cloud_active", 1f);
+        _water.SetShaderParameter("sea_cloud_near_active", 0f);
+        _water.SetShaderParameter("sea_cloud_blend", 1f);
+        await CheckColumnAtLowSun(Vector3.Right);
+        await CheckColumnAtLowSun(Vector3.Left);
+    }
+
+    private async Task CheckColumnAtLowSun(Vector3 heading)
+    {
+        const float LowSunSlope = 0.1725f;
+        const float ClearIslandGain = 0.90f;
+        const float ShadedIslandGain = 0.40f;
+        const float MinimumBedBlue = 0.05f;
+        const float MaximumRgbDifference = 0.002f;
+        _water.SetShaderParameter("sea_scatter_to_sun", (heading + Vector3.Up * LowSunSlope).Normalized());
+        var clear = await ReadColumn(ClearIslandGain);
+        var shaded = await ReadColumn(ShadedIslandGain);
+        var delta = clear - shaded;
+        float difference = Mathf.Abs(delta.R) + Mathf.Abs(delta.G) + Mathf.Abs(delta.B);
+        GD.Print($"Low sun heading {heading}, clear island {clear}, shaded island {shaded}.");
+        if (!(clear.B >= MinimumBedBlue && difference <= MaximumRgbDifference))
+            throw new InvalidOperationException("The water column's absorption must depend on local transmission at low sun.");
+    }
+
+    private async Task<Color> ReadColumn(float islandGain)
+    {
+        _water.SetShaderParameter("island_solar_gain", islandGain);
+        await WaitForReadback();
+        using var image = Root.GetTexture().GetImage();
+        return image.GetPixelv(image.GetSize() / 2);
     }
 
     private async Task WaitForReadback()
