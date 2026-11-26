@@ -5,8 +5,6 @@ using System.Runtime.InteropServices;
 internal sealed class CoastalSprayDrawIndirect : IDisposable
 {
     private const int WorkgroupSize = 64;
-    // One primary, one mist card and up to three droplets.
-    private const int MaximumSheetsPerCell = 5;
     private const int CommandCountOffset = sizeof(uint);
     private readonly RDShaderFile _kernel = GD.Load<RDShaderFile>("res://world/weather/shore_impact/compact_spray.glsl")
         ?? throw new InvalidOperationException("Could not load coastal spray compaction.");
@@ -22,7 +20,7 @@ internal sealed class CoastalSprayDrawIndirect : IDisposable
     private bool _disposed;
 
     [StructLayout(LayoutKind.Sequential)]
-    private readonly record struct Frame(Vector4 EyeAndClock, uint Count, float Activity, uint PaddingX, uint PaddingY);
+    private readonly record struct Frame(Vector4 EyeAndClock, uint Count, float Activity, float SwellRmsM, uint Padding);
 
     internal CoastalSprayDrawIndirect(Texture2D events, Surf owner, Mesh cutout, Aabb bounds)
     {
@@ -49,7 +47,7 @@ internal sealed class CoastalSprayDrawIndirect : IDisposable
             cell => new Vector4(cell.Position.X, cell.Position.Y, cell.Outward.X, cell.Outward.Y));
         var mesh = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D,
             UseCustomData = true, CustomAabb = _bounds };
-        int capacity = checked(Math.Max(1, candidates.Length * MaximumSheetsPerCell));
+        int capacity = checked(Math.Max(1, candidates.Length * CoastalSprayDrawCells.MaximumSheetsPerCell));
         RenderingServer.MultimeshAllocateData(mesh.GetRid(), capacity, RenderingServer.MultimeshTransformFormat.Transform3D,
             colorFormat: false, customDataFormat: true, useIndirect: true);
         // Godot creates indexed draw commands when a mesh is assigned to an already indirect MultiMesh.
@@ -89,21 +87,21 @@ internal sealed class CoastalSprayDrawIndirect : IDisposable
         if (!_inputs.IsValid) throw new InvalidOperationException("Could not bind indirect coastal spray buffers.");
     }
 
-    internal void Advance(float clock, float activity, Vector3 eye)
+    internal void Advance(float clock, float activity, float swellRmsM, Vector3 eye)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         var camera = new Vector4(eye.X, eye.Y, eye.Z, clock);
-        RenderingServer.CallOnRenderThread(Callable.From(() => Compact(camera, activity)));
+        RenderingServer.CallOnRenderThread(Callable.From(() => Compact(camera, activity, swellRmsM)));
     }
 
-    private void Compact(Vector4 eyeAndClock, float activity)
+    private void Compact(Vector4 eyeAndClock, float activity, float swellRmsM)
     {
         if (_count == 0) return;
         ClearDrawCount();
         if (activity <= 0) return;
         // Temporal render passes can replace Godot's transform buffer when they enable motion vectors.
         if (!_device.UniformSetIsValid(_inputs)) BindInputs(RenderingServer.MultimeshGetBufferRdRid(_multiMesh));
-        var frame = new Frame(eyeAndClock, (uint)_count, activity, 0, 0);
+        var frame = new Frame(eyeAndClock, (uint)_count, activity, swellRmsM, 0);
         var bytes = MemoryMarshal.AsBytes(MemoryMarshal.CreateReadOnlySpan(ref frame, 1));
         long list = _device.ComputeListBegin();
         _device.ComputeListBindComputePipeline(list, _pipeline);

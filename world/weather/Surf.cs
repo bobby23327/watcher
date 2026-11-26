@@ -95,7 +95,7 @@ public partial class Surf : MultiMeshInstance3D
         _impacts?.Advance(clock, heading, activity, water);
         _air?.Update(clock, GlobalTransform);
         _draw?.BindMistWaterline(fft, bed, rise);
-        _draw?.Advance(clock, _regionalWind, activity);
+        _draw?.Advance(clock, _regionalWind, activity, fft.RmsMeters.X);
         var observer = GetViewport().GetCamera3D();
         if (_overtopping != null)
         {

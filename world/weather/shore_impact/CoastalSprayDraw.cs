@@ -37,8 +37,10 @@ internal sealed class CoastalSprayDraw : IDisposable
         var shader = ResourceLoader.Load<Shader>(AssetRoot + "coastal_spray.gdshader")
             ?? throw new InvalidOperationException("The coastal spray shader is missing.");
         var material = new ShaderMaterial { Shader = shader, RenderPriority = AfterSeaPriority };
-        foreach (string atlas in new[] { "spray_density", "spray_flow", "spray_normal", "spray_light_positive", "spray_light_negative" })
+        foreach (string prefix in new[] { "spray_", "surge_" })
+        foreach (string channel in new[] { "density", "flow", "normal", "light_positive", "light_negative" })
         {
+            string atlas = prefix + channel;
             var image = ResourceLoader.Load<Texture2D>(AssetRoot + "art/" + atlas + ".png");
             if (image == null) throw new InvalidOperationException($"Missing impact spray atlas {atlas}.");
             material.SetShaderParameter(atlas, image);
@@ -95,13 +97,15 @@ internal sealed class CoastalSprayDraw : IDisposable
         else _owner.Multimesh = CoastalSprayDrawCells.Build(cells, _cutout, FlightBounds);
     }
 
-    public void Advance(float clock, Vector2 windMps, float activity)
+    public void Advance(float clock, Vector2 windMps, float activity, float swellRmsM)
     {
         if (!float.IsFinite(clock) || !windMps.IsFinite() || !(activity >= 0 && activity <= 1))
             throw new ArgumentOutOfRangeException(nameof(clock), "Invalid coastal spray forcing.");
+        if (!float.IsFinite(swellRmsM) || swellRmsM < 0) throw new ArgumentOutOfRangeException(nameof(swellRmsM));
         SetInput("impact_clock", clock);
         SetInput("spray_wind_mps", windMps);
         SetInput("spray_activity", activity);
+        SetInput("surge_swell_rms_m", swellRmsM);
         var coast = _owner.GlobalTransform;
         if (coast != _coast)
         {
@@ -112,7 +116,7 @@ internal sealed class CoastalSprayDraw : IDisposable
         var observer = _owner.GetViewport().GetCamera3D();
         // Editor previews without an observer retain the main sheet and omit close-up detail.
         var eye = observer == null ? new Vector3(0, FlightBounds.End.Y + 100, 0) : _owner.ToLocal(observer.GlobalPosition);
-        _indirect.Advance(clock, activity, eye);
+        _indirect.Advance(clock, activity, swellRmsM, eye);
     }
 
     public void SetWindField(Texture2D coastWind)

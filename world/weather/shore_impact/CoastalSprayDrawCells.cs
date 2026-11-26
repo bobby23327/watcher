@@ -5,7 +5,8 @@ using System.Runtime.InteropServices;
 
 internal static class CoastalSprayDrawCells
 {
-    private enum Sheet { Column, PileRing, Mist, FirstDrop, SecondDrop, ThirdDrop }
+    private enum Sheet { Column, PileRing, Mist, FirstDrop, SecondDrop, ThirdDrop, SurgeLeft, SurgeRight, SurgeApron }
+    internal const int MaximumSheetsPerCell = (int)Sheet.SurgeApron - (int)Sheet.Mist + 2;
     private const int VectorsPerInstance = 4;
 
     internal static MultiMesh Build(CoastalImpactCell[] cells, Mesh cutout, Aabb bounds)
@@ -19,7 +20,7 @@ internal static class CoastalSprayDrawCells
             else
             {
                 Append(data, cell, Sheet.Column);
-                for (var sheet = Sheet.Mist; sheet <= Sheet.ThirdDrop; sheet++) Append(data, cell, sheet);
+                for (var sheet = Sheet.Mist; sheet <= Sheet.SurgeApron; sheet++) Append(data, cell, sheet);
             }
         }
         var mesh = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D,

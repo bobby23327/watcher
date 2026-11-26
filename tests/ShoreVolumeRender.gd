@@ -14,6 +14,15 @@ const MIST_LANE := 2
 const MIST_VIEW_HEIGHT_M := 6.0
 const MIST_WIND_MPS := 6.0
 const TEST_WATER_RISE_M := 1.0
+const SURGE_LANES := [0, 6, 7, 8]
+const SURGE_VIEW_HEIGHT_M := 36.0
+const SURGE_SWELL_RMS_M := 1.88
+const SURGE_PEAK_AGE_S := 1.76
+const SURGE_FALL_AGE_S := 3.91
+const SURGE_CLEAR_AGE_S := 4.30
+const SURGE_MIN_WIDTH_M := 12.0
+const SURGE_MIN_HEIGHT_M := 13.0
+const SURGE_SIGNAL := 0.05
 
 var field := SubViewport.new()
 var eye := Camera3D.new()
@@ -46,7 +55,11 @@ func run() -> void:
 		push_error("Coastal mist did not follow the FFT waterline and wind in the rendered view.")
 		quit(1)
 		return
-	print("Frozen coastal spray passed world-space roll, relighting, soft contact and low mist drift.")
+	if not await check_surge():
+		push_error("Storm whitewater missed its footprint, exposure gate or falloff.")
+		quit(1)
+		return
+	print("Frozen coastal spray passed roll, relighting, soft contact, mist drift and storm whitewater.")
 	quit()
 
 
@@ -212,6 +225,51 @@ func mist_moments(frame: Image, bare: Image) -> Vector3:
 			var delta := frame.get_pixel(x, y).get_luminance() - bare.get_pixel(x, y).get_luminance()
 			moments += Vector3(x, y, 1.0) * maxf(delta, 0.0)
 	return moments
+
+
+func check_surge() -> bool:
+	eye.set_orthogonal(SURGE_VIEW_HEIGHT_M, 0.05, 64.0)
+	var aim := Vector3(0.0, 14.0, 0.0)
+	eye.look_at_from_position(aim + Vector3.BACK * 24.0, aim)
+	spray.hide()
+	var bare := await capture()
+	spray.show()
+	set_surge_energy(1.0)
+	var fair := await surge_bounds(bare, 0.65, TEST_AGE)
+	var rise := await surge_bounds(bare, SURGE_SWELL_RMS_M, 0.30)
+	var crest := await surge_bounds(bare, SURGE_SWELL_RMS_M, SURGE_PEAK_AGE_S)
+	var fall := await surge_bounds(bare, SURGE_SWELL_RMS_M, SURGE_FALL_AGE_S)
+	var end := await surge_bounds(bare, SURGE_SWELL_RMS_M, SURGE_CLEAR_AGE_S)
+	set_surge_energy(0.45)
+	var weak := await surge_bounds(bare, SURGE_SWELL_RMS_M, TEST_AGE)
+	print("Whitewater footprint (width × height in m), fair %s, rise %s, crest %s, fall %s, end %s, weak %s."
+			% [fair, rise, crest, fall, end, weak])
+	return crest.x >= SURGE_MIN_WIDTH_M and crest.y >= SURGE_MIN_HEIGHT_M \
+			and crest.y > 2.5 * fair.y and weak.y <= fair.y \
+			and rise.y < crest.y and fall.y < crest.y * 0.65 and end == Vector2.ZERO
+
+
+func set_surge_energy(energy: float) -> void:
+	spray.multimesh.instance_count = SURGE_LANES.size()
+	for index in SURGE_LANES.size():
+		spray.multimesh.set_instance_transform(index, Transform3D.IDENTITY)
+		spray.multimesh.set_instance_custom_data(index, Color(0.0, energy, SURGE_LANES[index], 0.36))
+
+
+func surge_bounds(bare: Image, swell: float, age: float) -> Vector2:
+	var material := spray.material_override as ShaderMaterial
+	material.set_shader_parameter("surge_swell_rms_m", swell)
+	material.set_shader_parameter("impact_clock", age)
+	material.set_shader_parameter("spray_wind_mps", Vector2.ZERO)
+	var frame := await capture()
+	var low := Vector2i(SIDE, SIDE)
+	var high := -Vector2i.ONE
+	for y in SIDE:
+		for x in SIDE:
+			if frame.get_pixel(x, y).get_luminance() - bare.get_pixel(x, y).get_luminance() > SURGE_SIGNAL:
+				low = low.min(Vector2i(x, y))
+				high = high.max(Vector2i(x, y))
+	return Vector2((high - low + Vector2i.ONE).max(Vector2i.ZERO)) * SURGE_VIEW_HEIGHT_M / SIDE
 
 
 func check_mask(open: Image, rolled: Image, background: float) -> bool:

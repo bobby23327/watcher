@@ -1,5 +1,6 @@
 """Bake coast-local density, signed motion, visible-surface normals and six-way scattering."""
 
+from argparse import ArgumentParser
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -23,6 +24,9 @@ GRAVITY_MPS2 = 9.81
 FLOW_UV_RANGE = 0.5
 FLOW_PADDING_PIXELS = 20
 PARTICLE_COUNT = 64000
+SURGE_PARCEL_COUNT = 180000
+SURGE_FRAME_SECONDS = 0.15
+SURGE_ATLAS_COVERAGE = 0.80
 EMPTY = 1e-6
 MIN_NORMAL_MASS = 1 / 255
 FULL_NORMAL_MASS = 0.16
@@ -43,6 +47,13 @@ BREAKERS = (
     Breaker(709, 0.86, 9.4, 0.97, 3, 0.06),
     Breaker(1009, 1.50, 8.0, 0.28, 7, 0.28),
     Breaker(1511, 1.03, 9.1, -1.28, 5, 0.0),
+)
+
+SURGES = (
+    Breaker(1871, 1.44, 10.4, -0.29, 2, 0.0),
+    Breaker(2281, 1.50, 9.9, 0.43, 3, 0.0),
+    Breaker(2521, 1.83, 8.7, -0.26, 3, 0.0),
+    Breaker(2797, 1.72, 9.0, 0.18, 4, 0.0),
 )
 
 
@@ -78,6 +89,33 @@ def launch_sheet(breaker):
     lace = np.exp(-4.0 * np.abs(1.7 * rill + fold))
     mass = rng.uniform(0.035, 0.080, PARTICLE_COUNT) * (0.08 + 2.6 * lace)
     drag = rng.uniform(0.10, 0.36, PARTICLE_COUNT)
+    return position, velocities, birth, mass, drag
+
+
+def launch_surge(breaker):
+    rng = np.random.default_rng(breaker.seed)
+    across = rng.uniform(-1, 1, SURGE_PARCEL_COUNT)
+    shoulder = np.sqrt(1 - across**2)
+    birth = 0.73 * rng.beta(1.65, 3.2, SURGE_PARCEL_COUNT) + 0.10 * (1 - shoulder)
+    base = rng.random(SURGE_PARCEL_COUNT) < 0.32
+    birth += base * rng.uniform(0.20, 0.76, across.size)
+    fold = face_relief(across * 3 + birth * 3, birth * 6, rng)
+    grain = face_relief(across * 17, birth * 17, rng)
+    roll = np.cos(np.pi * breaker.lobes * across + 6 * birth + 2 * fold)
+    veil = rng.random(SURGE_PARCEL_COUNT) < 0.17
+    # A thick core rises first. The slower shoulders and torn spray peel away from the head.
+    lift = breaker.lift * (0.62 + 0.38 * shoulder) * (1 - 0.40 * birth) + 0.66 * roll + 0.30 * fold
+    lift += rng.normal(0, 0.49 + 0.38 * veil)
+    lift[base] *= rng.uniform(0.34, 0.73, base.sum())
+    lateral = (breaker.spread * across + breaker.lean) * (0.77 + 0.43 * shoulder) + 0.28 * fold + 0.20 * roll
+    depth = 0.34 * np.sin(across * 6 + 9 * birth) + 0.44 * fold + 0.24 * grain
+    position = np.stack((across * 0.82, rng.uniform(0, 0.16, across.size),
+                         0.35 * roll + rng.normal(0, 0.18, across.size)))
+    velocities = np.stack((lateral, lift, depth)) + rng.normal(0, [[0.22], [0.0], [0.22]], position.shape)
+    mass = rng.uniform(0.080, 0.148, across.size) * (0.93 + 0.20 * roll + 0.19 * grain)
+    mass[base] *= 1.18
+    mass[veil] *= 0.25
+    drag = rng.uniform(0.09, 0.25, across.size) + 0.20 * veil
     return position, velocities, birth, mass, drag
 
 
@@ -165,7 +203,7 @@ def visible_surface_normal(visibility, projected):
     return (128 + 127 * normal) / 255
 
 
-def frame_textures(volumes):
+def frame_textures(volumes, frame_seconds):
     density, x_flux, y_flux = volumes
     front = transmittance(density, axis=0, from_high=True)
     visibility = density * front
@@ -173,7 +211,7 @@ def frame_textures(volumes):
     inverse_mass = 1 / np.maximum(projected, EMPTY)
     opacity = -np.expm1(-density.sum(axis=0))
     velocity = np.stack(((x_flux * front).sum(axis=0), (y_flux * front).sum(axis=0)), axis=-1)
-    flow = velocity * inverse_mass[..., None] * (FRAME_SECONDS / SPRITE_METERS / FLOW_UV_RANGE)
+    flow = velocity * inverse_mass[..., None] * (frame_seconds / SPRITE_METERS / FLOW_UV_RANGE)
     flow = 0.5 + extrapolate_flow(flow, opacity > 1 / 255)
     axis_length = (DEPTH_METERS / DEPTH_SLICES, SPRITE_METERS / TILE, SPRITE_METERS / TILE)
     lighting = []
@@ -187,30 +225,38 @@ def frame_textures(volumes):
     return opacity[..., None], np.dstack((flow, np.zeros_like(opacity))), *lighting, visible_surface_normal(visibility, projected)
 
 
-def render_atlases():
+def render_atlases(breakers, launch, frame_seconds, atlas_coverage):
     tiles = FRAME_COLUMNS * VARIANT_COLUMNS
     images = {key: np.zeros((tile * tiles, tile * tiles, channels), np.uint8) for key, tile, channels in
               (("density", TILE, 1), ("flow", TILE, 3), ("light_positive", TILE, 3),
                ("light_negative", TILE, 3), ("normal", NORMAL_TILE, 3))}
-    for variant, breaker in enumerate(BREAKERS):
-        sheet = launch_sheet(breaker)
+    for variant, breaker in enumerate(breakers):
+        sheet = launch(breaker)
         for frame in range(FRAME_COUNT):
             column = variant % VARIANT_COLUMNS * FRAME_COLUMNS + frame % FRAME_COLUMNS
             row = variant // VARIANT_COLUMNS * FRAME_COLUMNS + frame // FRAME_COLUMNS
-            parcels = visible_parcels(sheet, FIRST_SAMPLE_SECONDS + frame * FRAME_SECONDS)
-            for image, field in zip(images.values(), frame_textures(trilinear_splat(*parcels)), strict=True):
+            position, speed, mass = visible_parcels(sheet, FIRST_SAMPLE_SECONDS + frame * frame_seconds)
+            position[:2] *= atlas_coverage
+            speed[:2] *= atlas_coverage
+            fields = frame_textures(trilinear_splat(position, speed, mass), frame_seconds)
+            for image, field in zip(images.values(), fields, strict=True):
                 h, w = field.shape[:2]
                 image[row*h:(row+1)*h, column*w:(column+1)*w] = np.rint(np.clip(field, 0, 1) * 255).astype(np.uint8)
     return images
 
 
-def bake():
+def bake(prefix, breakers, launch, frame_seconds, atlas_coverage=1.0):
     destination = Path(__file__).resolve().parents[1] / "art"
     destination.mkdir(exist_ok=True)
-    for channel, pixels in render_atlases().items():
+    for channel, pixels in render_atlases(breakers, launch, frame_seconds, atlas_coverage).items():
         image = Image.fromarray(pixels.squeeze())
-        image.save(destination / f"spray_{channel}.png", compress_level=9)
+        image.save(destination / f"{prefix}_{channel}.png", compress_level=9)
 
 
 if __name__ == "__main__":
-    bake()
+    parser = ArgumentParser(description=__doc__)
+    parser.add_argument("--surge", action="store_true", help="Bake the storm impact wings and whitewater apron.")
+    if parser.parse_args().surge:
+        bake("surge", SURGES, launch_surge, SURGE_FRAME_SECONDS, SURGE_ATLAS_COVERAGE)
+    else:
+        bake("spray", BREAKERS, launch_sheet, FRAME_SECONDS)
