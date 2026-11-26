@@ -46,10 +46,13 @@ vec3 offshore_surface(vec2 world_xz) {
 	return vec3(height, slope / (2.0 * cell_m));
 }
 
-const vec2 WHITECAP_HEIGHT_RANGE_M = vec2(0.36, 0.78);
+const vec2 COASTAL_WHITECAP_HEIGHT_RANGE_M = vec2(0.36, 0.78);
 const float SHOAL_BREAK_HEIGHT_RELIEF_M = 0.12;
-const vec2 WHITECAP_COMPRESSION = vec2(0.073, 0.148);
+const vec2 COASTAL_WHITECAP_COMPRESSION = vec2(0.073, 0.148);
 const float SHOAL_BREAK_COMPRESSION_RELIEF = 0.032;
+const vec2 OFFSHORE_WHITECAP_DEPTH_M = vec2(3.0, 12.0);
+const vec2 OFFSHORE_WHITECAP_HEIGHT_RANGE_M = vec2(0.12, 0.52);
+const vec2 OFFSHORE_WHITECAP_COMPRESSION = vec2(0.038, 0.098);
 const float BREAKING_COMPRESSION_RAMP = 0.084;
 const vec2 TRAILING_SLOPE_RANGE = vec2(0.11, 0.40);
 const vec2 SPILLING_FACE_SLOPE = vec2(0.35, 0.73);
@@ -98,6 +101,11 @@ float apply_local_surface(vec2 source, float attenuation, float clock, mat2 mapp
 	return local_wave.x;
 }
 
+float plunging_water_fraction() {
+	const vec2 SPILL_TO_PLUNGE = vec2(0.16, 0.72);
+	return smoothstep(SPILL_TO_PLUNGE.x, SPILL_TO_PLUNGE.y, squall);
+}
+
 float spilling_shore_crest(float packet_height_m, float column, float rock) {
 	const vec2 SPILL_HEIGHT_M = vec2(0.045, 0.20);
 	const vec2 SPILL_HEIGHT_DEPTH_RATIO = vec2(0.065, 0.20);
@@ -129,11 +137,16 @@ float shoal_breaking_weight(float elevation, vec2 slope, float depth_m) {
 }
 
 float swell_breaking_weight(float height_m, float compression, vec2 world_gradient, float depth_m) {
-	float shoal = seabed_shoaling_weight(depth_m / shoreline_extent);
+	float scaled_depth_m = depth_m / shoreline_extent;
+	float shoal = seabed_shoaling_weight(scaled_depth_m);
+	float offshore = smoothstep(OFFSHORE_WHITECAP_DEPTH_M.x, OFFSHORE_WHITECAP_DEPTH_M.y, scaled_depth_m);
 	float relative_height = height_m / max(wave_scale, 0.001);
-	vec2 heights = WHITECAP_HEIGHT_RANGE_M - shoal * SHOAL_BREAK_HEIGHT_RELIEF_M;
+	vec2 coastal_heights = COASTAL_WHITECAP_HEIGHT_RANGE_M - shoal * SHOAL_BREAK_HEIGHT_RELIEF_M;
+	vec2 heights = mix(coastal_heights, OFFSHORE_WHITECAP_HEIGHT_RANGE_M, offshore);
 	float high_water = smoothstep(heights.x, heights.y, relative_height);
-	float threshold = mix(WHITECAP_COMPRESSION.x, WHITECAP_COMPRESSION.y, squall) - shoal * SHOAL_BREAK_COMPRESSION_RELIEF;
+	vec2 coastal_compression = COASTAL_WHITECAP_COMPRESSION - shoal * SHOAL_BREAK_COMPRESSION_RELIEF;
+	vec2 compression_onset = mix(coastal_compression, OFFSHORE_WHITECAP_COMPRESSION, offshore);
+	float threshold = mix(compression_onset.x, compression_onset.y, squall);
 	float folding = smoothstep(threshold, threshold + BREAKING_COMPRESSION_RAMP, compression);
 	// Water spills toward the direction of travel. Steep backs of crossing waves stay dark.
 	float face_slope = -dot(world_gradient, normalize(ocean_wind));

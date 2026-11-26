@@ -30,10 +30,10 @@ public partial class SolarDiscTest : AsyncSceneTest
         var air = GD.Load<PackedScene>("res://world/weather/sky.tscn").Instantiate<MaritimeLight>();
         Root.AddChild(air);
         var sun = new Vector3(0, 0.062f, 1).Normalized();
-        air.Illuminate(sun, Vector2.Zero, 0, 1);
+        air.Illuminate(sun, Vector2.Zero, 0, 1, rainRate: 0);
         float below = air.Moon.LightEnergy;
         bool hidden = !air.Moon.Visible;
-        air.Illuminate(-sun, Vector2.Zero, 0, 1);
+        air.Illuminate(-sun, Vector2.Zero, 0, 1, rainRate: 0);
         GD.Print($"Direct moonlight below / above the horizon: {below:F4}, {air.Moon.LightEnergy:F4}.");
         if (!hidden || below != 0 || !air.Moon.Visible || air.Moon.LightEnergy <= 0)
             throw new InvalidOperationException("Moonlight must reach surfaces only after moonrise.");

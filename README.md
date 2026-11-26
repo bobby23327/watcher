@@ -6,8 +6,8 @@
 
 ## 本地打开
 
-1. 准备 **Godot 4.7.2 .NET** 和 **.NET 8 SDK**。在仓库根目录运行 `dotnet build watcher.csproj`，编译游戏及模型导入工具。
-2. 用 Godot .NET 打开 `project.godot`，等待资源导入完成，按 **F5** 从灯塔门廊开始第一人称巡视。工程使用 Forward+。修改 C# 后可在编辑器中点击「构建」重新编译。
+1. 准备 **Godot 4.7.2 .NET** 和 **.NET 8 SDK**。Windows 的 Codex 会话从仓库根目录使用[构建与验证](docs/validation.md)中的启动脚本。
+2. 在 Godot .NET 中打开 `project.godot`，等待导入完成并构建 C# 工程，按 **F5** 从加载画面进入灯塔门廊。工程使用 Forward+。修改 C# 后可在编辑器中点击「构建」。
 
 用鼠标环视，`WASD` 移动，按住 `Shift` 快走，空格小跳。沿沙滩走入深水会自动开始游泳，按住 `Q` 下潜，空格上浮。`Esc` 释放鼠标，再按一次或点击「继续巡视」恢复操作。
 
@@ -19,7 +19,7 @@
 
 ### 开发导览
 
-在编辑器运行时，按 **Esc 下方、数字 1 左边的反引号键**进入导览，也可以在释放鼠标后点击「开发导览」。在导览中调节天气、岛时或主灯会影响当前的岛。再按反引号或 `Esc` 回到原处继续巡视。调风雨或油画面板打开时，`Esc` 先关闭面板。单独打开[原导览场景](survey/island_survey.tscn)按 **F6** 也可预览。
+在 Debug 构建中按 **Esc 下方、数字 1 左边的反引号键**进入导览，也可以在释放鼠标后点击「开发导览」。在导览中调节天气、岛时或主灯会影响当前的岛。再按反引号或 `Esc` 回到原处继续巡视。调风雨或油画面板打开时，`Esc` 先关闭面板。单独打开[导览场景](survey/island_survey.tscn)按 **F6** 也可预览。
 
 | 操作 | 控制 |
 | --- | --- |
@@ -45,19 +45,8 @@
 
 [海况实录](docs/media/sea-states.mp4)展示黄昏、风暴和异常静海之间的变化。
 
-如果命令行中已配置 `godot`，可以在仓库根目录验证资源导入。Windows 上也可以用 Godot 安装目录中的控制台可执行文件替换 `godot`。
-
-```shell
-dotnet build watcher.csproj
-godot --headless --path . --import
-godot --headless --fixed-fps 60 --path . --script res://tests/PlayerPatrol.cs
-godot --headless --fixed-fps 60 --path . --script res://tests/StationSmoke.cs
-godot --headless --fixed-fps 60 --path . --script res://tests/CoastalTraversal.cs
-godot --headless --path . --script res://tests/FftSeaTransformTest.cs
-```
-
 ## 开发入口
 
 - 开始修改前，阅读 [仓库工程规范](AGENTS.md)。
-- [整岛组合场景](world/watch_station.tscn)可直接实例化到后续玩法场景。[工程概况](docs/project.md)说明设备标识、海面采样与模型调整入口。
-- 了解引擎配置、并行开发流程或查找任务与决策记录，进入 [项目文档库](docs/README.md)。
+- [整岛组合场景](world/watch_station.tscn)可直接实例化到后续玩法场景。设备标识与海面采样见[巡视与站点](docs/guides/runtime.md)。
+- 导入、构建与测试见[构建与验证](docs/validation.md)。按改动查其他模块与任务记录，进入[项目文档库](docs/README.md)。

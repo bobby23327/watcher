@@ -23,17 +23,17 @@ public sealed class FftSeaSpectrum
     private readonly Vector2 _wavenumberCutoff;
     private readonly bool _localWindSea;
     private readonly (SeaSystem Fair, SeaSystem Squall) _systems;
-    private readonly List<Vector4> _stormSeeds = new();
+    private readonly List<Vector4> _stormSeeds;
     private readonly float _commonPower;
     internal IReadOnlyList<Vector4> SeedsModes => _seeds;
-    private readonly List<Vector4> _seeds = new();
+    private readonly List<Vector4> _seeds;
     internal IReadOnlyList<Vector3> PropagationModes => _propagation;
-    private readonly List<Vector3> _propagation = new();
+    private readonly List<Vector3> _propagation;
     internal IReadOnlyList<int> PositiveModes => _positive;
-    private readonly List<int> _positive = new();
-    private readonly List<int> _negative = new();
+    private readonly List<int> _positive;
+    private readonly List<int> _negative;
     private readonly record struct WindMode(Vector4 Phase, Vector2 FairPower, Vector2 StormPower);
-    private readonly List<WindMode> _windModes = new();
+    private readonly List<WindMode> _windModes;
 
     // The shorter, oblique system brings a different group velocity into the same transform.
     private readonly record struct SeaSystem(float PrimaryBearing, float CrossingBearing, float CrossingLengthRatio,
@@ -71,6 +71,12 @@ public sealed class FftSeaSpectrum
             Band.LocalWindSea => (FairWindSea, SquallWindSea),
             _ => throw new ArgumentOutOfRangeException(nameof(band)),
         };
+        _seeds = new();
+        _stormSeeds = new();
+        _positive = new();
+        _negative = new();
+        _propagation = new();
+        _windModes = new();
         BuildModes(domainM, new Vector2(peakLength, stormPeak), wind, randomSeed);
         NormalizeVariance(_seeds);
         NormalizeVariance(_stormSeeds);

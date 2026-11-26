@@ -1,4 +1,6 @@
 using Godot;
+using System;
+using System.Runtime.InteropServices;
 using Watcher.Domain.Environment;
 using Activity = Watcher.Domain.Environment.GullActivity;
 using static Watcher.Domain.Environment.GullFlightDecisions;
@@ -29,24 +31,35 @@ public partial class Gulls
         ref var bird = ref _birds[index];
         bird.RetryIn = 1 + (bird.Pace - 5) * 0.5f;
         float best = ApproachRadius;
-        foreach (var site in _habitat.Sites)
+        Span<Occupant> occupants = stackalloc Occupant[FlockSize];
+        int count = CaptureOccupants(index, occupants);
+        var sites = CollectionsMarshal.AsSpan(_habitat.Sites);
+        foreach (var range in _habitat.PerchGroups)
+            SearchSupport(space, ref bird, sites[range], occupants[..count], ref best);
+    }
+
+    private void SearchSupport(PhysicsDirectSpaceState3D space, ref Bird bird, ReadOnlySpan<GullPerch> sites,
+        ReadOnlySpan<Occupant> occupants, ref float best)
+    {
+        if (!sites[0].Available) return;
+        var frame = sites[0].Surface.GlobalTransform;
+        foreach (var site in sites)
         {
-            if (!site.Available) continue;
-            var seat = Seat(site, bird.Size);
+            var feet = frame * site.LocalFeet;
+            var seat = feet + Vector3.Up * (GullModel.FootHeight * bird.Size);
             if (bird.Position.DistanceSquaredTo(seat) > (ApproachRadius + LowRunwayDistance) * (ApproachRadius + LowRunwayDistance)
-                || Busy(site, index, out float company)) continue;
-            var outward = site.Outward;
+                || Busy(feet + Vector3.Up * GullModel.FootHeight, occupants, out float company)) continue;
+            var outward = Flat(frame.Basis * site.LocalOutward).Normalized();
             if (outward.LengthSquared() < 0.5f) continue;
-            if (TryApproach(space, ref bird, site, outward, company, ApproachKind.LowFlare, ref best)) continue;
-            TryApproach(space, ref bird, site, outward, company, ApproachKind.HighDescent, ref best);
+            if (TryApproach(space, ref bird, site, seat, outward, company, ApproachKind.LowFlare, ref best)) continue;
+            TryApproach(space, ref bird, site, seat, outward, company, ApproachKind.HighDescent, ref best);
         }
     }
 
-    private bool TryApproach(PhysicsDirectSpaceState3D space, ref Bird bird, GullPerch site, Vector3 outward,
+    private bool TryApproach(PhysicsDirectSpaceState3D space, ref Bird bird, GullPerch site, Vector3 seat, Vector3 outward,
         float company, ApproachKind kind, ref float best)
     {
         bool low = kind == ApproachKind.LowFlare;
-        var seat = Seat(site, bird.Size);
         var runway = seat + outward * (low ? LowRunwayDistance : HighRunwayDistance)
             + Vector3.Up * (low ? LowRunwayHeight : HighRunwayHeight);
         var delta = runway - bird.Position;
@@ -61,22 +74,40 @@ public partial class Gulls
         return true;
     }
 
-    private bool Busy(GullPerch site, int index, out float company)
+    private readonly record struct Occupant(Vector3 Position, Vector3 Reservation, bool Reserved, bool Perched);
+
+    private int CaptureOccupants(int index, Span<Occupant> occupants)
     {
-        company = 0;
-        var seat = site.Seat;
+        int count = 0;
         for (int i = 0; i < FlockSize; i++)
         {
             ref readonly var other = ref _birds[i];
             if (i == index || other.Mode == Activity.Offshore) continue;
+            bool reserved = RequiresPerch(other.Mode) && other.Mode != Activity.Launching && other.Perch.Available;
+            occupants[count++] = new(other.Position, reserved ? other.Perch.Seat : default, reserved, other.Mode == Activity.Perched);
+        }
+        return count;
+    }
+
+    private static bool Busy(Vector3 seat, ReadOnlySpan<Occupant> occupants, out float company)
+    {
+        company = 0;
+        foreach (var other in occupants)
+        {
             float distance = other.Position.DistanceSquaredTo(seat);
             if (distance < WingClearance * WingClearance) return true;
-            if (RequiresPerch(other.Mode) && other.Mode != Activity.Launching && other.Perch.Available &&
-                other.Perch.Seat.DistanceSquaredTo(seat) < WingClearance * WingClearance) return true;
-            if (other.Mode == Activity.Perched && distance >= 3 * 3 && distance <= 8 * 8)
+            if (other.Reserved && other.Reservation.DistanceSquaredTo(seat) < WingClearance * WingClearance) return true;
+            if (other.Perched && distance >= 3 * 3 && distance <= 8 * 8)
                 company = Mathf.Min(1.25f, company + 0.45f);
         }
         return false;
+    }
+
+    private bool LandingOccupied(GullPerch perch, int index)
+    {
+        Span<Occupant> occupants = stackalloc Occupant[FlockSize];
+        int count = CaptureOccupants(index, occupants);
+        return Busy(perch.Seat, occupants[..count], out _);
     }
 
     private bool Reachable(PhysicsDirectSpaceState3D space, Vector3 from, Vector3 runway, Vector3 seat,
@@ -160,7 +191,7 @@ public partial class Gulls
         float u = 1 - (1 - phase) * (1 - phase);
         var position = ApproachPoint(start, seat, outward, bird.Approach, u);
         var motion = position - bird.Position;
-        if (Busy(bird.Perch, index, out _) || Sweep(space, bird.Position, motion, basis, _levelWings) < 1)
+        if (LandingOccupied(bird.Perch, index) || Sweep(space, bird.Position, motion, basis, _levelWings) < 1)
         {
             GoAround(space, ref bird);
             return;

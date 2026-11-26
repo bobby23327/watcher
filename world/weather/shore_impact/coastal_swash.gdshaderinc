@@ -19,6 +19,7 @@ const vec2 SHELF_ROCK_FRACTION = vec2(0.2, 0.75);
 const vec2 SWASH_FACE_SLOPE_RANGE = vec2(-0.11, 0.13);
 const vec2 ROLLER_UV_PER_M = vec2(0.46, 0.25);
 const float ROLLER_FINE_SCALE = 1.93;
+const vec2 RECEDING_FOAM_COVER = vec2(0.14, 0.75);
 const float LIP_RELIEF_HEIGHT_M = 0.040;
 const float LIP_LIGHT_STEP_M = 0.030;
 const vec2 BACKWASH_FILTER_RANGE_M = vec2(0.012, 0.095);
@@ -105,9 +106,12 @@ float roller_band(float depth, float advance, float fold, float bubbles, float t
 	// A spilling lip traps air across the front. The sheet behind it drains first through the open cells.
 	float sheet = 1.0 - smoothstep(center, center + width, depth);
 	float wake = smoothstep(center - width, center, depth) * (1.0 - smoothstep(center, BEACH_BREAKER_LIMIT_M, depth));
-	float clumps = smoothstep(0.08, 0.72, bubbles + 0.25 * threads);
-	float coverage = max(rim * mix(0.16 + 0.22 * advance, 1.0, clumps), sheet * mix(0.08, 0.72, bubbles));
-	return smoothstep(0.0, WATER_EDGE_DEPTH_M, depth) * max(coverage, wake * threads);
+	float clumps = smoothstep(0.18, 0.80, bubbles + 0.25 * threads);
+	float crest = rim * mix(0.16 + 0.22 * advance, 1.0, clumps);
+	float lace = mix(RECEDING_FOAM_COVER.x, RECEDING_FOAM_COVER.y, threads);
+	float wash = sheet * bubbles * mix(lace, 0.78, advance);
+	float cover = max(crest * mix(lace, 1.0, advance), max(wash, wake * threads));
+	return smoothstep(0.0, WATER_EDGE_DEPTH_M, depth) * cover;
 }
 
 float beach_roller(vec2 p, float depth, SwashFlow flow, float fleck, float footprint_m, out RollerRelief relief) {

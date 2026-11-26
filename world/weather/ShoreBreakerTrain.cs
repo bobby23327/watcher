@@ -1,6 +1,7 @@
 using Godot;
 using System;
 using System.Collections.Generic;
+using System.Runtime.InteropServices;
 
 internal sealed class ShoreBreakerTrain
 {
@@ -34,12 +35,15 @@ internal sealed class ShoreBreakerTrain
     internal ShoreBreakerChart Chart { get; private set; }
     internal readonly record struct Cell(int Index, float RestDepth, float TravelS, float AlongshorePhase,
         float Exposure, float Approach, float Growth, float Distance, float Grade, Vector2 Seaward, Vector4 Breakup, ShoreWaveSequence.Support Support);
-    private readonly Dictionary<Vector2I, ShoreWaveSequence.Patch> _patches = new();
+
+    private ShoreWaveSequence.Patch[] _patchGrid = [];
+    private Vector2I _firstSite;
+    private int _siteColumns;
 
     internal void Survey(CoastalBathymetry bed, float rise, WaveBarrierSegments barriers)
     {
         _cells.Clear();
-        _patches.Clear();
+        var patches = new Dictionary<Vector2I, ShoreWaveSequence.Patch>(_patchGrid.Length);
         using var noise = new FastNoiseLite { Seed = 13729, Frequency = 0.105f,
             NoiseType = FastNoiseLite.NoiseTypeEnum.Simplex, FractalType = FastNoiseLite.FractalTypeEnum.None };
         for (int row = 0; row < WaveParticlesField.GridSize; row++)
@@ -49,18 +53,21 @@ internal sealed class ShoreBreakerTrain
             if (!bed.Bounds.HasPoint(point)) continue;
             var (distance, depth, rock) = bed.ShoreProfile(point, rise);
             if (distance < -InlandReachM - WaveParticlesField.CellMeters || distance > ApproachStartM + WaveParticlesField.CellMeters) continue;
-            AddSurveyCell(row * WaveParticlesField.GridSize + column, point, distance, depth, rock, rise, bed, barriers, noise);
+            var cell = SurveyCell(row * WaveParticlesField.GridSize + column, point, distance, depth, rock, rise, bed, barriers, noise);
+            _cells.Add(cell);
+            AddPatchSites(patches, cell.Support);
         }
-        Chart = new ShoreBreakerChart(_cells, _patches);
+        Chart = new ShoreBreakerChart(_cells, patches);
+        _cells.RemoveAll(cell => cell.Exposure <= 0 && cell.Approach <= 0);
+        IndexPatches(patches);
     }
 
-    private void AddSurveyCell(int index, Vector2 point, float distance, float depth, float rock, float rise,
+    private static Cell SurveyCell(int index, Vector2 point, float distance, float depth, float rock, float rise,
         CoastalBathymetry bed, WaveBarrierSegments barriers, FastNoiseLite noise)
     {
         Vector2 slope = bed.DepthGradient(point, rise), normal = bed.ShoreNormal(point);
         var foot = point - normal * distance;
         var support = ShoreWaveSequence.AtShore(foot);
-        AddPatchSites(support);
         float edge = WaveParticlesField.HalfDomainM - Mathf.Max(Mathf.Abs(point.X), Mathf.Abs(point.Y));
         float fade = Mathf.SmoothStep(WaveParticlesField.CellMeters, WaveParticlesField.EdgeFadeM, edge);
         float surf = (1 - Mathf.SmoothStep(0.20f, 0.75f, rock)) * (1 - Mathf.SmoothStep(0.72f, 1.1f, slope.Length())) * Reach(distance);
@@ -73,8 +80,8 @@ internal sealed class ShoreBreakerTrain
         var texturePoint = point - normal * Mathf.Max(0, distance - AccelerationStartM);
         float travel = TravelTime(distance);
         float growth = 1 - Mathf.SmoothStep(PeakTravelS, ApproachTravelS, travel);
-        _cells.Add(new(index, depth, travel, CrestBend(point, distance), surf * fade, approach * fade, growth,
-            distance, slope.Length(), normal, BreakupAt(noise, texturePoint, Mathf.Min(distance, AccelerationStartM), slope.Normalized()), support));
+        return new(index, depth, travel, CrestBend(point, distance), surf * fade, approach * fade, growth,
+            distance, slope.Length(), normal, BreakupAt(noise, texturePoint, Mathf.Min(distance, AccelerationStartM), slope.Normalized()), support);
     }
 
     private static float IncomingExposure(CoastalBathymetry bed, WaveBarrierSegments barriers, Vector2 point, Vector2 foot,
@@ -91,14 +98,39 @@ internal sealed class ShoreBreakerTrain
         return open;
     }
 
-    private void AddPatchSites(ShoreWaveSequence.Support support)
+    private static void AddPatchSites(Dictionary<Vector2I, ShoreWaveSequence.Patch> patches, ShoreWaveSequence.Support support)
     {
         for (int i = 0; i < 4; i++)
         {
             var site = support.Site(i);
-            if (!_patches.ContainsKey(site)) _patches.Add(site, ShoreWaveSequence.ForSite(site));
+            if (!patches.ContainsKey(site)) patches.Add(site, ShoreWaveSequence.ForSite(site));
         }
     }
+
+    private void IndexPatches(Dictionary<Vector2I, ShoreWaveSequence.Patch> patches)
+    {
+        if (_cells.Count == 0)
+        {
+            _patchGrid = [];
+            _firstSite = default;
+            _siteColumns = 0;
+            return;
+        }
+        var first = new Vector2I(int.MaxValue, int.MaxValue);
+        var last = new Vector2I(int.MinValue, int.MinValue);
+        foreach (var site in patches.Keys)
+        {
+            first = first.Min(site);
+            last = last.Max(site);
+        }
+        _firstSite = first;
+        _siteColumns = last.X - first.X + 1;
+        int length = checked(_siteColumns * (last.Y - first.Y + 1));
+        if (_patchGrid.Length != length) _patchGrid = new ShoreWaveSequence.Patch[length];
+        foreach (var (site, patch) in patches) _patchGrid[PatchIndex(site)] = patch;
+    }
+
+    private int PatchIndex(Vector2I site) => (site.Y - _firstSite.Y) * _siteColumns + (site.X - _firstSite.X);
 
     private static Vector4 BreakupAt(FastNoiseLite noise, Vector2 point, float distance, Vector2 seaward)
     {
@@ -139,23 +171,29 @@ internal sealed class ShoreBreakerTrain
             + acceleration * (1 / ApproachSpeedMps - 1 / OuterSpeedMps);
     }
 
-    internal static ShoreWaveSequence.Sample Phase(in Cell cell, ShoreWaveSequence.Patch patch, double seconds)
+    internal static float GroupAngle(in Cell cell, double seconds) =>
+        (float)(Math.Tau * ((seconds + 1.5 * cell.TravelS) % GroupPeriodS) / GroupPeriodS);
+
+    internal static ShoreWaveSequence.Sample Phase(in Cell cell, ShoreWaveSequence.Patch patch, double seconds) =>
+        Phase(cell, patch, GroupAngle(cell, seconds), seconds + cell.TravelS);
+
+    internal static ShoreWaveSequence.Sample Phase(in Cell cell, ShoreWaveSequence.Patch patch, float groupAngle, double travelSeconds)
     {
-        float group = Mathf.Cos((float)(Math.Tau * ((seconds + 1.5 * cell.TravelS) % GroupPeriodS) / GroupPeriodS) + patch.Start * Mathf.Tau + cell.AlongshorePhase);
-        float cycles = (float)((seconds + cell.TravelS) / patch.PeriodS) + patch.Start + (cell.AlongshorePhase + 0.32f * group) / Mathf.Tau;
+        float group = Mathf.Cos(groupAngle + patch.Start * Mathf.Tau + cell.AlongshorePhase);
+        float cycles = (float)(travelSeconds / patch.PeriodS) + patch.Start + (cell.AlongshorePhase + 0.32f * group) / Mathf.Tau;
         return ShoreWaveSequence.At(cycles, group, cell.Breakup, patch.Seed);
     }
 
-    internal static float IncidentGain(Cell cell, Vector2 heading) => heading == Vector2.Zero ? 1f :
+    internal static float IncidentGain(in Cell cell, Vector2 heading) => heading == Vector2.Zero ? 1f :
         Mathf.Lerp(0.25f, 1f, Mathf.SmoothStep(-0.55f, 0.55f, -heading.Dot(cell.Seaward)));
 
     internal void AddTo(float[] heights, double seconds, float tideLevel, float forcing, Vector2 heading)
     {
         if (forcing <= 0) return;
-        foreach (var cell in _cells)
+        foreach (ref readonly var cell in CollectionsMarshal.AsSpan(_cells))
         {
             float depth = tideLevel + cell.RestDepth;
-            if ((cell.Exposure <= 0 && cell.Approach <= 0) || depth <= -UprushDepthM) continue;
+            if (depth <= -UprushDepthM) continue;
             float surf = cell.Exposure * (1 - Mathf.SmoothStep(FullShoalingDepthM, MaxSurfDepthM, depth));
             float spilling = surf * Mathf.Min(ShoalingAmplitudeM * forcing, DepthLimitedAmplitude * (depth + UprushDepthM));
             float incoming = cell.Approach * (1 - surf) * Mathf.SmoothStep(0.45f, 2.5f, depth) *
@@ -170,13 +208,16 @@ internal sealed class ShoreBreakerTrain
 
     private float PacketHeight(in Cell cell, double seconds, float harmonic)
     {
+        float groupAngle = GroupAngle(cell, seconds);
+        double travelSeconds = seconds + cell.TravelS;
+        int first = PatchIndex(cell.Support.Corner);
         float height = 0;
         for (int i = 0; i < 4; i++)
         {
-            var site = cell.Support.Site(i);
-            float support = cell.Support.Weight(site);
+            float support = cell.Support.Weights[i];
             if (support <= 0) continue;
-            var wave = Phase(cell, _patches[site], seconds);
+            int index = first + (i % 2) + (i / 2) * _siteColumns;
+            var wave = Phase(cell, _patchGrid[index], groupAngle, travelSeconds);
             float crest = Mathf.Tau * (wave.Cycles - Mathf.Floor(wave.Cycles));
             float profile = Mathf.Cos(crest) + harmonic * Mathf.Cos(2 * crest + CrestSkewRad);
             height += support * wave.Gain * Mathf.Lerp(0.64f, 1.16f, wave.Breaking) * profile;

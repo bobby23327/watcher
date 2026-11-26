@@ -11,7 +11,7 @@ layout(push_constant,std430) uniform Window {
 } w;
 
 const int LANES=64;
-const int MAX_RADIUS=48;
+const int MAX_RADIUS=96;
 shared vec4 row[LANES+MAX_RADIUS];
 shared vec2 depths[LANES+MAX_RADIUS];
 
@@ -38,7 +38,9 @@ void main() {
 	ivec2 along=vertical?ivec2(0,1):ivec2(1,0);
 	ivec2 pixel=along*(int(gl_WorkGroupID.x)*LANES+lane)+along.yx*int(gl_WorkGroupID.y);
 	load_sample(lane,pixel-radius*along,vertical);
-	if (lane<radius) load_sample(lane+LANES,pixel+(LANES-radius)*along,vertical);
+	for (int offset = LANES; lane + offset < LANES + radius; offset += LANES) {
+		load_sample(lane + offset, pixel + (offset - radius) * along, vertical);
+	}
 	barrier();
 	ivec2 extent=ivec2(w.frame_radius_axis.xy)+ivec2(radius,vertical?radius:0);
 	if(any(greaterThanEqual(pixel,extent))) return;

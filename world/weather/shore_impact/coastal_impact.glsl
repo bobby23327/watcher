@@ -45,7 +45,7 @@ layout(push_constant, std430) uniform Forcing {
     vec4 crossing;
 } sea;
 
-const int RETIRED = -1, ROCK = 1, PILE = 2, ISOLATED_ROCK = 3;
+const int RETIRED = -1, BEACH = 0, ROCK = 1, PILE = 2, ISOLATED_ROCK = 3;
 const float SWELL_DOMAIN_M = 384.0, CHOP_DOMAIN_M = 80.0, PACKET_CELL_M = 2.0;
 const float UPSTREAM_PROBE_M = 2.0;
 const vec2 CREST_GATE_M = vec2(0.16, 0.48);
@@ -56,6 +56,9 @@ const float SWELL_RATE_TO_HEIGHT_S = 1.15;
 const vec2 COOLDOWN_SECONDS = vec2(0.8, 1.5);
 const float REARM_SPEED_MPS = 0.025;
 const float MIN_IMPULSE = 0.065;
+const vec2 BEACH_PACKET_HEIGHT_M = vec2(0.035, 0.23);
+const vec2 BEACH_PACKET_RISE_MPS = vec2(0.045, 0.38);
+const float SPILLING_BORE_ENERGY = 0.58;
 
 // fft_sampling.gdshaderinc stores three padded layers per cascade, then the second snapshot.
 vec3 fft_snapshot(vec2 p, float domain, int cascade, int frame) {
@@ -113,18 +116,17 @@ vec2 packet_surface(vec2 p) {
     return height_and_rate(pair, sea.packet_times) * sea.packet_gain;
 }
 
-vec2 coastal_surface(vec2 p) {
+vec2 coastal_surface(vec2 p, vec2 packet) {
     float t = clamp((sea.clock - sea.fft_times.x) / (sea.fft_times.y - sea.fft_times.x), 0.0, 1.0);
     // A single parcel correction keeps the strike beside the visible displaced FFT crest.
     vec2 source = p - mix(orbit(p, 0).xz, orbit(p, 1).xz, t) * sea.choppiness;
     vec2 pair = vec2(orbit(source, 0).y, orbit(source, 1).y);
-    return height_and_rate(pair, sea.fft_times) + packet_surface(p);
+    return height_and_rate(pair, sea.fft_times) + packet;
 }
 
-float impulse(Cell cell, vec2 surface) {
+vec2 incident_exposure(Cell cell, vec2 upstream) {
     bool wrapped = cell.kind == PILE || cell.kind == ISOLATED_ROCK;
     float incidence = wrapped ? 1.0 : max(0.0, -dot(cell.outward, sea.heading));
-    vec2 upstream = cell.position - UPSTREAM_PROBE_M * sea.heading;
     float exposure = transmission(upstream);
     if (sea.primary.w > 0.0) {
         vec2 across = normalize(sea.crossing.xy);
@@ -141,8 +143,14 @@ float impulse(Cell cell, vec2 surface) {
         exposure = max(exposure, local_crest);
         incidence = max(incidence, local_crest);
     }
+    return vec2(incidence, exposure);
+}
+
+float swell_impulse(Cell cell, vec2 surface) {
+    vec2 upstream = cell.position - UPSTREAM_PROBE_M * sea.heading;
+    vec2 incident = incident_exposure(cell, upstream);
     float crest_gate = mix(CREST_GATE_M.x, CREST_GATE_M.y, clamp(sea.fft_gains.x / INCIDENT_AMPLITUDE_M.y, 0.0, 1.0));
-    if (surface.x < crest_gate || surface.y <= RISE_BAND_MPS.x || exposure <= SHELTER_CUTOFF.x) return 0.0;
+    if (surface.x < crest_gate || surface.y <= RISE_BAND_MPS.x || incident.y <= SHELTER_CUTOFF.x) return 0.0;
     vec2 snapshots = vec2(fft_snapshot(upstream, SWELL_DOMAIN_M, 0, 0).y, fft_snapshot(upstream, SWELL_DOMAIN_M, 0, 1).y);
     vec2 wave = height_and_rate(snapshots, sea.fft_times) * sea.fft_gains.x;
     // Height and vertical velocity are in quadrature, so large incoming waves already carry strong energy on the rising face.
@@ -152,7 +160,14 @@ float impulse(Cell cell, vec2 surface) {
         amplitude = max(amplitude, length(surface * vec2(1.0, SWELL_RATE_TO_HEIGHT_S)));
     float swell = smoothstep(INCIDENT_AMPLITUDE_M.x, INCIDENT_AMPLITUDE_M.y, amplitude);
     float rise = smoothstep(RISE_BAND_MPS.x, RISE_BAND_MPS.y, surface.y);
-    return sea.activity * incidence * exposure * smoothstep(SHELTER_CUTOFF.x, SHELTER_CUTOFF.y, exposure) * swell * sqrt(rise);
+    return sea.activity * incident.x * incident.y * smoothstep(SHELTER_CUTOFF.x, SHELTER_CUTOFF.y, incident.y) * swell * sqrt(rise);
+}
+
+float beach_packet_impulse(vec2 surface, vec2 packet) {
+    // The published shallow-water packet already contains the exposure and refraction of its own beach.
+    float crest = smoothstep(BEACH_PACKET_HEIGHT_M.x, BEACH_PACKET_HEIGHT_M.y, min(packet.x, surface.x));
+    float rising = smoothstep(BEACH_PACKET_RISE_MPS.x, BEACH_PACKET_RISE_MPS.y, min(packet.y, surface.y));
+    return sea.activity * SPILLING_BORE_ENERGY * crest * rising;
 }
 
 float cooldown(ivec2 pixel) {
@@ -162,13 +177,15 @@ float cooldown(ivec2 pixel) {
 }
 
 void strike(Cell cell, ivec2 pixel) {
-    vec2 surface = coastal_surface(cell.position);
+    vec2 packet = packet_surface(cell.position);
+    vec2 surface = coastal_surface(cell.position, packet);
     if (surface.y <= REARM_SPEED_MPS) {
         imageStore(spent, pixel, uvec4(0));
         return;
     }
     if (imageLoad(spent, pixel).r != 0u) return;
-    float energy = impulse(cell, surface);
+    float energy = swell_impulse(cell, surface);
+    if (cell.kind == BEACH) energy = max(energy, beach_packet_impulse(surface, packet));
     vec4 last = imageLoad(impacts, pixel);
     if (energy < MIN_IMPULSE || (last.b > 0.0 && sea.clock - last.r < cooldown(pixel))) return;
     vec2 uv = cell.position * sea.coastal_grid.xy + sea.coastal_grid.zw;

@@ -2,30 +2,33 @@ extends SceneTree
 
 const TEST_LAYER := 1 << 17
 const STORM := Vector2(1, 0)
+const FAIR := Vector2.ZERO
 const DEAD_CALM := Vector2(0, 1)
 const EAST_WIND_MPS := Vector2(18, 0)
 const SEA_WARMUP_FRAMES := 300
+const SPRAY_CLEAR_FRAMES := 90
 const SAMPLE_INTERVAL := 6
 const SAMPLE_COUNT := 15
 const MIN_PIXELS := 4
 
-# Each mask encloses the class's projected particle bounds. Additive blending marks overlap yellow.
-const CLASS_SHADER := """
-shader_type spatial;
-render_mode unshaded, cull_disabled, blend_add, depth_test_disabled, depth_draw_never;
-varying flat vec3 tint;
-void vertex() {
-    bool mist = INSTANCE_CUSTOM.w < 0.0;
-    tint = mist ? vec3(0, 1, 0) : vec3(1, 0, 0);
-    vec3 center = MODELVIEW_MATRIX[3].xyz;
-    POSITION = PROJECTION_MATRIX * vec4(center + vec3(VERTEX.xy * (mist ? 3.8 : 0.48), 0), 1);
-}
-void fragment() { ALBEDO = tint; ALPHA = 1.0; }
+enum SprayKind { BEAD, MIST, WIND_TRAIL, RETURN_SPLASH }
+
+# Filtering the production shader avoids attributing overlapping spray pixels to the wrong parcel.
+const FILTERED_FRAGMENT := """
+uniform int fixture_spray_kind;
+void fragment() {
+    int kind = encoded_size < 0.0 ? %d : %d;
+    if (is_wind_trail(encoded_size)) kind = %d;
+    if (is_return_splash(encoded_size)) kind = %d;
+    if (fixture_spray_kind != kind) discard;
 """
+const FRAGMENT_ENTRY := "void fragment() {"
+const FILTER_INPUT := &"fixture_spray_kind"
+const BILLOWS_TEXTURE := &"spray_billows"
 
 var sea := preload("res://world/weather/ocean.tscn").instantiate()
 var spray: GPUParticles3D
-var classifier := ShaderMaterial.new()
+var class_filter: ShaderMaterial
 
 func _initialize() -> void:
     run.call_deferred()
@@ -36,24 +39,30 @@ func run() -> void:
         return
     setup_observer()
     setup_storm()
+    if setup_filter() != OK:
+        fail("Expected one fragment entry in the production spray shader.")
+        return
     for frame in SEA_WARMUP_FRAMES:
         await RenderingServer.frame_post_draw
     var drawn := await sample_storm()
+    if mini(mini(drawn.x, drawn.y), mini(drawn.z, drawn.w)) < MIN_PIXELS:
+        fail("Missing production pixels for beads, mist, wind trails or return splashes. %s." % drawn)
+        return
+    if not await verify_fair_sea():
+        fail("Fair sea kept producing storm wind trails or return splashes.")
+        return
     sea.SetSeaState(DEAD_CALM)
     await RenderingServer.frame_post_draw
     await RenderingServer.frame_post_draw
     var calm := pixels().count(0) == root.size.x * root.size.y * 3
-    if drawn.x < MIN_PIXELS or drawn.y < MIN_PIXELS:
-        fail("Missing production spray pixels. Beads/mist/total %s." % drawn)
-        return
     if spray.emitting or spray.visible or not calm:
         fail("Dead calm kept emitting or drawing spray.")
         return
     if not await verify_mist_depth():
         fail("A solid wall must cut through the production mist from either direction.")
         return
-    print("Spindrift passed. Exclusive bead/mist pixels %d/%d, total %d, calm 0." %
-            [drawn.x, drawn.y, drawn.z])
+    print("Spindrift passed. Bead/mist/wind trail/return splash pixels %d/%d/%d/%d, calm 0." %
+            [drawn.x, drawn.y, drawn.z, drawn.w])
     quit()
 
 func setup_storm() -> void:
@@ -65,8 +74,18 @@ func setup_storm() -> void:
     sea.SetOffshoreRise(0.0)
     sea.SetAirVelocity(EAST_WIND_MPS)
     sea.SetSeaState(STORM)
-    classifier.shader = Shader.new()
-    classifier.shader.code = CLASS_SHADER
+
+func setup_filter() -> Error:
+    var production := (spray.draw_pass_1 as PrimitiveMesh).material as ShaderMaterial
+    var code := production.shader.code
+    if code.count(FRAGMENT_ENTRY) != 1:
+        return ERR_INVALID_DATA
+    class_filter = ShaderMaterial.new()
+    class_filter.shader = Shader.new()
+    class_filter.shader.code = code.replace(FRAGMENT_ENTRY, FILTERED_FRAGMENT %
+            [SprayKind.MIST, SprayKind.BEAD, SprayKind.WIND_TRAIL, SprayKind.RETURN_SPLASH])
+    class_filter.set_shader_parameter(BILLOWS_TEXTURE, production.get_shader_parameter(BILLOWS_TEXTURE))
+    return OK
 
 func setup_observer() -> void:
     root.hdr_output_requested = false
@@ -84,38 +103,47 @@ func setup_observer() -> void:
     camera.look_at_from_position(Vector3(-72, 45, 12), Vector3(-90, 0, 12))
     camera.make_current()
 
-func sample_storm() -> Vector3i:
-    var peak := Vector3i.ZERO
+func sample_storm() -> Vector4i:
+    var peak := Vector4i.ZERO
     for sample in SAMPLE_COUNT:
         for frame in SAMPLE_INTERVAL:
             await RenderingServer.frame_post_draw
         spray.speed_scale = 0.0
         await RenderingServer.frame_post_draw
-        var actual := pixels()
-        spray.material_override = classifier
-        await RenderingServer.frame_post_draw
-        await RenderingServer.frame_post_draw
-        peak = peak.max(classify(actual, pixels()))
+        for kind: SprayKind in SprayKind.values():
+            peak[kind] = maxi(peak[kind], await count_kind_pixels(kind))
         spray.material_override = null
         spray.speed_scale = 1.0
     return peak
+
+func verify_fair_sea() -> bool:
+    sea.SetSeaState(FAIR)
+    for frame in SPRAY_CLEAR_FRAMES:
+        await RenderingServer.frame_post_draw
+    spray.speed_scale = 0.0
+    await RenderingServer.frame_post_draw
+    var trails := await count_kind_pixels(SprayKind.WIND_TRAIL)
+    var splashes := await count_kind_pixels(SprayKind.RETURN_SPLASH)
+    spray.material_override = null
+    spray.speed_scale = 1.0
+    return trails == 0 and splashes == 0
+
+func count_kind_pixels(kind: SprayKind) -> int:
+    class_filter.set_shader_parameter(FILTER_INPUT, kind)
+    spray.material_override = class_filter
+    await RenderingServer.frame_post_draw
+    await RenderingServer.frame_post_draw
+    var data := pixels()
+    var count := 0
+    for i in range(0, data.size(), 3):
+        if maxi(data[i], maxi(data[i + 1], data[i + 2])) > 2:
+            count += 1
+    return count
 
 func pixels() -> PackedByteArray:
     var image := root.get_texture().get_image()
     image.convert(Image.FORMAT_RGB8)
     return image.get_data()
-
-func classify(actual: PackedByteArray, mask: PackedByteArray) -> Vector3i:
-    var counts := Vector3i.ZERO
-    for i in range(0, actual.size(), 3):
-        if maxi(actual[i], maxi(actual[i + 1], actual[i + 2])) <= 2:
-            continue
-        counts.z += 1
-        if mask[i] > 32 and mask[i + 1] < 5:
-            counts.x += 1
-        if mask[i + 1] > 32 and mask[i] < 5:
-            counts.y += 1
-    return counts
 
 func fail(reason: String) -> void:
     push_error(reason)

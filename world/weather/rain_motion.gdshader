@@ -10,6 +10,8 @@ uniform vec2 scale_range = vec2(0.5, 1.4);
 uniform float terminal_speed = 14.0;
 uniform float wind_seconds;
 
+const vec2 FALL_SPEED_RATIO = vec2(0.78, 1.18);
+
 float draw_random(inout uint state) {
     state = state * 1664525u + 1013904223u;
     uint bits = ((state >> ((state >> 28u) + 4u)) ^ state) * 277803737u;
@@ -25,10 +27,12 @@ void start() {
     offset.z = draw_random(seed);
     TRANSFORM = mat4(1.0);
     TRANSFORM[3].xyz = EMISSION_TRANSFORM[3].xyz + (offset * 2.0 - 1.0) * birth_extents;
-    CUSTOM.x = mix(scale_range.x, scale_range.y, draw_random(seed));
-    CUSTOM.y = mix(0.94, 1.06, draw_random(seed));
+    float size_sample = draw_random(seed);
+    CUSTOM.x = mix(scale_range.x, scale_range.y, size_sample);
+    CUSTOM.y = terminal_speed * mix(FALL_SPEED_RATIO.x, FALL_SPEED_RATIO.y, size_sample);
     CUSTOM.z = draw_random(seed) * 2.0 - 1.0;
-    VELOCITY = vec3(air_velocity.x, -terminal_speed, air_velocity.y) * CUSTOM.y;
+    VELOCITY = vec3(air_velocity.x, -CUSTOM.y, air_velocity.y);
+    CUSTOM.w = length(VELOCITY);
 }
 
 void process() {
@@ -44,8 +48,9 @@ void process() {
         bent.y += pressure * length(wind) * 0.54;
         air = mix(air, bent, gale);
     }
-    vec3 target = air - vec3(0.0, terminal_speed, 0.0);
-    VELOCITY = mix(VELOCITY, target * CUSTOM.y, 1.0 - exp(-DELTA * 9.0));
+    vec3 target = air - vec3(0.0, CUSTOM.y, 0.0);
+    VELOCITY = mix(VELOCITY, target, 1.0 - exp(-DELTA * 9.0));
+    CUSTOM.w = length(VELOCITY);
     vec3 along = normalize(VELOCITY + vec3(0.0, 0.00001, 0.0));
     vec3 side = normalize(cross(along, abs(along.x) < 0.9 ? vec3(1, 0, 0) : vec3(0, 0, 1)));
     TRANSFORM[0].xyz = side * CUSTOM.x;

@@ -1,0 +1,69 @@
+# 构建与验证
+
+在要验证的 worktree 根目录运行命令。先按改动选一条验证路径，再进入对应专项找机位、参数和判定条件。
+
+## Windows 下从 Codex 运行 Godot
+
+[tools/godot.ps1](../tools/godot.ps1) 按 [watcher.csproj](../watcher.csproj) 的 SDK 版本选用 Godot .NET，自动传入当前 worktree 的 `--path`。需要 x64 .NET 8 SDK 和运行时。首次执行时，脚本把 Godot 安装包复制到该 worktree 的 `.godot/windows-godot/`，编辑器配置、`user://` 和 Godot NuGet 缓存也放在其中。
+
+默认在系统盘的 `Godot` 目录查找官方 Windows x64 .NET 包。其他位置可通过环境变量 `WATCHER_GODOT_DIRECTORY` 指向两个 Godot 可执行文件与 `GodotSharp/` 所在的解压目录。旧 worktree 缺少脚本时，可在其根目录用 `&` 调用其他 worktree 中脚本的绝对路径。Godot 直接从安装目录运行时，Codex 沙箱可能报 `.NET assemblies not found`，此时使用仓库脚本提供的本地副本。
+
+## 基础命令
+
+```powershell
+# 新 worktree 或场景、导入资源改动
+& .\tools\godot.ps1 --headless --import
+
+# 编译 Godot C# 工程
+& .\tools\godot.ps1 --headless --editor --build-solutions --quit
+
+# 运行游戏
+& .\tools\godot.ps1
+
+# 无图形的站点冒烟检查
+& .\tools\godot.ps1 --headless --fixed-fps 60 --script res://tests/StationSmoke.cs
+
+# 纯 .NET 领域规则测试
+dotnet test architecture/Watcher.Domain.Tests/Watcher.Domain.Tests.csproj
+
+# 文档链接、锚点与索引完整性校验
+& .\tools\check_docs.ps1
+```
+
+其他平台可用与项目 SDK 版本匹配的 Godot .NET，在以上命令中以 `godot --path .` 调用本工程。
+
+## 按改动选用例
+
+| 改动范围 | 首选验证与入口 |
+| --- | --- |
+| [Watcher.Domain](../architecture/Watcher.Domain/) 中的纯规则 | `dotnet test architecture/Watcher.Domain.Tests/Watcher.Domain.Tests.csproj` |
+| 正式入口、输入、导览切换、双实例、碰撞 | [站点与巡视回归](guides/runtime.md#回归) |
+| 群岛航行、工作艇、流送缓存、海图与导出 | [群岛航行回归](guides/voyage.md#回归) |
+| 双岛地形、建筑、桥梁接缝、设施与海鸥 | [岛体与资产回归](guides/assets.md#回归) |
+| 天气时序、局地采样、风雨接管 | [天气回归](guides/weather-runtime.md#回归) |
+| 体积云、云影、天空倒影 | [云与光照回归](guides/cloud-rendering.md#回归) |
+| 峰线、挡浪、潮池、岸物、静态遮挡、水下 | [海面与海岸回归](guides/coast.md#回归) |
+| 油画、模型边缘、灯塔、风雨与镜头 | [渲染链路](rendering.md) · [油画回归](guides/oil-paint.md#回归) · [灯塔回归](guides/lighting.md#回归) · [风雨回归](guides/storm-effects.md#回归) |
+| 首帧、整帧尾部、托管内存或 GPU 开销 | [性能复测](guides/performance.md#回归) |
+| 文档目录、索引、专题结构与相对链接 | `& .\tools\check_docs.ps1` |
+
+### 运行注意事项
+
+- **图形设备测试**：云、油画、合成、像素读回等检查需要图形设备和 Forward+。例如在 Windows 上复测油画时，可用：
+  `& .\tools\godot.ps1 --rendering-driver d3d12 --resolution 640x360 --audio-driver Dummy --fixed-fps 60 --script res://tests/OilPaint.cs`
+- **预期日志说明**：`StationSmoke` 会故意插入重复的 `fixture_id` 来验证索引拒绝行为，请以测试汇总与退出码判断结果。
+- **领域测试连接**：VSTest 需要本机回环连接，遇到套接字错误 10013 时在允许该连接的终端运行。
+- **步进与墙钟口径**：像素回归用夹具要求的固定步进（如 `--fixed-fps 60`）；帧时间对照须记录分辨率与内部缩放、画质、机位、天气与时钟、引擎与驱动、GPU 负载及预热条件，真实性能度量使用墙钟。
+
+## 辅助脚本（tools/）
+
+| 脚本 | 用途 |
+| --- | --- |
+| [godot.ps1](../tools/godot.ps1) | 准备本地工作区 Godot .NET 副本并透传运行参数 |
+| [check_docs.ps1](../tools/check_docs.ps1) | 校验全库 Markdown 相对链接、标题锚点、任务/决策索引与专题结构 |
+| [measure_patrol_pair.ps1](../tools/measure_patrol_pair.ps1) | 按 A1 / B1 / B2 / A2 顺序执行固定模拟步的巡岛配对性能采样 |
+| [compare_patrol_frames.ps1](../tools/compare_patrol_frames.ps1) | 重算并对比已采集的 `PatrolFrameAudit` 逐帧统计与 P95 / P99 分位数 |
+| [oil_paint_comparison.py](../tools/oil_paint_comparison.py) | 汇总 `OilPaintComparison` 回放截图与原始计时数据 |
+| [oil_paint_tile_report.py](../tools/oil_paint_tile_report.py) | 汇总 8 px 与 10 px 融合统计核的配对图像与耗时数据 |
+| [shore_spray_edges.py](../tools/shore_spray_edges.py) | 度量原生与半分辨率飞沫的遮挡边缘像素并生成对比条带 |
+| [shore_spray_replay_report.py](../tools/shore_spray_replay_report.py) | 合并同源风暴回放的逐帧 GPU 查询与屏幕覆盖率数据 |

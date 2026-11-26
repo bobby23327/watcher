@@ -4,6 +4,7 @@ using System.Linq;
 
 public partial class IslandVisit : Node3D
 {
+    internal const OilPaintProfile.Preset DefaultPaintPreset = OilPaintProfile.Preset.PaintedForm;
     [Export] public Compositor BaseCompositor { get; set; }
     public WatchStation Station { get; private set; }
     public bool HasSurvey => IsInstanceValid(_tour) && _tour.IsInsideTree();
@@ -13,7 +14,7 @@ public partial class IslandVisit : Node3D
     public OilPaintProfile PaintProfile { get; } = new();
     internal float ComparisonDivider { get; set; } = 0.5f;
     internal bool ComparingPaint { get; set; }
-    internal int PaintPreset { get; set; } = (int)OilPaintProfile.Preset.Everyday;
+    internal int PaintPreset { get; set; } = (int)DefaultPaintPreset;
     internal OilPaintEffect Paint { get; private set; }
     private SurveyControls _tour;
     private ShaderMaterial _finish;
@@ -30,6 +31,7 @@ public partial class IslandVisit : Node3D
         var observer = new StormObserver();
         AddChild(observer);
         observer.Bind(Station, Paint);
+        PaintProfile.ApplyPreset(DefaultPaintPreset);
         ApplyPaint();
     }
 

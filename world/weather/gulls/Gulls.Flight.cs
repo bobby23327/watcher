@@ -1,4 +1,5 @@
 using Godot;
+using System;
 using Watcher.Domain.Environment;
 using Activity = Watcher.Domain.Environment.GullActivity;
 using static GullHabitat;
@@ -18,11 +19,12 @@ public partial class Gulls
     private const float StrongLift = 0.65f;
     private readonly FastNoiseLite _turbulence = new() { Seed = (int)FlockSeed, Frequency = 0.085f, FractalOctaves = 1 };
 
-    private void UpdateAirField(ref Bird bird)
+    private Vector3 UpdateAirField(ref Bird bird)
     {
         var air = _weather?.SampleAt(bird.Position) ?? default;
         var regional = new Vector3(air.Velocity.X, 0, air.Velocity.Y);
-        float slopeWind = regional.Dot(TerrainSlope(bird.Position));
+        var slope = TerrainSlope(bird.Position);
+        float slopeWind = regional.Dot(slope);
         float clearance = Mathf.Max(0, bird.Position.Y - Height(bird.Position));
         float exposure = Mathf.SmoothStep(0, 30, clearance);
         float lee = Mathf.Clamp(-slopeWind * 0.12f, 0, 0.45f) * (1 - exposure);
@@ -34,6 +36,7 @@ public partial class Gulls
         bird.Gust = Mathf.Clamp((noise.Length() * 0.56f + front * 0.12f) * air.WindSpeed / 12, 0, 1);
         bird.WindTarget = regional * (0.72f + 0.28f * exposure - lee) + Vector3.Up * bird.Lift
             + noise * (air.WindSpeed * 0.10f);
+        return slope;
     }
 
     private Vector3 TerrainSlope(Vector3 p)
@@ -43,9 +46,8 @@ public partial class Gulls
             Height(p + Vector3.Back * sample) - Height(p - Vector3.Back * sample)) / (2 * sample);
     }
 
-    private Vector3 RidgeFlight(in Bird bird, Vector3 radial)
+    private Vector3 RidgeFlight(in Bird bird, Vector3 radial, Vector3 slope)
     {
-        var slope = TerrainSlope(bird.Position);
         var contour = slope.Cross(Vector3.Up).Normalized();
         if (contour.Dot(bird.Heading) < 0) contour = -contour;
         var tangent = radial.Normalized().Cross(Vector3.Up);
@@ -107,19 +109,55 @@ public partial class Gulls
         if (CanSkipSweep(space, bird.Position, route)) return desired;
         var wings = WingSweepAt(space, bird.Position);
         if (CastWingMotion(space, wings, route) >= 1) return desired;
-        var forward = Flat(bird.Heading).Normalized();
-        var side = Vector3.Up.Cross(forward);
-        var best = Vector3.Up;
-        float bestScore = float.NegativeInfinity;
+        var course = BestClearCourse(space, bird.Heading, desiredGround, look, wings);
+        return (course * Mathf.Max(bird.Pace, ground.Length()) - bird.Wind).LimitLength(26);
+    }
+
+    private readonly record struct Course(Vector3 Direction, float Alignment, int AuthoredOrder)
+    {
+        internal const float ClearanceWeight = 5;
+        internal float MaximumScore => ClearanceWeight + Alignment;
+    }
+
+    private Vector3 BestClearCourse(PhysicsDirectSpaceState3D space, Vector3 heading, Vector3 desiredGround,
+        float look, PhysicsShapeQueryParameters3D wings)
+    {
         var offsets = Accelerated ? FastAvoidanceDirections : AvoidanceDirections;
-        foreach (var offset in offsets)
+        Span<Course> courses = stackalloc Course[offsets.Length];
+        RankCourses(courses, offsets, heading, desiredGround);
+        float bestScore = float.NegativeInfinity;
+        Course best = default;
+        foreach (var course in courses)
         {
-            var dir = (forward * offset.Z + side * offset.X + Vector3.Up * offset.Y).Normalized();
-            float clear = CastWingMotion(space, wings, dir * look);
-            float score = clear * 5 + dir.Dot(desiredGround);
-            if (score > bestScore) { best = dir; bestScore = score; }
+            if (course.MaximumScore < bestScore) break;
+            if (course.MaximumScore == bestScore && course.AuthoredOrder >= best.AuthoredOrder) continue;
+            float safe = CastWingMotion(space, wings, course.Direction * look);
+            float score = safe * Course.ClearanceWeight + course.Alignment;
+            if (score > bestScore || score == bestScore && course.AuthoredOrder < best.AuthoredOrder)
+                (best, bestScore) = (course, score);
+            // A clear direction reaches its upper bound. Equal bounds are visited in authored order.
+            if (score == course.MaximumScore) break;
         }
-        return (best * Mathf.Max(bird.Pace, ground.Length()) - bird.Wind).LimitLength(26);
+        return best.Direction;
+    }
+
+    private static void RankCourses(Span<Course> courses, Vector3[] offsets, Vector3 heading, Vector3 desiredGround)
+    {
+        var forward = Flat(heading).Normalized();
+        var side = Vector3.Up.Cross(forward);
+        for (int i = 0; i < offsets.Length; i++)
+        {
+            var offset = offsets[i];
+            var direction = (forward * offset.Z + side * offset.X + Vector3.Up * offset.Y).Normalized();
+            var course = new Course(direction, direction.Dot(desiredGround), i);
+            int slot = i;
+            while (slot > 0 && course.MaximumScore > courses[slot - 1].MaximumScore)
+            {
+                courses[slot] = courses[slot - 1];
+                slot--;
+            }
+            courses[slot] = course;
+        }
     }
 
     private static readonly Vector3[] AvoidanceDirections = {

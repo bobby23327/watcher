@@ -160,7 +160,7 @@ public partial class MaritimeLight : WorldEnvironment
         _displayCurve.SetHdrEnabled(enabled);
     }
 
-    internal void Illuminate(Vector3 direction, Vector2 weather, float overcast, float islandGain)
+    internal void Illuminate(Vector3 direction, Vector2 weather, float overcast, float islandGain, float rainRate)
     {
         var altitude = direction.Y;
         var daylight = Mathf.SmoothStep(-0.18f, 0.24f, altitude);
@@ -169,7 +169,7 @@ public partial class MaritimeLight : WorldEnvironment
         // Fade in over the first seven degrees above the horizon, as in squall_daylight().
         float stormDay = weather.X * Mathf.SmoothStep(0f, 0.12f, altitude);
         DirectLight(direction, weather, daylight, dusk, sunset, stormDay);
-        AirLight(daylight, dusk, sunset, weather, stormDay);
+        AirLight(daylight, dusk, sunset, weather, stormDay, rainRate);
         ApplyCloudLight(altitude, overcast, islandGain);
         if (_lastSolarDirection == direction) return;
         Clouds.SetShaderParameter("solar_direction", direction);
@@ -244,10 +244,15 @@ public partial class MaritimeLight : WorldEnvironment
         Moon.Visible = Moon.LightEnergy > 0.001f;
     }
 
-    private void AirLight(float daylight, float dusk, float sunset, Vector2 weather, float stormDay)
+    private void AirLight(float daylight, float dusk, float sunset, Vector2 weather, float stormDay, float rainRate)
     {
-        const float FairDayExtinction = 0.0011f;
+        const float FairDayExtinction = 0.00055f;
         const float BackgroundExtinction = 0.0015f;
+        const float LowSunSquallExtinction = 0.0039f;
+        const float DeadCalmExtinction = 0.0013f;
+        const float TwilightExtinction = 0.0015f;
+        const float RainExtinctionScale = 0.75f;
+        const float FullRainFogReductionRate = 2.5f;
         float fair = (1f - weather.X) * (1f - weather.Y);
         // The bright horizon still lights the tower's sunward wall when a cloud hides the solar disc.
         Environment.AmbientLightSource = stormDay > 0f ? Godot.Environment.AmbientSource.Sky : Godot.Environment.AmbientSource.Color;
@@ -261,8 +266,10 @@ public partial class MaritimeLight : WorldEnvironment
         Environment.FogAerialPerspective = 0.72f * fair * dusk + 0.46f * stormDay;
         Environment.FogLightEnergy = Mathf.Lerp(0.45f, 1.0f, Mathf.Max(daylight, dusk));
         float fairDay = daylight * (1f - dusk) * fair;
-        Environment.FogDensity = Mathf.Lerp(BackgroundExtinction, FairDayExtinction, fairDay)
-            + (weather.X - stormDay) * 0.0039f + weather.Y * 0.0013f + dusk * 0.0015f;
+        float extinction = Mathf.Lerp(BackgroundExtinction, FairDayExtinction, fairDay)
+            + (weather.X - stormDay) * LowSunSquallExtinction + weather.Y * DeadCalmExtinction + dusk * TwilightExtinction;
+        float rainWeight = Mathf.SmoothStep(0, FullRainFogReductionRate, rainRate);
+        Environment.FogDensity = extinction * Mathf.Lerp(1f, RainExtinctionScale, rainWeight);
     }
 
 }

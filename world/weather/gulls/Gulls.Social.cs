@@ -12,40 +12,30 @@ public partial class Gulls
     private const float FlushRadius = 5;
     private const float WatchRadius = 10;
     private const float CallPoseSeconds = 0.35f;
-    private readonly float[] _distanceSquared = new float[FlockSize * FlockSize];
 
     private readonly record struct PlayerObservation(Vector3 Eyes, Vector3 Feet, Vector3 Velocity);
     private readonly record struct FlockForces(Vector3 Alignment, Vector3 Cohesion, Vector3 Separation, Vector3 Lift);
 
-    private void CacheDistances()
-    {
-        for (int i = 0; i < FlockSize; i++)
-            for (int j = i + 1; j < FlockSize; j++)
-            {
-                float squared = _birds[i].Position.DistanceSquaredTo(_birds[j].Position);
-                _distanceSquared[i * FlockSize + j] = _distanceSquared[j * FlockSize + i] = squared;
-            }
-    }
-
     private Vector3 FlockSteering(int index, bool departing)
     {
         Span<int> neighbours = stackalloc int[TopologicalNeighbours];
-        int count = FindTopologicalNeighbours(index, neighbours);
-        var sum = SumFlockForces(index, neighbours[..count]);
+        Span<float> distances = stackalloc float[FlockSize];
+        int count = FindTopologicalNeighbours(index, neighbours, distances);
+        var sum = SumFlockForces(index, neighbours[..count], distances);
         if (departing) return DeadCalm ? sum.Cohesion * 0.085f + sum.Separation * 4
             + sum.Alignment * 0.10f : sum.Separation * 2.2f;
         return sum.Alignment * 0.27f + sum.Cohesion * 0.13f + sum.Separation * 5 + sum.Lift * 0.11f;
     }
 
-    private int FindTopologicalNeighbours(int index, Span<int> nearest)
+    private int FindTopologicalNeighbours(int index, Span<int> nearest, Span<float> distances)
     {
         ref readonly var bird = ref _birds[index];
-        var distances = _distanceSquared.AsSpan(index * FlockSize, FlockSize);
         int count = 0;
         for (int i = 0; i < FlockSize; i++)
         {
-            float squared = distances[i];
-            if (_birds[i].Mode != Activity.Soaring || squared < 0.000001f) continue;
+            if (_birds[i].Mode != Activity.Soaring) continue;
+            float squared = distances[i] = bird.Position.DistanceSquaredTo(_birds[i].Position);
+            if (squared < 0.000001f) continue;
             var offset = _birds[i].Position - bird.Position;
             if (bird.Heading.Dot(offset) < RearBlindCosine * Mathf.Sqrt(squared)) continue;
             int at = count;
@@ -61,7 +51,7 @@ public partial class Gulls
         return count;
     }
 
-    private FlockForces SumFlockForces(int index, ReadOnlySpan<int> neighbours)
+    private FlockForces SumFlockForces(int index, ReadOnlySpan<int> neighbours, ReadOnlySpan<float> distances)
     {
         ref readonly var bird = ref _birds[index];
         Vector3 alignment = default, cohesion = default, repulsion = default, lift = default;
@@ -70,7 +60,7 @@ public partial class Gulls
         {
             ref readonly var other = ref _birds[otherIndex];
             var offset = other.Position - bird.Position;
-            float distance = Mathf.Sqrt(_distanceSquared[index * FlockSize + otherIndex]);
+            float distance = Mathf.Sqrt(distances[otherIndex]);
             float local = 1 / (1 + distance * 0.09f);
             alignment += (other.AirVelocity - bird.AirVelocity) * local;
             cohesion += offset.LimitLength(12) * local;
@@ -80,9 +70,9 @@ public partial class Gulls
         for (int i = 0; i < FlockSize; i++)
         {
             ref readonly var other = ref _birds[i];
-            float squared = _distanceSquared[index * FlockSize + i];
-            if (i == index || other.Mode != Activity.Soaring || other.StrongLiftTime < 0.9f ||
-                squared > LiftAttractionRadius * LiftAttractionRadius) continue;
+            if (i == index || other.Mode != Activity.Soaring || other.StrongLiftTime < 0.9f) continue;
+            float squared = distances[i];
+            if (squared > LiftAttractionRadius * LiftAttractionRadius) continue;
             var offset = other.Position - bird.Position;
             lift += offset * (1 - Mathf.Sqrt(squared) / LiftAttractionRadius);
         }

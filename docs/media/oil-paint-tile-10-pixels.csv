@@ -1,0 +1,10 @@
+frame,pixels,changed_pixels,changes_gt_1,max_rgb_code,mean_rgb_code
+720-everyday-coast.png,921600,105,0,1,0.000039424
+720-landscape-coast.png,921600,117,1,4,0.000047020
+720-fixture.png,921600,0,0,0,0.000000000
+1080-everyday-coast.png,2073600,6077,0,1,0.001006141
+1080-landscape-coast.png,2073600,3002,55,7,0.000619695
+1080-fixture.png,2073600,0,0,0,0.000000000
+2160-everyday-coast.png,8294400,22626,1,2,0.000931030
+2160-landscape-coast.png,8294400,10180,145,7,0.000500016
+2160-fixture.png,8294400,0,0,0,0.000000000

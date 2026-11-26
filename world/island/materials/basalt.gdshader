@@ -150,6 +150,14 @@ void basalt_seawater_finish(PaintSample paint, StoneFace stone, vec2 wet, vec3 n
 	roughness = mix(roughness, mix(SATURATED_ROUGHNESS.x, SATURATED_ROUGHNESS.y, paint.ridge), wet.x);
 }
 
+void paint_basalt(PaintSample fine, vec3 rock, float moisture, mat4 view, inout vec3 normal, out vec3 albedo) {
+	const float BASALT_BRUSH_TILE_M = 6.4;
+	PaintSample coat = broad_oil_paint(BASALT_BRUSH_TILE_M);
+	albedo = laid_pigment(broken_color(rock, fine.pigment), coat, mix(0.94, 0.62, moisture));
+	normal = bristle_normal(normal, view, fine, mix(1.15, 0.29, moisture));
+	normal = bristle_normal(normal, view, coat, mix(0.52, 0.18, moisture));
+}
+
 void fragment() {
 	PaintSample paint = oil_paint();
 	StoneFace stone = coastal_minerals(paint, COLOR.r);
@@ -158,9 +166,9 @@ void fragment() {
 	vec2 wet = max(strike, basalt_lap_film(stone.wash, hit));
 	float film = (0.4 + 0.6 * sin(stone.wash * 10.0 + dot(NORMAL, VIEW) * 4.0)) * anomaly;
 	float damp = stone.damp * (1.0 - stone.salt);
-	NORMAL = bristle_normal(NORMAL, VIEW_MATRIX, paint, mix(1.15, 0.29, max(damp, wet.x)));
+	paint_basalt(paint, stone.rock, max(damp, wet.x), VIEW_MATRIX, NORMAL, ALBEDO);
 	NORMAL = runoff_normal(NORMAL, VIEW_MATRIX, max(strike.y, smoothstep(0.38, 0.94, surface_moisture(rain_face))), stone.wash, length(fwidth(wet_coast_point)));
-	ALBEDO = broken_color(stone.rock, paint.pigment) + film * vec3(0.029, 0.006, 0.076);
+	ALBEDO += film * vec3(0.029, 0.006, 0.076);
 	METALLIC = 0.03 + anomaly*0.17;
 	basalt_seawater_finish(paint, stone, wet, rain_face, ALBEDO, ROUGHNESS, NORMAL, mat3(VIEW_MATRIX));
 	SPECULAR = mix(0.36,0.57,max(stone.damp, wet.x));

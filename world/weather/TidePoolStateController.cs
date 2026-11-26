@@ -17,7 +17,7 @@ internal sealed class TidePoolStateController
     private readonly ImageTexture _stateMap;
     private readonly Image _upload;
     private readonly byte[] _pixels;
-    private readonly float[] _barrier, _depth, _sills;
+    private readonly float[] _sills;
     private readonly TidePoolState _state;
     private readonly TidePoolWaveSupport _waveSupport;
     private float _pendingSeconds, _lastReach;
@@ -32,16 +32,16 @@ internal sealed class TidePoolStateController
         var bed = RequireMap(survey.TidalTerrain, Image.Format.Rh, nameof(survey.TidalTerrain));
         _bounds = grid.Bounds;
         var atlas = MemoryMarshal.Cast<byte, Half>(image.GetData());
-        _barrier = ReadChannel(atlas, StateChannels, 0);
-        _depth = ReadChannel(atlas, StateChannels, 1);
-        _sills = _barrier.Where((_, i) => _depth[i] > 0).Distinct().Order().ToArray();
+        var barrier = ReadChannel(atlas, StateChannels, 0);
+        var depth = ReadChannel(atlas, StateChannels, 1);
+        _sills = barrier.Where((_, i) => depth[i] > 0).Distinct().Order().ToArray();
         var terrain = ReadChannel(MemoryMarshal.Cast<byte, Half>(bed.GetData()), 1, 0);
-        _state = new(terrain, _barrier, _depth, initialReach, drainRate, dryRate);
-        _waveSupport = new(grid, _barrier, _depth);
+        _state = new(terrain, barrier, depth, initialReach, drainRate, dryRate);
+        _waveSupport = new(grid, barrier, depth);
         _lastReach = initialReach;
-        _pixels = new byte[checked(_barrier.Length * StateChannels * sizeof(ushort))];
+        _pixels = new byte[checked(barrier.Length * StateChannels * sizeof(ushort))];
         var target = MemoryMarshal.Cast<byte, Half>(_pixels);
-        for (int i = 0; i < _barrier.Length; i++) PackCell(target, i);
+        for (int i = 0; i < barrier.Length; i++) PackCell(target, i);
         _upload = Image.CreateFromData(_size.X, _size.Y, false, Image.Format.Rgh, _pixels);
         _stateMap = ImageTexture.CreateFromImage(_upload);
         _barriers = ImageTexture.CreateFromImage(image);
@@ -83,9 +83,9 @@ internal sealed class TidePoolStateController
     internal bool TryGetIsolatedLevel(Vector2 point, out float level)
     {
         int i = Index(point);
-        bool isolated = i >= 0 && _depth[i] > 0 && _lastReach <= _barrier[i];
-        level = isolated ? _state.Levels[i] : default;
-        return isolated;
+        if (i >= 0) return _state.TryGetIsolatedLevel(i, _lastReach, out level);
+        level = default;
+        return false;
     }
 
     internal void Advance(float seconds, float reach, bool seek)

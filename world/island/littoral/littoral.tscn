@@ -43,7 +43,7 @@ Sediment = ExtResource("sediment_profile")
 [node name="Bathymetry" type="CollisionShape3D" parent="ContinentalShelf/WalkableBed"]
 shape = ExtResource("3")
 
-[node name="BasaltTalus" type="MeshInstance3D" parent="."]
+[node name="BasaltTalus" type="MeshInstance3D" parent="." groups=["sea_reflection_occluder"]]
 mesh = ExtResource("4")
 material_override = SubResource("WeatheredDebris")
 

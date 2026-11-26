@@ -14,7 +14,7 @@ void vertex() {
 }
 
 void fragment() {
-	ALBEDO = COLOR.rgb;
+	ALBEDO = clamp(COLOR.rgb, vec3(0.0), vec3(1.0));
 	float thinness = 0.12;
 	ROUGHNESS = 0.91;
 	// Stems, seed heads and petals use their own vertex pigments; only leaves have a blade UV.

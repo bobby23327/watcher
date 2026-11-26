@@ -12,6 +12,7 @@ const int COAST_WALL = 1;
 const int COAST_PILE = 2;
 const float ROCK_DRYING_S = 15.0;
 const float SWASH_DURATION_S = 1.35;
+const float RUNUP_APEX_PHASE = 0.53;
 const float ROCK_WASH_DURATION_S = 0.80;
 const float WALL_REBOUND_DURATION_S = 1.65;
 const vec2 WALL_SHEET_HALF_WIDTH_M = vec2(0.70, 1.15);
@@ -70,7 +71,9 @@ float islet_breaker(CoastContact hit, vec2 heading, float breakup_m) {
 }
 
 float beach_runup_m(CoastContact hit, float progress) {
-	return mix(0.75, SHORE_FOAM_RADIUS_M.y, hit.energy) * (1.0 - (1.0 - progress) * (1.0 - progress));
+	float rise = clamp(progress / RUNUP_APEX_PHASE, 0.0, 1.0);
+	float drain = smoothstep(RUNUP_APEX_PHASE, 1.0, progress);
+	return mix(0.75, SHORE_FOAM_RADIUS_M.y, hit.energy) * rise * (2.0 - rise) * (1.0 - drain);
 }
 
 float beach_front(CoastContact hit, float breakup_m) {

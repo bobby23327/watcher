@@ -163,7 +163,7 @@ public partial class CrestFrontTest : AsyncSceneTest
         ExpectEmpty(Reason.Calm);
         byte[] mask = await ReadMask();
         if (Array.Exists(mask, value => value != 0))
-            throw new InvalidOperationException("A calm reset left nonzero R8 texels.");
+            throw new InvalidOperationException("A calm reset left active crest coverage.");
         Advance(clock += FrameS);
         ExpectEmpty(Reason.Resumed);
         RequireLive(ref clock);

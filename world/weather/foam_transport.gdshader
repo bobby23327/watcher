@@ -19,6 +19,7 @@ const float SAND_WETTING_PER_SECOND = 2.1;
 const float SAND_DRAINAGE_PER_SECOND = 0.79;
 const float FILM_YIELD = 0.27;
 const float BREAKER_SUPPLY_PER_SECOND = 3.2;
+const vec2 PLUNGE_LANDING_DEPTH_M = vec2(0.55, 2.50);
 const vec2 WET_MARGIN_METERS = vec2(-0.7, 1.0);
 const int SURFACE_INVERSE_STEPS = 3;
 const float PARCEL_TOLERANCE_METERS = 0.012;
@@ -154,6 +155,23 @@ float sand_memory(float signed_depth, float rock, vec2 uv) {
 	return mix(remaining, 1.0, 1.0 - exp(-SAND_WETTING_PER_SECOND * wash * step_seconds * (1.0 - calm)));
 }
 
+float landed_whitewater(vec2 p, float column) {
+	float plunge = plunging_water_fraction();
+	if (plunge <= 0.0 || column <= 0.0 || column >= PLUNGE_LANDING_DEPTH_M.y) return 0.0;
+	vec2 centered = (p - crest_front_domain.xy) * crest_front_domain.z;
+	float edge = max(abs(centered.x), abs(centered.y));
+	float surveyed = crest_front_domain.w * (1.0 - smoothstep(0.35, 0.49, edge));
+	if (surveyed <= 0.0) return 0.0;
+	float front = textureLod(crest_front_field, centered + 0.5, 0.0).g;
+	return plunge * surveyed * front * (1.0 - smoothstep(PLUNGE_LANDING_DEPTH_M.x, PLUNGE_LANDING_DEPTH_M.y, column));
+}
+
+float surface_breaking(FoamSurface surface, float depth_m) {
+	vec2 slope = ocean_world_gradient(surface.mapping, surface.gradient);
+	float instability = swell_breaking_weight(surface.displacement.y, 1.0 - determinant(surface.mapping), slope, depth_m);
+	return crest_front_breaking(surface.source, instability);
+}
+
 void fragment() {
 	vec2 p = (UV - 0.5) * FOAM_DOMAIN_METERS;
 	float coast = surveyed_shore_distance(p);
@@ -167,9 +185,7 @@ void fragment() {
 	bool connected = barrier.g <= 0.0 || u_WaveEnvelope > barrier.r;
 	if (connected && (depth_m > BED_DEPTH_RANGE_M.x + 0.02 || coast > WET_MARGIN_METERS.x)) {
 		FoamSurface surface = foam_surface_at(p);
-		vec2 world_gradient = ocean_world_gradient(surface.mapping, surface.gradient);
-		float instability = swell_breaking_weight(surface.displacement.y, 1.0 - determinant(surface.mapping), world_gradient, depth_m);
-		float breaking = crest_front_breaking(surface.source, instability);
+		float breaking = surface_breaking(surface, depth_m);
 		float wet = smoothstep(0.0, 0.40, depth_m + surface.displacement.y);
 		float column = mean_y - bed.a + surface.displacement.y;
 		sand = sand_memory(column, bed.g, UV);
@@ -179,7 +195,8 @@ void fragment() {
 		float source;
 		vec3 previous = advected_foam(p, surface, SCREEN_PIXEL_SIZE.x * FOAM_DOMAIN_METERS, wall, source);
 		float spill = spilling_shore_crest(surface.local_crest_m, column, bed.g);
-		history = aeration_history(previous, max(breaking, 0.30 * source), max(max(impact, spill), 0.42 * source)) * wet;
+		float landed = landed_whitewater(p, column);
+		history = aeration_history(previous, max(max(breaking, landed), 0.30 * source), max(max(impact, spill), 0.42 * source)) * wet;
 	}
 	// Half floats retain more precision near zero, so old deposits can drain all the way out.
 	COLOR = vec4(history, sand);

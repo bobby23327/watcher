@@ -25,7 +25,7 @@
 | 既有集成回归 | `StationSmoke.cs`、`CoastalTraversal.cs`、`PlayerPatrol.cs` 通过；覆盖正式玩家开门通行、渡桥、游泳和返岸。 |
 | D3D12 Forward+ 实机渲染 | 复查同机位的塔门近景、南坡回头弯和副岛桥头近景。原先穿过门口的锻铁桩、横链和橡胶电缆已退出门槛。 |
 
-每项脚本回归均可用 `godot --headless --fixed-fps 60 --path . --script res://tests/脚本名.cs` 单独运行。
+脚本回归可按[构建与验证](../validation.md)单独运行。例如 `& .\tools\godot.ps1 --headless --fixed-fps 60 --script res://tests/TerrainJoints.cs`。
 
 ## 港区设施集成复测
 

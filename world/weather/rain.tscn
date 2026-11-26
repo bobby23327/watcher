@@ -39,8 +39,8 @@ resource_local_to_scene = true
 shader = ExtResource("1")
 shader_parameter/grouped = false
 shader_parameter/fade_range = Vector4(0.6, 1.4, 5.2, 8.0)
-shader_parameter/streak_metres = Vector2(0.015, 0.23)
-shader_parameter/opacity = 0.78
+shader_parameter/streak_width_m = 0.021
+shader_parameter/opacity = 0.46
 shader_parameter/rain_noise = ExtResource("noise")
 
 [sub_resource type="QuadMesh" id="CloseStreak"]

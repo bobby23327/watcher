@@ -50,6 +50,7 @@ public partial class Weather : Node3D, IEnvironmentPlayback
     private bool _blendingSea;
     private Vector2? _dropWind, _seaWind;
     private AirConditions RegionalAir => _influences.SampleGlobal(BackgroundAir);
+    private Vector3 RainObserverPosition => GetViewport().GetCamera3D()?.GlobalPosition ?? GlobalPosition;
     public IslandClock Clock { get; private set; }
     private Ocean _sea;
     internal Ocean Sea => _sea;
@@ -99,7 +100,7 @@ public partial class Weather : Node3D, IEnvironmentPlayback
         _cloudWind = new CloudWind(FairWeather.Read());
         SetConditions(FairWeather.Read());
         InitializeDirector();
-        UpdateLight(0f);
+        UpdateLight(0f, RainRateAt(RainObserverPosition));
         if (GetParent() is not WatchStation) Clock.BindEnvironment(this);
     }
 
@@ -205,7 +206,7 @@ public partial class Weather : Node3D, IEnvironmentPlayback
         RefreshAir();
     }
 
-    private void RefreshAir()
+    private float RefreshAir()
     {
         var measured = SampleAt(GlobalPosition);
         if (measured != Conditions)
@@ -221,7 +222,7 @@ public partial class Weather : Node3D, IEnvironmentPlayback
             if (_environmentRate == 0 && _seaWind.HasValue) InvalidateCloudMaps();
             _seaWind = wind;
         }
-        UpdateRainEmission();
+        return UpdateRainEmission();
     }
 
     public AirConditions SampleAt(Vector3 worldPosition)
@@ -239,9 +240,9 @@ public partial class Weather : Node3D, IEnvironmentPlayback
 
     internal float GustAt(Vector3 worldPosition) => SampleAt(worldPosition).Wind.GustAt(worldPosition, _weatherClock);
 
-    private void UpdateRainEmission()
+    private float UpdateRainEmission()
     {
-        var position = GetViewport().GetCamera3D()?.GlobalPosition ?? GlobalPosition;
+        var position = RainObserverPosition;
         var local = SampleAt(position);
         _sea.SetCrestRainRate(local.RainRate);
         Wind.SampleWind(this, position, local.Velocity);
@@ -254,6 +255,7 @@ public partial class Weather : Node3D, IEnvironmentPlayback
             ActiveCell.ShowerRainAt(position * 0.001f, RegionalAir.Velocity))
             Rain.SetLocalShower(ActiveCell, position, local.RainRate, RegionalAir.Velocity);
         else Rain.SetRainRate(local.RainRate);
+        return local.RainRate;
     }
 
     public void SetSheltered(bool inside)
@@ -274,8 +276,8 @@ public partial class Weather : Node3D, IEnvironmentPlayback
         float delta = (float)elapsed;
         if (elapsed > 0) _director.Advance(elapsed, _advanceSlice);
         else AdvanceSlice(elapsed);
-        RefreshAir();
-        UpdateLight(delta, (float)deltaSeconds);
+        float rainRate = RefreshAir();
+        UpdateLight(delta, rainRate, (float)deltaSeconds);
         if (GetViewport().GetCamera3D() is Camera3D eye)
         {
             var position = eye.GetCameraTransform().Origin;
@@ -359,7 +361,7 @@ public partial class Weather : Node3D, IEnvironmentPlayback
 
     internal Compositor WithClouds(Compositor previous) => _air.WithClouds(previous);
 
-    private void UpdateLight(float delta, float realDelta = 0f)
+    private void UpdateLight(float delta, float rainRate, float realDelta = 0f)
     {
         var sun = Clock.SunDirection();
         var water = (ShaderMaterial)_sea.MaterialOverride;
@@ -367,7 +369,7 @@ public partial class Weather : Node3D, IEnvironmentPlayback
         _cloudShadows.Update(water, sun, _weatherBlend, (float)_cloudClock, delta, realDelta, island,
             ActiveCell.Preset == WeatherPreset.Supercell);
         float overcast = _coverage.OvercastAt(island, _publishedCloudWind.DriftKm, _publishedCloudWind.CellAxis);
-        _air.Illuminate(sun, _weatherBlend, overcast, _cloudShadows.IslandGain);
+        _air.Illuminate(sun, _weatherBlend, overcast, _cloudShadows.IslandGain, rainRate);
         _sea.UpdateScattering(_air.Sun, _air.Environment);
     }
 

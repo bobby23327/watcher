@@ -52,7 +52,7 @@ public partial class Spindrift : GpuParticles3D, IEnvironmentPlayback
             if (_spume?.Visible == true) _spume.SpeedScale = value;
         }
     }
-    public static readonly Godot.Collections.Array<string> SurfaceInputs =
+    private static readonly StringName[] SurfaceInputs =
     [
         "wave_clock", "coastal_grid", "coast_from_world", "u_CoastBounds", "u_TideLevel", "u_WaveEnvelope",
         "squall",
@@ -73,7 +73,7 @@ public partial class Spindrift : GpuParticles3D, IEnvironmentPlayback
     ];
     private static readonly StringName[] VoyageInputs =
         { "voyage_open_water", "voyage_grid_center", "swell_grid_half_intervals", "voyage_shelf_domain", "voyage_shelf_axes" };
-    public static readonly Godot.Collections.Array<string> SurfaceTextures = new()
+    private static readonly StringName[] SurfaceTextures =
         { "fft_sea_field", "particle_wave_field", "coastal_bed", "shore_distance", "crest_front_field", "swell_shelter_field", "u_BarrierMap", "u_PitWaveSupport", "u_PoolStateMap" };
 
     public void UpdateFrom(Camera3D observer, ShaderMaterial water, bool sheltered, float meanHeight = 0,
@@ -91,15 +91,13 @@ public partial class Spindrift : GpuParticles3D, IEnvironmentPlayback
         float ratio = coastalView || !voyage ? _coastAmountRatio : Mathf.Lerp(VoyageSprayRatio.X, VoyageSprayRatio.Y, storm);
         if (AmountRatio != ratio) AmountRatio = ratio;
         Visible = spray || gale;
+        if (spray || gale) SyncSurface(water, gale ? SpumeMaterial : null, spray ? (ShaderMaterial)ProcessMaterial : null);
         if (voyage && spray) SyncVoyageSurface(water, (ShaderMaterial)ProcessMaterial);
         if (voyage && gale) SyncVoyageSurface(water, SpumeMaterial);
-        UpdateSpume(water, gale);
+        UpdateSpume(gale);
         if (Visible) FollowObserver(observer);
         if (spray)
-        {
-            SyncSurface(water, (ShaderMaterial)ProcessMaterial);
             ((ShaderMaterial)ProcessMaterial).SetShaderParameter(SeaActivity, 1.0f - calm);
-        }
         ShowDroplets(spray, gale);
     }
 
@@ -131,16 +129,12 @@ public partial class Spindrift : GpuParticles3D, IEnvironmentPlayback
         Emitting = spray;
     }
 
-    private void UpdateSpume(ShaderMaterial water, bool active)
+    private void UpdateSpume(bool active)
     {
-        if (active)
+        if (active && IsInstanceValid(_glazing) && _glassPose != _glazing.GlobalTransform)
         {
-            SyncSurface(water, SpumeMaterial);
-            if (IsInstanceValid(_glazing) && _glassPose != _glazing.GlobalTransform)
-            {
-                _glassPose = _glazing.GlobalTransform;
-                SpumeMaterial.SetShaderParameter("world_to_glass", _glassPose.Value.AffineInverse());
-            }
+            _glassPose = _glazing.GlobalTransform;
+            SpumeMaterial.SetShaderParameter("world_to_glass", _glassPose.Value.AffineInverse());
         }
         if (_spume.Visible == active) return;
         _spume.Visible = _spume.Emitting = active;
@@ -190,17 +184,19 @@ public partial class Spindrift : GpuParticles3D, IEnvironmentPlayback
         BindTexture(droplets, VoyageShelf, shelf);
     }
 
-    private static void SyncSurface(ShaderMaterial water, ShaderMaterial receiver)
+    private static void SyncSurface(ShaderMaterial water, ShaderMaterial spume, ShaderMaterial droplets)
     {
-        foreach (StringName parameter in SurfaceInputs)
+        foreach (var parameter in SurfaceInputs)
         {
             using var value = water.GetShaderParameter(parameter);
-            receiver.SetShaderParameter(parameter, value);
+            spume?.SetShaderParameter(parameter, value);
+            droplets?.SetShaderParameter(parameter, value);
         }
-        foreach (StringName parameter in SurfaceTextures)
+        foreach (var parameter in SurfaceTextures)
         {
             using var texture = water.GetShaderParameter(parameter);
-            BindTexture(receiver, parameter, texture);
+            BindTexture(spume, parameter, texture);
+            BindTexture(droplets, parameter, texture);
         }
     }
 

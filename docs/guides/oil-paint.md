@@ -1,0 +1,72 @@
+# 厚涂材质、屏幕油画和显示
+
+材质层决定物体表面的颜料和受光，屏幕油画在三维透明绘制后处理场景，显示层再处理辉光、色调映射与暗部颗粒。整体顺序见[渲染链路](../rendering.md)。
+
+| 导览项 | 入口 |
+| --- | --- |
+| 核心所有者 | [BakeImpasto](../../world/materials/BakeImpasto.cs) · [OilPaintEffect](../../world/materials/oil_paint/OilPaintEffect.cs) · [OilPaintProfile](../../world/materials/oil_paint/OilPaintProfile.cs) · [MaritimeDisplayCurve](../../world/lighting/hdr/MaritimeDisplayCurve.cs) |
+| 主要代码目录 | `world/materials/` · `world/materials/oil_paint/` · `world/lighting/hdr/` · `survey/OilPaintPanel.cs` |
+| 关联专题 | [渲染链路](../rendering.md) · [灯塔与体积光](lighting.md) · [岛体与资产](assets.md) |
+| 任务与决策索引 | [画面、灯塔与镜头任务](../tasks/index/rendering.md) · [昼夜与油画材质](../tasks/nordic-light.md) |
+
+## 随物体受光的厚涂材质
+
+- **纹理烘焙**：`BakeImpasto` 用固定种子生成 512² 可平铺的 `impasto.png`。R、G 储存两方向颜料坡度，B 储存堆积高度权重，A 储存相邻笔触冷暖权重。烘焙起伏尺度 3.2 mm，材质默认每 1.6 m 平铺一次。着色器按表面朝向在三坐标平面采样加权，把坡度变换为受光法线扰动，并用颜料权重形成冷暖并置；部分材质按笔触高度调节粗糙度、腐蚀或盐层。[纹理烘焙](../../world/materials/BakeImpasto.cs) · [三平面采样](../../world/materials/impasto.gdshaderinc)
+- **材质接入与坐标**：塔身石灰、铜绿、玄武岩、砌石与接地过渡材质都能叠加厚涂。塔墙以 5.4 m、玄武岩以 6.4 m 平铺粗笔触改变底色与法线，细笔触保留原有材料细节。`painted_finish` 在原有色图、法线和 ORM 上叠加混凝土、铁、黄铜、胡桃木、油布和帆布差异。固定外墙与岩面用世界坐标，油布与帆布用模型局部坐标，摆动时笔触随物体移动。[颜料母版](../../world/materials/painted_finish.gdshader) · [导入映射](../../world/materials/FinishImport.cs) · [塔墙](../../world/lighthouse/plaster.gdshader) · [玄武岩](../../world/island/materials/basalt.gdshader)
+
+## 透明绘制后的油画合成
+
+`OilPaintEffect` 请求已解析的场景颜色和深度，按内部渲染尺寸运行 GPU compute。它保留一张 RGBA16F 原始场景颜色防止邻域采样读到已处理像素，用逆投影从 Reverse-Z 恢复视空间深度，以 `sqrt` 变换非负线性 RGB 后做颜料计算，最后平方回线性空间并按保护权重混回原色。边缘判断依赖当帧构图、画面亮度和深度缓冲。[合成回调](../../world/materials/oil_paint/OilPaintEffect.cs) · [主着色器](../../world/materials/oil_paint/oil_paint.glsl)
+
+### 三种算法路径
+
+| 算法 | 采样与选色 | 画面表现与计算路径 |
+| --- | --- | --- |
+| 四象限色块，`Kuwahara` | 以像素为公共角构造四个矩形，统计 RGB 均值、RGB 总方差和深度区间。轮廓保护先估计中心像素所在斜面的深度范围，象限越界越多可信度越低；用方差倒数幂与深度可信度连续加权，归一化总覆盖取四象限最高可信度，剩余权重保留中心色，形体明暗仍按深度可信度混合。[四色块计算](../../world/materials/oil_paint/oil_paint.glsl) | 参考半径乘内部高度除以 1,080 四舍五入为实际像素（最大 96）。实际半径 **≤ 10 px** 时一个共享内存计算同时生成原始快照和统计量（覆盖 4K 日常薄涂）；**> 10 px** 时先复制画面再分横、纵两步求统计。[像素半径](../../world/materials/oil_paint/OilPaintEffect.cs) · [小半径核](../../world/materials/oil_paint/quadrant_tile.glsl) · [大半径核](../../world/materials/oil_paint/quadrant_moments.glsl) |
+| 随形笔触，`Directional` | 用邻域明度梯度估计轮廓切线，和指定铺笔角混合。沿拉长笔触轴围绕中心取 12 个对称样点，色差越大或深度越不连续权重越低，按 `fusion` 混合中心色和加权均值。[随形采样](../../world/materials/oil_paint/oil_paint.glsl) | 长宽比、循边和跨色容差直接决定笔刷形状。半径随内部高度相对 1,080 px 连续缩放，画布刀痕也用此尺度。[像素缩放](../../world/materials/oil_paint/oil_paint.glsl) |
+| 随形色块，`SurfacePigment` | 沿明暗轮廓取色，用深度重建表面位置和切面；三个世界投影按切面方向混合，以颜料笔触切分明暗交界。 | 天空用四个低采样区域概括云形并跳过实体；海面色块沿浪面深度和已有反光形成。[表面和天空取色](../../world/materials/oil_paint/oil_paint.glsl) |
+
+三种算法共用对数明度分阶、亮度梯度暗边、饱和和冷暖调节。Kuwahara 以象限均色为底，按表面颜料纹理错开色阶交界，在有深度支持的中亮调布置冷暖色和刀痕起伏。实体笔触按世界位置和深度求得的表面方向投影，天空笔触按观察的世界方向投影；远雾控制作用于远处实体，在天空随离地平线角度渐退。Kuwahara 的两个预设默认关闭亚麻布纹，已有配置仍可叠加。形体权重保留明暗，距离和高光继续限制混入量；分屏左侧显示场景材质、光照及后续显示处理。[颜色、纹理与保护](../../world/materials/oil_paint/oil_paint.glsl)
+
+### 五套预设与日常薄涂默认值
+
+巡视和导览在 `IslandVisit` 初始化为「随形厚涂」`PaintedForm`。导览按 `F3` 调参、`F4` 开关滤镜、`F2` 看灰阶、`H` 隐藏界面；分屏可拖动分界线，「保存此组」把算法和 24 个参数写入 `user://oil-paint.cfg`。[访问初始化](../../game/IslandVisit.cs) · [参数与存档](../../world/materials/oil_paint/OilPaintProfile.cs) · [控制面板](../../survey/OilPaintPanel.cs)
+
+| 预设 | 算法 | 强度 / 1080p 参考半径 | 定位与特点 |
+| --- | --- | --- | --- |
+| **随形厚涂** `PaintedForm`（默认） | `SurfacePigment` | 参考半径 36 px | 近景保护 2 m、随后 9 m 渐入；沿表面切面切分明暗与云海色块 |
+| **日常薄涂** `Everyday` | `Kuwahara` | `0.44` / `5 px` | 10 px 融合统计核覆盖至 4K；默认关闭布纹 |
+| **参考图 · 空间色块** `Landscape` | `Kuwahara` | `0.88` / `12 px` | 启用 10 阶明度、较高分色与并置色差，开启「绘画空间层次」`0.90` |
+| **鬃刷** `Bristle` | `Directional` | `0.81` / `9 px` | 随形方向性笔刷 |
+| **刮刀** `Knife` | `Directional` | `0.96` / `21 px` | 宽大硬朗刀触 |
+
+| 参数组 | 日常薄涂默认值 | 主要影响 |
+| --- | --- | --- |
+| 总强度 | `0.44` | 从原始三维场景颜色混入处理结果的全局权重。设为 0 时跳过绘制派发。 |
+| 笔触 | 1080p 参考半径 `5 px`，长宽比 `3`，角度 `−26°`，循边 `0.80`，融合 `0.65`，色差容差 `0.07` | 参考半径允许 0–48。长宽比、循边和色差容差用于随形模式；Kuwahara 下铺笔角转动表面及天空笔触，方块采样方向固定。 |
+| 颜料 | 暗边 `0.23`、明度色阶 `22`、分色 `0.20`、饱和 `1.03`、冷暖 `0.00` | 调整体分色和轮廓刻画。明度色阶允许 2–128。 |
+| 表面 | 纹理尺度 `155`、刀痕 `0.48`、并置色差 `0.18`、布纹 `0` | Kuwahara 纹理尺度控制空间笔触大小，并置色差影响色阶边缘及同色带冷暖。 |
+| 空间与高光保护 | 前 `5 m` 保护，其后 `18 m` 渐入；深度轮廓 `0.88`、形体 `0.48`、高光 `0.78`、远雾 `0.64`、远雾距离 `220 m` | 近处设备、细柱、强光和远雾因保护权重保持层次；透明层判断受底层深度及深度写入方式影响。 |
+
+- **绘画空间层次（`Landscape` 0.90）**：缺少该项的旧配置按 `0` 加载。实体在 5–19 m 过渡区更早归色并逐步加强色阶切分与厚涂；连续表面暗部用较软方差权重，深度断层仍以可信度排除越界象限；笔脊和冷暖并置偏向亮面转折，孤立碎光柔混回原色；空气透视在 24–115 m 渐入，天空沿用方向锚定的宽淡笔触，全部复用象限统计与合成派发。[空间调色与笔触](../../world/materials/oil_paint/oil_paint.glsl) · [深度与笔触回归](../../tests/OilPaint.cs)
+
+[同一机位的原画与空间色块预设](../media/oil-paint-comparison.jpg)
+
+## 景深、色调映射和暗部颗粒
+
+- **镜头远焦与局部环境**：景深远焦从 65 m 开始，经过 180 m 过渡，虚化量 0.028（与油画深度渐入各自计算）。SSAO 半径 0.78、强度 1.15、幂 1.25、直射影响 0.18 负责接触暗部；SSR 参与屏幕空间反射。[环境参数](../../world/weather/sky.tscn)
+- **高亮输出与 SDR/HDR**：场景线性多尺度 Glow（Mix 0.085，开启归一化，输入亮度上限 128）之后进入色调映射。SDR 使用 ACES 与一维 `PigmentLUT`（暗部偏冷、高端略暖）；窗口实际启用 HDR 时切 AgX 并关闭 SDR 颜色校正；HDR 2D 提供线性高动态范围 Canvas 缓冲，实际输出由窗口、系统与屏幕协商。[显示曲线](../../world/lighting/hdr/MaritimeDisplayCurve.cs) · [环境参数](../../world/weather/sky.tscn) · [HDR 回归](../tasks/beacon-hdr.md)
+- **暗部颗粒与灰阶**：`ShadowGrain` 读当前屏幕图像，用固定像素哈希生成细颗粒并折回线性缓冲，主要覆盖显示值约 0.012–0.40 的暗区。灰阶模式用 Rec.709 权重计算亮度，可原位对照海面、崖壁、远雾和灯芯的明度关系。[暗部颗粒](../../world/materials/shadow_grain.gdshader) · [明度参考帧](../tasks/nordic-light.md#画面验收)
+
+## 回归
+
+固定机位、岛时和环境倍率，用分屏、`F4` 和 `F2` 分别比较同帧油画、原始受光及灰阶。测试需要 Forward+，运行方式见[构建与验证](../validation.md)。
+
+| 现象 | 用例与记录 |
+| --- | --- |
+| 混合、近景保护、实体剪影、存档 | [OilPaint](../../tests/OilPaint.cs) · [软权重与参考尺度](../tasks/oil-paint-soft-scale.md) |
+| 不同分辨率、10 px 融合边界 | [OilPaintTile](../../tests/OilPaintTile.gd) · [画面与计时对照](../tasks/oil-paint-tile-10.md) |
+| 带黑心的模型边缘白闪 | [MsaaEdgeRadiance](../../tests/MsaaEdgeRadiance.gd) 读回辉光前场景颜色。旧故障在油画前已产生非有限值，检查[屋檐径流材质](../../world/weather/rain_surfaces/runoff_curtain.gdshader)与林地、羽毛颜料处理。[修复记录](../tasks/msaa-edge-radiance.md) |
+| 线性亮度和 SDR/HDR 切换 | [BeaconHdr](../../tests/BeaconHdr.cs) · [实测口径](../tasks/beacon-hdr.md) |
+
+其它验证见[画面任务索引](../tasks/index/rendering.md)。

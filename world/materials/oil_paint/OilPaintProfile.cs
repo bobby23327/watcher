@@ -1,6 +1,7 @@
 using Godot;
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 [GlobalClass]
 public partial class OilPaintProfile : RefCounted
@@ -22,22 +23,29 @@ public partial class OilPaintProfile : RefCounted
         Bristle,
         Knife,
         Landscape,
+        PaintedForm,
     }
 
     public enum Algorithm
     {
         Directional,
         Kuwahara,
+        SurfacePigment,
     }
+
+    internal const int BrushReferenceHeight = 1080;
+    internal const int MaximumBrushRadius = 48;
+    internal const string SpatialFinishDial = "spatial_finish";
+    private const string ContourFollowDial = "follow";
 
     // Insertion order matches the scalar push-constant layout in oil_paint.glsl.
     public static readonly Dictionary<string, Dial> Dials = new()
     {
         ["strength"] = new Dial(Group.Mix, "总强度", new Vector3(0, 1, 0.01f), 0.44f),
-        ["radius"] = new Dial(Group.Stroke, "笔触半径 · px", new Vector3(0, 48, 0.25f), 5.0f),
+        ["radius"] = new Dial(Group.Stroke, "笔触半径 · 1080p px", new Vector3(0, MaximumBrushRadius, 0.25f), 5.0f),
         ["elongation"] = new Dial(Group.Stroke, "笔触长宽比", new Vector3(1, 9, 0.05f), 3.0f),
         ["angle"] = new Dial(Group.Stroke, "铺笔角度 · °", new Vector3(-180, 180, 1), -26.0f),
-        ["follow"] = new Dial(Group.Stroke, "沿轮廓转向", new Vector3(0, 1, 0.01f), 0.8f),
+        [ContourFollowDial] = new Dial(Group.Stroke, "沿轮廓转向", new Vector3(0, 1, 0.01f), 0.8f),
         ["fusion"] = new Dial(Group.Stroke, "色块融合", new Vector3(0, 1, 0.01f), 0.65f),
         ["tolerance"] = new Dial(Group.Stroke, "跨色采样容差", new Vector3(0.005f, 0.8f, 0.005f), 0.07f),
         ["outline"] = new Dial(Group.Pigment, "暗边刻画", new Vector3(0, 2.5f, 0.01f), 0.23f),
@@ -45,18 +53,20 @@ public partial class OilPaintProfile : RefCounted
         ["poster"] = new Dial(Group.Pigment, "分色力度", new Vector3(0, 1, 0.01f), 0.2f),
         ["saturation"] = new Dial(Group.Pigment, "颜料饱和度", new Vector3(0, 2.5f, 0.01f), 1.03f),
         ["warmth"] = new Dial(Group.Pigment, "冷暖偏移", new Vector3(-1, 1, 0.01f), 0.0f),
-        ["tile_size"] = new Dial(Group.Surface, "画布纹理尺度 · px", new Vector3(16, 768, 1), 155.0f),
+        ["tile_size"] = new Dial(Group.Surface, "笔触纹理尺度", new Vector3(16, 768, 1), 155.0f),
         ["relief"] = new Dial(Group.Surface, "刀痕起伏", new Vector3(0, 3, 0.01f), 0.48f),
         ["broken"] = new Dial(Group.Surface, "并置色差", new Vector3(0, 1, 0.01f), 0.18f),
-        ["weave"] = new Dial(Group.Surface, "亚麻布纹", new Vector3(0, 1, 0.01f), 0.09f),
+        ["weave"] = new Dial(Group.Surface, "亚麻布纹", new Vector3(0, 1, 0.01f), 0.0f),
         ["glare"] = new Dial(Group.Depth, "高光保护", new Vector3(0, 1, 0.01f), 0.78f),
         ["near_keep"] = new Dial(Group.Depth, "近景保护 · m", new Vector3(0, 60, 0.25f), 5.0f),
         ["fade_span"] = new Dial(Group.Depth, "景深过渡 · m", new Vector3(0.25f, 240, 0.25f), 18.0f),
         ["depth_guard"] = new Dial(Group.Depth, "轮廓深度保护", new Vector3(0, 1, 0.01f), 0.88f),
         ["form_keep"] = new Dial(Group.Depth, "形体明暗保留", new Vector3(0, 1, 0.01f), 0.48f),
         ["haze_keep"] = new Dial(Group.Depth, "远雾保留", new Vector3(0, 1, 0.01f), 0.64f),
-        ["haze_reach"] = new Dial(Group.Depth, "远雾距离 · m", new Vector3(15, 1500, 1), 220.0f)
+        ["haze_reach"] = new Dial(Group.Depth, "远雾距离 · m", new Vector3(15, 1500, 1), 220.0f),
+        [SpatialFinishDial] = new Dial(Group.Depth, "绘画空间层次", new Vector3(0, 1, 0.01f), 0.0f)
     };
+    internal static readonly string[] PushDialKeys = Dials.Keys.Where(id => id != SpatialFinishDial).ToArray();
     public static readonly Dictionary<string, float> Bristle = new()
     {
         ["strength"] = 0.81f,
@@ -81,6 +91,7 @@ public partial class OilPaintProfile : RefCounted
         ["poster"] = 0.71f,
         ["outline"] = 0.72f,
         ["relief"] = 1.72f,
+        ["weave"] = 0.09f,
         ["tile_size"] = 375.0f,
         ["broken"] = 0.38f,
         ["saturation"] = 1.13f
@@ -90,16 +101,41 @@ public partial class OilPaintProfile : RefCounted
         ["strength"] = 0.88f,
         ["radius"] = 12.0f,
         ["fusion"] = 0.94f,
-        ["levels"] = 16.0f,
-        ["poster"] = 0.58f,
-        ["relief"] = 0.36f,
-        ["weave"] = 0.07f,
-        ["saturation"] = 0.93f,
-        ["outline"] = 0.16f,
-        ["form_keep"] = 0.42f,
+        ["levels"] = 10.0f,
+        ["poster"] = 0.84f,
+        ["tile_size"] = 260.0f,
+        ["relief"] = 0.62f,
+        ["broken"] = 0.68f,
+        ["saturation"] = 1.06f,
+        ["outline"] = 0.12f,
+        ["form_keep"] = 0.38f,
         ["haze_keep"] = 0.82f,
         ["haze_reach"] = 460.0f,
+        [SpatialFinishDial] = 0.90f,
         ["fade_span"] = 14.0f
+    };
+    private static readonly Dictionary<string, float> PaintedForm = new()
+    {
+        ["strength"] = 0.96f,
+        ["radius"] = 36.0f,
+        ["elongation"] = 4.4f,
+        ["angle"] = 78.0f,
+        ["follow"] = 0.92f,
+        ["fusion"] = 0.94f,
+        ["tolerance"] = 0.23f,
+        ["levels"] = 9.0f,
+        ["poster"] = 0.91f,
+        ["outline"] = 0.19f,
+        ["saturation"] = 1.06f,
+        ["tile_size"] = 358.0f,
+        ["relief"] = 0.28f,
+        ["broken"] = 0.82f,
+        ["weave"] = 0.0f,
+        ["near_keep"] = 2.0f,
+        ["fade_span"] = 9.0f,
+        ["depth_guard"] = 0.98f,
+        ["form_keep"] = 0.31f,
+        ["haze_keep"] = 0.50f
     };
     public Algorithm CurrentAlgorithm = Algorithm.Kuwahara;
     private Dictionary<string, float> _amounts = new();
@@ -118,9 +154,15 @@ public partial class OilPaintProfile : RefCounted
             Preset.Bristle => Bristle,
             Preset.Knife => Knife,
             Preset.Landscape => Landscape,
+            Preset.PaintedForm => PaintedForm,
             _ => new Dictionary<string, float>()
         };
-        CurrentAlgorithm = preset is Preset.Bristle or Preset.Knife ? Algorithm.Directional : Algorithm.Kuwahara;
+        CurrentAlgorithm = preset switch
+        {
+            Preset.Bristle or Preset.Knife => Algorithm.Directional,
+            Preset.PaintedForm => Algorithm.SurfacePigment,
+            _ => Algorithm.Kuwahara
+        };
         foreach (string id in Dials.Keys)
         {
             _amounts[id] = overrides.GetValueOrDefault(id, Dials[id].Default);
@@ -146,9 +188,11 @@ public partial class OilPaintProfile : RefCounted
     public float[] Pack(float split)
     {
         var packed = new List<float>();
-        foreach (string id in Dials.Keys)
+        foreach (string id in PushDialKeys)
         {
-            packed.Add(_amounts[id]);
+            // These controls belong to disjoint kernels, keeping the push constants within 128 bytes.
+            string setting = id == ContourFollowDial && CurrentAlgorithm == Algorithm.Kuwahara ? SpatialFinishDial : id;
+            packed.Add(_amounts[setting]);
         }
         packed.AddRange(new float[] { split, ((float)CurrentAlgorithm), 0.0f, 0.0f, 0.0f });
         return packed.ToArray();
@@ -184,6 +228,8 @@ public partial class OilPaintProfile : RefCounted
         var candidate = new OilPaintProfile();
         foreach (string id in Dials.Keys)
         {
+            if (id == SpatialFinishDial && !config.HasSectionKey("paint", id))
+                continue;
             if (!config.HasSectionKey("paint", id))
                 return Error.InvalidData;
             Variant value = config.GetValue("paint", id);

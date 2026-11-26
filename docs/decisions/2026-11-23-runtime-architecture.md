@@ -1,6 +1,6 @@
 # 运行时架构与扩展入口
 
-2026-11-23 采纳。会话装配、接触承载和站点资源的当前入口见[站点装配与规则的所有者](2026-11-25-station-composition.md)。
+2026-11-23 采纳。本页保留当时的职责划分与兼容接口。当前会话、接触、风接收和验证见[巡视与站点](../guides/runtime.md)。后续装配决策见[站点装配与规则的所有者](2026-11-25-station-composition.md)。
 
 ## 从入口找到状态的所有者
 
@@ -47,13 +47,13 @@ F5 进入 `Main.Session.Patrol`。进入开发导览时停用玩家控制，启�
 
 把物体放在 `WatchStation` 场景下，在节点脚本实现 `IWindReceiver.SetWind(HorizontalWind wind)`。`Speed` 单位为米/秒，`FromDegrees` 是气象来向，`Heading` 和 `Velocity` 是风吹往的世界 X/Z 方向与速度。北风吹向世界 +Z。[风输入接口](../../world/weather/wind/HorizontalWind.cs)
 
-每个站点的 `SceneWind` 从绑定的 `Weather.Conditions` 取当前风。节点就绪时收到一次初值，之后只在风速或风向变化时收到更新。运行中加入的节点也会收到初值，移出该站点即停止接收。接收方可保存本次风，在游戏物理步或材质中持续使用。独立测试某个物体时可以直接调用它的 `SetWind`。[场景接线](../../world/weather/wind/SceneWind.cs)
+每个站点的 `SceneWind` 在局部风影响生效时按接收点采样，平时分发共用风。节点就绪时收到初值，之后随风速或风向变更更新。运行中加入的节点也会收到初值，移出站点即停止接收。接收方可保存本次风，供物理步或材质持续使用。独立测试物体时可直接调用 `SetWind`。[场景接线](../../world/weather/wind/SceneWind.cs)
 
 草叶、松针和电缆把风转成材质弯曲量。桥面取横桥方向的风分量，链条和扶手绳把风偏移与玩家碰撞位移合成后，同步更新模型和碰撞。环境时钟控制风致运动，角色碰撞和回弹使用物理时间。[沿岸摆动](../../world/island/CoastalWindSway.cs) · [护栏响应](../../world/interaction/FlexibleSpan.cs)
 
 ## 按改动选择回归
 
-先运行 `dotnet build watcher.csproj`。下表中的脚本位于 `res://tests/`。前三行可用 `godot --headless --fixed-fps 60 --path . --script res://tests/PlayerPatrol.cs` 的形式运行。最后一行需要图形设备，运行时去掉 `--headless`。
+按[构建与验证](../validation.md)编译项目，再选择下表中的脚本。镜头合成、灯光和植被材质读回需要 Forward+ 图形设备。
 
 | 改动 | 检查 |
 | --- | --- |

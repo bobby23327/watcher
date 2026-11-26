@@ -1,6 +1,5 @@
 using Godot;
 using System;
-using System.Linq;
 
 [Tool]
 [GlobalClass]
@@ -21,8 +20,11 @@ public partial class OilPaintEffect : CompositorEffect
     public const string Source = "scene_copy";
     public const int LocalSize = 8;
     public const int StripeLanes = 64;
-    public const int MaxRadius = 48;
-    private const int TileRadiusLimit = 8;
+    private const int MaximumKuwaharaRenderHeight = 2160;
+    private const int MaximumKuwaharaRadius = OilPaintProfile.MaximumBrushRadius * MaximumKuwaharaRenderHeight / OilPaintProfile.BrushReferenceHeight;
+    private const int DirectionalBrush = -1;
+    private const int SurfacePigmentBrush = -2;
+    private const int TileRadiusLimit = 10;
     private static readonly Vector2I MomentTile = new(16, 8);
     public const RenderingDevice.TextureUsageBits CopyUsage = RenderingDevice.TextureUsageBits.SamplingBit | RenderingDevice.TextureUsageBits.StorageBit;
     private readonly OilPaintGpu _gpu = new();
@@ -32,11 +34,11 @@ public partial class OilPaintEffect : CompositorEffect
     private Vector3 _strike;
     private Vector4 _storm;
     private OffshoreBeam _beam;
-    private float _beamWind;
+    private float _cloudSeconds;
 
-    internal void PublishBeam(OffshoreBeam beam, float wind)
+    internal void PublishBeam(OffshoreBeam beam, float cloudSeconds)
     {
-        lock (_settingsLock) (_beam, _beamWind) = (beam, wind);
+        lock (_settingsLock) (_beam, _cloudSeconds) = (beam, cloudSeconds);
     }
     internal bool PaintEnabled { get; private set; } = true;
 
@@ -53,9 +55,9 @@ public partial class OilPaintEffect : CompositorEffect
             _storm = new(shadow, bleach, ring >= 0 ? 1 + ring : 0, pressure);
         }
     }
-    private readonly int _algorithmSlot = OilPaintProfile.Dials.Count + 1;
-    private readonly int _strengthSlot = Array.IndexOf(OilPaintProfile.Dials.Keys.ToArray(), "strength");
-    private readonly int _radiusSlot = Array.IndexOf(OilPaintProfile.Dials.Keys.ToArray(), "radius");
+    private static readonly int BrushSlot = OilPaintProfile.PushDialKeys.Length + 1;
+    private static readonly int StrengthSlot = Array.IndexOf(OilPaintProfile.PushDialKeys, "strength");
+    private static readonly int RadiusSlot = Array.IndexOf(OilPaintProfile.PushDialKeys, "radius");
 
     public OilPaintEffect()
     {
@@ -66,6 +68,7 @@ public partial class OilPaintEffect : CompositorEffect
 
     public void Apply(OilPaintProfile profile, float split)
     {
+        ArgumentNullException.ThrowIfNull(profile);
         if (!(split >= 0.0f && split <= 1.0f))
             throw new InvalidOperationException("The comparison divider must be inside the viewport.");
         var snapshot = profile.Pack(split);
@@ -74,33 +77,40 @@ public partial class OilPaintEffect : CompositorEffect
 
     public override void _RenderCallback(int _stage, RenderData data)
     {
-        if (_failed)
-            return;
-        if (!_gpu.Main.Pipeline.IsValid && !_gpu.Prepare(Program, Copy, Moments, TileMoments))
-        {
-            _failed = true;
-            GD.PushError("Unable to initialize the oil paint compute pipeline.");
-            return;
-        }
+        if (!EnsurePipeline()) return;
         using var buffers = (RenderSceneBuffersRD)data.GetRenderSceneBuffers();
         var size = buffers.GetInternalSize();
         if (size.X == 0 || size.Y == 0)
             return;
         using var camera = data.GetRenderSceneData();
-        var settings = FrameConstants(camera.GetCamProjection(), camera.GetCamTransform());
-        OffshoreBeam beam;
-        float wind;
-        lock (_settingsLock) (beam, wind) = (_beam, _beamWind);
-        bool paint = settings[_strengthSlot] > 0.0f || settings[^6] != 0 || settings[^5] != 0;
+        var (settings, beam, cloudSeconds) = FrameConstants(camera.GetCamProjection(), camera.GetCamTransform(), size.Y);
+        bool paint = settings[StrengthSlot] > 0.0f || settings[^6] != 0 || settings[^5] != 0;
         if (!paint && !beam.Active)
             return;
         for (int view = 0; view < buffers.GetViewCount(); view++)
         {
             var source = paint ? SceneCopy(buffers, size) : buffers.GetDepthLayer((uint)view, false);
-            var optics = _gpu.Offshore.Prepare(buffers, camera, (uint)view, beam, wind);
+            var optics = _gpu.Offshore.Prepare(buffers, camera, (uint)view, beam, cloudSeconds);
             DrawView(buffers, view, source, size, settings, optics, paint);
         }
     }
+
+    private bool EnsurePipeline()
+    {
+        if (_failed) return false;
+        if (_gpu.Main.Pipeline.IsValid) return true;
+        _failed = true;
+        if (!_gpu.Prepare(Program, Copy, Moments, TileMoments))
+        {
+            GD.PushError("Unable to initialize the oil paint compute pipeline.");
+            return false;
+        }
+        _failed = false;
+        return true;
+    }
+
+    internal static int KuwaharaRadius(float referenceRadius, int renderHeight) => Mathf.Min(MaximumKuwaharaRadius,
+        Mathf.FloorToInt(referenceRadius * renderHeight / OilPaintProfile.BrushReferenceHeight + 0.5f));
 
     private Rid SceneCopy(RenderSceneBuffersRD buffers, Vector2I size)
     {
@@ -112,13 +122,22 @@ public partial class OilPaintEffect : CompositorEffect
     private static float Pair(float lo, float hi) => BitConverter.Int32BitsToSingle(
         BitConverter.HalfToUInt16Bits((Half)lo) | (BitConverter.HalfToUInt16Bits((Half)hi) << 16));
 
-    private float[] FrameConstants(Projection camera, Transform3D pose)
+    private static int BrushCode(OilPaintProfile.Algorithm algorithm, float radius, int height) => algorithm switch
+    {
+        OilPaintProfile.Algorithm.Kuwahara => KuwaharaRadius(radius, height),
+        OilPaintProfile.Algorithm.Directional => DirectionalBrush,
+        OilPaintProfile.Algorithm.SurfacePigment => SurfacePigmentBrush,
+        _ => throw new ArgumentOutOfRangeException(nameof(algorithm))
+    };
+
+    private (float[] Settings, OffshoreBeam Beam, float CloudSeconds) FrameConstants(Projection camera, Transform3D pose, int height)
     {
         var inverse = camera.Inverse();
         lock (_settingsLock)
         {
             float[] frame = [.. _settings, inverse.Z.Z, inverse.W.Z, inverse.Z.W, inverse.W.W];
-            if (!PaintEnabled) frame[_strengthSlot] = 0;
+            frame[BrushSlot] = BrushCode((OilPaintProfile.Algorithm)frame[BrushSlot], frame[RadiusSlot], height);
+            if (!PaintEnabled) frame[StrengthSlot] = 0;
             if (_storm.X > 0)
             {
                 var light = pose.AffineInverse() * _strike;
@@ -126,7 +145,7 @@ public partial class OilPaintEffect : CompositorEffect
                 frame[^6] = Pair(-light.Z, _storm.X);
             }
             frame[^5] = Pair(_storm.Y, _storm.Z > 0 ? _storm.Z + Mathf.Round(_storm.W * 8) * 2 : 0);
-            return frame;
+            return (frame, _beam, _cloudSeconds);
         }
     }
 
@@ -135,8 +154,8 @@ public partial class OilPaintEffect : CompositorEffect
         var target = buffers.GetColorLayer((uint)view, false);
         var groups = new Vector2I(Mathf.CeilToInt((float)size.X / LocalSize), Mathf.CeilToInt((float)size.Y / LocalSize));
         var depth = buffers.GetDepthLayer((uint)view, false);
-        var kuwahara = parameters[_strengthSlot] > 0 && (int)parameters[_algorithmSlot] == (int)OilPaintProfile.Algorithm.Kuwahara;
-        var radius = Mathf.RoundToInt(parameters[_radiusSlot]);
+        int radius = (int)parameters[BrushSlot];
+        var kuwahara = parameters[StrengthSlot] > 0 && radius >= 0;
         if (paint && (!kuwahara || radius > TileRadiusLimit)) CopyFrame(target, source, groups);
         Godot.Collections.Array<Rid> inputs = [source, depth];
         var boxes = kuwahara ? MeasureRegions(buffers, target, inputs, size, radius, parameters[^4..]) : inputs;
@@ -152,7 +171,8 @@ public partial class OilPaintEffect : CompositorEffect
 
     private Godot.Collections.Array<Rid> MeasureRegions(RenderSceneBuffersRD buffers, Rid target, Godot.Collections.Array<Rid> inputs, Vector2I size, int radius, float[] projection)
     {
-        var boxes = MomentTextures(buffers, "boxes", size + new Vector2I(MaxRadius, MaxRadius));
+        int padding = KuwaharaRadius(OilPaintProfile.MaximumBrushRadius, size.Y);
+        var boxes = MomentTextures(buffers, "boxes", size + Vector2I.One * padding);
         if (radius <= TileRadiusLimit)
         {
             var uniforms = UniformSetCacheRD.GetCache(_gpu.Tile.Shader, 0, [Storage(0, target), Sampled(1, _gpu.Nearest, inputs[1]),
@@ -160,7 +180,7 @@ public partial class OilPaintEffect : CompositorEffect
             ReduceTile(uniforms, size, radius, projection);
             return boxes;
         }
-        var rows = MomentTextures(buffers, "rows", size + new Vector2I(MaxRadius, 0));
+        var rows = MomentTextures(buffers, "rows", size + new Vector2I(padding, 0));
         Reduce(Axis.Horizontal, inputs, rows, size, radius, projection);
         Reduce(Axis.Vertical, rows, boxes, size, radius, projection);
         return boxes;

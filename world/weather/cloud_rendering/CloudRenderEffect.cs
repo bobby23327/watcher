@@ -7,6 +7,7 @@ public partial class CloudRenderEffect : CompositorEffect
 {
     private const int CameraFloats = 80;
     private const int PublicationSlots = 3;
+    private const int HistoryBufferCount = 2;
     private const uint KeepHistoryFrames = 120;
     private const float CutDistanceSquared = 80f * 80f;
     private static readonly StringName StormCell = "storm_cell";
@@ -38,7 +39,8 @@ public partial class CloudRenderEffect : CompositorEffect
         internal long Publication;
     }
     private readonly record struct ViewHistory(uint GlobalFrame, int Sequence, Motion Weather, Transform3D Eye,
-        Projection Clip, Projection WorldToClip, Projection ClipToWorld, Vector2I Size, bool Reflection);
+        Projection Clip, Projection WorldToClip, Projection ClipToWorld, Vector2I Size, bool Reflection,
+        CloudRenderGpu.ViewPass[] Passes);
     private readonly record struct Motion(Vector2 Drift, Vector2 Cell, Vector3 Sun, float Clock, float Flash,
         Vector3 FlashPosition, int Revision);
 
@@ -108,7 +110,7 @@ public partial class CloudRenderEffect : CompositorEffect
     {
         using var buffers = (RenderSceneBuffersRD)data.GetRenderSceneBuffers();
         var size = buffers.GetInternalSize();
-        if (size.X <= 0 || size.Y <= 0) return;
+        if (size.X <= 0 || size.Y <= 0 || !CloudRenderGpu.HasSkyPass(buffers)) return;
         using var scene = data.GetRenderSceneData();
         bool msaa = buffers.GetMsaa3D() != RenderingServer.ViewportMsaa.Disabled;
         var gpu = _gpu[msaa ? 1 : 0] ??= new CloudRenderGpu(_source, msaa, CameraFloats, frame.Values.Length);
@@ -130,16 +132,17 @@ public partial class CloudRenderEffect : CompositorEffect
         bool reuse = _history.TryGetValue(key, out var previous) && globalFrame - previous.GlobalFrame <= 1
             && previous.Reflection == reflection && CanReuse(previous, frame.Weather, eye, clip, size);
         int sequence = reuse ? previous.Sequence + 1 : 0;
-        var current = new ViewHistory(globalFrame, sequence, frame.Weather, eye, clip, worldToClip, worldToClip.Inverse(), size, reflection);
+        // Descriptor lifetimes follow the viewport attachments even when a camera cut resets the temporal sequence.
+        var passes = previous.Passes ?? new CloudRenderGpu.ViewPass[HistoryBufferCount];
+        var current = new ViewHistory(globalFrame, sequence, frame.Weather, eye, clip, worldToClip, worldToClip.Inverse(),
+            size, reflection, passes);
         Span<float> camera = stackalloc float[CameraFloats];
         CameraConstants(camera, current, reuse ? previous : current, frame.Background, reflection);
         CloudShaderSource.Copy(camera[68..], frame.Beam.Lens);
         CloudShaderSource.Copy(camera[72..], frame.Beam.Axis);
         CloudShaderSource.Copy(camera[76..], frame.Beam.Radiance);
-        var first = gpu.Textures(buffers, half, view, 0, reflection);
-        var second = gpu.Textures(buffers, half, view, 1, reflection);
-        bool even = sequence % 2 == 0;
-        gpu.Draw(buffers, view, half, camera, frame.Textures, even ? second : first, even ? first : second, reuse);
+        int output = (int)((uint)sequence % HistoryBufferCount);
+        gpu.Draw(buffers, view, half, camera, frame.Textures, reflection, output, reuse, ref passes[output]);
         _history[key] = current;
     }
 

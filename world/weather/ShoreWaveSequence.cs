@@ -9,7 +9,7 @@ internal static class ShoreWaveSequence
     private readonly record struct Wave(float Arrival, float Gain, Vector2 NoiseAxis);
     internal readonly record struct Sample(float Cycles, float Gain, float PeelingOffset, float Breaking);
     internal readonly record struct Patch(Vector2I Site, float PeriodS, float Start, int Seed);
-    internal readonly record struct Support(Vector2I Corner, Vector2 Blend, float Normalization)
+    internal readonly record struct Support(Vector2I Corner, Vector4 Weights)
     {
         public Vector2I Site(int i) => Corner + new Vector2I(i % 2, i / 2);
 
@@ -17,7 +17,7 @@ internal static class ShoreWaveSequence
         {
             Vector2I offset = site - Corner;
             if ((uint)offset.X > 1 || (uint)offset.Y > 1) return 0;
-            return (offset.X == 0 ? 1 - Blend.X : Blend.X) * (offset.Y == 0 ? 1 - Blend.Y : Blend.Y) * Normalization;
+            return Weights[offset.Y * 2 + offset.X];
         }
     }
     private static readonly Wave[] Patterns = CreatePatterns();
@@ -30,7 +30,8 @@ internal static class ShoreWaveSequence
         var w = new Vector2(Mathf.SmoothStep(0, 1, f.X), Mathf.SmoothStep(0, 1, f.Y));
         var other = Vector2.One - w;
         float power = (w.X * w.X + other.X * other.X) * (w.Y * w.Y + other.Y * other.Y);
-        return new(corner, w, Mathf.Min(1.55f, 1 / Mathf.Sqrt(power)));
+        float normalization = Mathf.Min(1.55f, 1 / Mathf.Sqrt(power));
+        return new(corner, new Vector4(other.X * other.Y, w.X * other.Y, other.X * w.Y, w.X * w.Y) * normalization);
     }
 
     internal static Patch ForSite(Vector2I site)
@@ -73,12 +74,32 @@ internal static class ShoreWaveSequence
         return Patterns[key >> 24];
     }
 
-    internal static Sample At(float nominal, float group, Vector4 noise, int seed)
+    private static int FindInterval(float nominal, int seed, out Wave a, out Wave b)
     {
         int id = Mathf.FloorToInt(nominal);
-        if (nominal < id + Pattern(id + seed).Arrival) id--;
-        else if (nominal >= id + 1 + Pattern(id + seed + 1).Arrival) id++;
-        Wave a = Pattern(id + seed), b = Pattern(id + seed + 1);
+        a = Pattern(id + seed);
+        if (nominal < id + a.Arrival)
+        {
+            b = a;
+            id--;
+            a = Pattern(id + seed);
+        }
+        else
+        {
+            b = Pattern(id + seed + 1);
+            if (nominal >= id + 1 + b.Arrival)
+            {
+                a = b;
+                id++;
+                b = Pattern(id + seed + 1);
+            }
+        }
+        return id;
+    }
+
+    internal static Sample At(float nominal, float group, Vector4 noise, int seed)
+    {
+        int id = FindInterval(nominal, seed, out var a, out var b);
         float interval = 1 + b.Arrival - a.Arrival;
         float u = (nominal - (id + a.Arrival)) / interval;
         // Match the phase derivative across arrivals while retaining each wave's own interval.

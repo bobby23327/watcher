@@ -14,12 +14,25 @@ uniform vec4 drowned_silt : source_color = vec4(0.36, 0.40, 0.35, 1.0);
 uniform vec4 basalt_scree : source_color = vec4(0.19, 0.23, 0.235, 1.0);
 uniform vec3 shelf_sky_irradiance = vec3(0.0);
 uniform float swash_activity = 0.0;
+uniform sampler2D runup_foam_density : repeat_enable, filter_linear_mipmap;
 const float DAMP_SAND_REACH_M = 0.75;
 const float SATURATED_SAND_DARKENING = 0.38;
 const float CAPILLARY_OFFSET_M = 0.12;
+const vec2 RUNUP_FILM_HEIGHT_M = vec2(0.055, 0.28);
+const float BORE_FEED_DISTANCE_M = 1.8;
+const float MAX_BORE_HEAD_M = 0.48;
+const float INCIDENT_PACKET_HEAD_GAIN = 0.87;
+const float LOCAL_WATER_RISE_GAIN = 0.24;
+const vec2 RUNUP_ONSET_HEAD_M = vec2(0.015, 0.15);
+const vec2 RUNUP_FILM_EDGE_M = vec2(-0.015, 0.045);
+const vec2 RUNUP_FOAM_RIM_M = vec2(0.025, 0.15);
+const float RUNUP_OVERLAP_M = 0.30;
+const vec3 RUNUP_FOAM_PIGMENT = vec3(0.82, 0.90, 0.92);
+const vec3 RUNUP_WATER_PIGMENT = vec3(0.064, 0.17, 0.18);
 varying vec3 site;
 varying vec3 surveyed_bed;
 varying vec3 view_grain_tilt;
+varying float bore_head_m;
 
 float hash(vec2 p) {
 	vec3 q = fract(vec3(p.xyx) * 0.1031);
@@ -42,6 +55,13 @@ void vertex() {
 	caustic_parcel_depth = shelf_receiver(surveyed_bed,
 			caustic_strength > 0.0 && solar_direction.y > 0.0, swash_activity > 0.0);
 	rain_face = normalize(MODEL_NORMAL_MATRIX * NORMAL);
+	bore_head_m = 0.0;
+	if (swash_activity > 0.0 && COLOR.r > 0.0 && abs(caustic_parcel_depth.z) < DAMP_SAND_REACH_M + MAX_BORE_HEAD_M) {
+		vec2 feeder = surveyed_bed.xz + BORE_FEED_DISTANCE_M * backwash_direction(rain_face);
+		float packet = particle_wave_surface(feeder, wave_clock).x;
+		float rise = surveyed_bed.y + caustic_parcel_depth.z - (u_TideLevel + offshore_height(surveyed_bed.xz));
+		bore_head_m = clamp(INCIDENT_PACKET_HEAD_GAIN * packet + LOCAL_WATER_RISE_GAIN * rise, 0.0, MAX_BORE_HEAD_M);
+	}
 }
 
 struct SandDetail {
@@ -84,6 +104,43 @@ float sand_afterwash(float sand, float column, float pixel_m, inout vec3 pigment
 	pigment *= 1.0 - SATURATED_SAND_DARKENING * damp * retained * sand * swash_activity;
 	if (pixel_m >= STRANDED_FAR_FADE_M.y || exposed_afterwash(column) <= 0.0) return 0.0;
 	return sand * swash_activity * stranded_lace(surveyed_bed.xz, retained, column, pixel_m, backwash_direction(rain_face));
+}
+
+vec2 event_runup(float sand, float pixel_m) {
+	CoastContact hit = coast_impact(surveyed_bed.xz, wave_clock);
+	float phase = hit.age / SWASH_DURATION_S;
+	if (hit.energy <= 0.0 || hit.kind != COAST_BEACH || phase < 0.0 || phase >= 1.0) return vec2(0.0);
+	float lift = mix(RUNUP_FILM_HEIGHT_M.x, RUNUP_FILM_HEIGHT_M.y, hit.energy);
+	float below_head = 1.0 - smoothstep(0.0, lift, surveyed_bed.y - (u_TideLevel + hit.height));
+	float fleck = swash_noise(surveyed_bed.xz, wave_clock, pixel_m);
+	float inland = -dot(hit.offset, hit.outward);
+	float across = abs(dot(hit.offset, vec2(-hit.outward.y, hit.outward.x)));
+	float front = beach_runup_m(hit, phase) + fleck * 0.28 - 0.12 * across * across;
+	float sheet = smoothstep(-0.22, 0.04, front - inland) * smoothstep(-0.9, -0.18, inland);
+	float fade = smoothstep(0.0, 0.09, phase) * (1.0 - smoothstep(0.71, 1.0, phase));
+	float supply = sand * swash_activity * below_head * fade * (1.0 - smoothstep(1.1, 2.35, across));
+	float film = supply * sheet * smoothstep(0.02, 0.38, hit.energy);
+	float rim = 1.0 - smoothstep(0.04, 0.39, abs(front - inland));
+	float bubbles = smoothstep(-0.27, 0.18, fleck);
+	return vec2(film, film * mix(0.17 * bubbles, 0.48 + 0.51 * bubbles, rim));
+}
+
+vec2 active_beach_wash(float sand, float column, float pixel_m) {
+	if (sand <= 0.01 || swash_activity <= 0.0 || column < -DAMP_SAND_REACH_M || column >= RUNUP_OVERLAP_M) return vec2(0.0);
+	vec2 strike = event_runup(sand, pixel_m);
+	float energy = smoothstep(RUNUP_ONSET_HEAD_M.x, RUNUP_ONSET_HEAD_M.y, bore_head_m);
+	if (energy <= 0.0) return strike;
+	// The kinetic head follows the incident packet. Its intersection with the sloping sand moves inland, then seaward.
+	float fleck = swash_noise(surveyed_bed.xz, wave_clock, pixel_m);
+	float thickness = column + bore_head_m * (1.0 + 0.27 * fleck);
+	float film = sand * swash_activity * energy * smoothstep(RUNUP_FILM_EDGE_M.x, RUNUP_FILM_EDGE_M.y, thickness);
+	film *= 1.0 - smoothstep(WATER_EDGE_DEPTH_M, RUNUP_OVERLAP_M, column);
+	float rim = 1.0 - smoothstep(RUNUP_FOAM_RIM_M.x, RUNUP_FOAM_RIM_M.y, thickness);
+	vec2 seaward = backwash_direction(rain_face);
+	vec2 uv = (surveyed_bed.xz - seaward * bore_head_m) * 0.58 + vec2(0.11 * fleck);
+	uv = 1.0 - abs(2.0 * fract(0.5 * uv) - 1.0);
+	float bubbles = smoothstep(0.22, 0.78, texture(runup_foam_density, uv).r + 0.23 * fleck);
+	return max(strike, vec2(film, film * mix(0.04 + 0.38 * bubbles, 0.22 + 0.77 * bubbles, rim)));
 }
 
 const vec3 DEBUG_BACKGROUND = vec3(0.018);
@@ -130,14 +187,21 @@ vec3 sediment_light(vec3 world, mat4 inverse_view, float connected, vec3 normal,
 	return pigment * shelf_sky_irradiance * (sky_exposure * ao * focus.y);
 }
 
-void finish_wet_sand(float wet, float connected, float sand, float pixel_m, vec3 macro_normal,
+float finish_wet_sand(float wet, float connected, float sand, float pixel_m, vec3 macro_normal,
 		inout vec3 pigment, inout float roughness, inout vec3 normal) {
 	pigment *= mix(1.0, 0.38, wet);
 	roughness = mix(roughness, 0.08, wet);
 	normal = normalize(mix(normal, macro_normal, wet * 0.6));
-	float lace = sand_afterwash(sand * connected, caustic_parcel_depth.z, pixel_m, pigment);
+	float column = caustic_parcel_depth.z;
+	vec2 wash = active_beach_wash(sand * connected, column, pixel_m);
+	pigment = mix(pigment, RUNUP_WATER_PIGMENT, 0.48 * wash.x);
+	roughness = mix(roughness, 0.13, wash.x);
+	float lace = sand_afterwash(sand * connected, column, pixel_m, pigment);
 	pigment = mix(pigment, STRANDED_LACE_PIGMENT, lace);
 	roughness = mix(roughness, 0.72, lace);
+	pigment = mix(pigment, RUNUP_FOAM_PIGMENT, wash.y);
+	roughness = mix(roughness, 0.76, wash.y);
+	return wash.x * (1.0 - wash.y);
 }
 
 void fragment() {
@@ -158,9 +222,11 @@ void fragment() {
 	rain_finish(moisture * detail.dry, detail.strata * 0.65, 0.46, ALBEDO, ROUGHNESS);
 	vec3 world = (INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	sediment_footprint(VERTEX, world, detail, moisture, pixel_m, ALBEDO, ROUGHNESS, NORMAL, AO);
-	finish_wet_sand(wet, connected, COLOR.r, pixel_m, macro_normal, ALBEDO, ROUGHNESS, NORMAL);
+	float runup = finish_wet_sand(wet, connected, COLOR.r, pixel_m, macro_normal, ALBEDO, ROUGHNESS, NORMAL);
 	float sun_visibility;
 	EMISSION = sediment_light(world, INV_VIEW_MATRIX, connected, NORMAL, AO, ALBEDO, sun_visibility);
+	float grazing = pow(1.0 - clamp(dot(macro_normal, VIEW), 0.0, 1.0), 5.0);
+	EMISSION += shelf_sky_irradiance * runup * mix(0.02, 0.75, grazing);
 	land_sun_visibility = sun_visibility;
 	land_specular = SPECULAR;
 	if (u_TidePoolDebugMode != TIDE_DEBUG_OFF && tide_pool_in_survey(surveyed_bed.xz)) {

@@ -1,0 +1,48 @@
+# 海面、海岸与潮池
+
+本页说明双级 FFT 海谱、近岸浅化、卷浪、泡沫输运、潮池门槛与海面各类反射/折射路径。群岛航行时的近镜头细浪裁剪与区块测深复用见[群岛航行](voyage.md#随玩家移动的海浪细节)。
+
+| 导览项 | 入口 |
+| --- | --- |
+| 核心所有者 | [Ocean](../../world/weather/Ocean.cs) · [FftSea](../../world/weather/FftSea.cs) · [ShoreBreakerChart](../../world/weather/ShoreBreakerChart.cs) · [SeaSkyReflection](../../world/weather/SeaSkyReflection.cs) |
+| 主要代码目录 | `world/weather/`（`Ocean*.cs`、`FftSea*.cs`、`WaveParticles*.cs`、`ShoreBreaker*.cs`、`FoamTransport.cs`、`TidePool*.cs`、`SeaReflection*.cs`）· `world/island/littoral/` |
+| 关联专题 | [群岛航行](voyage.md) · [体积云与云影](cloud-rendering.md) · [风雨、飞沫与镜头](storm-effects.md) |
+| 任务与决策索引 | [海面与海岸任务](../tasks/index/coast.md) · [岸边来物决策](../decisions/2026-11-24-shore-flotsam.md) |
+
+## 从波形到浪面明暗
+
+| 视觉来源 | 数据与画法 |
+| --- | --- |
+| 开阔海面形体 | CPU FFT 计算两套 64² 频带，384 m 域负责长涌，80 m 域负责短风浪。按波时 12 Hz 生成快照，上下端点插值，海面顶点与 CPU 水位查询读同源数据。风浪能量、转向惯性和静海权重决定幅度、坡度和移动节奏。岸外抬升默认 18 m，依据离岸距离平滑弯起地平线前的水面。[FFT 海谱](../../world/weather/FftSea.cs) · [海面运行更新](../../world/weather/Ocean.cs) · [海面顶点](../../world/weather/ocean_surface.gdshaderinc) |
+| 岛近处波形 | 烘焙海床深度、岸坡与模型挡浪场控制浅化、折射、背侧波幅和反射。普通碎浪的浪身、白沫由主海面绘制，沙面材质处理上冲。`ShoreBreakerChart` 沿等相位线生成连续的浪脊条带与着岸泡源；强浪另用 `BeachRollers` MultiMesh 绘制翻卷水唇与落水。风浪卷尖由 `CrestFronts` 追踪，岩壁使用切片水线。[测深](../../world/weather/CoastalBathymetry.cs) · [挡浪](../../world/weather/SwellShelterField.cs) · [卷浪条带](../../world/weather/ShoreBreakerChart.cs) · [翻卷着色](../../world/weather/beach_roller.gdshader) · [实录与回归](../tasks/storm-shore.md) |
+| 波面细节及散射 | 海面材质合成宏观坡度、局地风纹与毛细波。正面用真实光源、Fresnel、天空反光和海水色层，背光薄浪峰有方向性次表面散射近似；水色随水深、沙床颜色、悬浮气泡和静海权重变化，远距逐步并入地平线色和空气透视。[主海面着色器](../../world/weather/ocean.gdshader) · [风纹法线](../../world/weather/wind_sea_face.gdshaderinc) · [浪峰透光](../../world/weather/sea_scattering.gdshaderinc) |
+| 白沫与泡沫保存 | 新生破浪白核、溶入水体的气泡、表面薄膜、轨迹残泡、风列白沫和回流细丝各有贡献。`FoamTransport` 的历史场使白沫随水漂移和衰减，局部岸浪追加源项。近处保留泡核遮阳、溶解泡视差和细丝，远处用像素覆盖近似抑制闪烁；异常静海压低破浪、风纹和泡沫。[海面光学](../../world/weather/ocean.gdshader) · [泡沫历史](../../world/weather/FoamTransport.cs) · [风浪白沫细节](../tasks/storm-foam-optics.md) |
+| 实际水线与岸面 | 利用屏幕深度及烘焙测深共同识别沙床和前后遮挡。极薄水边有羽化和窄接触影，退水后沙床保留湿带及短时断丝。岩石用不同水位的断面场确定贴岩泡沫和近岸回冲；拍岸、浸水、排干与降雨共同改动岸面色泽、粗糙度和反射。[沙面材质](../../world/island/littoral/sediment.gdshader) · [岸涌着色](../../world/weather/shore_impact/coastal_swash.gdshaderinc) · [岩壁水线](../../world/weather/shore_impact/rock_waterline.gdshaderinc) · [岸线像素回放](../tasks/storm-sea-rendering.md) |
+| 浅水焦散与潮池 | 沙床接收器从实际波面坡度近似折射聚光，按日照透射、水深和像素尺寸渐退。潮池以 0.25 m 网格烘焙海床和外海连通门槛，运行时更新积水高度与湿度。涌浪越过门槛时重新接入外海浪形与泡沫；退潮后独立池面保留折射、吸收、波纹和湿边。默认宏潮振幅 0.9 m，周期为岛时 12 小时。[浅水焦散](../../world/weather/shallow_caustics.gdshaderinc) · [潮池着色](../../world/island/littoral/tide_pool_surface.gdshader) · [潮池与外海交接](../tasks/tide-pools.md) |
+
+## 光源与环境如何进入反射
+
+| 反射或折射来源 | 触发、约束与可见范围 |
+| --- | --- |
+| 海面天空缓存 | `SeaSkyReflection` 为水面生成两张 96² HDR 天空图。云钟推进时按约 0.20 真实秒刷新并插值，太阳转向、观察点移动超过 60 m、闪电和预设跳转可触发重取。水面另计算太阳、粗糙度、Fresnel 和泡沫对反射的影响。[天空缓存](../../world/weather/SeaSkyReflection.cs) · [天空反射采样](../../world/weather/sea_sky_reflection.gdshaderinc) |
+| 静态海面反射遮挡 | 海面与浪尖沿反射方向检查场景静态高度图。仅将整棵子树均为固定实体的岩体、墙体或屋顶加入 `sea_reflection_occluder` 组；风动植被、布料、雨衣、玻璃与架空桥面**不得加入**，避免每帧触发全图重建。[遮挡采集](../../world/weather/SeaReflectionOccluders.cs) · [栅格化](../../world/weather/SeaReflectionRaster.cs) · [反射遮挡着色](../../world/weather/sea_sky_occlusion.gdshaderinc) |
+| 异常静海镜像 | `Ocean` 依据异常权重、观察者高度、实际水位和画面地面覆盖决定是否绘制镜像。平面反射用半尺寸 HDR 子视口和镜像投影取得画外场景，风纹和泡沫再扰动采样；镜头被干岸遮住时暂停并短期保留最近一次捕获。[静海反射条件](../../world/weather/Ocean.cs) · [反射视口](../../world/weather/PlanarReflection.cs) |
+| 石阶与桥头积水 | 门廊和副岛桥头各有水洼。按视角、中心距离与积水量启用，15–18 m 渐退，256² HDR 捕获可反出主镜头外的塔灯。捕获同步天空、环境光与雾，关闭自身的 SSR、SSAO、SSIL、辉光和颜色校正。[站点水洼](../../world/watch_station.tscn) · [积水行为](../../world/lighting/reflections/PorchPuddle.cs) · [捕获环境](../../world/lighting/CaptureLighting.cs) |
+| 普通湿岩、湿砂与浅水折射 | 湿石按海岸地形高度图检查掠射反光遮挡，近岸白浪额外提供局部反射辐亮度；湿沙同时有本体变暗、薄水镜面、潮池湿度和干沙残泡。南湾外海浅水折射读不透明场景颜色，经深度、岸缘及潮池连通检查后选取采样层级（最高 LOD 2）。[石面遮挡](../../world/island/materials/stone_reflection.gdshaderinc) · [泡沫反光](../../world/island/materials/foam_reflection.gdshaderinc) · [主海面折射](../../world/weather/ocean_refraction.gdshaderinc) · [南湾 A/B](../tasks/south-bay-refraction.md) · [湿面和静海](../tasks/beacon-reflections.md) |
+
+## 编辑与烘焙
+
+- **模型挡浪**：给挡浪网格或父节点加 `wave_barrier` 组后，用固定点复测背浪与反射。[挡浪与方形浪](../tasks/swell-runtime.md#导览方形浪)
+- **静海冰墙**：修改异常静海的冰墙截面或卷浪形状时，在 [horizon.tscn](../../world/weather/horizon.tscn) 根节点运行 `Bake crystal wall`，保存[烘焙网格](../../world/weather/crystal_wall.res)。[冰墙形状](../../world/weather/Horizon.cs)
+- **海床、潮池与岩壁切片**：修改双岛或海岸碰撞后，用 [BakeCoastalBed](../../world/weather/authoring/BakeCoastalBed.cs) / [BakeRockWaterlines](../../world/weather/authoring/BakeRockWaterlines.cs)（读取 `island_bake.tres`）重新烘焙。
+
+## 回归
+
+| 改动 | 用例 |
+| --- | --- |
+| FFT、风向、快照发布与水线 | 无图形运行 [FftSeaTransformTest](../../tests/FftSeaTransformTest.cs)、[FftSeaWeatherTest](../../tests/FftSeaWeatherTest.cs)、[FftSnapshotFailureTest](../../tests/FftSnapshotFailureTest.cs)；Forward+ 运行 [OceanWaterline](../../tests/OceanWaterline.cs)。 |
+| 包络、挡浪、特殊海况、岸物与静态遮挡 | [SwellShelterTest](../../tests/SwellShelterTest.cs) · [SpecialSeaIntegrationTest](../../tests/SpecialSeaIntegrationTest.cs) · [OffshoreFlotsamTest](../../tests/OffshoreFlotsamTest.cs) · [SeaSkyReflectionTest](../../tests/SeaSkyReflectionTest.cs)（`'--' occluders-only` 专测静态遮挡） |
+| 破浪、上冲与贴岩泡膜 | Forward+ 运行 [BeachRunupReplay](../../tests/BeachRunupReplay.gd)、[PlungingCrownReplay](../../tests/PlungingCrownReplay.gd)、[RockLappingReplay](../../tests/RockLappingReplay.gd)、[CrestFrontTest](../../tests/CrestFrontTest.cs)。20× 真实时钟门禁见[卷浪连续性](../tasks/crest-continuity-2026-11-25.md)。 |
+| 折射、焦散、潮池和离水 | Forward+ 运行 [SouthBayRefractionAB](../../tests/SouthBayRefractionAB.gd)、[ShallowCausticsTest](../../tests/ShallowCausticsTest.cs)、[TidePoolRendering](../../tests/TidePoolRendering.cs)、[WetLensRender](../../tests/WetLensRender.cs)。 |
+
+命令形式见[构建与验证](../validation.md)。机位、媒体和历史对照见[海面与海岸任务索引](../tasks/index/coast.md)。

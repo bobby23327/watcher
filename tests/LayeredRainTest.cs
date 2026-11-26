@@ -127,6 +127,7 @@ public partial class LayeredRainTest : AsyncSceneTest
     private static void ReportVisibility(Layer layer, float[] contrast)
     {
         const float visibleDifference = 6f / 255f;
+        const double maxMeanContrastInDiffuseLight = 0.38;
         int visible = 0;
         double sum = 0;
         foreach (float difference in contrast)
@@ -137,7 +138,10 @@ public partial class LayeredRainTest : AsyncSceneTest
         }
         float minimumCoverage = layer == Layer.Near ? 0.001f : 0.02f;
         Require(visible >= contrast.Length * minimumCoverage, $"{layer} rain is too sparse at the squall preset's rain rate.");
-        GD.Print($"{layer}: {visible} visible streak pixels, mean contrast {sum / visible:F3} at 40 mm/h.");
+        double meanContrast = sum / visible;
+        Require(meanContrast <= maxMeanContrastInDiffuseLight,
+            $"{layer} rain is too bright across the diffuse-light probe (mean contrast {meanContrast:F3}).");
+        GD.Print($"{layer}: {visible} visible streak pixels, mean contrast {meanContrast:F3} at 40 mm/h.");
     }
 
     private static float[] Contrast(Image picture, Image blank)

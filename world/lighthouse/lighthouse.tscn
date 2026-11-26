@@ -77,7 +77,7 @@ fill_to = Vector2(1, 0.5)
 [node name="MarineFog" parent="." instance=ExtResource("gallery_fog")]
 unique_name_in_owner = true
 
-[node name="Shaft" type="MeshInstance3D" parent="." groups=["rain_exterior"]]
+[node name="Shaft" type="MeshInstance3D" parent="." groups=["rain_exterior", "sea_reflection_occluder"]]
 mesh = ExtResource("1_wall")
 material_override = SubResource("Limewash")
 
@@ -155,7 +155,7 @@ cast_shadow = 0
 [node name="WindowPanes" type="StaticBody3D" parent="LanternRoom"]
 [node name="GlassPanels" type="CollisionShape3D" parent="LanternRoom/WindowPanes"]
 shape = ExtResource("18_glass_collision")
-[node name="CopperRoof" parent="LanternRoom" groups=["rain_exterior"] instance=ExtResource("10_roof")]
+[node name="CopperRoof" parent="LanternRoom" groups=["rain_exterior", "sea_reflection_occluder"] instance=ExtResource("10_roof")]
 [node name="Soffit" type="StaticBody3D" parent="LanternRoom/CopperRoof"]
 [node name="InnerLining" type="CollisionShape3D" parent="LanternRoom/CopperRoof/Soffit"]
 shape = ExtResource("25_soffit")

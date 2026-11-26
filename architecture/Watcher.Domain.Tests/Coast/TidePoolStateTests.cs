@@ -93,6 +93,25 @@ public sealed class TidePoolStateTests
         AssertChanged(state, LowTide, 1, []);
     }
 
+    [TestMethod]
+    public void IsolatedLevelUsesTheOwnedSurveyAtAndBelowTheSill()
+    {
+        float[] barrier = [Sill, Sill], depth = [0.7f, 0];
+        var state = new TidePoolState([-0.2f, Sill], barrier, depth, Sill, DrainRate, DryRate);
+        barrier[0] = LowTide;
+        depth[0] = 0;
+        Assert.IsTrue(state.TryGetIsolatedLevel(0, Sill, out float full));
+        Assert.AreEqual(Sill, full);
+        state.Step(LowTide, 1);
+        Assert.IsTrue(state.TryGetIsolatedLevel(0, LowTide, out float drained));
+        Assert.AreEqual(Sill - DrainRate, drained, Tolerance);
+        Assert.IsFalse(state.TryGetIsolatedLevel(1, LowTide, out float dry));
+        Assert.AreEqual(0f, dry);
+        Assert.IsFalse(state.TryGetIsolatedLevel(0, MathF.BitIncrement(Sill), out _));
+        Assert.ThrowsException<ArgumentOutOfRangeException>(() => state.TryGetIsolatedLevel(-1, Sill, out _));
+        Assert.ThrowsException<ArgumentOutOfRangeException>(() => state.TryGetIsolatedLevel(0, float.NaN, out _));
+    }
+
     private static void AssertChanged(TidePoolState state, float reach, float elapsed, int[] cells)
     {
         Assert.AreEqual(cells.Length > 0, state.Step(reach, elapsed));

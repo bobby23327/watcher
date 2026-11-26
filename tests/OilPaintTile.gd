@@ -3,7 +3,10 @@ extends SceneTree
 const STRIP := preload("res://world/materials/oil_paint/quadrant_moments.glsl")
 const TILE := preload("res://world/materials/oil_paint/quadrant_tile.glsl")
 const SIZE := Vector2i(37, 21)
-const CASES := [0, 1, 5, 8]
+const CASES := [0, 1, 5, 8, 9, 10]
+const WIDE_CASES := [65, 96]
+const STRIPE_LANES := 64
+const PROJECTION := [0.0, -1.0, 1.0, 0.0]
 const RGBA32 := RenderingDevice.DATA_FORMAT_R32G32B32A32_SFLOAT
 const RGBA16 := RenderingDevice.DATA_FORMAT_R16G16B16A16_SFLOAT
 const RG16 := RenderingDevice.DATA_FORMAT_R16G16_SFLOAT
@@ -30,6 +33,8 @@ func check() -> void:
 	var passed := true
 	for radius: int in CASES:
 		passed = compare(strips, strips_pipeline, tile, tile_pipeline, source, radius) and passed
+	for radius: int in WIDE_CASES:
+		passed = verify_wide_radius(strips, strips_pipeline, source, radius) and passed
 	handles.reverse()
 	for handle in handles: rd.free_rid(handle)
 	rd.free()
@@ -82,15 +87,10 @@ func dispatch(shader: RID, pipeline: RID, src: Array[RID], dst: Array[RID], grou
 
 func compare(strip: RID, strip_pipe: RID, tile: RID, tile_pipe: RID, src: Array[RID], radius: int) -> bool:
 	var extent := SIZE + Vector2i.ONE * radius
-	var rows := fields(Vector2i(extent.x, SIZE.y))
-	var baseline := fields(extent)
+	var baseline := strip_moments(strip, strip_pipe, src, radius)
 	var result := fields(extent)
 	result.append(image(SIZE, RGBA16))
-	var projection := PackedFloat32Array([0.0, -1.0, 1.0, 0.0]).to_byte_array()
-	var info := PackedFloat32Array([SIZE.x, SIZE.y, radius, 0])
-	dispatch(strip, strip_pipe, src, rows, Vector2i(ceili(extent.x / 64.0), SIZE.y), info.to_byte_array() + projection)
-	info[3] = 1
-	dispatch(strip, strip_pipe, rows, baseline, Vector2i(ceili(extent.y / 64.0), extent.x), info.to_byte_array() + projection)
+	var projection := PackedFloat32Array(PROJECTION).to_byte_array()
 	var tile_info := PackedInt32Array([SIZE.x, SIZE.y, radius, 0]).to_byte_array()
 	dispatch(tile, tile_pipe, src, result, (extent + Vector2i(15, 7)) / Vector2i(16, 8), tile_info + projection)
 	rd.submit()
@@ -99,6 +99,65 @@ func compare(strip: RID, strip_pipe: RID, tile: RID, tile_pipe: RID, src: Array[
 		push_error("The native HDR snapshot differs from the input frame.")
 		return false
 	return compare_quadrants(radius, baseline, result)
+
+func strip_moments(strip: RID, pipeline: RID, src: Array[RID], radius: int) -> Array[RID]:
+	var extent := SIZE + Vector2i.ONE * radius
+	var rows := fields(Vector2i(extent.x, SIZE.y))
+	var boxes := fields(extent)
+	var projection := PackedFloat32Array(PROJECTION).to_byte_array()
+	var info := PackedFloat32Array([SIZE.x, SIZE.y, radius, 0])
+	var columns := ceili(float(extent.x) / STRIPE_LANES)
+	var bands := ceili(float(extent.y) / STRIPE_LANES)
+	dispatch(strip, pipeline, src, rows, Vector2i(columns, SIZE.y), info.to_byte_array() + projection)
+	info[3] = 1
+	dispatch(strip, pipeline, rows, boxes, Vector2i(bands, extent.x), info.to_byte_array() + projection)
+	return boxes
+
+func verify_wide_radius(strip: RID, pipeline: RID, src: Array[RID], radius: int) -> bool:
+	var extent := SIZE + Vector2i.ONE * radius
+	var raw := Image.create_from_data(SIZE.x, SIZE.y, false, Image.FORMAT_RGBAH, rd.texture_get_data(src[0], 0))
+	var depth := rd.texture_get_data(src[1], 0).to_float32_array()
+	var boxes := strip_moments(strip, pipeline, src, radius)
+	rd.submit()
+	rd.sync()
+	var moments := Image.create_from_data(extent.x, extent.y, false, Image.FORMAT_RGBAF, rd.texture_get_data(boxes[0], 0))
+	var bounds := Image.create_from_data(extent.x, extent.y, false, Image.FORMAT_RGH, rd.texture_get_data(boxes[1], 0))
+	for p: Vector2i in [Vector2i.ZERO, SIZE - Vector2i.ONE, Vector2i(65, 71), extent - Vector2i.ONE]:
+		if not verify_wide_box(p, radius, raw, depth, moments.get_pixelv(p), bounds.get_pixelv(p)):
+			push_error("Wide Kuwahara moments differ from the CPU reference at %s for radius %d." % [p, radius])
+			return false
+	print("Kuwahara radius ", radius, ": wide halo matches the CPU reference")
+	return true
+
+func verify_wide_box(p: Vector2i, radius: int, raw: Image, depth: PackedFloat32Array, moments: Color, bounds: Color) -> bool:
+	var sums := PackedFloat64Array([0.0, 0.0, 0.0])
+	var squares := 0.0
+	var nearest := INF
+	var farthest := 0.0
+	for y in range(p.y - radius, p.y + 1):
+		for x in range(p.x - radius, p.x + 1):
+			var sample := Vector2i(x, y).clamp(Vector2i.ZERO, SIZE - Vector2i.ONE)
+			var color := raw.get_pixelv(sample)
+			var distance := 1.0 / depth[sample.y * SIZE.x + sample.x]
+			sums[0] += sqrt(color.r)
+			sums[1] += sqrt(color.g)
+			sums[2] += sqrt(color.b)
+			squares += color.r + color.g + color.b
+			nearest = minf(nearest, distance)
+			farthest = maxf(farthest, distance)
+	var count := float((radius + 1) * (radius + 1))
+	var mean := Vector3(sums[0], sums[1], sums[2]) / count
+	var variance := maxf(0.0, squares / count - mean.length_squared())
+	var error := Vector3(moments.r, moments.g, moments.b).distance_to(mean)
+	const MOMENT_TOLERANCE := 0.001
+	const HALF_RELATIVE_TOLERANCE := 0.001
+	var passed := error < MOMENT_TOLERANCE and absf(moments.a - variance) < MOMENT_TOLERANCE \
+		and absf(bounds.r - nearest) < nearest * HALF_RELATIVE_TOLERANCE \
+		and absf(bounds.g - farthest) < farthest * HALF_RELATIVE_TOLERANCE
+	if not passed:
+		print("Mean error ", error, ", variance ", moments.a, " / ", variance,
+			", depth ", Vector2(bounds.r, bounds.g), " / ", Vector2(nearest, farthest))
+	return passed
 
 func compare_quadrants(radius: int, baseline: Array[RID], result: Array[RID]) -> bool:
 	var original := rd.texture_get_data(baseline[0], 0).to_float32_array()

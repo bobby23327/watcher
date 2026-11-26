@@ -24,6 +24,7 @@ internal sealed class GullHabitat
     private Transform3D _worldFromCoast, _coastFromWorld, _towerFromWorld;
     private bool _validClearanceFrame, _towerPresent;
     internal readonly List<GullPerch> Sites = new();
+    internal readonly List<System.Range> PerchGroups = new();
     internal Vector3 Home => _worldFromCoast.Origin;
     internal Vector3 OffshoreAxis => Flat(_worldFromCoast.Basis.Z).Normalized();
 
@@ -111,7 +112,9 @@ internal sealed class GullHabitat
                 cells[cell] = new(shape, center, outward, support);
         }
         if (cells.Count == 0) throw new InvalidOperationException($"No exposed gull perches on {shape.GetPath()}.");
+        int first = Sites.Count;
         Sites.AddRange(cells.Values);
+        PerchGroups.Add(first..Sites.Count);
     }
 
     internal float Height(Vector3 world)

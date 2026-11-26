@@ -2,6 +2,7 @@ extends RefCounted
 
 const MASK_SIDE := 144
 const MASK_BYTES := MASK_SIDE * MASK_SIDE
+const RG8_CHANNELS := 2
 const READBACK_LIMIT_MS := 10000
 var images: Dictionary[int, PackedByteArray] = {}
 var error_message := ""
@@ -15,17 +16,31 @@ func _read_on_render_thread(frame: int, texture: RID) -> void:
 	if not rid.is_valid():
 		_fail.call_deferred("Missing live crest GPU texture.")
 		return
-	var error := rd.texture_get_data_async(rid, 0, _received.bind(frame))
+	var format := rd.texture_get_format(rid).format
+	if format not in [RenderingDevice.DATA_FORMAT_R8_UNORM, RenderingDevice.DATA_FORMAT_R8G8_UNORM]:
+		_fail.call_deferred("Unsupported crest mask format %d at frame %d." % [format, frame])
+		return
+	var error := rd.texture_get_data_async(rid, 0, _received.bind(frame, format))
 	if error != OK: _fail.call_deferred("Crest mask readback failed: " + error_string(error))
 
-func _received(bytes: PackedByteArray, frame: int) -> void:
-	_store.call_deferred(frame, bytes)
+func _received(bytes: PackedByteArray, frame: int, format: RenderingDevice.DataFormat) -> void:
+	_store.call_deferred(frame, bytes, format)
 
-func _store(frame: int, bytes: PackedByteArray) -> void:
-	if bytes.size() != MASK_BYTES or images.has(frame):
-		_fail("Unexpected R8 mask size or duplicate readback for frame " + str(frame))
+func _store(frame: int, bytes: PackedByteArray, format: RenderingDevice.DataFormat) -> void:
+	if images.has(frame):
+		_fail("Duplicate crest mask readback for frame " + str(frame))
 		return
-	images[frame] = bytes
+	var channels := RG8_CHANNELS if format == RenderingDevice.DATA_FORMAT_R8G8_UNORM else 1
+	if bytes.size() != MASK_BYTES * channels:
+		_fail("Unexpected crest mask size %d at frame %d." % [bytes.size(), frame])
+		return
+	if channels == 1:
+		images[frame] = bytes
+		return
+	# Only red represents impact at the rolling tip. Green carries the independent beach spill field.
+	var mask := Image.create_from_data(MASK_SIDE, MASK_SIDE, false, Image.FORMAT_RG8, bytes)
+	mask.convert(Image.FORMAT_R8)
+	images[frame] = mask.get_data()
 
 func _fail(message: String) -> void:
 	error_message = message

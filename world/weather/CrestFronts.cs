@@ -14,7 +14,7 @@ public partial class CrestFronts : MultiMeshInstance3D
     private static readonly StringName FieldParameter = "crest_front_field";
     private static readonly StringName[] LipLighting =
     [
-        "sea_sky_fill", "solar_direction", "sea_scatter_to_sun", "sea_cloud_blend",
+        "sea_sky_fill", "solar_direction", "sea_scatter_to_sun", "sea_scatter_irradiance", "sea_cloud_blend",
         "sea_cloud_active", "sea_cloud_earlier", "sea_cloud_later", "sea_cloud_domain_m", "island_solar_gain",
         "sea_cloud_center_xz", "sea_cloud_near_active", "sea_cloud_near_earlier", "sea_cloud_near_later",
         "sea_cloud_near_domain_m", "sea_cloud_near_blend",
@@ -87,13 +87,7 @@ public partial class CrestFronts : MultiMeshInstance3D
         LastResetReason = ResetReason.None;
         _field = new CrestFrontField();
         _lip = MaterialOverride as ShaderMaterial ?? throw new InvalidOperationException("A spilling crest requires its water material.");
-        var beach = GetNode<MultiMeshInstance3D>("BeachRollers");
-        _beachRibbons = beach.Multimesh;
-        _beachRibbons.VisibleInstanceCount = 0;
-        _beachLip = (ShaderMaterial)beach.MaterialOverride;
-        _beachLip.SetShaderParameter("shore_distance", bed.ShoreDistance);
-        _beachLip.SetShaderParameter("breakup", water.GetShaderParameter("breakup"));
-        _beachLip.SetShaderParameter("wind_sea_detail", water.GetShaderParameter("wind_sea_detail"));
+        BindBeachRollers(water);
         _localWaves = localWaves;
         _surfaceFieldsBound = false;
         _frontMaskPublished = false;
@@ -103,6 +97,19 @@ public partial class CrestFronts : MultiMeshInstance3D
         _lip.SetShaderParameter("wind_sea_detail", water.GetShaderParameter("wind_sea_detail"));
         water.SetShaderParameter(FieldParameter, _field.Texture);
         water.SetShaderParameter(DomainParameter, Vector4.Zero);
+    }
+
+    private void BindBeachRollers(ShaderMaterial water)
+    {
+        var beach = GetNode<MultiMeshInstance3D>("BeachRollers");
+        _beachRibbons = beach.Multimesh;
+        if (_beachRibbons is not { UseColors: true, UseCustomData: true, Mesh: not null })
+            throw new InvalidOperationException("Beach rollers require endpoint headings, energies, ages and a section mesh.");
+        _beachLip = beach.MaterialOverride as ShaderMaterial
+            ?? throw new InvalidOperationException("Beach rollers require a shader material.");
+        _beachRibbons.VisibleInstanceCount = 0;
+        _beachLip.SetShaderParameter("breakup", water.GetShaderParameter("breakup"));
+        _beachLip.SetShaderParameter("wind_sea_detail", water.GetShaderParameter("wind_sea_detail"));
     }
 
     public string GetResetReason() => LastResetReason.ToString();

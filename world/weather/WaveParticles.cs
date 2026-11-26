@@ -8,6 +8,16 @@ public partial class WaveParticles : Node
     private const int MaxStepsPerSnapshot = 20;
     public const float FairGain = 0.56f;
     public const float StormGain = 1.52f;
+    private static class Uniform
+    {
+        internal static readonly StringName CoastalBed = "coastal_bed";
+        internal static readonly StringName CoastalGrid = "coastal_grid";
+        internal static readonly StringName ShoreDistance = "shore_distance";
+        internal static readonly StringName WaveField = "particle_wave_field";
+        internal static readonly StringName WaveTimes = "particle_wave_times";
+        internal static readonly StringName WaveGain = "particle_wave_gain";
+    }
+
     private float _strength = 1.0f;
     [Export]
     public float Strength
@@ -189,15 +199,15 @@ public partial class WaveParticles : Node
 
     public void BindTo(ShaderMaterial material)
     {
-        if (material.GetShaderParameter("coastal_bed").AsGodotObject() != _solver.Bed.Texture)
+        if (material.GetShaderParameter(Uniform.CoastalBed).AsGodotObject() != _solver.Bed.Texture)
         {
-            material.SetShaderParameter("coastal_bed", Bed.Texture);
-            material.SetShaderParameter("coastal_grid", Bed.GridMapping);
-            material.SetShaderParameter("shore_distance", Bed.ShoreDistance);
+            material.SetShaderParameter(Uniform.CoastalBed, Bed.Texture);
+            material.SetShaderParameter(Uniform.CoastalGrid, Bed.GridMapping);
+            material.SetShaderParameter(Uniform.ShoreDistance, Bed.ShoreDistance);
         }
-        material.SetShaderParameter("particle_wave_field", _solver.Field.Texture);
-        material.SetShaderParameter("particle_wave_times", _times);
-        material.SetShaderParameter("particle_wave_gain", _gain);
+        material.SetShaderParameter(Uniform.WaveField, _solver.Field.Texture);
+        material.SetShaderParameter(Uniform.WaveTimes, _times);
+        material.SetShaderParameter(Uniform.WaveGain, _gain);
     }
 
     public float HeightAt(Vector2 coastXz)

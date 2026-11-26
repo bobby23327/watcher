@@ -1,7 +1,9 @@
 using Godot;
 using System;
 using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
+using SampleLanes = System.Numerics.Vector4;
 
 [Tool]
 public partial class FftSea : Node
@@ -20,6 +22,23 @@ public partial class FftSea : Node
     private const float SwellTurnSeconds = 8.0f;
     public const float NominalStormScale = 2.75f;
     public static readonly Vector2 ResolvedStep = new Vector2(1.2f, 2.8f);
+    private static readonly Vector2 CellsPerMeter = new(Side / DomainM.X, Side / DomainM.Y);
+    private static class Uniform
+    {
+        internal static readonly StringName FftField = "fft_sea_field";
+        internal static readonly StringName FftTimes = "fft_sea_times";
+        internal static readonly StringName FftGains = "fft_sea_gains";
+        internal static readonly StringName CrossSeaClock = "cross_sea_clock";
+        internal static readonly StringName CrossSeaPrimary = "cross_sea_primary";
+        internal static readonly StringName CrossSeaSecondary = "cross_sea_secondary";
+        internal static readonly StringName CrossShelterBlend = "cross_shelter_blend";
+        internal static readonly StringName CrossShelterField = "cross_shelter_field";
+        internal static readonly StringName SwellPeak = "fft_swell_peak_m";
+        internal static readonly StringName SwellShelterDomain = "swell_shelter_domain";
+        internal static readonly StringName SwellShelterBlend = "swell_shelter_blend";
+        internal static readonly StringName SwellShelterField = "swell_shelter_field";
+    }
+
     private const int AtlasTiles = 4;
     private const int InterpolationAndForecastSlots = 3;
     private const int AtlasRows = FftSeaSpectrum.LayerRows * FftSeaSpectrum.LayersPerTile * AtlasTiles;
@@ -393,21 +412,21 @@ public partial class FftSea : Node
     public void BindTo(ShaderMaterial material)
     {
         RequirePublishedPair();
-        material.SetShaderParameter("fft_sea_field", _atlas);
+        material.SetShaderParameter(Uniform.FftField, _atlas);
         Events.BindTo(material);
-        material.SetShaderParameter("fft_sea_times", _times);
-        material.SetShaderParameter("fft_sea_gains", CrossSeaPreview.Background(_gains));
-        material.SetShaderParameter("cross_sea_clock", CrossSeaPreview.Clock);
-        material.SetShaderParameter("cross_sea_primary", CrossSeaPreview.Primary);
-        material.SetShaderParameter("cross_sea_secondary", CrossSeaPreview.Crossing);
-        material.SetShaderParameter("cross_shelter_blend", CrossingShelter?.Blend ?? 1f);
-        if (material.GetShaderParameter("cross_shelter_field").AsGodotObject() != CrossingShelter?.Texture)
-            material.SetShaderParameter("cross_shelter_field", CrossingShelter?.Texture);
-        material.SetShaderParameter("fft_swell_peak_m", SwellPeakM);
-        material.SetShaderParameter("swell_shelter_domain", _shelter?.Domain ?? Vector4.Zero);
-        material.SetShaderParameter("swell_shelter_blend", _shelter?.Blend ?? 1f);
-        if (_shelter != null && material.GetShaderParameter("swell_shelter_field").AsGodotObject() != _shelter.Texture)
-            material.SetShaderParameter("swell_shelter_field", _shelter.Texture);
+        material.SetShaderParameter(Uniform.FftTimes, _times);
+        material.SetShaderParameter(Uniform.FftGains, CrossSeaPreview.Background(_gains));
+        material.SetShaderParameter(Uniform.CrossSeaClock, CrossSeaPreview.Clock);
+        material.SetShaderParameter(Uniform.CrossSeaPrimary, CrossSeaPreview.Primary);
+        material.SetShaderParameter(Uniform.CrossSeaSecondary, CrossSeaPreview.Crossing);
+        material.SetShaderParameter(Uniform.CrossShelterBlend, CrossingShelter?.Blend ?? 1f);
+        if (material.GetShaderParameter(Uniform.CrossShelterField).AsGodotObject() != CrossingShelter?.Texture)
+            material.SetShaderParameter(Uniform.CrossShelterField, CrossingShelter?.Texture);
+        material.SetShaderParameter(Uniform.SwellPeak, SwellPeakM);
+        material.SetShaderParameter(Uniform.SwellShelterDomain, _shelter?.Domain ?? Vector4.Zero);
+        material.SetShaderParameter(Uniform.SwellShelterBlend, _shelter?.Blend ?? 1f);
+        if (_shelter != null && material.GetShaderParameter(Uniform.SwellShelterField).AsGodotObject() != _shelter.Texture)
+            material.SetShaderParameter(Uniform.SwellShelterField, _shelter.Texture);
     }
 
     public Vector3 SampleDisplacement(Vector2 source, float gridSpan)
@@ -439,8 +458,8 @@ public partial class FftSea : Node
     private Vector3 SampleBands(Vector2 source, float gridSpan, bool derivative)
     {
         if (CrossSeaPreview.Blend > 0) return SampleCrossSea(source, gridSpan, derivative);
-        var swell = SampleCascade(_lower.Swell.Samples, _upper.Swell.Samples, source, DomainM.X, derivative);
-        var chop = SampleCascade(_lower.Chop.Samples, _upper.Chop.Samples, source, DomainM.Y, derivative);
+        var swell = SampleCascade(_lower.Swell.Samples, _upper.Swell.Samples, source, CellsPerMeter.X, derivative);
+        var chop = SampleCascade(_lower.Chop.Samples, _upper.Chop.Samples, source, CellsPerMeter.Y, derivative);
         var gains = new Vector2(Resolved(gridSpan, SwellPeakM), Resolved(gridSpan, PeakLengthM.Y)) * _gains;
         float transmission = _shelter?.TransmissionAt(source) ?? 1f;
         var xyz = swell * (gains.X * transmission) + chop * gains.Y;
@@ -455,30 +474,50 @@ public partial class FftSea : Node
             incident * Resolved(span, CrossSea.PrimaryLength), velocity);
         var crossing = CrossSea.Sample(CrossSeaPreview.Crossing, CrossSeaPreview.CrossingHeading, source,
             CrossingShelter.TransmissionAt(source) * Resolved(span, CrossSea.CrossingLength), velocity);
-        var chop = SampleCascade(_lower.Chop.Samples, _upper.Chop.Samples, source, DomainM.Y, velocity)
+        var chop = SampleCascade(_lower.Chop.Samples, _upper.Chop.Samples, source, CellsPerMeter.Y, velocity)
             * (background.Y * Resolved(span, PeakLengthM.Y));
         if (background.X > 0)
-            chop += SampleCascade(_lower.Swell.Samples, _upper.Swell.Samples, source, DomainM.X, velocity)
+            chop += SampleCascade(_lower.Swell.Samples, _upper.Swell.Samples, source, CellsPerMeter.X, velocity)
                 * (background.X * incident * Resolved(span, SwellPeakM));
         return main + crossing + new Vector3(chop.X, chop.Y, chop.Z);
     }
 
-    private Vector4 SampleCascade(Vector4[] lower, Vector4[] upper, Vector2 source, float domain, bool derivative)
+    private Vector4 SampleCascade(Vector4[] lower, Vector4[] upper, Vector2 source, float cellsPerMeter, bool derivative)
     {
-        var grid = source * (Side / domain);
+        const int wrap = Side - 1;
+        var grid = source * cellsPerMeter;
         var cell = (Vector2I)grid.Floor();
         var uv = grid - (Vector2)cell;
-        var x = cell.X & Side - 1;
-        var z = cell.Y & Side - 1;
-        var nextX = x + 1 & Side - 1;
-        var nextZ = z + 1 & Side - 1;
+        int x = cell.X & wrap, nextX = (x + 1) & wrap;
+        int z = cell.Y & wrap;
+        int row = z * Side, nextRow = ((z + 1) & wrap) * Side;
+        if (System.Numerics.Vector.IsHardwareAccelerated)
+        {
+            var a = SampleCorner(lower, upper, row + x, _mix, derivative);
+            var b = SampleCorner(lower, upper, row + nextX, _mix, derivative);
+            var c = SampleCorner(lower, upper, nextRow + x, _mix, derivative);
+            var d = SampleCorner(lower, upper, nextRow + nextX, _mix, derivative);
+            var value = BlendSamples(BlendSamples(a, b, uv.X), BlendSamples(c, d, uv.X), uv.Y);
+            return Unsafe.BitCast<SampleLanes, Vector4>(value);
+        }
         Vector4 Read(int i) => derivative ? (upper[i] - lower[i]) * SnapshotHz : lower[i].Lerp(upper[i], _mix);
-        var a = Read(z * Side + x);
-        var b = Read(z * Side + nextX);
-        var c = Read(nextZ * Side + x);
-        var d = Read(nextZ * Side + nextX);
-        return a.Lerp(b, uv.X).Lerp(c.Lerp(d, uv.X), uv.Y);
+        var near = Read(row + x).Lerp(Read(row + nextX), uv.X);
+        var far = Read(nextRow + x).Lerp(Read(nextRow + nextX), uv.X);
+        return near.Lerp(far, uv.Y);
     }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static SampleLanes SampleCorner(Vector4[] lower, Vector4[] upper, int index, float fraction, bool derivative)
+    {
+        var earlier = Unsafe.BitCast<Vector4, SampleLanes>(lower[index]);
+        var later = Unsafe.BitCast<Vector4, SampleLanes>(upper[index]);
+        return derivative ? (later - earlier) * SnapshotHz : BlendSamples(earlier, later, fraction);
+    }
+
+    // Godot rounds from + (to - from) * fraction independently for each component.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static SampleLanes BlendSamples(SampleLanes from, SampleLanes to, float fraction) =>
+        from + (to - from) * fraction;
 
     private float Resolved(float span, float wavelength)
     {

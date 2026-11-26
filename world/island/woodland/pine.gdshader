@@ -37,10 +37,12 @@ void vertex() {
 void fragment() {
 	float furrow = bark_noise(local_point * vec3(25.0, 3.1, 25.0));
 	float peeling = bark_noise(local_point * vec3(9.0, 1.3, 9.0));
-	vec3 bark = COLOR.rgb * (0.64 + 0.6 * furrow);
+	vec3 pigment = clamp(COLOR.rgb, vec3(0.0), vec3(1.0));
+	float needle_weight = clamp(needle, 0.0, 1.0);
+	vec3 bark = pigment * (0.64 + 0.6 * furrow);
 	bark = mix(bark, vec3(0.32, 0.29, 0.235), 0.48 * smoothstep(0.46, 0.78, peeling));
-	ALBEDO = mix(bark, COLOR.rgb, needle);
-	BACKLIGHT = COLOR.rgb * needle * 0.15;
+	ALBEDO = mix(bark, pigment, needle_weight);
+	BACKLIGHT = pigment * needle_weight * 0.15;
 	ROUGHNESS = 0.94;
-	rain_finish(mix(surface_moisture(rain_face), rain_ground.x, needle), furrow, mix(0.42, 0.17, needle), ALBEDO, ROUGHNESS);
+	rain_finish(mix(surface_moisture(rain_face), rain_ground.x, needle_weight), furrow, mix(0.42, 0.17, needle_weight), ALBEDO, ROUGHNESS);
 }

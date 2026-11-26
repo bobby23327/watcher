@@ -1,0 +1,81 @@
+# 体积云、云影与天空倒影
+
+本页说明 `PostSky` 时域重投影体积云、乳状云、对流单体、两级直射云影、海面天空倒影方向图及三层海雾的衔接关系。
+
+| 导览项 | 入口 |
+| --- | --- |
+| 核心所有者 | [CloudRenderEffect](../../world/weather/cloud_rendering/CloudRenderEffect.cs) · [CloudRenderGpu](../../world/weather/cloud_rendering/CloudRenderGpu.cs) · [CloudWind](../../world/weather/CloudWind.cs) · [SeaCloudShadows](../../world/weather/SeaCloudShadows.cs) · [SeaSkyReflection](../../world/weather/SeaSkyReflection.cs) |
+| 主要代码目录 | `world/weather/cloud_rendering/` · `world/weather/`（`sky.gdshader`、`maritime_*.gdshaderinc`、`Cloud*.cs`、`SeaCloudShadows.cs`、`SeaSkyReflection.cs`） |
+| 关联专题 | [天气过程与采样](weather-runtime.md) · [海面、海岸与潮池](coast.md) · [灯塔与体积光](lighting.md) |
+| 任务与决策索引 | [天气任务](../tasks/index/weather.md) · [历史渲染回归](../tasks/visual-regression-2026-11-25.md) |
+
+## 普通云带、碎云与卷云
+
+- **时域重投影与紧凑历史**：Forward+ 在 `PostSky` 用半宽、半高计算网格积分云和远雨，以 2×2 相位分帧更新。历史按相机变换、主云带平流或对流中心位移重投影，落回同一历史纹素时复用深度；遮挡变化与天气跳变触发重采样，整帧重追切到专用连续像素计算管线。支持紧凑格式的设备将云深度、遮挡深度及三位云体类型/龄期写入同一张 `R32_UINT` 纹理（保留双方 FP16 位模式），云隙光用 `R16_SFLOAT`（平面倒影相机关闭云隙光并绑定 1×1 占位纹理），HDR 颜色与不透明度用 `RGBA16F`；缺少紧凑格式时退回 `RGBA16F` 几何纹理。每个视图按历史读写相位复用提交绑定，仅在尺寸、附件、视图类型变化或设备缓存失效时重建。[天空入口](../../world/weather/sky.gdshader) · [时域合成器](../../world/weather/cloud_rendering/CloudRenderEffect.cs) · [历史编码](../../world/weather/cloud_rendering/cloud_history.gdshaderinc) · [资源分配](../../world/weather/cloud_rendering/CloudRenderGpu.cs) · [生命周期与分配对照](../tasks/perf-render-nov26.md)
+
+| 云层 | 云底和云顶 | 视线范围与计算 |
+| --- | --- | --- |
+| 主积云带 | 常态 1.15–4.25 km，暴雨降至 0.65 km | 上限 40 km。目标步长约 180 m，每段 16–44 个区间。 |
+| 低碎云 | 常态 0.55–1.06 km，暴雨 0.28–0.61 km | 上限 12 km。目标步长约 100 m，每段 6–24 个区间，依赖上方云带的湿度分布。 |
+| 高卷云 | 约 8 km | 上限 40 km。射线落到高空球壳后采样纤维状遮罩，在晴空合成阶段绘制。 |
+
+- **球壳曲率、噪声与视线积分**：主积云、碎云与卷云共享 **300 km** 视觉曲率半径（使岸上平视可见低处云岸），海面遮挡与上方约 150 m 贴海薄雾使用 **6,371 km** 半径。384² 可平铺 `marine_noise.tres` 给出大尺度湿度与空洞；144³ `cloud_billows.res` 在 RG8 保存云团形状（R）与细节侵蚀（G）。暴雨权重提升云带覆盖，对流单体入流侧在背景云带上留出空隙。每条射线裁出有效区间后按路径长分配采样（掠射偏前景），以 `1 − exp(−密度 × 消光系数 × 步长)` 累积至不透明度超约 `0.992` 提前退出；三阶散射复用日月方向光学厚度，结合 Draine–HG 定向散射与 Beer–Powder 褶皱厚度，闪电沿云体步进积分并被背景云与乳状云吸收散射。[云层边界](../../world/weather/maritime_cloud_density.gdshaderinc) · [球壳与衰减](../../world/weather/cloud_volume.gdshaderinc) · [视线积分与卷云](../../world/weather/maritime_sky.gdshaderinc) · [相函数](../../world/weather/cloud_scattering.gdshaderinc) · [湿度资源](../../world/weather/marine_noise.tres) · [烘焙入口](../../world/weather/authoring/BakeCloudBillows.cs)
+
+## 云如何移动和翻卷
+
+- **独立漂移与翻卷时钟**：`CloudWind` 随风积分位移——主云带约以低层风 1.55 倍平流，碎云相对滞后，卷云跟高层风。低层风响应时间常数 18 秒，高层 100 秒；高层目标在地面下风顺转约 25° 并随地面风速附加最多约 22 m/s 高空风切。背景云翻卷使用独立 `cloud_clock`（基础周期 48 云时钟秒，暴雨 2.2×，静海 0.12×），切换海况累计位移连续。[云移动](../../world/weather/CloudWind.cs) · [翻卷时钟](../../world/weather/Weather.cs) · [形变与碎云滞后](../../world/weather/cloud_volume.gdshaderinc)
+- **导向风源**：自动和剧情过程用阶段配置设定导向风（叠加手动覆盖和全域影响），导览预览改用实时区域风以便观察手动转风后云团逐步转向；`InitialCourseWind` 控制生成时新建还是沿用已有气流。[生成风源](../../world/weather/processes/WeatherProcess.cs)
+
+## 乳状云
+
+- **云囊场生成**：使用独立 512 × 512 HDR 子视口生成平铺云囊场，按云时钟最多每 0.05 秒请求绘制。场中保存云底高度、下垂程度及凝结形态，主云体再用三维噪声塑造细云瓣；云底基准下压约 550 m，地面风为零时仍可在自身时钟下变形。[云囊材质](../../world/weather/mammatus_flow.gdshader) · [绘制节流](../../world/weather/MaritimeLight.cs) · [密度形状](../../world/weather/mammatus.gdshaderinc)
+- **覆盖区与射线采样**：全域覆盖从上风越过天顶，局部圆形覆盖固定世界坐标或跟随过程单体。射线遇覆盖区时将低碎云与下垂云囊放进同一采样区间（近处步长可缩至 ~42 m，远处趋近 85 m），带专门侧光、邻囊遮挡与地平线填充；岛心覆盖同步调暗当地环境光、月光和雾。[覆盖与射线](../../world/weather/mammatus.gdshaderinc) · [云囊着色](../../world/weather/maritime_sky.gdshaderinc)
+
+## HP 超级单体与小雷雨云团
+
+对流单体使用局部坐标下的程序距离场和自适应光线步进。高降水型（HP）超级单体由两道翻卷低中层云带、上升云柱和厚云砧组成（高空风与单体平移差使云砧偏移）。前部雨核、后侧雨区和回钩雨带随单体转动，GPU 沿视线积分远雨（112 km 距离参数，近侧云体裁剪雨带并按深度合成），CPU 用同组雨瓣参数按世界点返回实际雨率。[对流距离场](../../world/weather/supercell.gdshaderinc) · [云砧光照](../../world/weather/maritime_sky.gdshaderinc) · [CPU 雨区](../../world/weather/CloudWind.cs)
+
+| 项目 | HP 超级单体 | 小雷雨云团 |
+| --- | --- | --- |
+| 移动 | 低层／高层风混合，额外向垂直切变右侧偏移 | 低层／高层风混合，高层权重 0.36 |
+| 局地峰值 | 72 mm/h，按宽阔雨瓣和高度衰减，4.6 km 以上为零 | 24 mm/h，云底约 1.2 km，雨核半径 0.5 km，软边截止 1.65 km，雨柱随风倾斜 |
+| 生成与远离 | 正常退场上限 72 km（通常 60–72 km 渐隐）后在新上风侧再生 | 正常退场上限 18 km，其后同样再生 |
+
+过程或玩法首次放置直接进入可见阶段，再生云团用 90 环境秒渐显；若初始上风与横向偏移很远，退场半径至少为初始水平距离 1.5 倍。
+
+## 天空、云影和倒影的关系
+
+| 输出 | 输入与更新 | 影响范围 |
+| --- | --- | --- |
+| 主天空 | 实际观察方向，读取云密度、漂移、单体、乳状云范围、日月与闪电。 | 可见云、远景雨幕、天空、日月与星点。 |
+| 直射云影 | 近级 1,024 × 1,024 m 与远级 8,192 × 8,192 m 各有两张 96 × 96 HDR 纹理；常规刷新至少间隔 0.30 环境秒与 50 ms 未缩放时间，两级轮流更新并插值，显式切换重建两级。 | 海面、浪冠、接入的陆地材质、岛心方向光与低空云隙光。 |
+| 海面天空倒影 | 两张 96 × 96 线性 HDR 上半球方向图；常规运动最短间隔 0.20 真实秒刷新并帧间插值。 | 海水和浪尖按反射方向读图，粗糙波面取相邻方向；局部平面倒影另有独立通道。 |
+
+- **直射云影与异步读回**：红通道存普通云层、对流单体和远雨总透射率，绿通道单独存单体与雨核透射率（供夜间月光）。白天普通方向光取近级岛心 2×2 纹素异步读回均值（数据从 73,728 字节缩至 32 字节）。海面及接入的玄武岩、沙滩、铺石、五金与塔身材质按各自世界位置反投影到海平面取样；岛心增益保留至少 `1/1024`，部分被遮日光按 14% 经验权重补入漫射，普通夜晚停算海面太阳投影。各站点以自身世界位置为投影中心，近级边缘过渡到远级、远级边缘过渡到默认直射；陆地逐位置云影依赖材质接入。[云影缓存](../../world/weather/SeaCloudShadows.cs) · [投影 shader](../../world/weather/sea_cloud_projection.gdshader) · [高度修正](../../world/weather/solar_cloud_projection.gdshaderinc) · [陆地直射](../../world/weather/solar_land_light.gdshaderinc) · [接收材质](../../world/weather/CloudShadowReceivers.cs)
+- **低空云隙光与天空倒影**：合成器沿视线在海面以上 0–240 m 介质内做 8 次采样，最长 2.5 km（由不透明深度截断）读取混合后透射率。倒影缓存复用可见天空函数并保留大尺度天光、云与雨（日月紧凑亮斑由水面 BRDF 承担）；移动超 60 m、预览变化、暂停改岛时、太阳显著转动或闪电突变触发直接刷新，云影更新期间保留上次实测岛心光防闪跳。[云隙光积分](../../world/weather/cloud_rendering/cloud_trace.gdshaderinc) · [倒影缓存](../../world/weather/SeaSkyReflection.cs) · [方向图 shader](../../world/weather/sea_sky_cache.gdshader) · [水面读取](../../world/weather/sea_sky_reflection.gdshaderinc)
+- **三层雾区分与跨剪影灯晕**：
+
+| 雾层 | 作用域与配置入口 |
+| --- | --- |
+| 天空贴海薄雾 | 着色器内融合远云与地平线（球壳 6,371 km）。[海雾与地平线](../../world/weather/maritime_sky.gdshaderinc) |
+| `WorldEnvironment` 距离雾 | 随海况与日照平滑改变全局色层与消光。[天气光照](../../world/weather/MaritimeLight.cs) |
+| Forward+ 局部体积雾 | 全局基础密度 0、启用长度 112 m；`MarineFog` 与雨带 `FogVolume` 注入局部散射。[体积配置](../../world/weather/sky.tscn) · [灯塔局地海雾](../../world/weather/fog/marine_fog.tscn) |
+
+云层在天空之后合成：半分辨率通道绘黑底（前景散射）、四分之一分辨率通道绘白底，两者之差给出穿雾天空亮度，据此衰减远云并保留近处灯雾，使桥头灯光晕连续跨过岸崖剪影与云背景。[天空通道](../../world/weather/sky.gdshader) · [云层合成](../../world/weather/cloud_rendering/cloud_resolve.gdshaderinc)
+
+## 日月、雾与雷电
+
+岛时从当地太阳时 12:00 开始，纬度 61°、赤纬 −8°。太阳与对日方向的月亮驱动天空盘面、方向光与海面反射；太阳、月亮和片状闪电阴影最大距离约 170、100、135 m。普通距离雾由 `MaritimeLight` 驱动，天空和水面共享地平线方向渐变。`StormDischarges` 发布云内脉冲和落海通道至可见云、地面片状光、海面局部光、发光闪电网格和天空反射。[日月与色层](../../world/weather/MaritimeLight.cs) · [灯光场景](../../world/weather/sky.tscn) · [地平线亮度](../../world/weather/horizon_light.gdshaderinc) · [放电调度](../../world/weather/StormDischarges.cs) · [闪电通道](../../world/lighting/hdr/LightningChannel.cs)
+
+## 回归
+
+用 Forward+ 图形设备运行，保持分辨率、相机、天气与岛时一致；主天空、云影纹理与倒影方向图各自读回。
+
+| 改动 | 用例 |
+| --- | --- |
+| 云相机视差、天气权重、乳状云、对流单体 | [CloudVolume](../../tests/CloudVolume.cs) · [CloudWeatherTest](../../tests/CloudWeatherTest.cs) · [MammatusCoverageTest](../../tests/MammatusCoverageTest.cs) · [SupercellTest](../../tests/SupercellTest.cs) |
+| 附件重建、MSAA 切换、进出树 | [CloudBindingReplay](../../tests/CloudBindingReplay.gd) |
+| 桥头灯雾跨过远处剪影与厚云时的亮度连续性 | [BridgeLampCloudFog](../../tests/BridgeLampCloudFog.gd) |
+| 陆海云影、灯光连续性与倒影 | [SeaCloudShadowTest](../../tests/SeaCloudShadowTest.cs) · [LandCloudShadowTest](../../tests/LandCloudShadowTest.cs) · [WeatherLightContinuity](../../tests/WeatherLightContinuity.cs) · [SeaSkyReflectionTest](../../tests/SeaSkyReflectionTest.cs) |
+
+实景对照：[晴云与暴雨对照](../media/volumetric-clouds.webp) · [云带翻卷实录](../media/cloud-bank-motion.webp) · [超级单体逼近](../media/supercell-approach.webp) · [云影日照对照](../media/solar-cloud-passage.jpg) · [构建与验证](../validation.md) · [天气任务索引](../tasks/index/weather.md) · [历史像素与 GPU 数据](../tasks/visual-regression-2026-11-25.md)

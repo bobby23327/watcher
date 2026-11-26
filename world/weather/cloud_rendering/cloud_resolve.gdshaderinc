@@ -4,6 +4,16 @@
 
 layout(location=0) out vec4 frag_color;
 layout(set=0, binding=3) uniform sampler2D cloud_color;
+layout(set=0, binding=5) uniform sampler2D fog_over_black;
+layout(set=0, binding=6) uniform sampler2D fog_over_white;
+
+vec3 fogged_cloud(vec4 cloud, vec2 uv) {
+	vec3 scatter = textureLod(fog_over_black, uv, 0.0).rgb;
+	vec3 white = textureLod(fog_over_white, uv, 0.0).rgb;
+	float transmitted_sky_energy = max(dot(white - scatter, vec3(0.2126, 0.7152, 0.0722)), 0.0);
+	// The destination already contains the fog. Restore only the fraction covered by the cloud.
+	return cloud.rgb * transmitted_sky_energy + scatter * cloud.a;
+}
 
 float resolve_depth(ivec2 pixel) {
 #ifdef CLOUD_MSAA
@@ -52,7 +62,11 @@ void main() {
 	}
 	float front;
 	frag_color = filter_cloud(gl_FragCoord.xy, scene_km, front);
-	frag_color.rgb *= view_lighting.x;
+	if (frag_color.a == 0.0) {
+		frag_color.rgb *= view_lighting.x;
+		return;
+	}
+	frag_color.rgb = fogged_cloud(frag_color, uv);
 	if (beacon_lens.w > 0.0 && frag_color.a > 0.002) {
 		if (front < scene_km && front < WORLD_TO_KM * (BEAM_REACH_M + distance(eye_m.xyz, beacon_lens.xyz))) {
 			vec3 origin = ray_origin(uv, world_from_clip, eye_m.xyz);

@@ -1,0 +1,33 @@
+# 巡视与站点任务记录
+
+当前操作见[巡视与站点](../../guides/runtime.md)与[群岛航行](../../guides/voyage.md)。返回[任务索引](../README.md)。
+
+## 装配和迁移
+
+| 记录 | 类型 | 状态 | 摘要 / 关键结论 |
+| --- | --- | --- | --- |
+| [站点架构重构与集成回归](../station-architecture-integration.md) | 集成 | 已验收 | 完成 `WatchStation`、`IslandVisit` 与 `Watcher.Domain` 各子系统合入并全量通过回归 |
+| [站点环境重构](../architecture-environment.md) | 实施 | 已落地 | 收口 `CoastalSubmersion` 视口归还、`FogHistoryCamera` 与雨声退树回收 |
+| [巡视会话与可选导览](../refactor-patrol-session.md) | 实施 | 已落地 | 由 `IslandVisit` 持有每轮会话的后处理、油画参数与按需加载的导览模块 |
+| [C# 脚本迁移](../csharp-migration.md) | 实施 | 已落地 | 将全部 92 个 GDScript 迁移至 C# `watcher` 程序集，烘焙与回归等价通过 |
+
+## 群岛航行
+
+| 记录 | 类型 | 状态 | 摘要 / 关键结论 |
+| --- | --- | --- | --- |
+| [群岛航行与北海区首条航线](../voyage-north-reach.md) | 集成 | 已落地 | 接入 16×16 km 海图、流送与细浪；晴天全程与暴雨实船出港 P95 15.37 ms 已入预算，仍有 96.04 ms 峰值与 17 帧超 33.33 ms 待优化 |
+| [工作艇船壳水线](../launch-waterline.md) | 实施 | 已落地 | 沿 12 站位双舷剖分裁切越过舷缘的浪峰，联动主海面、外海卷浪与沙滩破浪 |
+| [巡视艇驾驶台视角与方向盘](../launch-helm.md) | 实施 | 已落地 | 前移驾驶席视点、加宽倾斜海图屏并接入可旋转回中的实体方向盘 |
+
+## 巡视、交互和设置
+
+| 记录 | 类型 | 状态 | 摘要 / 关键结论 |
+| --- | --- | --- | --- |
+| [正式玩家入口回归](../player-patrol-tests.md) | 验证 | 已验收 | 校验 F5 `startup → main` 出生点、移动速度、制动距离与巡岛回归 |
+| [《灯塔守望》第一人称 3C 开发计划](../first-person-3c.md) | 计划 | 参考计划 | 初版 3C 分阶段计划与 `3C_Metrics_Gym.tscn` 白盒说明；现行装配见[巡视与站点](../../guides/runtime.md) |
+| [巡视设置与灯塔实景预览](../patrol-settings.md) | 实施 | 已落地 | Esc 设置面板、实时预览 `SubViewport` 与 `user://settings.cfg` 持久化 |
+| [角色输入、落脚与支承](../refactor-character-contacts.md) | 实施 | 已落地 | 共用 `SurveyWalker.AdvanceMotion`、`SurveyWalker.Planted` 步点事件与 `GroundSurface` 支承 |
+| [自由巡视的脚步声与地面痕迹](../player-footsteps.md) | 实施 | 已落地 | `Footsteps` 监听 `StrideTaken` 触发分材质脚步声与沙草足印变形 |
+| [第一人称风暴巡视](../patrol-storm.md) | 集成 | 已验收 | 接入逆风减速、顺风漂移、阵风取样与手柄震动反馈（震动强度待实机微调） |
+| [巡视铁门与望远镜](../storm-interaction.md) | 实施 | 已落地 | 长按 E 顶风开灯塔南门、中途松手回拍及望远镜交互与阵风扰动 |
+| [风暴中的设施与声场](../storm-fixtures.md) | 集成 | 已验收 | `StormFixtures` 接入近雷预报电晕、暖灯压降、GPU 索具摆动与环境声总线 |

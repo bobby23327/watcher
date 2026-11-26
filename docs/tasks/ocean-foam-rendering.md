@@ -6,6 +6,16 @@
 
 薄沫覆盖度低于 0.22 时，12 米内最多补回被泡沫压低的 68% 水膜反射权重。补偿随覆盖度增至 0.65 或视距增至 28 米而减为零。粗糙度和反射复用现有水面光照，泡沫色、透射遮挡和散射仍使用原表面覆盖度。
 
+## 外海浪冠
+
+浮标旁和远处的中等浪峰也能卷出断续的白沫。默认海岸尺度下，平均水深从 3 米增加到 12 米时，海面逐渐降低起沫所需的浪高和水平挤压量。浪峰的朝向仍决定哪一侧会破碎。海面白冠、随水漂移的残沫和迎风飞沫共用这个破浪判据。
+
+实景对照逐对固定机位、波浪时钟与泡沫历史，切换海面材质中的外海起沫门槛。上排是微风时的浮标，下排是暴雨中的岛上远眺。[调整前后实景](../media/offshore-whitecaps.webp)
+
+`tests/OceanFoamAB.gd` 的远眺机位在每种天气各采 4 对新生白冠遮罩，帧间隔为 0.3 秒。在两版共同可见的海面上，微风的平均白沫覆盖从 3.44% 增至 5.52%，暴雨从 2.58% 增至 4.19%。两种海况分别预热 150 帧和 480 帧，采到的浪群相位不同。
+
+D3D12 飞沫回归通过，静海的飞沫像素为零。水线回归中，隔离目录内交替使用调整前后门槛各跑三轮，90° 风向转弯后的 CPU/GPU 水位误差均为 1.46 厘米，超过 1 厘米容差。两版的破浪强度跨网格接缝跳变量均低于 0.05 的容差。
+
 ## 同机位动态对照
 
 [9.6 秒动态 A/B](../media/ocean-foam-ab.webp)依次为沙湾、码头桩脚、暴雨浮标及灯塔远眺。左为改动前，右为改动后。192 对画面使用相同的相机变换、波浪时钟和历史图。每个机位同时包含水面变化及相机横移。
@@ -42,12 +52,28 @@ RTX 4060、Godot 4.7.2 Forward+、D3D12，暴雨。每个版本、分辨率和�
 
 ## 复现
 
-`tests/OceanFoamAB.gd` 以独立主视口加载正式岛屿场景，采用原生渲染分辨率和 2× MSAA。默认从 `.godot/foam_ab/baseline.gdshader` 读取 A，可用 `--baseline=路径` 指定。保留拍岸集成版的改前海面着色器作为 A。将当时的 `foam_transport_sampling.gdshaderinc` 内容内联到 A 中，以固定历史采样行为。B 加载仓库当前海面着色器。本次基线文件的 SHA-256 为 `5A666AEA124735110F416E405AC9252B481209102972ACFECCF435E7494326CA`。
+`tests/OceanFoamAB.gd` 以独立主视口加载正式岛屿场景，采用原生渲染分辨率和 2× MSAA。画面对照、遮罩与 A 计时需要冻结的 A 着色器，默认路径为 `.godot/foam_ab/baseline.gdshader`，可用 `--baseline=路径` 指定。B 的计时、回放与泡源检查可直接加载当前海面着色器。要还原记录中的 A，在仓库根目录从 `9286264` 提取并内联当时的泡沫采样代码。
 
-```shell
-godot --path . --rendering-driver d3d12 --audio-driver Dummy --disable-vsync --fixed-fps 60 --script res://tests/OceanFoamAB.gd -- --mode=capture --output=res://.godot/foam_ab/capture
-godot --path . --rendering-driver d3d12 --audio-driver Dummy --disable-vsync --fixed-fps 60 --script res://tests/OceanFoamAB.gd -- --mode=mask --output=res://.godot/foam_ab/mask
-godot --path . --rendering-driver d3d12 --audio-driver Dummy --disable-vsync --fixed-fps 60 --script res://tests/OceanFoamAB.gd -- --mode=timing --variant=a --size=1920x1080 --output=res://.godot/foam_ab/round-1
+```powershell
+$lf = [string][char]10
+$shader = (git show '9286264:world/weather/ocean.gdshader') -join $lf
+if ($LASTEXITCODE -ne 0) { throw '无法读取旧海面着色器。' }
+$sampling = (git show '9286264:world/weather/foam_transport_sampling.gdshaderinc') -join $lf
+if ($LASTEXITCODE -ne 0) { throw '无法读取旧泡沫采样。' }
+$baseline = ($shader + $lf).Replace('#include "res://world/weather/foam_transport_sampling.gdshaderinc"', $sampling + $lf)
+$folder = Join-Path $PWD '.godot/foam_ab'
+[IO.Directory]::CreateDirectory($folder) | Out-Null
+$baselineFile = Join-Path $folder 'baseline.gdshader'
+[IO.File]::WriteAllText($baselineFile, $baseline, [Text.UTF8Encoding]::new($false))
+(Get-FileHash -Algorithm SHA256 -LiteralPath $baselineFile).Hash
+```
+
+还原文件的 SHA-256 应为 `5A666AEA124735110F416E405AC9252B481209102972ACFECCF435E7494326CA`。按[构建与验证](../validation.md)完成导入及构建后，在 Forward+ 下运行对应模式。
+
+```powershell
+& .\tools\godot.ps1 --rendering-driver d3d12 --audio-driver Dummy --disable-vsync --fixed-fps 60 --script res://tests/OceanFoamAB.gd -- --mode=capture --output=res://.godot/foam_ab/capture
+& .\tools\godot.ps1 --rendering-driver d3d12 --audio-driver Dummy --disable-vsync --fixed-fps 60 --script res://tests/OceanFoamAB.gd -- --mode=mask --output=res://.godot/foam_ab/mask
+& .\tools\godot.ps1 --rendering-driver d3d12 --audio-driver Dummy --disable-vsync --fixed-fps 60 --script res://tests/OceanFoamAB.gd -- --mode=timing --variant=a --size=1920x1080 --output=res://.godot/foam_ab/round-1
 ```
 
 计时模式每种分辨率按 A、B、B、A 启动独立进程。每次预热 480 帧，每个机位等待 16 帧再采 144 帧。画面采集和 GPU 计时分开运行。每次计时保留各机位主视口的 GPU 原始样本。

@@ -7,7 +7,7 @@ public sealed class TidePoolState
     public const float DryFilmDepthMeters = 0.005f;
     private readonly float[] _terrain;
     private readonly float[] _barrier;
-    private readonly float[] _pitDepth;
+    private readonly bool[] _isPit;
     private readonly int[] _ascendingSills, _drainingCells, _changedCells;
     private int _connectedCount, _drainingCount, _changedCount;
     private readonly float _drainRate;
@@ -25,7 +25,7 @@ public sealed class TidePoolState
         if (!float.IsFinite(dryRate) || dryRate < 0) throw new ArgumentOutOfRangeException(nameof(dryRate));
         _terrain = (float[])terrain.Clone();
         _barrier = (float[])barrier.Clone();
-        _pitDepth = (float[])pitDepth.Clone();
+        _isPit = Array.ConvertAll(pitDepth, depth => depth > 0);
         _drainRate = drainRate;
         _dryRate = dryRate;
         Levels = (float[])terrain.Clone();
@@ -34,6 +34,15 @@ public sealed class TidePoolState
         _drainingCells = new int[terrain.Length];
         _changedCells = new int[terrain.Length];
         Step(initialReach, 0);
+    }
+
+    public bool TryGetIsolatedLevel(int cell, float reach, out float level)
+    {
+        if ((uint)cell >= (uint)_barrier.Length) throw new ArgumentOutOfRangeException(nameof(cell));
+        if (!float.IsFinite(reach)) throw new ArgumentOutOfRangeException(nameof(reach));
+        bool isolated = _isPit[cell] && reach <= _barrier[cell];
+        level = isolated ? Levels[cell] : default;
+        return isolated;
     }
 
     private static int[] SortBySill(float[] barrier)
@@ -98,7 +107,7 @@ public sealed class TidePoolState
 
     private bool Flood(int cell)
     {
-        float level = _pitDepth[cell] > 0 ? _barrier[cell] : _terrain[cell];
+        float level = _isPit[cell] ? _barrier[cell] : _terrain[cell];
         bool changed = Levels[cell] != level || Wetness[cell] != 1;
         Levels[cell] = level;
         Wetness[cell] = 1;

@@ -14,7 +14,7 @@
 [node name="OuterSkerry" type="Node3D"]
 script = ExtResource("root")
 
-[node name="ShatteredBasalt" type="MeshInstance3D" parent="." groups=["detail_basalt"]]
+[node name="ShatteredBasalt" type="MeshInstance3D" parent="." groups=["detail_basalt", "sea_reflection_occluder"]]
 mesh = ExtResource("cliff")
 material_override = ExtResource("basalt")
 

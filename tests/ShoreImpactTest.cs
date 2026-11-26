@@ -34,6 +34,7 @@ public partial class ShoreImpactTest : AsyncSceneTest
             await CheckCadence();
             await CheckGeometryChange();
             await CheckClockReset();
+            await CheckSpillingBeachPacket();
         }
         await DrawFrame();
         GD.Print("Coastal impact events passed crest, incidence, transmission, cooldown, moved geometry and clock reset checks.");
@@ -154,6 +155,26 @@ public partial class ShoreImpactTest : AsyncSceneTest
     private static void Check(bool passed, string message)
     {
         if (!passed) throw new InvalidOperationException(message);
+    }
+
+    private async Task CheckSpillingBeachPacket()
+    {
+        const int packetSide = 64;
+        const float breakingHeightM = 0.18f;
+        _field.Rebuild([Exposed, Sand]);
+        using var image = Image.CreateEmpty(packetSide, packetSide * AtlasFrames, false, Image.Format.Rgbaf);
+        image.Fill(Colors.Black);
+        image.FillRect(new Rect2I(0, packetSide, packetSide, packetSide), new Color(breakingHeightM, 0, 0));
+        using var packet = ImageTexture.CreateFromImage(image);
+        _water.SetShaderParameter("particle_wave_field", packet);
+        _water.SetShaderParameter("particle_wave_gain", 1f);
+        _water.SetShaderParameter("particle_wave_times", new Vector2(_clock, _clock + ProbeStep));
+        await Step(0, 0);
+        float strike = Read(Sand).R;
+        Check(Mathf.IsEqualApprox(strike, _clock) && Read(Sand).B > 0, "A local spilling packet missed dry beach runup.");
+        Check(Read(Exposed).B == 0, "A small beach packet triggered a rock strike.");
+        await Step(0, 0);
+        Check(Read(Sand).R == strike, "A single packet triggered two beach runups.");
     }
 
     private async Task DrawFrame() => await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);

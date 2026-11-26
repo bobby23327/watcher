@@ -27,7 +27,7 @@
 [node name="BasaltHeadland" type="Node3D"]
 script = ExtResource("root")
 
-[node name="ColumnarBasalt" type="MeshInstance3D" parent="." groups=["detail_basalt"]]
+[node name="ColumnarBasalt" type="MeshInstance3D" parent="." groups=["detail_basalt", "sea_reflection_occluder"]]
 mesh = ExtResource("rock")
 material_override = ExtResource("stone")
 

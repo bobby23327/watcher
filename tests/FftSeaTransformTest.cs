@@ -1,4 +1,5 @@
 using Godot;
+using System;
 
 public partial class FftSeaTransformTest : SceneTree
 {
@@ -6,7 +7,8 @@ public partial class FftSeaTransformTest : SceneTree
     public const float Tolerance = 0.0001f;
     public const int BenchmarkFrames = 120;
     public const float JointTilePeriodM = 1920.0f;
-    private int _failures = 0;
+    private const int PlanAllocationBudgetBytes = 4 * 1024;
+    private int _failures;
 
     public override void _Initialize()
     {
@@ -17,6 +19,7 @@ public partial class FftSeaTransformTest : SceneTree
     {
         CheckDirectTransform(4);
         CheckDirectTransform(8);
+        CheckTransformWorkspace();
         CheckSpectralDisplacement();
         CheckSurfaceDerivatives();
         CheckStormSwellScale();
@@ -64,6 +67,27 @@ public partial class FftSeaTransformTest : SceneTree
             }
         }
         return sum / (float)(side * side);
+    }
+
+    private void CheckTransformWorkspace()
+    {
+        const int side = FftSea.Side;
+        long start = GC.GetAllocatedBytesForCurrentThread();
+        var plan = new FftSeaTransform(side);
+        long planBytes = GC.GetAllocatedBytesForCurrentThread() - start;
+        Check(planBytes <= PlanAllocationBudgetBytes, "The 64-cell FFT plan exceeded its compact twiddle and permutation storage.");
+        var frequencies = new Vector4[side * side];
+        var spatial = new Vector4[frequencies.Length];
+        frequencies[1] = new Vector4(0.25f, 0.5f, -0.75f, 1);
+        plan.InversePair(frequencies, spatial);
+        ulong timer = Time.GetTicksUsec();
+        start = GC.GetAllocatedBytesForCurrentThread();
+        for (int frame = 0; frame < BenchmarkFrames; frame++)
+            plan.InversePair(frequencies, spatial);
+        long workingBytes = GC.GetAllocatedBytesForCurrentThread() - start;
+        double micros = (Time.GetTicksUsec() - timer) / (double)BenchmarkFrames;
+        Check(workingBytes == 0, "Reusing FFT buffers allocated managed memory during a transform.");
+        GD.Print($"64² FFT plan {planBytes} B, reused transform {micros:F1} µs, {workingBytes} B across {BenchmarkFrames} calls.");
     }
 
     private void CheckSpectralDisplacement()

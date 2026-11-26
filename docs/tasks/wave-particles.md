@@ -24,7 +24,7 @@
 
 ## 近岸方向小波
 
-`codex/wavelet-shore` 从 `17c032d` 引入沿传播方向预计算一维波形的做法。Jeschke 等人将方向、波数和局部振幅分开，并用一维剖面重建水面。本项目保留局部粒子，用三个波数样本重建每个移动波包。论文使用的四维欧拉振幅网格属于另一种离散方式。[Water Surface Wavelets](https://pub.ista.ac.at/group_wojtan/projects/2018_Jeschke_WaterSurfaceWavelets/WaterSurfaceWavelets.pdf) · [Implementation Details](https://pub.ista.ac.at/group_wojtan/projects/2018_Jeschke_WaterSurfaceWavelets/WaterSurfaceWavelets_implementationDetails.pdf)
+`codex/wavelet-shore` 从 `17c032d` 引入沿传播方向预计算一维波形的做法。Jeschke 等人将方向、波数和局部振幅分开，并用一维剖面重建水面。本项目保留局部粒子，用三个波数样本重建每个移动波包。论文使用四维欧拉振幅网格。[Water Surface Wavelets 项目页](https://visualcomputing.ist.ac.at/publications/2018/WSW/) · [实现细节 PDF](https://pub.ista.ac.at/group_wojtan/projects/2018_Jeschke_WaterSurfaceWavelets/WaterSurfaceWavelets_implementationDetails.pdf)
 
 - 三个样本的波数分别为中心波数的 0.70、1.0、1.46 倍，各自以深水色散频率推进相位。群速差使包络沿传播方向逐渐展宽，稀释的振幅按宽度比的平方根补偿。波包内部的浪脊可以相互增强和抵消。
 - 每个粒子每步构建 48 个区间的一维剖面，将格点投影到浪向做线性采样。同一剖面供整条浪脊复用。各频率的权重预先对两米方格做面积平均，减弱浅水中接近采样极限的细波。

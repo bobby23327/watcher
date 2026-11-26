@@ -73,11 +73,14 @@ const vec3 CORE_MEAN_COEFFICIENTS = vec3(0.00041, -0.01008, 0.57240);
 const float BREAKER_FOOTPRINT_OFFSET = 0.28867513;
 const float MIN_VISIBLE_FOAM_FILM = 0.001;
 const vec2 SHORE_CONTACT_FOAM_RANGE = vec2(0.02, 0.32);
+const float PLUNGING_SHOULDER_AERATION = 0.46;
 const vec2 WET_FOAM_RANGE_M = vec2(12.0, 28.0);
 const vec2 WET_FOAM_COVERAGE_RANGE = vec2(0.22, 0.65);
 const float WET_FOAM_REFLECTANCE_FRACTION = 0.68;
 const float THICK_FOAM_ROUGHNESS = 0.76;
 const float MAX_DETAIL_SLOPE_GAIN = 1.7;
+
+#include "res://world/weather/ocean_refraction.gdshaderinc"
 
 struct RetainedFoam {
 	float wall;
@@ -329,6 +332,27 @@ void add_contact_foam(inout Whitewater water, WaterContact contact, vec2 p, Foam
 	water.entrained_air = min(1.0, water.entrained_air + wash.y);
 }
 
+vec2 spilling_foam(FoamPattern pat, float spill) {
+	// Sand contours live in displaced coast coordinates; swell compression uses the pre-displacement parcel.
+	vec2 uv = (water_position.xz - crest_front_domain.xy) * crest_front_domain.z + 0.5;
+	float active = crest_front_domain.w * (1.0 - smoothstep(0.36, 0.49, max(abs(uv.x - 0.5), abs(uv.y - 0.5))));
+	if (spill <= 0.0 || active <= 0.0) return vec2(0.0);
+	float ridge = textureLod(crest_front_field, uv, 0.0).g * active;
+	float core = smoothstep(0.025, 0.43, ridge) * smoothstep(0.035, 0.56, spill);
+	float clumps = smoothstep(0.28, 0.70, 0.26 * pat.froth + 0.39 * pat.web + 0.35 * pat.grains);
+	float air = core * mix(0.21, 1.0, clumps);
+	return vec2(air, air * mix(0.69, 1.0, clumps));
+}
+
+vec2 beach_foam_coverage(FoamPattern pat, float breaker, float spill, float resolved) {
+	float plunge = plunging_water_fraction();
+	float roller = smoothstep(0.35, 0.92, min(breaker, spill));
+	float aeration = smoothstep(0.28, 0.68, 0.67 * pat.eddy + 0.33 * pat.froth);
+	vec2 cap = roller * aeration * vec2(0.32 + 0.60 * pat.froth, 0.19 + 0.51 * pat.froth);
+	if (resolved > 0.0 && spill > 0.0) cap = max(cap, spilling_foam(pat, spill) * mix(1.0, PLUNGING_SHOULDER_AERATION, plunge));
+	return cap * resolved;
+}
+
 Whitewater breaking_water(vec2 p, vec2 depths, WaterContact contact, float view_range, vec2 parallax_m, float spill) {
 	vec2 parcel = p - orbital_sweep;
 	float instability = swell_breaking_weight(crest_height * max(0.001, wave_scale), crest_compression, swell_gradient, depths.x);
@@ -352,10 +376,7 @@ Whitewater breaking_water(vec2 p, vec2 depths, WaterContact contact, float view_
 	float width = clamp(0.5 * fwidth(wall), 0.035, 0.16);
 	if (!needs_pattern) return finish_foam(air, distant * filter_weight, 0.0, 0.0, 0.0);
 	vec2 crest = mix(fresh_coverage(pat, fresh), distant, filter_weight);
-	// A plunging sand breaker carries a connected tongue of aerated water along the raised front.
-	float roller = smoothstep(0.35, 0.92, min(breaker, spill)) * (1.0 - filter_weight);
-	float aeration = smoothstep(0.28, 0.68, 0.67 * pat.eddy + 0.33 * pat.froth);
-	crest = max(crest, roller * aeration * vec2(0.32 + 0.60 * pat.froth, 0.19 + 0.51 * pat.froth));
+	crest = max(crest, beach_foam_coverage(pat, breaker, spill, 1.0 - filter_weight));
 	Whitewater water = resolved_foam(pat, history, crest, air, vec3(wall, width, max(length(parcel_grad[0]), length(parcel_grad[1]))), 1.0 - filter_weight, depths.y);
 	add_contact_foam(water, contact, p, pat, history.b);
 	return water;
@@ -370,14 +391,15 @@ vec3 wind_ruffled_normal(vec2 fine_slope, float foam) {
 	return normalize(vec3(-slope.x, 1.0, -slope.y));
 }
 
-vec3 water_color(vec2 p, vec2 sounding, Whitewater whitewater) {
+vec3 water_color(vec2 p, vec2 sounding, Whitewater whitewater, SeaBedOptics bed) {
 	float thickness = max(0.0, sounding.x + water_position.y);
 	float shelf = seabed_shoaling_weight(thickness);
 	vec3 deep = mix(DEEP_WATER_SCATTER, STORM_DEEP_PIGMENT, squall);
 	vec3 shelf_pigment = mix(vec3(0.021, 0.100, 0.104), STORM_SHELF_PIGMENT, squall);
 	vec3 tidal = mix(deep, shelf_pigment, shelf * 0.66);
 	vec3 bottom = mix(vec3(0.21,0.225,0.14), vec3(0.040,0.082,0.078), sounding.y);
-	tidal += bottom * exp(-SEA_EXTINCTION_PER_M * (2.0 * thickness)) * shelf;
+	tidal *= 1.0 - bed.transmission * bed.weight;
+	tidal += bottom * exp(-SEA_EXTINCTION_PER_M * (2.0 * thickness)) * shelf * (1.0 - bed.weight);
 	float crest_air = max(whitewater.entrained_air, 0.65 * crossed_ridge_air);
 	tidal = mix(tidal, mix(ENTRAINED_AIR_TINT, STORM_ENTRAINED_AIR, squall), crest_air);
 	if (anomaly > 0.0) {
@@ -467,11 +489,10 @@ void blend_planar_water(vec3 ray, vec3 normal_ws, float roughness, float foam,
 	metallic *= 1.0 - capture;
 }
 
-vec3 open_sea_fill(vec3 view_ray, vec3 normal_ws, vec4 reflected, vec3 pigment, float foam, float roughness) {
+vec3 open_sea_fill(vec3 view_ray, vec3 normal_ws, vec4 reflected, vec3 pigment, float foam, float roughness, float fresnel) {
 	// The ocean crosses the cliff GI volume. A single sky evaluation keeps its boundary out of the water.
 	vec3 sky_ray = reflect(view_ray, normal_ws);
 	float skylight = 0.5 + 0.5 * normal_ws.y;
-	float fresnel = 1.0 - sea_surface_transmission(dot(normal_ws, -view_ray));
 	vec3 sky = sea_sky_radiance(sky_ray, roughness, squall, anomaly);
 	sky *= sea_sky_geometry_visibility(water_position, sky_ray, roughness);
 	vec3 reflected_light = mix(sky, reflected.rgb, reflected.a);
@@ -511,19 +532,25 @@ vec3 offshore_glint(vec3 ray, vec3 normal_ws, float foam, float roughness) {
 }
 
 void shade_open_surface(vec3 ray, vec3 normal_ws, vec3 geometric_normal, vec2 sounding, Whitewater whitewater,
-		float reflection_cover, float roughness, float range_m, SwashEdge edge, inout vec3 albedo, inout vec3 emission, inout float metallic) {
+		float reflection_cover, float roughness, float range_m, float contact_shadow, SeaBedOptics bed,
+		inout vec3 albedo, inout vec3 emission, inout float metallic) {
 	float foam = whitewater.surface_foam;
-	albedo = water_color(water_position.xz, sounding, whitewater);
+	float interface_transmission = sea_surface_transmission(dot(normal_ws, -ray));
+	albedo = water_color(water_position.xz, sounding, whitewater, bed);
 	vec3 sky_pigment = albedo;
 	vec4 reflection = reflected_wave_face(ray, normal_ws, roughness, reflection_cover);
 	blend_planar_water(ray, normal_ws, roughness, reflection_cover, reflection, emission, albedo, metallic);
-	emission += open_sea_fill(ray, normal_ws, reflection, sky_pigment, reflection_cover, roughness);
+	emission += open_sea_fill(ray, normal_ws, reflection, sky_pigment, reflection_cover, roughness, 1.0 - interface_transmission);
+	float aeration = max(whitewater.submerged_foam, whitewater.entrained_air);
+	float clear_water = (1.0 - foam) * (1.0 - aeration);
+	emission += bed.radiance * (bed.weight * interface_transmission * clear_water);
+	albedo *= mix(1.0, interface_transmission, bed.weight * (1.0 - foam));
 	emission += sea_subsurface_radiance(geometric_normal, -ray, crest_height, crest_compression,
 			vec2(whitewater.entrained_air, foam), anomaly, sea_sun_visibility, squall);
 	blend_sea_horizon(ray, range_m, albedo, emission);
 	emission += offshore_glint(ray, normal_ws, foam, roughness);
 	const float CONTACT_SHADOW_STRENGTH = 0.32;
-	float edge_shade = 1.0 - CONTACT_SHADOW_STRENGTH * edge.contact_shadow * (1.0 - foam);
+	float edge_shade = 1.0 - CONTACT_SHADOW_STRENGTH * contact_shadow * (1.0 - foam);
 	albedo *= edge_shade;
 	emission *= edge_shade;
 }
@@ -571,10 +598,11 @@ Whitewater sample_water_face(vec2 uv, vec3 view_position, vec3 geometric_normal,
 	return whitewater;
 }
 
-void shade_lower_face(vec3 world_normal, vec3 ray, vec2 sounding, inout vec3 pigment, inout vec3 emission, inout float opacity) {
+void shade_lower_face(vec3 world_normal, vec3 ray, vec2 sounding, float cover, inout vec3 pigment, inout vec3 emission, inout float opacity) {
 	vec2 water_column = vec2(sounding.x + water_position.y, sounding.y);
 	shade_submerged_surface(world_normal, ray, water_position.xz, wave_clock, squall, water_column, sea_scatter_irradiance.a, pigment, emission, opacity);
 	emission += pigment * sea_sky_fill;
+	opacity *= cover;
 }
 
 bool hidden_by_tide_pool(float connected) {
@@ -583,11 +611,16 @@ bool hidden_by_tide_pool(float connected) {
 }
 
 RockWash rock_face_wash(vec3 normal_ws, vec3 sightline, bool active) {
+	vec3 surface_dx = dFdx(water_position);
+	vec3 surface_dy = dFdy(water_position);
 	if (!active || rock_lap_activity <= 0.0) return RockWash(0.0, 0.0, vec2(0.0), 1.0);
 	vec3 section = rock_section(water_position.xz, water_position.y);
+	vec3 surface_area = cross(surface_dx, surface_dy);
+	float surface_up = abs(surface_area.y) / max(length(surface_area), 1e-12);
+	float footprint_m = length(abs(surface_dx.xz) + abs(surface_dy.xz));
 	vec3 refracted = refract(sightline, normal_ws, AIR_TO_WATER_IOR);
 	vec2 offset = coastal_horizontal_direction(refracted) * (RESIDUAL_BUBBLE_DEPTH_M / max(0.4, -dot(refracted, normal_ws)));
-	return rock_lapping(section, water_position.xz, offset, crest_height * wave_scale, length(fwidth(water_position.xz)));
+	return rock_lapping(section, water_position.xz, offset, crest_height * wave_scale, footprint_m, surface_up);
 }
 
 void apply_pool_cover(float connected, inout vec3 pigment, inout vec3 emission, inout float specular, inout float opacity) {
@@ -624,7 +657,63 @@ float voyage_shelf_foam(float coverage, float floor_m, float view_range) {
 	return coverage * band * crest * detail * (1.0 - anomaly) * (1.0 - smoothstep(SIGHT_RANGE_M.x, SIGHT_RANGE_M.y, view_range));
 }
 
+SeaBedOptics resolve_sea_bed(SeaRefractionView eye, vec3 normal_view, vec2 depth, float view_range,
+		float cover, float foam, inout float opacity) {
+	float incidence = dot(normal_view, eye.to_eye);
+	float weight = depth.y > 0.0 ? south_bay_refraction_weight(water_position.xz, view_range, depth.y, cover, incidence) : 0.0;
+	weight *= (1.0 - anomaly) * (1.0 - squall) * (1.0 - foam);
+	SeaBedOptics bed = sample_sea_bed(eye, normal_view, depth.x, weight);
+	if (bed.weight > 0.0) {
+		// The new term already contains the background. Blend the two interfaces in premultiplied coverage.
+		opacity = mix(opacity, 1.0, bed.weight);
+		bed.weight /= opacity;
+	}
+	return bed;
+}
+
 #include "res://world/weather/wading/ripple_normal.gdshaderinc"
+
+struct SeaShoreFace {
+	Whitewater whitewater;
+	SwashEdge edge;
+	vec2 lap_slope;
+	float path_m;
+};
+
+SeaShoreFace sample_shore_face(vec2 uv, vec3 view_position, vec3 sightline, vec3 geometric_normal, vec3 sounding,
+		float view_range, mat4 inverse_projection, mat4 view, bool front) {
+	SeaShoreFace face;
+	face.whitewater = sample_water_face(uv, view_position, geometric_normal, sounding,
+			view_range, inverse_projection, view, front, face.path_m, face.edge);
+	RockWash lap = rock_face_wash(geometric_normal, sightline, front);
+	face.edge.opacity = max(face.edge.opacity, lap.foam) * lap.feather;
+	face.lap_slope = lap.slope;
+	add_breaker_core(face.whitewater, lap.foam);
+	face.whitewater.submerged_foam = max(face.whitewater.submerged_foam, lap.bubbles);
+	face.whitewater.entrained_air = max(face.whitewater.entrained_air, 0.42 * lap.bubbles);
+	return face;
+}
+
+vec3 sea_normal_with_shore_ripples(float foam, float reflection_cover, vec2 lap_slope, bool front,
+		mat3 model, out float roughness) {
+	vec3 ripple_normal = sea_face_normal(foam, reflection_cover, roughness);
+	ripple_normal = wading_face(ripple_normal, water_position.xz, front);
+	return model * normalize(ripple_normal - vec3(lap_slope.x, 0.0, lap_slope.y));
+}
+
+void shade_upper_face(SeaRefractionView eye, vec3 sightline, vec3 world_normal, vec3 geometric_normal, mat3 view,
+		vec3 sounding, vec2 range_and_path, SwashEdge edge, float connected, Whitewater whitewater,
+		vec2 reflection_and_roughness, inout vec3 albedo, inout vec3 emission, inout float metallic, out float alpha) {
+	float foam = whitewater.surface_foam;
+	float opacity = surface_opacity(range_and_path.y, dot(-sightline, world_normal), range_and_path.x, foam);
+	vec2 depth = vec2(range_and_path.y, water_position.y - sounding.z);
+	SeaBedOptics bed = resolve_sea_bed(eye, normalize(view * geometric_normal), depth, range_and_path.x,
+			edge.opacity * connected, foam, opacity);
+	shade_open_surface(sightline, world_normal, geometric_normal, sounding.xy, whitewater, reflection_and_roughness.x,
+			reflection_and_roughness.y, range_and_path.x, edge.contact_shadow, bed, albedo, emission, metallic);
+	alpha = edge.opacity * opacity;
+}
+
 vec3 voyage_deep_sky(vec3 ray) {
 	vec3 horizon = maritime_atmosphere(ray, squall, anomaly);
 	if (!sea_sky_bound || ray.y <= 0.0) return horizon;
@@ -702,32 +791,26 @@ void fragment() {
 		SPECULAR = sqrt(SEA_NORMAL_INCIDENCE_REFLECTANCE / 0.16);
 		ALPHA = 1.0;
 	} else {
-		float water_path_m;
-		SwashEdge edge;
-		Whitewater whitewater = sample_water_face(SCREEN_UV, VERTEX, geometric_normal, sounding, view_range,
-				INV_PROJECTION_MATRIX, VIEW_MATRIX, FRONT_FACING, water_path_m, edge);
-		RockWash lap = rock_face_wash(geometric_normal, sightline, FRONT_FACING);
-		edge.opacity = max(edge.opacity, lap.foam) * lap.feather;
-		if (edge.opacity <= 0.0) discard;
+		SeaShoreFace shore = sample_shore_face(SCREEN_UV, VERTEX, sightline, geometric_normal, sounding,
+				view_range, INV_PROJECTION_MATRIX, VIEW_MATRIX, FRONT_FACING);
+		if (shore.edge.opacity <= 0.0) discard;
+		Whitewater whitewater = shore.whitewater;
 		if (FRONT_FACING) add_breaker_core(whitewater, voyage_shelf_foam(shelf_coverage, sounding.z, view_range));
-		add_breaker_core(whitewater, lap.foam);
-		whitewater.submerged_foam = max(whitewater.submerged_foam, lap.bubbles);
-		whitewater.entrained_air = max(whitewater.entrained_air, 0.42 * lap.bubbles);
 		float foam = whitewater.surface_foam;
 		float reflection_cover = foam_reflection_cover(foam, view_range);
-		vec3 local_normal = sea_face_normal(foam, reflection_cover, ROUGHNESS);
-		local_normal = wading_face(local_normal, water_position.xz, FRONT_FACING);
-		vec3 world_normal = mat3(MODEL_MATRIX) * normalize(local_normal - vec3(lap.slope.x, 0.0, lap.slope.y));
-		NORMAL = normalize((VIEW_MATRIX*vec4(world_normal,0.0)).xyz);
+		vec3 world_normal = sea_normal_with_shore_ripples(foam, reflection_cover, shore.lap_slope, FRONT_FACING, mat3(MODEL_MATRIX), ROUGHNESS);
+		NORMAL = normalize(mat3(VIEW_MATRIX) * world_normal);
 		METALLIC = anomaly * 0.185 * (1.0 - foam);
 		SPECULAR = sqrt(SEA_NORMAL_INCIDENCE_REFLECTANCE / 0.16);
 		sea_foam_light = vec2(whitewater.aerated_core, whitewater.sun_occlusion);
 		if (FRONT_FACING) {
-			shade_open_surface(sightline, world_normal, geometric_normal, sounding.xy, whitewater, reflection_cover, ROUGHNESS, view_range, edge, ALBEDO, EMISSION, METALLIC);
-			ALPHA = edge.opacity * surface_opacity(water_path_m, dot(-sightline, world_normal), view_range, foam);
+			vec3 eye_view = PROJECTION_MATRIX[3][3] == 1.0 ? vec3(0.0, 0.0, 1.0) : VIEW;
+			SeaRefractionView eye = SeaRefractionView(SCREEN_UV, VERTEX, eye_view, VIEW_MATRIX[1].xyz,
+					PROJECTION_MATRIX, INV_PROJECTION_MATRIX, INV_VIEW_MATRIX);
+			shade_upper_face(eye, sightline, world_normal, geometric_normal, mat3(VIEW_MATRIX), sounding, vec2(view_range, shore.path_m),
+					shore.edge, connected, whitewater, vec2(reflection_cover, ROUGHNESS), ALBEDO, EMISSION, METALLIC, ALPHA);
 		} else {
-			shade_lower_face(world_normal, sightline, sounding.xy, ALBEDO, EMISSION, ALPHA);
-			ALPHA *= edge.opacity;
+			shade_lower_face(world_normal, sightline, sounding.xy, shore.edge.opacity, ALBEDO, EMISSION, ALPHA);
 		}
 		if (far_weight > 0.0) {
 			blend_voyage_distance_lod(sightline, geometric_normal, view_range, mat3(VIEW_MATRIX), far_weight,

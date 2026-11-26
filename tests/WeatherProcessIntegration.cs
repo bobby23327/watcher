@@ -130,9 +130,30 @@ public partial class WeatherProcessIntegration : AsyncSceneTest
         Require(local.WindSpeed == 0 && local.RainRate >= 48 &&
             _weather.SampleAt(island) == baseline && _weather.Conditions == baseline,
             "A local wind/rain override failed to stay within its footprint.");
+        VerifyLocalRainFog(island, coast);
         influence.Dispose();
         _weather._Process(0);
         Require(_weather.SampleAt(coast) == baseline, "Cancelling an immediate influence left a stale local override.");
+    }
+
+    private void VerifyLocalRainFog(Vector3 dry, Vector3 wet)
+    {
+        const float RainExtinctionScale = 0.75f;
+        var environment = _weather.GetNode<MaritimeLight>("MaritimeAir").Environment;
+        var eye = new Camera3D { Position = dry };
+        Root.AddChild(eye);
+        eye.MakeCurrent();
+        _weather._Process(0);
+        float dryDensity = environment.FogDensity;
+        eye.GlobalPosition = wet;
+        _weather._Process(0);
+        Require(Mathf.IsEqualApprox(environment.FogDensity, dryDensity * RainExtinctionScale),
+            "Distance fog failed to thin when the camera moved into local rain.");
+        eye.GlobalPosition = dry;
+        _weather._Process(0);
+        Require(Mathf.IsEqualApprox(environment.FogDensity, dryDensity),
+            "Dry air retained the distance fog reduction outside the rain area.");
+        eye.Free();
     }
 
     private void VerifyStageEffect()

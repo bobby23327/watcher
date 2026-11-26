@@ -5,6 +5,9 @@
 [ext_resource type="Texture2D" path="res://world/weather/breaker_section.res" id="shape"]
 [ext_resource type="Texture2D" path="res://world/weather/breaker_section_slopes.res" id="optics"]
 [ext_resource type="Shader" path="res://world/weather/beach_roller.gdshader" id="beach"]
+[ext_resource type="ArrayMesh" path="res://world/weather/beach_roller_mesh.res" id="roller_mesh"]
+[ext_resource type="Texture2D" path="res://world/weather/breaker_whitewater_density.png" id="whitewater"]
+[ext_resource type="Texture2D" path="res://world/weather/crest_ligaments.png" id="ligaments"]
 
 [sub_resource type="ShaderMaterial" id="LipWater"]
 resource_local_to_scene = true
@@ -17,17 +20,15 @@ render_priority = 2
 shader = ExtResource("beach")
 shader_parameter/breaker_section = ExtResource("shape")
 shader_parameter/breaker_optics = ExtResource("optics")
-
-[sub_resource type="PlaneMesh" id="BeachSection"]
-size = Vector2(2, 1)
-subdivide_width = 5
-subdivide_depth = 15
+shader_parameter/whitewater_density = ExtResource("whitewater")
+shader_parameter/crest_ligaments = ExtResource("ligaments")
 
 [sub_resource type="MultiMesh" id="BeachRibbons"]
 resource_local_to_scene = true
 transform_format = 1
+use_colors = true
 use_custom_data = true
-mesh = SubResource("BeachSection")
+mesh = ExtResource("roller_mesh")
 
 [sub_resource type="PlaneMesh" id="CurlSection"]
 size = Vector2(2, 1)

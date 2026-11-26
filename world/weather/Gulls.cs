@@ -169,7 +169,6 @@ public partial class Gulls : Node3D, IEnvironmentPlayback
 
     private void DecideBatch(PhysicsDirectSpaceState3D space)
     {
-        CacheDistances();
         for (int count = 0; count < DecisionBatchSize; count++)
         {
             Decide(space, _nextBird);
@@ -181,7 +180,7 @@ public partial class Gulls : Node3D, IEnvironmentPlayback
     {
         ref var bird = ref _birds[index];
         if (RequiresPerch(bird.Mode) && !bird.Perch.Available) ResumeFlight(ref bird);
-        UpdateAirField(ref bird);
+        var slope = UpdateAirField(ref bird);
         bool departing = IsDeparting(bird);
         if (!departing || !DeadCalm) bird.CalmExit = Vector3.Zero;
         if (bird.Mode == Activity.Perched && departing && float.IsPositiveInfinity(bird.AlarmIn))
@@ -197,7 +196,7 @@ public partial class Gulls : Node3D, IEnvironmentPlayback
             bird.Mode = Activity.Offshore;
             return;
         }
-        var aim = departing ? EscapeFlight(ref bird, radial) : RidgeFlight(bird, radial);
+        var aim = departing ? EscapeFlight(ref bird, radial) : RidgeFlight(bird, radial, slope);
         aim += FlockSteering(index, departing);
         bird.CruiseAir = Avoid(space, bird, aim);
         if (!departing && bird.RestIn <= 0 && bird.RetryIn <= 0 && _habitat != null)

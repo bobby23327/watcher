@@ -11,7 +11,7 @@ public partial class FoamTransport : Node
     public const float StepSeconds = 1.0f / 24.0f;
     public const float MaxStepSeconds = 0.25f;
     public const int TargetCount = 2;
-    public static readonly Godot.Collections.Array<StringName> SurfaceControls =
+    private static readonly StringName[] SurfaceControls =
     [
         "shoal_radii_m", "eddy_center_m", "current_speeds", "eddy_motion",
         "coastal_grid", "wave_scale", "u_CoastBounds", "u_TideLevel", "u_WaveEnvelope",
@@ -30,7 +30,7 @@ public partial class FoamTransport : Node
         "crest_front_domain",
         "fft_sea_gains"
     ];
-    public static readonly Godot.Collections.Array<StringName> SurfaceFields = new()
+    private static readonly StringName[] SurfaceFields =
     {
         "particle_wave_field", "fft_sea_field", "coastal_bed", "shore_distance", "rock_waterlines", "crest_front_field", "swell_shelter_field", "u_BarrierMap", "u_PitWaveSupport"
     };
@@ -81,6 +81,7 @@ public partial class FoamTransport : Node
         _events = events;
         _footprints ??= new CoastalImpactFootprints();
         foreach (var pass in _passes) BindImpactMaps(pass);
+        if (_beach != null) BindImpactMaps(_beach);
     }
 
     internal void BindImpactMaps(ShaderMaterial material)
@@ -95,6 +96,7 @@ public partial class FoamTransport : Node
     {
         ArgumentNullException.ThrowIfNull(material);
         _beach = material;
+        if (_events != null) BindImpactMaps(_beach);
     }
 
     internal void RebuildImpactFootprints(CoastalImpactCell[] cells)

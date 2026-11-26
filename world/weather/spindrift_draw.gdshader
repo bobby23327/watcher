@@ -2,18 +2,27 @@ shader_type spatial;
 render_mode cull_front, shadows_disabled, ambient_light_disabled, blend_add, depth_draw_never;
 
 #include "res://world/weather/spray_volume.gdshaderinc"
+#include "res://world/weather/spindrift_parcels.gdshaderinc"
 
 instance uniform vec3 spray_sky_fill = vec3(0.31, 0.39, 0.43);
 const int MIST_SAMPLES = 4;
+const int RETURN_SPLASH_BEADS = 4;
+const vec3 WIND_TRAIL_INITIAL_RADIUS_M = vec3(0.74, 0.18, 0.11);
+const vec3 WIND_TRAIL_FINAL_RADIUS_M = vec3(2.25, 0.46, 0.27);
+const float WIND_TRAIL_OPACITY = 0.78;
+const vec3 RETURN_SPLASH_MIN_RADIUS_M = vec3(0.22, 0.16, 0.22);
+const vec3 RETURN_SPLASH_MAX_RADIUS_M = vec3(0.40, 0.27, 0.40);
 varying flat vec3 parcel_center;
 varying flat mat3 world_to_parcel;
 varying flat float bead_filter;
-varying flat float signed_size;
+varying flat float encoded_size;
 varying flat float life;
 varying flat float seed;
 varying flat float opacity;
 
 vec3 parcel_radii(float size, float age) {
+	if (is_return_splash(size)) return mix(RETURN_SPLASH_MIN_RADIUS_M, RETURN_SPLASH_MAX_RADIUS_M, spray_size(size));
+	if (is_wind_trail(size)) return mix(WIND_TRAIL_INITIAL_RADIUS_M, WIND_TRAIL_FINAL_RADIUS_M, age) * mix(0.65, 1.0, spray_size(size));
 	if (size >= 0.0) return vec3(mix(0.050, 0.105, size));
 	float reach = mix(0.50, 0.92, -size);
 	// The particle's first axis follows the wind. The cloud expands sideways as the atomized sheet mixes with air.
@@ -21,18 +30,20 @@ vec3 parcel_radii(float size, float age) {
 }
 
 void vertex() {
-	signed_size = INSTANCE_CUSTOM.w;
+	encoded_size = INSTANCE_CUSTOM.w;
 	life = clamp(INSTANCE_CUSTOM.z / max(0.01, COLOR.g), 0.0, 1.0);
 	seed = COLOR.r;
 	opacity = COLOR.a * smoothstep(0.0, 0.06, life) * (1.0 - smoothstep(0.38, 1.0, life));
+	if (is_wind_trail(encoded_size)) opacity *= WIND_TRAIL_OPACITY;
 	parcel_center = MODEL_MATRIX[3].xyz;
-	vec3 radii = parcel_radii(signed_size, life);
+	vec3 radii = parcel_radii(encoded_size, life);
 	mat3 flight = mat3(MODEL_MATRIX);
 	world_to_parcel = transpose(mat3(flight[0] / radii.x, flight[1] / radii.y, flight[2] / radii.z));
 	// Broaden unresolved droplets by a fraction of a pixel and compensate their projected area in the fragment.
 	float clip_w = (PROJECTION_MATRIX * MODELVIEW_MATRIX[3]).w;
 	float pixel_m = 2.0 * max(0.0, clip_w) / (VIEWPORT_SIZE.y * abs(PROJECTION_MATRIX[1][1]));
-	bead_filter = signed_size >= 0.0 ? min(1.0, 0.50 * pixel_m / radii.x) : 0.0;
+	bead_filter = encoded_size >= 0.0 ? min(1.0, 0.50 * pixel_m / radii.x) : 0.0;
+	if (is_return_splash(encoded_size)) bead_filter = min(1.0, 0.50 * pixel_m / radii.y);
 	// All vertices of the particle box share opacity, so its projection can collapse exactly at zero.
 	VERTEX = opacity <= 0.0 ? vec3(0.0) : VERTEX * (2.0 * radii * (1.0 + bead_filter));
 }
@@ -86,12 +97,29 @@ float bead_cluster(vec3 origin, vec3 direction, out float first, out vec3 normal
 	return coverage;
 }
 
+float return_splash(vec3 origin, vec3 direction, out float first, out vec3 normal) {
+	first = -1.0;
+	normal = vec3(0.0, 1.0, 0.0);
+	float coverage = 0.0;
+	float spread = mix(0.10, 0.80, life);
+	float arc = 4.0 * life * (1.0 - life);
+	for (int i = 0; i < RETURN_SPLASH_BEADS; i++) {
+		float fraction = float(i) / float(RETURN_SPLASH_BEADS);
+		float variation = fract(seed + fraction * 1.62);
+		float angle = TAU * (seed + fraction) + 0.36 * variation;
+		float radius = spread * mix(0.66, 1.0, variation);
+		vec3 center = vec3(cos(angle) * radius, arc * mix(0.26, 0.67, variation), sin(angle) * radius);
+		intersect_bead(origin, direction, vec4(center, mix(0.10, 0.18, variation)), first, normal, coverage);
+	}
+	return coverage;
+}
+
 void fragment() {
 	SprayRay ray = spray_view_ray(SCREEN_UV, INV_PROJECTION_MATRIX, INV_VIEW_MATRIX);
 	vec3 origin = world_to_parcel * (ray.origin - parcel_center);
 	vec3 direction = world_to_parcel * ray.direction;
 	float first;
-	if (signed_size < 0.0) {
+	if (encoded_size < 0.0) {
 		vec2 span = visible_mist_span(origin, direction, SCREEN_UV, INV_PROJECTION_MATRIX, ray);
 		if (span.y <= span.x) discard;
 		first = span.x;
@@ -102,7 +130,9 @@ void fragment() {
 		SPECULAR = 0.08;
 	} else {
 		vec3 surface_normal;
-		float coverage = bead_cluster(origin, direction, first, surface_normal);
+		float coverage;
+		if (is_return_splash(encoded_size)) coverage = return_splash(origin, direction, first, surface_normal);
+		else coverage = bead_cluster(origin, direction, first, surface_normal);
 		if (coverage <= 0.0) discard;
 		if (first >= spray_solid_distance(SCREEN_UV, INV_PROJECTION_MATRIX, ray)) discard;
 		NORMAL = normalize(mat3(VIEW_MATRIX) * transpose(world_to_parcel) * surface_normal);

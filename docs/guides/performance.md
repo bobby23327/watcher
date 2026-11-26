@@ -1,0 +1,61 @@
+# 性能复测
+
+本页说明保持玩法与画质前提下的优化筛选原则、内存与帧时间统计口径，以及按工况选用的审计夹具与配对脚本。
+
+| 导览项 | 入口 |
+| --- | --- |
+| 核心所有者 | [PatrolFrameAudit](../../tests/PatrolFrameAudit.gd) · [StartupTiming](../../tests/StartupTiming.gd) · [StationMemoryProbe](../../tests/StationMemoryProbe.cs) · [measure_patrol_pair.ps1](../../tools/measure_patrol_pair.ps1) |
+| 主要代码目录 | `tests/` · `tools/`（`measure_patrol_pair.ps1`、`compare_patrol_frames.ps1`、`*.py`） |
+| 关联专题 | [群岛航行](voyage.md) · [海面、海岸与潮池](coast.md) · [构建与验证](../validation.md) |
+| 任务与决策索引 | [性能与验收任务](../tasks/index/performance.md) · [最新整帧与内存实测](../tasks/patrol-performance-2026-11-26.md) · [第二轮算法复测](../tasks/patrol-algorithms-2026-11-26.md) |
+
+## 保持玩法和画质时怎样选优化点
+
+1. **冻结玩家实际看到的版本**
+   - 把当时的工作区、导入资源和材质一起留作 A；用相同的启动入口、镜头路线、天气时钟、内部分辨率、MSAA 和后处理测 B。
+   - 每次启动单独预热，按 **A → B → B → A** 次序录制；先列出每轮结果，再合并同工况原始帧算分位数。若两次 A 的差异已大于 A/B 差异，保留波动范围。
+2. **用整帧确定要追哪段代码**
+   - 固定模拟步（`--fixed-fps 60`）适合可复现 A/B；20× 暴雨等真实追帧必须使用墙钟（不加 `--fixed-fps`）。整帧、根视口 GPU、局部 GPU pass、CPU 采样和数组载荷各自独立报告。
+   - 从墙钟平均 FPS、P95、P99 跳到同一帧的海面、物理或根视口 GPU 计时。CPU 帧长而 GPU 接近时优先查高频水面查询、场景更新和渲染提交；工作线程 FFT/波包节省须结合发布频率与主线程等待复测；GPU 偏长时按主视口、反射与后处理逐项计时。[整帧采集与本次对照](../tasks/patrol-performance-2026-11-26.md)
+3. **按对象的寿命处理内存**
+   - **加载峰值**：看同时存活的最大缓冲（如礁石图集逐层读）。
+   - **常驻开销**：看每加一个站点的存活堆增量（如潮池门槛共用、测绘波包表计入净额）。
+   - **逐帧分配**：看每帧字节数与 GC 次数（优先查重复构造的材质参数名、绑定数组与渲染描述符）。托管堆、进程工作集与显存分别记录。[站点装卸测量](../../tests/StationMemoryProbe.cs) · [岸线数组与行边界](../tasks/perf-memory-nov26.md)
+4. **把复用范围限定在输入有效的期间**
+   - 地形和岸段权重在重新测绘时更新；FFT 计划跨波时复用，位移/速度仍取当前快照；云层绑定跟随视口、附件、MSAA 和历史相位。
+   - 沿用原始计算与提交顺序，分别测跳时、反向风、空海岸、镜头切换、改尺寸及卸载重入。[FFT 数值与后备路径](../tasks/perf-simulation-nov26.md) · [云层绑定生命周期](../tasks/perf-render-nov26.md)
+5. **用能发现该类错误的证据验收**
+   - 网格与 FFT 看原始字节，水面另看高度、漂移和跨岸边界；渲染复用同时检查像素与可见效果（含反射与重进场）。
+   - 异步海况同版两次运行也可能产生不同浪尖，另用固定输入数值回放和真实时钟逐帧 GPU 遮罩核验；记录局部收益、整帧收益及新旧都能复现的未通过项。[近岸查询](../../tests/ShoreWaterQueryParity.cs) · [真实时钟卷浪](../../tests/RealTimeStormCrestGate.gd)
+
+复测平均和 P99 时，在正式采样区间同步记录其他 Godot 进程的 CPU 占用；同版前后两轮可估计机器波动。局部算法可在同一进程交替处理相同输入，先比提交顺序、实例参数和纹理原始字节再看耗时。[岸浪和海鸥的第二轮实测](../tasks/patrol-algorithms-2026-11-26.md)
+
+## 按工况选夹具
+
+| 排查范围 | 当前工具和证据 |
+| --- | --- |
+| 启动画面、资源装配和首次绘制 | [StartupTiming.gd](../../tests/StartupTiming.gd) 测正式玩家入口；对照默认路径与 `-- --direct`，记录着色器缓存、窗口与 GPU 负载。[启动首帧样本与命令](../tasks/startup-timing-2026-11-25.md) |
+| 常态走路、静海、暴雨整帧与尾部 | [PatrolFrameAudit.gd](../../tests/PatrolFrameAudit.gd) 保存帧和事件；用 [measure_patrol_pair.ps1](../../tools/measure_patrol_pair.ps1) 做 A1/B1/B2/A2 对照，或用 [compare_patrol_frames.ps1](../../tools/compare_patrol_frames.ps1) 重算样本。[帧时审计](../tasks/performance-audit-2026-11-25.md) · [1× 行走尾部](../tasks/walk-tail-summary-2026-11-25.md) |
+| 群岛航行 1080p60 全程与固定机位 | Release 导出包 `-- voyage-replay`（含 `probe`、`look-ashore`、`audit`、`without-paint`），详见[群岛航行回归](voyage.md#回归) · [航行性能实录](../tasks/voyage-north-reach.md) |
+| 20× 暴雨、卷浪提交与物理追帧 | [RealTimeStormCrestGate.gd](../../tests/RealTimeStormCrestGate.gd) 按墙钟验证卷浪与泡沫连续性。[卷浪验收](../tasks/crest-continuity-2026-11-25.md) · [388 件岸物](../tasks/shore-physics-2026-11-25.md) |
+| FFT 耗时、托管分配和快照一致性 | [FFT 数值回归](coast.md#回归) · [快照复用验收](../tasks/fft-snapshot-buffer-2026-11-25.md) · [双级海谱分项测量](../tasks/perf-simulation-nov26.md) |
+| 云合成提交和视口资源 | [CloudBindingReplay.gd](../../tests/CloudBindingReplay.gd) 验证缓存重建、复入树和图像等价。[分配对照](../tasks/perf-render-nov26.md) |
+| 潮池和岩岸常驻内存 | [RockDistanceStorageTest.cs](../../tests/RockDistanceStorageTest.cs) 与领域测试中的 `TidePoolStateTests`。[数组载荷与采样对照](../tasks/perf-memory-nov26.md) |
+| 飞沫、油画与其他局部 GPU 成本 | [粒子与多视口](../tasks/particle-render-parity-2026-11-25.md) · [4K 油画统计核](../tasks/oil-paint-tile-10.md) · [飞沫专项](../tasks/index/coast.md#飞沫) |
+
+## 回归
+
+### 复测必记口径
+
+每次对外报告或入档性能对照，须并列记录以下环境与采样信息：
+- **基线与变更**：两侧提交号或工作区状态、渲染驱动（D3D12 / Vulkan）与显卡型号
+- **显示与画质**：窗口尺寸、内部 3D 缩放、MSAA、飞沫分辨率、油画开关与完整画质档位
+- **场景与时钟**：启动入口（F5/F6）、固定机位或行走路线、天气过程或预设及种子、太阳时、环境倍率、预热帧数与采样帧数
+- **等价门禁**：先确认同一视觉层仍被提交、图像/事件一致后再比较耗时或分配；单系统隔离耗时与整机墙钟采样分开报告
+
+### 常用采帧与后处理脚本
+
+- **巡岛整帧配对采帧与重算**：[measure_patrol_pair.ps1](../../tools/measure_patrol_pair.ps1) · [compare_patrol_frames.ps1](../../tools/compare_patrol_frames.ps1)
+- **油画与飞沫专项数据归档**：[oil_paint_comparison.py](../../tools/oil_paint_comparison.py) · [oil_paint_tile_report.py](../../tools/oil_paint_tile_report.py) · [shore_spray_edges.py](../../tools/shore_spray_edges.py) · [shore_spray_replay_report.py](../../tools/shore_spray_replay_report.py)
+
+待签收和待审批事项见[性能任务索引](../tasks/index/performance.md)。

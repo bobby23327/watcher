@@ -45,6 +45,13 @@ float station_number(vec2 p) {
     return (1.0-smoothstep(0.05,0.064,distance_to_paint))*cut;
 }
 
+vec3 paint_limewash(PaintSample fine, mat4 view, inout vec3 albedo, vec3 normal) {
+    const float LIMEWASH_BRUSH_TILE_M = 5.4;
+    PaintSample coat = broad_oil_paint(LIMEWASH_BRUSH_TILE_M);
+    albedo = laid_pigment(broken_color(albedo, fine.pigment), coat, 0.88);
+    return bristle_normal(bristle_normal(normal, view, fine, 0.84), view, coat, 0.46);
+}
+
 void vertex() {
 	paint_position = (MODEL_MATRIX * vec4(VERTEX,1.0)).xyz / BRUSH_TILE_METRES;
 	paint_face = normalize(MODEL_NORMAL_MATRIX * NORMAL);
@@ -88,14 +95,13 @@ void fragment() {
     ALBEDO = mix(footing,mix(pigment,clay,peel),smoothstep(2.05,2.29,uv.y));
     ROUGHNESS = 0.78+salt*0.4;
     PaintSample paint = oil_paint();
-    ALBEDO = broken_color(ALBEDO,paint.pigment);
     float curled = exp(-abs(erosion-0.355)*88.0);
     float micro = (1.0-peel)*0.0032 + curled*0.0026 + peel*joints*0.0012;
     vec3 dpdx = dFdx(VERTEX), dpdy = dFdy(VERTEX);
     vec3 r1 = cross(dpdy,NORMAL), r2 = cross(NORMAL,dpdx);
     float det = dot(dpdx,r1);
     vec3 layered = normalize(abs(det)*NORMAL-sign(det)*(dFdx(micro)*r1+dFdy(micro)*r2));
-    NORMAL = bristle_normal(layered,VIEW_MATRIX,paint,0.84);
+    NORMAL = paint_limewash(paint, VIEW_MATRIX, ALBEDO, layered);
     BACKLIGHT = vec3(0.034,0.016,0.007)*paint.ridge*(1.0-peel);
     float exterior = outer_wall;
     // Diffuse view factor below the gallery's approximately one-metre overhang.

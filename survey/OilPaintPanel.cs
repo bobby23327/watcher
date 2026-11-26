@@ -9,8 +9,8 @@ public partial class OilPaintPanel : PanelContainer
 
     public const string SavePath = "user://oil-paint.cfg";
     public static readonly Godot.Collections.Array<string> GroupTitles = new() { "笔触", "颜料", "肌理", "空间" };
-    public static readonly Godot.Collections.Array<string> PresetTitles = new() { "日常薄涂", "干刷厚涂", "宽刮刀", "参考图 · 空间色块" };
-    public const int CustomPreset = 4;
+    public static readonly Godot.Collections.Array<string> PresetTitles = new() { "日常薄涂", "干刷厚涂", "宽刮刀", "参考图 · 空间色块", "随形厚涂" };
+    private static int CustomPreset => PresetTitles.Count;
     public OilPaintProfile Profile => _visit.PaintProfile;
     private IslandVisit _visit;
 
@@ -21,7 +21,7 @@ public partial class OilPaintPanel : PanelContainer
         GetNode<CheckButton>("%Compare").Toggled += Compare;
         GetNode<HSlider>("%Divider").ValueChanged += _ => Apply();
         GetNode<Button>("%Close").Pressed += () => SetOpen(false);
-        GetNode<Button>("%Reset").Pressed += () => SelectPreset((int)OilPaintProfile.Preset.Everyday);
+        GetNode<Button>("%Reset").Pressed += () => SelectPreset((int)IslandVisit.DefaultPaintPreset);
         GetNode<Button>("%Save").Pressed += Save;
         GetNode<Button>("%Load").Pressed += LoadSaved;
         GetNode<Button>("%Load").Disabled = !Godot.FileAccess.FileExists(SavePath);
@@ -34,6 +34,7 @@ public partial class OilPaintPanel : PanelContainer
         var tabs = GetNode<TabBar>("%Tabs");
         algorithm.AddItem("随形笔触", (int)OilPaintProfile.Algorithm.Directional);
         algorithm.AddItem("四象限色块 · Kuwahara", (int)OilPaintProfile.Algorithm.Kuwahara);
+        algorithm.AddItem("随形色块 · 颜料边缘", (int)OilPaintProfile.Algorithm.SurfacePigment);
         algorithm.ItemSelected += index => ChangeAlgorithm((int)index);
         foreach (var title in PresetTitles)
         {
@@ -123,7 +124,11 @@ public partial class OilPaintPanel : PanelContainer
         }
         foreach (StringName id in OilPaintProfile.Dials.Keys)
         {
+            if (id == OilPaintProfile.SpatialFinishDial && Profile.CurrentAlgorithm != OilPaintProfile.Algorithm.Kuwahara)
+                continue;
             if (Profile.CurrentAlgorithm == OilPaintProfile.Algorithm.Kuwahara && new Godot.Collections.Array<string> { "elongation", "follow", "tolerance" }.Contains(id))
+                continue;
+            if (Profile.CurrentAlgorithm == OilPaintProfile.Algorithm.SurfacePigment && id == "weave")
                 continue;
             OilPaintProfile.Dial spec = OilPaintProfile.Dials[id];
             if (spec.Group == group)

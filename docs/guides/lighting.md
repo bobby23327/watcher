@@ -1,0 +1,53 @@
+# 灯塔聚光、体积光与局部间接光
+
+本页说明灯塔旋转主灯、辅助光路、四类空气散射雾、灯室局部雾流以及 `VoxelGI` 体素反弹光的现行配置与边界。
+
+| 导览项 | 入口 |
+| --- | --- |
+| 核心所有者 | [LighthouseBeacon](../../world/lighthouse/LighthouseBeacon.cs) · [LanternFlowDomain](../../world/lighting/lantern_flow/LanternFlowDomain.cs) · [LanternMistScatter](../../world/lighting/mist_bounce/LanternMistScatter.cs) · [MaritimeLight](../../world/weather/MaritimeLight.cs) |
+| 主要代码目录 | `world/lighthouse/` · `world/lighting/`（`bounce/`、`hdr/`、`lantern_flow/`、`mist_bounce/`、`reflections/`）· `world/weather/fog/` |
+| 关联专题 | [渲染链路](../rendering.md) · [厚涂、油画与显示](oil-paint.md) · [体积云、云影与天空倒影](cloud-rendering.md) |
+| 任务与决策索引 | [画面、灯塔与镜头任务](../tasks/index/rendering.md) · [光照设计提案](../decisions/2026-11-23-lighthouse-lighting.md) |
+
+## 灯源与光学职责
+
+`LighthouseBeacon` 统一管理供电、滤色、主灯转速与天气散射混合。默认 **2.2 RPM**，旋转按站点环境秒推进。棱镜、灯芯发光、方向性灯口、高低聚光和海雾光束拿到同一组光学状态。昼光增强时向下扫光与灯口的额外闪光逐渐收敛。[灯塔联动](../../world/lighthouse/LighthouseBeacon.cs) · [菲涅耳灯口](../../world/lighthouse/lens_aperture.gdshader) · [灯芯](../../world/lighting/hdr/arc_filament.gdshader)
+
+| 灯源或光路 | 作用范围和职责 |
+| --- | --- |
+| `Projector` 主聚光 | 射程 165 m，锥角参数 5°，场景能量 10，体积注入 0.95。带场景阴影，照亮近外部实际网格，并提供原生雾中的主方向光。[灯塔场景](../../world/lighthouse/lighthouse.tscn) |
+| `LowerSpill` 向下扫光 | 相对主轴下倾约 31.5°，射程 245 m，锥角 28°，能量 7.8 随日照降低。带投影纹理和阴影，扫过岛岩、浪峰及海面，间接能量 1.85，体积注入 0.20。[灯塔场景](../../world/lighthouse/lighthouse.tscn) · [扫海对照](../tasks/beacon-sea-visual.md) |
+| `LensExit` 与 `ChamberLight` | 灯口聚光射程 5.8 m、锥角 39°、能量 4.4、体积注入 4.5，负责近处强雾光及窗框遮挡。灯室点光射程 7.2 m、能量 2.1，补室内暖基底。[灯塔场景](../../world/lighthouse/lighthouse.tscn) |
+| 灯口与玻璃 | 方向性发光面模拟菲涅耳瞳孔，亮度随观察方向、太阳高度和滤色变化。玻璃透射随转子相对窗格的位置变化。自发光灯丝、晶体及窗格共同给出可见发光主体与高亮边缘。[灯口模型](../../world/lighthouse/lens_aperture.gdshader) · [窗格透射](../../world/lighthouse/LanternWindowTransmission.cs) · [灯室玻璃](../../world/lighthouse/lantern_glass.gdshader) |
+| 日月与闪电方向光 | 太阳（角径 0.53°）、月亮和片状闪电各有方向光与阴影（Soft Ultra），最大阴影距离分别约为 **170 / 100 / 135 m**；日月近级联约 6 m 且关闭级联混合。[天空环境](../../world/weather/sky.tscn) · [昼夜与色层](../../world/weather/MaritimeLight.cs) |
+| 常驻辅助灯与远景灯窗 | 门廊、书房窗、值班桌、炉火、前室与机房门使用各自的点光或补光。港口作业灯、针塔信号灯、气象掩体荧光、浮标自发光与远处大陆灯窗提供局部视觉锚点。[灯塔](../../world/lighthouse/lighthouse.tscn) · [值班室](../../world/quarters/watch_room.tscn) · [前室](../../world/quarters/service_room.tscn) · [港口](../../world/harbour/harbour.tscn) · [针塔](../../world/instruments/calibration_needle.tscn) · [远景天际线](../../world/weather/Horizon.cs) |
+
+## 四类空气与散射效果
+
+| 可见现象 | 当前实现 |
+| --- | --- |
+| 全景空气透视 | `Environment.fog` 始终提供远景消光和整体色层，参数按日夜、暮光、风暴和静海动态改变。晴天白昼的指数消光系数为 0.00055 m⁻¹；观察点降雨达 2.5 mm/h 时距离雾消光减弱 25%，更低雨率平滑过渡。[环境场景](../../world/weather/sky.tscn) · [雾色驱动](../../world/weather/MaritimeLight.cs) |
+| 原生体积雾 | `volumetric_fog_enabled` 开启，全局体积密度为 0，局部雾体注入密度。主视口默认雾长 112 m，各向异性 0.32，环境注入 0.22，GI 注入 0，时间重投影关闭。灯塔 `MarineFog` 是 200 × 72 × 200 m 的 `FogVolume`，三维噪声、风相位、距塔与海面高度共同决定密度；雨的远帘也有独立 `FogVolume`。真实聚光阴影让窗框及障碍物能挡住体积光。[环境参数](../../world/weather/sky.tscn) · [Godot 局部体积雾](https://docs.godotengine.org/en/stable/tutorials/3d/volumetric_fog.html) · [海雾节点](../../world/weather/fog/marine_fog.tscn) · [密度场](../../world/weather/fog/marine_density.gdshaderinc) · [雨帘](../../world/weather/rain.tscn) |
+| 灯室局部雾流与侧散射 | 灯室雾在 24 × 16 × 24 格点推进（每格 0.5 m），标称 20 Hz 并做两个通量子步。门允许海雾交换，玻璃、屋面和楼板划为障碍；密度格以三维纹理提供给局部雾着色器。`LanternMistScatter` 沿灯口采样雾密度、遮挡和透过率，再用局部 `OmniLight3D` 近似雾向墙面和顶棚的侧散射。[雾流域](../../world/lighting/lantern_flow/LanternFlowDomain.cs) · [输运](../../world/lighting/lantern_flow/LanternFogTransport.cs) · [侧散射](../../world/lighting/mist_bounce/LanternMistScatter.cs) |
+| 近海与远光交接 | 近场沿光锥做三点雾密度积分，保留窗框透射和主灯实体遮挡。主灯阴影随观察距离从 80 m 开始渐退。正式巡视和导览在距灯 100–240 m 之间将近场散射渐交给远束；画质中关闭「灯塔远光」切回原有 1,248 m 光束包络。[灯塔场景](../../world/lighthouse/lighthouse.tscn) · [近场散射](../../world/lighthouse/beacon_beam.gdshader) |
+| 公里级光束 | 截锥延伸至 6.5 km，按风雨消光、海平面及场景深度裁剪。高档以半宽半高积分 14 步（沿光轴观察时 12 步），省耗档以四分之一宽高积分 12 步。油画末次写回完成双边上采样，关闭油画也能看到远光。海面浪峰与云雨的可见前缘根据同一转子、滤镜及天气受光。[远场积分](../../world/lighthouse/offshore_trace.gdshaderinc) · [海面与云雨共用光型](../../world/lighthouse/offshore_profile.gdshaderinc) · [复测方法](../tasks/beacon-lighting.md#公里级远光) |
+
+合成器中的体积云与云隙光积分、上述 `FogVolume`、光锥积分和空气中的雨/飞沫各有自己的取样域。同一轮扫光同时出现近处窗框投影、远处雾中光柱和水面亮带，分别由聚光阴影、空气散射和接收表面的照明与反射产生。[天空云](../../world/weather/sky.gdshader) · [雾光与复测](../tasks/beacon-lighting.md)
+
+## 体素反弹光与项目边界
+
+- **已落地范围**：站点挂载 `ColumnarCliffs`（68 × 32 × 54 m）和 `LanternChamber`（10 × 8 × 10 m）两个 `VoxelGI`；烘焙资源存入岩壁和楼层等静态表面几何及颜料反射率，聚光转向、换色或断电时实时更新间接光（场景配置 GI 半分辨率采样）。正式环境全局项为天空环境光、SSAO 与 SSR；已接入的浅水焦散在沙床和水体回路中。[体素节点](../../world/lighting/bounce/bounce_volumes.tscn) · [烘焙数据实例](../../world/lighting/bounce/beacon_bounce.tscn) · [表面烘焙](../../world/lighting/bounce/BakeBeaconBounce.cs) · [浅水焦散](../../world/weather/shallow_caustics.gdshaderinc)
+- **设计讨论边界**：全岛 SDFGI、硬件光线追踪 GI、实时多次体积散射等仍属于早期设计讨论；灯塔玻璃和灯口使用方向性透射及发光近似。[正式环境](../../world/weather/sky.tscn) · [光照设计提案](../decisions/2026-11-23-lighthouse-lighting.md)
+
+## 回归
+
+用 Forward+ 测图像。灯室窗侧检查体积阴影与遮挡，外海低机位看扫光，副岛桥头在黄昏观察画外灯口倒影。对照时固定灯塔相位，再切电源、遮挡和滤色；运行方式见[构建与验证](../validation.md)。
+
+| 现象 | 用例 |
+| --- | --- |
+| 局部雾、窗框遮挡和远光锥 | [BeaconVolume](../../tests/BeaconVolume.cs) · [BeaconWindowSweep](../../tests/BeaconWindowSweep.cs) · [灯塔回归与机位](../tasks/beacon-lighting.md) |
+| 局部间接光、灯室雾流与侧散射 | [BeaconBounce](../../tests/BeaconBounce.cs) · [LanternFogFlowTest](../../tests/LanternFogFlowTest.cs) · [LanternMistScattering](../../tests/LanternMistScattering.cs) |
+| 扫海、近岸亮光与画外积水/静海镜像 | [BeaconSeaSweep](../../tests/BeaconSeaSweep.cs) · [BeaconReflections](../../tests/BeaconReflections.cs) |
+| 灯芯和闪电的线性亮度、色调映射 | [BeaconHdr](../../tests/BeaconHdr.cs) · [显示链路](oil-paint.md#景深色调映射和暗部颗粒) |
+
+[灯塔参考帧](../media/beacon-lighting.jpg) · [画面任务索引](../tasks/index/rendering.md)

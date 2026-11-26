@@ -37,7 +37,7 @@
 | 港湾浮标与柴油机房 | `buoy bell single strike isolated` · `stationary marine diesel idle steady` | 浮标收轻、重敲各 2 次，听到余音自然消失。柴油机收 1 段 30–60 秒稳定怠速，节拍持续，便于从门外渐渐走近。 |
 | 入水、水下、出水 | `water entry single splash` · `underwater coastal ambience hydrophone` · `breaking surface water drips` | 入水和出水各 2 次，水下底声 1 条。分别听扑水的起音、水下持续的涌动和离水后落下的几滴水。呼吸器节拍会让人误以为角色带了潜水装备。 |
 
-工程已有风浪底声、浮标钟、柴油机、水下声、材质雨声、桥体受力声和四类脚步，可先用作试听基准。岩岸已经计算每次浪击的位置和强度。让新素材随浪击播放，以及走进塔内后改变反射，属于后续接入工作。[环境声场景](../world/soundscape/soundscape.tscn) · [岩岸破浪](../world/weather/Surf.cs) · [材质雨声](../world/soundscape/rain/RainSoundscape.cs) · [脚步](../game/footsteps/Footsteps.cs) · [桥体声音](tasks/coastal-bridge-audio.md)
+工程已有风浪底声、浮标钟、柴油机、水下声、材质雨声、桥体受力声和四类脚步，可先用作试听基准。站点在进入遮蔽时衰减外部声场，方向风声使用相机位置采样。逐次岩岸浪击声和室内反射仍是素材试听与接入目标。[环境声场景](../world/soundscape/soundscape.tscn) · [遮蔽与风声](../world/soundscape/Soundscape.cs) · [岩岸破浪](../world/weather/Surf.cs) · [材质雨声](../world/soundscape/rain/RainSoundscape.cs) · [脚步](../game/footsteps/Footsteps.cs) · [桥体声音](tasks/coastal-bridge-audio.md)
 
 ## 下载之前怎么选
 

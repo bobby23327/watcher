@@ -14,7 +14,8 @@ layout(push_constant, std430) uniform Window {
 } w;
 
 const ivec2 TILE = ivec2(16, 8);
-const int MAX_RADIUS = 8;
+// The ten-pixel halo keeps the 16×8 workgroup's shared arrays below 16 KiB.
+const int MAX_RADIUS = 10;
 const int LANES = TILE.x * TILE.y;
 const int INPUT_CELLS = (TILE.x + MAX_RADIUS) * (TILE.y + MAX_RADIUS);
 const int ROW_CELLS = TILE.x * (TILE.y + MAX_RADIUS);

@@ -63,14 +63,24 @@ public partial class ThunderPropagationTest : AsyncSceneTest
         _thunder.EnvironmentRate = 0;
         _thunder._Process(20);
         Require(Voice("Roll0").Stream == null, "A paused wavefront advanced.");
+        var rebase = new Vector3(-1536, 0, 512);
+        MoveOrigin(rebase);
         _thunder.EnvironmentRate = 1;
         _thunder._Process(0.99);
         Require(Voice("Roll0").Stream == null, "Thunder arrived early at 686 metres.");
         _thunder._Process(0.021);
         var roll = Voice("Roll0");
-        Require(roll.GlobalPosition == source && roll.Stream?.GetLength() > 4, "Delayed rumble did not reach the listener.");
+        Require(roll.GlobalPosition == source + rebase && roll.Stream?.GetLength() > 4, "Delayed rumble lost its source across an origin shift.");
         Require(roll.Bus == bus && Voice("Crack0").Bus == bus, "Thunder bypassed the station's immersion mix.");
         Require(Voice("Roll1").Stream == null, "A return stroke emitted a second peal.");
+        MoveOrigin(-rebase);
+    }
+
+    private void MoveOrigin(Vector3 shift)
+    {
+        _sound.Position += shift;
+        _eye.Position += shift;
+        _eye.ResetPhysicsInterpolation();
     }
 
     private void CheckPauseAndRange()

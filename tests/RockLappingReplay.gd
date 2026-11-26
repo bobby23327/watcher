@@ -9,7 +9,8 @@ const MASK_OUTPUT := """
 	bool above_reef = water_position.x > 38.0 && abs(water_position.z - 4.0) < 5.0 && water_position.y > 0.65;
 	bool beyond_cliff = water_position.x > 42.0 && water_position.x < 48.0 && abs(water_position.z - 4.0) < 5.0;
 	bool clear_water = outer_cove || above_reef || beyond_cliff;
-	ALBEDO = vec3(1.0, clear_water ? float(lap.foam > 0.15) : lap.foam, clear_water ? 0.25 : 0.50);
+	float cliff_foam = rock_face_wash(geometric_normal, sightline, FRONT_FACING).foam;
+	ALBEDO = vec3(1.0, clear_water ? float(cliff_foam > 0.15) : cliff_foam, clear_water ? 0.25 : 0.50);
 	EMISSION = vec3(0.0);
 	ALPHA = 1.0;
 """
@@ -65,7 +66,7 @@ func measure_mask() -> bool:
 	if not prepare_mask_view(): return false
 	var probe := Shader.new()
 	var source := water.shader.code
-	if not source.contains("RockWash lap ="): return fail("Missing rock lapping in the production shader.")
+	if not source.contains("RockWash rock_face_wash("): return fail("Missing rock lapping in the production shader.")
 	probe.code = source.insert(source.rfind("\n}"), MASK_OUTPUT).replace("render_mode ", "render_mode unshaded, fog_disabled, ")
 	if not select_surface(probe): return false
 	await draw_frames(MATERIAL_SETTLE_FRAMES)
