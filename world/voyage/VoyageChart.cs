@@ -4,10 +4,11 @@ using System.Collections.Generic;
 using System.IO;
 
 public readonly record struct VoyageBerth(string Id, Vector3 Land, Vector3 Boat, float Yaw);
-internal readonly record struct VoyageBeacon(string Callsign, Vector2 Center)
+internal readonly record struct VoyageBeacon(string Id, string Callsign, Vector2 Center)
 {
     internal static VoyageBeacon ForCoast(VoyageCoastDefinition coast) =>
-        new(string.IsNullOrWhiteSpace(coast.BeaconCallsign) ? coast.Id.ToUpperInvariant() : coast.BeaconCallsign, coast.Center);
+        new(coast.Id, string.IsNullOrWhiteSpace(coast.BeaconCallsign) ? coast.Id.ToUpperInvariant() : coast.BeaconCallsign,
+            coast.Center);
 }
 
 public sealed class VoyageChart
@@ -25,6 +26,7 @@ public sealed class VoyageChart
     public VoyageBerth HomeBerth { get; }
     private readonly VoyageBeacon _homeBeacon;
     private readonly VoyageBeacon _destinationBeacon;
+    private readonly VoyageBeacon[] _beacons;
     public Rect2 DestinationBedBounds => _destinationDepth.Bounds;
 
     public static VoyageChart Load() => new(ResourceLoader.Load<VoyageChartDefinition>(ManifestPath)
@@ -39,12 +41,14 @@ public sealed class VoyageChart
         var coastById = new Dictionary<string, VoyageCoastDefinition>(StringComparer.Ordinal);
         var shorelines = new List<Vector2[]>();
         var berths = new List<VoyageBerth>();
+        var beacons = new List<VoyageBeacon>();
         foreach (var coast in Coasts)
         {
             ValidateCoast(coast, coastById);
             AppendShoreline(shorelines, coast.Shoreline, coast.Center);
             AppendShoreline(shorelines, coast.SecondaryShoreline, coast.Center);
             berths.Add(new(coast.Id, coast.Landing, coast.Mooring, coast.Heading));
+            beacons.Add(VoyageBeacon.ForCoast(coast));
         }
         if (definition.HomeId == definition.DestinationId || !coastById.ContainsKey(definition.DestinationId))
             throw new InvalidDataException("The chart requires a separate destination coast.");
@@ -54,6 +58,7 @@ public sealed class VoyageChart
         HomeBerth = berths[home];
         _homeBeacon = VoyageBeacon.ForCoast(coastById[definition.HomeId]);
         _destinationBeacon = VoyageBeacon.ForCoast(coastById[definition.DestinationId]);
+        _beacons = beacons.ToArray();
         Shorelines = shorelines.ToArray();
         _destinationDepth = ConfigureShelves(definition.HomeId, definition.DestinationId);
         Index = new(Coasts);
@@ -63,6 +68,16 @@ public sealed class VoyageChart
 
     internal VoyageBeacon BeaconFrom(string lastBerthId) =>
         lastBerthId == HomeBerth.Id ? _destinationBeacon : _homeBeacon;
+
+    internal VoyageBeacon NextBeacon(VoyageBeacon current, string lastBerthId)
+    {
+        int index = Array.IndexOf(_beacons, current);
+        if (index < 0) throw new ArgumentException("The receiver target must belong to the chart.", nameof(current));
+        int next = (index + 1) % _beacons.Length;
+        if (_beacons[next].Id == lastBerthId) next = (next + 1) % _beacons.Length;
+        return _beacons[next];
+    }
+
     public Texture2D CreateDestinationDepthTexture() => _destinationDepth.CreateTexture();
 
     internal float DepthAt(Vector2 globalXz) => Shelves.DepthAt(globalXz);
