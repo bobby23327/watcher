@@ -83,7 +83,8 @@ public partial class BoatNavigationInstruments : Node3D
             AlbedoTexture = _viewport.GetTexture(),
             ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
         };
-        AddPart(new QuadMesh { Size = ScreenMeters }, emissive, new Vector3(-0.049f, 0, 0));
+        var chart = AddPart(new QuadMesh { Size = ScreenMeters }, emissive, new Vector3(-0.049f, 0, 0));
+        chart.Name = "SeaChart";
     }
 
     private void AddCompass()

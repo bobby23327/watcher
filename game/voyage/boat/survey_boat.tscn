@@ -79,7 +79,7 @@ cast_shadow = 0
 mesh = SubResource("Windscreen")
 
 [node name="Seat" type="Marker3D" parent="Deck"]
-position = Vector3(-0.25, 0.42, 0.92)
+position = Vector3(-0.25, 0.42, 0.61)
 
 [node name="DeckExit" type="Marker3D" parent="Deck"]
 position = Vector3(0.20, 0.46, 1.56)
@@ -88,7 +88,9 @@ position = Vector3(0.20, 0.46, 1.56)
 position = Vector3(1.155, -0.10, 2.195)
 
 [node name="ChartMount" type="Marker3D" parent="Deck"]
-position = Vector3(-0.20, 1.43, -0.19)
+position = Vector3(0.12, 1.441, -0.21)
+rotation = Vector3(-0.174533, -0.139626, 0)
+scale = Vector3(1.4, 1.4, 1.4)
 
 [node name="Feedback" type="Node3D" parent="Deck"]
 script = ExtResource("feedback")

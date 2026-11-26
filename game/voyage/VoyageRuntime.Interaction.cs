@@ -8,6 +8,7 @@ internal sealed partial class VoyageRuntime
     private const float LadderReach = 2.1f;
     private const float QuayReach = 1.8f;
     private const float HelmReach = 2.3f;
+    private static readonly float HelmBoardingPitch = Mathf.DegToRad(-17f);
     private const float DeckArrivalTolerance = 0.24f;
     private const float TieReach = 3.5f;
     private const float TieSpeed = 0.80f;
@@ -80,7 +81,7 @@ internal sealed partial class VoyageRuntime
     {
         if (_player.Piloting) { GoToDeck(); return; }
         if (PlayerTarget() != Interaction.Helm) return;
-        _player.TakeHelm(_boat.Seat, _boat.Seat.GlobalRotation.Y, 0f);
+        _player.TakeHelm(_boat.Seat, _boat.Seat.GlobalRotation.Y, HelmBoardingPitch);
         _submersion.CameraRelocated(_player.Lens);
     }
 

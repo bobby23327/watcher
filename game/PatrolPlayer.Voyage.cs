@@ -3,7 +3,7 @@ using System;
 
 public partial class PatrolPlayer
 {
-    private const float HelmEyeHeight = 1.25f;
+    private const float HelmEyeHeight = 1.12f;
     private const float PlacementClearance = 0.10f;
     private static readonly float HelmLookLimit = Mathf.DegToRad(115f);
     private Marker3D _helm;

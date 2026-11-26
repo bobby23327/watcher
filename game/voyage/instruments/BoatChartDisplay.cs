@@ -40,11 +40,11 @@ public partial class BoatChartDisplay : Control
     public override void _Draw()
     {
         DrawRect(new Rect2(Vector2.Zero, new Vector2(384, 216)), PanelColor);
-        DrawText("COAST CHART", 9, 21, 17, TextColor);
-        DrawText("N ↑", 237, 21, 15, TextColor);
-        DrawText("SEA AREA", 283, 45, 14, TextColor);
-        DrawText("HEADING", 283, 169, 13, TextColor);
-        DrawText($"{Mathf.RoundToInt(_heading) % 360:000}°", 282, 197, 27, HeadingColor);
+        DrawText("COAST CHART", 9, 24, 21, TextColor);
+        DrawText("N ↑", 235, 24, 20, TextColor);
+        DrawText("SEA AREA", 283, 45, 18, TextColor);
+        DrawText("HEADING", 283, 169, 18, TextColor);
+        DrawText($"{Mathf.RoundToInt(_heading) % 360:000}°", 282, 205, 36, HeadingColor);
     }
 
     private Rect2 DetailBounds(Vector2 position)

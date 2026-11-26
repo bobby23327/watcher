@@ -1,7 +1,10 @@
-import {add, mul, unit} from './mesh.mjs';
+import {add, mul, Z} from './mesh.mjs';
 import {casing, tube} from './boatwright.mjs';
 
 const helmX = -.25;
+const chairZ = .65;
+const wheelHub = [helmX,1.12,.055];
+const shaftRake = -Math.PI/7;
 const forwardPosts = [-.84,.79];
 const roofStations = [[-1.10,.69,2.31],[-1.03,.87,2.34],[-.84,.92,2.365],
   [.62,.94,2.355],[1.02,.90,2.325],[1.12,.76,2.30]];
@@ -100,26 +103,38 @@ function dashboard(g) {
     g.pipe([x,1.18,-.098],[x,1.18,-.077],.016,'hardware');
     g.pipe([x,1.18,-.079],[x,1.201,-.061],.007,'beam');
   }
-  g.block([-.20,1.33,-.25],[.28,.09,.05],'beam');
+  g.pipe([.028,1.305,-.38],[.028,1.338,-.37],.049,'beam',16);
+  tube(g,[[-.076,1.405,-.321],[-.04,1.345,-.37],[.104,1.345,-.35],[.177,1.409,-.298]],.021,'hardware');
   g.pipe([.116,1.15,-.34],[.18,1.33,-.28],.015,'hardware');
   g.pipe([.16,1.335,-.28],[.203,1.335,-.28],.035,'tire');
-  const hub = [helmX,1.02,.045], normal = unit([0,.27,1]);
-  g.pipe([helmX,1,-.16],hub,.056,'beam');
-  g.ring(hub,normal,.175,.017,'timber',36,9);
-  for (const a of [.46,2.68,4.70]) {
-    const rim = add(hub,[.168*Math.cos(a),.162*Math.sin(a),-.044*Math.sin(a)]);
-    g.pipe(hub,rim,.011,'hardware',8);
+  g.pipe([helmX,1.017,-.16],wheelHub,.049,'beam');
+}
+
+function steeringWheel(g) {
+  const hub = [0,0,0], rimRadius = .183;
+  const rimPoint = (angle, radius) => [Math.cos(angle)*radius,Math.sin(angle)*radius,0];
+  const rotation = [Math.sin(shaftRake/2),0,0,Math.cos(shaftRake/2)];
+  g.group('SteeringWheel',{translation:wheelHub,rotation});
+  g.ring(hub,Z,rimRadius,.019,'timber',48,10);
+  for (const angle of [.43, Math.PI-.43, -Math.PI/2]) {
+    const elbow = add(rimPoint(angle,.13),[0,0,-.007]);
+    g.pipe([0,0,.013],elbow,.014,'hardware',10,.009);
+    g.pipe(elbow,rimPoint(angle,rimRadius),.009,'hardware',10,.013);
   }
-  g.pipe(hub,add(hub,mul(normal,.033)),.042,'brass',16);
+  g.pipe([0,0,-.018],[0,0,.024],.045,'brass',24,.039);
+  g.pipe([0,0,.024],[0,0,.029],.021,'beam',18);
+  const indexArc = [-.085,0,.085].map(a => rimPoint(Math.PI/2+a,rimRadius));
+  tube(g,indexArc,.0205,'ivory',12);
+  g.group(g.name);
 }
 
 function chair(g) {
-  g.pipe([helmX,.402,.92],[helmX,.435,.92],.15,'beam');
-  g.pipe([helmX,.435,.92],[helmX,.673,.92],.065,'hardware');
-  casing(g,helmX,.92,[[.65,.47,.44,.07],[.67,.54,.50,.085],[.735,.54,.50,.085],
+  g.pipe([helmX,.402,chairZ],[helmX,.435,chairZ],.15,'beam');
+  g.pipe([helmX,.435,chairZ],[helmX,.673,chairZ],.065,'hardware');
+  casing(g,helmX,chairZ,[[.65,.47,.44,.07],[.67,.54,.50,.085],[.735,.54,.50,.085],
     [.757,.48,.445,.07]],['teal','canvas','canvas']);
-  for (const dx of [-.17,.17]) tube(g,[[helmX+dx,.68,.97],[helmX+dx,.70,1.16],[helmX+dx,.97,1.22]],.017,'hardware');
-  casing(g,helmX,1.19,[[.81,.45,.105,.03],[.83,.52,.13,.038],[1.03,.52,.13,.038,.035],
+  for (const dx of [-.17,.17]) tube(g,[[helmX+dx,.68,chairZ+.05],[helmX+dx,.70,chairZ+.24],[helmX+dx,.97,chairZ+.30]],.017,'hardware');
+  casing(g,helmX,chairZ+.27,[[.81,.45,.105,.03],[.83,.52,.13,.038],[1.03,.52,.13,.038,.035],
     [1.052,.46,.105,.03,.038]],['canvas','canvas','canvas']);
 }
 
@@ -129,6 +144,7 @@ export function fitWheelhouse(g) {
   rolledSideCurtain(g);
   runningLights(g);
   dashboard(g);
+  steeringWheel(g);
   chair(g);
 }
 

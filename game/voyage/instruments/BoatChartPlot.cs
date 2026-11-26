@@ -76,7 +76,7 @@ public partial class BoatChartPlot : Control
             if (!_visibleSea.Intersects(shore.Bounds)) continue;
             var pixels = _paths[i];
             for (int j = 0; j < pixels.Length; j++) pixels[j] = Project(shore.Closed[j]);
-            DrawPolyline(pixels, Coast, _detailed ? 1.5f : 1, antialiased: _detailed);
+            DrawPolyline(pixels, Coast, _detailed ? 2f : 1.5f, antialiased: true);
         }
     }
 

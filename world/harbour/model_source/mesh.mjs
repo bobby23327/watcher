@@ -16,10 +16,12 @@ export class Asset {
     this.name=name;
     this.finishAliases=finishAliases;
     this.parts=new Map();
+    this.nodeTransforms=new Map();
     this.group(name);
   }
-  group(name) {
+  group(name, transform) {
     if(!this.parts.has(name))this.parts.set(name,new Map());
+    if(transform)this.nodeTransforms.set(name,transform);
     this.active=this.parts.get(name);return this;
   }
   surface(name) {
@@ -118,7 +120,7 @@ export function save(asset,dir) {
       primitives.push({attributes,indices:accessor(doc,buffers,g.i,'INDEX',34963),material:material(doc,surface,pigment)});
     }
     const mesh=doc.meshes.push({name,primitives})-1;
-    doc.scenes[0].nodes.push(doc.nodes.push({name,mesh})-1);
+    doc.scenes[0].nodes.push(doc.nodes.push({name,mesh,...asset.nodeTransforms.get(name)})-1);
   }
   const data=Buffer.concat(buffers),uri=asset.name+'.bin';
   doc.buffers.push({byteLength:data.length,uri});writeFileSync(new URL(uri,dir),data);

@@ -91,7 +91,7 @@ public partial class SurveyBoat : Node3D
         var pose = BuildPose(start, yaw, water, nearby, delta);
         GlobalTransform = new Transform3D(new Basis(Vector3.Up, yaw), pose.Origin);
         _deck.GlobalTransform = pose;
-        if (nearby) _feedback.Present(VelocityXZ.Length(), Mooring == BoatMooring.Free ? drive.Y : 0f, delta);
+        if (nearby) _feedback.Present(VelocityXZ.Length(), Mooring == BoatMooring.Free ? drive.Y : 0f, drive.X, delta);
     }
 
     private (Vector3 Position, float Yaw) Navigate(Vector3 start, float yaw, Vector2 input, BoatWater water, float delta)
