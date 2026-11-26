@@ -3,8 +3,6 @@ using System;
 
 public partial class Ocean
 {
-    private const float GridFollowStartMeters = 120f;
-    private const float GridFollowFullMeters = 400f;
     private const float CoastResumeMeters = 180f;
     private const float CoastSuspendMeters = 256f;
     private const float SeawardObserverMinimumMeters = 30f;
@@ -171,9 +169,7 @@ public partial class Ocean
 
     private void UpdateVoyageGrid(Vector2 eye)
     {
-        // Keep the established dense grid at the island until the observer leaves its survey views.
-        float follow = Mathf.SmoothStep(GridFollowStartMeters, GridFollowFullMeters, Mathf.Max(Mathf.Abs(eye.X), Mathf.Abs(eye.Y)));
-        var center = (eye * follow / VoyageGridSnapMeters).Round() * VoyageGridSnapMeters;
+        var center = (eye / VoyageGridSnapMeters).Round() * VoyageGridSnapMeters;
         if (center == _voyageGridCenter) return;
         _voyageGridCenter = center;
         _water.SetShaderParameter("voyage_grid_center", center);

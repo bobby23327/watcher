@@ -633,6 +633,16 @@ vec3 voyage_deep_sky(vec3 ray) {
 	return mix(horizon, sky, smoothstep(0.0, 0.045, ray.y));
 }
 
+float voyage_far_surface_weight(float view_range, float column, bool front) {
+	const vec2 DETAIL_FADE_METERS = vec2(36.0, 88.0);
+	const vec2 COAST_OPTICS_DEPTH_METERS = vec2(10.0, 24.0);
+	const vec2 MIRROR_FADE = vec2(0.0, 0.10);
+	if (!voyage_open_water || !front) return 0.0;
+	return smoothstep(DETAIL_FADE_METERS.x, DETAIL_FADE_METERS.y, view_range)
+			* smoothstep(COAST_OPTICS_DEPTH_METERS.x, COAST_OPTICS_DEPTH_METERS.y, column)
+			* (1.0 - smoothstep(MIRROR_FADE.x, MIRROR_FADE.y, anomaly));
+}
+
 float shade_voyage_depth(vec3 ray, vec3 macro_normal, float view_range, mat3 world_to_view,
 		out vec3 normal, out vec3 pigment, out vec3 emission, out float roughness) {
 	const vec2 DETAIL_RANGE_M = vec2(50.0, 120.0);
@@ -656,6 +666,22 @@ float shade_voyage_depth(vec3 ray, vec3 macro_normal, float view_range, mat3 wor
 	return foam;
 }
 
+void blend_voyage_distance_lod(vec3 ray, vec3 geometric_normal, float view_range, mat3 world_to_view, float far_weight,
+		inout vec3 normal, inout vec3 pigment, inout vec3 emission, inout float roughness, inout float metallic,
+		inout float alpha, inout vec2 foam_light) {
+	vec3 far_normal, far_pigment, far_emission;
+	float far_roughness;
+	float far_foam = shade_voyage_depth(ray, geometric_normal, view_range, world_to_view,
+			far_normal, far_pigment, far_emission, far_roughness);
+	normal = normalize(mix(normal, far_normal, far_weight));
+	pigment = mix(pigment, far_pigment, far_weight);
+	emission = mix(emission, far_emission, far_weight);
+	roughness = mix(roughness, far_roughness, far_weight);
+	metallic *= 1.0 - far_weight;
+	alpha = mix(alpha, 1.0, far_weight);
+	foam_light = mix(foam_light, vec2(far_foam, 0.0), far_weight);
+}
+
 void fragment() {
 	if (hidden_at_waterline(CAMERA_POSITION_WORLD, SCREEN_UV, FRONT_FACING)) discard;
 	float connected = tide_pool_ocean_alpha(water_position.xz, water_position.y);
@@ -665,13 +691,9 @@ void fragment() {
 	vec3 geometric_normal = normalize(mat3(MODEL_MATRIX) * vec3(-surface_gradient.x, 1.0, -surface_gradient.y));
 	float shelf_coverage;
 	vec3 sounding = water_sounding(water_position.xz, shelf_coverage);
-	// Offshore pixels share the true wave geometry but have no visible bottom, wet rock or swash optics.
-	const vec2 DEEP_VOYAGE_DEPTH_M = vec2(18.0, 9.0);
-	const vec2 DEEP_VOYAGE_RANGE_M = vec2(24.0, 80.0);
-	float visual_depth = mix(DEEP_VOYAGE_DEPTH_M.x, DEEP_VOYAGE_DEPTH_M.y,
-			smoothstep(DEEP_VOYAGE_RANGE_M.x, DEEP_VOYAGE_RANGE_M.y, view_range));
+	float far_weight = voyage_far_surface_weight(view_range, water_position.y - sounding.z, FRONT_FACING);
 	sea_sun_visibility = sea_cloud_transmission(world_surface);
-	if (voyage_open_water && FRONT_FACING && anomaly < 0.1 && water_position.y - sounding.z > visual_depth) {
+	if (far_weight >= 1.0) {
 		float deep_foam = shade_voyage_depth(sightline, geometric_normal, view_range, mat3(VIEW_MATRIX), NORMAL, ALBEDO, EMISSION, ROUGHNESS);
 		sea_foam_light = vec2(deep_foam, 0.0);
 		METALLIC = 0.0;
@@ -704,6 +726,10 @@ void fragment() {
 		} else {
 			shade_lower_face(world_normal, sightline, sounding.xy, ALBEDO, EMISSION, ALPHA);
 			ALPHA *= edge.opacity;
+		}
+		if (far_weight > 0.0) {
+			blend_voyage_distance_lod(sightline, geometric_normal, view_range, mat3(VIEW_MATRIX), far_weight,
+					NORMAL, ALBEDO, EMISSION, ROUGHNESS, METALLIC, ALPHA, sea_foam_light);
 		}
 		apply_pool_cover(connected, ALBEDO, EMISSION, SPECULAR, ALPHA);
 	}

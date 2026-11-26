@@ -1,0 +1,123 @@
+using Godot;
+using System;
+using System.Threading.Tasks;
+
+public partial class VoyageWaterSurfaceTest : AsyncSceneTest
+{
+    private const float MaximumGridOffsetMeters = 1.3f;
+    private const float MaximumNearColorError = 0.002f;
+    private const float MaximumFadeColorError = 0.006f;
+    private const float MinimumSurfaceContrast = 0.08f;
+    private const float WaveSeconds = 31.375f;
+    private const int SettleFrames = 4;
+    private static readonly Vector2I FrameSize = new(640, 360);
+    private static readonly Vector2 Offshore = new(512f, 820f);
+    private static readonly Vector2 Rebase = new(1024f, 1024f);
+    private static readonly Rect2 SoundingArea = new(Offshore - Vector2.One * 120f, Vector2.One * 240f);
+    private readonly Node3D _station = new();
+    private readonly Camera3D _eye = new();
+    private Ocean _sea;
+
+    protected override async Task RunTest()
+    {
+        SetUpWater();
+        if (RenderingServer.GetRenderingDevice() != null)
+        {
+            await CompareDepths("near", 7f, 65f, 14f, 44f, MaximumNearColorError);
+            await CompareDepths("fade", 32f, 48f, 13.9f, 14.1f, MaximumFadeColorError);
+        }
+        CheckGridAlongRoute();
+        _eye.QueueFree();
+        _station.QueueFree();
+        Quit();
+    }
+
+    private void SetUpWater()
+    {
+        Root.Size = FrameSize;
+        _eye.Environment = new Godot.Environment { BackgroundMode = Godot.Environment.BGMode.Color,
+            BackgroundColor = new Color(0.16f, 0.21f, 0.27f) };
+        _sea = GD.Load<PackedScene>("res://world/weather/ocean.tscn").Instantiate<Ocean>();
+        _station.AddChild(_sea);
+        Root.AddChild(_station);
+        Root.AddChild(_eye);
+        _eye.MakeCurrent();
+        _sea.SetProcess(false);
+        _sea.EnableVoyage();
+        _sea.SetTideLevel(0);
+        _sea.RestoreVoyageWaveTime(WaveSeconds);
+        _sea.SetAirVelocity(new Vector2(9f, -4f));
+        var sun = new DirectionalLight3D { RotationDegrees = new(-27f, -51f, 0f) };
+        _station.AddChild(sun);
+        _sea.UpdateScattering(sun, _eye.Environment);
+    }
+
+    private async Task CompareDepths(string label, float height, float pitch, float beforeDepth, float afterDepth, float maxError)
+    {
+        _eye.Position = new Vector3(Offshore.X, height, Offshore.Y);
+        _eye.RotationDegrees = new(-pitch, 22f, 0f);
+        _sea._Process(0);
+        using var before = await DrawDepth(beforeDepth, label + "-shelf");
+        using var after = await DrawDepth(afterDepth, label + "-deep");
+        var (error, contrast) = CompareWater(before, after);
+        GD.Print($"Voyage {label} surface: mean RGB error {error:F5}, contrast {contrast:F3}.");
+        if (error > maxError || contrast < MinimumSurfaceContrast)
+            throw new InvalidOperationException($"Voyage {label} water changed abruptly across the sounding level or lost visible wave detail.");
+    }
+
+    private async Task<Image> DrawDepth(float meters, string label)
+    {
+        using var raster = Image.CreateEmpty(4, 4, false, Image.Format.Rf);
+        raster.Fill(new Color(meters, 0, 0));
+        using var texture = ImageTexture.CreateFromImage(raster);
+        _sea.SetVoyageShelf(texture, SoundingArea);
+        for (int i = 0; i < SettleFrames; i++)
+            await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+        var frame = Root.GetTexture().GetImage();
+        if (Array.IndexOf(OS.GetCmdlineUserArgs(), "capture-water") >= 0 &&
+            frame.SavePng($"user://voyage-water-{label}.png") != Error.Ok)
+            throw new System.IO.IOException($"Cannot save the voyage water capture {label}.");
+        return frame;
+    }
+
+    private static (float Error, float Contrast) CompareWater(Image left, Image right)
+    {
+        int minX = left.GetWidth() / 4, maxX = left.GetWidth() - minX;
+        int minY = left.GetHeight() / 4, maxY = left.GetHeight() - minY;
+        float error = 0f, darkest = float.PositiveInfinity, brightest = float.NegativeInfinity;
+        for (int y = minY; y < maxY; y++)
+        for (int x = minX; x < maxX; x++)
+        {
+            Color a = left.GetPixel(x, y), b = right.GetPixel(x, y);
+            error += (Mathf.Abs(a.R - b.R) + Mathf.Abs(a.G - b.G) + Mathf.Abs(a.B - b.B)) / 3f;
+            float brightness = (b.R + b.G + b.B) / 3f;
+            darkest = Mathf.Min(darkest, brightness);
+            brightest = Mathf.Max(brightest, brightness);
+        }
+        return (error / ((maxX - minX) * (maxY - minY)), brightest - darkest);
+    }
+
+    private void CheckGridAlongRoute()
+    {
+        foreach (Vector2 point in new Vector2[] { new(-4, 64), new(-13, 180), new(27, 310), Offshore })
+        {
+            _eye.Position = new Vector3(point.X, 3f, point.Y);
+            _sea._Process(0);
+            RequireGridAt(point);
+        }
+        var shift = new Vector3(Rebase.X, 0, Rebase.Y);
+        _station.Position -= shift;
+        _eye.Position -= shift;
+        _sea.SetVoyageOrigin(Rebase);
+        _sea._Process(0);
+        RequireGridAt(Offshore);
+        GD.Print("The high-resolution voyage grid follows the observer from the harbour through floating-origin shifts.");
+    }
+
+    private void RequireGridAt(Vector2 chartPoint)
+    {
+        var center = ((ShaderMaterial)_sea.MaterialOverride).GetShaderParameter("voyage_grid_center").AsVector2();
+        if (center.DistanceTo(chartPoint) > MaximumGridOffsetMeters)
+            throw new InvalidOperationException($"The dense wave grid is centred at {center} while the observer is at {chartPoint}.");
+    }
+}
