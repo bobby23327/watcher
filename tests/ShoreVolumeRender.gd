@@ -14,7 +14,8 @@ const MIST_LANE := 2
 const MIST_VIEW_HEIGHT_M := 6.0
 const MIST_WIND_MPS := 6.0
 const TEST_WATER_RISE_M := 1.0
-const SURGE_LANES := [0, 6, 7, 8, 9]
+const SURGE_LEAD_LANE := 6
+const SURGE_LANES := [0, SURGE_LEAD_LANE, 7, 8, 9]
 const HISTORY_SIDE := 256
 const HISTORY_SLOTS := 3
 const HISTORY_BANDS := 2
@@ -25,6 +26,9 @@ const SURGE_TAIL_S := 6.7
 const SURGE_END_S := 8.4
 const SURGE_FORM_AGE_S := 2.4
 const SURGE_FALL_AGE_S := 3.7
+const ROOT_VIEW_HEIGHT_M := 18.0
+const ROOT_WATER_LEVELS_M := [-0.45, -2.6]
+const MAX_ROOT_ROW_DROP := 0.25
 const MAX_CHANGE_PER_SAMPLE := 0.18
 const SURGE_CAPTURE_PATH := "res://.godot/shore-volume"
 const SURGE_CAPTURE_FLAG := "--capture-surge"
@@ -80,10 +84,10 @@ func run() -> void:
 		quit(1)
 		return
 	if not await check_surge():
-		push_error("Storm whitewater failed continuity, shape diversity or terrain contact.")
+		push_error("Storm whitewater failed continuity, shape diversity, terrain contact or root feathering.")
 		quit(1)
 		return
-	print("Coastal spray passed roll, relighting, mist drift, surge history, fade, shape and terrain contact.")
+	print("Coastal spray passed roll, relighting, mist drift, surge history, fade, shape, terrain and water contact.")
 	quit()
 
 
@@ -229,9 +233,7 @@ func check_mist_drift() -> bool:
 	spray.hide()
 	var bare := await capture()
 	spray.show()
-	var atlas := Image.create(2, 2, false, Image.FORMAT_RGBAF)
-	atlas.fill(Color(0.0, TEST_WATER_RISE_M, 0.0, 1.0))
-	material.set_shader_parameter("fft_sea_field", ImageTexture.create_from_image(atlas))
+	material.set_shader_parameter("fft_sea_field", uniform_sea_height(TEST_WATER_RISE_M))
 	material.set_shader_parameter("swell_shelter_domain", Vector4.ZERO)
 	material.set_shader_parameter("offshore_rise_m", 0.0)
 	material.set_shader_parameter("fft_sea_gains", Vector2.ZERO)
@@ -245,6 +247,12 @@ func check_mist_drift() -> bool:
 	var drift_m := (wind.x / wind.z - raised.x / raised.z) * MIST_VIEW_HEIGHT_M / SIDE
 	print("Coastal mist vertical lift %.3f m, downwind displacement %.3f m." % [rise_m, drift_m])
 	return absf(rise_m - TEST_WATER_RISE_M) < 0.12 and drift_m > 0.45
+
+
+func uniform_sea_height(height_m: float) -> ImageTexture:
+	var field_image := Image.create(2, 2, false, Image.FORMAT_RGBAF)
+	field_image.fill(Color(0.0, height_m, 0.0, 1.0))
+	return ImageTexture.create_from_image(field_image)
 
 
 func mist_moments(frame: Image, bare: Image) -> Vector3:
@@ -269,7 +277,8 @@ func check_surge() -> bool:
 	var forms := await check_surge_forms(bare)
 	var overlap := await check_overlap(bare)
 	var wall := await check_surge_wall(bare)
-	return lifetime and forms and overlap and wall
+	var feather := await check_surge_root()
+	return lifetime and forms and overlap and wall and feather
 
 
 func set_surge_environment(material: ShaderMaterial) -> void:
@@ -286,19 +295,19 @@ func set_surge_environment(material: ShaderMaterial) -> void:
 	material.set_shader_parameter("spray_activity", 1.0)
 
 
-func set_surge_history(contacts: Array[Color], shores: Array[Color]) -> void:
+func set_surge_history(contacts: Array[Color], shores: Array[Color], lanes: Array = SURGE_LANES) -> void:
 	var history := Image.create_empty(HISTORY_SIDE, HISTORY_SIDE * HISTORY_SLOTS * HISTORY_BANDS, false, Image.FORMAT_RGBAF)
 	var pixel := HISTORY_SIDE / 2
 	var slot_stride := HISTORY_SIDE * HISTORY_BANDS
-	spray.multimesh.instance_count = contacts.size() * SURGE_LANES.size()
+	spray.multimesh.instance_count = contacts.size() * lanes.size()
 	for slot in contacts.size():
 		var row := pixel + slot * slot_stride
 		history.set_pixel(pixel, row, contacts[slot])
 		history.set_pixel(pixel, row + HISTORY_SIDE, shores[slot])
-		for lane_index in SURGE_LANES.size():
-			var instance := slot * SURGE_LANES.size() + lane_index
+		for lane_index in lanes.size():
+			var instance := slot * lanes.size() + lane_index
 			spray.multimesh.set_instance_transform(instance, Transform3D.IDENTITY)
-			var lane: int = SURGE_LANES[lane_index]
+			var lane: int = lanes[lane_index]
 			spray.multimesh.set_instance_custom_data(instance, Color(0.0, 0.0, slot * LANES_PER_SLOT + lane, 0.0))
 	var material := spray.material_override as ShaderMaterial
 	material.set_shader_parameter("coastal_spray_history", ImageTexture.create_from_image(history))
@@ -422,6 +431,62 @@ func check_surge_wall(bare: Image) -> bool:
 		passed = passed and clipped.behind_wall <= 0.025 and clipped.in_front_of_wall >= 0.60 * before.in_front_of_wall
 	spray.material_override = full
 	return passed
+
+
+func check_surge_root() -> bool:
+	eye.set_orthogonal(ROOT_VIEW_HEIGHT_M, 0.05, 64.0)
+	var aim := Vector3(0.0, 4.5, 0.0)
+	eye.look_at_from_position(aim + Vector3.BACK * 32.0, aim)
+	spray.hide()
+	var bare := await capture()
+	spray.show()
+	var full := spray.material_override as ShaderMaterial
+	set_surge_environment(full)
+	set_surge_history([CROWN], [DEEP_HEAD_ON], [SURGE_LEAD_LANE])
+	var passed := true
+	for material: ShaderMaterial in [full, half_spray_material(full)]:
+		spray.material_override = material
+		var result := await check_root_contact(material, bare)
+		passed = passed and result
+	spray.material_override = full
+	return passed
+
+
+func check_root_contact(material: ShaderMaterial, bare: Image) -> bool:
+	material.set_shader_parameter("fft_sea_gains", Vector2.RIGHT)
+	var samples: Array[Vector3] = []
+	for water_level: float in ROOT_WATER_LEVELS_M:
+		material.set_shader_parameter("fft_sea_field", uniform_sea_height(water_level))
+		var frame := await surge_at(SURGE_FALL_AGE_S)
+		samples.append(root_and_sheet_signal(frame, bare))
+		save_surge_frame(frame, "root-%s-%.2f" % [material.shader.resource_path.get_file().get_basename(), water_level])
+	var before := samples[0]
+	var after := samples[1]
+	var row_drop := (SIDE / ROOT_VIEW_HEIGHT_M) * after.z / maxf(after.x, 0.001)
+	print("Whitewater at two wave heights, %s: root %.3f -> %.3f, sheet %.3f -> %.3f, exposed row drop %.1f%%."
+			% [material.shader.resource_path, before.x, after.x, before.y, after.y, row_drop * 100.0])
+	return before.x > 0.1 and after.x < 0.75 * before.x \
+			and before.y > 3.0 and absf(after.y - before.y) < 0.01 * before.y and row_drop < MAX_ROOT_ROW_DROP
+
+
+func root_and_sheet_signal(frame: Image, bare: Image) -> Vector3:
+	var root_row := roundi(eye.unproject_position(Vector3.ZERO).y)
+	var rows_per_meter := roundi(SIDE / ROOT_VIEW_HEIGHT_M)
+	var root_start := root_row - rows_per_meter
+	var root_end := root_row + ceili(1.6 * rows_per_meter)
+	var sheet_row := root_row - 6 * rows_per_meter
+	var totals := Vector3.ZERO
+	var previous_row := 0.0
+	for y in root_end:
+		if y >= sheet_row and y < root_start: continue
+		var row_signal := 0.0
+		for x in SIDE:
+			row_signal += absf(frame.get_pixel(x, y).get_luminance() - bare.get_pixel(x, y).get_luminance())
+		if y < sheet_row: totals.y += row_signal
+		if y >= root_start and y < root_row: totals.x += row_signal
+		if y > root_start: totals.z = maxf(totals.z, previous_row - row_signal)
+		previous_row = row_signal
+	return totals
 
 
 func bind_mock_cliff(material: ShaderMaterial, wall_x: float) -> void:
