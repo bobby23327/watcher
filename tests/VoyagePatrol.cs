@@ -10,12 +10,15 @@ public partial class VoyagePatrol : AsyncSceneTest
     private const string Tie = "voyage_tie";
     private const string Tune = "voyage_beacon";
     private const string Forward = "survey_forward";
+    private const string Reverse = "survey_back";
     private const string Port = "survey_left";
     private const string Starboard = "survey_right";
+    private const string Surface = "survey_rise";
     private const float SpawnClearance = 0.10f;
     private const float OpenWaterPathX = 21f;
     private const float ArrivalTolerance = 0.7f;
     private const float SwimPlacementDepth = 1.4f;
+    private const float LadderSideClearance = 0.5f;
     private const float WheelLockDegrees = 108f;
     private const int WheelSettleTicks = 45;
     private static readonly Vector3 SeatedEyes = Vector3.Up * 1.10f;
@@ -301,13 +304,12 @@ public partial class VoyagePatrol : AsyncSceneTest
         await Tap(Use);
         Require(!Player.Piloting, "The player could not leave the helm in open water.");
         Require(Player.GetParent() == _game && Player.Lens.TopLevel, "Leaving the slot must restore the on-foot hierarchy.");
-        var ladder = Voyage.Boat.Ladder.GlobalPosition;
-        var starboard = (Voyage.Boat.GlobalBasis.X with { Y = 0f }).Normalized();
-        var inWater = ladder + starboard * 0.5f;
+        var inWater = SwimBesideLadder();
         inWater.Y = _game.Station.SeaHeightAt(new(inWater.X, inWater.Z)) - SwimPlacementDepth;
         Player.PlaceVoyager(inWater, Mathf.Pi, 0f, Vector3.Zero);
         await Ticks(2);
         Require(Player.CurrentMedium != SurveyWalker.Medium.Land, "Open-water swimmer was treated as walking.");
+        await SurfaceNearLadder();
         float ladderDistance = Player.GlobalPosition.DistanceTo(Voyage.Boat.Ladder.GlobalPosition);
         bool deckClear = Player.HasStandingRoom(Voyage.Boat.DeckExit.GlobalPosition);
         await Tap(Use);
@@ -315,6 +317,40 @@ public partial class VoyagePatrol : AsyncSceneTest
             $"Could not climb aboard from the water. Ladder distance {ladderDistance:F2} m, deck clear {deckClear}.");
         await Tap(Use);
         Require(Player.Piloting, "The pilot could not return to the helm.");
+    }
+
+    private Vector3 SwimBesideLadder()
+    {
+        var starboard = (Voyage.Boat.GlobalBasis.X with { Y = 0f }).Normalized();
+        return Voyage.Boat.Ladder.GlobalPosition + starboard * LadderSideClearance;
+    }
+
+    private async Task SurfaceNearLadder()
+    {
+        const float BoardingDistance = 2.0f;
+        const float SwimCorrectionPerMeter = 0.6f;
+        const int SurfaceBudgetSeconds = 6;
+        ulong deadline = Engine.GetPhysicsFrames() + (ulong)(SurfaceBudgetSeconds * Engine.PhysicsTicksPerSecond);
+        Input.ActionPress(Surface);
+        try
+        {
+            while (Engine.GetPhysicsFrames() < deadline)
+            {
+                float distance = Player.GlobalPosition.DistanceTo(Voyage.Boat.Ladder.GlobalPosition);
+                if (Player.CurrentMedium == SurveyWalker.Medium.Surface && distance <= BoardingDistance) return;
+                var local = Player.GlobalBasis.Inverse() * (SwimBesideLadder() - Player.GlobalPosition);
+                SetMovement(new Vector2(local.X, local.Z) * SwimCorrectionPerMeter);
+                await Ticks(4);
+            }
+            float remaining = Player.GlobalPosition.DistanceTo(Voyage.Boat.Ladder.GlobalPosition);
+            throw new InvalidOperationException($"Swimmer could not reach the moving ladder. Range {remaining:F2}m, " +
+                $"water depth {Player.WaterDepth:F2}m, medium {Player.CurrentMedium}.");
+        }
+        finally
+        {
+            Input.ActionRelease(Surface);
+            SetMovement(Vector2.Zero);
+        }
     }
 
     private async Task CheckSavedHelm()
@@ -381,9 +417,7 @@ public partial class VoyagePatrol : AsyncSceneTest
         }
         finally
         {
-            Input.ActionRelease(Forward);
-            Input.ActionRelease(Port);
-            Input.ActionRelease(Starboard);
+            SetMovement(Vector2.Zero);
         }
     }
 
@@ -391,8 +425,10 @@ public partial class VoyagePatrol : AsyncSceneTest
     {
         const float MooringArrivalRadius = 2.5f;
         const float MooringApproachSpeed = 0.75f;
+        const float AimSouthOfMooring = 1.25f;
         const int CourseUpdateTicks = 6;
-        const int ApproachBudgetSeconds = 24;
+        const int ApproachBudgetSeconds = 30;
+        var aim = mooring + Vector2.Down * AimSouthOfMooring;
         var boat = Voyage.Boat;
         int tickRate = Engine.PhysicsTicksPerSecond;
         ulong started = Engine.GetPhysicsFrames();
@@ -401,37 +437,58 @@ public partial class VoyagePatrol : AsyncSceneTest
         while (Engine.GetPhysicsFrames() < deadline)
         {
             Require(Player.Piloting, "Legacy approach lost the helm.");
-            Vector2 offset = mooring - BoatChartPoint();
-            float range = offset.Length();
+            var point = BoatChartPoint();
+            float range = mooring.DistanceTo(point);
             nearest = Mathf.Min(nearest, range);
-            if (range < MooringArrivalRadius && boat.VelocityXZ.Length() <= MooringApproachSpeed)
+            float speed = boat.VelocityXZ.Length();
+            if (range < MooringArrivalRadius && speed <= MooringApproachSpeed)
             {
                 float seconds = (Engine.GetPhysicsFrames() - started) / (float)tickRate;
-                GD.Print($"Steered LEGACY approach reached {range:F2}m at {boat.VelocityXZ.Length():F2}m/s in {seconds:F1}s.");
+                GD.Print($"Steered LEGACY approach reached {range:F2}m at {speed:F2}m/s in {seconds:F1}s.");
                 return;
             }
-            SetApproachControls(offset, coast: range < MooringArrivalRadius);
+            SetMovement(range < MooringArrivalRadius ? Vector2.Zero : ApproachControls(aim - point));
             await Ticks(CourseUpdateTicks);
         }
         throw new InvalidOperationException(LegacyApproachFailure(mooring, nearest, ApproachBudgetSeconds));
     }
 
-    private void SetApproachControls(Vector2 offset, bool coast)
+    private Vector2 ApproachControls(Vector2 offset)
     {
-        const float FullRudderAngle = 0.45f;
-        const float ThrottleFalloffMeters = 14f;
+        const float FullRudderAngle = 0.24f;
+        const float GroundSpeedPerMeter = 0.28f;
+        const float MaximumGroundSpeed = 2.65f;
+        var towardAim = (offset * GroundSpeedPerMeter).LimitLength(MaximumGroundSpeed);
+        var throughWater = towardAim - BoatDrift();
+        var bow = BoatDrive.Forward(Voyage.Boat.GlobalRotation.Y);
+        float rudder = Mathf.Clamp(bow.AngleTo(throughWater) / FullRudderAngle, -1f, 1f);
+        float throttle = throughWater.Length() / BoatDrive.CruiseMetersPerSecond;
+        return new(rudder, -throttle);
+    }
+
+    private Vector2 BoatDrift()
+    {
+        var weather = _game.Station.Ocean;
+        var position = Voyage.Boat.GlobalPosition;
+        var point = new Vector2(position.X, position.Z);
+        var water = weather.Sea.SampleVoyageDrift(point);
+        return BoatDrive.Drift(new(water.Height, weather.Sea.MeanVoyageDepthAt(point), water.Velocity,
+            weather.SampleAt(position).Velocity));
+    }
+
+    private static void SetMovement(Vector2 axes)
+    {
         Input.ActionRelease(Port);
         Input.ActionRelease(Starboard);
-        if (coast)
-        {
-            Input.ActionRelease(Forward);
-            return;
-        }
-        var bow = BoatDrive.Forward(Voyage.Boat.GlobalRotation.Y);
-        float rudder = Mathf.Clamp(bow.AngleTo(offset) / FullRudderAngle, -1f, 1f);
-        if (rudder < 0f) Input.ActionPress(Port, -rudder);
-        else if (rudder > 0f) Input.ActionPress(Starboard, rudder);
-        Input.ActionPress(Forward, Mathf.Clamp(offset.Length() / ThrottleFalloffMeters, 0.22f, 0.8f));
+        Input.ActionRelease(Forward);
+        Input.ActionRelease(Reverse);
+        if (axes.IsZeroApprox()) return;
+        // ReadAxes uses GetVector's circular deadzone, including when the test uses analog action strengths.
+        float deadzone = (InputMap.ActionGetDeadzone(Port) + InputMap.ActionGetDeadzone(Starboard)
+            + InputMap.ActionGetDeadzone(Forward) + InputMap.ActionGetDeadzone(Reverse)) * 0.25f;
+        var input = axes.Normalized() * Mathf.Lerp(deadzone, 1f, Mathf.Min(axes.Length(), 1f));
+        if (input.X != 0f) Input.ActionPress(input.X < 0f ? Port : Starboard, Mathf.Abs(input.X));
+        if (input.Y != 0f) Input.ActionPress(input.Y < 0f ? Forward : Reverse, Mathf.Abs(input.Y));
     }
 
     private Vector2 BoatChartPoint()
