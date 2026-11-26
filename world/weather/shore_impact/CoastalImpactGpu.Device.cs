@@ -6,7 +6,7 @@ internal sealed partial class CoastalImpactGpu
 {
     private readonly RenderingDevice _device;
     private readonly RDShaderFile _source;
-    private Rid _shader, _pipeline, _eventImage, _spentImage, _clamp, _wrap, _cellBuffer, _cellSet, _seaSet;
+    private Rid _shader, _pipeline, _eventImage, _spentImage, _sprayImage, _clamp, _wrap, _cellBuffer, _cellSet, _seaSet;
     private Fields _bound;
 
     private void Initialize()
@@ -20,13 +20,15 @@ internal sealed partial class CoastalImpactGpu
         _wrap = Sampler(RenderingDevice.SamplerRepeatMode.Repeat);
         _eventImage = Image(RenderingDevice.DataFormat.R32G32B32A32Sfloat);
         _spentImage = Image(RenderingDevice.DataFormat.R32Uint);
-        ClearHistory();
+        _sprayImage = Image(RenderingDevice.DataFormat.R32G32B32A32Sfloat, Side * SpraySlots * SprayBands);
+        ClearHistory(clearSpray: true);
         _events.TextureRdRid = _eventImage;
+        _sprayHistory.TextureRdRid = _sprayImage;
     }
 
-    private Rid Image(RenderingDevice.DataFormat format)
+    private Rid Image(RenderingDevice.DataFormat format, int height = Side)
     {
-        using var layout = new RDTextureFormat { Width = Side, Height = Side, Format = format,
+        using var layout = new RDTextureFormat { Width = Side, Height = (uint)height, Format = format,
             UsageBits = RenderingDevice.TextureUsageBits.StorageBit | RenderingDevice.TextureUsageBits.SamplingBit
                 | RenderingDevice.TextureUsageBits.CanCopyFromBit | RenderingDevice.TextureUsageBits.CanCopyToBit };
         using var view = new RDTextureView();
@@ -41,11 +43,17 @@ internal sealed partial class CoastalImpactGpu
         return Require(_device.SamplerCreate(state), "coastal sampler");
     }
 
-    private void ClearHistory()
+    private void ClearHistory(bool clearSpray)
     {
-        foreach (var image in new[] { _eventImage, _spentImage })
-            if (_device.TextureClear(image, new Color(0, 0, 0, 0), 0, 1, 0, 1) != Error.Ok)
-                throw new InvalidOperationException("Could not clear coastal impact history.");
+        ClearImage(_eventImage);
+        ClearImage(_spentImage);
+        if (clearSpray) ClearImage(_sprayImage);
+    }
+
+    private void ClearImage(Rid image)
+    {
+        if (_device.TextureClear(image, new Color(0, 0, 0, 0), 0, 1, 0, 1) != Error.Ok)
+            throw new InvalidOperationException("Could not clear coastal impact history.");
     }
 
     private void Evaluate(Forcing forcing, Fields input, Survey survey)
@@ -71,7 +79,8 @@ internal sealed partial class CoastalImpactGpu
         var bytes = MemoryMarshal.AsBytes(cells.AsSpan()).ToArray();
         _cellBuffer = Require(_device.StorageBufferCreate((uint)bytes.Length, bytes), "coastal cell buffer");
         _cellSet = CreateSet(0, Binding(0, RenderingDevice.UniformType.StorageBuffer, _cellBuffer),
-            Binding(1, RenderingDevice.UniformType.Image, _eventImage), Binding(2, RenderingDevice.UniformType.Image, _spentImage));
+            Binding(1, RenderingDevice.UniformType.Image, _eventImage), Binding(2, RenderingDevice.UniformType.Image, _spentImage),
+            Binding(3, RenderingDevice.UniformType.Image, _sprayImage));
     }
 
     private void BindSea(Fields input)
@@ -116,6 +125,8 @@ internal sealed partial class CoastalImpactGpu
     {
         _events.TextureRdRid = default;
         _events.Dispose();
+        _sprayHistory.TextureRdRid = default;
+        _sprayHistory.Dispose();
         if (_seaSet.IsValid && _device.UniformSetIsValid(_seaSet)) Free(ref _seaSet);
         Free(ref _cellSet);
         Free(ref _cellBuffer);
@@ -123,6 +134,7 @@ internal sealed partial class CoastalImpactGpu
         Free(ref _shader);
         Free(ref _eventImage);
         Free(ref _spentImage);
+        Free(ref _sprayImage);
         Free(ref _clamp);
         Free(ref _wrap);
     }

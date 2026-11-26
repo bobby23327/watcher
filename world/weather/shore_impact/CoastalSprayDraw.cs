@@ -5,7 +5,9 @@ internal sealed class CoastalSprayDraw : IDisposable
 {
     private const string AssetRoot = "res://world/weather/shore_impact/";
     private const int AfterSeaPriority = 2;
-    private static readonly Aabb FlightBounds = new(new Vector3(-168, -10, -168), new Vector3(336, 92, 336));
+    private static readonly Aabb FlightBounds = new(new Vector3(-192, -12, -192), new Vector3(384, 94, 384));
+    private static readonly StringName[] SurfaceInputs =
+        ["u_TideLevel", "orbital_steepness", "particle_wave_field", "particle_wave_times", "particle_wave_gain"];
     private readonly Surf _owner;
     private readonly ShaderMaterial _spray;
     private ShaderMaterial _offscreen;
@@ -15,19 +17,17 @@ internal sealed class CoastalSprayDraw : IDisposable
     private Texture2D _bed;
     private float _seaRise = float.NaN;
 
-    public CoastalSprayDraw(Surf owner, Texture2D events)
+    public CoastalSprayDraw(Surf owner, Texture2Drd history)
     {
         _owner = owner ?? throw new ArgumentNullException(nameof(owner));
-        ArgumentNullException.ThrowIfNull(events);
+        ArgumentNullException.ThrowIfNull(history);
         _spray = LoadSpray();
         _cutout = Cutout();
+        _spray.SetShaderParameter("use_spray_history", true);
+        _spray.SetShaderParameter("coastal_spray_history", history);
         // D3D12 4.7.2 can lose its device when Forward+ submits an indexed indirect MultiMesh.
-        if (RenderingServer.GetCurrentRenderingDriverName().Equals("d3d12", StringComparison.OrdinalIgnoreCase))
-        {
-            _spray.SetShaderParameter("fixed_coastal_cells", true);
-            _spray.SetShaderParameter("coastal_events", events);
-        }
-        else _indirect = new CoastalSprayDrawIndirect(events, owner, _cutout, FlightBounds);
+        if (!RenderingServer.GetCurrentRenderingDriverName().Equals("d3d12", StringComparison.OrdinalIgnoreCase))
+            _indirect = new CoastalSprayDrawIndirect(history, owner, _cutout, FlightBounds);
         owner.CustomAabb = FlightBounds;
         owner.MaterialOverride = _spray;
     }
@@ -55,15 +55,44 @@ internal sealed class CoastalSprayDraw : IDisposable
             new(0.963f, 1), new(0, 1), new(0, 0.846f), new(0.118f, 0.485f)];
         Vector2[] round = [new(0.29f, 0), new(0.71f, 0), new(1, 0.29f), new(1, 0.71f),
             new(0.71f, 1), new(0.29f, 1), new(0, 0.71f), new(0, 0.29f)];
+        var columnUv = SubdivideOutline(outline, new Vector2(0.5f, 0.67f));
+        var roundUv = SubdivideOutline(round, Vector2.One * 0.5f);
         using var arrays = new Godot.Collections.Array();
         arrays.Resize((int)Mesh.ArrayType.Max);
-        arrays[(int)Mesh.ArrayType.Vertex] = Array.ConvertAll(outline, uv => new Vector3(uv.X - 0.5f, 1 - uv.Y, 0));
-        arrays[(int)Mesh.ArrayType.TexUV] = outline;
-        arrays[(int)Mesh.ArrayType.TexUV2] = round;
-        arrays[(int)Mesh.ArrayType.Index] = new int[] { 0, 1, 2, 0, 2, 3, 0, 3, 4, 0, 4, 5, 0, 5, 6, 0, 6, 7 };
+        arrays[(int)Mesh.ArrayType.Vertex] = Array.ConvertAll(columnUv, uv => new Vector3(uv.X - 0.5f, 1 - uv.Y, 0));
+        arrays[(int)Mesh.ArrayType.TexUV] = columnUv;
+        arrays[(int)Mesh.ArrayType.TexUV2] = roundUv;
+        arrays[(int)Mesh.ArrayType.Index] = SheetTriangles(outline.Length);
         var mesh = new ArrayMesh();
         mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays);
         return mesh;
+    }
+
+    private static Vector2[] SubdivideOutline(Vector2[] rim, Vector2 center)
+    {
+        // One interior ring lets the falling sheet bow away from the rock across its width.
+        const float innerRing = 0.54f;
+        var uv = new Vector2[1 + 2 * rim.Length];
+        uv[0] = center;
+        for (int i = 0; i < rim.Length; i++)
+        {
+            uv[1 + i] = center.Lerp(rim[i], innerRing);
+            uv[1 + i + rim.Length] = rim[i];
+        }
+        return uv;
+    }
+
+    private static int[] SheetTriangles(int spokes)
+    {
+        var indices = new int[9 * spokes];
+        for (int i = 0; i < spokes; i++)
+        {
+            int a = 1 + i, b = 1 + (i + 1) % spokes, k = i * 9;
+            indices[k] = 0; indices[k + 1] = a; indices[k + 2] = b;
+            indices[k + 3] = a; indices[k + 4] = a + spokes; indices[k + 5] = b + spokes;
+            indices[k + 6] = a; indices[k + 7] = b + spokes; indices[k + 8] = b;
+        }
+        return indices;
     }
 
     internal ShaderMaterial BindOffscreen()
@@ -97,15 +126,13 @@ internal sealed class CoastalSprayDraw : IDisposable
         else _owner.Multimesh = CoastalSprayDrawCells.Build(cells, _cutout, FlightBounds);
     }
 
-    public void Advance(float clock, Vector2 windMps, float activity, float swellRmsM)
+    public void Advance(float clock, Vector2 windMps, float activity)
     {
         if (!float.IsFinite(clock) || !windMps.IsFinite() || !(activity >= 0 && activity <= 1))
             throw new ArgumentOutOfRangeException(nameof(clock), "Invalid coastal spray forcing.");
-        if (!float.IsFinite(swellRmsM) || swellRmsM < 0) throw new ArgumentOutOfRangeException(nameof(swellRmsM));
         SetInput("impact_clock", clock);
         SetInput("spray_wind_mps", windMps);
         SetInput("spray_activity", activity);
-        SetInput("surge_swell_rms_m", swellRmsM);
         var coast = _owner.GlobalTransform;
         if (coast != _coast)
         {
@@ -116,7 +143,7 @@ internal sealed class CoastalSprayDraw : IDisposable
         var observer = _owner.GetViewport().GetCamera3D();
         // Editor previews without an observer retain the main sheet and omit close-up detail.
         var eye = observer == null ? new Vector3(0, FlightBounds.End.Y + 100, 0) : _owner.ToLocal(observer.GlobalPosition);
-        _indirect.Advance(clock, activity, swellRmsM, eye);
+        _indirect.Advance(clock, activity, eye);
     }
 
     public void SetWindField(Texture2D coastWind)
@@ -126,10 +153,15 @@ internal sealed class CoastalSprayDraw : IDisposable
         SetInput("has_coastal_wind", true);
     }
 
-    internal void BindMistWaterline(FftSea waves, CoastalBathymetry bed, float rise)
+    internal void BindSurface(FftSea waves, CoastalBathymetry bed, ShaderMaterial water, float rise)
     {
         waves.BindTo(_spray);
         if (_owner.Resolution == Surf.SprayResolution.Half) waves.BindTo(_offscreen);
+        foreach (var input in SurfaceInputs)
+        {
+            using var value = water.GetShaderParameter(input);
+            SetInput(input, value);
+        }
         if (_bed != bed.Texture)
         {
             _bed = bed.Texture;
@@ -139,6 +171,12 @@ internal sealed class CoastalSprayDraw : IDisposable
         if (_seaRise == rise) return;
         _seaRise = rise;
         SetInput("offshore_rise_m", rise);
+    }
+
+    internal void BindRockWaterlines(RockWaterlineField rock)
+    {
+        rock.Bind(_spray);
+        if (_offscreen != null) rock.Bind(_offscreen);
     }
 
     public void SetSkyFill(Vector3 skyFill) => SetInput("coastal_sky_fill", skyFill);

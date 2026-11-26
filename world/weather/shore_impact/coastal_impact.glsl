@@ -7,6 +7,7 @@
 #include "res://world/weather/special/rogue_barrier.gdshaderinc"
 #include "res://world/weather/special/clapotis.gdshaderinc"
 #include "res://world/weather/special/combined_wave_shape.gdshaderinc"
+#include "res://world/weather/shore_impact/coastal_surge.gdshaderinc"
 
 layout(local_size_x = 64) in;
 
@@ -19,6 +20,7 @@ struct Cell {
 layout(set = 0, binding = 0, std430) readonly buffer Coast { Cell cells[]; };
 layout(set = 0, binding = 1, rgba32f) uniform image2D impacts;
 layout(set = 0, binding = 2, r32ui) uniform uimage2D spent;
+layout(set = 0, binding = 3, rgba32f) uniform image2D spray_history;
 layout(set = 1, binding = 0) uniform sampler2D fft_atlas;
 layout(set = 1, binding = 1) uniform sampler2D shelter;
 layout(set = 1, binding = 2) uniform sampler2D bed;
@@ -59,6 +61,14 @@ const float MIN_IMPULSE = 0.065;
 const vec2 BEACH_PACKET_HEIGHT_M = vec2(0.035, 0.23);
 const vec2 BEACH_PACKET_RISE_MPS = vec2(0.045, 0.38);
 const float SPILLING_BORE_ENERGY = 0.58;
+const float SPRAY_APPROACH_PROBE_M = 4.2;
+const vec2 SURVEY_DEPTH_M = vec2(-2.0, 48.0);
+
+struct IncomingWave {
+    float amplitude_m;
+    float incidence;
+    float along;
+};
 
 // fft_sampling.gdshaderinc stores three padded layers per cascade, then the second snapshot.
 vec3 fft_snapshot(vec2 p, float domain, int cascade, int frame) {
@@ -124,14 +134,17 @@ vec2 coastal_surface(vec2 p, vec2 packet) {
     return height_and_rate(pair, sea.fft_times) + packet;
 }
 
-vec2 incident_exposure(Cell cell, vec2 upstream) {
+vec2 incident_exposure(Cell cell, vec2 upstream, out vec2 direction) {
     bool wrapped = cell.kind == PILE || cell.kind == ISOLATED_ROCK;
+    direction = sea.heading;
     float incidence = wrapped ? 1.0 : max(0.0, -dot(cell.outward, sea.heading));
     float exposure = transmission(upstream);
     if (sea.primary.w > 0.0) {
         vec2 across = normalize(sea.crossing.xy);
         float cross_exposure = directional_transmission(cell.position - UPSTREAM_PROBE_M * across, crossing_shelter, sea.crossing_blend);
-        incidence = max(incidence * exposure, cross_exposure * (wrapped ? 1.0 : max(0.0, -dot(cell.outward, across))));
+        float crossing_incidence = cross_exposure * (wrapped ? 1.0 : max(0.0, -dot(cell.outward, across)));
+        if (crossing_incidence > incidence * exposure) direction = across;
+        incidence = max(incidence * exposure, crossing_incidence);
         exposure = max(exposure, cross_exposure);
         incidence /= max(exposure, 0.0001);
     }
@@ -146,9 +159,16 @@ vec2 incident_exposure(Cell cell, vec2 upstream) {
     return vec2(incidence, exposure);
 }
 
-float swell_impulse(Cell cell, vec2 surface) {
+float wind_wave_relief(vec2 p) {
+    vec2 samples = vec2(fft_snapshot(p, CHOP_DOMAIN_M, 1, 0).y, fft_snapshot(p, CHOP_DOMAIN_M, 1, 1).y);
+    return length(height_and_rate(samples, sea.fft_times) * vec2(1.0, 0.32)) * sea.fft_gains.y;
+}
+
+float swell_impulse(Cell cell, vec2 surface, out IncomingWave incoming) {
     vec2 upstream = cell.position - UPSTREAM_PROBE_M * sea.heading;
-    vec2 incident = incident_exposure(cell, upstream);
+    vec2 direction;
+    vec2 incident = incident_exposure(cell, upstream, direction);
+    incoming = IncomingWave(0.0, incident.x, dot(direction, vec2(cell.outward.y, -cell.outward.x)));
     float crest_gate = mix(CREST_GATE_M.x, CREST_GATE_M.y, clamp(sea.fft_gains.x / INCIDENT_AMPLITUDE_M.y, 0.0, 1.0));
     if (surface.x < crest_gate || surface.y <= RISE_BAND_MPS.x || incident.y <= SHELTER_CUTOFF.x) return 0.0;
     vec2 snapshots = vec2(fft_snapshot(upstream, SWELL_DOMAIN_M, 0, 0).y, fft_snapshot(upstream, SWELL_DOMAIN_M, 0, 1).y);
@@ -158,6 +178,7 @@ float swell_impulse(Cell cell, vec2 surface) {
     if (sea.primary.w > 0.0) amplitude = length(vec3(amplitude, sea.primary.w, sea.crossing.w));
     if ((abs(sea.signed_count) & 7) != 0)
         amplitude = max(amplitude, length(surface * vec2(1.0, SWELL_RATE_TO_HEIGHT_S)));
+    incoming.amplitude_m = amplitude;
     float swell = smoothstep(INCIDENT_AMPLITUDE_M.x, INCIDENT_AMPLITUDE_M.y, amplitude);
     float rise = smoothstep(RISE_BAND_MPS.x, RISE_BAND_MPS.y, surface.y);
     return sea.activity * incident.x * incident.y * smoothstep(SHELTER_CUTOFF.x, SHELTER_CUTOFF.y, incident.y) * swell * sqrt(rise);
@@ -176,6 +197,41 @@ float cooldown(ivec2 pixel) {
     return mix(COOLDOWN_SECONDS.x, COOLDOWN_SECONDS.y, float(salt & 65535u) / 65535.0);
 }
 
+float approach_depth(Cell cell) {
+    vec2 probe = cell.position + cell.outward * SPRAY_APPROACH_PROBE_M;
+    vec4 sounding = textureLod(bed, probe * sea.coastal_grid.xy + sea.coastal_grid.zw, 0.0);
+    return max(0.0, mix(SURVEY_DEPTH_M.x, SURVEY_DEPTH_M.y, sounding.r) + sounding.b * sea.sea_rise);
+}
+
+void preserve_spray(Cell cell, ivec2 pixel, vec4 hit, vec2 surface, IncomingWave incoming) {
+    float depth = approach_depth(cell);
+    float wind_relief = wind_wave_relief(cell.position - UPSTREAM_PROBE_M * sea.heading);
+    float amplitude = length(vec2(incoming.amplitude_m, 0.64 * wind_relief));
+    float impulse_m = max(surface.x, 0.76 * amplitude) + 0.24 * min(surface.y, 5.0);
+    float depth_gain = mix(0.66, 1.12, smoothstep(1.0, 7.5, depth));
+    // Retain the incident drive before mapping it to any particular lobe or lifetime.
+    float drive = impulse_m * sqrt(hit.z) * depth_gain;
+    for (int slot = 0; slot < SPRAY_HISTORY_SLOTS; slot++) {
+        ivec2 address = spray_record_pixel(pixel, slot, 0);
+        vec4 previous = imageLoad(spray_history, address);
+        // A closely spaced crest can renew surface foam while all airborne bursts are still visible.
+        if (previous.z > 0.0 && sea.clock - previous.x < spray_retention(previous, cell.kind == PILE)) continue;
+        imageStore(spray_history, address, vec4(hit.xyz, drive));
+        imageStore(spray_history, spray_record_pixel(pixel, slot, 1),
+            vec4(incoming.along, incoming.incidence, depth, cell.kind == ISOLATED_ROCK ? 1.0 : 0.0));
+        return;
+    }
+}
+
+void clear_strikes(ivec2 pixel) {
+    imageStore(impacts, pixel, vec4(0));
+    imageStore(spent, pixel, uvec4(0));
+    for (int slot = 0; slot < SPRAY_HISTORY_SLOTS; slot++) {
+        for (int band = 0; band < SPRAY_HISTORY_BANDS; band++)
+            imageStore(spray_history, spray_record_pixel(pixel, slot, band), vec4(0));
+    }
+}
+
 void strike(Cell cell, ivec2 pixel) {
     vec2 packet = packet_surface(cell.position);
     vec2 surface = coastal_surface(cell.position, packet);
@@ -184,14 +240,17 @@ void strike(Cell cell, ivec2 pixel) {
         return;
     }
     if (imageLoad(spent, pixel).r != 0u) return;
-    float energy = swell_impulse(cell, surface);
+    IncomingWave incoming;
+    float energy = swell_impulse(cell, surface, incoming);
     if (cell.kind == BEACH) energy = max(energy, beach_packet_impulse(surface, packet));
     vec4 last = imageLoad(impacts, pixel);
     if (energy < MIN_IMPULSE || (last.b > 0.0 && sea.clock - last.r < cooldown(pixel))) return;
     vec2 uv = cell.position * sea.coastal_grid.xy + sea.coastal_grid.zw;
     float waterline = textureLod(bed, uv, 0.0).b * sea.sea_rise + surface.x;
     int surface_kind = cell.kind == ISOLATED_ROCK ? ROCK : cell.kind;
-    imageStore(impacts, pixel, vec4(sea.clock, waterline, energy, float(surface_kind)));
+    vec4 hit = vec4(sea.clock, waterline, energy, float(surface_kind));
+    imageStore(impacts, pixel, hit);
+    if (cell.kind != BEACH) preserve_spray(cell, pixel, hit, surface, incoming);
     imageStore(spent, pixel, uvec4(1));
 }
 
@@ -200,9 +259,6 @@ void main() {
     if (index >= (abs(sea.signed_count) >> 3)) return;
     Cell cell = cells[index];
     ivec2 pixel = ivec2(floor(cell.position + vec2(imageSize(impacts)) * 0.5));
-    if (sea.signed_count < 0 && cell.changed != 0) {
-        imageStore(impacts, pixel, vec4(0));
-        imageStore(spent, pixel, uvec4(0));
-    }
+    if (sea.signed_count < 0 && cell.changed != 0) clear_strikes(pixel);
     if (cell.kind != RETIRED && sea.activity > 0.0) strike(cell, pixel);
 }

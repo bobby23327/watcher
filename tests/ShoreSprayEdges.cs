@@ -67,7 +67,7 @@ public partial class ShoreSprayEdges : AsyncSceneTest
         sheet.SetInstanceCustomData(0, new Color(0, FixtureEnergy, 0, 0.36f));
         surf.Multimesh = sheet;
         var material = (ShaderMaterial)surf.MaterialOverride;
-        material.SetShaderParameter("fixed_coastal_cells", false);
+        material.SetShaderParameter("use_spray_history", false);
         material.SetShaderParameter("coast_from_world", surf.GlobalTransform.AffineInverse());
         material.SetShaderParameter("impact_clock", FixtureAge);
         material.SetShaderParameter("coastal_sky_fill", new Vector3(0.73f, 0.81f, 0.86f));

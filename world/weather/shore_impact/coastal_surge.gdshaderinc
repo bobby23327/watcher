@@ -1,25 +1,97 @@
-const int SURGE_LEFT = 6;
-const int SURGE_RIGHT = 7;
+const int SPRAY_COLUMN = 0;
+const int SPRAY_RING = 1;
+const int SPRAY_MIST = 2;
+const int SPRAY_FIRST_DROP = 3;
+const int SURGE_LEAD = 6;
+const int SURGE_FLANK = 7;
 const int SURGE_APRON = 8;
-const vec2 SURGE_ENERGY = vec2(0.52, 0.87);
-const vec2 SURGE_SWELL_RMS_M = vec2(1.14, 1.68);
-const vec2 SURGE_WING_LIFETIME_S = vec2(2.55, 4.05);
-const vec2 SURGE_APRON_LIFETIME_S = vec2(2.30, 3.65);
-const float SURGE_FIRST_WING_DELAY_S = 0.08;
-const float SURGE_SECOND_WING_DELAY_S = 0.22;
-const float SURGE_MAX_LIFETIME_S = SURGE_WING_LIFETIME_S.y + SURGE_SECOND_WING_DELAY_S;
+const int SURGE_VEIL = 9;
+const int SPRAY_LANES = 10;
+const int SPRAY_HISTORY_SLOTS = 3;
+const int SPRAY_HISTORY_BANDS = 2;
+const int SPRAY_FIELD_SIDE = 256;
 
-float surge_weight(float energy, float swell_rms_m) {
-    return smoothstep(SURGE_ENERGY.x, SURGE_ENERGY.y, energy)
-        * smoothstep(SURGE_SWELL_RMS_M.x, SURGE_SWELL_RMS_M.y, swell_rms_m);
+const int SURGE_CROWN = 0;
+const int SURGE_FAN = 1;
+const int SURGE_SLANT = 2;
+const int SURGE_REEF = 3;
+const int SURGE_SPILL = 4;
+const vec2 SPRAY_MIST_RANGE_M = vec2(42.0, 60.0);
+const vec2 SPRAY_DROP_RANGE_M = vec2(19.0, 30.0);
+
+struct SprayStrike {
+    vec4 contact; // Birth time, launch waterline, normalized energy, launch drive in meters.
+    vec4 shore; // Signed alongshore direction, incidence, approach depth, isolated rock.
+};
+
+ivec2 spray_record_pixel(ivec2 cell, int slot, int band) {
+    return cell + ivec2(0, (slot * SPRAY_HISTORY_BANDS + band) * SPRAY_FIELD_SIDE);
 }
 
-float surge_delay(int part) {
-    if (part == SURGE_APRON) return 0.0;
-    return part == SURGE_LEFT ? SURGE_FIRST_WING_DELAY_S : SURGE_SECOND_WING_DELAY_S;
+float spray_seed(ivec2 cell, float birth) {
+    uint bits = uint(cell.x) * 1597334677u ^ uint(cell.y) * 3812015801u ^ uint(birth * 30.0 + 0.5) * 2798796415u;
+    bits ^= bits >> 16u;
+    bits *= 2246822519u;
+    return float((bits ^ (bits >> 13u)) & 65535u) / 65536.0;
 }
 
-float surge_duration(int part, float power) {
-    vec2 seconds = part == SURGE_APRON ? SURGE_APRON_LIFETIME_S : SURGE_WING_LIFETIME_S;
-    return mix(seconds.x, seconds.y, power);
+float surge_coverage(vec4 contact) {
+    return smoothstep(0.86, 1.65, contact.w) * smoothstep(0.18, 0.63, contact.z);
+}
+
+float surge_scale(float drive_m) {
+    const float NORMAL_THROW_DRIVE_M = 2.10;
+    float excess = max(drive_m - 0.88, 0.0) / NORMAL_THROW_DRIVE_M;
+    return 1.0 - exp(-excess * excess);
+}
+
+int surge_form(SprayStrike strike, float seed) {
+    if (strike.shore.w > 0.5) return SURGE_REEF;
+    if (strike.shore.z < 2.3 || strike.contact.w < 1.30) return SURGE_SPILL;
+    if (strike.shore.y < 0.66) return SURGE_SLANT;
+    bool direct_breaker = strike.shore.y > 0.88 && strike.contact.w > 3.18;
+    if (direct_breaker || (strike.contact.w > 2.94 && seed > 0.28)) return SURGE_CROWN;
+    return SURGE_FAN;
+}
+
+float surge_delay(int part, int form, float scale, float seed) {
+    if (part == SURGE_LEAD) return mix(0.035, 0.25, seed);
+    if (part == SURGE_FLANK) return mix(0.25, 0.64, fract(seed * 3.7)) + (form == SURGE_REEF ? 0.16 : 0.0);
+    if (part == SURGE_VEIL) return mix(0.56, 1.45, scale);
+    return 0.0;
+}
+
+float spray_duration(int part, float energy, float scale, float seed) {
+    if (part == SPRAY_COLUMN) return mix(1.15, 2.6, energy);
+    if (part == SPRAY_RING) return mix(0.65, 1.15, energy);
+    if (part == SPRAY_MIST) return mix(2.10, 3.65, energy);
+    if (part < SURGE_LEAD) return mix(0.70, 1.45, energy);
+    if (part == SURGE_APRON) return mix(2.9, 5.95, scale);
+    if (part == SURGE_VEIL) return mix(3.25, 6.35, scale) * mix(0.90, 1.06, seed);
+    return mix(2.20, 5.30, scale) * mix(0.87, 1.12, part == SURGE_LEAD ? seed : 1.0 - seed);
+}
+
+float spray_retention(vec4 contact, bool pile) {
+    if (pile) return spray_duration(SPRAY_RING, contact.z, 0.0, 0.0);
+    if (surge_coverage(contact) <= 0.0) return spray_duration(SPRAY_MIST, contact.z, 0.0, 0.0);
+    float scale = surge_scale(contact.w);
+    return surge_delay(SURGE_VEIL, SURGE_CROWN, scale, 1.0) + spray_duration(SURGE_VEIL, contact.z, scale, 1.0);
+}
+
+float spray_detail_weight(int part, float meters, float energy) {
+    if (part == SPRAY_MIST) return smoothstep(0.27, 0.47, energy) * (1.0 - smoothstep(SPRAY_MIST_RANGE_M.x, SPRAY_MIST_RANGE_M.y, meters));
+    if (part >= SPRAY_FIRST_DROP && part < SURGE_LEAD)
+        return smoothstep(0.16, 0.30, energy) * (1.0 - smoothstep(SPRAY_DROP_RANGE_M.x, SPRAY_DROP_RANGE_M.y, meters));
+    return 1.0;
+}
+
+float surge_layer_weight(int part, int form, float scale, float seed) {
+    if (part == SURGE_LEAD) return form == SURGE_SPILL ? 0.31 : 1.0;
+    if (part == SURGE_FLANK) {
+        if (form == SURGE_SPILL) return 0.0;
+        if (form == SURGE_SLANT) return mix(0.06, 0.28, seed);
+        return mix(0.36, 0.92, fract(seed * 2.9)) * mix(0.72, 1.0, scale);
+    }
+    if (part == SURGE_VEIL) return mix(0.23, 0.57, scale);
+    return 1.0;
 }

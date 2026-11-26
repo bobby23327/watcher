@@ -1,5 +1,6 @@
 using Godot;
 using System;
+using System.Linq;
 using System.Threading.Tasks;
 
 public partial class ShoreImpactTest : AsyncSceneTest
@@ -19,6 +20,7 @@ public partial class ShoreImpactTest : AsyncSceneTest
     private static readonly CoastalImpactCell Pile = new(new(18, -18), Vector2.Right, CoastalImpactKind.Pile);
     private static readonly CoastalImpactCell Moved = Exposed with { Position = new Vector2(-18, -18) };
     private readonly ShaderMaterial _water = new();
+    private readonly record struct SpraySample(Color Contact, Color Shore);
     private CoastalImpactGpu _field;
     private float _clock;
 
@@ -32,12 +34,14 @@ public partial class ShoreImpactTest : AsyncSceneTest
             _field.Rebuild([Exposed, FacingAway, BehindWall, Sand, Pile]);
             await CheckCrestGates();
             await CheckCadence();
+            await CheckWindSeaLaunch();
+            await CheckSprayHistory();
             await CheckGeometryChange();
             await CheckClockReset();
             await CheckSpillingBeachPacket();
         }
         await DrawFrame();
-        GD.Print("Coastal impact events passed crest, incidence, transmission, cooldown, moved geometry and clock reset checks.");
+        GD.Print("Coastal impacts passed crest, exposure, cooldown, overlapping spray histories, resurvey and clock reset checks.");
         Quit();
     }
 
@@ -72,7 +76,7 @@ public partial class ShoreImpactTest : AsyncSceneTest
         return ImageTexture.CreateFromImage(image);
     }
 
-    private static ImageTexture SwellAtlas(float earlier, float later)
+    private static ImageTexture SwellAtlas(float earlier, float later, Vector2 windWave)
     {
         const int tileRows = FftSeaSpectrum.LayerRows * FftSeaSpectrum.LayersPerTile;
         const int snapshotRows = AtlasBands * tileRows;
@@ -80,15 +84,18 @@ public partial class ShoreImpactTest : AsyncSceneTest
         image.Fill(Colors.Black);
         image.FillRect(new Rect2I(0, 0, FftSea.Side, FftSeaSpectrum.LayerRows), new Color(0, earlier, 0));
         image.FillRect(new Rect2I(0, snapshotRows, FftSea.Side, FftSeaSpectrum.LayerRows), new Color(0, later, 0));
+        image.FillRect(new Rect2I(0, tileRows, FftSea.Side, FftSeaSpectrum.LayerRows), new Color(0, windWave.X, 0));
+        image.FillRect(new Rect2I(0, snapshotRows + tileRows, FftSea.Side, FftSeaSpectrum.LayerRows), new Color(0, windWave.Y, 0));
         return ImageTexture.CreateFromImage(image);
     }
 
-    private async Task Step(float before, float after, float elapsed = ProbeStep, float activity = 1)
+    private async Task Step(float before, float after, float elapsed = ProbeStep, float activity = 1,
+        Vector2 windWave = default, float sampleInterval = ProbeStep)
     {
         _clock += elapsed;
-        using var atlas = SwellAtlas(before, after);
+        using var atlas = SwellAtlas(before, after, windWave);
         _water.SetShaderParameter("fft_sea_field", atlas);
-        _water.SetShaderParameter("fft_sea_times", new Vector2(_clock - ProbeStep, _clock));
+        _water.SetShaderParameter("fft_sea_times", new Vector2(_clock - sampleInterval, _clock));
         _field.Advance(_clock, Vector2.Right, activity, _water);
         await DrawFrame();
         await DrawFrame();
@@ -99,6 +106,20 @@ public partial class ShoreImpactTest : AsyncSceneTest
         using var image = _field.Events.GetImage();
         var pixel = (Vector2I)(cell.Position + Vector2.One * (CoastalImpactGpu.Side / 2)).Floor();
         return image.GetPixelv(pixel);
+    }
+
+    private SpraySample[] ReadSpray(CoastalImpactCell cell)
+    {
+        using var image = _field.SprayHistory.GetImage();
+        int side = CoastalImpactGpu.Side;
+        var pixel = (Vector2I)(cell.Position + Vector2.One * (side / 2)).Floor();
+        var samples = new SpraySample[CoastalImpactGpu.SpraySlots];
+        for (int slot = 0; slot < samples.Length; slot++)
+        {
+            int y = pixel.Y + slot * side * CoastalImpactGpu.SprayBands;
+            samples[slot] = new(image.GetPixel(pixel.X, y), image.GetPixel(pixel.X, y + side));
+        }
+        return samples;
     }
 
     private async Task CheckCrestGates()
@@ -136,6 +157,8 @@ public partial class ShoreImpactTest : AsyncSceneTest
         _field.Rebuild([Moved, Sand]);
         await Step(CrestHeight, TroughHeight);
         Check(Read(Exposed).B == 0 && Read(Pile).B == 0, "Removed geometry retained its foam or wetting source.");
+        Check(ReadSpray(Exposed).All(hit => hit == default) && ReadSpray(Pile).All(hit => hit == default),
+            "Removed geometry retained an airborne burst or its shoreline parameters.");
         Check(Read(Sand).R == originalBeach && Read(Sand).B > 0, "Moving one contact erased an unrelated wet beach.");
         await Step(TroughHeight, CrestHeight);
         Check(Read(Moved).B > 0, "Moving a barrier did not move the strike.");
@@ -145,11 +168,60 @@ public partial class ShoreImpactTest : AsyncSceneTest
     {
         await Step(CrestHeight, CrestHeight, activity: 0);
         Check(Read(Moved).B == 0, "Dead calm displayed a previous impact.");
+        Check(ReadSpray(Moved).All(hit => hit == default), "Dead calm retained an airborne burst.");
         await Step(TroughHeight, CrestHeight);
         Check(Read(Moved).B > 0, "Waves did not resume after calm.");
         _clock = 0;
         await Step(CrestHeight, TroughHeight);
         Check(Read(Moved).B == 0, "Rewinding the environment resurrected a future event.");
+        Check(ReadSpray(Moved).All(hit => hit == default), "Rewinding the environment retained a future burst.");
+    }
+
+    private async Task CheckSprayHistory()
+    {
+        _clock = 0;
+        await Step(CrestHeight, TroughHeight);
+        await Step(TroughHeight, CrestHeight);
+        var first = ReadSpray(Exposed)[0];
+        Check(first.Contact.A > 5.2f && first.Contact.B > 0, "The first strike lost its physical launch scale.");
+        for (int i = 1; i < CoastalImpactGpu.SpraySlots; i++)
+        {
+            await NextCrest(CrestHeight * (1 + 0.4f * i));
+            var hits = ReadSpray(Exposed);
+            Check(hits[0] == first && hits[i].Contact.R == _clock, "A new crest replaced an airborne wave.");
+            Check(hits[i].Contact.A > hits[i - 1].Contact.A * 1.12f, "Stronger crests produced nearly identical launch scales.");
+        }
+        var retained = ReadSpray(Exposed);
+        await NextCrest(CrestHeight * 2.1f);
+        Check(Read(Exposed).R == _clock && ReadSpray(Exposed).SequenceEqual(retained),
+            "A full airborne history truncated a fade or prevented new surface foam.");
+        await Step(CrestHeight, TroughHeight, 2.15f);
+        Check(Read(Exposed).B == 0 && ReadSpray(Exposed).SequenceEqual(retained),
+            "A forward rendering gap reset airborne spray that ages on the wave clock.");
+        await Step(TroughHeight, CrestHeight);
+    }
+
+    private async Task CheckWindSeaLaunch()
+    {
+        const float interval = 0.92f;
+        _clock = 0;
+        await Step(CrestHeight, TroughHeight);
+        await Step(TroughHeight, CrestHeight, sampleInterval: interval);
+        var swell = ReadSpray(Exposed)[0];
+        Check(swell.Contact.B > 0, "The reference swell produced no visible burst.");
+        await Step(CrestHeight, TroughHeight);
+        _water.SetShaderParameter("fft_sea_gains", new Vector2(1, 0.9f));
+        await Step(TroughHeight, CrestHeight, elapsed: 1.6f, windWave: new Vector2(0.09f, 0.94f), sampleInterval: interval);
+        var gust = ReadSpray(Exposed)[1];
+        Check(gust.Contact.A > 1.08f * swell.Contact.A && ReadSpray(Exposed)[0] == swell,
+            "A stronger wind sea did not scale the new strike independently of the existing one.");
+        _water.SetShaderParameter("fft_sea_gains", Vector2.Right);
+    }
+
+    private async Task NextCrest(float height)
+    {
+        await Step(CrestHeight, TroughHeight);
+        await Step(TroughHeight, height, 1.6f);
     }
 
     private static void Check(bool passed, string message)

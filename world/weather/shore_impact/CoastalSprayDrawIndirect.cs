@@ -10,7 +10,7 @@ internal sealed class CoastalSprayDrawIndirect : IDisposable
         ?? throw new InvalidOperationException("Could not load coastal spray compaction.");
     private readonly RenderingDevice _device = RenderingServer.GetRenderingDevice()
         ?? throw new InvalidOperationException("Coastal indirect spray requires a rendering device.");
-    private readonly Texture2Drd _events;
+    private readonly Texture2Drd _history;
     private readonly Surf _owner;
     private readonly Mesh _cutout;
     private readonly Aabb _bounds;
@@ -20,11 +20,14 @@ internal sealed class CoastalSprayDrawIndirect : IDisposable
     private bool _disposed;
 
     [StructLayout(LayoutKind.Sequential)]
-    private readonly record struct Frame(Vector4 EyeAndClock, uint Count, float Activity, float SwellRmsM, uint Padding);
+    private readonly record struct Frame(Vector4 EyeAndClock, uint Count, uint PaddingX, uint PaddingY, uint PaddingZ);
 
-    internal CoastalSprayDrawIndirect(Texture2D events, Surf owner, Mesh cutout, Aabb bounds)
+    [StructLayout(LayoutKind.Sequential)]
+    private readonly record struct Cell(Vector2 Position, Vector2 Outward, int Kind, int Padding);
+
+    internal CoastalSprayDrawIndirect(Texture2Drd history, Surf owner, Mesh cutout, Aabb bounds)
     {
-        _events = events as Texture2Drd ?? throw new ArgumentException("Impact events must be a device texture.", nameof(events));
+        _history = history ?? throw new ArgumentNullException(nameof(history));
         _owner = owner;
         _cutout = cutout;
         _bounds = bounds;
@@ -34,6 +37,8 @@ internal sealed class CoastalSprayDrawIndirect : IDisposable
     private void Initialize()
     {
         using var spirv = _kernel.GetSpirV();
+        string error = spirv.GetStageCompileError(RenderingDevice.ShaderStage.Compute);
+        if (error.Length > 0) throw new InvalidOperationException(error);
         _shader = _device.ShaderCreateFromSpirV(spirv);
         _pipeline = _device.ComputePipelineCreate(_shader);
         if (!_pipeline.IsValid) throw new InvalidOperationException("Could not create coastal spray compaction pipeline.");
@@ -44,7 +49,7 @@ internal sealed class CoastalSprayDrawIndirect : IDisposable
         ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentNullException.ThrowIfNull(cells);
         var candidates = Array.ConvertAll(Array.FindAll(cells, cell => cell.Kind != CoastalImpactKind.Beach),
-            cell => new Vector4(cell.Position.X, cell.Position.Y, cell.Outward.X, cell.Outward.Y));
+            cell => new Cell(cell.Position, cell.Outward, (int)cell.Kind, 0));
         var mesh = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D,
             UseCustomData = true, CustomAabb = _bounds };
         int capacity = checked(Math.Max(1, candidates.Length * CoastalSprayDrawCells.MaximumSheetsPerCell));
@@ -56,7 +61,7 @@ internal sealed class CoastalSprayDrawIndirect : IDisposable
         _owner.Multimesh = mesh;
     }
 
-    private void Allocate(Vector4[] candidates, MultiMesh mesh)
+    private void Allocate(Cell[] candidates, MultiMesh mesh)
     {
         ReleaseInputs();
         _count = 0;
@@ -74,7 +79,7 @@ internal sealed class CoastalSprayDrawIndirect : IDisposable
     private void BindInputs(Rid transforms)
     {
         var inputs = new Godot.Collections.Array<RDUniform>();
-        Rid[] resources = [_events.TextureRdRid, _cells, transforms, _commands];
+        Rid[] resources = [_history.TextureRdRid, _cells, transforms, _commands];
         for (int i = 0; i < resources.Length; i++)
         {
             var input = new RDUniform { Binding = i, UniformType = i == 0 ? RenderingDevice.UniformType.Image
@@ -87,21 +92,21 @@ internal sealed class CoastalSprayDrawIndirect : IDisposable
         if (!_inputs.IsValid) throw new InvalidOperationException("Could not bind indirect coastal spray buffers.");
     }
 
-    internal void Advance(float clock, float activity, float swellRmsM, Vector3 eye)
+    internal void Advance(float clock, float activity, Vector3 eye)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         var camera = new Vector4(eye.X, eye.Y, eye.Z, clock);
-        RenderingServer.CallOnRenderThread(Callable.From(() => Compact(camera, activity, swellRmsM)));
+        RenderingServer.CallOnRenderThread(Callable.From(() => Compact(camera, activity)));
     }
 
-    private void Compact(Vector4 eyeAndClock, float activity, float swellRmsM)
+    private void Compact(Vector4 eyeAndClock, float activity)
     {
         if (_count == 0) return;
         ClearDrawCount();
         if (activity <= 0) return;
         // Temporal render passes can replace Godot's transform buffer when they enable motion vectors.
         if (!_device.UniformSetIsValid(_inputs)) BindInputs(RenderingServer.MultimeshGetBufferRdRid(_multiMesh));
-        var frame = new Frame(eyeAndClock, (uint)_count, activity, swellRmsM, 0);
+        var frame = new Frame(eyeAndClock, (uint)_count, 0, 0, 0);
         var bytes = MemoryMarshal.AsBytes(MemoryMarshal.CreateReadOnlySpan(ref frame, 1));
         long list = _device.ComputeListBegin();
         _device.ComputeListBindComputePipeline(list, _pipeline);

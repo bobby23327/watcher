@@ -69,6 +69,7 @@ public partial class Ocean
         {
             _rockWaterlines = new(Survey.RockWaterlines, Survey.TidalGrid);
             _rockWaterlines.Bind(_water);
+            _surf.BindRockWaterlines(_rockWaterlines);
         }
         BindTideMaterial(_water);
     }

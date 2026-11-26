@@ -48,7 +48,7 @@ public partial class Surf : MultiMeshInstance3D
         SetAirVelocity(wind * HorizontalWind.FairSpeed);
         if (RenderingServer.GetRenderingDevice() == null) return;
         _impacts = new CoastalImpactGpu();
-        _draw = new CoastalSprayDraw(this, _impacts.Events);
+        _draw = new CoastalSprayDraw(this, _impacts.SprayHistory);
         ApplyResolution();
         if (_airAt != null) BindAtmosphere(_airAt);
     }
@@ -88,14 +88,15 @@ public partial class Surf : MultiMeshInstance3D
     }
 
     internal void SetSkyFill(Vector3 skyFill) => _draw?.SetSkyFill(skyFill);
+    internal void BindRockWaterlines(RockWaterlineField rock) => _draw?.BindRockWaterlines(rock);
 
     internal void Advance(float clock, Vector2 heading, Vector2 weather, ShaderMaterial water, FftSea fft, CoastalBathymetry bed, float rise)
     {
         float activity = 1 - weather.Y;
         _impacts?.Advance(clock, heading, activity, water);
         _air?.Update(clock, GlobalTransform);
-        _draw?.BindMistWaterline(fft, bed, rise);
-        _draw?.Advance(clock, _regionalWind, activity, fft.RmsMeters.X);
+        _draw?.BindSurface(fft, bed, water, rise);
+        _draw?.Advance(clock, _regionalWind, activity);
         var observer = GetViewport().GetCamera3D();
         if (_overtopping != null)
         {

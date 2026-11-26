@@ -164,6 +164,7 @@ public partial class Ocean : MeshInstance3D, IEnvironmentPlayback, IDriftSea, IS
         RefreshFrame();
         ObserveReflectionOccluders();
         _surf.BindSea(_windHeading);
+        if (_rockWaterlines != null) _surf.BindRockWaterlines(_rockWaterlines);
         if (_worldWind is Vector2 wind) ApplyLocalAirVelocity(wind);
         _shelterUpdates.CoastChanged += PublishImpactCoast;
         BindImpactFields();

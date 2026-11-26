@@ -14,15 +14,39 @@ const MIST_LANE := 2
 const MIST_VIEW_HEIGHT_M := 6.0
 const MIST_WIND_MPS := 6.0
 const TEST_WATER_RISE_M := 1.0
-const SURGE_LANES := [0, 6, 7, 8]
-const SURGE_VIEW_HEIGHT_M := 36.0
-const SURGE_SWELL_RMS_M := 1.88
-const SURGE_PEAK_AGE_S := 1.76
-const SURGE_FALL_AGE_S := 3.91
-const SURGE_CLEAR_AGE_S := 4.30
-const SURGE_MIN_WIDTH_M := 12.0
-const SURGE_MIN_HEIGHT_M := 13.0
+const SURGE_LANES := [0, 6, 7, 8, 9]
+const HISTORY_SIDE := 256
+const HISTORY_SLOTS := 3
+const HISTORY_BANDS := 2
+const LANES_PER_SLOT := 10
+const SURGE_VIEW_HEIGHT_M := 42.0
+const SURGE_INTERVAL_S := 0.10
+const SURGE_TAIL_S := 6.7
+const SURGE_END_S := 8.4
+const SURGE_FORM_AGE_S := 2.4
+const SURGE_FALL_AGE_S := 3.7
+const MAX_CHANGE_PER_SAMPLE := 0.18
+const SURGE_CAPTURE_PATH := "res://.godot/shore-volume"
+const SURGE_CAPTURE_FLAG := "--capture-surge"
 const SURGE_SIGNAL := 0.05
+const CROWN := Color(0.0, 0.0, 0.97, 5.20)
+const DEEP_HEAD_ON := Color(0.03, 0.95, 8.4, 0.0)
+const GLANCING := Color(-0.95, 0.40, 8.4, 0.0)
+const SHALLOW := Color(0.28, 0.84, 1.2, 0.0)
+const MOCK_CHART_HALF_M := 36.0
+const MOCK_CHART_WIDTH := 96
+const MOCK_CHART_DEPTH := 4
+const MOCK_CHART_LAYERS := 6
+const MOCK_CHART_BASE_M := -12.0
+const MOCK_SECTION_STEP_M := 10.0
+const MOCK_DISTANCE_BAND_M := 2.5
+
+class SurgeFrame:
+	var mass := 0.0
+	var x_moment := 0.0
+	var extent_m := Vector2.ZERO
+	var behind_wall := 0.0
+	var in_front_of_wall := 0.0
 
 var field := SubViewport.new()
 var eye := Camera3D.new()
@@ -56,10 +80,10 @@ func run() -> void:
 		quit(1)
 		return
 	if not await check_surge():
-		push_error("Storm whitewater missed its footprint, exposure gate or falloff.")
+		push_error("Storm whitewater failed continuity, shape diversity or terrain contact.")
 		quit(1)
 		return
-	print("Frozen coastal spray passed roll, relighting, soft contact, mist drift and storm whitewater.")
+	print("Coastal spray passed roll, relighting, mist drift, surge history, fade, shape and terrain contact.")
 	quit()
 
 
@@ -103,10 +127,10 @@ func set_up_spray() -> void:
 	burst.instance_count = 1
 	burst.set_instance_transform(0, Transform3D.IDENTITY)
 	burst.set_instance_custom_data(0, Color(0.0, TEST_ENERGY, 0.0, 0.36))
-	material.set_shader_parameter("fixed_coastal_cells", false)
+	material.set_shader_parameter("use_spray_history", false)
 	material.set_shader_parameter("has_coastal_wind", false)
 	material.set_shader_parameter("coastal_wind_field", null)
-	material.set_shader_parameter("coastal_events", null)
+	material.set_shader_parameter("coastal_spray_history", null)
 	material.set_shader_parameter("impact_clock", TEST_AGE)
 	material.set_shader_parameter("spray_wind_mps", Vector2.ZERO)
 	material.set_shader_parameter("coast_from_world", Transform3D.IDENTITY)
@@ -142,11 +166,7 @@ func check_view(direction: Vector3) -> bool:
 
 func check_column_normals() -> bool:
 	var full := spray.material_override as ShaderMaterial
-	var half := ShaderMaterial.new()
-	half.shader = preload("res://world/weather/shore_impact/coastal_spray_half.gdshader")
-	for input in half.shader.get_shader_uniform_list():
-		var value: Variant = full.get_shader_parameter(input.name)
-		if value != null: half.set_shader_parameter(input.name, value)
+	var half := half_spray_material(full)
 	eye.look_at_from_position(AIM + Vector3.BACK * EYE_RANGE, AIM, Vector3.UP)
 	plate.hide()
 	spray.hide()
@@ -160,6 +180,15 @@ func check_column_normals() -> bool:
 		if not await check_normal_sources(material, bare, flat): return false
 	spray.material_override = full
 	return true
+
+
+func half_spray_material(full: ShaderMaterial) -> ShaderMaterial:
+	var half := ShaderMaterial.new()
+	half.shader = preload("res://world/weather/shore_impact/coastal_spray_half.gdshader")
+	for input in half.shader.get_shader_uniform_list():
+		var value: Variant = full.get_shader_parameter(input.name)
+		if value != null: half.set_shader_parameter(input.name, value)
+	return half
 
 
 func check_normal_sources(material: ShaderMaterial, bare: Image, flat: Texture2D) -> bool:
@@ -229,47 +258,189 @@ func mist_moments(frame: Image, bare: Image) -> Vector3:
 
 func check_surge() -> bool:
 	eye.set_orthogonal(SURGE_VIEW_HEIGHT_M, 0.05, 64.0)
-	var aim := Vector3(0.0, 14.0, 0.0)
-	eye.look_at_from_position(aim + Vector3.BACK * 24.0, aim)
+	var aim := Vector3(0.0, 13.0, 0.0)
+	eye.look_at_from_position(aim + Vector3.BACK * 32.0, aim)
 	spray.hide()
 	var bare := await capture()
 	spray.show()
-	set_surge_energy(1.0)
-	var fair := await surge_bounds(bare, 0.65, TEST_AGE)
-	var rise := await surge_bounds(bare, SURGE_SWELL_RMS_M, 0.30)
-	var crest := await surge_bounds(bare, SURGE_SWELL_RMS_M, SURGE_PEAK_AGE_S)
-	var fall := await surge_bounds(bare, SURGE_SWELL_RMS_M, SURGE_FALL_AGE_S)
-	var end := await surge_bounds(bare, SURGE_SWELL_RMS_M, SURGE_CLEAR_AGE_S)
-	set_surge_energy(0.45)
-	var weak := await surge_bounds(bare, SURGE_SWELL_RMS_M, TEST_AGE)
-	print("Whitewater footprint (width × height in m), fair %s, rise %s, crest %s, fall %s, end %s, weak %s."
-			% [fair, rise, crest, fall, end, weak])
-	return crest.x >= SURGE_MIN_WIDTH_M and crest.y >= SURGE_MIN_HEIGHT_M \
-			and crest.y > 2.5 * fair.y and weak.y <= fair.y \
-			and rise.y < crest.y and fall.y < crest.y * 0.65 and end == Vector2.ZERO
-
-
-func set_surge_energy(energy: float) -> void:
-	spray.multimesh.instance_count = SURGE_LANES.size()
-	for index in SURGE_LANES.size():
-		spray.multimesh.set_instance_transform(index, Transform3D.IDENTITY)
-		spray.multimesh.set_instance_custom_data(index, Color(0.0, energy, SURGE_LANES[index], 0.36))
-
-
-func surge_bounds(bare: Image, swell: float, age: float) -> Vector2:
 	var material := spray.material_override as ShaderMaterial
-	material.set_shader_parameter("surge_swell_rms_m", swell)
-	material.set_shader_parameter("impact_clock", age)
+	set_surge_environment(material)
+	var lifetime := await check_surge_lifetime(bare)
+	var forms := await check_surge_forms(bare)
+	var overlap := await check_overlap(bare)
+	var wall := await check_surge_wall(bare)
+	return lifetime and forms and overlap and wall
+
+
+func set_surge_environment(material: ShaderMaterial) -> void:
+	material.set_shader_parameter("use_spray_history", true)
+	material.set_shader_parameter("rock_chart", Vector4.ZERO)
+	material.set_shader_parameter("coastal_grid", Vector4.ZERO)
+	material.set_shader_parameter("u_TideLevel", 0.0)
+	material.set_shader_parameter("offshore_rise_m", 0.0)
+	material.set_shader_parameter("fft_sea_gains", Vector2.ZERO)
+	material.set_shader_parameter("particle_wave_gain", 0.0)
+	material.set_shader_parameter("cross_sea_primary", Vector4.ZERO)
+	material.set_shader_parameter("special_sea_state", Vector3.ZERO)
 	material.set_shader_parameter("spray_wind_mps", Vector2.ZERO)
-	var frame := await capture()
+	material.set_shader_parameter("spray_activity", 1.0)
+
+
+func set_surge_history(contacts: Array[Color], shores: Array[Color]) -> void:
+	var history := Image.create_empty(HISTORY_SIDE, HISTORY_SIDE * HISTORY_SLOTS * HISTORY_BANDS, false, Image.FORMAT_RGBAF)
+	var pixel := HISTORY_SIDE / 2
+	var slot_stride := HISTORY_SIDE * HISTORY_BANDS
+	spray.multimesh.instance_count = contacts.size() * SURGE_LANES.size()
+	for slot in contacts.size():
+		var row := pixel + slot * slot_stride
+		history.set_pixel(pixel, row, contacts[slot])
+		history.set_pixel(pixel, row + HISTORY_SIDE, shores[slot])
+		for lane_index in SURGE_LANES.size():
+			var instance := slot * SURGE_LANES.size() + lane_index
+			spray.multimesh.set_instance_transform(instance, Transform3D.IDENTITY)
+			var lane: int = SURGE_LANES[lane_index]
+			spray.multimesh.set_instance_custom_data(instance, Color(0.0, 0.0, slot * LANES_PER_SLOT + lane, 0.0))
+	var material := spray.material_override as ShaderMaterial
+	material.set_shader_parameter("coastal_spray_history", ImageTexture.create_from_image(history))
+
+
+func surge_at(age: float) -> Image:
+	var material := spray.material_override as ShaderMaterial
+	material.set_shader_parameter("impact_clock", age)
+	return await capture()
+
+
+func save_surge_frame(frame: Image, label: String) -> void:
+	if not OS.get_cmdline_user_args().has(SURGE_CAPTURE_FLAG): return
+	var error := DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(SURGE_CAPTURE_PATH))
+	assert(error == OK)
+	error = frame.save_png(SURGE_CAPTURE_PATH.path_join(label + ".png"))
+	assert(error == OK)
+
+
+func measure_surge(frame: Image, bare: Image, wall_pixel: int = -1) -> SurgeFrame:
+	var result := SurgeFrame.new()
 	var low := Vector2i(SIDE, SIDE)
 	var high := -Vector2i.ONE
 	for y in SIDE:
 		for x in SIDE:
-			if frame.get_pixel(x, y).get_luminance() - bare.get_pixel(x, y).get_luminance() > SURGE_SIGNAL:
+			var contrast := absf(frame.get_pixel(x, y).get_luminance() - bare.get_pixel(x, y).get_luminance())
+			result.mass += contrast
+			result.x_moment += contrast * (x + 0.5)
+			if wall_pixel >= 0:
+				if x + 2 < wall_pixel: result.behind_wall += contrast
+				if x > wall_pixel + 3: result.in_front_of_wall += contrast
+			if contrast > SURGE_SIGNAL:
 				low = low.min(Vector2i(x, y))
 				high = high.max(Vector2i(x, y))
-	return Vector2((high - low + Vector2i.ONE).max(Vector2i.ZERO)) * SURGE_VIEW_HEIGHT_M / SIDE
+	result.extent_m = Vector2((high - low + Vector2i.ONE).max(Vector2i.ZERO)) * SURGE_VIEW_HEIGHT_M / SIDE
+	return result
+
+
+func check_surge_lifetime(bare: Image) -> bool:
+	set_surge_history([CROWN], [DEEP_HEAD_ON])
+	var trace := PackedFloat32Array()
+	var peak := 0.0
+	var peak_frame: Image
+	var largest_step := Vector2.ZERO
+	var tail_step := roundi(SURGE_TAIL_S / SURGE_INTERVAL_S)
+	for step in roundi(SURGE_END_S / SURGE_INTERVAL_S) + 1:
+		var frame := await surge_at(step * SURGE_INTERVAL_S)
+		var mass := measure_surge(frame, bare).mass
+		if not trace.is_empty():
+			var change := mass - trace[-1]
+			largest_step = largest_step.max(Vector2(change, -change))
+		if step == tail_step: save_surge_frame(frame, "settled-haze")
+		if mass > peak:
+			peak = mass
+			peak_frame = frame
+		trace.append(mass)
+	if peak_frame != null: save_surge_frame(peak_frame, "peak")
+	var haze := trace[tail_step]
+	var jump := largest_step / maxf(peak, 0.001)
+	print("Storm whitewater signal: peak %.3f, largest rise and fall / %.2fs %.1f%% and %.1f%%, haze at %.1fs %.3f, final %.3f."
+			% [peak, SURGE_INTERVAL_S, jump.x * 100.0, jump.y * 100.0, SURGE_TAIL_S, haze, trace[-1]])
+	return peak > 10.0 and trace[0] < 0.01 and trace[3] < 0.55 * peak \
+			and haze > 0.035 and haze < 0.18 * peak and trace[-1] < 0.01 \
+			and maxf(jump.x, jump.y) < MAX_CHANGE_PER_SAMPLE
+
+
+func check_surge_forms(bare: Image) -> bool:
+	set_surge_history([CROWN], [DEEP_HEAD_ON])
+	var crown := measure_surge(await surge_at(SURGE_FORM_AGE_S), bare)
+	set_surge_history([CROWN], [GLANCING])
+	var slant_frame := await surge_at(SURGE_FORM_AGE_S)
+	var slant := measure_surge(slant_frame, bare)
+	save_surge_frame(slant_frame, "glancing-sheet")
+	set_surge_history([Color(0.0, 0.0, CROWN.b, 2.0)], [SHALLOW])
+	var runout_frame := await surge_at(SURGE_FORM_AGE_S)
+	var runout := measure_surge(runout_frame, bare)
+	save_surge_frame(runout_frame, "shallow-runout")
+	var shift := absf(crown.x_moment / maxf(crown.mass, 0.001) - slant.x_moment / maxf(slant.mass, 0.001))
+	print("Crown %s, glancing sheet %s, shallow runout %s, glancing centroid shift %.2f px."
+			% [crown.extent_m, slant.extent_m, runout.extent_m, shift])
+	return crown.extent_m.x >= 12.0 and crown.extent_m.y >= 13.0 \
+			and slant.extent_m.y > 5.0 and shift > 0.06 * SIDE and runout.mass > 3.0 \
+			and crown.extent_m.y > 1.75 * runout.extent_m.y
+
+
+func check_overlap(bare: Image) -> bool:
+	var delayed := Color(1.75, 0.0, 0.88, 4.1)
+	set_surge_history([CROWN], [DEEP_HEAD_ON])
+	var first := measure_surge(await surge_at(SURGE_FORM_AGE_S), bare)
+	set_surge_history([delayed], [GLANCING])
+	var second := measure_surge(await surge_at(SURGE_FORM_AGE_S), bare)
+	set_surge_history([CROWN, delayed], [DEEP_HEAD_ON, GLANCING])
+	var both := measure_surge(await surge_at(SURGE_FORM_AGE_S), bare)
+	print("Same-cell consecutive strikes signal: first %.3f, second %.3f, both %.3f."
+			% [first.mass, second.mass, both.mass])
+	return second.mass > 1.0 and both.mass > first.mass + 0.5 \
+			and both.extent_m.y >= first.extent_m.y and both.extent_m.y > second.extent_m.y
+
+
+func check_surge_wall(bare: Image) -> bool:
+	set_surge_history([CROWN], [DEEP_HEAD_ON])
+	var frame := await surge_at(SURGE_FALL_AGE_S)
+	var open := measure_surge(frame, bare)
+	var wall_pixel := roundi(open.x_moment / maxf(open.mass, 0.001))
+	var before := measure_surge(frame, bare, wall_pixel)
+	if minf(before.behind_wall, before.in_front_of_wall) < 4.0: return false
+	save_surge_frame(frame, "falling-open")
+	var full := spray.material_override as ShaderMaterial
+	var wall_x := (float(wall_pixel) / SIDE - 0.5) * SURGE_VIEW_HEIGHT_M
+	bind_mock_cliff(full, wall_x)
+	var half := half_spray_material(full)
+	var passed := true
+	for material: ShaderMaterial in [full, half]:
+		spray.material_override = material
+		var clipped_frame := await capture()
+		var clipped := measure_surge(clipped_frame, bare, wall_pixel)
+		save_surge_frame(clipped_frame, "wall-" + material.shader.resource_path.get_file().get_basename())
+		print("Falling surge at virtual cliff, %s: inland %.4f → %.4f, seaward %.2f → %.2f."
+				% [material.shader.resource_path, before.behind_wall, clipped.behind_wall,
+					before.in_front_of_wall, clipped.in_front_of_wall])
+		passed = passed and clipped.behind_wall <= 0.025 and clipped.in_front_of_wall >= 0.60 * before.in_front_of_wall
+	spray.material_override = full
+	return passed
+
+
+func bind_mock_cliff(material: ShaderMaterial, wall_x: float) -> void:
+	var span := MOCK_CHART_HALF_M * 2.0
+	var slice := Image.create_empty(MOCK_CHART_WIDTH, MOCK_CHART_DEPTH, false, Image.FORMAT_RGB8)
+	for z in MOCK_CHART_DEPTH:
+		for x in MOCK_CHART_WIDTH:
+			var point_x := ((x + 0.5) / MOCK_CHART_WIDTH - 0.5) * span
+			var signed_distance := clampf((point_x - wall_x) / MOCK_DISTANCE_BAND_M, -1.0, 1.0)
+			slice.set_pixel(x, z, Color(0.5 + 0.5 * signed_distance, 1.0, 0.5))
+	var layers: Array[Image] = []
+	for layer in MOCK_CHART_LAYERS:
+		layers.append(slice)
+	var wall := ImageTexture3D.new()
+	var installed := wall.create(Image.FORMAT_RGB8, MOCK_CHART_WIDTH, MOCK_CHART_DEPTH, MOCK_CHART_LAYERS, false, layers)
+	assert(installed == OK)
+	material.set_shader_parameter("rock_waterlines", wall)
+	material.set_shader_parameter("rock_chart", Vector4(-MOCK_CHART_HALF_M, -MOCK_CHART_HALF_M, 1.0 / span, 1.0 / span))
+	material.set_shader_parameter("rock_slices", Vector2(MOCK_CHART_BASE_M, 1.0 / MOCK_SECTION_STEP_M))
 
 
 func check_mask(open: Image, rolled: Image, background: float) -> bool:

@@ -6,6 +6,8 @@ using System.Runtime.InteropServices;
 internal sealed partial class CoastalImpactGpu : IDisposable
 {
     internal const int Side = CoastalImpactCells.FieldSide;
+    internal const int SpraySlots = 3;
+    internal const int SprayBands = 2;
     private const int WorkgroupWidth = 64;
     private const float SamplePeriod = 1f / 30f;
     private const float MaximumClockGap = 2f;
@@ -28,12 +30,14 @@ internal sealed partial class CoastalImpactGpu : IDisposable
     private readonly record struct Fields(Rid Fft, Rid Shelter, Rid Bed, Rid Packets, Rid Crossing, Rid WaveEvents);
     private sealed record Survey(Cell[] Rows);
     private readonly Texture2Drd _events = new();
+    private readonly Texture2Drd _sprayHistory = new();
     private Dictionary<Vector2I, CoastalImpactCell> _published = new();
     private Dictionary<Vector2I, CoastalImpactCell> _pending;
     private float _lastEvaluation = float.NegativeInfinity;
     private float _lastFrame;
     private bool _calm, _disposed;
     internal Texture2D Events => _events;
+    internal Texture2Drd SprayHistory => _sprayHistory;
 
     internal CoastalImpactGpu()
     {
@@ -80,13 +84,14 @@ internal sealed partial class CoastalImpactGpu : IDisposable
         ArgumentNullException.ThrowIfNull(water);
         if (!float.IsFinite(waveClock) || waveClock < 0 || !heading.IsNormalized() || !(activity >= 0 && activity <= 1))
             throw new ArgumentOutOfRangeException(nameof(waveClock), "Invalid shore observation clock, wave bearing or activity.");
-        bool reset = waveClock < _lastFrame || waveClock - _lastFrame > MaximumClockGap || (activity == 0 && !_calm);
+        bool resetSpray = waveClock < _lastFrame || (activity == 0 && !_calm);
+        bool reset = resetSpray || waveClock - _lastFrame > MaximumClockGap;
         _lastFrame = waveClock;
         _calm = activity == 0;
         if (reset)
         {
             _lastEvaluation = float.NegativeInfinity;
-            RenderingServer.CallOnRenderThread(Callable.From(ClearHistory));
+            RenderingServer.CallOnRenderThread(Callable.From(() => ClearHistory(resetSpray)));
         }
         if (_calm || (!reset && _pending == null && waveClock - _lastEvaluation < SamplePeriod)) return;
         _lastEvaluation = waveClock;
