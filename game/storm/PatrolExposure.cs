@@ -17,7 +17,6 @@ internal readonly record struct PatrolExposure(Vector3 Downwind, float WindSpeed
 
 internal sealed class PatrolExposureProbe
 {
-    private const float WindShadowMeters = 8f;
     private const float CoverProbeSeconds = 0.12f;
     private const float WindCoverTransitionSeconds = 0.18f;
     private readonly WatchStation _station;
@@ -72,11 +71,10 @@ internal sealed class PatrolExposureProbe
         }
         _probeIn -= delta;
         if (_probeIn > 0f || !exposedToWeather) return;
-        var heading = air.Heading;
-        RecordWindAccess(Clearance(eye, new Vector3(-heading.X, 0, -heading.Y)));
-        var velocity = air.Velocity;
-        var rainfall = new Vector3(velocity.X, -Weather.RainFallSpeed, velocity.Y);
-        _rainAccess = Clearance(eye, -rainfall.Normalized());
+        var (wind, rain) = ExposureField.SampleTerrainAccess(_player.GetWorld3D().DirectSpaceState, eye,
+            air, _player.CollisionMask, _exclude);
+        RecordWindAccess(wind);
+        _rainAccess = rain;
         _probeIn = CoverProbeSeconds;
     }
 
@@ -86,13 +84,5 @@ internal sealed class PatrolExposureProbe
         if (_coverMeasured) return;
         _windAccess = access;
         _coverMeasured = true;
-    }
-
-    private float Clearance(Vector3 eye, Vector3 towardSource)
-    {
-        using var query = PhysicsRayQueryParameters3D.Create(eye, eye + towardSource * WindShadowMeters,
-            _player.CollisionMask, _exclude);
-        var hit = _player.GetWorld3D().DirectSpaceState.IntersectRay(query);
-        return hit.Count == 0 ? 1f : Mathf.SmoothStep(0.4f, WindShadowMeters, eye.DistanceTo(hit["position"].AsVector3()));
     }
 }

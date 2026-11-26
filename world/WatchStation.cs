@@ -5,6 +5,8 @@ using Watcher.Domain.Stations;
 [GlobalClass]
 public partial class WatchStation : Node3D
 {
+    public readonly record struct TerrainExposure(AirConditions Air, bool Sheltered);
+
     public enum SeaState
     {
         BlueHour = 0,
@@ -161,6 +163,20 @@ public partial class WatchStation : Node3D
     public float SeaHeightAt(Vector2 worldXz)
     {
         return Ocean.SampleHeight(worldXz);
+    }
+
+    /// <summary>Samples local weather and solid cover at a world position during a physics frame.</summary>
+    /// <remarks>Sheltered indicates full cover inside a designated station shelter volume.</remarks>
+    public TerrainExposure SampleTerrainExposure(Vector3 worldPosition)
+    {
+        if (!worldPosition.IsFinite()) throw new ArgumentOutOfRangeException(nameof(worldPosition));
+        if (!_initialized || !IsInsideTree())
+            throw new InvalidOperationException("The station must be ready to sample terrain exposure.");
+        var air = Ocean.SampleAt(worldPosition);
+        if (Exposure.Sample(worldPosition).Sheltered)
+            return new(new(air.WindFromDegrees, 0f, 0f), true);
+        var (wind, rain) = ExposureField.SampleTerrainAccess(GetWorld3D().DirectSpaceState, worldPosition, air);
+        return new(new(air.WindFromDegrees, air.WindSpeed * wind, air.RainRate * rain), false);
     }
 
     public override void _Process(double _delta)
