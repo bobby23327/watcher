@@ -7,6 +7,9 @@ public partial class ExposureField : Node
 {
     public readonly record struct Exposure(bool Sheltered, float ColdBreathFactor);
     internal const int MaxShelters = 16;
+    private const uint TerrainCollisionMask = 1;
+    private const float CoverReachMeters = 8f;
+    private const float FullCoverDistanceMeters = 0.4f;
     private readonly List<TowerShelter> _zones = new();
     internal IReadOnlyList<TowerShelter> Zones => _zones;
 
@@ -43,6 +46,27 @@ public partial class ExposureField : Node
             if ((selected == null || zone.ThermalPriority > selected.ThermalPriority) && zone.Encloses(position))
                 selected = zone;
         return selected == null ? new(false, 1) : new(true, selected.ColdBreathFactor);
+    }
+
+    internal static (float Wind, float Rain) SampleTerrainAccess(PhysicsDirectSpaceState3D space,
+        Vector3 worldPosition, AirConditions air, uint collisionMask = TerrainCollisionMask,
+        Godot.Collections.Array<Rid> exclude = null)
+    {
+        var heading = air.Heading;
+        var upwind = new Vector3(-heading.X, 0f, -heading.Y);
+        var towardRainSource = (upwind * air.WindSpeed + Vector3.Up * Weather.RainFallSpeed).Normalized();
+        return (Clearance(space, worldPosition, upwind, collisionMask, exclude),
+            Clearance(space, worldPosition, towardRainSource, collisionMask, exclude));
+    }
+
+    private static float Clearance(PhysicsDirectSpaceState3D space, Vector3 origin, Vector3 direction,
+        uint collisionMask, Godot.Collections.Array<Rid> exclude)
+    {
+        using var query = PhysicsRayQueryParameters3D.Create(origin, origin + direction * CoverReachMeters,
+            collisionMask, exclude);
+        using var hit = space.IntersectRay(query);
+        return hit.Count == 0 ? 1f :
+            Mathf.SmoothStep(FullCoverDistanceMeters, CoverReachMeters, origin.DistanceTo(hit["position"].AsVector3()));
     }
 
     public override void _ExitTree()

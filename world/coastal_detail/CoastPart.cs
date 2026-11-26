@@ -43,17 +43,17 @@ internal sealed class CoastPart
         return stamp;
     }
 
-    public Node3D Generate(List<CoastPart> grounds, CoastPalette palette, int seed, float tide)
+    public Node3D Generate(List<CoastPart> grounds, CoastPalette palette, int seed, float tide, Predicate<Vector3> reserved)
     {
         var output = new DetailOutput();
         var random = new Random(seed);
         switch (Input.Role)
         {
-            case CoastRole.Basalt: Fractures(output, random); break;
+            case CoastRole.Basalt: Fractures(output, random, reserved); break;
             case CoastRole.Steel: SteelJoints.Build(Faces, Coating, output, random); break;
             case CoastRole.Piles: PileGrowth.Build(Faces, output, random, tide); break;
             default:
-                var dress = new ContactDress(p => GroundAt(grounds, p), Caps, output, random, Input.Role);
+                var dress = new ContactDress(p => GroundAt(grounds, p), Caps, output, random, Input.Role, reserved);
                 dress.Build(Faces);
                 break;
         }
@@ -67,18 +67,18 @@ internal sealed class CoastPart
         return height;
     }
 
-    private void Fractures(DetailOutput output, Random random)
+    private void Fractures(DetailOutput output, Random random, Predicate<Vector3> reserved)
     {
         foreach (var face in Faces)
         {
             if (face.Normal.Y < 0.91f || random.NextSingle() > 0.34f) continue;
-            Edge(face.A, face.B, face.C, output, random);
-            Edge(face.B, face.C, face.A, output, random);
-            Edge(face.C, face.A, face.B, output, random);
+            Edge(face.A, face.B, face.C, output, random, reserved);
+            Edge(face.B, face.C, face.A, output, random, reserved);
+            Edge(face.C, face.A, face.B, output, random, reserved);
         }
     }
 
-    private void Edge(Vector3 a, Vector3 b, Vector3 opposite, DetailOutput output, Random random)
+    private void Edge(Vector3 a, Vector3 b, Vector3 opposite, DetailOutput output, Random random, Predicate<Vector3> reserved)
     {
         var edge = a.Lerp(b, 0.25f + 0.5f * random.NextSingle());
         var inward = (b - a).Cross(Vector3.Up).Normalized();
@@ -94,7 +94,10 @@ internal sealed class CoastPart
             float size = 0.022f + 0.047f * random.NextSingle();
             var kind = i % 2 == 0 ? Sculpture.Gravel : Sculpture.Shale;
             if (y > 2.2f && rise > 0.17f && i == 0) kind = Sculpture.Moss;
-            output.Place(kind, p with { Y = y }, Vector3.Up, new(size * 1.43f, size, size), random.NextSingle() * Mathf.Tau);
+            float turn = random.NextSingle() * Mathf.Tau;
+            p.Y = y;
+            if (reserved?.Invoke(p) != true)
+                output.Place(kind, p, Vector3.Up, new(size * 1.43f, size, size), turn);
         }
     }
 }

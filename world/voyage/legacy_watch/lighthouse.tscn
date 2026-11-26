@@ -1,0 +1,151 @@
+[gd_scene format=3]
+
+[ext_resource type="ArrayMesh" path="res://world/lighthouse/models/Shaft.obj" id="1_wall"]
+[ext_resource type="Shader" path="res://world/lighthouse/plaster.gdshader" id="2_plaster"]
+[ext_resource type="PackedScene" path="res://world/lighthouse/models/Masonry.glb" id="3_masonry"]
+[ext_resource type="PackedScene" path="res://world/lighthouse/models/Porch.glb" id="4_porch"]
+[ext_resource type="PackedScene" path="res://world/voyage/legacy_watch/porch_open.tscn" id="porch_door"]
+[ext_resource type="PackedScene" path="res://world/lighthouse/models/StudyWindow.glb" id="5_window"]
+[ext_resource type="PackedScene" path="res://world/lighthouse/models/Gallery.glb" id="6_gallery"]
+[ext_resource type="PackedScene" path="res://world/lighthouse/models/LanternFrame.glb" id="7_frame"]
+[ext_resource type="ArrayMesh" path="res://world/lighthouse/models/LanternGlass.obj" id="8_glass"]
+[ext_resource type="Shader" path="res://world/lighthouse/lantern_glass.gdshader" id="9_glazing"]
+[ext_resource type="PackedScene" path="res://world/lighthouse/models/CopperRoof.glb" id="10_roof"]
+[ext_resource type="PackedScene" path="res://world/lighthouse/models/Clockwork.glb" id="11_mount"]
+[ext_resource type="PackedScene" path="res://world/lighthouse/models/FresnelRotor.glb" id="12_prism"]
+[ext_resource type="ConcavePolygonShape3D" path="res://world/lighthouse/models/ShaftCollision.tres" id="16_shaft_collision"]
+[ext_resource type="ConcavePolygonShape3D" path="res://world/lighthouse/models/GalleryCollision.tres" id="17_deck_collision"]
+[ext_resource type="ConcavePolygonShape3D" path="res://world/lighthouse/models/GlassCollision.tres" id="18_glass_collision"]
+[ext_resource type="PackedScene" path="res://world/lighthouse/models/FilterRack.glb" id="19_filters"]
+[ext_resource type="PackedScene" path="res://world/lighthouse/models/CompassBearings.tscn" id="20_bearings"]
+
+[ext_resource type="PackedScene" path="res://world/lighthouse/models/ServiceWindows.glb" id="22_service"]
+[ext_resource type="ConcavePolygonShape3D" path="res://world/lighthouse/models/StudyWindowCollision.tres" id="23_study"]
+[ext_resource type="ConcavePolygonShape3D" path="res://world/lighthouse/models/PorchCollision.tres" id="24_porch"]
+[ext_resource type="ConcavePolygonShape3D" path="res://world/lighthouse/models/SoffitCollision.tres" id="25_soffit"]
+[ext_resource type="ConcavePolygonShape3D" path="res://world/lighthouse/models/MasonryCollision.tres" id="26_cladding"]
+[ext_resource type="ConcavePolygonShape3D" path="res://world/lighthouse/models/ServiceWindowCollision.tres" id="27_service"]
+[ext_resource type="ConcavePolygonShape3D" path="res://world/lighthouse/models/ClockworkCollision.tres" id="28_clockwork"]
+[ext_resource type="ConcavePolygonShape3D" path="res://world/lighthouse/models/FilterRackCollision.tres" id="29_rack"]
+[ext_resource type="ConcavePolygonShape3D" path="res://world/lighthouse/models/RotorCollision.tres" id="30_rotor"]
+[sub_resource type="ShaderMaterial" id="Limewash"]
+shader = ExtResource("2_plaster")
+
+[sub_resource type="ShaderMaterial" id="Glazing"]
+shader = ExtResource("9_glazing")
+render_priority = 1
+
+[sub_resource type="Gradient" id="SpillAcrossBearing"]
+interpolation_mode = 2
+offsets = PackedFloat32Array(0.10, 0.28, 0.42, 0.50, 0.58, 0.72, 0.90)
+colors = PackedColorArray(0,0,0,1, 0.26,0.26,0.26,1, 0.75,0.75,0.75,1, 1,1,1,1, 0.75,0.75,0.75,1, 0.26,0.26,0.26,1, 0,0,0,1)
+
+[node name="Lighthouse" type="Node3D"]
+
+[node name="Shaft" type="MeshInstance3D" parent="." groups=["rain_exterior", "sea_reflection_occluder"]]
+mesh = ExtResource("1_wall")
+material_override = SubResource("Limewash")
+
+[node name="Walls" type="StaticBody3D" parent="Shaft"]
+[node name="StoneEnvelope" type="CollisionShape3D" parent="Shaft/Walls"]
+shape = ExtResource("16_shaft_collision")
+
+[node name="StoneCoursesAndTieBands" parent="Shaft" instance=ExtResource("3_masonry") groups=["detail_foundation"]]
+metadata/detail_finish = "Dressed granite"
+[node name="Cladding" type="StaticBody3D" parent="Shaft/StoneCoursesAndTieBands"]
+[node name="CoursesArchesAndHoops" type="CollisionShape3D" parent="Shaft/StoneCoursesAndTieBands/Cladding"]
+shape = ExtResource("26_cladding")
+
+[node name="StudyWindow" parent="Shaft" instance=ExtResource("5_window")]
+[node name="StudySash" type="StaticBody3D" parent="Shaft/StudyWindow"]
+[node name="GlassAndRebates" type="CollisionShape3D" parent="Shaft/StudyWindow/StudySash"]
+shape = ExtResource("23_study")
+[node name="ServiceWindows" parent="Shaft" instance=ExtResource("22_service")]
+[node name="ServiceSashes" type="StaticBody3D" parent="Shaft/ServiceWindows"]
+[node name="GlassAndRebates" type="CollisionShape3D" parent="Shaft/ServiceWindows/ServiceSashes"]
+shape = ExtResource("27_service")
+
+[node name="EntryPorch" parent="." groups=["rain_exterior"] instance=ExtResource("4_porch")]
+
+[node name="PorchFittings" type="StaticBody3D" parent="EntryPorch"]
+[node name="ChairAndThreshold" type="CollisionShape3D" parent="EntryPorch/PorchFittings"]
+shape = ExtResource("24_porch")
+
+[node name="PorchDoor" parent="EntryPorch" instance=ExtResource("porch_door")]
+position = Vector3(-0.73, 0, 4.12)
+rotation = Vector3(0, -1.35, 0)
+
+[node name="InspectionPlaque" type="Label3D" parent="EntryPorch"]
+position = Vector3(1.44915,1.66,3.90917)
+rotation = Vector3(0,0.355,0)
+double_sided = false
+text = "04 号灯塔\n当海鸥全部离岛且海面呈镜面静止时\n立即锁闭铁窗并切入紫外滤镜"
+pixel_size = 0.00094
+font_size = 44
+line_spacing = 10.0
+outline_size = 0
+modulate = Color(0.87,0.84,0.73,1)
+
+[node name="PorchLamp" type="OmniLight3D" parent="EntryPorch"]
+position = Vector3(0,2.81,4.66)
+light_color = Color(1,0.68,0.32,1)
+light_energy = 2.6
+omni_range = 4.2
+
+[node name="Entrance" type="Marker3D" parent="EntryPorch"]
+position = Vector3(0,0.02,4.89)
+
+[node name="StudyWindowLight" type="OmniLight3D" parent="Shaft"]
+position = Vector3(-2.47,6.74,2.47)
+light_color = Color(1,0.61,0.27,1)
+light_energy = 1.5
+omni_range = 2.9
+
+[node name="IronGallery" parent="." groups=["rain_exterior"] instance=ExtResource("6_gallery")]
+[node name="Walkway" type="StaticBody3D" parent="IronGallery"]
+[node name="RingAndBalustrade" type="CollisionShape3D" parent="IronGallery/Walkway"]
+shape = ExtResource("17_deck_collision")
+[node name="SouthAccess" type="Marker3D" parent="IronGallery"]
+position = Vector3(0,12.02,3.78)
+
+[node name="LanternRoom" parent="." instance=ExtResource("7_frame")]
+[node name="CompassBearings" parent="LanternRoom" instance=ExtResource("20_bearings")]
+[node name="Glazing" type="MeshInstance3D" parent="LanternRoom" groups=["rain_exterior"]]
+mesh = ExtResource("8_glass")
+material_override = SubResource("Glazing")
+cast_shadow = 0
+[node name="WindowPanes" type="StaticBody3D" parent="LanternRoom"]
+[node name="GlassPanels" type="CollisionShape3D" parent="LanternRoom/WindowPanes"]
+shape = ExtResource("18_glass_collision")
+[node name="CopperRoof" parent="LanternRoom" groups=["rain_exterior", "sea_reflection_occluder"] instance=ExtResource("10_roof")]
+[node name="Soffit" type="StaticBody3D" parent="LanternRoom/CopperRoof"]
+[node name="InnerLining" type="CollisionShape3D" parent="LanternRoom/CopperRoof/Soffit"]
+shape = ExtResource("25_soffit")
+
+[node name="Clockwork" parent="." instance=ExtResource("11_mount")]
+[node name="OpticalFilterRack" parent="Clockwork" instance=ExtResource("19_filters")]
+[node name="FilterCassette" type="StaticBody3D" parent="Clockwork/OpticalFilterRack"]
+[node name="RackAndGuides" type="CollisionShape3D" parent="Clockwork/OpticalFilterRack/FilterCassette"]
+shape = ExtResource("29_rack")
+[node name="Machinery" type="StaticBody3D" parent="Clockwork"]
+[node name="Housing" type="CollisionShape3D" parent="Clockwork/Machinery"]
+shape = ExtResource("28_clockwork")
+
+[node name="Beacon" type="Node3D" parent="."]
+position = Vector3(0,14.27,0)
+rotation = Vector3(0,-1.05,0)
+
+[node name="PrismAssembly" parent="Beacon" instance=ExtResource("12_prism")]
+unique_name_in_owner = true
+[node name="RotatingCage" type="AnimatableBody3D" parent="Beacon/PrismAssembly"]
+sync_to_physics = false
+[node name="GlassAndStanchions" type="CollisionShape3D" parent="Beacon/PrismAssembly/RotatingCage"]
+shape = ExtResource("30_rotor")
+
+[node name="ChamberLight" type="OmniLight3D" parent="Beacon"]
+unique_name_in_owner = true
+light_color = Color(1,0.76,0.38,1)
+light_energy = 2.1
+light_bake_mode = 2
+light_volumetric_fog_energy = 0.12
+omni_range = 7.2

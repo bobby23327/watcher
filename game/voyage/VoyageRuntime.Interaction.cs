@@ -5,6 +5,7 @@ internal sealed partial class VoyageRuntime
     private const string UseAction = "patrol_interact";
     private const string AnchorAction = "voyage_anchor";
     private const string TieAction = "voyage_tie";
+    private const string BeaconAction = "voyage_beacon";
     private const float LadderReach = 2.1f;
     private const float QuayReach = 1.8f;
     private const float HelmReach = 2.3f;
@@ -14,8 +15,11 @@ internal sealed partial class VoyageRuntime
     private const float TieSpeed = 0.80f;
     private const float InstrumentRange = 5f;
 
-    private enum Interaction { None, Helm, ClimbAboard, Anchor, Tie, RetryShore }
+    private enum Interaction { None, Helm, ClimbAboard, Anchor, Tie, TuneBeacon, RetryShore }
     private Interaction _requested;
+    private VoyageBeacon? _tunedBeacon;
+    private VoyageBeacon BearingTarget => _tunedBeacon ?? _chart.BeaconFrom(_lastBerth.Id);
+    private bool CanTuneBeacon => _player.Piloting && _chart.Berths.Count > 2;
 
     internal bool ReceiveInput(InputEvent input)
     {
@@ -25,6 +29,7 @@ internal sealed partial class VoyageRuntime
         if (input.IsActionPressed(UseAction)) requested = _waitingForShore ? Interaction.RetryShore : PlayerTarget();
         else if (input.IsActionPressed(AnchorAction) && IsAboard()) requested = Interaction.Anchor;
         else if (input.IsActionPressed(TieAction) && IsAboard()) requested = Interaction.Tie;
+        else if (input.IsActionPressed(BeaconAction) && CanTuneBeacon) requested = Interaction.TuneBeacon;
         if (requested == Interaction.None) return false;
         _requested = requested;
         return true;
@@ -74,6 +79,7 @@ internal sealed partial class VoyageRuntime
             case Interaction.ClimbAboard: GoToDeck(); break;
             case Interaction.Anchor: ToggleAnchor(); break;
             case Interaction.Tie: ToggleTie(); break;
+            case Interaction.TuneBeacon: TuneBeacon(); break;
         }
     }
 
@@ -132,7 +138,15 @@ internal sealed partial class VoyageRuntime
         if (ridingDeck) _player.PlaceVoyager(_boat.DeckExit.ToGlobal(relativeFeet), _player.VoyageYaw, _player.VoyagePitch, Vector3.Zero);
         _tiedBerth = berth.Id;
         _lastBerth = berth;
+        _tunedBeacon = null;
         NotifyPlayer("已系缆  ·  更新安全泊位");
+    }
+
+    private void TuneBeacon()
+    {
+        var next = _chart.NextBeacon(BearingTarget, _lastBerth.Id);
+        _tunedBeacon = next;
+        NotifyPlayer($"目标岛 {next.Callsign}");
     }
 
     private bool TryNearestBerth(out VoyageBerth nearest)
@@ -164,6 +178,7 @@ internal sealed partial class VoyageRuntime
 
     private string InteractionHint() => PlayerTarget() switch
     {
+        Interaction.Helm when CanTuneBeacon => "E 离开驾驶位  ·  R 锚  ·  T 缆绳  ·  B 换目标岛",
         Interaction.Helm when _player.Piloting => "E 离开驾驶位  ·  R 锚  ·  T 缆绳",
         Interaction.Helm => "E 驾驶小艇  ·  R 锚  ·  T 缆绳",
         Interaction.ClimbAboard => "E 登上甲板",

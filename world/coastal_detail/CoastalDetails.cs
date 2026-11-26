@@ -8,6 +8,7 @@ public partial class CoastalDetails : Node3D
 {
     private const float PollSeconds = 0.65f, ContactReach = 0.72f;
     private const uint GeneratorRevision = 4;
+    private const uint RegionalClearanceRevision = 1;
     private const string BakeFolder = "res://world/coastal_detail/baked";
     [Export] public int DetailSeed { get; set; } = 16417;
     [Export(PropertyHint.Range, "-3,3,0.05,suffix:m")] public float MeanTideHeight { get; set; }
@@ -83,11 +84,17 @@ public partial class CoastalDetails : Node3D
         ulong key = DetailStamp.Text(path);
         ulong stamp = DetailStamp.Mix(part.ShapeStamp, (ulong)part.Input.Role);
         stamp = DetailStamp.Mix(DetailStamp.Mix(stamp, (uint)DetailSeed), GeneratorRevision);
+        bool clearRegions = GetParent() is WatchStation && part.Input.Role is not (CoastRole.Steel or CoastRole.Piles);
+        if (clearRegions) stamp = DetailStamp.Mix(stamp, RegionalClearanceRevision);
         if (part.Input.Role == CoastRole.Piles) stamp = DetailStamp.Mix(stamp, BitConverter.SingleToUInt32Bits(MeanTideHeight));
-        foreach (var ground in grounds) stamp = DetailStamp.Mix(stamp, ground.Caps.RegionStamp(part.Input.Bounds.Grow(ContactReach)));
+        var contactRegion = part.Input.Bounds.Grow(ContactReach);
+        foreach (var ground in grounds)
+            if (ground.Caps.RegionStamp(contactRegion) is ulong support)
+                stamp = DetailStamp.Mix(stamp, support);
         if (!regenerate && part.Output != null && part.OutputStamp == stamp) return;
         var node = !regenerate && TryReadBake(key, stamp, out var baked) ? baked
-            : part.Generate(grounds, _palette, unchecked((int)key ^ DetailSeed), MeanTideHeight);
+            : part.Generate(grounds, _palette, unchecked((int)key ^ DetailSeed), MeanTideHeight,
+                clearRegions ? InRegionalClearance : null);
         if (part.Output != null) Discard(part.Output);
         node.Name = $"{part.Input.Role}_{key:x}";
         node.SetMeta("detail_source", path);
@@ -98,6 +105,8 @@ public partial class CoastalDetails : Node3D
         part.OutputStamp = stamp;
         RebuiltParts++;
     }
+
+    private bool InRegionalClearance(Vector3 point) => IslandRegions.ReservedGround(SiteLayout.Horizontal(Transform * point));
 
     private List<CoastPart> Supports(CoastPart host)
     {

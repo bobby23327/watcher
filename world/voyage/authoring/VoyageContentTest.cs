@@ -1,12 +1,15 @@
 using Godot;
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading.Tasks;
 
 public partial class VoyageContentTest : AsyncSceneTest
 {
     private const ulong MaximumLoadMilliseconds = 15_000;
     private const float GroundTolerance = 0.10f;
+    private const int HomeInstalledCount = 3;
+    private const int RemoteInstalledCount = 4;
     private readonly VoyageChart _chart = VoyageChart.Load();
     private VoyageStreaming _streamer;
 
@@ -15,10 +18,11 @@ public partial class VoyageContentTest : AsyncSceneTest
         ValidateChart();
         _streamer = AttachStreamer(_chart);
         AttachExistingBeach();
-        await SettleAt(_chart.HomeBerth, 2);
+        await SettleAt(_chart.HomeBerth, HomeInstalledCount);
         CheckMainLanding();
         await CheckDestination();
         await CheckWarmReturn();
+        await CheckLegacyLanding();
         CheckCacheOrder();
         await CheckSparseSelection();
         GD.Print("Voyage chart passed: sector selection, bounded proxy and cache residency, warm collision re-entry and walkable landings.");
@@ -38,14 +42,14 @@ public partial class VoyageContentTest : AsyncSceneTest
         var destination = _chart.Berths[1];
         int misses = _streamer.Metrics.CacheMisses;
         _streamer.SetOrigin(Vector2.Zero);
-        await SettleAt(_chart.HomeBerth, 2);
+        await SettleAt(_chart.HomeBerth, HomeInstalledCount);
         Require(_streamer.GetNodeOrNull<Node3D>("KittiwakeCoast") == null, "Releasing the destination kept its collision.");
         Require(_streamer.GetNode<Node3D>("KittiwakeFar").Visible, "Returning home should restore the distant silhouette.");
         Require(_streamer.Metrics.Cached == 2 && _streamer.Metrics.CacheHits == 1, "Home did not reuse its warm scene.");
         Require(!_streamer.CanEnter(Xz(destination.Land)), "The inactive cache must not make a coastline navigable.");
         const float ReturnOrigin = 2048f;
         _streamer.SetOrigin(new(0, ReturnOrigin));
-        await SettleAt(destination, 3);
+        await SettleAt(destination, RemoteInstalledCount);
         Require(_streamer.Metrics.CacheHits == 3 && _streamer.Metrics.CacheMisses == misses,
             "Revisiting the destination should reuse its terrain and facilities without another threaded read.");
         CheckHeight(destination.Land - new Vector3(0, 0, ReturnOrigin), GroundTolerance, "warm translated jetty");
@@ -124,13 +128,43 @@ public partial class VoyageContentTest : AsyncSceneTest
     private void ValidateChart()
     {
         Require(_chart.Bounds.Size == new Vector2(16000, 16000), "Incorrect chart extent.");
-        Require(_chart.Shorelines.Length == 3 && _chart.Berths.Count == 2, "Expected two main coast contours and one destination.");
+        Require(_chart.Shorelines.Length == 5 && _chart.Berths.Count == 3, "Expected two twin-island coasts and Kittiwake.");
         Require(VoyageChartIndex.Cell(new(-0.1f, 0)).X == -1, "Negative sectors must floor.");
         Require(float.IsPositiveInfinity(_chart.DestinationDepth(Xz(_chart.HomeBerth.Boat))), "Home must use its own soundings.");
         float approach = _chart.DestinationDepth(Xz(_chart.Berths[1].Boat));
         Require(approach >= 1.5f, $"Destination berth has inadequate charted depth: {approach} m.");
         using var depth = _chart.CreateDestinationDepthTexture();
         Require(depth.GetWidth() == depth.GetHeight(), "Destination soundings should produce a square texture.");
+    }
+
+    private async Task CheckLegacyLanding()
+    {
+        var coast = _chart.Coasts[2];
+        var berth = _chart.Berths[2];
+        var origin = new Vector2(-1024, 1024);
+        Require(coast.Id == "legacy_watch" && coast.Center == new Vector2(-1120, 860),
+            "The old twin islands lost their chart location.");
+        Require(berth.Land == new Vector3(-1126.2f, 1.45f, 897f) && berth.Boat == new Vector3(-1123.34f, 0, 899.25f),
+            "The old twin-island berth must retain its translated position.");
+        _streamer.SetOrigin(origin);
+        await SettleAt(berth, RemoteInstalledCount);
+        var proxy = _streamer.GetChildren().OfType<Node3D>().Single(child => child.SceneFilePath == coast.Proxy);
+        Require(!proxy.Visible, "The historic near model and its offshore silhouette must not draw together.");
+        CheckHeight(berth.Land - new Vector3(origin.X, 0, origin.Y), GroundTolerance, "translated legacy jetty");
+        VerifyLegacySoundings(coast, berth);
+    }
+
+    private void VerifyLegacySoundings(VoyageCoastDefinition coast, VoyageBerth berth)
+    {
+        var grid = coast.SoundingsGrid;
+        var texel = new Vector2I(111, 194);
+        var point = coast.Center + grid.Bounds.Position + ((Vector2)texel + Vector2.One * 0.5f) * grid.CellMeters;
+        float expected = Mathf.Lerp(CoastalBathymetry.MinDepthM, CoastalBathymetry.OffshoreDepthM,
+            coast.Soundings.GetPixelv(texel).R);
+        Require(Mathf.IsEqualApprox(_chart.DepthAt(point), expected), "Legacy soundings did not use the original translated survey.");
+        float depth = _chart.DepthAt(Xz(berth.Boat));
+        Require(depth > 1.5f, $"The translated legacy berth has inadequate surveyed depth: {depth:F2} m.");
+        GD.Print($"Legacy berth charted depth: {depth:F2} m.");
     }
 
     private void AttachExistingBeach()
@@ -176,7 +210,7 @@ public partial class VoyageContentTest : AsyncSceneTest
         var destination = _chart.Berths[1];
         Require(!_streamer.CanEnter(Xz(destination.Land)), "An unloaded coastline was considered navigable.");
         Require(_streamer.CanEnter(new(0, 800)), "Open ocean started a blocking load.");
-        await SettleAt(destination, 3);
+        await SettleAt(destination, RemoteInstalledCount);
         Require(_streamer.CanEnter(Xz(destination.Land)), "The installed coastline remained blocked.");
         Require(!_streamer.GetNode<Node3D>("KittiwakeFar").Visible, "Near and far destination models must not overlap.");
         CheckHeight(destination.Land, GroundTolerance, "destination jetty");
@@ -209,8 +243,8 @@ public partial class VoyageContentTest : AsyncSceneTest
 
     private float GroundHeight(Vector3 above)
     {
-        var query = PhysicsRayQueryParameters3D.Create(above, above - Vector3.Up * 65);
-        var hit = Root.World3D.DirectSpaceState.IntersectRay(query);
+        using var query = PhysicsRayQueryParameters3D.Create(above, above - Vector3.Up * 65);
+        using var hit = Root.World3D.DirectSpaceState.IntersectRay(query);
         if (hit.Count == 0) throw new InvalidOperationException($"No ground was found beneath {above}.");
         return hit["position"].AsVector3().Y;
     }

@@ -115,10 +115,10 @@ public partial class StationConfigurationTest : AsyncSceneTest
         var baseline = new Dictionary<string, (string Hash, int Spans, bool Sill)>
         {
             ["north"] = ("925EC62B1FE5E963C66A0E03928A4D8692BC3B769E6203E3C5444723D1E16660", 5, true),
-            ["west"]  = ("4C2558087BCE9DA43558E3036647FA52F3DC89017D2C81A18989E5A16D32AF43", 5, false),
+            ["west"]  = ("4C2558087BCE9DA43558E3036647FA52F3DC89017D2C81A18989E5A16D32AF43", 4, false),
             ["east"]  = ("BCD5E03D8C76DE2C4FC65B58989515E7B737845B491F5A90B81F58B4C67C24A1", 5, true),
-            ["south"] = ("4369319DBEED18839447030043E7568DFB851775232358B230067F8A53C425AB", 10, true),
-            ["dock"]  = ("4C0EA1F1122B506D237D9DCDDFA080BA2060DEAE2D4C054A908B3C60B0A3525E", 9, false)
+            ["south"] = ("4369319DBEED18839447030043E7568DFB851775232358B230067F8A53C425AB", 6, true),
+            ["dock"]  = ("4C0EA1F1122B506D237D9DCDDFA080BA2060DEAE2D4C054A908B3C60B0A3525E", 6, false)
         };
         foreach (var (name, expected) in baseline)
         {

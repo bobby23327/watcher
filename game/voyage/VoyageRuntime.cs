@@ -309,7 +309,7 @@ internal sealed partial class VoyageRuntime : Node3D
     private void PresentIslandBearing()
     {
         if (_boat.GlobalPosition.DistanceSquaredTo(_player.GlobalPosition) > InstrumentRange * InstrumentRange) return;
-        var target = _chart.BeaconFrom(_lastBerth.Id);
+        var target = BearingTarget;
         Vector2 offset = target.Center - _frame.ChartPoint(Xz(_boat.GlobalPosition));
         if (offset.IsZeroApprox()) return;
         var forward = BoatDrive.Forward(_boat.GlobalRotation.Y);

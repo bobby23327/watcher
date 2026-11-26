@@ -1,0 +1,40 @@
+[gd_scene format=3]
+
+[ext_resource type="Resource" path="res://world/interaction/shore_stone.tres" id="shore_stone_surface"]
+[ext_resource type="ArrayMesh" path="res://world/voyage/legacy_watch/terrain/meshes/dock_treads.res" id="1"]
+[ext_resource type="ArrayMesh" path="res://world/voyage/legacy_watch/terrain/meshes/dock_chain.res" id="2"]
+[ext_resource type="ArrayMesh" path="res://world/voyage/legacy_watch/terrain/meshes/dock_cables.res" id="3"]
+[ext_resource type="ConcavePolygonShape3D" path="res://world/voyage/legacy_watch/terrain/meshes/dock_ramp.res" id="4"]
+[ext_resource type="Material" path="res://world/voyage/legacy_watch/materials/masonry.tres" id="5"]
+[ext_resource type="Material" path="res://world/island/materials/hardware.tres" id="6"]
+
+[ext_resource type="ConcavePolygonShape3D" path="res://world/voyage/legacy_watch/terrain/meshes/dock_guard.res" id="guard"]
+[ext_resource type="Script" path="res://world/island/routes/ChainRailing.cs" id="railing"]
+[ext_resource type="Resource" path="res://world/voyage/legacy_watch/terrain/routes/dock.tres" id="route"]
+
+[node name="DockCircuit" type="Node3D"]
+
+[node name="Masonry" type="MeshInstance3D" parent="." groups=["detail_steps"]]
+mesh = ExtResource("1")
+material_override = ExtResource("5")
+
+[node name="IronBollardsAndChain" type="MeshInstance3D" parent="."]
+mesh = ExtResource("2")
+material_override = ExtResource("6")
+script = ExtResource("railing")
+Route = ExtResource("route")
+
+[node name="PowerCables" type="MeshInstance3D" parent="."]
+mesh = ExtResource("3")
+material_override = ExtResource("6")
+
+[node name="WalkingSurface" type="StaticBody3D" parent="." groups=["island_walkable"]]
+metadata/ground_surface = ExtResource("shore_stone_surface")
+
+[node name="Ramp" type="CollisionShape3D" parent="WalkingSurface"]
+shape = ExtResource("4")
+
+[node name="ChainAndBollardCollision" type="StaticBody3D" parent="IronBollardsAndChain"]
+
+[node name="ForgedBarrier" type="CollisionShape3D" parent="IronBollardsAndChain/ChainAndBollardCollision"]
+shape = ExtResource("guard")

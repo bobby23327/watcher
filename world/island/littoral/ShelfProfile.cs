@@ -13,9 +13,9 @@ public partial class ShelfProfile : Resource
     [Export(PropertyHint.Range, "130.0,320.0,1.0,suffix:m")]
     public float HalfSpan { get; set; } = 180.0f;
     [Export]
-    public Vector2 OuterIsland { get; set; } = new Vector2(-48.0f, 36.0f);
+    public Vector2 OuterIsland { get; set; } = CoastalLayout.Horizontal(CoastalLayout.SatelliteOrigin);
     [Export]
-    public Vector2 OuterIslandRadii { get; set; } = new Vector2(15.0f, 11.0f);
+    public Vector2 OuterIslandRadii { get; set; } = SatelliteLandform.Radii;
     [Export(PropertyHint.Range, "16.0,80.0,0.5,suffix:m")]
     public float DeepWater { get; set; } = 31.0f;
     [ExportGroup("Shell beach")]
@@ -63,7 +63,7 @@ public partial class ShelfProfile : Resource
     {
         var radius = SiteLayout.FootprintRadius(p);
         var mainEdge = (radius - 1.235f) * SiteLayout.IslandRadii.Y;
-        var secondary = ((p - OuterIsland) / OuterIslandRadii).Length();
+        var secondary = SatelliteLandform.Outline(p - OuterIsland, OuterIslandRadii);
         var secondEdge = (secondary - 1.22f) * OuterIslandRadii.Y;
         return Mathf.Min(mainEdge, secondEdge);
     }

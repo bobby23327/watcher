@@ -18,8 +18,10 @@ public partial class BakeIsland : ResourceBake
         }
         if (OS.GetCmdlineUserArgs().Length != 0) throw new ArgumentException("Expected no arguments or --mainland-vegetation.");
         var mainlandBed = BakeGeology();
+        BakeRegionalWorks(mainlandBed);
         BakeCourt();
         var satelliteBed = BakeSatellite();
+        BakeFlight("reef_steps", IslandRegions.ReefSteps, satelliteBed, 54017);
         BakeCoastalPaths(mainlandBed, satelliteBed);
         foreach (var plan in SiteLayout.Plans)
         {
@@ -61,6 +63,31 @@ public partial class BakeIsland : ResourceBake
         trail.SatelliteTrail(satelliteBed);
         WriteResource("satellite_trail", trail.Flight.Stairs.Commit());
         WriteResource("satellite_grade", trail.Flight.Ramp.Commit().CreateTrimeshShape());
+    }
+
+    private void BakeRegionalWorks(BedrockBearing bed)
+    {
+        var sites = IslandRegions.Main.Sites;
+        BakeFlight("harbour_steps", IslandRegions.HarbourSteps, bed, 89241);
+        BakeWorks("harbour_service_yard", RegionWorks.BakePaving(sites["HarbourServiceYard"].Frame,
+            sites["HarbourServiceYard"].Span, bed, 19329));
+        BakeWorks("east_stone_terrace", RegionWorks.BakePaving(sites["EastStoneTerrace"].Frame,
+            sites["EastStoneTerrace"].Span, bed, 60355));
+        BakeWorks("bridge_overhang", RegionWorks.BakeOverhang(sites["BridgeOverhang"].Frame, bed));
+    }
+
+    private void BakeFlight(string label, Vector3[] route, BedrockBearing bed, int seed)
+    {
+        var flight = new Walkway();
+        flight.BuildMasonry(route, seed, bed);
+        WriteResource(label, flight.Stairs.Commit());
+        WriteResource(label + "_collision", flight.Ramp.Commit().CreateTrimeshShape());
+    }
+
+    private void BakeWorks(string label, ArrayMesh mesh)
+    {
+        WriteResource(label, mesh);
+        WriteResource(label + "_collision", mesh.CreateTrimeshShape());
     }
 
     public void BakeCourt()

@@ -1,7 +1,6 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { chartBounds, destinationCenter, destinationBerth, homeBerth, homeOutline,
-  skerryOutline, lookout, profile, shore, terrainColor, terrainHeight } from "./kittiwake_layout.mjs";
+import { destinationCenter, destinationBerth, profile, shore, terrainColor, terrainHeight } from "./kittiwake_layout.mjs";
 
 const assets = new URL("../island/", import.meta.url);
 mkdirSync(assets, { recursive: true });
@@ -120,40 +119,35 @@ function writeCollision(mesh) {
     `[gd_resource type="ConcavePolygonShape3D" format=3]\n\n[resource]\nbackface_collision = true\ndata = PackedVector3Array(${godotNumbers(faces)})\n`);
 }
 
-function coastDefinition(id, center, area, shoreline, secondary, berth, scene, facilities, proxy, depth) {
-  const resourcePath = (file) => `res://world/voyage/island/${file}.tscn`;
-  const fields = [
-    `Id = "${id}"`, `BeaconCallsign = "${berth.callsign}"`, `Center = ${vector(center)}`, `CoastalBounds = Rect2(${godotNumbers(area)})`,
-    `Shoreline = ${packed2(shoreline)}`, `SecondaryShoreline = ${packed2(secondary)}`,
-    `Landing = ${vector(berth.land)}`, `Mooring = ${vector(berth.boat)}`, `Heading = ${godotNumbers([berth.yaw])}`,
-    `CollisionAndTerrain = "${resourcePath(scene)}"`,
-  ];
-  if (depth) fields.push(`DepthProfile = ${packed2(depth.map(([radius, elevation]) => [radius, -elevation]))}`);
-  if (facilities) fields.push(`Facilities = "${resourcePath(facilities)}"`);
-  if (proxy) fields.push(`Proxy = "${resourcePath(proxy)}"`);
-  return `[sub_resource type="Resource" id="${id}"]\nscript = ExtResource("coast")\n${fields.join("\n")}\n`;
-}
+function writeCoastDefinition() {
+  const { land, boat, yaw } = destinationBerth;
+  const depth = profile.map(([radius, elevation]) => [radius, -elevation]);
+  const coast = `[gd_resource type="Resource" script_class="VoyageCoastDefinition" format=3]
 
-function writeChart() {
-  const paths = `[ext_resource type="Script" path="res://world/voyage/VoyageChartDefinition.cs" id="chart"]
-[ext_resource type="Script" path="res://world/voyage/VoyageCoastDefinition.cs" id="coast"]`;
-  const home = coastDefinition("watch_station", [0, 0], [-170, -170, 340, 340], homeOutline,
-    skerryOutline, homeBerth, "station_landing");
-  const destination = coastDefinition("kittiwake", destinationCenter, [-239, 1421, 478, 478], shore, [],
-    destinationBerth, "kittiwake_coast", "kittiwake_lookout", "kittiwake_proxy", profile);
-  const chart = `[resource]
-script = ExtResource("chart")
-Bounds = Rect2(${godotNumbers(chartBounds)})
-Coasts = Array[ExtResource("coast")]([SubResource("watch_station"), SubResource("kittiwake")])
-HomeId = "watch_station"
-DestinationId = "kittiwake"`;
-  writeFileSync(new URL("../north_reach.tres", import.meta.url),
-    `[gd_resource type="Resource" script_class="VoyageChartDefinition" format=3]\n\n${paths}\n\n${home}\n${destination}\n${chart}\n`);
+[ext_resource type="Script" path="res://world/voyage/VoyageCoastDefinition.cs" id="coast"]
+
+[resource]
+script = ExtResource("coast")
+Id = "kittiwake"
+BeaconCallsign = "${destinationBerth.callsign}"
+Center = ${vector(destinationCenter)}
+CoastalBounds = Rect2(-239, 1421, 478, 478)
+Shoreline = ${packed2(shore)}
+SecondaryShoreline = PackedVector2Array()
+Landing = ${vector(land)}
+Mooring = ${vector(boat)}
+Heading = ${godotNumbers([yaw])}
+CollisionAndTerrain = "res://world/voyage/island/kittiwake_coast.tscn"
+DepthProfile = ${packed2(depth)}
+Facilities = "res://world/voyage/island/kittiwake_lookout.tscn"
+Proxy = "res://world/voyage/island/kittiwake_proxy.tscn"
+`;
+  writeFileSync(new URL("kittiwake_chart.tres", assets), coast);
 }
 
 const terrain = buildTerrain(1, profile.map((_, i) => i));
 writeMesh("kittiwake_near", terrain);
 writeCollision(terrain);
 writeMesh("kittiwake_far", buildTerrain(2, [0, 2, 4, 6, 8, 10, 13, 16]));
-writeChart();
-console.log(`Baked North Reach chart, ${terrain.indices.length / 3} detailed triangles, silhouette and collision at ${fileURLToPath(assets)}.`);
+writeCoastDefinition();
+console.log(`Baked Kittiwake coast definition, ${terrain.indices.length / 3} detailed triangles, silhouette and collision at ${fileURLToPath(assets)}.`);

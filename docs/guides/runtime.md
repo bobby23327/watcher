@@ -43,6 +43,10 @@ beacon.CurrentOpticalFilter = LighthouseBeacon.OpticalFilter.Ultraviolet;
 float height = station.SeaHeightAt(new Vector2(12, 30));
 ```
 
+### 预留点的环境读数
+
+`DeviceSite` 保存安装位置、朝向与水平净空。装置可在物理帧按感测部位的世界坐标调用 `WatchStation.SampleTerrainExposure(position)`。返回的 `Air` 保留来风方向和风雨单位，风速与雨率由共享的 8 米迎风、迎雨射线修正。岩檐等显式遮蔽体内，`Sheltered` 为真，风雨读数归零。水位继续通过 `SeaHeightAt` 按世界 X/Z 读取。[地形采样](../../world/ExposureField.cs) · [双岛小区](assets.md#双岛小区与装置预留)
+
 ### 天气、风与风暴设施信号
 
 - **海面与天气入口**：海面查询接收世界 X/Z。天气过程、天气预设和位置采样从 `station.Ocean` 进入，实际海面节点是 `station.Ocean.Sea`。[天气时序与接口](weather-runtime.md)

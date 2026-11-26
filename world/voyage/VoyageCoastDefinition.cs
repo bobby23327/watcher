@@ -10,6 +10,8 @@ public partial class VoyageCoastDefinition : Resource
     [Export] public Vector2[] Shoreline { get; set; } = [];
     [Export] public Vector2[] SecondaryShoreline { get; set; } = [];
     [Export] public Vector2[] DepthProfile { get; set; } = [];
+    [Export] public Image Soundings { get; set; }
+    [Export] public CoastSurveyGrid SoundingsGrid { get; set; }
     [Export] public Vector3 Landing { get; set; }
     [Export] public Vector3 Mooring { get; set; }
     [Export] public float Heading { get; set; }

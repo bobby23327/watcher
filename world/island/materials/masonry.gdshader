@@ -3,26 +3,27 @@ shader_type spatial;
 #include "res://world/weather/environment_time.gdshaderinc"
 #include "res://world/weather/solar_land_light.gdshaderinc"
 #include "res://world/materials/impasto.gdshaderinc"
+#include "res://world/island/materials/coastal_brush.gdshaderinc"
 #include "res://world/island/materials/stone_reflection.gdshaderinc"
 #include "res://world/ecology/shore_fields.gdshaderinc"
-varying vec3 point;
 varying float upward;
 void vertex() {
 	paint_position = (MODEL_MATRIX * vec4(VERTEX,1.0)).xyz / BRUSH_TILE_METRES;
 	paint_face = normalize(MODEL_NORMAL_MATRIX * NORMAL);
-	point = VERTEX;
 	upward = NORMAL.y;
 	rain_face = normalize(MODEL_NORMAL_MATRIX * NORMAL);
 }
 void fragment() {
-	PaintSample paint = oil_paint();
+	vec3 coast = (stone_coast_from_world * vec4(paint_position * BRUSH_TILE_METRES, 1.0)).xyz;
+	vec3 brush = coastal_brush_point(coast);
+	PaintSample paint = sample_oil_paint(brush / BRUSH_TILE_METRES);
 	float mineral = paint.ridge;
-	float variation = sin(point.x * 2.5 + sin(point.z * 1.7)) * sin(point.z * 1.2 + point.y * 0.47);
+	float variation = sin(brush.x * 2.5 + sin(brush.z * 1.7)) * sin(brush.z * 1.2 + brush.y * 0.47);
 	float puddle = rain_ground.y * smoothstep(0.75 - rain_ground.y * 0.35, 0.88, variation) * smoothstep(0.73, 0.98, upward);
 	NORMAL = bristle_normal(NORMAL, VIEW_MATRIX, paint, mix(0.8, 0.08, puddle));
-	ALBEDO = broken_color(COLOR.rgb,paint.pigment) * (0.71 + 0.14 * mineral + 0.07 * variation) * (1.0 - puddle * 0.64);
+	vec3 patina = mix(vec3(0.79, 0.87, 0.93), vec3(1.16, 1.07, 0.94), coastal_patina(coast));
+	ALBEDO = broken_color(COLOR.rgb,paint.pigment) * patina * (0.71 + 0.14 * mineral + 0.07 * variation) * (1.0 - puddle * 0.64);
 	ROUGHNESS = mix(0.60 + mineral * 0.18, 0.095, puddle);
-	vec3 coast = (stone_coast_from_world * vec4(paint_position * BRUSH_TILE_METRES, 1.0)).xyz;
 	float lane = coast_deposits(coast.xz).b;
 	float moss = smoothstep(0.54, 0.78, mineral + 0.14 * variation) * (1.0 - lane) * max(rain_face.y, 0.0);
 	ALBEDO = mix(ALBEDO, vec3(0.048, 0.076, 0.032), 0.64 * moss);

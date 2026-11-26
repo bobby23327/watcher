@@ -1,0 +1,42 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://world/island/regions/DeviceSite.cs" id="site"]
+[ext_resource type="Script" path="res://world/TowerShelter.cs" id="shelter"]
+
+[node name="DeviceSites" type="Node3D"]
+
+[node name="HarbourServiceYard" type="Marker3D" parent="."]
+position = Vector3(10.5, 5.3, 23)
+script = ExtResource("site")
+Footprint = Vector2(5, 5)
+Finish = 1
+
+[node name="NorthWindCape" type="Marker3D" parent="."]
+position = Vector3(14.5, 20.9, -22)
+rotation = Vector3(0, 3.141593, 0)
+script = ExtResource("site")
+Footprint = Vector2(3, 3)
+
+[node name="WestSaddle" type="Marker3D" parent="."]
+position = Vector3(-11.65, 19.05, 12.4)
+rotation = Vector3(0, -1.570796, 0)
+script = ExtResource("site")
+Footprint = Vector2(3, 3)
+
+[node name="EastStoneTerrace" type="Marker3D" parent="."]
+position = Vector3(28.5, 16.5, 6)
+script = ExtResource("site")
+Footprint = Vector2(3, 3)
+Finish = 1
+
+[node name="BridgeOverhang" type="Marker3D" parent="."]
+position = Vector3(-21.4, 16.42, 7.25)
+rotation = Vector3(0, -1.570796, 0)
+script = ExtResource("site")
+Footprint = Vector2(2, 2)
+
+[node name="RockShelter" type="Marker3D" parent="BridgeOverhang"]
+script = ExtResource("shelter")
+InnerRadius = 1.4
+RoofHeight = 2.45
+ColdBreathFactor = 1.0

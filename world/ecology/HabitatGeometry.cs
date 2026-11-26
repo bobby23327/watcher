@@ -9,9 +9,11 @@ internal sealed class HabitatGeometry
 {
     public readonly List<(HabitatHost Host, DetailFace Face)> Faces = [];
     public readonly List<DetailFace> Barriers = [];
+    internal readonly bool StationRegions;
 
     public HabitatGeometry(HabitatBakePlan plan, Node3D root)
     {
+        StationRegions = root is WatchStation;
         ReadHosts(root, plan.Rock, HabitatHost.Rock);
         ReadHosts(root, plan.Shore, HabitatHost.Shore);
         ReadHosts(root, plan.Concrete, HabitatHost.Concrete);

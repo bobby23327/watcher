@@ -23,6 +23,17 @@
 [ext_resource type="PackedScene" path="res://world/soundscape/rope_strain/rope_strain.tscn" id="strain"]
 [ext_resource type="PackedScene" path="res://world/island/littoral/littoral.tscn" id="littoral"]
 [ext_resource type="PackedScene" path="res://world/island/woodland/woodland.tscn" id="woodland"]
+[ext_resource type="PackedScene" path="res://world/island/regions/main_device_sites.tscn" id="device_sites"]
+
+[ext_resource type="ArrayMesh" path="res://world/island/meshes/harbour_service_yard.res" id="harbour_service_yard"]
+[ext_resource type="ConcavePolygonShape3D" path="res://world/island/meshes/harbour_service_yard_collision.res" id="harbour_service_yard_shape"]
+[ext_resource type="ArrayMesh" path="res://world/island/meshes/east_stone_terrace.res" id="east_stone_terrace"]
+[ext_resource type="ConcavePolygonShape3D" path="res://world/island/meshes/east_stone_terrace_collision.res" id="east_stone_terrace_shape"]
+[ext_resource type="ArrayMesh" path="res://world/island/meshes/bridge_overhang.res" id="bridge_overhang"]
+[ext_resource type="ConcavePolygonShape3D" path="res://world/island/meshes/bridge_overhang_collision.res" id="bridge_overhang_shape"]
+
+[ext_resource type="ArrayMesh" path="res://world/island/meshes/harbour_steps.res" id="harbour_steps"]
+[ext_resource type="ConcavePolygonShape3D" path="res://world/island/meshes/harbour_steps_collision.res" id="harbour_steps_shape"]
 
 [node name="BasaltHeadland" type="Node3D"]
 script = ExtResource("root")
@@ -30,6 +41,7 @@ script = ExtResource("root")
 [node name="ColumnarBasalt" type="MeshInstance3D" parent="." groups=["detail_basalt", "sea_reflection_occluder"]]
 mesh = ExtResource("rock")
 material_override = ExtResource("stone")
+instance_shader_parameters/moss_strength = 0.82
 
 [node name="CliffCollision" type="StaticBody3D" parent="." groups=["island_walkable"]]
 metadata/ground_surface = ExtResource("shore_stone_surface")
@@ -66,6 +78,51 @@ shape = ExtResource("apron_collider")
 [node name="South" parent="ServiceRoutes" instance=ExtResource("south")]
 
 [node name="Dock" parent="ServiceRoutes" instance=ExtResource("dock")]
+
+[node name="DeviceSites" parent="." instance=ExtResource("device_sites")]
+
+[node name="RegionalWorks" type="Node3D" parent="."]
+
+[node name="HarbourServiceYard" type="MeshInstance3D" parent="RegionalWorks" groups=["detail_steps", "sea_reflection_occluder"]]
+mesh = ExtResource("harbour_service_yard")
+material_override = ExtResource("pavers")
+
+[node name="RockSupport" type="StaticBody3D" parent="RegionalWorks/HarbourServiceYard" groups=["island_walkable"]]
+metadata/ground_surface = ExtResource("shore_stone_surface")
+
+[node name="Surface" type="CollisionShape3D" parent="RegionalWorks/HarbourServiceYard/RockSupport"]
+shape = ExtResource("harbour_service_yard_shape")
+
+[node name="EastStoneTerrace" type="MeshInstance3D" parent="RegionalWorks" groups=["detail_steps", "sea_reflection_occluder"]]
+mesh = ExtResource("east_stone_terrace")
+material_override = ExtResource("pavers")
+
+[node name="RockSupport" type="StaticBody3D" parent="RegionalWorks/EastStoneTerrace" groups=["island_walkable"]]
+metadata/ground_surface = ExtResource("shore_stone_surface")
+
+[node name="Surface" type="CollisionShape3D" parent="RegionalWorks/EastStoneTerrace/RockSupport"]
+shape = ExtResource("east_stone_terrace_shape")
+
+[node name="HarbourSteps" type="MeshInstance3D" parent="RegionalWorks" groups=["detail_steps"]]
+mesh = ExtResource("harbour_steps")
+material_override = ExtResource("pavers")
+
+[node name="WalkingSurface" type="StaticBody3D" parent="RegionalWorks/HarbourSteps" groups=["island_walkable"]]
+metadata/ground_surface = ExtResource("shore_stone_surface")
+
+[node name="Grade" type="CollisionShape3D" parent="RegionalWorks/HarbourSteps/WalkingSurface"]
+shape = ExtResource("harbour_steps_shape")
+
+[node name="BridgeOverhang" type="MeshInstance3D" parent="RegionalWorks" groups=["detail_basalt", "sea_reflection_occluder"]]
+mesh = ExtResource("bridge_overhang")
+material_override = ExtResource("stone")
+instance_shader_parameters/moss_strength = 0.63
+
+[node name="RockSupport" type="StaticBody3D" parent="RegionalWorks/BridgeOverhang" groups=["island_walkable"]]
+metadata/ground_surface = ExtResource("shore_stone_surface")
+
+[node name="Surface" type="CollisionShape3D" parent="RegionalWorks/BridgeOverhang/RockSupport"]
+shape = ExtResource("bridge_overhang_shape")
 
 [node name="Littoral" parent="." instance=ExtResource("littoral")]
 

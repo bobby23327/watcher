@@ -57,6 +57,9 @@ vec4 rock_seep_stain(vec3 p, vec3 axis, float runoff, float joint, RockHabitat h
 
 vec3 moss_pigment(vec3 p, vec3 axis, vec3 species, float cover, out float spray) {
     vec3 uv = p * vec3(0.55, -0.48, 0.55);
+#ifdef BASALT_BRUSH_VARIATION
+    uv = coastal_brush_point(p) * vec3(0.55, -0.48, 0.55);
+#endif
     uv.xz += 0.13 * sin(p.zx * 0.52 + p.y * 0.31);
     vec3 dx = dFdx(uv), dy = dFdy(uv);
     spray = smoothstep(-0.12, 0.14, species.z - max(species.x, species.y));
@@ -78,6 +81,9 @@ float paint_moss(vec3 p, vec3 n, float joint, RockHabitat h, float relief, inout
     vec4 seep = rock_seep_stain(p, axis, growth.g, joint, h);
     vec3 species = moss_weights(n, growth, joint, h);
     float cover = moss_cover(p, species, joint, h.moss) * (1.0 - 0.46 * h.shells) * (1.0 - 0.78 * seep.a);
+#ifdef BASALT_MOSS_STRENGTH
+    cover *= BASALT_MOSS_STRENGTH;
+#endif
     float spray;
     vec3 pigment = moss_pigment(p, axis, species, cover, spray);
     // A browned, thinning margin lets mineral skin show through near the edges of a colony.

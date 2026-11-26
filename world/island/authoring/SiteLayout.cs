@@ -7,7 +7,8 @@ public partial class SiteLayout : RefCounted
 {
     public enum RouteFootprint { WalkingSurface, Excavation }
 
-    public static readonly Vector2 IslandRadii = new Vector2(31.0f, 21.5f);
+    public static readonly Vector2 IslandRadii = new(36, 27);
+    private static readonly Vector2 OriginalRadii = new(31, 21.5f);
     public const float PathHalfWidth = 1.04f;
     public const float RockUnderTread = 0.68f;
     public const float PadClearance = 0.105f;
@@ -27,7 +28,11 @@ public partial class SiteLayout : RefCounted
 
     public static float FootprintRadius(Vector2 point)
     {
-        var scaled = point / IslandRadii;
+        Vector2 direction = (point / OriginalRadii).Normalized();
+        float east = Mathf.SmoothStep(-0.15f, 0.85f, direction.X);
+        float north = Mathf.SmoothStep(-0.2f, 0.8f, -direction.Y) * Mathf.SmoothStep(-0.28f, 0.28f, direction.X);
+        var radii = OriginalRadii + (IslandRadii - OriginalRadii) * new Vector2(east, north);
+        var scaled = point / radii;
         var theta = scaled.Angle();
         var outline = 1.0f + 0.035f * Mathf.Sin(theta * 5 + 1.2f) + 0.055f * Mathf.Sin(theta * 3 - 0.45f);
         outline += 0.028f * Mathf.Cos(theta * 8 + 0.2f) + 0.018f * Mathf.Sin(theta * 13);
@@ -89,6 +94,7 @@ public partial class SiteLayout : RefCounted
 
     public static bool ReservedSurface(Vector2 point, RouteFootprint footprint = RouteFootprint.WalkingSurface)
     {
+        if (IslandRegions.Main.Reserved(point)) return true;
         foreach (var pad in Catalog.StationPads)
         {
             if (PadEdge(point, pad) < 0.75f)

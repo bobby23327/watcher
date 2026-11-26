@@ -1,5 +1,4 @@
 using Godot;
-using System.Collections.Generic;
 
 public partial class Geology : RefCounted
 {
@@ -17,6 +16,8 @@ public partial class Geology : RefCounted
     public RandomNumberGenerator Random = new RandomNumberGenerator();
     public FastNoiseLite Noise = new FastNoiseLite();
     public Vector2 BeddingTilt = Vector2.Zero;
+    private const float CrownReliefLimit = 1.25f;
+    private readonly record struct CrownGrade(float Height, float Offset, float Influence);
     public Vector2 ColumnInclination = Vector2.Zero;
 
     public void Build()
@@ -24,7 +25,7 @@ public partial class Geology : RefCounted
         Random.Seed = (ulong)GeologySeed;
         Noise.Seed = GeologySeed;
         Noise.Frequency = 1.0f;
-        for (int row = -25; row < 26; row++)
+        for (int row = -29; row <= 29; row++)
         {
             for (int col = -41; col < 42; col++)
             {
@@ -39,19 +40,22 @@ public partial class Geology : RefCounted
         var origin = new Vector2(SqrThree * ColumnRadius * (col + row * 0.5f), 1.5f * ColumnRadius * row);
         var site = Warp(origin);
         var radius = SiteLayout.FootprintRadius(site);
-        if (radius > ReefLimit || SiteLayout.UnderWestBridge(site) || CoastalLayout.InBridgeGap(site))
+        var regions = IslandRegions.Main;
+        bool reserved = regions.SupportsGround(site);
+        if ((radius > ReefLimit && !reserved) || SiteLayout.UnderWestBridge(site) || CoastalLayout.InBridgeGap(site))
             return;
         var roughness = Noise.GetNoise2Dv(site * 0.13f);
-        var isReef = radius > 1.0f + Noise.GetNoise2Dv(site * 0.36f) * 0.045f;
+        var isReef = !reserved && radius > 1.0f + Noise.GetNoise2Dv(site * 0.36f) * 0.045f;
         if (site.Y > 15.0f && SiteLayout.ClosestCutGrade(site).X < 2.0f)
         {
             isReef = false;
         }
         if (isReef && (radius > 1.03f && roughness + Random.Randf() * 0.48f < 0.32f))
             return;
-        var top = CoastalLayout.ShoreCut(site, SummitHeight(site, radius, roughness, isReef));
-        var baseRing = ColumnRim(origin);
-        var upper = EmitColumn(baseRing, site, top);
+        float uncut = CoastalLayout.ShoreCut(site, SummitHeight(site, radius, roughness, isReef));
+        float top = regions.At(site).Shape(uncut);
+        var baseRing = ColumnRim(new Vector2I(col, row));
+        var upper = EmitColumn(baseRing, site, top, uncut, regions);
         Joints.Add(new Vector2I(col, row), site, baseRing, upper);
         if (top > 3 && !SiteLayout.ReservedSurface(site, SiteLayout.RouteFootprint.Excavation) && CoastalLayout.RouteGrade(site, CoastalLayout.MainApproach).X > 2.0f)
         {
@@ -79,19 +83,20 @@ public partial class Geology : RefCounted
         return SiteLayout.LocalSurface(site, cut);
     }
 
-    public Vector2[] ColumnRim(Vector2 origin)
+    public Vector2[] ColumnRim(Vector2I cell)
     {
-        var rim = new List<Vector2>();
-        for (int i = 0; i < HexSides; i++)
+        var rim = new Vector2[HexSides];
+        for (int i = 0; i < rim.Length; i++)
         {
-            var angle = Mathf.Pi * ((float)i / 3.0f - 0.5f);
-            rim.Add(Warp(origin + Vector2.FromAngle(angle) * ColumnRadius));
+            var key = BasaltJoints.CornerKey(cell, i);
+            rim[i] = Warp(new Vector2(key.X * SqrThree, key.Y) * (ColumnRadius * 0.5f));
         }
-        return rim.ToArray();
+        return rim;
     }
 
-    public Vector3[] EmitColumn(Vector2[] outline, Vector2 site, float summit)
+    internal Vector3[] EmitColumn(Vector2[] outline, Vector2 site, float summit, float uncut, RegionGround regions)
     {
+        var profile = SurveyCrown(outline, summit, uncut, regions);
         var tone = Random.RandfRange(0.8f, 1.17f);
         var lean = new Vector2(Mathf.Sin(site.Y * 0.15f) + 0.22f, Mathf.Cos(site.X * 0.17f)) * 0.45f;
         lean += ColumnInclination;
@@ -103,14 +108,14 @@ public partial class Geology : RefCounted
             var crown = i == splits.Length - 1;
             var level = Mathf.Lerp(Seabed, summit, ratio);
             var offset = lean * (1.0f - ratio);
-            var lip = RingAt(outline, site, level - 0.07f, 0.98f, offset, ratio);
-            var edge = RingAt(outline, site, level, 0.92f, offset, ratio);
+            var lip = RingAt(outline, site, level - 0.07f, 0.98f, offset, ratio, profile);
+            var edge = RingAt(outline, site, level, 0.92f, offset, ratio, profile, crown);
             ConnectFaces(current, lip, tone);
             ConnectFaces(lip, edge, tone * 1.14f);
             current = edge;
             if (!crown)
             {
-                current = RingAt(outline, site, level + 0.065f, 0.975f, offset, ratio);
+                current = RingAt(outline, site, level + 0.065f, 0.975f, offset, ratio, profile);
                 ConnectFaces(edge, current, tone * 0.57f);
             }
         }
@@ -118,16 +123,40 @@ public partial class Geology : RefCounted
         return current;
     }
 
-    public Vector3[] RingAt(Vector2[] outline, Vector2 site, float height, float scale, Vector2 offset, float fraction)
+    private static CrownGrade[] SurveyCrown(Vector2[] outline, float summit, float uncut, RegionGround regions)
     {
-        var result = new List<Vector3>();
-        foreach (var point in outline)
+        var profile = new CrownGrade[outline.Length];
+        for (int i = 0; i < outline.Length; i++)
         {
-            var xz = site + (point - site) * scale + offset;
-            var slant = (Noise.GetNoise2Dv(point * 0.65f) * 0.12f + (point - site).Dot(BeddingTilt)) * fraction;
-            result.Add(new Vector3(xz.X, height + slant, xz.Y));
+            var grade = regions.At(outline[i]);
+            float offset = grade.Shape(uncut) - summit;
+            // A terrace meets the deeper cliff across separate columns instead of stretching one crown into a blade.
+            float influence = Mathf.Abs(offset) <= CrownReliefLimit ? grade.Influence : 0f;
+            profile[i] = new CrownGrade(grade.Height, Mathf.Clamp(offset, -CrownReliefLimit, CrownReliefLimit), influence);
         }
-        return result.ToArray();
+        return profile;
+    }
+
+    private Vector3[] RingAt(Vector2[] outline, Vector2 site, float height, float scale, Vector2 offset,
+        float fraction, CrownGrade[] profile = null, bool crown = false)
+    {
+        var result = new Vector3[outline.Length];
+        for (int i = 0; i < outline.Length; i++)
+        {
+            var point = outline[i];
+            var grade = profile?[i] ?? default;
+            if (crown && grade.Influence == 1f)
+            {
+                result[i] = new Vector3(point.X, grade.Height, point.Y);
+                continue;
+            }
+            float radius = crown ? Mathf.Lerp(scale, 1f, grade.Influence) : scale;
+            var xz = site + (point - site) * radius + offset;
+            float slant = Noise.GetNoise2Dv(point * 0.65f) * 0.12f + (point - site).Dot(BeddingTilt);
+            float elevation = height + (slant * (1f - grade.Influence) + grade.Offset) * fraction;
+            result[i] = new Vector3(xz.X, elevation, xz.Y);
+        }
+        return result;
     }
 
     public void ConnectFaces(Vector3[] lower, Vector3[] upper, float tone)
@@ -149,9 +178,6 @@ public partial class Geology : RefCounted
             Rock.Triangle(peak, rim[j], rim[i], Colors.White * tone);
             Ground.Triangle(peak, rim[j], rim[i], Colors.White);
             CrownSurface.Triangle(peak, rim[j], rim[i], Colors.White);
-            var floorA = new Vector3(rim[i].X, Seabed, rim[i].Z);
-            var floorB = new Vector3(rim[j].X, Seabed, rim[j].Z);
-            Ground.Quad(floorA, rim[i], rim[j], floorB, Colors.White);
         }
     }
 

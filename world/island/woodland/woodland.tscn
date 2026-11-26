@@ -69,7 +69,7 @@ material_override = SubResource("PineBarkAndNeedles")
 [node name="PineSites" type="Node3D" parent="."]
 
 [node name="HollowPine" type="Marker3D" parent="PineSites"]
-position = Vector3(-12.7, 0, 13.65)
+position = Vector3(-15.65, 0, 15.9)
 
 [node name="Pine" type="Node3D" parent="PineSites/HollowPine"]
 
@@ -145,7 +145,7 @@ extra_cull_margin = 0.28
 shape = ExtResource("forked_trunk")
 
 [node name="ShelteredSapling" type="Marker3D" parent="PineSites"]
-position = Vector3(-7.35, 0, 13.8)
+position = Vector3(-4.35, 0, -6.6)
 
 [node name="Pine" type="Node3D" parent="PineSites/ShelteredSapling"]
 
