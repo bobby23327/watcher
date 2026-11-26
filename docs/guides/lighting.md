@@ -21,7 +21,7 @@
 | 灯口与玻璃 | 方向性发光面模拟菲涅耳瞳孔，亮度随观察方向、太阳高度和滤色变化。玻璃透射随转子相对窗格的位置变化。自发光灯丝、晶体及窗格共同给出可见发光主体与高亮边缘。[灯口模型](../../world/lighthouse/lens_aperture.gdshader) · [窗格透射](../../world/lighthouse/LanternWindowTransmission.cs) · [灯室玻璃](../../world/lighthouse/lantern_glass.gdshader) |
 | 远距灯标 | 灯口投影直径从 1.7 缩至 0.6 像素时，HDR 合成平滑引入锚定灯室的灯芯和柔光晕。灯束扫到镜头时短促增亮，颜色和亮度随滤镜、日照、窗框透射及雨雾变化。高档和省耗档均以主视口内部渲染分辨率绘制，并检查灯室前方的场景深度。[灯标投影](../../world/lighthouse/OffshoreBeamGpu.cs) · [HDR 合成](../../world/materials/oil_paint/oil_paint.glsl) |
 | 日月与闪电方向光 | 太阳（角径 0.53°）、月亮和片状闪电各有方向光与阴影（Soft Ultra），最大阴影距离分别约为 **170 / 100 / 135 m**；日月近级联约 6 m 且关闭级联混合。[天空环境](../../world/weather/sky.tscn) · [昼夜与色层](../../world/weather/MaritimeLight.cs) |
-| 常驻辅助灯与远景灯窗 | 门廊、书房窗、值班桌、炉火、前室与机房门使用各自的点光或补光。港口作业灯、针塔信号灯、气象掩体荧光、浮标自发光与远处大陆灯窗提供局部视觉锚点。[灯塔](../../world/lighthouse/lighthouse.tscn) · [值班室](../../world/quarters/watch_room.tscn) · [前室](../../world/quarters/service_room.tscn) · [港口](../../world/harbour/harbour.tscn) · [针塔](../../world/instruments/calibration_needle.tscn) · [远景天际线](../../world/weather/Horizon.cs) |
+| 常驻辅助灯 | 门廊、书房窗、值班桌、炉火、前室与机房门使用各自的点光或补光。港口作业灯、针塔信号灯、气象掩体荧光与浮标自发光提供局部视觉锚点。[灯塔](../../world/lighthouse/lighthouse.tscn) · [值班室](../../world/quarters/watch_room.tscn) · [前室](../../world/quarters/service_room.tscn) · [港口](../../world/harbour/harbour.tscn) · [针塔](../../world/instruments/calibration_needle.tscn) |
 
 ## 四类空气与散射效果
 

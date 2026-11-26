@@ -52,7 +52,6 @@ public partial class Horizon : Node3D
         new Vector3(1.14f, 0.93f, 0.03f),
         new Vector3(1.16f, 0.865f, 0.006f)
     };
-    public const int CityWindows = 94;
     [ExportToolButton("Bake crystal wall")]
     public Callable BakeWallButton => Callable.From(BakeCrystalWall);
     private MeshInstance3D _wall;
@@ -61,7 +60,6 @@ public partial class Horizon : Node3D
     {
         _wall = GetNode<MeshInstance3D>("CrystallizedSea");
         GetNode<MeshInstance3D>("AbandonedBreakwaters").Mesh = BuildPillars();
-        GetNode<MultiMeshInstance3D>("Mainland").Multimesh = BuildCity();
     }
 
     private void BakeCrystalWall()
@@ -76,7 +74,6 @@ public partial class Horizon : Node3D
 
     public void SetVisibilityBlend(Vector2 blend)
     {
-        GetNode<MultiMeshInstance3D>("Mainland").Visible = blend.X + blend.Y < 0.12f;
         _wall.Visible = blend.Y > 0.015f;
         ((ShaderMaterial)_wall.MaterialOverride).SetShaderParameter("emergence", blend.Y);
     }
@@ -244,30 +241,6 @@ public partial class Horizon : Node3D
     {
         surface.SetColor(new Color(crest, 0.0f, 0.0f));
         surface.AddVertex(point);
-    }
-
-    private MultiMesh BuildCity()
-    {
-        var windows = new MultiMesh();
-        windows.TransformFormat = MultiMesh.TransformFormatEnum.Transform3D;
-        windows.UseColors = true;
-        var material = new StandardMaterial3D();
-        material.ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded;
-        material.VertexColorUseAsAlbedo = true;
-        material.DisableFog = true;
-        var glint = new BoxMesh();
-        glint.Size = new Vector3(0.71f, 0.32f, 0.32f);
-        glint.Material = material;
-        windows.Mesh = glint;
-        windows.InstanceCount = CityWindows;
-        for (int index = 0; index < CityWindows; index++)
-        {
-            var phase = index * 11.73f;
-            var point = new Vector3(-270 + index * 3.7f + 2.1f * Mathf.Sin(phase), 1.1f + 0.6f * Mathf.Cos(phase), 650.0f + 5.0f * Mathf.Sin(phase));
-            windows.SetInstanceTransform(index, new Transform3D(Basis.Identity, point));
-            windows.SetInstanceColor(index, new Color(0.79f, 0.55f, 0.33f) * (0.66f + 0.18f * Mathf.Sin(phase)));
-        }
-        return windows;
     }
 
     private void JoinRings(SurfaceTool surface, IReadOnlyList<Vector3> lower, IReadOnlyList<Vector3> upper)

@@ -32,6 +32,3 @@ material_override = SubResource("CrystallizedSea")
 cast_shadow = 0
 custom_aabb = AABB(-720,-160,-720,1440,410,1440)
 visible = false
-
-[node name="Mainland" type="MultiMeshInstance3D" parent="."]
-cast_shadow = 0
