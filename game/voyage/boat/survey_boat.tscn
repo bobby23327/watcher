@@ -7,6 +7,8 @@
 [ext_resource type="PackedScene" path="res://game/voyage/instruments/island_bearing_receiver.tscn" id="receiver"]
 [ext_resource type="Shader" path="res://game/voyage/boat/propeller_wash.gdshader" id="wash"]
 [ext_resource type="Resource" path="res://world/interaction/wood.tres" id="wood_footfalls"]
+[ext_resource type="Script" path="res://game/voyage/boat/BoatBreakingSpray.cs" id="breaking_spray"]
+[ext_resource type="Texture2D" path="res://game/voyage/boat/spray/boat_broadsides.png" id="spray_atlas"]
 
 [sub_resource type="ShaderMaterial" id="WashMaterial"]
 resource_local_to_scene = true
@@ -110,6 +112,10 @@ shape = SubResource("StepFooting")
 [node name="Pedestal" type="CollisionShape3D" parent="."]
 position = Vector3(-0.25, 0.985, -0.47)
 shape = SubResource("ConsoleFooting")
+
+[node name="BreakingSpray" type="Node3D" parent="."]
+script = ExtResource("breaking_spray")
+Atlas = ExtResource("spray_atlas")
 
 [node name="Deck" type="Node3D" parent="."]
 

@@ -128,6 +128,7 @@ internal sealed partial class VoyageRuntime
         _loadingSeconds = 0f;
         ApplyPlayerControl();
         _submersion.CameraRelocated(_player.Lens);
+        _crestSplash.Clear();
         NotifyPlayer(placement.Intent == PlacementIntent.Recovery ? "已返回安全泊位" : "航程已继续");
     }
 

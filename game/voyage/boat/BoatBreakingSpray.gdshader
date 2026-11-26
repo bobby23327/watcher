@@ -1,0 +1,80 @@
+shader_type spatial;
+render_mode blend_mix, depth_draw_never, cull_disabled, shadows_disabled, specular_disabled, skip_vertex_transform;
+
+uniform sampler2D spray_atlas : source_color, filter_linear_mipmap, repeat_disable;
+uniform bool surface_foam;
+uniform float spray_clock;
+
+const float FAN = 0.0;
+const float STREAK = 1.0;
+const float BEADS = 3.0;
+const float GRAVITY = 9.81;
+
+varying flat vec2 atlas_cell;
+varying flat float flip_u;
+varying flat float opacity;
+varying flat float texture_phase;
+
+vec3 film_position(vec3 quad_vertex, mat4 model, float age, float life) {
+	float growth = mix(0.75, 1.18, life);
+	return model[3].xyz + model[2].xyz * age
+			+ growth * (model[0].xyz * quad_vertex.x + model[1].xyz * quad_vertex.y)
+			+ vec3(0.0, -0.1 * life * life, 0.0);
+}
+
+vec3 air_position(vec3 quad_vertex, mat4 model, mat4 view, float age, float duration, float tile, float seed) {
+	vec3 transport = model[2].xyz;
+	float gravity = GRAVITY * (tile == STREAK ? 0.56 : 1.0);
+	float lift = gravity * duration * (tile == BEADS ? 0.55 : 0.50);
+	vec3 flight = model[3].xyz + transport * age + vec3(0.0, (lift - 0.5 * gravity * age) * age, 0.0);
+	vec3 position_view = (view * vec4(flight, 1.0)).xyz;
+	vec3 velocity_view = (view * vec4(transport.x, lift - gravity * age, transport.z, 0.0)).xyz;
+	vec2 along = normalize(velocity_view.xy + vec2(0.001, 0.002));
+	// The larger fan retains its upright silhouette as it breaks into traveling streaks and beads.
+	if (tile == FAN) along = normalize(mix(vec2(0.0, 1.0), along, 0.45));
+	float lean = (seed - 0.5) * (tile == STREAK ? 0.66 : 0.84);
+	along = mat2(vec2(cos(lean), sin(lean)), vec2(-sin(lean), cos(lean))) * along;
+	vec2 across = vec2(along.y, -along.x);
+	vec2 size = vec2(length(model[0].xyz), length(model[1].xyz));
+	float life = age / duration;
+	float growth = mix(0.64 + seed * 0.29, 1.14, smoothstep(0.0, 0.68, life));
+	float heel = tile == FAN ? 0.26 * (1.0 - smoothstep(0.0, 0.62, life)) : 0.0;
+	position_view.xy += growth * (across * quad_vertex.x * size.x + along * (quad_vertex.y + heel) * size.y);
+	return position_view;
+}
+
+void vertex() {
+	vec4 data = INSTANCE_CUSTOM;
+	float age = spray_clock - data.x;
+	float life = clamp(age / max(data.y, 0.001), 0.0, 1.0);
+	float tile = floor(data.z);
+	float seed = fract(data.z);
+	flip_u = step(0.5, seed);
+	texture_phase = fract(seed * 2.0);
+	atlas_cell = vec2(mod(tile, 2.0), floor(0.5 * tile));
+	opacity = data.a * smoothstep(0.0, 0.11, life) * (1.0 - smoothstep(0.42, 1.0, life));
+	if (life >= 1.0 || age < 0.0 || data.y <= 0.0) {
+		VERTEX = vec3(0.0, 0.0, 1.0);
+	} else if (surface_foam) {
+		VERTEX = (VIEW_MATRIX * vec4(film_position(VERTEX, MODEL_MATRIX, age, life), 1.0)).xyz;
+	} else {
+		VERTEX = air_position(VERTEX, MODEL_MATRIX, VIEW_MATRIX, age, data.y, tile, texture_phase);
+	}
+	vec3 normal_world = vec3(0.0, 1.0, 0.0);
+	NORMAL = normalize((VIEW_MATRIX * vec4(normal_world, 0.0)).xyz);
+}
+
+void fragment() {
+	vec2 coord = vec2(mix(UV.x, 1.0 - UV.x, flip_u), UV.y);
+	vec2 crop = vec2(1.0) / vec2(textureSize(spray_atlas, 0));
+	vec4 pigment = texture(spray_atlas, mix(atlas_cell * 0.5 + crop, (atlas_cell + 1.0) * 0.5 - crop, coord));
+	vec2 edge_uv = min(UV, 1.0 - UV);
+	float edge = smoothstep(0.019, 0.117, min(edge_uv.x, edge_uv.y));
+	float luma = dot(pigment.rgb, vec3(0.2126, 0.7152, 0.0722));
+	float strand = smoothstep(mix(0.13, 0.19, texture_phase), 0.61, luma);
+	ALPHA = opacity * pigment.a * edge * mix(surface_foam ? 0.35 : 0.21, 1.0, strand);
+	if (ALPHA < 0.008) discard;
+	ALBEDO = mix(pigment.rgb, vec3(0.73, 0.86, 0.85), 0.20);
+	EMISSION = ALBEDO * 0.035;
+	ROUGHNESS = 0.9;
+}

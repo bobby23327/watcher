@@ -41,6 +41,10 @@
 
 船首、船侧和舷外机分别测深，船旁的游泳者可以沿外壳游到船尾梯。渲染使用刚体的插值位姿计算水线，水面在船壳接触处保留少量重叠，并沿随浪移动的外缘生成断续泡沫。[船壳水线](../../world/weather/launch_waterline.gdshaderinc)
 
+航行破浪时，两舷根据相对水速与局部浪高发出贴水泡沫、翻起的白沫、水束和细碎水珠。两侧独立采样，浪高、船速和风改变喷溅的强弱与方向。水花在世界坐标中散开并淡出，迁移原点时跟随整片海面平移。[船舷破浪](../../game/voyage/boat/BoatBreakingSpray.cs)
+
+驾驶镜头使用当前画面的浪高判断来浪是否接近或越过视线。短促的白沫扫过视野，随即散成薄雾和水珠。离开驾驶位或切换镜头后清除残留，游泳仍由水线与湿膜系统处理。[越浪水花](../../game/voyage/boat/BoatCrestSplash.cs) · [风雨镜头](storm-effects.md#水线湿膜与玩家风暴镜头)
+
 ## 流送、缓存与原点迁移
 
 | 机制 | 运行规则与数值边界 |
@@ -80,6 +84,7 @@ New-Item -ItemType Directory -Force .godot/voyage-export | Out-Null
 & .\tools\godot.ps1 --rendering-driver d3d12 --script res://tests/VoyageSeaContinuity.cs
 & .\tools\godot.ps1 --rendering-driver d3d12 --script res://tests/VoyageWaterSurfaceTest.cs
 & .\tools\godot.ps1 --rendering-driver d3d12 --resolution 640x400 --script res://tests/VoyageHullWaterlineTest.cs
+& .\tools\godot.ps1 --rendering-driver d3d12 --resolution 640x360 --audio-driver Dummy --fixed-fps 60 --script res://tests/BoatSprayRender.cs -- --capture
 & .\tools\godot.ps1 --headless --script res://world/voyage/authoring/VoyageContentTest.cs
 ```
 

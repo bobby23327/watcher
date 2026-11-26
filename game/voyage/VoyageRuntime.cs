@@ -14,6 +14,7 @@ internal sealed partial class VoyageRuntime : Node3D
     private const float ShorePredictionMeters = 0.8f;
     private const float TelemetryTimeout = 2.6f;
     private const int BeforePlayerPhysics = -20;
+    private const int AfterCameraAndOcean = 20;
     private readonly VoyageFrame _frame = new();
     private VoyageChart _chart;
     private VoyageStreaming _stream;
@@ -21,6 +22,7 @@ internal sealed partial class VoyageRuntime : Node3D
     private StationVoyageDetail _stationDetail;
     private VoyageCoastDepth _shelf;
     private SurveyBoat _boat;
+    private BoatCrestSplash _crestSplash;
     private PatrolPlayer _player;
     private WatchStation _station;
     private CoastalSubmersion _submersion;
@@ -49,6 +51,7 @@ internal sealed partial class VoyageRuntime : Node3D
         _storage = new(main.VoyageSavePath);
         _submersion = _station.GetNode<CoastalSubmersion>("Submersion");
         ProcessPhysicsPriority = BeforePlayerPhysics;
+        ProcessPriority = AfterCameraAndOcean;
         _chart = VoyageChart.Load();
         PrepareWorld();
         PrepareBoat();
@@ -79,9 +82,20 @@ internal sealed partial class VoyageRuntime : Node3D
         var scene = GD.Load<PackedScene>(BoatScene) ?? throw new InvalidOperationException($"Cannot load {BoatScene}.");
         _boat = scene.Instantiate<SurveyBoat>();
         AddChild(_boat);
-        _boat.Configure(SampleBoatWater, SoundBoatDepth, Sea.SampleVoyageHeight);
+        _boat.Configure(SampleBoatWater, SoundBoatDepth, Sea.SampleVoyageHeight, Sea.SampleRenderedHeight);
         _boat.Tie(_chart.HomeBerth.Boat, _chart.HomeBerth.Yaw);
         Sea.BindVoyageHull(_boat);
+        _crestSplash = new BoatCrestSplash { Name = "BoatCrestSplash" };
+        _crestSplash.Configure(Sea.SampleRenderedHeight, CrestIllumination);
+        AddChild(_crestSplash);
+    }
+
+    private float CrestIllumination()
+    {
+        const float NightGain = 0.36f;
+        const float TwilightStart = -0.14f, TwilightEnd = 0.12f;
+        float elevation = _station.Ocean.Clock.SunDirection().Y;
+        return Mathf.Lerp(NightGain, 1f, Mathf.SmoothStep(TwilightStart, TwilightEnd, elevation));
     }
 
     private void PrepareInterface()
@@ -126,6 +140,14 @@ internal sealed partial class VoyageRuntime : Node3D
     }
 
     private void ApplyPlayerControl() => _player.SetControlled(_playerActive && _pending == null && !_waitingForShore);
+
+    public override void _Process(double seconds)
+    {
+        if (_playerActive && _pending == null && _player.Piloting && GetViewport().GetCamera3D() == _player.Lens)
+            _crestSplash.Observe(_player.Lens, (float)seconds);
+        else
+            _crestSplash.Clear();
+    }
 
     public override void _PhysicsProcess(double seconds)
     {

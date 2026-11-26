@@ -25,11 +25,13 @@ public partial class SurveyBoat : RigidBody3D
     private Func<Vector2, BoatWater> _sample;
     private Func<Vector2, float> _soundDepth;
     private Func<Vector2, float> _surfaceHeight;
+    private Func<Vector2, float> _spraySurfaceHeight;
     private Vector3[] _drySections;
     private Vector2[] _soundingPoints;
     private float _hullSoundingRadius;
     private BoatBuoyancy _buoyancy;
     private BoatFeedback _feedback;
+    private BoatBreakingSpray _breakingSpray;
     private float _remoteElapsed = RemoteStepSeconds;
     private BoatWater _remoteWater;
     private bool _holdingPosition;
@@ -45,6 +47,7 @@ public partial class SurveyBoat : RigidBody3D
         CenterOfMassMode = CenterOfMassModeEnum.Custom;
         CenterOfMass = _buoyancy.CenterOfMass;
         _feedback = GetNode<BoatFeedback>("Deck/Feedback");
+        _breakingSpray = GetNode<BoatBreakingSpray>("BreakingSpray");
         Seat = GetNode<Marker3D>("Deck/Seat");
         DeckExit = GetNode<Marker3D>("Deck/DeckExit");
         Ladder = GetNode<Marker3D>("Deck/Ladder");
@@ -71,13 +74,15 @@ public partial class SurveyBoat : RigidBody3D
         _hullSoundingRadius = Mathf.Sqrt(radiusSquared);
     }
 
-    public void Configure(Func<Vector2, BoatWater> sample, Func<Vector2, float> soundDepth = null, Func<Vector2, float> surfaceHeight = null)
+    public void Configure(Func<Vector2, BoatWater> sample, Func<Vector2, float> soundDepth = null,
+        Func<Vector2, float> surfaceHeight = null, Func<Vector2, float> spraySurfaceHeight = null)
     {
         ArgumentNullException.ThrowIfNull(sample);
         if (_sample != null) throw new InvalidOperationException("The boat already has a water sampler.");
         _sample = sample;
         _soundDepth = soundDepth ?? (at => Sample(at).Depth);
         _surfaceHeight = surfaceHeight ?? (at => Sample(at).Height);
+        _spraySurfaceHeight = spraySurfaceHeight ?? _surfaceHeight;
     }
 
     public void Step(float delta, Vector2 drive, bool nearby, bool holdPosition = false)
@@ -101,7 +106,9 @@ public partial class SurveyBoat : RigidBody3D
             var (thrust, rudder) = Navigate(at, yaw, Xz(linear), angular.Y, input, water, delta);
             force += thrust;
             torque += rudder;
+            _breakingSpray.Present(pose, linear, water.Flow, water.Wind, _spraySurfaceHeight, delta, nearby);
         }
+        else _breakingSpray.Present(pose, Vector3.Zero, Vector2.Zero, Vector2.Zero, _spraySurfaceHeight, delta, nearby);
         ApplyCentralForce(force);
         ApplyTorque(torque);
         if (nearby) _feedback.Present(Xz(linear).Length(), input.Y, helm.X, delta);
@@ -258,6 +265,7 @@ public partial class SurveyBoat : RigidBody3D
         _remoteElapsed = RemoteStepSeconds;
         _buoyancy.ResetWavePrediction();
         _feedback.Relocate();
+        _breakingSpray.Reset();
     }
 
     public void Rebase(Vector3 shift)
@@ -268,6 +276,7 @@ public partial class SurveyBoat : RigidBody3D
         MoveHull(pose);
         if (Mooring != BoatMooring.Free) AnchorXZ += Xz(shift);
         _feedback.Relocate();
+        _breakingSpray.Rebase(shift);
     }
 
     private void MoveHull(Transform3D pose)

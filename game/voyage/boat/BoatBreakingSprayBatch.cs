@@ -1,0 +1,156 @@
+using Godot;
+using System.Runtime.InteropServices;
+
+internal sealed class BoatBreakingSprayBatch
+{
+    private const int FloatsPerInstance = 16;
+    private const float BoundsCenterToleranceMeters = 4f;
+    private const float RecenterDistanceMeters = 20f;
+    private static readonly Vector3 HalfBounds = new(18f, 14f, 18f);
+    private static readonly StringName ClockParameter = "spray_clock";
+
+    private readonly MultiMeshInstance3D _instance;
+    private readonly MultiMesh _mesh;
+    private readonly ShaderMaterial _material;
+    private readonly int _capacity;
+    private readonly float[] _buffer;
+    private Vector3 _origin;
+    private Vector3 _boundsCenter;
+    private float _liveUntil;
+    private int _nextSlot;
+    private int _submitted;
+    private bool _dirty;
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Slot
+    {
+        private Vector4 _rowX, _rowY, _rowZ;
+        private readonly Color _custom;
+
+        internal Slot(Basis basis, Vector3 origin, Color custom)
+        {
+            _rowX = Row(basis.Row0, origin.X);
+            _rowY = Row(basis.Row1, origin.Y);
+            _rowZ = Row(basis.Row2, origin.Z);
+            _custom = custom;
+        }
+
+        internal void Shift(Vector3 delta)
+        {
+            _rowX.W += delta.X;
+            _rowY.W += delta.Y;
+            _rowZ.W += delta.Z;
+        }
+
+        private static Vector4 Row(Vector3 basis, float origin) => new(basis.X, basis.Y, basis.Z, origin);
+    }
+
+    internal bool Active => _submitted > 0;
+
+    internal BoatBreakingSprayBatch(Node3D parent, string name, Mesh geometry,
+        ShaderMaterial material, int capacity, uint layers, float viewDistance)
+    {
+        _capacity = capacity;
+        _buffer = new float[capacity * FloatsPerInstance];
+        _material = material;
+        _mesh = new MultiMesh
+        {
+            TransformFormat = MultiMesh.TransformFormatEnum.Transform3D,
+            UseCustomData = true,
+            Mesh = geometry,
+            InstanceCount = capacity,
+            VisibleInstanceCount = 0,
+        };
+        _instance = new MultiMeshInstance3D
+        {
+            Name = name,
+            TopLevel = true,
+            PhysicsInterpolationMode = Node.PhysicsInterpolationModeEnum.Off,
+            Multimesh = _mesh,
+            MaterialOverride = material,
+            CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+            VisibilityRangeEnd = viewDistance,
+            Layers = layers,
+        };
+        parent.AddChild(_instance);
+    }
+
+    internal void Emit(Vector3 anchor, Vector3 point, Basis basis, float birth, float duration, float seed, float opacity)
+    {
+        if (!Active)
+        {
+            MoveBatch(anchor);
+            SetBounds(Vector3.Zero);
+        }
+        Vector3 localAnchor = anchor - _origin;
+        if (localAnchor.LengthSquared() > RecenterDistanceMeters * RecenterDistanceMeters)
+        {
+            Recenter(anchor, localAnchor);
+            localAnchor = Vector3.Zero;
+        }
+        if (localAnchor.DistanceSquaredTo(_boundsCenter) > BoundsCenterToleranceMeters * BoundsCenterToleranceMeters)
+            SetBounds(localAnchor);
+        var slots = MemoryMarshal.Cast<float, Slot>(_buffer);
+        slots[_nextSlot] = new Slot(basis, point - _origin, new Color(birth, duration, seed, opacity));
+        _nextSlot = (_nextSlot + 1) % _capacity;
+        if (_submitted < _capacity) _submitted++;
+        _liveUntil = Mathf.Max(_liveUntil, birth + duration);
+        _dirty = true;
+    }
+
+    private void Recenter(Vector3 anchor, Vector3 offset)
+    {
+        // Visibility range is relative to the mesh origin. Move it with the boat and preserve existing spray.
+        var slots = MemoryMarshal.Cast<float, Slot>(_buffer);
+        for (int index = 0; index < _submitted; index++) slots[index].Shift(-offset);
+        MoveBatch(anchor);
+        SetBounds(Vector3.Zero);
+    }
+
+    private void MoveBatch(Vector3 anchor)
+    {
+        _origin = anchor;
+        _instance.GlobalTransform = new Transform3D(Basis.Identity, anchor);
+    }
+
+    internal void Upload()
+    {
+        if (!_dirty) return;
+        _mesh.Buffer = _buffer;
+        if (_mesh.VisibleInstanceCount != _submitted) _mesh.VisibleInstanceCount = _submitted;
+        _dirty = false;
+    }
+
+    private void SetBounds(Vector3 localCenter)
+    {
+        _boundsCenter = localCenter;
+        _instance.CustomAabb = new Aabb(localCenter - HalfBounds, HalfBounds * 2f);
+    }
+
+    internal void Advance(float time)
+    {
+        if (Active) _material.SetShaderParameter(ClockParameter, time);
+    }
+
+    internal void Expire(float time)
+    {
+        if (Active && time >= _liveUntil) Clear();
+    }
+
+    internal void Clear()
+    {
+        if (!Active) return;
+        _nextSlot = 0;
+        _submitted = 0;
+        _liveUntil = 0f;
+        _dirty = false;
+        _mesh.VisibleInstanceCount = 0;
+    }
+
+    internal void Rebase(Vector3 offset)
+    {
+        if (!Active) return;
+        MoveBatch(_origin + offset);
+        _instance.ForceUpdateTransform();
+    }
+}
