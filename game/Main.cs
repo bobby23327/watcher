@@ -66,7 +66,7 @@ public partial class Main : IslandVisit
         Station.AddChild(_tracks);
         _tracks.Bind(Station.Coast.Island, Station.SeaHeightAt);
         Player.Planted += _tracks.Plant;
-        Player.TreeExiting += UnbindTracks;
+        Player.LeavingWorld += UnbindTracks;
         _tracks.TreeExiting += UnbindTracks;
     }
 
@@ -74,7 +74,7 @@ public partial class Main : IslandVisit
     {
         if (_tracks == null) return;
         Player.Planted -= _tracks.Plant;
-        Player.TreeExiting -= UnbindTracks;
+        Player.LeavingWorld -= UnbindTracks;
         _tracks.TreeExiting -= UnbindTracks;
         _tracks = null;
     }

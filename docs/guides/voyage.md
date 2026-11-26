@@ -17,7 +17,7 @@
 
 [巡视实机画面 · 工作艇靠泊主岛南岸栈桥](../media/survey-launch-at-berth.webp)
 
-驾驶时平视船首，低头可见小型测向仪。指针以船首为零度，显示目标岛在左舷或右舷的方向。主岛出港时呼号为 `KITTIWAKE`，在对岸系缆后自动切到主岛 `WATCH`。按住 A/D 时，方向盘起转加速，接近满舵时放缓。手柄可控制中间舵角，反打时轮盘先减速，松开后平顺回中。航行中打开菜单或切出窗口时，驾驶员和镜头仍随船滑行。[驾驶位实机画面](../media/survey-launch-helm.webp)
+驾驶时平视船首，低头可见小型测向仪。指针以船首为零度，显示目标岛在左舷或右舷的方向。主岛出港时呼号为 `KITTIWAKE`，在对岸系缆后自动切到主岛 `WATCH`。按住 A/D 时，方向盘起转加速，接近满舵时放缓。手柄可控制中间舵角，反打时轮盘先减速，松开后平顺回中。入座后玩家挂在甲板的 `Seat` 节点下，镜头以座椅为基准随船移动，并保留部分横摇和纵倾。离座后恢复步行镜头。[驾驶位实机画面](../media/survey-launch-helm.webp)
 
 船壳、凹入的后甲板、舷沿和水线裁切共用模型截面。调整船形后运行同一烘焙命令，生成甲板碰撞和海面使用的剖面。船首、船侧和舷外机分别测深，船旁的游泳者可以沿外壳游到船尾梯。[碰撞烘焙](../../world/harbour/model_source/survey_collision.mjs) · [船壳水线](../tasks/launch-waterline.md)
 
@@ -46,6 +46,7 @@ New-Item -ItemType Directory -Force .godot/voyage-export | Out-Null
 ```powershell
 & .\tools\godot.ps1 --headless --import --build-solutions
 & .\tools\godot.ps1 --headless --fixed-fps 60 --script res://tests/VoyagePatrol.cs
+& .\tools\godot.ps1 --rendering-driver d3d12 --resolution 640x400 --fixed-fps 24 --script res://tests/VoyagePatrol.cs
 & .\tools\godot.ps1 --headless --script res://tests/SurveyBoatTest.cs
 & .\tools\godot.ps1 --headless --script res://tests/VoyageSeaContinuity.cs
 & .\tools\godot.ps1 --rendering-driver d3d12 --script res://tests/VoyageSeaContinuity.cs

@@ -17,6 +17,7 @@ public partial class VoyagePatrol : AsyncSceneTest
     private const float SwimPlacementDepth = 1.4f;
     private const float WheelLockDegrees = 108f;
     private const int WheelSettleTicks = 45;
+    private static readonly Vector3 SeatedEyes = Vector3.Up * 1.10f;
     private readonly string _savePath = $"user://voyage-test-{Guid.NewGuid():N}.json";
     private Main _game;
     private VoyageRuntime Voyage => _game.Voyage;
@@ -30,7 +31,6 @@ public partial class VoyagePatrol : AsyncSceneTest
             await BoardAtHome();
             await CheckIslandBearings();
             await CheckCoastingHelm();
-            await DriveAcrossOrigin();
             await SwimAndReboard();
             await CheckSavedHelm();
             await CheckDestination();
@@ -72,11 +72,68 @@ public partial class VoyagePatrol : AsyncSceneTest
         await CheckWheelTravel();
         await Tap(Tie);
         Require(Voyage.Boat.Mooring == BoatMooring.Free, "The home mooring did not release.");
-        var initial = Voyage.GlobalPlayerPosition;
-        Input.ActionPress(Forward);
-        await Ticks(150);
-        Input.ActionRelease(Forward);
-        Require(Voyage.GlobalPlayerPosition.Z > initial.Z + 2.5d, "Engine throttle did not get the boat clear of its home mooring.");
+        await CruiseFromHome();
+    }
+
+    private async Task CruiseFromHome()
+    {
+        using var probe = new HelmRenderProbe();
+        var lens = Player.Lens;
+        var original = lens.Compositor;
+        var effects = original.CompositorEffects.Duplicate();
+        effects.Add(probe);
+        using var measured = new Compositor { CompositorEffects = effects };
+        bool rendering = RenderingServer.GetRenderingDevice() != null;
+        if (rendering) lens.Compositor = measured;
+        SetThrottleKey(true);
+        try
+        {
+            await DrivePastOrigin(rendering ? probe : null);
+        }
+        finally
+        {
+            SetThrottleKey(false);
+            if (rendering) lens.Compositor = original;
+        }
+        if (rendering) GD.Print($"Maximum rendered helm eye error {probe.MaximumError * 1000f:F2}mm.");
+    }
+
+    private async Task DrivePastOrigin(HelmRenderProbe probe)
+    {
+        const float PassageMeters = 1050f;
+        const int PassageTimeoutSeconds = 260;
+        const float MaxFrameTravelMeters = 1.5f;
+        var seat = Voyage.Boat.Seat;
+        double start = Voyage.GlobalPlayerPosition.Z;
+        double last = start;
+        ulong deadline = Engine.GetPhysicsFrames() + (ulong)(PassageTimeoutSeconds * Engine.PhysicsTicksPerSecond);
+        do
+        {
+            await CheckCruiseFrame(seat, probe);
+            double current = Voyage.GlobalPlayerPosition.Z;
+            Require(Math.Abs(current - last) < MaxFrameTravelMeters, "The chart position jumped during the held-W passage.");
+            last = current;
+            Require(Engine.GetPhysicsFrames() < deadline, "Holding W did not complete the passage.");
+        } while (last < start + PassageMeters);
+        Require(Voyage.Origin.Y >= 1024f, "The passage did not cross the floating origin.");
+        GD.Print($"Held W continuously for {last - start:F1}m from the home berth.");
+    }
+
+    private static void SetThrottleKey(bool down)
+    {
+        Input.ParseInputEvent(new InputEventKey { PhysicalKeycode = Key.W, Pressed = down });
+        Input.FlushBufferedEvents();
+    }
+
+    private async Task CheckCruiseFrame(Marker3D seat, HelmRenderProbe probe)
+    {
+        if (probe != null) await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+        else await ToSignal(CreateTimer(0), SceneTreeTimer.SignalName.Timeout);
+        Require(Player.Piloting && Input.IsActionPressed(Forward) && Root.GetCamera3D() == Player.Lens,
+            "The normal W cruise lost the active helm or throttle.");
+        Require(Player.GlobalPosition.DistanceTo(seat.GlobalPosition) < 0.002f, "The pilot moved off the seat while holding W.");
+        if (probe != null)
+            probe.CheckEye(seat.GetParentNode3D().GetGlobalTransformInterpolated() * (seat.Transform * SeatedEyes));
     }
 
     private void CheckHelmSightline()
@@ -173,24 +230,6 @@ public partial class VoyagePatrol : AsyncSceneTest
         return Mathf.RadToDeg(Mathf.Atan2(index.X, index.Y));
     }
 
-    private async Task DriveAcrossOrigin()
-    {
-        MoveBoatAtGlobal(OpenWaterPathX, 1018f, Mathf.Pi);
-        float before = (float)Voyage.GlobalPlayerPosition.Z;
-        Input.ActionPress(Forward);
-        const int CrossingTimeoutTicks = 400;
-        ulong deadline = Engine.GetPhysicsFrames() + CrossingTimeoutTicks;
-        do
-        {
-            await CheckNextSeatedFrame();
-            Require(Engine.GetPhysicsFrames() < deadline, "Driving did not cross the world origin threshold.");
-        } while (Voyage.Origin.Y < 1024f);
-        Input.ActionRelease(Forward);
-        var after = Voyage.GlobalPlayerPosition;
-        Require(after.Z > before && after.Z < before + 16d, "Rebasing snapped the global position.");
-        Voyage.Boat.Halt();
-    }
-
     private async Task CheckCoastingHelm()
     {
         const int AccelerationTicks = 100;
@@ -228,25 +267,22 @@ public partial class VoyagePatrol : AsyncSceneTest
 
     private async Task CheckNextSeatedFrame()
     {
-        const float EyeHeight = 1.10f;
         const float MaxTrackingError = 0.015f;
         await ToSignal(CreateTimer(0), SceneTreeTimer.SignalName.Timeout);
         var seat = Voyage.Boat.Seat;
-        var pose = seat.GetParentNode3D().GetGlobalTransformInterpolated() * seat.Transform;
-        var eyes = Vector3.Up * EyeHeight;
-        float eyeError = Player.Lens.GlobalPosition.DistanceTo(pose * eyes);
+        Require(Player.GetParent() == seat && Player.Lens.GetParentNode3D() == Player, "The pilot and view must be mounted in the seat slot.");
+        float eyeError = Player.Lens.GlobalPosition.DistanceTo(seat.ToGlobal(SeatedEyes));
         float bodyError = Player.GlobalPosition.DistanceTo(seat.GlobalPosition);
         Require(bodyError < MaxTrackingError && eyeError < MaxTrackingError,
             $"Seated pilot detached from the hull. Body error {bodyError:F3}m, eye error {eyeError:F3}m.");
-        float maxTickTravel = BoatDrive.CruiseMetersPerSecond / Engine.PhysicsTicksPerSecond + MaxTrackingError;
-        Require(Player.Lens.GlobalPosition.DistanceTo(seat.ToGlobal(eyes)) <= maxTickTravel,
-            "The seated camera fell more than a physics tick behind the moving hull.");
     }
 
     private async Task SwimAndReboard()
     {
+        Voyage.Boat.Halt();
         await Tap(Use);
         Require(!Player.Piloting, "The player could not leave the helm in open water.");
+        Require(Player.GetParent() == _game && Player.Lens.TopLevel, "Leaving the slot must restore the on-foot hierarchy.");
         var ladder = Voyage.Boat.Ladder.GlobalPosition;
         float water = _game.Station.SeaHeightAt(new(ladder.X, ladder.Z));
         float side = Voyage.Boat.GlobalBasis.X.X;

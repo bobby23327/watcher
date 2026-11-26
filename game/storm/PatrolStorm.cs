@@ -50,7 +50,7 @@ public partial class PatrolStorm : Node
         _station = station;
         _interaction.DoorSlam += DoorSlam;
         _player.Planted += OnFootfall;
-        _player.TreeExiting += Unbind;
+        _player.LeavingWorld += Unbind;
         _surf.RockStruck += RockStruck;
         _thunder.NearPealArrived += VibrateOnImpact;
         _thunder.PressureArrived += PressureArrived;
@@ -137,17 +137,18 @@ public partial class PatrolStorm : Node
             _breath.Reset();
             _pad.Stop();
             lens.Fov = _restFov;
-            lens.GlobalRotation = aim;
-            lens.GlobalPosition = origin;
+            lens.Rotation = aim;
+            lens.Position = origin;
             return;
         }
         var basis = Basis.FromEuler(aim);
+        if (!lens.TopLevel) basis = _player.GlobalBasis * basis;
         var wind = _exposure.Downwind;
         float side = wind.Dot(basis.X);
         float observing = _interaction.ObservationAmount;
         _head.Advance(delta, _exposure, side, observing);
-        lens.GlobalRotation = aim + _head.Angle;
-        lens.GlobalPosition = origin - Vector3.Up * _head.Drop;
+        lens.Rotation = aim + _head.Angle;
+        lens.Position = origin - Vector3.Up * _head.Drop;
         lens.Fov = Mathf.Clamp((_restFov + movementFov + _head.FovOffset) * Mathf.Lerp(1, BinocularFovRatio, observing), 1, 179);
         PresentEnvironment(delta, new Vector2(side, -wind.Dot(basis.Y)));
     }
@@ -231,7 +232,7 @@ public partial class PatrolStorm : Node
         _controlled = false;
         _pad.Stop();
         _player.Planted -= OnFootfall;
-        _player.TreeExiting -= Unbind;
+        _player.LeavingWorld -= Unbind;
         _surf.RockStruck -= RockStruck;
         _thunder.NearPealArrived -= VibrateOnImpact;
         _thunder.PressureArrived -= PressureArrived;

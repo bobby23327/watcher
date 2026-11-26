@@ -93,7 +93,7 @@ public partial class Gulls
     private PlayerObservation? PatrolObserver(Camera3D camera)
     {
         if (camera?.GetParent() is not PatrolPlayer player || player.Lens != camera || !player.IsPhysicsProcessing() ||
-            player.GetParent() is not Main visit || visit.Station?.Ocean.Birds != this) return null;
+            player.Owner is not Main visit || visit.Station?.Ocean.Birds != this) return null;
         return new(camera.GlobalPosition, player.GlobalPosition, player.Velocity);
     }
 

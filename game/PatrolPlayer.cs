@@ -13,6 +13,7 @@ public partial class PatrolPlayer : SurveyWalker
     [Export] public PatrolGroundProfile GroundProfile { get; set; }
     [Export] public PatrolViewProfile ViewProfile { get; set; }
     public Camera3D Lens { get; private set; }
+    internal event Action LeavingWorld;
     private PatrolGroundMotor _ground;
     private PatrolControls _controls;
     private PatrolClimb _climb;
@@ -25,7 +26,7 @@ public partial class PatrolPlayer : SurveyWalker
     private float LookYaw => GlobalRotation.Y + _pendingYaw;
     private Vector3 _lastEye, _currentEye;
     private float _lastCeiling, _currentCeiling;
-    protected override float CurrentEyeHeight => _ground.EyeLevel;
+    protected override float CurrentEyeHeight => Piloting ? HelmEyeHeight : _ground.EyeLevel;
 
     public override void _Ready()
     {
@@ -59,6 +60,8 @@ public partial class PatrolPlayer : SurveyWalker
 
     public override void _ExitTree()
     {
+        if (_changingMount) return;
+        LeavingWorld?.Invoke();
         ReleaseStorm();
         _climb?.Reset();
         _ground?.Reset();
@@ -75,6 +78,7 @@ public partial class PatrolPlayer : SurveyWalker
 
     public void SpawnAt(Marker3D marker)
     {
+        LeaveHelm();
         _storm?.Reset();
         var forward = -marker.GlobalBasis.Z;
         var horizontal = new Vector2(forward.X, forward.Z);
@@ -120,7 +124,7 @@ public partial class PatrolPlayer : SurveyWalker
     {
         bool seated = Piloting;
         SetPhysicsProcess(_controlsEnabled || seated);
-        SetProcess(_controlsEnabled || seated);
+        SetProcess(_controlsEnabled && !seated);
         SetLoadBearing(_controlsEnabled && !seated);
     }
 
@@ -145,8 +149,7 @@ public partial class PatrolPlayer : SurveyWalker
         float delta = (float)deltaSeconds;
         if (Piloting)
         {
-            FollowHelm();
-            if (_controlsEnabled) _storm?.SamplePhysics(delta);
+            StepHelm(delta);
             return;
         }
         // The lens consumes look immediately; only the physics tick turns the collision body.
@@ -248,12 +251,7 @@ public partial class PatrolPlayer : SurveyWalker
 
     public override void _Process(double delta)
     {
-        if (_controlsEnabled) Turn(_controls.LookDelta((float)delta));
-        if (Piloting)
-        {
-            PresentHelm((float)delta);
-            return;
-        }
+        Turn(_controls.LookDelta((float)delta));
         float fraction = (float)Engine.GetPhysicsInterpolationFraction();
         var offset = _view.OffsetAt(fraction);
         var eye = _lastEye.Lerp(_currentEye, fraction);

@@ -8,6 +8,8 @@ public partial class PatrolPlayer
     private const float PlacementClearance = 0.10f;
     private static readonly float HelmLookLimit = Mathf.DegToRad(115f);
     private Marker3D _helm;
+    private Node _onFootParent;
+    private bool _changingMount;
     private float _boatLookYaw;
 
     internal bool Piloting => IsInstanceValid(_helm);
@@ -17,29 +19,56 @@ public partial class PatrolPlayer
     internal void TakeHelm(Marker3D helm, float yaw, float pitch)
     {
         ArgumentNullException.ThrowIfNull(helm);
+        if (!helm.IsInsideTree() || helm.GetTree() != GetTree())
+            throw new ArgumentException("The helm must belong to the player's world.", nameof(helm));
+        _onFootParent ??= GetParent();
+        MountUnder(helm);
         _helm = helm;
+        Transform = Transform3D.Identity;
+        Lens.TopLevel = false;
+        Lens.PhysicsInterpolationMode = PhysicsInterpolationModeEnum.On;
         _boatLookYaw = Mathf.Clamp(Mathf.AngleDifference(helm.GlobalRotation.Y, yaw), -HelmLookLimit, HelmLookLimit);
         _pitch = Mathf.Clamp(pitch, -PitchLimit, PitchLimit);
         _pendingYaw = 0f;
         Velocity = Vector3.Zero;
         UpdateMovementProcessing();
         _collider.SetDeferred(CollisionShape3D.PropertyName.Disabled, true);
-        FollowHelm();
-        Lens.GlobalTransform = HelmView(helm.GlobalTransform);
+        Lens.Transform = SeatedView();
         Lens.Fov = _restFov;
         ResetPhysicsInterpolation();
     }
 
     internal void PlaceVoyager(Vector3 feet, float yaw, float pitch, Vector3 velocity)
     {
-        _helm = null;
-        _collider.SetDeferred(CollisionShape3D.PropertyName.Disabled, false);
+        LeaveHelm();
         GlobalRotation = new Vector3(0, yaw, 0);
         _pendingYaw = 0f;
         _pitch = Mathf.Clamp(pitch, -PitchLimit, PitchLimit);
         PlaceEye(feet + Vector3.Up * EyeHeight);
         Velocity = velocity;
+    }
+
+    private void LeaveHelm()
+    {
+        if (_onFootParent == null) return;
+        MountUnder(_onFootParent);
+        _onFootParent = null;
+        _helm = null;
+        Lens.TopLevel = true;
+        Lens.PhysicsInterpolationMode = PhysicsInterpolationModeEnum.Off;
+        _collider.SetDeferred(CollisionShape3D.PropertyName.Disabled, false);
         UpdateMovementProcessing();
+    }
+
+    private void MountUnder(Node parent)
+    {
+        if (GetParent() == parent) return;
+        bool wasCurrent = Lens.Current;
+        // Godot briefly exits the scene tree during a reparent. World bindings live across this transfer.
+        _changingMount = true;
+        try { Reparent(parent, keepGlobalTransform: false); }
+        finally { _changingMount = false; }
+        if (wasCurrent) Lens.MakeCurrent();
     }
 
     internal bool HasStandingRoom(Vector3 feet)
@@ -56,6 +85,7 @@ public partial class PatrolPlayer
 
     internal void ShiftVoyageFrame(Vector3 shift)
     {
+        if (Piloting) return;
         GlobalPosition += shift;
         Lens.GlobalPosition += shift;
         _lastEye += shift;
@@ -65,26 +95,24 @@ public partial class PatrolPlayer
         ResetPhysicsInterpolation();
     }
 
-    private void FollowHelm()
+    private void StepHelm(float delta)
     {
-        GlobalPosition = _helm.GlobalPosition;
-        GlobalRotation = new Vector3(0f, _helm.GlobalRotation.Y, 0f);
-    }
-
-    private void PresentHelm(float delta)
-    {
-        // The eye and cockpit share the deck's rendered pose, including turns between physics ticks.
-        var deck = _helm.GetParentNode3D();
-        var view = HelmView(deck.GetGlobalTransformInterpolated() * _helm.Transform);
+        if (_controlsEnabled)
+        {
+            Turn(_controls.LookDelta(delta));
+            _storm?.SamplePhysics(delta);
+        }
+        var view = SeatedView();
         if (_controlsEnabled && _storm != null) _storm.Present(delta, view.Origin, view.Basis.GetEuler(), 0f);
-        else Lens.GlobalTransform = view;
+        else Lens.Transform = view;
     }
 
-    private Transform3D HelmView(Transform3D pose)
+    private Transform3D SeatedView()
     {
-        var eye = pose.Origin + pose.Basis.Y * HelmEyeHeight;
-        var level = new Basis(Vector3.Up, pose.Basis.GetEuler().Y);
-        var seated = level.Slerp(pose.Basis, HelmAttitudeFollow);
-        return new Transform3D(seated * Basis.FromEuler(new Vector3(_pitch, _boatLookYaw, 0)), eye);
+        var deck = _helm.GlobalBasis.Orthonormalized();
+        var attitude = deck.GetEuler();
+        var horizon = Basis.FromEuler(new(attitude.X * HelmAttitudeFollow, attitude.Y, attitude.Z * HelmAttitudeFollow));
+        var localAim = deck.Transposed() * horizon * Basis.FromEuler(new Vector3(_pitch, _boatLookYaw, 0));
+        return new(localAim, Vector3.Up * HelmEyeHeight);
     }
 }
