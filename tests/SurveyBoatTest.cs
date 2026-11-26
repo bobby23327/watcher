@@ -28,6 +28,7 @@ public partial class SurveyBoatTest : SceneTree
             _boat = GD.Load<PackedScene>(BoatScene).Instantiate<SurveyBoat>();
             Root.AddChild(_boat);
             _boat.Configure(Sample, Sounding, SurfaceHeight);
+            await VerifyHeaveResponse();
             await VerifyFlotation();
             await VerifyHandling();
             await VerifyCollision();
@@ -63,6 +64,47 @@ public partial class SurveyBoatTest : SceneTree
             Seabed.IsolatedShoal => point.X is > 0.65f and < 1.10f && point.Y is > 9.5f and < 10f,
             _ => false,
         }) ? 0.15f : 6f;
+
+    private async Task VerifyHeaveResponse()
+    {
+        Place(Vector3.Zero);
+        await Drive(3, Vector2.Zero);
+        const float WaveStepMeters = 0.45f;
+        var rise = await MeasureHeave(WaveStepMeters);
+        var fall = await MeasureHeave(0f);
+        GD.Print($"Heave over {WaveStepMeters:F2} m: 90% rise {rise.Seconds:F3}s ({rise.Overshoot:F3}m overshoot), " +
+            $"fall {fall.Seconds:F3}s ({fall.Overshoot:F3}m overshoot).");
+        Require(rise.Seconds <= 0.42f && rise.Overshoot <= 0.03f, "rises promptly without excessive rebound");
+        Require(fall.Overshoot <= 0.06f, "settles from the crest without sinking too far");
+
+        const float SubmergedMeters = 1.8f;
+        Place(Vector3.Down * SubmergedMeters);
+        var recovery = await MeasureHeave(0f);
+        GD.Print($"Recovery from {SubmergedMeters:F1} m below the waterline: 90% rise {recovery.Seconds:F3}s " +
+            $"({recovery.Overshoot:F3}m overshoot).");
+        Require(recovery.Seconds <= 0.80f && recovery.Overshoot <= 0.05f, "surfaces promptly from full hull immersion");
+    }
+
+    private async Task<(float Seconds, float Overshoot)> MeasureHeave(float target)
+    {
+        const float ResponseFraction = 0.9f;
+        const int ObservationTicks = 120;
+        float from = _boat.GlobalPosition.Y;
+        float direction = Mathf.Sign(target - from);
+        float mark = Mathf.Lerp(from, target, ResponseFraction);
+        int response = 0;
+        float overshoot = 0f;
+        _surfaceLevel = target;
+        for (int tick = 1; tick <= ObservationTicks; tick++)
+        {
+            await Drive(1, Vector2.Zero);
+            float height = _boat.GlobalPosition.Y;
+            if (response == 0 && direction * (height - mark) >= 0f) response = tick;
+            overshoot = Mathf.Max(overshoot, direction * (height - target));
+        }
+        Require(response > 0 && Near(_boat.GlobalPosition.Y, target, 0.01f), "settles to the waterline");
+        return (response * Tick, overshoot);
+    }
 
     private async Task VerifyFlotation()
     {

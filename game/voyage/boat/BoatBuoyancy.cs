@@ -7,6 +7,8 @@ internal sealed class BoatBuoyancy
     private const float CenterOfMassHeight = -0.19f;
     private const float LiftLimitHeight = 0.54f;
     private const float VerticalDragSeconds = 0.31f;
+    private const float ReserveLiftGain = 1f;
+    private const float ReserveDragSeconds = 0.08f;
 
     private readonly Vector4[] _probes;
     private readonly float _pressurePerMeter;
@@ -55,10 +57,14 @@ internal sealed class BoatBuoyancy
             // Vertical forces act through the submerged column's center, relative to the rigid body's center of mass.
             var lever = offset + pose.Basis.Y * (depth * 0.5f) - center;
             float verticalSpeed = velocity.Y + spin.Cross(lever).Y;
-            float drag = verticalSpeed * VerticalDragSeconds * Mathf.Min(1f, depth / -bottom.Y);
-            float weight = _pressurePerMeter * probe.W * Mathf.Max(0f, depth - drag);
-            lift += weight;
-            torque += lever.Cross(Vector3.Up * weight);
+            float designDraft = -bottom.Y;
+            // Reserve buoyancy engages beyond the design draft, with added damping at deeper immersion.
+            float reserve = Mathf.Max(0f, depth - designDraft);
+            float immersion = depth / designDraft;
+            float damping = VerticalDragSeconds * Mathf.Min(1f, immersion) + ReserveDragSeconds * Mathf.Clamp(immersion - 1f, 0f, 1f);
+            float force = _pressurePerMeter * probe.W * Mathf.Max(0f, depth + ReserveLiftGain * reserve - verticalSpeed * damping);
+            lift += force;
+            torque += lever.Cross(Vector3.Up * force);
         }
         return (Vector3.Up * lift, torque);
     }
