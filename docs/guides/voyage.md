@@ -100,6 +100,8 @@ New-Item -ItemType Directory -Force .godot/voyage-export | Out-Null
 & .\tools\godot.ps1 --headless --script res://tests/WatchCoastMigrationTest.cs
 & .\tools\godot.ps1 --headless --fixed-fps 60 --script res://tests/WatchSavedPatrolTest.cs
 & .\tools\godot.ps1 --headless --fixed-fps 60 --script res://tests/WatchVoyageBackupTest.cs
+& .\tools\godot.ps1 --headless --fixed-fps 60 --script res://tests/WatchVoyageBackupTest.cs '--' --close-pending
+& .\tools\godot.ps1 --headless --fixed-fps 60 --script res://tests/WatchVoyageBackupTest.cs '--' --close-future
 & .\tools\godot.ps1 --headless --fixed-fps 60 --script res://tests/VoyagePatrol.cs
 & .\tools\godot.ps1 --rendering-driver d3d12 --resolution 640x400 --fixed-fps 24 --script res://tests/VoyagePatrol.cs
 & .\tools\godot.ps1 --headless --script res://tests/SurveyBoatTest.cs

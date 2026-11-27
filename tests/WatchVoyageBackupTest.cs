@@ -21,6 +21,12 @@ public partial class WatchVoyageBackupTest : WatchStartupTest
 
     protected override async Task RunTest()
     {
+        var args = OS.GetCmdlineUserArgs();
+        if (args.Length > 0)
+        {
+            await CheckClosing(args);
+            return;
+        }
         try
         {
             await CheckRepeatedRecovery();
@@ -29,6 +35,54 @@ public partial class WatchVoyageBackupTest : WatchStartupTest
         }
         finally { await ClosePatrol(); }
         Quit();
+    }
+
+    private enum ClosingCase { PendingBerth, FuturePrimary }
+
+    private async Task CheckClosing(string[] args)
+    {
+        var scenario = args switch
+        {
+            ["--close-pending"] => ClosingCase.PendingBerth,
+            ["--close-future"] => ClosingCase.FuturePrimary,
+            _ => throw new ArgumentException("Choose --close-pending or --close-future.", nameof(args)),
+        };
+        try
+        {
+            WriteClosingFixture(scenario);
+            var primary = File.ReadAllBytes(PrimaryPath);
+            var backup = File.ReadAllBytes(BackupPath);
+            await OpenFromStartup();
+            await AwaitPlacement();
+            if (scenario == ClosingCase.PendingBerth) StartMenuRecovery();
+            Root.EmitSignal(Window.SignalName.CloseRequested);
+            Require(primary.AsSpan().SequenceEqual(File.ReadAllBytes(PrimaryPath)), $"Closing {scenario} replaced the primary.");
+            Require(backup.AsSpan().SequenceEqual(File.ReadAllBytes(BackupPath)), $"Closing {scenario} replaced the backup.");
+            GD.Print($"F5 close request preserved both {scenario} voyage files byte for byte.");
+        }
+        finally { File.Delete(PrimaryPath); File.Delete(BackupPath); }
+        const double ExitTimeoutSeconds = 1d;
+        await ToSignal(CreateTimer(ExitTimeoutSeconds), SceneTreeTimer.SignalName.Timeout);
+        throw new TimeoutException($"The game ignored the {scenario} window close request.");
+    }
+
+    private void WriteClosingFixture(ClosingCase scenario)
+    {
+        var chart = VoyageChart.Load();
+        var storage = new VoyageStorage(SavePath, chart);
+        var snapshot = HomeSnapshot(chart.HomeBerth);
+        storage.Save(snapshot);
+        storage.Save(snapshot with { Environment = BackupEnvironment with { MinuteOfDay = PrimaryMinute } });
+        if (scenario != ClosingCase.FuturePrimary) return;
+        var envelope = JsonNode.Parse(File.ReadAllText(PrimaryPath)).AsObject();
+        envelope["version"] = (int)VoyageCoastRevision.WindowWatch + 1;
+        File.WriteAllText(PrimaryPath, envelope.ToJsonString());
+    }
+
+    private void StartMenuRecovery()
+    {
+        Game.GetNode<ConfirmationDialog>("%ConfirmRecovery").EmitSignal(AcceptDialog.SignalName.Confirmed);
+        Require(Game.Voyage.IsPlacing, "The close fixture did not start menu recovery.");
     }
 
     private async Task CheckRepeatedRecovery()
