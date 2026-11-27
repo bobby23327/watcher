@@ -32,6 +32,7 @@ public partial class WatchPatrolCapture : WatchStartupTest
             PrepareCamera();
             foreach (var view in CoastalViews) await Capture(view);
             await CaptureLandmarks();
+            if (args[0] == "after") await CaptureBridge();
             GD.Print($"Production F5 capture {Game.SceneFilePath}: {_output}");
         }
         finally { await ClosePatrol(); }
@@ -50,6 +51,19 @@ public partial class WatchPatrolCapture : WatchStartupTest
         var eye = gallery.ToGlobal(new(0, eyeHeight, 0));
         await Capture(new("gallery", eye, eye + new Vector3(-14, -4, 60)));
         await Capture(new("lantern", eye, lamp));
+    }
+
+    private async Task CaptureBridge()
+    {
+        var island = Station.Coast.Island;
+        var crossing = island.GetNode<Marker3D>("StationStructures/BridgeCenter");
+        var eye = crossing.GlobalPosition + Vector3.Up * 1.62f;
+        var lamp = Station.RequireFixture<LighthouseBeacon>("lighthouse_beacon").GlobalPosition;
+        await Capture(new("bridge-tower", eye, eye.Lerp(lamp, 0.6f) - Vector3.Up * 13f));
+        var needle = Station.GetNode<Node3D>("Instruments/CalibrationNeedle");
+        await Capture(new("bridge-needle", eye, needle.GlobalPosition + Vector3.Up * 7f));
+        _camera.Fov = 64f;
+        await Capture(new("cliff-oblique", new(-101, 14, 116), new(-42, 50, -1)));
     }
 
     private void ConfigureViewport()

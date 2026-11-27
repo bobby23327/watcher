@@ -2,6 +2,7 @@ using Godot;
 using System;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Threading.Tasks;
 
 public abstract partial class WatchStartupTest : AsyncSceneTest
@@ -61,8 +62,17 @@ public abstract partial class WatchStartupTest : AsyncSceneTest
     {
         if (GodotObject.IsInstanceValid(Game))
         {
+            foreach (var audio in Game.FindChildren("*", "AudioStreamPlayer", true, false).OfType<AudioStreamPlayer>()) audio.Stop();
+            foreach (var audio in Game.FindChildren("*", "AudioStreamPlayer3D", true, false).OfType<AudioStreamPlayer3D>()) audio.Stop();
             Game.QueueFree();
             await ToSignal(Game, Node.SignalName.TreeExited);
+            Game = null;
+            await ToSignal(this, SignalName.ProcessFrame);
+            // The audio mixer releases compressed playback on elapsed wall time, even at fixed physics FPS.
+            await Task.Delay(TimeSpan.FromMilliseconds(220));
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+            await ToSignal(this, SignalName.ProcessFrame);
         }
         var path = ProjectSettings.GlobalizePath(SavePath);
         File.Delete(path);
@@ -71,14 +81,31 @@ public abstract partial class WatchStartupTest : AsyncSceneTest
 
     protected async Task AimAt(Vector3 focus)
     {
-        var sightline = focus - Player.Lens.GlobalPosition;
-        float desiredYaw = Mathf.Atan2(-sightline.X, -sightline.Z);
-        float desiredPitch = Mathf.Atan2(sightline.Y, sightline.Slide(Vector3.Up).Length());
-        float radiansPerPixel = Mathf.DegToRad(Player.DegreesPerMousePixel);
-        var motion = new Vector2(-Mathf.AngleDifference(Player.GlobalRotation.Y, desiredYaw), Player.VoyagePitch - desiredPitch);
-        using var mouse = new InputEventMouseMotion { ScreenRelative = motion / radiansPerPixel };
-        Root.PushInput(mouse, true);
-        for (int i = 0; i < 4; i++) await ToSignal(this, SignalName.ProcessFrame);
+        const float angularTolerance = 0.06f;
+        const string left = "patrol_look_left", right = "patrol_look_right", up = "patrol_look_up", down = "patrol_look_down";
+        try
+        {
+            for (int i = 0; i < Engine.PhysicsTicksPerSecond * 5; i++)
+            {
+                var target = (focus - Player.Lens.GlobalPosition).Normalized();
+                var looking = -Player.Lens.GlobalBasis.Z.Normalized();
+                float yaw = Mathf.AngleDifference(Mathf.Atan2(-looking.X, -looking.Z), Mathf.Atan2(-target.X, -target.Z));
+                float pitch = Mathf.Asin(target.Y) - Mathf.Asin(looking.Y);
+                if (Mathf.Abs(yaw) < angularTolerance && Mathf.Abs(pitch) < angularTolerance) return;
+                LookAxis(left, right, -yaw, angularTolerance);
+                LookAxis(up, down, -pitch, angularTolerance);
+                await ToSignal(this, SignalName.PhysicsFrame);
+            }
+            throw new TimeoutException($"Controller look failed to face {focus} from {Player.Lens.GlobalTransform}.");
+        }
+        finally { foreach (var axis in new[] { left, right, up, down }) Input.ActionRelease(axis); }
+    }
+
+    private static void LookAxis(string negative, string positive, float angle, float tolerance)
+    {
+        Input.ActionRelease(negative);
+        Input.ActionRelease(positive);
+        if (Mathf.Abs(angle) >= tolerance) Input.ActionPress(angle < 0f ? negative : positive);
     }
 
     protected async Task Tap(string action)

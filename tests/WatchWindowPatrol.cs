@@ -11,6 +11,7 @@ public partial class WatchWindowPatrol : WatchStartupTest
     private const float StallSeconds = 3f, MaximumAirborneSeconds = 0.65f;
     private const float LowTide = -0.9f, HighTide = 0.9f;
     private readonly record struct Stop(string Operator, string Fixture, string Control, bool Indoors = false);
+    private enum FloorSurvey { FollowElevation, FollowInteriorRamp }
     private Godot.Collections.Dictionary _layout;
     private Node3D _island;
     private int _ticks, _airborne, _longestAirborne;
@@ -64,7 +65,8 @@ public partial class WatchWindowPatrol : WatchStartupTest
         int fork = Array.FindIndex(main, waypoint => waypoint.IsEqualApprox(mountain[0]));
         Require(fork >= 0, "The mountain route has no junction on the port road.");
         foreach (var point in main.Take(fork + 1)) await WalkTo(_island.ToGlobal(point));
-        foreach (var point in stairs) await WalkTo(_island.ToGlobal(point));
+        for (int i = 0; i < stairs.Length; i++)
+            await WalkTo(_island.ToGlobal(stairs[i]), i < mountain.Length ? FloorSurvey.FollowElevation : FloorSurvey.FollowInteriorRamp);
         var room = Station.GetNode<Node3D>("LighthouseSite/Quarters/LanternControls");
         var beacon = Station.RequireFixture<LighthouseBeacon>("lighthouse_beacon");
         var feet = room.ToLocal(Player.GlobalPosition);
@@ -152,12 +154,12 @@ public partial class WatchWindowPatrol : WatchStartupTest
     private static float XzDistance(Vector3 a, Vector3 b) => (a - b).Slide(Vector3.Up).Length();
     private static float Seconds(int ticks) => (float)ticks / Engine.PhysicsTicksPerSecond;
 
-    private async Task WalkTo(Vector3 target)
+    private async Task WalkTo(Vector3 target, FloorSurvey survey = FloorSurvey.FollowElevation)
     {
         int lastProgress = _ticks;
-        float best = target.DistanceTo(Player.GlobalPosition);
+        float best = DistanceToWaypoint(target, survey);
         while (XzDistance(target, Player.GlobalPosition) > HorizontalArrival ||
-            Mathf.Abs(target.Y - Player.GlobalPosition.Y) > VerticalArrival)
+            (survey == FloorSurvey.FollowElevation && Mathf.Abs(target.Y - Player.GlobalPosition.Y) > VerticalArrival))
         {
             var delta = target - Player.GlobalPosition;
             Player.GlobalRotation = Vector3.Up * Mathf.Atan2(-delta.X, -delta.Z);
@@ -168,12 +170,15 @@ public partial class WatchWindowPatrol : WatchStartupTest
             _longestAirborne = Math.Max(_airborne, _longestAirborne);
             if (Seconds(_ticks - lastProgress) > StallSeconds || Seconds(_airborne) > MaximumAirborneSeconds)
                 throw new InvalidOperationException($"Foot patrol blocked at {Player.GlobalPosition} towards {target}, contacts {Contacts()}.");
-            float distance = target.DistanceTo(Player.GlobalPosition);
+            float distance = DistanceToWaypoint(target, survey);
             if (best - distance < MinimumProgress) continue;
             best = distance;
             lastProgress = _ticks;
         }
     }
+
+    private float DistanceToWaypoint(Vector3 target, FloorSurvey survey) => survey == FloorSurvey.FollowInteriorRamp
+        ? XzDistance(target, Player.GlobalPosition) : target.DistanceTo(Player.GlobalPosition);
 
     private string Contacts() => string.Join(", ", Enumerable.Range(0, Player.GetSlideCollisionCount())
         .Select(i => (Player.GetSlideCollision(i).GetCollider() as Node)?.GetPath().ToString()));

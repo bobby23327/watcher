@@ -53,8 +53,12 @@ public partial class WatchHarbourPassage : WatchStartupTest
     private async Task BoardFromDock()
     {
         Require(Boat.Mooring == BoatMooring.Tied && !Player.Piloting, "Fresh patrol should begin ashore with the boat tied.");
+        var hint = Game.Voyage.GetNode<CanvasLayer>("VoyagePrompts").GetChildren().OfType<Label>().Single();
+        var departure = Player.GlobalPosition;
         await Tap(Use);
-        Require(Player.GlobalPosition.DistanceTo(Boat.DeckExit.GlobalPosition) < 0.7f, "E from the harbour failed to board.");
+        Require(Player.GlobalPosition.DistanceTo(Boat.DeckExit.GlobalPosition) < 0.7f,
+            $"E from {departure} left feet {Player.GlobalPosition}, berth {Game.Voyage.Chart.HomeBerth.Land}, deck {Boat.DeckExit.GlobalPosition}, " +
+            $"clearance {Player.HasStandingRoom(Boat.DeckExit.GlobalPosition)}, hint '{hint.Text}'.");
         await Tap(Use);
         Require(Player.Piloting, "E from deck failed to engage the helm.");
         await Tap(Tie);
@@ -104,6 +108,9 @@ public partial class WatchHarbourPassage : WatchStartupTest
         Require(!Player.Piloting, "Returning E failed to leave the helm.");
         var land = Game.Voyage.Chart.HomeBerth.Land;
         await AimAt(land);
+        var toDock = Xz(land - Player.GlobalPosition).Normalized();
+        float facing = Xz(-Player.Lens.GlobalBasis.Z).Normalized().Dot(toDock);
+        GD.Print($"Returning deck: landing view cosine {facing:F3}, deck distance {Player.GlobalPosition.DistanceTo(Boat.DeckExit.GlobalPosition):F2}m.");
         await Tap(Use);
         Require(Xz(Player.GlobalPosition).DistanceTo(Xz(land)) < 0.65f && !Player.Piloting,
             $"Returning E missed the quay at {land}, player {Player.GlobalPosition}.");
