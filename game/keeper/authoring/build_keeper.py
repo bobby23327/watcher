@@ -23,7 +23,8 @@ for side,s in (("L",-1),("R",1)):
     shoulder = (s*.19,1.395,.105)
     elbow = (-.302,1.122,-.072) if s < 0 else (.356,1.175,-.070)
     wrist = (-.302,1.256,-.333) if s < 0 else (.338,1.384,-.326)
-    joints = [("Arm",BODY,shoulder),("Forearm","Arm"+side,elbow),("Hand","Forearm"+side,wrist),
+    joints = [("Arm",BODY,shoulder),("Forearm","Arm"+side,elbow),
+              ("ForearmTwist","Forearm"+side,mix(elbow,wrist,.45)),("Hand","ForearmTwist"+side,wrist),
               ("Thigh","Pelvis",(s*.105,.88,.116)),("Shin","Thigh"+side,(s*.115,.465,.084)),
               ("Boot","Shin"+side,(s*.118,.095,.104))]
     BONES.extend((name+side,parent,p) for name,parent,p in joints)
@@ -95,23 +96,26 @@ def leg(side,s):
 
 
 def sleeve(side):
-    arm,fore,hand = (name+side for name in ("Arm","Forearm","Hand"))
+    arm,fore,twist,hand = (name+side for name in ("Arm","Forearm","ForearmTwist","Hand"))
     a,b,c = (PIVOTS[name] for name in (arm,fore,hand))
+    axis = sub(c,b)
     def elbow(p):
-        t = max(0,min(1,(b[2]+.053-p[2])/.106))
-        return {arm:1-t,fore:t}
+        flex = max(0,min(1,(b[2]+.053-p[2])/.106))
+        along = dot(sub(p,b),axis)/dot(axis,axis)
+        roll = max(0,min(1,(along-.15)/.65))
+        return {arm:1-flex,fore:flex*(1-roll),twist:flex*roll}
     points = [mix(a,b,t) for t in (0,.12,.25,.48,.64,.78,.86,.94,1)]
     points.extend(mix(b,c,t) for t in (.10,.19,.28,.40,.53,.65,.72,.78,.85,.94,1))
     widths = [.059,.079,.083,.077,.072,.073,.068,.077,.073,.068,.071,.063,.066,.062,.053,.058,.052,.056,.052,.049]
     tailored_sweep(UNIFORM,points,[(r,r*.94) for r in widths],OIL,elbow,(1,0,0),36)
     raglan(arm,a,b)
     cuff = [mix(b,c,t) for t in (.78,.79,.83,.97,.99,1.0)]
-    sweep(UNIFORM,cuff,[(r,r*.96) for r in (.053,.058,.056,.054,.055,.05)],YOKE,fore,(1,0,0),32,True)
+    sweep(UNIFORM,cuff,[(r,r*.96) for r in (.053,.058,.056,.054,.055,.05)],YOKE,elbow,(1,0,0),32,True)
     strap = [mix(b,c,t) for t in (.87,.875,.91,.915)]
-    sweep(UNIFORM,strap,[(r,r) for r in (.055,.056,.055,.054)],TRIM,fore,(1,0,0),28)
+    sweep(UNIFORM,strap,[(r,r) for r in (.055,.056,.055,.054)],TRIM,elbow,(1,0,0),28)
     side_sign = 1 if side=="R" else -1
-    stud(UNIFORM,add(strap[1],(side_sign*.025,.036,.027)),(.007,.005,.006),BRASS,fore)
-    sleeve_seams(b,c,fore,side_sign)
+    stud(UNIFORM,add(strap[1],(side_sign*.025,.036,.027)),(.007,.005,.006),BRASS,twist)
+    sleeve_seams(b,c,elbow,side_sign)
 
 
 def raglan(arm,a,b):
@@ -144,15 +148,25 @@ def sleeve_seams(b,c,fore,side_sign):
 
 def finger(hand,index,path,radii,axis):
     knuckle = f"Digit{index}{hand[-1]}"
+    middle = f"Middle{index}{hand[-1]}"
     distal = f"Tip{index}{hand[-1]}"
-    hinge = len(path)//2
-    for name,parent,p in ((knuckle,hand,path[0]),(distal,knuckle,path[hinge])):
+    pad = f"Pad{index}{hand[-1]}"
+    first,second = len(path)//3, 2*len(path)//3
+    chain = ((knuckle,hand,path[0]),(middle,knuckle,path[first]),
+             (distal,middle,path[second]),(pad,distal,path[-1]))
+    for name,parent,p in chain:
         UNIFORM.ids[name] = len(BONES)
         BONES.append((name,parent,p))
     def skin(p):
         i = min(range(len(path)), key=lambda i:dist(path[i],p))
-        t = min(1,max(0,(i-hinge+1)*.5))
-        return {knuckle:1-t,distal:t}
+        if i < first:
+            t = .5 if i == 0 else 0
+            return {hand:t,knuckle:1-t}
+        if i < second:
+            t = .5 if i == first else 1
+            return {knuckle:1-t,middle:t}
+        t = .5 if i == second else 1
+        return {middle:1-t,distal:t}
     tailored_sweep(UNIFORM,path,[(r,r*.87) for r in radii],HIDE,skin,axis,18)
     # A narrow, rubbed piping line follows the finger fourchette around the tip.
     ridge = [add(p,scale(axis,r*.95)) for p,r in zip(path,radii)]

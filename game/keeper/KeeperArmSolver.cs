@@ -1,0 +1,135 @@
+using Godot;
+using System;
+
+public enum KeeperGrip { Relaxed, SideGrip, Handle, Pinch, Palm, Cylinder }
+
+internal sealed class KeeperArmSolver
+{
+    private const float SoftReachStart = .92f, SoftReachLimit = .98f;
+    private const float ElbowClearance = .01f, PoleDeadZone = .12f;
+    private readonly Skeleton3D _rig;
+    private readonly int _chest, _arm, _forearm, _twist, _hand;
+    private readonly KeeperHand _side;
+    private readonly Vector3 _shoulder, _restWrist, _restPole, _socket, _forearmAxis;
+    private readonly Basis _upperRestFrameInverse, _forearmRestFrameInverse;
+    private readonly float _upperLength, _lowerLength;
+    private readonly KeeperFingers _fingers;
+    private Vector3 _lastAxis, _lastPole;
+
+    internal Transform3D RestPalm { get; }
+
+    internal KeeperArmSolver(Skeleton3D rig, KeeperHand side)
+    {
+        _rig = rig ?? throw new ArgumentNullException(nameof(rig));
+        _side = side;
+        _socket = SocketOffset(side);
+        string suffix = side == KeeperHand.Left ? "L" : "R";
+        int Joint(string name) => KeeperBody.RequireBone(rig, name + suffix);
+        _chest = KeeperBody.RequireBone(rig, "Chest");
+        (_arm, _forearm, _twist, _hand) = (Joint("Arm"), Joint("Forearm"), Joint("ForearmTwist"), Joint("Hand"));
+        _fingers = new KeeperFingers(rig, side, suffix);
+        var toChest = rig.GetBoneGlobalRest(_chest).AffineInverse();
+        _shoulder = toChest * rig.GetBoneGlobalRest(_arm).Origin;
+        var elbow = toChest * rig.GetBoneGlobalRest(_forearm).Origin;
+        _restWrist = toChest * rig.GetBoneGlobalRest(_hand).Origin;
+        var upper = elbow - _shoulder;
+        var lower = _restWrist - elbow;
+        (_upperLength, _lowerLength) = (upper.Length(), lower.Length());
+        var plane = upper.Cross(lower).Normalized();
+        _forearmAxis = lower.Normalized();
+        _upperRestFrameInverse = SegmentFrame(upper.Normalized(), plane).Transposed();
+        _forearmRestFrameInverse = SegmentFrame(_forearmAxis, plane).Transposed();
+        _lastAxis = (_restWrist - _shoulder).Normalized();
+        _lastPole = _restPole = upper.Slide(_lastAxis).Normalized();
+        RestPalm = rig.GetBoneGlobalRest(_hand).TranslatedLocal(_socket);
+    }
+
+    internal static Vector3 SocketOffset(KeeperHand side) => side switch
+    {
+        KeeperHand.Left => new(-.003f, .061f, -.084f),
+        KeeperHand.Right => new(-.056f, .006f, -.127f),
+        _ => throw new ArgumentOutOfRangeException(nameof(side))
+    };
+
+    internal static Basis SurfaceBasis(KeeperHand side, Vector3 normal, Vector3 fingers)
+    {
+        if (!normal.IsFinite() || normal.LengthSquared() < .000001f || !fingers.IsFinite())
+            throw new ArgumentException("A contact must have a surface normal.", nameof(normal));
+        var palm = -normal.Normalized();
+        var tangent = fingers.Slide(palm);
+        if (tangent.LengthSquared() < .000001f)
+            tangent = (Mathf.Abs(palm.Y) < .9f ? Vector3.Up : Vector3.Forward).Slide(palm);
+        var restPalm = side == KeeperHand.Left ? Vector3.Right : Vector3.Down;
+        return SegmentFrame(tangent.Normalized(), palm) * SegmentFrame(Vector3.Forward, restPalm).Transposed();
+    }
+
+    // The target is the socket on the palm. Everything up to the final bone writes is in chest space.
+    internal void Solve(Transform3D palm, KeeperGrip grip, float radius, float thumbPress, float blend)
+    {
+        var target = _rig.GetBoneGlobalPose(_chest).AffineInverse() * palm;
+        var rotation = target.Basis.Orthonormalized();
+        Vector3 requestedWrist = target.Origin - rotation * _socket;
+        Vector3 wrist = ConstrainReach(requestedWrist, out var axis, out float span);
+        float along = (_upperLength * _upperLength - _lowerLength * _lowerLength + span * span) / (2 * span);
+        float bend = Mathf.Sqrt(Mathf.Max(0, _upperLength * _upperLength - along * along));
+        Vector3 elbow = _shoulder + axis * along + BendDirection(axis, requestedWrist) * bend;
+        SetArmPose(elbow, wrist, rotation.GetRotationQuaternion());
+        _fingers.Pose(grip, radius, thumbPress, blend);
+    }
+
+    private Vector3 ConstrainReach(Vector3 wrist, out Vector3 axis, out float span)
+    {
+        Vector3 delta = wrist - _shoulder;
+        float distance = delta.Length();
+        axis = distance < .00001f ? _lastAxis : delta / distance;
+        float length = _upperLength + _lowerLength;
+        float start = length * SoftReachStart;
+        span = Mathf.Max(distance, Mathf.Abs(_upperLength - _lowerLength) + ElbowClearance);
+        if (distance > start)
+        {
+            float band = length * (SoftReachLimit - SoftReachStart);
+            span = start + band * (1 - Mathf.Exp(-(distance - start) / band));
+        }
+        return _shoulder + axis * span;
+    }
+
+    private Vector3 BendDirection(Vector3 axis, Vector3 wrist)
+    {
+        float side = _side == KeeperHand.Left ? -1 : 1;
+        float crossBody = Mathf.Clamp(side * (_restWrist.X - wrist.X), -.16f, .40f);
+        float raised = Mathf.Clamp(wrist.Y - _restWrist.Y, -.30f, .46f);
+        var preferred = _restPole + new Vector3(side * (crossBody + raised * .4f), -.40f * crossBody, .22f * raised);
+        var projected = preferred.Slide(axis);
+        // Near the pole singularity, transport the previous elbow plane with the shoulder-to-wrist ray.
+        var previous = (new Quaternion(_lastAxis, axis) * _lastPole).Slide(axis).Normalized();
+        float weight = Mathf.SmoothStep(.003f, PoleDeadZone, projected.Length());
+        float angle = weight > 0 ? previous.SignedAngleTo(projected.Normalized(), axis) : 0;
+        _lastAxis = axis;
+        _lastPole = previous.Rotated(axis, weight * angle);
+        return _lastPole;
+    }
+
+    private void SetArmPose(Vector3 elbow, Vector3 wrist, Quaternion handRotation)
+    {
+        var upper = (elbow - _shoulder).Normalized();
+        var lower = (wrist - elbow).Normalized();
+        var plane = upper.Cross(lower).Normalized();
+        var arm = (SegmentFrame(upper, plane) * _upperRestFrameInverse).GetRotationQuaternion();
+        var forearm = (SegmentFrame(lower, plane) * _forearmRestFrameInverse).GetRotationQuaternion();
+        var hand = forearm.Inverse() * handRotation;
+        var twist = HalfRoll(hand, _forearmAxis);
+        _rig.SetBonePoseRotation(_arm, arm);
+        _rig.SetBonePoseRotation(_forearm, arm.Inverse() * forearm);
+        _rig.SetBonePoseRotation(_twist, twist);
+        _rig.SetBonePoseRotation(_hand, twist.Inverse() * hand);
+    }
+
+    private static Quaternion HalfRoll(Quaternion rotation, Vector3 axis)
+    {
+        float roll = new Vector3(rotation.X, rotation.Y, rotation.Z).Dot(axis);
+        float angle = Mathf.Wrap(2 * Mathf.Atan2(roll, rotation.W), -Mathf.Pi, Mathf.Pi);
+        return new Quaternion(axis, angle * .5f);
+    }
+
+    private static Basis SegmentFrame(Vector3 axis, Vector3 normal) => new(axis, normal, axis.Cross(normal));
+}
