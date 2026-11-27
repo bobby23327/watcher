@@ -10,7 +10,9 @@ internal sealed partial class VoyageRuntime
     private enum PlacementIntent { Resume, ResumeAtBerth, Recovery }
     private enum SaveOutcome { Saved, AwaitingPlacement, ProtectedSave, Failed }
     private sealed record Placement(VoyageSnapshot Snapshot, PlacementIntent Intent, VoyageSaveSource? Source = null);
+    private readonly record struct HullMotion(Vector3 Linear, Vector3 Angular, bool Frozen);
     private Placement _pending;
+    private HullMotion? _departureMotion;
     private float _loadingSeconds;
     private VoyageBerth _lastBerth;
     private string _tiedBerth;
@@ -101,6 +103,62 @@ internal sealed partial class VoyageRuntime
         PlaceAtSafeBerth(_pending ?? new(CreateSnapshot(), PlacementIntent.Recovery));
     }
 
+    internal void RequestBerthFromMenu()
+    {
+        _stream.Retry();
+        if (_pending == null)
+        {
+            _departureMotion = new(_boat.LinearVelocity, _boat.AngularVelocity, _boat.Freeze);
+            _boat.Freeze = true;
+        }
+        RecoverToBerth();
+    }
+
+    internal bool TryFinishMenuRecovery()
+    {
+        if (_pending == null) return true;
+        if (_loadingSeconds < RestoreWarningSeconds) return false;
+        string reason = PlacementBlockReason();
+        AbortManualRecovery();
+        NotifyPlayer($"{reason}  ·  可在菜单重试返回安全泊位");
+        return true;
+    }
+
+    private string PlacementBlockReason()
+    {
+        string reason = _stream.BlockedReason(Xz(_pending.Snapshot.Player.Position));
+        return string.IsNullOrWhiteSpace(reason) ? "安全泊位的落脚处受阻" : reason;
+    }
+
+    internal void CancelMenuRecovery()
+    {
+        if (_pending == null) return;
+        bool cancelled = AbortManualRecovery();
+        NotifyPlayer(cancelled ? "已取消返回安全泊位" : "已暂停续航，存档仍在等待落位");
+    }
+
+    private bool AbortManualRecovery()
+    {
+        if (_pending?.Intent != PlacementIntent.Recovery) return false;
+        _pending = null;
+        _loadingSeconds = 0f;
+        RebaseNear(_player.GlobalPosition);
+        var origin = _frame.ChartPoint(Xz(_player.GlobalPosition));
+        _stream.Tick(origin, origin);
+        ReleaseDepartureHull();
+        ApplyPlayerControl();
+        return true;
+    }
+
+    private void ReleaseDepartureHull()
+    {
+        if (_departureMotion is not { } motion) return;
+        _departureMotion = null;
+        _boat.Freeze = motion.Frozen;
+        _boat.LinearVelocity = motion.Linear;
+        _boat.AngularVelocity = motion.Angular;
+    }
+
     private void PlaceAtSafeBerth(Placement placement)
     {
         var snapshot = placement.Snapshot;
@@ -130,8 +188,6 @@ internal sealed partial class VoyageRuntime
             return true;
         }
         _loadingSeconds += delta;
-        _hint.Text = _loadingSeconds < RestoreWarningSeconds ? "正在准备续航区域…"
-            : _stream.BlockedReason(focus) + "  ·  E 重试  ·  Esc 返回安全泊位";
         return true;
     }
 
@@ -146,6 +202,7 @@ internal sealed partial class VoyageRuntime
             return;
         }
         if (placement.Intent != PlacementIntent.Recovery) RestoreEnvironment(snapshot.Environment);
+        ReleaseDepartureHull();
         RestoreBoat(snapshot.Boat);
         RestorePlayer(snapshot.Player, feet);
         _lastBerth = VoyageSnapshotValidation.RequireBerth(_chart, snapshot.LastSafeBerthId, "safe berth");
@@ -174,11 +231,9 @@ internal sealed partial class VoyageRuntime
                 break;
             case PlacementIntent.ResumeAtBerth:
                 _loadingSeconds = RestoreWarningSeconds;
-                _hint.Text = BlockedBerth;
                 break;
             case PlacementIntent.Recovery:
-                _pending = null;
-                ApplyPlayerControl();
+                AbortManualRecovery();
                 NotifyPlayer(BlockedBerth);
                 break;
         }

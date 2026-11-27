@@ -47,21 +47,6 @@ internal sealed partial class VoyageRuntime : Node3D
 
     internal VoyagePosition ChartPosition(Vector3 local) => _frame.ChartPosition(local);
 
-    internal void RequestBerthFromMenu()
-    {
-        _stream.Retry();
-        RecoverToBerth();
-    }
-
-    internal bool TryFinishMenuRecovery()
-    {
-        if (_pending == null) return true;
-        if (_loadingSeconds < RestoreWarningSeconds) return false;
-        string reason = _stream.BlockedReason(Xz(_pending.Snapshot.Player.Position));
-        NotifyPlayer($"{reason}  ·  可在菜单重试返回安全泊位");
-        return true;
-    }
-
     internal void Configure(Main main)
     {
         ArgumentNullException.ThrowIfNull(main);
@@ -159,14 +144,7 @@ internal sealed partial class VoyageRuntime : Node3D
         if (!IsInstanceValid(_player)) return;
         float delta = (float)seconds;
         _sampledBoatWind = false;
-        if (AdvancePlacement(delta))
-        {
-            _player.StepInteractions();
-            if (_pending != null) SetPrompt(default);
-            _boat.Step(delta, Vector2.Zero, nearby: false, holdPosition: _pending != null);
-            _lastBoatVelocity = _boat.VelocityXZ;
-            return;
-        }
+        if (StepPendingPlacement(delta)) return;
         RebaseNear(_player.GlobalPosition);
         EnforcePlayerBounds();
         var playerGlobal = _frame.ChartPoint(Xz(_player.GlobalPosition));
@@ -179,6 +157,18 @@ internal sealed partial class VoyageRuntime : Node3D
         _player.StepInteractions();
         AdvanceBoat(delta, blocked && _player.Piloting);
         PresentVoyage(playerGlobal, delta);
+    }
+
+    private bool StepPendingPlacement(float delta)
+    {
+        bool heldAtDeparture = _departureMotion.HasValue;
+        if (!AdvancePlacement(delta)) return false;
+        _player.StepInteractions();
+        if (_pending != null) SetPrompt(default);
+        if (!heldAtDeparture)
+            _boat.Step(delta, Vector2.Zero, nearby: false, holdPosition: _pending != null);
+        _lastBoatVelocity = _boat.VelocityXZ;
+        return true;
     }
 
     private void RebaseNear(Vector3 target)
@@ -320,7 +310,9 @@ internal sealed partial class VoyageRuntime : Node3D
     {
         var alignment = _player.Piloting ? HorizontalAlignment.Right : HorizontalAlignment.Center;
         if (_hint.HorizontalAlignment != alignment) _hint.HorizontalAlignment = alignment;
-        string prompt = HasPatrolInput ? InteractionPrompt(playerGlobal) : "";
+        string prompt = "";
+        if (HasPatrolInput) prompt = InteractionPrompt(playerGlobal);
+        else if (!_playerActive && _pending != null) prompt = "正在准备安全泊位…  ·  Esc / Start 返回菜单";
         if (_noticeTime > 0f && !_player.DebugInputBlocked) prompt = prompt.Length == 0 ? _notice : _notice + "\n" + prompt;
         if (_hint.Text != prompt) _hint.Text = prompt;
     }
@@ -330,9 +322,9 @@ internal sealed partial class VoyageRuntime : Node3D
         string choices = _player.InteractionPrompt;
         if (_pending != null && _loadingSeconds < RestoreWarningSeconds) return "正在准备续航区域…";
         if (_pending == null && !_waitingForShore) return choices;
-        string status = _pending != null ? "区域未就绪" : _stream.BlockedReason(playerGlobal);
+        string status = _pending != null ? PlacementBlockReason() : _stream.BlockedReason(playerGlobal);
         if (string.IsNullOrWhiteSpace(status)) status = "正在准备海岸";
-        return choices.Length == 0 ? status : status + "  ·  " + choices;
+        return choices.Length == 0 ? status : status + "  ·  " + choices + "  ·  Esc 打开菜单";
     }
 
     private void NotifyPlayer(string notice)

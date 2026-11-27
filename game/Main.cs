@@ -231,6 +231,8 @@ public partial class Main : IslandVisit
         {
             InputEventKey { Pressed: true, Echo: false } key => HandleSessionKey(key.PhysicalKeycode),
             InputEventJoypadButton { Pressed: true, ButtonIndex: JoyButton.Start } => HandleSessionKey(Key.Escape),
+            InputEventJoypadButton { Pressed: true, ButtonIndex: JoyButton.B } when _session != Session.Patrol
+                => HandleSessionKey(Key.Escape),
             _ => false,
         };
         bool patrol = available && _session == Session.Patrol && _debugInteraction == DebugInteraction.Closed;
@@ -249,6 +251,7 @@ public partial class Main : IslandVisit
         }
         if (CanUseDebugTools && HandleDebugKey(key)) return true;
         if (key != Key.Escape) return false;
+        if (_session == Session.ReturningToBerth) _voyage.CancelMenuRecovery();
         SetSession(_session == Session.PauseMenu ? Session.Patrol : Session.PauseMenu);
         return true;
     }

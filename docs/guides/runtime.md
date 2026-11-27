@@ -27,7 +27,11 @@
 
 巡视或驾驶时按 `Esc` 或手柄 Start，或让游戏窗口失焦，暂停角色、艇刚体、岛时、环境秒、浪钟及设备计时。暂停菜单和画质设置仍可操作，独立灯塔预览使用冻结的世界重绘。设置关闭后回到菜单，继续巡视时沿原来的倍率和船速运行。暂停中打开 Debug 控制台可实时观察世界，关闭后回到暂停菜单。[会话](../../game/Main.cs) · [菜单输入](../../game/PatrolMenu.cs)
 
-菜单中的保存读取暂停时点。确认返回安全泊位后，游戏暂时恢复分区装配和碰撞注册，人船在落位期间接受操作锁定。成功或落脚处受阻时自动回到暂停菜单。加载超时会显示海岸说明，可从菜单重试。恢复途中关窗会保留已有存档。[航行与回泊](../../game/voyage/VoyageRuntime.cs)
+菜单中的保存读取暂停时点。确认返回安全泊位后，游戏恢复分区装配和碰撞注册，暂时锁住操作。成功后在新泊位回到暂停菜单。主动回泊途中按 Esc 或手柄 Start 可以返回菜单。加载超时或落脚处受阻时显示原因，玩家可从原船位继续或重试回泊。开场续航遇阻时保留原存档和待恢复的环境进度，恢复途中关窗也保留已有存档。[航行与回泊](../../game/voyage/VoyageRuntime.Persistence.cs)
+
+### 玩家交互
+
+玩家每次按下交互键后，在物理步复核屏幕提示选中的目标。按住登船键只登船一次。推门与举镜持续到松键、入水或离开可操作状态。船上测向与岸上工位共用键盘 B，工位只接受当前巡视玩家从可操作一侧发出的输入。打开菜单、设置或调试面板会取消待执行和持续交互。持键返回巡视时须先松开，再发起下一次操作。[玩家交互](../../game/PatrolInteraction.cs) · [船上交互](../../game/voyage/VoyageRuntime.Interaction.cs) · [工位](../../world/island/window_facilities/FacilityBench.cs)
 
 ## 运行时调试控制台
 
@@ -76,7 +80,9 @@ float height = station.SeaHeightAt(new Vector2(12, 30));
 | 改动 | 用例 |
 | --- | --- |
 | 巡视、设置、控制台与镜头交接 | [RuntimeDebugConsoleTest](../../tests/RuntimeDebugConsoleTest.cs) · [PlayerPatrol](../../tests/PlayerPatrol.cs) · [StationSmoke](../../tests/StationSmoke.cs) · [PatrolSettingsTest](../../tests/PatrolSettingsTest.cs) · [PatrolGymRoute](../../tests/PatrolGymRoute.cs) |
-| 设备索引、站点变换和双实例 | [StationConfigurationTest](../../tests/StationConfigurationTest.cs) · [集成验收](../tasks/station-architecture-integration.md) |
+| 泊位、门、望远镜及工位的输入选择 | [WatchPlayerInteractionTest](../../tests/WatchPlayerInteractionTest.cs) · [WatchHarbourPassage](../../tests/WatchHarbourPassage.cs) · [WatchWindowPatrol](../../tests/WatchWindowPatrol.cs) |
+| 双站点设备、时钟、材料、变换及重入 | [StationConfigurationTest](../../tests/StationConfigurationTest.cs) · [集成验收](../tasks/station-architecture-integration.md) |
+| 旧 WATCH 潮池首帧与蓄排、现行 WATCH 潮洞测绘和实景对位 | [FormerWatchTidePoolTest](../../tests/FormerWatchTidePoolTest.cs) · [WatchCoastSurveyTest](../../tests/WatchCoastSurveyTest.cs) · [现行测绘校验](../../world/weather/window_coast/verify_survey.gd) |
 | 移动、落脚、承托与水陆切换 | [PatrolLocomotionTest](../../tests/PatrolLocomotionTest.cs) · [PlayerContactTest](../../tests/PlayerContactTest.cs) · [SceneContacts](../../tests/SceneContacts.cs) · [CrossingGeometry](../../tests/CrossingGeometry.cs) · [CoastalTraversal](../../tests/CoastalTraversal.cs) |
 | 风压门、望远镜、设施响应与风暴反馈 | [PatrolStormTest](../../tests/PatrolStormTest.cs) · [StormFixtureTest](../../tests/StormFixtureTest.cs) · [实景与声场](storm-effects.md#回归) |
 
