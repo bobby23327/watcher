@@ -1,0 +1,37 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://prototypes/twin_review/play/TwinReviewPatrol.cs" id="controller"]
+[ext_resource type="PackedScene" path="res://game/player.tscn" id="player"]
+[ext_resource type="PackedScene" path="res://game/voyage/boat/survey_boat.tscn" id="boat"]
+
+[sub_resource type="WorldBoundaryShape3D" id="bed"]
+
+[node name="Patrol" type="Node3D"]
+script = ExtResource("controller")
+
+[node name="DeepBed" type="StaticBody3D" parent="."]
+position = Vector3(0, -16, 0)
+
+[node name="Surface" type="CollisionShape3D" parent="DeepBed"]
+shape = SubResource("bed")
+
+[node name="Player" parent="." instance=ExtResource("player")]
+
+[node name="Boat" parent="." instance=ExtResource("boat")]
+
+[node name="Prompts" type="CanvasLayer" parent="."]
+
+[node name="Action" type="Label" parent="Prompts"]
+anchors_preset = 12
+anchor_top = 1.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_top = -49.0
+offset_bottom = -17.0
+grow_horizontal = 2
+grow_vertical = 0
+mouse_filter = 2
+theme_override_colors/font_outline_color = Color(0.04, 0.06, 0.075, 1)
+theme_override_constants/outline_size = 5
+horizontal_alignment = 1
+vertical_alignment = 1
