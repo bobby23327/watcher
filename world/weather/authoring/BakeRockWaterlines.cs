@@ -1,12 +1,13 @@
 using Godot;
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading.Tasks;
 
 public partial class BakeRockWaterlines : ResourceBake
 {
     private const string DefaultPlan = "res://world/weather/authoring/island_bake.tres";
-    private readonly record struct Face(Vector3 A, Vector3 B, Vector3 C);
+    internal readonly record struct Face(Vector3 A, Vector3 B, Vector3 C);
 
     protected override void Bake()
     {
@@ -43,15 +44,14 @@ public partial class BakeRockWaterlines : ResourceBake
         GD.Print($"Baked {faces.Count} visible basalt faces at {RockWaterlineField.Layers} water levels.");
     }
 
-    private static List<Face> ReadFaces(CoastBakeDefinition plan)
+    internal static List<Face> ReadFaces(CoastBakeDefinition plan)
     {
         var island = plan.Terrain.Instantiate<Node3D>();
         var faces = new List<Face>();
         try
         {
-            foreach (var path in plan.RockWaterlineMeshes)
+            foreach (var model in RockMeshes(plan, island))
             {
-                var model = island.GetNode<MeshInstance3D>(path);
                 var pose = Transform3D.Identity;
                 for (Node3D node = model; node != island; node = node.GetParentNode3D()) pose = node.Transform * pose;
                 var vertices = model.Mesh.GetFaces();
@@ -63,6 +63,11 @@ public partial class BakeRockWaterlines : ResourceBake
         if (faces.Count == 0) throw new ArgumentException("Select the visible basalt meshes for the rock survey.");
         return faces;
     }
+
+    private static IEnumerable<MeshInstance3D> RockMeshes(CoastBakeDefinition plan, Node3D island) =>
+        plan.SedimentShelf != null
+            ? island.FindChildren("*", "MeshInstance3D", true, false).Cast<MeshInstance3D>()
+            : plan.RockWaterlineMeshes.Select(island.GetNode<MeshInstance3D>);
 
     private static void Cut(RockSliceRaster raster, Face f, float y)
     {

@@ -4,6 +4,6 @@
 
 [resource]
 script = ExtResource("schema")
-Size = Vector2i(592, 512)
-CenterMeters = Vector2(-16, 8)
-CellMeters = 0.25
+Size = Vector2i(576, 448)
+CenterMeters = Vector2(0, -36)
+CellMeters = 0.4375

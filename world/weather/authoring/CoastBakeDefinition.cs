@@ -4,6 +4,7 @@ using Godot;
 public partial class CoastBakeDefinition : Resource
 {
     [Export] public PackedScene Terrain { get; set; }
+    [Export] public Mesh SedimentShelf { get; set; }
     [Export] public NodePath[] RockSurfaces { get; set; } = [];
     [Export] public NodePath[] RockWaterlineMeshes { get; set; } = [];
     [Export(PropertyHint.File, "*.res")] public string RockWaterlinePath { get; set; }

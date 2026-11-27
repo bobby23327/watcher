@@ -1,0 +1,84 @@
+extends SceneTree
+
+const ROCKS := preload("res://prototypes/twin_review/erosion/window.glb")
+const SHELF := preload("res://world/weather/window_coast/continental_shelf.res")
+const SOURCE := "res://prototypes/twin_review/layouts/window.json"
+const SURVEY := preload("res://world/weather/island_survey.tres")
+const NAVIGATION_HALF_WIDTH_M := 2.4
+const SAMPLE_SPACING_M := 0.5
+const LOADED_CLEARANCE_M := 3.5
+const GROTTO_POOL := Vector2(42, -114)
+const GROTTO_REFUGE := Vector2(27, -109)
+const MEAN_WATER := 0.0
+
+func _initialize() -> void:
+	run.call_deferred()
+
+func run() -> void:
+	var geology := ROCKS.instantiate()
+	root.add_child(geology)
+	for model: MeshInstance3D in geology.find_children("*", "MeshInstance3D", true, false):
+		model.create_trimesh_collision()
+	var sediment := MeshInstance3D.new()
+	sediment.mesh = SHELF
+	geology.add_child(sediment)
+	sediment.create_trimesh_collision()
+	await physics_frame
+	await physics_frame
+	var world := sediment.get_world_3d().direct_space_state
+	var route: Array = JSON.parse_string(FileAccess.get_file_as_string(SOURCE)).boat_route
+	var minimum := route_clearance(route)
+	var valid := minimum > LOADED_CLEARANCE_M and verify_cave(world)
+	valid = verify_wet_heights(world, route) and valid
+	print("WATCH window survey: fairway minimum %.2f m, width %.1f m" % [minimum, 2 * NAVIGATION_HALF_WIDTH_M])
+	geology.free()
+	quit(0 if valid else 1)
+
+func route_clearance(route: Array) -> float:
+	var minimum := INF
+	for i in range(1, route.size()):
+		var a := Vector2(route[i - 1][0], route[i - 1][2])
+		var b := Vector2(route[i][0], route[i][2])
+		var intervals := ceili(a.distance_to(b) / SAMPLE_SPACING_M)
+		var width := a.direction_to(b).orthogonal() * NAVIGATION_HALF_WIDTH_M
+		for j in intervals + 1:
+			var center := a.lerp(b, float(j) / intervals)
+			for offset: Vector2 in [Vector2.ZERO, width, -width]:
+				minimum = minf(minimum, MEAN_WATER - chart_height(center + offset))
+	return minimum
+
+func chart_height(p: Vector2) -> float:
+	return sample_grid(p, SURVEY.Grid, SURVEY.Soundings).a
+
+func sample_grid(p: Vector2, grid: Resource, survey: Image) -> Color:
+	var index: Vector2 = (p - grid.CenterMeters) / grid.CellMeters + (Vector2(grid.Size) - Vector2.ONE) / 2
+	var low := Vector2i(index.floor()).clamp(Vector2i.ZERO, grid.Size - Vector2i(2, 2))
+	var f := (index - Vector2(low)).clamp(Vector2.ZERO, Vector2.ONE)
+	var near_row := survey.get_pixelv(low).lerp(survey.get_pixelv(low + Vector2i.RIGHT), f.x)
+	var far_row := survey.get_pixelv(low + Vector2i.DOWN).lerp(survey.get_pixelv(low + Vector2i.ONE), f.x)
+	return near_row.lerp(far_row, f.y)
+
+func verify_cave(space: PhysicsDirectSpaceState3D) -> bool:
+	var floor_hit := vertical_ray(space, GROTTO_POOL, MEAN_WATER, -50)
+	var roof_hit := vertical_ray(space, GROTTO_POOL, MEAN_WATER, 25)
+	var bed := sample_grid(GROTTO_POOL, SURVEY.TidalGrid, SURVEY.TidalTerrain).r
+	var sill := sample_grid(GROTTO_POOL, SURVEY.TidalGrid, SURVEY.TidalBarriers)
+	var refuge := sample_grid(GROTTO_REFUGE, SURVEY.TidalGrid, SURVEY.TidalTerrain).r
+	print("WATCH tide cave: bed %.2f m, sill %.2f m, retained water %.2f m, roof %.2f m, refuge %.2f m" %
+		[bed, sill.r, sill.g, roof_hit, refuge])
+	return (is_finite(floor_hit) and absf(bed - floor_hit) < 0.12 and roof_hit > 3 and roof_hit < 14
+		and sill.r > bed and sill.g > 0.05 and refuge > 0.7)
+
+func verify_wet_heights(space: PhysicsDirectSpaceState3D, route: Array) -> bool:
+	for xyz: Array in route:
+		var p := Vector2(xyz[0], xyz[2])
+		var physical := vertical_ray(space, p, MEAN_WATER, -60)
+		if not is_finite(physical) or absf(chart_height(p) - physical) > 0.25:
+			push_error("Sounding disagrees with navigable seabed at " + str(p))
+			return false
+	return true
+
+func vertical_ray(space: PhysicsDirectSpaceState3D, p: Vector2, from_y: float, to_y: float) -> float:
+	var query := PhysicsRayQueryParameters3D.create(Vector3(p.x, from_y, p.y), Vector3(p.x, to_y, p.y))
+	var hit := space.intersect_ray(query)
+	return INF if hit.is_empty() else hit.position.y

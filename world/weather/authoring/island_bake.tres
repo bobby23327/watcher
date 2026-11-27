@@ -1,18 +1,18 @@
 [gd_resource type="Resource" script_class="CoastBakeDefinition" format=3]
 
 [ext_resource type="Script" path="res://world/weather/authoring/CoastBakeDefinition.cs" id="schema"]
-[ext_resource type="PackedScene" path="res://world/island/island.tscn" id="terrain"]
+[ext_resource type="PackedScene" path="res://prototypes/twin_review/erosion/window.glb" id="terrain"]
 
 [ext_resource type="Resource" path="res://world/weather/island_survey_grid.tres" id="grid"]
 [ext_resource type="Resource" path="res://world/weather/tidal_grid.tres" id="tidal_grid"]
 
+[ext_resource type="ArrayMesh" path="res://world/weather/window_coast/continental_shelf.res" id="shelf"]
+
 [resource]
 script = ExtResource("schema")
 Terrain = ExtResource("terrain")
-RockWaterlineMeshes = Array[NodePath]([NodePath("ColumnarBasalt"), NodePath("Satellite/ShatteredBasalt"), NodePath("Littoral/BasaltTalus")])
+SedimentShelf = ExtResource("shelf")
 RockWaterlinePath = "res://world/weather/rock_waterlines.res"
-SedimentSurfaces = Array[NodePath]([NodePath("Littoral/ContinentalShelf/WalkableBed/Bathymetry")])
-RockSurfaces = Array[NodePath]([NodePath("Littoral/BasaltTalus/BoulderBody/RockFaces"), NodePath("CliffCollision/CliffFacesAndCaps"), NodePath("Satellite/RockCollision/JointedCliffs"), NodePath("Satellite/ReefSteps/WalkingSurface/Grade"), NodePath("RegionalWorks/HarbourSteps/WalkingSurface/Grade")])
 Grid = ExtResource("grid")
 TidalGrid = ExtResource("tidal_grid")
 TidalTerrainPath = "res://world/weather/tidal_terrain.res"

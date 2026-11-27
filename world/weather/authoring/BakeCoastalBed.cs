@@ -29,7 +29,7 @@ public partial class BakeCoastalBed : ResourceBake
         SaveSurvey();
         SurveyGrid(_plan.TidalGrid);
         SaveTidalSurvey();
-        if (_plan.RockWaterlineMeshes.Length > 0) BakeRockWaterlines.Save(_plan);
+        if (_plan.SedimentShelf != null || _plan.RockWaterlineMeshes.Length > 0) BakeRockWaterlines.Save(_plan);
         GD.Print($"Baked {_plan.Grid.Size} soundings and {_plan.TidalGrid.Size} tidal elevations and barriers.");
         Quit();
     }
@@ -42,7 +42,8 @@ public partial class BakeCoastalBed : ResourceBake
         _depths = new float[checked(_grid.Size.X * _grid.Size.Y)];
         _rock = new bool[_depths.Length];
         Array.Fill(_depths, float.PositiveInfinity);
-        SurveyIsland();
+        if (_plan.SedimentShelf != null) SurveyRockVolumes();
+        else SurveyIsland();
     }
 
     private void SaveSurvey()
@@ -83,6 +84,18 @@ public partial class BakeCoastalBed : ResourceBake
         if (error != Error.Ok) throw new InvalidOperationException($"Could not save {path} ({error}).");
     }
 
+    private void SurveyRockVolumes()
+    {
+        var shelf = _plan.SedimentShelf.GetFaces();
+        if (shelf.Length == 0) throw new InvalidOperationException("The sediment shelf contains no faces.");
+        for (int i = 0; i < shelf.Length; i += 3)
+            RasterizeTriangle(shelf[i], shelf[i + 1], shelf[i + 2], (cell, y, _) => RecordDepth(cell, -y, false));
+        var columns = new BedrockColumns(_depths.Length);
+        foreach (var face in BakeRockWaterlines.ReadFaces(_plan))
+            RasterizeTriangle(face.A, face.B, face.C, columns.Record);
+        columns.Resolve(_depths, _rock);
+    }
+
     private void SurveyIsland()
     {
         var island = _plan.Terrain.Instantiate<Node3D>();
@@ -109,9 +122,11 @@ public partial class BakeCoastalBed : ResourceBake
         for (Node3D node = collider; node != island; node = node.GetParentNode3D())
             transform = node.Transform * transform;
         for (int i = 0; i < vertices.Length; i += 3)
-            RasterizeTriangle(transform * vertices[i], transform * vertices[i + 1], transform * vertices[i + 2], hardBed);
+            RasterizeTriangle(transform * vertices[i], transform * vertices[i + 1], transform * vertices[i + 2],
+                (cell, y, _) => RecordDepth(cell, -y, hardBed));
     }
-    private void RasterizeTriangle(Vector3 a, Vector3 b, Vector3 c, bool hardBed)
+
+    private void RasterizeTriangle(Vector3 a, Vector3 b, Vector3 c, Action<int, float, int> record)
     {
         var origin = new Vector2(a.X, a.Z);
         var ab = new Vector2(b.X - a.X, b.Z - a.Z);
@@ -129,7 +144,7 @@ public partial class BakeCoastalBed : ResourceBake
             var delta = World(x, z) - origin;
             float u = delta.Cross(ac) / area, v = ab.Cross(delta) / area;
             if (u >= 0 && v >= 0 && u + v <= 1)
-                RecordDepth(z * _grid.Size.X + x, -(a.Y + u * (b.Y - a.Y) + v * (c.Y - a.Y)), hardBed);
+                record(z * _grid.Size.X + x, a.Y + u * (b.Y - a.Y) + v * (c.Y - a.Y), Math.Sign(area));
         }
     }
 
