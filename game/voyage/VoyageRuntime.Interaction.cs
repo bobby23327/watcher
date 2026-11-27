@@ -84,7 +84,7 @@ internal sealed partial class VoyageRuntime
     {
         if (!CanStepAshore()) return;
         var home = _chart.HomeBerth;
-        var feet = _frame.LocalPosition(home.Land) + Vector3.Up * DockSpawnClearance;
+        var feet = _frame.LocalPosition(home.LandingFeet);
         if (!_stream.RequiredReady(Xz(home.Land)) || !_player.HasStandingRoom(feet))
         {
             NotifyPlayer("码头落脚处受阻");

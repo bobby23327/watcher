@@ -2,7 +2,6 @@ using Godot;
 
 internal static class WatchCoastMigration
 {
-    private const float DockSpawnClearance = 0.12f;
     // Includes both generations of exposed rock, tidal shelves and harbour structures in chart coordinates.
     private static readonly Rect2 RebuiltCoast = new(-122f, -140f, 237f, 216f);
 
@@ -23,7 +22,7 @@ internal static class WatchCoastMigration
     }
 
     internal static VoyagePlayerState OnDock(VoyageBerth berth) =>
-        new(Position(berth.Land + Vector3.Up * DockSpawnClearance), berth.Yaw, 0f, default, false);
+        new(Position(berth.LandingFeet), berth.Yaw, 0f, default, false);
 
     internal static VoyageBoatState TiedBoat(VoyageBerth berth) =>
         new(Position(berth.Boat), berth.Yaw, default, VoyageSaveMooring.Tied,

@@ -3,7 +3,12 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 
-public readonly record struct VoyageBerth(string Id, Vector3 Land, Vector3 Boat, float Yaw);
+public readonly record struct VoyageBerth(string Id, Vector3 Land, Vector3 Boat, float Yaw)
+{
+    private const float DockSpawnClearance = 0.12f;
+    public Vector3 LandingFeet => Land + Vector3.Up * DockSpawnClearance;
+}
+
 internal readonly record struct VoyageBeacon(string Id, string Callsign, Vector2 Center)
 {
     internal static VoyageBeacon ForCoast(VoyageCoastDefinition coast) =>
