@@ -70,16 +70,20 @@ public partial class WaveParticlesRay : RefCounted
         UpdateProfile(wave.GroupSpeed, depth);
     }
 
+    private const int EmissionAxes = 8;
+
     private static Vector2 SeedPosition(RandomNumberGenerator rng, CoastalBathymetry bed, float offshoreRiseMeters)
     {
         var radius = Mathf.Sqrt(Mathf.Lerp(SpawnRadius.X * SpawnRadius.X, SpawnRadius.Y * SpawnRadius.Y, rng.Randf()));
         var start = Vector2.FromAngle(rng.Randf() * Mathf.Tau) * radius;
-        if (bed.DepthAt(start, offshoreRiseMeters) > FiniteDepthWave.MinNavigableDepthM)
-            return start;
-        var opposite = -start;
-        if (bed.DepthAt(opposite, offshoreRiseMeters) > FiniteDepthWave.MinNavigableDepthM)
-            return opposite;
-        throw new System.InvalidOperationException("The surveyed packet emission ring must have an open-water side.");
+        // A channel can expose only a narrow arc when both opposing headlands intercept the first diameter.
+        for (int axis = 0; axis < EmissionAxes; axis++)
+        {
+            var candidate = start.Rotated(axis * Mathf.Pi / EmissionAxes);
+            if (bed.DepthAt(candidate, offshoreRiseMeters) > FiniteDepthWave.MinNavigableDepthM) return candidate;
+            if (bed.DepthAt(-candidate, offshoreRiseMeters) > FiniteDepthWave.MinNavigableDepthM) return -candidate;
+        }
+        throw new System.InvalidOperationException($"The surveyed wave emission circle at {radius:F2} m has no open water.");
     }
 
     public void Advance(float seconds, CoastalBathymetry bed, float offshoreRiseMeters = 0) =>

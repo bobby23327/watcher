@@ -10,6 +10,9 @@ const LOADED_CLEARANCE_M := 3.5
 const GROTTO_POOL := Vector2(42, -114)
 const GROTTO_REFUGE := Vector2(27, -109)
 const MEAN_WATER := 0.0
+const WIND_SURVEY := preload("res://world/station_coast.tres")
+const SAND_BEACH := Vector2(-63.5, 46.5)
+const SWIMMING_WATER := Vector2(-63.5, 61.5)
 
 func _initialize() -> void:
 	run.call_deferred()
@@ -26,10 +29,11 @@ func run() -> void:
 	await physics_frame
 	await physics_frame
 	var world := sediment.get_world_3d().direct_space_state
-	var route: Array = JSON.parse_string(FileAccess.get_file_as_string(SOURCE)).boat_route
+	var layout: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(SOURCE))
+	var route: Array = layout.boat_route
 	var minimum := route_clearance(route)
 	var valid := minimum > LOADED_CLEARANCE_M and verify_cave(world)
-	valid = verify_wet_heights(world, route) and valid
+	valid = verify_wet_heights(world, route) and verify_sand(world) and verify_wind(layout) and valid
 	print("WATCH window survey: fairway minimum %.2f m, width %.1f m" % [minimum, 2 * NAVIGATION_HALF_WIDTH_M])
 	geology.free()
 	quit(0 if valid else 1)
@@ -77,6 +81,28 @@ func verify_wet_heights(space: PhysicsDirectSpaceState3D, route: Array) -> bool:
 			push_error("Sounding disagrees with navigable seabed at " + str(p))
 			return false
 	return true
+
+func verify_sand(space: PhysicsDirectSpaceState3D) -> bool:
+	var shore := sample_grid(SAND_BEACH, SURVEY.Grid, SURVEY.Soundings)
+	var offshore := sample_grid(SWIMMING_WATER, SURVEY.Grid, SURVEY.Soundings)
+	var sand_height := vertical_ray(space, SAND_BEACH, 10, -10)
+	return shore.g < 0.01 and shore.a > 1.3 and absf(shore.a - sand_height) < 0.1 and offshore.a < -3
+
+func verify_wind(layout: Dictionary) -> bool:
+	var image := load(WIND_SURVEY.HeightsPath) as Image
+	var expected := Vector2i.ONE * int(WIND_SURVEY.GridSide)
+	if image.get_size() != expected or image.get_format() != Image.FORMAT_RH:
+		return false
+	var axis := Vector2(layout.tower[0], layout.tower[2])
+	var berth := Vector2(layout.berth[0], layout.berth[2])
+	var tower_height := wind_height(image, axis)
+	print("WATCH wind: lantern %.2f m, tide cave roof %.2f m" % [tower_height, wind_height(image, GROTTO_POOL)])
+	return (tower_height > layout.tower[1] + 19 and tower_height < WIND_SURVEY.ElevationRange.y
+		and wind_height(image, berth) < 0.2 and wind_height(image, GROTTO_POOL) > 7)
+
+func wind_height(image: Image, p: Vector2) -> float:
+	var cell := Vector2i((p / WIND_SURVEY.CellMeters + Vector2(image.get_size()) / 2).floor())
+	return image.get_pixelv(cell).r
 
 func vertical_ray(space: PhysicsDirectSpaceState3D, p: Vector2, from_y: float, to_y: float) -> float:
 	var query := PhysicsRayQueryParameters3D.create(Vector3(p.x, from_y, p.y), Vector3(p.x, to_y, p.y))

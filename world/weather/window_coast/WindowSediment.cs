@@ -3,7 +3,7 @@ using Godot;
 internal static class WindowSediment
 {
     private const float PlatformDepth = 4.6f, OffshoreDepth = CoastalBathymetry.OffshoreDepthM;
-    private static readonly Vector2 HarbourDeposit = new(-21, 48), OuterDeposit = new(-65, 41);
+    private static readonly Vector2 HarbourDeposit = new(-21, 48), OuterDeposit = new(-64, 43);
     private static readonly Vector2 GrottoApron = new(41, -115);
     private readonly record struct Bank(Vector2 Center, Vector2 Radii, float Rotation);
 
@@ -19,13 +19,13 @@ internal static class WindowSediment
         bed += gouges * Mathf.SmoothStep(1, 28, distance) * 0.75f;
         bed -= 4 * Lens(p, new(-35, -41), new(50, 13)) + 2 * Lens(p, new(23, 12), new(15, 40));
         float sand = DryBank(p, HarbourDeposit, new(16, 5), 0.42f);
-        float shingle = DryBank(p, OuterDeposit, new(15, 4.5f), 0.34f);
+        float shingle = DryBank(p, OuterDeposit, new(13.5f, 9.6f), 2.05f);
         float grotto = DryBank(p, GrottoApron, new(12, 5.5f), -0.48f);
         return Mathf.Max(bed, Mathf.Max(sand, Mathf.Max(shingle, grotto)));
     }
 
     internal static float Sand(Vector2 p) => Mathf.Max(Lens(p, HarbourDeposit, new(20, 11)),
-        Mathf.Max(0.73f * Lens(p, OuterDeposit, new(21, 10)), 0.57f * Lens(p, GrottoApron, new(17, 9))));
+        Mathf.Max(0.73f * Lens(p, OuterDeposit, new(20, 15)), 0.57f * Lens(p, GrottoApron, new(17, 9))));
 
     private static float Clearance(Vector2 p, Bank bank)
     {
