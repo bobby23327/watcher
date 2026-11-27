@@ -198,13 +198,15 @@ float exposed_afterwash(float column) {
 			* (1.0 - smoothstep(-0.015, 0.055, column));
 }
 
-float filtered_backwash(float wall, float threshold, float filter_width, float pixel_m) {
+float draining_shore_film(vec2 walls, float turbulence, float density, float dilution, float filter_width, float pixel_m) {
+	// Small partitions drain before the coarser Voronoi rims. At low concentration only the strongest rims connect.
+	float rim = max(walls.x * mix(0.88, 1.0, turbulence), walls.y * mix(0.64, 0.84, turbulence));
+	float threshold = mix(1.20, -0.18, sqrt(clamp(density, 0.0, 1.0))) + 0.12 * dilution;
+	float width = clamp(filter_width, 0.045, 0.16);
+	float resolved = smoothstep(threshold - width, threshold + width, rim);
 	float unresolved = smoothstep(BACKWASH_FILTER_RANGE_M.x, BACKWASH_FILTER_RANGE_M.y, pixel_m);
-	float width = max(mix(0.085, 0.18, unresolved), filter_width);
-	float resolved = smoothstep(threshold - width, threshold + width, wall);
-	float thin = 0.30 * max(1.015 - threshold, 0.0);
-	float dense = 0.28 * (1.0 - smoothstep(0.52, 0.72, threshold));
-	return mix(resolved, thin + dense, unresolved);
+	float mean_coverage = 0.32 * clamp(1.0 - threshold, 0.0, 1.0) + 0.68 * (1.0 - smoothstep(-0.15, 0.48, threshold));
+	return mix(resolved, mean_coverage, unresolved);
 }
 
 float stranded_wall_height(vec2 uv, vec2 cross_offset, float filter_m) {

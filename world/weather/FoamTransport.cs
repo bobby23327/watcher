@@ -8,7 +8,6 @@ public partial class FoamTransport : Node
     public const int FieldSide = 192;
     public const float DomainMeters = CoastalImpactFootprints.Side;
     public static readonly Vector2I FieldSize = new(FieldSide, FieldSide);
-    public const float StepSeconds = 1.0f / 24.0f;
     public const float MaxStepSeconds = 0.25f;
     public const int TargetCount = 2;
     private static class Uniform
@@ -56,9 +55,7 @@ public partial class FoamTransport : Node
     private Godot.Collections.Array<ShaderMaterial> _passes = new();
     private int _latest = 0;
     private bool _historyValid = false;
-    private float _elapsed = 0.0f;
     private float _previousWaveClock = 0.0f;
-    private float _lastFrameClock;
     private Vector2 _whitecapHeading, _driftHeading;
     private Texture2D _events;
     private CoastalImpactFootprints _footprints;
@@ -79,8 +76,6 @@ public partial class FoamTransport : Node
         var heading = windDirection.Normalized();
         SetWindHeadings(heading, heading);
         _historyValid = false;
-        _elapsed = 0.0f;
-        _lastFrameClock = 0.0f;
     }
 
     internal void SetWindHeadings(Vector2 whitecapHeading, Vector2 driftHeading)
@@ -179,35 +174,22 @@ public partial class FoamTransport : Node
     {
         if (_fields.Count != TargetCount)
             throw new InvalidOperationException("Set the ocean wind before updating foam.");
-        float clockDelta = waveClock - _lastFrameClock;
         _wetReceivers?.Advance(waveClock);
         _wetReceivers?.Reflections.UpdateIllumination(water);
-        _lastFrameClock = waveClock;
         if (blend.Y >= 1.0f)
         {
             ClearHistory(water);
             return;
         }
-        _elapsed += delta;
-        if (_elapsed >= StepSeconds && delta > 0.0f)
-        {
-            float advance = Mathf.Floor(_elapsed / StepSeconds) * StepSeconds;
-            _elapsed -= advance;
-            float sampleClock = waveClock - clockDelta * (_elapsed / delta);
-            float maxStep = MaxStepSeconds * Mathf.Max(1, environmentRate);
-            if (advance > maxStep)
-                _historyValid = false;
-            Publish(sampleClock, Mathf.Min(advance, maxStep), blend, water);
-        }
-        float blendWeight = Mathf.Clamp(_elapsed / StepSeconds, 0.0f, 1.0f);
-        water.SetShaderParameter(Uniform.HistoryBlend, blendWeight);
-        _beach?.SetShaderParameter(Uniform.HistoryBlend, blendWeight);
-        _wetReceivers?.Reflections.Interpolate(blendWeight);
+        if (delta <= 0 || (_historyValid && waveClock == _previousWaveClock)) return;
+        float maxStep = MaxStepSeconds * Mathf.Max(1, environmentRate);
+        if (delta > maxStep || waveClock < _previousWaveClock) _historyValid = false;
+        Publish(waveClock, Mathf.Min(delta, maxStep), blend, water);
     }
 
     internal void ResetVoyageHistory(float clock, ShaderMaterial water)
     {
-        _lastFrameClock = clock;
+        _previousWaveClock = clock;
         ClearHistory(water);
     }
 
@@ -218,7 +200,6 @@ public partial class FoamTransport : Node
             BindHistory(water, default, default);
         }
         _historyValid = false;
-        _elapsed = 0.0f;
     }
 
     private void Publish(float clock, float seconds, Vector2 blend, ShaderMaterial water)
@@ -240,6 +221,9 @@ public partial class FoamTransport : Node
         water.SetShaderParameter(Uniform.CurrentHistory, current);
         _beach?.SetShaderParameter(Uniform.PreviousHistory, previous);
         _beach?.SetShaderParameter(Uniform.CurrentHistory, current);
+        water.SetShaderParameter(Uniform.HistoryBlend, 1f);
+        _beach?.SetShaderParameter(Uniform.HistoryBlend, 1f);
+        _wetReceivers?.Reflections.Interpolate(1f);
         _wetReceivers?.Reflections.Publish(water);
     }
 
