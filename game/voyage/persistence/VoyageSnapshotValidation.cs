@@ -1,4 +1,5 @@
 #nullable enable
+using Godot;
 using System;
 using System.IO;
 using Watcher.Domain.Environment;
@@ -6,8 +7,9 @@ using Watcher.Domain.Environment;
 internal static class VoyageSnapshotValidation
 {
     private const double MinutesPerDay = IslandTime.HoursPerDay * IslandClock.MinutesPerHour;
+    private const double MaximumHelmRestoreDistance = 5d;
 
-    internal static void Validate(VoyageSnapshot snapshot)
+    internal static void ValidateStructure(VoyageSnapshot snapshot)
     {
         ArgumentNullException.ThrowIfNull(snapshot);
         if (snapshot.Player == null || snapshot.Boat == null || snapshot.Environment == null)
@@ -17,6 +19,43 @@ internal static class VoyageSnapshotValidation
         ValidatePlayer(snapshot.Player);
         ValidateBoat(snapshot.Boat);
         ValidateEnvironment(snapshot.Environment);
+    }
+
+    internal static void ValidateChart(VoyageSnapshot snapshot, VoyageChart chart)
+    {
+        var player = snapshot.Player.Position;
+        var boat = snapshot.Boat.Position;
+        RequireInChart(chart.Bounds, player.X, player.Z, "player position");
+        RequireInChart(chart.Bounds, boat.X, boat.Z, "boat position");
+        RequireBerth(chart, snapshot.LastSafeBerthId, "safe berth");
+        if (!Enum.IsDefined((WeatherPreset)snapshot.Environment.WeatherPreset))
+            throw new InvalidDataException($"Unknown weather preset {snapshot.Environment.WeatherPreset}.");
+        if (snapshot.Boat.Mooring == VoyageSaveMooring.Tied)
+            RequireBerth(chart, snapshot.Boat.TiedBerthId, "tied berth");
+        if (snapshot.Boat.Mooring == VoyageSaveMooring.Anchored)
+            RequireInChart(chart.Bounds, snapshot.Boat.AnchorX, snapshot.Boat.AnchorZ, "anchor position");
+        if (snapshot.Player.Driving && HelmTooFar(player, boat))
+            throw new InvalidDataException("The saved pilot is too far from the boat.");
+    }
+
+    internal static VoyageBerth RequireBerth(VoyageChart chart, string? id, string subject)
+    {
+        foreach (var berth in chart.Berths)
+            if (berth.Id == id) return berth;
+        throw new InvalidDataException($"Unknown {subject} '{id}'.");
+    }
+
+    private static void RequireInChart(Rect2 bounds, double x, double z, string subject)
+    {
+        if (x < bounds.Position.X || x >= bounds.End.X || z < bounds.Position.Y || z >= bounds.End.Y)
+            throw new InvalidDataException($"The saved {subject} ({x}, {z}) lies outside the chart.");
+    }
+
+    private static bool HelmTooFar(VoyageSavePosition player, VoyageSavePosition boat)
+    {
+        double east = player.X - boat.X;
+        double south = player.Z - boat.Z;
+        return east * east + south * south > MaximumHelmRestoreDistance * MaximumHelmRestoreDistance;
     }
 
     private static void ValidatePlayer(VoyagePlayerState player)

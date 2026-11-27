@@ -32,21 +32,27 @@ public partial class WatchCoastMigrationTest : AsyncSceneTest
 
     private static void CheckStorageRevisions(string path)
     {
-        var storage = new VoyageStorage(path);
+        var chart = VoyageChart.Load();
+        var home = chart.HomeBerth;
+        var storage = new VoyageStorage(path, chart);
         storage.Save(Original);
-        Check(WatchCoastMigration.Restore(storage.Load(), Home) == Original, "A current save moved.");
+        Check(storage.Load().Snapshot == Original, "A current save moved.");
         var envelope = JsonNode.Parse(File.ReadAllText(path)).AsObject();
         envelope["version"] = (int)VoyageCoastRevision.OriginalWatch;
+        envelope["snapshot"]["lastSafeBerthId"] = "former_watch";
         File.WriteAllText(path, envelope.ToJsonString());
-        var moved = WatchCoastMigration.Restore(storage.Load(), Home);
-        Check(moved == new VoyageSnapshot(WatchCoastMigration.OnDock(Home), WatchCoastMigration.TiedBoat(Home),
-            Home.Id, Original.Environment), "Original WATCH did not move to the new landing.");
+        var migrated = storage.Load();
+        var moved = migrated.Snapshot;
+        Check(migrated.CoastRevision == VoyageCoastRevision.OriginalWatch &&
+            moved == new VoyageSnapshot(WatchCoastMigration.OnDock(home), WatchCoastMigration.TiedBoat(home),
+                home.Id, Original.Environment), "Original WATCH did not move before berth validation.");
         storage.Save(moved);
-        Check(WatchCoastMigration.Restore(storage.Load(), Home) == moved, "Migration changed on its second load.");
+        Check(storage.Load().Snapshot == moved, "Migration changed on its second load.");
         envelope["version"] = 999;
         File.WriteAllText(path, envelope.ToJsonString());
         var backup = storage.Load();
-        Check(backup.Status == VoyageLoadStatus.RecoveredBackup && WatchCoastMigration.Restore(backup, Home) == moved,
+        Check(backup.Status == VoyageLoadStatus.RecoveredBackup &&
+            backup.CoastRevision == VoyageCoastRevision.OriginalWatch && backup.Snapshot == moved,
             "Backup recovery lost the original coast revision.");
     }
 
@@ -70,8 +76,7 @@ public partial class WatchCoastMigrationTest : AsyncSceneTest
     }
 
     private static VoyageSnapshot Upgrade(VoyageSnapshot snapshot) =>
-        WatchCoastMigration.Restore(new(VoyageLoadStatus.Loaded, snapshot: snapshot,
-            coastRevision: VoyageCoastRevision.OriginalWatch), Home);
+        WatchCoastMigration.Restore(snapshot, VoyageCoastRevision.OriginalWatch, Home);
 
     private static void Check(bool condition, string failure)
     {

@@ -52,11 +52,11 @@ internal sealed partial class VoyageRuntime : Node3D
         ArgumentNullException.ThrowIfNull(main);
         _player = main.Player;
         _station = main.Station;
-        _storage = new(main.VoyageSavePath);
         _submersion = _station.GetNode<CoastalSubmersion>("Submersion");
         ProcessPhysicsPriority = BeforePlayerPhysics;
         ProcessPriority = AfterCameraAndOcean;
         _chart = VoyageChart.Load();
+        _storage = new(main.VoyageSavePath, _chart);
         PrepareWorld();
         PrepareBoat();
         PrepareInterface();

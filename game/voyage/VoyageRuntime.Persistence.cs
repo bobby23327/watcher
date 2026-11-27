@@ -6,11 +6,10 @@ using Watcher.Domain.Environment;
 internal sealed partial class VoyageRuntime
 {
     private const float RestoreWarningSeconds = 8f;
-    private const float MaximumHelmRestoreDistance = 5f;
-    private const double MinutesInDay = IslandClock.HoursPerDay * IslandClock.MinutesPerHour;
     private VoyageStorage _storage;
-    private enum PlacementIntent { Resume, Recovery }
-    private sealed record Placement(VoyageSnapshot Snapshot, PlacementIntent Intent);
+    private enum PlacementIntent { Resume, ResumeAtBerth, Recovery }
+    private enum SaveOutcome { Saved, AwaitingPlacement, ProtectedSave, Failed }
+    private sealed record Placement(VoyageSnapshot Snapshot, PlacementIntent Intent, VoyageSaveSource? Source = null);
     private Placement _pending;
     private float _loadingSeconds;
     private VoyageBerth _lastBerth;
@@ -20,53 +19,60 @@ internal sealed partial class VoyageRuntime
     {
         var result = _storage.Load();
         if (result.Status == VoyageLoadStatus.Missing) return;
-        if (result.HasSnapshot && CanRestore(result.Snapshot))
+        if (result.HasSnapshot)
         {
-            var snapshot = WatchCoastMigration.Restore(result, _chart.HomeBerth);
-            TryBerth(snapshot.LastSafeBerthId, out _lastBerth);
-            _pending = new(snapshot, PlacementIntent.Resume);
-            if (result.Status == VoyageLoadStatus.RecoveredBackup) NotifyPlayer("已读取上一份有效的航程存档");
+            BeginPlacement(new(result.Snapshot, PlacementIntent.Resume, result.Source));
+            if (result.Status == VoyageLoadStatus.RecoveredBackup)
+                GD.PushWarning($"Voyage restored from backup. {result.Detail}");
             return;
         }
         GD.PushWarning($"Voyage save could not be restored. {result.Detail}");
-        NotifyPlayer("无法读取航程存档，已从主岛开始");
+        NotifyPlayer(result.RequiresProtection
+            ? ProtectedSaveNotice(result.Status)
+            : "无法读取航程存档，已从主岛开始");
     }
 
-    private bool CanRestore(VoyageSnapshot snapshot)
-    {
-        if (!InChart(snapshot.Player.Position) || !InChart(snapshot.Boat.Position)) return false;
-        if (!TryBerth(snapshot.LastSafeBerthId, out _)) return false;
-        if (!Enum.IsDefined((WeatherPreset)snapshot.Environment.WeatherPreset)) return false;
-        if (snapshot.Environment.MinuteOfDay < 0d || snapshot.Environment.MinuteOfDay >= MinutesInDay) return false;
-        if (snapshot.Boat.Mooring == VoyageSaveMooring.Tied && !TryBerth(snapshot.Boat.TiedBerthId, out _)) return false;
-        if (snapshot.Boat.Mooring == VoyageSaveMooring.Anchored &&
-            !InChart(new(snapshot.Boat.AnchorX, 0f, snapshot.Boat.AnchorZ))) return false;
-        return !snapshot.Player.Driving || Xz(snapshot.Player.Position).DistanceTo(Xz(snapshot.Boat.Position)) <= MaximumHelmRestoreDistance;
-    }
+    internal bool SaveNow() => SaveVoyage() == SaveOutcome.Saved;
 
-    private bool InChart(VoyageSavePosition position) => _chart.Bounds.HasPoint(Xz(position));
-
-    internal bool SaveNow()
+    private SaveOutcome SaveVoyage()
     {
-        if (_pending != null) { NotifyPlayer("航程恢复后可保存"); return false; }
+        if (_pending != null)
+        {
+            NotifyPlayer("航程恢复后可保存");
+            return SaveOutcome.AwaitingPlacement;
+        }
         try
         {
             _storage.Save(CreateSnapshot());
             NotifyPlayer("航程已保存");
-            return true;
+            return SaveOutcome.Saved;
         }
-        catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
+        catch (VoyageProtectedSaveException failure)
+        {
+            GD.PushWarning($"Voyage save was preserved: {failure.Message}");
+            NotifyPlayer(ProtectedSaveNotice(failure.Status));
+            return SaveOutcome.ProtectedSave;
+        }
+        catch (Exception failure) when (failure is IOException or UnauthorizedAccessException or InvalidDataException)
         {
             GD.PushWarning($"Cannot save the voyage: {failure.Message}");
-            NotifyPlayer("航程保存失败，请检查存档目录");
-            return false;
+            NotifyPlayer("航程保存失败");
+            return SaveOutcome.Failed;
         }
     }
 
     private void CloseWithSave()
     {
-        if (_pending != null || SaveNow()) GetTree().Quit();
+        if (_pending != null || SaveVoyage() is SaveOutcome.Saved or SaveOutcome.ProtectedSave)
+            GetTree().Quit();
     }
+
+    private static string ProtectedSaveNotice(VoyageLoadStatus status) => status switch
+    {
+        VoyageLoadStatus.FutureVersion => "航程存档来自更高版本，原文件已保留",
+        VoyageLoadStatus.OversizedUnknownVersion => "航程存档超过读取上限，原文件已保留",
+        _ => throw new ArgumentOutOfRangeException(nameof(status)),
+    };
 
     private VoyageSnapshot CreateSnapshot()
     {
@@ -92,10 +98,21 @@ internal sealed partial class VoyageRuntime
 
     internal void RecoverToBerth()
     {
-        VoyageSnapshot current = CreateSnapshot();
-        var player = WatchCoastMigration.OnDock(_lastBerth);
-        var boat = WatchCoastMigration.TiedBoat(_lastBerth);
-        _pending = new(current with { Player = player, Boat = boat }, PlacementIntent.Recovery);
+        PlaceAtSafeBerth(_pending ?? new(CreateSnapshot(), PlacementIntent.Recovery));
+    }
+
+    private void PlaceAtSafeBerth(Placement placement)
+    {
+        var snapshot = placement.Snapshot;
+        var berth = VoyageSnapshotValidation.RequireBerth(_chart, snapshot.LastSafeBerthId, "safe berth");
+        var docked = snapshot with { Player = WatchCoastMigration.OnDock(berth), Boat = WatchCoastMigration.TiedBoat(berth) };
+        var intent = placement.Intent == PlacementIntent.Recovery ? PlacementIntent.Recovery : PlacementIntent.ResumeAtBerth;
+        BeginPlacement(placement with { Snapshot = docked, Intent = intent });
+    }
+
+    private void BeginPlacement(Placement placement)
+    {
+        _pending = placement;
         _loadingSeconds = 0f;
         ApplyPlayerControl();
     }
@@ -113,7 +130,8 @@ internal sealed partial class VoyageRuntime
             return true;
         }
         _loadingSeconds += delta;
-        _hint.Text = _loadingSeconds < RestoreWarningSeconds ? "正在准备续航区域…" : "区域未就绪  ·  E 重试  ·  Esc 返回安全泊位";
+        _hint.Text = _loadingSeconds < RestoreWarningSeconds ? "正在准备续航区域…"
+            : _stream.BlockedReason(focus) + "  ·  E 重试  ·  Esc 返回安全泊位";
         return true;
     }
 
@@ -124,30 +142,46 @@ internal sealed partial class VoyageRuntime
         var feet = Local(snapshot.Player.Position);
         if (!snapshot.Player.Driving && !_player.HasStandingRoom(feet))
         {
-            HandleBlockedPlacement(placement.Intent);
+            HandleBlockedPlacement(placement);
             return;
         }
-        if (placement.Intent == PlacementIntent.Resume) RestoreEnvironment(snapshot.Environment);
+        if (placement.Intent != PlacementIntent.Recovery) RestoreEnvironment(snapshot.Environment);
         RestoreBoat(snapshot.Boat);
         RestorePlayer(snapshot.Player, feet);
+        _lastBerth = VoyageSnapshotValidation.RequireBerth(_chart, snapshot.LastSafeBerthId, "safe berth");
         _pending = null;
         _waitingForShore = false;
         _loadingSeconds = 0f;
         ApplyPlayerControl();
         _submersion.CameraRelocated(_player.Lens);
-        NotifyPlayer(placement.Intent == PlacementIntent.Recovery ? "已返回安全泊位" : "航程已继续");
+        NotifyPlayer(placement.Intent switch
+        {
+            PlacementIntent.Recovery => "已返回安全泊位",
+            PlacementIntent.ResumeAtBerth => "已在安全泊位继续航程",
+            _ when placement.Source == VoyageSaveSource.Backup => "已读取上一份有效的航程存档",
+            _ => "航程已继续",
+        });
     }
 
-    private void HandleBlockedPlacement(PlacementIntent intent)
+    private void HandleBlockedPlacement(Placement placement)
     {
-        if (intent == PlacementIntent.Resume)
+        const string BlockedBerth = "安全泊位的落脚处受阻，请移开障碍后重试";
+        switch (placement.Intent)
         {
-            RecoverToBerth();
-            return;
+            case PlacementIntent.Resume:
+                GD.PushWarning("The saved player position is obstructed. Resuming the same voyage at its safe berth.");
+                PlaceAtSafeBerth(placement);
+                break;
+            case PlacementIntent.ResumeAtBerth:
+                _loadingSeconds = RestoreWarningSeconds;
+                _hint.Text = BlockedBerth;
+                break;
+            case PlacementIntent.Recovery:
+                _pending = null;
+                ApplyPlayerControl();
+                NotifyPlayer(BlockedBerth);
+                break;
         }
-        _pending = null;
-        ApplyPlayerControl();
-        NotifyPlayer("安全泊位的落脚处受阻，请移开障碍后重试");
     }
 
     private void RestoreEnvironment(VoyageEnvironmentState environment)
@@ -163,8 +197,9 @@ internal sealed partial class VoyageRuntime
     private void RestoreBoat(VoyageBoatState state)
     {
         _tiedBerth = state.TiedBerthId;
-        if (state.Mooring == VoyageSaveMooring.Tied && TryBerth(_tiedBerth, out var berth))
+        if (state.Mooring == VoyageSaveMooring.Tied)
         {
+            var berth = VoyageSnapshotValidation.RequireBerth(_chart, _tiedBerth, "tied berth");
             _boat.Tie(_frame.LocalPosition(berth.Boat), berth.Yaw);
             return;
         }
@@ -181,7 +216,6 @@ internal sealed partial class VoyageRuntime
     {
         if (state.Driving) _player.TakeHelm(_boat.Seat, state.Yaw, state.Pitch);
         else _player.PlaceVoyager(feet, state.Yaw, state.Pitch, new(state.Velocity.X, state.Velocity.Y, state.Velocity.Z));
-        if (_pending != null && TryBerth(_pending.Snapshot.LastSafeBerthId, out var berth)) _lastBerth = berth;
     }
 
     private VoyageSavePosition SavePosition(Vector3 local)

@@ -1,14 +1,16 @@
 using Godot;
+using System;
 
 internal static class WatchCoastMigration
 {
     // Includes both generations of exposed rock, tidal shelves and harbour structures in chart coordinates.
     private static readonly Rect2 RebuiltCoast = new(-122f, -140f, 237f, 216f);
 
-    internal static VoyageSnapshot Restore(VoyageLoadResult saved, VoyageBerth home)
+    internal static VoyageSnapshot Restore(VoyageSnapshot snapshot, VoyageCoastRevision coastRevision, VoyageBerth home)
     {
-        var snapshot = saved.Snapshot;
-        if (saved.CoastRevision == VoyageCoastRevision.WindowWatch) return snapshot;
+        if (coastRevision == VoyageCoastRevision.WindowWatch) return snapshot;
+        if (coastRevision != VoyageCoastRevision.OriginalWatch)
+            throw new ArgumentOutOfRangeException(nameof(coastRevision));
         bool moveBoat = BoatNeedsBerth(snapshot.Boat, home.Id);
         bool moveWalker = !snapshot.Player.Driving && Inside(snapshot.Player.Position.X, snapshot.Player.Position.Z);
         if (!moveBoat && !moveWalker) return snapshot;
