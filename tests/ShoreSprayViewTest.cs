@@ -133,14 +133,13 @@ public partial class ShoreSprayViewTest : AsyncSceneTest
         var material = (ShaderMaterial)_surf.MaterialOverride;
         var history = (Texture2D)material.GetShaderParameter("coastal_spray_history");
         var hit = await FindWaterBody(history, material, 0f, 0.14f, minimumDrive: 3f);
-        FaceIncomingWave(hit);
+        var outward = _ocean.GlobalBasis * new Vector3(hit.Cell.Outward.X, 0, hit.Cell.Outward.Y);
+        var root = _ocean.ToGlobal(new Vector3(hit.Cell.Position.X, hit.Event.G, hit.Cell.Position.Y));
+        var aim = root + 2.3f * outward + 3.1f * Vector3.Up;
+        SetOrbitCamera(0, aim, outward);
         while ((float)material.GetShaderParameter("impact_clock") < hit.Event.R + freezeAge) await Frame();
         Paused = true;
         float clock = (float)material.GetShaderParameter("impact_clock");
-        var outward = _ocean.GlobalBasis * new Vector3(hit.Cell.Outward.X, 0, hit.Cell.Outward.Y);
-        var root = _ocean.ToGlobal(new Vector3(hit.Cell.Position.X, hit.Event.G, hit.Cell.Position.Y));
-        var aim = root + 2.3f * outward + 2.0f * Vector3.Up;
-        SetOrbitCamera(0, aim, outward);
         await WaitForNativeCrest(material, hit);
         await RecordOrbit(aim, outward);
         if ((float)material.GetShaderParameter("impact_clock") != clock)
@@ -150,7 +149,7 @@ public partial class ShoreSprayViewTest : AsyncSceneTest
 
     private void SetOrbitCamera(float phase, Vector3 aim, Vector3 outward)
     {
-        const float radius = 12f;
+        const float radius = 13f;
         float yaw = Mathf.DegToRad(78f) * Mathf.Sin(phase);
         float elevation = Mathf.DegToRad(12f + 23f * (1f - Mathf.Cos(phase)));
         var along = Vector3.Up.Cross(outward);
