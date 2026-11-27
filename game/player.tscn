@@ -5,6 +5,7 @@
 [ext_resource type="PackedScene" path="res://game/footsteps/footsteps.tscn" id="3"]
 [ext_resource type="Resource" path="res://game/locomotion/patrol_ground.tres" id="ground"]
 [ext_resource type="Resource" path="res://game/locomotion/patrol_view.tres" id="view"]
+[ext_resource type="PackedScene" path="res://game/keeper/keeper.tscn" id="keeper"]
 
 [node name="Player" instance=ExtResource("1")]
 physics_interpolation_mode = 1
@@ -23,3 +24,5 @@ far = 8000.0
 
 [node name="Footsteps" parent="." node_paths=PackedStringArray("Source") instance=ExtResource("3")]
 Source = NodePath("..")
+
+[node name="Keeper" parent="." instance=ExtResource("keeper")]

@@ -18,6 +18,7 @@ public partial class PatrolStormInteraction : Node
     private Kind _held;
     private float _restFov;
     internal float ObservationAmount { get; private set; }
+    internal bool PushingDoor => _held == Kind.PushDoor;
     internal event Action<float> DoorSlam;
     internal event Action<Node3D> DoorLeaving;
     internal bool CanUseOnFoot => IsInstanceValid(_player) && !_player.Piloting

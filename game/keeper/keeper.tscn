@@ -1,0 +1,27 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://game/keeper/KeeperBody.cs" id="pose"]
+[ext_resource type="PackedScene" path="res://game/keeper/keeper.glb" id="uniform"]
+[ext_resource type="Script" path="res://game/keeper/KeeperHands.cs" id="hands"]
+[ext_resource type="PackedScene" path="res://game/keeper/items/marine_radio.tscn" id="radio"]
+[ext_resource type="PackedScene" path="res://game/keeper/items/hurricane_lantern.tscn" id="lamp"]
+
+[sub_resource type="BoxShape3D" id="reach"]
+size = Vector3(0.65, 0.28, 0.04)
+
+[node name="Keeper" type="Node3D"]
+script = ExtResource("pose")
+process_priority = 1
+
+[node name="Model" parent="." instance=ExtResource("uniform")]
+
+[node name="HandClearance" type="ShapeCast3D" parent="."]
+position = Vector3(0, 1.29, 0)
+shape = SubResource("reach")
+target_position = Vector3(0, 0, -0.56)
+max_results = 1
+
+[node name="Hands" type="Node" parent="."]
+script = ExtResource("hands")
+InitialLeftItem = ExtResource("radio")
+InitialRightItem = ExtResource("lamp")

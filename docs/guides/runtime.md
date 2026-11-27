@@ -33,6 +33,20 @@
 
 玩家每次按下交互键后，在物理步复核屏幕提示选中的目标。按住登船键只登船一次。推门与举镜持续到松键、入水或离开可操作状态。船上测向与岸上工位共用键盘 B，工位只接受当前巡视玩家从可操作一侧发出的输入。打开菜单、设置或调试面板会取消待执行和持续交互。持键返回巡视时须先松开，再发起下一次操作。[玩家交互](../../game/PatrolInteraction.cs) · [船上交互](../../game/voyage/VoyageRuntime.Interaction.cs) · [工位](../../world/island/window_facilities/FacilityBench.cs)
 
+巡视使用[守望员模型](../../game/keeper/keeper.tscn)。衣料、分指皮手套和装备共用[表面材质](../../game/keeper/keeper_finish.gdshader)。玩家镜头排除第 18 渲染层的头部和帽檐，其他镜头可拍到完整人物。步态跟随实际落脚相位，蹲伏按眼高屈膝，攀梯按梯档间距交替伸手。
+
+#### 手持物品
+
+默认左手装配[海事对讲机](../../game/keeper/items/marine_radio.tscn)，右手装配[防风提灯](../../game/keeper/items/hurricane_lantern.tscn)。提梁的握点是摆动轴。靠近墙面时收臂，掌舵、游泳、攀梯、推门或使用望远镜时暂收物品，恢复后继续持有原实例。
+
+新物品以 [HandheldItem](../../game/keeper/items/HandheldItem.cs) 为场景根节点，为支持的手位添加直接子节点 `LeftGrip` 或 `RightGrip`（`Marker3D`），用其位置和朝向对齐掌中握点。`FingerExtension` 调整五指张开程度，`SwingLimitDegrees` 设置沿握点局部 X 轴允许的摆幅。静止手持物的摆幅设为零。
+
+物品系统通过 [PatrolPlayer.Hands](../../game/keeper/KeeperHands.cs) 调用 `GetEquipped(hand)`、`Equip(hand, item)` 和 `Unequip(hand)`。装入的节点须已脱离场景树父节点。替换前先校验握点，替换和卸下均将旧节点的所有权交回调用方，空槽返回 `null`。在玩家模型的 `Hands` 节点上配置两个初始物品场景。[手槽与登离艇回归](../../tests/KeeperEquipmentTest.cs)
+
+模型按米制作，顶点色记录底色，UV 记录表面距离，UV2 保存粗糙度和金属度。衣料、皮革与灯座沿用同一张厚涂笔触纹理，再叠加各自的细纹。[角色模型源](../../game/keeper/authoring/build_keeper.py) · [道具模型源](../../game/keeper/authoring/build_tools.py) · [织纹与皮纹烘焙](../../game/keeper/authoring/bake_grain.py)
+
+正式码头实机留样见[黄昏持握](../media/keeper-at-dusk.webp)、[全身服装](../media/keeper-uniform.webp)和[行走随动](../media/keeper-walk.webp)。给手槽回归脚本传入 `--capture --motion` 可在图形设备上重录。
+
 ## 运行时调试控制台
 
 Debug 巡视按反引号打开侧栏，Ctrl+K 聚焦搜索。结果显示分类与页面，回车展开目标分组并定位控件。面板接管玩家和艇的操作输入，角色承托、船艇漂移和环境时钟继续推进。关闭面板恢复玩家镜头和原操作界面。航程恢复期间可查看诊断，落位完成后启用调参。[快捷键和控件](../../README.md#运行时调试控制台) · [会话交接](../../game/Main.Debug.cs)

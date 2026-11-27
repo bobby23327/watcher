@@ -23,6 +23,7 @@ internal sealed class PatrolClimb
     }
 
     internal bool Active => _phase != Phase.Free;
+    internal float RungPhase { get; private set; }
 
     internal void Reset()
     {
@@ -37,6 +38,7 @@ internal sealed class PatrolClimb
         if (!float.IsFinite(delta) || delta <= 0f) throw new ArgumentOutOfRangeException(nameof(delta));
         if (Active && !HasLiveLadder()) Reset();
         if (!Active && (!confirm || !TryEnter())) return false;
+        var ladder = _ladder;
         _owner.Velocity = Vector3.Zero;
         switch (_phase)
         {
@@ -44,6 +46,7 @@ internal sealed class PatrolClimb
             case Phase.Climb: Climb(forward, delta); break;
             case Phase.StepOntoLanding: StepOntoLanding(forward, delta); break;
         }
+        RungPhase = ladder.ToLocal(_owner.GlobalPosition).Y * Mathf.Pi / ladder.RungSpacing;
         return true;
     }
 

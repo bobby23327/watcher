@@ -14,6 +14,12 @@ public partial class PatrolPlayer : SurveyWalker
     [Export] public PatrolGroundProfile GroundProfile { get; set; }
     [Export] public PatrolViewProfile ViewProfile { get; set; }
     public Camera3D Lens { get; private set; }
+    public KeeperHands Hands { get; private set; }
+    internal float FootPhase => StepPhase;
+    internal float PostureHeight => CurrentEyeHeight;
+    internal float ClimbPhase => _climb.RungPhase;
+    internal float Observation => _storm?.Interaction.ObservationAmount ?? 0;
+    internal bool PushingDoor => _storm?.Interaction.PushingDoor ?? false;
     internal event Action LeavingWorld;
     private PatrolGroundMotor _ground;
     private PatrolControls _controls;
@@ -37,6 +43,7 @@ public partial class PatrolPlayer : SurveyWalker
     public override void _Ready()
     {
         Lens = GetNode<Camera3D>("Lens");
+        Hands = GetNode<KeeperHands>("Keeper/Hands");
         _collider = GetNode<CollisionShape3D>("Shape");
         _capsule = _collider.Shape as CapsuleShape3D
             ?? throw new InvalidOperationException("Patrol eye clearance requires a capsule.");

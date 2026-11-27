@@ -1,0 +1,21 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://game/keeper/items/HandheldItem.cs" id="item"]
+[ext_resource type="PackedScene" path="res://game/keeper/items/lantern.glb" id="lantern"]
+
+[node name="HurricaneLantern" type="Node3D"]
+script = ExtResource("item")
+SwingLimitDegrees = 38.0
+
+[node name="Model" parent="." instance=ExtResource("lantern")]
+
+[node name="RightGrip" type="Marker3D" parent="."]
+position = Vector3(0, 0.318, 0)
+
+[node name="Wick" type="OmniLight3D" parent="."]
+position = Vector3(0, 0.094, 0)
+light_color = Color(1, 0.637, 0.295, 1)
+light_energy = 0.24
+light_bake_mode = 0
+omni_range = 0.72
+omni_attenuation = 1.2
