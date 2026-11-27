@@ -90,7 +90,8 @@ void try_spawn(uint id) {
     float margin = length((uv - 0.5) * vec2(2.16, 1.76));
     if (random_lane(seed, 3u) > mix(0.13, 1.0, smoothstep(0.35, 0.98, margin))) return;
     float size = random_lane(seed, 4u);
-    float radius = 0.00125 + 0.0058 * size * size * size;
+    // Most impacts still pin; a fuller middle of the size distribution gives the glass distinct beads before runoff.
+    float radius = mix(0.0014, 0.0071, size * size);
     if (random_lane(seed, 5u) < 0.003 + 0.016 * step_data.rain) {
         radius = RELEASE_RADIUS * (1.02 + 0.42 * random_lane(seed, 6u));
         if (random_lane(seed, 7u) < 0.36 && abs(uv.x - 0.5) > 0.225) uv.y = -radius;

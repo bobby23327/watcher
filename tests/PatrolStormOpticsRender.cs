@@ -53,6 +53,7 @@ public partial class PatrolStormOpticsRender : AsyncSceneTest
             await CheckMerging();
             await CheckDownstreamPulse(dry);
             await CheckContact(dry);
+            await CheckOvercastBead();
             await CheckLightScatter();
             await CheckFilmPool(dry);
         }
@@ -428,6 +429,34 @@ public partial class PatrolStormOpticsRender : AsyncSceneTest
             throw new InvalidOperationException("A released drop must keep a refracting head as it slides.");
         _drops.SetShaderParameter("glass_particles", original);
         _lens.Reset();
+    }
+
+    private async Task CheckOvercastBead()
+    {
+        var wall = new ColorRect { Color = new Color(0.20f, 0.21f, 0.22f) };
+        Root.AddChild(wall);
+        wall.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
+        var sky = new ColorRect { Color = new Color(0.52f, 0.49f, 0.44f), Size = Root.GetVisibleRect().Size * new Vector2(1, 0.3f) };
+        wall.AddChild(sky);
+        using var dry = await Frame();
+        using var bead = Image.CreateEmpty(ParticleSlots, 4, false, Image.Format.Rgbaf);
+        Bead(bead, 0, Vector2.One * 0.5f, 0.007f, 0.37f, 0.4f, false);
+        var original = _drops.GetShaderParameter("glass_particles");
+        using var texture = ImageTexture.CreateFromImage(bead);
+        _drops.SetShaderParameter("glass_particles", texture);
+        _lens.Show();
+        using var wet = await Frame();
+        sky.Hide();
+        using var shaded = await Frame();
+        var footprint = new Rect2(0.496f, 0.491f, 0.008f, 0.018f);
+        var relief = Change(dry, wet, footprint);
+        var reflectedSky = Change(shaded, wet, footprint);
+        GD.Print($"Overcast bead, visible relief {relief.Mean:F4}, reflected sky {reflectedSky.Mean:F4}.");
+        if (relief.Mean < 0.010f || reflectedSky.Mean < 0.009f)
+            throw new InvalidOperationException("A bead on a dim wall must visibly catch the surrounding sky.");
+        _drops.SetShaderParameter("glass_particles", original);
+        _lens.Reset();
+        wall.Free();
     }
 
     private async Task CheckFilmPool(Image dry)
