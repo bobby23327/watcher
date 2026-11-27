@@ -1,0 +1,147 @@
+using Godot;
+using System;
+using System.IO;
+using System.Text.Json.Nodes;
+using System.Threading.Tasks;
+
+public partial class WatchVoyageBackupTest : WatchStartupTest
+{
+    private const int MinutesPerHour = IslandClock.MinutesPerHour;
+    private const double BackupMinute = 8 * MinutesPerHour;
+    private const double PrimaryMinute = 11 * MinutesPerHour;
+    private const double SaveMinute = 10 * MinutesPerHour;
+    private const double HourTolerance = 0.1;
+    private const string MissingBerth = "no_such_berth";
+    private static readonly Vector3 BlockedLandingOffset = Vector3.Right * 4f;
+    private string PrimaryPath => ProjectSettings.GlobalizePath(SavePath);
+    private string BackupPath => PrimaryPath + ".bak";
+    private static readonly VoyageEnvironmentState BackupEnvironment =
+        new(BackupMinute, (int)WeatherPreset.DeadCalm, 42d, 18f, new(6 * MinutesPerHour, 0.4d));
+    private StaticBody3D _blockedBerth;
+
+    protected override async Task RunTest()
+    {
+        try
+        {
+            await CheckRepeatedRecovery();
+            await CheckBlockedLanding();
+            GD.Print("F5 recovered the 08:00 backup across another save and preserved the environment through blocked placement.");
+        }
+        finally { await ClosePatrol(); }
+        Quit();
+    }
+
+    private async Task CheckRepeatedRecovery()
+    {
+        WriteUnusablePrimary();
+        string originalBackup = File.ReadAllText(BackupPath);
+        await OpenFromStartup();
+        await AwaitPlacement();
+        RequireBackupClock();
+        Require(Station.Clock.SetHour(SaveMinute / MinutesPerHour) == Error.Ok, "Cannot set the new save time.");
+        Game.GetNode<Button>("%SaveVoyage").EmitSignal(Button.SignalName.Pressed);
+        var saved = new VoyageStorage(SavePath).Load();
+        Require(saved.Snapshot.Environment.MinuteOfDay == SaveMinute, "The recovered patrol did not write the new clock.");
+        Require(File.ReadAllText(BackupPath) == originalBackup, "Saving rotated the unusable primary over the 08:00 backup.");
+
+        File.WriteAllText(PrimaryPath, "{");
+        await OpenFromStartup();
+        await AwaitPlacement();
+        RequireBackupClock();
+    }
+
+    private void WriteUnusablePrimary()
+    {
+        var home = VoyageChart.Load().HomeBerth;
+        new VoyageStorage(SavePath).Save(HomeSnapshot(home));
+        File.Move(PrimaryPath, BackupPath);
+        var envelope = JsonNode.Parse(File.ReadAllText(BackupPath)).AsObject();
+        var snapshot = envelope["snapshot"].AsObject();
+        snapshot["lastSafeBerthId"] = MissingBerth;
+        snapshot["environment"]["minuteOfDay"] = PrimaryMinute;
+        File.WriteAllText(PrimaryPath, envelope.ToJsonString());
+    }
+
+    private void RequireBackupClock()
+    {
+        Require(Math.Abs(Station.Clock.Hour - BackupMinute / MinutesPerHour) < HourTolerance,
+            $"F5 did not restore the 08:00 backup. Island hour {Station.Clock.Hour:F3}.");
+        Require(Station.Ocean.Preset == (WeatherPreset)BackupEnvironment.WeatherPreset,
+            "The backup weather preset was lost.");
+    }
+
+    private async Task CheckBlockedLanding()
+    {
+        var chart = VoyageChart.Load();
+        var home = chart.HomeBerth;
+        var snapshot = HomeSnapshot(home);
+        var target = home.LandingFeet + BlockedLandingOffset;
+        var player = snapshot.Player with { Position = new(target.X, target.Y, target.Z) };
+        new VoyageStorage(SavePath, chart).Save(snapshot with { Player = player });
+        var saved = File.ReadAllText(PrimaryPath);
+        NodeAdded += AttachObstructions;
+        try { await OpenFromStartup(); }
+        finally { NodeAdded -= AttachObstructions; }
+
+        const int CollisionRegistrationTicks = 4;
+        for (int tick = 0; tick < CollisionRegistrationTicks; tick++) await ToSignal(this, SignalName.PhysicsFrame);
+        Require(Game.Voyage.IsPlacing, "A blocked safe berth discarded the pending voyage.");
+        Require(!Game.Voyage.SaveNow() && File.ReadAllText(PrimaryPath) == saved,
+            "Saving before landing overwrote the pending voyage.");
+        _blockedBerth.QueueFree();
+        await Tap("patrol_interact");
+        await AwaitPlacement();
+        Require(Player.GlobalPosition.DistanceTo(home.Land) < 0.6f, "The blocked voyage missed the safe berth.");
+        Require(Game.Voyage.Boat.Mooring == BoatMooring.Tied, "The blocked voyage did not restore a tied boat.");
+        RequireBackupClock();
+        RequireSavedEnvironment();
+    }
+
+    private void AttachObstructions(Node node)
+    {
+        if (node is Main game) game.Ready += () => BlockLandings(game);
+    }
+
+    private void BlockLandings(Main game)
+    {
+        var feet = game.Voyage.Chart.HomeBerth.LandingFeet;
+        AddObstacle(game, feet + BlockedLandingOffset);
+        _blockedBerth = AddObstacle(game, feet);
+    }
+
+    private static StaticBody3D AddObstacle(Main game, Vector3 feet)
+    {
+        const float height = 2f;
+        var obstacle = new StaticBody3D();
+        obstacle.AddChild(new CollisionShape3D { Shape = new BoxShape3D { Size = new(1f, height, 1f) } });
+        game.AddChild(obstacle);
+        obstacle.GlobalPosition = feet + Vector3.Up * (height / 2);
+        return obstacle;
+    }
+
+    private static VoyageSnapshot HomeSnapshot(VoyageBerth berth) =>
+        new(WatchCoastMigration.OnDock(berth), WatchCoastMigration.TiedBoat(berth), berth.Id, BackupEnvironment);
+
+    private async Task AwaitPlacement()
+    {
+        const int PlacementTimeoutSeconds = 3;
+        for (int tick = 0; tick < PlacementTimeoutSeconds * Engine.PhysicsTicksPerSecond && Game.Voyage.IsPlacing; tick++)
+            await ToSignal(this, SignalName.PhysicsFrame);
+        Require(!Game.Voyage.IsPlacing, "F5 did not complete voyage placement.");
+    }
+
+    private void RequireSavedEnvironment()
+    {
+        const double SecondsTolerance = 0.5;
+        var clock = Station.Clock;
+        var waves = Station.Ocean.Sea.VoyageWaveSeconds;
+        var story = BackupEnvironment.StoryTime;
+        Require(Math.Abs(clock.PlaybackSeconds - BackupEnvironment.PlaybackSeconds) < SecondsTolerance,
+            "Reberthing lost the saved playback time.");
+        Require(Math.Abs(waves - BackupEnvironment.WaveSeconds) < SecondsTolerance,
+            "Reberthing lost the saved wave clock.");
+        Require(Math.Abs(clock.StoryTime.Hour - story.MinuteOfDay / MinutesPerHour) < HourTolerance
+            && Math.Abs(clock.StoryTime.LunarPhase - story.LunarPhase) < 0.01,
+            "Reberthing lost the saved story time or lunar phase.");
+    }
+}

@@ -20,9 +20,17 @@
 | 边界、存档与续玩 | 玩家进入海图外缘前 100 米时可见能量屏障。暂停菜单提供保存与返回最近系缆的安全泊位，关窗会尝试保存。续玩时先准备玩家所在区域，再恢复驾驶、步行或游泳状态。 |
 | 环境与剧情时间 | 航程存档保存模拟岛时、环境秒和浪钟。剧情完成造成的时差以可选的剧情时刻及月相保存。旧档缺少该字段时，剧情时间跟随岛时。进行中的剧情锁由事件进度在读档后重建。[剧情时钟](weather-runtime.md#剧情时钟与天光) |
 
-## 制作与装配
+## 航程存档
+
+游戏先检查 `user://voyage.json`，失败时检查同目录的 `voyage.json.bak`。每份候选依次通过格式和数值校验、旧岸迁移、当前海图与内容校验。恢复告警记录来源、可识别的文件版本和拒绝原因，包括缺档、文件损坏、读取失败、版本过新和内容失效。[文件读写](../../game/voyage/persistence/VoyageStorage.cs)
 
 旧版航程首次载入新版 WATCH 时，身处改建海岸的步行者移到内港，有搁浅风险的小艇移到新泊位。驾驶中的人随船，在外岛或远海的人船按各自的海图坐标恢复。存档的天气、岛时和剧情时间照常接续。下一次保存写入新版海岸标记，之后在新岛上可以原地续玩。
+
+装配和碰撞注册完成后才尝试落位。原落点受阻时，在同一存档指定的安全泊位恢复天气预设、岛时、环境秒、浪钟和已提交的剧情时间。若安全泊位也受阻，继续等待落位，移开障碍后即可续玩。恢复完成后才可保存。[落位流程](../../game/voyage/VoyageRuntime.Persistence.cs)
+
+保存时在同目录写入并刷盘，再原子替换主档。写入锁内重新校验当前主档，只有可恢复的主档才可轮换成备份。若从备份读回且主档仍失效，下一次保存保留备份。版本过新或版本号超出读取范围的文件会原样保留，主档受保护时提示后仍可关窗。[文件读写](../../game/voyage/persistence/VoyageStorage.cs)
+
+## 制作与装配
 
 | 内容 | 编辑入口 |
 | --- | --- |
@@ -88,6 +96,10 @@ New-Item -ItemType Directory -Force .godot/voyage-export | Out-Null
 
 ```powershell
 & .\tools\godot.ps1 --headless --import --build-solutions
+& .\tools\godot.ps1 --headless --script res://tests/VoyageStorageRecoveryTest.cs
+& .\tools\godot.ps1 --headless --script res://tests/WatchCoastMigrationTest.cs
+& .\tools\godot.ps1 --headless --fixed-fps 60 --script res://tests/WatchSavedPatrolTest.cs
+& .\tools\godot.ps1 --headless --fixed-fps 60 --script res://tests/WatchVoyageBackupTest.cs
 & .\tools\godot.ps1 --headless --fixed-fps 60 --script res://tests/VoyagePatrol.cs
 & .\tools\godot.ps1 --rendering-driver d3d12 --resolution 640x400 --fixed-fps 24 --script res://tests/VoyagePatrol.cs
 & .\tools\godot.ps1 --headless --script res://tests/SurveyBoatTest.cs
