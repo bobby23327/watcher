@@ -25,6 +25,17 @@ if ($SouthShore) {
         "--case=$Case", '--size=1920x1080', '--warmup=480', '--frames=1000')
 }
 
+function Wait-PatrolObserver($Monitor, $State) {
+    $startupLimitSeconds = 10
+    $timer = [Diagnostics.Stopwatch]::StartNew()
+    while (!$State.Ready) {
+        if ($Monitor.State -notin 'NotStarted', 'Running' -or $timer.Elapsed.TotalSeconds -ge $startupLimitSeconds) {
+            throw 'GPU observer did not start sampling before the patrol launch.'
+        }
+        Start-Sleep -Milliseconds 50
+    }
+}
+
 function Measure-Patrol([string]$Label, [string]$Project) {
     $capture = Join-Path $output "patrol-$Label"
     if (Test-Path -LiteralPath $capture) { throw "Capture already exists at $capture." }
@@ -37,6 +48,7 @@ function Measure-Patrol([string]$Label, [string]$Project) {
             $state = [hashtable]::Synchronized(@{ Ready = $false; Busy = $true })
             $prefix = $Project + [IO.Path]::DirectorySeparatorChar
             $monitor = Start-ThreadJob -FilePath $observer -ArgumentList $prefix,$state,$samples,$stop
+            Wait-PatrolObserver $monitor $state
         }
         & .\tools\godot.ps1 @runOptions "--output=$capture" *> "$capture.log"
         if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath (Join-Path $capture 'audit.json'))) {

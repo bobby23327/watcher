@@ -57,6 +57,8 @@
 
 固定南岸暴雨使用 [SouthShorePatrolAudit](../../tests/SouthShorePatrolAudit.gd)。配对脚本加 `-SouthShore` 可采用同一落地眼位和原生 1080p 设置，`-RenderingDriver vulkan` 可选 Vulkan。巡岛夹具阻止窗口焦点改变测试玩家的控制状态，配对时检查实际眼位和时钟。配对脚本的 `-Case fast` 使用真实墙钟，以保留物理追帧压力。[南岸暴雨复核](../tasks/south-shore-storm-followup.md)
 
+Windows 配对采集可用 `-ObserveGpu` 同步记录其他 Godot 进程的 GPU 和 CPU 活动。观察器在游戏启动前就绪，配对工具要求带起止时间的记录覆盖完整采样区间。`-EnforceBudget` 拒绝采样区间内有重叠活动的轮次。
+
 ### 常用采帧与后处理脚本
 
 - **巡岛整帧配对采帧与重算**：[measure_patrol_pair.ps1](../../tools/measure_patrol_pair.ps1) · [compare_patrol_frames.ps1](../../tools/compare_patrol_frames.ps1)

@@ -22,8 +22,11 @@ function Get-ForeignActivity {
 }
 
 $previous = Get-ForeignActivity
-while (!$Stop.Wait($intervalMs)) {
+$previousEnd = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+do {
+    $stopping = $Stop.Wait($intervalMs)
     $current = Get-ForeignActivity
+    $end = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
     $gpuMs = 0.0
     $cpuMs = 0.0
     foreach ($id in $current.Keys) {
@@ -33,10 +36,11 @@ while (!$Stop.Wait($intervalMs)) {
     }
     $newProcess = @($current.Keys | Where-Object { !$previous.ContainsKey($_) }).Count -gt 0
     $busy = $newProcess -or $gpuMs -gt 0.05 -or $cpuMs -gt 60
-    $sample = [pscustomobject]@{ end_ms = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+    $sample = [pscustomobject]@{ start_ms = $previousEnd; end_ms = $end
         gpu_ms = $gpuMs; cpu_ms = $cpuMs; busy = $busy }
     $Samples.Enqueue($sample)
     $State.Busy = $busy
     $State.Ready = $true
     $previous = $current
-}
+    $previousEnd = $end
+} until ($stopping)
