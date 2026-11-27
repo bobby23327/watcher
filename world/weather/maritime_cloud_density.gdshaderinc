@@ -1,5 +1,5 @@
 uniform sampler2D vapor : repeat_enable, filter_linear_mipmap;
-uniform sampler3D billows : repeat_enable, filter_linear;
+uniform sampler3D billows : repeat_enable, filter_linear_mipmap;
 uniform float squall = 0.0;
 uniform float anomaly = 0.0;
 uniform float cloud_clock = 0.0;
@@ -23,6 +23,7 @@ const float CUMULUS_STEP_KM = 0.18;
 const float SCUD_STEP_KM = 0.10;
 const vec2 CUMULUS_STEP_LIMITS = vec2(16.0, 44.0);
 const vec2 SCUD_STEP_LIMITS = vec2(6.0, 24.0);
+const float CLOUD_SHAPE_BASE_LOD = 0.0;
 
 #include "res://world/weather/cloud_volume.gdshaderinc"
 #include "res://world/weather/mammatus.gdshaderinc"
@@ -48,14 +49,14 @@ float cloud_height(float altitude_km) {
 	return (altitude_km - base_km) / (CLOUD_TOP_KM - base_km);
 }
 
-float cumulus_density(vec3 p) {
+float cumulus_density(vec3 p, float shape_lod) {
 	float height = cloud_height(p.y);
 	if (height <= 0.0 || height >= 1.0) { return 0.0; }
 	vec3 rising = wind_sheared_shape(p, height);
 	float bank = maritime_bank(rising.xz);
 	if (bank <= 0.12) { return 0.0; }
 	vec3 volume_uv = rising * vec3(0.079, 0.129, 0.093);
-	vec2 lobes = textureLod(billows, volume_uv, 0.0).rg;
+	vec2 lobes = textureLod(billows, volume_uv, shape_lod).rg;
 	// Broad updrafts build towers inside a bank. Smaller billows scallop their shoulders and bases.
 	float updraft = smoothstep(0.26, 0.73, lobes.r);
 	float billow = lobes.r - 0.5 + 0.32 * (lobes.g - 0.5);
@@ -65,10 +66,16 @@ float cumulus_density(vec3 p) {
 	return max(shape - cap, 0.0) * 1.8 * base * (1.0 - smoothstep(0.83, 1.0, height));
 }
 
+float ordinary_cloud_density(vec3 p, vec2 drift, float shape_lod) {
+	return p.y < cloud_base_km()
+			? scud_density(p, scud_heights_km(), drift, shape_lod)
+			: cumulus_density(p, shape_lod);
+}
+
 float cloud_density(vec3 p, vec2 drift) {
 	float cover = mammatus_front(p.xz);
 	if (cover >= 1.0) { return mammatus_density(p); }
-	float fair = p.y < cloud_base_km() ? scud_density(p, scud_heights_km(), drift) : cumulus_density(p);
+	float fair = ordinary_cloud_density(p, drift, CLOUD_SHAPE_BASE_LOD);
 	if (cover <= 0.0) { return fair; }
 	return mix(fair, mammatus_density(p), cover);
 }

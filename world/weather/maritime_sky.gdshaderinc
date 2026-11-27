@@ -17,6 +17,11 @@ const vec2 POUCH_SKIN_STEPS_KM = vec2(0.042, 0.085);
 const vec2 POUCH_DETAIL_RANGE_KM = vec2(5.0, 25.0);
 const float SUN_RADIUS_RAD = 0.00465;
 const float MOON_RADIUS_RAD = 0.00452;
+const float NEAR_CLOUD_LIGHT_KM = 0.15;
+const float MID_CLOUD_LIGHT_KM = 0.46;
+const float FAR_CLOUD_LIGHT_KM = 1.08;
+const float MID_CLOUD_LIGHT_LOD = 1.0;
+const float FAR_CLOUD_LIGHT_LOD = 2.0;
 
 #include "res://world/weather/maritime_cloud_density.gdshaderinc"
 
@@ -55,17 +60,27 @@ vec3 shade_pendants(vec3 p, vec3 source, vec3 direct, vec3 ambient, vec3 phase, 
 	return ambient * sky_fill + direct * incident + bounce;
 }
 
+vec2 distant_cloud_light_density(vec3 p, vec3 source, vec2 drift) {
+	vec3 middle = p + source * MID_CLOUD_LIGHT_KM;
+	vec3 overhead = p + source * FAR_CLOUD_LIGHT_KM;
+	if (mammatus_cover > 0.0 || mammatus_patch_count > 0) {
+		return vec2(cloud_density(middle, drift), cloud_density(overhead, drift));
+	}
+	// Coarser footprints resolve broad occlusion without softening the nearest cloud folds.
+	return vec2(ordinary_cloud_density(middle, drift, MID_CLOUD_LIGHT_LOD),
+			ordinary_cloud_density(overhead, drift, FAR_CLOUD_LIGHT_LOD));
+}
+
 vec3 scatter_cloud(vec3 p, vec3 source, vec2 drift, float density, vec3 direct, vec3 ambient, vec3 phase) {
 	float pendants = mammatus_front(p.xz) * (1.0 - smoothstep(2.75, 3.15, p.y + MAMMATUS_DESCENT_KM));
 	if (pendants >= 0.995) { return shade_pendants(p, source, direct, ambient, phase, density); }
-	vec3 shoulder = p + source * 0.15;
+	vec3 shoulder = p + source * NEAR_CLOUD_LIGHT_KM;
 	float nearby = erode_cloud_edge(shoulder, drift, cloud_density(shoulder, drift));
-	float middle = cloud_density(p + source * 0.46, drift);
-	float overhead = cloud_density(p + source * 1.08, drift);
-	float optical_depth = 1.6 * density + 4.7 * nearby + 7.2 * middle + 10.2 * overhead;
+	vec2 distant = distant_cloud_light_density(p, source, drift);
+	float optical_depth = 1.6 * density + 4.7 * nearby + 7.2 * distant.x + 10.2 * distant.y;
 	float incident = cloud_multiple_scattering(optical_depth, phase) * cloud_powder(1.6 * density);
 	float height = clamp(cloud_height(p.y), 0.0, 1.0);
-	float sky_fill = 0.30 + 0.87 * height + 0.40 * exp(-2.8 * (density + middle));
+	float sky_fill = 0.30 + 0.87 * height + 0.40 * exp(-2.8 * (density + distant.x));
 	vec3 lit = ambient * sky_fill + direct * incident;
 	if (pendants > 0.0) { lit = mix(lit, shade_pendants(p, source, direct, ambient, phase, density), pendants); }
 	return lit;
@@ -343,7 +358,7 @@ float rain_shaft(vec3 eye_km, vec3 ray, float distance_km) {
 	if (height >= 1.55) { return 0.0; }
 	float source_height = SQUALL_BASE_KM + 0.47;
 	vec2 falling = point.xz - rain_slope * max(source_height - height, 0.0);
-	float overhead = cumulus_density(vec3(falling.x, source_height, falling.y));
+	float overhead = cumulus_density(vec3(falling.x, source_height, falling.y), CLOUD_SHAPE_BASE_LOD);
 	return smoothstep(0.04, 0.33, overhead) * (1.0 - smoothstep(0.42, 1.55, height));
 }
 

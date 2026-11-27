@@ -34,3 +34,24 @@ node tools/cloud_replay_report.mjs rails .godot/cloud-ab/A1
 在八帧轨迹的 191,966 个边缘样本上，线性 RGB 平均绝对误差 **0.01372 → 0.00517**，P95 **0.07064 → 0.02393**。71,926 个完全被栏杆遮挡的像素在两版均为零误差。无栏杆的五组天气画面逐像素一致。
 
 同机串行 A1、B1、B2、A2，云通道 P50 为 1.138、1.838、1.254、1.076 ms。早几轮的 P95 在 12.5–16.1 ms，GPU 背景占用明显变化。A2 之后追加低干扰 B3，云通道 P50 **1.076 → 1.091 ms**，其中追踪 **0.794 → 0.801 ms**，合成 **0.229 → 0.228 ms**，MSAA 解析均为 **0.054 ms**。尾部结果随采样窗口波动。
+
+## 普通云光向采样
+
+A 使用已通过剪影验证的 `cbc0d19`。B 为普通云的中、远自阴影探针启用三维 mip 1 与 2。最近探针和相机方向的密度使用 mip 0。乳状云活动时保持全精度探针以覆盖跨云型光路。[普通云光向密度](../../world/weather/maritime_sky.gdshaderinc) · [云纹烘焙](../../world/weather/authoring/BakeCloudBillows.cs)
+
+新版体纹理的 144 张 RG8 基底切片逐字节等同于 A，八个体纹理级别的尺寸及格式全部通过读回检查。压缩资源增加 759 KB。线性 RGB 画面对照中，乳状云逐像素相同。普通云的平均绝对误差分别为晴云 **0.01950**、低太阳角 **0.00498**、暴雨云 **0.00344**。超级单体工况包含共享路径渲染的背景普通云，平均误差 **0.00846**。暴雨云全图平均亮度降低 **3.37%**。
+
+按 A1、B1、B2、A2 串行采样并追加 B3。B2 的乳状云对照帧耗超过其他轮次两倍，同期设备占用升至 100%。以相邻且耗时分布接近的 A2/B3 为主表，A1/B1 在三个普通云工况的追踪中位数也均下降。每侧每个工况 120 帧，单位为毫秒。
+
+| 回放 | 追踪 P50 A → B | 云通道 P50 A → B | 云通道 P95 A → B |
+| --- | ---: | ---: | ---: |
+| 晴云 | 0.838 → 0.793 | 1.122 → 1.074 | 1.398 → 1.209 |
+| 低太阳角 | 0.584 → 0.527 | 0.841 → 0.782 | 1.055 → 0.834 |
+| 暴雨云 | 0.683 → 0.627 | 0.953 → 0.898 | 1.163 → 0.940 |
+| 超级单体与背景云 | 2.110 → 2.030 | 2.374 → 2.292 | 2.748 → 2.445 |
+| 连续相机跳转 | 4.567 → 4.567 | 4.845 → 4.849 | 5.523 → 5.373 |
+| 移动细栏杆 | 0.780 → 0.741 | 1.066 → 1.026 | 1.318 → 1.107 |
+
+## 回归
+
+Godot .NET 构建通过。剪影版本通过 [CloudVolume](../../tests/CloudVolume.cs)、[CloudBindingReplay](../../tests/CloudBindingReplay.gd)、[BridgeLampCloudFog](../../tests/BridgeLampCloudFog.gd) 和 [CloudBlueNoiseTest](../../tests/CloudBlueNoiseTest.cs)。光向版本通过 [CloudVolume](../../tests/CloudVolume.cs)、[MammatusCoverageTest](../../tests/MammatusCoverageTest.cs)、[SupercellTest](../../tests/SupercellTest.cs)、[SeaCloudShadowTest](../../tests/SeaCloudShadowTest.cs) 与 [SeaSkyReflectionTest](../../tests/SeaSkyReflectionTest.cs)。双层云影对参考的平均透射率误差为 **0.0121**，天空方向图在两个太阳角的同向线性 RGB 误差为 **0.0386** 和 **0.0264**。

@@ -106,7 +106,7 @@ vec3 wind_sheared_shape(vec3 point, float height) {
 	return point;
 }
 
-float scud_density(vec3 point, vec2 bounds, vec2 drift_km) {
+float scud_density(vec3 point, vec2 bounds, vec2 drift_km, float shape_lod) {
 	float h = (point.y - bounds.x) / (bounds.y - bounds.x);
 	if (h <= 0.0 || h >= 1.0) { return 0.0; }
 	float parent_bank = maritime_bank(point.xz);
@@ -116,7 +116,7 @@ float scud_density(vec3 point, vec2 bounds, vec2 drift_km) {
 	vec3 uv = vec3(fetch.x * 0.16, point.y * 0.51, fetch.y * 0.26);
 	float curl = sin(fetch.y * 2.5 + h - TAU * cloud_clock / ROLL_PERIOD_SECONDS);
 	uv.y += 0.06 * curl;
-	float rag = textureLod(billows, uv + vec3(0.46, 0.21, 0.78), 0.0).r;
+	float rag = textureLod(billows, uv + vec3(0.46, 0.21, 0.78), shape_lod).r;
 	float lobe = rag - mix(0.48, 0.39, squall);
 	float fringe = abs(h * 2.0 - 1.0) + 0.18 * (0.5 - rag);
 	return max(lobe - 0.12 * fringe * fringe, 0.0) * (1.0 - smoothstep(0.68, 1.0, fringe))
