@@ -19,7 +19,8 @@ RANGE_X = np.arange(TILE)
 PIXELS_PER_M = np.array([TILE / SPRITE_METERS, DEPTH_SLICES / DEPTH_METERS])
 AZIMUTH = np.arange(SECTORS) * (2 * np.pi / SECTORS)
 RAY_YZ = np.stack((-np.cos(AZIMUTH), np.sin(AZIMUTH)), axis=-1) * PIXELS_PER_M
-RAY_METERS = np.linspace(0, SPRITE_METERS, 112)
+# Sample more finely than a film texel so the liquid isosurface can cross between voxels.
+RAY_METERS = np.linspace(0, SPRITE_METERS, 2 * TILE + 1)
 
 
 def mass_grid(surge, clock):
@@ -37,15 +38,32 @@ def mass_grid(surge, clock):
     return density
 
 
+def radial_density(section, center):
+    positions = center + RAY_YZ[:, None] * RAY_METERS[None, :, None]
+    y, z = positions.transpose(2, 0, 1)
+    iy, iz = (np.floor(v).astype(int) for v in (y, z))
+    fy, fz = y - iy, z - iz
+    # Extend with air so an outermost voxel still has a continuous boundary.
+    field = np.pad(section, 1)
+    y0, y1 = (np.clip(iy + offset, 0, TILE + 1) for offset in (1, 2))
+    z0, z1 = (np.clip(iz + offset, 0, DEPTH_SLICES + 1) for offset in (1, 2))
+    near = (1 - fz) * field[y0, z0] + fz * field[y0, z1]
+    far = (1 - fz) * field[y1, z0] + fz * field[y1, z1]
+    return (1 - fy) * near + fy * far
+
+
 def section_rim(section, threshold):
     mass = section.sum()
     center = np.array([section.sum(axis=1) @ RANGE_X, section.sum(axis=0) @ np.arange(DEPTH_SLICES)]) / mass
-    samples = center + RAY_YZ[:, None] * RAY_METERS[None, :, None]
-    iy, iz = np.rint(samples).astype(int).transpose(2, 0, 1)
-    valid = (iy >= 0) & (iy < TILE) & (iz >= 0) & (iz < DEPTH_SLICES)
-    wet = valid & (section[iy.clip(0, TILE-1), iz.clip(0, DEPTH_SLICES-1)] >= threshold)
-    # Outer connected liquid and the ruffled crown can be separated by a pocket of entrained air.
-    radius = np.where(wet, RAY_METERS, 0).max(axis=1)
+    samples = radial_density(section, center)
+    wet = samples >= threshold
+    # Detached rims can enclose an air pocket. Locate the outer (liquid to air) crossing.
+    last = np.where(wet, np.arange(len(RAY_METERS)), 0).max(axis=1)
+    next_index = np.minimum(last + 1, len(RAY_METERS) - 1)
+    inside = samples[np.arange(SECTORS), last]
+    outside = samples[np.arange(SECTORS), next_index]
+    fraction = np.clip((inside - threshold) / np.maximum(inside - outside, 1e-9), 0, 1)
+    radius = np.where(wet.any(axis=1), RAY_METERS[last] + (RAY_METERS[next_index] - RAY_METERS[last]) * fraction, 0)
     radius = 0.75 * radius + 0.125 * (np.roll(radius, 1) + np.roll(radius, -1))
     return (center + RAY_YZ * radius[:, None] + 0.5) / [TILE, DEPTH_SLICES], radius
 
@@ -89,14 +107,19 @@ def body_vertices(rings):
 
 def bake():
     rows = []
-    for profile in SURGES:
+    for variant, profile in enumerate(SURGES):
         burst = launch_surge(profile)
         for frame in range(FRAME_COUNT):
             clock = sample_clock(frame, SURGE_FRAME_SECONDS, True)
             rows.append(body_vertices(body_stations(mass_grid(burst, clock))))
+        print(f"Reconstructed body {variant + 1}/{len(SURGES)}", flush=True)
     data = np.rint(np.array(rows).clip(0, 1) * 255).astype(np.uint8)
     target = Path(__file__).resolve().parents[1] / "art" / "surge_body.png"
     Image.fromarray(data).save(target, compress_level=9)
+    # The GPU landing solve uses the same peak as the quantized surface it draws.
+    tops = data[:, :VERTICES, 1].min(axis=1).reshape(len(SURGES), FRAME_COUNT) / 255
+    heights = (SEA_AT_V - tops) / SURGE_ATLAS_COVERAGE
+    print("Peak frame and relative height:", list(zip(heights.argmax(axis=1).tolist(), heights.max(axis=1).round(3).tolist())))
 
 
 if __name__ == "__main__":

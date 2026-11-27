@@ -29,17 +29,21 @@
 
 近处的水帘用 512² BC7 纹理分别保存液丝、水珠和两个表面斜率。细节随图集光流移动，按屏幕像素覆盖的世界范围渐退。密度图的 G、B 通道分别记录体素质量 10% 到 90% 之间的厚度和朝海侧的前深度。25 m 内斜看时，白水核相对外轮廓产生视差。全分辨率水帘贴近波面时逐片元重采样浪高，半分辨率水帘在合成时按场景深度渐隐。80 m 外只混合宏观密度帧。[图集采样](../../world/weather/shore_impact/coastal_spray_profile.gdshaderinc) · [水帘着色](../../world/weather/shore_impact/coastal_spray_surface.gdshaderinc)
 
-主体水柱有四组 Blender Mantaflow FLIP 解算，分别为正面、右偏 12°、左偏 26° 和右偏 32°。运行时按入射方向选取最近角度，镜像时同步交换左右照明。每组有 16 帧密度、光流、法线和两张 RGB 六向照明，着色器在相邻帧之间沿光流取样，再用场景灯光在水片局部坐标中的方向组合明暗。[液体解算](../../world/weather/shore_impact/authoring/bake_flip_strikes.py) · [序列帧投影](../../world/weather/shore_impact/authoring/render_flip_strikes.py)
+晴天和风暴都从实际波场检测迎岸抬升的波峰。局部浪幅、上升速度、入射方向和遮蔽共同决定岩击强度。微小风浪可在岩脚产生短促水花，平水和背向波浪的岩面保持安静。[来浪检测](../../world/weather/shore_impact/coastal_impact.glsl) · [同尺度实测](../tasks/shore-strike-detail.md)
 
-每道入选近景浪击可从岩脚斜向海侧喷出 36 道细水丝。原生 GPU 粒子按同一浪钟计算重力、粒径阻力和局地风，在画面中沿速度方向拉长，水珠的高光随灯光及视角变化。30 m 外淡出细水丝。撞击雾延迟 0.18 秒起势，随海风扩散；全分辨率体积积分止于场景深度，半分辨率合成和岩壁距离场共同软化贴崖边缘。[飞沫弹道](../../world/weather/shore_impact/impact_droplets_process.gdshader) · [水珠着色](../../world/weather/shore_impact/impact_droplets.gdshader) · [岸雾注入](../../world/weather/shore_impact/inject_coastal_mist.glsl)
+主体水柱有四组 Blender Mantaflow FLIP 解算，分别为正面、右偏 12°、左偏 26° 和右偏 32°。每组从接触岩面起逐帧投影 48 帧。密度、光流和六向光照为每帧 192²，法线为 96²。运行时以入射方向选序列，宽浪拍到同一岩格内的相邻岩面时可换用邻近角度的实算形态。相邻帧之间沿光流取样，镜像时同步交换左右照明。八种浪帘和闭合水体也各有 48 个独立烘焙姿态，水帘的光流按参考间隔 0.15 秒解码，水柱的光流按相邻求解帧的实际时间解码。[液体解算](../../world/weather/shore_impact/authoring/bake_flip_strikes.py) · [序列帧投影](../../world/weather/shore_impact/authoring/render_flip_strikes.py)
+
+每道入选近景浪击按来浪驱动和能量，从岩脚喷出约 8–36 枚水珠、可断开的液丝和受风细沫。三类粒径合计覆盖 7–34 毫米。原生 GPU 粒子按同一浪钟计算重力、粒径阻力和局地风，在画面中沿速度方向拉长，水珠的高光随灯光及视角变化。30 m 外淡出细水丝。撞击雾延迟 0.18 秒起势，随海风扩散。全分辨率体积积分止于场景深度，半分辨率合成和岩壁距离场共同软化贴崖边缘。[飞沫弹道](../../world/weather/shore_impact/impact_droplets_process.gdshader) · [水珠着色](../../world/weather/shore_impact/impact_droplets.gdshader) · [岸雾注入](../../world/weather/shore_impact/inject_coastal_mist.glsl)
 
 近景浪击的水核是闭合网格。离线从三维粒子质量场取 23 道沿岸截面，每道沿 24 个方向重建水体边界，每个水体共 554 个顶点、1,104 个三角形。水核与白沫图集从上冲到回落使用同一浪龄。顶点与浪唇锚点按烘焙采样的实际时间平滑变速，回落时按场景尺度补足烘焙轨迹与重力下坠的差值。水核越靠近浪唇越薄，密度和光流贴图控制夹气泡沫与液丝。两片朝向观察者的飞沫分别取浪脊两侧的局部纹理，随各自的浪唇移动，沿海侧错开深度并先后扬起。退浪时根部按实时波面向下延伸，留出 0.24 m 的水下搭接余量。[三维水体重建](../../world/weather/shore_impact/authoring/bake_surge_body.py) · [上冲和下落轨迹](../../world/weather/shore_impact/coastal_surge_fall.gdshaderinc) · [水体顶点与着色](../../world/weather/shore_impact/coastal_spray_body.gdshaderinc)
 
-FLIP 水柱、主水帘、侧帘与浪冠飞沫分别绕自己的水体锚点朝向观察相机，各自保留少量朝海及沿岸偏角。侧看时水帘收窄，俯看时露出浪冠厚度。海面回沫仍沿水面运动。六种透明碎浪存在同一张数组纹理里，撞击格点和出生时间决定选层，同一道浪的两片飞沫使用不同层。新增形态时按整层导入，让各层独立生成 mipmap。[朝向与锚点](../../world/weather/shore_impact/coastal_spray_facing.gdshaderinc) · [碎浪素材](../media/shore-spray-shapes.jpg) · [环绕对照](../tasks/shore-facing-sheets.md)
+FLIP 水柱、主水帘、侧帘与浪冠飞沫分别绕自己的水体锚点朝向观察相机，各自保留少量朝海及沿岸偏角。侧看时水帘收窄，俯看时露出浪冠厚度。海面回沫仍沿水面运动。十二种透明碎浪存在同一张数组纹理里。浪形决定适用的薄唇、高柱、斜舌或宽扇素材，撞击格点和出生时间决定具体选层，同一道浪的两片飞沫使用不同层。近景的细泡随光流移动，像素分辨不出的细节逐渐淡出。[朝向与锚点](../../world/weather/shore_impact/coastal_spray_facing.gdshaderinc) · [碎浪素材](../media/shore-spray-shapes.jpg) · [环绕对照](../tasks/shore-facing-sheets.md)
 
 相机周围 5 × 5 个 32 m 方格各选最多两道浪击，按能量、距离和波龄排序。状态按固定岸区保存，每格另留两个位置给换出中的浪。换位时用约 0.20 秒的实际显示时间交接，三维水体和水帘使用同一权重。相机折返时从当前权重反向过渡，连续换位时等待空位的浪仍绘制水帘。40–64 m 的距离渐变和名额渐变相乘。波钟冻结时相机仍可完成交接，回拨时重新选择浪击。[近景选择](../../world/weather/shore_impact/select_coastal_crests.glsl) · [三维与水帘的混合](../../world/weather/shore_impact/coastal_spray_surface.gdshaderinc) · [名额交接回归](../../tests/ShoreCrestHandoffTest.cs)
 
-三维浪体与水帘共用 4.5 × 4.7 m 到 23 × 9.5 m 的标称宽高，再按形态与图集轮廓塑形。海侧与沿岸偏移减小，水帘主体接近竖直，浪尖保留少量卷折。普通水柱的标称高度为 1.5–5.4 m。40 m 内从浪冠和侧翼释放碎滴，继承浪唇速度并按粒径受风。弹道数量随强度从 24 增至最多 180。D3D12 与 Vulkan 共用近景选择表和三个撞击历史槽。[近景批次](../../world/weather/shore_impact/CoastalSurgeCrests.cs) · [水帘与浪体的尺寸](../../world/weather/shore_impact/coastal_spray_motion.gdshaderinc) · [碎滴运动](../../world/weather/shore_impact/coastal_spray_rim.gdshaderinc)
+风从浪头卷起的游离泡絮从六种真实碎浪取样，靠近镜头时按距离淡出。已经附着在玻璃或岩面的泡絮保留更近的观察范围。[风卷泡絮](../../world/weather/spume_surface.gdshader)
+
+三维浪体与水帘按来浪驱动在 1.6 × 1.3 m 到 13 × 6.6 m 的标称宽高之间取值，再按浪型、单次撞击差异和图集的实际轮廓塑形。普通水柱的标称宽高为 0.74 × 0.51 m 到 3.65 × 3.85 m。弱浪的水柱通常不足一秒，强浪可接近两秒半。40 m 内的浪冠和侧翼碎滴继承浪唇速度并按粒径受风。D3D12 与 Vulkan 共用近景选择表和三个撞击历史槽。[近景批次](../../world/weather/shore_impact/CoastalSurgeCrests.cs) · [尺寸与形态](../../world/weather/shore_impact/coastal_surge_fall.gdshaderinc) · [持续时间](../../world/weather/shore_impact/coastal_surge.gdshaderinc) · [碎滴运动](../../world/weather/shore_impact/coastal_spray_rim.gdshaderinc)
 
 主海面在落水点绘制向外扩张并减弱的波纹，泡沫输运场在波纹前缘补充白沫，再随局部水流平流、扩散和衰减。回溅水雾和波纹共用落水记录，两种浪花分辨率都采样同一份海面历史。回溅时序参考倒卷浪水槽实验中水束触水后生成喷溅和飞沫的过程。[回落波纹](../../world/weather/shore_impact/coastal_return.gdshaderinc) · [海面泡沫输运](../../world/weather/foam_transport.gdshader) · [回流水沫回归](../../tests/ShoreRockFilmTest.cs) · [倒卷浪实验](https://doi.org/10.1029/2019GL082831)
 

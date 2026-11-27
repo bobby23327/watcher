@@ -35,6 +35,7 @@ const int SURGE_REEF = 3;
 const int SURGE_SPILL = 4;
 const vec2 SPRAY_MIST_RANGE_M = vec2(42.0, 60.0);
 const vec2 SPRAY_DROP_RANGE_M = vec2(19.0, 30.0);
+const vec2 IMPACT_MIST_ENERGY = vec2(0.27, 0.47);
 
 struct SprayStrike {
     vec4 contact; // Birth time, launch waterline, normalized energy, launch drive in meters.
@@ -124,26 +125,28 @@ float surge_delay(int part, int form, float seed) {
 }
 
 float spray_duration(int part, float energy, float scale, float seed) {
-    if (part == SPRAY_COLUMN) return mix(1.15, 2.6, energy);
+    if (part == SPRAY_COLUMN) return mix(0.56, 2.10, energy) * mix(0.81, 1.22, seed);
     if (part == SPRAY_RING) return mix(0.65, 1.15, energy);
     if (part == SPRAY_MIST) return mix(2.10, 3.65, energy);
-    if (part < SURGE_LEAD) return mix(0.70, 1.45, energy);
-    return mix(2.20, 5.30, scale) * mix(0.87, 1.12, part == SURGE_LEAD ? seed : 1.0 - seed);
+    if (part < SURGE_LEAD) return mix(0.36, 1.38, energy);
+    return mix(1.22, 4.65, scale) * mix(0.78, 1.15, part == SURGE_LEAD ? seed : 1.0 - seed);
 }
 
 float spray_retention(vec4 contact, bool pile) {
     if (pile) return spray_duration(SPRAY_RING, contact.z, 0.0, 0.0);
-    float mist_end = IMPACT_MIST_DELAY_S + spray_duration(SPRAY_MIST, contact.z, 0.0, 0.0);
+    float end = spray_duration(SPRAY_COLUMN, contact.z, 0.0, 1.0);
+    if (contact.z > IMPACT_MIST_ENERGY.x)
+        end = max(end, IMPACT_MIST_DELAY_S + spray_duration(SPRAY_MIST, contact.z, 0.0, 0.0));
     if (surge_coverage(contact) <= 0.0 && water_body_energy(contact) <= 0.0)
-        return mist_end;
+        return end;
     float scale = surge_scale(contact.w);
-    return max(mist_end, MAX_FLANK_DELAY_S + spray_duration(SURGE_LEAD, contact.z, scale, 1.0));
+    return max(end, MAX_FLANK_DELAY_S + spray_duration(SURGE_LEAD, contact.z, scale, 1.0));
 }
 
 float spray_detail_weight(int part, float meters, float energy) {
-    if (part == SPRAY_MIST) return smoothstep(0.27, 0.47, energy) * (1.0 - smoothstep(SPRAY_MIST_RANGE_M.x, SPRAY_MIST_RANGE_M.y, meters));
+    if (part == SPRAY_MIST) return smoothstep(IMPACT_MIST_ENERGY.x, IMPACT_MIST_ENERGY.y, energy) * (1.0 - smoothstep(SPRAY_MIST_RANGE_M.x, SPRAY_MIST_RANGE_M.y, meters));
     if (part >= SPRAY_FIRST_DROP && part < SURGE_LEAD)
-        return smoothstep(0.16, 0.30, energy) * (1.0 - smoothstep(SPRAY_DROP_RANGE_M.x, SPRAY_DROP_RANGE_M.y, meters));
+        return smoothstep(0.025, 0.28, energy) * (1.0 - smoothstep(SPRAY_DROP_RANGE_M.x, SPRAY_DROP_RANGE_M.y, meters));
     return 1.0;
 }
 

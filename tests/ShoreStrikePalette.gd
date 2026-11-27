@@ -15,6 +15,7 @@ const CAPTURE_FOLDER := "res://.godot/shore-strike-palette"
 class StrikeTrace:
 	var peak_extent := Vector2.ZERO
 	var peak_age := 0.0
+	var peak_signal := 0.0
 	var last_visible_s := 0.0
 
 
@@ -60,17 +61,28 @@ func check_palette(bare: Image) -> bool:
 		longest = maxf(longest, strike.last_visible_s)
 		slimmest = maxf(slimmest, slenderness)
 		widest = minf(widest, slenderness)
-		if strike.peak_extent.y <= 1.7 * weak.peak_extent.y: return false
 	var detail := await near_filament_contrast(bare, strong.back().peak_age + PALETTE_BIRTHS_S.back())
 	print("Column palette: height/width %.2f..%.2f, strong durations %.2f..%.2fs, close filament contrast %.4f." %
 			[widest, slimmest, shortest, longest, detail])
 	return weak.peak_extent.y > 0.10 and weak.peak_extent.y < 1.20 and weak.peak_extent.x < 1.50 \
 			and weak.last_visible_s < 1.0 and shortest > weak.last_visible_s + 0.40 \
-			and widest < 0.90 and slimmest > 1.25 and longest - shortest >= 0.25 and detail > 0.008
+			and stronger_footprints(weak, strong) and widest < 0.90 and slimmest > 1.25 and longest - shortest >= 0.25 and detail > 0.008
+
+
+func stronger_footprints(weak: StrikeTrace, strong: Array[StrikeTrace]) -> bool:
+	# A low fan spends its water laterally. Compare the integrated visible signal for every strong form.
+	var minimum_signal_gain := INF
+	var heights: Array[float] = []
+	for strike in strong:
+		minimum_signal_gain = minf(minimum_signal_gain, strike.peak_signal / maxf(weak.peak_signal, 0.001))
+		heights.append(strike.peak_extent.y)
+	print("Weak strike peak signal %.2f, minimum strong / weak %.2fx, strong heights %.2f..%.2fm." %
+			[weak.peak_signal, minimum_signal_gain, heights.min(), heights.max()])
+	return minimum_signal_gain >= 3.0 and heights.min() > weak.peak_extent.y and heights.max() >= 2.0 * weak.peak_extent.y
 
 
 func trace_column(birth: float, energy: float, drive: float, bare: Image) -> StrikeTrace:
-	# Only the birth field changes between strong strikes. Incidence, FLIP family, light and camera stay fixed.
+	# Only the birth field changes between strong strikes. The incoming wave direction, light and camera stay fixed.
 	set_surge_history([Color(birth, 0.0, energy, drive)], [DEEP_HEAD_ON], [COLUMN_LANE])
 	var result := StrikeTrace.new()
 	for sample in range(1, LAST_SAMPLE + 1):
@@ -79,6 +91,7 @@ func trace_column(birth: float, energy: float, drive: float, bare: Image) -> Str
 		var measured := measure_surge(frame, bare)
 		if measured.bounds.size.x < 3 or measured.bounds.size.y < 3: continue
 		result.last_visible_s = age
+		result.peak_signal = maxf(result.peak_signal, measured.mass)
 		if measured.extent_m.y > result.peak_extent.y:
 			result.peak_extent = measured.extent_m
 			result.peak_age = age

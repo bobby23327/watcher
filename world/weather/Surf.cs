@@ -7,6 +7,9 @@ public partial class Surf : MultiMeshInstance3D
     public enum SprayResolution { Full, Half }
     public enum MistRenderer { Froxel, Ellipsoid }
 
+    private const float FlatSeaRmsM = 0.008f;
+    private const float RippleSeaRmsM = 0.045f;
+
     private SprayResolution _resolution = SprayResolution.Full;
     private MistRenderer _mistMode = MistRenderer.Froxel;
     private ShoreSprayEmitter _half;
@@ -124,8 +127,9 @@ public partial class Surf : MultiMeshInstance3D
     internal void Advance(float clock, Vector2 heading, Vector2 weather, ShaderMaterial water, FftSea fft,
         CoastalBathymetry bed, float rise, float tide, double realSeconds, Camera3D observer)
     {
-        float activity = 1 - weather.Y;
-        _impacts?.Advance(clock, heading, activity, water);
+        float seaRms = fft.RmsMeters.Length();
+        float activity = fft.Events.Mask != 0 ? 1 : Mathf.SmoothStep(FlatSeaRmsM, RippleSeaRmsM, seaRms);
+        _impacts?.Advance(clock, heading, activity > 0, water);
         _air?.Update(clock, GlobalTransform);
         float fogLength = _draw == null ? 0 : SelectMistRenderer(observer);
         _draw?.BindSurface(fft, bed, water, rise);
@@ -135,9 +139,9 @@ public partial class Surf : MultiMeshInstance3D
         {
             float forcing = weather.X;
             if (fft.Events.Mask != 0 && _overtopping.IsAttached && fft.Events.AffectsSurface(LocalXz(_overtopping.ProbePosition))) forcing = 1;
-            _overtopping.Update(clock, forcing * activity, observer);
+            _overtopping.Update(clock, forcing * (1 - weather.Y), observer);
         }
-        if (RockStruck != null && observer != null && (weather.X > 0 || fft.Events.Mask != 0) && activity > 0)
+        if (RockStruck != null && observer != null && (weather.X > 0 || fft.Events.Mask != 0) && weather.Y < 1)
             _feedback.Observe(clock, heading, ToLocal(observer.GlobalPosition), Cells, fft, bed, rise, PublishStrike, weather.X == 0);
     }
 

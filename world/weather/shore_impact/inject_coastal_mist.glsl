@@ -69,7 +69,7 @@ Puff impact_cloud(vec3 origin, vec2 outward, vec2 wind, float age, float life, f
     vec3 radii = vec3(1.25, 0.50, 0.68) + vec3(3.75, 1.20, 2.10) * life;
     radii = max(IMPACT_MIN_RADIUS_M, radii * (0.5 * (0.65 + energy)));
     float density_m = mix(IMPACT_DENSITY_PER_M.x, IMPACT_DENSITY_PER_M.y, energy);
-    return Puff(center, density_m * smoothstep(0.25, 0.47, energy) * cloud_envelope(life, 0.57), radii, 0.19, life * 4.1);
+    return Puff(center, density_m * smoothstep(IMPACT_MIST_ENERGY.x, IMPACT_MIST_ENERGY.y, energy) * cloud_envelope(life, 0.57), radii, 0.19, life * 4.1);
 }
 
 Puff landing_cloud(vec3 origin, vec2 outward, float age, float life, float scale, float weight) {

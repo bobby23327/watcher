@@ -315,11 +315,13 @@ public partial class ShoreStormReplay : AsyncSceneTest
 
 internal readonly record struct ShoreStormBreaker(CoastalImpactCell Cell, Color Event)
 {
-    private const float SurveyRadiusM = 65f, MinimumDriveM = 1.25f, MinimumEnergy = 0.48f;
+    private const float SurveyRadiusM = 65f;
+    internal const float MinimumDriveM = 1.25f, MinimumEnergy = 0.48f;
     internal const float FirstPhotoAgeS = 1.4f, LastPhotoAgeS = 2.6f;
 
     internal static ShoreStormBreaker? Find(Texture2D history, CoastalImpactCell[] cells, float clock,
-        float firstAge = FirstPhotoAgeS, float lastAge = LastPhotoAgeS)
+        float firstAge = FirstPhotoAgeS, float lastAge = LastPhotoAgeS, float minDrive = MinimumDriveM,
+        float maxDrive = float.PositiveInfinity, float minEnergy = MinimumEnergy)
     {
         using var image = history.GetImage();
         ShoreStormBreaker? best = null;
@@ -332,7 +334,7 @@ internal readonly record struct ShoreStormBreaker(CoastalImpactCell Cell, Color 
                 var pixel = at + Vector2I.Down * (slot * CoastalImpactGpu.SprayBands * CoastalImpactGpu.Side);
                 var hit = image.GetPixelv(pixel);
                 float age = clock - hit.R;
-                if (hit.B < MinimumEnergy || hit.A <= (best?.Event.A ?? MinimumDriveM) || age < firstAge || age > lastAge) continue;
+                if (hit.B < minEnergy || hit.A <= (best?.Event.A ?? minDrive) || hit.A > maxDrive || age < firstAge || age > lastAge) continue;
                 best = new(cell, hit);
             }
         }

@@ -47,7 +47,7 @@ const int BODY_STATIONS = 23;
 const int BODY_SECTORS = 24;
 const int BODY_VERTICES = 2 + BODY_STATIONS * BODY_SECTORS;
 const float INNER_RING_FRACTION = 0.54;
-// Nine samples span 0.045–0.35 s of the 2.25 s bake. The remaining intervals lengthen through the fall.
+const float SURGE_FLOW_INTERVALS = BAKED_DURATION_S / 0.15;
 const vec2 CORE_PARALLAX_RANGE_M = vec2(17.0, 25.0);
 const vec2 DISTANT_SHEET_RANGE_M = vec2(65.0, 80.0);
 // Parcels cross the projection along its depth. The FLIP silhouette moves less than the visible liquid inside it.
@@ -57,19 +57,19 @@ const float FLIP_SILHOUETTE_ADVECTION = 0.65;
 vec2 surge_frame_interval(float progress) {
     float tail = max(0.0, (progress - BURST_END_LIFE) / (1.0 - BURST_END_LIFE));
     float index = progress <= BURST_END_LIFE ? progress * (BURST_LAST_FRAME / BURST_END_LIFE)
-        : BURST_LAST_FRAME + 0.5 * (sqrt(1.0 + 8.0 * tail) - 1.0) * (LAST_FRAME - BURST_LAST_FRAME);
-    float first = min(floor(index), LAST_FRAME - 1.0);
+        : BURST_LAST_FRAME + 0.5 * (sqrt(1.0 + 8.0 * tail) - 1.0) * (SURGE_LAST_FRAME - BURST_LAST_FRAME);
+    float first = min(floor(index), SURGE_LAST_FRAME - 1.0);
     float start = surge_frame_life(first);
     float span = surge_frame_life(first + 1.0) - start;
-    return vec2(first + clamp((progress - start) / span, 0.0, 1.0), span * LAST_FRAME);
+    return vec2(first + clamp((progress - start) / span, 0.0, 1.0), span * SURGE_FLOW_INTERVALS);
 }
 
 // Round each change of velocity in wave time, where late atlas frames span longer intervals.
 vec3 surge_pose_rows(float progress) {
     float frame = surge_frame_interval(progress).x;
     float key = round(frame);
-    float base = float(surge_variant()) * (LAST_FRAME + 1.0);
-    if (key <= 0.0 || key >= LAST_FRAME) return vec3(base + frame, base + frame, 0.0);
+    float base = float(surge_variant()) * (SURGE_LAST_FRAME + 1.0);
+    if (key <= 0.0 || key >= SURGE_LAST_FRAME) return vec3(base + frame, base + frame, 0.0);
     float center = surge_frame_life(key);
     float before = center - surge_frame_life(key - 1.0);
     float after = surge_frame_life(key + 1.0) - center;
@@ -83,7 +83,7 @@ vec2 surge_cutout_uv(int vertex_id) {
     vec2 center = vec2(0.5, 0.67);
     if (vertex_id == 0) return center;
     int spoke = (vertex_id - 1) % RIM_SPOKES;
-    int row = int(surge_variant()) * int(LAST_FRAME + 1.0);
+    int row = int(surge_variant()) * int(SURGE_LAST_FRAME + 1.0);
     vec2 rim = texelFetch(surge_rim, ivec2(RIM_SPOKES + spoke, row), 0).rg;
     if (surge_side() < 0.0) rim.x = 1.0 - rim.x;
     return mix(center, rim, vertex_id <= RIM_SPOKES ? INNER_RING_FRACTION : 1.0);
@@ -112,9 +112,9 @@ vec2 wing_lip_uv(vec2 lip, float progress) {
 }
 
 vec2 sprite_uv(float frame, vec2 uv, float variant, vec2 atlas_tiles) {
-    vec2 tile = vec2(mod(frame, FRAMES_PER_ROW), floor(frame / FRAMES_PER_ROW));
-    float variants_per_row = atlas_tiles.x / FRAMES_PER_ROW;
-    tile += FRAMES_PER_ROW * vec2(mod(variant, variants_per_row), floor(variant / variants_per_row));
+    vec2 tile = vec2(mod(frame, STRIKE_FRAME_GRID.x), floor(frame / STRIKE_FRAME_GRID.x));
+    float variants_per_row = atlas_tiles.x / STRIKE_FRAME_GRID.x;
+    tile += STRIKE_FRAME_GRID * vec2(mod(variant, variants_per_row), floor(variant / variants_per_row));
     return (tile + clamp(uv, vec2(0.5 / TILE_PIXELS), vec2(1.0 - 0.5 / TILE_PIXELS))) / atlas_tiles;
 }
 
@@ -127,10 +127,10 @@ struct AdvectedSprayFrames {
 };
 
 AdvectedSprayFrames advected_spray_frames(vec2 uv, float variant, vec2 atlas_tiles, sampler2D flow_map, float flow_lod) {
-    vec2 interval = lane != SPRAY_COLUMN ? surge_frame_interval(life) : vec2(life * LAST_FRAME, 1.0);
+    vec2 interval = lane != SPRAY_COLUMN ? surge_frame_interval(life) : vec2(life * SURGE_LAST_FRAME, 1.0);
     float frame = interval.x;
     float first = floor(frame), fraction = fract(frame);
-    float next = min(first + 1.0, LAST_FRAME);
+    float next = min(first + 1.0, SURGE_LAST_FRAME);
     vec2 flow = vec2(0.0), next_flow = vec2(0.0);
     if (flow_lod > 0.0) {
         flow = (texture(flow_map, sprite_uv(first, uv, variant, atlas_tiles)).rg - 0.5) * FLOW_UV_RANGE;
@@ -139,6 +139,8 @@ AdvectedSprayFrames advected_spray_frames(vec2 uv, float variant, vec2 atlas_til
     float travel = interval.y * flow_lod * (lane == SPRAY_COLUMN ? FLIP_SILHOUETTE_ADVECTION : 1.0);
     vec2 earlier_uv = uv - fraction * flow * travel;
     vec2 later_uv = uv + (1.0 - fraction) * next_flow * travel;
+    // The detail field uses one reference interval for both bakes, independent of flipbook density.
+    vec2 flux = mix(flow, next_flow, fraction) * (lane == SPRAY_COLUMN ? SURGE_LAST_FRAME / SURGE_FLOW_INTERVALS : 1.0);
     return AdvectedSprayFrames(sprite_uv(first, earlier_uv, variant, atlas_tiles),
-        sprite_uv(next, later_uv, variant, atlas_tiles), vec2(earlier_uv.y, later_uv.y), mix(flow, next_flow, fraction), fraction);
+        sprite_uv(next, later_uv, variant, atlas_tiles), vec2(earlier_uv.y, later_uv.y), flux, fraction);
 }

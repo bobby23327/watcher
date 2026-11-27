@@ -5,7 +5,7 @@ internal sealed class CoastalSprayDraw : IDisposable
 {
     private const string AssetRoot = "res://world/weather/shore_impact/";
     private const int AfterSeaPriority = 2;
-    private const int SurgeForms = 8, FramesPerSurge = 16;
+    private const int SurgeForms = 8, FramesPerSurge = 48, FramePixels = 192;
     private static readonly StringName SkyFill = "coastal_sky_fill";
     private static readonly StringName MistLightDirection = "spray_mist_light_direction";
     private static readonly StringName NativeObserver = "native_crest_observer";
@@ -49,10 +49,12 @@ internal sealed class CoastalSprayDraw : IDisposable
         var shader = ResourceLoader.Load<Shader>(AssetRoot + "coastal_spray.gdshader")
             ?? throw new InvalidOperationException("The coastal spray shader is missing.");
         var material = new ShaderMaterial { Shader = shader, RenderPriority = AfterSeaPriority };
-        BindFlipbook(material, "spray_", "flip_");
-        BindFlipbook(material, "surge_", "surge_");
+        BindFlipbook(material, "spray_", "flip_", new(16, 12));
+        BindFlipbook(material, "surge_", "surge_", new(32, 12));
         var rim = ResourceLoader.Load<Texture2D>(AssetRoot + "art/surge_rim.png")
             ?? throw new InvalidOperationException("The coastal surge cutouts and launch rims are missing.");
+        if (rim.GetSize() != new Vector2I(16, SurgeForms * FramesPerSurge))
+            throw new InvalidOperationException($"Unexpected coastal surge rim size {rim.GetSize()}.");
         material.SetShaderParameter("surge_rim", rim);
         BindWaterBody(material);
         var filaments = ResourceLoader.Load<Texture2D>(AssetRoot + "art/spray_filaments.png")
@@ -66,12 +68,15 @@ internal sealed class CoastalSprayDraw : IDisposable
         return material;
     }
 
-    private static void BindFlipbook(ShaderMaterial material, string uniformPrefix, string assetPrefix)
+    private static void BindFlipbook(ShaderMaterial material, string uniformPrefix, string assetPrefix, Vector2I tiles)
     {
         foreach (string channel in new[] { "density", "flow", "normal", "light_positive", "light_negative" })
         {
             string path = AssetRoot + "art/" + assetPrefix + channel + ".png";
             var texture = ResourceLoader.Load<Texture2D>(path) ?? throw new InvalidOperationException($"Missing impact atlas {path}.");
+            Vector2I expected = tiles * (channel == "normal" ? FramePixels / 2 : FramePixels);
+            if (texture.GetSize() != expected)
+                throw new InvalidOperationException($"Impact atlas {path} must be {expected}, got {texture.GetSize()}.");
             material.SetShaderParameter(uniformPrefix + channel, texture);
         }
     }
@@ -85,15 +90,15 @@ internal sealed class CoastalSprayDraw : IDisposable
         material.SetShaderParameter("surge_body", atlas);
         var lace = GD.Load<CompressedTexture2DArray>(AssetRoot + "art/crest_lace_variants.png")
             ?? throw new InvalidOperationException("Missing translucent crest spray textures.");
-        if (lace.GetLayers() < 2) throw new InvalidOperationException("Each crest needs two distinct spray shapes.");
+        if (lace.GetLayers() < 12) throw new InvalidOperationException("The coastal lip, jet and fan palettes require twelve spray shapes.");
         material.SetShaderParameter("crest_lace_variants", lace);
     }
 
     private static ArrayMesh Cutout()
     {
         // Padded union of all visible FLIP frames; opposite walls and glancing splashes occupy different corners.
-        Vector2[] outline = [new(0.0856f, 0.0028f), new(0.9535f, 0.0028f), new(0.9972f, 0.0465f), new(0.9972f, 0.9691f),
-            new(0.9663f, 1), new(0.0337f, 1), new(0.0028f, 0.9691f), new(0.0028f, 0.0856f)];
+        Vector2[] outline = [new(0.0817f, 0.2306f), new(0.9548f, 0.2306f), new(0.9985f, 0.2744f), new(0.9985f, 0.9704f),
+            new(0.9689f, 1), new(0.0259f, 1), new(0.0015f, 0.9756f), new(0.0015f, 0.3108f)];
         Vector2[] round = [new(0.29f, 0), new(0.71f, 0), new(1, 0.29f), new(1, 0.71f),
             new(0.71f, 1), new(0.29f, 1), new(0, 0.71f), new(0, 0.29f)];
         var columnUv = SubdivideOutline(outline, new Vector2(0.5f, 0.67f));

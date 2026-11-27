@@ -1,7 +1,9 @@
 uniform sampler2D spray_filaments : repeat_enable, filter_linear_mipmap;
 uniform bool use_advected_spray_filaments = true;
 
-const vec2 FILAMENT_TILES_PER_M = vec2(1.18, 0.24);
+const vec2 FILAMENT_TILES_PER_M = vec2(1.54, 0.44);
+const vec2 FOAM_BEAD_TILES_PER_M = vec2(4.1, 2.8);
+const vec2 FOAM_BEAD_FOOTPRINT_M = vec2(0.009, 0.039);
 const vec2 FILAMENT_NEAR_RANGE_M = vec2(11.0, 27.0);
 const vec2 FILAMENT_PIXEL_WIDTH_M = vec2(0.018, 0.064);
 const vec2 FILAMENT_ROOT_MARGIN_UV = vec2(0.045, 0.17);
@@ -27,7 +29,7 @@ struct SprayDetail {
 };
 
 vec4 advected_filaments(vec2 uv, vec2 flow, vec2 scale, mat2 gradient) {
-    vec2 phase = fract(vec2(life * LAST_FRAME / FILAMENT_CYCLE_FRAMES) + vec2(0.0, 0.5));
+    vec2 phase = fract(vec2(life * SURGE_FLOW_INTERVALS / FILAMENT_CYCLE_FRAMES) + vec2(0.0, 0.5));
     vec2 travel = flow * (scale * FILAMENT_CYCLE_FRAMES);
     vec2 domain = uv * scale + seed * vec2(0.81, 1.37);
     vec4 first = textureGrad(spray_filaments, domain - phase.x * travel, gradient[0], gradient[1]);
@@ -37,6 +39,16 @@ vec4 advected_filaments(vec2 uv, vec2 flow, vec2 scale, mat2 gradient) {
     // Each phase can wrap while hidden. Unit variance keeps the liquid ridges sharp at the crossfade.
     return FILAMENT_TEXTURE_CENTER + ((first - FILAMENT_TEXTURE_CENTER) * weights.x + (second - FILAMENT_TEXTURE_CENTER) * weights.y)
         * inversesqrt(dot(weights, weights));
+}
+
+// Aerated ridges carry a second, centimetre-scale bead field; its contribution vanishes below pixel resolution.
+float resolved_foam_grain(vec2 uv, vec2 flow, vec2 size_m, mat2 footprint_m) {
+    float footprint = max(length(footprint_m[0]), length(footprint_m[1]));
+    float gain = 1.0 - smoothstep(FOAM_BEAD_FOOTPRINT_M.x, FOAM_BEAD_FOOTPRINT_M.y, footprint);
+    if (gain <= 0.0) return 0.0;
+    mat2 gradient = mat2(footprint_m[0] * FOAM_BEAD_TILES_PER_M, footprint_m[1] * FOAM_BEAD_TILES_PER_M);
+    vec4 bead = advected_filaments(uv + 0.37, flow, size_m * FOAM_BEAD_TILES_PER_M, gradient);
+    return gain * (0.63 * (bead.r - FILAMENT_TEXTURE_CENTER.r) + 0.37 * (bead.g - FILAMENT_TEXTURE_CENTER.g));
 }
 
 SprayDetail spray_detail(vec2 uv, vec2 flow, vec2 size_m, float density, float distance_m) {
@@ -64,6 +76,8 @@ SprayDetail spray_detail(vec2 uv, vec2 flow, vec2 size_m, float density, float d
     float aa = clamp(1.4 * fwidth(height), FILAMENT_ANTIALIAS.x, FILAMENT_ANTIALIAS.y);
     float thread = smoothstep(threshold - aa, threshold + aa, height);
     detail.coverage = mix(1.0, mix(FILAMENT_COVERAGE_RANGE.x, FILAMENT_COVERAGE_RANGE.y, thread), gain * tear);
+    float grain = resolved_foam_grain(uv, flow, size_m, mat2(dx_m, dy_m));
+    detail.coverage *= 1.0 + 0.78 * grain * gain;
     detail.wet_core = gain * smoothstep(WET_CORE_DENSITY.x, WET_CORE_DENSITY.y, density);
     detail.tilt = (filament.ba - 0.5) * (FILAMENT_SLOPE_GAIN * detail.wet_core);
     return detail;

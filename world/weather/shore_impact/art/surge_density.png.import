@@ -3,20 +3,21 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://curq1q0kvjp80"
-path="res://.godot/imported/surge_density.png-39052f2a591a35802a48c8a878c8a3c2.ctex"
+path.bptc="res://.godot/imported/surge_density.png-39052f2a591a35802a48c8a878c8a3c2.bptc.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc"],
+"vram_texture": true
 }
 
 [deps]
 
 source_file="res://world/weather/shore_impact/art/surge_density.png"
-dest_files=["res://.godot/imported/surge_density.png-39052f2a591a35802a48c8a878c8a3c2.ctex"]
+dest_files=["res://.godot/imported/surge_density.png-39052f2a591a35802a48c8a878c8a3c2.bptc.ctex"]
 
 [params]
 
-compress/mode=0
-compress/high_quality=false
+compress/mode=2
+compress/high_quality=true
 compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0

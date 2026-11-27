@@ -11,7 +11,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-from bake_shore_spray import (DEPTH_METERS, DEPTH_SLICES, FRAME_COLUMNS, FRAME_COUNT, SEA_AT_V, SPRITE_METERS,
+from bake_shore_spray import (DEPTH_METERS, DEPTH_SLICES, FRAME_COLUMNS, FRAME_COUNT, FRAME_ROWS, SEA_AT_V, SPRITE_METERS,
                               SPRAY_VARIANT_COLUMNS, TILE, allocate_atlases, cutout_outline, frame_textures, soft_ramp,
                               trilinear_splat)
 
@@ -21,7 +21,7 @@ CENTER_M = np.array((0.0, 0.0, 2.5))
 WATERLINE_M = 0.47
 CAMERA_WIDTH_M = 5.3
 FIRST_CONTACT_FRAME = 5
-FRAME_STRIDE = 3
+PARCEL_EXTINCTION_PER_M = 1.14
 STRIKE_COUNT = 4
 UNI_HEADER_BYTES = 292
 
@@ -116,7 +116,9 @@ def airborne_parcels(data, frame):
     positions = np.stack((x * zoom, z * zoom, -y * zoom))
     speed = (vel * cell_m * zoom).T[[0, 2, 1]]
     speed[2] *= -1
-    mass = 0.57 * spray_mask(x, y, z)
+    # A FLIP marker represents cell volume. Its projected optical mass scales inversely with pixel area.
+    pixel_area = (CAMERA_WIDTH_M / TILE)**2
+    mass = PARCEL_EXTINCTION_PER_M * np.prod(cell_m) / pixel_area * spray_mask(x, y, z)
     wet = mass > 0
     return positions[:, wet], speed[:, wet], mass[wet]
 
@@ -124,29 +126,30 @@ def airborne_parcels(data, frame):
 def filter_parcels(volumes):
     # Each FLIP marker represents finite liquid volume. Apply the same kernel to mass and flux.
     for axis in (1, 2, 3):
-        padding = [(0, 0)] * volumes.ndim
-        padding[axis] = (1, 1)
-        expanded = np.pad(volumes, padding)
-        indices = np.arange(volumes.shape[axis])
-        volumes = sum(weight * np.take(expanded, indices + step, axis=axis)
-                      for step, weight in enumerate((0.22, 0.56, 0.22)))
+        along = volumes.swapaxes(0, axis)
+        filtered = 0.56 * along
+        filtered[1:] += 0.22 * along[:-1]
+        filtered[:-1] += 0.22 * along[1:]
+        volumes = filtered.swapaxes(0, axis)
     return volumes
 
 
-def render_strike(cache, variant, images):
-    strike = cache / str(variant)
+def project_frame(strike, frame):
     data = strike / "data"
+    parcels = airborne_parcels(data, frame)
+    grid = liquid_core(data, frame) + filter_parcels(trilinear_splat(*parcels))
+    # Both MAC and particle velocities are in grid cells per Mantaflow time unit.
+    interval = solver_clock(strike, frame + 1) - solver_clock(strike, frame)
+    if interval <= 0:
+        raise ValueError(f"Non-increasing simulation clock at frame {frame} in {strike}")
+    return frame_textures(grid, interval, with_section=True)
+
+
+def render_strike(cache, variant, images):
     for index in range(FRAME_COUNT):
-        frame = FIRST_CONTACT_FRAME + index * FRAME_STRIDE
-        parcels = airborne_parcels(data, frame)
-        grid = liquid_core(data, frame) + filter_parcels(trilinear_splat(*parcels))
-        # Both MAC and particle velocities are in grid cells per Mantaflow time unit.
-        interval = solver_clock(strike, frame + FRAME_STRIDE) - solver_clock(strike, frame)
-        if interval <= 0:
-            raise ValueError(f"Non-increasing simulation clock at frame {frame} in {strike}")
-        fields = frame_textures(grid, interval, with_section=True)
+        fields = project_frame(cache / str(variant), FIRST_CONTACT_FRAME + index)
         column = variant % SPRAY_VARIANT_COLUMNS * FRAME_COLUMNS + index % FRAME_COLUMNS
-        row = variant // SPRAY_VARIANT_COLUMNS * FRAME_COLUMNS + index // FRAME_COLUMNS
+        row = variant // SPRAY_VARIANT_COLUMNS * FRAME_ROWS + index // FRAME_COLUMNS
         for name, field in zip(("density", "flow", "light_positive", "light_negative", "normal"), fields):
             h, w = field.shape[:2]
             images[name][row*h:(row+1)*h, column*w:(column+1)*w] = np.rint(np.clip(field, 0, 1) * 255)
@@ -156,10 +159,12 @@ def render(cache):
     images = allocate_atlases(range(STRIKE_COUNT), SPRAY_VARIANT_COLUMNS, surge=True)
     for variant in range(STRIKE_COUNT):
         render_strike(cache, variant, images)
+        print(f"Projected strike {variant}: {FRAME_COUNT} solver frames.", flush=True)
     output = Path(__file__).resolve().parents[1] / "art"
     for name, pixels in images.items():
         Image.fromarray(pixels).save(output / f"flip_{name}.png", compress_level=9)
-    tiles = images["density"][..., 0].reshape(8, TILE, 8, TILE)
+    height, width = images["density"].shape[:2]
+    tiles = images["density"][..., 0].reshape(height // TILE, TILE, width // TILE, TILE)
     print("Column cutout vertices:", np.round(cutout_outline((tiles > 1).any(axis=(0, 2))), 4).tolist())
 
 

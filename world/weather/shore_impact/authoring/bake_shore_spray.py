@@ -10,14 +10,16 @@ import numpy as np
 from PIL import Image
 
 
-TILE = 128
+TILE = 192
 NORMAL_TILE = TILE // 2
-FRAME_COLUMNS = 4
-FRAME_COUNT = FRAME_COLUMNS**2
+FRAME_COLUMNS = 8
+FRAME_ROWS = 6
+FRAME_COUNT = FRAME_COLUMNS * FRAME_ROWS
+LEGACY_TILE = 128
+LEGACY_FRAME_COLUMNS = 4
 SPRAY_VARIANT_COLUMNS = 2
 SURGE_VARIANT_COLUMNS = 4
 DEPTH_SLICES = 40
-VOLUME_SHAPE = (DEPTH_SLICES, TILE, TILE)
 SPRITE_METERS = 5.8
 DEPTH_METERS = 2.4
 SEA_AT_V = 0.965
@@ -27,9 +29,11 @@ GRAVITY_MPS2 = 9.81
 FLOW_UV_RANGE = 0.5
 FLOW_PADDING_PIXELS = 20
 PARTICLE_COUNT = 64000
-SURGE_PARCEL_COUNT = 180000
+# Keep the optical mass per projected pixel constant when increasing the film resolution.
+SURGE_PARCEL_COUNT = 405000
+SURGE_DURATION_S = 2.25
 SURGE_FRAME_SECONDS = 0.15
-BURST_LAST_FRAME = 8
+BURST_LAST_FRAME = 12
 BURST_END_SECONDS = 0.35
 RIM_SPOKES = 8
 RIM_PADDING_UV = 0.048
@@ -218,29 +222,30 @@ def visible_surge_parcels(sheet, clock):
     return position[:, visible], speed[:, visible], mass[visible] * coverage[visible]
 
 
-def voxel_coordinates(position):
+def voxel_coordinates(position, tile=TILE):
     x, y, z = position
-    return ((x / SPRITE_METERS + 0.5) * TILE - 0.5,
-            (SEA_AT_V - y / SPRITE_METERS) * TILE - 0.5,
+    return ((x / SPRITE_METERS + 0.5) * tile - 0.5,
+            (SEA_AT_V - y / SPRITE_METERS) * tile - 0.5,
             (z / DEPTH_METERS + 0.5) * DEPTH_SLICES - 0.5)
 
 
-def trilinear_splat(position, speed, mass):
-    x, y, z = voxel_coordinates(position)
+def trilinear_splat(position, speed, mass, tile=TILE):
+    x, y, z = voxel_coordinates(position, tile)
     ix, iy, iz = (np.floor(v).astype(np.int32) for v in (x, y, z))
     u, v, w = x - ix, y - iy, z - iz
-    total = np.prod(VOLUME_SHAPE)
+    shape = (DEPTH_SLICES, tile, tile)
+    total = np.prod(shape)
     volumes = np.zeros((3, total), dtype=np.float32)
     for dz, wz in enumerate((1 - w, w)):
         for dy, wy in enumerate((1 - v, v)):
             for dx, wx in enumerate((1 - u, u)):
-                valid = ((ix + dx >= 0) & (ix + dx < TILE) & (iy + dy >= 0) & (iy + dy < TILE)
+                valid = ((ix + dx >= 0) & (ix + dx < tile) & (iy + dy >= 0) & (iy + dy < tile)
                          & (iz + dz >= 0) & (iz + dz < DEPTH_SLICES))
-                at = (iz[valid] + dz) * TILE**2 + (iy[valid] + dy) * TILE + ix[valid] + dx
+                at = (iz[valid] + dz) * tile**2 + (iy[valid] + dy) * tile + ix[valid] + dx
                 amount = (mass * wx * wy * wz)[valid]
                 for channel, values in enumerate((amount, amount * speed[0, valid], -amount * speed[1, valid])):
                     volumes[channel] += np.bincount(at, weights=values, minlength=total)
-    return volumes.reshape((3,) + VOLUME_SHAPE)
+    return volumes.reshape((3,) + shape)
 
 
 def transmittance(tau, axis, from_high):
@@ -266,7 +271,8 @@ def normal_moments(visibility, projected):
     centers = ((np.arange(DEPTH_SLICES, dtype=np.float32) + 0.5) / DEPTH_SLICES - 0.5) * DEPTH_METERS
     depth_mass = np.einsum("z,zyx->yx", centers, visibility)
     moments = np.stack((projected, depth_mass), axis=-1)
-    reduced = moments.reshape(NORMAL_TILE, TILE // NORMAL_TILE, NORMAL_TILE, TILE // NORMAL_TILE, 2).mean(axis=(1, 3))
+    half = projected.shape[0] // 2
+    reduced = moments.reshape(half, 2, half, 2, 2).mean(axis=(1, 3))
     # Filter moments before dividing so empty neighbors cannot drag the front surface back to the origin.
     padded = np.pad(reduced, ((1, 1), (1, 1), (0, 0)), mode="edge")
     rows = (padded[:-2] + 2 * padded[1:-1] + padded[2:]) * 0.25
@@ -278,7 +284,7 @@ def visible_surface_normal(visibility, projected):
     coverage, mass, depth_mass = normal_moments(visibility, projected)
     depth = depth_mass / np.maximum(mass, EMPTY)
     # The quotient rule avoids a fictitious cliff where a neighbor has no water.
-    cell_m = SPRITE_METERS / NORMAL_TILE
+    cell_m = SPRITE_METERS / coverage.shape[0]
     row_mass, col_mass = np.gradient(mass, cell_m)
     row_flux, col_flux = np.gradient(depth_mass, cell_m)
     confidence = np.clip((coverage - MIN_NORMAL_MASS) / FULL_NORMAL_MASS, 0, 1)
@@ -309,7 +315,8 @@ def frame_textures(volumes, frame_seconds, with_section):
     velocity = np.stack(((x_flux * front).sum(axis=0), (y_flux * front).sum(axis=0)), axis=-1)
     flow = velocity * inverse_mass[..., None] * (frame_seconds / SPRITE_METERS / FLOW_UV_RANGE)
     flow = 0.5 + extrapolate_flow(flow, opacity > 1 / 255)
-    axis_length = (DEPTH_METERS / DEPTH_SLICES, SPRITE_METERS / TILE, SPRITE_METERS / TILE)
+    pixel_m = SPRITE_METERS / projected.shape[0]
+    axis_length = (DEPTH_METERS / DEPTH_SLICES, pixel_m, pixel_m)
     lighting = []
     for positive in (True, False):
         channels = []
@@ -328,16 +335,16 @@ def sample_clock(frame, frame_seconds, surge):
     if frame <= BURST_LAST_FRAME:
         return FIRST_SAMPLE_SECONDS + (BURST_END_SECONDS - FIRST_SAMPLE_SECONDS) * frame / BURST_LAST_FRAME
     tail = (frame - BURST_LAST_FRAME) / (FRAME_COUNT - 1 - BURST_LAST_FRAME)
-    end = FIRST_SAMPLE_SECONDS + (FRAME_COUNT - 1) * frame_seconds
+    end = FIRST_SAMPLE_SECONDS + SURGE_DURATION_S
     return BURST_END_SECONDS + (end - BURST_END_SECONDS) * tail * (1 + tail) * 0.5
 
 
-def allocate_atlases(breakers, variant_columns, surge):
-    columns = FRAME_COLUMNS * variant_columns
-    rows = FRAME_COLUMNS * ceil(len(breakers) / variant_columns)
-    return {key: np.zeros((tile * rows, tile * columns, channels), np.uint8) for key, tile, channels in
-              (("density", TILE, 3 if surge else 1), ("flow", TILE, 3), ("light_positive", TILE, 3),
-               ("light_negative", TILE, 3), ("normal", NORMAL_TILE, 3))}
+def allocate_atlases(breakers, variant_columns, surge, tile=TILE, frame_columns=FRAME_COLUMNS, frame_rows=FRAME_ROWS):
+    columns = frame_columns * variant_columns
+    rows = frame_rows * ceil(len(breakers) / variant_columns)
+    return {key: np.zeros((size * rows, size * columns, channels), np.uint8) for key, size, channels in
+              (("density", tile, 3 if surge else 1), ("flow", tile, 3), ("light_positive", tile, 3),
+               ("light_negative", tile, 3), ("normal", tile // 2, 3))}
 
 
 def visible_rim(alpha):
@@ -371,28 +378,36 @@ def cutout_outline(mask):
     return np.clip(vertices, 0, 1)
 
 
+def pack_frame(images, fields, column, row):
+    if len(fields) != len(images):
+        raise ValueError("The projection must produce one field per atlas channel.")
+    for image, field in zip(images.values(), fields):
+        h, w = field.shape[:2]
+        image[row*h:(row+1)*h, column*w:(column+1)*w] = np.rint(np.clip(field, 0, 1) * 255).astype(np.uint8)
+
+
 def render_atlases(breakers, launch, visible, frame_seconds, atlas_coverage, variant_columns, surge):
-    images = allocate_atlases(breakers, variant_columns, surge)
-    rims = np.empty((len(breakers), FRAME_COUNT, RIM_SPOKES * 2, 2))
+    tile, columns, rows = (TILE, FRAME_COLUMNS, FRAME_ROWS) if surge else (LEGACY_TILE, LEGACY_FRAME_COLUMNS, LEGACY_FRAME_COLUMNS)
+    images = allocate_atlases(breakers, variant_columns, surge, tile, columns, rows)
+    rims = np.empty((len(breakers), columns * rows, RIM_SPOKES * 2, 2))
     for variant, breaker in enumerate(breakers):
         sheet = launch(breaker)
-        occupied = np.zeros((TILE, TILE), dtype=bool)
-        for frame in range(FRAME_COUNT):
-            column = variant % variant_columns * FRAME_COLUMNS + frame % FRAME_COLUMNS
-            row = variant // variant_columns * FRAME_COLUMNS + frame // FRAME_COLUMNS
+        occupied = np.zeros((tile, tile), dtype=bool)
+        for frame in range(columns * rows):
+            column = variant % variant_columns * columns + frame % columns
+            row = variant // variant_columns * rows + frame // columns
             position, speed, mass = visible(sheet, sample_clock(frame, frame_seconds, surge))
             position[:2] *= atlas_coverage
             speed[:2] *= atlas_coverage
-            fields = frame_textures(trilinear_splat(position, speed, mass), frame_seconds, surge)
+            fields = frame_textures(trilinear_splat(position, speed, mass, tile), frame_seconds, surge)
             if surge:
                 alpha = fields[0][..., 0]
                 occupied |= alpha > 1 / 510
                 rims[variant, frame, :RIM_SPOKES] = visible_rim(alpha)
-            for image, field in zip(images.values(), fields, strict=True):
-                h, w = field.shape[:2]
-                image[row*h:(row+1)*h, column*w:(column+1)*w] = np.rint(np.clip(field, 0, 1) * 255).astype(np.uint8)
+            pack_frame(images, fields, column, row)
         if surge:
             rims[variant, :, RIM_SPOKES:] = cutout_outline(occupied)
+        print(f"Projected variant {variant + 1}/{len(breakers)}", flush=True)
     if surge:
         coords = rims.reshape(-1, RIM_SPOKES * 2, 2)
         images["rim"] = np.rint(np.dstack((coords, np.zeros(coords.shape[:2]))) * 255).astype(np.uint8)

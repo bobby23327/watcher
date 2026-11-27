@@ -49,7 +49,7 @@ public partial class CoastalImpactGpuTiming : AsyncSceneTest
         bool measured = frame >= Warmup;
         if (measured) Mark(BeginMark);
         long start = Stopwatch.GetTimestamp();
-        field.Advance(clock, Vector2.Right, 1, water);
+        field.Advance(clock, Vector2.Right, true, water);
         long finish = Stopwatch.GetTimestamp();
         if (measured)
         {

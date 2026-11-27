@@ -8,7 +8,7 @@ import bpy
 
 FPS = 24
 LAST_FRAME = 55
-RESOLUTION = 84
+RESOLUTION = 120
 DIMENSIONS = (8.0, 7.0, 5.8)
 CENTER = (0.0, 0.0, 2.5)
 # Alongshore angle in degrees, bore speed in metres/second, transverse half-width, rock phase.

@@ -1,6 +1,6 @@
 uniform sampler2D surge_body : repeat_disable, filter_linear;
 
-const vec2 BREAKER_DEPTH_M = vec2(1.3, 4.8);
+const vec2 BREAKER_DEPTH_M = vec2(0.62, 3.10);
 const float LIP_DEPTH_FRACTION = 0.40;
 const vec2 BODY_ROOT_BLEND_V = vec2(0.05, 0.23);
 const float BODY_ROOT_OVERLAP_M = 0.24;
@@ -70,17 +70,19 @@ struct BodySurface { vec3 color; vec3 normal; float opacity; float foam; vec3 po
 
 struct BreakerSkin { float foam; float coverage; vec2 slope; };
 
-BreakerSkin breaker_skin(vec2 uv, AdvectedSprayFrames frames, float thickness, float upward) {
+BreakerSkin breaker_skin(vec2 uv, AdvectedSprayFrames frames, float thickness, float upward, float layer) {
     vec2 section = mix(texture(surge_density, frames.earlier).rg, texture(surge_density, frames.later).rg, frames.blend);
     vec2 scale = surge_dimensions() * FILAMENT_TILES_PER_M;
     vec4 strand = advected_filaments(uv, frames.velocity, scale, mat2(dFdx(uv) * scale, dFdy(uv) * scale));
     float lip = smoothstep(0.08, 0.72, surge_crown(uv.y));
     vec2 lace_uv = (uv - vec2(0.5, ATLAS_WATERLINE_V)) * vec2(1.31, 1.12) + vec2(0.50, 0.93);
     lace_uv += 0.045 * sin(vec2(5.2 * uv.y + seed, 4.6 * uv.x) - 3.1 * life) - 0.65 * frames.velocity;
-    vec4 lace = texture(crest_lace_variants, vec3(lace_uv, 0.0));
+    vec4 lace = texture(crest_lace_variants, vec3(lace_uv, layer));
     float white = lace.a * smoothstep(0.19, 0.86, lace.g) * (0.3 + 0.7 * lip);
     float aeration = 0.39 * lip + 0.22 * max(0.0, upward) + 0.21 * (1.0 - thickness) + 0.38 * strand.r - 0.25 * section.g;
-    float foam = smoothstep(0.23, 0.79, aeration + 0.48 * white) * section.r;
+    vec2 size_m = surge_dimensions();
+    float grain = resolved_foam_grain(uv, frames.velocity, size_m, mat2(dFdx(uv) * size_m, dFdy(uv) * size_m));
+    float foam = smoothstep(0.23, 0.79, aeration + 0.29 * white + 0.43 * grain) * section.r;
     float solid = smoothstep(0.05, 0.63, thickness + 0.35 * section.g);
     float coverage = section.r * mix(0.10 + 0.58 * strand.r + 0.32 * white, 0.88, solid * (1.0 - 0.80 * lip));
     vec2 slope = (strand.ba - 0.5) * mix(0.31, 0.12, foam);
@@ -88,13 +90,13 @@ BreakerSkin breaker_skin(vec2 uv, AdvectedSprayFrames frames, float thickness, f
     return BreakerSkin(foam, coverage, slope);
 }
 
-BodySurface breaker_surface(vec3 view_dir, vec2 atlas_uv) {
+BodySurface breaker_surface(vec3 view_dir, vec2 atlas_uv, float layer) {
     vec3 optical_normal = spray_uv_or_mist_radii;
     float thickness = clamp(length(optical_normal), 0.01, 1.0);
     vec3 normal = optical_normal / thickness;
     vec3 local = transpose(sheet_frame) * normal;
     AdvectedSprayFrames frames = advected_spray_frames(atlas_uv, float(surge_variant()), SURGE_ATLAS_TILES, surge_flow, 1.0);
-    BreakerSkin skin = breaker_skin(atlas_uv, frames, thickness, local.y);
+    BreakerSkin skin = breaker_skin(atlas_uv, frames, thickness, local.y, layer);
     vec3 positive = mix(texture(surge_light_positive, frames.earlier).rgb, texture(surge_light_positive, frames.later).rgb, frames.blend);
     vec3 negative = mix(texture(surge_light_negative, frames.earlier).rgb, texture(surge_light_negative, frames.later).rgb, frames.blend);
     if (surge_side() < 0.0) { float right = positive.x; positive.x = negative.x; negative.x = right; }
@@ -104,7 +106,7 @@ BodySurface breaker_surface(vec3 view_dir, vec2 atlas_uv) {
     float fresnel = WATER_FRESNEL_F0 + (1.0 - WATER_FRESNEL_F0) * pow(1.0 - cosine, 5.0);
     float extinction = 1.0 - exp(-1.35 * thickness / max(0.25, cosine));
     vec3 water = mix(vec3(0.055, 0.19, 0.20), vec3(0.34, 0.54, 0.51), fresnel + 0.28 * (1.0 - extinction));
-    return BodySurface(mix(water, vec3(0.78, 0.86, 0.86), skin.foam), normal,
+    return BodySurface(mix(water, vec3(0.85, 0.88, 0.87), skin.foam), normal,
         skin.coverage * mix(max(fresnel, extinction), 0.89, skin.foam), skin.foam, positive, negative);
 }
 

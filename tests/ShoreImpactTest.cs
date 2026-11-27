@@ -42,6 +42,7 @@ public partial class ShoreImpactTest : AsyncSceneTest
             await CheckSpillingBeachPacket();
             await CheckCoherentCrest();
             await CheckSurgeLanding();
+            await CheckRockLaps();
         }
         await DrawFrame();
         GD.Print("Coastal impacts passed crest, exposure, cooldown, overlapping spray histories, resurvey and clock reset checks.");
@@ -99,7 +100,7 @@ public partial class ShoreImpactTest : AsyncSceneTest
         using var atlas = SwellAtlas(before, after, windWave);
         _water.SetShaderParameter("fft_sea_field", atlas);
         _water.SetShaderParameter("fft_sea_times", new Vector2(_clock - sampleInterval, _clock));
-        _field.Advance(_clock, Vector2.Right, activity, _water);
+        _field.Advance(_clock, Vector2.Right, activity > 0, _water);
         await DrawFrame();
         await DrawFrame();
     }
@@ -273,6 +274,30 @@ public partial class ShoreImpactTest : AsyncSceneTest
     {
         await Step(CrestHeight, TroughHeight);
         await Step(TroughHeight, height, 1.6f);
+    }
+
+    private async Task CheckRockLaps()
+    {
+        ConfigureWater();
+        _field.Rebuild([Exposed, FacingAway, BehindWall, Sand]);
+        _water.SetShaderParameter("fft_sea_gains", FftSea.FairRmsM);
+        _clock = 0;
+        await Step(0, 0);
+        Check(Read(Exposed).B == 0, "A level sea created a rock splash.");
+        await Step(0.055f, 0.16f, sampleInterval: 0.28f);
+        var lap = ReadSpray(Exposed).Single(sample => sample.Contact.R == _clock).Contact;
+        Check(lap.B > 0 && lap.B < 0.18f && lap.A < 0.30f, $"A ten-centimeter crest missed its small rock splash: {lap}.");
+        Check(Read(FacingAway).B == 0 && Read(BehindWall).B == 0 && Read(Sand).B == 0,
+            "Small rock splashes escaped to backfaces, deep shelter or sand.");
+        await Step(0.16f, -0.12f);
+        await Step(0.12f, 0.48f, elapsed: 1.6f, sampleInterval: 0.48f);
+        var wave = ReadSpray(Exposed).Single(sample => sample.Contact.R == _clock).Contact;
+        Check(wave.A > lap.A * 2 && wave.B > lap.B, "A stronger fair-weather crest did not increase launch drive.");
+        _water.SetShaderParameter("fft_sea_gains", new Vector2(0, FftSea.FairRmsM.Y));
+        await Step(0, 0);
+        await Step(0, 0, elapsed: 1.6f, windWave: new Vector2(0.30f, 1.05f), sampleInterval: 0.4f);
+        Check(Read(Exposed).R == _clock && Read(Exposed).B > 0, "Short wind waves with no swell missed their rock contact.");
+        GD.Print($"Fair rock crests: small energy {lap.B:F3}, drive {lap.A:F3} m; larger energy {wave.B:F3}, drive {wave.A:F3} m.");
     }
 
     private static void Check(bool passed, string message)

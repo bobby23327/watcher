@@ -1,8 +1,8 @@
-const vec2 SMALL_WING_SIZE_M = vec2(4.5, 4.7);
-const vec2 LARGE_WING_SIZE_M = vec2(23.0, 9.5);
+const vec2 SMALL_WING_SIZE_M = vec2(1.6, 1.30);
+const vec2 LARGE_WING_SIZE_M = vec2(13.0, 6.6);
 const float SURGE_GRAVITY_MPS2 = 9.81;
-const float BURST_LAST_FRAME = 8.0;
-const float SURGE_LAST_FRAME = 15.0;
+const float BURST_LAST_FRAME = 12.0;
+const float SURGE_LAST_FRAME = 47.0;
 const float BAKED_DURATION_S = 2.25;
 const float BAKED_HEIGHT_M = 5.8;
 const float BURST_END_LIFE = (0.35 - 0.045) / BAKED_DURATION_S;
@@ -13,8 +13,8 @@ const float WING_BASE_M = 0.28;
 
 // Peak frame and height relative to the nominal wing size in surge_body.png.
 const vec2 SURGE_PEAKS[8] = {
-    vec2(11.0, 0.961), vec2(12.0, 0.902), vec2(11.0, 0.765), vec2(11.0, 0.809),
-    vec2(10.0, 0.603), vec2(11.0, 0.858), vec2(10.0, 0.388), vec2(10.0, 0.260)
+    vec2(25.0, 0.971), vec2(31.0, 0.897), vec2(29.0, 0.765), vec2(28.0, 0.829),
+    vec2(24.0, 0.589), vec2(26.0, 0.863), vec2(22.0, 0.407), vec2(22.0, 0.255)
 };
 
 int surge_variant_for(int part, int form, float seed) {
@@ -27,11 +27,11 @@ int surge_variant_for(int part, int form, float seed) {
 }
 
 vec2 surge_bake_size(int form, float scale, float seed) {
-    vec2 aspect = vec2(1.0);
-    if (form == SURGE_FAN) aspect = vec2(1.23, 0.72);
+    vec2 aspect = mix(vec2(0.66, 1.26), vec2(1.03, 0.92), seed);
+    if (form == SURGE_FAN) aspect = vec2(1.26, 0.68);
     if (form == SURGE_SLANT) aspect = vec2(1.03, 0.76);
-    if (form == SURGE_REEF) aspect = vec2(0.91, 0.84);
-    if (form == SURGE_SPILL) aspect = vec2(1.18, 0.48);
+    if (form == SURGE_REEF) aspect = vec2(0.72, 1.10);
+    if (form == SURGE_SPILL) aspect = vec2(1.21, 0.47);
     return mix(SMALL_WING_SIZE_M, LARGE_WING_SIZE_M, scale) * aspect *
         vec2(mix(0.79, 1.17, fract(seed * 5.37)), mix(0.85, 1.12, seed));
 }

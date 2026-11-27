@@ -7,6 +7,7 @@
 
 [ext_resource type="Shader" path="res://world/weather/spume_process.gdshader" id="chunks"]
 [ext_resource type="Shader" path="res://world/weather/spume_surface.gdshader" id="cutout"]
+[ext_resource type="Texture2DArray" path="res://world/weather/shore_impact/art/crest_lace_variants.png" id="crest_lace"]
 
 [sub_resource type="ShaderMaterial" id="ChunkMotion"]
 resource_local_to_scene = true
@@ -15,6 +16,7 @@ shader = ExtResource("chunks")
 [sub_resource type="ShaderMaterial" id="ChunkFace"]
 resource_local_to_scene = true
 shader = ExtResource("cutout")
+shader_parameter/torn_crest = ExtResource("crest_lace")
 
 [sub_resource type="QuadMesh" id="ChunkMesh"]
 resource_local_to_scene = true

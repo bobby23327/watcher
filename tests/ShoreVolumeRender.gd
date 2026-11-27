@@ -36,24 +36,24 @@ const SURGE_VIEW_HEIGHT_M := 42.0
 const SURGE_INTERVAL_S := 0.10
 const SURGE_TAIL_S := 6.7
 const SURGE_END_S := 8.4
-const SURGE_FORM_AGE_S := 2.4
+const SURGE_FORM_AGE_S := 1.88
 const SHALLOW_SURGE_AGE_S := 0.85
-const SURGE_FALL_AGE_S := 3.7
+const SURGE_FALL_AGE_S := 2.9
 const CROWN_LANDING_AGE_S := 4.25
 const CROWN_LANDING_POINT := Vector3(0.0, 0.0, 2.75)
 const ROOT_VIEW_HEIGHT_M := 18.0
 const ROOT_WATER_LEVELS_M := [-0.45, -2.6]
-const CURTAIN_ROOT_AGE_S := 2.90
+const CURTAIN_ROOT_AGE_S := 2.25
 const BODY_PROBE_VIEW_HEIGHT_M := 40.0
 const BODY_WATERLINE_TOLERANCE_M := 0.25
 const NEAR_CROWN_RANGE_M := 32.0
 const HANDOFF_CROWN_RANGE_M := 52.0
 const DISTANT_CROWN_RANGE_M := 86.0
-const MIN_CROWN_WIDTH_M := 9.0
-const MAX_CROWN_HEIGHT_M := 16.0
+const CROWN_WIDTH_M := Vector2(3.0, 11.0)
+const CROWN_HEIGHT_M := Vector2(2.2, 8.8)
 const MAX_CURTAIN_LEAN_DEGREES := 24.0
-const MIN_GLANCING_SHIFT_SHARE := 0.035
-const CROWN_FALL_PROBE_SECONDS := [3.05, 3.45, 3.85, 4.25, 5.30]
+const MIN_GLANCING_SHIFT_SHARE := 0.13
+const CROWN_FALL_PROBE_SECONDS := [2.40, 2.75, 3.10, 3.55, 4.80]
 const OVERHEAD_HEIGHT_M := 38.0
 const OVERHEAD_VIEW_HEIGHT_M := 28.0
 const OVERHEAD_FOCUS_M := Vector3(0.0, 0.0, 6.0)
@@ -71,9 +71,10 @@ const OPTICS_CAPTURE_PATH := "res://.godot/shore-optics-validation/fixture"
 const OPTICS_CAPTURE_FLAG := "--capture-optics"
 const FILAMENT_SHADER_INPUT := "use_advected_spray_filaments"
 const MIST_SCATTER_SHADER_INPUT := "use_spray_mist_scattering"
-const FILAMENT_TEST_ATLAS_FRAME := 7.0
-const SPRAY_LAST_ATLAS_FRAME := 15.0
-const COLUMN_DURATION_S := Vector2(1.15, 2.6)
+const FILAMENT_TEST_ATLAS_FRAME := 22.0
+const STRIKE_FRAMES := 48
+const COLUMN_DURATION_S := Vector2(0.56, 2.10)
+const COLUMN_TEST_SEED := 0.36
 const FILAMENT_TEST_CAMERA_M := 2.7
 const FILAMENT_CONTROL_LIMIT := 0.006
 const MIN_FILAMENT_CONTRAST := 0.04
@@ -249,7 +250,7 @@ func half_spray_material(full: ShaderMaterial) -> ShaderMaterial:
 
 func check_normal_sources(material: ShaderMaterial, bare: Image, flat: Texture2D) -> bool:
 	var normal := material.get_shader_parameter("spray_normal") as Texture2D
-	if normal == null or normal.get_size() != Vector2(512, 512): return false
+	if normal == null or normal.get_size() != Vector2(1536, 1152): return false
 	var sky: Vector3 = material.get_shader_parameter("coastal_sky_fill")
 	var contrasts := PackedFloat32Array()
 	for light: Vector3 in [Vector3.ZERO, Vector3.LEFT, Vector3.RIGHT]:
@@ -297,8 +298,8 @@ func check_filament_detail() -> bool:
 func check_filament_flow(material: ShaderMaterial, bare: Image) -> bool:
 	var baked_flow := material.get_shader_parameter("spray_flow") as Texture2D
 	var age := float(material.get_shader_parameter("impact_clock"))
-	var duration := lerpf(COLUMN_DURATION_S.x, COLUMN_DURATION_S.y, TEST_ENERGY)
-	material.set_shader_parameter("impact_clock", duration * FILAMENT_TEST_ATLAS_FRAME / SPRAY_LAST_ATLAS_FRAME)
+	var duration := lerpf(COLUMN_DURATION_S.x, COLUMN_DURATION_S.y, TEST_ENERGY) * lerpf(0.81, 1.22, COLUMN_TEST_SEED)
+	material.set_shader_parameter("impact_clock", duration * FILAMENT_TEST_ATLAS_FRAME / (STRIKE_FRAMES - 1))
 	var neutral := Image.create_empty(1, 1, false, Image.FORMAT_RGBF)
 	neutral.fill(Color(0.5, 0.5, 0.0))
 	var still_flow := ImageTexture.create_from_image(neutral)
@@ -555,7 +556,7 @@ func check_crown_proportions() -> bool:
 	var distant := await crown_extent(sheet, SURGE_LEAD_LANE, DISTANT_CROWN_RANGE_M, "proportion-distant-sheet")
 	print("Crown width and height: near body %s m, handoff body %s m, distant sheet %s m." % [near, handoff, distant])
 	return [near, handoff, distant].all(func(size: Vector2) -> bool:
-		return size.x >= MIN_CROWN_WIDTH_M and size.y > 0.0 and size.y <= minf(size.x, MAX_CROWN_HEIGHT_M))
+		return size.x >= CROWN_WIDTH_M.x and size.x <= CROWN_WIDTH_M.y and size.y >= CROWN_HEIGHT_M.x and size.y <= CROWN_HEIGHT_M.y)
 
 
 func crown_extent(mesh: Mesh, lane: int, range_m: float, label: String) -> Vector2:
@@ -645,11 +646,17 @@ func compare_held_crown(rolling: Image) -> int:
 	var material := spray.material_override as ShaderMaterial
 	var atlas := material.get_shader_parameter("surge_body") as Texture2D
 	var held := atlas.get_image()
-	const LAST_APEX := 12
-	const FRAMES := 16
-	for base in range(0, held.get_height(), FRAMES):
-		var apex := held.get_region(Rect2i(0, base + LAST_APEX, held.get_width(), 1))
-		for row in range(LAST_APEX + 1, FRAMES):
+	for base in range(0, held.get_height(), STRIKE_FRAMES):
+		var apex_row := 0
+		var top := 1.0
+		for row in STRIKE_FRAMES:
+			for vertex in BODY_VERTICES:
+				var v := held.get_pixel(vertex, base + row).g
+				if v < top:
+					top = v
+					apex_row = row
+		var apex := held.get_region(Rect2i(0, base + apex_row, held.get_width(), 1))
+		for row in range(apex_row + 1, STRIKE_FRAMES):
 			held.blit_rect(apex, Rect2i(Vector2i.ZERO, apex.get_size()), Vector2i(0, base + row))
 	material.set_shader_parameter("surge_body", ImageTexture.create_from_image(held))
 	var changed := changed_crest_pixels(rolling, await capture())
@@ -672,7 +679,7 @@ func check_closed_body(mesh: Mesh) -> bool:
 			var b := indices[tri + (corner + 1) % 3]
 			var edge := Vector2i(mini(a,b), maxi(a,b))
 			edges[edge] = edges.get(edge, 0) + (1 if a < b else -1)
-			var p := data.get_pixel(a, 10)
+			var p := data.get_pixel(a, 22)
 			face.append(Vector3(p.r, -p.g, p.b))
 		volume += face[0].dot(face[1].cross(face[2])) / 6.0
 	print("Closed water mesh has %d faces, normalized enclosed volume %.4f." % [indices.size()/3, absf(volume)])
@@ -832,8 +839,8 @@ func check_surge_forms(bare: Image) -> bool:
 	var shift := absf(crown.x_moment / maxf(crown.mass, 0.001) - slant.x_moment / maxf(slant.mass, 0.001))
 	print("Crown %s, glancing sheet %s, shallow runout %s, glancing centroid shift %.2f px."
 			% [crown.extent_m, slant.extent_m, runout.extent_m, shift])
-	return crown.extent_m.x >= 12.0 and crown.extent_m.y >= 8.0 \
-			and slant.extent_m.y > 5.0 and shift > MIN_GLANCING_SHIFT_SHARE * SIDE and runout.mass > 3.0 \
+	return crown.extent_m.x >= CROWN_WIDTH_M.x and crown.extent_m.x <= CROWN_WIDTH_M.y and crown.extent_m.y >= CROWN_HEIGHT_M.x \
+			and slant.extent_m.y > 2.5 and shift > MIN_GLANCING_SHIFT_SHARE * crown.bounds.size.x and runout.mass > 3.0 \
 			and crown.extent_m.y > 1.75 * runout.extent_m.y
 
 
