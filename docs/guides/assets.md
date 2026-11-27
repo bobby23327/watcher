@@ -22,7 +22,7 @@
 | [悬索木桥](../tasks/coastal-bridge.md)与[桥体音效](../tasks/coastal-bridge-audio.md) | 可独立调整锚点、净宽、节数和垂度。角色脚底与承重桥板实际接触时登记载荷，桥面与绳索声音据此响应。 |
 | [水下视野](../tasks/coastal-optics.md) | 镜头越过实际波面触发 `CoastalSubmersion.ImmersionChanged`，可订阅该信号切换潜水音效或交互提示。 |
 | [塔身与光学装置](../tasks/tower.md) | 单独摆放门廊、风廊、玻璃、棱镜等组件，或设置主灯供电、滤色、转速。 |
-| [三层塔内设施](../tasks/quarters.md) | 按层调整家具、工作台及其子设备。在楼层内移动 `GuideEye` 和 `GuideTarget` 可直接修改对应导览机位。 |
+| [三层塔内设施](../tasks/quarters.md) | 按层调整家具、工作台及其子设备。在楼层内移动 `GuideEye` 和 `GuideTarget` 可直接修改对应调试机位。 |
 | [声学镜和针塔](../tasks/instruments.md) | 调整镜碗俯角、针塔陀螺转速和风杯，独立摆放掩体、拉索等组件。 |
 | [机房、栈桥与浮标](../tasks/harbour.md) | 替换绞盘、作业灯、柴油棚、补给品或浮标。浮体和空间钟声跟随同一处水面。 |
 | [海面、海岸与潮池](coast.md) | 海谱、测深、破浪、白沫、远景冰墙与潮池的编辑入口。 |
@@ -42,7 +42,7 @@
 | 岩壁和石坪的笔触错位与尺度变化 | [Coastal brush](../../world/island/materials/coastal_brush.gdshaderinc) |
 | 整站点位、实走和环境读数校验 | [IslandRegionsTest](../../tests/IslandRegionsTest.cs) · [Forward+ 固定机位](../../tests/TwinIslandRegionRender.cs) |
 
-安装锚点的原点在底面中心，局部 −Z 朝向操作侧。每处按标注净空加 1.2 米操作带成形，地形植被沿地坪和步道边缘布置。变更点位或路径后依次运行 `BakeIsland`、`BakeLittoral`、`BakeCoastalBed` 和 `BakeWindObstacles`，再用 Forward+ 运行站点 `BakeHabitat`。同步核对 [海图轮廓](../../world/voyage/north_reach.tres) 和 [导览机位](../../survey/viewpoints.tscn)。
+安装锚点的原点在底面中心，局部 −Z 朝向操作侧。每处按标注净空加 1.2 米操作带成形，地形植被沿地坪和步道边缘布置。变更点位或路径后依次运行 `BakeIsland`、`BakeLittoral`、`BakeCoastalBed` 和 `BakeWindObstacles`，再用 Forward+ 运行站点 `BakeHabitat`。同步核对 [海图轮廓](../../world/voyage/north_reach.tres) 和 [调试机位](../../game/debug/camera/viewpoints.tscn)。
 
 ## 海鸥飞行与表现
 

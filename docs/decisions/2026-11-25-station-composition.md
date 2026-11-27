@@ -14,7 +14,7 @@
 
 ## 会话和订阅
 
-[IslandVisit](../../game/IslandVisit.cs) 持有访问期间的站点、基础合成器和油画设置。F5 首次选择开发导览时加载 [survey_module.tscn](../../survey/survey_module.tscn)。F6 直接装配同一个模块。导览释放自身的控件连接，访问结束时释放渲染资源。
+[IslandVisit](../../game/IslandVisit.cs) 持有访问期间的站点、基础合成器和油画设置。当时 F5 首次选择开发导览时加载 `survey_module.tscn`，F6 直接装配该模块。访问结束时释放渲染资源。现行调试入口见[运行时调试控制台](2026-11-27-runtime-debug-console.md)。
 
 纯规则位于 [Watcher.Domain](../../architecture/Watcher.Domain/Watcher.Domain.csproj)，依赖仅有 .NET。Godot Resource、节点、物理命中和材质留在游戏工程。对 Godot 数值的转换发生在引擎边界。同一个资源可以被多个站点引用，播放时间、角色接触、风接收者、桥面变形和外部事件订阅由实例持有。
 

@@ -6,13 +6,12 @@ using System.Threading.Tasks;
 
 public partial class LightingReference : AsyncSceneTest
 {
-    public static readonly PackedScene Survey = GD.Load<PackedScene>("res://survey/island_survey.tscn");
     public const string Output = "user://lighting-reference";
     public static readonly Vector2I Hd = new Vector2I(1920, 1080);
     public const int WarmupFrames = 90;
     public const int BenchmarkSeconds = 30;
     public const float UsecPerSecond = 1000000.0f;
-    private Survey _survey;
+    private StationCameraFixture _visit;
     private WatchStation _station;
     private LighthouseBeacon _beacon;
 
@@ -37,11 +36,11 @@ public partial class LightingReference : AsyncSceneTest
             Quit((int)status);
             return;
         }
-        PrepareSurvey();
+        PrepareVisit();
         await Capture("noon", 12.0f, true);
         await Capture("dusk", 17.1f, true);
         await Capture("midnight", 0.0f, false);
-        _survey.Rig.Frame(_survey.Tour.Viewpoints.GetNode<ObservationPoint>("OpenWater"));
+        _visit.Frame(_visit.Viewpoints.GetNode<ObservationPoint>("OpenWater"));
         await Capture("dusk_water", 17.1f, true);
         await SaveValueStudy();
         _station.SetWeather(WatchStation.SeaState.Squall);
@@ -52,14 +51,13 @@ public partial class LightingReference : AsyncSceneTest
         Quit();
     }
 
-    private void PrepareSurvey()
+    private void PrepareVisit()
     {
-        _survey = Survey.Instantiate<global::Survey>();
-        Root.AddChild(_survey);
-        _station = _survey.Station;
+        _visit = StationCameraFixture.Create();
+        Root.AddChild(_visit);
+        _station = _visit.Station;
         _beacon = (LighthouseBeacon)_station.RequireFixture("lighthouse_beacon");
         _station.Clock.SetProcess(false);
-        _survey.Display.Hide();
     }
 
     private async Task CaptureOptionalViews()
@@ -131,21 +129,21 @@ public partial class LightingReference : AsyncSceneTest
 
     private async Task SaveValueStudy()
     {
-        _survey.SetValueStudy(true);
+        _visit.SetValueStudy(true);
         await ToSignal(this, SceneTree.SignalName.ProcessFrame);
         await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
         using var frame = SdrReferenceCapture.Read(Root);
         var status = frame.SavePng(Output.PathJoin("dusk_values.png"));
         if (status != Error.Ok)
             throw new InvalidOperationException("Could not save grayscale reference.");
-        _survey.SetValueStudy(false);
+        _visit.SetValueStudy(false);
     }
 
     private async Task MaterialViews()
     {
         foreach (var stop in new Godot.Collections.Array<string> { "LanternApproach", "AcousticStation", "Generator", "WatchOffice", "Mooring" })
         {
-            _survey.Rig.Frame(_survey.Tour.Viewpoints.GetNode<ObservationPoint>(new NodePath(stop)));
+            _visit.Frame(_visit.Viewpoints.GetNode<ObservationPoint>(new NodePath(stop)));
             await Capture(stop, 14.0f, true);
         }
     }

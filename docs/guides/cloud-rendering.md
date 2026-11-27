@@ -28,7 +28,7 @@
 ## 云如何移动和翻卷
 
 - **独立漂移与翻卷时钟**：`CloudWind` 随风积分位移——主云带约以低层风 1.55 倍平流，碎云相对滞后，卷云跟高层风。低层风响应时间常数 18 秒，高层 100 秒；高层目标在地面下风顺转约 25° 并随地面风速附加最多约 22 m/s 高空风切。背景云翻卷使用独立 `cloud_clock`（基础周期 48 云时钟秒，暴雨 2.2×，静海 0.12×），切换海况累计位移连续。[云移动](../../world/weather/CloudWind.cs) · [翻卷时钟](../../world/weather/Weather.cs) · [形变与碎云滞后](../../world/weather/cloud_volume.gdshaderinc)
-- **导向风源**：自动和剧情过程用阶段配置设定导向风（叠加手动覆盖和全域影响），导览预览改用实时区域风以便观察手动转风后云团逐步转向；`InitialCourseWind` 控制生成时新建还是沿用已有气流。[生成风源](../../world/weather/processes/WeatherProcess.cs)
+- **导向风源**：自动和剧情过程用阶段配置设定导向风（叠加手动覆盖和全域影响），控制台的天气预览使用实时区域风以便观察手动转风后云团逐步转向；`InitialCourseWind` 控制生成时新建还是沿用已有气流。[生成风源](../../world/weather/processes/WeatherProcess.cs)
 
 ## 乳状云
 

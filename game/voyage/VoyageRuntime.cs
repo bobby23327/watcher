@@ -41,7 +41,11 @@ internal sealed partial class VoyageRuntime : Node3D
     internal SurveyBoat Boat => _boat;
     internal VoyageChart Chart => _chart;
     internal Vector2 Origin => _frame.Origin;
-    internal VoyagePosition GlobalPlayerPosition => _frame.ChartPosition(_player.GlobalPosition);
+    internal VoyagePosition GlobalPlayerPosition => ChartPosition(_player.GlobalPosition);
+    internal bool IsPlacing => _pending != null;
+    private bool HasPatrolInput => _playerActive && !_player.DebugInputBlocked;
+
+    internal VoyagePosition ChartPosition(Vector3 local) => _frame.ChartPosition(local);
 
     internal void Configure(Main main)
     {
@@ -175,7 +179,7 @@ internal sealed partial class VoyageRuntime : Node3D
         if (!_stream.CanEnter(current)) return true;
         if (!_playerActive) return false;
         Vector2 heading = velocity;
-        if (heading.IsZeroApprox())
+        if (heading.IsZeroApprox() && HasPatrolInput)
         {
             var axes = PatrolControls.ReadAxes();
             heading = Xz(_player.GlobalBasis * new Vector3(axes.X, 0f, axes.Y));
@@ -194,7 +198,7 @@ internal sealed partial class VoyageRuntime : Node3D
     {
         EnforceBoatBounds();
         var position = _boat.GlobalPosition;
-        var axes = _player.Piloting && _playerActive ? PatrolControls.ReadAxes() : Vector2.Zero;
+        var axes = _player.Piloting && HasPatrolInput ? PatrolControls.ReadAxes() : Vector2.Zero;
         bool nearby = position.DistanceSquaredTo(_player.GlobalPosition) <= NearBoatMeters * NearBoatMeters;
         var velocity = _boat.VelocityXZ;
         Vector2 loss = _lastBoatVelocity - velocity;
@@ -302,7 +306,7 @@ internal sealed partial class VoyageRuntime : Node3D
             string reason = _stream.BlockedReason(playerGlobal);
             if (!string.IsNullOrWhiteSpace(reason)) prompt = reason + "  ·  E 重试  ·  Esc 返回安全泊位";
         }
-        if (!_playerActive && !_waitingForShore) prompt = "";
+        if (!HasPatrolInput && !_waitingForShore) prompt = "";
         if (_noticeTime > 0f) prompt = _notice;
         if (_hint.Text != prompt) _hint.Text = prompt;
     }

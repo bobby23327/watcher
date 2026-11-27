@@ -14,7 +14,7 @@ class TimingMarker extends CompositorEffect:
 	func _render_callback(_stage: int, _data: RenderData) -> void:
 		RenderingServer.get_rendering_device().capture_timestamp(label)
 
-const SURVEY := preload("res://survey/island_survey.tscn")
+const STATION_VIEW := preload("res://tests/shared/station_camera_fixture.tscn")
 const PROFILE := preload("res://world/materials/oil_paint/OilPaintProfile.cs")
 const PAINT := preload("res://world/materials/oil_paint/OilPaintEffect.cs")
 const CAPTURE := preload("res://tests/SdrReferenceCapture.cs")
@@ -50,12 +50,12 @@ func _initialize() -> void:
 
 func run() -> void:
 	if not configure(): return
-	var survey := await start_survey()
-	if survey == null: return
+	var visit := open_visit()
+	if visit == null: return
 	for extent: Vector2i in EXTENTS:
 		if not await measure_extent(extent): return
 	if _capture_mode == CaptureMode.IMAGES and not await capture_pan(): return
-	survey.queue_free()
+	visit.queue_free()
 	await process_frame
 	if _capture_mode != CaptureMode.TIMING and not await capture_fixture(): return
 	quit()
@@ -90,25 +90,20 @@ func configure_viewport() -> bool:
 	RenderingServer.viewport_set_measure_render_time(rid, true)
 	return true
 
-func start_survey() -> Node3D:
+func open_visit() -> Node3D:
 	seed(40352)
-	var survey := SURVEY.instantiate()
-	root.add_child(survey)
-	if survey.Station.SetWeather(SeaState.BLUE_HOUR) != OK or survey.Station.Clock.SetHour(FROZEN_HOUR) != OK:
+	var visit := STATION_VIEW.instantiate()
+	root.add_child(visit)
+	if visit.Station.SetWeather(SeaState.BLUE_HOUR) != OK or visit.Station.Clock.SetHour(FROZEN_HOUR) != OK:
 		fail("Cannot set the frozen coastal weather and time.")
 		return null
-	if survey.Station.Clock.SetRateMultiplier(0.0) != OK:
+	if visit.Station.Clock.SetRateMultiplier(0.0) != OK:
 		fail("Cannot freeze the coastal environment.")
 		return null
-	survey.Display.hide()
-	var survey_rig: Node3D = survey.Rig
-	var stop := survey.get_node("SurveyModule/Viewpoints/Headland")
-	survey_rig.Frame(stop)
-	survey_rig.set_process(false)
-	_eye = survey_rig.Camera
+	_eye = visit.Camera
 	_eye.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	_centre = _eye.global_transform
-	return survey if attach_timing_markers() else null
+	return visit if attach_timing_markers() else null
 
 func attach_timing_markers() -> bool:
 	var effects := _eye.compositor.compositor_effects.duplicate()

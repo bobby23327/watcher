@@ -5,8 +5,8 @@ using System.Threading.Tasks;
 
 public partial class SceneContacts : AsyncSceneTest
 {
-    private const float SurveyZoomFloor = 0.24f;
     private const float ContactTolerance = 0.04f;
+    private const float ShorelineProbeReachScale = 1.5f;
     private const float VertexUnitsPerMetre = 10000f;
     private const uint TurfInspectionLayer = 1u << 31;
     private const float GrassSeatDepth = 0.005f;
@@ -15,32 +15,47 @@ public partial class SceneContacts : AsyncSceneTest
 
     protected override async Task RunTest()
     {
-        var survey = GD.Load<PackedScene>("res://survey/island_survey.tscn").Instantiate<Survey>();
-        Root.AddChild(survey);
-        await WaitForPhysics();
-        VerifyAuthoredEyes(survey);
-        VerifyMarkerRebinding(survey);
-        await VerifyShorelineZoom(survey);
-        var woodland = survey.Station.GetNode<Woodland>("BasaltIsland/Woodland");
-        VerifyTurfEdges(woodland.GetNode<MeshInstance3D>("MeadowTurf").Mesh);
-        VerifyTrunks(woodland.GetNode<Node3D>("PineSites"));
-        await VerifyGrassSeats(woodland);
-        survey.QueueFree();
-        await ToSignal(this, SignalName.ProcessFrame);
+        await VerifyStationViewpoints();
+        await VerifyFormerWoodland();
         GD.Print("Scene contacts passed.");
         Quit();
     }
 
-    private static void VerifyMarkerRebinding(Survey survey)
+    private async Task VerifyStationViewpoints()
     {
-        var point = (ObservationPoint)survey.Tour.Viewpoints.GetNode<ObservationPoint>("WatchOffice").Duplicate();
-        point.Attach(survey.Station);
+        var visit = StationCameraFixture.Create();
+        Root.AddChild(visit);
+        await WaitForPhysics();
+        VerifyAuthoredEyes(visit);
+        VerifyMarkerRebinding(visit);
+        await VerifyShorelineZoom(visit);
+        visit.QueueFree();
+        await ToSignal(visit, Node.SignalName.TreeExited);
+        await ToSignal(this, SignalName.ProcessFrame);
+    }
+
+    private async Task VerifyFormerWoodland()
+    {
+        var station = FormerWatchStation.Create();
+        Root.AddChild(station);
+        var woodland = station.GetNode<Woodland>("BasaltIsland/Woodland");
+        VerifyTurfEdges(woodland.GetNode<MeshInstance3D>("MeadowTurf").Mesh);
+        VerifyTrunks(woodland.GetNode<Node3D>("PineSites"));
+        await VerifyGrassSeats(woodland);
+        station.QueueFree();
+        await ToSignal(station, Node.SignalName.TreeExited);
+    }
+
+    private static void VerifyMarkerRebinding(StationCameraFixture visit)
+    {
+        var point = (ObservationPoint)visit.Viewpoints.GetNode<ObservationPoint>("WatchOffice").Duplicate();
+        point.Attach(visit.Station);
         var mountedPosition = point.EyePosition();
         point.EyeMarker = new NodePath("MissingMarker");
         bool rejected = false;
         try
         {
-            point.Attach(survey.Station);
+            point.Attach(visit.Station);
         }
         catch (InvalidOperationException)
         {
@@ -49,19 +64,19 @@ public partial class SceneContacts : AsyncSceneTest
         if (!rejected || !point.EyePosition().IsEqualApprox(mountedPosition))
             throw new InvalidOperationException("An invalid marker must be rejected without changing the active eye.");
         point.EyeMarker = new NodePath();
-        point.Attach(survey.Station);
-        var anchor = survey.Station.GetNode<Node3D>(point.Facility);
+        point.Attach(visit.Station);
+        var anchor = visit.Station.GetNode<Node3D>(point.Facility);
         if (!point.EyePosition().IsEqualApprox(anchor.ToGlobal(point.Position)))
             throw new InvalidOperationException("Clearing the marker did not restore the local eye position.");
         point.Free();
     }
 
-    private void VerifyAuthoredEyes(Survey survey)
+    private void VerifyAuthoredEyes(StationCameraFixture visit)
     {
-        var camera = survey.Rig.Camera;
-        foreach (ObservationPoint point in survey.Tour.Viewpoints.GetChildren())
+        var camera = visit.Camera;
+        foreach (ObservationPoint point in visit.Viewpoints.GetChildren())
         {
-            survey.Rig.Frame(point);
+            visit.Frame(point);
             using var query = EyeQuery(camera);
             var geometry = camera.GetWorld3D().DirectSpaceState.IntersectShape(query, 1);
             if (geometry.Count > 0)
@@ -69,25 +84,41 @@ public partial class SceneContacts : AsyncSceneTest
         }
     }
 
-    private async Task VerifyShorelineZoom(Survey survey)
+    private async Task VerifyShorelineZoom(StationCameraFixture visit)
     {
-        var rig = survey.Rig;
-        var view = survey.Tour.Viewpoints.GetNode<ObservationPoint>("OpenWater");
-        rig.Frame(view);
-        var eye = rig.Camera.GlobalPosition;
-        using var query = EyeQuery(rig.Camera);
-        query.Motion = (view.TargetPosition() - eye) * (1f - SurveyZoomFloor);
-        var safe = rig.GetWorld3D().DirectSpaceState.CastMotion(query)[0];
+        var camera = new DebugCamera();
+        visit.Station.AddChild(camera);
+        camera.Bind(visit);
+        var view = AttachShorelineProbe(visit);
+        camera.Inspect(view);
+        camera.SetInputEnabled(true);
+        var eye = camera.GlobalPosition;
+        using var query = EyeQuery(camera);
+        query.Motion = (view.TargetPosition() - eye) * (1f - DebugCamera.MinimumOrbitZoom);
+        var safe = camera.GetWorld3D().DirectSpaceState.CastMotion(query)[0];
         if (safe >= 1f) throw new InvalidOperationException("The shoreline probe no longer crosses a cliff.");
-        Wheel(rig, MouseButton.WheelUp, 20);
+        Wheel(camera, MouseButton.WheelUp, 20);
         await WaitForPhysics();
-        var blocked = rig.Camera.GlobalPosition;
+        var blocked = camera.GlobalPosition;
         if (blocked.DistanceTo(eye + query.Motion * safe) > ContactTolerance)
             throw new InvalidOperationException($"Orbit zoom crossed the near cliff at {blocked}.");
-        Wheel(rig, MouseButton.WheelDown, 2);
+        Wheel(camera, MouseButton.WheelDown, 2);
         await WaitForPhysics();
-        if (rig.Camera.GlobalPosition.DistanceTo(eye) >= blocked.DistanceTo(eye))
+        if (camera.GlobalPosition.DistanceTo(eye) >= blocked.DistanceTo(eye))
             throw new InvalidOperationException("Orbit zoom could not back away from the cliff.");
+        visit.Frame(view);
+        camera.QueueFree();
+    }
+
+    private static ObservationPoint AttachShorelineProbe(StationCameraFixture visit)
+    {
+        var point = (ObservationPoint)visit.Viewpoints.GetNode<ObservationPoint>("OpenWater").Duplicate();
+        point.Name = "ShorelineZoomProbe";
+        // The framing target is in front of the current cliff. Keep its sightline and reach through the rock.
+        point.Sightline = point.Position.Lerp(point.Sightline, ShorelineProbeReachScale);
+        visit.Viewpoints.AddChild(point);
+        point.Attach(visit.Station);
+        return point;
     }
 
     private PhysicsShapeQueryParameters3D EyeQuery(Camera3D camera)
@@ -96,10 +127,11 @@ public partial class SceneContacts : AsyncSceneTest
         return new PhysicsShapeQueryParameters3D { Shape = _eye, Transform = camera.GlobalTransform };
     }
 
-    private static void Wheel(SurveyCamera rig, MouseButton button, int count)
+    private static void Wheel(DebugCamera camera, MouseButton button, int count)
     {
         using var input = new InputEventMouseButton { ButtonIndex = button, Pressed = true };
-        for (int i = 0; i < count; i++) rig._UnhandledInput(input);
+        for (int i = 0; i < count; i++)
+            if (!camera.HandleInput(input)) throw new InvalidOperationException("The debug camera rejected a zoom step.");
     }
 
     private async Task WaitForPhysics()

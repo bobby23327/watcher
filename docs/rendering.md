@@ -27,8 +27,8 @@ flowchart TD
     G --> H["Canvas 层：-2 水线 / -1 暗部颗粒 / 0 离水湿膜 / 1 风雨镜头 / 2 暂停 / 8 设置"]
 ```
 
-1. `IslandVisit` 装配站点和相机合成器。F5 从加载场景进入正式巡视，Debug 导览复用当前岛和油画设置，F6 装配独立导览。设置预览在开启期间使用独立 `SubViewport` 共享世界和合成器。[场景](../game/island_visit.tscn) · [设置预览](../game/settings/LighthousePreview.cs)
-2. Forward+ 在 `PostSky` 合成可见云和远雨。局部岸雾密度交给原生体积雾受光并沿相机深度积分，随场景几何、阴影、海面和透明物进入 HDR 场景颜色。玩家默认镜头 FOV 74°、近裁面 0.06 m，玩家和导览的远裁面为 8,000 m。[玩家场景](../game/player.tscn) · [云合成器](../world/weather/cloud_rendering/CloudRenderEffect.cs) · [岸雾](guides/storm-effects.md#拍岸飞沫与浪尖飞沫)
+1. `IslandVisit` 装配站点和相机合成器。F5 从加载场景进入正式巡视，Debug 控制台复用当前岛和相机合成器。设置预览在开启期间使用独立 `SubViewport` 共享世界和合成器。[场景](../game/island_visit.tscn) · [设置预览](../game/settings/LighthousePreview.cs)
+2. Forward+ 在 `PostSky` 合成可见云和远雨。局部岸雾密度交给原生体积雾受光并沿相机深度积分，随场景几何、阴影、海面和透明物进入 HDR 场景颜色。玩家默认镜头 FOV 74°、近裁面 0.06 m，玩家和调试镜头的远裁面为 8,000 m。[玩家场景](../game/player.tscn) · [云合成器](../world/weather/cloud_rendering/CloudRenderEffect.cs) · [岸雾](guides/storm-effects.md#拍岸飞沫与浪尖飞沫)
 3. `PostTransparent` 中，空气视图合成启用的半分辨率飞沫、油画和远光。水下视图先用 HDR 颜色和深度做 RGB 吸收与散射，再进行油画合成。随后由引擎处理远焦、辉光、色调映射和颜色校正。[飞沫合成](../world/weather/shore_impact/ShoreSprayHalfView.cs) · [水下合成器](../world/weather/submersion/UnderwaterOpticsEffect.cs) · [油画合成器](../world/materials/oil_paint/OilPaintEffect.cs)
 4. Canvas 层按水线 −2、暗部颗粒 −1、离水湿膜 0、风雨镜头 1、暂停 2、设置 8 绘制。半浸没在水线层合并两侧，稳定全潜显示独立的全分辨率水下目标，主视口保留空气雾缓冲。[水线分层](../world/weather/submersion/submersion.tscn) · [视口切换](../world/weather/submersion/WaterlineView.cs)
 
@@ -42,8 +42,8 @@ flowchart TD
 
 | 想区分的现象 | 快速排查手段 |
 | --- | --- |
-| 厚涂材质 vs 屏幕油画 vs 显示层 | 进开发导览将环境倍率设为 `0×` 固定日照；`F3` 调参面板用分屏看原画与油画边界，`F4` 瞬时关闭全屏油画看材质本身与后续色调映射，`F2` 切 Rec.709 灰阶核对明度。[油画回归](guides/oil-paint.md#回归) |
+| 厚涂材质 vs 屏幕油画 vs 显示层 | 在控制台将环境倍率设为 `0×` 固定日照。`F3` 调参面板用分屏看原画与油画边界，`F4` 瞬时关闭全屏油画看材质本身与后续色调映射，`F2` 切 Rec.709 灰阶核对明度。[油画回归](guides/oil-paint.md#回归) |
 | 近雾 vs 远光锥 vs 反弹光 vs 积水倒影 | 灯室南门侧望窗框看近场体积影，外海低机位看公里级远光锥，黄昏上副岛桥头看画外灯口在积水中的倒影，近崖看直接阴影区的体素反弹暖光；固定灯塔相位后切电源与滤色对照。[灯塔回归](guides/lighting.md#回归) |
 | 云影 vs 天空反射 vs 浅水折射与潮池 | 固定日间时刻对照塔墙、崖面与海面的同一云影；沙湾退涨时用正面与掠射两角度比较同波相的水线、浅水焦散、湿砂和泡沫。[海岸回归](guides/coast.md#回归) · [云回归](guides/cloud-rendering.md#回归) |
 
-复测与对照帧必须记录：**F5/F6 入口、观察相机、窗口及内部 3D 尺寸、MSAA、飞沫模式、天气过程或预设与种子、太阳时、环境倍率、波相、灯塔相位、HDR/SDR 输出状态**。像素回归用固定步进，玩家帧率对照用墙钟，完整方法见[构建与验证](validation.md)和[性能复测](guides/performance.md)。
+复测与对照帧必须记录：**运行场景、观察相机、窗口及内部 3D 尺寸、MSAA、飞沫模式、天气过程或预设与种子、太阳时、环境倍率、波相、灯塔相位、HDR/SDR 输出状态**。像素回归用固定步进，玩家帧率对照用墙钟，完整方法见[构建与验证](validation.md)和[性能复测](guides/performance.md)。

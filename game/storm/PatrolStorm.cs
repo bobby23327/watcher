@@ -70,12 +70,14 @@ public partial class PatrolStorm : Node
         foreach (AudioStreamPlayer foot in boots.GetChildren()) foot.Bus = bus;
     }
 
-    internal void SetControlled(bool active)
+    internal void SetControlled(bool active, bool inputAvailable)
     {
         _controlled = active;
-        _interaction.SetControlled(active);
+        SetInputAvailable(inputAvailable);
         Reset();
     }
+
+    internal void SetInputAvailable(bool available) => _interaction.SetControlled(available);
 
     internal void Reset()
     {

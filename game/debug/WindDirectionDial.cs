@@ -17,6 +17,7 @@ public partial class WindDirectionDial : Control
 
     public void SetBearing(float degrees)
     {
+        if (_bearing == degrees) return;
         _bearing = degrees;
         QueueRedraw();
     }

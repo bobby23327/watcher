@@ -23,9 +23,11 @@ internal sealed partial class VoyageRuntime
     private VoyageBeacon BearingTarget => _tunedBeacon ?? _chart.BeaconFrom(_lastBerth.Id);
     private bool CanTuneBeacon => _player.Piloting && _chart.Berths.Count > 2;
 
+    internal void ClearPendingInteraction() => _requested = Interaction.None;
+
     internal bool ReceiveInput(InputEvent input)
     {
-        if (!_playerActive) return false;
+        if (!HasPatrolInput) return false;
         if (_pending != null) return RetryPlacement(input);
         Interaction requested = Interaction.None;
         if (input.IsActionPressed(UseAction)) requested = ShoreInteraction();
@@ -107,7 +109,7 @@ internal sealed partial class VoyageRuntime
         var requested = _requested;
         _requested = Interaction.None;
         if (requested == Interaction.RetryShore) { _stream.Retry(); return; }
-        if (!_playerActive || _waitingForShore) return;
+        if (!HasPatrolInput || _waitingForShore) return;
         switch (requested)
         {
             case Interaction.Helm: ToggleHelm(); break;

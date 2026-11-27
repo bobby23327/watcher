@@ -1,6 +1,6 @@
 [gd_scene format=3]
 
-[ext_resource type="Script" path="res://survey/OilPaintPanel.cs" id="1"]
+[ext_resource type="Script" path="res://game/debug/render/OilPaintPanel.cs" id="1"]
 
 [sub_resource type="StyleBoxFlat" id="Paper"]
 bg_color = Color(0.04,0.065,0.077,0.96)
@@ -13,13 +13,7 @@ content_margin_bottom = 12.0
 
 [node name="OilPaintPanel" type="PanelContainer"]
 visible = false
-anchor_left = 1.0
-anchor_right = 1.0
-anchor_bottom = 1.0
-offset_left = -378.0
-offset_right = -22.0
-offset_top = 72.0
-offset_bottom = -76.0
+size_flags_horizontal = 3
 theme_override_styles/panel = SubResource("Paper")
 script = ExtResource("1")
 
@@ -38,13 +32,11 @@ text = "油画滤镜"
 unique_name_in_owner = true
 text = "启用"
 button_pressed = true
-focus_mode = 0
 
 [node name="Close" type="Button" parent="Stack/Header"]
 unique_name_in_owner = true
 text = "×"
-tooltip_text = "收起面板  F3"
-focus_mode = 0
+tooltip_text = "收起油画参数"
 
 [node name="PresetRow" type="HBoxContainer" parent="Stack"]
 
@@ -54,7 +46,6 @@ text = "预设"
 [node name="Presets" type="OptionButton" parent="Stack/PresetRow"]
 unique_name_in_owner = true
 size_flags_horizontal = 3
-focus_mode = 0
 
 [node name="Method" type="HBoxContainer" parent="Stack"]
 
@@ -64,7 +55,6 @@ text = "算法"
 [node name="Algorithm" type="OptionButton" parent="Stack/Method"]
 unique_name_in_owner = true
 size_flags_horizontal = 3
-focus_mode = 0
 
 [node name="GlobalDial" type="VBoxContainer" parent="Stack"]
 unique_name_in_owner = true
@@ -72,7 +62,6 @@ unique_name_in_owner = true
 [node name="Compare" type="CheckButton" parent="Stack"]
 unique_name_in_owner = true
 text = "分屏对照 · 左原画 / 右油画"
-focus_mode = 0
 
 [node name="Divider" type="HSlider" parent="Stack"]
 unique_name_in_owner = true
@@ -88,12 +77,7 @@ scrollable = false
 unique_name_in_owner = true
 tab_alignment = 1
 
-[node name="Scroll" type="ScrollContainer" parent="Stack"]
-unique_name_in_owner = true
-size_flags_vertical = 3
-horizontal_scroll_mode = 0
-
-[node name="Dials" type="VBoxContainer" parent="Stack/Scroll"]
+[node name="Dials" type="VBoxContainer" parent="Stack"]
 unique_name_in_owner = true
 size_flags_horizontal = 3
 theme_override_constants/separation = 8
@@ -110,15 +94,12 @@ theme_override_colors/font_color = Color(0.88,0.77,0.58,1)
 unique_name_in_owner = true
 text = "保存此组"
 tooltip_text = "将当前参数存入本机"
-focus_mode = 0
 
 [node name="Load" type="Button" parent="Stack/Footer"]
 unique_name_in_owner = true
 text = "读回"
-focus_mode = 0
 
 [node name="Reset" type="Button" parent="Stack/Footer"]
 unique_name_in_owner = true
 size_flags_horizontal = 10
 text = "恢复默认"
-focus_mode = 0

@@ -23,8 +23,11 @@
 # 无图形的站点冒烟检查
 & .\tools\godot.ps1 --headless --fixed-fps 60 --script res://tests/StationSmoke.cs
 
-# F5 巡视中的剧情时钟、角色输入和开发导览
+# F5 巡视中的剧情时钟和镜头交接
 & .\tools\godot.ps1 --headless --fixed-fps 60 --script res://tests/PlayerPatrol.cs '--' --daylight-only
+
+# 运行时调试控制台及航程存档
+& .\tools\godot.ps1 --headless --fixed-fps 60 --script res://tests/RuntimeDebugConsoleTest.cs
 
 # 纯 .NET 领域规则测试
 dotnet test architecture/Watcher.Domain.Tests/Watcher.Domain.Tests.csproj
@@ -40,7 +43,7 @@ dotnet test architecture/Watcher.Domain.Tests/Watcher.Domain.Tests.csproj
 | 改动范围 | 首选验证与入口 |
 | --- | --- |
 | [Watcher.Domain](../architecture/Watcher.Domain/) 中的纯规则 | `dotnet test architecture/Watcher.Domain.Tests/Watcher.Domain.Tests.csproj` |
-| 正式入口、输入、导览切换、双实例、碰撞 | [站点与巡视回归](guides/runtime.md#回归) |
+| 正式入口、输入、调试控制台、双实例、碰撞 | [站点与巡视回归](guides/runtime.md#回归) |
 | 群岛航行、工作艇、流送缓存、海图与导出 | [群岛航行回归](guides/voyage.md#回归) |
 | 双岛地形、建筑、桥梁接缝、设施与海鸥 | [岛体与资产回归](guides/assets.md#回归) |
 | 天气时序、局地采样、风雨接管 | [天气回归](guides/weather-runtime.md#回归) |

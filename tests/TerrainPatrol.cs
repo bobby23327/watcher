@@ -8,22 +8,20 @@ public partial class TerrainPatrol : AsyncSceneTest
     private const int LegTimeout = 480;
     private const float Arrival = CoastalTraversal.ArrivalRadius;
     private SurveyWalker _walker;
-    private SurveyCamera _rig;
+    private Camera3D _camera;
     private float _metres;
 
     protected override async Task RunTest()
     {
-        var survey = FormerWatchStation.Survey();
-        Root.AddChild(survey);
-        _rig = survey.Rig;
-        _walker = _rig.Walker;
-        _rig.ToggleWalk();
-        _rig.SetPhysicsProcess(false);
+        var visit = FormerWatchStation.BridgeVisit();
+        Root.AddChild(visit);
+        _camera = visit.Camera;
+        _walker = visit.AddWalker();
         foreach (var profile in SiteLayout.Routes)
             await RoundTrip(profile.Station, profile.SurveyedWaypoints());
         await RoundTrip("suspension approach", CoastalLayout.MainApproach);
         await RoundTrip("skerry ascent", CoastalLayout.SatelliteClimb.Select(p => p + CoastalLayout.SatelliteOrigin).ToArray());
-        survey.QueueFree();
+        visit.QueueFree();
         await ToSignal(this, SignalName.ProcessFrame);
         GD.Print($"Terrain patrol: seven round trips, {_metres:F1} metres, all waypoints reached.");
         Quit();
@@ -56,6 +54,6 @@ public partial class TerrainPatrol : AsyncSceneTest
         var previous = _walker.GlobalPosition;
         _walker.AdvanceMotion(direction, false, false, 0f, CoastalTraversal.PhysicsStep);
         _metres += _walker.GlobalPosition.DistanceTo(previous);
-        _rig.Camera.GlobalPosition = _walker.EyePosition();
+        _camera.GlobalPosition = _walker.EyePosition();
     }
 }

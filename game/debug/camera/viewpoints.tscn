@@ -1,6 +1,6 @@
 [gd_scene load_steps=2 format=3]
 
-[ext_resource type="Script" path="res://survey/ObservationPoint.cs" id="1"]
+[ext_resource type="Script" path="res://game/camera/ObservationPoint.cs" id="1"]
 
 [node name="Viewpoints" type="Node3D"]
 
@@ -64,7 +64,6 @@ EyeMarker = NodePath("GuideEye")
 TargetMarker = NodePath("GuideTarget")
 FieldOfView = 76.0
 Enclosed = true
-WalkFromEye = true
 
 [node name="WatchOffice" type="Marker3D" parent="."]
 script = ExtResource("1")
@@ -74,7 +73,6 @@ EyeMarker = NodePath("GuideEye")
 TargetMarker = NodePath("GuideTarget")
 FieldOfView = 74.0
 Enclosed = true
-WalkFromEye = true
 
 [node name="LensChamber" type="Marker3D" parent="."]
 script = ExtResource("1")
@@ -84,7 +82,6 @@ EyeMarker = NodePath("GuideEye")
 TargetMarker = NodePath("GuideTarget")
 FieldOfView = 77.0
 Enclosed = true
-WalkFromEye = true
 
 [node name="OpenWater" type="Marker3D" parent="."]
 position = Vector3(-101, 14, 116)
@@ -123,7 +120,6 @@ script = ExtResource("1")
 Title = "海峡高桥"
 Sightline = Vector3(-34, 68, 1)
 FieldOfView = 74.0
-WalkFromEye = true
 
 [node name="TidalStrand" type="Marker3D" parent="."]
 position = Vector3(53, 2.35, -118)
@@ -131,7 +127,6 @@ script = ExtResource("1")
 Title = "潮洞入口"
 Sightline = Vector3(35, 1.4, -111)
 FieldOfView = 70.0
-WalkFromEye = true
 
 [node name="ReefDive" type="Marker3D" parent="."]
 position = Vector3(-36, -3.8, -47)
@@ -139,7 +134,6 @@ script = ExtResource("1")
 Title = "近岸潜水点"
 Sightline = Vector3(-59, -4, -50)
 FieldOfView = 72.0
-WalkFromEye = true
 
 [node name="OuterLookout" type="Marker3D" parent="."]
 position = Vector3(44, 37.67, -49)
@@ -147,7 +141,6 @@ script = ExtResource("1")
 Title = "副岛瞭望岩台"
 Sightline = Vector3(-12.45, 108, -6.65)
 FieldOfView = 60.0
-WalkFromEye = true
 
 [node name="WindPines" type="Marker3D" parent="."]
 position = Vector3(-34.38, 60.32, -13.9)
@@ -155,4 +148,3 @@ script = ExtResource("1")
 Title = "背海山径折返点"
 Sightline = Vector3(-52, 50, -1)
 FieldOfView = 65.0
-WalkFromEye = true

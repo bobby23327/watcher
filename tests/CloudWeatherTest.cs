@@ -4,7 +4,7 @@ using System.Threading.Tasks;
 
 public partial class CloudWeatherTest : AsyncSceneTest
 {
-    private Survey _survey;
+    private StationCameraFixture _visit;
     private Weather _weather;
     private ShaderMaterial _sky;
     private GpuParticles3D _rain;
@@ -13,9 +13,9 @@ public partial class CloudWeatherTest : AsyncSceneTest
 
     protected override async Task RunTest()
     {
-        _survey = GD.Load<PackedScene>("res://survey/island_survey.tscn").Instantiate<Survey>();
-        Root.AddChild(_survey);
-        _weather = _survey.Station.Ocean;
+        _visit = StationCameraFixture.Create();
+        Root.AddChild(_visit);
+        _weather = _visit.Station.Ocean;
         _sky = _weather.GetNode<MaritimeLight>("MaritimeAir").Clouds;
         _rain = _weather.GetNode<GpuParticles3D>("Rain");
         _weather.TransitionSeconds = 0.1f;
@@ -121,8 +121,8 @@ public partial class CloudWeatherTest : AsyncSceneTest
         for (int i = 0; i < 15; i++) await ToSignal(this, SignalName.ProcessFrame);
         Require(Cover == 1 && _rain.Emitting && _weather.Conditions.RainRate == _weather.StormWeather.RainRate
             && _weather.Conditions.WindSpeed == 11, "Closed deck did not produce heavy rain with the selected wind.");
-        Require(_survey.Station.Weather == WatchStation.SeaState.Squall && _weather.Preset == WeatherPreset.Mammatus
-            && _survey.Display.WeatherButtons.GetChild<Button>((int)WeatherPreset.Mammatus).ButtonPressed,
+        Require(_visit.Station.Weather == WatchStation.SeaState.Squall && _weather.Preset == WeatherPreset.Mammatus
+            && _weather.ControlMode == WeatherControlMode.PresetPreview,
             "The downpour changed the selected weather or failed to reach the station.");
     }
 
@@ -197,8 +197,7 @@ public partial class CloudWeatherTest : AsyncSceneTest
         GD.Print($"Mammatus deck at {progress:P0}: {fraction:P1} of sky directions covered.");
     }
 
-    private void Select(WeatherPreset preset) => _survey.Display.WeatherButtons.GetChild<Button>((int)preset)
-        .EmitSignal(BaseButton.SignalName.Pressed);
+    private void Select(WeatherPreset preset) => _weather.ReplayPreview(preset);
     private bool Compact() => _sky.GetShaderParameter("compact_cell").AsBool();
     private static void Require(bool condition, string message)
     {

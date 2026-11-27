@@ -5,7 +5,10 @@ using System.Threading.Tasks;
 
 public partial class SpecialSeaIntegrationTest : AsyncSceneTest
 {
-    private Survey _visit;
+    private readonly record struct CoastShot(float Offset, float Tangent, float Clearance, float Fov, float LookOffset);
+    private static readonly CoastShot BeachShot = new(12f, 33f, 10f, 58f, 5f);
+    private static readonly CoastShot WallShot = new(8f, 9f, 4f, 48f, 0f);
+    private const float RogueClearance = 3f, RogueBackoff = 12f;
     private Node3D _scene;
     private Camera3D _camera;
     private Ocean _sea;
@@ -17,7 +20,7 @@ public partial class SpecialSeaIntegrationTest : AsyncSceneTest
     protected override async Task RunTest()
     {
         _graphics = RenderingServer.GetRenderingDevice() != null;
-        if (_graphics) SetUpGuide();
+        if (_graphics) SetUpStation();
         else SetUpHeadlessCoast();
         _sea.SetProcess(false);
         _sea.EnvironmentRate = 1;
@@ -34,18 +37,16 @@ public partial class SpecialSeaIntegrationTest : AsyncSceneTest
         Quit();
     }
 
-    private void SetUpGuide()
+    private void SetUpStation()
     {
-        _visit = GD.Load<PackedScene>("res://survey/island_survey.tscn").Instantiate<Survey>();
-        _scene = _visit;
-        Root.AddChild(_visit);
-        _visit.Station.Ocean.ReplayPreview(WeatherPreset.SeaBreeze);
-        _visit.Station.Clock.SetHour(12);
-        _visit.Station.Clock.SetRateMultiplier(0);
-        _visit.Rig.SetPhysicsProcess(false);
-        _visit.Display.ToggleConditions();
-        _sea = _visit.Station.Ocean.Sea;
-        _camera = _visit.Rig.Camera;
+        var visit = StationCameraFixture.Create();
+        _scene = visit;
+        Root.AddChild(visit);
+        visit.Station.Ocean.ReplayPreview(WeatherPreset.SeaBreeze);
+        visit.Station.Clock.SetHour(12);
+        visit.Station.Clock.SetRateMultiplier(0);
+        _sea = visit.Station.Ocean.Sea;
+        _camera = visit.Camera;
     }
 
     private void SetUpHeadlessCoast()
@@ -60,19 +61,43 @@ public partial class SpecialSeaIntegrationTest : AsyncSceneTest
         _camera.LookAtFromPosition(new(20, 12, 75), new(0, 0, 25), Vector3.Up);
     }
 
-    private void Press(string name)
+    private void StartWave(SpecialWave wave)
     {
-        if (!_graphics)
+        if (!_sea.TryStartWave(wave, _sea.WaveAim(_camera), out var site))
+            throw new InvalidOperationException($"No suitable wave site for {wave}.");
+        if (_graphics) FrameWave(wave, site);
+    }
+
+    private void FrameWave(SpecialWave wave, Ocean.WaveSite site)
+    {
+        bool atWall = wave == SpecialWave.Clapotis;
+        var center = atWall ? Clapotis.JetSource(_sea.SpecialWaves.Parameters(wave)) : site.Position;
+        var target = _sea.ToGlobal(new Vector3(center.X, 0, center.Y));
+        target.Y = HeightAt(target);
+        var heading = _sea.GlobalBasis * new Vector3(site.Direction.X, 0f, site.Direction.Y);
+        if (wave == SpecialWave.RogueWave)
         {
-            var wave = Enum.Parse<SpecialWave>(name);
-            if (wave == SpecialWave.Clapotis && _sea.SpecialWaves.Active(wave)) _sea.StopWave(wave);
-            else if (!_sea.TryStartWave(wave, _sea.WaveAim(_camera), out _)) throw new InvalidOperationException(name);
+            FrameRogue(target, heading);
             return;
         }
-        var button = _visit.Display.GetNode<Button>("%" + name);
-        if (!button.IsVisibleInTree() || button.Disabled) throw new InvalidOperationException($"Unavailable guide control {name}.");
-        button.EmitSignal(BaseButton.SignalName.Pressed);
+        var outward = atWall ? heading : -heading;
+        var shot = atWall ? WallShot : BeachShot;
+        var eye = target + outward * shot.Offset + outward.Cross(Vector3.Up) * shot.Tangent;
+        eye.Y = Mathf.Max(target.Y, HeightAt(eye)) + shot.Clearance;
+        _camera.Fov = shot.Fov;
+        _camera.LookAtFromPosition(eye, target + outward * shot.LookOffset, Vector3.Up);
     }
+
+    private void FrameRogue(Vector3 target, Vector3 heading)
+    {
+        var eye = _camera.GlobalPosition;
+        eye.Y = Mathf.Max(eye.Y, HeightAt(eye) + RogueClearance);
+        if (new Vector2(eye.X - target.X, eye.Z - target.Z).LengthSquared() < RogueClearance * RogueClearance)
+            eye -= heading * RogueBackoff;
+        _camera.LookAtFromPosition(eye, target, Vector3.Up);
+    }
+
+    private float HeightAt(Vector3 point) => _sea.SampleHeight(new Vector2(point.X, point.Z));
 
     private void AdvanceTo(float time)
     {
@@ -85,8 +110,8 @@ public partial class SpecialSeaIntegrationTest : AsyncSceneTest
 
     private async Task CheckSet()
     {
-        Press("CleanupSet");
         var wave = SpecialWave.CleanupSet;
+        StartWave(wave);
         if (!_sea.SpecialWaves.Active(wave)) throw new InvalidOperationException("No beach selected.");
         var target = Xy(Param(wave, 0));
         float start = _sea.SpecialWaves.Clock;
@@ -98,7 +123,7 @@ public partial class SpecialSeaIntegrationTest : AsyncSceneTest
             AdvanceTo(start + 29f + 8f * i);
             await CheckWaterline(target);
         }
-        GD.Print($"Cleanup set: four measured crests at the guide beach {target}.");
+        GD.Print($"Cleanup set: four measured crests at the selected beach {target}.");
         await Capture("cleanup");
         AdvanceTo(start + 96f);
         if (_sea.SpecialWaves.Active(wave)) throw new InvalidOperationException("The set did not leave the coast.");
@@ -109,8 +134,8 @@ public partial class SpecialSeaIntegrationTest : AsyncSceneTest
         _camera.LookAtFromPosition(new(-80, 9, -55), new(-160, 3, -75));
         var baselineSite = _sea.WaveAim(_camera);
         float hs = await MeasureBackground(baselineSite);
-        Press("RogueWave");
         var wave = SpecialWave.RogueWave;
+        StartWave(wave);
         if (!_sea.SpecialWaves.Active(wave)) throw new InvalidOperationException("Missing rogue event.");
         var target = Xy(Param(wave, 0));
         if (baselineSite.DistanceTo(target) > 0.01f) throw new InvalidOperationException("The offshore Hs reference moved.");
@@ -173,7 +198,7 @@ public partial class SpecialSeaIntegrationTest : AsyncSceneTest
         var spray = _sea.GetNode<ClapotisSpray>("ClapotisSpray");
         if (spray.Visible || spray.Multimesh == null)
             throw new InvalidOperationException("Standing spray must be prepared and hidden before the first event.");
-        Press("Clapotis");
+        StartWave(SpecialWave.Clapotis);
         if (!_sea.SpecialWaves.Active(SpecialWave.Clapotis)) throw new InvalidOperationException("No reflecting wall selected.");
         var jet = Clapotis.JetSource(_sea.SpecialWaves.Parameters(SpecialWave.Clapotis));
         float start = _sea.SpecialWaves.Clock;
@@ -190,11 +215,11 @@ public partial class SpecialSeaIntegrationTest : AsyncSceneTest
         _sea.EnvironmentRate = 20;
         _sea._Process(0.2);
         if (_sea.SampleDrift(jet) == still) throw new InvalidOperationException("Standing sea did not resume.");
-        Press("Clapotis");
+        _sea.StopWave(SpecialWave.Clapotis);
         if (_sea.SpecialWaves.Mask != 0 || spray.Visible)
             throw new InvalidOperationException("The wall effect remained after disabling it.");
         _sea.EnvironmentRate = 1;
-        GD.Print($"Clapotis: guide wall and stationary spray at {jet}; 0x and 20x passed.");
+        GD.Print($"Clapotis: wall and stationary spray at {jet}; 0x and 20x passed.");
     }
 
     private void CheckProgram()
@@ -255,10 +280,8 @@ public partial class SpecialSeaIntegrationTest : AsyncSceneTest
     private async Task Capture(string name)
     {
         if (!_graphics) return;
-        _visit.Display.Hide();
         await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
         using var image = Root.GetTexture().GetImage();
         if (image.SavePng($"res://.godot/sea-{name}.png") != Error.Ok) throw new InvalidOperationException("Cannot save sea capture.");
-        _visit.Display.Show();
     }
 }

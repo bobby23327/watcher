@@ -19,7 +19,7 @@ internal sealed class PatrolWaveProgram(int seed)
         if (storm < 0.35f)
         {
             _stormSeconds = _wallSurvey = 0;
-            if (ocean.SpecialWaves.Active(SpecialWave.Clapotis)) ocean.StopWave(SpecialWave.Clapotis);
+            if (ocean.PatrolClapotis) ocean.StopWave(SpecialWave.Clapotis);
             return;
         }
         if (storm < 0.65f) return;

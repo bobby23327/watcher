@@ -42,15 +42,19 @@ public partial class Ocean
     internal readonly record struct WaveSite(Vector2 Position, Vector2 Direction);
     private const float PreviewReach = 90f;
     private PatrolWaveProgram _patrolWaves;
+    private Camera3D _patrolWaveObserver;
     private ClapotisSpray _wallSpray;
     private WaveSite _standingSite;
+    internal bool PatrolClapotis { get; private set; }
     internal SpecialSea SpecialWaves => _oceanFft.Events;
     internal bool CanStartWave => _weatherBlend.Y < 0.99f;
 
-    internal void SetPatrolWaves(bool enabled, int seed)
+    internal void SetPatrolWaves(bool enabled, int seed, Camera3D observer = null)
     {
+        if (enabled) ArgumentNullException.ThrowIfNull(observer);
         _patrolWaves ??= new PatrolWaveProgram(seed);
         _patrolWaves.Enabled = enabled;
+        _patrolWaveObserver = enabled ? observer : null;
     }
 
     internal Vector2 WaveAim(Camera3D eye)
@@ -62,8 +66,9 @@ public partial class Ocean
 
     internal void StartPatrolWave(SpecialWave wave)
     {
-        var observer = GetViewport().GetCamera3D();
-        if (observer != null) TryStartWave(wave, WaveAim(observer), out _);
+        var observer = _patrolWaveObserver ?? GetViewport().GetCamera3D();
+        if (IsInstanceValid(observer) && TryStartWave(wave, WaveAim(observer), out _) && wave == SpecialWave.Clapotis)
+            PatrolClapotis = true;
     }
 
     internal bool TryStartWave(SpecialWave wave, Vector2 aim, out WaveSite site)
@@ -78,7 +83,8 @@ public partial class Ocean
                 if (!TryBeach(_shelterUpdates.Coast, aim, out site)) return false;
                 break;
             case SpecialWave.RogueWave:
-                site = new(FindOpenWater(aim), _oceanFft.IncidentHeading);
+                if (!TryFindOpenWater(aim, out var water)) return false;
+                site = new(water, _oceanFft.IncidentHeading);
                 break;
             case SpecialWave.Clapotis:
                 if (!ClapotisWall.TrySelect(_shelterUpdates.Coast, aim, _oceanFft.IncidentHeading, out var wall)) return false;
@@ -111,15 +117,22 @@ public partial class Ocean
         return float.IsFinite(nearest);
     }
 
-    private Vector2 FindOpenWater(Vector2 aim)
+    private bool TryFindOpenWater(Vector2 aim, out Vector2 position)
     {
         const float MinDepth = 4f, ProbeStep = 8f;
         var probe = aim;
         var seaward = -_oceanFft.IncidentHeading;
         int steps = Mathf.CeilToInt(TerrainSurvey.Bounds.Size.Length() / ProbeStep) + 1;
         for (int i = 0; i < steps; i++, probe += seaward * ProbeStep)
-            if (RogueDepthAt(probe) >= MinDepth) return probe;
-        throw new InvalidOperationException("No open water was found along the incoming swell.");
+        {
+            if (RogueDepthAt(probe) >= MinDepth)
+            {
+                position = probe;
+                return true;
+            }
+        }
+        position = default;
+        return false;
     }
 
     private float RogueDepthAt(Vector2 probe) => _voyageEnabled && !TerrainSurvey.Bounds.HasPoint(probe)
@@ -128,11 +141,13 @@ public partial class Ocean
     internal void StopWave(SpecialWave wave)
     {
         SpecialWaves.Stop(wave);
+        if (wave == SpecialWave.Clapotis) PatrolClapotis = false;
         PublishSpecialWaves();
     }
 
     internal void ClearSpecialWaves()
     {
+        PatrolClapotis = false;
         if (SpecialWaves.Mask == 0) return;
         SpecialWaves.Clear();
         PublishSpecialWaves();
