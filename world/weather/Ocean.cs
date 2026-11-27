@@ -594,12 +594,10 @@ public partial class Ocean : MeshInstance3D, IEnvironmentPlayback, IDriftSea, IS
     }
 
     private float SampleLocalTriangle(Vector2 local)
-        => LocateSurfaceTriangle(local).Height(local);
-
-    private SurfaceTriangle LocateSurfaceTriangle(Vector2 local)
     {
         var cell = SurfaceCellAt(local);
-        return LocateSurfaceTriangle(local, ref cell);
+        var triangle = LocateSurfaceTriangle(local, ref cell, out var weights);
+        return triangle.InterpolateHeight(weights);
     }
 
     private Vector2I SurfaceCellAt(Vector2 local)
@@ -609,22 +607,30 @@ public partial class Ocean : MeshInstance3D, IEnvironmentPlayback, IDriftSea, IS
         return (Vector2I)((grid + Vector2.One) * MeshHalfIntervals).Floor();
     }
 
-    private SurfaceTriangle LocateSurfaceTriangle(Vector2 local, ref Vector2I cell)
+    private SurfaceTriangle LocateSurfaceTriangle(Vector2 local, ref Vector2I cell, out Vector3 weights)
     {
-        for (int step = 0; step < MaxInverseSteps; step++)
+        if (TryLocateSurfaceTriangle(local, ref cell, MaxInverseSteps, out var triangle, out weights)) return triangle;
+        throw new InvalidOperationException($"Cannot locate ocean grid triangle at {local}.");
+    }
+
+    private bool TryLocateSurfaceTriangle(Vector2 local, ref Vector2I cell, int stepLimit, out SurfaceTriangle triangle, out Vector3 weights)
+    {
+        triangle = default;
+        weights = default;
+        for (int step = 0; step < stepLimit; step++)
         {
             Vector3 left = GridVertex(cell + Vector2I.Down), right = GridVertex(cell + Vector2I.Right);
             Vector2 diagonal = Xz(right - left);
             bool lower = diagonal.Cross(local - Xz(left)) <= 0;
             Vector3 corner = GridVertex(lower ? cell : cell + Vector2I.One);
-            var triangle = new SurfaceTriangle(corner, left, right);
-            var weights = triangle.Weights(local);
-            if (weights.Y >= -0.00001f && weights.Z >= -0.00001f) return triangle;
+            triangle = new SurfaceTriangle(corner, left, right);
+            weights = triangle.Weights(local);
+            if (weights.Y >= SurfaceEdgeTolerance && weights.Z >= SurfaceEdgeTolerance) return true;
             // Horizontal orbital displacement can put the visible point in the neighbouring grid cell.
             cell += lower ? (weights.Y < weights.Z ? Vector2I.Up : Vector2I.Left)
                 : (weights.Y < weights.Z ? Vector2I.Right : Vector2I.Down);
         }
-        throw new InvalidOperationException($"Cannot locate ocean grid triangle at {local}.");
+        return false;
     }
 
     private static Vector2 Xz(Vector3 point) => new(point.X, point.Z);

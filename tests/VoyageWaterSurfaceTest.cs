@@ -7,6 +7,7 @@ public partial class VoyageWaterSurfaceTest : AsyncSceneTest
     private const float MaximumGridOffsetMeters = 1.3f;
     private const float MaximumNearColorError = 0.002f;
     private const float MaximumFadeColorError = 0.006f;
+    private const float MaximumDeckDepthErrorMeters = 0.0001f;
     private const float MinimumSurfaceContrast = 0.08f;
     private const float WaveSeconds = 31.375f;
     private const int SettleFrames = 4;
@@ -27,9 +28,34 @@ public partial class VoyageWaterSurfaceTest : AsyncSceneTest
             await CompareDepths("fade", 32f, 48f, 13.9f, 14.1f, MaximumFadeColorError);
         }
         CheckGridAlongRoute();
+        CheckHarbourDeckDepths();
         _eye.QueueFree();
         _station.QueueFree();
         Quit();
+    }
+
+    private void CheckHarbourDeckDepths()
+    {
+        var harbour = new Vector2(-41f, 56f);
+        Vector2 local = harbour - Rebase;
+        _eye.Position = new Vector3(local.X, 3f, local.Y);
+        _sea.SetSeaState(Vector2.Right);
+        _sea.SetAirVelocity(Vector2.Right * AirConditions.GaleSpeed);
+        _sea._Process(0);
+
+        // A batch can cross the rail span, revisit a triangle, or move beyond the local walk.
+        Span<Vector3> points = [new(local.X - 1.6f, 1.4f, local.Y), new(local.X + 1.6f, 1.4f, local.Y),
+            new(local.X + 1.6f, 1.2f, local.Y + 0.08f), new(local.X - 1.6f, 1.2f, local.Y + 0.08f),
+            new(local.X + 26f, 1.4f, local.Y), new(local.X - 1.6f, 1.4f, local.Y)];
+        Span<float> expected = stackalloc float[points.Length];
+        for (int i = 0; i < points.Length; i++)
+            expected[i] = _sea.SampleRenderedHeight(new(points[i].X, points[i].Z)) - points[i].Y;
+        Span<float> depths = stackalloc float[points.Length];
+        _sea.SampleRenderedDepths(points, depths);
+        for (int i = 0; i < points.Length; i++)
+            if (!float.IsFinite(depths[i]) || Mathf.Abs(depths[i] - expected[i]) > MaximumDeckDepthErrorMeters)
+                throw new InvalidOperationException($"Deck rim sample {i} was {depths[i]:F6} m, expected {expected[i]:F6} m.");
+        GD.Print("Rebased storm deck depths agree with independent surface queries across the rail span.");
     }
 
     private void SetUpWater()

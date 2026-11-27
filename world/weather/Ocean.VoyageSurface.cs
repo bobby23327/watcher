@@ -5,6 +5,9 @@ internal delegate void RenderedWaterDepthSampler(ReadOnlySpan<Vector3> points, S
 
 public partial class Ocean
 {
+    private const float SurfaceEdgeTolerance = -0.00001f;
+    private const int AdjacentSurfaceWalkSteps = 2;
+
     private readonly record struct SurfaceTriangle(Vector3 Corner, Vector3 Left, Vector3 Right)
     {
         internal Vector3 Weights(Vector2 point)
@@ -17,7 +20,7 @@ public partial class Ocean
             return new(1f - u - v, u, v);
         }
 
-        internal float Height(Vector2 point) => Weights(point).Dot(new(Corner.Y, Left.Y, Right.Y));
+        internal float InterpolateHeight(Vector3 weights) => weights.Dot(new(Corner.Y, Left.Y, Right.Y));
     }
 
     internal void SampleRenderedDepths(ReadOnlySpan<Vector3> points, Span<float> depths)
@@ -40,17 +43,23 @@ public partial class Ocean
     private float CachedTriangleHeight(Vector2 point, ref Vector2I? cell, ref SurfaceTriangle triangle)
     {
         // Nearby queries often share a displaced triangle along a rail or a near plane.
-        if (cell.HasValue)
+        if (cell is Vector2I previous)
         {
-            const float EdgeTolerance = -0.00001f;
             Vector3 weights = triangle.Weights(point);
-            if (weights.X >= EdgeTolerance && weights.Y >= EdgeTolerance && weights.Z >= EdgeTolerance)
-                return triangle.Height(point);
+            if (weights.X >= SurfaceEdgeTolerance && weights.Y >= SurfaceEdgeTolerance && weights.Z >= SurfaceEdgeTolerance)
+                return triangle.InterpolateHeight(weights);
+            if (TryLocateSurfaceTriangle(point, ref previous, AdjacentSurfaceWalkSteps, out var adjacent, out weights))
+            {
+                cell = previous;
+                triangle = adjacent;
+                return adjacent.InterpolateHeight(weights);
+            }
         }
-        var search = cell ?? SurfaceCellAt(point);
-        triangle = LocateSurfaceTriangle(point, ref search);
+        // A batch can jump across the hull or past a fold. Seed the full walk from this point's displacement.
+        var search = SurfaceCellAt(point);
+        triangle = LocateSurfaceTriangle(point, ref search, out var resolvedWeights);
         cell = search;
-        return triangle.Height(point);
+        return triangle.InterpolateHeight(resolvedWeights);
     }
 
 }

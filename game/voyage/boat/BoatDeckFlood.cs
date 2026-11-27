@@ -79,7 +79,17 @@ internal sealed class BoatDeckFlood : IDisposable
             entries.Add(new(rim, row * Columns + starboard));
         }
         BuildNeighbors();
+        // Consecutive rim points share displaced sea triangles when the batch follows the perimeter.
+        entries.Sort(static (left, right) => RimOrder(left.Cell).CompareTo(RimOrder(right.Cell)));
         return entries.ToArray();
+    }
+
+    private static int RimOrder(int cell)
+    {
+        int row = cell / Columns, col = cell % Columns;
+        if (row == 0) return col;
+        if (row == Rows - 1) return Columns + Rows + (Columns - 1 - col);
+        return col >= Columns / 2 ? Columns + row : 2 * Columns + 2 * Rows - row;
     }
 
     private void BuildNeighbors()
@@ -225,13 +235,19 @@ internal sealed class BoatDeckFlood : IDisposable
 
     private void Publish()
     {
+        bool changed = false;
         for (int i = 0; i < _cells.Length; i++)
         {
-            _pixels[i * Channels] = Quantize(_cells[i].X);
-            _pixels[i * Channels + 1] = Quantize(_cells[i].Y / MaximumFilmMeters);
-            _pixels[i * Channels + 2] = Quantize(_cells[i].Z);
+            int offset = i * Channels;
+            byte access = Quantize(_cells[i].X);
+            byte film = Quantize(_cells[i].Y / MaximumFilmMeters);
+            byte wetMark = Quantize(_cells[i].Z);
+            changed |= _pixels[offset] != access || _pixels[offset + 1] != film || _pixels[offset + 2] != wetMark;
+            _pixels[offset] = access;
+            _pixels[offset + 1] = film;
+            _pixels[offset + 2] = wetMark;
         }
-        if (_texture != null) _texture.Update(FieldImage());
+        if (changed && _texture != null) _texture.Update(FieldImage());
     }
 
     private Image FieldImage()

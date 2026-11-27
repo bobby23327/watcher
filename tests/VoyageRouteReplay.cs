@@ -30,6 +30,11 @@ public partial class VoyageRouteReplay : Node
     private const float MinimumWalkSeconds = 8f;
     private const float MinimumWalkTravelMeters = 1f;
     private const string MetricsFile = "user://voyage-replay-metrics.log";
+    private const int BudgetReplaySeed = 40352;
+    private const double BudgetReplayHour = 15d;
+    private const double FrameBudget100HzMs = 10d;
+    private const float BudgetRenderScale = 0.75f;
+    private static readonly Vector2I BudgetReplaySize = new(1920, 1080);
     private Main _game;
     private SceneTree _tree;
     private readonly ProcessFrameClock _frameClock = new();
@@ -81,6 +86,7 @@ public partial class VoyageRouteReplay : Node
     private async Task ClosePatrol()
     {
         DriveInput(Vector2.Zero);
+        _audit?.Dispose();
         if (!GodotObject.IsInstanceValid(_game)) return;
         // Scene exit enqueues renderer cleanup. Drain that work while the managed runtime is still active.
         if (_profileViewport.IsValid) RenderingServer.ForceSync();
@@ -115,6 +121,7 @@ public partial class VoyageRouteReplay : Node
 
     private async Task OpenPatrol()
     {
+        if (HasOption("budget-10ms")) ConfigureBudgetWindow();
         _game = GD.Load<PackedScene>(GamePath).Instantiate<Main>();
         _game.VoyageSavePath = $"user://voyage-replay-{Guid.NewGuid():N}.json";
         _game.SuspendOnFocusLoss = false;
@@ -130,6 +137,7 @@ public partial class VoyageRouteReplay : Node
         }
         Engine.MaxFps = HasOption("limit-60") ? TargetFramesPerSecond : 0;
         _game.Station.SetWeatherPreset(HasOption("squall") ? WeatherPreset.Squall : WeatherPreset.SeaBreeze);
+        if (HasOption("budget-10ms")) ApplyBudgetQuality();
         if (HasOption("night")) _game.Station.Clock.SetHour(22d);
         if (HasOption("without-paint")) _game.Paint.SetPaintEnabled(false);
         if (HasOption("audit")) _audit = new VoyageReplayAudit(_game);
@@ -138,6 +146,45 @@ public partial class VoyageRouteReplay : Node
         string gcMode = System.Runtime.GCSettings.IsServerGC ? "server GC" : "workstation GC";
         Report($"Voyage route at {Root.Size}, {_game.Station.Ocean.Preset}, {RenderingServer.GetCurrentRenderingDriverName()}, " +
             $"{RenderingServer.GetVideoAdapterName()}, {frameLimit}, {gcMode}.", clear: true);
+        if (HasOption("budget-10ms")) ReportBudgetQuality();
+    }
+
+    private void ConfigureBudgetWindow()
+    {
+        GD.Seed(BudgetReplaySeed);
+        Root.ContentScaleMode = Window.ContentScaleModeEnum.Disabled;
+        Root.Borderless = true;
+        Root.Size = BudgetReplaySize;
+    }
+
+    private void ApplyBudgetQuality()
+    {
+        if (_game.Station.Clock.SetHour(BudgetReplayHour) != Error.Ok)
+            throw new InvalidOperationException("Cannot set the frame-budget replay daylight.");
+        if (HasOption("scale-75-only"))
+        {
+            if (HasOption("quick-75")) throw new ArgumentException("Choose one frame-budget quality variant.");
+            Root.Scaling3DScale = BudgetRenderScale;
+            return;
+        }
+        if (!HasOption("quick-75")) return;
+        var surf = _game.Station.Ocean.Sea.GetNode<Surf>("Surf");
+        var beacon = _game.GetNode<SettingsPanel>("SettingsPanel").Beacon;
+        var quality = RenderQuality.Current(Root, surf, beacon) with
+        {
+            Scale = BudgetRenderScale, Msaa = Viewport.Msaa.Disabled, Fog = new(32, 32),
+            SunShadows = RenderingServer.ShadowQuality.SoftLow, ShoreSpray = Surf.SprayResolution.Half,
+        };
+        quality.Apply(Root, surf, beacon);
+    }
+
+    private void ReportBudgetQuality()
+    {
+        if (DisplayServer.GetName() != "headless" && Root.GetTexture().GetSize() != BudgetReplaySize)
+            throw new InvalidOperationException($"Expected a 1920x1080 render target, got {Root.GetTexture().GetSize()}.");
+        string quality = HasOption("quick-75") ? "quick-75" : HasOption("scale-75-only") ? "scale-75-only" : "native";
+        Report($"Frame budget: {Root.GetTexture().GetSize()}, scale={Root.Scaling3DScale}, {Root.Msaa3D}, " +
+            $"HDR2D={Root.UseHdr2D}, debug={OS.IsDebugBuild()}, quality={quality}.");
     }
 
     private async Task PrepareHelm()
@@ -154,7 +201,7 @@ public partial class VoyageRouteReplay : Node
         }
         Runtime.SetPlayerActive(true);
         _game.Player.TakeHelm(Boat.Seat, Boat.Seat.GlobalRotation.Y, -0.10f);
-        if (HasOption("departure-only") || HasOption("cost-sweep")) await WarmHelm();
+        if (HasOption("departure-only") || HasOption("cost-sweep") || HasOption("budget-10ms")) await WarmHelm();
         Boat.Release();
         await NextFrame();
     }
@@ -260,6 +307,7 @@ public partial class VoyageRouteReplay : Node
         Boat.Tie(new(local.X, height, local.Y), yaw);
         _game.Player.TakeHelm(Boat.Seat, yaw, -0.10f);
         for (int i = 0; i < ProbeWarmupFrames; i++) await NextFrame();
+        if (HasOption("budget-10ms")) Report($"{label} eye: {_game.Player.Lens.GlobalTransform}.");
         StartSampling();
         long started = Stopwatch.GetTimestamp();
         for (int i = 0; i < samples; i++)
@@ -361,6 +409,8 @@ public partial class VoyageRouteReplay : Node
             $"render CPU p95={Percentile(_renderCpuMs, 0.95):F2}, " +
             $"stream max={_streamPeakMs:F2} ms, process peak={_peakProcessMib:F0} MiB, video peak={_peakVideoMib:F0} MiB, " +
             $"installed peak={_streaming.PeakInstalled}, origin={Runtime.Origin}, point={BoatPoint()}.");
+        if (HasOption("budget-10ms"))
+            Report($"{label}: above 10 ms={_frameMs.Count - 1 - _frameMs.FindLastIndex(static ms => ms <= FrameBudget100HzMs)}/{_frameMs.Count}.");
         ReportStreaming();
         _audit?.Write(label);
     }

@@ -59,6 +59,8 @@
 
 Windows 配对采集可用 `-ObserveGpu` 同步记录其他 Godot 进程的 GPU 和 CPU 活动。观察器在游戏启动前就绪，配对工具要求带起止时间的记录覆盖完整采样区间。`-EnforceBudget` 拒绝采样区间内有重叠活动的轮次。
 
+Windows Release 的巡视与港湾回望可用 `voyage-replay budget-10ms walk probe look-ashore home-only audit`。回放固定 1080p、太阳时 15:00，运行正式巡视出生点的步行和驾驶位机位。追加 `squall` 进入暴雨。`scale-75-only` 单独测 75% 3D 比例，保留其他画质设置。`quick-75` 在相同比例下关闭 MSAA，使用半分辨率岸涌、低太阳软阴影和 32×32 雾网格。回放汇总包含超过 10 ms 的帧数，逐帧 CSV 另有渲染提交包络、根视口 CPU 和管线累计计数。[航行回放与导出](voyage.md#release-性能复测与回放参数)
+
 ### 常用采帧与后处理脚本
 
 - **巡岛整帧配对采帧与重算**：[measure_patrol_pair.ps1](../../tools/measure_patrol_pair.ps1) · [compare_patrol_frames.ps1](../../tools/compare_patrol_frames.ps1)

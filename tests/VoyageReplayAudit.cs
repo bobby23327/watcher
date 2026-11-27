@@ -5,11 +5,11 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Text;
 
-internal sealed partial class VoyageReplayAudit
+internal sealed partial class VoyageReplayAudit : IDisposable
 {
     private const int ScenePriority = 100_000;
     private const double SecondsToMilliseconds = 1000d;
-    private const string Columns = "wall_ms,root_gpu_ms,physics_steps,active_bodies,collision_pairs,main_alloc_bytes,total_alloc_bytes,gc_pause_ms,gen0,gen1,gen2,waterline_visible,spray_emitting,reflection_atlases";
+    private const string Columns = "wall_ms,root_gpu_ms,physics_steps,active_bodies,collision_pairs,main_alloc_bytes,total_alloc_bytes,gc_pause_ms,gen0,gen1,gen2,waterline_visible,spray_emitting,reflection_atlases,render_wall_ms,root_render_cpu_ms,pipeline_draws,pipeline_surfaces";
     private readonly List<(string Name, Span Time)> _spans = new();
     private readonly StringBuilder _rows = new();
     private readonly CanvasLayer _waterline;
@@ -17,6 +17,8 @@ internal sealed partial class VoyageReplayAudit
     private readonly Ocean _ocean;
     private long _lastFrame;
     private long _lastAllocated, _lastTotalAllocated;
+    private long _drawStarted;
+    private double _renderWallMs;
     private TimeSpan _lastGcPause;
     private ulong _lastPhysics;
 
@@ -40,7 +42,19 @@ internal sealed partial class VoyageReplayAudit
         BoundNode(game.Voyage, "voyage", false);
         BoundNode(game.Voyage, "boat_physics", true);
         BoundNode(game.Player, "player_physics", true);
+        RenderingServer.FramePreDraw += BeginDraw;
+        RenderingServer.FramePostDraw += EndDraw;
     }
+
+    public void Dispose()
+    {
+        RenderingServer.FramePreDraw -= BeginDraw;
+        RenderingServer.FramePostDraw -= EndDraw;
+    }
+
+    private void BeginDraw() => _drawStarted = Stopwatch.GetTimestamp();
+
+    private void EndDraw() => _renderWallMs = Stopwatch.GetElapsedTime(_drawStarted).TotalMilliseconds;
 
     internal void Reset(long now)
     {
@@ -73,6 +87,7 @@ internal sealed partial class VoyageReplayAudit
         _rows.Append(CultureInfo.InvariantCulture, $",{totalAllocated - _lastTotalAllocated},{(gcPause - _lastGcPause).TotalMilliseconds:F3}");
         _rows.Append(CultureInfo.InvariantCulture, $",{GC.CollectionCount(0)},{GC.CollectionCount(1)},{GC.CollectionCount(2)}");
         _rows.Append(CultureInfo.InvariantCulture, $",{(_waterline.Visible ? 1 : 0)},{(_spray.Emitting ? 1 : 0)},{_ocean.ReflectionAtlasBuilds}");
+        AppendRender(viewport);
         foreach (var (_, span) in _spans)
         {
             var (milliseconds, bytes) = span.Take();
@@ -84,6 +99,14 @@ internal sealed partial class VoyageReplayAudit
         _lastAllocated = allocated;
         _lastTotalAllocated = totalAllocated;
         _lastGcPause = gcPause;
+    }
+
+    private void AppendRender(Rid viewport)
+    {
+        double cpu = viewport.IsValid ? RenderingServer.ViewportGetMeasuredRenderTimeCpu(viewport) : 0d;
+        var draw = Performance.GetMonitor(Performance.Monitor.PipelineCompilationsDraw);
+        var surface = Performance.GetMonitor(Performance.Monitor.PipelineCompilationsSurface);
+        _rows.Append(CultureInfo.InvariantCulture, $",{_renderWallMs:F3},{cpu:F3},{draw},{surface}");
     }
 
     internal void Write(string label)
