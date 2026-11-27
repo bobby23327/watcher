@@ -212,6 +212,15 @@ public partial class PatrolStorm : Node
         _pad.Strike(strength);
     }
 
+    internal void FeelBowImpact(float strength)
+    {
+        if (!_controlled || _water.IsSubmerged) return;
+        const float HelmImpactVibration = 0.48f;
+        const float HelmImpactRecoil = 0.19f;
+        _pad.Strike(strength * HelmImpactVibration);
+        _head.Recoil(strength * HelmImpactRecoil);
+    }
+
     private void DoorSlam(float strength)
     {
         if (_controlled) _pad.Strike(strength);

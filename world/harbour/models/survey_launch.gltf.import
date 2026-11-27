@@ -50,6 +50,11 @@ _subresources={
 "use_external/enabled": true,
 "use_external/fallback_path": "res://game/voyage/boat/hull_enamel.tres",
 "use_external/path": "res://game/voyage/boat/hull_enamel.tres"
+},
+"timber": {
+"use_external/enabled": true,
+"use_external/fallback_path": "res://game/voyage/boat/deck_timber.tres",
+"use_external/path": "res://game/voyage/boat/deck_timber.tres"
 }
 }
 }

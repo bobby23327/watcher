@@ -90,8 +90,11 @@ internal sealed partial class VoyageRuntime : Node3D
         _waveCurtain.Configure(Sea, _boat);
         AddChild(_waveCurtain);
         _crestSplash = new BoatCrestSplash { Name = "BoatCrestSplash" };
-        _crestSplash.Configure(Sea.SampleRenderedHeight, CrestIllumination);
+        var audio = _station.GetNode<ImmersionAudio>("Soundscape/Immersion");
+        _crestSplash.Configure(Sea.SampleRenderedHeight, CrestIllumination, Sea.SampleHelmPlaneDepths,
+            _submersion.InjectHelmSplash, audio.SetHelmOcclusion);
         AddChild(_crestSplash);
+        PrepareBoatEffects();
     }
 
     private float CrestIllumination()
@@ -124,6 +127,7 @@ internal sealed partial class VoyageRuntime : Node3D
 
     public override void _ExitTree()
     {
+        ReleaseBoatEffects();
         if (IsInstanceValid(_submersion)) _submersion.DryInteriorAt = null;
         if (!IsInstanceValid(_window)) return;
         _window.CloseRequested -= CloseWithSave;
@@ -147,6 +151,7 @@ internal sealed partial class VoyageRuntime : Node3D
 
     public override void _Process(double seconds)
     {
+        PresentBoatEffects((float)seconds);
         if (!_playerActive || _pending != null || !_player.Piloting || GetViewport().GetCamera3D() != _player.Lens)
         {
             _crestSplash.Clear();
@@ -156,7 +161,7 @@ internal sealed partial class VoyageRuntime : Node3D
             return;
         }
         _crestSplash.Observe(_player.Lens, (float)seconds);
-        _waveCurtain.Observe(_player.Lens, CrestIllumination());
+        _waveCurtain.Observe(_player.Lens, CrestIllumination(), _station.Clock.Daylight.SunDirection);
         _crestSplash.SetWorldCurtain(_waveCurtain.Visible);
         _boat.SetOverwash(_waveCurtain.Overwash);
     }

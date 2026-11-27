@@ -1,5 +1,7 @@
 shader_type spatial;
 
+#include "res://game/voyage/boat/boat_wet_surface.gdshaderinc"
+
 uniform sampler2D enamel_map : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 varying vec3 hull;
 
@@ -19,5 +21,10 @@ void fragment() {
 	ALBEDO = mix(enamel * (0.81 + 0.65 * mottling), vec3(0.23, 0.19, 0.143), dragged * 0.8);
 	ALBEDO = mix(ALBEDO, vec3(0.185, 0.165, 0.128), salt * 0.30);
 	ROUGHNESS = 0.48 + faded * 0.17 + dragged * 0.13 - salt * 0.16;
+	float wet = max(launch_wet_contact(hull), launch_wet_weather.x * 0.58);
+	ALBEDO *= mix(1.0, 0.64, wet);
+	ROUGHNESS = mix(ROUGHNESS, 0.13 + 0.06 * mottling, wet);
+	vec2 drip = launch_wet_drip(hull, wet);
+	NORMAL = normalize(NORMAL + 0.075 * (TANGENT * drip.x + BINORMAL * drip.y));
 	METALLIC = 0.10;
 }
