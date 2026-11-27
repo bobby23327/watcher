@@ -2,18 +2,43 @@ using Godot;
 using System;
 using System.Collections.Generic;
 
-public partial class LegacyWatchCoast : Node3D
+public partial class LegacyWatchCoast : Node3D, IVoyageBatchedScene
 {
     private const float SurveyCellMetres = 1f;
     private static readonly Vector2I SurveySize = new(320, 320);
+    private static readonly NodePath[] InstallBranches =
+    [
+        new("BasaltIsland/CliffCollision"),
+        new("BasaltIsland/ServiceRoutes/North"),
+        new("BasaltIsland/ServiceRoutes/West"),
+        new("BasaltIsland/ServiceRoutes/East"),
+        new("BasaltIsland/ServiceRoutes/South"),
+        new("BasaltIsland/ServiceRoutes/Dock"),
+        new("BasaltIsland/Littoral/ContinentalShelf"),
+        new("BasaltIsland/Littoral/BasaltTalus"),
+        new("BasaltIsland/Satellite"),
+        new("BasaltIsland/RopeBridge"),
+    ];
     private readonly HashSet<ShaderMaterial> _stone = [];
     private readonly HashSet<ShaderMaterial> _basalt = [];
     private readonly HashSet<ShaderMaterial> _habitat = [];
     private ShaderMaterial _sediment;
+    private bool _assembling;
 
     [Export] public Image Soundings { get; set; }
 
     public override void _Ready()
+    {
+        if (!_assembling) InitializeMaterials();
+    }
+
+    VoyageSceneAssembly IVoyageBatchedScene.BeginAssembly()
+    {
+        _assembling = true;
+        return new(this, InstallBranches, InitializeMaterials);
+    }
+
+    private void InitializeMaterials()
     {
         if (Soundings == null || Soundings.GetSize() != SurveySize || Soundings.GetFormat() != Image.Format.Rgbah)
             throw new InvalidOperationException("The original watch needs its 320 by 320 RGBAh survey.");
@@ -24,6 +49,7 @@ public partial class LegacyWatchCoast : Node3D
             _habitat.Add(RequireMaterial((MultiMeshInstance3D)child));
         ApplySiteFrame();
         SetNotifyTransform(true);
+        _assembling = false;
     }
 
     private void LoadStoneMaterials(Node3D terrain, ImageTexture survey)
@@ -43,7 +69,7 @@ public partial class LegacyWatchCoast : Node3D
 
     public override void _Notification(int what)
     {
-        if (what == NotificationTransformChanged && IsInsideTree() && IsNodeReady())
+        if (what == NotificationTransformChanged && IsInsideTree() && IsNodeReady() && !_assembling)
             ApplySiteFrame();
     }
 
@@ -51,17 +77,11 @@ public partial class LegacyWatchCoast : Node3D
     {
         var frame = GlobalTransform.AffineInverse();
         foreach (var material in _stone)
-        {
             material.SetShaderParameter("stone_coast_from_world", frame);
-        }
         foreach (var material in _basalt)
-        {
             material.SetShaderParameter("wet_coast_from_world", frame);
-        }
         foreach (var material in _habitat)
-        {
             material.SetShaderParameter("site_from_world", frame);
-        }
         _sediment.SetShaderParameter("coast_from_world", frame);
     }
 

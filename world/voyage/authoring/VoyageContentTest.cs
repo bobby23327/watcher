@@ -22,6 +22,7 @@ public partial class VoyageContentTest : AsyncSceneTest
         CheckMainLanding();
         await CheckDestination();
         await CheckWarmReturn();
+        await CheckInterruptedLegacyInstall();
         await CheckLegacyLanding();
         CheckCacheOrder();
         await CheckSparseSelection();
@@ -148,10 +149,41 @@ public partial class VoyageContentTest : AsyncSceneTest
             "The old twin-island berth must retain its translated position.");
         _streamer.SetOrigin(origin);
         await SettleAt(berth, RemoteInstalledCount);
+        var terrain = _streamer.GetNode<Node3D>("LegacyWatchCoast");
         var proxy = _streamer.GetChildren().OfType<Node3D>().Single(child => child.SceneFilePath == coast.Proxy);
-        Require(!proxy.Visible, "The historic near model and its offshore silhouette must not draw together.");
+        Require(terrain.Visible && !proxy.Visible, "The historic near model must replace its offshore silhouette.");
+        var bridge = terrain.GetNode<CoastalRopeBridge>("BasaltIsland/RopeBridge");
+        Require(bridge.SampleDeckPosition(0f).IsFinite(), "The legacy bridge must be ready with its coastline.");
+        var shelf = terrain.GetNode<MeshInstance3D>("BasaltIsland/Littoral/ContinentalShelf");
+        var sediment = (ShaderMaterial)shelf.MaterialOverride;
+        Require(sediment.GetShaderParameter("coast_from_world").AsTransform3D() == terrain.GlobalTransform.AffineInverse(),
+            "The assembled shelf must use the rebased coastline frame.");
         CheckHeight(berth.Land - new Vector3(origin.X, 0, origin.Y), GroundTolerance, "translated legacy jetty");
         VerifyLegacySoundings(coast, berth);
+        var metrics = _streamer.Metrics;
+        GD.Print($"Legacy streaming peaks: stage {metrics.PeakStageMillis:F2} ms, install {metrics.PeakInstallMillis:F2} ms.");
+    }
+
+    private async Task CheckInterruptedLegacyInstall()
+    {
+        const string TerrainPath = "LegacyWatchCoast";
+        var focus = Xz(_chart.Berths[2].Land);
+        ulong started = Time.GetTicksMsec();
+        Node3D shell;
+        do
+        {
+            _streamer.Tick(focus, focus);
+            shell = _streamer.GetNodeOrNull<Node3D>(TerrainPath);
+            if (shell?.HasNode("BasaltIsland/CliffCollision") == true) break;
+            await ToSignal(this, SignalName.ProcessFrame);
+        }
+        while (Time.GetTicksMsec() - started < MaximumLoadMilliseconds);
+        Require(shell?.HasNode("BasaltIsland/CliffCollision") == true && !shell.Visible &&
+            !_streamer.CanEnter(focus) && !_streamer.RequiredReady(focus),
+            "The partially installed old coast escaped its collision and visibility gates.");
+
+        await SettleAt(_chart.HomeBerth, HomeInstalledCount);
+        Require(!GodotObject.IsInstanceValid(shell), "Releasing an incomplete coastline retained its scene shell.");
     }
 
     private void VerifyLegacySoundings(VoyageCoastDefinition coast, VoyageBerth berth)

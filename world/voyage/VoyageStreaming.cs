@@ -50,6 +50,11 @@ public partial class VoyageStreaming : Node3D
     public VoyageStreamingMetrics Metrics { get; private set; }
     public int PeakInstalled => _peakInstalled;
 
+    public override void _ExitTree()
+    {
+        foreach (var slot in _working) slot.CancelIncomplete();
+    }
+
     public void Configure(VoyageChart chart)
     {
         ArgumentNullException.ThrowIfNull(chart);
@@ -242,7 +247,7 @@ public partial class VoyageStreaming : Node3D
                 _peakReleaseMillis = Math.Max(_peakReleaseMillis, Stopwatch.GetElapsedTime(started).TotalMilliseconds);
                 return;
             }
-            if (!slot.WantsEntry || slot.State is not (VoyageSceneSlot.Phase.Prepared or VoyageSceneSlot.Phase.Staged))
+            if (!slot.WantsEntry || slot.State is not (VoyageSceneSlot.Phase.Prepared or VoyageSceneSlot.Phase.Staged or VoyageSceneSlot.Phase.Installing))
                 continue;
             if (Precedes(slot, next)) next = slot;
         }
@@ -268,7 +273,7 @@ public partial class VoyageStreaming : Node3D
         }
         else
         {
-            slot.Install(this);
+            slot.InstallStep(this);
             _peakInstallMillis = Math.Max(_peakInstallMillis, Stopwatch.GetElapsedTime(started).TotalMilliseconds);
         }
     }
@@ -323,7 +328,8 @@ public partial class VoyageStreaming : Node3D
             {
                 case VoyageSceneSlot.Phase.Reading: reading++; break;
                 case VoyageSceneSlot.Phase.Prepared:
-                case VoyageSceneSlot.Phase.Staged: prepared++; break;
+                case VoyageSceneSlot.Phase.Staged:
+                case VoyageSceneSlot.Phase.Installing: prepared++; break;
                 case VoyageSceneSlot.Phase.Installed: installed++; break;
             }
         }

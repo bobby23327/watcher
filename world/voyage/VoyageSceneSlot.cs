@@ -4,19 +4,20 @@ using System.IO;
 
 internal sealed class VoyageSceneSlot
 {
-    public enum Phase { Unloaded, Reading, Prepared, Staged, Installed, Failed }
+    public enum Phase { Unloaded, Reading, Prepared, Staged, Installing, Installed, Failed }
     public enum Layer { Near, Proxy }
 
     private readonly string _path;
     private PackedScene _packed;
     private Node3D _scene;
+    private VoyageSceneAssembly _assembly;
     private ulong _installedAt;
     public Phase State { get; private set; }
     public Layer Detail { get; }
     public string Failure { get; private set; } = "";
     public bool Available => State == Phase.Installed && Engine.GetPhysicsFrames() > _installedAt;
-    public bool HasScene => State is Phase.Staged or Phase.Installed;
-    public bool HasAsset => State is Phase.Prepared or Phase.Staged or Phase.Installed;
+    public bool HasScene => State is Phase.Staged or Phase.Installing or Phase.Installed;
+    public bool HasAsset => State == Phase.Prepared || HasScene;
     public bool WantsRead { get; set; }
     public bool WantsEntry { get; set; }
     public float Priority { get; set; }
@@ -75,15 +76,36 @@ internal sealed class VoyageSceneSlot
         _scene = scene;
         State = Phase.Staged;
         Rebase(origin);
+        if (scene is not IVoyageBatchedScene batched) return;
+        try
+        {
+            _assembly = batched.BeginAssembly();
+        }
+        catch (InvalidDataException failure)
+        {
+            DiscardScene();
+            Fail(failure.Message);
+        }
     }
 
-    public void Install(Node3D parent)
+    public void InstallStep(Node3D parent)
     {
-        RequireState(Phase.Staged);
-        _scene.Visible = Show;
-        parent.AddChild(_scene);
+        if (State == Phase.Staged)
+        {
+            _scene.Visible = _assembly == null && Show;
+            parent.AddChild(_scene);
+            State = Phase.Installing;
+            if (_assembly != null) return;
+        }
+        else
+        {
+            RequireState(Phase.Installing);
+            if (!_assembly.AttachNext()) return;
+            _assembly = null;
+        }
         _installedAt = Engine.GetPhysicsFrames();
         State = Phase.Installed;
+        ApplyVisibility();
     }
 
     public void Rebase(Vector2 origin)
@@ -102,8 +124,22 @@ internal sealed class VoyageSceneSlot
     public void Deactivate()
     {
         if (!HasScene) throw new InvalidOperationException($"The voyage scene {_path} is {State} and has no root to remove.");
-        if (_scene.IsInsideTree()) _scene.GetParent().RemoveChild(_scene);
-        _scene.QueueFree();
+        var parent = _scene.GetParent();
+        if (parent != null) parent.RemoveChild(_scene);
+        DiscardScene();
+    }
+
+    public void CancelIncomplete()
+    {
+        if (State is Phase.Staged or Phase.Installing) DiscardScene();
+    }
+
+    private void DiscardScene()
+    {
+        _assembly?.FreeUnattached();
+        _assembly = null;
+        if (_scene.GetParent() == null) _scene.Free();
+        else _scene.QueueFree();
         _scene = null;
         State = Phase.Prepared;
     }

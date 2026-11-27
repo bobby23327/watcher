@@ -1,0 +1,91 @@
+using Godot;
+using System;
+using System.Collections.Generic;
+using System.IO;
+
+internal interface IVoyageBatchedScene
+{
+    VoyageSceneAssembly BeginAssembly();
+}
+
+internal sealed class VoyageSceneAssembly
+{
+    private readonly Branch[] _branches;
+    private readonly Action _complete;
+    private int _attached;
+
+    public VoyageSceneAssembly(Node3D scene, NodePath[] paths, Action complete)
+    {
+        if (scene.IsInsideTree() || paths.Length == 0)
+            throw new InvalidOperationException("A voyage assembly needs detached scene branches.");
+        _complete = complete;
+        _branches = ResolveBranches(scene, paths);
+        foreach (var branch in _branches) branch.Detach();
+    }
+
+    public bool AttachNext()
+    {
+        _branches[_attached++].Attach();
+        if (_attached != _branches.Length) return false;
+        _complete?.Invoke();
+        return true;
+    }
+
+    public void FreeUnattached()
+    {
+        for (; _attached < _branches.Length; _attached++) _branches[_attached].Root.Free();
+    }
+
+    private static Branch[] ResolveBranches(Node3D scene, NodePath[] paths)
+    {
+        var branches = new Branch[paths.Length];
+        for (int i = 0; i < paths.Length; i++)
+        {
+            var path = paths[i];
+            var branch = scene.GetNodeOrNull<Node3D>(path);
+            if (branch == null || !scene.IsAncestorOf(branch))
+                throw new InvalidDataException($"Invalid voyage assembly branch {path} in {scene.SceneFilePath}.");
+            for (int j = 0; j < i; j++)
+            {
+                var previous = branches[j].Root;
+                if (previous == branch || previous.IsAncestorOf(branch) || branch.IsAncestorOf(previous))
+                    throw new InvalidDataException($"Voyage assembly branch {path} overlaps {paths[j]}.");
+            }
+            branches[i] = new Branch(branch);
+        }
+        return branches;
+    }
+
+    private sealed class Branch(Node3D root)
+    {
+        private readonly Node _parent = root.GetParent();
+        private readonly int _index = root.GetIndex();
+        private readonly List<(Node Node, Node Owner)> _owners = [];
+        public Node3D Root { get; } = root;
+
+        public void Detach()
+        {
+            SuspendOwners(Root);
+            _parent.RemoveChild(Root);
+        }
+
+        public void Attach()
+        {
+            _parent.AddChild(Root);
+            _parent.MoveChild(Root, Math.Min(_index, _parent.GetChildCount() - 1));
+            foreach (var (node, owner) in _owners) node.Owner = owner;
+            _owners.Clear();
+        }
+
+        private void SuspendOwners(Node node)
+        {
+            var owner = node.Owner;
+            if (owner != null && owner != Root && !Root.IsAncestorOf(owner))
+            {
+                _owners.Add((node, owner));
+                node.Owner = null;
+            }
+            for (int i = 0; i < node.GetChildCount(); i++) SuspendOwners(node.GetChild(i));
+        }
+    }
+}
