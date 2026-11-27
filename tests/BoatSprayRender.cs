@@ -31,6 +31,7 @@ public partial class BoatSprayRender : AsyncSceneTest
             throw new InvalidOperationException("Boat spray regression requires Forward+ graphics.");
         PrepareScene();
         await CheckBreakingSpray();
+        await CheckBowImpact();
         await CheckPerimeterOvertop();
         await CheckCrestSplash();
         await CheckSubsurfaceCover();
@@ -110,6 +111,7 @@ public partial class BoatSprayRender : AsyncSceneTest
         if (port < 120 || starboard < 120)
             throw new InvalidOperationException("Breaking spray must be visible outside both gunwales.");
         await CheckBreakingLayers(dry, spray);
+        await CheckSheetLighting();
         AdvanceBoat(9, BoatDrive.CruiseMetersPerSecond);
         using var moved = await Frame("sides-moving");
         if (Compare(spray, moved, Port).Changed < 55 || Compare(spray, moved, Starboard).Changed < 55)
@@ -123,14 +125,57 @@ public partial class BoatSprayRender : AsyncSceneTest
     private async Task CheckBreakingLayers(Image dry, Image composed)
     {
         var air = _boat.GetNode<MultiMeshInstance3D>("BreakingSpray/Air");
+        var sheets = _boat.GetNode<MultiMeshInstance3D>("BreakingSpray/Sheets");
         air.Hide();
+        sheets.Hide();
         using var foam = await Frame("sides-surface-foam");
         air.Show();
+        sheets.Show();
         int foamPixels = Compare(dry, foam, Port).Changed + Compare(dry, foam, Starboard).Changed;
         int airPixels = Compare(foam, composed, Port).Changed + Compare(foam, composed, Starboard).Changed;
         GD.Print($"Hull spray layers: surface {foamPixels}px, airborne {airPixels}px.");
         if (foamPixels < 60 || airPixels < 100)
             throw new InvalidOperationException("Surface foam and airborne spray must both contribute visibly.");
+    }
+
+    private async Task CheckSheetLighting()
+    {
+        const int MinimumRelitPixels = 90;
+        var air = _boat.GetNode<MultiMeshInstance3D>("BreakingSpray/Air");
+        var sheets = _boat.GetNode<MultiMeshInstance3D>("BreakingSpray/Sheets");
+        air.Hide();
+        using var ambient = await Frame();
+        var lamp = new OmniLight3D
+        {
+            Position = Offshore + new Vector3(2.5f, 1.7f, -1.2f),
+            LightColor = new Color(1f, 0.48f, 0.22f),
+            LightEnergy = 3.5f,
+            LightCullMask = sheets.Layers,
+            OmniRange = 8f,
+        };
+        Root.AddChild(lamp);
+        using var lit = await Frame("sides-lamp");
+        lamp.QueueFree();
+        air.Show();
+        int relit = Compare(ambient, lit, Starboard).Changed;
+        GD.Print($"Airborne water sheets relit by a masked local lamp: {relit}px.");
+        if (relit < MinimumRelitPixels)
+            throw new InvalidOperationException("A local lamp must visibly relight the starboard water sheet.");
+    }
+
+    private async Task CheckBowImpact()
+    {
+        const float ImpactStrength = 0.8f;
+        const int ExpectedBilateralSheets = 2;
+        var spray = _boat.GetNode<BoatBreakingSpray>("BreakingSpray");
+        var sheets = spray.GetNode<MultiMeshInstance3D>("Sheets");
+        spray.EmitBowImpact(Offshore + new Vector3(0f, 0.13f, -3.1f), ImpactStrength);
+        AdvanceBoat(12, 0f);
+        if (sheets.Multimesh.VisibleInstanceCount != ExpectedBilateralSheets)
+            throw new InvalidOperationException("A single bow impact must emit one water sheet on each side.");
+        using var impact = await Frame("bow-slap");
+        AdvanceBoat(96, 0f);
+        RequireEmptySpray("Bow impact spray persisted after the pulse had expired.");
     }
 
     private async Task CheckOffsetWave(Image dry)
@@ -210,7 +255,9 @@ public partial class BoatSprayRender : AsyncSceneTest
     {
         var foam = _boat.GetNode<MultiMeshInstance3D>("BreakingSpray/Foam");
         var air = _boat.GetNode<MultiMeshInstance3D>("BreakingSpray/Air");
-        if (foam.Multimesh.VisibleInstanceCount != 0 || air.Multimesh.VisibleInstanceCount != 0)
+        var sheets = _boat.GetNode<MultiMeshInstance3D>("BreakingSpray/Sheets");
+        if (foam.Multimesh.VisibleInstanceCount != 0 || air.Multimesh.VisibleInstanceCount != 0 ||
+            sheets.Multimesh.VisibleInstanceCount != 0)
             throw new InvalidOperationException(failure);
     }
 

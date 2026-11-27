@@ -15,7 +15,8 @@ public partial class BoatBreakingSpray : Node3D
     private const float OverwashSlopeReach = 0.42f;
     private const float MinimumVisibleStrength = 0.015f;
     private const int FoamCapacity = 96;
-    private const int AirCapacity = 192;
+    private const int AirCapacity = 64;
+    private const int SheetCapacity = 128;
     private const int FoamPriority = 2;
     private const int SprayPriority = 3;
 
@@ -47,6 +48,7 @@ public partial class BoatBreakingSpray : Node3D
     private SurveyBoat _hull;
     private BoatBreakingSprayBatch _foam;
     private BoatBreakingSprayBatch _air;
+    private BoatBreakingSprayBatch _sheets;
     private double _clock;
     private float _step;
     private float _untilEmission;
@@ -67,6 +69,8 @@ public partial class BoatBreakingSpray : Node3D
         var mesh = new QuadMesh { Size = Vector2.One };
         _foam = new(this, "Foam", mesh, Material(shader, overwashAtlas, true, FoamPriority), FoamCapacity, 1, CulledDistance);
         _air = new(this, "Air", mesh, Material(shader, overwashAtlas, false, SprayPriority), AirCapacity,
+            CoastalSubmersion.AirborneMask, CulledDistance);
+        _sheets = new(this, "Sheets", CreateSheetMesh(), CreateSheetMaterial(shader), SheetCapacity,
             CoastalSubmersion.AirborneMask, CulledDistance);
         SetProcess(false);
     }
@@ -92,21 +96,21 @@ public partial class BoatBreakingSpray : Node3D
         _clock += delta;
         _step = delta;
         float time = (float)_clock;
-        _foam.Expire(time);
-        _air.Expire(time);
+        ExpireBatches(time);
         if (nearby)
         {
             EmitFromMotion(pose, velocity, flow, wind, surfaceHeight, delta, time);
             EmitOverwash(pose, flow, wind, surfaceHeight, time);
-            _foam.Upload();
-            _air.Upload();
+            EmitPendingImpact(pose, flow, wind, time);
+            UploadBatches();
         }
         else
         {
             _untilEmission = 0f;
+            _pendingImpact = default;
             SetOverwash(default);
         }
-        bool visible = _foam.Active || _air.Active;
+        bool visible = _foam.Active || _air.Active || _sheets.Active;
         if (IsProcessing() != visible) SetProcess(visible);
     }
 
@@ -116,6 +120,7 @@ public partial class BoatBreakingSpray : Node3D
         var hullFromWorld = new Projection(_hull.GetGlobalTransformInterpolated().AffineInverse());
         _foam.Advance(time, hullFromWorld);
         _air.Advance(time, hullFromWorld);
+        _sheets.Advance(time, hullFromWorld);
     }
 
     private void EmitFromMotion(Transform3D pose, Vector3 velocity, Vector2 flow, Vector2 wind,
@@ -313,14 +318,17 @@ public partial class BoatBreakingSpray : Node3D
     {
         var width = flight.Cross(Vector3.Up).Normalized() * size.X;
         var basis = new Basis(width, Vector3.Up * size.Y, flight);
-        _air.Emit(anchor, point, basis, time, duration, Seed(tile, port), opacity);
+        var batch = tile is Tile.Fan or Tile.Streak or Tile.OverwashCurl or Tile.OverwashPlume ? _sheets : _air;
+        batch.Emit(anchor, point, basis, time, duration, Seed(tile, port), opacity);
     }
 
     internal void Reset()
     {
         _foam.Clear();
         _air.Clear();
+        _sheets.Clear();
         _untilEmission = 0f;
+        _pendingImpact = default;
         SetOverwash(default);
         SetProcess(false);
     }
@@ -329,6 +337,9 @@ public partial class BoatBreakingSpray : Node3D
     {
         _foam.Rebase(shift);
         _air.Rebase(shift);
+        _sheets.Rebase(shift);
+        if (_pendingImpact.Strength > 0f)
+            _pendingImpact = _pendingImpact with { Point = _pendingImpact.Point + shift };
         if (_overwash.Strength > 0f)
             _overwash = _overwash with { Frame = _overwash.Frame.Translated(shift) };
     }
