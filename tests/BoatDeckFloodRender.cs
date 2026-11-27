@@ -175,6 +175,8 @@ public partial class BoatDeckFloodRender : AsyncSceneTest
         if (label != null && Array.IndexOf(OS.GetCmdlineUserArgs(), "--capture") >= 0
             && image.SavePng($"res://.godot/deck-flood-{label}.png") != Error.Ok)
             throw new IOException($"Cannot save the deck flood frame {label}.");
+        // The next fixture step changes the scene and uploads water data, so run it in the scene loop.
+        await ToSignal(this, SignalName.ProcessFrame);
         return image;
     }
 
