@@ -347,6 +347,33 @@ public partial class BoatSprayRender : AsyncSceneTest
 
     private async Task CheckSubsurfaceCover()
     {
+        int filmInjections = 0;
+        float occlusion = 0f;
+        _crest.Configure(SampleCrestHeight, injectFilm: (_, strength) => { if (strength > 0) filmInjections++; },
+            updateAudio: coverage => occlusion = coverage);
+        await PrepareWaterlineProbe();
+        uint previousCrossing = _crest.ConfirmedPulseSerial;
+        RiseToContact();
+        if (_crest.ConfirmedPulseSerial != previousCrossing)
+            throw new InvalidOperationException("An approaching wave which stayed below the eye confirmed an overtopping.");
+        using var covered = await Frame("helm-waterline-cover");
+        using var uncovered = await WithoutContactBand();
+        RequireSubsurfaceBand(uncovered, covered);
+        if (!(occlusion is > 0f and < 1f) || filmInjections != 1)
+            throw new InvalidOperationException("Partial water contact must occlude the helm and inject one film pulse.");
+
+        uint firstPulse = _crest.PulseSerial;
+        ConfirmCrossing(firstPulse);
+        AdvanceCrest(42);
+        if (occlusion != 0f || filmInjections != 1)
+            throw new InvalidOperationException("An ended crest must release audio and retain a single film event.");
+        CheckSecondCrest(firstPulse);
+        _crest.Clear();
+        if (occlusion != 0f) throw new InvalidOperationException("Leaving the helm held the audio occlusion.");
+    }
+
+    private async Task PrepareWaterlineProbe()
+    {
         _crest.Clear();
         _eye.Near = 0.14f;
         _eye.RotationDegrees = new(-12f, 0f, 9f);
@@ -355,20 +382,18 @@ public partial class BoatSprayRender : AsyncSceneTest
         _crestSlope = 0.28f;
         _eyeDepth = -0.55f;
         AdvanceCrest(24);
-        uint previousCrossing = _crest.ConfirmedPulseSerial;
-        RiseToContact();
-        if (_crest.ConfirmedPulseSerial != previousCrossing)
-            throw new InvalidOperationException("An approaching wave which stayed below the eye confirmed an overtopping.");
-        using var covered = await Frame("helm-waterline-cover");
-        using var uncovered = await WithoutContactBand();
-        RequireSubsurfaceBand(uncovered, covered);
+    }
 
-        uint firstPulse = _crest.PulseSerial;
+    private void ConfirmCrossing(uint firstPulse)
+    {
         _eyeDepth = 0.025f;
         AdvanceCrest(4);
         if (_crest.ConfirmedPulseSerial != firstPulse)
             throw new InvalidOperationException("The confirmed crest did not report an actual eye crossing.");
-        AdvanceCrest(42);
+    }
+
+    private void CheckSecondCrest(uint firstPulse)
+    {
         _eyeDepth = -0.20f;
         AdvanceCrest(5);
         RiseToContact();
@@ -391,11 +416,11 @@ public partial class BoatSprayRender : AsyncSceneTest
 
     private async Task<Image> WithoutContactBand()
     {
-        var material = (ShaderMaterial)_crest.GetChild<ColorRect>(0).Material;
-        using var depths = material.GetShaderParameter("near_plane_depths");
-        material.SetShaderParameter("near_plane_depths", -Vector4.One);
+        var material = (ShaderMaterial)_crest.GetNode<ColorRect>("Sheet").Material;
+        using var active = material.GetShaderParameter("near_plane_active");
+        material.SetShaderParameter("near_plane_active", false);
         var image = await Frame("helm-waterline-without-cover");
-        material.SetShaderParameter("near_plane_depths", depths);
+        material.SetShaderParameter("near_plane_active", active);
         return image;
     }
 

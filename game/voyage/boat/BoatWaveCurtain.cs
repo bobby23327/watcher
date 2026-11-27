@@ -43,10 +43,17 @@ internal sealed partial class BoatWaveCurtain : MeshInstance3D
         Hide();
     }
 
-    internal void Observe(Camera3D camera, float illumination)
+    internal void Observe(Camera3D camera, float illumination, Vector3? toSun = null)
     {
+        ArgumentNullException.ThrowIfNull(camera);
+        if (!float.IsFinite(illumination) || illumination is < 0f or > 1f)
+            throw new ArgumentOutOfRangeException(nameof(illumination));
+        if (toSun is Vector3 direction && (!direction.IsFinite() || direction.IsZeroApprox()))
+            throw new ArgumentOutOfRangeException(nameof(toSun));
         if (!_rendering) return;
         var (frame, extent) = MeasureFootprint();
+        _sea.PublishHelmCurtainLight(_material);
+        if (toSun is Vector3 sun) _material.SetShaderParameter("sea_scatter_to_sun", sun.Normalized());
         Present(frame, extent, camera, illumination);
     }
 

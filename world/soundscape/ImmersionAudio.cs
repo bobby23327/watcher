@@ -5,6 +5,9 @@ public partial class ImmersionAudio : Node, IEnvironmentPlayback
 {
     private const float AirCutoffHz = 20500.0f;
     private const float DeepCutoffHz = 420.0f;
+    private const float HelmCutoffHz = 1700f;
+    private const float HelmAttackSeconds = 0.075f, HelmReleaseSeconds = 0.27f;
+    private const float WaterAttackSeconds = 0.13f, WaterReleaseSeconds = 0.32f, ShelterSeconds = 0.22f;
     private const float DepthScaleMeters = 3.5f;
     private const float WaterBedDb = -12.0f;
     private const float Silence = 0.001f;
@@ -14,6 +17,7 @@ public partial class ImmersionAudio : Node, IEnvironmentPlayback
     internal StringName WindBus { get; private set; }
     internal AudioEffectPanner WindPanner { get; } = new();
     internal float WaterMix { get; private set; }
+    internal float HelmOcclusion { get; private set; }
     internal bool ListenerUnderwater => _listener.IsSubmerged;
     private readonly AudioEffectLowPassFilter _filter = new();
     private CoastalSubmersion _listener;
@@ -22,6 +26,7 @@ public partial class ImmersionAudio : Node, IEnvironmentPlayback
     private AudioStreamPlayer _surface;
     private const float IndoorCutoffHz = 4600;
     private float _shelterMix;
+    private float _helmTarget;
     internal bool Sheltered { get; set; }
     private bool _playback;
     private bool _environmentPaused;
@@ -42,7 +47,7 @@ public partial class ImmersionAudio : Node, IEnvironmentPlayback
         AudioServer.AddBusEffect(AudioServer.GetBusIndex(ThunderBus), new AudioEffectHardLimiter { CeilingDb = -3f });
         duck.Sidechain = ThunderBus;
         WindBus = AddBus("Wind", AmbienceBus, WindPanner, bypass: false);
-        WaterMix = _shelterMix = 0;
+        WaterMix = _shelterMix = HelmOcclusion = _helmTarget = 0;
     }
 
     private StringName AddBus(string label, StringName send, AudioEffect effect, bool bypass)
@@ -73,28 +78,55 @@ public partial class ImmersionAudio : Node, IEnvironmentPlayback
         SetProcess(true);
     }
 
+    internal void SetHelmOcclusion(float coverage)
+    {
+        if (!float.IsFinite(coverage) || coverage is < 0f or > 1f)
+            throw new ArgumentOutOfRangeException(nameof(coverage));
+        _helmTarget = coverage;
+    }
+
     public override void _Process(double delta)
     {
         float depth = 1.0f - Mathf.Exp(-_listener.DepthBelowSurface / DepthScaleMeters);
         float target = _listener.IsSubmerged ? Mathf.Lerp(0.72f, 1.0f, depth) : 0.0f;
         float shelterTarget = Sheltered ? 1 : 0;
-        float inside = Mathf.Lerp(shelterTarget, _shelterMix, Mathf.Exp(-(float)delta / 0.22f));
-        if (Mathf.Abs(inside - shelterTarget) < Silence) inside = shelterTarget;
-        bool before = _shelterMix > 0 || WaterMix > 0;
-        if (target == 0 && WaterMix == 0 && _shelterMix == inside) return;
+        float elapsed = (float)delta;
+        float water = Approach(WaterMix, target, elapsed, WaterAttackSeconds, WaterReleaseSeconds);
+        float inside = Approach(_shelterMix, shelterTarget, elapsed, ShelterSeconds, ShelterSeconds);
+        float helm = Approach(HelmOcclusion, _helmTarget, elapsed, HelmAttackSeconds, HelmReleaseSeconds);
+        if (water == WaterMix && inside == _shelterMix && helm == HelmOcclusion) return;
+        ApplyFilter(water, inside, helm);
+        ApplyWaterBed();
+    }
+
+    private static float Approach(float current, float target, float delta, float attack, float release)
+    {
+        float seconds = target > current ? attack : release;
+        float next = Mathf.Lerp(target, current, Mathf.Exp(-delta / seconds));
+        return Mathf.Abs(next - target) < Silence ? target : next;
+    }
+
+    private bool HasFilter => WaterMix > 0f || _shelterMix > 0f || HelmOcclusion > 0f;
+
+    private void ApplyFilter(float water, float inside, float helm)
+    {
+        bool before = HasFilter;
+        WaterMix = water;
         _shelterMix = inside;
-        float seconds = target > WaterMix ? 0.13f : 0.32f;
-        float next = Mathf.Lerp(target, WaterMix, Mathf.Exp(-(float)delta / seconds));
-        bool active = next >= Silence;
-        bool filtered = active || _shelterMix > 0;
-        if (filtered != before) AudioServer.SetBusBypassEffects(AudioServer.GetBusIndex(ExteriorBus), !filtered);
-        WaterMix = active ? next : 0;
+        HelmOcclusion = helm;
+        if (HasFilter != before) AudioServer.SetBusBypassEffects(AudioServer.GetBusIndex(ExteriorBus), !HasFilter);
         float airCutoff = AirCutoffHz * Mathf.Pow(IndoorCutoffHz / AirCutoffHz, _shelterMix);
-        _filter.CutoffHz = airCutoff * Mathf.Pow(DeepCutoffHz / airCutoff, WaterMix);
+        float helmCutoff = airCutoff * Mathf.Pow(HelmCutoffHz / airCutoff, HelmOcclusion);
+        float waterCutoff = airCutoff * Mathf.Pow(DeepCutoffHz / airCutoff, WaterMix);
+        _filter.CutoffHz = Mathf.Min(helmCutoff, waterCutoff);
+    }
+
+    private void ApplyWaterBed()
+    {
         _bed.VolumeLinear = WaterMix * Mathf.DbToLinear(WaterBedDb);
-        if (_playback && !_environmentPaused && active && !_bed.Playing)
+        if (_playback && !_environmentPaused && WaterMix > 0f && !_bed.Playing)
             _bed.Play();
-        else if (!active && _bed.Playing)
+        else if (WaterMix <= 0f && _bed.Playing)
             _bed.Stop();
     }
 
