@@ -13,16 +13,6 @@ public partial class SpanContact : CollisionShape3D, IPlayerContactReceiver
 
     public void OnPlayerContact(PlayerContact contact) => Span.Push(contact);
 
-    internal static void Fit(CollisionShape3D contact, Vector3 a, Vector3 b)
-    {
-        var capsule = (CapsuleShape3D)contact.Shape;
-        var height = a.DistanceTo(b) + capsule.Radius * 2;
-        if (Mathf.Abs(capsule.Height - height) > HeightRebuildToleranceM)
-            capsule.Height = height;
-        var pose = ContactPose(a, b);
-        if (!contact.Transform.IsEqualApprox(pose)) contact.Transform = pose;
-    }
-
     internal static SpanContact CreateDrivenCapsule(FlexibleSpan span, float radius)
     {
         var capsule = new CapsuleShape3D { Radius = radius };
@@ -35,7 +25,7 @@ public partial class SpanContact : CollisionShape3D, IPlayerContactReceiver
 
     internal void FitDrivenCapsule(Vector3 a, Vector3 b)
     {
-        // The bridge creates and exclusively drives these capsule dimensions and local poses.
+        // The chain or rope exclusively publishes these capsule dimensions and local poses.
         float height = a.DistanceTo(b) + _diameter;
         if (Mathf.Abs(_publishedHeight - height) > HeightRebuildToleranceM)
         {

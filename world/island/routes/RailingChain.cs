@@ -28,7 +28,7 @@ public partial class RailingChain : StaticBody3D, IWindReceiver, IEnvironmentPla
         (_batch, _spanIndex) = (batch, spanIndex);
         for (int i = 0; i < Segments; i++)
         {
-            _contacts[i] = new SpanContact { Span = _span, Shape = new CapsuleShape3D { Radius = GuardRadius } };
+            _contacts[i] = SpanContact.CreateDrivenCapsule(_span, GuardRadius);
             AddChild(_contacts[i]);
         }
         Refit();
@@ -56,7 +56,7 @@ public partial class RailingChain : StaticBody3D, IWindReceiver, IEnvironmentPla
         for (int i = 0; i < Segments; i++)
         {
             var b = Point((i + 1f) / Segments, bend);
-            SpanContact.Fit(_contacts[i], a, b);
+            _contacts[i].FitDrivenCapsule(a, b);
             a = b;
         }
     }

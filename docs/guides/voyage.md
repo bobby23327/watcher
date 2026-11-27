@@ -99,7 +99,8 @@ New-Item -ItemType Directory -Force .godot/voyage-export | Out-Null
 & .\tools\godot.ps1 --rendering-driver d3d12 --script res://tests/VoyageWaterSurfaceTest.cs
 & .\tools\godot.ps1 --rendering-driver d3d12 --resolution 640x400 --script res://tests/VoyageHullWaterlineTest.cs
 & .\tools\godot.ps1 --rendering-driver d3d12 --resolution 800x450 --audio-driver Dummy --fixed-fps 60 --script res://tests/BoatWaveCurtainTest.cs -- --capture
-& .\tools\godot.ps1 --rendering-driver d3d12 --resolution 640x360 --audio-driver Dummy --fixed-fps 60 --script res://tests/BoatSprayRender.cs -- --capture
+& .\tools\godot.ps1 --rendering-driver d3d12 --resolution 640x360 --audio-driver Dummy --fixed-fps 60 --script res://tests/BoatSprayRender.cs '--' '--capture'
+& .\tools\godot.ps1 --rendering-driver d3d12 --resolution 1280x720 --audio-driver Dummy --fixed-fps 60 --script res://tests/BoatSprayHalfRender.cs
 & .\tools\godot.ps1 --headless --script res://world/voyage/authoring/VoyageContentTest.cs
 ```
 

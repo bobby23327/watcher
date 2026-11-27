@@ -13,6 +13,28 @@ internal sealed partial class CoastalImpactGpu : IDisposable
     private const float MaximumClockGap = 2f;
     private const int Retired = -1;
     private const int IsolatedRock = 3;
+    private static class Uniform
+    {
+        internal static readonly StringName FftTimes = "fft_sea_times";
+        internal static readonly StringName SpecialSeaState = "special_sea_state";
+        internal static readonly StringName CoastalGrid = "coastal_grid";
+        internal static readonly StringName ShelterDomain = "swell_shelter_domain";
+        internal static readonly StringName FftGains = "fft_sea_gains";
+        internal static readonly StringName PacketTimes = "particle_wave_times";
+        internal static readonly StringName ShelterBlend = "swell_shelter_blend";
+        internal static readonly StringName OffshoreRise = "offshore_rise_m";
+        internal static readonly StringName Choppiness = "orbital_steepness";
+        internal static readonly StringName PacketGain = "particle_wave_gain";
+        internal static readonly StringName CrossingBlend = "cross_shelter_blend";
+        internal static readonly StringName Primary = "cross_sea_primary";
+        internal static readonly StringName Crossing = "cross_sea_secondary";
+        internal static readonly StringName FftField = "fft_sea_field";
+        internal static readonly StringName ShelterField = "swell_shelter_field";
+        internal static readonly StringName Bed = "coastal_bed";
+        internal static readonly StringName PacketField = "particle_wave_field";
+        internal static readonly StringName CrossingField = "cross_shelter_field";
+        internal static readonly StringName WaveEvents = "special_sea_parameters";
+    }
 
     [StructLayout(LayoutKind.Sequential)]
     private readonly record struct Cell(Vector2 Position, Vector2 Outward, int Kind, int Changed);
@@ -99,30 +121,44 @@ internal sealed partial class CoastalImpactGpu : IDisposable
         int count = survey?.Rows.Length ?? _published.Count;
         if (count == 0 && survey == null) return;
         var forcing = ReadForcing(waveClock, heading, activity, water, count, survey != null);
-        var shelter = Texture(water, "swell_shelter_field");
-        var fields = new Fields(Texture(water, "fft_sea_field"), shelter,
-            Texture(water, "coastal_bed"), Texture(water, "particle_wave_field"),
-            forcing.Crossing.W > 0 ? Texture(water, "cross_shelter_field") : shelter,
-            forcing.HasWaveEvents ? Texture(water, "special_sea_parameters") : shelter);
+        var shelter = Texture(water, Uniform.ShelterField);
+        var fields = new Fields(Texture(water, Uniform.FftField), shelter,
+            Texture(water, Uniform.Bed), Texture(water, Uniform.PacketField),
+            forcing.Crossing.W > 0 ? Texture(water, Uniform.CrossingField) : shelter,
+            forcing.HasWaveEvents ? Texture(water, Uniform.WaveEvents) : shelter);
         RenderingServer.CallOnRenderThread(Callable.From(() => Evaluate(forcing, fields, survey)));
     }
 
     private static Forcing ReadForcing(float clock, Vector2 heading, float activity, ShaderMaterial water, int count, bool resurvey)
     {
-        var times = (Vector2)water.GetShaderParameter("fft_sea_times");
-        int packed = checked(count * 8) | (int)water.GetShaderParameter("special_sea_state").AsVector3().X;
+        using var fftTimes = water.GetShaderParameter(Uniform.FftTimes);
+        using var specialState = water.GetShaderParameter(Uniform.SpecialSeaState);
+        var times = fftTimes.AsVector2();
+        int packed = checked(count * 8) | (int)specialState.AsVector3().X;
         if (!(times.Y > times.X)) throw new InvalidOperationException("Shore impacts need two FFT snapshots.");
-        return new((Vector4)water.GetShaderParameter("coastal_grid"), (Vector4)water.GetShaderParameter("swell_shelter_domain"), heading, (Vector2)water.GetShaderParameter("fft_sea_gains"),
-            times, (Vector2)water.GetShaderParameter("particle_wave_times"), clock, activity, (float)water.GetShaderParameter("swell_shelter_blend"),
-            (float)water.GetShaderParameter("offshore_rise_m"), (float)water.GetShaderParameter("orbital_steepness"),
-            (float)water.GetShaderParameter("particle_wave_gain"), resurvey ? -packed : packed,
-            (float)water.GetShaderParameter("cross_shelter_blend"), (Vector4)water.GetShaderParameter("cross_sea_primary"),
-            (Vector4)water.GetShaderParameter("cross_sea_secondary"));
+        using var coastalGrid = water.GetShaderParameter(Uniform.CoastalGrid);
+        using var shelterDomain = water.GetShaderParameter(Uniform.ShelterDomain);
+        using var fftGains = water.GetShaderParameter(Uniform.FftGains);
+        using var packetTimes = water.GetShaderParameter(Uniform.PacketTimes);
+        using var shelterBlend = water.GetShaderParameter(Uniform.ShelterBlend);
+        using var rise = water.GetShaderParameter(Uniform.OffshoreRise);
+        using var choppiness = water.GetShaderParameter(Uniform.Choppiness);
+        using var packetGain = water.GetShaderParameter(Uniform.PacketGain);
+        using var crossingBlend = water.GetShaderParameter(Uniform.CrossingBlend);
+        using var primary = water.GetShaderParameter(Uniform.Primary);
+        using var crossing = water.GetShaderParameter(Uniform.Crossing);
+        return new(coastalGrid.AsVector4(), shelterDomain.AsVector4(), heading, fftGains.AsVector2(),
+            times, packetTimes.AsVector2(), clock, activity, shelterBlend.AsSingle(),
+            rise.AsSingle(), choppiness.AsSingle(), packetGain.AsSingle(), resurvey ? -packed : packed,
+            crossingBlend.AsSingle(), primary.AsVector4(), crossing.AsVector4());
     }
 
-    private static Rid Texture(ShaderMaterial water, string name) =>
-        (water.GetShaderParameter(name).AsGodotObject() as Texture2D)?.GetRid()
+    private static Rid Texture(ShaderMaterial water, StringName name)
+    {
+        using var field = water.GetShaderParameter(name);
+        return (field.AsGodotObject() as Texture2D)?.GetRid()
             ?? throw new InvalidOperationException($"The shore solver requires the ocean's {name} texture.");
+    }
 
     public void Dispose()
     {

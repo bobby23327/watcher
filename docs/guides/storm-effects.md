@@ -23,7 +23,7 @@
 | --- | --- |
 | 拍岸体积感 | 测绘出的候选位置经 GPU 拍岸场判断时机，水柱、白沫补给和湿润共享撞击数据。水柱使用烘焙流体帧与受光法线，近岩处有尾流、遮挡和软边。薄雾与大浪余雾用沿岸布置、随风漂流的椭球体表示，按视线采样密度和岩体距离，全分辨率还按实际不透明深度截断积分。沙湾白沫平推，陡礁更显垂直水柱，细桩偏低矮绕流。[GPU 拍岸](../../world/weather/shore_impact/coastal_impact.glsl) · [水柱材质](../../world/weather/shore_impact/coastal_spray_surface.gdshaderinc) · [雾体积分](../../world/weather/shore_impact/coastal_spray_mist.gdshaderinc) |
 | 浪尖飞沫 | `Spindrift` 从实时破浪面释放水珠和细雾。风暴中强风将部分雾沫沿风向拉成长尾；下坠够快的水珠碰到海面后，原槽位短暂续绘随浪升降的小溅花。两种效果共用原有粒子池和场景深度遮挡。[飞沫与回落](../../world/weather/spindrift_process.gdshader) · [渲染回归](../../tests/SpindriftRender.gd) |
-| 飞沫分辨率 | 默认全分辨率直接画入主三维场景。半分辨率路径按观察相机汇集飞沫，在子视口取 HDR 和深度，用主场景深度感知合成后再进入油画。D3D12 使用固定 MultiMesh 绘制路径，其他支持后端可用 indirect；高覆盖与远景低覆盖耗时分布见专项记录。[模式入口](../../world/weather/Surf.cs) · [GPU 绘制](../../world/weather/shore_impact/CoastalSprayDraw.cs) · [半分辨率合成](../../world/weather/shore_impact/ShoreSprayResolveEffect.cs) · [画质回归](../tasks/shared-shore-spray.md) |
+| 飞沫分辨率 | 「浪花分辨率」默认用主视口全分辨率。半分模式按观察相机汇集岸边浪花和工作艇的大水束，在共享子视口取 HDR 和深度，经主场景深度感知合成后进入油画。船边水束根部、细水珠和越浪水帘保持全分辨率。岸浪在 D3D12 使用固定 MultiMesh，其他支持后端可用 indirect；高覆盖与远景低覆盖耗时分布见专项记录。[模式入口](../../world/weather/Surf.cs) · [GPU 绘制](../../world/weather/shore_impact/CoastalSprayDraw.cs) · [半分辨率合成](../../world/weather/shore_impact/ShoreSprayResolveEffect.cs) · [画质回归](../tasks/shared-shore-spray.md) |
 
 ## 水线、湿膜与玩家风暴镜头
 

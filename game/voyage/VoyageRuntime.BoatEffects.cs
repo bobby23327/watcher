@@ -11,6 +11,7 @@ internal sealed partial class VoyageRuntime
     private BoatHullWetness _hullWetness;
     private BoatWake _wake;
     private BoatBreakingSpray _bowSpray;
+    private Surf _coastalSpray;
     private bool _boatVisuals;
     private uint _visualPlacement;
 
@@ -23,12 +24,15 @@ internal sealed partial class VoyageRuntime
             Sea.SampleRenderedHeight, _station.Ocean.SampleAt);
         _wake = new BoatWake(Sea);
         _bowSpray = _boat.GetNode<BoatBreakingSpray>("BreakingSpray");
+        _coastalSpray = Sea.GetNode<Surf>("Surf");
         _boat.BowSlam += OnBowSlam;
     }
 
     private void PresentBoatEffects(float seconds)
     {
         if (!_boatVisuals) return;
+        _bowSpray.Resolution = _coastalSpray.Resolution == Surf.SprayResolution.Half
+            ? BoatBreakingSpray.SheetResolution.Half : BoatBreakingSpray.SheetResolution.Full;
         var pose = _boat.GetGlobalTransformInterpolated();
         float distanceSquared = pose.Origin.DistanceSquaredTo(_player.GlobalPosition);
         PresentNightLights(distanceSquared);

@@ -51,12 +51,12 @@ size_flags_horizontal = 3
 tooltip_text = "提高雾体网格分辨率可以保留更多灯束和局部雾的细节。"
 
 [node name="ShoreSprayLabel" type="Label" parent="."]
-text = "拍岸浪花"
+text = "浪花分辨率"
 
 [node name="ShoreSpray" type="OptionButton" parent="."]
 unique_name_in_owner = true
 size_flags_horizontal = 3
-tooltip_text = "调整巡视镜头中的飞溅浪花。半分辨率沿宽、高各绘制一半，再按场景深度合成。"
+tooltip_text = "调整岸边浪花和工作艇大水束。半分辨率按场景深度合成，船边接触和细水珠保持清晰。"
 
 [node name="OffshoreLabel" type="Label" parent="."]
 text = "灯塔远光"
