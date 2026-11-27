@@ -117,6 +117,16 @@ public partial class Main : IslandVisit
         save.Pressed += () => _voyage.SaveNow();
         recover.Pressed += () => _confirmRecovery.PopupCentered();
         _confirmRecovery.Confirmed += ReturnToBerth;
+        _confirmRecovery.WindowInput += OnRecoveryWindowInput;
+    }
+
+    private void OnRecoveryWindowInput(InputEvent input)
+    {
+        // The embedded window owns the input stream until the confirmation closes.
+        Player.ReceiveInteractionInput(input, acceptsInput: false);
+        if (input is not InputEventJoypadButton || !input.IsActionPressed("ui_cancel")) return;
+        _confirmRecovery.SetInputAsHandled();
+        _confirmRecovery.GetCancelButton().EmitSignal(BaseButton.SignalName.Pressed);
     }
 
     private void ReturnToBerth()
@@ -155,6 +165,7 @@ public partial class Main : IslandVisit
     private void SetSession(Session next)
     {
         var previous = _session;
+        if (next == Session.Patrol) Player.ReconcileInteractionInput();
         _session = next;
         SetPhysicsProcess(next == Session.ReturningToBerth);
         _breakPanel.Visible = next == Session.PauseMenu;
