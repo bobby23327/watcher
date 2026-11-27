@@ -2,6 +2,9 @@
 #include "res://world/weather/solar_surface_brdf.gdshaderinc"
 
 varying float sea_sun_visibility;
+#ifdef LOCAL_WATER_SCATTER
+varying float sea_lamp_column;
+#endif
 
 #ifdef AERATED_FOAM_LIGHT
 const vec3 AERATED_CORE_ALBEDO = vec3(0.92, 0.96, 0.98);
@@ -44,5 +47,13 @@ void light() {
 		#endif
 		DIFFUSE_LIGHT += incident * diffuse;
 		SPECULAR_LIGHT += incident * ggx_reflection(vec4(nl, nv, nh, lh), ROUGHNESS, f0, METALLIC) * SPECULAR_AMOUNT;
+		#ifdef LOCAL_WATER_SCATTER
+		if (!LIGHT_IS_DIRECTIONAL) {
+			// Water-column radiance is independent of the foam albedo that multiplies DIFFUSE_LIGHT.
+			float through_surface = sea_surface_transmission(nl) * sea_surface_transmission(nv);
+			SPECULAR_LIGHT += incident * SEA_CLEAR_SCATTER * (nl * through_surface / PI)
+					* sea_lamp_column * (1.0 - sea_foam_light.x);
+		}
+		#endif
 	}
 }

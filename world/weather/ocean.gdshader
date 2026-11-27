@@ -14,6 +14,7 @@ render_mode cull_disabled, depth_draw_always, diffuse_burley, specular_schlick_g
 #include "res://world/weather/sea_scattering.gdshaderinc"
 #include "res://world/weather/submersion/coastal_optics.gdshaderinc"
 #define AERATED_FOAM_LIGHT
+#define LOCAL_WATER_SCATTER
 #include "res://world/weather/sea_cloud_light.gdshaderinc"
 #include "res://world/weather/wind_sea_face.gdshaderinc"
 #include "res://world/weather/shore_impact/coastal_swash.gdshaderinc"
@@ -844,6 +845,8 @@ void fragment() {
 	float shelf_coverage;
 	vec3 sounding = water_sounding(water_position.xz, shelf_coverage);
 	float column_m = water_position.y - sounding.z;
+	const float LAMP_SCATTER_DEPTH_M = 2.0;
+	sea_lamp_column = FRONT_FACING ? smoothstep(0.0, LAMP_SCATTER_DEPTH_M, column_m) : 0.0;
 	vec3 offshore_face = FRONT_FACING ? offshore_fft_face(parcel, pixel_span, column_m) : vec3(0.0);
 	macro_variance += offshore_face.z;
 	float wake_footprint = 0.0;
