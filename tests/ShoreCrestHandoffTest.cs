@@ -205,7 +205,7 @@ public partial class ShoreCrestHandoffTest : AsyncSceneTest
     private void UploadHistory()
     {
         const int side = CoastalImpactGpu.Side;
-        const int height = side * CoastalImpactGpu.SpraySlots * (CoastalImpactGpu.SprayBands + 1);
+        const int height = CoastalImpactGpu.SprayHeight;
         using var image = Image.CreateEmpty(side, height, false, Image.Format.Rgbaf);
         foreach (var cell in Cells)
         {

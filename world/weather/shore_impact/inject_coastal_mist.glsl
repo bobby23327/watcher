@@ -72,17 +72,15 @@ Puff impact_cloud(vec3 origin, vec2 outward, vec2 wind, float age, float life, f
     return Puff(center, density_m * smoothstep(0.25, 0.47, energy) * cloud_envelope(life, 0.57), radii, 0.19, life * 4.1);
 }
 
-Puff surge_cloud(vec3 origin, vec2 outward, vec2 wind, float age, float life, float scale, float slide) {
-    vec2 tangent = vec2(outward.y, -outward.x);
-    vec2 launch = outward * mix(1.05, 3.75, scale) + tangent * (slide * 2.1);
-    vec2 travel = drift(launch, wind * mix(0.18, 0.46, scale), VEIL_DRAG_PER_SECOND, age);
-    float settling = smoothstep(0.08, 0.96, life);
-    float loft = mix(0.24, 5.1, scale) * (1.0 - settling);
+Puff landing_cloud(vec3 origin, vec2 outward, float age, float life, float scale, float weight) {
+    vec2 launch = outward * mix(0.65, 1.36, scale);
+    vec2 wind = local_wind(origin.xz, outward);
+    vec2 travel = drift(launch, wind * mix(0.18, 0.36, scale), VEIL_DRAG_PER_SECOND, age);
+    float loft = landing_mist_loft(scale, life);
     vec3 center = vec3(origin.x + travel.x, origin.y + loft, origin.z + travel.y);
-    vec3 radii = mix(vec3(3.6, 1.4, 2.1), vec3(18.5, 9.5, 12.4), scale) * mix(0.32, 0.70, life);
-    radii.y *= mix(1.0, 0.54, settling);
     float density_m = mix(VEIL_DENSITY_PER_M.x, VEIL_DENSITY_PER_M.y, scale);
-    return Puff(center, density_m * cloud_envelope(life, 0.39), radii, mix(0.18, 0.38, scale), life * 3.7 + slide);
+    return Puff(center, density_m * landing_mist_envelope(life) * weight,
+        landing_mist_radii(scale, life), mix(0.18, 0.38, scale), life * 3.7);
 }
 
 float live_waterline(vec4 contact, ivec2 pixel, float age) {
@@ -99,23 +97,20 @@ void prepare_strike(vec4 cell, int slot) {
     ivec2 pixel = ivec2(floor(cell.xy + float(SPRAY_FIELD_SIDE) * 0.5));
     vec4 contact = imageLoad(spray_history, spray_record_pixel(pixel, slot, 0));
     float age = field.corner_clock.w - contact.x;
-    if (contact.z <= 0.0 || age < 0.0 || age >= spray_retention(contact, false)) return;
-    vec2 wind = local_wind(cell.xy, cell.zw);
-    // Lift the cloud over a renewed crest at the toe. Its launch height still persists when the surface falls into a trough.
-    float waterline = live_waterline(contact, pixel, age);
-    vec3 origin = vec3(cell.x, waterline, cell.y);
+    if (contact.z <= 0.0 || age < 0.0) return;
     float progress = age / spray_duration(SPRAY_MIST, contact.z, 0.0, 0.0);
-    if (progress < 1.0) impact = impact_cloud(origin, cell.zw, wind, age, progress, contact.z);
-    float coverage = surge_coverage(contact);
-    if (coverage <= 0.0) return;
-    vec4 shore = imageLoad(spray_history, spray_record_pixel(pixel, slot, 1));
-    float seed = spray_seed(pixel, contact.x);
+    if (progress < 1.0) {
+        vec3 origin = vec3(cell.x, live_waterline(contact, pixel, age), cell.y);
+        impact = impact_cloud(origin, cell.zw, local_wind(cell.xy, cell.zw), age, progress, contact.z);
+    }
+    vec4 landing = imageLoad(spray_history, spray_landing_pixel(pixel, slot));
+    float elapsed = field.corner_clock.w - landing.w;
     float scale = surge_scale(contact.w);
-    float elapsed = age - surge_delay(SURGE_VEIL, SURGE_CROWN, scale, seed);
-    progress = elapsed / spray_duration(SURGE_VEIL, contact.z, scale, seed);
-    if (elapsed < 0.0 || progress >= 1.0) return;
-    veil = surge_cloud(origin, cell.zw, wind, elapsed, progress, scale, shore.x);
-    veil.density_m *= coverage * surge_layer_weight(SURGE_VEIL, SURGE_CROWN, scale, seed);
+    progress = elapsed / landing_mist_duration(scale);
+    if (landing.w <= 0.0 || elapsed < 0.0 || progress >= 1.0) return;
+    vec3 origin = landing.xyz + vec3(0.0, field.voxel_tide.w, 0.0);
+    float weight = max(surge_coverage(contact), water_body_energy(contact)) * surge_layer_weight(SURGE_VEIL, SURGE_CROWN, scale, 0.0);
+    veil = landing_cloud(origin, cell.zw, elapsed, progress, scale, weight);
 }
 
 ivec3 address(int index, ivec3 span) {

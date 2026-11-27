@@ -68,7 +68,8 @@ public partial class ShoreFroxelRender : AsyncSceneTest
     private void WriteHistory(CoastalImpactCell[] cells)
     {
         const int side = CoastalImpactGpu.Side, slots = CoastalImpactGpu.SpraySlots, bands = CoastalImpactGpu.SprayBands;
-        using var image = Image.CreateEmpty(side, side * slots * bands, false, Image.Format.Rgbaf);
+        const int height = CoastalImpactGpu.SprayHeight;
+        using var image = Image.CreateEmpty(side, height, false, Image.Format.Rgbaf);
         foreach (var cell in cells)
         {
             var at = (Vector2I)(cell.Position + Vector2.One * (side / 2)).Floor();
@@ -78,9 +79,12 @@ public partial class ShoreFroxelRender : AsyncSceneTest
                 image.SetPixel(at.X, row, new Color(Clock - (1.8f + slot * 1.42f), 1.05f, 0.92f, 4.2f));
                 image.SetPixel(at.X, row + side, new Color(0.16f, 0.92f, 6f, 0f));
             }
+            var landing = cell.Position + cell.Outward * 2f;
+            image.SetPixel(at.X, at.Y + CoastalImpactGpu.SprayLandingStart + 2 * side,
+                new Color(landing.X, 1.05f, landing.Y, Clock - 0.68f));
         }
         var pixels = image.GetData();
-        RenderingServer.CallOnRenderThread(Callable.From(() => UploadHistory(pixels, side, side * slots * bands)));
+        RenderingServer.CallOnRenderThread(Callable.From(() => UploadHistory(pixels, side, height)));
     }
 
     private void UploadHistory(byte[] data, int width, int height)

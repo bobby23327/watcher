@@ -37,7 +37,7 @@ float candidate_score(vec2 cell, ivec2 pixel, int slot, vec4 hit) {
     int form = surge_form(strike, seed);
     vec4 aligned = imageLoad(history, spray_alignment_pixel(pixel, slot));
     if (dot(aligned.xy, aligned.xy) > 0.5) { seed = fract(aligned.w); birth = aligned.z; form = int(aligned.w); }
-    float age = frame.eye_clock.w - birth - surge_delay(SURGE_LEAD, form, scale, seed);
+    float age = frame.eye_clock.w - birth - surge_delay(SURGE_LEAD, form, seed);
     float life = age / spray_duration(SURGE_LEAD, hit.z, scale, seed);
     if (life <= 0.0 || life >= 1.0) return 0.0;
     float impulse = wet * (0.45 + 0.55 * scale) * (form == SURGE_SPILL ? 0.72 : 1.0);

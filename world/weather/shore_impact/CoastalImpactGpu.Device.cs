@@ -29,7 +29,7 @@ internal sealed partial class CoastalImpactGpu
         _wrap = Sampler(RenderingDevice.SamplerRepeatMode.Repeat);
         _eventImage = Image(RenderingDevice.DataFormat.R32G32B32A32Sfloat);
         _spentImage = Image(RenderingDevice.DataFormat.R32Uint);
-        _sprayImage = Image(RenderingDevice.DataFormat.R32G32B32A32Sfloat, Side * SpraySlots * (SprayBands + 1));
+        _sprayImage = Image(RenderingDevice.DataFormat.R32G32B32A32Sfloat, SprayHeight);
         _crestImage = Image(RenderingDevice.DataFormat.R32Sfloat);
         ClearHistory(clearSpray: true);
         _events.TextureRdRid = _eventImage;

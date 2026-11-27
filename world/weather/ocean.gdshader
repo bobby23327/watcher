@@ -17,6 +17,7 @@ render_mode cull_disabled, depth_draw_always, diffuse_burley, specular_schlick_g
 #include "res://world/weather/sea_cloud_light.gdshaderinc"
 #include "res://world/weather/wind_sea_face.gdshaderinc"
 #include "res://world/weather/shore_impact/coastal_swash.gdshaderinc"
+#include "res://world/weather/shore_impact/coastal_return.gdshaderinc"
 #include "res://world/lighthouse/offshore_profile.gdshaderinc"
 uniform vec4 beacon_lens = vec4(0.0);
 uniform vec4 beacon_axis = vec4(0.0);
@@ -883,6 +884,7 @@ void fragment() {
 		add_launch_wake(whitewater, wake.rg, world_surface.xz, wake_footprint);
 		float foam = whitewater.surface_foam;
 		float reflection_cover = foam_reflection_cover(foam, view_range);
+		if (FRONT_FACING) shore.lap_slope += coastal_returns(water_position.xz, wave_clock, pixel_span).xy;
 		vec3 world_normal = sea_normal_with_shore_ripples(foam, reflection_cover, macro_variance,
 				offshore_face.xy, shore.lap_slope, FRONT_FACING, model, ROUGHNESS);
 		if (FRONT_FACING && wake_water > 0.0 && (launch_bow.w > 0.0 || wake.r > 0.0)) {

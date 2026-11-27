@@ -41,6 +41,7 @@ public partial class ShoreImpactTest : AsyncSceneTest
             await CheckClockReset();
             await CheckSpillingBeachPacket();
             await CheckCoherentCrest();
+            await CheckSurgeLanding();
         }
         await DrawFrame();
         GD.Print("Coastal impacts passed crest, exposure, cooldown, overlapping spray histories, resurvey and clock reset checks.");
@@ -124,6 +125,49 @@ public partial class ShoreImpactTest : AsyncSceneTest
             samples[slot] = new(image.GetPixel(pixel.X, y), image.GetPixel(pixel.X, y + side));
         }
         return samples;
+    }
+
+    private Color ReadLanding(CoastalImpactCell cell)
+    {
+        using var history = _field.SprayHistory.GetImage();
+        return history.GetPixelv(Texel(cell) + Vector2I.Down * CoastalImpactGpu.SprayLandingStart);
+    }
+
+    private async Task CheckSurgeLanding()
+    {
+        const float deepBed = 0.20f;
+        using var bed = SolidTexture(4, 4, new Color(deepBed, 0, BedRiseWeight));
+        _water.SetShaderParameter("coastal_bed", bed);
+        _field.Rebuild([Exposed]);
+        var high = await LandAt(0.85f);
+        var low = await LandAt(-0.85f);
+        GD.Print($"Crest contact at high sea {high.A:F2} s, low sea {low.A:F2} s, seaward travel {Exposed.Position.X - low.R:F2} m.");
+        Check(high.A < low.A, "A lower live sea must delay contact with the falling crest.");
+        Check(Mathf.IsEqualApprox(high.G, 0.85f + LiftMeters * BedRiseWeight) &&
+            Mathf.IsEqualApprox(low.G, -0.85f + LiftMeters * BedRiseWeight), "The return effect missed the live waterline.");
+        Check(new Vector2(low.R, low.B).DistanceTo(Exposed.Position) is > 1f and < 6f && low.R < Exposed.Position.X,
+            "The return splash missed the seaward foot of the crest.");
+        await Step(TroughHeight, TroughHeight);
+        Check(ReadLanding(Exposed) == low, "A later wave moved an established landing and its ripples.");
+        await Step(TroughHeight, TroughHeight, activity: 0f);
+        Check(ReadLanding(Exposed) == default, "A reset retained the previous return splash.");
+    }
+
+    private async Task<Color> LandAt(float seaLevel)
+    {
+        _clock = 0f;
+        await Step(TroughHeight, TroughHeight, activity: 0f);
+        await Step(TroughHeight, CrestHeight);
+        Check(ReadSpray(Exposed)[0].Contact.B > 0.5f, "The return probe did not launch a strong crest.");
+        await Step(seaLevel, seaLevel, elapsed: 1.7f);
+        Check(ReadLanding(Exposed) == default, "The return effect fired during the rise.");
+        while (_clock < 5.8f)
+        {
+            await Step(seaLevel, seaLevel, elapsed: ProbeStep * 0.5f);
+            var landing = ReadLanding(Exposed);
+            if (landing.A > 0) return landing;
+        }
+        throw new InvalidOperationException("The falling crest did not record water contact.");
     }
 
     private async Task CheckCrestGates()

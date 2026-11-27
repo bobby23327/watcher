@@ -48,16 +48,8 @@ const int BODY_SECTORS = 24;
 const int BODY_VERTICES = 2 + BODY_STATIONS * BODY_SECTORS;
 const float INNER_RING_FRACTION = 0.54;
 // Nine samples span 0.045–0.35 s of the 2.25 s bake. The remaining intervals lengthen through the fall.
-const float BURST_LAST_FRAME = 8.0;
-const float BURST_END_LIFE = (0.35 - 0.045) / 2.25;
 const vec2 CORE_PARALLAX_RANGE_M = vec2(17.0, 25.0);
 const vec2 DISTANT_SHEET_RANGE_M = vec2(65.0, 80.0);
-
-float surge_frame_life(float frame) {
-    if (frame <= BURST_LAST_FRAME) return frame * (BURST_END_LIFE / BURST_LAST_FRAME);
-    float tail = (frame - BURST_LAST_FRAME) / (LAST_FRAME - BURST_LAST_FRAME);
-    return mix(BURST_END_LIFE, 1.0, tail * (1.0 + tail) * 0.5);
-}
 
 // Flow is stored per reference interval. Both frame velocities must cover the same actual time span.
 vec2 surge_frame_interval(float progress) {
@@ -68,15 +60,6 @@ vec2 surge_frame_interval(float progress) {
     float start = surge_frame_life(first);
     float span = surge_frame_life(first + 1.0) - start;
     return vec2(first + clamp((progress - start) / span, 0.0, 1.0), span * LAST_FRAME);
-}
-
-float surge_variant() {
-    if (lane == SURGE_FLANK) return form == SURGE_REEF && seed < 0.62 ? 5.0 : (seed > 0.77 ? 4.0 : 3.0);
-    if (form == SURGE_SPILL) return seed > 0.42 ? 7.0 : 6.0;
-    if (form == SURGE_SLANT) return seed < 0.74 ? 4.0 : 1.0;
-    if (form == SURGE_REEF) return seed < 0.80 ? 5.0 : 4.0;
-    if (form == SURGE_FAN) return seed < 0.76 ? 2.0 : 4.0;
-    return step(0.54, seed);
 }
 
 vec2 surge_cutout_uv(int vertex_id) {
@@ -97,7 +80,7 @@ vec2 surge_uv_fold(vec2 uv, float progress) {
 
 vec2 surge_lip_uv(float across, float progress) {
     float frame = surge_frame_interval(progress).x;
-    ivec2 at = ivec2(0, int(surge_variant() * (LAST_FRAME + 1.0)));
+    ivec2 at = ivec2(0, surge_variant() * int(LAST_FRAME + 1.0));
     // The lookup is clamped to this variant so the final crest cannot borrow the next shape's anchors.
     vec2 pixel = vec2(clamp(across, 0.0, 1.0) * float(RIM_SPOKES - 1), frame);
     vec2 uv = (vec2(at) + pixel + 0.5) / vec2(textureSize(surge_rim, 0));

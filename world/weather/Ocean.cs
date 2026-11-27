@@ -314,6 +314,7 @@ public partial class Ocean : MeshInstance3D, IEnvironmentPlayback, IDriftSea, IS
         {
             _foam.BindImpactEvents(ImpactEvents);
             _foam.BindImpactMaps(_water);
+            _foam.BindLandingMaps(_surf.SprayHistory, _water);
         }
     }
 

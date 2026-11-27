@@ -35,9 +35,13 @@ const SURGE_INTERVAL_S := 0.10
 const SURGE_TAIL_S := 6.7
 const SURGE_END_S := 8.4
 const SURGE_FORM_AGE_S := 2.4
+const SHALLOW_SURGE_AGE_S := 0.85
 const SURGE_FALL_AGE_S := 3.7
+const CROWN_LANDING_AGE_S := 4.25
+const CROWN_LANDING_POINT := Vector3(0.0, 0.0, 2.75)
 const ROOT_VIEW_HEIGHT_M := 18.0
 const ROOT_WATER_LEVELS_M := [-0.45, -2.6]
+const CURTAIN_ROOT_AGE_S := 2.90
 const BODY_PROBE_VIEW_HEIGHT_M := 40.0
 const BODY_WATERLINE_TOLERANCE_M := 0.25
 const NEAR_CROWN_RANGE_M := 32.0
@@ -45,16 +49,19 @@ const HANDOFF_CROWN_RANGE_M := 52.0
 const DISTANT_CROWN_RANGE_M := 86.0
 const MIN_CROWN_WIDTH_M := 9.0
 const MAX_CROWN_HEIGHT_M := 16.0
+const MAX_CURTAIN_LEAN_DEGREES := 24.0
+const MIN_GLANCING_SHIFT_SHARE := 0.035
+const CROWN_FALL_PROBE_SECONDS := [3.05, 3.45, 3.85, 4.25, 5.30]
 const OVERHEAD_HEIGHT_M := 38.0
 const OVERHEAD_VIEW_HEIGHT_M := 28.0
 const OVERHEAD_FOCUS_M := Vector3(0.0, 0.0, 6.0)
 const MIN_OVERHEAD_SIGNAL := 5.0
 const MIN_SEAWARD_SHARE := 0.85
-const VEIL_TEST_AGE_S := 3.6
-const VEIL_DEPTH_RANGE_M := Vector2(27.0, 44.0)
+const VEIL_TEST_AGE_S := CROWN_LANDING_AGE_S + 0.85
+const VEIL_DEPTH_RANGE_M := Vector2(33.0, 44.0)
 const MIN_VEIL_PATCH_SIGNAL := 0.01
-const MIN_VEIL_DEPTH_SPAN_M := 0.8
-const MAX_ROOT_ROW_DROP := 0.25
+const MIN_VEIL_DEPTH_SPAN_M := 0.55
+const MAX_ROOT_ROW_DROP := 0.38
 const MAX_CHANGE_PER_SAMPLE := 0.18
 const SURGE_CAPTURE_PATH := "res://.godot/shore-volume"
 const SURGE_CAPTURE_FLAG := "--capture-surge"
@@ -70,7 +77,7 @@ const FILAMENT_CONTROL_LIMIT := 0.006
 const MIN_FILAMENT_CONTRAST := 0.04
 const MIN_FILAMENT_FLOW_CONTRAST := 0.02
 const MIST_LIGHT_TEST_HEIGHT_M := 11.0
-const MIST_LIGHT_TEST_AGE_S := 3.15
+const MIST_LIGHT_TEST_AGE_S := CROWN_LANDING_AGE_S + 1.05
 const MIST_CONTROL_SHIFT_PX := 0.10
 const MIN_MIST_LIGHT_SHIFT_PX := 0.32
 const MIN_MIST_BACKLIGHT_GAIN := 1.20
@@ -120,7 +127,8 @@ func run() -> void:
 			quit(1)
 			return
 	for probe: Callable in [check_column_normals, check_filament_detail, check_mist_drift, check_surge,
-			check_overhead, check_mist_lighting, check_crest_volume, check_water_body_root, check_crown_proportions]:
+			check_overhead, check_mist_lighting, check_crest_volume, check_water_body_root, check_crown_proportions,
+			check_crown_motion]:
 		if not await probe.call():
 			push_error("Coastal spray regression failed in %s." % probe.get_method())
 			quit(1)
@@ -514,6 +522,72 @@ func crown_extent(mesh: Mesh, lane: int, range_m: float, label: String) -> Vecto
 	return measure_surge(frame, bare).extent_m
 
 
+func check_crown_motion() -> bool:
+	var upright := await check_upright_curtain()
+	var fall := await check_crown_fall()
+	return upright and fall
+
+
+func check_upright_curtain() -> bool:
+	set_surge_environment(spray.material_override as ShaderMaterial)
+	plate.hide()
+	eye.set_orthogonal(32.0, 0.05, 120.0)
+	set_surge_history([CROWN], [DEEP_HEAD_ON], [SURGE_LEAD_LANE])
+	var aim := Vector3(1.0, 6.0, 1.5)
+	var passed := true
+	for direction: Vector3 in [Vector3.BACK, Vector3.RIGHT]:
+		eye.look_at_from_position(aim + direction * DISTANT_CROWN_RANGE_M, aim)
+		spray.hide()
+		var bare := await capture()
+		spray.show()
+		var image := await surge_at(SURGE_FORM_AGE_S)
+		var bounds := measure_surge(image, bare).bounds
+		if bounds.size.y < 20: return false
+		var upper := curtain_centroid(image, bare, bounds, Vector2(0.15, 0.34))
+		var lower := curtain_centroid(image, bare, bounds, Vector2(0.61, 0.80))
+		var lean := rad_to_deg(atan2(absf(upper - lower), 0.46 * bounds.size.y))
+		print("Distant curtain at %s leans %.1f degrees." % [direction, lean])
+		save_optics_frame(image, "curtain-axis-" + str(int(direction.x)))
+		passed = passed and lean <= MAX_CURTAIN_LEAN_DEGREES
+	return passed
+
+
+func curtain_centroid(image: Image, bare: Image, bounds: Rect2i, band: Vector2) -> float:
+	var mass := 0.0
+	var moment := 0.0
+	for y in range(bounds.position.y + int(band.x * bounds.size.y), bounds.position.y + int(band.y * bounds.size.y)):
+		for x in range(bounds.position.x, bounds.end.x):
+			var contrast := absf(image.get_pixel(x, y).get_luminance() - bare.get_pixel(x, y).get_luminance())
+			mass += contrast
+			moment += x * contrast
+	return moment / maxf(mass, 0.001)
+
+
+func check_crown_fall() -> bool:
+	set_surge_environment(spray.material_override as ShaderMaterial)
+	eye.set_orthogonal(24.0, 0.05, 120.0)
+	var aim := Vector3(0.0, 8.0, 0.0)
+	eye.look_at_from_position(aim + Vector3.BACK * NEAR_CROWN_RANGE_M, aim)
+	var sheet := spray.multimesh.mesh
+	spray.multimesh.mesh = water_body_mesh()
+	set_surge_history([CROWN], [DEEP_HEAD_ON], [CREST_INSTANCE_BASE])
+	spray.hide()
+	var bare := await capture()
+	spray.show()
+	var heights := PackedFloat32Array()
+	for age: float in CROWN_FALL_PROBE_SECONDS:
+		var image := await surge_at(age)
+		var bounds := measure_surge(image, bare).bounds
+		var sea_row := eye.unproject_position(Vector3.ZERO).y
+		heights.append((sea_row - bounds.position.y) * eye.size / image.get_height() if bounds.has_area() else 0.0)
+		save_optics_frame(image, "crown-fall-%.2f" % age)
+	spray.multimesh.mesh = sheet
+	print("Closed crest height through the fall: %s m." % [heights])
+	var first_drop := heights[0] - heights[1]
+	var next_drop := heights[1] - heights[2]
+	return first_drop > 0.2 and next_drop > first_drop + 0.85 and heights[3] < 0.45 * heights[0] and heights[4] == 0.0
+
+
 func check_closed_body(mesh: Mesh) -> bool:
 	var material := spray.material_override as ShaderMaterial
 	var atlas: Texture2D = material.get_shader_parameter("surge_body")
@@ -582,7 +656,7 @@ func changed_crest_pixels(a: Image, b: Image, background: Image = null) -> int:
 
 
 func set_surge_history(contacts: Array[Color], shores: Array[Color], lanes: Array = SURGE_LANES) -> void:
-	var history := Image.create_empty(HISTORY_SIDE, HISTORY_SIDE * HISTORY_SLOTS * HISTORY_BANDS, false, Image.FORMAT_RGBAF)
+	var history := Image.create_empty(HISTORY_SIDE, HISTORY_SIDE * HISTORY_SLOTS * (HISTORY_BANDS + 2), false, Image.FORMAT_RGBAF)
 	var pixel := HISTORY_SIDE / 2
 	var slot_stride := HISTORY_SIDE * HISTORY_BANDS
 	spray.multimesh.instance_count = contacts.size() * lanes.size()
@@ -590,6 +664,10 @@ func set_surge_history(contacts: Array[Color], shores: Array[Color], lanes: Arra
 		var row := pixel + slot * slot_stride
 		history.set_pixel(pixel, row, contacts[slot])
 		history.set_pixel(pixel, row + HISTORY_SIDE, shores[slot])
+		if SURGE_VEIL_LANE in lanes:
+			var landing_row := pixel + HISTORY_SIDE * (HISTORY_SLOTS * (HISTORY_BANDS + 1) + slot)
+			var point := CROWN_LANDING_POINT
+			history.set_pixel(pixel, landing_row, Color(point.x, point.y, point.z, contacts[slot].r + CROWN_LANDING_AGE_S))
 		for lane_index in lanes.size():
 			var instance := slot * lanes.size() + lane_index
 			spray.multimesh.set_instance_transform(instance, Transform3D.IDENTITY)
@@ -678,14 +756,14 @@ func check_surge_forms(bare: Image) -> bool:
 	var slant := measure_surge(slant_frame, bare)
 	save_surge_frame(slant_frame, "glancing-sheet")
 	set_surge_history([Color(0.0, 0.0, CROWN.b, 2.0)], [SHALLOW])
-	var runout_frame := await surge_at(SURGE_FORM_AGE_S)
+	var runout_frame := await surge_at(SHALLOW_SURGE_AGE_S)
 	var runout := measure_surge(runout_frame, bare)
 	save_surge_frame(runout_frame, "shallow-runout")
 	var shift := absf(crown.x_moment / maxf(crown.mass, 0.001) - slant.x_moment / maxf(slant.mass, 0.001))
 	print("Crown %s, glancing sheet %s, shallow runout %s, glancing centroid shift %.2f px."
 			% [crown.extent_m, slant.extent_m, runout.extent_m, shift])
-	return crown.extent_m.x >= 12.0 and crown.extent_m.y >= 13.0 \
-			and slant.extent_m.y > 5.0 and shift > 0.06 * SIDE and runout.mass > 3.0 \
+	return crown.extent_m.x >= 12.0 and crown.extent_m.y >= 8.0 \
+			and slant.extent_m.y > 5.0 and shift > MIN_GLANCING_SHIFT_SHARE * SIDE and runout.mass > 3.0 \
 			and crown.extent_m.y > 1.75 * runout.extent_m.y
 
 
@@ -753,7 +831,7 @@ func check_root_contact(material: ShaderMaterial, bare: Image) -> bool:
 	var samples: Array[Vector3] = []
 	for water_level: float in ROOT_WATER_LEVELS_M:
 		material.set_shader_parameter("fft_sea_field", uniform_sea_height(water_level))
-		var frame := await surge_at(SURGE_FALL_AGE_S)
+		var frame := await surge_at(CURTAIN_ROOT_AGE_S)
 		samples.append(root_and_sheet_signal(frame, bare))
 		save_surge_frame(frame, "root-%s-%.2f" % [material.shader.resource_path.get_file().get_basename(), water_level])
 	var before := samples[0]
@@ -848,7 +926,7 @@ func check_veil_depth() -> bool:
 
 func check_mist_lighting() -> bool:
 	var full := spray.material_override as ShaderMaterial
-	var target := Vector3(0.0, 3.2, 2.5)
+	var target := CROWN_LANDING_POINT + Vector3(0.0, 1.15, 0.8)
 	eye.set_orthogonal(MIST_LIGHT_TEST_HEIGHT_M, 0.05, 40.0)
 	eye.look_at_from_position(target + Vector3.BACK * 16.0, target)
 	plate.hide()

@@ -8,6 +8,8 @@ public partial class ShoreRockFilmTest : AsyncSceneTest
     private const float ImpactTime = 1f;
     private const float TransportStep = 0.125f;
     private const int ProbeCount = 4;
+    private const float LandingTime = 4.25f;
+    private static readonly Vector2 Landing = new(14.5f, 37.25f);
     private const float DryingSeconds = 15f;
     private const double MassTolerance = 0.001;
     private readonly record struct FoamMass(double Bubbles, double Film, double Shore);
@@ -71,8 +73,11 @@ public partial class ShoreRockFilmTest : AsyncSceneTest
         var baseline = await FoamSeries(noStrike);
         var withStrike = await FoamSeries(events);
         CheckFoamLifetime(baseline, withStrike);
+        using var history = RecordedLanding();
+        var withLanding = await FoamSeries(events, history);
+        CheckReturningFilm(withStrike, withLanding);
         await CheckSandMemory(noStrike);
-        await CheckReturningFoam();
+        await CheckReturningFoam(footprints.LandingSources);
         await CheckAmbientRockTransport();
         _view.QueueFree();
         await DrawFrame();
@@ -80,26 +85,42 @@ public partial class ShoreRockFilmTest : AsyncSceneTest
         Quit();
     }
 
-    private async Task CheckReturningFoam()
+    private async Task CheckReturningFoam(Texture2D sources)
     {
         const string controls = """
             int probe = int(FRAGCOORD.x);
-            float seaward = probe == 0 ? 1.55 : (probe == 1 ? 3.55 : -0.85);
-            CoastContact hit = CoastContact(wave_clock - 1.0, 0.0, 1.0, COAST_WALL, vec2(0, seaward),
-                vec2(0, 1), false, vec2(0));
-            if (probe == 3) { hit.kind = COAST_BEACH; hit.offset.y = 3.55; }
-            COLOR = vec4(vec3(returning_rock_foam(hit)), 1.0);
+            vec2 offset = probe == 0 ? vec2(0, 0.90) : (probe == 1 ? vec2(0, 2.45) : vec2(5.75, 0));
+            if (probe == 3) offset = vec2(2.45, 0);
+            vec3 returning = coastal_returns(landing_probe + offset, wave_clock, 0.0);
+            COLOR = vec4(returning.z, length(returning.xy), 0.0, 1.0);
             """;
         string code = FoamTransport.TransportShader.Code;
+        code = code.Insert(code.IndexOf(';') + 1, "\nuniform vec2 landing_probe;");
         _probe.Shader = new Shader { Code = code.Insert(code.LastIndexOf('}'), controls) };
-        using var before = await Probe(0.95f);
-        using var landing = await Probe(1.65f);
-        using var outer = await Probe(2.6f);
-        using var spent = await Probe(4f);
-        if (before.GetPixel(0, 0).R > 0.001f || landing.GetPixel(0, 0).R < 0.5f || landing.GetPixel(1, 0).R > 0.01f ||
-            outer.GetPixel(1, 0).R < 0.5f || outer.GetPixel(2, 0).R > 0.001f || outer.GetPixel(3, 0).R > 0.001f ||
-            spent.GetPixel(1, 0).R > 0.001f) throw new InvalidOperationException("Returning foam must land, spread seaward and drain.");
-        GD.Print($"Returning surface foam at 1.55 m / 3.55 m: {landing.GetPixel(0, 0).R:F3} / {outer.GetPixel(1, 0).R:F3}.");
+        using var history = RecordedLanding();
+        _probe.SetShaderParameter("landing_probe", Landing);
+        _probe.SetShaderParameter("coastal_return_sources", sources);
+        _probe.SetShaderParameter("coastal_return_history", history);
+        const float landingAge = LandingTime - ImpactTime;
+        using var before = await Probe(landingAge - 0.15f);
+        using var inner = await Probe(landingAge + 0.32f);
+        using var outer = await Probe(landingAge + 1.12f);
+        using var spent = await Probe(landingAge + 2.6f);
+        GD.Print($"Returning foam at 0.90 m / 2.45 m: {inner.GetPixel(0, 0).R:F3} / {outer.GetPixel(1, 0).R:F3}, slope {outer.GetPixel(1, 0).G:F3}.");
+        if (before.GetPixel(0, 0).R > 0.001f || inner.GetPixel(0, 0).R < 0.5f || inner.GetPixel(1, 0).R > 0.01f ||
+            outer.GetPixel(1, 0).R < 0.45f || outer.GetPixel(1, 0).G <= 0.01f || outer.GetPixel(2, 0).R > 0.001f ||
+            Mathf.Abs(outer.GetPixel(1, 0).R - outer.GetPixel(3, 0).R) > 0.001f || spent.GetPixel(1, 0).R > 0.001f)
+            throw new InvalidOperationException("Returning foam and the surface slope must expand from water contact and drain.");
+    }
+
+    private static ImageTexture RecordedLanding()
+    {
+        const int side = CoastalImpactGpu.Side;
+        using var image = Image.CreateEmpty(side, CoastalImpactGpu.SprayHeight, false, Image.Format.Rgbaf);
+        var at = (Vector2I)(Strike.Position + Vector2.One * (side / 2)).Floor();
+        image.SetPixelv(at, new Color(ImpactTime, 0, 1, 5.2f));
+        image.SetPixel(at.X, at.Y + CoastalImpactGpu.SprayLandingStart, new Color(Landing.X, 0, Landing.Y, LandingTime));
+        return ImageTexture.CreateFromImage(image);
     }
 
     private async Task CheckAmbientRockTransport()
@@ -255,9 +276,10 @@ public partial class ShoreRockFilmTest : AsyncSceneTest
         return ImageTexture.CreateFromImage(atlas);
     }
 
-    private async Task<FoamMass[]> FoamSeries(Texture2D events)
+    private async Task<FoamMass[]> FoamSeries(Texture2D events, Texture2D landingHistory = null)
     {
         SetupFoam(events);
+        if (landingHistory != null) _transport.BindLandingMaps(landingHistory, _water);
         float clock = ImpactTime - TransportStep;
         FoamMass[] result = [
             await MeasureMass(clock),
@@ -324,11 +346,23 @@ public partial class ShoreRockFilmTest : AsyncSceneTest
         }
         if (baseline[1].Bubbles <= MassTolerance || baseline[1].Film <= MassTolerance)
             throw new InvalidOperationException("The control wave did not produce offshore aeration.");
-        double previous = withStrike[0].Shore, fresh = withStrike[1].Shore, returned = withStrike[2].Shore;
+        double previous = withStrike[0].Shore, fresh = withStrike[1].Shore, receded = withStrike[2].Shore;
         double residual = withStrike[3].Shore, late = withStrike[4].Shore;
-        if (previous > MassTolerance || fresh < 0.05 || returned <= fresh || residual <= MassTolerance || residual >= returned || late >= residual)
-            throw new InvalidOperationException($"Invalid shore foam before/impact/return/+5/+11 s: {previous:F3}/{fresh:F3}/{returned:F3}/{residual:F3}/{late:F3}.");
-        GD.Print($"Shore foam after impact at +1/+3/+5/+11 s: {fresh:F3}/{returned:F3}/{residual:F3}/{late:F3}.");
+        if (previous > MassTolerance || fresh < 0.05 || receded >= fresh || residual <= MassTolerance || residual >= receded || late >= residual)
+            throw new InvalidOperationException($"Invalid initial shore foam at -0.1/+1/+3/+5/+11 s: {previous:F3}/{fresh:F3}/{receded:F3}/{residual:F3}/{late:F3}.");
+        GD.Print($"Initial shore foam at +1/+3/+5/+11 s: {fresh:F3}/{receded:F3}/{residual:F3}/{late:F3}.");
+    }
+
+    private static void CheckReturningFilm(FoamMass[] impact, FoamMass[] landing)
+    {
+        for (int i = 0; i < 3; i++)
+            if (Math.Abs(impact[i].Shore - landing[i].Shore) > MassTolerance)
+                throw new InvalidOperationException("Returning foam appeared before contact.");
+        double added = landing[3].Shore - impact[3].Shore;
+        double residual = landing[4].Shore - impact[4].Shore;
+        GD.Print($"Returning film added {added:F3}, retained {residual:F3} at +11 s.");
+        if (added <= 0.05 || residual <= 0 || residual >= added)
+            throw new InvalidOperationException("The returning pulse must feed the advected film, then drain.");
     }
     private async Task<FoamMass> AdvanceFoam(float start, float duration)
     {

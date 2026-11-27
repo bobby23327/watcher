@@ -8,6 +8,7 @@
 #include "res://world/weather/special/clapotis.gdshaderinc"
 #include "res://world/weather/special/combined_wave_shape.gdshaderinc"
 #include "res://world/weather/shore_impact/coastal_surge.gdshaderinc"
+#include "res://world/weather/shore_impact/coastal_surge_fall.gdshaderinc"
 
 layout(local_size_x = 64) in;
 
@@ -64,6 +65,7 @@ const vec2 BEACH_PACKET_HEIGHT_M = vec2(0.035, 0.23);
 const vec2 BEACH_PACKET_RISE_MPS = vec2(0.045, 0.38);
 const float SPILLING_BORE_ENERGY = 0.58;
 const float SPRAY_APPROACH_PROBE_M = 4.2;
+const float LANDING_JET_HEIGHT_FRACTION = 0.83;
 const vec2 SURVEY_DEPTH_M = vec2(-2.0, 48.0);
 
 struct IncomingWave {
@@ -218,8 +220,12 @@ void preserve_spray(Cell cell, ivec2 pixel, vec4 hit, vec2 surface, IncomingWave
         vec4 previous = imageLoad(spray_history, address);
         // A closely spaced crest can renew surface foam while all airborne bursts are still visible.
         if (previous.z > 0.0 && sea.clock - previous.x < spray_retention(previous, cell.kind == PILE)) continue;
+        float returned = imageLoad(spray_history, spray_landing_pixel(pixel, slot)).w;
+        float linger = max(SURGE_LANDING_RIPPLES_S, landing_mist_duration(surge_scale(previous.w)));
+        if (returned > 0.0 && sea.clock >= returned && sea.clock - returned < linger) continue;
         imageStore(spray_history, address, vec4(hit.xyz, drive));
         imageStore(spray_history, spray_alignment_pixel(pixel, slot), vec4(0.0));
+        imageStore(spray_history, spray_landing_pixel(pixel, slot), vec4(0.0));
         imageStore(spray_history, spray_record_pixel(pixel, slot, 1),
             vec4(incoming.along, incoming.incidence, depth, cell.kind == ISOLATED_ROCK ? 1.0 : 0.0));
         return;
@@ -232,21 +238,52 @@ void clear_strikes(ivec2 pixel) {
     imageStore(crest_at_shore, pixel, vec4(0));
     for (int slot = 0; slot < SPRAY_HISTORY_SLOTS; slot++) {
         imageStore(spray_history, spray_alignment_pixel(pixel, slot), vec4(0.0));
+        imageStore(spray_history, spray_landing_pixel(pixel, slot), vec4(0.0));
         for (int band = 0; band < SPRAY_HISTORY_BANDS; band++)
             imageStore(spray_history, spray_record_pixel(pixel, slot, band), vec4(0));
     }
 }
 
-float crest_at_contact(Cell cell, float surface_m) {
+float coastal_waterline(vec2 point, float surface_m) {
     if (sea.sea_rise == 0.0) return surface_m;
-    vec2 uv = cell.position * sea.coastal_grid.xy + sea.coastal_grid.zw;
+    vec2 uv = point * sea.coastal_grid.xy + sea.coastal_grid.zw;
     return textureLod(bed, uv, 0.0).b * sea.sea_rise + surface_m;
+}
+
+void observe_landing(Cell cell, ivec2 pixel, int slot) {
+    ivec2 result = spray_landing_pixel(pixel, slot);
+    vec4 contact = imageLoad(spray_history, spray_record_pixel(pixel, slot, 0));
+    if (max(surge_coverage(contact), water_body_energy(contact)) <= 0.0 || imageLoad(spray_history, result).w > 0.0) return;
+    vec4 shore = imageLoad(spray_history, spray_record_pixel(pixel, slot, 1));
+    vec4 alignment = imageLoad(spray_history, spray_alignment_pixel(pixel, slot));
+    float seed = spray_seed(pixel, contact.x), birth = contact.x;
+    vec2 outward = cell.outward;
+    int form = surge_form(SprayStrike(contact, shore), seed);
+    if (dot(alignment.xy, alignment.xy) > 0.5) {
+        outward = alignment.xy;
+        seed = fract(alignment.w);
+        birth = alignment.z;
+        form = int(alignment.w);
+    }
+    float scale = surge_scale(contact.w);
+    vec2 apex = surge_apex(surge_variant_for(SURGE_LEAD, form, seed));
+    float age = sea.clock - birth - surge_delay(SURGE_LEAD, form, seed);
+    float duration = spray_duration(SURGE_LEAD, contact.z, scale, seed);
+    float falling = age - duration * apex.x;
+    if (falling <= 0.0 || age >= duration) return;
+    float jet = apex.y * LANDING_JET_HEIGHT_FRACTION;
+    float height = contact.y + jet * surge_bake_size(form, scale, seed).y - surge_drop_m(falling);
+    float travel = surge_curl_m(jet, apex.x, scale) + jet * WING_BOW_M + surge_drift_m(falling, scale);
+    vec2 tangent = vec2(outward.y, -outward.x);
+    vec2 at = cell.position + outward * travel + tangent * clamp(shore.x, -1.0, 1.0) * jet;
+    float waterline = coastal_waterline(at, coastal_surface(at, packet_surface(at)).x);
+    if (height <= waterline) imageStore(spray_history, result, vec4(at.x, waterline, at.y, sea.clock));
 }
 
 void strike(Cell cell, ivec2 pixel) {
     vec2 packet = packet_surface(cell.position);
     vec2 surface = coastal_surface(cell.position, packet);
-    float waterline = crest_at_contact(cell, surface.x);
+    float waterline = coastal_waterline(cell.position, surface.x);
     if (cell.kind == ROCK || cell.kind == ISOLATED_ROCK) imageStore(crest_at_shore, pixel, vec4(waterline));
     if (surface.y <= REARM_SPEED_MPS) {
         imageStore(spent, pixel, uvec4(0));
@@ -272,4 +309,6 @@ void main() {
     ivec2 pixel = ivec2(floor(cell.position + vec2(imageSize(impacts)) * 0.5));
     if (sea.signed_count < 0 && cell.changed != 0) clear_strikes(pixel);
     if (cell.kind != RETIRED && sea.activity > 0.0) strike(cell, pixel);
+    if (cell.kind == ROCK || cell.kind == ISOLATED_ROCK)
+        for (int slot = 0; slot < SPRAY_HISTORY_SLOTS; slot++) observe_landing(cell, pixel, slot);
 }

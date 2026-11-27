@@ -59,18 +59,12 @@ MistPose impact_mist(vec3 origin, vec3 outward, vec3 wind, float age) {
     return MistPose(center, extent * (0.5 * (0.65 + strength)), loft);
 }
 
-MistPose surge_mist(vec3 origin, vec3 outward, vec3 wind, float age) {
-    vec3 tangent = cross(WORLD_UP, outward);
-    vec3 launch = outward * mix(1.05, 3.75, throw_scale) + tangent * shore_alignment.x * 2.1;
-    vec3 drift = flight(launch, seaward_wind(wind, outward) * mix(0.18, 0.46, throw_scale), VEIL_DRAG, age);
+MistPose landing_mist(vec3 origin, vec3 outward, vec3 wind, float age) {
+    vec3 launch = outward * mix(0.65, 1.36, throw_scale);
+    vec3 drift = flight(launch, seaward_wind(wind, outward) * mix(0.18, 0.36, throw_scale), VEIL_DRAG, age);
     drift *= min(1.0, VEIL_MAX_DRIFT_M / max(length(drift), 0.01));
-    float settling = smoothstep(0.08, 0.96, life);
-    vec3 extent = mix(vec3(3.6, 1.4, 2.1), vec3(18.5, 8.8, 12.4), throw_scale) * mix(0.64, 1.40, life);
-    extent.y *= mix(1.0, 0.54, settling);
-    float loft = mix(0.24, 4.7, throw_scale) * (1.0 - settling);
-    vec3 center = origin + drift;
-    center.y += to_surface(center) + loft;
-    return MistPose(center, extent * 0.5, loft);
+    float loft = landing_mist_loft(throw_scale, life);
+    return MistPose(origin + drift + WORLD_UP * loft, landing_mist_radii(throw_scale, life), loft);
 }
 
 vec3 ellipsoid_view_extent(mat3 view_from_mist, vec3 radii) {

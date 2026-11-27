@@ -1,5 +1,6 @@
 #include "res://world/weather/shore_impact/coastal_spray_contact.gdshaderinc"
 #include "res://world/weather/shore_impact/coastal_surge.gdshaderinc"
+#include "res://world/weather/shore_impact/coastal_surge_fall.gdshaderinc"
 #include "res://world/weather/spray_ray.gdshaderinc"
 uniform sampler2D spray_density : repeat_disable, filter_linear;
 uniform sampler2D spray_flow : repeat_disable, filter_linear;
@@ -41,8 +42,6 @@ const vec3 SOFT_SPRAY_POSITIVE_LIGHT = vec3(0.65, 0.88, 0.72);
 const vec3 SOFT_SPRAY_NEGATIVE_LIGHT = vec3(0.65, 0.44, 0.57);
 const vec2 SMALL_COLUMN_SIZE_M = vec2(1.4, 1.5);
 const vec2 LARGE_COLUMN_SIZE_M = vec2(5.0, 5.4);
-const vec2 SMALL_WING_SIZE_M = vec2(4.5, 4.7);
-const vec2 LARGE_WING_SIZE_M = vec2(18.0, 12.0);
 // The surge bake reserves space for its highest droplets and broad landing wings.
 const float SURGE_ATLAS_COVERAGE = 0.80;
 const float SURGE_EDGE_FADE_UV = 0.035;
@@ -227,7 +226,15 @@ struct SprayInstance {
     float age;
     float life;
     vec2 aligned_outward;
+    vec4 landing;
 };
+
+vec4 read_spray_alignment(ivec2 pixel, int slot, vec4 contact) {
+    ivec2 aligned = spray_alignment_pixel(pixel, slot);
+    if (use_spray_history && lane >= SURGE_LEAD && crest_energy(contact) > 0.0 && aligned.y < textureSize(coastal_spray_history, 0).y)
+        return texelFetch(coastal_spray_history, aligned, 0);
+    return vec4(0.0);
+}
 
 SprayInstance spray_instance(vec4 custom, int slot) {
     ivec2 pixel = ivec2(floor(custom.xy + float(SPRAY_FIELD_SIDE) * 0.5));
@@ -235,23 +242,31 @@ SprayInstance spray_instance(vec4 custom, int slot) {
     float variation = use_spray_history ? spray_seed(pixel, strike.contact.x) : fract(custom.w + hash(floor(strike.contact.x * 7.0)));
     int shape = surge_form(strike, variation);
     float scale = surge_scale(strike.contact.w);
+    if (lane == SURGE_VEIL) {
+        vec4 landing = texelFetch(coastal_spray_history, spray_landing_pixel(pixel, slot), 0);
+        float elapsed = landing.w > 0.0 ? impact_clock - landing.w : -1.0;
+        return SprayInstance(strike, variation, shape, scale, elapsed,
+            clamp(elapsed / landing_mist_duration(scale), 0.0, 1.0), vec2(0.0), landing);
+    }
     float birth = strike.contact.x;
-    vec2 outward = vec2(0.0);
-    ivec2 aligned = spray_alignment_pixel(pixel, slot);
-    if (use_spray_history && lane >= SURGE_LEAD && lane != SURGE_VEIL && crest_energy(strike.contact) > 0.0
-            && aligned.y < textureSize(coastal_spray_history, 0).y) {
-        vec4 group = texelFetch(coastal_spray_history, aligned, 0);
-        if (dot(group.xy, group.xy) > 0.5) {
-            outward = group.xy;
-            birth = group.z;
-            shape = int(floor(group.w));
-            variation = fract(group.w);
-        }
+    vec4 group = read_spray_alignment(pixel, slot, strike.contact);
+    if (dot(group.xy, group.xy) > 0.5) {
+        birth = group.z;
+        shape = int(floor(group.w));
+        variation = fract(group.w);
     }
     int parent = lane >= SURGE_WATER_BODY ? SURGE_LEAD : lane;
-    float age = impact_clock - birth - surge_delay(parent, shape, scale, variation);
+    float age = impact_clock - birth - surge_delay(parent, shape, variation);
     float duration = spray_duration(parent, strike.contact.z, scale, variation);
-    return SprayInstance(strike, variation, shape, scale, age, clamp(age / duration, 0.0, 1.0), outward);
+    return SprayInstance(strike, variation, shape, scale, age, clamp(age / duration, 0.0, 1.0), group.xy, vec4(0.0));
+}
+
+vec3 spray_origin(vec3 base, vec3 vertical, SprayInstance strike) {
+    if (lane == SURGE_VEIL) {
+        vec3 point = strike.landing.xyz + vec3(0.0, u_TideLevel, 0.0);
+        return (inverse(coast_from_world) * vec4(point, 1.0)).xyz;
+    }
+    return base + vertical * (strike.record.contact.y + u_TideLevel);
 }
 
 struct SprayDrawPose {
@@ -283,7 +298,7 @@ SprayDrawPose project_spray(vec3 origin, vec3 shore_normal, SprayInstance strike
     mat3 view_axes = mat3(view) * frame;
     vec3 wind = local_wind(origin);
     if (mist_lane()) {
-        MistPose mist = lane == SURGE_VEIL ? surge_mist(origin, outward, wind, strike.age) : impact_mist(origin, outward, wind, strike.age);
+        MistPose mist = lane == SURGE_VEIL ? landing_mist(origin, outward, wind, strike.age) : impact_mist(origin, outward, wind, strike.age);
         vec3 center = (view * vec4(mist.center, 1.0)).xyz;
         vec3 point;
         vec4 clip = position_mist(mesh_uv, center, mist.radii, view_axes, projection, inv_projection, point);
@@ -302,6 +317,7 @@ float spray_part_weight(float distance_m, vec4 contact) {
         return gain * (1.0 - smoothstep(range_m.x, range_m.y, distance_m));
     }
     float surge = surge_coverage(contact);
+    if (lane == SURGE_VEIL) surge = max(surge, water_body_energy(contact));
     if (lane >= SURGE_LEAD) return surge * surge_layer_weight(lane, form, throw_scale, seed);
     if (lane == SPRAY_COLUMN) return 1.0 - 0.67 * surge;
     return use_spray_history ? spray_detail_weight(lane, distance_m, strength) : 1.0;
@@ -331,7 +347,7 @@ void vertex() {
         strength = strike.record.contact.z;
         throw_scale = strike.scale;
         shore_alignment = vec2(strike.record.shore.x, dot(strike.aligned_outward, strike.aligned_outward));
-        vec3 origin = source.base + MODEL_MATRIX[1].xyz * (strike.record.contact.y + u_TideLevel);
+        vec3 origin = spray_origin(source.base, MODEL_MATRIX[1].xyz, strike);
         float distance_m = distance(INV_VIEW_MATRIX[3].xyz, origin);
         part_weight = source.weight * spray_part_weight(distance_m, strike.record.contact);
         if (strength > 0.0 && part_weight > 0.0 && strike.age >= 0.0 && life < 1.0 && spray_activity > 0.0) {
@@ -387,7 +403,7 @@ struct AdvectedSprayFrames {
 };
 
 AdvectedSprayFrames advected_spray_frames(vec2 uv, float variant, vec2 atlas_tiles, sampler2D flow_map, float flow_lod) {
-    vec2 interval = surge_sheet() ? surge_frame_interval(life) : vec2(life * LAST_FRAME, 1.0);
+    vec2 interval = surge_sheet() ? surge_frame_interval(surge_baked_life(life)) : vec2(life * LAST_FRAME, 1.0);
     float frame = interval.x;
     float first = floor(frame), fraction = fract(frame);
     float next = min(first + 1.0, LAST_FRAME);
@@ -492,8 +508,8 @@ SheetSample folded_surge(vec2 uv, float distance_m, vec3 view) {
     }
     axis.x *= direction;
     uv.x = 0.5 + (uv.x - 0.5) * direction;
-    uv += surge_uv_fold(uv, life);
-    SheetSample sheet = column_sample(uv, surge_variant(), SURGE_ATLAS_TILES, distance_m, axis, surge_density, surge_flow,
+    uv += surge_uv_fold(uv, surge_baked_life(life));
+    SheetSample sheet = column_sample(uv, float(surge_variant()), SURGE_ATLAS_TILES, distance_m, axis, surge_density, surge_flow,
         surge_normal, surge_light_positive, surge_light_negative);
     if (direction < 0.0) {
         float right = sheet.positive.x;
@@ -556,14 +572,15 @@ float surge_edge_fade(vec2 uv) {
 
 float spray_envelope() {
     if (lane == SURGE_RIM_DROP) return spray_uv_or_mist_radii.z * part_weight;
+    if (lane == SURGE_VEIL) return landing_mist_envelope(life) * part_weight;
     vec2 rise = vec2(0.0, 0.095);
     float fall = 0.65;
     if (mist_lane()) {
         rise = vec2(0.025, 0.31);
-        fall = lane == SURGE_VEIL ? 0.39 : 0.57;
+        fall = 0.57;
     } else if (surge_sheet()) {
         rise.y = mix(0.18, 0.21, seed);
-        fall = 0.56;
+        fall = 0.88;
     }
     float gain = smoothstep(rise.x, rise.y, life) * (1.0 - smoothstep(fall, 1.0, life));
     if (surge_sheet()) gain *= surge_edge_fade(spray_uv());
@@ -667,7 +684,7 @@ float body_coverage(float opacity, vec2 screen, float view_z, mat4 inv_projectio
 #ifndef COASTAL_HALF_PASS
     contact *= sheet_depth_fade(screen, view_z, inv_projection);
 #endif
-    return opacity * contact * part_weight * spray_activity * smoothstep(0.0, 0.065, life) * (1.0 - smoothstep(0.72, 1.0, life));
+    return opacity * contact * part_weight * spray_activity * smoothstep(0.0, 0.065, life) * (1.0 - smoothstep(0.88, 1.0, life));
 }
 
 void fragment() {

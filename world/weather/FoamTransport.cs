@@ -15,6 +15,8 @@ public partial class FoamTransport : Node
     {
         internal static readonly StringName CoastalImpacts = "coastal_impacts";
         internal static readonly StringName CoastalFootprints = "coastal_footprints";
+        internal static readonly StringName CoastalReturnSources = "coastal_return_sources";
+        internal static readonly StringName CoastalReturnHistory = "coastal_return_history";
         internal static readonly StringName HistoryBlend = "foam_history_blend";
         internal static readonly StringName PreviousHistory = "foam_previous";
         internal static readonly StringName CurrentHistory = "foam_history";
@@ -106,6 +108,20 @@ public partial class FoamTransport : Node
         if (_events == null) throw new InvalidOperationException("Initialize shore impacts before binding their maps.");
         material.SetShaderParameter(Uniform.CoastalImpacts, _events);
         material.SetShaderParameter(Uniform.CoastalFootprints, _footprints.Texture);
+    }
+
+    internal void BindLandingMaps(Texture2D history, ShaderMaterial water)
+    {
+        ArgumentNullException.ThrowIfNull(history);
+        ArgumentNullException.ThrowIfNull(water);
+        if (_footprints == null) throw new InvalidOperationException("Map the impact cells before binding return waves.");
+        water.SetShaderParameter(Uniform.CoastalReturnSources, _footprints.LandingSources);
+        water.SetShaderParameter(Uniform.CoastalReturnHistory, history);
+        foreach (var pass in _passes)
+        {
+            pass.SetShaderParameter(Uniform.CoastalReturnSources, _footprints.LandingSources);
+            pass.SetShaderParameter(Uniform.CoastalReturnHistory, history);
+        }
     }
 
     internal void BindBeach(ShaderMaterial material)

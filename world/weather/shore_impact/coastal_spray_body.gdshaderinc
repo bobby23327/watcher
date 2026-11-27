@@ -18,8 +18,9 @@ vec4 body_vertex_texel(int index, float frame_row) {
 
 vec3 breaker_lip_displacement(vec4 parcel, vec3 outward) {
     float crown = max(0.0, ATLAS_WATERLINE_V - parcel.y);
-    float stretch = smoothstep(0.11, 0.52, crown) * sin(PI * life);
-    vec3 feature = parcel.xyz * vec3(6.2, 2.4, 1.7) + vec3(seed * 4.1, -life * 0.9, 0.0);
+    float pose = surge_baked_life(life);
+    float stretch = smoothstep(0.11, 0.52, crown) * sin(PI * pose);
+    vec3 feature = parcel.xyz * vec3(6.2, 2.4, 1.7) + vec3(seed * 4.1, -pose * 0.9, 0.0);
     float fingers = textureLod(spray_billows, feature, 0.0).g - 0.47;
     float separation = mix(0.62, 2.35, throw_scale) * stretch * fingers;
     return (WORLD_UP + 0.48 * outward) * separation;
@@ -39,7 +40,7 @@ vec2 body_water_contact(vec3 coast, float atlas_v, float launch_m, float height_
 SprayDrawPose project_water_body(vec3 origin, vec3 outward, float age, int index, mat3 frame, mat4 view, mat4 projection) {
     bool mirror = surge_side() < 0.0;
     if (mirror) index = mirrored_body_vertex(index);
-    float row = surge_variant() * (LAST_FRAME + 1.0) + surge_frame_interval(life).x;
+    float row = float(surge_variant()) * (LAST_FRAME + 1.0) + surge_frame_interval(surge_baked_life(life)).x;
     vec4 parcel = body_vertex_texel(index, row);
     vec3 normal = body_vertex_texel(index + BODY_VERTICES, row).rgb * 2.0 - 1.0;
     if (mirror) { parcel.x = 1.0 - parcel.x; normal.x = -normal.x; }
@@ -75,6 +76,9 @@ BodySurface breaker_surface(vec3 view_dir) {
     float thickness = clamp(length(optical_normal), 0.01, 1.0);
     vec3 normal = optical_normal / thickness;
     vec3 local = transpose(sheet_frame) * normal;
+    float falling = max(life - surge_apex(surge_variant()).x, 0.0) * spray_duration(SURGE_LEAD, strength, throw_scale, seed);
+    // Carry the crest's foam and pores with the falling body.
+    coast.y += surge_drop_m(falling);
     vec3 air = breaker_entrainment(coast, 1.0 - thickness, local.y);
     vec2 uv = vec2(coast.x + coast.z * 0.67, coast.y - life * 2.4) * FILAMENT_TILES_PER_M;
     vec4 strand = texture(spray_filaments, uv);

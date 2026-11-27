@@ -9,6 +9,8 @@ internal sealed partial class CoastalImpactGpu : IDisposable
     internal const int Side = CoastalImpactCells.FieldSide;
     internal const int SpraySlots = 3;
     internal const int SprayBands = 2;
+    internal const int SprayLandingStart = Side * SpraySlots * (SprayBands + 1);
+    internal const int SprayHeight = Side * SpraySlots * (SprayBands + 2);
     private const int WorkgroupWidth = 64;
     private const float SamplePeriod = 1f / 30f;
     private const float MaximumClockGap = 2f;

@@ -1,9 +1,8 @@
 const float ROCK_DEFLECTION_M = 1.25;
 const float FULL_CONTACT_HEIGHT_M = 7.0;
-const vec2 WING_DRIVE_M = vec2(0.80, 5.10);
-const vec2 WING_TURNOVER_M = vec2(0.65, 5.35);
-const vec2 WING_SCALLOP_M = vec2(0.15, 1.30);
-const float WING_BOW_M = 1.9;
+const vec2 WING_SCALLOP_M = vec2(0.07, 0.48);
+const vec2 WING_SIDE_SPREAD_M = vec2(0.22, 0.75);
+const float UPPER_WING_WIDTH = 0.64;
 
 vec3 keep_surge_off_rock(vec3 coast) {
     if (rock_chart.z <= 0.0) return coast;
@@ -23,18 +22,10 @@ float surge_side() {
     return lane == SURGE_FLANK ? -favored : favored;
 }
 
-vec2 surge_aspect() {
-    if (form == SURGE_FAN) return vec2(1.23, 0.72);
-    if (form == SURGE_SLANT) return vec2(1.03, 0.76);
-    if (form == SURGE_REEF) return vec2(0.91, 0.84);
-    if (form == SURGE_SPILL) return vec2(1.18, 0.48);
-    return vec2(1.0);
-}
+int surge_variant() { return surge_variant_for(lane, form, seed); }
 
 vec2 surge_dimensions() {
-    float width_variation = mix(0.79, 1.17, fract(seed * 5.37));
-    vec2 size = mix(SMALL_WING_SIZE_M, LARGE_WING_SIZE_M, throw_scale) * surge_aspect();
-    size *= vec2(width_variation, mix(0.85, 1.12, seed));
+    vec2 size = surge_bake_size(form, throw_scale, seed);
     size.x *= 1.0 + shore_alignment.y * (lane == SURGE_FLANK ? 0.18 : 0.08);
     if (lane == SURGE_FLANK) size *= mix(vec2(0.53, 0.39), vec2(0.94, 0.88), fract(seed * 2.9));
     return size / SURGE_ATLAS_COVERAGE;
@@ -52,18 +43,15 @@ float surge_fold(float across, float crown, float progress) {
 
 float surge_crown(float v) { return max(ATLAS_WATERLINE_V - v, 0.0) / SURGE_ATLAS_COVERAGE; }
 
-float wing_fall(float progress) { return smoothstep(0.29, 0.86, progress); }
-
-float wing_turnover(float falling) {
-    return mix(WING_TURNOVER_M.x, WING_TURNOVER_M.y, throw_scale) * mix(0.33, 1.0, falling);
-}
+float surge_baked_life(float progress) { return surge_pose_life(progress, surge_apex(surge_variant()).x); }
 
 vec2 wing_slopes(vec2 uv) {
     float across = 2.0 * uv.x - 1.0;
     float crown = surge_crown(uv.y);
     float bow = WING_BOW_M * (1.0 - across * across);
     float lateral = -4.0 * WING_BOW_M * across * crown;
-    float vertical = mix(WING_DRIVE_M.x, WING_DRIVE_M.y, throw_scale) + 2.0 * crown * wing_turnover(wing_fall(life)) + bow;
+    float vertical = mix(WING_DRIVE_M.x, WING_DRIVE_M.y, throw_scale) +
+        2.0 * crown * wing_turnover(wing_fall(surge_baked_life(life)), throw_scale) + bow;
     return vec2(lateral, vertical / SURGE_ATLAS_COVERAGE) / surge_dimensions();
 }
 
@@ -72,10 +60,9 @@ vec3 surge_wing(vec2 plane, float across, float crown, vec3 outward, vec3 wind, 
     vec3 tangent = cross(WORLD_UP, outward);
     float bow = max(0.0, 1.0 - across * across);
     float scallop = surge_fold(across, crown, progress);
-    float curl = 0.45 + crown * mix(WING_DRIVE_M.x, WING_DRIVE_M.y, throw_scale);
-    curl += crown * crown * wing_turnover(falling);
+    float curl = surge_curl_m(crown, progress, throw_scale);
     curl += crown * (WING_BOW_M * bow + scallop * mix(WING_SCALLOP_M.x, WING_SCALLOP_M.y, throw_scale));
-    float spread = 0.36 + crown * mix(0.78, 4.2, throw_scale) + falling * throw_scale;
+    float spread = 0.20 + crown * mix(WING_SIDE_SPREAD_M.x, WING_SIDE_SPREAD_M.y, throw_scale);
     if (form == SURGE_SLANT || form == SURGE_REEF) spread *= 1.36;
     float height = plane.y * (1.0 - 0.12 * crown * falling) + scallop * crown * throw_scale * 0.65;
     vec3 wind_drift = seaward_wind(wind, outward) * (0.018 * age * age * crown);
@@ -86,5 +73,9 @@ vec3 surge_offset(vec2 uv, vec3 outward, vec3 wind, float age, float progress) {
     vec2 plane = vec2(uv.x - 0.5, ATLAS_WATERLINE_V - uv.y) * surge_dimensions();
     float crown = surge_crown(uv.y);
     float across = clamp(uv.x * 2.0 - 1.0, -1.0, 1.0);
-    return surge_wing(plane, across, crown, outward, wind, age, progress);
+    plane.x *= mix(1.0, UPPER_WING_WIDTH, smoothstep(0.10, 0.72, crown));
+    float apex = surge_apex(surge_variant()).x;
+    float falling = surge_fall_seconds(age, progress, apex);
+    vec3 wing = surge_wing(plane, across, crown, outward, wind, age - falling, surge_pose_life(progress, apex));
+    return wing - WORLD_UP * surge_drop_m(falling) + outward * surge_drift_m(falling, throw_scale);
 }
