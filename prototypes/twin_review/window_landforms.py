@@ -8,6 +8,10 @@ import numpy as np
 
 LAYOUT = Path(__file__).parent / "layouts" / "window.json"
 SUMMIT = (-11.0, 100.0, -3.0)
+LIGHTHOUSE_BASE = (-12.45, SUMMIT[1], -6.65)
+BRIDGE_FRAMING_TARGET = (-34, 68, 1)
+FOUNDATION_BENCH_RADIUS = 5.98
+FOUNDATION_SCARP_GRADE = 12.0
 RINGS = 67
 SECTORS = 132
 SHORE = -5.0
@@ -175,6 +179,10 @@ def east_crown(route):
         erosion = np.sin(t*math.pi)*(3.2*np.cos(3*angles+t*6)+2*np.sin(7*angles-t*8))
         nominal = SHORE+t*(SUMMIT[1]-SHORE)+erosion
         heights = carve_surface(plan,nominal,route)
+        # The bridge overlooks the northern shoulder. Its short scarp beds the tower without raising the winding path.
+        radius = np.linalg.norm(plan-np.array(LIGHTHOUSE_BASE)[[0,2]],axis=1)
+        shoulder = LIGHTHOUSE_BASE[1]-FOUNDATION_SCARP_GRADE*np.maximum(0,radius-FOUNDATION_BENCH_RADIUS)
+        heights = np.maximum(heights,shoulder)
         if t == 0:
             heights.fill(-7.)
         if t == 1:
@@ -310,7 +318,8 @@ def main():
     if np.any(abs(edge[:,1])>MAXIMUM_TRAIL_GRADE*run) or branch[-1,1]!=SUMMIT[1]:
         raise ValueError("The summit walk must reach the crown at a walkable grade.")
     data["rocks"] = authored_rocks(data,branch)
-    data["summit_route"],data["tower"] = rounded(branch), list(SUMMIT)
+    data["summit_route"],data["tower"] = rounded(branch), list(LIGHTHOUSE_BASE)
+    data["bridge_target"] = list(BRIDGE_FRAMING_TARGET)
     data["erosion_mesh"] = "res://prototypes/twin_review/erosion/window.glb"
     LAYOUT.write_text(format_layout(data),encoding="utf-8",newline="\n")
 
