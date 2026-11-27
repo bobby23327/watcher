@@ -1,6 +1,7 @@
 extends SceneTree
 
 const Walk := preload("res://prototypes/twin_review/qa/walk.gd")
+const Summit := preload("res://prototypes/twin_review/qa/summit_survey.gd")
 const CANDIDATES := ["blades", "window", "fold"]
 const LOW_TIDE := -0.9
 const HIGH_TIDE := 0.9
@@ -11,6 +12,7 @@ const START_LEAD := 1.8
 const SETTLE_TICKS := 24
 const DRY_MARGIN := 0.04
 const FLOOR_SEARCH := 0.45
+const LANTERN_INTERIOR_RADIUS := 2.58
 const MAX_TEST_SECONDS := 600.0
 
 var scene: Node3D
@@ -49,19 +51,35 @@ func run() -> void:
 	quit(0 if passed else 1)
 
 func tower() -> bool:
+	var survey := Summit.new(scene)
+	if not survey.validate_base(layout.tower): return false
 	if not station.has_meta("lighthouse_route"): return fail("Missing authored lighthouse route.")
 	var route: PackedVector3Array = station.get_meta("lighthouse_route")
-	if route.size() < 3: return fail("Lighthouse ascent lacks a main-road approach.")
+	var mountain: PackedVector3Array = layout.summit_route
+	if not contains_summit_route(route, mountain): return false
 	if not await begin_at_junction(route[0]): return false
 	var guide := new_guide()
-	for i in route.size():
+	if not await guide.reach(route[0], 0): return false
+	var fork_tick := guide.total_ticks
+	for i in range(1, route.size()):
 		if not await guide.reach(route[i], i): return false
 	var gallery := station.get_node("LanternGallery") as Marker3D
 	if absf(actor.global_position.y - gallery.global_position.y) > Walk.ELEVATION_TOLERANCE:
 		return fail("Actual player did not reach gallery elevation.")
-	if not actor.is_on_floor(): return fail("Gallery failed to support the player.")
-	print("TOWER actual_rise=%.2fm elapsed=%.2fs floor=%s" %
-		[actor.global_position.y - route[0].y, seconds(guide.total_ticks), actor.global_position])
+	var offset: Vector3 = actor.global_position - layout.tower
+	if not actor.is_on_floor() or Vector2(offset.x, offset.z).length() > LANTERN_INTERIOR_RADIUS:
+		return fail("Player did not enter the lantern room on foot.")
+	print("TOWER base_y=%.2f highest_y=%.2f actual_rise=%.2fm elapsed=%.2fs floor=%s" %
+		[layout.tower.y, survey.summit.y, actor.global_position.y - route[0].y,
+		seconds(guide.total_ticks - fork_tick), actor.global_position])
+	return true
+
+func contains_summit_route(entrance: PackedVector3Array, mountain: PackedVector3Array) -> bool:
+	if mountain.size() < 2 or entrance.size() <= mountain.size():
+		return fail("Expected the full summit route followed by a climb into the lantern.")
+	for i in mountain.size():
+		if not entrance[i].is_equal_approx(mountain[i]):
+			return fail("Lighthouse route skipped summit waypoint %d at %s." % [i, mountain[i]])
 	return true
 
 func cave() -> bool:

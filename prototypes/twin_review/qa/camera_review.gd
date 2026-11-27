@@ -12,6 +12,12 @@ const JPEG_QUALITY := 0.84
 const OPENING_HOLD_SECONDS := 2.0
 const OPENING_PAN_SECONDS := 3.0
 const SDR_CAPTURE := preload("res://tests/SdrReferenceCapture.cs")
+const SummitSurvey := preload("res://prototypes/twin_review/qa/summit_survey.gd")
+const SUMMIT_OBLIQUE := deg_to_rad(48.0)
+const SUMMIT_RANGE := Vector2(64.0, 90.0)
+const PEAK_VIEW_ELEVATION := 0.48
+const PEAK_VIEW_OFFSET := 0.15
+const PEAK_VIEW_HEIGHT := 9.0
 
 var island: Node3D
 var camera := Camera3D.new()
@@ -34,12 +40,36 @@ func contacts(layout: Dictionary) -> bool:
 	var bridge: int = layout.bridge_index
 	var bridge_eye := route[bridge].lerp(route[bridge + 1], 0.5) + Vector3.UP * EYE_HEIGHT
 	var needle_focus: Vector3 = layout.needle + Vector3.UP * NEEDLE_FOCUS_HEIGHT
-	if not await photograph("sea", layout.sea_eye, layout.sea_target): return false
-	if not await photograph("port", route[0] + Vector3.UP * EYE_HEIGHT, layout.port_target): return false
-	if not await photograph("bridge", bridge_eye, layout.bridge_target): return false
+	var survey := SummitSurvey.new(island)
+	if not await landmark("sea", layout.sea_eye, layout.sea_target, survey): return false
+	if not await landmark("port", route[0] + Vector3.UP * EYE_HEIGHT, layout.port_target, survey): return false
+	if not await landmark("bridge", bridge_eye, layout.bridge_target, survey): return false
 	if not await photograph("bridge-needle", bridge_eye, needle_focus): return false
+	if not await summit_view(layout, survey): return false
 	set_silhouette()
 	return await photograph("silhouette", layout.sea_eye, layout.sea_target)
+
+func summit_view(layout: Dictionary, survey: SummitSurvey) -> bool:
+	var tower: Vector3 = layout.tower
+	var span: Vector3 = (layout.needle - tower).slide(Vector3.UP)
+	var sea: Vector3 = (layout.sea_eye - tower).slide(Vector3.UP)
+	var across := span.normalized()
+	var side := across.cross(Vector3.UP)
+	if side.dot(sea) < 0.0: side = -side
+	var outward := -across * cos(SUMMIT_OBLIQUE) + side * sin(SUMMIT_OBLIQUE)
+	var distance := clampf(span.length() * 0.5, SUMMIT_RANGE.x, SUMMIT_RANGE.y)
+	var eye := tower + distance * (outward + Vector3.UP * PEAK_VIEW_ELEVATION)
+	var subject := tower + across * distance * PEAK_VIEW_OFFSET + Vector3.UP * PEAK_VIEW_HEIGHT
+	return await landmark("summit", eye, subject, survey)
+
+func landmark(label: String, eye: Vector3, subject: Vector3, survey: SummitSurvey) -> bool:
+	var station := island.get_node("Structures/StationStructures")
+	var lamp := station.get_node("LanternOptic") as MeshInstance3D
+	var tower := station.get_node("GreatStoneLighthouse") as MeshInstance3D
+	await island.get_tree().physics_frame
+	camera.look_at_from_position(eye, subject)
+	if not survey.check_sightline(camera, lamp, tower, label): return false
+	return await photograph(label, eye, subject)
 
 func photograph(label: String, eye: Vector3, subject: Vector3) -> bool:
 	camera.look_at_from_position(eye, subject)
