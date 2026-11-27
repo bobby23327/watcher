@@ -5,11 +5,18 @@ using System.Collections.Generic;
 [Tool]
 public partial class CloudRenderEffect : CompositorEffect
 {
+    public enum JitterMode
+    {
+        InterleavedGradient,
+        SpatiotemporalBlueNoise,
+    }
+
     private const int CameraFloats = 80;
     private const int PublicationSlots = 3;
     private const int HistoryBufferCount = 2;
     private const uint KeepHistoryFrames = 120;
     private const float CutDistanceSquared = 80f * 80f;
+    private const float KilometersPerMeter = 0.001f;
     private static readonly StringName StormCell = "storm_cell";
     private static readonly StringName Drift = "cloud_drift";
     private static readonly StringName Sun = "solar_direction";
@@ -27,6 +34,7 @@ public partial class CloudRenderEffect : CompositorEffect
     private long _publication;
     private int _revision;
     private uint _lastSweep;
+    private JitterMode _jitterSampling;
 
     private sealed class Frame(CloudShaderSource source)
     {
@@ -40,9 +48,16 @@ public partial class CloudRenderEffect : CompositorEffect
     }
     private readonly record struct ViewHistory(uint GlobalFrame, int Sequence, Motion Weather, Transform3D Eye,
         Projection Clip, Projection WorldToClip, Projection ClipToWorld, Vector2I Size, bool Reflection,
-        CloudRenderGpu.ViewPass[] Passes);
+        CloudRenderGpu.ViewPass[] Passes, CloudBlueNoise.Cursor Noise);
     private readonly record struct Motion(Vector2 Drift, Vector2 Cell, Vector3 Sun, float Clock, float Flash,
-        Vector3 FlashPosition, int Revision);
+        Vector3 FlashPosition, int Revision, JitterMode Jitter);
+
+    [Export]
+    public JitterMode JitterSampling
+    {
+        get => _jitterSampling;
+        set => _jitterSampling = Enum.IsDefined(value) ? value : throw new ArgumentOutOfRangeException(nameof(value));
+    }
 
     public CloudRenderEffect()
     {
@@ -63,7 +78,7 @@ public partial class CloudRenderEffect : CompositorEffect
         frame.Background = environment.BackgroundEnergyMultiplier;
         frame.Weather = new(sky.GetShaderParameter(Drift).AsVector2(), new(storm.X, storm.Y),
             sky.GetShaderParameter(Sun).AsVector3(), sky.GetShaderParameter(Clock).AsSingle(),
-            sky.GetShaderParameter(Lightning).AsSingle(), sky.GetShaderParameter(LightningPosition).AsVector3(), _revision);
+            sky.GetShaderParameter(Lightning).AsSingle(), sky.GetShaderParameter(LightningPosition).AsVector3(), _revision, JitterSampling);
         frame.Beam = beam;
         frame.Publication = ++_publication;
         lock (_frameLock) _frame = frame;
@@ -129,15 +144,17 @@ public partial class CloudRenderEffect : CompositorEffect
         var eye = scene.GetCamTransform().TranslatedLocal(scene.GetViewEyeOffset(view));
         var worldToClip = clip * new Projection(eye.AffineInverse());
         var half = (size + Vector2I.One) / 2;
-        bool reuse = _history.TryGetValue(key, out var previous) && globalFrame - previous.GlobalFrame <= 1
-            && previous.Reflection == reflection && CanReuse(previous, frame.Weather, eye, clip, size);
+        bool hasPrevious = _history.TryGetValue(key, out var previous);
+        bool reuse = hasPrevious && globalFrame - previous.GlobalFrame <= 1 && previous.Reflection == reflection
+            && CanReuse(previous, frame.Weather, eye, clip, size);
         int sequence = reuse ? previous.Sequence + 1 : 0;
         // Descriptor lifetimes follow the viewport attachments even when a camera cut resets the temporal sequence.
         var passes = previous.Passes ?? new CloudRenderGpu.ViewPass[HistoryBufferCount];
+        var noise = hasPrevious ? previous.Noise.Advance(frame.Weather.Clock) : new CloudBlueNoise.Cursor(0, frame.Weather.Clock);
         var current = new ViewHistory(globalFrame, sequence, frame.Weather, eye, clip, worldToClip, worldToClip.Inverse(),
-            size, reflection, passes);
+            size, reflection, passes, noise);
         Span<float> camera = stackalloc float[CameraFloats];
-        CameraConstants(camera, current, reuse ? previous : current, frame.Background, reflection);
+        CameraConstants(camera, current, reuse ? previous : current, frame);
         CloudShaderSource.Copy(camera[68..], frame.Beam.Lens);
         CloudShaderSource.Copy(camera[72..], frame.Beam.Axis);
         CloudShaderSource.Copy(camera[76..], frame.Beam.Radiance);
@@ -149,6 +166,7 @@ public partial class CloudRenderEffect : CompositorEffect
     private static bool CanReuse(in ViewHistory previous, in Motion frame, Transform3D eye, Projection clip, Vector2I size)
     {
         return previous.Size == size && previous.Weather.Revision == frame.Revision
+            && previous.Weather.Jitter == frame.Jitter
             && frame.Flash == previous.Weather.Flash && (frame.Flash <= 0f || frame.FlashPosition == previous.Weather.FlashPosition)
             && Mathf.Abs(frame.Clock - previous.Weather.Clock) <= 2f
             && frame.Drift.DistanceSquaredTo(previous.Weather.Drift) < 0.10f * 0.10f
@@ -161,7 +179,7 @@ public partial class CloudRenderEffect : CompositorEffect
             && clip.W.W == previous.Clip.W.W;
     }
 
-    private static void CameraConstants(Span<float> values, in ViewHistory current, in ViewHistory previous, float background, bool reflection)
+    private static void CameraConstants(Span<float> values, in ViewHistory current, in ViewHistory previous, Frame frame)
     {
         Matrix(values, current.ClipToWorld);
         Matrix(values[16..], previous.ClipToWorld);
@@ -173,8 +191,18 @@ public partial class CloudRenderEffect : CompositorEffect
         var drift = current.Weather.Drift - previous.Weather.Drift;
         var cell = current.Weather.Cell - previous.Weather.Cell;
         CloudShaderSource.Copy(values[56..], new(drift.X, drift.Y, cell.X, cell.Y));
-        CloudShaderSource.Copy(values[60..], new(current.Sequence % 4, 0f, 0f, current.Clip.W.W == 1f ? 1f : 0f));
-        CloudShaderSource.Copy(values[64..], new(background, reflection ? 0f : 1f, 0, 0));
+        CloudShaderSource.Copy(values[60..], new(current.Sequence % CloudBlueNoise.CheckerboardPhases, current.Noise.Slice,
+            current.Weather.Jitter == JitterMode.SpatiotemporalBlueNoise ? 1f : 0f, current.Clip.W.W == 1f ? 1f : 0f));
+        float beamLimitKm = frame.Beam.Active ? CloudLightingLimitKm(a, frame.Beam.Position) : 0f;
+        CloudShaderSource.Copy(values[64..], new(frame.Background, current.Reflection ? 0f : 1f, beamLimitKm, 0));
+    }
+
+    private static float CloudLightingLimitKm(Vector3 observer, Vector3 lens)
+    {
+        const float reach = OffshoreBeam.ReachMeters;
+        const float radius = OffshoreBeam.PupilRadiusMeters + OffshoreBeam.HaloSlope * reach;
+        float capEdge = Mathf.Sqrt(reach * reach + radius * radius);
+        return (capEdge + observer.DistanceTo(lens)) * KilometersPerMeter;
     }
 
     private static void Matrix(Span<float> destination, Projection matrix)

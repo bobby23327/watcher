@@ -1,0 +1,217 @@
+using Godot;
+using System;
+using System.Buffers.Binary;
+using System.Threading.Tasks;
+
+public partial class SeaSkyCachePipelineTest : AsyncSceneTest
+{
+    private const float FrameSeconds = 1f / 60f;
+    private const float InitialDuration = 0.25f;
+    private const float ComparisonTolerance = 0.001f;
+    private const float IrradianceTolerance = 0.005f;
+    private const int ProjectionSide = 16;
+    private const int RgbaHalfSize = 8;
+    private static readonly Vector3 Anchor = new(-10, 3, 32);
+    private readonly ShaderMaterial _reference = NewProbe();
+    private readonly ShaderMaterial _staggered = NewProbe();
+    private SeaSkyReflection _atomic, _tiled;
+    private ShaderMaterial _sky;
+    private SubViewport _probeView;
+
+    protected override async Task RunTest()
+    {
+        VerifyConstantIrradiance();
+        if (Array.IndexOf(OS.GetCmdlineUserArgs(), "coefficients-only") >= 0)
+        {
+            Quit();
+            return;
+        }
+        if (RenderingServer.GetRenderingDevice() == null)
+            throw new NotSupportedException("Sky cache validation requires Forward+.");
+        SetUp();
+        CheckLivePouch();
+        await CheckFrozenTiles();
+        await CheckFlashCut();
+        await CheckStationCapture();
+        Quit();
+    }
+
+    private void SetUp()
+    {
+        var air = GD.Load<PackedScene>("res://world/weather/sky.tscn").Instantiate<MaritimeLight>();
+        Root.AddChild(air);
+        _sky = air.Clouds;
+        _sky.SetShaderParameter("mammatus_cover", 0f);
+        _atomic = NewCache(_reference, SeaSkyReflection.ReflectionQuality.Immediate);
+        _tiled = NewCache(_staggered, SeaSkyReflection.ReflectionQuality.StaggeredGgx);
+        _probeView = new SubViewport { Size = new Vector2I(1, 1), Disable3D = true, UseHdr2D = true,
+            RenderTargetUpdateMode = SubViewport.UpdateMode.Always };
+        _probeView.AddChild(new ColorRect { Size = _probeView.Size, Material = _staggered });
+        Root.AddChild(_probeView);
+    }
+
+    private void CheckLivePouch()
+    {
+        var pass = new SeaSkyCapturePass(_sky, ProjectionSide);
+        _sky.SetShaderParameter("mammatus_patch_count", 1);
+        if (!pass.HasLiveInputs()) throw new InvalidOperationException("Local mammatus texture escaped atomic capture.");
+        _sky.SetShaderParameter("mammatus_patch_count", 0);
+    }
+
+    private SeaSkyReflection NewCache(ShaderMaterial target, SeaSkyReflection.ReflectionQuality quality)
+    {
+        var cache = new SeaSkyReflection { Quality = quality };
+        Root.AddChild(cache);
+        cache.Bind(_sky, target);
+        return cache;
+    }
+
+    private async Task CheckFrozenTiles()
+    {
+        Vector3 morning = new Vector3(0f, 0.355f, 0.935f).Normalized();
+        Vector3 captured = new Vector3(0.04f, 0.355f, 0.935f).Normalized();
+        SetSky(morning, 0f);
+        Tick(morning, 0f, 0f);
+        await CompleteCapture(morning, 0f);
+        var before = Atlas(_staggered);
+        SetSky(captured, 1f);
+        Tick(captured, 1f, InitialDuration);
+        Vector3 streaming = captured;
+        for (int i = 0; i < 3; i++)
+        {
+            if (Atlas(_staggered) != before) throw new InvalidOperationException("Partial sky tiles reached the water.");
+            await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+            streaming = new Vector3(0.06f + i * 0.01f, 0.374f, 0.935f).Normalized();
+            SetSky(streaming, 2f + i);
+            _tiled.Update(Anchor, streaming, WeatherPreset.SeaBreeze, 2f + i, FrameSeconds);
+        }
+        await CompleteCapture(streaming, 4f);
+        if (Atlas(_staggered) == before) throw new InvalidOperationException("Complete sky tiles were not published.");
+        CompareAtlases("frozen tiles");
+        CheckPrefilter();
+        await CheckWaterSample();
+    }
+
+    private async Task CheckFlashCut()
+    {
+        Vector3 sun = new Vector3(0.05f, 0.355f, 0.935f).Normalized();
+        _sky.SetShaderParameter("mammatus_cover", 0f);
+        SetSky(sun, 6f);
+        _tiled.Update(Anchor, sun, WeatherPreset.SeaBreeze, 6f, InitialDuration);
+        var previous = Atlas(_staggered);
+        _sky.SetShaderParameter("lightning", 0.7f);
+        _sky.SetShaderParameter("lightning_cloud_km", new Vector3(0f, 2f, 3f));
+        Tick(sun, 6f, FrameSeconds);
+        if (Atlas(_staggered) == previous || _staggered.GetShaderParameter("sea_sky_blend").AsSingle() != 1f)
+            throw new InvalidOperationException("Flash waited behind ordinary tiles.");
+        await CompleteCapture(sun, 6f);
+        CompareAtlases("flash cut");
+    }
+
+    private async Task CompleteCapture(Vector3 sun, float clock)
+    {
+        for (int frame = 0; frame < 8 && _tiled.Capturing; frame++)
+        {
+            await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+            _tiled.Update(Anchor, sun, WeatherPreset.SeaBreeze, clock, FrameSeconds);
+        }
+        if (_tiled.Capturing) throw new TimeoutException("Sky texture generation did not complete.");
+    }
+
+    private void CompareAtlases(string description)
+    {
+        using var expected = Atlas(_reference).GetImage();
+        using var actual = Atlas(_staggered).GetImage();
+        float maxDifference = 0f;
+        for (int y = 0; y < expected.GetHeight(); y++)
+        for (int x = 0; x < expected.GetWidth(); x++)
+        {
+            var a = expected.GetPixel(x, y);
+            var b = actual.GetPixel(x, y);
+            maxDifference = Mathf.Max(maxDifference, MaxDifference(a, b));
+        }
+        GD.Print($"Sky atlas ({description}) max channel difference {maxDifference:F6}.");
+        if (!float.IsFinite(maxDifference) || maxDifference > ComparisonTolerance)
+            throw new InvalidOperationException("Whole atlas does not match its frozen sky state.");
+    }
+
+    private void CheckPrefilter()
+    {
+        var texture = _staggered.GetShaderParameter("sea_sky_current_ggx").As<Texture2D>();
+        using var image = texture.GetImage();
+        foreach (var pixel in new Vector2I[] { new(20, 20), new(10, 64), new(4, 79), new(2, 87) })
+        {
+            var sample = image.GetPixel(pixel.X, pixel.Y);
+            if (sample.A < 0.99f || !float.IsFinite(sample.R + sample.G + sample.B) || sample.Luminance <= 0f)
+                throw new InvalidOperationException($"GGX sky roughness level at {pixel} was not rendered.");
+        }
+    }
+
+    private async Task CheckWaterSample()
+    {
+        _staggered.SetShaderParameter("sea_sky_blend", 1f);
+        await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+        using var image = _probeView.GetTexture().GetImage();
+        var sample = image.GetPixel(0, 0);
+        if (!float.IsFinite(sample.R + sample.G + sample.B) || sample.Luminance <= 0f)
+            throw new InvalidOperationException("Water did not sample the published roughness map.");
+    }
+
+    private async Task CheckStationCapture()
+    {
+        var irradiance = new SkyDiffuseIrradiance();
+        Root.AddChild(irradiance);
+        irradiance.Bind(_sky, Anchor);
+        for (int frame = 0; frame < 60 && !irradiance.HasSample; frame++)
+        {
+            irradiance.Update(FrameSeconds);
+            await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+        }
+        if (!irradiance.HasSample || !irradiance.Coefficients.Mean.IsFinite() || irradiance.Coefficients.Mean.Length() <= 0f)
+            throw new InvalidOperationException("The fixed station did not receive finite sky irradiance.");
+        GD.Print($"Station sky L1 upward {irradiance.Coefficients.At(Vector3.Up)}.");
+    }
+
+    private void Tick(Vector3 sun, float clock, float elapsed)
+    {
+        _atomic.Update(Anchor, sun, WeatherPreset.SeaBreeze, clock, elapsed);
+        _tiled.Update(Anchor, sun, WeatherPreset.SeaBreeze, clock, elapsed);
+    }
+
+    private void SetSky(Vector3 direction, float clock)
+    {
+        _sky.SetShaderParameter("solar_direction", direction);
+        _sky.SetShaderParameter("cloud_clock", clock);
+    }
+
+    private static Texture2D Atlas(ShaderMaterial material) => material.GetShaderParameter("sea_sky_current").As<Texture2D>();
+
+    private static float MaxDifference(Color a, Color b) =>
+        Mathf.Max(Mathf.Abs(a.R - b.R), Mathf.Max(Mathf.Abs(a.G - b.G), Mathf.Abs(a.B - b.B)));
+
+    private static void VerifyConstantIrradiance()
+    {
+        var pixels = new byte[ProjectionSide * ProjectionSide * RgbaHalfSize];
+        ushort white = BitConverter.HalfToUInt16Bits((Half)1f);
+        for (int i = 0; i < pixels.Length; i += sizeof(ushort))
+            BinaryPrimitives.WriteUInt16LittleEndian(pixels.AsSpan(i), white);
+        var diffuse = SkyDiffuseCoefficients.Project(pixels, ProjectionSide);
+        float top = diffuse.At(Vector3.Up).X, side = diffuse.At(Vector3.Right).X, bottom = diffuse.At(Vector3.Down).X;
+        GD.Print($"White upper hemisphere L1 top {top:F5}, side {side:F5}, bottom {bottom:F5}.");
+        if (Mathf.Abs(top - 1f) > IrradianceTolerance || Mathf.Abs(side - 0.5f) > IrradianceTolerance
+            || bottom > IrradianceTolerance)
+            throw new InvalidOperationException("Sky irradiance failed its analytic hemisphere reference.");
+    }
+
+    private static ShaderMaterial NewProbe() => new()
+    {
+        Shader = new Shader { Code = """
+            shader_type canvas_item;
+            #include "res://world/weather/horizon_light.gdshaderinc"
+            #include "res://world/weather/sea_sky_reflection.gdshaderinc"
+            void fragment() {
+                COLOR = vec4(sea_sky_radiance(vec3(0.0, 1.0, 0.0), 0.45, 0.0, 0.0), 1.0);
+            }
+            """ }
+    };
+}

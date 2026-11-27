@@ -8,7 +8,10 @@ internal sealed class CloudShaderSource
 {
     private const string Root = "res://world/weather/";
     private const string Kernel = Root + "cloud_rendering/";
+    private const int PaintedAtmosphereMode = 0;
     private static readonly StringName PouchField = "pouch_field";
+    private static readonly StringName AtmosphereMode = "atmosphere_mode";
+    private static readonly StringName Vapor = "vapor";
     private static readonly Regex Includes = new("^[ \t]*#include \"([^\"]+)\"[ \t]*$", RegexOptions.Multiline);
     private static readonly Regex Uniforms = new(@"^uniform (\w+) (\w+)(?:\[(\d+)\])?[^;]*;[^\r\n]*", RegexOptions.Multiline);
     private readonly record struct Parameter(string Name, StringName Key);
@@ -73,6 +76,7 @@ internal sealed class CloudShaderSource
     {
         Texture texture = parameter.Name switch
         {
+            "cloud_blue_noise" => CloudBlueNoise.Atlas,
             "sea_cloud_earlier" => shadows.Far.Earlier,
             "sea_cloud_later" => shadows.Far.Later,
             "sea_cloud_near_earlier" => shadows.Near.Earlier,
@@ -87,6 +91,15 @@ internal sealed class CloudShaderSource
             using var fallback = sky.GetShaderParameter(PouchField);
             texture = fallback.As<Texture2D>();
         }
+        if (texture == null && parameter.Name is ("atmosphere_sky_view" or "atmosphere_aerial"))
+        {
+            using var mode = sky.GetShaderParameter(AtmosphereMode);
+            if (mode.AsInt32() == PaintedAtmosphereMode)
+            {
+                using var vapor = sky.GetShaderParameter(Vapor);
+                texture = vapor.As<Texture2D>();
+            }
+        }
         return (texture ?? throw new InvalidOperationException($"Missing cloud texture {parameter.Name}.")).GetRid();
     }
 
@@ -94,10 +107,10 @@ internal sealed class CloudShaderSource
     {
         Variant value = parameter.Name switch
         {
-            "sea_cloud_earlier" => shadows.Far.Earlier,
-            "sea_cloud_later" => shadows.Far.Later,
-            "sea_cloud_near_earlier" => shadows.Near.Earlier,
-            "sea_cloud_near_later" => shadows.Near.Later,
+            "sea_cloud_earlier_projection" => shadows.Far.EarlierProjection,
+            "sea_cloud_later_projection" => shadows.Far.LaterProjection,
+            "sea_cloud_near_earlier_projection" => shadows.Near.EarlierProjection,
+            "sea_cloud_near_later_projection" => shadows.Near.LaterProjection,
             "sea_cloud_center_xz" => shadows.CenterXZ,
             "sea_cloud_domain_m" => shadows.Far.DomainMeters,
             "sea_cloud_near_domain_m" => shadows.Near.DomainMeters,

@@ -94,15 +94,16 @@ public partial class OilPaintEffect : CompositorEffect
         if (size.X == 0 || size.Y == 0)
             return;
         using var camera = data.GetRenderSceneData();
-        var (settings, beam, cloudSeconds) = FrameConstants(camera.GetCamProjection(), camera.GetCamTransform(), size.Y, data.GetEnvironment());
+        var (settings, beam, cloudSeconds, finish) = FrameConstants(camera.GetCamProjection(), camera.GetCamTransform(), size.Y, data.GetEnvironment());
         bool paint = settings[StrengthSlot] > 0.0f || settings[^6] != 0 || settings[^5] != 0;
-        if (!paint && !beam.Active)
+        if (!paint && !beam.Active && finish.NightAdaptation <= 0)
             return;
         for (int view = 0; view < buffers.GetViewCount(); view++)
         {
             var source = paint ? SceneCopy(buffers, size) : buffers.GetDepthLayer((uint)view, false);
             var optics = _gpu.Offshore.Prepare(buffers, camera, (uint)view, beam, cloudSeconds);
-            DrawView(buffers, view, source, size, settings, optics, paint);
+            var specular = BindFinishForView(buffers, view, finish);
+            DrawView(buffers, view, source, size, settings, optics, paint, specular);
         }
     }
 
@@ -141,7 +142,7 @@ public partial class OilPaintEffect : CompositorEffect
         _ => throw new ArgumentOutOfRangeException(nameof(algorithm))
     };
 
-    private (float[] Settings, OffshoreBeam Beam, float CloudSeconds) FrameConstants(Projection camera, Transform3D pose, int height, Rid environment)
+    private (float[] Settings, OffshoreBeam Beam, float CloudSeconds, OilPaintFinishParameters Finish) FrameConstants(Projection camera, Transform3D pose, int height, Rid environment)
     {
         var inverse = camera.Inverse();
         lock (_settingsLock)
@@ -150,7 +151,7 @@ public partial class OilPaintEffect : CompositorEffect
             frame[BrushSlot] = BrushCode((OilPaintProfile.Algorithm)frame[BrushSlot], frame[RadiusSlot], height);
             if (!PaintEnabled) frame[StrengthSlot] = 0;
             // These air effects add light after the paint pass has sampled the underwater radiance.
-            if (_waterEnvironments.Contains(environment)) return (frame, default, _cloudSeconds);
+            if (_waterEnvironments.Contains(environment)) return (frame, default, _cloudSeconds, FinishConstants() with { NightAdaptation = 0 });
             if (_storm.X > 0)
             {
                 var light = pose.AffineInverse() * _strike;
@@ -158,11 +159,12 @@ public partial class OilPaintEffect : CompositorEffect
                 frame[^6] = Pair(-light.Z, _storm.X);
             }
             frame[^5] = Pair(_storm.Y, _storm.Z > 0 ? _storm.Z + Mathf.Round(_storm.W * 8) * 2 : 0);
-            return (frame, _beam, _cloudSeconds);
+            return (frame, _beam, _cloudSeconds, FinishConstants());
         }
     }
 
-    private void DrawView(RenderSceneBuffersRD buffers, int view, Rid source, Vector2I size, float[] parameters, Rid optics, bool paint)
+    private void DrawView(RenderSceneBuffersRD buffers, int view, Rid source, Vector2I size, float[] parameters,
+        Rid optics, bool paint, Rid specular)
     {
         var target = buffers.GetColorLayer((uint)view, false);
         var groups = new Vector2I(Mathf.CeilToInt((float)size.X / LocalSize), Mathf.CeilToInt((float)size.Y / LocalSize));
@@ -172,7 +174,7 @@ public partial class OilPaintEffect : CompositorEffect
         if (paint && (!kuwahara || radius > TileRadiusLimit)) CopyFrame(target, source, groups);
         Godot.Collections.Array<Rid> inputs = [source, depth];
         var boxes = kuwahara ? MeasureRegions(buffers, target, inputs, size, radius, parameters[^4..]) : inputs;
-        var bindings = Bindings(source, depth, target, boxes);
+        var bindings = Bindings(source, depth, target, boxes, specular);
         Dispatch(_gpu.Main.Pipeline, bindings, groups, System.Runtime.InteropServices.MemoryMarshal.AsBytes(parameters.AsSpan()).ToArray(), optics);
     }
 
@@ -247,14 +249,25 @@ public partial class OilPaintEffect : CompositorEffect
         _gpu.Device.ComputeListEnd();
     }
 
-    private Rid Bindings(Rid source, Rid depth, Rid target, Godot.Collections.Array<Rid> boxes)
+    private Rid Bindings(Rid source, Rid depth, Rid target, Godot.Collections.Array<Rid> boxes, Rid specular)
     {
+        const int specularBinding = 7;
         var brush = RenderingServer.TextureGetRdTexture(Brush.GetRid());
         Godot.Collections.Array<RDUniform> bindings = new() { Sampled(0, _gpu.Linear, source), Sampled(1, _gpu.Nearest, depth), Sampled(2, _gpu.Repeat, brush) };
         bindings.Add(Storage(3, target));
         bindings.Add(Sampled(4, _gpu.Nearest, boxes[0]));
         bindings.Add(Sampled(5, _gpu.Nearest, boxes[1]));
+        bindings.Add(FinishBinding(_gpu.Finish));
+        bindings.Add(Sampled(specularBinding, _gpu.Nearest, specular.IsValid ? specular : depth));
         return UniformSetCacheRD.GetCache(_gpu.Main.Shader, (uint)0, bindings);
+    }
+
+    private static RDUniform FinishBinding(Rid buffer)
+    {
+        const int finishBinding = 6;
+        var uniform = new RDUniform { UniformType = RenderingDevice.UniformType.UniformBuffer, Binding = finishBinding };
+        uniform.AddId(buffer);
+        return uniform;
     }
 
     private RDUniform Storage(int slot, Rid image)

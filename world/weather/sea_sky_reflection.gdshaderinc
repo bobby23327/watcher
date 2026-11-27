@@ -1,7 +1,13 @@
+#include "res://world/weather/sea_sky_roughness.gdshaderinc"
+
 uniform sampler2D sea_sky_previous : repeat_disable, filter_linear;
 uniform sampler2D sea_sky_current : repeat_disable, filter_linear;
+uniform sampler2D sea_sky_previous_ggx : repeat_disable, filter_linear;
+uniform sampler2D sea_sky_current_ggx : repeat_disable, filter_linear;
 uniform float sea_sky_blend = 1.0;
 uniform bool sea_sky_bound = false;
+uniform bool sea_sky_previous_filtered = false;
+uniform bool sea_sky_current_filtered = false;
 
 vec3 filtered_sea_sky(sampler2D atlas, vec2 uv, float roughness) {
 	if (roughness <= 0.0) return texture(atlas, uv).rgb;
@@ -13,14 +19,28 @@ vec3 filtered_sea_sky(sampler2D atlas, vec2 uv, float roughness) {
 			+ texture(atlas, uv + b).rgb + texture(atlas, uv - b).rgb);
 }
 
+vec3 rough_sea_sky(sampler2D atlas, sampler2D prefiltered, vec2 uv, float roughness, bool ready) {
+	if (!ready) return filtered_sea_sky(atlas, uv, roughness);
+	float position = clamp(roughness, 0.0, 1.0) * float(SEA_SKY_ROUGHNESS_LEVELS);
+	int level = int(ceil(position)) - 1;
+	if (level < 0) return textureLod(atlas, uv, 0.0).rgb;
+	vec3 upper = textureLod(prefiltered, sea_sky_level_uv(uv, level), 0.0).rgb;
+	float blend = position - float(level);
+	if (blend >= 0.9999) return upper;
+	vec3 lower = level == 0
+			? textureLod(atlas, uv, 0.0).rgb
+			: textureLod(prefiltered, sea_sky_level_uv(uv, level - 1), 0.0).rgb;
+	return mix(lower, upper, blend);
+}
+
 vec3 sea_sky_radiance(vec3 ray, float roughness, float storm, float calm) {
 	const float HORIZON_BLEND_HEIGHT = 0.045;
 	if (!sea_sky_bound || ray.y <= 0.0) return maritime_atmosphere(ray, storm, calm);
-	vec2 p = ray.xz / (abs(ray.x) + ray.y + abs(ray.z));
-	vec2 uv = 0.5 + 0.5 * vec2(p.x + p.y, p.x - p.y);
-	vec3 sky = filtered_sea_sky(sea_sky_current, uv, roughness);
+	vec2 uv = sea_sky_coordinates(ray);
+	vec3 sky = rough_sea_sky(sea_sky_current, sea_sky_current_ggx, uv, roughness, sea_sky_current_filtered);
 	if (sea_sky_blend < 1.0)
-		sky = mix(filtered_sea_sky(sea_sky_previous, uv, roughness), sky, sea_sky_blend);
+		sky = mix(rough_sea_sky(sea_sky_previous, sea_sky_previous_ggx, uv, roughness, sea_sky_previous_filtered),
+				sky, sea_sky_blend);
 	if (ray.y >= HORIZON_BLEND_HEIGHT) return sky;
 	return mix(maritime_atmosphere(ray, storm, calm), sky, smoothstep(0.0, HORIZON_BLEND_HEIGHT, ray.y));
 }

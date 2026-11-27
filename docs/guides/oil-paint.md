@@ -7,7 +7,7 @@
 | 核心所有者 | [BakeImpasto](../../world/materials/BakeImpasto.cs) · [OilPaintEffect](../../world/materials/oil_paint/OilPaintEffect.cs) · [OilPaintProfile](../../world/materials/oil_paint/OilPaintProfile.cs) · [MaritimeDisplayCurve](../../world/lighting/hdr/MaritimeDisplayCurve.cs) |
 | 主要代码目录 | `world/materials/` · `world/materials/oil_paint/` · `world/lighting/hdr/` · `survey/OilPaintPanel.cs` |
 | 关联专题 | [渲染链路](../rendering.md) · [灯塔与体积光](lighting.md) · [岛体与资产](assets.md) |
-| 任务与决策索引 | [画面、灯塔与镜头任务](../tasks/index/rendering.md) · [昼夜与油画材质](../tasks/nordic-light.md) |
+| 任务与决策索引 | [画面、灯塔与镜头任务](../tasks/index/rendering.md) · [昼夜与油画材质](../tasks/nordic-light.md) · [锚定笔触与高光保护](../tasks/daylight-paint.md) |
 
 ## 随物体受光的厚涂材质
 

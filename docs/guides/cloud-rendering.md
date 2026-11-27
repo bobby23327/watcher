@@ -7,7 +7,7 @@
 | 核心所有者 | [CloudRenderEffect](../../world/weather/cloud_rendering/CloudRenderEffect.cs) · [CloudRenderGpu](../../world/weather/cloud_rendering/CloudRenderGpu.cs) · [CloudWind](../../world/weather/CloudWind.cs) · [SeaCloudShadows](../../world/weather/SeaCloudShadows.cs) · [SeaSkyReflection](../../world/weather/SeaSkyReflection.cs) |
 | 主要代码目录 | `world/weather/cloud_rendering/` · `world/weather/`（`sky.gdshader`、`maritime_*.gdshaderinc`、`Cloud*.cs`、`SeaCloudShadows.cs`、`SeaSkyReflection.cs`） |
 | 关联专题 | [天气过程与采样](weather-runtime.md) · [海面、海岸与潮池](coast.md) · [灯塔与体积光](lighting.md) |
-| 任务与决策索引 | [天气任务](../tasks/index/weather.md) · [历史渲染回归](../tasks/visual-regression-2026-11-25.md) |
+| 任务与决策索引 | [天气任务](../tasks/index/weather.md) · [历史渲染回归](../tasks/visual-regression-2026-11-25.md) · [昼夜升级配置](../tasks/daylight-upgrade.md) |
 
 ## 普通云带、碎云与卷云
 

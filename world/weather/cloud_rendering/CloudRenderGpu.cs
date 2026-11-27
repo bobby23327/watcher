@@ -119,7 +119,8 @@ internal sealed class CloudRenderGpu
     private static Rid SkyLayer(RenderSceneBuffersRD buffers, StringName name, uint view) =>
         Require(buffers.GetTextureSlice(SkyBuffers, name, view, 0, 1, 1), "sky fog reference layer");
 
-    internal static bool HasSkyPass(RenderSceneBuffersRD buffers) => buffers.HasTexture(SkyBuffers, FogOverBlack);
+    internal static bool HasSkyPass(RenderSceneBuffersRD buffers) =>
+        buffers.HasTexture(SkyBuffers, FogOverBlack) && buffers.HasTexture(SkyBuffers, FogOverWhite);
 
     private bool PassIsValid(in ViewPass pass) =>
         _device.UniformSetIsValid(pass.Trace) && _device.UniformSetIsValid(pass.Resolve)

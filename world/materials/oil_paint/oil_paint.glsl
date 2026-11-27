@@ -111,6 +111,8 @@ vec3 pigment_at(vec2 uv) {
 	return sqrt(max(textureLod(scene,uv,0.0).rgb,vec3(0.0)));
 }
 
+#include "res://world/materials/oil_paint/paint_finish.gdshaderinc"
+
 vec2 local_gradient(vec2 uv, vec2 pixel) {
 	vec2 dx = vec2(pixel.x,0.0);
 	vec2 dy = vec2(0.0,pixel.y);
@@ -424,7 +426,7 @@ vec3 paint_quadrants(ivec2 px, vec2 uv, vec2 texel, float device_depth, float de
 vec3 paint_directional(vec3 paint, float edge, ivec2 px, float scale) {
 	float tone_step = log2(1.0 + max(0.0001, dot(paint, LUMA))) * p.levels;
 	paint = lay_pigment(paint, edge, floor(tone_step + 0.5) / p.levels);
-	return surface_marks(paint, vec2(px), scale);
+	return finish.anchor_texture > 0.0 ? paint : surface_marks(paint, vec2(px), scale);
 }
 
 vec3 storm_light(vec3 color, vec2 uv, vec2 pixel, float depth) {
@@ -558,11 +560,13 @@ vec4 paint_pixel(ivec2 px, ivec2 size, vec2 uv, vec2 texel, float device_depth, 
 		if (p.brush == SURFACE_PIGMENT_BRUSH) paint = paint_surface(paint,edge,px,uv,texel,device_depth);
 		else paint = paint_directional(paint,edge,px,scale);
 	}
+	if (finish.anchor_texture > 0.0) paint = anchored_finish_marks(paint, px, size);
 	paint = preserve_paint_form(paint, form_value);
-	float finish = spatial_finish(device_depth);
-	if (finish > 0.0) paint = spatial_air(paint, depth, finish);
+	float air_finish = spatial_finish(device_depth);
+	if (air_finish > 0.0) paint = spatial_air(paint, depth, air_finish);
 	mask *= 1.0 - p.haze_keep * haze;
 	mask *= 1.0-p.glare*smoothstep(0.75,2.2,dot(source,LUMA));
+	if (finish.highlight_source > 0.0) mask *= 1.0 - highlight_retention(px, size, original.rgb);
 	return vec4(mix(original.rgb,paint*paint,mask), original.a);
 }
 
@@ -580,10 +584,10 @@ void main() {
 	vec3 offshore = beacon_light(px, size, uv);
 	float adaptation = pupil_recovery();
 	bool painting = mask > 0.00001 && uv.x >= p.split;
-	if (!painting && !storm && adaptation <= 0.0 && all(lessThanEqual(offshore, vec3(0)))) return;
+	if (!painting && !storm && finish.night_adaptation <= 0.0 && adaptation <= 0.0 && all(lessThanEqual(offshore, vec3(0)))) return;
 	vec4 base;
 	if (painting) base = paint_pixel(px,size,uv,texel,device_depth,depth,mask);
 	else base = imageLoad(destination,px);
-	vec3 color = adapted_beacon(base.rgb + offshore, adaptation);
+	vec3 color = adapted_beacon(mesopic_finish(base.rgb) + offshore, adaptation);
 	imageStore(destination,px,vec4(storm ? storm_light(color,uv,texel,depth) : color,base.a));
 }

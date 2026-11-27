@@ -29,6 +29,7 @@ public partial class LighthouseBeacon : Node3D, IEnvironmentPlayback
     private const float DaylightSpillFraction = 0.45f;
     private const float NightContrastSunHeight = -0.16f;
     private const float DayContrastSunHeight = 0.25f;
+    private static readonly StringName DaylightParameter = "daylight";
     [Export]
     public Shader ArcFilamentShader { get; set; }
     [Export(PropertyHint.Range, "0.0,12.0,0.1,suffix:rpm")]
@@ -116,6 +117,7 @@ public partial class LighthouseBeacon : Node3D, IEnvironmentPlayback
         _supportsVolumetricFog = RenderingServer.GetCurrentRenderingMethod() == "forward_plus";
         BindOpticalSurfaces();
         ApplyOptics();
+        ApplySolarDaylight(_daylight);
         ScatterLight(_weather.AtmosphereBlend());
     }
 
@@ -252,13 +254,19 @@ public partial class LighthouseBeacon : Node3D, IEnvironmentPlayback
 
     public void SetSolarAltitude(float altitude)
     {
-        if (!float.IsFinite(altitude))
+        if (!float.IsFinite(altitude) || altitude < -1f || altitude > 1f)
             throw new ArgumentOutOfRangeException(nameof(altitude));
         var daylight = Mathf.SmoothStep(NightContrastSunHeight, DayContrastSunHeight, altitude);
+        if (_daylight == daylight) return;
         _daylight = daylight;
+        ApplySolarDaylight(daylight);
+    }
+
+    private void ApplySolarDaylight(float daylight)
+    {
         _lowerSpill.LightEnergy = _nightSpillEnergy * Mathf.Lerp(1.0f, DaylightSpillFraction, daylight);
-        _beamMaterial.SetShaderParameter("daylight", daylight);
-        _apertureMaterial.SetShaderParameter("daylight", daylight);
+        _beamMaterial.SetShaderParameter(DaylightParameter, daylight);
+        _apertureMaterial.SetShaderParameter(DaylightParameter, daylight);
     }
 
     private void TintPrism(Color tint)

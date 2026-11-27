@@ -6,6 +6,10 @@
 
 | 记录 | 类型 | 状态 | 摘要 / 关键结论 |
 | --- | --- | --- | --- |
+| [物理大气与分层空中透视](../daylight-atmosphere.md) | 实施 | 已落地 | 地平线太阳、大气查表及前景雾合成 |
+| [体积云蓝噪声与云隙光](../daylight-cloud-compositor.md) | 实施 | 已落地 | 按环境时间推进采样及有界云隙光 |
+| [低角度云影与直射光载体](../daylight-cloud-shadows.md) | 实施 | 已落地 | 双缓冲投影与岛心透射采样 |
+| [天空方向补光与海天倒影](../daylight-reflection.md) | 实施 | 已落地 | 粗糙度预滤波及方向天空辐照度 |
 | [程序化海洋与海天环境](../weather.md) | 实施 | 已落地 | 汇总海天程序化气象系统演进、风暴预览、雷电引导与各海况观测入口 |
 | [天气过程与自动调度](../weather-process.md) | 实施 | 已落地 | `WeatherDirector` 与 `WeatherTimeline` 实现可复现过程编排、六种预览与剧情接管 |
 | [玩法天气影响与局部采样](../weather-influence.md) | 实施 | 已落地 | `AddInfluence`、`SampleAt` 优先级叠加、通道覆盖与多站点隔离验证 |

@@ -20,6 +20,7 @@
 | 改工作艇驾驶、海图流送、近岸细浪、原点迁移或导出 | [群岛航行](guides/voyage.md) |
 | 改地形、建筑、巡检线、悬索桥、接地细节、风暴设施或海鸥 | [岛体与资产](guides/assets.md) · [音频搜集](audio-sourcing.md) |
 | 改自动天气、剧情接管、预览、时钟或局地风雨采样 | [天气与云](weather-and-volumetric-clouds.md) · [天气过程与采样](guides/weather-runtime.md) |
+| 配置物理大气、月相与潮汐、方向补光或昼夜显示 | [昼夜光照升级](tasks/daylight-upgrade.md) |
 | 改体积云、乳状云、对流单体、云影或天空倒影 | [体积云与云影](guides/cloud-rendering.md) |
 | 改海谱、挡浪、破浪、白沫、潮池、折射或水面倒影 | [海面、海岸与潮池](guides/coast.md) |
 | 改渲染次序或画质设置 | [渲染链路](rendering.md) |

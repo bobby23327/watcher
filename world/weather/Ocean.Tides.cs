@@ -3,7 +3,9 @@ using System;
 
 public partial class Ocean
 {
-    private const double TidePeriodHours = 12;
+    private const double SemidiurnalCyclesPerDay = 2;
+    private const double TidePeriodHours = IslandClock.HoursPerDay / SemidiurnalCyclesPerDay;
+    private const float SolarTideFraction = 1f / 3f;
     private const float NearshoreSwellFraction = 0.22f;
     private const double MaxPoolFrameSeconds = 0.25;
     [ExportGroup("Tides and retained water")]
@@ -57,9 +59,17 @@ public partial class Ocean
     {
         if (!float.IsFinite(TidalAmplitudeMeters) || TidalAmplitudeMeters < 0)
             throw new ArgumentOutOfRangeException(nameof(TidalAmplitudeMeters));
-        double hour = TideClock?.Hour ?? 0;
-        TideLevel = _tideOverride ?? TidalAmplitudeMeters * (float)Math.Sin(Math.Tau * hour / TidePeriodHours);
+        TideLevel = _tideOverride ?? ClockTide(TideClock, TidalAmplitudeMeters);
         WaveEnvelope = TideLevel + _oceanFft.RmsMeters.X * NearshoreSwellFraction;
+    }
+
+    internal static float ClockTide(IslandClock clock, float meanAmplitude)
+    {
+        double solarAngle = Math.Tau * (clock?.Hour ?? 0d) / TidePeriodHours;
+        float solar = (float)Math.Sin(solarAngle);
+        if (clock?.MoonMode != LunarCycleMode.Synodic) return meanAmplitude * solar;
+        double lunarAngle = solarAngle - SemidiurnalCyclesPerDay * clock.SynodicPhaseRadians;
+        return meanAmplitude * ((float)Math.Sin(lunarAngle) + SolarTideFraction * solar);
     }
 
     private void InitializeTide()

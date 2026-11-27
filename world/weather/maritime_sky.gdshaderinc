@@ -3,6 +3,9 @@
 uniform float lightning = 0.0;
 uniform vec3 lightning_cloud_km = vec3(0.0);
 uniform float lightning_radius_km = 1.0;
+uniform bool lunar_cycle_active = false;
+uniform vec3 lunar_direction = vec3(0.0, 0.57, -0.82);
+uniform float lunar_brightness : hint_range(0.0, 1.0) = 1.0;
 
 const float CIRRUS_ALTITUDE_KM = 8.0;
 const float FAIR_HAZE_PER_KM = 0.033;
@@ -69,15 +72,21 @@ vec3 scatter_cloud(vec3 p, vec3 source, vec2 drift, float density, vec3 direct, 
 }
 
 vec3 solar_tint() {
-	vec3 low_sun = mix(vec3(1.0, 0.57, 0.43), vec3(1.0, 0.47, 0.19), sunset_weight());
-	vec3 sunlight = mix(vec3(1.0, 0.94, 0.84), low_sun, twilight());
+	vec3 low_sun = mix_solar_palette(vec3(1.0, 0.57, 0.43), vec3(1.0, 0.47, 0.19), sunset_weight());
+	vec3 sunlight = mix_solar_palette(vec3(1.0, 0.94, 0.84), low_sun, twilight());
 	return mix(sunlight, vec3(1.0, 0.89, 0.69), squall_daylight(squall));
+}
+
+vec3 moon_direction() {
+	return lunar_cycle_active ? lunar_direction : -solar_direction;
 }
 
 vec3 cloud_beam() {
 	vec3 sun = solar_tint() * mix(1.48, 1.97, twilight());
 	float sun_visible = smoothstep(-0.12, 0.07, solar_direction.y);
-	vec3 beam = sun * sun_visible + vec3(0.054, 0.073, 0.099) * (1.0 - smoothstep(-0.30, -0.12, solar_direction.y));
+	float lunar_light = 1.0 - smoothstep(-0.30, -0.12, solar_direction.y);
+	if (lunar_cycle_active) { lunar_light *= lunar_brightness * smoothstep(0.0, 0.05, lunar_direction.y); }
+	vec3 beam = sun * sun_visible + vec3(0.054, 0.073, 0.099) * lunar_light;
 	return beam * mix(1.0, 0.47, squall_daylight(squall)) * (1.0 - 0.51 * squall);
 }
 
@@ -90,7 +99,7 @@ struct CloudLighting {
 };
 
 CloudLighting cloud_lighting(vec3 ray) {
-	vec3 source = solar_direction.y > -0.12 ? solar_direction : -solar_direction;
+	vec3 source = solar_direction.y > -0.12 ? solar_direction : moon_direction();
 	vec3 ambient = mix(vec3(0.009, 0.016, 0.031), vec3(0.16, 0.205, 0.30), sky_daylight());
 	ambient += twilight() * vec3(0.07, 0.039, 0.074);
 	ambient *= 1.0 - 0.50 * squall;
@@ -129,7 +138,8 @@ vec4 cloud_sample_light(vec3 p, vec3 world_km, float distance_km, float step_km,
 	lit += discharge_scatter(world_km - lightning_cloud_km);
 	float opacity = 1.0 - exp(-density * EXTINCTION_PER_KM * step_km);
 	record_cloud_depth(distance_km, opacity, 0.0);
-	return opacity * vec4(mix(light.haze, lit, exp(-distance_km * haze_per_km)), 1.0);
+	if (!physical_atmosphere()) { lit = mix(light.haze, lit, exp(-distance_km * haze_per_km)); }
+	return opacity * vec4(lit, 1.0);
 }
 
 float pendant_step_km(vec3 p, float distance_km, vec3 ray, float deck_step_km) {
@@ -179,7 +189,8 @@ vec4 march_cloud_band(vec3 eye_km, vec3 ray, CloudBand band, float offset, Cloud
 
 vec4 integrate_clouds(vec3 eye_km, vec3 ray, CloudBand band, float offset, CloudLighting light) {
 	if (band.distances.y <= band.distances.x) { return vec4(0.0); }
-	float mist = marine_haze_visibility(eye_km, ray, band.distances.x);
+	bool physical = physical_atmosphere();
+	float mist = physical ? 1.0 : marine_haze_visibility(eye_km, ray, band.distances.x);
 	if (mist <= 0.0) { return vec4(light.haze, 1.0); }
 	vec4 layer;
 	if (band.pendants) {
@@ -187,8 +198,12 @@ vec4 integrate_clouds(vec3 eye_km, vec3 ray, CloudBand band, float offset, Cloud
 	} else {
 		layer = march_cloud_band(eye_km, ray, band, offset, light);
 	}
-	// Foreground air scatters light toward the eye while the cloud still obscures the sun behind it.
-	layer.rgb = mix(light.haze * layer.a, layer.rgb, mist);
+	if (physical) {
+		vec4 air = aerial_perspective(ray, band.distances.x);
+		layer.rgb = layer.rgb * air.a + air.rgb * layer.a;
+	} else {
+		layer.rgb = mix(light.haze * layer.a, layer.rgb, mist);
+	}
 	return layer * cloud_range_visibility(band.distances.x, band.range_km);
 }
 
@@ -256,7 +271,7 @@ vec3 supercell_radiance(vec3 p, vec3 n, vec3 ray, CloudLighting light, float dis
 	vec3 lit = diffuse + light.direct * cloud_multiple_scattering(optical_depth, light.phase)
 			* (0.28 + incidence * (0.50 + 0.13 * forward)) * cloud_powder(1.0 - beam);
 	vec3 air = mix(light.ambient * 0.72, light.haze, 0.5 * (sqrt(beam) + sqrt(sky)));
-	return mix(air, lit, exp(-0.007 * distance_km));
+	return physical_atmosphere() ? lit : mix(air, lit, exp(-0.007 * distance_km));
 }
 
 vec3 paint_cell(vec3 p, vec3 ray, float distance_km, vec3 scatter) {
@@ -277,7 +292,7 @@ vec3 paint_cell(vec3 p, vec3 ray, float distance_km, vec3 scatter) {
 	lit = mix(light.haze * vec3(0.35, 0.42, 0.51), lit, smoothstep(0.95, 1.38, p.y));
 	lit += scatter;
 	float haze = exp(-distance_km * mix(0.011, 0.029, squall));
-	return mix(light.haze, lit, haze);
+	return physical_atmosphere() ? lit : mix(light.haze, lit, haze);
 }
 
 vec3 shaft_light(vec3 p, vec3 ray, float opacity) {
@@ -286,9 +301,13 @@ vec3 shaft_light(vec3 p, vec3 ray, float opacity) {
 	float streak = textureLod(vapor, q * vec2(0.96, 0.41) + cloud_clock * vec2(0.00035, -0.00017), 0.0).r;
 	float veil = smoothstep(0.17, 0.72, streak) * smoothstep(0.26, 1.0, length(q));
 	float beam = incoming_light(p, cell_frame(light.source));
-	float through = (0.22 + 0.35 * veil + 0.43 * (1.0 - opacity)) * (0.38 + 0.62 * pow(max(0.0, dot(ray, light.source)), 3.0));
+	float through = (0.22 + 0.35 * veil + 0.43 * (1.0 - opacity)) * (0.38 + 0.62 * rain_forward_lobe(ray, light.source));
 	return light.ambient * (0.63 + 0.30 * veil) + 0.12 * light.haze + light.direct * (0.10 + through) * sqrt(beam)
 			+ discharge_scatter(p - cell_eye(lightning_cloud_km)) * 0.43;
+}
+
+vec3 weather_air_path(vec3 radiance, vec3 ray, float distance_km) {
+	return physical_atmosphere() ? receive_aerial_perspective(radiance, ray, distance_km) : radiance;
 }
 
 vec4 maritime_clouds(vec3 eye, vec3 ray, vec2 pixel, float limit_km) {
@@ -302,15 +321,16 @@ vec4 maritime_clouds(vec3 eye, vec3 ray, vec2 pixel, float limit_km) {
 	if (rain.y > 0.001) {
 		color = low_clouds(eye, ray, pixel, vec2(0.0, rain.x));
 		record_cloud_depth(rain.x, (1.0 - color.a) * rain.y, 1.0);
-		color += (1.0 - color.a) * rain.y * vec4(shaft_light(origin + heading * rain.x, ray, rain.y), 1.0);
+		vec3 shaft = shaft_light(origin + heading * rain.x, ray, rain.y);
+		color += (1.0 - color.a) * rain.y * vec4(weather_air_path(shaft, ray, rain.x), 1.0);
 		start = rain.x;
 	}
 	if (color.a < 0.992) { color += (1.0 - color.a) * low_clouds(eye, ray, pixel, vec2(start, cloud_at)); }
 	if (hit.y <= 0.001 || color.a >= 0.992) { return color; }
 	record_cloud_depth(hit.x, (1.0 - color.a) * hit.y, 1.0);
 	float volume_opacity = hit.y / (storm_cell.z * (1.0 - anomaly));
-	color += (1.0 - color.a) * hit.y * vec4(paint_cell(origin + heading * hit.x, ray, hit.x,
-			flash / max(volume_opacity, 0.00001)), 1.0);
+	vec3 cell = paint_cell(origin + heading * hit.x, ray, hit.x, flash / max(volume_opacity, 0.00001));
+	color += (1.0 - color.a) * hit.y * vec4(weather_air_path(cell, ray, hit.x), 1.0);
 	if (color.a < 0.992) {
 		color += (1.0 - color.a) * low_clouds(eye, ray, pixel, vec2(hit.x, min(limit_km, CLOUD_RANGE_KM)));
 	}
@@ -335,8 +355,11 @@ vec4 storm_curtain(vec3 eye_km, vec3 ray, float limit_km) {
 	float opacity = squall * rain * smoothstep(0.0, 0.016, ray.y);
 	if (opacity <= 0.0) { return vec4(0.0); }
 	vec3 color = horizon_light(ray, squall, anomaly) * vec3(0.54, 0.62, 0.70);
-	record_cloud_depth(near_rain > 0.001 ? 10.0 : 23.0, opacity, 0.0);
-	return vec4(color * opacity, opacity);
+	const vec3 silver = vec3(1.0, 0.9, 0.77);
+	color += silver * atmosphere_rain_directionality * rain_forward_lobe(ray, solar_direction) * squall_daylight(squall);
+	float front = near_rain > 0.001 ? 10.0 : 23.0;
+	record_cloud_depth(front, opacity, 0.0);
+	return vec4(weather_air_path(color, ray, front) * opacity, opacity);
 }
 
 float cirrus_veil(vec3 eye_km, vec3 ray) {
@@ -365,16 +388,31 @@ float night_stars(vec3 ray) {
 	return (1.0 - smoothstep(0.035, 0.21, radius)) * smoothstep(0.87, 0.98, star.z);
 }
 
+float moon_phase_mask(vec3 ray, vec3 direction) {
+	if (!lunar_cycle_active) { return 1.0; }
+	vec3 tangent = (ray - direction * dot(ray, direction)) / MOON_RADIUS_RAD;
+	float depth = sqrt(max(0.0, 1.0 - dot(tangent, tangent)));
+	vec3 normal = tangent - direction * depth;
+	float lit = smoothstep(-0.012, 0.012, dot(normal, solar_direction));
+	return mix(0.018, 1.0, lit);
+}
+
 vec3 celestial_light(vec3 ray, vec3 sun_color, float disks) {
-	float sun_angle = length(ray - solar_direction);
-	float moon_angle = length(ray + solar_direction);
+	float sun_angle = apparent_sun_angle(ray, SUN_RADIUS_RAD);
+	vec3 to_moon = moon_direction();
+	float moon_angle = length(ray - to_moon);
 	float above_sea = smoothstep(-0.004, 0.012, ray.y);
 	float aureole = exp(-sun_angle * 12.0) * 0.50 + exp(-sun_angle * 2.6) * 0.10;
 	float sun = 1.0 - smoothstep(0.78 * SUN_RADIUS_RAD, 1.12 * SUN_RADIUS_RAD, sun_angle);
 	float moon = 1.0 - smoothstep(0.78 * MOON_RADIUS_RAD, 1.12 * MOON_RADIUS_RAD, moon_angle);
-	vec3 sunlight = sun_color * (8.0 * sun * disks + sky_daylight() * aureole);
-	vec3 moonlight = vec3(0.70, 0.82, 1.0) * (1.1 * moon * disks + 0.048 * exp(-moon_angle * 11.0));
-	return above_sea * (sunlight + moonlight);
+	float visible_disc = atmosphere_apparent_disc ? smoothstep(-0.0005, 0.0005, ray.y) : above_sea;
+	vec3 sunlight = sun_color * (8.0 * sun * disks * visible_disc + sky_daylight() * aureole * above_sea);
+	float moon_halo = lunar_cycle_active ? lunar_brightness : 1.0;
+	float moon_disc = moon * disks;
+	if (moon_disc > 0.0) { moon_disc *= moon_phase_mask(ray, to_moon); }
+	vec3 moonlight = vec3(0.70, 0.82, 1.0) * (1.1 * moon_disc
+			+ 0.048 * moon_halo * exp(-moon_angle * 11.0));
+	return sunlight + above_sea * moonlight;
 }
 
 vec3 clear_sky(vec3 eye_km, vec3 ray, float disks) {
@@ -388,6 +426,7 @@ vec3 clear_sky(vec3 eye_km, vec3 ray, float disks) {
 	float veil = cirrus_veil(eye_km, ray) * (0.12 - 0.065 * squall);
 	vec3 ice = mix(vec3(0.033, 0.047, 0.072), vec3(0.79, 0.84, 0.88), day);
 	ice += sun_color * twilight() * max(dot(ray, solar_direction), 0.0) * 0.45;
+	if (physical_atmosphere()) { return mix(air, ice, veil); }
 	float mist = marine_haze_visibility(eye_km, ray, CLOUD_RANGE_KM);
 	return mix(horizon_light(ray, squall, anomaly), mix(air, ice, veil), mist);
 }

@@ -1,0 +1,81 @@
+using Godot;
+
+public partial class MaritimeLight
+{
+    [ExportGroup("Daylight Appearance")]
+    [Export] public MaritimeAtmosphereMode AtmosphereMode { get; set; } = MaritimeAtmosphereMode.Painted;
+    [Export] public bool PhysicalOpaqueAerialPerspective { get; set; } = true;
+    [Export] public bool RefractSolarDisc { get; set; }
+    [Export] public bool PerceptualTwilightPalette { get; set; }
+    [Export(PropertyHint.Range, "0,1,0.01")]
+    public float RainScatteringDirectionality { get; set; }
+    [Export] public MaritimeDisplayMode DisplayMode { get; set; } = MaritimeDisplayMode.Legacy;
+    [Export] public OilPaintEffect.FinishMode PainterlyFinish { get; set; } = OilPaintEffect.FinishMode.Classic;
+    [Export] public bool ProtectOpaqueSpecular { get; set; }
+    [Export] public CloudRenderEffect.JitterMode CloudJitter { get; set; } = CloudRenderEffect.JitterMode.InterleavedGradient;
+
+    private MaritimeAtmosphere _atmosphere;
+    private LunarObservation? _publishedMoon;
+    private float _authoredVolumetricAnisotropy;
+    private bool _authoredDistanceFog;
+    private MaritimeAerialPerspective _aerialPass;
+
+    internal void BindDaylightWater(ShaderMaterial water) => _atmosphere.ApplyTo(water);
+
+    internal void BindPainterlyFinish(OilPaintEffect paint)
+    {
+        System.ArgumentNullException.ThrowIfNull(paint);
+        OffshorePaint = paint;
+        paint.Finish = PainterlyFinish;
+        paint.ProtectOpaqueSpecular = ProtectOpaqueSpecular;
+        paint.SetSolarAltitude(_lastSolarDirection.Y);
+    }
+
+    private void InitializeAtmosphere()
+    {
+        _atmosphere = new MaritimeAtmosphere(this, Clouds);
+        _atmosphere.Configure(AtmosphereMode, RefractSolarDisc, PerceptualTwilightPalette, RainScatteringDirectionality);
+        _authoredVolumetricAnisotropy = Environment.VolumetricFogAnisotropy;
+        _authoredDistanceFog = Environment.FogEnabled;
+    }
+
+    private void UpdateAtmosphere(Vector3 sun, Vector2 weather, float rainRate)
+    {
+        const float DownpourRate = 40f;
+        const float RainForwardScattering = 0.67f;
+        float eyeHeight = GetViewport().GetCamera3D()?.GetCameraTransform().Origin.Y ?? 0f;
+        _atmosphere.Update(sun, eyeHeight, weather);
+        if (RainScatteringDirectionality > 0f)
+        {
+            float weight = RainScatteringDirectionality * Mathf.SmoothStep(0, DownpourRate, rainRate);
+            Environment.VolumetricFogAnisotropy = Mathf.Lerp(_authoredVolumetricAnisotropy, RainForwardScattering, weight);
+        }
+        UpdateAerialPerspective();
+    }
+
+    private void UpdateAerialPerspective()
+    {
+        if (!_atmosphere.UsesPhysicalLook) return;
+        bool customAerial = _aerialPass != null;
+        _atmosphere.SetAerialCompositorEnabled(customAerial);
+        Environment.FogEnabled = _authoredDistanceFog && !customAerial;
+        Environment.FogAerialPerspective = 1f;
+    }
+
+    private void PublishMoon(LunarObservation moon)
+    {
+        if (moon == _publishedMoon) return;
+        if (moon.IsSynodic || _publishedMoon?.IsSynodic == true)
+        {
+            Clouds.SetShaderParameter("lunar_cycle_active", moon.IsSynodic);
+            Clouds.SetShaderParameter("lunar_direction", moon.Direction);
+            Clouds.SetShaderParameter("lunar_brightness", moon.Brightness);
+        }
+        _publishedMoon = moon;
+    }
+
+    private void UpdatePainterlyFinish(float altitude)
+    {
+        OffshorePaint?.SetSolarAltitude(altitude);
+    }
+}

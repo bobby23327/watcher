@@ -1,9 +1,15 @@
 #include "res://world/weather/solar_cloud_projection.gdshaderinc"
 #include "res://world/weather/solar_surface_brdf.gdshaderinc"
+#include "res://world/weather/sky_diffuse_irradiance.gdshaderinc"
 
 uniform vec3 solar_direction = vec3(0.0, 1.0, 0.0);
 varying float land_sun_visibility;
 varying float land_specular;
+
+vec4 land_sky_fill(vec3 normal_view, mat4 world_from_view) {
+	if (sky_diffuse_strength <= 0.0) { return vec4(0.0); }
+	return vec4(sky_diffuse_irradiance(normalize(mat3(world_from_view) * normal_view)), sky_diffuse_strength);
+}
 #ifdef LAND_CLEARCOAT
 varying vec2 land_coat;
 

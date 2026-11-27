@@ -3,6 +3,7 @@ render_mode cull_disabled, depth_draw_always, diffuse_burley, specular_schlick_g
 
 #include "res://world/weather/horizon_light.gdshaderinc"
 #include "res://world/weather/sea_sky_reflection.gdshaderinc"
+#include "res://world/weather/sky_diffuse_irradiance.gdshaderinc"
 #include "res://world/weather/ocean_surface.gdshaderinc"
 #include "res://world/weather/launch_waterline.gdshaderinc"
 #include "res://world/weather/sea_sky_occlusion.gdshaderinc"
@@ -508,7 +509,11 @@ void shade_open_surface(vec3 ray, vec3 normal_ws, vec3 geometric_normal, Whitewa
 	albedo = sea_foam_albedo(whitewater, reflection_cover, fresnel) + bubble_pigment * bubbles;
 	if (anomaly > 0.0) albedo += anomaly_pigment(water_position.xz) * (transmitted * anomaly);
 	emission = volume * ((transmitted - bubbles) * (1.0 - anomaly));
-	emission += albedo * sea_sky_fill * (0.5 + 0.5 * normal_ws.y);
+	vec3 diffuse_sky = sea_sky_fill * (0.5 + 0.5 * normal_ws.y);
+	if (sky_diffuse_strength > 0.0) {
+		diffuse_sky = mix(diffuse_sky, sky_diffuse_irradiance(normal_ws), sky_diffuse_strength);
+	}
+	emission += albedo * diffuse_sky;
 	vec3 reflected = sea_reflected_radiance(reflect(ray, normal_ws), source, roughness, reflection_cover);
 	emission += reflected * (fresnel * (1.0 - reflection_cover));
 	emission += sea_subsurface_radiance(geometric_normal, -ray, crest_height, crest_compression,

@@ -18,7 +18,11 @@ public partial class CrestFronts : MultiMeshInstance3D
         "sea_cloud_active", "sea_cloud_earlier", "sea_cloud_later", "sea_cloud_domain_m", "island_solar_gain",
         "sea_cloud_center_xz", "sea_cloud_near_active", "sea_cloud_near_earlier", "sea_cloud_near_later",
         "sea_cloud_near_domain_m", "sea_cloud_near_blend",
-        "sea_sky_bound", "sea_sky_previous", "sea_sky_current", "sea_sky_blend"
+        "sea_cloud_near_earlier_projection", "sea_cloud_near_later_projection",
+        "sea_cloud_earlier_projection", "sea_cloud_later_projection",
+        "sea_sky_bound", "sea_sky_previous", "sea_sky_current", "sea_sky_blend",
+        "sea_sky_previous_ggx", "sea_sky_current_ggx", "sea_sky_previous_filtered", "sea_sky_current_filtered",
+        "atmosphere_mode", "atmosphere_sky_view", "atmosphere_perceptual_palette"
     ];
     private CrestFrontTracker _tracker;
     private CrestFrontField _field;

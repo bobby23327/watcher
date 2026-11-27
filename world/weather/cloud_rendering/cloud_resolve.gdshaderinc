@@ -67,11 +67,9 @@ void main() {
 		return;
 	}
 	frag_color.rgb = fogged_cloud(frag_color, uv);
-	if (beacon_lens.w > 0.0 && frag_color.a > 0.002) {
-		if (front < scene_km && front < WORLD_TO_KM * (BEAM_REACH_M + distance(eye_m.xyz, beacon_lens.xyz))) {
-			vec3 origin = ray_origin(uv, world_from_clip, eye_m.xyz);
-			vec3 point = origin + world_ray(uv, world_from_clip, origin) * (front / WORLD_TO_KM);
-			frag_color.rgb += beacon_radiance.rgb * (2.0 * frag_color.a * beacon_irradiance(point, beacon_lens, beacon_axis));
-		}
+	if (frag_color.a > 0.002 && front < min(scene_km, view_lighting.z)) {
+		vec3 origin = ray_origin(uv, world_from_clip, eye_m.xyz);
+		vec3 point = origin + world_ray(uv, world_from_clip, origin) * (front / WORLD_TO_KM);
+		frag_color.rgb += beacon_radiance.rgb * (2.0 * frag_color.a * beacon_irradiance(point, beacon_lens, beacon_axis));
 	}
 }

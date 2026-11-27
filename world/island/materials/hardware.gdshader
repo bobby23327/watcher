@@ -26,4 +26,5 @@ void fragment() {
 	rain_finish(surface_moisture(rain_face), fleck, mix(0.10, 0.22, rubber), ALBEDO, ROUGHNESS);
 	land_sun_visibility = solar_cloud_transmission((INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz, solar_direction);
 	land_specular = SPECULAR;
+	IRRADIANCE = land_sky_fill(NORMAL, INV_VIEW_MATRIX);
 }
