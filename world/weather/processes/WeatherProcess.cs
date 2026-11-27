@@ -7,10 +7,18 @@ public enum CourseWind { StageProfile, CurrentFlow }
 [Tool, GlobalClass]
 public partial class WeatherProcess : Resource
 {
+    private Godot.Collections.Array<WeatherStage> _stages;
+
     [Export] public ProgramCompletion Completion { get; set; }
     [Export] public CourseWind InitialCourseWind { get; set; }
     [Export] public string DisplayName { get; set; } = "";
-    [Export] public Godot.Collections.Array<WeatherStage> Stages { get; set; } = new();
+    [Export]
+    public Godot.Collections.Array<WeatherStage> Stages
+    {
+        // Godot can query property defaults before the stage script has registered during a reload.
+        get => _stages ??= new();
+        set => _stages = value ?? throw new ArgumentNullException(nameof(value));
+    }
     [Export(PropertyHint.Range, "0.1,100,0.1,or_greater,suffix:km")]
     public float SpawnDistanceKm { get; set; } = 6f;
     [Export(PropertyHint.Range, "-100,100,0.1,or_less,or_greater,suffix:km")]
@@ -26,7 +34,7 @@ public partial class WeatherProcess : Resource
             throw new ArgumentOutOfRangeException(nameof(SpawnDistanceKm));
         if (!float.IsFinite(CrossTrackKm))
             throw new ArgumentOutOfRangeException(nameof(CrossTrackKm));
-        if (Stages is null || Stages.Count == 0)
+        if (Stages.Count == 0)
             throw new ArgumentException("A weather process needs at least one stage.", nameof(Stages));
         foreach (var stage in Stages)
         {

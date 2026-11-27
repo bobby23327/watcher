@@ -9,15 +9,9 @@ public partial class CoastalLayout : RefCounted
     public static readonly Vector3 Lookout = new Vector3(-7.4f, 20.7f, 5.1f);
     public const float LandingRadius = 2.0f;
     public const float ChannelClearance = 4.6f;
-    public static readonly Vector3[] MainApproach = new Vector3[]
-    {
-        RouteProfile.LocalPoint(SiteLayout.Junctions.Locate(new("bridge_approach"))),
-        new Vector3(-16.75f, 18, 7.0f),
-        new Vector3(-17.5f, 16.95f, 8.7f),
-        new Vector3(-18.7f, 15.65f, 10.4f),
-        new Vector3(-19.4f, 15, 11.4f),
-        MainLanding
-    };
+    public static Vector3[] MainApproach => SurveyedPaths.MainApproach;
+    public static Vector3[] BeachAccess => SurveyedPaths.BeachAccess;
+
     public static readonly Vector3[] SatelliteClimb = new Vector3[]
     {
         SatelliteLanding,
@@ -29,14 +23,28 @@ public partial class CoastalLayout : RefCounted
         new Vector3(-5.45f, 20.7f, 3.26f),
         Lookout
     };
-    public static readonly Vector3[] BeachAccess = new Vector3[]
+    // Resource defaults can read the island coordinates before Godot restores the route catalog on reload.
+    private static class SurveyedPaths
     {
-        RouteProfile.LocalPoint(SiteLayout.Junctions.Locate(new("beach_entry"))),
-        RouteProfile.LocalPoint(SiteLayout.Junctions.Locate(new("beach_exit"))),
-        new Vector3(-3, 1.6f, 25),
-        new Vector3(-8, 0.7f, 30),
-        new Vector3(-12, -0.3f, 35)
-    };
+        internal static readonly Vector3[] MainApproach =
+        [
+            RouteProfile.LocalPoint(SiteLayout.Junctions.Locate(new("bridge_approach"))),
+            new Vector3(-16.75f, 18, 7.0f),
+            new Vector3(-17.5f, 16.95f, 8.7f),
+            new Vector3(-18.7f, 15.65f, 10.4f),
+            new Vector3(-19.4f, 15, 11.4f),
+            MainLanding
+        ];
+
+        internal static readonly Vector3[] BeachAccess =
+        [
+            RouteProfile.LocalPoint(SiteLayout.Junctions.Locate(new("beach_entry"))),
+            RouteProfile.LocalPoint(SiteLayout.Junctions.Locate(new("beach_exit"))),
+            new Vector3(-3, 1.6f, 25),
+            new Vector3(-8, 0.7f, 30),
+            new Vector3(-12, -0.3f, 35)
+        ];
+    }
 
     public static Vector2 Horizontal(Vector3 point)
     {

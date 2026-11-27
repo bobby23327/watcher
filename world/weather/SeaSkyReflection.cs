@@ -2,7 +2,7 @@ using Godot;
 using System;
 
 [Tool]
-public partial class SeaSkyReflection : Node
+public partial class SeaSkyReflection : Node, ISerializationListener
 {
     public enum ReflectionQuality { Immediate, StaggeredGgx }
 
@@ -58,11 +58,33 @@ public partial class SeaSkyReflection : Node
 
     internal bool Capturing => _phase != CapturePhase.Idle;
 
-    public override void _EnterTree() => RenderingServer.FramePostDraw += OnFrameDrawn;
+    public override void _EnterTree() => ConnectDrawSignal();
 
     public override void _ExitTree()
     {
-        RenderingServer.FramePostDraw -= OnFrameDrawn;
+        DisconnectDrawSignal();
+        ResetCapture();
+    }
+
+    void ISerializationListener.OnBeforeSerialize()
+    {
+        if (IsInsideTree()) DisconnectDrawSignal();
+        ResetCapture();
+    }
+
+    void ISerializationListener.OnAfterDeserialize()
+    {
+        if (IsInsideTree()) ConnectDrawSignal();
+    }
+
+    private void ConnectDrawSignal() =>
+        NodeSignal.Connect(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw, this, MethodName.OnFrameDrawn);
+
+    private void DisconnectDrawSignal() =>
+        NodeSignal.Disconnect(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw, this, MethodName.OnFrameDrawn);
+
+    private void ResetCapture()
+    {
         _phase = CapturePhase.Idle;
         _drawQueued = false;
         Invalidate();

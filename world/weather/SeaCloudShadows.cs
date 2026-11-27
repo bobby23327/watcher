@@ -2,7 +2,7 @@ using Godot;
 using System;
 
 [Tool]
-public partial class SeaCloudShadows : Node
+public partial class SeaCloudShadows : Node, ISerializationListener
 {
     public const float DomainMeters = 8192.0f;
     public const float NearDomainMeters = 1024f;
@@ -110,20 +110,42 @@ public partial class SeaCloudShadows : Node
 
     public override void _EnterTree()
     {
-        RenderingServer.FramePostDraw += ReadIslandLight;
-        GetTree().NodeAdded += OnNodeAdded;
-        GetTree().NodeRemoved += _receivers.Remove;
+        ConnectSignals();
         if (_station != null) BindIsland(_station);
     }
 
     public override void _ExitTree()
     {
-        RenderingServer.FramePostDraw -= ReadIslandLight;
-        GetTree().NodeAdded -= OnNodeAdded;
-        GetTree().NodeRemoved -= _receivers.Remove;
+        DisconnectSignals();
         _receivers.Clear();
         Invalidate(false);
         _island.ReleaseOnRenderThread();
+    }
+
+    void ISerializationListener.OnBeforeSerialize()
+    {
+        if (IsInsideTree()) DisconnectSignals();
+    }
+
+    void ISerializationListener.OnAfterDeserialize()
+    {
+        if (IsInsideTree()) ConnectSignals();
+    }
+
+    private void ConnectSignals()
+    {
+        var tree = GetTree();
+        NodeSignal.Connect(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw, this, MethodName.ReadIslandLight);
+        NodeSignal.Connect(tree, SceneTree.SignalName.NodeAdded, this, MethodName.OnNodeAdded);
+        NodeSignal.Connect(tree, SceneTree.SignalName.NodeRemoved, this, MethodName.OnNodeRemoved);
+    }
+
+    private void DisconnectSignals()
+    {
+        var tree = GetTree();
+        NodeSignal.Disconnect(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw, this, MethodName.ReadIslandLight);
+        NodeSignal.Disconnect(tree, SceneTree.SignalName.NodeAdded, this, MethodName.OnNodeAdded);
+        NodeSignal.Disconnect(tree, SceneTree.SignalName.NodeRemoved, this, MethodName.OnNodeRemoved);
     }
 
     internal void BindIsland(WatchStation station)
@@ -136,12 +158,16 @@ public partial class SeaCloudShadows : Node
     private void OnNodeAdded(Node node)
     {
         if (node is GeometryInstance3D geometry && _station != null && IsMember(geometry))
-            Callable.From(() =>
-            {
-                if (IsInstanceValid(this) && IsInsideTree() && IsInstanceValid(geometry) && geometry.IsInsideTree() && IsMember(geometry))
-                    _receivers.Bind(geometry);
-            }).CallDeferred();
+            new Callable(this, MethodName.BindAddedReceiver).CallDeferred(geometry);
     }
+
+    private void BindAddedReceiver(GeometryInstance3D geometry)
+    {
+        if (IsInsideTree() && IsInstanceValid(geometry) && geometry.IsInsideTree() && IsMember(geometry))
+            _receivers.Bind(geometry);
+    }
+
+    private void OnNodeRemoved(Node node) => _receivers.Remove(node);
 
     private bool IsMember(Node node)
     {
@@ -149,6 +175,8 @@ public partial class SeaCloudShadows : Node
             if (parent == null || parent is WatchStation) return false;
         return true;
     }
+
+    internal bool CanCapture => _far.Targets[^1] != null;
 
     internal Snapshot Capture() => new(_near.Capture(), _far.Capture(), _center, _daylight);
 

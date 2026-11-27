@@ -14,6 +14,7 @@ public partial class SeaSkyCachePipelineTest : AsyncSceneTest
     private static readonly Vector3 Anchor = new(-10, 3, 32);
     private readonly ShaderMaterial _reference = NewProbe();
     private readonly ShaderMaterial _staggered = NewProbe();
+    private MaritimeLight _air;
     private SeaSkyReflection _atomic, _tiled;
     private ShaderMaterial _sky;
     private SubViewport _probeView;
@@ -33,14 +34,15 @@ public partial class SeaSkyCachePipelineTest : AsyncSceneTest
         await CheckFrozenTiles();
         await CheckFlashCut();
         await CheckStationCapture();
+        CheckSignalLifecycle();
         Quit();
     }
 
     private void SetUp()
     {
-        var air = GD.Load<PackedScene>("res://world/weather/sky.tscn").Instantiate<MaritimeLight>();
-        Root.AddChild(air);
-        _sky = air.Clouds;
+        _air = GD.Load<PackedScene>("res://world/weather/sky.tscn").Instantiate<MaritimeLight>();
+        Root.AddChild(_air);
+        _sky = _air.Clouds;
         _sky.SetShaderParameter("mammatus_cover", 0f);
         _atomic = NewCache(_reference, SeaSkyReflection.ReflectionQuality.Immediate);
         _tiled = NewCache(_staggered, SeaSkyReflection.ReflectionQuality.StaggeredGgx);
@@ -48,6 +50,42 @@ public partial class SeaSkyCachePipelineTest : AsyncSceneTest
             RenderTargetUpdateMode = SubViewport.UpdateMode.Always };
         _probeView.AddChild(new ColorRect { Size = _probeView.Size, Material = _staggered });
         Root.AddChild(_probeView);
+    }
+
+    private void CheckSignalLifecycle()
+    {
+        var shadows = new SeaCloudShadows { Name = "CloudShadowSignals" };
+        Root.AddChild(shadows);
+        var server = RenderingServer.Singleton;
+        CheckReloadAndReentry(_air, (server, RenderingServer.SignalName.FramePreDraw, MaritimeLight.MethodName.PublishClouds));
+        CheckReloadAndReentry(_tiled, (server, RenderingServer.SignalName.FramePostDraw, SeaSkyReflection.MethodName.OnFrameDrawn));
+        CheckReloadAndReentry(shadows,
+            (server, RenderingServer.SignalName.FramePostDraw, SeaCloudShadows.MethodName.ReadIslandLight),
+            (this, SignalName.NodeAdded, SeaCloudShadows.MethodName.OnNodeAdded),
+            (this, SignalName.NodeRemoved, SeaCloudShadows.MethodName.OnNodeRemoved));
+        shadows.QueueFree();
+        GD.Print("Render signal lifecycle passed.");
+    }
+
+    private void CheckReloadAndReentry(Node node, params (GodotObject Source, StringName Signal, StringName Method)[] signals)
+    {
+        CheckConnections(node, signals, true);
+        var listener = (ISerializationListener)node;
+        listener.OnBeforeSerialize();
+        CheckConnections(node, signals, false);
+        listener.OnAfterDeserialize();
+        CheckConnections(node, signals, true);
+        Root.RemoveChild(node);
+        CheckConnections(node, signals, false);
+        Root.AddChild(node);
+        CheckConnections(node, signals, true);
+    }
+
+    private static void CheckConnections(Node node, (GodotObject Source, StringName Signal, StringName Method)[] signals, bool connected)
+    {
+        foreach (var (source, signal, method) in signals)
+            if (source.IsConnected(signal, new Callable(node, method)) != connected)
+                throw new InvalidOperationException($"Unexpected connection state for {node.Name}.{method} on {signal}.");
     }
 
     private void CheckLivePouch()

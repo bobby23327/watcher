@@ -2,7 +2,7 @@ using Godot;
 using System.Runtime.CompilerServices;
 
 [Tool]
-public partial class MaritimeLight : WorldEnvironment
+public partial class MaritimeLight : WorldEnvironment, ISerializationListener
 {
     public enum FlashShadowMode { Authored, SingleCascade, Disabled }
 
@@ -116,7 +116,28 @@ public partial class MaritimeLight : WorldEnvironment
         _previousCompositor = Compositor;
         Compositor = WithClouds(Compositor);
         Clouds.SetShaderParameter("compositor_clouds", true);
-        RenderingServer.FramePreDraw += PublishClouds;
+        ConnectCloudPublisher();
+    }
+
+    void ISerializationListener.OnBeforeSerialize()
+    {
+        if (IsInsideTree()) DisconnectCloudPublisher();
+    }
+
+    void ISerializationListener.OnAfterDeserialize()
+    {
+        if (!IsInsideTree() || _cloudRenderer == null) return;
+        CloudRenderers.Add(Clouds, _cloudRenderer);
+        ConnectCloudPublisher();
+    }
+
+    private void ConnectCloudPublisher() =>
+        NodeSignal.Connect(RenderingServer.Singleton, RenderingServer.SignalName.FramePreDraw, this, MethodName.PublishClouds);
+
+    private void DisconnectCloudPublisher()
+    {
+        NodeSignal.Disconnect(RenderingServer.Singleton, RenderingServer.SignalName.FramePreDraw, this, MethodName.PublishClouds);
+        if (_cloudRenderer != null) CloudRenderers.Remove(Clouds);
     }
 
     internal Compositor WithClouds(Compositor previous)
@@ -174,17 +195,17 @@ public partial class MaritimeLight : WorldEnvironment
             float strength = SolarContactStrength * Mathf.Clamp(Sun.LightEnergy / OpaqueSunEnergy, 0f, 1f);
             _contactShadows.Publish(Environment.GetRid(), _lastSolarDirection, strength);
         }
-        _aerialPass?.Publish(Environment, Clouds, _atmosphere.UsesAerialCompositor);
-        _cloudRenderer.Publish(Clouds, Environment, _cloudShadows?.Capture() ?? default, beam);
+        _aerialPass?.Publish(Environment, Clouds, _atmosphere?.UsesAerialCompositor == true);
+        var shadows = _cloudShadows is { CanCapture: true } ? _cloudShadows.Capture() : default;
+        _cloudRenderer.Publish(Clouds, Environment, shadows, beam);
     }
 
     public override void _ExitTree()
     {
+        DisconnectCloudPublisher();
         if (_cloudRenderer == null) return;
-        RenderingServer.FramePreDraw -= PublishClouds;
-        CloudRenderers.Remove(Clouds);
         Clouds.SetShaderParameter("compositor_clouds", false);
-        _atmosphere.SetAerialCompositorEnabled(false);
+        _atmosphere?.SetAerialCompositorEnabled(false);
         Environment.FogEnabled = _authoredDistanceFog;
         Compositor = _previousCompositor;
         _contactShadows?.ReleaseOnRenderThread();
