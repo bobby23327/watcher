@@ -6,39 +6,101 @@ public enum KeeperHand { Left, Right }
 [GlobalClass]
 public partial class HandheldItem : Node3D
 {
-    [Export(PropertyHint.Range, "0,1,0.01")] public float FingerExtension { get; set; }
-    [Export(PropertyHint.Range, "0,50,1,degrees")] public float SwingLimitDegrees { get; set; }
+    [Export] public HeldItemRigProfile Profile { get; set; }
+    [Signal] public delegate void UseChangedEventHandler(bool pressed);
+    public bool IsUsing { get; private set; }
+    public float ThumbPress { get; private set; }
+    internal Transform3D StorageFit { get; private set; }
 
-    private float _angle, _speed;
-    private Transform3D _fromGrip;
-    private const float SuspensionFrequency = 7.5f;
+    private readonly Marker3D[] _grips = new Marker3D[2], _supports = new Marker3D[2];
+    private Transform3D _handFit;
+    private Transform3D _seatFrom;
+    private float _seat;
+    private SphericalPendulum _swing;
+    private bool _immersed;
 
-    internal Transform3D Fit(KeeperHand hand)
+    internal void Prepare(KeeperHand hand)
     {
-        var marker = GetNodeOrNull<Marker3D>(hand == KeeperHand.Left ? "LeftGrip" : "RightGrip");
+        _grips[0] = GetNodeOrNull<Marker3D>("LeftGrip");
+        _grips[1] = GetNodeOrNull<Marker3D>("RightGrip");
+        Grip(hand);
+        ArgumentNullException.ThrowIfNull(Profile);
+        Profile.Validate();
+        StorageFit = GetNode<Marker3D>("StowGrip").Transform.AffineInverse();
+        _supports[0] = GetNodeOrNull<Marker3D>("LeftSupportGrip");
+        _supports[1] = GetNodeOrNull<Marker3D>("RightSupportGrip");
+    }
+
+    internal Transform3D Grip(KeeperHand hand)
+    {
+        var marker = _grips[KeeperHands.Slot(hand)];
         if (marker == null)
             throw new ArgumentException($"{Name} has no authored {hand} hand grip.", nameof(hand));
-        return marker.Transform.AffineInverse();
+        return marker.Transform;
     }
 
-    internal void Mount(Transform3D fromGrip)
+    // A marker's basis is the palm orientation in an upright item at its carry position.
+    public Basis CarryBasis(KeeperHand hand) => Grip(hand).Basis;
+
+    public bool TryGetSupportGrip(KeeperHand hand, out Transform3D worldPalm)
     {
-        _fromGrip = fromGrip;
-        _angle = _speed = 0;
-        Transform = fromGrip;
+        var marker = _supports[KeeperHands.Slot(hand)];
+        worldPalm = marker?.GetGlobalTransformInterpolated() ?? Transform3D.Identity;
+        return marker != null;
     }
 
-    internal void Swing(Basis socket, float impulse, float delta)
+    internal void Dress(Transform3D fit, bool moving)
     {
-        if (SwingLimitDegrees == 0) return;
-        var down = socket.Orthonormalized().Transposed() * Vector3.Down;
-        float limit = Mathf.DegToRad(SwingLimitDegrees);
-        float target = Mathf.Clamp(Mathf.Atan2(-down.Z, -down.Y) + impulse, -limit, limit);
-        float offset = _angle - target;
-        float response = _speed + SuspensionFrequency * offset;
-        float decay = Mathf.Exp(-SuspensionFrequency * delta);
-        _angle = target + (offset + response * delta) * decay;
-        _speed = (_speed - SuspensionFrequency * response * delta) * decay;
-        Transform = new Transform3D(new Basis(Vector3.Right, _angle), Vector3.Zero) * _fromGrip;
+        _handFit = fit;
+        _seatFrom = Transform;
+        _seat = moving ? 0 : 1;
+        if (!moving) Transform = fit;
+        _swing = default;
+    }
+
+    internal void Use(bool pressed)
+    {
+        if (pressed == IsUsing) return;
+        IsUsing = pressed;
+        OnUseChanged(pressed);
+        EmitSignal(SignalName.UseChanged, pressed);
+    }
+
+    internal void Immerse(bool immersed)
+    {
+        if (_immersed == immersed) return;
+        _immersed = immersed;
+        OnImmersionChanged(immersed);
+    }
+
+    protected virtual void OnUseChanged(bool pressed) { }
+    protected virtual void OnImmersionChanged(bool immersed) { }
+
+    internal void AdvanceDocked(float delta)
+    {
+        ThumbPress = Mathf.MoveToward(ThumbPress, 0, delta / .12f);
+        if (_seat < 1) Seat(_handFit, delta);
+    }
+
+    private void Seat(Transform3D target, float delta)
+    {
+        _seat = Mathf.MoveToward(_seat, 1, delta / .075f);
+        Transform = _seat == 1 ? target : _seatFrom.InterpolateWith(target, Mathf.SmoothStep(0, 1, _seat));
+    }
+
+    internal void Advance(Basis socket, Vector3 acceleration, Vector3 wind, float swingWeight, float delta)
+    {
+        const float pressDuration = .12f;
+        ThumbPress = Mathf.MoveToward(ThumbPress, IsUsing ? 1 : 0, delta / pressDuration);
+        if (Profile.SwingLimitDegrees <= 0)
+        {
+            if (_seat < 1) Seat(_handFit, delta);
+            return;
+        }
+        var restDown = (socket * _handFit.Basis * Vector3.Down).Normalized();
+        var down = _swing.Step(restDown, acceleration, wind, Profile, delta);
+        var align = new Quaternion(restDown, down);
+        var rotation = socket.Transposed() * new Basis(Quaternion.Identity.Slerp(align, swingWeight)) * socket;
+        Seat(new Transform3D(rotation, Vector3.Zero) * _handFit, delta);
     }
 }

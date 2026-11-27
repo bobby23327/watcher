@@ -1,0 +1,15 @@
+[gd_resource type="Resource" script_class="HeldItemRigProfile" format=3]
+
+[ext_resource type="Script" path="res://game/keeper/items/HeldItemRigProfile.cs" id="profile"]
+
+[resource]
+script = ExtResource("profile")
+Grip = 2
+GripRadius = 0.0046
+Holster = 1
+Frequency = 3.4
+DampingRatio = 0.42
+Response = -0.18
+SwingLimitDegrees = 48.0
+PendulumLength = 0.24
+WindDrag = 0.012

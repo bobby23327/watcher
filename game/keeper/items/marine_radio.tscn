@@ -1,12 +1,21 @@
 [gd_scene format=3]
 
-[ext_resource type="Script" path="res://game/keeper/items/HandheldItem.cs" id="item"]
+[ext_resource type="Script" path="res://game/keeper/items/MarineRadioItem.cs" id="item"]
 [ext_resource type="PackedScene" path="res://game/keeper/items/radio.glb" id="radio"]
+[ext_resource type="Resource" path="res://game/keeper/items/marine_radio_rig.tres" id="rig"]
 
 [node name="MarineRadio" type="Node3D"]
 script = ExtResource("item")
+Profile = ExtResource("rig")
 
 [node name="Model" parent="." instance=ExtResource("radio")]
 
 [node name="LeftGrip" type="Marker3D" parent="."]
 position = Vector3(-0.036, -0.008, 0)
+
+[node name="RightGrip" type="Marker3D" parent="."]
+rotation = Vector3(0, 0, -1.5707963)
+position = Vector3(0.036, -0.008, 0)
+
+[node name="StowGrip" type="Marker3D" parent="."]
+position = Vector3(0, -0.018, 0.031)

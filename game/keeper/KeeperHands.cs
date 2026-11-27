@@ -7,77 +7,231 @@ public partial class KeeperHands : Node
     [Export] public PackedScene InitialLeftItem { get; set; }
     [Export] public PackedScene InitialRightItem { get; set; }
 
-    private readonly Node3D[] _sockets = new Node3D[2];
-    private readonly HandheldItem[] _items = new HandheldItem[2];
-    private bool _stowed;
+    private sealed record Carry(HandheldItem Item, Node3D Holster);
+    private enum Passage { ToHolster, FromHolster }
+    private sealed class SlotState
+    {
+        public Node3D Socket;
+        public Carry Assigned, Held, Transfer;
+        public Passage Passage;
+        public float Progress;
+        public bool Withdrawing, Stowed, Reserved;
+        public Carry Wanted => Stowed || Reserved ? null : Assigned;
+    }
+
+    private const float ReachSeconds = .19f, SeatingTolerance = .025f;
+    private readonly SlotState[] _slots = [new(), new()];
+    private readonly Node3D[,] _holsters = new Node3D[2,2];
+    private bool _immersed;
 
     public override void _Ready()
     {
-        var bones = GetNode<Skeleton3D>("../Model/Skeleton3D");
-        _sockets[0] = MakeSocket(bones, "HandL", new(-.003f,.061f,-.084f));
-        _sockets[1] = MakeSocket(bones, "HandR", new(-.056f,.006f,-.127f));
+        var rig = GetNode<Skeleton3D>("../Model/Skeleton3D");
+        _slots[0].Socket = MakeSocket(rig, KeeperHand.Left, "HandL");
+        _slots[1].Socket = MakeSocket(rig, KeeperHand.Right, "HandR");
+        _holsters[(int)KeeperHolster.Chest,0] = GetNode<Node3D>("../ChestMount/ChestLHolster");
+        _holsters[(int)KeeperHolster.Chest,1] = GetNode<Node3D>("../ChestMount/ChestRHolster");
+        _holsters[(int)KeeperHolster.Belt,0] = GetNode<Node3D>("../BeltMount/BeltLHolster");
+        _holsters[(int)KeeperHolster.Belt,1] = GetNode<Node3D>("../BeltMount/BeltRHolster");
         if (InitialLeftItem != null) Equip(KeeperHand.Left, InitialLeftItem.Instantiate<HandheldItem>());
         if (InitialRightItem != null) Equip(KeeperHand.Right, InitialRightItem.Instantiate<HandheldItem>());
     }
 
-    private static Node3D MakeSocket(Skeleton3D bones, string name, Vector3 gripOffset)
+    private static Node3D MakeSocket(Skeleton3D rig, KeeperHand hand, string bone)
     {
-        if (bones.FindBone(name) < 0) throw new InvalidOperationException($"Missing hand bone {name}.");
-        var attachment = new BoneAttachment3D { Name = name + "Attachment", BoneName = name };
-        bones.AddChild(attachment);
-        var socket = new Node3D { Name = "Grip", Position = gripOffset };
+        if (rig.FindBone(bone) < 0) throw new InvalidOperationException($"Missing hand bone {bone}.");
+        var attachment = new BoneAttachment3D { Name = bone + "Attachment", BoneName = bone };
+        rig.AddChild(attachment);
+        var socket = new Node3D { Name = "Grip", Position = KeeperArmSolver.SocketOffset(hand) };
         attachment.AddChild(socket);
         return socket;
     }
 
-    private static int Slot(KeeperHand hand) => hand switch
+    internal static int Slot(KeeperHand hand) => hand switch
     {
         KeeperHand.Left => 0,
         KeeperHand.Right => 1,
         _ => throw new ArgumentOutOfRangeException(nameof(hand))
     };
 
-    public HandheldItem GetEquipped(KeeperHand hand) => _items[Slot(hand)];
+    public HandheldItem GetEquipped(KeeperHand hand) => _slots[Slot(hand)].Assigned?.Item;
+    public HandheldItem GetHeld(KeeperHand hand) => _slots[Slot(hand)].Held?.Item;
+    public bool IsStowed(KeeperHand hand) => _slots[Slot(hand)].Stowed;
 
-    // Ownership of a displaced item returns to the caller (inventory, drop, or Free).
+    // An inventory owns every instance returned by Equip or Unequip, including a mid-transfer removal.
     public HandheldItem Equip(KeeperHand hand, HandheldItem item)
     {
         ArgumentNullException.ThrowIfNull(item);
         int i = Slot(hand);
-        if (_sockets[i] == null) throw new InvalidOperationException("Hand sockets are not ready.");
-        if (item.GetParent() != null) throw new ArgumentException("Detach the item before equipping it.", nameof(item));
-        var fit = item.Fit(hand);
+        var slot = _slots[i];
+        if (slot.Socket == null) throw new InvalidOperationException("Hand sockets are not ready.");
+        if (item.GetParent() != null || item.IsQueuedForDeletion())
+            throw new ArgumentException("Equip a live item with no parent.", nameof(item));
+        item.Prepare(hand);
+        var storage = SelectHolster(i, item.Profile.Holster);
         var previous = Unequip(hand);
-        item.Mount(fit);
-        _sockets[i].AddChild(item);
-        _items[i] = item;
+        var carry = new Carry(item, storage);
+        slot.Assigned = carry;
+        item.Immerse(_immersed);
+        if (slot.Held == null && slot.Wanted == carry && slot.Transfer == null)
+            Mount(carry, slot, hand, false);
+        else Park(carry, false);
         return previous;
+    }
+
+    private Node3D SelectHolster(int hand, KeeperHolster style)
+    {
+        var preferred = _holsters[(int)style,hand];
+        return _slots[1-hand].Assigned?.Holster == preferred ? _holsters[(int)style,1-hand] : preferred;
     }
 
     public HandheldItem Unequip(KeeperHand hand)
     {
-        int i = Slot(hand);
-        var item = _items[i];
-        if (item == null) return null;
-        _sockets[i].RemoveChild(item);
+        var slot = _slots[Slot(hand)];
+        var carry = slot.Assigned;
+        if (carry == null) return null;
+        slot.Assigned = null;
+        foreach (var state in _slots)
+        {
+            if (state.Transfer == carry) state.Transfer = null;
+            if (state.Held == carry) state.Held = null;
+        }
+        var item = carry.Item;
+        item.Use(false);
+        item.Immerse(false);
+        item.GetParent().RemoveChild(item);
         item.Transform = Transform3D.Identity;
-        _items[i] = null;
         return item;
     }
 
-    internal void Stow(bool stowed)
+    public void SwapHands()
     {
-        if (_stowed == stowed) return;
-        _stowed = stowed;
-        foreach (var socket in _sockets) socket.Visible = !stowed;
+        // Validate both fits before publishing either new logical owner.
+        _slots[0].Assigned?.Item.Grip(KeeperHand.Right);
+        _slots[1].Assigned?.Item.Grip(KeeperHand.Left);
+        foreach (var state in _slots) state.Held?.Item.Use(false);
+        (_slots[0].Assigned, _slots[1].Assigned) = (_slots[1].Assigned, _slots[0].Assigned);
     }
 
-    internal float Extension(KeeperHand hand) => _stowed ? 1 : GetEquipped(hand)?.FingerExtension ?? 1;
-
-    internal void Advance(float impulse, float delta)
+    public void ToggleStowed(KeeperHand hand)
     {
-        if (_stowed) return;
-        for (int i = 0; i < _items.Length; i++)
-            _items[i]?.Swing(_sockets[i].GlobalBasis, impulse, delta);
+        var slot = _slots[Slot(hand)];
+        if (slot.Assigned == null) return;
+        slot.Stowed = !slot.Stowed;
+        if (slot.Stowed) slot.Held?.Item.Use(false);
+    }
+
+    public void SetUsing(KeeperHand hand, bool pressed)
+    {
+        var slot = _slots[Slot(hand)];
+        slot.Held?.Item.Use(pressed && slot.Wanted == slot.Held && slot.Transfer == null);
+    }
+
+    public void SetImmersed(bool immersed)
+    {
+        if (_immersed == immersed) return;
+        _immersed = immersed;
+        foreach (var slot in _slots) slot.Assigned?.Item.Immerse(immersed);
+    }
+
+    internal void StepCarry(float delta, bool leftReserved, bool rightReserved)
+    {
+        _slots[0].Reserved = leftReserved;
+        _slots[1].Reserved = rightReserved;
+        AdvanceTransfer(KeeperHand.Left, _slots[0], delta);
+        AdvanceTransfer(KeeperHand.Right, _slots[1], delta);
+    }
+
+    private static void AdvanceTransfer(KeeperHand hand, SlotState slot, float delta)
+    {
+        if (slot.Transfer == null) BeginTransfer(slot);
+        if (slot.Transfer == null) return;
+        bool depositing = slot.Passage == Passage.ToHolster;
+        if (depositing == (slot.Wanted == slot.Transfer)) slot.Withdrawing = true;
+        if (!slot.Withdrawing && slot.Progress == 1 && PalmAtDock(hand,slot))
+        {
+            if (depositing)
+            {
+                Park(slot.Transfer, true);
+                slot.Held = null;
+            }
+            else Mount(slot.Transfer, slot, hand, true);
+            slot.Withdrawing = true;
+        }
+        slot.Progress = Mathf.MoveToward(slot.Progress, slot.Withdrawing ? 0 : 1, delta / ReachSeconds);
+        if (slot.Withdrawing && slot.Progress == 0) slot.Transfer = null;
+    }
+
+    private static void BeginTransfer(SlotState slot)
+    {
+        if (slot.Held == slot.Wanted) return;
+        if (slot.Held != null)
+        {
+            slot.Transfer = slot.Held;
+            slot.Passage = Passage.ToHolster;
+            slot.Held.Item.Use(false);
+        }
+        else if (slot.Wanted != null && slot.Wanted.Item.GetParent() == slot.Wanted.Holster)
+        {
+            slot.Transfer = slot.Wanted;
+            slot.Passage = Passage.FromHolster;
+        }
+        slot.Progress = 0;
+        slot.Withdrawing = false;
+    }
+
+    private static Transform3D DockPose(Carry item, KeeperHand hand) =>
+        item.Holster.GetGlobalTransformInterpolated() * item.Item.StorageFit * item.Item.Grip(hand);
+
+    private static bool PalmAtDock(KeeperHand hand, SlotState slot)
+    {
+        var target = DockPose(slot.Transfer, hand);
+        return slot.Socket.GetGlobalTransformInterpolated().Origin.DistanceSquaredTo(target.Origin)
+            <= SeatingTolerance * SeatingTolerance;
+    }
+
+    internal bool TryGetTransfer(KeeperHand hand, out Transform3D worldPalm, out float weight)
+    {
+        var slot = _slots[Slot(hand)];
+        weight = Mathf.SmoothStep(0, 1, slot.Progress);
+        worldPalm = Transform3D.Identity;
+        if (slot.Transfer == null) return false;
+        worldPalm = DockPose(slot.Transfer, hand);
+        // The offset is applied before the caller's Hermite blend, so it vanishes at both endpoints.
+        var hook = slot.Transfer.Holster.GetGlobalTransformInterpolated().Basis;
+        worldPalm.Origin += (hook.Y * .08f - hook.Z * .16f) * (1 - weight);
+        return true;
+    }
+
+    private static void Park(Carry carry, bool moving)
+    {
+        Attach(carry.Item, carry.Holster, moving);
+        carry.Item.Dress(carry.Item.StorageFit, moving);
+    }
+
+    private static void Mount(Carry carry, SlotState slot, KeeperHand hand, bool moving)
+    {
+        Attach(carry.Item, slot.Socket, moving);
+        carry.Item.Dress(carry.Item.Grip(hand).AffineInverse(), moving);
+        slot.Held = carry;
+    }
+
+    private static void Attach(HandheldItem item, Node3D parent, bool moving)
+    {
+        if (moving) item.Reparent(parent, true);
+        else parent.AddChild(item);
+    }
+
+    internal void AdvanceDynamics(Vector3 worldAcceleration, Vector3 worldWind, float delta)
+    {
+        foreach (var slot in _slots)
+        {
+            if (slot.Assigned != null && slot.Assigned.Item.GetParent() == slot.Assigned.Holster)
+                slot.Assigned.Item.AdvanceDocked(delta);
+            if (slot.Held == null) continue;
+            float swingWeight = slot.Transfer == null ? 1 : 1 - Mathf.SmoothStep(0, 1, slot.Progress);
+            slot.Held.Item.Advance(slot.Socket.GetGlobalTransformInterpolated().Basis.Orthonormalized(),
+                worldAcceleration, worldWind, swingWeight, delta);
+        }
     }
 }

@@ -6,8 +6,25 @@
 [ext_resource type="PackedScene" path="res://game/keeper/items/marine_radio.tscn" id="radio"]
 [ext_resource type="PackedScene" path="res://game/keeper/items/hurricane_lantern.tscn" id="lamp"]
 
-[sub_resource type="BoxShape3D" id="reach"]
-size = Vector3(0.65, 0.28, 0.04)
+[sub_resource type="StandardMaterial3D" id="leather"]
+albedo_color = Color(0.18, 0.14, 0.105, 1)
+roughness = 0.82
+
+[sub_resource type="StandardMaterial3D" id="brass"]
+albedo_color = Color(0.49, 0.37, 0.20, 1)
+roughness = 0.49
+metallic = 0.68
+
+[sub_resource type="BoxMesh" id="leather_tab"]
+material = SubResource("leather")
+size = Vector3(0.039, 0.069, 0.009)
+
+[sub_resource type="TorusMesh" id="ring"]
+material = SubResource("brass")
+inner_radius = 0.010
+outer_radius = 0.015
+rings = 20
+ring_segments = 8
 
 [node name="Keeper" type="Node3D"]
 script = ExtResource("pose")
@@ -15,11 +32,55 @@ process_priority = 1
 
 [node name="Model" parent="." instance=ExtResource("uniform")]
 
-[node name="HandClearance" type="ShapeCast3D" parent="."]
-position = Vector3(0, 1.29, 0)
-shape = SubResource("reach")
-target_position = Vector3(0, 0, -0.56)
-max_results = 1
+[node name="ChestMount" type="BoneAttachment3D" parent="."]
+use_external_skeleton = true
+external_skeleton = NodePath("../Model/Skeleton3D")
+bone_name = "Chest"
+
+[node name="ChestLHolster" type="Marker3D" parent="ChestMount"]
+position = Vector3(-0.106, 0.195, -0.125)
+rotation = Vector3(0, 0.34, -0.055)
+
+[node name="Tab" type="MeshInstance3D" parent="ChestMount/ChestLHolster"]
+position = Vector3(0, 0.003, 0.005)
+mesh = SubResource("leather_tab")
+
+[node name="ChestRHolster" type="Marker3D" parent="ChestMount"]
+position = Vector3(0.106, 0.195, -0.125)
+rotation = Vector3(0, -0.34, 0.055)
+
+[node name="Tab" type="MeshInstance3D" parent="ChestMount/ChestRHolster"]
+position = Vector3(0, 0.003, 0.005)
+mesh = SubResource("leather_tab")
+
+[node name="BeltMount" type="BoneAttachment3D" parent="."]
+use_external_skeleton = true
+external_skeleton = NodePath("../Model/Skeleton3D")
+bone_name = "Pelvis"
+
+[node name="BeltLHolster" type="Marker3D" parent="BeltMount"]
+position = Vector3(-0.153, 0.126, -0.167)
+rotation = Vector3(0, 0.52, 0)
+
+[node name="Tab" type="MeshInstance3D" parent="BeltMount/BeltLHolster"]
+position = Vector3(0, 0.026, 0.013)
+mesh = SubResource("leather_tab")
+
+[node name="Ring" type="MeshInstance3D" parent="BeltMount/BeltLHolster"]
+rotation = Vector3(0, 0, 1.5707963)
+mesh = SubResource("ring")
+
+[node name="BeltRHolster" type="Marker3D" parent="BeltMount"]
+position = Vector3(0.153, 0.126, -0.167)
+rotation = Vector3(0, -0.52, 0)
+
+[node name="Tab" type="MeshInstance3D" parent="BeltMount/BeltRHolster"]
+position = Vector3(0, 0.026, 0.013)
+mesh = SubResource("leather_tab")
+
+[node name="Ring" type="MeshInstance3D" parent="BeltMount/BeltRHolster"]
+rotation = Vector3(0, 0, 1.5707963)
+mesh = SubResource("ring")
 
 [node name="Hands" type="Node" parent="."]
 script = ExtResource("hands")
