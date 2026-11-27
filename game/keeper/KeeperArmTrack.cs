@@ -4,7 +4,7 @@ internal sealed class KeeperArmTrack
 {
     private readonly KeeperHand _hand;
     private readonly float _side;
-    private readonly Transform3D _rest;
+    private readonly Basis _relaxedWrist;
     private readonly KeeperHandSurroundings _surroundings;
     private KeeperPalmSpring _spring;
     private float _lock;
@@ -20,7 +20,8 @@ internal sealed class KeeperArmTrack
         _hand = hand;
         _side = hand == KeeperHand.Left ? -1 : 1;
         _reach = rest.Origin;
-        _rest = rest;
+        _relaxedWrist = KeeperArmSolver.SurfaceBasis(hand, new(_side * .18f, .96f, -.20f),
+            new(-_side * .06f, -.20f, -1));
         _surroundings = new(body, player, hand);
     }
 
@@ -54,7 +55,8 @@ internal sealed class KeeperArmTrack
         if (moving)
         {
             palm = palm.InterpolateWith(toRig * docking, transfer);
-            if (transfer > .97f && held == null) pose = pose with { Grip = KeeperGrip.Pinch };
+            if (held == null)
+                pose = pose with { Grip = KeeperGrip.Palm, ShapeWeight = Mathf.SmoothStep(.12f, .85f, transfer) };
         }
         SamplePivot(toRig.Basis.Transposed() * (palm.Origin - Vector3.Up * (SurveyWalker.EyeHeight-motion.Drop)), dt);
         _previous = pose.Source;
@@ -94,7 +96,8 @@ internal sealed class KeeperArmTrack
             var basis = KeeperArmSolver.SurfaceBasis(_hand, Vector3.Back, new(-_side*.9f,.18f,-.3f));
             return new(new(basis, new(_side*.215f, 1.52f-motion.Drop, -.255f)), KeeperGrip.Palm, Source: KeeperHandPoseSource.Shield);
         }
-        var rest = new Transform3D(_rest.Basis, new(_side*.285f, 1.08f-motion.Drop+.014f*motion.Breath,
+        var swing = new Basis(Vector3.Right, .13f * _side * motion.Swing);
+        var rest = new Transform3D(swing * _relaxedWrist, new(_side*.285f, 1.08f-motion.Drop+.014f*motion.Breath,
             -.16f + _side*.09f*motion.Swing));
         return new(rest, KeeperGrip.Relaxed);
     }

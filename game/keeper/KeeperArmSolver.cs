@@ -10,19 +10,21 @@ internal sealed class KeeperArmSolver
     private readonly Skeleton3D _rig;
     private readonly int _chest, _arm, _forearm, _twist, _hand;
     private readonly KeeperHand _side;
-    private readonly Vector3 _shoulder, _restWrist, _restPole, _socket, _forearmAxis;
+    private readonly Vector3 _shoulder, _restWrist, _restPole, _forearmAxis;
     private readonly Basis _upperRestFrameInverse, _forearmRestFrameInverse;
     private readonly float _upperLength, _lowerLength;
     private readonly KeeperFingers _fingers;
     private Vector3 _lastAxis, _lastPole;
+    private float _forearmFollow;
 
     internal Transform3D RestPalm { get; }
+    internal Vector3 GripOffset { get; private set; }
 
     internal KeeperArmSolver(Skeleton3D rig, KeeperHand side)
     {
         _rig = rig ?? throw new ArgumentNullException(nameof(rig));
         _side = side;
-        _socket = SocketOffset(side);
+        GripOffset = SocketOffset(side);
         string suffix = side == KeeperHand.Left ? "L" : "R";
         int Joint(string name) => KeeperBody.RequireBone(rig, name + suffix);
         _chest = KeeperBody.RequireBone(rig, "Chest");
@@ -41,18 +43,32 @@ internal sealed class KeeperArmSolver
         _forearmRestFrameInverse = SegmentFrame(_forearmAxis, plane).Transposed();
         _lastAxis = (_restWrist - _shoulder).Normalized();
         _lastPole = _restPole = upper.Slide(_lastAxis).Normalized();
-        RestPalm = rig.GetBoneGlobalRest(_hand).TranslatedLocal(_socket);
+        RestPalm = rig.GetBoneGlobalRest(_hand).TranslatedLocal(GripOffset);
     }
 
-    // Right index pad relative to the palm socket, just short of full extension.
-    internal static readonly Vector3 ButtonPadOffset = new(-.036f, .011f, -.066f);
+    internal static readonly Vector3 ButtonPadOffset = IndexPadOffset(KeeperHand.Right);
 
-    internal static Vector3 SocketOffset(KeeperHand side) => side switch
+    internal static Vector3 PalmFacing(KeeperHand side) => side switch
     {
-        KeeperHand.Left => new(-.003f, .061f, -.084f),
-        KeeperHand.Right => new(-.056f, .006f, -.127f),
+        KeeperHand.Left => Vector3.Right,
+        KeeperHand.Right => Vector3.Down,
         _ => throw new ArgumentOutOfRangeException(nameof(side))
     };
+
+    internal static Vector3 ThumbSide(KeeperHand side) => side switch
+    {
+        KeeperHand.Left => Vector3.Up,
+        KeeperHand.Right => Vector3.Left,
+        _ => throw new ArgumentOutOfRangeException(nameof(side))
+    };
+
+    internal static Vector3 SocketOffset(KeeperHand side, KeeperGrip grip = KeeperGrip.Relaxed) =>
+        grip == KeeperGrip.Pinch
+            ? Vector3.Forward * .098f + PalmFacing(side) * .035f + ThumbSide(side) * .032f
+            : Vector3.Forward * .087f + PalmFacing(side) * .021f + ThumbSide(side) * .013f;
+
+    internal static Vector3 IndexPadOffset(KeeperHand side) =>
+        ThumbSide(side) * .019f - PalmFacing(side) * .012f + Vector3.Forward * .088f;
 
     internal static Basis SurfaceBasis(KeeperHand side, Vector3 normal, Vector3 fingers)
     {
@@ -62,23 +78,31 @@ internal sealed class KeeperArmSolver
         var tangent = fingers.Slide(palm);
         if (tangent.LengthSquared() < .000001f)
             tangent = (Mathf.Abs(palm.Y) < .9f ? Vector3.Up : Vector3.Forward).Slide(palm);
-        var restPalm = side == KeeperHand.Left ? Vector3.Right : Vector3.Down;
-        return SegmentFrame(tangent.Normalized(), palm) * SegmentFrame(Vector3.Forward, restPalm).Transposed();
+        return SegmentFrame(tangent.Normalized(), palm) * SegmentFrame(Vector3.Forward, PalmFacing(side)).Transposed();
     }
 
     // The target is the socket on the palm. Everything up to the final bone writes is in chest space.
     internal void Solve(Transform3D palm, KeeperGrip grip, float radius, float thumbPress, float blend,
-        Vector3? usePad = null, float swimCup = 0)
+        Vector3? usePad = null, float swimCup = 0, float shapeWeight = 1, bool followForearm = false)
     {
         var target = _rig.GetBoneGlobalPose(_chest).AffineInverse() * palm;
         var rotation = target.Basis.Orthonormalized();
-        Vector3 requestedWrist = target.Origin - rotation * _socket;
+        var offset = SocketOffset(_side, grip);
+        GripOffset = GripOffset.IsEqualApprox(offset) ? offset : GripOffset.Lerp(offset, blend);
+        Vector3 requestedWrist = target.Origin - rotation * GripOffset;
         Vector3 wrist = ConstrainReach(requestedWrist, out var axis, out float span);
         float along = (_upperLength * _upperLength - _lowerLength * _lowerLength + span * span) / (2 * span);
         float bend = Mathf.Sqrt(Mathf.Max(0, _upperLength * _upperLength - along * along));
         Vector3 elbow = _shoulder + axis * along + BendDirection(axis, requestedWrist) * bend;
-        SetArmPose(elbow, wrist, rotation.GetRotationQuaternion());
-        _fingers.Pose(grip, radius, thumbPress, blend, usePad, swimCup);
+        _forearmFollow = Mathf.Lerp(_forearmFollow, followForearm ? 1 : 0, blend);
+        var hand = rotation.GetRotationQuaternion();
+        if (_forearmFollow > .0001f)
+        {
+            var align = new Quaternion(hand * Vector3.Forward, elbow.DirectionTo(wrist));
+            hand = Quaternion.Identity.Slerp(align, _forearmFollow) * hand;
+        }
+        SetArmPose(elbow, wrist, hand);
+        _fingers.Pose(grip, radius, thumbPress, blend, usePad, swimCup, shapeWeight);
     }
 
     private Vector3 ConstrainReach(Vector3 wrist, out Vector3 axis, out float span)

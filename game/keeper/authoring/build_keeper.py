@@ -1,6 +1,6 @@
-"""Bake the keeper at rest facing -Z, with a left side grip and right carry grip."""
+"""Bake the keeper facing -Z with relaxed hands."""
 from math import cos, sin, tau
-from keeper_glove import Glove
+from keeper_glove import build_glove
 from keeper_mesh import (ROOT, KeeperFile, add, case, circle_loft, cord, cross, dot,
                          finish, mix, scale, soften, stitch, stud, sub, sweep, tailored_sweep, unit)
 
@@ -145,33 +145,6 @@ def sleeve_seams(b,c,fore,side_sign):
         sweep(UNIFORM,seam,[(.001+.0025*sin(i/16*tau*.5),.002) for i in range(17)],OIL,fore,flat,9)
 
 
-def right_glove():
-    palm = (PIVOTS["HandR"], (.329,1.392,-.347), (.319,1.401,-.365), (.298,1.409,-.401))
-    digits = []
-    for i, (length, width) in enumerate(zip((1.0,1.06,.98,.82), (.0096,.0094,.0093,.0085))):
-        x = .252 + .0212*i
-        z = -.431 + .008*abs(i-1)
-        pivots = ((x,1.415,z), (x-.006,1.408,z-.045*length),
-                  (x-.006,1.373,z-.028*length), (x-.003,1.381,z-.013*length))
-        digits.append((pivots, width, width * .94))
-    thumb = ((.292,1.385,-.371), (.258,1.387,-.398), (.243,1.380,-.431), (.254,1.391,-.447))
-    digits.append((thumb, .0136, .0113))
-    Glove(GLOVES, "R", PIVOTS["ForearmR"], palm, digits).build()
-
-
-def left_glove():
-    palm = (PIVOTS["HandL"], (-.308,1.269,-.351), (-.315,1.283,-.368), (-.319,1.313,-.404))
-    digits = []
-    for i, (reach, width) in enumerate(zip((1,1.05,.96,.79), (.0095,.0095,.0096,.0086))):
-        y = 1.36 - .0202*i
-        points = ((-.315,y,-.435), (-.281,y+.005,-.453), (-.242,y+.004,-.451), (-.223,y-.002,-.432))
-        pivots = [(-.315 + (x+.315)*reach, py, z) for x, py, z in points]
-        digits.append((pivots, width, width * .94))
-    thumb = ((-.310,1.293,-.367), (-.315,1.334,-.378), (-.300,1.365,-.380), (-.276,1.373,-.384))
-    digits.append((thumb, .0158, .0151))
-    Glove(GLOVES, "L", PIVOTS["ForearmL"], palm, digits).build()
-
-
 def hood():
     m = RIG.parts["SouWester"][0]
     profile = [(1.451,.045,.056,.132),(1.475,.058,.068,.121),(1.494,.059,.080,.108),
@@ -243,7 +216,7 @@ if __name__ == "__main__":
     for side,s in (("L",-1),("R",1)):
         leg(side,s)
         sleeve(side)
-    right_glove()
-    left_glove()
+    for side in ("R", "L"):
+        build_glove(GLOVES, side, PIVOTS["Forearm" + side], PIVOTS["Hand" + side])
     hood()
     RIG.write([{"name":"KeeperFinish"}, {"name":"KeeperGlove"}], ART/"keeper.glb")

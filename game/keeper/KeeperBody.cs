@@ -28,7 +28,7 @@ public partial class KeeperBody : Node3D
         (_pelvis, _chest, _head) = (RequireBone(_rig,"Pelvis"), RequireBone(_rig,"Chest"), RequireBone(_rig,"Head"));
         _leftLeg = new(_rig, KeeperHand.Left);
         _rightLeg = new(_rig, KeeperHand.Right);
-        _modifier = new() { Name = "HandIK" };
+        _modifier = new() { Name = "HandIK", Hands = _hands };
         _rig.AddChild(_modifier);
         _left = new(this, _player, KeeperHand.Left, _modifier.RestPalm(KeeperHand.Left));
         _right = new(this, _player, KeeperHand.Right, _modifier.RestPalm(KeeperHand.Right));

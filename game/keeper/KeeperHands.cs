@@ -60,6 +60,11 @@ public partial class KeeperHands : Node
 
     public HandheldItem GetEquipped(KeeperHand hand) => _slots[Slot(hand)].Assigned?.Item;
     public HandheldItem GetHeld(KeeperHand hand) => _slots[Slot(hand)].Held?.Item;
+    internal void SetGripOffset(KeeperHand hand, Vector3 offset)
+    {
+        var socket = _slots[Slot(hand)].Socket;
+        if (socket.Position != offset) socket.Position = offset;
+    }
     public bool IsStowed(KeeperHand hand) => _slots[Slot(hand)].Stowed;
 
     // An inventory owns every instance returned by Equip or Unequip, including a mid-transfer removal.

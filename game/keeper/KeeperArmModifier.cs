@@ -3,10 +3,12 @@ using Godot;
 internal enum KeeperHandPoseSource { Carry, Relaxed, Swim, Shield, Brace, Support, Device, Transfer }
 
 internal readonly record struct KeeperPalmPose(Transform3D Palm, KeeperGrip Grip, float Radius = .023f,
-    float Press = 0, KeeperHandPoseSource Source = KeeperHandPoseSource.Relaxed, Vector3? UsePad = null, float SwimCup = 0);
+    float Press = 0, KeeperHandPoseSource Source = KeeperHandPoseSource.Relaxed, Vector3? UsePad = null,
+    float SwimCup = 0, float ShapeWeight = 1);
 
 internal partial class KeeperArmModifier : SkeletonModifier3D
 {
+    internal KeeperHands Hands { private get; init; }
     private KeeperArmSolver _left, _right;
     private KeeperPalmPose _leftTarget, _rightTarget;
     private float _fingerBlend;
@@ -31,10 +33,14 @@ internal partial class KeeperArmModifier : SkeletonModifier3D
     public override void _ProcessModificationWithDelta(double delta)
     {
         if (!_sampled) return;
-        Solve(_left, _leftTarget);
-        Solve(_right, _rightTarget);
+        Solve(_left, KeeperHand.Left, _leftTarget);
+        Solve(_right, KeeperHand.Right, _rightTarget);
     }
 
-    private void Solve(KeeperArmSolver arm, KeeperPalmPose pose) =>
-        arm.Solve(pose.Palm, pose.Grip, pose.Radius, pose.Press, _fingerBlend, pose.UsePad, pose.SwimCup);
+    private void Solve(KeeperArmSolver arm, KeeperHand hand, KeeperPalmPose pose)
+    {
+        arm.Solve(pose.Palm, pose.Grip, pose.Radius, pose.Press, _fingerBlend, pose.UsePad, pose.SwimCup,
+            pose.ShapeWeight, followForearm: pose.Source == KeeperHandPoseSource.Relaxed);
+        Hands.SetGripOffset(hand, arm.GripOffset);
+    }
 }
