@@ -11,6 +11,22 @@ public partial class FoamTransport : Node
     public const float StepSeconds = 1.0f / 24.0f;
     public const float MaxStepSeconds = 0.25f;
     public const int TargetCount = 2;
+    private static class Uniform
+    {
+        internal static readonly StringName CoastalImpacts = "coastal_impacts";
+        internal static readonly StringName CoastalFootprints = "coastal_footprints";
+        internal static readonly StringName HistoryBlend = "foam_history_blend";
+        internal static readonly StringName PreviousHistory = "foam_previous";
+        internal static readonly StringName CurrentHistory = "foam_history";
+        internal static readonly StringName PreviousFoam = "previous_foam";
+        internal static readonly StringName StepSeconds = "step_seconds";
+        internal static readonly StringName PreviousWaveClock = "previous_wave_clock";
+        internal static readonly StringName WaveClock = "wave_clock";
+        internal static readonly StringName Squall = "squall";
+        internal static readonly StringName Calm = "calm";
+        internal static readonly StringName OceanWind = "ocean_wind";
+        internal static readonly StringName DriftHeading = "foam_drift_heading";
+    }
     private static readonly StringName[] SurfaceControls =
     [
         "shoal_radii_m", "eddy_center_m", "current_speeds", "eddy_motion",
@@ -88,8 +104,8 @@ public partial class FoamTransport : Node
     {
         ArgumentNullException.ThrowIfNull(material);
         if (_events == null) throw new InvalidOperationException("Initialize shore impacts before binding their maps.");
-        material.SetShaderParameter("coastal_impacts", _events);
-        material.SetShaderParameter("coastal_footprints", _footprints.Texture);
+        material.SetShaderParameter(Uniform.CoastalImpacts, _events);
+        material.SetShaderParameter(Uniform.CoastalFootprints, _footprints.Texture);
     }
 
     internal void BindBeach(ShaderMaterial material)
@@ -168,8 +184,8 @@ public partial class FoamTransport : Node
             Publish(sampleClock, Mathf.Min(advance, maxStep), blend, water);
         }
         float blendWeight = Mathf.Clamp(_elapsed / StepSeconds, 0.0f, 1.0f);
-        water.SetShaderParameter("foam_history_blend", blendWeight);
-        _beach?.SetShaderParameter("foam_history_blend", blendWeight);
+        water.SetShaderParameter(Uniform.HistoryBlend, blendWeight);
+        _beach?.SetShaderParameter(Uniform.HistoryBlend, blendWeight);
         _wetReceivers?.Reflections.Interpolate(blendWeight);
     }
 
@@ -194,8 +210,9 @@ public partial class FoamTransport : Node
         int destination = (_latest + 1) % TargetCount;
         UpdatePass(destination, clock, seconds, blend, water);
         _fields[destination].RenderTargetUpdateMode = SubViewport.UpdateMode.Once;
-        Variant previous = _historyValid ? _fields[_latest].GetTexture() : default(Variant);
-        BindHistory(water, previous, _fields[destination].GetTexture());
+        using Variant previous = _historyValid ? _fields[_latest].GetTexture() : default(Variant);
+        using Variant current = _fields[destination].GetTexture();
+        BindHistory(water, previous, current);
         _latest = destination;
         _historyValid = true;
         _previousWaveClock = clock;
@@ -203,43 +220,43 @@ public partial class FoamTransport : Node
 
     private void BindHistory(ShaderMaterial water, Variant previous, Variant current)
     {
-        water.SetShaderParameter("foam_previous", previous);
-        water.SetShaderParameter("foam_history", current);
-        _beach?.SetShaderParameter("foam_previous", previous);
-        _beach?.SetShaderParameter("foam_history", current);
+        water.SetShaderParameter(Uniform.PreviousHistory, previous);
+        water.SetShaderParameter(Uniform.CurrentHistory, current);
+        _beach?.SetShaderParameter(Uniform.PreviousHistory, previous);
+        _beach?.SetShaderParameter(Uniform.CurrentHistory, current);
         _wetReceivers?.Reflections.Publish(water);
     }
 
     private void UpdatePass(int destination, float waveClock, float stepSeconds, Vector2 blend, ShaderMaterial water)
     {
         // A disabled pass must release its input before its old output becomes the next source.
-        _passes[_latest].SetShaderParameter("previous_foam", default(Variant));
+        _passes[_latest].SetShaderParameter(Uniform.PreviousFoam, default(Variant));
         var material = _passes[destination];
-        Variant source = _historyValid ? _fields[_latest].GetTexture() : default(Variant);
-        material.SetShaderParameter("previous_foam", source);
-        material.SetShaderParameter("step_seconds", stepSeconds);
-        material.SetShaderParameter("previous_wave_clock", _historyValid ? _previousWaveClock : waveClock);
-        material.SetShaderParameter("wave_clock", waveClock);
-        material.SetShaderParameter("squall", blend.X);
-        material.SetShaderParameter("calm", blend.Y);
-        material.SetShaderParameter("ocean_wind", _whitecapHeading);
-        material.SetShaderParameter("foam_drift_heading", _driftHeading);
+        using Variant source = _historyValid ? _fields[_latest].GetTexture() : default(Variant);
+        material.SetShaderParameter(Uniform.PreviousFoam, source);
+        material.SetShaderParameter(Uniform.StepSeconds, stepSeconds);
+        material.SetShaderParameter(Uniform.PreviousWaveClock, _historyValid ? _previousWaveClock : waveClock);
+        material.SetShaderParameter(Uniform.WaveClock, waveClock);
+        material.SetShaderParameter(Uniform.Squall, blend.X);
+        material.SetShaderParameter(Uniform.Calm, blend.Y);
+        material.SetShaderParameter(Uniform.OceanWind, _whitecapHeading);
+        material.SetShaderParameter(Uniform.DriftHeading, _driftHeading);
         SyncSurface(water, material);
     }
 
-    private void SyncSurface(ShaderMaterial water, ShaderMaterial destination)
+    private static void SyncSurface(ShaderMaterial water, ShaderMaterial destination)
     {
         foreach (var control in SurfaceControls)
         {
-            destination.SetShaderParameter(control, water.GetShaderParameter(control));
+            using var value = water.GetShaderParameter(control);
+            destination.SetShaderParameter(control, value);
         }
         foreach (var parameter in SurfaceFields)
         {
-            var field = water.GetShaderParameter(parameter);
-            if (destination.GetShaderParameter(parameter).AsGodotObject() != field.AsGodotObject())
-            {
+            using var field = water.GetShaderParameter(parameter);
+            using var bound = destination.GetShaderParameter(parameter);
+            if (bound.AsGodotObject() != field.AsGodotObject())
                 destination.SetShaderParameter(parameter, field);
-            }
         }
     }
 }
