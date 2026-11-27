@@ -16,7 +16,8 @@ const float STRIP_SPACING = 0.012;
 const float STRIP_LIFE = 3.8;
 const int IMPACT_ROW = 4;
 // Radii are fractions of the viewport height. The soft fringe fits inside this footprint.
-const vec2 IMPACT_RADIUS_RANGE = vec2(0.014, 0.035);
+const vec2 BASE_IMPACT_RADIUS_RANGE = vec2(0.014, 0.035);
+const float LARGE_IMPACT_EXTRA_RADIUS = 0.005;
 const vec2 IMPACT_DURATION_RANGE = vec2(0.18, 0.55);
 const float TAU = 6.28318530718;
 
@@ -92,7 +93,8 @@ vec2 record_impact(uint id, vec2 uv, float radius, uint seed) {
     float rain_load = smoothstep(0.0, 0.65, step_data.rain);
     float spread = 0.46 * strength + 0.32 * rain_load + 0.22 * random_lane(seed, 11u);
     float retention = 0.34 * strength + 0.32 * rain_load + 0.34 * random_lane(seed, 12u);
-    float footprint = mix(IMPACT_RADIUS_RANGE.x, IMPACT_RADIUS_RANGE.y, spread);
+    float footprint = mix(BASE_IMPACT_RADIUS_RANGE.x, BASE_IMPACT_RADIUS_RANGE.y, spread);
+    footprint += LARGE_IMPACT_EXTRA_RADIUS * smoothstep(0.5, 1.0, spread);
     float duration = mix(IMPACT_DURATION_RANGE.x, IMPACT_DURATION_RANGE.y, retention);
     set_bead(id, IMPACT_ROW, vec4(uv, strength, step_data.time + duration));
     return vec2(footprint, duration);

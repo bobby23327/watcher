@@ -9,6 +9,7 @@ public partial class PatrolStormOpticsRender : AsyncSceneTest
 {
     private const int ParticleSlots = 1536, TrailSlots = 4096;
     private const int ImpactRow = 4;
+    private const float MaxImpactRadius = 0.040f;
     private const float Step = 1f / 30f;
     private PatrolStormOptics _lens;
     private ShaderMaterial _drops, _trails, _scatter, _sheet;
@@ -264,7 +265,7 @@ public partial class PatrolStormOpticsRender : AsyncSceneTest
             max = max.Max(profile);
             count++;
         }
-        if (count < 2 || min.X < 0.014f || max.X > 0.035f || min.Y < 0.18f || max.Y > 0.55f
+        if (count < 2 || min.X < 0.014f || max.X > MaxImpactRadius || min.Y < 0.18f || max.Y > 0.55f
             || max.X - min.X < 0.001f || max.Y - min.Y < 0.02f)
             throw new InvalidOperationException($"Expected varied, bounded impact radii and lifetimes, got {min} to {max} in {count} samples.");
         return (count, sum / count);
@@ -484,7 +485,7 @@ public partial class PatrolStormOpticsRender : AsyncSceneTest
         await DrawFrame();
         using var state = NewParticleState();
         // The original drop has already been absorbed. Its stationary contact should finish clearing independently.
-        SeedImpact(state, 0, 0.5f, 0.035f, 0.55f);
+        SeedImpact(state, 0, 0.5f, MaxImpactRadius, 0.55f);
         SeedImpact(state, 1, 0.7f, 0.018f, 0.20f);
         await UploadState(_drops, "glass_particles", state);
         using var wet = await Frame();
@@ -511,7 +512,8 @@ public partial class PatrolStormOpticsRender : AsyncSceneTest
         var small = Change(dry, wet, shortHit);
         if (small.Mean < 0.004f || Change(fading, dry, shortHit).Coverage != 0)
             throw new InvalidOperationException($"A small contact must visibly soften and clear before the larger one ({small}).");
-        if (Change(wet, dry, new Rect2(0, 0.536f, 1, 0.46f)).Coverage != 0 || Change(clear, dry, Whole).Coverage != 0)
+        float dryStart = 0.5f + MaxImpactRadius;
+        if (Change(wet, dry, new Rect2(0, dryStart, 1, 1 - dryStart)).Coverage != 0 || Change(clear, dry, Whole).Coverage != 0)
             throw new InvalidOperationException("Blur must stay inside the capped footprint and clear completely after expiry.");
     }
 
