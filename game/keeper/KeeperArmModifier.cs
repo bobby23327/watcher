@@ -1,0 +1,40 @@
+using Godot;
+
+internal enum KeeperHandPoseSource { Carry, Relaxed, Swim, Shield, Brace, Support, Device, Transfer }
+
+internal readonly record struct KeeperPalmPose(Transform3D Palm, KeeperGrip Grip, float Radius = .023f,
+    float Press = 0, KeeperHandPoseSource Source = KeeperHandPoseSource.Relaxed, Vector3? UsePad = null);
+
+internal partial class KeeperArmModifier : SkeletonModifier3D
+{
+    private KeeperArmSolver _left, _right;
+    private KeeperPalmPose _leftTarget, _rightTarget;
+    private float _fingerBlend;
+    private bool _sampled;
+
+    public override void _Ready()
+    {
+        var rig = GetSkeleton();
+        _left = new(rig, KeeperHand.Left);
+        _right = new(rig, KeeperHand.Right);
+    }
+
+    internal Transform3D RestPalm(KeeperHand hand) => (hand == KeeperHand.Left ? _left : _right).RestPalm;
+
+    internal void Present(KeeperPalmPose left, KeeperPalmPose right, float dt)
+    {
+        (_leftTarget, _rightTarget) = (left, right);
+        _fingerBlend = 1 - Mathf.Exp(-19 * dt);
+        _sampled = true;
+    }
+
+    public override void _ProcessModificationWithDelta(double delta)
+    {
+        if (!_sampled) return;
+        Solve(_left, _leftTarget);
+        Solve(_right, _rightTarget);
+    }
+
+    private void Solve(KeeperArmSolver arm, KeeperPalmPose pose) =>
+        arm.Solve(pose.Palm, pose.Grip, pose.Radius, pose.Press, _fingerBlend, pose.UsePad);
+}

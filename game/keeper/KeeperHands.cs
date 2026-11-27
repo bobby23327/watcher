@@ -124,7 +124,8 @@ public partial class KeeperHands : Node
     public void SetUsing(KeeperHand hand, bool pressed)
     {
         var slot = _slots[Slot(hand)];
-        slot.Held?.Item.Use(pressed && slot.Wanted == slot.Held && slot.Transfer == null);
+        // Once the hand has picked the tool up, its controls are usable during the lift.
+        slot.Held?.Item.Use(pressed && slot.Wanted == slot.Held, hand);
     }
 
     public void SetImmersed(bool immersed)
@@ -222,16 +223,20 @@ public partial class KeeperHands : Node
         else parent.AddChild(item);
     }
 
-    internal void AdvanceDynamics(Vector3 worldAcceleration, Vector3 worldWind, float delta)
+    internal void AdvanceDynamics(Vector3 worldAcceleration, Vector3 worldWind, float delta) =>
+        AdvanceDynamics(worldAcceleration, worldAcceleration, worldWind, delta);
+
+    internal void AdvanceDynamics(Vector3 leftAcceleration, Vector3 rightAcceleration, Vector3 worldWind, float delta)
     {
-        foreach (var slot in _slots)
+        for (int i = 0; i < _slots.Length; i++)
         {
+            var slot = _slots[i];
             if (slot.Assigned != null && slot.Assigned.Item.GetParent() == slot.Assigned.Holster)
                 slot.Assigned.Item.AdvanceDocked(delta);
             if (slot.Held == null) continue;
             float swingWeight = slot.Transfer == null ? 1 : 1 - Mathf.SmoothStep(0, 1, slot.Progress);
             slot.Held.Item.Advance(slot.Socket.GetGlobalTransformInterpolated().Basis.Orthonormalized(),
-                worldAcceleration, worldWind, swingWeight, delta);
+                i == 0 ? leftAcceleration : rightAcceleration, worldWind, swingWeight, delta);
         }
     }
 }

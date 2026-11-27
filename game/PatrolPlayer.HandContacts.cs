@@ -57,7 +57,7 @@ public partial class PatrolPlayer
         return false;
     }
 
-    private bool CanTouch(KeeperHand hand, KeeperHandContact contact)
+    internal bool CanTouch(KeeperHand hand, KeeperHandContact contact)
     {
         float side = hand == KeeperHand.Left ? -1 : 1;
         var shoulder = new Vector3(side * .19f, PostureHeight - .185f, .105f);

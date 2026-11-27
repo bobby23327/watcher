@@ -40,6 +40,9 @@ internal sealed class KeeperLimb
     private void Rotate(int bone, Vector3 angles, float blend)
     {
         var target = Quaternion.FromEuler(angles);
-        _rig.SetBonePoseRotation(bone, _rig.GetBonePoseRotation(bone).Slerp(target, blend));
+        // Slerp uses linear interpolation for small angles. Renormalize before
+        // storing the pose so repeated sub-physics-frame blends stay on the unit sphere.
+        var rotation = _rig.GetBonePoseRotation(bone).Slerp(target, blend);
+        _rig.SetBonePoseRotation(bone, rotation.Normalized());
     }
 }

@@ -37,15 +37,17 @@
 
 #### 手持物品
 
-默认左手装配[海事对讲机](../../game/keeper/items/marine_radio.tscn)，右手装配[防风提灯](../../game/keeper/items/hurricane_lantern.tscn)。提梁的握点是摆动轴。靠近墙面时收臂，掌舵、游泳、攀梯、推门或使用望远镜时暂收物品，恢复后继续持有原实例。
+默认左手持海事对讲机，右手提防风灯。按键盘 `X` 换手，`1`、`2` 分别在左、右手与挂具之间取放。手柄对应十字键上、左、右。鼠标左、右键或手柄 LT、RT 使用对应手中的物品。按住对讲机时拇指压下发射键、指示灯变红，松开恢复待机。提灯按一下切换点亮状态。入水时两件装备回到胸夹和腰挂，出水后恢复此前的持物偏好和灯的开关状态。[手槽](../../game/keeper/KeeperHands.cs) · [对讲机](../../game/keeper/items/marine_radio.tscn) · [防风灯](../../game/keeper/items/hurricane_lantern.tscn)
 
-新物品以 [HandheldItem](../../game/keeper/items/HandheldItem.cs) 为场景根节点，为支持的手位添加直接子节点 `LeftGrip` 或 `RightGrip`（`Marker3D`），用其位置和朝向对齐掌中握点。`FingerExtension` 调整五指张开程度，`SwingLimitDegrees` 设置沿握点局部 X 轴允许的摆幅。静止手持物的摆幅设为零。
+掌舵时左手贴方向盘轮缘，右手贴油门。按住对应手的使用键并水平或纵向拖动鼠标、拨右摇杆，可以直接操作舵或油门。工位支持原有的 B 点按检测，也可在够到操纵件时按住 B 拖动，跨过机械卡点。推门和单人工位只占操作手。空手遇到阵风或倾斜甲板时会沿近侧墙栏支撑，迎风暴雨时可抬袖遮面。表面游泳随速度从踩水换到划水，潜泳随俯仰和升降调整双手及打腿。[设备接触](../../game/PatrolPlayer.HandContacts.cs) · [环境探测](../../game/keeper/KeeperHandSurroundings.cs) · [水中动作](../../game/keeper/KeeperSwimStroke.cs)
 
-物品系统通过 [PatrolPlayer.Hands](../../game/keeper/KeeperHands.cs) 调用 `GetEquipped(hand)`、`Equip(hand, item)` 和 `Unequip(hand)`。装入的节点须已脱离场景树父节点。替换前先校验握点，替换和卸下均将旧节点的所有权交回调用方，空槽返回 `null`。在玩家模型的 `Hands` 节点上配置两个初始物品场景。[手槽与登离艇回归](../../tests/KeeperEquipmentTest.cs)
+新物品以 `HandheldItem` 为场景根节点，配置 `HeldItemRigProfile` 资源和 `StowGrip` 挂点，用 `LeftGrip`、`RightGrip` 标记可用手位。可选的 `LeftSupportGrip` 或 `RightSupportGrip` 让另一只空手跟随物品。`LeftUsePoint` 和 `RightUsePoint` 标记按钮按到底时拇指软垫的中心。配置资源保存握姿、握柄半径、相对眼高的持物位置、握点上下净空、重量响应、挂具和摆锤参数。PTT、开关等行为由物品处理 `OnUseChanged`，其他系统可订阅 `UseChanged`。[物品基类](../../game/keeper/items/HandheldItem.cs) · [配置资源](../../game/keeper/items/HeldItemRigProfile.cs)
+
+物品系统通过 `PatrolPlayer.Hands` 的 `GetEquipped` 读分配，通过 `GetHeld` 读实际握持。调用 `Equip`、`Unequip`、`SwapHands` 和 `ToggleStowed` 调整装备。替换会先验证握点，替换或卸下的实例交还调用方。新动作可实现 `IKeeperHandAction`，经 `PatrolPlayer.HandActions.Begin(hand, action)` 注册世界空间掌心目标，用 `End` 主动释放。动作结束、暂停取消或被当前设备接管时会收到 `Released`。腰胸挂具与手掌在到达交接点后更换父节点。[动作扩展](../../game/keeper/KeeperHandActions.cs) · [双手集成验收](../../tests/KeeperEquipmentTest.cs)
 
 模型按米制作，顶点色记录底色，UV 记录表面距离，UV2 保存粗糙度和金属度。衣料、皮革与灯座沿用同一张厚涂笔触纹理，再叠加各自的细纹。[角色模型源](../../game/keeper/authoring/build_keeper.py) · [道具模型源](../../game/keeper/authoring/build_tools.py) · [织纹与皮纹烘焙](../../game/keeper/authoring/bake_grain.py)
 
-正式码头实机留样见[黄昏持握](../media/keeper-at-dusk.webp)、[全身服装](../media/keeper-uniform.webp)和[行走随动](../media/keeper-walk.webp)。给手槽回归脚本传入 `--capture --motion` 可在图形设备上重录。
+实机留样见[码头换手](../media/keeper-hand-transfer.webp)、[驾驶与工位](../media/keeper-device-grips.webp)、[水面游泳与潜泳](../media/keeper-swimming.webp)、[行走随动](../media/keeper-walk.webp)、[黄昏持握](../media/keeper-at-dusk.webp)和[全身服装](../media/keeper-uniform.webp)。给手槽回归脚本传入 `--capture --motion` 可在图形设备上重录。
 
 ## 运行时调试控制台
 

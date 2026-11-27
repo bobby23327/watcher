@@ -34,6 +34,8 @@ public partial class SurveyWalker : CharacterBody3D, IWeightBearingActor
     public Medium CurrentMedium => (Medium)_water.Medium;
     public float WaterDepth => _water.Depth;
     public event Action<Footfall> Planted;
+    internal event Action<float> Landed;
+    internal RigidBody3D SupportingBody { get; private set; }
     internal event Action<AudibleStride> StrideTaken;
     private readonly WaterMovement _water = new();
     private readonly Gait _gait = new();
@@ -61,6 +63,7 @@ public partial class SurveyWalker : CharacterBody3D, IWeightBearingActor
 
     private void UpdateSupport(FootContact? supported)
     {
+        SupportingBody = supported?.Collider as RigidBody3D;
         IFloorLoadReceiver support = null;
         if (BearsWeight && supported is { } floor)
         {
@@ -86,6 +89,7 @@ public partial class SurveyWalker : CharacterBody3D, IWeightBearingActor
 
     public virtual void PlaceEye(Vector3 eye)
     {
+        SupportingBody = null;
         ChangeSupport(null);
         GlobalPosition = eye - Vector3.Up * CurrentEyeHeight;
         Velocity = Vector3.Zero;
@@ -221,6 +225,8 @@ public partial class SurveyWalker : CharacterBody3D, IWeightBearingActor
         bool landed = !wasGrounded && IsOnFloor();
         FootContact? floor = (landed || BearsWeight) && FootContacts.TryFloor(this, out var support) ? support : null;
         UpdateSupport(floor);
+        if (landed)
+            Landed?.Invoke(Mathf.Max(0, (GetPlatformVelocity() - incoming).Dot(UpDirection)));
         FootContact? landing = landed ? floor : null;
         for (int i = 0; i < GetSlideCollisionCount(); i++)
             PlayerContact.Dispatch(this, GetSlideCollision(i), incoming, ref landing);

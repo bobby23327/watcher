@@ -32,6 +32,7 @@
 | 记录 | 类型 | 状态 | 摘要 / 关键结论 |
 | --- | --- | --- | --- |
 | [正式玩家入口回归](../player-patrol-tests.md) | 验证 | 已验收 | 校验 F5 `startup → main` 出生点、移动速度、制动距离与巡岛回归 |
+| [守望员程序化双手](../procedural-keeper-hands.md) | 实施 | 已落地 | 双手换持、胸腰收纳、设备握点、双轴灯摆和游泳划臂。 |
 | [《灯塔守望》第一人称 3C 开发计划](../first-person-3c.md) | 计划 | 参考计划 | 初版 3C 分阶段计划与 `3C_Metrics_Gym.tscn` 白盒说明；现行装配见[巡视与站点](../../guides/runtime.md) |
 | [巡视设置与灯塔实景预览](../patrol-settings.md) | 实施 | 已落地 | Esc 设置面板、实时预览 `SubViewport` 与 `user://settings.cfg` 持久化 |
 | [角色输入、落脚与支承](../refactor-character-contacts.md) | 实施 | 已落地 | 共用 `SurveyWalker.AdvanceMotion`、`SurveyWalker.Planted` 步点事件与 `GroundSurface` 支承 |

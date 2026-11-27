@@ -34,6 +34,7 @@ public partial class PatrolStorm : Node
     private float _stumble;
     private StormWaterPressure _pressure;
     internal PatrolStormInteraction Interaction => _interaction;
+    internal PatrolExposure Exposure => _exposure;
 
     internal void Bind(PatrolPlayer player, WatchStation station)
     {

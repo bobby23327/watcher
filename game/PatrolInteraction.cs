@@ -261,8 +261,8 @@ internal sealed class PatrolInteraction : IDisposable
         _activeBench = bench;
         _workingHand = FreeHand(bench.GlobalPosition);
         _returnTime = ContactSeconds;
-        _gripping = held;
-        if (held) bench.BeginGrip();
+        _gripping = held && _player.CanTouch(_workingHand, bench.Contact(_workingHand));
+        if (_gripping) bench.BeginGrip();
         else bench.Operate();
     }
 
@@ -280,7 +280,8 @@ internal sealed class PatrolInteraction : IDisposable
         if (_storm.PushingDoor && !_wasPushing) _doorHand = FreeHand(_storm.DoorGripPosition);
         _wasPushing = _storm.PushingDoor;
         if (_activeBench == null) return;
-        if (_equipment.Focus.Target != _activeBench || _use.Held.Offered)
+        if (_equipment.Focus.Target != _activeBench || _use.Held.Offered ||
+            (_gripping && !_player.CanTouch(_workingHand, _activeBench.Contact(_workingHand))))
         {
             ClearBench();
             return;

@@ -15,6 +15,10 @@ public partial class PatrolPlayer : SurveyWalker
     [Export] public PatrolViewProfile ViewProfile { get; set; }
     public Camera3D Lens { get; private set; }
     public KeeperHands Hands { get; private set; }
+    public KeeperHandActions HandActions { get; } = new();
+    private readonly KeeperHandInput _handInput = new();
+    internal PatrolExposure HandExposure => _storm?.Exposure ?? default;
+    internal uint HandPlacementSerial { get; private set; }
     internal float FootPhase => StepPhase;
     internal float PostureHeight => CurrentEyeHeight;
     internal float ClimbPhase => _climb.RungPhase;
@@ -74,11 +78,22 @@ public partial class PatrolPlayer : SurveyWalker
         _storm = null;
     }
 
-    internal bool ReceiveInteractionInput(InputEvent input, bool acceptsInput) => _interaction?.Receive(input, acceptsInput) == true;
+    internal bool ReceiveInteractionInput(InputEvent input, bool acceptsInput) =>
+        _handInput.Receive(input, acceptsInput && HasControlInput && (_interaction?.AllowsHandInput ?? true), this) ||
+        _interaction?.Receive(input, acceptsInput) == true;
 
-    internal void CancelInteractions() => _interaction?.Cancel();
+    internal void CancelInteractions()
+    {
+        HandActions.Clear();
+        _interaction?.Cancel();
+        _handInput.Cancel(this);
+    }
 
-    internal void ReconcileInteractionInput() => _interaction?.ReconcileInput();
+    internal void ReconcileInteractionInput()
+    {
+        _interaction?.ReconcileInput();
+        _handInput.Reconcile();
+    }
 
     internal void StepInteractions() => _interaction?.Step();
 
@@ -90,6 +105,7 @@ public partial class PatrolPlayer : SurveyWalker
     public override void _ExitTree()
     {
         if (_changingMount) return;
+        HandActions.Clear();
         LeavingWorld?.Invoke();
         ReleaseStorm();
         _climb?.Reset();
@@ -121,6 +137,8 @@ public partial class PatrolPlayer : SurveyWalker
 
     public override void PlaceEye(Vector3 eye)
     {
+        HandActions.Clear();
+        HandPlacementSerial++;
         _climb.Reset();
         _ground.Reset();
         _controls.Reset();
@@ -173,6 +191,11 @@ public partial class PatrolPlayer : SurveyWalker
 
     public override void _UnhandledInput(InputEvent input)
     {
+        if (_interaction == null && _handInput.Receive(input, HasControlInput, this))
+        {
+            GetViewport().SetInputAsHandled();
+            return;
+        }
         if (HasControlInput && input is InputEventMouseMotion mouse && Input.MouseMode == Input.MouseModeEnum.Captured)
             Turn(mouse.ScreenRelative * Mathf.DegToRad(DegreesPerMousePixel));
     }
@@ -180,6 +203,7 @@ public partial class PatrolPlayer : SurveyWalker
     private void Turn(Vector2 radians)
     {
         if (radians == Vector2.Zero) return;
+        if (_interaction?.DragControl(radians) == true) return;
         if (Piloting)
             _boatLookYaw = Mathf.Clamp(_boatLookYaw - radians.X, -HelmLookLimit, HelmLookLimit);
         else

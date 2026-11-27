@@ -188,6 +188,6 @@ internal sealed class KeeperFingers
         }
 
         private static Quaternion Approach(Quaternion current, Quaternion target, float weight) =>
-            weight >= 1 || Mathf.Abs(current.Dot(target)) > .9999995f ? target : current.Slerp(target, weight);
+            (weight >= 1 || Mathf.Abs(current.Dot(target)) > .9999995f ? target : current.Slerp(target, weight)).Normalized();
     }
 }
