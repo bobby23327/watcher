@@ -7,6 +7,9 @@ using GDictionary = Godot.Collections.Dictionary;
 public partial class ReviewLayout : RefCounted
 {
     private const float MaxPathGrade = 0.52f;
+    private const float SurveyTolerance = 0.15f;
+    private const float MinimumTowerApproachRadius = 7f;
+    private const float MaximumTowerApproachRadius = 9f;
     private const int MinRingVertices = 3;
     private static readonly string[] PointKeys =
         ["tower", "needle", "berth", "sea_eye", "sea_target", "port_target", "bridge_target"];
@@ -20,15 +23,31 @@ public partial class ReviewLayout : RefCounted
         var layout = new GDictionary { ["title"] = root.GetProperty("title").GetString() };
         foreach (string key in PointKeys)
             layout[key] = ReadVector(root.GetProperty(key));
-        foreach (string key in new[] { "route", "boat_route", "cave_route" })
+        foreach (string key in new[] { "route", "boat_route", "cave_route", "summit_route" })
             layout[key] = ReadPath(root.GetProperty(key), key != "boat_route");
         var route = layout["route"].AsVector3Array();
         int bridge = root.GetProperty("bridge_index").GetInt32();
         if (bridge < 1 || bridge >= route.Length - 2)
             throw new FormatException($"Bridge must span an interior edge in {path}.");
+        ValidateSummit(layout["summit_route"].AsVector3Array(), route, bridge, layout["tower"].AsVector3());
         layout["bridge_index"] = bridge;
         layout["rocks"] = ReadRocks(root.GetProperty("rocks"));
         return layout;
+    }
+
+    private static void ValidateSummit(Vector3[] summit, Vector3[] main, int bridge, Vector3 tower)
+    {
+        bool joinsMainland = Enumerable.Range(0, bridge)
+            .Select(i => Geometry3D.GetClosestPointToSegment(summit[0], main[i], main[i + 1]))
+            .Any(point => point.DistanceTo(summit[0]) <= SurveyTolerance);
+        if (!joinsMainland)
+            throw new FormatException($"Summit branch {summit[0]} must begin on the mainland patrol route.");
+        var offset = summit[^1] - tower;
+        float radius = new Vector2(offset.X, offset.Z).Length();
+        if (Mathf.Abs(offset.Y) > SurveyTolerance
+            || radius < MinimumTowerApproachRadius - SurveyTolerance
+            || radius > MaximumTowerApproachRadius + SurveyTolerance)
+            throw new FormatException($"Summit landing {summit[^1]} must meet the lighthouse grade 7–9 m from its axis.");
     }
 
     private static Godot.Collections.Array<GDictionary> ReadRocks(JsonElement definitions)

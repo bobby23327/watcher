@@ -13,10 +13,9 @@ const SIDES := 32
 const RAMP_HEADROOM_SECTOR := TAU * 0.32
 
 
-static func build(parent: Node3D, base: Vector3, route: PackedVector3Array) -> void:
-	var near := _nearest_walk(base, route)
-	var approach := Vector3(near.x - base.x, 0, near.z - base.z).normalized()
-	assert(not approach.is_zero_approx(), "The lighthouse axis must stand beside the route.")
+static func build(parent: Node3D, base: Vector3, summit: PackedVector3Array) -> void:
+	var landing := summit[summit.size() - 1]
+	var approach := Vector3(landing.x - base.x, 0, landing.z - base.z).normalized()
 	var start_angle := atan2(approach.z, approach.x)
 	var stairs := _spiral(base, start_angle)
 	var stone := Fabric.new()
@@ -27,18 +26,18 @@ static func build(parent: Node3D, base: Vector3, route: PackedVector3Array) -> v
 	_stair_iron(stone, stairs, base)
 	stone.publish(parent, "GreatStoneLighthouse")
 	_lamp(parent, base)
-	Walks.branch(parent, stairs, RAMP_WIDTH, Walks.Surface.TOWER, "LighthouseAscent")
-	if near.distance_to(stairs[0]) > 0.1:
-		Walks.branch(parent, PackedVector3Array([near, stairs[0]]), 1.8, Walks.Surface.CLIFF, "LighthouseLanding", route)
+	var ascent := PackedVector3Array([landing])
+	ascent.append_array(stairs)
+	Walks.branch(parent, ascent, RAMP_WIDTH, Walks.Surface.TOWER, "LighthouseAscent", summit)
+	_marker(parent, "LighthouseLanding", landing)
 	_marker(parent, "LighthouseEntry", stairs[0])
 	_marker(parent, "LanternGallery", stairs[stairs.size() - 1])
-	parent.set_meta("lighthouse_route", _full_ascent(near, stairs, base, start_angle))
+	parent.set_meta("lighthouse_route", _full_ascent(summit, stairs, base, start_angle))
 
 
-static func _full_ascent(junction: Vector3, stairs: PackedVector3Array, base: Vector3, entry_angle: float) -> PackedVector3Array:
-	var path := stairs.duplicate()
-	if junction.distance_to(path[0]) > 0.1:
-		path.insert(0, junction)
+static func _full_ascent(summit: PackedVector3Array, stairs: PackedVector3Array, base: Vector3, entry_angle: float) -> PackedVector3Array:
+	var path := summit.duplicate()
+	path.append_array(stairs)
 	var mullion_step := TAU / 12.0
 	var arrival_angle := entry_angle + TAU * HELIX_TURNS
 	var opening := (ceilf((arrival_angle + 0.2) / mullion_step) + 0.5) * mullion_step
@@ -47,15 +46,6 @@ static func _full_ascent(junction: Vector3, stairs: PackedVector3Array, base: Ve
 	path.append(gallery + direction * 3.65)
 	path.append(gallery + direction * 2.12 + Vector3.UP * 0.1)
 	return path
-
-
-static func _nearest_walk(origin: Vector3, route: PackedVector3Array) -> Vector3:
-	var best := route[0]
-	for i in range(route.size() - 1):
-		var candidate := Geometry3D.get_closest_point_to_segment(origin, route[i], route[i + 1])
-		if candidate.distance_squared_to(origin) < best.distance_squared_to(origin):
-			best = candidate
-	return best
 
 
 static func _spiral(base: Vector3, angle: float) -> PackedVector3Array:

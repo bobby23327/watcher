@@ -10,6 +10,7 @@ const OBSERVATORY_RADIUS := 2.65
 static func build(parent: Node3D, layout: Dictionary) -> void:
 	var route: PackedVector3Array = layout.route
 	var cave: PackedVector3Array = layout.cave_route
+	var summit: PackedVector3Array = layout.summit_route
 	var crossing: int = layout.bridge_index
 	assert(route.size() > 3 and cave.size() >= 2)
 	assert(crossing > 0 and crossing < route.size() - 2)
@@ -18,7 +19,8 @@ static func build(parent: Node3D, layout: Dictionary) -> void:
 	parent.add_child(site)
 	Walks.main_route(site, route, crossing)
 	Walks.branch(site, cave, Walks.CAVE_WIDTH, Walks.Surface.CAVE, "TidalPassage", route)
-	Lighthouse.build(site, layout.tower, route)
+	Walks.summit_route(site, summit, route, layout.tower)
+	Lighthouse.build(site, layout.tower, summit)
 	_observatory(site, route, cave, layout.needle)
 	_refuge(site, cave)
 	_marker(site, "BridgeCenter", (route[crossing] + route[crossing + 1]) * 0.5)

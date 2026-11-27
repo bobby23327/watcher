@@ -3,6 +3,12 @@ extends RefCounted
 const Fabric = preload("res://prototypes/twin_review/structure_fabric.gd")
 const MAIN_WIDTH := 2.65
 const CAVE_WIDTH := 1.7
+const SUMMIT_WIDTH := 1.8
+const SUMMIT_RAIL_HEIGHT := 0.98
+const SUMMIT_RAIL_SPACING := 3.5
+const SUMMIT_RAIL_GRADE := 0.24
+const SUMMIT_RAIL_SETBACK := 1.2
+const SUMMIT_FOUNDATION_DEPTH := 1.45
 const BRIDGE_RAIL_HEIGHT := 1.12
 const TRUSS_DEPTH := 2.05
 const BAY_LENGTH := 3.8
@@ -40,6 +46,45 @@ static func branch(parent: Node3D, path: PackedVector3Array, width: float, surfa
 	for i in range(path.size() - 1):
 		_span(deck, path, edges, i, surface, junction)
 	deck.publish(parent, label)
+
+
+static func summit_route(parent: Node3D, summit: PackedVector3Array, route: PackedVector3Array, tower: Vector3) -> void:
+	branch(parent, summit, SUMMIT_WIDTH, Surface.CLIFF, "SummitPath", route)
+	var masonry := Fabric.new()
+	var edges := _edges(summit, SUMMIT_WIDTH)
+	for i in range(summit.size() - 1):
+		var a := summit[i]
+		var b := summit[i + 1]
+		var side := _right(a, b)
+		var outer_hand := 1.0 if side.dot((a + b) * 0.5 - tower) >= 0.0 else -1.0
+		var left := a + edges[i] * outer_hand
+		var right := b + edges[i + 1] * outer_hand
+		_summit_retaining_face(masonry, left, right, side * outer_hand)
+		var run := Vector2(b.x - a.x, b.z - a.z).length()
+		if absf(b.y - a.y) >= run * SUMMIT_RAIL_GRADE and run > SUMMIT_RAIL_SPACING:
+			_exposed_handrail(masonry, left, right)
+	masonry.publish(parent, "SummitPathStonework")
+
+
+static func _summit_retaining_face(mesh: Fabric, start: Vector3, finish: Vector3, outside: Vector3) -> void:
+	var deck_base := Vector3.DOWN * DECK_DEPTH
+	var footing := deck_base + Vector3.DOWN * SUMMIT_FOUNDATION_DEPTH + outside * 0.16
+	mesh.quad(start + deck_base, finish + deck_base, finish + footing, start + footing, outside, Fabric.SLATE)
+
+
+static func _exposed_handrail(mesh: Fabric, start: Vector3, finish: Vector3) -> void:
+	# Breaking the rail at landings leaves room to turn across a hairpin or join the main patrol.
+	if start.distance_to(finish) < SUMMIT_RAIL_SETBACK * 2.0 + 0.5:
+		return
+	var trim := (finish - start).normalized() * SUMMIT_RAIL_SETBACK
+	var a := start + trim
+	var b := finish - trim
+	var lift := Vector3.UP * SUMMIT_RAIL_HEIGHT
+	mesh.beam(a + lift, b + lift, 0.052, 0.06, Fabric.IRON, true)
+	var bays := maxi(1, ceili(a.distance_to(b) / SUMMIT_RAIL_SPACING))
+	for i in range(bays + 1):
+		var foot := a.lerp(b, float(i) / bays)
+		mesh.beam(foot, foot + lift, 0.058, 0.058, Fabric.IRON)
 
 
 static func _edges(points: PackedVector3Array, width: float) -> PackedVector3Array:
