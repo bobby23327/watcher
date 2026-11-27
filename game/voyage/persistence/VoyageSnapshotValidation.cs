@@ -90,6 +90,12 @@ internal static class VoyageSnapshotValidation
             (!double.IsFinite(story.MinuteOfDay) || story.MinuteOfDay < 0 || story.MinuteOfDay >= MinutesPerDay ||
              !double.IsFinite(story.LunarPhase) || story.LunarPhase < 0 || story.LunarPhase >= Math.Tau))
             throw new InvalidDataException("The saved story time is invalid.");
+        if (environment.CloudWall is { } wall &&
+            (!float.IsFinite(wall.FromDegrees) || wall.FromDegrees is < 0 or >= 360 ||
+             !float.IsFinite(wall.SpeedMetersPerSecond) || wall.SpeedMetersPerSecond <= 0 ||
+             !double.IsFinite(wall.AgeSeconds) || wall.AgeSeconds < 0 ||
+             !double.IsFinite(wall.InitialPlaneMeters + wall.SpeedMetersPerSecond * wall.AgeSeconds)))
+            throw new InvalidDataException("The saved cloud wall has invalid time, direction, position or speed.");
     }
 
     private static void ValidateTransform(VoyageSavePosition position, float yaw, VoyageSaveVelocity velocity)

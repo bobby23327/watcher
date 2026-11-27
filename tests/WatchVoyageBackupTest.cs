@@ -16,7 +16,8 @@ public partial class WatchVoyageBackupTest : WatchStartupTest
     private string PrimaryPath => ProjectSettings.GlobalizePath(SavePath);
     private string BackupPath => PrimaryPath + ".bak";
     private static readonly VoyageEnvironmentState BackupEnvironment =
-        new(BackupMinute, (int)WeatherPreset.DeadCalm, 42d, 18f, new(6 * MinutesPerHour, 0.4d));
+        new(BackupMinute, (int)WeatherPreset.DeadCalm, 42d, 18f, new(6 * MinutesPerHour, 0.4d),
+            new(270f, -6000d, 8f, 40352, 1130d));
     private StaticBody3D _blockedBerth;
 
     protected override async Task RunTest()
@@ -122,6 +123,8 @@ public partial class WatchVoyageBackupTest : WatchStartupTest
             $"F5 did not restore the 08:00 backup. Island hour {Station.Clock.Hour:F3}.");
         Require(Station.Ocean.Preset == (WeatherPreset)BackupEnvironment.WeatherPreset,
             "The backup weather preset was lost.");
+        Require(Station.Ocean.CloudWallActive && Station.Ocean.CloudWallDistanceAt(Station.GlobalPosition) < -2000f,
+            "Loading the backup cleared the wall or restarted its approach.");
     }
 
     private async Task CheckBlockedLanding()

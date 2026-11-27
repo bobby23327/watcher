@@ -1,0 +1,101 @@
+using Godot;
+using System;
+using Watcher.Domain.Weather;
+
+public partial class Weather
+{
+    public const float DefaultCloudWallDistanceMeters = 6000f;
+    public const float DefaultCloudWallSpeedMetersPerSecond = 8f;
+    private const float LightningDepthMeters = 1800f;
+    private static readonly StringName WallFrontUniform = "cloud_wall_front";
+    private static readonly StringName WallMotionUniform = "cloud_wall_motion";
+    private SquallFront _wall;
+    public bool CloudWallActive => _wall != null;
+
+    /// <summary>Positive distance places the front upwind of this station. Negative distance starts inside the wall.</summary>
+    public void StartCloudWall(float distanceMeters = DefaultCloudWallDistanceMeters,
+        float speedMetersPerSecond = DefaultCloudWallSpeedMetersPerSecond, int? seed = null)
+    {
+        if (_wall != null) throw new InvalidOperationException("A cloud wall is already advancing across this station.");
+        var position = GlobalPosition;
+        var wall = SquallFront.Approaching((double)position.X + _voyageOrigin.X, (double)position.Z + _voyageOrigin.Y,
+            RegionalAir.WindFromDegrees, distanceMeters, speedMetersPerSecond, seed ?? WeatherSeed);
+        InstallCloudWall(wall);
+    }
+
+    public void ClearCloudWall()
+    {
+        if (_wall != null) InstallCloudWall(null);
+    }
+
+    private void InstallCloudWall(SquallFront wall)
+    {
+        if (_skyReflection == null) throw new InvalidOperationException("Cloud-wall playback requires an initialized weather station.");
+        _wall = wall;
+        PublishCloudWallParameters();
+        InvalidateCloudMaps();
+        _directionalSky?.Invalidate();
+        RefreshAir();
+    }
+
+    private void AdvanceCloudWall(double seconds)
+    {
+        if (_wall == null || seconds == 0) return;
+        _wall.Advance(seconds);
+        PublishCloudWallParameters();
+    }
+
+    private void PublishCloudWallOrigin()
+    {
+        if (_wall != null) PublishCloudWallParameters();
+    }
+
+    private void PublishCloudWallParameters()
+    {
+        Vector4 front = default, motion = default;
+        if (_wall != null)
+        {
+            double plane = _wall.PlaneMetres - _wall.East * (double)_voyageOrigin.X - _wall.South * (double)_voyageOrigin.Y;
+            front = new(_wall.East, _wall.South, (float)Math.Clamp(plane * 0.001d, -float.MaxValue, float.MaxValue), 1f);
+            motion = new(_voyageOrigin.X * WeatherKilometresPerMetre, _voyageOrigin.Y * WeatherKilometresPerMetre,
+                _wall.AnimationSeconds, _wall.Phase);
+        }
+        _air.Clouds.SetShaderParameter(WallFrontUniform, front);
+        _air.Clouds.SetShaderParameter(WallMotionUniform, motion);
+        _cloudShadows.SetCloudWall(front, motion);
+    }
+
+    private double WallDepthMeters(Vector3 position) =>
+        _wall.DepthMetres((double)position.X + _voyageOrigin.X, (double)position.Z + _voyageOrigin.Y);
+
+    public float CloudWallDistanceAt(Vector3 worldPosition)
+    {
+        if (_wall == null) throw new InvalidOperationException("This station has no cloud wall.");
+        return (float)Math.Clamp(-WallDepthMeters(worldPosition), -float.MaxValue, float.MaxValue);
+    }
+
+    internal float CloudWallCoverAt(Vector3 worldPosition) => _wall != null ? SquallFront.Cover(WallDepthMeters(worldPosition)) : 0f;
+
+    internal Vector2 CloudWallLightningCenterKm(Vector3 observer)
+    {
+        float inset = Math.Min(0f, -CloudWallDistanceAt(observer) - LightningDepthMeters);
+        return (new Vector2(observer.X, observer.Z) + new Vector2(_wall.East, _wall.South) * inset) * WeatherKilometresPerMetre;
+    }
+
+    private AirConditions ApplyCloudWallAir(AirConditions air, Vector3 worldPosition)
+    {
+        if (_wall == null) return air;
+        var reading = _wall.SampleAir(air.Reading, (double)worldPosition.X + _voyageOrigin.X,
+            (double)worldPosition.Z + _voyageOrigin.Y);
+        return new(_atmosphere.WithOverrides(reading));
+    }
+
+    internal VoyageCloudWallState CaptureCloudWall() => _wall == null ? null :
+        new(_wall.FromDegrees, _wall.InitialPlaneMetres, _wall.SpeedMetresPerSecond, _wall.Seed, _wall.AgeSeconds);
+
+    internal void RestoreCloudWall(VoyageCloudWallState saved)
+    {
+        if (saved == null) ClearCloudWall();
+        else InstallCloudWall(new(saved.FromDegrees, saved.InitialPlaneMeters, saved.SpeedMetersPerSecond, saved.Seed, saved.AgeSeconds));
+    }
+}

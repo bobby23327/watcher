@@ -95,7 +95,7 @@ internal sealed partial class VoyageRuntime
         var story = continuation is { } time
             ? new VoyageStoryTimeState(time.Hour * IslandClock.MinutesPerHour, time.LunarPhase) : null;
         return new(clock.Hour * IslandClock.MinutesPerHour, (int)_station.Ocean.Preset,
-            clock.PlaybackSeconds, Sea.VoyageWaveSeconds, story);
+            clock.PlaybackSeconds, Sea.VoyageWaveSeconds, story, _station.Ocean.CaptureCloudWall());
     }
 
     internal void RecoverToBerth()
@@ -247,6 +247,7 @@ internal sealed partial class VoyageRuntime
             ? new(time.MinuteOfDay / IslandClock.MinutesPerHour, time.LunarPhase) : null;
         _station.Clock.RestoreVoyageClock(environment.MinuteOfDay / IslandClock.MinutesPerHour, environment.PlaybackSeconds, story);
         Sea.RestoreVoyageWaveTime(environment.WaveSeconds);
+        _station.Ocean.RestoreCloudWall(environment.CloudWall);
     }
 
     private void RestoreBoat(VoyageBoatState state)
