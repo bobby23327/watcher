@@ -1,8 +1,9 @@
 using Godot;
 using System;
 using System.Globalization;
+using static DebugConsoleControls;
 
-public partial class RuntimeDebugConsole
+internal sealed class DebugTimePanel(IslandClock clock, LighthouseBeacon beacon, DebugPanelActions actions)
 {
     private enum DaylightAction { Midnight, Dawn, Noon, Dusk, Custom, Unlock }
     private const string TimeFormat = "HH:mm";
@@ -18,9 +19,9 @@ public partial class RuntimeDebugConsole
         (DaylightAction.Dusk, "黄昏", new(17, 0))
     ];
 
-    private IslandClock Clock => _visit.Station.Clock;
-    private LighthouseBeacon _beacon;
-    private Label _clockFace;
+    internal static readonly DebugPanelId Id = new("Time");
+    private const string BeaconFixture = "lighthouse_beacon";
+    private Label _clockFace, _daylightAvailability;
     private LineEdit _islandTime, _daylightInput;
     private SpinBox _clockRate;
     private HSlider _clockSlider;
@@ -28,17 +29,29 @@ public partial class RuntimeDebugConsole
     private Control _daylightEditor;
     private CheckButton _beaconPower;
 
-    private void BuildTime(VBoxContainer page)
+    internal static DebugPanelDefinition Register(WatchStation station, DebugPanelActions actions) =>
+        new(Id, DebugPanelGroup.Environment, "时钟与灯光", DebugPanelAccess.LiveWorld,
+        [
+            new("IslandTimeInput", "模拟岛时", "时间 HH:mm 时钟 clock"),
+            new("ClockRate", "环境倍率", "倍速 速率 rate"),
+            new("PauseClock", "暂停环境", "冻结 0×"),
+            new("StandardRate", "恢复 1×", "标准速度 倍率"),
+            new("DaylightMenu", "天光预览", "阳光 月光 黎明 午夜 正午 黄昏 剧情 解除锁定 daylight"),
+            new("BeaconPower", "菲涅尔主灯", "灯塔 灯光 beacon")
+        ], body => new DebugTimePanel(station.Clock, station.RequireFixture<LighthouseBeacon>(BeaconFixture), actions).Build(body));
+
+    private DebugPanelView Build(VBoxContainer body)
     {
-        _clockFace = AddReading(page, "ClockFace");
-        BuildIslandTimeInput(page);
-        BuildClockRateControls(page);
-        BuildDaylightControls(page);
-        _beacon = _visit.Station.RequireFixture<LighthouseBeacon>("lighthouse_beacon");
+        var timing = AddSection(body, "岛时");
+        _clockFace = AddReading(timing, "ClockFace");
+        BuildIslandTimeInput(timing);
+        BuildClockRateControls(timing);
+        var lighting = AddSection(body, "灯光");
+        BuildDaylightControls(lighting);
         _beaconPower = new CheckButton { Name = "BeaconPower", Text = "菲涅尔主灯" };
         _beaconPower.Toggled += ToggleBeacon;
-        page.AddChild(_beaconPower);
-        Index(Page.Time, _beaconPower, "菲涅尔主灯", "灯塔 灯光 beacon");
+        lighting.AddChild(_beaconPower);
+        return new(body, Refresh, DismissPopup);
     }
 
     private void BuildIslandTimeInput(VBoxContainer page)
@@ -46,7 +59,6 @@ public partial class RuntimeDebugConsole
         var row = AddRow(page);
         _islandTime = AddTimeField(row, "IslandTimeInput", SetIslandHour);
         AddButton(row, "SetIslandTime", "设置岛时", () => SetIslandHour(_islandTime.Text));
-        Index(Page.Time, _islandTime, "模拟岛时", "时间 HH:mm 时钟 clock");
     }
 
     private void BuildClockRateControls(VBoxContainer page)
@@ -60,20 +72,17 @@ public partial class RuntimeDebugConsole
         _clockSlider.Step = ClockStep;
         _clockSlider.ExpEdit = true;
         _clockSlider.ValueChanged += value => ChangeClockRate(value - ClockSliderOffset, report: false);
-        _clockSlider.DragEnded += changed => { if (changed && CanApply()) ReportClockRate(); };
+        _clockSlider.DragEnded += changed => { if (changed && actions.CanApply()) ReportClockRate(); };
         var playback = AddRow(page);
-        var pause = AddButton(playback, "PauseClock", "暂停环境", () => ChangeClockRate(PausedRate, report: true));
-        var standard = AddButton(playback, "StandardRate", "恢复 1×", () => ChangeClockRate(IslandClock.StandardRate, report: true));
-        Index(Page.Time, _clockRate, "环境倍率", "倍速 加快 0–20 速率 rate");
-        Index(Page.Time, pause, "暂停环境", "冻结 0×");
-        Index(Page.Time, standard, "恢复 1×", "正常速度 倍率");
+        AddButton(playback, "PauseClock", "暂停环境", () => ChangeClockRate(PausedRate, report: true));
+        AddButton(playback, "StandardRate", "恢复 1×", () => ChangeClockRate(IslandClock.StandardRate, report: true));
     }
 
     private void BuildDaylightControls(VBoxContainer page)
     {
         _daylightMenu = new MenuButton { Name = "DaylightMenu", Text = "天光预览" };
         page.AddChild(_daylightMenu);
-        _menus.Add(_daylightMenu);
+        _daylightAvailability = AddReading(page, "DaylightAvailability", "当前由剧情控制天光", "DebugWarning");
         var popup = _daylightMenu.GetPopup();
         foreach (var preset in DaylightPresets)
             popup.AddItem($"{preset.Title} {FormatTime(preset.Time)}", (int)preset.Action);
@@ -81,7 +90,6 @@ public partial class RuntimeDebugConsole
         popup.AddSeparator();
         popup.AddItem("解除锁定", (int)DaylightAction.Unlock);
         popup.IdPressed += id => ChooseDaylight((DaylightAction)id);
-        Index(Page.Time, _daylightMenu, "天光预览", "阳光 月光 黎明 午夜 正午 黄昏 剧情 解除锁定 自定义 daylight");
 
         var editor = AddRow(page);
         _daylightEditor = editor;
@@ -106,23 +114,23 @@ public partial class RuntimeDebugConsole
 
     private void SetIslandHour(string text)
     {
-        if (!CanApply() || !TryReadTime(text, out var time)) return;
+        if (!actions.CanApply() || !TryReadTime(text, out var time)) return;
         double hour = time.Hour + time.Minute / (double)IslandClock.MinutesPerHour;
-        if (Clock.SetHour(hour) != Error.Ok)
+        if (clock.SetHour(hour) != Error.Ok)
         {
-            ShowAction("岛时须在 00:00 至 23:59 之间", failed: true);
+            actions.Report("岛时须在 00:00 至 23:59 之间", failed: true);
             return;
         }
-        ShowAction($"岛时 {FormatTime(time)}");
-        RefreshTime();
+        actions.Report($"岛时 {FormatTime(time)}");
+        Refresh();
     }
 
     private void ChangeClockRate(double value, bool report)
     {
-        if (!CanApply()) return;
-        if (Clock.SetRateMultiplier(value) != Error.Ok)
+        if (!actions.CanApply()) return;
+        if (clock.SetRateMultiplier(value) != Error.Ok)
         {
-            ShowAction($"环境倍率须在 {PausedRate:0}–{IslandClock.MaxRate:0}× 之间", failed: true);
+            actions.Report($"环境倍率须在 {PausedRate:0}–{IslandClock.MaxRate:0}× 之间", failed: true);
             return;
         }
         RefreshRate();
@@ -130,12 +138,12 @@ public partial class RuntimeDebugConsole
     }
 
     private void ReportClockRate() =>
-        ShowAction(Clock.RateMultiplier == PausedRate ? "环境已暂停" : $"环境倍率 {Clock.RateMultiplier:0.0}×");
+        actions.Report(clock.RateMultiplier == PausedRate ? "环境已暂停" : $"环境倍率 {clock.RateMultiplier:0.0}×");
 
     private void ToggleBeacon(bool enabled)
     {
-        ApplyAction(enabled ? "菲涅尔主灯已开启" : "菲涅尔主灯已关闭", () => _beacon.Powered = enabled);
-        _beaconPower.SetPressedNoSignal(_beacon.Powered);
+        actions.Apply(enabled ? "菲涅尔主灯已开启" : "菲涅尔主灯已关闭", () => beacon.Powered = enabled);
+        _beaconPower.SetPressedNoSignal(beacon.Powered);
     }
 
     private void ChooseDaylight(DaylightAction action)
@@ -147,9 +155,9 @@ public partial class RuntimeDebugConsole
                 OpenDaylightEditor();
                 return;
             case DaylightAction.Unlock:
-                Clock.ClearDaylightPreview();
+                clock.ClearDaylightPreview();
                 CloseDaylightEditor();
-                ShowAction("天光已恢复跟随剧情");
+                actions.Report("天光已恢复跟随剧情");
                 RefreshDaylight();
                 return;
             default:
@@ -165,10 +173,10 @@ public partial class RuntimeDebugConsole
 
     private bool CanEditDaylight()
     {
-        if (!CanApply()) return false;
-        if (Clock.DaylightMode != DaylightMode.StoryHold) return true;
+        if (!actions.CanApply()) return false;
+        if (clock.DaylightMode != DaylightMode.StoryHold) return true;
         RefreshDaylight();
-        ShowAction("剧情正在控制天光", failed: true);
+        actions.Report("剧情正在控制天光", failed: true);
         return false;
     }
 
@@ -181,25 +189,27 @@ public partial class RuntimeDebugConsole
     private bool TryReadTime(string text, out TimeOnly time)
     {
         if (TimeOnly.TryParseExact(text, TimeFormat, CultureInfo.InvariantCulture, DateTimeStyles.None, out time)) return true;
-        ShowAction("请输入 00:00 至 23:59 之间的时间", failed: true);
+        actions.Report("请输入 00:00 至 23:59 之间的时间", failed: true);
         return false;
     }
 
     private void ApplyDaylightHour(TimeOnly time)
     {
-        Clock.PreviewDaylightAt(time);
+        clock.PreviewDaylightAt(time);
         CloseDaylightEditor();
-        ShowAction($"天光已锁定 {FormatTime(time)}");
+        actions.Report($"天光已锁定 {FormatTime(time)}");
         RefreshDaylight();
     }
 
     private void OpenDaylightEditor()
     {
-        _daylightInput.Text = FormatMinutes(Clock.Daylight.MinuteOfDay);
+        _daylightInput.Text = FormatClock(clock.Daylight.MinuteOfDay);
         _daylightEditor.Show();
         _daylightInput.GrabFocus();
         _daylightInput.SelectAll();
     }
+
+    private bool DismissPopup() => Dismiss(_daylightMenu.GetPopup()) || CloseDaylightEditor();
 
     private bool CloseDaylightEditor()
     {
@@ -209,17 +219,17 @@ public partial class RuntimeDebugConsole
         return true;
     }
 
-    private void RefreshTime()
+    private void Refresh()
     {
-        SetLabel(_clockFace, $"岛时 {FormatMinutes(Clock.MinuteOfDay)} · 剧情 {FormatMinutes(Clock.StoryMinuteOfDay)}");
+        SetLabel(_clockFace, $"岛时 {FormatClock(clock.MinuteOfDay)} · 剧情 {FormatClock(clock.StoryMinuteOfDay)}");
         RefreshRate();
         RefreshDaylight();
-        _beaconPower.SetPressedNoSignal(_beacon.Powered);
+        _beaconPower.SetPressedNoSignal(beacon.Powered);
     }
 
     private void RefreshRate()
     {
-        double rate = Clock.RateMultiplier;
+        double rate = clock.RateMultiplier;
         SetNumber(_clockRate, rate);
         double slider = rate + ClockSliderOffset;
         if (!Mathf.IsEqualApprox(_clockSlider.Value, slider))
@@ -228,8 +238,8 @@ public partial class RuntimeDebugConsole
 
     private void RefreshDaylight()
     {
-        string time = FormatMinutes(Clock.Daylight.MinuteOfDay);
-        var mode = Clock.DaylightMode;
+        string time = FormatClock(clock.Daylight.MinuteOfDay);
+        var mode = clock.DaylightMode;
         SetButtonText(_daylightMenu, mode switch
         {
             DaylightMode.FollowingStory => $"天光预览 · {time}",
@@ -239,6 +249,7 @@ public partial class RuntimeDebugConsole
         });
         bool held = mode == DaylightMode.StoryHold;
         _daylightMenu.Disabled = held;
+        _daylightAvailability.Visible = held;
         var popup = _daylightMenu.GetPopup();
         popup.SetItemDisabled(popup.GetItemIndex((int)DaylightAction.Unlock), mode != DaylightMode.DeveloperPreview);
         if (held)
@@ -247,9 +258,6 @@ public partial class RuntimeDebugConsole
             CloseDaylightEditor();
         }
     }
-
-    private static string FormatMinutes(int minutes) =>
-        FormatTime(new(minutes / IslandClock.MinutesPerHour, minutes % IslandClock.MinutesPerHour));
 
     private static string FormatTime(TimeOnly time) => time.ToString(TimeFormat, CultureInfo.InvariantCulture);
 }

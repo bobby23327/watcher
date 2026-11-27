@@ -1,95 +1,133 @@
 using Godot;
 using System;
 using System.Collections.Generic;
+using System.Linq;
+using static DebugConsoleControls;
 
 public partial class RuntimeDebugConsole
 {
-    private readonly record struct SearchEntry(Page Page, Control Target, string Caption, string Keywords);
-    private static readonly Page[] Pages = Enum.GetValues<Page>();
-    private static readonly Color DockBackground = new(0.047f, 0.075f, 0.092f, 0.98f);
-    private static readonly Color DockBorder = new(0.28f, 0.38f, 0.42f);
-    private static readonly Color HeadingColor = new(0.93f, 0.82f, 0.62f);
-    private static readonly Color MutedText = new(0.73f, 0.83f, 0.87f);
-    private static readonly Color ErrorColor = new(1f, 0.72f, 0.57f);
+    private const string ThemePath = "res://game/debug/debug_console.tres";
     private const int OverlayLayer = 20;
-    private const int DockWidth = 456;
-    private const int DockInset = 14;
-    private const int PanelPadding = 13;
-    private const int RowGap = 8;
-    private const int HeaderSize = 22;
-    private const int FieldWidth = 105;
-    private const int TabColumns = 3;
+    private const int DockInset = 12;
+    private const int MinimumDockWidth = 366;
+    private const int MaximumDockWidth = 500;
+    private const float DockFraction = 1f / 3f;
+    private const int TitleSize = 22;
+    private const int TabHeight = 30;
+    private const int CloseWidth = 32;
 
     private PanelContainer _dock, _flightStrip;
-    private Label _actionStatus, _loadingStatus;
+    private Label _actionStatus, _loadingStatus, _placeStatus, _sourceStatus;
     private LineEdit _search;
+    private HBoxContainer _pageTabs;
     private ScrollContainer _scroll;
     private VBoxContainer _pageStack, _results;
-    private bool _searching;
-    private readonly Dictionary<Page, VBoxContainer> _contents = new();
-    private readonly Dictionary<Page, Button> _tabs = new();
-    private readonly List<MenuButton> _menus = new();
-    private readonly List<SearchEntry> _searchIndex = new();
+    private readonly Dictionary<DebugPanelGroup, Button> _groupTabs = new();
+    private readonly Dictionary<DebugPanelId, Button> _panelTabs = new();
+    private readonly Dictionary<DebugPanelGroup, DebugPanelDefinition> _lastPanel = new();
+
+    private bool Searching => !string.IsNullOrWhiteSpace(_search.Text);
 
     private void BuildLayout()
     {
         Layer = OverlayLayer;
-        _dock = new PanelContainer { Name = "ConsoleDock" };
-        _dock.AddThemeStyleboxOverride("panel", DockStyle());
+        var theme = GD.Load<Theme>(ThemePath)
+            ?? throw new InvalidOperationException($"Missing console theme at {ThemePath}.");
+        _dock = new PanelContainer { Name = "ConsoleDock", Theme = theme };
         AddChild(_dock);
         _dock.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.RightWide);
-        _dock.OffsetLeft = -DockWidth - DockInset;
-        _dock.OffsetRight = -DockInset;
+        _dock.GrowHorizontal = Control.GrowDirection.Begin;
         _dock.OffsetTop = DockInset;
         _dock.OffsetBottom = -DockInset;
-
         var stack = AddColumn(_dock);
         BuildHeader(stack);
         BuildTabs(stack);
         BuildContentArea(stack);
-        _actionStatus = AddReading(stack, "ActionStatus");
+        _actionStatus = AddReading(stack, "ActionStatus", wrap: true);
         _actionStatus.Hide();
-        BuildFlightStrip();
+        BuildFlightStrip(theme);
+    }
+
+    private void FitDock()
+    {
+        float viewportWidth = _viewport.GetVisibleRect().Size.X;
+        float width = Mathf.Min(Mathf.Max(0, viewportWidth - 2 * DockInset),
+            Mathf.Clamp(viewportWidth * DockFraction, MinimumDockWidth, MaximumDockWidth));
+        _dock.OffsetRight = -DockInset;
+        _dock.OffsetLeft = -DockInset - width;
     }
 
     private void BuildHeader(VBoxContainer stack)
     {
         var header = AddRow(stack);
-        var title = new Label { Text = "调试控制台", SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
-        title.AddThemeFontSizeOverride("font_size", HeaderSize);
-        title.AddThemeColorOverride("font_color", HeadingColor);
-        header.AddChild(title);
-        var close = AddButton(header, "CloseConsole", "关闭", () => CloseRequested?.Invoke());
+        var title = AddReading(header, "", "调试控制台", "DebugHeading");
+        title.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+        title.AddThemeFontSizeOverride("font_size", TitleSize);
+        var close = AddButton(header, "CloseConsole", "×", () => CloseRequested?.Invoke());
+        close.ThemeTypeVariation = "DebugTab";
+        close.CustomMinimumSize = new(CloseWidth, TabHeight);
         close.TooltipText = "关闭控制台  Esc / `";
-        _search = new LineEdit { Name = "Search", PlaceholderText = "搜索参数、操作或机位", ClearButtonEnabled = true };
+        var context = AddRow(stack);
+        _placeStatus = AddReading(context, "ConsoleContext");
+        _placeStatus.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
+        _placeStatus.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+        _sourceStatus = AddReading(context, "WeatherSource", variant: "DebugAccent");
+        BuildSearch(stack);
+        _loadingStatus = AddReading(stack, "LoadingStatus", LoadingMessage, "DebugWarning");
+    }
+
+    private void BuildSearch(VBoxContainer stack)
+    {
+        var row = AddRow(stack);
+        _search = new LineEdit
+        {
+            Name = "Search", PlaceholderText = "搜索参数、操作或机位", ClearButtonEnabled = true,
+            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill
+        };
         _search.TextChanged += Search;
-        _search.TextSubmitted += JumpToSearchResult;
-        stack.AddChild(_search);
-        _loadingStatus = AddReading(stack, "LoadingStatus");
-        _loadingStatus.Text = LoadingMessage;
+        _search.TextSubmitted += JumpToFirstResult;
+        _search.GuiInput += MoveToSearchResults;
+        row.AddChild(_search);
+        AddReading(row, "SearchShortcut", "Ctrl+K").SizeFlagsVertical = Control.SizeFlags.ShrinkCenter;
     }
 
     private void BuildTabs(VBoxContainer stack)
     {
-        var grid = new GridContainer { Columns = TabColumns };
-        stack.AddChild(grid);
-        foreach (Page page in Pages)
+        var groups = AddRow(stack);
+        _pageTabs = AddRow(stack);
+        foreach (var group in _definitions.Values.GroupBy(panel => panel.Group))
         {
-            var tab = AddButton(grid, page + "Tab", PageTitle(page), () => SelectPage(page));
-            tab.ToggleMode = true;
-            tab.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
-            _tabs.Add(page, tab);
+            var first = group.First();
+            _lastPanel.Add(group.Key, first);
+            var groupButton = AddTab(groups, group.Key + "Tab", GroupTitle(group.Key),
+                () => SelectPanel(_lastPanel[group.Key]));
+            _groupTabs.Add(group.Key, groupButton);
+            if (group.Count() == 1) continue;
+            foreach (var page in group)
+            {
+                var tab = AddTab(_pageTabs, page.Id.Value + "Tab", page.Title, () => SelectPanel(page));
+                _panelTabs.Add(page.Id, tab);
+            }
         }
+    }
+
+    private static Button AddTab(Control parent, string name, string title, Action choose)
+    {
+        var tab = AddButton(parent, name, title, choose);
+        tab.ThemeTypeVariation = "DebugTab";
+        tab.CustomMinimumSize = new(0, TabHeight);
+        tab.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
+        tab.ToggleMode = true;
+        tab.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+        return tab;
     }
 
     private void BuildContentArea(VBoxContainer stack)
     {
         _scroll = new ScrollContainer
         {
-            Name = "ConsoleScroll",
-            SizeFlagsVertical = Control.SizeFlags.ExpandFill,
-            HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
-            FollowFocus = true
+            Name = "ConsoleScroll", SizeFlagsVertical = Control.SizeFlags.ExpandFill,
+            HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled, FollowFocus = true
         };
         stack.AddChild(_scroll);
         _pageStack = AddColumn(_scroll);
@@ -98,223 +136,72 @@ public partial class RuntimeDebugConsole
         _results.Name = "SearchResults";
     }
 
-    private void BuildFlightStrip()
+    private void BuildFlightStrip(Theme theme)
     {
-        _flightStrip = new PanelContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
-        _flightStrip.AddThemeStyleboxOverride("panel", DockStyle());
+        _flightStrip = new PanelContainer { Theme = theme, MouseFilter = Control.MouseFilterEnum.Ignore };
         AddChild(_flightStrip);
         _flightStrip.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.CenterTop);
         _flightStrip.OffsetTop = DockInset;
         _flightStrip.GrowHorizontal = Control.GrowDirection.Both;
-        _flightStrip.AddChild(new Label
+        AddReading(_flightStrip, "FlightHint", "自由飞行   WASD 移动   空格 / Q 升降   Shift 加速   ` 面板   Esc 返回", "Label");
+    }
+
+    private void RefreshHeader()
+    {
+        SetLabel(_placeStatus, $"{_state.CameraTitle()}  ·  岛时 {FormatClock(_state.Clock.MinuteOfDay)}");
+        bool overridden = _state.Weather.HasAirOverrides;
+        string source = _state.Weather.ControlMode switch
         {
-            Name = "FlightHint",
-            Text = "自由飞行   WASD 移动   空格 / Q 升降   Shift 加速   ` 面板   Esc 返回",
-            MouseFilter = Control.MouseFilterEnum.Ignore
-        });
+            WeatherControlMode.Automatic => "自动天气",
+            WeatherControlMode.Directed => "编排天气",
+            WeatherControlMode.PresetPreview => "预设预览",
+            _ => throw new ArgumentOutOfRangeException(nameof(_state.Weather.ControlMode))
+        };
+        _sourceStatus.ThemeTypeVariation = overridden ? "DebugWarning" : "DebugAccent";
+        SetLabel(_sourceStatus, overridden ? $"{source} · 手动覆盖" : source);
     }
 
-    private static StyleBoxFlat DockStyle() => new()
+    private void SelectPanel(DebugPanelDefinition panel)
     {
-        BgColor = DockBackground,
-        BorderColor = DockBorder,
-        BorderWidthLeft = 1, BorderWidthRight = 1, BorderWidthTop = 1, BorderWidthBottom = 1,
-        CornerRadiusTopLeft = 8, CornerRadiusTopRight = 8, CornerRadiusBottomLeft = 8, CornerRadiusBottomRight = 8,
-        ContentMarginLeft = PanelPadding, ContentMarginRight = PanelPadding,
-        ContentMarginTop = PanelPadding, ContentMarginBottom = PanelPadding
-    };
-
-    private VBoxContainer CreatePage(Page page)
-    {
-        var body = AddColumn(_pageStack);
-        body.Name = page + "Page";
-        _contents.Add(page, body);
-        return body;
-    }
-
-    private void SelectPage(Page page)
-    {
-        if (!_contents.ContainsKey(page)) throw new ArgumentOutOfRangeException(nameof(page));
-        while (TryDismissPopup()) { }
-        _page = page;
-        if (_searching) _search.Text = string.Empty;
-        _searching = false;
+        DismissPagePopups();
+        _selected = panel;
+        _lastPanel[panel.Group] = panel;
+        ClearSearch();
         _scroll.ScrollVertical = 0;
         UpdateContent();
-        RefreshCurrentPage();
+        Refresh();
     }
 
     private void UpdateContent()
     {
+        bool searching = Searching;
         _loadingStatus.Visible = _loading;
-        _results.Visible = _searching;
-        foreach (Page page in Pages)
+        _results.Visible = searching;
+        UpdateTabs(searching);
+        SwitchActive(!searching && Available(_selected) ? GetOrBuild(_selected) : null);
+        if (searching) RebuildResults(_search.Text.Trim());
+    }
+
+    private void UpdateTabs(bool searching)
+    {
+        foreach (var (group, tab) in _groupTabs)
+            tab.SetPressedNoSignal(!searching && _selected.Group == group);
+        bool showSubtabs = false;
+        foreach (var (page, tab) in _panelTabs)
         {
-            _tabs[page].SetPressedNoSignal(!_searching && _page == page);
-            _contents[page].Visible = !_searching && _page == page && (!_loading || page == Page.Diagnostics);
+            tab.Visible = !searching && _definitions[page].Group == _selected.Group;
+            tab.SetPressedNoSignal(!searching && _selected.Id == page);
+            showSubtabs |= tab.Visible;
         }
-        if (_searching) RebuildResults(_search.Text.Trim());
+        _pageTabs.Visible = showSubtabs;
     }
 
-    private void Search(string text)
+    private static string GroupTitle(DebugPanelGroup group) => group switch
     {
-        _searching = !string.IsNullOrWhiteSpace(text);
-        _scroll.ScrollVertical = 0;
-        UpdateContent();
-        if (!_searching) RefreshCurrentPage();
-    }
-
-    private void JumpToSearchResult(string text)
-    {
-        if (!_searching) return;
-        foreach (var entry in _searchIndex)
-        {
-            if (!Matches(entry, text.Trim())) continue;
-            Navigate(entry);
-            return;
-        }
-    }
-
-    private void RebuildResults(string query)
-    {
-        foreach (Node child in _results.GetChildren())
-        {
-            _results.RemoveChild(child);
-            child.QueueFree();
-        }
-        foreach (var entry in _searchIndex)
-        {
-            if (!Matches(entry, query)) continue;
-            var result = AddButton(_results, "", $"{PageTitle(entry.Page)}  ›  {entry.Caption}", () => Navigate(entry));
-            result.Alignment = HorizontalAlignment.Left;
-        }
-        if (_results.GetChildCount() == 0)
-            AddReading(_results, "").Text = "没有匹配项";
-    }
-
-    private bool Matches(SearchEntry entry, string query) =>
-        (!_loading || entry.Page == Page.Diagnostics) &&
-        entry.Keywords.Contains(query, StringComparison.OrdinalIgnoreCase);
-
-    private void Navigate(SearchEntry entry)
-    {
-        SelectPage(entry.Page);
-        Callable.From(() =>
-        {
-            if (!IsInstanceValid(this) || !IsInsideTree() || !entry.Target.IsVisibleInTree()) return;
-            _scroll.EnsureControlVisible(entry.Target);
-            if (entry.Target.FocusMode != Control.FocusModeEnum.None) entry.Target.GrabFocus();
-        }).CallDeferred();
-    }
-
-    private void Index(Page page, Control target, string caption, string keywords) =>
-        _searchIndex.Add(new(page, target, caption, $"{PageTitle(page)} {caption} {keywords}"));
-
-    private static string PageTitle(Page page) => page switch
-    {
-        Page.Weather => "天气",
-        Page.Time => "时钟与灯光",
-        Page.Sea => "海况",
-        Page.Render => "渲染",
-        Page.Camera => "镜头",
-        Page.Diagnostics => "诊断",
-        _ => throw new ArgumentOutOfRangeException(nameof(page), page, "Unknown debug page.")
+        DebugPanelGroup.Environment => "环境",
+        DebugPanelGroup.Render => "渲染",
+        DebugPanelGroup.Camera => "镜头",
+        DebugPanelGroup.Diagnostics => "诊断",
+        _ => throw new ArgumentOutOfRangeException(nameof(group), group, "Unknown debug group.")
     };
-
-    private static VBoxContainer AddColumn(Control parent)
-    {
-        var column = new VBoxContainer();
-        column.AddThemeConstantOverride("separation", RowGap);
-        parent.AddChild(column);
-        return column;
-    }
-
-    private static HBoxContainer AddRow(Control parent)
-    {
-        var row = new HBoxContainer();
-        row.AddThemeConstantOverride("separation", RowGap);
-        parent.AddChild(row);
-        return row;
-    }
-
-    private static Button AddButton(Control parent, string name, string text, Action action)
-    {
-        var button = new Button { Text = text };
-        if (name.Length > 0) button.Name = name;
-        button.Pressed += action;
-        parent.AddChild(button);
-        return button;
-    }
-
-    private static Label AddReading(Control parent, string name)
-    {
-        var label = new Label { AutowrapMode = TextServer.AutowrapMode.WordSmart };
-        if (name.Length > 0) label.Name = name;
-        label.AddThemeColorOverride("font_color", MutedText);
-        parent.AddChild(label);
-        return label;
-    }
-
-    private static void SetLabel(Label label, string text)
-    {
-        if (label.Text != text) label.Text = text;
-    }
-
-    private static void SetButtonText(Button button, string text)
-    {
-        if (button.Text != text) button.Text = text;
-    }
-
-    private static SpinBox AddNumber(VBoxContainer parent, string name, string title, string suffix,
-        double maximum, double step)
-    {
-        var row = AddRow(parent);
-        row.AddChild(new Label { Text = title, SizeFlagsHorizontal = Control.SizeFlags.ExpandFill });
-        var field = new SpinBox
-        {
-            Name = name,
-            MaxValue = maximum,
-            Step = step,
-            Suffix = suffix,
-            CustomMinimumSize = new Vector2(FieldWidth, 0)
-        };
-        row.AddChild(field);
-        return field;
-    }
-
-    private static HSlider AddSlider(VBoxContainer parent, string name)
-    {
-        var slider = new HSlider { Name = name, Scrollable = false };
-        parent.AddChild(slider);
-        return slider;
-    }
-
-    private void BindQuantity(SpinBox number, HSlider slider, Action<double> apply, Func<double, string> describe)
-    {
-        number.Share(slider);
-        bool dragging = false;
-        slider.DragStarted += () => dragging = true;
-        slider.DragEnded += changed =>
-        {
-            dragging = false;
-            if (changed && CanApply()) ShowAction(describe(number.Value));
-        };
-        number.ValueChanged += value =>
-        {
-            if (!CanApply()) return;
-            if (!double.IsFinite(value) || value < number.MinValue || value > number.MaxValue)
-            {
-                ShowAction($"请输入 {number.MinValue:0.##}–{number.MaxValue:0.##} 范围内的数值", failed: true);
-                return;
-            }
-            apply(value);
-            if (!dragging) ShowAction(describe(value));
-        };
-    }
-
-    private static void SetNumber(SpinBox number, double value)
-    {
-        if (!number.GetLineEdit().IsEditing() && !Mathf.IsEqualApprox(number.Value, value))
-            number.SetValueNoSignal(value);
-    }
 }

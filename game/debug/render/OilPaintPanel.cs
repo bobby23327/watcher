@@ -88,7 +88,12 @@ public partial class OilPaintPanel : PanelContainer
 
     internal void Unbind() => _visit = null;
 
-    internal void UseEmbeddedLayout() => GetNode<Button>("%Close").Hide();
+    internal void UseEmbeddedLayout()
+    {
+        RemoveThemeStyleboxOverride("panel");
+        ThemeTypeVariation = "DebugSection";
+        GetNode<Control>("Stack/Header").Hide();
+    }
 
     internal void SetEditingEnabled(bool enabled)
     {

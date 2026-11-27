@@ -240,7 +240,7 @@ public partial class Main : IslandVisit
         bool available = !_confirmRecovery.Visible && !_mouseCaptureSuspended;
         bool sessionHandled = available && input switch
         {
-            InputEventKey { Pressed: true, Echo: false } key => HandleSessionKey(key.PhysicalKeycode),
+            InputEventKey { Pressed: true, Echo: false } key => HandleSessionKey(key.PhysicalKeycode, key),
             InputEventJoypadButton { Pressed: true, ButtonIndex: JoyButton.Start } => HandleSessionKey(Key.Escape),
             InputEventJoypadButton { Pressed: true, ButtonIndex: JoyButton.B } when _session != Session.Patrol
                 => HandleSessionKey(Key.Escape),
@@ -252,7 +252,7 @@ public partial class Main : IslandVisit
             GetViewport().SetInputAsHandled();
     }
 
-    private bool HandleSessionKey(Key key)
+    private bool HandleSessionKey(Key key, InputEventKey keyboard = null)
     {
         if (_session == Session.Settings)
         {
@@ -260,7 +260,7 @@ public partial class Main : IslandVisit
             _settings.SaveAndClose();
             return true;
         }
-        if (CanUseDebugTools && HandleDebugKey(key)) return true;
+        if (CanUseDebugTools && HandleDebugKey(key, keyboard)) return true;
         if (key != Key.Escape) return false;
         if (_session == Session.ReturningToBerth) _voyage.CancelMenuRecovery();
         SetSession(_session == Session.PauseMenu ? Session.Patrol : Session.PauseMenu);

@@ -39,7 +39,7 @@ public partial class CoastalWindTest : AsyncSceneTest
 
     private async Task VerifyOffshoreRise(RuntimeDebugConsole console, Weather weather)
     {
-        console.ShowPanel(RuntimeDebugConsole.Page.Sea);
+        console.ShowPanel(DebugSeaPanel.Id);
         var slider = StationConsoleFixture.Widget<HSlider>(console, "OffshoreRiseSlider");
         var number = StationConsoleFixture.Widget<SpinBox>(console, "OffshoreRise");
         await StationConsoleFixture.Reveal(this, slider);
@@ -54,9 +54,9 @@ public partial class CoastalWindTest : AsyncSceneTest
             return weather.SampleHeight(point) - flat;
         }
         VerifyRiseProfile(RiseAt, rise);
-        console.ShowPanel(RuntimeDebugConsole.Page.Weather);
+        console.ShowPanel(DebugWeatherPanel.Id);
         StationConsoleFixture.Replay(console, WeatherPreset.DeadCalm);
-        console.ShowPanel(RuntimeDebugConsole.Page.Sea);
+        console.ShowPanel(DebugSeaPanel.Id);
         Require(slider.Value == rise && weather.OffshoreRiseMeters == rise, "A preset reset the offshore rise.");
     }
 
@@ -76,10 +76,11 @@ public partial class CoastalWindTest : AsyncSceneTest
 
     private async Task VerifyControls(RuntimeDebugConsole console, Weather weather)
     {
-        console.ShowPanel(RuntimeDebugConsole.Page.Weather);
+        console.ShowPanel(DebugWeatherPanel.Id);
         var dial = StationConsoleFixture.Widget<WindDirectionDial>(console, "WindDial");
         var windSlider = StationConsoleFixture.Widget<HSlider>(console, "WindSlider");
         var rainSlider = StationConsoleFixture.Widget<HSlider>(console, "RainSlider");
+        console.RevealControl("WindDial");
         await StationConsoleFixture.Reveal(this, dial);
         DragCompass(dial, weather);
         await StationConsoleFixture.Reveal(this, windSlider);

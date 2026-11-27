@@ -1,5 +1,6 @@
 using Godot;
 using System;
+using System.Collections.Generic;
 
 public partial class Main
 {
@@ -36,19 +37,24 @@ public partial class Main
         DebugLog = null;
     }
 
-    private bool HandleDebugKey(Key key)
+    private bool HandleDebugKey(Key key, InputEventKey keyboard)
     {
         switch (key)
         {
+            case Key.K when keyboard is { CtrlPressed: true, AltPressed: false, MetaPressed: false }:
+                OpenDebugConsole();
+                if (_debugInteraction == DebugInteraction.Panel) DebugConsole.FocusSearch();
+                return true;
             case Key.Quoteleft:
                 if (_debugInteraction == DebugInteraction.Panel) CloseDebugConsole();
                 else OpenDebugConsole();
                 return true;
             case Key.Escape when _debugInteraction != DebugInteraction.Closed:
-                if (DebugConsole?.TryDismissPopup() != true) CloseDebugConsole();
+                if (DebugConsole?.TryDismissOverlay() != true) CloseDebugConsole();
                 return true;
             case Key.F3:
-                OpenDebugConsole(RuntimeDebugConsole.Page.Render);
+                OpenDebugConsole(DebugRenderPanel.Id);
+                DebugConsole?.RevealControl(DebugRenderPanel.PaintParametersTarget);
                 return true;
             case Key.F2:
             case Key.F4:
@@ -78,7 +84,7 @@ public partial class Main
         }
     }
 
-    private void OpenDebugConsole(RuntimeDebugConsole.Page? page = null)
+    private void OpenDebugConsole(DebugPanelId? page = null)
     {
         if (!CanUseDebugTools || _confirmRecovery.Visible || _session is Session.Settings or Session.WindowUnfocused or Session.ReturningToBerth)
             return;
@@ -110,7 +116,7 @@ public partial class Main
         {
             console.AddChild(points);
             AddChild(console);
-            console.Bind(this, DebugLog, ObservationPoint.AttachAll(points, Station), ReadDebugStatus);
+            BindConsolePanels(console, ObservationPoint.AttachAll(points, Station));
         }
         catch
         {
@@ -121,21 +127,31 @@ public partial class Main
         BindDebugConsole(console);
     }
 
+    private void BindConsolePanels(RuntimeDebugConsole console, IReadOnlyList<ObservationPoint> points)
+    {
+        var state = new DebugConsoleState(() => !CanAdjustWorld, DebugViewTitle, Station.Clock, Station.Ocean);
+        var cameras = new DebugCameraPanel.Commands(RestorePlayerLens, StartDebugFlight, InspectViewpoint);
+        console.Bind(state, DebugLog, actions =>
+        [
+            ..DebugEnvironmentPanels.Register(Station, actions),
+            DebugRenderPanel.Register(this, actions),
+            DebugCameraPanel.Register(points, ReadDebugStatus, cameras, actions),
+            DebugDiagnosticsPanel.Register(DebugLog, ReadDebugStatus)
+        ]);
+    }
+
+    private string DebugViewTitle() =>
+        IsInstanceValid(DebugCamera) && DebugCamera.Current ? DebugCamera.ViewTitle : "玩家镜头";
+
     private void BindDebugConsole(RuntimeDebugConsole console)
     {
         console.CloseRequested += CloseDebugConsole;
-        console.PlayerViewRequested += RestorePlayerLens;
-        console.FlightRequested += StartDebugFlight;
-        console.ViewpointRequested += InspectViewpoint;
         console.TreeExiting += OnDebugConsoleExiting;
     }
 
     private void UnbindDebugConsole(RuntimeDebugConsole console)
     {
         console.CloseRequested -= CloseDebugConsole;
-        console.PlayerViewRequested -= RestorePlayerLens;
-        console.FlightRequested -= StartDebugFlight;
-        console.ViewpointRequested -= InspectViewpoint;
         console.TreeExiting -= OnDebugConsoleExiting;
     }
 
@@ -253,11 +269,11 @@ public partial class Main
         var position = camera.GlobalPosition;
         string playerState = Player.Piloting ? "驾驶" : $"{Player.CurrentMedium} / {Player.CurrentMovement}";
         string seaState = $"{Station.Ocean.Preset} · 潮位 {Station.Ocean.Sea.TideLevel:0.00} m";
-        if (_voyage == null) return new(false, position, "场景坐标", playerState, "未启用航程", seaState);
+        if (_voyage == null) return new(position, "场景坐标", playerState, "未启用航程", seaState);
         var chartPosition = _voyage.ChartPosition(position);
         position = new Vector3((float)chartPosition.X, (float)chartPosition.Y, (float)chartPosition.Z);
         string voyageState = _voyage.IsPlacing ? "正在恢复航程" :
             $"船速 {_voyage.Boat.VelocityXZ.Length():0.0} m/s · {_voyage.Boat.Mooring}";
-        return new(_voyage.IsPlacing, position, "海图坐标", playerState, voyageState, seaState);
+        return new(position, "海图坐标", playerState, voyageState, seaState);
     }
 }
