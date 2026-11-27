@@ -25,7 +25,7 @@
 | 浪尖飞沫 | `Spindrift` 从实时破浪面释放水珠和细雾。风暴中强风将部分雾沫沿风向拉成长尾；下坠够快的水珠碰到海面后，原槽位短暂续绘随浪升降的小溅花。两种效果共用原有粒子池和场景深度遮挡。[飞沫与回落](../../world/weather/spindrift_process.gdshader) · [渲染回归](../../tests/SpindriftRender.gd) |
 | 飞沫分辨率 | 「浪花分辨率」默认用主视口全分辨率。半分模式按观察相机汇集岸边浪花和工作艇的大水束，在共享子视口取 HDR 和深度，经主场景深度感知合成后进入油画。船边水束根部和细水珠保持全分辨率。岸浪在 D3D12 使用固定 MultiMesh，其他支持后端可用 indirect；高覆盖与远景低覆盖耗时分布见专项记录。[模式入口](../../world/weather/Surf.cs) · [GPU 绘制](../../world/weather/shore_impact/CoastalSprayDraw.cs) · [半分辨率合成](../../world/weather/shore_impact/ShoreSprayResolveEffect.cs) · [画质回归](../tasks/shared-shore-spray.md) |
 
-近景细丝按像素所覆盖的世界范围和视距渐退，水线羽化仍按实际退水深度计算。`ShoreVolumeRender` 可加 `--capture-optics` 输出同波相的液丝开关和侧光、逆光对照，路径为 `.godot/shore-optics-validation/fixture/`。[图形回归](../../tests/ShoreVolumeRender.gd)
+近景细丝按像素所覆盖的世界范围和视距渐退，水线羽化仍按实际退水深度计算。全分辨率的主水帘和侧翼在接近波面时逐片元重采样浪高，提前衰减与海面交接处的白水，减轻海面深度裁切产生的硬边。半分辨率沿用合成阶段的深度渐隐。`ShoreVolumeRender` 可加 `--capture-optics` 输出同波相的液丝开关和侧光、逆光对照，路径为 `.godot/shore-optics-validation/fixture/`。[水帘交接](../../world/weather/shore_impact/coastal_spray_surface.gdshaderinc) · [图形回归](../../tests/ShoreVolumeRender.gd)
 
 ## 水线、湿膜与玩家风暴镜头
 

@@ -58,6 +58,8 @@ const float SURGE_EDGE_FADE_UV = 0.035;
 const float ATLAS_WATERLINE_V = 0.965;
 const vec2 ROOT_FEATHER_UV = vec2(0.032, 0.118);
 const vec2 ROOT_EXPOSURE_M = vec2(0.36, 1.85);
+const vec2 CURTAIN_CONTACT_REFINE_M = vec2(0.70, 1.85);
+const vec2 CURTAIN_WATER_FADE_M = vec2(0.06, 0.58);
 const float SHEET_BOTTOM_FEATHER_UV = 0.045;
 const vec2 SPRAY_ATLAS_TILES = vec2(8.0);
 const vec2 SURGE_ATLAS_TILES = vec2(16.0, 8.0);
@@ -505,8 +507,23 @@ vec3 relit_spray_normal(vec3 relief) {
     return normalize(mat3(right, cross(front, right), front) * relief);
 }
 
+float spray_water_contact_alpha() {
+    float clearance = spray_contact_or_mist_center.w;
+#ifndef COASTAL_HALF_PASS
+    if (use_spray_history && (lane == SURGE_LEAD || lane == SURGE_FLANK) && clearance < CURTAIN_CONTACT_REFINE_M.y) {
+        // Close to the waves, interpolated vertex heights can leave opaque coverage right at the hardware depth cut.
+        vec3 coast = spray_contact_or_mist_center.xyz;
+        float sampled_clearance = coast.y - spray_water_height(coast.xz);
+        float vertex_weight = smoothstep(CURTAIN_CONTACT_REFINE_M.x, CURTAIN_CONTACT_REFINE_M.y, clearance);
+        float refined = mix(min(clearance, sampled_clearance), clearance, vertex_weight);
+        return smoothstep(CURTAIN_WATER_FADE_M.x, CURTAIN_WATER_FADE_M.y, refined);
+    }
+#endif
+    return smoothstep(-0.09, surge_sheet() ? 0.36 : 0.12, clearance);
+}
+
 float spray_contact_alpha() {
-    float water = smoothstep(-0.09, surge_sheet() ? 0.36 : 0.12, spray_contact_or_mist_center.w);
+    float water = spray_water_contact_alpha();
     if (!use_spray_history) return water;
     float gap = spray_land_gap(spray_contact_or_mist_center.xyz);
     return water * smoothstep(SHORE_SOFT_CONTACT_M.x, SHORE_SOFT_CONTACT_M.y, gap);
