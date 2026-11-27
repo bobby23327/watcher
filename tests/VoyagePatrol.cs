@@ -6,7 +6,7 @@ using System.Threading.Tasks;
 public partial class VoyagePatrol : AsyncSceneTest
 {
     private const string GameScene = "res://game/main.tscn";
-    private const string HomeLandingScene = "res://world/voyage/island/station_landing.tscn";
+    private const string HomeLandingScene = "res://world/voyage/island/watch_berth.tscn";
     private const string Use = "patrol_interact";
     private const string Tie = "voyage_tie";
     private const string Tune = "voyage_beacon";

@@ -1,5 +1,6 @@
 using Godot;
 using System;
+using System.Linq;
 using System.Threading.Tasks;
 
 public partial class StationSmoke : AsyncSceneTest
@@ -9,7 +10,7 @@ public partial class StationSmoke : AsyncSceneTest
     public const int SampleFrames = 40;
     public const float StairWalkRadius = 2.7f;
     public const float StairLookahead = 0.12f;
-    public const int MaxStairSteps = 850;
+    private const float StairTimingAllowance = 1.5f;
     private int _failures = 0;
 
     protected override async Task RunTest()
@@ -24,6 +25,7 @@ public partial class StationSmoke : AsyncSceneTest
         await VerifyEnvironmentPlayback(survey);
         await VerifyStoryTimeHold(survey);
         await VerifyBuoy(station);
+        await VerifyTideOnRock(station);
         await VerifyShelter(survey);
         await VerifyWalkEditor(survey);
         await VerifyDoorway(survey);
@@ -43,11 +45,11 @@ public partial class StationSmoke : AsyncSceneTest
 
     private void VerifyMovingStoneReflectionFrame(WatchStation station)
     {
-        var island = station.GetNode<Island>("BasaltIsland");
-        var stair = island.GetNode<MeshInstance3D>("Satellite/PilotsLookoutTrail");
+        var island = station.GetNode<WindowStationIsland>("BasaltIsland");
+        var stair = island.GetNode<MeshInstance3D>("StationStructures/SummitPath");
         var stone = (ShaderMaterial)stair.MaterialOverride;
         var original = station.Transform;
-        var localPoint = new Vector3(-40.1f, 16.5f, 32f);
+        var localPoint = island.Layout["summit_route"].AsVector3Array()[1];
         station.Transform = new Transform3D(new Basis(Vector3.Up, 0.4f), new Vector3(73, 4, 28)) * original;
         island.ForceUpdateTransform();
         var frame = stone.GetShaderParameter("stone_coast_from_world").AsTransform3D();
@@ -144,7 +146,7 @@ public partial class StationSmoke : AsyncSceneTest
         var weather = station.Ocean;
         var sky = weather.GetNode<MaritimeLight>("MaritimeAir").Clouds;
         var water = (ShaderMaterial)weather.GetNode<Ocean>("Sea").MaterialOverride;
-        var grass = station.GetNode<MeshInstance3D>("BasaltIsland/FescueLichenAndSalt");
+        var grass = station.GetNode<GeometryInstance3D>("BasaltIsland/CoastalHabitat/PineSites/HeadlandPine/Crown");
         var beacon = station.RequireFixture<LighthouseBeacon>("lighthouse_beacon");
         return new(station.Clock.Hour, sky.GetShaderParameter("cloud_clock").AsSingle(),
             water.GetShaderParameter("wave_clock").AsSingle(), grass.GetInstanceShaderParameter("environment_seconds").AsSingle(),
@@ -206,6 +208,23 @@ public partial class StationSmoke : AsyncSceneTest
             Check(Mathf.Abs(hull.GlobalPosition.Y - height) < SurfaceTolerance, "Buoy detached from the wave surface.");
         }
         Check(travel > SurfaceTolerance, "The blue-hour water surface must move over time.");
+    }
+
+    private async Task VerifyTideOnRock(WatchStation station)
+    {
+        var coast = station.GetNode<WindowStationIsland>("BasaltIsland");
+        var face = GetNodesInGroup("coastal_wet_receiver").OfType<MeshInstance3D>().First(coast.IsAncestorOf);
+        var film = (ShaderMaterial)face.MaterialOverride;
+        var sea = station.Ocean.Sea;
+        const float highWater = 0.9f;
+        sea.SetTideLevel(highWater);
+        for (int frame = 0; frame < 3; frame++) await ToSignal(this, SceneTree.SignalName.ProcessFrame);
+        Check(Mathf.IsEqualApprox(sea.TideLevel, highWater), "The live tide did not reach the survey.");
+        if (RenderingServer.GetRenderingDevice() != null)
+            Check(film.GetShaderParameter("coastal_wet_enabled").AsBool() &&
+                Mathf.IsEqualApprox(film.GetShaderParameter("coastal_tide_level").AsSingle(), highWater),
+                "The shoreline film did not follow the live tide.");
+        sea.ResumeClockTide();
     }
 
     private async Task VerifyShelter(Survey survey)
@@ -395,7 +414,10 @@ public partial class StationSmoke : AsyncSceneTest
         rig.SetPhysicsProcess(false);
         body.GlobalPosition = quarters.ToGlobal(new Vector3(StairWalkRadius, 0.12f, 0));
         body.Velocity = Vector3.Zero;
-        for (int tick = 0; tick < MaxStairSteps; tick++)
+        var radius = quarters.GlobalBasis.X.Length() * StairWalkRadius;
+        var twoFlights = 2f * Mathf.Tau * radius + landing.GlobalPosition.Y - body.GlobalPosition.Y;
+        int budget = Mathf.CeilToInt(twoFlights / body.WalkingSpeed * StairTimingAllowance * Engine.PhysicsTicksPerSecond);
+        for (int tick = 0; tick < budget; tick++)
         {
             await ToSignal(this, SceneTree.SignalName.PhysicsFrame);
             var foot = quarters.ToLocal(body.GlobalPosition);

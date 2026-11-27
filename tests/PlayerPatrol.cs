@@ -21,8 +21,6 @@ public partial class PlayerPatrol : AsyncSceneTest
     public const float MaxStoppedSpeed = 0.03f;
     public const float SpeedRatioTolerance = 0.08f;
     public const float PaceSampleTime = 0.38f;
-    public static readonly Vector3 LevelPaceStart = new Vector3(0, SpawnClearance, -4.4f);
-    public const float PortalWalkTime = 1.25f;
     public const float MinHopHeight = 0.16f;
     public const float MaxHopHeight = 1.0f;
     public const float HopSampleTime = 1.4f;
@@ -30,6 +28,9 @@ public partial class PlayerPatrol : AsyncSceneTest
     public const float SurfSettleTime = 6.0f;
     public const float DiveHoldTime = 2.0f;
     public const float AscentHoldTime = 4.0f;
+    private static readonly Vector3 StrandStart = new(-63.5f, 2.043f, 41.5f);
+    private static readonly Vector2[] SwimTransect =
+        [new(-63.5f, 41.5f), new(-63.5f, 49.5f), new(-63.5f, 52.5f), new(-63.5f, 55.5f), new(-63.5f, 61.5f)];
     private Main _game;
     private Marker3D _start;
     private SurveyWalker _player;
@@ -53,6 +54,8 @@ public partial class PlayerPatrol : AsyncSceneTest
     {
         ListenForGroundSounds();
         CheckSpawn();
+        var island = _station.GetNode<WindowStationIsland>("BasaltIsland");
+        await WalkTo(Horizontal(island.ToGlobal(island.Layout["route"].AsVector3Array()[1])));
         await CheckPaces();
         await CheckDoorway();
         await CheckHop();
@@ -265,7 +268,10 @@ public partial class PlayerPatrol : AsyncSceneTest
 
     private async Task CheckPaces()
     {
-        var start = _station.Shelter.ToGlobal(LevelPaceStart);
+        var island = _station.GetNode<WindowStationIsland>("BasaltIsland");
+        var route = island.Layout["route"].AsVector3Array();
+        int bridgeIndex = island.Layout["bridge_index"].AsInt32();
+        var start = island.ToGlobal(route[bridgeIndex].Lerp(route[bridgeIndex + 1], 0.5f)) + Vector3.Up * SpawnClearance;
         _station.Clock.SetRateMultiplier(0);
         var pace = await PaceFrom(start, false, false);
         _station.Clock.SetRateMultiplier(IslandClock.MaxRate);
@@ -311,9 +317,14 @@ public partial class PlayerPatrol : AsyncSceneTest
     private async Task CheckDoorway()
     {
         var entrance = _station.RequireFixture("lighthouse_entrance");
-        await Respawn(entrance.ToGlobal(new Vector3(0, SpawnClearance, 0.6f)));
+        var outside = entrance.ToGlobal(new Vector3(0, SpawnClearance, 0.6f));
+        var inside = _station.GetNode<Node3D>("LighthouseSite").ToGlobal(new Vector3(0, 0, 1.65f));
+        var toDoor = inside - outside;
+        await Respawn(outside, Mathf.Atan2(-toDoor.X, -toDoor.Z));
         Input.ActionPress(Forward);
-        await WaitSeconds(PortalWalkTime);
+        int budget = Ticks(toDoor.Length() / _player.WalkingSpeed + FloorSettleTime);
+        for (int tick = 0; tick < budget && !_station.Shelter.Encloses(_camera.GlobalPosition); tick++)
+            await ToSignal(this, SceneTree.SignalName.PhysicsFrame);
         Input.ActionRelease(Forward);
         Check(_station.Shelter.Encloses(_camera.GlobalPosition), "Forward input could not cross the porch threshold.");
     }
@@ -362,9 +373,11 @@ public partial class PlayerPatrol : AsyncSceneTest
 
     private async Task CheckBridge()
     {
-        var bridge = (CoastalRopeBridge)_station.RequireFixture("coastal_rope_bridge");
-        Vector3 nearEnd = bridge.SampleDeckPosition(0.0f);
-        Vector3 farEnd = bridge.SampleDeckPosition(1.0f);
+        var island = _station.GetNode<WindowStationIsland>("BasaltIsland");
+        var route = island.Layout["route"].AsVector3Array();
+        int index = island.Layout["bridge_index"].AsInt32();
+        Vector3 nearEnd = island.ToGlobal(route[index]);
+        Vector3 farEnd = island.ToGlobal(route[index + 1]);
         _station.SetWeather(WatchStation.SeaState.Squall);
         await Respawn(nearEnd + Vector3.Up * SpawnClearance);
         var storm = _game.GetNode<PatrolStorm>("Storm");
@@ -381,8 +394,8 @@ public partial class PlayerPatrol : AsyncSceneTest
     {
         _station.SetWeather(WatchStation.SeaState.DeadCalm);
         await WaitSeconds(SurfSettleTime);
-        await Respawn(CoastalLayout.BeachAccess[0] + Vector3.Up * SpawnClearance);
-        foreach (Vector2 target in CoastalTraversal.BeachRoute)
+        await Respawn(StrandStart + Vector3.Up * SpawnClearance);
+        foreach (Vector2 target in SwimTransect)
         {
             await WalkTo(target);
         }
@@ -396,9 +409,9 @@ public partial class PlayerPatrol : AsyncSceneTest
         await WaitSeconds(AscentHoldTime);
         Input.ActionRelease(Rise);
         Check(_player.CurrentMedium == SurveyWalker.Medium.Surface && !water.IsSubmerged, "Rise input must bring the lens above water.");
-        for (int index = CoastalTraversal.BeachRoute.Count - 1; index > -1; index += -1)
+        for (int index = SwimTransect.Length - 1; index >= 0; index--)
         {
-            await WalkTo(CoastalTraversal.BeachRoute[index]);
+            await WalkTo(SwimTransect[index]);
         }
         Check(_player.CurrentMedium == SurveyWalker.Medium.Land && _player.IsOnFloor(), "Could not swim back and walk ashore.");
     }
