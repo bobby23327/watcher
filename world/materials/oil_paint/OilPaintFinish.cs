@@ -11,6 +11,11 @@ internal enum OilPaintHighlightSource
 internal readonly record struct OilPaintFinishParameters(
     bool AnchorTexture, OilPaintHighlightSource Highlights, float NightAdaptation, bool PigmentGlaze);
 
+internal readonly record struct OilPaintBrushTransition(int Radius, float ReferenceRadius, float Start, float End)
+{
+    internal bool Enabled => End > 0;
+}
+
 public partial class OilPaintEffect
 {
     public enum FinishMode
@@ -80,7 +85,7 @@ public partial class OilPaintEffect
             PigmentGlaze: _finish == FinishMode.MaritimeGlaze);
     }
 
-    private Rid BindFinishForView(RenderSceneBuffersRD buffers, int view, OilPaintFinishParameters finish)
+    private Rid BindFinishForView(RenderSceneBuffersRD buffers, int view, OilPaintFinishParameters finish, OilPaintBrushTransition brush)
     {
         Rid specular = default;
         if (finish.Highlights == OilPaintHighlightSource.OpaqueSpecularAndFineLuminance)
@@ -90,7 +95,7 @@ public partial class OilPaintEffect
             if (!specular.IsValid)
                 finish = finish with { Highlights = OilPaintHighlightSource.FineLuminance };
         }
-        _gpu.UploadFinish(finish);
+        _gpu.UploadFinish(finish, brush);
         return specular;
     }
 }

@@ -3,6 +3,10 @@ layout(std140, set=0, binding=6) uniform PaintFinish {
 	float highlight_source;
 	float night_adaptation;
 	float pigment_glaze;
+	float fine_radius;
+	float fine_reference_radius;
+	float fine_start;
+	float fine_end;
 } finish;
 layout(set=0, binding=7) uniform sampler2D opaque_specular;
 

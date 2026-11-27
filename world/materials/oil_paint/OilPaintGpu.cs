@@ -7,7 +7,7 @@ internal sealed class OilPaintGpu
 {
     internal readonly record struct Kernel(Rid Shader, Rid Pipeline);
 
-    private const int FinishBufferSize = 4 * sizeof(float);
+    private const int FinishBufferSize = 8 * sizeof(float);
     private readonly List<Rid> _handles = new();
     private Kernel _stripMoments, _tileMoments;
     internal RenderingDevice Device { get; private set; }
@@ -17,7 +17,7 @@ internal sealed class OilPaintGpu
     internal Rid Nearest { get; private set; }
     internal Rid Repeat { get; private set; }
     internal Rid Finish { get; private set; }
-    private OilPaintFinishParameters? _uploadedFinish;
+    private (OilPaintFinishParameters Finish, OilPaintBrushTransition Brush)? _uploadedFinish;
     private OffshoreBeamGpu _offshore;
     internal OffshoreBeamGpu Offshore => _offshore ??= new OffshoreBeamGpu(this);
 
@@ -54,15 +54,16 @@ internal sealed class OilPaintGpu
         return kernel;
     }
 
-    internal void UploadFinish(OilPaintFinishParameters values)
+    internal void UploadFinish(OilPaintFinishParameters values, OilPaintBrushTransition brush)
     {
-        if (_uploadedFinish == values) return;
+        if (_uploadedFinish == (values, brush)) return;
         ReadOnlySpan<float> data = [values.AnchorTexture ? 1f : 0f, (float)values.Highlights,
-            values.NightAdaptation, values.PigmentGlaze ? 1f : 0f];
+            values.NightAdaptation, values.PigmentGlaze ? 1f : 0f,
+            brush.Radius, brush.ReferenceRadius, brush.Start, brush.End];
         var bytes = MemoryMarshal.AsBytes(data);
         if (Device.BufferUpdate(Finish, 0, (uint)bytes.Length, bytes) != Error.Ok)
             throw new InvalidOperationException("Cannot upload oil paint finish parameters.");
-        _uploadedFinish = values;
+        _uploadedFinish = (values, brush);
     }
 
     internal Kernel Compile(RDShaderFile file)

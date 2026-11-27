@@ -38,6 +38,7 @@ public partial class OilPaintProfile : RefCounted
     internal const int MaximumBrushRadius = 48;
     internal const string SpatialFinishDial = "spatial_finish";
     private const string ContourFollowDial = "follow";
+    private const string DepthBrushKey = "depth_brush";
 
     // Insertion order matches the scalar push-constant layout in oil_paint.glsl.
     public static readonly Dictionary<string, Dial> Dials = new()
@@ -141,7 +142,7 @@ public partial class OilPaintProfile : RefCounted
     private static readonly Dictionary<string, float> ProjectDefault = new()
     {
         ["strength"] = 1.0f,
-        ["radius"] = 4.0f,
+        ["radius"] = 5.0f,
         ["elongation"] = 3.0f,
         ["angle"] = 180.0f,
         [ContourFollowDial] = 0.8f,
@@ -166,6 +167,7 @@ public partial class OilPaintProfile : RefCounted
         [SpatialFinishDial] = 0.0f
     };
     public Algorithm CurrentAlgorithm = Algorithm.Kuwahara;
+    internal bool UsesDepthBrush { get; private set; }
     private Dictionary<string, float> _amounts = new();
 
     public OilPaintProfile()
@@ -192,6 +194,7 @@ public partial class OilPaintProfile : RefCounted
             Preset.PaintedForm => Algorithm.SurfacePigment,
             _ => Algorithm.Kuwahara
         };
+        UsesDepthBrush = preset == Preset.ProjectDefault;
         foreach (string id in Dials.Keys)
         {
             _amounts[id] = overrides.GetValueOrDefault(id, Dials[id].Default);
@@ -235,6 +238,7 @@ public partial class OilPaintProfile : RefCounted
             config.SetValue("paint", id, _amounts[id]);
         }
         config.SetValue("filter", "algorithm", (int)CurrentAlgorithm);
+        if (UsesDepthBrush) config.SetValue("filter", DepthBrushKey, true);
         var temporary = path + string.Format(".{0}.tmp", Time.GetTicksUsec());
         var status = config.Save(temporary);
         if (status == Error.Ok)
@@ -268,7 +272,10 @@ public partial class OilPaintProfile : RefCounted
         Variant mode = config.GetValue("filter", "algorithm", (int)Algorithm.Directional);
         if (mode.VariantType != Variant.Type.Int || !Enum.IsDefined(typeof(Algorithm), (int)mode))
             return Error.InvalidData;
+        Variant depthBrush = config.GetValue("filter", DepthBrushKey, false);
+        if (depthBrush.VariantType != Variant.Type.Bool) return Error.InvalidData;
         CurrentAlgorithm = (Algorithm)(int)mode;
+        UsesDepthBrush = (bool)depthBrush;
         _amounts = candidate._amounts;
         return Error.Ok;
     }

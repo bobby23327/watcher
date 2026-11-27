@@ -81,8 +81,9 @@ public partial class OilPaint : AsyncSceneTest
         const int Default = (int)OilPaintProfile.Preset.ProjectDefault;
         var profile = _panel.Profile;
         Check(_visit.PaintPreset == Default && presets.Selected == Default &&
-            profile.CurrentAlgorithm == OilPaintProfile.Algorithm.Kuwahara, $"{action} must use the project Kuwahara preset.");
-        Check(profile.Amount("strength") == 1.0f && profile.Amount("radius") == 4.0f &&
+            profile.CurrentAlgorithm == OilPaintProfile.Algorithm.Kuwahara && profile.UsesDepthBrush,
+            $"{action} must use the project Kuwahara preset with its depth brush.");
+        Check(profile.Amount("strength") == 1.0f && profile.Amount("radius") == 5.0f &&
             profile.Amount("near_keep") == 0.0f && profile.Amount("fade_span") == 0.25f,
             $"{action} must apply the project preset values.");
     }
@@ -91,6 +92,7 @@ public partial class OilPaint : AsyncSceneTest
     {
         var path = string.Format("user://test-oil-paint-{0}.cfg", Time.GetTicksUsec());
         using var profile = new OilPaintProfile();
+        VerifyDepthProfileSave(path, profile);
         profile.ApplyPreset(OilPaintProfile.Preset.Bristle);
         Check(profile.SaveTo(path) == Error.Ok, "Could not save the brush profile.");
         profile.ApplyPreset(OilPaintProfile.Preset.PaintedForm);
@@ -108,10 +110,20 @@ public partial class OilPaint : AsyncSceneTest
         Check(legacy.Load(path) == Error.Ok, "Could not read the profile fixture.");
         legacy.SetValue("paint", "stroke_motion", 0.8f);
         legacy.EraseSectionKey("paint", OilPaintProfile.SpatialFinishDial);
-        Check(legacy.Save(path) == Error.Ok && profile.LoadFrom(path) == Error.Ok && profile.Amount(OilPaintProfile.SpatialFinishDial) == 0.0f,
-            "Previously saved profiles must load with their original spatial finish.");
+        profile.ApplyPreset(OilPaintProfile.Preset.ProjectDefault);
+        Check(legacy.Save(path) == Error.Ok && profile.LoadFrom(path) == Error.Ok && !profile.UsesDepthBrush &&
+            profile.Amount(OilPaintProfile.SpatialFinishDial) == 0.0f, "Previously saved profiles must retain their original brush and finish.");
         Check(profile.SetAmount("radius", float.NaN) != Error.Ok, "Invalid brush values must be rejected.");
         Check(DirAccess.RemoveAbsolute(ProjectSettings.GlobalizePath(path)) == Error.Ok, "Could not remove test profile.");
+    }
+
+    private void VerifyDepthProfileSave(string path, OilPaintProfile profile)
+    {
+        profile.ApplyPreset(OilPaintProfile.Preset.ProjectDefault);
+        Check(profile.SaveTo(path) == Error.Ok, "Could not save the depth brush.");
+        profile.ApplyPreset(OilPaintProfile.Preset.Everyday);
+        Check(!profile.UsesDepthBrush && profile.LoadFrom(path) == Error.Ok && profile.UsesDepthBrush,
+            "The depth brush must survive save and reload.");
     }
 
     private void PrepareDepthCard()
@@ -233,6 +245,7 @@ public partial class OilPaint : AsyncSceneTest
             await ComparePaintPresets(view, lens, brush, profile, -backdrop.Position.Z);
             lens.Position = Vector3.Zero;
             await VerifySpatialDepth(view, brush, profile, backdrop);
+            await VerifyDepthBrush(view, brush, profile, backdrop);
         }
         finally
         {
@@ -240,6 +253,56 @@ public partial class OilPaint : AsyncSceneTest
             brush.ReleaseOnRenderThread();
         }
         await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+    }
+
+    private async Task VerifyDepthBrush(SubViewport view, OilPaintEffect brush, OilPaintProfile profile, MeshInstance3D card)
+    {
+        view.UseHdr2D = true;
+        using var shader = new Shader { Code = """
+            shader_type spatial;
+            render_mode unshaded, fog_disabled;
+            void fragment() {
+                vec2 cell = floor(FRAGCOORD.xy / vec2(3.0, 5.0));
+                ALBEDO = mix(vec3(0.10, 0.16, 0.24), vec3(0.59, 0.35, 0.25), mod(cell.x + cell.y, 2.0));
+            }
+            """ };
+        using var material = new ShaderMaterial { Shader = shader };
+        card.MaterialOverride = material;
+        profile.ApplyPreset(OilPaintProfile.Preset.ProjectDefault);
+        using var fixedBrush = new OilPaintProfile { CurrentAlgorithm = profile.CurrentAlgorithm };
+        foreach (var id in OilPaintProfile.Dials.Keys)
+            Check(fixedBrush.SetAmount(id, profile.Amount(id)) == Error.Ok, $"Invalid reference setting {id}.");
+        foreach (float depth in new[] { 1.75f, 2f, 6.5f, 11f, 16f })
+        {
+            card.Position = Vector3.Forward * depth;
+            brush.Apply(profile, 0f);
+            using var actual = await ProjectionFrame(view, brush, true);
+            using var fine = await FixedBrushFrame(view, brush, fixedBrush, 2f);
+            using var coarse = await FixedBrushFrame(view, brush, fixedBrush, 5f);
+            CheckDepthBlend(actual, fine, coarse, depth);
+        }
+        card.MaterialOverride = null;
+    }
+
+    private Task<Image> FixedBrushFrame(SubViewport view, OilPaintEffect brush, OilPaintProfile profile, float radius)
+    {
+        Check(profile.SetAmount("radius", radius) == Error.Ok, "Invalid reference radius.");
+        brush.Apply(profile, 0f);
+        return ProjectionFrame(view, brush, true);
+    }
+
+    private void CheckDepthBlend(Image actual, Image fine, Image coarse, float depth)
+    {
+        float weight = Mathf.SmoothStep(2f, 11f, depth);
+        float error = 0f;
+        for (int y = 3; y < actual.GetHeight(); y += 17)
+        for (int x = 7; x < actual.GetWidth(); x += 13)
+        {
+            var delta = actual.GetPixel(x, y) - fine.GetPixel(x, y).Lerp(coarse.GetPixel(x, y), weight);
+            error = Mathf.Max(error, Mathf.Max(Mathf.Abs(delta.R), Mathf.Max(Mathf.Abs(delta.G), Mathf.Abs(delta.B))));
+        }
+        Check(Difference(fine, coarse, RightPatch) > MinPaintDifference, "The depth fixture must distinguish 2 px and 5 px.");
+        Check(error <= MaxMatchError, $"The depth brush at {depth} m differs from the linear-light blend by {error:F4}.");
     }
 
     private async Task ComparePaintPresets(SubViewport view, Camera3D lens, OilPaintEffect brush, OilPaintProfile profile, float distance)

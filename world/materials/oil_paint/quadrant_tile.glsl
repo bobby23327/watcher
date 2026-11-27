@@ -9,7 +9,7 @@ layout(rgba16f, set=0, binding=4) uniform writeonly image2D snapshot;
 layout(push_constant, std430) uniform Window {
 	ivec2 size;
 	int radius;
-	int padding;
+	float fine_depth_limit;
 	vec4 inverse_z;
 } w;
 
@@ -23,6 +23,29 @@ shared vec4 source[INPUT_CELLS];
 shared float depths[INPUT_CELLS];
 shared vec4 rows[ROW_CELLS];
 shared vec2 bounds[ROW_CELLS];
+shared uint fine_demand;
+
+float view_distance(float raw) {
+	vec4 z = w.inverse_z;
+	return -(raw*z.x+z.y)/(raw*z.z+z.w);
+}
+
+bool needs_fine_moments(ivec2 origin, ivec2 extent) {
+	if (gl_LocalInvocationIndex == 0) fine_demand = 0;
+	barrier();
+	// A consumer can address this tile's moments at its own pixel or one radius to the right or below.
+	for (int slot = int(gl_LocalInvocationIndex); slot < extent.x * extent.y; slot += LANES) {
+		ivec2 pixel = origin + ivec2(slot % extent.x, slot / extent.x) - w.radius;
+		if (any(lessThan(pixel, ivec2(0))) || any(greaterThanEqual(pixel, w.size))) continue;
+		float raw = texelFetch(scene_depth, pixel, 0).r;
+		if (raw > 0.0 && view_distance(raw) <= w.fine_depth_limit) {
+			atomicOr(fine_demand, 1u);
+			break;
+		}
+	}
+	barrier();
+	return fine_demand != 0u;
+}
 
 void load_halo(ivec2 origin, ivec2 extent) {
 	for (int slot = int(gl_LocalInvocationIndex); slot < extent.x * extent.y; slot += LANES) {
@@ -31,13 +54,12 @@ void load_halo(ivec2 origin, ivec2 extent) {
 		ivec2 pixel = clamp(candidate, ivec2(0), w.size - 1);
 		vec4 raw_color = imageLoad(scene, pixel);
 		// Halo pixels belong to a neighbour. Exactly one workgroup publishes each source texel.
-		if (all(greaterThanEqual(xy, ivec2(w.radius))) && all(lessThan(candidate, w.size)))
+		if (w.fine_depth_limit == 0.0 && all(greaterThanEqual(xy, ivec2(w.radius))) && all(lessThan(candidate, w.size)))
 			imageStore(snapshot, candidate, raw_color);
 		vec3 pigment = sqrt(max(raw_color.rgb, vec3(0.0)));
 		source[slot] = vec4(pigment, dot(pigment, pigment));
 		float raw = texelFetch(scene_depth, pixel, 0).r;
-		vec4 z = w.inverse_z;
-		depths[slot] = -(z.x * raw + z.y) / (z.z * raw + z.w);
+		depths[slot] = view_distance(raw);
 	}
 }
 
@@ -75,6 +97,7 @@ void store_quadrant(ivec2 pixel) {
 void main() {
 	ivec2 origin = ivec2(gl_WorkGroupID.xy) * TILE;
 	ivec2 extent = TILE + w.radius;
+	if (w.fine_depth_limit > 0.0 && !needs_fine_moments(origin, extent)) return;
 	load_halo(origin, extent);
 	barrier();
 	horizontal_moments(extent);

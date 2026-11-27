@@ -38,12 +38,14 @@
 
 | 预设 | 算法 | 强度 / 1080p 参考半径 | 定位与特点 |
 | --- | --- | --- | --- |
-| **项目默认** `ProjectDefault` | `Kuwahara` | `1.00` / `4 px` | 近景保护 0 m、过渡 0.25 m，饱和度 2.50 |
+| **项目默认** `ProjectDefault` | `Kuwahara` | `1.00` / `2–5 px` | 镜头深度 2 m 内用细笔触，2–11 m 平滑过渡到 5 px。11 m 起和天空使用 5 px。近景保护 0 m，强度过渡 0.25 m，饱和度 2.50 |
 | **日常薄涂** `Everyday` | `Kuwahara` | `0.44` / `5 px` | 10 px 融合统计核覆盖至 4K；默认关闭布纹 |
 | **随形厚涂** `PaintedForm` | `SurfacePigment` | 参考半径 36 px | 近景保护 2 m、随后 9 m 渐入；沿表面切面切分明暗与云海色块 |
 | **参考图 · 空间色块** `Landscape` | `Kuwahara` | `0.88` / `12 px` | 启用 10 阶明度、较高分色与并置色差，开启「绘画空间层次」`0.90` |
 | **鬃刷** `Bristle` | `Directional` | `0.81` / `9 px` | 随形方向性笔刷 |
 | **刮刀** `Knife` | `Directional` | `0.96` / `21 px` | 宽大硬朗刀触 |
+
+项目默认按镜头深度在两套四象限结果之间做线性光混合。细笔触统计只覆盖含有 11 m 内像素的工作组及其采样边缘。该预设的「笔触半径」调节远端半径，远端换算后不大于细笔触半径时使用单一窗口。保存此预设会写入 `depth_brush` 标记，缺少标记的本机配置按原有的固定半径加载。[统计派发](../../world/materials/oil_paint/OilPaintEffect.cs) · [深度混合](../../world/materials/oil_paint/oil_paint.glsl)
 
 | 参数组 | 日常薄涂参数 | 主要影响 |
 | --- | --- | --- |
@@ -69,9 +71,22 @@
 
 | 现象 | 用例与记录 |
 | --- | --- |
-| 混合、近景保护、实体剪影、存档 | [OilPaint](../../tests/OilPaint.cs) · [软权重与参考尺度](../tasks/oil-paint-soft-scale.md) |
+| 混合、近景保护、深度笔触、实体剪影、存档 | [OilPaint](../../tests/OilPaint.cs) · [软权重与参考尺度](../tasks/oil-paint-soft-scale.md) |
 | 不同分辨率、10 px 融合边界 | [OilPaintTile](../../tests/OilPaintTile.gd) · [画面与计时对照](../tasks/oil-paint-tile-10.md) |
 | 带黑心的模型边缘白闪 | [MsaaEdgeRadiance](../../tests/MsaaEdgeRadiance.gd) 读回辉光前场景颜色。旧故障在油画前已产生非有限值，检查[屋檐径流材质](../../world/weather/rain_surfaces/runoff_curtain.gdshader)与林地、羽毛颜料处理。[修复记录](../tasks/msaa-edge-radiance.md) |
 | 线性亮度和 SDR/HDR 切换 | [BeaconHdr](../../tests/BeaconHdr.cs) · [实测口径](../tasks/beacon-hdr.md) |
 
 其它验证见[画面任务索引](../tasks/index/rendering.md)。
+
+在远景和混合景深测试板上可用 [OilPaintDepthTiming](../../tests/OilPaintDepthTiming.gd) 复测固定 4 px、固定 5 px 和深度过渡的 GPU 开销。三种配置使用同一份合成器与预设参数，时间戳包住整个油画合成回调。
+
+2026-11-27 在 RTX 4060 Laptop、D3D12 Forward+、原生 1920×1080、2× MSAA 下复测两轮。每个场景和配置合计 576 帧，表中为 P50 / P95，单位 ms。
+
+| 测试板 | 固定 4 px | 固定 5 px | 深度过渡 |
+| --- | ---: | ---: | ---: |
+| 远景 | 2.03 / 2.97 | 2.04 / 2.97 | 2.09 / 3.03 |
+| 混合景深 | 2.07 / 3.13 | 2.12 / 3.08 | 3.11 / 4.45 |
+
+```powershell
+& .\tools\godot.ps1 --rendering-driver d3d12 --resolution 1920x1080 --audio-driver Dummy --fixed-fps 60 --disable-vsync --script res://tests/OilPaintDepthTiming.gd '--' depth_brush 144 timing everyday res://.godot/oil-paint-depth-timing
+```

@@ -12,6 +12,8 @@ layout(set=1,binding=2) uniform sampler2D offshore_star;
 
 layout(set=0,binding=4) uniform sampler2D quadrants;
 layout(set=0,binding=5) uniform sampler2D quadrant_depth;
+layout(set=0,binding=8) uniform sampler2D fine_quadrants;
+layout(set=0,binding=9) uniform sampler2D fine_quadrant_depth;
 
 layout(push_constant, std430) uniform Settings {
 	float strength;
@@ -171,10 +173,11 @@ vec4 quadrant_confidence(ivec2 px, int radius, float device_depth, float depth, 
 	if (p.depth_guard == 0.0) return vec4(1.0);
 	ivec2 limit = textureSize(depth_buffer, 0) - 1;
 	float guard = p.depth_guard * p.depth_guard / max(MIN_DEPTH_TOLERANCE_METRES, depth * RELATIVE_DEPTH_TOLERANCE);
+	bool fine = radius != int(p.brush);
 	vec4 confidence;
 	for (int i = 0; i < 4; i++) {
 		ivec2 offset = quadrant_offset(i, radius);
-		vec2 bounds = texelFetch(quadrant_depth, px + offset, 0).rg;
+		vec2 bounds = fine ? texelFetch(fine_quadrant_depth, px + offset, 0).rg : texelFetch(quadrant_depth, px + offset, 0).rg;
 		ivec2 tip = clamp(px + 2 * offset - ivec2(radius), ivec2(0), limit);
 		vec2 delta = slope * vec2(tip - px);
 		// Device depth is affine across a projected plane. Limit extrapolation near the horizon.
@@ -231,8 +234,10 @@ vec3 kuwahara(ivec2 px, int r, vec3 centre, vec4 confidence, float coverage, flo
 	if (coverage <= 0.0) return centre;
 	vec3 colors[4];
 	vec4 variance, values;
+	bool fine = r != int(p.brush);
 	for (int i = 0; i < 4; i++) {
-		vec4 region = texelFetch(quadrants, px + quadrant_offset(i, r), 0);
+		ivec2 sample_pixel = px + quadrant_offset(i, r);
+		vec4 region = fine ? texelFetch(fine_quadrants, sample_pixel, 0) : texelFetch(quadrants, sample_pixel, 0);
 		colors[i] = region.rgb;
 		variance[i] = region.a;
 		values[i] = dot(region.rgb, LUMA);
@@ -413,8 +418,7 @@ float sky_tone_gain(float value, float centre_value, float neighbour_value, floa
 }
 
 vec3 paint_quadrants(ivec2 px, vec2 uv, vec2 texel, float device_depth, float depth, vec3 source,
-		float edge, float neighbour_value, inout float form_value, inout float haze, inout float mask) {
-	int radius = int(p.brush);
+		float edge, float neighbour_value, int radius, inout float form_value, inout float haze, inout float mask) {
 	vec2 slope = depth_slope(px, textureSize(depth_buffer, 0) - 1, device_depth);
 	vec4 confidence = quadrant_confidence(px, radius, device_depth, depth, slope);
 	float coverage = max(max(confidence.x, confidence.y), max(confidence.z, confidence.w));
@@ -559,36 +563,53 @@ vec3 spatial_air(vec3 paint, float depth, float finish) {
 	return paint * (1.0 - light * air * SPATIAL_HIGHLIGHT_SOFTENING) + SPATIAL_SHADOW_LIFT * shadow * air;
 }
 
-vec4 paint_pixel(ivec2 px, ivec2 size, vec2 uv, vec2 texel, float device_depth, float depth, float mask) {
+vec4 blend_pigment(ivec2 px, ivec2 size, vec4 original, float source_value, vec3 paint, float haze, float mask) {
+	mask *= 1.0 - p.haze_keep * haze;
+	mask *= 1.0 - p.glare * smoothstep(0.75, 2.2, source_value);
+	if (finish.highlight_source > 0.0) mask *= 1.0 - highlight_retention(px, size, original.rgb);
+	return vec4(mix(original.rgb, paint * paint, mask), original.a);
+}
+
+vec4 paint_pixel(ivec2 px, ivec2 size, vec2 uv, vec2 texel, float device_depth, float depth, float mask,
+		int brush, float reference_radius) {
 	vec4 original = texelFetch(scene,px,0);
 	vec3 source = sqrt(max(original.rgb,vec3(0.0)));
 	float scale = float(size.y)/REFERENCE_HEIGHT;
-	vec2 radius = texel * p.radius * scale;
-	bool painted_sky = p.brush == SURFACE_PIGMENT_BRUSH && device_depth == 0.0;
+	vec2 radius = texel * reference_radius * scale;
+	bool painted_sky = brush == SURFACE_PIGMENT_BRUSH && device_depth == 0.0;
 	float neighbour_value;
-	vec2 grad = local_gradient(uv, texel * max(1.0, scale * min(3.0, p.radius * 0.4)), neighbour_value);
+	vec2 grad = local_gradient(uv, texel * max(1.0, scale * min(3.0, reference_radius * 0.4)), neighbour_value);
 	float edge = length(grad);
 	float haze = painted_sky ? 0.0 : smoothstep(p.haze_reach*0.4,p.haze_reach,depth);
 	vec3 paint;
 	float form_value=dot(source,LUMA);
-	if (p.brush >= 0.0) paint = paint_quadrants(px, uv, texel, device_depth, depth, source, edge, neighbour_value, form_value, haze, mask);
+	if (brush >= 0) paint = paint_quadrants(px, uv, texel, device_depth, depth, source, edge, neighbour_value, brush, form_value, haze, mask);
 	else if (painted_sky) {
 		paint = gather_cloud_paint(uv, radius * CLOUD_STROKE_RADIUS_FACTOR, source);
 		form_value = dot(paint, LUMA);
 		paint = paint_surface(paint,edge,px,uv,texel,device_depth);
 	} else {
 		paint = gather_paint(uv,brush_axes(grad),radius,source,depth);
-		if (p.brush == SURFACE_PIGMENT_BRUSH) paint = paint_surface(paint,edge,px,uv,texel,device_depth);
+		if (brush == SURFACE_PIGMENT_BRUSH) paint = paint_surface(paint,edge,px,uv,texel,device_depth);
 		else paint = paint_directional(paint,edge,px,scale);
 	}
 	if (finish.anchor_texture > 0.0) paint = anchored_finish_marks(paint, px, size);
 	paint = preserve_paint_form(paint, form_value);
 	float air_finish = spatial_finish(device_depth);
 	if (air_finish > 0.0) paint = spatial_air(paint, depth, air_finish);
-	mask *= 1.0 - p.haze_keep * haze;
-	mask *= 1.0-p.glare*smoothstep(0.75,2.2,dot(source,LUMA));
-	if (finish.highlight_source > 0.0) mask *= 1.0 - highlight_retention(px, size, original.rgb);
-	return vec4(mix(original.rgb,paint*paint,mask), original.a);
+	return blend_pigment(px, size, original, dot(source, LUMA), paint, haze, mask);
+}
+
+vec4 paint_depth_brush(ivec2 px, ivec2 size, vec2 uv, vec2 texel, float device_depth, float depth, float mask) {
+	float coarse_weight = 1.0;
+	vec4 fine = vec4(0.0);
+	if (finish.fine_end > 0.0 && device_depth > 0.0 && depth < finish.fine_end) {
+		fine = paint_pixel(px, size, uv, texel, device_depth, depth, mask, int(finish.fine_radius), finish.fine_reference_radius);
+		if (depth <= finish.fine_start) return fine;
+		coarse_weight = smoothstep(finish.fine_start, finish.fine_end, depth);
+	}
+	vec4 coarse = paint_pixel(px, size, uv, texel, device_depth, depth, mask, int(p.brush), p.radius);
+	return coarse_weight < 1.0 ? mix(fine, coarse, coarse_weight) : coarse;
 }
 
 void main() {
@@ -607,7 +628,7 @@ void main() {
 	bool painting = mask > 0.00001 && uv.x >= p.split;
 	if (!painting && !storm && finish.night_adaptation <= 0.0 && adaptation <= 0.0 && all(lessThanEqual(offshore, vec3(0)))) return;
 	vec4 base;
-	if (painting) base = paint_pixel(px,size,uv,texel,device_depth,depth,mask);
+	if (painting) base = paint_depth_brush(px,size,uv,texel,device_depth,depth,mask);
 	else base = imageLoad(destination,px);
 	vec3 color = adapted_beacon(mesopic_finish(base.rgb) + offshore, adaptation);
 	imageStore(destination,px,vec4(storm ? storm_light(color,uv,texel,depth) : color,base.a));
