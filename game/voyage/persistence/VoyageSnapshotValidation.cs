@@ -1,10 +1,11 @@
 #nullable enable
 using System;
 using System.IO;
+using Watcher.Domain.Environment;
 
 internal static class VoyageSnapshotValidation
 {
-    private const double MinutesPerDay = 24 * 60;
+    private const double MinutesPerDay = IslandTime.HoursPerDay * IslandClock.MinutesPerHour;
 
     internal static void Validate(VoyageSnapshot snapshot)
     {
@@ -46,6 +47,10 @@ internal static class VoyageSnapshotValidation
             !double.IsFinite(environment.PlaybackSeconds) || environment.PlaybackSeconds < 0 ||
             !float.IsFinite(environment.WaveSeconds) || environment.WaveSeconds < 0)
             throw new InvalidDataException("The saved environment time or weather is invalid.");
+        if (environment.StoryTime is { } story &&
+            (!double.IsFinite(story.MinuteOfDay) || story.MinuteOfDay < 0 || story.MinuteOfDay >= MinutesPerDay ||
+             !double.IsFinite(story.LunarPhase) || story.LunarPhase < 0 || story.LunarPhase >= Math.Tau))
+            throw new InvalidDataException("The saved story time is invalid.");
     }
 
     private static void ValidateTransform(VoyageSavePosition position, float yaw, VoyageSaveVelocity velocity)

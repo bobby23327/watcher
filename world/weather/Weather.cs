@@ -74,6 +74,7 @@ public partial class Weather : Node3D, IEnvironmentPlayback
     private SeaCloudShadows _cloudShadows;
     private SeaSkyReflection _skyReflection;
     private SkyDiffuseIrradiance _directionalSky;
+    private ulong _daylightRevision;
     public LayeredRain Rain { get; private set; }
     private Gulls _gulls;
     public SeaState CurrentWeather { get; private set; } = SeaState.BlueHour;
@@ -108,7 +109,8 @@ public partial class Weather : Node3D, IEnvironmentPlayback
         _cloudWind = new CloudWind(FairWeather.Read());
         SetConditions(FairWeather.Read());
         InitializeDirector();
-        UpdateLight(0f, RainRateAt(RainObserverPosition));
+        _daylightRevision = Clock.DaylightRevision;
+        UpdateLight(Clock.Daylight, 0f, RainRateAt(RainObserverPosition));
         if (GetParent() is not WatchStation) Clock.BindEnvironment(this);
     }
 
@@ -150,12 +152,14 @@ public partial class Weather : Node3D, IEnvironmentPlayback
         _directionalSky.Changed += ApplyDirectionalSky;
     }
 
-    private void ApplyDirectionalSky(SkyDiffuseCoefficients sky)
+    private void ApplyDirectionalSky(SkyDiffuseCoefficients sky) => ApplyDirectionalSky(sky, DirectionalSkyBlend);
+
+    private void ApplyDirectionalSky(SkyDiffuseCoefficients sky, float strength)
     {
         var water = (ShaderMaterial)_sea.MaterialOverride;
         sky.Apply(water);
-        water.SetShaderParameter("sky_diffuse_strength", DirectionalSkyBlend);
-        _cloudShadows.ApplySkyDiffuse(sky.Mean, sky.East, sky.Up, sky.South, DirectionalSkyBlend);
+        water.SetShaderParameter("sky_diffuse_strength", strength);
+        _cloudShadows.ApplySkyDiffuse(sky.Mean, sky.East, sky.Up, sky.South, strength);
     }
 
     public Error SetWeather(SeaState state)
@@ -307,7 +311,9 @@ public partial class Weather : Node3D, IEnvironmentPlayback
         if (elapsed > 0) _director.Advance(elapsed, _advanceSlice);
         else AdvanceSlice(elapsed);
         float rainRate = RefreshAir();
-        UpdateLight(delta, rainRate, (float)deltaSeconds);
+        var daylight = Clock.Daylight;
+        RefreshDaylightCaches();
+        UpdateLight(daylight, delta, rainRate, (float)deltaSeconds);
         if (_directionalSky != null)
         {
             _directionalSky.SetAnchor(GlobalPosition);
@@ -316,7 +322,7 @@ public partial class Weather : Node3D, IEnvironmentPlayback
         if (GetViewport().GetCamera3D() is Camera3D eye)
         {
             var position = eye.GetCameraTransform().Origin;
-            _skyReflection.Update(position, Clock.SunDirection(), Preset, (float)_cloudClock, (float)deltaSeconds);
+            _skyReflection.Update(position, daylight.SunDirection, Preset, (float)_cloudClock, (float)deltaSeconds);
             Rain.Follow(eye.GlobalPosition, delta);
         }
     }
@@ -396,10 +402,20 @@ public partial class Weather : Node3D, IEnvironmentPlayback
 
     internal Compositor WithClouds(Compositor previous) => _air.WithClouds(previous);
 
-    private void UpdateLight(float delta, float rainRate, float realDelta = 0f)
+    private void RefreshDaylightCaches()
     {
-        var sun = Clock.SunDirection();
-        var moon = Clock.SampleMoon();
+        if (_daylightRevision == Clock.DaylightRevision) return;
+        _daylightRevision = Clock.DaylightRevision;
+        InvalidateCloudMaps();
+        if (_directionalSky == null) return;
+        _directionalSky.Invalidate();
+        ApplyDirectionalSky(default, 0f);
+    }
+
+    private void UpdateLight(DaylightSample daylight, float delta, float rainRate, float realDelta = 0f)
+    {
+        var sun = daylight.SunDirection;
+        var moon = daylight.Moon;
         var water = (ShaderMaterial)_sea.MaterialOverride;
         var island = new Vector2(GlobalPosition.X, GlobalPosition.Z);
         _cloudShadows.Update(water, sun, _weatherBlend, (float)_cloudClock, delta, realDelta, island,

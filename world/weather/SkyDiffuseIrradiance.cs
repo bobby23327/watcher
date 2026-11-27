@@ -55,6 +55,14 @@ internal partial class SkyDiffuseIrradiance : Node
         _waiting = false;
     }
 
+    internal void Invalidate()
+    {
+        _epoch++;
+        if (_queued) _view.RenderTargetUpdateMode = SubViewport.UpdateMode.Disabled;
+        HasSample = _queued = _waiting = false;
+        _age = IntervalSeconds;
+    }
+
     internal void Update(float realSeconds)
     {
         if (_capture == null) throw new InvalidOperationException("Bind the sky before sampling diffuse irradiance.");

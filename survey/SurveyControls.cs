@@ -58,6 +58,7 @@ public partial class SurveyControls : Node3D
         display.Populate(_points);
         display.Paint.Bind(_visit);
         display.BindWeather(_visit.Station.Ocean);
+        display.BindDaylight(_visit.Station.Clock);
         _display = display;
         ConnectControls();
         ConnectReadouts();
@@ -121,6 +122,7 @@ public partial class SurveyControls : Node3D
         DisconnectReadouts(station);
         if (_display.IsEditing && IsInstanceValid(Rig) && Rig.Camera.Current) Rig.SetPanelEditing(false);
         _display.UnbindWeather();
+        _display.UnbindDaylight();
         _display.Paint.Unbind();
         _display = null;
     }
@@ -142,6 +144,8 @@ public partial class SurveyControls : Node3D
         if (_visit == null) return;
         if (IsInstanceValid(_visit.Station.Ocean.Sea)) ClearPreview();
         DetachDisplay();
+        if (IsInstanceValid(_visit.Station.Clock) && _visit.Station.Clock.IsInsideTree())
+            _visit.Station.Clock.ClearDaylightPreview();
         if (IsInstanceValid(Rig)) Rig.CameraRelocated -= _water.CameraRelocated;
         _visit.Station.TreeExiting -= Unbind;
         _visit = null;
@@ -242,6 +246,7 @@ public partial class SurveyControls : Node3D
     {
         if (_display == null || @event is not InputEventKey key || !key.Pressed || key.Echo)
             return;
+        if (_display.EditingDaylight && key.PhysicalKeycode != Key.Escape) return;
         switch (key.PhysicalKeycode)
         {
             case Key.V when !key.CtrlPressed && !key.MetaPressed && !key.AltPressed:
@@ -270,6 +275,7 @@ public partial class SurveyControls : Node3D
     {
         if (_display == null || @event is not InputEventKey key || !key.Pressed || key.Echo)
             return;
+        if (_display.EditingDaylight) return;
         var code = key.PhysicalKeycode;
         if (ApplyWeatherKey(code) || ApplyNavigationKey(code) || ApplyDisplayKey(code))
             GetViewport().SetInputAsHandled();

@@ -18,6 +18,7 @@ public partial class DaylightUpgradeTest : AsyncSceneTest
         ConfigureWeather();
         await WaitForDirectionalSky();
         await VerifyActiveLook();
+        await VerifyMidnightLighting();
         _weather.QueueFree();
         await ToSignal(_weather, Node.SignalName.TreeExited);
         await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
@@ -72,6 +73,48 @@ public partial class DaylightUpgradeTest : AsyncSceneTest
         var ocean = (ShaderMaterial)_weather.Sea.MaterialOverride;
         Require(ocean.GetShaderParameter("sea_sky_current_ggx").As<Texture2D>() != null &&
             ocean.GetShaderParameter("sky_diffuse_strength").AsSingle() > 0f, "Ocean is missing the selected lighting inputs.");
+    }
+
+    private async Task VerifyMidnightLighting()
+    {
+        var clock = _weather.Clock;
+        using var hold = clock.BeginStoryTimeHold(TimeOnly.MinValue);
+        await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+        var light = clock.Daylight;
+        Require(light.SunDirection.Y < 0 && _air.Sun.LightEnergy == 0 &&
+            _air.Clouds.GetShaderParameter("solar_direction").AsVector3().IsEqualApprox(light.SunDirection) &&
+            _air.Clouds.GetShaderParameter("lunar_direction").AsVector3().IsEqualApprox(light.Moon.Direction),
+            "Visible sky and direct lighting did not switch to story midnight in the rendered frame.");
+        Require(ActiveReflection().GetShaderParameter("solar_direction").AsVector3().IsEqualApprox(light.SunDirection),
+            "The reflection atlas did not cut to midnight.");
+        await WaitForDirectionalSky();
+        await VerifyNightLightning(light);
+        hold.Complete();
+        Require(clock.Daylight == light, "Full scene daylight changed when the midnight story resumed.");
+    }
+
+    private ShaderMaterial ActiveReflection()
+    {
+        var water = (ShaderMaterial)_weather.Sea.MaterialOverride;
+        var current = water.GetShaderParameter("sea_sky_current").As<Texture2D>().GetRid();
+        foreach (var child in _weather.GetNode("SeaSkyReflection").GetChildren())
+            if (child is SubViewport map && map.GetTexture().GetRid() == current)
+                return (ShaderMaterial)map.GetChild<ColorRect>(0).Material;
+        throw new InvalidOperationException("The water did not bind a reflection atlas.");
+    }
+
+    private async Task VerifyNightLightning(DaylightSample light)
+    {
+        _weather.ReplayPreview(WeatherPreset.Squall);
+        _weather.Clock.SetRateMultiplier(IslandClock.MaxRate);
+        for (int frame = 0; frame < TimeoutFrames; frame++)
+        {
+            await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+            if (_air.Clouds.GetShaderParameter("lightning").AsSingle() <= 0f) continue;
+            Require(_weather.Clock.Daylight == light, "Lightning advanced or released the celestial lock.");
+            return;
+        }
+        throw new InvalidOperationException("No storm flash reached the locked midnight sky.");
     }
 
     private static void Require(bool condition, string message)

@@ -1,5 +1,6 @@
 using Godot;
 using System;
+using Watcher.Domain.Environment;
 
 [Tool]
 [GlobalClass]
@@ -13,7 +14,7 @@ public partial class IslandClock : Node
 
     public event Action<Vector3> SolarDirectionChanged;
 
-    public const float HoursPerDay = 24.0f;
+    public const float HoursPerDay = IslandTime.HoursPerDay;
     public const int MinutesPerHour = 60;
     public const float DaySeconds = 20.0f * 60.0f;
     public const double StandardRate = 1.0;
@@ -31,13 +32,19 @@ public partial class IslandClock : Node
     public LunarCycleMode MoonMode
     {
         get => _moonMode;
-        set => _moonMode = Enum.IsDefined(value) ? value : throw new ArgumentOutOfRangeException(nameof(value));
+        set
+        {
+            if (!Enum.IsDefined(value)) throw new ArgumentOutOfRangeException(nameof(value));
+            if (value == _moonMode) return;
+            _moonMode = value;
+            RefreshDaylight(cut: true);
+        }
     }
     public double Hour { get; private set; } = SolarNoon;
     public double RateMultiplier { get; private set; } = StandardRate;
     internal double PlaybackSeconds => _environment?.Seconds ?? _environmentSeconds;
     internal double SynodicPhaseRadians => LunarCycle.PhaseAt(PlaybackSeconds);
-    public int MinuteOfDay => (int)(Hour * MinutesPerHour);
+    public int MinuteOfDay => MinuteAt(Hour);
     private Vector3 _solarDirection = CelestialDirection(SolarNoon, AutumnDeclination);
 
     public override void _Ready()
@@ -67,7 +74,12 @@ public partial class IslandClock : Node
         }).CallDeferred();
     }
 
-    public override void _ExitTree() => DetachEnvironment();
+    public override void _ExitTree()
+    {
+        ResetTimeHolds();
+        RefreshDaylight(cut: true, notify: false);
+        DetachEnvironment();
+    }
 
     private void DetachEnvironment()
     {
@@ -80,26 +92,41 @@ public partial class IslandClock : Node
     public Error SetHour(double value)
     {
         if (!IsSolarHour(value)) return Error.InvalidParameter;
-        if (Hour == value) return Error.Ok;
-        var previous = MinuteOfDay;
-        Hour = value;
-        _solarDirection = CelestialDirection(Hour, AutumnDeclination);
-        if (MinuteOfDay != previous)
-            EmitSignal(SignalName.MinuteChanged, MinuteOfDay);
-        SolarDirectionChanged?.Invoke(_solarDirection);
+        if (Hour != value) UpdateHour(value, cut: true);
         return Error.Ok;
+    }
+
+    private void UpdateHour(double hour, bool cut)
+    {
+        var previous = MinuteOfDay;
+        bool moved = Hour != hour;
+        Hour = hour;
+        if (moved) _solarDirection = CelestialDirection(Hour, AutumnDeclination);
+        RefreshDaylight(cut);
+        if (MinuteOfDay != previous) EmitSignal(SignalName.MinuteChanged, MinuteOfDay);
+        if (moved) SolarDirectionChanged?.Invoke(_solarDirection);
     }
 
     private static bool IsSolarHour(double hour) => double.IsFinite(hour) && hour >= 0 && hour < HoursPerDay;
 
-    internal void RestoreVoyageClock(double hour, double playbackSeconds)
+    internal static int MinuteAt(double hour)
+    {
+        int minute = Math.Min((int)(hour * MinutesPerHour), IslandTime.HoursPerDay * MinutesPerHour - 1);
+        if (hour < minute / (double)MinutesPerHour) return minute - 1;
+        if (hour >= (minute + 1) / (double)MinutesPerHour) return minute + 1;
+        return minute;
+    }
+
+    internal void RestoreVoyageClock(double hour, double playbackSeconds, IslandTime? story = null)
     {
         if (!double.IsFinite(playbackSeconds) || playbackSeconds < 0d)
             throw new ArgumentOutOfRangeException(nameof(playbackSeconds));
         if (!IsSolarHour(hour)) throw new ArgumentOutOfRangeException(nameof(hour));
+        ResetTimeHolds();
+        _storyTimeline.Restore(new(hour, LunarCycle.PhaseAt(playbackSeconds)), story);
         _environmentSeconds = playbackSeconds;
         _environment?.SetSeconds(playbackSeconds);
-        SetHour(hour);
+        UpdateHour(hour, cut: true);
     }
 
     public Error SetRateMultiplier(double multiplier)
@@ -120,14 +147,17 @@ public partial class IslandClock : Node
         double elapsed = deltaSeconds * RateMultiplier;
         if (_environment != null) _environment.Advance(elapsed);
         else _environmentSeconds += elapsed;
-        if (elapsed > 0) SetHour((Hour + elapsed * HoursPerDay / DaySeconds) % HoursPerDay);
+        if (elapsed > 0) UpdateHour((Hour + elapsed * HoursPerDay / DaySeconds) % HoursPerDay, cut: false);
     }
 
     public Vector3 SunDirection() => _solarDirection;
 
-    public LunarObservation SampleMoon() => MoonMode == LunarCycleMode.Synodic
-        ? LunarCycle.Observe(Hour, SynodicPhaseRadians, _solarDirection)
-        : new(-_solarDirection, 1f, 1f, false);
+    public LunarObservation SampleMoon() => ObserveMoon(Hour, _solarDirection);
+
+    private LunarObservation ObserveMoon(double hour, Vector3 sun, double? phase = null) =>
+        MoonMode == LunarCycleMode.Synodic
+            ? LunarCycle.Observe(hour, phase ?? SynodicPhaseRadians, sun)
+            : new(-sun, 1f, 1f, false);
 
     internal static Vector3 CelestialDirection(double hour, float declination, float rightAscensionOffset = 0f)
     {

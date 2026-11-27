@@ -52,7 +52,7 @@ flowchart TD
 
 ### 环境时钟与更新顺序
 
-- **时钟倍率**：岛时默认 12:00、1× 播放（1× 下 20 分钟走完一昼夜，20× 下为 60 秒）。过程时间、影响寿命和云场运动以环境秒计；0× 时环境时间停止，导览仍可移动相机、跳岛时、切换天气或手动调风雨。[岛时](../../world/weather/IslandClock.cs) · [开发导览](../../survey/SurveyControls.cs)
+- **时钟倍率**：岛时默认 12:00、1× 播放（1× 下 20 分钟走完一昼夜，20× 下为 60 秒）。天气过程、影响寿命、云场运动和潮汐读取模拟时钟。0× 停止环境推进，导览仍可移动相机、切换天气、调风雨或选天光。[岛时](../../world/weather/IslandClock.cs) · [开发导览](../../survey/SurveyControls.cs)
 - **分段推进与刷新**：每帧用帧时长乘环境倍率，按阶段边界分段推进海况过渡、风雨演化、事件寿命、对流单体、云漂移、乳状云及闪电；跨过玩法单体到期时刻时先把当前单体推进到到期点，再用剩余时间推进背景阶段，随后刷新岛心与镜头采样、光照和倒影。[天气帧循环](../../world/weather/Weather.cs) · [时间线](../../architecture/Watcher.Domain/Weather/WeatherTimeline.cs)
 - **阶段过渡与手动覆盖**：普通阶段的海况、风和雨通常在 **5.5 环境秒**内从进入阶段时的值过渡（风向沿最短角度变化）；乳状云覆盖有独立过渡时长。阶段支持稳定配置、入场风速渐归零、阵风锋三种演化。`SetWindOverride` 与 `SetRainOverride` 分别接管各自通道，雨通道被手动接管时 CPU 单体降雨暂停参与混合；进入新过程、重新选预览或自动过程进下一段时清理覆盖（预览内后续阶段保留覆盖）。[阶段定义](../../world/weather/processes/WeatherStage.cs) · [大气演化](../../architecture/Watcher.Domain/Weather/AtmosphericPlayback.cs)
 
@@ -70,6 +70,12 @@ flowchart TD
 | 异常静海 | 平息 90 → 持续 110 → 恢复 75（共 275） | 前两段为异常静海，末段恢复常态。[资源](../../world/weather/processes/dead_calm.tres) |
 
 同一过程相邻阶段使用同类单体时保留单体位置；新过程首段或单体类型切换时重新设置路线。阶段效果先创建候选描述并校验容量再替换旧句柄，由 `SeaChanged` 或 `ProgramChanged` 触发的后续切换会排队以避免嵌套修改。[阶段安装与事务](../../world/weather/Weather.Programs.cs) · [编译后的阶段](../../world/weather/processes/CompiledWeatherProcess.cs)
+
+### 剧情时钟与天光
+
+- 岛上钟表和剧情读 `station.Clock.StoryTime`，按分钟更新的接收方可监听 `StoryMinuteChanged`。默认跟随模拟时钟。剧情事件在主线程调用 `BeginStoryTimeHold(new TimeOnly(0, 0))` 进入午夜，无参数版本锁住当前剧情时间。锁住的月相、月亮位置和亮度一并保留。云遮日月、闪电、风雨、潮汐、海浪及角色仍实时运行。[时钟接口](../../world/weather/IslandClock.Daylight.cs)
+- 事件应持有返回的 `StoryTimeHold`。完成目标调用 `Complete()`，剧情时刻与月相从锁定点继续。取消或清理调用 `Cancel()` 或 `Dispose()`，接回该事件开始前的运行时间线。每站点支持一个剧情锁，重复申请抛出异常。站点离树会撤销进行中的锁；旧句柄重复释放没有副作用。[时间规则](../../architecture/Watcher.Domain/Environment/StoryTimeline.cs)
+- 开发导览「天光」菜单只覆盖渲染采样。剧情开始会清除预览并接管天光，剧情完成后菜单恢复可用。航程存档保存已提交的剧情时差；剧情进度负责在加载后重建仍进行中的事件锁。[导览操作](../../README.md#开发导览) · [航程存档](voyage.md)
 
 ### 六种导览预览
 

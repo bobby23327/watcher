@@ -23,6 +23,9 @@
 # 无图形的站点冒烟检查
 & .\tools\godot.ps1 --headless --fixed-fps 60 --script res://tests/StationSmoke.cs
 
+# F5 巡视中的剧情时钟、角色输入和开发导览
+& .\tools\godot.ps1 --headless --fixed-fps 60 --script res://tests/PlayerPatrol.cs '--' --daylight-only
+
 # 纯 .NET 领域规则测试
 dotnet test architecture/Watcher.Domain.Tests/Watcher.Domain.Tests.csproj
 

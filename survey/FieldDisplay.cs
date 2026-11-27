@@ -26,8 +26,8 @@ public partial class FieldDisplay : CanvasLayer
     [Signal]
     public delegate void EditingChangedEventHandler(bool open);
 
-    public event System.Action<WeatherProcess> ProcessRequested;
-    public event System.Action AutomaticWeatherRequested;
+    public event Action<WeatherProcess> ProcessRequested;
+    public event Action AutomaticWeatherRequested;
     internal event Action<float, float> WindRequested;
     internal event Action<float> RainRequested;
     internal event Action<float> OffshoreRiseRequested;
@@ -53,7 +53,8 @@ public partial class FieldDisplay : CanvasLayer
     private HSlider _clockRateSlider;
     private SpinBox _clockRateNumber;
     private Button _airToggle;
-    public bool IsEditing => Visible && (Paint.Visible || _airToggle.ButtonPressed);
+    private bool _editing;
+    public bool IsEditing => Visible && (Paint.Visible || _airToggle.ButtonPressed || EditingDaylight);
 
     public override void _Ready()
     {
@@ -66,6 +67,7 @@ public partial class FieldDisplay : CanvasLayer
         GetNode<Button>("%Next").Pressed += () => EmitSignal(SignalName.StopRequested, 1);
         IndexMenu.GetPopup().IdPressed += id => EmitSignal(SignalName.StopSelected, (int)id);
         GetNode<Button>("%Help").Pressed += ToggleHelp;
+        BindDaylightWidgets();
         BindEditors();
         GetNode<Button>("%Flight").Pressed += () => EmitSignal(SignalName.ModeRequested, (int)SurveyCamera.Mode.Fly);
         GetNode<Button>("%Walk").Pressed += () => EmitSignal(SignalName.ModeRequested, (int)SurveyCamera.Mode.Walk);
@@ -94,13 +96,21 @@ public partial class FieldDisplay : CanvasLayer
         _airToggle.Toggled += open =>
         {
             settings.Visible = open;
-            if (open) Paint.SetOpen(false);
-            if (!Paint.Visible) EmitSignal(SignalName.EditingChanged, open);
+            if (open)
+            {
+                Paint.SetOpen(false);
+                CloseDaylightEditor();
+            }
+            PublishEditingState();
         };
         Paint.EditingChanged += open =>
         {
-            if (open) _airToggle.ButtonPressed = false;
-            if (!_airToggle.ButtonPressed) EmitSignal(SignalName.EditingChanged, open);
+            if (open)
+            {
+                _airToggle.ButtonPressed = false;
+                CloseDaylightEditor();
+            }
+            PublishEditingState();
         };
         GetNode<Button>("%PaintToggle").Pressed += Paint.Toggle;
     }
@@ -113,6 +123,15 @@ public partial class FieldDisplay : CanvasLayer
     {
         Paint.SetOpen(false);
         _airToggle.ButtonPressed = false;
+        CloseDaylightEditor();
+    }
+
+    private void PublishEditingState()
+    {
+        bool editing = IsEditing;
+        if (editing == _editing) return;
+        _editing = editing;
+        EmitSignal(SignalName.EditingChanged, editing);
     }
 
     private void PopulatePreviews(Weather weather)
@@ -297,7 +316,7 @@ public partial class FieldDisplay : CanvasLayer
 
     public void ShowTime(int minute)
     {
-        GetNode<Label>("%ClockFace").Text = string.Format("{0:D2}:{1:D2}", Mathf.FloorToInt((float)minute / 60.0f), minute % 60);
+        GetNode<Label>("%ClockFace").Text = $"岛时 {FormatHour(minute)}";
     }
 
     public void ShowRate(double multiplier)

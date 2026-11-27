@@ -1,6 +1,7 @@
 using Godot;
 using System;
 using System.IO;
+using Watcher.Domain.Environment;
 
 internal sealed partial class VoyageRuntime
 {
@@ -76,9 +77,17 @@ internal sealed partial class VoyageRuntime
         var anchor = _frame.ChartPosition(new Vector3(_boat.AnchorXZ.X, 0f, _boat.AnchorXZ.Y));
         var boat = new VoyageBoatState(SavePosition(_boat.GlobalPosition), _boat.GlobalRotation.Y,
             new(velocity.X, 0f, velocity.Y), ToSaveMooring(_boat.Mooring), anchor.X, anchor.Z, _boat.AnchorLength, _tiedBerth);
-        var env = new VoyageEnvironmentState(_station.Clock.Hour * IslandClock.MinutesPerHour, (int)_station.Ocean.Preset,
-            _station.Clock.PlaybackSeconds, Sea.VoyageWaveSeconds);
-        return new(player, boat, _lastBerth.Id, env);
+        return new(player, boat, _lastBerth.Id, CaptureEnvironment());
+    }
+
+    private VoyageEnvironmentState CaptureEnvironment()
+    {
+        var clock = _station.Clock;
+        var continuation = clock.CaptureStoryContinuation();
+        var story = continuation is { } time
+            ? new VoyageStoryTimeState(time.Hour * IslandClock.MinutesPerHour, time.LunarPhase) : null;
+        return new(clock.Hour * IslandClock.MinutesPerHour, (int)_station.Ocean.Preset,
+            clock.PlaybackSeconds, Sea.VoyageWaveSeconds, story);
     }
 
     internal void RecoverToBerth()
@@ -148,7 +157,9 @@ internal sealed partial class VoyageRuntime
     {
         var preset = (WeatherPreset)environment.WeatherPreset;
         if (_station.Ocean.Preset != preset) _station.SetWeatherPreset(preset);
-        _station.Clock.RestoreVoyageClock(environment.MinuteOfDay / IslandClock.MinutesPerHour, environment.PlaybackSeconds);
+        IslandTime? story = environment.StoryTime is { } time
+            ? new(time.MinuteOfDay / IslandClock.MinutesPerHour, time.LunarPhase) : null;
+        _station.Clock.RestoreVoyageClock(environment.MinuteOfDay / IslandClock.MinutesPerHour, environment.PlaybackSeconds, story);
         Sea.RestoreVoyageWaveTime(environment.WaveSeconds);
     }
 
