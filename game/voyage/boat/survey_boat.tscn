@@ -171,6 +171,7 @@ position = Vector3(-0.22, 1.53, -0.32)
 light_color = Color(1, 0.56, 0.27, 1)
 light_energy = 0.42
 light_specular = 0.32
+light_cull_mask = 4294967293
 omni_range = 0.86
 omni_attenuation = 2.1
 
@@ -190,6 +191,7 @@ spot_angle_attenuation = 0.85
 [node name="Windshield" type="MeshInstance3D" parent="Deck"]
 position = Vector3(0, 1.825, -0.819)
 rotation = Vector3(0.2254, 0, 0)
+layers = 2
 cast_shadow = 0
 mesh = SubResource("Windscreen")
 
