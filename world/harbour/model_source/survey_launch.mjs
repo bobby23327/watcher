@@ -1,13 +1,14 @@
 import {Asset, add, blend, cross, mul, sub, unit, Z} from './mesh.mjs';
-import {casing, cleat, coil, tube} from './boatwright.mjs';
+import {casing, cleat, clippedPlan, coil, tube} from './boatwright.mjs';
 import {fitWheelhouse, outboard} from './survey_wheelhouse.mjs';
 
 // Loft stations give half breadth, keel height and sheer height from the raked stem aft.
+const topsideFlare = 1.18;
 export const stations = [
   [-4.10,.036,.52,1.17],[-3.93,.215,.055,1.12],[-3.57,.485,-.21,1.045],[-3.15,.755,-.365,.975],
   [-2.56,1.012,-.46,.905],[-1.72,1.181,-.505,.855],[-.76,1.267,-.515,.825],[.34,1.307,-.505,.815],
   [1.38,1.312,-.485,.815],[2.37,1.275,-.425,.825],[3.06,1.213,-.365,.85],[3.50,1.145,-.31,.875]
-];
+].map(([z, beam, keel, sheer]) => [z, beam*topsideFlare, keel, sheer]);
 export const foredeckEnd = -1.81;
 export const cockpitSole = .40;
 export const foredeckEdgeDepth = .031;
@@ -19,7 +20,8 @@ export function section([z, w, keel, sheer], side) {
   const offsets = [[0,keel],[.53,keel+.085],[.84,chine],[.855,chine+.026],[.89,boot+.018],
     [.977,sheer-.232],[.990,sheer-.121],[1.017,sheer-.077],[1.012,sheer-.028],
     [.998,sheer],[.915,sheer-.012],[.845,Math.min(sheer-.03,.35)]];
-  return offsets.map(([fraction,y]) => [side*w*fraction,y,z]);
+  // Keep the original immersed sections and flare the plating above the boot stripe.
+  return offsets.map(([fraction,y], strake) => [side*w*fraction/(strake < 5 ? topsideFlare : 1),y,z]);
 }
 
 function plateNormal(frames, station, strake, side) {
@@ -100,20 +102,23 @@ function hullNumber(g, side) {
   for (const stroke of strokes) paintedMark(g,side,stroke);
 }
 
+export function deckHalfBeam(station, height) {
+  const [cap, lining] = section(station,1).slice(-2);
+  return blend(cap,lining,(cap[1]-height)/(cap[1]-lining[1]))[0];
+}
+
 function sole(g) {
-  const pitch = .148, top = cockpitSole;
+  const top = cockpitSole;
   const stern = stations.at(-1)[0]-.105;
   const rows = [foredeckEnd,...stations.map(([z]) => z).filter(z => z > foredeckEnd && z < stern),stern];
-  const planksPerSide = Math.ceil(Math.max(...stations.map(([,w]) => w))*.92/pitch);
-  for (let i = -planksPerSide; i <= planksPerSide; i++) {
-    const x = pitch*i;
+  const planksPerSide = 9;
+  for (let i = -planksPerSide; i < planksPerSide; i++) {
     for (let r = 1; r < rows.length; r++) {
       const edges = z => {
-        const width = stationAt(z)[1]*.92;
-        return [-1,1].map(s => Math.max(-width, Math.min(width, x+s*(pitch-.005)/2)));
+        const width = deckHalfBeam(stationAt(z),top);
+        return [width*i/planksPerSide,width*(i+1)/planksPerSide];
       };
       const a = edges(rows[r-1]), b = edges(rows[r]);
-      if (a[1] <= a[0] || b[1] <= b[0]) continue;
       const quad = [[a[0],top,rows[r-1]],[b[0],top,rows[r]],[b[1],top,rows[r]],[a[1],top,rows[r-1]]];
       g.face(quad, 'timber', null, quad.map(([u,,v]) => [v*.54+i*.49,u*.8+i*.13]));
     }
@@ -124,16 +129,23 @@ function sole(g) {
 
 function foredeck(g) {
   const rows = [...stations.filter(s => s[0] < foredeckEnd),stationAt(foredeckEnd)];
-  const deckPoint = (station, fraction) => [fraction*station[1]*.923, station[3]-foredeckEdgeDepth+.025*(1-Math.abs(fraction)),station[0]];
+  const deckPoint = (station, fraction) => {
+    const edgeY = station[3]-foredeckEdgeDepth;
+    return [fraction*deckHalfBeam(station,edgeY),edgeY+.025*(1-Math.abs(fraction)),station[0]];
+  };
   for (let r = 1; r < rows.length; r++) {
     for (let i = -4; i < 4; i++) {
-      const a = i/4+.002, b = (i+1)/4-.002;
+      const a = i/4, b = (i+1)/4;
       const q = [deckPoint(rows[r-1],a),deckPoint(rows[r],a),deckPoint(rows[r],b),deckPoint(rows[r-1],b)];
       g.face(q,'timber',null,q.map(([x,,z]) => [z*.49+i*.16,x*.7+i*.37]));
     }
   }
-  const left = deckPoint(rows.at(-1),-1), right = deckPoint(rows.at(-1),1);
-  g.face([[left[0],cockpitSole-.02,left[2]],[right[0],cockpitSole-.02,right[2]],right,left],'teal');
+  const stern = rows.at(-1), soleBeam = deckHalfBeam(stern,cockpitSole);
+  for (const side of [-1,1]) {
+    const face = [[0,cockpitSole,foredeckEnd],[side*soleBeam,cockpitSole,foredeckEnd],
+      deckPoint(stern,side),deckPoint(stern,0)];
+    g.face(side > 0 ? face : face.toReversed(),'teal');
+  }
   const hatchZ = -2.73, hatchTop = stationAt(hatchZ)[3]+.036;
   casing(g,0,hatchZ,[[hatchTop-.07,.91,.72,.095],[hatchTop-.018,.93,.74,.10],[hatchTop,.86,.67,.085]],['beam','ivory']);
   for (const x of [-.28,.28]) g.block([x,hatchTop+.011,hatchZ-.255],[.11,.023,.068],'hardware');
@@ -177,7 +189,7 @@ function rescueRing(g) {
 }
 
 function boardingLadder(g) {
-  const x = 1.39, fore = 2.31, aft = 2.73;
+  const x = 1.62, fore = 2.31, aft = 2.73;
   for (const z of [fore,aft]) {
     const [,width,,sheer] = stationAt(z);
     tube(g,[[width*.91,sheer-.022,z],[width*.96,sheer+.095,z],[x-.035,sheer+.08,z],[x,sheer-.036,z],[x,-.42,z]],.025,'hardware');
@@ -188,8 +200,25 @@ function boardingLadder(g) {
   }
 }
 
+const lockerX = -.92, lockerZ = 2.22;
+const lockerRows = [[cockpitSole,.58,1.42,.055],[.46,.60,1.44,.055],
+  [.74,.60,1.44,.055],[.755,.64,1.48,.055],[.80,.64,1.48,.055]];
+
+export function lockerHull() {
+  return lockerRows.flatMap(([y,width,depth,corner]) =>
+    clippedPlan(lockerX,lockerZ,width,depth,corner).map(([x,z]) => [x,y,z]));
+}
+
+function deckLocker(g) {
+  casing(g,lockerX,lockerZ,lockerRows,['beam','teal','beam','timber']);
+  for (const z of [lockerZ-.49,lockerZ+.49]) {
+    g.block([lockerX+.305,.694,z],[.018,.085,.10],'beam');
+    g.pipe([lockerX+.324,.697,z-.033],[lockerX+.324,.697,z+.033],.012,'brass');
+  }
+}
+
 export function surveyLaunch() {
-  const g = new Asset('survey_launch',{HullEnamel:'red',HelmVarnish:'timber'});
+  const g = new Asset('survey_launch',{HullEnamel:'red',CabinEnamel:'ivory',HelmVarnish:'timber'});
   shell(g);
   for (const side of [-1,1]) hullNumber(g,side);
   sole(g);
@@ -199,7 +228,9 @@ export function surveyLaunch() {
   outboard(g);
   rescueRing(g);
   boardingLadder(g);
+  deckLocker(g);
   const bitterEnd = coil(g,[.78,.418,2.67],3,.07,.156,.014);
-  tube(g,[bitterEnd,[.99,.418,2.77],[1.05,.46,2.92],[1.04,.855,3.09]],.014,'rope');
+  const [,sternBeam,,sternSheer] = stationAt(3.09);
+  tube(g,[bitterEnd,[.99,.418,2.77],[1.05,.46,2.92],[sternBeam*.86,sternSheer+.01,3.09]],.014,'rope');
   return g;
 }

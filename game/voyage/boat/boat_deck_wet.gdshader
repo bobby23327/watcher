@@ -14,7 +14,7 @@ void vertex() {
 
 void fragment() {
 	float roof = (1.0 - smoothstep(1.18, 1.37, abs(deck_point.z))) *
-			(1.0 - smoothstep(0.83, 1.02, abs(deck_point.x)));
+			(1.0 - smoothstep(1.01, 1.20, abs(deck_point.x)));
 	float rain = launch_wet_weather.x * mix(0.92, 0.18, roof);
 	float rail = launch_wet_height(DECK_GUNWALE_HEIGHT, deck_point.z);
 	vec3 contact = vec3(deck_point.x, max(deck_point.y, rail), deck_point.z);

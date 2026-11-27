@@ -16,13 +16,10 @@ resource_local_to_scene = true
 shader = ExtResource("wash")
 
 [sub_resource type="BoxShape3D" id="GlassCollision"]
-size = Vector3(1.76, 0.765, 0.035)
+size = Vector3(2.12, 1.515, 0.035)
 
 [sub_resource type="BoxShape3D" id="QuarterGlassCollision"]
-size = Vector3(0.398118, 0.765, 0.035)
-
-[sub_resource type="ConvexPolygonShape3D" id="CanopyCollision"]
-points = PackedVector3Array(-0.70,2.498,-1.28, 0.70,2.498,-1.28, 0,2.67,-1.28, -0.89,2.553,-1.18, 0.89,2.553,-1.18, 0,2.725,-1.18, -0.98,2.593,-0.89, 0.98,2.593,-0.89, 0,2.765,-0.89, -1.02,2.598,-0.58, 1.02,2.598,-0.58, 0,2.77,-0.58, -1.035,2.568,0.68, 1.035,2.568,0.68, 0,2.74,0.68, -1.005,2.548,1.15, 1.005,2.548,1.15, 0,2.72,1.15, -0.90,2.498,1.27, 0.90,2.498,1.27, 0,2.67,1.27)
+size = Vector3(0.398118, 1.515, 0.035)
 
 [sub_resource type="BoxShape3D" id="SeatCushion"]
 size = Vector3(0.54, 0.107, 0.50)
@@ -47,7 +44,8 @@ size = Vector2(0.91, 1.85)
 
 [sub_resource type="SphereMesh" id="SignalLens"]
 radius = 0.042
-height = 0.084
+height = 0.042
+is_hemisphere = true
 radial_segments = 8
 rings = 4
 
@@ -72,16 +70,55 @@ emission_energy_multiplier = 1.15
 [sub_resource type="StandardMaterial3D" id="SafetyGlass"]
 transparency = 1
 cull_mode = 2
-albedo_color = Color(0.43, 0.61, 0.59, 0.105)
+albedo_color = Color(0.78, 0.88, 0.87, 0.035)
+metallic_specular = 0.18
 roughness = 0.12
 
 [sub_resource type="QuadMesh" id="Windscreen"]
 material = SubResource("SafetyGlass")
-size = Vector2(1.76, 0.765)
+size = Vector2(2.12, 1.515)
 
 [sub_resource type="QuadMesh" id="QuarterWindscreen"]
 material = SubResource("SafetyGlass")
-size = Vector2(0.398118, 0.765)
+size = Vector2(0.398118, 1.515)
+
+[sub_resource type="CylinderMesh" id="SternBeaconLens"]
+top_radius = 0.047
+bottom_radius = 0.047
+height = 0.07
+radial_segments = 16
+rings = 0
+cap_top = false
+cap_bottom = false
+
+[sub_resource type="StandardMaterial3D" id="SternBeaconGlass"]
+resource_local_to_scene = true
+albedo_color = Color(0.022, 0.19, 0.065, 1)
+roughness = 0.24
+emission_enabled = true
+emission = Color(0.045, 0.94, 0.22, 1)
+
+[sub_resource type="Animation" id="SternFlash"]
+resource_name = "flash"
+length = 2.0
+loop_mode = 1
+tracks/0/type = "value"
+tracks/0/path = NodePath("SternBeacon/Glow:visible")
+tracks/0/keys = {"times": PackedFloat32Array(0, 0.35), "transitions": PackedFloat32Array(1, 1), "update": 1, "values": [true, false]}
+tracks/1/type = "value"
+tracks/1/path = NodePath("SternBeacon:material_override:emission_energy_multiplier")
+tracks/1/keys = {"times": PackedFloat32Array(0, 0.35), "transitions": PackedFloat32Array(1, 1), "update": 1, "values": [3.0, 0.0]}
+
+[sub_resource type="AnimationLibrary" id="BeaconCycle"]
+_data = {&"flash": SubResource("SternFlash")}
+
+[sub_resource type="SphereMesh" id="SearchlightBulb"]
+material = SubResource("SternLens")
+radius = 0.044
+height = 0.016
+is_hemisphere = true
+radial_segments = 24
+rings = 6
 
 [sub_resource type="PhysicsMaterial" id="HullContact"]
 friction = 0.23
@@ -91,6 +128,8 @@ physics_interpolation_mode = 1
 physics_material_override = SubResource("HullContact")
 continuous_cd = true
 can_sleep = false
+; Effective pitch, yaw and roll inertia of the original loaded launch (kg m²).
+inertia = Vector3(23960, 21850, 5160)
 linear_damp_mode = 1
 angular_damp_mode = 1
 angular_damp = 0.8
@@ -98,20 +137,17 @@ script = ExtResource("boat")
 metadata/ground_surface = ExtResource("wood_footfalls")
 
 [node name="ScreenGlass" type="CollisionShape3D" parent="."]
-position = Vector3(0, 1.825, -0.819)
+position = Vector3(0, 2.1905143, -0.7351889)
 rotation = Vector3(0.2254, 0, 0)
 shape = SubResource("GlassCollision")
 
 [node name="PortQuarterGlass" type="CollisionShape3D" parent="."]
-transform = Transform3D(0.3014183, 0.2131019, -0.9293732, 0, 0.9747048, 0.2234963, 0.953492, -0.0673659, 0.2937939, -0.94, 1.7825802, -0.634)
+transform = Transform3D(0.3014183, 0, 0.953492, 0.2131019, 0.9747048, -0.0673659, -0.9293732, 0.2234963, 0.2937939, -1.12, 2.1480945, -0.5501889)
 shape = SubResource("QuarterGlassCollision")
 
 [node name="StarboardQuarterGlass" type="CollisionShape3D" parent="."]
-transform = Transform3D(0.3014183, -0.2131019, 0.9293732, 0, 0.9747048, 0.2234963, -0.953492, -0.0673659, 0.2937939, 0.94, 1.7825802, -0.634)
+transform = Transform3D(0.3014183, 0, -0.953492, -0.2131019, 0.9747048, -0.0673659, 0.9293732, 0.2234963, 0.2937939, 1.12, 2.1480945, -0.5501889)
 shape = SubResource("QuarterGlassCollision")
-
-[node name="Canopy" type="CollisionShape3D" parent="."]
-shape = SubResource("CanopyCollision")
 
 [node name="HelmChair" type="CollisionShape3D" parent="."]
 position = Vector3(-0.25, 0.985, 0.65)
@@ -150,19 +186,19 @@ Atlas = ExtResource("spray_atlas")
 visible = false
 
 [node name="PortSignal" type="MeshInstance3D" parent="Deck/NightLights"]
-position = Vector3(-1.04, 2.56, -0.68)
+position = Vector3(-1.11, 3.065, -0.56)
 cast_shadow = 0
 material_override = SubResource("PortLens")
 mesh = SubResource("SignalLens")
 
 [node name="StarboardSignal" type="MeshInstance3D" parent="Deck/NightLights"]
-position = Vector3(1.04, 2.56, -0.68)
+position = Vector3(1.11, 3.065, -0.56)
 cast_shadow = 0
 material_override = SubResource("StarboardLens")
 mesh = SubResource("SignalLens")
 
 [node name="SternSignal" type="MeshInstance3D" parent="Deck/NightLights"]
-position = Vector3(0, 2.66, 1.26)
+position = Vector3(0, 3.075, 1.15)
 cast_shadow = 0
 material_override = SubResource("SternLens")
 mesh = SubResource("SignalLens")
@@ -177,32 +213,56 @@ omni_range = 0.86
 omni_attenuation = 2.1
 
 [node name="Searchlight" type="SpotLight3D" parent="Deck/NightLights"]
-position = Vector3(0, 2.65, -1.19)
-rotation = Vector3(-0.145, 0, 0)
+position = Vector3(0, 3.22, -1.20)
+rotation = Vector3(-0.10, 0, 0)
 light_color = Color(0.88, 0.94, 1, 1)
 light_energy = 3.6
 light_specular = 0.66
 light_volumetric_fog_energy = 1.8
 shadow_enabled = true
-spot_range = 38.0
+spot_range = 65.0
 spot_attenuation = 1.35
 spot_angle = 13.0
 spot_angle_attenuation = 0.85
 
+[node name="Bulb" type="MeshInstance3D" parent="Deck/NightLights/Searchlight"]
+position = Vector3(0, 0, 0.052)
+rotation = Vector3(-1.5708, 0, 0)
+cast_shadow = 0
+mesh = SubResource("SearchlightBulb")
+
+[node name="SternBeacon" type="MeshInstance3D" parent="Deck"]
+position = Vector3(0.86, 1.105, 3.46)
+cast_shadow = 0
+material_override = SubResource("SternBeaconGlass")
+mesh = SubResource("SternBeaconLens")
+
+[node name="Glow" type="OmniLight3D" parent="Deck/SternBeacon"]
+light_color = Color(0.055, 0.81, 0.36, 1)
+light_energy = 0.38
+light_specular = 0.25
+omni_range = 1.2
+
+[node name="BeaconFlasher" type="AnimationPlayer" parent="Deck"]
+libraries = {&"": SubResource("BeaconCycle")}
+autoplay = "flash"
+
 [node name="Windshield" type="MeshInstance3D" parent="Deck"]
-position = Vector3(0, 1.825, -0.819)
+position = Vector3(0, 2.1905143, -0.7351889)
 rotation = Vector3(0.2254, 0, 0)
 layers = 2
 cast_shadow = 0
 mesh = SubResource("Windscreen")
 
 [node name="PortQuarterWindow" type="MeshInstance3D" parent="Deck"]
-transform = Transform3D(0.3014183, 0.2131019, -0.9293732, 0, 0.9747048, 0.2234963, 0.953492, -0.0673659, 0.2937939, -0.94, 1.7825802, -0.634)
+transform = Transform3D(0.3014183, 0, 0.953492, 0.2131019, 0.9747048, -0.0673659, -0.9293732, 0.2234963, 0.2937939, -1.12, 2.1480945, -0.5501889)
+layers = 2
 cast_shadow = 0
 mesh = SubResource("QuarterWindscreen")
 
 [node name="StarboardQuarterWindow" type="MeshInstance3D" parent="Deck"]
-transform = Transform3D(0.3014183, -0.2131019, 0.9293732, 0, 0.9747048, 0.2234963, -0.953492, -0.0673659, 0.2937939, 0.94, 1.7825802, -0.634)
+transform = Transform3D(0.3014183, 0, -0.953492, -0.2131019, 0.9747048, -0.0673659, 0.9293732, 0.2234963, 0.2937939, 1.12, 2.1480945, -0.5501889)
+layers = 2
 cast_shadow = 0
 mesh = SubResource("QuarterWindscreen")
 
@@ -219,7 +279,7 @@ StartDegrees = -38.0
 position = Vector3(0.20, 0.46, 1.56)
 
 [node name="Ladder" type="Marker3D" parent="Deck"]
-position = Vector3(1.39, -0.10, 2.52)
+position = Vector3(1.62, -0.10, 2.52)
 
 [node name="IslandBearingReceiver" parent="Deck" instance=ExtResource("receiver")]
 position = Vector3(-0.025, 1.632, -0.132)

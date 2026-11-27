@@ -13,17 +13,38 @@ public partial class SurveyBoatTest
         {
             var point = HullHit(new Vector3(side * 2f, 0.04f, 0.35f), new Vector3(0, 0.04f, 0.35f));
             Require(Near(point.X * side, 1.16f, ContactTolerance), "swimmer contacts the flared hull at the waterline");
-            point = HullHit(new Vector3(0, 0.60f, 1.6f), new Vector3(side * 2f, 0.60f, 1.6f));
-            Require(Near(point.X * side, 1.16f, ContactTolerance), "cockpit coaming blocks from inside");
+            point = HullHit(new Vector3(0, 0.60f, 1.16f), new Vector3(side * 2f, 0.60f, 1.16f));
+            Require(Near(point.X * side, 1.36f, ContactTolerance), "cockpit coaming blocks from inside");
         }
         float bottom = HullHit(new(0,-2,0.35f), new(0,0.3f,0.35f)).Y;
         Require(Near(bottom, -0.50f, ContactTolerance), "diver contacts the keel");
         var windscreen = HullHit(new(0,1.88f,0), new(0,1.88f,-1.4f));
         Require(Near(windscreen.Z,-0.81f, ContactTolerance), "windscreen blocks walking through the glass");
+        VerifyGlazingSeams();
+        foreach (float z in new[] { 1.58f, 2.86f })
+            Require(Near(HullHit(new(-0.92f,1.2f,z), new(-0.92f,0.42f,z)).Y, 0.80f, 0.015f),
+                "the aft locker supports cargo across its lid");
         Require(_boat.SupportsDeckStance(new(0,0.40f,1.5f)), "the cockpit sole supports walking in a crest");
         Require(!_boat.SupportsDeckStance(new(0,-0.6f,1.5f)), "the keel does not interrupt diving underneath");
         Require(!_boat.SupportsDeckStance(new(0.9f,1.5f,-3.63f)), "the narrow bow does not interrupt swimming outside");
         await VerifySwimmerBlocked();
+    }
+
+    private void VerifyGlazingSeams()
+    {
+        var front = _boat.GetNode<MeshInstance3D>("Deck/Windshield");
+        foreach (var (name, side) in new[] { ("PortQuarterWindow", -1), ("StarboardQuarterWindow", 1) })
+        {
+            var quarter = _boat.GetNode<MeshInstance3D>("Deck/" + name);
+            foreach (int end in new[] { -1, 1 })
+            {
+                var frontEdge = ((QuadMesh)front.Mesh).Size * new Vector2(side, end) * 0.5f;
+                var sideEdge = ((QuadMesh)quarter.Mesh).Size * new Vector2(-side, end) * 0.5f;
+                Require(front.ToGlobal(new(frontEdge.X, frontEdge.Y, 0)).DistanceTo(
+                    quarter.ToGlobal(new(sideEdge.X, sideEdge.Y, 0))) < 0.001f,
+                    $"{name} must meet the front pane at both ends of its frame");
+            }
+        }
     }
 
     private Vector3 HullHit(Vector3 from, Vector3 to)

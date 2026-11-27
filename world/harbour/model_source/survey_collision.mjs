@@ -1,8 +1,8 @@
 import {writeFileSync} from 'node:fs';
 import {add, blend, cross, mul, sub, unit, X} from './mesh.mjs';
-import {bowRailPath, cockpitSole, foredeckEdgeDepth, foredeckEnd, stations, stationAt, section} from './survey_launch.mjs';
+import {bowRailPath, cockpitSole, deckHalfBeam, foredeckEdgeDepth, foredeckEnd, lockerHull, stations, stationAt, section} from './survey_launch.mjs';
 import {launchRim} from './survey_waterline.mjs';
-import {canopyPosts} from './survey_wheelhouse.mjs';
+import {canopyHull, canopyPosts} from './survey_wheelhouse.mjs';
 
 const transomThickness = .105;
 const soundingInset = .04;
@@ -58,6 +58,8 @@ function hullShapes(fore, aft) {
   const stern = sides.flatMap(sign => cockpitSection(aft.at(-1),sign).side);
   shapes.set('Transom', [...stern, ...stern.map(([x,y,z]) => [x,y,z-transomThickness])]);
   canopyPosts.forEach((post,i) => fitRail(shapes,'CanopyPost'+i+'_',post,.031));
+  shapes.set('Canopy', canopyHull());
+  shapes.set('DeckLocker', lockerHull());
   fitRail(shapes, 'PortBowRail', bowRailPath(-1), .024);
   fitRail(shapes, 'StarboardBowRail', bowRailPath(1), .024);
   return shapes;
@@ -107,7 +109,7 @@ function soundingPoints() {
 export function bakeLaunchCollision() {
   const {fore, aft} = sectionsAtBulkhead();
   const shapes = hullShapes(fore, aft);
-  const drySection = (frame,floor) => [section(frame,1)[10][0],floor,frame[0]];
+  const drySection = (frame,floor) => [deckHalfBeam(frame,floor),floor,frame[0]];
   const drySections = [...fore.map(frame => drySection(frame,frame[3]-foredeckEdgeDepth)),
     ...aft.map(frame => drySection(frame,cockpitSole))];
   const resources = Array.from(shapes, ([name,points]) =>

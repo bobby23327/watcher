@@ -146,8 +146,8 @@ public partial class VoyageContentTest : AsyncSceneTest
         var origin = new Vector2(-1024, 1024);
         Require(coast.Id == "legacy_watch" && coast.Center == new Vector2(-1120, 860),
             "The old twin islands lost their chart location.");
-        Require(berth.Land == new Vector3(-1126.2f, 1.45f, 897f) && berth.Boat == new Vector3(-1123.34f, 0, 899.25f),
-            "The old twin-island berth must retain its translated position.");
+        Require(berth.Land == new Vector3(-1126.2f, 1.45f, 897f) && berth.Boat == new Vector3(-1123.10f, 0, 899.25f),
+            "The legacy mooring must clear the widened launch alongside the translated jetty.");
         SetChartOrigin(origin);
         await SettleAt(berth, RemoteInstalledCount);
         var terrain = _streamer.GetNode<Node3D>("LegacyWatchCoast");
