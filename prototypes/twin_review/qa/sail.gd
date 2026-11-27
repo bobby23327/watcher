@@ -64,12 +64,18 @@ func steer(target: Vector2, mooring: bool) -> void:
 	var offset := target - xz(boat.global_position)
 	var forward := xz(-boat.global_basis.z).normalized()
 	var heading_error := forward.angle_to(offset)
-	axis(PORT, STARBOARD, clampf(heading_error * 3.0, -1.0, 1.0))
+	var rudder := clampf(heading_error * 3.0, -1.0, 1.0)
 	var throttle := 0.90
 	if absf(heading_error) > deg_to_rad(28): throttle = 0.68
 	if mooring and offset.length() < APPROACH_DISTANCE:
 		throttle = clampf((offset.length() - MOORING_RADIUS) * 0.06, 0.07, 0.45)
-	axis(REVERSE, FORWARD, throttle)
+	# PatrolControls applies a radial deadzone to both axes; keep low-speed docking inputs above it.
+	var demand := Vector2(rudder, throttle).limit_length(1.0)
+	var deadzone := (InputMap.action_get_deadzone(PORT) + InputMap.action_get_deadzone(STARBOARD)
+			+ InputMap.action_get_deadzone(FORWARD) + InputMap.action_get_deadzone(REVERSE)) / 4.0
+	var stick := demand.normalized() * lerpf(deadzone, 1.0, demand.length())
+	axis(PORT, STARBOARD, stick.x)
+	axis(REVERSE, FORWARD, stick.y)
 
 func step_boat() -> void:
 	var before := xz(boat.global_position)
