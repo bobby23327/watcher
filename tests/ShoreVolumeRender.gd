@@ -15,7 +15,9 @@ const MIST_VIEW_HEIGHT_M := 6.0
 const MIST_WIND_MPS := 6.0
 const TEST_WATER_RISE_M := 1.0
 const SURGE_LEAD_LANE := 6
-const SURGE_LANES := [0, SURGE_LEAD_LANE, 7, 8, 9]
+const SURGE_APRON_LANE := 8
+const SURGE_VEIL_LANE := 9
+const SURGE_LANES := [0, SURGE_LEAD_LANE, 7, SURGE_APRON_LANE, SURGE_VEIL_LANE]
 const HISTORY_SIDE := 256
 const HISTORY_SLOTS := 3
 const HISTORY_BANDS := 2
@@ -28,6 +30,15 @@ const SURGE_FORM_AGE_S := 2.4
 const SURGE_FALL_AGE_S := 3.7
 const ROOT_VIEW_HEIGHT_M := 18.0
 const ROOT_WATER_LEVELS_M := [-0.45, -2.6]
+const OVERHEAD_HEIGHT_M := 38.0
+const OVERHEAD_VIEW_HEIGHT_M := 28.0
+const OVERHEAD_FOCUS_M := Vector3(0.0, 0.0, 6.0)
+const MIN_OVERHEAD_SIGNAL := 5.0
+const MIN_SEAWARD_SHARE := 0.85
+const VEIL_TEST_AGE_S := 3.6
+const VEIL_DEPTH_RANGE_M := Vector2(27.0, 44.0)
+const MIN_VEIL_PATCH_SIGNAL := 0.01
+const MIN_VEIL_DEPTH_SPAN_M := 0.8
 const MAX_ROOT_ROW_DROP := 0.25
 const MAX_CHANGE_PER_SAMPLE := 0.18
 const SURGE_CAPTURE_PATH := "res://.godot/shore-volume"
@@ -87,7 +98,11 @@ func run() -> void:
 		push_error("Storm whitewater failed continuity, shape diversity, terrain contact or root feathering.")
 		quit(1)
 		return
-	print("Coastal spray passed roll, relighting, mist drift, surge history, fade, shape, terrain and water contact.")
+	if not await check_overhead():
+		push_error("Cliff view lost seaward whitewater coverage or mist thickness.")
+		quit(1)
+		return
+	print("Coastal spray passed roll, relighting, mist drift, surge history, fade, shape, terrain, water contact and overhead depth.")
 	quit()
 
 
@@ -489,6 +504,66 @@ func root_and_sheet_signal(frame: Image, bare: Image) -> Vector3:
 	return totals
 
 
+func check_overhead() -> bool:
+	eye.set_orthogonal(OVERHEAD_VIEW_HEIGHT_M, 0.05, 64.0)
+	eye.look_at_from_position(OVERHEAD_FOCUS_M + Vector3.UP * OVERHEAD_HEIGHT_M, OVERHEAD_FOCUS_M, Vector3.FORWARD)
+	var full := spray.material_override as ShaderMaterial
+	set_surge_environment(full)
+	plate.hide()
+	spray.hide()
+	var bare := await capture()
+	spray.show()
+	var sheets := await check_overhead_sheets(full, bare)
+	return sheets and await check_veil_depth()
+
+
+func check_overhead_sheets(full: ShaderMaterial, bare: Image) -> bool:
+	var passed := true
+	for material: ShaderMaterial in [full, half_spray_material(full)]:
+		spray.material_override = material
+		for lane in [SURGE_LEAD_LANE, SURGE_APRON_LANE]:
+			set_surge_history([CROWN], [DEEP_HEAD_ON], [lane])
+			var frame := await surge_at(SURGE_FORM_AGE_S)
+			var coverage := above_shore_signal(frame, bare)
+			var share := coverage.y / maxf(coverage.x + coverage.y, 0.001)
+			print("Overhead %s lane %d: signal %.2f, seaward %.1f%%" % [material.shader.resource_path,
+					lane, coverage.x + coverage.y, share * 100.0])
+			save_surge_frame(frame, "overhead-%s-%d" % [material.shader.resource_path.get_file().get_basename(), lane])
+			passed = passed and coverage.y > MIN_OVERHEAD_SIGNAL and share > MIN_SEAWARD_SHARE
+	spray.material_override = full
+	return passed
+
+
+func above_shore_signal(frame: Image, bare: Image) -> Vector2:
+	var waterline := roundi(eye.unproject_position(Vector3.ZERO).y)
+	var coverage := Vector2.ZERO
+	for y in SIDE:
+		for x in SIDE:
+			var contrast := absf(frame.get_pixel(x, y).get_luminance() - bare.get_pixel(x, y).get_luminance())
+			if y < waterline: coverage.x += contrast
+			else: coverage.y += contrast
+	return coverage
+
+
+func check_veil_depth() -> bool:
+	set_surge_history([CROWN], [DEEP_HEAD_ON], [SURGE_VEIL_LANE])
+	plate.show()
+	move_plate(VEIL_DEPTH_RANGE_M.y)
+	spray.hide()
+	var bare := await capture()
+	var background := bare.get_pixel(SIDE / 2, SIDE / 2).get_luminance()
+	spray.show()
+	var mist := await surge_at(VEIL_TEST_AGE_S)
+	var patch := brightest_patch(mist, background)
+	var full := patch_signal(mist, patch, background)
+	if full < MIN_VEIL_PATCH_SIGNAL: return false
+	var first := await depth_at_fraction(0.20, full, patch, background, VEIL_DEPTH_RANGE_M)
+	var last := await depth_at_fraction(0.80, full, patch, background, VEIL_DEPTH_RANGE_M)
+	print("Overhead mist depth: signal %.4f z20 %.3f z80 %.3f span %.3f m." % [full, first, last, last - first])
+	save_surge_frame(mist, "overhead-veil")
+	return last - first > MIN_VEIL_DEPTH_SPAN_M and last < VEIL_DEPTH_RANGE_M.y - MIN_VEIL_DEPTH_SPAN_M
+
+
 func bind_mock_cliff(material: ShaderMaterial, wall_x: float) -> void:
 	var span := MOCK_CHART_HALF_M * 2.0
 	var slice := Image.create_empty(MOCK_CHART_WIDTH, MOCK_CHART_DEPTH, false, Image.FORMAT_RGB8)
@@ -562,9 +637,10 @@ func check_depth(patch: Vector2i, full: float, background: float) -> bool:
 			[patch, full, blocked, first, last, span, middle])
 	return absf(blocked) < 0.025 and span > MIN_DEPTH_SPAN and span < MAX_DEPTH_SPAN and middle > 0.15 and middle < 0.85
 
-func depth_at_fraction(fraction: float, full: float, patch: Vector2i, background: float) -> float:
-	var near_m := FRONT_PLATE
-	var far_m := BACK_PLATE
+func depth_at_fraction(fraction: float, full: float, patch: Vector2i, background: float,
+		depth_range: Vector2 = Vector2(FRONT_PLATE, BACK_PLATE)) -> float:
+	var near_m := depth_range.x
+	var far_m := depth_range.y
 	for step in 9:
 		var depth := (near_m + far_m) * 0.5
 		if (await sample_at(depth, patch, background)) < full * fraction:

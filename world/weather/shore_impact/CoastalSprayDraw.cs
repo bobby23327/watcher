@@ -45,6 +45,9 @@ internal sealed class CoastalSprayDraw : IDisposable
             if (image == null) throw new InvalidOperationException($"Missing impact spray atlas {atlas}.");
             material.SetShaderParameter(atlas, image);
         }
+        var billows = ResourceLoader.Load<Texture3D>("res://world/weather/cloud_billows.res")
+            ?? throw new InvalidOperationException("The coastal spray billow field is missing.");
+        material.SetShaderParameter("spray_billows", billows);
         return material;
     }
 

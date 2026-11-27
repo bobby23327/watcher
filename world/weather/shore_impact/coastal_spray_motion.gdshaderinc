@@ -2,8 +2,12 @@ const vec2 SHORE_SOFT_CONTACT_M = vec2(0.02, 0.62);
 const float ROCK_DEFLECTION_M = 1.25;
 const float ROCK_SECTION_BLEND = 0.85;
 const float FULL_CONTACT_HEIGHT_M = 7.0;
-const float VEIL_DRAG = 0.83;
-const float VEIL_MAX_DRIFT_M = 41.0;
+const vec2 WING_DRIVE_M = vec2(0.80, 5.10);
+const vec2 WING_TURNOVER_M = vec2(0.65, 5.35);
+const vec2 WING_SCALLOP_M = vec2(0.15, 1.30);
+const float WING_BOW_M = 1.9;
+const vec2 APRON_RUNOUT_M = vec2(3.3, 10.5);
+const vec2 APRON_LIFT_M = vec2(0.23, 1.35);
 
 vec3 spray_orbit(vec2 p) {
     float t = clamp((impact_clock - fft_sea_times.x) / max(0.001, fft_sea_times.y - fft_sea_times.x), 0.0, 1.0);
@@ -83,47 +87,59 @@ float to_surface(vec3 world) {
     return spray_water_height(coast.xz) - coast.y;
 }
 
-vec3 surge_apron(vec2 plane, float crown, mat3 frame, vec3 outward, vec3 origin) {
-    float pour = smoothstep(0.27, 0.76, life);
-    vec3 tangent = normalize(frame[0] + cross(WORLD_UP, outward) * shore_slide * 0.35);
-    float travel = (0.48 + pour * mix(2.50, 8.6, throw_scale));
-    vec3 runout = outward * (travel + crown * pour * mix(1.2, 4.2, throw_scale));
-    runout += tangent * (plane.x * mix(0.72, 1.35, pour) + 2.0 * shore_slide * pour);
-    float level = mix(0.0, to_surface(origin + runout), smoothstep(0.05, 0.55, life));
-    return runout + WORLD_UP * (level + plane.y * mix(1.0, 0.21, pour));
+float surge_fold(float across, float crown) {
+    float phase = seed * TAU + crown * 2.7 + life * 2.1;
+    return 0.68 * sin(across * TAU + phase) + 0.32 * sin(across * 10.7 - phase);
 }
 
-vec3 surge_wing(vec2 uv, vec2 plane, float crown, mat3 frame, vec3 outward, vec3 wind, float age) {
-    float falling = smoothstep(0.29, 0.86, life);
+float surge_crown(float v) { return max(ATLAS_WATERLINE_V - v, 0.0) / SURGE_ATLAS_COVERAGE; }
+
+float wing_fall() { return smoothstep(0.29, 0.86, life); }
+
+float wing_turnover(float falling) {
+    return mix(WING_TURNOVER_M.x, WING_TURNOVER_M.y, throw_scale) * mix(0.33, 1.0, falling);
+}
+
+vec2 wing_slopes(vec2 uv) {
+    float across = 2.0 * uv.x - 1.0;
+    float crown = surge_crown(uv.y);
+    float bow = WING_BOW_M * (1.0 - across * across);
+    float lateral = -4.0 * WING_BOW_M * across * crown;
+    float vertical = mix(WING_DRIVE_M.x, WING_DRIVE_M.y, throw_scale) + 2.0 * crown * wing_turnover(wing_fall()) + bow;
+    return vec2(lateral, vertical / SURGE_ATLAS_COVERAGE) / surge_dimensions();
+}
+
+vec3 surge_apron(float across_m, float across, float crown, vec3 outward, vec3 origin) {
+    float pour = smoothstep(0.27, 0.76, life);
     vec3 tangent = cross(WORLD_UP, outward);
-    float side = surge_side();
-    vec3 fan_axis = normalize(frame[0] + tangent * dot(frame[0], tangent) * 0.46);
-    vec3 vertical = normalize(mix(WORLD_UP, frame[1], 0.27));
-    float bow = 4.0 * clamp(uv.x, 0.0, 1.0) * clamp(1.0 - uv.x, 0.0, 1.0);
-    float curl = 0.45 + crown * mix(0.78, 6.3, throw_scale) * mix(0.62, 1.21, falling);
-    curl += bow * crown * mix(0.32, 2.4, throw_scale);
+    float fold = surge_fold(across, crown);
+    float travel = 0.48 + pour * mix(2.0, 7.6, throw_scale);
+    float reach = mix(APRON_RUNOUT_M.x, APRON_RUNOUT_M.y, throw_scale) * (0.57 + 0.43 * pour);
+    vec3 runout = outward * (travel + crown * reach * (1.0 + 0.19 * fold - 0.22 * across * across));
+    runout += tangent * (across_m * mix(0.72, 1.35, pour) + 2.0 * shore_slide * pour);
+    float lift = APRON_LIFT_M.x + APRON_LIFT_M.y * crown * (0.68 + 0.32 * fold) * mix(1.0, 0.37, pour);
+    return runout + WORLD_UP * (to_surface(origin + runout) + lift);
+}
+
+vec3 surge_wing(vec2 plane, float across, float crown, vec3 outward, vec3 wind, float age) {
+    float falling = wing_fall();
+    vec3 tangent = cross(WORLD_UP, outward);
+    float bow = max(0.0, 1.0 - across * across);
+    float scallop = surge_fold(across, crown);
+    float curl = 0.45 + crown * mix(WING_DRIVE_M.x, WING_DRIVE_M.y, throw_scale);
+    curl += crown * crown * wing_turnover(falling);
+    curl += crown * (WING_BOW_M * bow + scallop * mix(WING_SCALLOP_M.x, WING_SCALLOP_M.y, throw_scale));
     float spread = 0.36 + crown * mix(0.78, 4.2, throw_scale) + falling * throw_scale;
     if (form == SURGE_SLANT || form == SURGE_REEF) spread *= 1.36;
+    float height = plane.y * (1.0 - 0.12 * crown * falling) + scallop * crown * throw_scale * 0.65;
     vec3 wind_drift = seaward_wind(wind, outward) * (0.018 * age * age * crown);
-    return fan_axis * plane.x + vertical * plane.y + outward * curl + tangent * (side * spread) + wind_drift;
+    return tangent * (plane.x + surge_side() * spread) + WORLD_UP * height + outward * curl + wind_drift;
 }
 
-vec3 surge_offset(vec2 uv, vec3 outward, mat3 frame, vec3 wind, float age, vec3 origin) {
+vec3 surge_offset(vec2 uv, vec3 outward, vec3 wind, float age, vec3 origin) {
     vec2 plane = vec2(uv.x - 0.5, ATLAS_WATERLINE_V - uv.y) * surge_dimensions();
-    float crown = max(ATLAS_WATERLINE_V - uv.y, 0.0) / SURGE_ATLAS_COVERAGE;
-    if (lane == SURGE_APRON) return surge_apron(plane, crown, frame, outward, origin);
-    return surge_wing(uv, plane, crown, frame, outward, wind, age);
-}
-
-vec3 surge_veil(vec2 uv, vec3 outward, mat3 frame, vec3 wind, float age, vec3 origin) {
-    vec3 tangent = cross(WORLD_UP, outward);
-    vec3 launch = outward * mix(1.05, 3.75, throw_scale) + tangent * shore_slide * 2.1;
-    vec3 drift = flight(launch, seaward_wind(wind, outward) * mix(0.18, 0.46, throw_scale), VEIL_DRAG, age);
-    drift *= min(1.0, VEIL_MAX_DRIFT_M / max(length(drift), 0.01));
-    float settling = smoothstep(0.08, 0.96, life);
-    vec2 span = mix(vec2(3.6, 1.4), vec2(18.5, 8.8), throw_scale) * mix(0.64, 1.40, life);
-    span.y *= mix(1.0, 0.54, settling);
-    float loft = mix(0.24, 4.7, throw_scale) * (1.0 - settling);
-    float y = to_surface(origin + drift) + loft;
-    return drift + WORLD_UP * y + frame[0] * ((uv.x - 0.5) * span.x) + frame[1] * ((0.5 - uv.y) * span.y);
+    float crown = surge_crown(uv.y);
+    float across = clamp(uv.x * 2.0 - 1.0, -1.0, 1.0);
+    if (lane == SURGE_APRON) return surge_apron(plane.x, across, crown, outward, origin);
+    return surge_wing(plane, across, crown, outward, wind, age);
 }
