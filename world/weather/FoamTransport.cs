@@ -106,7 +106,7 @@ public partial class FoamTransport : Node
         _wetReceivers?.Refresh();
     }
 
-    internal void BindWetReceivers(Node3D station, Node3D sea)
+    internal void BindWetReceivers(Node3D station, Ocean sea)
     {
         ArgumentNullException.ThrowIfNull(station);
         ArgumentNullException.ThrowIfNull(sea);

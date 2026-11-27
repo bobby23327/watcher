@@ -8,25 +8,28 @@ internal sealed class CoastalWetReceivers : IDisposable
     private const string WetSurfaceShader = "coast_wet_surface.gdshaderinc";
     private const int GeometryOverride = -1;
     private static readonly StringName WetClock = "coastal_wet_clock";
+    private static readonly StringName TideLevel = "coastal_tide_level";
     private static readonly StringName CoastFromWorld = "wet_coast_from_world";
     private readonly record struct Slot(MeshInstance3D Mesh, int Surface, Material Previous, ShaderMaterial Source, ShaderMaterial Wet);
     private readonly List<Slot> _slots = new();
     private readonly Dictionary<ShaderMaterial, ShaderMaterial> _materials = new();
     private readonly Dictionary<MeshInstance3D, Action> _bound = new();
     private readonly Node3D _station;
-    private readonly Node3D _sea;
+    private readonly Ocean _sea;
     private readonly Texture2D _events, _footprints;
     private Transform3D _worldFromCoast;
     private float _clock;
+    private float _tide;
     internal CoastalFoamRadiance Reflections { get; } = new();
 
-    internal CoastalWetReceivers(Node3D station, Node3D sea, Texture2D events, Texture2D footprints)
+    internal CoastalWetReceivers(Node3D station, Ocean sea, Texture2D events, Texture2D footprints)
     {
         _station = station;
         _sea = sea;
         _events = events;
         _footprints = footprints;
         _worldFromCoast = sea.GlobalTransform;
+        _tide = sea.TideLevel;
         Reflections.SetFrame(_worldFromCoast);
         Refresh();
     }
@@ -72,6 +75,7 @@ internal sealed class CoastalWetReceivers : IDisposable
             wet.SetShaderParameter("coastal_footprints", _footprints);
             wet.SetShaderParameter(CoastFromWorld, _worldFromCoast.AffineInverse());
             wet.SetShaderParameter(WetClock, _clock);
+            wet.SetShaderParameter(TideLevel, _tide);
             wet.SetShaderParameter("coastal_wet_enabled", true);
             Reflections.Add(wet);
             _materials.Add(material, wet);
@@ -86,14 +90,17 @@ internal sealed class CoastalWetReceivers : IDisposable
         var transform = _sea.GlobalTransform;
         bool moved = transform != _worldFromCoast;
         if (moved) Reflections.SetFrame(transform);
-        if (!moved && _clock == clock) return;
+        float tide = _sea.TideLevel;
+        if (!moved && _clock == clock && tide == _tide) return;
         foreach (var wet in _materials.Values)
         {
             wet.SetShaderParameter(WetClock, clock);
+            if (tide != _tide) wet.SetShaderParameter(TideLevel, tide);
             if (moved) wet.SetShaderParameter(CoastFromWorld, transform.AffineInverse());
         }
         _worldFromCoast = transform;
         _clock = clock;
+        _tide = tide;
     }
 
     private void Release(MeshInstance3D mesh)

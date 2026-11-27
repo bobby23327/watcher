@@ -3,6 +3,7 @@
 uniform mat4 wet_coast_from_world;
 uniform float coastal_wet_clock = 0.0;
 uniform bool coastal_wet_enabled = false;
+uniform float coastal_tide_level = 0.0;
 varying vec3 wet_coast_point;
 
 void coat_with_seawater(float wet, inout vec3 pigment, inout float roughness) {
