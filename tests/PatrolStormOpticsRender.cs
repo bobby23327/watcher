@@ -206,6 +206,7 @@ public partial class PatrolStormOpticsRender : AsyncSceneTest
         using var heavyDrops = Particles();
         int many = CountDrops(heavyDrops);
         CheckDistribution(heavyDrops, many);
+        CheckImpactProfiles(lightDrops, heavyDrops);
         if (ActiveImpacts(heavyDrops, 3) == 0)
             throw new InvalidOperationException("A downpour must deposit fresh impact blur at rain contacts.");
         var sparse = Change(dry, drizzle, Whole);
@@ -235,6 +236,38 @@ public partial class PatrolStormOpticsRender : AsyncSceneTest
         for (int i = 0; i < particles.GetWidth(); i++)
             if (particles.GetPixel(i, ImpactRow).A > time) count++;
         return count;
+    }
+
+    private static void CheckImpactProfiles(Image light, Image heavy)
+    {
+        var drizzle = ImpactStats(light);
+        var downpour = ImpactStats(heavy);
+        GD.Print($"Impact samples {drizzle.Count}/{downpour.Count}, mean diameter as % of height " +
+            $"{200 * drizzle.Mean.X:F2}/{200 * downpour.Mean.X:F2}, mean lifetime {drizzle.Mean.Y:F3}/{downpour.Mean.Y:F3} s.");
+        if (downpour.Count <= drizzle.Count || downpour.Mean.X <= drizzle.Mean.X || downpour.Mean.Y <= drizzle.Mean.Y)
+            throw new InvalidOperationException("Heavy rain should produce more contacts with larger average footprints and longer recovery.");
+    }
+
+    private static (int Count, Vector2 Mean) ImpactStats(Image particles)
+    {
+        var sum = Vector2.Zero;
+        var min = Vector2.One;
+        var max = Vector2.Zero;
+        int count = 0;
+        for (int i = 0; i < particles.GetWidth(); i++)
+        {
+            var state = particles.GetPixel(i, 2);
+            if (state.A == 0) continue;
+            var profile = new Vector2(state.B, state.A);
+            sum += profile;
+            min = min.Min(profile);
+            max = max.Max(profile);
+            count++;
+        }
+        if (count < 2 || min.X < 0.014f || max.X > 0.035f || min.Y < 0.18f || max.Y > 0.55f
+            || max.X - min.X < 0.001f || max.Y - min.Y < 0.02f)
+            throw new InvalidOperationException($"Expected varied, bounded impact radii and lifetimes, got {min} to {max} in {count} samples.");
+        return (count, sum / count);
     }
 
     private static int CountStrips(Image trails, float time = 0)
@@ -451,24 +484,41 @@ public partial class PatrolStormOpticsRender : AsyncSceneTest
         await DrawFrame();
         using var state = NewParticleState();
         // The original drop has already been absorbed. Its stationary contact should finish clearing independently.
-        state.SetPixel(0, ImpactRow, new Color(0.5f, 0.5f, 1, 0.60f));
+        SeedImpact(state, 0, 0.5f, 0.035f, 0.55f);
+        SeedImpact(state, 1, 0.7f, 0.018f, 0.20f);
         await UploadState(_drops, "glass_particles", state);
         using var wet = await Frame();
         await CheckImpactColour();
-        _lens.Advance(0.30f, 0, _wind);
+        _lens.Advance(0.28f, 0, _wind);
         using var fading = await Frame();
         _lens.Advance(0.32f, 0, _wind);
         using var clear = await Frame();
-        var centre = new Rect2(0.495f, 0.49f, 0.01f, 0.02f);
-        var shoulder = new Rect2(0.495f, 0.537f, 0.01f, 0.012f);
+        CheckImpactFrames(dry, wet, fading, clear);
+        _lens.Reset();
+    }
+
+    private static void CheckImpactFrames(Image dry, Image wet, Image fading, Image clear)
+    {
+        var centre = new Rect2(0.498f, 0.496f, 0.004f, 0.008f);
+        var shoulder = new Rect2(0.498f, 0.514f, 0.004f, 0.006f);
+        var shortHit = new Rect2(0.698f, 0.496f, 0.004f, 0.008f);
         float core = Contrast(wet, centre) / Contrast(dry, centre);
         float outer = Contrast(wet, shoulder) / Contrast(dry, shoulder);
         float recovering = Contrast(fading, centre) / Contrast(dry, centre);
         GD.Print($"Impact contrast relative to dry, centre {core:F2}, shoulder {outer:F2}, recovering centre {recovering:F2}.");
-        if (core >= 0.30f || outer <= core + 0.20f || outer >= 0.90f || recovering <= core + 0.20f || recovering >= 0.90f
-            || Change(wet, dry, new Rect2(0, 0.60f, 1, 0.4f)).Coverage != 0 || Change(clear, dry, Whole).Coverage != 0)
+        if (core >= 0.30f || outer <= core + 0.20f || outer >= 0.90f || recovering <= core + 0.20f || recovering >= 0.90f)
             throw new InvalidOperationException("Impact blur must fall off radially and restore the original detail over time.");
-        _lens.Reset();
+        var small = Change(dry, wet, shortHit);
+        if (small.Mean < 0.004f || Change(fading, dry, shortHit).Coverage != 0)
+            throw new InvalidOperationException($"A small contact must visibly soften and clear before the larger one ({small}).");
+        if (Change(wet, dry, new Rect2(0, 0.536f, 1, 0.46f)).Coverage != 0 || Change(clear, dry, Whole).Coverage != 0)
+            throw new InvalidOperationException("Blur must stay inside the capped footprint and clear completely after expiry.");
+    }
+
+    private static void SeedImpact(Image state, int slot, float x, float radius, float duration)
+    {
+        state.SetPixel(slot, ImpactRow, new Color(x, 0.5f, 1, duration));
+        state.SetPixel(slot, 2, new Color(0, 0, radius, duration));
     }
 
     private async Task CheckImpactColour()

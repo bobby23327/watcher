@@ -15,7 +15,9 @@ const float SMALLEST_RADIUS = 0.00075;
 const float STRIP_SPACING = 0.012;
 const float STRIP_LIFE = 3.8;
 const int IMPACT_ROW = 4;
-const float IMPACT_LIFETIME = 0.60;
+// Radii are fractions of the viewport height. The soft fringe fits inside this footprint.
+const vec2 IMPACT_RADIUS_RANGE = vec2(0.014, 0.035);
+const vec2 IMPACT_DURATION_RANGE = vec2(0.18, 0.55);
 const float TAU = 6.28318530718;
 
 layout(set = 0, binding = 2, std430) buffer SpatialIndex {
@@ -82,12 +84,18 @@ void wet_film(vec2 uv, float amount, vec2 velocity) {
     }
 }
 
-void record_impact(uint id, vec2 uv, float radius) {
+vec2 record_impact(uint id, vec2 uv, float radius, uint seed) {
+    // A drop can be absorbed and its slot reused while the old footprint is still clearing.
+    if (bead(id, IMPACT_ROW).w > step_data.time) return bead(id, 2).zw;
     float strength = smoothstep(0.0046, 0.0080, radius);
-    if (uv.y < 0.0 || strength <= 0.0) return;
-    // An absorbed drop can release its simulation slot while its original contact is still fading.
-    if (bead(id, IMPACT_ROW).w <= step_data.time)
-        set_bead(id, IMPACT_ROW, vec4(uv, strength, step_data.time + IMPACT_LIFETIME));
+    if (uv.y < 0.0 || strength <= 0.0) return vec2(0.0);
+    float rain_load = smoothstep(0.0, 0.65, step_data.rain);
+    float spread = 0.46 * strength + 0.32 * rain_load + 0.22 * random_lane(seed, 11u);
+    float retention = 0.34 * strength + 0.32 * rain_load + 0.34 * random_lane(seed, 12u);
+    float footprint = mix(IMPACT_RADIUS_RANGE.x, IMPACT_RADIUS_RANGE.y, spread);
+    float duration = mix(IMPACT_DURATION_RANGE.x, IMPACT_DURATION_RANGE.y, retention);
+    set_bead(id, IMPACT_ROW, vec4(uv, strength, step_data.time + duration));
+    return vec2(footprint, duration);
 }
 
 void try_spawn(uint id) {
@@ -110,9 +118,10 @@ void try_spawn(uint id) {
     float slant = clamp(step_data.wind_x * 0.016, -0.36, 0.36) + 0.53 * (shape - 0.5);
     set_bead(id, 0, vec4(uv, radius, shape));
     set_bead(id, 1, vec4(0.0, normalize(vec2(slant, 1)), 1.0));
-    set_bead(id, 2, vec4(0));
+    vec2 impact_profile = record_impact(id, uv, radius, seed);
+    // Motion occupies XY. ZW retain the impact radius and duration independently of the moving bead.
+    set_bead(id, 2, vec4(0.0, 0.0, impact_profile));
     set_bead(id, 3, vec4(uv, 0, 0));
-    record_impact(id, uv, radius);
     wet_film(uv, 0.018 + radius * 17.0, vec2(0, 1.55 / 28.0));
 }
 
