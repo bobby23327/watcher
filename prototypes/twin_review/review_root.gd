@@ -4,27 +4,28 @@ const LayoutReader = preload("res://prototypes/twin_review/ReviewLayout.cs")
 const RockBuilder = preload("res://prototypes/twin_review/ReviewGeology.cs")
 const Structures = preload("res://prototypes/twin_review/structure_builder.gd")
 const Patrol = preload("res://prototypes/twin_review/play/patrol.tscn")
-const ROCK_MATERIAL = preload("res://prototypes/twin_review/stone.tres")
 const LOW_TIDE := -0.9
 const HIGH_TIDE := 0.9
 
 @export_file("*.json") var layout_file: String
+@export var rock_material: Material = preload("res://prototypes/twin_review/stone.tres")
+@export var trail_style: Structures.TrailStyle = Structures.TrailStyle.PAVED
 var layout: Dictionary
 var tide_meters := 0.0
 
 func _ready() -> void:
 	var survey = LayoutReader.new().Read(layout_file)
-	if not survey is Dictionary:
-		push_error("Invalid layout " + layout_file)
+	if not survey is Dictionary or rock_material == null:
+		push_error("Invalid coast layout or missing rock material for " + layout_file)
 		get_tree().quit(1)
 		return
-	RockBuilder.new().Build($Geology, survey.rocks, ROCK_MATERIAL)
+	RockBuilder.new().Build($Geology, survey.rocks, rock_material)
 	if $Geology.get_child_count() != survey.rocks.size():
 		push_error("The review coast could not be assembled from " + layout_file)
 		get_tree().quit(1)
 		return
 	layout = survey
-	Structures.build($Structures, layout)
+	Structures.build($Structures, layout, trail_style, rock_material)
 	var patrol := Patrol.instantiate()
 	patrol.name = "Patrol"
 	add_child(patrol)

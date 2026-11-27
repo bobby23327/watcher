@@ -1,6 +1,7 @@
 extends RefCounted
 
 const Fabric = preload("res://prototypes/twin_review/structure_fabric.gd")
+const RockCut = preload("res://prototypes/twin_review/structure_rock_cut.gd")
 const MAIN_WIDTH := 2.65
 const CAVE_WIDTH := 1.7
 const SUMMIT_WIDTH := 1.9
@@ -18,7 +19,7 @@ const DECK_DEPTH := 0.38
 enum Surface { CLIFF, LANDING, BRIDGE, CAVE, TOWER }
 
 
-static func main_route(parent: Node3D, route: PackedVector3Array, bridge_index: int) -> void:
+static func main_route(parent: Node3D, route: PackedVector3Array, bridge_index: int, rock_cut: RockCut = null) -> void:
 	var deck := Fabric.new()
 	var truss := Fabric.new()
 	var edges := _edges(route, MAIN_WIDTH)
@@ -28,6 +29,9 @@ static func main_route(parent: Node3D, route: PackedVector3Array, bridge_index: 
 			surface = Surface.BRIDGE
 		elif i == 0:
 			surface = Surface.LANDING
+		if surface == Surface.CLIFF and rock_cut != null:
+			rock_cut.add_span(route[i], route[i + 1], edges[i], edges[i + 1])
+			continue
 		_span(deck, route, edges, i, surface)
 		if surface == Surface.BRIDGE:
 			_bridge(truss, route[i], route[i + 1])
@@ -37,6 +41,26 @@ static func main_route(parent: Node3D, route: PackedVector3Array, bridge_index: 
 			_retaining_wall(deck, route[i], route[i + 1])
 	deck.publish(parent, "StationWalk")
 	truss.publish(parent, "SteelGorgeBridge")
+
+
+static func rock_cut_routes(parent: Node3D, layout: Dictionary, material: Material) -> void:
+	var main: PackedVector3Array = layout.route
+	var shore := RockCut.new(material)
+	main_route(parent, main, layout.bridge_index, shore)
+	shore.publish(parent, "ShoreFootpath")
+	_rock_branch(parent, layout.summit_route, SUMMIT_WIDTH, main, material, "SummitPath")
+	_rock_branch(parent, layout.cave_route, CAVE_WIDTH, main, material, "TidalPassage")
+
+
+static func _rock_branch(parent: Node3D, path: PackedVector3Array, width: float, junction: PackedVector3Array, material: Material, label: String) -> void:
+	var tread := RockCut.new(material)
+	var edges := _edges(path, width)
+	var left_fall := walk_height(path[0] - edges[0], junction) - path[0].y
+	var right_fall := walk_height(path[0] + edges[0], junction) - path[0].y
+	for i in range(path.size() - 1):
+		var fall := Vector2(left_fall, right_fall) if i == 0 else Vector2.ZERO
+		tread.add_span(path[i], path[i + 1], edges[i], edges[i + 1], fall)
+	tread.publish(parent, label)
 
 
 static func branch(parent: Node3D, path: PackedVector3Array, width: float, surface: Surface, label: String, junction := PackedVector3Array()) -> void:

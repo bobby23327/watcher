@@ -1,5 +1,8 @@
 [gd_scene format=3]
 [ext_resource type="PackedScene" path="res://prototypes/twin_review/review_base.tscn" id="base"]
+[ext_resource type="Material" path="res://prototypes/twin_review/erosion/window_cliff.tres" id="cliff"]
 
 [node name="TwinReview" instance=ExtResource("base")]
 layout_file = "res://prototypes/twin_review/layouts/window.json"
+rock_material = ExtResource("cliff")
+trail_style = 1

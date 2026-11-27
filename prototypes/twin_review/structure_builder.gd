@@ -5,9 +5,10 @@ const Walks = preload("res://prototypes/twin_review/structure_walks.gd")
 const Lighthouse = preload("res://prototypes/twin_review/structure_lighthouse.gd")
 const MAST_HEIGHT := 11.4
 const OBSERVATORY_RADIUS := 2.65
+enum TrailStyle { PAVED, ROCK_CUT }
 
 
-static func build(parent: Node3D, layout: Dictionary) -> void:
+static func build(parent: Node3D, layout: Dictionary, style: TrailStyle, rock: Material) -> void:
 	var route: PackedVector3Array = layout.route
 	var cave: PackedVector3Array = layout.cave_route
 	var summit: PackedVector3Array = layout.summit_route
@@ -17,9 +18,12 @@ static func build(parent: Node3D, layout: Dictionary) -> void:
 	var site := Node3D.new()
 	site.name = "StationStructures"
 	parent.add_child(site)
-	Walks.main_route(site, route, crossing)
-	Walks.branch(site, cave, Walks.CAVE_WIDTH, Walks.Surface.CAVE, "TidalPassage", route)
-	Walks.summit_route(site, summit, route, layout.tower)
+	if style == TrailStyle.ROCK_CUT:
+		Walks.rock_cut_routes(site, layout, rock)
+	else:
+		Walks.main_route(site, route, crossing)
+		Walks.branch(site, cave, Walks.CAVE_WIDTH, Walks.Surface.CAVE, "TidalPassage", route)
+		Walks.summit_route(site, summit, route, layout.tower)
 	Lighthouse.build(site, layout.tower, summit)
 	_observatory(site, route, cave, layout.needle)
 	_refuge(site, cave)
