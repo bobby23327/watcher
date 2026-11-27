@@ -1,0 +1,29 @@
+[remap]
+
+importer="2d_array_texture"
+type="CompressedTexture2DArray"
+uid="uid://d20nhgdchjl6x"
+path.bptc="res://.godot/imported/crest_lace_variants.png-7c3acb01a15a6d3acbd3dea9c86c01c0.bptc.ctexarray"
+metadata={
+"imported_formats": ["s3tc_bptc"],
+"vram_texture": true
+}
+
+[deps]
+
+source_file="res://world/weather/shore_impact/art/crest_lace_variants.png"
+dest_files=["res://.godot/imported/crest_lace_variants.png-7c3acb01a15a6d3acbd3dea9c86c01c0.bptc.ctexarray"]
+
+[params]
+
+compress/mode=2
+compress/high_quality=true
+compress/lossy_quality=0.7
+compress/uastc_level=0
+compress/rdo_quality_loss=0.0
+compress/hdr_compression=1
+compress/channel_pack=0
+mipmaps/generate=true
+mipmaps/limit=-1
+slices/horizontal=2
+slices/vertical=3
