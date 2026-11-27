@@ -8,6 +8,8 @@ public partial class LayeredRain : GpuParticles3D, IEnvironmentPlayback
     [Export] public Shader[] TransparentOnlyShaders { get; set; } = [];
     private const float MidBirthHeight = 16f;
     private const float NearBirthHeight = 5f;
+    internal const float ShowerViewKm = 0.112f;
+    private int _neighborShowers;
     private const float NearFallSpeed = 15f;
     private const float CameraCutMeters = 24f;
     private const float BandTransport = 0.36f;
@@ -99,7 +101,7 @@ public partial class LayeredRain : GpuParticles3D, IEnvironmentPlayback
         ArgumentNullException.ThrowIfNull(beam);
         _beam = beam;
         foreach (string parameter in new[] { "rain_noise", "downpour", "shower_base_m", "shower_centre_m",
-            "shower_radii_m", "rain_slope", "band_drift", "band_seconds" })
+            "shower_radii_m", "shower_neighbor_count", "shower_neighbors", "rain_slope", "band_drift", "band_seconds" })
             _beam.SetShaderParameter(parameter, _bands.GetShaderParameter(parameter));
         BindPrecipitationCover(beam);
     }
@@ -122,6 +124,7 @@ public partial class LayeredRain : GpuParticles3D, IEnvironmentPlayback
 
     public void SetRainRate(float rate)
     {
+        if (_neighborShowers != 0) SetNeighborShowers(null, 0);
         if (_uniformRate == rate) return;
         SetDropRate(rate);
         _uniformRate = rate;
@@ -165,6 +168,17 @@ public partial class LayeredRain : GpuParticles3D, IEnvironmentPlayback
         SetBand("shower_centre_m", shower.CenterKm / metresToKm);
         SetBand("shower_radii_m", new Vector2(CloudWind.ShowerCoreKm, CloudWind.ShowerEdgeKm) / metresToKm);
         SetBand("downpour", shower.ShowerPeakRain * 0.01f);
+    }
+
+    internal void SetNeighborShowers(Vector4[] showers, int count)
+    {
+        if (_neighborShowers != count) SetBand("shower_neighbor_count", count);
+        if (count > 0)
+        {
+            SetBand("shower_neighbors", showers);
+            Visible = _curtain.Visible = true;
+        }
+        _neighborShowers = count;
     }
 
     public void BindShelter(TowerShelter shelter)

@@ -33,17 +33,24 @@ internal sealed class CloudWind
     private float _generation;
     private float _birthSeconds;
     internal Vector2 CenterKm { get; private set; }
-    internal float ShowerPeakRain => 24f * CellVisibility;
+    internal float ShowerPeakRain => 24f * CellActivity;
     internal Vector2 LowDriftKm => _lowDrift;
     internal Vector2 UpperDriftKm => _upperDrift;
     internal Vector2 CellAxis => _axis;
     private static readonly Vector4 ForwardRain = new(5.8f, -4.6f, 9.5f, 6.8f);
     private Vector4 _rearRain;
     private Vector4 _hookRain;
-    private bool HasCell => Preset is WeatherPreset.Supercell or WeatherPreset.Thundershower;
+    internal bool HasCell => Preset is WeatherPreset.Supercell or WeatherPreset.Thundershower;
+    internal Vector4 CellLocation => new(CenterKm.X, CenterKm.Y, CellVisibility, _generation);
+    internal Vector4 CellFrame => new(_axis.X, _axis.Y, _anvilSlip.X, _anvilSlip.Y);
+    internal Vector4 ForwardLobe => Preset == WeatherPreset.Supercell ? ForwardRain : Vector4.Zero;
+    internal Vector4 RearLobe => _rearRain;
+    internal Vector4 HookLobe => _hookRain;
+    private float _development = 1f;
     private float _retirementRange;
-    internal float CellVisibility => HasCell ? Mathf.SmoothStep(0, FormationSeconds, _birthSeconds)
-        * (1f - Mathf.SmoothStep(_retirementRange * (1f - FadeRangeKm / RetireRangeKm), _retirementRange, CenterKm.DistanceTo(_originKm))) : 0;
+    internal float CellVisibility => Mathf.Min(1f, CellActivity);
+    private float CellActivity => HasCell ? Mathf.SmoothStep(0, FormationSeconds, _birthSeconds)
+        * _development * (1f - Mathf.SmoothStep(_retirementRange * (1f - FadeRangeKm / RetireRangeKm), _retirementRange, CenterKm.DistanceTo(_originKm))) : 0;
 
     internal CloudWind(AirConditions initial)
     {
@@ -71,6 +78,7 @@ internal sealed class CloudWind
     private void SelectCell(WeatherPreset preset)
     {
         Preset = preset;
+        _development = 1f;
         if (!HasCell) return;
         float nominal = preset == WeatherPreset.Thundershower ? ShowerRetirementKm : RetireRangeKm;
         float birthRange = new Vector2(_spawnRangeKm, _crossTrackKm).Length();
@@ -130,7 +138,7 @@ internal sealed class CloudWind
         var tilt = new Vector2(_axis.Dot(slope) + 0.55f, _axis.Cross(slope) - 0.16f);
         var q = new Vector2(offset.Dot(_axis), _axis.Cross(offset)) + tilt * (Mathf.Max(0, pointKm.Y) - 1.4f);
         float wet = Mathf.Max(RainWeight(q, ForwardRain), Mathf.Max(RainWeight(q, _rearRain), RainWeight(q, _hookRain)));
-        return 72f * CellVisibility * wet * (1f - Mathf.SmoothStep(3.0f, 4.6f, pointKm.Y));
+        return 72f * CellActivity * wet * (1f - Mathf.SmoothStep(3.0f, 4.6f, pointKm.Y));
     }
 
     private static float RainWeight(Vector2 p, Vector4 lobe)
@@ -139,7 +147,23 @@ internal sealed class CloudWind
         return 1f - Mathf.SmoothStep(0.22f, 1f, radial.LengthSquared());
     }
 
-    internal void Advance(AirConditions air, float seconds)
+    // The core cools the boundary layer. Its expanding rim can lift a neighbour's inflow.
+    internal StormOutflow OutflowAt(Vector2 pointKm)
+    {
+        if (!HasCell) return default;
+        float reach = Preset == WeatherPreset.Supercell ? 22f : 4.5f;
+        Vector2 offset = pointKm - CenterKm;
+        float distanceSquared = offset.LengthSquared();
+        if (distanceSquared >= reach * reach) return default;
+        float radius = Mathf.Sqrt(distanceSquared) / reach;
+        float strength = CellVisibility;
+        float cold = (1f - Mathf.SmoothStep(0.15f, 0.58f, radius)) * strength;
+        float rim = Mathf.SmoothStep(0.12f, 0.55f, radius) * (1f - Mathf.SmoothStep(0.55f, 1f, radius)) * strength;
+        float speed = Preset == WeatherPreset.Supercell ? 9f : 4.5f;
+        return new(offset.Normalized() * (speed * rim), 0.18f * rim - 0.32f * cold);
+    }
+
+    internal void Advance(AirConditions air, float seconds, float tendency = 0f)
     {
         if (!float.IsFinite(seconds) || seconds < 0) throw new ArgumentOutOfRangeException(nameof(seconds));
         float blend = 1f - Mathf.Exp(-seconds / UpperResponseSeconds);
@@ -153,6 +177,8 @@ internal sealed class CloudWind
         _lowDrift += _lower * (DeckSpeedRatio * MetresToKm * seconds);
         _upperDrift += _upper * (MetresToKm * seconds);
         if (!HasCell) return;
+        float target = Mathf.Clamp(1f + tendency, 0.45f, 1.15f);
+        _development = Mathf.Lerp(_development, target, 1f - Mathf.Exp(-seconds / 24f));
         var motion = CellMotion();
         var relative = (_upper - motion) * (MetresToKm * seconds);
         _anvilSlip += new Vector2(relative.Dot(_axis), _axis.Cross(relative));
@@ -191,7 +217,7 @@ internal sealed class CloudWind
         material.SetShaderParameter("compact_cell", Preset == WeatherPreset.Thundershower);
         material.SetShaderParameter("cell_axis", _axis);
         material.SetShaderParameter("anvil_slip", _anvilSlip);
-        material.SetShaderParameter("storm_cell", new Vector4(CenterKm.X, CenterKm.Y, CellVisibility, _generation));
+        material.SetShaderParameter("storm_cell", CellLocation);
         if (Preset == WeatherPreset.Supercell)
         {
             material.SetShaderParameter("hp_forward", ForwardRain);

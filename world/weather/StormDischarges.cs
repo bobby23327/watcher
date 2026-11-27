@@ -32,6 +32,7 @@ internal sealed class StormDischarges
     private Phase _phase;
     private LightningPulse _releaseFrom;
     private int _serial;
+    private readonly Func<int> _nextSequence;
     internal LightningStrike Strike { get; private set; }
     internal LightningPulse Pulse { get; private set; }
     internal float ReturnAge => _phase == Phase.Discharging ? _age - LeaderSeconds : -1;
@@ -48,8 +49,9 @@ internal sealed class StormDischarges
     internal bool IsLightingCloud => _phase == Phase.Discharging && Pulse.Cloud > 0;
     internal float ClearingGain => _phase == Phase.Clearing ? 1f - Mathf.SmoothStep(0f, ClearingSeconds, _age) : 0f;
 
-    internal StormDischarges(Func<Transform3D> stationFrame, Func<Vector2, float> meanDepth, Func<Vector2, float> seaHeight)
+    internal StormDischarges(Func<Transform3D> stationFrame, Func<Vector2, float> meanDepth, Func<Vector2, float> seaHeight, Func<int> nextSequence = null)
     {
+        _nextSequence = nextSequence;
         _stationFrame = stationFrame ?? throw new ArgumentNullException(nameof(stationFrame));
         _meanDepth = meanDepth ?? throw new ArgumentNullException(nameof(meanDepth));
         _seaHeight = seaHeight ?? throw new ArgumentNullException(nameof(seaHeight));
@@ -83,7 +85,7 @@ internal sealed class StormDischarges
         _phase = Phase.Clearing;
     }
 
-    internal bool Advance(float delta, float frameSeconds, WeatherPreset preset, float charge, Vector2 cellKm)
+    internal bool Advance(float delta, float frameSeconds, WeatherPreset preset, float charge, Vector2 cellKm, bool shelf = false)
     {
         if (delta < 0 || !float.IsFinite(delta) || frameSeconds < 0 || !float.IsFinite(frameSeconds))
             throw new ArgumentOutOfRangeException(nameof(delta));
@@ -96,13 +98,13 @@ internal sealed class StormDischarges
             return false;
         }
         if (charge <= 0) { _forecast = null; return false; }
-        if (_next <= _warningSeconds) _forecast ??= Place(preset, charge, cellKm);
+        if (_next <= _warningSeconds) _forecast ??= shelf ? PlaceShelf(charge, cellKm) : Place(preset, charge, cellKm);
         if (_next > 0) return false;
-        Strike = _forecast.Value;
+        Strike = _forecast.Value with { Number = _nextSequence?.Invoke() ?? ++_serial };
         _forecast = null;
         _warningSeconds = Range(1f, 1.8f);
         _age = Mathf.Min((float)-_next, visualStep);
-        _next = preset == WeatherPreset.Supercell ? Range(7, 15) : Range(10, 24);
+        _next = shelf ? Range(12, 27) : preset == WeatherPreset.Supercell ? Range(7, 15) : Range(10, 24);
         _opening = null;
         _phase = Phase.Discharging;
         Pulse = Sample(_age);
@@ -122,6 +124,18 @@ internal sealed class StormDischarges
         Pulse = _phase == Phase.Clearing
             ? _releaseFrom.Fade(ClearingGain)
             : Sample(_age, step);
+    }
+
+    private LightningStrike PlaceShelf(float charge, Vector2 centerKm)
+    {
+        float angle = Range(-Mathf.Pi, Mathf.Pi);
+        var along = new Vector3(Mathf.Cos(angle), 0, Mathf.Sin(angle));
+        var center = new Vector3(centerKm.X * 1000f, _stationFrame().Origin.Y, centerKm.Y * 1000f);
+        var cloud = center + along * Range(100f, 650f) + Vector3.Up * Range(540f, 2100f);
+        var end = cloud + along.Rotated(Vector3.Up, Range(-0.8f, 0.8f)) * Range(600f, 1600f);
+        float second = Range(0.18f, 0.33f);
+        float third = _random.NextDouble() < 0.45f ? second + Range(0.14f, 0.27f) : float.PositiveInfinity;
+        return new(0, cloud, end, false, Range(0.75f, 1.10f) * charge, second, third, Range(1.1f, 2.5f));
     }
 
     private LightningStrike Place(WeatherPreset preset, float charge, Vector2 cellKm)
@@ -144,7 +158,7 @@ internal sealed class StormDischarges
         float third = _random.NextDouble() < 0.55 ? second + (ground ? Range(0.065f, 0.081f) : Range(0.16f, 0.24f)) : float.PositiveInfinity;
         float fourth = ground && float.IsFinite(third) && _random.NextDouble() < 0.35
             ? third + Range(0.055f, 0.065f) : float.PositiveInfinity;
-        return new(++_serial, cloud, end, ground, Range(0.84f, 1.14f) * charge, second, third, glowRadius, fourth);
+        return new(0, cloud, end, ground, Range(0.84f, 1.14f) * charge, second, third, glowRadius, fourth);
     }
 
     private Vector2 StrikePosition(WeatherPreset preset, Vector2 cellKm, Vector2 bearing, bool cell)

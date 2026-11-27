@@ -40,12 +40,8 @@ void fragment() {
 		float low = joined_scud ? 1.0 : cloud_band_transmission(origin, drift, scud, SCUD_RANGE_KM, SCUD_STEP_KM, SCUD_STEP_LIMITS);
 		float high = cloud_band_transmission(origin, drift, deck, CLOUD_RANGE_KM, CUMULUS_STEP_KM, CUMULUS_STEP_LIMITS);
 		sunlight = low * high;
-		if (storm_cell.z > 0.001) {
-			vec3 eye = cell_eye(origin), ray = cell_frame(sun_direction);
-			cell_light = 1.0 - trace_cell(eye, ray).y;
-			cell_light *= 1.0 - core_rain(eye, ray, STORM_RAIN_RANGE_KM).y;
-			sunlight *= cell_light;
-		}
+		cell_light = multi_cell_transmission(origin, sun_direction);
+		sunlight *= cell_light;
 	}
 	COLOR = vec4(sunlight, cell_light, 0.0, 1.0);
 }

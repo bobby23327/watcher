@@ -29,8 +29,8 @@ public partial class Weather
     private CoverageTransition _stageCover, _localStageCover;
     private float _patchRadiusMeters;
     private Vector2 _patchCenterMeters;
-    internal bool HasWindInfluences => _influences.HasWind;
-    internal bool HasSpatialAir => CellRain || _influences.HasLocalAir;
+    internal bool HasWindInfluences => _influences.HasWind || CoupledCells || CloudWallActive;
+    internal bool HasSpatialAir => CellRain || CoupledCells || CloudWallActive || _influences.HasLocalAir;
 
     private void InitializeDirector()
     {
@@ -157,7 +157,7 @@ public partial class Weather
         var cell = CellPreset(stage.Cell);
         _stageAir = stage.Air.Value;
         if (first || _cloudWind.Preset != cell) StartStageCell(cell, _stageAir, first);
-        else if (stage.OpeningDischarge.HasValue && _eventCell == null) _lightning.Reset(stage.OpeningDischarge);
+        else if (stage.OpeningDischarge.HasValue) _lightning.Reset(stage.OpeningDischarge);
         Preset = preview && _director.Program.PreviewPreset is WeatherPreset selected ? selected :
             stage.Cell != WeatherCellKind.None ? cell : stage.Sea.ToPreset();
         _atmosphere.Begin(stage.AirProgram, _stageAir.Reading, preview && !first);
@@ -181,12 +181,9 @@ public partial class Weather
 
     private void StartStageCell(WeatherPreset cell, AirConditions target, bool newProcess)
     {
-        if (_eventCell == null)
-        {
-            CaptureClearingCell();
-            if (newProcess) _lightning.Reseed(_director.PlacementSeed, _activeStage.OpeningDischarge);
-            else _lightning.Reset(_activeStage.OpeningDischarge);
-        }
+        if (_stormEvents.Count == 0) CaptureClearingCell();
+        if (newProcess) _lightning.Reseed(_director.PlacementSeed, _activeStage.OpeningDischarge);
+        else _lightning.Reset(_activeStage.OpeningDischarge);
         var process = _director.Program;
         var origin = new Vector2(GlobalPosition.X, GlobalPosition.Z) * 0.001f;
         _cloudWind.SetCourse(cell, target, origin, process.SpawnDistanceKm, process.CrossTrackKm, _director.PlacementSeed, process.CourseWind);
@@ -211,7 +208,7 @@ public partial class Weather
         var stage = _activeStage;
         float fadeSeconds = stage is { CoverageTransitionSeconds: > 0 } ? stage.CoverageTransitionSeconds : TransitionSeconds;
         float global = stage?.Mammatus == MammatusScope.Global ? stage.MammatusStrength : 0;
-        bool attached = stage?.Mammatus == MammatusScope.Cell && _eventCell == null;
+        bool attached = stage?.Mammatus == MammatusScope.Cell;
         float globalCover = _stageCover.Advance(global, delta, fadeSeconds);
         float localCover = _localStageCover.Advance(attached ? stage.MammatusStrength : 0, delta, fadeSeconds);
         if (attached)
@@ -243,43 +240,6 @@ public partial class Weather
             _value = Mathf.Lerp(_from, target, _elapsed / duration);
             return _value;
         }
-    }
-
-    private CloudWind _eventCell;
-    private double _eventSeconds;
-
-    // The sky has one convective cell channel. Gameplay temporarily takes it over while the process keeps time.
-    public IDisposable SpawnStormCell(WeatherCellKind kind, Vector2 centerMeters, double durationSeconds, int seed)
-    {
-        if (!Enum.IsDefined(kind) || kind == WeatherCellKind.None) throw new ArgumentOutOfRangeException(nameof(kind));
-        if (!centerMeters.IsFinite()) throw new ArgumentOutOfRangeException(nameof(centerMeters));
-        if (!double.IsFinite(durationSeconds) || durationSeconds <= 0) throw new ArgumentOutOfRangeException(nameof(durationSeconds));
-        if (_eventCell != null) throw new InvalidOperationException("A gameplay storm cell already occupies the convective channel.");
-        CaptureClearingCell();
-        var cell = new CloudWind(BackgroundAir);
-        cell.SetCourse(CellPreset(kind), RegionalAir, centerMeters * 0.001f, 0, 0, seed);
-        _eventCell = cell;
-        _eventSeconds = durationSeconds;
-        _lightning.Reseed(seed);
-        RefreshCell();
-        return new StormCellLease(this, cell);
-    }
-
-    private sealed class StormCellLease(Weather owner, CloudWind cell) : IDisposable
-    {
-        public void Dispose()
-        {
-            if (GodotObject.IsInstanceValid(owner)) owner.ReleaseEventCell(cell);
-        }
-    }
-
-    private void ReleaseEventCell(CloudWind cell)
-    {
-        if (_eventCell != cell) return;
-        if (IsInsideTree()) CaptureClearingCell();
-        _eventCell = null;
-        _lightning.Reset();
-        if (IsInsideTree()) RefreshCell();
     }
 
     private void RefreshCell()

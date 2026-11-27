@@ -30,6 +30,9 @@ public partial class WeatherProcessIntegration : AsyncSceneTest
         VerifyRejectedTransition();
         VerifyIndependentOverrides();
         VerifyIndependentStorm();
+        VerifyConcurrentStorms();
+        VerifyOutflowCoupling();
+        VerifyConcurrentDischarges();
         VerifyGameplayTakeover();
         VerifyAtmosphericTakeover();
         _weather.ResumeAutomatic();
