@@ -17,8 +17,36 @@ internal static class BounceSurfaces
         AddStone(stage, "tower_paving", TowerCourt.PavingTint);
         foreach (var route in Routes)
             AddStone(stage, route + "_treads", Walkway.Ashlar);
-        AddArchitecture(stage, "res://world/lighthouse/lighthouse.tscn", TowerStructures);
-        AddArchitecture(stage, "res://world/quarters/quarters.tscn", InteriorStructures);
+        var footing = new Transform3D(Basis.Identity, Vector3.Up * TowerFoundation);
+        AddArchitecture(stage, "res://world/lighthouse/lighthouse.tscn", TowerStructures, footing);
+        AddArchitecture(stage, "res://world/quarters/quarters.tscn", InteriorStructures, footing);
+    }
+
+    public static void PopulateSummit(Node3D stage, WindowStationIsland island, Aabb bounds)
+    {
+        var stone = new StandardMaterial3D { AlbedoColor = LimestonePigment(island.CliffStone) };
+        var towerFromIsland = island.TowerPose.AffineInverse();
+        // The bake omits transient wetness and vegetation. The rock and path contact faces use the actual patrol meshes.
+        foreach (MeshInstance3D surface in island.FindChildren("*", "MeshInstance3D", true, false))
+        {
+            var transform = towerFromIsland * StationTransform(surface);
+            if (!bounds.Intersects(transform * surface.Mesh.GetAabb())) continue;
+            var instance = new MeshInstance3D { Mesh = surface.Mesh, Transform = transform };
+            if (surface.MaterialOverride == island.CliffStone) instance.MaterialOverride = stone;
+            stage.AddChild(instance);
+        }
+        AddArchitecture(stage, "res://world/lighthouse/lighthouse.tscn", ["Shaft", "EntryPorch"], Transform3D.Identity);
+    }
+
+    private static Color LimestonePigment(ShaderMaterial finish)
+    {
+        const string parameter = "weathered_limestone";
+        var tint = finish.GetShaderParameter(parameter);
+        if (tint.VariantType == Variant.Type.Nil)
+            tint = RenderingServer.ShaderGetParameterDefault(finish.Shader.GetRid(), parameter);
+        if (tint.VariantType != Variant.Type.Color || tint.AsColor().Luminance <= 0f)
+            throw new InvalidOperationException($"The summit bake requires the diffuse limestone color from {finish.Shader.ResourcePath}.");
+        return tint.AsColor();
     }
 
     private static void AddStone(Node3D stage, string name, Color pigment)
@@ -28,10 +56,10 @@ internal static class BounceSurfaces
         stage.AddChild(new MeshInstance3D { Mesh = stone, MaterialOverride = finish });
     }
 
-    private static void AddArchitecture(Node3D stage, string scene, string[] paths)
+    private static void AddArchitecture(Node3D stage, string scene, string[] paths, Transform3D footing)
     {
         var building = GD.Load<PackedScene>(scene).Instantiate<Node3D>();
-        building.Position = Vector3.Up * TowerFoundation;
+        building.Transform = footing;
         foreach (var path in paths)
             CopyStructure(building.GetNode<Node3D>(path), stage);
         building.Free();

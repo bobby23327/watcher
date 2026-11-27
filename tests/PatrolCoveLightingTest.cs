@@ -11,14 +11,14 @@ public partial class PatrolCoveLightingTest : AsyncSceneTest
     private const float AfternoonHour = 13.4f;
     private const float MaximumSeaColorShift = 3.0f / 255.0f;
     private const float MinimumStoneColorShift = 2.0f / 255.0f;
-    private static readonly Vector3 BridgeEye = new(-28.0f, 17.3f, 20.5f);
-    private static readonly Vector3 BayCenter = new(-9, 0, 29);
-    private static readonly Vector3 DockSteps = new(-5.1f, 4.3f, 22.3f);
-    // These strips cross the two seaward faces of the baked voxel grid, including its padded cells.
+    private static readonly Vector3 CoveEye = new(-42, 8, 53);
+    private static readonly Vector3 OpenBay = new(-29, 0, 78);
+    private static readonly Vector3 SummitEye = new(3.8f, 3.5f, 12);
+    private static readonly Vector3 Porch = new(0, 0, 4.89f);
     private static readonly (Vector2 From, Vector2 To)[] SeaTransects =
     [
-        (new(-8, 35), new(-8, 47)), (new(10, 35), new(10, 47)),
-        (new(25, 31), new(41, 31)), (new(25, 37), new(41, 37))
+        (new(-38, 68), new(-27, 68)), (new(-35, 74), new(-22, 74)),
+        (new(-31, 80), new(-17, 80)), (new(-29, 85), new(-15, 85))
     ];
     private Main _game;
     private Camera3D _eye;
@@ -31,18 +31,19 @@ public partial class PatrolCoveLightingTest : AsyncSceneTest
         await WaitForDraws(WarmupFrames);
         VerifyCoastalSunlight();
         Paused = true;
-        var cliff = _game.Station.GetNode<VoxelGI>("BeaconBounce/ColumnarCliffs");
+        _eye.LookAtFromPosition(CoveEye, OpenBay, Vector3.Up);
+        var cliff = _game.Station.GetNode<VoxelGI>("LighthouseSite/SummitShoulder");
         if (cliff.Data == null || !cliff.IsVisibleInTree() || Root.GetCamera3D() != _eye)
             throw new InvalidOperationException("The cove requires the baked cliff volume and active patrol lens.");
         using var withCliff = await Capture();
         cliff.Hide();
         using var withoutCliff = await Capture();
         float sea = PeakSeaColorShift(withCliff, withoutCliff);
-        float stone = PatchDifference(DockSteps, withCliff, withoutCliff);
+        float stone = await CompareSummit(cliff);
         await ReleasePatrol();
-        GD.Print($"Bridge cove, maximum sea patch RGB change={sea:F5}, dock stone control={stone:F5}.");
+        GD.Print($"Window harbour RGB change {sea:F5}; summit footing RGB change {stone:F5}.");
         if (sea > MaximumSeaColorShift || stone < MinimumStoneColorShift)
-            throw new InvalidOperationException("The visible cliff volume must light the dock without outlining its footprint on the sea.");
+            throw new InvalidOperationException("Summit GI must affect the tower footing while the harbour water remains stable.");
         Quit();
     }
 
@@ -53,8 +54,8 @@ public partial class PatrolCoveLightingTest : AsyncSceneTest
         var later = water.GetShaderParameter("sea_cloud_later").As<Texture2D>();
         if (later == null || water.GetShaderParameter("sea_cloud_active").AsSingle() != 1f)
             throw new InvalidOperationException("The afternoon sea must receive a live solar projection.");
-        string[] paths = ["BasaltIsland/ColumnarBasalt", "BasaltIsland/Littoral/ContinentalShelf",
-            "BasaltIsland/LighthouseApron", "LighthouseSite/Lighthouse/Shaft"];
+        string[] paths = ["BasaltIsland/Geology/ErodedSummitMassif", "BasaltIsland/Littoral/ContinentalShelf",
+            "BasaltIsland/StationStructures/SummitPath", "LighthouseSite/Lighthouse/Shaft"];
         foreach (string path in paths)
         {
             var material = (ShaderMaterial)station.GetNode<MeshInstance3D>(path).GetActiveMaterial(0);
@@ -69,15 +70,33 @@ public partial class PatrolCoveLightingTest : AsyncSceneTest
         Root.Size = new Vector2I(864, 486);
         _game = GD.Load<PackedScene>(PlayerPatrol.GameScene).Instantiate<Main>();
         Root.AddChild(_game);
+        _game.Player.SetControlled(false);
+        _game.Player.DisableMode = CollisionObject3D.DisableModeEnum.KeepActive;
         _game.Player.ProcessMode = Node.ProcessModeEnum.Disabled;
         _eye = _game.Player.Lens;
         if (_eye.Compositor == null || _eye.Compositor.CompositorEffects.Count == 0)
             throw new InvalidOperationException("The player lens must render its normal paint finish.");
         _eye.MakeCurrent();
-        _eye.LookAtFromPosition(BridgeEye, BayCenter, Vector3.Up);
+        _eye.LookAtFromPosition(CoveEye, OpenBay, Vector3.Up);
         if (_game.Station.Clock.SetHour(AfternoonHour) != Error.Ok)
             throw new InvalidOperationException("Cannot set the cove observation hour.");
         _game.Station.Clock.SetProcess(false);
+    }
+
+    private async Task<float> CompareSummit(VoxelGI volume)
+    {
+        var site = volume.GetParentNode3D();
+        _eye.LookAtFromPosition(site.ToGlobal(SummitEye), site.ToGlobal(Porch), Vector3.Up);
+        using var without = await Capture();
+        volume.Show();
+        using var with = await Capture();
+        const string output = "res://.godot/summit-light-";
+        if (without.SavePng(output + "off.png") != Error.Ok || with.SavePng(output + "on.png") != Error.Ok)
+            throw new InvalidOperationException("Could not save the paired summit patrol captures.");
+        float peak = 0;
+        foreach (var patch in new Vector3[] { Porch, new(0, 0, 6), new(1.4f, 1, 3.6f), new(-1.6f, 0.1f, 5.2f) })
+            peak = Mathf.Max(peak, PatchDifference(site.ToGlobal(patch), with, without));
+        return peak;
     }
 
     private float PeakSeaColorShift(Image lit, Image reference)
@@ -101,7 +120,7 @@ public partial class PatrolCoveLightingTest : AsyncSceneTest
         var first = center - Vector2I.One * Radius;
         var patch = new Rect2I(first, new Vector2I(Width, Width));
         if (_eye.IsPositionBehind(location) || !new Rect2I(Vector2I.Zero, lit.GetSize()).Encloses(patch))
-            throw new InvalidOperationException($"Cove lighting sample {location} fell outside the patrol image.");
+            throw new InvalidOperationException($"Sample {location} projected to {center} from {_eye.GlobalTransform} in {lit.GetSize()}.");
         float sum = 0.0f;
         for (int y = first.Y; y < patch.End.Y; y++)
         for (int x = first.X; x < patch.End.X; x++)

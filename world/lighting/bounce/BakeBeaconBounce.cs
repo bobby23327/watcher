@@ -5,6 +5,7 @@ public partial class BakeBeaconBounce : SceneTree
 {
     private const string Folder = "res://world/lighting/bounce/";
     private const string Cliffs = "ColumnarCliffs";
+    private const string Summit = "SummitShoulder";
     private const float ProbeBias = 0.9f, SurfaceNormalBias = 1.15f;
 
     public override void _Initialize() => Callable.From(BakeAndExit).CallDeferred();
@@ -27,17 +28,35 @@ public partial class BakeBeaconBounce : SceneTree
     {
         if (RenderingServer.GetRenderingDevice() == null)
             throw new NotSupportedException("VoxelGI baking requires a Forward+ graphics device.");
+        var selection = OS.GetCmdlineUserArgs();
+        if (selection.Length > 1) throw new ArgumentException("Pass at most one VoxelGI node name.");
+        if (selection.Length == 0 || selection[0] == Summit) BakeSummit();
+        if (selection.Length == 1 && selection[0] == Summit) return;
         var geometry = new Node3D();
         var layout = GD.Load<PackedScene>(Folder + "bounce_volumes.tscn").Instantiate<Node3D>();
         Root.AddChild(geometry);
         Root.AddChild(layout);
         BounceSurfaces.Populate(geometry);
-        var selection = OS.GetCmdlineUserArgs();
-        if (selection.Length > 1) throw new ArgumentException("Pass at most one VoxelGI node name.");
         if (selection.Length == 1)
             BakeVolume(layout.GetNode<VoxelGI>(selection[0]), geometry);
         else
             foreach (VoxelGI volume in layout.GetChildren()) BakeVolume(volume, geometry);
+    }
+
+    private void BakeSummit()
+    {
+        var geometry = new Node3D();
+        var volume = GD.Load<PackedScene>(Folder + "summit_volume.tscn").Instantiate<VoxelGI>();
+        Root.AddChild(geometry);
+        Root.AddChild(volume);
+        var island = GD.Load<PackedScene>("res://world/island/window_station/window_island.tscn").Instantiate<WindowStationIsland>();
+        Root.AddChild(island);
+        var bounds = new Aabb(volume.Position - volume.Size / 2f, volume.Size);
+        BounceSurfaces.PopulateSummit(geometry, island, bounds);
+        island.Free();
+        BakeVolume(volume, geometry);
+        geometry.Free();
+        volume.Free();
     }
 
     private static void BakeVolume(VoxelGI volume, Node3D geometry)
@@ -47,7 +66,7 @@ public partial class BakeBeaconBounce : SceneTree
         var levels = data.GetLevelCounts();
         if (levels.Length == 0 || levels[^1] == 0)
             throw new InvalidOperationException($"Baking did not capture surfaces in {volume.Name}.");
-        if (volume.Name == Cliffs) LimitOutdoorOcclusion(data, levels);
+        if (volume.Name == Cliffs || volume.Name == Summit) LimitOutdoorOcclusion(data, levels);
         data.Bias = ProbeBias;
         data.NormalBias = SurfaceNormalBias;
         data.UseTwoBounces = false;
@@ -55,7 +74,10 @@ public partial class BakeBeaconBounce : SceneTree
         var result = ResourceSaver.Save(data, path, ResourceSaver.SaverFlags.Compress);
         if (result != Error.Ok)
             throw new InvalidOperationException($"Could not save {path}: {result}.");
-        GD.Print($"{volume.Name}: {levels[^1]} occupied leaf cells, grid {data.GetOctreeSize()}.");
+        long bytes = data.GetDataCells().LongLength + data.GetOctreeCells().LongLength;
+        long sdf = RenderingServer.VoxelGIGetDistanceField(data.GetRid()).LongLength;
+        GD.Print($"{volume.Name}: {levels[^1]} occupied leaf cells, grid {data.GetOctreeSize()}, " +
+            $"cell and octree buffers {bytes} bytes, signed-distance field {sdf} bytes.");
     }
 
     private static void LimitOutdoorOcclusion(VoxelGIData data, int[] levelCounts)

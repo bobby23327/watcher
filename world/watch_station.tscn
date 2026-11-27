@@ -24,6 +24,8 @@
 
 [ext_resource type="Script" path="res://world/coastal_detail/CoastalDetails.cs" id="details"]
 [ext_resource type="VoxelGIData" path="res://world/lighting/bounce/LanternChamber.res" id="chamber_bounce"]
+[ext_resource type="PackedScene" path="res://world/lighting/bounce/summit_volume.tscn" id="summit_volume"]
+[ext_resource type="VoxelGIData" path="res://world/lighting/bounce/SummitShoulder.res" id="summit_bounce"]
 [ext_resource type="PackedScene" path="res://world/lighting/reflections/porch_puddle.tscn" id="porch_puddle"]
 
 [ext_resource type="Script" path="res://world/StationCoastBindings.cs" id="coast_bindings"]
@@ -90,6 +92,9 @@ Terrain = NodePath("../BasaltIsland")
 
 [node name="TowerWake" type="Marker3D" parent="LighthouseSite"]
 
+[node name="SummitShoulder" parent="LighthouseSite" instance=ExtResource("summit_volume")]
+data = ExtResource("summit_bounce")
+
 [node name="LanternChamber" type="VoxelGI" parent="LighthouseSite"]
 position = Vector3(0, 14.8, 0)
 size = Vector3(10, 8, 10)
@@ -101,7 +106,7 @@ data = ExtResource("chamber_bounce")
 [node name="Quarters" parent="LighthouseSite" instance=ExtResource("5")]
 
 [node name="PorchPuddle" parent="LighthouseSite" instance=ExtResource("porch_puddle")]
-position = Vector3(0.10, 0.024, 5.51)
+position = Vector3(-2.25, 0.0091, 6.30)
 
 [node name="Shelter" type="Marker3D" parent="LighthouseSite"]
 script = ExtResource("9")

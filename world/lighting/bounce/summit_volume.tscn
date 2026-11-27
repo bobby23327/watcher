@@ -1,0 +1,6 @@
+[gd_scene format=3]
+
+[node name="SummitShoulder" type="VoxelGI"]
+position = Vector3(0, -1, 0)
+size = Vector3(30, 18, 25)
+subdiv = 0
