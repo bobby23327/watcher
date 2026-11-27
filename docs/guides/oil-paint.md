@@ -18,6 +18,8 @@
 
 `OilPaintEffect` 请求已解析的场景颜色和深度，按内部渲染尺寸运行 GPU compute。它保留一张 RGBA16F 原始场景颜色防止邻域采样读到已处理像素，用逆投影从 Reverse-Z 恢复视空间深度，以 `sqrt` 变换非负线性 RGB 后做颜料计算，最后平方回线性空间并按保护权重混回原色。边缘判断依赖当帧构图、画面亮度和深度缓冲。[合成回调](../../world/materials/oil_paint/OilPaintEffect.cs) · [主着色器](../../world/materials/oil_paint/oil_paint.glsl)
 
+合成器在首次需要四象限统计时，根据实际半径创建对应的计算管线。小半径融合核和大半径横纵核各自创建并复用，首次切换到对应半径时包含管线创建时间。管线和采样器随合成器在渲染线程释放。[管线所有者](../../world/materials/oil_paint/OilPaintGpu.cs)
+
 ### 三种算法路径
 
 | 算法 | 采样与选色 | 画面表现与计算路径 |

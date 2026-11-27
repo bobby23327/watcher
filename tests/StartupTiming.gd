@@ -19,17 +19,23 @@ var patrol_render_seen := false
 
 class RenderMarker extends CompositorEffect:
 	var boundary: String
+	var effect_name: String
 	var marked := false
 
-	func _init(stage: EffectCallbackType, label: String) -> void:
+	func _init(stage: EffectCallbackType, label: String, effect_label := "") -> void:
 		effect_callback_type = stage
 		boundary = label
+		effect_name = effect_label
 
 	func _render_callback(stage: int, _data: RenderData) -> void:
 		if marked:
 			return
 		marked = true
-		print("Startup compositor_stage=", stage, " boundary=", boundary, " engine_ms=", Time.get_ticks_msec())
+		var time := Time.get_ticks_msec()
+		if effect_name.is_empty():
+			print("Startup compositor_stage=", stage, " boundary=", boundary, " engine_ms=", time)
+		else:
+			print("Startup compositor_effect=", effect_name, " boundary=", boundary, " engine_ms=", time)
 
 func _initialize() -> void:
 	measure.call_deferred()
@@ -89,13 +95,27 @@ func install_render_markers(lens: Camera3D) -> void:
 	if lens.compositor == null:
 		fail("Startup render-stage timing requires the player's compositor.")
 		return
-	var effects: Array[CompositorEffect] = lens.compositor.compositor_effects.duplicate()
+	var effects := trace_post_sky_effects(lens.compositor.compositor_effects)
 	for stage: CompositorEffect.EffectCallbackType in RENDER_STAGES:
 		effects.push_front(RenderMarker.new(stage, "begin"))
 		effects.push_back(RenderMarker.new(stage, "end"))
 	var traced_compositor := Compositor.new()
 	traced_compositor.compositor_effects = effects
 	lens.compositor = traced_compositor
+
+func trace_post_sky_effects(original: Array[CompositorEffect]) -> Array[CompositorEffect]:
+	var traced: Array[CompositorEffect] = []
+	const POST_SKY := CompositorEffect.EFFECT_CALLBACK_TYPE_POST_SKY
+	for effect in original:
+		if effect == null or not effect.enabled or effect.effect_callback_type != POST_SKY:
+			traced.push_back(effect)
+			continue
+		var script: Script = effect.get_script()
+		var label := effect.get_class() if script == null else script.resource_path.get_file().get_basename()
+		traced.push_back(RenderMarker.new(POST_SKY, "begin", label))
+		traced.push_back(effect)
+		traced.push_back(RenderMarker.new(POST_SKY, "end", label))
+	return traced
 
 func patrol_process() -> void:
 	if patrol_process_seen or not is_patrol_current():

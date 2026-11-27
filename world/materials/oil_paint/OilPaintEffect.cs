@@ -112,7 +112,7 @@ public partial class OilPaintEffect : CompositorEffect
         if (_failed) return false;
         if (_gpu.Main.Pipeline.IsValid) return true;
         _failed = true;
-        if (!_gpu.Prepare(Program, Copy, Moments, TileMoments))
+        if (!_gpu.Prepare(Program, Copy))
         {
             GD.PushError("Unable to initialize the oil paint compute pipeline.");
             return false;
@@ -186,18 +186,20 @@ public partial class OilPaintEffect : CompositorEffect
 
     private Godot.Collections.Array<Rid> MeasureRegions(RenderSceneBuffersRD buffers, Rid target, Godot.Collections.Array<Rid> inputs, Vector2I size, int radius, float[] projection)
     {
+        bool tile = radius <= TileRadiusLimit;
+        var kernel = tile ? _gpu.PrepareTileMoments(TileMoments) : _gpu.PrepareStripMoments(Moments);
         int padding = KuwaharaRadius(OilPaintProfile.MaximumBrushRadius, size.Y);
         var boxes = MomentTextures(buffers, "boxes", size + Vector2I.One * padding);
-        if (radius <= TileRadiusLimit)
+        if (tile)
         {
-            var uniforms = UniformSetCacheRD.GetCache(_gpu.Tile.Shader, 0, [Storage(0, target), Sampled(1, _gpu.Nearest, inputs[1]),
+            var uniforms = UniformSetCacheRD.GetCache(kernel.Shader, 0, [Storage(0, target), Sampled(1, _gpu.Nearest, inputs[1]),
                 Storage(2, boxes[0]), Storage(3, boxes[1]), Storage(4, inputs[0])]);
-            ReduceTile(uniforms, size, radius, projection);
+            ReduceTile(kernel.Pipeline, uniforms, size, radius, projection);
             return boxes;
         }
         var rows = MomentTextures(buffers, "rows", size + new Vector2I(padding, 0));
-        Reduce(Axis.Horizontal, inputs, rows, size, radius, projection);
-        Reduce(Axis.Vertical, rows, boxes, size, radius, projection);
+        Reduce(kernel, Axis.Horizontal, inputs, rows, size, radius, projection);
+        Reduce(kernel, Axis.Vertical, rows, boxes, size, radius, projection);
         return boxes;
     }
 
@@ -212,9 +214,9 @@ public partial class OilPaintEffect : CompositorEffect
         return new Godot.Collections.Array<Rid> { buffers.GetTexture(Context, label), buffers.GetTexture(Context, bounds) };
     }
 
-    private void Reduce(Axis axis, Godot.Collections.Array<Rid> inputs, Godot.Collections.Array<Rid> outputs, Vector2I size, int radius, float[] projection)
+    private void Reduce(OilPaintGpu.Kernel kernel, Axis axis, Godot.Collections.Array<Rid> inputs, Godot.Collections.Array<Rid> outputs, Vector2I size, int radius, float[] projection)
     {
-        var uniforms = UniformSetCacheRD.GetCache(_gpu.Moments.Shader, 0,
+        var uniforms = UniformSetCacheRD.GetCache(kernel.Shader, 0,
             [Sampled(0, _gpu.Nearest, inputs[0]), Sampled(1, _gpu.Nearest, inputs[1]), Storage(2, outputs[0]), Storage(3, outputs[1])]);
         float[] constants = [size.X, size.Y, radius, (float)axis, .. projection];
         var tiles = new Vector2I(Mathf.CeilToInt((float)(size.X + radius) / StripeLanes), size.Y);
@@ -222,17 +224,17 @@ public partial class OilPaintEffect : CompositorEffect
         {
             tiles = new Vector2I(Mathf.CeilToInt((float)(size.Y + radius) / StripeLanes), size.X + radius);
         }
-        Dispatch(_gpu.Moments.Pipeline, uniforms, tiles, System.Runtime.InteropServices.MemoryMarshal.AsBytes(constants.AsSpan()).ToArray());
+        Dispatch(kernel.Pipeline, uniforms, tiles, System.Runtime.InteropServices.MemoryMarshal.AsBytes(constants.AsSpan()).ToArray());
     }
 
-    private void ReduceTile(Rid uniforms, Vector2I size, int radius, float[] projection)
+    private void ReduceTile(Rid pipeline, Rid uniforms, Vector2I size, int radius, float[] projection)
     {
         var extent = size + Vector2I.One * radius;
         var groups = (extent + MomentTile - Vector2I.One) / MomentTile;
         int[] window = [size.X, size.Y, radius, 0];
         byte[] constants = [.. System.Runtime.InteropServices.MemoryMarshal.AsBytes(window.AsSpan()),
             .. System.Runtime.InteropServices.MemoryMarshal.AsBytes(projection.AsSpan())];
-        Dispatch(_gpu.Tile.Pipeline, uniforms, groups, constants);
+        Dispatch(pipeline, uniforms, groups, constants);
     }
 
     private void Dispatch(Rid pipeline, Rid uniforms, Vector2I groups, byte[] constants, Rid optics = default)

@@ -9,11 +9,10 @@ internal sealed class OilPaintGpu
 
     private const int FinishBufferSize = 4 * sizeof(float);
     private readonly List<Rid> _handles = new();
+    private Kernel _stripMoments, _tileMoments;
     internal RenderingDevice Device { get; private set; }
     internal Kernel Main { get; private set; }
     internal Kernel Copy { get; private set; }
-    internal Kernel Moments { get; private set; }
-    internal Kernel Tile { get; private set; }
     internal Rid Linear { get; private set; }
     internal Rid Nearest { get; private set; }
     internal Rid Repeat { get; private set; }
@@ -22,22 +21,37 @@ internal sealed class OilPaintGpu
     private OffshoreBeamGpu _offshore;
     internal OffshoreBeamGpu Offshore => _offshore ??= new OffshoreBeamGpu(this);
 
-    internal bool Prepare(RDShaderFile main, RDShaderFile copy, RDShaderFile moments, RDShaderFile tile)
+    internal bool Prepare(RDShaderFile main, RDShaderFile copy)
     {
         Device = RenderingServer.GetRenderingDevice();
         if (Device == null) return false;
-        Main = Compile(main);
-        Copy = Compile(copy);
-        Moments = Compile(moments);
-        Tile = Compile(tile);
-        Linear = Sampler(RenderingDevice.SamplerFilter.Linear, RenderingDevice.SamplerRepeatMode.ClampToEdge);
-        Nearest = Sampler(RenderingDevice.SamplerFilter.Nearest, RenderingDevice.SamplerRepeatMode.ClampToEdge);
-        Repeat = Sampler(RenderingDevice.SamplerFilter.Linear, RenderingDevice.SamplerRepeatMode.Repeat);
-        Finish = Own(Device.UniformBufferCreate(FinishBufferSize));
-        if (Main.Pipeline.IsValid && Copy.Pipeline.IsValid && Moments.Pipeline.IsValid && Tile.Pipeline.IsValid &&
-            Linear.IsValid && Nearest.IsValid && Repeat.IsValid && Finish.IsValid) return true;
+        try
+        {
+            Main = Compile(main);
+            Copy = Compile(copy);
+            Linear = Sampler(RenderingDevice.SamplerFilter.Linear, RenderingDevice.SamplerRepeatMode.ClampToEdge);
+            Nearest = Sampler(RenderingDevice.SamplerFilter.Nearest, RenderingDevice.SamplerRepeatMode.ClampToEdge);
+            Repeat = Sampler(RenderingDevice.SamplerFilter.Linear, RenderingDevice.SamplerRepeatMode.Repeat);
+            Finish = Own(Device.UniformBufferCreate(FinishBufferSize));
+            if (Linear.IsValid && Nearest.IsValid && Repeat.IsValid && Finish.IsValid) return true;
+        }
+        catch
+        {
+            Release();
+            throw;
+        }
         Release();
         return false;
+    }
+
+    internal Kernel PrepareTileMoments(RDShaderFile file) => PrepareMoments(ref _tileMoments, file);
+
+    internal Kernel PrepareStripMoments(RDShaderFile file) => PrepareMoments(ref _stripMoments, file);
+
+    private Kernel PrepareMoments(ref Kernel kernel, RDShaderFile file)
+    {
+        if (!kernel.Pipeline.IsValid) kernel = Compile(file);
+        return kernel;
     }
 
     internal void UploadFinish(OilPaintFinishParameters values)
@@ -53,11 +67,16 @@ internal sealed class OilPaintGpu
 
     internal Kernel Compile(RDShaderFile file)
     {
-        using var code = file.GetSpirV();
+        ArgumentNullException.ThrowIfNull(file);
+        using var code = file.GetSpirV() ?? throw new InvalidOperationException($"No compute SPIR-V in {file.ResourcePath}.");
         string error = code.GetStageCompileError(RenderingDevice.ShaderStage.Compute);
         if (!string.IsNullOrEmpty(error)) throw new InvalidOperationException($"{file.ResourcePath}: {error}");
-        var shader = Own(Device.ShaderCreateFromSpirV(code));
-        return new(shader, shader.IsValid ? Own(Device.ComputePipelineCreate(shader)) : default);
+        var shader = Device.ShaderCreateFromSpirV(code);
+        if (!shader.IsValid) throw new InvalidOperationException($"Cannot create the shader for {file.ResourcePath}.");
+        var pipeline = Device.ComputePipelineCreate(shader);
+        if (pipeline.IsValid) return new(Own(shader), Own(pipeline));
+        Device.FreeRid(shader);
+        throw new InvalidOperationException($"Cannot create the compute pipeline for {file.ResourcePath}.");
     }
 
     private Rid Sampler(RenderingDevice.SamplerFilter filter, RenderingDevice.SamplerRepeatMode wrap)
@@ -81,7 +100,7 @@ internal sealed class OilPaintGpu
         for (int i = _handles.Count - 1; i >= 0; i--) Device.FreeRid(_handles[i]);
         _handles.Clear();
         _offshore = null;
-        Main = Copy = Moments = Tile = default;
+        Main = Copy = _stripMoments = _tileMoments = default;
         Linear = Nearest = Repeat = default;
         Finish = default;
         _uploadedFinish = null;
