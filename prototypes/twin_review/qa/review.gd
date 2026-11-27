@@ -8,6 +8,7 @@ const MODES := ["walk", "boat", "capture", "film"]
 const OUTPUT := "res://.godot/twin-review"
 const MAX_TEST_SECONDS := 900.0
 const SETTLE_STEPS := 30
+const MIN_AUDIO_DRAIN_SECONDS := 0.20
 
 var candidate: String
 var mode: String
@@ -33,6 +34,7 @@ func run() -> void:
 		return
 	var directory := ProjectSettings.globalize_path(OUTPUT.path_join(candidate))
 	var passed := await inspect(island, patrol, directory)
+	await release_scene(island)
 	print("TWIN_REVIEW %s %s %s" % [candidate, mode, "PASS" if passed else "FAIL"])
 	quit(0 if passed else 1)
 
@@ -65,6 +67,16 @@ func read_arguments() -> bool:
 
 func timed_out() -> void:
 	fail("Review exceeded %.0f simulated seconds." % MAX_TEST_SECONDS)
+
+func release_scene(island: Node3D) -> void:
+	island.queue_free()
+	await process_frame
+	# The mixer releases stopped playback on its own wall clock even during fixed-FPS replays.
+	var drain_seconds := maxf(MIN_AUDIO_DRAIN_SECONDS, AudioServer.get_output_latency() * 2.0)
+	var deadline := Time.get_ticks_msec() + ceili(drain_seconds * 1000.0)
+	while Time.get_ticks_msec() < deadline:
+		OS.delay_msec(1)
+		await process_frame
 
 func fail(message: String) -> bool:
 	push_error(message)
