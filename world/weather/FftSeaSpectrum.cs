@@ -237,9 +237,13 @@ public sealed class FftSeaSpectrum
         int index = z * Resolution + x;
         var across = spatial[z * Resolution + ((x + 1) & wrap)] - spatial[z * Resolution + ((x - 1) & wrap)];
         var along = spatial[((z + 1) & wrap) * Resolution + x] - spatial[((z - 1) & wrap) * Resolution + x];
+        var dx = AtlasAxes(across) * _centralDifferencePerMeter;
+        var dz = AtlasAxes(along) * _centralDifferencePerMeter;
+        // The X-derivative texel can also supply both height slopes to the offshore shader.
+        dx.W = dz.Y;
         samples[index] = AtlasAxes(spatial[index]);
-        samples[LayerSamples + index] = AtlasAxes(across) * _centralDifferencePerMeter;
-        samples[2 * LayerSamples + index] = AtlasAxes(along) * _centralDifferencePerMeter;
+        samples[LayerSamples + index] = dx;
+        samples[2 * LayerSamples + index] = dz;
     }
 
     private static Vector4 AtlasAxes(Vector4 value) => new(value.Y, value.X, value.Z, 0.0f);

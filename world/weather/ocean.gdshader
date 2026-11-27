@@ -42,7 +42,7 @@ varying float local_crest_m;
 varying float crest_compression;
 varying float crossed_ridge_air;
 varying vec2 ripple_exposure;
-varying float mesh_wave_span;
+varying vec2 offshore_slope_amplitudes;
 #include "res://world/weather/shore_impact/rock_lapping.gdshaderinc"
 
 const vec3 SURVEYED_SAND_ALBEDO = vec3(0.21, 0.225, 0.14);
@@ -118,12 +118,30 @@ float crossed_ridge_scatter(mat2 mapping) {
 	return smoothstep(RIDGE_COMPRESSION.x, RIDGE_COMPRESSION.y, compression) * smoothstep(0.0, 0.6, cross_sea_primary.w);
 }
 
+float offshore_swell_transmission(vec2 parcel) {
+	vec2 uv = (parcel - swell_shelter_domain.xy) * swell_shelter_domain.zw;
+	if (swell_shelter_domain.z <= 0.0 || any(notEqual(uv, clamp(uv, vec2(0.0), vec2(1.0))))) return 1.0;
+	return swell_transmission(uv);
+}
+
+vec2 offshore_mesh_amplitudes(vec2 parcel, float span) {
+	if (anomaly >= 1.0) return vec2(0.0);
+	vec2 missing = smoothstep(FFT_LOD_PHASE_STEP.x, FFT_LOD_PHASE_STEP.y, span * fft_peak_wavenumbers());
+	vec2 amplitude = missing * fft_sea_gains;
+	if (amplitude.x > 0.0) amplitude.x *= offshore_swell_transmission(parcel);
+	if (special_sea_state.x != 0.0 && any(greaterThan(amplitude, vec2(0.0)))) {
+		amplitude *= special_sea_shape(special_sea_parameters, int(special_sea_state.x),
+				special_sea_state.y, parcel, wave_clock).gain;
+	}
+	return amplitude;
+}
+
 void vertex() {
 	vec2 source = swell_grid_point(VERTEX.xz) + voyage_grid_center;
 	float exposure = local_wind_exposure(source, ripple_headings.zw);
 	ripple_exposure = vec2(ripple_blend < 1.0 ? local_wind_exposure(source, ripple_headings.xy) : exposure, exposure);
 	float span = swell_grid_span(max(abs(VERTEX.x), abs(VERTEX.z)));
-	mesh_wave_span = span;
+	offshore_slope_amplitudes = offshore_mesh_amplitudes(source, span);
 	vec3 displacement;
 	vec2 gradient;
 	mat2 mapping;
@@ -449,29 +467,14 @@ float sea_filtered_roughness(float base, float variance) {
 
 vec2 offshore_fft_slope(vec2 parcel, float domain_m, float tile_row, float blend) {
 	vec2 uv = fft_tile_uv(parcel, domain_m, tile_row);
-	return vec2(fft_interpolated_field(uv + FFT_ATLAS_LAYER_STEP, blend).y,
-			fft_interpolated_field(uv + 2.0 * FFT_ATLAS_LAYER_STEP, blend).y);
-}
-
-float offshore_swell_transmission(vec2 parcel) {
-	vec2 uv = (parcel - swell_shelter_domain.xy) * swell_shelter_domain.zw;
-	if (swell_shelter_domain.z <= 0.0 || any(notEqual(uv, clamp(uv, vec2(0.0), vec2(1.0))))) return 1.0;
-	return swell_transmission(uv);
+	return fft_interpolated_texel(uv + FFT_ATLAS_LAYER_STEP, blend).ga;
 }
 
 vec3 offshore_fft_face(vec2 parcel, float pixel_span, float column_m) {
-	vec2 peaks = fft_peak_wavenumbers();
-	vec2 missing = smoothstep(FFT_LOD_PHASE_STEP.x, FFT_LOD_PHASE_STEP.y, mesh_wave_span * peaks);
-	float depth_weight = smoothstep(OFFSHORE_OPTICS_DEPTH_M.x, OFFSHORE_OPTICS_DEPTH_M.y, column_m);
-	vec2 amplitude = missing * fft_sea_gains * depth_weight;
-	if (all(lessThanEqual(amplitude, vec2(0.0)))) return vec3(0.0);
-	amplitude.x *= offshore_swell_transmission(parcel);
-	if (special_sea_state.x != 0.0) {
-		amplitude *= special_sea_shape(special_sea_parameters, int(special_sea_state.x),
-				special_sea_state.y, parcel, wave_clock).gain;
-	}
+	if (column_m <= OFFSHORE_OPTICS_DEPTH_M.x || all(lessThanEqual(offshore_slope_amplitudes, vec2(0.0)))) return vec3(0.0);
+	vec2 amplitude = offshore_slope_amplitudes * smoothstep(OFFSHORE_OPTICS_DEPTH_M.x, OFFSHORE_OPTICS_DEPTH_M.y, column_m);
 	// Restore mesh-filtered slopes only while the pixel footprint can resolve them.
-	vec2 slope_wavenumber = peaks * FFT_SLOPE_FREQUENCY_SCALE;
+	vec2 slope_wavenumber = fft_peak_wavenumbers() * FFT_SLOPE_FREQUENCY_SCALE;
 	vec2 resolved = 1.0 - smoothstep(FFT_LOD_PHASE_STEP.x, FFT_LOD_PHASE_STEP.y, pixel_span * slope_wavenumber);
 	vec2 weight = amplitude * resolved;
 	float t = fft_snapshot_blend(wave_clock);
@@ -842,12 +845,13 @@ void fragment() {
 	mat3 model = mat3(MODEL_MATRIX);
 	vec3 geometric_normal = normalize(model * sea_slope_vector(surface_gradient));
 	vec2 parcel = water_position.xz - orbital_sweep;
-	float pixel_span = max(length(dFdx(parcel)), length(dFdy(parcel)));
+	vec2 parcel_dx = dFdx(parcel), parcel_dy = dFdy(parcel);
+	float pixel_span = sqrt(max(dot(parcel_dx, parcel_dx), dot(parcel_dy, parcel_dy)));
 	float macro_variance = sea_macro_slope_variance();
 	float shelf_coverage;
 	vec3 sounding = water_sounding(water_position.xz, shelf_coverage);
 	float column_m = water_position.y - sounding.z;
-	vec3 offshore_face = FRONT_FACING && anomaly < 1.0 ? offshore_fft_face(parcel, pixel_span, column_m) : vec3(0.0);
+	vec3 offshore_face = FRONT_FACING ? offshore_fft_face(parcel, pixel_span, column_m) : vec3(0.0);
 	macro_variance += offshore_face.z;
 	float wake_footprint = 0.0;
 	float wake_water = 0.0;

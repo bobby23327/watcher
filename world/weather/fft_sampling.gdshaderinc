@@ -34,10 +34,14 @@ vec2 fft_peak_wavenumbers() {
 	return TAU / vec2(fft_swell_peak_m, FFT_SHORT_PEAK_M);
 }
 
-vec3 fft_interpolated_field(vec2 uv, float blend) {
-	vec3 earlier = textureLod(fft_sea_field, uv, 0.0).rgb;
-	vec3 later = textureLod(fft_sea_field, uv + vec2(0.0, 0.5), 0.0).rgb;
+vec4 fft_interpolated_texel(vec2 uv, float blend) {
+	vec4 earlier = textureLod(fft_sea_field, uv, 0.0);
+	vec4 later = textureLod(fft_sea_field, uv + vec2(0.0, 0.5), 0.0);
 	return mix(earlier, later, blend);
+}
+
+vec3 fft_interpolated_field(vec2 uv, float blend) {
+	return fft_interpolated_texel(uv, blend).rgb;
 }
 
 vec2 fft_tile_uv(vec2 source, float domain_m, float tile_row) {

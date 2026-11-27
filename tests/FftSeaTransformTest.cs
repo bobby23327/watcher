@@ -220,7 +220,9 @@ public partial class FftSeaTransformTest : SceneTree
         var dx = data[z * side + (x + 1) % side] - data[z * side + Mathf.PosMod(x - 1, side)];
         var dz = data[((z + 1) % side) * side + x] - data[Mathf.PosMod(z - 1, side) * side + x];
         float scale = side / (2.0f * domain);
-        Check(data[layer + index].IsEqualApprox(dx * scale), "FFT deformation along X must include the adjacent cells.");
+        dx *= scale;
+        dx.W = dz.Y * scale;
+        Check(data[layer + index].IsEqualApprox(dx), "The X derivative texel must also carry the height slope along Z.");
         Check(data[2 * layer + index].IsEqualApprox(dz * scale), "FFT deformation along Z must include the adjacent cells.");
         if (z == 0)
             for (int field = 0; field < FftSeaSpectrum.LayersPerTile; field++)
