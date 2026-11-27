@@ -4,7 +4,8 @@ using System;
 [Tool]
 public partial class WaveParticlesField : RefCounted
 {
-    public const int GridSize = 112;
+    // Leave a full fade band beyond the north cave mouth and the western wave-cut platform.
+    public const int GridSize = 144;
     public const float CellMeters = 2.0f;
     public const float HalfDomainM = GridSize * CellMeters * 0.5f;
     public const float EdgeFadeM = 16.0f;
