@@ -10,6 +10,7 @@ const EDGE_PRIORITY := 100000
 const WALK_LEG_FRAMES := 90
 const MIN_PATROL_TRAVEL_M := 1.0
 const COMPLETE_CALM := 1.0
+const MS_PER_SECOND := 1000.0
 const MAX_RAIN_MM_H := 100.0
 const PEAK_WIND_M_S := 40.0
 const PEAK_BEARING_DEGREES := 230.0
@@ -22,7 +23,7 @@ const FIELDS := ["frame", "wall_ms", "root_gpu_ms", "main_bytes_total", "process
 	"wave_s", "calm", "particle_gain", "gull_exact_total", "gull_broad_total", "pso_draw_total",
 	"engine_physics_monitor_ms", "root_visible_draws", "root_shadow_draws", "pso_mesh_total",
 	"pso_surface_total", "pso_specialization_total", "pso_canvas_total", "crest_instances",
-	"render_wall_ms", "render_texture_bytes", "render_buffer_bytes"]
+	"render_wall_ms", "render_texture_bytes", "render_buffer_bytes", "root_cpu_ms"]
 
 class Interval extends RefCounted:
 	var start_usec := 0
@@ -56,9 +57,17 @@ var start_position: Vector3
 var max_travel_m := 0.0
 var peak_samples: Array = []
 var render_started_usec := 0
+var capture_started_unix_ms := 0
+var capture_finished_unix_ms := 0
+var capture_eye := Vector3.ZERO
+var fixed_frame_clock := false
 
 func run() -> void:
 	if not configure() or not choose_case(): return
+	fixed_frame_clock = counters.UsesFixedFrameClock()
+	if scenario == LoadCase.FAST and fixed_frame_clock:
+		fail("The 20x storm audit requires real elapsed time.")
+		return
 	if RenderingServer.get_rendering_device() == null or Engine.physics_ticks_per_second != FIXED_FPS:
 		fail("Patrol audit needs Forward+ and 60 physics ticks per second.")
 		return
@@ -66,18 +75,30 @@ func run() -> void:
 	beach_camera = BeachCamera.PLAYER
 	replay_sea = ReplaySea.BREEZE if scenario in [LoadCase.BREEZE, LoadCase.WALK, LoadCase.PEAK] else ReplaySea.STORM
 	if not await start_patrol() or not check_native_target(): return
-	if scenario == LoadCase.FAST and station.Clock.SetRateMultiplier(FAST_RATE) != OK:
-		fail("Cannot activate 20x.")
-		return
 	viewport_rid = root.get_viewport_rid()
 	RenderingServer.viewport_set_measure_render_time(viewport_rid, true)
 	RenderingServer.frame_pre_draw.connect(mark_render_start)
 	install_spans()
-	await draw_frames(TIMING_RESIZE_SETTLE_FRAMES)
+	if not await settle_capture(): return
 	if not await measure_case(): return
 	print("Patrol audit completed ", CASES.find_key(scenario), " frames=", records.size(), " output=", output)
 	await release_patrol()
 	quit()
+
+func configure_patrol(patrol: Node3D) -> bool:
+	if typeof(patrol.get("SuspendOnFocusLoss")) != TYPE_BOOL:
+		return fail("The audit requires the patrol's pre-tree focus setting.")
+	# Window focus changes stop player physics and the automatic wave program.
+	patrol.set("SuspendOnFocusLoss", false)
+	return patrol.get("SuspendOnFocusLoss") == false or fail("Cannot keep the audit patrol active.")
+
+func settle_capture() -> bool:
+	if not activate_capture_rate(): return false
+	await draw_frames(TIMING_RESIZE_SETTLE_FRAMES)
+	return true
+
+func activate_capture_rate() -> bool:
+	return scenario != LoadCase.FAST or station.Clock.SetRateMultiplier(FAST_RATE) == OK or fail("Cannot activate 20x.")
 
 func release_patrol() -> void:
 	if scenario == LoadCase.PEAK: counters.EndPeak()
@@ -154,13 +175,18 @@ func measure_case() -> bool:
 	await RenderingServer.frame_post_draw
 	for span: Interval in spans.values(): span.elapsed_usec = 0
 	start_totals = totals()
+	capture_eye = eye.global_position
+	capture_started_unix_ms = int(Time.get_unix_time_from_system() * MS_PER_SECOND)
 	var previous := Time.get_ticks_usec()
 	for i in shot_frames:
 		if not drive_case(i): return false
 		await RenderingServer.frame_post_draw
 		var now := Time.get_ticks_usec()
+		if not player.is_physics_processing():
+			return fail("Patrol player physics stopped during frame %d." % i)
 		record_frame(i, (now - previous) / US_PER_MS, now)
 		previous = now
+	capture_finished_unix_ms = int(Time.get_unix_time_from_system() * MS_PER_SECOND)
 	var end_totals := totals()
 	return validate_capture() and write_capture(end_totals)
 
@@ -229,7 +255,8 @@ func frame_fields(i: int, wall: float, drawn_usec: int) -> PackedFloat64Array:
 		Performance.get_monitor(Performance.PIPELINE_COMPILATIONS_CANVAS), crests.multimesh.visible_instance_count,
 		(drawn_usec - render_started_usec) / US_PER_MS,
 		Performance.get_monitor(Performance.RENDER_TEXTURE_MEM_USED),
-		Performance.get_monitor(Performance.RENDER_BUFFER_MEM_USED)])
+		Performance.get_monitor(Performance.RENDER_BUFFER_MEM_USED),
+		RenderingServer.viewport_get_measured_render_time_cpu(viewport_rid)])
 
 func write_capture(end_totals: Dictionary) -> bool:
 	var file := FileAccess.open(output + "/audit.json", FileAccess.WRITE)
@@ -241,6 +268,9 @@ func write_capture(end_totals: Dictionary) -> bool:
 		"switch_frame": PRE_ENTRY_FRAMES if scenario == LoadCase.CALM_ENTRY else -1,
 		"start": start_totals, "end": end_totals, "columns": Array(header), "frames": rows}
 	metadata.max_travel_m = max_travel_m
+	metadata.capture_unix_ms = [capture_started_unix_ms, capture_finished_unix_ms]
+	metadata.capture_eye = [capture_eye.x, capture_eye.y, capture_eye.z]
+	metadata.fixed_frame_clock = fixed_frame_clock
 	if scenario == LoadCase.PEAK:
 		metadata.peak_columns = ["weather_wind_m_s", "weather_rain_mm_h", "cpu_rock_strikes_total", "offshore_gulls"]
 		metadata.peak_samples = peak_samples.slice(1)

@@ -56,10 +56,12 @@ function Get-RunSummary([string]$Label, $Capture) {
 }
 
 function Compare-Replay($Before, $After) {
-    foreach ($field in @('device', 'scenario', 'size', 'msaa', 'rate')) {
+    foreach ($field in @('device', 'scenario', 'size', 'msaa', 'rate', 'fixed_frame_clock')) {
         if ($Before.$field -ne $After.$field) { throw "Replay setting '$field' differs." }
     }
     if ($Before.frames.Count -ne $After.frames.Count) { throw 'Replay frame counts differ.' }
+    Assert-MatchingCaptureEye $Before.capture_eye $After.capture_eye
+    if ($null -ne $Before.fixed_frame_clock -and !$Before.fixed_frame_clock) { return $null }
     $mismatches = [ordered]@{}
     foreach ($name in @('wave_s', 'particle_gain', 'crest_instances')) {
         $left = Get-ColumnIndex $Before $name
@@ -71,6 +73,19 @@ function Compare-Replay($Before, $After) {
         $mismatches[$name] = $different
     }
     return [pscustomobject]$mismatches
+}
+
+function Assert-MatchingCaptureEye($Before, $After) {
+    if ($null -eq $Before -and $null -eq $After) { return }
+    if ($Before.Count -ne 3 -or $After.Count -ne 3) { throw 'Missing settled capture eye position.' }
+    $settledEyeToleranceMeters = 0.02
+    $squaredDistance = 0.0
+    for ($axis = 0; $axis -lt 3; $axis++) {
+        $offset = [double]$Before[$axis] - [double]$After[$axis]
+        if ([double]::IsNaN($offset) -or [double]::IsInfinity($offset)) { throw 'Invalid settled capture eye position.' }
+        $squaredDistance += $offset * $offset
+    }
+    if ([Math]::Sqrt($squaredDistance) -gt $settledEyeToleranceMeters) { throw 'Settled capture eye positions differ.' }
 }
 
 function Test-Regression([double]$Before, [double]$After, [double]$Allowance) {
@@ -91,6 +106,7 @@ $pairs = foreach ($suffix in @('1', '2')) {
         Pair = "A$suffix/B$suffix"
         Mismatches = Compare-Replay $runs["A$suffix"] $runs["B$suffix"]
         GpuP95Regression = Test-Regression $a.RootGpuMs.P95 $b.RootGpuMs.P95 0.5
+        WallP95Regression = Test-Regression $a.WallMs.P95 $b.WallMs.P95 1.0
         WallP99Regression = Test-Regression $a.WallMs.P99 $b.WallMs.P99 1.0
         VideoMemoryRegression = $b.PeakVideoMiB -gt 1.10 * $a.PeakVideoMiB
         AllocationRegression = $b.ManagedBytesPerFrame -gt $a.ManagedBytesPerFrame + [Math]::Max(4096, 0.10 * $a.ManagedBytesPerFrame)
@@ -108,7 +124,7 @@ if ($EnforceBudget) {
             throw "Scene state diverged in $($pair.Pair)."
         }
     }
-    foreach ($flag in @('GpuP95Regression', 'WallP99Regression', 'VideoMemoryRegression', 'AllocationRegression')) {
+    foreach ($flag in @('GpuP95Regression', 'WallP95Regression', 'WallP99Regression', 'VideoMemoryRegression', 'AllocationRegression')) {
         if ($pairs[0].$flag -and $pairs[1].$flag) { throw "$flag exceeded its budget in both pairs." }
     }
 }

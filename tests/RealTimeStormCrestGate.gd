@@ -19,8 +19,8 @@ func drive_case(i: int) -> bool:
 	boundary_physics = Engine.get_physics_frames()
 	return super.drive_case(i)
 
-func record_frame(i: int, wall: float) -> void:
-	super.record_frame(i, wall)
+func record_frame(i: int, wall: float, drawn_usec: int) -> void:
+	super.record_frame(i, wall, drawn_usec)
 	if wall == 0: return
 	var clock: float = water.get_shader_parameter("wave_clock")
 	var domain: Vector4 = water.get_shader_parameter("crest_front_domain")
