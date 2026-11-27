@@ -72,7 +72,7 @@
 | [体积云、云影与天空倒影](guides/cloud-rendering.md) | `PostSky` 棋盘重投影、三层云、乳状云、超级单体、两级云影缓存、倒影方向图与三层雾 | [天气任务](tasks/index/weather.md) |
 | [海面、海岸与潮池](guides/coast.md) | 双级 FFT、挡浪场、卷浪条带、泡沫输运、潮池门槛、双程吸收、近岸折射与静态遮挡 | [海面与海岸任务](tasks/index/coast.md) |
 | [灯塔与体积光](guides/lighting.md) | 聚光、四类散射雾、灯室 20 Hz 雾流、公里级远光锥、`VoxelGI` 反弹光与项目边界 | [画面任务](tasks/index/rendering.md) |
-| [厚涂、油画与显示](guides/oil-paint.md) | `BakeImpasto` 材质、三种屏幕油画算法与五套预设、景深、ACES/AgX 与暗部颗粒 | [画面任务](tasks/index/rendering.md) |
+| [厚涂、油画与显示](guides/oil-paint.md) | `BakeImpasto` 材质、三种屏幕油画算法与六套预设、景深、ACES/AgX 与暗部颗粒 | [画面任务](tasks/index/rendering.md) |
 | [风雨、飞沫与镜头](guides/storm-effects.md) | 分层雨、湿材质、GPU 拍岸与浪尖飞沫、半分辨率合成、可见风线、水下与暴雨镜头 | [天气任务](tasks/index/weather.md) · [海岸飞沫](tasks/index/coast.md#飞沫) |
 | [性能复测](guides/performance.md) | A1/B1/B2/A2 配对测量、内存寿命口径、缓存有效性边界、夹具选用与验收门槛 | [性能与验收任务](tasks/index/performance.md) |
 

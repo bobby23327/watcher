@@ -38,6 +38,7 @@ public partial class OilPaint : AsyncSceneTest
         VerifySavedProfile();
         VerifyBrushScale();
         PrepareDepthCard();
+        await VerifyDefaultPaint();
         await VerifySurfacePaint();
         await VerifyPixels();
         _visit.QueueFree();
@@ -58,9 +59,11 @@ public partial class OilPaint : AsyncSceneTest
 
     private void VerifyControls()
     {
+        var presets = _panel.GetNode<OptionButton>("%Presets");
+        VerifyProjectDefault(presets, "A new visit");
         _panel.SetOpen(true);
         Check(_panel.IsVisibleInTree(), "The paint controls must be visible when opened.");
-        _panel.GetNode<OptionButton>("%Presets").EmitSignal(OptionButton.SignalName.ItemSelected, (int)OilPaintProfile.Preset.Knife);
+        presets.EmitSignal(OptionButton.SignalName.ItemSelected, (int)OilPaintProfile.Preset.Knife);
         var slider = (HSlider)_panel.GetNode<VBoxContainer>("%Dials").FindChildren("*", "HSlider", true, false)[0];
         var field = (SpinBox)_panel.GetNode<VBoxContainer>("%Dials").FindChildren("*", "SpinBox", true, false)[0];
         slider.Value = 48.0f;
@@ -68,10 +71,20 @@ public partial class OilPaint : AsyncSceneTest
         field.Value = 0.0f;
         Check(_panel.Profile.Amount("radius") == 0.0f && slider.Value == 0.0f, "Numeric input did not reach the live profile.");
         _panel.GetNode<Button>("%Reset").EmitSignal(BaseButton.SignalName.Pressed);
-        Check(_visit.PaintPreset == (int)IslandVisit.DefaultPaintPreset &&
-            _panel.Profile.CurrentAlgorithm == OilPaintProfile.Algorithm.SurfacePigment, "Reset must restore the surface paint preset.");
+        VerifyProjectDefault(presets, "Reset");
         _panel.GetNode<Button>("%Close").EmitSignal(BaseButton.SignalName.Pressed);
         Check(!_panel.Visible, "Closing the panel must restore the view.");
+    }
+
+    private void VerifyProjectDefault(OptionButton presets, string action)
+    {
+        const int Default = (int)OilPaintProfile.Preset.ProjectDefault;
+        var profile = _panel.Profile;
+        Check(_visit.PaintPreset == Default && presets.Selected == Default &&
+            profile.CurrentAlgorithm == OilPaintProfile.Algorithm.Kuwahara, $"{action} must use the project Kuwahara preset.");
+        Check(profile.Amount("strength") == 1.0f && profile.Amount("radius") == 4.0f &&
+            profile.Amount("near_keep") == 0.0f && profile.Amount("fade_span") == 0.25f,
+            $"{action} must apply the project preset values.");
     }
 
     private void VerifySavedProfile()
@@ -166,8 +179,19 @@ public partial class OilPaint : AsyncSceneTest
         await VerifySilhouette(original);
     }
 
+    private async Task VerifyDefaultPaint()
+    {
+        using var painted = await Frame();
+        _panel.ToggleFilter();
+        using var original = await Frame();
+        _panel.ToggleFilter();
+        Check(Difference(painted, original, NearPatch) > MinPaintDifference,
+            "The project default must apply visible oil paint to the 2 m card.");
+    }
+
     private async Task VerifySurfacePaint()
     {
+        _panel.GetNode<OptionButton>("%Presets").EmitSignal(OptionButton.SignalName.ItemSelected, (int)OilPaintProfile.Preset.PaintedForm);
         using var shader = new Shader { Code = """
             shader_type spatial;
             render_mode unshaded, fog_disabled;

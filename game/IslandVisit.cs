@@ -4,7 +4,7 @@ using System.Linq;
 
 public partial class IslandVisit : Node3D
 {
-    internal const OilPaintProfile.Preset DefaultPaintPreset = OilPaintProfile.Preset.PaintedForm;
+    internal const OilPaintProfile.Preset DefaultPaintPreset = OilPaintProfile.Preset.ProjectDefault;
     [Export] public Compositor BaseCompositor { get; set; }
     public WatchStation Station { get; private set; }
     public OilPaintProfile PaintProfile { get; } = new();

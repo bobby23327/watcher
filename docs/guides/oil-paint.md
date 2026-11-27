@@ -32,19 +32,20 @@
 
 四象限天空路径复用轮廓梯度的四个对称取样，在中心亮度与邻域都支持时，把小尺度的亮度差补入颜料色块。全象限的深度可信度限制补偿，较强的分色设置会平滑天空象限权重和色阶过渡。方向锚定的笔触、颜料色彩和近地平线的远雾共同保留绘画感。[天空明暗](../../world/materials/oil_paint/oil_paint.glsl) · [实机画质与慢转镜](../tasks/cloud-render-replay.md#巡视机位的四象限远云清晰度)
 
-### 五套预设与日常薄涂默认值
+### 油画预设
 
-巡视在 `IslandVisit` 初始化为「随形厚涂」`PaintedForm`。Debug 巡视按 `F3` 打开控制台渲染页，`F4` 开关滤镜，`F2` 切换灰阶。分屏可拖动分界线，「保存此组」把算法和 24 个参数写入 `user://oil-paint.cfg`。[访问初始化](../../game/IslandVisit.cs) · [参数与存档](../../world/materials/oil_paint/OilPaintProfile.cs) · [控制面板](../../game/debug/render/OilPaintPanel.cs)
+巡视在 `IslandVisit` 初始化为内置的「项目默认」`ProjectDefault`，面板的「恢复默认」也回到这套四象限预设。Debug 巡视按 `F3` 打开控制台渲染页，`F4` 开关滤镜，`F2` 切换灰阶。分屏可拖动分界线，「保存此组」把算法和 24 个参数写入 `user://oil-paint.cfg`，可用「读回」载入。[访问初始化](../../game/IslandVisit.cs) · [参数与存档](../../world/materials/oil_paint/OilPaintProfile.cs) · [控制面板](../../game/debug/render/OilPaintPanel.cs)
 
 | 预设 | 算法 | 强度 / 1080p 参考半径 | 定位与特点 |
 | --- | --- | --- | --- |
-| **随形厚涂** `PaintedForm`（默认） | `SurfacePigment` | 参考半径 36 px | 近景保护 2 m、随后 9 m 渐入；沿表面切面切分明暗与云海色块 |
+| **项目默认** `ProjectDefault` | `Kuwahara` | `1.00` / `4 px` | 近景保护 0 m、过渡 0.25 m，饱和度 2.50 |
 | **日常薄涂** `Everyday` | `Kuwahara` | `0.44` / `5 px` | 10 px 融合统计核覆盖至 4K；默认关闭布纹 |
+| **随形厚涂** `PaintedForm` | `SurfacePigment` | 参考半径 36 px | 近景保护 2 m、随后 9 m 渐入；沿表面切面切分明暗与云海色块 |
 | **参考图 · 空间色块** `Landscape` | `Kuwahara` | `0.88` / `12 px` | 启用 10 阶明度、较高分色与并置色差，开启「绘画空间层次」`0.90` |
 | **鬃刷** `Bristle` | `Directional` | `0.81` / `9 px` | 随形方向性笔刷 |
 | **刮刀** `Knife` | `Directional` | `0.96` / `21 px` | 宽大硬朗刀触 |
 
-| 参数组 | 日常薄涂默认值 | 主要影响 |
+| 参数组 | 日常薄涂参数 | 主要影响 |
 | --- | --- | --- |
 | 总强度 | `0.44` | 从原始三维场景颜色混入处理结果的全局权重。设为 0 时跳过绘制派发。 |
 | 笔触 | 1080p 参考半径 `5 px`，长宽比 `3`，角度 `−26°`，循边 `0.80`，融合 `0.65`，色差容差 `0.07` | 参考半径允许 0–48。长宽比、循边和色差容差用于随形模式；Kuwahara 下铺笔角转动表面及天空笔触，方块采样方向固定。 |

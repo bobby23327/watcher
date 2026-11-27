@@ -24,6 +24,7 @@ public partial class OilPaintProfile : RefCounted
         Knife,
         Landscape,
         PaintedForm,
+        ProjectDefault,
     }
 
     public enum Algorithm
@@ -137,6 +138,33 @@ public partial class OilPaintProfile : RefCounted
         ["form_keep"] = 0.31f,
         ["haze_keep"] = 0.50f
     };
+    private static readonly Dictionary<string, float> ProjectDefault = new()
+    {
+        ["strength"] = 1.0f,
+        ["radius"] = 4.0f,
+        ["elongation"] = 3.0f,
+        ["angle"] = 180.0f,
+        [ContourFollowDial] = 0.8f,
+        ["fusion"] = 0.64f,
+        ["tolerance"] = 0.07f,
+        ["outline"] = 0.0f,
+        ["levels"] = 128.0f,
+        ["poster"] = 0.47f,
+        ["saturation"] = 2.5f,
+        ["warmth"] = -0.32000002f,
+        ["tile_size"] = 16.0f,
+        ["relief"] = 0.0f,
+        ["broken"] = 0.0f,
+        ["weave"] = 0.0f,
+        ["glare"] = 0.0f,
+        ["near_keep"] = 0.0f,
+        ["fade_span"] = 0.25f,
+        ["depth_guard"] = 0.0f,
+        ["form_keep"] = 0.0f,
+        ["haze_keep"] = 0.0f,
+        ["haze_reach"] = 15.0f,
+        [SpatialFinishDial] = 0.0f
+    };
     public Algorithm CurrentAlgorithm = Algorithm.Kuwahara;
     private Dictionary<string, float> _amounts = new();
 
@@ -155,6 +183,7 @@ public partial class OilPaintProfile : RefCounted
             Preset.Knife => Knife,
             Preset.Landscape => Landscape,
             Preset.PaintedForm => PaintedForm,
+            Preset.ProjectDefault => ProjectDefault,
             _ => new Dictionary<string, float>()
         };
         CurrentAlgorithm = preset switch

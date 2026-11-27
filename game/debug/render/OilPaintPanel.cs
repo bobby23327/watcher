@@ -10,7 +10,7 @@ public partial class OilPaintPanel : PanelContainer
     public const string SavePath = "user://oil-paint.cfg";
     private const float DialValueWidth = 84f;
     private static readonly string[] GroupTitles = ["笔触", "颜料", "肌理", "空间"];
-    private static readonly string[] PresetTitles = ["日常薄涂", "干刷厚涂", "宽刮刀", "参考图 · 空间色块", "随形厚涂"];
+    private static readonly string[] PresetTitles = ["日常薄涂", "干刷厚涂", "宽刮刀", "参考图 · 空间色块", "随形厚涂", "项目默认"];
     private static readonly string[] EditingButtons = ["%Enabled", "%Compare", "%Algorithm", "%Presets", "%Reset", "%Save"];
     private static int CustomPreset => PresetTitles.Length;
     public OilPaintProfile Profile => Visit.PaintProfile;
