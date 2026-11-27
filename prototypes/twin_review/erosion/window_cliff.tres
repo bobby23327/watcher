@@ -1,0 +1,8 @@
+[gd_resource type="ShaderMaterial" format=3]
+
+[ext_resource type="Shader" path="res://prototypes/twin_review/erosion/window_cliff.gdshader" id="cliff"]
+[ext_resource type="Texture2D" path="res://world/ecology/pigment/basalt.png" id="grain"]
+
+[resource]
+shader = ExtResource("cliff")
+shader_parameter/grain_pigment = ExtResource("grain")
