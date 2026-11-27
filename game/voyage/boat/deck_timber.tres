@@ -1,0 +1,8 @@
+[gd_resource type="ShaderMaterial" format=3]
+
+[ext_resource type="Shader" path="res://game/voyage/boat/boat_deck_wet.gdshader" id="shader"]
+[ext_resource type="Texture2D" path="res://world/harbour/materials/timber.png" id="timber"]
+
+[resource]
+shader = ExtResource("shader")
+shader_parameter/timber = ExtResource("timber")

@@ -45,9 +45,13 @@
 
 船首、船侧和舷外机分别测深，船旁的游泳者可以沿外壳游到船尾梯。渲染使用刚体的插值位姿计算水线，水面在船壳接触处保留少量重叠，并沿随浪移动的外缘生成断续泡沫。[船壳水线](../../world/weather/launch_waterline.gdshaderinc)
 
-正常航行时，贴水泡沫、细水束和水珠由两舷独立发出，随浪高、相对水速和风变化。遇到接近或越过视点的大浪时，船首、前舷、中舷、后舷和船尾的八个站位在水帘外沿采样。各处的浪高、上升速度与坡度决定卷沫和水雾的强弱，贴水泡沫沿浪边铺开。世界空间的喷溅受船壳遮挡，靠近船板时沿烘焙截面渐隐。迁移原点时水花随整片海面平移。[船周破浪](../../game/voyage/boat/BoatBreakingSpray.cs)
+螺旋桨按油门、桨盘浸没量和运动方向发出白水。短段局部白水留在桨后，航迹泡沫和水下气泡存入 **128 米见方、256²** 的随动水面纹理，以不超过 **30 Hz** 输运。旧白水在转弯后留在海图位置，过远或消散时停止更新。船首分水读取相对水速并贡献波纹法线。它沿用共享海面的原有高程和 CPU 水线查询。[尾迹调度](../../game/voyage/boat/BoatWake.cs) · [尾迹实现与回归](../tasks/boat-wake.md)
 
-驾驶镜头使用渲染浪高提前识别来浪。白沫沿镜头近裁面水线扫过，翻滚泡沫和气泡最多延至水线下方约画面高度的 **35%**，并随深度渐隐。白沫退去后可以从浅浪谷重新识别下一次浪峰。持续浸没时剩余镜头特效自行消退，离开驾驶位或切换镜头时清除残留。[越浪水花](../../game/voyage/boat/BoatCrestSplash.cs) · [风雨镜头](storm-effects.md#水线湿膜与玩家风暴镜头)
+推进力线低于质心，转弯与横风可产生轻微倾侧。桨盘露出水面时减弱推进并升高发动机音调。船首先离浪再快速落水会产生有限冲量，同时发出闷响、突发水花和驾驶反馈。船板与木甲板保留退浪和降雨后的湿润记忆，风会缩短排干时间。夜航时启用舷灯、尾灯和暖色仪表灯，驾驶时接通船头探照灯。[操纵与拍浪](../tasks/boat-handling.md) · [船板与夜航装配](../tasks/boat-interaction-upgrade.md)
+
+正常航行时，贴水泡沫、细水束和水珠由两舷独立发出，随浪高、相对水速和风变化。水束大轮廓用带光流和六向受光的序列帧，细水珠继续按弹道运动。遇到接近或越过视点的大浪时，船首、前舷、中舷、后舷和船尾的八个站位在水帘外沿采样。各处的浪高、上升速度与坡度决定卷沫和水雾的强弱，贴水泡沫沿浪边铺开。世界空间的喷溅受船壳遮挡，靠近船板时沿烘焙截面渐隐。迁移原点时水花随整片海面平移。[船周破浪](../../game/voyage/boat/BoatBreakingSpray.cs) · [定向受光与图集](../tasks/boat-spray-relight.md)
+
+驾驶镜头使用渲染浪高提前识别来浪。活跃时以 **16×9** 个近裁面深度样本勾出弯月和卷沫边界，以遮水比例驱动声音闷闭，并给已有的镜片湿膜补水。翻滚泡沫和气泡最多延至水线下方约画面高度的 **35%**，并随深度渐隐。白沫退去后可以从浅浪谷重新识别下一次浪峰。持续浸没时剩余镜头特效自行消退，离开驾驶位或切换镜头时清除残留。[越浪水花](../../game/voyage/boat/BoatCrestSplash.cs) · [风雨镜头](storm-effects.md#水线湿膜与玩家风暴镜头)
 
 驾驶期间，三维水帘持续沿渲染海面的三角形更新。平时海面正面盖住水下帘身，浪升起来时可从船首、两舷或船尾看到当地浪面下的水帘。船周海面背面沿帘边裁去，帘底在视点下至少 **5 米**处闭合。船体滚转和纵倾时开口为驾驶舱留出净空。水纹向下流动，帘顶有卷沫。[水帘几何](../../game/voyage/boat/BoatWaveCurtain.cs) · [海面接缝](../../world/weather/Ocean.VoyageCurtain.cs)
 
@@ -87,8 +91,11 @@ New-Item -ItemType Directory -Force .godot/voyage-export | Out-Null
 & .\tools\godot.ps1 --headless --fixed-fps 60 --script res://tests/VoyagePatrol.cs
 & .\tools\godot.ps1 --rendering-driver d3d12 --resolution 640x400 --fixed-fps 24 --script res://tests/VoyagePatrol.cs
 & .\tools\godot.ps1 --headless --script res://tests/SurveyBoatTest.cs
+& .\tools\godot.ps1 --headless --script res://tests/BoatHullWetnessTest.cs
 & .\tools\godot.ps1 --headless --script res://tests/VoyageSeaContinuity.cs
 & .\tools\godot.ps1 --rendering-driver d3d12 --script res://tests/VoyageSeaContinuity.cs
+& .\tools\godot.ps1 --rendering-driver d3d12 --resolution 640x400 --audio-driver Dummy --script res://tests/BoatWakeTransportTest.cs
+& .\tools\godot.ps1 --rendering-driver d3d12 --resolution 640x400 --audio-driver Dummy --script res://tests/BoatWakeOceanTest.cs
 & .\tools\godot.ps1 --rendering-driver d3d12 --script res://tests/VoyageWaterSurfaceTest.cs
 & .\tools\godot.ps1 --rendering-driver d3d12 --resolution 640x400 --script res://tests/VoyageHullWaterlineTest.cs
 & .\tools\godot.ps1 --rendering-driver d3d12 --resolution 800x450 --audio-driver Dummy --fixed-fps 60 --script res://tests/BoatWaveCurtainTest.cs -- --capture

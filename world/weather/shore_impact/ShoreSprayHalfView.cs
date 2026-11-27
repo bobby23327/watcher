@@ -20,7 +20,14 @@ internal partial class ShoreSprayHalfView : SubViewport
     private Viewport _source;
     private bool _updating;
 
-    internal static ShoreSprayEmitter Register(Surf owner, CoastalSprayDraw draw)
+    internal static ShoreSprayEmitter Register(Surf owner, CoastalSprayDraw draw) =>
+        Register(owner, draw.BindOffscreen(), ShoreSprayViewLayers.Source.Coast, draw.CopyOffscreenInputs);
+
+    internal static ShoreSprayEmitter RegisterLaunch(MultiMeshInstance3D owner, ShaderMaterial material) =>
+        Register(owner, material, ShoreSprayViewLayers.Source.Launch, null);
+
+    private static ShoreSprayEmitter Register(MultiMeshInstance3D owner, ShaderMaterial material,
+        ShoreSprayViewLayers.Source stage, Action prepare)
     {
         var source = owner.GetViewport();
         var shared = source.GetChildren().OfType<ShoreSprayHalfView>()
@@ -30,7 +37,7 @@ internal partial class ShoreSprayHalfView : SubViewport
             shared = new ShoreSprayHalfView();
             shared.Initialize(source, owner.GetWorld3D());
         }
-        var emitter = new ShoreSprayEmitter(owner, draw, shared);
+        var emitter = new ShoreSprayEmitter(owner, material, shared, stage, prepare);
         shared._emitters.Add(emitter);
         return emitter;
     }
@@ -50,7 +57,7 @@ internal partial class ShoreSprayHalfView : SubViewport
         DebugDraw = DebugDrawEnum.InternalBuffer;
         RenderTargetUpdateMode = UpdateMode.Disabled;
         _handoff.Destination = _resolve;
-        _capture = new Camera3D { CullMask = ShoreSprayViewLayers.Capture,
+        _capture = new Camera3D { CullMask = ShoreSprayViewLayers.CaptureMask,
             PhysicsInterpolationMode = PhysicsInterpolationModeEnum.Off,
             Compositor = new Compositor { CompositorEffects = [_handoff] } };
         AddChild(_capture);
@@ -82,16 +89,16 @@ internal partial class ShoreSprayHalfView : SubViewport
     private void Sync()
     {
         var eye = _source.GetCamera3D();
-        uint visibleLayers = 0;
+        ShoreSprayViewLayers.VisibleSources visible = default;
         foreach (var emitter in _emitters)
-            visibleLayers |= emitter.Sync(eye, _source.Disable3D);
-        if (visibleLayers == 0)
+            visible = visible.Include(emitter.Source, emitter.Sync(eye, _source.Disable3D));
+        if (visible.IsEmpty)
         {
             if (_observer != null) Deactivate();
             return;
         }
         if (eye != _observer || eye.Compositor != _installed) Attach(eye);
-        _layers.Apply(eye, _capture, visibleLayers);
+        _layers.Apply(eye, _capture, visible);
         ConfigureCapture(eye);
         RenderTargetUpdateMode = UpdateMode.Always;
     }

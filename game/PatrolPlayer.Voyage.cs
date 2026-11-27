@@ -16,6 +16,11 @@ public partial class PatrolPlayer
     internal float VoyageYaw => Piloting ? _helm.GlobalRotation.Y + _boatLookYaw : LookYaw;
     internal float VoyagePitch => _pitch;
 
+    internal void FeelBowImpact(float strength)
+    {
+        if (Piloting && _controlsEnabled) _storm?.FeelBowImpact(strength);
+    }
+
     internal void TakeHelm(Marker3D helm, float yaw, float pitch)
     {
         ArgumentNullException.ThrowIfNull(helm);

@@ -18,6 +18,9 @@
 ```powershell
 & .\tools\godot.ps1 --headless --editor --build-solutions --quit
 & .\tools\godot.ps1 --rendering-driver d3d12 --resolution 640x400 --audio-driver Dummy --fixed-fps 60 --script res://tests/BoatWakeTransportTest.cs
+& .\tools\godot.ps1 --rendering-driver d3d12 --resolution 640x400 --audio-driver Dummy --fixed-fps 60 --script res://tests/BoatWakeOceanTest.cs '--' capture-wake
 ```
 
 Godot 4.7.2 .NET 的无界面编译通过。RTX 4060、D3D12 Forward+ 的 GPU 回读夹具通过负坐标取模接缝、滑窗重叠、大步跳转清除、转弯前后的发射位置、风流引起的表层漂移、次表层气泡留下的时间和原点迁移投影。此夹具只读回测试缓存，正式海面直接采样显存。[回归脚本](../../tests/BoatWakeTransportTest.cs)
+
+真实海面夹具在定相位海面上跑两段直角航迹，然后切换尾迹材质输入。RTX 4060、D3D12 Forward+ 下，前段、后段和转角内侧的归一化 RGB 通道平均绝对差分别为 `0.1201`、`0.3301` 和 `0.0094`。在活跃尾迹下平移原点后，两段的画面差为 `0.0002` 和 `0.0000`。`capture-wake` 将 PNG 保存到本地 `.godot` 目录。[渲染回归](../../tests/BoatWakeOceanTest.cs)

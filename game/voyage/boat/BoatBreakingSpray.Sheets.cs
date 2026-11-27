@@ -34,21 +34,22 @@ public partial class BoatBreakingSpray
         return material;
     }
 
-    private static ArrayMesh CreateSheetMesh()
+    private static ArrayMesh CreateSheetMesh() => CreateSheetMesh(SheetOutline, 0.5f);
+
+    private static ArrayMesh CreateSheetMesh(ReadOnlySpan<Vector2> outline, float centerV)
     {
-        var center = new Vector2(0.5f, 0.5f);
-        var uv = new Vector2[SheetOutline.Length + 1];
-        var indices = new int[SheetOutline.Length * 3];
-        uv[0] = center;
-        for (int i = 0; i < SheetOutline.Length; i++)
+        var uv = new Vector2[outline.Length + 1];
+        var indices = new int[outline.Length * 3];
+        uv[0] = new(0.5f, centerV);
+        for (int i = 0; i < outline.Length; i++)
         {
-            uv[i + 1] = SheetOutline[i];
+            uv[i + 1] = outline[i];
             indices[i * 3 + 1] = i + 1;
-            indices[i * 3 + 2] = (i + 1) % SheetOutline.Length + 1;
+            indices[i * 3 + 2] = (i + 1) % outline.Length + 1;
         }
         using var arrays = new Godot.Collections.Array();
         arrays.Resize((int)Mesh.ArrayType.Max);
-        arrays[(int)Mesh.ArrayType.Vertex] = Array.ConvertAll(uv, p => new Vector3(p.X - center.X, center.Y - p.Y, 0f));
+        arrays[(int)Mesh.ArrayType.Vertex] = Array.ConvertAll(uv, p => new Vector3(p.X - 0.5f, 0.5f - p.Y, 0f));
         arrays[(int)Mesh.ArrayType.Normal] = Array.ConvertAll(uv, _ => Vector3.Back);
         arrays[(int)Mesh.ArrayType.TexUV] = uv;
         arrays[(int)Mesh.ArrayType.Index] = indices;
