@@ -23,7 +23,8 @@ public partial class ShoreSprayViewTest : AsyncSceneTest
         SetUpPatrol();
         try
         {
-            if (OS.GetCmdlineUserArgs().Contains("--capture-cycle")) await CaptureStrikeCycle();
+            if (OS.GetCmdlineUserArgs().Contains("--capture-orbit")) await CaptureStrikeOrbit();
+            else if (OS.GetCmdlineUserArgs().Contains("--capture-cycle")) await CaptureStrikeCycle();
             else
             {
                 if (OS.GetCmdlineUserArgs().Contains("--capture-volume")) await PhotographWaterBody();
@@ -124,6 +125,53 @@ public partial class ShoreSprayViewTest : AsyncSceneTest
         FaceIncomingWave(hit);
         GD.Print($"Recording shore strike at {hit.Cell.Position}, drive {hit.Event.A:F2} m.");
         await CaptureSequence("shore-strike-cycle", 180);
+    }
+
+    private async Task CaptureStrikeOrbit()
+    {
+        const float freezeAge = 1.65f;
+        var material = (ShaderMaterial)_surf.MaterialOverride;
+        var history = (Texture2D)material.GetShaderParameter("coastal_spray_history");
+        var hit = await FindWaterBody(history, material, 0f, 0.14f, minimumDrive: 3f);
+        FaceIncomingWave(hit);
+        while ((float)material.GetShaderParameter("impact_clock") < hit.Event.R + freezeAge) await Frame();
+        Paused = true;
+        float clock = (float)material.GetShaderParameter("impact_clock");
+        var outward = _ocean.GlobalBasis * new Vector3(hit.Cell.Outward.X, 0, hit.Cell.Outward.Y);
+        var root = _ocean.ToGlobal(new Vector3(hit.Cell.Position.X, hit.Event.G, hit.Cell.Position.Y));
+        var aim = root + 2.3f * outward + 2.0f * Vector3.Up;
+        SetOrbitCamera(0, aim, outward);
+        await WaitForNativeCrest(material, hit);
+        await RecordOrbit(aim, outward);
+        if ((float)material.GetShaderParameter("impact_clock") != clock)
+            throw new InvalidOperationException("The impact advanced during the camera orbit.");
+        GD.Print($"Frozen patrol orbit at {hit.Cell.Position}, drive {hit.Event.A:F2} m, age {clock - hit.Event.R:F3} s.");
+    }
+
+    private void SetOrbitCamera(float phase, Vector3 aim, Vector3 outward)
+    {
+        const float radius = 12f;
+        float yaw = Mathf.DegToRad(78f) * Mathf.Sin(phase);
+        float elevation = Mathf.DegToRad(12f + 23f * (1f - Mathf.Cos(phase)));
+        var along = Vector3.Up.Cross(outward);
+        var direction = (Mathf.Cos(yaw) * outward + Mathf.Sin(yaw) * along) * Mathf.Cos(elevation);
+        _eye.LookAtFromPosition(aim + radius * (direction + Mathf.Sin(elevation) * Vector3.Up), aim);
+        _eye.ResetPhysicsInterpolation();
+    }
+
+    private async Task RecordOrbit(Vector3 aim, Vector3 outward)
+    {
+        const int frames = 120;
+        const string path = "res://.godot/shore-strike-orbit";
+        if (DirAccess.MakeDirRecursiveAbsolute(ProjectSettings.GlobalizePath(path)) != Error.Ok)
+            throw new System.IO.IOException("Could not create the orbit capture directory.");
+        for (int i = 0; i < frames; i++)
+        {
+            SetOrbitCamera(Mathf.Tau * i / frames, aim, outward);
+            using var image = await SettledFrame();
+            if (image.SavePng($"{path}/{i:D3}.png") != Error.Ok)
+                throw new System.IO.IOException($"Could not save orbit frame {i}.");
+        }
     }
 
     private async Task CaptureSequence(string directory, int frames)
