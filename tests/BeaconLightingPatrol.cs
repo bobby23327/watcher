@@ -13,10 +13,11 @@ public partial class BeaconLightingPatrol : AsyncSceneTest
     private const int SettleFrames = 90;
     private const int ProfileSeconds = 30;
     private const int AudioDrainMs = 200;
-    private static readonly Vector3 SouthStairEye = new(0.80f, 23.62f, 7.40f);
-    private static readonly Vector3 BridgeheadEye = new(-40.86925f, 17.62115f, 33.04131f);
-    private const float BridgeheadFov = 38.0f;
-    private const float BridgeheadHour = 17.3f;
+    private const float EyeAboveTerrace = 1.58f;
+    private const float OffshoreSignalDistance = 490f;
+    private const float SignalWatchFov = 10f;
+    private const float TerraceFov = 38.0f;
+    private const float TerraceHour = 17.3f;
     private const float NightFramingBelowLensMeters = 5.0f;
     private const float PastFlashDegrees = 16.0f;
     private const float MinimumNightFlashContrast = 0.07f;
@@ -50,8 +51,9 @@ public partial class BeaconLightingPatrol : AsyncSceneTest
         surfaces.SetProcess(false);
         surfaces.Advance(_game.Station.Ocean.StormWeather.Read(), 60f);
         surfaces.Advance(_game.Station.Ocean.CalmWeather.Read(), 0.125f);
-        await InspectPuddle("LighthouseSite/PorchPuddle", SouthStairEye, "SouthStair-DeadCalm");
-        await InspectBridgehead();
+        var porch = _game.Station.GetNode<Node3D>("LighthouseSite/PorchPuddle");
+        await InspectPuddle("LighthouseSite/PorchPuddle", ReflectionEye(porch, _beacon.GlobalPosition), "SummitPorch-DeadCalm");
+        await InspectTerrace();
         await ReleasePatrol();
         Quit();
     }
@@ -59,18 +61,18 @@ public partial class BeaconLightingPatrol : AsyncSceneTest
     private void LoadPatrol()
     {
         _game = GD.Load<PackedScene>("res://game/main.tscn").Instantiate<Main>();
+        _game.SuspendOnFocusLoss = false;
         _game.GetNode<SettingsPanel>("SettingsPanel").ConfigPath = $"{CaptureDirectory}/settings-{OS.GetProcessId()}.cfg";
         Root.AddChild(_game);
         _eye = _game.Player.Lens;
         if (_eye != Root.GetCamera3D())
             throw new InvalidOperationException("The patrol did not start on its player camera.");
         _game.Player.SetControlled(false);
-        // Focus changes can re-enable patrol input; the benchmark owns only the player's camera pose.
+        // The voyage arrival would otherwise reposition the player lens after the reference camera is staged.
+        _game.Voyage.SetPhysicsProcess(false);
         _game.Player.DisableMode = CollisionObject3D.DisableModeEnum.KeepActive;
         _game.Player.ProcessMode = Node.ProcessModeEnum.Disabled;
         _referencePose = _eye.GlobalTransform;
-        Root.FocusEntered += RestoreReferencePose;
-        Root.FocusExited += RestoreReferencePose;
         _viewpoints = GD.Load<PackedScene>("res://survey/viewpoints.tscn").Instantiate<Node3D>();
         _game.AddChild(_viewpoints);
         _game.Station.Clock.SetProcess(false);
@@ -81,20 +83,14 @@ public partial class BeaconLightingPatrol : AsyncSceneTest
         RenderingServer.ViewportSetMeasureRenderTime(Root.GetViewportRid(), _profile);
     }
 
-    private void RestoreReferencePose()
-    {
-        _game.Player.SetControlled(false);
-        _eye.GlobalTransform = _referencePose;
-    }
-
     private void VerifyPatrolLighting()
     {
         var air = _game.Station.GetNode<WorldEnvironment>("Weather/MaritimeAir").Environment;
         if (!air.VolumetricFogEnabled || !air.GlowEnabled || !air.SsrEnabled || !Root.UseHdr2D)
             throw new InvalidOperationException("Patrol lighting lost volumetric fog, glow, wet reflections or linear output.");
-        foreach (var region in new[] { "ColumnarCliffs", "LanternChamber" })
+        foreach (var region in new[] { "SummitShoulder", "LanternChamber" })
         {
-            var volume = _game.Station.GetNode<VoxelGI>("BeaconBounce/" + region);
+            var volume = _game.Station.GetNode<VoxelGI>("LighthouseSite/" + region);
             if (volume.Data == null || !volume.IsVisibleInTree())
                 throw new InvalidOperationException($"Patrol has no active baked GI data for {region}.");
         }
@@ -114,51 +110,86 @@ public partial class BeaconLightingPatrol : AsyncSceneTest
     {
         var clock = _game.Station.Clock;
         if (clock.SetHour(0) != Error.Ok || clock.SetRateMultiplier(0) != Error.Ok)
-            throw new InvalidOperationException("Cannot stage the midnight bridge approach.");
+            throw new InvalidOperationException("Cannot stage the midnight seaward approach.");
         var lens = _beacon.GlobalPosition;
-        _eye.LookAtFromPosition(BridgeheadEye, lens + Vector3.Down * NightFramingBelowLensMeters, Vector3.Up);
-        var heading = lens - BridgeheadEye;
-        _beacon.Rotation = _beacon.Rotation with { Y = Mathf.Atan2(heading.X, heading.Z) };
+        var surveyEye = ((WindowStationIsland)_game.Station.Coast.Island).Layout["sea_eye"].AsVector3();
+        var approach = (surveyEye - lens) with { Y = 0 };
+        var eye = (lens + approach.Normalized() * OffshoreSignalDistance) with { Y = surveyEye.Y };
+        _eye.Fov = SignalWatchFov;
+        _eye.LookAtFromPosition(eye, lens + Vector3.Down * NightFramingBelowLensMeters, Vector3.Up);
+        AimAt(eye);
         // Sample the same angular patch of the lantern at both reference resolutions.
         int step = Math.Max(1, Mathf.RoundToInt(Root.Size.Y / ReferencePatchScreenHeight));
-        await SettleAndCapture("Bridgehead-Midnight-Flash");
+        await SettleAndCapture("SeawardApproach-Midnight-Flash");
         float lit = LampPatchColor(lens, step).Luminance;
         _beacon.RotateY(Mathf.DegToRad(PastFlashDegrees));
-        await SettleAndCapture("Bridgehead-Midnight-Past");
+        await SettleAndCapture("SeawardApproach-Midnight-Past");
         float past = LampPatchColor(lens, step).Luminance;
-        GD.Print($"Midnight bridge lantern, SDR flash {lit:F3}, past {past:F3}.");
+        GD.Print($"Midnight seaward approach, SDR flash {lit:F3}, past {past:F3}.");
         if (lit - past < MinimumNightFlashContrast)
             throw new InvalidOperationException("The rotating night signal cannot be distinguished from the stationary wick.");
         if (clock.SetRateMultiplier(IslandClock.StandardRate) != Error.Ok)
             throw new InvalidOperationException("Cannot resume the patrol environment.");
     }
 
-    private async Task InspectBridgehead()
+    private async Task InspectTerrace()
     {
-        if (_game.Station.Clock.SetHour(BridgeheadHour) != Error.Ok)
-            throw new InvalidOperationException("Cannot stage bridgehead dusk.");
+        if (_game.Station.Clock.SetHour(TerraceHour) != Error.Ok)
+            throw new InvalidOperationException("Cannot stage the observation terrace at dusk.");
         var pool = _game.Station.GetNode<Node3D>("OuterLandingPuddle");
-        var heading = _beacon.GlobalPosition - pool.GlobalPosition;
-        _beacon.RotationsPerMinute = 0.0f;
-        _beacon.Rotation = _beacon.Rotation with { Y = Mathf.Atan2(heading.X, heading.Z) };
-        _eye.Fov = BridgeheadFov;
-        await InspectPuddle("OuterLandingPuddle", BridgeheadEye, "Bridgehead-DeadCalm");
-        var aperture = _beacon.GetNode<MeshInstance3D>("%LensAperture").GlobalPosition;
-        if (_eye.IsPositionInFrustum(aperture))
-            throw new InvalidOperationException("The bridgehead reference must keep the lamp out of frame.");
-        var reflectedLamp = aperture with { Y = 2 * pool.GlobalPosition.Y - aperture.Y };
-        var lit = LampPatchColor(reflectedLamp);
-        _beacon.Powered = false;
-        await SettleAndCapture("Bridgehead-Unpowered");
-        var unlit = LampPatchColor(reflectedLamp);
-        GD.Print($"Bridgehead lamp in puddle, SDR signal on {lit}, off {unlit}.");
-        if (lit.R - unlit.R < 0.04f)
-            throw new InvalidOperationException("The picture lost the offscreen lamp reflection on the bridgehead.");
-        if (_profile)
+        var mast = _game.Station.GetNode<Node3D>("Instruments/CalibrationNeedle");
+        var head = mast.GetNode<Node3D>("CalibrationHead").GlobalPosition;
+        _eye.Fov = TerraceFov;
+        await InspectPuddle("OuterLandingPuddle", ReflectionEye(pool, head), "ObservationTerrace-DeadCalm");
+        if (_eye.IsPositionInFrustum(head))
+            throw new InvalidOperationException("The observation reference must keep the mast head outside the main camera.");
+        await CompareMastReflection(pool, mast);
+        if (_profile) await MeasureRotation("ObservationTerrace-DeadCalm");
+    }
+
+    private async Task CompareMastReflection(Node3D pool, Node3D mast)
+    {
+        Paused = true;
+        var mirror = pool.GetNode<SubViewport>("PlanarReflection");
+        using var direct = SdrReferenceCapture.Read(Root);
+        using var reflected = mirror.GetTexture().GetImage();
+        mast.Hide();
+        await SettleAndCapture("ObservationTerrace-WithoutMast");
+        using var empty = mirror.GetTexture().GetImage();
+        using var reference = SdrReferenceCapture.Read(Root);
+        var center = (Vector2I)(_eye.UnprojectPosition(pool.GlobalPosition) / Root.GetVisibleRect().Size * direct.GetSize());
+        float sceneChange = PeakPatchShift(direct, reference, center, 34);
+        float mirrorChange = PeakPatchShift(reflected, empty, reflected.GetSize() / 2, reflected.GetWidth() / 3);
+        mast.Show();
+        Paused = false;
+        GD.Print($"Observation terrace offscreen mast: reflection buffer {mirrorChange:F5}, patrol image {sceneChange:F5}.");
+        if (mirrorChange < 0.01f || sceneChange < 0.004f)
+            throw new InvalidOperationException("The mast must be visible through the working terrace reflection.");
+    }
+
+    private static float PeakPatchShift(Image first, Image second, Vector2I center, int radius)
+    {
+        float peak = 0;
+        for (int x = center.X - radius; x < center.X + radius; x++)
+        for (int y = center.Y - radius; y < center.Y + radius; y++)
         {
-            _beacon.Powered = true;
-            await MeasureRotation("Bridgehead-DeadCalm");
+            var shift = first.GetPixel(x, y) - second.GetPixel(x, y);
+            peak = Mathf.Max(peak, Mathf.Max(Mathf.Abs(shift.R), Mathf.Max(Mathf.Abs(shift.G), Mathf.Abs(shift.B))));
         }
+        return peak;
+    }
+
+    private static Vector3 ReflectionEye(Node3D pool, Vector3 subject)
+    {
+        var offset = pool.GlobalPosition - subject;
+        return pool.GlobalPosition + new Vector3(offset.X, -offset.Y, offset.Z) * (EyeAboveTerrace / -offset.Y);
+    }
+
+    private void AimAt(Vector3 observer)
+    {
+        var local = _beacon.GetParentNode3D().ToLocal(observer);
+        var heading = _beacon.Position - local;
+        _beacon.Rotation = _beacon.Rotation with { Y = Mathf.Atan2(heading.X, heading.Z) };
     }
 
     private Color LampPatchColor(Vector3 lamp, int step = 1)
@@ -203,8 +234,6 @@ public partial class BeaconLightingPatrol : AsyncSceneTest
 
     private async Task ReleasePatrol()
     {
-        Root.FocusEntered -= RestoreReferencePose;
-        Root.FocusExited -= RestoreReferencePose;
         foreach (var node in _game.FindChildren("*", "AudioStreamPlayer3D", true, false))
             ((AudioStreamPlayer3D)node).Stop();
         foreach (var node in _game.FindChildren("*", "AudioStreamPlayer", true, false))
