@@ -59,6 +59,7 @@ public partial class VoyagePatrol : AsyncSceneTest
     private async Task OpenPatrol()
     {
         _game = GD.Load<PackedScene>(GameScene).Instantiate<Main>();
+        _game.SuspendOnFocusLoss = false;
         _game.VoyageSavePath = _savePath;
         Root.AddChild(_game);
         await Ticks(3);
