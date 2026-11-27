@@ -180,7 +180,7 @@ public partial class Main : IslandVisit
 
     private void ApplyPatrolActivity()
     {
-        bool active = _session == Session.Patrol || _debugInteraction != DebugInteraction.Closed;
+        bool active = _session == Session.Patrol || HasDebugControl;
         Station.Ocean.Sea.SetPatrolWaves(active, Station.Ocean.WeatherSeed, Player.Lens);
         if (_voyage != null) _voyage.SetPlayerActive(active);
         else Player.SetControlled(active);
@@ -188,7 +188,7 @@ public partial class Main : IslandVisit
 
     private void SyncWorldPause()
     {
-        bool freeze = _debugInteraction == DebugInteraction.Closed &&
+        bool freeze = !HasDebugControl &&
             (_session is Session.PauseMenu or Session.Settings or Session.WindowUnfocused || _mouseCaptureSuspended);
         if (!freeze) ReleaseWorldPause();
         else if (!GetTree().Paused)
@@ -208,11 +208,11 @@ public partial class Main : IslandVisit
     private void SuspendForFocusLoss()
     {
         _mouseCaptureSuspended = true;
-        if (_debugInteraction == DebugInteraction.Flight)
+        if (DebugFlightActive && !_debugPanelOpen)
             OpenDebugConsole();
-        else if (_session == Session.Patrol && _debugInteraction == DebugInteraction.Closed)
+        else if (_session == Session.Patrol && !HasDebugControl)
             SetSession(Session.WindowUnfocused);
-        else SyncWorldPause();
+        else SyncDebugInput();
     }
 
     private void ResumeOnFocus()
@@ -220,17 +220,14 @@ public partial class Main : IslandVisit
         Player.ReconcileInteractionInput();
         _mouseCaptureSuspended = false;
         if (_session == Session.WindowUnfocused) SetSession(Session.Patrol);
-        else
-        {
-            SyncWorldPause();
-            ApplyMouseMode();
-        }
+        else SyncDebugInput();
     }
 
     private void ApplyMouseMode()
     {
-        bool patrol = _session == Session.Patrol && _debugInteraction == DebugInteraction.Closed;
-        bool captured = !_mouseCaptureSuspended && (patrol || _debugInteraction == DebugInteraction.Flight);
+        bool patrol = _session == Session.Patrol && !HasDebugControl;
+        bool fly = DebugFlightActive && !_debugPanelOpen;
+        bool captured = !_mouseCaptureSuspended && (patrol || fly);
         Input.MouseMode = captured ? Input.MouseModeEnum.Captured : Input.MouseModeEnum.Visible;
     }
 
@@ -246,7 +243,7 @@ public partial class Main : IslandVisit
                 => HandleSessionKey(Key.Escape),
             _ => false,
         };
-        bool patrol = available && _session == Session.Patrol && _debugInteraction == DebugInteraction.Closed;
+        bool patrol = available && _session == Session.Patrol && !HasDebugControl;
         bool interactionHandled = Player.ReceiveInteractionInput(input, patrol && !sessionHandled);
         if (sessionHandled || interactionHandled)
             GetViewport().SetInputAsHandled();

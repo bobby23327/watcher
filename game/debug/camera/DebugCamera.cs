@@ -1,6 +1,19 @@
 using Godot;
 using System;
 
+internal readonly record struct DebugCameraPose(Transform3D StationTransform, float Fov, float Near, float Far,
+    Camera3D.KeepAspectEnum KeepAspect)
+{
+    internal static DebugCameraPose Capture(Camera3D source, Node3D station) =>
+        new(station.GlobalTransform.AffineInverse() * source.GetCameraTransform(),
+            source.Fov, source.Near, source.Far, source.KeepAspect);
+
+    internal bool IsValid => StationTransform.IsFinite() &&
+        Mathf.IsEqualApprox(StationTransform.Basis.Determinant(), 1f) &&
+        Fov is > 0f and < 180f && Near > 0f && Far > Near && float.IsFinite(Far) &&
+        Enum.IsDefined(KeepAspect);
+}
+
 public partial class DebugCamera : Camera3D
 {
     internal const string ViewpointsScene = "res://game/debug/camera/viewpoints.tscn";
@@ -24,7 +37,7 @@ public partial class DebugCamera : Camera3D
     private static readonly StringName DescendAction = "survey_descend";
     private static readonly StringName FastAction = "survey_fast";
 
-    private enum CameraMode { Bookmark, Flight }
+    private enum CameraMode { Bookmark, Flight, Saved }
 
     private readonly OrbitClearance _clearance = new();
     private CoastalSubmersion _submersion;
@@ -37,7 +50,8 @@ public partial class DebugCamera : Camera3D
     private float _pitch;
     private float _zoom = DefaultZoom;
 
-    internal string ViewTitle => _mode == CameraMode.Flight ? "自由飞行" : _point.Title;
+    internal string ViewTitle { get; private set; }
+    internal bool IsFlying => _mode == CameraMode.Flight;
 
     public override void _Ready()
     {
@@ -64,9 +78,13 @@ public partial class DebugCamera : Camera3D
     {
         RequireBinding();
         ArgumentNullException.ThrowIfNull(point);
+        Near = NearPlane;
+        Far = FarPlane;
+        KeepAspect = KeepAspectEnum.Height;
         point.Frame(this);
         _point = point;
         _mode = CameraMode.Bookmark;
+        ViewTitle = point.Title;
         _zoom = DefaultZoom;
         _orbitPending = false;
         SetOrbitAngles(GlobalPosition - point.TargetPosition());
@@ -84,8 +102,27 @@ public partial class DebugCamera : Camera3D
         if (source != this) CopyPose(source);
         if (source != this || !Current) ActivateAtCut();
         _mode = CameraMode.Flight;
+        ViewTitle = "自由飞行";
         _orbitPending = false;
-        SetInputEnabled(true);
+        SetDragging(false);
+        UpdatePhysicsProcessing();
+    }
+
+    internal void InspectSaved(DebugCameraPose pose, string title)
+    {
+        RequireBinding();
+        if (!pose.IsValid) throw new ArgumentException("Invalid saved debug camera pose.", nameof(pose));
+        _mode = CameraMode.Saved;
+        ViewTitle = title;
+        Transform = pose.StationTransform;
+        Fov = pose.Fov;
+        Near = pose.Near;
+        Far = pose.Far;
+        KeepAspect = pose.KeepAspect;
+        _orbitPending = false;
+        SetDragging(false);
+        UpdatePhysicsProcessing();
+        ActivateAtCut();
     }
 
     private void CopyPose(Camera3D source)
@@ -113,6 +150,7 @@ public partial class DebugCamera : Camera3D
 
     internal void SetInputEnabled(bool enabled)
     {
+        if (_inputEnabled == enabled) return;
         _inputEnabled = enabled;
         SetDragging(false);
         if (!enabled) _orbitPending = false;
@@ -121,7 +159,7 @@ public partial class DebugCamera : Camera3D
 
     internal bool HandleInput(InputEvent input)
     {
-        if (!_inputEnabled || !Current) return false;
+        if (!_inputEnabled || !Current || _mode == CameraMode.Saved) return false;
         if (_mode == CameraMode.Bookmark && input is InputEventMouseButton button)
             return HandleBookmarkButton(button);
         if (input is not InputEventMouseMotion motion || (_mode == CameraMode.Bookmark && !_dragging))

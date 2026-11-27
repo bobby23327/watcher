@@ -22,8 +22,10 @@ public partial class RuntimeDebugConsoleTest : AsyncSceneTest
     private static readonly Vector2 RebaseChartPoint = new(21f, 1150f);
     private readonly string _savePath = $"user://runtime-debug-test-{Guid.NewGuid():N}.json";
     private readonly string _settingsPath = $"user://runtime-debug-settings-{Guid.NewGuid():N}.cfg";
+    private readonly string _shortcutsPath = $"user://runtime-debug-camera-{Guid.NewGuid():N}.cfg";
     private Main _game;
     private PackedScene _patrolScene;
+    private DebugCameraPose _savedShortcutPose;
     private PatrolPlayer Player => _game.Player;
     private IslandClock Clock => _game.Station.Clock;
     private VoyageRuntime Voyage => _game.Voyage;
@@ -42,6 +44,7 @@ public partial class RuntimeDebugConsoleTest : AsyncSceneTest
             CheckRenderShortcuts();
             await CheckDiagnosticsLifecycle();
             await CheckFlightAndFocus();
+            await CheckCameraShortcuts();
             await CheckHelmInput();
             await CheckCameraRebase();
             await CheckManualSaveAndReload();
@@ -56,6 +59,7 @@ public partial class RuntimeDebugConsoleTest : AsyncSceneTest
     {
         _game = _patrolScene.Instantiate<Main>();
         _game.VoyageSavePath = _savePath;
+        _game.DebugCameraShortcutsPath = _shortcutsPath;
         _game.GetNode<SettingsPanel>("SettingsPanel").ConfigPath = ProjectSettings.GlobalizePath(_settingsPath);
         Root.AddChild(_game);
         Require(_game.DebugConsole == null && _game.DebugCamera == null && _game.DebugLog != null,
@@ -70,11 +74,13 @@ public partial class RuntimeDebugConsoleTest : AsyncSceneTest
         var recovery = _game.GetNode<ConfirmationDialog>("%ConfirmRecovery");
         Require(recovery.Visible, "The safe berth confirmation did not open.");
         Press(Key.Quoteleft);
+        Press(Key.F6);
         Require(recovery.Visible && _game.DebugConsole == null, "Debug tools appeared over the recovery confirmation.");
         recovery.Hide();
         Click(_game.GetNode<Button>("%Settings"));
         var done = _game.GetNode<SettingsPanel>("SettingsPanel").GetNode<Button>("%Done");
         Press(Key.Quoteleft);
+        Press(Key.F6);
         Require(done.IsVisibleInTree() && _game.DebugConsole == null, "Debug tools appeared over settings.");
         Press(Key.Escape);
         Require(MenuVisible() && !done.IsVisibleInTree(), "Escape did not close settings into the menu.");
@@ -192,18 +198,48 @@ public partial class RuntimeDebugConsoleTest : AsyncSceneTest
 
     private async Task CheckFlightAndFocus()
     {
+        CheckFlightToggle();
         Press(Key.Quoteleft);
         SearchAndSelectBookmark();
         var lens = _game.DebugCamera ?? throw new InvalidOperationException("Selecting a viewpoint did not create a lens.");
         Require(Root.GetCamera3D() == lens && DockVisible(), "Selecting a viewpoint did not keep the console visible.");
+        Click(ControlIn<Button>("CloseConsole"));
+        Require(!DockVisible() && Root.GetCamera3D() == lens, "Closing the dock lost the preset view.");
+        Press(Key.Escape);
+        Require(Root.GetCamera3D() == Player.Lens, "Escape with the dock hidden did not return from the preset.");
+        Press(Key.Quoteleft);
         Click(ControlIn<Button>("Flight"));
         Require(!DockVisible() && ControlIn<Label>("FlightHint").IsVisibleInTree(), "Flight did not collapse the console.");
         CheckMouseMode(Input.MouseModeEnum.Captured);
         Input.ActionPress(PlayerPatrol.Forward);
-        try { await CheckFlightStopsOnFocusLoss(lens); }
+        try
+        {
+            await CheckFlightContinuesAfterConsole(lens);
+            await CheckFlightStopsOnFocusLoss(lens);
+        }
         finally { Input.ActionRelease(PlayerPatrol.Forward); }
         Press(Key.Escape);
+        Require(!DockVisible() && Root.GetCamera3D() == lens, "Escape dismissed flight together with the dock.");
+        Press(Key.Escape);
         Require(Root.GetCamera3D() == Player.Lens && !DockVisible(), "Exiting flight did not restore the patrol lens.");
+    }
+
+    private void CheckFlightToggle()
+    {
+        var playerPose = Player.Lens.GetCameraTransform();
+        Press(Key.F6, ctrl: true);
+        Require(Root.GetCamera3D() == Player.Lens && !DockVisible(), "Unassigned Ctrl+F6 toggled free flight.");
+        Press(Key.F6);
+        Require(_game.DebugCamera.IsFlying && Root.GetCamera3D() == _game.DebugCamera &&
+            _game.DebugCamera.GlobalTransform.IsEqualApprox(playerPose) && !DockVisible(),
+            "F6 did not start free flight at the player view.");
+        Press(Key.F6);
+        Require(Root.GetCamera3D() == Player.Lens, "F6 did not return from flight to the player.");
+        Press(Key.F6);
+        Press(Key.Quoteleft);
+        Press(Key.F6);
+        Require(DockVisible() && Root.GetCamera3D() == Player.Lens, "F6 did not return to the player with the dock open.");
+        Press(Key.Quoteleft);
     }
 
     private void SearchAndSelectBookmark()
@@ -217,14 +253,28 @@ public partial class RuntimeDebugConsoleTest : AsyncSceneTest
         Click(ControlIn<Button>("ViewpointHeadland"));
     }
 
-    private async Task CheckFlightStopsOnFocusLoss(Camera3D lens)
+    private async Task CheckFlightContinuesAfterConsole(Camera3D lens)
     {
         var start = lens.GlobalPosition;
         await Ticks(SampleTicks);
         Require(!lens.GlobalPosition.IsEqualApprox(start), "The enabled flight camera did not read movement.");
         Press(Key.Quoteleft);
-        Require(DockVisible() && Root.GetCamera3D() == lens, "Reopening the console lost the flight camera.");
-        Click(ControlIn<Button>("Flight"));
+        Console.ShowPanel(DebugWeatherPanel.Id);
+        var paused = lens.GlobalTransform;
+        CheckMouseMode(Input.MouseModeEnum.Visible);
+        await Ticks(SampleTicks);
+        Require(DockVisible() && Root.GetCamera3D() == lens && lens.GlobalTransform.IsEqualApprox(paused),
+            "The console lost the flight camera or let it move while editing.");
+        Click(ControlIn<Button>("CloseConsole"));
+        Require(!DockVisible() && Root.GetCamera3D() == lens && lens.GlobalTransform.IsEqualApprox(paused),
+            "Closing the dock did not preserve the flight pose.");
+        CheckMouseMode(Input.MouseModeEnum.Captured);
+        await Ticks(SampleTicks);
+        Require(!lens.GlobalPosition.IsEqualApprox(paused.Origin), "Closing the dock did not resume movement.");
+    }
+
+    private async Task CheckFlightStopsOnFocusLoss(Camera3D lens)
+    {
         Root.EmitSignal(Window.SignalName.FocusExited);
         var stopped = lens.GlobalPosition;
         Require(DockVisible() && !ControlIn<Label>("FlightHint").IsVisibleInTree(), "Focus loss did not reopen the console.");
@@ -235,6 +285,62 @@ public partial class RuntimeDebugConsoleTest : AsyncSceneTest
         CheckMouseMode(Input.MouseModeEnum.Visible);
     }
 
+    private async Task CheckCameraShortcuts()
+    {
+        Press(Key.Quoteleft);
+        SearchAndSelectBookmark();
+        var headland = _game.DebugCamera.GlobalTransform;
+        Console.ShowPanel(DebugCameraShortcutsPanel.Id);
+        var table = ControlIn<GridContainer>("CameraShortcutTable");
+        Require(table.Columns == 4 && table.GetChildren().OfType<MenuButton>().Count() == 36, "Camera shortcut table is incomplete.");
+        AssignShortcut("ShiftF2", "守望者门廊");
+        var grayscale = _game.ValueStudy;
+        Press(Key.F2, shift: true);
+        Require(_game.DebugCamera.ViewTitle == "守望者门廊" && _game.ValueStudy == grayscale && DockVisible(),
+            "A bound shortcut did not select the preset over the dock or conflicted with grayscale.");
+        AssignShortcut("ShiftF2", "清空槽位");
+        AssignShortcut("CtrlShiftF12", "双岛全景");
+        Press(Key.Quoteleft);
+        Press(Key.F12, ctrl: true, shift: true);
+        Require(!DockVisible() && _game.DebugCamera.ViewTitle == "双岛全景", "Ctrl+Shift+F12 did not recall its preset.");
+        Require(_game.DebugCamera.GlobalTransform.IsEqualApprox(headland), "Recalling the preset did not restore its framing.");
+        await CaptureFlightShortcut();
+        Press(Key.F6, ctrl: true);
+        CheckSavedShortcutPose();
+        Press(Key.F2, shift: true);
+        Require(_game.DebugCamera.ViewTitle == "Ctrl+F6 自定义视角" && _game.ValueStudy == grayscale,
+            "A cleared shortcut still selected its preset or toggled grayscale.");
+        Press(Key.Escape);
+    }
+
+    private async Task CaptureFlightShortcut()
+    {
+        Press(Key.F6);
+        Input.ActionPress(PlayerPatrol.Forward);
+        try { await Ticks(SampleTicks); }
+        finally { Input.ActionRelease(PlayerPatrol.Forward); }
+        Press(Key.Quoteleft);
+        _savedShortcutPose = DebugCameraPose.Capture(_game.DebugCamera, _game.Station);
+        AssignShortcut("CtrlF6", "记录当前视角");
+        Press(Key.Quoteleft);
+        Press(Key.F6);
+    }
+
+    private void AssignShortcut(string cell, string option)
+    {
+        var popup = ControlIn<MenuButton>("Shortcut" + cell).GetPopup();
+        int index = Enumerable.Range(0, popup.ItemCount).Single(i => popup.GetItemText(i) == option);
+        popup.EmitSignal(PopupMenu.SignalName.IdPressed, popup.GetItemId(index));
+    }
+
+    private void CheckSavedShortcutPose()
+    {
+        var lens = _game.DebugCamera;
+        var pose = DebugCameraPose.Capture(lens, _game.Station);
+        Require(Root.GetCamera3D() == lens && !lens.IsFlying && pose.StationTransform.IsEqualApprox(_savedShortcutPose.StationTransform) &&
+            Mathf.IsEqualApprox(pose.Fov, _savedShortcutPose.Fov), "Ctrl+F6 did not restore the stored pose as a fixed view.");
+    }
+
     private async Task CheckHelmInput()
     {
         var boat = Voyage.Boat;
@@ -242,6 +348,7 @@ public partial class RuntimeDebugConsoleTest : AsyncSceneTest
         await Ticks(SampleTicks);
         await CheckHeldInteractions(boat);
         boat.Release();
+        Press(Key.F6);
         Press(Key.Quoteleft);
         Input.ActionPress(PlayerPatrol.Forward);
         try
@@ -249,6 +356,10 @@ public partial class RuntimeDebugConsoleTest : AsyncSceneTest
             await Ticks(SampleTicks);
             Require(Player.Piloting && boat.WakeInput.PropellerGrip > 0 && Mathf.IsZeroApprox(boat.WakeInput.Throttle),
                 "An open console applied throttle or stopped sampling the piloted hull.");
+            Press(Key.Quoteleft);
+            await Ticks(SampleTicks);
+            Require(_game.DebugCamera.IsFlying && Root.GetCamera3D() == _game.DebugCamera && Mathf.IsZeroApprox(boat.WakeInput.Throttle),
+                "Resuming flight passed movement input to the helm.");
             Press(Key.Escape);
             await Ticks(SampleTicks);
             Require(boat.WakeInput.Throttle > 0 && Root.GetCamera3D() == Player.Lens,
@@ -294,7 +405,11 @@ public partial class RuntimeDebugConsoleTest : AsyncSceneTest
         Require(Voyage.Origin != oldOrigin && Root.GetCamera3D() == lens &&
             _game.Station.ToLocal(lens.GlobalPosition).IsEqualApprox(anchored), "A voyage rebase displaced the debug camera on its station.");
         Press(Key.Escape);
-        Require(Player.Piloting && Root.GetCamera3D() == Player.Lens, "Closing the rebased viewport did not restore the helm.");
+        Require(Root.GetCamera3D() == lens && !DockVisible(), "Closing the dock lost the rebased preset.");
+        Press(Key.F6, ctrl: true);
+        CheckSavedShortcutPose();
+        Press(Key.Escape);
+        Require(Player.Piloting && Root.GetCamera3D() == Player.Lens, "Returning from the rebased view did not restore the helm.");
     }
 
     private async Task CheckManualSaveAndReload()
@@ -312,6 +427,11 @@ public partial class RuntimeDebugConsoleTest : AsyncSceneTest
         CheckLoggerReleased(log);
         OpenPatrol();
         await CheckReadOnlyWhileRestoring();
+        Press(Key.F12, ctrl: true, shift: true);
+        Require(_game.DebugCamera.ViewTitle == "双岛全景", "The preset shortcut binding did not survive reloading.");
+        Press(Key.F6, ctrl: true);
+        CheckSavedShortcutPose();
+        Click(ControlIn<Button>("PlayerView"));
         Require(Player.Piloting && _game.Station.Ocean.Preset == WeatherPreset.Squall &&
             Math.Abs(Clock.Hour * IslandClock.MinutesPerHour - MinuteOf(ManualSaveTime)) < SavedMinuteTolerance &&
             Clock.RateMultiplier == IslandClock.StandardRate && Clock.DaylightMode == DaylightMode.FollowingStory,
@@ -363,6 +483,8 @@ public partial class RuntimeDebugConsoleTest : AsyncSceneTest
     private async Task CheckReadOnlyWhileRestoring()
     {
         Require(Voyage.IsPlacing, "The saved voyage was not pending at scene entry.");
+        Press(Key.F6);
+        Press(Key.F12, ctrl: true, shift: true);
         Press(Key.Quoteleft);
         Console.ShowPanel(DebugCameraPanel.Id);
         Require(DockVisible() && Console.FindChild("Flight", true, false) == null && _game.DebugCamera == null,
@@ -455,6 +577,7 @@ public partial class RuntimeDebugConsoleTest : AsyncSceneTest
         File.Delete(save);
         File.Delete(save + ".bak");
         File.Delete(ProjectSettings.GlobalizePath(_settingsPath));
+        File.Delete(ProjectSettings.GlobalizePath(_shortcutsPath));
     }
 
     private void SetIslandTime(string text)
@@ -495,9 +618,10 @@ public partial class RuntimeDebugConsoleTest : AsyncSceneTest
         return search;
     }
 
-    private void Press(Key key, bool ctrl = false)
+    private void Press(Key key, bool ctrl = false, bool shift = false)
     {
-        using var input = new InputEventKey { PhysicalKeycode = key, Keycode = key, Pressed = true, CtrlPressed = ctrl };
+        using var input = new InputEventKey
+            { PhysicalKeycode = key, Keycode = key, Pressed = true, CtrlPressed = ctrl, ShiftPressed = shift };
         Root.PushInput(input);
         input.Pressed = false;
         Root.PushInput(input);

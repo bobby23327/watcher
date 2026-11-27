@@ -66,7 +66,7 @@ public partial class RuntimeDebugConsole
         var close = AddButton(header, "CloseConsole", "×", () => CloseRequested?.Invoke());
         close.ThemeTypeVariation = "DebugTab";
         close.CustomMinimumSize = new(CloseWidth, TabHeight);
-        close.TooltipText = "关闭控制台  Esc / `";
+        close.TooltipText = "收起面板  Esc / `";
         var context = AddRow(stack);
         _placeStatus = AddReading(context, "ConsoleContext");
         _placeStatus.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
@@ -143,7 +143,7 @@ public partial class RuntimeDebugConsole
         _flightStrip.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.CenterTop);
         _flightStrip.OffsetTop = DockInset;
         _flightStrip.GrowHorizontal = Control.GrowDirection.Both;
-        AddReading(_flightStrip, "FlightHint", "自由飞行   WASD 移动   空格 / Q 升降   Shift 加速   ` 面板   Esc 返回", "Label");
+        AddReading(_flightStrip, "FlightHint", "自由飞行   WASD 移动   空格 / Q 升降   Shift 加速   ` 面板   F6 / Esc 返回", "Label");
     }
 
     private void RefreshHeader()

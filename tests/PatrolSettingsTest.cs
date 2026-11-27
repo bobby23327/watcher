@@ -59,7 +59,7 @@ public partial class PatrolSettingsTest : AsyncSceneTest
     {
         bool paint = _game.Paint.PaintEnabled;
         bool grayscale = _game.ValueStudy;
-        foreach (var key in new[] { Key.Quoteleft, Key.F2, Key.F3, Key.F4 }) Press(key);
+        foreach (var key in new[] { Key.Quoteleft, Key.F2, Key.F3, Key.F4, Key.F6 }) Press(key);
         Require(_game.DebugConsole == null && _game.DebugCamera == null && _game.DebugLog == null &&
             !_game.GetNode<Button>("%Tools").Visible, "A disabled debug gate exposed runtime tools.");
         Require(_game.Paint.PaintEnabled == paint && _game.ValueStudy == grayscale && Root.GetCamera3D() == _game.Player.Lens,
