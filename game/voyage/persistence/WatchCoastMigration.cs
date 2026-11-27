@@ -1,0 +1,41 @@
+using Godot;
+
+internal static class WatchCoastMigration
+{
+    private const float DockSpawnClearance = 0.12f;
+    // Includes both generations of exposed rock, tidal shelves and harbour structures in chart coordinates.
+    private static readonly Rect2 RebuiltCoast = new(-122f, -140f, 237f, 216f);
+
+    internal static VoyageSnapshot Restore(VoyageLoadResult saved, VoyageBerth home)
+    {
+        var snapshot = saved.Snapshot;
+        if (saved.CoastRevision == VoyageCoastRevision.WindowWatch) return snapshot;
+        bool moveBoat = BoatNeedsBerth(snapshot.Boat, home.Id);
+        bool moveWalker = !snapshot.Player.Driving && Inside(snapshot.Player.Position.X, snapshot.Player.Position.Z);
+        if (!moveBoat && !moveWalker) return snapshot;
+
+        var boat = moveBoat ? TiedBoat(home) : snapshot.Boat;
+        var player = moveWalker ? OnDock(home) : snapshot.Player;
+        if (moveBoat && player.Driving)
+            player = player with { Position = boat.Position, Velocity = default, Yaw = boat.Yaw };
+        return snapshot with { Boat = boat, Player = player,
+            LastSafeBerthId = moveWalker || (moveBoat && player.Driving) ? home.Id : snapshot.LastSafeBerthId };
+    }
+
+    internal static VoyagePlayerState OnDock(VoyageBerth berth) =>
+        new(Position(berth.Land + Vector3.Up * DockSpawnClearance), berth.Yaw, 0f, default, false);
+
+    internal static VoyageBoatState TiedBoat(VoyageBerth berth) =>
+        new(Position(berth.Boat), berth.Yaw, default, VoyageSaveMooring.Tied,
+            berth.Boat.X, berth.Boat.Z, 0f, berth.Id);
+
+    private static bool BoatNeedsBerth(VoyageBoatState boat, string homeId) => boat.Mooring switch
+    {
+        VoyageSaveMooring.Tied => boat.TiedBerthId == homeId,
+        VoyageSaveMooring.Anchored => Inside(boat.Position.X, boat.Position.Z) || Inside(boat.AnchorX, boat.AnchorZ),
+        _ => Inside(boat.Position.X, boat.Position.Z),
+    };
+
+    private static bool Inside(double x, double z) => RebuiltCoast.HasPoint(new Vector2((float)x, (float)z));
+    private static VoyageSavePosition Position(Vector3 point) => new(point.X, point.Y, point.Z);
+}

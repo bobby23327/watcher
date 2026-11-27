@@ -7,7 +7,6 @@ internal sealed partial class VoyageRuntime
 {
     private const float RestoreWarningSeconds = 8f;
     private const float MaximumHelmRestoreDistance = 5f;
-    private const float DockSpawnClearance = 0.12f;
     private const double MinutesInDay = IslandClock.HoursPerDay * IslandClock.MinutesPerHour;
     private VoyageStorage _storage;
     private enum PlacementIntent { Resume, Recovery }
@@ -23,8 +22,9 @@ internal sealed partial class VoyageRuntime
         if (result.Status == VoyageLoadStatus.Missing) return;
         if (result.HasSnapshot && CanRestore(result.Snapshot))
         {
-            TryBerth(result.Snapshot.LastSafeBerthId, out _lastBerth);
-            _pending = new(result.Snapshot, PlacementIntent.Resume);
+            var snapshot = WatchCoastMigration.Restore(result, _chart.HomeBerth);
+            TryBerth(snapshot.LastSafeBerthId, out _lastBerth);
+            _pending = new(snapshot, PlacementIntent.Resume);
             if (result.Status == VoyageLoadStatus.RecoveredBackup) NotifyPlayer("已读取上一份有效的航程存档");
             return;
         }
@@ -93,10 +93,8 @@ internal sealed partial class VoyageRuntime
     internal void RecoverToBerth()
     {
         VoyageSnapshot current = CreateSnapshot();
-        var berth = _lastBerth;
-        var player = new VoyagePlayerState(AtChart(berth.Land + Vector3.Up * DockSpawnClearance), berth.Yaw, 0f, default, false);
-        var boat = new VoyageBoatState(AtChart(berth.Boat), berth.Yaw, default, VoyageSaveMooring.Tied,
-            berth.Boat.X, berth.Boat.Z, 0f, berth.Id);
+        var player = WatchCoastMigration.OnDock(_lastBerth);
+        var boat = WatchCoastMigration.TiedBoat(_lastBerth);
         _pending = new(current with { Player = player, Boat = boat }, PlacementIntent.Recovery);
         _loadingSeconds = 0f;
         ApplyPlayerControl();
@@ -194,7 +192,6 @@ internal sealed partial class VoyageRuntime
     }
 
     private Vector3 Local(VoyageSavePosition position) => _frame.LocalPosition(new VoyagePosition(position.X, position.Y, position.Z));
-    private static VoyageSavePosition AtChart(Vector3 position) => new(position.X, position.Y, position.Z);
     private static Vector2 Xz(VoyageSavePosition position) => new((float)position.X, (float)position.Z);
 
     private static VoyageSaveMooring ToSaveMooring(BoatMooring mooring) => mooring switch

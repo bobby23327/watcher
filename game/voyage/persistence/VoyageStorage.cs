@@ -7,7 +7,6 @@ using System.Text.Json.Serialization;
 public sealed class VoyageStorage
 {
     public const string DefaultPath = "user://voyage.json";
-    private const int Version = 1;
     private const int MaximumSaveBytes = 64 * 1024;
     private static readonly object FileGate = new();
     private static readonly JsonSerializerOptions Format = new()
@@ -18,7 +17,7 @@ public sealed class VoyageStorage
     };
 
     private readonly record struct Envelope(
-        [property: JsonRequired] int Version,
+        [property: JsonRequired] VoyageCoastRevision Version,
         [property: JsonRequired] VoyageSnapshot Snapshot);
 
     private readonly string _primaryPath;
@@ -45,7 +44,7 @@ public sealed class VoyageStorage
             if (primary.HasSnapshot) return primary;
             var backup = Read(BackupPath);
             if (backup.HasSnapshot)
-                return new(VoyageLoadStatus.RecoveredBackup, primary.Detail, backup.Snapshot);
+                return new(VoyageLoadStatus.RecoveredBackup, primary.Detail, backup.Snapshot, backup.CoastRevision);
             return CombineFailures(primary, backup);
         }
     }
@@ -79,7 +78,7 @@ public sealed class VoyageStorage
     private static void WritePending(string path, VoyageSnapshot snapshot)
     {
         using var stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None);
-        JsonSerializer.Serialize(stream, new Envelope(Version, snapshot), Format);
+        JsonSerializer.Serialize(stream, new Envelope(VoyageCoastRevision.WindowWatch, snapshot), Format);
         if (stream.Length > MaximumSaveBytes)
             throw new InvalidDataException("The voyage snapshot exceeds its storage limit.");
         stream.Flush(flushToDisk: true);
@@ -87,7 +86,7 @@ public sealed class VoyageStorage
 
     private static VoyageLoadResult Read(string path)
     {
-        try { return new(VoyageLoadStatus.Loaded, snapshot: ReadSnapshot(path)); }
+        try { return ReadSnapshot(path); }
         catch (FileNotFoundException) { return new(VoyageLoadStatus.Missing, $"No snapshot exists at {path}."); }
         catch (DirectoryNotFoundException) { return new(VoyageLoadStatus.Missing, $"No snapshot exists at {path}."); }
         catch (JsonException error) { return new(VoyageLoadStatus.Invalid, $"{path}: {error.Message}"); }
@@ -96,18 +95,18 @@ public sealed class VoyageStorage
         catch (UnauthorizedAccessException error) { return new(VoyageLoadStatus.Unavailable, $"{path}: {error.Message}"); }
     }
 
-    private static VoyageSnapshot ReadSnapshot(string path)
+    private static VoyageLoadResult ReadSnapshot(string path)
     {
         using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
         if (stream.Length > MaximumSaveBytes)
             throw new InvalidDataException("The voyage snapshot exceeds its storage limit.");
         var envelope = JsonSerializer.Deserialize<Envelope>(stream, Format);
-        if (envelope.Version != Version)
-            throw new InvalidDataException($"Voyage snapshot version {envelope.Version} is unsupported.");
+        if (!Enum.IsDefined(envelope.Version))
+            throw new InvalidDataException($"Voyage snapshot version {(int)envelope.Version} is unsupported.");
         if (envelope.Snapshot == null)
             throw new InvalidDataException("The voyage snapshot body is missing.");
         VoyageSnapshotValidation.Validate(envelope.Snapshot);
-        return envelope.Snapshot;
+        return new(VoyageLoadStatus.Loaded, snapshot: envelope.Snapshot, coastRevision: envelope.Version);
     }
 
     private static VoyageLoadResult CombineFailures(VoyageLoadResult primary, VoyageLoadResult backup)
