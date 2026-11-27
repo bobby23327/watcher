@@ -173,10 +173,7 @@ func measure_case() -> bool:
 	records.resize(shot_frames)
 	record_frame(0, 0, Time.get_ticks_usec())
 	await RenderingServer.frame_post_draw
-	for span: Interval in spans.values(): span.elapsed_usec = 0
-	start_totals = totals()
-	capture_eye = eye.global_position
-	capture_started_unix_ms = int(Time.get_unix_time_from_system() * MS_PER_SECOND)
+	if not begin_capture(): return false
 	var previous := Time.get_ticks_usec()
 	for i in shot_frames:
 		if not drive_case(i): return false
@@ -189,6 +186,13 @@ func measure_case() -> bool:
 	capture_finished_unix_ms = int(Time.get_unix_time_from_system() * MS_PER_SECOND)
 	var end_totals := totals()
 	return validate_capture() and write_capture(end_totals)
+
+func begin_capture() -> bool:
+	for span: Interval in spans.values(): span.elapsed_usec = 0
+	start_totals = totals()
+	capture_eye = eye.global_position
+	capture_started_unix_ms = int(Time.get_unix_time_from_system() * MS_PER_SECOND)
+	return true
 
 func drive_case(i: int) -> bool:
 	if scenario == LoadCase.WALK and i % WALK_LEG_FRAMES == 0:
