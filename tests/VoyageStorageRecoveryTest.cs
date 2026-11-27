@@ -253,7 +253,7 @@ public partial class VoyageStorageRecoveryTest : AsyncSceneTest
         var wall = new VoyageCloudWallState(234f, -6000, 8f, -729, 2630.5);
         var active = _primary with { Environment = _primary.Environment with { CloudWall = wall } };
         _storage.Save(active);
-        var envelope = ParsePrimary();
+        var envelope = JsonNode.Parse(File.ReadAllText(_path)).AsObject();
         Require((int)envelope["schemaVersion"] == VoyageStorage.CloudWallSchemaVersion, "A cloud-wall save needs a forward guard.");
         Require(_storage.Load().Snapshot == active, "The saved cloud wall lost its chart plane, age or wind.");
         envelope["snapshot"]["environment"]["cloudWall"]["speedMetersPerSecond"] = 0;

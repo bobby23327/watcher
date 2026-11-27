@@ -11,6 +11,7 @@ public partial class Weather
     private static readonly StringName WallMotionUniform = "cloud_wall_motion";
     private SquallFront _wall;
     public bool CloudWallActive => _wall != null;
+    public float CloudWallFromDegrees => _wall?.FromDegrees ?? throw new InvalidOperationException("This station has no cloud wall.");
 
     /// <summary>Positive distance places the front upwind of this station. Negative distance starts inside the wall.</summary>
     public void StartCloudWall(float distanceMeters = DefaultCloudWallDistanceMeters,
