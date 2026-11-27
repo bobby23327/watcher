@@ -6,7 +6,7 @@
 | 分支与起始提交 | `codex/full-performance-render`，`0db7a2f` |
 | 可写范围 | 海面和飞沫着色器、潮池门槛着色器及本记录 |
 | 依赖 | Godot 4.7.2 .NET、性能审查的固定南岸巡岛夹具 |
-| 状态 | 实验 |
+| 状态 | 潮池覆盖已实施·暂缓签收，反射与飞沫为实验 |
 
 ## 目标与验收
 
@@ -29,6 +29,21 @@ Windows x64、GeForce RTX 4060、驱动 610.88、Vulkan 1.4.341 Forward+、Godot
 
 两轮 A 的 4K 透明阶段窗口中位相差 1.89 ms。合并后根 GPU 中位慢 0.863 ms，超过 33.33 ms 的根 GPU 帧由 545/600 增至 588/600。候选的反射与飞沫开销未单独归因。另有 1080p 默认参数试跑，各轮 480 帧预热后采 144 帧。A1/A2 根 GPU 中位 12.237/12.244 ms，B1/B2 为 11.805/11.969 ms。这组样本用于约束 1080p 的观察，4K 与 1080p 各自保留预热口径。
 
+## 潮池门槛图稀疏路径
+
+主海面、卷浪、沉积和风送水珠用同一个潮池覆盖函数。在测绘区内，用一次纹理采集读取原中心格和可能羽化到像素的三个邻格的占用标记。四格均开放时可直接返回完整覆盖。遇到门槛时按原坐标读取各格的实测高程，维持潮池边沿和浪冠的混合。[潮池覆盖函数](../../world/weather/tide_pools.gdshaderinc)
+
+在 Vulkan Forward+ 的 3840×2160 HDR 2D 隔离视口绑定 32×24 RG16F 门槛图。十二格门槛包括边、角和相邻格，分别跑 −0.200、−0.018、0、0.029、0.180 m 五种浪包络。视口包含图外岸带，单个场景内逐字节比较共 41,472,000 个像素，覆盖结果一致。地址演算另复核了 265,608 组网格尺寸和临界位置，采集范围包括原来的两侧夹取地址。
+
+| 轮次 | GPU P50/P95 ms | 帧数 |
+| --- | ---: | ---: |
+| A1 | 0.221 / 0.222 | 90 |
+| C1 | 0.160 / 0.161 | 90 |
+| C2 | 0.160 / 0.161 | 90 |
+| A2 | 0.221 / 0.222 | 90 |
+
+每轮更换着色器后等待 12 帧。该视口只测门槛像素核及其绘制开销，P50 减少 0.061 ms。在实际场景中，覆盖面积、采样密度、MSAA 和同帧的其他海面分支会影响节省幅度。
+
 ## 港湾深度预通行
 
 归档报告单测时，港湾检修坪面朝陆地，深度预通行的滚动窗口中位为 23.38 ms，透明阶段为 0.38 ms。南岸测试观察朝海机位的透明阶段。港湾机位需隔离植被、地形及设施贡献，再选择预算。当前深度预通行结论以原报告的分解为限。[港湾样本](watcher-performance-audit-2026-11-26.md#港湾检修坪单项对照)
@@ -45,8 +60,16 @@ Windows x64、GeForce RTX 4060、驱动 610.88、Vulkan 1.4.341 Forward+、Godot
 
 确认日志打印的相机目标为 3840×2160。PowerShell 启动器接收引号内的 `'--'`，从而将尺寸、预热和输出传给游戏脚本。用附件内的 `node render-summary.cjs .` 重算 4K 数据及引擎 GPU 阶段窗口。逐帧分位数取最近秩。首个引擎窗口含相邻帧，透明阶段只按窗口中位数对照。
 
+复测潮池时，从附件复制 `AuditTideCoverage.gd` 到测试 worktree 的 `tests/`。让候选工作区的潮池 include 与基线在同一进程交替绘制。
+
+```powershell
+New-Item -ItemType Directory -Path .godot/render-A -Force
+git show '0db7a2f:world/weather/tide_pools.gdshaderinc' | Set-Content -Encoding utf8 -LiteralPath .godot/render-A/tide_pools.gdshaderinc
+& .\tools\godot.ps1 --rendering-driver vulkan --disable-vsync --resolution 640x360 --audio-driver Dummy --fixed-fps 60 --script res://tests/AuditTideCoverage.gd
+```
+
 [复测原始记录和复算脚本](../media/full-performance-render-2026-11-27.zip)
 
 ## 交接记录
 
-海面反射和飞沫实验各有独立提交。继续定位港湾深度阶段时，优先在相同检修坪机位用分组剔除夹具测量，不同机位的整帧 GPU 预算分别验收。
+潮池覆盖已完成 Vulkan 像素核验收，整景待复测。海面反射和飞沫实验各有独立提交。继续定位港湾深度阶段时，在相同检修坪机位用分组剔除夹具测量，不同机位的整帧 GPU 预算分别验收。

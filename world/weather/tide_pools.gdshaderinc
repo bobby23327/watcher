@@ -16,6 +16,7 @@ const int TIDE_DEBUG_STATE = 4;
 const float PIT_WAVE_RECOVERY_M = 0.35;
 const vec2 PIT_SURFACE_FADE_M = vec2(-0.08, 0.02);
 const float MIN_OCEAN_COVER = 0.005;
+const int BARRIER_PRESENCE_CHANNEL = 1;
 
 bool tide_pool_in_survey(vec2 coast_xz) {
 	vec2 offset = coast_xz - u_CoastBounds.xy;
@@ -75,11 +76,15 @@ float tide_pool_ocean_alpha(vec2 p, float surface_y) {
 	if (!tide_pool_in_survey(p)) return 1.0;
 	ivec2 size = textureSize(u_BarrierMap, 0);
 	vec2 grid = (p - u_CoastBounds.xy) * (vec2(size) / u_CoastBounds.zw);
-	ivec2 cell = tide_pool_cell(p, size);
+	ivec2 last = size - ivec2(1);
+	ivec2 cell = min(ivec2(grid), last);
 	vec2 offset = grid - (vec2(cell) + 0.5);
 	ivec2 toward = ivec2(sign(offset));
+	// The gather footprint encloses every cell that can feather into this fragment.
+	vec2 corner = vec2(cell + min(toward, ivec2(0)) + ivec2(1)) / vec2(size);
+	vec4 barriers = textureGather(u_BarrierMap, corner, BARRIER_PRESENCE_CHANNEL);
+	if (all(lessThanEqual(barriers, vec4(0.0)))) return 1.0;
 	vec2 gap = max(vec2(0.0), 0.5 - abs(offset));
-	ivec2 last = size - ivec2(1);
 	float cover = tide_pool_cell_cover(texelFetch(u_BarrierMap, cell, 0).rg, surface_y);
 	// Feather out onto the bank. Interpolating sill heights here would let waves leak into an isolated cell.
 	cover = min(cover, tide_pool_neighbour_cover(cell + ivec2(toward.x, 0), last, gap.x, surface_y));
