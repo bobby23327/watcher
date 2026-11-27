@@ -6,6 +6,8 @@ public partial class StormInteractionTest : AsyncSceneTest
 {
     private const float Step = 1f / 60f;
     private const string Interact = "patrol_interact";
+    private const float GaleSpeed = 24f, GaleRain = 40f, ClearRain = 0f;
+    private const float ExteriorGripDistance = 2.15f, InteriorGripDistance = 0.70f, StanceClearance = 0.045f;
     private WatchStation _station;
     private PatrolPlayer _player;
     private PatrolStormInteraction _interaction;
@@ -14,6 +16,21 @@ public partial class StormInteractionTest : AsyncSceneTest
     private int _slams;
 
     protected override async Task RunTest()
+    {
+        BindPatrol();
+        try
+        {
+            await ToSignal(this, SignalName.PhysicsFrame);
+            await CheckPressureAndRelease();
+            await CheckPassage();
+            CheckObservationAndFocus();
+        }
+        finally { await ReleasePatrol(); }
+        GD.Print("Porch interaction passed: pressure, release, clearance, two-way passage and observation.");
+        Quit();
+    }
+
+    private void BindPatrol()
     {
         using var key = new InputEventKey { PhysicalKeycode = Key.E, Pressed = true };
         using var pad = new InputEventJoypadButton { Device = 1, ButtonIndex = JoyButton.X, Pressed = true };
@@ -32,30 +49,38 @@ public partial class StormInteractionTest : AsyncSceneTest
         _interaction.DoorSlam += CountSlam;
         _door = _station.RequireFixture<PorchPressureDoor>("lighthouse_porch_door");
         _porch = _door.GetParentNode3D();
-        await ToSignal(this, SignalName.PhysicsFrame);
-        await CheckPressureAndRelease();
-        await CheckPassage();
-        CheckObservationAndFocus();
-        GD.Print("Porch interaction passed: pressure, release, clearance, two-way passage and observation.");
-        Quit();
     }
 
     private void CountSlam(float force) => _slams++;
 
-    public override void _Finalize()
+    private async Task ReleasePatrol()
     {
-        if (_interaction != null) _interaction.DoorSlam -= CountSlam;
-        base._Finalize();
+        Input.ActionRelease(Interact);
+        _interaction.DoorSlam -= CountSlam;
+        _interaction.Unbind();
+        _interaction.QueueFree();
+        _player.QueueFree();
+        _station.QueueFree();
+        await ToSignal(this, SignalName.ProcessFrame);
+        await ToSignal(this, SignalName.ProcessFrame);
+        // Compressed audio is retired by the mixer on elapsed wall time.
+        await Task.Delay(TimeSpan.FromMilliseconds(220));
+        GC.Collect();
+        GC.WaitForPendingFinalizers();
     }
 
     private async Task CheckPressureAndRelease()
     {
-        Place(6.10f);
+        Place(_door.Position.Z + ExteriorGripDistance / _porch.GlobalBasis.Z.Length());
+        SetPorchWind(Vector3.Forward, HorizontalWind.FairSpeed, ClearRain);
         Advance(120);
         Expect(_door.Opening > 0.99f, "Fair-weather passage must start open.");
-        _station.Ocean.SetConditions(new AirConditions(234, 24, 40));
+        SetPorchWind(Vector3.Back, GaleSpeed, GaleRain);
         Advance(120);
-        Expect(_door.Opening < 0.01f && _slams == 1, "Closing wind must seat the leaf once.");
+        Expect(_door.Opening > 0.99f, "An outward gale must leave the passage open.");
+        SetPorchWind(Vector3.Forward, GaleSpeed, GaleRain);
+        Advance(120);
+        Expect(_door.Opening < 0.01f && _slams == 1, $"Closing wind must seat the leaf once, opening {_door.Opening:F3}, slams {_slams}.");
         await ToSignal(this, SignalName.PhysicsFrame);
         Expect(!ClearAcrossThreshold(), "The closed iron door must block the opening.");
         Input.ActionPress(Interact);
@@ -79,9 +104,18 @@ public partial class StormInteractionTest : AsyncSceneTest
         await WalkThrough(3.1f);
         Advance(180);
         Expect(_door.Opening < 0.01f, "Door must close after the player clears the jamb.");
+        await CheckReturnPassage();
+    }
+
+    private async Task CheckReturnPassage()
+    {
+        // The grip travels away from the inside operator as this outward-opening leaf turns.
+        await WalkThrough(_door.Position.Z - InteriorGripDistance / _porch.GlobalBasis.Z.Length());
         FaceGrip();
+        Expect(_door.FacingGrip(_player.Lens, new() { _player.GetRid() }), "The grip must be reachable from inside the porch.");
         Input.ActionPress(Interact);
         Advance(170);
+        Expect(_door.Opening > 0.99f, $"The push from inside reached only {_door.Opening:F3}.");
         Input.ActionRelease(Interact);
         Place(4.14f);
         Advance(200);
@@ -98,7 +132,7 @@ public partial class StormInteractionTest : AsyncSceneTest
             float difference = targetZ - _porch.ToLocal(_player.GlobalPosition).Z;
             if (Mathf.Abs(difference) < 0.08f) return;
             await ToSignal(this, SignalName.PhysicsFrame);
-            _player.Step(_porch.GlobalBasis.Z * Mathf.Sign(difference), false, Step);
+            _player.Step(_porch.GlobalBasis.Z.Normalized() * Mathf.Sign(difference), false, Step);
             _player.Lens.GlobalPosition = _player.EyePosition();
             Advance(1);
         }
@@ -131,7 +165,7 @@ public partial class StormInteractionTest : AsyncSceneTest
         Expect(_interaction.ObservationAmount == 0f && !reticle.Visible, "Diving must lower the binoculars and clear the reticle.");
         Input.ActionRelease(Interact);
         _player.PlaceEye(shore);
-        _station.Ocean.SetConditions(new AirConditions(234, 4, 0));
+        SetPorchWind(Vector3.Forward, HorizontalWind.FairSpeed, ClearRain);
         Advance(90);
         Expect(_door.Opening > 0.99f, "Calm conditions must restore the original patrol passage.");
     }
@@ -145,12 +179,22 @@ public partial class StormInteractionTest : AsyncSceneTest
 
     private void Place(float z)
     {
-        _player.PlaceEye(_porch.ToGlobal(new Vector3(0, 0.045f + SurveyWalker.EyeHeight, z)));
+        var floor = _porch.ToGlobal(new Vector3(0, 0, z));
+        _player.PlaceEye(floor + Vector3.Up * (StanceClearance + SurveyWalker.EyeHeight));
         _player.Lens.GlobalPosition = _player.EyePosition();
         FaceGrip();
     }
 
-    private void FaceGrip() => _player.Lens.LookAt(_porch.ToGlobal(new(0.18f, 1.11f, 4.12f)));
+    private void FaceGrip() => _player.Lens.LookAt(_door.GetNode<CollisionShape3D>("Wheel").GlobalPosition);
+
+    private void SetPorchWind(Vector3 localFlow, float speed, float rain)
+    {
+        var velocity = (_porch.GlobalBasis * localFlow).Normalized();
+        float bearing = Mathf.PosMod(Mathf.RadToDeg(Mathf.Atan2(-velocity.X, velocity.Z)), 360f);
+        _station.Ocean.SetConditions(new AirConditions(bearing, speed, rain));
+        var sample = _station.Ocean.SampleAt(_door.GlobalPosition).Velocity;
+        GD.Print($"Porch wind from {bearing:F1}°, velocity at hinge {sample}, leaf pressure {_door.Pressure(sample):F3}.");
+    }
 
     private void Advance(int frames)
     {
