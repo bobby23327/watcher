@@ -25,7 +25,10 @@ public partial class PatrolSettingsTest : AsyncSceneTest
             CheckReload(configPath, original, saved, Surf.SprayResolution.Half);
             float completed = SaveWithDone();
             CheckReload(configPath, saved, completed, Surf.SprayResolution.Full);
+            CheckSharedDrawOwnership();
+            OpenQualityPage();
             await UnloadGame();
+            Require(!Root.Disable3D, "Removing the open settings panel left the patrol viewport suspended.");
         }
         finally
         {
@@ -67,6 +70,8 @@ public partial class PatrolSettingsTest : AsyncSceneTest
         pages.CurrentTab = QualityTab;
         Require(_preview.RenderTargetUpdateMode != SubViewport.UpdateMode.Disabled,
             "Opening settings must activate the preview.");
+        Require(Root.Disable3D && !_preview.Disable3D,
+            "The opaque panel must park the patrol draw without parking its live preview.");
         var camera = _preview.GetCamera3D();
         Require(camera != null && camera != _game.Player.Lens && Root.GetCamera3D() == _game.Player.Lens,
             "The preview and the patrol must keep independent current cameras.");
@@ -203,19 +208,44 @@ public partial class PatrolSettingsTest : AsyncSceneTest
         fresh.Free();
     }
 
-    private void CheckBackAtMenu()
+    private void CheckSharedDrawOwnership()
+    {
+        OpenQualityPage();
+        var airDrawSuspension = new Viewport3DSuspension();
+        airDrawSuspension.Suspend(Root);
+        try
+        {
+            _panel.Cancel();
+            CheckBackAtMenu(sceneDrawSuspended: true);
+        }
+        finally { airDrawSuspension.Resume(); }
+        Require(!Root.Disable3D, "Releasing the last owner did not restore the patrol draw.");
+
+        Root.Disable3D = true;
+        OpenQualityPage();
+        _panel.Cancel();
+        CheckBackAtMenu(sceneDrawSuspended: true);
+        Root.Disable3D = false;
+    }
+
+    private void CheckBackAtMenu(bool sceneDrawSuspended = false)
     {
         Require(_settingsButton.IsVisibleInTree() && !_panel.GetNode<Button>("%Done").IsVisibleInTree(),
             "Closing settings must return to the patrol menu.");
         Require(_settingsButton.HasFocus(), "Focus must return to the settings entry.");
         Require(_preview.RenderTargetUpdateMode == SubViewport.UpdateMode.Disabled,
             "Closing settings must stop rendering the preview.");
+        Require(Root.Disable3D == sceneDrawSuspended,
+            "Closing settings did not restore the viewport to its independently owned draw state.");
     }
 
     private async Task CheckPreviewImage()
     {
         for (int frame = 0; frame < 3; frame++)
             await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+        var backdrop = _panel.GetNode<ColorRect>("Backdrop");
+        Require(backdrop.Color.A == 1.0f && backdrop.GetGlobalRect().Encloses(Root.GetVisibleRect()),
+            "Parking the patrol draw requires an opaque backdrop covering the whole viewport.");
         using var image = _preview.GetTexture().GetImage();
         Require(image != null && !image.IsEmpty(), "The lighthouse preview returned no image.");
         image.Resize(16, 16, Image.Interpolation.Bilinear);

@@ -34,6 +34,8 @@ flowchart TD
 
 正式巡视释放鼠标后打开设置。画质项包括 3D 渲染比例、抗锯齿、太阳软阴影、SSAO、雾网格、拍岸飞沫分辨率和灯塔远光。雾网格横向尺寸及深度层分别有 32、64、96、128 档，环境的雾视距独立配置。窗口模式、VSync 和帧率上限也写入 `user://settings.cfg`。[画质设置](../game/settings/QualitySettingsPage.cs) · [窗口设置](../game/settings/DisplaySettingsPage.cs) · [持久化](../game/settings/SettingsPanel.cs)
 
+设置的不透明底板覆盖整个主视口时，主视口继续绘制界面并暂停 3D 绘制。独立预览按面板的实际像素尺寸实时绘制，并跟随所选画质。设置和水下覆盖分别持有 3D 暂停请求，最后一个请求结束时恢复原状态。[设置面板](../game/settings/SettingsPanel.cs) · [3D 绘制暂停](../world/Viewport3DSuspension.cs)
+
 ## 视觉分层排查速查
 
 | 想区分的现象 | 快速排查手段 |

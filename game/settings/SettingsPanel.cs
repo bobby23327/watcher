@@ -17,6 +17,7 @@ public partial class SettingsPanel : CanvasLayer
     private ConfigFile _baseline;
     private ConfigFile _draft;
     private bool _edited;
+    private readonly Viewport3DSuspension _sceneDrawSuspension = new();
 
     public override void _Ready()
     {
@@ -42,6 +43,7 @@ public partial class SettingsPanel : CanvasLayer
 
     public override void _ExitTree()
     {
+        _sceneDrawSuspension.Resume();
         if (_pages != null)
             foreach (var page in _pages) page.Edited -= PreviewChanges;
         _baseline?.Dispose();
@@ -62,6 +64,8 @@ public partial class SettingsPanel : CanvasLayer
         _edited = false;
         Show();
         _preview.StartPreview();
+        // The opaque settings backdrop covers the scene, while the preview owns its own viewport.
+        _sceneDrawSuspension.Suspend(GetViewport());
         _tabs.GetTabBar().GrabFocus();
     }
 
@@ -127,6 +131,7 @@ public partial class SettingsPanel : CanvasLayer
     {
         _preview.StopPreview();
         Hide();
+        _sceneDrawSuspension.Resume();
         _draft.Dispose();
         _baseline.Dispose();
         _baseline = _draft = null;

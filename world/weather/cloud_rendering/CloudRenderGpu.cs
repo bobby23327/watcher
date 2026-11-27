@@ -20,7 +20,7 @@ internal sealed class CloudRenderGpu
     private readonly Rid _trace, _resolve, _tracePipeline, _fullTracePipeline, _camera, _weather;
     private readonly Rid _nearest, _linear, _repeat, _mipRepeat;
     private readonly Rid[] _weatherSamplers;
-    private Rid[] _boundWeatherTextures;
+    private readonly Rid[] _boundWeatherTextures;
     private Rid _weatherSet;
     private readonly bool _msaa, _compactHistory;
     private long _uploadedWeather;
@@ -47,6 +47,7 @@ internal sealed class CloudRenderGpu
         _repeat = Sampler(true, true, false);
         _mipRepeat = Sampler(true, true, true);
         _weatherSamplers = WeatherSamplers(source);
+        _boundWeatherTextures = new Rid[source.TextureCount];
     }
 
     private Rid Compile(RDShaderSource source, params RenderingDevice.ShaderStage[] stages)
@@ -216,7 +217,8 @@ internal sealed class CloudRenderGpu
         for (int i = 0; i < textures.Length; i++)
             bindings.Add(Sampled(i, _weatherSamplers[i], RenderingServer.TextureGetRdTexture(textures[i])));
         _weatherSet = CachedSet(_trace, 1, bindings);
-        _boundWeatherTextures = textures;
+        // A viewport can skip draws long enough for the publisher to reuse its previous slot.
+        textures.AsSpan().CopyTo(_boundWeatherTextures);
         return _weatherSet;
     }
 

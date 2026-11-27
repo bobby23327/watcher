@@ -23,7 +23,7 @@ public partial class WaterlineView : CanvasLayer
     private Compositor _inheritedCompositor, _waterCompositor;
     private readonly List<OilPaintEffect> _waterPaints = new();
     private Rid _waterEnvironment;
-    private Viewport _suspendedAirView;
+    private readonly Viewport3DSuspension _airDrawSuspension = new();
     private float _coveredSeconds;
     private bool _clipsSea;
     private Transform3D _lastAirPose;
@@ -104,7 +104,7 @@ public partial class WaterlineView : CanvasLayer
             RefreshAirView(eye);
             _fogHistory.Draw(eye);
         }
-        else SuspendAirView(eye.GetViewport());
+        else _airDrawSuspension.Suspend(eye.GetViewport());
     }
 
     private void DrawVisibleAir(Camera3D eye, Vector4 depths)
@@ -120,7 +120,7 @@ public partial class WaterlineView : CanvasLayer
     public void EndCapture()
     {
         _fogHistory.Restore();
-        ResumeAirView();
+        _airDrawSuspension.Resume();
         _lastAirTime = 0;
         _coveredSeconds = 0;
         ClearSeaClip();
@@ -138,6 +138,7 @@ public partial class WaterlineView : CanvasLayer
 
     public override void _ExitTree()
     {
+        _airDrawSuspension.Resume();
         ClearWaterPaints();
         _optics?.ReleaseOnRenderThread();
         _optics = null;
@@ -156,7 +157,7 @@ public partial class WaterlineView : CanvasLayer
     // Let the covered air pass update at the new pose before parking its fog buffers again.
     private void RefreshAirView(Camera3D eye)
     {
-        ResumeAirView();
+        _airDrawSuspension.Resume();
         _lastAirPose = eye.GetCameraTransform();
         _lastProjection = eye.GetCameraProjection();
         _lastResolution = (Vector2I)eye.GetViewport().GetTexture().GetSize();
@@ -168,21 +169,6 @@ public partial class WaterlineView : CanvasLayer
         if (!_clipsSea) return;
         _sea.SetInstanceShaderParameter("split_eye", Vector4.Zero);
         _clipsSea = false;
-    }
-
-    // Suspending the air pass keeps its volumetric fog buffers intact until the sky is visible again.
-    private void SuspendAirView(Viewport viewport)
-    {
-        if (viewport.Disable3D) return;
-        _suspendedAirView = viewport;
-        viewport.Disable3D = true;
-    }
-
-    private void ResumeAirView()
-    {
-        if (_suspendedAirView == null) return;
-        _suspendedAirView.Disable3D = false;
-        _suspendedAirView = null;
     }
 
     private static Vector2I TargetSize(Viewport source)
