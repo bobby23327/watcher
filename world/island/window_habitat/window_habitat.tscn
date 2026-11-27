@@ -1,0 +1,5 @@
+[gd_scene format=3]
+
+[ext_resource type="PackedScene" path="res://world/island/window_habitat/growth.scn" id="growth"]
+
+[node name="CoastalHabitat" groups=["rain_exterior"] instance=ExtResource("growth")]
