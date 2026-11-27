@@ -2,6 +2,7 @@
 
 [ext_resource type="Script" path="res://game/storm_optics/PatrolStormOptics.cs" id="view"]
 [ext_resource type="Shader" path="res://game/storm_optics/storm_optics.gdshader" id="drops"]
+[ext_resource type="Shader" path="res://game/storm_optics/impact_blur.gdshader" id="impact"]
 
 [ext_resource type="Shader" path="res://game/storm_optics/runoff.gdshader" id="trail"]
 
@@ -28,6 +29,10 @@ shader_parameter/water_detail = ExtResource("water_detail")
 resource_local_to_scene = true
 shader = ExtResource("drops")
 
+[sub_resource type="ShaderMaterial" id="ImpactBlur"]
+resource_local_to_scene = true
+shader = ExtResource("impact")
+
 [node name="StormOptics" type="CanvasLayer"]
 layer = 1
 visible = false
@@ -51,3 +56,6 @@ material = SubResource("Film")
 
 [node name="Drops" type="MultiMeshInstance2D" parent="."]
 material = SubResource("Water")
+
+[node name="ImpactBlur" type="MultiMeshInstance2D" parent="."]
+material = SubResource("ImpactBlur")

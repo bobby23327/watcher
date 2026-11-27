@@ -6,6 +6,7 @@ using System.Runtime.InteropServices;
 internal sealed class WetGlassGpu : IDisposable
 {
     internal const int BeadCount = 1536, SegmentCount = 4096;
+    internal const int BeadRows = 5;
     private const int Columns = 48, Rows = 28, Threads = 64;
     private const int SpatialBins = 48 * 32;
     private const int ScratchWords = 2 * SpatialBins + 4 * BeadCount + 2 * SegmentCount + 3;
@@ -32,7 +33,7 @@ internal sealed class WetGlassGpu : IDisposable
         _transport = _device.ShaderCreateFromSpirV(Transport.GetSpirV());
         _solve = _device.ComputePipelineCreate(_dynamics);
         _flow = _device.ComputePipelineCreate(_transport);
-        _particles = Image(BeadCount, 4, RenderingDevice.DataFormat.R32G32B32A32Sfloat);
+        _particles = Image(BeadCount, BeadRows, RenderingDevice.DataFormat.R32G32B32A32Sfloat);
         _trails = Image(SegmentCount, 3, RenderingDevice.DataFormat.R32G32B32A32Sfloat);
         _map = Image(Columns, Rows, RenderingDevice.DataFormat.R16G16B16A16Sfloat);
         _temp = Image(Columns, Rows, RenderingDevice.DataFormat.R16G16B16A16Sfloat);

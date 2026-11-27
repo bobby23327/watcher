@@ -8,7 +8,7 @@ internal sealed class WetGlass : IDisposable
     // Even the largest moving drop dries in eleven seconds; its last deposit needs under fourteen more.
     private const float DryAfterSeconds = 25f;
     private readonly WetGlassGpu _gpu = new();
-    private readonly WetLensBatch _drops, _trails, _scatter;
+    private readonly WetLensBatch _drops, _trails, _scatter, _impacts;
     private readonly ColorRect _film;
     private readonly ShaderMaterial _sheet;
     private readonly List<WetGlassGpu.Step> _steps = new();
@@ -18,14 +18,17 @@ internal sealed class WetGlass : IDisposable
     private Vector2 _viewport;
     internal bool HasWater => _dryTime < DryAfterSeconds;
 
-    internal WetGlass(MultiMeshInstance2D caps, MultiMeshInstance2D trails, MultiMeshInstance2D scatter, ColorRect film)
+    internal WetGlass(MultiMeshInstance2D caps, MultiMeshInstance2D trails, MultiMeshInstance2D scatter, ColorRect film,
+        MultiMeshInstance2D impacts)
     {
         _drops = new(caps, WetGlassGpu.BeadCount);
         _trails = new(trails, WetGlassGpu.SegmentCount);
         _scatter = new(scatter, WetGlassGpu.BeadCount + WetGlassGpu.SegmentCount / 32);
+        _impacts = new(impacts, WetGlassGpu.BeadCount);
         _film = film;
         _sheet = film.Material as ShaderMaterial ?? throw new InvalidOperationException("The rain film needs a refraction shader.");
         _drops.Material.SetShaderParameter("glass_particles", _gpu.Particles);
+        _impacts.Material.SetShaderParameter("glass_particles", _gpu.Particles);
         _scatter.Material.SetShaderParameter("glass_particles", _gpu.Particles);
         _trails.Material.SetShaderParameter("glass_trails", _gpu.Trails);
         _scatter.Material.SetShaderParameter("glass_trails", _gpu.Trails);
@@ -59,6 +62,7 @@ internal sealed class WetGlass : IDisposable
             _steps.Add(new(_tick, ++_rainSequence, (float)StepSeconds, (float)(_tick * StepSeconds), rain, viewport.Aspect(), wind));
         }
         float time = (float)_time;
+        _impacts.Material.SetShaderParameter("glass_time", time);
         _trails.Material.SetShaderParameter("glass_time", time);
         _scatter.Material.SetShaderParameter("glass_time", time);
         _trails.Material.SetShaderParameter("film_time", time % 2f);
@@ -73,6 +77,7 @@ internal sealed class WetGlass : IDisposable
         _drops.Resize(size);
         _trails.Resize(size);
         _scatter.Resize(size);
+        _impacts.Resize(size);
     }
 
     private void Flush()

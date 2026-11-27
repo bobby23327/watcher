@@ -8,6 +8,7 @@ using System.Threading.Tasks;
 public partial class PatrolStormOpticsRender : AsyncSceneTest
 {
     private const int ParticleSlots = 1536, TrailSlots = 4096;
+    private const int ImpactRow = 4;
     private const float Step = 1f / 30f;
     private PatrolStormOptics _lens;
     private ShaderMaterial _drops, _trails, _scatter, _sheet;
@@ -53,6 +54,7 @@ public partial class PatrolStormOpticsRender : AsyncSceneTest
             await CheckMerging();
             await CheckDownstreamPulse(dry);
             await CheckContact(dry);
+            await CheckImpactBlur(dry);
             await CheckOvercastBead();
             await CheckLightScatter();
             await CheckFilmPool(dry);
@@ -72,7 +74,8 @@ public partial class PatrolStormOpticsRender : AsyncSceneTest
         return image;
     }
 
-    private Image Particles() => Read(_drops, "glass_particles", new Vector2I(ParticleSlots, 4), Image.Format.Rgbaf);
+    private Image Particles() => Read(_drops, "glass_particles", new Vector2I(ParticleSlots, WetGlassGpu.BeadRows), Image.Format.Rgbaf);
+    private static Image NewParticleState() => Image.CreateEmpty(ParticleSlots, WetGlassGpu.BeadRows, false, Image.Format.Rgbaf);
     private Image Trails() => Read(_trails, "glass_trails", new Vector2I(TrailSlots, 3), Image.Format.Rgbaf);
     private Image Film() => Read(_sheet, "lens_flow", new Vector2I(48, 28), Image.Format.Rgbah);
 
@@ -203,6 +206,8 @@ public partial class PatrolStormOpticsRender : AsyncSceneTest
         using var heavyDrops = Particles();
         int many = CountDrops(heavyDrops);
         CheckDistribution(heavyDrops, many);
+        if (ActiveImpacts(heavyDrops, 3) == 0)
+            throw new InvalidOperationException("A downpour must deposit fresh impact blur at rain contacts.");
         var sparse = Change(dry, drizzle, Whole);
         var dense = Change(dry, storm, Whole);
         GD.Print($"Rain {dry.GetSize()} 3mm/h={few} drops {sparse.Coverage:P2}, 40mm/h={many} drops {dense.Coverage:P2}");
@@ -221,6 +226,14 @@ public partial class PatrolStormOpticsRender : AsyncSceneTest
         int count = 0;
         for (int i = 0; i < particles.GetWidth(); i++)
             if (particles.GetPixel(i, 1).A > 0.5f) count++;
+        return count;
+    }
+
+    private static int ActiveImpacts(Image particles, float time)
+    {
+        int count = 0;
+        for (int i = 0; i < particles.GetWidth(); i++)
+            if (particles.GetPixel(i, ImpactRow).A > time) count++;
         return count;
     }
 
@@ -327,7 +340,8 @@ public partial class PatrolStormOpticsRender : AsyncSceneTest
         using var p = Particles();
         using var t = Trails();
         using var f = Film();
-        if (_lens.Visible || Change(dry, clear, Whole).Coverage != 0 || CountDrops(p) != 0 || CountStrips(t) != 0 || WaterDepth(f) != 0)
+        if (_lens.Visible || Change(dry, clear, Whole).Coverage != 0 || CountDrops(p) != 0 || ActiveImpacts(p, 0) != 0
+            || CountStrips(t) != 0 || WaterDepth(f) != 0)
             throw new InvalidOperationException("Dry or reset glass must clear all GPU history and reproduce the background.");
     }
 
@@ -343,7 +357,7 @@ public partial class PatrolStormOpticsRender : AsyncSceneTest
     {
         _lens.Advance(Step, 0.40f, _wind);
         await DrawFrame();
-        using var input = Image.CreateEmpty(ParticleSlots, 4, false, Image.Format.Rgbaf);
+        using var input = NewParticleState();
         Bead(input, 0, new Vector2(0.2f, 0.4f), 0.005f, 0.14f, 0.8f, false);
         Bead(input, 1, new Vector2(0.202f, 0.4f), 0.005f, 0.29f, 0.5f, false);
         Bead(input, 2, new Vector2(0.6f, 0.3f), 0.009f, 0.44f, 0.8f, true);
@@ -407,7 +421,7 @@ public partial class PatrolStormOpticsRender : AsyncSceneTest
     private async Task CheckContact(Image dry)
     {
         _lens.Show();
-        using var bead = Image.CreateEmpty(ParticleSlots, 4, false, Image.Format.Rgbaf);
+        using var bead = NewParticleState();
         Bead(bead, 0, Vector2.One * 0.5f, 0.0069f, 0.17f, 0.04f, false);
         using var texture = ImageTexture.CreateFromImage(bead);
         var original = _drops.GetShaderParameter("glass_particles");
@@ -431,6 +445,46 @@ public partial class PatrolStormOpticsRender : AsyncSceneTest
         _lens.Reset();
     }
 
+    private async Task CheckImpactBlur(Image dry)
+    {
+        _lens.Advance(0, 0.03f, _wind);
+        await DrawFrame();
+        using var state = NewParticleState();
+        // The original drop has already been absorbed. Its stationary contact should finish clearing independently.
+        state.SetPixel(0, ImpactRow, new Color(0.5f, 0.5f, 1, 0.60f));
+        await UploadState(_drops, "glass_particles", state);
+        using var wet = await Frame();
+        await CheckImpactColour();
+        _lens.Advance(0.30f, 0, _wind);
+        using var fading = await Frame();
+        _lens.Advance(0.32f, 0, _wind);
+        using var clear = await Frame();
+        var centre = new Rect2(0.495f, 0.49f, 0.01f, 0.02f);
+        var shoulder = new Rect2(0.495f, 0.537f, 0.01f, 0.012f);
+        float core = Contrast(wet, centre) / Contrast(dry, centre);
+        float outer = Contrast(wet, shoulder) / Contrast(dry, shoulder);
+        float recovering = Contrast(fading, centre) / Contrast(dry, centre);
+        GD.Print($"Impact contrast relative to dry, centre {core:F2}, shoulder {outer:F2}, recovering centre {recovering:F2}.");
+        if (core >= 0.30f || outer <= core + 0.20f || outer >= 0.90f || recovering <= core + 0.20f || recovering >= 0.90f
+            || Change(wet, dry, new Rect2(0, 0.60f, 1, 0.4f)).Coverage != 0 || Change(clear, dry, Whole).Coverage != 0)
+            throw new InvalidOperationException("Impact blur must fall off radially and restore the original detail over time.");
+        _lens.Reset();
+    }
+
+    private async Task CheckImpactColour()
+    {
+        var wall = new ColorRect { Color = new Color(0.25f, 0.33f, 0.49f) };
+        Root.AddChild(wall);
+        wall.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
+        using var blurred = await Frame();
+        _lens.Hide();
+        using var flat = await Frame();
+        if (Change(blurred, flat, Whole).Coverage != 0)
+            throw new InvalidOperationException("Impact blur must preserve the colour of a uniformly lit surface.");
+        _lens.Show();
+        wall.Free();
+    }
+
     private async Task CheckOvercastBead()
     {
         var wall = new ColorRect { Color = new Color(0.20f, 0.21f, 0.22f) };
@@ -439,7 +493,7 @@ public partial class PatrolStormOpticsRender : AsyncSceneTest
         var sky = new ColorRect { Color = new Color(0.52f, 0.49f, 0.44f), Size = Root.GetVisibleRect().Size * new Vector2(1, 0.3f) };
         wall.AddChild(sky);
         using var dry = await Frame();
-        using var bead = Image.CreateEmpty(ParticleSlots, 4, false, Image.Format.Rgbaf);
+        using var bead = NewParticleState();
         Bead(bead, 0, Vector2.One * 0.5f, 0.007f, 0.37f, 0.4f, false);
         var original = _drops.GetShaderParameter("glass_particles");
         using var texture = ImageTexture.CreateFromImage(bead);
@@ -515,7 +569,7 @@ public partial class PatrolStormOpticsRender : AsyncSceneTest
             Position = size * new Vector2(0.515f, 0.45f) };
         wall.AddChild(lamp);
         using var dry = await Frame();
-        using var bead = Image.CreateEmpty(ParticleSlots, 4, false, Image.Format.Rgbaf);
+        using var bead = NewParticleState();
         Bead(bead, 0, Vector2.One * 0.5f, 0.011f, 0.93f, 0.30f, false);
         using var texture = ImageTexture.CreateFromImage(bead);
         var original = _scatter.GetShaderParameter("glass_particles");

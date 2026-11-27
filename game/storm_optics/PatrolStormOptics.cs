@@ -9,7 +9,7 @@ public partial class PatrolStormOptics : CanvasLayer
     {
         if (RenderingServer.GetRenderingDevice() == null) { Hide(); return; }
         _water = new WetGlass(GetNode<MultiMeshInstance2D>("Drops"), GetNode<MultiMeshInstance2D>("Runoff"),
-            GetNode<MultiMeshInstance2D>("LightScatter"), GetNode<ColorRect>("ThinFilm"));
+            GetNode<MultiMeshInstance2D>("LightScatter"), GetNode<ColorRect>("ThinFilm"), GetNode<MultiMeshInstance2D>("ImpactBlur"));
         Reset();
     }
 

@@ -14,6 +14,8 @@ const float RELEASE_RADIUS = 0.0074;
 const float SMALLEST_RADIUS = 0.00075;
 const float STRIP_SPACING = 0.012;
 const float STRIP_LIFE = 3.8;
+const int IMPACT_ROW = 4;
+const float IMPACT_LIFETIME = 0.60;
 const float TAU = 6.28318530718;
 
 layout(set = 0, binding = 2, std430) buffer SpatialIndex {
@@ -46,7 +48,7 @@ float random_lane(uint seed, uint channel) {
 }
 
 void reset_state(uint id) {
-    if (id < BEADS) for (int row = 0; row < 4; row++) set_bead(id, row, vec4(0));
+    if (id < BEADS) for (int row = 0; row <= IMPACT_ROW; row++) set_bead(id, row, vec4(0));
     for (int row = 0; row < 3; row++) set_strip(id, row, vec4(0));
     if (id < uint(FILM.x * FILM.y)) for (uint c = 0u; c < 4u; c++) deposits[id * 4u + c] = 0;
     if (id == 0u) { strip_cursor = 0u; active_count = 0u; previous_count = 0u; }
@@ -80,6 +82,14 @@ void wet_film(vec2 uv, float amount, vec2 velocity) {
     }
 }
 
+void record_impact(uint id, vec2 uv, float radius) {
+    float strength = smoothstep(0.0046, 0.0080, radius);
+    if (uv.y < 0.0 || strength <= 0.0) return;
+    // An absorbed drop can release its simulation slot while its original contact is still fading.
+    if (bead(id, IMPACT_ROW).w <= step_data.time)
+        set_bead(id, IMPACT_ROW, vec4(uv, strength, step_data.time + IMPACT_LIFETIME));
+}
+
 void try_spawn(uint id) {
     if (step_data.rain <= 0.0) return;
     uint seed = hash32(id + step_data.tick * 0x85ebca6bu);
@@ -102,6 +112,7 @@ void try_spawn(uint id) {
     set_bead(id, 1, vec4(0.0, normalize(vec2(slant, 1)), 1.0));
     set_bead(id, 2, vec4(0));
     set_bead(id, 3, vec4(uv, 0, 0));
+    record_impact(id, uv, radius);
     wet_film(uv, 0.018 + radius * 17.0, vec2(0, 1.55 / 28.0));
 }
 
