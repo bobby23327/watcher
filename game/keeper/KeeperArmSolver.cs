@@ -64,7 +64,8 @@ internal sealed class KeeperArmSolver
     }
 
     // The target is the socket on the palm. Everything up to the final bone writes is in chest space.
-    internal void Solve(Transform3D palm, KeeperGrip grip, float radius, float thumbPress, float blend)
+    internal void Solve(Transform3D palm, KeeperGrip grip, float radius, float thumbPress, float blend,
+        Vector3? usePad = null)
     {
         var target = _rig.GetBoneGlobalPose(_chest).AffineInverse() * palm;
         var rotation = target.Basis.Orthonormalized();
@@ -74,7 +75,7 @@ internal sealed class KeeperArmSolver
         float bend = Mathf.Sqrt(Mathf.Max(0, _upperLength * _upperLength - along * along));
         Vector3 elbow = _shoulder + axis * along + BendDirection(axis, requestedWrist) * bend;
         SetArmPose(elbow, wrist, rotation.GetRotationQuaternion());
-        _fingers.Pose(grip, radius, thumbPress, blend);
+        _fingers.Pose(grip, radius, thumbPress, blend, usePad);
     }
 
     private Vector3 ConstrainReach(Vector3 wrist, out Vector3 axis, out float span)

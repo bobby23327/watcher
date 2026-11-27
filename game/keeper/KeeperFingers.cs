@@ -8,6 +8,7 @@ internal sealed class KeeperFingers
     private readonly KeeperHand _hand;
     private KeeperGrip _grip;
     private float _radius = -1, _press;
+    private Vector3? _usePad;
 
     internal KeeperFingers(Skeleton3D rig, KeeperHand hand, string suffix)
     {
@@ -18,25 +19,30 @@ internal sealed class KeeperFingers
             _digits[i] = new Digit(rig, hand, suffix, i, toHand);
     }
 
-    internal void Pose(KeeperGrip grip, float radius, float press, float blend)
+    internal void Pose(KeeperGrip grip, float radius, float press, float blend, Vector3? usePad)
     {
         if (!float.IsFinite(radius) || radius < 0) throw new ArgumentOutOfRangeException(nameof(radius));
-        if (_grip != grip || _radius != radius || _press != press)
+        if (_grip != grip || _radius != radius || _press != press || _usePad != usePad)
         {
             _grip = grip;
             _radius = radius;
             _press = press;
+            _usePad = usePad;
             float restRadius = _hand == KeeperHand.Left ? RadioRadius : BailRadius;
             // Relative change of circumference makes opening for a fat grip progressively less sensitive.
             float wrap = Mathf.Clamp(.40f * Mathf.Log((radius + .014f) / (restRadius + .014f)), -.29f, .65f);
-            foreach (var digit in _digits) digit.Target(grip, radius, wrap, Mathf.Clamp(press, 0, 1));
+            foreach (var digit in _digits) digit.Target(grip, radius, wrap, Mathf.Clamp(press, 0, 1), usePad);
         }
         foreach (var digit in _digits) digit.Blend(blend);
     }
 
     private sealed class Digit
     {
+        private const float PadThickness = .004f, KnuckleThickness = .009f;
+        private static readonly float DistalBearing = Mathf.DegToRad(52);
+        private static readonly float MinJointDot = Mathf.Cos(Mathf.DegToRad(142));
         private readonly Skeleton3D _rig;
+        private readonly bool _left;
         private readonly int _index, _base, _middle, _tip;
         private readonly Vector3 _basePosition, _proximal, _intermediate, _distal, _axis, _fanAxis, _socket, _opposition;
         private readonly Vector3 _openAngles;
@@ -54,10 +60,10 @@ internal sealed class KeeperFingers
             _intermediate = rig.GetBoneRest(_tip).Origin;
             _distal = rig.GetBoneRest(Joint("Pad")).Origin;
             _socket = KeeperArmSolver.SocketOffset(hand);
-            bool left = hand == KeeperHand.Left;
-            _opposition = (left ? new Vector3(.16f,.26f,-.95f) : new Vector3(.1f,.91f,-.34f)).Normalized();
-            _axis = index == 4 ? (left ? Vector3.Back : Vector3.Up) : (left ? Vector3.Up : Vector3.Right);
-            Vector3 straight = index == 4 ? (left ? new(-.40f,.80f,-.32f) : new(-.75f,-.31f,-.55f)) : Vector3.Forward;
+            _left = hand == KeeperHand.Left;
+            _opposition = (_left ? new Vector3(.16f,.26f,-.95f) : new Vector3(.1f,.91f,-.34f)).Normalized();
+            _axis = index == 4 ? (_left ? Vector3.Back : Vector3.Up) : (_left ? Vector3.Up : Vector3.Right);
+            Vector3 straight = index == 4 ? (_left ? new(-.40f,.80f,-.32f) : new(-.75f,-.31f,-.55f)) : Vector3.Forward;
             _fanAxis = _axis.Cross(straight).Normalized();
             _openAngles = OpeningAngles(straight);
         }
@@ -72,14 +78,30 @@ internal sealed class KeeperFingers
             return new(proximal, Mathf.AngleDifference(proximal, middle), Mathf.AngleDifference(middle, distal));
         }
 
-        internal void Target(KeeperGrip grip, float radius, float wrap, float press)
+        internal void Target(KeeperGrip grip, float radius, float wrap, float press, Vector3? usePad)
         {
             bool thumb = _index == 4;
+            bool leftBail = grip == KeeperGrip.Handle && _left;
+            if (!thumb && (grip == KeeperGrip.Cylinder || leftBail) && WrapCylinder(radius)) return;
             if (grip == KeeperGrip.Pinch && (thumb || _index == 0))
             {
                 Pinch(_opposition * (thumb ? -1 : 1), radius);
                 return;
             }
+            SetExtension(grip, wrap);
+            if (!thumb || press <= 0) return;
+            if (usePad is { } contact)
+            {
+                Touch(_socket + contact, _distal.Normalized(), press);
+                return;
+            }
+            _rootTarget = new Quaternion(Vector3.Right, -.31f * press) * _rootTarget;
+            _middleTarget *= new Quaternion(_axis, -.16f * press);
+        }
+
+        private void SetExtension(KeeperGrip grip, float wrap)
+        {
+            bool thumb = _index == 4;
             float extension = grip switch
             {
                 KeeperGrip.Relaxed => thumb ? .48f : .74f - .065f * _index,
@@ -93,28 +115,68 @@ internal sealed class KeeperFingers
             _rootTarget = new Quaternion(_fanAxis, fan * extension) * new Quaternion(_axis, _openAngles.X * extension);
             _middleTarget = new Quaternion(_axis, _openAngles.Y * extension);
             _tipTarget = new Quaternion(_axis, _openAngles.Z * extension);
-            if (!thumb || press <= 0) return;
-            _rootTarget = new Quaternion(Vector3.Right, -.31f * press) * _rootTarget;
-            _middleTarget *= new Quaternion(_axis, -.16f * press);
         }
 
-        private void Pinch(Vector3 outward, float radius)
+        private bool WrapCylinder(float radius)
         {
-            // The two pad bones press opposite faces of the dial. The distal phalanx follows the contact normal.
-            Vector3 pad = _socket + outward * (radius + .004f);
-            Vector3 distal = -outward * _distal.Length();
-            Vector3 delta = pad - distal - _basePosition;
+            // View the handle end-on. Each finger wraps in its own plane along the handle axis.
+            Vector3 inward = _left ? Vector3.Right : Vector3.Down;
+            Vector3 offset = _basePosition - _socket;
+            var root = new Vector2(offset.Dot(inward), offset.Dot(Vector3.Forward));
+            float heading = root.Angle() + Mathf.Pi + Mathf.Asin(Mathf.Min(1, (radius + KnuckleThickness) / root.Length()));
+            var proximal = Vector2.FromAngle(heading) * _proximal.Length();
+            var knuckle = root + proximal;
+            var pad = new Vector2(radius + PadThickness, 0);
+            var endJoint = pad + Vector2.FromAngle(DistalBearing) * _distal.Length();
+            float a = knuckle.Length(), b = endJoint.Length(), c = _intermediate.Length();
+            float cosine = (a*a + b*b - c*c) / (2 * a * b);
+            if (Mathf.Abs(cosine) > 1) return false;
+            // Intersect the middle phalanx's reach circle with the concentric distal-joint circle.
+            float angle = knuckle.Angle() - Mathf.Acos(cosine) - endJoint.Angle();
+            var middle = endJoint.Rotated(angle) - knuckle;
+            var distal = (pad - endJoint).Rotated(angle);
+            var middleDir = middle.Normalized();
+            if (proximal.Normalized().Dot(middleDir) < MinJointDot || distal.Normalized().Dot(middleDir) < MinJointDot)
+                return false;
+            Vector3 InPalm(Vector2 v) => inward * v.X + Vector3.Forward * v.Y;
+            SetLinks(InPalm(proximal), InPalm(middle), InPalm(distal), 1);
+            return true;
+        }
+
+        private void Pinch(Vector3 outward, float radius) =>
+            Touch(_socket + outward * (radius + PadThickness), -outward, 1);
+
+        private void Touch(Vector3 pad, Vector3 direction, float pressure)
+        {
             float first = _proximal.Length(), second = _intermediate.Length();
-            float span = Mathf.Clamp(delta.Length(), Mathf.Abs(first - second) + .0005f, first + second - .0005f);
+            float last = _distal.Length();
+            Vector3 reach = pad - _basePosition;
+            float distance = Mathf.Clamp(reach.Length(), .001f, first + second + last - .001f);
+            Vector3 ray = reach.LengthSquared() > .000001f ? reach.Normalized() : _proximal.Normalized();
+            float span = Mathf.Clamp((ray * distance - direction * last).Length(),
+                Mathf.Abs(first - second) + .0005f, first + second - .0005f);
+            float cosine = Mathf.Clamp((distance*distance + last*last - span*span) / (2*distance*last), -1, 1);
+            var normal = direction.Slide(ray);
+            if (normal.LengthSquared() < .000001f) normal = _fanAxis.Slide(ray);
+            var distal = last * (ray * cosine + normal.Normalized() * Mathf.Sqrt(1 - cosine*cosine));
+            Vector3 delta = ray * distance - distal;
+            span = delta.Length();
             var axis = delta.Normalized();
             var bend = _proximal.Slide(axis);
             if (bend.LengthSquared() < .000001f) bend = _fanAxis.Slide(axis);
             float along = (first*first - second*second + span*span) / (2 * span);
             var proximal = along * axis + bend.Normalized() * Mathf.Sqrt(Mathf.Max(0, first*first - along*along));
-            var middle = new Quaternion(_intermediate.Normalized(), (axis * span - proximal).Normalized());
-            _rootTarget = new Quaternion(_proximal.Normalized(), proximal.Normalized());
-            _middleTarget = _rootTarget.Inverse() * middle;
-            _tipTarget = middle.Inverse() * new Quaternion(_distal.Normalized(), -outward);
+            SetLinks(proximal, delta - proximal, distal, pressure);
+        }
+
+        private void SetLinks(Vector3 proximal, Vector3 intermediate, Vector3 distal, float weight)
+        {
+            var root = new Quaternion(_proximal.Normalized(), proximal.Normalized());
+            var middle = new Quaternion(_intermediate.Normalized(), intermediate.Normalized());
+            var end = new Quaternion(_distal.Normalized(), distal.Normalized());
+            _rootTarget = weight == 1 ? root : _rootTarget.Slerp(root, weight);
+            _middleTarget = weight == 1 ? root.Inverse() * middle : _middleTarget.Slerp(root.Inverse() * middle, weight);
+            _tipTarget = weight == 1 ? middle.Inverse() * end : _tipTarget.Slerp(middle.Inverse() * end, weight);
         }
 
         internal void Blend(float weight)
