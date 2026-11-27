@@ -67,9 +67,8 @@ public partial class VoyageRouteReplay : Node
         try
         {
             await OpenPatrol();
-            bool walk = HasOption("walk");
-            if (walk) await RunWalkingProbe();
-            if (!walk || HasOption("probe")) await RunSailingReplay();
+            if (HasOption("cloud-wall")) await RunCloudWallReplay();
+            else await RunPatrolReplay();
         }
         catch (Exception failure)
         {
@@ -81,6 +80,13 @@ public partial class VoyageRouteReplay : Node
         var tree = _tree;
         StopFrameClock();
         tree.Quit(exitCode);
+    }
+
+    private async Task RunPatrolReplay()
+    {
+        bool walk = HasOption("walk");
+        if (walk) await RunWalkingProbe();
+        if (!walk || HasOption("probe")) await RunSailingReplay();
     }
 
     private async Task ClosePatrol()
@@ -121,9 +127,11 @@ public partial class VoyageRouteReplay : Node
 
     private async Task OpenPatrol()
     {
-        if (HasOption("budget-10ms")) ConfigureBudgetWindow();
+        if (HasOption("budget-10ms") || HasOption("cloud-wall")) ConfigureBudgetWindow();
         _game = GD.Load<PackedScene>(GamePath).Instantiate<Main>();
         _game.VoyageSavePath = $"user://voyage-replay-{Guid.NewGuid():N}.json";
+        if (HasOption("cloud-wall"))
+            _game.GetNode<SettingsPanel>("SettingsPanel").ConfigPath = $"user://wall-replay-settings-{Guid.NewGuid():N}.cfg";
         _game.SuspendOnFocusLoss = false;
         Root.AddChild(_game);
         _streaming = Runtime.GetNode<VoyageStreaming>("Sectors");

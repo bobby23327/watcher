@@ -5,7 +5,7 @@ using System.Threading.Tasks;
 
 public partial class CloudRenderReplay : AsyncSceneTest
 {
-    private enum Shot { FairDeck, LowSun, SquallDeck, Mammatus, Supercell, CameraCut, Rails }
+    private enum Shot { FairDeck, LowSun, SquallDeck, Mammatus, Supercell, CameraCut, Rails, WallFront, WallGrazing, WallInterior, WallFlash }
     private enum CaptureMode { All, Timing, Images, Horizon }
     private enum HorizonFilter { Unpainted, Everyday, Landscape }
     private enum HorizonMotion { Wind, Turn }
@@ -49,13 +49,22 @@ public partial class CloudRenderReplay : AsyncSceneTest
         _timestamps = new(RenderingServer.GetRenderingDevice() ?? throw new NotSupportedException("Cloud replay needs Forward+."));
         Setup();
         if (mode == CaptureMode.Horizon) await ReplayHorizon(args);
-        else foreach (var shot in SelectCases<Shot>(args))
+        else foreach (var shot in SelectShots(args))
         {
             await Prepare(shot);
             if (mode != CaptureMode.Timing) await ReadImages(shot);
             if (mode != CaptureMode.Images) await Measure(shot);
         }
         Quit();
+    }
+
+    private static Shot[] SelectShots(string[] args)
+    {
+        if (args.Length < 3)
+            return [Shot.FairDeck, Shot.LowSun, Shot.SquallDeck, Shot.Mammatus, Shot.Supercell, Shot.CameraCut, Shot.Rails];
+        if (string.Equals(args[2], "wall", StringComparison.OrdinalIgnoreCase))
+            return [Shot.WallFront, Shot.WallGrazing, Shot.WallInterior, Shot.WallFlash];
+        return SelectCases<Shot>(args);
     }
 
     private static T[] SelectCases<T>(string[] args) where T : struct, Enum
@@ -109,6 +118,24 @@ public partial class CloudRenderReplay : AsyncSceneTest
         sky.SetShaderParameter("cell_axis", new Vector2(0.8f, -0.6f));
         sky.SetShaderParameter("mammatus_cover", shot == Shot.Mammatus ? 1f : 0f);
         if (shot == Shot.Mammatus) _air.UpdatePouches(ReplayCloudClock);
+        ConfigureWall(sky, shot);
+    }
+
+    private static void ConfigureWall(ShaderMaterial sky, Shot shot)
+    {
+        float depthKm = shot switch
+        {
+            Shot.WallFront => -2.2f,
+            Shot.WallGrazing => -0.2f,
+            Shot.WallInterior or Shot.WallFlash => 4f,
+            _ => 0f,
+        };
+        sky.SetShaderParameter("cloud_wall_front", depthKm != 0f ? new Vector4(0, 1, depthKm, 1) : Vector4.Zero);
+        sky.SetShaderParameter("cloud_wall_motion", new Vector4(0, 0, 125, 0.23f));
+        sky.SetShaderParameter("lightning", shot == Shot.WallFlash ? 0.85f : 0f);
+        if (shot != Shot.WallFlash) return;
+        sky.SetShaderParameter("lightning_cloud_km", new Vector3(0.4f, 0.82f, -1.4f));
+        sky.SetShaderParameter("lightning_radius_km", 2.8f);
     }
 
     private async Task ReplayHorizon(string[] args)
@@ -183,13 +210,20 @@ public partial class CloudRenderReplay : AsyncSceneTest
 
     private void Pose(Shot shot, int index)
     {
-        var eye = shot == Shot.CameraCut ? ShoreEye + Vector3.Right * (index % 2 * 120f) : ShoreEye;
+        var eye = shot switch
+        {
+            Shot.CameraCut => ShoreEye + Vector3.Right * (index % 2 * 120f),
+            Shot.WallGrazing => new Vector3(index * 0.2f, 2.4f, 0f),
+            _ => ShoreEye,
+        };
         Vector3 heading = shot switch
         {
             Shot.FairDeck or Shot.Rails => new(0.20f, 0.85f, -1f),
             Shot.LowSun => new(0.39f, 0.16f, -1f),
             Shot.SquallDeck => new(-0.15f, 0.46f, -1f),
             Shot.Mammatus => new(0.20f, 0.66f, -1f),
+            Shot.WallGrazing => new(1f, 0.07f, -0.09f),
+            Shot.WallFront or Shot.WallInterior or Shot.WallFlash => new(0.12f, 0.18f, -1f),
             _ => new(0.14f, 0.26f, -1f),
         };
         _camera.LookAtFromPosition(eye, eye + heading, Vector3.Up);
@@ -279,7 +313,8 @@ public partial class CloudRenderReplay : AsyncSceneTest
         using var image = ReadLinearImage();
         image.Convert(Image.Format.Rgbaf);
         File.WriteAllBytes(Path.Combine(_output, name + ".rgba32f"), image.GetData());
-        if (name is nameof(Shot.LowSun) or nameof(Shot.SquallDeck) or "rails-0") WritePreview(image, Path.Combine(_output, name + ".png"));
+        if (name is nameof(Shot.LowSun) or nameof(Shot.SquallDeck) or "rails-0" || name.StartsWith("Wall", StringComparison.Ordinal))
+            WritePreview(image, Path.Combine(_output, name + ".png"));
     }
 
     private Image ReadLinearImage()
