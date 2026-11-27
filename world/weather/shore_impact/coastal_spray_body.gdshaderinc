@@ -1,6 +1,8 @@
 uniform sampler2D surge_body : repeat_disable, filter_linear;
 
 const vec2 BREAKER_DEPTH_M = vec2(1.8, 7.0);
+const vec2 BODY_ROOT_BLEND_V = vec2(0.05, 0.23);
+const float BODY_ROOT_OVERLAP_M = 0.24;
 const float WATER_FRESNEL_F0 = 0.0204;
 
 int mirrored_body_vertex(int index) {
@@ -23,6 +25,17 @@ vec3 breaker_lip_displacement(vec4 parcel, vec3 outward) {
     return (WORLD_UP + 0.48 * outward) * separation;
 }
 
+vec2 body_water_contact(vec3 coast, float atlas_v, float launch_m, float height_m) {
+    float clearance = coast.y - u_TideLevel;
+    float root = 1.0 - smoothstep(BODY_ROOT_BLEND_V.x, BODY_ROOT_BLEND_V.y, ATLAS_WATERLINE_V - atlas_v);
+    if (!use_spray_history || (root <= 0.0 && clearance >= FULL_CONTACT_HEIGHT_M)) return vec2(coast.y, clearance);
+    float water_m = spray_water_height(coast.xz);
+    // Bury the bottom of the baked root band while the free crest keeps its launch trajectory.
+    float root_top_m = launch_m + BODY_ROOT_BLEND_V.x * height_m;
+    float y = coast.y + root * min(0.0, water_m - BODY_ROOT_OVERLAP_M - root_top_m);
+    return vec2(y, y - water_m);
+}
+
 SprayDrawPose project_water_body(vec3 origin, vec3 outward, float age, int index, mat3 frame, mat4 view, mat4 projection) {
     bool mirror = surge_side() < 0.0;
     if (mirror) index = mirrored_body_vertex(index);
@@ -35,13 +48,14 @@ SprayDrawPose project_water_body(vec3 origin, vec3 outward, float age, int index
     offset += breaker_lip_displacement(parcel, outward);
     vec3 coast = (coast_from_world * vec4(origin + offset + outward * ((parcel.z - 0.5) * depth_m), 1.0)).xyz;
     coast = keep_surge_off_rock(coast);
+    vec2 dimensions = surge_dimensions();
+    vec2 contact = body_water_contact(coast, parcel.y, coast.y - offset.y, dimensions.y);
+    coast.y = contact.x;
     vec3 point = (view * inverse(coast_from_world) * vec4(coast, 1.0)).xyz;
-    normal /= vec3(surge_dimensions(), depth_m);
+    normal /= vec3(dimensions, depth_m);
     normal.xy -= normal.z * wing_slopes(parcel.xy);
     vec3 optical_normal = normalize(mat3(view) * frame * normal) * (0.12 + 0.88 * parcel.a);
-    float clearance = coast.y - u_TideLevel;
-    if (use_spray_history && clearance < FULL_CONTACT_HEIGHT_M) clearance = coast.y - spray_water_height(coast.xz);
-    return SprayDrawPose(projection * vec4(point, 1.0), point, mat3(view) * frame, optical_normal, vec4(coast, clearance));
+    return SprayDrawPose(projection * vec4(point, 1.0), point, mat3(view) * frame, optical_normal, vec4(coast, contact.y));
 }
 
 struct BodySurface { vec3 color; vec3 normal; float opacity; float foam; };

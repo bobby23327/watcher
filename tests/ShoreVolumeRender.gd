@@ -38,6 +38,13 @@ const SURGE_FORM_AGE_S := 2.4
 const SURGE_FALL_AGE_S := 3.7
 const ROOT_VIEW_HEIGHT_M := 18.0
 const ROOT_WATER_LEVELS_M := [-0.45, -2.6]
+const BODY_PROBE_VIEW_HEIGHT_M := 40.0
+const BODY_WATERLINE_TOLERANCE_M := 0.25
+const NEAR_CROWN_RANGE_M := 32.0
+const HANDOFF_CROWN_RANGE_M := 52.0
+const DISTANT_CROWN_RANGE_M := 86.0
+const MIN_CROWN_WIDTH_M := 9.0
+const MAX_CROWN_HEIGHT_M := 16.0
 const OVERHEAD_HEIGHT_M := 38.0
 const OVERHEAD_VIEW_HEIGHT_M := 28.0
 const OVERHEAD_FOCUS_M := Vector3(0.0, 0.0, 6.0)
@@ -83,6 +90,7 @@ const MOCK_DISTANCE_BAND_M := 2.5
 class SurgeFrame:
 	var mass := 0.0
 	var x_moment := 0.0
+	var bounds := Rect2i()
 	var extent_m := Vector2.ZERO
 	var behind_wall := 0.0
 	var in_front_of_wall := 0.0
@@ -112,7 +120,7 @@ func run() -> void:
 			quit(1)
 			return
 	for probe: Callable in [check_column_normals, check_filament_detail, check_mist_drift, check_surge,
-			check_overhead, check_mist_lighting, check_crest_volume]:
+			check_overhead, check_mist_lighting, check_crest_volume, check_water_body_root, check_crown_proportions]:
 		if not await probe.call():
 			push_error("Coastal spray regression failed in %s." % probe.get_method())
 			quit(1)
@@ -428,6 +436,84 @@ func water_body_mesh() -> Mesh:
 	return mesh
 
 
+func check_water_body_root() -> bool:
+	var material := spray.material_override as ShaderMaterial
+	set_surge_environment(material)
+	material.set_shader_parameter("fft_sea_gains", Vector2.RIGHT)
+	var sheet := spray.multimesh.mesh
+	spray.multimesh.mesh = water_body_mesh()
+	set_surge_history([CROWN], [DEEP_HEAD_ON], [CREST_INSTANCE_BASE])
+	eye.set_orthogonal(BODY_PROBE_VIEW_HEIGHT_M, 0.05, 120.0)
+	var aim := Vector3(0.0, 13.0, 0.0)
+	eye.look_at_from_position(aim + Vector3.BACK * 32.0, aim)
+	var water := add_root_test_water()
+	var erupting := await check_body_waterline(water, material, SURGE_FORM_AGE_S)
+	var falling := await check_body_waterline(water, material, SURGE_FALL_AGE_S)
+	water.queue_free()
+	spray.multimesh.mesh = sheet
+	return erupting and falling
+
+
+func add_root_test_water() -> MeshInstance3D:
+	var water := MeshInstance3D.new()
+	var mesh := BoxMesh.new()
+	mesh.size = Vector3.ONE * BODY_PROBE_VIEW_HEIGHT_M
+	var material := StandardMaterial3D.new()
+	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	material.albedo_color = Color(0.04, 0.24, 0.30)
+	water.mesh = mesh
+	water.material_override = material
+	field.add_child(water)
+	return water
+
+
+func check_body_waterline(water: MeshInstance3D, material: ShaderMaterial, age: float) -> bool:
+	var metrics := PackedVector2Array()
+	for level: float in ROOT_WATER_LEVELS_M:
+		water.position.y = level - BODY_PROBE_VIEW_HEIGHT_M * 0.5
+		material.set_shader_parameter("fft_sea_field", uniform_sea_height(level))
+		spray.hide()
+		var bare := await capture()
+		spray.show()
+		var image := await surge_at(age)
+		var bounds := measure_surge(image, bare).bounds
+		var sea_row := eye.unproject_position(Vector3(0.0, level, 0.0)).y
+		var meters_per_pixel := eye.size / image.get_height()
+		var gap := (sea_row - bounds.end.y) * meters_per_pixel
+		print("Closed water at %.2fs and sea level %.2fm: visible root gap %.2fm." % [age, level, gap])
+		save_optics_frame(image, "body-root-%.2f-%.2f" % [age, level])
+		if not bounds.has_area(): return false
+		metrics.append(Vector2(gap, bounds.position.y * meters_per_pixel))
+	return maxf(metrics[0].x, metrics[1].x) <= BODY_WATERLINE_TOLERANCE_M \
+		and absf(metrics[0].y - metrics[1].y) <= BODY_WATERLINE_TOLERANCE_M
+
+
+func check_crown_proportions() -> bool:
+	set_surge_environment(spray.material_override as ShaderMaterial)
+	var sheet := spray.multimesh.mesh
+	var body := water_body_mesh()
+	var near := await crown_extent(body, CREST_INSTANCE_BASE, NEAR_CROWN_RANGE_M, "proportion-near-body")
+	var handoff := await crown_extent(body, CREST_INSTANCE_BASE, HANDOFF_CROWN_RANGE_M, "proportion-handoff-body")
+	var distant := await crown_extent(sheet, SURGE_LEAD_LANE, DISTANT_CROWN_RANGE_M, "proportion-distant-sheet")
+	print("Crown width and height: near body %s m, handoff body %s m, distant sheet %s m." % [near, handoff, distant])
+	return [near, handoff, distant].all(func(size: Vector2) -> bool:
+		return size.x >= MIN_CROWN_WIDTH_M and size.y > 0.0 and size.y <= minf(size.x, MAX_CROWN_HEIGHT_M))
+
+
+func crown_extent(mesh: Mesh, lane: int, range_m: float, label: String) -> Vector2:
+	eye.set_orthogonal(BODY_PROBE_VIEW_HEIGHT_M, 0.05, 120.0)
+	var aim := Vector3(0.0, 13.0, 0.0)
+	eye.look_at_from_position(aim + Vector3.BACK * range_m, aim)
+	spray.multimesh.mesh = mesh
+	set_surge_history([CROWN], [DEEP_HEAD_ON], [lane])
+	spray.hide()
+	var bare := await capture()
+	spray.show()
+	var frame := await surge_at(SURGE_FORM_AGE_S)
+	save_optics_frame(frame, label)
+	return measure_surge(frame, bare).extent_m
+
+
 func check_closed_body(mesh: Mesh) -> bool:
 	var material := spray.material_override as ShaderMaterial
 	var atlas: Texture2D = material.get_shader_parameter("surge_body")
@@ -538,10 +624,10 @@ func save_frame(frame: Image, label: String, folder: String, flag: String) -> vo
 
 func measure_surge(frame: Image, bare: Image, wall_pixel: int = -1) -> SurgeFrame:
 	var result := SurgeFrame.new()
-	var low := Vector2i(SIDE, SIDE)
+	var low := frame.get_size()
 	var high := -Vector2i.ONE
-	for y in SIDE:
-		for x in SIDE:
+	for y in frame.get_height():
+		for x in frame.get_width():
 			var contrast := absf(frame.get_pixel(x, y).get_luminance() - bare.get_pixel(x, y).get_luminance())
 			result.mass += contrast
 			result.x_moment += contrast * (x + 0.5)
@@ -551,7 +637,8 @@ func measure_surge(frame: Image, bare: Image, wall_pixel: int = -1) -> SurgeFram
 			if contrast > SURGE_SIGNAL:
 				low = low.min(Vector2i(x, y))
 				high = high.max(Vector2i(x, y))
-	result.extent_m = Vector2((high - low + Vector2i.ONE).max(Vector2i.ZERO)) * SURGE_VIEW_HEIGHT_M / SIDE
+	result.bounds = Rect2i(low, (high - low + Vector2i.ONE).max(Vector2i.ZERO))
+	result.extent_m = Vector2(result.bounds.size) * eye.size / frame.get_height()
 	return result
 
 

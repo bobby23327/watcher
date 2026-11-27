@@ -39,10 +39,10 @@ const float COLUMN_SKY_RELIEF = 0.28;
 const float MIN_SPRAY_ALPHA = 0.002;
 const vec3 SOFT_SPRAY_POSITIVE_LIGHT = vec3(0.65, 0.88, 0.72);
 const vec3 SOFT_SPRAY_NEGATIVE_LIGHT = vec3(0.65, 0.44, 0.57);
-const vec2 SMALL_COLUMN_SIZE_M = vec2(1.4, 1.8);
-const vec2 LARGE_COLUMN_SIZE_M = vec2(5.0, 7.7);
-const vec2 SMALL_WING_SIZE_M = vec2(4.5, 6.8);
-const vec2 LARGE_WING_SIZE_M = vec2(18.0, 29.0);
+const vec2 SMALL_COLUMN_SIZE_M = vec2(1.4, 1.5);
+const vec2 LARGE_COLUMN_SIZE_M = vec2(5.0, 5.4);
+const vec2 SMALL_WING_SIZE_M = vec2(4.5, 4.7);
+const vec2 LARGE_WING_SIZE_M = vec2(18.0, 12.0);
 // The surge bake reserves space for its highest droplets and broad landing wings.
 const float SURGE_ATLAS_COVERAGE = 0.80;
 const float SURGE_EDGE_FADE_UV = 0.035;

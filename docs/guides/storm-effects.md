@@ -29,9 +29,9 @@
 
 近处的水帘用 512² BC7 纹理分别保存液丝、水珠和两个表面斜率。细节随图集光流移动，按屏幕像素覆盖的世界范围渐退。密度图的 G、B 通道分别记录体素质量 10% 到 90% 之间的厚度和朝海侧的前深度。25 m 内斜看时，白水核相对外轮廓产生视差。全分辨率水帘贴近波面时逐片元重采样浪高，半分辨率水帘在合成时按场景深度渐隐。80 m 外只混合宏观密度帧。[图集采样](../../world/weather/shore_impact/coastal_spray_profile.gdshaderinc) · [水帘着色](../../world/weather/shore_impact/coastal_spray_surface.gdshaderinc)
 
-强浪的稠密部分在主视口绘制成闭合水体。离线从三维粒子质量场取 23 道沿岸截面，每道沿 24 个方向寻找水体边界，再封闭两端。每个水体有 554 个顶点、1,104 个三角形。位置、法线和截面弦长随波钟在相邻帧间插值。运行时弦长控制透射，法线控制掠射反光，高处混入的空气打散浪唇。全分和半分都保留这层原生几何，低密度水帘补足卷边和回落的白沫。[三维水体重建](../../world/weather/shore_impact/authoring/bake_surge_body.py) · [水体着色](../../world/weather/shore_impact/coastal_spray_body.gdshaderinc)
+强浪的稠密部分在主视口绘制成闭合水体。离线从三维粒子质量场取 23 道沿岸截面，每道沿 24 个方向寻找水体边界，再封闭两端。每个水体有 554 个顶点、1,104 个三角形。位置、法线和截面弦长随波钟在相邻帧间插值。运行时弦长控制透射，法线控制掠射反光，高处混入的空气打散浪唇。退浪时，根部顶点按各自位置重采样实时波面并向下延伸，给最低一段留出 0.24 m 的水下搭接余量，越往上拉伸越弱。浪冠沿起跳轨迹运动。全分和半分都保留这层原生几何，低密度水帘补足卷边和回落的白沫。[三维水体重建](../../world/weather/shore_impact/authoring/bake_surge_body.py) · [水体顶点与着色](../../world/weather/shore_impact/coastal_spray_body.gdshaderinc)
 
-相机周围 5 × 5 个 32 m 方格各选最多两道浪击，按能量、距离和波龄排序。未入选的岸点继续绘制原有水帘。40–64 m 之间，闭合水体平滑交回水帘。40 m 内从浪冠和侧翼释放碎滴，继承浪唇速度并按粒径受风。弹道数量随强度从 24 增至最多 180。D3D12 与 Vulkan 共用这份 GPU 选择表，沿用三个撞击历史槽，冻结和回拨与浪钟同步。[近景选择](../../world/weather/shore_impact/select_coastal_crests.glsl) · [近景批次](../../world/weather/shore_impact/CoastalSurgeCrests.cs) · [碎滴运动](../../world/weather/shore_impact/coastal_spray_rim.gdshaderinc)
+相机周围 5 × 5 个 32 m 方格各选最多两道浪击，按能量、距离和波龄排序。未入选的岸点继续绘制水帘。40–64 m 之间，闭合水体平滑交回水帘。两层共用 4.5 × 4.7 m 到 18 × 12 m 的标称宽高，再按形态与图集轮廓塑形。普通水柱的标称高度为 1.5–5.4 m。40 m 内从浪冠和侧翼释放碎滴，继承浪唇速度并按粒径受风。弹道数量随强度从 24 增至最多 180。D3D12 与 Vulkan 共用这份 GPU 选择表，沿用三个撞击历史槽，冻结和回拨与浪钟同步。[近景选择](../../world/weather/shore_impact/select_coastal_crests.glsl) · [近景批次](../../world/weather/shore_impact/CoastalSurgeCrests.cs) · [水帘与浪体的尺寸](../../world/weather/shore_impact/coastal_spray_motion.gdshaderinc) · [碎滴运动](../../world/weather/shore_impact/coastal_spray_rim.gdshaderinc)
 
 岩岸回流水沫由主海面绘制。撞击水落下后，海侧的泡沫输运场得到一次延迟补给。泡沫前缘从岩脚向外展开，随后随局部水流平流、扩散和衰减。全分和半分辨率两档都采样这份海面历史。[海面泡沫输运](../../world/weather/foam_transport.gdshader) · [回流水沫回归](../../tests/ShoreRockFilmTest.cs)
 
