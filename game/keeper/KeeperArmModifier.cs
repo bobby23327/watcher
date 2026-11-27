@@ -3,7 +3,7 @@ using Godot;
 internal enum KeeperHandPoseSource { Carry, Relaxed, Swim, Shield, Brace, Support, Device, Transfer }
 
 internal readonly record struct KeeperPalmPose(Transform3D Palm, KeeperGrip Grip, float Radius = .023f,
-    float Press = 0, KeeperHandPoseSource Source = KeeperHandPoseSource.Relaxed, Vector3? UsePad = null);
+    float Press = 0, KeeperHandPoseSource Source = KeeperHandPoseSource.Relaxed, Vector3? UsePad = null, float SwimCup = 0);
 
 internal partial class KeeperArmModifier : SkeletonModifier3D
 {
@@ -36,5 +36,5 @@ internal partial class KeeperArmModifier : SkeletonModifier3D
     }
 
     private void Solve(KeeperArmSolver arm, KeeperPalmPose pose) =>
-        arm.Solve(pose.Palm, pose.Grip, pose.Radius, pose.Press, _fingerBlend, pose.UsePad);
+        arm.Solve(pose.Palm, pose.Grip, pose.Radius, pose.Press, _fingerBlend, pose.UsePad, pose.SwimCup);
 }

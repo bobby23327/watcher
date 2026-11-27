@@ -7,7 +7,7 @@ internal sealed class KeeperFingers
     private readonly Digit[] _digits = new Digit[5];
     private readonly KeeperHand _hand;
     private KeeperGrip _grip;
-    private float _radius = -1, _press;
+    private float _radius = -1, _press, _swimCup;
     private Vector3? _usePad;
 
     internal KeeperFingers(Skeleton3D rig, KeeperHand hand, string suffix)
@@ -19,19 +19,25 @@ internal sealed class KeeperFingers
             _digits[i] = new Digit(rig, hand, suffix, i, toHand);
     }
 
-    internal void Pose(KeeperGrip grip, float radius, float press, float blend, Vector3? usePad)
+    internal void Pose(KeeperGrip grip, float radius, float press, float blend, Vector3? usePad, float swimCup)
     {
         if (!float.IsFinite(radius) || radius < 0) throw new ArgumentOutOfRangeException(nameof(radius));
-        if (_grip != grip || _radius != radius || _press != press || _usePad != usePad)
+        if (_grip != grip || _radius != radius || _press != press || _usePad != usePad || _swimCup != swimCup)
         {
             _grip = grip;
             _radius = radius;
             _press = press;
             _usePad = usePad;
-            float restRadius = _hand == KeeperHand.Left ? RadioRadius : BailRadius;
-            // Relative change of circumference makes opening for a fat grip progressively less sensitive.
-            float wrap = Mathf.Clamp(.40f * Mathf.Log((radius + .014f) / (restRadius + .014f)), -.29f, .65f);
-            foreach (var digit in _digits) digit.Target(grip, radius, wrap, Mathf.Clamp(press, 0, 1), usePad);
+            _swimCup = swimCup;
+            if (grip == KeeperGrip.Swim)
+                foreach (var digit in _digits) digit.Swim(swimCup);
+            else
+            {
+                float restRadius = _hand == KeeperHand.Left ? RadioRadius : BailRadius;
+                // Relative change of circumference makes opening for a fat grip progressively less sensitive.
+                float wrap = Mathf.Clamp(.40f * Mathf.Log((radius + .014f) / (restRadius + .014f)), -.29f, .65f);
+                foreach (var digit in _digits) digit.Target(grip, radius, wrap, Mathf.Clamp(press, 0, 1), usePad);
+            }
         }
         foreach (var digit in _digits) digit.Blend(blend);
     }
@@ -46,6 +52,9 @@ internal sealed class KeeperFingers
         private readonly int _index, _base, _middle, _tip;
         private readonly Vector3 _basePosition, _proximal, _intermediate, _distal, _axis, _fanAxis, _socket, _opposition;
         private readonly Vector3 _openAngles;
+        private readonly float _thumbToIndex;
+        private readonly record struct Joints(Quaternion Base, Quaternion Middle, Quaternion Tip);
+        private readonly Joints _glide, _catch;
         private Quaternion _rootTarget, _middleTarget, _tipTarget;
         private Quaternion _rootPose = Quaternion.Identity, _middlePose = Quaternion.Identity, _tipPose = Quaternion.Identity;
 
@@ -66,6 +75,54 @@ internal sealed class KeeperFingers
             Vector3 straight = index == 4 ? (_left ? new(-.40f,.80f,-.32f) : new(-.75f,-.31f,-.55f)) : Vector3.Forward;
             _fanAxis = _axis.Cross(straight).Normalized();
             _openAngles = OpeningAngles(straight);
+            if (index == 4)
+            {
+                var indexBase = toHand * rig.GetBoneGlobalRest(KeeperBody.RequireBone(rig, "Digit0" + suffix)).Origin;
+                _thumbToIndex = (indexBase - _basePosition).Dot(_left ? Vector3.Up : Vector3.Left);
+            }
+            _glide = SwimShape(false);
+            _catch = SwimShape(true);
+        }
+
+        private Joints SwimShape(bool catching)
+        {
+            var palm = _left ? Vector3.Right : Vector3.Down;
+            var thumbSide = _left ? Vector3.Up : Vector3.Left;
+            bool thumb = _index == 4;
+            float baseFlex = (catching ? 13 : 3) + (thumb ? 2 : _index * 1.5f);
+            float middleFlex = baseFlex + (catching ? 14 : 5) + (thumb ? 0 : _index);
+            float tipFlex = middleFlex + (catching ? 9 : 4);
+            float spread = thumb ? ThumbSpread(catching, baseFlex, middleFlex, tipFlex)
+                : Mathf.DegToRad((1.5f - _index) * (catching ? 2.3f : 1.4f));
+            var straight = Vector3.Forward * Mathf.Cos(spread) + thumbSide * Mathf.Sin(spread);
+            var hinge = straight.Cross(palm).Normalized();
+            Quaternion Align(Vector3 link, float degrees)
+            {
+                var direction = straight.Rotated(hinge, Mathf.DegToRad(degrees));
+                // Keep the stitched sides facing across the digit even when the curled bind tip points backward.
+                var basis = Basis.LookingAt(direction, hinge) * Basis.LookingAt(link.Normalized(), -_axis).Transposed();
+                return basis.GetRotationQuaternion();
+            }
+            var root = Align(_proximal, baseFlex);
+            var middle = Align(_intermediate, middleFlex);
+            var tip = Align(_distal, tipFlex);
+            return new(root, root.Inverse() * middle, middle.Inverse() * tip);
+        }
+
+        private float ThumbSpread(bool catching, float baseFlex, float middleFlex, float tipFlex)
+        {
+            // The two tool grips place the thumb roots at different distances from the index knuckle.
+            float span = _proximal.Length() * Mathf.Cos(Mathf.DegToRad(baseFlex))
+                + _intermediate.Length() * Mathf.Cos(Mathf.DegToRad(middleFlex))
+                + _distal.Length() * Mathf.Cos(Mathf.DegToRad(tipFlex));
+            return Mathf.Asin(Mathf.Clamp((_thumbToIndex + (catching ? .011f : .020f)) / span, -1, 1));
+        }
+
+        internal void Swim(float cup)
+        {
+            _rootTarget = _glide.Base.Slerp(_catch.Base, cup);
+            _middleTarget = _glide.Middle.Slerp(_catch.Middle, cup);
+            _tipTarget = _glide.Tip.Slerp(_catch.Tip, cup);
         }
 
         private Vector3 OpeningAngles(Vector3 straight)

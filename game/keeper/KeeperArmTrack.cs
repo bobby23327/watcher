@@ -83,7 +83,7 @@ internal sealed class KeeperArmTrack
         if (contact is { } c) return new(toRig * c.WorldPalm, c.Grip, c.Radius, c.Press,
             support ? KeeperHandPoseSource.Support : KeeperHandPoseSource.Device);
         if (motion.Swim.Water > .04f)
-            return new(motion.Swim.Palm(_hand, SurveyWalker.EyeHeight - motion.Drop), KeeperGrip.Palm, Source: KeeperHandPoseSource.Swim);
+            return motion.Swim.Palm(_hand, SurveyWalker.EyeHeight - motion.Drop);
         if (held != null)
             return new(motion.Carry(_hand, held), held.Profile.Grip, held.Profile.GripRadius, held.ThumbPress,
                 KeeperHandPoseSource.Carry, held.TryGetUsePoint(_hand, out var pad) ? pad : null);

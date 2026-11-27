@@ -525,6 +525,9 @@ public partial class KeeperEquipmentTest : WatchStartupTest
             CheckReach(bones, right, Right, "R");
             CheckFingers(bones, left, "L");
             CheckFingers(bones, right, "R");
+            CheckSwimFingers(bones, left, Left);
+            CheckSwimFingers(bones, right, Right);
+            CheckGloveFit(bones, left);
             if (measure) ProfileArmSolve(left, right);
         }
         finally { mannequin.Free(); }
@@ -565,6 +568,59 @@ public partial class KeeperEquipmentTest : WatchStartupTest
         arm.Solve(target, KeeperGrip.Palm, .03f, 0, 1);
         var span = bones.GetBoneGlobalPose(shoulder).Origin.DistanceTo(bones.GetBoneGlobalPose(wrist).Origin);
         Require(float.IsFinite(span) && span < upper + lower, $"{side} overextended or produced an invalid wrist.");
+    }
+
+    private static void CheckSwimFingers(Skeleton3D bones, KeeperArmSolver arm, KeeperHand hand)
+    {
+        string suffix = hand == Left ? "L" : "R";
+        int wrist = bones.FindBone("Hand" + suffix);
+        float glideFlex = 0;
+        foreach (float cup in new[] { 0f, .5f, 1f })
+        {
+            arm.Solve(arm.RestPalm, KeeperGrip.Swim, 0, 0, 1, swimCup: cup);
+            var pose = bones.GetBoneGlobalPose(wrist);
+            var palmFace = pose.Basis * (hand == Left ? Vector3.Right : Vector3.Down);
+            var thumbSide = pose.Basis * (hand == Left ? Vector3.Up : Vector3.Left);
+            float flex = 0;
+            for (int i = 0; i < 5; i++)
+            {
+                Vector3 Joint(string bone) => bones.GetBoneGlobalPose(bones.FindBone($"{bone}{i}{suffix}")).Origin;
+                var root = Joint("Digit");
+                var first = root.DirectionTo(Joint("Middle"));
+                var second = Joint("Middle").DirectionTo(Joint("Tip"));
+                var last = Joint("Tip").DirectionTo(Joint("Pad"));
+                Require(first.Dot(palmFace) > .02f && (second-first).Dot(palmFace) > .025f &&
+                    (last-second).Dot(palmFace) > .025f, $"{suffix} digit {i} bends back at swim cup {cup}.");
+                if (i == 4)
+                {
+                    var index = bones.GetBoneGlobalPose(bones.FindBone("Digit0" + suffix)).Origin;
+                    Require((Joint("Pad") - index).Dot(thumbSide) > .009f, $"The swimming {suffix} thumb hid under the palm.");
+                }
+                flex += last.Dot(palmFace);
+            }
+            if (cup > 0) Require(flex > glideFlex + .65f, "The glove did not cup on the catch.");
+            glideFlex = flex;
+        }
+    }
+
+    private static void CheckGloveFit(Skeleton3D bones, KeeperArmSolver left)
+    {
+        float Length(int digit, string side) => new[] { "Middle", "Tip", "Pad" }.Sum(
+            name => bones.GetBoneRest(bones.FindBone($"{name}{digit}{side}")).Origin.Length());
+        for (int i = 0; i < 5; i++)
+            Require(Mathf.Abs(Length(i, "L") - Length(i, "R")) < .005f, $"Mismatched glove lengths on digit {i}.");
+        foreach (var (grip, radius) in new[] { (KeeperGrip.Cylinder, .018f), (KeeperGrip.Handle, .0046f) })
+        {
+            left.Solve(left.RestPalm, grip, radius, 0, 1);
+            var wrist = bones.GetBoneGlobalPose(bones.FindBone("HandL")).AffineInverse();
+            for (int i = 0; i < 4; i++)
+            {
+                var pad = wrist * bones.GetBoneGlobalPose(bones.FindBone($"Pad{i}L")).Origin;
+                var offset = pad - KeeperArmSolver.SocketOffset(Left);
+                float gap = new Vector2(offset.X, offset.Z).Length() - radius;
+                Require(Mathf.Abs(gap - .004f) < .001f, $"Left finger {i} missed {grip} by {gap:F3} m.");
+            }
+        }
     }
 
     private static void ProfileArmSolve(KeeperArmSolver left, KeeperArmSolver right)

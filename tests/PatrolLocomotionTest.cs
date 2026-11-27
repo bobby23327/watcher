@@ -181,7 +181,11 @@ public partial class PatrolLocomotionTest : AsyncSceneTest
             Require(l.X < 0 && r.X > 0, $"Swimming palms crossed: {l}, {r}.");
             bool forward = r.X < .16f && r.Z < -.44f;
             if (stage == 0 && forward && !wasForward) { stage++; started = i; }
-            else if (stage == 1 && r.X > .35f) stage++;
+            else if (stage == 1 && r.X > .35f)
+            {
+                CheckCatchFaces(rig, left, right);
+                stage++;
+            }
             else if (stage == 2 && r.Z > -.31f && r.X < .24f) stage++;
             else if (stage == 3 && forward)
             {
@@ -192,6 +196,15 @@ public partial class PatrolLocomotionTest : AsyncSceneTest
             wasForward = forward;
         }
         throw new InvalidOperationException($"Breaststroke stopped at stage {stage}.");
+    }
+
+    private static void CheckCatchFaces(Skeleton3D rig, Node3D left, Node3D right)
+    {
+        var toRig = rig.GlobalBasis.Inverse();
+        var leftPalm = toRig * left.GlobalBasis.X;
+        var rightPalm = toRig * -right.GlobalBasis.Y;
+        Require(leftPalm.X < -.30f && rightPalm.X > .30f && leftPalm.Z > .12f && rightPalm.Z > .12f,
+            $"At the wide catch, palms should face outward and sweep water back: {leftPalm}, {rightPalm}.");
     }
 
     private async Task CheckPadDive()

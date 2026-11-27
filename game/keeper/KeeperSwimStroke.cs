@@ -14,6 +14,13 @@ internal struct KeeperSwimStroke
         new(.105f, .24f, .21f), new(.16f, .105f, .11f), new(.008f, .025f, .035f),
         new(.008f, .025f, .035f), new(.025f, .075f, .08f), new(.07f, .18f, .16f)
     ];
+    // Yaw of the fingertips, pitch of the fingertips, outward roll of the palm (degrees).
+    // The samples coincide with gather, extension, glide, catch, wide pull and insweep on PalmPath.
+    private static readonly Vector3[] WristAngles =
+    [
+        new(-16, 4, -40), new(-5, 1, -15), new(3, -2, 4),
+        new(20, -12, 40), new(12, -24, 51), new(-25, -10, -13)
+    ];
     internal float Water { get; private set; }
     internal float Dive { get; private set; }
     private float _phase, _effort, _lift, _pitch;
@@ -37,7 +44,7 @@ internal struct KeeperSwimStroke
     internal float BodyPitch => -Water * (.15f + .45f * Mathf.Clamp(_effort, 0, 1))
         - Dive * (.35f - .27f * _lift);
 
-    internal Transform3D Palm(KeeperHand hand, float eyeHeight)
+    internal KeeperPalmPose Palm(KeeperHand hand, float eyeHeight)
     {
         float side = hand == KeeperHand.Left ? -1 : 1;
         float sweep = Mathf.Sin(_phase), draw = Mathf.Cos(_phase);
@@ -49,10 +56,15 @@ internal struct KeeperSwimStroke
         // The prone shoulders sit farther behind the eyes than they do at the surface.
         point += new Vector3(0, -.025f, .047f) * Dive;
         var pitch = new Basis(Vector3.Right, Dive * (.26f * _pitch + .29f * _lift));
-        // Feather on the forward recovery, turn the palms outward for the catch, then cup inward.
-        var normal = new Vector3(side * (.18f + .66f * sweep), .80f, -.48f * draw);
-        var fingers = new Vector3(side * (.06f - .44f * draw), -.18f * sweep, -1);
-        return new(pitch * KeeperArmSolver.SurfaceBasis(hand, normal, fingers), pitch * point + Vector3.Up * eyeHeight);
+        var angles = new Vector3(14 * sweep, -10, 28 * sweep).Lerp(SamplePath(WristAngles), _effort);
+        var fingers = Vector3.Forward.Rotated(Vector3.Right, Mathf.DegToRad(angles.Y))
+            .Rotated(Vector3.Up, Mathf.DegToRad(-side * angles.X));
+        var palmFace = Vector3.Down.Slide(fingers).Normalized().Rotated(fingers, Mathf.DegToRad(-side * angles.Z));
+        var basis = KeeperArmSolver.SurfaceBasis(hand, -palmFace, fingers);
+        float catchLoad = .5f + .5f * Mathf.Cos(_phase - 4 * Mathf.Tau / PalmPath.Length);
+        float cup = Mathf.Lerp(.34f + .14f * sweep, catchLoad * catchLoad, _effort);
+        return new(new(pitch * basis, pitch * point + Vector3.Up * eyeHeight), KeeperGrip.Swim,
+            Source: KeeperHandPoseSource.Swim, SwimCup: cup);
     }
 
     internal Vector3 Kick(float side)

@@ -146,6 +146,45 @@ def sleeve_seams(b,c,fore,side_sign):
         sweep(UNIFORM,seam,[(.001+.0025*sin(i/16*tau*.5),.002) for i in range(17)],OIL,fore,flat,9)
 
 
+def finger_bind_frames(path, pivots, axis):
+    frames, stations = [], [0.]
+    for a,b in zip(pivots,pivots[1:]):
+        chord = sub(path[b],path[a])
+        tangent = unit(chord)
+        width = unit(sub(axis,scale(tangent,dot(axis,tangent))))
+        frames.append((path[a],width,cross(tangent,width),tangent,stations[-1]))
+        arc = [dist(path[i],path[i+1]) for i in range(a,b)]
+        meters_per_arc = dist(path[a],path[b]) / sum(arc)
+        for length in arc:
+            stations.append(stations[-1] + meters_per_arc * length)
+    return frames,stations
+
+
+def finger_weights(z, joints, names):
+    # Each entire cross-section has the same weights, including the piping on its outer edge.
+    band = .007
+    for i,station in enumerate(joints):
+        if z < station - band:
+            return {names[i]:1}
+        if z <= station + band:
+            t = max(0,min(1,(z-station+band)/(2*band)))
+            t = t*t*(3-2*t)
+            return {names[i]:1-t,names[i+1]:t}
+    return {names[-1]:1}
+
+
+def bind_finger_vertices(mesh, first_vertex, frames):
+    for i in range(first_vertex,len(mesh.positions)):
+        x,y,z = mesh.positions[i]
+        p = (0,0,0)
+        for joint,weight in zip(mesh.joints[i],mesh.weights[i]):
+            if weight:
+                origin,width,depth,along,start = frames[joint]
+                offset = add(add(scale(width,x),scale(depth,y)),scale(along,z-start))
+                p = add(p,scale(add(origin,offset),weight))
+        mesh.positions[i] = p
+
+
 def finger(hand,index,path,radii,axis):
     knuckle = f"Digit{index}{hand[-1]}"
     middle = f"Middle{index}{hand[-1]}"
@@ -157,21 +196,21 @@ def finger(hand,index,path,radii,axis):
     for name,parent,p in chain:
         UNIFORM.ids[name] = len(BONES)
         BONES.append((name,parent,p))
+    frames,stations = finger_bind_frames(path,(0,first,second,len(path)-1),axis)
+    names = (hand,knuckle,middle,distal)
+    joints = (0,stations[first],stations[second])
     def skin(p):
-        i = min(range(len(path)), key=lambda i:dist(path[i],p))
-        if i < first:
-            t = .5 if i == 0 else 0
-            return {hand:t,knuckle:1-t}
-        if i < second:
-            t = .5 if i == first else 1
-            return {knuckle:1-t,middle:t}
-        t = .5 if i == second else 1
-        return {middle:1-t,distal:t}
-    tailored_sweep(UNIFORM,path,[(r,r*.87) for r in radii],HIDE,skin,axis,18)
-    # A narrow, rubbed piping line follows the finger fourchette around the tip.
-    ridge = [add(p,scale(axis,r*.95)) for p,r in zip(path,radii)]
-    cord(UNIFORM,ridge[1:-1],.00115,WELT,skin,7,axis)
-    stitch(UNIFORM,[add(p,scale(axis,.0008)) for p in ridge[1:-1]],.0048,.00055,THREAD,skin)
+        return finger_weights(p[2],joints,names)
+    # Cut and stitch the glove straight; the three bone frames bend it into the authored tool grip.
+    start = len(UNIFORM.positions)
+    straight = [(0,0,z) for z in stations]
+    tailored_sweep(UNIFORM,straight,[(r,r*.87) for r in radii],HIDE,skin,(1,0,0),18)
+    ridge = [(r*.95,0,z) for r,z in zip(radii,stations)]
+    cord(UNIFORM,ridge[1:-1],.00115,WELT,skin,7,(1,0,0))
+    stitch(UNIFORM,[add(p,(.0008,0,0)) for p in ridge[1:-1]],.0048,.00055,THREAD,skin)
+    bind_frames = {UNIFORM.ids[name]:frame for name,frame in zip(names[1:],frames)}
+    bind_frames[UNIFORM.ids[hand]] = frames[0]
+    bind_finger_vertices(UNIFORM,start,bind_frames)
 
 
 def right_glove():
@@ -203,11 +242,12 @@ def left_glove():
     tailored_sweep(UNIFORM,path,sizes,HIDE,b,(0,1,0),36)
     for i,reach in enumerate((1,1.05,.96,.79)):
         y = 1.36-.0202*i
-        pts = [(-.32,y,-.415),(-.313,y+.004,-.438),(-.299,y+.006,-.451),
-               (-.283,y+.006,-.455),(-.260,y+.006,-.454),(-.242,y+.006,-.451),
-               (-.228,y+.005,-.444),(-.221,y+.002,-.431),(-.222,y-.002,-.417),
-               (-.229,y-.004,-.411)]
-        pts = [(-.32+(x+.32)*reach,py,z) for x,py,z in pts]
+        # Start at the palm's knuckle ridge; the fingers need only span the rear of the radio.
+        pts = [(-.315,y,-.435),(-.309,y+.002,-.444),(-.294,y+.004,-.450),
+               (-.281,y+.005,-.453),(-.267,y+.006,-.454),(-.251,y+.005,-.453),
+               (-.242,y+.004,-.451),(-.232,y+.002,-.447),(-.225,y,-.441),
+               (-.223,y-.002,-.432)]
+        pts = [(-.315+(x+.315)*reach,py,z) for x,py,z in pts]
         finger(b,i,pts,[.013,.013,.012,.011,.011,.0105,.0105,.0105,.009,.004],(0,1,0))
     finger(b,4,[(-.310,1.293,-.367),(-.315,1.313,-.373),(-.315,1.334,-.378),
            (-.309,1.352,-.379),(-.300,1.365,-.380),(-.285,1.372,-.380),(-.276,1.373,-.384)],
