@@ -319,6 +319,7 @@ internal sealed partial class VoyageRuntime : Node3D
 
     private string InteractionPrompt(Vector2 playerGlobal)
     {
+        if (_player.InspectingHooks) return "";
         if (_player.UsingHelmPanel) return _player.HelmPanelPrompt;
         string choices = _player.InteractionPrompt;
         if (_pending != null && _loadingSeconds < RestoreWarningSeconds) return "正在准备续航区域…";

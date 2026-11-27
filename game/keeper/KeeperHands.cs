@@ -1,5 +1,6 @@
 using Godot;
 using System;
+using System.Collections.Generic;
 
 [GlobalClass]
 public partial class KeeperHands : Node
@@ -13,6 +14,8 @@ public partial class KeeperHands : Node
     {
         public Node3D Socket;
         public Carry Assigned, Held, Transfer;
+        // A visibly empty hand can borrow from a hook while its quick-draw gear stays on its original mount.
+        public readonly Stack<Carry> Parked = new();
         public Passage Passage;
         public float Progress;
         public bool Withdrawing, Stowed, Reserved;
@@ -33,6 +36,7 @@ public partial class KeeperHands : Node
         _holsters[(int)KeeperHolster.Chest,1] = GetNode<Node3D>("../ChestMount/ChestRHolster");
         _holsters[(int)KeeperHolster.Belt,0] = GetNode<Node3D>("../BeltMount/BeltLHolster");
         _holsters[(int)KeeperHolster.Belt,1] = GetNode<Node3D>("../BeltMount/BeltRHolster");
+        BindChestHooks();
         if (InitialLeftItem != null) Equip(KeeperHand.Left, InitialLeftItem.Instantiate<HandheldItem>());
         if (InitialRightItem != null) Equip(KeeperHand.Right, InitialRightItem.Instantiate<HandheldItem>());
     }
@@ -68,7 +72,7 @@ public partial class KeeperHands : Node
         if (item.GetParent() != null || item.IsQueuedForDeletion())
             throw new ArgumentException("Equip a live item with no parent.", nameof(item));
         item.Prepare(hand);
-        var storage = SelectHolster(i, item.Profile.Holster);
+        var storage = SelectHolster(i, item.Profile.Holster) ?? throw new InvalidOperationException("Both equipment mounts are occupied.");
         var previous = Unequip(hand);
         var carry = new Carry(item, storage);
         slot.Assigned = carry;
@@ -79,10 +83,21 @@ public partial class KeeperHands : Node
         return previous;
     }
 
-    private Node3D SelectHolster(int hand, KeeperHolster style)
+    private Node3D SelectHolster(int hand, KeeperHolster style, bool keepCurrent = false)
     {
-        var preferred = _holsters[(int)style,hand];
-        return _slots[1-hand].Assigned?.Holster == preferred ? _holsters[(int)style,1-hand] : preferred;
+        for (int offset = 0; offset < 2; offset++)
+        {
+            var mount = _holsters[(int)style,(hand + offset) % 2];
+            if (_slots[1-hand].Assigned?.Holster == mount || (keepCurrent && _slots[hand].Assigned?.Holster == mount)) continue;
+            if (!IsParkedAt(_slots[0], mount) && !IsParkedAt(_slots[1], mount)) return mount;
+        }
+        return null;
+    }
+
+    private static bool IsParkedAt(SlotState slot, Node3D mount)
+    {
+        foreach (var parked in slot.Parked) if (parked.Holster == mount) return true;
+        return false;
     }
 
     public HandheldItem Unequip(KeeperHand hand)
@@ -116,6 +131,7 @@ public partial class KeeperHands : Node
     public void ToggleStowed(KeeperHand hand)
     {
         var slot = _slots[Slot(hand)];
+        if (slot.Assigned == null) RestoreParked(slot);
         if (slot.Assigned == null) return;
         slot.Stowed = !slot.Stowed;
         if (slot.Stowed) slot.Held?.Item.Use(false);
@@ -133,6 +149,9 @@ public partial class KeeperHands : Node
         if (_immersed == immersed) return;
         _immersed = immersed;
         foreach (var slot in _slots) slot.Assigned?.Item.Immerse(immersed);
+        foreach (var slot in _slots)
+            foreach (var parked in slot.Parked) parked.Item.Immerse(immersed);
+        foreach (var item in _hookItems) item?.Immerse(immersed);
     }
 
     internal void StepCarry(float delta, bool leftReserved, bool rightReserved)
@@ -228,6 +247,7 @@ public partial class KeeperHands : Node
 
     internal void AdvanceDynamics(Vector3 leftAcceleration, Vector3 rightAcceleration, Vector3 worldWind, float delta)
     {
+        foreach (var item in _hookItems) item?.AdvanceDocked(delta);
         for (int i = 0; i < _slots.Length; i++)
         {
             var slot = _slots[i];

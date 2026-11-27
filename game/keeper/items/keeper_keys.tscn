@@ -1,0 +1,54 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://game/keeper/items/HandheldItem.cs" id="item"]
+[ext_resource type="Script" path="res://game/keeper/items/HeldItemRigProfile.cs" id="rig"]
+
+[sub_resource type="Resource" id="fit"]
+script = ExtResource("rig")
+Grip = 3
+GripRadius = 0.009
+BelowGrip = 0.072
+CarryOffsetFromEye = Vector3(0.24, -0.25, -0.36)
+
+[sub_resource type="StandardMaterial3D" id="brass"]
+albedo_color = Color(0.69, 0.44, 0.19, 1)
+metallic = 0.7
+roughness = 0.34
+
+[sub_resource type="TorusMesh" id="ring"]
+material = SubResource("brass")
+inner_radius = 0.012
+outer_radius = 0.015
+rings = 24
+ring_segments = 8
+
+[node name="KeeperKeys" type="Node3D"]
+script = ExtResource("item")
+ItemLabel = "钥匙环"
+Profile = SubResource("fit")
+
+[node name="Ring" type="MeshInstance3D" parent="."]
+rotation = Vector3(1.5707963, 0, 0.75)
+mesh = SubResource("ring")
+
+[node name="Key" type="CSGPolygon3D" parent="."]
+position = Vector3(0, -0.014, 0.002)
+rotation = Vector3(0, -0.25, -0.19)
+polygon = PackedVector2Array(-0.009, 0.002, -0.012, -0.005, -0.009, -0.014, -0.003, -0.016, -0.003, -0.053, 0.009, -0.053, 0.009, -0.048, 0.004, -0.048, 0.004, -0.045, 0.010, -0.045, 0.010, -0.040, 0.003, -0.040, 0.003, -0.016, 0.010, -0.012, 0.011, -0.004, 0.007, 0.002)
+depth = 0.003
+material = SubResource("brass")
+
+[node name="Spare" type="CSGPolygon3D" parent="."]
+position = Vector3(0.002, -0.012, 0.005)
+rotation = Vector3(-0.15, 0.39, 0.31)
+polygon = PackedVector2Array(-0.008, 0.002, -0.009, -0.009, -0.002, -0.014, -0.002, -0.047, 0.009, -0.047, 0.009, -0.041, 0.003, -0.041, 0.003, -0.014, 0.010, -0.008, 0.008, 0.002)
+depth = 0.003
+material = SubResource("brass")
+
+[node name="LeftGrip" type="Marker3D" parent="."]
+[node name="RightGrip" type="Marker3D" parent="."]
+rotation = Vector3(0, 0, -1.5707963)
+[node name="StowGrip" type="Marker3D" parent="."]
+position = Vector3(0, 0.012, 0)
+[node name="HookGrip" type="Marker3D" parent="."]
+position = Vector3(0, 0.012, 0)

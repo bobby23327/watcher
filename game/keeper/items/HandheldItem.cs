@@ -7,6 +7,9 @@ public enum KeeperHand { Left, Right }
 public partial class HandheldItem : Node3D
 {
     [Export] public HeldItemRigProfile Profile { get; set; }
+    [Export] public string ItemLabel { get; set; }
+    internal string DisplayLabel => string.IsNullOrWhiteSpace(ItemLabel) ? Name.ToString() : ItemLabel;
+    internal Marker3D HookGrip { get; private set; }
     [Signal] public delegate void UseChangedEventHandler(bool pressed);
     public bool IsUsing { get; private set; }
     public KeeperHand? UsingHand { get; private set; }
@@ -29,11 +32,14 @@ public partial class HandheldItem : Node3D
         ArgumentNullException.ThrowIfNull(Profile);
         Profile.Validate();
         StorageFit = GetNode<Marker3D>("StowGrip").Transform.AffineInverse();
+        HookGrip = GetNodeOrNull<Marker3D>("HookGrip");
         _supports[0] = GetNodeOrNull<Marker3D>("LeftSupportGrip");
         _supports[1] = GetNodeOrNull<Marker3D>("RightSupportGrip");
         _usePoints[0] = GetNodeOrNull<Marker3D>("LeftUsePoint");
         _usePoints[1] = GetNodeOrNull<Marker3D>("RightUsePoint");
     }
+
+    internal bool HasGrip(KeeperHand hand) => _grips[KeeperHands.Slot(hand)] != null;
 
     internal Transform3D Grip(KeeperHand hand)
     {

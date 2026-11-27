@@ -7,6 +7,10 @@
 [node name="HurricaneLantern" type="Node3D"]
 script = ExtResource("item")
 Profile = ExtResource("rig")
+ItemLabel = "防风灯"
+
+[node name="HookGrip" type="Marker3D" parent="."]
+position = Vector3(0, 0.318, 0)
 
 [node name="Model" parent="." instance=ExtResource("lantern")]
 

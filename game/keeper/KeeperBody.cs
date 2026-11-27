@@ -78,6 +78,8 @@ public partial class KeeperBody : Node3D
         bool bothBusy = immersed || _player.Piloting || _player.CurrentMovement == Move.Climbing || _player.Observation > .01f;
         _hands.SetImmersed(immersed);
         _hands.StepCarry(dt, bothBusy || leftContact.HasValue, bothBusy || rightContact.HasValue);
+        leftContact ??= _player.InspectHand(KeeperHand.Left);
+        rightContact ??= _player.InspectHand(KeeperHand.Right);
         var toWorld = _rig.GetGlobalTransformInterpolated().Orthonormalized();
         var toRig = toWorld.AffineInverse();
         bool shield = _motion.Shield && !bothBusy;

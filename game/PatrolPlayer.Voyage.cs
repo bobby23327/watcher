@@ -26,6 +26,8 @@ public partial class PatrolPlayer
         ArgumentNullException.ThrowIfNull(helm);
         if (!helm.IsInsideTree() || helm.GetTree() != GetTree())
             throw new ArgumentException("The helm must belong to the player's world.", nameof(helm));
+        CloseChestHooks();
+        _hookView = 0;
         _onFootParent ??= GetParent();
         MountUnder(helm);
         _helm = helm;

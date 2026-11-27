@@ -5,6 +5,9 @@
 [ext_resource type="Script" path="res://game/keeper/KeeperHands.cs" id="hands"]
 [ext_resource type="PackedScene" path="res://game/keeper/items/marine_radio.tscn" id="radio"]
 [ext_resource type="PackedScene" path="res://game/keeper/items/hurricane_lantern.tscn" id="lamp"]
+[ext_resource type="PackedScene" path="res://game/keeper/chest_hook.tscn" id="hook"]
+[ext_resource type="PackedScene" path="res://game/keeper/items/keeper_keys.tscn" id="keys"]
+[ext_resource type="AudioStream" path="res://game/keeper/hook_snap.wav" id="snap"]
 
 [sub_resource type="StandardMaterial3D" id="leather"]
 albedo_color = Color(0.18, 0.14, 0.105, 1)
@@ -82,7 +85,26 @@ mesh = SubResource("leather_tab")
 rotation = Vector3(0, 0, 1.5707963)
 mesh = SubResource("ring")
 
+[node name="Hooks" type="Node3D" parent="ChestMount"]
+position = Vector3(0, 0.106, -0.205)
+
+[node name="Snap" type="AudioStreamPlayer3D" parent="ChestMount/Hooks"]
+stream = ExtResource("snap")
+volume_db = -11.0
+max_distance = 4.0
+
+[node name="Left" parent="ChestMount/Hooks" instance=ExtResource("hook")]
+position = Vector3(-0.123, 0.014, 0.030)
+rotation = Vector3(0, 0.27, -0.09)
+
+[node name="Middle" parent="ChestMount/Hooks" instance=ExtResource("hook")]
+
+[node name="Right" parent="ChestMount/Hooks" instance=ExtResource("hook")]
+position = Vector3(0.123, 0.014, 0.030)
+rotation = Vector3(0, -0.27, 0.09)
+
 [node name="Hands" type="Node" parent="."]
 script = ExtResource("hands")
 InitialLeftItem = ExtResource("radio")
 InitialRightItem = ExtResource("lamp")
+InitialHookItem = ExtResource("keys")

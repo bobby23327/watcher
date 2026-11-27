@@ -48,6 +48,7 @@ public partial class PatrolPlayer : SurveyWalker
     {
         Lens = GetNode<Camera3D>("Lens");
         Hands = GetNode<KeeperHands>("Keeper/Hands");
+        _hookHint = GetNode<Label>("HookPrompts/Hint");
         _collider = GetNode<CollisionShape3D>("Shape");
         _capsule = _collider.Shape as CapsuleShape3D
             ?? throw new InvalidOperationException("Patrol eye clearance requires a capsule.");
@@ -79,12 +80,15 @@ public partial class PatrolPlayer : SurveyWalker
     }
 
     internal bool ReceiveInteractionInput(InputEvent input, bool acceptsInput) =>
+        ReceiveHookInput(input, acceptsInput) ||
         ReceiveHelmPanelInput(input, acceptsInput && HasControlInput && (_interaction?.AllowsHandInput ?? true)) ||
         _handInput.Receive(input, acceptsInput && HasControlInput && (_interaction?.AllowsHandInput ?? true), this) ||
         _interaction?.Receive(input, acceptsInput) == true;
 
     internal void CancelInteractions()
     {
+        CloseChestHooks();
+        _hookView = 0;
         CloseHelmPanel();
         HandActions.Clear();
         _interaction?.Cancel();
@@ -107,6 +111,7 @@ public partial class PatrolPlayer : SurveyWalker
     public override void _ExitTree()
     {
         if (_changingMount) return;
+        CloseChestHooks();
         CloseHelmPanel();
         HandActions.Clear();
         LeavingWorld?.Invoke();
@@ -140,6 +145,8 @@ public partial class PatrolPlayer : SurveyWalker
 
     public override void PlaceEye(Vector3 eye)
     {
+        CloseChestHooks();
+        _hookView = 0;
         HandActions.Clear();
         HandPlacementSerial++;
         _climb.Reset();
@@ -194,7 +201,7 @@ public partial class PatrolPlayer : SurveyWalker
 
     public override void _UnhandledInput(InputEvent input)
     {
-        if (_interaction == null && _handInput.Receive(input, HasControlInput, this))
+        if (_interaction == null && ReceiveInteractionInput(input, HasControlInput))
         {
             GetViewport().SetInputAsHandled();
             return;
@@ -236,7 +243,7 @@ public partial class PatrolPlayer : SurveyWalker
         Vector2 axes = HasControlInput ? PatrolControls.ReadAxes() : Vector2.Zero;
         bool crouch = HasControlInput ? Input.IsActionPressed("patrol_crouch") : _ground.Crouched;
         _ground.SetCrouch(land && !_climb.Active && crouch, delta);
-        bool fast = HasControlInput && _controls.ReadFast(axes, land) && (!land || !_ground.Crouched);
+        bool fast = HasControlInput && !InspectingHooks && _controls.ReadFast(axes, land) && (!land || !_ground.Crouched);
         _storm?.SamplePhysics(delta);
         if (Climb(axes, land, delta))
         {
@@ -327,12 +334,13 @@ public partial class PatrolPlayer : SurveyWalker
 
     public override void _Process(double delta)
     {
-        if (HasControlInput) Turn(_controls.LookDelta((float)delta));
+        if (HasControlInput && !InspectingHooks) Turn(_controls.LookDelta((float)delta));
         float fraction = (float)Engine.GetPhysicsInterpolationFraction();
         var offset = _view.OffsetAt(fraction);
         var eye = _lastEye.Lerp(_currentEye, fraction);
         eye.Y = Mathf.Min(eye.Y + offset.Bob, Mathf.Lerp(_lastCeiling, _currentCeiling, fraction));
         var aim = new Vector3(_pitch, LookYaw, offset.Roll);
+        PresentHookView((float)delta, ref eye, ref aim);
         if (_storm != null) _storm.Present((float)delta, eye, aim, offset.Fov);
         else
         {
@@ -340,5 +348,7 @@ public partial class PatrolPlayer : SurveyWalker
             Lens.GlobalRotation = aim;
             Lens.Fov = _restFov + offset.Fov;
         }
+        if (_hookView > 0) Lens.Fov -= 10 * Mathf.SmoothStep(0, 1, _hookView);
+        if (InspectingHooks) AdvanceHookReach((float)delta);
     }
 }

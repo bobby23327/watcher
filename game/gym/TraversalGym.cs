@@ -37,6 +37,7 @@ public partial class TraversalGym : Node3D
         mesh.Finish();
         MarkStairs(stairs.MiddleRadius);
         _player = GetNode<PatrolPlayer>("Player");
+        _player.ChestHookModeChanged += UpdatePointer;
         _player.SpawnAt(_markers.GetNode<Marker3D>("PlayerStart"));
         _window = GetWindow();
         _window.FocusExited += ReleaseControl;
@@ -137,6 +138,9 @@ public partial class TraversalGym : Node3D
 
     private void ReleaseControl() => Control(false);
 
+    private void UpdatePointer() => Input.MouseMode = _player.HasControlInput && !_player.InspectingHooks
+        ? Input.MouseModeEnum.Captured : Input.MouseModeEnum.Visible;
+
     private void Control(bool active)
     {
         Input.MouseMode = active ? Input.MouseModeEnum.Captured : Input.MouseModeEnum.Visible;
@@ -146,6 +150,7 @@ public partial class TraversalGym : Node3D
     public override void _ExitTree()
     {
         if (_window != null) _window.FocusExited -= ReleaseControl;
+        if (IsInstanceValid(_player)) _player.ChestHookModeChanged -= UpdatePointer;
         Input.MouseMode = Input.MouseModeEnum.Visible;
     }
 }

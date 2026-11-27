@@ -1,0 +1,60 @@
+[gd_scene format=3]
+
+[sub_resource type="StandardMaterial3D" id="steel"]
+albedo_color = Color(0.42, 0.46, 0.44, 1)
+metallic = 0.76
+roughness = 0.33
+
+[sub_resource type="StandardMaterial3D" id="brass"]
+albedo_color = Color(0.72, 0.44, 0.16, 1)
+metallic = 0.66
+roughness = 0.32
+
+[sub_resource type="StandardMaterial3D" id="webbing"]
+albedo_color = Color(0.18, 0.115, 0.065, 1)
+roughness = 0.89
+
+[sub_resource type="BoxMesh" id="tab"]
+material = SubResource("webbing")
+size = Vector3(0.025, 0.055, 0.009)
+
+[sub_resource type="CylinderMesh" id="pin"]
+material = SubResource("brass")
+top_radius = 0.004
+bottom_radius = 0.004
+height = 0.011
+radial_segments = 12
+
+[sub_resource type="CylinderMesh" id="gate"]
+material = SubResource("brass")
+top_radius = 0.0042
+bottom_radius = 0.0045
+height = 0.035
+radial_segments = 12
+
+[node name="Hook" type="Node3D"]
+
+[node name="Hardware" type="Node3D" parent="."]
+rotation = Vector3(0.84, 0, 0)
+
+[node name="Webbing" type="MeshInstance3D" parent="Hardware"]
+position = Vector3(-0.004, 0.074, 0.010)
+mesh = SubResource("tab")
+
+[node name="Spine" type="CSGPolygon3D" parent="Hardware"]
+position = Vector3(0, 0, 0.0035)
+polygon = PackedVector2Array(0.018, 0.051, 0.012, 0.065, 0.004, 0.072, -0.012, 0.071, -0.022, 0.061, -0.023, 0.053, -0.015, 0.008, -0.009, -0.002, 0.001, -0.005, 0.015, 0.001, 0.021, 0.011, 0.021, 0.018, 0.013, 0.019, 0.012, 0.012, 0.008, 0.007, 0.000, 0.003, -0.007, 0.010, -0.015, 0.055, -0.013, 0.061, -0.007, 0.065, 0.002, 0.064, 0.007, 0.059, 0.011, 0.050)
+depth = 0.007
+material = SubResource("steel")
+
+[node name="Hinge" type="Node3D" parent="Hardware"]
+position = Vector3(0.017, 0.016, 0)
+
+[node name="Gate" type="MeshInstance3D" parent="Hardware/Hinge"]
+position = Vector3(-0.001, 0.017, 0)
+rotation = Vector3(0, 0, 0.057)
+mesh = SubResource("gate")
+
+[node name="Rivet" type="MeshInstance3D" parent="Hardware/Hinge"]
+rotation = Vector3(1.5707963, 0, 0)
+mesh = SubResource("pin")
