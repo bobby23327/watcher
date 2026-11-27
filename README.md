@@ -2,7 +2,9 @@
 
 **04 号灯塔**坐落在穿空巨壁的百米岩冠上。从 WATCH 内港上岸后，向右沿背海山径登塔，可走进检修室、值班台和菲涅尔灯室。向左沿西岸走，跨过峡道上方的钢桥可到对岸观测站，再沿外侧岩岸下到潮洞。工作艇停在出生木泊道旁。
 
-[新 WATCH 地形、海图与实机走查](docs/tasks/twin-graybox-review.md) · [旧双岛 LEGACY 实录](docs/media/twin-islands.mp4)
+[![海上回望穿空巨壁、峰顶灯塔和内港](docs/media/twin-graybox/watch-window.webp)](docs/tasks/twin-graybox-review.md)
+
+[新 WATCH 海图与实机走查](docs/tasks/twin-graybox-review.md) · [内港工作艇与设备](docs/media/twin-graybox/watch-harbour.webp) · [旧双岛 LEGACY 实录](docs/media/twin-islands.mp4)
 
 ## 本地打开
 
