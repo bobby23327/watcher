@@ -6,6 +6,10 @@ using System.Runtime.InteropServices;
 internal sealed class CloudRenderGpu
 {
     private const int GroupSide = 8;
+    internal const string TraceStart = "watcher.cloud.trace.";
+    internal const string TraceEnd = "watcher.cloud.trace-end";
+    internal const string CompositeEnd = "watcher.cloud.composite-end";
+    internal const string MsaaEnd = "watcher.cloud.msaa-end";
     private static readonly StringName Context = "watcher_clouds";
     private static readonly StringName SkyBuffers = "sky_buffers";
     private static readonly StringName FogOverBlack = "half_texture";
@@ -102,7 +106,8 @@ internal sealed class CloudRenderGpu
     }
 
     internal void Draw(RenderSceneBuffersRD buffers, uint view, Vector2I size, ReadOnlySpan<float> camera,
-        Rid[] weatherTextures, bool reflection, int outputIndex, bool reuse, ref ViewPass pass)
+        Rid[] weatherTextures, bool reflection, int outputIndex, CloudRenderEffect.HistoryReset reset,
+        bool timing, ref ViewPass pass)
     {
         Upload(_camera, camera);
         Rid depth = buffers.GetDepthLayer(view, _msaa);
@@ -111,9 +116,14 @@ internal sealed class CloudRenderGpu
             SkyLayer(buffers, FogOverWhite, view), size, view, reflection);
         if (inputs != pass.Target || !PassIsValid(pass))
             pass = PrepareView(buffers, inputs, outputIndex);
-        Trace(size, TextureSet(weatherTextures), pass.Trace, reuse);
+        Rid textures = TextureSet(weatherTextures);
+        if (timing) _device.CaptureTimestamp(TraceStart + reset);
+        Trace(size, textures, pass.Trace, reset == CloudRenderEffect.HistoryReset.None);
+        if (timing) _device.CaptureTimestamp(TraceEnd);
         Resolve(pass);
+        if (timing) _device.CaptureTimestamp(CompositeEnd);
         if (_msaa) Check(_device.TextureResolveMultisample(target, buffers.GetColorLayer(view, false)), "MSAA color resolve");
+        if (timing) _device.CaptureTimestamp(MsaaEnd);
     }
 
     private static Rid SkyLayer(RenderSceneBuffersRD buffers, StringName name, uint view) =>

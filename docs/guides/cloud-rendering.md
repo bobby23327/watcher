@@ -76,6 +76,7 @@
 | --- | --- |
 | 云相机视差、天气权重、乳状云、对流单体 | [CloudVolume](../../tests/CloudVolume.cs) · [CloudWeatherTest](../../tests/CloudWeatherTest.cs) · [MammatusCoverageTest](../../tests/MammatusCoverageTest.cs) · [SupercellTest](../../tests/SupercellTest.cs) |
 | 附件重建、MSAA 切换、进出树 | [CloudBindingReplay](../../tests/CloudBindingReplay.gd) |
+| 云追踪、全屏合成、MSAA 解析与剪影画面对照 | [CloudRenderReplay](../../tests/CloudRenderReplay.cs) · [复测命令与数据](../tasks/cloud-render-replay.md) |
 | 桥头灯雾跨过远处剪影与厚云时的亮度连续性 | [BridgeLampCloudFog](../../tests/BridgeLampCloudFog.gd) |
 | 陆海云影、低太阳角的水体吸收、灯光连续性与倒影 | [SeaCloudShadowTest](../../tests/SeaCloudShadowTest.cs) · [LandCloudShadowTest](../../tests/LandCloudShadowTest.cs) · [WeatherLightContinuity](../../tests/WeatherLightContinuity.cs) · [SeaSkyReflectionTest](../../tests/SeaSkyReflectionTest.cs) |
 

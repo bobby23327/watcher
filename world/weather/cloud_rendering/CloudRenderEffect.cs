@@ -11,6 +11,12 @@ public partial class CloudRenderEffect : CompositorEffect
         SpatiotemporalBlueNoise,
     }
 
+    internal enum HistoryReset
+    {
+        None, NewView, FrameGap, Reflection, Size, Weather, Jitter, Flash,
+        CloudClock, CloudDrift, StormCell, Sun, Camera, Projection,
+    }
+
     private const int CameraFloats = 80;
     private const int PublicationSlots = 3;
     private const int HistoryBufferCount = 2;
@@ -35,6 +41,7 @@ public partial class CloudRenderEffect : CompositorEffect
     private int _revision;
     private uint _lastSweep;
     private JitterMode _jitterSampling;
+    internal volatile bool CaptureGpuTimings;
 
     private sealed class Frame(CloudShaderSource source)
     {
@@ -145,8 +152,9 @@ public partial class CloudRenderEffect : CompositorEffect
         var worldToClip = clip * new Projection(eye.AffineInverse());
         var half = (size + Vector2I.One) / 2;
         bool hasPrevious = _history.TryGetValue(key, out var previous);
-        bool reuse = hasPrevious && globalFrame - previous.GlobalFrame <= 1 && previous.Reflection == reflection
-            && CanReuse(previous, frame.Weather, eye, clip, size);
+        var reset = hasPrevious ? ResetReason(previous, frame.Weather, eye, clip, size, globalFrame, reflection)
+            : HistoryReset.NewView;
+        bool reuse = reset == HistoryReset.None;
         int sequence = reuse ? previous.Sequence + 1 : 0;
         // Descriptor lifetimes follow the viewport attachments even when a camera cut resets the temporal sequence.
         var passes = previous.Passes ?? new CloudRenderGpu.ViewPass[HistoryBufferCount];
@@ -159,24 +167,34 @@ public partial class CloudRenderEffect : CompositorEffect
         CloudShaderSource.Copy(camera[72..], frame.Beam.Axis);
         CloudShaderSource.Copy(camera[76..], frame.Beam.Radiance);
         int output = (int)((uint)sequence % HistoryBufferCount);
-        gpu.Draw(buffers, view, half, camera, frame.Textures, reflection, output, reuse, ref passes[output]);
+        gpu.Draw(buffers, view, half, camera, frame.Textures, reflection, output, reset, CaptureGpuTimings, ref passes[output]);
         _history[key] = current;
     }
 
-    private static bool CanReuse(in ViewHistory previous, in Motion frame, Transform3D eye, Projection clip, Vector2I size)
+    private static HistoryReset ResetReason(in ViewHistory previous, in Motion frame, Transform3D eye,
+        Projection clip, Vector2I size, uint globalFrame, bool reflection)
     {
-        return previous.Size == size && previous.Weather.Revision == frame.Revision
-            && previous.Weather.Jitter == frame.Jitter
-            && frame.Flash == previous.Weather.Flash && (frame.Flash <= 0f || frame.FlashPosition == previous.Weather.FlashPosition)
-            && Mathf.Abs(frame.Clock - previous.Weather.Clock) <= 2f
-            && frame.Drift.DistanceSquaredTo(previous.Weather.Drift) < 0.10f * 0.10f
-            && frame.Cell.DistanceSquaredTo(previous.Weather.Cell) < 0.30f * 0.30f
-            && (frame.Sun.IsZeroApprox() || previous.Weather.Sun.IsZeroApprox() || frame.Sun.Dot(previous.Weather.Sun) > 0.9994f)
-            && eye.Origin.DistanceSquaredTo(previous.Eye.Origin) < CutDistanceSquared
-            && eye.Basis.Z.Dot(previous.Eye.Basis.Z) > 0.80f
-            && Mathf.Abs(clip.X.X - previous.Clip.X.X) < 0.08f
-            && Mathf.Abs(clip.Y.Y - previous.Clip.Y.Y) < 0.08f
-            && clip.W.W == previous.Clip.W.W;
+        const float MaxCloudClockDelta = 2f;
+        const float MaxDriftSquared = 0.10f * 0.10f, MaxCellDriftSquared = 0.30f * 0.30f;
+        const float MinSunCosine = 0.9994f, MinCameraCosine = 0.80f, MaxProjectionDelta = 0.08f;
+        if (globalFrame - previous.GlobalFrame > 1) return HistoryReset.FrameGap;
+        if (previous.Reflection != reflection) return HistoryReset.Reflection;
+        if (previous.Size != size) return HistoryReset.Size;
+        var old = previous.Weather;
+        if (old.Revision != frame.Revision) return HistoryReset.Weather;
+        if (old.Jitter != frame.Jitter) return HistoryReset.Jitter;
+        if (old.Flash != frame.Flash || (frame.Flash > 0f && old.FlashPosition != frame.FlashPosition))
+            return HistoryReset.Flash;
+        if (!(Mathf.Abs(frame.Clock - old.Clock) <= MaxCloudClockDelta)) return HistoryReset.CloudClock;
+        if (!(frame.Drift.DistanceSquaredTo(old.Drift) < MaxDriftSquared)) return HistoryReset.CloudDrift;
+        if (!(frame.Cell.DistanceSquaredTo(old.Cell) < MaxCellDriftSquared)) return HistoryReset.StormCell;
+        if (!(frame.Sun.IsZeroApprox() || old.Sun.IsZeroApprox() || frame.Sun.Dot(old.Sun) > MinSunCosine))
+            return HistoryReset.Sun;
+        if (!(eye.Origin.DistanceSquaredTo(previous.Eye.Origin) < CutDistanceSquared
+            && eye.Basis.Z.Dot(previous.Eye.Basis.Z) > MinCameraCosine)) return HistoryReset.Camera;
+        return Mathf.Abs(clip.X.X - previous.Clip.X.X) < MaxProjectionDelta
+            && Mathf.Abs(clip.Y.Y - previous.Clip.Y.Y) < MaxProjectionDelta && clip.W.W == previous.Clip.W.W
+            ? HistoryReset.None : HistoryReset.Projection;
     }
 
     private static void CameraConstants(Span<float> values, in ViewHistory current, in ViewHistory previous, Frame frame)
