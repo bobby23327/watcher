@@ -10,7 +10,7 @@ vec3 reflected_water_column(vec3 ray, vec3 normal, vec2 sounding, float storm, v
 	return mix(scatter, seabed, transmission);
 }
 
-vec3 submerged_interface_radiance(vec3 normal, vec3 ray, vec2 sounding, vec2 weather, vec3 sky_fill, float sunlight) {
+vec3 submerged_interface_radiance(vec3 normal, vec3 ray, vec2 sounding, vec2 weather, vec3 sky_fill, float sunlight, float sky_gain) {
 	vec3 reflected = reflected_water_column(ray, normal, sounding, weather.x, sky_fill, sunlight);
 	float water_cosine = clamp(dot(normal, ray), 0.0, 1.0);
 	float eta = WATER_TO_AIR_IOR;
@@ -22,6 +22,6 @@ vec3 submerged_interface_radiance(vec3 normal, vec3 ray, vec2 sounding, vec2 wea
 	float s = (eta * water_cosine - air_cosine) / (eta * water_cosine + air_cosine);
 	float p = (water_cosine - eta * air_cosine) / (water_cosine + eta * air_cosine);
 	float transmission = 1.0 - 0.5 * (s * s + p * p);
-	vec3 sky = sea_sky_radiance(air_ray, 0.0, weather.x, weather.y);
+	vec3 sky = sea_sky_radiance(air_ray, 0.0, weather.x, weather.y, sky_gain);
 	return mix(reflected, sky * (eta * eta), transmission);
 }

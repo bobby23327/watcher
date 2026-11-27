@@ -1,7 +1,7 @@
 using Godot;
 using System.Linq;
 
-public partial class WindowGrowthPatch : Node3D, IWindReceiver
+public partial class WindowGrowthPatch : Node3D, IVisualWindReceiver
 {
     [Export(PropertyHint.Range, "0,0.65,0.01,suffix:m")]
     public float GaleTravel { get; set; } = 0.23f;

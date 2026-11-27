@@ -368,7 +368,8 @@ void fragment() {
 	ROUGHNESS = finish.roughness;
 	SPECULAR = crown ? 0.12 : 0.34;
 	AO = finish.ao;
-	EMISSION = finish.emission;
+	sea_wall_skylight = wall_sky_transmission(lit_position.xz * 0.001);
+	EMISSION = finish.emission * (sea_wall_skylight / cloud_wall_light_carriers.z);
 	sea_foam_light = finish.foam_light;
 	float eye_clear = smoothstep(EYE_CROSSING_M.x, EYE_CROSSING_M.y, distance(CAMERA_POSITION_WORLD, lit_position));
 	ALPHA = wet * join * smoothstep(0.015, 0.40, strength) * finish.opacity * eye_clear;

@@ -1,0 +1,215 @@
+// Coordinates follow the travelling front. Z runs along the shelf and Y is altitude in kilometres.
+const float WALL_MIN_BASE_KM = 0.030;
+const float WALL_FRONT_RELIEF_KM = 2.15;
+const float WALL_SKIN_KM = 0.025;
+const float WALL_RAIN_TOP_KM = 0.63;
+const float WALL_RAIN_REACH_KM = 26.0;
+
+vec3 wall_coordinates(vec3 world) {
+	vec2 tangent = vec2(-cloud_wall_front.y, cloud_wall_front.x);
+	return vec3(cloud_wall_depth(world.xz), world.y, dot(world.xz + cloud_wall_motion.xy, tangent));
+}
+
+vec2 wall_halfspace(vec2 span, float at_eye, float along_ray) {
+	if (abs(along_ray) < 0.000001) { return at_eye < 0.0 ? vec2(1.0, 0.0) : span; }
+	float crossing = -at_eye / along_ray;
+	if (along_ray > 0.0) { span.x = max(span.x, crossing); }
+	else { span.y = min(span.y, crossing); }
+	return span;
+}
+
+vec2 wall_bounds(vec3 eye, vec3 ray, float limit_km, float near_depth, float base) {
+	float flat_depth = cloud_wall_front.z - dot(eye.xz, cloud_wall_front.xy);
+	vec2 span = wall_halfspace(vec2(0.0, limit_km), flat_depth + CLOUD_WALL_BEND_KM - near_depth,
+			-dot(ray.xz, cloud_wall_front.xy));
+	return wall_halfspace(span, eye.y - base, ray.y);
+}
+
+float wall_lip(vec2 section, vec2 centre, vec2 radii) {
+	return (length((section - centre) / radii) - 1.0) * radii.y;
+}
+
+vec2 wall_folds(float along, float cycle) {
+	float phase = TAU * (cloud_wall_motion.w - cycle * 3.0);
+	float bow = sin(along * 0.27 + 0.83 * sin(along * 0.11 - phase) + phase);
+	float split = sin(along * 0.74 + 0.66 * bow - 2.0 * phase);
+	return vec2(bow, split);
+}
+
+vec3 wall_lip_heights(vec2 folds) {
+	return vec3(0.405 + dot(folds, vec2(0.047, 0.024)),
+			1.10 + dot(folds, vec2(0.21, -0.11)), 2.52 + dot(folds, vec2(-0.35, 0.20)));
+}
+
+vec2 wall_skin_noise(vec3 q, float cycle, float lod) {
+	float roll = TAU * 37.0 * cycle + 2.6 * q.x + 0.71 * q.z;
+	vec3 uv = q * vec3(0.67, 1.18, 0.27) + vec3(0.08 * cos(roll), 0.09 * sin(roll), 0.0);
+	uv += vec3(-9.0, -21.0, 3.0) * cycle + vec3(cloud_wall_motion.w);
+	return textureLod(billows, uv, lod).rg - 0.5;
+}
+
+float wall_field(vec3 world, float lod) {
+	vec3 q = wall_coordinates(world);
+	float cycle = cloud_wall_motion.z / CLOUD_WALL_LOOP_SECONDS;
+	vec2 folds = wall_folds(q.z, cycle);
+	vec3 lip = wall_lip_heights(folds);
+	vec3 uv = q * vec3(0.11, 0.15, 0.042) + cycle * vec3(-2.0, -3.0, 1.0);
+	vec2 broad = textureLod(billows, uv + cloud_wall_motion.w, lod).rg - 0.5;
+	float torn = 1.0 - smoothstep(0.36, 1.48, q.y);
+	vec2 skin = vec2(0.0);
+	if (torn > 0.0) { skin = wall_skin_noise(q, cycle, lod); }
+	float upright = min(max(q.y, 0.12), 3.6);
+	vec2 section = vec2(q.x + 0.13 * folds.x + 0.31 * broad.x,
+			q.y - upright * (0.040 * folds.y + 0.07 * broad.y));
+	float scud = smoothstep(0.13, 0.35, skin.x + 0.16 * folds.y + 0.12 * skin.y);
+	float floor_km = 0.188 + 0.022 * folds.x - 0.147 * scud;
+	float body = max(floor_km - q.y, 0.21 + min(0.17 * q.y, 1.3) - section.x);
+	float low = wall_lip(section, vec2(0.15 + 0.13 * folds.y, lip.x), vec2(0.64, 0.195));
+	float middle = wall_lip(section, vec2(0.46 - 0.18 * folds.x, lip.y), vec2(1.25, 0.45));
+	float shoulder = wall_lip(section, vec2(0.98 + 0.24 * folds.x, lip.z), vec2(1.88, 1.03));
+	body = joined_clouds(joined_clouds(joined_clouds(body, shoulder, 0.25), middle, 0.16), low, 0.075);
+	float billow = 0.082 * torn * (skin.x + 0.26 * skin.y) + 0.068 * upright * broad.x;
+	return max(WALL_MIN_BASE_KM - q.y, body - billow);
+}
+
+// A ray down the length of the front may graze cloud for tens of kilometres. The growing minimum
+// footprint bounds work there; the wide semispace clip still gives short, fine steps at the near lip.
+vec2 wall_cloud_hit(vec3 eye, vec3 ray, vec2 span) {
+	float t = span.x, moment = 0.0, opacity = 0.0;
+	for (int i = 0; i < 36; i++) {
+		if (t >= span.y || opacity > 0.995) { break; }
+		vec3 p = eye + ray * t;
+		float field = wall_field(p, 1.6 * smoothstep(3.5, 26.0, t));
+		float skin = WALL_SKIN_KM + min(max(p.y, 0.0), 2.0) * 0.047;
+		float density = 1.0 - smoothstep(-skin, skin, field);
+		float footprint = max(0.026 + 0.005 * min(t, 12.0), 0.22 * (t - span.x));
+		float step_km = min(span.y - t, max(footprint, 0.77 * (field - skin)));
+		float weight = (1.0 - opacity) * (1.0 - exp(-density * 24.0 * step_km));
+		moment += weight * (t + min(0.5 * step_km, skin));
+		opacity += weight;
+		t += step_km;
+	}
+	return vec2(moment / max(opacity, 0.00001), opacity);
+}
+
+vec3 wall_normal(vec3 p, float distance_km) {
+	float relief = mix(0.027, 0.14, smoothstep(0.7, 16.0, distance_km));
+	vec2 d = vec2(relief, -relief);
+	float lod = 1.6 * smoothstep(3.5, 26.0, distance_km);
+	vec3 grad = d.xyy * wall_field(p + d.xyy, lod) + d.yyx * wall_field(p + d.yyx, lod)
+			+ d.yxy * wall_field(p + d.yxy, lod) + d.xxx * wall_field(p + d.xxx, lod);
+	return grad * inversesqrt(max(dot(grad, grad), 0.00000001));
+}
+
+float wall_silver_lip(vec3 q, vec2 folds) {
+	vec3 lip = wall_lip_heights(folds);
+	vec3 edge = abs(q.y - lip - vec3(0.075, 0.19, 0.39)) / vec3(0.11, 0.22, 0.37);
+	float ridge = 1.0 - smoothstep(0.0, 1.0, min(edge.x, min(edge.y, edge.z)));
+	float gaps = smoothstep(0.02, 0.64, 0.29 + 0.49 * folds.y - 0.27 * folds.x);
+	return ridge * gaps * (1.0 - smoothstep(-0.10, 0.62, q.x));
+}
+
+float wall_luminance(vec3 light) {
+	return dot(light, vec3(0.2126, 0.7152, 0.0722));
+}
+
+vec3 wall_cloud_radiance(vec3 p, vec3 ray, float distance_km, CloudLighting light) {
+	vec3 q = wall_coordinates(p);
+	vec3 n = wall_normal(p, distance_km);
+	float opening = smoothstep(-0.25, 0.18, wall_field(p + 0.32 * light.source, 1.0));
+	float incidence = smoothstep(-0.15, 0.90, dot(n, light.source));
+	float sky = smoothstep(-0.78, 0.69, n.y);
+	float thin = 1.0 - abs(dot(n, ray));
+	vec2 folds = wall_folds(q.z, cloud_wall_motion.z / CLOUD_WALL_LOOP_SECONDS);
+	float lip = wall_silver_lip(q, folds);
+	float reflected = wall_luminance(light.ambient) * (0.095 + 0.14 * sky + 0.070 * opening);
+	float direct = wall_luminance(light.direct) * opening * (0.009 * incidence + lip * (0.039 + 0.136 * incidence + 0.043 * thin));
+	// The thick wet vault admits diffuse light through its leading flank. Only exposed thin lips carry a sunlit rim.
+	vec3 daylight = reflected * vec3(0.96, 0.99, 1.025) + direct * vec3(1.015, 1.0, 0.985);
+	float edge_light = 1.0 - smoothstep(0.02, 1.50, q.x);
+	vec3 air = mix(daylight, vec3(wall_luminance(light.haze) * 0.15), 0.15 * (1.0 - exp(-0.035 * distance_km)));
+	vec3 color = air * mix(0.003, 1.0, edge_light);
+	if (lightning > 0.0 || storm_flash_count > 0) {
+		float skin = smoothstep(0.045, 0.24, p.y) * (0.15 + 0.48 * thin * thin + 0.30 * lip);
+		color += 0.09 * world_discharge_scatter(p) + skin * world_discharge_scatter(p + ray * 0.42);
+	}
+	return color;
+}
+
+float wall_horizon_daylight(vec3 eye, vec3 ray) {
+	if (cloud_wall_front.w <= 0.0) { return 1.0; }
+	float local_sky = cloud_wall_daylight(eye.xz);
+	float slope = abs(ray.y);
+	if (slope >= 0.34) { return local_sky; }
+	float toward_clear = dot(ray.xz, cloud_wall_front.xy);
+	if (toward_clear > 0.035 && local_sky < 1.0) {
+		float depth = cloud_wall_depth(eye.xz);
+		if (depth < 1.0) {
+			// A low sightline can emerge from under the lip. The regular cloud and rain integrals
+			// still absorb it on the way out; only the unobstructed background sky is admitted here.
+			const float exit_reach_km = 1.65;
+			float exit_km = max(depth + 0.08, 0.0) / toward_clear;
+			float opening = (1.0 - smoothstep(0.12, exit_reach_km, exit_km)) * (1.0 - smoothstep(0.055, 0.34, slope));
+			opening *= 1.0 - smoothstep(0.70, 1.0, depth);
+			float outside = cloud_wall_daylight(eye.xz + ray.xz * exit_reach_km);
+			local_sky = mix(local_sky, max(local_sky, outside), opening);
+		}
+	}
+	if (slope >= 0.065) { return local_sky; }
+	// A grazing ray beneath the low shelf still sees the distant rain column behind the front.
+	float rain = cloud_wall_cover(eye.xz + ray.xz * WALL_RAIN_REACH_KM);
+	float horizon = 1.0 - smoothstep(0.008, 0.065, slope);
+	return min(local_sky, mix(1.0, 0.003, rain * horizon));
+}
+
+float wall_rain_density(vec3 p) {
+	vec3 q = wall_coordinates(p);
+	float cycle = cloud_wall_motion.z / CLOUD_WALL_LOOP_SECONDS;
+	vec2 fetch = vec2(q.z * 0.080, q.x * 0.135) + cloud_wall_motion.w;
+	float lanes = textureLod(vapor, fetch + cycle * vec2(1.0, -2.0), 1.0).r;
+	float streaks = textureLod(vapor, fetch * vec2(6.8, 1.8) + vec2(0.19, -0.12) * q.y, 1.0).r;
+	float fringe = smoothstep(0.15, 1.55, q.x + 1.1 * (lanes - 0.5));
+	float rain = 0.075 + 2.5 * smoothstep(0.29, 0.68, lanes + 0.25 * (streaks - 0.5));
+	return fringe * rain;
+}
+
+vec2 wall_rain_hit(vec3 eye, vec3 ray, vec2 span) {
+	float length_km = min(WALL_RAIN_REACH_KM, span.y - span.x);
+	if (length_km <= 0.0) { return vec2(0.0); }
+	float moment = 0.0, opacity = 0.0;
+	for (int i = 0; i < 6; i++) {
+		vec2 u = vec2(float(i), float(i + 1)) / 6.0;
+		vec2 endpoints = span.x + length_km * u * u;
+		float mid = 0.5 * (endpoints.x + endpoints.y);
+		float density = wall_rain_density(eye + ray * mid);
+		float weight = (1.0 - opacity) * (1.0 - exp(-density * (endpoints.y - endpoints.x)));
+		moment += mid * weight;
+		opacity += weight;
+		if (opacity > 0.995) { break; }
+	}
+	return vec2(moment / max(opacity, 0.00001), opacity);
+}
+
+vec4 cloud_wall_layer(vec3 eye, vec3 ray, float limit_km, out float depth_km) {
+	vec2 span = wall_bounds(eye, ray, limit_km, -WALL_FRONT_RELIEF_KM, WALL_MIN_BASE_KM);
+	vec2 body = wall_cloud_hit(eye, ray, span);
+	float rain_limit = body.y > 0.0 ? min(limit_km, body.x) : limit_km;
+	vec2 rain_span = wall_bounds(eye, ray, rain_limit, -0.42, 0.0);
+	vec2 rain = wall_rain_hit(eye, ray, wall_halfspace(rain_span, WALL_RAIN_TOP_KM - eye.y, -ray.y));
+	float body_weight = (1.0 - rain.y) * body.y;
+	float opacity = body_weight + rain.y;
+	depth_km = (rain.x * rain.y + body.x * body_weight) / max(opacity, 0.00001);
+	if (opacity <= 0.00001) { return vec4(0.0); }
+	CloudLighting light = cloud_lighting(ray);
+	vec3 color = vec3(0.0);
+	if (rain.y > 0.0) {
+		vec3 p = eye + ray * rain.x;
+		float edge = 1.0 - smoothstep(0.20, 2.60, cloud_wall_depth(p.xz));
+		vec3 rain_light = vec3(0.95, 0.98, 1.02) * wall_luminance(light.ambient);
+		color = rain.y * (rain_light * mix(0.002, 0.16, edge) + 0.28 * world_discharge_scatter(p));
+	}
+	if (body_weight > 0.0) {
+		color += body_weight * wall_cloud_radiance(eye + ray * body.x, ray, body.x, light);
+	}
+	return vec4(color, opacity);
+}

@@ -82,5 +82,5 @@ void main() {
 	vec4 air = atmospheric_tail(ray, distance_km, native_end_km);
 	float opacity = 1.0 - air.a;
 	vec3 local_scatter = textureLod(fog_over_black, uv, 0.0).rgb;
-	frag_color = vec4(local_scatter * opacity + exposed_native_transmittance(uv) * air.rgb, opacity);
+	frag_color = vec4(local_scatter * opacity + exposed_native_transmittance(uv) * air.rgb * native_fog.z, opacity);
 }

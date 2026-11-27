@@ -59,6 +59,7 @@ public partial class WatchStation : Node3D
         Clock.BindEnvironment(this);
         Clock.StoryMinuteChanged += _dial.ShowTime;
         Clock.DaylightSunChanged += SyncSolarDirection;
+        Ocean.CloudWallChanged += SyncBeaconCloudWall;
         Ocean.SeaChanged += PublishWeather;
         _dial.ShowTime(Clock.StoryMinuteOfDay);
         SyncSolarDirection(Clock.Daylight.SunDirection);
@@ -116,13 +117,20 @@ public partial class WatchStation : Node3D
         {
             Clock.StoryMinuteChanged -= _dial.ShowTime;
             Clock.DaylightSunChanged -= SyncSolarDirection;
+            Ocean.CloudWallChanged -= SyncBeaconCloudWall;
             Ocean.SeaChanged -= PublishWeather;
         }
         RequestReady();
     }
 
-    private void SyncSolarDirection(Vector3 direction) =>
-        _fixtures.Require<LighthouseBeacon>(_beaconId).SetSolarAltitude(direction.Y);
+    private void SyncBeaconCloudWall() => SyncSolarDirection(Clock.Daylight.SunDirection);
+
+    private void SyncSolarDirection(Vector3 direction)
+    {
+        var beacon = _fixtures.Require<LighthouseBeacon>(_beaconId);
+        float transmission = Ocean.CloudWallActive ? 1f - Ocean.CloudWallCoverAt(beacon.GlobalPosition) : 1f;
+        beacon.SetExteriorDaylight(direction.Y, transmission);
+    }
 
     public Error IndexFixtures() => _fixtures.Rebuild(this);
 

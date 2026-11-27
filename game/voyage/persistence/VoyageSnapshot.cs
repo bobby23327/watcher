@@ -35,7 +35,15 @@ public sealed record VoyageEnvironmentState(
     [property: JsonRequired] int WeatherPreset,
     double PlaybackSeconds = 0d,
     float WaveSeconds = 0f,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] VoyageStoryTimeState? StoryTime = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] VoyageStoryTimeState? StoryTime = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] VoyageCloudWallState? CloudWall = null);
+
+public sealed record VoyageCloudWallState(
+    [property: JsonRequired] float FromDegrees,
+    [property: JsonRequired] double InitialPlaneMeters,
+    [property: JsonRequired] float SpeedMetersPerSecond,
+    [property: JsonRequired] int Seed,
+    [property: JsonRequired] double AgeSeconds);
 
 public sealed record VoyageStoryTimeState(
     [property: JsonRequired] double MinuteOfDay,

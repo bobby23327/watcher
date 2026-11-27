@@ -11,11 +11,16 @@ public partial class Weather
         var shift = _voyageOrigin - originOffset;
         if (shift == Vector2.Zero) return;
         _voyageOrigin = originOffset;
+        PublishCloudWallOrigin();
         RebaseWeatherCells(shift * WeatherKilometresPerMetre);
         _influences.SetVoyageOrigin(originOffset);
         _patchCenterMeters += shift;
-        _lightning.Rebase(new Vector3(shift.X, 0, shift.Y));
-        _air.RebaseDischarge(_lightning.Strike, _lightning.Pulse);
+        var offset = new Vector3(shift.X, 0, shift.Y);
+        _lightning.Rebase(offset);
+        _wallDischarges.Rebase(offset);
+        foreach (var storm in _stormEvents) storm.Discharges.Rebase(offset);
+        _air.RebaseDischarge(Discharges.Strike, Discharges.Pulse);
+        PublishConcurrentFlashes(Discharges);
         UpdateCoverage(0);
         InvalidateCloudMaps();
     }
@@ -23,7 +28,7 @@ public partial class Weather
     private void RebaseWeatherCells(Vector2 shift)
     {
         _cloudWind.Rebase(shift);
-        _eventCell?.Rebase(shift);
+        foreach (var storm in _stormEvents) storm.Cloud.Rebase(shift);
         if (_clearingCell.Z > 0)
         {
             _clearingCell.X += shift.X;

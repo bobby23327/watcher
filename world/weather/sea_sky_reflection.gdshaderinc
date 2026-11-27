@@ -33,14 +33,25 @@ vec3 rough_sea_sky(sampler2D atlas, sampler2D prefiltered, vec2 uv, float roughn
 	return mix(lower, upper, blend);
 }
 
-vec3 sea_sky_radiance(vec3 ray, float roughness, float storm, float calm) {
+vec3 sea_sky_radiance(vec3 ray, float roughness, float storm, float calm, float horizon_gain) {
 	const float HORIZON_BLEND_HEIGHT = 0.045;
-	if (!sea_sky_bound || ray.y <= 0.0) return maritime_atmosphere(ray, storm, calm);
+	if (!sea_sky_bound || ray.y <= 0.0) return maritime_atmosphere(ray, storm, calm) * horizon_gain;
 	vec2 uv = sea_sky_coordinates(ray);
 	vec3 sky = rough_sea_sky(sea_sky_current, sea_sky_current_ggx, uv, roughness, sea_sky_current_filtered);
 	if (sea_sky_blend < 1.0)
 		sky = mix(rough_sea_sky(sea_sky_previous, sea_sky_previous_ggx, uv, roughness, sea_sky_previous_filtered),
 				sky, sea_sky_blend);
 	if (ray.y >= HORIZON_BLEND_HEIGHT) return sky;
-	return mix(maritime_atmosphere(ray, storm, calm), sky, smoothstep(0.0, HORIZON_BLEND_HEIGHT, ray.y));
+	return mix(maritime_atmosphere(ray, storm, calm) * horizon_gain, sky, smoothstep(0.0, HORIZON_BLEND_HEIGHT, ray.y));
+}
+
+vec3 local_reflected_sky(vec3 ray, vec3 atlas_ray, float roughness, vec2 weather, float horizon, float open_sector) {
+	vec3 captured = sea_sky_radiance(atlas_ray, roughness, weather.x, weather.y, horizon);
+	if (open_sector <= 0.0) { return captured; }
+	float sky_path = mix(horizon, 1.0, smoothstep(0.02, 0.12, ray.y));
+	return mix(captured, maritime_atmosphere(ray, weather.x, weather.y) * sky_path, open_sector);
+}
+
+vec3 sea_sky_radiance(vec3 ray, float roughness, float storm, float calm) {
+	return sea_sky_radiance(ray, roughness, storm, calm, 1.0);
 }

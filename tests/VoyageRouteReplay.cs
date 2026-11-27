@@ -67,9 +67,8 @@ public partial class VoyageRouteReplay : Node
         try
         {
             await OpenPatrol();
-            bool walk = HasOption("walk");
-            if (walk) await RunWalkingProbe();
-            if (!walk || HasOption("probe")) await RunSailingReplay();
+            if (HasOption("cloud-wall")) await RunCloudWallReplay();
+            else await RunPatrolReplay();
         }
         catch (Exception failure)
         {
@@ -81,6 +80,13 @@ public partial class VoyageRouteReplay : Node
         var tree = _tree;
         StopFrameClock();
         tree.Quit(exitCode);
+    }
+
+    private async Task RunPatrolReplay()
+    {
+        bool walk = HasOption("walk");
+        if (walk) await RunWalkingProbe();
+        if (!walk || HasOption("probe")) await RunSailingReplay();
     }
 
     private async Task ClosePatrol()
@@ -121,9 +127,11 @@ public partial class VoyageRouteReplay : Node
 
     private async Task OpenPatrol()
     {
-        if (HasOption("budget-10ms")) ConfigureBudgetWindow();
+        if (HasOption("budget-10ms") || HasOption("cloud-wall")) ConfigureBudgetWindow();
         _game = GD.Load<PackedScene>(GamePath).Instantiate<Main>();
         _game.VoyageSavePath = $"user://voyage-replay-{Guid.NewGuid():N}.json";
+        if (HasOption("cloud-wall"))
+            _game.GetNode<SettingsPanel>("SettingsPanel").ConfigPath = $"user://wall-replay-settings-{Guid.NewGuid():N}.cfg";
         _game.SuspendOnFocusLoss = false;
         Root.AddChild(_game);
         _streaming = Runtime.GetNode<VoyageStreaming>("Sectors");
@@ -133,14 +141,14 @@ public partial class VoyageRouteReplay : Node
         if (DisplayServer.GetName() != "headless")
         {
             _profileViewport = Root.GetViewportRid();
-            RenderingServer.ViewportSetMeasureRenderTime(_profileViewport, true);
+            RenderingServer.ViewportSetMeasureRenderTime(_profileViewport, MeasuresFrameTimes);
         }
         Engine.MaxFps = HasOption("limit-60") ? TargetFramesPerSecond : 0;
         _game.Station.SetWeatherPreset(HasOption("squall") ? WeatherPreset.Squall : WeatherPreset.SeaBreeze);
         if (HasOption("budget-10ms")) ApplyBudgetQuality();
         if (HasOption("night")) _game.Station.Clock.SetHour(22d);
         if (HasOption("without-paint")) _game.Paint.SetPaintEnabled(false);
-        if (HasOption("audit")) _audit = new VoyageReplayAudit(_game);
+        if (HasOption("audit") && MeasuresFrameTimes) _audit = new VoyageReplayAudit(_game);
         await NextFrame();
         string frameLimit = Engine.MaxFps == 0 ? "uncapped" : $"{Engine.MaxFps} FPS cap";
         string gcMode = System.Runtime.GCSettings.IsServerGC ? "server GC" : "workstation GC";
@@ -454,9 +462,11 @@ public partial class VoyageRouteReplay : Node
     private static void Report(string message, bool clear = false)
     {
         GD.Print(message);
-        bool append = !clear && FileAccess.FileExists(MetricsFile);
-        using var output = FileAccess.Open(MetricsFile, append ? FileAccess.ModeFlags.ReadWrite : FileAccess.ModeFlags.Write)
-            ?? throw new System.IO.IOException($"Cannot open the voyage report: {FileAccess.GetOpenError()}.");
+        string reportFile = MeasuresFrameTimes ? MetricsFile :
+            IsWallMotion ? "user://cloud-wall-motion.log" : "user://cloud-wall-visual.log";
+        bool append = !clear && FileAccess.FileExists(reportFile);
+        using var output = FileAccess.Open(reportFile, append ? FileAccess.ModeFlags.ReadWrite : FileAccess.ModeFlags.Write)
+            ?? throw new System.IO.IOException($"Cannot open the voyage report {reportFile}: {FileAccess.GetOpenError()}.");
         if (append) output.SeekEnd();
         output.StoreLine(message);
     }

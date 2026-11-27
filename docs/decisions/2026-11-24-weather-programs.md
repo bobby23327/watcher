@@ -22,7 +22,7 @@ weather.ResumeAutomatic(); // 剧情提前结束时交还调度。
 ## 让玩法影响天气
 
 - 改变局部风雨或云层时，向 `AddInfluence` 传入影响区域、持续时间和涉及的分量。返回的句柄可以提前撤销。观察者和物件用 `SampleAt(worldPosition)` 读取实际风雨，雨量单位为 mm/h。港区静风、多个雨区重叠、淡入淡出和优先级的例子见[玩法接口](../tasks/weather-influence.md)。
-- 在世界坐标生成一团限时雷雨云，可调用 `SpawnStormCell(WeatherCellKind.Thundershower, centerXZ, durationSeconds, seed)`。当前渲染器每岛支持一个对流单体。玩法单体临时占用此通道，背景过程继续推进，事件结束时恢复当前阶段的单体。并发申请第二个玩法单体会抛出异常。
+- 在世界坐标生成一团限时雷雨云，可调用 `SpawnStormCell(WeatherCellKind.Thundershower, centerXZ, durationSeconds, seed)`。最初实现让玩法单体临时接管背景云。2026-11-27 起，天气过程的云团和最多四个独立雷暴可同时渲染、降雨及放电，并通过局地外流相互影响。终局云墙使用独立的海图锋面。[现行接口](../guides/weather-runtime.md#终局云墙)
 - 乳状云与对流单体可以共存。每座岛支持全域覆盖与四片局部覆盖，其中一个局部槽位留给过程，另外三个供玩法使用。覆盖区使用世界 X/Z 米。天空、岛上云影和海面倒影复用同一份空间数据。[覆盖渲染](../tasks/weather-coverage.md)
 - 把可复用的效果资源添加到 `WeatherStage.Effects`，阶段进入时激活，切换、打断或重播时释放句柄。内置区域降雨效果可直接配置岛中心偏移、半径与雨率。新的效果类型继承 `WeatherStageEffect`，在 `Validate` 中校验配置，在 `Compile` 中复制配置并返回工厂。工厂接收站点变换与阶段时长，构建所需的 `WeatherInfluence`。运行时先准备整段的影响并检查容量，成功后统一更换句柄并通知观察者。每次激活的可变状态归句柄所有，资源可由多个站点共享。
 

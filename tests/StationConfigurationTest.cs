@@ -64,6 +64,7 @@ public partial class StationConfigurationTest : AsyncSceneTest
         {
             Root.AddChild(first);
             Root.AddChild(second);
+            CheckCloudWallBeacon(first);
             CheckFixtures(first, second);
             CheckMaterialsAndTides(first, second);
             await CheckClocks(first.Clock, second.Clock);
@@ -88,6 +89,43 @@ public partial class StationConfigurationTest : AsyncSceneTest
         station.Transform = placement;
         station.Coast.WeatherSystem.GetNode<IslandClock>("Clock").ArrivalHour = arrivalHour;
         return station;
+    }
+
+    private static void CheckCloudWallBeacon(WatchStation station)
+    {
+        var lamp = station.RequireFixture<LighthouseBeacon>(station.Coast.BeaconFixture);
+        var wall = station.Ocean;
+        station.Clock.PreviewDaylightAt(new TimeOnly(12, 0));
+        var sun = station.Clock.Daylight;
+        var clear = ReadBeacon(lamp);
+        wall.StartCloudWall();
+        Require(ReadBeacon(lamp) == clear, "A distant wall changed the sunlit lamp.");
+        wall.ClearCloudWall();
+        wall.StartCloudWall(0f);
+        var edge = ReadBeacon(lamp);
+        float transmission = 1f - wall.CloudWallCoverAt(lamp.GlobalPosition);
+        Require(transmission is > 0f and < 1f && Mathf.IsEqualApprox(edge.Beam, clear.Beam * transmission) &&
+            edge.Beam == edge.Aperture, "The lamp lip and near beam must follow cover at the lens.");
+        wall.ClearCloudWall();
+        wall.StartCloudWall(-2000f);
+        var covered = ReadBeacon(lamp);
+        Require(covered.Beam == 0 && covered.Aperture == 0 && covered.Spill > clear.Spill &&
+            covered.Offshore > clear.Offshore * 5, "The covered lamp kept its daytime spill or offshore attenuation.");
+        lamp.Powered = false;
+        Require(!lamp.CaptureOffshore(0).Active && !lamp.GetNode<SpotLight3D>("%LowerSpill").IsVisibleInTree(),
+            "Removing power must extinguish both the local and offshore light.");
+        wall.ClearCloudWall();
+        Require(!lamp.Powered && !lamp.CaptureOffshore(0).Active, "Clearing the wall restored keeper-controlled power.");
+        lamp.Powered = true;
+        Require(ReadBeacon(lamp) == clear && station.Clock.Daylight == sun, "Clearing the wall lost the original noon light.");
+        station.Clock.ClearDaylightPreview();
+    }
+
+    private static (float Beam, float Aperture, float Spill, float Offshore) ReadBeacon(LighthouseBeacon lamp)
+    {
+        var aperture = (ShaderMaterial)lamp.GetNode<MeshInstance3D>("%LensAperture").MaterialOverride;
+        return (lamp.BeamScattering.GetShaderParameter("daylight").AsSingle(), aperture.GetShaderParameter("daylight").AsSingle(),
+            lamp.GetNode<SpotLight3D>("%LowerSpill").LightEnergy, lamp.CaptureOffshore(0).Radiance.X);
     }
 
     private void CheckStationReentry(WatchStation station, WatchStation neighbour)

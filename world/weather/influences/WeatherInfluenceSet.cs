@@ -104,14 +104,44 @@ public sealed class WeatherInfluenceSet
 
     public AirConditions SampleGlobal(AirConditions baseline) => Sample(baseline, default, true);
 
+    internal bool LocalWindCanReach(Vector2 center, float radius)
+    {
+        if (_windCount == 0 || _localAirCount == 0) return false;
+        foreach (var entry in _entries)
+        {
+            var area = entry.Spec.Area;
+            if (entry.Spec.Wind == null || area.IsGlobal) continue;
+            var delta = _voyageOrigin - entry.PlacementOrigin;
+            float reach = radius + area.Radius;
+            if (area.Center.DistanceSquaredTo(center + delta) <= reach * reach) return true;
+        }
+        return false;
+    }
+
+    internal HorizontalWind SampleWind(HorizontalWind wind, Vector3 point)
+    {
+        foreach (var entry in _entries)
+        {
+            if (entry.Spec.Wind is not HorizontalWind target) continue;
+            float weight = WeightAt(entry, point);
+            if (weight > 0) wind = WeatherInfluence.BlendWind(wind, target, weight);
+        }
+        return wind;
+    }
+
+    private float WeightAt(WeatherInfluenceHandle entry, Vector3 point)
+    {
+        var shift = _voyageOrigin - entry.PlacementOrigin;
+        return entry.Strength * entry.Spec.Area.Weight(point + new Vector3(shift.X, 0, shift.Y));
+    }
+
     private AirConditions Sample(AirConditions baseline, Vector3 point, bool globalOnly)
     {
         foreach (var entry in _entries)
         {
             var area = entry.Spec.Area;
             if (globalOnly && !area.IsGlobal) continue;
-            var shift = _voyageOrigin - entry.PlacementOrigin;
-            float weight = entry.Strength * area.Weight(point + new Vector3(shift.X, 0, shift.Y));
+            float weight = WeightAt(entry, point);
             if (weight > 0) baseline = entry.Spec.Apply(baseline, weight);
         }
         return baseline;

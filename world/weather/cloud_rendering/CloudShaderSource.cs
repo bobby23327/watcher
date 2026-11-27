@@ -29,7 +29,8 @@ internal sealed class CloudShaderSource
     {
         var samplers = new StringBuilder();
         var block = new StringBuilder("layout(std140, set=0, binding=1) uniform WeatherState {\n");
-        string body = Uniforms.Replace(Read(Kernel + "cloud_trace.gdshaderinc"), match => Declare(match, samplers, block));
+        var types = new Dictionary<string, (string, int)>(StringComparer.Ordinal);
+        string body = Uniforms.Replace(Read(Kernel + "cloud_trace.gdshaderinc"), match => Declare(match, samplers, block, types));
         Trace = samplers.ToString() + block + "};\n" + body;
         Vertex = Read(Kernel + "cloud_resolve_vertex.gdshaderinc");
         Resolve = Read(Kernel + "cloud_resolve.gdshaderinc");
@@ -41,17 +42,25 @@ internal sealed class CloudShaderSource
         return Includes.Replace(code, match => Read(match.Groups[1].Value));
     }
 
-    private string Declare(Match match, StringBuilder samplers, StringBuilder block)
+    private string Declare(Match match, StringBuilder samplers, StringBuilder block, Dictionary<string, (string, int)> types)
     {
         string type = match.Groups[1].Value, name = match.Groups[2].Value;
+        string array = match.Groups[3].Value;
+        int count = array.Length == 0 ? 0 : int.Parse(array);
+        // Both the sky and surface shadows can include the same guarded weather field.
+        // Uniform extraction precedes GLSL preprocessing, so assign each name just one binding.
+        if (!types.TryAdd(name, (type, count)))
+        {
+            if (types[name] != (type, count))
+                throw new InvalidOperationException($"Conflicting cloud uniform declarations for {name}.");
+            return "";
+        }
         if (type.StartsWith("sampler", StringComparison.Ordinal))
         {
             samplers.AppendLine($"layout(set=1, binding={_textures.Count}) uniform {type} {name};");
             _textures.Add(new(name, name));
             return "";
         }
-        string array = match.Groups[3].Value;
-        int count = array.Length == 0 ? 0 : int.Parse(array);
         block.AppendLine($"layout(offset={16 * _slots}) {type} {name}{(count > 0 ? $"[{count}]" : "")};");
         _fields.Add(new(type, new(name, name), count, 4 * _slots));
         _slots += Math.Max(count, 1);

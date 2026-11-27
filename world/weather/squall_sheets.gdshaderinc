@@ -4,13 +4,21 @@ uniform float downpour : hint_range(0.0, 1.0) = 0.0;
 uniform float shower_base_m = 0.0;
 uniform vec2 shower_centre_m;
 uniform vec2 shower_radii_m;
+uniform int shower_neighbor_count = 0;
+uniform vec4 shower_neighbors[4];
 
 float local_rain(vec3 world) {
     if (shower_base_m == 0.0) return downpour;
     vec2 centre = shower_centre_m + rain_slope * (shower_base_m - max(world.y, 0.0));
     float radial = length(world.xz - centre);
-    return downpour * (1.0 - step(shower_base_m, world.y))
-        * (1.0 - smoothstep(shower_radii_m.x, shower_radii_m.y, radial));
+    float rain = downpour * (1.0 - smoothstep(shower_radii_m.x, shower_radii_m.y, radial));
+    vec2 footprint = world.xz - rain_slope * (shower_base_m - max(world.y, 0.0));
+    for (int i = 0; i < shower_neighbor_count; i++) {
+        vec4 shower = shower_neighbors[i];
+        float reach = length(footprint - shower.xy);
+        rain = max(rain, shower.z * (1.0 - smoothstep(shower_radii_m.x, shower_radii_m.y, reach)));
+    }
+    return rain * (1.0 - step(shower_base_m, world.y));
 }
 
 float squall_sheet(vec3 world, float rain) {

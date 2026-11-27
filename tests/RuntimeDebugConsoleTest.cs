@@ -106,6 +106,22 @@ public partial class RuntimeDebugConsoleTest : AsyncSceneTest
         Press(Key.Escape);
         await ToSignal(this, SignalName.ProcessFrame);
         Require(!programs.GetPopup().Visible && DockVisible(), "Escape should dismiss the popup and keep the console open.");
+        CheckCloudWallControl();
+    }
+
+    private void CheckCloudWallControl()
+    {
+        var weather = _game.Station.Ocean;
+        var original = weather.ControlMode;
+        var toggle = ControlIn<Button>("CloudWallToggle");
+        var distance = ControlIn<SpinBox>("CloudWallDistance");
+        distance.Value = 0.35;
+        Click(toggle);
+        Require(weather.CloudWallActive && !distance.Editable && weather.ControlMode == original,
+            "Starting the front must lock its range and preserve the background programme.");
+        Click(toggle);
+        Require(!weather.CloudWallActive && distance.Editable && weather.ControlMode == original,
+            "Clearing the test front must return the controls to their inactive state.");
     }
 
     private async Task CheckWalkingInput()

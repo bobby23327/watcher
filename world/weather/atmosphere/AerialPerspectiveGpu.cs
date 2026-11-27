@@ -65,7 +65,7 @@ internal sealed class AerialPerspectiveGpu
         CopyMatrix(clip.Inverse(), values);
         CopyMatrix(orientation, values[16..]);
         CloudShaderSource.Copy(values[32..], new Vector4(frame.Sun.X, frame.Sun.Y, frame.Sun.Z, clip.W.W == 1f ? 1f : 0f));
-        CloudShaderSource.Copy(values[36..], new Vector4(frame.NativeFogLength, frame.BackgroundEnergy, 0f, 0f));
+        CloudShaderSource.Copy(values[36..], new Vector4(frame.NativeFogLength, frame.BackgroundEnergy, frame.Skylight, 0f));
         var bytes = MemoryMarshal.AsBytes(values);
         Check(_device.BufferUpdate(_camera, 0, (uint)bytes.Length, bytes), "camera upload");
     }

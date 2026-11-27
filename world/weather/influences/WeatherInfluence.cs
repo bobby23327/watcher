@@ -56,8 +56,14 @@ public sealed class WeatherInfluence
         float rain = Rain?.Apply(air.RainRate, weight) ?? air.RainRate;
         if (Wind is not HorizontalWind wind)
             return rain == air.RainRate ? air : new(air.WindFromDegrees, air.WindSpeed, rain);
-        float arc = Mathf.PosMod(wind.FromDegrees - air.WindFromDegrees + 180, 360) - 180;
-        float bearing = Mathf.PosMod(air.WindFromDegrees + arc * weight, 360);
-        return new(bearing, Mathf.Lerp(air.WindSpeed, wind.Speed, weight), rain);
+        var result = BlendWind(air.Wind, wind, weight);
+        return new(result.FromDegrees, result.Speed, rain);
+    }
+
+    internal static HorizontalWind BlendWind(HorizontalWind baseline, HorizontalWind target, float weight)
+    {
+        float arc = Mathf.PosMod(target.FromDegrees - baseline.FromDegrees + 180, 360) - 180;
+        float bearing = Mathf.PosMod(baseline.FromDegrees + arc * weight, 360);
+        return new(bearing, Mathf.Lerp(baseline.Speed, target.Speed, weight));
     }
 }
