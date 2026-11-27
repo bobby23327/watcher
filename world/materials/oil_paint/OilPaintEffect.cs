@@ -16,6 +16,7 @@ public partial class OilPaintEffect : CompositorEffect
     public static readonly RDShaderFile Copy = GD.Load<RDShaderFile>("res://world/materials/oil_paint/copy_scene.glsl");
     public static readonly RDShaderFile Moments = GD.Load<RDShaderFile>("res://world/materials/oil_paint/quadrant_moments.glsl");
     private static readonly RDShaderFile TileMoments = GD.Load<RDShaderFile>("res://world/materials/oil_paint/quadrant_tile.glsl");
+    private static readonly RDShaderFile PairedMoments = GD.Load<RDShaderFile>("res://world/materials/oil_paint/quadrant_pair.glsl");
     public static readonly Texture2D Brush = GD.Load<Texture2D>("res://world/materials/impasto.png");
     public const string Context = "watcher_oil_paint";
     public const string Source = "scene_copy";
@@ -73,6 +74,7 @@ public partial class OilPaintEffect : CompositorEffect
     private static readonly int BrushSlot = OilPaintProfile.PushDialKeys.Length + 1;
     private static readonly int StrengthSlot = Array.IndexOf(OilPaintProfile.PushDialKeys, "strength");
     private static readonly int RadiusSlot = Array.IndexOf(OilPaintProfile.PushDialKeys, "radius");
+    private static readonly int DepthGuardSlot = Array.IndexOf(OilPaintProfile.PushDialKeys, "depth_guard");
 
     public OilPaintEffect()
     {
@@ -186,9 +188,9 @@ public partial class OilPaintEffect : CompositorEffect
         var kuwahara = parameters[StrengthSlot] > 0 && radius >= 0;
         if (paint && (!kuwahara || radius > TileRadiusLimit)) CopyFrame(target, source, groups);
         Godot.Collections.Array<Rid> inputs = [source, depth];
-        var projection = kuwahara ? parameters[^4..] : Array.Empty<float>();
-        var boxes = kuwahara ? MeasureRegions(buffers, target, inputs, size, radius, projection) : inputs;
-        var fineBoxes = brush.Enabled ? MeasureRegions(buffers, target, inputs, size, brush.Radius, projection, brush.End) : boxes;
+        var (boxes, fineBoxes) = kuwahara
+            ? MeasureWindows(buffers, target, inputs, size, radius, parameters[^4..], brush, parameters[DepthGuardSlot] > 0)
+            : (inputs, inputs);
         var bindings = Bindings(source, depth, target, boxes, fineBoxes, specular);
         Dispatch(_gpu.Main.Pipeline, bindings, groups, System.Runtime.InteropServices.MemoryMarshal.AsBytes(parameters.AsSpan()).ToArray(), optics);
     }
@@ -197,6 +199,29 @@ public partial class OilPaintEffect : CompositorEffect
     {
         var snapshot = UniformSetCacheRD.GetCache(_gpu.Copy.Shader, 0, [Storage(0, target), Storage(1, source)]);
         Dispatch(_gpu.Copy.Pipeline, snapshot, groups, Array.Empty<byte>());
+    }
+
+    private (Godot.Collections.Array<Rid> Coarse, Godot.Collections.Array<Rid> Fine) MeasureWindows(RenderSceneBuffersRD buffers,
+        Rid target, Godot.Collections.Array<Rid> inputs, Vector2I size, int radius, float[] projection, OilPaintBrushTransition brush, bool keepDepth)
+    {
+        if (brush.Enabled && radius <= TileRadiusLimit)
+            return MeasurePairedRegions(buffers, target, inputs, size, radius, projection, brush, keepDepth);
+        var boxes = MeasureRegions(buffers, target, inputs, size, radius, projection);
+        var fine = brush.Enabled ? MeasureRegions(buffers, target, inputs, size, brush.Radius, projection, brush.End) : boxes;
+        return (boxes, fine);
+    }
+
+    private (Godot.Collections.Array<Rid> Coarse, Godot.Collections.Array<Rid> Fine) MeasurePairedRegions(RenderSceneBuffersRD buffers,
+        Rid target, Godot.Collections.Array<Rid> inputs, Vector2I size, int radius, float[] projection, OilPaintBrushTransition brush, bool keepDepth)
+    {
+        var kernel = _gpu.PreparePairedMoments(PairedMoments);
+        int padding = KuwaharaRadius(OilPaintProfile.MaximumBrushRadius, size.Y);
+        var boxes = MomentTextures(buffers, "boxes", size + Vector2I.One * padding);
+        var fine = MomentTextures(buffers, "fine_boxes", size + Vector2I.One * brush.Radius);
+        var uniforms = UniformSetCacheRD.GetCache(kernel.Shader, 0, [Storage(0, target), Sampled(1, _gpu.Nearest, inputs[1]),
+            Storage(2, boxes[0]), Storage(3, boxes[1]), Storage(4, inputs[0]), Storage(5, fine[0]), Storage(6, fine[1])]);
+        ReduceTile(kernel.Pipeline, uniforms, size, radius, projection, brush.End, [brush.Radius, keepDepth ? 1 : 0, 0, 0]);
+        return (boxes, fine);
     }
 
     private Godot.Collections.Array<Rid> MeasureRegions(RenderSceneBuffersRD buffers, Rid target, Godot.Collections.Array<Rid> inputs,
@@ -244,13 +269,15 @@ public partial class OilPaintEffect : CompositorEffect
         Dispatch(kernel.Pipeline, uniforms, tiles, System.Runtime.InteropServices.MemoryMarshal.AsBytes(constants.AsSpan()).ToArray());
     }
 
-    private void ReduceTile(Rid pipeline, Rid uniforms, Vector2I size, int radius, float[] projection, float fineDepthLimit)
+    private void ReduceTile(Rid pipeline, Rid uniforms, Vector2I size, int radius, float[] projection, float fineDepthLimit,
+        ReadOnlySpan<int> fineWindow = default)
     {
         var extent = size + Vector2I.One * radius;
         var groups = (extent + MomentTile - Vector2I.One) / MomentTile;
         int[] window = [size.X, size.Y, radius, BitConverter.SingleToInt32Bits(fineDepthLimit)];
         byte[] constants = [.. System.Runtime.InteropServices.MemoryMarshal.AsBytes(window.AsSpan()),
-            .. System.Runtime.InteropServices.MemoryMarshal.AsBytes(projection.AsSpan())];
+            .. System.Runtime.InteropServices.MemoryMarshal.AsBytes(projection.AsSpan()),
+            .. System.Runtime.InteropServices.MemoryMarshal.AsBytes(fineWindow)];
         Dispatch(pipeline, uniforms, groups, constants);
     }
 

@@ -2,6 +2,7 @@ extends SceneTree
 
 const STRIP := preload("res://world/materials/oil_paint/quadrant_moments.glsl")
 const TILE := preload("res://world/materials/oil_paint/quadrant_tile.glsl")
+const PAIR := preload("res://world/materials/oil_paint/quadrant_pair.glsl")
 const SIZE := Vector2i(37, 21)
 const CASES := [0, 1, 5, 8, 9, 10]
 const WIDE_CASES := [65, 96]
@@ -35,6 +36,7 @@ func check() -> void:
 		passed = compare(strips, strips_pipeline, tile, tile_pipeline, source, radius) and passed
 	for radius: int in WIDE_CASES:
 		passed = verify_wide_radius(strips, strips_pipeline, source, radius) and passed
+	passed = verify_paired_windows(strips, strips_pipeline, source) and passed
 	handles.reverse()
 	for handle in handles: rd.free_rid(handle)
 	rd.free()
@@ -99,6 +101,34 @@ func compare(strip: RID, strip_pipe: RID, tile: RID, tile_pipe: RID, src: Array[
 		push_error("The native HDR snapshot differs from the input frame.")
 		return false
 	return compare_quadrants(radius, baseline, result)
+
+func verify_paired_windows(strip: RID, strip_pipe: RID, src: Array[RID]) -> bool:
+	var pair := keep(rd.shader_create_from_spirv(PAIR.get_spirv()))
+	var pipeline := keep(rd.compute_pipeline_create(pair))
+	for radii: Vector2i in [Vector2i(5, 2), Vector2i(10, 4)]:
+		if not compare_paired_windows(strip, strip_pipe, pair, pipeline, src, radii): return false
+	return true
+
+func compare_paired_windows(strip: RID, strip_pipe: RID, pair: RID, pipeline: RID, src: Array[RID], radii: Vector2i) -> bool:
+	const FULL_DEPTH_LIMIT := 512.0
+	var extent := SIZE + Vector2i.ONE * radii.x
+	var coarse_reference := strip_moments(strip, strip_pipe, src, radii.x)
+	var fine_reference := strip_moments(strip, strip_pipe, src, radii.y)
+	var coarse := fields(extent)
+	var fine := fields(SIZE + Vector2i.ONE * radii.y)
+	var snapshot := image(SIZE, RGBA16)
+	var window := PackedInt32Array([SIZE.x, SIZE.y, radii.x, 0]).to_byte_array()
+	window.encode_float(12, FULL_DEPTH_LIMIT)
+	var projection := PackedFloat32Array(PROJECTION).to_byte_array()
+	var fine_window := PackedInt32Array([radii.y, 1, 0, 0]).to_byte_array()
+	var outputs: Array[RID] = [coarse[0], coarse[1], snapshot, fine[0], fine[1]]
+	dispatch(pair, pipeline, src, outputs, (extent + Vector2i(15, 7)) / Vector2i(16, 8), window + projection + fine_window)
+	rd.submit()
+	rd.sync()
+	if rd.texture_get_data(src[0], 0) != rd.texture_get_data(snapshot, 0):
+		push_error("The paired windows must publish the HDR input unchanged.")
+		return false
+	return compare_quadrants(radii.x, coarse_reference, coarse) and compare_quadrants(radii.y, fine_reference, fine)
 
 func strip_moments(strip: RID, pipeline: RID, src: Array[RID], radius: int) -> Array[RID]:
 	var extent := SIZE + Vector2i.ONE * radius

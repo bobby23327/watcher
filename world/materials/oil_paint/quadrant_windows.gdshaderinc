@@ -1,0 +1,162 @@
+layout(local_size_x=16, local_size_y=8) in;
+layout(rgba16f, set=0, binding=0) uniform readonly image2D scene;
+layout(set=0, binding=1) uniform sampler2D scene_depth;
+layout(rgba32f, set=0, binding=2) uniform writeonly image2D moments;
+layout(rg16f, set=0, binding=3) uniform writeonly image2D depth_range;
+layout(rgba16f, set=0, binding=4) uniform writeonly image2D snapshot;
+#ifdef PAIRED_WINDOWS
+layout(rgba32f, set=0, binding=5) uniform writeonly image2D fine_moments;
+layout(rg16f, set=0, binding=6) uniform writeonly image2D fine_depth_range;
+#endif
+layout(push_constant, std430) uniform Window {
+	ivec2 size;
+	int radius;
+	float fine_depth_limit;
+	vec4 inverse_z;
+#ifdef PAIRED_WINDOWS
+	ivec4 fine_window;
+#endif
+} w;
+
+const ivec2 TILE = ivec2(16, 8);
+// The ten-pixel halo keeps the 16×8 workgroup's shared arrays below 16 KiB.
+const int MAX_RADIUS = 10;
+const int LANES = TILE.x * TILE.y;
+const int INPUT_CELLS = (TILE.x + MAX_RADIUS) * (TILE.y + MAX_RADIUS);
+const int ROW_CELLS = TILE.x * (TILE.y + MAX_RADIUS);
+shared vec4 source[INPUT_CELLS];
+shared float depths[INPUT_CELLS];
+shared vec4 rows[ROW_CELLS];
+shared vec2 bounds[ROW_CELLS];
+shared uint fine_demand;
+#ifdef PAIRED_WINDOWS
+shared uint fine_centre_demand;
+#endif
+
+float view_distance(float raw) {
+	vec4 z = w.inverse_z;
+	return -(raw*z.x+z.y)/(raw*z.z+z.w);
+}
+
+bool uses_fine_moments(ivec2 pixel) {
+	if (any(lessThan(pixel, ivec2(0))) || any(greaterThanEqual(pixel, w.size))) return false;
+	float raw = texelFetch(scene_depth, pixel, 0).r;
+	return raw > 0.0 && view_distance(raw) <= w.fine_depth_limit;
+}
+
+#ifndef PAIRED_WINDOWS
+bool needs_fine_moments(ivec2 origin, ivec2 extent) {
+	if (gl_LocalInvocationIndex == 0) fine_demand = 0u;
+	barrier();
+	// A consumer can address this tile's moments at its own pixel or one radius to the right or below.
+	for (int slot = int(gl_LocalInvocationIndex); slot < extent.x * extent.y; slot += LANES) {
+		ivec2 pixel = origin + ivec2(slot % extent.x, slot / extent.x) - w.radius;
+		if (uses_fine_moments(pixel)) {
+			atomicOr(fine_demand, 1u);
+			break;
+		}
+	}
+	barrier();
+	return fine_demand != 0u;
+}
+#endif
+
+void load_halo(ivec2 origin, ivec2 extent, bool write_snapshot, bool keep_depth) {
+	for (int slot = int(gl_LocalInvocationIndex); slot < extent.x * extent.y; slot += LANES) {
+		ivec2 xy = ivec2(slot % extent.x, slot / extent.x);
+		ivec2 candidate = origin + xy - w.radius;
+		ivec2 pixel = clamp(candidate, ivec2(0), w.size - 1);
+		vec4 raw_color = imageLoad(scene, pixel);
+		// Halo pixels belong to a neighbour. Exactly one workgroup publishes each source texel.
+		if (write_snapshot && all(greaterThanEqual(xy, ivec2(w.radius))) && all(lessThan(candidate, w.size)))
+			imageStore(snapshot, candidate, raw_color);
+		vec3 pigment = sqrt(max(raw_color.rgb, vec3(0.0)));
+		source[slot] = vec4(pigment, dot(pigment, pigment));
+#ifdef PAIRED_WINDOWS
+		if (!keep_depth && fine_centre_demand != 0u) continue;
+#endif
+		float raw = texelFetch(scene_depth, pixel, 0).r;
+		float depth = view_distance(raw);
+		if (keep_depth) depths[slot] = depth;
+#ifdef PAIRED_WINDOWS
+		if (fine_centre_demand == 0u && raw > 0.0 && depth <= w.fine_depth_limit) atomicOr(fine_demand, 1u);
+#endif
+	}
+}
+
+void horizontal_moments(int stride, int radius, int offset, bool keep_depth) {
+	for (int row = int(gl_LocalInvocationIndex); row < TILE.x * (TILE.y + radius); row += LANES) {
+		int start = (row / TILE.x + offset) * stride + row % TILE.x + offset;
+		vec4 sum = vec4(0.0);
+		vec2 limits = vec2(65504.0, 0.0);
+		for (int i = 0; i <= radius; i++) {
+			sum += source[start + i];
+			if (keep_depth) limits = vec2(min(limits.x, depths[start + i]), max(limits.y, depths[start + i]));
+		}
+		rows[row] = sum / float(radius + 1);
+		// The large-radius path stores its horizontal depth interval in an RG16F image.
+		if (keep_depth) bounds[row] = unpackHalf2x16(packHalf2x16(limits));
+	}
+}
+
+void store_quadrant(ivec2 pixel, int radius, bool keep_depth, bool fine) {
+	if (any(greaterThanEqual(pixel, w.size + radius))) return;
+	vec4 sum = vec4(0.0);
+	vec2 limits = vec2(65504.0, 0.0);
+	int first = int(gl_LocalInvocationIndex);
+	for (int i = 0; i <= radius; i++) {
+		int row = first + TILE.x * i;
+		sum += rows[row];
+		if (keep_depth) limits = vec2(min(limits.x, bounds[row].x), max(limits.y, bounds[row].y));
+	}
+	vec4 mean = sum / float(radius + 1);
+	mean.a = max(0.0, mean.a - dot(mean.rgb, mean.rgb));
+#ifdef PAIRED_WINDOWS
+	if (fine) {
+		imageStore(fine_moments, pixel, mean);
+		if (keep_depth) imageStore(fine_depth_range, pixel, vec4(limits, 0.0, 1.0));
+		return;
+	}
+#endif
+	imageStore(moments, pixel, mean);
+	if (keep_depth) imageStore(depth_range, pixel, vec4(limits, 0.0, 1.0));
+}
+
+#ifdef PAIRED_WINDOWS
+void measure_windows(ivec2 origin, ivec2 extent) {
+	if (gl_LocalInvocationIndex == 0u) {
+		fine_demand = 0u;
+		fine_centre_demand = uses_fine_moments(origin + TILE / 2) ? 1u : 0u;
+	}
+	barrier();
+	bool keep_depth = w.fine_window.y != 0;
+	ivec2 pixel = origin + ivec2(gl_LocalInvocationID.xy);
+	load_halo(origin, extent, true, keep_depth);
+	barrier();
+	horizontal_moments(extent.x, w.radius, 0, keep_depth);
+	barrier();
+	store_quadrant(pixel, w.radius, keep_depth, false);
+	if (fine_centre_demand == 0u && fine_demand == 0u) return;
+	// The far halo encloses the fine window. Reuse the row storage after all coarse consumers finish.
+	barrier();
+	int fine_radius = w.fine_window.x;
+	horizontal_moments(extent.x, fine_radius, w.radius - fine_radius, keep_depth);
+	barrier();
+	store_quadrant(pixel, fine_radius, keep_depth, true);
+}
+#endif
+
+void main() {
+	ivec2 origin = ivec2(gl_WorkGroupID.xy) * TILE;
+	ivec2 extent = TILE + w.radius;
+#ifdef PAIRED_WINDOWS
+	measure_windows(origin, extent);
+#else
+	if (w.fine_depth_limit > 0.0 && !needs_fine_moments(origin, extent)) return;
+	load_halo(origin, extent, w.fine_depth_limit == 0.0, true);
+	barrier();
+	horizontal_moments(extent.x, w.radius, 0, true);
+	barrier();
+	store_quadrant(origin + ivec2(gl_LocalInvocationID.xy), w.radius, true, false);
+#endif
+}

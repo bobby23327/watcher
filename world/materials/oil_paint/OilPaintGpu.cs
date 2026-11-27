@@ -9,7 +9,7 @@ internal sealed class OilPaintGpu
 
     private const int FinishBufferSize = 8 * sizeof(float);
     private readonly List<Rid> _handles = new();
-    private Kernel _stripMoments, _tileMoments;
+    private Kernel _stripMoments, _tileMoments, _pairedMoments;
     internal RenderingDevice Device { get; private set; }
     internal Kernel Main { get; private set; }
     internal Kernel Copy { get; private set; }
@@ -45,6 +45,8 @@ internal sealed class OilPaintGpu
     }
 
     internal Kernel PrepareTileMoments(RDShaderFile file) => PrepareMoments(ref _tileMoments, file);
+
+    internal Kernel PreparePairedMoments(RDShaderFile file) => PrepareMoments(ref _pairedMoments, file);
 
     internal Kernel PrepareStripMoments(RDShaderFile file) => PrepareMoments(ref _stripMoments, file);
 
@@ -101,7 +103,7 @@ internal sealed class OilPaintGpu
         for (int i = _handles.Count - 1; i >= 0; i--) Device.FreeRid(_handles[i]);
         _handles.Clear();
         _offshore = null;
-        Main = Copy = _stripMoments = _tileMoments = default;
+        Main = Copy = _stripMoments = _tileMoments = _pairedMoments = default;
         Linear = Nearest = Repeat = default;
         Finish = default;
         _uploadedFinish = null;

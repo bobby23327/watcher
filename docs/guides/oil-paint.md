@@ -45,7 +45,7 @@
 | **鬃刷** `Bristle` | `Directional` | `0.81` / `9 px` | 随形方向性笔刷 |
 | **刮刀** `Knife` | `Directional` | `0.96` / `21 px` | 宽大硬朗刀触 |
 
-项目默认按镜头深度在两套四象限结果之间做线性光混合。细笔触统计只覆盖含有 11 m 内像素的工作组及其采样边缘。该预设的「笔触半径」调节远端半径，远端换算后不大于细笔触半径时使用单一窗口。保存此预设会写入 `depth_brush` 标记，缺少标记的本机配置按原有的固定半径加载。[统计派发](../../world/materials/oil_paint/OilPaintEffect.cs) · [深度混合](../../world/materials/oil_paint/oil_paint.glsl)
+项目默认按镜头深度在两套四象限结果之间做线性光混合。两套实际半径都在 10 px 以内时，共用一次场景取样和工作组内的行统计空间。细笔触统计覆盖含有 11 m 内像素的工作组及其采样边缘，开启轮廓深度保护时才计算两套深度区间。该预设的「笔触半径」调节远端半径，远端换算后不大于细笔触半径时使用单一窗口。保存此预设会写入 `depth_brush` 标记，缺少标记的本机配置按原有的固定半径加载。[统计派发](../../world/materials/oil_paint/OilPaintEffect.cs) · [双半径统计](../../world/materials/oil_paint/quadrant_windows.gdshaderinc) · [深度混合](../../world/materials/oil_paint/oil_paint.glsl)
 
 | 参数组 | 日常薄涂参数 | 主要影响 |
 | --- | --- | --- |
@@ -86,6 +86,15 @@
 | --- | ---: | ---: | ---: |
 | 远景 | 2.03 / 2.97 | 2.04 / 2.97 | 2.09 / 3.03 |
 | 混合景深 | 2.07 / 3.13 | 2.12 / 3.08 | 3.11 / 4.45 |
+
+双半径统计优化沿用同一硬件、渲染参数和测试板。在同一进程按初版、优化版、优化版、初版交替采样，每个场景和配置各 576 帧。相对固定 5 px 的增量按各版本的 P50 对照计算。
+
+| 测试板 | 初版 P50 / P95 | 优化版 P50 / P95 | 相对固定 5 px 的 P50 增量 |
+| --- | ---: | ---: | ---: |
+| 远景 | 0.72 / 2.07 ms | 0.65 / 2.66 ms | +0.07 → +0.09 ms |
+| 混合景深 | 0.93 / 3.28 ms | 0.79 / 2.68 ms | +0.32 → +0.17 ms |
+
+两组配对中的远景和混合景深冻结帧，RGB16F 像素逐字节一致。分段诊断将初版的写回固定在 5 px，只保留额外细笔触统计，在混合景深下该统计贡献约 0.22 ms。[双半径统计数值回归](../../tests/OilPaintTile.gd)
 
 ```powershell
 & .\tools\godot.ps1 --rendering-driver d3d12 --resolution 1920x1080 --audio-driver Dummy --fixed-fps 60 --disable-vsync --script res://tests/OilPaintDepthTiming.gd '--' depth_brush 144 timing everyday res://.godot/oil-paint-depth-timing
