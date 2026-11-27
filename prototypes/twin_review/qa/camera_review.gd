@@ -1,6 +1,7 @@
 extends RefCounted
 
 const EYE_HEIGHT := 1.62
+const NEEDLE_FOCUS_HEIGHT := 7.0
 const REVIEW_FOV := 74.0
 const FILM_FPS := 12
 const CAMERA_TURN_RATE := 5.0
@@ -30,10 +31,12 @@ func prepare(scene: Node3D, output: String) -> void:
 func contacts(layout: Dictionary) -> bool:
 	var route: PackedVector3Array = layout.route
 	var bridge: int = layout.bridge_index
-	var middle := route[bridge].lerp(route[bridge + 1], 0.5)
+	var bridge_eye := route[bridge].lerp(route[bridge + 1], 0.5) + Vector3.UP * EYE_HEIGHT
+	var needle_focus: Vector3 = layout.needle + Vector3.UP * NEEDLE_FOCUS_HEIGHT
 	if not await photograph("sea", layout.sea_eye, layout.sea_target): return false
 	if not await photograph("port", route[0] + Vector3.UP * EYE_HEIGHT, layout.port_target): return false
-	if not await photograph("bridge", middle + Vector3.UP * EYE_HEIGHT, layout.bridge_target): return false
+	if not await photograph("bridge", bridge_eye, layout.bridge_target): return false
+	if not await photograph("bridge-needle", bridge_eye, needle_focus): return false
 	set_silhouette()
 	return await photograph("silhouette", layout.sea_eye, layout.sea_target)
 
