@@ -80,7 +80,7 @@ public partial class Main
 
     private void OpenDebugConsole(RuntimeDebugConsole.Page? page = null)
     {
-        if (!CanUseDebugTools || _confirmRecovery.Visible || _session is Session.Settings or Session.WindowUnfocused)
+        if (!CanUseDebugTools || _confirmRecovery.Visible || _session is Session.Settings or Session.WindowUnfocused or Session.ReturningToBerth)
             return;
         EnsureDebugConsole();
         if (_debugInteraction == DebugInteraction.Closed)
@@ -92,6 +92,8 @@ public partial class Main
         }
         if (_debugInteraction == DebugInteraction.Flight) DebugCamera?.SetInputEnabled(false);
         _debugInteraction = DebugInteraction.Panel;
+        if (_session == Session.PauseMenu) ApplyPatrolActivity();
+        SyncWorldPause();
         ApplyMouseMode();
         DebugConsole.ShowPanel(page);
     }
@@ -193,7 +195,9 @@ public partial class Main
         RestorePlayerLens();
         _voyage?.ClearPendingInteraction();
         Player.SetDebugInputCaptured(false);
-        _breakPanel.Visible = _session == Session.CursorReleased;
+        _breakPanel.Visible = _session == Session.PauseMenu;
+        if (_breakPanel.Visible) ApplyPatrolActivity();
+        SyncWorldPause();
         if (_breakPanel.Visible) RestoreDebugMenuFocus();
         _debugMenuFocus = null;
         ApplyMouseMode();

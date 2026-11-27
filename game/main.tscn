@@ -2,6 +2,7 @@
 
 [ext_resource type="PackedScene" path="res://game/island_visit.tscn" id="1"]
 [ext_resource type="Script" path="res://game/Main.cs" id="2"]
+[ext_resource type="Script" path="res://game/PatrolMenu.cs" id="menu"]
 [ext_resource type="PackedScene" path="res://game/player.tscn" id="3"]
 [ext_resource type="PackedScene" path="res://game/settings/settings_panel.tscn" id="settings"]
 [ext_resource type="Script" path="res://game/camera/ObservationPoint.cs" id="observation"]
@@ -32,6 +33,7 @@ script = ExtResource("storm")
 script = ExtResource("interaction")
 
 [node name="PatrolBreak" type="CanvasLayer" parent="."]
+script = ExtResource("menu")
 visible = false
 layer = 2
 

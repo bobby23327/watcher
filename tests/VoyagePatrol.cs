@@ -271,13 +271,14 @@ public partial class VoyagePatrol : AsyncSceneTest
         await Ticks(AccelerationTicks);
         Input.ActionRelease(Forward);
         await SampleSeatedFrames();
-        var start = Voyage.Boat.GlobalPosition;
         TogglePatrolMenu();
-        Require(_game.GetNode<CanvasLayer>("PatrolBreak").Visible, "The coasting check needs an open patrol menu.");
+        var start = Voyage.Boat.GlobalTransform;
+        Require(Paused && _game.GetNode<CanvasLayer>("PatrolBreak").Visible, "The patrol menu must pause a coasting hull.");
         await SampleSeatedFrames();
-        Require(Voyage.Boat.GlobalPosition.DistanceTo(start) > 0.3f, "The coasting check needs a moving hull.");
+        Require(Voyage.Boat.GlobalTransform.IsEqualApprox(start), "The coasting hull moved in the pause menu.");
         TogglePatrolMenu();
         await SampleSeatedFrames();
+        Require(!Paused && Voyage.Boat.GlobalPosition.DistanceTo(start.Origin) > 0.3f, "Resuming must release a coasting hull.");
         Root.EmitSignal(Window.SignalName.FocusExited);
         await SampleSeatedFrames();
         Root.EmitSignal(Window.SignalName.FocusEntered);

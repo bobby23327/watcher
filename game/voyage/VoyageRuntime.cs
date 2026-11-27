@@ -47,6 +47,21 @@ internal sealed partial class VoyageRuntime : Node3D
 
     internal VoyagePosition ChartPosition(Vector3 local) => _frame.ChartPosition(local);
 
+    internal void RequestBerthFromMenu()
+    {
+        _stream.Retry();
+        RecoverToBerth();
+    }
+
+    internal bool TryFinishMenuRecovery()
+    {
+        if (_pending == null) return true;
+        if (_loadingSeconds < RestoreWarningSeconds) return false;
+        string reason = _stream.BlockedReason(Xz(_pending.Snapshot.Player.Position));
+        NotifyPlayer($"{reason}  ·  可在菜单重试返回安全泊位");
+        return true;
+    }
+
     internal void Configure(Main main)
     {
         ArgumentNullException.ThrowIfNull(main);
