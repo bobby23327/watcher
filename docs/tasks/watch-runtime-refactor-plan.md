@@ -3,23 +3,32 @@
 | 派工项 | 约定 |
 | --- | --- |
 | 负责人 | Codex 整理计划。各实施项按下表的模块职责派工 |
-| 分支与起始提交 | `main`，审阅基线 `c73da6d`，2026-11-27 |
-| 可写范围 | 本次交付为计划与任务索引。实施时按项拆分代码、资源、对应回归与专题文档 |
+| 分支与起始提交 | `main`，审阅基线 `c73da6d`，P0 实施基线 `5914492`，2026-11-27 |
+| 可写范围 | 玩家输入、巡视会话、航程存储、站点回归和对应专题。后续实施按项拆分代码与资源 |
 | 依赖 | F5 正式入口、`Windows Voyage` 导出、现行航程版本 1/2、WATCH 建模冻结接口 |
-| 状态 | 参考计划 |
+| 状态 | 第 1–4 项已实施。第 5–10 项按下列依赖推进 |
 
 ## 目标与验收
 
 玩家在泊位按住一次交互键只会登船，打开设置可以放心离开键盘，退出再进入能沿原来的天气过程和任务进度继续。首件模型从建模坐标进入正式包后，角色可登岸、艇可进出、测深与碰撞吻合。以下验收以正式入口、真实输入、独立存档和实际导出包为准。
 
+### P0 实施记录
+
+| 项目 | 修复前复现 | 集成验收 |
+| --- | --- | --- |
+| 玩家交互 · `af3502e` | 泊位上长按 E 会登船并将视野从 74° 缩到 29.6°。菜单里按键盘 B 会触发柴油工位 | 长按只登船，松开再按才驾驶。键盘与手柄交叠、持键切菜单或调试、目标卸载及回焦后松键均通过。正式航道往返穿桥两次，实地操作五个工位。[F5 交互](../../tests/WatchPlayerInteractionTest.cs) · [港口航线](../../tests/WatchHarbourPassage.cs) · [五工位路线](../../tests/WatchWindowPatrol.cs) |
+| 暂停与回泊 · `4b8e2a4`、`4bfef00`、`c5665d0`，回归 `723853d` | 自由艇在菜单打开后的 60 个物理步间隔漂移 0.90 m，岛时增加 1.20 分钟。早期回泊修复在远岛加载超时后仍锁住驾驶 | 校验自由艇、系缆和游泳的姿态、速度、岛时、环境秒、浪钟及设备相位。保存读冻结时点，设置冻结世界，调试可实时观察。手柄 A/B、模态内松开 E、碰撞受阻和分区加载失败均通过，失败后可继续驾驶或重试回泊。[正式暂停](../../tests/PatrolPauseTest.cs) · [回泊失败及重试](../../tests/PatrolPauseTest.Recovery.cs) · [设置预览](../../tests/PatrolSettingsTest.cs) |
+| 航程备份 · `2cfaeb5` | 主档引用不存在的泊位时，正式入口从中午开始，跳过有效的 08:00 备份 | 正式入口读回 08:00，再次保存并再次损坏主档，仍读回同一备份。覆盖 v1 迁移、v2 外海驾驶和其他泊位、并发保存及高版本保护。写入失败通过超限写入和遗留临时文件验证，检查主备文件字节。[候选与轮换](../../tests/VoyageStorageRecoveryTest.cs) · [F5 续航与落点](../../tests/WatchVoyageBackupTest.cs) |
+| 双站点与潮池 · `df1a0fc` | 旧南湾测点落在新岛陆地，首个干池断言阻断了后续隔离断言 | 旧潮池蓄水 0.258 m，现行潮洞蓄水 0.153 m。现行测绘、站点变换、同场双实例及卸载重入分别通过。故意共享设备索引、修改潮洞纹素或漏解绑天气订阅，三个对照均触发失败。[双站点](../../tests/StationConfigurationTest.cs) · [旧潮池](../../tests/FormerWatchTidePoolTest.cs) · [现行潮洞](../../tests/WatchCoastSurveyTest.cs) |
+
 ### 实施顺序
 
 | 项 | 时机、负责人 | 交付与依赖 |
 | --- | --- | --- |
-| 1. 玩家交互 | P0 · 玩家与交互 | 先封住 `E` 双触发与菜单 `B` 穿透，再迁移提示、门与工位的输入所有权。可立即开始 |
-| 2. 正式暂停与回泊 | P0 · 会话与航行 | 与第 1 项顺序集成 `Main`。交付暂停、失焦、设置、调试和回泊的完整往返 |
-| 3. 有效备份恢复 | P0 · 航程存储 | 可与前两项并行。沿用旧格式，先修读档候选和下一次保存的轮换 |
-| 4. 双站点回归 | P0 验证 · 站点与测绘 | 可立即开始。在站点改名和岛体切换前恢复完整的隔离测试 |
+| 1. 玩家交互 | P0 已验收 · 玩家与交互 | 统一处理 `E`、`B`、锚和缆的输入，由同一目标选择控制提示与动作 |
+| 2. 正式暂停与回泊 | P0 已验收 · 会话与航行 | 交付暂停、失焦、设置、调试、存档和回泊的完整往返 |
+| 3. 有效备份恢复 | P0 已验收 · 航程存储 | 保留 v1/v2 格式，逐份校验读档候选，写入时保护可恢复备份 |
+| 4. 双站点回归 | P0 已验收 · 站点与测绘 | 分别检验同场实例隔离、旧潮池蓄排及现行 WATCH 实景测绘 |
 | 5. WATCH 首件与烘焙 | 首件合入前 · 美术整合与地形工具 | 立即做锚点配准、生产引用盘点。第 4 项通过后验首件实包。默认海岸改位时还要交付对应旧档迁移 |
 | 6. 站点与海域接口 | P1 · 站点与流送 | 第 4 项后先改名。首个外岛可维护设备接入时引入站点键、局部索引与卸载契约 |
 | 7. 天气续航 | P1 · 天气与航程存储 | 第 3 项后拆开文件格式与海岸版本，接入天气过程。在首个依赖预报的跨日任务前完成 |
@@ -27,7 +36,7 @@
 | 9. 航行职责拆分 | 随第 1、3、7 项分步提交 · 航行 | 一条行为路径验收后再抽离对应职责，各次提取独立提交并回放原航线 |
 | 10. 帧时间与首用开销 | P2 · 性能与渲染 | 现在可采基线。正式岛体、在途岸效合入后，以可复现的最长帧决定优化项 |
 
-第 1、3、4 项与首件坐标工作可以同时开工。`Main`、`VoyageRuntime.Persistence`、`world/watch_station.tscn` 和导出预设各由一个负责人集成。性能采样记录岸效提交号，美术与玩法的排期可以独立推进。
+美术首件已有现行 WATCH 的测绘和双站隔离回归可作对照。`Main`、`VoyageRuntime.Persistence`、`world/watch_station.tscn` 和导出预设各由一个负责人集成。性能采样记录岸效提交号，美术与玩法的排期可以独立推进。
 
 ## 1. 玩家交互只执行一次
 
@@ -56,7 +65,7 @@
 
 ## 3. 先恢复真正可用的备份
 
-上轮把主档的安全泊位改成海图不存在的 ID，保留有效的 08:00 备份。正常启动回到了中午的主岛。单独提供同一备份则恢复到 08:00。当前 `VoyageStorage.Load()` 在文件可反序列化时即选定主档，海图语义检查发生得更晚。写入端也按结构有效性决定是否把主档轮换成 `.bak`。[文件读写](../../game/voyage/persistence/VoyageStorage.cs) · [运行时恢复](../../game/voyage/VoyageRuntime.Persistence.cs) · [旧岸迁移](../../game/voyage/persistence/WatchCoastMigration.cs)
+上轮把主档的安全泊位改成海图不存在的 ID，保留有效的 08:00 备份。正常启动回到了中午的主岛。单独提供同一备份则恢复到 08:00。修复前，`VoyageStorage.Load()` 在文件可反序列化时即选定主档，海图语义检查发生得更晚。写入端也曾按结构有效性决定是否把主档轮换成 `.bak`。[文件读写](../../game/voyage/persistence/VoyageStorage.cs) · [运行时恢复](../../game/voyage/VoyageRuntime.Persistence.cs) · [旧岸迁移](../../game/voyage/persistence/WatchCoastMigration.cs)
 
 1. 主档、备份依次经过格式与数值校验、对应海岸迁移、当前海图和内容校验。每个候选有明确的来源、版本和失败原因。通过才应用到世界，拒绝主档时继续检查备份。泊位不存在或坐标越界属于内容校验失败。分区尚未就绪时等待或重试，碰撞已就绪但落脚处受阻时保留该候选的环境进度并走安全回泊。
 2. 下一次保存显式保护最后一份可恢复档。语义无效的主档不得顶替有效备份。继续使用同目录临时文件、刷盘与原子替换。在文件写入锁内确认被轮换的仍是已验证的候选。分别报告缺档、损坏、不可读取与高版本，保留无法识别的高版本文件，避免退出自动保存覆盖它。
@@ -64,7 +73,7 @@
 
 ## 4. 恢复双站点回归的证明能力
 
-`StationConfigurationTest` 在首帧干池断言提前结束。固定测点 `(-15.375, 30.625)` 在现行 WATCH 的床面约为 +9.49 m、蓄水深度为零，在旧测绘中可蓄水约 0.26 m。因此同场两站的设备、时钟、材料和订阅隔离都还需要实际跑到末尾。[双站点用例](../../tests/StationConfigurationTest.cs) · [旧 WATCH 测绘](../../tests/shared/former_watch/survey.tres) · [当前实景测绘](../../world/weather/window_coast/verify_survey.gd)
+修复前，`StationConfigurationTest` 在首帧干池断言提前结束。固定测点 `(-15.375, 30.625)` 在现行 WATCH 的床面约为 +9.49 m、蓄水深度为零，在旧测绘中可蓄水约 0.26 m。旧断言提前结束曾使同场两站的设备、时钟、材料和订阅隔离失去回归覆盖。[双站点用例](../../tests/StationConfigurationTest.cs) · [旧 WATCH 测绘](../../tests/shared/former_watch/survey.tres) · [当前实景测绘](../../world/weather/window_coast/verify_survey.gd)
 
 把旧潮池的首帧干床和蓄退水断言绑定到有明确地形条件的夹具。现行 WATCH 单列具名潮洞、实测床面与门槛，保留平移、升高、绕竖轴旋转后的采样断言。塔顶风障也按实际塔轴采样。双站点另行执行并报告，覆盖同名设备、独立材质与时钟、接收者换站、卸载一站、退树重入单次通知。验收包含故意让两站共享索引或破坏已知测点时，相应测试会失败。通过的航道测深不能代替这些断言。
 
@@ -137,10 +146,17 @@
 ```powershell
 dotnet test architecture/Watcher.Domain.Tests/Watcher.Domain.Tests.csproj
 & .\tools\godot.ps1 --headless --fixed-fps 60 --script res://tests/WatchHarbourPassage.cs
+& .\tools\godot.ps1 --headless --fixed-fps 60 --script res://tests/WatchPlayerInteractionTest.cs
+& .\tools\godot.ps1 --headless --fixed-fps 60 --script res://tests/WatchWindowPatrol.cs '--' stations
+& .\tools\godot.ps1 --headless --audio-driver Dummy --fixed-fps 60 --script res://tests/PatrolPauseTest.cs
 & .\tools\godot.ps1 --headless --fixed-fps 60 --script res://tests/RuntimeDebugConsoleTest.cs
 & .\tools\godot.ps1 --headless --fixed-fps 60 --script res://tests/WatchSavedPatrolTest.cs
+& .\tools\godot.ps1 --headless --script res://tests/VoyageStorageRecoveryTest.cs
+& .\tools\godot.ps1 --headless --fixed-fps 60 --script res://tests/WatchVoyageBackupTest.cs
 & .\tools\godot.ps1 --headless --fixed-fps 60 --script res://tests/StationConfigurationTest.cs
+& .\tools\godot.ps1 --headless --fixed-fps 60 --script res://tests/FormerWatchTidePoolTest.cs
+& .\tools\godot.ps1 --headless --fixed-fps 60 --script res://tests/WatchCoastSurveyTest.cs
 & .\tools\godot.ps1 --headless --script res://world/weather/window_coast/verify_survey.gd
 ```
 
-上轮审阅的可用基线包括领域测试 **45/45**、正式巡视的 `--daylight-only`、现行 WATCH 测绘和版本 1/2 海岸迁移。双站点的提前失败、真实性能复测和上述新增场景分别列在对应实施项。交接以每项的实际测试结果更新本记录。[任务索引](index/runtime.md) · [正式巡视专题](../guides/runtime.md)
+P0 集成复测通过领域测试 **45/45**、正式巡视的 `--daylight-only`、航程两处目的泊位及 RTX 4060 的 D3D12 Forward+ 设置预览。关窗回归 `4bb7013` 从 F5 进入回泊途中和高版本主档场景，发出窗口关闭请求后游戏正常退出，两份存档逐字节相同。部分正式场景的退出日志仍有基线已有的 `ObjectDB` 提示。后续的正式美术实包、跨日玩法与 Release 帧时间分别按第 5、7–8、10 项验收。[航程回归命令](../guides/voyage.md#回归) · [正式巡视专题](../guides/runtime.md)

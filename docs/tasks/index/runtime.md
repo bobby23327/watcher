@@ -6,7 +6,7 @@
 
 | 记录 | 类型 | 状态 | 摘要 / 关键结论 |
 | --- | --- | --- | --- |
-| [WATCH 正式美术接入与多岛玩法修复、重构计划](../watch-runtime-refactor-plan.md) | 计划 | 参考计划 | 排定输入互斥、正式暂停、有效备份、首件测绘、站点隔离、跨日续航与 Release 性能复测的依赖和验收 |
+| [WATCH 正式美术接入与多岛玩法修复、重构计划](../watch-runtime-refactor-plan.md) | 计划与实施 | P0 已实施 | 输入互斥、正式暂停与回泊、有效备份及双站点回归已落地。后续覆盖美术首件、跨日续航与 Release 性能复测 |
 | [站点架构重构与集成回归](../station-architecture-integration.md) | 集成 | 已验收 | 完成 `WatchStation`、`IslandVisit` 与 `Watcher.Domain` 各子系统合入并全量通过回归 |
 | [站点环境重构](../architecture-environment.md) | 实施 | 已落地 | 收口 `CoastalSubmersion` 视口归还、`FogHistoryCamera` 与雨声退树回收 |
 | [运行时调试控制台](../runtime-debug-console.md) | 实施 | 已落地 | 在当前巡视调试环境、镜头和渲染，并查看读数和日志 |
