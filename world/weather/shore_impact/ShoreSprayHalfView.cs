@@ -118,7 +118,10 @@ internal partial class ShoreSprayHalfView : SubViewport
         var target = ((pixels + Vector2I.One) / Divisor).Max(Vector2I.One * Divisor);
         if (Size != target) Size = target;
         if (World3D != eye.GetWorld3D()) World3D = eye.GetWorld3D();
+        var previousPose = _capture.GlobalTransform;
         WaterlineView.AlignProjection(_capture, eye, eye.Far);
+        // The current capture must match the receiver even when the pose changes during FramePreDraw.
+        if (_capture.GlobalTransform != previousPose) _capture.ForceUpdateTransform();
         _exposure.Apply(eye, _capture);
         // The receiving scene already integrates the volumetric fog field; the spray keeps distance fog.
         var air = _lighting.GetFor(eye, includeVolumeFog: false) ?? _unlit;

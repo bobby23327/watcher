@@ -80,13 +80,16 @@ internal sealed class CoastalSurgeCrests : IDisposable
         _selection.Rebuild(cells);
     }
 
-    internal void Advance(float clock, float activity, Vector3 eye, float tide, uint layers)
+    internal void Advance(float clock, float activity, Vector3 eye, float tide, uint layers, double displaySeconds)
     {
         if (_draw.Layers != layers) _draw.Layers = layers;
         bool visible = activity > 0 && _hasRocks;
         if (_draw.Visible != visible) _draw.Visible = visible;
-        if (visible) _selection.Select(eye, clock, tide);
+        if (visible) _selection.Select(eye, clock, tide, displaySeconds);
+        else Suspend();
     }
+
+    internal void Suspend() => _selection.Suspend();
 
     public void Dispose()
     {

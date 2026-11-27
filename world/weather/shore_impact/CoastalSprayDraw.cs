@@ -201,9 +201,14 @@ internal sealed class CoastalSprayDraw : IDisposable
         _hasFrame = true;
     }
 
-    internal void PrepareView()
+    internal void PrepareView(double displaySeconds)
     {
-        if (!_hasFrame || !_owner.IsVisibleInTree()) return;
+        if (!_hasFrame) return;
+        if (!_owner.IsVisibleInTree())
+        {
+            _crests.Suspend();
+            return;
+        }
         var observer = _owner.GetViewport().GetCamera3D();
         // Camera movement and resolution changes also apply when a photograph freezes the wave clock.
         var world = observer == null ? _owner.ToGlobal(FlightBounds.End + Vector3.Up * 100) : observer.GetCameraTransform().Origin;
@@ -215,7 +220,7 @@ internal sealed class CoastalSprayDraw : IDisposable
             SetInput(NativeObserver, native);
         }
         _indirect?.Advance(_clock, _activity, eye, includeMist: !_froxelMist, _tide);
-        _crests.Advance(_clock, observer == null ? 0 : _activity, eye, _tide, _owner.Layers);
+        _crests.Advance(_clock, observer == null ? 0 : _activity, eye, _tide, _owner.Layers, displaySeconds);
     }
 
     public void SetWindField(Texture2D coastWind)

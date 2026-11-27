@@ -313,14 +313,14 @@ vec3 sheet_or_volume_coordinates(vec3 coordinates, vec3 origin, float distance_m
     // Auxiliary cameras share the same near batch. Keep their own sheet when the primary observer is elsewhere.
     float range_m = max(distance_m, distance(native_crest_observer.xyz, origin));
     float share = water_body_energy(contact) * (1.0 - smoothstep(WATER_BODY_RANGE_M.x, WATER_BODY_RANGE_M.y, range_m));
-    if (share > 0.0 && crest_owns_core(custom.xy, int(custom.z + 0.5) / SPRAY_LANES)) coordinates.z = share;
+    if (share > 0.0) coordinates.z = share * crest_core_weight(custom.xy, int(custom.z + 0.5) / SPRAY_LANES, contact.x);
     return coordinates;
 }
 
 void vertex() {
     CrestInput source = crest_input(INSTANCE_CUSTOM, MODEL_MATRIX);
     POSITION = CULLED_SPRAY_POSITION;
-    if (source.visible) {
+    if (source.weight > 0.0) {
         int packed = int(source.custom.z + 0.5);
         bool crest = packed >= CREST_INSTANCE_BASE;
         lane = crest ? (VERTEX_ID < BODY_VERTICES ? SURGE_WATER_BODY : SURGE_RIM_DROP) : packed % SPRAY_LANES;
@@ -333,7 +333,7 @@ void vertex() {
         shore_alignment = vec2(strike.record.shore.x, dot(strike.aligned_outward, strike.aligned_outward));
         vec3 origin = source.base + MODEL_MATRIX[1].xyz * (strike.record.contact.y + u_TideLevel);
         float distance_m = distance(INV_VIEW_MATRIX[3].xyz, origin);
-        part_weight = spray_part_weight(distance_m, strike.record.contact);
+        part_weight = source.weight * spray_part_weight(distance_m, strike.record.contact);
         if (strength > 0.0 && part_weight > 0.0 && strike.age >= 0.0 && life < 1.0 && spray_activity > 0.0) {
             vec2 uv = surge_sheet() ? surge_cutout_uv(VERTEX_ID % SHEET_VERTEX_COUNT) : (lane == SPRAY_COLUMN ? UV : UV2);
             SprayDrawPose pose = project_spray(origin, source.outward, strike, uv, VERTEX_ID, source.custom.xy, VIEW_MATRIX, INV_VIEW_MATRIX, PROJECTION_MATRIX, INV_PROJECTION_MATRIX);

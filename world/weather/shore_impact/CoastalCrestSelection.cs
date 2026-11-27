@@ -8,12 +8,15 @@ internal sealed class CoastalCrestSelection : IDisposable
 {
     private const int BucketMeters = 32, CoastBuckets = CoastalImpactGpu.Side / BucketMeters;
     private const int ViewBuckets = 5, CrestsPerBucket = 2;
-    internal const int Capacity = ViewBuckets * ViewBuckets * CrestsPerBucket;
+    private const int SlotsPerBucket = 2 * CrestsPerBucket, WorkgroupWidth = 32;
+    private const double HandoffSeconds = 0.20, MaximumHandoffStep = 0.25;
+    private const float DisjointViewDistanceM = BucketMeters * (ViewBuckets - 1);
+    internal const int Capacity = ViewBuckets * ViewBuckets * SlotsPerBucket;
     private readonly RenderingDevice _device = RenderingServer.GetRenderingDevice();
     private readonly RDShaderFile _source = GD.Load<RDShaderFile>("res://world/weather/shore_impact/select_coastal_crests.glsl")
         ?? throw new InvalidOperationException("Missing coastal water body selection kernel.");
     private readonly Texture2Drd _history;
-    private Frame? _lastSelection;
+    private View? _lastView;
     internal Texture2Drd Texture { get; } = new();
     private Rid _shader, _kernel, _cells, _set, _image;
 
@@ -30,7 +33,7 @@ internal sealed class CoastalCrestSelection : IDisposable
         if (error.Length > 0) throw new InvalidOperationException(error);
         _shader = _device.ShaderCreateFromSpirV(spirv);
         _kernel = _device.ComputePipelineCreate(_shader);
-        using var format = new RDTextureFormat { Width = Capacity, Height = 2,
+        using var format = new RDTextureFormat { Width = CoastBuckets * CoastBuckets * SlotsPerBucket, Height = 2,
             Format = RenderingDevice.DataFormat.R32G32B32A32Sfloat, UsageBits = RenderingDevice.TextureUsageBits.StorageBit |
                 RenderingDevice.TextureUsageBits.SamplingBit | RenderingDevice.TextureUsageBits.CanCopyToBit |
                 RenderingDevice.TextureUsageBits.CanCopyFromBit };
@@ -43,7 +46,6 @@ internal sealed class CoastalCrestSelection : IDisposable
 
     internal void Rebuild(CoastalImpactCell[] cells)
     {
-        _lastSelection = null;
         var bins = cells.Where(c => c.Kind == CoastalImpactKind.Rock).ToLookup(c => Bucket(c.Position));
         var data = new List<Vector4>(new Vector4[CoastBuckets * CoastBuckets]);
         for (int bin = 0; bin < CoastBuckets * CoastBuckets; bin++)
@@ -79,15 +81,25 @@ internal sealed class CoastalCrestSelection : IDisposable
     }
 
     [StructLayout(LayoutKind.Sequential)]
-    private readonly record struct Frame(Vector4 EyeClock, Vector4 Sea);
+    private readonly record struct Frame(Vector4 EyeClock, float Tide, float BlendStep, int Restart, int Padding);
+    private readonly record struct View(Vector3 Eye, float Clock, double DisplaySeconds);
 
-    internal void Select(Vector3 eye, float clock, float tide)
+    internal void Select(Vector3 eye, float clock, float tide, double displaySeconds)
     {
-        var frame = new Frame(new(eye.X, eye.Y, eye.Z, clock), new(tide, 0, 0, 0));
-        if (_lastSelection == frame) return;
-        _lastSelection = frame;
+        var next = new View(eye, clock, displaySeconds);
+        var previous = _lastView ?? next;
+        double elapsed = displaySeconds - previous.DisplaySeconds;
+        if (!double.IsFinite(elapsed) || elapsed < 0)
+            throw new ArgumentOutOfRangeException(nameof(displaySeconds));
+        bool reset = !_lastView.HasValue || clock < previous.Clock ||
+            eye.DistanceSquaredTo(previous.Eye) >= DisjointViewDistanceM * DisjointViewDistanceM;
+        float step = (float)Math.Min(elapsed / HandoffSeconds, MaximumHandoffStep);
+        _lastView = next;
+        var frame = new Frame(new(eye.X, eye.Y, eye.Z, clock), tide, step, reset ? 1 : 0, 0);
         RenderingServer.CallOnRenderThread(Callable.From(() => Dispatch(frame)));
     }
+
+    internal void Suspend() => _lastView = null;
 
     private void Dispatch(Frame frame)
     {
@@ -97,7 +109,8 @@ internal sealed class CoastalCrestSelection : IDisposable
         _device.ComputeListBindComputePipeline(list, _kernel);
         _device.ComputeListBindUniformSet(list, _set, 0);
         _device.ComputeListSetPushConstant(list, bytes, (uint)bytes.Length);
-        _device.ComputeListDispatch(list, 1, 1, 1);
+        const uint groups = (CoastBuckets * CoastBuckets + WorkgroupWidth - 1) / WorkgroupWidth;
+        _device.ComputeListDispatch(list, groups, 1, 1);
         _device.ComputeListEnd();
     }
 

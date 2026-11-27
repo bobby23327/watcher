@@ -74,7 +74,7 @@ public partial class Surf : MultiMeshInstance3D
         if (_airAt != null) BindAtmosphere(_airAt);
     }
 
-    private void PrepareSprayView() => _draw?.PrepareView();
+    private void PrepareSprayView() => _draw?.PrepareView(Time.GetTicksUsec() / 1_000_000.0);
 
     private void ApplyResolution()
     {

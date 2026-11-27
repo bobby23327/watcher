@@ -5,30 +5,40 @@ uniform vec4 native_crest_observer = vec4(0.0);
 uniform sampler2D crest_selection : repeat_disable, filter_nearest;
 uniform bool use_crest_selection = false;
 
-struct CrestInput { vec4 custom; vec3 base; vec3 outward; bool visible; };
+struct CrestInput { vec4 custom; vec3 base; vec3 outward; float weight; };
+
+float crest_blend_weight(float progress) { return smoothstep(0.0, 1.0, progress); }
 
 CrestInput crest_input(vec4 custom, mat4 model) {
     int key = int(custom.z + 0.5);
-    if (key < SELECTED_CREST_BASE) return CrestInput(custom, model[3].xyz, model[2].xyz, true);
-    ivec2 address = ivec2(key - SELECTED_CREST_BASE, 0);
+    if (key < SELECTED_CREST_BASE) return CrestInput(custom, model[3].xyz, model[2].xyz, 1.0);
+    int slot = key - SELECTED_CREST_BASE;
+    int index = slot / CREST_SLOTS_PER_BUCKET;
+    vec2 primary = (coast_from_world * vec4(native_crest_observer.xyz, 1.0)).xz;
+    ivec2 bucket = crest_bucket(primary) + ivec2(index % CREST_VIEW_BUCKETS, index / CREST_VIEW_BUCKETS) - CREST_VIEW_BUCKETS / 2;
+    if (!crest_bucket_in_field(bucket)) return CrestInput(custom, vec3(0.0), vec3(0.0), 0.0);
+    ivec2 address = ivec2(crest_bucket_start(bucket) + slot % CREST_SLOTS_PER_BUCKET, 0);
     vec4 record = texelFetch(crest_selection, address, 0);
-    if (record.z < 1.0) return CrestInput(vec4(0.0), vec3(0.0), vec3(0.0), false);
-    vec2 outward = texelFetch(crest_selection, address + ivec2(0,1), 0).xy;
+    if (record.z < 1.0) return CrestInput(custom, vec3(0.0), vec3(0.0), 0.0);
+    vec3 blend = texelFetch(crest_selection, address + ivec2(0, 1), 0).xyz;
     vec3 base = (model * vec4(record.x, 0.0, record.y, 1.0)).xyz;
     return CrestInput(vec4(record.xy, float(CREST_INSTANCE_BASE - 1) + record.z, 0.0), base,
-        mat3(model) * vec3(outward.x, 0.0, outward.y), true);
+        mat3(model) * vec3(blend.x, 0.0, blend.y), crest_blend_weight(blend.z));
 }
 
-bool crest_owns_core(vec2 cell, int slot) {
-    if (!use_crest_selection) return true;
-    vec2 primary = (coast_from_world * vec4(native_crest_observer.xyz, 1.0)).xz;
-    vec2 offset = vec2(float(SPRAY_FIELD_SIDE) * 0.5);
-    ivec2 bin = ivec2(floor((cell + offset) / float(CREST_BUCKET_M)) - floor((primary + offset) / float(CREST_BUCKET_M))) + CREST_VIEW_BUCKETS / 2;
-    if (any(lessThan(bin, ivec2(0))) || any(greaterThanEqual(bin, ivec2(CREST_VIEW_BUCKETS)))) return false;
-    int first = 2 * (bin.y * CREST_VIEW_BUCKETS + bin.x);
+float crest_core_weight(vec2 cell, int slot, float birth) {
+    if (!use_crest_selection) return 1.0;
+    ivec2 bucket = crest_bucket(cell);
+    if (!crest_bucket_in_field(bucket)) return 0.0;
+    int first = crest_bucket_start(bucket);
     vec3 key = vec3(floor(cell), float(slot + 1));
-    return all(equal(floor(texelFetch(crest_selection, ivec2(first, 0), 0).xyz), key)) ||
-        all(equal(floor(texelFetch(crest_selection, ivec2(first + 1, 0), 0).xyz), key));
+    for (int i = 0; i < CREST_SLOTS_PER_BUCKET; i++) {
+        ivec2 address = ivec2(first + i, 0);
+        vec4 strike = texelFetch(crest_selection, address, 0);
+        if (strike.w == birth && all(equal(floor(strike.xyz), key)))
+            return crest_blend_weight(texelFetch(crest_selection, address + ivec2(0, 1), 0).z);
+    }
+    return 0.0;
 }
 
 const int RIM_SPOKES = 8;

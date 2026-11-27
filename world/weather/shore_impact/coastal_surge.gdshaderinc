@@ -17,6 +17,8 @@ const int CREST_INSTANCE_BASE = SPRAY_LANES * SPRAY_HISTORY_SLOTS;
 const int SELECTED_CREST_BASE = CREST_INSTANCE_BASE + SPRAY_HISTORY_SLOTS;
 const int CREST_BUCKET_M = 32;
 const int CREST_VIEW_BUCKETS = 5;
+const int CREST_BUCKET_SIDE = SPRAY_FIELD_SIDE / CREST_BUCKET_M;
+const int CREST_SLOTS_PER_BUCKET = 4;
 const vec2 WATER_BODY_RANGE_M = vec2(40.0, 64.0);
 const vec2 RIM_DROP_RANGE_M = vec2(32.0, 40.0);
 const vec2 CREST_ENERGY = vec2(0.55, 0.82);
@@ -34,6 +36,18 @@ struct SprayStrike {
     vec4 contact; // Birth time, launch waterline, normalized energy, launch drive in meters.
     vec4 shore; // Signed alongshore direction, incidence, approach depth, isolated rock.
 };
+
+ivec2 crest_bucket(vec2 cell) {
+    return ivec2(floor((cell + float(SPRAY_FIELD_SIDE) * 0.5) / float(CREST_BUCKET_M)));
+}
+
+int crest_bucket_start(ivec2 bucket) {
+    return (bucket.y * CREST_BUCKET_SIDE + bucket.x) * CREST_SLOTS_PER_BUCKET;
+}
+
+bool crest_bucket_in_field(ivec2 bucket) {
+    return all(greaterThanEqual(bucket, ivec2(0))) && all(lessThan(bucket, ivec2(CREST_BUCKET_SIDE)));
+}
 
 ivec2 spray_record_pixel(ivec2 cell, int slot, int band) {
     return cell + ivec2(0, (slot * SPRAY_HISTORY_BANDS + band) * SPRAY_FIELD_SIDE);
