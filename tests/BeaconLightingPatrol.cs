@@ -73,7 +73,7 @@ public partial class BeaconLightingPatrol : AsyncSceneTest
         _game.Player.DisableMode = CollisionObject3D.DisableModeEnum.KeepActive;
         _game.Player.ProcessMode = Node.ProcessModeEnum.Disabled;
         _referencePose = _eye.GlobalTransform;
-        _viewpoints = GD.Load<PackedScene>("res://survey/viewpoints.tscn").Instantiate<Node3D>();
+        _viewpoints = GD.Load<PackedScene>(DebugCamera.ViewpointsScene).Instantiate<Node3D>();
         _game.AddChild(_viewpoints);
         _game.Station.Clock.SetProcess(false);
         _game.Station.Ocean.TransitionSeconds = PreviewTransitionSeconds;
@@ -212,8 +212,7 @@ public partial class BeaconLightingPatrol : AsyncSceneTest
             throw new InvalidOperationException($"Cannot stage {viewpoint} in {state}.");
         var point = _viewpoints.GetNode<ObservationPoint>(new NodePath(viewpoint));
         point.Attach(station);
-        _eye.Fov = point.FieldOfView;
-        _eye.LookAtFromPosition(point.EyePosition(), point.TargetPosition(), Vector3.Up);
+        point.Frame(_eye);
         _beacon.RotationsPerMinute = 0.0f;
         _beacon.Rotation = _beacon.Rotation with { Y = azimuth };
         var label = $"{viewpoint}-{state}";

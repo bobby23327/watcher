@@ -1,5 +1,6 @@
 using Godot;
 using System;
+using System.Collections.Generic;
 
 [GlobalClass]
 public partial class ObservationPoint : Marker3D
@@ -18,14 +19,6 @@ public partial class ObservationPoint : Marker3D
     public float FieldOfView { get; set; } = 48.0f;
     [Export]
     public bool Enclosed { get; set; } = false;
-    [Export]
-    public bool WalkFromEye
-    {
-        // Earlier room resources supplied only Enclosed and started walking at their camera.
-        get => _walkFromEye ?? Enclosed;
-        set => _walkFromEye = value;
-    }
-    private bool? _walkFromEye;
     private Node3D _anchor;
     private Node3D _eye;
     private Node3D _target;
@@ -54,13 +47,34 @@ public partial class ObservationPoint : Marker3D
             $"Viewpoint '{Title}' needs a Marker3D at '{Facility}/{path}'.");
     }
 
-    public Vector3 EyePosition()
+    internal static IReadOnlyList<ObservationPoint> AttachAll(Node3D viewpoints, WatchStation station)
     {
-        return _eye != null ? _eye.GlobalPosition : _anchor.ToGlobal(Position);
+        ArgumentNullException.ThrowIfNull(viewpoints);
+        ArgumentNullException.ThrowIfNull(station);
+        if (viewpoints.GetChildCount() == 0)
+            throw new InvalidOperationException("The viewpoint scene needs at least one observation point.");
+        var points = new List<ObservationPoint>(viewpoints.GetChildCount());
+        foreach (var child in viewpoints.GetChildren())
+        {
+            if (child is not ObservationPoint point)
+                throw new InvalidOperationException($"Viewpoint node '{child.Name}' must be an ObservationPoint.");
+            point.Attach(station);
+            points.Add(point);
+        }
+        return points;
     }
 
-    public Vector3 TargetPosition()
+    internal void Frame(Camera3D camera)
     {
-        return _target != null ? _target.GlobalPosition : _anchor.ToGlobal(Sightline);
+        ArgumentNullException.ThrowIfNull(camera);
+        camera.Fov = FieldOfView;
+        camera.LookAtFromPosition(EyePosition(), TargetPosition(), Vector3.Up);
     }
+
+    public Vector3 EyePosition() => _eye?.GlobalPosition ?? RequireAnchor().ToGlobal(Position);
+
+    public Vector3 TargetPosition() => _target?.GlobalPosition ?? RequireAnchor().ToGlobal(Sightline);
+
+    private Node3D RequireAnchor() => IsInstanceValid(_anchor)
+        ? _anchor : throw new InvalidOperationException($"Viewpoint '{Title}' must be attached to a live station.");
 }

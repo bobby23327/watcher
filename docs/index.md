@@ -12,7 +12,7 @@
 | `game/settings/` | 画质/显示设置页、持久化与设置预览 `LighthousePreview` | [渲染链路](rendering.md#画质设置) · [巡视与站点](guides/runtime.md) | [PatrolSettingsTest](../tests/PatrolSettingsTest.cs) |
 | `game/storm/` · `game/storm_interaction/` · `game/storm_optics/` · `game/breath_vapor/` | 风阻漂移、风压推门与望远镜、暴雨镜头水珠 compute、呼气白雾 | [风雨、飞沫与镜头](guides/storm-effects.md) · [巡视与站点](guides/runtime.md) | [PatrolStormTest](../tests/PatrolStormTest.cs) · [PatrolStormOpticsRender](../tests/PatrolStormOpticsRender.cs) · [BreathVaporRender](../tests/BreathVaporRender.cs) |
 | `game/voyage/` · `world/voyage/` | 群岛海图、小艇驾驶、流送缓存、局部测深切片、原点迁移与存档 | [群岛航行](guides/voyage.md) | [VoyagePatrol](../tests/VoyagePatrol.cs) · [SurveyBoatTest](../tests/SurveyBoatTest.cs) · [VoyageContentTest](../world/voyage/authoring/VoyageContentTest.cs) |
-| `survey/` | Debug 导览模块 [survey_module.tscn](../survey/survey_module.tscn)、观测点、环境时钟条与调参面板 | [巡视与站点](guides/runtime.md) | [PlayerPatrol](../tests/PlayerPatrol.cs) · [PatrolSettingsTest](../tests/PatrolSettingsTest.cs) |
+| `game/debug/` | Debug 运行时控制台、观测机位、调参和诊断 | [运行时调试控制台](guides/runtime.md#运行时调试控制台) | [RuntimeDebugConsoleTest](../tests/RuntimeDebugConsoleTest.cs) |
 | `architecture/Watcher.Domain/` | 纯 .NET 领域规则（`Stations`、`Locomotion`、`Routes`、`Bridges`、`Equipment`、`Weather`、`Coast`、`Environment`） | [巡视与站点](guides/runtime.md) · [站点装配决策](decisions/2026-11-25-station-composition.md) | `dotnet test architecture/Watcher.Domain.Tests/Watcher.Domain.Tests.csproj` |
 | `world/WatchStation.cs` · `world/ExposureField.cs` | 整岛实例根 [WatchStation](../world/WatchStation.cs)、设备索引、遮蔽场与塔内遮蔽 | [巡视与站点](guides/runtime.md) | [StationConfigurationTest](../tests/StationConfigurationTest.cs) |
 | `world/island/` | 玄武岩地形、巡检线、悬索桥、沙床海床、林地、足印变形与漂浮来物 | [岛体与资产](guides/assets.md) · [海岸](guides/coast.md) | [TerrainJoints](../tests/TerrainJoints.cs) · [CrossingGeometry](../tests/CrossingGeometry.cs) · [OffshoreFlotsamTest](../tests/OffshoreFlotsamTest.cs) |
@@ -65,7 +65,7 @@
 
 | 专题 | 核心覆盖范围 | 对应历史任务索引 |
 | --- | --- | --- |
-| [巡视与站点](guides/runtime.md) | F5/F6 入口、出生点、`WatchStation` 装配、`fixture_id`、接触、场景风与 `Watcher.Domain` | [巡视与站点任务](tasks/index/runtime.md) |
+| [巡视与站点](guides/runtime.md) | F5 入口、调试控制台、出生点、`WatchStation` 装配、`fixture_id`、接触、场景风与 `Watcher.Domain` | [巡视与站点任务](tasks/index/runtime.md) |
 | [群岛航行](guides/voyage.md) | 工作艇驾驶、海图流送、6 项场景 LRU、1,024 m 原点迁移、近镜头细浪与 `Windows Voyage` 导出 | [巡视与站点任务](tasks/index/runtime.md#群岛航行) |
 | [岛体与资产](guides/assets.md) | 双岛地形、建筑、巡检线、悬索桥、接地装饰、风暴设施、设备海况响应与海鸥模拟 | [岛体与资产任务](tasks/index/assets.md) |
 | [天气过程与采样](guides/weather-runtime.md) | `WeatherDirector` 自动与剧情过程、六种预览、环境时钟、`AddInfluence` 与 `SampleAt` 分发 | [天气任务](tasks/index/weather.md) |

@@ -8,7 +8,8 @@
 | --- | --- | --- | --- |
 | [站点架构重构与集成回归](../station-architecture-integration.md) | 集成 | 已验收 | 完成 `WatchStation`、`IslandVisit` 与 `Watcher.Domain` 各子系统合入并全量通过回归 |
 | [站点环境重构](../architecture-environment.md) | 实施 | 已落地 | 收口 `CoastalSubmersion` 视口归还、`FogHistoryCamera` 与雨声退树回收 |
-| [巡视会话与可选导览](../refactor-patrol-session.md) | 实施 | 已落地 | 由 `IslandVisit` 持有每轮会话的后处理、油画参数与按需加载的导览模块 |
+| [运行时调试控制台](../runtime-debug-console.md) | 实施 | 已落地 | 在当前巡视调试环境、镜头和渲染，并查看读数和日志 |
+| [巡视会话与可选导览](../refactor-patrol-session.md) | 实施 | 历史/已替代 | 由 `IslandVisit` 持有每轮会话的后处理、油画参数与按需加载的导览模块 |
 | [C# 脚本迁移](../csharp-migration.md) | 实施 | 已落地 | 将全部 92 个 GDScript 迁移至 C# `watcher` 程序集，烘焙与回归等价通过 |
 
 ## 群岛航行

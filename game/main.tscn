@@ -4,7 +4,7 @@
 [ext_resource type="Script" path="res://game/Main.cs" id="2"]
 [ext_resource type="PackedScene" path="res://game/player.tscn" id="3"]
 [ext_resource type="PackedScene" path="res://game/settings/settings_panel.tscn" id="settings"]
-[ext_resource type="Script" path="res://survey/ObservationPoint.cs" id="observation"]
+[ext_resource type="Script" path="res://game/camera/ObservationPoint.cs" id="observation"]
 [ext_resource type="Script" path="res://game/storm/PatrolStorm.cs" id="storm"]
 [ext_resource type="PackedScene" path="res://game/storm_optics/storm_optics.tscn" id="optics"]
 [ext_resource type="PackedScene" path="res://game/breath_vapor/breath_vapor.tscn" id="breath"]
@@ -12,7 +12,6 @@
 
 [node name="IslandPatrol" instance=ExtResource("1")]
 script = ExtResource("2")
-DeveloperSurveyPath = "res://survey/survey_module.tscn"
 EnableVoyage = true
 
 [node name="PlayerStart" type="Marker3D" parent="."]
@@ -57,7 +56,8 @@ text = "设置"
 
 [node name="Tools" type="Button" parent="PatrolBreak/Center/Panel/Actions"]
 unique_name_in_owner = true
-text = "开发导览  [～]"
+visible = false
+text = "调试控制台  [～]"
 
 [node name="SaveVoyage" type="Button" parent="PatrolBreak/Center/Panel/Actions"]
 unique_name_in_owner = true

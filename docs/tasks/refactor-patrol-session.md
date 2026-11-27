@@ -10,9 +10,9 @@
 
 [IslandVisit](../../game/island_visit.tscn) 在每次访问中持有自己的后处理资源、油画笔触参数和比较状态。角色、设置预览和导览镜头引用此资源。导览界面卸载后再装入会从该会话读取画面设置。
 
-[F5](../../game/main.tscn) 启动时装入站点、玩家和设置。开发版首次进入导览时，`Main.DeveloperSurveyPath` 指定的场景装入当前访问实例。路径留空即可制作只含正式巡视的入口。[F6](../../survey/island_survey.tscn) 在同一站点上直接实例化[导览模块](../../survey/survey_module.tscn)。
+[F5](../../game/main.tscn) 启动时装入站点、玩家和设置。开发版首次进入导览时，`Main.DeveloperSurveyPath` 指定的场景装入当前访问实例。路径留空即可制作只含正式巡视的入口。当时的 F6 在同一站点上直接实例化导览模块。现行入口见[运行时调试](../guides/runtime.md#运行时调试控制台)。
 
-新增机位编辑 [viewpoints.tscn](../../survey/viewpoints.tscn)。`WalkFromEye` 控制从当前机位步行，其他机位共用模块中的 `DefaultWalkStart`。天气按钮名称、预设和数字快捷键顺序来自站点的 `Weather.Previews`。替换 HUD 时先从模块移除旧节点，再将就绪的新 `FieldDisplay` 添加为模块子节点并调用 `AttachDisplay`。
+新增机位编辑 [viewpoints.tscn](../../game/debug/camera/viewpoints.tscn)。`WalkFromEye` 控制从当前机位步行，其他机位共用模块中的 `DefaultWalkStart`。天气按钮名称、预设和数字快捷键顺序来自站点的 `Weather.Previews`。替换 HUD 时先从模块移除旧节点，再将就绪的新 `FieldDisplay` 添加为模块子节点并调用 `AttachDisplay`。
 
 ## 回归入口
 

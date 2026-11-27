@@ -1,5 +1,7 @@
 # 运行时架构与扩展入口
 
+导览部分由[运行时调试控制台](2026-11-27-runtime-debug-console.md)取代，以下为当时的架构记录。
+
 2026-11-23 采纳。本页保留当时的职责划分与兼容接口。当前会话、接触、风接收和验证见[巡视与站点](../guides/runtime.md)。后续装配决策见[站点装配与规则的所有者](2026-11-25-station-composition.md)。
 
 ## 从入口找到状态的所有者
@@ -8,8 +10,8 @@
 | --- | --- | --- |
 | 出生、暂停、失焦、进入与退出开发导览 | [Main](../../game/Main.cs) | 会话切换玩家输入、导览输入、当前镜头和鼠标捕获。两台相机查看同一个世界。 |
 | 两个入口都使用的节点和资源 | [IslandVisit 场景](../../game/island_visit.tscn)及[装配脚本](../../game/IslandVisit.cs) | 访问实例持有基础镜头配置，F5 首次启用导览时装配相机、界面和观测点。编辑出生点仍在 [main.tscn](../../game/main.tscn)。 |
-| 选机位、导览快捷键、天气与时钟按钮 | [SurveyControls](../../survey/SurveyControls.cs) | 接受界面请求，调用站点或相机接口。监听状态信号使界面跟随世界。独立[导览入口](../../survey/island_survey.tscn)启动即启用它。 |
-| 环视、飞行、导览步行、桥梁乘员注册 | [SurveyCamera](../../survey/SurveyCamera.cs)、[SurveyWalker](../../survey/SurveyWalker.cs)、[PatrolPlayer](../../game/PatrolPlayer.cs) | 相机接收入口标记和水高采样函数。两个角色共用行走与游泳逻辑。[悬索桥](../../world/island/rope_bridge/CoastalRopeBridge.cs)根据实际承托接触登记角色并计算载荷。 |
+| 选机位、导览快捷键、天气与时钟按钮 | `SurveyControls` | 接受界面请求，调用站点或相机接口。监听状态信号使界面跟随世界。独立导览入口启动即启用它。 |
+| 环视、飞行、导览步行、桥梁乘员注册 | `SurveyCamera`、[SurveyWalker](../../game/locomotion/SurveyWalker.cs)、[PatrolPlayer](../../game/PatrolPlayer.cs) | 相机接收入口标记和水高采样函数。两个角色共用行走与游泳逻辑。[悬索桥](../../world/island/rope_bridge/CoastalRopeBridge.cs)根据实际承托接触登记角色并计算载荷。 |
 | 当前海况、设备查找、时钟与设施接线 | [WatchStation](../../world/WatchStation.cs) 及[整岛场景](../../world/watch_station.tscn) | 每个实例维护自己的设备索引与海况。跨设施连接在整岛装配，单个设备继续管理自己的节点和资源。 |
 | 风浪过渡、光照、海面高度、水下镜头 | [Weather](../../world/weather/Weather.cs)、[CoastalSubmersion](../../world/weather/submersion/CoastalSubmersion.cs) | 海面模拟提供世界坐标高度。水下镜头通过整岛场景绑定同一海面，使用独立的入水迟滞和光学响应时间。 |
 
@@ -35,7 +37,7 @@ F5 进入 `Main.Session.Patrol`。进入开发导览时停用玩家控制，启�
 
 - 跨模块引用的设备，在其 `Node3D` 上设置唯一的字符串或 `StringName` 元数据 `fixture_id`。玩法可用 `station.RequireFixture<LighthouseBeacon>("lighthouse_beacon")` 校验类型。找不到设备、设备已经释放或类型不符时，查询抛出异常。
 - 运行时增删设备后调用 `IndexFixtures()`。只有完整扫描通过才替换索引。空标识、重复标识或错误的元数据类型返回 `Error.InvalidData`，并报告节点位置。重建后再次查询即可取得新实例，已持有旧节点的订阅者需要重新绑定。
-- 新增观测点时编辑 [viewpoints.tscn](../../survey/viewpoints.tscn)。`Facility` 相对站点解析，`EyeMarker` 和 `TargetMarker` 相对设施解析。省略标记时使用设施局部坐标。显式填写的路径必须能解析到 `Marker3D`，眼点和目标必须分开。
+- 新增观测点时编辑 [viewpoints.tscn](../../game/debug/camera/viewpoints.tscn)。`Facility` 相对站点解析，`EyeMarker` 和 `TargetMarker` 相对设施解析。省略标记时使用设施局部坐标。显式填写的路径必须能解析到 `Marker3D`，眼点和目标必须分开。
 
 ## 让物体响应玩家碰撞
 

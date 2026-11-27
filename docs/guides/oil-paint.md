@@ -5,7 +5,7 @@
 | 导览项 | 入口 |
 | --- | --- |
 | 核心所有者 | [BakeImpasto](../../world/materials/BakeImpasto.cs) · [OilPaintEffect](../../world/materials/oil_paint/OilPaintEffect.cs) · [OilPaintProfile](../../world/materials/oil_paint/OilPaintProfile.cs) · [MaritimeDisplayCurve](../../world/lighting/hdr/MaritimeDisplayCurve.cs) |
-| 主要代码目录 | `world/materials/` · `world/materials/oil_paint/` · `world/lighting/hdr/` · `survey/OilPaintPanel.cs` |
+| 主要代码目录 | `world/materials/` · `world/materials/oil_paint/` · `world/lighting/hdr/` · `game/debug/render/OilPaintPanel.cs` |
 | 关联专题 | [渲染链路](../rendering.md) · [灯塔与体积光](lighting.md) · [岛体与资产](assets.md) |
 | 任务与决策索引 | [画面、灯塔与镜头任务](../tasks/index/rendering.md) · [昼夜与油画材质](../tasks/nordic-light.md) · [锚定笔触与高光保护](../tasks/daylight-paint.md) |
 
@@ -34,7 +34,7 @@
 
 ### 五套预设与日常薄涂默认值
 
-巡视和导览在 `IslandVisit` 初始化为「随形厚涂」`PaintedForm`。导览按 `F3` 调参、`F4` 开关滤镜、`F2` 看灰阶、`H` 隐藏界面；分屏可拖动分界线，「保存此组」把算法和 24 个参数写入 `user://oil-paint.cfg`。[访问初始化](../../game/IslandVisit.cs) · [参数与存档](../../world/materials/oil_paint/OilPaintProfile.cs) · [控制面板](../../survey/OilPaintPanel.cs)
+巡视在 `IslandVisit` 初始化为「随形厚涂」`PaintedForm`。Debug 巡视按 `F3` 打开控制台渲染页，`F4` 开关滤镜，`F2` 切换灰阶。分屏可拖动分界线，「保存此组」把算法和 24 个参数写入 `user://oil-paint.cfg`。[访问初始化](../../game/IslandVisit.cs) · [参数与存档](../../world/materials/oil_paint/OilPaintProfile.cs) · [控制面板](../../game/debug/render/OilPaintPanel.cs)
 
 | 预设 | 算法 | 强度 / 1080p 参考半径 | 定位与特点 |
 | --- | --- | --- | --- |

@@ -22,17 +22,17 @@ internal static class FormerWatchStation
         return visit;
     }
 
-    internal static Survey Survey()
+    internal static StationCameraFixture BridgeVisit()
     {
-        var visit = GD.Load<PackedScene>("res://survey/island_survey.tscn").Instantiate<Survey>();
+        var visit = StationCameraFixture.Create();
         Install(visit);
-        var views = visit.GetNode<Node3D>("SurveyModule/Viewpoints");
+        var views = visit.GetNode<Node3D>("Viewpoints");
         foreach (var point in views.GetChildren()) point.Free();
         views.AddChild(new ObservationPoint
         {
             Name = "BridgeCrossing", Title = "西南悬索木桥", Position = Vector3.Up * 1.62f,
             Facility = "BasaltIsland/RopeBridge/MainLanding", TargetMarker = "../OuterLanding",
-            FieldOfView = 69f, WalkFromEye = true,
+            FieldOfView = 69f,
         });
         return visit;
     }

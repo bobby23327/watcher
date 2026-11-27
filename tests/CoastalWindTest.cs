@@ -4,24 +4,30 @@ using System.Threading.Tasks;
 
 public partial class CoastalWindTest : AsyncSceneTest
 {
+    private static readonly Vector2 OuterIslandLand = new(44, -49);
+    private static readonly Vector2 BeachWaterline = new(-63.5f, 52.5f);
+    private static readonly Vector2[] DeepWaterProbes = [new(-149, 149), new(149, 149), new(-149, -149), new(0, 149)];
+
     protected override async Task RunTest()
     {
         var fair = new AirConditions(350, 4, 0);
         var storm = new AirConditions(10, 18, 40);
         Require(fair.BlendTo(storm, 0.5f).Heading.IsEqualApprox(Vector2.Down), "Wind took the long arc across north.");
-        var survey = GD.Load<PackedScene>("res://survey/island_survey.tscn").Instantiate<Survey>();
-        Root.AddChild(survey);
-        var weather = survey.Station.Ocean;
-        await VerifyControls(survey, weather);
-        VerifyOffshoreRise(survey.Display, weather);
+        using var log = new RuntimeDebugLog();
+        var visit = StationCameraFixture.Create();
+        Root.AddChild(visit);
+        var console = StationConsoleFixture.AddTo(visit, log);
+        var weather = visit.Station.Ocean;
+        await VerifyControls(console, weather);
+        await VerifyOffshoreRise(console, weather);
         VerifyIsolation(weather);
         await VerifyLocalRibbonWind(weather);
         weather.SetWeather(WatchStation.SeaState.Squall);
         weather.SetConditions(fair);
         await ToSignal(this, SignalName.ProcessFrame);
         Require(weather.Conditions == fair, "An interrupted preset overwrote the manual edit.");
-        survey.QueueFree();
-        await ToSignal(this, SignalName.ProcessFrame);
+        visit.QueueFree();
+        await ToSignal(visit, Node.SignalName.TreeExited);
         if (DisplayServer.GetName() != "headless")
         {
             await VerifyTowerFlow();
@@ -31,10 +37,12 @@ public partial class CoastalWindTest : AsyncSceneTest
         Quit();
     }
 
-    private void VerifyOffshoreRise(FieldDisplay hud, Weather weather)
+    private async Task VerifyOffshoreRise(RuntimeDebugConsole console, Weather weather)
     {
-        var slider = hud.GetNode<HSlider>("%OffshoreRiseSlider");
-        var number = hud.GetNode<SpinBox>("%OffshoreRise");
+        console.ShowPanel(RuntimeDebugConsole.Page.Sea);
+        var slider = StationConsoleFixture.Widget<HSlider>(console, "OffshoreRiseSlider");
+        var number = StationConsoleFixture.Widget<SpinBox>(console, "OffshoreRise");
+        await StationConsoleFixture.Reveal(this, slider);
         Require(slider.Value == weather.OffshoreRiseMeters, "The sea control must open at the current rise.");
         DragSlider(slider, () => weather.OffshoreRiseMeters, Ocean.MaxOffshoreRiseM);
         const float rise = 23.5f;
@@ -45,41 +53,64 @@ public partial class CoastalWindTest : AsyncSceneTest
             number.Value = rise;
             return weather.SampleHeight(point) - flat;
         }
-        Require(RiseAt(Vector2.Zero) == 0 && RiseAt(CoastalLayout.Horizontal(CoastalLayout.SatelliteOrigin)) == 0,
-            "Both islands must sit at the bottom of the basin.");
-        foreach (var axis in new[] { Vector2.Right, Vector2.Up, Vector2.Left, Vector2.Down, Vector2.One.Normalized() })
-            Require(Mathf.Abs(RiseAt(axis * 250) - rise) < 0.001f, "Open water did not reach the selected rise.");
-        var bank = new Vector2(-10, 35);
-        float near = RiseAt(bank + Vector2.Down * 10);
-        Require(near > 0.5f && near > 2 * RiseAt(bank + Vector2.Down * 5) && RiseAt(bank + Vector2.Down * 20) > 2 * near,
-            "The beach must curve up visibly in the first ten metres.");
-        hud.EmitSignal(FieldDisplay.SignalName.WeatherRequested, (int)WeatherPreset.DeadCalm);
+        VerifyRiseProfile(RiseAt, rise);
+        console.ShowPanel(RuntimeDebugConsole.Page.Weather);
+        StationConsoleFixture.Replay(console, WeatherPreset.DeadCalm);
+        console.ShowPanel(RuntimeDebugConsole.Page.Sea);
         Require(slider.Value == rise && weather.OffshoreRiseMeters == rise, "A preset reset the offshore rise.");
     }
 
-    private async Task VerifyControls(Survey survey, Weather weather)
+    private static void VerifyRiseProfile(Func<Vector2, float> riseAt, float rise)
     {
-        var hud = survey.Display;
-        hud.ToggleConditions();
-        await ToSignal(this, SignalName.ProcessFrame);
-        await ToSignal(this, SignalName.ProcessFrame);
-        DragCompass(hud.GetNode<WindDirectionDial>("%WindDial"), weather);
-        DragSlider(hud.GetNode<HSlider>("%WindSlider"), () => weather.Conditions.WindSpeed, 40);
-        hud.GetNode<SpinBox>("%WindSpeed").Value = 16;
+        Require(riseAt(Vector2.Zero) == 0 && riseAt(OuterIslandLand) == 0,
+            "Both islands must sit at the bottom of the basin.");
+        // Samples outside the grid clamp to its boundary, which can intersect the shore ramp.
+        const float FullRiseToleranceM = 0.001f;
+        foreach (Vector2 point in DeepWaterProbes)
+            Require(Mathf.Abs(riseAt(point) - rise) < FullRiseToleranceM, $"Open water at {point} did not reach the selected rise.");
+        float near = riseAt(BeachWaterline + Vector2.Down * 10);
+        Require(near > 0.5f && near > 2 * riseAt(BeachWaterline + Vector2.Down * 5)
+            && riseAt(BeachWaterline + Vector2.Down * 20) > 2 * near,
+            "The beach must curve up visibly in the first ten metres.");
+    }
+
+    private async Task VerifyControls(RuntimeDebugConsole console, Weather weather)
+    {
+        console.ShowPanel(RuntimeDebugConsole.Page.Weather);
+        var dial = StationConsoleFixture.Widget<WindDirectionDial>(console, "WindDial");
+        var windSlider = StationConsoleFixture.Widget<HSlider>(console, "WindSlider");
+        var rainSlider = StationConsoleFixture.Widget<HSlider>(console, "RainSlider");
+        await StationConsoleFixture.Reveal(this, dial);
+        DragCompass(dial, weather);
+        await StationConsoleFixture.Reveal(this, windSlider);
+        DragSlider(windSlider, () => weather.Conditions.WindSpeed, 40);
+        await StationConsoleFixture.Reveal(this, rainSlider);
+        VerifyRainOverrides(console, weather, rainSlider);
+        VerifyRestoredWeather(console, weather, windSlider, rainSlider);
+    }
+
+    private void VerifyRainOverrides(RuntimeDebugConsole console, Weather weather, HSlider rainSlider)
+    {
+        var wind = StationConsoleFixture.Widget<SpinBox>(console, "WindSpeed");
+        wind.Value = 16;
         var rain = weather.GetNode<GpuParticles3D>("Rain");
         Vector2 air = ((ShaderMaterial)weather.Wind.GetNode<GpuParticles3D>("Ribbons").ProcessMaterial)
             .GetShaderParameter("air_velocity").AsVector2();
         Require(!rain.Emitting && air.IsEqualApprox(Vector2.Right * 16), "Dry westerly wind did not blow east.");
-        DragSlider(hud.GetNode<HSlider>("%RainSlider"), () => weather.Conditions.RainRate, 100);
+        DragSlider(rainSlider, () => weather.Conditions.RainRate, 100);
         Require(rain.Emitting && weather.Conditions.Velocity.IsEqualApprox(air), "Rain changed the wind.");
-        hud.GetNode<SpinBox>("%WindSpeed").Value = 0;
-        Require(((ParticleProcessMaterial)rain.ProcessMaterial).Direction.IsEqualApprox(Vector3.Down)
+        wind.Value = 0;
+        var rainMotion = (ShaderMaterial)rain.ProcessMaterial;
+        Require(rainMotion.GetShaderParameter("air_velocity").AsVector2().IsZeroApprox()
             && rain.Emitting && !weather.Wind.GetNode<GpuParticles3D>("Ribbons").Visible, "Still-air rain failed.");
-        hud.EmitSignal(FieldDisplay.SignalName.WeatherRequested, (int)WatchStation.SeaState.BlueHour);
+    }
+
+    private static void VerifyRestoredWeather(RuntimeDebugConsole console, Weather weather, HSlider wind, HSlider rain)
+    {
+        StationConsoleFixture.Replay(console, WeatherPreset.SeaBreeze);
         Require(weather.TargetConditions == weather.FairWeather.Read(), "Selecting the current preset did not restore its controls.");
-        Require(hud.GetNode<HSlider>("%WindSlider").Value == weather.FairWeather.WindSpeed
-            && hud.GetNode<HSlider>("%RainSlider").Value == weather.FairWeather.RainRate
-            && hud.GetNode<SpinBox>("%WindFrom").Value == weather.FairWeather.WindFromDegrees,
+        Require(wind.Value == weather.FairWeather.WindSpeed && rain.Value == weather.FairWeather.RainRate
+            && StationConsoleFixture.Widget<SpinBox>(console, "WindFrom").Value == weather.FairWeather.WindFromDegrees,
             "Weather controls did not follow the restored preset.");
     }
 

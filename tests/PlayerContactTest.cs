@@ -13,7 +13,7 @@ public partial class PlayerContactTest : AsyncSceneTest
         _walker = GD.Load<PackedScene>("res://game/walker.tscn").Instantiate<SurveyWalker>();
         Root.AddChild(_walker);
         await CheckShapeSurface();
-        await CheckTurnedSurveyFootsteps();
+        await CheckTurnedPatrolFootsteps();
         await CheckWallAndFloorLanding();
         await CheckChain();
         await CheckHandrope();
@@ -64,34 +64,31 @@ public partial class PlayerContactTest : AsyncSceneTest
         ground.Free();
     }
 
-    private async Task CheckTurnedSurveyFootsteps()
+    private async Task CheckTurnedPatrolFootsteps()
     {
         var floor = AddProbe(Vector3.Down * 0.1f, new Vector3(12, 0.2f, 12));
-        var camera = GD.Load<PackedScene>("res://survey/survey_camera.tscn").Instantiate<SurveyCamera>();
-        camera.Rotation = Vector3.Up * 0.3f;
-        Root.AddChild(camera);
-        camera.ToggleFlight();
-        camera.Camera.GlobalPosition = Vector3.Up * (SurveyWalker.EyeHeight + 0.05f);
-        camera.ToggleWalk();
-        using var turn = new InputEventMouseMotion { Relative = new Vector2(230, 45) };
-        camera._UnhandledInput(turn);
-        var forward = (-camera.Camera.GlobalBasis.Z).Slide(Vector3.Up).Normalized();
+        var player = GD.Load<PackedScene>("res://game/player.tscn").Instantiate<PatrolPlayer>();
+        Root.AddChild(player);
+        const float FacingYaw = 0.92f, LookingDown = -0.18f, SpawnClearance = 0.05f;
+        player.PlaceVoyager(Vector3.Up * SpawnClearance, FacingYaw, LookingDown, Vector3.Zero);
+        player.SetControlled(true);
+        var forward = (-player.Lens.GlobalBasis.Z).Slide(Vector3.Up).Normalized();
         int steps = 0;
         bool aligned = true;
         void CheckFoot(Footfall foot)
         {
-            var offset = (foot.Position - camera.Walker.GlobalPosition).Dot(forward.Cross(Vector3.Up));
+            var offset = (foot.Position - player.GlobalPosition).Dot(forward.Cross(Vector3.Up));
             aligned &= foot.Forward.IsEqualApprox(forward) && (foot.Left ? -offset : offset) > 0.05f;
             steps++;
         }
-        camera.Walker.Planted += CheckFoot;
+        player.Planted += CheckFoot;
         Input.ActionPress("survey_forward");
         for (int i = 0; i < 120 && steps < 2; i++) await ToSignal(this, SignalName.PhysicsFrame);
         Input.ActionRelease("survey_forward");
-        camera.Walker.Planted -= CheckFoot;
-        var travel = camera.Walker.GlobalPosition.Slide(Vector3.Up).Normalized();
-        Require(steps == 2 && aligned && travel.Dot(forward) > 0.999f, "Survey motion, boot heading or alternating soles diverged from the lens.");
-        camera.Free();
+        player.Planted -= CheckFoot;
+        var travel = player.GlobalPosition.Slide(Vector3.Up).Normalized();
+        Require(steps == 2 && aligned && travel.Dot(forward) > 0.999f, "Patrol motion, boot heading or alternating soles diverged from the lens.");
+        player.Free();
         floor.Free();
     }
 

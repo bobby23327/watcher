@@ -4,40 +4,38 @@ using System.Threading.Tasks;
 
 public partial class StationSmoke
 {
-    private void VerifyDaylightEditor(Survey survey)
+    private void VerifyDaylightEditor(IslandClock clock, RuntimeDebugConsole console)
     {
-        var clock = survey.Station.Clock;
-        var display = survey.Display;
-        SelectDaylight(display, "午夜");
+        var menu = StationConsoleFixture.Widget<MenuButton>(console, "DaylightMenu");
+        var editor = StationConsoleFixture.Widget<Control>(console, "DaylightEditor");
+        SelectMenuItem(menu, "午夜");
         Check(clock.DaylightMode == DaylightMode.DeveloperPreview && clock.Daylight.Hour == 0d &&
             clock.StoryTime.Hour == clock.Hour, "Midnight preview changed story time or failed to lock daylight.");
-        SelectDaylight(display, "自定义");
-        var input = display.GetNode<LineEdit>("%DaylightInput");
+        SelectMenuItem(menu, "自定义");
+        var input = StationConsoleFixture.Widget<LineEdit>(console, "DaylightInput");
+        var status = StationConsoleFixture.Widget<Label>(console, "ActionStatus");
         input.EmitSignal(LineEdit.SignalName.TextSubmitted, "24:00");
-        Check(display.GetNode<Label>("%DaylightError").Visible && clock.Daylight.Hour == 0d,
+        Check(editor.IsVisibleInTree() && status.Text.Length > 0 && clock.Daylight.Hour == 0d,
             "Invalid daylight input should keep the current lock.");
         input.EmitSignal(LineEdit.SignalName.TextSubmitted, "08:01");
         Check(clock.Daylight.MinuteOfDay == 8 * IslandClock.MinutesPerHour + 1 &&
-            !display.EditingDaylight, "Custom daylight time was not applied at the chosen minute.");
-        SelectDaylight(display, "自定义");
-        using var escape = new InputEventKey { PhysicalKeycode = Key.Escape, Pressed = true };
-        Root.PushInput(escape, true);
-        Check(!display.EditingDaylight && clock.DaylightMode == DaylightMode.DeveloperPreview,
-            "Escape should cancel editing without clearing the daylight preview.");
-        SelectDaylight(display, "解除锁定");
+            !editor.IsVisibleInTree(), "Custom daylight time was not applied at the chosen minute.");
+        SelectMenuItem(menu, "自定义");
+        Check(console.TryDismissPopup() && !editor.IsVisibleInTree() && clock.DaylightMode == DaylightMode.DeveloperPreview,
+            "Closing the editor must keep the daylight preview.");
+        SelectMenuItem(menu, "解除锁定");
         Check(clock.DaylightMode == DaylightMode.FollowingStory && clock.Daylight.Hour == clock.StoryTime.Hour,
             "Clearing the preview did not immediately follow story time.");
     }
 
-    private async Task VerifyStoryTimeHold(Survey survey)
+    private async Task VerifyStoryTimeHold(WatchStation station, RuntimeDebugConsole console)
     {
-        var station = survey.Station;
         var clock = station.Clock;
-        var menu = survey.Display.GetNode<MenuButton>("%DaylightMenu");
+        var menu = StationConsoleFixture.Widget<MenuButton>(console, "DaylightMenu");
         clock.MoonMode = LunarCycleMode.Synodic;
         clock.SetRateMultiplier(IslandClock.MaxRate);
         station.SetWeather(WatchStation.SeaState.Squall);
-        SelectDaylight(survey.Display, "黄昏");
+        SelectMenuItem(menu, "黄昏");
         using var hold = clock.BeginStoryTimeHold(new TimeOnly(0, 0));
         var frozen = clock.Daylight;
         var dial = station.Coast.ClockDial.GetNode<Node3D>("ShipsClock/MinuteHand");
@@ -45,10 +43,12 @@ public partial class StationSmoke
         var environment = ReadEnvironment(station);
         float tide = station.Ocean.Sea.TideLevel;
         for (int i = 0; i < 8; i++) await ToSignal(this, SignalName.ProcessFrame);
+        console._Process(StationConsoleFixture.RefreshSeconds);
         Check(clock.Daylight == frozen && clock.StoryTime == hold.Time && dial.Rotation == hand &&
             menu.Disabled && menu.Text.Contains("00:00"), "Held story time must freeze celestial lighting, clock and menu together.");
         VerifyActiveWeather(station, environment, tide);
         hold.Complete();
+        console._Process(StationConsoleFixture.RefreshSeconds);
         Check(clock.Daylight == frozen && clock.StoryTime == hold.Time && !menu.Disabled,
             "Completion must resume from the held hour and phase without a lighting cut.");
         await VerifyStoryResume(clock, hold.Time.Hour);
@@ -77,15 +77,15 @@ public partial class StationSmoke
             "Story time stopped the simulated clock, clouds, waves, wind animation, rain, beam or tide.");
     }
 
-    private static void SelectDaylight(FieldDisplay display, string name)
+    private static void SelectMenuItem(MenuButton menu, string name)
     {
-        var popup = display.GetNode<MenuButton>("%DaylightMenu").GetPopup();
+        var popup = menu.GetPopup();
         for (int i = 0; i < popup.ItemCount; i++)
         {
             if (!popup.GetItemText(i).StartsWith(name, StringComparison.Ordinal)) continue;
             popup.EmitSignal(PopupMenu.SignalName.IdPressed, popup.GetItemId(i));
             return;
         }
-        throw new InvalidOperationException($"Daylight menu has no {name} action.");
+        throw new InvalidOperationException($"{menu.Name} has no {name} action.");
     }
 }

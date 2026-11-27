@@ -102,11 +102,8 @@ public partial class PatrolPlayer
 
     private void StepHelm(float delta)
     {
-        if (_controlsEnabled)
-        {
-            Turn(_controls.LookDelta(delta));
-            _storm?.SamplePhysics(delta);
-        }
+        if (HasControlInput) Turn(_controls.LookDelta(delta));
+        if (_controlsEnabled) _storm?.SamplePhysics(delta);
         var view = SeatedView();
         if (_controlsEnabled && _storm != null) _storm.Present(delta, view.Origin, view.Basis.GetEuler(), 0f);
         else Lens.Transform = view;

@@ -1,0 +1,468 @@
+using Godot;
+using System;
+using System.IO;
+using System.Linq;
+using System.Threading.Tasks;
+
+public partial class RuntimeDebugConsoleTest : AsyncSceneTest
+{
+    private const string Interact = "patrol_interact";
+    private const string Anchor = "voyage_anchor";
+    private const string Tie = "voyage_tie";
+    private const string ManualSaveTime = "13:37";
+    private const string ExitSaveTime = "06:42";
+    private const string NativeWarning = "Runtime debug console logger test warning";
+    private const string MatchingAction = NativeWarning + " test action";
+    private const string WarningAfterExit = "Runtime debug console logger test after patrol exit";
+    private const float MaximumFootDrift = 0.12f;
+    private const double SavedMinuteTolerance = 0.1;
+    private const int SettleTicks = 24;
+    private const int SampleTicks = 8;
+    private const int RestoreTimeoutMs = 20000;
+    private static readonly Vector2 RebaseChartPoint = new(21f, 1150f);
+    private readonly string _savePath = $"user://runtime-debug-test-{Guid.NewGuid():N}.json";
+    private readonly string _settingsPath = $"user://runtime-debug-settings-{Guid.NewGuid():N}.cfg";
+    private Main _game;
+    private PackedScene _patrolScene;
+    private PatrolPlayer Player => _game.Player;
+    private IslandClock Clock => _game.Station.Clock;
+    private VoyageRuntime Voyage => _game.Voyage;
+    private RuntimeDebugConsole Console => _game.DebugConsole
+        ?? throw new InvalidOperationException("The runtime debug console was not created.");
+
+    protected override async Task RunTest()
+    {
+        try
+        {
+            _patrolScene = GD.Load<PackedScene>(PlayerPatrol.GameScene)
+                ?? throw new InvalidOperationException($"Cannot load {PlayerPatrol.GameScene}.");
+            OpenPatrol();
+            await CheckModalPriority();
+            await CheckWalkingInput();
+            CheckRenderShortcuts();
+            await CheckFlightAndFocus();
+            await CheckHelmInput();
+            await CheckCameraRebase();
+            await CheckManualSaveAndReload();
+            CheckExitSave();
+            GD.Print("Runtime debug console passed input, camera, environment, logs, and voyage persistence.");
+            Quit();
+        }
+        finally { Cleanup(); }
+    }
+
+    private void OpenPatrol()
+    {
+        _game = _patrolScene.Instantiate<Main>();
+        _game.VoyageSavePath = _savePath;
+        _game.GetNode<SettingsPanel>("SettingsPanel").ConfigPath = ProjectSettings.GlobalizePath(_settingsPath);
+        Root.AddChild(_game);
+        Require(_game.DebugConsole == null && _game.DebugCamera == null && _game.DebugLog != null,
+            "Debug patrol must register its logger while lazily creating the console and camera.");
+        Require(Root.GetCamera3D() == Player.Lens, "Opening the patrol did not activate the player camera.");
+    }
+
+    private async Task CheckModalPriority()
+    {
+        Press(Key.Escape);
+        Click(_game.GetNode<Button>("%RecoverVoyage"));
+        var recovery = _game.GetNode<ConfirmationDialog>("%ConfirmRecovery");
+        Require(recovery.Visible, "The safe berth confirmation did not open.");
+        Press(Key.Quoteleft);
+        Require(recovery.Visible && _game.DebugConsole == null, "Debug tools appeared over the recovery confirmation.");
+        recovery.Hide();
+        Click(_game.GetNode<Button>("%Settings"));
+        var done = _game.GetNode<SettingsPanel>("SettingsPanel").GetNode<Button>("%Done");
+        Press(Key.Quoteleft);
+        Require(done.IsVisibleInTree() && _game.DebugConsole == null, "Debug tools appeared over settings.");
+        Press(Key.Escape);
+        Require(MenuVisible() && !done.IsVisibleInTree(), "Escape did not close settings into the menu.");
+        Click(_game.GetNode<Button>("%Tools"));
+        Require(DockVisible() && Root.GetCamera3D() == Player.Lens && _game.DebugCamera == null,
+            "Opening the console from the menu must keep the player view and allocate the camera lazily.");
+        await CheckWeatherPopup();
+        Press(Key.Escape);
+        Require(MenuVisible() && !DockVisible() && Root.GetCamera3D() == Player.Lens,
+            "Closing the console did not restore the menu and player camera.");
+        CheckMouseMode(Input.MouseModeEnum.Visible);
+        Press(Key.Escape);
+    }
+
+    private async Task CheckWeatherPopup()
+    {
+        Console.ShowPanel(RuntimeDebugConsole.Page.Weather);
+        var programs = ControlIn<MenuButton>("WeatherPrograms");
+        programs.ShowPopup();
+        Require(programs.GetPopup().Visible, "Weather program popup did not open.");
+        Press(Key.Escape);
+        await ToSignal(this, SignalName.ProcessFrame);
+        Require(!programs.GetPopup().Visible && DockVisible(), "Escape should dismiss the popup and keep the console open.");
+    }
+
+    private async Task CheckWalkingInput()
+    {
+        await Ticks(SettleTicks);
+        var start = Player.GlobalPosition;
+        double playback = Clock.PlaybackSeconds;
+        var console = Console;
+        Press(Key.Quoteleft);
+        Require(Console == console && DockVisible() && Player.IsPhysicsProcessing(),
+            "Reopening the console should reuse the panel and leave player physics active.");
+        CheckMouseMode(Input.MouseModeEnum.Visible);
+        Input.ActionPress(PlayerPatrol.Forward);
+        Input.ActionPress(PlayerPatrol.Rise);
+        try { await Ticks(SettleTicks); }
+        finally
+        {
+            Input.ActionRelease(PlayerPatrol.Forward);
+            Input.ActionRelease(PlayerPatrol.Rise);
+        }
+        Require(Player.GlobalPosition.DistanceTo(start) < MaximumFootDrift && Clock.PlaybackSeconds > playback,
+            "Console input moved the player or paused the environment.");
+        Press(Key.Quoteleft);
+        Require(!DockVisible() && !MenuVisible() && Root.GetCamera3D() == Player.Lens,
+            "Toggling the console from patrol did not return to patrol.");
+        CheckMouseMode(Input.MouseModeEnum.Captured);
+    }
+
+    private void CheckRenderShortcuts()
+    {
+        bool paint = _game.Paint.PaintEnabled;
+        bool grayscale = _game.ValueStudy;
+        Press(Key.F2);
+        Press(Key.F4);
+        Require(!DockVisible() && _game.Paint.PaintEnabled != paint && _game.ValueStudy != grayscale,
+            "Rendering shortcuts did not update the current compositor in patrol.");
+        Press(Key.F3);
+        Require(DockVisible() && Console.FindChildren("*", "PanelContainer", true, false)
+            .OfType<OilPaintPanel>().Any(panel => panel.IsVisibleInTree()) && Root.GetCamera3D() == Player.Lens,
+            "F3 did not open the oil paint controls over the player lens.");
+        Press(Key.F2);
+        Press(Key.F4);
+        Press(Key.Escape);
+        Require(_game.Paint.PaintEnabled == paint && _game.ValueStudy == grayscale && !DockVisible(),
+            "Rendering shortcuts did not toggle back before returning to patrol.");
+    }
+
+    private async Task CheckFlightAndFocus()
+    {
+        Press(Key.Quoteleft);
+        SearchAndSelectBookmark();
+        var lens = _game.DebugCamera ?? throw new InvalidOperationException("Selecting a viewpoint did not create a lens.");
+        Require(Root.GetCamera3D() == lens && DockVisible(), "Selecting a viewpoint did not keep the console visible.");
+        Click(ControlIn<Button>("Flight"));
+        Require(!DockVisible() && ControlIn<Label>("FlightHint").IsVisibleInTree(), "Flight did not collapse the console.");
+        CheckMouseMode(Input.MouseModeEnum.Captured);
+        Input.ActionPress(PlayerPatrol.Forward);
+        try { await CheckFlightStopsOnFocusLoss(lens); }
+        finally { Input.ActionRelease(PlayerPatrol.Forward); }
+        Press(Key.Escape);
+        Require(Root.GetCamera3D() == Player.Lens && !DockVisible(), "Exiting flight did not restore the patrol lens.");
+    }
+
+    private void SearchAndSelectBookmark()
+    {
+        const string query = "Headland";
+        var search = ControlIn<LineEdit>("Search");
+        search.Text = query;
+        search.EmitSignal(LineEdit.SignalName.TextChanged, query);
+        var results = ControlIn<VBoxContainer>("SearchResults");
+        var result = results.GetChildren().OfType<Button>().SingleOrDefault()
+            ?? throw new InvalidOperationException($"No matching bookmark for {query}.");
+        Click(result);
+        Click(ControlIn<Button>("ViewpointHeadland"));
+    }
+
+    private async Task CheckFlightStopsOnFocusLoss(Camera3D lens)
+    {
+        var start = lens.GlobalPosition;
+        await Ticks(SampleTicks);
+        Require(!lens.GlobalPosition.IsEqualApprox(start), "The enabled flight camera did not read movement.");
+        Press(Key.Quoteleft);
+        Require(DockVisible() && Root.GetCamera3D() == lens, "Reopening the console lost the flight camera.");
+        Click(ControlIn<Button>("Flight"));
+        Root.EmitSignal(Window.SignalName.FocusExited);
+        var stopped = lens.GlobalPosition;
+        Require(DockVisible() && !ControlIn<Label>("FlightHint").IsVisibleInTree(), "Focus loss did not reopen the console.");
+        Root.EmitSignal(Window.SignalName.FocusEntered);
+        await Ticks(SampleTicks);
+        Require(lens.GlobalPosition.IsEqualApprox(stopped) && Root.GetCamera3D() == lens,
+            "Regaining focus resumed flight before the user clicked Fly again.");
+        CheckMouseMode(Input.MouseModeEnum.Visible);
+    }
+
+    private async Task CheckHelmInput()
+    {
+        var boat = Voyage.Boat;
+        Player.TakeHelm(boat.Seat, boat.GlobalRotation.Y, 0f);
+        await Ticks(SampleTicks);
+        await CheckHeldInteractions(boat);
+        boat.Release();
+        Press(Key.Quoteleft);
+        Input.ActionPress(PlayerPatrol.Forward);
+        try
+        {
+            await Ticks(SampleTicks);
+            Require(Player.Piloting && boat.WakeInput.PropellerGrip > 0 && Mathf.IsZeroApprox(boat.WakeInput.Throttle),
+                "An open console applied throttle or stopped sampling the piloted hull.");
+            Press(Key.Escape);
+            await Ticks(SampleTicks);
+            Require(boat.WakeInput.Throttle > 0 && Root.GetCamera3D() == Player.Lens,
+                "Returning to the helm did not restore throttle and the player camera.");
+        }
+        finally { Input.ActionRelease(PlayerPatrol.Forward); }
+    }
+
+    private async Task CheckHeldInteractions(SurveyBoat boat)
+    {
+        SetAction(Tie, true);
+        Press(Key.Quoteleft);
+        SetAction(Interact, true);
+        SetAction(Anchor, true);
+        try
+        {
+            await Ticks(SampleTicks);
+            Require(Player.Piloting && boat.Mooring == BoatMooring.Tied, "Opening the console allowed a queued helm interaction.");
+            Press(Key.Escape);
+            await Ticks(SampleTicks);
+            Require(Player.Piloting && boat.Mooring == BoatMooring.Tied, "Closing the console applied a held interaction.");
+        }
+        finally
+        {
+            SetAction(Interact, false);
+            SetAction(Anchor, false);
+            SetAction(Tie, false);
+        }
+    }
+
+    private async Task CheckCameraRebase()
+    {
+        Press(Key.Quoteleft);
+        Console.ShowPanel(RuntimeDebugConsole.Page.Camera);
+        Click(ControlIn<Button>("ViewpointHeadland"));
+        var lens = _game.DebugCamera;
+        var anchored = _game.Station.ToLocal(lens.GlobalPosition);
+        var oldOrigin = Voyage.Origin;
+        var point = RebaseChartPoint - oldOrigin;
+        var afloat = new Vector3(point.X, _game.Station.SeaHeightAt(point), point.Y);
+        Voyage.Boat.Place(afloat, 0f, Vector2.Zero, BoatMooring.Free, point, 0f);
+        await Ticks(SampleTicks);
+        Require(Voyage.Origin != oldOrigin && Root.GetCamera3D() == lens &&
+            _game.Station.ToLocal(lens.GlobalPosition).IsEqualApprox(anchored), "A voyage rebase displaced the debug camera on its station.");
+        Press(Key.Escape);
+        Require(Player.Piloting && Root.GetCamera3D() == Player.Lens, "Closing the rebased viewport did not restore the helm.");
+    }
+
+    private async Task CheckManualSaveAndReload()
+    {
+        Press(Key.Quoteleft);
+        SetEnvironment(ManualSaveTime, WeatherPreset.Squall);
+        await CheckStoryOwnership();
+        PreviewMidnight();
+        Press(Key.Escape);
+        Press(Key.Escape);
+        Click(_game.GetNode<Button>("%SaveVoyage"));
+        CheckSnapshot(ManualSaveTime, WeatherPreset.Squall);
+        var log = CheckBoundedLogger();
+        await UnloadPatrol();
+        CheckLoggerReleased(log);
+        OpenPatrol();
+        await CheckReadOnlyWhileRestoring();
+        Require(Player.Piloting && _game.Station.Ocean.Preset == WeatherPreset.Squall &&
+            Math.Abs(Clock.Hour * IslandClock.MinutesPerHour - MinuteOf(ManualSaveTime)) < SavedMinuteTolerance &&
+            Clock.RateMultiplier == IslandClock.StandardRate && Clock.DaylightMode == DaylightMode.FollowingStory,
+            "Reloading the saved voyage did not restore the helm and persisted environment fields.");
+    }
+
+    private void SetEnvironment(string time, WeatherPreset preset)
+    {
+        Console.ShowPanel(RuntimeDebugConsole.Page.Time);
+        Click(ControlIn<Button>("PauseClock"));
+        double prior = Clock.Hour;
+        var feedback = ControlIn<Label>("ActionStatus");
+        string priorMessage = feedback.Text;
+        SetIslandTime("24:00");
+        Require(Clock.Hour == prior && feedback.IsVisibleInTree() && feedback.Text != priorMessage,
+            "An invalid hour changed the clock or lacked feedback.");
+        SetIslandTime(time);
+        Require(Math.Abs(Clock.Hour * IslandClock.MinutesPerHour - MinuteOf(time)) < SavedMinuteTolerance && Clock.RateMultiplier == 0,
+            "The Console Time page did not set the simulation hour and pause playback.");
+        Console.ShowPanel(RuntimeDebugConsole.Page.Weather);
+        Click(ControlIn<Button>($"WeatherPreset{preset}"));
+        Require(_game.Station.Ocean.Preset == preset, "Selecting a weather preview did not reach the station.");
+    }
+
+    private async Task CheckStoryOwnership()
+    {
+        Console.ShowPanel(RuntimeDebugConsole.Page.Time);
+        using var hold = Clock.BeginStoryTimeHold(new TimeOnly(0, 0));
+        Console.ShowPanel(RuntimeDebugConsole.Page.Time);
+        var daylight = ControlIn<MenuButton>("DaylightMenu");
+        Require(daylight.Disabled && Clock.DaylightMode == DaylightMode.StoryHold,
+            "The console allowed a daylight preview while the story held control.");
+        Press(Key.Escape);
+        await Ticks(SampleTicks);
+        Require(hold.IsActive && Clock.Daylight.Hour == 0, "Closing the console released the story's hold.");
+        Press(Key.Quoteleft);
+    }
+
+    private void PreviewMidnight()
+    {
+        Console.ShowPanel(RuntimeDebugConsole.Page.Time);
+        var menu = ControlIn<MenuButton>("DaylightMenu").GetPopup();
+        int index = Enumerable.Range(0, menu.ItemCount).Single(i => menu.GetItemText(i).StartsWith("午夜", StringComparison.Ordinal));
+        menu.EmitSignal(PopupMenu.SignalName.IdPressed, menu.GetItemId(index));
+        Require(Clock.DaylightMode == DaylightMode.DeveloperPreview && Clock.Daylight.Hour == 0 && Clock.Hour != 0,
+            "Previewing midnight changed the underlying simulation time.");
+    }
+
+    private async Task CheckReadOnlyWhileRestoring()
+    {
+        Require(Voyage.IsPlacing, "The saved voyage was not pending at scene entry.");
+        Press(Key.Quoteleft);
+        Console.ShowPanel(RuntimeDebugConsole.Page.Camera);
+        var flight = ControlIn<Button>("Flight");
+        Require(DockVisible() && (!flight.IsVisibleInTree() || flight.Disabled) && _game.DebugCamera == null,
+            "The camera tools were available before voyage placement.");
+        Click(ControlIn<Button>("DiagnosticsTab"));
+        Require(ControlIn<Label>("Performance").IsVisibleInTree(), "Diagnostics were unavailable during voyage placement.");
+        ulong start = Time.GetTicksMsec();
+        do
+        {
+            if (Time.GetTicksMsec() - start >= RestoreTimeoutMs)
+                throw new TimeoutException("The saved voyage did not restore while the console was open.");
+            await Ticks(1);
+        } while (Voyage.IsPlacing);
+        Console.ShowPanel(RuntimeDebugConsole.Page.Camera);
+        Require(flight.IsVisibleInTree() && !flight.Disabled, "The camera remained locked after placement.");
+    }
+
+    private void CheckExitSave()
+    {
+        SetEnvironment(ExitSaveTime, WeatherPreset.DeadCalm);
+        Root.EmitSignal(Window.SignalName.CloseRequested);
+        CheckSnapshot(ExitSaveTime, WeatherPreset.DeadCalm);
+    }
+
+    private void CheckSnapshot(string time, WeatherPreset preset)
+    {
+        var loaded = new VoyageStorage(_savePath).Load();
+        Require(loaded.HasSnapshot && loaded.Snapshot.Player.Driving, "The voyage did not save the current helm.");
+        var environment = loaded.Snapshot.Environment;
+        Require(environment.WeatherPreset == (int)preset && Math.Abs(environment.MinuteOfDay - MinuteOf(time)) < SavedMinuteTolerance,
+            "The voyage did not save the console weather and simulation time in the existing fields.");
+    }
+
+    private RuntimeDebugLog CheckBoundedLogger()
+    {
+        const int OverflowEntries = 7;
+        var log = _game.DebugLog;
+        var count = RuntimeDebugLog.Capacity + OverflowEntries;
+        Parallel.For(0, count, index => log.RecordAction($"Test operation {index}"));
+        log.RecordAction(MatchingAction);
+        GD.PushWarning(NativeWarning);
+        var snapshot = log.ReadSnapshot();
+        Require(snapshot.Entries.Length == RuntimeDebugLog.Capacity && snapshot.Dropped >= OverflowEntries &&
+            snapshot.Entries.Any(entry => entry.Level == RuntimeDebugLog.Severity.Warning && entry.Message.Contains(NativeWarning)),
+            "The game logger did not bound concurrent records or capture the engine warning.");
+        CheckDiagnosticFilters();
+        return log;
+    }
+
+    private void CheckDiagnosticFilters()
+    {
+        const int WarningId = 1;
+        Press(Key.Quoteleft);
+        Click(ControlIn<Button>("DiagnosticsTab"));
+        var query = ControlIn<LineEdit>("LogSearch");
+        query.Text = NativeWarning;
+        query.EmitSignal(LineEdit.SignalName.TextChanged, query.Text);
+        var output = ControlIn<RichTextLabel>("LogOutput");
+        Require(output.Text.Contains(MatchingAction) && !output.Text.Contains("Test operation"), "Log text filtering ignored the query.");
+        var severity = ControlIn<OptionButton>("LogSeverity");
+        int warning = severity.GetItemIndex(WarningId);
+        Require(warning >= 0, "Missing diagnostics warning filter.");
+        severity.Select(warning);
+        severity.EmitSignal(OptionButton.SignalName.ItemSelected, warning);
+        Require(output.Text.Contains(NativeWarning) && !output.Text.Contains(MatchingAction), "Severity filtering ignored the selected level.");
+    }
+
+    private static void CheckLoggerReleased(RuntimeDebugLog log)
+    {
+        long revision = log.ReadSnapshot().Revision;
+        GD.PushWarning(WarningAfterExit);
+        Require(log.ReadSnapshot().Revision == revision, "The freed patrol scene continued capturing engine logs.");
+    }
+
+    private async Task UnloadPatrol()
+    {
+        _game.QueueFree();
+        await ToSignal(_game, Node.SignalName.TreeExited);
+        _game = null;
+        await ToSignal(this, SignalName.ProcessFrame);
+    }
+
+    private void Cleanup()
+    {
+        if (GodotObject.IsInstanceValid(_game)) _game.QueueFree();
+        string save = ProjectSettings.GlobalizePath(_savePath);
+        File.Delete(save);
+        File.Delete(save + ".bak");
+        File.Delete(ProjectSettings.GlobalizePath(_settingsPath));
+    }
+
+    private void SetIslandTime(string text)
+    {
+        ControlIn<LineEdit>("IslandTimeInput").Text = text;
+        Click(ControlIn<Button>("SetIslandTime"));
+    }
+
+    private static int MinuteOf(string text)
+    {
+        var time = TimeOnly.ParseExact(text, "HH:mm", System.Globalization.CultureInfo.InvariantCulture);
+        return time.Hour * IslandClock.MinutesPerHour + time.Minute;
+    }
+
+    private bool DockVisible() => ControlIn<Control>("ConsoleDock").IsVisibleInTree();
+    private bool MenuVisible() => _game.GetNode<CanvasLayer>("PatrolBreak").Visible;
+
+    private T ControlIn<T>(string name) where T : Control => Console.FindChild(name, true, false) as T
+        ?? throw new InvalidOperationException($"Missing console control {name} of type {typeof(T).Name}.");
+
+    private static void CheckMouseMode(Input.MouseModeEnum mode)
+    {
+        if (DisplayServer.GetName() != "headless")
+            Require(Input.MouseMode == mode, $"Expected mouse mode {mode} but got {Input.MouseMode}.");
+    }
+
+    private static void Click(BaseButton button)
+    {
+        Require(button.IsVisibleInTree() && !button.Disabled, $"Button {button.Name} is unavailable.");
+        button.EmitSignal(BaseButton.SignalName.Pressed);
+    }
+
+    private void Press(Key key)
+    {
+        using var input = new InputEventKey { PhysicalKeycode = key, Keycode = key, Pressed = true };
+        Root.PushInput(input);
+        input.Pressed = false;
+        Root.PushInput(input);
+    }
+
+    private static void SetAction(string action, bool pressed)
+    {
+        using var input = new InputEventAction { Action = action, Pressed = pressed };
+        Input.ParseInputEvent(input);
+        Input.FlushBufferedEvents();
+    }
+
+    private async Task Ticks(int count)
+    {
+        for (int i = 0; i < count; i++) await ToSignal(this, SignalName.PhysicsFrame);
+    }
+
+    private static void Require(bool condition, string detail)
+    {
+        if (!condition) throw new InvalidOperationException(detail);
+    }
+}

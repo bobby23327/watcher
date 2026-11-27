@@ -1,0 +1,14 @@
+[gd_scene format=3]
+
+[ext_resource type="PackedScene" path="res://game/island_visit.tscn" id="visit"]
+[ext_resource type="Script" path="res://tests/shared/StationCameraFixture.cs" id="fixture"]
+[ext_resource type="PackedScene" path="res://game/debug/camera/viewpoints.tscn" id="viewpoints"]
+
+[node name="StationCameraFixture" instance=ExtResource("visit")]
+script = ExtResource("fixture")
+
+[node name="Camera" type="Camera3D" parent="."]
+near = 0.06
+far = 8000.0
+
+[node name="Viewpoints" parent="." instance=ExtResource("viewpoints")]

@@ -3,7 +3,7 @@ using System.Threading.Tasks;
 
 public partial class OilPaint : AsyncSceneTest
 {
-    public static readonly PackedScene Survey = GD.Load<PackedScene>("res://survey/island_survey.tscn");
+    private const string PaintPanelScene = "res://game/debug/render/oil_paint_panel.tscn";
     public static readonly Vector2I FrameSize = new Vector2I(640, 360);
     public const float MaxMatchError = 1.5f / 255.0f;
     public const float MinPaintDifference = 0.02f;
@@ -16,7 +16,7 @@ public partial class OilPaint : AsyncSceneTest
     public static readonly Rect2 LeftPatch = new Rect2(0.1f, 0.16f, 0.24f, 0.64f);
     public static readonly Rect2 PostPatch = new Rect2(0.337f, 0.42f, 0.006f, 0.12f);
     public static readonly Rect2 RightPatch = new Rect2(0.79f, 0.16f, 0.15f, 0.64f);
-    private Survey _survey;
+    private StationCameraFixture _visit;
     private OilPaintPanel _panel;
     private MeshInstance3D _backdrop;
     private int _failures = 0;
@@ -31,26 +31,35 @@ public partial class OilPaint : AsyncSceneTest
         }
         Root.Size = FrameSize;
         await VerifyPaintAnchor();
-        _survey = Survey.Instantiate<global::Survey>();
-        Root.AddChild(_survey);
-        _panel = _survey.Display.Paint;
+        _visit = StationCameraFixture.Create();
+        Root.AddChild(_visit);
+        AddPaintPanel();
         VerifyControls();
         VerifySavedProfile();
         VerifyBrushScale();
         PrepareDepthCard();
         await VerifySurfacePaint();
         await VerifyPixels();
-        _survey.QueueFree();
-        await ToSignal(_survey, Node.SignalName.TreeExited);
+        _visit.QueueFree();
+        await ToSignal(_visit, Node.SignalName.TreeExited);
         await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
         GD.Print(string.Format("Oil paint controller and pixels: {0} failure(s).", _failures));
         Quit(_failures != 0 ? 1 : 0);
     }
 
+    private void AddPaintPanel()
+    {
+        var layer = new CanvasLayer();
+        _visit.AddChild(layer);
+        _panel = GD.Load<PackedScene>(PaintPanelScene).Instantiate<OilPaintPanel>();
+        layer.AddChild(_panel);
+        _panel.Bind(_visit);
+    }
+
     private void VerifyControls()
     {
-        _survey.Display.GetNode<Button>("%PaintToggle").EmitSignal(BaseButton.SignalName.Pressed);
-        Check(_panel.Visible, "The toolbar must open the controls.");
+        _panel.SetOpen(true);
+        Check(_panel.IsVisibleInTree(), "The paint controls must be visible when opened.");
         _panel.GetNode<OptionButton>("%Presets").EmitSignal(OptionButton.SignalName.ItemSelected, (int)OilPaintProfile.Preset.Knife);
         var slider = (HSlider)_panel.GetNode<VBoxContainer>("%Dials").FindChildren("*", "HSlider", true, false)[0];
         var field = (SpinBox)_panel.GetNode<VBoxContainer>("%Dials").FindChildren("*", "SpinBox", true, false)[0];
@@ -59,7 +68,7 @@ public partial class OilPaint : AsyncSceneTest
         field.Value = 0.0f;
         Check(_panel.Profile.Amount("radius") == 0.0f && slider.Value == 0.0f, "Numeric input did not reach the live profile.");
         _panel.GetNode<Button>("%Reset").EmitSignal(BaseButton.SignalName.Pressed);
-        Check(_survey.PaintPreset == (int)IslandVisit.DefaultPaintPreset &&
+        Check(_visit.PaintPreset == (int)IslandVisit.DefaultPaintPreset &&
             _panel.Profile.CurrentAlgorithm == OilPaintProfile.Algorithm.SurfacePigment, "Reset must restore the surface paint preset.");
         _panel.GetNode<Button>("%Close").EmitSignal(BaseButton.SignalName.Pressed);
         Check(!_panel.Visible, "Closing the panel must restore the view.");
@@ -94,8 +103,7 @@ public partial class OilPaint : AsyncSceneTest
 
     private void PrepareDepthCard()
     {
-        _survey.Display.Hide();
-        Camera3D lens = _survey.Rig.Camera;
+        Camera3D lens = _visit.Camera;
         lens.GlobalTransform = new Transform3D(Basis.Identity, new Vector3(0.0f, 2000.0f, 0.0f));
         _backdrop = Card(lens, new Vector3(0, 0, -45), new Vector2(200, 140));
         var nearCentre = lens.ProjectPosition(lens.GetViewport().GetVisibleRect().Size * NearPatch.GetCenter(), 2.0f);

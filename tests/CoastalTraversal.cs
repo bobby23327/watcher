@@ -19,38 +19,35 @@ public partial class CoastalTraversal : AsyncSceneTest
     ];
     private static readonly TimeSpan AudioMixerDrain = TimeSpan.FromMilliseconds(200);
     private int _failures;
-    private global::Survey _survey;
+    private StationCameraFixture _visit;
     private WatchStation _station;
-    private SurveyCamera _rig;
     private SurveyWalker _body;
 
     protected override async Task RunTest()
     {
-        _survey = FormerWatchStation.Survey();
-        Root.AddChild(_survey);
-        _station = _survey.GetNode<WatchStation>("WatchStation");
-        _rig = _survey.Rig;
-        _body = _rig.Walker;
+        _visit = FormerWatchStation.BridgeVisit();
+        Root.AddChild(_visit);
+        _station = _visit.Station;
+        _body = _visit.AddWalker();
         await ToSignal(this, SceneTree.SignalName.PhysicsFrame);
-        _rig.Frame(_survey.Tour.Viewpoints.GetNode<ObservationPoint>("BridgeCrossing"));
-        _rig.ToggleWalk();
-        _rig.SetPhysicsProcess(false);
+        _body.PlaceEye(_visit.Camera.GlobalPosition);
+        _visit.Camera.Fov = 74f;
         await WalkTrail(CoastalLayout.MainApproach, Vector3.Zero, true);
         await WalkTrail(CoastalLayout.MainApproach, Vector3.Zero, false);
         await CrossBridge();
         await EnterFromBeach();
         await DiveAndSurface();
         await ReturnToBeach();
-        await ReleaseSurvey();
+        await ReleaseVisit();
         GD.Print(string.Format("Coastal traversal finished with {0} failure(s).", _failures));
         Quit(_failures > 0 ? 1 : 0);
     }
 
-    private async Task ReleaseSurvey()
+    private async Task ReleaseVisit()
     {
-        StopAudioPlayers(_survey);
-        var left = ToSignal(_survey, Node.SignalName.TreeExited);
-        _survey.QueueFree();
+        StopAudioPlayers(_visit);
+        var left = ToSignal(_visit, Node.SignalName.TreeExited);
+        _visit.QueueFree();
         await left;
         // Godot retires Ogg playback on the audio thread rather than on the fixed physics clock.
         await Task.Delay(AudioMixerDrain);
@@ -129,7 +126,7 @@ public partial class CoastalTraversal : AsyncSceneTest
 
     private async Task DiveAndSurface()
     {
-        var original = _rig.Camera.Environment;
+        var original = _visit.Camera.Environment;
         Input.ActionPress("survey_descend");
         for (int tick = 0; tick < 180; tick++)
         {
@@ -139,7 +136,7 @@ public partial class CoastalTraversal : AsyncSceneTest
         Check(EyeAboveWater() < -1.0f, "Dive input did not take the observer below water.");
         var waterView = _station.GetNode<WaterlineView>("Submersion/WaterlineView");
         var wetEnvironment = waterView.GetNode<Camera3D>("FullCapture/Camera").Environment;
-        Check(waterView.RendersFullResolution && waterView.Visible && _rig.Camera.Environment == original
+        Check(waterView.RendersFullResolution && waterView.Visible && _visit.Camera.Environment == original
             && wetEnvironment != null && wetEnvironment != original && wetEnvironment.FogEnabled != waterView.UsesSpectralFog,
             "The submerged view must render through its water environment.");
         var audio = _station.GetNode<ImmersionAudio>("Soundscape/Immersion");
@@ -155,7 +152,7 @@ public partial class CoastalTraversal : AsyncSceneTest
         }
         Input.ActionRelease("survey_rise");
         Check(_body.CurrentMedium == SurveyWalker.Medium.Surface, "Swimmer could not resurface.");
-        Check(_rig.Camera.Environment == original, "Camera optics did not recover above the waves.");
+        Check(_visit.Camera.Environment == original, "Camera optics did not recover above the waves.");
         Check(_station.GetNode<WetLens>("Submersion/WetLens").Visible, "The surfaced lens lost its residual water.");
     }
 
@@ -188,7 +185,7 @@ public partial class CoastalTraversal : AsyncSceneTest
         await ToSignal(this, SceneTree.SignalName.PhysicsFrame);
         _body.AdvanceMotion(new Vector3(direction.X, 0, direction.Y).Normalized(), false, false,
             Input.GetAxis("survey_descend", "survey_rise"), PhysicsStep);
-        _rig.Camera.GlobalPosition = _body.EyePosition();
+        _visit.Camera.GlobalPosition = _body.EyePosition();
     }
 
     private Vector2 FeetXz()
@@ -198,7 +195,7 @@ public partial class CoastalTraversal : AsyncSceneTest
 
     private float EyeAboveWater()
     {
-        var eye = _rig.Camera.GlobalPosition;
+        var eye = _visit.Camera.GlobalPosition;
         return eye.Y - _station.SeaHeightAt(new Vector2(eye.X, eye.Z));
     }
 

@@ -13,7 +13,7 @@ public partial class PatrolSettingsTest : AsyncSceneTest
 
     protected override async Task RunTest()
     {
-        string configPath = Path.Combine(OS.GetTempDir(), $"watcher-settings-{Guid.NewGuid():N}.cfg");
+        string configPath = ProjectSettings.GlobalizePath($"user://watcher-settings-{Guid.NewGuid():N}.cfg");
         try
         {
             LoadGame(configPath);
@@ -41,18 +41,29 @@ public partial class PatrolSettingsTest : AsyncSceneTest
     private void LoadGame(string path)
     {
         _game = GD.Load<PackedScene>(PlayerPatrol.GameScene).Instantiate<Main>();
-        _game.DeveloperSurveyPath = string.Empty;
+        _game.DebugToolsEnabled = false;
+        _game.EnableVoyage = false;
         _panel = _game.GetNode<SettingsPanel>("SettingsPanel");
         _panel.ConfigPath = path;
         Root.AddChild(_game);
         _preview = _panel.GetNode<SubViewport>("%PreviewViewport");
         _settingsButton = _game.GetNode<Button>("%Settings");
-        Require(!_game.HasSurvey && !_game.GetNode<Button>("%Tools").Visible,
-            "A patrol without a developer module must still offer settings and own its camera.");
+        CheckDebugGate();
         Require(_preview.RenderTargetUpdateMode == SubViewport.UpdateMode.Disabled,
             "The preview must start with rendering disabled.");
         Escape();
         Require(_settingsButton.IsVisibleInTree(), "Esc must expose the settings entry in the patrol menu.");
+    }
+
+    private void CheckDebugGate()
+    {
+        bool paint = _game.Paint.PaintEnabled;
+        bool grayscale = _game.ValueStudy;
+        foreach (var key in new[] { Key.Quoteleft, Key.F2, Key.F3, Key.F4 }) Press(key);
+        Require(_game.DebugConsole == null && _game.DebugCamera == null && _game.DebugLog == null &&
+            !_game.GetNode<Button>("%Tools").Visible, "A disabled debug gate exposed runtime tools.");
+        Require(_game.Paint.PaintEnabled == paint && _game.ValueStudy == grayscale && Root.GetCamera3D() == _game.Player.Lens,
+            "A disabled debug shortcut changed rendering or took the player camera.");
     }
 
     private async Task UnloadGame()
@@ -265,10 +276,14 @@ public partial class PatrolSettingsTest : AsyncSceneTest
         }
     }
 
-    private void Escape()
+    private void Escape() => Press(Key.Escape);
+
+    private void Press(Key key)
     {
-        Root.PushInput(new InputEventKey { PhysicalKeycode = Key.Escape, Keycode = Key.Escape, Pressed = true });
-        Root.PushInput(new InputEventKey { PhysicalKeycode = Key.Escape, Keycode = Key.Escape, Pressed = false });
+        using var input = new InputEventKey { PhysicalKeycode = key, Keycode = key, Pressed = true };
+        Root.PushInput(input);
+        input.Pressed = false;
+        Root.PushInput(input);
     }
 
     private static void Require(bool condition, string message)

@@ -1,5 +1,6 @@
 using Godot;
 using System;
+using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 
@@ -31,6 +32,7 @@ public partial class PlayerPatrol : AsyncSceneTest
     private static readonly Vector3 StrandStart = new(-63.5f, 2.043f, 41.5f);
     private static readonly Vector2[] SwimTransect =
         [new(-63.5f, 41.5f), new(-63.5f, 49.5f), new(-63.5f, 52.5f), new(-63.5f, 55.5f), new(-63.5f, 61.5f)];
+    private readonly string _savePath = $"user://player-patrol-{Guid.NewGuid():N}.json";
     private Main _game;
     private Marker3D _start;
     private SurveyWalker _player;
@@ -42,12 +44,16 @@ public partial class PlayerPatrol : AsyncSceneTest
 
     protected override async Task RunTest()
     {
-        await StartPatrol();
-        if (OS.GetCmdlineUserArgs().Contains("--daylight-only"))
-            await CheckDaylightPatrol();
-        else
-            await CheckFullPatrol();
-        await FinishPatrol();
+        try
+        {
+            await StartPatrol();
+            if (OS.GetCmdlineUserArgs().Contains("--daylight-only"))
+                await CheckDaylightPatrol();
+            else
+                await CheckFullPatrol();
+            await FinishPatrol();
+        }
+        finally { File.Delete(ProjectSettings.GlobalizePath(_savePath)); }
     }
 
     private async Task CheckFullPatrol()
@@ -60,8 +66,7 @@ public partial class PlayerPatrol : AsyncSceneTest
         await CheckDoorway();
         await CheckHop();
         await CheckStairs();
-        await CheckDeveloperReturn();
-        await CheckSurveyRemoval();
+        await CheckConsoleReturn();
         await CheckBridge();
         await CheckShore();
         PhysicsFrame -= RecordGroundSounds;
@@ -70,15 +75,15 @@ public partial class PlayerPatrol : AsyncSceneTest
 
     private async Task FinishPatrol()
     {
-        var spectator = new Camera3D { Transform = _camera.GlobalTransform };
-        _game.AddChild(spectator);
-        spectator.MakeCurrent();
-        _player.Free();
-        await ToSignal(this, SceneTree.SignalName.PhysicsFrame);
+        foreach (var audio in _game.FindChildren("*", "AudioStreamPlayer", true, false).OfType<AudioStreamPlayer>()) audio.Stop();
+        foreach (var audio in _game.FindChildren("*", "AudioStreamPlayer3D", true, false).OfType<AudioStreamPlayer3D>()) audio.Stop();
         _game.QueueFree();
         await ToSignal(_game, Node.SignalName.TreeExited);
         // Fixed-step physics can finish a patrol before the audio thread retires the final peal.
         await Task.Delay(TimeSpan.FromMilliseconds(160));
+        GC.Collect();
+        GC.WaitForPendingFinalizers();
+        await ToSignal(this, SignalName.ProcessFrame);
         GD.Print(string.Format("Player patrol finished with {0} failure(s).", _failures));
         Quit(_failures > 0 ? 1 : 0);
     }
@@ -87,21 +92,23 @@ public partial class PlayerPatrol : AsyncSceneTest
     {
         CheckSpawn();
         await CheckWalkingDuringStoryHold();
-        CheckDaylightPreviewInPatrol();
-        using var hold = _station.Clock.BeginStoryTimeHold();
-        await CheckSurveyRemoval();
-        Check(hold.IsActive, "Removing the tour released a story-owned lock.");
+        CheckDaylightConsole();
     }
 
     private async Task StartPatrol()
     {
         string configuredScene = (string)ProjectSettings.GetSetting("application/run/main_scene");
-        if (ChangeSceneToFile(configuredScene) != Error.Ok)
-            throw new InvalidOperationException($"Cannot start {configuredScene}.");
-        await ToSignal(this, SceneTree.SignalName.SceneChanged);
-        if (CurrentScene.Get("patrol_scene").AsString() != GameScene)
-            throw new InvalidOperationException($"The startup scene must load {GameScene}.");
-        await ToSignal(this, SceneTree.SignalName.SceneChanged);
+        NodeAdded += IsolateVoyage;
+        try
+        {
+            if (ChangeSceneToFile(configuredScene) != Error.Ok)
+                throw new InvalidOperationException($"Cannot start {configuredScene}.");
+            await ToSignal(this, SignalName.SceneChanged);
+            if (CurrentScene.Get("patrol_scene").AsString() != GameScene)
+                throw new InvalidOperationException($"The startup scene must load {GameScene}.");
+            await ToSignal(this, SignalName.SceneChanged);
+        }
+        finally { NodeAdded -= IsolateVoyage; }
         _game = CurrentScene as Main ?? throw new InvalidOperationException("F5 must enter the patrol scene.");
         if (_game.SceneFilePath != GameScene)
             throw new InvalidOperationException($"Unexpected patrol scene {_game.SceneFilePath}.");
@@ -109,6 +116,13 @@ public partial class PlayerPatrol : AsyncSceneTest
         _camera = _player.GetNode<Camera3D>("Lens");
         _start = _game.GetNode<Marker3D>("PlayerStart");
         _station = _game.GetNode<WatchStation>("WatchStation");
+    }
+
+    private void IsolateVoyage(Node node)
+    {
+        if (node is not Main patrol) return;
+        patrol.VoyageSavePath = _savePath;
+        patrol.SuspendOnFocusLoss = false;
     }
 
     private void ListenForGroundSounds()
@@ -147,36 +161,29 @@ public partial class PlayerPatrol : AsyncSceneTest
         Check(_camera.GlobalPosition.IsEqualApprox(_player.EyePosition()), "First rendered eye must be at player.");
     }
 
-    private async Task CheckDeveloperReturn()
+    private async Task CheckConsoleReturn()
     {
-        var keptPose = _player.GlobalTransform;
+        await WaitSeconds(FloorSettleTime);
+        var keptPosition = _player.GlobalPosition;
         var keptSight = -_camera.GlobalBasis.Z;
-        Check(!_game.HasSurvey, "Patrol eagerly loaded the developer survey.");
+        Check(_game.DebugConsole == null && _game.DebugCamera == null, "Patrol eagerly loaded debug tools.");
         var weather = _station.Weather;
-        SendKey(Key.F3);
         SendKey(Key.V);
         SendKey(Key.Key2);
-        Check(!_game.HasSurvey && _station.Weather == weather, "Survey shortcuts leaked into patrol.");
+        Check(_game.DebugConsole == null && _station.Weather == weather, "Retired tour shortcuts changed the patrol.");
         SendKey(Key.Quoteleft);
-        var display = _game.Display;
-        Check(Root.GetCamera3D() != _camera && display.Visible, "Developer shortcut must switch camera and HUD.");
-        CheckPaintEscape();
-        SendKey(Key.Key2);
-        SendKey(Key.Right);
-        SendKey(Key.Tab);
-        SendKey(Key.V);
-        Check(_game.Display.GetNode<Control>("%AirSettings").IsVisibleInTree(), "V must open weather controls in flight.");
-        SendKey(Key.Escape);
-        Check(!_game.Display.IsEditing && Root.GetCamera3D() == _game.Rig.Camera
-            && _game.Rig.CurrentMode == SurveyCamera.Mode.Fly, "Closing weather controls must resume flight.");
+        var console = _game.DebugConsole ?? throw new InvalidOperationException("The debug shortcut did not open the console.");
+        Check(Root.GetCamera3D() == _camera && ControlIn<Control>(console, "ConsoleDock").IsVisibleInTree(),
+            "Opening the console must keep the player camera.");
+        console.ShowPanel(RuntimeDebugConsole.Page.Camera);
+        ControlIn<Button>(console, "Flight").EmitSignal(BaseButton.SignalName.Pressed);
         await CheckFlightAtEnvironmentRates();
-        Check(_station.Weather == WatchStation.SeaState.Squall, "Developer weather did not reach the running station.");
         SendKey(Key.Escape);
-        Check(Root.GetCamera3D() == _camera && !display.Visible, "Escape must restore the player camera and HUD.");
-        Check(_game.GetNode<WatchStation>("WatchStation") == _station, "Leaving developer tools replaced the world.");
-        Check(_player.GlobalTransform.IsEqualApprox(keptPose), "Flying in developer tools moved the patrol player.");
-        Check((-_camera.GlobalBasis.Z).IsEqualApprox(keptSight), "Developer camera leaked its heading into the patrol.");
-        Check(Mathf.IsZeroApprox(_camera.GlobalRotation.Z), "Returning to patrol retained the previous strafe tilt.");
+        Check(Root.GetCamera3D() == _camera && !ControlIn<Control>(console, "ConsoleDock").IsVisibleInTree(),
+            "Escape must restore the player camera and hide the console.");
+        Check(_game.Station == _station, "Leaving the console replaced the world.");
+        Check(_player.GlobalPosition.DistanceTo(keptPosition) < ArrivalRadius &&
+            (-_camera.GlobalBasis.Z).IsEqualApprox(keptSight), "Flight input changed the player's position or heading.");
     }
 
     private async Task CheckWalkingDuringStoryHold()
@@ -189,7 +196,7 @@ public partial class PlayerPatrol : AsyncSceneTest
         Check(clock.StoryTime.Hour == 0, "Finishing the night patrol skipped the held hour.");
     }
 
-    private void CheckDaylightPreviewInPatrol()
+    private void CheckDaylightConsole()
     {
         var clock = _station.Clock;
         SendKey(Key.Quoteleft);
@@ -198,62 +205,52 @@ public partial class PlayerPatrol : AsyncSceneTest
         Check(Root.GetCamera3D() == _camera && clock.DaylightMode == DaylightMode.DeveloperPreview,
             "Returning to patrol cleared the daylight preview or failed to restore control.");
         SendKey(Key.Quoteleft);
-        Check(_game.Display.GetNode<MenuButton>("%DaylightMenu").Text.Contains("00:00"),
-            "Reopening the tour lost its midnight preview.");
-        clock.ClearDaylightPreview();
-        SendKey(Key.Quoteleft);
-    }
-
-    private async Task CheckSurveyRemoval()
-    {
-        var profile = _game.PaintProfile;
-        SendKey(Key.Quoteleft);
-        _game.Tour.Free();
-        await ToSignal(this, SceneTree.SignalName.ProcessFrame);
-        await ToSignal(this, SceneTree.SignalName.ProcessFrame);
-        Check(!_game.HasSurvey && Root.GetCamera3D() == _camera && _player.IsPhysicsProcessing(),
-            "Removing the active tour failed to return patrol controls.");
-        SendKey(Key.Quoteleft);
-        Check(_game.Display.Paint.Profile == profile && Root.GetCamera3D() == _game.Rig.Camera,
-            "Reattaching the survey lost its session profile or lens.");
-        SendKey(Key.Quoteleft);
+        var console = _game.DebugConsole ?? throw new InvalidOperationException("Cannot reopen the debug console.");
+        console.ShowPanel(RuntimeDebugConsole.Page.Time);
+        var daylight = ControlIn<MenuButton>(console, "DaylightMenu");
+        Check(daylight.Text.Contains("00:00", StringComparison.Ordinal), "Reopening the console lost its midnight preview.");
+        using var hold = clock.BeginStoryTimeHold();
+        SendKey(Key.Escape);
+        Check(hold.IsActive && clock.DaylightMode == DaylightMode.StoryHold && Root.GetCamera3D() == _camera,
+            "Closing the console must preserve story ownership and restore the player camera.");
     }
 
     private async Task CheckFlightAtEnvironmentRates()
     {
-        var lens = _game.Rig.Camera;
-        _station.Clock.SetRateMultiplier(0);
-        var start = lens.GlobalPosition;
-        Input.ActionPress(Forward);
-        await WaitSeconds(PaceSampleTime);
-        float pausedTravel = start.DistanceTo(lens.GlobalPosition);
-        start = lens.GlobalPosition;
-        _station.Clock.SetRateMultiplier(IslandClock.MaxRate);
-        await WaitSeconds(PaceSampleTime);
-        Input.ActionRelease(Forward);
-        Check(pausedTravel > 0 && Mathf.Abs(pausedTravel - start.DistanceTo(lens.GlobalPosition)) < 0.01f,
-            "Pausing or fast-forwarding the environment changed the survey camera's speed.");
-        _station.Clock.SetRateMultiplier(1);
+        var lens = _game.DebugCamera ?? throw new InvalidOperationException("Flight did not create a camera.");
+        try
+        {
+            Input.ActionPress(Forward);
+            float paused = await SampleFlight(lens, 0);
+            float fast = await SampleFlight(lens, IslandClock.MaxRate);
+            Check(paused > 0 && Mathf.Abs(paused - fast) < 0.01f,
+                "Environment playback rate changed the debug camera's speed.");
+        }
+        finally
+        {
+            Input.ActionRelease(Forward);
+            _station.Clock.SetRateMultiplier(IslandClock.StandardRate);
+        }
     }
 
-    private void CheckPaintEscape()
+    private async Task<float> SampleFlight(Camera3D lens, double rate)
     {
-        SendKey(Key.F3);
-        Check(_game.Display.Paint.IsVisibleInTree(), "F3 must open the survey paint controls.");
-        SendKey(Key.Escape);
-        Check(!_game.Display.Paint.IsVisibleInTree() && Root.GetCamera3D() == _game.Rig.Camera,
-            "Closing paint controls must keep the developer survey active.");
+        Check(_station.Clock.SetRateMultiplier(rate) == Error.Ok, $"Invalid test playback rate {rate}.");
+        var start = lens.GlobalPosition;
+        await WaitSeconds(PaceSampleTime);
+        return start.DistanceTo(lens.GlobalPosition);
     }
+
+    private static T ControlIn<T>(Node parent, string name) where T : Control =>
+        parent.FindChild(name, recursive: true, owned: false) as T
+        ?? throw new InvalidOperationException($"Missing {typeof(T).Name} {name} under {parent.Name}.");
 
     private void SendKey(Key key)
     {
-        var press = new InputEventKey();
-        press.PhysicalKeycode = key;
-        press.Pressed = true;
-        Root.PushInput(press);
-        var release = (InputEventKey)press.Duplicate();
-        release.Pressed = false;
-        Root.PushInput(release);
+        using var input = new InputEventKey { PhysicalKeycode = key, Keycode = key, Pressed = true };
+        Root.PushInput(input);
+        input.Pressed = false;
+        Root.PushInput(input);
     }
 
     private async Task Respawn(Vector3 feet, float heading = 0.0f)

@@ -15,7 +15,7 @@
 | 目录 | 定位 | 详细映射 |
 | --- | --- | --- |
 | `game/` | 正式巡视入口、玩家 3C、设置界面、风暴交互、群岛航行运行时与健身房白盒 | [巡视与站点](guides/runtime.md) · [群岛航行](guides/voyage.md) |
-| `survey/` | Debug 导览模块、独立导览入口、观测机位与调参面板 | [巡视与站点](guides/runtime.md) |
+| `game/debug/` | Debug 运行时控制台、观测机位与调参面板 | [巡视与站点](guides/runtime.md) |
 | `world/` | 可复用站点 `WatchStation`、双岛地形设施、灯塔光照、油画材质、海洋、云雨与声场 | [总索引](index.md) |
 | `architecture/` | 纯 .NET 领域模型 `Watcher.Domain` 及其单元测试 `Watcher.Domain.Tests` | [巡视与站点](guides/runtime.md) · [构建与验证](validation.md) |
 | `tests/` | 无界面场景/逻辑回归、Forward+ 图像读回与性能审计夹具 | [构建与验证](validation.md) |
@@ -29,7 +29,7 @@
 ## 场景入口
 
 - **正式入口**：F5 进入 [startup.tscn](../game/startup.tscn)，后台加载完成后运行[正式巡视](../game/main.tscn)。
-- **导览入口**：在 Debug 构建按反引号键打开共用开发导览，或打开[独立导览](../survey/island_survey.tscn)按 F6 预览。
+- **调试入口**：在 Debug 构建按反引号键打开[运行时调试控制台](guides/runtime.md#运行时调试控制台)。
 - **坐标与移动约定**：双岛基坪、岸线与海面按约定的世界坐标生成；成组移动灯塔时调整 `LighthouseSite`，改动岸形或基坪需同步更新关联路线与岸涌。[巡视与站点](guides/runtime.md)说明出生点、共用装配、设备接口与测试。
 
 ## 组件与编辑入口

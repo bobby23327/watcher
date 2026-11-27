@@ -7,7 +7,7 @@ public partial class WetLensRender : AsyncSceneTest
 {
     private WetLens _lens;
     private CoastalSubmersion _water;
-    private Survey _survey;
+    private StationCameraFixture _visit;
     private Camera3D _eye;
     private int _crossings;
 
@@ -144,8 +144,8 @@ public partial class WetLensRender : AsyncSceneTest
     private async Task ReleaseCoast()
     {
         _water.SurfaceCrossed -= CountCrossing;
-        _survey.QueueFree();
-        await ToSignal(_survey, Node.SignalName.TreeExited);
+        _visit.QueueFree();
+        await ToSignal(_visit, Node.SignalName.TreeExited);
         await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
         // Expose render-device references left on the finalizer queue while the renderer is still alive.
         GC.Collect();
@@ -160,14 +160,13 @@ public partial class WetLensRender : AsyncSceneTest
             throw new InvalidOperationException("Wet lens regression requires Forward+ graphics.");
         if (OS.GetCmdlineUserArgs().Contains("--capture")) Root.HdrOutputRequested = false;
         Root.Size = new Vector2I(800, 450);
-        _survey = GD.Load<PackedScene>("res://survey/island_survey.tscn").Instantiate<Survey>();
-        Root.AddChild(_survey);
-        _survey.Display.Hide();
-        _survey.ProcessMode = Node.ProcessModeEnum.Disabled;
-        _eye = _survey.Rig.Camera;
+        _visit = StationCameraFixture.Create();
+        Root.AddChild(_visit);
+        _visit.ProcessMode = Node.ProcessModeEnum.Disabled;
+        _eye = _visit.Camera;
         _eye.Fov = 72.0f;
         _eye.LookAtFromPosition(new Vector3(-15, 2.0f, 48), new Vector3(0, 16, 0));
-        _water = _survey.Station.GetNode<CoastalSubmersion>("Submersion");
+        _water = _visit.Station.GetNode<CoastalSubmersion>("Submersion");
         _lens = _water.GetNode<WetLens>("WetLens");
         _water.SurfaceCrossed += CountCrossing;
         PlaceAtDepth(-1.2f);
@@ -193,7 +192,7 @@ public partial class WetLensRender : AsyncSceneTest
     private async Task CheckMeniscusGradient()
     {
         var grey = new ColorRect { Color = new Color(0.7f, 0.7f, 0.7f) };
-        _survey.GetNode<CanvasLayer>("PaintFinish").AddChild(grey);
+        _visit.GetNode<CanvasLayer>("PaintFinish").AddChild(grey);
         grey.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
         foreach (bool rolled in new[] { false, true })
         {
@@ -530,7 +529,7 @@ public partial class WetLensRender : AsyncSceneTest
         // Freeze the scenery below the lens so moving waves cannot count as refraction.
         using var image = await Frame();
         var plate = new TextureRect { Texture = ImageTexture.CreateFromImage(image), ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize };
-        _survey.GetNode<CanvasLayer>("PaintFinish").AddChild(plate);
+        _visit.GetNode<CanvasLayer>("PaintFinish").AddChild(plate);
         plate.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
     }
 
@@ -630,7 +629,7 @@ public partial class WetLensRender : AsyncSceneTest
         _lens.AdvanceHeld(1.0);
         if (!_water.IsSubmerged || _lens.Visible)
             throw new InvalidOperationException("Re-immersion must wash away the previous retained drops.");
-        _survey.Rig.Frame(_survey.Tour.Viewpoints.GetNode<ObservationPoint>("Headland"));
+        _visit.Frame(_visit.Viewpoints.GetNode<ObservationPoint>("LanternApproach"));
         _water._Process(0.016);
         if (_water.IsSubmerged || _lens.Visible || _crossings != before + 3)
             throw new InvalidOperationException("A cut from the reef to land must restore dry optics silently.");

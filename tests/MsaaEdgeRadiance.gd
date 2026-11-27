@@ -10,7 +10,7 @@ const VIEWS := [
 ]
 
 var camera := Camera3D.new()
-var points := preload("res://survey/viewpoints.tscn").instantiate()
+var points := preload("res://game/debug/camera/viewpoints.tscn").instantiate()
 var compositor := Compositor.new()
 var opaque := Scan.new(CompositorEffect.EFFECT_CALLBACK_TYPE_POST_OPAQUE)
 var transparent := Scan.new(CompositorEffect.EFFECT_CALLBACK_TYPE_POST_TRANSPARENT)
