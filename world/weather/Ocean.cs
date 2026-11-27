@@ -346,17 +346,18 @@ public partial class Ocean : MeshInstance3D, IEnvironmentPlayback, IDriftSea, IS
         UpdateDisplacementFields((float)deltaSeconds, delta, waveSeconds);
         UpdateTide(deltaSeconds);
         UpdateSpecialWaves(waveSeconds);
-        UpdateSurfaceObservation(observer, delta);
+        UpdateSurfaceObservation(observer, delta, deltaSeconds);
     }
 
-    private void UpdateSurfaceObservation(Camera3D observer, float delta)
+    private void UpdateSurfaceObservation(Camera3D observer, float delta, double realSeconds)
     {
         _fronts.DrawBeachRollers = _voyageCoastVisuals;
         _fronts.UpdateFronts(observer, _waveClock, _weatherBlend, _waveScale, _oceanFft, _water,
             CrestFronts.ClockChange.Continuous, TideLevel);
         if (_voyageCoastVisuals)
         {
-            _surf.Advance(_waveClock, _oceanFft.IncidentHeading, _weatherBlend, _water, _oceanFft, _localWaves.Bed, OffshoreRiseMeters);
+            _surf.Advance(_waveClock, _oceanFft.IncidentHeading, _weatherBlend, _water, _oceanFft,
+                _localWaves.Bed, OffshoreRiseMeters, TideLevel, realSeconds, observer);
             _foam.UpdateTransport(delta, _waveClock, _weatherBlend, _water, EnvironmentRate);
         }
         var eye = observer?.GetCameraTransform().Origin ?? Vector3.Zero;

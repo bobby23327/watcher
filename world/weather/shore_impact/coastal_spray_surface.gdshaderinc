@@ -1,6 +1,4 @@
-#include "res://world/weather/fft_sampling.gdshaderinc"
-#include "res://world/weather/wave_particles.gdshaderinc"
-#include "res://world/weather/shore_impact/rock_waterline.gdshaderinc"
+#include "res://world/weather/shore_impact/coastal_spray_contact.gdshaderinc"
 #include "res://world/weather/shore_impact/coastal_surge.gdshaderinc"
 #include "res://world/weather/spray_ray.gdshaderinc"
 uniform sampler2D spray_density : repeat_disable, filter_linear;
@@ -28,11 +26,7 @@ uniform bool has_coastal_wind = false;
 uniform mat4 coast_from_world;
 uniform vec2 spray_wind_mps;
 uniform vec3 coastal_sky_fill = vec3(0.31, 0.39, 0.43);
-uniform float impact_clock;
 uniform float spray_activity = 1.0;
-uniform float offshore_rise_m = 0.0;
-uniform float u_TideLevel = 0.0;
-uniform float orbital_steepness = 0.0;
 
 const float GRAVITY_MPS2 = 9.81;
 const float LAST_FRAME = 15.0;

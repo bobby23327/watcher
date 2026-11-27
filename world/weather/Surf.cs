@@ -5,8 +5,10 @@ using System;
 public partial class Surf : MultiMeshInstance3D
 {
     public enum SprayResolution { Full, Half }
+    public enum MistRenderer { Froxel, Ellipsoid }
 
     private SprayResolution _resolution = SprayResolution.Full;
+    private MistRenderer _mistMode = MistRenderer.Froxel;
     private ShoreSprayEmitter _half;
     [Export]
     public SprayResolution Resolution
@@ -20,13 +22,29 @@ public partial class Surf : MultiMeshInstance3D
         }
     }
 
+    [Export]
+    public MistRenderer MistMode
+    {
+        get => _mistMode;
+        set
+        {
+            if (!Enum.IsDefined(value)) throw new ArgumentOutOfRangeException(nameof(value));
+            if (_mistMode == value) return;
+            _mistMode = value;
+            if (_draw != null) SelectMistRenderer(GetViewport().GetCamera3D());
+        }
+    }
+
     internal SubViewport HalfSprayViewport => _half?.View;
     private readonly ShoreImpactFeedback _feedback = new();
     private CoastalImpactGpu _impacts;
     private CoastalSprayDraw _draw;
+    private CoastalMistVolume _mist;
     private CoastalAirField _air;
     private Func<Vector3, AirConditions> _airAt;
     private Vector2 _regionalWind;
+    private Vector3 _mistKeyLight, _mistSkyFill;
+    private bool _supportsFroxel;
     private JettyOvertopping _overtopping;
     internal event Action<Vector3, float> RockStruck;
 
@@ -42,11 +60,13 @@ public partial class Surf : MultiMeshInstance3D
     internal Texture2D SurfaceWind => _air?.Texture;
     internal Texture2D Events => _impacts?.Events;
     internal CoastalImpactCell[] Cells { get; private set; } = [];
+    internal CoastalMistVolume FroxelMist => _mist;
 
     internal void BindSea(Vector2 wind)
     {
         SetAirVelocity(wind * HorizontalWind.FairSpeed);
         if (RenderingServer.GetRenderingDevice() == null) return;
+        _supportsFroxel = RenderingServer.GetCurrentRenderingMethod() == "forward_plus";
         _impacts = new CoastalImpactGpu();
         _draw = new CoastalSprayDraw(this, _impacts.SprayHistory);
         ApplyResolution();
@@ -78,6 +98,7 @@ public partial class Surf : MultiMeshInstance3D
         Cells = cells ?? throw new ArgumentNullException(nameof(cells));
         _impacts?.Rebuild(cells);
         _draw?.Rebuild(cells);
+        _mist?.Rebuild(cells);
         _feedback.Rebuild(cells.Length);
     }
 
@@ -87,17 +108,25 @@ public partial class Surf : MultiMeshInstance3D
         _regionalWind = velocity;
     }
 
-    internal void SetLighting(Vector3 skyFill, Vector3 mistLightDirection) => _draw?.SetLighting(skyFill, mistLightDirection);
+    internal void SetLighting(Vector3 skyFill, Vector3 mistLightDirection)
+    {
+        _draw?.SetLighting(skyFill, mistLightDirection);
+        _mistSkyFill = skyFill;
+        _mistKeyLight = mistLightDirection;
+        _mist?.SetLighting(skyFill, mistLightDirection);
+    }
     internal void BindRockWaterlines(RockWaterlineField rock) => _draw?.BindRockWaterlines(rock);
 
-    internal void Advance(float clock, Vector2 heading, Vector2 weather, ShaderMaterial water, FftSea fft, CoastalBathymetry bed, float rise)
+    internal void Advance(float clock, Vector2 heading, Vector2 weather, ShaderMaterial water, FftSea fft,
+        CoastalBathymetry bed, float rise, float tide, double realSeconds, Camera3D observer)
     {
         float activity = 1 - weather.Y;
         _impacts?.Advance(clock, heading, activity, water);
         _air?.Update(clock, GlobalTransform);
+        float fogLength = _draw == null ? 0 : SelectMistRenderer(observer);
         _draw?.BindSurface(fft, bed, water, rise);
         _draw?.Advance(clock, _regionalWind, activity);
-        var observer = GetViewport().GetCamera3D();
+        if (fogLength > 0) _mist.Advance(realSeconds, clock, tide, _regionalWind, activity, observer, fogLength, SurfaceWind);
         if (_overtopping != null)
         {
             float forcing = weather.X;
@@ -107,6 +136,24 @@ public partial class Surf : MultiMeshInstance3D
         if (RockStruck != null && observer != null && (weather.X > 0 || fft.Events.Mask != 0) && activity > 0)
             _feedback.Observe(clock, heading, ToLocal(observer.GlobalPosition), Cells, fft, bed, rise, PublishStrike, weather.X == 0);
     }
+
+    private float SelectMistRenderer(Camera3D eye)
+    {
+        var environment = eye == null ? null : eye.Environment ?? eye.GetWorld3D().Environment;
+        bool froxel = _supportsFroxel && _mistMode == MistRenderer.Froxel && environment?.VolumetricFogEnabled == true;
+        if (froxel && _mist == null)
+        {
+            _mist = new CoastalMistVolume(this, _impacts.SprayHistory, _impacts.CrestAtShore);
+            _mist.Rebuild(Cells);
+            _mist.SetLighting(_mistSkyFill, _mistKeyLight);
+            _draw.AttachMistContact(_mist.Material);
+        }
+        if (!froxel) _mist?.Hide();
+        _draw.UseFroxelMist(froxel, Cells);
+        return froxel ? environment.VolumetricFogLength : 0;
+    }
+
+    internal void SuspendMist() => _mist?.Suspend();
 
     private Vector2 LocalXz(Vector3 world)
     {
@@ -126,6 +173,8 @@ public partial class Surf : MultiMeshInstance3D
         _overtopping?.Clear();
         _half?.Dispose();
         _half = null;
+        _mist?.Dispose();
+        _mist = null;
         _draw?.Dispose();
         _draw = null;
         _impacts?.Dispose();

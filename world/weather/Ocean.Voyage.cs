@@ -215,6 +215,7 @@ public partial class Ocean
         if (drawCoast == _voyageCoastVisuals) return;
         _voyageCoastVisuals = drawCoast;
         _surf.Visible = drawCoast;
+        if (!drawCoast) _surf.SuspendMist();
         _foam.ResetVoyageHistory(_waveClock, _water);
     }
 

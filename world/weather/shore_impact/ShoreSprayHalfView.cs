@@ -90,8 +90,16 @@ internal partial class ShoreSprayHalfView : SubViewport
     {
         var eye = _source.GetCamera3D();
         ShoreSprayViewLayers.VisibleSources visible = default;
+        CoastalMistVolume.Capture nearestMist = null;
         foreach (var emitter in _emitters)
-            visible = visible.Include(emitter.Source, emitter.Sync(eye, _source.Disable3D));
+        {
+            uint layers = emitter.Sync(eye, _source.Disable3D);
+            visible = visible.Include(emitter.Source, layers);
+            if (layers == 0) continue;
+            var field = emitter.MistFor(eye);
+            if (field != null && (nearestMist == null || field.DistanceSquared < nearestMist.DistanceSquared)) nearestMist = field;
+        }
+        _resolve.Mist = nearestMist;
         if (visible.IsEmpty)
         {
             if (_observer != null) Deactivate();

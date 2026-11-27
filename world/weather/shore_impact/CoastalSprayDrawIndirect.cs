@@ -20,7 +20,7 @@ internal sealed class CoastalSprayDrawIndirect : IDisposable
     private bool _disposed;
 
     [StructLayout(LayoutKind.Sequential)]
-    private readonly record struct Frame(Vector4 EyeAndClock, uint Count, uint PaddingX, uint PaddingY, uint PaddingZ);
+    private readonly record struct Frame(Vector4 EyeAndClock, uint Count, uint IncludeMist, uint PaddingY, uint PaddingZ);
 
     [StructLayout(LayoutKind.Sequential)]
     private readonly record struct Cell(Vector2 Position, Vector2 Outward, int Kind, int Padding);
@@ -92,21 +92,21 @@ internal sealed class CoastalSprayDrawIndirect : IDisposable
         if (!_inputs.IsValid) throw new InvalidOperationException("Could not bind indirect coastal spray buffers.");
     }
 
-    internal void Advance(float clock, float activity, Vector3 eye)
+    internal void Advance(float clock, float activity, Vector3 eye, bool includeMist)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         var camera = new Vector4(eye.X, eye.Y, eye.Z, clock);
-        RenderingServer.CallOnRenderThread(Callable.From(() => Compact(camera, activity)));
+        RenderingServer.CallOnRenderThread(Callable.From(() => Compact(camera, activity, includeMist)));
     }
 
-    private void Compact(Vector4 eyeAndClock, float activity)
+    private void Compact(Vector4 eyeAndClock, float activity, bool includeMist)
     {
         if (_count == 0) return;
         ClearDrawCount();
         if (activity <= 0) return;
         // Temporal render passes can replace Godot's transform buffer when they enable motion vectors.
         if (!_device.UniformSetIsValid(_inputs)) BindInputs(RenderingServer.MultimeshGetBufferRdRid(_multiMesh));
-        var frame = new Frame(eyeAndClock, (uint)_count, 0, 0, 0);
+        var frame = new Frame(eyeAndClock, (uint)_count, includeMist ? 1u : 0u, 0, 0);
         var bytes = MemoryMarshal.AsBytes(MemoryMarshal.CreateReadOnlySpan(ref frame, 1));
         long list = _device.ComputeListBegin();
         _device.ComputeListBindComputePipeline(list, _pipeline);

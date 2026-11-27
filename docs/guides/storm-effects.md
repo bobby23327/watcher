@@ -21,9 +21,11 @@
 
 | 系统 | 触发、计算与分辨率路径 |
 | --- | --- |
-| 拍岸水柱与余雾 | 测绘出的候选位置经 GPU 拍岸场判断时机，水柱、白沫补给和湿润共享撞击数据。近景水片的细丝复用海面细节纹理，按图集光流平流。水帘薄边被细丝打散，致密水核呈现微法线高光和逆光透色。薄雾与大浪余雾用沿岸布置、随风漂流的椭球体表示，以四步视线积分估计消光和代表散射点。太阳与月亮间选较强的可见光源，在该点沿光向采两次密度以近似自阴影，配合双瓣散射加强逆光。全分辨率按实际不透明深度截断积分。沙湾白沫平推，陡礁更显垂直水柱，细桩偏低矮绕流。[GPU 拍岸](../../world/weather/shore_impact/coastal_impact.glsl) · [液丝与水核](../../world/weather/shore_impact/coastal_spray_detail.gdshaderinc) · [雾体积分](../../world/weather/shore_impact/coastal_spray_mist.gdshaderinc) |
+| 拍岸水柱与余雾 | 测绘出的候选位置经 GPU 拍岸场判断时机，水柱、白沫补给和湿润共享撞击数据。近景水片的细丝按图集光流平流，水核呈现微法线高光和逆光透色。Forward+ 将薄雾和大浪余雾累加到局部三维密度场，连续的浪头能叠成同一片雾。崖壁阴影、天光和近处聚光在主视口的 Froxel 网格上统一散射。沙湾白沫平推，陡礁更显垂直水柱，细桩偏低矮绕流。[GPU 拍岸](../../world/weather/shore_impact/coastal_impact.glsl) · [液丝与水核](../../world/weather/shore_impact/coastal_spray_detail.gdshaderinc) · [岸雾](../../world/weather/shore_impact/coastal_froxel_mist.gdshader) |
 | 浪尖飞沫 | `Spindrift` 从实时破浪面释放水珠和细雾。风暴中强风将部分雾沫沿风向拉成长尾；下坠够快的水珠碰到海面后，原槽位短暂续绘随浪升降的小溅花。两种效果共用原有粒子池和场景深度遮挡。[飞沫与回落](../../world/weather/spindrift_process.gdshader) · [渲染回归](../../tests/SpindriftRender.gd) |
-| 飞沫分辨率 | 「浪花分辨率」默认用主视口全分辨率。半分模式按观察相机汇集岸边浪花和工作艇的大水束，在共享子视口取 HDR 和深度，经主场景深度感知合成后进入油画。船边水束根部和细水珠保持全分辨率。岸浪在 D3D12 使用固定 MultiMesh，其他支持后端可用 indirect；高覆盖与远景低覆盖耗时分布见专项记录。[模式入口](../../world/weather/Surf.cs) · [GPU 绘制](../../world/weather/shore_impact/CoastalSprayDraw.cs) · [半分辨率合成](../../world/weather/shore_impact/ShoreSprayResolveEffect.cs) · [画质回归](../tasks/shared-shore-spray.md) |
+| 飞沫分辨率 | 「浪花分辨率」默认用主视口全分辨率。半分模式按观察相机汇集岸边浪花和工作艇的大水束，在共享子视口取 HDR 和深度，并用三次密度取样近似水片前的岸雾透射，再按主场景深度合成。两档都用主视口的原生 Froxel 绘制岸雾。船边水束根部和细水珠保持全分辨率。岸浪在 D3D12 使用固定 MultiMesh，其他支持后端可用 indirect。[模式入口](../../world/weather/Surf.cs) · [GPU 绘制](../../world/weather/shore_impact/CoastalSprayDraw.cs) · [半分辨率合成](../../world/weather/shore_impact/ShoreSprayResolveEffect.cs) · [画质回归](../tasks/shared-shore-spray.md) |
+
+拍岸 Compute 直接读三个 GPU 历史槽，按撞击强度、沿岸冲量和局部风生成扩散的雾团。撞击求解同时发布岸点的即时波高，新浪托起尚在岸边的雾，回落后继续保留发射时的高度。密度用定点累加器合并，再将当前和上一轮有变化的格块写入 `R16F`。密度格为 144 × 36 × 144，对应 216 × 21.6 × 216 m。窗口按 12 m 沿岸对齐，外缘淡出，常规更新按实时时钟限制在 30 Hz，窗口换位和浪钟回退时立即刷新。静海和离岸时暂停注入。海面用与水帘相同的 FFT 和波包高度裁切岸雾，岩石切片距离场约束贴壁处。较浓的雾核沿主光方向取两个样本来近似自遮蔽。`Surf.MistMode` 可切到 `Ellipsoid` 做同波相对照，当前观察环境关闭原生体积雾时也使用旧积分路径。[密度注入](../../world/weather/shore_impact/inject_coastal_mist.glsl) · [格块收束](../../world/weather/shore_impact/resolve_coastal_mist.glsl) · [局部窗口](../../world/weather/shore_impact/CoastalMistVolume.cs) · [旧雾积分](../../world/weather/shore_impact/coastal_spray_mist.gdshaderinc)
 
 近景细丝按像素所覆盖的世界范围和视距渐退，水线羽化仍按实际退水深度计算。全分辨率的主水帘和侧翼在接近波面时逐片元重采样浪高，提前衰减与海面交接处的白水，减轻海面深度裁切产生的硬边。半分辨率沿用合成阶段的深度渐隐。`ShoreVolumeRender` 可加 `--capture-optics` 输出同波相的液丝开关和侧光、逆光对照，路径为 `.godot/shore-optics-validation/fixture/`。[水帘交接](../../world/weather/shore_impact/coastal_spray_surface.gdshaderinc) · [图形回归](../../tests/ShoreVolumeRender.gd)
 
@@ -47,7 +49,10 @@
 | 步行受风、离开遮蔽与偏头速度 | [PatrolStormTest](../../tests/PatrolStormTest.cs)，固定帧率 60 |
 | 放电、声压抵达与掠过镜头 | [StormLightningTest](../../tests/StormLightningTest.cs) · [ThunderPropagationTest](../../tests/ThunderPropagationTest.cs) · [StormFlashRendering](../../tests/StormFlashRendering.cs) |
 | 风线、飞沫、码头越顶与遮挡边缘 | [WindRibbonRender](../../tests/WindRibbonRender.cs) · [SpindriftRender](../../tests/SpindriftRender.gd) · [OvertoppingTest](../../tests/OvertoppingTest.cs) · [ShoreSpraySharedViewTest](../../tests/ShoreSpraySharedViewTest.cs) · [ShoreSprayEdges](../../tests/ShoreSprayEdges.cs) |
+| 岸雾叠加、历史清退、原点迁移、崖壁阴影和两种灯束 | [ShoreFroxelRender](../../tests/ShoreFroxelRender.cs) |
 | 雨镜、呼气白雾、贴水与快速进出水 | [PatrolStormOpticsRender](../../tests/PatrolStormOpticsRender.cs) · [BreathVaporRender](../../tests/BreathVaporRender.cs) · [WetLensRender](../../tests/WetLensRender.cs) |
 | 水下方向性散射、RGB 消光、等距离景物深度与帧时间 | [UnderwaterOpticsRender](../../tests/UnderwaterOpticsRender.cs) · [WaterlinePerformance](../../tests/WaterlinePerformance.gd) |
 
 图像用例需要 Forward+。复测雨层时保留原机位、风向和雨率，复测水线时对照进出水及相机切换。[构建与验证](../validation.md) · [天气任务索引](../tasks/index/weather.md)
+
+`ShoreFroxelRender` 的 `--profile` 以 2560 × 1440 的内部尺寸分别跑 1、10、50 个岸点，每点三条历史。RD 时间戳记录密度注入及格块写回，场景的体积照明和合成计入主视口。岸线 A/B 固定浪钟和机位，比较 `MistMode` 两条路径，并记录全分辨率与半分辨率两档。[计时夹具](../../tests/ShoreFroxelRender.cs)

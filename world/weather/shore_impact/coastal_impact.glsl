@@ -21,6 +21,7 @@ layout(set = 0, binding = 0, std430) readonly buffer Coast { Cell cells[]; };
 layout(set = 0, binding = 1, rgba32f) uniform image2D impacts;
 layout(set = 0, binding = 2, r32ui) uniform uimage2D spent;
 layout(set = 0, binding = 3, rgba32f) uniform image2D spray_history;
+layout(set = 0, binding = 4, r32f) uniform writeonly image2D crest_at_shore;
 layout(set = 1, binding = 0) uniform sampler2D fft_atlas;
 layout(set = 1, binding = 1) uniform sampler2D shelter;
 layout(set = 1, binding = 2) uniform sampler2D bed;
@@ -226,15 +227,24 @@ void preserve_spray(Cell cell, ivec2 pixel, vec4 hit, vec2 surface, IncomingWave
 void clear_strikes(ivec2 pixel) {
     imageStore(impacts, pixel, vec4(0));
     imageStore(spent, pixel, uvec4(0));
+    imageStore(crest_at_shore, pixel, vec4(0));
     for (int slot = 0; slot < SPRAY_HISTORY_SLOTS; slot++) {
         for (int band = 0; band < SPRAY_HISTORY_BANDS; band++)
             imageStore(spray_history, spray_record_pixel(pixel, slot, band), vec4(0));
     }
 }
 
+float crest_at_contact(Cell cell, float surface_m) {
+    if (sea.sea_rise == 0.0) return surface_m;
+    vec2 uv = cell.position * sea.coastal_grid.xy + sea.coastal_grid.zw;
+    return textureLod(bed, uv, 0.0).b * sea.sea_rise + surface_m;
+}
+
 void strike(Cell cell, ivec2 pixel) {
     vec2 packet = packet_surface(cell.position);
     vec2 surface = coastal_surface(cell.position, packet);
+    float waterline = crest_at_contact(cell, surface.x);
+    if (cell.kind == ROCK || cell.kind == ISOLATED_ROCK) imageStore(crest_at_shore, pixel, vec4(waterline));
     if (surface.y <= REARM_SPEED_MPS) {
         imageStore(spent, pixel, uvec4(0));
         return;
@@ -245,8 +255,6 @@ void strike(Cell cell, ivec2 pixel) {
     if (cell.kind == BEACH) energy = max(energy, beach_packet_impulse(surface, packet));
     vec4 last = imageLoad(impacts, pixel);
     if (energy < MIN_IMPULSE || (last.b > 0.0 && sea.clock - last.r < cooldown(pixel))) return;
-    vec2 uv = cell.position * sea.coastal_grid.xy + sea.coastal_grid.zw;
-    float waterline = textureLod(bed, uv, 0.0).b * sea.sea_rise + surface.x;
     int surface_kind = cell.kind == ISOLATED_ROCK ? ROCK : cell.kind;
     vec4 hit = vec4(sea.clock, waterline, energy, float(surface_kind));
     imageStore(impacts, pixel, hit);

@@ -12,13 +12,17 @@ public partial class ShoreSprayResolveEffect : CompositorEffect
     private readonly RDShaderFile _captureProgram = GD.Load<RDShaderFile>(ShaderRoot + "shore_spray_capture.glsl");
     private readonly RDShaderFile _resolveProgram = GD.Load<RDShaderFile>(ShaderRoot + "shore_spray_resolve.glsl");
     private RenderingDevice _device;
-    private ShoreSprayCompute _capture, _resolve, _resolveMsaa;
+    private ShoreSprayCompute _capture, _captureMist, _resolve, _resolveMsaa;
     private Rid _color, _depth, _linear, _nearest;
     private Vector2I _extent;
     private Transform3D _sourceCamera;
     private int? _sourceFrame;
     private bool _released;
     internal Rid Target { get; set; }
+    internal volatile CoastalMistVolume.Capture Mist;
+
+    [StructLayout(LayoutKind.Sequential)]
+    private readonly record struct MistPath(Projection GridFromClip, Vector4 GridMetersAndWater, Vector4 SkyFill);
 
     public ShoreSprayResolveEffect()
     {
@@ -40,9 +44,27 @@ public partial class ShoreSprayResolveEffect : CompositorEffect
         if (size != _extent) Resize(size);
         // Scene buffers are only owned by the viewport during its render. The main view samples our private HDR/depth pair.
         var images = new ShoreSprayCompute.Images(buffers.GetColorLayer(0, false), buffers.GetDepthLayer(0, false), _color, _depth);
-        _capture.Dispatch(size, images, default);
+        var camera = data.GetRenderSceneData();
+        CaptureSpray(size, images, camera, Mist);
         _sourceFrame = Engine.GetFramesDrawn();
-        _sourceCamera = data.GetRenderSceneData().GetCamTransform();
+        _sourceCamera = camera.GetCamTransform();
+    }
+
+    private void CaptureSpray(Vector2I size, ShoreSprayCompute.Images images, RenderSceneData camera, CoastalMistVolume.Capture field)
+    {
+        if (field == null || !GodotObject.IsInstanceValid(field.Density) || !field.Density.TextureRdRid.IsValid)
+        {
+            _capture.Dispatch(size, images, default);
+            return;
+        }
+        _captureMist ??= new ShoreSprayCompute(_device, _captureProgram, ShoreSprayCompute.Pass.CaptureMist, _linear);
+        var clip = new Projection(field.GridFromWorld * camera.GetCamTransform()) * camera.GetViewProjection(0).Inverse();
+        var span = CoastalMistGpu.SizeMeters;
+        var sky = field.SkyFill;
+        var path = new MistPath(clip, new Vector4(span.X, span.Y, span.Z, field.WaterHeight01),
+            new Vector4(sky.X, sky.Y, sky.Z, 0));
+        var bytes = MemoryMarshal.AsBytes(MemoryMarshal.CreateReadOnlySpan(ref path, 1));
+        _captureMist.Dispatch(size, images with { Optional = field.Density.TextureRdRid }, bytes);
     }
 
     public override void _RenderCallback(int stage, RenderData data)
@@ -120,6 +142,7 @@ public partial class ShoreSprayResolveEffect : CompositorEffect
         _sourceFrame = null;
         if (_device == null) return;
         _capture?.Dispose();
+        _captureMist?.Dispose();
         _resolve?.Dispose();
         _resolveMsaa?.Dispose();
         FreeImages();

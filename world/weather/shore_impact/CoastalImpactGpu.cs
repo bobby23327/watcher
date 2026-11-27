@@ -53,6 +53,7 @@ internal sealed partial class CoastalImpactGpu : IDisposable
     private sealed record Survey(Cell[] Rows);
     private readonly Texture2Drd _events = new();
     private readonly Texture2Drd _sprayHistory = new();
+    private readonly Texture2Drd _crestAtShore = new();
     private Dictionary<Vector2I, CoastalImpactCell> _published = new();
     private Dictionary<Vector2I, CoastalImpactCell> _pending;
     private float _lastEvaluation = float.NegativeInfinity;
@@ -60,6 +61,7 @@ internal sealed partial class CoastalImpactGpu : IDisposable
     private bool _calm, _disposed;
     internal Texture2D Events => _events;
     internal Texture2Drd SprayHistory => _sprayHistory;
+    internal Texture2Drd CrestAtShore => _crestAtShore;
 
     internal CoastalImpactGpu()
     {

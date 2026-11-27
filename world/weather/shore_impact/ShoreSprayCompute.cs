@@ -3,8 +3,8 @@ using System;
 
 internal sealed class ShoreSprayCompute : IDisposable
 {
-    internal enum Pass { Capture, Resolve, ResolveMsaa }
-    internal readonly record struct Images(Rid First, Rid Second, Rid Third, Rid Fourth, Rid Samples = default);
+    internal enum Pass { Capture, CaptureMist, Resolve, ResolveMsaa }
+    internal readonly record struct Images(Rid First, Rid Second, Rid Third, Rid Fourth, Rid Optional = default);
     private const int Workgroup = 8;
     private readonly RenderingDevice _device;
     private readonly Rid _shader, _pipeline;
@@ -18,7 +18,8 @@ internal sealed class ShoreSprayCompute : IDisposable
         _device = device;
         _pass = pass;
         _sampler = sampler;
-        string variant = pass switch { Pass.Resolve => "single", Pass.ResolveMsaa => "msaa", _ => "" };
+        string variant = pass switch { Pass.Capture => "plain", Pass.CaptureMist => "mist", Pass.Resolve => "single",
+            Pass.ResolveMsaa => "msaa", _ => throw new ArgumentOutOfRangeException(nameof(pass)) };
         using var spirv = file.GetSpirV(variant);
         string error = spirv.GetStageCompileError(RenderingDevice.ShaderStage.Compute);
         if (error.Length != 0) throw new InvalidOperationException(error);
@@ -42,9 +43,9 @@ internal sealed class ShoreSprayCompute : IDisposable
     {
         FreeUniforms();
         var bindings = new Godot.Collections.Array<RDUniform>();
-        foreach (Rid image in new[] { images.First, images.Second, images.Third, images.Fourth, images.Samples })
+        foreach (Rid image in new[] { images.First, images.Second, images.Third, images.Fourth, images.Optional })
         {
-            if (bindings.Count == 4 && _pass != Pass.ResolveMsaa) break;
+            if (bindings.Count == 4 && _pass is Pass.Resolve or Pass.Capture) break;
             var uniform = new RDUniform { Binding = bindings.Count, UniformType = ImageBinding(bindings.Count) };
             if (uniform.UniformType == RenderingDevice.UniformType.SamplerWithTexture) uniform.AddId(_sampler);
             uniform.AddId(image);
@@ -57,6 +58,7 @@ internal sealed class ShoreSprayCompute : IDisposable
 
     private RenderingDevice.UniformType ImageBinding(int index) => index switch {
         0 or 1 => RenderingDevice.UniformType.SamplerWithTexture,
+        4 when _pass == Pass.CaptureMist => RenderingDevice.UniformType.SamplerWithTexture,
         2 when _pass == Pass.Resolve => RenderingDevice.UniformType.SamplerWithTexture,
         2 or 4 when _pass == Pass.ResolveMsaa => RenderingDevice.UniformType.Texture,
         _ => RenderingDevice.UniformType.Image

@@ -10,6 +10,7 @@ internal sealed class ShoreSprayEmitter : IDisposable
     internal ShoreSprayHalfView View { get; }
     internal ShoreSprayViewLayers.Source Source { get; }
     internal bool Enabled { get; private set; }
+    internal CoastalMistVolume.Capture MistFor(Camera3D eye) => (_owner as Surf)?.FroxelMist?.ForHalfView(eye);
 
     internal ShoreSprayEmitter(MultiMeshInstance3D owner, ShaderMaterial material, ShoreSprayHalfView view,
         ShoreSprayViewLayers.Source source, Action prepare)

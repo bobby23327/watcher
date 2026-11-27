@@ -10,14 +10,14 @@ internal static class CoastalSprayDrawCells
     internal const int MaximumSheetsPerCell = (SheetCount - 1) * CoastalImpactGpu.SpraySlots;
     private const int VectorsPerInstance = 4;
 
-    internal static MultiMesh Build(CoastalImpactCell[] cells, Mesh cutout, Aabb bounds)
+    internal static MultiMesh Build(CoastalImpactCell[] cells, Mesh cutout, Aabb bounds, bool includeMist = true)
     {
         ArgumentNullException.ThrowIfNull(cells);
         var data = new List<Vector4>();
         foreach (var cell in cells)
         {
             if (cell.Kind == CoastalImpactKind.Beach) continue;
-            for (int slot = 0; slot < CoastalImpactGpu.SpraySlots; slot++) AppendStrike(data, cell, slot);
+            for (int slot = 0; slot < CoastalImpactGpu.SpraySlots; slot++) AppendStrike(data, cell, slot, includeMist);
         }
         var mesh = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D,
             UseCustomData = true, Mesh = cutout, CustomAabb = bounds, InstanceCount = data.Count / VectorsPerInstance };
@@ -25,7 +25,7 @@ internal static class CoastalSprayDrawCells
         return mesh;
     }
 
-    private static void AppendStrike(List<Vector4> data, CoastalImpactCell cell, int slot)
+    private static void AppendStrike(List<Vector4> data, CoastalImpactCell cell, int slot, bool includeMist)
     {
         if (cell.Kind == CoastalImpactKind.Pile)
         {
@@ -33,7 +33,11 @@ internal static class CoastalSprayDrawCells
             return;
         }
         Append(data, cell, Sheet.Column, slot);
-        for (var sheet = Sheet.Mist; sheet <= Sheet.SurgeVeil; sheet++) Append(data, cell, sheet, slot);
+        for (var sheet = Sheet.Mist; sheet <= Sheet.SurgeVeil; sheet++)
+        {
+            if (!includeMist && sheet is Sheet.Mist or Sheet.SurgeVeil) continue;
+            Append(data, cell, sheet, slot);
+        }
     }
 
     private static void Append(List<Vector4> data, CoastalImpactCell cell, Sheet sheet, int slot)

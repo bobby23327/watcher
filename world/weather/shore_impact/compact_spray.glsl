@@ -13,7 +13,7 @@ layout(set = 0, binding = 3, std430) buffer Command { uint index_count; uint ins
 layout(push_constant, std430) uniform Frame {
     vec4 eye_and_clock;
     uint count;
-    uint padding_x;
+    uint include_mist;
     uint padding_y;
     uint padding_z;
 };
@@ -40,6 +40,7 @@ void draw_strike(Cell cell, ivec2 pixel, int slot) {
     }
     float eye_range = distance(eye_and_clock.xyz, vec3(cell.position.x, contact.y, cell.position.y));
     for (int lane = SPRAY_COLUMN; lane < SURGE_LEAD; lane++) {
+        if (lane == SPRAY_MIST && include_mist == 0u) continue;
         if (lane == SPRAY_RING || spray_detail_weight(lane, eye_range, contact.z) <= 0.0) continue;
         if (age < spray_duration(lane, contact.z, 0.0, 0.0)) emit_sheet(cell, slot, lane);
     }
@@ -49,6 +50,7 @@ void draw_strike(Cell cell, ivec2 pixel, int slot) {
     float scale = surge_scale(contact.w), seed = spray_seed(pixel, contact.x);
     int form = surge_form(strike, seed);
     for (int lane = SURGE_LEAD; lane < SPRAY_LANES; lane++) {
+        if (lane == SURGE_VEIL && include_mist == 0u) continue;
         float elapsed = age - surge_delay(lane, form, scale, seed);
         if (elapsed >= 0.0 && elapsed < spray_duration(lane, contact.z, scale, seed) &&
             surge_layer_weight(lane, form, scale, seed) > 0.0) emit_sheet(cell, slot, lane);

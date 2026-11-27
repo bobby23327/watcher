@@ -12,12 +12,14 @@ internal sealed class CoastalSprayDraw : IDisposable
         ["u_TideLevel", "orbital_steepness", "particle_wave_field", "particle_wave_times", "particle_wave_gain"];
     private readonly Surf _owner;
     private readonly ShaderMaterial _spray;
-    private ShaderMaterial _offscreen;
+    private ShaderMaterial _offscreen, _mistContact;
     private readonly CoastalSprayDrawIndirect _indirect;
     private readonly Mesh _cutout;
     private Transform3D _coast;
     private Texture2D _bed;
     private float _seaRise = float.NaN;
+    private bool _froxelMist;
+    private RockWaterlineField _rock;
 
     public CoastalSprayDraw(Surf owner, Texture2Drd history)
     {
@@ -128,17 +130,43 @@ internal sealed class CoastalSprayDraw : IDisposable
             _offscreen?.SetShaderParameter(name, value);
     }
 
+    private void SetContact(StringName name, Variant value)
+    {
+        SetInput(name, value);
+        _mistContact?.SetShaderParameter(name, value);
+    }
+
+    internal void AttachMistContact(ShaderMaterial material)
+    {
+        _mistContact = material ?? throw new ArgumentNullException(nameof(material));
+        if (_bed != null)
+        {
+            using var mapping = _spray.GetShaderParameter("coastal_grid");
+            material.SetShaderParameter("coastal_bed", _bed);
+            material.SetShaderParameter("coastal_grid", mapping);
+            material.SetShaderParameter("offshore_rise_m", _seaRise);
+        }
+        _rock?.Bind(material);
+    }
+
+    internal void UseFroxelMist(bool enabled, CoastalImpactCell[] cells)
+    {
+        if (_froxelMist == enabled) return;
+        _froxelMist = enabled;
+        if (_indirect == null) Rebuild(cells);
+    }
+
     public void Rebuild(CoastalImpactCell[] cells)
     {
         if (_indirect != null) _indirect.Rebuild(cells);
-        else _owner.Multimesh = CoastalSprayDrawCells.Build(cells, _cutout, FlightBounds);
+        else _owner.Multimesh = CoastalSprayDrawCells.Build(cells, _cutout, FlightBounds, includeMist: !_froxelMist);
     }
 
     public void Advance(float clock, Vector2 windMps, float activity)
     {
         if (!float.IsFinite(clock) || !windMps.IsFinite() || !(activity >= 0 && activity <= 1))
             throw new ArgumentOutOfRangeException(nameof(clock), "Invalid coastal spray forcing.");
-        SetInput("impact_clock", clock);
+        SetContact("impact_clock", clock);
         SetInput("spray_wind_mps", windMps);
         SetInput("spray_activity", activity);
         var coast = _owner.GlobalTransform;
@@ -151,7 +179,7 @@ internal sealed class CoastalSprayDraw : IDisposable
         var observer = _owner.GetViewport().GetCamera3D();
         // Editor previews without an observer retain the main sheet and omit close-up detail.
         var eye = observer == null ? new Vector3(0, FlightBounds.End.Y + 100, 0) : _owner.ToLocal(observer.GlobalPosition);
-        _indirect.Advance(clock, activity, eye);
+        _indirect.Advance(clock, activity, eye, includeMist: !_froxelMist);
     }
 
     public void SetWindField(Texture2D coastWind)
@@ -165,26 +193,29 @@ internal sealed class CoastalSprayDraw : IDisposable
     {
         waves.BindTo(_spray);
         if (_owner.Resolution == Surf.SprayResolution.Half) waves.BindTo(_offscreen);
+        if (_froxelMist) waves.BindTo(_mistContact);
         foreach (var input in SurfaceInputs)
         {
             using var value = water.GetShaderParameter(input);
-            SetInput(input, value);
+            SetContact(input, value);
         }
         if (_bed != bed.Texture)
         {
             _bed = bed.Texture;
-            SetInput("coastal_bed", _bed);
-            SetInput("coastal_grid", bed.GridMapping);
+            SetContact("coastal_bed", _bed);
+            SetContact("coastal_grid", bed.GridMapping);
         }
         if (_seaRise == rise) return;
         _seaRise = rise;
-        SetInput("offshore_rise_m", rise);
+        SetContact("offshore_rise_m", rise);
     }
 
     internal void BindRockWaterlines(RockWaterlineField rock)
     {
+        _rock = rock;
         rock.Bind(_spray);
         if (_offscreen != null) rock.Bind(_offscreen);
+        if (_mistContact != null) rock.Bind(_mistContact);
     }
 
     public void SetLighting(Vector3 skyFill, Vector3 mistLightDirection)
