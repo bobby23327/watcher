@@ -11,14 +11,8 @@ public partial class ReviewGeology : RefCounted
     {
         foreach (var rock in rocks)
         {
-            var surface = new SurfaceTool();
-            surface.Begin(Mesh.PrimitiveType.Triangles);
-            var rings = rock["rings"].AsGodotArray<Vector3[]>();
-            for (int i = 1; i < rings.Count; i++)
-                AddSides(surface, rings[i - 1], rings[i]);
-            AddCap(surface, rings[0], false);
-            AddCap(surface, rings[^1], true);
-            var mesh = surface.Commit();
+            var mesh = rock.TryGetValue(ErodedRockMeshes.MeshKey, out var baked)
+                ? baked.As<ArrayMesh>() : BuildLoft(rock["rings"].AsGodotArray<Vector3[]>());
             var instance = new MeshInstance3D { Name = rock["name"].AsString(), Mesh = mesh, MaterialOverride = material };
             parent.AddChild(instance);
             var body = new StaticBody3D();
@@ -27,6 +21,17 @@ public partial class ReviewGeology : RefCounted
             collision.BackfaceCollision = true;
             body.AddChild(new CollisionShape3D { Shape = collision });
         }
+    }
+
+    private static ArrayMesh BuildLoft(Godot.Collections.Array<Vector3[]> rings)
+    {
+        using var surface = new SurfaceTool();
+        surface.Begin(Mesh.PrimitiveType.Triangles);
+        for (int i = 1; i < rings.Count; i++)
+            AddSides(surface, rings[i - 1], rings[i]);
+        AddCap(surface, rings[0], false);
+        AddCap(surface, rings[^1], true);
+        return surface.Commit();
     }
 
     private static void AddSides(SurfaceTool surface, Vector3[] lower, Vector3[] upper)

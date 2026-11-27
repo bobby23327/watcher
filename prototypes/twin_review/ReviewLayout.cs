@@ -34,7 +34,10 @@ public partial class ReviewLayout : RefCounted
             throw new FormatException($"Bridge must span an interior edge in {path}.");
         ValidateSummit(layout["summit_route"].AsVector3Array(), route, bridge, layout["tower"].AsVector3());
         layout["bridge_index"] = bridge;
-        layout["rocks"] = ReadRocks(root.GetProperty("rocks"));
+        var rocks = ReadRocks(root.GetProperty("rocks"));
+        if (root.TryGetProperty("erosion_mesh", out var source))
+            ErodedRockMeshes.Bind(source.GetString(), rocks);
+        layout["rocks"] = rocks;
         return layout;
     }
 
