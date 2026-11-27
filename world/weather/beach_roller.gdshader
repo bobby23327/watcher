@@ -345,7 +345,7 @@ LipFinish impact_finish(vec3 eye) {
 }
 
 void fragment() {
-	if (inside_launch(lit_position) || (!FRONT_FACING && inside_launch_curtain(lit_position))) discard;
+	if (inside_launch(lit_position)) discard;
 	float wet = tide_pool_ocean_alpha(coast_position.xz, coast_position.y - exposure);
 	if (u_TidePoolDebugMode != TIDE_DEBUG_OFF || wet < MIN_OCEAN_COVER || strength <= 0.002) discard;
 	vec3 eye = normalize(CAMERA_POSITION_WORLD - lit_position);

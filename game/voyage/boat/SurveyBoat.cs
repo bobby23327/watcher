@@ -26,7 +26,7 @@ public partial class SurveyBoat : RigidBody3D
     private Func<Vector2, float> _soundDepth;
     private Func<Vector2, float> _surfaceHeight;
     private Func<Vector2, float> _spraySurfaceHeight;
-    private Vector3[] _drySections;
+    internal LaunchDeckProfile DeckProfile { get; private set; }
     private Vector2[] _soundingPoints;
     private float _hullSoundingRadius;
     private BoatBuoyancy _buoyancy;
@@ -43,8 +43,7 @@ public partial class SurveyBoat : RigidBody3D
 
     public override void _Ready()
     {
-        _drySections = GetMeta("dry_sections").AsVector3Array();
-        if (_drySections.Length < 2) throw new InvalidOperationException("The launch needs dry sections from bow to stern.");
+        DeckProfile = new(GetMeta("dry_sections").AsVector3Array(), GetMeta("water_entry_rim").AsVector3Array());
         LoadHullSoundings();
         _buoyancy = new BoatBuoyancy(GetMeta("float_probes").AsVector4Array(),
             ProjectSettings.GetSetting("physics/3d/default_gravity").AsSingle());
@@ -244,21 +243,7 @@ public partial class SurveyBoat : RigidBody3D
         return shallowest;
     }
 
-    internal bool SheltersFromWaves(Vector3 point, bool interpolated)
-    {
-        var pose = interpolated ? GetGlobalTransformInterpolated() : GlobalTransform;
-        Vector3 local = pose.AffineInverse() * point;
-        if (local.Z < _drySections[0].Z || local.Z > _drySections[^1].Z) return false;
-        const float FootContactAllowance = 0.06f;
-        for (int i = 1; i < _drySections.Length; i++)
-        {
-            Vector3 a = _drySections[i - 1], b = _drySections[i];
-            if (local.Z > b.Z || a.Z == b.Z) continue;
-            Vector3 section = a.Lerp(b, (local.Z - a.Z) / (b.Z - a.Z));
-            return Mathf.Abs(local.X) <= section.X && local.Y >= section.Y - FootContactAllowance;
-        }
-        throw new InvalidOperationException("The baked dry sections must cover the length of the hull.");
-    }
+    internal bool SupportsDeckStance(Vector3 point) => DeckProfile.SupportsStance(GlobalTransform.AffineInverse() * point);
 
     public bool TryAnchor()
     {
@@ -304,8 +289,6 @@ public partial class SurveyBoat : RigidBody3D
         LinearVelocity = Vector3.Up * LinearVelocity.Y;
         AngularVelocity = AngularVelocity with { Y = 0f };
     }
-
-    internal void SetOverwash(BoatOverwash contact) => _breakingSpray.SetOverwash(contact);
 
     public void Place(Vector3 position, float yaw, Vector2 velocity, BoatMooring mooring, Vector2 anchor, float anchorLength)
     {

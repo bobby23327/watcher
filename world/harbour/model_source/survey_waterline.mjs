@@ -1,8 +1,9 @@
 import {writeFileSync} from 'node:fs';
-import {section, stations} from './survey_launch.mjs';
+import {cockpitSole, foredeckEdgeDepth, foredeckEnd, section, stations} from './survey_launch.mjs';
 
 // The final two strakes return inboard to form the cap and lining.
 const outerStrakes = 10;
+export const launchRim = () => stations.map(station => section(station, 1)[outerStrakes - 1]);
 const decimal = value => Number(value).toFixed(6);
 
 export function bakeSurveyWaterline() {
@@ -17,6 +18,9 @@ export function bakeSurveyWaterline() {
     `const int LAUNCH_STATIONS = ${stations.length};`,
     `const int LAUNCH_STRAKES_PER_SIDE = ${outerStrakes};`,
     `const float LAUNCH_MAX_HALF_BEAM = ${decimal(maxHalfBeam)};`,
+    `const float LAUNCH_COCKPIT_SOLE = ${decimal(cockpitSole)};`,
+    `const float LAUNCH_FOREDECK_END = ${decimal(foredeckEnd)};`,
+    `const float LAUNCH_FOREDECK_EDGE_DEPTH = ${decimal(foredeckEdgeDepth)};`,
     `const float LAUNCH_STATION_Z[${stations.length}] = { ${positions} };`,
     `const vec2 LAUNCH_SECTION[${stations.length * outerStrakes}] = {\n\t${rows.join(',\n\t')}\n};\n`,
   ];

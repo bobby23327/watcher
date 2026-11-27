@@ -6,7 +6,7 @@
 | 分支与起始提交 | `codex/boat-helm`、`61a02e6` |
 | 可写范围 | 驾驶越浪、水帘、近裁面浪高批量查询、共享镜片湿膜、浸没音频和对应回归 |
 | 依赖 | 航行运行时接入共享海面、镜片湿膜和气氛音频，沿用海面与水帘缝合规则 |
-| 状态 | 已验收 |
+| 状态 | 历史验收。现行实现和回归见[船体自然漫水](../guides/voyage.md#制作与装配)。 |
 
 ## 行为与边界
 
@@ -25,4 +25,4 @@
 
 RTX 4060、Godot 4.7.2、D3D12 Forward+。水帘回归覆盖船首、双舷、船尾、滚转、海面盖住帘身与湿边接缝。批量近裁面查询与独立渲染水位查询的允许误差为 0.1 mm。喷溅回归覆盖相机切换、二次越浪、持续浸没期间的消退、镜片只受一次注水，以及接触消失后音频释放。专项回归验证效果和几何接缝，整条船的增量预算以航线配对为准。
 
-[驾驶越浪](../../game/voyage/boat/BoatCrestSplash.cs) · [近裁面采样](../../world/weather/Ocean.VoyageHelm.cs) · [水下音频](../../world/soundscape/ImmersionAudio.cs) · [航行指南](../guides/voyage.md)
+[海面批量采样](../../world/weather/Ocean.VoyageSurface.cs) · [水下音频](../../world/soundscape/ImmersionAudio.cs) · [航行指南](../guides/voyage.md)

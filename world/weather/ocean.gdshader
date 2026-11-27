@@ -832,9 +832,6 @@ void blend_voyage_distance_lod(vec3 ray, vec3 macro_normal, float view_range, fl
 }
 
 void fragment() {
-	// The upper sea hides the submerged skirt when seen from above. Backfaces inside
-	// the opening would be in front of the skirt when seen from the dry cockpit.
-	if (!FRONT_FACING && inside_launch_curtain(world_surface)) discard;
 	LaunchWaterline launch = sample_launch_waterline(world_surface, LAUNCH_CONTACT_REACH_M);
 	if (launch.clipped) discard;
 	if (hidden_at_waterline(CAMERA_POSITION_WORLD, SCREEN_UV, FRONT_FACING)) discard;
@@ -879,6 +876,10 @@ void fragment() {
 		if (shore.edge.opacity <= 0.0) discard;
 		Whitewater whitewater = shore.whitewater;
 		if (FRONT_FACING) add_breaker_core(whitewater, voyage_shelf_foam(shelf_coverage, sounding.z, view_range));
+		if (FRONT_FACING && launch.deck_access >= LAUNCH_DECK_CONNECTED) {
+			float advancing_foam = (1.0 - smoothstep(LAUNCH_DECK_CONNECTED, 0.77, launch.deck_access)) * 0.26;
+			add_breaker_core(whitewater, advancing_foam);
+		}
 		add_launch_wake(whitewater, wake.rg, world_surface.xz, wake_footprint);
 		float foam = whitewater.surface_foam;
 		float reflection_cover = foam_reflection_cover(foam, view_range);

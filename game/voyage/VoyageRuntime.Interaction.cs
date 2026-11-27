@@ -170,7 +170,6 @@ internal sealed partial class VoyageRuntime
         var relativeFeet = _boat.DeckExit.ToLocal(_player.GlobalPosition);
         bool ridingDeck = !_player.Piloting && IsAboard();
         _boat.Tie(_frame.LocalPosition(berth.Boat), berth.Yaw);
-        _crestSplash.Clear();
         if (ridingDeck) _player.PlaceVoyager(_boat.DeckExit.ToGlobal(relativeFeet), _player.VoyageYaw, _player.VoyagePitch, Vector3.Zero);
         _tiedBerth = berth.Id;
         _lastBerth = berth;

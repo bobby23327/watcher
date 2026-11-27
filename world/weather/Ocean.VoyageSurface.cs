@@ -1,0 +1,56 @@
+using Godot;
+using System;
+
+internal delegate void RenderedWaterDepthSampler(ReadOnlySpan<Vector3> points, Span<float> depths);
+
+public partial class Ocean
+{
+    private readonly record struct SurfaceTriangle(Vector3 Corner, Vector3 Left, Vector3 Right)
+    {
+        internal Vector3 Weights(Vector2 point)
+        {
+            Vector2 a = Xz(Left - Corner), b = Xz(Right - Corner), p = point - Xz(Corner);
+            float determinant = a.Cross(b);
+            if (Mathf.IsZeroApprox(determinant)) throw new InvalidOperationException("Degenerate ocean grid triangle.");
+            float u = p.Cross(b) / determinant;
+            float v = a.Cross(p) / determinant;
+            return new(1f - u - v, u, v);
+        }
+
+        internal float Height(Vector2 point) => Weights(point).Dot(new(Corner.Y, Left.Y, Right.Y));
+    }
+
+    internal void SampleRenderedDepths(ReadOnlySpan<Vector3> points, Span<float> depths)
+    {
+        if (depths.Length != points.Length) throw new ArgumentException("Water depth samples require matching spans.", nameof(depths));
+        RefreshFrame();
+        Vector2I? cell = null;
+        SurfaceTriangle triangle = default;
+        for (int index = 0; index < points.Length; index++)
+        {
+            Vector3 point = points[index];
+            if (!point.IsFinite()) throw new ArgumentException("Water depth sample points must be finite.", nameof(points));
+            Vector2 local = TransformToCoastXZ(Xz(point));
+            float level = _pools.TryGetIsolatedLevel(local, out float isolated)
+                ? isolated : CachedTriangleHeight(local, ref cell, ref triangle);
+            depths[index] = _pose.Origin.Y + level - point.Y;
+        }
+    }
+
+    private float CachedTriangleHeight(Vector2 point, ref Vector2I? cell, ref SurfaceTriangle triangle)
+    {
+        // Nearby queries often share a displaced triangle along a rail or a near plane.
+        if (cell.HasValue)
+        {
+            const float EdgeTolerance = -0.00001f;
+            Vector3 weights = triangle.Weights(point);
+            if (weights.X >= EdgeTolerance && weights.Y >= EdgeTolerance && weights.Z >= EdgeTolerance)
+                return triangle.Height(point);
+        }
+        var search = cell ?? SurfaceCellAt(point);
+        triangle = LocateSurfaceTriangle(point, ref search);
+        cell = search;
+        return triangle.Height(point);
+    }
+
+}

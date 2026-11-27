@@ -49,11 +49,11 @@
 
 推进力线低于质心，转弯与横风可产生轻微倾侧。桨盘露出水面时减弱推进并升高发动机音调。船首先离浪再快速落水会产生有限冲量，同时发出闷响、突发水花和驾驶反馈。船板与木甲板保留退浪和降雨后的湿润记忆，风会缩短排干时间。夜航时启用舷灯、尾灯和暖色仪表灯，驾驶时接通船头探照灯。[操纵与拍浪](../tasks/boat-handling.md) · [船板与夜航装配](../tasks/boat-interaction-upgrade.md)
 
-正常航行时，贴水泡沫、细水束和水珠由两舷独立发出，随浪高、相对水速和风变化。水束大轮廓用带光流和六向受光的序列帧，细水珠继续按弹道运动。遇到接近或越过视点的大浪时，船首、前舷、中舷、后舷和船尾的八个站位在水帘外沿采样。各处的浪高、上升速度与坡度决定卷沫和水雾的强弱，贴水泡沫沿浪边铺开。世界空间的喷溅受船壳遮挡，靠近船板时沿烘焙截面渐隐。迁移原点时水花随整片海面平移。[船周破浪](../../game/voyage/boat/BoatBreakingSpray.cs) · [定向受光与图集](../tasks/boat-spray-relight.md)
+正常航行时，贴水泡沫、细水束和水珠由两舷独立发出，随浪高、相对水速和风变化。水束大轮廓用带光流和六向受光的序列帧，细水珠继续按弹道运动。越浪飞沫在实际船首、双舷、船尾的舷缘采样，用越缘水高、上升速度与来浪坡度控制卷沫和水雾。喷溅受船壳遮挡，迁移原点时随整片海面平移。[船周破浪](../../game/voyage/boat/BoatBreakingSpray.cs) · [定向受光与图集](../tasks/boat-spray-relight.md)
 
-驾驶镜头使用渲染浪高提前识别来浪。活跃时以 **16×9** 个近裁面深度样本勾出弯月和卷沫边界，以遮水比例驱动声音闷闭，并给已有的镜片湿膜补水。翻滚泡沫和气泡最多延至水线下方约画面高度的 **35%**，并随深度渐隐。白沫退去后可以从浅浪谷重新识别下一次浪峰。持续浸没时剩余镜头特效自行消退，离开驾驶位或切换镜头时清除残留。[越浪水花](../../game/voyage/boat/BoatCrestSplash.cs) · [风雨镜头](storm-effects.md#水线湿膜与玩家风暴镜头)
+船壳和甲板下的空间沿烘焙截面裁水。外浪即使高于凹下的后甲板，也要先越过可进水的舷缘。船附近以 **30 Hz** 在 **15×33** 的局部格网推进进水前缘，各入口可先后进水。主海面在前缘到达的甲板上方连续盖过船身。退浪后，甲板材质按保留的浅水量显示薄层反光和下坡流水，薄水排干后留下湿痕。格网跟随船壳，原点迁移保留进水与薄水历史。[甲板进水与退水](../../game/voyage/boat/BoatDeckFlood.cs) · [主海面裁切](../../world/weather/launch_waterline.gdshaderinc)
 
-驾驶期间，三维水帘持续沿渲染海面的三角形更新。平时海面正面盖住水下帘身，浪升起来时可从船首、两舷或船尾看到当地浪面下的水帘。船周海面背面沿帘边裁去，帘底在视点下至少 **5 米**处闭合。船体滚转和纵倾时开口为驾驶舱留出净空。水纹向下流动，帘顶有卷沫。[水帘几何](../../game/voyage/boat/BoatWaveCurtain.cs) · [海面接缝](../../world/weather/Ocean.VoyageCurtain.cs)
+船上和海里的镜头共用水线、折射、水下散射、镜片湿膜和浸没音频。共享海面在小艇附近返回含进水前缘的真实水深，近裁面被水面切过时显示半浸没，眼位没入水下后按潜深处理画面和声音。座椅继续负责驾驶，脚下有甲板支撑时继续步行，离船下水则按游泳规则移动。[水深查询](../../world/weather/Ocean.Voyage.cs) · [风雨镜头](storm-effects.md#水线湿膜与玩家风暴镜头)
 
 ## 流送、缓存与原点迁移
 
@@ -98,7 +98,8 @@ New-Item -ItemType Directory -Force .godot/voyage-export | Out-Null
 & .\tools\godot.ps1 --rendering-driver d3d12 --resolution 640x400 --audio-driver Dummy --script res://tests/BoatWakeOceanTest.cs
 & .\tools\godot.ps1 --rendering-driver d3d12 --script res://tests/VoyageWaterSurfaceTest.cs
 & .\tools\godot.ps1 --rendering-driver d3d12 --resolution 640x400 --script res://tests/VoyageHullWaterlineTest.cs
-& .\tools\godot.ps1 --rendering-driver d3d12 --resolution 800x450 --audio-driver Dummy --fixed-fps 60 --script res://tests/BoatWaveCurtainTest.cs -- --capture
+& .\tools\godot.ps1 --headless --script res://tests/BoatDeckFloodTest.cs
+& .\tools\godot.ps1 --rendering-driver d3d12 --resolution 800x450 --audio-driver Dummy --fixed-fps 60 --script res://tests/BoatDeckFloodRender.cs -- --capture
 & .\tools\godot.ps1 --rendering-driver d3d12 --resolution 640x360 --audio-driver Dummy --fixed-fps 60 --script res://tests/BoatSprayRender.cs '--' '--capture'
 & .\tools\godot.ps1 --rendering-driver d3d12 --resolution 1280x720 --audio-driver Dummy --fixed-fps 60 --script res://tests/BoatSprayHalfRender.cs
 & .\tools\godot.ps1 --headless --script res://world/voyage/authoring/VoyageContentTest.cs

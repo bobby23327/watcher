@@ -10,6 +10,7 @@ export const stations = [
 ];
 export const foredeckEnd = -1.81;
 export const cockpitSole = .40;
+export const foredeckEdgeDepth = .031;
 const finishes = ['teal','teal','beam','HullEnamel','HullEnamel','ivory','tire','timber','timber','ivory','teal'];
 
 export function section([z, w, keel, sheer], side) {
@@ -123,7 +124,7 @@ function sole(g) {
 
 function foredeck(g) {
   const rows = [...stations.filter(s => s[0] < foredeckEnd),stationAt(foredeckEnd)];
-  const deckPoint = (station, fraction) => [fraction*station[1]*.923, station[3]-.031+.025*(1-Math.abs(fraction)),station[0]];
+  const deckPoint = (station, fraction) => [fraction*station[1]*.923, station[3]-foredeckEdgeDepth+.025*(1-Math.abs(fraction)),station[0]];
   for (let r = 1; r < rows.length; r++) {
     for (let i = -4; i < 4; i++) {
       const a = i/4+.002, b = (i+1)/4-.002;

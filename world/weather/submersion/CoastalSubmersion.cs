@@ -14,7 +14,6 @@ public partial class CoastalSubmersion : Node3D
     public const int AirborneMask = 1 << AirborneLayer - 1;
     public const float WeatherResponseSeconds = 1.6f;
     private const float LensSamplingBandMeters = 0.6f;
-    private const float DryDeckImmersion = -2f * LensSamplingBandMeters;
     [Export]
     public CoastalWaterOptics Optics { get; set; }
     [Export]
@@ -25,16 +24,7 @@ public partial class CoastalSubmersion : Node3D
     public GeometryInstance3D[] AtmosphericGeometry { get; set; } = [];
     public bool IsSubmerged { get; private set; }
     public float DepthBelowSurface => _depth;
-    internal Func<Vector3, bool> DryInteriorAt { get; set; }
 
-    internal void InjectHelmSplash(Vector2 centre, float strength)
-    {
-        if (!centre.IsFinite() || centre != centre.Clamp(Vector2.Zero, Vector2.One))
-            throw new ArgumentOutOfRangeException(nameof(centre));
-        if (!float.IsFinite(strength) || strength is < 0f or > 1f)
-            throw new ArgumentOutOfRangeException(nameof(strength));
-        if (!IsSubmerged) _lens.Splash(centre, strength);
-    }
     private float _depth = 0.0f;
     private Godot.Environment _airSource;
     private Godot.Environment _waterEnvironment;
@@ -77,8 +67,7 @@ public partial class CoastalSubmersion : Node3D
         if (!GodotObject.IsInstanceValid(observer))
             return;
         var eye = observer.GetCameraTransform().Origin;
-        float immersion = DryInteriorAt?.Invoke(eye) == true
-            ? DryDeckImmersion : Surface.SampleHeight(new Vector2(eye.X, eye.Z)) - eye.Y;
+        float immersion = _sea.SampleObserverDepth(eye, exactSurface: false);
         _depth = Mathf.Max(0.0f, immersion);
         UpdateWaterline(immersion, delta, continuous);
         _previousImmersion = immersion;
@@ -102,8 +91,7 @@ public partial class CoastalSubmersion : Node3D
         return true;
     }
 
-    private float RenderedDepth(Vector3 point) => DryInteriorAt?.Invoke(point) == true
-        ? DryDeckImmersion : _sea.SampleRenderedHeight(new Vector2(point.X, point.Z)) - point.Y;
+    private float RenderedDepth(Vector3 point) => _sea.SampleObserverDepth(point, exactSurface: true);
 
     private void UpdateLensContact(Camera3D camera, float immersion, float seconds)
     {

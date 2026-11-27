@@ -60,7 +60,7 @@ public partial class TwinReviewPatrol : Node3D
     public bool IsTied() => _boat.Mooring == BoatMooring.Tied;
 
     private float PlayerWaterline(Vector2 at) =>
-        _boat.SheltersFromWaves(_player.GlobalPosition, false) ? _player.GlobalPosition.Y : _water.Height(at);
+        _boat.SupportsDeckStance(_player.GlobalPosition) ? _player.GlobalPosition.Y : _water.Height(at);
 
     public override void _PhysicsProcess(double seconds)
     {

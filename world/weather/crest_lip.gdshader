@@ -114,7 +114,7 @@ void vertex() {
 }
 
 void fragment() {
-	if (inside_launch(lip_world) || (!FRONT_FACING && inside_launch_curtain(lip_world))) discard;
+	if (inside_launch(lip_world)) discard;
 	vec3 coast = (coast_from_world * vec4(lip_world, 1.0)).xyz;
 	float connected = tide_pool_ocean_alpha(coast.xz, coast.y);
 	if (u_TidePoolDebugMode != TIDE_DEBUG_OFF || connected < MIN_OCEAN_COVER) discard;

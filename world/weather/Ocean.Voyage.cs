@@ -28,6 +28,29 @@ public partial class Ocean
     private Node3D _voyageHull;
     private ShaderMaterial[] _hullWaterLayers;
     private Projection _displayedHull;
+    private BoatDeckFlood _deckFlood;
+    private Func<Vector2, float> _renderedWaterHeight;
+
+    internal void BindLaunchDeckFlood(BoatDeckFlood flood)
+    {
+        if (_voyageHull == null || _deckFlood != null)
+            throw new InvalidOperationException("Deck water must bind to a single live launch.");
+        _deckFlood = flood ?? throw new ArgumentNullException(nameof(flood));
+        _renderedWaterHeight = SampleRenderedHeight;
+        if (DisplayServer.GetName() == "headless") return;
+        foreach (var layer in _hullWaterLayers)
+        {
+            layer.SetShaderParameter("launch_deck_flood", flood.Texture);
+            layer.SetShaderParameter("launch_deck_domain", flood.Domain);
+        }
+    }
+
+    internal float SampleObserverDepth(Vector3 point, bool exactSurface)
+    {
+        if (_deckFlood != null && _deckFlood.TryResolveDepth(point, _renderedWaterHeight, out float depth)) return depth;
+        var horizontal = Xz(point);
+        return (exactSurface ? SampleRenderedHeight(horizontal) : SampleHeight(horizontal)) - point.Y;
+    }
 
     internal void BindVoyageHull(Node3D hull)
     {
@@ -64,7 +87,9 @@ public partial class Ocean
         TreeExiting -= UnbindVoyageHull;
         _voyageHull.TreeExiting -= UnbindVoyageHull;
         SetVisibleHull(default);
-        SetVoyageCurtain(default, Vector3.Zero);
+        _deckFlood = null;
+        _renderedWaterHeight = null;
+        foreach (var layer in _hullWaterLayers) layer.SetShaderParameter("launch_deck_domain", Vector4.Zero);
         _voyageHull = null;
         _hullWaterLayers = null;
     }

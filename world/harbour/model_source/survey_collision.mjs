@@ -1,6 +1,7 @@
 import {writeFileSync} from 'node:fs';
 import {add, blend, cross, mul, sub, unit, X} from './mesh.mjs';
-import {bowRailPath, cockpitSole, foredeckEnd, stations, stationAt, section} from './survey_launch.mjs';
+import {bowRailPath, cockpitSole, foredeckEdgeDepth, foredeckEnd, stations, stationAt, section} from './survey_launch.mjs';
+import {launchRim} from './survey_waterline.mjs';
 import {canopyPosts} from './survey_wheelhouse.mjs';
 
 const transomThickness = .105;
@@ -107,11 +108,11 @@ export function bakeLaunchCollision() {
   const {fore, aft} = sectionsAtBulkhead();
   const shapes = hullShapes(fore, aft);
   const drySection = (frame,floor) => [section(frame,1)[10][0],floor,frame[0]];
-  const drySections = [...fore.map(frame => drySection(frame,frame[3]-.031)),
+  const drySections = [...fore.map(frame => drySection(frame,frame[3]-foredeckEdgeDepth)),
     ...aft.map(frame => drySection(frame,cockpitSole))];
   const resources = Array.from(shapes, ([name,points]) =>
     `[sub_resource type="ConvexPolygonShape3D" id="${name}"]\npoints = PackedVector3Array(${coordinates(points)})`);
-  const node = `[node name="LaunchHull" type="RigidBody3D"]\nmetadata/dry_sections = PackedVector3Array(${coordinates(drySections)})\nmetadata/float_probes = PackedVector4Array(${coordinates(floatProbes())})\nmetadata/sounding_points = PackedVector2Array(${coordinates(soundingPoints())})`;
+  const node = `[node name="LaunchHull" type="RigidBody3D"]\nmetadata/dry_sections = PackedVector3Array(${coordinates(drySections)})\nmetadata/water_entry_rim = PackedVector3Array(${coordinates(launchRim())})\nmetadata/float_probes = PackedVector4Array(${coordinates(floatProbes())})\nmetadata/sounding_points = PackedVector2Array(${coordinates(soundingPoints())})`;
   const children = Array.from(shapes.keys(), name =>
     `[node name="${name}" type="CollisionShape3D" parent="."]\nshape = SubResource("${name}")`);
   writeFileSync(hullOutput, ['[gd_scene format=3]', ...resources, node, ...children].join('\n\n')+'\n');

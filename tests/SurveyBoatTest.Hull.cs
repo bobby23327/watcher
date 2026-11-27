@@ -20,9 +20,9 @@ public partial class SurveyBoatTest
         Require(Near(bottom, -0.50f, ContactTolerance), "diver contacts the keel");
         var windscreen = HullHit(new(0,1.88f,0), new(0,1.88f,-1.4f));
         Require(Near(windscreen.Z,-0.81f, ContactTolerance), "windscreen blocks walking through the glass");
-        Require(_boat.SheltersFromWaves(new(0,0.40f,1.5f), false), "cockpit sole stays dry in a crest");
-        Require(!_boat.SheltersFromWaves(new(0,-0.6f,1.5f), false), "water remains under the keel");
-        Require(!_boat.SheltersFromWaves(new(0.9f,1.5f,-3.63f), false), "water remains outside the tapered bow");
+        Require(_boat.SupportsDeckStance(new(0,0.40f,1.5f)), "the cockpit sole supports walking in a crest");
+        Require(!_boat.SupportsDeckStance(new(0,-0.6f,1.5f)), "the keel does not interrupt diving underneath");
+        Require(!_boat.SupportsDeckStance(new(0.9f,1.5f,-3.63f)), "the narrow bow does not interrupt swimming outside");
         await VerifySwimmerBlocked();
     }
 

@@ -1,8 +1,6 @@
-#include "res://world/weather/launch_stations.gdshaderinc"
+#include "res://world/weather/launch_deck_flood.gdshaderinc"
 
 uniform mat4 launch_hull_from_world = mat4(0.0);
-uniform mat4 launch_curtain_from_world = mat4(0.0);
-uniform vec3 launch_curtain_footprint;
 
 const float LAUNCH_WATER_OVERLAP_M = 0.018;
 const float LAUNCH_GUNWALE_OVERLAP_M = 0.075;
@@ -13,6 +11,7 @@ struct LaunchWaterline {
 	vec2 outward;
 	float edge_m;
 	float wet_side;
+	float deck_access;
 	bool clipped;
 };
 
@@ -44,7 +43,7 @@ float launch_half_beam(vec3 p, out float keel, out float sheer) {
 }
 
 LaunchWaterline sample_launch_waterline(vec3 world_point, float reach) {
-	LaunchWaterline line = LaunchWaterline(vec2(0.0), vec2(0.0), LAUNCH_CONTACT_REACH_M, 0.0, false);
+	LaunchWaterline line = LaunchWaterline(vec2(0.0), vec2(0.0), LAUNCH_CONTACT_REACH_M, 0.0, 0.0, false);
 	if (launch_hull_from_world[3].w == 0.0) return line;
 	vec3 p = (launch_hull_from_world * vec4(world_point, 1.0)).xyz;
 	vec2 ends = vec2(LAUNCH_STATION_Z[0], LAUNCH_STATION_Z[LAUNCH_STATIONS-1]);
@@ -57,18 +56,15 @@ LaunchWaterline sample_launch_waterline(vec3 world_point, float reach) {
 	// Keep a narrow band of water under the plating and carry it under the cap when a crest reaches the rail.
 	float overlap = mix(LAUNCH_WATER_OVERLAP_M, LAUNCH_GUNWALE_OVERLAP_M, smoothstep(sheer - 0.07, sheer + 0.06, p.y));
 	line.clipped = p.y > keel && edge < -min(overlap, beam * 0.5);
+	if (line.clipped && p.y > launch_deck_floor(p.z, sheer)) {
+		line.deck_access = launch_deck_water(p.xz).r;
+		line.clipped = line.deck_access < LAUNCH_DECK_CONNECTED;
+	}
 	line.edge_m = length(max(vec2(side_gap, end_gap), vec2(0.0))) + min(0.0, edge);
 	line.wet_side = smoothstep(keel, keel + 0.10, p.y) * (1.0 - smoothstep(sheer + 0.025, sheer + 0.24, p.y));
 	line.local_xz = p.xz;
 	line.outward = side_gap >= end_gap ? vec2(sign(p.x), 0.0) : vec2(0.0, sign(p.z));
 	return line;
-}
-
-bool inside_launch_curtain(vec3 world_point) {
-	if (launch_curtain_from_world[3].w == 0.0) return false;
-	vec2 point = abs((launch_curtain_from_world * vec4(world_point, 1.0)).xz);
-	vec3 rim = launch_curtain_footprint;
-	return all(lessThan(point, rim.xy)) && point.x + point.y < rim.x + rim.y - rim.z;
 }
 
 bool inside_launch(vec3 world_point) {

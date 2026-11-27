@@ -10,6 +10,7 @@ internal sealed partial class VoyageRuntime : Node3D
     private const float BoundaryRiderContact = 0.42f;
     private const float RiderContactHeight = 0.90f;
     private const float BoundaryHullContact = 3.1f;
+    private const float DeckContactSearchMeters = 6f;
     private const float HullHitSpeedLoss = 0.45f;
     private const float ShorePredictionMeters = 0.8f;
     private const float TelemetryTimeout = 2.6f;
@@ -22,8 +23,6 @@ internal sealed partial class VoyageRuntime : Node3D
     private StationVoyageDetail _stationDetail;
     private VoyageCoastDepth _shelf;
     private SurveyBoat _boat;
-    private BoatCrestSplash _crestSplash;
-    private BoatWaveCurtain _waveCurtain;
     private PatrolPlayer _player;
     private WatchStation _station;
     private CoastalSubmersion _submersion;
@@ -60,7 +59,6 @@ internal sealed partial class VoyageRuntime : Node3D
         _lastBerth = _chart.HomeBerth;
         _tiedBerth = _lastBerth.Id;
         _player.ConfigureWater(PlayerWaterHeight);
-        _submersion.DryInteriorAt = point => _boat.SheltersFromWaves(point, interpolated: true);
         OpenSavedVoyage();
     }
 
@@ -86,23 +84,7 @@ internal sealed partial class VoyageRuntime : Node3D
         _boat.Configure(SampleBoatWater, SoundBoatDepth, Sea.SampleVoyageHeight, Sea.SampleRenderedHeight);
         _boat.Tie(_chart.HomeBerth.Boat, _chart.HomeBerth.Yaw);
         Sea.BindVoyageHull(_boat);
-        _waveCurtain = new BoatWaveCurtain { Name = "BoatWaveCurtain" };
-        _waveCurtain.Configure(Sea, _boat);
-        AddChild(_waveCurtain);
-        _crestSplash = new BoatCrestSplash { Name = "BoatCrestSplash" };
-        var audio = _station.GetNode<ImmersionAudio>("Soundscape/Immersion");
-        _crestSplash.Configure(Sea.SampleRenderedHeight, CrestIllumination, Sea.SampleHelmPlaneDepths,
-            _submersion.InjectHelmSplash, audio.SetHelmOcclusion);
-        AddChild(_crestSplash);
         PrepareBoatEffects();
-    }
-
-    private float CrestIllumination()
-    {
-        const float NightGain = 0.36f;
-        const float TwilightStart = -0.14f, TwilightEnd = 0.12f;
-        float elevation = _station.Clock.Daylight.SunDirection.Y;
-        return Mathf.Lerp(NightGain, 1f, Mathf.SmoothStep(TwilightStart, TwilightEnd, elevation));
     }
 
     private void PrepareInterface()
@@ -128,7 +110,6 @@ internal sealed partial class VoyageRuntime : Node3D
     public override void _ExitTree()
     {
         ReleaseBoatEffects();
-        if (IsInstanceValid(_submersion)) _submersion.DryInteriorAt = null;
         if (!IsInstanceValid(_window)) return;
         _window.CloseRequested -= CloseWithSave;
         _stationDetail?.SetNear(true);
@@ -149,22 +130,7 @@ internal sealed partial class VoyageRuntime : Node3D
 
     private void ApplyPlayerControl() => _player.SetControlled(_playerActive && _pending == null && !_waitingForShore);
 
-    public override void _Process(double seconds)
-    {
-        PresentBoatEffects((float)seconds);
-        if (!_playerActive || _pending != null || !_player.Piloting || GetViewport().GetCamera3D() != _player.Lens)
-        {
-            _crestSplash.Clear();
-            _waveCurtain.Clear();
-            _crestSplash.SetWorldCurtain(false);
-            _boat.SetOverwash(default);
-            return;
-        }
-        _crestSplash.Observe(_player.Lens, (float)seconds);
-        _waveCurtain.Observe(_player.Lens, CrestIllumination(), _station.Clock.Daylight.SunDirection);
-        _crestSplash.SetWorldCurtain(_waveCurtain.Visible);
-        _boat.SetOverwash(_waveCurtain.Overwash);
-    }
+    public override void _Process(double seconds) => PresentBoatEffects((float)seconds);
 
     public override void _PhysicsProcess(double seconds)
     {
@@ -202,7 +168,6 @@ internal sealed partial class VoyageRuntime : Node3D
         _boundary.SetOrigin(_frame.Origin);
         _stream.SetOrigin(_frame.Origin);
         _station.Ocean.SetVoyageOrigin(_frame.Origin);
-        _submersion.CameraRelocated(_player.Lens);
     }
 
     private bool IsApproachingUnloadedShore(Vector2 current, Vector2 velocity, float delta)
@@ -287,7 +252,13 @@ internal sealed partial class VoyageRuntime : Node3D
     private float PlayerWaterHeight(Vector2 at)
     {
         var feet = _player.GlobalPosition;
-        return _boat.SheltersFromWaves(feet, interpolated: false) ? feet.Y : Sea.SampleVoyageHeight(at);
+        return _boat.SupportsDeckStance(feet) || StandsOnBoat() ? feet.Y : Sea.SampleVoyageHeight(at);
+    }
+
+    private bool StandsOnBoat()
+    {
+        return _player.GlobalPosition.DistanceSquaredTo(_boat.GlobalPosition) <= DeckContactSearchMeters * DeckContactSearchMeters
+            && FootContacts.TryFloor(_player, out var floor) && floor.Collider == _boat;
     }
 
     private void PresentVoyage(Vector2 playerGlobal, float delta)

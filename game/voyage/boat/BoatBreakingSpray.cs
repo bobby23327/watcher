@@ -13,6 +13,9 @@ public partial class BoatBreakingSpray : Node3D
     private const float CulledDistance = 70f;
     private const float OverwashEmissionInterval = 0.08f;
     private const float OverwashSlopeReach = 0.42f;
+    private const float OverwashFullHead = 0.30f;
+    private const float OverwashFadeStart = 0.62f;
+    private const float OverwashFadeEnd = 1.05f;
     private const float MinimumVisibleStrength = 0.015f;
     private const int FoamCapacity = 96;
     private const int AirCapacity = 64;
@@ -28,21 +31,21 @@ public partial class BoatBreakingSpray : Node3D
 
     private static readonly OverwashStation[] OverwashStations =
     {
-        new(new(0f, 0f, -3.86f), Vector3.Forward, Tile.OverwashCurl),
-        new(new(0.53f, 0f, -3.30f), new(0.77f, 0f, -0.64f), Tile.OverwashPlume),
-        new(new(1.14f, 0f, -0.32f), Vector3.Right, Tile.OverwashPlume),
-        new(new(1.08f, 0f, 2.62f), new(0.88f, 0f, 0.47f), Tile.OverwashPlume),
-        new(new(0f, 0f, 3.50f), Vector3.Back, Tile.OverwashCurl),
-        new(new(-1.08f, 0f, 2.62f), new(-0.88f, 0f, 0.47f), Tile.OverwashPlume),
-        new(new(-1.14f, 0f, -0.32f), Vector3.Left, Tile.OverwashPlume),
-        new(new(-0.53f, 0f, -3.30f), new(-0.77f, 0f, -0.64f), Tile.OverwashPlume),
+        new(0f, Vector3.Forward, Tile.OverwashCurl),
+        new(-3.30f, new(0.77f, 0f, -0.64f), Tile.OverwashPlume),
+        new(-0.32f, Vector3.Right, Tile.OverwashPlume),
+        new(2.62f, new(0.88f, 0f, 0.47f), Tile.OverwashPlume),
+        new(0f, Vector3.Back, Tile.OverwashCurl),
+        new(2.62f, new(-0.88f, 0f, 0.47f), Tile.OverwashPlume),
+        new(-0.32f, Vector3.Left, Tile.OverwashPlume),
+        new(-3.30f, new(-0.77f, 0f, -0.64f), Tile.OverwashPlume),
     };
 
     [Export] public Texture2D Atlas { get; set; }
 
     private enum Tile { Fan, Streak, Foam, Beads, OverwashCurl, OverwashPlume, OverwashFoam, OverwashMist }
     private readonly record struct Contact(Vector3 Point, Vector3 Outward, float Slope, float Strength, bool Port);
-    private readonly record struct OverwashStation(Vector3 Position, Vector3 Normal, Tile AirTile);
+    private readonly record struct OverwashStation(float Z, Vector3 Normal, Tile AirTile);
 
     private readonly Random _random = new(56291);
     private SurveyBoat _hull;
@@ -53,8 +56,7 @@ public partial class BoatBreakingSpray : Node3D
     private float _step;
     private float _untilEmission;
     private double _nextOverwashEmission;
-    private readonly float[] _previousCrests = new float[OverwashStations.Length];
-    private BoatOverwash _overwash;
+    private readonly float[] _previousOverwashHead = new float[OverwashStations.Length];
     private bool _sampledOverwash;
 
     public override void _Ready()
@@ -109,7 +111,7 @@ public partial class BoatBreakingSpray : Node3D
         {
             _untilEmission = 0f;
             _pendingImpact = default;
-            SetOverwash(default);
+            _sampledOverwash = false;
         }
         bool visible = _foam.Active || _air.Active || _sheets.Active;
         if (IsProcessing() != visible) SetProcess(visible);
@@ -146,18 +148,10 @@ public partial class BoatBreakingSpray : Node3D
         EmitSide(pose, -starboard, aft, current, breeze, surfaceHeight, motion, reverse, true, time);
     }
 
-    internal void SetOverwash(BoatOverwash contact)
-    {
-        if (!(contact.Strength >= 0f && contact.Strength <= 1f)) throw new ArgumentOutOfRangeException(nameof(contact));
-        if (contact.Strength == 0f) _sampledOverwash = false;
-        else if (_overwash.Strength == 0f) _nextOverwashEmission = _clock;
-        _overwash = contact;
-    }
-
     private void EmitOverwash(Transform3D pose, Vector2 flow, Vector2 wind, Func<Vector2, float> surfaceHeight,
         float time)
     {
-        if (_overwash.Strength <= 0f || _clock < _nextOverwashEmission) return;
+        if (_clock < _nextOverwashEmission) return;
         _nextOverwashEmission = _clock + OverwashEmissionInterval;
         var current = Horizontal(flow);
         var breeze = WindDrift(wind);
@@ -173,23 +167,32 @@ public partial class BoatBreakingSpray : Node3D
 
     private Contact SampleOverwash(Transform3D pose, OverwashStation station, Func<Vector2, float> surfaceHeight, int index)
     {
-        var worldPoint = pose * station.Position;
+        var rim = pose * OverwashRim(station);
         var outward = ((pose.Basis * station.Normal) with { Y = 0f }).Normalized();
-        worldPoint += Vector3.Up.Cross(outward) * Range(-0.36f, 0.36f);
-        var rim = _overwash.Outside(worldPoint, outward);
         float height = surfaceHeight(new(rim.X, rim.Z));
         if (!float.IsFinite(height)) throw new InvalidOperationException("Overwash requires a finite crest height.");
-        float rise = _sampledOverwash ? (height - _previousCrests[index]) / OverwashEmissionInterval : 0f;
-        _previousCrests[index] = height;
-        float contact = Mathf.SmoothStep(-0.29f, 0.22f, height - _overwash.EyeHeight);
+        float head = height - rim.Y;
+        float rise = _sampledOverwash ? (head - _previousOverwashHead[index]) / OverwashEmissionInterval : 0f;
+        _previousOverwashHead[index] = head;
+        float contact = Mathf.SmoothStep(BoatDeckFlood.EntryClearanceMeters, OverwashFullHead, head)
+            * (1f - Mathf.SmoothStep(OverwashFadeStart, OverwashFadeEnd, head));
         if (contact <= 0f) return default;
         var outside = rim + outward * OverwashSlopeReach;
         float farther = surfaceHeight(new(outside.X, outside.Z));
         if (!float.IsFinite(farther)) throw new InvalidOperationException("Overwash requires a finite approach height.");
         float slope = Mathf.Clamp((farther - height) / OverwashSlopeReach, -0.95f, 0.95f);
         float impulse = Mathf.Max(Mathf.SmoothStep(0f, 2.2f, rise), Mathf.SmoothStep(0.04f, 0.7f, slope));
-        float energy = contact * _overwash.Strength * Mathf.Lerp(0.36f, 1f, impulse);
-        return new(rim with { Y = height + WaterClearance }, outward, slope, energy, station.Position.X < 0f);
+        float energy = contact * Mathf.Lerp(0.36f, 1f, impulse);
+        return new(rim with { Y = height + WaterClearance }, outward, slope, energy, station.Normal.X < 0f);
+    }
+
+    private Vector3 OverwashRim(OverwashStation station)
+    {
+        var profile = _hull.DeckProfile;
+        float side = Mathf.Sign(station.Normal.X);
+        float z = side != 0f ? station.Z : station.Normal.Z < 0f ? profile.Bow : profile.Stern;
+        var rim = profile.RimAt(z);
+        return rim with { X = rim.X * side };
     }
 
     private void EmitOverwashLayers(Vector3 anchor, Tile airTile, Contact hit, Vector3 current, Vector3 breeze, float time)
@@ -331,7 +334,8 @@ public partial class BoatBreakingSpray : Node3D
         _sheets.Clear();
         _untilEmission = 0f;
         _pendingImpact = default;
-        SetOverwash(default);
+        _sampledOverwash = false;
+        _nextOverwashEmission = _clock;
         SetProcess(false);
     }
 
@@ -342,8 +346,6 @@ public partial class BoatBreakingSpray : Node3D
         _sheets.Rebase(shift);
         if (_pendingImpact.Strength > 0f)
             _pendingImpact = _pendingImpact with { Point = _pendingImpact.Point + shift };
-        if (_overwash.Strength > 0f)
-            _overwash = _overwash with { Frame = _overwash.Frame.Translated(shift) };
     }
 
     private float Seed(Tile tile, bool port) => (float)tile + (port ? 0.50f : 0f) + Range(0.025f, 0.475f);
