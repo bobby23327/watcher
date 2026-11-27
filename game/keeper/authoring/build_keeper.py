@@ -1,5 +1,6 @@
 """Bake the keeper at rest facing -Z, with a left side grip and right carry grip."""
-from math import cos, dist, sin, tau
+from math import cos, sin, tau
+from keeper_glove import Glove
 from keeper_mesh import (ROOT, KeeperFile, add, case, circle_loft, cord, cross, dot,
                          finish, mix, scale, soften, stitch, stud, sub, sweep, tailored_sweep, unit)
 
@@ -9,9 +10,6 @@ YOKE = finish("445344", .46)
 TRIM = finish("343f39", .47)
 THREAD = finish("ac9873", .72)
 TWILL = finish("3d5059", .78)
-HIDE = finish("4e4138", .55)
-PATCH = finish("665446", .56)
-WELT = finish("816b56", .59)
 RUBBER = finish("303b3a", .65)
 BRASS = finish("b08b4e", .35, .72)
 SKIN = finish("ad785b", .71)
@@ -31,6 +29,7 @@ for side,s in (("L",-1),("R",1)):
 
 RIG = KeeperFile(BONES)
 UNIFORM = RIG.parts["Uniform"][0]
+GLOVES = RIG.parts["Uniform"][1]
 PIVOTS = {name:p for name,_,p in BONES}
 
 
@@ -146,129 +145,31 @@ def sleeve_seams(b,c,fore,side_sign):
         sweep(UNIFORM,seam,[(.001+.0025*sin(i/16*tau*.5),.002) for i in range(17)],OIL,fore,flat,9)
 
 
-def finger_bind_frames(path, pivots, axis):
-    frames, stations = [], [0.]
-    for a,b in zip(pivots,pivots[1:]):
-        chord = sub(path[b],path[a])
-        tangent = unit(chord)
-        width = unit(sub(axis,scale(tangent,dot(axis,tangent))))
-        frames.append((path[a],width,cross(tangent,width),tangent,stations[-1]))
-        arc = [dist(path[i],path[i+1]) for i in range(a,b)]
-        meters_per_arc = dist(path[a],path[b]) / sum(arc)
-        for length in arc:
-            stations.append(stations[-1] + meters_per_arc * length)
-    return frames,stations
-
-
-def finger_weights(z, joints, names):
-    # Each entire cross-section has the same weights, including the piping on its outer edge.
-    band = .007
-    for i,station in enumerate(joints):
-        if z < station - band:
-            return {names[i]:1}
-        if z <= station + band:
-            t = max(0,min(1,(z-station+band)/(2*band)))
-            t = t*t*(3-2*t)
-            return {names[i]:1-t,names[i+1]:t}
-    return {names[-1]:1}
-
-
-def bind_finger_vertices(mesh, first_vertex, frames):
-    for i in range(first_vertex,len(mesh.positions)):
-        x,y,z = mesh.positions[i]
-        p = (0,0,0)
-        for joint,weight in zip(mesh.joints[i],mesh.weights[i]):
-            if weight:
-                origin,width,depth,along,start = frames[joint]
-                offset = add(add(scale(width,x),scale(depth,y)),scale(along,z-start))
-                p = add(p,scale(add(origin,offset),weight))
-        mesh.positions[i] = p
-
-
-def finger(hand,index,path,radii,axis):
-    knuckle = f"Digit{index}{hand[-1]}"
-    middle = f"Middle{index}{hand[-1]}"
-    distal = f"Tip{index}{hand[-1]}"
-    pad = f"Pad{index}{hand[-1]}"
-    first,second = len(path)//3, 2*len(path)//3
-    chain = ((knuckle,hand,path[0]),(middle,knuckle,path[first]),
-             (distal,middle,path[second]),(pad,distal,path[-1]))
-    for name,parent,p in chain:
-        UNIFORM.ids[name] = len(BONES)
-        BONES.append((name,parent,p))
-    frames,stations = finger_bind_frames(path,(0,first,second,len(path)-1),axis)
-    names = (hand,knuckle,middle,distal)
-    joints = (0,stations[first],stations[second])
-    def skin(p):
-        return finger_weights(p[2],joints,names)
-    # Cut and stitch the glove straight; the three bone frames bend it into the authored tool grip.
-    start = len(UNIFORM.positions)
-    straight = [(0,0,z) for z in stations]
-    tailored_sweep(UNIFORM,straight,[(r,r*.87) for r in radii],HIDE,skin,(1,0,0),18)
-    ridge = [(r*.95,0,z) for r,z in zip(radii,stations)]
-    cord(UNIFORM,ridge[1:-1],.00115,WELT,skin,7,(1,0,0))
-    stitch(UNIFORM,[add(p,(.0008,0,0)) for p in ridge[1:-1]],.0048,.00055,THREAD,skin)
-    bind_frames = {UNIFORM.ids[name]:frame for name,frame in zip(names[1:],frames)}
-    bind_frames[UNIFORM.ids[hand]] = frames[0]
-    bind_finger_vertices(UNIFORM,start,bind_frames)
-
-
 def right_glove():
-    b = "HandR"
-    path = [PIVOTS[b],(.329,1.392,-.347),(.319,1.401,-.365),(.308,1.413,-.391),
-            (.295,1.419,-.418),(.286,1.416,-.436),(.283,1.408,-.445)]
-    sizes = [(.035,.028),(.039,.031),(.043,.029),(.048,.026),(.048,.024),(.043,.021),(.036,.016)]
-    tailored_sweep(UNIFORM,path,sizes,HIDE,b,(1,0,0),36)
-    for i,length in enumerate((1.0,1.06,.98,.82)):
-        x = .252+.0212*i
-        z = -.431+.008*abs(i-1)
-        pts = [(x,1.415,z),(x-.003,1.422,z-.013),(x-.004,1.419,z-.031*length),
-               (x-.006,1.408,z-.045*length),(x-.007,1.393,z-.047*length),
-               (x-.007,1.379,z-.041*length),(x-.006,1.373,z-.028*length),
-               (x-.004,1.377,z-.016*length),(x-.003,1.381,z-.013*length)]
-        k = 1-.055*abs(i-1)
-        finger(b,i,pts,[r*k for r in (.012,.013,.012,.012,.011,.0105,.01,.008,.003)],(1,0,0))
-    finger(b,4,[(.292,1.385,-.371),(.270,1.388,-.384),(.258,1.387,-.398),(.246,1.381,-.417),
-           (.243,1.380,-.431),(.247,1.385,-.442),(.254,1.391,-.447)],
-           [.021,.019,.016,.014,.013,.011,.005],(0,1,0))
-    glove_seams(path,sizes,b,(1,0,0),-1)
+    palm = (PIVOTS["HandR"], (.329,1.392,-.347), (.319,1.401,-.365), (.298,1.409,-.401))
+    digits = []
+    for i, (length, width) in enumerate(zip((1.0,1.06,.98,.82), (.0096,.0094,.0093,.0085))):
+        x = .252 + .0212*i
+        z = -.431 + .008*abs(i-1)
+        pivots = ((x,1.415,z), (x-.006,1.408,z-.045*length),
+                  (x-.006,1.373,z-.028*length), (x-.003,1.381,z-.013*length))
+        digits.append((pivots, width, width * .94))
+    thumb = ((.292,1.385,-.371), (.258,1.387,-.398), (.243,1.380,-.431), (.254,1.391,-.447))
+    digits.append((thumb, .0136, .0113))
+    Glove(GLOVES, "R", PIVOTS["ForearmR"], palm, digits).build()
 
 
 def left_glove():
-    b = "HandL"
-    path = [PIVOTS[b],(-.308,1.269,-.351),(-.315,1.283,-.368),(-.319,1.299,-.386),
-            (-.321,1.316,-.407),(-.317,1.326,-.428),(-.309,1.333,-.439)]
-    sizes = [(.032,.029),(.036,.032),(.042,.032),(.046,.029),(.048,.025),(.043,.020),(.034,.015)]
-    tailored_sweep(UNIFORM,path,sizes,HIDE,b,(0,1,0),36)
-    for i,reach in enumerate((1,1.05,.96,.79)):
-        y = 1.36-.0202*i
-        # Start at the palm's knuckle ridge; the fingers need only span the rear of the radio.
-        pts = [(-.315,y,-.435),(-.309,y+.002,-.444),(-.294,y+.004,-.450),
-               (-.281,y+.005,-.453),(-.267,y+.006,-.454),(-.251,y+.005,-.453),
-               (-.242,y+.004,-.451),(-.232,y+.002,-.447),(-.225,y,-.441),
-               (-.223,y-.002,-.432)]
-        pts = [(-.315+(x+.315)*reach,py,z) for x,py,z in pts]
-        finger(b,i,pts,[.013,.013,.012,.011,.011,.0105,.0105,.0105,.009,.004],(0,1,0))
-    finger(b,4,[(-.310,1.293,-.367),(-.315,1.313,-.373),(-.315,1.334,-.378),
-           (-.309,1.352,-.379),(-.300,1.365,-.380),(-.285,1.372,-.380),(-.276,1.373,-.384)],
-           [.022,.020,.017,.015,.013,.011,.006],(0,0,1))
-    glove_seams(path,sizes,b,(0,1,0),-1)
-
-
-def glove_seams(path,sizes,b,axis,face):
-    def on_hide(i,a,bias):
-        along = unit(sub(path[i+1],path[i-1]))
-        width = unit(sub(axis,scale(along,dot(axis,along))))
-        normal = scale(unit(cross(along,width)),face)
-        w,d = sizes[i]
-        return add(path[i],add(scale(width,(w+bias)*sin(a)),scale(normal,(d+bias)*cos(a))))
-    for a in (-1.01,-.30,.30,1.01):
-        line = [on_hide(i,a*(.73+i*.065),.0007) for i in range(1,6)]
-        cord(UNIFORM,line,.00125,WELT,b,8,axis)
-        stitch(UNIFORM,[on_hide(i,a*(.73+i*.065)+.065,.001) for i in range(1,6)],.0051,.00065,THREAD,b)
-    for i in (1,4):
-        path_on_hide = [on_hide(i,a*.06,.0013) for a in range(-17,18)]
-        cord(UNIFORM,path_on_hide,.0011,PATCH,b,8)
+    palm = (PIVOTS["HandL"], (-.308,1.269,-.351), (-.315,1.283,-.368), (-.319,1.313,-.404))
+    digits = []
+    for i, (reach, width) in enumerate(zip((1,1.05,.96,.79), (.0095,.0095,.0096,.0086))):
+        y = 1.36 - .0202*i
+        points = ((-.315,y,-.435), (-.281,y+.005,-.453), (-.242,y+.004,-.451), (-.223,y-.002,-.432))
+        pivots = [(-.315 + (x+.315)*reach, py, z) for x, py, z in points]
+        digits.append((pivots, width, width * .94))
+    thumb = ((-.310,1.293,-.367), (-.315,1.334,-.378), (-.300,1.365,-.380), (-.276,1.373,-.384))
+    digits.append((thumb, .0158, .0151))
+    Glove(GLOVES, "L", PIVOTS["ForearmL"], palm, digits).build()
 
 
 def hood():
@@ -345,4 +246,4 @@ if __name__ == "__main__":
     right_glove()
     left_glove()
     hood()
-    RIG.write([{"name":"KeeperFinish"}], ART/"keeper.glb")
+    RIG.write([{"name":"KeeperFinish"}, {"name":"KeeperGlove"}], ART/"keeper.glb")

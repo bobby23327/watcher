@@ -33,7 +33,7 @@
 
 玩家每次按下交互键后，在物理步复核屏幕提示选中的目标。按住登船键只登船一次。推门与举镜持续到松键、入水或离开可操作状态。船上测向与岸上工位共用键盘 B，工位只接受当前巡视玩家从可操作一侧发出的输入。打开菜单、设置或调试面板会取消待执行和持续交互。持键返回巡视时须先松开，再发起下一次操作。[玩家交互](../../game/PatrolInteraction.cs) · [船上交互](../../game/voyage/VoyageRuntime.Interaction.cs) · [工位](../../world/island/window_facilities/FacilityBench.cs)
 
-巡视使用[守望员模型](../../game/keeper/keeper.tscn)。衣料、分指皮手套和装备共用[表面材质](../../game/keeper/keeper_finish.gdshader)。玩家镜头排除第 18 渲染层的头部和帽檐，其他镜头可拍到完整人物。步态跟随实际落脚相位，蹲伏按眼高屈膝，攀梯按梯档间距交替伸手。
+巡视使用[守望员模型](../../game/keeper/keeper.tscn)。衣料、分指皮手套和装备共用[表面着色器](../../game/keeper/keeper_finish.gdshader)。玩家镜头排除第 18 渲染层的头部和帽檐，其他镜头可拍到完整人物。步态跟随实际落脚相位，蹲伏按眼高屈膝，攀梯按梯档间距交替伸手。
 
 #### 手持物品
 
@@ -43,13 +43,13 @@
 
 陆上从静止起跑时，第一步在约 0.24 米处落脚，摆臂更快跟上步态。水中静止时踩水，游动时两手同步前伸、短暂滑行、外划并收回胸前，双腿配合收蹬。水面和水下均可按住 Shift 快游。手柄在游动时按下左摇杆开启快游，摇杆回中恢复常速。水平常速为 2.15 米/秒，快游为 3.8 米/秒，两档共用同一套蛙泳动作和稳定巡游频率。潜泳时手臂随俯仰和升降调整。[水中动作](../../game/keeper/KeeperSwimStroke.cs) · [移动速度](../../game/locomotion/SurveyWalker.cs) · [步态](../../architecture/Watcher.Domain/Locomotion/Gait.cs)
 
-泳姿沿划臂轨迹调整腕部翻转和五指弯曲。前伸时掌面向下、指尖微屈，抓水时掌面转向外后方，三个指节依次朝掌心弯曲，拇指向食指靠拢。收手时双掌重新相向。手套沿每根手指的长度分配蒙皮权重，皮面与侧缝随同一指节变形。[手指姿态](../../game/keeper/KeeperFingers.cs) · [手套建模](../../game/keeper/authoring/build_keeper.py)
+泳姿沿划臂轨迹调整腕部翻转和五指弯曲。前伸时掌面向下、指尖微屈，抓水时掌面转向外后方，三个指节依次朝掌心弯曲，拇指向食指靠拢。收手时双掌重新相向。每只手套的手掌、指蹼和五指共享一张闭合网格。指根与指节的权重平滑过渡，腕口伸入袖口并随前臂和手腕变形。[手指姿态](../../game/keeper/KeeperFingers.cs) · [手套建模](../../game/keeper/authoring/keeper_glove.py)
 
 新物品以 `HandheldItem` 为场景根节点，配置 `HeldItemRigProfile` 资源和 `StowGrip` 挂点，用 `LeftGrip`、`RightGrip` 标记可用手位。可选的 `LeftSupportGrip` 或 `RightSupportGrip` 让另一只空手跟随物品。`LeftUsePoint` 和 `RightUsePoint` 标记按钮按到底时拇指软垫的中心。配置资源保存握姿、握柄半径、相对眼高的持物位置、握点上下净空、重量响应、挂具和摆锤参数。PTT、开关等行为由物品处理 `OnUseChanged`，其他系统可订阅 `UseChanged`。[物品基类](../../game/keeper/items/HandheldItem.cs) · [配置资源](../../game/keeper/items/HeldItemRigProfile.cs)
 
 物品系统通过 `PatrolPlayer.Hands` 的 `GetEquipped` 读分配，通过 `GetHeld` 读实际握持。调用 `Equip`、`Unequip`、`SwapHands` 和 `ToggleStowed` 调整装备。替换会先验证握点，替换或卸下的实例交还调用方。新动作可实现 `IKeeperHandAction`，经 `PatrolPlayer.HandActions.Begin(hand, action)` 注册世界空间掌心目标，用 `End` 主动释放。动作结束、暂停取消或被当前设备接管时会收到 `Released`。腰胸挂具与手掌在到达交接点后更换父节点。[动作扩展](../../game/keeper/KeeperHandActions.cs) · [双手集成验收](../../tests/KeeperEquipmentTest.cs)
 
-模型按米制作，顶点色记录底色，UV 记录表面距离，UV2 保存粗糙度和金属度。衣料、皮革与灯座沿用同一张厚涂笔触纹理，再叠加各自的细纹。[角色模型源](../../game/keeper/authoring/build_keeper.py) · [道具模型源](../../game/keeper/authoring/build_tools.py) · [织纹与皮纹烘焙](../../game/keeper/authoring/bake_grain.py)
+模型按米制作，顶点色记录底色。衣料和装备使用表面距离采样细纹和厚涂笔触。手套用绑定姿态下相对手腕的三维坐标采样皮纹与笔触，纹理随蒙皮移动并连续绕过指蹼和指尖。运行 `python game/keeper/authoring/build_keeper.py` 重烘焙角色模型，再导入并运行 `& .\tools\godot.ps1 --headless --script res://tests/KeeperGloveMeshTest.cs` 检查闭合网格和纹理坐标。[角色模型源](../../game/keeper/authoring/build_keeper.py) · [道具模型源](../../game/keeper/authoring/build_tools.py) · [织纹与皮纹烘焙](../../game/keeper/authoring/bake_grain.py)
 
 实机留样见[码头换手](../media/keeper-hand-transfer.webp)、[驾驶与工位](../media/keeper-device-grips.webp)、[水面游泳与潜泳](../media/keeper-swimming.webp)、[行走随动](../media/keeper-walk.webp)、[黄昏持握](../media/keeper-at-dusk.webp)和[全身服装](../media/keeper-uniform.webp)。给手槽回归脚本传入 `--capture --motion` 可在图形设备上重录。
 
