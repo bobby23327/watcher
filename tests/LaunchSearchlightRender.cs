@@ -8,6 +8,7 @@ public partial class LaunchSearchlightRender : AsyncSceneTest
     private Main _game;
     private SurveyBoat Boat => _game.Voyage.Boat;
     private Camera3D Eye => _game.Player.Lens;
+    private static bool SaveCaptures => Array.IndexOf(OS.GetCmdlineUserArgs(), "--capture") >= 0;
     private readonly string _save = $"user://searchlight-{Guid.NewGuid():N}.json";
 
     protected override async Task RunTest()
@@ -17,6 +18,7 @@ public partial class LaunchSearchlightRender : AsyncSceneTest
         try
         {
             await CheckFromHelm();
+            if (SaveCaptures) await CaptureQuarterView();
             CheckManualSwitch();
         }
         finally
@@ -72,6 +74,7 @@ public partial class LaunchSearchlightRender : AsyncSceneTest
         GD.Print($"Midnight helm: water {water:F4}, outside beam {outside:F4}, mooring pile {pile:F4}.");
         if (water < 0.035f || water < outside + 0.025f || pile < 0.05f)
             throw new InvalidOperationException("The beam must distinguish water inside its cone and reveal the mooring pile.");
+        CheckAirborneBeam(lit, dark);
         var instruments = Boat.GetNode<SpotLight3D>("Deck/NightLights/InstrumentLight");
         instruments.Hide();
         using var unlit = await Capture("instrument-off");
@@ -79,6 +82,30 @@ public partial class LaunchSearchlightRender : AsyncSceneTest
         float spill = Difference(dark, unlit, new(-.43f,1.586f,-.50f));
         GD.Print($"Hooded instrument light on the console top: {spill:F4}.");
         if (Mathf.Abs(spill) > .015f) throw new InvalidOperationException("Instrument lighting leaked through the console.");
+    }
+
+    private void CheckAirborneBeam(Image lit, Image dark)
+    {
+        var aboveWater = new Vector3(0, 3.35f, -23);
+        float core = Difference(lit, dark, aboveWater);
+        float fringe = Difference(lit, dark, aboveWater + 2.9f * Vector3.Right);
+        float outside = Difference(lit, dark, aboveWater + 8.5f * Vector3.Right);
+        GD.Print($"Midnight airborne beam: core {core:F4}, fringe {fringe:F4}, outside {outside:F4}.");
+        if (core < 0.05f || core < fringe + 0.02f || fringe < outside + 0.01f || Mathf.Abs(outside) > 0.01f)
+            throw new InvalidOperationException("The open-water beam must have a bright core and a soft fringe against clear air.");
+    }
+
+    private async Task CaptureQuarterView()
+    {
+        var camera = new Camera3D { Fov = 56, Far = Eye.Far };
+        Boat.AddChild(camera);
+        camera.LookAtFromPosition(Boat.ToGlobal(new(13, 6, 10)), Boat.ToGlobal(new(0, 1.8f, -12)));
+        camera.MakeCurrent();
+        Boat.Panel.Activate(HelmButton.Searchlight);
+        using var quarter = await Capture("quarter");
+        Boat.Panel.Activate(HelmButton.Searchlight);
+        Eye.MakeCurrent();
+        camera.QueueFree();
     }
 
     private void CheckManualSwitch()
@@ -115,7 +142,7 @@ public partial class LaunchSearchlightRender : AsyncSceneTest
     {
         for (int i = 0; i < 24; i++) await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
         var image = Root.GetTexture().GetImage();
-        if (Array.IndexOf(OS.GetCmdlineUserArgs(), "--capture") >= 0 &&
+        if (SaveCaptures &&
             image.SavePng($"res://.godot/helm-searchlight-{state}.png") != Error.Ok)
             throw new IOException("Cannot write the helm reference frame.");
         await ToSignal(this, SignalName.ProcessFrame);

@@ -12,6 +12,7 @@
 [ext_resource type="Resource" path="res://world/interaction/wood.tres" id="wood_footfalls"]
 [ext_resource type="Script" path="res://game/voyage/boat/BoatBreakingSpray.cs" id="breaking_spray"]
 [ext_resource type="Texture2D" path="res://game/voyage/boat/spray/boat_broadsides.png" id="spray_atlas"]
+[ext_resource type="Shader" path="res://game/voyage/boat/searchlight_scatter.gdshader" id="searchlight_scatter"]
 
 [sub_resource type="ShaderMaterial" id="WashMaterial"]
 resource_local_to_scene = true
@@ -114,8 +115,18 @@ tracks/1/keys = {"times": PackedFloat32Array(0, 0.35), "transitions": PackedFloa
 [sub_resource type="AnimationLibrary" id="BeaconCycle"]
 _data = {&"flash": SubResource("SternFlash")}
 
+[sub_resource type="ShaderMaterial" id="SearchlightScatter"]
+shader = ExtResource("searchlight_scatter")
+
+[sub_resource type="StandardMaterial3D" id="SearchlightLens"]
+albedo_color = Color(0.98, 0.96, 0.89, 1)
+roughness = 0.2
+emission_enabled = true
+emission = Color(1, 0.94, 0.81, 1)
+emission_energy_multiplier = 3.8
+
 [sub_resource type="SphereMesh" id="SearchlightBulb"]
-material = SubResource("SternLens")
+material = SubResource("SearchlightLens")
 radius = 0.044
 height = 0.016
 is_hemisphere = true
@@ -235,10 +246,10 @@ spot_attenuation = 0.5
 visible = false
 position = Vector3(0, 3.22, -1.20)
 rotation = Vector3(-0.10, 0, 0)
-light_color = Color(0.88, 0.94, 1, 1)
+light_color = Color(1, 0.97, 0.91, 1)
 light_energy = 12.0
 light_specular = 0.66
-light_volumetric_fog_energy = 0.45
+light_volumetric_fog_energy = 1.7
 shadow_enabled = true
 spot_range = 65.0
 spot_attenuation = 0.5
@@ -250,6 +261,14 @@ position = Vector3(0, 0, 0.052)
 rotation = Vector3(-1.5708, 0, 0)
 cast_shadow = 0
 mesh = SubResource("SearchlightBulb")
+
+[node name="Scatter" type="FogVolume" parent="Deck/Searchlight"]
+; The box starts at the lens and spans the spotlight's range and full cone diameter.
+position = Vector3(0, 0, -32.5)
+layers = 262144
+size = Vector3(30, 30, 65)
+shape = 3
+material = SubResource("SearchlightScatter")
 
 [node name="SternBeacon" type="MeshInstance3D" parent="Deck"]
 position = Vector3(0.86, 1.105, 3.46)
