@@ -1,9 +1,35 @@
 extends SceneTree
 
 const PATROL := "res://game/main.tscn"
+const RENDER_TRACE_ARGUMENT := "--render-stages"
+const LENS_PATH := ^"Player/Lens"
+const RENDER_STAGES := [
+	CompositorEffect.EFFECT_CALLBACK_TYPE_PRE_OPAQUE,
+	CompositorEffect.EFFECT_CALLBACK_TYPE_POST_OPAQUE,
+	CompositorEffect.EFFECT_CALLBACK_TYPE_POST_SKY,
+	CompositorEffect.EFFECT_CALLBACK_TYPE_PRE_TRANSPARENT,
+	CompositorEffect.EFFECT_CALLBACK_TYPE_POST_TRANSPARENT,
+]
 var entry: String
+var trace_render := false
 var loading_drawn := false
 var assembly_drawn := false
+var patrol_process_seen := false
+var patrol_render_seen := false
+
+class RenderMarker extends CompositorEffect:
+	var boundary: String
+	var marked := false
+
+	func _init(stage: EffectCallbackType, label: String) -> void:
+		effect_callback_type = stage
+		boundary = label
+
+	func _render_callback(stage: int, _data: RenderData) -> void:
+		if marked:
+			return
+		marked = true
+		print("Startup compositor_stage=", stage, " boundary=", boundary, " engine_ms=", Time.get_ticks_msec())
 
 func _initialize() -> void:
 	measure.call_deferred()
@@ -13,10 +39,14 @@ func measure() -> void:
 		fail("StartupTiming requires a window and Forward+ to measure completed draws.")
 		return
 	entry = ProjectSettings.get_setting("application/run/main_scene")
-	if OS.get_cmdline_user_args().has("--direct"):
+	var arguments := OS.get_cmdline_user_args()
+	trace_render = arguments.has(RENDER_TRACE_ARGUMENT)
+	if arguments.has("--direct"):
 		entry = PATROL
 	print("Startup entry=", entry, " engine_ms=", Time.get_ticks_msec())
 	scene_changed.connect(scene_ready)
+	process_frame.connect(patrol_process)
+	RenderingServer.frame_pre_draw.connect(patrol_render)
 	if change_scene_to_file(entry) != OK:
 		fail("Cannot open %s." % entry)
 		return
@@ -24,7 +54,7 @@ func measure() -> void:
 	if entry != PATROL and not (loading_drawn and assembly_drawn):
 		fail("The loading stages must be visible before entering the patrol.")
 		return
-	if root.get_camera_3d() != current_scene.get_node("Player/Lens"):
+	if root.get_camera_3d() != current_scene.get_node(LENS_PATH):
 		fail("The completed patrol frame requires the player's camera.")
 		return
 	print("Startup patrol_draw_ms=", Time.get_ticks_msec(),
@@ -49,8 +79,38 @@ func wait_for_patrol_draw() -> void:
 			assembly_drawn = true
 
 func scene_ready() -> void:
-	if current_scene.scene_file_path == PATROL:
-		print("Startup patrol_ready_ms=", Time.get_ticks_msec())
+	if not is_patrol_current():
+		return
+	print("Startup patrol_ready_ms=", Time.get_ticks_msec())
+	if trace_render:
+		install_render_markers(current_scene.get_node(LENS_PATH))
+
+func install_render_markers(lens: Camera3D) -> void:
+	if lens.compositor == null:
+		fail("Startup render-stage timing requires the player's compositor.")
+		return
+	var effects: Array[CompositorEffect] = lens.compositor.compositor_effects.duplicate()
+	for stage: CompositorEffect.EffectCallbackType in RENDER_STAGES:
+		effects.push_front(RenderMarker.new(stage, "begin"))
+		effects.push_back(RenderMarker.new(stage, "end"))
+	var traced_compositor := Compositor.new()
+	traced_compositor.compositor_effects = effects
+	lens.compositor = traced_compositor
+
+func patrol_process() -> void:
+	if patrol_process_seen or not is_patrol_current():
+		return
+	patrol_process_seen = true
+	print("Startup patrol_process_ms=", Time.get_ticks_msec())
+
+func patrol_render() -> void:
+	if patrol_render_seen or not is_patrol_current():
+		return
+	patrol_render_seen = true
+	print("Startup patrol_pre_draw_ms=", Time.get_ticks_msec())
+
+func is_patrol_current() -> bool:
+	return current_scene != null and current_scene.scene_file_path == PATROL
 
 func release_patrol() -> void:
 	await process_frame
