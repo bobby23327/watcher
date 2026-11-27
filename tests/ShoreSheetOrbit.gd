@@ -60,7 +60,7 @@ func sweep(overhead: bool, background: float) -> bool:
 	print("%s %s: front/90deg/180deg %d/%d/%d pixels, 90deg/front %.3f, min consecutive IoU %.3f at %d deg."
 			% [mode, "vertical" if overhead else "horizontal", areas[0], areas[90 / ORBIT_STEP_DEG],
 				areas[180 / ORBIT_STEP_DEG], side, minimum_iou, worst_angle])
-	var visible := areas.min() > 0 and (overhead or side >= SIDE_VISIBLE_FRACTION)
+	var visible := not areas.has(0) and (overhead or side >= SIDE_VISIBLE_FRACTION)
 	return visible and minimum_iou >= MIN_NEXT_MASK_IOU
 
 
