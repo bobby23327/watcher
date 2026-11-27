@@ -66,6 +66,8 @@ public partial class WindowStationIsland : StationIsland
             body.SetMeta("ground_surface", body.GetParent().Name == "StationWalk" ? Timber : Ground);
         foreach (var path in new[] { "ShoreFootpath", "SummitPath", "TidalPassage", "PorchApproach", "TidalRefugeRock" })
             site.GetNode<MeshInstance3D>(path).AddToGroup("window_stone_path");
-        site.GetNode<MeshInstance3D>("StationWalk").AddToGroup("rain_deck");
+        var landing = site.GetNode<MeshInstance3D>("StationWalk");
+        landing.AddToGroup("rain_deck");
+        landing.AddToGroup(WaveBarrierGeometry.BarrierGroup);
     }
 }
