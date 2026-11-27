@@ -12,7 +12,7 @@ const vec2 FILAMENT_ANTIALIAS = vec2(0.035, 0.18);
 const vec2 FILAMENT_COVERAGE_RANGE = vec2(0.26, 1.26);
 const float FILAMENT_CYCLE_FRAMES = 3.0;
 const float FILAMENT_SLOPE_GAIN = 0.63;
-const vec3 FILAMENT_TEXTURE_CENTER = vec3(0.5, 0.5, 0.26);
+const vec4 FILAMENT_TEXTURE_CENTER = vec4(0.34, 0.17, 0.5, 0.5);
 const vec2 WET_CORE_DENSITY = vec2(0.40, 0.88);
 const vec3 WET_CORE_TINT = vec3(0.83, 0.94, 1.0);
 const vec3 WET_CORE_TRANSMISSION = vec3(0.055, 0.23, 0.33);
@@ -25,12 +25,12 @@ struct SprayDetail {
     float wet_core;
 };
 
-vec3 advected_filaments(vec2 uv, vec2 flow, vec2 scale, mat2 gradient) {
+vec4 advected_filaments(vec2 uv, vec2 flow, vec2 scale, mat2 gradient) {
     vec2 phase = fract(vec2(life * LAST_FRAME / FILAMENT_CYCLE_FRAMES) + vec2(0.0, 0.5));
     vec2 travel = flow * (scale * FILAMENT_CYCLE_FRAMES);
     vec2 domain = uv * scale + seed * vec2(0.81, 1.37);
-    vec3 first = textureGrad(spray_filaments, domain - phase.x * travel, gradient[0], gradient[1]).rgb;
-    vec3 second = textureGrad(spray_filaments, domain + vec2(0.37, 0.61) - phase.y * travel, gradient[0], gradient[1]).rgb;
+    vec4 first = textureGrad(spray_filaments, domain - phase.x * travel, gradient[0], gradient[1]);
+    vec4 second = textureGrad(spray_filaments, domain + vec2(0.37, 0.61) - phase.y * travel, gradient[0], gradient[1]);
     float blend = smoothstep(0.0, 1.0, 1.0 - abs(2.0 * phase.x - 1.0));
     vec2 weights = vec2(blend, 1.0 - blend);
     // Each phase can wrap while hidden. Unit variance keeps the liquid ridges sharp at the crossfade.
@@ -50,15 +50,16 @@ SprayDetail spray_detail(vec2 uv, vec2 flow, vec2 size_m, float density, float d
     float gain = resolved * near_weight * root_weight;
     if (gain <= 0.0 || density <= MIN_SPRAY_ALPHA) return detail;
     mat2 gradient = mat2(dx_m * FILAMENT_TILES_PER_M, dy_m * FILAMENT_TILES_PER_M);
-    vec3 filament = advected_filaments(uv, flow, size_m * FILAMENT_TILES_PER_M, gradient);
+    vec4 filament = advected_filaments(uv, flow, size_m * FILAMENT_TILES_PER_M, gradient);
     float fringe = 1.0 - smoothstep(FILAMENT_FRINGE_DENSITY.x, FILAMENT_FRINGE_DENSITY.y, density);
     float tear = max(fringe, 0.70 * smoothstep(FILAMENT_FALL_PHASE.x, FILAMENT_FALL_PHASE.y, life));
-    float threshold = mix(FILAMENT_THRESHOLD.x, FILAMENT_THRESHOLD.y, tear);
-    float aa = mix(FILAMENT_ANTIALIAS.x, FILAMENT_ANTIALIAS.y, 1.0 - resolved);
-    float thread = smoothstep(threshold - aa, threshold + aa, filament.b);
+    float height = mix(filament.r, max(0.42 * filament.r, filament.g), 0.65 * tear);
+    float threshold = mix(FILAMENT_THRESHOLD.x, FILAMENT_THRESHOLD.y, (1.0 - density) * tear);
+    float aa = clamp(1.4 * fwidth(height), FILAMENT_ANTIALIAS.x, FILAMENT_ANTIALIAS.y);
+    float thread = smoothstep(threshold - aa, threshold + aa, height);
     detail.coverage = mix(1.0, mix(FILAMENT_COVERAGE_RANGE.x, FILAMENT_COVERAGE_RANGE.y, thread), gain * tear);
     detail.wet_core = gain * smoothstep(WET_CORE_DENSITY.x, WET_CORE_DENSITY.y, density);
-    detail.tilt = (filament.rg - 0.5) * (FILAMENT_SLOPE_GAIN * detail.wet_core);
+    detail.tilt = (filament.ba - 0.5) * (FILAMENT_SLOPE_GAIN * detail.wet_core);
     return detail;
 }
 

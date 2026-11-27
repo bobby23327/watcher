@@ -1,0 +1,13 @@
+[remap]
+
+importer="glsl"
+type="RDShaderFile"
+uid="uid://c3mvmflqpfl16"
+path="res://.godot/imported/align_coastal_surge.glsl-11f2748d0934fcbcbdd4e6bc200213d9.res"
+
+[deps]
+
+source_file="res://world/weather/shore_impact/align_coastal_surge.glsl"
+dest_files=["res://.godot/imported/align_coastal_surge.glsl-11f2748d0934fcbcbdd4e6bc200213d9.res"]
+
+[params]

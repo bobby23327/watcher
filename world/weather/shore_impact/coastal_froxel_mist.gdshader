@@ -15,6 +15,8 @@ const vec3 BILLOW_SCALE_PER_M = vec3(0.106, 0.149, 0.106);
 const vec3 BILLOW_ROLL_PER_SECOND = vec3(0.017, -0.048, 0.012);
 const vec2 LIGHT_SAMPLE_M = vec2(0.9, 2.8);
 const float DIFFUSE_SKY_SCATTER = 0.58;
+const float SECOND_SCATTER_WEIGHT = 0.55;
+const float SKY_RECOVERY = 0.48;
 
 float plume_structure(vec3 coast, float density_m) {
     vec3 parcel = coast * BILLOW_SCALE_PER_M + impact_clock * BILLOW_ROLL_PER_SECOND;
@@ -33,7 +35,10 @@ float canopy_light(vec3 uvw, vec3 size, float density_m) {
     vec3 axis = mist_sun_direction / size;
     float near_density = textureLod(shore_mist_grid, uvw + LIGHT_SAMPLE_M.x * axis, 0.0).r;
     float far_density = textureLod(shore_mist_grid, uvw + LIGHT_SAMPLE_M.y * axis, 0.0).r;
-    return 0.72 + 0.28 * exp(-1.6 * (near_density + far_density));
+    float optical_depth = dot(vec2(near_density, far_density), vec2(LIGHT_SAMPLE_M.x, LIGHT_SAMPLE_M.y - LIGHT_SAMPLE_M.x));
+    float broad = exp(-0.5 * optical_depth);
+    float direct = broad * broad;
+    return mix(SKY_RECOVERY, 1.0, direct + SECOND_SCATTER_WEIGHT * (1.0 - direct) * broad);
 }
 
 vec4 sample_mist(vec3 uvw, vec3 size) {

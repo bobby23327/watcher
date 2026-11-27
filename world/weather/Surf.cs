@@ -69,9 +69,12 @@ public partial class Surf : MultiMeshInstance3D
         _supportsFroxel = RenderingServer.GetCurrentRenderingMethod() == "forward_plus";
         _impacts = new CoastalImpactGpu();
         _draw = new CoastalSprayDraw(this, _impacts.SprayHistory);
+        NodeSignal.Connect(RenderingServer.Singleton, RenderingServer.SignalName.FramePreDraw, this, MethodName.PrepareSprayView);
         ApplyResolution();
         if (_airAt != null) BindAtmosphere(_airAt);
     }
+
+    private void PrepareSprayView() => _draw?.PrepareView();
 
     private void ApplyResolution()
     {
@@ -125,7 +128,7 @@ public partial class Surf : MultiMeshInstance3D
         _air?.Update(clock, GlobalTransform);
         float fogLength = _draw == null ? 0 : SelectMistRenderer(observer);
         _draw?.BindSurface(fft, bed, water, rise);
-        _draw?.Advance(clock, _regionalWind, activity);
+        _draw?.Advance(clock, _regionalWind, activity, tide);
         if (fogLength > 0) _mist.Advance(realSeconds, clock, tide, _regionalWind, activity, observer, fogLength, SurfaceWind);
         if (_overtopping != null)
         {
@@ -170,6 +173,7 @@ public partial class Surf : MultiMeshInstance3D
 
     public override void _ExitTree()
     {
+        NodeSignal.Disconnect(RenderingServer.Singleton, RenderingServer.SignalName.FramePreDraw, this, MethodName.PrepareSprayView);
         _overtopping?.Clear();
         _half?.Dispose();
         _half = null;

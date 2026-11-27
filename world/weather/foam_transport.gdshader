@@ -19,6 +19,9 @@ const float SAND_WETTING_PER_SECOND = 2.1;
 const float SAND_DRAINAGE_PER_SECOND = 0.79;
 const float FILM_YIELD = 0.27;
 const float BREAKER_SUPPLY_PER_SECOND = 3.2;
+const vec2 RETURN_FLIGHT_S = vec2(0.48, 1.28);
+const vec2 RETURN_REACH_M = vec2(2.1, 4.4);
+const float RETURN_DRAIN_S = 2.6;
 const vec2 PLUNGE_LANDING_DEPTH_M = vec2(0.55, 2.50);
 const vec2 WET_MARGIN_METERS = vec2(-0.7, 1.0);
 const int SURFACE_INVERSE_STEPS = 3;
@@ -172,6 +175,20 @@ float surface_breaking(FoamSurface surface, float depth_m) {
 	return crest_front_breaking(surface.source, instability);
 }
 
+float returning_rock_foam(CoastContact hit) {
+	if (hit.kind != COAST_WALL || hit.energy <= 0.0) return 0.0;
+	float age = hit.age - mix(RETURN_FLIGHT_S.x, RETURN_FLIGHT_S.y, hit.energy);
+	if (age <= 0.0 || age >= RETURN_DRAIN_S) return 0.0;
+	vec2 tangent = vec2(-hit.outward.y, hit.outward.x);
+	float across = dot(hit.offset, tangent), seaward = dot(hit.offset, hit.outward);
+	float front = mix(RETURN_REACH_M.x, RETURN_REACH_M.y, hit.energy) * (1.0 - exp(-1.25 * age));
+	float side = 1.0 - smoothstep(0.6, 2.7, abs(across));
+	float distance_m = abs(seaward - front * mix(0.66, 1.0, side));
+	float water = smoothstep(-0.2, 0.45, seaward) * (1.0 - smoothstep(4.0, 4.85, length(hit.offset)));
+	float pulse = smoothstep(0.0, 0.30, age) * (1.0 - smoothstep(0.90, RETURN_DRAIN_S, age));
+	return hit.energy * water * side * pulse * (1.0 - smoothstep(0.25, 1.20, distance_m));
+}
+
 void fragment() {
 	vec2 p = (UV - 0.5) * FOAM_DOMAIN_METERS;
 	float coast = surveyed_shore_distance(p);
@@ -191,6 +208,7 @@ void fragment() {
 		sand = sand_memory(column, bed.g, UV);
 		CoastContact strike = coast_impact(p, wave_clock);
 		float impact = strike.isolated_rock ? islet_breaker(strike, shore_wave_heading, 0.0) : coast_foam_supply(strike);
+		impact = max(impact, returning_rock_foam(strike));
 		vec3 wall = rock_section(p, mean_y + surface.displacement.y);
 		float source;
 		vec3 previous = advected_foam(p, surface, SCREEN_PIXEL_SIZE.x * FOAM_DOMAIN_METERS, wall, source);

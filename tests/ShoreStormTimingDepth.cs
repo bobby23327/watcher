@@ -7,7 +7,6 @@ internal partial class ShoreStormTimingDepth : CompositorEffect
     internal readonly Texture2Drd Snapshot = new();
     internal Rid ExpectedTarget;
     internal Vector2I ExpectedSize;
-    internal ShoreStormTimingQueries Queries;
     internal volatile int Publications;
     internal volatile int CapturedFrame = -1;
     private int _requested;
@@ -27,7 +26,6 @@ internal partial class ShoreStormTimingDepth : CompositorEffect
     {
         using var buffers = (RenderSceneBuffersRD)data.GetRenderSceneBuffers();
         if (buffers.GetRenderTarget() != ExpectedTarget) return;
-        if (EffectCallbackType == EffectCallbackTypeEnum.PreTransparent) Queries.MarkHalf();
         if (Interlocked.Exchange(ref _requested, 0) == 0) return;
         if (buffers.GetInternalSize() != ExpectedSize || buffers.GetViewCount() != 1)
             throw new InvalidOperationException("Full-resolution spray timing requires a mono camera at native resolution.");

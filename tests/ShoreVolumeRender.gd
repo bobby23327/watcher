@@ -15,13 +15,21 @@ const MIST_VIEW_HEIGHT_M := 6.0
 const MIST_WIND_MPS := 6.0
 const TEST_WATER_RISE_M := 1.0
 const SURGE_LEAD_LANE := 6
-const SURGE_APRON_LANE := 8
+const SURFACE_RETURN_SLOT := 8
 const SURGE_VEIL_LANE := 9
-const SURGE_LANES := [0, SURGE_LEAD_LANE, 7, SURGE_APRON_LANE, SURGE_VEIL_LANE]
+const SURGE_LANES := [0, SURGE_LEAD_LANE, 7, SURGE_VEIL_LANE]
 const HISTORY_SIDE := 256
 const HISTORY_SLOTS := 3
 const HISTORY_BANDS := 2
 const LANES_PER_SLOT := 10
+const CREST_INSTANCE_BASE := HISTORY_SLOTS * LANES_PER_SLOT
+const CREST_CAPTURE_SIDE := 480
+const CREST_FOCUS_M := Vector3(0.0, 7.0, 4.0)
+const CORE_DEPTH_M := 1.25
+const BODY_STATIONS := 23
+const BODY_SECTORS := 24
+const BODY_TRIANGLE_INDICES := BODY_STATIONS * BODY_SECTORS * 6
+const BODY_VERTICES := BODY_STATIONS * BODY_SECTORS + 2
 const SURGE_VIEW_HEIGHT_M := 42.0
 const SURGE_INTERVAL_S := 0.10
 const SURGE_TAIL_S := 6.7
@@ -84,6 +92,7 @@ var eye := Camera3D.new()
 var spray := MultiMeshInstance3D.new()
 var plate := MeshInstance3D.new()
 var sun := DirectionalLight3D.new()
+var crest_mesh: Mesh
 
 
 func _initialize() -> void:
@@ -102,31 +111,13 @@ func run() -> void:
 			push_error("Coastal spray failed at camera direction %s." % direction)
 			quit(1)
 			return
-	if not await check_column_normals():
-		push_error("The water column's baked normals did not respond to sky and grazing light.")
-		quit(1)
-		return
-	if not await check_filament_detail():
-		push_error("Near spray lost its filament contrast or no longer follows the baked flow.")
-		quit(1)
-		return
-	if not await check_mist_drift():
-		push_error("Coastal mist did not follow the FFT waterline and wind in the rendered view.")
-		quit(1)
-		return
-	if not await check_surge():
-		push_error("Storm whitewater failed continuity, shape diversity, terrain contact or root feathering.")
-		quit(1)
-		return
-	if not await check_overhead():
-		push_error("Cliff view lost seaward whitewater coverage or mist thickness.")
-		quit(1)
-		return
-	if not await check_mist_lighting():
-		push_error("The spray volume did not respond to side and back lighting.")
-		quit(1)
-		return
-	print("Coastal spray passed roll, relighting, mist drift, surge history, fade, shape, terrain, water contact and overhead depth.")
+	for probe: Callable in [check_column_normals, check_filament_detail, check_mist_drift, check_surge,
+			check_overhead, check_mist_lighting, check_crest_volume]:
+		if not await probe.call():
+			push_error("Coastal spray regression failed in %s." % probe.get_method())
+			quit(1)
+			return
+	print("Coastal spray passed lighting, history, contact, overhead depth, core parallax and ballistic crest checks.")
 	quit()
 
 
@@ -162,6 +153,7 @@ func set_up_spray() -> void:
 	var station := preload("res://world/watch_station.tscn").instantiate() as Node3D
 	root.add_child(station)
 	var surf := station.get_node("Weather/Sea/Surf") as MultiMeshInstance3D
+	crest_mesh = (surf.get_node("SurgeCrests") as MultiMeshInstance3D).multimesh.mesh
 	var material := surf.material_override.duplicate() as ShaderMaterial
 	var burst := MultiMesh.new()
 	burst.transform_format = MultiMesh.TRANSFORM_3D
@@ -171,6 +163,8 @@ func set_up_spray() -> void:
 	burst.set_instance_transform(0, Transform3D.IDENTITY)
 	burst.set_instance_custom_data(0, Color(0.0, TEST_ENERGY, 0.0, 0.36))
 	material.set_shader_parameter("use_spray_history", false)
+	material.set_shader_parameter("use_crest_selection", false)
+	material.set_shader_parameter("crest_selection", null)
 	material.set_shader_parameter("has_coastal_wind", false)
 	material.set_shader_parameter("coastal_wind_field", null)
 	material.set_shader_parameter("coastal_spray_history", null)
@@ -380,6 +374,127 @@ func set_surge_environment(material: ShaderMaterial) -> void:
 	material.set_shader_parameter("spray_activity", 1.0)
 
 
+func check_crest_volume() -> bool:
+	var material := spray.material_override as ShaderMaterial
+	set_surge_environment(material)
+	field.size = Vector2i.ONE * CREST_CAPTURE_SIDE
+	eye.set_orthogonal(18.0, 0.05, 120.0)
+	eye.look_at_from_position(CREST_FOCUS_M + Vector3(8, 6, 8), CREST_FOCUS_M)
+	material.set_shader_parameter("coastal_sky_fill", Vector3(0.72, 0.82, 0.90))
+	plate.hide()
+	spray.hide()
+	var bare := await capture()
+	spray.show()
+	set_surge_history([CROWN], [DEEP_HEAD_ON], [SURGE_LEAD_LANE])
+	material.set_shader_parameter("surge_core_depth_m", 0.0)
+	var flat := await surge_at(SURGE_FORM_AGE_S)
+	material.set_shader_parameter("surge_core_depth_m", CORE_DEPTH_M)
+	var folded := await capture()
+	var core := changed_crest_pixels(folded, flat)
+	save_optics_frame(flat, "crest-core-flat")
+	save_optics_frame(folded, "crest-core-parallax")
+	var drops := await check_rim_geometry(bare)
+	print("Oblique water core shifted %d pixels." % core)
+	return core > 100 and drops
+
+
+func check_rim_geometry(bare: Image) -> bool:
+	var sheet := spray.multimesh.mesh
+	set_surge_history([CROWN], [DEEP_HEAD_ON], [CREST_INSTANCE_BASE])
+	var body := water_body_mesh()
+	if not check_closed_body(body): return false
+	spray.multimesh.mesh = body
+	var water := await surge_at(SURGE_FORM_AGE_S)
+	spray.multimesh.mesh = crest_mesh
+	var rim := await capture()
+	var detached := changed_crest_pixels(rim, water, bare)
+	save_optics_frame(rim, "crest-body-and-drops")
+	var split := await check_native_core_split(sheet)
+	spray.multimesh.mesh = body
+	var views := await check_water_body_views(bare)
+	eye.look_at_from_position(CREST_FOCUS_M + Vector3(0, 8, 68), CREST_FOCUS_M)
+	var distant := changed_crest_pixels(await capture(), bare)
+	spray.multimesh.mesh = sheet
+	print("Detached ballistic pixels %d, water geometry beyond 64 m %d." % [detached, distant])
+	return detached > 30 and distant == 0 and split and views
+
+
+func water_body_mesh() -> Mesh:
+	var arrays := crest_mesh.surface_get_arrays(0)
+	var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+	arrays[Mesh.ARRAY_INDEX] = indices.slice(0, BODY_TRIANGLE_INDICES)
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	return mesh
+
+
+func check_closed_body(mesh: Mesh) -> bool:
+	var material := spray.material_override as ShaderMaterial
+	var atlas: Texture2D = material.get_shader_parameter("surge_body")
+	var data := atlas.get_image()
+	var indices: PackedInt32Array = mesh.surface_get_arrays(0)[Mesh.ARRAY_INDEX]
+	var edges := {}
+	var volume := 0.0
+	for tri in range(0, indices.size(), 3):
+		var face := PackedVector3Array()
+		for corner in 3:
+			var a := indices[tri + corner]
+			var b := indices[tri + (corner + 1) % 3]
+			var edge := Vector2i(mini(a,b), maxi(a,b))
+			edges[edge] = edges.get(edge, 0) + (1 if a < b else -1)
+			var p := data.get_pixel(a, 10)
+			face.append(Vector3(p.r, -p.g, p.b))
+		volume += face[0].dot(face[1].cross(face[2])) / 6.0
+	print("Closed water mesh has %d faces, normalized enclosed volume %.4f." % [indices.size()/3, absf(volume)])
+	return edges.size() == indices.size()/2 and edges.values().all(func(balance: int) -> bool: return balance == 0) and absf(volume) > 0.01
+
+
+func check_water_body_views(bare: Image) -> bool:
+	eye.set_orthogonal(35.0, 0.05, 120.0)
+	var center := Vector3(2.0, 12.0, 5.0)
+	var passed := true
+	for direction: Vector3 in [Vector3.BACK, Vector3.RIGHT, Vector3.UP, Vector3.FORWARD]:
+		var up := Vector3.FORWARD if direction == Vector3.UP else Vector3.UP
+		eye.look_at_from_position(center + direction * 25.0, center, up)
+		var sample := await capture()
+		var area := changed_crest_pixels(sample, bare)
+		var view_name := "overhead" if direction == Vector3.UP else ("side" if direction == Vector3.RIGHT else ("back" if direction == Vector3.FORWARD else "front"))
+		save_optics_frame(sample, "water-body-" + view_name)
+		print("Water body %s silhouette %d pixels." % [view_name, area])
+		passed = passed and area > 650
+	return passed
+
+
+func check_native_core_split(sheet: Mesh) -> bool:
+	var material := spray.material_override as ShaderMaterial
+	var at := eye.global_position
+	material.set_shader_parameter("native_crest_observer", Vector4(at.x, at.y, at.z, 1))
+	var half := half_spray_material(material)
+	spray.multimesh.mesh = sheet
+	spray.material_override = half
+	set_surge_history([CROWN], [DEEP_HEAD_ON], [SURGE_LEAD_LANE])
+	var fringe := await capture()
+	half.set_shader_parameter("native_crest_observer", Vector4.ZERO)
+	var transferred := changed_crest_pixels(fringe, await capture())
+	material.set_shader_parameter("native_crest_observer", Vector4.ZERO)
+	spray.material_override = material
+	set_surge_history([CROWN], [DEEP_HEAD_ON], [CREST_INSTANCE_BASE])
+	spray.multimesh.mesh = crest_mesh
+	print("Half-resolution fringe handed %d dense pixels to the native water body." % transferred)
+	return transferred > 100
+
+
+func changed_crest_pixels(a: Image, b: Image, background: Image = null) -> int:
+	var changed := 0
+	for y in a.get_height():
+		for x in a.get_width():
+			var before := b.get_pixel(x, y).get_luminance()
+			if background != null and absf(before - background.get_pixel(x, y).get_luminance()) > 0.018: continue
+			if absf(a.get_pixel(x, y).get_luminance() - before) > 0.018:
+				changed += 1
+	return changed
+
+
 func set_surge_history(contacts: Array[Color], shores: Array[Color], lanes: Array = SURGE_LANES) -> void:
 	var history := Image.create_empty(HISTORY_SIDE, HISTORY_SIDE * HISTORY_SLOTS * HISTORY_BANDS, false, Image.FORMAT_RGBAF)
 	var pixel := HISTORY_SIDE / 2
@@ -393,7 +508,8 @@ func set_surge_history(contacts: Array[Color], shores: Array[Color], lanes: Arra
 			var instance := slot * lanes.size() + lane_index
 			spray.multimesh.set_instance_transform(instance, Transform3D.IDENTITY)
 			var lane: int = lanes[lane_index]
-			spray.multimesh.set_instance_custom_data(instance, Color(0.0, 0.0, slot * LANES_PER_SLOT + lane, 0.0))
+			var key := CREST_INSTANCE_BASE + slot if lane == CREST_INSTANCE_BASE else slot * LANES_PER_SLOT + lane
+			spray.multimesh.set_instance_custom_data(instance, Color(0.0, 0.0, key, 0.0))
 	var material := spray.material_override as ShaderMaterial
 	material.set_shader_parameter("coastal_spray_history", ImageTexture.create_from_image(history))
 
@@ -599,7 +715,7 @@ func check_overhead_sheets(full: ShaderMaterial, bare: Image) -> bool:
 	var passed := true
 	for material: ShaderMaterial in [full, half_spray_material(full)]:
 		spray.material_override = material
-		for lane in [SURGE_LEAD_LANE, SURGE_APRON_LANE]:
+		for lane in [SURGE_LEAD_LANE, SURFACE_RETURN_SLOT]:
 			set_surge_history([CROWN], [DEEP_HEAD_ON], [lane])
 			var frame := await surge_at(SURGE_FORM_AGE_S)
 			var coverage := above_shore_signal(frame, bare)
@@ -607,7 +723,8 @@ func check_overhead_sheets(full: ShaderMaterial, bare: Image) -> bool:
 			print("Overhead %s lane %d: signal %.2f, seaward %.1f%%" % [material.shader.resource_path,
 					lane, coverage.x + coverage.y, share * 100.0])
 			save_surge_frame(frame, "overhead-%s-%d" % [material.shader.resource_path.get_file().get_basename(), lane])
-			passed = passed and coverage.y > MIN_OVERHEAD_SIGNAL and share > MIN_SEAWARD_SHARE
+			if lane == SURFACE_RETURN_SLOT: passed = passed and coverage.x + coverage.y == 0.0
+			else: passed = passed and coverage.y > MIN_OVERHEAD_SIGNAL and share > MIN_SEAWARD_SHARE
 	spray.material_override = full
 	return passed
 

@@ -12,9 +12,8 @@ internal sealed class ShoreStormTiming : IDisposable
     private readonly Viewport _source;
     private readonly SubViewport _view;
     private readonly ShoreStormTimingDepth _opaque, _afterWater;
-    private readonly MultiMeshInstance3D _sheets;
+    private readonly MultiMeshInstance3D _sheets, _crests, _nativeCrests;
     private readonly ShoreStormTimingQueries _queries = new();
-    private readonly Compositor _originalFx;
     private readonly HashSet<(string, int)> _keys = [];
     private readonly HashSet<(string, Surf.SprayResolution)> _warm = [];
     private readonly List<VisualInstance3D> _litSources = [];
@@ -33,38 +32,29 @@ internal sealed class ShoreStormTiming : IDisposable
             throw new ArgumentException("Spray timing requires an isolated probe layer and single-sample main color/depth.");
         _originalMode = surf.Resolution;
         _originalMeasure = ShoreSprayResolveEffect.MeasureGpu;
-        _originalFx = camera.Compositor;
         _surf.Resolution = Surf.SprayResolution.Full;
-        (_opaque, _afterWater) = InstallRecorders();
         _view = CreateView();
+        _opaque = Recorder(CompositorEffect.EffectCallbackTypeEnum.PreTransparent);
+        _afterWater = Recorder(CompositorEffect.EffectCallbackTypeEnum.PostTransparent);
         _probe = CreateCamera();
         _view.AddChild(_probe);
         _view.AddChild(DepthPlate());
         _sheets = ProbeSheets();
         _view.AddChild(_sheets);
+        _nativeCrests = _surf.GetNode<MultiMeshInstance3D>("SurgeCrests");
+        _crests = new MultiMeshInstance3D { Layers = TimingLayer, CustomAabb = _surf.CustomAabb,
+            MaterialOverride = _sheets.MaterialOverride, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
+        _view.AddChild(_crests);
         ShoreSprayResolveEffect.MeasureGpu = true;
     }
 
-    private (ShoreStormTimingDepth, ShoreStormTimingDepth) InstallRecorders()
-    {
-        var opaque = Recorder(CompositorEffect.EffectCallbackTypeEnum.PreTransparent);
-        var afterWater = Recorder(CompositorEffect.EffectCallbackTypeEnum.PostTransparent);
-        var effects = new Godot.Collections.Array<CompositorEffect>();
-        effects.Add(opaque);
-        effects.Add(afterWater);
-        if (_originalFx != null)
-            foreach (var effect in _originalFx.CompositorEffects) effects.Add(effect);
-        _eye.Compositor = new Compositor { CompositorEffects = effects };
-        return (opaque, afterWater);
-    }
-
     private ShoreStormTimingDepth Recorder(CompositorEffect.EffectCallbackTypeEnum stage) => new() {
-        ExpectedSize = (Vector2I)_source.GetTexture().GetSize(), Queries = _queries, EffectCallbackType = stage,
-        ExpectedTarget = RenderingServer.ViewportGetRenderTarget(_source.GetViewportRid()) };
+        ExpectedSize = _view.Size, EffectCallbackType = stage,
+        ExpectedTarget = RenderingServer.ViewportGetRenderTarget(_view.GetViewportRid()) };
 
     private SubViewport CreateView()
     {
-        var view = new SubViewport { Name = "NativeSprayTiming", Size = _opaque.ExpectedSize,
+        var view = new SubViewport { Name = "NativeSprayTiming", Size = (Vector2I)_source.GetTexture().GetSize(),
             World3D = _eye.GetWorld3D(), Msaa3D = _source.Msaa3D, Scaling3DScale = 1,
             RenderTargetUpdateMode = SubViewport.UpdateMode.Disabled };
         _source.AddChild(view);
@@ -73,12 +63,13 @@ internal sealed class ShoreStormTiming : IDisposable
 
     private Camera3D CreateCamera()
     {
-        var effects = new Godot.Collections.Array<CompositorEffect>();
+        Godot.Collections.Array<CompositorEffect> effects = [_opaque, _afterWater];
         var begin = CompositorEffect.EffectCallbackTypeEnum.PreTransparent;
         var end = CompositorEffect.EffectCallbackTypeEnum.PostTransparent;
         foreach (var stage in new[] { begin, end })
             effects.Add(new ShoreStormTimingMarker { Queries = _queries, EffectCallbackType = stage });
         return new Camera3D { Name = "ClippedNativeSpray", CullMask = TimingLayer,
+            PhysicsInterpolationMode = Node.PhysicsInterpolationModeEnum.Off,
             Environment = _eye.Environment, Attributes = _eye.Attributes, Compositor = new Compositor { CompositorEffects = effects } };
     }
 
@@ -119,6 +110,9 @@ internal sealed class ShoreStormTiming : IDisposable
         }
         _sheets.Multimesh = _surf.Multimesh;
         _sheets.GlobalTransform = _surf.GlobalTransform;
+        _crests.Multimesh = _nativeCrests.Multimesh;
+        _crests.GlobalTransform = _nativeCrests.GlobalTransform;
+        _crests.Visible = _nativeCrests.IsVisibleInTree();
     }
 
     internal async Task Measure(string scene, int sample)
@@ -127,6 +121,7 @@ internal sealed class ShoreStormTiming : IDisposable
             throw new ArgumentException($"Invalid or repeated spray timing key {scene}/{sample}.");
         var start = sample % 2 == 0 ? Surf.SprayResolution.Full : Surf.SprayResolution.Half;
         var other = start == Surf.SprayResolution.Full ? Surf.SprayResolution.Half : Surf.SprayResolution.Full;
+        await PrepareFrozenDepth();
         await MeasureMode(scene, sample, start);
         await MeasureMode(scene, sample, other);
         _surf.Resolution = Surf.SprayResolution.Full;
@@ -135,8 +130,10 @@ internal sealed class ShoreStormTiming : IDisposable
     private async Task MeasureMode(string scene, int sample, Surf.SprayResolution mode)
     {
         _surf.Resolution = mode;
-        if (mode == Surf.SprayResolution.Full) await PrepareFull();
-        else PrepareHalf();
+        CopyNativeInputs();
+        _sheets.Visible = mode == Surf.SprayResolution.Full;
+        _view.RenderTargetUpdateMode = SubViewport.UpdateMode.Always;
+        if (mode == Surf.SprayResolution.Half) PrepareHalf();
         bool first = _warm.Add((scene, mode));
         await Frames(first ? PipelineWarmupFrames : ModeSettleFrames);
         if (mode == Surf.SprayResolution.Full && first) await ValidateNativeDraw();
@@ -147,21 +144,35 @@ internal sealed class ShoreStormTiming : IDisposable
         _view.RenderTargetUpdateMode = SubViewport.UpdateMode.Disabled;
     }
 
-    private async Task PrepareFull()
+    private async Task PrepareFrozenDepth()
     {
-        CopyNativeInputs();
+        _surf.Resolution = Surf.SprayResolution.Full;
         WaterlineView.AlignProjection(_probe, _eye, _eye.Far);
         _probe.Environment = _eye.Environment;
         _probe.Attributes = _eye.Attributes;
         MarkLighting();
+        // The opaque scene and the depth-writing ocean are identical for both modes of this frozen shot.
+        _probe.CullMask = _eye.CullMask;
+        _view.RenderTargetUpdateMode = SubViewport.UpdateMode.Always;
+        await CaptureDepthPair();
+        _probe.CullMask = TimingLayer;
+    }
+
+    private async Task CaptureDepthPair()
+    {
         int priorOpaque = _opaque.Publications, priorWater = _afterWater.Publications;
-        _opaque.RequestSnapshot();
-        _afterWater.RequestSnapshot();
-        await Frames(2);
+        RenderingServer.CallOnRenderThread(Callable.From(() =>
+        {
+            _opaque.RequestSnapshot();
+            _afterWater.RequestSnapshot();
+        }));
+        int limit = (int)RenderingServer.GetRenderingDevice().GetFrameDelay() + ModeSettleFrames;
+        for (int frame = 0; frame < limit && (_opaque.Publications == priorOpaque || _afterWater.Publications == priorWater); frame++)
+            await Frames(1);
         if (_opaque.Publications != priorOpaque + 1 || _afterWater.Publications != priorWater + 1 ||
             _opaque.CapturedFrame != _afterWater.CapturedFrame)
-            throw new InvalidOperationException("Missing paired opaque and post-water depth from the same display frame.");
-        _view.RenderTargetUpdateMode = SubViewport.UpdateMode.Always;
+            throw new InvalidOperationException($"Missing paired source depth. Opaque {_opaque.Publications}/{priorOpaque} at {_opaque.CapturedFrame}, " +
+                $"water {_afterWater.Publications}/{priorWater} at {_afterWater.CapturedFrame}.");
     }
 
     private void PrepareHalf()
@@ -225,7 +236,6 @@ internal sealed class ShoreStormTiming : IDisposable
     public void Dispose()
     {
         _surf.Resolution = Surf.SprayResolution.Full;
-        _eye.Compositor = _originalFx;
         foreach (var visual in _litSources)
             if (GodotObject.IsInstanceValid(visual)) visual.Layers &= ~TimingLayer;
         foreach (var light in _illuminating)

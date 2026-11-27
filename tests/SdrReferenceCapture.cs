@@ -13,11 +13,12 @@ public partial class SdrReferenceCapture : RefCounted
         return capture.SavePng(path);
     }
 
-    public static Image Read(Window window)
+    public static Image Read(Viewport viewport)
     {
-        if (DisplayServer.HasFeature(DisplayServer.Feature.HdrOutput) && DisplayServer.WindowIsHdrOutputEnabled(window.GetWindowId()))
+        if (viewport is Window window && DisplayServer.HasFeature(DisplayServer.Feature.HdrOutput) &&
+            DisplayServer.WindowIsHdrOutputEnabled(window.GetWindowId()))
             throw new InvalidOperationException("An SDR reference requires SDR window output.");
-        var source = window.GetTexture().GetImage();
+        var source = viewport.GetTexture().GetImage();
         if (source.GetFormat() is Image.Format.Rgb8 or Image.Format.Rgba8)
             return source;
         using (source)

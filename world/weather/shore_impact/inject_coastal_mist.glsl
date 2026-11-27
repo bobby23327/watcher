@@ -29,12 +29,14 @@ const vec2 IMPACT_DENSITY_PER_M = vec2(0.10, 0.30);
 const vec2 VEIL_DENSITY_PER_M = vec2(0.14, 0.43);
 const vec3 IMPACT_MIN_RADIUS_M = vec3(0.82, 0.66, 0.82);
 const vec2 CREST_RELEASE_AGE_S = vec2(2.8, 6.1);
+const vec2 ROLL_AMPLITUDE = vec2(0.22, 0.18);
 
 struct Puff {
     vec3 center;
     float density_m;
     vec3 radii;
     float curl;
+    float roll_phase;
 };
 
 shared Puff impact;
@@ -67,7 +69,7 @@ Puff impact_cloud(vec3 origin, vec2 outward, vec2 wind, float age, float life, f
     vec3 radii = vec3(1.25, 0.50, 0.68) + vec3(3.75, 1.20, 2.10) * life;
     radii = max(IMPACT_MIN_RADIUS_M, radii * (0.5 * (0.65 + energy)));
     float density_m = mix(IMPACT_DENSITY_PER_M.x, IMPACT_DENSITY_PER_M.y, energy);
-    return Puff(center, density_m * smoothstep(0.25, 0.47, energy) * cloud_envelope(life, 0.57), radii, 0.19);
+    return Puff(center, density_m * smoothstep(0.25, 0.47, energy) * cloud_envelope(life, 0.57), radii, 0.19, life * 4.1);
 }
 
 Puff surge_cloud(vec3 origin, vec2 outward, vec2 wind, float age, float life, float scale, float slide) {
@@ -80,7 +82,7 @@ Puff surge_cloud(vec3 origin, vec2 outward, vec2 wind, float age, float life, fl
     vec3 radii = mix(vec3(3.6, 1.4, 2.1), vec3(18.5, 9.5, 12.4), scale) * mix(0.32, 0.70, life);
     radii.y *= mix(1.0, 0.54, settling);
     float density_m = mix(VEIL_DENSITY_PER_M.x, VEIL_DENSITY_PER_M.y, scale);
-    return Puff(center, density_m * cloud_envelope(life, 0.39), radii, mix(0.18, 0.38, scale));
+    return Puff(center, density_m * cloud_envelope(life, 0.39), radii, mix(0.18, 0.38, scale), life * 3.7 + slide);
 }
 
 float live_waterline(vec4 contact, ivec2 pixel, float age) {
@@ -131,6 +133,8 @@ void mark_tiles(ivec3 low, ivec3 high, ivec3 grid) {
 float puff_density(Puff puff, vec3 delta, vec2 outward, vec2 tangent) {
     vec3 local = vec3(dot(delta.xz, tangent), delta.y, dot(delta.xz, outward)) / puff.radii;
     local.z -= puff.curl * local.y;
+    vec2 fold = sin(vec2(local.y * 3.4 + local.z, local.x * 3.0 - local.y) + puff.roll_phase);
+    local.xz -= ROLL_AMPLITUDE * fold;
     float core = max(0.0, 1.0 - dot(local, local));
     return puff.density_m * core * core;
 }
@@ -139,7 +143,8 @@ void splat(Puff puff, vec2 outward) {
     puff.density_m *= field.wind_activity.z;
     if (puff.density_m <= MIN_EXTINCTION_PER_M) return;
     vec2 tangent = vec2(outward.y, -outward.x);
-    vec2 wide = abs(tangent) * puff.radii.x + abs(outward) * (puff.radii.z * (1.0 + puff.curl));
+    vec2 wide = abs(tangent) * puff.radii.x * (1.0 + ROLL_AMPLITUDE.x)
+        + abs(outward) * puff.radii.z * (1.0 + puff.curl + ROLL_AMPLITUDE.y);
     vec3 radius = vec3(wide.x, puff.radii.y, wide.y);
     vec3 center = puff.center - field.corner_clock.xyz;
     vec3 voxel = field.voxel_tide.xyz;

@@ -18,7 +18,7 @@ internal sealed class ShoreStormTimingQueries
     private readonly record struct Result(Info Info, ulong Frame, ulong Cpu, ulong Gpu, ulong Draw, ulong Resolve);
     private readonly List<Info> _requests = [];
     private readonly ConcurrentQueue<Frame> _frames = new();
-    private int _full = NoRequest, _half = NoRequest;
+    private int _pending = NoRequest;
     private ulong? _lastCapturedFrame;
 
     internal void Request(string scene, int frame, Surf.SprayResolution mode, Rid view)
@@ -26,31 +26,24 @@ internal sealed class ShoreStormTimingQueries
         CheckIssued();
         int token = _requests.Count;
         _requests.Add(new(scene, frame, mode, view));
-        if (mode == Surf.SprayResolution.Full) Interlocked.Exchange(ref _full, token);
-        else Interlocked.Exchange(ref _half, token);
+        Interlocked.Exchange(ref _pending, token);
     }
 
     internal void CheckIssued()
     {
-        if (Volatile.Read(ref _full) >= 0 || Volatile.Read(ref _half) >= 0)
+        if (Volatile.Read(ref _pending) >= 0)
             throw new InvalidOperationException("The requested spray query did not reach its camera.");
     }
 
     internal void BeginFull()
     {
         var rd = RenderingServer.GetRenderingDevice();
-        int token = Interlocked.Exchange(ref _full, NoRequest);
+        int token = Interlocked.Exchange(ref _pending, NoRequest);
         if (token >= 0) rd.CaptureTimestamp(SamplePrefix + token);
         rd.CaptureTimestamp(FullBegin);
     }
 
     internal void EndFull() => RenderingServer.GetRenderingDevice().CaptureTimestamp(FullEnd);
-
-    internal void MarkHalf()
-    {
-        int token = Interlocked.Exchange(ref _half, NoRequest);
-        if (token >= 0) RenderingServer.GetRenderingDevice().CaptureTimestamp(SamplePrefix + token);
-    }
 
     internal void Poll() => RenderingServer.CallOnRenderThread(Callable.From(Read));
 
@@ -91,8 +84,8 @@ internal sealed class ShoreStormTimingQueries
         int token = int.Parse(tag.Name.AsSpan(SamplePrefix.Length), CultureInfo.InvariantCulture);
         var info = _requests[token];
         bool full = info.Mode == Surf.SprayResolution.Full;
-        ulong draw = full ? Elapsed(frame, FullBegin, FullEnd) :
-            Elapsed(frame, "vp_begin_" + info.View.Id, "vp_end_" + info.View.Id);
+        ulong draw = Elapsed(frame, FullBegin, FullEnd);
+        if (!full) draw += Elapsed(frame, "vp_begin_" + info.View.Id, "vp_end_" + info.View.Id);
         ulong resolve = full ? 0 : Elapsed(frame, ShoreSprayResolveEffect.BeginMarker, ShoreSprayResolveEffect.EndMarker);
         return new(info, frame.Id, tag.Cpu, tag.Gpu, draw, resolve);
     }

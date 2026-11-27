@@ -16,6 +16,7 @@ struct Cell {
     vec2 outward;
     int kind;
     int changed;
+    ivec2 neighbors;
 };
 layout(set = 0, binding = 0, std430) readonly buffer Coast { Cell cells[]; };
 layout(set = 0, binding = 1, rgba32f) uniform image2D impacts;
@@ -218,6 +219,7 @@ void preserve_spray(Cell cell, ivec2 pixel, vec4 hit, vec2 surface, IncomingWave
         // A closely spaced crest can renew surface foam while all airborne bursts are still visible.
         if (previous.z > 0.0 && sea.clock - previous.x < spray_retention(previous, cell.kind == PILE)) continue;
         imageStore(spray_history, address, vec4(hit.xyz, drive));
+        imageStore(spray_history, spray_alignment_pixel(pixel, slot), vec4(0.0));
         imageStore(spray_history, spray_record_pixel(pixel, slot, 1),
             vec4(incoming.along, incoming.incidence, depth, cell.kind == ISOLATED_ROCK ? 1.0 : 0.0));
         return;
@@ -229,6 +231,7 @@ void clear_strikes(ivec2 pixel) {
     imageStore(spent, pixel, uvec4(0));
     imageStore(crest_at_shore, pixel, vec4(0));
     for (int slot = 0; slot < SPRAY_HISTORY_SLOTS; slot++) {
+        imageStore(spray_history, spray_alignment_pixel(pixel, slot), vec4(0.0));
         for (int band = 0; band < SPRAY_HISTORY_BANDS; band++)
             imageStore(spray_history, spray_record_pixel(pixel, slot, band), vec4(0));
     }

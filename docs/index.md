@@ -58,7 +58,7 @@
 | 草甸纹理与植物网格 | [BakeMeadowTextures.cs](../world/island/woodland/BakeMeadowTextures.cs) · [BakeSpecies.cs](../world/island/woodland/BakeSpecies.cs) | 调整草皮纹理或松树/草丛形态后 |
 | 海岸实体接地装饰 `world/coastal_detail/baked/` | 在 `WatchStation/CoastalDetails` 检查器点击 `Bake coastal details`（图形模式） | 修改 `GeneratorRevision`、摆放算法或宿主网格后；详见[海岸细节](tasks/coastal-details.md) |
 | 灯塔体素反弹光 `VoxelGI` | [BakeBeaconBounce.cs](../world/lighting/bounce/BakeBeaconBounce.cs)（需 Forward+） | 调整近崖或灯室静态表面与颜料反射率后 |
-| 拍岸浪花序列帧 | `python world/weather/shore_impact/authoring/bake_shore_spray.py` | 调整水片粒子模拟参数时；详见[序列帧烘焙](tasks/shore-spray-bake.md) |
+| 拍岸浪花序列帧 | `python world/weather/shore_impact/authoring/bake_shore_spray.py` 生成普通水片，加 `--surge` 生成强浪图集、裁切轮廓和发射边缘 | 修改三维粒子模拟后还需用 [bake_surge_body.py](../world/weather/shore_impact/authoring/bake_surge_body.py) 重烘闭合水体。独立的高频液丝纹理由 [bake_spray_filaments.py](../world/weather/shore_impact/authoring/bake_spray_filaments.py) 生成。[现行采样约定](guides/storm-effects.md#拍岸飞沫与浪尖飞沫) |
 | 灯塔 / 港口 / 航行小艇 / 设施模型 | `node world/lighthouse/source/bake.mjs` · `node world/harbour/model_source/bake_voyage.mjs` · `node world/voyage/authoring/bake_kittiwake.mjs` · `node world/instruments/authoring/build.mjs` | 调整对应程序化模型脚本后；含索桥音频 `node world/soundscape/rope_strain/source/render_strain.mjs` |
 
 ## 四、现行专题指南（10 篇）

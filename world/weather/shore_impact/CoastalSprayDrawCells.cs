@@ -5,9 +5,9 @@ using System.Runtime.InteropServices;
 
 internal static class CoastalSprayDrawCells
 {
-    private enum Sheet { Column, PileRing, Mist, FirstDrop, SecondDrop, ThirdDrop, SurgeLead, SurgeFlank, SurgeApron, SurgeVeil }
-    private const int SheetCount = (int)Sheet.SurgeVeil + 1;
-    internal const int MaximumSheetsPerCell = (SheetCount - 1) * CoastalImpactGpu.SpraySlots;
+    private enum Sheet { Column, PileRing, Mist, FirstDrop, SecondDrop, ThirdDrop, SurgeLead, SurgeFlank, SurfaceReturn, SurgeVeil }
+    internal const int SheetCount = (int)Sheet.SurgeVeil + 1;
+    internal const int MaximumSheetsPerCell = (SheetCount - 2) * CoastalImpactGpu.SpraySlots;
     private const int VectorsPerInstance = 4;
 
     internal static MultiMesh Build(CoastalImpactCell[] cells, Mesh cutout, Aabb bounds, bool includeMist = true)
@@ -35,6 +35,7 @@ internal static class CoastalSprayDrawCells
         Append(data, cell, Sheet.Column, slot);
         for (var sheet = Sheet.Mist; sheet <= Sheet.SurgeVeil; sheet++)
         {
+            if (sheet == Sheet.SurfaceReturn) continue;
             if (!includeMist && sheet is Sheet.Mist or Sheet.SurgeVeil) continue;
             Append(data, cell, sheet, slot);
         }

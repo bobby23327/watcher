@@ -5,8 +5,10 @@ internal sealed class CoastalSprayDraw : IDisposable
 {
     private const string AssetRoot = "res://world/weather/shore_impact/";
     private const int AfterSeaPriority = 2;
+    private const int SurgeForms = 8, FramesPerSurge = 16;
     private static readonly StringName SkyFill = "coastal_sky_fill";
     private static readonly StringName MistLightDirection = "spray_mist_light_direction";
+    private static readonly StringName NativeObserver = "native_crest_observer";
     private static readonly Aabb FlightBounds = new(new Vector3(-192, -12, -192), new Vector3(384, 94, 384));
     private static readonly StringName[] SurfaceInputs =
         ["u_TideLevel", "orbital_steepness", "particle_wave_field", "particle_wave_times", "particle_wave_gain"];
@@ -14,11 +16,14 @@ internal sealed class CoastalSprayDraw : IDisposable
     private readonly ShaderMaterial _spray;
     private ShaderMaterial _offscreen, _mistContact;
     private readonly CoastalSprayDrawIndirect _indirect;
+    private readonly CoastalSurgeCrests _crests;
     private readonly Mesh _cutout;
     private Transform3D _coast;
     private Texture2D _bed;
     private float _seaRise = float.NaN;
-    private bool _froxelMist;
+    private bool _froxelMist, _hasFrame;
+    private float _clock, _activity, _tide;
+    private Vector4 _nativeObserver;
     private RockWaterlineField _rock;
 
     public CoastalSprayDraw(Surf owner, Texture2Drd history)
@@ -34,6 +39,7 @@ internal sealed class CoastalSprayDraw : IDisposable
             _indirect = new CoastalSprayDrawIndirect(history, owner, _cutout, FlightBounds);
         owner.CustomAabb = FlightBounds;
         owner.MaterialOverride = _spray;
+        _crests = new CoastalSurgeCrests(owner, _spray, history);
     }
 
     private static ShaderMaterial LoadSpray()
@@ -49,13 +55,28 @@ internal sealed class CoastalSprayDraw : IDisposable
             if (image == null) throw new InvalidOperationException($"Missing impact spray atlas {atlas}.");
             material.SetShaderParameter(atlas, image);
         }
-        var filaments = ResourceLoader.Load<Texture2D>("res://world/weather/wind_sea_detail.res")
+        var rim = ResourceLoader.Load<Texture2D>(AssetRoot + "art/surge_rim.png")
+            ?? throw new InvalidOperationException("The coastal surge cutouts and launch rims are missing.");
+        material.SetShaderParameter("surge_rim", rim);
+        BindWaterBody(material);
+        var filaments = ResourceLoader.Load<Texture2D>(AssetRoot + "art/spray_filaments.png")
             ?? throw new InvalidOperationException("The coastal spray filament field is missing.");
         var billows = ResourceLoader.Load<Texture3D>("res://world/weather/cloud_billows.res")
             ?? throw new InvalidOperationException("The coastal spray billow field is missing.");
         material.SetShaderParameter("spray_filaments", filaments);
         material.SetShaderParameter("spray_billows", billows);
+        material.SetShaderParameter("mist_blue_noise", GD.Load<Texture2D>("res://world/weather/cloud_rendering/cloud_blue_noise.png")
+            ?? throw new InvalidOperationException("The coastal mist sampling sequence is missing."));
         return material;
+    }
+
+    private static void BindWaterBody(ShaderMaterial material)
+    {
+        var atlas = GD.Load<Texture2D>(AssetRoot + "art/surge_body.png")
+            ?? throw new InvalidOperationException("Missing reconstructed coastal water surfaces.");
+        if (atlas.GetWidth() != 2 * CoastalSurgeCrests.BodyVertices || atlas.GetHeight() != SurgeForms * FramesPerSurge)
+            throw new InvalidOperationException($"Unexpected coastal water surface atlas size {atlas.GetSize()}.");
+        material.SetShaderParameter("surge_body", atlas);
     }
 
     private static ArrayMesh Cutout()
@@ -153,16 +174,17 @@ internal sealed class CoastalSprayDraw : IDisposable
     {
         if (_froxelMist == enabled) return;
         _froxelMist = enabled;
-        if (_indirect == null) Rebuild(cells);
+        if (_indirect == null) _owner.Multimesh = CoastalSprayDrawCells.Build(cells, _cutout, FlightBounds, includeMist: !enabled);
     }
 
     public void Rebuild(CoastalImpactCell[] cells)
     {
+        _crests.Rebuild(cells);
         if (_indirect != null) _indirect.Rebuild(cells);
         else _owner.Multimesh = CoastalSprayDrawCells.Build(cells, _cutout, FlightBounds, includeMist: !_froxelMist);
     }
 
-    public void Advance(float clock, Vector2 windMps, float activity)
+    public void Advance(float clock, Vector2 windMps, float activity, float tide)
     {
         if (!float.IsFinite(clock) || !windMps.IsFinite() || !(activity >= 0 && activity <= 1))
             throw new ArgumentOutOfRangeException(nameof(clock), "Invalid coastal spray forcing.");
@@ -175,11 +197,25 @@ internal sealed class CoastalSprayDraw : IDisposable
             SetInput("coast_from_world", coast.AffineInverse());
             _coast = coast;
         }
-        if (_indirect == null) return;
+        (_clock, _activity, _tide) = (clock, activity, tide);
+        _hasFrame = true;
+    }
+
+    internal void PrepareView()
+    {
+        if (!_hasFrame || !_owner.IsVisibleInTree()) return;
         var observer = _owner.GetViewport().GetCamera3D();
-        // Editor previews without an observer retain the main sheet and omit close-up detail.
-        var eye = observer == null ? new Vector3(0, FlightBounds.End.Y + 100, 0) : _owner.ToLocal(observer.GlobalPosition);
-        _indirect.Advance(clock, activity, eye, includeMist: !_froxelMist);
+        // Camera movement and resolution changes also apply when a photograph freezes the wave clock.
+        var world = observer == null ? _owner.ToGlobal(FlightBounds.End + Vector3.Up * 100) : observer.GetCameraTransform().Origin;
+        var eye = _owner.ToLocal(world);
+        var native = observer != null ? new Vector4(world.X, world.Y, world.Z, 1) : Vector4.Zero;
+        if (_nativeObserver != native)
+        {
+            _nativeObserver = native;
+            SetInput(NativeObserver, native);
+        }
+        _indirect?.Advance(_clock, _activity, eye, includeMist: !_froxelMist, _tide);
+        _crests.Advance(_clock, observer == null ? 0 : _activity, eye, _tide, _owner.Layers);
     }
 
     public void SetWindField(Texture2D coastWind)
@@ -224,5 +260,9 @@ internal sealed class CoastalSprayDraw : IDisposable
         SetInput(MistLightDirection, mistLightDirection);
     }
 
-    public void Dispose() => _indirect?.Dispose();
+    public void Dispose()
+    {
+        _crests.Dispose();
+        _indirect?.Dispose();
+    }
 }

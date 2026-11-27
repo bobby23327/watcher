@@ -1,6 +1,7 @@
 using Godot;
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Runtime.InteropServices;
 
 internal sealed partial class CoastalImpactGpu : IDisposable
@@ -37,7 +38,7 @@ internal sealed partial class CoastalImpactGpu : IDisposable
     }
 
     [StructLayout(LayoutKind.Sequential)]
-    private readonly record struct Cell(Vector2 Position, Vector2 Outward, int Kind, int Changed);
+    private readonly record struct Cell(Vector2 Position, Vector2 Outward, int Kind, int Changed, Vector2I Neighbors);
 
     // Low three bits select wave events. The sign marks a resurvey within the 128-byte push-constant budget.
     [StructLayout(LayoutKind.Sequential)]
@@ -90,13 +91,15 @@ internal sealed partial class CoastalImpactGpu : IDisposable
     private Survey ConsumeSurvey()
     {
         var rows = new List<Cell>(_pending.Count);
+        var adjacent = CoastalSurgeNeighbors.Build(_pending.Values.ToArray());
         foreach (var (pixel, cell) in _pending)
         {
             bool changed = !_published.TryGetValue(pixel, out var previous) || !previous.Equals(cell);
-            rows.Add(new(cell.Position, cell.Outward, cell.IsletCenter.HasValue ? IsolatedRock : (int)cell.Kind, changed ? 1 : 0));
+            rows.Add(new(cell.Position, cell.Outward, cell.IsletCenter.HasValue ? IsolatedRock : (int)cell.Kind,
+                changed ? 1 : 0, adjacent[rows.Count]));
         }
         foreach (var (pixel, old) in _published)
-            if (!_pending.ContainsKey(pixel)) rows.Add(new(old.Position, old.Outward, Retired, 1));
+            if (!_pending.ContainsKey(pixel)) rows.Add(new(old.Position, old.Outward, Retired, 1, CoastalSurgeNeighbors.Isolated));
         _published = _pending;
         _pending = null;
         return new(rows.ToArray());

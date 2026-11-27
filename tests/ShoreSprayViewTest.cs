@@ -7,9 +7,6 @@ public partial class ShoreSprayViewTest : AsyncSceneTest
 {
     private const int MaxWaitFrames = 1200;
     private const int ProbeEveryFrames = 6;
-    private const float MinimumEnergy = 0.55f;
-    private const float StormWarmupSeconds = 8f;
-    private const float IslandViewRadiusM = 45f;
     private const float FirstVisibleAge = 0.65f;
     private const float LastVisibleAge = 0.98f;
     private const float MinimumLuminanceChange = 0.025f;
@@ -19,7 +16,6 @@ public partial class ShoreSprayViewTest : AsyncSceneTest
     private Ocean _ocean;
     private Surf _surf;
     private Camera3D _eye;
-    private readonly record struct Contact(CoastalImpactCell Cell, Color Event);
 
     protected override async Task RunTest()
     {
@@ -27,14 +23,8 @@ public partial class ShoreSprayViewTest : AsyncSceneTest
         SetUpPatrol();
         try
         {
-            var hit = await FindRockSpray();
-            FaceIncomingWave(hit);
-            await Frame();
-            Paused = true;
-            await CheckSpray(hit);
-            if (OS.GetCmdlineUserArgs().Contains("--timing"))
-                await ShoreSprayDrawTiming.Measure(_eye, _surf, _game.Station);
-            Paused = false;
+            if (OS.GetCmdlineUserArgs().Contains("--capture-volume")) await PhotographWaterBody();
+            else await CheckRisingColumn();
             if (_capture) await CaptureSequence();
         }
         finally
@@ -45,14 +35,31 @@ public partial class ShoreSprayViewTest : AsyncSceneTest
         Quit();
     }
 
+    private async Task CheckRisingColumn()
+    {
+        var shader = (ShaderMaterial)_surf.MaterialOverride;
+        var history = (Texture2D)shader.GetShaderParameter("coastal_spray_history");
+        var hit = await FindWaterBody(history, shader, FirstVisibleAge, LastVisibleAge);
+        FaceIncomingWave(hit);
+        await Frame();
+        Paused = true;
+        await CheckSpray(hit);
+        if (OS.GetCmdlineUserArgs().Contains("--timing"))
+            await ShoreSprayDrawTiming.Measure(_eye, _surf, _game.Station);
+        Paused = false;
+    }
+
     private void SetUpPatrol()
     {
         Root.Mode = Window.ModeEnum.Windowed;
         Root.Size = new Vector2I(800, 450);
         _game = GD.Load<PackedScene>("res://game/main.tscn").Instantiate<Main>();
+        _game.EnableVoyage = false;
+        _game.SuspendOnFocusLoss = false;
         _game.GetNode<WatchStation>("WatchStation").InitialWeather = WatchStation.SeaState.Squall;
         Root.AddChild(_game);
-        _game.Player.ProcessMode = Node.ProcessModeEnum.Disabled;
+        _game.Player.SetPhysicsProcess(false);
+        _game.Player.SetProcess(false);
         _eye = _game.Player.Lens;
         _eye.MakeCurrent();
         _ocean = _game.Station.GetNode<Ocean>("Weather/Sea");
@@ -61,49 +68,21 @@ public partial class ShoreSprayViewTest : AsyncSceneTest
         _game.Station.Clock.SetProcess(false);
     }
 
-    private async Task<Contact> FindRockSpray()
-    {
-        var water = (ShaderMaterial)_ocean.MaterialOverride;
-        for (int frame = 0; frame < MaxWaitFrames; frame++)
-        {
-            await Frame();
-            if (frame % ProbeEveryFrames != 0) continue;
-            using var events = _ocean.ImpactEvents.GetImage();
-            float clock = (float)water.GetShaderParameter("wave_clock");
-            if (clock < StormWarmupSeconds) continue;
-            var hit = StrongestRock(events, clock);
-            if (hit.HasValue) return hit.Value;
-        }
-        throw new InvalidOperationException($"No visible rising crest in {MaxWaitFrames} rendered frames across {_ocean.ImpactCells.Length} cells.");
-    }
-
-    private Contact? StrongestRock(Image events, float clock)
-    {
-        Contact? strongest = null;
-        foreach (var cell in _ocean.ImpactCells)
-        {
-            if (cell.Kind != CoastalImpactKind.Rock || cell.Position.LengthSquared() > IslandViewRadiusM * IslandViewRadiusM) continue;
-            var pixel = (Vector2I)(cell.Position + (Vector2)events.GetSize() * 0.5f).Floor();
-            var hit = events.GetPixelv(pixel);
-            float age = clock - hit.R;
-            if (hit.B <= (strongest?.Event.B ?? MinimumEnergy) || age < FirstVisibleAge || age > LastVisibleAge) continue;
-            strongest = new(cell, hit);
-        }
-        return strongest;
-    }
-
-    private void FaceIncomingWave(Contact hit)
+    private void FaceIncomingWave(ShoreStormBreaker hit)
     {
         var center = _ocean.ToGlobal(new Vector3(hit.Cell.Position.X, hit.Event.G + 1, hit.Cell.Position.Y));
         var outward = _ocean.GlobalBasis * new Vector3(hit.Cell.Outward.X, 0, hit.Cell.Outward.Y);
-        var along = outward.Cross(Vector3.Up);
-        var eye = center + outward * 10f + along * 4f + Vector3.Up * 2.8f;
+        var along = Vector3.Up.Cross(outward);
+        center += outward * 1.6f + Vector3.Up;
+        var eye = center + outward * 12f + along * 7f + Vector3.Up * 3.2f;
         var height = Vector3.Up * SurveyWalker.EyeHeight;
         _game.Start.LookAtFromPosition(eye - height, center - height);
         _game.SpawnPlayer();
+        _eye.LookAtFromPosition(eye, center);
+        _eye.ResetPhysicsInterpolation();
     }
 
-    private async Task CheckSpray(Contact hit)
+    private async Task CheckSpray(ShoreStormBreaker hit)
     {
         using var on = await SettledFrame();
         _surf.Hide();
@@ -145,6 +124,74 @@ public partial class ShoreSprayViewTest : AsyncSceneTest
             using var image = SdrReferenceCapture.Read(Root);
             if (image.SavePng($"{path}/{frame:D3}.png") != Error.Ok) throw new InvalidOperationException("Could not save spray frame.");
         }
+    }
+
+    private async Task PhotographWaterBody()
+    {
+        var shader = (ShaderMaterial)_surf.MaterialOverride;
+        var history = (Texture2D)shader.GetShaderParameter("coastal_spray_history");
+        var hit = await FindWaterBody(history, shader);
+        Paused = true;
+        var mesh = _surf.GetNode<MultiMeshInstance3D>("SurgeCrests").Multimesh;
+        var origin = _ocean.ToGlobal(new Vector3(hit.Cell.Position.X, hit.Event.G, hit.Cell.Position.Y));
+        var outwards = _ocean.GlobalBasis * new Vector3(hit.Cell.Outward.X, 0, hit.Cell.Outward.Y);
+        var tangent = Vector3.Up.Cross(outwards);
+        var aim = origin + 2.6f * outwards + 3.4f * Vector3.Up;
+        _eye.LookAtFromPosition(aim + outwards * 14f + tangent * 10f + Vector3.Up * 4f, aim);
+        _eye.ResetPhysicsInterpolation();
+        var oblique = _eye.GlobalTransform;
+        using var water = await SettledFrame();
+        mesh.VisibleInstanceCount = 0;
+        using var bare = await SettledFrame();
+        mesh.VisibleInstanceCount = -1;
+        using var restored = await SettledFrame();
+        int pixels = VisibleSprayPixels(water, bare, restored);
+        SaveWaterView(water, "patrol-oblique");
+        SaveWaterView(bare, "patrol-without-body");
+        RequireVisibleWater(pixels, shader, hit.Cell.Position);
+        await PhotographOverhead(aim, outwards, tangent);
+        _eye.GlobalTransform = oblique;
+        _eye.ResetPhysicsInterpolation();
+        GD.Print($"Patrol closed breaker changed {pixels} pixels, drive {hit.Event.A:F2} m, launch {hit.Cell.Position}.");
+        Paused = false;
+    }
+
+    private async Task PhotographOverhead(Vector3 aim, Vector3 outward, Vector3 tangent)
+    {
+        _eye.LookAtFromPosition(aim + outward * 5f + tangent * 4f + Vector3.Up * 22f, aim);
+        _eye.ResetPhysicsInterpolation();
+        using var overhead = await SettledFrame();
+        SaveWaterView(overhead, "patrol-overhead");
+    }
+
+    private static void RequireVisibleWater(int pixels, ShaderMaterial shader, Vector2 shore)
+    {
+        if (pixels >= MinimumVisiblePixels) return;
+        var selection = (Texture2D)shader.GetShaderParameter("crest_selection");
+        using var selected = selection.GetImage();
+        var active = Enumerable.Range(0, selected.GetWidth()).Select(i => selected.GetPixel(i, 0)).Where(c => c.B > 0);
+        throw new InvalidOperationException($"Closed breaker at {shore} covers only {pixels} patrol pixels. " +
+            $"GPU chose crests at {string.Join(", ", active.Select(c => new Vector2(c.R, c.G)))}.");
+    }
+
+    private async Task<ShoreStormBreaker> FindWaterBody(Texture2D history, ShaderMaterial shader,
+        float firstAge = ShoreStormBreaker.FirstPhotoAgeS, float lastAge = ShoreStormBreaker.LastPhotoAgeS)
+    {
+        for (int frame = 0; frame < MaxWaitFrames; frame += ProbeEveryFrames)
+        {
+            for (int i = 0; i < ProbeEveryFrames; i++) await Frame();
+            float clock = (float)shader.GetShaderParameter("impact_clock");
+            var strongest = ShoreStormBreaker.Find(history, _ocean.ImpactCells, clock, firstAge, lastAge);
+            if (strongest.HasValue) return strongest.Value;
+        }
+        throw new InvalidOperationException("No rock breaker reached the photography phase.");
+    }
+
+    private static void SaveWaterView(Image image, string name)
+    {
+        const string directory = "res://.godot/shore-optics-validation/";
+        if (DirAccess.MakeDirRecursiveAbsolute(ProjectSettings.GlobalizePath(directory)) != Error.Ok ||
+            image.SavePng(directory + name + ".png") != Error.Ok) throw new System.IO.IOException($"Cannot save {name}.");
     }
 
     private async Task<Image> SettledFrame()

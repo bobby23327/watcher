@@ -40,6 +40,7 @@ public partial class ShoreImpactTest : AsyncSceneTest
             await CheckGeometryChange();
             await CheckClockReset();
             await CheckSpillingBeachPacket();
+            await CheckCoherentCrest();
         }
         await DrawFrame();
         GD.Print("Coastal impacts passed crest, exposure, cooldown, overlapping spray histories, resurvey and clock reset checks.");
@@ -256,4 +257,26 @@ public partial class ShoreImpactTest : AsyncSceneTest
     }
 
     private async Task DrawFrame() => await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+
+    private async Task CheckCoherentCrest()
+    {
+        ConfigureWater();
+        _water.SetShaderParameter("coastal_bed", SolidTexture(4, 4, new Color(0.25f, 0, BedRiseWeight)));
+        var next = Exposed with { Position = Exposed.Position + 4 * Vector2.Down, Outward = Vector2.Left.Rotated(0.12f) };
+        var reef = next with { Position = next.Position + 4 * Vector2.Down, IsletCenter = next.Position };
+        _field.Rebuild([next, Exposed, reef]);
+        _clock = 0;
+        await Step(CrestHeight, TroughHeight);
+        await Step(TroughHeight, CrestHeight * 2);
+        using var history = _field.SprayHistory.GetImage();
+        var band = Vector2I.Down * (CoastalImpactGpu.Side * CoastalImpactGpu.SprayBands * CoastalImpactGpu.SpraySlots);
+        var phase = history.GetPixelv(Texel(Exposed) + band);
+        Check(phase == history.GetPixelv(Texel(next) + band) && phase.B == _clock,
+            "Adjacent crests did not share their launch phase and baked form.");
+        var facing = new Vector2(phase.R, phase.G);
+        Check(facing.DistanceTo((Exposed.Outward + next.Outward).Normalized()) < 0.001f,
+            "The shared curtain did not follow the local cliff tangent.");
+        Check(history.GetPixelv(Texel(reef) + band) == default && Read(reef).B > 0,
+            "An isolated reef inherited the adjacent curtain's phase.");
+    }
 }

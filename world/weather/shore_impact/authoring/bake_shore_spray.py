@@ -2,6 +2,7 @@
 
 from argparse import ArgumentParser
 from dataclasses import dataclass
+from enum import Enum
 from math import ceil
 from pathlib import Path
 
@@ -28,6 +29,11 @@ FLOW_PADDING_PIXELS = 20
 PARTICLE_COUNT = 64000
 SURGE_PARCEL_COUNT = 180000
 SURGE_FRAME_SECONDS = 0.15
+BURST_LAST_FRAME = 8
+BURST_END_SECONDS = 0.35
+RIM_SPOKES = 8
+RIM_PADDING_UV = 0.048
+RIM_MASS_FRACTION = 0.12
 SURGE_ATLAS_COVERAGE = 0.80
 SURGE_WATER_BLEND_M = 0.16
 SURGE_EDGE_BLEND_M = 0.42
@@ -35,6 +41,11 @@ SURGE_EDGE_INSET_M = 0.11
 EMPTY = 1e-6
 MIN_NORMAL_MASS = 1 / 255
 FULL_NORMAL_MASS = 0.16
+
+
+class AtlasFamily(Enum):
+    COLUMN = "spray"
+    SURGE = "surge"
 
 
 @dataclass(frozen=True)
@@ -279,7 +290,16 @@ def visible_surface_normal(visibility, projected):
     return (128 + 127 * normal) / 255
 
 
-def frame_textures(volumes, frame_seconds):
+def water_section(density, opacity):
+    # Mass quantiles ignore isolated spray in front of or behind the connected water core.
+    mass = np.cumsum(density, axis=0)
+    back = np.argmax(mass >= 0.10 * mass[-1], axis=0)
+    front = np.argmax(mass >= 0.90 * mass[-1], axis=0)
+    thickness = (front - back + 1) / DEPTH_SLICES
+    return np.dstack((opacity, thickness * (opacity > EMPTY), (front + 0.5) / DEPTH_SLICES))
+
+
+def frame_textures(volumes, frame_seconds, with_section):
     density, x_flux, y_flux = volumes
     front = transmittance(density, axis=0, from_high=True)
     visibility = density * front
@@ -298,43 +318,101 @@ def frame_textures(volumes, frame_seconds):
             incident = transmittance(density * (axis_length[axis] / axis_length[0]), axis, positive != (axis == 1))
             channels.append((incident * visibility).sum(axis=0) * inverse_mass)
         lighting.append(np.stack(channels, axis=-1))
-    return opacity[..., None], np.dstack((flow, np.zeros_like(opacity))), *lighting, visible_surface_normal(visibility, projected)
+    section = water_section(density, opacity) if with_section else opacity[..., None]
+    return section, np.dstack((flow, np.zeros_like(opacity))), *lighting, visible_surface_normal(visibility, projected)
 
 
-def render_atlases(breakers, launch, visible, frame_seconds, atlas_coverage, variant_columns):
+def sample_clock(frame, frame_seconds, surge):
+    if not surge:
+        return FIRST_SAMPLE_SECONDS + frame * frame_seconds
+    if frame <= BURST_LAST_FRAME:
+        return FIRST_SAMPLE_SECONDS + (BURST_END_SECONDS - FIRST_SAMPLE_SECONDS) * frame / BURST_LAST_FRAME
+    tail = (frame - BURST_LAST_FRAME) / (FRAME_COUNT - 1 - BURST_LAST_FRAME)
+    end = FIRST_SAMPLE_SECONDS + (FRAME_COUNT - 1) * frame_seconds
+    return BURST_END_SECONDS + (end - BURST_END_SECONDS) * tail * (1 + tail) * 0.5
+
+
+def allocate_atlases(breakers, variant_columns, surge):
     columns = FRAME_COLUMNS * variant_columns
     rows = FRAME_COLUMNS * ceil(len(breakers) / variant_columns)
-    images = {key: np.zeros((tile * rows, tile * columns, channels), np.uint8) for key, tile, channels in
-              (("density", TILE, 1), ("flow", TILE, 3), ("light_positive", TILE, 3),
+    return {key: np.zeros((tile * rows, tile * columns, channels), np.uint8) for key, tile, channels in
+              (("density", TILE, 3 if surge else 1), ("flow", TILE, 3), ("light_positive", TILE, 3),
                ("light_negative", TILE, 3), ("normal", NORMAL_TILE, 3))}
+
+
+def visible_rim(alpha):
+    peak = alpha.max()
+    if peak < EMPTY:
+        return np.tile([0.5, SEA_AT_V], (RIM_SPOKES, 1))
+    occupied = alpha >= RIM_MASS_FRACTION * peak
+    columns = np.flatnonzero(occupied.any(axis=0))
+    # Median column tops suppress isolated spray flecks while preserving the two outside shoulders.
+    tops = np.argmax(occupied[:, columns], axis=0)
+    points = []
+    for index in np.rint(np.linspace(0, len(columns) - 1, RIM_SPOKES)).astype(int):
+        neighbors = np.abs(columns - columns[index]) <= 2
+        points.append([columns[index] + 0.5, np.median(tops[neighbors]) + 0.5])
+    return np.asarray(points) / TILE
+
+
+def cutout_outline(mask):
+    y, x = np.nonzero(mask)
+    if not x.size:
+        raise ValueError("A surge variant must contain visible water.")
+    points = (np.column_stack((x, y)) + 0.5) / TILE
+    angles = np.arange(RIM_SPOKES) * (2 * np.pi / RIM_SPOKES) - np.pi / 2
+    axes = np.column_stack((np.cos(angles), np.sin(angles)))
+    support = (points @ axes.T).max(axis=0) + RIM_PADDING_UV
+    support[::2] = np.minimum(support[::2], [0, 1, 1, 0])
+    vertices = []
+    for spoke in range(RIM_SPOKES):
+        pair = [spoke - 1, spoke]
+        vertices.append(np.linalg.solve(axes[pair], support[pair]))
+    return np.clip(vertices, 0, 1)
+
+
+def render_atlases(breakers, launch, visible, frame_seconds, atlas_coverage, variant_columns, surge):
+    images = allocate_atlases(breakers, variant_columns, surge)
+    rims = np.empty((len(breakers), FRAME_COUNT, RIM_SPOKES * 2, 2))
     for variant, breaker in enumerate(breakers):
         sheet = launch(breaker)
+        occupied = np.zeros((TILE, TILE), dtype=bool)
         for frame in range(FRAME_COUNT):
             column = variant % variant_columns * FRAME_COLUMNS + frame % FRAME_COLUMNS
             row = variant // variant_columns * FRAME_COLUMNS + frame // FRAME_COLUMNS
-            position, speed, mass = visible(sheet, FIRST_SAMPLE_SECONDS + frame * frame_seconds)
+            position, speed, mass = visible(sheet, sample_clock(frame, frame_seconds, surge))
             position[:2] *= atlas_coverage
             speed[:2] *= atlas_coverage
-            fields = frame_textures(trilinear_splat(position, speed, mass), frame_seconds)
+            fields = frame_textures(trilinear_splat(position, speed, mass), frame_seconds, surge)
+            if surge:
+                alpha = fields[0][..., 0]
+                occupied |= alpha > 1 / 510
+                rims[variant, frame, :RIM_SPOKES] = visible_rim(alpha)
             for image, field in zip(images.values(), fields, strict=True):
                 h, w = field.shape[:2]
                 image[row*h:(row+1)*h, column*w:(column+1)*w] = np.rint(np.clip(field, 0, 1) * 255).astype(np.uint8)
+        if surge:
+            rims[variant, :, RIM_SPOKES:] = cutout_outline(occupied)
+    if surge:
+        coords = rims.reshape(-1, RIM_SPOKES * 2, 2)
+        images["rim"] = np.rint(np.dstack((coords, np.zeros(coords.shape[:2]))) * 255).astype(np.uint8)
     return images
 
 
-def bake(prefix, breakers, launch, visible, frame_seconds, variant_columns, atlas_coverage=1.0):
+def bake(family, breakers, launch, visible, frame_seconds, variant_columns, atlas_coverage=1.0):
     destination = Path(__file__).resolve().parents[1] / "art"
     destination.mkdir(exist_ok=True)
-    for channel, pixels in render_atlases(breakers, launch, visible, frame_seconds, atlas_coverage, variant_columns).items():
+    atlases = render_atlases(breakers, launch, visible, frame_seconds, atlas_coverage, variant_columns, family is AtlasFamily.SURGE)
+    for channel, pixels in atlases.items():
         image = Image.fromarray(pixels.squeeze())
-        image.save(destination / f"{prefix}_{channel}.png", compress_level=9)
+        image.save(destination / f"{family.value}_{channel}.png", compress_level=9)
 
 
 if __name__ == "__main__":
     parser = ArgumentParser(description=__doc__)
     parser.add_argument("--surge", action="store_true", help="Bake the eight storm impact and return-water shapes.")
     if parser.parse_args().surge:
-        bake("surge", SURGES, launch_surge, visible_surge_parcels, SURGE_FRAME_SECONDS,
+        bake(AtlasFamily.SURGE, SURGES, launch_surge, visible_surge_parcels, SURGE_FRAME_SECONDS,
              SURGE_VARIANT_COLUMNS, SURGE_ATLAS_COVERAGE)
     else:
-        bake("spray", BREAKERS, launch_sheet, visible_parcels, FRAME_SECONDS, SPRAY_VARIANT_COLUMNS)
+        bake(AtlasFamily.COLUMN, BREAKERS, launch_sheet, visible_parcels, FRAME_SECONDS, SPRAY_VARIANT_COLUMNS)

@@ -12,20 +12,20 @@ public partial class ShoreStormReplay : AsyncSceneTest
     private const int Samples = 60, FixedRate = 60, WarmupSeconds = 8, MaxWait = 1200;
     private const int CaptureInterval = 20;
     private const float FullScreenFraction = 0.80f;
-    private const float HitMinEnergy = 0.55f, HitMinAge = 0.67f, HitMaxAge = 0.79f;
-    private const float NearDistance = 0.31f, LocateDistance = 3.8f, LocateEyeHeight = 1.35f;
-    private static readonly Vector2I FrameSize = new(1920, 1080);
+    private const float LocateDistance = 12f, LocateEyeHeight = 2.6f, IslandFov = 55f;
+    private static readonly Vector2I FrameSize = OS.GetCmdlineUserArgs().Contains("--1440p") ? new(2560, 1440) : new(1920, 1080);
     private readonly List<string> _inputs = ["sample,wave_seconds,events_sha256,positive_energy_texels"];
     private readonly List<string> _coverage =
         ["sample,wave_seconds,changed,total,fraction,left,top,right_exclusive,bottom_exclusive,touches_all_edges,full_screen"];
-    private readonly Camera3D _eye = new();
-    private readonly record struct Impact(CoastalImpactCell Cell, Color Event);
+    private readonly Camera3D _eye = new() { PhysicsInterpolationMode = Node.PhysicsInterpolationModeEnum.Off };
+    private readonly SubViewport _source = new() { OwnWorld3D = true, RenderTargetUpdateMode = SubViewport.UpdateMode.Always };
     private WatchStation _world;
     private Surf _surf;
     private Ocean _water;
     private ShaderMaterial _waves;
     private Transform3D _close, _island;
-    private float _closeFov, _maxCloseCoverage;
+    private float _closeSize, _maxCloseCoverage;
+    private Vector2 _closeOffset;
     private int _maxIslandPixels;
     private int _fullScreenSamples;
 
@@ -38,7 +38,7 @@ public partial class ShoreStormReplay : AsyncSceneTest
         {
             var hit = await LocateBreakingCrest();
             Freeze(true);
-            Root.Size = FrameSize;
+            _source.Size = FrameSize;
             await Settle();
             await FrameCloseShot(hit);
             if (OS.GetCmdlineUserArgs().Contains("--framing-only")) await CheckFraming();
@@ -58,14 +58,17 @@ public partial class ShoreStormReplay : AsyncSceneTest
         Root.Mode = Window.ModeEnum.Windowed;
         Root.ContentScaleMode = Window.ContentScaleModeEnum.Disabled;
         Root.Size = new Vector2I(512, 288);
-        Root.Scaling3DScale = 1;
-        Root.Msaa3D = Viewport.Msaa.Disabled;
+        // The native display can be occluded or resized while collecting the paired depth snapshots.
+        _source.Size = Root.Size;
+        _source.Scaling3DScale = 1;
+        _source.Msaa3D = Viewport.Msaa.Disabled;
+        Root.AddChild(_source);
         _world = GD.Load<PackedScene>("res://world/watch_station.tscn").Instantiate<WatchStation>();
         _world.InitialWeather = WatchStation.SeaState.Squall;
-        Root.AddChild(_world);
-        Root.AddChild(_eye);
+        _source.AddChild(_world);
+        _source.AddChild(_eye);
         _eye.MakeCurrent();
-        _eye.Fov = 55;
+        _eye.Fov = IslandFov;
         _eye.Near = 0.04f;
         _eye.LookAtFromPosition(_world.ToGlobal(new Vector3(-100, 86, 130)), _world.ToGlobal(new Vector3(-12, 13, 8)));
         _island = _eye.GlobalTransform;
@@ -78,80 +81,76 @@ public partial class ShoreStormReplay : AsyncSceneTest
 
     private float Clock => (float)_waves.GetShaderParameter("wave_clock");
 
-    private async Task<Impact> LocateBreakingCrest()
+    private async Task<ShoreStormBreaker> LocateBreakingCrest()
     {
+        var material = (ShaderMaterial)_surf.MaterialOverride;
+        var history = (Texture2D)material.GetShaderParameter("coastal_spray_history");
         for (int step = 0; step < MaxWait; step++)
         {
             await Frame();
             if (Clock < WarmupSeconds || step % 3 != 0) continue;
-            using var history = _water.ImpactEvents.GetImage();
-            Impact? strongest = null;
-            foreach (var cell in _water.ImpactCells)
-            {
-                if (cell.Kind != CoastalImpactKind.Rock || cell.Position.LengthSquared() > 45f * 45f) continue;
-                var texel = (Vector2I)(cell.Position + (Vector2)history.GetSize() * 0.5f).Floor();
-                var hit = history.GetPixelv(texel);
-                float age = Clock - hit.R;
-                if (hit.B < HitMinEnergy || hit.B <= (strongest?.Event.B ?? 0) || age < HitMinAge || age > HitMaxAge) continue;
-                strongest = new(cell, hit);
-            }
+            var strongest = ShoreStormBreaker.Find(history, _water.ImpactCells, Clock);
             if (strongest.HasValue) return strongest.Value;
         }
         throw new InvalidOperationException($"No breaking rock crest after {MaxWait} frames.");
     }
 
-    private async Task FrameCloseShot(Impact hit)
+    private async Task FrameCloseShot(ShoreStormBreaker hit)
     {
         Vector3 launch = _water.ToGlobal(new Vector3(hit.Cell.Position.X, hit.Event.G, hit.Cell.Position.Y));
         Vector3 outward = _water.GlobalBasis * new Vector3(hit.Cell.Outward.X, 0, hit.Cell.Outward.Y);
-        Vector3 target = launch + Vector3.Up * LocateEyeHeight;
-        _eye.LookAtFromPosition(target + outward * LocateDistance, target);
+        Vector3 target = launch + outward * 2 + Vector3.Up * LocateEyeHeight;
+        var tangent = Vector3.Up.Cross(outward);
+        _eye.LookAtFromPosition(target + outward * LocateDistance + tangent * 6f + Vector3.Up * 2f, target);
         await Settle();
-        var map = await CaptureFullCoverage(null);
-        var visiblePatch = map.DensestPatch();
-        Vector3 ray = _eye.ProjectRayNormal(visiblePatch);
-        float distance = LocateDistance / -ray.Dot(_eye.GlobalBasis.Z);
-        var focus = _eye.GlobalPosition + ray * distance;
-        _eye.LookAtFromPosition(focus + outward * NearDistance, focus);
-        await RefineCloseFraming();
-        _closeFov = _eye.Fov;
+        var native = await CaptureFullCoverage(null, bodyOnly: true);
+        bool hasBody = native.Changed > 0;
+        await RefineCloseFraming(hasBody ? native : await CaptureFullCoverage(null), hasBody);
+        _closeSize = _eye.Size;
+        _closeOffset = _eye.FrustumOffset;
         _close = _eye.GlobalTransform;
         GD.Print($"Storm replay rock {hit.Cell.Position}, energy {hit.Event.B:F3}, birth {hit.Event.R:F3}, " +
-            $"at {Clock:F3}. Close eye {_close.Origin}, focus {focus}, locator coverage {map.Fraction:P2}.");
+            $"at {Clock:F3}. Close eye {_close.Origin}, initial native coverage {native.Fraction:P2}.");
     }
 
-    private async Task RefineCloseFraming()
+    private async Task RefineCloseFraming(ShoreStormReplayCoverage map, bool bodyOnly)
     {
-        const float MinimumFramingCoverage = 0.86f, NarrowFieldDegrees = 12;
-        for (int iteration = 0; iteration < 5; iteration++)
+        const float MinimumFramingCoverage = 0.86f, CropScale = 0.57f;
+        float height = 2 * _eye.Near * Mathf.Tan(Mathf.DegToRad(_eye.Fov) * 0.5f);
+        Vector2 offset = Vector2.Zero;
+        for (int iteration = 0; iteration < 10; iteration++)
         {
-            var map = await CaptureFullCoverage(null);
-            GD.Print($"Storm close framing iteration {iteration}, fov {_eye.Fov:F2}, occupancy {map.Fraction:P2}.");
-            if (map.Fraction >= MinimumFramingCoverage) break;
-            var visible = map.DensestPatch();
-            var sample = _eye.ProjectPosition(visible, NearDistance);
-            var center = _eye.ProjectPosition((Vector2)FrameSize * 0.5f, NearDistance);
-            _eye.GlobalPosition += sample - center;
-            _eye.Fov = Math.Max(NarrowFieldDegrees, _eye.Fov * 0.70f);
+            var pixel = map.DensestPatch() - (Vector2)FrameSize * 0.5f;
+            // An off-axis crop keeps exactly the original view rays and billboard orientation.
+            offset += new Vector2(pixel.X, -pixel.Y) * (height / FrameSize.Y);
+            height *= CropScale;
+            _eye.SetFrustum(height, offset, _eye.Near, _eye.Far);
             await Settle();
+            map = await CaptureFullCoverage(null, bodyOnly);
+            if (map.Fraction >= MinimumFramingCoverage) break;
         }
     }
+
     private async Task CheckFraming()
     {
-        _eye.GlobalTransform = _close;
+        SetShot(true);
         await Settle();
         var close = await CaptureFullCoverage(Output + "close-locator");
-        _eye.GlobalTransform = _island;
-        _eye.Fov = 55;
+        SetShot(false);
         await Settle();
         var island = await CaptureFullCoverage(Output + "island-locator");
         RecordCloseCoverage(0, close);
         _maxIslandPixels = island.Changed;
         GD.Print($"Storm framing: close {close.Fraction:P2} ({close.Bounds}), island {island.Changed} pixels ({island.Bounds}).");
     }
+
     private async Task Replay()
     {
-        using var timer = new ShoreStormTiming(_surf, _eye, Root);
+        // Register the compositor outside the draw notification that completed the locator.
+        await ToSignal(this, SignalName.ProcessFrame);
+        GD.Print("Preparing the paired storm timing viewport.");
+        using var timer = new ShoreStormTiming(_surf, _eye, _source);
+        GD.Print($"Recording {Samples} paired storm frames at {FrameSize}.");
         for (int sample = 0; sample < Samples; sample++)
         {
             float clock = Clock;
@@ -203,7 +202,8 @@ public partial class ShoreStormReplay : AsyncSceneTest
     private void SetShot(bool close)
     {
         _eye.GlobalTransform = close ? _close : _island;
-        _eye.Fov = close ? _closeFov : 55;
+        if (close) _eye.SetFrustum(_closeSize, _closeOffset, _eye.Near, _eye.Far);
+        else _eye.SetPerspective(IslandFov, _eye.Near, _eye.Far);
         _surf.Resolution = Surf.SprayResolution.Full;
         _surf.Show();
     }
@@ -221,7 +221,7 @@ public partial class ShoreStormReplay : AsyncSceneTest
     {
         _surf.Resolution = Surf.SprayResolution.Half;
         await Settle();
-        using var half = SdrReferenceCapture.Read(Root);
+        using var half = SdrReferenceCapture.Read(_source);
         Save(half, prefix + "-half.png");
         _surf.Resolution = Surf.SprayResolution.Full;
     }
@@ -232,18 +232,21 @@ public partial class ShoreStormReplay : AsyncSceneTest
             $"changed={map.Changed}/{FrameSize.X * FrameSize.Y} fraction={map.Fraction:F6} bounds={map.Bounds}");
     }
 
-    private async Task<ShoreStormReplayCoverage> CaptureFullCoverage(string prefix)
+    private async Task<ShoreStormReplayCoverage> CaptureFullCoverage(string prefix, bool bodyOnly = false)
     {
         _surf.Resolution = Surf.SprayResolution.Full;
         _surf.Show();
         await Settle();
-        using var full = SdrReferenceCapture.Read(Root);
-        _surf.Hide();
+        using var full = SdrReferenceCapture.Read(_source);
+        var crests = _surf.GetNode<MultiMeshInstance3D>("SurgeCrests").Multimesh;
+        if (bodyOnly) crests.VisibleInstanceCount = 0;
+        else _surf.Hide();
         await Settle();
-        using var bare = SdrReferenceCapture.Read(Root);
-        _surf.Show();
+        using var bare = SdrReferenceCapture.Read(_source);
+        if (bodyOnly) crests.VisibleInstanceCount = -1;
+        else _surf.Show();
         await Settle();
-        using var restored = SdrReferenceCapture.Read(Root);
+        using var restored = SdrReferenceCapture.Read(_source);
         if (full.GetSize() != FrameSize) throw new InvalidOperationException($"Expected {FrameSize}, captured {full.GetSize()}.");
         if (prefix != null) { Save(full, prefix + "-full.png"); Save(bare, prefix + "-off.png"); }
         return ShoreStormReplayCoverage.Measure(full, bare, restored);
@@ -265,8 +268,7 @@ public partial class ShoreStormReplay : AsyncSceneTest
     private async Task NextSourceFrame(float previous)
     {
         // Both shots advance from the same observer, even when the measurement order alternates.
-        _eye.GlobalTransform = _close;
-        _eye.Fov = _closeFov;
+        SetShot(true);
         Freeze(false);
         await Frame();
         Freeze(true);
@@ -308,5 +310,32 @@ public partial class ShoreStormReplay : AsyncSceneTest
         await ToSignal(_world, Node.SignalName.TreeExited);
         ulong drain = Time.GetTicksMsec() + OceanParticlesBenchmark.AudioDrainMs;
         while (Time.GetTicksMsec() < drain) await ToSignal(this, SignalName.ProcessFrame);
+    }
+}
+
+internal readonly record struct ShoreStormBreaker(CoastalImpactCell Cell, Color Event)
+{
+    private const float SurveyRadiusM = 65f, MinimumDriveM = 1.25f, MinimumEnergy = 0.48f;
+    internal const float FirstPhotoAgeS = 1.4f, LastPhotoAgeS = 2.6f;
+
+    internal static ShoreStormBreaker? Find(Texture2D history, CoastalImpactCell[] cells, float clock,
+        float firstAge = FirstPhotoAgeS, float lastAge = LastPhotoAgeS)
+    {
+        using var image = history.GetImage();
+        ShoreStormBreaker? best = null;
+        foreach (var cell in cells)
+        {
+            if (cell.Kind != CoastalImpactKind.Rock || cell.Position.LengthSquared() > SurveyRadiusM * SurveyRadiusM) continue;
+            var at = (Vector2I)(cell.Position + Vector2.One * CoastalImpactGpu.Side / 2f).Floor();
+            for (int slot = 0; slot < CoastalImpactGpu.SpraySlots; slot++)
+            {
+                var pixel = at + Vector2I.Down * (slot * CoastalImpactGpu.SprayBands * CoastalImpactGpu.Side);
+                var hit = image.GetPixelv(pixel);
+                float age = clock - hit.R;
+                if (hit.B < MinimumEnergy || hit.A <= (best?.Event.A ?? MinimumDriveM) || age < firstAge || age > lastAge) continue;
+                best = new(cell, hit);
+            }
+        }
+        return best;
     }
 }

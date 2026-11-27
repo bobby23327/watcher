@@ -33,7 +33,7 @@ internal sealed class ShoreStormReplayCoverage
             min = min.Min(new Vector2I(x, y));
             max = max.Max(new Vector2I(x, y));
             map.Changed++;
-            map._mass[x / Patch, y / Patch] += Math.Min(contrast, 48);
+            map._mass[x / Patch, y / Patch]++;
         }
         map.Bounds = map.Changed == 0 ? default : new(min, max - min + Vector2I.One);
         return map;
@@ -62,16 +62,18 @@ internal sealed class ShoreStormReplayCoverage
     {
         if (Changed == 0) throw new InvalidOperationException("The framing image contains no repeatable spray pixels.");
         int strongest = 0;
-        Vector2I best = default;
+        var middle = new Vector2I(_mass.GetLength(0) / 2, _mass.GetLength(1) / 2);
+        Vector2I best = middle;
         for (int y = 1; y < _mass.GetLength(1) - 1; y++)
         for (int x = 1; x < _mass.GetLength(0) - 1; x++)
         {
             int mass = 0;
             for (int j = -1; j <= 1; j++)
             for (int i = -1; i <= 1; i++) mass += _mass[x + i, y + j];
-            if (mass <= strongest) continue;
+            var at = new Vector2I(x, y);
+            if (mass < strongest || (mass == strongest && at.DistanceSquaredTo(middle) >= best.DistanceSquaredTo(middle))) continue;
             strongest = mass;
-            best = new(x, y);
+            best = at;
         }
         return ((Vector2)best + Vector2.One * 0.5f) * Patch;
     }

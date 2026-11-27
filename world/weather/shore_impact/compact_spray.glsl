@@ -14,19 +14,52 @@ layout(push_constant, std430) uniform Frame {
     vec4 eye_and_clock;
     uint count;
     uint include_mist;
-    uint padding_y;
-    uint padding_z;
+    float tide;
+    uint padding;
 };
 
 const int PILE = 2;
 
-void emit_sheet(Cell cell, int slot, int lane) {
+void emit_instance(Cell cell, int key) {
     uint index = atomicAdd(instance_count, 1u);
     vec2 n = cell.outward;
     instances[index].row0 = vec4(n.y, 0.0, n.x, cell.position.x);
     instances[index].row1 = vec4(0.0, 1.0, 0.0, 0.0);
     instances[index].row2 = vec4(-n.x, 0.0, n.y, cell.position.y);
-    instances[index].data = vec4(cell.position, float(slot * SPRAY_LANES + lane), 0.0);
+    instances[index].data = vec4(cell.position, float(key), 0.0);
+}
+
+void emit_sheet(Cell cell, int slot, int lane) {
+    emit_instance(cell, slot * SPRAY_LANES + lane);
+}
+
+vec3 surge_profile(ivec2 pixel, int slot, SprayStrike strike) {
+    float seed = spray_seed(pixel, strike.contact.x);
+    ivec2 aligned = spray_alignment_pixel(pixel, slot);
+    if (aligned.y < imageSize(spray_history).y && crest_energy(strike.contact) > 0.0) {
+        vec4 group = imageLoad(spray_history, aligned);
+        if (dot(group.xy, group.xy) > 0.5) return vec3(group.z, fract(group.w), floor(group.w));
+    }
+    return vec3(strike.contact.x, seed, float(surge_form(strike, seed)));
+}
+
+bool active_lobe(int lane, float scale, float energy, vec3 profile) {
+    int form = int(profile.z);
+    float elapsed = eye_and_clock.w - profile.x - surge_delay(lane, form, scale, profile.y);
+    return elapsed >= 0.0 && elapsed < spray_duration(lane, energy, scale, profile.y) &&
+        surge_layer_weight(lane, form, scale, profile.y) > 0.0;
+}
+
+void draw_surge(Cell cell, ivec2 pixel, int slot, vec4 contact) {
+    if (surge_coverage(contact) <= 0.0) return;
+    SprayStrike strike = SprayStrike(contact, imageLoad(spray_history, spray_record_pixel(pixel, slot, 1)));
+    vec3 profile = surge_profile(pixel, slot, strike);
+    float scale = surge_scale(contact.w);
+    for (int lane = SURGE_LEAD; lane <= SURGE_FLANK; lane++)
+        if (active_lobe(lane, scale, contact.z, profile)) emit_sheet(cell, slot, lane);
+    float seed = spray_seed(pixel, contact.x);
+    if (include_mist != 0u && active_lobe(SURGE_VEIL, scale, contact.z, vec3(contact.x, seed, float(surge_form(strike, seed)))))
+        emit_sheet(cell, slot, SURGE_VEIL);
 }
 
 void draw_strike(Cell cell, ivec2 pixel, int slot) {
@@ -38,23 +71,13 @@ void draw_strike(Cell cell, ivec2 pixel, int slot) {
         emit_sheet(cell, slot, SPRAY_RING);
         return;
     }
-    float eye_range = distance(eye_and_clock.xyz, vec3(cell.position.x, contact.y, cell.position.y));
+    float eye_range = distance(eye_and_clock.xyz, vec3(cell.position.x, contact.y + tide, cell.position.y));
     for (int lane = SPRAY_COLUMN; lane < SURGE_LEAD; lane++) {
         if (lane == SPRAY_MIST && include_mist == 0u) continue;
         if (lane == SPRAY_RING || spray_detail_weight(lane, eye_range, contact.z) <= 0.0) continue;
         if (age < spray_duration(lane, contact.z, 0.0, 0.0)) emit_sheet(cell, slot, lane);
     }
-    if (surge_coverage(contact) <= 0.0) return;
-    SprayStrike strike = SprayStrike(contact, imageLoad(spray_history, spray_record_pixel(pixel, slot, 1)));
-    // Match the fixed batch's decoded lifetime so the last visible frame survives compaction.
-    float scale = surge_scale(contact.w), seed = spray_seed(pixel, contact.x);
-    int form = surge_form(strike, seed);
-    for (int lane = SURGE_LEAD; lane < SPRAY_LANES; lane++) {
-        if (lane == SURGE_VEIL && include_mist == 0u) continue;
-        float elapsed = age - surge_delay(lane, form, scale, seed);
-        if (elapsed >= 0.0 && elapsed < spray_duration(lane, contact.z, scale, seed) &&
-            surge_layer_weight(lane, form, scale, seed) > 0.0) emit_sheet(cell, slot, lane);
-    }
+    draw_surge(cell, pixel, slot, contact);
 }
 
 void main() {

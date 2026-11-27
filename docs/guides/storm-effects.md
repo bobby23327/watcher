@@ -27,7 +27,15 @@
 
 拍岸 Compute 直接读三个 GPU 历史槽，按撞击强度、沿岸冲量和局部风生成扩散的雾团。撞击求解同时发布岸点的即时波高，新浪托起尚在岸边的雾，回落后继续保留发射时的高度。密度用定点累加器合并，再将当前和上一轮有变化的格块写入 `R16F`。密度格为 144 × 36 × 144，对应 216 × 21.6 × 216 m。窗口按 12 m 沿岸对齐，外缘淡出，常规更新按实时时钟限制在 30 Hz，窗口换位和浪钟回退时立即刷新。静海和离岸时暂停注入。海面用与水帘相同的 FFT 和波包高度裁切岸雾，岩石切片距离场约束贴壁处。较浓的雾核沿主光方向取两个样本来近似自遮蔽。`Surf.MistMode` 可切到 `Ellipsoid` 做同波相对照，当前观察环境关闭原生体积雾时也使用旧积分路径。[密度注入](../../world/weather/shore_impact/inject_coastal_mist.glsl) · [格块收束](../../world/weather/shore_impact/resolve_coastal_mist.glsl) · [局部窗口](../../world/weather/shore_impact/CoastalMistVolume.cs) · [旧雾积分](../../world/weather/shore_impact/coastal_spray_mist.gdshaderinc)
 
-近景细丝按像素所覆盖的世界范围和视距渐退，水线羽化仍按实际退水深度计算。全分辨率的主水帘和侧翼在接近波面时逐片元重采样浪高，提前衰减与海面交接处的白水，减轻海面深度裁切产生的硬边。半分辨率沿用合成阶段的深度渐隐。`ShoreVolumeRender` 可加 `--capture-optics` 输出同波相的液丝开关和侧光、逆光对照，路径为 `.godot/shore-optics-validation/fixture/`。[水帘交接](../../world/weather/shore_impact/coastal_spray_surface.gdshaderinc) · [图形回归](../../tests/ShoreVolumeRender.gd)
+近处的水帘用 512² BC7 纹理分别保存液丝、水珠和两个表面斜率。细节随图集光流移动，按屏幕像素覆盖的世界范围渐退。密度图的 G、B 通道分别记录体素质量 10% 到 90% 之间的厚度和朝海侧的前深度。25 m 内斜看时，白水核相对外轮廓产生视差。全分辨率水帘贴近波面时逐片元重采样浪高，半分辨率水帘在合成时按场景深度渐隐。80 m 外只混合宏观密度帧。[图集采样](../../world/weather/shore_impact/coastal_spray_profile.gdshaderinc) · [水帘着色](../../world/weather/shore_impact/coastal_spray_surface.gdshaderinc)
+
+强浪的稠密部分在主视口绘制成闭合水体。离线从三维粒子质量场取 23 道沿岸截面，每道沿 24 个方向寻找水体边界，再封闭两端。每个水体有 554 个顶点、1,104 个三角形。位置、法线和截面弦长随波钟在相邻帧间插值。运行时弦长控制透射，法线控制掠射反光，高处混入的空气打散浪唇。全分和半分都保留这层原生几何，低密度水帘补足卷边和回落的白沫。[三维水体重建](../../world/weather/shore_impact/authoring/bake_surge_body.py) · [水体着色](../../world/weather/shore_impact/coastal_spray_body.gdshaderinc)
+
+相机周围 5 × 5 个 32 m 方格各选最多两道浪击，按能量、距离和波龄排序。未入选的岸点继续绘制原有水帘。40–64 m 之间，闭合水体平滑交回水帘。40 m 内从浪冠和侧翼释放碎滴，继承浪唇速度并按粒径受风。弹道数量随强度从 24 增至最多 180。D3D12 与 Vulkan 共用这份 GPU 选择表，沿用三个撞击历史槽，冻结和回拨与浪钟同步。[近景选择](../../world/weather/shore_impact/select_coastal_crests.glsl) · [近景批次](../../world/weather/shore_impact/CoastalSurgeCrests.cs) · [碎滴运动](../../world/weather/shore_impact/coastal_spray_rim.gdshaderinc)
+
+岩岸回流水沫由主海面绘制。撞击水落下后，海侧的泡沫输运场得到一次延迟补给。泡沫前缘从岩脚向外展开，随后随局部水流平流、扩散和衰减。全分和半分辨率两档都采样这份海面历史。[海面泡沫输运](../../world/weather/foam_transport.gdshader) · [回流水沫回归](../../tests/ShoreRockFilmTest.cs)
+
+局部密度场注入时沿浪向和切向卷曲雾团。椭球路径在视距 34 m 内取 8 个样本，远处取 4 个，复用体积云的时空蓝噪声错开采样点。两次沿光向的密度取样、双瓣相函数和岩面遮蔽共同控制背光亮边与贴壁暗部。`ShoreVolumeRender` 加 `--capture-optics` 可在 `.godot/shore-optics-validation/fixture/` 输出同波相的水体正面、背面、侧面和俯视图，以及碎滴、液丝和余雾照明对照。[椭球积分](../../world/weather/shore_impact/coastal_spray_mist.gdshaderinc) · [图形回归](../../tests/ShoreVolumeRender.gd)
 
 ## 水线、湿膜与玩家风暴镜头
 
@@ -56,3 +64,9 @@
 图像用例需要 Forward+。复测雨层时保留原机位、风向和雨率，复测水线时对照进出水及相机切换。[构建与验证](../validation.md) · [天气任务索引](../tasks/index/weather.md)
 
 `ShoreFroxelRender` 的 `--profile` 以 2560 × 1440 的内部尺寸分别跑 1、10、50 个岸点，每点三条历史。RD 时间戳记录密度注入及格块写回，场景的体积照明和合成计入主视口。岸线 A/B 固定浪钟和机位，比较 `MistMode` 两条路径，并记录全分辨率与半分辨率两档。[计时夹具](../../tests/ShoreFroxelRender.cs)
+
+`ShoreStormReplay` 加 `--1440p` 可在 2560 × 1440 重放贴脸水帘和整岛机位。全分辨率计时包含主水帘与近景批次，半分辨率计时累加主视口的近景批次、离屏捕获和深度合成。[风暴回放](../../tests/ShoreStormReplay.cs) · [GPU 计时](../../tests/ShoreStormTiming.cs)
+
+在 RTX 4060、D3D12、1440p 上，每种机位和模式采集 60 帧。整岛机位的岸击绘制 P95 为全分 0.74 ms、半分 3.14 ms。极近景回放有 5 帧覆盖超过八成屏幕并触及四边，整段近景的 P95 为全分 18.97 ms、半分 12.80 ms。该计时范围涵盖飞沫绘制和相关合成，场景共享的体积照明单独计时。[逐帧覆盖率与 GPU 查询](../media/shore-breaker-1440p.csv)
+
+在工作树根运行 `& .\tools\godot.ps1 --rendering-driver vulkan --fixed-fps 60 --script res://tests/ShoreSprayViewTest.cs '--' --capture-volume --capture` 可重放实际岩岸。测试从风暴的撞击记录选浪，冻结浪钟并拍摄斜视、俯视及隐藏浪冠的对照，再从同一斜视机位连续拍摄 2.4 秒。[巡岛实录](../media/shore-breaker-return.webp) · [巡岛机位](../../tests/ShoreSprayViewTest.cs)
