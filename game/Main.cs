@@ -177,11 +177,13 @@ public partial class Main : IslandVisit
 
     public override void _Input(InputEvent input)
     {
-        if (!IsNodeReady() || _confirmRecovery.Visible) return;
-        bool sessionHandled = input is InputEventKey { Pressed: true, Echo: false } key &&
+        if (!IsNodeReady()) return;
+        bool available = !_confirmRecovery.Visible;
+        bool sessionHandled = available && input is InputEventKey { Pressed: true, Echo: false } key &&
             HandleSessionKey(key);
-        bool patrol = _session == Session.Patrol && _debugInteraction == DebugInteraction.Closed;
-        if (sessionHandled || (patrol && _voyage?.ReceiveInput(input) == true))
+        bool patrol = available && !_mouseCaptureSuspended && _session == Session.Patrol && _debugInteraction == DebugInteraction.Closed;
+        bool interactionHandled = Player.ReceiveInteractionInput(input, patrol && !sessionHandled);
+        if (sessionHandled || interactionHandled)
             GetViewport().SetInputAsHandled();
     }
 

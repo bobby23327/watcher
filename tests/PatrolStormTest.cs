@@ -102,7 +102,7 @@ public partial class PatrolStormTest : AsyncSceneTest
 
     private async Task CheckObservation()
     {
-        Input.ActionPress("patrol_interact");
+        SendUse(true);
         await Frames(18);
         Require(_player.Lens.Fov < _baseFov * 0.45f, "Raising binoculars did not magnify the patrol view.");
         float yawPeak = 0;
@@ -112,7 +112,7 @@ public partial class PatrolStormTest : AsyncSceneTest
             yawPeak = Mathf.Max(yawPeak, Mathf.Abs(_player.Lens.GlobalRotationDegrees.Y));
         }
         Require(yawPeak > 0.08f, "A full gale produced no observable aiming interference.");
-        Input.ActionRelease("patrol_interact");
+        SendUse(false);
         await Frames(24);
         Require(_player.Lens.Fov >= _baseFov && Mathf.Abs(_player.Lens.GlobalRotationDegrees.Y) < 0.01f,
             "Lowering binoculars failed to restore the intended heading and field of view.");
@@ -153,6 +153,13 @@ public partial class PatrolStormTest : AsyncSceneTest
     private async Task Frames(int count)
     {
         for (int i = 0; i < count; i++) await ToSignal(this, SignalName.PhysicsFrame);
+    }
+
+    private static void SendUse(bool pressed)
+    {
+        using var input = new InputEventKey { PhysicalKeycode = Key.E, Keycode = Key.E, Pressed = pressed };
+        Input.ParseInputEvent(input);
+        Input.FlushBufferedEvents();
     }
 
     private async Task CheckWindCoverExit()

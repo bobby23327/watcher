@@ -4,10 +4,11 @@ using System;
 public partial class FacilityBench : Marker3D
 {
     public enum Equipment { Diesel, SoundingLine, Reflector, Mast, Recorder }
-    private const string ServiceAction = "voyage_beacon";
     private const float ServiceReach = 2.65f;
     private const float FacingThreshold = 0.48f;
     private const float TestDuration = 1.35f;
+    private const float DieselIdleEnergy = 1.1f;
+    private const float RecorderIdleEnergy = 0.59f;
     [Export] public Equipment Test { get; set; }
     [Export] public Node3D Mechanism { get; set; }
     [Export] public AudioStream Sample { get; set; }
@@ -22,7 +23,7 @@ public partial class FacilityBench : Marker3D
         ArgumentNullException.ThrowIfNull(Mechanism);
         ArgumentNullException.ThrowIfNull(Sample);
         ArgumentException.ThrowIfNullOrWhiteSpace(Legend);
-        if (!InputMap.HasAction(ServiceAction)) throw new InvalidOperationException($"Missing {ServiceAction}.");
+        ValidateMechanism();
         _readout = new Label3D { FontSize = 32, PixelSize = 0.0038f, OutlineSize = 4,
             Billboard = BaseMaterial3D.BillboardModeEnum.Enabled, Modulate = new Color(0.86f,0.87f,0.72f),
             VisibilityRangeEnd = 4, Text = Legend, Visible = false };
@@ -31,37 +32,50 @@ public partial class FacilityBench : Marker3D
         AddChild(_sound);
     }
 
-    public override void _UnhandledInput(InputEvent input)
+    private void ValidateMechanism()
     {
-        if (!input.IsActionPressed(ServiceAction) || _remaining > 0 || !InReach()) return;
+        bool compatible = Test switch
+        {
+            Equipment.Diesel or Equipment.Recorder => Mechanism is Light3D,
+            Equipment.Reflector => Mechanism is AcousticMirror,
+            Equipment.Mast => Mechanism is NeedleMotion,
+            Equipment.SoundingLine => true,
+            _ => throw new ArgumentOutOfRangeException(nameof(Test)),
+        };
+        if (!compatible) throw new InvalidOperationException($"{GetPath()} cannot use {Mechanism.GetType().Name} for {Test}.");
+    }
+
+    internal PatrolInteractionChoice Choice(Camera3D eye, string stableId)
+    {
+        var choice = PatrolInteractionChoice.Aim(PatrolInteractionKind.OperateBench, this, GlobalPosition, eye, stableId);
+        return choice.DistanceSquared <= ServiceReach * ServiceReach && choice.Facing >= FacingThreshold ? choice : default;
+    }
+
+    internal void ShowReadout(bool focused)
+    {
+        if (IsInstanceValid(_readout)) _readout.Visible = focused;
+    }
+
+    internal void Operate()
+    {
+        if (_remaining > 0) return;
         _adjusted = !_adjusted;
         _remaining = TestDuration;
-        _readout.Text = Operate();
+        _readout.Text = ApplyTest();
         _sound.Play();
-        GetViewport().SetInputAsHandled();
     }
 
     public override void _Process(double delta)
     {
-        _readout.Visible = InReach();
         if (_remaining <= 0) return;
         _remaining -= delta;
         if (_remaining > 0) return;
         _readout.Text = Legend;
-        if (Test == Equipment.Diesel) ((Light3D)Mechanism).LightEnergy = 1.1f;
-        if (Test == Equipment.Recorder) ((Light3D)Mechanism).LightEnergy = 0.59f;
+        if (Test == Equipment.Diesel) ((Light3D)Mechanism).LightEnergy = DieselIdleEnergy;
+        if (Test == Equipment.Recorder) ((Light3D)Mechanism).LightEnergy = RecorderIdleEnergy;
     }
 
-    private bool InReach()
-    {
-        var eye = GetViewport().GetCamera3D();
-        if (eye?.GetParent() is not PatrolPlayer player || player.Piloting) return false;
-        var toward = GlobalPosition - eye.GlobalPosition;
-        return toward.LengthSquared() <= ServiceReach * ServiceReach &&
-            toward.Normalized().Dot(-eye.GlobalBasis.Z) >= FacingThreshold;
-    }
-
-    private string Operate()
+    private string ApplyTest()
     {
         switch (Test)
         {

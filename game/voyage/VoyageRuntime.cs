@@ -63,6 +63,7 @@ internal sealed partial class VoyageRuntime : Node3D
         _lastBerth = _chart.HomeBerth;
         _tiedBerth = _lastBerth.Id;
         _player.ConfigureWater(PlayerWaterHeight);
+        _player.AttachVoyage(this);
         OpenSavedVoyage();
     }
 
@@ -113,6 +114,7 @@ internal sealed partial class VoyageRuntime : Node3D
 
     public override void _ExitTree()
     {
+        if (IsInstanceValid(_player)) _player.DetachVoyage(this);
         ReleaseBoatEffects();
         if (!IsInstanceValid(_window)) return;
         _window.CloseRequested -= CloseWithSave;
@@ -126,6 +128,7 @@ internal sealed partial class VoyageRuntime : Node3D
         _playerActive = active;
         if (!active)
         {
+            ClearPendingInteraction();
             _stationDetail.SetNear(true);
             _stationDetail.SetHelm(false);
         }
@@ -143,6 +146,8 @@ internal sealed partial class VoyageRuntime : Node3D
         _sampledBoatWind = false;
         if (AdvancePlacement(delta))
         {
+            _player.StepInteractions();
+            if (_pending != null) SetPrompt(default);
             _boat.Step(delta, Vector2.Zero, nearby: false, holdPosition: _pending != null);
             _lastBoatVelocity = _boat.VelocityXZ;
             return;
@@ -156,7 +161,7 @@ internal sealed partial class VoyageRuntime : Node3D
         _stream.Tick(playerGlobal, playerGlobal + velocity * ForecastSeconds);
         bool blocked = IsApproachingUnloadedShore(playerGlobal, velocity, delta);
         SetWaitingForShore(blocked);
-        ResolveInteraction();
+        _player.StepInteractions();
         AdvanceBoat(delta, blocked && _player.Piloting);
         PresentVoyage(playerGlobal, delta);
     }
@@ -300,15 +305,19 @@ internal sealed partial class VoyageRuntime : Node3D
     {
         var alignment = _player.Piloting ? HorizontalAlignment.Right : HorizontalAlignment.Center;
         if (_hint.HorizontalAlignment != alignment) _hint.HorizontalAlignment = alignment;
-        string prompt = _waitingForShore ? "正在准备海岸  ·  E 重试  ·  Esc 返回安全泊位" : InteractionHint();
-        if (_waitingForShore)
-        {
-            string reason = _stream.BlockedReason(playerGlobal);
-            if (!string.IsNullOrWhiteSpace(reason)) prompt = reason + "  ·  E 重试  ·  Esc 返回安全泊位";
-        }
-        if (!HasPatrolInput && !_waitingForShore) prompt = "";
-        if (_noticeTime > 0f) prompt = _notice;
+        string prompt = HasPatrolInput ? InteractionPrompt(playerGlobal) : "";
+        if (_noticeTime > 0f && !_player.DebugInputBlocked) prompt = prompt.Length == 0 ? _notice : _notice + "\n" + prompt;
         if (_hint.Text != prompt) _hint.Text = prompt;
+    }
+
+    private string InteractionPrompt(Vector2 playerGlobal)
+    {
+        string choices = _player.InteractionPrompt;
+        if (_pending != null && _loadingSeconds < RestoreWarningSeconds) return "正在准备续航区域…";
+        if (_pending == null && !_waitingForShore) return choices;
+        string status = _pending != null ? "区域未就绪" : _stream.BlockedReason(playerGlobal);
+        if (string.IsNullOrWhiteSpace(status)) status = "正在准备海岸";
+        return choices.Length == 0 ? status : status + "  ·  " + choices;
     }
 
     private void NotifyPlayer(string notice)
