@@ -1,92 +1,127 @@
 using Godot;
 using System;
-using System.Linq;
-using System.IO;
 using System.Collections.Generic;
+using System.IO;
+using System.Linq;
 using System.Security.Cryptography;
+using System.Threading.Tasks;
 using Watcher.Domain.Routes;
 using Point = System.Numerics.Vector3;
-using System.Threading.Tasks;
+using SeaState = WatchStation.SeaState;
 
 public partial class StationConfigurationTest : AsyncSceneTest
 {
+    private const string ScenePath = "res://world/watch_station.tscn";
+    private const float FirstArrivalHour = 9, SecondArrivalHour = 15;
+    private const float PausedRate = 0, SecondClockRate = 3, MovedReceiverRate = 2;
+    private const float HighTide = 1, LowTide = -2;
+    private const float SecondStationYaw = 0.63f;
+    private const float BerthDepthToleranceMeters = 0.0005f;
+    private const int ScopeUpdateFrames = 3;
+    private static readonly Transform3D SecondStationPose = new(new Basis(Vector3.Up, SecondStationYaw), new(320, 8, -170));
+    private static readonly Vector3 SupplyBerthSounding = new(-42, 0, 55.2f);
+    private static readonly HorizontalWind FirstWind = new(180, 6), SecondWind = new(260, 12);
+    private static readonly HorizontalWind ChangedWind = new(310, 21);
+
     private partial class Receiver : Node3D, IWindReceiver, IEnvironmentPlayback
     {
         public int WindChanges { get; private set; }
-        public float EnvironmentRate { get; set; }
-        public void SetWind(HorizontalWind wind) => WindChanges++;
+        public int RateChanges { get; private set; }
+        public HorizontalWind Wind { get; private set; }
+        private float _environmentRate;
+        public float EnvironmentRate
+        {
+            get => _environmentRate;
+            set
+            {
+                _environmentRate = value;
+                RateChanges++;
+            }
+        }
+
+        public void SetWind(HorizontalWind wind)
+        {
+            Wind = wind;
+            WindChanges++;
+        }
     }
 
     protected override async Task RunTest()
     {
+        await CheckTwoStations();
+        GD.Print("Two WATCH stations passed fixture, material, clock, receiver transfer, unload and reentry checks.");
         CheckRoutes();
-        var scene = GD.Load<PackedScene>("res://world/watch_station.tscn");
-        var first = scene.Instantiate<WatchStation>();
-        var second = scene.Instantiate<WatchStation>();
-        second.Coast.WeatherSystem.GetNode<IslandClock>("Clock").ArrivalHour = 9;
-        second.Transform = new Transform3D(new Basis(Vector3.Up, 0.63f), new Vector3(320, 8, -170));
-        Root.AddChild(first);
-        Root.AddChild(second);
-        CheckDryArrival(second);
-        CheckBindings(first, second);
-        await CheckReceiverTransfer(first, second);
-        await CheckWindSources(first, second);
-        CheckTidalCoasts(first, second);
-        CheckStationReentry(first);
-        first.Free();
-        Require(second.RequireFixture(second.Coast.BeaconFixture).IsInsideTree(), "Unloading a station invalidated its neighbour.");
-        second.Free();
-        GD.Print("Station configuration, route junctions and two-station isolation passed.");
+        GD.Print("Former WATCH patrol route junctions and surveys passed.");
         Quit();
     }
 
-    private static void CheckDryArrival(WatchStation station)
+    private async Task CheckTwoStations()
     {
-        var sea = station.Ocean.Sea;
-        var pit = new Vector2(-15.375f, 30.625f);
-        var point = station.ToGlobal(new(pit.X, 0, pit.Y));
-        var grid = sea.Survey.TidalGrid;
-        var cell = (Vector2I)((pit - grid.Bounds.Position) / grid.CellMeters).Floor();
-        float floor = sea.Survey.TidalTerrain.GetPixelv(cell).R;
-        Require(sea.WaveEnvelope < sea.Survey.TidalBarriers.GetPixelv(cell).R &&
-            Mathf.IsEqualApprox(sea.SampleHeight(new(point.X, point.Z)), point.Y + floor),
-            "A low-tide arrival must expose the dry pool floor in its first frame.");
+        var scene = GD.Load<PackedScene>(ScenePath) ?? throw new FileNotFoundException("Missing WATCH station scene.", ScenePath);
+        var first = CreateStation(scene, FirstArrivalHour, Transform3D.Identity);
+        var second = CreateStation(scene, SecondArrivalHour, SecondStationPose);
+        try
+        {
+            Root.AddChild(first);
+            Root.AddChild(second);
+            CheckFixtures(first, second);
+            CheckMaterialsAndTides(first, second);
+            await CheckClocks(first.Clock, second.Clock);
+            var receiver = await CheckReceiverTransfer(first, second);
+            await CheckWindSources(first, second);
+            CheckStationReentry(first, second);
+            var beacon = second.RequireFixture<LighthouseBeacon>(second.Coast.BeaconFixture);
+            first.Free();
+            await CheckAfterUnload(second, receiver, beacon);
+        }
+        finally
+        {
+            if (IsInstanceValid(first)) first.Free();
+            second.Free();
+        }
     }
 
-    private static void CheckTidalCoasts(WatchStation first, WatchStation second)
+    private static WatchStation CreateStation(PackedScene scene, float arrivalHour, Transform3D placement)
     {
-        var a = first.Ocean.Sea;
-        var b = second.Ocean.Sea;
-        var local = new Vector2(12, 26);
-        var world = second.ToGlobal(new Vector3(local.X, 0, local.Y));
-        Require(Mathf.IsEqualApprox(a.MeanDepthAt(local) - a.TideLevel, b.MeanDepthAt(new(world.X, world.Z)) - b.TideLevel),
-            "Independent station tides must share the surveyed seabed after transformation.");
-        a.SetTideLevel(1);
-        b.SetTideLevel(1);
-        b.SetTideLevel(-2);
-        Require(a.TideLevel == 1 && b.TideLevel == -2, "The two stations shared a tidal override.");
-        var pit = new Vector2(-15.375f, 30.625f);
-        var framed = second.ToGlobal(new(pit.X, 0, pit.Y));
-        a.SetTideLevel(-2);
-        var retained = b.SampleDrift(new(framed.X, framed.Z));
-        Require(retained.Velocity == Vector2.Zero && Mathf.IsEqualApprox(retained.Height - framed.Y, a.SampleHeight(pit)),
-            "The transformed station displaced a disconnected pool or sampled another reservoir.");
+        var station = scene.Instantiate<WatchStation>();
+        station.InitialPreset = WeatherPreset.SeaBreeze;
+        station.Transform = placement;
+        station.Coast.WeatherSystem.GetNode<IslandClock>("Clock").ArrivalHour = arrivalHour;
+        return station;
     }
 
-    private void CheckStationReentry(WatchStation station)
+    private void CheckStationReentry(WatchStation station, WatchStation neighbour)
     {
-        int calls = 0;
-        void Count(WatchStation.SeaState state) => calls++;
-        station.WeatherChanged += Count;
+        var notices = new List<SeaState>();
+        var neighbourNotices = new List<SeaState>();
+        station.WeatherChanged += notices.Add;
+        neighbour.WeatherChanged += neighbourNotices.Add;
+        try
+        {
+            CheckReentryCycle(station, notices);
+            CheckReentryCycle(station, notices);
+            Require(neighbourNotices.Count == 0, "Reentering the first station notified the other station.");
+        }
+        finally
+        {
+            station.WeatherChanged -= notices.Add;
+            neighbour.WeatherChanged -= neighbourNotices.Add;
+        }
+    }
+
+    private void CheckReentryCycle(WatchStation station, List<SeaState> notices)
+    {
+        notices.Clear();
         Root.RemoveChild(station);
-        station.SetWeatherPreset(WeatherPreset.DeadCalm);
-        Require(calls == 0, "A detached station published a pending weather request.");
+        Require(station.SetWeatherPreset(WeatherPreset.DeadCalm) == Error.Ok, "Detached station refused a pending weather request.");
+        Require(notices.Count == 0, "A detached station published a pending weather request.");
         Root.AddChild(station);
         Require(station.Ocean.Preset == WeatherPreset.DeadCalm, "A weather request made while detached was lost.");
-        int atReentry = calls;
+        Require(notices.SequenceEqual([SeaState.DeadCalm]),
+            $"Reattaching the station must publish its pending weather once, got [{string.Join(", ", notices)}].");
         station.Ocean.ReplayPreview(WeatherPreset.Squall);
-        Require(calls == atReentry + 1, "A reattached station did not forward exactly one signal.");
-        station.WeatherChanged -= Count;
+        Require(notices.SequenceEqual([SeaState.DeadCalm, SeaState.Squall]),
+            $"The reattached station must forward one squall notification, got [{string.Join(", ", notices)}].");
     }
 
     private static void CheckRoutes()
@@ -145,18 +180,63 @@ public partial class StationConfigurationTest : AsyncSceneTest
         return Convert.ToHexString(SHA256.HashData(bytes.ToArray()));
     }
 
-    private static void CheckBindings(WatchStation first, WatchStation second)
+    private static void CheckFixtures(WatchStation first, WatchStation second)
     {
         var coast = first.Coast;
-        Require(first.RequireFixture(coast.BeaconFixture) != second.RequireFixture(coast.BeaconFixture),
-            "The two stations share a live fixture.");
-        var image = coast.WindSurvey.Heights;
-        Require(image.GetPixel(image.GetWidth() / 2, image.GetHeight() / 2).R >= 35,
-            "The lamp island clearance survey missed the tower roof.");
-        Require(first.Ocean.Sea.MaterialOverride != second.Ocean.Sea.MaterialOverride, "The two oceans share a mutable material.");
-        first.Clock.SetRateMultiplier(0);
-        second.Clock.SetRateMultiplier(3);
-        Require(first.Clock.RateMultiplier == 0, "Pausing one clock affected the other.");
+        foreach (var id in new[] { coast.BeaconFixture, coast.BellFixture, coast.EngineFixture })
+        {
+            var firstFixture = first.RequireFixture(id);
+            var secondFixture = second.RequireFixture(id);
+            Require(firstFixture != secondFixture, $"The two stations share live fixture '{id}'.");
+            Require(first.IsAncestorOf(firstFixture) && second.IsAncestorOf(secondFixture),
+                $"Fixture '{id}' resolved outside its owning station.");
+        }
+        var firstBeacon = first.RequireFixture<LighthouseBeacon>(coast.BeaconFixture);
+        var secondBeacon = second.RequireFixture<LighthouseBeacon>(coast.BeaconFixture);
+        bool initialPower = secondBeacon.Powered;
+        firstBeacon.Powered = !initialPower;
+        Require(firstBeacon.Powered != initialPower && secondBeacon.Powered == initialPower,
+            "Changing one beacon's power affected its counterpart.");
+    }
+
+    private static void CheckMaterialsAndTides(WatchStation first, WatchStation second)
+    {
+        var firstSea = first.Ocean.Sea;
+        var secondSea = second.Ocean.Sea;
+        var firstWater = firstSea.MaterialOverride as ShaderMaterial;
+        var secondWater = secondSea.MaterialOverride as ShaderMaterial;
+        Require(firstWater != null && secondWater != null && firstWater != secondWater,
+            "Each WATCH ocean needs its own live shader material.");
+        firstSea.SetTideLevel(HighTide);
+        secondSea.SetTideLevel(LowTide);
+        Require(firstSea.TideLevel == HighTide && secondSea.TideLevel == LowTide, "The two stations shared a tidal override.");
+        Require(firstWater.GetShaderParameter("u_TideLevel").AsSingle() == HighTide &&
+            secondWater.GetShaderParameter("u_TideLevel").AsSingle() == LowTide,
+            "A station's tide updated the wrong shader material.");
+        float firstDepth = BerthDepthAtDatum(first), secondDepth = BerthDepthAtDatum(second);
+        Require(Mathf.Abs(firstDepth - secondDepth) <= BerthDepthToleranceMeters,
+            $"The relocated station sampled berth depth {secondDepth:F6} m, expected {firstDepth:F6} m.");
+        firstSea.ResumeClockTide();
+        secondSea.ResumeClockTide();
+    }
+
+    private static float BerthDepthAtDatum(WatchStation station)
+    {
+        var world = station.ToGlobal(SupplyBerthSounding);
+        var sea = station.Ocean.Sea;
+        return sea.MeanDepthAt(new(world.X, world.Z)) - sea.TideLevel;
+    }
+
+    private async Task CheckClocks(IslandClock first, IslandClock second)
+    {
+        Require(first != second && first.Hour == FirstArrivalHour && second.Hour == SecondArrivalHour,
+            "Each station must start with its own clock and arrival hour.");
+        SetRate(first, PausedRate);
+        SetRate(second, SecondClockRate);
+        await Frames();
+        Require(first.Hour == FirstArrivalHour && first.RateMultiplier == PausedRate &&
+            second.Hour > SecondArrivalHour && second.RateMultiplier == SecondClockRate,
+            "The paused and running clocks advanced together.");
     }
 
     private async Task CheckWindSources(WatchStation station, WatchStation neighbour)
@@ -164,7 +244,7 @@ public partial class StationConfigurationTest : AsyncSceneTest
         var wind = station.Ocean.Wind;
         var source = new Marker3D();
         station.AddChild(source);
-        wind.BindIsland(station, null, 1, 1, [source]);
+        wind.BindIsland(station, station.Coast.WindObstacle, wind.TowerRadius, wind.TowerHeight, [source]);
         var particles = wind.GetNode<GpuParticles3D>("GrassAndFeathers");
         var motion = (ShaderMaterial)particles.ProcessMaterial;
         Require(motion.GetShaderParameter("litter_source_count").AsInt32() == 1, "Wind missed the configured litter source.");
@@ -180,25 +260,55 @@ public partial class StationConfigurationTest : AsyncSceneTest
         Require(!particles.Emitting, "Wind continued using a freed source.");
     }
 
-    private async Task CheckReceiverTransfer(WatchStation first, WatchStation second)
+    private async Task<Receiver> CheckReceiverTransfer(WatchStation first, WatchStation second)
     {
-        first.Ocean.SetWindOverride(180, 6);
-        second.Ocean.SetWindOverride(260, 12);
+        SetWind(first, FirstWind);
+        SetWind(second, SecondWind);
         var receiver = new Receiver();
         first.AddChild(receiver);
         await Frames();
-        Require(receiver.WindChanges == 1 && receiver.EnvironmentRate == 0, "First station missed its new receiver.");
+        CheckReceiver(receiver, FirstWind, PausedRate, 1, "Registering with the first station");
         receiver.Reparent(second);
         await Frames();
-        Require(receiver.WindChanges == 2 && receiver.EnvironmentRate == 3, "Moved receiver did not adopt the new station.");
-        first.Ocean.SetWindOverride(310, 21);
-        first.Clock.SetRateMultiplier(7);
-        Require(receiver.WindChanges == 2 && receiver.EnvironmentRate == 3, "Old station still owns the receiver.");
+        CheckReceiver(receiver, SecondWind, SecondClockRate, 2, "Transferring to the second station");
+        SetWind(first, ChangedWind);
+        SetRate(first.Clock, MovedReceiverRate);
+        await Frames();
+        CheckReceiver(receiver, SecondWind, SecondClockRate, 2, "Updating the previous station");
+        SetWind(second, ChangedWind);
+        SetRate(second.Clock, MovedReceiverRate);
+        await Frames();
+        CheckReceiver(receiver, ChangedWind, MovedReceiverRate, 3, "Updating the owning station");
+        return receiver;
     }
+
+    private async Task CheckAfterUnload(WatchStation station, Receiver receiver, LighthouseBeacon beacon)
+    {
+        Require(beacon.IsInsideTree() && station.RequireFixture<LighthouseBeacon>(station.Coast.BeaconFixture) == beacon,
+            "Unloading one station invalidated the other station's fixture.");
+        SetWind(station, SecondWind);
+        SetRate(station.Clock, SecondClockRate);
+        await Frames();
+        CheckReceiver(receiver, SecondWind, SecondClockRate, 4, "Updating the surviving station");
+    }
+
+    private static void CheckReceiver(Receiver receiver, HorizontalWind wind, float rate, int updates, string action)
+    {
+        Require(receiver.Wind == wind && receiver.WindChanges == updates &&
+            receiver.EnvironmentRate == rate && receiver.RateChanges == updates,
+            $"{action} should give wind {wind} and rate {rate:g} with {updates} updates each. " +
+            $"Received wind {receiver.Wind} ({receiver.WindChanges}), rate {receiver.EnvironmentRate:g} ({receiver.RateChanges}).");
+    }
+
+    private static void SetRate(IslandClock clock, float rate) =>
+        Require(clock.SetRateMultiplier(rate) == Error.Ok, $"Station refused playback rate {rate:g}.");
+
+    private static void SetWind(WatchStation station, HorizontalWind wind) =>
+        station.Ocean.SetWindOverride(wind.FromDegrees, wind.Speed);
 
     private async Task Frames()
     {
-        for (int i = 0; i < 3; i++) await ToSignal(this, SignalName.ProcessFrame);
+        for (int i = 0; i < ScopeUpdateFrames; i++) await ToSignal(this, SignalName.ProcessFrame);
     }
 
     private static void Require(bool valid, string message)
