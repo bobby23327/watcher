@@ -98,7 +98,7 @@ func near_filament_contrast(bare: Image, clock: float) -> float:
 	var smooth_sheet := await capture()
 	material.set_shader_parameter(FILAMENT_SHADER_INPUT, true)
 	var high_frequency := 0.0
-	var signal := 0.0
+	var visible_energy := 0.0
 	for y in range(1, detailed.get_height() - 1):
 		for x in range(1, detailed.get_width() - 1):
 			var center := smooth_sheet.get_pixel(x, y).get_luminance() - bare.get_pixel(x, y).get_luminance()
@@ -108,5 +108,5 @@ func near_filament_contrast(bare: Image, clock: float) -> float:
 			var dx := detailed.get_pixel(x + 1, y).get_luminance() - smooth_sheet.get_pixel(x + 1, y).get_luminance()
 			var dy := detailed.get_pixel(x, y + 1).get_luminance() - smooth_sheet.get_pixel(x, y + 1).get_luminance()
 			high_frequency += absf(delta - dx) + absf(delta - dy)
-			signal += 2.0 * absf(center)
-	return high_frequency / maxf(signal, 1.0)
+			visible_energy += 2.0 * absf(center)
+	return high_frequency / maxf(visible_energy, 1.0)
