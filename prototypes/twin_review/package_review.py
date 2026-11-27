@@ -1,0 +1,103 @@
+"""Package the Godot review captures and real-time traversals for layout selection."""
+
+import argparse
+import json
+import subprocess
+from pathlib import Path
+
+from PIL import Image, ImageDraw, ImageFont
+
+
+CANDIDATES = (("blades", "A  错刃海门"), ("window", "B  穿空巨壁"), ("fold", "C  折峡叠峰"))
+VIEWS = (
+    ("sea", "海上接近"), ("port", "内港仰望"), ("bridge", "桥心望向主灯塔"),
+    ("bridge-needle", "桥心望向气象针塔"), ("silhouette", "岩体剪影"),
+)
+CELL = (780, 439)
+GUTTER = 18
+MARGIN = 40
+LABEL_HEIGHT = 48
+HEADER_HEIGHT = 76
+BACKGROUND = "#e9ebe7"
+INK = "#243a3a"
+FILM_FPS = 12
+
+
+def read_options():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("source", type=Path, help="Godot capture directory (.godot/twin-review)")
+    parser.add_argument("destination", type=Path)
+    parser.add_argument("--font", type=Path, default=Path("C:/Windows/Fonts/msyh.ttc"))
+    parser.add_argument("--ffmpeg", type=Path, help="also encode uninterrupted walk films")
+    return parser.parse_args()
+
+
+def read_view(source, case, key):
+    with Image.open(source / case / f"{key}.png") as image:
+        width, height = image.size
+        if abs(width / height - 16 / 9) > 0.01:
+            raise ValueError(f"{case}/{key} requires a widescreen capture, got {image.size}")
+        return image.convert("RGB").resize(CELL, Image.Resampling.LANCZOS)
+
+
+def make_sheet(source, destination, font_path):
+    width = MARGIN * 2 + len(CANDIDATES) * CELL[0] + GUTTER * (len(CANDIDATES) - 1)
+    height = MARGIN * 2 + HEADER_HEIGHT + len(VIEWS) * (CELL[1] + LABEL_HEIGHT)
+    sheet = Image.new("RGB", (width, height), BACKGROUND)
+    draw = ImageDraw.Draw(sheet)
+    title = ImageFont.truetype(str(font_path), 42)
+    label = ImageFont.truetype(str(font_path), 25)
+    for col, (case, name) in enumerate(CANDIDATES):
+        x = MARGIN + col * (CELL[0] + GUTTER)
+        draw.text((x, MARGIN), name, fill=INK, font=title)
+        for row, (key, caption) in enumerate(VIEWS):
+            y = MARGIN + HEADER_HEIGHT + row * (CELL[1] + LABEL_HEIGHT)
+            draw.text((x, y), caption, fill=INK, font=label)
+            sheet.paste(read_view(source, case, key), (x, y + LABEL_HEIGHT))
+    sheet.save(destination / "compare.webp", quality=91, method=6)
+
+
+def make_harbour_approaches(source, destination, font_path):
+    tile = (516, 287)
+    page = Image.new("RGB", (tile[0] * 3 + GUTTER * 4, tile[1] + 78), BACKGROUND)
+    draw = ImageDraw.Draw(page)
+    font = ImageFont.truetype(str(font_path), 28)
+    for col, (case, name) in enumerate(CANDIDATES):
+        with Image.open(source / case / "sea.png") as photograph:
+            width, height = photograph.size
+            bounds = (width * 0.17, height * 0.22, width * 0.83, height * 0.88)
+            view = photograph.convert("RGB").resize(tile, Image.Resampling.LANCZOS, box=bounds)
+        x = GUTTER + col * (tile[0] + GUTTER)
+        page.paste(view, (x, GUTTER))
+        draw.text((x, tile[1] + GUTTER + 7), name, font=font, fill=INK)
+    page.save(destination / "sea-approaches.webp", quality=92, method=6)
+
+
+def encode_film(executable, directory, output):
+    capture = json.loads((directory / "film.json").read_text(encoding="utf-8-sig"))
+    count = capture["frames"]
+    if type(count) is not int or count <= 0 or capture["fps"] != FILM_FPS:
+        raise ValueError(f"Invalid walk recording manifest in {directory}")
+    frames = directory / "frames"
+    if any(not (frames / f"{index:05d}.jpg").is_file() for index in range(count)):
+        raise FileNotFoundError(f"Missing walk frames in {frames}")
+    subprocess.run([
+        str(executable), "-hide_banner", "-loglevel", "error", "-y", "-framerate", str(FILM_FPS),
+        "-i", str(frames / "%05d.jpg"), "-frames:v", str(count), "-c:v", "libx264",
+        "-preset", "medium", "-crf", "24", "-pix_fmt", "yuv420p", "-movflags", "+faststart",
+        str(output),
+    ], check=True)
+
+
+def main():
+    options = read_options()
+    options.destination.mkdir(parents=True, exist_ok=True)
+    make_sheet(options.source, options.destination, options.font)
+    make_harbour_approaches(options.source, options.destination, options.font)
+    if options.ffmpeg:
+        for case, _ in CANDIDATES:
+            encode_film(options.ffmpeg, options.source / case, options.destination / f"{case}-walk.mp4")
+
+
+if __name__ == "__main__":
+    main()
