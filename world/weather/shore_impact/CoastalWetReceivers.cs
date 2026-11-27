@@ -34,7 +34,7 @@ internal sealed class CoastalWetReceivers : IDisposable
     internal void Refresh()
     {
         HashSet<MeshInstance3D> receivers = new();
-        foreach (var group in new[] { "detail_basalt", WaveBarrierGeometry.BarrierGroup })
+        foreach (var group in new[] { "detail_basalt", "coastal_wet_receiver", WaveBarrierGeometry.BarrierGroup })
         foreach (var root in _station.GetTree().GetNodesInGroup(group))
         {
             if (!_station.IsAncestorOf(root)) continue;

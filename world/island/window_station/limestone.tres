@@ -1,0 +1,10 @@
+[gd_resource type="ShaderMaterial" format=3]
+
+[ext_resource type="Shader" path="res://world/island/window_station/limestone.gdshader" id="stone"]
+[ext_resource type="Texture2D" path="res://world/ecology/pigment/basalt.png" id="grain"]
+
+[resource]
+resource_local_to_scene = true
+shader = ExtResource("stone")
+shader_parameter/grain_pigment = ExtResource("grain")
+shader_parameter/stone_coast_from_world = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0)
