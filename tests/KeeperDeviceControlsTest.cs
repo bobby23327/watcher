@@ -1,0 +1,265 @@
+using Godot;
+using System;
+using System.Linq;
+using System.Threading.Tasks;
+
+public partial class KeeperDeviceControlsTest : WatchStartupTest
+{
+    private const string Use = "patrol_interact", Service = "voyage_beacon";
+    private const string LookRight = "patrol_look_right", LookUp = "patrol_look_up";
+    private const float GripTolerance = .012f;
+    private SurveyBoat Boat => Game.Voyage.Boat;
+
+    protected override async Task RunTest()
+    {
+        await OpenFromStartup();
+        try
+        {
+            Require(Station.SetWeatherPreset(WeatherPreset.DeadCalm) == Error.Ok, "Cannot stage a calm deck.");
+            var options = OS.GetCmdlineUserArgs();
+            if (!options.Contains("--stations-only")) await CheckHelm();
+            if (!options.Contains("--helm-only")) await CheckStations();
+        }
+        finally { await ClosePatrol(); }
+        if (!OS.GetCmdlineUserArgs().Contains("--helm-only")) await CheckLadder();
+        GD.Print("Keeper device controls passed.");
+        Quit();
+    }
+
+    private async Task CheckHelm()
+    {
+        await Ticks(6);
+        await Tap(Use);
+        await Tap(Use);
+        await Ticks(35);
+        Require(Player.Piloting, "Two distinct use presses must board the launch and take the helm.");
+        var wheel = Boat.GetNode<Node3D>("Deck/Launch/SteeringWheel");
+        var lever = Boat.GetNode<Node3D>("Deck/Throttle/Travel/Grip");
+        var drive = Player.HelmDrive();
+        Require(drive.Length() < .001f, "Helm input must start at neutral.");
+        CheckRim(wheel);
+        CheckAnchor(KeeperHand.Right, lever);
+        await CheckHandDrive(wheel, lever);
+        var receiver = Boat.BearingReceiver;
+        await Tap(Service);
+        await Ticks(8);
+        CheckAnchor(KeeperHand.Right, receiver.GetNode<Node3D>("Tuner/Travel/Grip"));
+        CheckRim(wheel);
+        await Ticks(65);
+        CheckAnchor(KeeperHand.Right, lever);
+        await Tap(Use);
+        Require(!Player.Piloting, "After dismount the hand controls must be released.");
+    }
+
+    private async Task CheckHandDrive(Node3D wheel, Node3D lever)
+    {
+        var idleWheel = wheel.Basis;
+        var idleLever = lever.GetParent<Node3D>().Basis;
+        SendButton(MouseButton.Left, true);
+        SendButton(MouseButton.Right, true);
+        Input.ActionPress(LookRight);
+        Input.ActionPress(LookUp);
+        try { await Ticks(28); }
+        finally { Input.ActionRelease(LookRight); Input.ActionRelease(LookUp); }
+        var moved = Player.HelmDrive();
+        Require(moved.X > .25f && moved.Y > .25f, $"Dragging the held wheel and lever gave {moved}.");
+        Require(!idleWheel.IsEqualApprox(wheel.Basis) && !idleLever.IsEqualApprox(lever.GetParent<Node3D>().Basis),
+            "Helm drag must move both physical controls at the mooring.");
+        CheckRim(wheel);
+        CheckAnchor(KeeperHand.Right, lever);
+        Input.ActionPress("survey_left");
+        try { Require(Player.HelmDrive().X < -.9f, "The normal helm axis must override hand steering."); }
+        finally { Input.ActionRelease("survey_left"); }
+        Player.CancelInteractions();
+        await Ticks(3);
+        Require(Player.HelmDrive().Length() < .001f, "Cancelling left an active throttle or steering grab.");
+        SendButton(MouseButton.Left, false);
+        SendButton(MouseButton.Right, false);
+    }
+
+    private void CheckRim(Node3D wheel)
+    {
+        Require(Player.TryGetDeviceHand(KeeperHand.Left, out var contact), "Left hand did not reach the launch wheel.");
+        var local = wheel.GetGlobalTransformInterpolated().AffineInverse() * contact.WorldPalm.Origin;
+        Require(Mathf.Abs(local.Z) < .003f && Mathf.Abs(local.Length() - .184f) < .003f,
+            $"Left grip {local} is off the wooden rim.");
+    }
+
+    private void CheckAnchor(KeeperHand hand, Node3D marker)
+    {
+        Require(Player.TryGetDeviceHand(hand, out var contact), $"No reachable {hand} grip for {marker.GetPath()}.");
+        float error = contact.WorldPalm.Origin.DistanceTo(marker.GetGlobalTransformInterpolated().Origin);
+        Require(error < GripTolerance, $"{hand} grip missed {marker.GetPath()} by {error:F3} m.");
+    }
+
+    private static string StancePath(FacilityBench bench) => bench.Test switch
+    {
+        FacilityBench.Equipment.Diesel => "../../../Operator",
+        FacilityBench.Equipment.SoundingLine => "../../Operator",
+        FacilityBench.Equipment.Mast => "../MastOperator",
+        FacilityBench.Equipment.Reflector => "../AcousticOperator",
+        FacilityBench.Equipment.Recorder => "../../Operator",
+        _ => throw new ArgumentOutOfRangeException(nameof(bench))
+    };
+
+    private async Task Visit(FacilityBench bench)
+    {
+        var feet = bench.GetNode<Marker3D>(StancePath(bench)).GlobalPosition;
+        var direction = (bench.GlobalPosition - feet - Vector3.Up * SurveyWalker.EyeHeight).Normalized();
+        Player.PlaceVoyager(feet, Mathf.Atan2(-direction.X, -direction.Z), Mathf.Asin(direction.Y), Vector3.Zero);
+        await Ticks(12);
+        var readout = bench.GetChildren().OfType<Label3D>().Single();
+        Require(readout.Visible, $"{bench.Test} is not focused from its authored operator position.");
+    }
+
+    private async Task CheckStations()
+    {
+        var benches = Station.FindChildren("*", "Marker3D", true, false).OfType<FacilityBench>().ToArray();
+        Require(benches.Select(b => b.Test).Distinct().Count() == 5, "Expected all five station controls.");
+        foreach (var bench in benches)
+        {
+            await Visit(bench);
+            SendAction(Service, true);
+            await Ticks(35);
+            var left = Player.TryGetDeviceHand(KeeperHand.Left, out _);
+            var right = Player.TryGetDeviceHand(KeeperHand.Right, out _);
+            Require(left != right, $"{bench.Test} must reserve exactly one reachable hand (L={left}, R={right}).");
+            CheckAnchor(left ? KeeperHand.Left : KeeperHand.Right, bench.GetNode<Node3D>("Control/Travel/Grip"));
+            Player.CancelInteractions();
+            SendAction(Service, false);
+            await Ticks(4);
+        }
+        var diesel = benches.Single(b => b.Test == FacilityBench.Equipment.Diesel);
+        await Visit(diesel);
+        await CheckDetent(diesel);
+        await CheckFieldGlasses();
+        CheckPorchGrip();
+    }
+
+    private void CheckPorchGrip()
+    {
+        var door = Station.RequireFixture<PorchPressureDoor>("lighthouse_porch_door");
+        var wheel = door.GetNode<CollisionShape3D>("Wheel");
+        var lever = door.PalmContact(KeeperHand.Right, door.ToGlobal(Vector3.Back));
+        var local = wheel.GetGlobalTransformInterpolated().AffineInverse() * lever.WorldPalm.Origin;
+        Vector3 half = ((BoxShape3D)wheel.Shape).Size * .5f;
+        Require(lever.Grip == KeeperGrip.Cylinder && local.Abs().Clamp(Vector3.Zero, half).IsEqualApprox(local.Abs()),
+            $"The windward contact is outside the actual wheel collider: {local}.");
+        var push = door.PalmContact(KeeperHand.Left, door.ToGlobal(Vector3.Forward));
+        var back = door.GetGlobalTransformInterpolated().AffineInverse() * push.WorldPalm.Origin;
+        Require(push.Grip == KeeperGrip.Palm && back.Z < 0, "The opposite side must plant the palm on the door leaf.");
+    }
+
+    private async Task CheckLadder()
+    {
+        var gym = GD.Load<PackedScene>("res://game/gym/3C_Metrics_Gym.tscn").Instantiate<TraversalGym>();
+        Root.AddChild(gym);
+        var actor = gym.GetNode<PatrolPlayer>("Player");
+        actor.SpawnAt(gym.GetNode<Marker3D>("Markers/LadderBottom"));
+        await Ticks(12);
+        Input.ActionPress("patrol_climb");
+        await Ticks(2);
+        Input.ActionRelease("patrol_climb");
+        await Ticks(30);
+        Require(actor.CurrentMovement == PatrolPlayer.Movement.Climbing, "Gym player did not engage the ladder.");
+        var ladder = gym.GetNode<PatrolLadder>("MaintenanceLadder");
+        await ClimbOneStep(actor, ladder);
+        gym.QueueFree();
+        await ToSignal(gym, Node.SignalName.TreeExited);
+    }
+
+    private async Task ClimbOneStep(PatrolPlayer actor, PatrolLadder ladder)
+    {
+        var start = ladder.ToLocal(actor.GlobalPosition).Y;
+        bool leftPlanted = false, rightPlanted = false;
+        Input.ActionPress("survey_forward");
+        try
+        {
+            for (int i = 0; i < 45; i++)
+            {
+                await Ticks(1);
+                leftPlanted |= HasRung(actor, ladder, KeeperHand.Left);
+                rightPlanted |= HasRung(actor, ladder, KeeperHand.Right);
+            }
+        }
+        finally { Input.ActionRelease("survey_forward"); }
+        Require(ladder.ToLocal(actor.GlobalPosition).Y > start + ladder.RungSpacing && leftPlanted && rightPlanted,
+            "Both moving hands must plant inside real rung collision during the ascent.");
+    }
+
+    private static bool HasRung(PatrolPlayer actor, PatrolLadder ladder, KeeperHand hand)
+    {
+        if (!actor.TryGetDeviceHand(hand, out var contact) || contact.Grip != KeeperGrip.Cylinder) return false;
+        var p = ladder.ToLocal(contact.WorldPalm.Origin);
+        if (Mathf.Abs(p.Y / ladder.RungSpacing - Mathf.Round(p.Y / ladder.RungSpacing)) > .03f) return false;
+        using var query = new PhysicsPointQueryParameters3D { Position = contact.WorldPalm.Origin, CollisionMask = actor.CollisionMask };
+        return actor.GetWorld3D().DirectSpaceState.IntersectPoint(query, 1).Count > 0;
+    }
+
+    private async Task CheckDetent(FacilityBench bench)
+    {
+        var readout = bench.GetChildren().OfType<Label3D>().Single();
+        SendAction(Service, true);
+        await Ticks(4);
+        await Drag(3);
+        Require(readout.Text == bench.Legend, "An attempt below the notch operated the mechanism.");
+        Player.CancelInteractions();
+        SendAction(Service, false);
+        await Ticks(6);
+        Require(readout.Text == bench.Legend, "Cancelling an incomplete drag fired a tap.");
+        SendAction(Service, true);
+        await Ticks(4);
+        await Drag(28);
+        Require(readout.Text != bench.Legend, "The oil pressure test did not fire at the detent.");
+        await Ticks(90);
+        Require(readout.Text == bench.Legend, "A held grip repeated the oil pressure test.");
+        SendAction(Service, false);
+        await Ticks(5);
+        Require(readout.Text == bench.Legend, "Releasing after the detent fired a second test.");
+        await Ticks(60);
+    }
+
+    private async Task CheckFieldGlasses()
+    {
+        SendAction(Use, true);
+        await Ticks(35);
+        var glasses = Game.GetNode<Node3D>("Storm/Interaction/FieldGlasses");
+        Require(glasses.Visible && Player.Observation > .99f, "The optical view was not raised.");
+        foreach (var hand in new[] { KeeperHand.Left, KeeperHand.Right })
+        {
+            Require(Player.TryGetDeviceHand(hand, out var contact), $"No {hand} grip on field glasses.");
+            var tube = glasses.GetNode<MeshInstance3D>(hand == KeeperHand.Left ? "LeftTube" : "RightTube");
+            float radius = tube.GlobalPosition.DistanceTo(contact.WorldPalm.Origin);
+            Require(radius is > .018f and < .045f, $"Grip missed the binocular barrel: {radius:F3} m.");
+        }
+        SendAction(Use, false);
+        await Ticks(30);
+        Require(!glasses.Visible && Player.Observation == 0, "Field glasses were not lowered on release.");
+    }
+
+    private async Task Drag(int ticks)
+    {
+        Input.ActionPress(LookRight);
+        try { await Ticks(ticks); }
+        finally { Input.ActionRelease(LookRight); }
+    }
+
+    private async Task Ticks(int count)
+    {
+        for (int i = 0; i < count; i++) await ToSignal(this, SignalName.PhysicsFrame);
+    }
+
+    private static void SendAction(string action, bool pressed)
+    {
+        using var ev = new InputEventAction { Action = action, Pressed = pressed };
+        Input.ParseInputEvent(ev);
+        Input.FlushBufferedEvents();
+    }
+
+    private static void SendButton(MouseButton button, bool pressed)
+    {
+        using var ev = new InputEventMouseButton { ButtonIndex = button, Pressed = pressed };
+        Input.ParseInputEvent(ev);
+        Input.FlushBufferedEvents();
+    }
+}
