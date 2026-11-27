@@ -1,0 +1,243 @@
+using Godot;
+using System;
+using System.IO;
+using System.Linq;
+using System.Threading.Tasks;
+
+public partial class PatrolPauseTest
+{
+    private const float LandingToleranceMeters = 0.25f;
+    private const float ObstructionWidthMeters = 1.2f;
+    private const float ObstructionHeightMeters = 2.4f;
+    private const string OffshoreBerthId = "kittiwake";
+    private static readonly Vector2 OpenWaterPoint = new(21f, 420f);
+    private Label RecoveryPrompt => Voyage.GetNode<CanvasLayer>("VoyagePrompts").GetChildren().OfType<Label>().Single();
+
+    private async Task CheckBlockedLanding()
+    {
+        var berth = Voyage.Chart.HomeBerth;
+        string save = ReadSaveFile();
+        bool piloting = Player.Piloting;
+        var obstacle = BlockLanding(berth);
+        try
+        {
+            await Ticks(2);
+            Press(Key.Escape);
+            await CheckRecoveryConfirmationCancel();
+            await BeginRecovery();
+            await CheckRecoveryFailure("受阻");
+            Require(Boat.Mooring == BoatMooring.Free && Player.Piloting == piloting && ReadSaveFile() == save,
+                "A blocked landing changed the active voyage or replaced the last valid save.");
+            await Click(FindButton("%Resume"));
+            Require(!MenuVisible && !Paused, "The blocked recovery menu could not continue the current patrol.");
+        }
+        finally { obstacle.QueueFree(); }
+        await Ticks(2);
+        Press(Key.Escape);
+        await BeginRecovery();
+        await CheckRecoveredBerth(berth);
+        Require(ReadSaveFile() == save, "Returning to the WATCH berth replaced the last valid save.");
+        await CheckFrozen(ReadSample(), "Tied launch after recovery");
+    }
+
+    private async Task CheckRecoveryConfirmationCancel()
+    {
+        var frozen = ReadSample();
+        ConfirmationDialog dialog;
+        SetInputKey(Key.E, true);
+        try
+        {
+            dialog = await OpenRecoveryConfirmation();
+            await ToSignal(this, SignalName.ProcessFrame);
+        }
+        finally { SetInputKey(Key.E, false); }
+        Require(Paused && MenuVisible, "Opening the recovery confirmation resumed the world.");
+        PressJoypad(JoyButton.B);
+        await WaitFor(() => !dialog.Visible, "Gamepad B did not close the recovery confirmation.");
+        Require(MenuVisible && !Voyage.IsPlacing, "Cancelling the confirmation left the pause menu.");
+        await CheckFrozen(frozen, "Cancelled recovery confirmation");
+        await CheckHelmInteractionAfterDialog();
+    }
+
+    private async Task CheckHelmInteractionAfterDialog()
+    {
+        await Click(FindButton("%Resume"));
+        await Tap(Key.E);
+        Require(!Player.Piloting, "The first E after releasing it in the confirmation dialog did not leave the helm.");
+        await Tap(Key.E);
+        Require(Player.Piloting, "The next E did not retake the helm after closing the confirmation dialog.");
+        Press(Key.Escape);
+    }
+
+    private StaticBody3D BlockLanding(VoyageBerth berth)
+    {
+        var offset = Voyage.Origin;
+        var center = berth.LandingFeet + new Vector3(-offset.X, ObstructionHeightMeters / 2, -offset.Y);
+        var obstacle = new StaticBody3D { Position = center, CollisionLayer = Player.CollisionMask };
+        var shape = new BoxShape3D { Size = new(ObstructionWidthMeters, ObstructionHeightMeters, ObstructionWidthMeters) };
+        obstacle.AddChild(new CollisionShape3D { Shape = shape });
+        Root.AddChild(obstacle);
+        return obstacle;
+    }
+
+    private async Task CheckStreamingRecovery()
+    {
+        var berth = Voyage.Chart.Berths.Single(point => point.Id == OffshoreBerthId);
+        string coastPath = Voyage.Chart.Coasts.Single(coast => coast.Id == berth.Id).CollisionAndTerrain;
+        await SaveOffshoreVoyage(berth);
+        string save = ReadSaveFile();
+        var valid = ResourceLoader.Load<PackedScene>(coastPath)
+            ?? throw new InvalidOperationException($"Cannot prepare the offshore recovery scene {coastPath}.");
+        using var invalid = InvalidCoastFixture();
+        // Override the asset lookup so the real threaded load fails validation without touching project files.
+        invalid.TakeOverPath(coastPath);
+        try
+        {
+            await CheckOffshoreFailure(coastPath);
+            await ContinueAfterRecoveryFailure();
+        }
+        finally { valid.TakeOverPath(coastPath); }
+        Require(ReadSaveFile() == save, "A streaming failure replaced the last valid save.");
+        await BeginRecovery();
+        await CheckRecoveredBerth(berth);
+        Require(ReadSaveFile() == save, "The streaming retry replaced the last valid save.");
+        await CheckFrozen(ReadSample(), "Tied launch after streaming retry");
+        GC.KeepAlive(valid);
+    }
+
+    private async Task SaveOffshoreVoyage(VoyageBerth berth)
+    {
+        var storage = new VoyageStorage(_savePath);
+        var prior = storage.Load();
+        Require(prior.HasSnapshot && prior.Snapshot.Player.Driving, $"No helm save to seed offshore recovery: {prior.Detail}");
+        var snapshot = prior.Snapshot;
+        var boat = new VoyageSavePosition(OpenWaterPoint.X, snapshot.Boat.Position.Y, OpenWaterPoint.Y);
+        var player = new VoyageSavePosition(OpenWaterPoint.X, snapshot.Player.Position.Y, OpenWaterPoint.Y);
+        await UnloadPatrol();
+        storage.Save(snapshot with
+        {
+            LastSafeBerthId = berth.Id,
+            Boat = snapshot.Boat with { Position = boat, Velocity = default },
+            Player = snapshot.Player with { Position = player, Velocity = default },
+        });
+    }
+
+    private async Task ReloadOffshoreHelm()
+    {
+        await UnloadPatrol();
+        await OpenPatrol();
+        Require(Player.Piloting && !Voyage.IsPlacing, "The offshore save did not restore the helm.");
+    }
+
+    private async Task ContinueAfterRecoveryFailure()
+    {
+        await Click(FindButton("%Resume"));
+        Require(!MenuVisible && !Paused && Player.Piloting && Root.GetCamera3D() == Player.Lens,
+            "Continuing after the load timeout did not return to the helm.");
+        await HoldUntil(Key.W, () => Boat.WakeInput.Throttle > 0f, "The helm remained locked after continuing from the load timeout.");
+        Press(Key.Escape);
+    }
+
+    private async Task CheckActiveRecoveryCancel()
+    {
+        Press(Key.Escape);
+        await BeginRecovery();
+        Require(!MenuVisible && Voyage.IsPlacing, "The remote recovery completed before it could be cancelled.");
+        Press(Key.Escape);
+        await WaitFor(() => MenuVisible, "Escape did not cancel the active recovery.");
+        Require(!Voyage.IsPlacing && Player.Piloting && Boat.Mooring == BoatMooring.Free,
+            "Cancelling active recovery left the original voyage in placement.");
+        await CheckFrozen(ReadSample(), "Menu after cancelling active recovery");
+        await Click(FindButton("%Resume"));
+    }
+
+    private async Task CheckOffshoreFailure(string coastPath)
+    {
+        await OpenPatrol();
+        Require(Player.Piloting, "The offshore save did not restore the helm.");
+        await HoldUntil(Key.W, () => Boat.VelocityXZ.Length() >= DepartureSpeed, "The offshore launch never reached cruising speed.");
+        await Ticks(1);
+        Press(Key.Escape);
+        var vessel = Voyage.ChartPosition(Boat.GlobalPosition);
+        var feet = Voyage.GlobalPlayerPosition;
+        var velocity = Boat.LinearVelocity;
+        await BeginRecovery();
+        Require(RecoveryPrompt.IsVisibleInTree() && !string.IsNullOrWhiteSpace(RecoveryPrompt.Text),
+            "The active recovery did not display a streaming status.");
+        SetInputKey(Key.W, true);
+        try
+        {
+            await Tap(Key.E);
+            await Tap(Key.T);
+            await CheckRecoveryFailure(coastPath);
+        }
+        finally { SetInputKey(Key.W, false); }
+        Require(Player.Piloting && Boat.Mooring == BoatMooring.Free && Boat.WakeInput.Throttle == 0,
+            "Recovering let the player operate the helm or changed the active voyage on failure.");
+        Require(SameChartPosition(vessel, Voyage.ChartPosition(Boat.GlobalPosition)) && SameChartPosition(feet, Voyage.GlobalPlayerPosition) &&
+            Boat.LinearVelocity.DistanceTo(velocity) <= SpeedToleranceMetersPerSecond,
+            "The timed-out recovery displaced the original voyage or discarded its coasting speed.");
+    }
+
+    private static bool SameChartPosition(VoyagePosition a, VoyagePosition b) =>
+        Math.Abs(a.X - b.X) <= PositionToleranceMeters && Math.Abs(a.Y - b.Y) <= PositionToleranceMeters &&
+        Math.Abs(a.Z - b.Z) <= PositionToleranceMeters;
+
+    private static PackedScene InvalidCoastFixture()
+    {
+        var wrongRoot = new Node();
+        var scene = new PackedScene();
+        try { Require(scene.Pack(wrongRoot) == Error.Ok, "Cannot stage the invalid offshore coast fixture."); }
+        finally { wrongRoot.Free(); }
+        return scene;
+    }
+
+    private async Task<ConfirmationDialog> OpenRecoveryConfirmation()
+    {
+        await Click(FindButton("%RecoverVoyage"));
+        var dialog = _game.GetNode<ConfirmationDialog>("%ConfirmRecovery");
+        Require(dialog.Visible, "The return-to-berth button did not open its confirmation.");
+        return dialog;
+    }
+
+    private async Task BeginRecovery()
+    {
+        var dialog = await OpenRecoveryConfirmation();
+        await ConfirmRecovery(dialog.GetOkButton());
+        Require(!MenuVisible && Voyage.IsPlacing,
+            $"Confirming did not hand over to streaming. Dialog {dialog.Visible}, menu {MenuVisible}, paused {Paused}, placing {Voyage.IsPlacing}.");
+        await WaitFor(() => !dialog.Visible && (!Paused || MenuVisible), "Live streaming did not start after confirmation.");
+    }
+
+    private async Task ConfirmRecovery(Button button)
+    {
+        await ToSignal(this, SignalName.ProcessFrame);
+        Require(button.IsVisibleInTree() && !button.Disabled && button.HasFocus(),
+            $"The recovery dialog did not focus '{button.Text}' for confirmation.");
+        PressJoypad(JoyButton.A);
+    }
+
+    private async Task CheckRecoveryFailure(string cause)
+    {
+        await WaitFor(() => MenuVisible, "The failed recovery never returned to the pause menu.");
+        Require(FindButton("%RecoverVoyage").IsVisibleInTree() && RecoveryPrompt.Text.Contains(cause, StringComparison.Ordinal),
+            $"Recovery did not explain '{cause}' or offer another attempt. Status '{RecoveryPrompt.Text}'.");
+        Require(!Voyage.IsPlacing, "The failed recovery still held the active voyage in placement.");
+        await CheckFrozen(ReadSample(), "Menu after recovery failure");
+    }
+
+    private async Task CheckRecoveredBerth(VoyageBerth berth)
+    {
+        await WaitFor(() => MenuVisible && !Voyage.IsPlacing, $"Recovery at {berth.Id} did not return to the pause menu.");
+        var feet = Voyage.GlobalPlayerPosition;
+        var boat = Voyage.ChartPosition(Boat.GlobalPosition);
+        var landing = new Vector3((float)feet.X, feet.Y, (float)feet.Z);
+        var mooring = new Vector2((float)boat.X, (float)boat.Z);
+        Require(Paused && !Player.Piloting && Root.GetCamera3D() == Player.Lens && Boat.Mooring == BoatMooring.Tied &&
+            berth.LandingFeet.DistanceTo(landing) <= LandingToleranceMeters &&
+            new Vector2(berth.Boat.X, berth.Boat.Z).DistanceTo(mooring) <= LandingToleranceMeters,
+            $"Recovery did not return to {berth.Id} with the launch tied. Feet {landing}, mooring {mooring}, status '{RecoveryPrompt.Text}'.");
+    }
+
+    private string ReadSaveFile() => File.ReadAllText(ProjectSettings.GlobalizePath(_savePath));
+}
