@@ -9,10 +9,12 @@ public partial class HandheldItem : Node3D
     [Export] public HeldItemRigProfile Profile { get; set; }
     [Signal] public delegate void UseChangedEventHandler(bool pressed);
     public bool IsUsing { get; private set; }
+    public KeeperHand? UsingHand { get; private set; }
     public float ThumbPress { get; private set; }
     internal Transform3D StorageFit { get; private set; }
 
     private readonly Marker3D[] _grips = new Marker3D[2], _supports = new Marker3D[2];
+    private readonly Marker3D[] _usePoints = new Marker3D[2];
     private Transform3D _handFit;
     private Transform3D _seatFrom;
     private float _seat;
@@ -29,6 +31,8 @@ public partial class HandheldItem : Node3D
         StorageFit = GetNode<Marker3D>("StowGrip").Transform.AffineInverse();
         _supports[0] = GetNodeOrNull<Marker3D>("LeftSupportGrip");
         _supports[1] = GetNodeOrNull<Marker3D>("RightSupportGrip");
+        _usePoints[0] = GetNodeOrNull<Marker3D>("LeftUsePoint");
+        _usePoints[1] = GetNodeOrNull<Marker3D>("RightUsePoint");
     }
 
     internal Transform3D Grip(KeeperHand hand)
@@ -41,6 +45,13 @@ public partial class HandheldItem : Node3D
 
     // A marker's basis is the palm orientation in an upright item at its carry position.
     public Basis CarryBasis(KeeperHand hand) => Grip(hand).Basis;
+
+    public bool TryGetUsePoint(KeeperHand hand, out Vector3 palmLocalPoint)
+    {
+        var point = _usePoints[KeeperHands.Slot(hand)];
+        palmLocalPoint = point == null ? Vector3.Zero : Grip(hand).AffineInverse() * point.Position;
+        return point != null;
+    }
 
     public bool TryGetSupportGrip(KeeperHand hand, out Transform3D worldPalm)
     {
@@ -58,9 +69,12 @@ public partial class HandheldItem : Node3D
         _swing = default;
     }
 
-    internal void Use(bool pressed)
+    internal void Use(bool pressed, KeeperHand? hand = null)
     {
         if (pressed == IsUsing) return;
+        if (pressed)
+            KeeperHands.Slot(hand ?? throw new ArgumentNullException(nameof(hand), "Pressing an item requires its operating hand."));
+        UsingHand = pressed ? hand : null;
         IsUsing = pressed;
         OnUseChanged(pressed);
         EmitSignal(SignalName.UseChanged, pressed);
@@ -75,10 +89,20 @@ public partial class HandheldItem : Node3D
 
     protected virtual void OnUseChanged(bool pressed) { }
     protected virtual void OnImmersionChanged(bool immersed) { }
+    protected virtual void OnThumbTravel(float fraction) { }
+
+    private void AdvanceThumb(float delta)
+    {
+        const float pressDuration = .12f;
+        float next = Mathf.MoveToward(ThumbPress, IsUsing ? 1 : 0, delta / pressDuration);
+        if (next == ThumbPress) return;
+        ThumbPress = next;
+        OnThumbTravel(next);
+    }
 
     internal void AdvanceDocked(float delta)
     {
-        ThumbPress = Mathf.MoveToward(ThumbPress, 0, delta / .12f);
+        AdvanceThumb(delta);
         if (_seat < 1) Seat(_handFit, delta);
     }
 
@@ -90,8 +114,7 @@ public partial class HandheldItem : Node3D
 
     internal void Advance(Basis socket, Vector3 acceleration, Vector3 wind, float swingWeight, float delta)
     {
-        const float pressDuration = .12f;
-        ThumbPress = Mathf.MoveToward(ThumbPress, IsUsing ? 1 : 0, delta / pressDuration);
+        AdvanceThumb(delta);
         if (Profile.SwingLimitDegrees <= 0)
         {
             if (_seat < 1) Seat(_handFit, delta);

@@ -16,20 +16,31 @@ BONE = "Prop"
 
 
 class ToolFile(Glb):
+    def __init__(self, moving_parts=()):
+        super().__init__()
+        self.moving_parts = moving_parts
+
+    def primitive(self, m, material):
+        attrs = {"POSITION":self.stream(m.positions,"f",5126,"VEC3",bounds=True),
+                 "NORMAL":self.stream(m.normals(m.positions),"f",5126,"VEC3"),
+                 "COLOR_0":self.stream(m.colors,"B",5121,"VEC4",normalized=True),
+                 "TEXCOORD_0":self.stream(m.uv,"f",5126,"VEC2"),
+                 "TEXCOORD_1":self.stream(m.finish,"f",5126,"VEC2")}
+        ix = self.stream([(i,) for i in m.indices],"I",5125,"SCALAR")
+        return dict(attributes=attrs,indices=ix,material=material)
+
     def scene(self, surfaces):
         primitives, materials = [], []
         for m,mat in surfaces:
-            attrs = {"POSITION":self.stream(m.positions,"f",5126,"VEC3",bounds=True),
-                     "NORMAL":self.stream(m.normals(m.positions),"f",5126,"VEC3"),
-                     "COLOR_0":self.stream(m.colors,"B",5121,"VEC4",normalized=True),
-                     "TEXCOORD_0":self.stream(m.uv,"f",5126,"VEC2"),
-                     "TEXCOORD_1":self.stream(m.finish,"f",5126,"VEC2")}
-            ix = self.stream([(i,) for i in m.indices],"I",5125,"SCALAR")
-            primitives.append(dict(attributes=attrs,indices=ix,material=len(materials)))
+            primitives.append(self.primitive(m,len(materials)))
             materials.append(mat)
+        nodes = [{"mesh":0,"name":"Housing"}]
+        meshes = [{"primitives":primitives}]
+        for name,part in self.moving_parts:
+            nodes.append({"mesh":len(meshes),"name":name})
+            meshes.append({"primitives":[self.primitive(part,0)]})
         return dict(asset={"version":"2.0","generator":"Watcher keeper workshop"},scene=0,
-                    scenes=[{"nodes":[0]}],nodes=[{"mesh":0,"name":"Housing"}],
-                    meshes=[{"primitives":primitives}],materials=materials)
+                    scenes=[{"nodes":list(range(len(nodes)))}],nodes=nodes,meshes=meshes,materials=materials)
 
 
 def surface():
@@ -62,16 +73,24 @@ def radio():
     for x in (-.030,.030):
         for y in (-.060,.065):
             stud(m,(x,y,.032),(.0023,.0023,.0013),BRASS,BONE,12)
-    case(m,(-.040,.026,-.001),(.007,.037,.022),.0025,BLACK,BONE)
-    for y in (.013,.018,.023,.028,.033,.038):
-        case(m,(-.043,y,0),(.003,.0016,.016),.0005,EDGE,BONE)
+    keys = [(name,transmit_key(m,side)) for name,side in (("LeftTransmitKey",-1),("RightTransmitKey",1))]
     turned(m,[(.073,.008),(.078,.009),(.084,.007),(.11,.005),(.114,.004),
               (.191,.0034),(.204,.003),(.206,.0018)],BLACK,-.026,-.005,24)
     for x in (.001,.025):
         dial(m,x,.075,-.001)
     stud(led,(.022,.056,.038),(.0029,.0029,.0015),CREAM,BONE,16)
     dial_markings(m)
-    ToolFile().write([(m,{"name":"KeeperFinish"}),(led,emission("PilotAmber",[1,.24,.02]))],ITEMS/"radio.glb")
+    ToolFile(keys).write([(m,{"name":"KeeperFinish"}),(led,emission("PilotAmber",[1,.24,.02]))],ITEMS/"radio.glb")
+
+
+def transmit_key(housing,side):
+    # The fixed dark escutcheon remains visible around the key at full travel.
+    case(housing,(side*.0392,.026,.014),(.004,.037,.024),.0025,INK,BONE)
+    cap = surface()
+    case(cap,(side*.0432,.026,.014),(.0072,.031,.019),.0025,BLACK,BONE)
+    for y in (.016,.021,.026,.031,.036):
+        case(cap,(side*.0467,y,.014),(.0024,.0018,.017),.0005,EDGE,BONE)
+    return cap
 
 
 def dial_markings(m):

@@ -19,3 +19,9 @@ position = Vector3(0.036, -0.008, 0)
 
 [node name="StowGrip" type="Marker3D" parent="."]
 position = Vector3(0, -0.018, 0.031)
+
+[node name="LeftUsePoint" type="Marker3D" parent="."]
+position = Vector3(-0.048, 0.026, 0.016)
+
+[node name="RightUsePoint" type="Marker3D" parent="."]
+position = Vector3(0.048, 0.026, 0.016)
