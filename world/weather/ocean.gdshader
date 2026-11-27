@@ -6,6 +6,7 @@ render_mode cull_disabled, depth_draw_always, diffuse_burley, specular_schlick_g
 #include "res://world/weather/sky_diffuse_irradiance.gdshaderinc"
 #include "res://world/weather/ocean_surface.gdshaderinc"
 #include "res://world/weather/launch_waterline.gdshaderinc"
+#include "res://world/weather/launch_wake.gdshaderinc"
 #include "res://world/weather/sea_sky_occlusion.gdshaderinc"
 #include "res://world/weather/foam_transport_sampling.gdshaderinc"
 #include "res://world/weather/shoal_current.gdshaderinc"
@@ -692,6 +693,21 @@ void add_launch_contact(inout SeaShoreFace face, LaunchWaterline launch, float c
 	face.whitewater.entrained_air = max(face.whitewater.entrained_air, wash.y);
 }
 
+void add_launch_wake(inout Whitewater water, vec2 wash, vec2 world_xz, float footprint) {
+	if (max(wash.x, wash.y) <= WAKE_DENSITY_CUTOFF) return;
+	// Texel-space noise stays on the chart when the physical world origin moves.
+	vec2 parcel = (world_xz - launch_wake_bounds.xy) * launch_wake_bounds.z + launch_wake_torus_offset;
+	const float WAKE_GRAIN_REPEAT = 67.0;
+	float grain_rate = WAKE_GRAIN_REPEAT * launch_wake_bounds.z;
+	float mip = max(0.0, log2(max(1.0, footprint * grain_rate * float(textureSize(wind_sea_detail, 0).x))));
+	vec2 grain = textureLod(wind_sea_detail, parcel * WAKE_GRAIN_REPEAT, mip).rb;
+	float lace = smoothstep(0.33, 0.68, grain.y + wash.x * 0.38);
+	float core = wash.x * mix(0.28, 1.0, lace);
+	add_breaker_core(water, core);
+	water.submerged_foam = max(water.submerged_foam, wash.y * mix(0.20, 0.68, grain.x));
+	water.entrained_air = max(water.entrained_air, 0.32 * wash.y);
+}
+
 vec3 sea_normal_with_shore_ripples(float foam, float reflection_cover, float macro_variance, vec2 lap_slope, bool front,
 		mat3 model, out float roughness) {
 	vec3 ripple_normal = sea_face_normal(foam, reflection_cover, macro_variance, roughness);
@@ -785,7 +801,17 @@ void fragment() {
 	float macro_variance = sea_macro_slope_variance();
 	float shelf_coverage;
 	vec3 sounding = water_sounding(water_position.xz, shelf_coverage);
-	float far_weight = voyage_far_surface_weight(view_range, water_position.y - sounding.z, FRONT_FACING);
+	float column_m = water_position.y - sounding.z;
+	float wake_footprint = 0.0;
+	float wake_water = 0.0;
+	vec4 wake = vec4(0.0);
+	float far_weight = voyage_far_surface_weight(view_range, column_m, FRONT_FACING);
+	if (launch_wake_bounds.w > 0.0 || launch_bow.w > 0.0) {
+		wake_footprint = length(fwidth(world_surface.xz));
+		wake_water = smoothstep(WATER_EDGE_DEPTH_M, 0.40, column_m) * (1.0 - anomaly);
+		if (FRONT_FACING && wake_water > 0.0) wake = sample_launch_wake(world_surface.xz, view_range) * wake_water;
+		far_weight *= 1.0 - smoothstep(WAKE_DENSITY_CUTOFF, 0.20, max(wake.r, wake.g));
+	}
 	sea_sun_visibility = sea_cloud_transmission(world_surface);
 	if (far_weight >= 1.0) {
 		float deep_foam = shade_voyage_depth(sightline, geometric_normal, view_range, macro_variance,
@@ -797,14 +823,19 @@ void fragment() {
 	} else {
 		SeaShoreFace shore = sample_shore_face(SCREEN_UV, VERTEX, sightline, geometric_normal, sounding,
 				view_range, INV_PROJECTION_MATRIX, VIEW_MATRIX, FRONT_FACING);
-		if (FRONT_FACING) add_launch_contact(shore, launch, water_position.y - sounding.z, view_range);
+		if (FRONT_FACING) add_launch_contact(shore, launch, column_m, view_range);
 		if (shore.edge.opacity <= 0.0) discard;
 		Whitewater whitewater = shore.whitewater;
 		if (FRONT_FACING) add_breaker_core(whitewater, voyage_shelf_foam(shelf_coverage, sounding.z, view_range));
+		add_launch_wake(whitewater, wake.rg, world_surface.xz, wake_footprint);
 		float foam = whitewater.surface_foam;
 		float reflection_cover = foam_reflection_cover(foam, view_range);
 		vec3 world_normal = sea_normal_with_shore_ripples(foam, reflection_cover, macro_variance,
 				shore.lap_slope, FRONT_FACING, mat3(MODEL_MATRIX), ROUGHNESS);
+		if (FRONT_FACING && wake_water > 0.0 && (launch_bow.w > 0.0 || wake.r > 0.0)) {
+			vec2 slope = launch_bow_slope(world_surface.xz, wake_footprint) * wake_water + wake.ba * 0.18;
+			world_normal = launch_wake_normal(world_normal, slope * (1.0 - 0.70 * foam));
+		}
 		NORMAL = normalize(mat3(VIEW_MATRIX) * world_normal);
 		METALLIC = anomaly * 0.185 * (1.0 - foam);
 		SPECULAR = sqrt(SEA_NORMAL_INCIDENCE_REFLECTANCE / 0.16);

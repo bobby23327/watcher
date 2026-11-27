@@ -2,10 +2,12 @@ shader_type spatial;
 render_mode blend_mix, depth_draw_never, cull_disabled, shadows_disabled, specular_disabled, skip_vertex_transform;
 
 #include "res://world/weather/launch_waterline.gdshaderinc"
+#include "res://game/voyage/boat/launch_spray_sheet.gdshaderinc"
 
 uniform sampler2D spray_atlas : source_color, filter_linear_mipmap, repeat_disable;
 uniform sampler2D overwash_atlas : source_color, filter_linear_mipmap, repeat_disable;
 uniform bool surface_foam;
+uniform bool sheet_spray;
 uniform float spray_clock;
 
 const float FAN = 0.0;
@@ -17,13 +19,19 @@ const float OVERWASH_MIST = 7.0;
 const float GRAVITY = 9.81;
 const float PLATING_FADE_IN = 0.015;
 const float PLATING_FADE_OUT = 0.085;
+const float MINIMUM_COVERAGE = 0.008;
+const float SHEET_ROOT_RISE = 0.44;
 
 varying flat vec2 atlas_cell;
 varying flat float flip_u;
 varying flat float opacity;
 varying flat float texture_phase;
 varying flat float sprite_atlas;
+varying flat float spray_life;
+varying flat mat3 spray_frame;
 varying vec3 hull_point;
+varying vec3 positive_light;
+varying vec3 negative_light;
 
 vec3 film_position(vec3 quad_vertex, mat4 model, float age, float life) {
 	float growth = mix(0.75, 1.18, life);
@@ -32,11 +40,12 @@ vec3 film_position(vec3 quad_vertex, mat4 model, float age, float life) {
 			+ vec3(0.0, -0.1 * life * life, 0.0);
 }
 
-vec3 air_position(vec3 quad_vertex, mat4 model, mat4 view, float age, float duration, float tile, float seed) {
+vec3 air_position(vec3 quad_vertex, mat4 model, mat4 view, float age, float duration, float tile, float seed, out mat3 frame) {
 	vec3 transport = model[2].xyz;
 	bool mist = tile == OVERWASH_MIST;
 	bool curl = tile == FAN || tile == OVERWASH_CURL;
 	float gravity = GRAVITY * (mist ? 0.28 : (tile == STREAK || tile == OVERWASH_PLUME ? 0.56 : 1.0));
+	if (sheet_spray) gravity *= 0.45;
 	float lift = gravity * duration * (tile == BEADS || mist ? 0.55 : 0.50);
 	vec3 flight = model[3].xyz + transport * age + vec3(0.0, (lift - 0.5 * gravity * age) * age, 0.0);
 	vec3 position_view = (view * vec4(flight, 1.0)).xyz;
@@ -47,11 +56,13 @@ vec3 air_position(vec3 quad_vertex, mat4 model, mat4 view, float age, float dura
 	float lean = (seed - 0.5) * (tile == STREAK ? 0.66 : 0.84);
 	along = mat2(vec2(cos(lean), sin(lean)), vec2(-sin(lean), cos(lean))) * along;
 	vec2 across = vec2(along.y, -along.x);
+	frame = mat3(vec3(across, 0.0), vec3(along, 0.0), vec3(0.0, 0.0, 1.0));
 	vec2 size = vec2(length(model[0].xyz), length(model[1].xyz));
 	float life = age / duration;
 	float growth = mix(0.64 + seed * 0.29, mist ? 1.56 : 1.14, smoothstep(0.0, 0.68, life));
 	bool crest = tile == OVERWASH_CURL || tile == OVERWASH_PLUME;
 	float heel = crest ? mix(0.44, 0.16, life) : (curl ? 0.26 * (1.0 - smoothstep(0.0, 0.62, life)) : 0.0);
+	if (sheet_spray) heel = SHEET_ROOT_RISE;
 	position_view.xy += growth * (across * quad_vertex.x * size.x + along * (quad_vertex.y + heel) * size.y);
 	return position_view;
 }
@@ -65,16 +76,19 @@ void vertex() {
 	flip_u = step(0.5, seed);
 	texture_phase = fract(seed * 2.0);
 	sprite_atlas = step(OVERWASH_CURL, tile);
+	spray_life = life;
 	float cell = mod(tile, OVERWASH_CURL);
 	atlas_cell = vec2(mod(cell, 2.0), floor(0.5 * cell));
 	opacity = data.a * smoothstep(0.0, 0.11, life) * (1.0 - smoothstep(0.42, 1.0, life));
+	mat3 orientation = mat3(1.0);
 	if (life >= 1.0 || age < 0.0 || data.y <= 0.0) {
 		VERTEX = vec3(0.0, 0.0, 1.0);
 	} else if (surface_foam) {
 		VERTEX = (VIEW_MATRIX * vec4(film_position(VERTEX, MODEL_MATRIX, age, life), 1.0)).xyz;
 	} else {
-		VERTEX = air_position(VERTEX, MODEL_MATRIX, VIEW_MATRIX, age, data.y, tile, texture_phase);
+		VERTEX = air_position(VERTEX, MODEL_MATRIX, VIEW_MATRIX, age, data.y, tile, texture_phase, orientation);
 	}
+	spray_frame = orientation;
 	hull_point = (launch_hull_from_world * (INV_VIEW_MATRIX * vec4(VERTEX, 1.0))).xyz;
 	vec3 normal_world = surface_foam && sprite_atlas > 0.5
 			? normalize(cross(MODEL_MATRIX[0].xyz, MODEL_MATRIX[1].xyz)) : vec3(0.0, 1.0, 0.0);
@@ -99,21 +113,49 @@ float outside_launch(vec3 p) {
 	return smoothstep(PLATING_FADE_IN, PLATING_FADE_OUT, edge);
 }
 
-void fragment() {
-	vec2 coord = vec2(mix(UV.x, 1.0 - UV.x, flip_u), UV.y);
+vec4 sample_painted_spray(vec2 coord) {
 	// The authored gutters isolate a cell even at the largest mip used by the spray.
 	vec2 sample_uv = (atlas_cell + mix(vec2(0.009), vec2(0.991), coord)) * 0.5;
 	vec4 pigment = sprite_atlas > 0.5 ? texture(overwash_atlas, sample_uv) : texture(spray_atlas, sample_uv);
-	vec2 edge_uv = min(UV, 1.0 - UV);
+	vec2 edge_uv = min(coord, 1.0 - coord);
 	float edge = smoothstep(0.019, 0.117, min(edge_uv.x, edge_uv.y));
 	float luma = dot(pigment.rgb, vec3(0.2126, 0.7152, 0.0722));
 	float strand = smoothstep(mix(0.13, 0.19, texture_phase), 0.61, luma);
 	float body = mix(surface_foam ? 0.35 : 0.21, surface_foam ? 0.54 : 0.42, sprite_atlas);
-	ALPHA = opacity * pigment.a * edge * mix(body, 1.0, strand);
-	if (ALPHA < 0.008) discard;
+	float coverage = pigment.a * edge * mix(body, 1.0, strand);
+	return vec4(mix(pigment.rgb, vec3(0.73, 0.86, 0.85), 0.20), coverage);
+}
+
+void fragment() {
+	vec2 coord = vec2(mix(UV.x, 1.0 - UV.x, flip_u), UV.y);
+	vec4 pigment;
+	if (sheet_spray) {
+		LaunchSpraySheet sheet = sample_launch_sheet(coord, spray_life, sprite_atlas);
+		positive_light = sheet.positive;
+		negative_light = sheet.negative;
+		vec3 color = mix(vec3(0.66, 0.81, 0.83), vec3(0.89, 0.94, 0.94), sheet.coverage);
+		pigment = vec4(color, smoothstep(0.015, 0.88, sheet.coverage));
+	} else {
+		pigment = sample_painted_spray(coord);
+	}
+	ALPHA = opacity * pigment.a;
+	if (ALPHA < MINIMUM_COVERAGE) discard;
 	ALPHA *= outside_launch(hull_point);
-	if (ALPHA < 0.008) discard;
-	ALBEDO = mix(pigment.rgb, vec3(0.73, 0.86, 0.85), 0.20);
-	EMISSION = ALBEDO * 0.035;
+	if (ALPHA < MINIMUM_COVERAGE) discard;
+	ALBEDO = pigment.rgb;
+	EMISSION = ALBEDO * (sheet_spray ? mix(0.018, 0.048, positive_light.y) : 0.035);
 	ROUGHNESS = 0.9;
+}
+
+void light() {
+	if (!sheet_spray) {
+		DIFFUSE_LIGHT += LIGHT_COLOR * ATTENUATION * max(0.0, dot(NORMAL, LIGHT)) / PI;
+	} else {
+		vec3 direction = transpose(spray_frame) * LIGHT;
+		direction.x *= mix(1.0, -1.0, flip_u);
+		vec3 response = mix(negative_light, positive_light, step(vec3(0.0), direction));
+		float scatter = dot(direction * direction, response);
+		float backlight = pow(max(0.0, -dot(VIEW, LIGHT)), 4.0) * (1.0 - 0.55 * ALPHA);
+		DIFFUSE_LIGHT += LIGHT_COLOR * ATTENUATION * (scatter + 0.32 * backlight) / PI;
+	}
 }

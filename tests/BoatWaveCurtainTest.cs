@@ -18,11 +18,13 @@ public partial class BoatWaveCurtainTest : AsyncSceneTest
         if (RenderingServer.GetRenderingDevice() == null)
             throw new InvalidOperationException("Boat curtain rendering requires Forward+.");
         PrepareScene();
+        CheckHelmAudioIsIndependent();
         _sea.RestoreVoyageWaveTime(84f);
         _sea.SetTideLevel(2.35f);
         _sea._Process(0);
         await CheckSubmergedWhenDry();
         float surface = _sea.SampleRenderedHeight(new(Offshore.X, Offshore.Z));
+        CheckBatchedHelmDepths(surface);
         await CheckContactAtWaterline(surface);
         _eye.GlobalPosition = Offshore with { Y = surface - 0.72f };
         await CheckView(Vector3.Forward, 4.49f, "bow");
@@ -39,6 +41,51 @@ public partial class BoatWaveCurtainTest : AsyncSceneTest
         if (_curtain.Visible) throw new InvalidOperationException("Leaving the helm did not release the curtain.");
         GD.Print("BoatWaveCurtainTest passed for bow, port, starboard, stern, mesh seams, wave motion and clearing.");
         Quit();
+    }
+
+    private void CheckHelmAudioIsIndependent()
+    {
+        var audio = new ImmersionAudio();
+        audio.AddChild(new AudioStreamPlayer { Name = "WaterBed" });
+        audio.AddChild(new AudioStreamPlayer { Name = "Plunge" });
+        audio.AddChild(new AudioStreamPlayer { Name = "Surface" });
+        Root.AddChild(audio);
+        var listener = new CoastalSubmersion();
+        audio.ListenTo(listener);
+
+        audio.SetHelmOcclusion(0.8f);
+        audio._Process(0.10);
+        float covered = audio.HelmOcclusion;
+        if (covered is <= 0f or >= 0.8f || audio.WaterMix != 0 || audio.ListenerUnderwater)
+            throw new InvalidOperationException("Helm coverage must ease in separately from underwater immersion.");
+        audio.SetHelmOcclusion(0f);
+        audio._Process(0.10);
+        if (!(audio.HelmOcclusion > 0f && audio.HelmOcclusion < covered))
+            throw new InvalidOperationException("Helm occlusion must release smoothly.");
+        audio._Process(4);
+        if (audio.HelmOcclusion != 0f) throw new InvalidOperationException("Helm occlusion failed to clear.");
+        audio.Free();
+        listener.Free();
+    }
+
+    private void CheckBatchedHelmDepths(float surface)
+    {
+        const int Count = HelmWavePlane.Columns * HelmWavePlane.Rows;
+        const float SpacingMeters = 0.28f;
+        const float DepthToleranceMeters = 0.0001f;
+        Span<Vector3> positions = stackalloc Vector3[Count];
+        Span<float> depths = stackalloc float[Count];
+        for (int index = 0; index < Count; index++)
+            positions[index] = (Offshore with { Y = surface }) +
+                new Vector3(index % HelmWavePlane.Columns, -0.19f, index / HelmWavePlane.Columns) * SpacingMeters;
+        _sea.SampleHelmPlaneDepths(positions, depths);
+        for (int index = 0; index < Count; index++)
+        {
+            var point = positions[index];
+            float expected = _sea.SampleRenderedHeight(new(point.X, point.Z)) - point.Y;
+            if (Mathf.Abs(depths[index] - expected) > DepthToleranceMeters)
+                throw new InvalidOperationException($"Cached helm plane diverged from the rendered surface at {point}.");
+        }
     }
 
     private async Task CheckContactAtWaterline(float surface)

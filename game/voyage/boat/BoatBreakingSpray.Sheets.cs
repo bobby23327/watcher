@@ -1,0 +1,104 @@
+using Godot;
+using System;
+
+public partial class BoatBreakingSpray
+{
+    private const string SheetAtlasRoot = "res://game/voyage/boat/spray/launch_spray_";
+    private const int AtlasFramePixels = 128;
+    private const int AtlasFrameColumns = 8;
+    private const int AtlasFrameRows = 4;
+    private const float ImpactLateralOffset = 0.68f;
+    private const float ImpactForwardOffset = 0.70f;
+    private const float ImpactSheetLifetime = 0.64f;
+    private static readonly Vector2[] SheetOutline =
+    [
+        new(0.17f, 0f), new(0.83f, 0f), new(1f, 0.23f), new(1f, 0.89f),
+        new(0.94f, 1f), new(0.06f, 1f), new(0f, 0.89f), new(0f, 0.23f),
+    ];
+
+    private readonly record struct BowImpact(Vector3 Point, float Strength);
+    private BowImpact _pendingImpact;
+
+    private static ShaderMaterial CreateSheetMaterial(Shader shader)
+    {
+        var material = new ShaderMaterial { Shader = shader, RenderPriority = SprayPriority };
+        material.SetShaderParameter("sheet_spray", true);
+        foreach (string channel in new[] { "flow", "positive", "negative" })
+        {
+            var image = GD.Load<Texture2D>($"{SheetAtlasRoot}{channel}.png");
+            if (image == null || image.GetWidth() != AtlasFrameColumns * AtlasFramePixels
+                              || image.GetHeight() != AtlasFrameRows * AtlasFramePixels)
+                throw new InvalidOperationException($"The launch sheet atlas '{channel}' must contain 8 by 4 frames.");
+            material.SetShaderParameter($"launch_{channel}", image);
+        }
+        return material;
+    }
+
+    private static ArrayMesh CreateSheetMesh()
+    {
+        var center = new Vector2(0.5f, 0.5f);
+        var uv = new Vector2[SheetOutline.Length + 1];
+        var indices = new int[SheetOutline.Length * 3];
+        uv[0] = center;
+        for (int i = 0; i < SheetOutline.Length; i++)
+        {
+            uv[i + 1] = SheetOutline[i];
+            indices[i * 3 + 1] = i + 1;
+            indices[i * 3 + 2] = (i + 1) % SheetOutline.Length + 1;
+        }
+        using var arrays = new Godot.Collections.Array();
+        arrays.Resize((int)Mesh.ArrayType.Max);
+        arrays[(int)Mesh.ArrayType.Vertex] = Array.ConvertAll(uv, p => new Vector3(p.X - center.X, center.Y - p.Y, 0f));
+        arrays[(int)Mesh.ArrayType.Normal] = Array.ConvertAll(uv, _ => Vector3.Back);
+        arrays[(int)Mesh.ArrayType.TexUV] = uv;
+        arrays[(int)Mesh.ArrayType.Index] = indices;
+        var mesh = new ArrayMesh();
+        mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays);
+        return mesh;
+    }
+
+    internal void EmitBowImpact(Vector3 worldContact, float strength)
+    {
+        if (!worldContact.IsFinite()) throw new ArgumentOutOfRangeException(nameof(worldContact));
+        if (!(strength >= 0f && strength <= 1f)) throw new ArgumentOutOfRangeException(nameof(strength));
+        if (strength > _pendingImpact.Strength) _pendingImpact = new(worldContact, strength);
+    }
+
+    private void EmitPendingImpact(Transform3D pose, Vector2 flow, Vector2 wind, float time)
+    {
+        var impact = _pendingImpact;
+        _pendingImpact = default;
+        if (impact.Strength <= 0f) return;
+        var side = (pose.Basis.X with { Y = 0f }).Normalized();
+        var aft = side.Cross(Vector3.Up);
+        var drift = Horizontal(flow) + WindDrift(wind);
+        EmitImpactSide(pose.Origin, impact, side, aft, drift, time, port: false);
+        EmitImpactSide(pose.Origin, impact, -side, aft, drift, time, port: true);
+    }
+
+    private void EmitImpactSide(Vector3 anchor, BowImpact impact, Vector3 side, Vector3 aft, Vector3 drift,
+        float time, bool port)
+    {
+        float strength = impact.Strength;
+        var point = impact.Point + side * ImpactLateralOffset - aft * ImpactForwardOffset + Vector3.Up * WaterClearance;
+        var contact = new Contact(point, side, 0f, strength, port);
+        var flight = Flight(contact, aft, drift, 1.3f + strength * 1.5f, 0.8f);
+        var size = new Vector2(1.1f + strength, 0.9f + 1.2f * strength);
+        EmitAir(anchor, point, flight, size, time, ImpactSheetLifetime, Tile.OverwashCurl, port, Mathf.Sqrt(strength));
+        EmitBeads(anchor, contact, aft, drift, time);
+    }
+
+    private void ExpireBatches(float time)
+    {
+        _foam.Expire(time);
+        _air.Expire(time);
+        _sheets.Expire(time);
+    }
+
+    private void UploadBatches()
+    {
+        _foam.Upload();
+        _air.Upload();
+        _sheets.Upload();
+    }
+}

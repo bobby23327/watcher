@@ -1,16 +1,19 @@
 shader_type canvas_item;
 render_mode unshaded, blend_premul_alpha;
 
+#include "res://game/voyage/boat/helm_wave_plane.gdshaderinc"
+
 uniform sampler2D splash_atlas : source_color, filter_linear, repeat_disable;
 uniform sampler2D volume_atlas : source_color, filter_linear, repeat_disable;
 uniform vec2 sweep_direction = vec2(0.0, -1.0);
-uniform vec4 near_plane_depths;
-uniform float viewport_aspect = 1.7778;
+uniform float near_plane_shallows;
 uniform float pulse_age = 0.0;
 uniform float impact = 0.0;
 uniform float variation = 0.0;
 uniform float illumination = 1.0;
 uniform bool world_curtain = false;
+uniform bool near_plane_active = false;
+uniform bool shared_film = false;
 
 const vec2 FOAM = vec2(0.0, 0.0);
 const vec2 MIST = vec2(1.0, 0.0);
@@ -53,19 +56,10 @@ vec4 over(vec4 background, vec4 foreground) {
 	return foreground + background * (1.0 - foreground.a);
 }
 
-float waterline_distance(vec2 uv, float exit_depth) {
-	float top = mix(near_plane_depths.x, near_plane_depths.y, uv.x);
-	float bottom = mix(near_plane_depths.z, near_plane_depths.w, uv.x);
-	float across = mix(near_plane_depths.y - near_plane_depths.x, near_plane_depths.w - near_plane_depths.z, uv.y);
-	float span = length(vec2(across / viewport_aspect, bottom - top));
-	return (mix(top, bottom, uv.y) - exit_depth) / max(span, 0.015);
-}
-
-vec4 crest_body(vec2 uv, float age, float offset) {
+vec4 crest_body(vec2 uv, vec2 screen_pixel, float age, float offset) {
 	// Signed distance measured in screen heights keeps the foam band below a rolling waterline.
-	float shallows = min(min(near_plane_depths.x, near_plane_depths.y), min(near_plane_depths.z, near_plane_depths.w));
-	float exit_depth = max(shallows, 0.0);
-	float depth = waterline_distance(uv, exit_depth);
+	float exit_depth = near_plane_shallows;
+	float depth = helm_waterline_distance(helm_wave_point(uv, screen_pixel), exit_depth);
 	if (depth < -0.055 || depth > BODY_DEPTH || exit_depth >= EXIT_DEPTH_METERS) return vec4(0.0);
 	float life = smoothstep(0.026, 0.11, age) * (1.0 - smoothstep(0.28, WATERLINE_SECONDS, age));
 	float contact = smoothstep(-0.055, 0.02, depth) * (1.0 - smoothstep(0.185, BODY_DEPTH, depth));
@@ -140,11 +134,11 @@ void fragment() {
 		vec2 p = sweep_space(UV);
 		splash = airborne(p, pulse_age, offset);
 		if (pulse_age < WATERLINE_SECONDS) {
-			if (!world_curtain) splash = over(crest_body(UV, pulse_age, offset), splash);
+			if (!world_curtain && near_plane_active) splash = over(crest_body(UV, SCREEN_PIXEL_SIZE, pulse_age, offset), splash);
 			splash = over(splash, broken_sheet(p, pulse_age, offset) * (world_curtain ? 0.34 : 1.0));
 		}
 		if (pulse_age < 0.65) splash = over(splash, flying_drops(p, pulse_age, offset));
 	}
-	COLOR = over(splash, runoff(UV, pulse_age, offset));
+	COLOR = shared_film ? splash : over(splash, runoff(UV, pulse_age, offset));
 	COLOR.rgb *= illumination;
 }

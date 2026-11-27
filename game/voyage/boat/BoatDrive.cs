@@ -1,5 +1,7 @@
 using Godot;
 
+internal readonly record struct BoatDriveStep(Vector2 Velocity, Vector2 PropulsionDelta, Vector2 SideGripDelta);
+
 internal static class BoatDrive
 {
     internal const float CruiseMetersPerSecond = 6.25f;
@@ -21,16 +23,21 @@ internal static class BoatDrive
 
     internal static Vector2 Drift(BoatWater water) => (water.Flow + water.Wind * WindFactor).LimitLength(MaximumDriftSpeed);
 
-    internal static Vector2 Advance(Vector2 velocity, Vector2 forward, Vector2 drift, float throttle, float delta)
+    internal static BoatDriveStep Advance(Vector2 velocity, Vector2 forward, Vector2 drift,
+        float throttle, float propellerGrip, float delta)
     {
         var lateral = Across(forward);
         var relative = velocity - drift;
         float ahead = relative.Dot(forward);
         float target = throttle * (throttle >= 0 ? CruiseMetersPerSecond : ReverseMetersPerSecond);
-        float thrust = Acceleration(ahead, throttle);
-        ahead = Mathf.MoveToward(ahead, target, thrust * delta);
-        float slip = relative.Dot(lateral) * Mathf.Exp(-SideGrip * delta);
-        return forward * ahead + lateral * slip + drift;
+        bool propelling = throttle * (target - ahead) > 0f;
+        float acceleration = Acceleration(ahead, throttle) * (propelling ? propellerGrip : 1f);
+        float forwardSpeed = Mathf.MoveToward(ahead, target, acceleration * delta);
+        float across = relative.Dot(lateral);
+        float lateralSpeed = across * Mathf.Exp(-SideGrip * delta);
+        Vector2 propulsionDelta = propelling ? forward * (forwardSpeed - ahead) : Vector2.Zero;
+        Vector2 gripDelta = lateral * (lateralSpeed - across);
+        return new(forward * forwardSpeed + lateral * lateralSpeed + drift, propulsionDelta, gripDelta);
     }
 
     private static float Acceleration(float ahead, float throttle)
@@ -40,12 +47,13 @@ internal static class BoatDrive
         return throttle > 0 ? EngineAcceleration : ReverseAcceleration;
     }
 
-    internal static float Turn(float yaw, Vector2 velocity, Vector2 drift, Vector2 input, float delta)
+    internal static float Turn(float yaw, Vector2 velocity, Vector2 drift, Vector2 input, float propellerGrip, float delta)
     {
         float ahead = (velocity - drift).Dot(Forward(yaw));
         if (Mathf.Abs(ahead) < MinimumSteeringSpeed && Mathf.IsZeroApprox(input.Y)) return yaw;
         float direction = Mathf.Sign(Mathf.Abs(ahead) >= MinimumSteeringSpeed ? ahead : input.Y);
-        float steerage = Mathf.Max(Mathf.Abs(ahead) / CruiseMetersPerSecond, Mathf.Abs(input.Y) * PropWashSteering);
+        float propellerSteerage = Mathf.Abs(input.Y) * PropWashSteering * propellerGrip;
+        float steerage = Mathf.Max(Mathf.Abs(ahead) / CruiseMetersPerSecond, propellerSteerage);
         float turnRate = Mathf.DegToRad(RudderDegreesPerSecond) * Mathf.Min(steerage, 1f);
         return Mathf.Wrap(yaw - input.X * turnRate * direction * delta, -Mathf.Pi, Mathf.Pi);
     }

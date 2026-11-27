@@ -26,6 +26,15 @@ public partial class CoastalSubmersion : Node3D
     public bool IsSubmerged { get; private set; }
     public float DepthBelowSurface => _depth;
     internal Func<Vector3, bool> DryInteriorAt { get; set; }
+
+    internal void InjectHelmSplash(Vector2 centre, float strength)
+    {
+        if (!centre.IsFinite() || centre != centre.Clamp(Vector2.Zero, Vector2.One))
+            throw new ArgumentOutOfRangeException(nameof(centre));
+        if (!float.IsFinite(strength) || strength is < 0f or > 1f)
+            throw new ArgumentOutOfRangeException(nameof(strength));
+        if (!IsSubmerged) _lens.Splash(centre, strength);
+    }
     private float _depth = 0.0f;
     private Godot.Environment _airSource;
     private Godot.Environment _waterEnvironment;
