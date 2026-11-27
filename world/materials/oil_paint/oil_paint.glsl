@@ -65,6 +65,11 @@ const vec2 PIGMENT_SHADE_RANGE = vec2(0.14, 0.43);
 const vec2 QUADRANT_SKY_HAZE_ELEVATION = vec2(0.025, 0.22);
 const vec2 QUADRANT_SKY_FREQUENCY = vec2(5.0, 8.0);
 const float QUADRANT_SKY_PIGMENT_LOAD = 0.44;
+const float SKY_QUADRANT_SOFTNESS = 0.38;
+const float SKY_BAND_FIRMNESS = 0.80;
+const float SKY_TONE_RECOVERY = 0.85;
+const float SKY_TONE_LIMIT = 0.18;
+const float SKY_TONE_FLOOR = 0.12;
 const vec2 QUADRANT_SHADE_RANGE = vec2(0.065, 0.38);
 const vec2 PIGMENT_EDGE_BREAK = vec2(0.95, 0.44);
 const vec3 PIGMENT_TEMPERATURE = vec3(0.48, 0.035, -0.58);
@@ -113,11 +118,13 @@ vec3 pigment_at(vec2 uv) {
 
 #include "res://world/materials/oil_paint/paint_finish.gdshaderinc"
 
-vec2 local_gradient(vec2 uv, vec2 pixel) {
-	vec2 dx = vec2(pixel.x,0.0);
-	vec2 dy = vec2(0.0,pixel.y);
-	return vec2(dot(pigment_at(uv+dx)-pigment_at(uv-dx),LUMA),
-			dot(pigment_at(uv+dy)-pigment_at(uv-dy),LUMA));
+vec2 local_gradient(vec2 uv, vec2 pixel, out float neighbour_value) {
+	vec2 dx = vec2(pixel.x, 0.0);
+	vec2 dy = vec2(0.0, pixel.y);
+	vec3 left = pigment_at(uv - dx), right = pigment_at(uv + dx);
+	vec3 top = pigment_at(uv - dy), bottom = pigment_at(uv + dy);
+	neighbour_value = dot(left + right + top + bottom, LUMA) * 0.25;
+	return vec2(dot(right - left, LUMA), dot(bottom - top, LUMA));
 }
 
 mat2 brush_axes(vec2 grad) {
@@ -396,17 +403,27 @@ vec4 quadrant_brush(vec2 uv, vec2 texel, float device_depth, vec2 slope, float c
 	return stroke;
 }
 
+float sky_tone_gain(float value, float centre_value, float neighbour_value, float surface_confidence) {
+	// Neighbouring taps must support the centre so individual stochastic rays cannot emboss the glaze.
+	float support = neighbour_value - value;
+	float detail = clamp(centre_value - value, min(support, 0.0), max(support, 0.0));
+	float relative_tone = detail / max(value, SKY_TONE_FLOOR);
+	float recovery = clamp(relative_tone, -SKY_TONE_LIMIT, SKY_TONE_LIMIT);
+	return 1.0 + SKY_TONE_RECOVERY * p.fusion * surface_confidence * recovery;
+}
+
 vec3 paint_quadrants(ivec2 px, vec2 uv, vec2 texel, float device_depth, float depth, vec3 source,
-		float edge, inout float form_value, inout float haze, inout float mask) {
+		float edge, float neighbour_value, inout float form_value, inout float haze, inout float mask) {
 	int radius = int(p.brush);
 	vec2 slope = depth_slope(px, textureSize(depth_buffer, 0) - 1, device_depth);
 	vec4 confidence = quadrant_confidence(px, radius, device_depth, depth, slope);
 	float coverage = max(max(confidence.x, confidence.y), max(confidence.z, confidence.w));
 	float continuous_surface = min(min(confidence.x, confidence.y), min(confidence.z, confidence.w));
+	bool sky = device_depth == 0.0 && radius > 0;
 	float finish = spatial_finish(device_depth);
 	float source_value = dot(source, LUMA);
 	float shade = 1.0 - smoothstep(SPATIAL_SHADOW_RANGE.x, SPATIAL_SHADOW_RANGE.y, source_value);
-	float soft_edges = finish * continuous_surface * shade * SPATIAL_SOFT_EDGE_WEIGHT;
+	float soft_edges = continuous_surface * (sky ? p.poster * SKY_QUADRANT_SOFTNESS : finish * shade * SPATIAL_SOFT_EDGE_WEIGHT);
 	float plane_contrast;
 	vec3 body = kuwahara(px, radius, source, confidence, coverage, soft_edges, form_value, plane_contrast);
 	float value = dot(body, LUMA);
@@ -415,7 +432,10 @@ vec3 paint_quadrants(ivec2 px, vec2 uv, vec2 texel, float device_depth, float de
 	mask *= 1.0 - glint * finish * p.glare * SPATIAL_GLINT_KEEP;
 	float outline = mix(edge, min(edge, plane_contrast), finish * continuous_surface * SPATIAL_BROAD_OUTLINE_WEIGHT);
 	vec4 stroke = quadrant_brush(uv, texel, device_depth, slope, coverage, haze);
-	vec3 paint = glaze_quadrants(body, outline, coverage, stroke, spatial_glaze(value, plane_contrast, depth, finish));
+	SpatialGlaze glaze = spatial_glaze(value, plane_contrast, depth, finish);
+	if (sky) glaze.firmness = mix(glaze.firmness, SKY_BAND_FIRMNESS, p.poster * continuous_surface);
+	vec3 paint = glaze_quadrants(body, outline, coverage, stroke, glaze);
+	if (sky) paint *= sky_tone_gain(value, source_value, neighbour_value, continuous_surface);
 	if (p.weave > 0.0) {
 		float tile_size = p.tile_size / (REFERENCE_HEIGHT * texel.y);
 		paint *= exp2(canvas_thread(vec2(px) / tile_size, tile_size) * coverage);
@@ -545,12 +565,13 @@ vec4 paint_pixel(ivec2 px, ivec2 size, vec2 uv, vec2 texel, float device_depth, 
 	float scale = float(size.y)/REFERENCE_HEIGHT;
 	vec2 radius = texel * p.radius * scale;
 	bool painted_sky = p.brush == SURFACE_PIGMENT_BRUSH && device_depth == 0.0;
-	vec2 grad = local_gradient(uv,texel*max(1.0,scale*min(3.0,p.radius*0.4)));
+	float neighbour_value;
+	vec2 grad = local_gradient(uv, texel * max(1.0, scale * min(3.0, p.radius * 0.4)), neighbour_value);
 	float edge = length(grad);
 	float haze = painted_sky ? 0.0 : smoothstep(p.haze_reach*0.4,p.haze_reach,depth);
 	vec3 paint;
 	float form_value=dot(source,LUMA);
-	if (p.brush >= 0.0) paint = paint_quadrants(px,uv,texel,device_depth,depth,source,edge,form_value,haze,mask);
+	if (p.brush >= 0.0) paint = paint_quadrants(px, uv, texel, device_depth, depth, source, edge, neighbour_value, form_value, haze, mask);
 	else if (painted_sky) {
 		paint = gather_cloud_paint(uv, radius * CLOUD_STROKE_RADIUS_FACTOR, source);
 		form_value = dot(paint, LUMA);

@@ -74,6 +74,40 @@ node tools/cloud_replay_report.mjs horizon .godot/cloud-ab/horizon-A .godot/clou
 
 .NET 构建以及 [CloudVolume](../../tests/CloudVolume.cs)、[CloudBlueNoiseTest](../../tests/CloudBlueNoiseTest.cs)、[CloudBindingReplay](../../tests/CloudBindingReplay.gd)、[OilPaintTile](../../tests/OilPaintTile.gd)、[OilPaint](../../tests/OilPaint.cs)、[SeaSkyReflectionTest](../../tests/SeaSkyReflectionTest.cs) 均通过。两个太阳角的天空倒影方向图同向线性 RGB 误差为 0.0386 和 0.0264。
 
+## 巡视机位的四象限远云清晰度
+
+A 使用 `7bee8f1` 的油画合成器。B 在无不透明深度的天空像素上复用四个轮廓取样，用邻域支持限制形体亮度补偿。色块用原象限统计着色，较强的分色设置同时平滑天空的象限权重和色阶过渡。画质读回包括游戏的远焦、辉光和 SDR 显示曲线。[天空合成](../../world/materials/oil_paint/oil_paint.glsl)
+
+使用 F5 巡视的南岸补给栈桥，玩家落地后眼高 3.472 m，原生视野 74°。海风、15:00 岛时、种子 `40352`、环境倍率 0×、1080p、2× MSAA。相机固定坐标，48 帧等速水平扫过 2.4°。[巡视回放](../../tests/KuwaharaCloudReplay.gd)
+
+云缘和褶皱的对比使用未上油画的对应亮度梯度作为参考，分别量 6 px 与 16 px 尺度的梯度投影。慢转镜先按相机旋转对齐，再在云缘的 24 × 24 窗口沿主梯度方向估计位移，同时去除窗口平均亮度偏移。亮度残差以 8 位 SDR 码值计，保留了亚像素重采样误差。[统计脚本](../../tools/kuwahara_cloud_report.mjs)
+
+| 四象限预设 | 云缘梯度 A → B | 云内梯度 A → B | 云缘位移 P95，px | 整个云区的亮度残差 P95 |
+| --- | ---: | ---: | ---: | ---: |
+| 日常薄涂 | 0.969 → 0.968 | 0.976 → 0.978 | 0.572 → 0.566 | 0.328 → 0.330 |
+| 参考图 · 空间色块 | 0.845 → 0.871 | 0.993 → 1.029 | 0.653 → 0.618 | 0.276 → 0.283 |
+
+空间色块的云缘、云内梯度分别提高约 3.0% 和 3.6%，云内亮度残差均值从 0.125 降至 0.117。结论针对这段巡视回放。关滤镜的云区参考一致，画面右侧崖壁平均亮度差低于 0.001 个 SDR 码值。
+
+RTX 4060、D3D12 Forward+ 在同一游戏进程以 A1、B1、B2、A2 切换导入后的计算程序。每次切换后重新预热，计时与图像读回分开。每版每预设合计 240 帧，下表单位为毫秒。
+
+| 预设 | 油画 GPU P50 / P95（A → B） | 主视口 GPU P50 / P95（A → B） |
+| --- | ---: | ---: |
+| 日常薄涂 | 0.583 / 0.777 → 0.582 / 0.678 | 9.912 / 11.218 → 9.834 / 11.091 |
+| 参考图 · 空间色块 | 0.906 / 1.105 → 0.907 / 1.115 | 10.174 / 11.660 → 10.175 / 11.614 |
+
+四象限统计、实体轮廓与昼夜颜料回归均在 D3D12 通过。配对计时的测试帧在同版本重复切换后逐字节一致。[OilPaintTile](../../tests/OilPaintTile.gd) · [OilPaint](../../tests/OilPaint.cs) · [DaylightPaint](../../tests/DaylightPaint.cs)
+
+图像与计时分别使用 `images` 和 `timing`。用相同夹具切换油画着色器采集 A1 与 B3。配对计时的最后一个参数使用基线 `.glsl` 经 Godot 导入得到的 `RDShaderFile`，对应文件路径记录在该着色器的 `.import`。原始记录在 `.godot/kuwahara-cloud/`。
+
+```powershell
+& .\tools\godot.ps1 --rendering-driver d3d12 --audio-driver Dummy --fixed-fps 60 --disable-vsync --script res://tests/KuwaharaCloudReplay.gd '--' B3 120 images landscape 'res://.godot/kuwahara-cloud'
+& .\tools\godot.ps1 --rendering-driver d3d12 --audio-driver Dummy --fixed-fps 60 --disable-vsync --script res://tests/KuwaharaCloudReplay.gd '--' paired 120 timing landscape 'res://.godot/kuwahara-cloud' 'res://.godot/kuwahara-cloud/reference-oil.res'
+node tools/kuwahara_cloud_report.mjs stills .godot/kuwahara-cloud/A1 .godot/kuwahara-cloud/B3
+node tools/kuwahara_cloud_report.mjs pan .godot/kuwahara-cloud/A1 .godot/kuwahara-cloud/B3
+node tools/kuwahara_cloud_report.mjs timing .godot/kuwahara-cloud/paired/A1 .godot/kuwahara-cloud/paired/B1 .godot/kuwahara-cloud/paired/B2 .godot/kuwahara-cloud/paired/A2
+```
+
 ## 回归
 
 Godot .NET 构建通过。剪影版本通过 [CloudVolume](../../tests/CloudVolume.cs)、[CloudBindingReplay](../../tests/CloudBindingReplay.gd)、[BridgeLampCloudFog](../../tests/BridgeLampCloudFog.gd) 和 [CloudBlueNoiseTest](../../tests/CloudBlueNoiseTest.cs)。光向版本通过 [CloudVolume](../../tests/CloudVolume.cs)、[MammatusCoverageTest](../../tests/MammatusCoverageTest.cs)、[SupercellTest](../../tests/SupercellTest.cs)、[SeaCloudShadowTest](../../tests/SeaCloudShadowTest.cs) 与 [SeaSkyReflectionTest](../../tests/SeaSkyReflectionTest.cs)。双层云影对参考的平均透射率误差为 **0.0121**，天空方向图在两个太阳角的同向线性 RGB 误差为 **0.0386** 和 **0.0264**。

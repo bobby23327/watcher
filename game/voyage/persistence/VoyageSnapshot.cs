@@ -34,7 +34,12 @@ public sealed record VoyageEnvironmentState(
     [property: JsonRequired] double MinuteOfDay,
     [property: JsonRequired] int WeatherPreset,
     double PlaybackSeconds = 0d,
-    float WaveSeconds = 0f);
+    float WaveSeconds = 0f,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] VoyageStoryTimeState? StoryTime = null);
+
+public sealed record VoyageStoryTimeState(
+    [property: JsonRequired] double MinuteOfDay,
+    [property: JsonRequired] double LunarPhase);
 
 public sealed record VoyageSnapshot(
     [property: JsonRequired] VoyagePlayerState Player,

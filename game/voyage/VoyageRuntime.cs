@@ -98,7 +98,7 @@ internal sealed partial class VoyageRuntime : Node3D
     {
         const float NightGain = 0.36f;
         const float TwilightStart = -0.14f, TwilightEnd = 0.12f;
-        float elevation = _station.Ocean.Clock.SunDirection().Y;
+        float elevation = _station.Clock.Daylight.SunDirection.Y;
         return Mathf.Lerp(NightGain, 1f, Mathf.SmoothStep(TwilightStart, TwilightEnd, elevation));
     }
 

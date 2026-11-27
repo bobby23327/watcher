@@ -356,12 +356,36 @@ public partial class VoyagePatrol : AsyncSceneTest
     private async Task CheckSavedHelm()
     {
         var saved = Voyage.GlobalPlayerPosition;
+        var clock = _game.Station.Clock;
+        var storage = new VoyageStorage(_savePath);
+        using var hold = clock.BeginStoryTimeHold(TimeOnly.MinValue);
         Require(Voyage.SaveNow(), "Could not save an open-water voyage.");
         await ReopenSavedVoyage();
         await WaitFor(() => Player.Piloting, "The save did not restore the helm state.");
+        Require(!hold.IsActive && _game.Station.Clock.DaylightMode == DaylightMode.FollowingStory &&
+            storage.Load().Snapshot.Environment.StoryTime == null, "The save restored an unfinished story hold.");
         var restored = Voyage.GlobalPlayerPosition;
         Require(new Vector2((float)(saved.X - restored.X), (float)(saved.Z - restored.Z)).Length() < ArrivalTolerance,
             "The open-water save lost the global position.");
+        await CheckSavedStoryTime(storage);
+    }
+
+    private async Task CheckSavedStoryTime(VoyageStorage storage)
+    {
+        var clock = _game.Station.Clock;
+        clock.SetHour(12);
+        using (var finished = clock.BeginStoryTimeHold(TimeOnly.MinValue)) finished.Complete();
+        using var unfinished = clock.BeginStoryTimeHold(new TimeOnly(3, 0));
+        Require(Voyage.SaveNow(), "Could not save the running story continuation.");
+        var saved = storage.Load().Snapshot.Environment;
+        Require(saved.StoryTime == new VoyageStoryTimeState(0, clock.SynodicPhaseRadians) && saved.MinuteOfDay == 720,
+            "The save lost the committed story time or wrote an active hold.");
+        await ReopenSavedVoyage();
+        await WaitFor(() => Player.Piloting, "The story continuation voyage did not restore.");
+        clock = _game.Station.Clock;
+        Require(clock.DaylightMode == DaylightMode.FollowingStory &&
+            Math.Abs(clock.Hour - clock.StoryTime.Hour - 12) < 1e-8,
+            "Restored story time did not keep its separation from the simulation.");
     }
 
     private async Task ReopenSavedVoyage()

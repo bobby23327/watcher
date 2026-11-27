@@ -42,6 +42,15 @@ public partial class PlayerPatrol : AsyncSceneTest
     protected override async Task RunTest()
     {
         await StartPatrol();
+        if (OS.GetCmdlineUserArgs().Contains("--daylight-only"))
+            await CheckDaylightPatrol();
+        else
+            await CheckFullPatrol();
+        await FinishPatrol();
+    }
+
+    private async Task CheckFullPatrol()
+    {
         ListenForGroundSounds();
         CheckSpawn();
         await CheckPaces();
@@ -54,6 +63,10 @@ public partial class PlayerPatrol : AsyncSceneTest
         await CheckShore();
         PhysicsFrame -= RecordGroundSounds;
         CheckGroundSounds();
+    }
+
+    private async Task FinishPatrol()
+    {
         var spectator = new Camera3D { Transform = _camera.GlobalTransform };
         _game.AddChild(spectator);
         spectator.MakeCurrent();
@@ -65,6 +78,16 @@ public partial class PlayerPatrol : AsyncSceneTest
         await Task.Delay(TimeSpan.FromMilliseconds(160));
         GD.Print(string.Format("Player patrol finished with {0} failure(s).", _failures));
         Quit(_failures > 0 ? 1 : 0);
+    }
+
+    private async Task CheckDaylightPatrol()
+    {
+        CheckSpawn();
+        await CheckWalkingDuringStoryHold();
+        CheckDaylightPreviewInPatrol();
+        using var hold = _station.Clock.BeginStoryTimeHold();
+        await CheckSurveyRemoval();
+        Check(hold.IsActive, "Removing the tour released a story-owned lock.");
     }
 
     private async Task StartPatrol()
@@ -151,6 +174,31 @@ public partial class PlayerPatrol : AsyncSceneTest
         Check(_player.GlobalTransform.IsEqualApprox(keptPose), "Flying in developer tools moved the patrol player.");
         Check((-_camera.GlobalBasis.Z).IsEqualApprox(keptSight), "Developer camera leaked its heading into the patrol.");
         Check(Mathf.IsZeroApprox(_camera.GlobalRotation.Z), "Returning to patrol retained the previous strafe tilt.");
+    }
+
+    private async Task CheckWalkingDuringStoryHold()
+    {
+        var clock = _station.Clock;
+        using var hold = clock.BeginStoryTimeHold(TimeOnly.MinValue);
+        await CheckPaces();
+        Check(clock.Daylight.Hour == 0 && hold.IsActive, "Player movement released the midnight story hold.");
+        hold.Complete();
+        Check(clock.StoryTime.Hour == 0, "Finishing the night patrol skipped the held hour.");
+    }
+
+    private void CheckDaylightPreviewInPatrol()
+    {
+        var clock = _station.Clock;
+        SendKey(Key.Quoteleft);
+        clock.PreviewDaylightAt(TimeOnly.MinValue);
+        SendKey(Key.Escape);
+        Check(Root.GetCamera3D() == _camera && clock.DaylightMode == DaylightMode.DeveloperPreview,
+            "Returning to patrol cleared the daylight preview or failed to restore control.");
+        SendKey(Key.Quoteleft);
+        Check(_game.Display.GetNode<MenuButton>("%DaylightMenu").Text.Contains("00:00"),
+            "Reopening the tour lost its midnight preview.");
+        clock.ClearDaylightPreview();
+        SendKey(Key.Quoteleft);
     }
 
     private async Task CheckSurveyRemoval()

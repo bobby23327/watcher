@@ -27,14 +27,33 @@ function Get-Distribution($Capture, [string]$Name) {
     return [pscustomobject]@{ P50 = $quantiles[0]; P95 = $quantiles[1]; P99 = $quantiles[2]; Max = $values[-1] }
 }
 
-function Get-ExternalActivity([string]$Label) {
+function Get-ExternalActivity([string]$Label, $Capture) {
     $path = Join-Path $CaptureDirectory "patrol-$Label.activity.csv"
     if (!(Test-Path -LiteralPath $path)) { return $null }
     $rows = @(Import-Csv -LiteralPath $path)
     if (!$rows.Count) { throw "GPU observer produced no samples for $Label." }
+    $rows = @(Select-CapturedActivity $Label $rows $Capture.capture_unix_ms)
     $gpuBusy = @($rows | Where-Object { [double]$_.gpu_ms -gt 0.05 }).Count
     $busy = @($rows | Where-Object { $_.busy -eq 'True' }).Count
     return [pscustomobject]@{ Samples = $rows.Count; GpuActiveSamples = $gpuBusy; BusySamples = $busy }
+}
+
+function Select-CapturedActivity([string]$Label, $Rows, $CaptureWindow) {
+    if ($CaptureWindow.Count -ne 2 -or !$Rows[0].PSObject.Properties['start_ms']) { return $Rows }
+    $start, $end = $CaptureWindow
+    if ($end -le $start) { throw "Invalid measured frame window for $Label." }
+    $coveredThrough = $start
+    foreach ($sample in $Rows) {
+        $from = [long]$sample.start_ms
+        $to = [long]$sample.end_ms
+        if ($to -le $start -or $from -ge $end) { continue }
+        if ($to -le $from -or $from -gt $coveredThrough) {
+            throw "GPU observer left a gap in the measured frames for $Label."
+        }
+        $coveredThrough = [Math]::Max($coveredThrough, $to)
+        $sample
+    }
+    if ($coveredThrough -lt $end) { throw "GPU observer did not cover the measured frames for $Label." }
 }
 
 function Get-RunSummary([string]$Label, $Capture) {
@@ -51,7 +70,7 @@ function Get-RunSummary([string]$Label, $Capture) {
         PeakVideoMiB = [Math]::Round($memory.Max / 1MB, 2)
         ManagedBytesPerFrame = [Math]::Round(($Capture.end.process - $Capture.start.process) / $frames, 1)
         Gen2 = $Capture.end.gen[2] - $Capture.start.gen[2]
-        OtherGodotActivity = Get-ExternalActivity $Label
+        OtherGodotActivity = Get-ExternalActivity $Label $Capture
     }
 }
 

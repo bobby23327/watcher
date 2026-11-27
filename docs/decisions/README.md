@@ -12,5 +12,6 @@
 | 2026-11-24 | 已采纳 | [每座岛的天气过程与空间事件](2026-11-24-weather-programs.md) | 确立按站点独立的 `WeatherProcess` 时序、六种预览与 `AddInfluence`/`SpawnStormCell` 空间接口 | [天气过程与局地采样](../guides/weather-runtime.md) |
 | 2026-11-24 | 部分落地（运动投放已接入） | [岸边小物件、风暴来物与后续玩法](2026-11-24-shore-flotsam.md) | 4 名额海上来物与搁浅状态通知已接入；存档持久化与玩法交互待后续实施 | [海面与海岸](../guides/coast.md) · [岸物验收](../tasks/shore-physics-2026-11-25.md) |
 | 2026-11-25 | 已采纳 | [站点装配与规则的所有者](2026-11-25-station-composition.md) | 将纯规则收口至 `Watcher.Domain`，Godot 节点、资源、订阅与缓存归 `WatchStation` 实例所有 | [巡视与站点](../guides/runtime.md) |
+| 2026-11-27 | 已采纳 | [模拟时间、剧情时间与天光](2026-11-27-story-time.md) | 剧情事件持有站点时钟，环境持续推进，完成时从锁定点恢复 | [剧情时钟与天光](../guides/weather-runtime.md#剧情时钟与天光) |
 
 使用[决策模板](TEMPLATE.md)记录新决定并登记到本页。实质改变旧决定时，链接前序记录并标明取代的范围，保留作出原决定时的背景。修改后运行 `& .\tools\check_docs.ps1`。

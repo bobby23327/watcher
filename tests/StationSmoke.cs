@@ -20,7 +20,9 @@ public partial class StationSmoke : AsyncSceneTest
         WatchStation station = survey.GetNode<WatchStation>("WatchStation");
         Check(station.Ocean.ControlMode == WeatherControlMode.Automatic, "An ordinary patrol station must start automatic weather.");
         VerifyDaylight(survey);
+        VerifyDaylightEditor(survey);
         await VerifyEnvironmentPlayback(survey);
+        await VerifyStoryTimeHold(survey);
         await VerifyBuoy(station);
         await VerifyShelter(survey);
         await VerifyWalkEditor(survey);
@@ -271,8 +273,13 @@ public partial class StationSmoke : AsyncSceneTest
         double recorded = oldRate.Value;
         tour.RemoveChild(old);
         var next = GD.Load<PackedScene>("res://survey/field_display.tscn").Instantiate<FieldDisplay>();
+        clock.PreviewDaylightAt(new TimeOnly(0, 0));
         tour.AddChild(next);
         tour.AttachDisplay(next);
+        Check(next.GetNode<MenuButton>("%DaylightMenu").Text.Contains("00:00"), "Replacement display lost its station's daylight preview.");
+        SelectDaylight(old, "正午");
+        Check(clock.Daylight.Hour == 0d, "A detached display still controls daylight.");
+        clock.ClearDaylightPreview();
         var rate = next.GetNode<SpinBox>("%ClockRate");
         double changed = recorded == 3 ? 4 : 3;
         clock.SetRateMultiplier(changed);

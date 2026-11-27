@@ -61,7 +61,9 @@ func run() -> void:
 	quit()
 
 func configure() -> bool:
-	var args := OS.get_cmdline_user_args()
+	return configure_args(OS.get_cmdline_user_args())
+
+func configure_args(args: PackedStringArray) -> bool:
 	var modes := {"timing": CaptureMode.TIMING, "images": CaptureMode.IMAGES, "stills": CaptureMode.STILLS}
 	if args.size() < 3 or args.size() > 5 or not args[1].is_valid_int() or not modes.has(args[2]):
 		return fail("Use -- label frame_count timing|images|stills [fixture_preset] [output_directory].")
@@ -106,6 +108,9 @@ func start_survey() -> Node3D:
 	_eye = survey_rig.Camera
 	_eye.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	_centre = _eye.global_transform
+	return survey if attach_timing_markers() else null
+
+func attach_timing_markers() -> bool:
 	var effects := _eye.compositor.compositor_effects.duplicate()
 	for index in effects.size():
 		if effects[index].get_script() != PAINT: continue
@@ -114,9 +119,8 @@ func start_survey() -> Node3D:
 		effects.insert(index + 2, TimingMarker.new(END))
 		_eye.compositor = Compositor.new()
 		_eye.compositor.compositor_effects = effects
-		return survey
-	fail("The production oil paint effect is missing from the survey camera.")
-	return null
+		return true
+	return fail("The production oil paint effect is missing from the active camera.")
 
 func measure_extent(extent: Vector2i) -> bool:
 	root.size = extent

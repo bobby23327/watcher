@@ -318,7 +318,13 @@ focus_mode = 0
 
 [node name="ClockFace" type="Label" parent="Layout/ModePlate/Modes"]
 unique_name_in_owner = true
-text = "12:00"
+text = "岛时 12:00"
+tooltip_text = "模拟时钟，用于天气、潮汐和环境播放"
+
+[node name="DaylightMenu" type="MenuButton" parent="Layout/ModePlate/Modes"]
+unique_name_in_owner = true
+text = "天光"
+tooltip_text = "锁定日月光照时刻，环境按当前倍率继续播放"
 
 [node name="ClockRateSlider" type="HSlider" parent="Layout/ModePlate/Modes"]
 unique_name_in_owner = true
@@ -360,3 +366,39 @@ focus_mode = 0
 unique_name_in_owner = true
 text = "操作  ?"
 focus_mode = 0
+
+[node name="DaylightEditor" type="PanelContainer" parent="Layout"]
+unique_name_in_owner = true
+visible = false
+anchor_top = 1.0
+anchor_bottom = 1.0
+offset_left = 22.0
+offset_top = -66.0
+offset_bottom = -66.0
+grow_vertical = 0
+
+[node name="Fields" type="VBoxContainer" parent="Layout/DaylightEditor"]
+
+[node name="TimeRow" type="HBoxContainer" parent="Layout/DaylightEditor/Fields"]
+
+[node name="Caption" type="Label" parent="Layout/DaylightEditor/Fields/TimeRow"]
+text = "天光时刻"
+
+[node name="DaylightInput" type="LineEdit" parent="Layout/DaylightEditor/Fields/TimeRow"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(90, 0)
+placeholder_text = "HH:mm"
+
+[node name="ApplyDaylight" type="Button" parent="Layout/DaylightEditor/Fields/TimeRow"]
+unique_name_in_owner = true
+text = "锁定"
+
+[node name="CancelDaylight" type="Button" parent="Layout/DaylightEditor/Fields/TimeRow"]
+unique_name_in_owner = true
+text = "取消"
+
+[node name="DaylightError" type="Label" parent="Layout/DaylightEditor/Fields"]
+unique_name_in_owner = true
+visible = false
+theme_override_colors/font_color = Color(1, 0.68, 0.52, 1)
+text = "请输入 00:00 到 23:59 之间的时刻"
