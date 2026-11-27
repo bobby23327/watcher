@@ -106,7 +106,7 @@ data = ExtResource("chamber_bounce")
 [node name="Quarters" parent="LighthouseSite" instance=ExtResource("5")]
 
 [node name="PorchPuddle" parent="LighthouseSite" instance=ExtResource("porch_puddle")]
-position = Vector3(-2.25, 0.0091, 6.30)
+position = Vector3(-5.4, 0.0106, 5.4)
 
 [node name="Shelter" type="Marker3D" parent="LighthouseSite"]
 script = ExtResource("9")

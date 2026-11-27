@@ -5,12 +5,12 @@ using System.Threading.Tasks;
 
 public partial class RainLandingsTest : AsyncSceneTest
 {
-    private enum Site { Steps, Bridge, Pool }
+    private enum Site { Steps, Timber, Pool }
     private WatchStation _station;
     private Camera3D _eye;
     private RainSplashes _spray;
     private PorchPuddle _pool;
-    private CoastalRopeBridge _bridge;
+    private Vector3[] _route;
     private const string Folder = "res://.godot/rain-landings";
 
     protected override async Task RunTest()
@@ -19,12 +19,12 @@ public partial class RainLandingsTest : AsyncSceneTest
         Root.HdrOutputRequested = false;
         Root.ContentScaleMode = Window.ContentScaleModeEnum.Disabled;
         Root.Size = new Vector2I(640, 360);
-        _eye = new Camera3D { Position = new Vector3(1, 24, 8), Fov = 58 };
+        _eye = new Camera3D { Fov = 58 };
         Root.AddChild(_eye);
         _station = GD.Load<PackedScene>("res://world/watch_station.tscn").Instantiate<WatchStation>();
         Root.AddChild(_station);
         _spray = _station.GetNode<RainSplashes>("SurfaceRain/Splashes");
-        _bridge = _station.GetNode<CoastalRopeBridge>("BasaltIsland/RopeBridge");
+        _route = _station.GetNode<WindowStationIsland>("BasaltIsland").Layout["route"].AsVector3Array();
         _pool = _station.GetNode<PorchPuddle>("LighthouseSite/PorchPuddle");
         _station.Clock.SetHour(15.1);
         _station.Ocean.TransitionSeconds = 0.1f;
@@ -49,13 +49,13 @@ public partial class RainLandingsTest : AsyncSceneTest
         switch (site)
         {
             case Site.Steps:
-                _eye.LookAtFromPosition(new Vector3(1.24f, 23.1f, 8.05f), new Vector3(0.61f, 21.05f, 9.94f));
+                InspectSpan(_route[1], _route[2]);
                 break;
-            case Site.Bridge:
-                _eye.LookAtFromPosition(_bridge.SampleDeckPosition(0.44f) + Vector3.Up * 1.35f, _bridge.SampleDeckPosition(0.54f));
+            case Site.Timber:
+                InspectSpan(_route[0], _route[1]);
                 break;
             case Site.Pool:
-                _eye.LookAtFromPosition(_pool.GlobalPosition + new Vector3(0.12f, 1.1f, 1.14f), _pool.GlobalPosition);
+                _eye.LookAtFromPosition(_pool.ToGlobal(new Vector3(0.12f, 1.1f, 1.14f)), _pool.GlobalPosition);
                 break;
         }
         float light = await MeanActive(site, 5);
@@ -64,6 +64,14 @@ public partial class RainLandingsTest : AsyncSceneTest
         GD.Print($"{site}: {light:F1} → {heavy:F1} simultaneous impacts at 5 → 75 mm/h.");
         if (Array.IndexOf(OS.GetCmdlineUserArgs(), "--capture") >= 0) await Capture(site);
         await VerifyPixels(site);
+    }
+
+    private void InspectSpan(Vector3 start, Vector3 end)
+    {
+        var along = (end - start).Normalized();
+        var center = _station.Coast.Island.ToGlobal(start.Lerp(end, 0.5f));
+        var forward = _station.Coast.Island.GlobalBasis * along;
+        _eye.LookAtFromPosition(center - forward * 1.6f + Vector3.Up * 1.45f, center + forward * 0.7f);
     }
 
     private async Task<float> MeanActive(Site site, float rate)
@@ -76,7 +84,7 @@ public partial class RainLandingsTest : AsyncSceneTest
             await Frames(2);
             if (site == Site.Pool) { sum += _pool.ActiveRings; continue; }
             for (int i = 0; i < _spray.Multimesh.VisibleInstanceCount; i++)
-                if ((_spray.Multimesh.GetInstanceCustomData(i).G > 0.5f) == (site == Site.Bridge)
+                if ((_spray.Multimesh.GetInstanceCustomData(i).G > 0.5f) == (site == Site.Timber)
                     && _eye.IsPositionInFrustum(_spray.ToGlobal(_spray.Multimesh.GetInstanceTransform(i).Origin))) sum++;
         }
         return sum / 20f;
@@ -140,13 +148,13 @@ public partial class RainLandingsTest : AsyncSceneTest
     private void VerifySurfacePositions(Site site)
     {
         var meshes = new List<(MeshInstance3D Owner, TriangleMesh Faces)>();
-        string[] groups = site == Site.Bridge ? [RainSplashes.DeckGroup] : ["detail_steps", "detail_apron"];
+        StringName[] groups = site == Site.Timber ? [RainSplashes.DeckGroup] : _spray.StoneImpactGroups;
         foreach (var group in groups)
         foreach (MeshInstance3D mesh in GetNodesInGroup(group)) meshes.Add((mesh, mesh.Mesh.GenerateTriangleMesh()));
         int sampled = 0;
         for (int i = 0; i < _spray.Multimesh.VisibleInstanceCount && sampled < 24; i++)
         {
-            if ((_spray.Multimesh.GetInstanceCustomData(i).G > 0.5f) != (site == Site.Bridge)) continue;
+            if ((_spray.Multimesh.GetInstanceCustomData(i).G > 0.5f) != (site == Site.Timber)) continue;
             var point = _spray.ToGlobal(_spray.Multimesh.GetInstanceTransform(i).Origin);
             Require(meshes.Exists(mesh => OnFace(point, mesh)), $"Airborne or misplaced {site} origin at {point}.");
             sampled++;
