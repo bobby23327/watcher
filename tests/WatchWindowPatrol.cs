@@ -145,9 +145,21 @@ public partial class WatchWindowPatrol : WatchStartupTest
         await AimAt(bench.GlobalPosition);
         Require(readout.Visible, $"Patrol cannot reach the {stop.Fixture} controls from {Player.GlobalPosition}.");
         string initial = readout.Text;
-        await Tap("voyage_beacon");
+        await TapBenchKey();
         Require(readout.Visible && readout.Text != initial, $"B delivered no response at {stop.Fixture}.");
         GD.Print($"Operated {stop.Fixture} from {Player.GlobalPosition}: {readout.Text}, fixture {fixture.GlobalPosition}.");
+    }
+
+    private async Task TapBenchKey()
+    {
+        foreach (bool pressed in new[] { true, false })
+        {
+            using var input = new InputEventKey { PhysicalKeycode = Key.B, Keycode = Key.B, Pressed = pressed };
+            Input.ParseInputEvent(input);
+            Input.FlushBufferedEvents();
+            await ToSignal(this, SignalName.PhysicsFrame);
+            await ToSignal(this, SignalName.PhysicsFrame);
+        }
     }
 
     private Vector3[] Route(string name) => _layout[name].AsVector3Array();

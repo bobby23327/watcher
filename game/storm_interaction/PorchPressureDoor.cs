@@ -16,6 +16,7 @@ public partial class PorchPressureDoor : AnimatableBody3D
     private float _passageTime;
     private float _closingTravel;
     internal float Opening => Rotation.Y / OpenAngle;
+    internal Vector3 GripPosition => ToGlobal(Grip);
     internal event Action<float> Slammed;
 
     public override void _Ready()
@@ -33,11 +34,11 @@ public partial class PorchPressureDoor : AnimatableBody3D
         return Mathf.SmoothStep(BraceSpeed, FullPressureSpeed, -wind.Dot(outward.Normalized()));
     }
 
-    internal bool InReach(Camera3D eye) => eye.GlobalPosition.DistanceTo(ToGlobal(Grip)) <= Reach;
+    internal bool InReach(Camera3D eye) => eye.GlobalPosition.DistanceSquaredTo(GripPosition) <= Reach * Reach;
 
     internal bool FacingGrip(Camera3D eye, Godot.Collections.Array<Rid> excluded)
     {
-        var grip = ToGlobal(Grip);
+        var grip = GripPosition;
         if (!InReach(eye) || (-eye.GlobalBasis.Z).Dot(eye.GlobalPosition.DirectionTo(grip)) < 0.42f)
             return false;
         using var ray = PhysicsRayQueryParameters3D.Create(eye.GlobalPosition, grip, uint.MaxValue, excluded);

@@ -22,6 +22,7 @@ public partial class PatrolPlayer : SurveyWalker
     private CollisionShape3D _collider;
     private CapsuleShape3D _capsule;
     private PatrolStorm _storm;
+    private PatrolInteraction _interaction;
     private bool _controlsEnabled = true;
     private DebugInput _debugInput;
     private float _pitch, _pendingYaw, _restFov;
@@ -30,7 +31,8 @@ public partial class PatrolPlayer : SurveyWalker
     private float _lastCeiling, _currentCeiling;
     protected override float CurrentEyeHeight => Piloting ? HelmEyeHeight : _ground.EyeLevel;
     internal bool DebugInputBlocked => _debugInput != DebugInput.Available;
-    private bool HasControlInput => _controlsEnabled && !DebugInputBlocked;
+    internal bool HasControlInput => _controlsEnabled && !DebugInputBlocked;
+    internal string InteractionPrompt => _interaction?.Prompt ?? "";
 
     public override void _Ready()
     {
@@ -51,6 +53,7 @@ public partial class PatrolPlayer : SurveyWalker
         ArgumentNullException.ThrowIfNull(storm);
         if (_storm != null) throw new InvalidOperationException("The player already has a bound storm.");
         storm.Bind(this, station);
+        _interaction = new(this, station, storm.Interaction);
         _storm = storm;
         _storm.TreeExiting += ReleaseStorm;
     }
@@ -59,8 +62,23 @@ public partial class PatrolPlayer : SurveyWalker
     {
         if (_storm == null) return;
         _storm.TreeExiting -= ReleaseStorm;
+        _interaction.Dispose();
+        _interaction = null;
         _storm = null;
     }
+
+    internal bool ReceiveInteractionInput(InputEvent input, bool acceptsInput) => _interaction?.Receive(input, acceptsInput) == true;
+
+    internal void CancelInteractions() => _interaction?.Cancel();
+
+    internal void ReconcileInteractionInput() => _interaction?.ReconcileInput();
+
+    internal void StepInteractions() => _interaction?.Step();
+
+    internal void AttachVoyage(VoyageRuntime voyage) =>
+        (_interaction ?? throw new InvalidOperationException("The patrol interaction must be bound before attaching a voyage.")).AttachVoyage(voyage);
+
+    internal void DetachVoyage(VoyageRuntime voyage) => _interaction?.DetachVoyage(voyage);
 
     public override void _ExitTree()
     {
@@ -110,7 +128,8 @@ public partial class PatrolPlayer : SurveyWalker
     public void SetControlled(bool active)
     {
         _controlsEnabled = active;
-        _storm?.SetControlled(active, HasControlInput);
+        if (!active) CancelInteractions();
+        _storm?.SetControlled(active);
         _view.Reset();
         _controls.Reset();
         if (!Piloting)
@@ -128,14 +147,13 @@ public partial class PatrolPlayer : SurveyWalker
         if (captured == (_debugInput == DebugInput.Captured)) return;
         _debugInput = captured ? DebugInput.Captured : DebugInput.ResumePending;
         _controls.Reset();
-        _storm?.SetInputAvailable(false);
+        CancelInteractions();
     }
 
     private void ResumeInputAfterPhysics()
     {
         if (_debugInput != DebugInput.ResumePending) return;
         _debugInput = DebugInput.Available;
-        _storm?.SetInputAvailable(_controlsEnabled);
     }
 
     private void UpdateMovementProcessing()
@@ -164,6 +182,7 @@ public partial class PatrolPlayer : SurveyWalker
 
     public override void _PhysicsProcess(double deltaSeconds)
     {
+        if (_interaction is { HasVoyage: false }) StepInteractions();
         float delta = (float)deltaSeconds;
         if (Piloting) StepHelm(delta);
         else StepOnFoot(delta);

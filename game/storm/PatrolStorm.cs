@@ -33,6 +33,7 @@ public partial class PatrolStorm : Node
     private float? _previousMeasuredGale;
     private float _stumble;
     private StormWaterPressure _pressure;
+    internal PatrolStormInteraction Interaction => _interaction;
 
     internal void Bind(PatrolPlayer player, WatchStation station)
     {
@@ -70,14 +71,11 @@ public partial class PatrolStorm : Node
         foreach (AudioStreamPlayer foot in boots.GetChildren()) foot.Bus = bus;
     }
 
-    internal void SetControlled(bool active, bool inputAvailable)
+    internal void SetControlled(bool active)
     {
         _controlled = active;
-        SetInputAvailable(inputAvailable);
         Reset();
     }
-
-    internal void SetInputAvailable(bool available) => _interaction.SetControlled(available);
 
     internal void Reset()
     {

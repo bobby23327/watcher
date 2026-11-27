@@ -11,6 +11,7 @@ public partial class StormInteractionTest : AsyncSceneTest
     private WatchStation _station;
     private PatrolPlayer _player;
     private PatrolStormInteraction _interaction;
+    private PatrolInteraction _controls;
     private PorchPressureDoor _door;
     private Node3D _porch;
     private int _slams;
@@ -42,10 +43,11 @@ public partial class StormInteractionTest : AsyncSceneTest
         Root.AddChild(_player);
         Root.AddChild(_interaction);
         _player.ConfigureWater(_station.SeaHeightAt);
-        _player.SetControlled(false);
+        _player.SetPhysicsProcess(false);
+        _player.SetProcess(false);
         _interaction.Bind(_player, _station);
         _interaction.SetPhysicsProcess(false);
-        _interaction.SetControlled(true);
+        _controls = new(_player, _station, _interaction);
         _interaction.DoorSlam += CountSlam;
         _door = _station.RequireFixture<PorchPressureDoor>("lighthouse_porch_door");
         _porch = _door.GetParentNode3D();
@@ -55,7 +57,8 @@ public partial class StormInteractionTest : AsyncSceneTest
 
     private async Task ReleasePatrol()
     {
-        Input.ActionRelease(Interact);
+        SendUse(false);
+        _controls.Dispose();
         _interaction.DoorSlam -= CountSlam;
         _interaction.Unbind();
         _interaction.QueueFree();
@@ -83,20 +86,20 @@ public partial class StormInteractionTest : AsyncSceneTest
         Expect(_door.Opening < 0.01f && _slams == 1, $"Closing wind must seat the leaf once, opening {_door.Opening:F3}, slams {_slams}.");
         await ToSignal(this, SignalName.PhysicsFrame);
         Expect(!ClearAcrossThreshold(), "The closed iron door must block the opening.");
-        Input.ActionPress(Interact);
+        SendUse(true);
         Advance(32);
         Expect(_door.Opening is > 0.1f and < 0.6f, "Pushing should move the solid leaf gradually.");
-        Input.ActionRelease(Interact);
+        SendUse(false);
         Advance(90);
         Expect(_door.Opening < 0.01f && _slams == 2, "Letting go early must slam the door.");
     }
 
     private async Task CheckPassage()
     {
-        Input.ActionPress(Interact);
+        SendUse(true);
         Advance(165);
         Expect(_door.Opening > 0.99f, "A sustained push must fully open the door.");
-        Input.ActionRelease(Interact);
+        SendUse(false);
         Advance(36);
         Expect(_door.Opening > 0.99f, "Completing the push must leave time to cross.");
         await ToSignal(this, SignalName.PhysicsFrame);
@@ -113,10 +116,10 @@ public partial class StormInteractionTest : AsyncSceneTest
         await WalkThrough(_door.Position.Z - InteriorGripDistance / _porch.GlobalBasis.Z.Length());
         FaceGrip();
         Expect(_door.FacingGrip(_player.Lens, new() { _player.GetRid() }), "The grip must be reachable from inside the porch.");
-        Input.ActionPress(Interact);
+        SendUse(true);
         Advance(170);
         Expect(_door.Opening > 0.99f, $"The push from inside reached only {_door.Opening:F3}.");
-        Input.ActionRelease(Interact);
+        SendUse(false);
         Place(4.14f);
         Advance(200);
         Expect(_door.Opening > 0.1f, "A player occupying the doorway must stop the return stroke.");
@@ -143,19 +146,18 @@ public partial class StormInteractionTest : AsyncSceneTest
     {
         var reticle = _interaction.GetNode<BinocularReticle>("Observation/Reticle");
         Place(8);
-        Input.ActionPress(Interact);
+        SendUse(true);
         Advance(24);
         Expect(_interaction.ObservationAmount == 1f && reticle.Visible, "Holding interact should show the binocular reticle.");
-        _interaction.SetControlled(false);
+        _controls.Cancel();
         Expect(!reticle.Visible, "Releasing patrol control must clear the binocular reticle immediately.");
         Advance(90);
         Expect(_door.Opening < 0.01f, "Releasing patrol control must preserve wind pressure.");
-        _interaction.SetControlled(true);
         Advance(24);
         Expect(_interaction.ObservationAmount == 0f, "Resuming with a held key should not restart observation.");
-        Input.ActionRelease(Interact);
+        SendUse(false);
         Advance(1);
-        Input.ActionPress(Interact);
+        SendUse(true);
         Advance(24);
         var shore = _player.EyePosition();
         float sea = _station.SeaHeightAt(new(shore.X, shore.Z));
@@ -163,7 +165,7 @@ public partial class StormInteractionTest : AsyncSceneTest
         Expect(_player.CurrentMedium == SurveyWalker.Medium.Diving, "Submerged placement must enter diving.");
         Advance(1);
         Expect(_interaction.ObservationAmount == 0f && !reticle.Visible, "Diving must lower the binoculars and clear the reticle.");
-        Input.ActionRelease(Interact);
+        SendUse(false);
         _player.PlaceEye(shore);
         SetPorchWind(Vector3.Forward, HorizontalWind.FairSpeed, ClearRain);
         Advance(90);
@@ -198,7 +200,18 @@ public partial class StormInteractionTest : AsyncSceneTest
 
     private void Advance(int frames)
     {
-        for (int i = 0; i < frames; i++) _interaction._PhysicsProcess(Step);
+        for (int i = 0; i < frames; i++)
+        {
+            _controls.Step();
+            _interaction._PhysicsProcess(Step);
+        }
+    }
+
+    private void SendUse(bool pressed)
+    {
+        _controls.Step();
+        using var key = new InputEventKey { PhysicalKeycode = Key.E, Pressed = pressed };
+        _controls.Receive(key, true);
     }
 
     private static void Expect(bool ok, string message)

@@ -206,6 +206,7 @@ public partial class Main : IslandVisit
 
     private void ResumeOnFocus()
     {
+        Player.ReconcileInteractionInput();
         _mouseCaptureSuspended = false;
         if (_session == Session.WindowUnfocused) SetSession(Session.Patrol);
         else
@@ -224,21 +225,22 @@ public partial class Main : IslandVisit
 
     internal void RoutePatrolInput(InputEvent input)
     {
-        if (!IsNodeReady() || _confirmRecovery.Visible) return;
-        bool sessionHandled = input switch
+        if (!IsNodeReady()) return;
+        bool available = !_confirmRecovery.Visible && !_mouseCaptureSuspended;
+        bool sessionHandled = available && input switch
         {
             InputEventKey { Pressed: true, Echo: false } key => HandleSessionKey(key.PhysicalKeycode),
             InputEventJoypadButton { Pressed: true, ButtonIndex: JoyButton.Start } => HandleSessionKey(Key.Escape),
             _ => false,
         };
-        bool patrol = _session == Session.Patrol && _debugInteraction == DebugInteraction.Closed;
-        if (sessionHandled || (patrol && _voyage?.ReceiveInput(input) == true))
+        bool patrol = available && _session == Session.Patrol && _debugInteraction == DebugInteraction.Closed;
+        bool interactionHandled = Player.ReceiveInteractionInput(input, patrol && !sessionHandled);
+        if (sessionHandled || interactionHandled)
             GetViewport().SetInputAsHandled();
     }
 
     private bool HandleSessionKey(Key key)
     {
-        if (_session == Session.WindowUnfocused || _mouseCaptureSuspended) return false;
         if (_session == Session.Settings)
         {
             if (key != Key.Escape) return false;
