@@ -11,7 +11,7 @@ node tools/cloud_replay_report.mjs timing .godot/cloud-ab/A1
 node tools/cloud_replay_report.mjs rails .godot/cloud-ab/A1
 ```
 
-默认同时采集画面和计时，可在输出目录后指定 `timing` 或 `images`。输出目录保存原始线性 RGBA32F 图和逐帧 CSV。联合对照以 A1、B1、B2、A2 顺序串行运行，预热、模拟步和截图条件一致。相同脚本可用 `lighting <A> <B>` 汇总五种天气的线性 RGB 差异。
+默认同时采集画面和计时，可在输出目录后指定 `timing` 或 `images`，再指定工况名，例如 `all Rails`。输出目录保存原始线性 RGBA32F 图和逐帧 CSV。联合对照以 A1、B1、B2、A2 顺序串行运行，预热、模拟步和截图条件一致。相同脚本可用 `lighting <A> <B>` 汇总五种天气的线性 RGB 差异。
 
 ## 基线
 
@@ -26,3 +26,11 @@ node tools/cloud_replay_report.mjs rails .godot/cloud-ab/A1
 | 超级单体 | 2.372 | 3.612 | 4.826 |
 | 连续相机跳转 | 4.654 | 8.020 | 8.947 |
 | 移动细栏杆 | 1.100 | 2.029 | 2.781 |
+
+## MSAA 剪影
+
+云追踪保持相位和相机射线位置稳定，从整个半分辨率格的 2×2 全分辨率区域取最远场景深度。合成仍逐 MSAA 样本读取实际深度。被近景提前截断的云结果不参与重建更远一侧，云前缘在当前遮挡之后的错侧候选也被丢弃。实际在遮挡之前的候选保留原双边衰减。[追踪覆盖区](../../world/weather/cloud_rendering/cloud_trace.gdshaderinc) · [逐样本重建](../../world/weather/cloud_rendering/cloud_resolve.gdshaderinc)
+
+在八帧轨迹的 191,966 个边缘样本上，线性 RGB 平均绝对误差 **0.01372 → 0.00517**，P95 **0.07064 → 0.02393**。71,926 个完全被栏杆遮挡的像素在两版均为零误差。无栏杆的五组天气画面逐像素一致。
+
+同机串行 A1、B1、B2、A2，云通道 P50 为 1.138、1.838、1.254、1.076 ms。早几轮的 P95 在 12.5–16.1 ms，GPU 背景占用明显变化。A2 之后追加低干扰 B3，云通道 P50 **1.076 → 1.091 ms**，其中追踪 **0.794 → 0.801 ms**，合成 **0.229 → 0.228 ms**，MSAA 解析均为 **0.054 ms**。尾部结果随采样窗口波动。

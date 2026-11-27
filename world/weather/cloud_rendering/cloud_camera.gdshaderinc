@@ -43,6 +43,12 @@ float opaque_depth(ivec2 pixel) {
 #endif
 }
 
+bool same_opaque_depth(float a, float b) {
+	const float absolute_tolerance_km = 0.009;
+	const float relative_tolerance = 0.10;
+	return abs(a - b) < max(absolute_tolerance_km, relative_tolerance * min(a, b));
+}
+
 vec3 unproject_world(vec2 uv, float depth, mat4 inverse_projection) {
 	vec4 world = inverse_projection * vec4(uv * 2.0 - 1.0, depth, 1.0);
 	return world.xyz / world.w;

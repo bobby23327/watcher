@@ -19,6 +19,8 @@
 | 低碎云 | 常态 0.55–1.06 km，暴雨 0.28–0.61 km | 上限 12 km。目标步长约 100 m，每段 6–24 个区间，依赖上方云带的湿度分布。 |
 | 高卷云 | 约 8 km | 上限 40 km。射线落到高空球壳后采样纤维状遮罩，在晴空合成阶段绘制。 |
 
+- **MSAA 剪影**。半分辨率格沿用固定射线，追踪深度从对应 2×2 全分辨率范围的所有 MSAA 样本取最远值。合成按每个 MSAA 样本的深度拒绝被近景截短的远侧候选，并检查云前缘是否在可见范围内。[追踪深度](../../world/weather/cloud_rendering/cloud_trace.gdshaderinc) · [上采样](../../world/weather/cloud_rendering/cloud_resolve.gdshaderinc)
+
 - **球壳曲率、噪声与视线积分**：主积云、碎云与卷云共享 **300 km** 视觉曲率半径（使岸上平视可见低处云岸），海面遮挡与上方约 150 m 贴海薄雾使用 **6,371 km** 半径。384² 可平铺 `marine_noise.tres` 给出大尺度湿度与空洞；144³ `cloud_billows.res` 在 RG8 保存云团形状（R）与细节侵蚀（G）。暴雨权重提升云带覆盖，对流单体入流侧在背景云带上留出空隙。每条射线裁出有效区间后按路径长分配采样（掠射偏前景），以 `1 − exp(−密度 × 消光系数 × 步长)` 累积至不透明度超约 `0.992` 提前退出；三阶散射复用日月方向光学厚度，结合 Draine–HG 定向散射与 Beer–Powder 褶皱厚度，闪电沿云体步进积分并被背景云与乳状云吸收散射。[云层边界](../../world/weather/maritime_cloud_density.gdshaderinc) · [球壳与衰减](../../world/weather/cloud_volume.gdshaderinc) · [视线积分与卷云](../../world/weather/maritime_sky.gdshaderinc) · [相函数](../../world/weather/cloud_scattering.gdshaderinc) · [湿度资源](../../world/weather/marine_noise.tres) · [烘焙入口](../../world/weather/authoring/BakeCloudBillows.cs)
 
 ## 云如何移动和翻卷

@@ -6,6 +6,7 @@ const height = 1080;
 const pixels = width * height;
 const channels = 4;
 const phases = 8;
+const railEdgeRadius = 2;
 const percentiles = [0.5, 0.95, 0.99];
 const cloudShots = ['FairDeck', 'LowSun', 'SquallDeck', 'Mammatus', 'Supercell'];
 
@@ -74,11 +75,14 @@ function railMask(mask, clear) {
 
 function nearRail(visibility, pixel) {
     const column = pixel % width;
-    return visibility[pixel] < 0.98
-        || (column >= 2 && visibility[pixel - 2] < 0.98)
-        || (column < width - 2 && visibility[pixel + 2] < 0.98)
-        || (pixel >= width * 2 && visibility[pixel - width * 2] < 0.98)
-        || (pixel < pixels - width * 2 && visibility[pixel + width * 2] < 0.98);
+    if (visibility[pixel] < 0.98) return true;
+    for (let offset = 1; offset <= railEdgeRadius; offset++) {
+        if ((column >= offset && visibility[pixel - offset] < 0.98)
+            || (column < width - offset && visibility[pixel + offset] < 0.98)
+            || (pixel >= width * offset && visibility[pixel - width * offset] < 0.98)
+            || (pixel < pixels - width * offset && visibility[pixel + width * offset] < 0.98)) return true;
+    }
+    return false;
 }
 
 function railErrors(directory, phase, open, clear) {
@@ -86,14 +90,18 @@ function railErrors(directory, phase, open, clear) {
     const visibility = railMask(readImage(directory, 'mask-' + phase), clear);
     const edges = [];
     let opaqueMax = 0;
+    let opaquePixels = 0;
     for (let pixel = 0; pixel < pixels; pixel++) {
         const sky = visibility[pixel];
         const index = pixel * channels;
-        if (sky <= 0.001) opaqueMax = Math.max(opaqueMax, rgbError(actual, open, index, 0));
+        if (sky <= 0.001) {
+            opaquePixels++;
+            opaqueMax = Math.max(opaqueMax, rgbError(actual, open, index, 0));
+        }
         else if (nearRail(visibility, pixel)) edges.push(rgbError(actual, open, index, sky));
     }
-    if (!edges.length) throw new Error('No silhouette boundary pixels found.');
-    return { edges, opaqueMax };
+    if (!edges.length || !opaquePixels) throw new Error('Expected both silhouettes and opaque coverage.');
+    return { edges, opaqueMax, opaquePixels };
 }
 
 function average(values) {
@@ -106,7 +114,8 @@ function reportRails(directory) {
     const errors = Array.from({ length: phases }, (_, phase) => railErrors(directory, phase, open, clear));
     const all = errors.flatMap(error => error.edges).sort((a, b) => a - b);
     const opaque = Math.max(...errors.map(error => error.opaqueMax));
-    console.log([directory, all.length, average(all), nearestRank(all, 0.95), opaque].join(','));
+    const opaqueCount = errors.reduce((sum, error) => sum + error.opaquePixels, 0);
+    console.log([directory, all.length, average(all), nearestRank(all, 0.95), opaqueCount, opaque].join(','));
 }
 
 function lightingErrors(reference, candidate) {
@@ -127,7 +136,7 @@ function lightingErrors(reference, candidate) {
 const [mode, ...directories] = process.argv.slice(2);
 if (mode === 'timing' && directories.length) reportTiming(directories);
 else if (mode === 'rails' && directories.length) {
-    console.log('directory,edge_pixels,edge_rgb_mae,edge_rgb_p95,opaque_rgb_max');
+    console.log('directory,edge_pixels,edge_rgb_mae,edge_rgb_p95,opaque_pixels,opaque_rgb_max');
     directories.forEach(reportRails);
 } else if (mode === 'lighting' && directories.length === 2) {
     console.log('shot,linear_rgb_mae,rgb_error_p95,rgb_error_p99,relative_mean_brightness_change');

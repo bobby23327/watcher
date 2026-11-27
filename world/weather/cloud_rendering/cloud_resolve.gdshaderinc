@@ -23,6 +23,19 @@ float resolve_depth(ivec2 pixel) {
 #endif
 }
 
+float cloud_resolve_weight(vec3 geometry, float scene_km, float depth_scale, float spatial_weight) {
+	float separation = scene_km - geometry.y;
+	float error = separation * depth_scale;
+	float bilateral = spatial_weight / (1.0 + error * error);
+#ifdef CLOUD_MSAA
+	// A shortened ray cannot fill newly exposed sky. A farther ray may still contain foreground cloud.
+	float same_side = float(same_opaque_depth(scene_km, geometry.y));
+	float foreground_cloud = float(separation <= 0.0) * float(geometry.x <= scene_km);
+	bilateral *= max(same_side, foreground_cloud);
+#endif
+	return bilateral;
+}
+
 vec4 filter_cloud(vec2 pixel, float scene_km, out float front_km) {
 	ivec2 half_size = textureSize(cloud_color, 0);
 	vec2 position = (pixel - 1.5) * 0.5;
@@ -38,9 +51,8 @@ vec4 filter_cloud(vec2 pixel, float scene_km, out float front_km) {
 		ivec2 cell = clamp(base + offset, ivec2(0), half_size - 1);
 		vec2 weight = mix(1.0 - fraction, fraction, vec2(offset));
 		vec3 geometry = read_geometry(cell);
+		float bilateral = cloud_resolve_weight(geometry, scene_km, depth_scale, weight.x * weight.y);
 		vec4 color = texelFetch(cloud_color, cell, 0);
-		float depth_error = (scene_km - geometry.y) * depth_scale;
-		float bilateral = weight.x * weight.y / (1.0 + depth_error * depth_error);
 		if (color.a > 0.002 && geometry.x > scene_km) { color = vec4(0.0); }
 		float opacity = color.a * bilateral;
 		if (opacity > best_opacity) { front_km = geometry.x; best_opacity = opacity; }
@@ -48,7 +60,12 @@ vec4 filter_cloud(vec2 pixel, float scene_km, out float front_km) {
 		sum += color * bilateral;
 		total += bilateral;
 	}
+#ifdef CLOUD_MSAA
+	const float min_valid_weight = 0.00001;
+	return sum / max(total, min_valid_weight);
+#else
 	return sum / max(total, 0.10);
+#endif
 }
 
 void main() {

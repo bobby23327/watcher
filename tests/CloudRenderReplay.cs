@@ -30,14 +30,14 @@ public partial class CloudRenderReplay : AsyncSceneTest
     protected override async Task RunTest()
     {
         var args = OS.GetCmdlineUserArgs();
-        if (args.Length is < 1 or > 2) throw new ArgumentException("Use -- <output directory> [all|timing|images].");
+        if (args.Length is < 1 or > 3) throw new ArgumentException("Use -- <output directory> [all|timing|images] [shot].");
         var mode = args.Length == 1 ? CaptureMode.All : Enum.Parse<CaptureMode>(args[1], true);
         if (!Enum.IsDefined(mode)) throw new ArgumentOutOfRangeException(nameof(mode));
         _output = Path.GetFullPath(args[0]);
         Directory.CreateDirectory(_output);
         _timestamps = new(RenderingServer.GetRenderingDevice() ?? throw new NotSupportedException("Cloud replay needs Forward+."));
         Setup();
-        foreach (var shot in Enum.GetValues<Shot>())
+        foreach (var shot in SelectedShots(args))
         {
             await Prepare(shot);
             if (mode != CaptureMode.Timing) await ReadImages(shot);
@@ -46,11 +46,19 @@ public partial class CloudRenderReplay : AsyncSceneTest
         Quit();
     }
 
+    private static Shot[] SelectedShots(string[] args)
+    {
+        if (args.Length < 3) return Enum.GetValues<Shot>();
+        var selected = Enum.Parse<Shot>(args[2], true);
+        if (!Enum.IsDefined(selected)) throw new ArgumentOutOfRangeException(nameof(args));
+        return [selected];
+    }
+
     private void Setup()
     {
         Root.Size = new(384, 216);
         _view = new() { Size = FrameSize, OwnWorld3D = true, UseHdr2D = true, Msaa3D = Viewport.Msaa.Msaa2X,
-            RenderTargetUpdateMode = SubViewport.UpdateMode.Always };
+            RenderTargetUpdateMode = SubViewport.UpdateMode.Always, PhysicsInterpolationMode = Node.PhysicsInterpolationModeEnum.Off };
         Root.AddChild(_view);
         _camera = new() { Current = true, Fov = CameraFov, Far = 8000f };
         _view.AddChild(_camera);
@@ -98,6 +106,7 @@ public partial class CloudRenderReplay : AsyncSceneTest
             _ => new(0.14f, 0.26f, -1f),
         };
         _camera.LookAtFromPosition(eye, eye + heading, Vector3.Up);
+        _camera.ForceUpdateTransform();
         if (shot != Shot.Rails) return;
         float phase = (index % RailPhases) / (float)RailPhases;
         _rails.GlobalTransform = _camera.GlobalTransform * new Transform3D(Basis.Identity,

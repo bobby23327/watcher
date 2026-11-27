@@ -70,10 +70,6 @@ bool in_history(vec2 uv) {
 	return all(greaterThanEqual(uv, vec2(0.0))) && all(lessThan(uv, vec2(1.0)));
 }
 
-bool same_opaque_depth(float a, float b) {
-	return abs(a - b) < max(0.009, 0.10 * min(a, b));
-}
-
 vec2 flow_at(float packed_age) {
 	return packed_age >= 4.0 ? flow_km.zw : flow_km.xy;
 }
@@ -85,6 +81,17 @@ ivec2 history_pixel(vec2 uv, ivec2 size) {
 
 vec2 trace_uv(ivec2 pixel, ivec2 size) {
 	return (vec2(min(pixel * 2 + ivec2(1), size - 1)) + 0.5) / vec2(size);
+}
+
+float trace_opaque_depth(ivec2 first, ivec2 last) {
+	float depth = opaque_depth(last);
+#ifdef CLOUD_MSAA
+	// Keep one stable ray for reprojection, but retain background coverage anywhere in its footprint.
+	if (depth > 0.0 && first.x < last.x) { depth = min(depth, opaque_depth(ivec2(first.x, last.y))); }
+	if (depth > 0.0 && first.y < last.y) { depth = min(depth, opaque_depth(ivec2(last.x, first.y))); }
+	if (depth > 0.0 && all(lessThan(first, last))) { depth = min(depth, opaque_depth(first)); }
+#endif
+	return depth;
 }
 
 float reproject_shafts(vec3 origin, vec3 ray, float scene_km, ivec2 size) {
@@ -179,7 +186,7 @@ void main() {
 	vec2 uv = trace_uv(pixel, size);
 	vec3 origin = ray_origin(uv, world_from_clip, eye_m.xyz);
 	vec3 ray = world_ray(uv, world_from_clip, origin);
-	float scene_km = scene_distance_km(uv, origin, opaque_depth(sample_pixel));
+	float scene_km = scene_distance_km(uv, origin, trace_opaque_depth(pixel * 2, sample_pixel));
 	int phase = (pixel.x & 1) + 2 * (pixel.y & 1);
 	vec4 color, geometry;
 	bool reuse = !FULL_TRACE && phase != int(temporal.x) && reuse_cloud(pixel, size, origin, ray, scene_km, color, geometry);
