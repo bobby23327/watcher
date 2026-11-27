@@ -42,6 +42,7 @@ public partial class FftSea : Node
     private const int AtlasTiles = 4;
     private const int InterpolationAndForecastSlots = 3;
     private const int AtlasRows = FftSeaSpectrum.LayerRows * FftSeaSpectrum.LayersPerTile * AtlasTiles;
+    private enum SnapshotTiming { Eager, OnPublication }
     private readonly byte[] _uploadPixels = new byte[Side * AtlasRows * sizeof(float) * 4];
     private readonly Frame[] _slots = new Frame[InterpolationAndForecastSlots];
     private Image _uploadImage;
@@ -78,6 +79,9 @@ public partial class FftSea : Node
 
     private sealed class Frame(int swellModes, int windModes)
     {
+        private readonly record struct PreparedBands(FftSeaSpectrum Swell, FftSeaSpectrum Chop,
+            Vector4[] SwellSeeds, Vector4[] WindSeeds);
+        private PreparedBands? _prepared;
         public int Tick { get; private set; }
         public Vector2 Weather { get; private set; }
         public Vector2 SwellAxis { get; private set; }
@@ -86,15 +90,23 @@ public partial class FftSea : Node
         public Vector4[] SwellSeeds { get; } = new Vector4[swellModes];
         public Vector4[] WindSeeds { get; } = new Vector4[windModes];
 
-        public void Schedule(int tick, FftSeaSpectrum swell, FftSeaSpectrum chop, Vector2 weather, Vector2 swellAxis,
-            (Vector4[] Swell, Vector4[] Wind) seeds)
+        public void Prepare(int tick, FftSeaSpectrum swell, FftSeaSpectrum chop, Vector2 weather, Vector2 swellAxis,
+            (Vector4[] Swell, Vector4[] Wind) seeds, SnapshotTiming timing)
         {
             Tick = tick;
             Weather = weather;
             SwellAxis = swellAxis;
-            float seconds = tick / SnapshotHz;
-            Swell.Schedule(swell, seconds, weather.X, seeds.Swell);
-            Chop.Schedule(chop, seconds, weather.Y, seeds.Wind);
+            _prepared = new(swell, chop, seeds.Swell, seeds.Wind);
+            if (timing == SnapshotTiming.Eager) StartPreparedBands();
+        }
+
+        public void StartPreparedBands()
+        {
+            if (_prepared is not PreparedBands bands) return;
+            float seconds = Tick / SnapshotHz;
+            Swell.Schedule(bands.Swell, seconds, Weather.X, bands.SwellSeeds);
+            Chop.Schedule(bands.Chop, seconds, Weather.Y, bands.WindSeeds);
+            _prepared = null;
         }
 
         public void Join()
@@ -108,6 +120,7 @@ public partial class FftSea : Node
     private Frame _upper;
     private Frame _future;
     private bool _hasPublishedPair;
+    private bool _skippedForecastLastAdvance;
     internal ulong ShoreSamplingVersion { get; private set; }
     private ImageTexture _atlas;
     private Vector2 _times = Vector2.Zero;
@@ -161,7 +174,8 @@ public partial class FftSea : Node
         SetForcing(0.0f, Vector2.Zero, 0.0f);
         _lower = Request(0);
         _upper = Request(1);
-        Publish();
+        _skippedForecastLastAdvance = false;
+        Publish(SnapshotTiming.Eager);
         _mix = 0.0f;
         _gains = FairRmsM;
     }
@@ -279,6 +293,8 @@ public partial class FftSea : Node
         var tick = Mathf.FloorToInt(exactTick);
         if (resetFrames || tick != _lower.Tick)
             MoveTo(tick, resetFrames);
+        else
+            _skippedForecastLastAdvance = false;
         _mix = exactTick - tick;
     }
 
@@ -288,13 +304,23 @@ public partial class FftSea : Node
         _hasPublishedPair = false;
         try
         {
+            var timing = ForecastTiming(tick, resetFrames);
             SelectPair(tick, resetFrames);
-            Publish();
+            Publish(timing);
         }
         finally
         {
             if (!_hasPublishedPair) DrainSlots();
         }
+    }
+
+    private SnapshotTiming ForecastTiming(int tick, bool resetFrames)
+    {
+        bool skipped = !resetFrames && tick > _future.Tick;
+        // An isolated late frame should keep the next forecast ready for normal interpolation.
+        var timing = skipped && _skippedForecastLastAdvance ? SnapshotTiming.OnPublication : SnapshotTiming.Eager;
+        _skippedForecastLastAdvance = skipped;
+        return timing;
     }
 
     private void SelectPair(int tick, bool resetFrames)
@@ -318,8 +344,10 @@ public partial class FftSea : Node
         }
     }
 
-    private void Publish()
+    private void Publish(SnapshotTiming forecast)
     {
+        _lower.StartPreparedBands();
+        _upper.StartPreparedBands();
         _lower.Join();
         _upper.Join();
         int offset = 0;
@@ -338,7 +366,7 @@ public partial class FftSea : Node
             _atlas.Update(_uploadImage);
         }
         _times = new Vector2((float)_lower.Tick / SnapshotHz, (float)_upper.Tick / SnapshotHz);
-        _future = Request(_upper.Tick + 1);
+        _future = Request(_upper.Tick + 1, forecast);
         _hasPublishedPair = true;
     }
 
@@ -349,7 +377,7 @@ public partial class FftSea : Node
         offset += bytes.Length;
     }
 
-    private Frame Request(int tick)
+    private Frame Request(int tick, SnapshotTiming timing = SnapshotTiming.Eager)
     {
         float clockOffset = (tick / SnapshotHz - _forcingClock) * _secondsPerWaveSecond;
         float lead = Mathf.Max(0.0f, clockOffset);
@@ -363,8 +391,9 @@ public partial class FftSea : Node
         int index = tick % _slots.Length;
         var slot = _slots[index] ??= new Frame(_long.SeedsModes.Count, _short.SeedsModes.Count);
         slot.Join();
+        // Wind history depends on reservation order even when a skipped tick never needs its transforms.
         var seeds = _liveWind ? PrepareDirectionalSeeds(slot, axis, weather, elapsed) : default;
-        slot.Schedule(tick, _long, _short, weather, axis, seeds);
+        slot.Prepare(tick, _long, _short, weather, axis, seeds, timing);
         return slot;
     }
 
