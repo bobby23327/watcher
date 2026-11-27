@@ -4,21 +4,21 @@ using System;
 public partial class PatrolPlayer
 {
     private const string PanelAction = "voyage_panel";
-    private const float ReachSeconds = .32f, PressSeconds = .13f, ReleaseSeconds = .18f;
+    private const float ReachSeconds = .72f, WithdrawSeconds = .80f, ViewAlignSeconds = .32f;
+    private const float PressSeconds = .20f, ReleaseSeconds = .26f, RowResponse = 10.5f;
     private enum ButtonStroke { Idle, WaitingForHand, Press, Release }
     private ButtonStroke _stroke;
     private HelmButton? _hover;
     private HelmButton _pressedKey;
     private bool _panelMouseDown;
-    private bool _alignPanelView;
     private float _panelViewWeight;
-    private float _cursorX, _panelReach, _handX, _strokeAmount;
+    private float _cursorY, _panelReach, _handHeight, _heightSpeed, _strokeAmount;
     internal bool UsingHelmPanel { get; private set; }
     internal event Action HelmPanelModeChanged;
     private HelmButton? HandTarget => _stroke == ButtonStroke.Idle ? _hover : _pressedKey;
     internal string HelmPanelPrompt => HandTarget is { } key
         ? _helmBoat.Panel.Instruction(key)
-        : "左右移动指针选择按钮  ·  松开空格 返回驾驶";
+        : "上下移动指针选择按钮  ·  松开空格 返回驾驶";
 
     private bool ReceiveHelmPanelInput(InputEvent input, bool enabled)
     {
@@ -30,11 +30,11 @@ public partial class PatrolPlayer
             return true;
         }
         if (!UsingHelmPanel) return false;
-        if (input is InputEventMouseMotion move) { SelectPanelKey(move.Position.X); return true; }
+        if (input is InputEventMouseMotion move) { SelectPanelKey(move.Position.Y); return true; }
         if (input is not InputEventMouseButton button) return false;
         if (button.ButtonIndex == MouseButton.Left)
         {
-            SelectPanelKey(button.Position.X);
+            if (!Mathf.IsEqualApprox(button.Position.Y, _cursorY)) SelectPanelKey(button.Position.Y);
             if (button.Pressed && !_panelMouseDown && _stroke == ButtonStroke.Idle && _hover is { } key)
             {
                 _pressedKey = key;
@@ -53,18 +53,16 @@ public partial class PatrolPlayer
         var viewport = GetViewport();
         var pos = viewport.GetVisibleRect().GetCenter();
         var panel = _helmBoat.Panel;
-        _alignPanelView = !Lens.IsPositionInFrustum(panel.ToGlobal(new(-.18f,0,0))) ||
-            !Lens.IsPositionInFrustum(panel.ToGlobal(new(.18f,0,0)));
         if (Lens.IsPositionInFrustum(panel.GlobalPosition))
-            pos.Y = Lens.UnprojectPosition(panel.GlobalPosition).Y;
+            pos = Lens.UnprojectPosition(panel.GlobalPosition);
         viewport.WarpMouse(pos);
-        SelectPanelKey(pos.X);
+        SelectPanelKey(pos.Y);
     }
 
-    private void SelectPanelKey(float x)
+    private void SelectPanelKey(float y)
     {
-        _cursorX = x;
-        var key = _helmBoat.Panel.KeyAt(Lens, x);
+        _cursorY = y;
+        var key = _helmBoat.Panel.KeyAt(Lens, y);
         if (key == _hover) return;
         _hover = key;
         _helmBoat.Panel.Highlight(HandTarget);
@@ -78,7 +76,6 @@ public partial class PatrolPlayer
         _helmBoat.Panel.Highlight(null);
         _hover = null;
         _panelMouseDown = false;
-        _strokeAmount = 0;
         _stroke = ButtonStroke.Idle;
         _handInput.Reconcile();
         HelmPanelModeChanged?.Invoke();
@@ -86,16 +83,27 @@ public partial class PatrolPlayer
 
     private void AdvanceHelmPanel(float delta)
     {
-        _panelViewWeight = Mathf.MoveToward(_panelViewWeight, UsingHelmPanel && _alignPanelView ? 1 : 0, delta / ReachSeconds);
-        if (UsingHelmPanel) SelectPanelKey(_cursorX);
+        _panelViewWeight = Mathf.MoveToward(_panelViewWeight, UsingHelmPanel ? 1 : 0, delta / ViewAlignSeconds);
         var target = HandTarget;
-        _panelReach = Mathf.MoveToward(_panelReach, target.HasValue ? 1 : 0, delta / ReachSeconds);
+        if (_stroke is ButtonStroke.Idle or ButtonStroke.WaitingForHand)
+            _strokeAmount = Mathf.MoveToward(_strokeAmount, 0, delta / ReleaseSeconds);
+        _panelReach = Mathf.MoveToward(_panelReach, target.HasValue ? 1 : 0, delta / (target.HasValue ? ReachSeconds : WithdrawSeconds));
         if (target is not { } key) return;
-        float targetX = _helmBoat.Panel.KeyX(key);
-        _handX = Mathf.Lerp(_handX, targetX, 1 - Mathf.Exp(-14 * delta));
-        if (_stroke == ButtonStroke.WaitingForHand && _panelReach == 1 && Mathf.Abs(_handX-targetX) < .003f)
+        float height = _helmBoat.Panel.KeyHeight(key);
+        FollowRow(height, delta);
+        if (_stroke == ButtonStroke.WaitingForHand && _panelReach == 1 && _strokeAmount == 0 && Mathf.Abs(_handHeight-height) < .002f)
             _stroke = ButtonStroke.Press;
         if (_stroke is ButtonStroke.Press or ButtonStroke.Release) AdvanceButtonStroke(delta);
+    }
+
+    private void FollowRow(float height, float delta)
+    {
+        // Critical damping keeps the wrist velocity continuous when the pointer reverses between rows.
+        float offset = _handHeight - height;
+        float slope = _heightSpeed + RowResponse * offset;
+        float decay = Mathf.Exp(-RowResponse * delta);
+        _handHeight = height + (offset + slope * delta) * decay;
+        _heightSpeed = (_heightSpeed - RowResponse * slope * delta) * decay;
     }
 
     private float CapDepression => Mathf.SmoothStep(.65f, 1, _strokeAmount);
@@ -121,13 +129,14 @@ public partial class PatrolPlayer
     {
         var throttle = _helmBoat.HelmContact(KeeperHand.Right);
         var panel = _helmBoat.Panel.GetGlobalTransformInterpolated();
-        float hoverGap = .047f * (1 - Mathf.SmoothStep(0, .65f, _strokeAmount));
-        var pad = panel * new Vector3(_handX, 0, _helmBoat.Panel.PadHeight(CapDepression) + hoverGap + .003f);
-        var wrist = panel.Basis * Basis.FromEuler(new(.70f,.20f,0));
+        float hover = 1 - Mathf.SmoothStep(0, .65f, _strokeAmount);
+        var pad = panel * new Vector3(.022f + .036f * hover, _handHeight,
+            _helmBoat.Panel.PadHeight(CapDepression) + .026f * hover + .003f);
+        var wrist = panel.Basis * Basis.FromEuler(new(.58f,.95f,-.08f));
         var goal = new Transform3D(wrist, pad - wrist * KeeperArmSolver.ButtonPadOffset);
         float reach = Mathf.SmoothStep(0, 1, _panelReach);
         var palm = throttle.WorldPalm.InterpolateWith(goal, reach);
-        palm.Origin += panel.Basis.Y * (.085f * 4 * reach * (1-reach));
+        palm.Origin += panel.Basis * new Vector3(.038f,.015f,.018f) * (4 * reach * (1-reach));
         return new(palm, reach > .35f ? KeeperGrip.Point : throttle.Grip, throttle.Radius, 0);
     }
 }

@@ -127,6 +127,8 @@ public partial class PatrolPlayer
         if (_panelViewWeight > 0)
         {
             var toPanel = _helm.ToLocal(_helmBoat.Panel.GlobalPosition) - Vector3.Up * HelmEyeHeight;
+            // Keep the controls on the right of the view while retaining the bow as a visual reference.
+            toPanel.X *= .45f;
             localAim = localAim.Slerp(Basis.LookingAt(toPanel.Normalized()), Mathf.SmoothStep(0, 1, _panelViewWeight));
         }
         return new(localAim, Vector3.Up * HelmEyeHeight);

@@ -129,7 +129,11 @@ roughness = 0.62
 
 [sub_resource type="BoxMesh" id="PanelHousing"]
 material = SubResource("PanelFinish")
-size = Vector3(0.369, 0.115, 0.07)
+size = Vector3(0.093, 0.194, 0.108)
+
+[sub_resource type="BoxMesh" id="PanelFoot"]
+material = SubResource("PanelFinish")
+size = Vector3(0.11, 0.039, 0.075)
 
 [node name="SurveyBoat" instance=ExtResource("hull")]
 physics_interpolation_mode = 1
@@ -279,22 +283,26 @@ mesh = SubResource("QuarterWindscreen")
 position = Vector3(-0.235, 0.70, 0.43)
 
 [node name="HelmPanel" type="Node3D" parent="Deck" node_paths=PackedStringArray("Searchlight")]
-position = Vector3(-0.349, 1.621, -0.146)
-rotation = Vector3(-0.26, 0, 0)
+position = Vector3(0.170, 1.60, -0.055)
+rotation = Vector3(-0.17, -0.40, 0)
 script = ExtResource("helm_panel")
 Searchlight = NodePath("../Searchlight")
 
 [node name="Housing" type="MeshInstance3D" parent="Deck/HelmPanel"]
-position = Vector3(0, 0.0205, -0.041)
+position = Vector3(0, 0, -0.060)
 mesh = SubResource("PanelHousing")
 
+[node name="Mount" type="MeshInstance3D" parent="Deck/HelmPanel"]
+position = Vector3(-0.069, -0.042, -0.090)
+mesh = SubResource("PanelFoot")
+
 [node name="Searchlight" parent="Deck/HelmPanel" instance=ExtResource("helm_key")]
-position = Vector3(-0.12, 0, 0)
+position = Vector3(0, 0.065, 0)
 
 [node name="Sounding" parent="Deck/HelmPanel" instance=ExtResource("helm_key")]
 
 [node name="Bearing" parent="Deck/HelmPanel" instance=ExtResource("helm_key")]
-position = Vector3(0.12, 0, 0)
+position = Vector3(0, -0.065, 0)
 
 [node name="Throttle" parent="Deck" instance=ExtResource("hand_control")]
 position = Vector3(0.137, 1.372, -0.117)

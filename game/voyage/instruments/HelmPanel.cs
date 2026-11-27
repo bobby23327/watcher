@@ -5,7 +5,7 @@ internal enum HelmButton { Searchlight, Sounding, Bearing }
 
 public partial class HelmPanel : Node3D
 {
-    private const float HalfKeyPitch = .060f;
+    private const float HalfKeyPitch = .0325f;
     private const float CapTravel = .008f;
     private const float CapFace = .035f;
     private const string ReleaseHint = "  ·  松开空格 返回驾驶";
@@ -13,7 +13,7 @@ public partial class HelmPanel : Node3D
     private static readonly Color FocusGlow = new(.91f,1f,.84f);
     private readonly MeshInstance3D[] _caps = new MeshInstance3D[3];
     private readonly MeshInstance3D[] _indicators = new MeshInstance3D[3];
-    private readonly Label3D[] _legends = new Label3D[3];
+    private readonly Sprite3D[] _icons = new Sprite3D[3];
     [Export] public SpotLight3D Searchlight { get; set; }
     internal event Action<HelmButton> Command;
     internal bool Powered => Searchlight.Visible;
@@ -25,40 +25,34 @@ public partial class HelmPanel : Node3D
         {
             _caps[(int)key] = GetNode<MeshInstance3D>($"{key}/Cap");
             _indicators[(int)key] = _caps[(int)key].GetNode<MeshInstance3D>("Power");
-            var legend = GetNode<Label3D>($"{key}/Legend");
-            legend.Text = key switch
-            {
-                HelmButton.Searchlight => "远光",
-                HelmButton.Sounding => "测深",
-                HelmButton.Bearing => "测向",
-                _ => throw new ArgumentOutOfRangeException(nameof(key)),
-            };
-            legend.Modulate = LegendGlow;
-            _legends[(int)key] = legend;
+            var icon = _caps[(int)key].GetNode<Sprite3D>("Icon");
+            icon.Frame = (int)key;
+            icon.Modulate = LegendGlow;
+            _icons[(int)key] = icon;
         }
         _indicators[(int)HelmButton.Searchlight].Visible = Powered;
     }
 
-    internal float KeyX(HelmButton key) => _caps[(int)key].GetParent<Node3D>().Position.X;
+    internal float KeyHeight(HelmButton key) => _caps[(int)key].GetParent<Node3D>().Position.Y;
 
-    internal HelmButton? KeyAt(Camera3D eye, float cursorX)
+    internal HelmButton? KeyAt(Camera3D eye, float cursorY)
     {
         var pose = GetGlobalTransformInterpolated();
         for (int i = 0; i < _caps.Length; i++)
         {
-            var center = new Vector3(KeyX((HelmButton)i), 0, CapFace);
+            var center = new Vector3(0, KeyHeight((HelmButton)i), CapFace);
             if (!eye.IsPositionInFrustum(pose * center)) continue;
-            float a = eye.UnprojectPosition(pose * (center + Vector3.Left * HalfKeyPitch)).X;
-            float b = eye.UnprojectPosition(pose * (center + Vector3.Right * HalfKeyPitch)).X;
-            if (cursorX >= Mathf.Min(a,b) && cursorX < Mathf.Max(a,b)) return (HelmButton)i;
+            float top = eye.UnprojectPosition(pose * (center + Vector3.Up * HalfKeyPitch)).Y;
+            float bottom = eye.UnprojectPosition(pose * (center + Vector3.Down * HalfKeyPitch)).Y;
+            if (cursorY >= Mathf.Min(top,bottom) && cursorY < Mathf.Max(top,bottom)) return (HelmButton)i;
         }
         return null;
     }
 
     internal void Highlight(HelmButton? key)
     {
-        for (int i = 0; i < _legends.Length; i++)
-            _legends[i].Modulate = (HelmButton)i == key ? FocusGlow : LegendGlow;
+        for (int i = 0; i < _icons.Length; i++)
+            _icons[i].Modulate = (HelmButton)i == key ? FocusGlow : LegendGlow;
     }
 
     internal void Depress(HelmButton key, float travel)

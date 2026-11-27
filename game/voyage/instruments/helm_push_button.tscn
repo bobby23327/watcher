@@ -1,5 +1,7 @@
 [gd_scene format=3]
 
+[ext_resource type="Texture2D" path="res://game/voyage/instruments/helm_key_icons.svg" id="icons"]
+
 [sub_resource type="StandardMaterial3D" id="BezelMetal"]
 albedo_color = Color(0.19, 0.22, 0.21, 1)
 metallic = 0.55
@@ -20,15 +22,15 @@ emission_energy_multiplier = 0.8
 
 [sub_resource type="BoxMesh" id="Bezel"]
 material = SubResource("BezelMetal")
-size = Vector3(0.108, 0.057, 0.027)
+size = Vector3(0.079, 0.052, 0.027)
 
 [sub_resource type="BoxMesh" id="Cap"]
 material = SubResource("KeyRubber")
-size = Vector3(0.097, 0.048, 0.02)
+size = Vector3(0.068, 0.043, 0.02)
 
 [sub_resource type="BoxMesh" id="Pilot"]
 material = SubResource("Indicator")
-size = Vector3(0.02, 0.0028, 0.001)
+size = Vector3(0.011, 0.0028, 0.001)
 
 [node name="PushButton" type="MeshInstance3D"]
 mesh = SubResource("Bezel")
@@ -37,16 +39,16 @@ mesh = SubResource("Bezel")
 position = Vector3(0, 0, 0.025)
 mesh = SubResource("Cap")
 
-[node name="Legend" type="Label3D" parent="."]
-position = Vector3(0, 0.056, -0.005)
-pixel_size = 0.00054
-font_size = 44
-outline_size = 0
+[node name="Icon" type="Sprite3D" parent="Cap"]
+position = Vector3(-0.011, 0, 0.0106)
+texture = ExtResource("icons")
+hframes = 3
+pixel_size = 0.00062
 double_sided = false
 cast_shadow = 0
 
 [node name="Power" type="MeshInstance3D" parent="Cap"]
 visible = false
-position = Vector3(0, -0.018, 0.0105)
+position = Vector3(0.022, -0.012, 0.0105)
 cast_shadow = 0
 mesh = SubResource("Pilot")
