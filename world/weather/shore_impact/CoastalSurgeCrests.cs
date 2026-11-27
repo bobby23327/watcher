@@ -5,14 +5,17 @@ using System.Collections.Generic;
 internal sealed class CoastalSurgeCrests : IDisposable
 {
     private const int MaximumDrops = 180;
+    private const int FoamCards = 2;
     internal const int BodyStations = 23, BodySectors = 24;
     internal const int BodyVertices = 2 + BodyStations * BodySectors;
-    private const int VerticesPerDrop = 4;
-    private const int IndicesPerDrop = 6;
+    private const int VerticesPerQuad = 4;
+    private const int IndicesPerQuad = 6;
     private const int SelectedInstanceBase = CoastalSprayDrawCells.SheetCount * CoastalImpactGpu.SpraySlots + CoastalImpactGpu.SpraySlots;
     private readonly MultiMeshInstance3D _draw;
     private readonly CoastalCrestSelection _selection;
     private bool _hasRocks;
+    internal Texture2D Selection => _selection.Texture;
+    internal bool Visible => _draw.Visible;
 
     internal CoastalSurgeCrests(Surf owner, ShaderMaterial material, Texture2Drd history)
     {
@@ -41,10 +44,10 @@ internal sealed class CoastalSurgeCrests : IDisposable
     {
         using var arrays = new Godot.Collections.Array();
         arrays.Resize((int)Mesh.ArrayType.Max);
-        var vertices = new Vector3[BodyVertices + MaximumDrops * VerticesPerDrop];
+        var vertices = new Vector3[BodyVertices + (MaximumDrops + FoamCards) * VerticesPerQuad];
         var corners = new Vector2[vertices.Length];
         Vector2[] quad = [Vector2.Zero, Vector2.Right, Vector2.One, Vector2.Down];
-        for (int at = BodyVertices; at < corners.Length; at += VerticesPerDrop) quad.CopyTo(corners, at);
+        for (int at = BodyVertices; at < corners.Length; at += VerticesPerQuad) quad.CopyTo(corners, at);
         arrays[(int)Mesh.ArrayType.Vertex] = vertices;
         arrays[(int)Mesh.ArrayType.TexUV2] = corners;
         arrays[(int)Mesh.ArrayType.Index] = CrestIndices();
@@ -55,7 +58,7 @@ internal sealed class CoastalSurgeCrests : IDisposable
 
     private static int[] CrestIndices()
     {
-        var indices = new List<int>(BodyStations * BodySectors * 6 + MaximumDrops * IndicesPerDrop);
+        var indices = new List<int>((BodyStations * BodySectors + MaximumDrops + FoamCards) * IndicesPerQuad);
         for (int sector = 0; sector < BodySectors; sector++)
         {
             int a = 1 + sector, b = 1 + (sector + 1) % BodySectors;
@@ -69,8 +72,8 @@ internal sealed class CoastalSurgeCrests : IDisposable
             indices.AddRange([a, BodyVertices - 1, b]);
         }
         int[] triangles = [0, 1, 2, 0, 2, 3];
-        for (int i = 0; i < MaximumDrops * IndicesPerDrop; i++)
-            indices.Add(BodyVertices + (i / IndicesPerDrop) * VerticesPerDrop + triangles[i % IndicesPerDrop]);
+        for (int i = 0; i < (MaximumDrops + FoamCards) * IndicesPerQuad; i++)
+            indices.Add(BodyVertices + (i / IndicesPerQuad) * VerticesPerQuad + triangles[i % IndicesPerQuad]);
         return indices.ToArray();
     }
 

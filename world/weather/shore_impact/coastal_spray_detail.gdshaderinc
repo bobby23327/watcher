@@ -7,6 +7,7 @@ const vec2 FILAMENT_PIXEL_WIDTH_M = vec2(0.018, 0.064);
 const vec2 FILAMENT_ROOT_MARGIN_UV = vec2(0.045, 0.17);
 const vec2 FILAMENT_FRINGE_DENSITY = vec2(0.14, 0.72);
 const vec2 FILAMENT_FALL_PHASE = vec2(0.52, 0.94);
+const vec2 JET_TRAVEL_PER_FRAME_M = vec2(0.08, 0.38);
 const vec2 FILAMENT_THRESHOLD = vec2(0.27, 0.69);
 const vec2 FILAMENT_ANTIALIAS = vec2(0.035, 0.18);
 const vec2 FILAMENT_COVERAGE_RANGE = vec2(0.26, 1.26);
@@ -53,6 +54,11 @@ SprayDetail spray_detail(vec2 uv, vec2 flow, vec2 size_m, float density, float d
     vec4 filament = advected_filaments(uv, flow, size_m * FILAMENT_TILES_PER_M, gradient);
     float fringe = 1.0 - smoothstep(FILAMENT_FRINGE_DENSITY.x, FILAMENT_FRINGE_DENSITY.y, density);
     float tear = max(fringe, 0.70 * smoothstep(FILAMENT_FALL_PHASE.x, FILAMENT_FALL_PHASE.y, life));
+    if (lane == SPRAY_COLUMN) {
+        // Fast ejected sheets stretch into ligaments while the slower water underneath stays connected.
+        float travel_m = length(flow * size_m);
+        tear = max(tear, 0.78 * smoothstep(JET_TRAVEL_PER_FRAME_M.x, JET_TRAVEL_PER_FRAME_M.y, travel_m));
+    }
     float height = mix(filament.r, max(0.42 * filament.r, filament.g), 0.65 * tear);
     float threshold = mix(FILAMENT_THRESHOLD.x, FILAMENT_THRESHOLD.y, (1.0 - density) * tear);
     float aa = clamp(1.4 * fwidth(height), FILAMENT_ANTIALIAS.x, FILAMENT_ANTIALIAS.y);

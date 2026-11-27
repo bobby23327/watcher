@@ -98,10 +98,11 @@ void prepare_strike(vec4 cell, int slot) {
     vec4 contact = imageLoad(spray_history, spray_record_pixel(pixel, slot, 0));
     float age = field.corner_clock.w - contact.x;
     if (contact.z <= 0.0 || age < 0.0) return;
-    float progress = age / spray_duration(SPRAY_MIST, contact.z, 0.0, 0.0);
-    if (progress < 1.0) {
+    float mist_age = age - IMPACT_MIST_DELAY_S;
+    float progress = mist_age / spray_duration(SPRAY_MIST, contact.z, 0.0, 0.0);
+    if (progress >= 0.0 && progress < 1.0) {
         vec3 origin = vec3(cell.x, live_waterline(contact, pixel, age), cell.y);
-        impact = impact_cloud(origin, cell.zw, local_wind(cell.xy, cell.zw), age, progress, contact.z);
+        impact = impact_cloud(origin, cell.zw, local_wind(cell.xy, cell.zw), mist_age, progress, contact.z);
     }
     vec4 landing = imageLoad(spray_history, spray_landing_pixel(pixel, slot));
     float elapsed = field.corner_clock.w - landing.w;

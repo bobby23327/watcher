@@ -48,7 +48,8 @@ vec3 drop_billboard(vec2 uv, mat3 frame, vec3 velocity, float radius) {
 }
 
 vec3 launch_lip(float across, float progress, float parent_s, vec3 outward, vec3 wind) {
-    return surge_offset(surge_lip_uv(across, surge_baked_life(progress)), outward, wind, progress * parent_s, progress);
+    vec2 lip = wing_lip_uv(baked_lip_uv(across, progress), progress);
+    return surge_offset(lip, outward, wind, progress * parent_s, progress);
 }
 
 vec3 rim_position(RimDrop drop, vec3 origin, vec3 outward, vec3 wind, mat3 frame, vec2 uv) {

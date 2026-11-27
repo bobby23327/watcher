@@ -3,7 +3,9 @@ const vec2 LARGE_WING_SIZE_M = vec2(23.0, 9.5);
 const float SURGE_GRAVITY_MPS2 = 9.81;
 const float BURST_LAST_FRAME = 8.0;
 const float SURGE_LAST_FRAME = 15.0;
-const float BURST_END_LIFE = (0.35 - 0.045) / 2.25;
+const float BAKED_DURATION_S = 2.25;
+const float BAKED_HEIGHT_M = 5.8;
+const float BURST_END_LIFE = (0.35 - 0.045) / BAKED_DURATION_S;
 const vec2 WING_DRIVE_M = vec2(0.30, 1.20);
 const vec2 WING_TURNOVER_M = vec2(0.24, 0.95);
 const float WING_BOW_M = 0.48;
@@ -45,20 +47,17 @@ vec2 surge_apex(int variant) {
     return vec2(surge_frame_life(peak.x), peak.y);
 }
 
-float surge_pose_life(float progress, float apex) {
-    const float ROUND_APEX_FROM = 0.76;
-    float start = ROUND_APEX_FROM * apex;
-    float approach = clamp((progress - start) / (apex - start), 0.0, 1.0);
-    // Match the ascent rate, then bring the baked mesh to rest before gravity takes over.
-    return min(progress, start) + (apex - start) * (approach + approach * approach * (1.0 - approach));
-}
-
 float surge_fall_seconds(float age, float progress, float apex) {
     return age * max(0.0, 1.0 - apex / max(progress, 0.0001));
 }
 
 float surge_drop_m(float falling) {
     return 0.5 * SURGE_GRAVITY_MPS2 * falling * falling;
+}
+
+// The parcels already fall under gravity in the bake's own space and time.
+float baked_drop_m(float elapsed_life, float height_m) {
+    return surge_drop_m(BAKED_DURATION_S * max(0.0, elapsed_life)) * height_m / BAKED_HEIGHT_M;
 }
 
 float surge_drift_m(float falling, float scale) {

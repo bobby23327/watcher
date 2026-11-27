@@ -29,6 +29,8 @@ const CORE_DEPTH_M := 1.25
 const BODY_STATIONS := 23
 const BODY_SECTORS := 24
 const BODY_TRIANGLE_INDICES := BODY_STATIONS * BODY_SECTORS * 6
+const FOAM_CARD_COUNT := 2
+const QUAD_INDICES := 6
 const BODY_VERTICES := BODY_STATIONS * BODY_SECTORS + 2
 const SURGE_VIEW_HEIGHT_M := 42.0
 const SURGE_INTERVAL_S := 0.10
@@ -421,10 +423,13 @@ func check_rim_geometry(bare: Image) -> bool:
 	if not check_closed_body(body): return false
 	spray.multimesh.mesh = body
 	var water := await surge_at(SURGE_FORM_AGE_S)
+	var indices: PackedInt32Array = crest_mesh.surface_get_arrays(0)[Mesh.ARRAY_INDEX]
+	var cards_start := indices.size() - FOAM_CARD_COUNT * QUAD_INDICES
+	spray.multimesh.mesh = crest_index_slice(0, cards_start)
+	var detached := changed_crest_pixels(await capture(), water, bare)
 	spray.multimesh.mesh = crest_mesh
-	var rim := await capture()
-	var detached := changed_crest_pixels(rim, water, bare)
-	save_optics_frame(rim, "crest-body-and-drops")
+	save_optics_frame(await capture(), "crest-body-and-drops")
+	var cards := await check_foam_cards(cards_start, bare)
 	var split := await check_native_core_split(sheet)
 	spray.multimesh.mesh = body
 	var views := await check_water_body_views(bare)
@@ -432,16 +437,38 @@ func check_rim_geometry(bare: Image) -> bool:
 	var distant := changed_crest_pixels(await capture(), bare)
 	spray.multimesh.mesh = sheet
 	print("Detached ballistic pixels %d, water geometry beyond 64 m %d." % [detached, distant])
-	return detached > 30 and distant == 0 and split and views
+	return detached > 30 and distant == 0 and split and views and cards
 
 
 func water_body_mesh() -> Mesh:
+	return crest_index_slice(0, BODY_TRIANGLE_INDICES)
+
+
+func crest_index_slice(first: int, end: int) -> Mesh:
 	var arrays := crest_mesh.surface_get_arrays(0)
 	var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
-	arrays[Mesh.ARRAY_INDEX] = indices.slice(0, BODY_TRIANGLE_INDICES)
+	arrays[Mesh.ARRAY_INDEX] = indices.slice(first, end)
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 	return mesh
+
+
+func check_foam_cards(first: int, bare: Image) -> bool:
+	var previous := eye.global_transform
+	var passed := true
+	for direction: Vector3 in [Vector3.BACK, Vector3.RIGHT]:
+		eye.look_at_from_position(CREST_FOCUS_M + direction * 25.0, CREST_FOCUS_M)
+		var centers := PackedFloat32Array()
+		for card in FOAM_CARD_COUNT:
+			var start := first + card * QUAD_INDICES
+			spray.multimesh.mesh = crest_index_slice(start, start + QUAD_INDICES)
+			var frame := measure_surge(await capture(), bare)
+			passed = passed and frame.mass > 1.0 and frame.bounds.get_area() > 25
+			centers.append(frame.x_moment / maxf(0.001, frame.mass))
+		print("Projected foam card centers at %s: %s px." % [direction, centers])
+		passed = passed and absf(centers[0] - centers[1]) > 1.0
+	eye.global_transform = previous
+	return passed
 
 
 func check_water_body_root() -> bool:
@@ -575,17 +602,37 @@ func check_crown_fall() -> bool:
 	var bare := await capture()
 	spray.show()
 	var heights := PackedFloat32Array()
+	var rolling_pixels := 0
 	for age: float in CROWN_FALL_PROBE_SECONDS:
 		var image := await surge_at(age)
 		var bounds := measure_surge(image, bare).bounds
 		var sea_row := eye.unproject_position(Vector3.ZERO).y
 		heights.append((sea_row - bounds.position.y) * eye.size / image.get_height() if bounds.has_area() else 0.0)
+		if age == CROWN_FALL_PROBE_SECONDS[2]: rolling_pixels = await compare_held_crown(image)
 		save_optics_frame(image, "crown-fall-%.2f" % age)
 	spray.multimesh.mesh = sheet
 	print("Closed crest height through the fall: %s m." % [heights])
 	var first_drop := heights[0] - heights[1]
 	var next_drop := heights[1] - heights[2]
-	return first_drop > 0.2 and next_drop > first_drop + 0.85 and heights[3] < 0.45 * heights[0] and heights[4] == 0.0
+	return first_drop > 0.2 and next_drop > first_drop + 0.85 and heights[3] < 0.45 * heights[0] and heights[4] == 0.0 and rolling_pixels > 100
+
+
+func compare_held_crown(rolling: Image) -> int:
+	# Hold the last possible apex in every variant. A rigidly translated crest gives the same image.
+	var material := spray.material_override as ShaderMaterial
+	var atlas := material.get_shader_parameter("surge_body") as Texture2D
+	var held := atlas.get_image()
+	const LAST_APEX := 12
+	const FRAMES := 16
+	for base in range(0, held.get_height(), FRAMES):
+		var apex := held.get_region(Rect2i(0, base + LAST_APEX, held.get_width(), 1))
+		for row in range(LAST_APEX + 1, FRAMES):
+			held.blit_rect(apex, Rect2i(Vector2i.ZERO, apex.get_size()), Vector2i(0, base + row))
+	material.set_shader_parameter("surge_body", ImageTexture.create_from_image(held))
+	var changed := changed_crest_pixels(rolling, await capture())
+	material.set_shader_parameter("surge_body", atlas)
+	print("Evolving fall differs from a held crest in %d pixels." % changed)
+	return changed
 
 
 func check_closed_body(mesh: Mesh) -> bool:

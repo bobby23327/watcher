@@ -41,8 +41,7 @@ internal sealed class CoastalSprayDraw : IDisposable
         owner.CustomAabb = FlightBounds;
         owner.MaterialOverride = _spray;
         _crests = new CoastalSurgeCrests(owner, _spray, history);
-        using var selection = _spray.GetShaderParameter("crest_selection");
-        _droplets = new CoastalImpactDroplets(owner, history, selection.As<Texture2D>());
+        _droplets = new CoastalImpactDroplets(owner, history, _crests.Selection);
     }
 
     private static ShaderMaterial LoadSpray()
@@ -50,14 +49,8 @@ internal sealed class CoastalSprayDraw : IDisposable
         var shader = ResourceLoader.Load<Shader>(AssetRoot + "coastal_spray.gdshader")
             ?? throw new InvalidOperationException("The coastal spray shader is missing.");
         var material = new ShaderMaterial { Shader = shader, RenderPriority = AfterSeaPriority };
-        foreach (string prefix in new[] { "spray_", "surge_" })
-        foreach (string channel in new[] { "density", "flow", "normal", "light_positive", "light_negative" })
-        {
-            string atlas = prefix + channel;
-            var image = ResourceLoader.Load<Texture2D>(AssetRoot + "art/" + atlas + ".png");
-            if (image == null) throw new InvalidOperationException($"Missing impact spray atlas {atlas}.");
-            material.SetShaderParameter(atlas, image);
-        }
+        BindFlipbook(material, "spray_", "flip_");
+        BindFlipbook(material, "surge_", "surge_");
         var rim = ResourceLoader.Load<Texture2D>(AssetRoot + "art/surge_rim.png")
             ?? throw new InvalidOperationException("The coastal surge cutouts and launch rims are missing.");
         material.SetShaderParameter("surge_rim", rim);
@@ -73,6 +66,16 @@ internal sealed class CoastalSprayDraw : IDisposable
         return material;
     }
 
+    private static void BindFlipbook(ShaderMaterial material, string uniformPrefix, string assetPrefix)
+    {
+        foreach (string channel in new[] { "density", "flow", "normal", "light_positive", "light_negative" })
+        {
+            string path = AssetRoot + "art/" + assetPrefix + channel + ".png";
+            var texture = ResourceLoader.Load<Texture2D>(path) ?? throw new InvalidOperationException($"Missing impact atlas {path}.");
+            material.SetShaderParameter(uniformPrefix + channel, texture);
+        }
+    }
+
     private static void BindWaterBody(ShaderMaterial material)
     {
         var atlas = GD.Load<Texture2D>(AssetRoot + "art/surge_body.png")
@@ -80,13 +83,15 @@ internal sealed class CoastalSprayDraw : IDisposable
         if (atlas.GetWidth() != 2 * CoastalSurgeCrests.BodyVertices || atlas.GetHeight() != SurgeForms * FramesPerSurge)
             throw new InvalidOperationException($"Unexpected coastal water surface atlas size {atlas.GetSize()}.");
         material.SetShaderParameter("surge_body", atlas);
+        material.SetShaderParameter("crest_lace", GD.Load<Texture2D>(AssetRoot + "art/crest_lace.png")
+            ?? throw new InvalidOperationException("Missing translucent crest spray texture."));
     }
 
     private static ArrayMesh Cutout()
     {
-        // Union of the four baked silhouettes, including their interpolated landing wings.
-        Vector2[] outline = [new(0.244f, 0.359f), new(0.761f, 0.377f), new(0.842f, 0.518f), new(0.991f, 0.951f),
-            new(0.963f, 1), new(0, 1), new(0, 0.846f), new(0.118f, 0.485f)];
+        // Padded union of all visible FLIP frames; opposite walls and glancing splashes occupy different corners.
+        Vector2[] outline = [new(0.0856f, 0.0028f), new(0.9535f, 0.0028f), new(0.9972f, 0.0465f), new(0.9972f, 0.9691f),
+            new(0.9663f, 1), new(0.0337f, 1), new(0.0028f, 0.9691f), new(0.0028f, 0.0856f)];
         Vector2[] round = [new(0.29f, 0), new(0.71f, 0), new(1, 0.29f), new(1, 0.71f),
             new(0.71f, 1), new(0.29f, 1), new(0, 0.71f), new(0, 0.29f)];
         var columnUv = SubdivideOutline(outline, new Vector2(0.5f, 0.67f));
@@ -225,7 +230,7 @@ internal sealed class CoastalSprayDraw : IDisposable
         }
         _indirect?.Advance(_clock, _activity, eye, includeMist: !_froxelMist, _tide);
         _crests.Advance(_clock, observer == null ? 0 : _activity, eye, _tide, _owner.Layers, displaySeconds);
-        _droplets.PrepareView(eye, observer == null ? 0 : _activity, _owner.Layers);
+        _droplets.PrepareView(eye, _crests.Visible ? _activity : 0, _owner.Layers);
     }
 
     public void SetWindField(Texture2D coastWind)

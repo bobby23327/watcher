@@ -250,6 +250,14 @@ float coastal_waterline(vec2 point, float surface_m) {
     return textureLod(bed, uv, 0.0).b * sea.sea_rise + surface_m;
 }
 
+// Height and seaward travel of the part of the returning crown that feeds the splash.
+vec2 landing_jet(float jet, float size_y, float progress, float apex, float falling, float scale) {
+    float crown = max(0.0, jet - baked_drop_m(progress - apex, size_y) / size_y);
+    float height = jet * size_y - surge_drop_m(falling) - 0.12 * size_y * crown * crown * wing_fall(progress);
+    float travel = surge_curl_m(crown, progress, scale) + crown * WING_BOW_M + surge_drift_m(falling, scale);
+    return vec2(height, travel);
+}
+
 void observe_landing(Cell cell, ivec2 pixel, int slot) {
     ivec2 result = spray_landing_pixel(pixel, slot);
     vec4 contact = imageLoad(spray_history, spray_record_pixel(pixel, slot, 0));
@@ -272,12 +280,11 @@ void observe_landing(Cell cell, ivec2 pixel, int slot) {
     float falling = age - duration * apex.x;
     if (falling <= 0.0 || age >= duration) return;
     float jet = apex.y * LANDING_JET_HEIGHT_FRACTION;
-    float height = contact.y + jet * surge_bake_size(form, scale, seed).y - surge_drop_m(falling);
-    float travel = surge_curl_m(jet, apex.x, scale) + jet * WING_BOW_M + surge_drift_m(falling, scale);
+    vec2 offset = landing_jet(jet, surge_bake_size(form, scale, seed).y, age / duration, apex.x, falling, scale);
     vec2 tangent = vec2(outward.y, -outward.x);
-    vec2 at = cell.position + outward * travel + tangent * clamp(shore.x, -1.0, 1.0) * jet;
+    vec2 at = cell.position + outward * offset.y + tangent * clamp(shore.x, -1.0, 1.0) * jet;
     float waterline = coastal_waterline(at, coastal_surface(at, packet_surface(at)).x);
-    if (height <= waterline) imageStore(spray_history, result, vec4(at.x, waterline, at.y, sea.clock));
+    if (contact.y + offset.x <= waterline) imageStore(spray_history, result, vec4(at.x, waterline, at.y, sea.clock));
 }
 
 void strike(Cell cell, ivec2 pixel) {

@@ -23,9 +23,13 @@ public partial class ShoreSprayViewTest : AsyncSceneTest
         SetUpPatrol();
         try
         {
-            if (OS.GetCmdlineUserArgs().Contains("--capture-volume")) await PhotographWaterBody();
-            else await CheckRisingColumn();
-            if (_capture) await CaptureSequence();
+            if (OS.GetCmdlineUserArgs().Contains("--capture-cycle")) await CaptureStrikeCycle();
+            else
+            {
+                if (OS.GetCmdlineUserArgs().Contains("--capture-volume")) await PhotographWaterBody();
+                else await CheckRisingColumn();
+                if (_capture) await CaptureSequence("shore-spray-rock", 72);
+            }
         }
         finally
         {
@@ -112,12 +116,22 @@ public partial class ShoreSprayViewTest : AsyncSceneTest
         return changed;
     }
 
-    private async Task CaptureSequence()
+    private async Task CaptureStrikeCycle()
     {
-        const string path = "res://.godot/shore-spray-rock";
+        var material = (ShaderMaterial)_surf.MaterialOverride;
+        var history = (Texture2D)material.GetShaderParameter("coastal_spray_history");
+        var hit = await FindWaterBody(history, material, 0f, 0.14f, minimumDrive: 3f);
+        FaceIncomingWave(hit);
+        GD.Print($"Recording shore strike at {hit.Cell.Position}, drive {hit.Event.A:F2} m.");
+        await CaptureSequence("shore-strike-cycle", 180);
+    }
+
+    private async Task CaptureSequence(string directory, int frames)
+    {
+        string path = "res://.godot/" + directory;
         if (DirAccess.MakeDirRecursiveAbsolute(ProjectSettings.GlobalizePath(path)) != Error.Ok)
             throw new InvalidOperationException("Could not create the spray capture directory.");
-        for (int frame = 0; frame < 72; frame++)
+        for (int frame = 0; frame < frames; frame++)
         {
             await Frame();
             await Frame();
@@ -132,7 +146,6 @@ public partial class ShoreSprayViewTest : AsyncSceneTest
         var history = (Texture2D)shader.GetShaderParameter("coastal_spray_history");
         var hit = await FindWaterBody(history, shader);
         Paused = true;
-        var mesh = _surf.GetNode<MultiMeshInstance3D>("SurgeCrests").Multimesh;
         var origin = _ocean.ToGlobal(new Vector3(hit.Cell.Position.X, hit.Event.G, hit.Cell.Position.Y));
         var outwards = _ocean.GlobalBasis * new Vector3(hit.Cell.Outward.X, 0, hit.Cell.Outward.Y);
         var tangent = Vector3.Up.Cross(outwards);
@@ -140,20 +153,46 @@ public partial class ShoreSprayViewTest : AsyncSceneTest
         _eye.LookAtFromPosition(aim + outwards * 14f + tangent * 10f + Vector3.Up * 4f, aim);
         _eye.ResetPhysicsInterpolation();
         var oblique = _eye.GlobalTransform;
-        using var water = await SettledFrame();
-        mesh.VisibleInstanceCount = 0;
-        using var bare = await SettledFrame();
-        mesh.VisibleInstanceCount = -1;
-        using var restored = await SettledFrame();
-        int pixels = VisibleSprayPixels(water, bare, restored);
-        SaveWaterView(water, "patrol-oblique");
-        SaveWaterView(bare, "patrol-without-body");
+        await WaitForNativeCrest(shader, hit);
+        int pixels = await PhotographNativeCrest();
         RequireVisibleWater(pixels, shader, hit.Cell.Position);
         await PhotographOverhead(aim, outwards, tangent);
         _eye.GlobalTransform = oblique;
         _eye.ResetPhysicsInterpolation();
         GD.Print($"Patrol closed breaker changed {pixels} pixels, drive {hit.Event.A:F2} m, launch {hit.Cell.Position}.");
         Paused = false;
+    }
+
+    private async Task<int> PhotographNativeCrest()
+    {
+        var mesh = _surf.GetNode<MultiMeshInstance3D>("SurgeCrests").Multimesh;
+        using var water = await SettledFrame();
+        mesh.VisibleInstanceCount = 0;
+        using var bare = await SettledFrame();
+        mesh.VisibleInstanceCount = -1;
+        using var restored = await SettledFrame();
+        SaveWaterView(water, "patrol-oblique");
+        SaveWaterView(bare, "patrol-without-body");
+        return VisibleSprayPixels(water, bare, restored);
+    }
+
+    private async Task WaitForNativeCrest(ShaderMaterial material, ShoreStormBreaker hit)
+    {
+        // Moving the frozen camera still crossfades the native crest selection on the display clock.
+        var table = (Texture2D)material.GetShaderParameter("crest_selection");
+        ulong deadline = Time.GetTicksMsec() + 3000;
+        do
+        {
+            await Frame();
+            using var selected = table.GetImage();
+            for (int x = 0; x < selected.GetWidth(); x++)
+            {
+                Color key = selected.GetPixel(x, 0);
+                if (key.B >= 1 && key.A == hit.Event.R && new Vector2(key.R, key.G).IsEqualApprox(hit.Cell.Position)
+                    && selected.GetPixel(x, 1).B >= 0.999f) return;
+            }
+        } while (Time.GetTicksMsec() < deadline);
+        throw new InvalidOperationException($"Native crest selection did not settle at {hit.Cell.Position}.");
     }
 
     private async Task PhotographOverhead(Vector3 aim, Vector3 outward, Vector3 tangent)
@@ -175,14 +214,14 @@ public partial class ShoreSprayViewTest : AsyncSceneTest
     }
 
     private async Task<ShoreStormBreaker> FindWaterBody(Texture2D history, ShaderMaterial shader,
-        float firstAge = ShoreStormBreaker.FirstPhotoAgeS, float lastAge = ShoreStormBreaker.LastPhotoAgeS)
+        float firstAge = ShoreStormBreaker.FirstPhotoAgeS, float lastAge = ShoreStormBreaker.LastPhotoAgeS, float minimumDrive = 0)
     {
         for (int frame = 0; frame < MaxWaitFrames; frame += ProbeEveryFrames)
         {
             for (int i = 0; i < ProbeEveryFrames; i++) await Frame();
             float clock = (float)shader.GetShaderParameter("impact_clock");
             var strongest = ShoreStormBreaker.Find(history, _ocean.ImpactCells, clock, firstAge, lastAge);
-            if (strongest.HasValue) return strongest.Value;
+            if (strongest.HasValue && strongest.Value.Event.A >= minimumDrive) return strongest.Value;
         }
         throw new InvalidOperationException("No rock breaker reached the photography phase.");
     }

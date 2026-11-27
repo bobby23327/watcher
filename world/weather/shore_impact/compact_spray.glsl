@@ -79,7 +79,8 @@ void draw_strike(Cell cell, ivec2 pixel, int slot) {
     for (int lane = SPRAY_COLUMN; lane < SURGE_LEAD; lane++) {
         if (lane == SPRAY_MIST && include_mist == 0u) continue;
         if (lane == SPRAY_RING || spray_detail_weight(lane, eye_range, contact.z) <= 0.0) continue;
-        if (age < spray_duration(lane, contact.z, 0.0, 0.0)) emit_sheet(cell, slot, lane);
+        float elapsed = age - surge_delay(lane, 0, 0.0);
+        if (elapsed >= 0.0 && elapsed < spray_duration(lane, contact.z, 0.0, 0.0)) emit_sheet(cell, slot, lane);
     }
     draw_surge(cell, pixel, slot, contact);
 }

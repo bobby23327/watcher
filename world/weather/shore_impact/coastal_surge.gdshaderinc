@@ -12,9 +12,11 @@ const int SPRAY_HISTORY_SLOTS = 3;
 const int SPRAY_HISTORY_BANDS = 2;
 const int SPRAY_FIELD_SIDE = 256;
 const float SURGE_LANDING_RIPPLES_S = 2.45;
+const float IMPACT_MIST_DELAY_S = 0.18;
 const float MAX_FLANK_DELAY_S = 0.80;
 const int SURGE_WATER_BODY = 10;
 const int SURGE_RIM_DROP = 11;
+const int SURGE_FOAM_CARD = 12;
 const int CREST_INSTANCE_BASE = SPRAY_LANES * SPRAY_HISTORY_SLOTS;
 const int SELECTED_CREST_BASE = CREST_INSTANCE_BASE + SPRAY_HISTORY_SLOTS;
 const int CREST_BUCKET_M = 32;
@@ -115,6 +117,7 @@ int surge_form(SprayStrike strike, float seed) {
 }
 
 float surge_delay(int part, int form, float seed) {
+    if (part == SPRAY_MIST) return IMPACT_MIST_DELAY_S;
     if (part == SURGE_LEAD) return mix(0.035, 0.25, seed);
     if (part == SURGE_FLANK) return mix(0.25, 0.64, fract(seed * 3.7)) + (form == SURGE_REEF ? 0.16 : 0.0);
     return 0.0;
@@ -130,11 +133,11 @@ float spray_duration(int part, float energy, float scale, float seed) {
 
 float spray_retention(vec4 contact, bool pile) {
     if (pile) return spray_duration(SPRAY_RING, contact.z, 0.0, 0.0);
+    float mist_end = IMPACT_MIST_DELAY_S + spray_duration(SPRAY_MIST, contact.z, 0.0, 0.0);
     if (surge_coverage(contact) <= 0.0 && water_body_energy(contact) <= 0.0)
-        return spray_duration(SPRAY_MIST, contact.z, 0.0, 0.0);
+        return mist_end;
     float scale = surge_scale(contact.w);
-    return max(spray_duration(SPRAY_MIST, contact.z, 0.0, 0.0),
-        MAX_FLANK_DELAY_S + spray_duration(SURGE_LEAD, contact.z, scale, 1.0));
+    return max(mist_end, MAX_FLANK_DELAY_S + spray_duration(SURGE_LEAD, contact.z, scale, 1.0));
 }
 
 float spray_detail_weight(int part, float meters, float energy) {

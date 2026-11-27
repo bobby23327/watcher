@@ -2,8 +2,6 @@ extends SceneTree
 
 const WARMUP_FRAMES := 480
 const SAMPLE_FRAMES := 360
-const HISTORY_HZ := 24
-const TEST_HZ := 60
 const STORM := 1
 const NS_PER_MS := 1000000.0
 
@@ -52,8 +50,10 @@ func set_up_storm() -> bool:
 	if station.SetWeather(STORM) != OK: return false
 	root.mode = Window.MODE_WINDOWED
 	root.size = Vector2i(800, 450)
-	game.get_node("Player").process_mode = Node.PROCESS_MODE_DISABLED
-	var eye := game.get_node("Player/Lens") as Camera3D
+	var player := game.get_node("Player")
+	player.set_physics_process(false)
+	player.set_process(false)
+	var eye := player.get_node("Lens") as Camera3D
 	eye.make_current()
 	eye.look_at_from_position(Vector3(-25.0, 4.8, 36.0), Vector3(-18.9, 1.0, 29.6))
 	return true
@@ -122,11 +122,10 @@ func report() -> bool:
 		print("Foam target %s %s, %s publications, P50 %.3f ms, P95 %.3f ms." %
 				[target.name, target.size, values.size(), percentile(values, 0.5), percentile(values, 0.95)])
 		combined.append_array(values)
-	var expected := SAMPLE_FRAMES * HISTORY_HZ / float(TEST_HZ)
 	print("Complete coastal + offshore transport, %s publications, P50 %.3f ms, P95 %.3f ms." %
 			[combined.size(), percentile(combined, 0.5), percentile(combined, 0.95)])
-	if absf(combined.size() - expected) > 1:
-		push_error("Unexpected publication count; run with --fixed-fps 60.")
+	if absi(combined.size() - SAMPLE_FRAMES) > 1:
+		push_error("Expected a foam publication on each advancing display frame.")
 		return false
 	return true
 

@@ -29,7 +29,11 @@
 
 近处的水帘用 512² BC7 纹理分别保存液丝、水珠和两个表面斜率。细节随图集光流移动，按屏幕像素覆盖的世界范围渐退。密度图的 G、B 通道分别记录体素质量 10% 到 90% 之间的厚度和朝海侧的前深度。25 m 内斜看时，白水核相对外轮廓产生视差。全分辨率水帘贴近波面时逐片元重采样浪高，半分辨率水帘在合成时按场景深度渐隐。80 m 外只混合宏观密度帧。[图集采样](../../world/weather/shore_impact/coastal_spray_profile.gdshaderinc) · [水帘着色](../../world/weather/shore_impact/coastal_spray_surface.gdshaderinc)
 
-强浪的稠密部分在主视口绘制成闭合水体。离线从三维粒子质量场取 23 道沿岸截面，每道沿 24 个方向寻找水体边界，再封闭两端。每个水体有 554 个顶点、1,104 个三角形。上冲时在相邻烘焙帧间插值位置、法线和截面弦长，接近最高点时顺滑减速。越过峰值后保持浪冠轮廓，以 9.81 m/s² 下落，略向海侧漂移。泡沫和孔隙随浪体下落，逐渐没入实时海面。退浪时，根部顶点按各自位置重采样实时波面并向下延伸，给最低一段留出 0.24 m 的水下搭接余量。全分和半分都绘制闭合水体，低密度水帘补足卷边和回落的白沫。[三维水体重建](../../world/weather/shore_impact/authoring/bake_surge_body.py) · [上冲和下落轨迹](../../world/weather/shore_impact/coastal_surge_fall.gdshaderinc) · [水体顶点与着色](../../world/weather/shore_impact/coastal_spray_body.gdshaderinc)
+主体水柱有四组 Blender Mantaflow FLIP 解算，分别为正面、右偏 12°、左偏 26° 和右偏 32°。运行时按入射方向选取最近角度，镜像时同步交换左右照明。每组有 16 帧密度、光流、法线和两张 RGB 六向照明，着色器在相邻帧之间沿光流取样，再用场景灯光在水片局部坐标中的方向组合明暗。[液体解算](../../world/weather/shore_impact/authoring/bake_flip_strikes.py) · [序列帧投影](../../world/weather/shore_impact/authoring/render_flip_strikes.py)
+
+每道入选近景浪击可从岩脚斜向海侧喷出 36 道细水丝。原生 GPU 粒子按同一浪钟计算重力、粒径阻力和局地风，在画面中沿速度方向拉长，水珠的高光随灯光及视角变化。30 m 外淡出细水丝。撞击雾延迟 0.18 秒起势，随海风扩散；全分辨率体积积分止于场景深度，半分辨率合成和岩壁距离场共同软化贴崖边缘。[飞沫弹道](../../world/weather/shore_impact/impact_droplets_process.gdshader) · [水珠着色](../../world/weather/shore_impact/impact_droplets.gdshader) · [岸雾注入](../../world/weather/shore_impact/inject_coastal_mist.glsl)
+
+近景浪击的水核是闭合网格。离线从三维粒子质量场取 23 道沿岸截面，每道沿 24 个方向重建水体边界，每个水体共 554 个顶点、1,104 个三角形。水核与白沫图集从上冲到回落使用同一浪龄。顶点与浪唇锚点按烘焙采样的实际时间平滑变速，回落时按场景尺度补足烘焙轨迹与重力下坠的差值。水核越靠近浪唇越薄，密度和光流贴图控制夹气泡沫与液丝。两片朝向观察者的飞沫分别取浪脊两侧的局部纹理，随各自的浪唇移动，沿海侧错开深度并先后扬起。退浪时根部按实时波面向下延伸，留出 0.24 m 的水下搭接余量。[三维水体重建](../../world/weather/shore_impact/authoring/bake_surge_body.py) · [上冲和下落轨迹](../../world/weather/shore_impact/coastal_surge_fall.gdshaderinc) · [水体顶点与着色](../../world/weather/shore_impact/coastal_spray_body.gdshaderinc)
 
 相机周围 5 × 5 个 32 m 方格各选最多两道浪击，按能量、距离和波龄排序。状态按固定岸区保存，每格另留两个位置给换出中的浪。换位时用约 0.20 秒的实际显示时间交接，三维水体和水帘使用同一权重。相机折返时从当前权重反向过渡，连续换位时等待空位的浪仍绘制水帘。40–64 m 的距离渐变和名额渐变相乘。波钟冻结时相机仍可完成交接，回拨时重新选择浪击。[近景选择](../../world/weather/shore_impact/select_coastal_crests.glsl) · [三维与水帘的混合](../../world/weather/shore_impact/coastal_spray_surface.gdshaderinc) · [名额交接回归](../../tests/ShoreCrestHandoffTest.cs)
 
