@@ -17,6 +17,7 @@ internal sealed class CoastalSprayDraw : IDisposable
     private ShaderMaterial _offscreen, _mistContact;
     private readonly CoastalSprayDrawIndirect _indirect;
     private readonly CoastalSurgeCrests _crests;
+    private readonly CoastalImpactDroplets _droplets;
     private readonly Mesh _cutout;
     private Transform3D _coast;
     private Texture2D _bed;
@@ -40,6 +41,8 @@ internal sealed class CoastalSprayDraw : IDisposable
         owner.CustomAabb = FlightBounds;
         owner.MaterialOverride = _spray;
         _crests = new CoastalSurgeCrests(owner, _spray, history);
+        using var selection = _spray.GetShaderParameter("crest_selection");
+        _droplets = new CoastalImpactDroplets(owner, history, selection.As<Texture2D>());
     }
 
     private static ShaderMaterial LoadSpray()
@@ -188,6 +191,7 @@ internal sealed class CoastalSprayDraw : IDisposable
     {
         if (!float.IsFinite(clock) || !windMps.IsFinite() || !(activity >= 0 && activity <= 1))
             throw new ArgumentOutOfRangeException(nameof(clock), "Invalid coastal spray forcing.");
+        _droplets.Advance(clock, windMps, tide);
         SetContact("impact_clock", clock);
         SetInput("spray_wind_mps", windMps);
         SetInput("spray_activity", activity);
@@ -221,11 +225,13 @@ internal sealed class CoastalSprayDraw : IDisposable
         }
         _indirect?.Advance(_clock, _activity, eye, includeMist: !_froxelMist, _tide);
         _crests.Advance(_clock, observer == null ? 0 : _activity, eye, _tide, _owner.Layers, displaySeconds);
+        _droplets.PrepareView(eye, observer == null ? 0 : _activity, _owner.Layers);
     }
 
     public void SetWindField(Texture2D coastWind)
     {
         ArgumentNullException.ThrowIfNull(coastWind);
+        _droplets.SetWindField(coastWind);
         SetInput("coastal_wind_field", coastWind);
         SetInput("has_coastal_wind", true);
     }
@@ -267,6 +273,7 @@ internal sealed class CoastalSprayDraw : IDisposable
 
     public void Dispose()
     {
+        _droplets.Dispose();
         _crests.Dispose();
         _indirect?.Dispose();
     }
