@@ -12,12 +12,13 @@ public partial class VoyageContentTest : AsyncSceneTest
     private const int RemoteInstalledCount = 4;
     private readonly VoyageChart _chart = VoyageChart.Load();
     private VoyageStreaming _streamer;
+    private Node3D _homeIsland;
 
     protected override async Task RunTest()
     {
         ValidateChart();
         _streamer = AttachStreamer(_chart);
-        AttachExistingBeach();
+        AttachHomeIsland();
         await SettleAt(_chart.HomeBerth, HomeInstalledCount);
         CheckMainLanding();
         await CheckDestination();
@@ -42,14 +43,14 @@ public partial class VoyageContentTest : AsyncSceneTest
     {
         var destination = _chart.Berths[1];
         int misses = _streamer.Metrics.CacheMisses;
-        _streamer.SetOrigin(Vector2.Zero);
+        SetChartOrigin(Vector2.Zero);
         await SettleAt(_chart.HomeBerth, HomeInstalledCount);
         Require(_streamer.GetNodeOrNull<Node3D>("KittiwakeCoast") == null, "Releasing the destination kept its collision.");
         Require(_streamer.GetNode<Node3D>("KittiwakeFar").Visible, "Returning home should restore the distant silhouette.");
         Require(_streamer.Metrics.Cached == 2 && _streamer.Metrics.CacheHits == 1, "Home did not reuse its warm scene.");
         Require(!_streamer.CanEnter(Xz(destination.Land)), "The inactive cache must not make a coastline navigable.");
         const float ReturnOrigin = 2048f;
-        _streamer.SetOrigin(new(0, ReturnOrigin));
+        SetChartOrigin(new(0, ReturnOrigin));
         await SettleAt(destination, RemoteInstalledCount);
         Require(_streamer.Metrics.CacheHits == 3 && _streamer.Metrics.CacheMisses == misses,
             "Revisiting the destination should reuse its terrain and facilities without another threaded read.");
@@ -147,7 +148,7 @@ public partial class VoyageContentTest : AsyncSceneTest
             "The old twin islands lost their chart location.");
         Require(berth.Land == new Vector3(-1126.2f, 1.45f, 897f) && berth.Boat == new Vector3(-1123.34f, 0, 899.25f),
             "The old twin-island berth must retain its translated position.");
-        _streamer.SetOrigin(origin);
+        SetChartOrigin(origin);
         await SettleAt(berth, RemoteInstalledCount);
         var terrain = _streamer.GetNode<Node3D>("LegacyWatchCoast");
         var proxy = _streamer.GetChildren().OfType<Node3D>().Single(child => child.SceneFilePath == coast.Proxy);
@@ -199,12 +200,18 @@ public partial class VoyageContentTest : AsyncSceneTest
         GD.Print($"Legacy berth charted depth: {depth:F2} m.");
     }
 
-    private void AttachExistingBeach()
+    private void AttachHomeIsland()
     {
-        var shape = GD.Load<Shape3D>("res://world/island/littoral/baked/shelf_collision.res");
-        var beach = new StaticBody3D();
-        beach.AddChild(new CollisionShape3D { Shape = shape });
-        Root.AddChild(beach);
+        const string island = "res://world/island/window_station/window_island.tscn";
+        var scene = GD.Load<PackedScene>(island) ?? throw new InvalidOperationException($"Could not load {island}.");
+        _homeIsland = scene.Instantiate<Node3D>();
+        Root.AddChild(_homeIsland);
+    }
+
+    private void SetChartOrigin(Vector2 origin)
+    {
+        _streamer.SetOrigin(origin);
+        _homeIsland.Position = new(-origin.X, 0f, -origin.Y);
     }
 
     private async Task SettleAt(VoyageBerth berth, int expectedInstalled)
@@ -230,11 +237,27 @@ public partial class VoyageContentTest : AsyncSceneTest
     private void CheckMainLanding()
     {
         CheckHeight(_chart.HomeBerth.Land, GroundTolerance, "main jetty");
-        float beach = GroundHeight(new(-6.2f, 4, 27));
-        float ramp = GroundHeight(new(-6.2f, 4, 28.3f));
-        Require(Mathf.Abs(ramp - beach) < 0.38f, $"The ramp cannot be reached from the sand ({beach}, {ramp}).");
-        float keelClearance = -GroundHeight(_chart.HomeBerth.Boat + Vector3.Up * 3);
-        Require(keelClearance > 1, $"The home berth boat would bottom out ({keelClearance} m).");
+        var pier = Root.GetNode<Node3D>("BasaltIsland/StationStructures/PortLanding");
+        Require(pier.GlobalPosition.DistanceTo(_chart.HomeBerth.Land) < 0.5f,
+            "WATCH's charted landing does not meet the permanent timber pier.");
+        var inland = new Vector3(-42, 2.3f, 45);
+        float deck = GroundHeight(_chart.HomeBerth.Land + Vector3.Up * 2f);
+        for (int i = 1; i <= 16; i++)
+        {
+            var tread = _chart.HomeBerth.Land.Lerp(inland, i / 16f);
+            float next = GroundHeight(tread + Vector3.Up * 2f);
+            Require(Mathf.Abs(next - deck) < GroundTolerance, $"Timber quay breaks at {tread}.");
+            deck = next;
+        }
+        CheckClearWater(_chart.HomeBerth.Boat);
+    }
+
+    private void CheckClearWater(Vector3 berth)
+    {
+        const float requiredDraft = 1.2f;
+        using var query = PhysicsRayQueryParameters3D.Create(berth + Vector3.Up * 2, berth - Vector3.Up * requiredDraft);
+        using var hit = Root.World3D.DirectSpaceState.IntersectRay(query);
+        Require(hit.Count == 0, "WATCH's launch intersects shallow rock or quay furniture.");
     }
 
     private async Task CheckDestination()
@@ -247,7 +270,7 @@ public partial class VoyageContentTest : AsyncSceneTest
         Require(!_streamer.GetNode<Node3D>("KittiwakeFar").Visible, "Near and far destination models must not overlap.");
         CheckHeight(destination.Land, GroundTolerance, "destination jetty");
         CheckWalkingGrade();
-        _streamer.SetOrigin(new(0, 1536));
+        SetChartOrigin(new(0, 1536));
         await ToSignal(this, SignalName.PhysicsFrame);
         await ToSignal(this, SignalName.PhysicsFrame);
         CheckHeight(destination.Land - new Vector3(0, 0, 1536), GroundTolerance, "translated destination jetty");

@@ -107,23 +107,30 @@ public partial class VoyagePatrol : AsyncSceneTest
 
     private async Task DrivePastOrigin(HelmRenderProbe probe)
     {
-        const float PassageMeters = 1050f;
+        const float PassageMeters = 1150f;
         const int PassageTimeoutSeconds = 260;
         const float MaxFrameTravelMeters = 1.5f;
         var seat = Voyage.Boat.Seat;
-        double start = Voyage.GlobalPlayerPosition.Z;
+        Vector2 direction = BoatDrive.Forward(Voyage.Chart.HomeBerth.Yaw);
+        double start = AlongDeparture(direction);
         double last = start;
         ulong deadline = Engine.GetPhysicsFrames() + (ulong)(PassageTimeoutSeconds * Engine.PhysicsTicksPerSecond);
         do
         {
             await CheckCruiseFrame(seat, probe);
-            double current = Voyage.GlobalPlayerPosition.Z;
+            double current = AlongDeparture(direction);
             Require(Math.Abs(current - last) < MaxFrameTravelMeters, "The chart position jumped during the held-W passage.");
             last = current;
             Require(Engine.GetPhysicsFrames() < deadline, "Holding W did not complete the passage.");
         } while (last < start + PassageMeters);
-        Require(Voyage.Origin.Y >= 1024f, "The passage did not cross the floating origin.");
+        Require(Voyage.Origin != Vector2.Zero, "The passage did not cross the floating origin.");
         GD.Print($"Held W continuously for {last - start:F1}m from the home berth.");
+    }
+
+    private double AlongDeparture(Vector2 direction)
+    {
+        var point = Voyage.GlobalPlayerPosition;
+        return point.X * direction.X + point.Z * direction.Y;
     }
 
     private static void SetThrottleKey(bool down)
@@ -500,7 +507,7 @@ public partial class VoyagePatrol : AsyncSceneTest
             weather.SampleAt(position).Velocity));
     }
 
-    private static void SetMovement(Vector2 axes)
+    internal static void SetMovement(Vector2 axes)
     {
         Input.ActionRelease(Port);
         Input.ActionRelease(Starboard);

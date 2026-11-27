@@ -1,0 +1,61 @@
+[gd_scene format=3]
+
+[sub_resource type="StandardMaterial3D" id="Rubber"]
+albedo_color = Color(0.064, 0.068, 0.065, 1)
+roughness = 0.87
+
+[sub_resource type="StandardMaterial3D" id="Rope"]
+albedo_color = Color(0.27, 0.23, 0.16, 1)
+roughness = 0.93
+
+[sub_resource type="TorusMesh" id="Tire"]
+material = SubResource("Rubber")
+inner_radius = 0.17
+outer_radius = 0.35
+rings = 24
+ring_segments = 10
+
+[sub_resource type="CylinderMesh" id="Lanyard"]
+material = SubResource("Rope")
+top_radius = 0.024
+bottom_radius = 0.024
+height = 0.63
+radial_segments = 8
+
+[sub_resource type="CylinderShape3D" id="FenderShape"]
+radius = 0.35
+height = 0.16
+
+[node name="WatchStationMooring" type="Node3D"]
+
+[node name="WestFender" type="StaticBody3D" parent="."]
+position = Vector3(-43.185, 0.76, 52.19)
+
+[node name="Tire" type="MeshInstance3D" parent="WestFender"]
+rotation = Vector3(1.5708, 0, -0.08)
+mesh = SubResource("Tire")
+
+[node name="Collision" type="CollisionShape3D" parent="WestFender"]
+rotation = Vector3(1.5708, 0, 0)
+shape = SubResource("FenderShape")
+
+[node name="Lanyard" type="MeshInstance3D" parent="WestFender"]
+position = Vector3(0, 0.52, -0.045)
+rotation = Vector3(-0.15, 0, 0)
+mesh = SubResource("Lanyard")
+
+[node name="EastFender" type="StaticBody3D" parent="."]
+position = Vector3(-40.815, 0.76, 52.19)
+
+[node name="Tire" type="MeshInstance3D" parent="EastFender"]
+rotation = Vector3(1.5708, 0, 0.12)
+mesh = SubResource("Tire")
+
+[node name="Collision" type="CollisionShape3D" parent="EastFender"]
+rotation = Vector3(1.5708, 0, 0)
+shape = SubResource("FenderShape")
+
+[node name="Lanyard" type="MeshInstance3D" parent="EastFender"]
+position = Vector3(0, 0.52, -0.045)
+rotation = Vector3(-0.15, 0, 0)
+mesh = SubResource("Lanyard")

@@ -14,8 +14,10 @@ internal sealed partial class VoyageRuntime
     private const float TieReach = 3.5f;
     private const float TieSpeed = 0.80f;
     private const float InstrumentRange = 5f;
+    private const float QuayTransferReach = 6.5f;
+    private const float FacingQuayCosine = 0.75f;
 
-    private enum Interaction { None, Helm, ClimbAboard, Anchor, Tie, TuneBeacon, RetryShore }
+    private enum Interaction { None, Helm, ClimbAboard, StepAshore, Anchor, Tie, TuneBeacon, RetryShore }
     private Interaction _requested;
     private VoyageBeacon? _tunedBeacon;
     private VoyageBeacon BearingTarget => _tunedBeacon ?? _chart.BeaconFrom(_lastBerth.Id);
@@ -46,6 +48,7 @@ internal sealed partial class VoyageRuntime
     private Interaction PlayerTarget()
     {
         if (_player.Piloting) return Interaction.Helm;
+        if (CanStepAshore()) return Interaction.StepAshore;
         if (Near(_boat.Seat.GlobalPosition, HelmReach) && IsAboard()) return Interaction.Helm;
         if (Near(_boat.Ladder.GlobalPosition, LadderReach)) return Interaction.ClimbAboard;
         if (IsTiedAtPlayerQuay()) return Interaction.ClimbAboard;
@@ -67,6 +70,30 @@ internal sealed partial class VoyageRuntime
     private bool IsTiedAtPlayerQuay() => _boat.Mooring == BoatMooring.Tied &&
         TryBerth(_tiedBerth, out var berth) && Near(_frame.LocalPosition(berth.Land), QuayReach);
 
+    private bool CanStepAshore()
+    {
+        var home = _chart.HomeBerth;
+        if (_boat.Mooring != BoatMooring.Tied || _tiedBerth != home.Id || !IsAboard()) return false;
+        var toQuay = Xz(_frame.LocalPosition(home.Land) - _player.GlobalPosition);
+        if (toQuay.LengthSquared() > QuayTransferReach * QuayTransferReach) return false;
+        var looking = Xz(-_player.Lens.GlobalBasis.Z).Normalized();
+        return looking.Dot(toQuay.Normalized()) >= FacingQuayCosine;
+    }
+
+    private void StepAshore()
+    {
+        if (!CanStepAshore()) return;
+        var home = _chart.HomeBerth;
+        var feet = _frame.LocalPosition(home.Land) + Vector3.Up * DockSpawnClearance;
+        if (!_stream.RequiredReady(Xz(home.Land)) || !_player.HasStandingRoom(feet))
+        {
+            NotifyPlayer("码头落脚处受阻");
+            return;
+        }
+        _player.PlaceVoyager(feet, _player.VoyageYaw, _player.VoyagePitch, Vector3.Zero);
+        _submersion.CameraRelocated(_player.Lens);
+    }
+
     private void ResolveInteraction()
     {
         var requested = _requested;
@@ -77,6 +104,7 @@ internal sealed partial class VoyageRuntime
         {
             case Interaction.Helm: ToggleHelm(); break;
             case Interaction.ClimbAboard: GoToDeck(); break;
+            case Interaction.StepAshore: StepAshore(); break;
             case Interaction.Anchor: ToggleAnchor(); break;
             case Interaction.Tie: ToggleTie(); break;
             case Interaction.TuneBeacon: TuneBeacon(); break;
@@ -180,8 +208,10 @@ internal sealed partial class VoyageRuntime
     {
         Interaction.Helm when CanTuneBeacon => "E 离开驾驶位  ·  R 锚  ·  T 缆绳  ·  B 换目标岛",
         Interaction.Helm when _player.Piloting => "E 离开驾驶位  ·  R 锚  ·  T 缆绳",
+        Interaction.Helm when _tiedBerth == _chart.HomeBerth.Id => "E 驾驶小艇  ·  面向码头按 E 上岸  ·  T 缆绳",
         Interaction.Helm => "E 驾驶小艇  ·  R 锚  ·  T 缆绳",
         Interaction.ClimbAboard => "E 登上甲板",
+        Interaction.StepAshore => "E 跨回码头",
         _ => "",
     };
 }
