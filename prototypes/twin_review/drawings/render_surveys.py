@@ -1,12 +1,13 @@
 """Draw the three candidate surveys at one horizontal and vertical scale.
 
 From an imported Godot worktree, run render_surveys.ps1 to export the live
-lighthouse geometry and draw all sheets with Python, Pillow and NumPy.
+lighthouse geometry. The rock-window sheet slices the baked game mesh.
 """
 
 import argparse
 import json
 import os
+import sys
 from pathlib import Path
 
 import numpy as np
@@ -331,11 +332,35 @@ def load_fonts(directory):
             for s in sizes for b in (False,True)}
 
 
+def survey_terrain(source, layout, project):
+    if "erosion_mesh" not in layout:
+        if source.stem == "window":
+            raise ValueError("The selected rock-window island requires its baked erosion mesh.")
+        return [mesh(rock) for rock in layout["rocks"]]
+    from erosion.mesh_io import read_triangles
+
+    uri = layout["erosion_mesh"]
+    if not isinstance(uri, str) or not uri.startswith("res://"):
+        raise ValueError(f"Expected a Godot erosion mesh resource in {source}.")
+    resource = (project / uri.removeprefix("res://")).resolve(strict=True)
+    if not resource.is_relative_to(project) or resource.suffix.lower() != ".glb":
+        raise ValueError(f"Expected a project-local GLB, got {resource}.")
+    surfaces = read_triangles(resource, layout=layout)
+    names = [rock["name"] for rock in layout["rocks"]]
+    if len(names) != len(set(names)):
+        raise ValueError(f"Duplicate rock names in {source}.")
+    if set(names) != surfaces.keys():
+        raise ValueError(f"Baked rock names differ in {source}: {set(names) ^ surfaces.keys()}")
+    return [surfaces[name] for name in names]
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--layouts",nargs="+",type=Path,
                         default=[HERE.parent/"layouts"/f"{case}.json" for case in CASES])
     parser.add_argument("--output",type=Path,default=OUTPUT)
+    parser.add_argument("--project",type=Path,default=HERE.parents[2],
+                        help="Godot project containing the selected terrain resources")
     parser.add_argument("--geometry",type=Path,default=HERE.parents[2]/".godot"/"twin-survey-meshes",
                         help="measurements written by export_lighthouse.gd")
     parser.add_argument("--fonts",type=Path,default=Path(os.environ.get("WINDIR","C:/Windows"))/"Fonts")
@@ -343,10 +368,12 @@ def main():
     global fonts
     fonts = load_fonts(args.fonts)
     args.output.mkdir(parents=True,exist_ok=True)
+    project = args.project.resolve(strict=True)
+    sys.path.insert(0, str(project / "prototypes" / "twin_review"))
     for source in args.layouts:
         config = CASES[source.stem]
         layout = json.loads(source.read_text(encoding="utf-8"))
-        terrain = [mesh(rock) for rock in layout["rocks"]]
+        terrain = survey_terrain(source, layout, project)
         survey = read_survey(args.geometry, source, layout, terrain, config[2])
         render(layout, config, terrain, survey, args.output / f"{source.stem}-survey.png")
 

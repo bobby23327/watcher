@@ -1,9 +1,10 @@
-"""Intersect the authored Y-up rock lofts for review maps and true sections."""
+"""Intersect Y-up rock surfaces for review maps and true sections."""
 
 import numpy as np
 from PIL import Image, ImageDraw
 
 EPSILON = 1e-7
+BATCH_PIXEL_BUDGET = 128 * 1024
 
 
 def cross2(a, b):
@@ -89,31 +90,52 @@ def paint_section(mask, segments, anchor, scale, down):
                 scan.line((int(np.ceil(left - .5)), row, int(np.floor(right - .5)), row), fill=255)
 
 
-def raster_face(heights, triangle, origin, scale):
-    points = triangle[:, [0, 2]] * scale + origin
-    a, b, c = points
+def pixel_batches(counts):
+    # Budget by pixels because one original loft triangle can cover an entire eroded rock.
+    cumulative = counts.cumsum()
+    start = 0
+    while start < len(counts):
+        previous = cumulative[start] - counts[start]
+        stop = int(cumulative.searchsorted(previous + BATCH_PIXEL_BUDGET, side="right"))
+        stop = max(start + 1, stop)
+        yield slice(start, stop)
+        start = stop
+
+
+def raster_batch(heights, points, elevation, low, width, counts, area):
+    which = np.repeat(np.arange(len(counts)), counts)
+    local = np.arange(len(which)) - np.repeat(counts.cumsum() - counts, counts)
+    x = low[which, 0] + local % width[which]
+    y = low[which, 1] + local // width[which]
+    a, b, c = np.moveaxis(points, 1, 0)
     u, v = b - a, c - a
-    area = cross2(u, v)
-    if abs(area) < EPSILON:
-        return
-    x0, y0 = np.maximum(np.floor(points.min(axis=0)).astype(int), 0)
-    x1, y1 = np.minimum(np.ceil(points.max(axis=0)).astype(int) + 1, heights.shape[::-1])
-    if x1 <= x0 or y1 <= y0:
-        return
-    x = np.arange(x0, x1)[None, :] + .5 - a[0]
-    y = np.arange(y0, y1)[:, None] + .5 - a[1]
-    s, t = (x * v[1] - y * v[0]) / area, (y * u[0] - x * u[1]) / area
-    elevation = triangle[0, 1] + s * (triangle[1, 1] - triangle[0, 1]) + t * (triangle[2, 1] - triangle[0, 1])
-    patch = heights[y0:y1, x0:x1]
-    np.maximum(patch, elevation, out=patch, where=(s >= 0) & (t >= 0) & (s + t <= 1))
+    dx, dy = x + .5 - a[which, 0], y + .5 - a[which, 1]
+    s = (dx * v[which, 1] - dy * v[which, 0]) / area[which]
+    t = (dy * u[which, 0] - dx * u[which, 1]) / area[which]
+    inside = (s >= 0) & (t >= 0) & (s + t <= 1)
+    h0, h1, h2 = elevation.T
+    height = h0[which] + s * (h1 - h0)[which] + t * (h2 - h0)[which]
+    np.maximum.at(heights, (y[inside], x[inside]), height[inside])
+
+
+def raster_mesh(heights, faces, origin, scale):
+    points = faces[:, :, [0, 2]] * scale + origin
+    low = np.maximum(np.floor(points.min(axis=1)).astype(int), 0)
+    high = np.minimum(np.ceil(points.max(axis=1)).astype(int) + 1, heights.shape[::-1])
+    extent = np.maximum(high - low, 0)
+    a, b, c = np.moveaxis(points, 1, 0)
+    area = cross2(b - a, c - a)
+    counts = np.where(np.abs(area) >= EPSILON, extent.prod(axis=1), 0)
+    for group in pixel_batches(counts):
+        raster_batch(heights, points[group], faces[group, :, 1], low[group],
+                     extent[group, 0], counts[group], area[group])
 
 
 def topography(meshes, size, origin, scale):
     heights = np.full((size[1], size[0]), -30.0, dtype=np.float32)
     shore = Image.new("L", size)
     for faces in meshes:
-        for triangle in faces:
-            raster_face(heights, triangle, origin, scale)
+        raster_mesh(heights, faces, origin, scale)
         contours = clipped_slice(faces, np.zeros(3), np.array([1, 0, 0]), np.array([0, 0, 1]))
         paint_section(shore, contours, origin, scale, 1)
     return heights, shore

@@ -14,5 +14,5 @@ $geometry = (New-Item -ItemType Directory -Force -Path '.godot/twin-survey-meshe
 $surveyScript = Join-Path $PSScriptRoot 'export_lighthouse.gd'
 & .\tools\godot.ps1 --headless --script $surveyScript '--' $geometry @layouts
 if ($LASTEXITCODE -ne 0) { throw "Lighthouse geometry export exited with $LASTEXITCODE." }
-& $PythonPath -B (Join-Path $PSScriptRoot 'render_surveys.py') --geometry $geometry --output $Output --layouts @layouts
+& $PythonPath -B (Join-Path $PSScriptRoot 'render_surveys.py') --project (Get-Location).Path --geometry $geometry --output $Output --layouts @layouts
 if ($LASTEXITCODE -ne 0) { throw "Summit survey drawing exited with $LASTEXITCODE." }
