@@ -7,6 +7,7 @@ using GDictionary = Godot.Collections.Dictionary;
 public partial class ReviewLayout : RefCounted
 {
     private const float MaxPathGrade = 0.52f;
+    private const float MaxSummitGrade = 0.50f;
     private const float SurveyTolerance = 0.15f;
     private const float MinimumTowerApproachRadius = 7f;
     private const float MaximumTowerApproachRadius = 9f;
@@ -23,8 +24,10 @@ public partial class ReviewLayout : RefCounted
         var layout = new GDictionary { ["title"] = root.GetProperty("title").GetString() };
         foreach (string key in PointKeys)
             layout[key] = ReadVector(root.GetProperty(key));
-        foreach (string key in new[] { "route", "boat_route", "cave_route", "summit_route" })
-            layout[key] = ReadPath(root.GetProperty(key), key != "boat_route");
+        layout["route"] = ReadPath(root.GetProperty("route"), MaxPathGrade);
+        layout["boat_route"] = ReadPath(root.GetProperty("boat_route"));
+        layout["cave_route"] = ReadPath(root.GetProperty("cave_route"), MaxPathGrade);
+        layout["summit_route"] = ReadPath(root.GetProperty("summit_route"), MaxSummitGrade);
         var route = layout["route"].AsVector3Array();
         int bridge = root.GetProperty("bridge_index").GetInt32();
         if (bridge < 1 || bridge >= route.Length - 2)
@@ -70,7 +73,7 @@ public partial class ReviewLayout : RefCounted
         return rocks;
     }
 
-    private static Vector3[] ReadPath(JsonElement definition, bool walkable)
+    private static Vector3[] ReadPath(JsonElement definition, float maxGrade = float.PositiveInfinity)
     {
         var points = definition.EnumerateArray().Select(ReadVector).ToArray();
         if (points.Length < 2) throw new FormatException("A route needs at least two survey points.");
@@ -78,7 +81,7 @@ public partial class ReviewLayout : RefCounted
         {
             var delta = points[i] - points[i - 1];
             float run = new Vector2(delta.X, delta.Z).Length();
-            if (Mathf.IsZeroApprox(run) || (walkable && Mathf.Abs(delta.Y) > MaxPathGrade * run))
+            if (Mathf.IsZeroApprox(run) || Mathf.Abs(delta.Y) > maxGrade * run)
                 throw new FormatException($"Unusable route edge at {points[i - 1]} to {points[i]}.");
         }
         return points;

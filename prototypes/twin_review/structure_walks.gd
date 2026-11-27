@@ -3,7 +3,7 @@ extends RefCounted
 const Fabric = preload("res://prototypes/twin_review/structure_fabric.gd")
 const MAIN_WIDTH := 2.65
 const CAVE_WIDTH := 1.7
-const SUMMIT_WIDTH := 1.8
+const SUMMIT_WIDTH := 1.9
 const SUMMIT_RAIL_HEIGHT := 0.98
 const SUMMIT_RAIL_SPACING := 3.5
 const SUMMIT_RAIL_GRADE := 0.24
