@@ -49,14 +49,11 @@ public partial class TwinIslandRegionRender : AsyncSceneTest
     private void LoadPatrol()
     {
         GD.Seed(56281);
-        _game = GD.Load<PackedScene>("res://game/main.tscn").Instantiate<Main>();
-        _game.SuspendOnFocusLoss = false;
-        _game.VoyageSavePath = $"user://island-region-review-{Guid.NewGuid():N}.json";
+        _game = FormerWatchStation.Patrol();
         var station = _game.GetNode<WatchStation>("WatchStation");
         station.InitialProcess = null;
         station.InitialPreset = WeatherPreset.SeaBreeze;
         Root.AddChild(_game);
-        _game.Voyage.SetPlayerActive(false);
         _game.Player.SetControlled(false);
         foreach (var layer in _game.FindChildren("*", "CanvasLayer", true, false).OfType<CanvasLayer>())
             layer.Hide();

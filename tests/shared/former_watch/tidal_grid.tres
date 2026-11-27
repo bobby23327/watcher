@@ -1,0 +1,9 @@
+[gd_resource type="Resource" script_class="CoastSurveyGrid" format=3]
+
+[ext_resource type="Script" path="res://world/weather/CoastSurveyGrid.cs" id="schema"]
+
+[resource]
+script = ExtResource("schema")
+Size = Vector2i(592, 512)
+CenterMeters = Vector2(-16, 8)
+CellMeters = 0.25

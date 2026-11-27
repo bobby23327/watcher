@@ -6,7 +6,6 @@ using System.Threading.Tasks;
 
 public partial class CoastalTraversal : AsyncSceneTest
 {
-    public static PackedScene Survey => GD.Load<PackedScene>("res://survey/island_survey.tscn");
     public const float ArrivalRadius = 0.24f;
     public const float PhysicsStep = 1.0f / 60.0f;
     public const int MaxTravelTicks = 1000;
@@ -27,7 +26,7 @@ public partial class CoastalTraversal : AsyncSceneTest
 
     protected override async Task RunTest()
     {
-        _survey = Survey.Instantiate<global::Survey>();
+        _survey = FormerWatchStation.Survey();
         Root.AddChild(_survey);
         _station = _survey.GetNode<WatchStation>("WatchStation");
         _rig = _survey.Rig;

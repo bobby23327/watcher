@@ -1,0 +1,28 @@
+[gd_resource type="Resource" script_class="CoastSurveyDefinition" format=3]
+
+[ext_resource type="Script" path="res://world/weather/CoastSurveyDefinition.cs" id="schema"]
+[ext_resource type="Image" path="res://tests/shared/former_watch/coastal_bed.res" id="bed"]
+[ext_resource type="Image" path="res://tests/shared/former_watch/tidal_barriers.res" id="barriers"]
+[ext_resource type="Image" path="res://tests/shared/former_watch/tidal_terrain.res" id="tidal_terrain"]
+[ext_resource type="Resource" path="res://tests/shared/former_watch/tidal_grid.tres" id="tidal_grid"]
+[ext_resource type="Image" path="res://tests/shared/former_watch/shore_distance.res" id="shore"]
+[ext_resource type="Image" path="res://tests/shared/former_watch/rock_waterlines.res" id="rock_lap"]
+
+[ext_resource type="Resource" path="res://tests/shared/former_watch/island_survey_grid.tres" id="grid"]
+
+[resource]
+script = ExtResource("schema")
+Soundings = ExtResource("bed")
+TidalBarriers = ExtResource("barriers")
+TidalTerrain = ExtResource("tidal_terrain")
+TidalGrid = ExtResource("tidal_grid")
+ShoreDistance = ExtResource("shore")
+RockWaterlines = ExtResource("rock_lap")
+Grid = ExtResource("grid")
+ShoalRadiiMeters = Vector2(32.5, 22.5)
+EddyCenterMeters = Vector2(36, 14)
+FairStormCurrentMps = Vector2(0.96, 2.05)
+EddyWanderMeters = 4
+EddyWanderFrequency = 0.11
+EddySpinPerSecond = 0.18
+EddyRadiusSquared = 210

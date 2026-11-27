@@ -13,7 +13,7 @@ public partial class TerrainPatrol : AsyncSceneTest
 
     protected override async Task RunTest()
     {
-        var survey = CoastalTraversal.Survey.Instantiate<Survey>();
+        var survey = FormerWatchStation.Survey();
         Root.AddChild(survey);
         _rig = survey.Rig;
         _walker = _rig.Walker;

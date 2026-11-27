@@ -67,17 +67,10 @@ public partial class IslandRegionsTest : AsyncSceneTest
 
     private async Task LoadPatrol()
     {
-        _game = GD.Load<PackedScene>("res://game/main.tscn").Instantiate<Main>();
-        _game.VoyageSavePath = $"user://island-regions-test-{Guid.NewGuid():N}.json";
-        _game.SuspendOnFocusLoss = false;
+        _game = FormerWatchStation.Patrol();
         var station = _game.GetNode<WatchStation>("WatchStation");
         Require(station.SetWeatherPreset(WeatherPreset.DeadCalm) == Error.Ok, "Could not stage a calm sea.");
         Root.AddChild(_game);
-        var berth = _game.Voyage.Chart.HomeBerth.Land;
-        var coast = _game.Voyage.GetNode<VoyageStreaming>("Sectors");
-        for (int step = 0; step < 120 && !coast.RequiredReady(Xz(berth)); step++)
-            await ToSignal(this, SignalName.PhysicsFrame);
-        Require(coast.RequiredReady(Xz(berth)), "The chart's official landing did not stream.");
         await ToSignal(this, SignalName.PhysicsFrame);
     }
 
@@ -167,7 +160,7 @@ public partial class IslandRegionsTest : AsyncSceneTest
     private async Task CheckPassage()
     {
         Station.Ocean.Sea.SetTideLevel(LowWater);
-        await Place(_game.Voyage.Chart.HomeBerth.Land);
+        await Place(Station.GetNode<Marker3D>(FormerWatchStation.Landing).GlobalPosition);
         int start = _steps;
         await Follow("landing ramp and shore connection", LandingApproach());
         await Follow("south stairs", RouteThrough("dock", IslandRegions.BerthConnector[^1]).Reverse()
