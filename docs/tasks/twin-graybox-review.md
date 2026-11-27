@@ -1,16 +1,16 @@
 # 新双岛三案实机选型
 
-**当前交付为三套可玩的开发场景。** 三案共用普通步速、工作艇、石灯塔、观测针塔和钢桁悬廊，分别从海岸线和山体剖面起稿。新游戏从崖脚内港仰望主峰。主塔从塔基到顶约 30.8 米，气象塔约 12.5 米。正式守望站换岛进入下一阶段，先由作者从这三案中选定轮廓。
+**三案的主灯塔均坐落在整对岛的最高天然岩顶。** 从内港仰望可见峰顶灯室。主路绕行山腰、穿过悬廊抵达对岸观测站。登顶支路从主路分出，通向石塔和灯室。主塔自身约高 30.8 米，对岸气象塔约高 12.5 米。以下开发场景供选型，入选方案用于重建正式守望站。
 
 ![三种双岛从海上接近时的实际轮廓](../media/twin-graybox/sea-approaches.webp)
 
-[三案实机同类视角与纯地形剪影](../media/twin-graybox/compare.webp) · [原版 LEGACY 与上一版 WATCH 的实机对照](../media/twin-graybox/references.webp)
+[峰顶塔基近景](../media/twin-graybox/summits.webp) · [三案实机同类视角与纯地形剪影](../media/twin-graybox/compare.webp) · [原版 LEGACY 与上一版 WATCH 的实机对照](../media/twin-graybox/references.webp)
 
 | 场景 | 主线普通步行 | 选型重点 | 测绘和实走 |
 | --- | ---: | --- | --- |
-| [A · 错刃海门](../../prototypes/twin_review/blades.tscn) | 119.40 秒 | 倾斜的刀峰和低一截的厚壁从海上分开，内港能看见悬廊横跨明亮的水道。 | [平面与剖面](../media/twin-graybox/blades-survey.png) · [连续走查](../media/twin-graybox/blades-walk.mp4) |
-| [B · 穿空巨壁](../../prototypes/twin_review/window.tscn) | 112.40 秒 | 巨大的岩窗从远海就能识别。内港可透过开口看到山后的桥身，桥心回望能读出洞口的纵深。 | [平面与剖面](../media/twin-graybox/window-survey.png) · [连续走查](../media/twin-graybox/window-walk.mp4) |
-| [C · 折峡叠峰](../../prototypes/twin_review/fold.tscn) | 129.83 秒 | 前后两排峭峰挡住弯折的进港水路，越过水道折角后，两个岛和对岸观测站才展开。 | [平面与剖面](../media/twin-graybox/fold-survey.png) · [连续走查](../media/twin-graybox/fold-walk.mp4) |
+| [A · 错刃海门](../../prototypes/twin_review/blades.tscn) | 119.38 秒 | 主灯塔立在倾斜刀峰的顶端。登顶路沿西崖绕过北侧风口，回头可见悬廊横跨水道。 | [平面与剖面](../media/twin-graybox/blades-survey.png) · [连续走查](../media/twin-graybox/blades-walk.mp4) |
+| [B · 穿空巨壁](../../prototypes/twin_review/window.tscn) | 112.40 秒 | 从海面能同时看见岩窗和它上方的灯塔。登顶路沿窗侧抬升，越过窗顶后抵达塔基。 | [平面与剖面](../media/twin-graybox/window-survey.png) · [连续走查](../media/twin-graybox/window-walk.mp4) |
+| [C · 折峡叠峰](../../prototypes/twin_review/fold.tscn) | 129.83 秒 | 灯塔立在折峡的西侧主峰。工作艇顺两排岩脊之间的水道转弯，进港后可从山鞍沿外海侧登顶。 | [平面与剖面](../media/twin-graybox/fold-survey.png) · [连续走查](../media/twin-graybox/fold-walk.mp4) |
 
 ## 打开与操作
 
@@ -21,18 +21,22 @@
 & .\tools\godot.ps1 res://prototypes/twin_review/window.tscn
 ```
 
-- **步行与登塔**。WASD 行走，鼠标观察。沿岸路到主灯塔基座，走塔外螺旋步道登上环廊，再从灯室开口入内。沿主路过钢悬廊，抵达对岸观测站。
+- **步行与登塔**。WASD 行走，鼠标观察。沿内港主路上到山腰，在岔口转上登顶支路。到达峰顶后沿塔外螺旋步道登上环廊，再从灯室开口入内。继续走山腰主路则能跨过钢悬廊，到达对岸观测站。
 - **潮洞**。Y 在低潮 −0.9 米和高潮 +0.9 米间切换。沿观测岛下行支路走到低位洞口和洞内高台。海面、玩家泳态和工作艇浮力使用同一潮位。
 - **驾艇**。在出生泊位按 E 驾驶，T 解缆，W/S 推进或倒车，A/D 转向，R 起锚或下锚。返航后靠近泊位减速，T 系缆，E 上岸。自由航行时按 E 离开驾驶位。入水后可在船尾登梯，Home 会将人和船一起送回起始泊位。
 
 ## 评审条件
 
-三案均以正式玩家 2.35 米/秒完成主线。实船从内港解缆出峡，掉头后再次穿过悬廊，减速系缆上岸。表中登塔、入洞从各自主路分岔点开始计时。
+海拔以平均海面为零。峰顶检查遍历两座岛实际可见岩体的全部网格顶点，再从塔轴中心和半径 5.55 米圆周上的 32 个位置向下探测岩面，标高允许误差为 2 厘米。海上、泊位和桥心三个机位分别检查岩体是否遮挡灯室，以及塔尖是否完整入画。
+
+三案均以正式玩家 2.35 米/秒完成主线。工作艇从内港解缆出峡，掉头后再次穿过悬廊，减速系缆上岸。表中登塔、入洞从各自主路分岔点开始计时。登塔时间包含山路和塔身外梯。
 
 | 实测项目 | A 错刃海门 | B 穿空巨壁 | C 折峡叠峰 |
 | --- | ---: | ---: | ---: |
-| 工作艇峡道往返 | 106.35 秒 | 116.03 秒 | 113.77 秒 |
-| 登上环廊并进入灯室 | 42.38 秒 | 46.90 秒 | 40.93 秒 |
+| 双岛最高岩面与塔基海拔 | 100.00 米 | 100.00 米 | 101.00 米 |
+| 塔尖海拔 | 130.78 米 | 130.78 米 | 131.78 米 |
+| 工作艇峡道往返 | 106.35 秒 | 116.03 秒 | 113.67 秒 |
+| 从山腰经峰顶进入灯室 | 160.30 秒 | 170.13 秒 | 156.22 秒 |
 | 低潮步行至洞内高台 | 46.37 秒 | 67.70 秒 | 63.57 秒 |
 | 洞内岩顶净高 | 5.56 米 | 5.64 米 | 6.23 米 |
 | 高潮撤回主路期间的游泳时间 | 4.05 秒 | 6.05 秒 | 6.42 秒 |
@@ -56,4 +60,8 @@
 & .\tools\godot.ps1 --rendering-driver d3d12 --resolution 768x432 --audio-driver Dummy --fixed-fps 60 --script res://prototypes/twin_review/qa/review.gd '--' blades film
 ```
 
-[评审打包脚本](../../prototypes/twin_review/package_review.py)使用 Pillow 和 FFmpeg，从 `.godot/twin-review` 合成对照图与 12 fps 的走查录像。[测绘工具](../../prototypes/twin_review/drawings/render_surveys.py)从同一份布局数据重新生成等比例平面与剖面。
+[评审打包脚本](../../prototypes/twin_review/package_review.py)使用 Pillow 和 FFmpeg，从 `.godot/twin-review` 合成对照图与 12 fps 的走查录像。[测绘工具](../../prototypes/twin_review/drawings/render_surveys.ps1)先用 Godot 导出实际网格，再绘制等比例平面和经过塔轴的地形剖面。将下方参数指向安装了 Pillow 和 NumPy 的 Python。
+
+```powershell
+& .\prototypes\twin_review\drawings\render_surveys.ps1 -PythonPath python
+```

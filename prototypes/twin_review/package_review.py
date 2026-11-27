@@ -10,7 +10,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 CANDIDATES = (("blades", "A  错刃海门"), ("window", "B  穿空巨壁"), ("fold", "C  折峡叠峰"))
 VIEWS = (
-    ("sea", "海上接近"), ("port", "内港仰望"), ("bridge", "桥心望向主灯塔"),
+    ("sea", "海上接近"), ("summit", "峰顶塔基"), ("port", "内港仰望"), ("bridge", "桥心望向主灯塔"),
     ("bridge-needle", "桥心望向气象针塔"), ("silhouette", "岩体剪影"),
 )
 CELL = (780, 439)
@@ -21,6 +21,8 @@ HEADER_HEIGHT = 76
 BACKGROUND = "#e9ebe7"
 INK = "#243a3a"
 FILM_FPS = 12
+SEA_OVERVIEW_FRAME = (0.19, 0.13, 0.85, 0.79)
+SUMMIT_OVERVIEW_FRAME = (0.13, 0.10, 0.87, 0.84)
 
 
 def read_options():
@@ -57,20 +59,21 @@ def make_sheet(source, destination, font_path):
     sheet.save(destination / "compare.webp", quality=91, method=6)
 
 
-def make_harbour_approaches(source, destination, font_path):
-    tile = (516, 287)
-    page = Image.new("RGB", (tile[0] * 3 + GUTTER * 4, tile[1] + 78), BACKGROUND)
+def make_location_strip(source, destination, font_path, view, filename, frame):
+    tile = (640, 360)
+    width = tile[0] * len(CANDIDATES) + GUTTER * (len(CANDIDATES) + 1)
+    page = Image.new("RGB", (width, tile[1] + LABEL_HEIGHT + GUTTER * 2), BACKGROUND)
     draw = ImageDraw.Draw(page)
     font = ImageFont.truetype(str(font_path), 28)
     for col, (case, name) in enumerate(CANDIDATES):
-        with Image.open(source / case / "sea.png") as photograph:
+        with Image.open(source / case / f"{view}.png") as photograph:
             width, height = photograph.size
-            bounds = (width * 0.17, height * 0.22, width * 0.83, height * 0.88)
-            view = photograph.convert("RGB").resize(tile, Image.Resampling.LANCZOS, box=bounds)
+            bounds = tuple(round(value * extent) for value, extent in zip(frame, (width, height, width, height)))
+            picture = photograph.crop(bounds).convert("RGB").resize(tile, Image.Resampling.LANCZOS)
         x = GUTTER + col * (tile[0] + GUTTER)
-        page.paste(view, (x, GUTTER))
+        page.paste(picture, (x, GUTTER))
         draw.text((x, tile[1] + GUTTER + 7), name, font=font, fill=INK)
-    page.save(destination / "sea-approaches.webp", quality=92, method=6)
+    page.save(destination / filename, quality=92, method=6)
 
 
 def encode_film(executable, directory, output):
@@ -93,7 +96,8 @@ def main():
     options = read_options()
     options.destination.mkdir(parents=True, exist_ok=True)
     make_sheet(options.source, options.destination, options.font)
-    make_harbour_approaches(options.source, options.destination, options.font)
+    make_location_strip(options.source, options.destination, options.font, "sea", "sea-approaches.webp", SEA_OVERVIEW_FRAME)
+    make_location_strip(options.source, options.destination, options.font, "summit", "summits.webp", SUMMIT_OVERVIEW_FRAME)
     if options.ffmpeg:
         for case, _ in CANDIDATES:
             encode_film(options.ffmpeg, options.source / case, options.destination / f"{case}-walk.mp4")
