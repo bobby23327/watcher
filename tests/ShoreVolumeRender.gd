@@ -456,19 +456,42 @@ func crest_index_slice(first: int, end: int) -> Mesh:
 func check_foam_cards(first: int, bare: Image) -> bool:
 	var previous := eye.global_transform
 	var passed := true
+	var face_layers := PackedInt32Array()
 	for direction: Vector3 in [Vector3.BACK, Vector3.RIGHT]:
 		eye.look_at_from_position(CREST_FOCUS_M + direction * 25.0, CREST_FOCUS_M)
 		var centers := PackedFloat32Array()
+		var layers := PackedInt32Array()
 		for card in FOAM_CARD_COUNT:
 			var start := first + card * QUAD_INDICES
 			spray.multimesh.mesh = crest_index_slice(start, start + QUAD_INDICES)
 			var frame := measure_surge(await capture(), bare)
 			passed = passed and frame.mass > 1.0 and frame.bounds.get_area() > 25
 			centers.append(frame.x_moment / maxf(0.001, frame.mass))
-		print("Projected foam card centers at %s: %s px." % [direction, centers])
+			layers.append(await visible_foam_layer(bare))
+		if face_layers.is_empty(): face_layers = layers
+		print("Foam cards at %s: centers %s px, texture layers %s." % [direction, centers, layers])
+		passed = passed and layers == face_layers and not layers.has(-1) and layers[0] != layers[1]
 		passed = passed and absf(centers[0] - centers[1]) > 1.0
 	eye.global_transform = previous
 	return passed
+
+
+func visible_foam_layer(bare: Image) -> int:
+	var material := spray.material_override as ShaderMaterial
+	var library := material.get_shader_parameter("crest_lace_variants") as TextureLayered
+	var visible := PackedInt32Array()
+	for active in library.get_layers():
+		var images: Array[Image] = []
+		for layer in library.get_layers():
+			var swatch := Image.create_empty(4, 4, false, Image.FORMAT_RGBA8)
+			swatch.fill(Color.WHITE if layer == active else Color.TRANSPARENT)
+			images.append(swatch)
+		var mask := Texture2DArray.new()
+		assert(mask.create_from_images(images) == OK)
+		material.set_shader_parameter("crest_lace_variants", mask)
+		if changed_crest_pixels(await capture(), bare) > 25: visible.append(active)
+	material.set_shader_parameter("crest_lace_variants", library)
+	return visible[0] if visible.size() == 1 else -1
 
 
 func check_water_body_root() -> bool:

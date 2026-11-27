@@ -13,7 +13,7 @@ uniform sampler2D surge_normal : hint_normal, repeat_disable, filter_linear;
 uniform sampler2D surge_light_positive : repeat_disable, filter_linear;
 uniform sampler2D surge_light_negative : repeat_disable, filter_linear;
 uniform sampler3D spray_billows : repeat_enable, filter_linear;
-uniform sampler2D crest_lace : source_color, repeat_disable, filter_linear_mipmap;
+uniform sampler2DArray crest_lace_variants : source_color, repeat_disable, filter_linear_mipmap;
 #ifndef COASTAL_HALF_PASS
 #ifdef COASTAL_REPLAY_OPAQUE_DEPTH
 uniform sampler2D opaque_depth : repeat_disable, filter_nearest;
@@ -105,6 +105,7 @@ vec3 flight(vec3 initial, vec3 terminal, float drag, float age) {
 
 #include "res://world/weather/shore_impact/coastal_spray_motion.gdshaderinc"
 #include "res://world/weather/shore_impact/coastal_spray_profile.gdshaderinc"
+#include "res://world/weather/shore_impact/coastal_spray_facing.gdshaderinc"
 #include "res://world/weather/shore_impact/coastal_spray_mist.gdshaderinc"
 #include "res://world/weather/shore_impact/coastal_spray_detail.gdshaderinc"
 
@@ -120,12 +121,12 @@ vec3 column_offset(vec2 uv, vec3 outward, mat3 frame, vec3 wind, float age) {
     vec2 plane = vec2(uv.x - 0.5, ATLAS_WATERLINE_V - uv.y);
     vec2 size = sheet_size();
     float tip = max(0.0, plane.y);
-    float upright = smoothstep(COLUMN_UPRIGHT_VIEW.x, COLUMN_UPRIGHT_VIEW.y, abs(frame[2].y));
-    vec3 up = normalize(mix(frame[1], WORLD_UP, upright));
+    float overhead = smoothstep(COLUMN_UPRIGHT_VIEW.x, COLUMN_UPRIGHT_VIEW.y, abs(frame[2].y));
+    float pivot = column_pivot_height(size.y);
     // Baked gravity controls the profile. The upper edge rolls seaward as the sheet turns over.
-    float curl = (1.55 * smoothstep(0.12, 0.62, life) + 1.35 * upright) * strength * tip * tip;
+    float curl = (1.55 * smoothstep(0.12, 0.62, life) + 1.35 * overhead) * strength * tip * tip;
     vec3 roll = outward * curl + seaward_wind(wind, outward) * (0.026 * age * age * tip);
-    return frame[0] * plane.x * size.x + up * plane.y * size.y + roll;
+    return WORLD_UP * pivot + frame[0] * plane.x * size.x + frame[1] * ((plane.y * size.y - pivot) * projected_sheet_height(frame)) + roll;
 }
 
 vec3 droplet_offset(vec2 uv, vec3 outward, mat3 frame, vec3 wind, float age) {
@@ -148,7 +149,6 @@ vec3 droplet_offset(vec2 uv, vec3 outward, mat3 frame, vec3 wind, float age) {
 }
 
 vec3 spray_offset(vec2 uv, vec3 origin, vec3 outward, mat3 frame, vec3 wind, float age) {
-    if (surge_sheet()) return surge_offset(uv, outward, wind, age, life);
     if (lane == SPRAY_COLUMN) return column_offset(uv, outward, frame, wind, age);
     if (lane == SPRAY_RING) {
         float radius = (0.22 + 1.25 * life) * mix(0.8, 1.4, strength);
@@ -191,12 +191,6 @@ mat3 shore_spray_frame(vec3 outward) {
     return mat3(tangent, WORLD_UP, outward);
 }
 
-mat3 spray_pose_frame(vec3 outward, vec3 eye_axis) {
-    if (lane == SPRAY_RING) return mat3(1.0);
-    if (surge_sheet() || lane == SURGE_WATER_BODY || mist_lane()) return shore_spray_frame(outward);
-    return spray_frame(eye_axis, outward);
-}
-
 struct SheetPose {
     vec2 uv;
     vec3 world;
@@ -204,8 +198,10 @@ struct SheetPose {
     float clearance;
 };
 
-SheetPose position_sheet(vec3 origin, vec3 outward, mat3 frame, vec3 wind, float age, vec2 uv) {
-    vec3 offset = spray_offset(uv, origin, outward, frame, wind, age);
+SheetPose position_sheet(vec3 origin, vec3 outward, inout mat3 frame, vec3 wind, float age, vec2 uv, mat4 inv_view, mat4 projection) {
+    vec3 offset;
+    if (surge_sheet()) offset = view_curtain_offset(uv, origin, outward, wind, age, inv_view, projection, frame);
+    else offset = spray_offset(uv, origin, outward, frame, wind, age);
     vec3 point = origin + offset;
     vec3 coast = (coast_from_world * vec4(point, 1.0)).xyz;
     if (surge_sheet()) {
@@ -288,7 +284,7 @@ vec3 emission_normal(vec2 aligned, vec3 original) {
 }
 
 // Each patch follows a different parcel on the crest. Only its thin spray fringe turns toward the eye.
-SprayDrawPose project_foam_card(vec3 origin, vec3 outward, float age, int card, inout vec2 corner, mat3 frame, mat4 view, mat4 projection) {
+SprayDrawPose project_foam_card(vec3 origin, vec3 outward, float age, int card, inout vec2 corner, mat4 inv_view, mat4 view, mat4 projection) {
     float across = 0.20 + 0.48 * float(card) + 0.13 * seed;
     vec2 lip = baked_lip_uv(across, life);
     vec2 span = mix(vec2(0.22, 0.32), vec2(0.33, 0.25), fract(seed + 0.61 * float(card)));
@@ -296,6 +292,7 @@ SprayDrawPose project_foam_card(vec3 origin, vec3 outward, float age, int card, 
     vec3 offset = surge_offset(wing_lip_uv(center, life), outward, local_wind(origin), age, life);
     float plume = sin(PI * life) * (0.35 + 0.65 * throw_scale);
     offset += plume * (outward * (0.45 + 0.70 * float(card)) + WORLD_UP * (0.58 - 0.25 * float(card)));
+    mat3 frame = water_card_frame(origin + offset, outward, float(card), inv_view, projection);
     vec2 patch = (corner - 0.5) * span;
     vec2 meters = patch * surge_dimensions();
     vec3 world = origin + offset + frame[0] * meters.x - frame[1] * meters.y;
@@ -306,30 +303,39 @@ SprayDrawPose project_foam_card(vec3 origin, vec3 outward, float age, int card, 
     return SprayDrawPose(projection * vec4(point, 1.0), point, mat3(view) * frame, vec3(center + patch, 0.0), vec4(coast, clearance));
 }
 
+SprayDrawPose project_mist(MistPose mist, vec2 uv, mat3 frame, mat4 view, mat4 projection, mat4 inv_projection) {
+    mat3 axes = mat3(view) * frame;
+    vec3 center = (view * vec4(mist.center, 1.0)).xyz;
+    vec3 point;
+    vec4 clip = position_mist(uv, center, mist.radii, axes, projection, inv_projection, point);
+    return SprayDrawPose(clip, point, axes, mist.radii, vec4(center, mist.center.y - mist.loft));
+}
+
 SprayDrawPose project_spray(vec3 origin, vec3 shore_normal, SprayInstance strike, inout vec2 mesh_uv, int vertex_id, vec2 cell,
         mat4 view, mat4 inv_view, mat4 projection, mat4 inv_projection) {
     vec3 outward = emission_normal(strike.aligned_outward, shore_normal);
-    mat3 frame = spray_pose_frame(outward, normalize(inv_view[2].xyz));
+    mat3 frame = shore_spray_frame(outward);
     if (lane == SURGE_WATER_BODY) return project_water_body(origin, outward, strike.age, vertex_id, frame, view, projection, mesh_uv);
     if (lane == SURGE_FOAM_CARD)
-        return project_foam_card(origin, outward, strike.age, (vertex_id - BODY_VERTICES) / 4 - MAX_RIM_DROPS, mesh_uv, frame, view, projection);
+        return project_foam_card(origin, outward, strike.age, (vertex_id - BODY_VERTICES) / 4 - MAX_RIM_DROPS, mesh_uv, inv_view, view, projection);
     if (lane == SURGE_RIM_DROP) {
         ivec2 pixel = ivec2(floor(cell + float(SPRAY_FIELD_SIDE) * 0.5));
         int id = (vertex_id - BODY_VERTICES) / 4;
-        return project_rim_drop(origin, outward, strike.age, id, spray_seed(pixel, strike.record.contact.x), mesh_uv, frame, view, projection);
+        return project_rim_drop(origin, outward, strike.age, id, spray_seed(pixel, strike.record.contact.x), mesh_uv,
+            spray_frame(inv_view[2].xyz, outward), view, projection);
     }
-    mat3 view_axes = mat3(view) * frame;
     vec3 wind = local_wind(origin);
     if (mist_lane()) {
         MistPose mist = lane == SURGE_VEIL ? landing_mist(origin, outward, wind, strike.age) : impact_mist(origin, outward, wind, strike.age);
-        vec3 center = (view * vec4(mist.center, 1.0)).xyz;
-        vec3 point;
-        vec4 clip = position_mist(mesh_uv, center, mist.radii, view_axes, projection, inv_projection, point);
-        return SprayDrawPose(clip, point, view_axes, mist.radii, vec4(center, mist.center.y - mist.loft));
+        return project_mist(mist, mesh_uv, frame, view, projection, inv_projection);
     }
-    SheetPose pose = position_sheet(origin, outward, frame, wind, strike.age, mesh_uv);
+    if (lane == SPRAY_COLUMN)
+        frame = water_card_frame(origin + WORLD_UP * column_pivot_height(sheet_size().y), outward, float(lane), inv_view, projection);
+    else if (lane == SPRAY_RING) frame = mat3(1.0);
+    else if (!surge_sheet()) frame = spray_frame(inv_view[2].xyz, outward);
+    SheetPose pose = position_sheet(origin, outward, frame, wind, strike.age, mesh_uv, inv_view, projection);
     vec3 point = (view * vec4(pose.world, 1.0)).xyz;
-    return SprayDrawPose(projection * vec4(point, 1.0), point, view_axes, vec3(pose.uv, 0.0), vec4(pose.coast, pose.clearance));
+    return SprayDrawPose(projection * vec4(point, 1.0), point, mat3(view) * frame, vec3(pose.uv, 0.0), vec4(pose.coast, pose.clearance));
 }
 
 float spray_part_weight(float distance_m, vec4 contact) {
@@ -358,6 +364,15 @@ vec3 sheet_or_volume_coordinates(vec3 coordinates, vec3 origin, float distance_m
     return coordinates;
 }
 
+float crest_lace_layer(vec2 cell, float birth, int panel) {
+    ivec2 address = ivec2(floor(cell + float(SPRAY_FIELD_SIDE) * 0.5));
+    float pick = spray_seed(address, birth);
+    int count = textureSize(crest_lace_variants, 0).z;
+    int first = int(pick * float(count));
+    int shift = 1 + int(fract(pick * 31.73) * float(count - 1));
+    return float((first + panel * shift) % count);
+}
+
 void vertex() {
     CrestInput source = crest_input(INSTANCE_CUSTOM, MODEL_MATRIX);
     POSITION = CULLED_SPRAY_POSITION;
@@ -380,6 +395,8 @@ void vertex() {
             vec2 uv = surge_sheet() ? surge_cutout_uv(VERTEX_ID % SHEET_VERTEX_COUNT) : (lane == SPRAY_COLUMN ? UV : UV2);
             SprayDrawPose pose = project_spray(origin, source.outward, strike, uv, VERTEX_ID, source.custom.xy, VIEW_MATRIX, INV_VIEW_MATRIX, PROJECTION_MATRIX, INV_PROJECTION_MATRIX);
             UV = uv;
+            if (lane == SURGE_FOAM_CARD || surge_sheet())
+                UV2.x = crest_lace_layer(source.custom.xy, strike.record.contact.x, lane == SURGE_FOAM_CARD ? card : lane - SURGE_LEAD);
             sheet_frame = pose.frame;
             spray_uv_or_mist_radii = sheet_or_volume_coordinates(pose.uv_or_radii, origin, distance_m, strike.record.contact, source.custom);
             spray_contact_or_mist_center = pose.contact_or_center;
@@ -540,17 +557,23 @@ float whitewater_fringe(vec2 uv, vec2 billow) {
     return smoothstep(0.0, WHITEWATER_FRINGE_UV, edge - erosion);
 }
 
-float whitewater_density(float baked, vec2 uv, vec3 coast, float distance_m) {
+float whitewater_density(float baked, vec2 uv, vec3 coast, float distance_m, float layer) {
     float detail_weight = 1.0 - smoothstep(WHITEWATER_DETAIL_RANGE_M.x, WHITEWATER_DETAIL_RANGE_M.y, distance_m);
     if (detail_weight <= 0.0) return baked;
     float pixel_m = max(length(dFdx(coast)), length(dFdy(coast)));
     float resolved = 1.0 - smoothstep(WHITEWATER_FILTER_M.x, WHITEWATER_FILTER_M.y, pixel_m);
     if (resolved <= 0.0) return baked;
-    vec3 flow = coast * vec3(0.28, 0.21, 0.36) + vec3(0.21, 0.43, 0.17) * seed;
+    // Turning a frozen sheet toward a new observer must not advect its foam through world-space noise.
+    vec2 water = surge_plane(uv, surge_dimensions());
+    vec3 flow = vec3(water * vec2(0.28, 0.21), 0.0) + vec3(0.21, 0.43, 1.17) * seed;
     flow.y -= 0.18 * life;
     vec2 billow = texture(spray_billows, flow).rg;
     float folds = smoothstep(0.31, 0.68, billow.r + 0.21 * (billow.g - 0.5));
     float froth = mix(0.28, 1.14, folds) * mix(0.75, 1.12, billow.g) * whitewater_fringe(uv, billow);
+    float fringe = smoothstep(0.12, 0.60, surge_crown(uv.y)) * (1.0 - smoothstep(0.12, 0.80, baked));
+    vec2 lace_uv = (uv - vec2(0.5, ATLAS_WATERLINE_V)) * vec2(1.25, 1.10) + vec2(0.5, 0.94);
+    float lace = texture(crest_lace_variants, vec3(lace_uv + (billow - 0.5) * 0.045, layer)).a;
+    froth *= mix(1.0, mix(0.62, 1.19, lace), fringe);
     return mix(baked, min(1.0, baked * froth), detail_weight * resolved);
 }
 
@@ -558,12 +581,12 @@ SheetSample soft_spray_sample(float density) {
     return SheetSample(density, SOFT_SPRAY_POSITIVE_LIGHT, SOFT_SPRAY_NEGATIVE_LIGHT, vec3(0.0, 0.0, 1.0), 0.0);
 }
 
-SheetSample sample_sheet(vec3 view_point, vec3 view) {
+SheetSample sample_sheet(vec3 view_point, vec3 view, float lace_layer) {
     vec2 uv = spray_uv();
     float distance_m = length(view_point);
     if (surge_sheet()) {
         SheetSample sheet = folded_surge(uv, distance_m, view);
-        sheet.density = whitewater_density(sheet.density, uv, spray_contact_or_mist_center.xyz, distance_m);
+        sheet.density = whitewater_density(sheet.density, uv, spray_contact_or_mist_center.xyz, distance_m, lace_layer);
         return sheet;
     }
     if (lane == SPRAY_COLUMN) return impact_column(uv, distance_m, view);
@@ -631,10 +654,10 @@ float spray_contact_alpha() {
     return water * smoothstep(SHORE_SOFT_CONTACT_M.x, SHORE_SOFT_CONTACT_M.y, gap);
 }
 
-float sheet_coverage(vec2 screen, vec3 view_point, vec3 view, mat4 inv_projection, out SheetSample sheet) {
+float sheet_coverage(vec2 screen, vec3 view_point, vec3 view, mat4 inv_projection, float lace_layer, out SheetSample sheet) {
     vec2 uv = spray_uv();
     if (surge_sheet() && (any(lessThan(uv, vec2(0))) || any(greaterThan(uv, vec2(1))))) discard;
-    sheet = sample_sheet(view_point, view);
+    sheet = sample_sheet(view_point, view, lace_layer);
     float coverage = sheet.density * spray_envelope() * spray_activity;
     if (coverage < MIN_SPRAY_ALPHA) discard;
     coverage *= spray_contact_alpha();
@@ -677,9 +700,9 @@ vec3 rim_drop_normal() {
 }
 
 float airborne_surface(vec2 screen, vec3 pixel, vec3 point, vec3 view, mat4 inv_projection, mat4 inv_view,
-        mat4 view_matrix, mat4 projection, out SheetSample sheet, out MistLighting mist, inout float depth) {
+        mat4 view_matrix, mat4 projection, float lace_layer, out SheetSample sheet, out MistLighting mist, inout float depth) {
     mist = MistLighting(0.0, 0.0, 1.0);
-    if (!mist_lane()) return sheet_coverage(screen, point, view, inv_projection, sheet);
+    if (!mist_lane()) return sheet_coverage(screen, point, view, inv_projection, lace_layer, sheet);
     MistTrace trace;
     float alpha = mist_coverage(screen, ivec2(pixel.xy), inv_projection, inv_view, view_matrix, projection, trace, depth);
     sheet = soft_spray_sample(trace.opacity);
@@ -702,12 +725,12 @@ float body_coverage(float opacity, vec2 screen, float view_z, mat4 inv_projectio
     return opacity * contact * part_weight * spray_activity * smoothstep(0.0, 0.065, life) * (1.0 - smoothstep(0.88, 1.0, life));
 }
 
-vec4 foam_card_lace(vec2 uv) {
+vec4 foam_card_lace(vec2 uv, float layer) {
     vec2 local = 2.0 * uv - 1.0;
     float returning = wing_fall(life);
     vec2 stretch = mix(vec2(1.15, 1.05), vec2(0.91, 1.17), returning);
     vec2 fold = vec2(0.08 * local.y, -0.12 * local.x * local.x) * sin(life * TAU + seed);
-    vec4 lace = texture(crest_lace, 0.5 + 0.5 * (local * stretch + fold));
+    vec4 lace = texture(crest_lace_variants, vec3(0.5 + 0.5 * (local * stretch + fold), layer));
     vec2 edge = smoothstep(vec2(0.0), vec2(0.16), 1.0 - abs(local));
     lace.a *= edge.x * edge.y;
     return lace;
@@ -728,14 +751,14 @@ void fragment() {
         positive_light = vec4(body.positive, body.foam);
         negative_light = vec4(body.negative, 0.0);
     } else {
-        ALPHA = airborne_surface(SCREEN_UV, FRAGCOORD.xyz, VERTEX, VIEW, INV_PROJECTION_MATRIX, INV_VIEW_MATRIX, VIEW_MATRIX, PROJECTION_MATRIX, sheet, mist, depth);
+        ALPHA = airborne_surface(SCREEN_UV, FRAGCOORD.xyz, VERTEX, VIEW, INV_PROJECTION_MATRIX, INV_VIEW_MATRIX, VIEW_MATRIX, PROJECTION_MATRIX, UV2.x, sheet, mist, depth);
         if (water_sheet()) NORMAL = relit_spray_normal(sheet.normal);
         else if (lane == SURGE_RIM_DROP) NORMAL = rim_drop_normal();
         positive_light = vec4(sheet.positive, mist_lane() ? mist.direct : (lane == SURGE_RIM_DROP ? 1.0 : sheet.wet_core));
         negative_light = vec4(sheet.negative, mist.weight);
         ALBEDO = spray_albedo(sheet);
         if (lane == SURGE_FOAM_CARD) {
-            vec4 lace = foam_card_lace(UV);
+            vec4 lace = foam_card_lace(UV, UV2.x);
             ALPHA *= lace.a;
             ALBEDO *= mix(vec3(0.32), vec3(1.0), lace.rgb);
         }

@@ -77,7 +77,7 @@ BreakerSkin breaker_skin(vec2 uv, AdvectedSprayFrames frames, float thickness, f
     float lip = smoothstep(0.08, 0.72, surge_crown(uv.y));
     vec2 lace_uv = (uv - vec2(0.5, ATLAS_WATERLINE_V)) * vec2(1.31, 1.12) + vec2(0.50, 0.93);
     lace_uv += 0.045 * sin(vec2(5.2 * uv.y + seed, 4.6 * uv.x) - 3.1 * life) - 0.65 * frames.velocity;
-    vec4 lace = texture(crest_lace, lace_uv);
+    vec4 lace = texture(crest_lace_variants, vec3(lace_uv, 0.0));
     float white = lace.a * smoothstep(0.19, 0.86, lace.g) * (0.3 + 0.7 * lip);
     float aeration = 0.39 * lip + 0.22 * max(0.0, upward) + 0.21 * (1.0 - thickness) + 0.38 * strand.r - 0.25 * section.g;
     float foam = smoothstep(0.23, 0.79, aeration + 0.48 * white) * section.r;

@@ -83,8 +83,10 @@ internal sealed class CoastalSprayDraw : IDisposable
         if (atlas.GetWidth() != 2 * CoastalSurgeCrests.BodyVertices || atlas.GetHeight() != SurgeForms * FramesPerSurge)
             throw new InvalidOperationException($"Unexpected coastal water surface atlas size {atlas.GetSize()}.");
         material.SetShaderParameter("surge_body", atlas);
-        material.SetShaderParameter("crest_lace", GD.Load<Texture2D>(AssetRoot + "art/crest_lace.png")
-            ?? throw new InvalidOperationException("Missing translucent crest spray texture."));
+        var lace = GD.Load<CompressedTexture2DArray>(AssetRoot + "art/crest_lace_variants.png")
+            ?? throw new InvalidOperationException("Missing translucent crest spray textures.");
+        if (lace.GetLayers() < 2) throw new InvalidOperationException("Each crest needs two distinct spray shapes.");
+        material.SetShaderParameter("crest_lace_variants", lace);
     }
 
     private static ArrayMesh Cutout()

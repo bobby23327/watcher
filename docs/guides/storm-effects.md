@@ -35,6 +35,8 @@
 
 近景浪击的水核是闭合网格。离线从三维粒子质量场取 23 道沿岸截面，每道沿 24 个方向重建水体边界，每个水体共 554 个顶点、1,104 个三角形。水核与白沫图集从上冲到回落使用同一浪龄。顶点与浪唇锚点按烘焙采样的实际时间平滑变速，回落时按场景尺度补足烘焙轨迹与重力下坠的差值。水核越靠近浪唇越薄，密度和光流贴图控制夹气泡沫与液丝。两片朝向观察者的飞沫分别取浪脊两侧的局部纹理，随各自的浪唇移动，沿海侧错开深度并先后扬起。退浪时根部按实时波面向下延伸，留出 0.24 m 的水下搭接余量。[三维水体重建](../../world/weather/shore_impact/authoring/bake_surge_body.py) · [上冲和下落轨迹](../../world/weather/shore_impact/coastal_surge_fall.gdshaderinc) · [水体顶点与着色](../../world/weather/shore_impact/coastal_spray_body.gdshaderinc)
 
+FLIP 水柱、主水帘、侧帘与浪冠飞沫分别绕自己的水体锚点朝向观察相机，各自保留少量朝海及沿岸偏角。侧看时水帘收窄，俯看时露出浪冠厚度。海面回沫仍沿水面运动。六种透明碎浪存在同一张数组纹理里，撞击格点和出生时间决定选层，同一道浪的两片飞沫使用不同层。新增形态时按整层导入，让各层独立生成 mipmap。[朝向与锚点](../../world/weather/shore_impact/coastal_spray_facing.gdshaderinc) · [碎浪素材](../media/shore-spray-shapes.jpg) · [环绕对照](../tasks/shore-facing-sheets.md)
+
 相机周围 5 × 5 个 32 m 方格各选最多两道浪击，按能量、距离和波龄排序。状态按固定岸区保存，每格另留两个位置给换出中的浪。换位时用约 0.20 秒的实际显示时间交接，三维水体和水帘使用同一权重。相机折返时从当前权重反向过渡，连续换位时等待空位的浪仍绘制水帘。40–64 m 的距离渐变和名额渐变相乘。波钟冻结时相机仍可完成交接，回拨时重新选择浪击。[近景选择](../../world/weather/shore_impact/select_coastal_crests.glsl) · [三维与水帘的混合](../../world/weather/shore_impact/coastal_spray_surface.gdshaderinc) · [名额交接回归](../../tests/ShoreCrestHandoffTest.cs)
 
 三维浪体与水帘共用 4.5 × 4.7 m 到 23 × 9.5 m 的标称宽高，再按形态与图集轮廓塑形。海侧与沿岸偏移减小，水帘主体接近竖直，浪尖保留少量卷折。普通水柱的标称高度为 1.5–5.4 m。40 m 内从浪冠和侧翼释放碎滴，继承浪唇速度并按粒径受风。弹道数量随强度从 24 增至最多 180。D3D12 与 Vulkan 共用近景选择表和三个撞击历史槽。[近景批次](../../world/weather/shore_impact/CoastalSurgeCrests.cs) · [水帘与浪体的尺寸](../../world/weather/shore_impact/coastal_spray_motion.gdshaderinc) · [碎滴运动](../../world/weather/shore_impact/coastal_spray_rim.gdshaderinc)

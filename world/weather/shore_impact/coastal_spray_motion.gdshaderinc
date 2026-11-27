@@ -67,12 +67,17 @@ vec3 surge_wing(vec2 plane, float across, float crown, vec3 outward, vec3 wind, 
     return tangent * (plane.x + surge_side() * spread) + WORLD_UP * height + outward * curl + wind_drift;
 }
 
+vec2 surge_plane(vec2 uv, vec2 dimensions) {
+    vec2 plane = vec2(uv.x - 0.5, ATLAS_WATERLINE_V - uv.y) * dimensions;
+    plane.x *= mix(1.0, UPPER_WING_WIDTH, smoothstep(0.10, 0.72, surge_crown(uv.y)));
+    return plane;
+}
+
 vec3 surge_offset(vec2 uv, vec3 outward, vec3 wind, float age, float progress) {
     vec2 dimensions = surge_dimensions();
-    vec2 plane = vec2(uv.x - 0.5, ATLAS_WATERLINE_V - uv.y) * dimensions;
+    vec2 plane = surge_plane(uv, dimensions);
     float crown = surge_crown(uv.y);
     float across = clamp(uv.x * 2.0 - 1.0, -1.0, 1.0);
-    plane.x *= mix(1.0, UPPER_WING_WIDTH, smoothstep(0.10, 0.72, crown));
     float apex = surge_apex(surge_variant()).x;
     float falling = surge_fall_seconds(age, progress, apex);
     vec3 wing = surge_wing(plane, across, crown, outward, wind, age, progress);
