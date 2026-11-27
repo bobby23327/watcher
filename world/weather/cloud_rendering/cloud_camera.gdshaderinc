@@ -2,7 +2,7 @@ layout(std140, set=0, binding=0) uniform CloudCamera {
 	mat4 world_from_clip;
 	mat4 previous_world_from_clip;
 	mat4 previous_clip_from_world;
-	vec4 eye_m;
+	vec4 eye_m; // Observer XYZ in metres, wall travel since the prior view in km.
 	vec4 previous_eye_m;
 	vec4 flow_km; // Deck XZ, convective cell XZ.
 	vec4 temporal; // Checkerboard phase, blue-noise time slice, blue-noise mode, orthographic projection.

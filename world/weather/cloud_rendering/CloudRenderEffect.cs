@@ -14,7 +14,7 @@ public partial class CloudRenderEffect : CompositorEffect
     internal enum HistoryReset
     {
         None, NewView, FrameGap, Reflection, Size, Weather, Jitter, Flash,
-        CloudClock, CloudDrift, StormCell, Sun, Camera, Projection,
+        CloudClock, CloudDrift, StormCell, Sun, Camera, Projection, CloudWall,
     }
 
     private const int CameraFloats = 80;
@@ -24,6 +24,7 @@ public partial class CloudRenderEffect : CompositorEffect
     private const float CutDistanceSquared = 80f * 80f;
     private const float KilometersPerMeter = 0.001f;
     private static readonly StringName StormCell = "storm_cell";
+    private static readonly StringName WallFront = "cloud_wall_front";
     private static readonly StringName Drift = "cloud_drift";
     private static readonly StringName Sun = "solar_direction";
     private static readonly StringName Clock = "cloud_clock";
@@ -56,7 +57,7 @@ public partial class CloudRenderEffect : CompositorEffect
     private readonly record struct ViewHistory(uint GlobalFrame, int Sequence, Motion Weather, Transform3D Eye,
         Projection Clip, Projection WorldToClip, Projection ClipToWorld, Vector2I Size, bool Reflection,
         CloudRenderGpu.ViewPass[] Passes, CloudBlueNoise.Cursor Noise);
-    private readonly record struct Motion(Vector2 Drift, Vector2 Cell, Vector3 Sun, float Clock, float Flash,
+    private readonly record struct Motion(Vector2 Drift, Vector2 Cell, Vector4 Wall, Vector3 Sun, float Clock, float Flash,
         Vector3 FlashPosition, int Revision, JitterMode Jitter);
 
     [Export]
@@ -83,7 +84,7 @@ public partial class CloudRenderEffect : CompositorEffect
         var storm = sky.GetShaderParameter(StormCell).AsVector4();
         frame.Environment = environment.GetRid();
         frame.Background = environment.BackgroundEnergyMultiplier;
-        frame.Weather = new(sky.GetShaderParameter(Drift).AsVector2(), new(storm.X, storm.Y),
+        frame.Weather = new(sky.GetShaderParameter(Drift).AsVector2(), new(storm.X, storm.Y), sky.GetShaderParameter(WallFront).AsVector4(),
             sky.GetShaderParameter(Sun).AsVector3(), sky.GetShaderParameter(Clock).AsSingle(),
             sky.GetShaderParameter(Lightning).AsSingle(), sky.GetShaderParameter(LightningPosition).AsVector3(), _revision, JitterSampling);
         frame.Beam = beam;
@@ -183,6 +184,8 @@ public partial class CloudRenderEffect : CompositorEffect
         var old = previous.Weather;
         if (old.Revision != frame.Revision) return HistoryReset.Weather;
         if (old.Jitter != frame.Jitter) return HistoryReset.Jitter;
+        if (frame.Wall.W != old.Wall.W || (frame.Wall.W > 0f && (frame.Wall.X != old.Wall.X
+            || frame.Wall.Y != old.Wall.Y || Mathf.Abs(frame.Wall.Z - old.Wall.Z) > 0.10f))) return HistoryReset.CloudWall;
         if (old.Flash != frame.Flash || (frame.Flash > 0f && old.FlashPosition != frame.FlashPosition))
             return HistoryReset.Flash;
         if (!(Mathf.Abs(frame.Clock - old.Clock) <= MaxCloudClockDelta)) return HistoryReset.CloudClock;
@@ -205,7 +208,7 @@ public partial class CloudRenderEffect : CompositorEffect
         Matrix(values[32..], previous.WorldToClip);
         var a = current.Eye.Origin;
         var b = previous.Eye.Origin;
-        CloudShaderSource.Copy(values[48..], new(a.X, a.Y, a.Z, 0));
+        CloudShaderSource.Copy(values[48..], new(a.X, a.Y, a.Z, current.Weather.Wall.Z - previous.Weather.Wall.Z));
         CloudShaderSource.Copy(values[52..], new(b.X, b.Y, b.Z, 0));
         var drift = current.Weather.Drift - previous.Weather.Drift;
         var cell = current.Weather.Cell - previous.Weather.Cell;
