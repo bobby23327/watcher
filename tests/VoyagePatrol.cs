@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 public partial class VoyagePatrol : AsyncSceneTest
 {
     private const string GameScene = "res://game/main.tscn";
+    private const string HomeLandingScene = "res://world/voyage/island/station_landing.tscn";
     private const string Use = "patrol_interact";
     private const string Tie = "voyage_tie";
     private const string Tune = "voyage_beacon";
@@ -29,6 +30,8 @@ public partial class VoyagePatrol : AsyncSceneTest
 
     protected override async Task RunTest()
     {
+        var homeLanding = GD.Load<PackedScene>(HomeLandingScene)
+            ?? throw new InvalidOperationException($"Cannot load the home landing fixture {HomeLandingScene}.");
         try
         {
             await OpenPatrol();
@@ -53,6 +56,7 @@ public partial class VoyagePatrol : AsyncSceneTest
             string path = ProjectSettings.GlobalizePath(_savePath);
             File.Delete(path);
             File.Delete(path + ".bak");
+            GC.KeepAlive(homeLanding);
         }
     }
 
