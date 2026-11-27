@@ -23,6 +23,10 @@ INK = "#243a3a"
 FILM_FPS = 12
 SEA_OVERVIEW_FRAME = (0.19, 0.13, 0.85, 0.79)
 SUMMIT_OVERVIEW_FRAME = (0.13, 0.10, 0.87, 0.84)
+WINDOW_REVIEW_VIEWS = (
+    ("cliff-oblique", "外海望向岩窗", (0.035, 0.04, 0.935, 0.94)),
+    ("summit", "峰顶回望", SUMMIT_OVERVIEW_FRAME),
+)
 
 
 def read_options():
@@ -31,6 +35,7 @@ def read_options():
     parser.add_argument("destination", type=Path)
     parser.add_argument("--font", type=Path, default=Path("C:/Windows/Fonts/msyh.ttc"))
     parser.add_argument("--ffmpeg", type=Path, help="also encode uninterrupted walk films")
+    parser.add_argument("--window-before", type=Path, help="previous B captures for a fixed-camera comparison")
     return parser.parse_args()
 
 
@@ -59,6 +64,13 @@ def make_sheet(source, destination, font_path):
     sheet.save(destination / "compare.webp", quality=91, method=6)
 
 
+def crop_view(path, frame, size):
+    with Image.open(path) as image:
+        width, height = image.size
+        bounds = tuple(round(value * extent) for value, extent in zip(frame, (width, height, width, height)))
+        return image.crop(bounds).convert("RGB").resize(size, Image.Resampling.LANCZOS)
+
+
 def make_location_strip(source, destination, font_path, view, filename, frame):
     tile = (640, 360)
     width = tile[0] * len(CANDIDATES) + GUTTER * (len(CANDIDATES) + 1)
@@ -66,14 +78,26 @@ def make_location_strip(source, destination, font_path, view, filename, frame):
     draw = ImageDraw.Draw(page)
     font = ImageFont.truetype(str(font_path), 28)
     for col, (case, name) in enumerate(CANDIDATES):
-        with Image.open(source / case / f"{view}.png") as photograph:
-            width, height = photograph.size
-            bounds = tuple(round(value * extent) for value, extent in zip(frame, (width, height, width, height)))
-            picture = photograph.crop(bounds).convert("RGB").resize(tile, Image.Resampling.LANCZOS)
+        picture = crop_view(source / case / f"{view}.png", frame, tile)
         x = GUTTER + col * (tile[0] + GUTTER)
         page.paste(picture, (x, GUTTER))
         draw.text((x, tile[1] + GUTTER + 7), name, font=font, fill=INK)
     page.save(destination / filename, quality=92, method=6)
+
+
+def make_window_revision(before, after, destination, font_path):
+    size = (800, 450)
+    row_height = size[1] + LABEL_HEIGHT + GUTTER
+    page = Image.new("RGB", (2 * size[0] + 3 * GUTTER, 2 * row_height + GUTTER), BACKGROUND)
+    draw = ImageDraw.Draw(page)
+    font = ImageFont.truetype(str(font_path), 26)
+    for row, (view, label, frame) in enumerate(WINDOW_REVIEW_VIEWS):
+        y = GUTTER + row * row_height
+        for col, (directory, stage) in enumerate(((before, "原坡面"), (after, "重塑后"))):
+            x = GUTTER + col * (size[0] + GUTTER)
+            draw.text((x, y), f"{label} · {stage}", font=font, fill=INK)
+            page.paste(crop_view(directory / f"{view}.png", frame, size), (x, y + LABEL_HEIGHT))
+    page.save(destination / "window-erosion.webp", quality=93, method=6)
 
 
 def encode_film(executable, directory, output):
@@ -98,6 +122,8 @@ def main():
     make_sheet(options.source, options.destination, options.font)
     make_location_strip(options.source, options.destination, options.font, "sea", "sea-approaches.webp", SEA_OVERVIEW_FRAME)
     make_location_strip(options.source, options.destination, options.font, "summit", "summits.webp", SUMMIT_OVERVIEW_FRAME)
+    if options.window_before:
+        make_window_revision(options.window_before, options.source / "window", options.destination, options.font)
     if options.ffmpeg:
         for case, _ in CANDIDATES:
             encode_film(options.ffmpeg, options.source / case, options.destination / f"{case}-walk.mp4")

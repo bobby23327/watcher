@@ -1,6 +1,14 @@
-# 新双岛三案实机选型
+# 新双岛 · B 穿空巨壁
 
-**三案的主灯塔均坐落在整对岛的最高天然岩顶。** 从内港仰望可见峰顶灯室。主路绕行山腰、穿过悬廊抵达对岸观测站。登顶支路从主路分出，通向石塔和灯室。主塔自身约高 30.8 米，对岸气象塔约高 12.5 米。以下开发场景供选型，入选方案用于重建正式守望站。
+**入选方案为 [B · 穿空巨壁](../../prototypes/twin_review/window.tscn)。** 主灯塔建在双岛最高的百米岩冠。内港有两条去路，一条沿西岸跨过钢悬廊到对岸观测站，一条转入背海山沟登上灯室。主灯塔高约 30.8 米，对岸气象塔约高 12.5 米。
+
+![同机位对照穿空巨壁的迎海面和登顶路](../media/twin-graybox/window-erosion.webp)
+
+B 案的迎海坡由开裂的西拱脚、较高的灯塔岩柱和两者之间的低鞍组成。登塔路从港边转入背坡，在沟槽之间折返。码头、跨峡钢桥和塔身外梯保留清楚的人工轮廓，山路则沿裸岩通过，陡处能看到局部凿阶和短扶手。
+
+地形分两步生成。先确定岩窗、山脊、岸脚和可走的路线，再在实际三角网上沿节理、弱岩层和潮间带向内削岩。网格在离线烘焙时定型；游戏内的岩面、物理碰撞和测绘剖面使用同一批三角形。
+
+## 三种双岛的海上轮廓
 
 ![三种双岛从海上接近时的实际轮廓](../media/twin-graybox/sea-approaches.webp)
 
@@ -9,7 +17,7 @@
 | 场景 | 主线普通步行 | 选型重点 | 测绘和实走 |
 | --- | ---: | --- | --- |
 | [A · 错刃海门](../../prototypes/twin_review/blades.tscn) | 119.38 秒 | 主灯塔立在倾斜刀峰的顶端。登顶路沿西崖绕过北侧风口，回头可见悬廊横跨水道。 | [平面与剖面](../media/twin-graybox/blades-survey.png) · [连续走查](../media/twin-graybox/blades-walk.mp4) |
-| [B · 穿空巨壁](../../prototypes/twin_review/window.tscn) | 112.40 秒 | 从海面能同时看见岩窗和它上方的灯塔。登顶路沿窗侧抬升，越过窗顶后抵达塔基。 | [平面与剖面](../media/twin-graybox/window-survey.png) · [连续走查](../media/twin-graybox/window-walk.mp4) |
+| [B · 穿空巨壁](../../prototypes/twin_review/window.tscn) | 112.82 秒 | 从外海看，左侧断崖与右侧灯塔岩柱围出通透的岩窗，桥身从洞中露出。登顶路绕入岩柱背后。 | [平面与剖面](../media/twin-graybox/window-survey.png) · [连续走查](../media/twin-graybox/window-walk.mp4) |
 | [C · 折峡叠峰](../../prototypes/twin_review/fold.tscn) | 129.83 秒 | 灯塔立在折峡的西侧主峰。工作艇顺两排岩脊之间的水道转弯，进港后可从山鞍沿外海侧登顶。 | [平面与剖面](../media/twin-graybox/fold-survey.png) · [连续走查](../media/twin-graybox/fold-walk.mp4) |
 
 ## 打开与操作
@@ -21,7 +29,7 @@
 & .\tools\godot.ps1 res://prototypes/twin_review/window.tscn
 ```
 
-- **步行与登塔**。WASD 行走，鼠标观察。沿内港主路上到山腰，在岔口转上登顶支路。到达峰顶后沿塔外螺旋步道登上环廊，再从灯室开口入内。继续走山腰主路则能跨过钢悬廊，到达对岸观测站。
+- **步行与登塔**。WASD 行走，鼠标观察。在 B 案，离开泊位后沿右手的岸路绕向灯塔岩柱背面，循沟中折返的石径登顶，再沿塔外螺旋步道走进灯室。左侧的主路经钢悬廊通往对岸观测站。
 - **潮洞**。Y 在低潮 −0.9 米和高潮 +0.9 米间切换。沿观测岛下行支路走到低位洞口和洞内高台。海面、玩家泳态和工作艇浮力使用同一潮位。
 - **驾艇**。在出生泊位按 E 驾驶，T 解缆，W/S 推进或倒车，A/D 转向，R 起锚或下锚。返航后靠近泊位减速，T 系缆，E 上岸。自由航行时按 E 离开驾驶位。入水后可在船尾登梯，Home 会将人和船一起送回起始泊位。
 
@@ -36,10 +44,10 @@
 | 双岛最高岩面与塔基海拔 | 100.00 米 | 100.00 米 | 101.00 米 |
 | 塔尖海拔 | 130.78 米 | 130.78 米 | 131.78 米 |
 | 工作艇峡道往返 | 106.35 秒 | 116.03 秒 | 113.67 秒 |
-| 从山腰经峰顶进入灯室 | 160.30 秒 | 170.13 秒 | 156.22 秒 |
-| 低潮步行至洞内高台 | 46.37 秒 | 67.70 秒 | 63.57 秒 |
-| 洞内岩顶净高 | 5.56 米 | 5.64 米 | 6.23 米 |
-| 高潮撤回主路期间的游泳时间 | 4.05 秒 | 6.05 秒 | 6.42 秒 |
+| 从主路岔口经峰顶进入灯室 | 160.30 秒 | 196.83 秒 | 156.22 秒 |
+| 低潮步行至洞内高台 | 46.37 秒 | 67.80 秒 | 63.57 秒 |
+| 洞内岩顶净高 | 5.56 米 | 6.50 米 | 6.23 米 |
+| 高潮撤回主路期间的游泳时间 | 4.05 秒 | 6.07 秒 | 6.42 秒 |
 
 三案共用固定白昼光照、静水动力和 74° 视野。岩体、建筑和路面都使用有碰撞的实尺灰盒。剪影隐藏建筑、船和海面，仅保留平均水线以上的岩体。测绘图用同一尺幅，从实际三角网提取，而走查录像来自正式角色的连续物理步进。每段视频按实际时间播放。
 
@@ -49,19 +57,30 @@
 
 ## 可复现验证
 
-在对应 worktree 根目录运行。将 `blades` 换成 `window` 或 `fold` 可复测另一案。在 PowerShell 中用引号保留传给 Godot 的参数分隔符。
+在对应 worktree 根目录运行。下列命令复测入选的 B 案。通行检查中的 `window` 也可换成 `blades` 或 `fold`。在 PowerShell 中用引号保留传给 Godot 的参数分隔符。
 
 ```powershell
-& .\tools\godot.ps1 --headless --audio-driver Dummy --fixed-fps 60 --script res://prototypes/twin_review/qa/review.gd '--' blades walk
-& .\tools\godot.ps1 --headless --audio-driver Dummy --fixed-fps 60 --script res://prototypes/twin_review/qa/review.gd '--' blades boat
-& .\tools\godot.ps1 --headless --audio-driver Dummy --fixed-fps 60 --script res://prototypes/twin_review/play/branches.gd '--' blades tower
-& .\tools\godot.ps1 --headless --audio-driver Dummy --fixed-fps 60 --script res://prototypes/twin_review/play/branches.gd '--' blades cave
-& .\tools\godot.ps1 --rendering-driver d3d12 --resolution 1280x720 --audio-driver Dummy --fixed-fps 60 --script res://prototypes/twin_review/qa/review.gd '--' blades capture
-& .\tools\godot.ps1 --rendering-driver d3d12 --resolution 768x432 --audio-driver Dummy --fixed-fps 60 --script res://prototypes/twin_review/qa/review.gd '--' blades film
+& .\tools\godot.ps1 --headless --audio-driver Dummy --fixed-fps 60 --script res://prototypes/twin_review/qa/window_eroded.gd '--' aperture
+& .\tools\godot.ps1 --headless --audio-driver Dummy --fixed-fps 60 --script res://prototypes/twin_review/qa/review.gd '--' window walk
+& .\tools\godot.ps1 --headless --audio-driver Dummy --fixed-fps 60 --script res://prototypes/twin_review/qa/review.gd '--' window boat
+& .\tools\godot.ps1 --headless --audio-driver Dummy --fixed-fps 60 --script res://prototypes/twin_review/play/branches.gd '--' window tower
+& .\tools\godot.ps1 --headless --audio-driver Dummy --fixed-fps 60 --script res://prototypes/twin_review/play/branches.gd '--' window cave
+& .\tools\godot.ps1 --rendering-driver d3d12 --resolution 1280x720 --audio-driver Dummy --fixed-fps 60 --script res://prototypes/twin_review/qa/review.gd '--' window capture
+& .\tools\godot.ps1 --rendering-driver d3d12 --resolution 1280x720 --audio-driver Dummy --fixed-fps 60 --script res://prototypes/twin_review/qa/window_eroded.gd '--' capture
+& .\tools\godot.ps1 --rendering-driver d3d12 --resolution 768x432 --audio-driver Dummy --fixed-fps 60 --script res://prototypes/twin_review/qa/review.gd '--' window film
 ```
 
 [评审打包脚本](../../prototypes/twin_review/package_review.py)使用 Pillow 和 FFmpeg，从 `.godot/twin-review` 合成对照图与 12 fps 的走查录像。[测绘工具](../../prototypes/twin_review/drawings/render_surveys.ps1)先用 Godot 导出实际网格，再绘制等比例平面和经过塔轴的地形剖面。将下方参数指向安装了 Pillow 和 NumPy 的 Python。
 
 ```powershell
 & .\prototypes\twin_review\drawings\render_surveys.ps1 -PythonPath python
+```
+
+编辑 [B 案地形生成脚本](../../prototypes/twin_review/window_landforms.py)后，先生成布局，再用[侵蚀工具](../../prototypes/twin_review/erosion/bake.py)烘焙和导入岩体。单独运行带 `--check` 的命令可检查已提交的网格能否从当前布局复现。
+
+```powershell
+python -B prototypes/twin_review/window_landforms.py
+python -B prototypes/twin_review/erosion/bake.py
+python -B prototypes/twin_review/erosion/bake.py --check
+& .\tools\godot.ps1 --headless --import
 ```
