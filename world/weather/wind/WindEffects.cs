@@ -200,7 +200,9 @@ public partial class WindEffects : Node3D, IEnvironmentPlayback
 
     internal void SampleWind(Weather weather, Vector3 viewerPosition, Vector2 viewerWind)
     {
-        if (weather.HasWindInfluences && weather.HasSpatialAir)
+        // The corner samples of the square grid lie farther away than its axial ribbon reach.
+        float gridRadius = Mathf.Sqrt(2f) * Mathf.Max(RibbonFarMeters, HazeFarMeters);
+        if (weather.HasSpatialWind && weather.WindVariesWithin(CoastalLayout.Horizontal(viewerPosition), gridRadius))
             SampleWindGrid(weather, viewerPosition, viewerWind);
         else
         {
@@ -208,7 +210,7 @@ public partial class WindEffects : Node3D, IEnvironmentPlayback
             DisableWindGrid();
         }
         var litter = _liveSources > 0 && weather.HasWindInfluences
-            ? weather.SampleAt(_litter.GlobalPosition).Velocity : viewerWind;
+            ? weather.WindAt(_litter.GlobalPosition).Velocity : viewerWind;
         if (_litterWind != litter) Configure(_litter, _liveSources == 0 ? Vector2.Zero : litter, 0, LitterFullWind);
         _litterWind = litter;
     }
@@ -226,7 +228,7 @@ public partial class WindEffects : Node3D, IEnvironmentPlayback
         {
             int index = z * WindGridSide + x;
             var fieldPoint = new Vector3(origin.X + x * cell, position.Y, origin.Y + z * cell);
-            var sample = x == middle && z == middle ? viewerWind : weather.SampleAt(fieldPoint).Velocity;
+            var sample = x == middle && z == middle ? viewerWind : weather.WindAt(fieldPoint).Velocity;
             changed |= _windGrid[index] != sample;
             _windGrid[index] = sample;
             speed = Mathf.Max(speed, sample.Length());

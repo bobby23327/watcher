@@ -6,6 +6,9 @@ public interface IWindReceiver
     void SetWind(HorizontalWind wind);
 }
 
+// Material-only receivers can coalesce sub-pixel changes from a passing storm.
+public interface IVisualWindReceiver : IWindReceiver { }
+
 public readonly record struct HorizontalWind
 {
     public const float FairSpeed = 4;

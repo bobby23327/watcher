@@ -33,8 +33,8 @@ public partial class Weather : Node3D, IEnvironmentPlayback
     public event Action<Vector3, int> LightningDischarged;
     public event Action<SeaState> SeaChanged;
     private readonly AtmosphericPlayback _atmosphere = new();
-    private CloudWind ActiveCell => _eventCell ?? _cloudWind;
-    private bool CellRain => !_atmosphere.OverridesRain && ActiveCell?.Preset is WeatherPreset.Thundershower or WeatherPreset.Supercell;
+    private CloudWind ActiveCell => _stormEvents.Count > 0 ? _stormEvents[0].Cloud : _cloudWind;
+    private bool CellRain => !_atmosphere.OverridesRain && (_stormEvents.Count > 0 || _cloudWind?.HasCell == true);
     [Export] public WeatherProfile FairWeather { get; set; }
     [Export] public WeatherProfile StormWeather { get; set; }
     [Export] public WeatherProfile CalmWeather { get; set; }
@@ -54,7 +54,7 @@ public partial class Weather : Node3D, IEnvironmentPlayback
     private double _seaElapsed;
     private Vector2 _seaStart, _seaDestination;
     private bool _blendingSea;
-    private Vector2? _dropWind, _seaWind;
+    private Vector2? _dropWind, _seaWind, _columnWind;
     private AirConditions RegionalAir => _influences.SampleGlobal(BackgroundAir);
     private Vector3 RainObserverPosition => GetViewport().GetCamera3D()?.GlobalPosition ?? GlobalPosition;
     public IslandClock Clock { get; private set; }
@@ -84,7 +84,7 @@ public partial class Weather : Node3D, IEnvironmentPlayback
     private CloudWind _cloudWind;
     private (Vector2 DriftKm, Vector2 CellAxis) _publishedCloudWind;
     private StormDischarges _lightning;
-    internal StormDischarges Discharges => _lightning;
+    internal StormDischarges Discharges => _announcedDischarge ?? _visibleDischarge ?? _lightning;
     private Vector4 _clearingCell;
     private float _environmentRate = 1;
 
@@ -119,7 +119,8 @@ public partial class Weather : Node3D, IEnvironmentPlayback
         Clock = GetNode<IslandClock>("Clock");
         _sea = GetNode<Ocean>("Sea");
         _sea.GetNode<Surf>("Surf").BindAtmosphere(SampleAt);
-        _lightning = new StormDischarges(() => GlobalTransform, _sea.MeanDepthAt, _sea.SampleHeight);
+        _lightning = CreateDischarges();
+        _wallDischarges = CreateDischarges();
         _air = GetNode<MaritimeLight>("MaritimeAir");
         Rain = GetNode<LayeredRain>("Rain");
         Wind = GetNode<WindEffects>("Wind");
@@ -248,12 +249,17 @@ public partial class Weather : Node3D, IEnvironmentPlayback
             Conditions = measured;
             if (!_installingStage) ConditionsChanged?.Invoke(measured);
         }
-        var wind = RegionalAir.Velocity;
+        var regional = RegionalAir;
+        var wind = CloudWallActive ? ApplyCloudWallWind(regional.Wind, RainObserverPosition).Velocity : regional.Velocity;
+        if (_columnWind != regional.Velocity)
+        {
+            _air.Clouds.SetShaderParameter("rain_slope", regional.Velocity / RainFallSpeed);
+            if (_environmentRate == 0 && _columnWind.HasValue) InvalidateCloudMaps();
+            _columnWind = regional.Velocity;
+        }
         if (_seaWind != wind)
         {
             _sea.SetAirVelocity(wind);
-            _air.Clouds.SetShaderParameter("rain_slope", wind / RainFallSpeed);
-            if (_environmentRate == 0 && _seaWind.HasValue) InvalidateCloudMaps();
             _seaWind = wind;
         }
         return UpdateRainEmission();
@@ -262,12 +268,18 @@ public partial class Weather : Node3D, IEnvironmentPlayback
     public AirConditions SampleAt(Vector3 worldPosition)
     {
         var baseline = BackgroundAir;
+        if (CoupledCells && !_atmosphere.OverridesWind)
+        {
+            var point = new Vector2(worldPosition.X, worldPosition.Z) * WeatherKilometresPerMetre;
+            var local = OutflowsAt(point).Apply(baseline);
+            baseline = new(_atmosphere.WithOverrides(local.Reading));
+        }
         if (CellRain)
         {
-            float rain = ActiveCell.CellRainAt(worldPosition * 0.001f, RegionalAir.Velocity);
+            float rain = ConvectiveRainAt(worldPosition * 0.001f, RegionalAir.Velocity);
             baseline = new(baseline.WindFromDegrees, baseline.WindSpeed, Mathf.Max(rain, baseline.RainRate));
         }
-        return _influences.Sample(baseline, worldPosition);
+        return _influences.Sample(ApplyCloudWallAir(baseline, worldPosition), worldPosition);
     }
 
     public float RainRateAt(Vector3 worldPosition) => SampleAt(worldPosition).RainRate;
@@ -285,9 +297,8 @@ public partial class Weather : Node3D, IEnvironmentPlayback
             Rain.SetWind(local.Velocity);
             _dropWind = local.Velocity;
         }
-        if (CellRain && ActiveCell.Preset == WeatherPreset.Thundershower && local.RainRate ==
-            ActiveCell.ShowerRainAt(position * 0.001f, RegionalAir.Velocity))
-            Rain.SetLocalShower(ActiveCell, position, local.RainRate, RegionalAir.Velocity);
+        CloudWind near = CellRain ? ShowerAt(position * 0.001f, local.RainRate) : null;
+        if (near != null) ApplyLocalShowers(near, position, local.RainRate);
         else Rain.SetRainRate(local.RainRate);
         return local.RainRate;
     }
@@ -340,15 +351,17 @@ public partial class Weather : Node3D, IEnvironmentPlayback
 
     private void AdvanceEnvironment(double seconds)
     {
-        if (_eventCell != null && seconds >= _eventSeconds)
+        if (_stormEvents.Count == 0 || seconds == 0) { AdvanceAtmosphere(seconds); return; }
+        while (seconds > 0)
         {
-            var expiring = _eventCell;
-            double remaining = _eventSeconds;
-            AdvanceAtmosphere(remaining);
-            ReleaseEventCell(expiring);
-            seconds -= remaining;
+            double step = seconds;
+            foreach (var storm in _stormEvents) step = Math.Min(step, storm.Remaining);
+            foreach (var storm in _stormEvents) storm.Remaining -= step;
+            AdvanceAtmosphere(step);
+            seconds -= step;
+            for (int i = _stormEvents.Count - 1; i >= 0; i--)
+                if (_stormEvents[i].Remaining <= 0) ReleaseEventCell(_stormEvents[i]);
         }
-        AdvanceAtmosphere(seconds);
     }
 
     private void AdvanceAtmosphere(double seconds)
@@ -359,11 +372,7 @@ public partial class Weather : Node3D, IEnvironmentPlayback
         AdvanceTransitions(seconds);
         AdvanceAirEnvelope(seconds);
         _influences.Advance(seconds);
-        if (_eventCell != null)
-        {
-            _eventCell.Advance(RegionalAir, delta);
-            _eventSeconds -= seconds;
-        }
+        AdvanceCloudWall(seconds);
         AdvanceCloudWind(seconds);
         UpdateLightning(delta, _environmentRate > 0 ? delta / _environmentRate : 0);
     }
@@ -375,7 +384,7 @@ public partial class Weather : Node3D, IEnvironmentPlayback
             + (DeadCalmCloudSpeedRatio - 1.0f) * _weatherBlend.Y;
         _cloudClock += deltaSeconds * speedRatio;
         var steering = HasProcess ? _influences.SampleGlobal(new(_atmosphere.WithOverrides(_stageAir.Reading))) : RegionalAir;
-        _cloudWind.Advance(steering, (float)deltaSeconds);
+        AdvanceConvectiveWinds(steering, (float)deltaSeconds);
         UpdateCoverage((float)deltaSeconds);
         if (_coverage.Active) _air.UpdatePouches((float)_cloudClock);
         PublishCloudWind();
@@ -384,8 +393,9 @@ public partial class Weather : Node3D, IEnvironmentPlayback
 
     private void PublishCloudWind()
     {
+        PublishStormNeighbors();
         // Keep the lit cloud's shape in the sky and reflection until its discharge fades.
-        if (_clearingCell.Z > 0 && _lightning.ClearingGain > 0)
+        if (_stormEvents.Count == 0 && _clearingCell.Z > 0 && _lightning.ClearingGain > 0)
         {
             var cell = _clearingCell;
             cell.Z *= _lightning.ClearingGain;
@@ -419,28 +429,13 @@ public partial class Weather : Node3D, IEnvironmentPlayback
         var water = (ShaderMaterial)_sea.MaterialOverride;
         var island = new Vector2(GlobalPosition.X, GlobalPosition.Z);
         _cloudShadows.Update(water, sun, _weatherBlend, (float)_cloudClock, delta, realDelta, island,
-            ActiveCell.Preset == WeatherPreset.Supercell, moon.Direction);
+            HasSupercell(), moon.Direction);
         float overcast = _coverage.OvercastAt(island, _publishedCloudWind.DriftKm, _publishedCloudWind.CellAxis);
         float pathGain = SolarCarrier == SeaCloudShadows.SolarCarrierMode.Unoccluded && sun.Y > 0f
             ? 1f - Mathf.Clamp(overcast, 0f, 1f) : _cloudShadows.IslandGain;
+        ApplyCloudWallLighting(sun, moon.Direction);
         _air.Illuminate(sun, moon, _weatherBlend, overcast, pathGain, _cloudShadows.SolarCarrierGain, rainRate);
         _sea.UpdateScattering(_air.Sun, _air.Environment, _air.Moon);
-    }
-
-    private void UpdateLightning(float delta, float frameSeconds)
-    {
-        var source = ActiveCell.Preset is WeatherPreset.Supercell or WeatherPreset.Thundershower
-            ? ActiveCell.Preset : CurrentWeather.ToPreset();
-        float charge = source switch
-        {
-            WeatherPreset.Supercell or WeatherPreset.Thundershower => ActiveCell.CellVisibility,
-            WeatherPreset.Squall => Mathf.Lerp(0.7f, 1f, _weatherBlend.X),
-            _ => 0f
-        };
-        bool started = _lightning.Advance(delta, frameSeconds, source, charge, ActiveCell.CenterKm);
-        var strike = _lightning.Strike;
-        _air.IlluminateDischarge(strike, _lightning.Pulse);
-        if (started) LightningDischarged?.Invoke(strike.SoundOrigin, strike.Number);
     }
 
     private void ApplyWeather(Vector2 blend)

@@ -51,7 +51,8 @@ void fragment() {
     METALLIC = mix(metalness,0.02,stain);
     ROUGHNESS = mix(mix(0.68,0.25,metalness),0.88,max(stain,salt*0.65));
     rain_finish(surface_moisture(rain_face), runs, mix(0.40, 0.12, metalness), ALBEDO, ROUGHNESS);
-    land_sun_visibility = solar_cloud_transmission((INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz, solar_direction);
+    vec3 world_point = (INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz;
+    land_sun_visibility = surface_directional_transmission(world_point, solar_direction);
     if (corona_tip.x > 0.0) {
         float top = smoothstep(corona_tip.y - 0.22, corona_tip.y, sample_position.y);
         float posts = cos(32.0 * atan(sample_position.z, sample_position.x + 0.00001));
@@ -59,5 +60,5 @@ void fragment() {
         EMISSION += vec3(0.30, 0.15, 1.0) * (3.8 * tip * corona_tip.x);
     }
     land_specular = SPECULAR;
-    IRRADIANCE = land_sky_fill(NORMAL, INV_VIEW_MATRIX);
+    IRRADIANCE = land_sky_fill(NORMAL, INV_VIEW_MATRIX, world_point);
 }

@@ -180,7 +180,8 @@ void fragment() {
 	vec3 ray = mat3(INV_VIEW_MATRIX) * reflect(-VIEW, NORMAL);
 	vec4 sky = stone_sky_occlusion(world_point, ray, ROUGHNESS);
 	vec3 coast_ray = normalize(mat3(wet_coast_from_world) * ray);
-	land_sun_visibility = solar_cloud_transmission(world_point, solar_direction);
+	land_sun_visibility = surface_directional_transmission(world_point, solar_direction);
+	IRRADIANCE = cloud_wall_front.w > 0.0 ? land_sky_fill(NORMAL, INV_VIEW_MATRIX, world_point) : vec4(0.0);
 	vec4 foam = strike.x > 0.001 ? foam_in_rock(hit, coast_ray, ROUGHNESS, strike.x * (1.0 - anomaly))
 			: reflected_toe(coast_ray, hit.outward, basalt_water_y, wet.x * (1.0 - anomaly), land_sun_visibility);
 	// The near-field reflection replaces this portion of the sky lobe and carries its own water-film Fresnel.

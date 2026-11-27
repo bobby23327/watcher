@@ -1,3 +1,5 @@
+#include "res://world/weather/cloud_wall_lighting.gdshaderinc"
+
 uniform sampler2D sea_cloud_earlier : hint_default_white, repeat_disable, filter_linear;
 uniform sampler2D sea_cloud_later : hint_default_white, repeat_disable, filter_linear;
 uniform sampler2D sea_cloud_near_earlier : hint_default_white, repeat_disable, filter_linear;
@@ -42,7 +44,7 @@ vec2 cloud_cascade_sample(sampler2D earlier, sampler2D later, vec3 surface, vec3
 	return mix(old_sample, cloud_projected_sample(later, surface, new_projection, domain, edge), blend);
 }
 
-vec2 solar_cloud_transmission_and_coverage(vec3 surface, vec3 to_sun) {
+vec2 cached_cloud_transmission_and_coverage(vec3 surface, vec3 to_sun) {
 	if (sea_cloud_active <= 0.0 || to_sun.y <= 0.0) { return vec2(1.0, 0.0); }
 	vec2 near_cloud = vec2(0.0);
 	if (sea_cloud_near_active > 0.0) {
@@ -57,6 +59,16 @@ vec2 solar_cloud_transmission_and_coverage(vec3 surface, vec3 to_sun) {
 	vec2 combined = near_cloud + (1.0 - near_cloud.y) * far_cloud;
 	combined.x += 1.0 - combined.y;
 	return mix(vec2(1.0, 0.0), combined, sea_cloud_active);
+}
+
+vec2 solar_cloud_transmission_and_coverage(vec3 surface, vec3 to_sun) {
+	if (cloud_wall_front.w <= 0.0 || to_sun.y <= 0.0) {
+		return cached_cloud_transmission_and_coverage(surface, to_sun);
+	}
+	float beam = wall_beam_transmission(surface, to_sun);
+	if (beam <= 0.0) { return vec2(0.0, 1.0); }
+	vec2 light = cached_cloud_transmission_and_coverage(surface, to_sun);
+	return vec2(light.x * beam, light.y);
 }
 
 float solar_cloud_direct_transmission(vec3 surface, vec3 to_sun) {

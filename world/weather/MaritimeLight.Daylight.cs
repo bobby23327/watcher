@@ -59,7 +59,7 @@ public partial class MaritimeLight
         bool customAerial = _aerialPass != null;
         _atmosphere.SetAerialCompositorEnabled(customAerial);
         Environment.FogEnabled = _authoredDistanceFog && !customAerial;
-        Environment.FogAerialPerspective = 1f;
+        Environment.FogAerialPerspective = HorizonFogMix(1f);
     }
 
     private void PublishMoon(LunarObservation moon)

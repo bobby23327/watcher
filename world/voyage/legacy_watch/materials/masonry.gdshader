@@ -46,6 +46,7 @@ void fragment() {
         ROUGHNESS = mix(ROUGHNESS, 0.09, runoff * smoothstep(0.45, 1.0, channel));
     }
 	RADIANCE = stone_sky_occlusion(world_point, mat3(INV_VIEW_MATRIX) * reflect(-VIEW, NORMAL), ROUGHNESS);
-	land_sun_visibility = solar_cloud_transmission(world_point, solar_direction);
+	land_sun_visibility = surface_directional_transmission(world_point, solar_direction);
+	IRRADIANCE = cloud_wall_front.w > 0.0 ? land_sky_fill(NORMAL, INV_VIEW_MATRIX, world_point) : vec4(0.0);
 	land_specular = SPECULAR;
 }

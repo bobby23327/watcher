@@ -178,7 +178,7 @@ void sediment_footprint(vec3 view_position, vec3 world, SandDetail detail, float
 
 vec3 sediment_light(vec3 world, mat4 inverse_view, float connected, vec3 normal, float ao, vec3 pigment,
 		out float sun_visibility) {
-	float sunlight = solar_cloud_transmission(world, solar_direction);
+	float sunlight = surface_directional_transmission(world, solar_direction);
 	vec2 focus = mix(vec2(1.0), shallow_light_gains(caustic_parcel_depth, mat3(coast_from_world) * solar_direction,
 			sunlight * island_solar_gain), connected);
 	sun_visibility = sunlight * focus.x;
@@ -227,9 +227,10 @@ void fragment() {
 	EMISSION = sediment_light(world, INV_VIEW_MATRIX, connected, NORMAL, AO, ALBEDO, sun_visibility);
 	float grazing = pow(1.0 - clamp(dot(macro_normal, VIEW), 0.0, 1.0), 5.0);
 	EMISSION += shelf_sky_irradiance * runup * mix(0.02, 0.75, grazing);
+	if (cloud_wall_front.w > 0.0) { EMISSION *= wall_sky_transmission(world.xz * 0.001) / cloud_wall_light_carriers.z; }
 	land_sun_visibility = sun_visibility;
 	land_specular = SPECULAR;
-	IRRADIANCE = land_sky_fill(NORMAL, INV_VIEW_MATRIX);
+	IRRADIANCE = land_sky_fill(NORMAL, INV_VIEW_MATRIX, world);
 	if (u_TidePoolDebugMode != TIDE_DEBUG_OFF && tide_pool_in_survey(surveyed_bed.xz)) {
 		ALBEDO = vec3(0.0);
 		EMISSION = pool_debug_color(tide_pool_barrier(surveyed_bed.xz), tide_pool_state(surveyed_bed.xz), surveyed_bed.y);

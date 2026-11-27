@@ -70,6 +70,7 @@ bool in_history(vec2 uv) {
 }
 
 vec2 flow_at(float packed_age) {
+	if (packed_age >= 8.0) { return eye_m.w * cloud_wall_front.xy; }
 	return packed_age >= 4.0 ? flow_km.zw : flow_km.xy;
 }
 

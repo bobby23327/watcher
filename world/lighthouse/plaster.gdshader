@@ -116,8 +116,9 @@ void fragment() {
     ALBEDO *= 1.0 - 0.23 * rivulets;
     ROUGHNESS = mix(ROUGHNESS, 0.13, rivulets);
     CLEARCOAT = rivulets;
-    land_sun_visibility = solar_cloud_transmission((INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz, solar_direction);
+    vec3 world_point = (INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz;
+    land_sun_visibility = surface_directional_transmission(world_point, solar_direction);
     land_specular = SPECULAR;
-    IRRADIANCE = land_sky_fill(NORMAL, INV_VIEW_MATRIX);
+    IRRADIANCE = land_sky_fill(NORMAL, INV_VIEW_MATRIX, world_point);
     land_coat = vec2(CLEARCOAT, CLEARCOAT_ROUGHNESS);
 }

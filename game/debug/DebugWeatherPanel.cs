@@ -12,11 +12,21 @@ internal sealed class DebugWeatherPanel(Weather weather, DebugPanelActions actio
     private const double AirStep = 0.1;
     private const int CompassSize = 112;
     private const int TargetWidth = 144;
+    private const float MetersPerKilometer = 1000f;
+    private const double StormLifetimeSeconds = 15 * 60;
+    private const float SmallStormDistanceMeters = 3500f;
+    private const float SupercellDistanceMeters = 16000f;
+    private const float StormBearingOffsetDegrees = 14f;
 
     private VBoxContainer _body;
     private Label _weatherStatus, _measuredWind, _measuredRain, _measuredBearing;
     private MenuButton _previews, _programs;
     private Button _resume;
+    private Button _wallToggle;
+    private MenuButton _storms;
+    private Label _wallReading;
+    private SpinBox _wallDistance;
+    private int _stormSequence;
     private WindDirectionDial _dial;
     private SpinBox _bearing, _wind, _rain;
 
@@ -34,7 +44,9 @@ internal sealed class DebugWeatherPanel(Weather weather, DebugPanelActions actio
             new("MeasuredWind", "镜头实测", "读数 气象 sample"),
             new("ResumeAutomaticWeather", "恢复自动天气", "重置 风雨 清除覆盖 automatic"),
             new("WeatherPresets", "天气快照", "预设 重演 preset"),
-            new("WeatherPrograms", "编排过程", "调度 天气重演 program")
+            new("WeatherPrograms", "编排过程", "调度 天气重演 program"),
+            new("CloudWallToggle", "终局云墙", "启动 持续 阴影 飑线 cloud wall"),
+            new("StormCells", "外海雷暴", "生成 小雷暴 超级单体 并存 storm cell")
         };
         foreach (var preview in weather.Previews)
             entries.Add(new("WeatherPresets", preview.DisplayName, $"天气快照 重演 {preview.Preset}"));
@@ -47,6 +59,7 @@ internal sealed class DebugWeatherPanel(Weather weather, DebugPanelActions actio
     {
         _body = body;
         BuildPresetSection(AddSection(body));
+        BuildEventSection(AddSection(body, "海上天气事件"));
         var air = AddSection(body, "风雨");
         BuildAirReadings(air);
         BuildBearing(DebugFoldout.AddTo(air, "来风方向").Content);
@@ -80,6 +93,62 @@ internal sealed class DebugWeatherPanel(Weather weather, DebugPanelActions actio
         var menu = new MenuButton { Name = name, Text = text };
         row.AddChild(menu);
         return menu;
+    }
+
+    private void BuildEventSection(VBoxContainer section)
+    {
+        var wall = AddRow(section);
+        _wallReading = AddReading(wall, "CloudWallStatus", wrap: true);
+        _wallReading.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+        _wallToggle = AddButton(wall, "CloudWallToggle", "启动云墙", ToggleCloudWall);
+        _wallDistance = AddNumber(section, "CloudWallDistance", "起始距站距离", "km", 40, 0.1);
+        _wallDistance.Value = Weather.DefaultCloudWallDistanceMeters / MetersPerKilometer;
+        _storms = AddMenu(section, "外海雷暴", "StormCells", "生成云团…");
+        var menu = _storms.GetPopup();
+        menu.AddItem("小雷暴云团", (int)WeatherCellKind.Thundershower);
+        menu.AddItem("超级单体", (int)WeatherCellKind.Supercell);
+        menu.IdPressed += SpawnStorm;
+        _storms.TooltipText = "在当前视线前方左右交替布置，云团随后按当地风场移动";
+    }
+
+    private void ToggleCloudWall()
+    {
+        if (weather.CloudWallActive) actions.Apply("已清除云墙", weather.ClearCloudWall);
+        else actions.Apply("云墙正在接近", () => weather.StartCloudWall((float)_wallDistance.Value * MetersPerKilometer));
+        RefreshEvents();
+    }
+
+    private void SpawnStorm(long id)
+    {
+        var kind = (WeatherCellKind)id;
+        float range = kind switch
+        {
+            WeatherCellKind.Thundershower => SmallStormDistanceMeters,
+            WeatherCellKind.Supercell => SupercellDistanceMeters,
+            _ => throw new ArgumentOutOfRangeException(nameof(id))
+        };
+        actions.Apply("已生成外海雷暴", () =>
+        {
+            var eye = _body.GetViewport().GetCamera3D().GetCameraTransform();
+            float side = (_stormSequence & 1) == 0 ? 1f : -1f;
+            float bearing = eye.Basis.GetEuler().Y + side * Mathf.DegToRad(StormBearingOffsetDegrees);
+            var center = new Vector2(eye.Origin.X, eye.Origin.Z) - new Vector2(Mathf.Sin(bearing), Mathf.Cos(bearing)) * range;
+            weather.SpawnStormCell(kind, center, StormLifetimeSeconds, unchecked(weather.WeatherSeed + ++_stormSequence));
+        });
+        RefreshEvents();
+    }
+
+    private void RefreshEvents()
+    {
+        bool active = weather.CloudWallActive;
+        _wallDistance.Editable = !active;
+        SetButtonText(_wallToggle, active ? "清除云墙" : "启动云墙");
+        var eye = _body.GetViewport().GetCamera3D();
+        float distance = active ? weather.CloudWallDistanceAt(eye?.GlobalPosition ?? weather.GlobalPosition) : 0f;
+        SetLabel(_wallReading, !active ? "云墙未启动" : distance > 0f
+            ? $"来向 {weather.CloudWallFromDegrees:0}° · 距锋面 {distance / MetersPerKilometer:0.0} km"
+            : "锋面已过 · 持续覆盖");
+        _storms.Disabled = eye == null || weather.EventStormCount >= Weather.MaxEventStorms;
     }
 
     private void BuildAirReadings(VBoxContainer section)
@@ -181,7 +250,7 @@ internal sealed class DebugWeatherPanel(Weather weather, DebugPanelActions actio
     private void SetWindSpeed(double value) =>
         weather.SetWindOverride(weather.TargetConditions.WindFromDegrees, (float)value);
 
-    private bool DismissPopup() => Dismiss(_previews.GetPopup()) || Dismiss(_programs.GetPopup());
+    private bool DismissPopup() => Dismiss(_previews.GetPopup()) || Dismiss(_programs.GetPopup()) || Dismiss(_storms.GetPopup());
 
     private void Refresh()
     {
@@ -203,6 +272,7 @@ internal sealed class DebugWeatherPanel(Weather weather, DebugPanelActions actio
 
     private void RefreshControls()
     {
+        RefreshEvents();
         bool preview = weather.ControlMode == WeatherControlMode.PresetPreview;
         var menu = _previews.GetPopup();
         for (int index = 0; index < menu.ItemCount; index++)

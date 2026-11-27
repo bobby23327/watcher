@@ -12,6 +12,7 @@ public sealed class VoyageStorage
     public const string DefaultPath = "user://voyage.json";
     private const int MaximumSaveBytes = 64 * 1024;
     private const VoyageCoastRevision WriteVersion = VoyageCoastRevision.WindowWatch;
+    internal const int CloudWallSchemaVersion = 3;
     private static readonly TimeSpan FileGateTimeout = TimeSpan.FromSeconds(2);
     private static readonly JsonSerializerOptions Format = new()
     {
@@ -21,6 +22,7 @@ public sealed class VoyageStorage
     };
 
     private readonly record struct Envelope(
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? SchemaVersion,
         [property: JsonRequired] VoyageCoastRevision Version,
         [property: JsonRequired] VoyageSnapshot Snapshot);
 
@@ -129,7 +131,9 @@ public sealed class VoyageStorage
     private static void WritePending(string path, VoyageSnapshot snapshot)
     {
         using var stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None);
-        JsonSerializer.Serialize(stream, new Envelope(WriteVersion, snapshot), Format);
+        // Older strict readers recognize this header before inspecting the expanded weather state.
+        int? schema = snapshot.Environment.CloudWall == null ? null : CloudWallSchemaVersion;
+        JsonSerializer.Serialize(stream, new Envelope(schema, WriteVersion, snapshot), Format);
         if (stream.Length > MaximumSaveBytes)
             throw new InvalidDataException("The voyage snapshot exceeds its storage limit.");
         stream.Flush(flushToDisk: true);
@@ -164,6 +168,8 @@ public sealed class VoyageStorage
         if (number != (int)VoyageCoastRevision.OriginalWatch && number != (int)WriteVersion)
             return Result(source, VoyageLoadStatus.UnsupportedVersion, number, "Unsupported snapshot version.");
         var envelope = JsonSerializer.Deserialize<Envelope>(json, Format);
+        if (envelope.SchemaVersion is { } schema && schema != CloudWallSchemaVersion)
+            return Result(source, VoyageLoadStatus.UnsupportedVersion, schema, "Unsupported snapshot schema.");
         if (envelope.Snapshot == null)
             throw new InvalidDataException("The voyage snapshot body is missing.");
         VoyageSnapshotValidation.ValidateStructure(envelope.Snapshot);
@@ -195,8 +201,12 @@ public sealed class VoyageStorage
             if (!reader.Read()) return;
             if ((legacyKey || schemaKey) && reader.TokenType == JsonTokenType.Number && reader.TryGetInt64(out long number))
             {
-                if (legacyKey || number > (int)WriteVersion) version = number;
-                if (number > (int)WriteVersion) return;
+                if (legacyKey) version = number;
+                if (number > (legacyKey ? (int)WriteVersion : CloudWallSchemaVersion))
+                {
+                    version = number;
+                    return;
+                }
             }
             if (!reader.TrySkip()) return;
         }

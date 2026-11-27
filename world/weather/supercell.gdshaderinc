@@ -4,19 +4,58 @@ const vec3 CELL_MIN = vec3(-31.0, 0.12, -26.0);
 const vec3 CELL_MAX = vec3(38.0, 17.8, 27.0);
 const float CELL_SKIN_KM = 0.24;
 
-vec3 cell_frame(vec3 v) {
-	return vec3(dot(v.xz, cell_axis), v.y, dot(v.xz, vec2(-cell_axis.y, cell_axis.x)));
+uniform vec4 hp_forward = vec4(5.8, -4.6, 9.5, 6.8);
+uniform vec4 hp_rear = vec4(-3.0, -7.0, 8.1, 5.7);
+uniform vec4 hp_hook = vec4(-8.7, 0.8, 4.9, 7.0);
+
+uniform int storm_neighbor_count = 0;
+uniform vec4 storm_neighbor_cells[4];
+uniform vec4 storm_neighbor_frames[4];
+uniform vec4 storm_neighbor_forward[4];
+uniform vec4 storm_neighbor_rear[4];
+uniform vec4 storm_neighbor_hook[4];
+
+struct ConvectiveCell {
+    vec4 location;
+    vec2 axis;
+    vec2 slip;
+    bool compact;
+    vec4 forward_rain;
+    vec4 rear_rain;
+    vec4 hook_rain;
+};
+
+ConvectiveCell primary_storm() {
+    return ConvectiveCell(storm_cell, cell_axis, anvil_slip, compact_cell, hp_forward, hp_rear, hp_hook);
 }
 
-vec3 cell_eye(vec3 eye) {
-	return cell_frame(eye - vec3(storm_cell.x, 0.0, storm_cell.y));
+ConvectiveCell storm_at(int slot) {
+    if (slot == 0) { return primary_storm(); }
+    int i = slot - 1;
+    vec4 frame = storm_neighbor_frames[i];
+    vec4 rain = storm_neighbor_forward[i];
+    return ConvectiveCell(storm_neighbor_cells[i], frame.xy, frame.zw, rain.z == 0.0,
+            rain, storm_neighbor_rear[i], storm_neighbor_hook[i]);
 }
 
-vec2 cell_bounds(vec3 eye, vec3 ray) {
+vec3 cell_frame(ConvectiveCell cell, vec3 v) {
+	return vec3(dot(v.xz, cell.axis), v.y, dot(v.xz, vec2(-cell.axis.y, cell.axis.x)));
+}
+
+vec3 cell_eye(ConvectiveCell cell, vec3 eye) {
+	return cell_frame(cell, eye - vec3(cell.location.x, 0.0, cell.location.y));
+}
+
+vec3 cell_world_position(ConvectiveCell cell, vec3 local) {
+    vec2 world = cell.location.xy + cell.axis * local.x + vec2(-cell.axis.y, cell.axis.x) * local.z;
+    return vec3(world.x, local.y, world.y);
+}
+
+vec2 cell_bounds(ConvectiveCell cell, vec3 eye, vec3 ray) {
 	vec3 sign_ray = mix(vec3(-1.0), vec3(1.0), greaterThanEqual(ray, vec3(0.0)));
 	vec3 inv = sign_ray / max(abs(ray), vec3(0.00001));
-	vec3 a = ((compact_cell ? vec3(-5.8, 0.01, -5.8) : CELL_MIN) - eye) * inv;
-	vec3 b = ((compact_cell ? vec3(6.0, 6.7, 5.8) : CELL_MAX) - eye) * inv;
+	vec3 a = ((cell.compact ? vec3(-5.8, 0.01, -5.8) : CELL_MIN) - eye) * inv;
+	vec3 b = ((cell.compact ? vec3(6.0, 6.7, 5.8) : CELL_MAX) - eye) * inv;
 	vec3 lo = min(a, b), hi = max(a, b);
 	return vec2(max(0.0, max(lo.x, max(lo.y, lo.z))), min(hi.x, min(hi.y, hi.z)));
 }
@@ -41,13 +80,13 @@ float shelf_radius(vec2 xz) {
 }
 
 // Curved inflow streaks turn over beneath the shelf while the bands above slide around the tower.
-vec2 underdraft(vec2 xz) {
+vec2 underdraft(ConvectiveCell cell, vec2 xz) {
 	vec2 flow = xz - cloud_clock * vec2(0.014, 0.005);
-	float curl = textureLod(vapor, flow * 0.035 + storm_cell.w * 0.17, 1.0).r;
+	float curl = textureLod(vapor, flow * 0.035 + cell.location.w * 0.17, 1.0).r;
 	flow.y += (curl - 0.5) * 3.3 + 0.58 * sin(flow.x * 0.40);
 	float phase = 1.8 * flow.y + 0.48 * flow.x - cloud_clock * 0.022;
 	vec3 uv = vec3(flow.x * 0.15, 0.15 * cos(phase), flow.y * 0.22 + 0.09 * sin(phase));
-	vec2 billow = textureLod(billows, uv + storm_cell.w * 0.09, 0.0).rg;
+	vec2 billow = textureLod(billows, uv + cell.location.w * 0.09, 0.0).rg;
 	return vec2(smoothstep(0.20, 0.77, billow.r + 0.30 * (curl - 0.5)), billow.g);
 }
 
@@ -63,7 +102,7 @@ vec3 rotating_inflow(vec3 p) {
 	return vec3(cos(spin) * p.x - sin(spin) * p.z, p.y, sin(spin) * p.x + cos(spin) * p.z);
 }
 
-float shelf_distance(vec3 p, float billow) {
+float shelf_distance(ConvectiveCell cell, vec3 p, float billow) {
 	float r = shelf_radius(p.xz);
 	float az = atan(p.z - 0.8, p.x - 1.69);
 	float low_phase = az + 0.0039 * cloud_clock;
@@ -82,7 +121,7 @@ float shelf_distance(vec3 p, float billow) {
 	float mid = collar_section(mid_r, p.y - mid_y, 9.9 + 1.26 * sin(2.0 * mid_phase), vec2(8.1, 2.51 + 0.42 * feeder));
 	float base = joined_clouds(lo, mid, 0.78);
 	if (p.y < 3.3) {
-		vec2 eddy = underdraft(p.xz);
+		vec2 eddy = underdraft(cell, p.xz);
 		base += (1.0 - smoothstep(12.0, 19.5, r)) * (0.72 * (eddy.x - 0.5) + 0.29 * (eddy.y - 0.5));
 	}
 	return base - billow * mix(0.35, 0.095, inlet);
@@ -105,45 +144,42 @@ float tower_distance(vec3 p, float billow) {
 	return joined_clouds(tower, feeder, 1.3);
 }
 
-float cell_billow(vec3 p) {
-	vec2 noise = textureLod(billows, p * 0.059 + storm_cell.w * 0.17, 0.0).rg;
+float cell_billow(ConvectiveCell cell, vec3 p) {
+	vec2 noise = textureLod(billows, p * 0.059 + cell.location.w * 0.17, 0.0).rg;
 	return (noise.r - 0.5) * 3.3 + (noise.g - 0.5) * 0.62;
 }
 
-float shower_distance(vec3 p) {
-	float billow = cell_billow((p - vec3(0.0, cloud_clock * 0.014, 0.0)) * 1.8) * 0.30;
+float shower_distance(ConvectiveCell cell, vec3 p) {
+	float billow = cell_billow(cell, (p - vec3(0.0, cloud_clock * 0.014, 0.0)) * 1.8) * 0.30;
 	vec3 up = (p - vec3(0.28, 3.0, 0.0)) / vec3(1.7, 2.6, 1.5);
 	float tower = (length(up) - 1.0) * 1.5;
 	float flank = length((p - vec3(-1.25, 2.05, 0.42)) / vec3(1.55, 1.22, 1.16)) - 1.0;
 	float cloud = max(joined_clouds(tower, flank, 0.44) - billow, 1.20 - 0.17 * billow - p.y);
-	vec2 tilt = cell_frame(vec3(rain_slope.x, 0.0, rain_slope.y)).xz;
+	vec2 tilt = cell_frame(cell, vec3(rain_slope.x, 0.0, rain_slope.y)).xz;
 	vec2 offset = p.xz - tilt * max(0.0, 1.2 - p.y);
 	float shaft = max(length(offset) - 1.37 - 0.22 * billow, p.y - 1.25);
 	return min(cloud, shaft);
 }
 
-float cell_distance(vec3 p) {
-	if (compact_cell) { return shower_distance(p); }
+float cell_distance(ConvectiveCell cell, vec3 p) {
+	if (cell.compact) { return shower_distance(cell, p); }
 	vec3 rising = rotating_inflow(p);
 	rising.y -= cloud_clock * 0.032;
-	vec3 ice = p - vec3(anvil_slip.x, 0.0, anvil_slip.y);
-	float billow = cell_billow(rising);
-	float base = joined_clouds(shelf_distance(p, billow), tower_distance(p, billow), 2.0);
-	return max(0.30 - p.y, joined_clouds(base, anvil_distance(p, cell_billow(ice)), 2.0));
+	vec3 ice = p - vec3(cell.slip.x, 0.0, cell.slip.y);
+	float billow = cell_billow(cell, rising);
+	float base = joined_clouds(shelf_distance(cell, p, billow), tower_distance(p, billow), 2.0);
+	return max(0.30 - p.y, joined_clouds(base, anvil_distance(p, cell_billow(cell, ice)), 2.0));
 }
 
-uniform vec4 hp_forward = vec4(5.8, -4.6, 9.5, 6.8);
-uniform vec4 hp_rear = vec4(-3.0, -7.0, 8.1, 5.7);
-uniform vec4 hp_hook = vec4(-8.7, 0.8, 4.9, 7.0);
 const vec3 RAIN_CORE_KM = vec3(0.0, 1.40, -2.0);
 const vec3 RAIN_AXES_KM = vec3(22.0, 7.0, 19.0);
 
-float incoming_optical_depth(vec3 p, vec3 toward) {
-	vec2 bounds = cell_bounds(p, toward);
+float incoming_optical_depth(ConvectiveCell cell, vec3 p, vec3 toward) {
+	vec2 bounds = cell_bounds(cell, p, toward);
 	float t = bounds.x, optical = 0.0;
 	for (int i = 0; i < 48; i++) {
 		if (t >= bounds.y || optical > 7.0) { break; }
-		float field = cell_distance(p + toward * t);
+		float field = cell_distance(cell, p + toward * t);
 		float density = 1.0 - smoothstep(-CELL_SKIN_KM, CELL_SKIN_KM, field);
 		float step_km = min(bounds.y - t, max(0.32 + 0.52 * density, (field - CELL_SKIN_KM) * 0.72));
 		optical += density * step_km * 1.16;
@@ -152,11 +188,11 @@ float incoming_optical_depth(vec3 p, vec3 toward) {
 	return optical;
 }
 
-float incoming_light(vec3 p, vec3 toward) {
-	return exp(-incoming_optical_depth(p, toward));
+float incoming_light(ConvectiveCell cell, vec3 p, vec3 toward) {
+	return exp(-incoming_optical_depth(cell, p, toward));
 }
 
-vec2 core_tilt() { return cell_frame(vec3(rain_slope.x, 0.0, rain_slope.y)).xz + vec2(0.55, -0.16); }
+vec2 core_tilt(ConvectiveCell cell) { return cell_frame(cell, vec3(rain_slope.x, 0.0, rain_slope.y)).xz + vec2(0.55, -0.16); }
 
 vec3 slant_to_core(vec3 p, vec2 tilt) {
 	return vec3(p.x + tilt.x * p.y, p.y, p.z + tilt.y * p.y) / RAIN_AXES_KM;
@@ -176,9 +212,9 @@ float rain_lobe(vec2 p, vec4 lobe) {
 	return 1.0 - smoothstep(0.22, 1.0, dot(q, q));
 }
 
-float hp_rain_density(vec3 q) {
+float hp_rain_density(ConvectiveCell cell, vec3 q) {
 	vec3 local = q * RAIN_AXES_KM + RAIN_CORE_KM;
-	float wet = max(rain_lobe(local.xz, hp_forward), max(rain_lobe(local.xz, hp_rear), rain_lobe(local.xz, hp_hook)));
+	float wet = max(rain_lobe(local.xz, cell.forward_rain), max(rain_lobe(local.xz, cell.rear_rain), rain_lobe(local.xz, cell.hook_rain)));
 	float streak = textureLod(vapor, local.xz * vec2(0.21, 0.079) + cloud_clock * vec2(0.0013, -0.00051), 0.0).r;
 	return wet * (1.0 - smoothstep(3.0, 4.6, local.y)) * mix(0.42, 1.9, smoothstep(0.28, 0.72, streak));
 }
@@ -187,9 +223,9 @@ float hp_rain_density(vec3 q) {
 const float STORM_RAIN_RANGE_KM = 112.0;
 
 // Accumulate only droplets between the sea and the nearest opaque cloud surface.
-vec2 core_rain(vec3 eye, vec3 ray, float limit_km) {
-	if (compact_cell || storm_cell.z < 0.001 || (eye.y < 0.0 && ray.y <= 0.0)) { return vec2(0.0); }
-	vec2 tilt = core_tilt();
+vec2 core_rain(ConvectiveCell cell, vec3 eye, vec3 ray, float limit_km) {
+	if (cell.compact || cell.location.z < 0.001 || (eye.y < 0.0 && ray.y <= 0.0)) { return vec2(0.0); }
+	vec2 tilt = core_tilt(cell);
 	vec3 o = slant_to_core(eye - RAIN_CORE_KM, tilt), d = slant_to_core(ray, tilt);
 	vec2 span = rain_chord(o, d);
 	span = vec2(max(0.0, span.x), min(span.y, limit_km));
@@ -201,34 +237,34 @@ vec2 core_rain(vec3 eye, vec3 ray, float limit_km) {
 	for (int i = 0; i < count; i++) {
 		float t = span.x + (float(i) + 0.5) * step_km;
 		vec3 q = o + d * t;
-		float depth = hp_rain_density(q) * step_km;
+		float depth = hp_rain_density(cell, q) * step_km;
 		moment += exp(-optical) * (1.0 - exp(-depth)) * t;
 		optical += depth;
 		if (optical > 7.0) { break; }
 	}
 	float a = 1.0 - exp(-optical);
-	return vec2(moment / max(a, 0.00001), a * storm_cell.z * (1.0 - anomaly));
+	return vec2(moment / max(a, 0.00001), a * cell.location.z * (1.0 - anomaly));
 }
 
 // Return an opacity-weighted first surface and optical coverage. Both renderers march the same skin.
-vec2 trace_cell_volume(vec3 eye, vec3 ray, float limit_km, out vec3 flash) {
+vec2 trace_cell_volume(ConvectiveCell cell, vec3 eye, vec3 ray, float limit_km, out vec3 flash) {
 	flash = vec3(0.0);
-	float strength = storm_cell.z * (1.0 - anomaly);
+	float strength = cell.location.z * (1.0 - anomaly);
 	if (strength < 0.001) { return vec2(0.0); }
-	vec2 bounds = cell_bounds(eye, ray);
+	vec2 bounds = cell_bounds(cell, eye, ray);
 	float end_km = min(bounds.y, limit_km);
 	float distance_km = bounds.x, depth = 0.0, opacity = 0.0;
 	for (int i = 0; i < 112; i++) {
 		if (distance_km >= end_km || opacity > 0.992) { break; }
 		vec3 p = eye + ray * distance_km;
-		float field = cell_distance(p);
+		float field = cell_distance(cell, p);
 		float step_km = min(end_km - distance_km, max(0.095, (field - CELL_SKIN_KM) * 0.62));
 		float density = 1.0 - smoothstep(-CELL_SKIN_KM, CELL_SKIN_KM, field);
-		float extinction = compact_cell ? mix(0.32, 6.5, smoothstep(0.98, 1.38, p.y)) : 6.5;
+		float extinction = cell.compact ? mix(0.32, 6.5, smoothstep(0.98, 1.38, p.y)) : 6.5;
 		float weight = (1.0 - opacity) * (1.0 - exp(-density * extinction * step_km));
 #ifdef CLOUD_VIEW_LIGHTING
-		if (weight > 0.0 && lightning > 0.0) {
-			flash += weight * discharge_scatter(p - cell_eye(lightning_cloud_km));
+		if (weight > 0.0 && (lightning > 0.0 || storm_flash_count > 0)) {
+			flash += weight * world_discharge_scatter(cell_world_position(cell, p));
 		}
 #endif
 		depth += distance_km * weight;
@@ -238,7 +274,38 @@ vec2 trace_cell_volume(vec3 eye, vec3 ray, float limit_km, out vec3 flash) {
 	return vec2(depth / max(opacity, 0.00001), opacity * strength);
 }
 
-vec2 trace_cell(vec3 eye, vec3 ray) {
+vec2 trace_cell(ConvectiveCell cell, vec3 eye, vec3 ray) {
 	vec3 unused_flash;
-	return trace_cell_volume(eye, ray, STORM_RAIN_RANGE_KM, unused_flash);
+	return trace_cell_volume(cell, eye, ray, STORM_RAIN_RANGE_KM, unused_flash);
 }
+
+float cell_transmission(ConvectiveCell cell, vec3 world, vec3 direction) {
+    if (cell.location.z <= 0.001) { return 1.0; }
+    vec3 eye = cell_eye(cell, world), ray = cell_frame(cell, direction);
+    return (1.0 - trace_cell(cell, eye, ray).y) * (1.0 - core_rain(cell, eye, ray, STORM_RAIN_RANGE_KM).y);
+}
+
+float multi_cell_transmission(vec3 world, vec3 direction) {
+    float transmission = cell_transmission(primary_storm(), world, direction);
+    for (int i = 0; i < storm_neighbor_count; i++) {
+        if (transmission < 0.001) { break; }
+        transmission *= cell_transmission(storm_at(i + 1), world, direction);
+    }
+    return transmission;
+}
+
+float cell_distance(vec3 p) { return cell_distance(primary_storm(), p); }
+
+float incoming_light(vec3 p, vec3 toward) { return incoming_light(primary_storm(), p, toward); }
+
+vec2 core_rain(vec3 eye, vec3 ray, float limit_km) { return core_rain(primary_storm(), eye, ray, limit_km); }
+
+vec3 cell_eye(vec3 eye) { return cell_eye(primary_storm(), eye); }
+
+vec3 cell_frame(vec3 v) { return cell_frame(primary_storm(), v); }
+
+vec2 trace_cell(vec3 eye, vec3 ray) { return trace_cell(primary_storm(), eye, ray); }
+
+vec2 core_tilt() { return core_tilt(primary_storm()); }
+
+vec2 cell_bounds(vec3 eye, vec3 ray) { return cell_bounds(primary_storm(), eye, ray); }

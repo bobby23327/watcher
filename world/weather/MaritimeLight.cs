@@ -40,6 +40,9 @@ public partial class MaritimeLight : WorldEnvironment, ISerializationListener
     private OmniLight3D _channelLight;
     private float _lastFlash;
     private float _cloudIrradiance;
+    private Vector3 _wallCarriers = Vector3.One;
+    private float _wallFogProximity;
+    private bool _wallLighting;
     private const float ChannelLightEnergy = 4200f;
     private int _strike;
     private LightningPulse _lastPulse;
@@ -195,7 +198,7 @@ public partial class MaritimeLight : WorldEnvironment, ISerializationListener
             float strength = SolarContactStrength * Mathf.Clamp(Sun.LightEnergy / OpaqueSunEnergy, 0f, 1f);
             _contactShadows.Publish(Environment.GetRid(), _lastSolarDirection, strength);
         }
-        _aerialPass?.Publish(Environment, Clouds, _atmosphere?.UsesAerialCompositor == true);
+        _aerialPass?.Publish(Environment, Clouds, _atmosphere?.UsesAerialCompositor == true, _wallCarriers.Z);
         var shadows = _cloudShadows is { CanCapture: true } ? _cloudShadows.Capture() : default;
         _cloudRenderer.Publish(Clouds, Environment, shadows, beam);
     }
@@ -246,9 +249,9 @@ public partial class MaritimeLight : WorldEnvironment, ISerializationListener
         var sunset = Mathf.SmoothStep(-0.65f, 0.65f, -direction.X);
         // Fade in over the first seven degrees above the horizon, as in squall_daylight().
         float stormDay = weather.X * Mathf.SmoothStep(0f, 0.12f, altitude);
-        DirectLight(direction, moon, weather, daylight, dusk, sunset, stormDay);
-        AirLight(daylight, dusk, sunset, weather, stormDay, rainRate);
-        ApplyCloudLight(altitude, overcast, islandGain, solarCarrierGain);
+        var direct = DirectLight(direction, moon, weather, daylight, dusk, sunset, stormDay);
+        var air = AirLight(daylight, dusk, sunset, weather, stormDay, rainRate);
+        ApplyCloudLight(altitude, overcast, islandGain, solarCarrierGain, direct, air);
         UpdateAtmosphere(direction, weather, rainRate);
         PublishMoon(moon);
         UpdatePainterlyFinish(altitude);
@@ -257,24 +260,39 @@ public partial class MaritimeLight : WorldEnvironment, ISerializationListener
         _lastSolarDirection = direction;
     }
 
-    private void ApplyCloudLight(float altitude, float overcast, float islandGain, float solarCarrierGain)
+    private void ApplyCloudLight(float altitude, float overcast, float islandGain, float solarCarrierGain, Vector2 direct, Vector2 air)
     {
         float shade = Mathf.SmoothStep(0.25f, 0.90f, overcast);
-        float scattered = altitude > 0f ? CloudDiffuseFraction * Sun.LightEnergy * (1f - islandGain) : 0f;
-        if (altitude >= 0) Sun.LightEnergy *= solarCarrierGain;
-        Moon.LightEnergy *= (1f - 0.65f * shade) * (altitude < 0 ? islandGain : 1f);
-        Environment.AmbientLightEnergy = Environment.AmbientLightEnergy * (1f - 0.30f * shade) + scattered;
-        Environment.FogLightEnergy *= 1f - 0.32f * shade;
+        float scattered = altitude > 0f ? CloudDiffuseFraction * direct.X * (1f - islandGain) : 0f;
+        float fill = air.X * (1f - 0.30f * shade) + scattered;
+        Sun.LightEnergy = direct.X * (altitude >= 0 ? solarCarrierGain : 1f) * _wallCarriers.X;
+        Moon.LightEnergy = direct.Y * (1f - 0.65f * shade) * (altitude < 0 ? islandGain : 1f) * _wallCarriers.Y;
+        if (_wallLighting) _cloudShadows.SetWallOpenFill(Environment.AmbientLightColor.SrgbToLinear() * fill);
+        Environment.AmbientLightEnergy = fill * _wallCarriers.Z;
+        Environment.FogLightEnergy = air.Y * (1f - 0.32f * shade) * _wallCarriers.Z;
         Environment.FogSkyAffect = _clearSkyFog * (1f - 0.91f * shade);
+    }
+
+    internal void SetWallLight(bool active, Vector3 carriers, float nearby)
+    {
+        _wallLighting = active;
+        _wallCarriers = carriers;
+        _wallFogProximity = nearby;
+    }
+
+    private float HorizonFogMix(float clearMix)
+    {
+        const float HorizonSkyFraction = 0.87f;
+        return Mathf.Lerp(clearMix, HorizonSkyFraction, _wallFogProximity) * _wallCarriers.Z;
     }
 
     internal void IlluminateDischarge(LightningStrike strike, LightningPulse pulse)
     {
         if (_strike == strike.Number && _lastPulse == pulse) return;
-        bool started = strike.Number != _strike;
+        bool started = strike.Number != 0 && strike.Number != _strike;
+        _strike = strike.Number;
         if (started)
         {
-            _strike = strike.Number;
             // The lower channel lights the waves at grazing incidence.
             if (strike.ReachesSea) _channelLight.GlobalPosition = strike.End.Lerp(strike.Cloud, 0.085f);
             Clouds.SetShaderParameter("lightning_radius_km", strike.CloudRadiusKm);
@@ -310,7 +328,7 @@ public partial class MaritimeLight : WorldEnvironment, ISerializationListener
         Clouds.SetShaderParameter("lightning_cloud_km", cloudPosition * 0.001f);
     }
 
-    private void DirectLight(Vector3 direction, LunarObservation moon, Vector2 weather,
+    private Vector2 DirectLight(Vector3 direction, LunarObservation moon, Vector2 weather,
         float daylight, float dusk, float sunset, float stormDay)
     {
         Sun.LookAt(Sun.GlobalPosition - direction);
@@ -319,15 +337,16 @@ public partial class MaritimeLight : WorldEnvironment, ISerializationListener
             .Lerp(StormLight, weather.X * 0.84f);
         Sun.LightColor = sunColor.Lerp(SquallSun, stormDay);
         float beamEnergy = 1.85f - 1.36f * weather.X - 0.52f * weather.Y + 0.47f * stormDay;
-        Sun.LightEnergy = Mathf.SmoothStep(0f, 0.22f, direction.Y) * beamEnergy;
+        float sunEnergy = Mathf.SmoothStep(0f, 0.22f, direction.Y) * beamEnergy;
         Sun.LightVolumetricFogEnergy = Mathf.Lerp(1f, SquallSunFogFraction, stormDay);
         float moonrise = Mathf.SmoothStep(0f, MoonriseFadeAltitude, moon.Direction.Y);
-        Moon.LightEnergy = moonrise * (1.0f - daylight) * (0.26f - weather.X * 0.17f) * moon.Brightness;
-        Sun.Visible = Sun.LightEnergy > 0.001f;
-        Moon.Visible = Moon.LightEnergy > 0.001f;
+        float moonEnergy = moonrise * (1.0f - daylight) * (0.26f - weather.X * 0.17f) * moon.Brightness;
+        Sun.Visible = sunEnergy > 0.001f;
+        Moon.Visible = moonEnergy > 0.001f;
+        return new(sunEnergy, moonEnergy);
     }
 
-    private void AirLight(float daylight, float dusk, float sunset, Vector2 weather, float stormDay, float rainRate)
+    private Vector2 AirLight(float daylight, float dusk, float sunset, Vector2 weather, float stormDay, float rainRate)
     {
         const float FairDayExtinction = 0.00055f;
         const float BackgroundExtinction = 0.0015f;
@@ -342,18 +361,21 @@ public partial class MaritimeLight : WorldEnvironment, ISerializationListener
         Environment.AmbientLightSkyContribution = SquallAmbientSkyFraction * stormDay;
         Environment.AmbientLightColor = NightAmbient.Lerp(DayAmbient.Lerp(DaySkyFill, fair), daylight)
             .Lerp(TwilightAmbient, fair * dusk).Lerp(SquallSkyFill, stormDay);
-        Environment.AmbientLightEnergy = (Mathf.Lerp(0.28f, 0.86f, daylight) + 0.19f * dusk) * (1.0f - weather.X * 0.28f);
+        float ambient = (Mathf.Lerp(0.28f, 0.86f, daylight) + 0.19f * dusk) * (1.0f - weather.X * 0.28f);
         var twilightHaze = DuskHaze.Lerp(_atmosphere.Palette(DawnHaze, EveningHaze, sunset), fair);
         Environment.FogLightColor = _atmosphere.Palette(NightHaze.Lerp(DayHaze, daylight), twilightHaze, dusk)
             .Lerp(SquallHaze, stormDay);
         // Distant spray takes its light from the same sky as the waves behind it.
-        Environment.FogAerialPerspective = 0.72f * fair * dusk + 0.46f * stormDay;
-        Environment.FogLightEnergy = Mathf.Lerp(0.45f, 1.0f, Mathf.Max(daylight, dusk));
+        Environment.FogAerialPerspective = HorizonFogMix(0.72f * fair * dusk + 0.46f * stormDay);
+        float fog = Mathf.Lerp(0.45f, 1.0f, Mathf.Max(daylight, dusk));
         float fairDay = daylight * (1f - dusk) * fair;
         float extinction = Mathf.Lerp(BackgroundExtinction, FairDayExtinction, fairDay)
             + (weather.X - stormDay) * LowSunSquallExtinction + weather.Y * DeadCalmExtinction + dusk * TwilightExtinction;
         float rainWeight = Mathf.SmoothStep(0, FullRainFogReductionRate, rainRate);
-        Environment.FogDensity = extinction * Mathf.Lerp(1f, RainExtinctionScale, rainWeight);
+        const float ClearAirFogRelief = 0.83f;
+        Environment.FogDensity = extinction * Mathf.Lerp(1f, RainExtinctionScale, rainWeight)
+            * (1f - ClearAirFogRelief * _wallFogProximity * _wallCarriers.Z);
+        return new(ambient, fog);
     }
 
 }

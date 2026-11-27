@@ -8,13 +8,24 @@ public partial class SceneWind : Node
     private sealed class Binding(IWindReceiver receiver, Node3D location)
     {
         public readonly Node3D Location = location;
+        public Vector3 Position;
         private HorizontalWind? _last;
 
-        public void Apply(HorizontalWind wind)
+        public void Apply(HorizontalWind wind, bool naturalSpatialWind = false)
         {
             if (_last == wind) return;
+            if (naturalSpatialWind && receiver is IVisualWindReceiver &&
+                _last is HorizontalWind shown && BelowMaterialResolution(shown, wind)) return;
             _last = wind;
             receiver.SetWind(wind);
+        }
+
+        private static bool BelowMaterialResolution(HorizontalWind shown, HorizontalWind wind)
+        {
+            const float SpeedStep = 0.02f, BearingStepDegrees = 0.1f;
+            float angle = Mathf.Abs(shown.FromDegrees - wind.FromDegrees);
+            return shown.Speed > 0 && wind.Speed > 0 && Mathf.Abs(wind.Speed - shown.Speed) < SpeedStep &&
+                Mathf.Min(angle, 360f - angle) < BearingStepDegrees;
         }
     }
 
@@ -37,7 +48,9 @@ public partial class SceneWind : Node
         if (_receivers.ContainsKey(receiver)) return;
         var binding = new Binding(receiver, receiver as Node3D ?? Source);
         _receivers.Add(receiver, binding);
-        binding.Apply(Source.SampleAt(binding.Location.GlobalPosition).Wind);
+        var wind = Source.WindAt(binding.Location.GlobalPosition);
+        binding.Apply(wind);
+        _sampledLocally |= wind != _current;
     }
 
     private void OnRemoved(Node node)
@@ -47,26 +60,46 @@ public partial class SceneWind : Node
 
     private void OnConditions(AirConditions air)
     {
-        if (Source.HasWindInfluences || _sampledLocally || _current == air.Wind) return;
-        _current = air.Wind;
-        foreach (var binding in _receivers.Values) binding.Apply(_current);
+        if (!Source.HasSpatialWind) ApplyUniform(air.Wind);
+    }
+
+    private void ApplyUniform(HorizontalWind wind)
+    {
+        if (!_sampledLocally && _current == wind) return;
+        _sampledLocally = false;
+        _current = wind;
+        foreach (var binding in _receivers.Values) binding.Apply(wind);
+    }
+
+    private (Vector2 Center, float Radius) SampleBounds()
+    {
+        Vector2 low = new(float.PositiveInfinity, float.PositiveInfinity);
+        Vector2 high = -low;
+        foreach (var binding in _receivers.Values)
+        {
+            binding.Position = binding.Location.GlobalPosition;
+            Vector2 point = CoastalLayout.Horizontal(binding.Position);
+            low = low.Min(point);
+            high = high.Max(point);
+        }
+        Vector2 half = (high - low) * 0.5f;
+        return (low + half, half.Length());
     }
 
     public override void _Process(double delta)
     {
         _nodes.Flush();
-        if (Source.HasWindInfluences)
+        if (_receivers.Count == 0) return;
+        if (!Source.HasSpatialWind) { ApplyUniform(Source.Conditions.Wind); return; }
+        var bounds = SampleBounds();
+        if (!Source.WindVariesWithin(bounds.Center, bounds.Radius))
         {
-            foreach (var binding in _receivers.Values)
-                binding.Apply(Source.SampleAt(binding.Location.GlobalPosition).Wind);
-            _sampledLocally = true;
+            ApplyUniform(Source.WindAt(new(bounds.Center.X, 0f, bounds.Center.Y)));
+            return;
         }
-        else if (_sampledLocally)
-        {
-            _sampledLocally = false;
-            _current = Source.Conditions.Wind;
-            foreach (var binding in _receivers.Values) binding.Apply(_current);
-        }
+        bool naturalSpatialWind = Source.NaturalSpatialWindOnly;
+        foreach (var binding in _receivers.Values) binding.Apply(Source.WindAt(binding.Position), naturalSpatialWind);
+        _sampledLocally = true;
     }
 
     public override void _ExitTree()

@@ -1,0 +1,141 @@
+using System;
+
+namespace Watcher.Domain.Weather;
+
+/// <summary>An advancing half-plane in chart metres. Positive depth is on its permanently covered side.</summary>
+public sealed class SquallFront
+{
+    public const float AnimationPeriodSeconds = 4096f;
+    private const double KilometresPerMetre = 0.001d;
+    private const double BroadBendMetres = 320d, LocalBendMetres = 120d;
+    private const double BroadFrequency = 0.69d, LocalFrequency = 2.05d;
+    private const double MaximumBendMetres = BroadBendMetres + LocalBendMetres;
+    private const double CoverStartsMetres = -80d, FullCoverMetres = 240d;
+    private const double GustBeginsMetres = -490d, GustArrivesMetres = -60d;
+    private const double RainBeginsMetres = 110d, RainCoreMetres = 760d;
+    public float FromDegrees { get; }
+    public float East { get; }
+    public float South { get; }
+    public float SpeedMetresPerSecond { get; }
+    public int Seed { get; }
+    public float Phase { get; }
+    public double InitialPlaneMetres { get; private set; }
+    public double AgeSeconds { get; private set; }
+    public double PlaneMetres => InitialPlaneMetres + AgeSeconds * SpeedMetresPerSecond;
+    public float AnimationSeconds => (float)(AgeSeconds % AnimationPeriodSeconds);
+
+    public SquallFront(float fromDegrees, double initialPlaneMetres, float speedMetresPerSecond, int seed, double ageSeconds = 0)
+    {
+        if (!float.IsFinite(fromDegrees) || fromDegrees is < 0 or >= 360)
+            throw new ArgumentOutOfRangeException(nameof(fromDegrees));
+        if (!double.IsFinite(initialPlaneMetres)) throw new ArgumentOutOfRangeException(nameof(initialPlaneMetres));
+        if (!float.IsFinite(speedMetresPerSecond) || speedMetresPerSecond <= 0)
+            throw new ArgumentOutOfRangeException(nameof(speedMetresPerSecond));
+        (FromDegrees, InitialPlaneMetres, SpeedMetresPerSecond, Seed) = (fromDegrees, initialPlaneMetres, speedMetresPerSecond, seed);
+        var (sine, cosine) = double.SinCosPi(fromDegrees / 180d);
+        (East, South) = (-(float)sine, (float)cosine);
+        Phase = (unchecked((uint)seed * 2654435761u) >> 8) * (1f / 16777216f);
+        Advance(ageSeconds);
+    }
+
+    public static SquallFront Approaching(double eastMetres, double southMetres, float fromDegrees,
+        float distanceMetres, float speedMetresPerSecond, int seed)
+    {
+        if (!float.IsFinite(distanceMetres)) throw new ArgumentOutOfRangeException(nameof(distanceMetres));
+        var front = new SquallFront(fromDegrees, 0, speedMetresPerSecond, seed);
+        // Anchor the curved lip itself at the requested distance, including its bend at this longitude.
+        front.InitialPlaneMetres = -front.DepthMetres(eastMetres, southMetres) - distanceMetres;
+        return front;
+    }
+
+    public void Advance(double seconds)
+    {
+        double age = AgeSeconds + seconds;
+        if (!double.IsFinite(seconds) || seconds < 0 || !double.IsFinite(InitialPlaneMetres + age * SpeedMetresPerSecond))
+            throw new ArgumentOutOfRangeException(nameof(seconds));
+        AgeSeconds = age;
+    }
+
+    private double AlongKm(double eastMetres, double southMetres) =>
+        (-South * eastMetres + East * southMetres) * KilometresPerMetre;
+
+    // Also evaluated in cloud_wall_field.gdshaderinc by view rays and directional light receivers.
+    private double BendMetres(double alongKm) =>
+        BroadBendMetres * Math.Sin(alongKm * BroadFrequency + Phase * Math.Tau) +
+        LocalBendMetres * Math.Sin(alongKm * LocalFrequency - Phase * (2 * Math.Tau));
+
+    public double DepthMetres(double eastMetres, double southMetres)
+    {
+        ValidateChartPoint(eastMetres, southMetres);
+        return PlaneDepth(eastMetres, southMetres) + BendMetres(AlongKm(eastMetres, southMetres));
+    }
+
+    private double PlaneDepth(double eastMetres, double southMetres) =>
+        PlaneMetres - East * eastMetres - South * southMetres;
+
+    public static float Cover(double depthMetres) => Smooth(CoverStartsMetres, FullCoverMetres, depthMetres);
+
+    public float CoverAt(double eastMetres, double southMetres)
+    {
+        ValidateChartPoint(eastMetres, southMetres);
+        double plane = PlaneDepth(eastMetres, southMetres);
+        if (plane + MaximumBendMetres <= CoverStartsMetres) return 0f;
+        if (plane - MaximumBendMetres >= FullCoverMetres) return 1f;
+        return Cover(plane + BendMetres(AlongKm(eastMetres, southMetres)));
+    }
+
+    /// <summary>Conservatively includes every gust which could reach the given chart-space disk.</summary>
+    public bool WindCanReach(double eastMetres, double southMetres, double radiusMetres)
+    {
+        ValidateChartPoint(eastMetres, southMetres);
+        if (!double.IsFinite(radiusMetres) || radiusMetres < 0) throw new ArgumentOutOfRangeException(nameof(radiusMetres));
+        double reach = radiusMetres * (Math.Abs(East) + Math.Abs(South));
+        double plane = PlaneDepth(eastMetres, southMetres);
+        if (plane + reach + MaximumBendMetres <= GustBeginsMetres) return false;
+        if (plane - MaximumBendMetres > GustBeginsMetres) return true;
+        // The sine derivatives bound the additional depth reachable along the curved edge.
+        const double bendSlope = KilometresPerMetre * (BroadBendMetres * BroadFrequency + LocalBendMetres * LocalFrequency);
+        return plane + BendMetres(AlongKm(eastMetres, southMetres)) + reach * (1d + bendSlope) > GustBeginsMetres;
+    }
+
+    public AirReading SampleAir(AirReading air, double eastMetres, double southMetres)
+    {
+        var wind = SampleWind(air.Wind, eastMetres, southMetres, out double depth, out float band);
+        float rain = depth <= RainBeginsMetres ? air.RainRate :
+            Math.Max(air.RainRate, Smooth(RainBeginsMetres, RainCoreMetres, depth) * (34 + 28 * band));
+        return new(wind, rain);
+    }
+
+    public WindReading SampleWind(WindReading wind, double eastMetres, double southMetres) =>
+        SampleWind(wind, eastMetres, southMetres, out _, out _);
+
+    private WindReading SampleWind(WindReading wind, double eastMetres, double southMetres, out double depth, out float band)
+    {
+        ValidateChartPoint(eastMetres, southMetres);
+        depth = PlaneDepth(eastMetres, southMetres);
+        band = 0f;
+        if (depth <= GustBeginsMetres - MaximumBendMetres) return wind;
+        double along = AlongKm(eastMetres, southMetres);
+        depth += BendMetres(along);
+        float gust = Smooth(GustBeginsMetres, GustArrivesMetres, depth);
+        if (gust == 0) return wind;
+        float surge = 1f - Smooth(150d, 1900d, depth);
+        double drift = Math.Tau * AnimationSeconds / AnimationPeriodSeconds;
+        band = (float)(0.5 + 0.5 * Math.Sin(along * 1.8 + Phase * Math.Tau + 11 * drift));
+        float outflowSpeed = 18 + 8 * surge + 3 * band;
+        var outflow = new WindReading(FromDegrees, Math.Max(wind.Speed, outflowSpeed));
+        return wind.BlendTo(outflow, gust);
+    }
+
+    private static void ValidateChartPoint(double eastMetres, double southMetres)
+    {
+        if (!double.IsFinite(eastMetres)) throw new ArgumentOutOfRangeException(nameof(eastMetres));
+        if (!double.IsFinite(southMetres)) throw new ArgumentOutOfRangeException(nameof(southMetres));
+    }
+
+    private static float Smooth(double minimum, double maximum, double value)
+    {
+        double t = Math.Clamp((value - minimum) / (maximum - minimum), 0, 1);
+        return (float)(t * t * (3 - 2 * t));
+    }
+}

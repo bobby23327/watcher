@@ -7,6 +7,7 @@
 | 自动天气、导演接管、六种预览与岛时 | [天气如何推进](guides/weather-runtime.md#天气如何推进) |
 | 玩法风雨、对流单体、乳状云覆盖与测点 | [局地风雨、事件与测点](guides/weather-runtime.md#局地风雨事件与测点) |
 | 游戏中哪些系统消费天气状态 | [天气如何传到场景](guides/weather-runtime.md#天气如何传到场景) · [风雨与镜头](guides/storm-effects.md) |
+| 启动终局云墙，布置多团独立雷暴 | [事件入口和航程续播](guides/weather-runtime.md#终局云墙) · [云架与海陆遮光](guides/cloud-rendering.md#终局云墙) |
 | 普通云带、乳状云、超级单体、重投影与缓存 | [体积云、云影与天空倒影](guides/cloud-rendering.md) |
 | 验证时序或视觉表现 | [天气回归](guides/weather-runtime.md#回归) · [云渲染回归](guides/cloud-rendering.md#回归) |
 

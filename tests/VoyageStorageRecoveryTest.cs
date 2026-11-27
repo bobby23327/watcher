@@ -9,6 +9,7 @@ public partial class VoyageStorageRecoveryTest : AsyncSceneTest
 {
     private const int CurrentVersion = (int)VoyageCoastRevision.WindowWatch;
     private const int FutureVersion = CurrentVersion + 1;
+    private const int FutureSchema = VoyageStorage.CloudWallSchemaVersion + 1;
     private const int UnsupportedVersion = 0;
     private const int OversizedTextLength = 65 * 1024;
     private const string Truncated = "{{\"version\":{0},\"snapshot\":{{";
@@ -27,6 +28,7 @@ public partial class VoyageStorageRecoveryTest : AsyncSceneTest
         try
         {
             CreateFixtures();
+            CheckCloudWallStorage();
             CheckMissingAndCorruptFiles();
             CheckChartFailures();
             CheckLockedFiles();
@@ -163,7 +165,7 @@ public partial class VoyageStorageRecoveryTest : AsyncSceneTest
     private void CheckFutureBackup()
     {
         RestoreFiles();
-        var futureBackup = new JsonObject { ["schemaVersion"] = FutureVersion, ["payload"] = new string('x', OversizedTextLength) };
+        var futureBackup = new JsonObject { ["schemaVersion"] = FutureSchema, ["payload"] = new string('x', OversizedTextLength) };
         var future = futureBackup.ToJsonString();
         File.WriteAllText(BackupPath, future);
         _storage.Save(_primary);
@@ -171,7 +173,7 @@ public partial class VoyageStorageRecoveryTest : AsyncSceneTest
         File.Delete(_path);
         var unavailable = _storage.Load();
         Require(unavailable.Status == VoyageLoadStatus.FutureVersion && unavailable.Source == VoyageSaveSource.Backup &&
-            unavailable.Version == FutureVersion, "A newer schema was reported as corrupt.");
+            unavailable.Version == FutureSchema, "A newer schema was reported as corrupt.");
     }
 
     private void CheckOversizedKnownVersions()
@@ -192,7 +194,7 @@ public partial class VoyageStorageRecoveryTest : AsyncSceneTest
     private void CheckOversizedUnknownVersion()
     {
         RestoreFiles();
-        var large = new JsonObject { ["payload"] = new string('x', OversizedTextLength), ["schemaVersion"] = FutureVersion };
+        var large = new JsonObject { ["payload"] = new string('x', OversizedTextLength), ["schemaVersion"] = FutureSchema };
         var future = large.ToJsonString();
         File.WriteAllText(_path, future);
         RequireBackup("exceeds the read limit and its version is unknown");
@@ -244,6 +246,22 @@ public partial class VoyageStorageRecoveryTest : AsyncSceneTest
     {
         File.WriteAllText(_path, _primaryJson);
         File.WriteAllText(BackupPath, _backupJson);
+    }
+
+    private void CheckCloudWallStorage()
+    {
+        var wall = new VoyageCloudWallState(234f, -6000, 8f, -729, 2630.5);
+        var active = _primary with { Environment = _primary.Environment with { CloudWall = wall } };
+        _storage.Save(active);
+        var envelope = JsonNode.Parse(File.ReadAllText(_path)).AsObject();
+        Require((int)envelope["schemaVersion"] == VoyageStorage.CloudWallSchemaVersion, "A cloud-wall save needs a forward guard.");
+        Require(_storage.Load().Snapshot == active, "The saved cloud wall lost its chart plane, age or wind.");
+        envelope["snapshot"]["environment"]["cloudWall"]["speedMetersPerSecond"] = 0;
+        File.WriteAllText(_path, envelope.ToJsonString());
+        var recovered = _storage.Load();
+        Require(recovered.Status == VoyageLoadStatus.RecoveredBackup && recovered.Snapshot == _primary &&
+            recovered.Detail.Contains("cloud wall"), "Invalid wall data must fall back to the old wall-free snapshot.");
+        RestoreFiles();
     }
 
     private JsonObject ParsePrimary() => JsonNode.Parse(_primaryJson).AsObject();

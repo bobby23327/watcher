@@ -252,11 +252,15 @@ public partial class LighthouseBeacon : Node3D, IEnvironmentPlayback
         _wick.SetShaderParameter("arc_radiance", Powered ? IncandescentWickEnergy : 0.0f);
     }
 
-    public void SetSolarAltitude(float altitude)
+    public void SetSolarAltitude(float altitude) => SetExteriorDaylight(altitude, 1f);
+
+    internal void SetExteriorDaylight(float altitude, float skyTransmission)
     {
         if (!float.IsFinite(altitude) || altitude < -1f || altitude > 1f)
             throw new ArgumentOutOfRangeException(nameof(altitude));
-        var daylight = Mathf.SmoothStep(NightContrastSunHeight, DayContrastSunHeight, altitude);
+        if (!float.IsFinite(skyTransmission) || skyTransmission is < 0f or > 1f)
+            throw new ArgumentOutOfRangeException(nameof(skyTransmission));
+        float daylight = skyTransmission * Mathf.SmoothStep(NightContrastSunHeight, DayContrastSunHeight, altitude);
         if (_daylight == daylight) return;
         _daylight = daylight;
         ApplySolarDaylight(daylight);

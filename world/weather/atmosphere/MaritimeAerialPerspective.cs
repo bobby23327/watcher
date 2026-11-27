@@ -5,7 +5,7 @@ using System;
 internal partial class MaritimeAerialPerspective : CompositorEffect
 {
     internal readonly record struct Frame(Rid Environment, Rid Aerial, Vector3 Sun,
-        float NativeFogLength, float BackgroundEnergy);
+        float NativeFogLength, float BackgroundEnergy, float Skylight = 1f);
 
     private const string Atmosphere = "res://world/weather/atmosphere/";
     private const string VertexPath = "res://world/weather/cloud_rendering/cloud_resolve_vertex.gdshaderinc";
@@ -28,13 +28,13 @@ internal partial class MaritimeAerialPerspective : CompositorEffect
             .Replace(Include("aerial_sampling"), Read(Atmosphere + "aerial_sampling.gdshaderinc"), StringComparison.Ordinal);
     }
 
-    internal void Publish(Godot.Environment environment, ShaderMaterial sky, bool active)
+    internal void Publish(Godot.Environment environment, ShaderMaterial sky, bool active, float skylight = 1f)
     {
-        var frame = active ? Capture(environment, sky) : default;
+        var frame = active ? Capture(environment, sky, skylight) : default;
         lock (_frameLock) _frame = frame;
     }
 
-    private static Frame Capture(Godot.Environment environment, ShaderMaterial sky)
+    private static Frame Capture(Godot.Environment environment, ShaderMaterial sky, float skylight)
     {
         ArgumentNullException.ThrowIfNull(environment);
         ArgumentNullException.ThrowIfNull(sky);
@@ -56,7 +56,7 @@ internal partial class MaritimeAerialPerspective : CompositorEffect
         if (!sun.IsFinite() || !sun.IsNormalized())
             throw new InvalidOperationException("Opaque aerial perspective requires a unit solar direction.");
         return new Frame(environment.GetRid(), texture.GetRid(), sun,
-            environment.VolumetricFogEnabled ? environment.VolumetricFogLength : 0f, energy);
+            environment.VolumetricFogEnabled ? environment.VolumetricFogLength : 0f, energy, skylight);
     }
 
     public override void _RenderCallback(int effectCallbackType, RenderData data)

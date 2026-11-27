@@ -76,9 +76,10 @@ float local_foam_coverage(vec2 p, CoastContact hit, float cone_m, float water_y)
 	return smoothstep(0.045, 0.78, mass) * mix(0.28, 1.0, lace);
 }
 
-vec4 reflected_froth_radiance(float sun_visibility, float weight) {
+vec4 reflected_froth_radiance(float sun_visibility, float weight, vec2 world_xz) {
 	float sunlight = max(0.0, solar_direction.y) * sun_visibility * island_solar_gain;
-	return vec4(FOAM_SCATTER_COLOR * (sea_sky_fill + sea_scatter_irradiance.rgb * (sunlight / PI)), weight);
+	float local_fill = wall_sky_transmission(world_xz * 0.001) / cloud_wall_light_carriers.z;
+	return vec4(FOAM_SCATTER_COLOR * (sea_sky_fill * local_fill + sea_scatter_irradiance.rgb * (sunlight / PI)), weight);
 }
 
 vec4 reflected_toe(vec3 ray, vec2 outward, float water_y, float wet, float sun_visibility) {
@@ -93,7 +94,8 @@ vec4 reflected_toe(vec3 ray, vec2 outward, float water_y, float wet, float sun_v
 	float web = textureLod(wind_sea_detail, surface.xz * 0.37, 0.0).b;
 	float weight = wet * band * smoothstep(0.02, 0.50, normal_ray) * (0.28 + 0.50 * web);
 	// Toe and receiver share the cloud shadow over this sub-two-metre reflection.
-	return reflected_froth_radiance(sun_visibility, weight);
+	vec2 world_xz = (foam_world_from_coast * vec4(surface, 1.0)).xz;
+	return reflected_froth_radiance(sun_visibility, weight, world_xz);
 }
 
 vec4 foam_in_rock(CoastContact hit, vec3 ray, float roughness, float wetness) {
@@ -111,7 +113,7 @@ vec4 foam_in_rock(CoastContact hit, vec3 ray, float roughness, float wetness) {
 	float weight = wetness * exposure * visible * coverage * (1.0 - smoothstep(5.0, FOAM_REFLECTION_REACH_M, distance_m));
 	if (weight <= 0.0) return vec4(0.0);
 	vec3 world = (foam_world_from_coast * vec4(surface, 1.0)).xyz;
-	return reflected_froth_radiance(solar_cloud_transmission(world, solar_direction), weight);
+	return reflected_froth_radiance(surface_directional_transmission(world, solar_direction), weight, world.xz);
 }
 
 vec3 wet_foam_specular(vec4 incoming, float normal_to_eye) {

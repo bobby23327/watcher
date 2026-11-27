@@ -94,10 +94,20 @@ flowchart TD
 
 ## 局地风雨、事件与测点
 
-- **合成规则**：采样从阶段背景风雨开始；若雨通道未被手动接管，将当前单体在该三维位置雨率与背景雨率取较大值，再按优先级从低到高叠加玩法影响（同优先级按添加顺序，区域软边乘时间强度）。`RainInfluence.AtLeast(r)` 抬至至少 `r × 权重`，`Override(r)` 插值到 `r`；风按最短角度和速度插值。[采样入口](../../world/weather/Weather.cs) · [合成规则](../../world/weather/influences/WeatherInfluenceSet.cs) · [风雨影响类型](../../world/weather/influences/WeatherInfluence.cs)
+### 终局云墙
+
+在调试控制台的「环境 → 天气 → 海上天气事件」设置起始距站距离并点击「启动云墙」。默认从上风方 6 km 外以 8 m/s 接近，约 12 分半经过站点。云墙跨越整个海图，经过的海域将持续处在云下。调试时可选较近的起始位置，或从时钟页加快环境播放。面板显示当前观察点到锋面的距离，「清除云墙」可结束这次调试事件。
+
+剧情通过 `station.Ocean.StartCloudWall()` 启动同一事件。锋面沿海图推进，风雨按各自测点到锋面的距离演变。塔灯根据灯塔位置的遮光程度调整灯口和扫光。切换背景天气时云墙继续推进，暂停会冻结它。航程保存初始锋面、方向、速度、种子及经过的环境秒。读档和跨航行原点会恢复同一地理位置，旧存档缺少云墙字段时按原有天气恢复。[云墙状态](../../world/weather/Weather.CloudWall.cs)
+
+「外海雷暴」可在观察方向前方交替布置小雷暴和超级单体。两次选择小雷暴即可从同一机位看两处雨区，也可先在天气快照中选超级单体，再增加一团局部小雷暴。
+
+### 雷暴与局地影响
+
+- **风雨合成。** 各雷暴在测点处贡献局地外流，降雨按背景与各雨柱在该点的最大雨率合成。云墙按测点与锋面的距离贡献风雨，随后依优先级叠加局地玩法影响。手动接管的风雨通道保留设置值。[采样入口](../../world/weather/Weather.cs) · [局地影响](../../world/weather/influences/WeatherInfluenceSet.cs)
 - **局部影响 `AddInfluence(...)`**：可同时影响风、雨或乳状云，区域支持全域或世界 X/Z 圆形软边；普通局部影响覆盖与高度无关（单体降雨另有高度和斜率）。持续时间含淡入淡出（默认各 0.5 环境秒），句柄 `Cancel()` 或 `Dispose()` 可提前触发剩余淡出。[区域描述](../../world/weather/influences/WeatherArea.cs)
-- **剧情单体 `SpawnStormCell`**：`SpawnStormCell(kind, centerXZ, durationSeconds, seed)` 可添加小雷雨或超级单体。每站点仅有一个参与渲染与单体雨率采样的对流通道；玩法单体占用期间背景过程与背景单体继续推进，结束后当前阶段重新接管，并发第二个玩法单体会抛出异常。[单体事件](../../world/weather/Weather.Programs.cs)
-- **乳状云槽位**：可与对流单体共存，包括 1 个全域云锋与 4 个局部圆形覆盖槽（1 个保留给过程附着云区，其余 3 个由影响系统共享，重叠取最大值；过程云区随玩法单体接管淡出）。[云区上传](../../world/weather/MammatusCoverage.cs)
+- **并发单体。** `SpawnStormCell(kind, centerXZ, durationSeconds, seed)` 在当前物理世界的 XZ 米坐标生成小雷暴或超级单体。背景过程保留自己的云团，站点另外支持四个独立事件。返回的句柄只撤销对应云团。每团有自己的雨区和放电位置，推进时统一采样上一步的邻团外流。外围和冷池内部可分别改变邻团的强度与移动。[并发单体与采样](../../world/weather/Weather.ConvectiveCells.cs) · [放电调度](../../world/weather/Weather.StormDischarges.cs)
+- **乳状云区域。** 全域云锋可与四处局部圆形覆盖并存。一个局部位置留给天气过程，跟随过程云团移动，其余三个供影响系统使用，重叠处取最大覆盖值。[云区上传](../../world/weather/MammatusCoverage.cs)
 - **分清测点**：玩家和近身雨取眼部/镜头位置，表面湿度和局部声源取各自接收点，控制台读数取当前相机位置（约每 0.25 s 刷新）。云层平流与海面风输入用区域量，局地静风区主要影响内部对象与近场表现。[玩家暴露](../../game/storm/PatrolExposure.cs) · [表面降雨](../../world/weather/rain_surfaces/SurfaceRain.cs) · [雨声](../../world/soundscape/rain/RainSoundscape.cs) · [实时读数](runtime.md#运行时调试控制台)
 
 ## 天气如何传到场景

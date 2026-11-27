@@ -19,6 +19,16 @@ public readonly record struct WindReading
         FromDegrees = fromDegrees % 360;
         Speed = speed;
     }
+
+    internal WindReading BlendTo(WindReading target, float weight)
+    {
+        if (!float.IsFinite(weight) || weight is < 0 or > 1) throw new ArgumentOutOfRangeException(nameof(weight));
+        if (weight == 0) return this;
+        if (weight == 1) return target;
+        float arc = (target.FromDegrees - FromDegrees + 540) % 360 - 180;
+        float bearing = (FromDegrees + arc * weight + 360) % 360;
+        return new(bearing, Speed + (target.Speed - Speed) * weight);
+    }
 }
 
 public readonly record struct AirReading
@@ -34,13 +44,9 @@ public readonly record struct AirReading
 
     public AirReading BlendTo(AirReading target, float weight)
     {
-        if (!float.IsFinite(weight) || weight is < 0 or > 1) throw new ArgumentOutOfRangeException(nameof(weight));
         if (weight == 0) return this;
         if (weight == 1) return target;
-        float arc = (target.Wind.FromDegrees - Wind.FromDegrees + 540) % 360 - 180;
-        float bearing = (Wind.FromDegrees + arc * weight + 360) % 360;
-        var wind = new WindReading(bearing, Wind.Speed + (target.Wind.Speed - Wind.Speed) * weight);
-        return new(wind, RainRate + (target.RainRate - RainRate) * weight);
+        return new(Wind.BlendTo(target.Wind, weight), RainRate + (target.RainRate - RainRate) * weight);
     }
 }
 
@@ -73,6 +79,7 @@ public sealed class AtmosphericPlayback
     private WindReading? _windOverride;
     private float? _rainOverride;
     private bool _blendProfile;
+    public bool OverridesWind => _windOverride.HasValue;
     public bool OverridesRain => _rainOverride.HasValue;
     public bool HasOverrides => _windOverride.HasValue || OverridesRain;
     public double Age { get; private set; }
