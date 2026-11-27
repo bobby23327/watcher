@@ -261,12 +261,11 @@ public partial class LayeredRainTest : AsyncSceneTest
         Root.Size = new Vector2I(800, 450);
         var eye = new Camera3D { Fov = 64 };
         Root.AddChild(eye);
-        Vector3 target = new(-6, 23.8f, 2);
-        eye.LookAtFromPosition(new Vector3(-31, 16, 24), target);
         var station = GD.Load<PackedScene>("res://world/watch_station.tscn").Instantiate<WatchStation>();
         Root.AddChild(station);
-        var bridge = station.GetNode<CoastalRopeBridge>("BasaltIsland/RopeBridge");
-        eye.LookAtFromPosition(bridge.SampleDeckPosition(0.66f) + Vector3.Up * 1.65f, target);
+        var bridge = station.GetNode<Marker3D>("BasaltIsland/StationStructures/BridgeCenter");
+        var lantern = station.Coast.LanternGlass;
+        eye.LookAtFromPosition(bridge.GlobalPosition + Vector3.Up * 1.65f, lantern.ToGlobal(lantern.GetAabb().GetCenter()));
         station.Clock.SetHour(15.1);
         station.Clock.SetProcess(false);
         station.Ocean.TransitionSeconds = 0.1f;

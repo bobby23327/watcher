@@ -23,9 +23,32 @@ public partial class WindReceiverTest : AsyncSceneTest
     protected override async Task RunTest()
     {
         CheckDeckWindLaw();
-        _station = GD.Load<PackedScene>("res://world/watch_station.tscn").Instantiate<WatchStation>();
+        OpenStation(FormerWatchStation.Create());
+        await CheckSuspensionRig();
+        await CloseStation();
+        OpenStation(GD.Load<PackedScene>("res://world/watch_station.tscn").Instantiate<WatchStation>());
+        _across = Vector3.Right;
+        foreach (int sign in new[] { 1, -1 })
+        {
+            SetWind(_across * sign, HorizontalWind.GaleSpeed);
+            await Frames(3);
+            if (RenderingServer.GetRenderingDevice() != null) CheckWindowHabitat();
+        }
+        await CheckRegistration();
+        await CloseStation();
+        GD.Print("Wind receiver checks passed on the window island and the archived suspension rig.");
+        Quit();
+    }
+
+    private void OpenStation(WatchStation station)
+    {
+        _station = station;
         Root.AddChild(_station);
         _station.Clock.SetRateMultiplier(3);
+    }
+
+    private async Task CheckSuspensionRig()
+    {
         _bridge = _station.RequireFixture<CoastalRopeBridge>("coastal_rope_bridge");
         _across = Vector3.Up.Cross(_bridge.OuterAnchor - _bridge.MainAnchor).Normalized();
         var bay = _bridge.GetNode<AnimatableBody3D>("SuspensionAssembly/DeckBay04");
@@ -40,15 +63,16 @@ public partial class WindReceiverTest : AsyncSceneTest
         await CheckCrosswind(1);
         await CheckCrosswind(-1);
         await CheckAlongBridge();
-        await CheckRegistration();
+    }
+
+    private async Task CloseStation()
+    {
         _station.QueueFree();
         await ToSignal(_station, Node.SignalName.TreeExited);
         // The station's last asynchronous cloud readback can still be queued on the graphics device.
         if (RenderingServer.GetRenderingDevice() is { } device)
             for (int i = 0; i <= device.GetFrameDelay(); i++)
                 await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
-        GD.Print("Wind receiver checks passed.");
-        Quit();
     }
 
     private static void CheckDeckWindLaw()
@@ -85,7 +109,7 @@ public partial class WindReceiverTest : AsyncSceneTest
         Require((End(_chain, 1) - _chainRest).Dot(_across) * sign > 0.004f, "Chain did not lean downwind.");
         Require(HandBend() * sign > 0.015f, "The handrope did not bow independently of its moving anchors.");
         await CheckDeckTravel(sign);
-        if (DisplayServer.GetName() != "headless") CheckVegetation(_across * sign);
+        if (RenderingServer.GetRenderingDevice() != null) CheckArchivedVegetation(_across * sign);
     }
 
     private async Task CheckDeckTravel(int sign)
@@ -109,7 +133,7 @@ public partial class WindReceiverTest : AsyncSceneTest
         GD.Print($"Crosswind {sign}: {travel.X:F3} m sway, {travel.Y:F3} m rise and fall.");
     }
 
-    private void CheckVegetation(Vector3 heading)
+    private void CheckArchivedVegetation(Vector3 heading)
     {
         string[] plants = ["Woodland/Grasses/Fescue", "Woodland/PineSites/HollowPine/Pine/Crown",
             "Satellite/Halophytes", "FescueLichenAndSalt"];
@@ -119,6 +143,21 @@ public partial class WindReceiverTest : AsyncSceneTest
             var wind = plant.GetInstanceShaderParameter("wind_heading").AsVector2();
             Require(wind.IsEqualApprox(new Vector2(heading.X, heading.Z))
                 && plant.GetInstanceShaderParameter("wind_travel").AsSingle() > 0, $"Wrong wind at {path}.");
+        }
+    }
+
+    private void CheckWindowHabitat()
+    {
+        var habitat = _station.GetNode<Node3D>("BasaltIsland/CoastalHabitat");
+        string[] plants = ["Growth_-5_0/marram", "Growth_3_-4/swept_fescue",
+            "Growth_3_-4/heather", "PineSites/HeadlandPine/Crown"];
+        foreach (string path in plants)
+        {
+            var plant = habitat.GetNode<GeometryInstance3D>(path);
+            var local = _station.Ocean.SampleAt(plant.GetParent<Node3D>().GlobalPosition).Wind;
+            Require(plant.GetInstanceShaderParameter("wind_heading").AsVector2().IsEqualApprox(local.Heading)
+                && Mathf.IsEqualApprox(plant.GetInstanceShaderParameter("wind_speed_mps").AsSingle(), local.Speed)
+                && plant.GetInstanceShaderParameter("wind_travel").AsSingle() > 0, $"No local wind at {path}.");
         }
     }
 
