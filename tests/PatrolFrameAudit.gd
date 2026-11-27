@@ -203,9 +203,17 @@ func record_frame(i: int, wall: float, drawn_usec: int) -> void:
 	if scenario == LoadCase.PEAK:
 		var peak: Vector4 = counters.PeakSample()
 		peak_samples.append([peak.x, peak.y, peak.z, peak.w])
+	var row := frame_fields(i, wall, drawn_usec)
+	for span: Interval in spans.values():
+		row.append(span.elapsed_usec)
+		span.elapsed_usec = 0
+	row.append(Engine.get_physics_frames())
+	records[i] = row
+
+func frame_fields(i: int, wall: float, drawn_usec: int) -> PackedFloat64Array:
 	var collections: Vector3i = counters.Collections()
 	var sweep: Vector2i = counters.GullSweeps(gulls)
-	var row := PackedFloat64Array([i, wall, RenderingServer.viewport_get_measured_render_time_gpu(viewport_rid),
+	return PackedFloat64Array([i, wall, RenderingServer.viewport_get_measured_render_time_gpu(viewport_rid),
 		counters.MainBytes(), counters.ProcessBytes(false), collections.x, collections.y, collections.z,
 		Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME),
 		Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME),
@@ -222,11 +230,6 @@ func record_frame(i: int, wall: float, drawn_usec: int) -> void:
 		(drawn_usec - render_started_usec) / US_PER_MS,
 		Performance.get_monitor(Performance.RENDER_TEXTURE_MEM_USED),
 		Performance.get_monitor(Performance.RENDER_BUFFER_MEM_USED)])
-	for span: Interval in spans.values():
-		row.append(span.elapsed_usec)
-		span.elapsed_usec = 0
-	row.append(Engine.get_physics_frames())
-	records[i] = row
 
 func write_capture(end_totals: Dictionary) -> bool:
 	var file := FileAccess.open(output + "/audit.json", FileAccess.WRITE)

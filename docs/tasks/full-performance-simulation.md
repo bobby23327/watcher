@@ -37,8 +37,8 @@ Godot 4.7.2 .NET Debug、Windows x64、Jolt，以固定 60 Hz 运行。波包回
 
 ```powershell
 & .\tools\godot.ps1 --headless --editor --build-solutions --quit
-& .\tools\godot.ps1 --headless --fixed-fps 60 --script res://tests/CoastalSimulationReplay.cs -- 52FD604D099AEE39842953E9EAE6FC17955B36C57A8C5BD21361AB1663E9A628 00A92BC9B0C121DE5CD1FA3898ED56731CDC200B5D93FAF8C4B580BF5DE30265
-& .\tools\godot.ps1 --headless --fixed-fps 60 --script res://tests/ShoreBreakerChartReplay.cs -- 0294DD650FBB1BBDE621DECD74D1922D36AEDF7ED6B408DE29264F18B84A7815
+& .\tools\godot.ps1 --headless --fixed-fps 60 --script res://tests/CoastalSimulationReplay.cs '--' 52FD604D099AEE39842953E9EAE6FC17955B36C57A8C5BD21361AB1663E9A628 00A92BC9B0C121DE5CD1FA3898ED56731CDC200B5D93FAF8C4B580BF5DE30265
+& .\tools\godot.ps1 --headless --fixed-fps 60 --script res://tests/ShoreBreakerChartReplay.cs '--' 0294DD650FBB1BBDE621DECD74D1922D36AEDF7ED6B408DE29264F18B84A7815
 $env:SHORE_TRAJECTORY_PATH = Join-Path (Get-Location) '.godot/shore-trajectory.bin'
 & .\tools\godot.ps1 --headless --fixed-fps 60 --script res://tests/ShoreBodyTrajectoryOracle.cs
 ```

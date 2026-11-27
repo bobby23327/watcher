@@ -6,7 +6,7 @@
 | 分支与起始提交 | `codex/full-performance-render`，`0db7a2f` |
 | 可写范围 | 海面和飞沫着色器、潮池门槛着色器及本记录 |
 | 依赖 | Godot 4.7.2 .NET、性能审查的固定南岸巡岛夹具 |
-| 状态 | 潮池覆盖已实施·暂缓签收，反射与飞沫为实验 |
+| 状态 | 潮池覆盖已落地，反射与飞沫为实验 |
 
 ## 目标与验收
 
@@ -72,4 +72,4 @@ git show '0db7a2f:world/weather/tide_pools.gdshaderinc' | Set-Content -Encoding 
 
 ## 交接记录
 
-潮池覆盖已完成 Vulkan 像素核验收，整景待复测。海面反射和飞沫实验各有独立提交。继续定位港湾深度阶段时，在相同检修坪机位用分组剔除夹具测量，不同机位的整帧 GPU 预算分别验收。
+潮池覆盖已完成 Vulkan 像素核验收。集成快照 `613b436` 的 Vulkan [TidePoolRendering](../../tests/TidePoolRendering.cs) 正常退出，覆盖水深、暴雨排除、海水交接及 435 步洪退潮。海面反射和飞沫实验各有独立提交。港湾深度阶段的验收采用相同检修坪机位，保留该机位的 GPU 预算。
