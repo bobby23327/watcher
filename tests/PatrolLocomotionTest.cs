@@ -39,6 +39,7 @@ public partial class PatrolLocomotionTest : AsyncSceneTest
         await CheckCrouch();
         await CheckClimb();
         await CheckDescend();
+        await CheckSwimming();
         _player.SetControlled(false);
         GD.Print("Patrol locomotion checks passed.");
         Quit();
@@ -117,9 +118,17 @@ public partial class PatrolLocomotionTest : AsyncSceneTest
     private async Task CheckSprintStop()
     {
         await Place(ForwardLane);
+        float firstPlant = float.NaN, launchZ = _player.Position.Z;
+        void Plant(AudibleStride _)
+        {
+            if (float.IsNaN(firstPlant)) firstPlant = launchZ - _player.Position.Z;
+        }
+        _player.StrideTaken += Plant;
         Input.ActionPress(Forward);
         Input.ActionPress(Fast);
-        await Seconds(0.8f);
+        try { await Seconds(0.8f); }
+        finally { _player.StrideTaken -= Plant; }
+        Require(firstPlant is > 0 and < .31f, $"Sprint launch delayed its first plant until {firstPlant:F3} m.");
         float startingSpeed = _player.Velocity.Slide(Vector3.Up).Length();
         RequirePace(_player.FastWalkingSpeed, "Sprint before braking");
         Vector3 releasedAt = _player.Position;
@@ -132,6 +141,83 @@ public partial class PatrolLocomotionTest : AsyncSceneTest
         GD.Print($"Sprint release: {distance:F3} m stopping distance from {startingSpeed:F2} m/s at {Engine.PhysicsTicksPerSecond} Hz.");
         Require(distance > fullSpeedTick && distance < PlayerPatrol.MaxBrakingDistance,
             $"Sprint braking covered {distance:F3} m; expected a short, non-instant stop.");
+    }
+
+    private async Task CheckSwimming()
+    {
+        _player.ConfigureWater(_ => 0);
+        _player.PlaceVoyager(new(80, -SurveyWalker.WaterlineAtChest, 0), 0, 0, Vector3.Zero);
+        Input.ActionPress(Forward);
+        try
+        {
+            await Seconds(1.3f);
+            Require(_player.CurrentMedium == SurveyWalker.Medium.Surface, "The fixture must be in open water.");
+            RequirePace(SurveyWalker.SwimSpeed, "Normal surface swim");
+            int regularCycle = await MeasureBreaststroke();
+            Input.ActionPress(Fast);
+            await Seconds(1.3f);
+            RequirePace(SurveyWalker.FastSwimSpeed, "Shift surface swim");
+            int fastCycle = await MeasureBreaststroke();
+            Require(Math.Abs(fastCycle - regularCycle) <= 2, $"Fast swim changed stroke period: {regularCycle} / {fastCycle} ticks.");
+        }
+        finally { Input.ActionRelease(Fast); Input.ActionRelease(Forward); }
+        await CheckPadDive();
+    }
+
+    private async Task<int> MeasureBreaststroke()
+    {
+        var rig = _player.GetNode<Skeleton3D>("Keeper/Model/Skeleton3D");
+        var left = rig.GetNode<Node3D>("HandLAttachment/Grip");
+        var right = rig.GetNode<Node3D>("HandRAttachment/Grip");
+        int stage = 0, started = 0;
+        bool wasForward = true;
+        float maxAsymmetry = 0;
+        for (int i = 0; i < 4 * Engine.PhysicsTicksPerSecond; i++)
+        {
+            await ToSignal(this, SignalName.PhysicsFrame);
+            var l = rig.ToLocal(left.GlobalPosition);
+            var r = rig.ToLocal(right.GlobalPosition);
+            maxAsymmetry = Mathf.Max(maxAsymmetry, Math.Abs(l.Z - r.Z));
+            Require(l.X < 0 && r.X > 0, $"Swimming palms crossed: {l}, {r}.");
+            bool forward = r.X < .16f && r.Z < -.44f;
+            if (stage == 0 && forward && !wasForward) { stage++; started = i; }
+            else if (stage == 1 && r.X > .35f) stage++;
+            else if (stage == 2 && r.Z > -.31f && r.X < .24f) stage++;
+            else if (stage == 3 && forward)
+            {
+                GD.Print($"Breaststroke {_player.CurrentMedium}: {i-started} ticks, peak fore-aft asymmetry {maxAsymmetry * 1000:F1} mm.");
+                Require(maxAsymmetry < .035f, "Swimming palms lost symmetry.");
+                return i - started;
+            }
+            wasForward = forward;
+        }
+        throw new InvalidOperationException($"Breaststroke stopped at stage {stage}.");
+    }
+
+    private async Task CheckPadDive()
+    {
+        Input.ActionPress(StickForward);
+        Input.ActionPress("patrol_pad_dive");
+        try
+        {
+            await Seconds(.4f);
+            Input.ActionPress(StickSprint);
+            await Seconds(.08f);
+            Input.ActionRelease(StickSprint);
+            await Seconds(1f);
+            Require(_player.CurrentMedium == SurveyWalker.Medium.Diving, "Pad dive did not submerge the player.");
+            RequirePace(SurveyWalker.FastSwimSpeed, "Stick-click fast dive");
+            Require(_player.Velocity.Y < -SurveyWalker.DiveSpeed - .5f, "Fast dive did not speed up descent.");
+            Input.ActionRelease(StickForward);
+            await Seconds(.15f);
+            Input.ActionPress(StickForward);
+            await Seconds(1.2f);
+            RequirePace(SurveyWalker.SwimSpeed, "Swim after centering stick");
+            Input.ActionRelease("patrol_pad_dive");
+            await Seconds(1f);
+            await MeasureBreaststroke();
+        }
+        finally { Input.ActionRelease(StickForward); Input.ActionRelease(StickSprint); Input.ActionRelease("patrol_pad_dive"); }
     }
 
     private async Task CheckTurnAndReverse()

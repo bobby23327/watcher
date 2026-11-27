@@ -352,7 +352,7 @@ public partial class KeeperEquipmentTest : WatchStartupTest
         await CaptureState("surface");
         if (_capture) await CaptureSwimStroke("surface-stroke");
         Input.ActionPress("survey_descend");
-        try { await Until(() => Player.CurrentMedium == SurveyWalker.Medium.Diving && Player.WaterDepth > SurveyWalker.EyeHeight,
+        try { await Until(() => Player.CurrentMedium == SurveyWalker.Medium.Diving && Player.WaterDepth > SurveyWalker.EyeHeight + 1.2f,
             "Descending never reached diving depth."); }
         finally { Input.ActionRelease("survey_descend"); }
         Require(BothHandsSwimming(), "Diving interrupted the swim stroke.");
@@ -368,7 +368,9 @@ public partial class KeeperEquipmentTest : WatchStartupTest
         Input.ActionPress("survey_forward");
         try
         {
-            for (int i = 0; i < 22; i++)
+            // Let the tread blend into a travelling stroke, then record a full glide and recovery.
+            for (int tick = 0; tick < 45; tick++) await ToSignal(this, SignalName.PhysicsFrame);
+            for (int i = 0; i < 32; i++)
             {
                 for (int tick = 0; tick < 3; tick++) await ToSignal(this, SignalName.PhysicsFrame);
                 await CaptureState($"{name}-{i:D2}");

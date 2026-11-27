@@ -47,8 +47,23 @@ public partial class KeeperDeviceControlsTest : WatchStartupTest
         CheckRim(wheel);
         await Ticks(65);
         CheckAnchor(KeeperHand.Right, lever);
+        await CheckWheelLock(wheel);
+        await CheckMovingWheel(wheel);
         await Tap(Use);
         Require(!Player.Piloting, "After dismount the hand controls must be released.");
+    }
+
+    private async Task CheckMovingWheel(Node3D wheel)
+    {
+        await Tap("voyage_tie");
+        Require(Boat.Mooring == BoatMooring.Free, "Release the launch before checking the moving helm.");
+        Input.ActionPress("survey_forward");
+        try
+        {
+            await CheckWheelLock(wheel);
+            Require(Boat.VelocityXZ.Length() > .5f, "The helm check must include a moving hull.");
+        }
+        finally { Input.ActionRelease("survey_forward"); }
     }
 
     private async Task CheckHandDrive(Node3D wheel, Node3D lever)
@@ -83,6 +98,41 @@ public partial class KeeperDeviceControlsTest : WatchStartupTest
         var local = wheel.GetGlobalTransformInterpolated().AffineInverse() * contact.WorldPalm.Origin;
         Require(Mathf.Abs(local.Z) < .003f && Mathf.Abs(local.Length() - .184f) < .003f,
             $"Left grip {local} is off the wooden rim.");
+    }
+
+    private async Task CheckWheelLock(Node3D wheel)
+    {
+        await Ticks(45);
+        var rig = Player.GetNode<Skeleton3D>("Keeper/Model/Skeleton3D");
+        int wrist = rig.FindBone("HandL");
+        var socket = KeeperArmSolver.SocketOffset(KeeperHand.Left);
+        var anchor = wheel.GetGlobalTransformInterpolated().AffineInverse() * Boat.HelmContact(KeeperHand.Left).WorldPalm.Origin;
+        float maxError = 0;
+        int samples = 0;
+        void Measure()
+        {
+            var palm = rig.GetGlobalTransformInterpolated() * (rig.GetBoneGlobalPose(wrist) * socket);
+            var wheelSpace = wheel.GetGlobalTransformInterpolated().AffineInverse() * palm;
+            maxError = Mathf.Max(maxError, wheelSpace.DistanceTo(anchor));
+            samples++;
+        }
+        rig.SkeletonUpdated += Measure;
+        try
+        {
+            await HoldSteering("survey_left");
+            await HoldSteering("survey_right");
+            await Ticks(45);
+        }
+        finally { rig.SkeletonUpdated -= Measure; }
+        GD.Print($"Helm lock-to-lock and return: {samples} rendered skeleton samples, max palm drift {maxError * 1000:F1} mm.");
+        Require(samples > 40 && maxError < .004f, "The posed glove slipped on its original point on the wheel.");
+    }
+
+    private async Task HoldSteering(string action)
+    {
+        Input.ActionPress(action);
+        try { await Ticks(48); }
+        finally { Input.ActionRelease(action); }
     }
 
     private void CheckAnchor(KeeperHand hand, Node3D marker)

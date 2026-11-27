@@ -33,10 +33,10 @@ internal sealed class PatrolControls
     internal bool ReadFast(Vector2 axes, bool onLand)
     {
         var stick = PadAxes();
-        if (stick.IsZeroApprox() || !onLand) _stickSprint = false;
-        else if (stick.Y < 0f && Input.IsActionJustPressed(StickClick)) _stickSprint = true;
+        if (stick.IsZeroApprox()) _stickSprint = false;
+        else if ((!onLand || stick.Y < 0f) && Input.IsActionJustPressed(StickClick)) _stickSprint = true;
         bool shift = Input.IsActionPressed(Shift);
-        return onLand ? axes.Y < 0f && (shift || (_stickSprint && stick.Y < 0f)) : shift;
+        return onLand ? axes.Y < 0f && (shift || (_stickSprint && stick.Y < 0f)) : shift || _stickSprint;
     }
 
     private static Vector2 PadAxes() => Input.GetVector(PadLeft, PadRight, PadForward, PadBack);

@@ -19,6 +19,7 @@ public partial class BoatFeedback : Node3D
     private const float ImpactMinimumDb = -27f;
     private const float ImpactMaximumDb = -13f;
     private static readonly float WheelLock = Mathf.DegToRad(108f);
+    private static readonly Vector3 PortRimGrip = new Vector3(-.88f, .475f, 0).Normalized() * .184f;
     private const float WheelResponsePerSecond = 18f;
     private static readonly float WheelSettledAngle = Mathf.DegToRad(0.1f);
     private static readonly float WheelSettledSpeed = Mathf.DegToRad(1.4f);
@@ -86,14 +87,10 @@ public partial class BoatFeedback : Node3D
     internal KeeperHandContact HelmContact(KeeperHand hand)
     {
         if (hand == KeeperHand.Right) return _throttle.Contact(hand);
-        const float radius = .184f;
-        // Slide the palm around the rim near full lock instead of crossing the pilot's other arm.
-        float slip = _wheelAngle - Mathf.Clamp(_wheelAngle, -.78f, .78f);
-        var rim = new Vector3(-.88f, .475f, 0).Normalized().Rotated(Vector3.Back, slip) * radius;
         var pose = _wheel.GetGlobalTransformInterpolated();
-        var normal = (pose.Basis * rim).Normalized();
+        var normal = (pose.Basis * PortRimGrip).Normalized();
         var fingers = -pose.Basis.Z.Normalized();
-        var palm = new Transform3D(KeeperArmSolver.SurfaceBasis(hand, normal, fingers), pose * rim);
+        var palm = new Transform3D(KeeperArmSolver.SurfaceBasis(hand, normal, fingers), pose * PortRimGrip);
         return new KeeperHandContact(palm, KeeperGrip.Cylinder, .018f, 0f);
     }
 

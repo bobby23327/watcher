@@ -233,7 +233,7 @@ public partial class PatrolPlayer : SurveyWalker
         Vector2 axes = HasControlInput ? PatrolControls.ReadAxes() : Vector2.Zero;
         bool crouch = HasControlInput ? Input.IsActionPressed("patrol_crouch") : _ground.Crouched;
         _ground.SetCrouch(land && !_climb.Active && crouch, delta);
-        bool fast = HasControlInput && _controls.ReadFast(axes, land) && !_ground.Crouched;
+        bool fast = HasControlInput && _controls.ReadFast(axes, land) && (!land || !_ground.Crouched);
         _storm?.SamplePhysics(delta);
         if (Climb(axes, land, delta))
         {

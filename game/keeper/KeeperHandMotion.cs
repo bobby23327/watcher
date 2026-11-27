@@ -4,6 +4,7 @@ using Move = PatrolPlayer.Movement;
 internal sealed class KeeperHandMotion
 {
     private const float BraceWindSpeed = 18f, ShieldWindSpeed = 15f;
+    private const float GaitResponse = 13f, SprintAttack = 26f;
     internal KeeperSwimStroke Swim;
     internal Vector3 Travel { get; private set; }
     internal Vector3 Acceleration { get; private set; }
@@ -72,11 +73,7 @@ internal sealed class KeeperHandMotion
         _flowPhase = (_flowPhase + (Travel - _localWind) * (.62f * dt)).PosMod(Mathf.Tau * 100);
         _localAcceleration = local * Acceleration;
         Swim.Advance(player, Travel, dt);
-        bool stepping = !player.Piloting && player.CurrentMovement is Move.Walking or Move.Sprinting or Move.Crouching;
-        float speed = new Vector2(Travel.X, Travel.Z).Length() / player.WalkingSpeed;
-        Amplitude = Mathf.Lerp(Amplitude, stepping ? Mathf.Min(speed, 1.55f) : 0, 1 - Mathf.Exp(-13*dt));
-        Stride = (player.FootPhase + (_leftPlanted ? 0 : 1)) * Mathf.Pi;
-        Swing = -Mathf.Cos(Stride) * Amplitude;
+        AdvanceGait(player, dt);
         Drop = SurveyWalker.EyeHeight - player.PostureHeight;
         Aim = Mathf.Clamp(player.VoyagePitch, -.78f, .85f);
         _time = Mathf.PosMod(_time + dt, Mathf.Tau * 100);
@@ -87,6 +84,17 @@ internal sealed class KeeperHandMotion
         float exertion = player.CurrentMovement is Move.Climbing or Move.Sprinting ? 1 : 0;
         _effort = Mathf.MoveToward(_effort, exertion, dt * (exertion > 0 ? .15f : .09f));
         _tremor = Mathf.Clamp(player.HandExposure.Breath + .5f*_effort, 0, 1);
+    }
+
+    private void AdvanceGait(PatrolPlayer player, float dt)
+    {
+        bool stepping = !player.Piloting && player.CurrentMovement is Move.Walking or Move.Sprinting or Move.Crouching;
+        float speed = new Vector2(Travel.X, Travel.Z).Length() / player.WalkingSpeed;
+        float target = stepping ? Mathf.Min(speed, 1.55f) : 0;
+        float response = player.CurrentMovement == Move.Sprinting && target > Amplitude ? SprintAttack : GaitResponse;
+        Amplitude = Mathf.Lerp(Amplitude, target, 1 - Mathf.Exp(-response * dt));
+        Stride = (player.FootPhase + (_leftPlanted ? 0 : 1)) * Mathf.Pi;
+        Swing = -Mathf.Cos(Stride) * Amplitude;
     }
 
     internal Transform3D Carry(KeeperHand hand, HandheldItem item)

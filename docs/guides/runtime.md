@@ -39,7 +39,9 @@
 
 默认左手持海事对讲机，右手提防风灯。按键盘 `X` 换手，`1`、`2` 分别在左、右手与挂具之间取放。手柄对应十字键上、左、右。鼠标左、右键或手柄 LT、RT 使用对应手中的物品。按住对讲机时拇指压下发射键、指示灯变红，松开恢复待机。提灯按一下切换点亮状态。入水时两件装备回到胸夹和腰挂，出水后恢复此前的持物偏好和灯的开关状态。[手槽](../../game/keeper/KeeperHands.cs) · [对讲机](../../game/keeper/items/marine_radio.tscn) · [防风灯](../../game/keeper/items/hurricane_lantern.tscn)
 
-掌舵时左手贴方向盘轮缘，右手贴油门。按住对应手的使用键并水平或纵向拖动鼠标、拨右摇杆，可以直接操作舵或油门。工位支持原有的 B 点按检测，也可在够到操纵件时按住 B 拖动，跨过机械卡点。推门和单人工位只占操作手。空手遇到阵风或倾斜甲板时会沿近侧墙栏支撑，迎风暴雨时可抬袖遮面。表面游泳随速度从踩水换到划水，潜泳随俯仰和升降调整双手及打腿。[设备接触](../../game/PatrolPlayer.HandContacts.cs) · [环境探测](../../game/keeper/KeeperHandSurroundings.cs) · [水中动作](../../game/keeper/KeeperSwimStroke.cs)
+掌舵时，左手随轮缘上同一个点转过左右满舵并回正，右手握油门。按住对应手的使用键并水平或纵向拖动鼠标、拨右摇杆，可以直接操作舵或油门。工位支持原有的 B 点按检测，也可在够到操纵件时按住 B 拖动，跨过机械卡点。推门和单人工位只占操作手。空手遇到阵风或倾斜甲板时会沿近侧墙栏支撑，迎风暴雨时可抬袖遮面。[设备接触](../../game/PatrolPlayer.HandContacts.cs) · [舵轮握点](../../game/voyage/boat/BoatFeedback.cs) · [环境探测](../../game/keeper/KeeperHandSurroundings.cs)
+
+陆上从静止起跑时，第一步在约 0.24 米处落脚，摆臂更快跟上步态。水中静止时踩水，游动时两手同步前伸、短暂滑行、外划并收回胸前，双腿配合收蹬。水面和水下均可按住 Shift 快游。手柄在游动时按下左摇杆开启快游，摇杆回中恢复常速。水平常速为 2.15 米/秒，快游为 3.8 米/秒，两档共用同一套蛙泳动作和稳定巡游频率。潜泳时手臂随俯仰和升降调整。[水中动作](../../game/keeper/KeeperSwimStroke.cs) · [移动速度](../../game/locomotion/SurveyWalker.cs) · [步态](../../architecture/Watcher.Domain/Locomotion/Gait.cs)
 
 新物品以 `HandheldItem` 为场景根节点，配置 `HeldItemRigProfile` 资源和 `StowGrip` 挂点，用 `LeftGrip`、`RightGrip` 标记可用手位。可选的 `LeftSupportGrip` 或 `RightSupportGrip` 让另一只空手跟随物品。`LeftUsePoint` 和 `RightUsePoint` 标记按钮按到底时拇指软垫的中心。配置资源保存握姿、握柄半径、相对眼高的持物位置、握点上下净空、重量响应、挂具和摆锤参数。PTT、开关等行为由物品处理 `OnUseChanged`，其他系统可订阅 `UseChanged`。[物品基类](../../game/keeper/items/HandheldItem.cs) · [配置资源](../../game/keeper/items/HeldItemRigProfile.cs)
 

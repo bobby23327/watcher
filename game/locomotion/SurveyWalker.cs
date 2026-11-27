@@ -20,7 +20,7 @@ public partial class SurveyWalker : CharacterBody3D, IWeightBearingActor
     public const float CoyoteSeconds = 0.09f;
     public const float JumpBufferSeconds = 0.11f;
     public const float SwimSpeed = 2.15f;
-    public const float FastSwimSpeed = 3.45f;
+    public const float FastSwimSpeed = 3.8f;
     public const float DiveSpeed = 2.0f;
     public const float WaterDragPerSecond = 4.1f;
     public const float WaterlineAtChest = WaterMovement.ChestDepth;
@@ -134,15 +134,15 @@ public partial class SurveyWalker : CharacterBody3D, IWeightBearingActor
             Swim(horizontal, input.Fast, input.Lift, WaterDepth, delta);
         }
         _placed = false;
-        AdvanceGait(!horizontal.IsZeroApprox(), delta);
+        AdvanceGait(!horizontal.IsZeroApprox(), input.Fast, delta);
     }
 
-    private void AdvanceGait(bool walking, float delta)
+    private void AdvanceGait(bool walking, bool sprinting, float delta)
     {
         var displacement = GetPositionDelta() - GetPlatformVelocity() * delta;
         float travel = walking ? new Vector2(displacement.X, displacement.Z).Length() : 0;
         bool grounded = CurrentMedium == Medium.Land && IsOnFloor();
-        if (!_gait.TryAdvance(grounded, travel, Velocity.Slide(UpDirection).Length(), out var step)) return;
+        if (!_gait.TryAdvance(grounded, travel, Velocity.Slide(UpDirection).Length(), out var step, sprinting)) return;
         if (FootContacts.TrySample(this, step.Left, out var contact, out var sound))
         {
             var foot = new Footfall(contact.Collider, contact.Position, -GlobalBasis.Z, step.Left, step.Pace);
@@ -208,7 +208,7 @@ public partial class SurveyWalker : CharacterBody3D, IWeightBearingActor
         var target = direction * speed;
         if (CurrentMedium == Medium.Diving)
         {
-            target.Y = verticalInput * DiveSpeed;
+            target.Y = verticalInput * DiveSpeed * (speed / SwimSpeed);
         }
         else
         {
