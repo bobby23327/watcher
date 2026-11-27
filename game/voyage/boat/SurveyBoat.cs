@@ -32,9 +32,14 @@ public partial class SurveyBoat : RigidBody3D
     private BoatBuoyancy _buoyancy;
     private BoatFeedback _feedback;
     private BoatBreakingSpray _breakingSpray;
+    private readonly BoatPropeller _propeller = new();
     private float _remoteElapsed = RemoteStepSeconds;
     private BoatWater _remoteWater;
     private bool _holdingPosition;
+
+    internal BoatWakeInput WakeInput { get; private set; }
+    internal uint PlacementSerial { get; private set; }
+    internal event Action<BoatSlam> BowSlam;
 
     public override void _Ready()
     {
@@ -90,29 +95,45 @@ public partial class SurveyBoat : RigidBody3D
         if (!float.IsFinite(delta) || delta <= 0f) throw new ArgumentOutOfRangeException(nameof(delta));
         if (!drive.IsFinite()) throw new ArgumentOutOfRangeException(nameof(drive));
         if (_sample == null) throw new InvalidOperationException("Configure the boat with the shared water sampler before sailing.");
+        SetPositionHold(holdPosition || Mooring == BoatMooring.Tied);
         var pose = GlobalTransform;
-        var at = Xz(pose.Origin);
+        Vector2 at = Xz(pose.Origin);
         var linear = LinearVelocity;
         var angular = AngularVelocity;
-        SetPositionHold(holdPosition || Mooring == BoatMooring.Tied);
         UpdateRemoteWater(at, delta, nearby);
+        var water = nearby ? Sample(at) : _remoteWater;
         var (force, torque) = _buoyancy.Evaluate(pose, linear, angular, _surfaceHeight, nearby ? null : _remoteWater.Height, delta);
         var helm = nearby && !holdPosition ? drive.Clamp(-Vector2.One, Vector2.One) : Vector2.Zero;
         var input = Mooring == BoatMooring.Free ? helm : Vector2.Zero;
-        if (!_holdingPosition)
-        {
-            var water = nearby ? Sample(at) : _remoteWater;
-            float yaw = pose.Basis.GetEuler().Y;
-            var (thrust, rudder) = Navigate(at, yaw, Xz(linear), angular.Y, input, water, delta);
-            force += thrust;
-            torque += rudder;
-            _breakingSpray.Present(pose, linear, water.Flow, water.Wind, _spraySurfaceHeight, delta, nearby);
-        }
-        else _breakingSpray.Present(pose, Vector3.Zero, Vector2.Zero, Vector2.Zero, _spraySurfaceHeight, delta, nearby);
+        if (nearby) _propeller.Observe(pose, _surfaceHeight, delta);
+        var (driveForce, driveTorque) = _holdingPosition ? default : Navigate(pose, Xz(linear), angular.Y, input, water, delta, nearby);
+        force += driveForce;
+        torque += driveTorque;
+        if (nearby) torque += BoatHydrodynamicMoments.FromWind(pose, Xz(linear), water.Wind);
         ApplyCentralForce(force);
         ApplyTorque(torque);
-        if (nearby) _feedback.Present(Xz(linear).Length(), input.Y, helm.X, delta);
-        else _feedback.Quiet();
+        PresentWaterContact(pose, linear, water, input.Y, helm.X, nearby, delta);
+    }
+
+    private void PresentWaterContact(Transform3D pose, Vector3 linear, BoatWater water, float throttle,
+        float steering, bool nearby, float delta)
+    {
+        var sprayVelocity = _holdingPosition ? Vector3.Zero : linear;
+        var sprayFlow = _holdingPosition ? Vector2.Zero : water.Flow;
+        _breakingSpray.Present(pose, sprayVelocity, sprayFlow, water.Wind, _spraySurfaceHeight, delta, nearby);
+        if (!nearby)
+        {
+            WakeInput = default;
+            _propeller.Reset();
+            _feedback.Quiet();
+            return;
+        }
+        WakeInput = _propeller.Wake(_holdingPosition ? water.Flow : Xz(linear), water, throttle);
+        _feedback.Present(Xz(linear).Length(), throttle, steering, WakeInput, delta);
+        var strike = _buoyancy.Strike;
+        if (strike.Strength <= 0f) return;
+        _feedback.PlayImpact(strike);
+        BowSlam?.Invoke(strike);
     }
 
     private void UpdateRemoteWater(Vector2 at, float delta, bool nearby)
@@ -128,30 +149,65 @@ public partial class SurveyBoat : RigidBody3D
         _remoteElapsed = 0f;
     }
 
-    private (Vector3 Thrust, Vector3 Rudder) Navigate(Vector2 start, float yaw, Vector2 velocity, float yawRate,
-        Vector2 input, BoatWater water, float delta)
+    private (Vector3 Force, Vector3 Torque) Navigate(Transform3D pose, Vector2 velocity, float yawRate,
+        Vector2 input, BoatWater water, float delta, bool nearby)
     {
+        Vector2 start = Xz(pose.Origin);
+        float yaw = pose.Basis.GetEuler().Y;
         Vector2 drift = BoatDrive.Drift(water);
         Vector2 forward = BoatDrive.Forward(yaw);
-        Vector2 target = BoatDrive.Advance(velocity, forward, drift, input.Y, delta);
-        Vector2 motion = target * delta;
-        if (Mooring == BoatMooring.Anchored)
-        {
-            var fromAnchor = start - AnchorXZ;
-            var reach = fromAnchor + motion;
-            if (reach.LengthSquared() > AnchorLength * AnchorLength) motion = reach.LimitLength(AnchorLength) - fromAnchor;
-        }
+        BoatDriveStep drive = BoatDrive.Advance(velocity, forward, drift, input.Y, _propeller.Grip, delta);
+        Vector2 motion = LimitAnchorTravel(start, drive.Velocity * delta);
         bool sounding = water.Depth < DeepWaterSoundingMeters;
-        if (sounding) motion = ClipToDepth(start, motion, forward);
-        var thrust = ToWorld(motion / delta - velocity) * (Mass / delta);
-        float turn = BoatDrive.Turn(yaw, target, drift, input, delta);
-        if (sounding && !Mathf.IsEqualApprox(yaw, turn) &&
-            ShallowestDepth(start, BoatDrive.Forward(turn)) < Mathf.Min(DraftWithClearance, ShallowestDepth(start, forward)))
-            turn = yaw;
+        // Moving soundings with the center of mass prevents pitch from pushing the navigation origin into a shoal.
+        Vector2 center = Xz(pose * _buoyancy.CenterOfMass);
+        if (sounding) motion = ClipToDepth(center, motion, forward);
+        Vector2 safeVelocity = motion / delta;
+        float turn = BoatDrive.Turn(yaw, drive.Velocity, drift, input, _propeller.Grip, delta);
+        if (sounding) turn = LimitShallowTurn(center, yaw, turn, forward);
+        float forcePerSpeed = Mass / delta;
+        Vector3 force = ToWorld(safeVelocity - velocity) * forcePerSpeed;
+        Vector3 torque = SteeringMoment(yaw, turn, yawRate, delta);
+        if (nearby) torque += DriveMoments(pose, drive, safeVelocity, forcePerSpeed);
+        return (force, torque);
+    }
+
+    private Vector2 LimitAnchorTravel(Vector2 start, Vector2 travel)
+    {
+        if (Mooring != BoatMooring.Anchored) return travel;
+        var fromAnchor = start - AnchorXZ;
+        var reach = fromAnchor + travel;
+        return reach.LengthSquared() > AnchorLength * AnchorLength ? reach.LimitLength(AnchorLength) - fromAnchor : travel;
+    }
+
+    private float LimitShallowTurn(Vector2 start, float yaw, float turn, Vector2 forward)
+    {
+        if (Mathf.IsEqualApprox(yaw, turn)) return yaw;
+        return ShallowestDepth(start, BoatDrive.Forward(turn)) >= Mathf.Min(DraftWithClearance, ShallowestDepth(start, forward))
+            ? turn : yaw;
+    }
+
+    private Vector3 SteeringMoment(float yaw, float turn, float yawRate, float delta)
+    {
         float desiredYawRate = Mathf.AngleDifference(yaw, turn) / delta;
         float rudderMoment = (desiredYawRate - yawRate) * RudderResponse * _buoyancy.YawInertia;
-        var rudder = Vector3.Up * rudderMoment;
-        return (thrust, rudder);
+        return Vector3.Up * rudderMoment;
+    }
+
+    private Vector3 DriveMoments(Transform3D pose, BoatDriveStep drive, Vector2 safeVelocity, float forcePerSpeed)
+    {
+        Vector2 constraint = safeVelocity - drive.Velocity;
+        Vector3 propulsion = ToWorld(DeliveredDelta(drive.PropulsionDelta, constraint)) * forcePerSpeed;
+        Vector3 side = ToWorld(DeliveredDelta(drive.SideGripDelta, constraint)) * forcePerSpeed;
+        return _propeller.ThrustMoment(propulsion, pose, _buoyancy.CenterOfMass)
+            + BoatHydrodynamicMoments.FromSideGrip(pose.Basis.Y, side);
+    }
+
+    private static Vector2 DeliveredDelta(Vector2 requested, Vector2 constraint)
+    {
+        if (requested.IsZeroApprox()) return Vector2.Zero;
+        float delivery = 1f + constraint.Dot(requested) / requested.LengthSquared();
+        return requested * Mathf.Clamp(delivery, 0f, 1f);
     }
 
     private Vector2 ClipToDepth(Vector2 from, Vector2 travel, Vector2 forward)
@@ -173,13 +229,15 @@ public partial class SurveyBoat : RigidBody3D
         return travel * safe;
     }
 
-    private float ShallowestDepth(Vector2 at, Vector2 forward)
+    private float ShallowestDepth(Vector2 hullCenter, Vector2 forward)
     {
         Vector2 across = BoatDrive.Across(forward);
         float shallowest = float.PositiveInfinity;
+        float centerZ = _buoyancy.CenterOfMass.Z;
         foreach (var local in _soundingPoints)
         {
-            float depth = _soundDepth(at + across * local.X - forward * local.Y);
+            var sounding = hullCenter + across * local.X - forward * (local.Y - centerZ);
+            float depth = _soundDepth(sounding);
             if (!float.IsFinite(depth)) throw new InvalidOperationException("Hull soundings must be finite.");
             shallowest = Mathf.Min(shallowest, depth);
         }
@@ -266,6 +324,9 @@ public partial class SurveyBoat : RigidBody3D
         AngularVelocity = Vector3.Zero;
         _remoteElapsed = RemoteStepSeconds;
         _buoyancy.ResetWavePrediction();
+        _propeller.Reset();
+        WakeInput = default;
+        PlacementSerial++;
         _feedback.Relocate();
         _breakingSpray.Reset();
     }
@@ -277,6 +338,7 @@ public partial class SurveyBoat : RigidBody3D
         pose.Origin += shift;
         MoveHull(pose);
         if (Mooring != BoatMooring.Free) AnchorXZ += Xz(shift);
+        if (WakeInput != default) WakeInput = WakeInput with { PropellerPosition = WakeInput.PropellerPosition + shift };
         _feedback.Relocate();
         _breakingSpray.Rebase(shift);
     }

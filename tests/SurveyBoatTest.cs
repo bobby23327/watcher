@@ -39,6 +39,7 @@ public partial class SurveyBoatTest : SceneTree
             await VerifyWaveFollowing();
             await VerifyPreviewOutsideHull();
             await VerifyHandling();
+            await VerifyWaterContact();
             await VerifyCollision();
             await VerifyHullShell();
             await VerifyShoal();
@@ -47,7 +48,7 @@ public partial class SurveyBoatTest : SceneTree
             await VerifyDeck();
             _boat.QueueFree();
             await DrainAudio();
-            GD.Print("SurveyBoatTest passed: flotation, cruise, steering, reverse, collision, shoal, anchor, rebase, remote drift and deck.");
+            GD.Print("SurveyBoatTest passed: flotation, cruise, steering, reverse, water contact, collision, shoal, anchor, rebase, remote drift and deck.");
             Quit();
         }
         catch (Exception ex)
@@ -60,11 +61,12 @@ public partial class SurveyBoatTest : SceneTree
     private BoatWater Sample(Vector2 point)
     {
         _waterSamples++;
-        return new(SurfaceHeight(point), Sounding(point), _flow, Vector2.Zero);
+        return new(SurfaceHeight(point), Sounding(point), _flow, _wind);
     }
 
     private float SurfaceHeight(Vector2 point)
     {
+        if (_propellerWaterLoss && IsPropellerSample(point)) return VentilationWaterLevel;
         if (_sideFront is float front)
         {
             const float FrontHeight = 0.32f;
@@ -211,8 +213,12 @@ public partial class SurveyBoatTest : SceneTree
 
     private async Task VerifyHandling()
     {
+        const int AccelerationTrimTicks = 20;
+        const int CruiseTicks = 265;
         Place(new Vector3(0f, 0f, 0f));
-        await Drive(265, Ahead);
+        await Drive(AccelerationTrimTicks, Ahead);
+        Require(-_boat.GlobalBasis.Z.Y is > 0.0005f and < 0.04f, "low thrust line raises the bow gently under acceleration");
+        await Drive(CruiseTicks - AccelerationTrimTicks, Ahead);
         Require(Near(_boat.VelocityXZ.Length(), BoatDrive.CruiseMetersPerSecond, 0.02f), "cruise speed");
         float before = _boat.VelocityXZ.Length();
         await Drive(10, Vector2.Zero);

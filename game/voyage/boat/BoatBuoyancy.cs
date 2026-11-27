@@ -18,19 +18,24 @@ internal sealed class BoatBuoyancy
     private readonly Vector4[] _probes;
     private readonly (float Height, float Lead)[] _waveHistory;
     private readonly BoatWavePreview _preview;
+    private readonly BoatBowImpact _bowImpact;
+    private readonly float _bowProbeZ;
     private readonly float _pressurePerMeter;
     private bool _hasWaveHistory;
     internal float Mass { get; }
     internal Vector3 CenterOfMass { get; }
     internal float YawInertia { get; }
+    internal BoatSlam Strike => _bowImpact.Strike;
 
     internal BoatBuoyancy(Vector4[] probes, float gravity)
     {
+        ArgumentNullException.ThrowIfNull(probes);
         if (probes.Length == 0 || !float.IsFinite(gravity) || gravity <= 0f)
             throw new ArgumentException("The launch needs flotation probes and positive gravity.");
         float volume = 0f;
         float moment = 0f;
         float yawMoment = 0f;
+        float bowProbeZ = float.PositiveInfinity;
         foreach (var probe in probes)
         {
             if (!probe.IsFinite() || probe.Y >= 0f || probe.W <= 0f)
@@ -39,6 +44,7 @@ internal sealed class BoatBuoyancy
             volume += displacement;
             moment += displacement * probe.Z;
             yawMoment += displacement * (probe.X * probe.X + probe.Z * probe.Z);
+            bowProbeZ = Mathf.Min(bowProbeZ, probe.Z);
         }
         _probes = probes;
         _waveHistory = new (float, float)[probes.Length];
@@ -47,24 +53,37 @@ internal sealed class BoatBuoyancy
         CenterOfMass = new(0f, CenterOfMassHeight, moment / volume);
         YawInertia = SeawaterDensity * (yawMoment - moment * CenterOfMass.Z);
         _preview = new BoatWavePreview(probes, CenterOfMass.Z);
+        _bowProbeZ = bowProbeZ;
+        _bowImpact = new(Mass);
     }
 
     internal void ResetWavePrediction()
     {
         _hasWaveHistory = false;
         _preview.Reset();
+        _bowImpact.Reset();
     }
 
     internal (Vector3 Force, Vector3 Torque) Evaluate(Transform3D pose, Vector3 velocity, Vector3 spin,
         Func<Vector2, float> surfaceHeight, float? sharedHeight, float delta)
     {
+        bool observe = !sharedHeight.HasValue;
+        float blend = AdvanceWavePreview(pose, surfaceHeight, delta, observe);
+        _bowImpact.Begin(delta);
+        var (lift, torque) = EvaluateProbes(pose, velocity.Y, spin, surfaceHeight, sharedHeight, blend, 1f / delta);
+        _hasWaveHistory = observe;
+        if (!observe) return (Vector3.Up * lift, torque);
+        var (impactLift, impactMoment) = _bowImpact.Resolve(pose, CenterOfMass, delta);
+        return (Vector3.Up * (lift + impactLift), torque + impactMoment);
+    }
+
+    private (float Lift, Vector3 Torque) EvaluateProbes(Transform3D pose, float verticalSpeed, Vector3 spin,
+        Func<Vector2, float> surfaceHeight, float? sharedHeight, float blend, float inverseDelta)
+    {
         float lift = 0f;
         Vector3 torque = Vector3.Zero;
         Vector3 center = pose.Basis * CenterOfMass;
         var wetSpin = SpinForWaterDrag(spin, pose.Basis.Z);
-        bool observe = !sharedHeight.HasValue;
-        float blend = AdvanceWavePreview(pose, surfaceHeight, delta, observe);
-        float inverseDelta = 1f / delta;
         for (int i = 0; i < _probes.Length; i++)
         {
             var probe = _probes[i];
@@ -72,18 +91,27 @@ internal sealed class BoatBuoyancy
             var point = pose.Origin + offset;
             float height = sharedHeight ?? surfaceHeight(new(point.X, point.Z));
             if (!float.IsFinite(height)) throw new InvalidOperationException("Flotation requires a finite water height.");
-            float lead = observe ? ObserveWaveLead(i, height, blend, inverseDelta) : 0f;
+            float lead = sharedHeight.HasValue ? 0f : ObserveProbe(i, probe, point, height, blend, inverseDelta);
             float depth = height - point.Y;
             if (depth <= 0f) continue;
             // Vertical forces act through the submerged column's center, relative to the rigid body's center of mass.
             float submerged = Mathf.Min(depth, LiftLimitHeight - probe.Y);
             var lever = offset + pose.Basis.Y * (submerged * 0.5f) - center;
-            float force = ProbeLift(probe, depth, lead, velocity.Y + wetSpin.Cross(lever).Y);
+            float force = ProbeLift(probe, depth, lead, verticalSpeed + wetSpin.Cross(lever).Y);
             lift += force;
             torque += lever.Cross(Vector3.Up * force);
         }
-        _hasWaveHistory = observe;
-        return (Vector3.Up * lift, torque);
+        return (lift, torque);
+    }
+
+    private float ObserveProbe(int index, Vector4 probe, Vector3 point, float height, float blend, float inverseDelta)
+    {
+        if (probe.Z == _bowProbeZ)
+        {
+            float rise = _hasWaveHistory ? (height - _waveHistory[index].Height) * inverseDelta : 0f;
+            _bowImpact.Observe(probe, point, height, rise, inverseDelta);
+        }
+        return ObserveWaveLead(index, height, blend, inverseDelta);
     }
 
     private static Vector3 SpinForWaterDrag(Vector3 spin, Vector3 rollAxis) =>
