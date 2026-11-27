@@ -23,6 +23,7 @@
 
 - **球壳曲率、噪声与视线积分**：主积云、碎云与卷云共享 **300 km** 视觉曲率半径（使岸上平视可见低处云岸），海面遮挡与上方约 150 m 贴海薄雾使用 **6,371 km** 半径。384² 可平铺 `marine_noise.tres` 给出大尺度湿度与空洞；144³ `cloud_billows.res` 在 RG8 保存云团形状（R）与细节侵蚀（G）。暴雨权重提升云带覆盖，对流单体入流侧在背景云带上留出空隙。每条射线裁出有效区间后按路径长分配采样（掠射偏前景），以 `1 − exp(−密度 × 消光系数 × 步长)` 累积至不透明度超约 `0.992` 提前退出；三阶散射复用日月方向光学厚度，结合 Draine–HG 定向散射与 Beer–Powder 褶皱厚度，闪电沿云体步进积分并被背景云与乳状云吸收散射。[云层边界](../../world/weather/maritime_cloud_density.gdshaderinc) · [球壳与衰减](../../world/weather/cloud_volume.gdshaderinc) · [视线积分与卷云](../../world/weather/maritime_sky.gdshaderinc) · [相函数](../../world/weather/cloud_scattering.gdshaderinc) · [湿度资源](../../world/weather/marine_noise.tres) · [烘焙入口](../../world/weather/authoring/BakeCloudBillows.cs)
 - **普通云自阴影**。光向 150 m 的近探针读取 144³ 原始层与边缘侵蚀，460 m 与 1,080 m 的探针分别读取 72³ 与 36³。视线主密度、用于陆海直射云影的密度和特殊云型的自阴影使用原始层。出现乳状云覆盖或局部云囊时，普通云光向样本沿用可识别云囊的密度路径。[光向样本](../../world/weather/maritime_sky.gdshaderinc) · [三维 mip 烘焙](../../world/weather/authoring/BakeCloudBillows.cs)
+- **远云采样稳定性**。积云带和碎云的可见区间起点距相机 5–12 km 时，`PostSky` 逐渐把每步的随机偏移收向区间中点。起点超过 12 km 后保留原偏移振幅的 18%，减轻掠射视线下的云缘抖动。远云回放可分别检查云原图和四象限油画输出。[视线采样](../../world/weather/maritime_sky.gdshaderinc) · [远云回放](../tasks/cloud-render-replay.md#四象限的远云稳定性)
 
 ## 云如何移动和翻卷
 
