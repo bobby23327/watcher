@@ -10,6 +10,7 @@ public partial class WatchWindowPatrol : WatchStartupTest
     private const float HorizontalArrival = 0.30f, VerticalArrival = 0.84f, MinimumProgress = 0.12f;
     private const float StallSeconds = 3f, MaximumAirborneSeconds = 0.65f;
     private const float LowTide = -0.9f, HighTide = 0.9f;
+    private readonly record struct Stop(string Operator, string Fixture, string Control, bool Indoors = false);
     private Godot.Collections.Dictionary _layout;
     private Node3D _island;
     private int _ticks, _airborne, _longestAirborne;
@@ -105,23 +106,46 @@ public partial class WatchWindowPatrol : WatchStartupTest
 
     private async Task InspectFrom(int waypoint, Vector3 junction)
     {
-        (string marker, string fixture)[] stops = waypoint switch
+        Stop[] stops = waypoint switch
         {
-            2 => [("Harbour/HydrophoneCantilever/Operator", "hydrophone_winch")],
-            3 => [("Harbour/DieselStation/Operator", "generator_door")],
-            6 => [("Instruments/AcousticOperator", "acoustic_probe")],
-            _ when waypoint == Route("route").Length - 1 => [("Instruments/MastOperator", "mast_power"),
-                ("Instruments/WeatherShelter/Operator", "barometer")],
+            2 => [new("Harbour/HydrophoneCantilever/Operator", "hydrophone_winch", "Harbour/HydrophoneCantilever/HydrophoneWinch/Checkout")],
+            3 => [new("Harbour/DieselStation/Operator", "diesel_engine", "Harbour/DieselStation/Powerhouse/ServiceDoor/Checkout")],
+            6 => [new("Instruments/AcousticOperator", "acoustic_probe", "Instruments/PickupTest")],
+            _ when waypoint == Route("route").Length - 1 => [new("Instruments/MastOperator", "mast_power", "Instruments/CalibrationTest"),
+                new("Instruments/WeatherShelter/Operator", "oscilloscope", "Instruments/WeatherShelter/ScopeWindow/RecorderTest", true)],
             _ => [],
         };
         foreach (var stop in stops)
         {
-            var operatorPoint = Station.GetNode<Marker3D>(stop.marker).GlobalPosition;
+            var operatorPoint = Station.GetNode<Marker3D>(stop.Operator).GlobalPosition;
+            if (stop.Indoors) await RecorderApproach(false);
             await WalkTo(operatorPoint);
-            var fixture = Station.RequireFixture(stop.fixture);
-            GD.Print($"Reached {stop.fixture} at {Player.GlobalPosition}; fixture {fixture.GlobalPosition}.");
+            await OperateBench(stop);
+            if (stop.Indoors) await RecorderApproach(true);
             await WalkTo(_island.ToGlobal(junction));
         }
+    }
+
+    private async Task RecorderApproach(bool leaving)
+    {
+        Vector3[] passage = [new(39.9f, 35.78f, -49.23f), new(39.9f, 36, -52.77f), new(38.35f, 36, -52.77f),
+            new(38.35f, 36, -53.88f), new(37.3f, 36, -53.88f)];
+        if (leaving) Array.Reverse(passage);
+        foreach (var point in passage) await WalkTo(_island.ToGlobal(point));
+    }
+
+    private async Task OperateBench(Stop stop)
+    {
+        Input.ActionRelease(Forward);
+        var fixture = Station.RequireFixture(stop.Fixture);
+        var bench = Station.GetNode<Marker3D>(stop.Control);
+        var readout = bench.GetChildren().OfType<Label3D>().Single();
+        await AimAt(bench.GlobalPosition);
+        Require(readout.Visible, $"Patrol cannot reach the {stop.Fixture} controls from {Player.GlobalPosition}.");
+        string initial = readout.Text;
+        await Tap("voyage_beacon");
+        Require(readout.Visible && readout.Text != initial, $"B delivered no response at {stop.Fixture}.");
+        GD.Print($"Operated {stop.Fixture} from {Player.GlobalPosition}: {readout.Text}, fixture {fixture.GlobalPosition}.");
     }
 
     private Vector3[] Route(string name) => _layout[name].AsVector3Array();

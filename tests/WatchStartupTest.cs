@@ -69,6 +69,30 @@ public abstract partial class WatchStartupTest : AsyncSceneTest
         File.Delete(path + ".bak");
     }
 
+    protected async Task AimAt(Vector3 focus)
+    {
+        var sightline = focus - Player.Lens.GlobalPosition;
+        float desiredYaw = Mathf.Atan2(-sightline.X, -sightline.Z);
+        float desiredPitch = Mathf.Atan2(sightline.Y, sightline.Slide(Vector3.Up).Length());
+        float radiansPerPixel = Mathf.DegToRad(Player.DegreesPerMousePixel);
+        var motion = new Vector2(-Mathf.AngleDifference(Player.GlobalRotation.Y, desiredYaw), Player.VoyagePitch - desiredPitch);
+        using var mouse = new InputEventMouseMotion { ScreenRelative = motion / radiansPerPixel };
+        Root.PushInput(mouse, true);
+        for (int i = 0; i < 4; i++) await ToSignal(this, SignalName.ProcessFrame);
+    }
+
+    protected async Task Tap(string action)
+    {
+        foreach (bool pressed in new[] { true, false })
+        {
+            using var input = new InputEventAction { Action = action, Pressed = pressed };
+            Input.ParseInputEvent(input);
+            Input.FlushBufferedEvents();
+            await ToSignal(this, SignalName.PhysicsFrame);
+            await ToSignal(this, SignalName.PhysicsFrame);
+        }
+    }
+
     protected static void Require(bool success, string message)
     {
         if (!success) throw new InvalidOperationException(message);
