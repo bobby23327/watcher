@@ -17,8 +17,8 @@ public partial class WaveParticlesSolver : RefCounted
     private const float BreakerResponseSeconds = 2.5f;
     public CoastalBathymetry Bed { get; private set; }
     public WaveParticlesField Field = new WaveParticlesField();
-    private Godot.Collections.Array<WaveParticlesRay> _rays = new();
-    private RandomNumberGenerator _rng = new RandomNumberGenerator();
+    private readonly WaveParticlesRay[] _rays = new WaveParticlesRay[StormCount];
+    private readonly RandomNumberGenerator _rng = new();
     private Vector2 _initialHeading;
     private float _offshoreRiseMeters;
     private double _breakerSeconds;
@@ -38,7 +38,7 @@ public partial class WaveParticlesSolver : RefCounted
         Field.SurveyBreakers(Bed, offshoreRiseMeters, _breakerBarriers);
         _initialHeading = windDirection.Normalized();
         SeedOffshorePackets(offshoreRiseMeters);
-        Field.Rasterize(_rays);
+        Field.RasterizePackets(_rays);
         Field.AddShoreBreakers(_breakerSeconds, 0, _breakerForcing, _initialHeading);
         Field.PublishSnapshot();
         PrepareStep(Vector2.Zero, Population.Continue);
@@ -48,15 +48,14 @@ public partial class WaveParticlesSolver : RefCounted
     private void SeedOffshorePackets(float offshoreRiseMeters)
     {
         _rng.Seed = (ulong)FieldSeed;
-        _rays.Clear();
-        for (int slot = 0; slot < StormCount; slot++)
+        for (int slot = 0; slot < _rays.Length; slot++)
         {
             var ray = new WaveParticlesRay();
             if (slot < FairCount)
             {
                 ray.Spawn(_initialHeading, 0.0f, _rng, WaveParticlesRay.Birth.EstablishedSea, Bed, offshoreRiseMeters: offshoreRiseMeters);
             }
-            _rays.Add(ray);
+            _rays[slot] = ray;
         }
     }
 
@@ -71,7 +70,7 @@ public partial class WaveParticlesSolver : RefCounted
         UpdateShoreSurvey(offshoreRiseMeters, barriers);
         for (int i = 0; i < steps; i++)
             AdvanceRays(weather, i == 0 ? population : Population.Continue, heading, windGain, barriers);
-        Field.Rasterize(_rays);
+        Field.RasterizePackets(_rays);
         if (population == Population.ReformAfterCalm) _breakerForcing = 0;
         float elapsed = steps * StepSeconds;
         _breakerSeconds += elapsed;
@@ -91,7 +90,7 @@ public partial class WaveParticlesSolver : RefCounted
     private void AdvanceRays(Vector2 weather, Population population, Vector2 heading, float windGain, WaveBarrierSegments barriers)
     {
         var target = Mathf.RoundToInt(Mathf.Lerp(FairCount, StormCount, weather.X) * (1.0f - weather.Y));
-        for (int slot = 0; slot < _rays.Count; slot++)
+        for (int slot = 0; slot < _rays.Length; slot++)
         {
             var ray = _rays[slot];
             var limit = WaveParticlesField.HalfDomainM + Mathf.Max(ray.AlongRadius, ray.CrestRadius);

@@ -24,6 +24,7 @@ internal partial class BridgeDeckBay : AnimatableBody3D, IPlayerContactReceiver,
         internal float Load;
         internal float Drop;
         internal float Speed;
+        internal bool HasRoll;
     }
 
     private readonly Board[] _boards = new Board[BridgeJoinery.PlanksPerBay];
@@ -94,7 +95,8 @@ internal partial class BridgeDeckBay : AnimatableBody3D, IPlayerContactReceiver,
         if (board.Load == 0f && Mathf.Abs(board.Drop) < SettledBoardDisplacement && Mathf.Abs(board.Speed) < SettledBoardSpeed)
         {
             if (board.Drop != 0f) board.Pivot.Position = board.Rest;
-            if (board.Pivot.Rotation.Z != 0f) board.Pivot.Rotation = Vector3.Zero;
+            if (board.HasRoll) board.Pivot.Rotation = Vector3.Zero;
+            board.HasRoll = false;
             board.Drop = board.Speed = 0f;
             return;
         }
@@ -106,7 +108,9 @@ internal partial class BridgeDeckBay : AnimatableBody3D, IPlayerContactReceiver,
         }
         float sag = Mathf.Clamp(board.Drop / MaximumBoardDrop, -1f, 1f);
         board.Pivot.Position = board.Rest + Vector3.Down * (sag * MaximumBoardDrop);
-        board.Pivot.Rotation = new Vector3(0f, 0f, sag * MaximumBoardRoll * board.Lean);
+        float roll = sag * MaximumBoardRoll * board.Lean;
+        board.Pivot.Rotation = new Vector3(0f, 0f, roll);
+        board.HasRoll = roll != 0f;
     }
 
     public bool AcceptsWeight(GodotObject shape) => shape == _tread;

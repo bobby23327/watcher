@@ -11,11 +11,7 @@ public readonly record struct FiniteDepthWave(float WaveNumber, float GroupSpeed
 
     public static FiniteDepthWave Resolve(float deepK, float depthM)
     {
-        if (!float.IsFinite(depthM))
-            throw new ArgumentOutOfRangeException(nameof(depthM));
-        if (!(float.IsFinite(deepK) && deepK > 0))
-            throw new ArgumentOutOfRangeException(nameof(deepK), "The incident wave number must be positive and finite.");
-        float depth = Mathf.Max(MinNavigableDepthM, depthM);
+        float depth = ValidatedDepth(deepK, depthM);
         float omega = Mathf.Sqrt(Gravity * deepK);
         float target = deepK * depth;
         if (target >= DeepKh)
@@ -25,6 +21,22 @@ public readonly record struct FiniteDepthWave(float WaveNumber, float GroupSpeed
         float tanh = MathF.Tanh(kh);
         float sechSq = 1.0f - tanh * tanh;
         return new FiniteDepthWave(k, 0.5f * Gravity / omega * (tanh + kh * sechSq), 0.5f * Gravity * k / omega * sechSq);
+    }
+
+    internal static float ResolveWaveNumber(float deepK, float depthM)
+    {
+        float depth = ValidatedDepth(deepK, depthM);
+        float target = deepK * depth;
+        return target >= DeepKh ? deepK : SolveKh(target) / depth;
+    }
+
+    private static float ValidatedDepth(float deepK, float depthM)
+    {
+        if (!float.IsFinite(depthM))
+            throw new ArgumentOutOfRangeException(nameof(depthM));
+        if (!(float.IsFinite(deepK) && deepK > 0))
+            throw new ArgumentOutOfRangeException(nameof(deepK), "The incident wave number must be positive and finite.");
+        return Mathf.Max(MinNavigableDepthM, depthM);
     }
 
     private static float SolveKh(float target)

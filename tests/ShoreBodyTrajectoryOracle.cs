@@ -8,7 +8,7 @@ using System.Threading.Tasks;
 
 public partial class ShoreBodyTrajectoryOracle : AsyncSceneTest
 {
-    private const int PhysicsHz = 60, PieceCount = 388, TickCount = 576;
+    private const int PhysicsHz = 60, PieceCount = 446, TickCount = 576;
     private const int PauseAt = 128, ResumeAt = 152, FastAt = 192, NormalAt = 272;
     private const int SeaFrameTicks = 8;
     private const double PhysicsStep = 1.0 / PhysicsHz;

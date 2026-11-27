@@ -16,6 +16,7 @@ public partial class ShoreBody : RigidBody3D
     private float _height, _rise;
     private bool _observed, _nearWater, _released;
     private Vector3 _pausedLinear, _pausedAngular;
+    private readonly record struct Dynamics(Vector3 Linear, Vector3 Angular, float Mass);
 
     public override void _Ready()
     {
@@ -81,19 +82,20 @@ public partial class ShoreBody : RigidBody3D
     {
         if (!_observed || !_nearWater) return;
         var pose = GlobalTransform;
+        Dynamics? body = null;
         if (!Response.DistributedLift)
         {
-            PushAt(pose, new Vector3(HalfSize.X * 0.13f, HalfSize.Y * 0.45f, 0), 1);
+            PushAt(pose, new Vector3(HalfSize.X * 0.13f, HalfSize.Y * 0.45f, 0), 1, ref body);
             return;
         }
         var corner = new Vector3(HalfSize.X * 0.72f, 0, HalfSize.Z * 0.60f);
-        PushAt(pose, corner, 0.25f);
-        PushAt(pose, -corner, 0.25f);
-        PushAt(pose, corner with { Z = -corner.Z }, 0.25f);
-        PushAt(pose, corner with { X = -corner.X }, 0.25f);
+        PushAt(pose, corner, 0.25f, ref body);
+        PushAt(pose, -corner, 0.25f, ref body);
+        PushAt(pose, corner with { Z = -corner.Z }, 0.25f, ref body);
+        PushAt(pose, corner with { X = -corner.X }, 0.25f, ref body);
     }
 
-    private void PushAt(in Transform3D pose, Vector3 probe, float share)
+    private void PushAt(in Transform3D pose, Vector3 probe, float share, ref Dynamics? body)
     {
         var offset = pose.Basis * probe;
         var point = pose.Origin + offset;
@@ -105,10 +107,12 @@ public partial class ShoreBody : RigidBody3D
             Freeze = false;
             _released = true;
         }
-        var velocity = LinearVelocity + AngularVelocity.Cross(offset);
+        // All probes apply forces to one physics step. Read the body's state after its first wet probe releases it.
+        var dynamics = body ??= new Dynamics(LinearVelocity, AngularVelocity, Mass);
+        var velocity = dynamics.Linear + dynamics.Angular.Cross(offset);
         var relative = new Vector3(_current.X, _rise, _current.Y) - velocity;
         var acceleration = relative * Response.DragPerSecond + Vector3.Up * (_gravity * Response.FullLiftToWeight);
-        ApplyForce(acceleration * (immersed * share * Mass), offset);
+        ApplyForce(acceleration * (immersed * share * dynamics.Mass), offset);
     }
 
     internal void PauseWater(bool paused)

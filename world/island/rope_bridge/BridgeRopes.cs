@@ -94,8 +94,8 @@ public partial class BridgeRopes : Node3D
 
     private static Guard MakeGuard(Node3D deck, FlexibleSpan flex, float radius)
     {
-        var a = new SpanContact { Span = flex, Shape = new CapsuleShape3D { Radius = radius } };
-        var b = new SpanContact { Span = flex, Shape = new CapsuleShape3D { Radius = radius } };
+        var a = SpanContact.CreateDrivenCapsule(flex, radius);
+        var b = SpanContact.CreateDrivenCapsule(flex, radius);
         deck.AddChild(a);
         deck.AddChild(b);
         return new Guard(a, b);
@@ -202,7 +202,7 @@ public partial class BridgeRopes : Node3D
     private static void Fit(Guard guard, Vector3 a, Vector3 b, Vector3 bow, Transform3D toBay)
     {
         var middle = toBay * ((a + b) * 0.5f + bow);
-        SpanContact.Fit(guard.A, toBay * a, middle);
-        SpanContact.Fit(guard.B, middle, toBay * b);
+        guard.A.FitDrivenCapsule(toBay * a, middle);
+        guard.B.FitDrivenCapsule(middle, toBay * b);
     }
 }

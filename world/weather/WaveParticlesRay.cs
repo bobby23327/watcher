@@ -64,7 +64,7 @@ public partial class WaveParticlesRay : RefCounted
         _sourceAmplitude = rng.RandfRange(0.58f, 1.18f) * exposure * windGain;
         Lifetime = rng.RandfRange(LifetimeSeconds.X, LifetimeSeconds.Y);
         Age = birth == Birth.EstablishedSea ? rng.RandfRange(BirthSeconds, Lifetime - FadeSeconds) : 0.0f;
-        float depth = bed.SampleWaterColumn(Center, offshoreRiseMeters).X;
+        float depth = bed.DepthAt(Center, offshoreRiseMeters);
         var wave = ResolveBand(depth);
         _dispersiveSpread = GroupSpread(depth, wave.GroupSpeed) * Age;
         UpdateProfile(wave.GroupSpeed, depth);
@@ -74,10 +74,10 @@ public partial class WaveParticlesRay : RefCounted
     {
         var radius = Mathf.Sqrt(Mathf.Lerp(SpawnRadius.X * SpawnRadius.X, SpawnRadius.Y * SpawnRadius.Y, rng.Randf()));
         var start = Vector2.FromAngle(rng.Randf() * Mathf.Tau) * radius;
-        if (bed.SampleWaterColumn(start, offshoreRiseMeters).X > FiniteDepthWave.MinNavigableDepthM)
+        if (bed.DepthAt(start, offshoreRiseMeters) > FiniteDepthWave.MinNavigableDepthM)
             return start;
         var opposite = -start;
-        if (bed.SampleWaterColumn(opposite, offshoreRiseMeters).X > FiniteDepthWave.MinNavigableDepthM)
+        if (bed.DepthAt(opposite, offshoreRiseMeters) > FiniteDepthWave.MinNavigableDepthM)
             return opposite;
         throw new System.InvalidOperationException("The surveyed packet emission ring must have an open-water side.");
     }
@@ -88,7 +88,7 @@ public partial class WaveParticlesRay : RefCounted
     internal void AdvanceWithBarriers(float seconds, CoastalBathymetry bed, float offshoreRiseMeters, WaveBarrierSegments barriers)
     {
         Age += seconds;
-        float depth = bed.SampleWaterColumn(Center, offshoreRiseMeters).X;
+        float depth = bed.DepthAt(Center, offshoreRiseMeters);
         var wave = ResolveBand(depth);
         if (wave.RefractionRate > 0.0f)
             Refract(bed.DepthGradient(Center, offshoreRiseMeters), wave.RefractionRate, seconds);
@@ -97,17 +97,17 @@ public partial class WaveParticlesRay : RefCounted
         var intrinsic = _deepK * _deepSpeed * SpectralFrequencyRatios;
         Phases = (Phases + (intrinsic - wave.GroupSpeed * WaveNumbers) * seconds).PosMod(Mathf.Tau);
         _dispersiveSpread += GroupSpread(depth, wave.GroupSpeed) * seconds;
-        UpdateProfile(wave.GroupSpeed, depth);
-        float broken = Mathf.Max(0, UnbrokenAmplitude(wave.GroupSpeed) - Amplitude);
+        float unbroken = UpdateProfile(wave.GroupSpeed, depth);
+        float broken = Mathf.Max(0, unbroken - Amplitude);
         _sourceAmplitude *= Mathf.Exp(-DepthBreakingLossPerSecond * broken * seconds);
     }
 
     private FiniteDepthWave ResolveBand(float depth)
     {
         var middle = FiniteDepthWave.Resolve(_deepK, depth);
-        var low = FiniteDepthWave.Resolve(_deepK * SpectralKRatios.X, depth);
-        var high = FiniteDepthWave.Resolve(_deepK * SpectralKRatios.Z, depth);
-        WaveNumbers = new Vector3(low.WaveNumber, middle.WaveNumber, high.WaveNumber);
+        float low = FiniteDepthWave.ResolveWaveNumber(_deepK * SpectralKRatios.X, depth);
+        float high = FiniteDepthWave.ResolveWaveNumber(_deepK * SpectralKRatios.Z, depth);
+        WaveNumbers = new Vector3(low, middle.WaveNumber, high);
         return middle;
     }
 
@@ -162,9 +162,11 @@ public partial class WaveParticlesRay : RefCounted
         return envelope * _sourceAmplitude * Mathf.Exp(-ExtinctionPerSecond * Age) * actionGain * Mathf.Sqrt(_sourceRadius / AlongRadius);
     }
 
-    private void UpdateProfile(float groupSpeed, float depth)
+    private float UpdateProfile(float groupSpeed, float depth)
     {
         AlongRadius = Mathf.Sqrt(_sourceRadius * _sourceRadius + _dispersiveSpread * _dispersiveSpread);
-        Amplitude = Mathf.Min(UnbrokenAmplitude(groupSpeed), 0.5f * FiniteDepthWave.BreakerHeightRatio * Mathf.Max(0, depth));
+        float unbroken = UnbrokenAmplitude(groupSpeed);
+        Amplitude = Mathf.Min(unbroken, 0.5f * FiniteDepthWave.BreakerHeightRatio * Mathf.Max(0, depth));
+        return unbroken;
     }
 }

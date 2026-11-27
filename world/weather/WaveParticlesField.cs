@@ -42,7 +42,7 @@ public partial class WaveParticlesField : RefCounted
             {
                 var p = CellCenter(column, row);
                 var edge = HalfDomainM - Mathf.Max(Mathf.Abs(p.X), Mathf.Abs(p.Y));
-                var wet = Mathf.SmoothStep(0.0f, FullPacketDepthM, bed.SampleWaterColumn(p, offshoreRiseMeters).X);
+                var wet = Mathf.SmoothStep(0.0f, FullPacketDepthM, bed.DepthAt(p, offshoreRiseMeters));
                 _wetMask[row * GridSize + column] = wet * Mathf.SmoothStep(CellMeters, EdgeFadeM, edge);
             }
         }
@@ -90,14 +90,21 @@ public partial class WaveParticlesField : RefCounted
         Array.Clear(_staging);
         int count = rays.Count;
         for (int index = 0; index < count; index++)
-        {
-            var ray = rays[index];
-            if (ray.Age < ray.Lifetime && ray.Amplitude > 0.0f)
-            {
-                ReconstructProfile(ray);
-                Accumulate(ray);
-            }
-        }
+            RasterizeRay(rays[index]);
+    }
+
+    internal void RasterizePackets(WaveParticlesRay[] rays)
+    {
+        Array.Clear(_staging);
+        foreach (var ray in rays)
+            RasterizeRay(ray);
+    }
+
+    private void RasterizeRay(WaveParticlesRay ray)
+    {
+        if (!(ray.Age < ray.Lifetime && ray.Amplitude > 0.0f)) return;
+        ReconstructProfile(ray);
+        Accumulate(ray);
     }
 
     private void ReconstructProfile(WaveParticlesRay ray)

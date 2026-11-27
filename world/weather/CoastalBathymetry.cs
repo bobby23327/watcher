@@ -49,7 +49,7 @@ public sealed class CoastalBathymetry
         float shelter = 0;
         for (int i = 1; i <= 4; i++)
         {
-            float depth = Sample(point - heading * (8.0f * i)).X;
+            float depth = DepthAt(point - heading * (8.0f * i), 0);
             float land = 1.0f - Mathf.SmoothStep(-1.4f, 0.3f, depth);
             shelter = Mathf.Max(shelter, land * (1.0f - 0.17f * i));
         }
@@ -92,6 +92,16 @@ public sealed class CoastalBathymetry
         return near.Lerp(far, weight.Y);
     }
 
+    internal float DepthAt(Vector2 point, float offshoreRiseMeters)
+    {
+        var (corner, next, weight) = SampleCell(point);
+        float near = Mathf.Lerp(Depth(SoundingOffset(corner.X, corner.Y), offshoreRiseMeters),
+            Depth(SoundingOffset(next.X, corner.Y), offshoreRiseMeters), weight.X);
+        float far = Mathf.Lerp(Depth(SoundingOffset(corner.X, next.Y), offshoreRiseMeters),
+            Depth(SoundingOffset(next.X, next.Y), offshoreRiseMeters), weight.X);
+        return Mathf.Lerp(near, far, weight.Y);
+    }
+
     public float OffshoreRiseAt(Vector2 point, float riseMeters)
     {
         var (corner, next, weight) = SampleCell(point);
@@ -115,19 +125,26 @@ public sealed class CoastalBathymetry
     {
         var east = Vector2.Right * CellMeters;
         var north = Vector2.Down * CellMeters;
-        return new Vector2(SampleWaterColumn(point + east, offshoreRiseMeters).X - SampleWaterColumn(point - east, offshoreRiseMeters).X,
-            SampleWaterColumn(point + north, offshoreRiseMeters).X - SampleWaterColumn(point - north, offshoreRiseMeters).X) / (2.0f * CellMeters);
+        return new Vector2(DepthAt(point + east, offshoreRiseMeters) - DepthAt(point - east, offshoreRiseMeters),
+            DepthAt(point + north, offshoreRiseMeters) - DepthAt(point - north, offshoreRiseMeters)) / (2.0f * CellMeters);
     }
 
     private Vector2 Sounding(int x, int z, float offshoreRiseMeters)
     {
-        int offset = (z * _size.X + x) * ChannelCount * sizeof(ushort);
-        float depth = (float)BitConverter.ToHalf(_survey, offset);
+        int offset = SoundingOffset(x, z);
         float rock = (float)BitConverter.ToHalf(_survey, offset + sizeof(ushort));
-        float riseWeight = (float)BitConverter.ToHalf(_survey, offset + RiseChannel * sizeof(ushort));
-        return new Vector2(Mathf.Lerp(MinDepthM, OffshoreDepthM, depth) + offshoreRiseMeters * riseWeight, rock);
+        return new Vector2(Depth(offset, offshoreRiseMeters), rock);
     }
 
+    private float Depth(int offset, float offshoreRiseMeters)
+    {
+        float depth = (float)BitConverter.ToHalf(_survey, offset);
+        float riseWeight = (float)BitConverter.ToHalf(_survey, offset + RiseChannel * sizeof(ushort));
+        return Mathf.Lerp(MinDepthM, OffshoreDepthM, depth) + offshoreRiseMeters * riseWeight;
+    }
+
+    private int SoundingOffset(int x, int z) => (z * _size.X + x) * ChannelCount * sizeof(ushort);
+
     private float RiseWeight(int x, int z) =>
-        (float)BitConverter.ToHalf(_survey, ((z * _size.X + x) * ChannelCount + RiseChannel) * sizeof(ushort));
+        (float)BitConverter.ToHalf(_survey, SoundingOffset(x, z) + RiseChannel * sizeof(ushort));
 }
