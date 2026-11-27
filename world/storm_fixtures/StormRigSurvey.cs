@@ -35,7 +35,8 @@ internal sealed class StormRigSurvey
         Add(1,mast,new(-0.8f,13.6f,0.8f),new(-1.87f,0.55f,1.87f),0.026f,0.026f,0.11f);
         Add(1,mast,new(0.74f,14.12f,0),new(0.74f,15.48f,0.15f),0.036f,0.015f,0,RigFabric.Cord,false);
         Add(1,mast,new(2.01f,13.29f,0),new(2.14f,12.04f,0),0.32f,0.12f,0,RigFabric.Windsock,false);
-        Add(2,quay,new(-1.28f,0.47f,1.65f),new(-1.12f,-0.85f,4.75f),0.068f,0.068f,0.36f);
+        Add(2,quay,quay.GetNode<Marker3D>("SpringEye").Position,
+            quay.GetNode<Marker3D>("SpringEnd").Position,0.068f,0.068f,0.36f);
         Add(3,yard,new(-5.14f,2.6f,1.62f),new(-4.95f,1.75f,1.63f),0.43f,0.34f,0,RigFabric.Tarpaulin,false);
         Spans = _spans.ToArray();
     }

@@ -1,0 +1,46 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://world/harbour/Harbour.cs" id="harbour"]
+[ext_resource type="PackedScene" path="res://world/island/window_facilities/sounding.tscn" id="sounding"]
+[ext_resource type="PackedScene" path="res://world/island/window_facilities/diesel.tscn" id="diesel"]
+[ext_resource type="PackedScene" path="res://world/harbour/warning_buoy.tscn" id="buoy"]
+[ext_resource type="PackedScene" path="res://world/harbour/models/window_bollard.gltf" id="bollard"]
+[ext_resource type="PackedScene" path="res://world/harbour/models/leviathan_mooring.gltf" id="mooring"]
+
+[node name="Harbour" type="Node3D"]
+script = ExtResource("harbour")
+
+[node name="HydrophoneCantilever" parent="." instance=ExtResource("sounding")]
+position = Vector3(-53, 4.8, 41)
+
+[node name="WarningBuoy" parent="." instance=ExtResource("buoy")]
+position = Vector3(-30, 0, 53.5)
+
+[node name="DieselStation" parent="." instance=ExtResource("diesel")]
+position = Vector3(-69.5, 9, 32.7)
+
+[node name="SupplyJetty" type="Node3D" parent="."]
+position = Vector3(-42, 2.19, 46.45)
+rotation = Vector3(0.11379, 0, 0)
+
+[node name="TowingPost" parent="SupplyJetty" instance=ExtResource("bollard")]
+position = Vector3(1.05, -0.054, 4.184)
+rotation = Vector3(-0.11379, 0, 0)
+
+[node name="SupplyLanding" type="Marker3D" parent="SupplyJetty" groups=["watcher_interaction_anchor"]]
+position = Vector3(0.93, 0.48, 4.18)
+metadata/fixture_id = &"supply_landing"
+
+[node name="SpringEye" type="Marker3D" parent="SupplyJetty"]
+position = Vector3(1.05, 0.50, 4.18)
+
+[node name="SpringEnd" type="Marker3D" parent="SupplyJetty"]
+position = Vector3(1.5, -0.60, 5.6)
+
+[node name="SubmergedMooring" parent="." groups=["wave_barrier"] instance=ExtResource("mooring")]
+position = Vector3(-55, -4.5, 44)
+scale = Vector3(0.53, 0.53, 0.53)
+
+[node name="SurveyTarget" type="Marker3D" parent="SubmergedMooring" groups=["watcher_interaction_anchor"]]
+metadata/fixture_id = &"submerged_mooring"
+position = Vector3(1, 1.5, -0.8)

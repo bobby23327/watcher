@@ -1,0 +1,87 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://world/harbour/Bridge.cs" id="bridge"]
+[ext_resource type="Script" path="res://world/island/window_facilities/FacilityBench.cs" id="test"]
+[ext_resource type="AudioStream" path="res://world/soundscape/rope_strain/hemp_draw.wav" id="sample"]
+[ext_resource type="PackedScene" path="res://world/harbour/models/window_sounding.gltf" id="gantry"]
+[ext_resource type="PackedScene" path="res://world/harbour/models/hydrophone_winch.gltf" id="winch"]
+[ext_resource type="PackedScene" path="res://world/harbour/models/work_lantern.gltf" id="light"]
+[ext_resource type="PackedScene" path="res://world/harbour/models/halite.gltf" id="salt"]
+
+[sub_resource type="StandardMaterial3D" id="Cable"]
+albedo_color = Color(0.12, 0.15, 0.14, 1)
+
+[sub_resource type="StandardMaterial3D" id="Luminous"]
+albedo_color = Color(0.56, 0.82, 0.54, 1)
+emission_enabled = true
+emission = Color(0.16, 0.60, 0.28, 1)
+emission_energy_multiplier = 2.0
+
+[sub_resource type="CylinderMesh" id="Wire"]
+material = SubResource("Cable")
+top_radius = 0.028
+bottom_radius = 0.028
+height = 16.5
+radial_segments = 8
+rings = 1
+
+[sub_resource type="CapsuleMesh" id="Pickup"]
+material = SubResource("Luminous")
+radius = 0.13
+height = 0.7
+radial_segments = 12
+rings = 2
+
+[node name="HydrophoneCantilever" type="Node3D"]
+script = ExtResource("bridge")
+
+[node name="AFrame" parent="." instance=ExtResource("gantry")]
+
+[node name="HydrophoneWinch" parent="." instance=ExtResource("winch")]
+position = Vector3(0, 0, 6)
+rotation = Vector3(0, 3.141593, 0)
+
+[node name="WinchHandle" type="Marker3D" parent="HydrophoneWinch" groups=["watcher_interaction_anchor"]]
+position = Vector3(0.05, 0.92, 0.91)
+metadata/fixture_id = &"hydrophone_winch"
+
+[node name="Checkout" type="Marker3D" parent="HydrophoneWinch" node_paths=PackedStringArray("Mechanism")]
+position = Vector3(0.05, 1.30, 0.91)
+script = ExtResource("test")
+Test = 1
+Mechanism = NodePath("../../HydrophoneCable")
+Sample = ExtResource("sample")
+Legend = "B · 收放水听探头"
+
+[node name="Operator" type="Marker3D" parent="."]
+position = Vector3(0, 0.02, 4.46)
+
+[node name="LanternPivot" type="Node3D" parent="."]
+position = Vector3(1.2, 3.25, 8.30)
+
+[node name="WorkLantern" parent="LanternPivot" instance=ExtResource("light")]
+
+[node name="LanternLight" type="OmniLight3D" parent="LanternPivot"]
+position = Vector3(0, -0.73, 0)
+light_color = Color(1, 0.59, 0.27, 1)
+light_energy = 3.5
+omni_range = 6.5
+
+[node name="AnomalySalt" parent="." instance=ExtResource("salt")]
+position = Vector3(0, 0, 7.65)
+rotation = Vector3(0, -1.5708, 0)
+visible = false
+
+[node name="HydrophoneCable" type="Marker3D" parent="." groups=["watcher_interaction_anchor"]]
+metadata/fixture_id = &"hydrophone_cable"
+position = Vector3(0, 3.09, 8.57)
+
+[node name="Line" type="MeshInstance3D" parent="HydrophoneCable"]
+position = Vector3(0, -8.25, 0)
+mesh = SubResource("Wire")
+
+[node name="DepthMarks" type="Node3D" parent="HydrophoneCable"]
+
+[node name="Pickup" type="MeshInstance3D" parent="HydrophoneCable/DepthMarks"]
+position = Vector3(0, -16.5, 0)
+mesh = SubResource("Pickup")

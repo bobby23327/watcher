@@ -1,0 +1,75 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://world/instruments/Instruments.cs" id="instruments"]
+[ext_resource type="Script" path="res://world/island/window_facilities/FacilityBench.cs" id="test"]
+[ext_resource type="AudioStream" path="res://world/soundscape/rope_strain/lashing_slip.wav" id="sample"]
+[ext_resource type="PackedScene" path="res://world/harbour/models/window_acoustic_ledge.gltf" id="ledge"]
+[ext_resource type="PackedScene" path="res://world/instruments/acoustic_mirror.tscn" id="dish"]
+[ext_resource type="PackedScene" path="res://world/harbour/models/window_observatory.gltf" id="recorder"]
+[ext_resource type="PackedScene" path="res://world/instruments/calibration_needle.tscn" id="mast"]
+
+[node name="Instruments" type="Node3D"]
+script = ExtResource("instruments")
+
+[node name="ListenPlatform" parent="." instance=ExtResource("ledge")]
+position = Vector3(-96.8, 22, -12)
+
+[node name="AcousticMirror" parent="." groups=["acoustic_mirrors"] instance=ExtResource("dish")]
+position = Vector3(-96.8, 22, -12)
+rotation = Vector3(0, -1.570796, 0)
+scale = Vector3(0.70, 0.70, 0.70)
+
+[node name="AcousticOperator" type="Marker3D" parent="."]
+position = Vector3(-94.21, 22.02, -12)
+
+[node name="PickupTest" type="Marker3D" parent="." node_paths=PackedStringArray("Mechanism")]
+position = Vector3(-95.29, 24.95, -12)
+script = ExtResource("test")
+Test = 2
+Mechanism = NodePath("../AcousticMirror")
+Sample = ExtResource("sample")
+Legend = "B · 调节耳碗俯角"
+
+[node name="CalibrationNeedle" parent="." groups=["calibration_needles"] instance=ExtResource("mast")]
+position = Vector3(44, 36, -53.2)
+scale = Vector3(0.78, 0.78, 0.78)
+
+[node name="MastOperator" type="Marker3D" parent="."]
+position = Vector3(44, 36.02, -50.02)
+
+[node name="CalibrationTest" type="Marker3D" parent="." node_paths=PackedStringArray("Mechanism")]
+position = Vector3(43.97, 37.25, -51.16)
+script = ExtResource("test")
+Test = 3
+Mechanism = NodePath("../CalibrationNeedle")
+Sample = ExtResource("sample")
+Legend = "B · 校准气象针"
+
+[node name="WeatherShelter" type="Node3D" parent="." groups=["weather_shelters"]]
+position = Vector3(35, 36, -55.4)
+
+[node name="WindRecorder" parent="WeatherShelter" instance=ExtResource("recorder")]
+
+[node name="PressureDoor" type="Marker3D" parent="WeatherShelter" groups=["pressure_doors"]]
+position = Vector3(2.95, 1.31, 1.24)
+metadata/fixture_id = &"bunker_hatch"
+
+[node name="ScopeWindow" type="Marker3D" parent="WeatherShelter" groups=["observation_windows"]]
+position = Vector3(0.3, 1.34, -1.6)
+metadata/fixture_id = &"oscilloscope"
+
+[node name="PhosphorSpill" type="OmniLight3D" parent="WeatherShelter/ScopeWindow"]
+light_color = Color(0.17, 0.90, 0.52, 1)
+light_energy = 0.59
+omni_range = 2.14
+
+[node name="RecorderTest" type="Marker3D" parent="WeatherShelter/ScopeWindow" node_paths=PackedStringArray("Mechanism")]
+position = Vector3(0, 0.27, 0.12)
+script = ExtResource("test")
+Test = 4
+Mechanism = NodePath("../PhosphorSpill")
+Sample = ExtResource("sample")
+Legend = "B · 检验记录仪"
+
+[node name="Operator" type="Marker3D" parent="WeatherShelter"]
+position = Vector3(0.30, 0.02, -0.56)
