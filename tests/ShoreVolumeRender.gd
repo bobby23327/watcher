@@ -43,6 +43,22 @@ const MAX_ROOT_ROW_DROP := 0.25
 const MAX_CHANGE_PER_SAMPLE := 0.18
 const SURGE_CAPTURE_PATH := "res://.godot/shore-volume"
 const SURGE_CAPTURE_FLAG := "--capture-surge"
+const OPTICS_CAPTURE_PATH := "res://.godot/shore-optics-validation/fixture"
+const OPTICS_CAPTURE_FLAG := "--capture-optics"
+const FILAMENT_SHADER_INPUT := "use_advected_spray_filaments"
+const MIST_SCATTER_SHADER_INPUT := "use_spray_mist_scattering"
+const FILAMENT_TEST_ATLAS_FRAME := 7.0
+const SPRAY_LAST_ATLAS_FRAME := 15.0
+const COLUMN_DURATION_S := Vector2(1.15, 2.6)
+const FILAMENT_TEST_CAMERA_M := 2.7
+const FILAMENT_CONTROL_LIMIT := 0.006
+const MIN_FILAMENT_CONTRAST := 0.04
+const MIN_FILAMENT_FLOW_CONTRAST := 0.02
+const MIST_LIGHT_TEST_HEIGHT_M := 11.0
+const MIST_LIGHT_TEST_AGE_S := 3.15
+const MIST_CONTROL_SHIFT_PX := 0.10
+const MIN_MIST_LIGHT_SHIFT_PX := 0.32
+const MIN_MIST_BACKLIGHT_GAIN := 1.20
 const SURGE_SIGNAL := 0.05
 const CROWN := Color(0.0, 0.0, 0.97, 5.20)
 const DEEP_HEAD_ON := Color(0.03, 0.95, 8.4, 0.0)
@@ -90,6 +106,10 @@ func run() -> void:
 		push_error("The water column's baked normals did not respond to sky and grazing light.")
 		quit(1)
 		return
+	if not await check_filament_detail():
+		push_error("Near spray lost its filament contrast or no longer follows the baked flow.")
+		quit(1)
+		return
 	if not await check_mist_drift():
 		push_error("Coastal mist did not follow the FFT waterline and wind in the rendered view.")
 		quit(1)
@@ -100,6 +120,10 @@ func run() -> void:
 		return
 	if not await check_overhead():
 		push_error("Cliff view lost seaward whitewater coverage or mist thickness.")
+		quit(1)
+		return
+	if not await check_mist_lighting():
+		push_error("The spray volume did not respond to side and back lighting.")
 		quit(1)
 		return
 	print("Coastal spray passed roll, relighting, mist drift, surge history, fade, shape, terrain, water contact and overhead depth.")
@@ -154,6 +178,7 @@ func set_up_spray() -> void:
 	material.set_shader_parameter("spray_wind_mps", Vector2.ZERO)
 	material.set_shader_parameter("coast_from_world", Transform3D.IDENTITY)
 	material.set_shader_parameter("coastal_sky_fill", Vector3(0.73, 0.81, 0.86))
+	material.set_shader_parameter("spray_mist_light_direction", Vector3.ZERO)
 	spray.multimesh = burst
 	spray.custom_aabb = AABB(Vector3(-3, -1, -3), Vector3(6, 9, 6))
 	spray.material_override = material
@@ -237,6 +262,51 @@ func normal_relief(folded: Image, flat: Image, bare: Image) -> float:
 			difference += absf(folded.get_pixel(x, y).get_luminance() - planar)
 			energy += absf(planar - bare.get_pixel(x, y).get_luminance())
 	return difference / maxf(energy, 1.0)
+
+
+func check_filament_detail() -> bool:
+	var full := spray.material_override as ShaderMaterial
+	var half := half_spray_material(full)
+	eye.set_perspective(42.0, 0.05, 20.0)
+	eye.look_at_from_position(AIM + Vector3.BACK * FILAMENT_TEST_CAMERA_M, AIM)
+	sun.look_at_from_position(AIM + Vector3(0.35, 0.23, 1.0), AIM)
+	plate.hide()
+	spray.hide()
+	var bare := await capture()
+	spray.show()
+	var passed := true
+	for material: ShaderMaterial in [full, half]:
+		spray.material_override = material
+		passed = await check_filament_flow(material, bare) and passed
+	spray.material_override = full
+	return passed
+
+
+func check_filament_flow(material: ShaderMaterial, bare: Image) -> bool:
+	var baked_flow := material.get_shader_parameter("spray_flow") as Texture2D
+	var age := float(material.get_shader_parameter("impact_clock"))
+	var duration := lerpf(COLUMN_DURATION_S.x, COLUMN_DURATION_S.y, TEST_ENERGY)
+	material.set_shader_parameter("impact_clock", duration * FILAMENT_TEST_ATLAS_FRAME / SPRAY_LAST_ATLAS_FRAME)
+	var neutral := Image.create_empty(1, 1, false, Image.FORMAT_RGBF)
+	neutral.fill(Color(0.5, 0.5, 0.0))
+	var still_flow := ImageTexture.create_from_image(neutral)
+	material.set_shader_parameter(FILAMENT_SHADER_INPUT, false)
+	var base := await capture()
+	material.set_shader_parameter("spray_flow", still_flow)
+	var still_base := await capture()
+	material.set_shader_parameter(FILAMENT_SHADER_INPUT, true)
+	var still_detail := await capture()
+	material.set_shader_parameter("spray_flow", baked_flow)
+	var flowing_detail := await capture()
+	material.set_shader_parameter("impact_clock", age)
+	var control := normal_relief(still_base, base, bare)
+	var detail := normal_relief(flowing_detail, base, bare)
+	var flow := normal_relief(flowing_detail, still_detail, bare)
+	var pass_name := material.shader.resource_path.get_file().get_basename()
+	save_optics_frame(base, pass_name + "-filaments-off")
+	save_optics_frame(flowing_detail, pass_name + "-filaments-on")
+	print("Near filaments %s: control %.4f, detail %.4f, flow contribution %.4f." % [pass_name, control, detail, flow])
+	return control < FILAMENT_CONTROL_LIMIT and detail > MIN_FILAMENT_CONTRAST and flow > MIN_FILAMENT_FLOW_CONTRAST
 
 
 func check_mist_drift() -> bool:
@@ -335,10 +405,18 @@ func surge_at(age: float) -> Image:
 
 
 func save_surge_frame(frame: Image, label: String) -> void:
-	if not OS.get_cmdline_user_args().has(SURGE_CAPTURE_FLAG): return
-	var error := DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(SURGE_CAPTURE_PATH))
+	save_frame(frame, label, SURGE_CAPTURE_PATH, SURGE_CAPTURE_FLAG)
+
+
+func save_optics_frame(frame: Image, label: String) -> void:
+	save_frame(frame, label, OPTICS_CAPTURE_PATH, OPTICS_CAPTURE_FLAG)
+
+
+func save_frame(frame: Image, label: String, folder: String, flag: String) -> void:
+	if not OS.get_cmdline_user_args().has(flag): return
+	var error := DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(folder))
 	assert(error == OK)
-	error = frame.save_png(SURGE_CAPTURE_PATH.path_join(label + ".png"))
+	error = frame.save_png(folder.path_join(label + ".png"))
 	assert(error == OK)
 
 
@@ -562,6 +640,61 @@ func check_veil_depth() -> bool:
 	print("Overhead mist depth: signal %.4f z20 %.3f z80 %.3f span %.3f m." % [full, first, last, last - first])
 	save_surge_frame(mist, "overhead-veil")
 	return last - first > MIN_VEIL_DEPTH_SPAN_M and last < VEIL_DEPTH_RANGE_M.y - MIN_VEIL_DEPTH_SPAN_M
+
+
+func check_mist_lighting() -> bool:
+	var full := spray.material_override as ShaderMaterial
+	var target := Vector3(0.0, 3.2, 2.5)
+	eye.set_orthogonal(MIST_LIGHT_TEST_HEIGHT_M, 0.05, 40.0)
+	eye.look_at_from_position(target + Vector3.BACK * 16.0, target)
+	plate.hide()
+	spray.hide()
+	var bare := await capture()
+	spray.show()
+	sun.visible = true
+	sun.light_energy = 0.95
+	full.set_shader_parameter("coastal_sky_fill", Vector3(0.28, 0.33, 0.36))
+	var passed := true
+	for material: ShaderMaterial in [full, half_spray_material(full)]:
+		spray.material_override = material
+		set_surge_history([CROWN], [DEEP_HEAD_ON], [SURGE_VEIL_LANE])
+		material.set_shader_parameter("impact_clock", MIST_LIGHT_TEST_AGE_S)
+		passed = await check_mist_light_response(material, bare, target) and passed
+	spray.material_override = full
+	return passed
+
+
+func check_mist_light_response(material: ShaderMaterial, bare: Image, target: Vector3) -> bool:
+	var right_key := Vector3(1.0, 0.12, 0.10)
+	var left_key := Vector3(-right_key.x, right_key.y, right_key.z)
+	var back_key := Vector3(0.0, 0.12, -1.0)
+	var pass_name := material.shader.resource_path.get_file().get_basename()
+	var right_base := mist_moments(await mist_light_frame(material, target, right_key, false), bare)
+	var left_base := mist_moments(await mist_light_frame(material, target, left_key, false), bare)
+	var right_lit := await mist_light_frame(material, target, right_key, true)
+	var left_lit := await mist_light_frame(material, target, left_key, true)
+	var right := mist_moments(right_lit, bare)
+	var left := mist_moments(left_lit, bare)
+	if minf(minf(right.z, left.z), minf(right_base.z, left_base.z)) <= 1.0: return false
+	var control := right_base.x / right_base.z - left_base.x / left_base.z
+	var lit_shift := right.x / right.z - left.x / left.z
+	var back_base := await mist_light_frame(material, target, back_key, false)
+	var back_lit := await mist_light_frame(material, target, back_key, true)
+	var forward := mist_moments(back_lit, bare).z / maxf(right.z, left.z)
+	save_optics_frame(back_base, pass_name + "-mist-backlight-off")
+	save_optics_frame(back_lit, pass_name + "-mist-backlight-on")
+	save_optics_frame(right_lit, pass_name + "-mist-light-right")
+	save_optics_frame(left_lit, pass_name + "-mist-light-left")
+	print("Mist lighting %s: control shift %.3f px, side light shift %.3f px, backlight gain %.3fx."
+			% [pass_name, control, lit_shift, forward])
+	return absf(control) < MIST_CONTROL_SHIFT_PX and lit_shift > MIN_MIST_LIGHT_SHIFT_PX and forward > MIN_MIST_BACKLIGHT_GAIN
+
+
+func mist_light_frame(material: ShaderMaterial, target: Vector3, key: Vector3, enabled: bool) -> Image:
+	sun.look_at_from_position(target + key, target)
+	material.set_shader_parameter("spray_mist_light_direction", sun.global_basis.z)
+	material.set_shader_parameter(MIST_SCATTER_SHADER_INPUT, enabled)
+	return await capture()
 
 
 func bind_mock_cliff(material: ShaderMaterial, wall_x: float) -> void:

@@ -43,6 +43,8 @@ const float COLUMN_DIFFUSE_WRAP = 0.58;
 const float COLUMN_RELIEF_WEIGHT = 0.64;
 const float COLUMN_SKY_RELIEF = 0.28;
 const float MIN_SPRAY_ALPHA = 0.002;
+const vec3 SOFT_SPRAY_POSITIVE_LIGHT = vec3(0.65, 0.88, 0.72);
+const vec3 SOFT_SPRAY_NEGATIVE_LIGHT = vec3(0.65, 0.44, 0.57);
 const vec2 SMALL_COLUMN_SIZE_M = vec2(1.4, 1.8);
 const vec2 LARGE_COLUMN_SIZE_M = vec2(5.0, 7.7);
 const vec2 SMALL_WING_SIZE_M = vec2(4.5, 6.8);
@@ -82,8 +84,9 @@ varying flat float shore_slide;
 varying flat float part_weight;
 varying flat int form;
 varying flat mat3 sheet_frame;
-varying vec3 positive_light;
-varying vec3 negative_light;
+// The spare channels carry wet-core strength or mist lighting without adding interpolators.
+varying vec4 positive_light;
+varying vec4 negative_light;
 // Mist and water use disjoint payloads, which keeps the shared MultiMesh under Forward+'s varying limit.
 varying vec3 spray_uv_or_mist_radii;
 varying vec4 spray_contact_or_mist_center;
@@ -109,6 +112,7 @@ vec3 flight(vec3 initial, vec3 terminal, float drag, float age) {
 
 #include "res://world/weather/shore_impact/coastal_spray_motion.gdshaderinc"
 #include "res://world/weather/shore_impact/coastal_spray_mist.gdshaderinc"
+#include "res://world/weather/shore_impact/coastal_spray_detail.gdshaderinc"
 
 bool surge_sheet() { return lane >= SURGE_LEAD && lane <= SURGE_APRON; }
 bool water_sheet() { return lane == SPRAY_COLUMN || surge_sheet(); }
@@ -331,9 +335,15 @@ vec2 atlas_root_feather(vec2 frame_v) {
     return smoothstep(vec2(0.0), vec2(width), ATLAS_WATERLINE_V - frame_v);
 }
 
-float column_density(vec2 uv, float variant, vec2 atlas_tiles, sampler2D density_map, sampler2D flow_map,
-        sampler2D normals, sampler2D light_positive, sampler2D light_negative,
-        out vec3 positive, out vec3 negative, out vec3 surface_normal) {
+struct AdvectedSprayFrames {
+    vec2 earlier;
+    vec2 later;
+    vec2 root_v;
+    vec2 velocity;
+    float blend;
+};
+
+AdvectedSprayFrames advected_spray_frames(vec2 uv, float variant, vec2 atlas_tiles, sampler2D flow_map) {
     float frame = life * LAST_FRAME;
     float first = floor(frame), fraction = fract(frame);
     vec2 flow = (texture(flow_map, sprite_uv(first, uv, variant, atlas_tiles)).rg - 0.5) * FLOW_UV_RANGE;
@@ -341,19 +351,35 @@ float column_density(vec2 uv, float variant, vec2 atlas_tiles, sampler2D density
     vec2 next_flow = (texture(flow_map, sprite_uv(next, uv, variant, atlas_tiles)).rg - 0.5) * FLOW_UV_RANGE;
     vec2 earlier_uv = uv - fraction * flow;
     vec2 later_uv = uv + (1.0 - fraction) * next_flow;
-    vec2 earlier = sprite_uv(first, earlier_uv, variant, atlas_tiles);
-    vec2 later = sprite_uv(next, later_uv, variant, atlas_tiles);
-    vec2 densities = vec2(texture(density_map, earlier).r, texture(density_map, later).r);
-    densities *= atlas_root_feather(vec2(earlier_uv.y, later_uv.y));
-    vec2 weighted = densities * vec2(1.0 - fraction, fraction);
+    return AdvectedSprayFrames(sprite_uv(first, earlier_uv, variant, atlas_tiles),
+        sprite_uv(next, later_uv, variant, atlas_tiles), vec2(earlier_uv.y, later_uv.y), mix(flow, next_flow, fraction), fraction);
+}
+
+struct SheetSample {
+    float density;
+    vec3 positive;
+    vec3 negative;
+    vec3 normal;
+    float wet_core;
+};
+
+SheetSample column_sample(vec2 uv, float variant, vec2 atlas_tiles, float distance_m, sampler2D density_map,
+        sampler2D flow_map, sampler2D normals, sampler2D light_positive, sampler2D light_negative) {
+    AdvectedSprayFrames frames = advected_spray_frames(uv, variant, atlas_tiles, flow_map);
+    vec2 densities = vec2(texture(density_map, frames.earlier).r, texture(density_map, frames.later).r);
+    densities *= atlas_root_feather(frames.root_v);
+    vec2 weighted = densities * vec2(1.0 - frames.blend, frames.blend);
     float density = weighted.x + weighted.y;
     vec2 weights = weighted / max(density, 0.001);
-    positive = texture(light_positive, earlier).rgb * weights.x + texture(light_positive, later).rgb * weights.y;
-    negative = texture(light_negative, earlier).rgb * weights.x + texture(light_negative, later).rgb * weights.y;
+    vec3 positive = texture(light_positive, frames.earlier).rgb * weights.x + texture(light_positive, frames.later).rgb * weights.y;
+    vec3 negative = texture(light_negative, frames.earlier).rgb * weights.x + texture(light_negative, frames.later).rgb * weights.y;
     float footprint = max(length(dFdx(uv)), length(dFdy(uv))) * NORMAL_TILE_PIXELS;
     float resolved = 1.0 - smoothstep(NORMAL_FILTER_TEXELS.x, NORMAL_FILTER_TEXELS.y, footprint);
-    surface_normal = column_normal(normals, earlier, later, atlas_tiles, weights, resolved * smoothstep(0.012, 0.12, density));
-    return density;
+    vec3 normal = column_normal(normals, frames.earlier, frames.later, atlas_tiles, weights,
+        resolved * smoothstep(0.012, 0.12, density));
+    SprayDetail detail = spray_detail(uv, frames.velocity, sheet_size(), density, distance_m);
+    normal = normalize(normal + vec3(detail.tilt, 0.0));
+    return SheetSample(min(1.0, density * detail.coverage), positive, negative, normal, detail.wet_core);
 }
 
 float surge_variant() {
@@ -393,21 +419,21 @@ float sheet_depth_fade(vec2 screen, float front_z, mat4 inv_projection) {
 }
 #endif
 
-float folded_surge(vec2 uv, out vec3 positive, out vec3 negative, out vec3 sheet_normal) {
+SheetSample folded_surge(vec2 uv, float distance_m) {
     float direction = surge_side() < 0.0 ? -1.0 : 1.0;
     uv.x = 0.5 + (uv.x - 0.5) * direction;
     float phase = seed * TAU + life * 2.8;
     float warp = sin(PI * life) * mix(0.011, 0.035, seed);
     uv += warp * sin(vec2(8.3, 7.2) * uv.yx + vec2(phase, -phase));
-    float density = column_density(uv, surge_variant(), SURGE_ATLAS_TILES, surge_density, surge_flow,
-        surge_normal, surge_light_positive, surge_light_negative, positive, negative, sheet_normal);
+    SheetSample sheet = column_sample(uv, surge_variant(), SURGE_ATLAS_TILES, distance_m, surge_density, surge_flow,
+        surge_normal, surge_light_positive, surge_light_negative);
     if (direction < 0.0) {
-        float right = positive.x;
-        positive.x = negative.x;
-        negative.x = right;
-        sheet_normal.x = -sheet_normal.x;
+        float right = sheet.positive.x;
+        sheet.positive.x = sheet.negative.x;
+        sheet.negative.x = right;
+        sheet.normal.x = -sheet.normal.x;
     }
-    return density;
+    return sheet;
 }
 
 float whitewater_fringe(vec2 uv, vec2 billow) {
@@ -432,17 +458,22 @@ float whitewater_density(float baked, vec2 uv, vec3 coast, float distance_m) {
     return mix(baked, min(1.0, baked * froth), detail_weight * resolved);
 }
 
-float sample_sheet(vec3 view_point, inout vec3 positive, inout vec3 negative, inout vec3 sheet_normal) {
+SheetSample soft_spray_sample(float density) {
+    return SheetSample(density, SOFT_SPRAY_POSITIVE_LIGHT, SOFT_SPRAY_NEGATIVE_LIGHT, vec3(0.0, 0.0, 1.0), 0.0);
+}
+
+SheetSample sample_sheet(vec3 view_point) {
     vec2 uv = spray_uv();
+    float distance_m = length(view_point);
     if (surge_sheet()) {
-        float density = folded_surge(uv, positive, negative, sheet_normal);
-        return whitewater_density(density, uv, spray_contact_or_mist_center.xyz, length(view_point));
+        SheetSample sheet = folded_surge(uv, distance_m);
+        sheet.density = whitewater_density(sheet.density, uv, spray_contact_or_mist_center.xyz, distance_m);
+        return sheet;
     }
     if (lane == SPRAY_COLUMN)
-        return column_density(uv, floor(seed * 4.0), SPRAY_ATLAS_TILES, spray_density, spray_flow, spray_normal,
-            spray_light_positive, spray_light_negative, positive, negative, sheet_normal);
-    if (lane == SPRAY_RING) return ring_density(uv);
-    return droplet_density(uv);
+        return column_sample(uv, floor(seed * 4.0), SPRAY_ATLAS_TILES, distance_m, spray_density, spray_flow, spray_normal,
+            spray_light_positive, spray_light_negative);
+    return soft_spray_sample(lane == SPRAY_RING ? ring_density(uv) : droplet_density(uv));
 }
 
 float surge_edge_fade(vec2 uv) {
@@ -481,12 +512,11 @@ float spray_contact_alpha() {
     return water * smoothstep(SHORE_SOFT_CONTACT_M.x, SHORE_SOFT_CONTACT_M.y, gap);
 }
 
-float sheet_coverage(vec2 screen, vec3 view_point, mat4 inv_projection,
-        inout vec3 positive, inout vec3 negative, inout vec3 sheet_normal, out float density) {
+float sheet_coverage(vec2 screen, vec3 view_point, mat4 inv_projection, out SheetSample sheet) {
     vec2 uv = spray_uv();
     if (surge_sheet() && (any(lessThan(uv, vec2(0))) || any(greaterThan(uv, vec2(1))))) discard;
-    density = sample_sheet(view_point, positive, negative, sheet_normal);
-    float coverage = density * spray_envelope() * spray_activity;
+    sheet = sample_sheet(view_point);
+    float coverage = sheet.density * spray_envelope() * spray_activity;
     if (coverage < MIN_SPRAY_ALPHA) discard;
     coverage *= spray_contact_alpha();
 #ifndef COASTAL_HALF_PASS
@@ -496,7 +526,7 @@ float sheet_coverage(vec2 screen, vec3 view_point, mat4 inv_projection,
 }
 
 float mist_coverage(vec2 screen, mat4 inv_projection, mat4 inv_view, mat4 view, mat4 projection,
-        out float density, out float depth) {
+        out MistTrace trace, out float depth) {
     SprayRay ray = spray_view_ray(screen, inv_projection, inv_view);
 #ifdef COASTAL_HALF_PASS
     // The shared half-resolution capture receives scene depth during resolve.
@@ -504,34 +534,35 @@ float mist_coverage(vec2 screen, mat4 inv_projection, mat4 inv_view, mat4 view, 
 #else
     float opaque_range = dot(spray_opaque_hit(screen, inv_projection) - ray.view_origin, ray.view_direction);
 #endif
-    float front;
-    density = integrate_mist(ray, opaque_range, front);
-    float coverage = density * spray_envelope() * spray_activity;
+    trace = integrate_mist(ray, opaque_range, mat3(view));
+    float coverage = trace.opacity * spray_envelope() * spray_activity;
     if (coverage < MIN_SPRAY_ALPHA) discard;
-    depth = spray_fragment_depth(ray.origin + ray.direction * front, view, projection);
+    depth = spray_fragment_depth(ray.origin + ray.direction * trace.front_m, view, projection);
     return coverage;
 }
 
 void fragment() {
-    vec3 positive = vec3(0.65, 0.88, 0.72);
-    vec3 negative = vec3(0.65, 0.44, 0.57);
-    vec3 sheet_normal = vec3(0.0, 0.0, 1.0);
+    SheetSample sheet;
+    MistLighting mist = MistLighting(0.0, 0.0, 1.0);
     float depth = FRAGCOORD.z;
-    float density;
     if (mist_lane()) {
-        ALPHA = mist_coverage(SCREEN_UV, INV_PROJECTION_MATRIX, INV_VIEW_MATRIX, VIEW_MATRIX, PROJECTION_MATRIX, density, depth);
+        MistTrace trace;
+        ALPHA = mist_coverage(SCREEN_UV, INV_PROJECTION_MATRIX, INV_VIEW_MATRIX, VIEW_MATRIX, PROJECTION_MATRIX, trace, depth);
+        sheet = soft_spray_sample(trace.opacity);
+        mist = trace.light;
     } else {
-        ALPHA = sheet_coverage(SCREEN_UV, VERTEX, INV_PROJECTION_MATRIX, positive, negative, sheet_normal, density);
+        ALPHA = sheet_coverage(SCREEN_UV, VERTEX, INV_PROJECTION_MATRIX, sheet);
     }
     if (ALPHA < MIN_SPRAY_ALPHA) discard;
     DEPTH = depth;
-    positive_light = positive;
-    negative_light = negative;
-    ALBEDO = mix(vec3(0.69, 0.76, 0.80), vec3(0.90, 0.94, 0.97), density);
-    float sky_fill = mix(0.45, 0.95, positive_light.y);
-    if (surge_sheet()) sky_fill *= mix(0.94, 1.39, density);
+    positive_light = vec4(sheet.positive, mist_lane() ? mist.direct : sheet.wet_core);
+    negative_light = vec4(sheet.negative, mist.weight);
+    ALBEDO = mix(vec3(0.69, 0.76, 0.80), vec3(0.90, 0.94, 0.97), sheet.density);
+    ALBEDO *= mix(vec3(1.0), WET_CORE_TINT, sheet.wet_core);
+    float sky_fill = mix(0.45, 0.95, sheet.positive.y) * mist.sky;
+    if (surge_sheet()) sky_fill *= mix(0.94, 1.39, sheet.density);
     if (water_sheet()) {
-        NORMAL = relit_spray_normal(sheet_normal);
+        NORMAL = relit_spray_normal(sheet.normal);
         vec3 sky_up = mat3(VIEW_MATRIX) * WORLD_UP;
         sky_fill *= 1.0 + COLUMN_SKY_RELIEF * dot(NORMAL - sheet_frame[2], sky_up);
     }
@@ -540,7 +571,7 @@ void fragment() {
 
 void light() {
     vec3 direction = transpose(sheet_frame) * LIGHT;
-    vec3 response = mix(negative_light, positive_light, step(vec3(0.0), direction));
+    vec3 response = mix(negative_light.xyz, positive_light.xyz, step(vec3(0.0), direction));
     float scatter = dot(direction * direction, response);
     if (water_sheet()) {
         float surface_light = max(0.0, dot(NORMAL, LIGHT) + COLUMN_DIFFUSE_WRAP);
@@ -548,5 +579,13 @@ void light() {
         scatter *= 1.0 + COLUMN_RELIEF_WEIGHT * (surface_light - planar_light) / (1.0 + COLUMN_DIFFUSE_WRAP);
     }
     float transmission = pow(max(0.0, -dot(VIEW, LIGHT)), 4.0) * (1.0 - 0.55 * ALPHA);
-    DIFFUSE_LIGHT += LIGHT_COLOR * ATTENUATION * (scatter + 0.32 * transmission) / PI;
+    float soft_scatter = scatter + 0.32 * transmission;
+    if (mist_lane() && negative_light.w > 0.0 && LIGHT_IS_DIRECTIONAL
+            && dot(normalize(LIGHT), mat3(VIEW_MATRIX) * spray_mist_light_direction) > MIST_KEY_DIRECTION_MATCH) {
+        soft_scatter = mix(soft_scatter, positive_light.w, negative_light.w);
+    }
+    vec3 shading = vec3(soft_scatter);
+    if (water_sheet() && positive_light.w > 0.0)
+        shading += wet_spray_light(NORMAL, VIEW, LIGHT, positive_light.w, transmission);
+    DIFFUSE_LIGHT += LIGHT_COLOR * ATTENUATION * shading / PI;
 }

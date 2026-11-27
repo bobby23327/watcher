@@ -442,19 +442,29 @@ public partial class Ocean : MeshInstance3D, IEnvironmentPlayback, IDriftSea, IS
         _ripplesBound = true;
     }
 
-    public void UpdateScattering(DirectionalLight3D sun, Godot.Environment atmosphere)
+    public void UpdateScattering(DirectionalLight3D sun, Godot.Environment atmosphere, DirectionalLight3D moon = null)
     {
+        ArgumentNullException.ThrowIfNull(sun);
+        ArgumentNullException.ThrowIfNull(atmosphere);
         var color = sun.LightColor.SrgbToLinear();
         var irradiance = new Vector4(color.R, color.G, color.B, 0.0f) * (sun.Visible ? sun.LightEnergy : 0.0f);
         irradiance.W = atmosphere.AmbientLightEnergy;
         var sky = atmosphere.AmbientLightColor.SrgbToLinear();
         var skyFill = new Vector3(sky.R, sky.G, sky.B) * irradiance.W;
+        var sunDirection = sun.GlobalBasis.Z.Normalized();
         _water.SetShaderParameter(SurfaceUniform.SkyFill, skyFill);
         _shelf?.SetShaderParameter(SurfaceUniform.ShelfSky, skyFill);
-        _surf.SetSkyFill(skyFill);
+        _surf.SetLighting(skyFill, MistLightDirection(sun, sunDirection, moon));
         _spindrift.SetInstanceShaderParameter(SurfaceUniform.SpraySky, skyFill);
-        _water.SetShaderParameter(SurfaceUniform.DirectionToSun, sun.GlobalBasis.Z.Normalized());
+        _water.SetShaderParameter(SurfaceUniform.DirectionToSun, sunDirection);
         _water.SetShaderParameter(SurfaceUniform.SunIrradiance, irradiance);
+    }
+
+    private static Vector3 MistLightDirection(DirectionalLight3D sun, Vector3 sunDirection, DirectionalLight3D moon)
+    {
+        float sunlight = sun.Visible ? sun.LightEnergy : 0f;
+        if (moon is { Visible: true } && moon.LightEnergy > sunlight) return moon.GlobalBasis.Z.Normalized();
+        return sunlight > 0f ? sunDirection : Vector3.Zero;
     }
 
     private void UpdateDisplacementFields(float frameSeconds, float environmentSeconds, float waveSeconds)

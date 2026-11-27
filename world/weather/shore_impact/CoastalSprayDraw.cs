@@ -5,6 +5,8 @@ internal sealed class CoastalSprayDraw : IDisposable
 {
     private const string AssetRoot = "res://world/weather/shore_impact/";
     private const int AfterSeaPriority = 2;
+    private static readonly StringName SkyFill = "coastal_sky_fill";
+    private static readonly StringName MistLightDirection = "spray_mist_light_direction";
     private static readonly Aabb FlightBounds = new(new Vector3(-192, -12, -192), new Vector3(384, 94, 384));
     private static readonly StringName[] SurfaceInputs =
         ["u_TideLevel", "orbital_steepness", "particle_wave_field", "particle_wave_times", "particle_wave_gain"];
@@ -45,8 +47,11 @@ internal sealed class CoastalSprayDraw : IDisposable
             if (image == null) throw new InvalidOperationException($"Missing impact spray atlas {atlas}.");
             material.SetShaderParameter(atlas, image);
         }
+        var filaments = ResourceLoader.Load<Texture2D>("res://world/weather/wind_sea_detail.res")
+            ?? throw new InvalidOperationException("The coastal spray filament field is missing.");
         var billows = ResourceLoader.Load<Texture3D>("res://world/weather/cloud_billows.res")
             ?? throw new InvalidOperationException("The coastal spray billow field is missing.");
+        material.SetShaderParameter("spray_filaments", filaments);
         material.SetShaderParameter("spray_billows", billows);
         return material;
     }
@@ -182,7 +187,11 @@ internal sealed class CoastalSprayDraw : IDisposable
         if (_offscreen != null) rock.Bind(_offscreen);
     }
 
-    public void SetSkyFill(Vector3 skyFill) => SetInput("coastal_sky_fill", skyFill);
+    public void SetLighting(Vector3 skyFill, Vector3 mistLightDirection)
+    {
+        SetInput(SkyFill, skyFill);
+        SetInput(MistLightDirection, mistLightDirection);
+    }
 
     public void Dispose() => _indirect?.Dispose();
 }

@@ -1,0 +1,74 @@
+uniform sampler2D spray_filaments : repeat_enable, filter_linear_mipmap;
+uniform bool use_advected_spray_filaments = true;
+
+const vec2 FILAMENT_TILES_PER_M = vec2(1.18, 0.24);
+const vec2 FILAMENT_NEAR_RANGE_M = vec2(11.0, 27.0);
+const vec2 FILAMENT_PIXEL_WIDTH_M = vec2(0.018, 0.064);
+const vec2 FILAMENT_ROOT_MARGIN_UV = vec2(0.045, 0.17);
+const vec2 FILAMENT_FRINGE_DENSITY = vec2(0.14, 0.72);
+const vec2 FILAMENT_FALL_PHASE = vec2(0.52, 0.94);
+const vec2 FILAMENT_THRESHOLD = vec2(0.27, 0.69);
+const vec2 FILAMENT_ANTIALIAS = vec2(0.035, 0.18);
+const vec2 FILAMENT_COVERAGE_RANGE = vec2(0.26, 1.26);
+const float FILAMENT_CYCLE_FRAMES = 3.0;
+const float FILAMENT_SLOPE_GAIN = 0.63;
+const vec3 FILAMENT_TEXTURE_CENTER = vec3(0.5, 0.5, 0.26);
+const vec2 WET_CORE_DENSITY = vec2(0.40, 0.88);
+const vec3 WET_CORE_TINT = vec3(0.83, 0.94, 1.0);
+const vec3 WET_CORE_TRANSMISSION = vec3(0.055, 0.23, 0.33);
+const vec2 WET_GLINT_POWER = vec2(48.0, 118.0);
+const vec2 WET_GLINT_REFLECTANCE = vec2(0.08, 0.62);
+
+struct SprayDetail {
+    float coverage;
+    vec2 tilt;
+    float wet_core;
+};
+
+vec3 advected_filaments(vec2 uv, vec2 flow, vec2 scale, mat2 gradient) {
+    vec2 phase = fract(vec2(life * LAST_FRAME / FILAMENT_CYCLE_FRAMES) + vec2(0.0, 0.5));
+    vec2 travel = flow * (scale * FILAMENT_CYCLE_FRAMES);
+    vec2 domain = uv * scale + seed * vec2(0.81, 1.37);
+    vec3 first = textureGrad(spray_filaments, domain - phase.x * travel, gradient[0], gradient[1]).rgb;
+    vec3 second = textureGrad(spray_filaments, domain + vec2(0.37, 0.61) - phase.y * travel, gradient[0], gradient[1]).rgb;
+    float blend = smoothstep(0.0, 1.0, 1.0 - abs(2.0 * phase.x - 1.0));
+    vec2 weights = vec2(blend, 1.0 - blend);
+    // Each phase can wrap while hidden. Unit variance keeps the liquid ridges sharp at the crossfade.
+    return FILAMENT_TEXTURE_CENTER + ((first - FILAMENT_TEXTURE_CENTER) * weights.x + (second - FILAMENT_TEXTURE_CENTER) * weights.y)
+        * inversesqrt(dot(weights, weights));
+}
+
+SprayDetail spray_detail(vec2 uv, vec2 flow, vec2 size_m, float density, float distance_m) {
+    SprayDetail detail = SprayDetail(1.0, vec2(0.0), 0.0);
+    if (!use_advected_spray_filaments || distance_m >= FILAMENT_NEAR_RANGE_M.y) return detail;
+    vec2 dx_m = dFdx(uv) * size_m;
+    vec2 dy_m = dFdy(uv) * size_m;
+    float footprint = max(length(dx_m), length(dy_m));
+    float resolved = 1.0 - smoothstep(FILAMENT_PIXEL_WIDTH_M.x, FILAMENT_PIXEL_WIDTH_M.y, footprint);
+    float near_weight = 1.0 - smoothstep(FILAMENT_NEAR_RANGE_M.x, FILAMENT_NEAR_RANGE_M.y, distance_m);
+    float root_weight = smoothstep(FILAMENT_ROOT_MARGIN_UV.x, FILAMENT_ROOT_MARGIN_UV.y, ATLAS_WATERLINE_V - uv.y);
+    float gain = resolved * near_weight * root_weight;
+    if (gain <= 0.0 || density <= MIN_SPRAY_ALPHA) return detail;
+    mat2 gradient = mat2(dx_m * FILAMENT_TILES_PER_M, dy_m * FILAMENT_TILES_PER_M);
+    vec3 filament = advected_filaments(uv, flow, size_m * FILAMENT_TILES_PER_M, gradient);
+    float fringe = 1.0 - smoothstep(FILAMENT_FRINGE_DENSITY.x, FILAMENT_FRINGE_DENSITY.y, density);
+    float tear = max(fringe, 0.70 * smoothstep(FILAMENT_FALL_PHASE.x, FILAMENT_FALL_PHASE.y, life));
+    float threshold = mix(FILAMENT_THRESHOLD.x, FILAMENT_THRESHOLD.y, tear);
+    float aa = mix(FILAMENT_ANTIALIAS.x, FILAMENT_ANTIALIAS.y, 1.0 - resolved);
+    float thread = smoothstep(threshold - aa, threshold + aa, filament.b);
+    detail.coverage = mix(1.0, mix(FILAMENT_COVERAGE_RANGE.x, FILAMENT_COVERAGE_RANGE.y, thread), gain * tear);
+    detail.wet_core = gain * smoothstep(WET_CORE_DENSITY.x, WET_CORE_DENSITY.y, density);
+    detail.tilt = (filament.rg - 0.5) * (FILAMENT_SLOPE_GAIN * detail.wet_core);
+    return detail;
+}
+
+vec3 wet_spray_light(vec3 normal, vec3 view, vec3 light_direction, float wet_core, float transmission) {
+    vec3 facing = dot(normal, view) < 0.0 ? -normal : normal;
+    vec3 sum_direction = view + light_direction;
+    vec3 halfway = sum_direction * inversesqrt(max(dot(sum_direction, sum_direction), 0.00001));
+    float grazing = 1.0 - clamp(dot(facing, view), 0.0, 1.0);
+    float reflectance = mix(WET_GLINT_REFLECTANCE.x, WET_GLINT_REFLECTANCE.y, pow(grazing, 5.0));
+    float glint = pow(max(0.0, dot(facing, halfway)), mix(WET_GLINT_POWER.x, WET_GLINT_POWER.y, wet_core));
+    glint *= reflectance * smoothstep(0.0, 0.13, dot(light_direction, facing));
+    return wet_core * (vec3(glint) + WET_CORE_TRANSMISSION * transmission);
+}

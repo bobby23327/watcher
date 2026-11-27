@@ -424,7 +424,7 @@ public partial class Weather : Node3D, IEnvironmentPlayback
         float pathGain = SolarCarrier == SeaCloudShadows.SolarCarrierMode.Unoccluded && sun.Y > 0f
             ? 1f - Mathf.Clamp(overcast, 0f, 1f) : _cloudShadows.IslandGain;
         _air.Illuminate(sun, moon, _weatherBlend, overcast, pathGain, _cloudShadows.SolarCarrierGain, rainRate);
-        _sea.UpdateScattering(_air.Sun, _air.Environment);
+        _sea.UpdateScattering(_air.Sun, _air.Environment, _air.Moon);
     }
 
     private void UpdateLightning(float delta, float frameSeconds)

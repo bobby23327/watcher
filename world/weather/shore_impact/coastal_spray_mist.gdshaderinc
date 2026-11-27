@@ -1,3 +1,6 @@
+uniform bool use_spray_mist_scattering = true;
+uniform vec3 spray_mist_light_direction = vec3(0.0);
+
 const int MIST_RAY_STEPS = 4;
 const float MIST_DRAG = 1.9;
 const float VEIL_DRAG = 0.83;
@@ -9,11 +12,34 @@ const vec2 MIST_BILLOW_HEIGHT_M = vec2(0.16, 0.55);
 const vec2 MIST_SURFACE_FADE_M = vec2(0.015, 0.42);
 const vec2 MIST_EXTINCTION_PER_M = vec2(0.36, 0.71);
 const vec2 VEIL_EXTINCTION_PER_M = vec2(0.31, 0.54);
+const vec2 MIST_LIGHT_RANGE_M = vec2(34.0, 72.0);
+const vec2 MIST_LIGHT_PROBE_FRACTIONS = vec2(0.22, 0.68);
+const float MIST_KEY_DIRECTION_MATCH = 0.9998;
+const vec2 MIST_PHASE_LOBES = vec2(0.62, -0.20);
+const float MIST_FORWARD_WEIGHT = 0.67;
+const float MIST_FORWARD_PEAK_LIMIT = 3.25;
+const float MIST_SECOND_SCATTER_WEIGHT = 0.46;
+const float MIST_SECOND_SCATTER_WIDTH = 0.5;
+const vec2 MIST_SKY_HEIGHT_BLEND = vec2(-0.72, 0.66);
+const vec2 MIST_SKY_FILL = vec2(0.67, 1.10);
+const vec2 MIST_SKY_SHADOW = vec2(0.86, 1.02);
 
 struct MistPose {
     vec3 center;
     vec3 radii;
     float loft;
+};
+
+struct MistLighting {
+    float direct;
+    float weight;
+    float sky;
+};
+
+struct MistTrace {
+    float opacity;
+    float front_m;
+    MistLighting light;
 };
 
 bool mist_lane() { return lane == SPRAY_MIST || lane == SURGE_VEIL; }
@@ -74,39 +100,103 @@ vec4 position_mist(vec2 uv, vec3 center, vec3 radii, mat3 view_axes, mat4 projec
     return projection * vec4(view_point, 1.0);
 }
 
+float mist_air(float height_m) { return smoothstep(MIST_SURFACE_FADE_M.x, MIST_SURFACE_FADE_M.y, height_m); }
+
+float mist_body_density(vec3 point) {
+    vec3 uv = point * vec3(0.31, 0.22, 0.31) + seed + vec3(-0.18, 0.13, 0.08) * life;
+    vec2 billow = textureLod(spray_billows, uv, 0.0).rg;
+    float cloud = smoothstep(0.25, 0.75, billow.r + 0.32 * (billow.g - 0.5));
+    float edge = max(0.0, 1.0 - dot(point, point));
+    return edge * edge * mix(0.12, 1.0, cloud);
+}
+
 float mist_density(vec3 point, vec3 world, float water_y) {
-    float air = smoothstep(MIST_SURFACE_FADE_M.x, MIST_SURFACE_FADE_M.y, world.y - water_y);
+    float air = mist_air(world.y - water_y);
     if (air <= 0.0) return 0.0;
     if (use_spray_history) {
         vec3 coast = (coast_from_world * vec4(world, 1.0)).xyz;
         air *= smoothstep(SHORE_SOFT_CONTACT_M.x, SHORE_SOFT_CONTACT_M.y, spray_land_gap(coast));
         if (air <= 0.0) return 0.0;
     }
-    vec3 uv = point * vec3(0.31, 0.22, 0.31) + seed + vec3(-0.18, 0.13, 0.08) * life;
-    vec2 billow = textureLod(spray_billows, uv, 0.0).rg;
-    float cloud = smoothstep(0.25, 0.75, billow.r + 0.32 * (billow.g - 0.5));
-    float edge = max(0.0, 1.0 - dot(point, point));
-    return air * edge * edge * mix(0.12, 1.0, cloud);
+    return air * mist_body_density(point);
 }
 
-float integrate_mist(SprayRay ray, float opaque_range, out float front) {
-    mat3 axes = transpose(sheet_frame);
-    vec3 origin = (axes * (ray.view_origin - spray_contact_or_mist_center.xyz)) / spray_uv_or_mist_radii;
-    vec3 direction = (axes * ray.view_direction) / spray_uv_or_mist_radii;
-    vec2 span = spray_sphere_span(origin, direction);
-    span = vec2(max(0.0, span.x), min(opaque_range, span.y));
-    front = span.y;
-    if (span.y <= span.x) return 0.0;
+float mist_light_depth(vec3 point, vec3 light_axis, float height_m, float extinction) {
+    float exit_m = max(0.0, spray_sphere_span(point, light_axis).y);
+    vec2 travel = exit_m * MIST_LIGHT_PROBE_FRACTIONS;
+    vec2 air = smoothstep(vec2(MIST_SURFACE_FADE_M.x), vec2(MIST_SURFACE_FADE_M.y),
+        height_m + spray_mist_light_direction.y * travel);
+    vec2 density = vec2(mist_body_density(point + light_axis * travel.x), mist_body_density(point + light_axis * travel.y));
+    return 0.5 * exit_m * extinction * dot(air, density);
+}
+
+float mist_phase(float cosine, float anisotropy) {
+    float denominator = 1.0 + anisotropy * anisotropy - 2.0 * anisotropy * cosine;
+    return (1.0 - anisotropy * anisotropy) / (denominator * sqrt(denominator));
+}
+
+float mist_dual_phase(float cosine, float width) {
+    return mix(mist_phase(cosine, width * MIST_PHASE_LOBES.y),
+        mist_phase(cosine, width * MIST_PHASE_LOBES.x), MIST_FORWARD_WEIGHT);
+}
+
+MistLighting mist_lighting(SprayRay ray, vec3 point, vec3 light_axis, float distance_m, float extinction, float weight) {
+    float height_m = ray.origin.y + ray.direction.y * distance_m - spray_contact_or_mist_center.w;
+    float light_depth = mist_light_depth(point, light_axis, height_m, extinction);
+    float wide_transmittance = exp(-MIST_SECOND_SCATTER_WIDTH * light_depth);
+    float direct_transmittance = wide_transmittance * wide_transmittance;
+    float cosine = clamp(dot(ray.direction, spray_mist_light_direction), -1.0, 1.0);
+    float forward = mist_dual_phase(cosine, 1.0);
+    forward /= 1.0 + forward / MIST_FORWARD_PEAK_LIMIT;
+    float multiple = MIST_SECOND_SCATTER_WEIGHT * (1.0 - direct_transmittance) * wide_transmittance;
+    float direct = forward * direct_transmittance + multiple * mist_dual_phase(cosine, MIST_SECOND_SCATTER_WIDTH);
+    float sky = mix(MIST_SKY_FILL.x, MIST_SKY_FILL.y, smoothstep(MIST_SKY_HEIGHT_BLEND.x, MIST_SKY_HEIGHT_BLEND.y, point.y));
+    sky *= mix(MIST_SKY_SHADOW.x, MIST_SKY_SHADOW.y, wide_transmittance);
+    return MistLighting(direct, weight, mix(1.0, sky, weight));
+}
+
+MistTrace trace_mist(SprayRay ray, vec3 origin, vec3 direction, vec2 span, vec3 light_axis, float light_weight) {
+    MistTrace trace = MistTrace(0.0, span.y, MistLighting(0.0, 0.0, 1.0));
+    if (span.y <= span.x) return trace;
     float step_m = (span.y - span.x) / float(MIST_RAY_STEPS);
+    float extinction = lane == SURGE_VEIL ? mix(VEIL_EXTINCTION_PER_M.x, VEIL_EXTINCTION_PER_M.y, throw_scale)
+        : mix(MIST_EXTINCTION_PER_M.x, MIST_EXTINCTION_PER_M.y, strength);
+    float optical_step = extinction * step_m;
     float optical_depth = 0.0;
+    vec2 scatter_moment = vec2(0.0);
     for (int i = 0; i < MIST_RAY_STEPS; i++) {
         float distance_m = span.x + (float(i) + 0.5) * step_m;
         float density = mist_density(origin + direction * distance_m, ray.origin + ray.direction * distance_m,
             spray_contact_or_mist_center.w);
-        optical_depth += density;
-        if (density > MIN_SPRAY_ALPHA) front = min(front, distance_m);
+        float segment = optical_step * density;
+        if (light_weight > 0.0) {
+            // A front-weighted point lets the whole ray share two light probes without shading the empty proxy.
+            float attenuation = 1.0 + optical_depth + 0.5 * segment;
+            scatter_moment += vec2(distance_m, 1.0) * (segment / (attenuation * attenuation));
+        }
+        optical_depth += segment;
+        if (density > MIN_SPRAY_ALPHA) trace.front_m = min(trace.front_m, distance_m);
     }
-    float extinction = lane == SURGE_VEIL ? mix(VEIL_EXTINCTION_PER_M.x, VEIL_EXTINCTION_PER_M.y, throw_scale)
-        : mix(MIST_EXTINCTION_PER_M.x, MIST_EXTINCTION_PER_M.y, strength);
-    return 1.0 - exp(-extinction * optical_depth * step_m);
+    trace.opacity = 1.0 - exp(-optical_depth);
+    if (light_weight > 0.0 && trace.opacity > MIN_SPRAY_ALPHA) {
+        float scatter_m = scatter_moment.x / scatter_moment.y;
+        trace.light = mist_lighting(ray, origin + direction * scatter_m, light_axis, scatter_m, extinction, light_weight);
+    }
+    return trace;
+}
+
+MistTrace integrate_mist(SprayRay ray, float opaque_range, mat3 view_from_world) {
+    vec3 inverse_radii = 1.0 / spray_uv_or_mist_radii;
+    mat3 axes = transpose(sheet_frame);
+    vec3 origin = (axes * (ray.view_origin - spray_contact_or_mist_center.xyz)) * inverse_radii;
+    vec3 direction = (axes * ray.view_direction) * inverse_radii;
+    vec2 span = spray_sphere_span(origin, direction);
+    span = vec2(max(0.0, span.x), min(opaque_range, span.y));
+    float light_weight = 0.0;
+    vec3 light_axis = vec3(0.0);
+    if (use_spray_mist_scattering && dot(spray_mist_light_direction, spray_mist_light_direction) > 0.0) {
+        light_weight = 1.0 - smoothstep(MIST_LIGHT_RANGE_M.x, MIST_LIGHT_RANGE_M.y, span.x);
+        light_axis = (axes * view_from_world * spray_mist_light_direction) * inverse_radii;
+    }
+    return trace_mist(ray, origin, direction, span, light_axis, light_weight);
 }

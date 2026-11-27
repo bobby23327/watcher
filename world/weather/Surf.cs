@@ -87,7 +87,7 @@ public partial class Surf : MultiMeshInstance3D
         _regionalWind = velocity;
     }
 
-    internal void SetSkyFill(Vector3 skyFill) => _draw?.SetSkyFill(skyFill);
+    internal void SetLighting(Vector3 skyFill, Vector3 mistLightDirection) => _draw?.SetLighting(skyFill, mistLightDirection);
     internal void BindRockWaterlines(RockWaterlineField rock) => _draw?.BindRockWaterlines(rock);
 
     internal void Advance(float clock, Vector2 heading, Vector2 weather, ShaderMaterial water, FftSea fft, CoastalBathymetry bed, float rise)
