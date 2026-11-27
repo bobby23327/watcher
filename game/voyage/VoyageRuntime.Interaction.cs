@@ -28,7 +28,7 @@ internal sealed partial class VoyageRuntime
         if (!_playerActive) return false;
         if (_pending != null) return RetryPlacement(input);
         Interaction requested = Interaction.None;
-        if (input.IsActionPressed(UseAction)) requested = _waitingForShore ? Interaction.RetryShore : PlayerTarget();
+        if (input.IsActionPressed(UseAction)) requested = ShoreInteraction();
         else if (input.IsActionPressed(AnchorAction) && IsAboard()) requested = Interaction.Anchor;
         else if (input.IsActionPressed(TieAction) && IsAboard()) requested = Interaction.Tie;
         else if (input.IsActionPressed(BeaconAction) && CanTuneBeacon) requested = Interaction.TuneBeacon;
@@ -43,6 +43,14 @@ internal sealed partial class VoyageRuntime
         _stream.Retry();
         _loadingSeconds = 0f;
         return true;
+    }
+
+    private Interaction ShoreInteraction()
+    {
+        // Physics may finish registering shore collision between the previous prompt and this input.
+        if (_waitingForShore && !_stream.RequiredReady(_frame.ChartPoint(Xz(_player.GlobalPosition))))
+            return Interaction.RetryShore;
+        return PlayerTarget();
     }
 
     private Interaction PlayerTarget()
