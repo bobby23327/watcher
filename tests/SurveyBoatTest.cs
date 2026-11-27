@@ -37,6 +37,7 @@ public partial class SurveyBoatTest : SceneTree
             await VerifyHeaveResponse();
             await VerifyFlotation();
             await VerifyWaveFollowing();
+            await VerifySteepWaveEncounter();
             await VerifyPreviewOutsideHull();
             await VerifyHandling();
             await VerifyWaterContact();
@@ -67,6 +68,7 @@ public partial class SurveyBoatTest : SceneTree
     private float SurfaceHeight(Vector2 point)
     {
         if (_propellerWaterLoss && IsPropellerSample(point)) return VentilationWaterLevel;
+        if (_crestDirection != Vector2.Zero) return EncounterHeight(point);
         if (_sideFront is float front)
         {
             const float FrontHeight = 0.32f;

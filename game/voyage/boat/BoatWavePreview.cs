@@ -6,16 +6,22 @@ internal sealed class BoatWavePreview
     private enum Edge { Bow, Stern, Port, Starboard }
 
     private const float ColumnSpacingMeters = 2f;
+    private const float BowColumnSpacingMeters = 2.5f;
     private const float ObservationSeconds = 1f / 30f;
+    private const float LeadFilterSeconds = 0.065f;
+    private const float OrdinaryFilterSeconds = 0.13f;
     private const float SpatialLeadGain = 0.45f;
     private const float MaximumSpatialLeadMeters = 0.16f;
+    private const float BowFaceGain = 0.9f;
+    private const float MaximumBowLeadMeters = 0.70f;
+    private const float FullBowRiseLeadMeters = 0.25f;
     private static readonly Vector2 IncomingRateRange = new(0.08f, 0.42f);
     internal const float MaximumContinuousRiseRate = 8f;
 
-    private struct Column(Vector2 reference, Vector2 direction, int first, int second)
+    private struct Column(Vector2 reference, Vector2 reach, int first, int second)
     {
         internal readonly Vector2 Reference = reference;
-        internal readonly Vector2 Offset = reference + direction * ColumnSpacingMeters;
+        internal readonly Vector2 Offset = reference + reach;
         internal readonly int First = first;
         internal readonly int Second = second;
         internal float Inside;
@@ -29,6 +35,8 @@ internal sealed class BoatWavePreview
     private float _elapsed;
     private bool _observed;
 
+    internal float ApproachingBowFace => Mathf.SmoothStep(MaximumSpatialLeadMeters, FullBowRiseLeadMeters, _columns[(int)Edge.Bow].Lead);
+
     internal BoatWavePreview(Vector4[] probes, float centerZ)
     {
         float bow = centerZ, stern = centerZ, halfBeam = 0f;
@@ -39,30 +47,32 @@ internal sealed class BoatWavePreview
             halfBeam = Mathf.Max(halfBeam, Mathf.Abs(probe.X));
         }
         _columns = [
-            BuildColumn(probes, new(0f, bow), Vector2.Up),
-            BuildColumn(probes, new(0f, stern), Vector2.Down),
-            BuildColumn(probes, new(-halfBeam, centerZ), Vector2.Left),
-            BuildColumn(probes, new(halfBeam, centerZ), Vector2.Right),
+            BuildColumn(probes, new(0f, bow), Vector2.Up * BowColumnSpacingMeters),
+            BuildColumn(probes, new(0f, stern), Vector2.Down * ColumnSpacingMeters),
+            BuildColumn(probes, new(-halfBeam, centerZ), Vector2.Left * ColumnSpacingMeters),
+            BuildColumn(probes, new(halfBeam, centerZ), Vector2.Right * ColumnSpacingMeters),
         ];
         if (bow == centerZ || stern == centerZ) throw new InvalidOperationException("Wave preview requires bow and stern flotation columns.");
         _weights = new (int, int, float, float)[probes.Length];
         for (int i = 0; i < probes.Length; i++) _weights[i] = WeightsFor(probes[i], centerZ);
     }
 
-    internal void Advance(Transform3D pose, Func<Vector2, float> surfaceHeight, ReadOnlySpan<(float Height, float Lead)> hull,
-        float delta, float blend)
+    internal void Advance(Transform3D pose, Func<Vector2, float> surfaceHeight, ReadOnlySpan<float> hull, float delta)
     {
         _elapsed += delta;
         if (!_observed || _elapsed >= ObservationSeconds)
             Observe(pose, surfaceHeight, hull);
+        float blend = 1f - Mathf.Exp(-delta / LeadFilterSeconds);
+        float ordinaryBlend = 1f - Mathf.Exp(-delta / OrdinaryFilterSeconds);
         for (int i = 0; i < _columns.Length; i++)
         {
             ref var column = ref _columns[i];
-            column.Lead = Mathf.Lerp(column.Lead, column.Target, blend);
+            column.Lead = Mathf.Lerp(column.Lead, column.Target,
+                i == (int)Edge.Bow && column.Target > MaximumSpatialLeadMeters ? blend : ordinaryBlend);
         }
     }
 
-    private void Observe(Transform3D pose, Func<Vector2, float> surfaceHeight, ReadOnlySpan<(float Height, float Lead)> hull)
+    private void Observe(Transform3D pose, Func<Vector2, float> surfaceHeight, ReadOnlySpan<float> hull)
     {
         float yaw = pose.Basis.GetEuler().Y;
         Vector2 forward = BoatDrive.Forward(yaw);
@@ -71,10 +81,10 @@ internal sealed class BoatWavePreview
         for (int i = 0; i < _columns.Length; i++)
         {
             ref var column = ref _columns[i];
-            float inside = (hull[column.First].Height + hull[column.Second].Height) * 0.5f;
+            float inside = (hull[column.First] + hull[column.Second]) * 0.5f;
             float outside = surfaceHeight(center + starboard * column.Offset.X - forward * column.Offset.Y);
             if (!float.IsFinite(outside)) throw new InvalidOperationException("Wave preview requires a finite water height.");
-            if (_observed) column.Target = IncomingLead(column, inside, outside, _elapsed);
+            if (_observed) column.Target = IncomingLead(column, inside, outside, _elapsed, (Edge)i);
             column.Inside = inside;
             column.Outside = outside;
         }
@@ -82,7 +92,7 @@ internal sealed class BoatWavePreview
         _elapsed = 0f;
     }
 
-    private static float IncomingLead(in Column previous, float inside, float outside, float seconds)
+    private static float IncomingLead(in Column previous, float inside, float outside, float seconds, Edge edge)
     {
         float difference = outside - inside;
         float insideRate = (inside - previous.Inside) / seconds;
@@ -91,6 +101,11 @@ internal sealed class BoatWavePreview
         // For an inward-traveling face, the outer height difference and the rise between columns point the same way.
         float approach = Mathf.Sign(difference) * 0.5f * (insideRate + outsideRate);
         float confidence = Mathf.SmoothStep(IncomingRateRange.X, IncomingRateRange.Y, approach);
+        if (edge == Edge.Bow && SpatialLeadGain * difference > MaximumSpatialLeadMeters)
+        {
+            float excess = difference - MaximumSpatialLeadMeters / SpatialLeadGain;
+            return confidence * Mathf.Min(MaximumSpatialLeadMeters + BowFaceGain * excess, MaximumBowLeadMeters);
+        }
         return confidence * Mathf.Clamp(SpatialLeadGain * difference, -MaximumSpatialLeadMeters, MaximumSpatialLeadMeters);
     }
 

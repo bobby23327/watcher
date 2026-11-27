@@ -6,6 +6,56 @@ public partial class SurveyBoatTest
     private const float VentilationWaterLevel = -0.80f;
     private Vector2 _wind;
     private bool _propellerWaterLoss;
+    private Vector2 _crestDirection;
+    private float _crestPosition;
+
+    private float EncounterHeight(Vector2 point)
+    {
+        const float CrestHeight = 3.2f;
+        const float FaceLength = 8f;
+        float distance = Mathf.Abs(_crestDirection.Dot(point) - _crestPosition);
+        return CrestHeight * (1f - Mathf.SmoothStep(0f, FaceLength, distance));
+    }
+
+    private async Task VerifySteepWaveEncounter()
+    {
+        float head = await CrossSteepWave(Vector2.Down, 1);
+        float quarter = await CrossSteepWave(Vector2.Down.Rotated(Mathf.DegToRad(-30f)), 1);
+        float lowRate = await CrossSteepWave(Vector2.Down, 2);
+        GD.Print($"Minimum bow freeboard crossing a 3.2 m crest at cruise: head {head:F3} m, quartering {quarter:F3} m, " +
+            $"head with 30 Hz water {lowRate:F3} m.");
+        Require(Mathf.Min(head, quarter) >= 0.10f, "the forward rim clears a steep approaching crest at cruise");
+        Require(lowRate > 0f, "the bow still clears the crest between 30 Hz ocean updates");
+    }
+
+    private async Task<float> CrossSteepWave(Vector2 direction, int waterUpdateTicks)
+    {
+        const float WaveSpeed = 5f;
+        _boat.Place(Vector3.Zero, 0f, Vector2.Up * BoatDrive.CruiseMetersPerSecond, BoatMooring.Free, Vector2.Zero, 0f);
+        _crestDirection = direction;
+        const float InitialCrestPosition = -20f;
+        const int ObservationTicks = 300;
+        float freeboard = float.PositiveInfinity;
+        for (int tick = 0; tick < ObservationTicks; tick++)
+        {
+            if (tick % waterUpdateTicks == 0)
+                _crestPosition = InitialCrestPosition + WaveSpeed * (tick + 1) * Tick;
+            await Drive(1, Ahead);
+            freeboard = Mathf.Min(freeboard, RimFreeboard(_boat.DeckProfile.Bow));
+            freeboard = Mathf.Min(freeboard, RimFreeboard(-3.15f));
+        }
+        _crestDirection = Vector2.Zero;
+        Require(Mathf.Abs(_boat.GlobalPosition.Y) < 0.05f && Mathf.Abs(_boat.LinearVelocity.Y) < 0.1f
+            && _boat.GlobalBasis.Y.AngleTo(Vector3.Up) < Mathf.DegToRad(2f), "the hull settles after clearing the crest");
+        return freeboard;
+    }
+
+    private float RimFreeboard(float station)
+    {
+        var rim = _boat.DeckProfile.RimAt(station);
+        float Clearance(Vector3 point) => point.Y - EncounterHeight(new(point.X, point.Z));
+        return Mathf.Min(Clearance(_boat.ToGlobal(rim)), Clearance(_boat.ToGlobal(rim with { X = -rim.X })));
+    }
 
     private async Task VerifyWaterContact()
     {
