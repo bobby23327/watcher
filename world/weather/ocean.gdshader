@@ -54,7 +54,6 @@ const vec3 SUBMERGED_FOAM_ALBEDO = vec3(0.30, 0.42, 0.42);
 const float RESIDUAL_BUBBLE_DEPTH_M = 0.085;
 const float SUBMERGED_MIN_FOOTPRINT_TEXELS = 4.0;
 const float THIN_FILM_COVERAGE = 0.29;
-const vec2 BACKWASH_WALL_THRESHOLD = vec2(1.19, 0.52);
 const vec2 BACKWASH_DILUTION_DEPTH_M = vec2(0.32, 1.55);
 const vec2 THIN_FILM_THRESHOLD = vec2(1.16, 0.22);
 const float AIR_TO_WATER_IOR = 1.0 / 1.333;
@@ -330,12 +329,8 @@ float offshore_film(float turbulence, vec2 wall_and_width, float density) {
 
 float backwash_threads(RetainedFoam film, float density, float column, float filter_width, float pixel_m) {
 	float dilution = smoothstep(BACKWASH_DILUTION_DEPTH_M.x, BACKWASH_DILUTION_DEPTH_M.y, column);
-	float threshold = mix(BACKWASH_WALL_THRESHOLD.x, BACKWASH_WALL_THRESHOLD.y, smoothstep(0.0, 0.94, density));
-	float knots = smoothstep(0.26, 0.79, 0.63 * film.fine_wall + 0.37 * film.turbulence);
-	// A sheltered cell can retain foam through several waves. Only the independently moving strands remain optically thick.
-	float wall = film.wall * mix(0.58, 1.0, knots);
-	float threads = filtered_backwash(wall, threshold + 0.15 * dilution, filter_width, pixel_m);
-	return threads * mix(0.48, 0.23, dilution) * (0.70 + 0.30 * film.grains);
+	float threads = draining_shore_film(vec2(film.wall, film.fine_wall), film.turbulence, density, dilution, filter_width, pixel_m);
+	return threads * mix(0.62, 0.38, dilution) * mix(0.80, 1.0, film.grains);
 }
 
 Whitewater resolved_foam(FoamPattern pat, vec3 history, vec2 crest, float air, vec3 wall_footprint, float resolved, float column) {

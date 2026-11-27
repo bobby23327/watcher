@@ -4,9 +4,10 @@ using System.Threading.Tasks;
 
 public partial class ShoreRockFilmTest : AsyncSceneTest
 {
-    private enum ProbeSurface { Rock, Beach, Islet, Wall }
+    private enum ProbeSurface { Rock, Beach, Islet, Wall, Drainage }
     private const float ImpactTime = 1f;
     private const float TransportStep = 0.125f;
+    private const float SandSampleSeconds = 1f / 24f;
     private const int ProbeCount = 4;
     private const float LandingTime = 4.25f;
     private static readonly Vector2 Landing = new(14.5f, 37.25f);
@@ -36,6 +37,15 @@ public partial class ShoreRockFilmTest : AsyncSceneTest
             vec2 p = center + vec2(index == 0 ? -1.18 : 1.18, 0);
             return islet_breaker(coast_impact(p, wave_clock), shore_wave_heading, 0.0);
         }
+        vec3 drainage_probe(int index) {
+            vec2 walls = vec2(0.0);
+            if (index == 1) walls.x = 1.0;
+            if (index == 2) walls.y = 1.0;
+            float concentration = index == 3 ? 0.0 : 1.0;
+            return vec3(draining_shore_film(walls, 0.5, concentration, 0.0, 0.05, 0.01),
+                draining_shore_film(walls, 0.5, 0.45 * concentration, 0.0, 0.05, 0.01),
+                draining_shore_film(walls, 0.5, 0.08 * concentration, 0.0, 0.05, 0.01));
+        }
         void fragment() {
             int index = int(FRAGCOORD.x);
             vec2 offset = index == 2 ? vec2(18.0, 0.0) : vec2(0.0);
@@ -46,6 +56,7 @@ public partial class ShoreRockFilmTest : AsyncSceneTest
             COLOR = vec4(coast_wet_cover(height_m, contact), coast_foam_supply(contact), high_rock - high_quay, 1.0);
             if (probe_surface == 1) COLOR.rgb = beach_probe(index);
             if (probe_surface == 2) COLOR.rgb = vec3(islet_probe(index));
+            if (probe_surface == 4) COLOR.rgb = drainage_probe(index);
             if (probe_surface == 3) {
                 float sea_m = index == 0 ? 0.5 : (index == 1 ? 2.8 : (index == 2 ? -1.0 : 3.6));
                 COLOR.rgb = vec3(coast_foam_supply(coast_impact(probe_center + vec2(0, sea_m), wave_clock)));
@@ -65,11 +76,13 @@ public partial class ShoreRockFilmTest : AsyncSceneTest
         footprints.Rebuild([Strike]);
         using var events = RecordedImpact(1);
         BuildProbe(footprints.Texture, events);
+        await CheckFilmErosion();
         await CheckWetFeedback();
         await CheckWallRebound();
         await CheckSwashPhases();
         await CheckIsletWrap();
         using var noStrike = RecordedImpact(0);
+        await CheckFrameTransport(noStrike);
         var baseline = await FoamSeries(noStrike);
         var withStrike = await FoamSeries(events);
         CheckFoamLifetime(baseline, withStrike);
@@ -83,6 +96,40 @@ public partial class ShoreRockFilmTest : AsyncSceneTest
         await DrawFrame();
         GD.Print("Coastal feedback passed the high-water, dry-down, backwash and foam retention checks.");
         Quit();
+    }
+
+    private async Task CheckFrameTransport(Texture2D events)
+    {
+        const float frameSeconds = 1f / 120f;
+        SetupFoam(events);
+        _transport.UpdateTransport(frameSeconds, frameSeconds, Vector2.Zero, _water);
+        await DrawFrame();
+        using var first = _water.GetShaderParameter("foam_history");
+        _transport.UpdateTransport(frameSeconds, 2f * frameSeconds, Vector2.Zero, _water);
+        await DrawFrame();
+        using var next = _water.GetShaderParameter("foam_history");
+        using var source = _water.GetShaderParameter("foam_previous");
+        _transport.UpdateTransport(0f, 2f * frameSeconds, Vector2.Zero, _water);
+        using var held = _water.GetShaderParameter("foam_history");
+        if (first.AsGodotObject() == null || next.AsGodotObject() == first.AsGodotObject() ||
+            first.AsGodotObject() != source.AsGodotObject() || next.AsGodotObject() != held.AsGodotObject())
+            throw new InvalidOperationException("Each advancing display frame must transport the previous deposit and hold it when paused.");
+        _transport.QueueFree();
+        await DrawFrame();
+    }
+
+    private async Task CheckFilmErosion()
+    {
+        _probe.SetShaderParameter("probe_surface", (int)ProbeSurface.Drainage);
+        using var mask = await Probe(0.5f);
+        var hole = mask.GetPixel(0, 0);
+        var rim = mask.GetPixel(1, 0);
+        var fine = mask.GetPixel(2, 0);
+        var empty = mask.GetPixel(3, 0);
+        if (hole.R < 0.95f || hole.G > 0.01f || fine.G < 0.95f || fine.B > 0.01f ||
+            rim.B < 0.95f || empty.R + empty.G + empty.B > 0.001f)
+            throw new InvalidOperationException($"Draining foam must open cell interiors before fine and coarse rims: {hole}, {fine}, {rim}, {empty}.");
+        _probe.SetShaderParameter("probe_surface", (int)ProbeSurface.Rock);
     }
 
     private async Task CheckReturningFoam(Texture2D sources)
@@ -325,7 +372,7 @@ public partial class ShoreRockFilmTest : AsyncSceneTest
     {
         for (int tick = firstTick; tick <= lastTick; tick++)
         {
-            _transport.UpdateTransport(FoamTransport.StepSeconds, tick * FoamTransport.StepSeconds, Vector2.Zero, _water);
+            _transport.UpdateTransport(SandSampleSeconds, tick * SandSampleSeconds, Vector2.Zero, _water);
             await DrawFrame();
         }
         var history = _water.GetShaderParameter("foam_history").AsGodotObject() as Texture2D
