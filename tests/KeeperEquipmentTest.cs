@@ -31,14 +31,16 @@ public partial class KeeperEquipmentTest : WatchStartupTest
             await CheckSwapAndUse();
             await CheckEmptySlot();
             await CheckInterruptedSwap();
+            await CheckSecondaryGrip();
             await Settle();
             CheckPendulum();
             await CheckHelm();
             await CheckSwimming();
             await CheckBench();
+            await CheckStormHands();
             PlaceOnDock();
             if (_capture) await Capture(Dock);
-            GD.Print("Keeper grip, transfer, controls, pendulum, water, helm and bench checks passed.");
+            GD.Print("Keeper grip, transfer, controls, pendulum, water, helm, bench and storm checks passed.");
         }
         finally { await ClosePatrol(); }
         Quit();
@@ -89,7 +91,7 @@ public partial class KeeperEquipmentTest : WatchStartupTest
 
     private async Task CheckSwapAndUse()
     {
-        await Tap("keeper_swap");
+        await TapSwapKey();
         await WaitHeld(_lamp, _radio);
         CheckGrip(Left, _lamp);
         CheckGrip(Right, _radio);
@@ -97,6 +99,7 @@ public partial class KeeperEquipmentTest : WatchStartupTest
         try { await Until(() => _radio.ThumbPress > .50f, "Right-hand PTT did not depress after swapping."); }
         finally { SendAction("keeper_use_right", false); }
         await Until(() => _radio.ThumbPress < .05f, "Released PTT stayed depressed.");
+        await CheckRightTrigger();
         var wick = _lamp.GetNode<Light3D>("Wick");
         bool initiallyLit = wick.Visible;
         await Tap("keeper_use_left");
@@ -105,6 +108,32 @@ public partial class KeeperEquipmentTest : WatchStartupTest
         Require(wick.Visible == initiallyLit, "The lantern failed to switch back.");
         await Tap("keeper_swap");
         await WaitHeld(_radio, _lamp);
+    }
+
+    private async Task TapSwapKey()
+    {
+        foreach (bool down in new[] { true, false })
+        {
+            using var key = new InputEventKey { PhysicalKeycode = Key.X, Keycode = Key.X, Pressed = down };
+            Input.ParseInputEvent(key);
+            Input.FlushBufferedEvents();
+            await ToSignal(this, SignalName.PhysicsFrame);
+        }
+    }
+
+    private async Task CheckRightTrigger()
+    {
+        SendRightTrigger(1);
+        try { await Until(() => _radio.ThumbPress > .5f, "Right trigger did not depress right-hand PTT."); }
+        finally { SendRightTrigger(0); }
+        await Until(() => _radio.ThumbPress < .05f, "Releasing the right trigger left PTT pressed.");
+    }
+
+    private static void SendRightTrigger(float value)
+    {
+        using var trigger = new InputEventJoypadMotion { Axis = JoyAxis.TriggerRight, AxisValue = value };
+        Input.ParseInputEvent(trigger);
+        Input.FlushBufferedEvents();
     }
 
     private async Task CheckEmptySlot()
@@ -136,13 +165,43 @@ public partial class KeeperEquipmentTest : WatchStartupTest
         await WaitHeld(_radio, _lamp);
     }
 
+    private async Task CheckSecondaryGrip()
+    {
+        var tool = GD.Load<PackedScene>(_radio.SceneFilePath).Instantiate<HandheldItem>();
+        var palm = _rightSocket.GlobalTransform;
+        palm.Origin += Player.GlobalBasis * new Vector3(-.055f, 0, .035f);
+        var support = new Marker3D { Name = "RightSupportGrip", Transform = _radio.GlobalTransform.AffineInverse() * palm };
+        tool.AddChild(support);
+        Require(Hands.Equip(Left, tool) == _radio, "Failed to fit the two-handed fixture.");
+        Require(Hands.Unequip(Right) == _lamp, "The supporting hand did not release the lamp.");
+        try
+        {
+            await Until(() => _body.SourceOf(Right) == KeeperHandPoseSource.Support &&
+                _rightSocket.GlobalPosition.DistanceTo(support.GlobalPosition) < ContactTolerance,
+                "The unoccupied hand failed to track a secondary item grip.");
+            Require(Hands.GetHeld(Left) == tool && Hands.GetEquipped(Right) == null, "Support copied the item into the other slot.");
+        }
+        finally
+        {
+            Hands.Equip(Left, _radio);
+            Hands.Equip(Right, _lamp);
+            tool.Free();
+        }
+        await WaitHeld(_radio, _lamp);
+    }
+
     private void CheckGrip(KeeperHand side, HandheldItem item)
+    {
+        var error = GripError(side, item);
+        Require(error < GripTolerance, $"{item.Name} lost its {side} grip by {error:F5} m.");
+    }
+
+    private float GripError(KeeperHand side, HandheldItem item)
     {
         bool left = side == Left;
         var grip = item.GetNode<Marker3D>(left ? "LeftGrip" : "RightGrip");
         var socket = left ? _leftSocket : _rightSocket;
-        Require(grip.GlobalPosition.DistanceTo(socket.GlobalPosition) < GripTolerance,
-            $"{item.Name} lost its {side} grip. Grip {grip.GlobalPosition}, palm {socket.GlobalPosition}.");
+        return grip.GlobalPosition.DistanceTo(socket.GlobalPosition);
     }
 
     private void CheckPendulum()
@@ -174,6 +233,14 @@ public partial class KeeperEquipmentTest : WatchStartupTest
         await Until(() => Player.Piloting, "E from deck did not reach the helm.");
         await WaitHeld(null, null);
         await Until(() => TouchingDevice(Left) && TouchingDevice(Right), "The helm and throttle never met both palms.");
+        var deck = Game.Voyage.Boat.GetNode<Node3D>("Deck");
+        var wheel = deck.GetNode<MeshInstance3D>("Launch/SteeringWheel");
+        var rim = wheel.ToLocal(_leftSocket.GlobalPosition);
+        Require(Mathf.Abs(new Vector2(rim.X,rim.Y).Length() - .184f) < ContactTolerance,
+            $"The left palm missed the steering rim. Wheel-local palm {rim}.");
+        var throttle = deck.GetNode<Marker3D>("Throttle/Travel/Grip");
+        Require(throttle.GlobalPosition.DistanceTo(_rightSocket.GlobalPosition) < ContactTolerance,
+            "The right palm missed the throttle lever.");
         await CaptureState("helm");
         RequireStowed(_radio);
         RequireStowed(_lamp);
@@ -253,7 +320,11 @@ public partial class KeeperEquipmentTest : WatchStartupTest
         try
         {
             await Until(() => TouchingDevice(Left) || TouchingDevice(Right), "The working palm never reached the diesel control.");
-            var other = TouchingDevice(Left) ? Right : Left;
+            bool left = TouchingDevice(Left);
+            var palm = left ? _leftSocket : _rightSocket;
+            var grip = bench.GetNode<Marker3D>("Control/Travel/Grip");
+            Require(grip.GlobalPosition.DistanceTo(palm.GlobalPosition) < ContactTolerance, "The glove missed the diesel handle.");
+            var other = left ? Right : Left;
             Require(Hands.GetHeld(other) == Hands.GetEquipped(other), "The diesel control took both hands.");
             await CaptureState("workbench");
         }
@@ -261,13 +332,74 @@ public partial class KeeperEquipmentTest : WatchStartupTest
         await WaitHeld(_radio, _lamp);
     }
 
+    private async Task CheckStormHands()
+    {
+        var offshore = new Vector3(240,40,0);
+        var stage = new Node3D { Position = offshore };
+        Game.AddChild(stage);
+        var storm = Game.GetNode<PatrolStorm>("Storm");
+        float drift = storm.StandingGustDrift;
+        try
+        {
+            storm.StandingGustDrift = 0;
+            AddTestSurface(stage, new(0,-.5f,0), new(12,1,12));
+            Player.PlaceVoyager(offshore + Vector3.Up * .07f, 0, .35f, Vector3.Zero);
+            Station.Ocean.SetConditions(new AirConditions(0, 26, 85));
+            await Settle();
+            Require(_body.SourceOf(Left) == KeeperHandPoseSource.Carry && _body.SourceOf(Right) == KeeperHandPoseSource.Carry,
+                "Wind took a hand away from an equipped tool.");
+            await Tap("keeper_stow_left");
+            await Until(() => _body.SourceOf(Left) == KeeperHandPoseSource.Shield, "The free sleeve never shielded the face.");
+            await CaptureState("shield");
+            await CheckMovingRail(stage);
+            await Tap("keeper_stow_left");
+            await WaitHeld(_radio, _lamp);
+        }
+        finally
+        {
+            storm.StandingGustDrift = drift;
+            Station.Ocean.SetConditions(new AirConditions(0, 0, 0));
+            PlaceOnDock();
+            stage.QueueFree();
+        }
+    }
+
+    private async Task CheckMovingRail(Node3D stage)
+    {
+        const float innerFace = -.40f, railWidth = .08f;
+        var rail = AddTestSurface(stage, new(innerFace - railWidth/2,1.12f,0), new(railWidth,.86f,6));
+        await Until(() => BracedAgainst(stage, innerFace), "The empty palm did not meet the windward rail.", 30);
+        Require(Hands.GetHeld(Right) == _lamp && _body.SourceOf(Right) == KeeperHandPoseSource.Carry,
+            "Bracing the left hand interrupted the carried lamp.");
+        rail.Position += Vector3.Left * .06f;
+        await Until(() => BracedAgainst(stage,innerFace - .06f), "The bracing palm did not follow the displaced rail.", 30);
+        await CaptureState("brace");
+        rail.QueueFree();
+        await Until(() => _body.SourceOf(Left) != KeeperHandPoseSource.Brace, "A freed rail retained the palm.");
+    }
+
+    private bool BracedAgainst(Node3D stage, float railX) => _body.SourceOf(Left) == KeeperHandPoseSource.Brace &&
+        Mathf.Abs(stage.ToLocal(_leftSocket.GlobalPosition).X - railX) < ContactTolerance;
+
+    private static StaticBody3D AddTestSurface(Node3D parent, Vector3 center, Vector3 size)
+    {
+        var body = new StaticBody3D { Position = center };
+        body.AddChild(new CollisionShape3D { Shape = new BoxShape3D { Size = size } });
+        body.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = size },
+            MaterialOverride = GD.Load<Material>("res://game/voyage/boat/deck_timber.tres") });
+        parent.AddChild(body);
+        return body;
+    }
+
     private Task WaitHeld(HandheldItem left, HandheldItem right) => Until(
-        () => Hands.GetHeld(Left) == left && Hands.GetHeld(Right) == right,
+        () => Hands.GetHeld(Left) == left && Hands.GetHeld(Right) == right &&
+            (left == null || GripError(Left,left) < GripTolerance) &&
+            (right == null || GripError(Right,right) < GripTolerance),
         $"Expected held items {left?.Name.ToString() ?? "empty"} and {right?.Name.ToString() ?? "empty"}.");
 
-    private async Task Until(Func<bool> check, string failure)
+    private async Task Until(Func<bool> check, string failure, int seconds = 4)
     {
-        for (int i = 0; i < 4 * Engine.PhysicsTicksPerSecond; i++)
+        for (int i = 0; i < seconds * Engine.PhysicsTicksPerSecond; i++)
         {
             if (check()) return;
             await ToSignal(this, SignalName.PhysicsFrame);
@@ -292,9 +424,26 @@ public partial class KeeperEquipmentTest : WatchStartupTest
             var right = new KeeperArmSolver(bones, Right);
             CheckReach(bones, left, Left, "L");
             CheckReach(bones, right, Right, "R");
+            CheckFingers(bones, left, "L");
+            CheckFingers(bones, right, "R");
             if (measure) ProfileArmSolve(left, right);
         }
         finally { mannequin.Free(); }
+    }
+
+    private static void CheckFingers(Skeleton3D bones, KeeperArmSolver arm, string suffix)
+    {
+        var index = bones.FindBone("Pad0" + suffix);
+        var thumb = bones.FindBone("Pad4" + suffix);
+        Require(index >= 0 && thumb >= 0, $"Missing glove pads in the {suffix} hand.");
+        arm.Solve(arm.RestPalm, KeeperGrip.Cylinder, .009f, 0, 1);
+        var slim = bones.GetBoneGlobalPose(index).Origin;
+        arm.Solve(arm.RestPalm, KeeperGrip.Cylinder, .040f, 0, 1);
+        Require(slim.DistanceTo(bones.GetBoneGlobalPose(index).Origin) > .001f, $"The {suffix} finger ignored handle radius.");
+        arm.Solve(arm.RestPalm, KeeperGrip.SideGrip, .025f, 0, 1);
+        var released = bones.GetBoneGlobalPose(thumb).Origin;
+        arm.Solve(arm.RestPalm, KeeperGrip.SideGrip, .025f, 1, 1);
+        Require(released.DistanceTo(bones.GetBoneGlobalPose(thumb).Origin) > .0005f, $"PTT did not move the {suffix} thumb.");
     }
 
     private static void CheckReach(Skeleton3D bones, KeeperArmSolver arm, KeeperHand side, string suffix)
