@@ -1,0 +1,56 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://prototypes/twin_review/review_root.gd" id="root"]
+[ext_resource type="Shader" path="res://prototypes/twin_review/sea.gdshader" id="water"]
+
+[sub_resource type="ProceduralSkyMaterial" id="air"]
+sky_top_color = Color(0.27, 0.43, 0.55, 1)
+sky_horizon_color = Color(0.73, 0.79, 0.81, 1)
+sky_curve = 0.24
+ground_horizon_color = Color(0.76, 0.81, 0.81, 1)
+ground_bottom_color = Color(0.38, 0.48, 0.49, 1)
+sun_angle_max = 1.6
+
+[sub_resource type="Sky" id="sky"]
+sky_material = SubResource("air")
+
+[sub_resource type="Environment" id="day"]
+background_mode = 2
+sky = SubResource("sky")
+ambient_light_source = 2
+ambient_light_sky_contribution = 0.40
+ambient_light_color = Color(0.81, 0.86, 0.89, 1)
+ambient_light_energy = 0.55
+tonemap_mode = 2
+fog_enabled = true
+fog_density = 0.00044
+fog_sky_affect = 0.08
+fog_light_color = Color(0.78, 0.83, 0.83, 1)
+
+[sub_resource type="ShaderMaterial" id="water_material"]
+shader = ExtResource("water")
+
+[sub_resource type="PlaneMesh" id="surface"]
+size = Vector2(6500, 6500)
+material = SubResource("water_material")
+
+[node name="TwinReview" type="Node3D"]
+script = ExtResource("root")
+
+[node name="Geology" type="Node3D" parent="."]
+
+[node name="Structures" type="Node3D" parent="."]
+
+[node name="Lighting" type="WorldEnvironment" parent="."]
+environment = SubResource("day")
+
+[node name="Sun" type="DirectionalLight3D" parent="Lighting"]
+rotation_degrees = Vector3(-48, -36, 0)
+light_color = Color(1, 0.94, 0.86, 1)
+light_energy = 0.98
+shadow_enabled = true
+directional_shadow_max_distance = 330.0
+
+[node name="Sea" type="MeshInstance3D" parent="."]
+cast_shadow = 0
+mesh = SubResource("surface")
