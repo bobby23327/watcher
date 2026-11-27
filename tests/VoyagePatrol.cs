@@ -78,8 +78,10 @@ public partial class VoyagePatrol : AsyncSceneTest
         await Ticks(3);
         await Tap(Use);
         Require(Player.GlobalPosition.DistanceTo(Voyage.Boat.DeckExit.GlobalPosition) < ArrivalTolerance, "Boarding missed the deck.");
+        Require(!Voyage.Boat.ContinuousCd, "The rising deck must carry the walking player.");
         await Tap(Use);
         Require(Player.Piloting, "Second interaction should take the helm.");
+        Require(Voyage.Boat.ContinuousCd, "Taking the helm must restore continuous hull collision detection.");
         CheckHelmSightline();
         await CheckWheelTravel();
         await Tap(Tie);

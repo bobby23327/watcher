@@ -59,10 +59,71 @@ public partial class SurveyBoatTest
 
     private async Task VerifyWaterContact()
     {
+        await VerifyRiderFlotation();
         await VerifyBowStrike();
         await VerifyPropellerVentilation();
         await VerifyCrosswindHeel();
         await VerifyWakePlacement();
+    }
+
+    private async Task VerifyRiderFlotation()
+    {
+        var empty = await TrackLoadedHull(null);
+        var player = GD.Load<PackedScene>("res://game/player.tscn").Instantiate<PatrolPlayer>();
+        Root.AddChild(player);
+        player.SetControlled(true);
+        player.ConfigureWater(SurfaceHeight);
+        var canopy = (ConvexPolygonShape3D)_boat.GetNode<CollisionShape3D>("Canopy").Shape;
+        Vector3 roof = canopy.Points[0];
+        foreach (var point in canopy.Points)
+            if (point.Y > roof.Y) roof = point;
+        var deck = await TrackLoadedHull(player, _boat.ToLocal(_boat.DeckExit.GlobalPosition));
+        var top = await TrackLoadedHull(player, roof);
+        player.PlaceVoyager(Vector3.Right * 15f, 0f, 0f, Vector3.Zero);
+        await ToSignal(this, SignalName.PhysicsFrame);
+        _boat.Step(Tick, Vector2.Zero, nearby: true, walker: player);
+        Require(_boat.ContinuousCd, "the hull resumes continuous collision detection when the passenger leaves");
+        player.QueueFree();
+        float deckError = MaximumHullDifference(empty, deck);
+        float roofError = MaximumHullDifference(empty, top);
+        GD.Print($"Maximum occupied hull height difference: deck {deckError:F3} m, canopy {roofError:F3} m.");
+        Require(Mathf.Max(deckError, roofError) < 0.04f, "the launch rises with the wave under a standing passenger");
+    }
+
+    private async Task<Vector3[]> TrackLoadedHull(PatrolPlayer player, Vector3 feet = default)
+    {
+        const int WaveTicks = 240;
+        const int SettleTicks = 30;
+        var heights = new Vector3[WaveTicks];
+        Place(Vector3.Zero);
+        player?.PlaceVoyager(_boat.ToGlobal(feet) + Vector3.Up * 0.035f, 0f, 0f, Vector3.Zero);
+        int supported = 0;
+        for (int i = -SettleTicks; i < WaveTicks; i++)
+        {
+            float phase = Mathf.Tau * Mathf.Max(i, 0) / 120f;
+            _surfaceLevel = 0.8f * (1f - Mathf.Cos(phase));
+            _surfaceSlope = new(0.07f * Mathf.Sin(phase), 0.12f * Mathf.Sin(phase));
+            await ToSignal(this, SignalName.PhysicsFrame);
+            _boat.Step(Tick, Vector2.Zero, nearby: true, walker: player);
+            if (i < 0) continue;
+            heights[i] = new(_boat.GlobalPosition.Y, _boat.ToGlobal(Vector3.Forward * 3f).Y, _boat.ToGlobal(Vector3.Right).Y);
+            if (player?.SupportingBody == _boat) supported++;
+        }
+        _surfaceLevel = 0f;
+        _surfaceSlope = Vector2.Zero;
+        if (player != null) Require(supported >= WaveTicks * 0.95f, $"passenger supported for {supported}/{WaveTicks} wave ticks");
+        return heights;
+    }
+
+    private static float MaximumHullDifference(Vector3[] empty, Vector3[] occupied)
+    {
+        float worst = 0f;
+        for (int i = 0; i < empty.Length; i++)
+        {
+            Vector3 error = (empty[i] - occupied[i]).Abs();
+            worst = Mathf.Max(worst, error[(int)error.MaxAxisIndex()]);
+        }
+        return worst;
     }
 
     private bool IsPropellerSample(Vector2 point)

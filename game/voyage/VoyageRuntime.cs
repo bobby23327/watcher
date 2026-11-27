@@ -10,7 +10,6 @@ internal sealed partial class VoyageRuntime : Node3D
     private const float BoundaryRiderContact = 0.42f;
     private const float RiderContactHeight = 0.90f;
     private const float BoundaryHullContact = 3.1f;
-    private const float DeckContactSearchMeters = 6f;
     private const float HullHitSpeedLoss = 0.45f;
     private const float ShorePredictionMeters = 0.8f;
     private const float TelemetryTimeout = 2.6f;
@@ -44,6 +43,7 @@ internal sealed partial class VoyageRuntime : Node3D
     internal VoyagePosition GlobalPlayerPosition => ChartPosition(_player.GlobalPosition);
     internal bool IsPlacing => _pending != null;
     private bool HasPatrolInput => _playerActive && !_player.DebugInputBlocked;
+    private PatrolPlayer OnFootPlayer => _player.Piloting ? null : _player;
 
     internal VoyagePosition ChartPosition(Vector3 local) => _frame.ChartPosition(local);
 
@@ -166,7 +166,7 @@ internal sealed partial class VoyageRuntime : Node3D
         _player.StepInteractions();
         if (_pending != null) SetPrompt(default);
         if (!heldAtDeparture)
-            _boat.Step(delta, Vector2.Zero, nearby: false, holdPosition: _pending != null);
+            _boat.Step(delta, Vector2.Zero, nearby: false, holdPosition: _pending != null, walker: OnFootPlayer);
         _lastBoatVelocity = _boat.VelocityXZ;
         return true;
     }
@@ -215,7 +215,7 @@ internal sealed partial class VoyageRuntime : Node3D
         if (loss.LengthSquared() >= HullHitSpeedLoss * HullHitSpeedLoss)
             _boundary.RecordContact(_frame.ChartPoint(Xz(position)), position.Y, BoundaryHullContact, loss);
         _lastBoatVelocity = velocity;
-        _boat.Step(delta, drive, nearby, holdPosition);
+        _boat.Step(delta, drive, nearby, holdPosition, OnFootPlayer);
     }
 
     private void EnforceBoatBounds()
@@ -271,7 +271,7 @@ internal sealed partial class VoyageRuntime : Node3D
 
     private bool StandsOnBoat()
     {
-        return _player.GlobalPosition.DistanceSquaredTo(_boat.GlobalPosition) <= DeckContactSearchMeters * DeckContactSearchMeters
+        return _boat.WithinDeckContactRange(_player.GlobalPosition)
             && FootContacts.TryFloor(_player, out var floor) && floor.Collider == _boat;
     }
 

@@ -13,6 +13,7 @@ public partial class SurveyBoat : RigidBody3D
     public IslandBearingReceiver BearingReceiver { get; private set; }
 
     private const float RemoteStepSeconds = 0.5f;
+    private const float DeckContactSearchMeters = 6f;
     private const float DraftWithClearance = 0.6f;
     private const float DeepWaterSoundingMeters = 8f;
     private const string SoundingPointsMeta = "sounding_points";
@@ -89,11 +90,22 @@ public partial class SurveyBoat : RigidBody3D
         _spraySurfaceHeight = spraySurfaceHeight ?? _surfaceHeight;
     }
 
-    public void Step(float delta, Vector2 drive, bool nearby, bool holdPosition = false)
+    internal bool WithinDeckContactRange(Vector3 position) =>
+        position.DistanceSquaredTo(GlobalPosition) <= DeckContactSearchMeters * DeckContactSearchMeters;
+
+    private void UpdateCollisionSweep(CharacterBody3D walker)
+    {
+        // Jolt's continuous sweep can stop a rising hull against the passenger it is carrying.
+        bool sweep = walker == null || !WithinDeckContactRange(walker.GlobalPosition);
+        if (ContinuousCd != sweep) ContinuousCd = sweep;
+    }
+
+    public void Step(float delta, Vector2 drive, bool nearby, bool holdPosition = false, CharacterBody3D walker = null)
     {
         if (!float.IsFinite(delta) || delta <= 0f) throw new ArgumentOutOfRangeException(nameof(delta));
         if (!drive.IsFinite()) throw new ArgumentOutOfRangeException(nameof(drive));
         if (_sample == null) throw new InvalidOperationException("Configure the boat with the shared water sampler before sailing.");
+        UpdateCollisionSweep(walker);
         SetPositionHold(holdPosition || Mooring == BoatMooring.Tied);
         var pose = GlobalTransform;
         Vector2 at = Xz(pose.Origin);

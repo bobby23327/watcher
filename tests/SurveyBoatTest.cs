@@ -239,7 +239,12 @@ public partial class SurveyBoatTest : SceneTree
         wall.AddChild(new CollisionShape3D { Shape = new BoxShape3D { Size = new Vector3(30f, 6f, WallThickness) } });
         Root.AddChild(wall);
         Place(new Vector3(0f, 0f, 50f));
-        await Drive(250, Ahead);
+        var rider = GD.Load<PackedScene>(WalkerScene).Instantiate<SurveyWalker>();
+        Root.AddChild(rider);
+        rider.PlaceEye(_boat.DeckExit.GlobalPosition + Vector3.Up * SurveyWalker.EyeHeight);
+        await Drive(250, Ahead, rider);
+        Require(rider.IsOnFloor() && !_boat.ContinuousCd, "the occupied hull meets the quay using discrete contacts");
+        rider.QueueFree();
         const float Stem = -4.10f;
         float impact = _boat.GlobalPosition.Z;
         float wallFace = wall.Position.Z + WallThickness * 0.5f;
@@ -340,7 +345,7 @@ public partial class SurveyBoatTest : SceneTree
         for (int i = 0; i < steps; i++)
         {
             await ToSignal(this, SignalName.PhysicsFrame);
-            _boat.Step(Tick, input, nearby);
+            _boat.Step(Tick, input, nearby, walker: rider);
             rider?.AdvanceMotion(Vector3.Zero, false, false, 0f, Tick);
         }
     }
