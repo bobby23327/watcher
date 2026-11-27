@@ -4,6 +4,7 @@ const EYE_HEIGHT := 1.62
 const NEEDLE_FOCUS_HEIGHT := 7.0
 const REVIEW_FOV := 74.0
 const FILM_FPS := 12
+const FILM_MANIFEST := "film.json"
 const CAMERA_TURN_RATE := 5.0
 const AIM_AHEAD_METERS := 10.0
 const STATIC_WARMUP := 4
@@ -76,6 +77,24 @@ func prepare_film(layout: Dictionary) -> bool:
 		push_error("Physics frequency must divide evenly into film frames.")
 		return false
 	return DirAccess.make_dir_recursive_absolute(directory.path_join("frames")) == OK
+
+static func invalidate_film(output: String) -> Error:
+	var manifest := output.path_join(FILM_MANIFEST)
+	if not FileAccess.file_exists(manifest): return OK
+	return DirAccess.remove_absolute(manifest)
+
+func publish_film() -> Error:
+	if frame_count <= 0: return ERR_INVALID_DATA
+	var manifest := directory.path_join(FILM_MANIFEST)
+	var pending := "%s.%d.tmp" % [manifest, OS.get_process_id()]
+	var file := FileAccess.open(pending, FileAccess.WRITE)
+	if file == null: return FileAccess.get_open_error()
+	file.store_string(JSON.stringify({"frames": frame_count, "fps": FILM_FPS}) + "\n")
+	file.flush()
+	var error := file.get_error()
+	file.close()
+	if error != OK: return error
+	return DirAccess.rename_absolute(pending, manifest)
 
 func track_step(player: CharacterBody3D, target: Vector3, tick: int) -> bool:
 	var lens := player.get_node("Lens") as Camera3D

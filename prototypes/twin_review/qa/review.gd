@@ -18,6 +18,10 @@ func _initialize() -> void:
 
 func run() -> void:
 	if not read_arguments(): return
+	var directory := ProjectSettings.globalize_path(OUTPUT.path_join(candidate))
+	if mode == "film" and CameraReview.invalidate_film(directory) != OK:
+		fail("Could not invalidate the previous film in " + directory)
+		return
 	create_timer(MAX_TEST_SECONDS).timeout.connect(timed_out)
 	root.hdr_output_requested = false
 	root.content_scale_mode = Window.CONTENT_SCALE_MODE_DISABLED
@@ -32,7 +36,6 @@ func run() -> void:
 	if patrol == null or not island.get("layout") is Dictionary:
 		fail("Expected assembled layout and Patrol.")
 		return
-	var directory := ProjectSettings.globalize_path(OUTPUT.path_join(candidate))
 	var passed := await inspect(island, patrol, directory)
 	await release_scene(island)
 	print("TWIN_REVIEW %s %s %s" % [candidate, mode, "PASS" if passed else "FAIL"])
@@ -53,9 +56,11 @@ func inspect(island: Node3D, patrol: Node, directory: String) -> bool:
 	director.prepare(island, directory)
 	if mode == "capture": return await director.contacts(layout)
 	if not director.prepare_film(layout): return false
-	var passed := await Walk.new().traverse(self, player, layout.route, director)
-	if passed: print("FILM frames=%d fps=%d" % [director.frame_count, CameraReview.FILM_FPS])
-	return passed
+	if not await Walk.new().traverse(self, player, layout.route, director): return false
+	var error := director.publish_film()
+	if error != OK: return fail("Cannot publish film manifest: " + error_string(error))
+	print("FILM frames=%d fps=%d" % [director.frame_count, CameraReview.FILM_FPS])
+	return true
 
 func read_arguments() -> bool:
 	var args := OS.get_cmdline_user_args()
