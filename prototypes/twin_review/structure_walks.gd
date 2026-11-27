@@ -21,6 +21,7 @@ enum Surface { CLIFF, LANDING, BRIDGE, CAVE, TOWER }
 
 static func main_route(parent: Node3D, route: PackedVector3Array, bridge_index: int, rock_cut: RockCut = null) -> void:
 	var deck := Fabric.new()
+	var crossing_deck := deck if rock_cut == null else Fabric.new()
 	var truss := Fabric.new()
 	var edges := _edges(route, MAIN_WIDTH)
 	for i in range(route.size() - 1):
@@ -32,7 +33,7 @@ static func main_route(parent: Node3D, route: PackedVector3Array, bridge_index: 
 		if surface == Surface.CLIFF and rock_cut != null:
 			rock_cut.add_span(route[i], route[i + 1], edges[i], edges[i + 1])
 			continue
-		_span(deck, route, edges, i, surface)
+		_span(crossing_deck if surface == Surface.BRIDGE else deck, route, edges, i, surface)
 		if surface == Surface.BRIDGE:
 			_bridge(truss, route[i], route[i + 1])
 		elif surface == Surface.LANDING:
@@ -40,6 +41,8 @@ static func main_route(parent: Node3D, route: PackedVector3Array, bridge_index: 
 		else:
 			_retaining_wall(deck, route[i], route[i + 1])
 	deck.publish(parent, "StationWalk")
+	if crossing_deck != deck:
+		crossing_deck.publish(parent, "BridgeDeck")
 	truss.publish(parent, "SteelGorgeBridge")
 
 

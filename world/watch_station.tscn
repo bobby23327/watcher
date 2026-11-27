@@ -3,7 +3,7 @@
 [ext_resource type="Script" path="res://world/weather/rain_surfaces/RunoffCurtain.cs" id="runoff_edge"]
 [ext_resource type="Script" path="res://world/storm_fixtures/StormFixtures.cs" id="storm_fixtures"]
 [ext_resource type="Script" path="res://world/WatchStation.cs" id="1"]
-[ext_resource type="PackedScene" path="res://world/ecology/station/dressing.scn" id="habitat"]
+[ext_resource type="PackedScene" path="res://world/island/window_habitat/window_habitat.tscn" id="habitat"]
 [ext_resource type="PackedScene" path="res://world/island/flotsam/flotsam.tscn" id="offshore_flotsam"]
 [ext_resource type="Script" path="res://world/weather/wind/SceneWind.cs" id="scene_wind"]
 [ext_resource type="Script" path="res://world/weather/rain_surfaces/SurfaceRain.cs" id="surface_rain"]
@@ -11,17 +11,19 @@
 [ext_resource type="Shader" path="res://world/weather/rain_surfaces/impact_spray.gdshader" id="spray"]
 [ext_resource type="Script" path="res://world/soundscape/rain/RainSoundscape.cs" id="rain_sound"]
 [ext_resource type="PackedScene" path="res://world/weather/weather.tscn" id="2"]
-[ext_resource type="PackedScene" path="res://world/island/island.tscn" id="3"]
+[ext_resource type="PackedScene" path="res://world/island/window_station/window_island.tscn" id="3"]
+[ext_resource type="PackedScene" path="res://world/island/window_station/littoral.tscn" id="shore"]
+[ext_resource type="Script" path="res://world/island/window_station/WindowTowerSite.cs" id="tower_site"]
 [ext_resource type="PackedScene" path="res://world/lighthouse/lighthouse.tscn" id="4"]
 [ext_resource type="PackedScene" path="res://world/quarters/quarters.tscn" id="5"]
-[ext_resource type="PackedScene" path="res://world/instruments/instruments.tscn" id="6"]
-[ext_resource type="PackedScene" path="res://world/harbour/harbour.tscn" id="7"]
+[ext_resource type="PackedScene" path="res://world/island/window_facilities/instruments.tscn" id="6"]
+[ext_resource type="PackedScene" path="res://world/island/window_facilities/harbour.tscn" id="7"]
 [ext_resource type="PackedScene" path="res://world/soundscape/soundscape.tscn" id="8"]
 [ext_resource type="Script" path="res://world/TowerShelter.cs" id="9"]
 [ext_resource type="PackedScene" path="res://world/weather/submersion/submersion.tscn" id="submersion"]
 
 [ext_resource type="Script" path="res://world/coastal_detail/CoastalDetails.cs" id="details"]
-[ext_resource type="PackedScene" path="res://world/lighting/bounce/beacon_bounce.tscn" id="beacon_bounce"]
+[ext_resource type="VoxelGIData" path="res://world/lighting/bounce/LanternChamber.res" id="chamber_bounce"]
 [ext_resource type="PackedScene" path="res://world/lighting/reflections/porch_puddle.tscn" id="porch_puddle"]
 
 [ext_resource type="Script" path="res://world/StationCoastBindings.cs" id="coast_bindings"]
@@ -61,9 +63,9 @@ OvertoppingJetty = NodePath("../Harbour/SupplyJetty")
 LanternGlass = NodePath("../LighthouseSite/Lighthouse/LanternRoom/Glazing")
 Soundscape = NodePath("../Soundscape")
 ClockDial = NodePath("../LighthouseSite/Quarters/WatchRoom/ShipsClock")
-WindObstacle = NodePath("../LighthouseSite/Lighthouse")
+WindObstacle = NodePath("../LighthouseSite/TowerWake")
 MovingRainOccluders = [NodePath("../LighthouseSite/Lighthouse/EntryPorch/PorchDoor")]
-LitterSources = Array[NodePath]([NodePath("../BasaltIsland/Woodland/PineSites/HollowPine/Pine"), NodePath("../BasaltIsland/Woodland/PineSites/WestRidge/Pine")])
+LitterSources = Array[NodePath]([NodePath("../BasaltIsland/CoastalHabitat/PineSites/LeePine"), NodePath("../BasaltIsland/CoastalHabitat/PineSites/HeadlandPine")])
 SurveyRoots = Array[NodePath]([NodePath("../BasaltIsland"), NodePath("../Harbour"), NodePath("../Instruments"), NodePath("../LighthouseSite")])
 WindSurvey = ExtResource("station_coast")
 BellFixture = &"buoy_bell"
@@ -74,22 +76,28 @@ BeaconFixture = &"lighthouse_beacon"
 
 [node name="BasaltIsland" parent="." groups=["rain_exterior"] instance=ExtResource("3")]
 
+[node name="Littoral" parent="BasaltIsland" instance=ExtResource("shore")]
+
 [node name="OffshoreFlotsam" parent="." instance=ExtResource("offshore_flotsam")]
 
-[node name="BeaconBounce" parent="." instance=ExtResource("beacon_bounce")]
+[node name="LighthouseSite" type="Node3D" parent="." node_paths=PackedStringArray("Terrain")]
+script = ExtResource("tower_site")
+Terrain = NodePath("../BasaltIsland")
 
-[node name="OuterLandingPuddle" parent="." instance=ExtResource("porch_puddle")]
-position = Vector3(-36.39, 15.004, 29.42)
-rotation = Vector3(0, 0.816, 0)
+[node name="TowerWake" type="Marker3D" parent="LighthouseSite"]
 
-[node name="LighthouseSite" type="Node3D" parent="."]
-position = Vector3(0, 22, 0)
+[node name="LanternChamber" type="VoxelGI" parent="LighthouseSite"]
+position = Vector3(0, 14.8, 0)
+size = Vector3(10, 8, 10)
+subdiv = 1
+data = ExtResource("chamber_bounce")
 
 [node name="Lighthouse" parent="LighthouseSite" instance=ExtResource("4")]
 
 [node name="Quarters" parent="LighthouseSite" instance=ExtResource("5")]
 
 [node name="PorchPuddle" parent="LighthouseSite" instance=ExtResource("porch_puddle")]
+position = Vector3(0.10, 0.024, 5.51)
 
 [node name="Shelter" type="Marker3D" parent="LighthouseSite"]
 script = ExtResource("9")
@@ -131,7 +139,7 @@ cast_shadow = 0
 gi_mode = 0
 material_override = SubResource("ImpactWater")
 script = ExtResource("splashes")
-StoneImpactGroups = Array[StringName]([&"detail_steps", &"detail_apron"])
+StoneImpactGroups = Array[StringName]([&"window_stone_path"])
 
 [node name="RainSoundscape" type="Node3D" parent="." node_paths=PackedStringArray("Sea", "WeatherSource", "Exposure", "Rain", "Output")]
 script = ExtResource("rain_sound")
@@ -242,17 +250,6 @@ script = ExtResource("perches")
 Surface = NodePath("../LighthouseSite/Lighthouse/IronGallery/Walkway/RingAndBalustrade")
 Support = 1
 
-[node name="CliffPerches" type="Node" parent="." node_paths=PackedStringArray("Surface")]
-script = ExtResource("perches")
-Surface = NodePath("../BasaltIsland/CliffCollision/CliffFacesAndCaps")
-Support = 0
-
-[node name="SatellitePerches" type="Node" parent="." node_paths=PackedStringArray("Surface")]
-script = ExtResource("perches")
-Surface = NodePath("../BasaltIsland/Satellite/RockCollision/JointedCliffs")
-Support = 0
-
-
 [node name="Runoff" type="Node3D" parent="."]
 
 [node name="LanternEave" type="MeshInstance3D" parent="Runoff" node_paths=PackedStringArray("Anchor", "WeatherSource")]
@@ -272,7 +269,7 @@ gi_mode = 0
 script = ExtResource("runoff_edge")
 Anchor = NodePath("../../Harbour/DieselStation")
 WeatherSource = NodePath("../../Weather")
-Lip = PackedVector3Array(3.27, 2.73, -2.4, 3.27, 2.73, 2.4)
+Lip = PackedVector3Array(-3.15, 2.49, -2.33, 3.15, 2.49, -2.33)
 FallMeters = 2.1
 
 [node name="JettyEdge" type="MeshInstance3D" parent="Runoff" node_paths=PackedStringArray("Anchor", "WeatherSource")]
@@ -282,28 +279,8 @@ gi_mode = 0
 script = ExtResource("runoff_edge")
 Anchor = NodePath("../../Harbour/SupplyJetty")
 WeatherSource = NodePath("../../Weather")
-Lip = PackedVector3Array(1.67, -0.05, -0.42, 1.67, -0.06, 3.42)
+Lip = PackedVector3Array(1.32, -0.05, 0, 1.32, -0.05, 5.55)
 FallMeters = 1.35
-
-[node name="WestLedge" type="MeshInstance3D" parent="Runoff" node_paths=PackedStringArray("Anchor", "WeatherSource")]
-layers = 524288
-cast_shadow = 0
-gi_mode = 0
-script = ExtResource("runoff_edge")
-Anchor = NodePath("../../BasaltIsland")
-WeatherSource = NodePath("../../Weather")
-Lip = PackedVector3Array(-14.68, 12.68, 16.72, -14.85, 12.71, 15.82)
-FallMeters = 2.8
-
-[node name="EastLedge" type="MeshInstance3D" parent="Runoff" node_paths=PackedStringArray("Anchor", "WeatherSource")]
-layers = 524288
-cast_shadow = 0
-gi_mode = 0
-script = ExtResource("runoff_edge")
-Anchor = NodePath("../../BasaltIsland")
-WeatherSource = NodePath("../../Weather")
-Lip = PackedVector3Array(13.72, 13.08, 9.78, 12.83, 13.06, 9.48)
-FallMeters = 2.4
 
 [node name="SceneWind" type="Node" parent="." node_paths=PackedStringArray("Source")]
 script = ExtResource("scene_wind")
@@ -314,7 +291,6 @@ script = ExtResource("storm_fixtures")
 
 [connection signal="WeatherChanged" from="." to="CoastalDetails" method="SetWeather"]
 [connection signal="WeatherChanged" from="." to="Instruments" method="SetWeather"]
-[connection signal="WeatherChanged" from="." to="BasaltIsland" method="SetSeaAppearance"]
 [connection signal="WeatherChanged" from="." to="Harbour" method="SetWeather"]
 [connection signal="WeatherChanged" from="." to="LighthouseSite/Quarters" method="SetWeather"]
 [connection signal="WeatherChanged" from="." to="LighthouseSite/Lighthouse/Beacon" method="SetWeather"]

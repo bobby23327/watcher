@@ -1,5 +1,4 @@
 using Godot;
-using System;
 using System.Collections.Generic;
 
 internal static class WindowTowerAccess
@@ -22,7 +21,8 @@ internal static class WindowTowerAccess
     {
         var feet = new List<Vector3>(summit);
         foreach (var local in new[] { PorchLanding, new Vector3(0, 0.02f, 3.40f), new(0, 0.02f, 1.65f),
-            new(1.35f, 0.02f, 1.20f), new(2.25f, 0.02f, 0.55f), new(StairRadius, 0.02f, 0) })
+            new(1.46f, 0.02f, 0.82f), new(1.70f, 0.02f, 0), new(2.20f, 0.02f, -0.55f),
+            new(StairRadius, 0.02f, -0.32f), new(StairRadius, 0.02f, 0) })
             feet.Add(tower * local);
         AddFlight(feet, tower, 0f, WatchRoomFloor);
         AddFlight(feet, tower, WatchRoomFloor, LanternFloor);

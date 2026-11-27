@@ -10,11 +10,8 @@ public partial class StationIsland : Node3D
     {
         ArgumentNullException.ThrowIfNull(survey);
         _reflectiveStone.Clear();
-        foreach (MeshInstance3D mesh in FindChildren("*", "MeshInstance3D", true, false))
+        foreach (var material in ReflectiveStoneMaterials())
         {
-            if (!mesh.IsInGroup("detail_basalt") && !mesh.IsInGroup("detail_steps") && !mesh.IsInGroup("detail_apron")) continue;
-            var material = mesh.MaterialOverride as ShaderMaterial
-                ?? throw new InvalidOperationException($"{mesh.GetPath()} requires a reflective stone shader.");
             if (!_reflectiveStone.Add(material)) continue;
             material.SetShaderParameter("stone_terrain", survey.Texture);
             material.SetShaderParameter("coastal_grid", survey.GridMapping);
@@ -22,6 +19,16 @@ public partial class StationIsland : Node3D
         }
         SetNotifyTransform(_reflectiveStone.Count > 0);
         if (_reflectiveStone.Count > 0) UpdateStoneFrame();
+    }
+
+    protected virtual IEnumerable<ShaderMaterial> ReflectiveStoneMaterials()
+    {
+        foreach (MeshInstance3D mesh in FindChildren("*", "MeshInstance3D", true, false))
+        {
+            if (!mesh.IsInGroup("detail_basalt") && !mesh.IsInGroup("detail_steps") && !mesh.IsInGroup("detail_apron")) continue;
+            yield return mesh.MaterialOverride as ShaderMaterial
+                ?? throw new InvalidOperationException($"{mesh.GetPath()} requires a reflective stone shader.");
+        }
     }
 
     public override void _Notification(int what)

@@ -1,0 +1,26 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://world/island/window_station/WindowShelf.cs" id="shelf_collision"]
+[ext_resource type="ArrayMesh" path="res://world/weather/window_coast/continental_shelf.res" id="shelf"]
+[ext_resource type="Material" path="res://world/island/littoral/sediment.tres" id="sand"]
+[ext_resource type="Resource" path="res://world/interaction/sandbed.tres" id="ground"]
+[ext_resource type="Script" path="res://world/island/tracks/SedimentFootprints.cs" id="prints"]
+[ext_resource type="PackedScene" path="res://world/island/window_station/strandline.scn" id="deposits"]
+
+[node name="Littoral" type="Node3D"]
+
+[node name="ContinentalShelf" type="MeshInstance3D" parent="."]
+script = ExtResource("shelf_collision")
+material_override = ExtResource("sand")
+mesh = ExtResource("shelf")
+
+[node name="WalkableBed" type="StaticBody3D" parent="ContinentalShelf"]
+metadata/ground_surface = ExtResource("ground")
+
+[node name="Bathymetry" type="CollisionShape3D" parent="ContinentalShelf/WalkableBed"]
+
+[node name="Footprints" type="Node" parent="ContinentalShelf/WalkableBed" node_paths=PackedStringArray("SurfaceMesh")]
+script = ExtResource("prints")
+SurfaceMesh = NodePath("../..")
+
+[node name="ShingleAndWrack" parent="." instance=ExtResource("deposits")]

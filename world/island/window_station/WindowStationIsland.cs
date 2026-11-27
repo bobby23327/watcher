@@ -1,13 +1,17 @@
 using Godot;
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using GDictionary = Godot.Collections.Dictionary;
 
 public partial class WindowStationIsland : StationIsland
 {
+    private const float CoastalSprayCeiling = 3f;
+    private const string WetReceiver = "coastal_wet_receiver";
     [Export(PropertyHint.File, "*.json")] public string LayoutFile { get; set; }
-    [Export] public Material CliffStone { get; set; }
+    [Export] public ShaderMaterial CliffStone { get; set; }
     [Export] public GroundSurface Ground { get; set; }
+    [Export] public GroundSurface Timber { get; set; }
     [Export] public GDScript Structures { get; set; }
     public GDictionary Layout { get; private set; }
     public Transform3D TowerPose { get; private set; }
@@ -17,7 +21,10 @@ public partial class WindowStationIsland : StationIsland
         if (Layout != null) return;
         ArgumentNullException.ThrowIfNull(CliffStone);
         ArgumentNullException.ThrowIfNull(Ground);
+        ArgumentNullException.ThrowIfNull(Timber);
         ArgumentNullException.ThrowIfNull(Structures);
+        if (!CliffStone.ResourceLocalToScene)
+            throw new InvalidOperationException("Each moving island requires a scene-local stone material.");
         using var reader = new ReviewLayout();
         Layout = reader.Read(LayoutFile);
         var summit = Layout["summit_route"].AsVector3Array();
@@ -29,6 +36,14 @@ public partial class WindowStationIsland : StationIsland
         BindWalkingSurfaces(site);
     }
 
+    protected override IEnumerable<ShaderMaterial> ReflectiveStoneMaterials()
+    {
+        yield return CliffStone;
+        // The sea replaces submerged rock materials with a wet-film instance during binding.
+        foreach (MeshInstance3D cliff in GetNode("Geology").GetChildren())
+            if (cliff.IsInGroup(WetReceiver)) yield return (ShaderMaterial)cliff.MaterialOverride;
+    }
+
     private void BuildGeology()
     {
         var geology = GetNode<Node3D>("Geology");
@@ -37,6 +52,8 @@ public partial class WindowStationIsland : StationIsland
         foreach (MeshInstance3D cliff in geology.GetChildren())
         {
             cliff.AddToGroup("sea_reflection_occluder");
+            if (cliff.Mesh.GetAabb().Position.Y < CoastalSprayCeiling)
+                cliff.AddToGroup(WetReceiver);
             var body = cliff.GetChildren().OfType<StaticBody3D>().Single();
             body.AddToGroup("island_walkable");
             body.SetMeta("ground_surface", Ground);
@@ -46,7 +63,7 @@ public partial class WindowStationIsland : StationIsland
     private void BindWalkingSurfaces(Node3D site)
     {
         foreach (StaticBody3D body in site.FindChildren("*", "StaticBody3D", true, false))
-            body.SetMeta("ground_surface", Ground);
+            body.SetMeta("ground_surface", body.GetParent().Name == "StationWalk" ? Timber : Ground);
         foreach (var path in new[] { "ShoreFootpath", "SummitPath", "TidalPassage", "PorchApproach", "TidalRefugeRock" })
             site.GetNode<MeshInstance3D>(path).AddToGroup("window_stone_path");
         site.GetNode<MeshInstance3D>("StationWalk").AddToGroup("rain_deck");
