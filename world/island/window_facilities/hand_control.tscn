@@ -1,0 +1,71 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://world/island/window_facilities/HandControl.cs" id="control"]
+
+[sub_resource type="StandardMaterial3D" id="iron"]
+albedo_color = Color(0.19, 0.24, 0.22, 1)
+metallic = 0.55
+roughness = 0.55
+
+[sub_resource type="StandardMaterial3D" id="bronze"]
+albedo_color = Color(0.53, 0.39, 0.21, 1)
+metallic = 0.7
+roughness = 0.38
+
+[sub_resource type="StandardMaterial3D" id="grip"]
+albedo_color = Color(0.105, 0.12, 0.115, 1)
+roughness = 0.72
+
+[sub_resource type="CylinderMesh" id="case"]
+material = SubResource("iron")
+top_radius = 0.083
+bottom_radius = 0.094
+height = 0.062
+radial_segments = 24
+rings = 1
+
+[sub_resource type="CylinderMesh" id="boss"]
+material = SubResource("bronze")
+top_radius = 0.038
+bottom_radius = 0.041
+height = 0.026
+radial_segments = 20
+rings = 1
+
+[sub_resource type="BoxMesh" id="arm"]
+material = SubResource("bronze")
+size = Vector3(0.021, 0.085, 0.016)
+
+[sub_resource type="CylinderMesh" id="handle"]
+material = SubResource("grip")
+top_radius = 0.023
+bottom_radius = 0.020
+height = 0.079
+radial_segments = 20
+rings = 1
+
+[node name="Control" type="Node3D"]
+script = ExtResource("control")
+
+[node name="Gearcase" type="MeshInstance3D" parent="."]
+rotation = Vector3(1.5707963, 0, 0)
+mesh = SubResource("case")
+
+[node name="Travel" type="Node3D" parent="."]
+position = Vector3(0, 0, 0.032)
+
+[node name="Pivot" type="MeshInstance3D" parent="Travel"]
+rotation = Vector3(1.5707963, 0, 0)
+mesh = SubResource("boss")
+
+[node name="Crank" type="MeshInstance3D" parent="Travel"]
+position = Vector3(0, 0.036, 0.018)
+mesh = SubResource("arm")
+
+[node name="Handle" type="MeshInstance3D" parent="Travel"]
+position = Vector3(0, 0.074, 0.053)
+rotation = Vector3(1.5707963, 0, 0)
+mesh = SubResource("handle")
+
+[node name="Grip" type="Marker3D" parent="Travel"]
+position = Vector3(0, 0.074, 0.053)

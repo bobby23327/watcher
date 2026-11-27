@@ -23,6 +23,13 @@ internal sealed class PatrolClimb
     }
 
     internal bool Active => _phase != Phase.Free;
+    internal bool TryRung(KeeperHand hand, out KeeperHandContact contact)
+    {
+        contact = default;
+        if (_ladder == null || !GodotObject.IsInstanceValid(_ladder) || _ladder.IsQueuedForDeletion()) return false;
+        contact = _ladder.GripRung(hand, _ladder.ToLocal(_owner.GlobalPosition).Y);
+        return true;
+    }
     internal float RungPhase { get; private set; }
 
     internal void Reset()
@@ -117,6 +124,12 @@ internal sealed class PatrolClimb
 
     private void Align(float delta)
     {
+        const float alignRadiansPerSecond = 11f;
+        var railBack = _ladder.GlobalBasis.Z;
+        float facing = Mathf.Atan2(railBack.X, railBack.Z);
+        var rotation = _owner.GlobalRotation;
+        rotation.Y = Mathf.RotateToward(rotation.Y, facing, alignRadiansPerSecond * delta);
+        _owner.GlobalRotation = rotation;
         var travel = TravelTo(_ladder.RailEnd(_end), _ladder.TransferSpeed * delta);
         if (travel == Travel.Reached) _phase = Phase.Climb;
         else if (travel == Travel.Blocked && HasSupport(_owner.GlobalPosition)) Reset();

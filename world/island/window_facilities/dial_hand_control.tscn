@@ -1,0 +1,54 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://world/island/window_facilities/HandControl.cs" id="control"]
+
+[sub_resource type="StandardMaterial3D" id="bronze"]
+albedo_color = Color(0.5, 0.37, 0.215, 1)
+metallic = 0.70
+roughness = 0.43
+
+[sub_resource type="StandardMaterial3D" id="bakelite"]
+albedo_color = Color(0.12, 0.145, 0.14, 1)
+roughness = 0.54
+
+[sub_resource type="CylinderMesh" id="bezel"]
+material = SubResource("bronze")
+top_radius = 0.043
+bottom_radius = 0.048
+height = 0.018
+radial_segments = 24
+rings = 1
+
+[sub_resource type="CylinderMesh" id="dial"]
+material = SubResource("bakelite")
+top_radius = 0.030
+bottom_radius = 0.034
+height = 0.030
+radial_segments = 16
+rings = 1
+
+[sub_resource type="BoxMesh" id="pointer"]
+material = SubResource("bronze")
+size = Vector3(0.0045, 0.018, 0.002)
+
+[node name="Control" type="Node3D"]
+script = ExtResource("control")
+GripRadius = 0.031
+
+[node name="Bezel" type="MeshInstance3D" parent="."]
+rotation = Vector3(1.5707963, 0, 0)
+mesh = SubResource("bezel")
+
+[node name="Travel" type="Node3D" parent="."]
+position = Vector3(0, 0, 0.026)
+
+[node name="Knob" type="MeshInstance3D" parent="Travel"]
+rotation = Vector3(1.5707963, 0, 0)
+mesh = SubResource("dial")
+
+[node name="Index" type="MeshInstance3D" parent="Travel"]
+position = Vector3(0, 0.016, 0.016)
+mesh = SubResource("pointer")
+
+[node name="Grip" type="Marker3D" parent="Travel"]
+position = Vector3(0.014, 0.010, 0.016)

@@ -17,6 +17,16 @@ public partial class PorchPressureDoor : AnimatableBody3D
     private float _closingTravel;
     internal float Opening => Rotation.Y / OpenAngle;
     internal Vector3 GripPosition => ToGlobal(Grip);
+
+    internal KeeperHandContact PalmContact(KeeperHand hand, Vector3 operatorPosition)
+    {
+        var door = GetGlobalTransformInterpolated();
+        float sign = (door.AffineInverse() * operatorPosition).Z >= 0 ? 1 : -1;
+        bool wheelSide = sign > 0;
+        var local = wheelSide ? Grip + new Vector3(-.10f, .10f, .19f) : Grip + new Vector3(0, .05f, -.065f);
+        var basis = KeeperArmSolver.SurfaceBasis(hand, door.Basis.Z * sign, door.Basis.Y);
+        return new(new Transform3D(basis, door * local), wheelSide ? KeeperGrip.Cylinder : KeeperGrip.Palm, .021f, .7f);
+    }
     internal event Action<float> Slammed;
 
     public override void _Ready()

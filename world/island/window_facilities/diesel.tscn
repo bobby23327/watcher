@@ -64,8 +64,9 @@ position = Vector3(0.32, 0.95, -0.55)
 position = Vector3(-1.45, 0.02, 1.2)
 
 [node name="Checkout" type="Marker3D" parent="Powerhouse/ServiceDoor" node_paths=PackedStringArray("Mechanism")]
-position = Vector3(0, 0.27, 0)
+position = Vector3(0, 0.11, 0.31)
 script = ExtResource("test")
+StandHeight = 1.31
 Mechanism = NodePath("../../../DoorLight")
 Sample = ExtResource("sample")
 Legend = "B · 试验油压表"

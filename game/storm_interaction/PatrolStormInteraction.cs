@@ -14,11 +14,14 @@ public partial class PatrolStormInteraction : Node
     private CapsuleShape3D _capsule;
     private CoastalSubmersion _submersion;
     private BinocularReticle _reticle;
+    private Node3D _glasses;
+    private MeshInstance3D[] _glassParts;
     private readonly Godot.Collections.Array<Rid> _playerExclusion = new();
     private Kind _held;
     private float _restFov;
     internal float ObservationAmount { get; private set; }
     internal bool PushingDoor => _held == Kind.PushDoor;
+    internal Vector3 DoorGripPosition => _door.GripPosition;
     internal event Action<float> DoorSlam;
     internal event Action<Node3D> DoorLeaving;
     internal bool CanUseOnFoot => IsInstanceValid(_player) && !_player.Piloting
@@ -41,6 +44,7 @@ public partial class PatrolStormInteraction : Node
         _door.SetAmbienceBus(audio.AmbienceBus);
         _playerExclusion.Add(player.GetRid());
         if (_reticle == null) CreateReticle();
+        if (_glasses == null) CreateGlasses();
         _door.Slammed += OnSlam;
         _door.TreeExiting += OnDoorLeaving;
         _player = player;
@@ -54,6 +58,46 @@ public partial class PatrolStormInteraction : Node
         _reticle = new BinocularReticle { Name = "Reticle" };
         AddChild(layer);
         layer.AddChild(_reticle);
+    }
+
+    private void CreateGlasses()
+    {
+        _glasses = GD.Load<PackedScene>("res://game/storm_interaction/field_glasses.tscn").Instantiate<Node3D>();
+        AddChild(_glasses);
+        _glasses.Hide();
+        var meshes = _glasses.FindChildren("*", "MeshInstance3D", true, false);
+        _glassParts = new MeshInstance3D[meshes.Count];
+        for (int i = 0; i < meshes.Count; i++) _glassParts[i] = (MeshInstance3D)meshes[i];
+    }
+
+    private Transform3D GlassesPose()
+    {
+        var lens = _player.Lens.GetGlobalTransformInterpolated();
+        var stowed = new Vector3(0, -.30f, -.27f);
+        var eyepieces = new Vector3(0, -.008f, -.105f);
+        return lens * new Transform3D(Basis.Identity, stowed.Lerp(eyepieces, Mathf.SmoothStep(0, 1, ObservationAmount)));
+    }
+
+    public override void _Process(double delta)
+    {
+        if (ObservationAmount > 0 && IsInstanceValid(_player)) _glasses.GlobalTransform = GlassesPose();
+    }
+
+    internal bool ObservationContact(KeeperHand hand, out KeeperHandContact contact)
+    {
+        var pose = GlassesPose();
+        float sign = hand == KeeperHand.Left ? -1 : 1;
+        var basis = KeeperArmSolver.SurfaceBasis(hand, pose.Basis.X * sign, pose.Basis.Y);
+        contact = new(new Transform3D(basis, pose * new Vector3(sign * .077f, 0, -.006f)), KeeperGrip.Cylinder, .035f, 0);
+        return true;
+    }
+
+    internal bool DoorContact(KeeperHand hand, out KeeperHandContact contact)
+    {
+        contact = default;
+        if (!DoorInWorld) return false;
+        contact = _door.PalmContact(hand, _player.GlobalPosition);
+        return true;
     }
 
     internal PatrolInteractionChoice DoorChoice()
@@ -103,6 +147,10 @@ public partial class PatrolStormInteraction : Node
         if (amount == ObservationAmount) return;
         ObservationAmount = amount;
         if (IsInstanceValid(_reticle)) _reticle.SetRaised(amount);
+        _glasses.Visible = amount > 0;
+        // Once the eyepieces meet the lens, the existing optical mask supplies the view through them.
+        uint layers = amount > .72f ? 1u << 17 : 1u;
+        foreach (var mesh in _glassParts) mesh.Layers = layers;
     }
 
     private void OnDoorLeaving()

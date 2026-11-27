@@ -1,0 +1,36 @@
+[gd_scene format=3]
+
+[sub_resource type="StandardMaterial3D" id="enamel"]
+albedo_color = Color(0.18, 0.24, 0.22, 1)
+metallic = 0.44
+roughness = 0.61
+
+[sub_resource type="BoxMesh" id="pedestal"]
+material = SubResource("enamel")
+size = Vector3(0.070, 1, 0.063)
+
+[sub_resource type="BoxMesh" id="plate"]
+material = SubResource("enamel")
+size = Vector3(0.21, 0.182, 0.045)
+
+[sub_resource type="CylinderMesh" id="foot"]
+material = SubResource("enamel")
+top_radius = 0.085
+bottom_radius = 0.102
+height = 0.038
+radial_segments = 16
+rings = 1
+
+[node name="Pedestal" type="Node3D"]
+
+[node name="Face" type="MeshInstance3D" parent="."]
+position = Vector3(0, 0, -0.034)
+mesh = SubResource("plate")
+
+[node name="Stem" type="MeshInstance3D" parent="."]
+position = Vector3(0, -0.50, -0.060)
+mesh = SubResource("pedestal")
+
+[node name="Foot" type="MeshInstance3D" parent="."]
+position = Vector3(0, -0.985, -0.060)
+mesh = SubResource("foot")

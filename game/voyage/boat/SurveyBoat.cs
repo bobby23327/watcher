@@ -104,6 +104,7 @@ public partial class SurveyBoat : RigidBody3D
         var (force, torque) = _buoyancy.Evaluate(pose, linear, angular, _surfaceHeight, nearby ? null : _remoteWater.Height, delta);
         var helm = nearby && !holdPosition ? drive.Clamp(-Vector2.One, Vector2.One) : Vector2.Zero;
         var input = Mooring == BoatMooring.Free ? helm : Vector2.Zero;
+        _feedback.PresentLever(helm.Y);
         if (nearby) _propeller.Observe(pose, _surfaceHeight, delta);
         var (driveForce, driveTorque) = _holdingPosition ? default : Navigate(pose, Xz(linear), angular.Y, input, water, delta, nearby);
         force += driveForce;
@@ -244,6 +245,8 @@ public partial class SurveyBoat : RigidBody3D
     }
 
     internal bool SupportsDeckStance(Vector3 point) => DeckProfile.SupportsStance(GlobalTransform.AffineInverse() * point);
+
+    internal KeeperHandContact HelmContact(KeeperHand hand) => _feedback.HelmContact(hand);
 
     public bool TryAnchor()
     {

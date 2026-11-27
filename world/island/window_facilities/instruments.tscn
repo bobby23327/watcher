@@ -23,8 +23,10 @@ scale = Vector3(0.70, 0.70, 0.70)
 position = Vector3(-94.21, 22.02, -12)
 
 [node name="PickupTest" type="Marker3D" parent="." node_paths=PackedStringArray("Mechanism")]
-position = Vector3(-95.29, 24.95, -12)
+position = Vector3(-94.73, 23.38, -12)
+rotation = Vector3(0, 1.570796, 0)
 script = ExtResource("test")
+StandHeight = 1.38
 Test = 2
 Mechanism = NodePath("../AcousticMirror")
 Sample = ExtResource("sample")
@@ -38,8 +40,9 @@ scale = Vector3(0.78, 0.78, 0.78)
 position = Vector3(44, 36.02, -50.02)
 
 [node name="CalibrationTest" type="Marker3D" parent="." node_paths=PackedStringArray("Mechanism")]
-position = Vector3(43.97, 37.25, -51.16)
+position = Vector3(43.97, 37.35, -50.54)
 script = ExtResource("test")
+StandHeight = 1.35
 Test = 3
 Mechanism = NodePath("../CalibrationNeedle")
 Sample = ExtResource("sample")
@@ -64,8 +67,9 @@ light_energy = 0.59
 omni_range = 2.14
 
 [node name="RecorderTest" type="Marker3D" parent="WeatherShelter/ScopeWindow" node_paths=PackedStringArray("Mechanism")]
-position = Vector3(0, 0.27, 0.12)
+position = Vector3(0, 0.015, 0.51)
 script = ExtResource("test")
+StandHeight = 1.355
 Test = 4
 Mechanism = NodePath("../PhosphorSpill")
 Sample = ExtResource("sample")

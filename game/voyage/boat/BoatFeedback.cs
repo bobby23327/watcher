@@ -29,6 +29,7 @@ public partial class BoatFeedback : Node3D
     private ShaderMaterial _wash;
     private float _power;
     private MeshInstance3D _wheel;
+    private HandControl _throttle;
     private Basis _wheelAtCenter;
     private float _wheelAngle;
     private float _wheelSpeed;
@@ -39,6 +40,8 @@ public partial class BoatFeedback : Node3D
         _wake = GetNode<MeshInstance3D>("PropellerWash");
         _wash = (ShaderMaterial)_wake.MaterialOverride;
         _wheel = GetNode<MeshInstance3D>("../Launch/SteeringWheel");
+        _throttle = GetNode<HandControl>("../Throttle");
+        _throttle.SetDemand(.5f);
         _wheelAtCenter = _wheel.Basis;
         _engine.Stream = EngineLoop();
         PrepareImpactVoice();
@@ -76,6 +79,22 @@ public partial class BoatFeedback : Node3D
         TurnWheel(steering * WheelLock, delta);
         PresentEngine(speed, throttle, wake.PropellerGrip, delta);
         PresentWash(wake.WashStrength);
+    }
+
+    internal void PresentLever(float throttle) => _throttle.SetDemand(.5f + .5f * throttle);
+
+    internal KeeperHandContact HelmContact(KeeperHand hand)
+    {
+        if (hand == KeeperHand.Right) return _throttle.Contact(hand);
+        const float radius = .184f;
+        // Slide the palm around the rim near full lock instead of crossing the pilot's other arm.
+        float slip = _wheelAngle - Mathf.Clamp(_wheelAngle, -.78f, .78f);
+        var rim = new Vector3(-.88f, .475f, 0).Normalized().Rotated(Vector3.Back, slip) * radius;
+        var pose = _wheel.GetGlobalTransformInterpolated();
+        var normal = (pose.Basis * rim).Normalized();
+        var fingers = -pose.Basis.Z.Normalized();
+        var palm = new Transform3D(KeeperArmSolver.SurfaceBasis(hand, normal, fingers), pose * rim);
+        return new KeeperHandContact(palm, KeeperGrip.Cylinder, .018f, 0f);
     }
 
     internal void PlayImpact(BoatSlam impact)

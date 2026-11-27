@@ -118,6 +118,12 @@ internal sealed class PatrolInteraction : IDisposable
     private readonly ScopedSceneNodes _facilities;
     private VoyageRuntime _voyage;
     private FacilityBench _focusedBench;
+    private FacilityBench _activeBench;
+    private KeeperHand _workingHand, _doorHand;
+    private bool _gripping, _wasPushing;
+    private float _returnTime, _tuningTime, _pendingControlTravel;
+    private const float ContactSeconds = .85f;
+    private const float TravelPerRadian = 2.2f;
 
     internal PatrolInteraction(PatrolPlayer player, WatchStation station, PatrolStormInteraction storm)
     {
@@ -133,6 +139,7 @@ internal sealed class PatrolInteraction : IDisposable
     }
 
     internal bool HasVoyage => _voyage != null;
+    internal bool AllowsHandInput => _voyage == null || _voyage.AllowsHandInput;
     internal string Prompt { get; private set; } = "";
 
     private IEnumerable<string> NonemptyPrompts()
@@ -215,6 +222,7 @@ internal sealed class PatrolInteraction : IDisposable
         foreach (var binding in _bindings) Advance(binding);
         var doorFocus = _use.PressedSources == 0 ? _use.Focus : _use.Held;
         _storm.PresentInteraction(_use.Held.Kind, doorFocus.Kind == PatrolInteractionKind.PushDoor);
+        UpdateHandContacts((float)_player.GetPhysicsProcessDeltaTime());
         FocusBench(_equipment.Focus.Target as FacilityBench);
         RefreshPrompt();
     }
@@ -237,10 +245,89 @@ internal sealed class PatrolInteraction : IDisposable
         }
         else
         {
-            if (pending.Target is FacilityBench bench) bench.Operate();
-            else _voyage.ExecuteInteraction(pending.Kind);
+            if (pending.Target is FacilityBench bench) StartBench(bench, binding.PressedSources > 0);
+            else
+            {
+                _voyage.ExecuteInteraction(pending.Kind);
+                if (pending.Kind == PatrolInteractionKind.TuneBearing) _tuningTime = ContactSeconds;
+            }
             ReadFocus();
         }
+    }
+
+    private void StartBench(FacilityBench bench, bool held)
+    {
+        ClearBench();
+        _activeBench = bench;
+        _workingHand = FreeHand(bench.GlobalPosition);
+        _returnTime = ContactSeconds;
+        _gripping = held;
+        if (held) bench.BeginGrip();
+        else bench.Operate();
+    }
+
+    private KeeperHand FreeHand(Vector3 position)
+    {
+        bool leftFree = _player.Hands.GetHeld(KeeperHand.Left) == null;
+        bool rightFree = _player.Hands.GetHeld(KeeperHand.Right) == null;
+        if (leftFree != rightFree) return leftFree ? KeeperHand.Left : KeeperHand.Right;
+        return _player.ToLocal(position).X < 0 ? KeeperHand.Left : KeeperHand.Right;
+    }
+
+    private void UpdateHandContacts(float dt)
+    {
+        _tuningTime = _player.Piloting ? Mathf.Max(0, _tuningTime - dt) : 0;
+        if (_storm.PushingDoor && !_wasPushing) _doorHand = FreeHand(_storm.DoorGripPosition);
+        _wasPushing = _storm.PushingDoor;
+        if (_activeBench == null) return;
+        if (_equipment.Focus.Target != _activeBench || _use.Held.Offered)
+        {
+            ClearBench();
+            return;
+        }
+        if (_gripping && _pendingControlTravel != 0)
+        {
+            _activeBench.Drag(_pendingControlTravel);
+            _pendingControlTravel = 0;
+        }
+        if (_gripping && _equipment.PressedSources == 0)
+        {
+            _activeBench.EndGrip(false);
+            _gripping = false;
+        }
+        if (!_gripping) _returnTime -= dt;
+        if (_returnTime <= 0) ClearBench();
+    }
+
+    internal bool DragControl(Vector2 radians)
+    {
+        if (_player.Piloting) return _player.DragHelm(radians);
+        if (!_gripping || _equipment.PressedSources == 0 || _activeBench == null) return false;
+        _pendingControlTravel += (radians.X - radians.Y) * TravelPerRadian;
+        return true;
+    }
+
+    internal bool TryContact(KeeperHand hand, out KeeperHandContact contact)
+    {
+        contact = default;
+        if (_player.Observation > 0) return _storm.ObservationContact(hand, out contact);
+        if (_storm.PushingDoor && hand == _doorHand) return _storm.DoorContact(hand, out contact);
+        if (_tuningTime > 0 && _player.Piloting && hand == KeeperHand.Right && _voyage != null)
+            contact = _voyage.Boat.BearingReceiver.TunerContact(hand);
+        else if (_activeBench != null && GodotObject.IsInstanceValid(_activeBench) && !_activeBench.IsQueuedForDeletion() && hand == _workingHand)
+            contact = _activeBench.Contact(hand);
+        else return false;
+        return true;
+    }
+
+    private void ClearBench()
+    {
+        if (_gripping && GodotObject.IsInstanceValid(_activeBench) && _activeBench.IsInsideTree() && !_activeBench.IsQueuedForDeletion())
+            _activeBench.EndGrip(true);
+        _activeBench = null;
+        _gripping = false;
+        _returnTime = 0;
+        _pendingControlTravel = 0;
     }
 
     private void ReadFocus()
@@ -260,6 +347,10 @@ internal sealed class PatrolInteraction : IDisposable
 
     internal void Cancel()
     {
+        ClearBench();
+        _wasPushing = false;
+        _tuningTime = 0;
+        _player.ReleaseHelmGrips();
         foreach (var binding in _bindings) binding.Clear();
         _storm.CancelInteraction();
         FocusBench(null);
@@ -285,6 +376,7 @@ internal sealed class PatrolInteraction : IDisposable
 
     private void ForgetTarget(Node3D target)
     {
+        if (ReferenceEquals(_activeBench, target)) ClearBench();
         foreach (var binding in _bindings)
         {
             if (ReferenceEquals(binding.Focus.Target, target)) binding.Focus = default;

@@ -1,0 +1,75 @@
+[gd_scene format=3]
+
+[sub_resource type="StandardMaterial3D" id="wrap"]
+albedo_color = Color(0.13, 0.16, 0.15, 1)
+roughness = 0.7
+
+[sub_resource type="StandardMaterial3D" id="brass"]
+albedo_color = Color(0.52, 0.38, 0.22, 1)
+metallic = 0.76
+roughness = 0.40
+
+[sub_resource type="StandardMaterial3D" id="glass"]
+albedo_color = Color(0.055, 0.13, 0.13, 1)
+metallic = 0.48
+roughness = 0.1
+
+[sub_resource type="CylinderMesh" id="tube"]
+material = SubResource("wrap")
+top_radius = 0.026
+bottom_radius = 0.040
+height = 0.136
+radial_segments = 32
+rings = 1
+
+[sub_resource type="TorusMesh" id="rim"]
+material = SubResource("brass")
+inner_radius = 0.033
+outer_radius = 0.041
+rings = 32
+ring_segments = 8
+
+[sub_resource type="CylinderMesh" id="lens"]
+material = SubResource("glass")
+top_radius = 0.035
+bottom_radius = 0.035
+height = 0.003
+radial_segments = 32
+rings = 1
+
+[sub_resource type="BoxMesh" id="bridge"]
+material = SubResource("brass")
+size = Vector3(0.088, 0.016, 0.041)
+
+[node name="FieldGlasses" type="Node3D"]
+top_level = true
+physics_interpolation_mode = 2
+
+[node name="LeftTube" type="MeshInstance3D" parent="."]
+position = Vector3(-0.048, 0, 0)
+rotation = Vector3(1.5707963, 0, 0)
+mesh = SubResource("tube")
+
+[node name="LeftRim" type="MeshInstance3D" parent="LeftTube"]
+position = Vector3(0, -0.068, 0)
+mesh = SubResource("rim")
+
+[node name="Objective" type="MeshInstance3D" parent="LeftTube"]
+position = Vector3(0, -0.0685, 0)
+mesh = SubResource("lens")
+
+[node name="RightTube" type="MeshInstance3D" parent="."]
+position = Vector3(0.048, 0, 0)
+rotation = Vector3(1.5707963, 0, 0)
+mesh = SubResource("tube")
+
+[node name="RightRim" type="MeshInstance3D" parent="RightTube"]
+position = Vector3(0, -0.068, 0)
+mesh = SubResource("rim")
+
+[node name="Objective" type="MeshInstance3D" parent="RightTube"]
+position = Vector3(0, -0.0685, 0)
+mesh = SubResource("lens")
+
+[node name="Bridge" type="MeshInstance3D" parent="."]
+mesh = SubResource("bridge")

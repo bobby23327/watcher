@@ -208,14 +208,14 @@ internal sealed partial class VoyageRuntime : Node3D
     {
         EnforceBoatBounds();
         var position = _boat.GlobalPosition;
-        var axes = _player.Piloting && HasPatrolInput ? PatrolControls.ReadAxes() : Vector2.Zero;
+        var drive = _player.Piloting && AllowsHandInput ? _player.HelmDrive() : Vector2.Zero;
         bool nearby = position.DistanceSquaredTo(_player.GlobalPosition) <= NearBoatMeters * NearBoatMeters;
         var velocity = _boat.VelocityXZ;
         Vector2 loss = _lastBoatVelocity - velocity;
         if (loss.LengthSquared() >= HullHitSpeedLoss * HullHitSpeedLoss)
             _boundary.RecordContact(_frame.ChartPoint(Xz(position)), position.Y, BoundaryHullContact, loss);
         _lastBoatVelocity = velocity;
-        _boat.Step(delta, new(axes.X, -axes.Y), nearby, holdPosition);
+        _boat.Step(delta, drive, nearby, holdPosition);
     }
 
     private void EnforceBoatBounds()

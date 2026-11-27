@@ -2,6 +2,7 @@
 
 [ext_resource type="Script" path="res://game/voyage/instruments/IslandBearingReceiver.cs" id="receiver"]
 [ext_resource type="PackedScene" path="res://world/harbour/models/island_bearing_receiver.gltf" id="housing"]
+[ext_resource type="PackedScene" path="res://world/island/window_facilities/dial_hand_control.tscn" id="knob"]
 
 [sub_resource type="SystemFont" id="TubeFont"]
 font_names = PackedStringArray("Consolas", "DejaVu Sans Mono", "monospace")
@@ -11,6 +12,11 @@ font_weight = 700
 script = ExtResource("receiver")
 
 [node name="Housing" parent="." instance=ExtResource("housing")]
+
+[node name="Tuner" parent="." instance=ExtResource("knob")]
+position = Vector3(0.129, -0.022, 0.003)
+scale = Vector3(0.68, 0.68, 0.68)
+GripRadius = 0.020
 
 [node name="Callsign" type="Label3D" parent="."]
 position = Vector3(0.039, 0.0115, 0.0048)

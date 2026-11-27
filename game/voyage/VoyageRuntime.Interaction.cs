@@ -20,6 +20,7 @@ internal sealed partial class VoyageRuntime
     internal bool AllowsInteractionInput => HasPatrolInput &&
         (_pending == null ? _waitingForShore || _player.HasControlInput : _loadingSeconds >= RestoreWarningSeconds);
     internal bool CanRetryShore => _waitingForShore && !_stream.RequiredReady(_frame.ChartPoint(Xz(_player.GlobalPosition)));
+    internal bool AllowsHandInput => HasPatrolInput && _pending == null && !_waitingForShore && _player.HasControlInput;
 
     internal void ClearPendingInteraction()
     {

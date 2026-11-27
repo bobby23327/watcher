@@ -29,6 +29,9 @@ public partial class PatrolPlayer
         _onFootParent ??= GetParent();
         MountUnder(helm);
         _helm = helm;
+        _helmBoat = helm.GetParent()?.GetParent() as SurveyBoat;
+        ReleaseHelmGrips();
+        HandPlacementSerial++;
         Transform = Transform3D.Identity;
         Lens.TopLevel = false;
         Lens.PhysicsInterpolationMode = PhysicsInterpolationModeEnum.On;
@@ -59,6 +62,8 @@ public partial class PatrolPlayer
         MountUnder(_onFootParent);
         _onFootParent = null;
         _helm = null;
+        _helmBoat = null;
+        ReleaseHelmGrips();
         Lens.TopLevel = true;
         Lens.PhysicsInterpolationMode = PhysicsInterpolationModeEnum.Off;
         _collider.SetDeferred(CollisionShape3D.PropertyName.Disabled, false);

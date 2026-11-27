@@ -1,0 +1,67 @@
+using Godot;
+
+public readonly record struct KeeperHandContact(Transform3D WorldPalm, KeeperGrip Grip, float Radius, float Press);
+
+public partial class PatrolPlayer
+{
+    private SurveyBoat _helmBoat;
+    private const float ContactReach = .735f;
+    private bool _wheelGrab, _leverGrab;
+    private Vector2 _handDrive;
+
+    internal bool HandleHelmUse(KeeperHand hand, bool pressed)
+    {
+        if (pressed && (!Piloting || !HasControlInput || _helmBoat == null)) return false;
+        ref bool grabbed = ref (hand == KeeperHand.Left ? ref _wheelGrab : ref _leverGrab);
+        if (pressed == grabbed) return grabbed;
+        grabbed = pressed;
+        var axes = pressed ? PatrolControls.ReadAxes() : Vector2.Zero;
+        if (hand == KeeperHand.Left) _handDrive.X = axes.X;
+        else _handDrive.Y = -axes.Y;
+        return true;
+    }
+
+    internal void ReleaseHelmGrips()
+    {
+        _wheelGrab = _leverGrab = false;
+        _handDrive = Vector2.Zero;
+    }
+
+    internal bool DragHelm(Vector2 radians)
+    {
+        const float steeringGain = 1.30f, throttleGain = 1.8f;
+        if (!_wheelGrab && !_leverGrab) return false;
+        if (_wheelGrab) _handDrive.X = Mathf.Clamp(_handDrive.X + radians.X * steeringGain, -1, 1);
+        if (_leverGrab) _handDrive.Y = Mathf.Clamp(_handDrive.Y - radians.Y * throttleGain, -1, 1);
+        return true;
+    }
+
+    internal Vector2 HelmDrive()
+    {
+        var axes = PatrolControls.ReadAxes();
+        return new(_wheelGrab && Mathf.IsZeroApprox(axes.X) ? _handDrive.X : axes.X,
+            _leverGrab && Mathf.IsZeroApprox(axes.Y) ? _handDrive.Y : -axes.Y);
+    }
+
+    internal bool TryGetDeviceHand(KeeperHand hand, out KeeperHandContact contact)
+    {
+        contact = default;
+        if (!HasControlInput) return false;
+        if (_climb.Active) return _climb.TryRung(hand, out contact) && CanTouch(hand, contact);
+        if (_interaction != null && _interaction.TryContact(hand, out contact)) return CanTouch(hand, contact);
+        if (Piloting && _helmBoat != null)
+        {
+            contact = _helmBoat.HelmContact(hand);
+            return CanTouch(hand, contact);
+        }
+        return false;
+    }
+
+    private bool CanTouch(KeeperHand hand, KeeperHandContact contact)
+    {
+        float side = hand == KeeperHand.Left ? -1 : 1;
+        var shoulder = new Vector3(side * .19f, PostureHeight - .185f, .105f);
+        var worldShoulder = GetGlobalTransformInterpolated() * shoulder;
+        return worldShoulder.DistanceSquaredTo(contact.WorldPalm.Origin) <= ContactReach * ContactReach;
+    }
+}

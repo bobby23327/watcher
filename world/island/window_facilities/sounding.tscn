@@ -46,8 +46,9 @@ position = Vector3(0.05, 0.92, 0.91)
 metadata/fixture_id = &"hydrophone_winch"
 
 [node name="Checkout" type="Marker3D" parent="HydrophoneWinch" node_paths=PackedStringArray("Mechanism")]
-position = Vector3(0.05, 1.30, 0.91)
+position = Vector3(0.05, 1.30, 1.08)
 script = ExtResource("test")
+StandHeight = 1.30
 Test = 1
 Mechanism = NodePath("../../HydrophoneCable")
 Sample = ExtResource("sample")
