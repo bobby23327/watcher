@@ -61,6 +61,8 @@
 
 正常航行时，贴水泡沫、细水束和水珠由两舷独立发出，随浪高、相对水速和风变化。水束大轮廓用带光流和六向受光的序列帧，细水珠继续按弹道运动。越浪飞沫在实际船首、双舷、船尾的舷缘采样，用越缘水高、上升速度与来浪坡度控制卷沫和水雾。喷溅受船壳遮挡，迁移原点时随整片海面平移。[船周破浪](../../game/voyage/boat/BoatBreakingSpray.cs) · [定向受光与图集](../tasks/boat-spray-relight.md)
 
+船首拍浪时，两束水冠各自朝舷外翻卷。根部沿拍浪弹道运动，水片中段向船首鼓出，迎向镜头的水平偏转从根部到浪尖逐渐增加，上限约 14°。环绕对照冻结同一次拍浪，每转 5° 用同一对实例绘制新旧形状。[360° 环绕对照](../media/bow-impact-orbit.webp) · [三个典型角度](../media/bow-impact-angles.png)
+
 船壳和甲板下的空间沿烘焙截面裁水。外浪即使高于凹下的后甲板，也要先越过可进水的舷缘。船附近以 **30 Hz** 在 **15×33** 的局部格网推进进水前缘，各入口可先后进水。主海面在前缘到达的甲板上方连续盖过船身。退浪后，甲板材质按保留的浅水量显示薄层反光和下坡流水，薄水排干后留下湿痕。格网跟随船壳，原点迁移保留进水与薄水历史。[甲板进水与退水](../../game/voyage/boat/BoatDeckFlood.cs) · [主海面裁切](../../world/weather/launch_waterline.gdshaderinc)
 
 船上和海里的镜头共用水线、折射、水下散射、镜片湿膜和浸没音频。共享海面在小艇附近返回含进水前缘的真实水深，近裁面被水面切过时显示半浸没，眼位没入水下后按潜深处理画面和声音。座椅继续负责驾驶，脚下有甲板支撑时继续步行，离船下水则按游泳规则移动。[水深查询](../../world/weather/Ocean.Voyage.cs) · [风雨镜头](storm-effects.md#水线湿膜与玩家风暴镜头)
@@ -117,6 +119,7 @@ New-Item -ItemType Directory -Force .godot/voyage-export | Out-Null
 & .\tools\godot.ps1 --headless --script res://tests/BoatDeckFloodTest.cs
 & .\tools\godot.ps1 --rendering-driver d3d12 --resolution 800x450 --audio-driver Dummy --fixed-fps 60 --script res://tests/BoatDeckFloodRender.cs -- --capture
 & .\tools\godot.ps1 --rendering-driver d3d12 --resolution 640x360 --audio-driver Dummy --fixed-fps 60 --script res://tests/BoatSprayRender.cs '--' '--capture'
+& .\tools\godot.ps1 --rendering-driver d3d12 --resolution 640x360 --audio-driver Dummy --fixed-fps 60 --script res://tests/BoatSprayRender.cs '--' '--bow-orbit'
 & .\tools\godot.ps1 --rendering-driver d3d12 --resolution 1280x720 --audio-driver Dummy --fixed-fps 60 --script res://tests/BoatSprayHalfRender.cs
 & .\tools\godot.ps1 --headless --script res://world/voyage/authoring/VoyageContentTest.cs
 ```

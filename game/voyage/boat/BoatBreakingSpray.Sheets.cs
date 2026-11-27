@@ -85,7 +85,10 @@ public partial class BoatBreakingSpray
         var contact = new Contact(point, side, 0f, strength, port);
         var flight = Flight(contact, aft, drift, 1.3f + strength * 1.5f, 0.8f);
         var size = new Vector2(1.1f + strength, 0.9f + 1.2f * strength);
-        EmitAir(anchor, point, flight, size, time, ImpactSheetLifetime, Tile.OverwashCurl, port, Mathf.Sqrt(strength));
+        // Both sheets share a texture axis from port to starboard. The seed mirrors the port curl.
+        var across = port ? -side : side;
+        var basis = new Basis(across * size.X, Vector3.Up * size.Y, flight);
+        _sheets.Emit(anchor, point, basis, time, ImpactSheetLifetime, Seed(Tile.BowImpactCurl, port), Mathf.Sqrt(strength));
         EmitBeads(anchor, contact, aft, drift, time);
     }
 

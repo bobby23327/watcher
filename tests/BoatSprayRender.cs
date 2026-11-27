@@ -23,6 +23,12 @@ public partial class BoatSprayRender : AsyncSceneTest
         if (RenderingServer.GetRenderingDevice() == null)
             throw new InvalidOperationException("Boat spray regression requires Forward+ graphics.");
         PrepareScene();
+        if (Array.IndexOf(OS.GetCmdlineUserArgs(), "--bow-orbit") >= 0)
+        {
+            await CaptureBowOrbit();
+            Quit();
+            return;
+        }
         await CheckBreakingSpray();
         await CheckBowImpact();
         await CheckPerimeterOvertop();
@@ -103,7 +109,13 @@ public partial class BoatSprayRender : AsyncSceneTest
             throw new InvalidOperationException("Breaking spray must move between frames at a steady sailing speed.");
         AdvanceBoat(96, 0f);
         using var settled = await Frame("sides-cleared");
-        RequireDry(dry, settled, "Spray persisted after the boat stopped");
+        RequireEmptySpray("A spray batch was still active after stopping");
+        // Compare at the same instant so lights on the boat cannot register as lingering spray.
+        var sprayRoot = _boat.GetNode<BoatBreakingSpray>("BreakingSpray");
+        sprayRoot.Hide();
+        using var noSpray = await Frame();
+        sprayRoot.Show();
+        RequireDry(noSpray, settled, "Spray persisted after the boat stopped");
         await CheckOffsetWave(dry);
     }
 
@@ -150,17 +162,67 @@ public partial class BoatSprayRender : AsyncSceneTest
 
     private async Task CheckBowImpact()
     {
-        const float ImpactStrength = 0.8f;
-        const int ExpectedBilateralSheets = 2;
-        var spray = _boat.GetNode<BoatBreakingSpray>("BreakingSpray");
-        var sheets = spray.GetNode<MultiMeshInstance3D>("Sheets");
-        spray.EmitBowImpact(Offshore + new Vector3(0f, 0.13f, -3.1f), ImpactStrength);
-        AdvanceBoat(12, 0f);
-        if (sheets.Multimesh.VisibleInstanceCount != ExpectedBilateralSheets)
-            throw new InvalidOperationException("A single bow impact must emit one water sheet on each side.");
+        EmitBowPair();
         using var impact = await Frame("bow-slap");
         AdvanceBoat(96, 0f);
         RequireEmptySpray("Bow impact spray persisted after the pulse had expired.");
+    }
+
+    private MultiMesh EmitBowPair()
+    {
+        var spray = _boat.GetNode<BoatBreakingSpray>("BreakingSpray");
+        var sheets = spray.GetNode<MultiMeshInstance3D>("Sheets").Multimesh;
+        spray.EmitBowImpact(Offshore + new Vector3(0f, 0.13f, -3.1f), 0.8f);
+        AdvanceBoat(12, 0f);
+        if (sheets.VisibleInstanceCount != 2) throw new InvalidOperationException("Expected two bow sheets.");
+        return sheets;
+    }
+
+    private async Task CaptureBowOrbit()
+    {
+        const int Views = 72;
+        var sheets = EmitBowPair();
+        var spray = _boat.GetNode<BoatBreakingSpray>("BreakingSpray");
+        spray._Process(0);
+        spray.SetProcess(false);
+        var frozen = new[] { sheets.GetInstanceCustomData(0), sheets.GetInstanceCustomData(1) };
+        var target = Offshore + new Vector3(0f, 0.95f, -2.9f);
+        _eye.Projection = Camera3D.ProjectionType.Perspective;
+        _eye.Fov = 35f;
+        for (int i = 0; i < Views; i++)
+        {
+            float angle = Mathf.Tau * i / Views;
+            var offset = new Vector3(7.6f * Mathf.Sin(angle), 3.5f, -7.6f * Mathf.Cos(angle));
+            _eye.LookAtFromPosition(target + offset, target);
+            _eye.ResetPhysicsInterpolation();
+            SetBowShape(sheets, frozen, BoatBreakingSpray.Tile.OverwashCurl);
+            using var before = await Frame();
+            SetBowShape(sheets, frozen, BoatBreakingSpray.Tile.BowImpactCurl);
+            using var after = await Frame();
+            SaveOrbitFrame(before, i, "before");
+            SaveOrbitFrame(after, i, "after");
+            if (i == 0 && Compare(before, after, new Rect2(0, 0, 1, 1)).Changed < 80)
+                throw new InvalidOperationException("Bow-on silhouettes should differ at the same impact age.");
+        }
+        GD.Print($"Captured {Views} paired bow views from a single frozen impact.");
+    }
+
+    private static void SetBowShape(MultiMesh sheets, Color[] frozen, BoatBreakingSpray.Tile tile)
+    {
+        for (int i = 0; i < frozen.Length; i++)
+        {
+            var data = frozen[i];
+            if (Mathf.FloorToInt(data.B) != (int)BoatBreakingSpray.Tile.BowImpactCurl)
+                throw new InvalidOperationException("Expected the dedicated bow impact shape.");
+            data.B = (int)tile + (data.B - Mathf.Floor(data.B));
+            sheets.SetInstanceCustomData(i, data);
+        }
+    }
+
+    private static void SaveOrbitFrame(Image image, int index, string variant)
+    {
+        if (image.SavePng($"res://.godot/bow-orbit-{index:D2}-{variant}.png") != Error.Ok)
+            throw new IOException("Cannot write bow orbit frame.");
     }
 
     private async Task CheckOffsetWave(Image dry)

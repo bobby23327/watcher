@@ -43,7 +43,7 @@ public partial class BoatBreakingSpray : Node3D
 
     [Export] public Texture2D Atlas { get; set; }
 
-    private enum Tile { Fan, Streak, Foam, Beads, OverwashCurl, OverwashPlume, OverwashFoam, OverwashMist }
+    internal enum Tile { Fan, Streak, Foam, Beads, OverwashCurl, OverwashPlume, OverwashFoam, OverwashMist, BowImpactCurl }
     private readonly record struct Contact(Vector3 Point, Vector3 Outward, float Slope, float Strength, bool Port);
     private readonly record struct OverwashStation(float Z, Vector3 Normal, Tile AirTile);
 

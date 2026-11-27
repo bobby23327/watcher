@@ -13,6 +13,11 @@ const float BEADS = 3.0;
 const float OVERWASH_CURL = 4.0;
 const float OVERWASH_PLUME = 5.0;
 const float OVERWASH_MIST = 7.0;
+const float BOW_IMPACT_CURL = 8.0;
+const float BOW_TIP_TURN = 0.25; // Maximum horizontal turn at the lip, in radians.
+const float BOW_OUTWARD_LEAN = 0.38;
+const float BOW_AFT_SWEEP = 0.30;
+const float BOW_CAMBER = 0.28; // Depth of the bowed sheet as a fraction of its width.
 const float GRAVITY = 9.81;
 const float PLATING_FADE_IN = 0.015;
 const float PLATING_FADE_OUT = 0.085;
@@ -37,30 +42,61 @@ vec3 film_position(vec3 quad_vertex, mat4 model, float age, float life) {
 			+ vec3(0.0, -0.1 * life * life, 0.0);
 }
 
-vec3 air_position(vec3 quad_vertex, mat4 model, mat4 view, float age, float duration, float tile, float seed, out mat3 frame) {
-	vec3 transport = model[2].xyz;
+vec3 bow_sheet_offset(vec3 vertex, mat4 model, mat4 view, vec3 eye_ray, float side, out mat3 frame) {
+	vec3 right = normalize(model[0].xyz);
+	vec3 up = vec3(0.0, 1.0, 0.0);
+	vec3 outward = right * side;
+	vec3 across = normalize(right + side * BOW_AFT_SWEEP * cross(right, up));
+	vec3 front = cross(across, up);
+	vec3 eye_world = eye_ray * mat3(view);
+	// A two-sided sheet can turn towards either face without flipping as the camera passes behind it.
+	float turn = -2.0 * BOW_TIP_TURN * dot(eye_world, across) * dot(eye_world, front);
+	float height = vertex.y + SHEET_ROOT_RISE;
+	float tip = clamp(height, 0.0, 1.0);
+	float angle = turn * tip;
+	vec3 width = across * cos(angle) + front * sin(angle);
+	vec3 rise = up + outward * BOW_OUTWARD_LEAN * tip;
+	vec3 lit_width = across * cos(turn) + front * sin(turn);
+	vec3 normal = normalize(cross(lit_width, up + outward * BOW_OUTWARD_LEAN));
+	frame = mat3(view) * mat3(lit_width, cross(normal, lit_width), normal);
+	// The middle of the fan leads its wings, so even a grazing view still shows a strip of water.
+	float bow = BOW_CAMBER * (1.0 - 4.0 * vertex.x * vertex.x) * smoothstep(0.0, 0.45, tip);
+	return mat3(view) * ((width * vertex.x - front * bow) * length(model[0].xyz) + rise * height * length(model[1].xyz));
+}
+
+mat3 air_billboard(vec3 velocity_view, float tile, float seed) {
 	bool mist = tile == OVERWASH_MIST;
 	bool curl = tile == FAN || tile == OVERWASH_CURL;
-	float gravity = GRAVITY * (mist ? 0.28 : (tile == STREAK || tile == OVERWASH_PLUME ? 0.56 : 1.0));
-	if (sheet_spray) gravity *= 0.45;
-	float lift = gravity * duration * (tile == BEADS || mist ? 0.55 : 0.50);
-	vec3 flight = model[3].xyz + transport * age + vec3(0.0, (lift - 0.5 * gravity * age) * age, 0.0);
-	vec3 position_view = (view * vec4(flight, 1.0)).xyz;
-	vec3 velocity_view = (view * vec4(transport.x, lift - gravity * age, transport.z, 0.0)).xyz;
 	vec2 along = normalize(velocity_view.xy + vec2(0.001, 0.002));
 	// The larger fan retains its upright silhouette as it breaks into traveling streaks and beads.
 	if (curl || mist) along = normalize(mix(vec2(0.0, 1.0), along, mist ? 0.35 : 0.45));
 	float lean = (seed - 0.5) * (tile == STREAK ? 0.66 : 0.84);
 	along = mat2(vec2(cos(lean), sin(lean)), vec2(-sin(lean), cos(lean))) * along;
 	vec2 across = vec2(along.y, -along.x);
-	frame = mat3(vec3(across, 0.0), vec3(along, 0.0), vec3(0.0, 0.0, 1.0));
-	vec2 size = vec2(length(model[0].xyz), length(model[1].xyz));
+	return mat3(vec3(across, 0.0), vec3(along, 0.0), vec3(0.0, 0.0, 1.0));
+}
+
+vec3 air_position(vec3 quad_vertex, mat4 model, mat4 view, bool perspective, float age, float duration, float tile, float seed, out mat3 frame) {
+	vec3 transport = model[2].xyz;
+	bool mist = tile == OVERWASH_MIST;
+	float gravity = GRAVITY * (mist ? 0.28 : (tile == STREAK || tile == OVERWASH_PLUME ? 0.56 : 1.0));
+	if (sheet_spray) gravity *= 0.45;
+	float lift = gravity * duration * (tile == BEADS || mist ? 0.55 : 0.50);
+	vec3 flight = model[3].xyz + transport * age + vec3(0.0, (lift - 0.5 * gravity * age) * age, 0.0);
+	vec3 position_view = (view * vec4(flight, 1.0)).xyz;
 	float life = age / duration;
 	float growth = mix(0.64 + seed * 0.29, mist ? 1.56 : 1.14, smoothstep(0.0, 0.68, life));
+	if (tile == BOW_IMPACT_CURL) {
+		vec3 eye = perspective ? -position_view / max(length(position_view), 0.0001) : vec3(0.0, 0.0, 1.0);
+		return position_view + growth * bow_sheet_offset(quad_vertex, model, view, eye, mix(1.0, -1.0, flip_u), frame);
+	}
+	frame = air_billboard(mat3(view) * vec3(transport.x, lift - gravity * age, transport.z), tile, seed);
+	vec2 size = vec2(length(model[0].xyz), length(model[1].xyz));
+	bool curl = tile == FAN || tile == OVERWASH_CURL;
 	bool crest = tile == OVERWASH_CURL || tile == OVERWASH_PLUME;
 	float heel = crest ? mix(0.44, 0.16, life) : (curl ? 0.26 * (1.0 - smoothstep(0.0, 0.62, life)) : 0.0);
 	if (sheet_spray) heel = SHEET_ROOT_RISE;
-	position_view.xy += growth * (across * quad_vertex.x * size.x + along * (quad_vertex.y + heel) * size.y);
+	position_view.xy += growth * (frame[0].xy * quad_vertex.x * size.x + frame[1].xy * (quad_vertex.y + heel) * size.y);
 	return position_view;
 }
 
@@ -83,7 +119,8 @@ void vertex() {
 	} else if (surface_foam) {
 		VERTEX = (VIEW_MATRIX * vec4(film_position(VERTEX, MODEL_MATRIX, age, life), 1.0)).xyz;
 	} else {
-		VERTEX = air_position(VERTEX, MODEL_MATRIX, VIEW_MATRIX, age, data.y, tile, texture_phase, orientation);
+		VERTEX = air_position(VERTEX, MODEL_MATRIX, VIEW_MATRIX, PROJECTION_MATRIX[3].w == 0.0,
+				age, data.y, tile, texture_phase, orientation);
 	}
 	spray_frame = orientation;
 	hull_point = (launch_hull_from_world * (INV_VIEW_MATRIX * vec4(VERTEX, 1.0))).xyz;
