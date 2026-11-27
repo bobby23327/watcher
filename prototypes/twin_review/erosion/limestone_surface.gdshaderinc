@@ -108,8 +108,8 @@ void fragment() {
 	} else {
 		RADIANCE = vec4(0.0);
 	}
-	land_sun_visibility = solar_cloud_transmission(world, solar_direction);
+	land_sun_visibility = surface_directional_transmission(world, solar_direction);
 	land_specular = SPECULAR;
-	IRRADIANCE = land_sky_fill(NORMAL, INV_VIEW_MATRIX);
+	IRRADIANCE = land_sky_fill(NORMAL, INV_VIEW_MATRIX, world);
 #endif
 }

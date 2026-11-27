@@ -132,9 +132,10 @@ void fragment() {
 	vec3 to_eye = normalize(CAMERA_POSITION_WORLD - lip_world);
 	float fresnel = 1.0 - sea_surface_transmission(abs(dot(macro_normal, to_eye)));
 	vec3 reflected = reflect(-to_eye, macro_normal);
-	vec3 sky = sea_sky_radiance(reflected, ROUGHNESS, squall, 0.0) * smoothstep(-0.18, 0.22, reflected.y);
+	sea_wall_skylight = wall_sky_transmission(lip_world.xz * 0.001);
+	vec3 sky = sea_sky_radiance(wall_reflection_ray(reflected, lip_world, CAMERA_POSITION_WORLD), ROUGHNESS, squall, 0.0, sea_wall_skylight) * smoothstep(-0.18, 0.22, reflected.y);
 	sky *= sea_sky_geometry_visibility(coast, reflected, ROUGHNESS);
-	EMISSION = sea_sky_fill * ALBEDO + sky * fresnel * (1.0 - froth);
+	EMISSION = sea_sky_fill * (sea_wall_skylight / cloud_wall_light_carriers.z) * ALBEDO + sky * fresnel * (1.0 - froth);
 	sea_sun_visibility = sea_cloud_transmission(lip_world);
 	ALPHA = connected * smoothstep(0.04, 0.42, lip_energy) * (0.085 + 0.90 * froth);
 }

@@ -40,6 +40,7 @@ public partial class MaritimeLight : WorldEnvironment, ISerializationListener
     private OmniLight3D _channelLight;
     private float _lastFlash;
     private float _cloudIrradiance;
+    private float _wallSkylight = 1f;
     private const float ChannelLightEnergy = 4200f;
     private int _strike;
     private LightningPulse _lastPulse;
@@ -195,7 +196,7 @@ public partial class MaritimeLight : WorldEnvironment, ISerializationListener
             float strength = SolarContactStrength * Mathf.Clamp(Sun.LightEnergy / OpaqueSunEnergy, 0f, 1f);
             _contactShadows.Publish(Environment.GetRid(), _lastSolarDirection, strength);
         }
-        _aerialPass?.Publish(Environment, Clouds, _atmosphere?.UsesAerialCompositor == true);
+        _aerialPass?.Publish(Environment, Clouds, _atmosphere?.UsesAerialCompositor == true, _wallSkylight);
         var shadows = _cloudShadows is { CanCapture: true } ? _cloudShadows.Capture() : default;
         _cloudRenderer.Publish(Clouds, Environment, shadows, beam);
     }
@@ -266,6 +267,21 @@ public partial class MaritimeLight : WorldEnvironment, ISerializationListener
         Environment.AmbientLightEnergy = Environment.AmbientLightEnergy * (1f - 0.30f * shade) + scattered;
         Environment.FogLightEnergy *= 1f - 0.32f * shade;
         Environment.FogSkyAffect = _clearSkyFog * (1f - 0.91f * shade);
+    }
+
+    internal void ApplyWallCarriers(Vector3 carriers, float nearby)
+    {
+        const float HorizonSkyFraction = 0.87f;
+        const float ClearAirFogRelief = 0.83f;
+        _wallSkylight = carriers.Z;
+        Sun.LightEnergy *= carriers.X;
+        Moon.LightEnergy *= carriers.Y;
+        Environment.AmbientLightEnergy *= carriers.Z;
+        Environment.FogLightEnergy *= carriers.Z;
+        // The distant horizon must follow the storm in the direction being viewed. A uniform sunlit
+        // fog would otherwise completely hide the moving shadow, several kilometres ahead of the eye.
+        Environment.FogAerialPerspective = Mathf.Lerp(Environment.FogAerialPerspective, HorizonSkyFraction, nearby) * carriers.Z;
+        Environment.FogDensity *= 1f - ClearAirFogRelief * nearby * carriers.Z;
     }
 
     internal void IlluminateDischarge(LightningStrike strike, LightningPulse pulse)

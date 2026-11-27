@@ -22,6 +22,12 @@ public partial class SeaCloudShadows : Node, ISerializationListener
     private static class Uniform
     {
         internal static readonly StringName SolarDirection = "solar_direction";
+        internal static readonly StringName WallFront = "cloud_wall_front";
+        internal static readonly StringName WallMotion = "cloud_wall_motion";
+        internal static readonly StringName WallCarriers = "cloud_wall_light_carriers";
+        internal static readonly StringName WallMoon = "cloud_wall_moon_direction";
+        internal static readonly StringName WallOpenFill = "cloud_wall_open_fill";
+        internal static readonly StringName NeighborCount = "storm_neighbor_count";
         internal static readonly StringName Active = "sea_cloud_active";
         internal static readonly StringName NearActive = "sea_cloud_near_active";
         internal static readonly StringName Center = "sea_cloud_center_xz";
@@ -72,6 +78,15 @@ public partial class SeaCloudShadows : Node, ISerializationListener
     private static readonly StringName[] TransportParameters =
         { "cloud_drift", "cell_axis", "storm_cell", "anvil_slip", "compact_cell", "mammatus_cover", "rain_slope", "pouch_field",
           "mammatus_patch_count", "mammatus_patches", "mammatus_feather_km", "hp_forward", "hp_rear", "hp_hook" };
+    private static readonly StringName[] NeighborParameters =
+        ["storm_neighbor_cells", "storm_neighbor_frames", "storm_neighbor_forward", "storm_neighbor_rear", "storm_neighbor_hook"];
+    private const float WallShadowStepKm = 0.0015f;
+    private const float WallCarrierRelativeTolerance = 0.012f;
+    private const float WallMoonDirectionCosine = 0.999997f;
+    private const float WallFillChange = 0.004f;
+    private Vector4 _lastWallFront, _lastWallChart;
+    private Vector3 _wallCarriers = Vector3.One, _lastWallMoon;
+    private Color _lastWallFill;
     private Vector3 _lastSun;
     private Vector2 _center;
     private float _sampleAge, _realAge;
@@ -95,6 +110,44 @@ public partial class SeaCloudShadows : Node, ISerializationListener
         }
     }
 
+    internal void SetCloudWall(Vector4 front, Vector4 motion)
+    {
+        // The receiver field bends with chart position and seed, independently of the billow clock.
+        motion.Z = 0f;
+        if (motion == _lastWallChart && front.W == _lastWallFront.W && front.X == _lastWallFront.X &&
+            front.Y == _lastWallFront.Y && Mathf.Abs(front.Z - _lastWallFront.Z) < WallShadowStepKm) return;
+        _lastWallFront = front;
+        _lastWallChart = motion;
+        _receivers.Set(Uniform.WallFront, front);
+        _receivers.Set(Uniform.WallMotion, motion);
+    }
+
+    internal Vector3 SetWallLighting(Vector3 carriers, Vector3 moonDirection, Color openFill)
+    {
+        // Sample at roughly one percent steps. A light and its compensation always use the same value.
+        if (carriers != _wallCarriers)
+        {
+            var tolerance = _wallCarriers * WallCarrierRelativeTolerance;
+            var error = (carriers - _wallCarriers).Abs();
+            if (carriers == Vector3.One || error.X > tolerance.X || error.Y > tolerance.Y || error.Z > tolerance.Z)
+            {
+                _wallCarriers = carriers;
+                _receivers.Set(Uniform.WallCarriers, carriers);
+            }
+        }
+        if (_lastWallMoon.Dot(moonDirection) < WallMoonDirectionCosine)
+        {
+            _lastWallMoon = moonDirection;
+            _receivers.Set(Uniform.WallMoon, moonDirection);
+        }
+        if (Mathf.Abs(_lastWallFill.R - openFill.R) + Mathf.Abs(_lastWallFill.G - openFill.G) + Mathf.Abs(_lastWallFill.B - openFill.B) > WallFillChange)
+        {
+            _lastWallFill = openFill;
+            _receivers.SetLand(Uniform.WallOpenFill, new Vector3(openFill.R, openFill.G, openFill.B));
+        }
+        return _wallCarriers;
+    }
+
     internal void ApplySkyDiffuse(Vector3 mean, Vector3 east, Vector3 up, Vector3 south, float strength)
     {
         if (!mean.IsFinite() || !east.IsFinite() || !up.IsFinite() || !south.IsFinite())
@@ -111,7 +164,17 @@ public partial class SeaCloudShadows : Node, ISerializationListener
     public override void _EnterTree()
     {
         ConnectSignals();
+        if (_lastWallFront.W > 0f) RestoreWallReceivers();
         if (_station != null) BindIsland(_station);
+    }
+
+    private void RestoreWallReceivers()
+    {
+        _receivers.Set(Uniform.WallFront, _lastWallFront);
+        _receivers.Set(Uniform.WallMotion, _lastWallChart);
+        _receivers.Set(Uniform.WallCarriers, _wallCarriers);
+        _receivers.Set(Uniform.WallMoon, _lastWallMoon);
+        _receivers.SetLand(Uniform.WallOpenFill, new Vector3(_lastWallFill.R, _lastWallFill.G, _lastWallFill.B));
     }
 
     public override void _ExitTree()
@@ -371,11 +434,19 @@ public partial class SeaCloudShadows : Node, ISerializationListener
         target.Pass.SetShaderParameter(Uniform.Clock, frame.Clock);
         target.Pass.SetShaderParameter(Uniform.ProjectionCenter, frame.Center);
         target.Pass.SetShaderParameter(Uniform.ProjectionHeight, height);
-        foreach (var parameter in TransportParameters)
+        CopyTransport(target.Pass, TransportParameters);
+        using var count = _sky.GetShaderParameter(Uniform.NeighborCount);
+        target.Pass.SetShaderParameter(Uniform.NeighborCount, count);
+        if (count.VariantType == Variant.Type.Int && count.AsInt32() > 0) CopyTransport(target.Pass, NeighborParameters);
+        target.View.RenderTargetUpdateMode = SubViewport.UpdateMode.Once;
+    }
+
+    private void CopyTransport(ShaderMaterial target, StringName[] parameters)
+    {
+        foreach (var parameter in parameters)
         {
             using var value = _sky.GetShaderParameter(parameter);
-            target.Pass.SetShaderParameter(parameter, value);
+            target.SetShaderParameter(parameter, value);
         }
-        target.View.RenderTargetUpdateMode = SubViewport.UpdateMode.Once;
     }
 }

@@ -33,14 +33,18 @@ vec3 rough_sea_sky(sampler2D atlas, sampler2D prefiltered, vec2 uv, float roughn
 	return mix(lower, upper, blend);
 }
 
-vec3 sea_sky_radiance(vec3 ray, float roughness, float storm, float calm) {
+vec3 sea_sky_radiance(vec3 ray, float roughness, float storm, float calm, float horizon_gain) {
 	const float HORIZON_BLEND_HEIGHT = 0.045;
-	if (!sea_sky_bound || ray.y <= 0.0) return maritime_atmosphere(ray, storm, calm);
+	if (!sea_sky_bound || ray.y <= 0.0) return maritime_atmosphere(ray, storm, calm) * horizon_gain;
 	vec2 uv = sea_sky_coordinates(ray);
 	vec3 sky = rough_sea_sky(sea_sky_current, sea_sky_current_ggx, uv, roughness, sea_sky_current_filtered);
 	if (sea_sky_blend < 1.0)
 		sky = mix(rough_sea_sky(sea_sky_previous, sea_sky_previous_ggx, uv, roughness, sea_sky_previous_filtered),
 				sky, sea_sky_blend);
 	if (ray.y >= HORIZON_BLEND_HEIGHT) return sky;
-	return mix(maritime_atmosphere(ray, storm, calm), sky, smoothstep(0.0, HORIZON_BLEND_HEIGHT, ray.y));
+	return mix(maritime_atmosphere(ray, storm, calm) * horizon_gain, sky, smoothstep(0.0, HORIZON_BLEND_HEIGHT, ray.y));
+}
+
+vec3 sea_sky_radiance(vec3 ray, float roughness, float storm, float calm) {
+	return sea_sky_radiance(ray, roughness, storm, calm, 1.0);
 }

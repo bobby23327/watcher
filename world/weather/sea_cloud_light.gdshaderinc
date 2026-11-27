@@ -1,7 +1,9 @@
 #include "res://world/weather/solar_cloud_projection.gdshaderinc"
 #include "res://world/weather/solar_surface_brdf.gdshaderinc"
+#include "res://world/weather/cloud_wall_receiver.gdshaderinc"
 
 varying float sea_sun_visibility;
+varying float sea_wall_skylight;
 #ifdef LOCAL_WATER_SCATTER
 varying float sea_lamp_column;
 #endif
@@ -20,12 +22,12 @@ float aerated_diffuse(float cosine, float water_brdf, bool sun) {
 #endif
 
 float sea_cloud_transmission(vec3 surface) {
-	return solar_cloud_transmission(surface, sea_scatter_to_sun);
+	return surface_directional_transmission(surface, sea_scatter_to_sun);
 }
 
 vec3 sea_water_radiance(SeaMedium medium, vec3 source, vec3 bed, vec2 view_and_column_m, float solar_multiplier) {
 	// Cloud compensation can exceed one when the island is darker than the water.
-	float solar_transmission = solar_multiplier * solar_cloud_reference_gain(sea_scatter_to_sun);
+	float solar_transmission = solar_multiplier * (solar_cloud_reference_gain(sea_scatter_to_sun) * cloud_wall_light_carriers.x);
 	return sea_water_column_radiance(medium, source, bed, view_and_column_m, solar_transmission);
 }
 
@@ -35,7 +37,7 @@ void light() {
 		SPECULAR_LIGHT += ATTENUATION * LIGHT_COLOR * LIGHT_AREA_SPECULAR_MULTIPLIER * SPECULAR_AMOUNT;
 	} else {
 		float nl = max(dot(NORMAL, LIGHT), 0.0);
-		bool sun = LIGHT_IS_DIRECTIONAL && dot(normalize(LIGHT), mat3(VIEW_MATRIX) * sea_scatter_to_sun) > SOLAR_DIRECTION_MATCH;
+		bool sun = LIGHT_IS_DIRECTIONAL && surface_celestial_light(LIGHT, mat3(VIEW_MATRIX), sea_scatter_to_sun);
 		vec3 incident = LIGHT_COLOR * (ATTENUATION * (sun ? sea_sun_visibility : 1.0));
 		vec3 half_direction = (LIGHT + VIEW) / max(length(LIGHT + VIEW), 1e-5);
 		float nv = max(dot(NORMAL, VIEW), 0.0001), nh = clamp(dot(NORMAL, half_direction), 0.0, 1.0);

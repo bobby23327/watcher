@@ -24,6 +24,10 @@ public partial class CrestFronts : MultiMeshInstance3D
         "sea_sky_previous_ggx", "sea_sky_current_ggx", "sea_sky_previous_filtered", "sea_sky_current_filtered",
         "atmosphere_mode", "atmosphere_sky_view", "atmosphere_perceptual_palette"
     ];
+    private static readonly StringName WallFront = "cloud_wall_front";
+    private static readonly StringName[] WallInputs =
+        ["cloud_wall_motion", "cloud_wall_light_carriers", "cloud_wall_moon_direction"];
+    private bool _hadWall;
     private CrestFrontTracker _tracker;
     private CrestFrontField _field;
     private readonly CrestSegment[] _activeSegments = new CrestSegment[CrestFrontTracker.Capacity];
@@ -270,6 +274,7 @@ public partial class CrestFronts : MultiMeshInstance3D
 
     private void SyncLip(ShaderMaterial water)
     {
+        CopyWallLighting(water);
         CopyParameter(water, "coast_from_world");
         foreach (var parameter in LipLighting)
             CopyParameter(water, parameter);
@@ -286,9 +291,20 @@ public partial class CrestFronts : MultiMeshInstance3D
                 CopyParameter(water, parameter);
     }
 
+    private void CopyWallLighting(ShaderMaterial water)
+    {
+        using var front = water.GetShaderParameter(WallFront);
+        bool active = front.VariantType == Variant.Type.Vector4 && front.AsVector4().W > 0f;
+        if (!active && !_hadWall) return;
+        _hadWall = active;
+        _lip.SetShaderParameter(WallFront, front);
+        _beachLip.SetShaderParameter(WallFront, front);
+        foreach (var name in WallInputs) CopyParameter(water, name);
+    }
+
     private void CopyParameter(ShaderMaterial water, StringName parameter)
     {
-        var value = water.GetShaderParameter(parameter);
+        using var value = water.GetShaderParameter(parameter);
         _lip.SetShaderParameter(parameter, value);
         _beachLip.SetShaderParameter(parameter, value);
     }
