@@ -16,8 +16,8 @@ DeveloperSurveyPath = "res://survey/survey_module.tscn"
 EnableVoyage = true
 
 [node name="PlayerStart" type="Marker3D" parent="."]
-position = Vector3(0, 22.04, 5.14)
-rotation = Vector3(-0.22, -2.68, 0)
+position = Vector3(-42, 1.66, 51.65)
+rotation = Vector3(0.705, -0.157, 0)
 gizmo_extents = 0.7
 
 [node name="Player" parent="." instance=ExtResource("3")]
@@ -83,9 +83,8 @@ Shore = NodePath("../WatchStation/Weather/Sea/Surf")
 Beacon = NodePath("../WatchStation/LighthouseSite/Lighthouse/Beacon")
 
 [node name="SettingsView" type="Marker3D" parent="."]
-position = Vector3(-40.87, -4.38, 33.04)
+position = Vector3(-101, 14, 116)
 script = ExtResource("observation")
-Title = "灯塔外景"
-Facility = NodePath("LighthouseSite")
-Sightline = Vector3(0, 9.27, 0)
-FieldOfView = 38.0
+Title = "岩窗与峰顶灯塔"
+Sightline = Vector3(-38, 54, -1)
+FieldOfView = 64.0

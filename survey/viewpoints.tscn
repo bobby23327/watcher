@@ -5,11 +5,11 @@
 [node name="Viewpoints" type="Node3D"]
 
 [node name="Headland" type="Marker3D" parent="."]
-position = Vector3(45, 46, 122)
+position = Vector3(24, 6, 211)
 script = ExtResource("1")
 Title = "双岛全景"
-Sightline = Vector3(-17, 17, 10)
-FieldOfView = 34.0
+Sightline = Vector3(-23, 44, -8)
+FieldOfView = 55.0
 
 [node name="LanternApproach" type="Marker3D" parent="."]
 position = Vector3(-8, 4.4, 12)
@@ -87,11 +87,11 @@ Enclosed = true
 WalkFromEye = true
 
 [node name="OpenWater" type="Marker3D" parent="."]
-position = Vector3(-68, 4.9, 20)
+position = Vector3(-101, 14, 116)
 script = ExtResource("1")
-Title = "外海低视角"
-Sightline = Vector3(-8, 12, 0)
-FieldOfView = 57.0
+Title = "海上看穿空岩拱"
+Sightline = Vector3(-42, 50, -1)
+FieldOfView = 64.0
 
 [node name="OffshoreBuoy" type="Marker3D" parent="."]
 position = Vector3(-8, 3.7, 5)
@@ -118,44 +118,41 @@ Sightline = Vector3(0, 1.55, 0.9)
 FieldOfView = 47.0
 
 [node name="BridgeCrossing" type="Marker3D" parent="."]
-position = Vector3(0, 1.62, 0)
+position = Vector3(-37, 31.67, -44)
 script = ExtResource("1")
-Title = "西南悬索木桥"
-Facility = NodePath("BasaltIsland/RopeBridge/MainLanding")
-TargetMarker = NodePath("../OuterLanding")
-FieldOfView = 69.0
+Title = "海峡高桥"
+Sightline = Vector3(-34, 68, 1)
+FieldOfView = 74.0
 WalkFromEye = true
 
 [node name="TidalStrand" type="Marker3D" parent="."]
-position = Vector3(-5.5, 3.24, 26.4)
+position = Vector3(53, 2.35, -118)
 script = ExtResource("1")
-Title = "南湾潮滩"
-Sightline = Vector3(-26, 3.7, 23)
+Title = "潮洞入口"
+Sightline = Vector3(35, 1.4, -111)
 FieldOfView = 70.0
 WalkFromEye = true
 
 [node name="ReefDive" type="Marker3D" parent="."]
-position = Vector3(-16.3, -3.8, 43.5)
+position = Vector3(-36, -3.8, -47)
 script = ExtResource("1")
 Title = "近岸潜水点"
-Sightline = Vector3(-21.1, -5.25, 41.4)
+Sightline = Vector3(-59, -4, -50)
 FieldOfView = 72.0
 WalkFromEye = true
 
 [node name="OuterLookout" type="Marker3D" parent="."]
-position = Vector3(0, 1.64, 0)
+position = Vector3(44, 37.67, -49)
 script = ExtResource("1")
 Title = "副岛瞭望岩台"
-Facility = NodePath("BasaltIsland/Satellite/LookoutCentre")
-Sightline = Vector3(42.4, 1.3, -33.1)
+Sightline = Vector3(-12.45, 108, -6.65)
 FieldOfView = 60.0
 WalkFromEye = true
 
 [node name="WindPines" type="Marker3D" parent="."]
-position = Vector3(0, 1.62, 0)
+position = Vector3(-34.38, 60.32, -13.9)
 script = ExtResource("1")
-Title = "西鞍草凹与风剪松"
-Facility = NodePath("BasaltIsland/DeviceSites/WestSaddle")
-Sightline = Vector3(3.5, -0.55, 4.0)
+Title = "背海山径折返点"
+Sightline = Vector3(-52, 50, -1)
 FieldOfView = 65.0
 WalkFromEye = true
