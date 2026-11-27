@@ -14,7 +14,7 @@ public partial class CoastalImpactCellsTest : AsyncSceneTest
 
     protected override Task RunTest()
     {
-        var bed = CoastTestSurvey.Load();
+        var bed = CoastTestSurvey.LoadSouthBay();
         var edges = new List<(Vector2, Vector2)>();
         AddRectangle(edges, Pile, Vector2.One * 0.32f);
         AddRectangle(edges, Wall, new Vector2(8, 1));

@@ -4,7 +4,8 @@ enum Run { TIMING, CAPTURE, MASK, REPLAY, SOURCES }
 enum Probe { FRESH = 1, SHORE, FILM, CORE }
 enum ReplaySea { BREEZE, STORM }
 
-const STATION := preload("res://world/watch_station.tscn")
+const STATION := preload("res://tests/shared/former_watch/station.tscn")
+const SOUTH_BAY_SURVEY := preload("res://tests/shared/former_watch/survey.tres")
 const SURFACE := preload("res://world/weather/ocean.gdshader")
 const BASELINE_PATH := "res://.godot/foam_ab/baseline.gdshader"
 const OUTPUT_PATH := "res://.godot/foam_ab"
@@ -105,6 +106,7 @@ func set_up_station() -> bool:
 	view.add_child(eye)
 	eye.make_current()
 	station = STATION.instantiate()
+	station.get_node("Weather/Sea").Survey = SOUTH_BAY_SURVEY
 	station.InitialWeather = replay_sea
 	view.add_child(station)
 	if station.Clock.SetHour(AFTERNOON_HOUR) != OK:

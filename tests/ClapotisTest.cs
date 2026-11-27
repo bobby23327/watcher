@@ -62,7 +62,7 @@ public partial class ClapotisTest : AsyncSceneTest
 
     private void CheckSurveyedFaces(Vector4[] row)
     {
-        var bed = CoastTestSurvey.Load();
+        var bed = CoastTestSurvey.LoadFormer();
         var station = new Node3D();
         var surface = new MeshInstance3D();
         var horizon = GD.Load<PackedScene>("res://world/weather/horizon.tscn").Instantiate();

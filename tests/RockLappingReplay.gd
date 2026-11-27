@@ -1,7 +1,7 @@
 extends "res://tests/OceanFoamAB.gd"
 
-const BED: Image = preload("res://world/weather/coastal_bed.res")
-const SURVEY: Resource = preload("res://world/weather/island_survey_grid.tres")
+const BED: Image = preload("res://tests/shared/former_watch/coastal_bed.res")
+const SURVEY: Resource = preload("res://tests/shared/former_watch/island_survey_grid.tres")
 const CLIFF_Z := 4.0
 const EAST_OUTWARD := Vector2.RIGHT
 const MASK_OUTPUT := """

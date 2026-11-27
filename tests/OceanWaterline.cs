@@ -57,6 +57,7 @@ public partial class OceanWaterline : AsyncSceneTest
             throw new System.NotSupportedException("The waterline comparison requires a rendering device with a floating-point render target.");
         }
         _sea = Ocean.Instantiate<global::Ocean>();
+        _sea.Survey = CoastTestSurvey.FormerDefinition;
         Root.AddChild(_sea);
         _sea.SetProcess(false);
         _sea.SetOffshoreRise(0f);
@@ -157,7 +158,7 @@ public partial class OceanWaterline : AsyncSceneTest
 
     private async Task<float> MeasureOffshoreWaterline()
     {
-        float domain = CoastTestSurvey.Definition.Soundings.GetWidth() * CoastTestSurvey.Definition.Grid.CellMeters;
+        float domain = _sea.Survey.Soundings.GetWidth() * _sea.Survey.Grid.CellMeters;
         _sea.SetOffshoreRise(8f);
         BindSurfaceInputs();
         _probe.SetShaderParameter("domain_meters", domain);

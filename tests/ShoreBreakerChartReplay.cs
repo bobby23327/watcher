@@ -20,7 +20,7 @@ public partial class ShoreBreakerChartReplay : AsyncSceneTest
         using var ribbons = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, UseColors = true, UseCustomData = true };
         var field = new CrestFrontField();
         var image = CpuImage(field);
-        var bed = CoastTestSurvey.Load();
+        var bed = CoastTestSurvey.LoadFormer();
         int segments = ReplaySurvey(bed, 0, WaveBarrierSegments.Empty, ribbons, field, image, hash);
         segments += ReplaySurvey(bed, 5.5f, WaveBarrierSegments.Empty, ribbons, field, image, hash);
         var wall = new WaveBarrierSegments([(new(-32, 17), new(30, 35))]);

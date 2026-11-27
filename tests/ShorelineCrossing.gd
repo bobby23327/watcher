@@ -1,6 +1,6 @@
 extends "res://tests/OceanFoamAB.gd"
 
-const BED: Image = preload("res://world/weather/coastal_bed.res")
+const BED: Image = preload("res://tests/shared/former_watch/coastal_bed.res")
 const BEACH_X := -10.0
 const PROFILE_GRADE := 0.10
 const PROFILE_DEPTH_M := 0.04

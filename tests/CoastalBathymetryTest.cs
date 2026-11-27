@@ -40,8 +40,9 @@ public partial class CoastalBathymetryTest : AsyncSceneTest
 
     protected override async Task RunTest()
     {
-        var bed = CoastTestSurvey.Load();
+        var bed = CoastTestSurvey.LoadSouthBay();
         CheckSurvey(bed);
+        CheckWindowCoast(CoastTestSurvey.Load());
         CheckOffsetSurvey();
         CheckWavePath(bed);
         CheckRaisedWave(bed);
@@ -53,6 +54,18 @@ public partial class CoastalBathymetryTest : AsyncSceneTest
             await CompareGpu(bed);
         GD.Print("Surveyed coastal bathymetry and finite-depth packets passed.");
         Quit();
+    }
+
+    private static void CheckWindowCoast(CoastalBathymetry bed)
+    {
+        var berth = bed.Sample(new(-42, 55.2f));
+        var strait = bed.Sample(new(-37, -44));
+        var cave = bed.ShoreProfile(new(42, -114), 0);
+        var refuge = bed.ShoreProfile(new(27, -109), 0);
+        var beach = bed.ShoreProfile(new(-63.5f, 46.5f), 0);
+        if (berth.X < 5 || strait.X < 8 || cave.Depth is < 0.65f or > 1.1f || refuge.Depth > -0.7f ||
+            beach.Depth > -1.3f || beach.Rock > 0.01f)
+            throw new InvalidOperationException("The window chart lost its berth, fairway, tide cave or dry sand landing.");
     }
 
     private static void CheckOffsetSurvey()

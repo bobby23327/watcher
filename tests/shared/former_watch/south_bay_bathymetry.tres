@@ -1,0 +1,12 @@
+[gd_resource type="Resource" script_class="CoastSurveyDefinition" format=3]
+
+[ext_resource type="Script" path="res://world/weather/CoastSurveyDefinition.cs" id="schema"]
+[ext_resource type="Image" path="res://world/voyage/legacy_watch/coastal_bed.res" id="soundings"]
+[ext_resource type="Image" path="res://tests/shared/former_watch/south_bay_shore_distance.res" id="shore"]
+[ext_resource type="Resource" path="res://tests/shared/former_watch/island_survey_grid.tres" id="grid"]
+
+[resource]
+script = ExtResource("schema")
+Soundings = ExtResource("soundings")
+ShoreDistance = ExtResource("shore")
+Grid = ExtResource("grid")
