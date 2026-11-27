@@ -5,9 +5,35 @@ using System.Collections.Generic;
 internal sealed class ShoreSprayViewLayers : IDisposable
 {
     // Bits above the twenty public layers keep the shared-world capture out of ordinary cameras.
-    internal const uint Capture = 1u << 21;
-    internal const uint NativeAuxiliary = 1u << 23;
-    private const uint PrivateLayers = Capture | NativeAuxiliary;
+    internal enum Source { Coast, Launch }
+    private const uint CoastCapture = 1u << 21, CoastAuxiliary = 1u << 23;
+    private const uint LaunchCapture = 1u << 26, LaunchAuxiliary = 1u << 27;
+    internal const uint CaptureMask = CoastCapture | LaunchCapture;
+    private const uint AuxiliaryMask = CoastAuxiliary | LaunchAuxiliary;
+    private const uint PrivateLayers = CaptureMask | AuxiliaryMask;
+
+    internal readonly record struct VisibleSources(uint Coast, uint Launch)
+    {
+        internal bool IsEmpty => (Coast | Launch) == 0;
+
+        internal VisibleSources Include(Source source, uint layers) => source switch
+        {
+            Source.Coast => this with { Coast = Coast | layers },
+            Source.Launch => this with { Launch = Launch | layers },
+            _ => throw new ArgumentOutOfRangeException(nameof(source)),
+        };
+
+        internal uint CaptureFor(uint mask) =>
+            Overlap(mask, Coast, CoastCapture) | Overlap(mask, Launch, LaunchCapture);
+
+        internal uint AuxiliaryFor(uint mask) =>
+            Overlap(mask, Coast, CoastAuxiliary) | Overlap(mask, Launch, LaunchAuxiliary);
+
+        private static uint Overlap(uint mask, uint visible, uint layer) => (mask & visible) == 0 ? 0 : layer;
+    }
+
+    internal static uint CaptureLayer(Source source) => source == Source.Coast ? CoastCapture : LaunchCapture;
+    internal static uint AuxiliaryLayer(Source source) => source == Source.Coast ? CoastAuxiliary : LaunchAuxiliary;
 
     private readonly SceneTree _tree;
     private readonly HashSet<Camera3D> _cameras = new();
@@ -24,7 +50,7 @@ internal sealed class ShoreSprayViewLayers : IDisposable
         _tree.NodeRemoved += Unregister;
     }
 
-    internal void Apply(Camera3D eye, Camera3D capture, uint visibleLayers)
+    internal void Apply(Camera3D eye, Camera3D capture, VisibleSources visible)
     {
         var world = eye.GetWorld3D();
         foreach (var camera in _cameras)
@@ -35,30 +61,29 @@ internal sealed class ShoreSprayViewLayers : IDisposable
                 ClearCamera(camera);
                 continue;
             }
-            bool native = camera != eye && (camera.CullMask & visibleLayers) != 0;
-            uint mask = native ? camera.CullMask | NativeAuxiliary : camera.CullMask & ~NativeAuxiliary;
+            uint native = camera == eye ? 0 : visible.AuxiliaryFor(camera.CullMask & ~PrivateLayers);
+            uint mask = (camera.CullMask & ~AuxiliaryMask) | native;
             if (mask == camera.CullMask) continue;
-            _borrowedCameras.TryAdd(camera, camera.CullMask & NativeAuxiliary);
+            _borrowedCameras.TryAdd(camera, camera.CullMask & AuxiliaryMask);
             camera.CullMask = mask;
         }
-        foreach (var light in _lights) SetLightLayers(light, eye, world, visibleLayers);
+        foreach (var light in _lights) SetLightLayers(light, eye, world, visible);
     }
 
-    private void SetLightLayers(Light3D light, Camera3D eye, World3D world, uint visibleLayers)
+    private void SetLightLayers(Light3D light, Camera3D eye, World3D world, VisibleSources visible)
     {
         if (light.GetWorld3D() != world)
         {
             ClearLight(light);
             return;
         }
-        bool affectsSurf = (light.LightCullMask & visibleLayers) != 0;
         bool seenByEye = (light.Layers & eye.CullMask & ~PrivateLayers) != 0;
-        uint instances = light.Layers & ~Capture;
-        if (affectsSurf && seenByEye) instances |= Capture;
-        uint illumination = light.LightCullMask & ~PrivateLayers;
-        if (affectsSurf) illumination |= PrivateLayers;
+        uint publicMask = light.LightCullMask & ~PrivateLayers;
+        uint capture = visible.CaptureFor(publicMask);
+        uint instances = (light.Layers & ~CaptureMask) | (seenByEye ? capture : 0);
+        uint illumination = publicMask | capture | visible.AuxiliaryFor(publicMask);
         if (instances == light.Layers && illumination == light.LightCullMask) return;
-        _borrowedLights.TryAdd(light, (light.Layers & Capture, light.LightCullMask & PrivateLayers));
+        _borrowedLights.TryAdd(light, (light.Layers & CaptureMask, light.LightCullMask & PrivateLayers));
         if (instances != light.Layers) light.Layers = instances;
         if (illumination != light.LightCullMask) light.LightCullMask = illumination;
     }
@@ -84,13 +109,13 @@ internal sealed class ShoreSprayViewLayers : IDisposable
     private void ClearCamera(Camera3D camera)
     {
         if (_borrowedCameras.Remove(camera, out uint saved))
-            camera.CullMask = (camera.CullMask & ~NativeAuxiliary) | saved;
+            camera.CullMask = (camera.CullMask & ~AuxiliaryMask) | saved;
     }
 
     private void ClearLight(Light3D light)
     {
         if (!_borrowedLights.Remove(light, out var saved)) return;
-        light.Layers = (light.Layers & ~Capture) | saved.Render;
+        light.Layers = (light.Layers & ~CaptureMask) | saved.Render;
         light.LightCullMask = (light.LightCullMask & ~PrivateLayers) | saved.Illuminate;
     }
 

@@ -72,6 +72,7 @@ public partial class BoatBreakingSpray : Node3D
             CoastalSubmersion.AirborneMask, CulledDistance);
         _sheets = new(this, "Sheets", CreateSheetMesh(), CreateSheetMaterial(shader), SheetCapacity,
             CoastalSubmersion.AirborneMask, CulledDistance);
+        ApplySheetResolution();
         SetProcess(false);
     }
 
@@ -121,6 +122,7 @@ public partial class BoatBreakingSpray : Node3D
         _foam.Advance(time, hullFromWorld);
         _air.Advance(time, hullFromWorld);
         _sheets.Advance(time, hullFromWorld);
+        PresentCapturedSheets(time, hullFromWorld);
     }
 
     private void EmitFromMotion(Transform3D pose, Vector3 velocity, Vector2 flow, Vector2 wind,

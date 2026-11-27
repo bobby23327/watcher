@@ -13,6 +13,7 @@ internal sealed class BoatBreakingSprayBatch
     private readonly MultiMeshInstance3D _instance;
     private readonly MultiMesh _mesh;
     private readonly ShaderMaterial _material;
+    private readonly Mesh _fullGeometry;
     private readonly int _capacity;
     private readonly float[] _buffer;
     private Projection _lastHullPose;
@@ -22,6 +23,8 @@ internal sealed class BoatBreakingSprayBatch
     private int _nextSlot;
     private int _submitted;
     private bool _dirty;
+    private MultiMeshInstance3D _roots;
+    private MultiMesh _rootMesh;
 
     [StructLayout(LayoutKind.Sequential)]
     private struct Slot
@@ -48,6 +51,7 @@ internal sealed class BoatBreakingSprayBatch
     }
 
     internal bool Active => _submitted > 0;
+    internal MultiMeshInstance3D Instance => _instance;
 
     internal BoatBreakingSprayBatch(Node3D parent, string name, Mesh geometry,
         ShaderMaterial material, int capacity, uint layers, float viewDistance)
@@ -55,6 +59,7 @@ internal sealed class BoatBreakingSprayBatch
         _capacity = capacity;
         _buffer = new float[capacity * FloatsPerInstance];
         _material = material;
+        _fullGeometry = geometry;
         _mesh = new MultiMesh
         {
             TransformFormat = MultiMesh.TransformFormatEnum.Transform3D,
@@ -75,6 +80,29 @@ internal sealed class BoatBreakingSprayBatch
             Layers = layers,
         };
         parent.AddChild(_instance);
+    }
+
+    internal void Partition(Mesh upper, Mesh roots)
+    {
+        _mesh.Mesh = upper;
+        _rootMesh ??= new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D,
+            UseCustomData = true, InstanceCount = _capacity };
+        _rootMesh.Mesh = roots;
+        if (_roots == null)
+        {
+            _roots = new MultiMeshInstance3D { Name = "SheetRoots", Multimesh = _rootMesh,
+                Layers = _instance.Layers, MaterialOverride = _material, CustomAabb = _instance.CustomAabb,
+                VisibilityRangeEnd = _instance.VisibilityRangeEnd, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
+            _instance.AddChild(_roots);
+        }
+        _roots.Show();
+        UploadRoots();
+    }
+
+    internal void RestoreFullGeometry()
+    {
+        _mesh.Mesh = _fullGeometry;
+        _roots?.Hide();
     }
 
     internal void Emit(Vector3 anchor, Vector3 point, Basis basis, float birth, float duration, float seed, float opacity)
@@ -120,13 +148,22 @@ internal sealed class BoatBreakingSprayBatch
         if (!_dirty) return;
         _mesh.Buffer = _buffer;
         if (_mesh.VisibleInstanceCount != _submitted) _mesh.VisibleInstanceCount = _submitted;
+        UploadRoots();
         _dirty = false;
+    }
+
+    private void UploadRoots()
+    {
+        if (_roots?.Visible != true) return;
+        _rootMesh.Buffer = _buffer;
+        if (_rootMesh.VisibleInstanceCount != _submitted) _rootMesh.VisibleInstanceCount = _submitted;
     }
 
     private void SetBounds(Vector3 localCenter)
     {
         _boundsCenter = localCenter;
         _instance.CustomAabb = new Aabb(localCenter - HalfBounds, HalfBounds * 2f);
+        if (_roots != null) _roots.CustomAabb = _instance.CustomAabb;
     }
 
     internal void Advance(float time, Projection hullFromWorld)
@@ -151,6 +188,7 @@ internal sealed class BoatBreakingSprayBatch
         _liveUntil = 0f;
         _dirty = false;
         _mesh.VisibleInstanceCount = 0;
+        if (_rootMesh != null) _rootMesh.VisibleInstanceCount = 0;
     }
 
     internal void Rebase(Vector3 offset)
