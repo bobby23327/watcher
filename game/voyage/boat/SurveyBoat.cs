@@ -9,7 +9,8 @@ public partial class SurveyBoat : RigidBody3D
     public float AnchorLength { get; private set; }
     public Marker3D Seat { get; private set; }
     public Marker3D DeckExit { get; private set; }
-    public Marker3D Ladder { get; private set; }
+    public Marker3D PortLadder { get; private set; }
+    public Marker3D StarboardLadder { get; private set; }
     public IslandBearingReceiver BearingReceiver { get; private set; }
     internal HelmPanel Panel { get; private set; }
 
@@ -56,10 +57,15 @@ public partial class SurveyBoat : RigidBody3D
         _breakingSpray = GetNode<BoatBreakingSpray>("BreakingSpray");
         Seat = GetNode<Marker3D>("Deck/Seat");
         DeckExit = GetNode<Marker3D>("Deck/DeckExit");
-        Ladder = GetNode<Marker3D>("Deck/Ladder");
+        PortLadder = GetNode<Marker3D>("Deck/PortLadder");
+        StarboardLadder = GetNode<Marker3D>("Deck/StarboardLadder");
         BearingReceiver = GetNode<IslandBearingReceiver>("Deck/IslandBearingReceiver");
         Panel = GetNode<HelmPanel>("Deck/HelmPanel");
     }
+
+    internal Marker3D NearestLadder(Vector3 position) =>
+        position.DistanceSquaredTo(PortLadder.GlobalPosition) < position.DistanceSquaredTo(StarboardLadder.GlobalPosition)
+            ? PortLadder : StarboardLadder;
 
     private void LoadHullSoundings()
     {

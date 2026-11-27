@@ -13,7 +13,7 @@ public partial class SurveyBoatTest
         {
             var point = HullHit(new Vector3(side * 2f, 0.04f, 0.35f), new Vector3(0, 0.04f, 0.35f));
             Require(Near(point.X * side, 1.16f, ContactTolerance), "swimmer contacts the flared hull at the waterline");
-            point = HullHit(new Vector3(0, 0.60f, 1.16f), new Vector3(side * 2f, 0.60f, 1.16f));
+            point = HullHit(new Vector3(0, 0.60f, 0.35f), new Vector3(side * 2f, 0.60f, 0.35f));
             Require(Near(point.X * side, 1.36f, ContactTolerance), "cockpit coaming blocks from inside");
         }
         float bottom = HullHit(new(0,-2,0.35f), new(0,0.3f,0.35f)).Y;
@@ -21,8 +21,8 @@ public partial class SurveyBoatTest
         var windscreen = HullHit(new(0,1.88f,0), new(0,1.88f,-1.4f));
         Require(Near(windscreen.Z,-0.81f, ContactTolerance), "windscreen blocks walking through the glass");
         VerifyGlazingSeams();
-        foreach (float z in new[] { 1.58f, 2.86f })
-            Require(Near(HullHit(new(-0.92f,1.2f,z), new(-0.92f,0.42f,z)).Y, 0.80f, 0.015f),
+        foreach (float z in new[] { 0.68f, 1.96f })
+            Require(Near(HullHit(new(-0.84f,1.2f,z), new(-0.84f,0.42f,z)).Y, 0.80f, 0.015f),
                 "the aft locker supports cargo across its lid");
         Require(_boat.SupportsDeckStance(new(0,0.40f,1.5f)), "the cockpit sole supports walking in a crest");
         Require(!_boat.SupportsDeckStance(new(0,-0.6f,1.5f)), "the keel does not interrupt diving underneath");

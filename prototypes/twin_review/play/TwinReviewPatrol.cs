@@ -130,7 +130,8 @@ public partial class TwinReviewPatrol : Node3D
     {
         if (_boat.Mooring == BoatMooring.Tied && Near(_spawn, QuayReach)) return BoardingPoint.Dock;
         if (Near(_boat.Seat.GlobalPosition, HelmReach) && IsOnDeck()) return BoardingPoint.Helm;
-        if (Near(_boat.Ladder.GlobalPosition, LadderReach)) return BoardingPoint.Ladder;
+        var ladder = _boat.NearestLadder(_player.GlobalPosition);
+        if (Near(ladder.GlobalPosition, LadderReach)) return BoardingPoint.Ladder;
         return BoardingPoint.None;
     }
 

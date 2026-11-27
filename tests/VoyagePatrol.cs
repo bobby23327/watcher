@@ -325,7 +325,7 @@ public partial class VoyagePatrol : AsyncSceneTest
         await Ticks(2);
         Require(Player.CurrentMedium != SurveyWalker.Medium.Land, "Open-water swimmer was treated as walking.");
         await SurfaceNearLadder();
-        float ladderDistance = Player.GlobalPosition.DistanceTo(Voyage.Boat.Ladder.GlobalPosition);
+        float ladderDistance = Player.GlobalPosition.DistanceTo(Voyage.Boat.StarboardLadder.GlobalPosition);
         bool deckClear = Player.HasStandingRoom(Voyage.Boat.DeckExit.GlobalPosition);
         await Tap(Use);
         Require(Player.GlobalPosition.DistanceTo(Voyage.Boat.DeckExit.GlobalPosition) < ArrivalTolerance,
@@ -337,7 +337,7 @@ public partial class VoyagePatrol : AsyncSceneTest
     private Vector3 SwimBesideLadder()
     {
         var starboard = (Voyage.Boat.GlobalBasis.X with { Y = 0f }).Normalized();
-        return Voyage.Boat.Ladder.GlobalPosition + starboard * LadderSideClearance;
+        return Voyage.Boat.StarboardLadder.GlobalPosition + starboard * LadderSideClearance;
     }
 
     private async Task SurfaceNearLadder()
@@ -351,13 +351,13 @@ public partial class VoyagePatrol : AsyncSceneTest
         {
             while (Engine.GetPhysicsFrames() < deadline)
             {
-                float distance = Player.GlobalPosition.DistanceTo(Voyage.Boat.Ladder.GlobalPosition);
+                float distance = Player.GlobalPosition.DistanceTo(Voyage.Boat.StarboardLadder.GlobalPosition);
                 if (Player.CurrentMedium == SurveyWalker.Medium.Surface && distance <= BoardingDistance) return;
                 var local = Player.GlobalBasis.Inverse() * (SwimBesideLadder() - Player.GlobalPosition);
                 SetMovement(new Vector2(local.X, local.Z) * SwimCorrectionPerMeter);
                 await Ticks(4);
             }
-            float remaining = Player.GlobalPosition.DistanceTo(Voyage.Boat.Ladder.GlobalPosition);
+            float remaining = Player.GlobalPosition.DistanceTo(Voyage.Boat.StarboardLadder.GlobalPosition);
             throw new InvalidOperationException($"Swimmer could not reach the moving ladder. Range {remaining:F2}m, " +
                 $"water depth {Player.WaterDepth:F2}m, medium {Player.CurrentMedium}.");
         }

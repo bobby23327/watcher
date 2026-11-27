@@ -53,9 +53,11 @@ internal sealed partial class VoyageRuntime
             return AimAt(Kind.StepAshore, _boat, _frame.LocalPosition(_chart.HomeBerth.Land), "quay", "E 跨回码头");
         if (aboard && Near(_boat.Seat.GlobalPosition, HelmReach))
             return AimAt(Kind.TakeHelm, _boat.Seat, _boat.Seat.GlobalPosition, "helm", "E 驾驶小艇");
-        if (Near(_boat.Ladder.GlobalPosition, LadderReach))
-            return AimAt(Kind.Board, _boat.Ladder, _boat.Ladder.GlobalPosition, "ladder", "E 登上甲板");
-        if (TryPlayerQuay(out var quay)) return AimAt(Kind.Board, _boat.Ladder, quay, "quay", "E 登上甲板");
+        if (aboard) return default;
+        var ladder = _boat.NearestLadder(_player.GlobalPosition);
+        if (Near(ladder.GlobalPosition, LadderReach))
+            return AimAt(Kind.Board, ladder, ladder.GlobalPosition, "ladder", "E 登上甲板");
+        if (TryPlayerQuay(out var quay)) return AimAt(Kind.Board, _boat.DeckExit, quay, "quay", "E 登上甲板");
         return default;
     }
 

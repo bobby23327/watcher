@@ -12,23 +12,26 @@ const raisedRows = rows => rows.map(([y,...section]) => [y+helmRise,...section])
 
 const windshieldRake = .2254;
 const windshieldSill = -.3825, windshieldHeader = 1.1325;
-const windshieldHalfBeam = 1.06;
+const windshieldEdges = {port: -1.06, starboard: .56};
 const quarterBeam = .12;
 const quarterRun = .37;
 const roofRows = [[-1.28,.88,2.89],[-1.18,1.07,2.945],[-.89,1.16,2.985],
   [-.58,1.20,2.99],[.68,1.215,2.96],[1.15,1.185,2.94],[1.27,1.08,2.89]];
 const roofThickness = .072;
 
+const frameX = (side, offset = 0) =>
+  (side < 0 ? windshieldEdges.port : windshieldEdges.starboard) + side*offset;
+
 function glassCorner(side, upper, quarter = false) {
   const edge = upper > 0 ? windshieldHeader : windshieldSill;
   const run = quarter ? quarterRun : 0;
-  return [side*(windshieldHalfBeam+(quarter ? quarterBeam : 0)),
+  return [frameX(side,quarter ? quarterBeam : 0),
     1.545+helmRise+edge*Math.cos(windshieldRake)-run*Math.tan(windshieldRake),
     -.819+edge*Math.sin(windshieldRake)+run];
 }
 
 export const canopyPosts = [-1,1].flatMap(side => [
-  [[side*1.11,.40,-.94],glassCorner(side,-1),glassCorner(side,1),[side*1.15,2.92,-.64]],
+  [[frameX(side,.05),.40,-.94],glassCorner(side,-1),glassCorner(side,1),[frameX(side,.09),2.92,-.64]],
   [[side*1.21,.40,1.37],[side*1.205,1.65,1.35],[side*1.155,2.90,1.02]],
 ]);
 
@@ -99,7 +102,7 @@ function windscreenFrame(g) {
   }
   for (const side of [-1,1]) {
     const bottom = glassCorner(side,-1,true), top = glassCorner(side,1,true);
-    tube(g,[bottom,top,[side*1.17,2.92,-.31]],.024,'hardware');
+    tube(g,[bottom,top,[frameX(side,.11),2.92,-.31]],.024,'hardware');
   }
   const blade = [[-.86,1.55,-.895],[-.95,1.98,-.797]];
   g.pipe([-.69,1.46,-.916],blade[0],.009,'hardware');

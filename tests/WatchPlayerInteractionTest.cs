@@ -25,7 +25,10 @@ public partial class WatchPlayerInteractionTest : WatchStartupTest
             {
                 await CheckHeldBoarding();
                 await CheckHelmAndQuay();
-                await CheckLadder();
+                await MoveBoatToOpenWater();
+                await CheckLadder(Boat.PortLadder, Vector3.Left);
+                await CheckForedeckPassage();
+                await CheckLadder(Boat.StarboardLadder, Vector3.Right);
             }
             if (!args.Contains("--boarding-only")) await CheckWalkingInteractions();
         }
@@ -103,7 +106,7 @@ public partial class WatchPlayerInteractionTest : WatchStartupTest
         Require(Boat.Mooring == BoatMooring.Tied, "T failed to tie at the berth.");
     }
 
-    private async Task CheckLadder()
+    private async Task MoveBoatToOpenWater()
     {
         var island = Station.Coast.Island;
         var channel = island.Get("Layout").AsGodotDictionary()["boat_route"].AsVector3Array();
@@ -111,16 +114,54 @@ public partial class WatchPlayerInteractionTest : WatchStartupTest
         openWater.Y = Station.SeaHeightAt(new(openWater.X, openWater.Z));
         Boat.Place(openWater, Boat.GlobalRotation.Y, Vector2.Zero, BoatMooring.Free, Vector2.Zero, 0f);
         await Ticks(SettleTicks);
-        var feet = Boat.Ladder.GlobalPosition + Boat.GlobalBasis.X.Normalized() * LadderSideOffset;
+    }
+
+    private async Task CheckLadder(Marker3D ladder, Vector3 outward)
+    {
+        var feet = ladder.GlobalPosition + (Boat.GlobalBasis * outward) * LadderSideOffset;
         feet.Y = Station.SeaHeightAt(new(feet.X, feet.Z)) - SwimmingDepth;
         Player.PlaceVoyager(feet, Boat.GlobalRotation.Y, 0f, Vector3.Zero);
         await Ticks(SettleTicks);
-        Require(Player.CurrentMedium != SurveyWalker.Medium.Land && VoyageHint.Text.Contains("E 登上甲板"),
-            $"A swimmer beside the ladder must be offered boarding. Medium {Player.CurrentMedium}, feet {Player.GlobalPosition}, " +
-            $"ladder {Boat.Ladder.GlobalPosition}, hint '{VoyageHint.Text}'.");
+        var use = Game.Voyage.InteractionChoices().Use;
+        Require(Player.CurrentMedium != SurveyWalker.Medium.Land && use.Kind == PatrolInteractionKind.Board &&
+            use.Target == ladder && VoyageHint.Text.Contains("E 登上甲板"),
+            $"A swimmer beside {ladder.Name} must be offered that ladder. Medium {Player.CurrentMedium}, hint '{VoyageHint.Text}'.");
         await TapPad(JoyButton.X);
         Require(Player.GlobalPosition.DistanceTo(Boat.DeckExit.GlobalPosition) < DeckTolerance && !Reticle.Visible,
-            "The controller did not return the swimmer to the deck.");
+            $"The controller did not return the swimmer to the deck via {ladder.Name}.");
+    }
+
+    private async Task CheckForedeckPassage()
+    {
+        Vector2[] route = [new(.98f, .25f), new(.98f, -1.10f), new(.82f, -1.90f), new(.70f, -2.45f)];
+        try
+        {
+            foreach (var point in route) await WalkDeckTo(point);
+            Require(Boat.ToLocal(Player.GlobalPosition).Y > .82f && Player.SupportingBody == Boat,
+                "The player must reach the raised foredeck on foot.");
+            foreach (var point in route.Reverse().Skip(1)) await WalkDeckTo(point);
+            var deckExit = Boat.ToLocal(Boat.DeckExit.GlobalPosition);
+            await WalkDeckTo(new(deckExit.X, deckExit.Z));
+        }
+        finally { VoyagePatrol.SetMovement(Vector2.Zero); }
+    }
+
+    private async Task WalkDeckTo(Vector2 point)
+    {
+        const float arrival = .08f;
+        const int legTicks = 120;
+        for (int tick = 0; tick < legTicks; tick++)
+        {
+            var feet = Boat.ToLocal(Player.GlobalPosition);
+            Require(Player.CurrentMedium == SurveyWalker.Medium.Land && feet.Y >= .36f,
+                $"The player left the deck while walking to {point} from {feet}.");
+            var remaining = point - new Vector2(feet.X, feet.Z);
+            if (remaining.Length() < arrival) return;
+            var local = Player.GlobalBasis.Inverse() * (Boat.GlobalBasis * new Vector3(remaining.X, 0, remaining.Y));
+            VoyagePatrol.SetMovement(new Vector2(local.X, local.Z) * 3f);
+            await Ticks(1);
+        }
+        throw new System.InvalidOperationException($"The player could not walk to {point} from {Boat.ToLocal(Player.GlobalPosition)}.");
     }
 
     private async Task CheckWalkingInteractions()

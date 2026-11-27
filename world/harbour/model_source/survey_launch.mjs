@@ -12,6 +12,7 @@ export const stations = [
 export const foredeckEnd = -1.81;
 export const cockpitSole = .40;
 export const foredeckEdgeDepth = .031;
+const rampToeZ = -.99;
 const finishes = ['teal','teal','beam','HullEnamel','HullEnamel','ivory','tire','timber','timber','ivory','teal'];
 
 export function section([z, w, keel, sheer], side) {
@@ -127,12 +128,34 @@ function sole(g) {
     g.beam([s*.84,top-.055,foredeckEnd+.08],[s*.84,top-.055,stern-.02],.08,.12,'pile');
 }
 
+function deckPoint(station, fraction) {
+  const edgeY = station[3]-foredeckEdgeDepth;
+  return [fraction*deckHalfBeam(station,edgeY),edgeY+.025*(1-Math.abs(fraction)),station[0]];
+}
+
+export function foredeckRamp() {
+  const bulkhead = stationAt(foredeckEnd);
+  const top = deckPoint(bulkhead,.68)[1];
+  return [
+    [[.65,cockpitSole,rampToeZ],[deckHalfBeam(stationAt(rampToeZ),cockpitSole),cockpitSole,rampToeZ]],
+    [[.47,top,foredeckEnd],[deckHalfBeam(bulkhead,top),top,foredeckEnd]],
+  ];
+}
+
+function ramp(g) {
+  const [aft,fore] = foredeckRamp();
+  const point = (side, t) => blend(aft[side],fore[side],t);
+  const planks = 5;
+  for (let i = 0; i < planks; i++) {
+    const a = i/planks, b = (i+1)/planks;
+    const face = [point(0,b),point(0,a),point(1,a),point(1,b)];
+    g.face(face,'timber',null,face.map(([x,,z]) => [x*.8+i*.37,z*.54+i*.49]));
+  }
+  g.face([aft[0],fore[0],[fore[0][0],cockpitSole,foredeckEnd]],'teal');
+}
+
 function foredeck(g) {
   const rows = [...stations.filter(s => s[0] < foredeckEnd),stationAt(foredeckEnd)];
-  const deckPoint = (station, fraction) => {
-    const edgeY = station[3]-foredeckEdgeDepth;
-    return [fraction*deckHalfBeam(station,edgeY),edgeY+.025*(1-Math.abs(fraction)),station[0]];
-  };
   for (let r = 1; r < rows.length; r++) {
     for (let i = -4; i < 4; i++) {
       const a = i/4, b = (i+1)/4;
@@ -150,23 +173,28 @@ function foredeck(g) {
   casing(g,0,hatchZ,[[hatchTop-.07,.91,.72,.095],[hatchTop-.018,.93,.74,.10],[hatchTop,.86,.67,.085]],['beam','ivory']);
   for (const x of [-.28,.28]) g.block([x,hatchTop+.011,hatchZ-.255],[.11,.023,.068],'hardware');
   g.pipe([-.09,hatchTop+.026,hatchZ+.27],[.09,hatchTop+.026,hatchZ+.27],.019,'brass');
-  casing(g,0,foredeckEnd+.115,[[cockpitSole,1.34,.24,.032],[.57,1.36,.25,.032],[.59,1.32,.23,.025]],['teal','timber']);
   const cleatZ = -3.53;
   cleat(g,0,stationAt(cleatZ)[3]-.015,cleatZ,.39);
   const fairleadZ = -3.27, [,width,,sheer] = stationAt(fairleadZ);
   for (const side of [-1,1]) cleat(g, side*width*.70, sheer-.018,fairleadZ,.21);
 }
 
-const railingBases = [-1.86,-2.37,-2.91,-3.43,-3.82].map(z => {
+function railingBase(z, fraction) {
   const [,width,,sheer] = stationAt(z);
-  return [width*.88,sheer-.012,z];
-});
-export const bowRailPath = side => railingBases.map(([x,y,z]) => [side*x,y+.30,z]);
+  return [width*fraction,sheer-.012,z];
+}
+
+function railingBases(side) {
+  const bow = [-1.86,-2.37,-2.91,-3.43,-3.82].map(z => railingBase(z,.88));
+  return side > 0 ? [railingBase(-.29,.98),railingBase(-1.05,.98),...bow] : bow;
+}
+
+export const bowRailPath = side => railingBases(side).map(([x,y,z]) => [side*x,y+.30,z]);
 
 function bowRails(g) {
   for (const s of [-1,1]) {
     const path = bowRailPath(s);
-    railingBases.forEach(([x,y,z],i) => {
+    railingBases(s).forEach(([x,y,z],i) => {
       g.pipe([s*x,y-.038,z],path[i],.021,'hardware');
       g.pipe([s*x,y-.022,z],[s*x,y+.013,z],.043,'beam');
     });
@@ -188,11 +216,12 @@ function rescueRing(g) {
   g.pipe([centre[0],cockpitSole,centre[2]+.068],[centre[0],centre[1]+.27,centre[2]+.068],.025,'hardware');
 }
 
-function boardingLadder(g) {
-  const x = 1.62, fore = 2.31, aft = 2.73;
+function boardingLadder(g, side) {
+  const x = side*1.62, fore = 2.31, aft = 2.73;
   for (const z of [fore,aft]) {
     const [,width,,sheer] = stationAt(z);
-    tube(g,[[width*.91,sheer-.022,z],[width*.96,sheer+.095,z],[x-.035,sheer+.08,z],[x,sheer-.036,z],[x,-.42,z]],.025,'hardware');
+    tube(g,[[side*width*.91,sheer-.022,z],[side*width*.96,sheer+.095,z],
+      [x-side*.035,sheer+.08,z],[x,sheer-.036,z],[x,-.42,z]],.025,'hardware');
   }
   for (const y of [-.34,-.08,.18,.44,.70]) {
     g.pipe([x,y,fore],[x,y,aft],.022,'hardware');
@@ -200,7 +229,7 @@ function boardingLadder(g) {
   }
 }
 
-const lockerX = -.92, lockerZ = 2.22;
+const lockerX = -.84, lockerZ = 1.32;
 const lockerRows = [[cockpitSole,.58,1.42,.055],[.46,.60,1.44,.055],
   [.74,.60,1.44,.055],[.755,.64,1.48,.055],[.80,.64,1.48,.055]];
 
@@ -223,11 +252,12 @@ export function surveyLaunch() {
   for (const side of [-1,1]) hullNumber(g,side);
   sole(g);
   foredeck(g);
+  ramp(g);
   bowRails(g);
   fitWheelhouse(g);
   outboard(g);
   rescueRing(g);
-  boardingLadder(g);
+  for (const side of [-1,1]) boardingLadder(g,side);
   deckLocker(g);
   const bitterEnd = coil(g,[.78,.418,2.67],3,.07,.156,.014);
   const [,sternBeam,,sternSheer] = stationAt(3.09);

@@ -1,6 +1,7 @@
 import {writeFileSync} from 'node:fs';
 import {add, blend, cross, mul, sub, unit, X} from './mesh.mjs';
-import {bowRailPath, cockpitSole, deckHalfBeam, foredeckEdgeDepth, foredeckEnd, lockerHull, stations, stationAt, section} from './survey_launch.mjs';
+import {bowRailPath, cockpitSole, deckHalfBeam, foredeckEdgeDepth, foredeckEnd, foredeckRamp,
+  lockerHull, stations, stationAt, section} from './survey_launch.mjs';
 import {launchRim} from './survey_waterline.mjs';
 import {canopyHull, canopyPosts} from './survey_wheelhouse.mjs';
 
@@ -54,6 +55,8 @@ function hullShapes(fore, aft) {
   const shapes = new Map(), sides = [-1,1];
   shapes.set('Forebody', fore.flatMap(frame => sides.flatMap(side => bowSection(frame,side))));
   shapes.set('Underbody', aft.flatMap(frame => sides.flatMap(side => cockpitSection(frame,side).bottom)));
+  const rampTop = foredeckRamp().flat();
+  shapes.set('ForedeckRamp', [...rampTop, ...rampTop.map(([x,,z]) => [x,cockpitSole-.05,z])]);
   for (const sign of sides) sidePanels(shapes,aft,sign);
   const stern = sides.flatMap(sign => cockpitSection(aft.at(-1),sign).side);
   shapes.set('Transom', [...stern, ...stern.map(([x,y,z]) => [x,y,z-transomThickness])]);
