@@ -48,6 +48,7 @@
 | --- | --- |
 | 局部雾、窗框遮挡和远光锥 | [BeaconVolume](../../tests/BeaconVolume.cs) · [BeaconWindowSweep](../../tests/BeaconWindowSweep.cs) · [灯塔回归与机位](../tasks/beacon-lighting.md) |
 | 海上 1.5、3.2、6.5 km 的灯芯、迎面闪光、断电和场景遮挡 | [OffshoreBeaconTest](../../tests/OffshoreBeaconTest.cs) |
+| 远光包围体跨相机平面、视锥外剔除与画面边界 | Headless [OffshoreBeamBoundsTest](../../tests/OffshoreBeamBoundsTest.cs) 检查裁剪后的保守提交范围。 |
 | 局部间接光、灯室雾流与侧散射 | [BeaconBounce](../../tests/BeaconBounce.cs) · [LanternFogFlowTest](../../tests/LanternFogFlowTest.cs) · [LanternMistScattering](../../tests/LanternMistScattering.cs) |
 | 扫海、近岸亮光与积水中的画外倒影 | [BeaconSeaSweep](../../tests/BeaconSeaSweep.cs) · [BeaconReflections](../../tests/BeaconReflections.cs) |
 | 灯芯和闪电的线性亮度、色调映射 | [BeaconHdr](../../tests/BeaconHdr.cs) · [显示链路](oil-paint.md#景深色调映射和暗部颗粒) |

@@ -21,7 +21,8 @@ const FIELDS := ["frame", "wall_ms", "root_gpu_ms", "main_bytes_total", "process
 	"gen0_total", "gen1_total", "gen2_total", "draw_calls", "primitives", "video_bytes",
 	"wave_s", "calm", "particle_gain", "gull_exact_total", "gull_broad_total", "pso_draw_total",
 	"engine_physics_monitor_ms", "root_visible_draws", "root_shadow_draws", "pso_mesh_total",
-	"pso_surface_total", "pso_specialization_total", "pso_canvas_total", "crest_instances"]
+	"pso_surface_total", "pso_specialization_total", "pso_canvas_total", "crest_instances",
+	"render_wall_ms", "render_texture_bytes", "render_buffer_bytes"]
 
 class Interval extends RefCounted:
 	var start_usec := 0
@@ -54,6 +55,7 @@ var player: Node3D
 var start_position: Vector3
 var max_travel_m := 0.0
 var peak_samples: Array = []
+var render_started_usec := 0
 
 func run() -> void:
 	if not configure() or not choose_case(): return
@@ -69,6 +71,7 @@ func run() -> void:
 		return
 	viewport_rid = root.get_viewport_rid()
 	RenderingServer.viewport_set_measure_render_time(viewport_rid, true)
+	RenderingServer.frame_pre_draw.connect(mark_render_start)
 	install_spans()
 	await draw_frames(TIMING_RESIZE_SETTLE_FRAMES)
 	if not await measure_case(): return
@@ -123,6 +126,9 @@ func make_edge(span: Interval, opening: bool, physics: bool, priority: int, pare
 	edge.set_physics_process(physics)
 	return edge
 
+func mark_render_start() -> void:
+	render_started_usec = Time.get_ticks_usec()
+
 func bound_scene_tick(physics: bool) -> void:
 	var span := Interval.new()
 	spans["scene_physics_us" if physics else "scene_process_us"] = span
@@ -144,7 +150,7 @@ func measure_case() -> bool:
 	if scenario == LoadCase.CALM_ENTRY and shot_frames <= PRE_ENTRY_FRAMES + ceili(station.Ocean.TransitionSeconds * FIXED_FPS):
 		return fail("Calm entry needs samples covering the full sea transition.")
 	records.resize(shot_frames)
-	record_frame(0, 0)
+	record_frame(0, 0, Time.get_ticks_usec())
 	await RenderingServer.frame_post_draw
 	for span: Interval in spans.values(): span.elapsed_usec = 0
 	start_totals = totals()
@@ -153,7 +159,7 @@ func measure_case() -> bool:
 		if not drive_case(i): return false
 		await RenderingServer.frame_post_draw
 		var now := Time.get_ticks_usec()
-		record_frame(i, (now - previous) / US_PER_MS)
+		record_frame(i, (now - previous) / US_PER_MS, now)
 		previous = now
 	var end_totals := totals()
 	return validate_capture() and write_capture(end_totals)
@@ -192,7 +198,7 @@ func totals() -> Dictionary:
 	return {"main": counters.MainBytes(), "process": counters.ProcessBytes(true),
 		"gen": [collections.x, collections.y, collections.z]}
 
-func record_frame(i: int, wall: float) -> void:
+func record_frame(i: int, wall: float, drawn_usec: int) -> void:
 	if scenario == LoadCase.WALK: max_travel_m = maxf(max_travel_m, start_position.distance_to(player.global_position))
 	if scenario == LoadCase.PEAK:
 		var peak: Vector4 = counters.PeakSample()
@@ -212,7 +218,10 @@ func record_frame(i: int, wall: float) -> void:
 		Performance.get_monitor(Performance.PIPELINE_COMPILATIONS_MESH),
 		Performance.get_monitor(Performance.PIPELINE_COMPILATIONS_SURFACE),
 		Performance.get_monitor(Performance.PIPELINE_COMPILATIONS_SPECIALIZATION),
-		Performance.get_monitor(Performance.PIPELINE_COMPILATIONS_CANVAS), crests.multimesh.visible_instance_count])
+		Performance.get_monitor(Performance.PIPELINE_COMPILATIONS_CANVAS), crests.multimesh.visible_instance_count,
+		(drawn_usec - render_started_usec) / US_PER_MS,
+		Performance.get_monitor(Performance.RENDER_TEXTURE_MEM_USED),
+		Performance.get_monitor(Performance.RENDER_BUFFER_MEM_USED)])
 	for span: Interval in spans.values():
 		row.append(span.elapsed_usec)
 		span.elapsed_usec = 0

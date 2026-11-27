@@ -170,12 +170,17 @@ public partial class SpecialSeaIntegrationTest : AsyncSceneTest
 
     private async Task CheckStanding()
     {
+        var spray = _sea.GetNode<ClapotisSpray>("ClapotisSpray");
+        if (spray.Visible || spray.Multimesh == null)
+            throw new InvalidOperationException("Standing spray must be prepared and hidden before the first event.");
         Press("Clapotis");
         if (!_sea.SpecialWaves.Active(SpecialWave.Clapotis)) throw new InvalidOperationException("No reflecting wall selected.");
         var jet = Clapotis.JetSource(_sea.SpecialWaves.Parameters(SpecialWave.Clapotis));
         float start = _sea.SpecialWaves.Clock;
         float period = Mathf.Tau / Param(SpecialWave.Clapotis, 1).Y;
         AdvanceTo(start + period * 1.4f);
+        if (!spray.Visible)
+            throw new InvalidOperationException("The first standing wave did not activate the prepared spray.");
         await CheckWaterline(jet);
         await Capture("clapotis");
         var still = _sea.SampleDrift(jet);
@@ -186,7 +191,7 @@ public partial class SpecialSeaIntegrationTest : AsyncSceneTest
         _sea._Process(0.2);
         if (_sea.SampleDrift(jet) == still) throw new InvalidOperationException("Standing sea did not resume.");
         Press("Clapotis");
-        if (_sea.SpecialWaves.Mask != 0 || _sea.GetNode<ClapotisSpray>("ClapotisSpray").Visible)
+        if (_sea.SpecialWaves.Mask != 0 || spray.Visible)
             throw new InvalidOperationException("The wall effect remained after disabling it.");
         _sea.EnvironmentRate = 1;
         GD.Print($"Clapotis: guide wall and stationary spray at {jet}; 0x and 20x passed.");

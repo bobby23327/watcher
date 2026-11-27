@@ -4,6 +4,10 @@ using System;
 internal partial class ClapotisSpray : MultiMeshInstance3D
 {
     private const int DropletCount = 96;
+    private const int DropletSeed = 50881;
+    private const string ShaderPath = "res://world/weather/special/clapotis_spray.gdshader";
+    private static readonly StringName JetMotion = "jet_motion";
+    private static readonly StringName JetWidth = "jet_width";
     private ShaderMaterial _spray;
 
     public override void _Ready()
@@ -11,21 +15,19 @@ internal partial class ClapotisSpray : MultiMeshInstance3D
         Layers = GetParent<VisualInstance3D>().Layers;
         CastShadow = ShadowCastingSetting.Off;
         CustomAabb = new Aabb(-6, -5, -6, 12, 16, 12);
-        _spray = new ShaderMaterial { Shader = new Shader { Code = """
-            shader_type spatial;
-            render_mode skip_vertex_transform, cull_disabled, depth_draw_never;
-            #include "res://world/weather/special/clapotis_jet.gdshaderinc"
-            """ } };
-        MaterialOverride = _spray;
-        Multimesh = BuildDroplets();
+        var shader = GD.Load<Shader>(ShaderPath)
+            ?? throw new InvalidOperationException($"Missing standing-wave spray shader {ShaderPath}.");
+        _spray = new ShaderMaterial { Shader = shader };
+        Multimesh = BuildDroplets(_spray);
         Hide();
     }
 
-    private static MultiMesh BuildDroplets()
+    private static MultiMesh BuildDroplets(ShaderMaterial material)
     {
+        // A mesh surface material lets Godot prepare its pipeline as the scene enters the renderer.
         var particles = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D,
-            UseCustomData = true, Mesh = new QuadMesh(), InstanceCount = DropletCount };
-        var seed = new Random(50881);
+            UseCustomData = true, Mesh = new QuadMesh { Material = material }, InstanceCount = DropletCount };
+        var seed = new Random(DropletSeed);
         for (int i = 0; i < DropletCount; i++)
         {
             particles.SetInstanceTransform(i, Transform3D.Identity);
@@ -44,8 +46,8 @@ internal partial class ClapotisSpray : MultiMeshInstance3D
         Position = new Vector3(source.X, localMeanWaterLevel, source.Y);
         float age = clock - row[1].W, wavelength = row[2].Y;
         float reflected = row[2].Z * Mathf.Exp(-0.5f * wavelength * row[3].W);
-        _spray.SetShaderParameter("jet_motion", new Vector4(age, row[1].Y, row[1].Z * (1f + reflected), effectWeight));
-        _spray.SetShaderParameter("jet_width", Mathf.Min(0.36f * row[2].X, 0.065f * wavelength));
+        _spray.SetShaderParameter(JetMotion, new Vector4(age, row[1].Y, row[1].Z * (1f + reflected), effectWeight));
+        _spray.SetShaderParameter(JetWidth, Mathf.Min(0.36f * row[2].X, 0.065f * wavelength));
         Visible = age > 0 && effectWeight > 0;
     }
 }

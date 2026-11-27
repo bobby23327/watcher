@@ -158,18 +158,19 @@ public partial class Ocean
             StopWave(SpecialWave.Clapotis);
     }
 
+    private void PrepareWallSpray()
+    {
+        _wallSpray = new ClapotisSpray { Name = "ClapotisSpray", Visible = false };
+        AddChild(_wallSpray);
+    }
+
     private void UpdateSpecialWaves(float waveSeconds)
     {
         _patrolWaves?.Advance(waveSeconds, _weatherBlend.X, _weatherBlend.Y, this);
         if (!SpecialWaves.Active(SpecialWave.Clapotis))
         {
-            _wallSpray?.Hide();
+            _wallSpray.Hide();
             return;
-        }
-        if (_wallSpray == null)
-        {
-            _wallSpray = new ClapotisSpray { Name = "ClapotisSpray" };
-            AddChild(_wallSpray);
         }
         var row = SpecialWaves.Parameters(SpecialWave.Clapotis);
         _wallSpray.UpdateJet(row, _waveClock, SpecialWaves.Strength, MeanLocalHeight(Clapotis.JetSource(row)));

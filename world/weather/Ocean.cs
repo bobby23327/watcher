@@ -139,6 +139,7 @@ public partial class Ocean : MeshInstance3D, IEnvironmentPlayback, IDriftSea, IS
         SetSeaState(Vector2.Zero);
         UpdateDisplacementFields(0, 0, 0);
         InitializeTide();
+        PrepareWallSpray();
     }
 
     public override void _ExitTree()

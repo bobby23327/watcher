@@ -53,6 +53,8 @@
 - **场景与时钟**：启动入口（F5/F6）、固定机位或行走路线、天气过程或预设及种子、太阳时、环境倍率、预热帧数与采样帧数
 - **等价门禁**：先确认同一视觉层仍被提交、图像/事件一致后再比较耗时或分配；单系统隔离耗时与整机墙钟采样分开报告
 
+`PatrolFrameAudit` 将绘制提交到绘制完成的墙钟记作 `render_wall_ms`，用于区别 CPU 场景回调包络与渲染阶段等待。结合 `render_texture_bytes`、`render_buffer_bytes` 检查长帧附近的显存变化。Godot 在绘制完成信号之后刷新内存监控值，分配可能反映在后一个样本。
+
 ### 常用采帧与后处理脚本
 
 - **巡岛整帧配对采帧与重算**：[measure_patrol_pair.ps1](../../tools/measure_patrol_pair.ps1) · [compare_patrol_frames.ps1](../../tools/compare_patrol_frames.ps1)

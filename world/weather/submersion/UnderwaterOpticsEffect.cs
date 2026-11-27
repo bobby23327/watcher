@@ -1,5 +1,6 @@
 using Godot;
 using System;
+using System.Collections.Generic;
 using System.Runtime.InteropServices;
 
 internal partial class UnderwaterOpticsEffect : CompositorEffect
@@ -11,12 +12,14 @@ internal partial class UnderwaterOpticsEffect : CompositorEffect
     private readonly RDShaderFile _program = GD.Load<RDShaderFile>(ShaderPath)
         ?? throw new InvalidOperationException($"Missing compute shader {ShaderPath}.");
     private readonly object _frameLock = new();
+    private readonly Dictionary<(Rid Target, uint View), ViewBinding> _viewBindings = new();
     private WaterFrame _frame;
     private RenderingDevice _device;
     private Rid _shader, _pipeline, _nearest, _parameters;
 
     internal readonly record struct WaterFrame(Rid Environment, CoastalWaterOptics.Medium Medium, float EyeDepth,
         Vector3 ToSun, float SunEnergy, float WaveSeconds = 0f);
+    private readonly record struct ViewBinding(Rid Color, Rid Depth, Rid UniformSet);
 
     internal static bool Supported => RenderingServer.GetRenderingDevice() != null
         && RenderingServer.GetCurrentRenderingMethod() == "forward_plus";
@@ -50,14 +53,7 @@ internal partial class UnderwaterOpticsEffect : CompositorEffect
 
     private void DrawView(RenderSceneBuffersRD buffers, RenderSceneData scene, Vector2I groups, uint view, WaterFrame frame)
     {
-        using var target = new RDUniform { Binding = 0, UniformType = RenderingDevice.UniformType.Image };
-        using var depth = new RDUniform { Binding = 1, UniformType = RenderingDevice.UniformType.SamplerWithTexture };
-        using var parameters = new RDUniform { Binding = 2, UniformType = RenderingDevice.UniformType.UniformBuffer };
-        target.AddId(buffers.GetColorLayer(view, false));
-        depth.AddId(_nearest);
-        depth.AddId(buffers.GetDepthLayer(view, false));
-        parameters.AddId(_parameters);
-        var set = UniformSetCacheRD.GetCache(_shader, 0, [target, depth, parameters]);
+        var set = BindView(buffers, view);
         Span<Vector4> constants = stackalloc Vector4[FrameVectors];
         PackConstants(constants, scene, view, frame);
         if (_device.BufferUpdate(_parameters, 0, FrameBytes, MemoryMarshal.AsBytes(constants)) != Error.Ok)
@@ -67,6 +63,37 @@ internal partial class UnderwaterOpticsEffect : CompositorEffect
         _device.ComputeListBindUniformSet(commands, set, 0);
         _device.ComputeListDispatch(commands, (uint)groups.X, (uint)groups.Y, 1);
         _device.ComputeListEnd();
+    }
+
+    private Rid BindView(RenderSceneBuffersRD buffers, uint view)
+    {
+        var key = (buffers.GetRenderTarget(), view);
+        var color = buffers.GetColorLayer(view, false);
+        var depth = buffers.GetDepthLayer(view, false);
+        if (_viewBindings.TryGetValue(key, out var binding))
+        {
+            bool valid = _device.UniformSetIsValid(binding.UniformSet);
+            if (valid && binding.Color == color && binding.Depth == depth) return binding.UniformSet;
+            if (valid) _device.FreeRid(binding.UniformSet);
+        }
+
+        var set = CreateViewBinding(color, depth);
+        _viewBindings[key] = new(color, depth, set);
+        return set;
+    }
+
+    private Rid CreateViewBinding(Rid color, Rid depth)
+    {
+        using var target = new RDUniform { Binding = 0, UniformType = RenderingDevice.UniformType.Image };
+        using var source = new RDUniform { Binding = 1, UniformType = RenderingDevice.UniformType.SamplerWithTexture };
+        using var parameters = new RDUniform { Binding = 2, UniformType = RenderingDevice.UniformType.UniformBuffer };
+        target.AddId(color);
+        source.AddId(_nearest);
+        source.AddId(depth);
+        parameters.AddId(_parameters);
+        Godot.Collections.Array<RDUniform> uniforms = [target, source, parameters];
+        using var storage = (Godot.Collections.Array)uniforms;
+        return Require(_device.UniformSetCreate(uniforms, _shader, 0), "view bindings");
     }
 
     private static void PackConstants(Span<Vector4> constants, RenderSceneData scene, uint view, WaterFrame frame)
@@ -114,6 +141,9 @@ internal partial class UnderwaterOpticsEffect : CompositorEffect
     private void Release()
     {
         if (_device == null) return;
+        foreach (var binding in _viewBindings.Values)
+            if (_device.UniformSetIsValid(binding.UniformSet)) _device.FreeRid(binding.UniformSet);
+        _viewBindings.Clear();
         if (_nearest.IsValid) _device.FreeRid(_nearest);
         if (_parameters.IsValid) _device.FreeRid(_parameters);
         if (_shader.IsValid) _device.FreeRid(_shader);

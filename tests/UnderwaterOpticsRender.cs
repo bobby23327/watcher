@@ -26,6 +26,7 @@ public partial class UnderwaterOpticsRender : AsyncSceneTest
         _eye = new Camera3D { Current = true, Environment = water, Compositor = compositor, Far = medium.FarDistance };
         Root.AddChild(_eye);
 
+        await CheckViewRebinding();
         await CheckScattering(effect, water, medium, toSun);
         await CheckContrast();
         await CheckDepthAndHorizon(effect, water, medium);
@@ -34,6 +35,24 @@ public partial class UnderwaterOpticsRender : AsyncSceneTest
         effect.ReleaseOnRenderThread();
         await NextDraw();
         Quit();
+    }
+
+    private async Task CheckViewRebinding()
+    {
+        const float ReadbackTolerance = 0.002f;
+        var originalSize = Root.Size;
+        var originalMsaa = Root.Msaa3D;
+        var before = await Sample(Vector3.Forward);
+        Root.Size = new Vector2I(704, 396);
+        Root.Msaa3D = Viewport.Msaa.Disabled;
+        var resized = await Sample(Vector3.Forward);
+        Root.Size = originalSize;
+        Root.Msaa3D = originalMsaa;
+        var restored = await Sample(Vector3.Forward);
+        GD.Print($"Water optics blue after attachment replacement: {before.B:F4} / {resized.B:F4} / {restored.B:F4}.");
+        if (before.B < ReadbackTolerance || Mathf.Abs(resized.B - before.B) > ReadbackTolerance
+            || Mathf.Abs(restored.B - before.B) > ReadbackTolerance)
+            throw new InvalidOperationException("Water scattering must survive resize and MSAA attachment replacement.");
     }
 
     private async Task CheckScattering(UnderwaterOpticsEffect effect, Godot.Environment water,

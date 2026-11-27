@@ -7,6 +7,9 @@ internal sealed class OffshoreBeamGpu
     private enum Inputs { Composite, Shaft, Highlight, Horizontal, Vertical, ShaftCamera, StarCamera }
     private enum StarPass { FirstExposure = -2, Highlight = 0, Horizontal = 1, Vertical = 2 }
     private const int CameraFloats = 48;
+    private const int BeamHullCorners = 8;
+    private const int FarCapBit = 4;
+    private const float EyePlaneW = 0.001f;
     private const float SubpixelPupilDiameter = 0.6f, ResolvedPupilDiameter = 1.7f;
     private const float SignalGlow = 0.65f, SignalFlash = 10f;
     private static readonly float FlashEdgeCosine = Mathf.Cos(Mathf.DegToRad(7f));
@@ -95,27 +98,60 @@ internal sealed class OffshoreBeamGpu
 
     private static Rect2I BeamBounds(OffshoreBeam beam, int face, Projection clip, Vector2I size)
     {
-        // Enclose both circular caps. Crossing the eye plane requires a conservative full-screen dispatch.
         var axis = beam.FaceDirection(face);
         var right = axis.Cross(Vector3.Up).Normalized();
         var up = right.Cross(axis);
-        Vector2 lo = Vector2.One, hi = Vector2.Zero;
-        int visible = 0;
-        for (int i = 0; i < 8; ++i) {
-            float run = i < 4 ? OffshoreBeam.StartMeters : OffshoreBeam.ReachMeters;
+        Span<Vector4> corners = stackalloc Vector4[BeamHullCorners];
+        for (int i = 0; i < corners.Length; ++i)
+        {
+            float run = (i & FarCapBit) == 0 ? OffshoreBeam.StartMeters : OffshoreBeam.ReachMeters;
             var corner = right * ((i & 1) == 0 ? -1f : 1f) + up * ((i & 2) == 0 ? -1f : 1f);
             var point = beam.Position + run * axis + (OffshoreBeam.PupilRadiusMeters + OffshoreBeam.HaloSlope * run) * corner;
-            var p = clip * new Vector4(point.X, point.Y, point.Z, 1);
-            if (p.W <= 0.001f) continue;
-            visible++;
-            var uv = new Vector2(p.X, p.Y) * (0.5f / p.W) + Vector2.One * 0.5f;
-            lo = lo.Min(uv); hi = hi.Max(uv);
+            corners[i] = ClipPoint(clip, point);
         }
-        if (visible == 0) return default;
-        if (visible < 8) return new(Vector2I.Zero,size);
-        var start = ((Vector2I)(lo * size).Floor() - Vector2I.One).Clamp(Vector2I.Zero,size);
-        var end = ((Vector2I)(hi * size).Ceil() + Vector2I.One).Clamp(Vector2I.Zero,size);
-        return new(start, end-start);
+        return ProjectHullBounds(corners, size);
+    }
+
+    internal static Rect2I ProjectHullBounds(ReadOnlySpan<Vector4> corners, Vector2I size)
+    {
+        if (corners.Length != BeamHullCorners) throw new ArgumentException("Expected two four-corner beam caps.", nameof(corners));
+        if (size.X <= 0 || size.Y <= 0) throw new ArgumentOutOfRangeException(nameof(size));
+        var lo = new Vector2(float.PositiveInfinity, float.PositiveInfinity);
+        var hi = -lo;
+        for (int i = 0; i < corners.Length; ++i)
+        {
+            var point = corners[i];
+            if (point.W <= EyePlaneW) continue;
+            ExpandBounds(new(point.X, point.Y), point.W, ref lo, ref hi);
+            // The clipped convex hull bounds the beam even when its cap crosses behind the eye.
+            for (int edge = 1; edge <= FarCapBit; edge <<= 1)
+            {
+                var neighbor = corners[i ^ edge];
+                if (neighbor.W > EyePlaneW) continue;
+                ExpandBounds(IntersectEyePlane(point, neighbor), EyePlaneW, ref lo, ref hi);
+            }
+        }
+        var pixel = Vector2.One / size;
+        if (lo.X > 1f + pixel.X || lo.Y > 1f + pixel.Y || hi.X < -pixel.X || hi.Y < -pixel.Y) return default;
+        var start = (Vector2I)(lo.Clamp(Vector2.Zero, Vector2.One) * size).Floor() - Vector2I.One;
+        var end = (Vector2I)(hi.Clamp(Vector2.Zero, Vector2.One) * size).Ceil() + Vector2I.One;
+        start = start.Max(Vector2I.Zero);
+        return new(start, end.Min(size) - start);
+    }
+
+    private static Vector2 IntersectEyePlane(Vector4 point, Vector4 neighbor)
+    {
+        // A crossing against the eye plane magnifies cancellation from kilometre-scale endpoints.
+        double t = (point.W - (double)EyePlaneW) / (point.W - (double)neighbor.W);
+        return new((float)(point.X + (neighbor.X - (double)point.X) * t),
+            (float)(point.Y + (neighbor.Y - (double)point.Y) * t));
+    }
+
+    private static void ExpandBounds(Vector2 point, float w, ref Vector2 lo, ref Vector2 hi)
+    {
+        var uv = point * (0.5f / w) + Vector2.One * 0.5f;
+        lo = lo.Min(uv);
+        hi = hi.Max(uv);
     }
 
     private static Vector4 ProjectPupil(OffshoreBeam beam, Vector3 eye, Projection clip)
