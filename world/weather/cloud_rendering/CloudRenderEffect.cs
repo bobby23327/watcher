@@ -162,7 +162,7 @@ public partial class CloudRenderEffect : CompositorEffect
         var current = new ViewHistory(globalFrame, sequence, frame.Weather, eye, clip, worldToClip, worldToClip.Inverse(),
             size, reflection, passes, noise);
         Span<float> camera = stackalloc float[CameraFloats];
-        CameraConstants(camera, current, reuse ? previous : current, frame);
+        CameraConstants(camera, current, reuse ? previous : current, frame, fullTrace: !reuse);
         CloudShaderSource.Copy(camera[68..], frame.Beam.Lens);
         CloudShaderSource.Copy(camera[72..], frame.Beam.Axis);
         CloudShaderSource.Copy(camera[76..], frame.Beam.Radiance);
@@ -197,7 +197,8 @@ public partial class CloudRenderEffect : CompositorEffect
             ? HistoryReset.None : HistoryReset.Projection;
     }
 
-    private static void CameraConstants(Span<float> values, in ViewHistory current, in ViewHistory previous, Frame frame)
+    private static void CameraConstants(Span<float> values, in ViewHistory current, in ViewHistory previous, Frame frame,
+        bool fullTrace)
     {
         Matrix(values, current.ClipToWorld);
         Matrix(values[16..], previous.ClipToWorld);
@@ -212,7 +213,7 @@ public partial class CloudRenderEffect : CompositorEffect
         CloudShaderSource.Copy(values[60..], new(current.Sequence % CloudBlueNoise.CheckerboardPhases, current.Noise.Slice,
             current.Weather.Jitter == JitterMode.SpatiotemporalBlueNoise ? 1f : 0f, current.Clip.W.W == 1f ? 1f : 0f));
         float beamLimitKm = frame.Beam.Active ? CloudLightingLimitKm(a, frame.Beam.Position) : 0f;
-        CloudShaderSource.Copy(values[64..], new(frame.Background, current.Reflection ? 0f : 1f, beamLimitKm, 0));
+        CloudShaderSource.Copy(values[64..], new(frame.Background, current.Reflection ? 0f : 1f, beamLimitKm, fullTrace ? 1f : 0f));
     }
 
     private static float CloudLightingLimitKm(Vector3 observer, Vector3 lens)

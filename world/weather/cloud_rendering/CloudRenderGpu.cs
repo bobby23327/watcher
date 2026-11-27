@@ -21,7 +21,7 @@ internal sealed class CloudRenderGpu
     internal readonly record struct ViewTarget(Rid Shader, Rid Color, Rid Depth, Rid FogBlack, Rid FogWhite,
         Vector2I Size, uint Layer, bool Reflection);
     internal readonly record struct ViewPass(ViewTarget Target, Rid Trace, Rid Resolve, Rid Framebuffer, Rid Pipeline);
-    private readonly Rid _trace, _resolve, _tracePipeline, _fullTracePipeline, _camera, _weather;
+    private readonly Rid _trace, _resolve, _tracePipeline, _camera, _weather;
     private readonly Rid _nearest, _linear, _repeat, _mipRepeat;
     private readonly Rid[] _weatherSamplers;
     private readonly Rid[] _boundWeatherTextures;
@@ -42,8 +42,6 @@ internal sealed class CloudRenderGpu
         _trace = Compile(traceSource, RenderingDevice.ShaderStage.Compute);
         _resolve = Compile(resolveSource, RenderingDevice.ShaderStage.Vertex, RenderingDevice.ShaderStage.Fragment);
         _tracePipeline = Require(_device.ComputePipelineCreate(_trace), "trace pipeline");
-        using var fullTrace = new RDPipelineSpecializationConstant { ConstantId = 0, Value = true };
-        _fullTracePipeline = Require(_device.ComputePipelineCreate(_trace, [fullTrace]), "full trace pipeline");
         _camera = Require(_device.UniformBufferCreate((uint)(sizeof(float) * cameraFloats)), "camera buffer");
         _weather = Require(_device.UniformBufferCreate((uint)(sizeof(float) * weatherFloats)), "weather buffer");
         _nearest = Sampler(false, false, false);
@@ -118,7 +116,7 @@ internal sealed class CloudRenderGpu
             pass = PrepareView(buffers, inputs, outputIndex);
         Rid textures = TextureSet(weatherTextures);
         if (timing) _device.CaptureTimestamp(TraceStart + reset);
-        Trace(size, textures, pass.Trace, reset == CloudRenderEffect.HistoryReset.None);
+        Trace(size, textures, pass.Trace);
         if (timing) _device.CaptureTimestamp(TraceEnd);
         Resolve(pass);
         if (timing) _device.CaptureTimestamp(CompositeEnd);
@@ -159,11 +157,11 @@ internal sealed class CloudRenderGpu
         return CachedSet(_trace, 0, bindings);
     }
 
-    private void Trace(Vector2I size, Rid weatherTextures, Rid uniforms, bool reuse)
+    private void Trace(Vector2I size, Rid weatherTextures, Rid uniforms)
     {
         var groups = (size + Vector2I.One * (GroupSide - 1)) / GroupSide;
         long compute = _device.ComputeListBegin();
-        _device.ComputeListBindComputePipeline(compute, reuse ? _tracePipeline : _fullTracePipeline);
+        _device.ComputeListBindComputePipeline(compute, _tracePipeline);
         _device.ComputeListBindUniformSet(compute, uniforms, 0);
         _device.ComputeListBindUniformSet(compute, weatherTextures, 1);
         _device.ComputeListDispatch(compute, (uint)groups.X, (uint)groups.Y, 1);

@@ -23,7 +23,6 @@ void record_cloud_depth(float distance_km, float opacity, float cell) {
 
 layout(local_size_x=8, local_size_y=8) in;
 layout(set=0, binding=3) uniform sampler2D history_color;
-layout(constant_id=0) const bool FULL_TRACE = false;
 layout(set=0, binding=5, rgba16f) uniform writeonly image2D cloud_color;
 #ifdef CLOUD_COMPACT_HISTORY
 layout(set=0, binding=6, r32ui) uniform writeonly uimage2D cloud_geometry;
@@ -141,9 +140,9 @@ bool reuse_cloud(ivec2 pixel, ivec2 size, vec3 origin, vec3 ray, float scene_km,
 	return true;
 }
 
-ivec2 trace_pixel() {
+ivec2 trace_pixel(bool full_trace) {
 	// Full retraces use consecutive pixels to retain locality.
-	if (FULL_TRACE) { return ivec2(gl_GlobalInvocationID.xy); }
+	if (full_trace) { return ivec2(gl_GlobalInvocationID.xy); }
 	// One checkerboard phase per workgroup keeps the expensive marcher out of history-only waves.
 	ivec2 group = ivec2(gl_WorkGroupID.xy);
 	ivec2 tile = group & ~ivec2(1);
@@ -178,7 +177,9 @@ float jitter_sample(ivec2 pixel) {
 }
 
 void main() {
-	ivec2 pixel = trace_pixel();
+	// The view-wide flag lets both modes share a driver pipeline.
+	bool full_trace = view_lighting.w > 0.5;
+	ivec2 pixel = trace_pixel(full_trace);
 	ivec2 half_size = imageSize(cloud_color);
 	if (any(greaterThanEqual(pixel, half_size))) { return; }
 	ivec2 size = scene_size();
@@ -189,7 +190,7 @@ void main() {
 	float scene_km = scene_distance_km(uv, origin, trace_opaque_depth(pixel * 2, sample_pixel));
 	int phase = (pixel.x & 1) + 2 * (pixel.y & 1);
 	vec4 color, geometry;
-	bool reuse = !FULL_TRACE && phase != int(temporal.x) && reuse_cloud(pixel, size, origin, ray, scene_km, color, geometry);
+	bool reuse = !full_trace && phase != int(temporal.x) && reuse_cloud(pixel, size, origin, ray, scene_km, color, geometry);
 	if (!reuse) {
 		float limit_km = min(scene_km, CLOUD_VISIBLE_KM);
 		cloud_jitter = jitter_sample(pixel);

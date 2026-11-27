@@ -6,7 +6,7 @@ layout(std140, set=0, binding=0) uniform CloudCamera {
 	vec4 previous_eye_m;
 	vec4 flow_km; // Deck XZ, convective cell XZ.
 	vec4 temporal; // Checkerboard phase, blue-noise time slice, blue-noise mode, orthographic projection.
-	vec4 view_lighting; // Background energy, sun shafts enabled, cloud beam cutoff km.
+	vec4 view_lighting; // Background energy, sun shafts enabled, cloud beam cutoff km, full trace.
 	vec4 beacon_lens;
 	vec4 beacon_axis;
 	vec4 beacon_radiance;
