@@ -80,6 +80,10 @@ BeaconFixture = &"lighthouse_beacon"
 
 [node name="OffshoreFlotsam" parent="." instance=ExtResource("offshore_flotsam")]
 
+[node name="OuterLandingPuddle" parent="." instance=ExtResource("porch_puddle")]
+position = Vector3(42.75, 36.004, -51.15)
+rotation = Vector3(0, -0.22, 0)
+
 [node name="LighthouseSite" type="Node3D" parent="." node_paths=PackedStringArray("Terrain")]
 script = ExtResource("tower_site")
 Terrain = NodePath("../BasaltIsland")
