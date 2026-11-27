@@ -1,0 +1,15 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://world/island/window_station/WindowStationIsland.cs" id="island"]
+[ext_resource type="Script" path="res://prototypes/twin_review/structure_builder.gd" id="structures"]
+[ext_resource type="Material" path="res://prototypes/twin_review/erosion/window_cliff.tres" id="rock"]
+[ext_resource type="Resource" path="res://world/interaction/shore_stone.tres" id="ground"]
+
+[node name="BasaltIsland" type="Node3D"]
+script = ExtResource("island")
+LayoutFile = "res://prototypes/twin_review/layouts/window.json"
+CliffStone = ExtResource("rock")
+Ground = ExtResource("ground")
+Structures = ExtResource("structures")
+
+[node name="Geology" type="Node3D" parent="."]

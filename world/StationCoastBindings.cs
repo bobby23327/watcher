@@ -7,7 +7,7 @@ public partial class StationCoastBindings : Node
     [Export] public Weather WeatherSystem { get; set; }
     [Export] public ExposureField ExposureField { get; set; }
     [Export] public TowerShelter PrimaryShelter { get; set; }
-    [Export] public Island Island { get; set; }
+    [Export] public StationIsland Island { get; set; }
     [Export] public Strandline Strandline { get; set; }
     [Export] public MeshInstance3D Shelf { get; set; }
     [Export] public OffshoreFlotsam Flotsam { get; set; }

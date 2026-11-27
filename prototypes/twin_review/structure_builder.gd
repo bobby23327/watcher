@@ -9,6 +9,19 @@ enum TrailStyle { PAVED, ROCK_CUT }
 
 
 static func build(parent: Node3D, layout: Dictionary, style: TrailStyle, rock: Material) -> void:
+	var site := _build_coastal_walks(parent, layout, style, rock)
+	Lighthouse.build(site, layout.tower, layout.summit_route)
+	_observatory(site, layout.route, layout.cave_route, layout.needle)
+
+
+static func build_watch_station(parent: Node3D, layout: Dictionary, rock: Material, entrance: Vector3) -> void:
+	var site := _build_coastal_walks(parent, layout, TrailStyle.ROCK_CUT, rock)
+	var summit: PackedVector3Array = layout.summit_route
+	var porch := PackedVector3Array([summit[-1], entrance])
+	Walks.branch(site, porch, Walks.SUMMIT_WIDTH, Walks.Surface.TOWER, "PorchApproach")
+
+
+static func _build_coastal_walks(parent: Node3D, layout: Dictionary, style: TrailStyle, rock: Material) -> Node3D:
 	var route: PackedVector3Array = layout.route
 	var cave: PackedVector3Array = layout.cave_route
 	var summit: PackedVector3Array = layout.summit_route
@@ -24,11 +37,10 @@ static func build(parent: Node3D, layout: Dictionary, style: TrailStyle, rock: M
 		Walks.main_route(site, route, crossing)
 		Walks.branch(site, cave, Walks.CAVE_WIDTH, Walks.Surface.CAVE, "TidalPassage", route)
 		Walks.summit_route(site, summit, route, layout.tower)
-	Lighthouse.build(site, layout.tower, summit)
-	_observatory(site, route, cave, layout.needle)
 	_refuge(site, cave)
 	_marker(site, "BridgeCenter", (route[crossing] + route[crossing + 1]) * 0.5)
 	_marker(site, "PortLanding", route[0])
+	return site
 
 
 static func _observatory(parent: Node3D, route: PackedVector3Array, cave: PackedVector3Array, needle: Vector3) -> void:
