@@ -175,8 +175,6 @@ function dashboard(g) {
     g.pipe(raised([x,1.18,-.098]),raised([x,1.18,-.077]),.016,'hardware');
     g.pipe(raised([x,1.18,-.079]),raised([x,1.201,-.061]),.007,'beam');
   }
-  g.pipe(raised([.116,1.15,-.34]),raised([.18,1.33,-.28]),.015,'hardware');
-  g.pipe(raised([.16,1.335,-.28]),raised([.203,1.335,-.28]),.035,'tire');
   g.pipe(raised([helmX,1.017,-.16]),wheelHub,.049,'beam');
 }
 

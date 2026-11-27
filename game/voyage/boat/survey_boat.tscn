@@ -7,7 +7,7 @@
 [ext_resource type="PackedScene" path="res://game/voyage/instruments/island_bearing_receiver.tscn" id="receiver"]
 [ext_resource type="PackedScene" path="res://game/voyage/instruments/helm_push_button.tscn" id="helm_key"]
 [ext_resource type="Script" path="res://game/voyage/instruments/HelmPanel.cs" id="helm_panel"]
-[ext_resource type="PackedScene" path="res://world/island/window_facilities/hand_control.tscn" id="hand_control"]
+[ext_resource type="PackedScene" path="res://game/voyage/instruments/helm_throttle.tscn" id="throttle"]
 [ext_resource type="Shader" path="res://game/voyage/boat/propeller_wash.gdshader" id="wash"]
 [ext_resource type="Resource" path="res://world/interaction/wood.tres" id="wood_footfalls"]
 [ext_resource type="Script" path="res://game/voyage/boat/BoatBreakingSpray.cs" id="breaking_spray"]
@@ -37,6 +37,9 @@ points = PackedVector3Array(-0.06,-0.47,3.23, 0.06,-0.47,3.23, -0.06,-0.47,3.58,
 
 [sub_resource type="BoxShape3D" id="ConsoleFooting"]
 size = Vector3(0.80, 1.17, 0.61)
+
+[sub_resource type="BoxShape3D" id="ThrottleFooting"]
+size = Vector3(0.14, 0.677, 0.20)
 
 [sub_resource type="PlaneMesh" id="WashMesh"]
 size = Vector2(0.91, 1.85)
@@ -182,6 +185,10 @@ shape = SubResource("Gearcase")
 position = Vector3(-0.25, 0.985, -0.47)
 shape = SubResource("ConsoleFooting")
 
+[node name="ThrottlePedestal" type="CollisionShape3D" parent="."]
+position = Vector3(0.128, 0.7385, 0.145)
+shape = SubResource("ThrottleFooting")
+
 [node name="BreakingSpray" type="Node3D" parent="."]
 script = ExtResource("breaking_spray")
 Atlas = ExtResource("spray_atlas")
@@ -304,11 +311,9 @@ position = Vector3(0, 0.065, 0)
 [node name="Bearing" parent="Deck/HelmPanel" instance=ExtResource("helm_key")]
 position = Vector3(0, -0.065, 0)
 
-[node name="Throttle" parent="Deck" instance=ExtResource("hand_control")]
-position = Vector3(0.137, 1.372, -0.117)
-rotation = Vector3(0, 0.45, 0)
-TravelDegrees = 76.0
-StartDegrees = -38.0
+[node name="Throttle" parent="Deck" instance=ExtResource("throttle")]
+position = Vector3(0.128, 0.40, 0.145)
+rotation = Vector3(0, -1.5707963, 0)
 
 [node name="DeckExit" type="Marker3D" parent="Deck"]
 position = Vector3(0.20, 0.46, 1.56)

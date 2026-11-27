@@ -5,7 +5,9 @@ public partial class PatrolPlayer
 {
     private const string PanelAction = "voyage_panel";
     private const float ReachSeconds = .72f, WithdrawSeconds = .80f, ViewAlignSeconds = .32f;
-    private const float PressSeconds = .20f, ReleaseSeconds = .26f, RowResponse = 10.5f;
+    private const float PressSeconds = .20f, ReleaseSeconds = .26f;
+    private const float RowResponse = 15f, LiftResponse = 32f, SettleResponse = 12f;
+    private const float RowArcHeight = .032f, TouchTolerance = .002f;
     private enum ButtonStroke { Idle, WaitingForHand, Press, Release }
     private ButtonStroke _stroke;
     private HelmButton? _hover;
@@ -13,6 +15,7 @@ public partial class PatrolPlayer
     private bool _panelMouseDown;
     private float _panelViewWeight;
     private float _cursorY, _panelReach, _handHeight, _heightSpeed, _strokeAmount;
+    private float _rowLift, _liftSpeed;
     internal bool UsingHelmPanel { get; private set; }
     internal event Action HelmPanelModeChanged;
     private HelmButton? HandTarget => _stroke == ButtonStroke.Idle ? _hover : _pressedKey;
@@ -91,19 +94,27 @@ public partial class PatrolPlayer
         if (target is not { } key) return;
         float height = _helmBoat.Panel.KeyHeight(key);
         FollowRow(height, delta);
-        if (_stroke == ButtonStroke.WaitingForHand && _panelReach == 1 && _strokeAmount == 0 && Mathf.Abs(_handHeight-height) < .002f)
+        if (_stroke == ButtonStroke.WaitingForHand && _panelReach == 1 && _strokeAmount == 0 &&
+            Mathf.Abs(_handHeight-height) < TouchTolerance && _rowLift < TouchTolerance)
             _stroke = ButtonStroke.Press;
         if (_stroke is ButtonStroke.Press or ButtonStroke.Release) AdvanceButtonStroke(delta);
     }
 
     private void FollowRow(float height, float delta)
     {
-        // Critical damping keeps the wrist velocity continuous when the pointer reverses between rows.
-        float offset = _handHeight - height;
-        float slope = _heightSpeed + RowResponse * offset;
-        float decay = Mathf.Exp(-RowResponse * delta);
-        _handHeight = height + (offset + slope * delta) * decay;
-        _heightSpeed = (_heightSpeed - RowResponse * slope * delta) * decay;
+        // Lift toward the pilot before crossing a key; bleed off that clearance more slowly on arrival.
+        float clearance = Mathf.Min(RowArcHeight, .8f * Mathf.Abs(height - _handHeight));
+        Damp(ref _rowLift, ref _liftSpeed, clearance, clearance > _rowLift ? LiftResponse : SettleResponse, delta);
+        Damp(ref _handHeight, ref _heightSpeed, height, RowResponse, delta);
+    }
+
+    private static void Damp(ref float position, ref float speed, float target, float response, float delta)
+    {
+        float offset = position - target;
+        float slope = speed + response * offset;
+        float decay = Mathf.Exp(-response * delta);
+        position = target + (offset + slope * delta) * decay;
+        speed = (speed - response * slope * delta) * decay;
     }
 
     private float CapDepression => Mathf.SmoothStep(.65f, 1, _strokeAmount);
@@ -131,7 +142,7 @@ public partial class PatrolPlayer
         var panel = _helmBoat.Panel.GetGlobalTransformInterpolated();
         float hover = 1 - Mathf.SmoothStep(0, .65f, _strokeAmount);
         var pad = panel * new Vector3(.022f + .036f * hover, _handHeight,
-            _helmBoat.Panel.PadHeight(CapDepression) + .026f * hover + .003f);
+            _helmBoat.Panel.PadHeight(CapDepression) + .026f * hover + .003f + _rowLift);
         var wrist = panel.Basis * Basis.FromEuler(new(.58f,.95f,-.08f));
         var goal = new Transform3D(wrist, pad - wrist * KeeperArmSolver.ButtonPadOffset);
         float reach = Mathf.SmoothStep(0, 1, _panelReach);

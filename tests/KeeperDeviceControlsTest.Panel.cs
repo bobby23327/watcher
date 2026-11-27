@@ -15,6 +15,7 @@ public partial class KeeperDeviceControlsTest
     {
         var cap = Boat.Panel.GetNode<MeshInstance3D>($"{key}/Cap");
         var screen = Player.Lens.UnprojectPosition(cap.GetGlobalTransformInterpolated() * new Vector3(0,0,.010f));
+        if (DisplayServer.GetName() != "headless") Root.WarpMouse(screen);
         using var motion = new InputEventMouseMotion { Position = screen };
         Root.PushInput(motion, true);
         return screen;
@@ -31,6 +32,7 @@ public partial class KeeperDeviceControlsTest
 
     private async Task CheckHelmPanel()
     {
+        await CheckThrottleTravel();
         PanelKey(true);
         Require(Player.UsingHelmPanel && !Boat.Panel.Powered, "Space must open an unpowered dashboard.");
         Input.ActionPress("survey_forward");
@@ -41,6 +43,8 @@ public partial class KeeperDeviceControlsTest
         finally { Input.ActionRelease("survey_back"); }
         await Ticks(24);
         await CheckPhysicalPress();
+        await CheckRowArc(HelmButton.Searchlight, HelmButton.Sounding);
+        await CheckRowArc(HelmButton.Sounding, HelmButton.Searchlight);
         ClickPanel(await InspectRow(HelmButton.Sounding, "测深"));
         await Ticks(72);
         var prompt = Game.Voyage.GetNode<CanvasLayer>("VoyagePrompts").GetChild<Label>(0);
@@ -56,7 +60,85 @@ public partial class KeeperDeviceControlsTest
         PanelKey(false);
         await Ticks(54);
         Require(!Player.UsingHelmPanel && Boat.Panel.Powered, "Releasing Space must cancel a pending press.");
-        CheckAnchor(KeeperHand.Right, Boat.GetNode<Node3D>("Deck/Throttle/Travel/Grip"));
+        var grip = Boat.GetNode<Marker3D>("Deck/Throttle/Travel/Grip");
+        CheckAnchor(KeeperHand.Right, grip);
+        await CaptureThrottleGrip(grip);
+    }
+
+    private async Task CheckThrottleTravel()
+    {
+        var grip = Boat.GetNode<Marker3D>("Deck/Throttle/Travel/Grip");
+        var rig = Player.GetNode<Skeleton3D>("Keeper/Model/Skeleton3D");
+        int wrist = rig.FindBone("HandR");
+        float drift = 0;
+        void Observe()
+        {
+            var palm = rig.GetGlobalTransformInterpolated() * (rig.GetBoneGlobalPose(wrist) * KeeperArmSolver.SocketOffset(KeeperHand.Right));
+            drift = Mathf.Max(drift, palm.DistanceTo(grip.GetGlobalTransformInterpolated().Origin));
+        }
+        rig.SkeletonUpdated += Observe;
+        try
+        {
+            var neutral = Boat.ToLocal(grip.GlobalPosition);
+            Require(Mathf.Abs(grip.GlobalBasis.Z.Dot(Boat.GlobalBasis.Y)) > .995f, "The neutral grip must be upright.");
+            var ahead = await ThrottleAt("survey_forward", grip);
+            var reverse = await ThrottleAt("survey_back", grip);
+            Require(ahead.Z < neutral.Z - .08f && reverse.Z > neutral.Z + .08f, "The lever must push forward and pull aft.");
+            var bottom = Boat.ToLocal(Boat.Panel.GetNode<Node3D>("Bearing").GlobalPosition);
+            Require(ahead.Z > bottom.Z + .06f && neutral.Y < bottom.Y - .12f, "The lever sweep must clear the bottom button.");
+            await Ticks(35);
+        }
+        finally { rig.SkeletonUpdated -= Observe; }
+        GD.Print($"Throttle palm drift through full throw: {drift * 1000:F1} mm.");
+        Require(drift < .008f, "The right glove must travel with the upright handle.");
+    }
+
+    private async Task CaptureThrottleGrip(Marker3D grip)
+    {
+        if (Array.IndexOf(OS.GetCmdlineUserArgs(), "--capture-panel") < 0) return;
+        float yaw = Player.VoyageYaw, pitch = Player.VoyagePitch;
+        var focus = grip.GlobalPosition.Lerp(Boat.Panel.GlobalPosition, .36f);
+        var aim = (focus - Player.Lens.GlobalPosition).Normalized();
+        Player.TakeHelm(Boat.Seat, Mathf.Atan2(-aim.X,-aim.Z), Mathf.Asin(aim.Y));
+        await Ticks(24);
+        await CapturePanelView("throttle-grip");
+        Player.TakeHelm(Boat.Seat, yaw, pitch);
+        await Ticks(24);
+    }
+
+    private async Task<Vector3> ThrottleAt(string action, Marker3D grip)
+    {
+        Input.ActionPress(action);
+        try { await Ticks(40); return Boat.ToLocal(grip.GlobalPosition); }
+        finally { Input.ActionRelease(action); }
+    }
+
+    private async Task CheckRowArc(HelmButton from, HelmButton to)
+    {
+        var rig = Player.GetNode<Skeleton3D>("Keeper/Model/Skeleton3D");
+        int finger = rig.FindBone("Pad0R");
+        Vector3 pad = default;
+        float peak = float.NegativeInfinity;
+        void Observe()
+        {
+            var world = rig.GetGlobalTransformInterpolated() * rig.GetBoneGlobalPose(finger).Origin;
+            pad = Boat.Panel.GetGlobalTransformInterpolated().AffineInverse() * world;
+            peak = Mathf.Max(peak, pad.Z);
+        }
+        rig.SkeletonUpdated += Observe;
+        try
+        {
+            await Ticks(8);
+            var start = pad;
+            HoverButton(to);
+            await Ticks(9);
+            float traverse = Mathf.Abs(pad.Y - start.Y);
+            await Ticks(48);
+            GD.Print($"Panel {from} to {to}: lift {(peak-start.Z)*1000:F1} mm, early travel {traverse*1000:F1} mm.");
+            Require(peak > Mathf.Max(start.Z, pad.Z) + .012f && traverse > .015f &&
+                Mathf.Abs(pad.Y - Boat.Panel.KeyHeight(to)) < .007f, "The fingertip must arc outward and settle on the next row.");
+        }
+        finally { rig.SkeletonUpdated -= Observe; }
     }
 
     private async Task<Vector2> InspectRow(HelmButton key, string action)
@@ -67,13 +149,19 @@ public partial class KeeperDeviceControlsTest
         if (Array.IndexOf(OS.GetCmdlineUserArgs(), "--capture-panel") >= 0)
         {
             Require(Input.MouseMode == Input.MouseModeEnum.Visible, "The panel must release the OS pointer.");
-            await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
-            using var image = Root.GetTexture().GetImage();
-            if (image.SavePng($"res://.godot/helm-panel-{key}.png") != Error.Ok)
-                throw new IOException("Could not save the helm panel frame.");
-            await ToSignal(this, SignalName.ProcessFrame);
+            await CapturePanelView(key.ToString());
         }
         return screen;
+    }
+
+    private async Task CapturePanelView(string name)
+    {
+        if (Array.IndexOf(OS.GetCmdlineUserArgs(), "--capture-panel") < 0) return;
+        await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+        using var image = Root.GetTexture().GetImage();
+        if (image.SavePng($"res://.godot/helm-panel-{name}.png") != Error.Ok)
+            throw new IOException("Could not save the helm panel frame.");
+        await ToSignal(this, SignalName.ProcessFrame);
     }
 
     private async Task CheckPhysicalPress()
