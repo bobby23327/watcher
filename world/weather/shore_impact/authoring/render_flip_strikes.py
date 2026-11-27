@@ -22,7 +22,6 @@ WATERLINE_M = 0.47
 CAMERA_WIDTH_M = 5.3
 FIRST_CONTACT_FRAME = 5
 FRAME_STRIDE = 3
-FPS = 24
 STRIKE_COUNT = 4
 UNI_HEADER_BYTES = 292
 
@@ -34,6 +33,14 @@ def particle_data(file, magic, stride):
         raise ValueError(f"Unexpected Mantaflow particle format in {file}")
     values = np.frombuffer(data, "<f4", offset=UNI_HEADER_BYTES).reshape(count, stride)
     return values[:, :3], np.array((nx, ny, nz))
+
+
+def solver_clock(cache, frame):
+    config = gzip.decompress((cache / "config" / f"config_{frame:04}.uni").read_bytes())
+    clock, version = struct.unpack_from("<f4s", config, len(config) - 8)
+    if version != b"C01\x00" or not np.isfinite(clock):
+        raise ValueError(f"Invalid Mantaflow clock for frame {frame} in {cache}")
+    return clock
 
 
 def spray_mask(x, y, height):
@@ -127,12 +134,17 @@ def filter_parcels(volumes):
 
 
 def render_strike(cache, variant, images):
+    strike = cache / str(variant)
+    data = strike / "data"
     for index in range(FRAME_COUNT):
         frame = FIRST_CONTACT_FRAME + index * FRAME_STRIDE
-        data = cache / str(variant) / "data"
         parcels = airborne_parcels(data, frame)
         grid = liquid_core(data, frame) + filter_parcels(trilinear_splat(*parcels))
-        fields = frame_textures(grid, FRAME_STRIDE / FPS, with_section=True)
+        # Both MAC and particle velocities are in grid cells per Mantaflow time unit.
+        interval = solver_clock(strike, frame + FRAME_STRIDE) - solver_clock(strike, frame)
+        if interval <= 0:
+            raise ValueError(f"Non-increasing simulation clock at frame {frame} in {strike}")
+        fields = frame_textures(grid, interval, with_section=True)
         column = variant % SPRAY_VARIANT_COLUMNS * FRAME_COLUMNS + index % FRAME_COLUMNS
         row = variant // SPRAY_VARIANT_COLUMNS * FRAME_COLUMNS + index // FRAME_COLUMNS
         for name, field in zip(("density", "flow", "light_positive", "light_negative", "normal"), fields):
