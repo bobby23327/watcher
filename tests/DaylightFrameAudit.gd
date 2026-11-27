@@ -8,6 +8,7 @@ var flash_was_visible := false
 var profile := "reference"
 
 func configure_patrol(patrol: Node3D) -> bool:
+	if not super.configure_patrol(patrol): return false
 	for argument: String in OS.get_cmdline_user_args():
 		if argument.begins_with("--daylight="):
 			profile = argument.trim_prefix("--daylight=")
@@ -37,8 +38,8 @@ func register_view(path: NodePath, viewport: SubViewport) -> void:
 func read_flash() -> void:
 	flash_was_visible = lightning.visible
 
-func record_frame(i: int, wall: float) -> void:
-	super.record_frame(i, wall)
+func record_frame(i: int, wall: float, drawn_usec: int) -> void:
+	super.record_frame(i, wall, drawn_usec)
 	var row := records[i]
 	row.append(float(flash_was_visible))
 	records[i] = row

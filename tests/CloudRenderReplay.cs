@@ -6,7 +6,9 @@ using System.Threading.Tasks;
 public partial class CloudRenderReplay : AsyncSceneTest
 {
     private enum Shot { FairDeck, LowSun, SquallDeck, Mammatus, Supercell, CameraCut, Rails }
-    private enum CaptureMode { All, Timing, Images }
+    private enum CaptureMode { All, Timing, Images, Horizon }
+    private enum HorizonFilter { Unpainted, Everyday, Landscape }
+    private enum HorizonMotion { Wind, Turn }
 
     private const int WarmupFrames = 48;
     private const int TimingFrames = 120;
@@ -15,7 +17,16 @@ public partial class CloudRenderReplay : AsyncSceneTest
     private const int RailPhases = 8;
     private const float RailDepth = 12f;
     private const float CameraFov = 74f;
+    private const int HorizonFrames = 36;
+    private const float HorizonFov = 40f;
+    private const float TurnRadiansPerFrame = 0.00045f;
+    private const float SimulationSecondsPerFrame = 1f / 60f;
+    private const float ReplayCloudClock = 9f;
     private static readonly Vector2I FrameSize = new(1920, 1080);
+    private static readonly Rect2I HorizonCrop = new(448, 454, 1024, 176);
+    private static readonly Vector3 HorizonHeading = new(0.20f, 0.088f, -1f);
+    private static readonly Vector2 ReplayCloudDrift = new(0.76f, -1.13f);
+    private static readonly Vector2 HorizonWindKmPerSecond = new(0.013f, 0.004f);
     private static readonly Vector3 ShoreEye = new(0f, 27f, 0f);
     private static readonly Vector3 Noon = new Vector3(0.28f, 0.67f, -0.68f).Normalized();
     private static readonly Vector3 NearHorizonSun = new Vector3(0.38f, 0.089f, -0.92f).Normalized();
@@ -30,14 +41,15 @@ public partial class CloudRenderReplay : AsyncSceneTest
     protected override async Task RunTest()
     {
         var args = OS.GetCmdlineUserArgs();
-        if (args.Length is < 1 or > 3) throw new ArgumentException("Use -- <output directory> [all|timing|images] [shot].");
+        if (args.Length is < 1 or > 3) throw new ArgumentException("Use -- <output directory> [all|timing|images|horizon] [shot or horizon filter].");
         var mode = args.Length == 1 ? CaptureMode.All : Enum.Parse<CaptureMode>(args[1], true);
         if (!Enum.IsDefined(mode)) throw new ArgumentOutOfRangeException(nameof(mode));
         _output = Path.GetFullPath(args[0]);
         Directory.CreateDirectory(_output);
         _timestamps = new(RenderingServer.GetRenderingDevice() ?? throw new NotSupportedException("Cloud replay needs Forward+."));
         Setup();
-        foreach (var shot in SelectedShots(args))
+        if (mode == CaptureMode.Horizon) await ReplayHorizon(args);
+        else foreach (var shot in SelectCases<Shot>(args))
         {
             await Prepare(shot);
             if (mode != CaptureMode.Timing) await ReadImages(shot);
@@ -46,10 +58,10 @@ public partial class CloudRenderReplay : AsyncSceneTest
         Quit();
     }
 
-    private static Shot[] SelectedShots(string[] args)
+    private static T[] SelectCases<T>(string[] args) where T : struct, Enum
     {
-        if (args.Length < 3) return Enum.GetValues<Shot>();
-        var selected = Enum.Parse<Shot>(args[2], true);
+        if (args.Length < 3) return Enum.GetValues<T>();
+        var selected = Enum.Parse<T>(args[2], true);
         if (!Enum.IsDefined(selected)) throw new ArgumentOutOfRangeException(nameof(args));
         return [selected];
     }
@@ -78,20 +90,95 @@ public partial class CloudRenderReplay : AsyncSceneTest
 
     private async Task Prepare(Shot shot)
     {
-        var sky = _air.Clouds;
-        bool cell = shot is Shot.Supercell or Shot.CameraCut;
-        sky.SetShaderParameter("solar_direction", shot == Shot.LowSun ? NearHorizonSun : Noon);
-        sky.SetShaderParameter("squall", shot is Shot.LowSun or Shot.SquallDeck ? 0.82f : cell ? 0.35f : 0f);
-        sky.SetShaderParameter("cloud_clock", 9f);
-        sky.SetShaderParameter("cloud_drift", new Vector2(0.76f, -1.13f));
-        sky.SetShaderParameter("storm_cell", cell ? new Vector4(3f, -23f, 1f, 11f) : Vector4.Zero);
-        sky.SetShaderParameter("cell_axis", new Vector2(0.8f, -0.6f));
-        sky.SetShaderParameter("mammatus_cover", shot == Shot.Mammatus ? 1f : 0f);
-        if (shot == Shot.Mammatus) _air.UpdatePouches(9f);
+        ConfigureWeather(shot);
         _rails.Visible = shot == Shot.Rails;
         Pose(shot, 0);
         _clouds.Invalidate();
         await WaitFrames(WarmupFrames);
+    }
+
+    private void ConfigureWeather(Shot shot)
+    {
+        var sky = _air.Clouds;
+        bool cell = shot is Shot.Supercell or Shot.CameraCut;
+        sky.SetShaderParameter("solar_direction", shot == Shot.LowSun ? NearHorizonSun : Noon);
+        sky.SetShaderParameter("squall", shot is Shot.LowSun or Shot.SquallDeck ? 0.82f : cell ? 0.35f : 0f);
+        sky.SetShaderParameter("cloud_clock", ReplayCloudClock);
+        sky.SetShaderParameter("cloud_drift", ReplayCloudDrift);
+        sky.SetShaderParameter("storm_cell", cell ? new Vector4(3f, -23f, 1f, 11f) : Vector4.Zero);
+        sky.SetShaderParameter("cell_axis", new Vector2(0.8f, -0.6f));
+        sky.SetShaderParameter("mammatus_cover", shot == Shot.Mammatus ? 1f : 0f);
+        if (shot == Shot.Mammatus) _air.UpdatePouches(ReplayCloudClock);
+    }
+
+    private async Task ReplayHorizon(string[] args)
+    {
+        _rails.Visible = false;
+        _camera.Fov = HorizonFov;
+        _camera.LookAtFromPosition(ShoreEye, ShoreEye + HorizonHeading, Vector3.Up);
+        var basis = _camera.Basis;
+        var metadata = new { width = FrameSize.X, height = FrameSize.Y, fov = HorizonFov, frames = HorizonFrames,
+            turn = TurnRadiansPerFrame, x = HorizonCrop.Position.X, y = HorizonCrop.Position.Y,
+            cropWidth = HorizonCrop.Size.X, cropHeight = HorizonCrop.Size.Y };
+        File.WriteAllText(Path.Combine(_output, "horizon.json"), System.Text.Json.JsonSerializer.Serialize(metadata));
+        foreach (var filter in SelectCases<HorizonFilter>(args)) await CaptureHorizonFilter(filter, basis);
+    }
+
+    private async Task CaptureHorizonFilter(HorizonFilter filter, Basis basis)
+    {
+        var previous = _air.Compositor;
+        using var profile = new OilPaintProfile();
+        using var paint = new OilPaintEffect();
+        using var layered = new Compositor { CompositorEffects = [.. previous.CompositorEffects, paint] };
+        if (filter != HorizonFilter.Unpainted)
+        {
+            profile.ApplyPreset(filter == HorizonFilter.Everyday ? OilPaintProfile.Preset.Everyday : OilPaintProfile.Preset.Landscape);
+            paint.Apply(profile, 0f);
+            _air.Compositor = layered;
+        }
+        try
+        {
+            string folder = Path.Combine(_output, filter.ToString());
+            Directory.CreateDirectory(folder);
+            foreach (var motion in Enum.GetValues<HorizonMotion>()) await CaptureHorizonMotion(folder, motion, basis);
+        }
+        finally
+        {
+            _air.Compositor = previous;
+            paint.ReleaseOnRenderThread();
+        }
+    }
+
+    private async Task CaptureHorizonMotion(string folder, HorizonMotion motion, Basis basis)
+    {
+        ConfigureWeather(Shot.FairDeck);
+        _camera.Basis = basis;
+        _camera.ForceUpdateTransform();
+        _clouds.Invalidate();
+        await WaitFrames(WarmupFrames);
+        for (int frame = 0; frame < HorizonFrames; frame++)
+        {
+            PoseHorizon(motion, basis, frame);
+            await DrawFrame();
+            using var image = ReadLinearImage();
+            using var crop = image.GetRegion(HorizonCrop);
+            crop.Convert(Image.Format.Rgbaf);
+            File.WriteAllBytes(Path.Combine(folder, $"{motion}-{frame:D2}.rgba32f"), crop.GetData());
+            if (frame == 0) WritePreview(image, Path.Combine(folder, motion + ".png"));
+        }
+    }
+
+    private void PoseHorizon(HorizonMotion motion, Basis basis, int frame)
+    {
+        if (motion == HorizonMotion.Turn)
+        {
+            _camera.Basis = basis * new Basis(Vector3.Up, frame * TurnRadiansPerFrame);
+            _camera.ForceUpdateTransform();
+            return;
+        }
+        float seconds = frame * SimulationSecondsPerFrame;
+        _air.Clouds.SetShaderParameter("cloud_clock", ReplayCloudClock + seconds);
+        _air.Clouds.SetShaderParameter("cloud_drift", ReplayCloudDrift + seconds * HorizonWindKmPerSecond);
     }
 
     private void Pose(Shot shot, int index)
@@ -189,21 +276,26 @@ public partial class CloudRenderReplay : AsyncSceneTest
     private async Task SaveImage(string name)
     {
         await DrawFrame();
-        using var image = _view.GetTexture().GetImage();
-        if (image.GetSize() != FrameSize || image.GetFormat() is not (Image.Format.Rgbh or Image.Format.Rgbah))
-            throw new InvalidOperationException($"Cloud replay expected a linear floating point target, got {image.GetSize()} {image.GetFormat()}.");
+        using var image = ReadLinearImage();
         image.Convert(Image.Format.Rgbaf);
         File.WriteAllBytes(Path.Combine(_output, name + ".rgba32f"), image.GetData());
-        if (name is nameof(Shot.LowSun) or nameof(Shot.SquallDeck) or "rails-0") SavePreview(image, name);
+        if (name is nameof(Shot.LowSun) or nameof(Shot.SquallDeck) or "rails-0") WritePreview(image, Path.Combine(_output, name + ".png"));
     }
 
-    private void SavePreview(Image image, string name)
+    private Image ReadLinearImage()
+    {
+        var image = _view.GetTexture().GetImage();
+        if (image.GetSize() == FrameSize && image.GetFormat() is Image.Format.Rgbh or Image.Format.Rgbah) return image;
+        using (image) throw new InvalidOperationException($"Cloud replay expected a linear floating point target, got {image.GetSize()} {image.GetFormat()}.");
+    }
+
+    private static void WritePreview(Image image, string path)
     {
         image.Resize(960, 540, Image.Interpolation.Lanczos);
         image.Convert(Image.Format.Rgba8);
         image.LinearToSrgb();
-        Error error = image.SavePng(Path.Combine(_output, name + ".png"));
-        if (error != Error.Ok) throw new IOException($"Cannot write cloud preview {name}: {error}.");
+        Error error = image.SavePng(path);
+        if (error != Error.Ok) throw new IOException($"Cannot write cloud preview {path}: {error}.");
     }
     private async Task WaitFrames(int count)
     {

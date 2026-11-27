@@ -9,13 +9,15 @@ const phases = 8;
 const railEdgeRadius = 2;
 const percentiles = [0.5, 0.95, 0.99];
 const cloudShots = ['FairDeck', 'LowSun', 'SquallDeck', 'Mammatus', 'Supercell'];
+const horizonMotions = ['Wind', 'Turn'];
+const horizonContrastSpan = 12;
 
-function readImage(directory, name) {
+function readImage(directory, name, count = pixels) {
     const data = readFileSync(join(directory, name + '.rgba32f'));
-    if (data.byteLength !== pixels * channels * Float32Array.BYTES_PER_ELEMENT) {
+    if (data.byteLength !== count * channels * Float32Array.BYTES_PER_ELEMENT) {
         throw new Error('Unexpected RGBA32F length for ' + join(directory, name));
     }
-    return new Float32Array(data.buffer, data.byteOffset, pixels * channels);
+    return new Float32Array(data.buffer, data.byteOffset, count * channels);
 }
 
 function nearestRank(values, fraction) {
@@ -133,6 +135,90 @@ function lightingErrors(reference, candidate) {
     return [average(errors), nearestRank(errors, 0.95), nearestRank(errors, 0.99), change / energy];
 }
 
+function horizonFrame(directory, spec, motion, index) {
+    const count = spec.cropWidth * spec.cropHeight;
+    const image = readImage(directory, motion + '-' + String(index).padStart(2, '0'), count);
+    return Float32Array.from({ length: count }, (_, pixel) => {
+        const i = pixel * channels;
+        return 0.2126 * image[i] + 0.7152 * image[i + 1] + 0.0722 * image[i + 2];
+    });
+}
+
+function horizonWarp(spec, motion) {
+    const focal = 0.5 * spec.height / Math.tan(spec.fov * Math.PI / 360);
+    const yaw = motion === 'Turn' ? spec.turn : 0;
+    const cosine = Math.cos(yaw);
+    const sine = Math.sin(yaw);
+    const centerX = spec.width / 2 - spec.x - 0.5;
+    const centerY = spec.height / 2 - spec.y - 0.5;
+    const points = [];
+    for (let y = 1; y < spec.cropHeight - 1; y++) for (let x = 1; x < spec.cropWidth - 1; x++) {
+        const rayX = (x - centerX) / focal;
+        const inverseDepth = 1 / (cosine + sine * rayX);
+        const oldX = focal * (cosine * rayX - sine) * inverseDepth + centerX;
+        const oldY = (y - centerY) * inverseDepth + centerY;
+        const left = Math.floor(oldX);
+        const top = Math.floor(oldY);
+        if (left < 0 || left >= spec.cropWidth - 1 || top < 0 || top >= spec.cropHeight - 1) {
+            throw new Error('The horizon crop needs enough padding for the measured turn.');
+        }
+        points.push([y * spec.cropWidth + x, top * spec.cropWidth + left, oldX - left, oldY - top]);
+    }
+    return points;
+}
+
+function horizonResidual(previous, current, warp, stride) {
+    let error = 0;
+    for (const [index, start, x, y] of warp) {
+        const top = previous[start] + x * (previous[start + 1] - previous[start]);
+        const bottom = previous[start + stride] + x * (previous[start + stride + 1] - previous[start + stride]);
+        error += Math.abs(current[index] - (top + y * (bottom - top)));
+    }
+    return error / warp.length;
+}
+
+function horizonContrast(image, spec) {
+    let contrast = 0;
+    for (let y = 0; y < spec.cropHeight - horizonContrastSpan; y++) for (let x = 0; x < spec.cropWidth - horizonContrastSpan; x++) {
+        const i = y * spec.cropWidth + x;
+        contrast += Math.abs(image[i] - image[i + horizonContrastSpan]);
+        contrast += Math.abs(image[i] - image[i + horizonContrastSpan * spec.cropWidth]);
+    }
+    return contrast / (2 * (spec.cropWidth - horizonContrastSpan) * (spec.cropHeight - horizonContrastSpan));
+}
+
+function horizonStatistics(directory, spec, motion, warp) {
+    let first = horizonFrame(directory, spec, motion, 0);
+    const luminance = average(first);
+    const contrast = horizonContrast(first, spec);
+    const residuals = [];
+    for (let frame = 1; frame < spec.frames; frame++) {
+        const next = horizonFrame(directory, spec, motion, frame);
+        const error = horizonResidual(first, next, warp, spec.cropWidth);
+        if (!Number.isFinite(error)) throw new Error('Nonfinite value in horizon replay: ' + directory);
+        residuals.push(error);
+        first = next;
+    }
+    residuals.sort((a, b) => a - b);
+    return [average(residuals), nearestRank(residuals, 0.95), luminance, contrast];
+}
+
+function reportHorizon(directories) {
+    const specs = directories.map(directory => readFileSync(join(directory, 'horizon.json'), 'utf8'));
+    if (specs.some(spec => spec !== specs[0])) throw new Error('Horizon replay settings must match.');
+    const spec = JSON.parse(specs[0]);
+    const filters = readdirSync(directories[0], { withFileTypes: true }).filter(entry => entry.isDirectory()).map(entry => entry.name);
+    if (!filters.length) throw new Error('Expected horizon replay filter directories.');
+    console.log('motion,filter,directory,frame_rgb_luma_mae,frame_mae_p95,first_mean_luminance,first_contrast_12px');
+    for (const motion of horizonMotions) {
+        const warp = horizonWarp(spec, motion);
+        for (const directory of directories) for (const filter of filters) {
+            const measures = horizonStatistics(join(directory, filter), spec, motion, warp);
+            console.log([motion, filter, directory, ...measures.map(value => value.toFixed(7))].join(','));
+        }
+    }
+}
+
 const [mode, ...directories] = process.argv.slice(2);
 if (mode === 'timing' && directories.length) reportTiming(directories);
 else if (mode === 'rails' && directories.length) {
@@ -143,6 +229,5 @@ else if (mode === 'rails' && directories.length) {
     for (const shot of cloudShots) {
         console.log([shot, ...lightingErrors(...directories.map(directory => readImage(directory, shot)))].join(','));
     }
-} else {
-    throw new Error('Use cloud_replay_report.mjs timing|rails <directories...> or lighting <baseline> <candidate>.');
-}
+} else if (mode === 'horizon' && directories.length) reportHorizon(directories);
+else throw new Error('Use cloud_replay_report.mjs timing|rails|horizon <directories...> or lighting <baseline> <candidate>.');

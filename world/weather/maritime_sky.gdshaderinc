@@ -22,6 +22,8 @@ const float MID_CLOUD_LIGHT_KM = 0.46;
 const float FAR_CLOUD_LIGHT_KM = 1.08;
 const float MID_CLOUD_LIGHT_LOD = 1.0;
 const float FAR_CLOUD_LIGHT_LOD = 2.0;
+const vec2 DECK_JITTER_FADE_KM = vec2(5.0, 12.0);
+const float FAR_DECK_JITTER_GAIN = 0.18;
 
 #include "res://world/weather/maritime_cloud_density.gdshaderinc"
 
@@ -187,6 +189,11 @@ vec4 march_pendants(vec3 eye, vec3 ray, CloudBand band, CloudLighting light) {
 }
 
 vec4 march_cloud_band(vec3 eye_km, vec3 ray, CloudBand band, float offset, CloudLighting light) {
+#ifdef CLOUD_COMPUTE
+	// At grazing angles, large shifts along each step make distant cloud edges shimmer between checkerboard phases.
+	float far_weight = smoothstep(DECK_JITTER_FADE_KM.x, DECK_JITTER_FADE_KM.y, band.distances.x);
+	offset = 0.5 + (offset - 0.5) * mix(1.0, FAR_DECK_JITTER_GAIN, far_weight);
+#endif
 	float span = band.distances.y - band.distances.x;
 	int steps = int(clamp(ceil(span / band.target_step_km), band.step_limits.x, band.step_limits.y));
 	float stretch = max(0.0, 1.0 - band.target_step_km * float(steps) / span);

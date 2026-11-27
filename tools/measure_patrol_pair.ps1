@@ -3,6 +3,8 @@ param(
     [Parameter(Mandatory)][string]$AfterProject,
     [Parameter(Mandatory)][string]$OutputDirectory,
     [ValidateSet('storm', 'walk', 'breeze', 'peak', 'fast', 'calm_entry')][string]$Case = 'storm',
+    [ValidateSet('d3d12', 'vulkan')][string]$RenderingDriver = 'd3d12',
+    [switch]$SouthShore,
     [switch]$ObserveGpu,
     [switch]$EnforceBudget
 )
@@ -13,9 +15,15 @@ $after = (Resolve-Path -LiteralPath $AfterProject).Path
 $output = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputDirectory)
 $observer = Join-Path $PSScriptRoot '../tests/wading/watch_gpu.ps1'
 [IO.Directory]::CreateDirectory($output) | Out-Null
-$runOptions = @('--rendering-driver', 'd3d12', '--audio-driver', 'Dummy', '--disable-vsync',
-    '--fixed-fps', '60', '--resolution', '160x90', '--script', 'res://tests/PatrolFrameAudit.gd', '--',
-    "--case=$Case", '--size=1920x1080', '--warmup=480', '--frames=1000')
+$runOptions = @('--rendering-driver', $RenderingDriver, '--audio-driver', 'Dummy', '--disable-vsync')
+if ($Case -ne 'fast') { $runOptions += @('--fixed-fps', '60') }
+if ($SouthShore) {
+    $runOptions += @('--resolution', '1920x1080', '--script', 'res://tests/SouthShorePatrolAudit.gd', '--',
+        "--case=$Case", '--size=1920x1080', '--warmup=90', '--frames=600')
+} else {
+    $runOptions += @('--resolution', '160x90', '--script', 'res://tests/PatrolFrameAudit.gd', '--',
+        "--case=$Case", '--size=1920x1080', '--warmup=480', '--frames=1000')
+}
 
 function Measure-Patrol([string]$Label, [string]$Project) {
     $capture = Join-Path $output "patrol-$Label"

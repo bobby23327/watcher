@@ -6,6 +6,10 @@
 
 | 记录 | 类型 | 状态 | 摘要 / 关键结论 |
 | --- | --- | --- | --- |
+| [南岸暴雨 P95 复核](../south-shore-storm-followup.md) | 性能 | 夹具已修正 | 同机拆分整帧、CPU 与 GPU 耗时，剩余差值待低干扰图形复测 |
+| [巡岛首帧与油画管线初始化](../storm-followup-startup.md) | 性能 | 已落地 | 四象限统计管线按实际半径创建，体积云首次准备已分段 |
+| [南岸 4K 透明阶段对照](../storm-followup-render.md) | 性能 | 实验 | 4K 海面与余雾两项候选的像素及透明阶段对照 |
+| [20× 暴雨的 FFT 预报计算](../storm-followup-simulation.md) | 性能 | 已落地 | 连续快进减少三分之一 FFT 任务，发布快照及查询字节一致 |
 | [2026-11-27 审查后的性能优化](../full-performance-2026-11-27.md) | 性能 | 已落地 | 驻波喷沫预备、远光裁剪、水下光学绑定与长帧诊断 |
 | [巡岛首帧分段定位](../full-performance-startup.md) | 性能 | 实验 | 分离加载、场景装配和首次渲染，复核 Windows Release 导出链 |
 | [近岸模拟与桥面接触优化](../full-performance-simulation.md) | 性能 | 已落地 | 波包快照、吊桥姿态和岸物轨迹与基线逐项一致 |

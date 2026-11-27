@@ -55,6 +55,8 @@
 
 `PatrolFrameAudit` 将绘制提交到绘制完成的墙钟记作 `render_wall_ms`，用于区别 CPU 场景回调包络与渲染阶段等待。结合 `render_texture_bytes`、`render_buffer_bytes` 检查长帧附近的显存变化。Godot 在绘制完成信号之后刷新内存监控值，分配可能反映在后一个样本。
 
+固定南岸暴雨使用 [SouthShorePatrolAudit](../../tests/SouthShorePatrolAudit.gd)。配对脚本加 `-SouthShore` 可采用同一落地眼位和原生 1080p 设置，`-RenderingDriver vulkan` 可选 Vulkan。巡岛夹具阻止窗口焦点改变测试玩家的控制状态，配对时检查实际眼位和时钟。配对脚本的 `-Case fast` 使用真实墙钟，以保留物理追帧压力。[南岸暴雨复核](../tasks/south-shore-storm-followup.md)
+
 ### 常用采帧与后处理脚本
 
 - **巡岛整帧配对采帧与重算**：[measure_patrol_pair.ps1](../../tools/measure_patrol_pair.ps1) · [compare_patrol_frames.ps1](../../tools/compare_patrol_frames.ps1)
