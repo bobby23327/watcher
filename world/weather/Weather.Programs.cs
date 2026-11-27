@@ -13,6 +13,7 @@ public partial class Weather
     public WeatherProcess CurrentProcess => HasProcess ? _director.CurrentProcess : null;
     public WeatherStage CurrentStage => HasProcess ? _director.CurrentStage : null;
     public WeatherControlMode ControlMode => _director.Mode;
+    internal bool HasAirOverrides => _atmosphere.HasOverrides;
     public event Action ProgramChanged;
     private readonly WeatherInfluenceSet _influences = new();
     private readonly MammatusCoverage _coverage = new();
@@ -64,7 +65,15 @@ public partial class Weather
 
     public void PlayProcess(WeatherProcess process, int? seed = null) => ChangeProgram(() => _director.Play(process, seed));
 
-    public void ResumeAutomatic() => ChangeProgram(_director.ResumeAutomatic);
+    public void ResumeAutomatic() => ChangeProgram(RestoreAutomatic);
+
+    private void RestoreAutomatic()
+    {
+        if (ControlMode == WeatherControlMode.Automatic && HasAirOverrides)
+            _director.SelectNextAutomatic();
+        else
+            _director.ResumeAutomatic();
+    }
 
     public WeatherInfluenceHandle AddInfluence(WeatherInfluence influence)
     {

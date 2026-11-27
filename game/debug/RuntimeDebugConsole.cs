@@ -1,63 +1,78 @@
 using Godot;
 using System;
 using System.Collections.Generic;
+using static DebugConsoleControls;
 
 public partial class RuntimeDebugConsole : CanvasLayer
 {
-    internal enum Page { Weather, Time, Sea, Render, Camera, Diagnostics }
     private enum Presentation { Hidden, Panel, Flight }
 
     private const double RefreshInterval = 0.25;
-    private const string LoadingMessage = "正在恢复航程，诊断可用";
-    private IslandVisit _visit;
+    private const string LoadingMessage = "航程正在恢复，可查看诊断";
+    private DebugConsoleState _state;
+    private Viewport _viewport;
     private RuntimeDebugLog _log;
-    private Func<DebugPatrolStatus> _readStatus;
-    private Page _page = Page.Weather;
+    private Dictionary<DebugPanelId, DebugPanelDefinition> _definitions;
+    private readonly Dictionary<DebugPanelId, DebugPanelView> _views = new();
+    private DebugPanelDefinition _selected;
+    private DebugPanelView _active;
     private Presentation _presentation;
     private double _untilRefresh;
     private bool _loading;
 
     internal event Action CloseRequested;
-    internal event Action FlightRequested;
-    internal event Action PlayerViewRequested;
-    internal event Action<ObservationPoint> ViewpointRequested;
 
-    internal void Bind(IslandVisit visit, RuntimeDebugLog log, IReadOnlyList<ObservationPoint> points,
-        Func<DebugPatrolStatus> readStatus)
+    internal void Bind(DebugConsoleState state, RuntimeDebugLog log,
+        Func<DebugPanelActions, IReadOnlyList<DebugPanelDefinition>> registerPanels)
     {
-        ArgumentNullException.ThrowIfNull(visit);
+        ArgumentNullException.ThrowIfNull(state);
         ArgumentNullException.ThrowIfNull(log);
-        ArgumentNullException.ThrowIfNull(points);
-        ArgumentNullException.ThrowIfNull(readStatus);
-        if (_visit != null || !IsInsideTree() || !visit.IsNodeReady())
-            throw new InvalidOperationException("Bind the console once both the visit and console are in the scene tree.");
-        _visit = visit;
+        ArgumentNullException.ThrowIfNull(registerPanels);
+        ArgumentNullException.ThrowIfNull(state.IsLoading);
+        ArgumentNullException.ThrowIfNull(state.CameraTitle);
+        ArgumentNullException.ThrowIfNull(state.Clock);
+        ArgumentNullException.ThrowIfNull(state.Weather);
+        if (_state != null || !IsInsideTree() || !state.Clock.IsNodeReady() || !state.Weather.IsNodeReady())
+            throw new InvalidOperationException("Bind the console once the clock and weather are ready.");
+        _state = state;
+        _viewport = GetViewport();
         _log = log;
-        _readStatus = readStatus;
+        var actions = new DebugPanelActions(CanApply, ShowAction);
+        var panels = registerPanels(actions);
+        _definitions = CreateRegistry(panels);
+        _selected = panels[0];
         BuildLayout();
-        BuildWeather(CreatePage(Page.Weather));
-        BuildTime(CreatePage(Page.Time));
-        BuildSea(CreatePage(Page.Sea));
-        BuildRender(CreatePage(Page.Render));
-        BuildCamera(CreatePage(Page.Camera), points);
-        BuildDiagnostics(CreatePage(Page.Diagnostics));
         HideConsole();
     }
 
-    internal void ShowPanel(Page? page = null)
+    private static Dictionary<DebugPanelId, DebugPanelDefinition> CreateRegistry(IReadOnlyList<DebugPanelDefinition> panels)
+    {
+        ArgumentNullException.ThrowIfNull(panels);
+        if (panels.Count == 0) throw new ArgumentException("The console needs at least one panel.", nameof(panels));
+        var registry = new Dictionary<DebugPanelId, DebugPanelDefinition>(panels.Count);
+        foreach (var panel in panels)
+        {
+            ArgumentNullException.ThrowIfNull(panel);
+            ArgumentException.ThrowIfNullOrWhiteSpace(panel.Id.Value);
+            ArgumentException.ThrowIfNullOrWhiteSpace(panel.Title);
+            ArgumentNullException.ThrowIfNull(panel.Build);
+            ArgumentNullException.ThrowIfNull(panel.SearchEntries);
+            registry.Add(panel.Id, panel);
+        }
+        return registry;
+    }
+
+    internal void ShowPanel(DebugPanelId? page = null)
     {
         SetPresentation(Presentation.Panel);
-        UpdateLoading();
+        _loading = _state.IsLoading();
         if (page.HasValue)
         {
-            SelectPage(page.Value);
+            SelectPanel(_definitions[page.Value]);
+            return;
         }
-        else
-        {
-            UpdateContent();
-            RefreshCurrentPage();
-        }
-        _untilRefresh = RefreshInterval;
+        UpdateContent();
+        Refresh();
     }
 
     internal void ShowFlightHint() => SetPresentation(Presentation.Flight);
@@ -67,35 +82,62 @@ public partial class RuntimeDebugConsole : CanvasLayer
     private void SetPresentation(Presentation presentation)
     {
         if (_dock == null) throw new InvalidOperationException("The debug console must be bound before use.");
-        if (presentation != Presentation.Panel)
+        bool panel = presentation == Presentation.Panel;
+        bool wasPanel = _presentation == Presentation.Panel;
+        if (wasPanel && !panel)
         {
-            while (TryDismissPopup()) { }
+            DismissPagePopups();
+            SwitchActive(null);
+            ClearSearch();
             ReleaseDockFocus();
+            _viewport.SizeChanged -= FitDock;
         }
         _presentation = presentation;
-        _dock.Visible = presentation == Presentation.Panel;
+        _dock.Visible = panel;
         _flightStrip.Visible = presentation == Presentation.Flight;
         Visible = presentation != Presentation.Hidden;
-        SetProcess(presentation == Presentation.Panel);
+        SetProcess(panel);
+        if (panel && !wasPanel)
+        {
+            _viewport.SizeChanged += FitDock;
+            FitDock();
+        }
+    }
+
+    public override void _ExitTree()
+    {
+        if (_presentation == Presentation.Panel) _viewport.SizeChanged -= FitDock;
+        SwitchActive(null);
+        _presentation = Presentation.Hidden;
+        SetProcess(false);
+    }
+
+    internal void FocusSearch()
+    {
+        _search.GrabFocus();
+        _search.SelectAll();
     }
 
     private void ReleaseDockFocus()
     {
-        var focus = GetViewport().GuiGetFocusOwner();
-        if (focus != null && _dock.IsAncestorOf(focus))
-            focus.ReleaseFocus();
+        var focus = _viewport.GuiGetFocusOwner();
+        if (focus != null && _dock.IsAncestorOf(focus)) focus.ReleaseFocus();
     }
 
-    internal bool TryDismissPopup()
+    internal bool TryDismissOverlay()
     {
-        foreach (var menu in _menus)
-        {
-            var popup = menu.GetPopup();
-            if (!popup.Visible) continue;
-            popup.Hide();
-            return true;
-        }
-        return _oilPaint.TryDismissPopup() || _diagnostics.TryDismissPopup() || CloseDaylightEditor();
+        if (_active?.DismissPopup?.Invoke() == true) return true;
+        if (!Searching) return false;
+        ClearSearch();
+        UpdateContent();
+        _active?.Refresh();
+        FocusSearch();
+        return true;
+    }
+
+    private void DismissPagePopups()
+    {
+        while (_active?.DismissPopup?.Invoke() == true) { }
     }
 
     public override void _Process(double delta)
@@ -103,57 +145,76 @@ public partial class RuntimeDebugConsole : CanvasLayer
         if (_presentation != Presentation.Panel) return;
         _untilRefresh -= delta;
         if (_untilRefresh > 0) return;
-        _untilRefresh = RefreshInterval;
-        UpdateLoading();
-        RefreshCurrentPage();
-    }
-
-    private void UpdateLoading()
-    {
-        bool loading = _readStatus().Loading;
-        if (loading == _loading) return;
-        _loading = loading;
-        if (loading)
-            while (TryDismissPopup()) { }
-        _oilPaint.SetEditingEnabled(!loading);
-        UpdateContent();
-    }
-
-    private void RefreshCurrentPage()
-    {
-        if (_searching || _loading && _page != Page.Diagnostics) return;
-        switch (_page)
+        bool loading = _state.IsLoading();
+        if (loading != _loading)
         {
-            case Page.Weather: RefreshWeather(); break;
-            case Page.Time: RefreshTime(); break;
-            case Page.Sea: RefreshSea(); break;
-            case Page.Render: RefreshRender(); break;
-            case Page.Camera: RefreshCamera(); break;
-            case Page.Diagnostics: _diagnostics.Refresh(); break;
-            default: throw new ArgumentOutOfRangeException(nameof(_page));
+            DismissPagePopups();
+            _loading = loading;
+            UpdateContent();
+        }
+        Refresh();
+    }
+
+    private void Refresh()
+    {
+        _untilRefresh = RefreshInterval;
+        RefreshHeader();
+        _active?.Refresh();
+    }
+
+    private bool Available(DebugPanelDefinition panel) => !_loading || panel.Access == DebugPanelAccess.DuringRestore;
+
+    private void SwitchActive(DebugPanelView view)
+    {
+        if (_active == view) return;
+        if (_active != null)
+        {
+            _active.SetActive?.Invoke(false);
+            _active.Body.Hide();
+        }
+        _active = view;
+        if (_active != null)
+        {
+            _active.Body.Show();
+            _active.SetActive?.Invoke(true);
+        }
+    }
+
+    private DebugPanelView GetOrBuild(DebugPanelDefinition definition)
+    {
+        if (_views.TryGetValue(definition.Id, out var existing)) return existing;
+        var body = AddColumn(_pageStack);
+        body.Name = definition.Id.Value + "Page";
+        body.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+        try
+        {
+            var view = definition.Build(body);
+            if (view?.Body != body || view.Refresh == null)
+                throw new InvalidOperationException($"Panel '{definition.Id.Value}' returned invalid content.");
+            _views.Add(definition.Id, view);
+            return view;
+        }
+        catch
+        {
+            body.Free();
+            throw;
         }
     }
 
     private bool CanApply()
     {
         if (_presentation != Presentation.Panel || !IsInsideTree()) return false;
-        if (!_readStatus().Loading) return true;
+        if (!_state.IsLoading()) return true;
         ShowAction(LoadingMessage, failed: true);
         return false;
     }
 
-    private void ApplyAction(string message, Action apply)
+    private void ShowAction(string message, bool failed)
     {
-        if (!CanApply()) return;
-        apply();
-        ShowAction(message);
-    }
-
-    private void ShowAction(string message, bool failed = false)
-    {
-        _actionStatus.AddThemeColorOverride("font_color", failed ? ErrorColor : MutedText);
+        if (_presentation == Presentation.Panel) RefreshHeader();
+        _actionStatus.ThemeTypeVariation = failed ? "DebugWarning" : "DebugSecondary";
         SetLabel(_actionStatus, message);
-        _actionStatus.Visible = message.Length != 0;
+        _actionStatus.Show();
         _log.RecordAction(message, failed);
     }
 }

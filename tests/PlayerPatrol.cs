@@ -175,7 +175,7 @@ public partial class PlayerPatrol : AsyncSceneTest
         var console = _game.DebugConsole ?? throw new InvalidOperationException("The debug shortcut did not open the console.");
         Check(Root.GetCamera3D() == _camera && ControlIn<Control>(console, "ConsoleDock").IsVisibleInTree(),
             "Opening the console must keep the player camera.");
-        console.ShowPanel(RuntimeDebugConsole.Page.Camera);
+        console.ShowPanel(DebugCameraPanel.Id);
         ControlIn<Button>(console, "Flight").EmitSignal(BaseButton.SignalName.Pressed);
         await CheckFlightAtEnvironmentRates();
         SendKey(Key.Escape);
@@ -206,7 +206,7 @@ public partial class PlayerPatrol : AsyncSceneTest
             "Returning to patrol cleared the daylight preview or failed to restore control.");
         SendKey(Key.Quoteleft);
         var console = _game.DebugConsole ?? throw new InvalidOperationException("Cannot reopen the debug console.");
-        console.ShowPanel(RuntimeDebugConsole.Page.Time);
+        console.ShowPanel(DebugTimePanel.Id);
         var daylight = ControlIn<MenuButton>(console, "DaylightMenu");
         Check(daylight.Text.Contains("00:00", StringComparison.Ordinal), "Reopening the console lost its midnight preview.");
         using var hold = clock.BeginStoryTimeHold();

@@ -1,0 +1,225 @@
+using Godot;
+using System;
+using System.Collections.Generic;
+using Watcher.Domain.Weather;
+using static DebugConsoleControls;
+
+internal sealed class DebugWeatherPanel(Weather weather, DebugPanelActions actions)
+{
+    internal static readonly DebugPanelId Id = new("Weather");
+    private const int FullBearing = 360;
+    private const int MaximumRainRate = 100;
+    private const double AirStep = 0.1;
+    private const int CompassSize = 112;
+    private const int TargetWidth = 144;
+
+    private VBoxContainer _body;
+    private Label _weatherStatus, _measuredWind, _measuredRain, _measuredBearing;
+    private MenuButton _previews, _programs;
+    private Button _resume;
+    private WindDirectionDial _dial;
+    private SpinBox _bearing, _wind, _rain;
+
+    internal static DebugPanelDefinition Register(Weather weather, DebugPanelActions actions) =>
+        new(Id, DebugPanelGroup.Environment, "天气", DebugPanelAccess.LiveWorld,
+            SearchEntries(weather), body => new DebugWeatherPanel(weather, actions).Build(body));
+
+    private static DebugSearchEntry[] SearchEntries(Weather weather)
+    {
+        var entries = new List<DebugSearchEntry>
+        {
+            new("WindFrom", "来风方向", "风向 风罗盘 方位 bearing"),
+            new("WindSpeed", "风速", "风量 m/s wind"),
+            new("RainRate", "雨率", "降雨量 mm/h rain"),
+            new("MeasuredWind", "镜头实测", "读数 气象 sample"),
+            new("ResumeAutomaticWeather", "恢复自动天气", "重置 风雨 清除覆盖 automatic"),
+            new("WeatherPresets", "天气快照", "预设 重演 preset"),
+            new("WeatherPrograms", "编排过程", "调度 天气重演 program")
+        };
+        foreach (var preview in weather.Previews)
+            entries.Add(new("WeatherPresets", preview.DisplayName, $"天气快照 重演 {preview.Preset}"));
+        foreach (var process in weather.Processes)
+            entries.Add(new("WeatherPrograms", process.DisplayName, "编排过程 重演 天气"));
+        return entries.ToArray();
+    }
+
+    private DebugPanelView Build(VBoxContainer body)
+    {
+        _body = body;
+        BuildPresetSection(AddSection(body));
+        var air = AddSection(body, "风雨");
+        BuildAirReadings(air);
+        BuildBearing(DebugFoldout.AddTo(air, "来风方向").Content);
+        return new(body, Refresh, DismissPopup);
+    }
+
+    private void BuildPresetSection(VBoxContainer section)
+    {
+        var header = AddRow(section);
+        _weatherStatus = AddReading(header, "WeatherStatus", variant: "DebugHeading", wrap: true);
+        _weatherStatus.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+        _resume = AddButton(header, "ResumeAutomaticWeather", "恢复自动", ResumeAutomatic);
+        _resume.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter;
+        _resume.TooltipText = "清除手动风雨覆盖，开始下一段自动天气";
+        _previews = AddMenu(section, "天气快照", "WeatherPresets", "选择快照…");
+        var previewMenu = _previews.GetPopup();
+        foreach (var preview in weather.Previews)
+            previewMenu.AddRadioCheckItem(preview.DisplayName, (int)preview.Preset);
+        previewMenu.IdPressed += ReplayWeather;
+        _programs = AddMenu(section, "编排过程", "WeatherPrograms", "选择过程…");
+        var programMenu = _programs.GetPopup();
+        for (int index = 0; index < weather.Processes.Count; index++)
+            programMenu.AddItem(weather.Processes[index].DisplayName, index);
+        programMenu.IdPressed += PlayProgram;
+    }
+
+    private static MenuButton AddMenu(VBoxContainer section, string label, string name, string text)
+    {
+        var row = AddRow(section);
+        AddReading(row, "", label, "Label").SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+        var menu = new MenuButton { Name = name, Text = text };
+        row.AddChild(menu);
+        return menu;
+    }
+
+    private void BuildAirReadings(VBoxContainer section)
+    {
+        var grid = new GridContainer { Columns = 3 };
+        section.AddChild(grid);
+        AddReading(grid, "", "参数");
+        AddReading(grid, "", "目标设置").HorizontalAlignment = HorizontalAlignment.Right;
+        AddReading(grid, "", "镜头实测").HorizontalAlignment = HorizontalAlignment.Right;
+        _wind = AddAirRow(grid, "风速  m/s", "WindSpeed", "WindSlider", WindReading.MaximumSpeed,
+            SetWindSpeed, value => $"风速 {value:0.0} m/s");
+        _measuredWind = AddMeasured(grid, "MeasuredWind");
+        _rain = AddAirRow(grid, "雨率  mm/h", "RainRate", "RainSlider", MaximumRainRate,
+            value => weather.SetRainOverride((float)value), value => $"雨率 {value:0.0} mm/h");
+        _measuredRain = AddMeasured(grid, "MeasuredRain");
+    }
+
+    private SpinBox AddAirRow(GridContainer grid, string title, string name, string slider, double maximum,
+        Action<double> apply, Func<double, string> describe)
+    {
+        var label = AddReading(grid, "", title, "Label");
+        label.VerticalAlignment = VerticalAlignment.Center;
+        label.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+        var cell = AddColumn(grid);
+        cell.CustomMinimumSize = new(TargetWidth, 0);
+        var number = Number(name, "", maximum, AirStep);
+        cell.AddChild(number);
+        BindQuantity(number, AddSlider(cell, slider), actions, apply, describe);
+        return number;
+    }
+
+    private static Label AddMeasured(Control parent, string name)
+    {
+        var reading = AddReading(parent, name, "—", "Label");
+        reading.HorizontalAlignment = HorizontalAlignment.Right;
+        reading.VerticalAlignment = VerticalAlignment.Center;
+        return reading;
+    }
+
+    private void BuildBearing(VBoxContainer section)
+    {
+        var row = AddRow(section);
+        _dial = new WindDirectionDial
+        {
+            Name = "WindDial", CustomMinimumSize = new Vector2(CompassSize, CompassSize),
+            SizeFlagsVertical = Control.SizeFlags.ShrinkCenter, TooltipText = "拖动指针调节来风方向"
+        };
+        row.AddChild(_dial);
+        var fields = AddColumn(row);
+        fields.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+        _bearing = AddNumber(fields, "WindFrom", "目标", "°", FullBearing, 1);
+        _bearing.TooltipText = "0° 北风，90° 东风，180° 南风，270° 西风";
+        _bearing.ValueChanged += degrees => SetWindBearing((float)degrees, report: true);
+        _dial.BearingSelected += degrees => SetWindBearing(degrees, report: false);
+        _measuredBearing = AddReading(fields, "MeasuredBearing");
+    }
+
+    private void ReplayWeather(long id)
+    {
+        foreach (var preview in weather.Previews)
+        {
+            if ((long)preview.Preset != id) continue;
+            actions.Apply($"重演天气 · {preview.DisplayName}", () => weather.ReplayPreview(preview.Preset));
+            RefreshControls();
+            return;
+        }
+        throw new ArgumentOutOfRangeException(nameof(id), id, "Unknown weather preview.");
+    }
+
+    private void PlayProgram(long id)
+    {
+        if (id < 0 || id >= weather.Processes.Count) throw new ArgumentOutOfRangeException(nameof(id));
+        var process = weather.Processes[(int)id];
+        actions.Apply($"编排天气 · {process.DisplayName}", () => weather.PlayProcess(process));
+        RefreshControls();
+    }
+
+    private void ResumeAutomatic()
+    {
+        actions.Apply("已恢复自动天气", weather.ResumeAutomatic);
+        RefreshControls();
+    }
+
+    private void SetWindBearing(float degrees, bool report)
+    {
+        if (!actions.CanApply()) return;
+        if (!float.IsFinite(degrees) || degrees is < 0 or > FullBearing)
+        {
+            actions.Report("来风方向须在 0–360° 之间", failed: true);
+            return;
+        }
+        weather.SetWindOverride(degrees, weather.TargetConditions.WindSpeed);
+        float bearing = weather.TargetConditions.WindFromDegrees;
+        _dial.SetBearing(bearing);
+        SetNumber(_bearing, bearing);
+        if (report) actions.Report($"来风 {bearing:0}°");
+    }
+
+    private void SetWindSpeed(double value) =>
+        weather.SetWindOverride(weather.TargetConditions.WindFromDegrees, (float)value);
+
+    private bool DismissPopup() => Dismiss(_previews.GetPopup()) || Dismiss(_programs.GetPopup());
+
+    private void Refresh()
+    {
+        RefreshControls();
+        if (_body.GetViewport().GetCamera3D() is Camera3D eye)
+        {
+            var sample = weather.SampleAt(eye.GlobalPosition);
+            SetLabel(_measuredWind, $"{sample.WindSpeed:0.0}");
+            SetLabel(_measuredRain, $"{sample.RainRate:0.0}");
+            SetLabel(_measuredBearing, $"镜头实测 {sample.WindFromDegrees:0}°");
+        }
+        else
+        {
+            SetLabel(_measuredWind, "—");
+            SetLabel(_measuredRain, "—");
+            SetLabel(_measuredBearing, "镜头实测 —");
+        }
+    }
+
+    private void RefreshControls()
+    {
+        bool preview = weather.ControlMode == WeatherControlMode.PresetPreview;
+        var menu = _previews.GetPopup();
+        for (int index = 0; index < menu.ItemCount; index++)
+            menu.SetItemChecked(index, preview && menu.GetItemId(index) == (int)weather.Preset);
+        _resume.Disabled = !weather.HasAirOverrides && weather.ControlMode == WeatherControlMode.Automatic;
+        SetLabel(_weatherStatus, ProgramText(menu, preview));
+        var target = weather.TargetConditions;
+        _dial.SetBearing(target.WindFromDegrees);
+        SetNumber(_bearing, target.WindFromDegrees);
+        SetNumber(_wind, target.WindSpeed);
+        SetNumber(_rain, target.RainRate);
+    }
+
+    private string ProgramText(PopupMenu menu, bool preview)
+    {
+        if (preview) return menu.GetItemText(menu.GetItemIndex((int)weather.Preset));
+        return weather.CurrentProcess == null ? "自动天气" :
+            $"{weather.CurrentProcess.DisplayName} · {weather.CurrentStage.DisplayName}";
+    }
+}

@@ -37,6 +37,8 @@ public partial class DebugCamera : Camera3D
     private float _pitch;
     private float _zoom = DefaultZoom;
 
+    internal string ViewTitle => _mode == CameraMode.Flight ? "自由飞行" : _point.Title;
+
     public override void _Ready()
     {
         SetPhysicsProcess(false);

@@ -21,7 +21,7 @@ public partial class StationSmoke
         Check(clock.Daylight.MinuteOfDay == 8 * IslandClock.MinutesPerHour + 1 &&
             !editor.IsVisibleInTree(), "Custom daylight time was not applied at the chosen minute.");
         SelectMenuItem(menu, "自定义");
-        Check(console.TryDismissPopup() && !editor.IsVisibleInTree() && clock.DaylightMode == DaylightMode.DeveloperPreview,
+        Check(console.TryDismissOverlay() && !editor.IsVisibleInTree() && clock.DaylightMode == DaylightMode.DeveloperPreview,
             "Closing the editor must keep the daylight preview.");
         SelectMenuItem(menu, "解除锁定");
         Check(clock.DaylightMode == DaylightMode.FollowingStory && clock.Daylight.Hour == clock.StoryTime.Hour,

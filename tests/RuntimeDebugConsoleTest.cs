@@ -40,6 +40,7 @@ public partial class RuntimeDebugConsoleTest : AsyncSceneTest
             await CheckModalPriority();
             await CheckWalkingInput();
             CheckRenderShortcuts();
+            await CheckDiagnosticsLifecycle();
             await CheckFlightAndFocus();
             await CheckHelmInput();
             await CheckCameraRebase();
@@ -81,6 +82,8 @@ public partial class RuntimeDebugConsoleTest : AsyncSceneTest
         Require(DockVisible() && Root.GetCamera3D() == Player.Lens && _game.DebugCamera == null,
             "Opening the console from the menu must keep the player view and allocate the camera lazily.");
         await CheckWeatherPopup();
+        await CheckWeatherSearch();
+        CheckShoreSearch();
         Press(Key.Escape);
         Require(MenuVisible() && !DockVisible() && Root.GetCamera3D() == Player.Lens,
             "Closing the console did not restore the menu and player camera.");
@@ -90,7 +93,7 @@ public partial class RuntimeDebugConsoleTest : AsyncSceneTest
 
     private async Task CheckWeatherPopup()
     {
-        Console.ShowPanel(RuntimeDebugConsole.Page.Weather);
+        Console.ShowPanel(DebugWeatherPanel.Id);
         var programs = ControlIn<MenuButton>("WeatherPrograms");
         programs.ShowPopup();
         Require(programs.GetPopup().Visible, "Weather program popup did not open.");
@@ -144,6 +147,49 @@ public partial class RuntimeDebugConsoleTest : AsyncSceneTest
             "Rendering shortcuts did not toggle back before returning to patrol.");
     }
 
+    private async Task CheckWeatherSearch()
+    {
+        Press(Key.K, ctrl: true);
+        var search = ControlIn<LineEdit>("Search");
+        var bearing = ControlIn<SpinBox>("WindFrom");
+        Require(search.HasFocus() && !bearing.IsVisibleInTree(), "Ctrl+K or the initial bearing foldout state is wrong.");
+        SearchFor("bearing");
+        search.EmitSignal(LineEdit.SignalName.TextSubmitted, search.Text);
+        await ToSignal(this, SignalName.ProcessFrame);
+        Require(bearing.IsVisibleInTree() && bearing.GetLineEdit().HasFocus(), "Search did not reveal and focus wind bearing.");
+        SearchFor("rain");
+        Press(Key.Escape);
+        Require(DockVisible() && search.Text.Length == 0, "Escape closed the console instead of clearing search.");
+    }
+
+    private void CheckShoreSearch()
+    {
+        Require(Console.FindChild("ShorePage", true, false) == null, "An unvisited panel was eagerly built.");
+        var search = SearchFor("envelope");
+        search.EmitSignal(LineEdit.SignalName.TextSubmitted, search.Text);
+        Require(ControlIn<Label>("ShoreWaveEnvelope").IsVisibleInTree() && Root.GetCamera3D() == Player.Lens,
+            "Search did not open the registered read-only shore panel over the player view.");
+        Console.ShowPanel(DebugWeatherPanel.Id);
+    }
+
+    private async Task CheckDiagnosticsLifecycle()
+    {
+        Press(Key.Quoteleft);
+        Click(ControlIn<Button>("DiagnosticsTab"));
+        var diagnostics = ControlIn<DebugDiagnosticsPanel>("RuntimeDiagnostics");
+        await Ticks(SampleTicks);
+        Console._Process(StationConsoleFixture.RefreshSeconds);
+        Require(diagnostics.IsProcessing() && diagnostics.FrameSampleCount > 0 &&
+            ControlIn<Label>("FrameTail").Text.Contains("P95"), "The diagnostics page did not sample frame intervals.");
+        Click(ControlIn<Button>("CameraTab"));
+        Require(!diagnostics.IsProcessing() && diagnostics.FrameSampleCount == 0, "A hidden diagnostics page kept sampling.");
+        Click(ControlIn<Button>("DiagnosticsTab"));
+        await Ticks(SampleTicks);
+        Press(Key.Escape);
+        Require(!Console.IsProcessing() && !diagnostics.IsProcessing() && diagnostics.FrameSampleCount == 0,
+            "The closed console or diagnostics sampler was still processing.");
+    }
+
     private async Task CheckFlightAndFocus()
     {
         Press(Key.Quoteleft);
@@ -163,9 +209,7 @@ public partial class RuntimeDebugConsoleTest : AsyncSceneTest
     private void SearchAndSelectBookmark()
     {
         const string query = "Headland";
-        var search = ControlIn<LineEdit>("Search");
-        search.Text = query;
-        search.EmitSignal(LineEdit.SignalName.TextChanged, query);
+        SearchFor(query);
         var results = ControlIn<VBoxContainer>("SearchResults");
         var result = results.GetChildren().OfType<Button>().SingleOrDefault()
             ?? throw new InvalidOperationException($"No matching bookmark for {query}.");
@@ -238,7 +282,7 @@ public partial class RuntimeDebugConsoleTest : AsyncSceneTest
     private async Task CheckCameraRebase()
     {
         Press(Key.Quoteleft);
-        Console.ShowPanel(RuntimeDebugConsole.Page.Camera);
+        Console.ShowPanel(DebugCameraPanel.Id);
         Click(ControlIn<Button>("ViewpointHeadland"));
         var lens = _game.DebugCamera;
         var anchored = _game.Station.ToLocal(lens.GlobalPosition);
@@ -276,7 +320,7 @@ public partial class RuntimeDebugConsoleTest : AsyncSceneTest
 
     private void SetEnvironment(string time, WeatherPreset preset)
     {
-        Console.ShowPanel(RuntimeDebugConsole.Page.Time);
+        Console.ShowPanel(DebugTimePanel.Id);
         Click(ControlIn<Button>("PauseClock"));
         double prior = Clock.Hour;
         var feedback = ControlIn<Label>("ActionStatus");
@@ -287,16 +331,16 @@ public partial class RuntimeDebugConsoleTest : AsyncSceneTest
         SetIslandTime(time);
         Require(Math.Abs(Clock.Hour * IslandClock.MinutesPerHour - MinuteOf(time)) < SavedMinuteTolerance && Clock.RateMultiplier == 0,
             "The Console Time page did not set the simulation hour and pause playback.");
-        Console.ShowPanel(RuntimeDebugConsole.Page.Weather);
-        Click(ControlIn<Button>($"WeatherPreset{preset}"));
+        Console.ShowPanel(DebugWeatherPanel.Id);
+        StationConsoleFixture.Replay(Console, preset);
         Require(_game.Station.Ocean.Preset == preset, "Selecting a weather preview did not reach the station.");
     }
 
     private async Task CheckStoryOwnership()
     {
-        Console.ShowPanel(RuntimeDebugConsole.Page.Time);
+        Console.ShowPanel(DebugTimePanel.Id);
         using var hold = Clock.BeginStoryTimeHold(new TimeOnly(0, 0));
-        Console.ShowPanel(RuntimeDebugConsole.Page.Time);
+        Console.ShowPanel(DebugTimePanel.Id);
         var daylight = ControlIn<MenuButton>("DaylightMenu");
         Require(daylight.Disabled && Clock.DaylightMode == DaylightMode.StoryHold,
             "The console allowed a daylight preview while the story held control.");
@@ -308,7 +352,7 @@ public partial class RuntimeDebugConsoleTest : AsyncSceneTest
 
     private void PreviewMidnight()
     {
-        Console.ShowPanel(RuntimeDebugConsole.Page.Time);
+        Console.ShowPanel(DebugTimePanel.Id);
         var menu = ControlIn<MenuButton>("DaylightMenu").GetPopup();
         int index = Enumerable.Range(0, menu.ItemCount).Single(i => menu.GetItemText(i).StartsWith("午夜", StringComparison.Ordinal));
         menu.EmitSignal(PopupMenu.SignalName.IdPressed, menu.GetItemId(index));
@@ -320,9 +364,8 @@ public partial class RuntimeDebugConsoleTest : AsyncSceneTest
     {
         Require(Voyage.IsPlacing, "The saved voyage was not pending at scene entry.");
         Press(Key.Quoteleft);
-        Console.ShowPanel(RuntimeDebugConsole.Page.Camera);
-        var flight = ControlIn<Button>("Flight");
-        Require(DockVisible() && (!flight.IsVisibleInTree() || flight.Disabled) && _game.DebugCamera == null,
+        Console.ShowPanel(DebugCameraPanel.Id);
+        Require(DockVisible() && Console.FindChild("Flight", true, false) == null && _game.DebugCamera == null,
             "The camera tools were available before voyage placement.");
         Click(ControlIn<Button>("DiagnosticsTab"));
         Require(ControlIn<Label>("Performance").IsVisibleInTree(), "Diagnostics were unavailable during voyage placement.");
@@ -333,7 +376,8 @@ public partial class RuntimeDebugConsoleTest : AsyncSceneTest
                 throw new TimeoutException("The saved voyage did not restore while the console was open.");
             await Ticks(1);
         } while (Voyage.IsPlacing);
-        Console.ShowPanel(RuntimeDebugConsole.Page.Camera);
+        Console.ShowPanel(DebugCameraPanel.Id);
+        var flight = ControlIn<Button>("Flight");
         Require(flight.IsVisibleInTree() && !flight.Disabled, "The camera remained locked after placement.");
     }
 
@@ -360,6 +404,7 @@ public partial class RuntimeDebugConsoleTest : AsyncSceneTest
         var count = RuntimeDebugLog.Capacity + OverflowEntries;
         Parallel.For(0, count, index => log.RecordAction($"Test operation {index}"));
         log.RecordAction(MatchingAction);
+        log.RecordAction(MatchingAction);
         GD.PushWarning(NativeWarning);
         var snapshot = log.ReadSnapshot();
         Require(snapshot.Entries.Length == RuntimeDebugLog.Capacity && snapshot.Dropped >= OverflowEntries &&
@@ -378,7 +423,8 @@ public partial class RuntimeDebugConsoleTest : AsyncSceneTest
         query.Text = NativeWarning;
         query.EmitSignal(LineEdit.SignalName.TextChanged, query.Text);
         var output = ControlIn<RichTextLabel>("LogOutput");
-        Require(output.Text.Contains(MatchingAction) && !output.Text.Contains("Test operation"), "Log text filtering ignored the query.");
+        Require(output.Text.Contains(MatchingAction) && output.Text.Contains("操作 ×2") &&
+            !output.Text.Contains("Test operation"), "Log filtering or duplicate aggregation ignored the query.");
         var severity = ControlIn<OptionButton>("LogSeverity");
         int warning = severity.GetItemIndex(WarningId);
         Require(warning >= 0, "Missing diagnostics warning filter.");
@@ -441,9 +487,17 @@ public partial class RuntimeDebugConsoleTest : AsyncSceneTest
         button.EmitSignal(BaseButton.SignalName.Pressed);
     }
 
-    private void Press(Key key)
+    private LineEdit SearchFor(string query)
     {
-        using var input = new InputEventKey { PhysicalKeycode = key, Keycode = key, Pressed = true };
+        var search = ControlIn<LineEdit>("Search");
+        search.Text = query;
+        search.EmitSignal(LineEdit.SignalName.TextChanged, query);
+        return search;
+    }
+
+    private void Press(Key key, bool ctrl = false)
+    {
+        using var input = new InputEventKey { PhysicalKeycode = key, Keycode = key, Pressed = true, CtrlPressed = ctrl };
         Root.PushInput(input);
         input.Pressed = false;
         Root.PushInput(input);

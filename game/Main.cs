@@ -194,7 +194,7 @@ public partial class Main : IslandVisit
             _settings.SaveAndClose();
             return true;
         }
-        if (CanUseDebugTools && HandleDebugKey(key.PhysicalKeycode)) return true;
+        if (CanUseDebugTools && HandleDebugKey(key)) return true;
         if (key.PhysicalKeycode != Key.Escape) return false;
         SetSession(_session == Session.Patrol ? Session.CursorReleased : Session.Patrol);
         return true;

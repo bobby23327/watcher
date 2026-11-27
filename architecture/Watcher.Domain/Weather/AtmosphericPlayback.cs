@@ -74,6 +74,7 @@ public sealed class AtmosphericPlayback
     private float? _rainOverride;
     private bool _blendProfile;
     public bool OverridesRain => _rainOverride.HasValue;
+    public bool HasOverrides => _windOverride.HasValue || OverridesRain;
     public double Age { get; private set; }
     public AirReading Current { get; private set; }
     public AirReading Target { get; private set; }

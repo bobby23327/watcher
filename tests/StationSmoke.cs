@@ -43,7 +43,7 @@ public partial class StationSmoke : AsyncSceneTest
     private async Task VerifyTimeAndLight(StationCameraFixture visit, RuntimeDebugConsole console)
     {
         var station = visit.Station;
-        console.ShowPanel(RuntimeDebugConsole.Page.Time);
+        console.ShowPanel(DebugTimePanel.Id);
         var slider = StationConsoleFixture.Widget<HSlider>(console, "ClockRateSlider");
         await StationConsoleFixture.Reveal(this, slider);
         VerifyDaylight(station, console, slider);
@@ -242,10 +242,11 @@ public partial class StationSmoke : AsyncSceneTest
 
     private void VerifyWeatherControls(WatchStation station, RuntimeDebugConsole console)
     {
-        console.ShowPanel(RuntimeDebugConsole.Page.Weather);
+        console.ShowPanel(DebugWeatherPanel.Id);
         var instruments = station.GetNode<Instruments>("Instruments");
         var quarters = station.GetNode<Quarters>("LighthouseSite/Quarters");
         var coffee = (ShaderMaterial)quarters.CoffeeSurface.MaterialOverride;
+        var menu = StationConsoleFixture.Widget<MenuButton>(console, "WeatherPresets").GetPopup();
         (WatchStation.SeaState State, WeatherPreset Preset)[] previews =
         [
             (WatchStation.SeaState.Squall, WeatherPreset.Squall),
@@ -260,8 +261,8 @@ public partial class StationSmoke : AsyncSceneTest
                 "Station weather did not reach the sea and calibration needle.");
             Check(coffee.GetShaderParameter("resonating").AsBool() == (state == WatchStation.SeaState.DeadCalm),
                 "The watch room coffee did not follow the sea state.");
-            Check(previews.All(item => StationConsoleFixture.Widget<Button>(console, $"WeatherPreset{item.Preset}")
-                .ButtonPressed == (item.Preset == preset)), "Weather selector lost sync.");
+            Check(previews.All(item => menu.IsItemChecked(menu.GetItemIndex((int)item.Preset)) == (item.Preset == preset)),
+                "Weather selector lost sync.");
         }
         Check(station.SetWeather((WatchStation.SeaState)(-1)) == Error.InvalidParameter, "Unknown weather must be rejected.");
     }
@@ -276,14 +277,15 @@ public partial class StationSmoke : AsyncSceneTest
         Check(weather.CurrentProcess == process && weather.ControlMode == WeatherControlMode.Directed
             && status.Text.Contains(process.DisplayName), "Process menu did not direct the live station.");
         StationConsoleFixture.Press(console, "ResumeAutomaticWeather");
+        var source = StationConsoleFixture.Widget<Label>(console, "WeatherSource");
         Check(weather.CurrentProcess != null && weather.ControlMode == WeatherControlMode.Automatic
-            && status.Text.Contains("自动"), "Process menu did not hand control back to the scheduler.");
+            && source.Text == "自动天气", "Process menu did not hand control back to the scheduler.");
     }
 
     private void VerifyConsoleReopen(WatchStation station, RuntimeDebugConsole console)
     {
         var clock = station.Clock;
-        console.ShowPanel(RuntimeDebugConsole.Page.Time);
+        console.ShowPanel(DebugTimePanel.Id);
         var rate = StationConsoleFixture.Widget<SpinBox>(console, "ClockRate");
         double recorded = rate.Value;
         console.HideConsole();
@@ -292,22 +294,32 @@ public partial class StationSmoke : AsyncSceneTest
         clock.SetRateMultiplier(UpdatedRate);
         console._Process(StationConsoleFixture.RefreshSeconds);
         Check(rate.Value == recorded, "A hidden console continued refreshing.");
-        console.ShowPanel(RuntimeDebugConsole.Page.Time);
+        console.ShowPanel(DebugTimePanel.Id);
         var daylight = StationConsoleFixture.Widget<MenuButton>(console, "DaylightMenu");
         Check(daylight.Text.Contains("00:00") && rate.Value == UpdatedRate,
             "The reopened console did not read current daylight and rate.");
         clock.ClearDaylightPreview();
         clock.SetRateMultiplier(recorded);
-        console.ShowPanel(RuntimeDebugConsole.Page.Weather);
+        console.ShowPanel(DebugWeatherPanel.Id);
         station.Ocean.SetRainOverride(17);
         console._Process(StationConsoleFixture.RefreshSeconds);
         Check(StationConsoleFixture.Widget<SpinBox>(console, "RainRate").Value == 17,
             "The console did not reflect an external weather change.");
+        VerifyAutomaticRecovery(station.Ocean, console);
+    }
+
+    private void VerifyAutomaticRecovery(Weather weather, RuntimeDebugConsole console)
+    {
+        var source = StationConsoleFixture.Widget<Label>(console, "WeatherSource");
+        Check(weather.HasAirOverrides && source.Text.Contains("手动覆盖"), "The console did not identify manual weather.");
+        StationConsoleFixture.Press(console, "ResumeAutomaticWeather");
+        Check(!weather.HasAirOverrides && weather.ControlMode == WeatherControlMode.Automatic,
+            "Resume automatic left the wind or rain overridden.");
     }
 
     private void VerifySeaControls(StationCameraFixture visit, RuntimeDebugConsole console)
     {
-        console.ShowPanel(RuntimeDebugConsole.Page.Sea);
+        console.ShowPanel(DebugSeaPanel.Id);
         var sea = visit.Station.Ocean.Sea;
         StationConsoleFixture.Toggle(console, "SquareSea", true);
         Check(sea.SquareSeaPreview, "The square-sea action did not reach the station.");
@@ -429,9 +441,8 @@ internal static class StationConsoleFixture
     {
         var console = new RuntimeDebugConsole();
         visit.AddChild(console);
-        var points = visit.Viewpoints.GetChildren().Cast<ObservationPoint>().ToArray();
-        console.Bind(visit, log, points,
-            () => new DebugPatrolStatus(false, visit.Camera.GlobalPosition, "站点坐标", "", ""));
+        var state = new DebugConsoleState(() => false, () => "站点镜头", visit.Station.Clock, visit.Station.Ocean);
+        console.Bind(state, log, actions => DebugEnvironmentPanels.Register(visit.Station, actions));
         return console;
     }
 
@@ -439,8 +450,15 @@ internal static class StationConsoleFixture
         console.FindChild(name, recursive: true, owned: false) as T
             ?? throw new InvalidOperationException($"Missing {typeof(T).Name} control {name}.");
 
-    internal static void Replay(RuntimeDebugConsole console, WeatherPreset preset) =>
-        Press(console, $"WeatherPreset{preset}");
+    internal static void Replay(RuntimeDebugConsole console, WeatherPreset preset)
+    {
+        var selector = Widget<MenuButton>(console, "WeatherPresets");
+        if (!selector.IsVisibleInTree() || selector.Disabled)
+            throw new InvalidOperationException("Weather selection is unavailable.");
+        var menu = selector.GetPopup();
+        if (menu.GetItemIndex((int)preset) < 0) throw new ArgumentOutOfRangeException(nameof(preset));
+        menu.EmitSignal(PopupMenu.SignalName.IdPressed, (long)preset);
+    }
 
     internal static void Press(RuntimeDebugConsole console, string name) =>
         Widget<BaseButton>(console, name).EmitSignal(BaseButton.SignalName.Pressed);
