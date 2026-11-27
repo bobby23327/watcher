@@ -5,6 +5,8 @@
 [ext_resource type="PackedScene" path="res://world/harbour/models/survey_launch.gltf" id="launch"]
 [ext_resource type="PackedScene" path="res://game/voyage/boat/launch_hull.tscn" id="hull"]
 [ext_resource type="PackedScene" path="res://game/voyage/instruments/island_bearing_receiver.tscn" id="receiver"]
+[ext_resource type="PackedScene" path="res://game/voyage/instruments/helm_push_button.tscn" id="helm_key"]
+[ext_resource type="Script" path="res://game/voyage/instruments/HelmPanel.cs" id="helm_panel"]
 [ext_resource type="PackedScene" path="res://world/island/window_facilities/hand_control.tscn" id="hand_control"]
 [ext_resource type="Shader" path="res://game/voyage/boat/propeller_wash.gdshader" id="wash"]
 [ext_resource type="Resource" path="res://world/interaction/wood.tres" id="wood_footfalls"]
@@ -123,6 +125,15 @@ rings = 6
 [sub_resource type="PhysicsMaterial" id="HullContact"]
 friction = 0.23
 
+[sub_resource type="StandardMaterial3D" id="PanelFinish"]
+albedo_color = Color(0.12, 0.16, 0.15, 1)
+metallic = 0.30
+roughness = 0.62
+
+[sub_resource type="BoxMesh" id="PanelHousing"]
+material = SubResource("PanelFinish")
+size = Vector3(0.369, 0.115, 0.07)
+
 [node name="SurveyBoat" instance=ExtResource("hull")]
 physics_interpolation_mode = 1
 physics_material_override = SubResource("HullContact")
@@ -203,16 +214,21 @@ cast_shadow = 0
 material_override = SubResource("SternLens")
 mesh = SubResource("SignalLens")
 
-[node name="InstrumentLight" type="OmniLight3D" parent="Deck/NightLights"]
-position = Vector3(-0.22, 1.53, -0.32)
+[node name="InstrumentLight" type="SpotLight3D" parent="Deck/NightLights"]
+position = Vector3(-0.33, 1.554, -0.064)
+rotation = Vector3(-1.19, 0, 0)
 light_color = Color(1, 0.56, 0.27, 1)
-light_energy = 0.42
-light_specular = 0.32
+light_energy = 0.18
+light_specular = 0.0
+light_volumetric_fog_energy = 0.0
 light_cull_mask = 4294967293
-omni_range = 0.86
-omni_attenuation = 2.1
+shadow_enabled = true
+spot_range = 0.34
+spot_angle = 55.0
+spot_attenuation = 0.5
 
-[node name="Searchlight" type="SpotLight3D" parent="Deck/NightLights"]
+[node name="Searchlight" type="SpotLight3D" parent="Deck"]
+visible = false
 position = Vector3(0, 3.22, -1.20)
 rotation = Vector3(-0.10, 0, 0)
 light_color = Color(0.88, 0.94, 1, 1)
@@ -225,7 +241,7 @@ spot_attenuation = 0.5
 spot_angle = 13.0
 spot_angle_attenuation = 0.85
 
-[node name="Bulb" type="MeshInstance3D" parent="Deck/NightLights/Searchlight"]
+[node name="Bulb" type="MeshInstance3D" parent="Deck/Searchlight"]
 position = Vector3(0, 0, 0.052)
 rotation = Vector3(-1.5708, 0, 0)
 cast_shadow = 0
@@ -268,6 +284,24 @@ mesh = SubResource("QuarterWindscreen")
 
 [node name="Seat" type="Marker3D" parent="Deck"]
 position = Vector3(-0.235, 0.70, 0.43)
+
+[node name="HelmPanel" type="Node3D" parent="Deck" node_paths=PackedStringArray("Searchlight")]
+position = Vector3(-0.349, 1.621, -0.146)
+rotation = Vector3(-0.26, 0, 0)
+script = ExtResource("helm_panel")
+Searchlight = NodePath("../Searchlight")
+
+[node name="Housing" type="MeshInstance3D" parent="Deck/HelmPanel"]
+position = Vector3(0, 0.0205, -0.041)
+mesh = SubResource("PanelHousing")
+
+[node name="Searchlight" parent="Deck/HelmPanel" instance=ExtResource("helm_key")]
+position = Vector3(-0.12, 0, 0)
+
+[node name="Sounding" parent="Deck/HelmPanel" instance=ExtResource("helm_key")]
+
+[node name="Bearing" parent="Deck/HelmPanel" instance=ExtResource("helm_key")]
+position = Vector3(0.12, 0, 0)
 
 [node name="Throttle" parent="Deck" instance=ExtResource("hand_control")]
 position = Vector3(0.137, 1.372, -0.117)

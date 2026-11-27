@@ -17,7 +17,7 @@ public partial class LaunchSearchlightRender : AsyncSceneTest
         try
         {
             await CheckFromHelm();
-            CheckAutomaticSwitch();
+            CheckManualSwitch();
         }
         finally
         {
@@ -59,33 +59,41 @@ public partial class LaunchSearchlightRender : AsyncSceneTest
 
     private async Task CheckFromHelm()
     {
-        var lamp = Boat.GetNode<SpotLight3D>("Deck/NightLights/Searchlight");
+        var lamp = Boat.Panel.Searchlight;
+        if (lamp.Visible) throw new InvalidOperationException("A new launch must start with its searchlight off.");
+        Boat.Panel.Activate(HelmButton.Searchlight);
         using var lit = await Capture("on");
         if (!lamp.IsVisibleInTree()) throw new InvalidOperationException("The midnight helm did not switch on the lamp.");
-        float energy = lamp.LightEnergy;
-        lamp.LightEnergy = 0;
+        Boat.Panel.Activate(HelmButton.Searchlight);
         using var dark = await Capture("off");
-        lamp.LightEnergy = energy;
         float water = Difference(lit, dark, new(0, 0, -23));
         float outside = Difference(lit, dark, new(11, 0, -23));
         float pile = Difference(lit, dark, new(3.5f, 0.95f, -33.75f));
         GD.Print($"Midnight helm: water {water:F4}, outside beam {outside:F4}, mooring pile {pile:F4}.");
         if (water < 0.035f || water < outside + 0.025f || pile < 0.05f)
             throw new InvalidOperationException("The beam must distinguish water inside its cone and reveal the mooring pile.");
+        var instruments = Boat.GetNode<SpotLight3D>("Deck/NightLights/InstrumentLight");
+        instruments.Hide();
+        using var unlit = await Capture("instrument-off");
+        instruments.Show();
+        float spill = Difference(dark, unlit, new(-.43f,1.586f,-.50f));
+        GD.Print($"Hooded instrument light on the console top: {spill:F4}.");
+        if (Mathf.Abs(spill) > .015f) throw new InvalidOperationException("Instrument lighting leaked through the console.");
     }
 
-    private void CheckAutomaticSwitch()
+    private void CheckManualSwitch()
     {
-        var lamp = Boat.GetNode<SpotLight3D>("Deck/NightLights/Searchlight");
+        var lamp = Boat.Panel.Searchlight;
         _game.Station.Clock.SetHour(12);
         _game.Voyage._Process(0);
-        if (lamp.IsVisibleInTree()) throw new InvalidOperationException("The daytime helm left the searchlight on.");
+        Boat.Panel.Activate(HelmButton.Searchlight);
+        if (!lamp.IsVisibleInTree()) throw new InvalidOperationException("The switch must also work by day.");
         _game.Station.Clock.SetHour(0);
         _game.Voyage._Process(0);
-        if (!lamp.IsVisibleInTree()) throw new InvalidOperationException("The helm failed to relight after dark.");
+        if (!lamp.IsVisibleInTree()) throw new InvalidOperationException("Nightfall changed the switch setting.");
         _game.Player.PlaceVoyager(Boat.DeckExit.GlobalPosition, 0, 0, Vector3.Zero);
         _game.Voyage._Process(0);
-        if (lamp.IsVisibleInTree()) throw new InvalidOperationException("Leaving the helm left the searchlight on.");
+        if (!lamp.IsVisibleInTree()) throw new InvalidOperationException("Leaving the helm changed the switch setting.");
     }
 
     private float Difference(Image lit, Image dark, Vector3 target)

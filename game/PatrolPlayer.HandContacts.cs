@@ -39,6 +39,7 @@ public partial class PatrolPlayer
     internal Vector2 HelmDrive()
     {
         var axes = PatrolControls.ReadAxes();
+        if (UsingHelmPanel) return new(axes.X, 0);
         return new(_wheelGrab && Mathf.IsZeroApprox(axes.X) ? _handDrive.X : axes.X,
             _leverGrab && Mathf.IsZeroApprox(axes.Y) ? _handDrive.Y : -axes.Y);
     }
@@ -48,6 +49,11 @@ public partial class PatrolPlayer
         contact = default;
         if (!HasControlInput) return false;
         if (_climb.Active) return _climb.TryRung(hand, out contact) && CanTouch(hand, contact);
+        if (hand == KeeperHand.Right && Piloting && _panelReach > 0)
+        {
+            contact = PanelHandContact();
+            return CanTouch(hand, contact);
+        }
         if (_interaction != null && _interaction.TryContact(hand, out contact)) return CanTouch(hand, contact);
         if (Piloting && _helmBoat != null)
         {

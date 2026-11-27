@@ -1,7 +1,7 @@
 using Godot;
 using System;
 
-public enum KeeperGrip { Relaxed, SideGrip, Handle, Pinch, Palm, Cylinder, Swim }
+public enum KeeperGrip { Relaxed, SideGrip, Handle, Pinch, Palm, Cylinder, Swim, Point }
 
 internal sealed class KeeperArmSolver
 {
@@ -43,6 +43,9 @@ internal sealed class KeeperArmSolver
         _lastPole = _restPole = upper.Slide(_lastAxis).Normalized();
         RestPalm = rig.GetBoneGlobalRest(_hand).TranslatedLocal(_socket);
     }
+
+    // Right index pad relative to the palm socket, just short of full extension.
+    internal static readonly Vector3 ButtonPadOffset = new(-.036f, .011f, -.066f);
 
     internal static Vector3 SocketOffset(KeeperHand side) => side switch
     {

@@ -11,6 +11,7 @@ public partial class SurveyBoat : RigidBody3D
     public Marker3D DeckExit { get; private set; }
     public Marker3D Ladder { get; private set; }
     public IslandBearingReceiver BearingReceiver { get; private set; }
+    internal HelmPanel Panel { get; private set; }
 
     private const float RemoteStepSeconds = 0.5f;
     private const float DeckContactSearchMeters = 6f;
@@ -57,6 +58,7 @@ public partial class SurveyBoat : RigidBody3D
         DeckExit = GetNode<Marker3D>("Deck/DeckExit");
         Ladder = GetNode<Marker3D>("Deck/Ladder");
         BearingReceiver = GetNode<IslandBearingReceiver>("Deck/IslandBearingReceiver");
+        Panel = GetNode<HelmPanel>("Deck/HelmPanel");
     }
 
     private void LoadHullSoundings()

@@ -237,7 +237,8 @@ public partial class ShoreFroxelRender : AsyncSceneTest
     private async Task CheckSearchlight()
     {
         var boat = GD.Load<PackedScene>("res://game/voyage/boat/survey_boat.tscn").Instantiate<Node3D>();
-        var lamp = (SpotLight3D)boat.GetNode<SpotLight3D>("Deck/NightLights/Searchlight").Duplicate();
+        var lamp = (SpotLight3D)boat.GetNode<SpotLight3D>("Deck/Searchlight").Duplicate();
+        lamp.Visible = true;
         boat.Free();
         Root.AddChild(lamp);
         lamp.LookAtFromPosition(Shaft + new Vector3(0, 0.45f, 8f), Shaft);

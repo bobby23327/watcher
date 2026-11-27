@@ -39,6 +39,7 @@ public partial class KeeperDeviceControlsTest : WatchStartupTest
         Require(drive.Length() < .001f, "Helm input must start at neutral.");
         CheckRim(wheel);
         CheckAnchor(KeeperHand.Right, lever);
+        await CheckHelmPanel();
         await CheckHandDrive(wheel, lever);
         var receiver = Boat.BearingReceiver;
         await Tap(Service);
@@ -62,6 +63,12 @@ public partial class KeeperDeviceControlsTest : WatchStartupTest
         {
             await CheckWheelLock(wheel);
             Require(Boat.VelocityXZ.Length() > .5f, "The helm check must include a moving hull.");
+            PanelKey(true);
+            await Ticks(3);
+            Require(Player.HelmDrive().Y == 0 && Boat.VelocityXZ.Length() > .1f && Boat.Mooring == BoatMooring.Free,
+                "A moving launch must coast with propulsion cut while the panel is open.");
+            PanelKey(false);
+            Require(Player.HelmDrive().Y > .9f, "Closing the panel must return throttle control.");
         }
         finally { Input.ActionRelease("survey_forward"); }
     }

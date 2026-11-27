@@ -48,7 +48,7 @@ internal sealed partial class VoyageRuntime
 
     private PatrolInteractionChoice BoatUseChoice(bool aboard)
     {
-        if (_player.Piloting) return new(Kind.LeaveHelm, _boat.Seat, "E 离开驾驶位");
+        if (_player.Piloting) return new(Kind.LeaveHelm, _boat.Seat, "E 离开驾驶位  ·  按住空格 操作仪表");
         if (aboard && CanStepAshore())
             return AimAt(Kind.StepAshore, _boat, _frame.LocalPosition(_chart.HomeBerth.Land), "quay", "E 跨回码头");
         if (aboard && Near(_boat.Seat.GlobalPosition, HelmReach))
@@ -186,6 +186,19 @@ internal sealed partial class VoyageRuntime
         var next = _chart.NextBeacon(BearingTarget, _lastBerth.Id);
         _tunedBeacon = next;
         NotifyPlayer($"目标岛 {next.Callsign}");
+    }
+
+    private void OperatePanel(HelmButton key)
+    {
+        switch (key)
+        {
+            case HelmButton.Sounding:
+                float depth = SoundBoatDepth(Xz(_boat.GlobalPosition));
+                NotifyPlayer($"回声测深  ·  水深 {Mathf.Max(0,depth):F1} 米");
+                break;
+            case HelmButton.Bearing: TuneBeacon(); break;
+            default: throw new ArgumentOutOfRangeException(nameof(key));
+        }
     }
 
     private bool TryNearestBerth(out VoyageBerth nearest)

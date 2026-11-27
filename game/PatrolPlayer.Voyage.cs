@@ -59,6 +59,9 @@ public partial class PatrolPlayer
     private void LeaveHelm()
     {
         if (_onFootParent == null) return;
+        CloseHelmPanel();
+        _panelReach = 0;
+        _panelViewWeight = 0;
         MountUnder(_onFootParent);
         _onFootParent = null;
         _helm = null;
@@ -107,7 +110,8 @@ public partial class PatrolPlayer
 
     private void StepHelm(float delta)
     {
-        if (HasControlInput) Turn(_controls.LookDelta(delta));
+        AdvanceHelmPanel(delta);
+        if (HasControlInput && !UsingHelmPanel) Turn(_controls.LookDelta(delta));
         if (_controlsEnabled) _storm?.SamplePhysics(delta);
         var view = SeatedView();
         if (_controlsEnabled && _storm != null) _storm.Present(delta, view.Origin, view.Basis.GetEuler(), 0f);
@@ -120,6 +124,11 @@ public partial class PatrolPlayer
         var attitude = deck.GetEuler();
         var horizon = Basis.FromEuler(new(attitude.X * HelmAttitudeFollow, attitude.Y, attitude.Z * HelmAttitudeFollow));
         var localAim = deck.Transposed() * horizon * Basis.FromEuler(new Vector3(_pitch, _boatLookYaw, 0));
+        if (_panelViewWeight > 0)
+        {
+            var toPanel = _helm.ToLocal(_helmBoat.Panel.GlobalPosition) - Vector3.Up * HelmEyeHeight;
+            localAim = localAim.Slerp(Basis.LookingAt(toPanel.Normalized()), Mathf.SmoothStep(0, 1, _panelViewWeight));
+        }
         return new(localAim, Vector3.Up * HelmEyeHeight);
     }
 }

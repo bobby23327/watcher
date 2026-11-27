@@ -47,6 +47,7 @@ public partial class Main : IslandVisit
 
     private void BindPlayer()
     {
+        Player.HelmPanelModeChanged += ApplyMouseMode;
         _submersion = Station.GetNode<CoastalSubmersion>("Submersion");
         Player.ConfigureWater(Station.SeaHeightAt);
         Player.BindStorm(GetNode<PatrolStorm>("Storm"), Station);
@@ -144,6 +145,7 @@ public partial class Main : IslandVisit
 
     public override void _ExitTree()
     {
+        if (IsInstanceValid(Player)) Player.HelmPanelModeChanged -= ApplyMouseMode;
         ReleaseDebugTools();
         ReleaseWorldPause();
         UnbindTracks();
@@ -227,7 +229,7 @@ public partial class Main : IslandVisit
     {
         bool patrol = _session == Session.Patrol && !HasDebugControl;
         bool fly = DebugFlightActive && !_debugPanelOpen;
-        bool captured = !_mouseCaptureSuspended && (patrol || fly);
+        bool captured = !_mouseCaptureSuspended && ((patrol && !Player.UsingHelmPanel) || fly);
         Input.MouseMode = captured ? Input.MouseModeEnum.Captured : Input.MouseModeEnum.Visible;
     }
 

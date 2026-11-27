@@ -1,0 +1,52 @@
+[gd_scene format=3]
+
+[sub_resource type="StandardMaterial3D" id="BezelMetal"]
+albedo_color = Color(0.19, 0.22, 0.21, 1)
+metallic = 0.55
+roughness = 0.52
+
+[sub_resource type="StandardMaterial3D" id="KeyRubber"]
+albedo_color = Color(0.042, 0.071, 0.067, 1)
+roughness = 0.76
+emission_enabled = true
+emission = Color(0.025, 0.055, 0.047, 1)
+emission_energy_multiplier = 0.24
+
+[sub_resource type="StandardMaterial3D" id="Indicator"]
+albedo_color = Color(0.42, 0.83, 0.65, 1)
+emission_enabled = true
+emission = Color(0.26, 0.78, 0.51, 1)
+emission_energy_multiplier = 0.8
+
+[sub_resource type="BoxMesh" id="Bezel"]
+material = SubResource("BezelMetal")
+size = Vector3(0.108, 0.057, 0.027)
+
+[sub_resource type="BoxMesh" id="Cap"]
+material = SubResource("KeyRubber")
+size = Vector3(0.097, 0.048, 0.02)
+
+[sub_resource type="BoxMesh" id="Pilot"]
+material = SubResource("Indicator")
+size = Vector3(0.02, 0.0028, 0.001)
+
+[node name="PushButton" type="MeshInstance3D"]
+mesh = SubResource("Bezel")
+
+[node name="Cap" type="MeshInstance3D" parent="."]
+position = Vector3(0, 0, 0.025)
+mesh = SubResource("Cap")
+
+[node name="Legend" type="Label3D" parent="."]
+position = Vector3(0, 0.056, -0.005)
+pixel_size = 0.00054
+font_size = 44
+outline_size = 0
+double_sided = false
+cast_shadow = 0
+
+[node name="Power" type="MeshInstance3D" parent="Cap"]
+visible = false
+position = Vector3(0, -0.018, 0.0105)
+cast_shadow = 0
+mesh = SubResource("Pilot")

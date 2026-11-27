@@ -10,7 +10,6 @@ internal sealed partial class VoyageRuntime
     private static readonly StringName DeckDownhillParameter = "launch_deck_downhill";
 
     private Node3D _nightLights;
-    private SpotLight3D _searchlight;
     private BoatHullWetness _hullWetness;
     private BoatWake _wake;
     private BoatDeckFlood _deckFlood;
@@ -26,7 +25,7 @@ internal sealed partial class VoyageRuntime
     {
         _boatVisuals = DisplayServer.GetName() != "headless";
         _nightLights = _boat.GetNode<Node3D>("Deck/NightLights");
-        _searchlight = _nightLights.GetNode<SpotLight3D>("Searchlight");
+        _boat.Panel.Command += OperatePanel;
         _hullWetness = new BoatHullWetness(_boat.GetNode<MeshInstance3D>(BoatHullWetness.PlatingPath),
             Sea.SampleRenderedHeight, _station.Ocean.SampleAt);
         _wake = new BoatWake(Sea);
@@ -99,7 +98,11 @@ internal sealed partial class VoyageRuntime
 
     private void ReleaseBoatEffects()
     {
-        if (IsInstanceValid(_boat)) _boat.BowSlam -= OnBowSlam;
+        if (IsInstanceValid(_boat))
+        {
+            _boat.BowSlam -= OnBowSlam;
+            _boat.Panel.Command -= OperatePanel;
+        }
         _wake?.Dispose();
         _deckFlood?.Dispose();
     }
@@ -110,7 +113,5 @@ internal sealed partial class VoyageRuntime
         float cutoff = _nightLights.Visible ? SearchlightDawnElevation : SearchlightDuskElevation;
         bool lit = distanceSquared <= BoatLampDistanceMeters * BoatLampDistanceMeters && elevation < cutoff;
         if (_nightLights.Visible != lit) _nightLights.Visible = lit;
-        bool search = lit && _playerActive && _player.Piloting;
-        if (_searchlight.Visible != search) _searchlight.Visible = search;
     }
 }

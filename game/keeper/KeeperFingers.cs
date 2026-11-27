@@ -145,6 +145,11 @@ internal sealed class KeeperFingers
                 Pinch(_opposition * (thumb ? -1 : 1), radius);
                 return;
             }
+            if (grip == KeeperGrip.Point && _index == 0)
+            {
+                Touch(_socket + KeeperArmSolver.ButtonPadOffset, Vector3.Forward, 1);
+                return;
+            }
             SetExtension(grip, wrap);
             if (!thumb || press <= 0) return;
             if (usePad is { } contact)
@@ -163,6 +168,7 @@ internal sealed class KeeperFingers
             {
                 KeeperGrip.Relaxed => thumb ? .48f : .74f - .065f * _index,
                 KeeperGrip.Palm => 1,
+                KeeperGrip.Point => thumb ? .54f : .27f,
                 KeeperGrip.Pinch => .67f - .11f * _index,
                 KeeperGrip.Cylinder => wrap + .06f - .022f * _index,
                 KeeperGrip.SideGrip or KeeperGrip.Handle => wrap,

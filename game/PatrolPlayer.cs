@@ -79,11 +79,13 @@ public partial class PatrolPlayer : SurveyWalker
     }
 
     internal bool ReceiveInteractionInput(InputEvent input, bool acceptsInput) =>
+        ReceiveHelmPanelInput(input, acceptsInput && HasControlInput && (_interaction?.AllowsHandInput ?? true)) ||
         _handInput.Receive(input, acceptsInput && HasControlInput && (_interaction?.AllowsHandInput ?? true), this) ||
         _interaction?.Receive(input, acceptsInput) == true;
 
     internal void CancelInteractions()
     {
+        CloseHelmPanel();
         HandActions.Clear();
         _interaction?.Cancel();
         _handInput.Cancel(this);
@@ -105,6 +107,7 @@ public partial class PatrolPlayer : SurveyWalker
     public override void _ExitTree()
     {
         if (_changingMount) return;
+        CloseHelmPanel();
         HandActions.Clear();
         LeavingWorld?.Invoke();
         ReleaseStorm();
