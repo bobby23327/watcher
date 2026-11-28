@@ -40,7 +40,7 @@ const float COLUMN_SKY_RELIEF = 0.28;
 const float MIN_SPRAY_ALPHA = 0.002;
 const vec3 SOFT_SPRAY_POSITIVE_LIGHT = vec3(0.65, 0.88, 0.72);
 const vec3 SOFT_SPRAY_NEGATIVE_LIGHT = vec3(0.65, 0.44, 0.57);
-const vec2 SMALL_COLUMN_SIZE_M = vec2(0.74, 0.51);
+const vec2 SMALL_COLUMN_SIZE_M = vec2(0.89, 0.65);
 const vec2 LARGE_COLUMN_SIZE_M = vec2(3.65, 3.85);
 // The surge bake reserves space for its highest droplets and broad landing wings.
 const float SURGE_ATLAS_COVERAGE = 0.80;
@@ -134,7 +134,11 @@ vec3 column_offset(vec2 uv, vec3 outward, mat3 frame, vec3 wind, float age) {
     // Baked gravity controls the profile. The upper edge rolls seaward as the sheet turns over.
     float curl = (1.55 * smoothstep(0.12, 0.62, life) + 1.35 * overhead) * strength * tip * tip;
     vec3 roll = outward * curl + seaward_wind(wind, outward) * (0.026 * age * age * tip);
-    return WORLD_UP * pivot + frame[0] * plane.x * size.x + frame[1] * ((plane.y * size.y - pivot) * projected_sheet_height(frame)) + roll;
+    // A low sheet opens at its crown as it runs sideways; its source stays pinned to the wet rock.
+    float opening = tip * smoothstep(0.04, 0.64, life) * (1.0 - strength);
+    roll += cross(WORLD_UP, outward) * (shore_alignment.x * 0.22 * opening * size.x);
+    return WORLD_UP * pivot + frame[0] * (plane.x * size.x * (1.0 + 0.24 * opening))
+        + frame[1] * ((plane.y * size.y - pivot) * projected_sheet_height(frame)) + roll;
 }
 
 vec3 droplet_offset(vec2 uv, vec3 outward, mat3 frame, vec3 wind, float age) {
@@ -414,7 +418,7 @@ float spray_part_weight(float distance_m, vec4 contact) {
     float surge = surge_coverage(contact);
     if (lane == SURGE_VEIL) surge = max(surge, water_body_energy(contact));
     if (lane >= SURGE_LEAD) return surge * surge_layer_weight(lane, form, throw_scale, seed);
-    if (lane == SPRAY_COLUMN) return 1.0 - 0.12 * surge;
+    if (lane == SPRAY_COLUMN) return smoothstep(0.0, 0.06, contact.z) * (1.0 - 0.12 * surge);
     return use_spray_history ? spray_detail_weight(lane, distance_m, strength) : 1.0;
 }
 
@@ -461,7 +465,7 @@ void vertex() {
         float distance_m = distance(INV_VIEW_MATRIX[3].xyz, origin);
         part_weight = source.weight * spray_part_weight(distance_m, strike.record.contact);
         if (panel == CLIFF_SPUME_PANEL) part_weight = source.weight * cliff_spume_opacity * cliff_spume_weight(strike.record.contact, seed);
-        else if (panel == TALL_SPRAY_PANEL) part_weight *= tall_spray_opacity * tall_spray_weight(strike.record.contact, seed);
+        else if (panel == TALL_SPRAY_PANEL) part_weight *= tall_spray_opacity * tall_spray_weight(strike.record.contact);
         else if (panel > 0) part_weight *= fringe_visibility(panel, distance_m, strike.record.contact);
         if (strength > 0.0 && part_weight > 0.0 && strike.age >= 0.0 && life < 1.0 && spray_activity > 0.0) {
             vec3 outward = emission_normal(strike.aligned_outward, source.outward);

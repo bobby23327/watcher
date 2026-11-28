@@ -358,7 +358,7 @@ public partial class Ocean : MeshInstance3D, IEnvironmentPlayback, IDriftSea, IS
         if (_voyageCoastVisuals)
         {
             _surf.Advance(_waveClock, _oceanFft.IncidentHeading, _weatherBlend, _water, _oceanFft,
-                _localWaves.Bed, OffshoreRiseMeters, TideLevel, realSeconds, observer);
+                _localWaves, OffshoreRiseMeters, TideLevel, realSeconds, observer);
             _foam.UpdateTransport(delta, _waveClock, _weatherBlend, _water, EnvironmentRate);
         }
         var eye = observer?.GetCameraTransform().Origin ?? Vector3.Zero;

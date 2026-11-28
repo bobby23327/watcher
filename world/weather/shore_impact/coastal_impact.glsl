@@ -62,20 +62,16 @@ const vec2 COOLDOWN_SECONDS = vec2(0.8, 1.5);
 const vec2 ROCK_REARM_SECONDS = vec2(0.45, 0.90);
 const float REARM_SPEED_MPS = 0.025;
 const float MIN_IMPULSE = 0.065;
-const vec2 LAP_CREST_M = vec2(0.025, 0.18);
-const vec2 LAP_RISE_MPS = vec2(0.025, 0.30);
-const vec2 LAP_INCIDENT_M = vec2(0.05, 0.65);
-const vec2 LAP_HANDOFF_M = vec2(0.72, 1.35);
-const float LAP_MAX_ENERGY = 0.28;
-const float MIN_LAP_IMPULSE = 0.020;
+const vec2 ROCK_CONTACT_M = vec2(0.025, 0.080);
+const float ROCK_RESPONSE_HEIGHT_M = 1.10;
+const float MIN_INCIDENT_COSINE = 0.012;
 const float FACE_PROBE_M = 1.5;
-const vec2 INCOMING_FACE_SLOPE = vec2(0.012, 0.085);
-// An open face is zero. A preliminary hit stores its launch drive until a substantially larger crest arrives.
+const float MIN_FACE_SLOPE = 0.012;
+// An open face is zero. A rising rock face packs its first and highest measured elevations.
 const uint BREAKER_CONTACT = 0xffffffffu;
-const float TOE_TO_BREAKER_S = 0.22;
-const float MATURE_DRIVE_M = 2.20;
-const vec2 FRONT_HEIGHT_M = vec2(0.12, 0.65);
-const vec2 FRONT_RISE_MPS = vec2(0.08, 0.70);
+const float TOE_TO_CREST_S = 0.17;
+const float DISTINCT_CREST_RISE_M = 0.10;
+const float DISTINCT_CREST_RATIO = 1.5;
 const vec2 BEACH_PACKET_HEIGHT_M = vec2(0.035, 0.23);
 const vec2 BEACH_PACKET_RISE_MPS = vec2(0.045, 0.38);
 const float SPILLING_BORE_ENERGY = 0.58;
@@ -183,24 +179,13 @@ float wind_wave_relief(vec2 p) {
     return length(height_and_rate(samples, sea.fft_times) * vec2(1.0, 0.32)) * sea.fft_gains.y;
 }
 
-float rock_lap(vec2 surface, float amplitude, float exposure) {
-    // Sample the rising face of a short wave, with room for a larger crest to reach its own launch point.
-    float crest = smoothstep(LAP_CREST_M.x, LAP_CREST_M.y, surface.x);
-    float rise = smoothstep(LAP_RISE_MPS.x, LAP_RISE_MPS.y, surface.y);
-    float impulse = smoothstep(LAP_INCIDENT_M.x, LAP_INCIDENT_M.y, amplitude);
-    float handoff = 1.0 - smoothstep(LAP_HANDOFF_M.x, LAP_HANDOFF_M.y, amplitude);
-    return LAP_MAX_ENERGY * crest * sqrt(rise) * impulse * exposure * handoff;
-}
-
 float swell_impulse(Cell cell, vec2 surface, out IncomingWave incoming) {
     vec2 upstream = cell.position - UPSTREAM_PROBE_M * sea.heading;
     vec2 direction;
     vec2 incident = incident_exposure(cell, upstream, direction);
     incoming = IncomingWave(0.0, incident.x, dot(direction, vec2(cell.outward.y, -cell.outward.x)));
     float crest_gate = mix(CREST_GATE_M.x, CREST_GATE_M.y, clamp(sea.fft_gains.x / INCIDENT_AMPLITUDE_M.y, 0.0, 1.0));
-    bool rock = cell.kind == ROCK || cell.kind == ISOLATED_ROCK;
-    bool crest = surface.x >= crest_gate && surface.y > RISE_BAND_MPS.x;
-    if ((!crest && (!rock || surface.x <= LAP_CREST_M.x || surface.y <= LAP_RISE_MPS.x)) || incident.y <= SHELTER_CUTOFF.x) return 0.0;
+    if (surface.x < crest_gate || surface.y <= RISE_BAND_MPS.x || incident.y <= SHELTER_CUTOFF.x) return 0.0;
     vec2 snapshots = vec2(fft_snapshot(upstream, SWELL_DOMAIN_M, 0, 0).y, fft_snapshot(upstream, SWELL_DOMAIN_M, 0, 1).y);
     vec2 wave = height_and_rate(snapshots, sea.fft_times) * sea.fft_gains.x;
     // Height and vertical velocity are in quadrature, so large incoming waves already carry strong energy on the rising face.
@@ -212,12 +197,7 @@ float swell_impulse(Cell cell, vec2 surface, out IncomingWave incoming) {
     float swell = smoothstep(INCIDENT_AMPLITUDE_M.x, INCIDENT_AMPLITUDE_M.y, amplitude);
     float rise = smoothstep(RISE_BAND_MPS.x, RISE_BAND_MPS.y, surface.y);
     float exposure = incident.x * incident.y * smoothstep(SHELTER_CUTOFF.x, SHELTER_CUTOFF.y, incident.y);
-    float normal = crest ? exposure * swell * sqrt(rise) : 0.0;
-    if (!rock || normal >= LAP_MAX_ENERGY) return normal;
-    if (amplitude >= LAP_HANDOFF_M.y) return normal >= MIN_IMPULSE ? normal : 0.0;
-    float coastal_amplitude = length(vec2(amplitude, 0.64 * wind_wave_relief(upstream)));
-    float lap = rock_lap(surface, coastal_amplitude, exposure);
-    return max(lap, normal * smoothstep(MIN_LAP_IMPULSE, MIN_IMPULSE, normal));
+    return exposure * swell * sqrt(rise);
 }
 
 float beach_packet_impulse(vec2 surface, vec2 packet) {
@@ -232,65 +212,58 @@ float surveyed_depth(vec2 point) {
     return mix(SURVEY_DEPTH_M.x, SURVEY_DEPTH_M.y, sounding.r) + sounding.b * sea.sea_rise;
 }
 
-// A refracted or short wave can reach the side of a rock from a different direction than offshore swell.
-// Both probes are on its water side. A level lift or a face travelling away supplies no incoming slope.
-float rock_face_impulse(Cell cell, vec2 surface, inout IncomingWave incoming, out bool can_share_front) {
-    can_share_front = false;
-    if (surface.x <= LAP_CREST_M.x || surface.y <= LAP_RISE_MPS.x) return 0.0;
+bool incident_rock_wave(Cell cell, vec2 background, out IncomingWave incoming) {
+    vec2 direction;
+    vec2 incident = incident_exposure(cell, cell.position - UPSTREAM_PROBE_M * sea.heading, direction);
+    incoming = IncomingWave(0.0, incident.x, dot(direction, vec2(cell.outward.y, -cell.outward.x)));
+    return background.x > ROCK_CONTACT_M.x && background.y > 0.0
+        && incident.x > MIN_INCIDENT_COSINE && incident.y > SHELTER_CUTOFF.x;
+}
+
+// A refracted wave can hit a side wall. Sample its water side to distinguish it from retreat or level runup.
+vec2 rock_face_slope(Cell cell, float height, out bool wet) {
     vec2 tangent = vec2(cell.outward.y, -cell.outward.x);
     vec2 outer = cell.position + cell.outward * FACE_PROBE_M;
-    if (transmission(outer) <= SHELTER_CUTOFF.x) return 0.0;
     vec2 left = outer - 0.5 * FACE_PROBE_M * tangent;
     vec2 right = outer + 0.5 * FACE_PROBE_M * tangent;
-    if (min(surveyed_depth(left), surveyed_depth(right)) <= 0.0) return 0.0;
+    wet = min(surveyed_depth(left), surveyed_depth(right)) > 0.0;
+    if (!wet) return vec2(0.0);
     vec2 face = vec2(coastal_surface(left, packet_surface(left)).x, coastal_surface(right, packet_surface(right)).x);
-    vec2 slope = vec2(0.5 * (face.x + face.y) - surface.x, face.y - face.x) / FACE_PROBE_M;
-    can_share_front = slope.x >= -INCOMING_FACE_SLOPE.x;
-    float facing = smoothstep(INCOMING_FACE_SLOPE.x, INCOMING_FACE_SLOPE.y, slope.x);
-    if (facing <= 0.0) return 0.0;
-    vec2 axis = normalize(slope);
-    float rise = smoothstep(LAP_RISE_MPS.x, LAP_RISE_MPS.y, surface.y);
-    float crest = smoothstep(LAP_CREST_M.x, LAP_CREST_M.y, surface.x);
-    float amplitude = length(surface * vec2(1.0, 0.40));
-    incoming = IncomingWave(amplitude, axis.x, -axis.y);
-    float strength = mix(LAP_MAX_ENERGY, 0.90, smoothstep(0.45, 2.0, amplitude));
-    return strength * facing * axis.x * crest * sqrt(rise);
+    return vec2(0.5 * (face.x + face.y) - height, face.y - face.x) / FACE_PROBE_M;
 }
 
 // Borrow the shoulder of a directly incident wave only while both wet toes are rising.
 // The immutable wave field is sampled at the neighbor, so a secondary splash cannot start another front.
-float front_shoulder(Cell cell, Cell neighbor, vec2 surface, float lifted, out IncomingWave incoming) {
-    vec2 there = coastal_surface(neighbor.position, packet_surface(neighbor.position));
-    float source = swell_impulse(neighbor, there, incoming);
-    if (source <= 0.20) return 0.0;
-    float crest = smoothstep(0.20, 0.72, source);
-    float span = mix(2.4, 7.5, crest);
-    float reach = 1.0 - smoothstep(0.25 * span, span, distance(cell.position, neighbor.position));
-    float water_overlap = smoothstep(0.08, 0.55, surface.x / max(0.10, there.x));
+bool front_shoulder(Cell cell, Cell neighbor, float height, out IncomingWave incoming) {
+    vec2 packet = packet_surface(neighbor.position);
+    vec2 there = coastal_surface(neighbor.position, packet);
+    if (!incident_rock_wave(neighbor, there - packet, incoming)) return false;
+    float span = mix(2.4, 7.5, smoothstep(0.12, 1.4, there.x));
+    if (there.y <= 0.0 || height < max(0.12, 0.08 * there.x)
+        || distance(cell.position, neighbor.position) >= span) return false;
     vec2 normal = neighbor.outward, tangent = vec2(normal.y, -normal.x);
     vec2 direction = normalize(-normal * incoming.incidence + tangent * incoming.along);
     incoming.incidence = max(0.0, -dot(cell.outward, direction));
     incoming.along = dot(vec2(cell.outward.y, -cell.outward.x), direction);
-    return 0.72 * source * crest * reach * lifted * water_overlap;
+    return true;
 }
 
-float rock_impulse(Cell cell, vec2 surface, float energy, inout IncomingWave incoming) {
-    if (energy >= 0.85) return energy;
-    IncomingWave measured = incoming;
-    bool can_share_front;
-    float face = rock_face_impulse(cell, surface, measured, can_share_front);
-    if (face > energy) { incoming = measured; energy = face; }
-    if (!can_share_front || energy >= 0.72 || cell.neighbors.x < 0) return energy;
-    float lifted = smoothstep(FRONT_HEIGHT_M.x, FRONT_HEIGHT_M.y, surface.x)
-        * smoothstep(FRONT_RISE_MPS.x, FRONT_RISE_MPS.y, surface.y);
-    if (lifted <= 0.0) return energy;
+bool rock_approach(Cell cell, vec2 surface, vec2 packet, out IncomingWave incoming) {
+    if (incident_rock_wave(cell, surface - packet, incoming)) return true;
+    bool wet;
+    vec2 slope = rock_face_slope(cell, surface.x, wet);
+    if (!wet || slope.x < -MIN_FACE_SLOPE) return false;
+    if (slope.x > MIN_FACE_SLOPE) {
+        vec2 axis = normalize(slope);
+        incoming = IncomingWave(0.0, axis.x, -axis.y);
+        return true;
+    }
+    if (cell.kind == ISOLATED_ROCK || surface.x < 0.12) return false;
     for (int side = 0; side < 2; side++) {
         int at = cell.neighbors[side];
-        if (at < 0) continue;
-        float shoulder = front_shoulder(cell, cells[at], surface, lifted, measured);
-        if (shoulder > energy) { incoming = measured; energy = shoulder; }
+        if (at >= 0 && front_shoulder(cell, cells[at], surface.x, incoming)) return true;
     }
-    return energy;
+    return false;
 }
 
 float cooldown(ivec2 pixel, bool rock) {
@@ -300,7 +273,7 @@ float cooldown(ivec2 pixel, bool rock) {
     return mix(range_s.x, range_s.y, float(salt & 65535u) / 65535.0);
 }
 
-vec2 launch_conditions(Cell cell, vec2 surface, IncomingWave incoming, float energy) {
+vec2 pile_launch(Cell cell, vec2 surface, IncomingWave incoming, float energy) {
     float depth = max(0.0, surveyed_depth(cell.position + cell.outward * SPRAY_APPROACH_PROBE_M));
     float wind_relief = wind_wave_relief(cell.position - UPSTREAM_PROBE_M * sea.heading);
     float amplitude = length(vec2(incoming.amplitude_m, 0.64 * wind_relief));
@@ -385,35 +358,74 @@ void observe_landing(Cell cell, ivec2 pixel, int slot) {
     if (contact.y + offset.x <= waterline) imageStore(spray_history, result, vec4(at.x, waterline, at.y, sea.clock));
 }
 
+void record_rock_contact(Cell cell, ivec2 pixel, float height, IncomingWave incoming) {
+    float energy = (1.0 - exp(-height / ROCK_RESPONSE_HEIGHT_M)) * smoothstep(ROCK_CONTACT_M.x, ROCK_CONTACT_M.y, height);
+    vec4 hit = vec4(sea.clock, coastal_waterline(cell.position, height), energy, float(ROCK));
+    float depth = max(0.0, surveyed_depth(cell.position + cell.outward * SPRAY_APPROACH_PROBE_M));
+    imageStore(impacts, pixel, hit);
+    preserve_spray(cell, pixel, hit, incoming, vec2(depth, height));
+}
+
+IncomingWave toe_direction(Cell cell, ivec2 pixel, float birth) {
+    for (int slot = 0; slot < SPRAY_HISTORY_SLOTS; slot++) {
+        vec4 toe = imageLoad(spray_history, spray_record_pixel(pixel, slot, 0));
+        if (toe.z <= 0.0 || toe.x != birth) continue;
+        vec2 shore = imageLoad(spray_history, spray_record_pixel(pixel, slot, 1)).xy;
+        return IncomingWave(0.0, shore.y, shore.x);
+    }
+    // A crowded spray history can still register a new hit in the shared surface field.
+    vec2 direction;
+    vec2 incident = incident_exposure(cell, cell.position - UPSTREAM_PROBE_M * sea.heading, direction);
+    return IncomingWave(0.0, incident.x, dot(direction, vec2(cell.outward.y, -cell.outward.x)));
+}
+
+void track_rock_crest(Cell cell, ivec2 pixel, vec2 surface, uint stage) {
+    vec2 elevations = unpackHalf2x16(stage);
+    float peak = max(elevations.y, surface.x);
+    if (surface.y > 0.0) {
+        if (peak > elevations.y) imageStore(spent, pixel, uvec4(packHalf2x16(vec2(elevations.x, peak))));
+        return;
+    }
+    float birth = imageLoad(impacts, pixel).x;
+    if (peak >= max(elevations.x + DISTINCT_CREST_RISE_M, elevations.x * DISTINCT_CREST_RATIO)
+        && sea.clock - birth >= TOE_TO_CREST_S)
+        record_rock_contact(cell, pixel, peak, toe_direction(cell, pixel, birth));
+    imageStore(spent, pixel, uvec4(surface.y < 0.0 || surface.x <= ROCK_CONTACT_M.x ? 0u : BREAKER_CONTACT));
+}
+
+void strike_rock(Cell cell, ivec2 pixel, vec2 surface, vec2 packet) {
+    imageStore(crest_at_shore, pixel, vec4(coastal_waterline(cell.position, surface.x)));
+    uint stage = imageLoad(spent, pixel).r;
+    if (stage == BREAKER_CONTACT) {
+        if (surface.y < 0.0 || surface.x <= ROCK_CONTACT_M.x) imageStore(spent, pixel, uvec4(0));
+        return;
+    }
+    if (stage != 0u) { track_rock_crest(cell, pixel, surface, stage); return; }
+    if (surface.x <= ROCK_CONTACT_M.x || surface.y <= 0.0) return;
+    vec4 last = imageLoad(impacts, pixel);
+    if (last.z > 0.0 && sea.clock - last.x < cooldown(pixel, true)) return;
+    IncomingWave incoming;
+    if (!rock_approach(cell, surface, packet, incoming)) return;
+    record_rock_contact(cell, pixel, surface.x, incoming);
+    imageStore(spent, pixel, uvec4(packHalf2x16(surface.xx)));
+}
+
 void strike(Cell cell, ivec2 pixel) {
     vec2 packet = packet_surface(cell.position);
     vec2 surface = coastal_surface(cell.position, packet);
-    float waterline = coastal_waterline(cell.position, surface.x);
-    bool rock = cell.kind == ROCK || cell.kind == ISOLATED_ROCK;
-    if (rock) imageStore(crest_at_shore, pixel, vec4(waterline));
-    if (surface.y <= REARM_SPEED_MPS) {
-        if (!rock || surface.y <= 0.0) imageStore(spent, pixel, uvec4(0));
-        return;
-    }
-    uint stage = imageLoad(spent, pixel).r;
-    if (stage == BREAKER_CONTACT) return;
+    if (cell.kind == ROCK || cell.kind == ISOLATED_ROCK) { strike_rock(cell, pixel, surface, packet); return; }
+    if (surface.y <= REARM_SPEED_MPS) { imageStore(spent, pixel, uvec4(0)); return; }
+    if (imageLoad(spent, pixel).r != 0u) return;
     vec4 last = imageLoad(impacts, pixel);
-    float wait_s = stage != 0u ? TOE_TO_BREAKER_S : cooldown(pixel, rock);
-    if (last.b > 0.0 && sea.clock - last.r < wait_s) return;
+    if (last.z > 0.0 && sea.clock - last.x < cooldown(pixel, false)) return;
     IncomingWave incoming;
     float energy = swell_impulse(cell, surface, incoming);
-    if (cell.kind == ROCK) energy = rock_impulse(cell, surface, energy, incoming);
     if (cell.kind == BEACH) energy = max(energy, beach_packet_impulse(surface, packet));
-    if (energy < (rock ? MIN_LAP_IMPULSE : MIN_IMPULSE)) return;
-    vec2 launch = cell.kind == BEACH ? vec2(0.0) : launch_conditions(cell, surface, incoming, energy);
-    bool maturing = stage != 0u;
-    if (maturing && (energy < 0.28 || launch.y < max(1.15, 1.65 * uintBitsToFloat(stage)))) return;
-    int surface_kind = cell.kind == ISOLATED_ROCK ? ROCK : cell.kind;
-    vec4 hit = vec4(sea.clock, waterline, energy, float(surface_kind));
+    if (energy < MIN_IMPULSE) return;
+    vec4 hit = vec4(sea.clock, coastal_waterline(cell.position, surface.x), energy, float(cell.kind));
     imageStore(impacts, pixel, hit);
-    if (cell.kind != BEACH) preserve_spray(cell, pixel, hit, incoming, launch);
-    bool breaking = !rock || maturing || (launch.y >= MATURE_DRIVE_M && energy >= 0.45);
-    imageStore(spent, pixel, uvec4(breaking ? BREAKER_CONTACT : floatBitsToUint(launch.y)));
+    if (cell.kind == PILE) preserve_spray(cell, pixel, hit, incoming, pile_launch(cell, surface, incoming, energy));
+    imageStore(spent, pixel, uvec4(BREAKER_CONTACT));
 }
 
 void main() {

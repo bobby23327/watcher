@@ -7,8 +7,10 @@ public partial class Surf : MultiMeshInstance3D
     public enum SprayResolution { Full, Half }
     public enum MistRenderer { Froxel, Ellipsoid }
 
-    private const float FlatSeaRmsM = 0.008f;
-    private const float RippleSeaRmsM = 0.045f;
+    private const float MinimumRockContactM = 0.025f;
+    // The longest falling sheet and its landing mist finish within this many seconds of wave time.
+    private const float HistoryDrainSeconds = 10f;
+    private float _lastPossibleStrike = float.NegativeInfinity;
 
     private SprayResolution _resolution = SprayResolution.Full;
     private MistRenderer _mistMode = MistRenderer.Froxel;
@@ -124,17 +126,25 @@ public partial class Surf : MultiMeshInstance3D
     }
     internal void BindRockWaterlines(RockWaterlineField rock) => _draw?.BindRockWaterlines(rock);
 
-    internal void Advance(float clock, Vector2 heading, Vector2 weather, ShaderMaterial water, FftSea fft,
-        CoastalBathymetry bed, float rise, float tide, double realSeconds, Camera3D observer)
+    private bool ObserveShore(float clock, FftSea fft, WaveParticles packets)
     {
-        float seaRms = fft.RmsMeters.Length();
-        float activity = fft.Events.Mask != 0 ? 1 : Mathf.SmoothStep(FlatSeaRmsM, RippleSeaRmsM, seaRms);
-        _impacts?.Advance(clock, heading, activity > 0, water);
+        if (clock < _lastPossibleStrike) _lastPossibleStrike = float.NegativeInfinity;
+        if (packets.CanDisplaceSurface || fft.Events.Mask != 0 || fft.PublishedCrestBound() >= MinimumRockContactM)
+            _lastPossibleStrike = clock;
+        return clock - _lastPossibleStrike <= HistoryDrainSeconds;
+    }
+
+    internal void Advance(float clock, Vector2 heading, Vector2 weather, ShaderMaterial water, FftSea fft,
+        WaveParticles packets, float rise, float tide, double realSeconds, Camera3D observer)
+    {
+        var bed = packets.Bed;
+        bool awake = _impacts != null && ObserveShore(clock, fft, packets);
+        _impacts?.Advance(clock, heading, awake, water);
         _air?.Update(clock, GlobalTransform);
         float fogLength = _draw == null ? 0 : SelectMistRenderer(observer);
         _draw?.BindSurface(fft, bed, water, rise);
-        _draw?.Advance(clock, _regionalWind, activity, tide);
-        if (fogLength > 0) _mist.Advance(realSeconds, clock, tide, _regionalWind, activity, observer, fogLength, SurfaceWind);
+        _draw?.Advance(clock, _regionalWind, awake ? 1f : 0f, tide);
+        if (fogLength > 0) _mist.Advance(realSeconds, clock, tide, _regionalWind, awake ? 1f : 0f, observer, fogLength, SurfaceWind);
         if (_overtopping != null)
         {
             float forcing = weather.X;

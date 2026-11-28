@@ -115,15 +115,14 @@ func bind_strike(birth: float, drive: float, energy: float) -> void:
 
 func check_weak() -> bool:
 	aim_at_shore(DISTANCE, 0.0)
-	var most := 0
-	for gates: Vector2 in [Vector2(1.05, STRONG_ENERGY), Vector2(STRONG_DRIVE, 0.31)]:
-		bind_strike(TEST_BIRTHS[0], gates.x, gates.y)
-		show_columns([TALL_PANEL])
-		for age: float in [0.30, 0.75, 1.25, 1.85, 2.55]:
-			var jet := shape(await surge_at(TEST_BIRTHS[0] + age))
-			most = maxi(most, jet.area)
-	print("Tall panel below the independent physical-drive and impact-energy gates: %d visible pixels." % most)
-	return most == 0
+	bind_strike(TEST_BIRTHS[0], 0.60, STRONG_ENERGY)
+	show_columns([TALL_PANEL])
+	var weak := shape(await surge_at(TEST_BIRTHS[0] + 1.25))
+	bind_strike(TEST_BIRTHS[0], STRONG_DRIVE, 0.31)
+	show_columns([TALL_PANEL])
+	var tall := shape(await surge_at(TEST_BIRTHS[0] + 1.25))
+	print("Tall panel from a low crest / a high crest with a weak energy hint: %d / %d pixels." % [weak.area, tall.area])
+	return weak.area == 0 and tall.area > 50
 
 func shape(frame: Image) -> Silhouette:
 	var samples := luma(frame, FOCUS_REGION)

@@ -46,6 +46,7 @@ public partial class ShoreImpactTest : AsyncSceneTest
             await CheckMaturingCrest();
             await CheckTravellingRockFace();
             await CheckSpumeSlotPriority();
+            await CheckRockHeightResponse();
         }
         await DrawFrame();
         GD.Print("Coastal impacts passed crest, exposure, cooldown, overlapping spray histories, resurvey and clock reset checks.");
@@ -161,7 +162,7 @@ public partial class ShoreImpactTest : AsyncSceneTest
     {
         _clock = 0f;
         await Step(TroughHeight, TroughHeight, activity: 0f);
-        await Step(TroughHeight, CrestHeight);
+        await Step(TroughHeight, 3.4f);
         Check(ReadSpray(Exposed)[0].Contact.B > 0.5f, "The return probe did not launch a strong crest.");
         await Step(seaLevel, seaLevel, elapsed: 1.7f);
         Check(ReadLanding(Exposed) == default, "The return effect fired during the rise.");
@@ -235,26 +236,27 @@ public partial class ShoreImpactTest : AsyncSceneTest
 
     private async Task CheckSprayHistory()
     {
+        const float retainedCrestM = 4.5f;
         _clock = 0;
         await Step(CrestHeight, TroughHeight);
-        await Step(TroughHeight, CrestHeight);
+        await Step(TroughHeight, retainedCrestM);
         var first = ReadSpray(Exposed)[0];
-        Check(first.Contact.A > 5.2f && first.Contact.B > 0, "The first strike lost its physical launch scale.");
+        Check(Mathf.IsEqualApprox(first.Contact.A, retainedCrestM) && first.Contact.B > 0, "The first strike lost its height above the local still water.");
         for (int i = 1; i < CoastalImpactGpu.SpraySlots; i++)
         {
-            await NextCrest(CrestHeight * (1 + 0.4f * i));
+            await NextCrest(retainedCrestM * (1 + 0.4f * i));
             var hits = ReadSpray(Exposed);
             Check(hits[0] == first && hits[i].Contact.R == _clock, "A new crest replaced an airborne wave.");
             Check(hits[i].Contact.A > hits[i - 1].Contact.A * 1.12f, "Stronger crests produced nearly identical launch scales.");
         }
         var retained = ReadSpray(Exposed);
-        await NextCrest(CrestHeight * 2.1f);
+        await NextCrest(retainedCrestM * 2.1f);
         Check(Read(Exposed).R == _clock && ReadSpray(Exposed).SequenceEqual(retained),
             "A full airborne history truncated a fade or prevented new surface foam.");
         await Step(CrestHeight, TroughHeight, 2.15f);
         Check(Read(Exposed).B == 0 && ReadSpray(Exposed).SequenceEqual(retained),
             "A forward rendering gap reset airborne spray that ages on the wave clock.");
-        await Step(TroughHeight, CrestHeight);
+        await Step(TroughHeight, retainedCrestM);
     }
 
     private async Task CheckSpumeSlotPriority()
@@ -266,7 +268,7 @@ public partial class ShoreImpactTest : AsyncSceneTest
         await Step(0, 0, activity: 0);
         await Step(0, 0);
         float arrival = _clock + ProbeStep;
-        var tail = new Color(arrival - 3.55f, 0, 0.79f, 2.21f);
+        var tail = new Color(arrival - 3.85f, 0, 0.79f, 2.21f);
         var active = new Color(arrival - 0.35f, 0, 1, 3.27f);
         await SeedSpumeSlots(rocks, tail, active, arrival);
         await Step(TroughHeight, CrestHeight);

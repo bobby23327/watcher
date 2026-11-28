@@ -31,6 +31,7 @@ public partial class WaveParticles : Node
         }
     }
     public CoastalBathymetry Bed => _solver.Bed ?? throw new InvalidOperationException("Set up coastal particles before reading bathymetry.");
+    internal bool CanDisplaceSurface => _gain > 0;
     private readonly WaveParticlesSolver _solver = new();
     internal ulong ShoreSamplingVersion { get; private set; }
     private WaveBarrierSegments _barriers = WaveBarrierSegments.Empty;

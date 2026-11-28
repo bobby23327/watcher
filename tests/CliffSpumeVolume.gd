@@ -26,7 +26,7 @@ func run() -> void:
 	quit(0 if ok else 1)
 
 func check_spume_phases() -> bool:
-	bind_strike(SPUME_BIRTHS[0], 1.35, STRONG_ENERGY)
+	bind_strike(SPUME_BIRTHS[0], 0.90, STRONG_ENERGY)
 	show_columns([SPUME_PANEL])
 	var weak := shape(await surge_at(SPUME_BIRTHS[0] + 1.4))
 	var ok := weak.area == 0

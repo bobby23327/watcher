@@ -1,5 +1,5 @@
 const vec2 FRINGE_TRAVEL_M = vec2(0.55, 3.8);
-const vec2 FRINGE_DRIVE_M = vec2(0.28, 2.65);
+const vec2 FRINGE_HEIGHT_M = vec2(0.075, 2.35);
 
 vec2 fringe_tangent(vec2 outward) {
     return vec2(outward.y, -outward.x);
@@ -38,11 +38,11 @@ float fringe_follow(inout vec2 p, inout vec2 normal, float height, float travel,
     return confidence;
 }
 
-vec4 fringe_contact(vec3 origin, vec3 outward, int panel, float local_seed, float drive_m, float incoming_along) {
+vec4 fringe_contact(vec3 origin, vec3 outward, int panel, float local_seed, float height_m, float incoming_along) {
     vec3 base = (coast_from_world * vec4(origin, 1.0)).xyz;
     vec2 normal = (mat3(coast_from_world) * outward).xz;
     normal /= max(length(normal), 0.001);
-    float power = smoothstep(FRINGE_DRIVE_M.x, FRINGE_DRIVE_M.y, drive_m);
+    float power = smoothstep(FRINGE_HEIGHT_M.x, FRINGE_HEIGHT_M.y, height_m);
     float travel = fringe_travel(panel, local_seed, power, incoming_along);
     if (!use_spray_history) return fringe_nozzle(base, normal, travel, local_seed, base.y);
     float source_water = spray_water_height(base.xz);

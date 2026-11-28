@@ -67,14 +67,25 @@ public partial class FftSea : Node
     private sealed class Tile
     {
         private readonly FftSeaSpectrum.SnapshotBuffer _buffer = new();
+        private float? _highestSample;
         public Task Calculation { get; private set; } = Task.CompletedTask;
 
         public void Schedule(FftSeaSpectrum spectrum, float seconds, float storm, IReadOnlyList<Vector4> windSeeds = null)
         {
+            _highestSample = null;
             Calculation = Task.Run(() => spectrum.WriteSnapshot(seconds, storm, windSeeds, _buffer));
         }
 
         public Vector4[] Samples => _buffer.Samples;
+
+        public float HighestElevation()
+        {
+            if (_highestSample.HasValue) return _highestSample.Value;
+            float peak = 0;
+            for (int i = 0; i < Side * Side; i++) peak = Math.Max(peak, Samples[i].Y);
+            _highestSample = peak;
+            return peak;
+        }
     }
 
     private sealed class Frame(int swellModes, int windModes)
@@ -132,6 +143,14 @@ public partial class FftSea : Node
     private float _previousCalm;
     internal Vector2 BandWeather => _spectralWeather;
     internal Vector2 RmsMeters => CrossSeaPreview.CombinedRms(_gains);
+
+    // Spatial filtering and snapshot interpolation cannot exceed either published tile's highest texel.
+    internal float PublishedCrestBound()
+    {
+        var peaks = new Vector2(Math.Max(_lower.Swell.HighestElevation(), _upper.Swell.HighestElevation()),
+            Math.Max(_lower.Chop.HighestElevation(), _upper.Chop.HighestElevation()));
+        return peaks.Dot(CrossSeaPreview.Background(_gains)) + CrossSeaPreview.Primary.W + CrossSeaPreview.Crossing.W;
+    }
     internal float SwellPeakM => Mathf.Lerp(PeakLengthM.X, StormSwellPeakM, _spectralWeather.X);
     internal Vector2 IncidentHeading => CrossSeaPreview.Blend > 0 ? CrossSeaPreview.Heading : SwellHeading;
     internal Vector2 SwellHeading

@@ -29,7 +29,8 @@ float cliff_spume_site_scale(vec4 shore) {
 
 float cliff_spume_size() {
     float drive = smoothstep(1.45, 4.75, shore_alignment.y);
-    return mix(SPUME_CARD_HEIGHT_M.x, SPUME_CARD_HEIGHT_M.y, drive) * throw_scale * mix(0.95, 1.07, fract(seed * 7.13));
+    float toe = mix(3.0, SPUME_CARD_HEIGHT_M.x, smoothstep(CLIFF_SPUME_HEIGHT_M.x, 2.85, shore_alignment.y));
+    return mix(toe, SPUME_CARD_HEIGHT_M.y, drive) * throw_scale * mix(0.95, 1.07, fract(seed * 7.13));
 }
 
 vec3 cliff_spume_base(vec3 origin, vec3 outward) {
@@ -51,7 +52,6 @@ vec3 cliff_spume_offset(vec2 uv, vec3 outward, mat3 frame, vec3 wind, float age)
     card += ((SPUME_ROOT_V - uv.y) * size - pivot) * projected_sheet_height(frame) * frame[1];
     // Fine suspended droplets pick up more of the wind than the liquid near the toe.
     vec3 air = seaward_wind(wind, outward);
-    air += WORLD_UP * (0.18 * max(0.0, -dot(wind, outward)));
     air *= min(1.0, 23.0 / max(length(air), 0.01));
     float drift = age - 0.85 * (1.0 - exp(-age / 0.85));
     // A crosswind peels the outer shoulder into a longer veil while the windward water rains out.

@@ -14,7 +14,8 @@ bool is_tall_spray() { return form >= TALL_SPRAY_FORM_BASE; }
 
 vec2 tall_sheet_size() {
     float driven = smoothstep(TALL_DRIVE_M.x, TALL_DRIVE_M.y, shore_alignment.y);
-    float height = mix(TALL_HEIGHT_M.x, TALL_HEIGHT_M.y, driven) * mix(0.95, 1.06, fract(seed * 13.7));
+    float toe = mix(1.85, TALL_HEIGHT_M.x, smoothstep(TALL_SPRAY_HEIGHT_M.x, 2.20, shore_alignment.y));
+    float height = mix(toe, TALL_HEIGHT_M.y, driven) * mix(0.95, 1.06, fract(seed * 13.7));
     return vec2(TALL_SHAPE_ASPECT[form - TALL_SPRAY_FORM_BASE] * height, height);
 }
 

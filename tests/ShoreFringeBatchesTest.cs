@@ -58,9 +58,9 @@ public partial class ShoreFringeBatchesTest : AsyncSceneTest
             await CheckAt(batch, owner, 0.55f, 76, [0, 4, 5], [0]);
             await CheckAt(batch, owner, 3.0f, 6, [4, 5], []);
             await CheckAt(batch, owner, 3.40f, 6, [5], []);
-            // For the 2.21 m strike in slot zero, the previous longest sheet ends at 3.51 s.
-            await CheckAt(batch, owner, 3.55f, 6, [5], [], tailVisible: true);
-            await CheckAt(batch, owner, 3.62f, 6, [5], [], tailVisible: false);
+            // The 2.21 m column has faded before its wind-carried crown.
+            await CheckAt(batch, owner, 3.90f, 6, [5], [], tailVisible: true);
+            await CheckAt(batch, owner, 3.99f, 6, [5], [], tailVisible: false);
             await CheckAt(batch, owner, 4.32f, 76, [5], []);
             await CheckAt(batch, owner, 4.38f, 76, [], []);
         }
@@ -88,9 +88,9 @@ public partial class ShoreFringeBatchesTest : AsyncSceneTest
         CheckPanels(data, Sites[1].Position.X, 1, weak);
         CheckPanels(data, Sites[2].Position.X, 1, []);
         CheckPanels(data, Sites[3].Position.X, 1, []);
-        Require(!Panels(data, Sites[0].Position.X, 0).Contains(4), "A low-energy strike produced a tall column from drive alone.");
+        Require(Panels(data, Sites[0].Position.X, 0).Contains(4) == strong.Contains(4), "Equal peak heights have different tall-column gates.");
         Require(!Panels(data, Sites[0].Position.X, 2).Contains(5), "A sub-threshold drive produced cliff spume.");
-        Require(!Panels(data, Sites[1].Position.X, 2).Contains(5), "A sub-threshold energy produced cliff spume.");
+        Require(Panels(data, Sites[1].Position.X, 2).Contains(5) == strong.Contains(5), "Equal peak heights have different cliff-crown gates.");
         if (tailVisible.HasValue)
             Require(Panels(data, Sites[1].Position.X, 0).Contains(5) == tailVisible.Value, "The lightly driven spume tail has the wrong lifetime.");
         GD.Print($"Vulkan fringe age {age:F2}s, eye {distanceM}m: strong [{string.Join(',', strong)}], weak [{string.Join(',', weak)}].");
@@ -121,10 +121,10 @@ public partial class ShoreFringeBatchesTest : AsyncSceneTest
             image.SetPixelv(p + Vector2I.Down * side, new Color(-0.7f, 1, 4, 0));
         }
         var lowEnergy = (Vector2I)Sites[0].Position + Vector2I.One * (side / 2);
-        image.SetPixelv(lowEnergy, new Color(Birth, 0, 0.20f, 3.27f));
+        image.SetPixelv(lowEnergy, new Color(Birth, 0, 0.20f, 2.93f));
         image.SetPixelv(lowEnergy + Vector2I.Right * 4, new Color(Birth, 0, 0.79f, 2.21f));
         var thirdSlot = Vector2I.Down * (2 * side * CoastalImpactGpu.SprayBands);
-        image.SetPixelv(lowEnergy + thirdSlot, new Color(Birth, 0, 1.0f, 1.44f));
+        image.SetPixelv(lowEnergy + thirdSlot, new Color(Birth, 0, 1.0f, 0.94f));
         image.SetPixelv(lowEnergy + thirdSlot + Vector2I.Right * 4, new Color(Birth, 0, 0.37f, 2.93f));
         var pixels = image.GetData();
         RenderingServer.CallOnRenderThread(Callable.From(() =>

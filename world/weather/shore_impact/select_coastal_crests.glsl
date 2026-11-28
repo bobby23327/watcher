@@ -28,10 +28,13 @@ float crest_range(vec2 cell, float launch) {
 }
 
 float candidate_score(vec2 cell, ivec2 pixel, int slot, vec4 hit) {
-    float wet = water_body_energy(hit);
-    if (wet <= 0.0) return 0.0;
+    if (hit.z <= 0.0) return 0.0;
     float range_m = crest_range(cell, hit.y);
     if (range_m >= WATER_BODY_RANGE_M.y) return 0.0;
+    // Small slaps can shed beads well before they have enough water to draw a folded sheet.
+    float beads = 0.15 * hit.z * (1.0 - smoothstep(FINE_JET_RANGE_M.x, FINE_JET_RANGE_M.y, range_m));
+    float wet = max(water_body_energy(hit), beads);
+    if (wet <= 0.0) return 0.0;
     SprayStrike strike = SprayStrike(hit, imageLoad(history, spray_record_pixel(pixel, slot, 1)));
     float seed = spray_seed(pixel, hit.x), scale = surge_scale(hit.w);
     int form = surge_form(strike, seed);

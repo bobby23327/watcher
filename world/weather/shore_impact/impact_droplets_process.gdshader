@@ -15,7 +15,6 @@ uniform float tide_m;
 uniform float spray_activity;
 
 const float GRAVITY_MPS2 = 9.81;
-const vec2 FINE_JET_RANGE_M = vec2(14.0, 30.0);
 
 vec4 random_parcel(int index, ivec2 cell, float birth) {
     uint key = uint(index) * 2246822519u ^ uint(cell.x + SPRAY_FIELD_SIDE * cell.y) ^ uint(birth * 30.0 + 0.5);
@@ -52,16 +51,10 @@ struct Droplet {
 const float BEAD = 0.0;
 const float LIGAMENT = 0.5;
 const float SPINDRIFT = 1.0;
-const float MIN_BURST_SHARE = 0.20;
-
-// Driving head sets the launch speed; the recorded impact energy sets how much water breaks apart.
-float breaking_strength(vec4 hit) {
-    return sqrt(smoothstep(0.26, 3.9, hit.w) * smoothstep(0.10, 0.91, hit.z));
-}
 
 Droplet droplet_properties(float strength, vec4 sample_value) {
     float size = sample_value.w;
-    float life = mix(0.36, 1.28, strength) * mix(0.78, 1.12, size);
+    float life = mix(0.32, 1.28, strength * (0.15 + 0.85 * strength)) * mix(0.78, 1.12, size);
     if (sample_value.y < 0.30 * strength) {
         return Droplet(mix(0.007, 0.016, size), mix(8.4, 5.4, size), mix(1.10, 1.54, sample_value.z),
             life * 1.32, SPINDRIFT);
@@ -100,9 +93,11 @@ void sample_strike(int index, int entry, vec4 strike, inout mat4 pose, inout vec
     int slot = int(strike.z) - 1;
     vec4 hit = texelFetch(coastal_spray_history, spray_record_pixel(cell, slot, 0), 0);
     if (hit.x != strike.w || hit.z <= 0.0 || hit.w <= 0.0) return;
-    float strength = breaking_strength(hit);
+    float strength = hit.z;
     int parcel = index % drops_per_crest;
-    if (float(parcel) >= ceil(float(drops_per_crest) * mix(MIN_BURST_SHARE, 1.0, strength))) return;
+    // Fade the last admitted bead so a little more head adds water continuously.
+    float share = clamp(strength * float(drops_per_crest) - float(parcel), 0.0, 1.0);
+    if (share <= 0.0) return;
     float range_m = distance(vec3(strike.x, hit.y + tide_m, strike.y), coastal_eye);
     float weight = 1.0 - smoothstep(FINE_JET_RANGE_M.x, FINE_JET_RANGE_M.y, range_m);
     if (weight <= 0.0) return;
@@ -115,7 +110,7 @@ void sample_strike(int index, int entry, vec4 strike, inout mat4 pose, inout vec
     float release = surge_delay(SURGE_LEAD, SURGE_CROWN, seed) + mix(0.10, 0.46, strength) * random.z * random.z;
     float age = impact_clock - hit.x - release;
     if (age <= 0.0 || age >= drop.lifetime) return;
-    weight *= smoothstep(0.0, 1.0, selection.z) * spray_activity;
+    weight *= share * smoothstep(0.0, 1.0, selection.z) * spray_activity;
     weight *= smoothstep(0.0, 0.035, age) * (1.0 - smoothstep(0.60, 1.0, age / drop.lifetime));
     eject_parcel(hit, strike.xy, aligned ? group.xy : selection.xy, age, random, drop, weight, pose, state, appearance);
 }

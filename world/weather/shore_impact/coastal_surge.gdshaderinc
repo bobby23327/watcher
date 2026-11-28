@@ -38,20 +38,19 @@ const vec2 SPRAY_DROP_RANGE_M = vec2(19.0, 30.0);
 const vec2 IMPACT_MIST_ENERGY = vec2(0.27, 0.47);
 const int FRINGE_SPLASH_COUNT = 3;
 const int TALL_SPRAY_PANEL = 4;
-const vec2 TALL_SPRAY_DRIVE_M = vec2(1.10, 2.60);
-const vec2 TALL_SPRAY_ENERGY = vec2(0.33, 0.78);
+const vec2 TALL_SPRAY_HEIGHT_M = vec2(0.65, 2.60);
 const vec2 TALL_SPRAY_DELAY_S = vec2(0.07, 0.22);
 const int CLIFF_SPUME_PANEL = 5;
-const vec2 CLIFF_SPUME_DRIVE_M = vec2(1.45, 3.00);
-const vec2 CLIFF_SPUME_ENERGY = vec2(0.38, 0.80);
+const vec2 CLIFF_SPUME_HEIGHT_M = vec2(0.95, 2.90);
 const vec2 CLIFF_SPUME_DELAY_S = vec2(0.16, 0.28);
 const vec2 CLIFF_SPUME_END_S = vec2(2.88, 4.36);
 const vec2 FRINGE_MID_RANGE_M = vec2(43.0, 70.0);
 const vec2 FRINGE_NEAR_RANGE_M = vec2(17.0, 32.0);
 const float FRINGE_MAX_DELAY_S = 0.46;
+const vec2 FINE_JET_RANGE_M = vec2(14.0, 30.0);
 
 struct SprayStrike {
-    vec4 contact; // Birth time, launch waterline, normalized energy, launch drive in meters.
+    vec4 contact; // Birth time, launch waterline, normalized strength, local crest height (pile: launch drive) in meters.
     vec4 shore; // Signed alongshore direction, incidence, approach depth, isolated rock.
 };
 
@@ -115,19 +114,20 @@ float water_body_energy(vec4 contact) {
     return smoothstep(0.17, 0.55, contact.z) * smoothstep(0.36, 1.05, contact.w);
 }
 
-float surge_scale(float drive_m) {
-    const float NORMAL_THROW_DRIVE_M = 2.10;
-    float excess = max(drive_m - 0.88, 0.0) / NORMAL_THROW_DRIVE_M;
+float surge_scale(float height_m) {
+    const float NORMAL_THROW_HEIGHT_M = 2.10;
+    float foot = mix(0.18, 0.88, smoothstep(0.8, 2.8, height_m));
+    float excess = max(height_m - foot, 0.0) / NORMAL_THROW_HEIGHT_M;
     return 1.0 - exp(-excess * excess);
 }
 
 int surge_form(SprayStrike strike, float seed) {
     if (strike.shore.w > 0.5) return SURGE_REEF;
-    if (strike.shore.z < 2.3 || strike.contact.w < 1.30) return SURGE_SPILL;
+    if (strike.shore.z < 2.3) return SURGE_SPILL;
     if (strike.shore.y < 0.66) return SURGE_SLANT;
     // Even a head-on crest splits or fans out at individual notches along the same rock face.
     float fan_share = mix(0.38, 0.22, smoothstep(0.66, 0.95, strike.shore.y));
-    if (strike.contact.w > 2.94 && seed >= fan_share) return SURGE_CROWN;
+    if (seed >= fan_share) return SURGE_CROWN;
     return SURGE_FAN;
 }
 
@@ -139,7 +139,7 @@ float surge_delay(int part, int form, float seed) {
 }
 
 float spray_duration(int part, float energy, float scale, float seed) {
-    if (part == SPRAY_COLUMN) return mix(0.56, 2.10, energy) * mix(0.81, 1.22, seed);
+    if (part == SPRAY_COLUMN) return mix(0.66, 2.10, energy) * mix(0.81, 1.22, seed);
     if (part == SPRAY_RING) return mix(0.65, 1.15, energy);
     if (part == SPRAY_MIST) return mix(2.10, 3.65, energy);
     if (part < SURGE_LEAD) return mix(0.36, 1.38, energy);
@@ -153,8 +153,8 @@ float fringe_seed(int panel, float base_seed) {
 float fringe_visibility(int panel, float distance_m, vec4 contact) {
     vec2 range_m = panel == FRINGE_SPLASH_COUNT ? FRINGE_NEAR_RANGE_M : FRINGE_MID_RANGE_M;
     float distance_weight = 1.0 - smoothstep(range_m.x, range_m.y, distance_m);
-    vec2 drive_m = panel == 1 ? vec2(0.12, 0.48) : (panel == 2 ? vec2(0.30, 0.85) : vec2(0.52, 1.18));
-    return distance_weight * smoothstep(drive_m.x, drive_m.y, contact.w) * smoothstep(0.025, 0.18, contact.z);
+    vec2 height_m = panel == 1 ? vec2(0.075, 0.38) : (panel == 2 ? vec2(0.23, 0.72) : vec2(0.46, 1.05));
+    return distance_weight * smoothstep(height_m.x, height_m.y, contact.w);
 }
 
 float fringe_delay(int panel, float seed, float along) {
@@ -163,7 +163,7 @@ float fringe_delay(int panel, float seed, float along) {
 }
 
 float fringe_duration(int panel, float energy, float seed) {
-    float length_s = mix(0.45, 1.62, energy) * mix(0.82, 1.18, seed);
+    float length_s = mix(0.52, 1.62, energy) * mix(0.82, 1.18, seed);
     return panel == FRINGE_SPLASH_COUNT ? 0.76 * length_s : length_s;
 }
 
@@ -171,9 +171,8 @@ float tall_spray_seed(float base_seed) {
     return fract(base_seed * 23.71 + 0.381966);
 }
 
-float tall_spray_weight(vec4 contact, float seed) {
-    float onset = mix(TALL_SPRAY_DRIVE_M.x, 1.65, seed);
-    return smoothstep(onset, TALL_SPRAY_DRIVE_M.y, contact.w) * smoothstep(TALL_SPRAY_ENERGY.x, TALL_SPRAY_ENERGY.y, contact.z);
+float tall_spray_weight(vec4 contact) {
+    return smoothstep(TALL_SPRAY_HEIGHT_M.x, TALL_SPRAY_HEIGHT_M.y, contact.w);
 }
 
 float tall_spray_delay(float seed) {
@@ -181,14 +180,11 @@ float tall_spray_delay(float seed) {
 }
 
 float tall_spray_duration(vec4 contact, float seed) {
-    float power = smoothstep(TALL_SPRAY_DRIVE_M.x, TALL_SPRAY_DRIVE_M.y, contact.w)
-        * smoothstep(TALL_SPRAY_ENERGY.x, TALL_SPRAY_ENERGY.y, contact.z);
-    return mix(1.40, 2.75, power) * mix(0.90, 1.12, seed);
+    return mix(1.14, 2.75, tall_spray_weight(contact)) * mix(0.90, 1.12, seed);
 }
 
 float cliff_spume_power(vec4 contact) {
-    return smoothstep(CLIFF_SPUME_DRIVE_M.x, CLIFF_SPUME_DRIVE_M.y, contact.w)
-        * smoothstep(CLIFF_SPUME_ENERGY.x, CLIFF_SPUME_ENERGY.y, contact.z);
+    return smoothstep(CLIFF_SPUME_HEIGHT_M.x, CLIFF_SPUME_HEIGHT_M.y, contact.w);
 }
 
 float cliff_spume_weight(vec4 contact, float base_seed) {
@@ -219,7 +215,7 @@ float protected_spray_retention(vec4 contact, bool pile) {
     float end = spray_duration(SPRAY_COLUMN, contact.z, 0.0, 1.0);
     if (fringe_visibility(1, 0.0, contact) > 0.0)
         end = max(end, FRINGE_MAX_DELAY_S + fringe_duration(1, contact.z, 1.0));
-    if (contact.w > TALL_SPRAY_DRIVE_M.x && contact.z > TALL_SPRAY_ENERGY.x)
+    if (contact.w > TALL_SPRAY_HEIGHT_M.x)
         end = max(end, TALL_SPRAY_DELAY_S.y + tall_spray_duration(contact, 1.0));
     if (contact.z > IMPACT_MIST_ENERGY.x)
         end = max(end, IMPACT_MIST_DELAY_S + spray_duration(SPRAY_MIST, contact.z, 0.0, 0.0));
