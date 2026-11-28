@@ -42,13 +42,18 @@ public partial class WatchStation : Node3D
     public SeaState Weather { get; private set; }
     public ExposureField Exposure { get; private set; }
     private ShipsClock _dial;
-    private FixtureId _beaconId;
     private bool _initialized;
     private bool _listenerSheltered;
     private readonly StationFixtures _fixtures = new();
     private StationDetailStreaming _details;
+    private WindowStationRegions _regions;
+    private Quarters _quarters;
+    private Instruments _instruments;
+    internal LighthouseBeacon Beacon { get; private set; }
+    internal event Action SummitLoaded;
+    internal event Action<Node3D> RegionActorAdded;
 
-    internal void EnableDetailStreaming() => _details ??= new();
+    internal void EnableRegionStreaming() => _details ??= new();
 
     internal bool EnqueueDetail(StationDetailModel model)
     {
@@ -67,11 +72,11 @@ public partial class WatchStation : Node3D
             _pendingPreset = null;
         }
         Clock.BindEnvironment(this);
-        Clock.StoryMinuteChanged += _dial.ShowTime;
+        Clock.StoryMinuteChanged += SyncDial;
         Clock.DaylightSunChanged += SyncSolarDirection;
         Ocean.CloudWallChanged += SyncBeaconCloudWall;
         Ocean.SeaChanged += PublishWeather;
-        _dial.ShowTime(Clock.StoryMinuteOfDay);
+        SyncDial(Clock.StoryMinuteOfDay);
         SyncSolarDirection(Clock.Daylight.SunDirection);
         PublishWeather(Ocean.CurrentWeather);
         SetProcess(true);
@@ -85,19 +90,26 @@ public partial class WatchStation : Node3D
         Ocean = Coast.WeatherSystem;
         Clock = Ocean.Clock;
         Exposure = Coast.ExposureField;
-        Shelter = Coast.PrimaryShelter;
-        if (IndexFixtures() != Error.Ok)
-            throw new InvalidOperationException($"Cannot initialize the fixture catalog at {GetPath()}.");
-        _dial = Coast.ClockDial;
-        _beaconId = Id(Coast.BeaconFixture);
-        Ocean.BindOffshoreBeacon(_fixtures.Require<LighthouseBeacon>(_beaconId));
+        RefreshFixtureCatalog();
         Coast.BindSea(this, Ocean.Sea);
         BindAtmosphere();
         Coast.Soundscape.ListenTo(
             RequireFixture(Coast.BellFixture), RequireFixture(Coast.EngineFixture));
         if (InitialProcess != null) Ocean.PlayProcess(InitialProcess);
         else if (_initialPreset.HasValue) Ocean.SelectPreset(_initialPreset.Value);
+        if (Coast.Island is WindowStationIsland island)
+        {
+            _regions = new(this, island);
+            if (_details == null) _regions.LoadAll();
+        }
+        else BindSummit();
         _initialized = true;
+    }
+
+    private void RefreshFixtureCatalog()
+    {
+        if (IndexFixtures() != Error.Ok)
+            throw new InvalidOperationException($"Cannot initialize the fixture catalog at {GetPath()}.");
     }
 
     private void BindAtmosphere()
@@ -105,11 +117,9 @@ public partial class WatchStation : Node3D
         var survey = Coast.WindSurvey;
         var heights = survey.Heights;
         Ocean.Rain.BindShelters(Exposure);
-        Ocean.Rain.BindMovingRoofs(Coast.MovingRainOccluders);
-        Ocean.Rain.BindBeam(_fixtures.Require<LighthouseBeacon>(_beaconId).BeamScattering);
         foreach (var drop in Ocean.Rain.DropMotion) Ocean.Wind.BindAirflowMaterial(drop);
         Ocean.Wind.BindObstacleMap(heights, GlobalTransform, survey.CellMeters);
-        Ocean.Wind.BindIsland(this, Coast.WindObstacle, survey.WakeRadius, survey.WakeHeight, Coast.LitterSources);
+        BindWindActors();
         Ocean.Birds.BindCoast(heights, this, survey.CellMeters);
         Ocean.Birds.RouteCalls(Coast.Soundscape.AmbienceBus);
         SetNotifyTransform(true);
@@ -124,9 +134,10 @@ public partial class WatchStation : Node3D
     public override void _ExitTree()
     {
         _details?.Pause(GetTree());
+        _regions?.Pause(GetTree());
         if (_initialized)
         {
-            Clock.StoryMinuteChanged -= _dial.ShowTime;
+            Clock.StoryMinuteChanged -= SyncDial;
             Clock.DaylightSunChanged -= SyncSolarDirection;
             Ocean.CloudWallChanged -= SyncBeaconCloudWall;
             Ocean.SeaChanged -= PublishWeather;
@@ -136,9 +147,11 @@ public partial class WatchStation : Node3D
 
     private void SyncBeaconCloudWall() => SyncSolarDirection(Clock.Daylight.SunDirection);
 
+    private void SyncDial(int minute) => _dial?.ShowTime(minute);
+
     private void SyncSolarDirection(Vector3 direction)
     {
-        var beacon = _fixtures.Require<LighthouseBeacon>(_beaconId);
+        if (Beacon is not { } beacon) return;
         float transmission = Ocean.CloudWallActive ? 1f - Ocean.CloudWallCoverAt(beacon.GlobalPosition) : 1f;
         beacon.SetExteriorDaylight(direction.Y, transmission);
     }
@@ -176,6 +189,9 @@ public partial class WatchStation : Node3D
     private void PublishWeather(SeaState state)
     {
         Weather = state;
+        _instruments?.SetWeather(state);
+        _quarters?.SetWeather(state);
+        if (_regions != null) Beacon?.SetWeather(state);
         EmitSignal(SignalName.WeatherChanged, (int)state);
     }
 
@@ -203,7 +219,7 @@ public partial class WatchStation : Node3D
         var listener = GetViewport().GetCamera3D();
         if (listener == null)
             return;
-        _details?.Tick(listener.GlobalPosition, delta);
+        if (_regions?.Tick(listener.GlobalPosition, delta) != true) _details?.Tick(listener.GlobalPosition, delta);
         var sheltered = Exposure.Sample(listener.GlobalPosition).Sheltered;
         if (sheltered != _listenerSheltered)
         {

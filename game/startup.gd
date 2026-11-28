@@ -43,7 +43,7 @@ func open_patrol(scene: PackedScene) -> Error:
 	var patrol := scene.instantiate()
 	if patrol == null:
 		return ERR_CANT_CREATE
-	patrol.set("StreamStationDetails", true)
+	patrol.set("StreamStationRegions", true)
 	var error := get_tree().change_scene_to_node(patrol)
 	if error != OK:
 		patrol.free()

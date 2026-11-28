@@ -75,7 +75,7 @@ public partial class RainSurfacePatrol : AsyncSceneTest
         Require(apron.GetInstanceShaderParameter("rain_ground").AsVector2().Y == 1, "Paving missed the water level.");
         VerifyHarbourFinish("roof");
         VerifyHarbourFinish("canvas");
-        foreach (var path in new[] { "OuterLandingPuddle", "LighthouseSite/PorchPuddle" })
+        foreach (var path in new[] { "Instruments/OuterLandingPuddle", "LighthouseSite/PorchPuddle" })
             Require(((ShaderMaterial)_station.GetNode<PorchPuddle>(path).MaterialOverride).GetShaderParameter("fill").AsSingle() == 1,
                 $"Unfilled basin at {path}.");
     }

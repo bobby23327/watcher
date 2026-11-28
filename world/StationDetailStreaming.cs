@@ -79,14 +79,6 @@ internal sealed class StationDetailStreaming
         var reader = _reader;
         _target = null;
         _reader = null;
-        if (reader.State != VoyageSceneSlot.Phase.Reading) return;
-        // Consume the engine's pending request after a scene switch without blocking teardown.
-        tree.ProcessFrame += Drain;
-
-        void Drain()
-        {
-            reader.Poll();
-            if (reader.State != VoyageSceneSlot.Phase.Reading) tree.ProcessFrame -= Drain;
-        }
+        reader.Drain(tree);
     }
 }

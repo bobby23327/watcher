@@ -36,20 +36,24 @@ public partial class PatrolStormInteraction : Node
         ArgumentNullException.ThrowIfNull(station);
         _capsule = player.GetNodeOrNull<CollisionShape3D>("Shape")?.Shape as CapsuleShape3D
             ?? throw new InvalidOperationException("The porch door needs the patrol capsule dimensions.");
-        _door = station.RequireFixture<PorchPressureDoor>(PorchDoorId);
         _submersion = station.GetNodeOrNull<CoastalSubmersion>("Submersion")
             ?? throw new InvalidOperationException("Patrol interaction needs a submersion observer.");
-        var audio = station.GetNodeOrNull<ImmersionAudio>("Soundscape/Immersion")
-            ?? throw new InvalidOperationException("Patrol interaction needs an ambience bus.");
-        _door.SetAmbienceBus(audio.AmbienceBus);
         _playerExclusion.Add(player.GetRid());
         if (_reticle == null) CreateReticle();
         if (_glasses == null) CreateGlasses();
-        _door.Slammed += OnSlam;
-        _door.TreeExiting += OnDoorLeaving;
         _player = player;
         _station = station;
         _restFov = player.Lens.Fov;
+        _station.SummitLoaded += BindDoor;
+        if (_station.Beacon != null) BindDoor();
+    }
+
+    private void BindDoor()
+    {
+        _door = _station.RequireFixture<PorchPressureDoor>(PorchDoorId);
+        _door.SetAmbienceBus(_station.GetNode<ImmersionAudio>("Soundscape/Immersion").AmbienceBus);
+        _door.Slammed += OnSlam;
+        _door.TreeExiting += OnDoorLeaving;
     }
 
     private void CreateReticle()
@@ -174,6 +178,7 @@ public partial class PatrolStormInteraction : Node
     {
         if (_player == null) return;
         CancelInteraction();
+        _station.SummitLoaded -= BindDoor;
         if (IsInstanceValid(_door))
         {
             _door.Slammed -= OnSlam;

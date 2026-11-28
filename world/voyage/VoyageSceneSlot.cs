@@ -134,6 +134,19 @@ internal sealed class VoyageSceneSlot
         if (State is Phase.Staged or Phase.Installing) DiscardScene();
     }
 
+    internal void Drain(SceneTree tree)
+    {
+        if (State != Phase.Reading) return;
+        // Consume the engine request after a scene switch without blocking teardown.
+        tree.ProcessFrame += PollUntilFinished;
+
+        void PollUntilFinished()
+        {
+            if (State == Phase.Reading) Poll();
+            if (State != Phase.Reading) tree.ProcessFrame -= PollUntilFinished;
+        }
+    }
+
     private void DiscardScene()
     {
         _assembly?.FreeUnattached();

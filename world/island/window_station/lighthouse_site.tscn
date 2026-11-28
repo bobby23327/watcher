@@ -1,0 +1,92 @@
+[gd_scene format=3]
+[ext_resource type="Script" path="res://world/weather/rain_surfaces/RunoffCurtain.cs" id="runoff_edge"]
+[ext_resource type="Script" path="res://world/island/window_station/WindowTowerSite.cs" id="tower_site"]
+[ext_resource type="PackedScene" path="res://world/lighthouse/lighthouse.tscn" id="4"]
+[ext_resource type="Script" path="res://world/TowerShelter.cs" id="9"]
+[ext_resource type="VoxelGIData" path="res://world/lighting/bounce/LanternChamber.res" id="chamber_bounce"]
+[ext_resource type="PackedScene" path="res://world/lighting/bounce/summit_volume.tscn" id="summit_volume"]
+[ext_resource type="VoxelGIData" path="res://world/lighting/bounce/SummitShoulder.res" id="summit_bounce"]
+[ext_resource type="PackedScene" path="res://world/lighting/reflections/porch_puddle.tscn" id="porch_puddle"]
+[ext_resource type="Script" path="res://world/weather/gulls/GullPerchSource.cs" id="perches"]
+[ext_resource type="Script" path="res://world/soundscape/rain/RainAudioEmitter.cs" id="rain_emitter"]
+[ext_resource type="AudioStreamWAV" path="res://world/soundscape/rain/roof.wav" id="rain_roof"]
+[ext_resource type="AudioStreamWAV" path="res://world/soundscape/rain/glass.wav" id="rain_glass"]
+
+[node name="LighthouseSite" type="Node3D"]
+script = ExtResource("tower_site")
+
+[node name="TowerWake" type="Marker3D" parent="."]
+
+[node name="SummitShoulder" parent="." instance=ExtResource("summit_volume")]
+data = ExtResource("summit_bounce")
+
+[node name="LanternChamber" type="VoxelGI" parent="."]
+position = Vector3(0, 14.8, 0)
+size = Vector3(10, 8, 10)
+subdiv = 1
+data = ExtResource("chamber_bounce")
+
+[node name="Lighthouse" parent="." instance=ExtResource("4")]
+
+[node name="Quarters" parent="." instance_placeholder="res://world/quarters/quarters.tscn"]
+
+[node name="PorchPuddle" parent="." instance=ExtResource("porch_puddle")]
+position = Vector3(-5.4, 0.0106, 5.4)
+
+[node name="Shelter" type="Marker3D" parent="."]
+script = ExtResource("9")
+
+[node name="EntryAir" type="Marker3D" parent="."]
+script = ExtResource("9")
+RoofHeight = 5.0
+ColdBreathFactor = 0.72
+ThermalPriority = 1
+
+[node name="GalleryPerches" type="Node" parent="." node_paths=PackedStringArray("Surface")]
+script = ExtResource("perches")
+Surface = NodePath("../Lighthouse/IronGallery/Walkway/RingAndBalustrade")
+Support = 1
+
+[node name="Rain" type="Node3D" parent="."]
+
+[node name="CopperRoof" type="AudioStreamPlayer3D" parent="Rain" node_paths=PackedStringArray("Anchor")]
+stream = ExtResource("rain_roof")
+unit_size = 2.0
+max_distance = 10.0
+script = ExtResource("rain_emitter")
+RainResponse = 7
+SurfaceNormal = Vector3(0, 0.72, 0.69)
+FullRainGainDb = -10.0
+Anchor = NodePath("../../Lighthouse/LanternRoom/CopperRoof")
+AnchorOffset = Vector3(0, 16.6, 0)
+
+[node name="Glass" type="AudioStreamPlayer3D" parent="Rain" node_paths=PackedStringArray("Anchor")]
+stream = ExtResource("rain_glass")
+unit_size = 2.0
+max_distance = 9.0
+script = ExtResource("rain_emitter")
+RainResponse = 6
+SurfaceNormal = Vector3(0, 0, 1)
+FullRainGainDb = -12.0
+Anchor = NodePath("../../Lighthouse")
+AnchorOffset = Vector3(0, 14.1, 3.36)
+
+[node name="StudyWindow" type="AudioStreamPlayer3D" parent="Rain" node_paths=PackedStringArray("Anchor")]
+stream = ExtResource("rain_glass")
+unit_size = 2.0
+max_distance = 7.0
+script = ExtResource("rain_emitter")
+RainResponse = 6
+SurfaceNormal = Vector3(-0.707107, 0, 0.707107)
+FullRainGainDb = -13.0
+Anchor = NodePath("../../Lighthouse/Shaft/StudyWindowLight")
+AnchorOffset = Vector3(0, 0, 0)
+
+[node name="LanternEave" type="MeshInstance3D" parent="." node_paths=PackedStringArray("Anchor")]
+layers = 524288
+cast_shadow = 0
+gi_mode = 0
+script = ExtResource("runoff_edge")
+Anchor = NodePath("../Lighthouse")
+Lip = PackedVector3Array(3.613, 16.04, -0.968, 3.613, 16.04, 0.968, 2.645, 16.04, 2.645, 0.968, 16.04, 3.613, -0.968, 16.04, 3.613, -2.645, 16.04, 2.645, -3.613, 16.04, 0.968, -3.613, 16.04, -0.968, -2.645, 16.04, -2.645, -0.968, 16.04, -3.613, 0.968, 16.04, -3.613, 2.645, 16.04, -2.645, 3.613, 16.04, -0.968)
+FallMeters = 3.35

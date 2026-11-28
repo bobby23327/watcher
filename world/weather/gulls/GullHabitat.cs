@@ -19,7 +19,7 @@ internal sealed class GullHabitat
     private readonly GullHeightField _heights;
     private readonly GullOffshoreClearance _offshore;
     private readonly Node3D _coast;
-    private readonly Node3D _tower;
+    private Node3D _tower;
     private readonly float _towerRadius, _towerHeight;
     private Transform3D _worldFromCoast, _coastFromWorld, _towerFromWorld;
     private bool _validClearanceFrame, _towerPresent;
@@ -63,6 +63,12 @@ internal sealed class GullHabitat
 
     private static bool IsRigid(Basis basis) => Mathf.IsEqualApprox(basis.Determinant(), 1f)
         && basis.IsEqualApprox(basis.Orthonormalized());
+
+    internal void BindSummit(GullPerchSource gallery, Node3D tower)
+    {
+        _tower = tower ?? throw new ArgumentNullException(nameof(tower));
+        AddSurface(gallery.Surface, gallery.Support);
+    }
 
     internal bool CanSkipWingSweep(PhysicsDirectSpaceState3D space, Vector3 from, Vector3 motion)
     {

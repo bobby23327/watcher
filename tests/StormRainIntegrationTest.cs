@@ -10,7 +10,7 @@ public partial class StormRainIntegrationTest : AsyncSceneTest
         Root.AddChild(game);
         var station = game.Station;
         var puddle = station.GetNode<PorchPuddle>("LighthouseSite/PorchPuddle");
-        var curtain = station.GetNode<RunoffCurtain>("Runoff/LanternEave");
+        var curtain = station.GetNode<RunoffCurtain>("LighthouseSite/LanternEave");
         station.Ocean.SetConditions(new AirConditions(270, 20, 65));
         curtain._Process(1);
         var sheet = (ShaderMaterial)curtain.MaterialOverride;

@@ -1,0 +1,99 @@
+using Godot;
+using System;
+
+public partial class WatchStation
+{
+    internal bool CanApproach(Vector3 point) => _regions?.AllowApproach(point) ?? true;
+    internal bool CanStreamDistantVoyage => _details == null || _regions?.HasPresentedQuay == true;
+    internal bool RequestFacility(string path) => _regions?.RequestFacility(path) ?? false;
+
+    internal void BindRegion(Node3D instance)
+    {
+        switch (instance)
+        {
+            case WindowTowerSite summit:
+                BindWindowSummit(summit);
+                break;
+            case Quarters quarters:
+                BindQuarters(quarters);
+                break;
+            case Instruments instruments:
+                _instruments = instruments;
+                instruments.SetWeather(Ocean.CurrentWeather);
+                AddSurveyRoot(instruments);
+                break;
+            case { Name: var name } when name == "CoastalHabitat":
+                Coast.LitterSources = [instance.GetNode<Node3D>("PineSites/LeePine"), instance.GetNode<Node3D>("PineSites/HeadlandPine")];
+                BindWindActors();
+                break;
+            default:
+                throw new InvalidOperationException($"Unrecognized WATCH area {instance.GetPath()}.");
+        }
+        RefreshFixtureCatalog();
+        if (instance is WindowTowerSite) PublishSummit();
+        RegionActorAdded?.Invoke(instance);
+        if (Beacon != null && _quarters != null && _instruments != null && !HasNode("StormFixtures")) AddStormFixtures();
+    }
+
+    private void BindWindowSummit(WindowTowerSite summit)
+    {
+        Coast.PrimaryShelter = summit.GetNode<TowerShelter>("Shelter");
+        Coast.LanternGlass = summit.GetNode<MeshInstance3D>("Lighthouse/LanternRoom/Glazing");
+        Coast.WindObstacle = summit.GetNode<Marker3D>("TowerWake");
+        Coast.MovingRainOccluders = [summit.GetNode<Node3D>("Lighthouse/EntryPorch/PorchDoor")];
+        AddSurveyRoot(summit);
+        BindWindActors();
+        Ocean.Birds.BindSummit(summit.GetNode<GullPerchSource>("GalleryPerches"), Coast.WindObstacle);
+    }
+
+    private void BindQuarters(Quarters quarters)
+    {
+        _quarters = quarters;
+        Coast.ClockDial = quarters.GetNode<ShipsClock>("WatchRoom/ShipsClock");
+        BindDial();
+        quarters.SetWeather(Ocean.CurrentWeather);
+    }
+
+    private void PublishSummit()
+    {
+        BindSummit();
+        Beacon.SetWeather(Ocean.CurrentWeather);
+        SyncDial(Clock.StoryMinuteOfDay);
+        SyncSolarDirection(Clock.Daylight.SunDirection);
+        SummitLoaded?.Invoke();
+    }
+
+    private void BindSummit()
+    {
+        Coast.ValidateSummit(this);
+        Shelter = Coast.PrimaryShelter;
+        if (_regions == null) BindDial();
+        Beacon = RequireFixture<LighthouseBeacon>(Coast.BeaconFixture);
+        Ocean.BindOffshoreBeacon(Beacon);
+        Ocean.Rain.BindMovingRoofs(Coast.MovingRainOccluders);
+        Ocean.Rain.BindBeam(Beacon.BeamScattering);
+        Ocean.Sea.GetNode<Spindrift>("Spindrift").BindGlass(Coast.LanternGlass);
+    }
+
+    private void BindDial()
+    {
+        Coast.ValidateClock(this);
+        _dial = Coast.ClockDial;
+        SyncDial(Clock.StoryMinuteOfDay);
+    }
+
+    private void BindWindActors()
+    {
+        var survey = Coast.WindSurvey;
+        Ocean.Wind.BindIsland(this, Coast.WindObstacle, survey.WakeRadius, survey.WakeHeight, Coast.LitterSources);
+    }
+
+    private void AddStormFixtures()
+    {
+        var fixtures = new StormFixtures { Name = "StormFixtures" };
+        AddChild(fixtures);
+        RegionActorAdded?.Invoke(fixtures);
+    }
+
+    private void AddSurveyRoot(Node3D root) => Coast.SurveyRoots = [.. Coast.SurveyRoots, root];
+}

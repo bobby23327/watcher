@@ -47,7 +47,7 @@ public partial class ObservationPoint : Marker3D
             $"Viewpoint '{Title}' needs a Marker3D at '{Facility}/{path}'.");
     }
 
-    internal static IReadOnlyList<ObservationPoint> AttachAll(Node3D viewpoints, WatchStation station)
+    internal static IReadOnlyList<ObservationPoint> AttachAll(Node3D viewpoints, WatchStation station, bool defer = false)
     {
         ArgumentNullException.ThrowIfNull(viewpoints);
         ArgumentNullException.ThrowIfNull(station);
@@ -58,10 +58,18 @@ public partial class ObservationPoint : Marker3D
         {
             if (child is not ObservationPoint point)
                 throw new InvalidOperationException($"Viewpoint node '{child.Name}' must be an ObservationPoint.");
-            point.Attach(station);
+            if (!defer) point.Attach(station);
             points.Add(point);
         }
         return points;
+    }
+
+    internal bool AttachWhenAvailable(WatchStation station)
+    {
+        if (IsInstanceValid(_anchor)) return true;
+        if (station.GetNodeOrNull<Node3D>(Facility) == null && station.RequestFacility(Facility.ToString())) return false;
+        Attach(station);
+        return true;
     }
 
     internal void Frame(Camera3D camera)

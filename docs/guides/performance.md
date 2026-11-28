@@ -34,7 +34,8 @@
 
 | 排查范围 | 当前工具和证据 |
 | --- | --- |
-| 启动画面、资源装配和首次绘制 | [StartupTiming.gd](../../tests/StartupTiming.gd) 测正式玩家入口。用 `-- --render-stages` 记录各合成阶段，分别记录空项目着色器缓存和重启样本。[启动编译优化与复测](../tasks/startup-shader-compilation-2026-11-28.md) |
+| 启动画面、资源装配和首次绘制 | [StartupTiming.gd](../../tests/StartupTiming.gd) 测正式玩家入口。用 `-- --render-stages` 记录各合成阶段。[启动编译优化与复测](../tasks/startup-shader-compilation-2026-11-28.md) |
+| 开场实际可操作和出生岛流送 | [StartupControlTiming.cs](../../tests/StartupControlTiming.cs) 在港湾完成绘制后发送移动和登船输入。用 `-- --idle-harbour` 验证停留港内时的输入和帧间隔。用 `-- --stream-check` 测请求远区时的接入。[港湾开场复测](../tasks/harbour-first-startup-2026-11-28.md) |
 | 常态走路、静海、暴雨整帧与尾部 | [PatrolFrameAudit.gd](../../tests/PatrolFrameAudit.gd) 保存帧和事件；用 [measure_patrol_pair.ps1](../../tools/measure_patrol_pair.ps1) 做 A1/B1/B2/A2 对照，或用 [compare_patrol_frames.ps1](../../tools/compare_patrol_frames.ps1) 重算样本。[帧时审计](../tasks/performance-audit-2026-11-25.md) · [1× 行走尾部](../tasks/walk-tail-summary-2026-11-25.md) |
 | 群岛航行 1080p60 全程与固定机位 | Release 导出包 `-- voyage-replay`（含 `probe`、`look-ashore`、`audit`、`without-paint`），详见[群岛航行回归](voyage.md#回归) · [航行性能实录](../tasks/voyage-north-reach.md) |
 | 20× 暴雨、卷浪提交与物理追帧 | [RealTimeStormCrestGate.gd](../../tests/RealTimeStormCrestGate.gd) 按墙钟验证卷浪与泡沫连续性。[卷浪验收](../tasks/crest-continuity-2026-11-25.md) · [388 件岸物](../tasks/shore-physics-2026-11-25.md) |
@@ -45,7 +46,9 @@
 
 ## 回归
 
-正式开场先装配港湾、玩家、地形碰撞和站点设施。灯塔门廊、窗框、方位标牌、室内饰面和声镜盐霜在首个绘制帧后进入后台读取队列。镜头 96 米内的细节优先，游玩 5 秒后开始补齐远处细节。每帧至多挂入一个细节模型。模型装入后仍随站点的原点迁移和光照绑定运行。[细节模型](../../world/StationDetailModel.cs) · [站点细节流送](../../world/StationDetailStreaming.cs) · [正式入口回归](../../tests/StationDetailStreamingTest.cs)
+正式开场先装配港湾、工作艇、岸线地形与共用环境。码头和护舷碰撞随开场就绪。灯塔、宿舍、观测设施、沿岸植被各有独立区块。进场后优先预读镜头附近的资源，玩家接近或请求指定区域时才接入场景。跨入区块和恢复该处的存档前会等待碰撞注册。远岛的地平线代理在离开港湾或登上高地后读取。[出生岛区块](../../world/island/window_station/WindowStationRegions.cs) · [正式入口流送回归](../../tests/StationDetailStreamingTest.cs)
+
+门廊、窗框、方位标牌、室内饰面和声镜盐霜在父区块接入后继续走细节队列。镜头 96 米内的模型优先，游玩 5 秒后也可读取远处模型。每帧至多挂入一个模型。直接启动巡视场景和站点夹具会一次装配完整站点，以便用固定机位回归。[细节模型](../../world/StationDetailModel.cs) · [细节队列](../../world/StationDetailStreaming.cs)
 
 ### 复测必记口径
 

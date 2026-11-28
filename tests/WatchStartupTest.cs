@@ -47,15 +47,15 @@ public abstract partial class WatchStartupTest : AsyncSceneTest
 
     private async Task WaitForHome()
     {
-        const int streamingTicks = 240;
         var berth = Game.Voyage.Chart.HomeBerth.Land;
         var sectors = Game.Voyage.GetNode<VoyageStreaming>("Sectors");
-        for (int i = 0; i < streamingTicks; i++)
+        var timer = Stopwatch.StartNew();
+        while (timer.Elapsed < StartupTimeout)
         {
-            await ToSignal(this, SignalName.PhysicsFrame);
+            await ToSignal(this, SignalName.ProcessFrame);
             if (sectors.RequiredReady(new(berth.X, berth.Z))) return;
         }
-        throw new TimeoutException($"WATCH harbour at {berth} never streamed.");
+        throw new TimeoutException($"WATCH harbour at {berth} never streamed. {sectors.BlockedReason(new(berth.X, berth.Z))}");
     }
 
     protected async Task ClosePatrol()

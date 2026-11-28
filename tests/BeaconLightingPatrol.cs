@@ -136,7 +136,7 @@ public partial class BeaconLightingPatrol : AsyncSceneTest
     {
         if (_game.Station.Clock.SetHour(TerraceHour) != Error.Ok)
             throw new InvalidOperationException("Cannot stage the observation terrace at dusk.");
-        var pool = _game.Station.GetNode<Node3D>("OuterLandingPuddle");
+        var pool = _game.Station.GetNode<Node3D>("Instruments/OuterLandingPuddle");
         var mast = _game.Station.GetNode<Node3D>("Instruments/CalibrationNeedle");
         var head = mast.GetNode<Node3D>("CalibrationHead").GlobalPosition;
         _eye.Fov = TerraceFov;

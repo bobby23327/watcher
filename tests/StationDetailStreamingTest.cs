@@ -6,35 +6,95 @@ using System.Threading.Tasks;
 
 public partial class StationDetailStreamingTest : WatchStartupTest
 {
+    private static readonly string[] OpeningPlaceholders =
+    [
+        WindowStationRegions.SummitPath,
+        WindowStationRegions.InstrumentsPath,
+        WindowStationRegions.HabitatPath,
+    ];
     private const string Porch = "LighthouseSite/Lighthouse/EntryPorch";
     private const string PorchCollision = Porch + "/PorchFittings/ChairAndThreshold";
-    private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(30);
-    private bool _startedWithoutDetails;
+    private const float SummitViewOffset = 32f;
+    private static readonly TimeSpan Timeout = TimeSpan.FromMinutes(2);
+    private bool _startedWithoutAreas;
 
     protected override async Task RunTest()
     {
         SceneChanged += InspectOpening;
         await OpenFromStartup();
         SceneChanged -= InspectOpening;
-        Require(_startedWithoutDetails, "F5 must enter the patrol with collision and without the deferred model assets.");
-        var models = Models(Station);
-        var porch = Station.GetNode<StationDetailModel>(Porch);
-        var camera = new Camera3D { Current = true };
-        Game.AddChild(camera);
-        camera.GlobalPosition = porch.GlobalPosition;
-        await WaitForDetails(models);
-        GD.Print($"F5 entered before {models.Length} detail models and streamed their geometry during the patrol.");
-        await ClosePatrol();
+        try
+        {
+            Require(_startedWithoutAreas, "F5 must open the quay and boat before reading the remote areas.");
+            await VerifyPrefetchAtQuay();
+            await ApproachSummit();
+            Require(Station.RequestFacility(WindowStationRegions.InstrumentsPath) &&
+                Station.RequestFacility(WindowStationRegions.HabitatPath), "The remaining region mounts must be available for entry.");
+            await WaitForAreas();
+            Require(Station.HasNode("StormFixtures"), "Storm equipment must bind after the summit and instruments arrive.");
+            var models = Models(Station);
+            Require(models.Length > 0, "The remote areas must supply their detailed geometry.");
+            await WaitForDetails(models);
+            GD.Print($"F5 opened the quay first and streamed {OpeningPlaceholders.Length + 1} island areas and {models.Length} detail models during patrol.");
+        }
+        finally { await ClosePatrol(); }
         Quit();
+    }
+
+    private async Task VerifyPrefetchAtQuay()
+    {
+        var habitat = Station.GetNode<InstancePlaceholder>(WindowStationRegions.HabitatPath);
+        var timer = Stopwatch.StartNew();
+        while (!ResourceLoader.HasCached(habitat.GetInstancePath()))
+        {
+            if (timer.Elapsed > Timeout) throw new TimeoutException("Background prefetch did not read the coastal habitat.");
+            await ToSignal(this, SignalName.ProcessFrame);
+        }
+        Require(Station.GetNode(WindowStationRegions.HabitatPath) == habitat,
+            "Prefetching a distant area must leave its geometry out of the live scene.");
     }
 
     private void InspectOpening()
     {
         if (CurrentScene is not Main game) return;
-        var models = Models(game.Station);
-        _startedWithoutDetails = game.StreamStationDetails && models.Length > 0 &&
-            game.Station.GetNode<CollisionShape3D>(PorchCollision).Shape != null &&
-            models.All(model => !model.IsLoaded && !ResourceLoader.HasCached(model.ModelPath));
+        _startedWithoutAreas = game.StreamStationRegions && game.Voyage.Boat.DeckExit != null &&
+            game.Station.HasNode("Harbour/SupplyJetty") &&
+            !ResourceLoader.HasCached("res://world/quarters/quarters.tscn") &&
+            OpeningPlaceholders.All(path => game.Station.GetNodeOrNull<InstancePlaceholder>(path) is { } area &&
+                !ResourceLoader.HasCached(area.GetInstancePath()));
+    }
+
+    private async Task ApproachSummit()
+    {
+        var island = (WindowStationIsland)Station.Coast.Island;
+        var focus = island.ToGlobal(island.TowerPose.Origin);
+        var camera = new Camera3D { Current = true };
+        Game.AddChild(camera);
+        camera.GlobalPosition = focus + Vector3.Back * SummitViewOffset;
+        var timer = Stopwatch.StartNew();
+        while (Station.GetNodeOrNull<WindowTowerSite>(WindowStationRegions.SummitPath) == null)
+        {
+            if (timer.Elapsed > Timeout) throw new TimeoutException("Approaching the summit did not activate the prefetched area.");
+            await ToSignal(this, SignalName.ProcessFrame);
+        }
+        while (!Station.CanApproach(focus))
+        {
+            if (timer.Elapsed > Timeout) throw new TimeoutException("The summit never registered its collision.");
+            await ToSignal(this, SignalName.PhysicsFrame);
+        }
+        Require(Station.GetNode<CollisionShape3D>(PorchCollision).Shape != null &&
+            Station.Beacon == Station.RequireFixture<LighthouseBeacon>(Station.Coast.BeaconFixture),
+            "Summit collision and beacon must activate on arrival.");
+    }
+
+    private async Task WaitForAreas()
+    {
+        var timer = Stopwatch.StartNew();
+        while (OpeningPlaceholders.Append(WindowStationRegions.QuartersPath).Any(path => Station.GetNodeOrNull<Node3D>(path) == null))
+        {
+            if (timer.Elapsed > Timeout) throw new TimeoutException("Station area streaming stalled.");
+            await ToSignal(this, SignalName.ProcessFrame);
+        }
     }
 
     private async Task WaitForDetails(StationDetailModel[] models)

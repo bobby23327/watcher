@@ -3,7 +3,7 @@ using System;
 using System.Globalization;
 using static DebugConsoleControls;
 
-internal sealed class DebugTimePanel(IslandClock clock, LighthouseBeacon beacon, DebugPanelActions actions)
+internal sealed class DebugTimePanel(IslandClock clock, Func<LighthouseBeacon> loadedBeacon, DebugPanelActions actions)
 {
     private enum DaylightAction { Midnight, Dawn, Noon, Dusk, Custom, Unlock }
     private const string TimeFormat = "HH:mm";
@@ -20,7 +20,6 @@ internal sealed class DebugTimePanel(IslandClock clock, LighthouseBeacon beacon,
     ];
 
     internal static readonly DebugPanelId Id = new("Time");
-    private const string BeaconFixture = "lighthouse_beacon";
     private Label _clockFace, _daylightAvailability;
     private LineEdit _islandTime, _daylightInput;
     private SpinBox _clockRate;
@@ -38,7 +37,7 @@ internal sealed class DebugTimePanel(IslandClock clock, LighthouseBeacon beacon,
             new("StandardRate", "恢复 1×", "标准速度 倍率"),
             new("DaylightMenu", "天光预览", "阳光 月光 黎明 午夜 正午 黄昏 剧情 解除锁定 daylight"),
             new("BeaconPower", "菲涅尔主灯", "灯塔 灯光 beacon")
-        ], body => new DebugTimePanel(station.Clock, station.RequireFixture<LighthouseBeacon>(BeaconFixture), actions).Build(body));
+        ], body => new DebugTimePanel(station.Clock, () => station.Beacon, actions).Build(body));
 
     private DebugPanelView Build(VBoxContainer body)
     {
@@ -142,8 +141,9 @@ internal sealed class DebugTimePanel(IslandClock clock, LighthouseBeacon beacon,
 
     private void ToggleBeacon(bool enabled)
     {
+        if (loadedBeacon() is not { } beacon) return;
         actions.Apply(enabled ? "菲涅尔主灯已开启" : "菲涅尔主灯已关闭", () => beacon.Powered = enabled);
-        _beaconPower.SetPressedNoSignal(beacon.Powered);
+        RefreshBeacon();
     }
 
     private void ChooseDaylight(DaylightAction action)
@@ -224,7 +224,15 @@ internal sealed class DebugTimePanel(IslandClock clock, LighthouseBeacon beacon,
         SetLabel(_clockFace, $"岛时 {FormatClock(clock.MinuteOfDay)} · 剧情 {FormatClock(clock.StoryMinuteOfDay)}");
         RefreshRate();
         RefreshDaylight();
-        _beaconPower.SetPressedNoSignal(beacon.Powered);
+        RefreshBeacon();
+    }
+
+    private void RefreshBeacon()
+    {
+        var beacon = loadedBeacon();
+        _beaconPower.Disabled = beacon == null;
+        _beaconPower.TooltipText = beacon == null ? "正在准备灯塔区块" : "";
+        _beaconPower.SetPressedNoSignal(beacon?.Powered == true);
     }
 
     private void RefreshRate()

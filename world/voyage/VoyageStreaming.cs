@@ -2,6 +2,7 @@ using Godot;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Linq;
 
 public readonly record struct VoyageStreamingMetrics(
     int Reading, int Prepared, int Installed, double MainThreadMillis,
@@ -72,7 +73,22 @@ public partial class VoyageStreaming : Node3D
         foreach (var slot in _working) slot.Rebase(origin);
     }
 
-    public void Tick(Vector2 playerGlobal, Vector2 predictedGlobal)
+    internal void PrepareHomeBerth()
+    {
+        EnsureConfigured();
+        var home = _chart.Coasts.Single(coast => coast.Id == _chart.HomeBerth.Id);
+        var slot = _coasts[home].Terrain;
+        var packed = ResourceLoader.Load<PackedScene>(home.CollisionAndTerrain)
+            ?? throw new InvalidOperationException($"Cannot load the starting berth at {home.CollisionAndTerrain}.");
+        slot.Reuse(packed);
+        slot.Stage(_origin);
+        slot.InstallStep(this);
+        if (slot.State != VoyageSceneSlot.Phase.Installed)
+            throw new InvalidOperationException("The starting berth must fit in one installation.");
+        SetDemand(slot, true, true, 0f);
+    }
+
+    public void Tick(Vector2 playerGlobal, Vector2 predictedGlobal, bool streamHorizon = true)
     {
         EnsureConfigured();
         ValidatePoint(playerGlobal);
@@ -84,7 +100,7 @@ public partial class VoyageStreaming : Node3D
         long started = Stopwatch.GetTimestamp();
         if (HasMoved(_focus, playerGlobal, RefreshMovement) || HasMoved(_prediction, predictedGlobal, RefreshMovement))
             RefreshNear(playerGlobal, predictedGlobal);
-        if (HasMoved(_proxyFocus, playerGlobal, ProxyRefreshMovement)) RefreshProxies(playerGlobal);
+        if (streamHorizon && HasMoved(_proxyFocus, playerGlobal, ProxyRefreshMovement)) RefreshProxies(playerGlobal);
         int reading = PollReading();
         ProcessOneChange();
         BeginReads(reading, started);

@@ -8,11 +8,13 @@ public partial class SettingsPanel : CanvasLayer
     [Export(PropertyHint.File, "*.cfg")]
     public string ConfigPath { get; set; } = "user://settings.cfg";
     [Export] public Surf Shore { get; set; }
+    [Export] public WatchStation Station { get; set; }
     [Export] public LighthouseBeacon Beacon { get; set; }
     public event Action Closed;
 
     private TabContainer _tabs;
     private ISettingsPage[] _pages;
+    private QualitySettingsPage _quality;
     private LighthousePreview _preview;
     private ConfigFile _baseline;
     private ConfigFile _draft;
@@ -26,11 +28,10 @@ public partial class SettingsPanel : CanvasLayer
         if (_pages.Length == 0)
             throw new InvalidOperationException("The settings panel needs at least one category.");
         _preview = GetNode<LighthousePreview>("%PreviewViewport");
-        foreach (var page in _pages)
-        {
-            if (page is QualitySettingsPage quality) quality.BindLighting(Shore, Beacon);
-            page.Edited += PreviewChanges;
-        }
+        _quality = _pages.OfType<QualitySettingsPage>().Single();
+        _quality.BindShore(Shore);
+        BindLighting();
+        foreach (var page in _pages) page.Edited += PreviewChanges;
         GetNode<Button>("%Done").Pressed += SaveAndClose;
         GetNode<Button>("%Cancel").Pressed += Cancel;
         using var saved = LoadConfig();
@@ -41,9 +42,28 @@ public partial class SettingsPanel : CanvasLayer
     public void BindPreview(ObservationPoint point, Camera3D player, Compositor compositor) =>
         _preview.Frame(point, player, compositor);
 
+    private void BindLighting()
+    {
+        if (IsInstanceValid(Beacon))
+        {
+            _quality.BindBeacon(Beacon);
+            return;
+        }
+        if (!IsInstanceValid(Station)) throw new InvalidOperationException("The settings need a station or beacon.");
+        Station.SummitLoaded += BindStationBeacon;
+        if (Station.Beacon != null) BindStationBeacon();
+    }
+
+    private void BindStationBeacon()
+    {
+        Beacon = Station.Beacon;
+        _quality.BindBeacon(Beacon);
+    }
+
     public override void _ExitTree()
     {
         _sceneDrawSuspension.Resume();
+        if (IsInstanceValid(Station)) Station.SummitLoaded -= BindStationBeacon;
         if (_pages != null)
             foreach (var page in _pages) page.Edited -= PreviewChanges;
         _baseline?.Dispose();

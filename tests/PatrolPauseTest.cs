@@ -19,6 +19,7 @@ public partial class PatrolPauseTest : AsyncSceneTest
     private const float AftDeckJumpStation = 2.2f;
     private const int JumpAttempts = 3;
     private const int JumpIntervals = 48;
+    private const string MastPath = "Instruments/CalibrationNeedle";
     private static readonly TimeSpan StartupTimeout = TimeSpan.FromMinutes(3);
     private static readonly TimeSpan InputTimeout = TimeSpan.FromSeconds(25);
     private readonly string _savePath = $"user://patrol-pause-{Guid.NewGuid():N}.json";
@@ -80,7 +81,9 @@ public partial class PatrolPauseTest : AsyncSceneTest
         }
         finally { NodeAdded -= IsolatePatrolFiles; }
         Require(_game.EnableVoyage && Voyage != null, "The F5 patrol did not configure the voyage.");
-        _mast = _game.Station.GetNode<NeedleMotion>("Instruments/CalibrationNeedle");
+        _game.Station.RequestFacility(MastPath);
+        await WaitFor(() => (_mast = _game.Station.GetNodeOrNull<NeedleMotion>(MastPath)) != null,
+            "The instrument needed to check pause behavior did not stream in.");
         var sectors = Voyage.GetNode<VoyageStreaming>("Sectors");
         await WaitFor(() => PatrolReady(sectors), "The start of patrol never registered collision and finished any saved placement.");
     }

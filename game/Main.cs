@@ -12,7 +12,7 @@ public partial class Main : IslandVisit
     }
 
     [Export] public bool EnableVoyage { get; set; }
-    [Export] public bool StreamStationDetails { get; set; }
+    [Export] public bool StreamStationRegions { get; set; }
     [Export] public string VoyageSavePath { get; set; } = "user://voyage.json";
     internal bool SuspendOnFocusLoss { get; set; } = true;
     private GroundTracks _tracks;
@@ -31,7 +31,7 @@ public partial class Main : IslandVisit
 
     public override void _EnterTree()
     {
-        if (StreamStationDetails) GetNode<WatchStation>("WatchStation").EnableDetailStreaming();
+        if (StreamStationRegions) GetNode<WatchStation>("WatchStation").EnableRegionStreaming();
         BeginDebugTools();
     }
 

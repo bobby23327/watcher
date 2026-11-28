@@ -7,9 +7,14 @@
 [ext_resource type="PackedScene" path="res://world/instruments/acoustic_mirror.tscn" id="dish"]
 [ext_resource type="PackedScene" path="res://world/harbour/models/window_observatory.gltf" id="recorder"]
 [ext_resource type="PackedScene" path="res://world/instruments/calibration_needle.tscn" id="mast"]
+[ext_resource type="PackedScene" path="res://world/lighting/reflections/porch_puddle.tscn" id="puddle"]
 
-[node name="Instruments" type="Node3D"]
+[node name="Instruments" type="Node3D" groups=["rain_exterior"]]
 script = ExtResource("instruments")
+
+[node name="OuterLandingPuddle" parent="." instance=ExtResource("puddle")]
+position = Vector3(42.75, 36.004, -51.15)
+rotation = Vector3(0, -0.22, 0)
 
 [node name="ListenPlatform" parent="." instance=ExtResource("ledge")]
 position = Vector3(-96.8, 22, -12)

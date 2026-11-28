@@ -12,6 +12,8 @@ internal sealed partial class VoyageRuntime : Node3D
     private const float BoundaryHullContact = 3.1f;
     private const float HullHitSpeedLoss = 0.45f;
     private const float ShorePredictionMeters = 0.8f;
+    private const float HarbourHorizonDistance = 72f;
+    private const float HarbourHorizonElevation = 32f;
     private const float TelemetryTimeout = 2.6f;
     private const int BeforePlayerPhysics = -20;
     private const int AfterCameraAndOcean = 20;
@@ -28,6 +30,7 @@ internal sealed partial class VoyageRuntime : Node3D
     private Window _window;
     private Label _hint;
     private bool _savedAutoAcceptQuit;
+    private bool _harbourFirst;
     private bool _playerActive;
     private bool _waitingForShore;
     private string _notice = "";
@@ -57,6 +60,7 @@ internal sealed partial class VoyageRuntime : Node3D
         ProcessPriority = AfterCameraAndOcean;
         _chart = VoyageChart.Load();
         _storage = new(main.VoyageSavePath, _chart);
+        _harbourFirst = main.StreamStationRegions;
         PrepareWorld();
         PrepareBoat();
         PrepareInterface();
@@ -75,6 +79,7 @@ internal sealed partial class VoyageRuntime : Node3D
         _stream = new VoyageStreaming { Name = "Sectors" };
         _stream.Configure(_chart);
         AddChild(_stream);
+        if (_harbourFirst) _stream.PrepareHomeBerth();
         _boundary = new VoyageBoundary { Name = "ChartBoundary" };
         _boundary.Configure(_chart.Bounds);
         AddChild(_boundary);
@@ -120,6 +125,7 @@ internal sealed partial class VoyageRuntime : Node3D
         _window.CloseRequested -= CloseWithSave;
         _stationDetail?.SetNear(true);
         _stationDetail?.SetHelm(false);
+        _stationDetail?.Dispose();
         GetTree().AutoAcceptQuit = _savedAutoAcceptQuit;
     }
 
@@ -151,12 +157,19 @@ internal sealed partial class VoyageRuntime : Node3D
         if (_player.IsOnWall() && !_player.Piloting)
             _boundary.RecordContact(playerGlobal, _player.GlobalPosition.Y + RiderContactHeight, BoundaryRiderContact, -Xz(_player.GetWallNormal()));
         var velocity = _player.Piloting ? _boat.VelocityXZ : Xz(_player.Velocity);
-        _stream.Tick(playerGlobal, playerGlobal + velocity * ForecastSeconds);
+        _stream.Tick(playerGlobal, playerGlobal + velocity * ForecastSeconds, WantsHorizon(playerGlobal, _player.GlobalPosition.Y));
         bool blocked = IsApproachingUnloadedShore(playerGlobal, velocity, delta);
         SetWaitingForShore(blocked);
         _player.StepInteractions();
         AdvanceBoat(delta, blocked && _player.Piloting);
         PresentVoyage(playerGlobal, delta);
+    }
+
+    private bool WantsHorizon(Vector2 focus, float elevation)
+    {
+        if (!_harbourFirst) return true;
+        return _station.CanStreamDistantVoyage && (elevation >= HarbourHorizonElevation ||
+            focus.DistanceSquaredTo(Xz(_chart.HomeBerth.Land)) >= HarbourHorizonDistance * HarbourHorizonDistance);
     }
 
     private bool StepPendingPlacement(float delta)
@@ -194,7 +207,10 @@ internal sealed partial class VoyageRuntime : Node3D
             var axes = PatrolControls.ReadAxes();
             heading = Xz(_player.GlobalBasis * new Vector3(axes.X, 0f, axes.Y));
         }
-        return !heading.IsZeroApprox() && !_stream.CanEnter(current + velocity * delta + heading.Normalized() * ShorePredictionMeters);
+        if (heading.IsZeroApprox()) return !_station.CanApproach(_player.GlobalPosition);
+        var advance = velocity * delta + heading.Normalized() * ShorePredictionMeters;
+        var target = _player.GlobalPosition + new Vector3(advance.X, 0, advance.Y);
+        return !_stream.CanEnter(current + advance) || !_station.CanApproach(target);
     }
 
     private void SetWaitingForShore(bool waiting)
@@ -325,7 +341,7 @@ internal sealed partial class VoyageRuntime : Node3D
         if (_pending != null && _loadingSeconds < RestoreWarningSeconds) return "正在准备续航区域…";
         if (_pending == null && !_waitingForShore) return choices;
         string status = _pending != null ? PlacementBlockReason() : _stream.BlockedReason(playerGlobal);
-        if (string.IsNullOrWhiteSpace(status)) status = "正在准备海岸";
+        if (string.IsNullOrWhiteSpace(status)) status = "正在准备前方区域…";
         return choices.Length == 0 ? status : status + "  ·  " + choices + "  ·  Esc 打开菜单";
     }
 

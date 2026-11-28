@@ -36,7 +36,7 @@ public partial class GullFlightTest : AsyncSceneTest
 
     private static void VerifyMovingPerch(WatchStation station)
     {
-        var source = station.GetNode<GullPerchSource>("GalleryPerches");
+        var source = station.GetNode<GullPerchSource>("LighthouseSite/GalleryPerches");
         var habitat = new GullHabitat(station.Coast.WindSurvey.Heights, station, station.Coast.WindSurvey.CellMeters);
         var site = habitat.Sites.Find(perch => perch.Surface == source.Surface);
         var original = source.Surface.Transform;

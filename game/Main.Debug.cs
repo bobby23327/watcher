@@ -141,7 +141,7 @@ public partial class Main
         {
             console.AddChild(points);
             AddChild(console);
-            var viewpoints = ObservationPoint.AttachAll(points, Station);
+            var viewpoints = ObservationPoint.AttachAll(points, Station, defer: true);
             BindConsolePanels(console, viewpoints);
             _debugViewpoints = viewpoints;
         }
@@ -207,6 +207,11 @@ public partial class Main
     private void InspectViewpoint(ObservationPoint point)
     {
         if (!CanSelectDebugView) return;
+        if (!point.AttachWhenAvailable(Station))
+        {
+            DebugLog.RecordAction($"正在加载机位 {point.Title}，待区域就绪后可切换。");
+            return;
+        }
         EnsureDebugCamera();
         BeginDebugControl();
         DebugCamera.Inspect(point);

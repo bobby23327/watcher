@@ -80,9 +80,9 @@ ok_button_text = "返回"
 dialog_text = "将你和小艇送回最近确认的安全泊位。"
 cancel_button_text = "取消"
 
-[node name="SettingsPanel" parent="." node_paths=PackedStringArray("Shore", "Beacon") instance=ExtResource("settings")]
+[node name="SettingsPanel" parent="." node_paths=PackedStringArray("Shore", "Station") instance=ExtResource("settings")]
 Shore = NodePath("../WatchStation/Weather/Sea/Surf")
-Beacon = NodePath("../WatchStation/LighthouseSite/Lighthouse/Beacon")
+Station = NodePath("../WatchStation")
 
 [node name="SettingsView" type="Marker3D" parent="."]
 position = Vector3(-101, 14, 116)

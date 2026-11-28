@@ -12,6 +12,7 @@ public partial class QualitySettingsPage : GridContainer, ISettingsPage
     private OptionButton _scale, _msaa, _shadows, _occlusion, _fog, _spray, _offshore;
     private Surf _surf;
     private LighthouseBeacon _beacon;
+    private LighthouseBeacon.BeamQuality? _offshoreQuality;
 
     public override void _Ready()
     {
@@ -30,11 +31,16 @@ public partial class QualitySettingsPage : GridContainer, ISettingsPage
         foreach (float scale in _scales) _scale.AddItem(Percent(scale));
     }
 
-    internal void BindLighting(Surf surf, LighthouseBeacon beacon)
+    internal void BindShore(Surf surf) => _surf = surf ?? throw new ArgumentNullException(nameof(surf));
+
+    internal void BindBeacon(LighthouseBeacon beacon)
     {
-        _surf = surf ?? throw new ArgumentNullException(nameof(surf));
         _beacon = beacon ?? throw new ArgumentNullException(nameof(beacon));
+        if (_offshoreQuality is { } quality) _beacon.OffshoreQuality = quality;
     }
+
+    private RenderQuality Current() =>
+        RenderQuality.Current(GetViewport(), _surf, _beacon, _offshoreQuality ?? LighthouseBeacon.BeamQuality.High);
 
     private OptionButton Bind(string path, params string[] labels)
     {
@@ -44,11 +50,11 @@ public partial class QualitySettingsPage : GridContainer, ISettingsPage
         return button;
     }
 
-    public void Capture(ConfigFile state) => RenderQuality.Current(GetViewport(), _surf, _beacon).Write(state);
+    public void Capture(ConfigFile state) => Current().Write(state);
 
     public void Edit(ConfigFile state)
     {
-        var quality = RenderQuality.Current(GetViewport(), _surf, _beacon).Read(state);
+        var quality = Current().Read(state);
         SelectChoice(_scale, _scales, quality.Scale, Percent(quality.Scale));
         SelectChoice(_fog, _fogLevels, quality.Fog, $"自定义（{quality.Fog.X} / {quality.Fog.Y}）");
         _msaa.Select((int)quality.Msaa);
@@ -79,7 +85,8 @@ public partial class QualitySettingsPage : GridContainer, ISettingsPage
 
     public void Apply(ConfigFile state)
     {
-        var view = GetViewport();
-        RenderQuality.Current(view, _surf, _beacon).Read(state).Apply(view, _surf, _beacon);
+        var quality = Current().Read(state);
+        _offshoreQuality = quality.Offshore;
+        quality.Apply(GetViewport(), _surf, _beacon);
     }
 }

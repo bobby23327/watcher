@@ -126,7 +126,9 @@ internal sealed partial class VoyageRuntime
 
     private string PlacementBlockReason()
     {
-        string reason = _stream.BlockedReason(Xz(_pending.Snapshot.Player.Position));
+        var target = _pending.Snapshot.Player.Position;
+        if (!_station.CanApproach(Local(target))) return "正在载入巡视区域…";
+        string reason = _stream.BlockedReason(Xz(target));
         return string.IsNullOrWhiteSpace(reason) ? "安全泊位的落脚处受阻" : reason;
     }
 
@@ -144,7 +146,7 @@ internal sealed partial class VoyageRuntime
         _loadingSeconds = 0f;
         RebaseNear(_player.GlobalPosition);
         var origin = _frame.ChartPoint(Xz(_player.GlobalPosition));
-        _stream.Tick(origin, origin);
+        _stream.Tick(origin, origin, WantsHorizon(origin, _player.GlobalPosition.Y));
         ReleaseDepartureHull();
         ApplyPlayerControl();
         return true;
@@ -180,9 +182,10 @@ internal sealed partial class VoyageRuntime
         if (_pending == null) return false;
         var target = _pending.Snapshot.Player.Position;
         RebaseNear(Local(target));
+        var feet = Local(target);
         var focus = Xz(target);
-        _stream.Tick(focus, focus);
-        if (_stream.RequiredReady(focus))
+        _stream.Tick(focus, focus, WantsHorizon(focus, feet.Y));
+        if (_station.CanApproach(feet) && _stream.RequiredReady(focus))
         {
             CompletePlacement();
             return true;

@@ -108,6 +108,8 @@ public partial class Gulls : Node3D, IEnvironmentPlayback
 
     internal void RouteCalls(StringName bus) => _calls.SetBus(bus);
 
+    internal void BindSummit(GullPerchSource gallery, Node3D tower) => _habitat.BindSummit(gallery, tower);
+
     internal void SetDeparture(Vector2 blend)
     {
         if (!blend.IsFinite() || blend.X < 0 || blend.X > 1 || blend.Y < 0 || blend.Y > 1)

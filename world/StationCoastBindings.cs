@@ -29,16 +29,13 @@ public partial class StationCoastBindings : Node
     {
         Require(station, WeatherSystem);
         Require(station, ExposureField);
-        Require(station, PrimaryShelter);
         Require(station, Island);
         Require(station, Strandline);
         Require(station, Shelf);
         Require(station, Flotsam);
         Require(station, Harbour);
         Require(station, OvertoppingJetty);
-        Require(station, LanternGlass);
         Require(station, Soundscape);
-        Require(station, ClockDial);
         if (WindObstacle != null) Require(station, WindObstacle);
         foreach (var roof in MovingRainOccluders) Require(station, roof);
         foreach (var source in LitterSources) Require(station, source);
@@ -46,6 +43,15 @@ public partial class StationCoastBindings : Node
         ArgumentNullException.ThrowIfNull(WindSurvey);
         WindSurvey.Validate();
     }
+
+    internal void ValidateSummit(WatchStation station)
+    {
+        Require(station, PrimaryShelter);
+        Require(station, LanternGlass);
+        foreach (var roof in MovingRainOccluders) Require(station, roof);
+    }
+
+    internal void ValidateClock(WatchStation station) => Require(station, ClockDial);
 
     private static void Require(WatchStation station, Node node,
         [System.Runtime.CompilerServices.CallerArgumentExpression(nameof(node))] string field = "")
@@ -66,7 +72,6 @@ public partial class StationCoastBindings : Node
         Harbour.ConfigureOcean(station.Ocean);
         var spray = sea.GetNode<Spindrift>("Spindrift");
         station.Ocean.Wind.BindAirflowMaterial(spray.SpumeMaterial);
-        spray.BindGlass(LanternGlass);
         sea.GetNode<Surf>("Surf").BindOvertopping(OvertoppingJetty, sea);
         station.Ocean.BindSunlight(station);
         Island.BindStoneReflections(sea.TerrainSurvey);
