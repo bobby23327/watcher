@@ -12,6 +12,7 @@ public partial class SquareSeaTest : AsyncSceneTest
     protected override Task RunTest()
     {
         var sea = OceanWaterline.Ocean.Instantiate<Ocean>();
+        sea.Survey = CoastTestSurvey.SouthBayStation();
         Root.AddChild(sea);
         sea.SetProcess(false);
         sea.SetOffshoreRise(0);

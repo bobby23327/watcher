@@ -11,7 +11,7 @@ public enum SwellDomainSize { Meters384 = 384, Meters512 = 512 }
 public partial class FftSea : Node
 {
     public const int Side = FftSeaSpectrum.Resolution;
-    public const SwellDomainSize DefaultSwellDomain = SwellDomainSize.Meters384;
+    public const SwellDomainSize DefaultSwellDomain = SwellDomainSize.Meters512;
     private const float WindDomainMeters = 80f;
     public static readonly Vector2 DomainM = new((int)DefaultSwellDomain, WindDomainMeters);
     public static readonly Vector2 PeakLengthM = new Vector2(76.8f, 10.0f);

@@ -13,7 +13,7 @@
 
 | 视觉来源 | 数据与画法 |
 | --- | --- |
-| 开阔海面形体 | 天气阶段给出两个可独立编辑的涌源，共同进入一套 64² 长涌 FFT。80 m 的第二套 64² FFT 负责本地风浪。长涌域在 FFTSea 节点初始化前选择 384 m 或 512 m。按波时 12 Hz 发布上下端点，水面、船体与附属效果共享图集、域长和波时。长涌保持阶段指定的来向，局地转风时新短浪增长、旧短浪衰减。岸外抬升默认 18 m。[谱源与转场](../../world/weather/OffshoreSwellHistory.cs) · [FFT 发布](../../world/weather/FftSea.cs) · [灯塔与驾驶位对照](../tasks/offshore-swell-phase1.md) |
+| 开阔海面形体 | 天气阶段给出两个可独立编辑的涌源，共同进入一套 64² 长涌 FFT。80 m 的第二套 64² FFT 负责本地风浪。长涌域默认 512 m，可在 FFTSea 节点初始化前切换到 384 m。按波时 12 Hz 发布上下端点，水面、船体与附属效果共享图集、域长和波时。长涌保持阶段指定的来向，局地转风时新短浪增长、旧短浪衰减。岸外抬升默认 18 m。[谱源与转场](../../world/weather/OffshoreSwellHistory.cs) · [FFT 发布](../../world/weather/FftSea.cs) · [灯塔与驾驶位对照](../tasks/offshore-swell-phase1.md) |
 | 岛近处波形 | 烘焙海床深度、岸坡与模型挡浪场控制浅化、折射、背侧波幅和反射。普通碎浪的浪身、白沫由主海面绘制，沙面材质处理上冲。`ShoreBreakerChart` 沿等相位线生成连续的浪脊条带与着岸泡源；强浪另用 `BeachRollers` MultiMesh 绘制翻卷水唇与落水。风浪卷尖由 `CrestFronts` 追踪，岩壁使用切片水线。[测深](../../world/weather/CoastalBathymetry.cs) · [挡浪](../../world/weather/SwellShelterField.cs) · [卷浪条带](../../world/weather/ShoreBreakerChart.cs) · [翻卷着色](../../world/weather/beach_roller.gdshader) · [实录与回归](../tasks/storm-shore.md) |
 | 波面细节及散射 | 主海面用位移后的位置计算入水吸收和出水消光，以天光、太阳和云影驱动解析单次散射。光程来自受校验的屏幕深度或烘焙海床，入水方向按局地太阳透过率插值。泡沫和夹气沿实际波形分布，背光薄浪峰另有透光。FFT 坡度和风纹的未解析方差并入 GGX 粗糙度，粗糙度同时调节掠射菲涅耳。远处深水趋向散射极限并与天空地平线色融合。[主海面着色器](../../world/weather/ocean.gdshader) · [风纹法线](../../world/weather/wind_sea_face.gdshaderinc) · [海面直射光](../../world/weather/sea_cloud_light.gdshaderinc) · [水体散射](../../world/weather/sea_scattering.gdshaderinc) |
 | 白沫与泡沫保存 | 新生破浪白核、溶入水体的气泡、表面薄膜、轨迹残泡、风列白沫和回流细丝各有贡献。`FoamTransport` 的历史场使白沫随水漂移和衰减，局部岸浪追加源项。近处保留泡核遮阳、溶解泡视差和细丝，远处用像素覆盖近似抑制闪烁；异常静海压低破浪、风纹和泡沫。[海面光学](../../world/weather/ocean.gdshader) · [泡沫历史](../../world/weather/FoamTransport.cs) · [风浪白沫细节](../tasks/storm-foam-optics.md) |

@@ -10,7 +10,6 @@ const ATLAS_TILES := 4
 const ATLAS_SIZE := Vector2i(SIDE, (SIDE + 1) * LAYERS * ATLAS_TILES)
 const STORM_SCALE := 2.75
 const CALM_SCALE := 0.009
-const POSITIONS := [Vector2(-77, 2), Vector2(-384.01, 80.0), Vector2(0.01, -0.01), Vector2(14.3, 6.7)]
 enum Mode { RECORD, VERIFY }
 var mode: Mode
 var directory: String
@@ -89,9 +88,14 @@ func verify_instance_isolation() -> bool:
 	print("FFT_INSTANCE_ISOLATION passed")
 	return true
 
+func phase_positions() -> PackedVector2Array:
+	var domain: Vector2 = water.get_shader_parameter("fft_domain_m")
+	return PackedVector2Array([Vector2(-77, 2), Vector2(-domain.x - 0.01, domain.y),
+		Vector2(0.01, -0.01), Vector2(14.3, 6.7)])
+
 func sample_phase() -> PackedByteArray:
 	var phase := PackedFloat32Array()
-	for position: Vector2 in POSITIONS:
+	for position: Vector2 in phase_positions():
 		var point: Vector3 = sea.SampleDisplacement(position, 1.1)
 		phase.append_array(PackedFloat32Array([point.x, point.y, point.z]))
 	return phase.to_byte_array()
@@ -108,7 +112,7 @@ func capture(label: String, clock: float) -> bool:
 		return reject("Snapshot interval mismatch at " + str(clock))
 	var bytes := image.get_data()
 	var phase := PackedFloat32Array([clock, times.x, times.y])
-	for position: Vector2 in POSITIONS:
+	for position: Vector2 in phase_positions():
 		var point: Vector3 = sea.SampleDisplacement(position, 1.1)
 		if not point.is_finite(): return reject("Nonfinite interpolation.")
 		phase.append_array(PackedFloat32Array([point.x, point.y, point.z]))

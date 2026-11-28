@@ -5,7 +5,7 @@ uniform sampler2D special_sea_parameters : hint_default_black, repeat_disable, f
 uniform sampler2D fft_sea_field : hint_default_black, repeat_enable, filter_linear;
 uniform vec2 fft_sea_times = vec2(0.0, 1.0);
 uniform vec2 fft_sea_gains = vec2(0.0);
-uniform vec2 fft_domain_m = vec2(384.0, 80.0);
+uniform vec2 fft_domain_m = vec2(512.0, 80.0);
 uniform sampler2D swell_shelter_field : hint_default_white, repeat_disable, filter_linear;
 uniform vec4 swell_shelter_domain = vec4(0.0);
 uniform float swell_shelter_blend = 1.0;
