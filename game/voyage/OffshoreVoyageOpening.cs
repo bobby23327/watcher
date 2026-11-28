@@ -1,0 +1,69 @@
+using Godot;
+
+internal sealed class OffshoreVoyageOpening
+{
+    private const float NearbyCoastMeters = 420f;
+    private const double FirstScenerySeconds = 2d;
+    private const double BetweenSectionsSeconds = 1d;
+    private const double HorizonSeconds = 6d;
+
+    private readonly record struct Section(Node3D Root, bool Visible, bool Coastal);
+    private readonly Section[] _sections;
+    private readonly int _openingFrame = Engine.GetFramesDrawn();
+    private bool _drawn = DisplayServer.GetName() == "headless";
+    private int _nextSection;
+    private double _elapsed;
+    private double _nextReveal = FirstScenerySeconds;
+
+    internal bool AllowScenery => _elapsed >= FirstScenerySeconds;
+    internal bool AllowHorizon => _elapsed >= HorizonSeconds;
+
+    internal OffshoreVoyageOpening(WatchStation station, Vector2 start)
+    {
+        if (NearCoast(start))
+        {
+            _sections = [];
+            return;
+        }
+        _sections =
+        [
+            Hold(station, "BasaltIsland/Geology", coastal: false),
+            Hold(station, "Weather/Horizon", coastal: false),
+            Hold(station, "BasaltIsland/Littoral", coastal: true),
+            Hold(station, "BasaltIsland/StationStructures", coastal: true),
+            Hold(station, "Harbour", coastal: true),
+            Hold(station, "CoastalDetails", coastal: true),
+            Hold(station, "OffshoreFlotsam", coastal: true),
+        ];
+    }
+
+    internal void Tick(Vector2 position, float delta)
+    {
+        _drawn |= Engine.GetFramesDrawn() > _openingFrame;
+        if (!_drawn) return;
+        _elapsed += delta;
+        if (_elapsed < _nextReveal || _nextSection == _sections.Length) return;
+        var section = _sections[_nextSection];
+        if (section.Coastal && !NearCoast(position)) return;
+        section.Root.Visible = section.Visible;
+        _nextSection++;
+        _nextReveal = _elapsed + BetweenSectionsSeconds;
+    }
+
+    internal void Arrive(Vector2 position)
+    {
+        if (!NearCoast(position)) return;
+        foreach (var section in _sections) section.Root.Visible = section.Visible;
+        _nextSection = _sections.Length;
+    }
+
+    private static bool NearCoast(Vector2 position) => position.LengthSquared() < NearbyCoastMeters * NearbyCoastMeters;
+
+    private static Section Hold(WatchStation station, string path, bool coastal)
+    {
+        var root = station.GetNode<Node3D>(path);
+        var section = new Section(root, root.Visible, coastal);
+        root.Hide();
+        return section;
+    }
+}

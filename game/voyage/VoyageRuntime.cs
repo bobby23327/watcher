@@ -31,6 +31,7 @@ internal sealed partial class VoyageRuntime : Node3D
     private Label _hint;
     private bool _savedAutoAcceptQuit;
     private bool _harbourFirst;
+    private OffshoreVoyageOpening _offshoreOpening;
     private bool _playerActive;
     private bool _waitingForShore;
     private string _notice = "";
@@ -61,25 +62,30 @@ internal sealed partial class VoyageRuntime : Node3D
         _chart = VoyageChart.Load();
         _storage = new(main.VoyageSavePath, _chart);
         _harbourFirst = main.StreamStationRegions;
-        PrepareWorld();
+        var saved = _storage.Load();
+        PrepareWorld(saved);
         PrepareBoat();
         PrepareInterface();
         _lastBerth = _chart.HomeBerth;
         _tiedBerth = _lastBerth.Id;
         _player.ConfigureWater(PlayerWaterHeight);
         _player.AttachVoyage(this);
-        OpenSavedVoyage();
+        OpenSavedVoyage(saved);
     }
 
-    private void PrepareWorld()
+    private void PrepareWorld(VoyageLoadResult saved)
     {
         Sea.EnableVoyage();
         Sea.ConfigureVoyageSoundings(_chart.DepthAt);
-        SelectShelf(Xz(_chart.HomeBerth.Boat));
         _stream = new VoyageStreaming { Name = "Sectors" };
         _stream.Configure(_chart);
         AddChild(_stream);
-        if (_harbourFirst) _stream.PrepareHomeBerth();
+        if (CanResumeAtSea(saved)) _offshoreOpening = new(_station, Xz(saved.Snapshot.Player.Position));
+        else
+        {
+            SelectShelf(Xz(_chart.HomeBerth.Boat));
+            if (_harbourFirst) _stream.PrepareHomeBerth();
+        }
         _boundary = new VoyageBoundary { Name = "ChartBoundary" };
         _boundary.Configure(_chart.Bounds);
         AddChild(_boundary);
@@ -157,12 +163,23 @@ internal sealed partial class VoyageRuntime : Node3D
         if (_player.IsOnWall() && !_player.Piloting)
             _boundary.RecordContact(playerGlobal, _player.GlobalPosition.Y + RiderContactHeight, BoundaryRiderContact, -Xz(_player.GetWallNormal()));
         var velocity = _player.Piloting ? _boat.VelocityXZ : Xz(_player.Velocity);
-        _stream.Tick(playerGlobal, playerGlobal + velocity * ForecastSeconds, WantsHorizon(playerGlobal, _player.GlobalPosition.Y));
+        StreamUnderWay(playerGlobal, playerGlobal + velocity * ForecastSeconds, delta);
         bool blocked = IsApproachingUnloadedShore(playerGlobal, velocity, delta);
         SetWaitingForShore(blocked);
         _player.StepInteractions();
         AdvanceBoat(delta, blocked && _player.Piloting);
         PresentVoyage(playerGlobal, delta);
+    }
+
+    private void StreamUnderWay(Vector2 position, Vector2 forecast, float delta)
+    {
+        if (_offshoreOpening != null)
+        {
+            _offshoreOpening.Tick(position, delta);
+            if (!_offshoreOpening.AllowScenery && _stream.CanEnter(position) && _stream.CanEnter(forecast)) return;
+        }
+        bool horizon = (_offshoreOpening?.AllowHorizon ?? true) && WantsHorizon(position, _player.GlobalPosition.Y);
+        _stream.Tick(position, forecast, horizon);
     }
 
     private bool WantsHorizon(Vector2 focus, float elevation)

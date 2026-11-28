@@ -65,6 +65,8 @@ public partial class WatchStation : Node3D
     internal event Action SummitLoaded;
     internal event Action<Node3D> RegionActorAdded;
 
+    internal bool StreamsRegions => _details != null;
+
     internal void EnableRegionStreaming() => _details ??= new();
 
     internal bool EnqueueDetail(StationDetailModel model)

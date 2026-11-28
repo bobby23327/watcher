@@ -10,6 +10,7 @@ internal sealed class WindowStationRegions
     internal const string InstrumentsPath = "Instruments";
     internal const string HabitatPath = "BasaltIsland/CoastalHabitat";
     private const float PrefetchMeters = 85f;
+    private const float IslandPrefetchRadius = 160f;
     private const float InstallationMeters = 42f;
     private const float ApproachMeters = 25f;
     private const double FirstAreaSeconds = 2;
@@ -129,7 +130,7 @@ internal sealed class WindowStationRegions
         }
         var near = _station.ToLocal(eye);
         if (TryInstall(near)) return true;
-        float range = _played >= DistantPrefetchSeconds ? float.PositiveInfinity : PrefetchMeters;
+        float range = PrefetchRange(near);
         var next = Select(near, VoyageSceneSlot.Phase.Unloaded, range, FirstAreaSeconds);
         if (next == null) return false;
         _reading = next;
@@ -137,6 +138,10 @@ internal sealed class WindowStationRegions
         RequireRead(next);
         return true;
     }
+
+    private float PrefetchRange(Vector3 eye) => _played >= DistantPrefetchSeconds &&
+        new Vector2(eye.X, eye.Z).LengthSquared() <= IslandPrefetchRadius * IslandPrefetchRadius
+            ? float.PositiveInfinity : PrefetchMeters;
 
     private Area Select(Vector3 near, VoyageSceneSlot.Phase phase, float range, double after)
     {

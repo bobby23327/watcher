@@ -36,6 +36,7 @@
 | --- | --- |
 | 启动画面、资源装配和首次绘制 | [StartupTiming.gd](../../tests/StartupTiming.gd) 测正式玩家入口。用 `-- --render-stages` 记录各合成阶段。[启动编译优化与复测](../tasks/startup-shader-compilation-2026-11-28.md) |
 | 开场实际可操作和出生岛流送 | [StartupControlTiming.cs](../../tests/StartupControlTiming.cs) 在港湾完成绘制后发送移动和登船输入。用 `-- --idle-harbour` 验证停留港内时的输入和帧间隔。用 `-- --stream-check` 测请求远区时的接入。[港湾开场复测](../tasks/harbour-first-startup-2026-11-28.md) |
+| 海上读档到油门响应 | [WatchOffshoreResumeTest.cs](../../tests/WatchOffshoreResumeTest.cs) 经正式入口恢复外海驾驶存档，记录落位、首次提交、首个可操作画面和实际 W 油门响应。用 `-- --render-stages --observe-stream` 查看首帧渲染阶段和随后十秒的分批流送，`--quay` 用相同画质采港湾对照。[海上读档实测](../tasks/open-water-startup-2026-11-28.md) |
 | 常态走路、静海、暴雨整帧与尾部 | [PatrolFrameAudit.gd](../../tests/PatrolFrameAudit.gd) 保存帧和事件；用 [measure_patrol_pair.ps1](../../tools/measure_patrol_pair.ps1) 做 A1/B1/B2/A2 对照，或用 [compare_patrol_frames.ps1](../../tools/compare_patrol_frames.ps1) 重算样本。[帧时审计](../tasks/performance-audit-2026-11-25.md) · [1× 行走尾部](../tasks/walk-tail-summary-2026-11-25.md) |
 | 群岛航行 1080p60 全程与固定机位 | Release 导出包 `-- voyage-replay`（含 `probe`、`look-ashore`、`audit`、`without-paint`），详见[群岛航行回归](voyage.md#回归) · [航行性能实录](../tasks/voyage-north-reach.md) |
 | 20× 暴雨、卷浪提交与物理追帧 | [RealTimeStormCrestGate.gd](../../tests/RealTimeStormCrestGate.gd) 按墙钟验证卷浪与泡沫连续性。[卷浪验收](../tasks/crest-continuity-2026-11-25.md) · [388 件岸物](../tasks/shore-physics-2026-11-25.md) |
@@ -47,6 +48,8 @@
 ## 回归
 
 正式开场先装配港湾、工作艇、岸线地形与共用环境。码头和护舷碰撞随开场就绪。灯塔塔身、宿舍、观测设施、沿岸植被各有独立区块。进场后优先预读镜头附近的资源，玩家接近或请求指定区域时才接入场景。跨入区块和恢复该处的存档前会等待碰撞注册。远岛的地平线代理在离开港湾或登上高地后读取。[出生岛区块](../../world/island/window_station/WindowStationRegions.cs) · [正式入口流送回归](../../tests/StationDetailStreamingTest.cs)
+
+海上存档在舵位、未系缆且玩家和艇均处于海岸碰撞预警范围之外时，首帧前恢复航位、艇况和环境时钟。从海上开场可延后本港护舷的区块装配。离主岛较远时，主岛岩体和本地地平线在开船后分批显示，岸景细节到近岸时生成和接入。远岛代理在首帧后分区读取，近岸碰撞可优先触发流送。陆地存档、系泊存档及需要海岸碰撞的存档按原落位条件等待。出生岛区块仍按距离预读，远处水域停留时只读取附近或显式请求的区块。[海上开场](../../game/voyage/OffshoreVoyageOpening.cs) · [航程落位](../../game/voyage/VoyageRuntime.Persistence.cs)
 
 必须在开场可用的轻量设施可放入 `WatchStation/Resident`。现有区块如果需要整块常驻，可将场景里的 `instance_placeholder` 换为普通的 `instance`，保持挂载路径与类型；装配时会直接登记，附近区块仍各自流送。常驻航标依照恢复的岛时与环境秒发布远光、雾光和海面光信号，灯室接入时沿用同一份光学状态与旋转相位。[站点场景](../../world/watch_station.tscn) · [海上读档回归](../../tests/WatchOffshoreResumeTest.cs)
 

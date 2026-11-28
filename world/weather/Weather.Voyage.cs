@@ -5,6 +5,15 @@ public partial class Weather
     private const float WeatherKilometresPerMetre = 0.001f;
     private Vector2 _voyageOrigin;
 
+    internal void PrepareVoyageView(Camera3D observer)
+    {
+        _sea.UpdateVoyageObserver(observer);
+        RefreshDaylightCaches();
+        var daylight = Clock.Daylight;
+        UpdateLight(daylight, 0f, RainRateAt(observer.GlobalPosition));
+        PresentObserver(observer, daylight, 0f, 0f);
+    }
+
     internal void SetVoyageOrigin(Vector2 originOffset)
     {
         _sea.SetVoyageOrigin(originOffset);

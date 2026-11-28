@@ -2,7 +2,6 @@ extends SceneTree
 
 const PATROL := "res://game/main.tscn"
 const RENDER_TRACE_ARGUMENT := "--render-stages"
-const LENS_PATH := ^"Player/Lens"
 const RENDER_STAGES := [
 	CompositorEffect.EFFECT_CALLBACK_TYPE_PRE_OPAQUE,
 	CompositorEffect.EFFECT_CALLBACK_TYPE_POST_OPAQUE,
@@ -60,7 +59,7 @@ func measure() -> void:
 	if entry != PATROL and not (loading_drawn and assembly_drawn):
 		fail("The loading stages must be visible before entering the patrol.")
 		return
-	if root.get_camera_3d() != current_scene.get_node(LENS_PATH):
+	if patrol_camera() == null:
 		fail("The completed patrol frame requires the player's camera.")
 		return
 	print("Startup patrol_draw_ms=", Time.get_ticks_msec(),
@@ -89,10 +88,16 @@ func scene_ready() -> void:
 		return
 	print("Startup patrol_ready_ms=", Time.get_ticks_msec())
 	if trace_render:
-		install_render_markers(current_scene.get_node(LENS_PATH))
+		install_render_markers(patrol_camera())
+
+func patrol_camera() -> Camera3D:
+	var camera := root.get_camera_3d()
+	if camera != null and camera.name == &"Lens" and current_scene.is_ancestor_of(camera):
+		return camera
+	return null
 
 func install_render_markers(lens: Camera3D) -> void:
-	if lens.compositor == null:
+	if lens == null or lens.compositor == null:
 		fail("Startup render-stage timing requires the player's compositor.")
 		return
 	var effects := trace_post_sky_effects(lens.compositor.compositor_effects)

@@ -332,12 +332,15 @@ public partial class Weather : Node3D, IEnvironmentPlayback
             _directionalSky.Update((float)deltaSeconds);
         }
         if (GetViewport().GetCamera3D() is Camera3D eye)
-        {
-            var position = eye.GetCameraTransform().Origin;
-            UpdateCloudWallMistView(position);
-            _skyReflection.Update(position, daylight.SunDirection, Preset, (float)_cloudClock, (float)deltaSeconds);
-            Rain.Follow(eye.GlobalPosition, delta);
-        }
+            PresentObserver(eye, daylight, delta, (float)deltaSeconds);
+    }
+
+    private void PresentObserver(Camera3D eye, DaylightSample daylight, float delta, float frameSeconds)
+    {
+        var position = eye.GetCameraTransform().Origin;
+        UpdateCloudWallMistView(position);
+        _skyReflection.Update(position, daylight.SunDirection, Preset, (float)_cloudClock, frameSeconds);
+        Rain.Follow(eye.GlobalPosition, delta);
     }
 
     private void AdvanceAirEnvelope(double seconds)

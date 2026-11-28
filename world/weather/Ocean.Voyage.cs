@@ -203,7 +203,7 @@ public partial class Ocean
         return TideLevel + depth;
     }
 
-    private void UpdateVoyageObserver(Camera3D observer)
+    internal void UpdateVoyageObserver(Camera3D observer)
     {
         if (!_voyageEnabled || !GodotObject.IsInstanceValid(observer)) return;
         var eye = ToCoastXZ(Xz(observer.GlobalPosition));

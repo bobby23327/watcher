@@ -17,13 +17,21 @@ internal sealed partial class VoyageRuntime
     private VoyageBerth _lastBerth;
     private string _tiedBerth;
 
-    private void OpenSavedVoyage()
+    private bool CanResumeAtSea(VoyageLoadResult saved)
     {
-        var result = _storage.Load();
+        if (!_harbourFirst || !saved.HasSnapshot) return false;
+        var snapshot = saved.Snapshot;
+        return snapshot.Player.Driving && snapshot.Boat.Mooring != VoyageSaveMooring.Tied &&
+            _stream.CanEnter(Xz(snapshot.Player.Position)) && _stream.CanEnter(Xz(snapshot.Boat.Position));
+    }
+
+    private void OpenSavedVoyage(VoyageLoadResult result)
+    {
         if (result.Status == VoyageLoadStatus.Missing) return;
         if (result.HasSnapshot)
         {
             BeginPlacement(new(result.Snapshot, PlacementIntent.Resume, result.Source));
+            if (_offshoreOpening != null) RestoreOpenWaterVoyage(result.Snapshot.Player.Position);
             if (result.Status == VoyageLoadStatus.RecoveredBackup)
                 GD.PushWarning($"Voyage restored from backup. {result.Detail}");
             return;
@@ -32,6 +40,17 @@ internal sealed partial class VoyageRuntime
         NotifyPlayer(result.RequiresProtection
             ? ProtectedSaveNotice(result.Status)
             : "无法读取航程存档，已从主岛开始");
+    }
+
+    private void RestoreOpenWaterVoyage(VoyageSavePosition position)
+    {
+        // This saved helm is clear of shore contacts, so it can be restored before the first gameplay draw.
+        RebaseNear(Local(position));
+        CompletePlacement();
+        Sea.SetVoyageHelm(true);
+        _stationDetail.Update(Xz(position), atHelm: true);
+        _station.Ocean.PrepareVoyageView(_player.Lens);
+        if (_boatVisuals) PresentBoatLighting(_boat.GlobalPosition.DistanceSquaredTo(_player.GlobalPosition));
     }
 
     internal bool SaveNow() => SaveVoyage() == SaveOutcome.Saved;
@@ -208,6 +227,7 @@ internal sealed partial class VoyageRuntime
         ReleaseDepartureHull();
         RestoreBoat(snapshot.Boat);
         RestorePlayer(snapshot.Player, feet);
+        if (placement.Intent != PlacementIntent.Resume) _offshoreOpening?.Arrive(Xz(snapshot.Player.Position));
         _lastBerth = VoyageSnapshotValidation.RequireBerth(_chart, snapshot.LastSafeBerthId, "safe berth");
         _pending = null;
         _waitingForShore = false;
