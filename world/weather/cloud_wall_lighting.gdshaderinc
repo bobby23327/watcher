@@ -10,22 +10,22 @@ float wall_sky_transmission(vec2 position_km) {
 	if (cloud_wall_front.w <= 0.0) { return 1.0; }
 	float planar = cloud_wall_front.z - dot(position_km, cloud_wall_front.xy);
 	if (planar < -5.2 - CLOUD_WALL_BEND_KM) { return 1.0; }
-	if (planar > 0.24 + CLOUD_WALL_BEND_KM) { return WALL_DIFFUSE_TRANSMISSION; }
+	if (planar > 0.24 + CLOUD_WALL_BEND_KM) { return mix(1.0, WALL_DIFFUSE_TRANSMISSION, cloud_wall_front.w); }
 	float depth = cloud_wall_depth(position_km);
 	float shelf = smoothstep(-0.08, 0.24, depth);
 	float face = 0.32 * smoothstep(-5.2, -0.18, depth);
-	return mix(1.0, WALL_DIFFUSE_TRANSMISSION, shelf + (1.0 - shelf) * face);
+	return mix(1.0, WALL_DIFFUSE_TRANSMISSION, cloud_wall_front.w * (shelf + (1.0 - shelf) * face));
 }
 
 float wall_penumbra_cover(vec2 position_km) {
-	float cover = cloud_wall_cover(position_km);
-	if (cover <= 0.0 || cover >= 1.0) { return cover; }
+	float cover = cloud_wall_footprint(position_km);
+	if (cover <= 0.0 || cover >= 1.0) { return cloud_wall_front.w * cover; }
 	vec2 tangent = vec2(-cloud_wall_front.y, cloud_wall_front.x);
 	float along = dot(position_km + cloud_wall_motion.xy, tangent);
 	float phase = cloud_wall_motion.w * 6.2831853;
 	float fringe = sin(9.3 * along + phase + 1.4 * sin(3.8 * along - phase));
 	fringe += 0.45 * sin(21.2 * along - phase);
-	return clamp(cover + 0.33 * cover * (1.0 - cover) * fringe, 0.0, 1.0);
+	return cloud_wall_front.w * clamp(cover + 0.33 * cover * (1.0 - cover) * fringe, 0.0, 1.0);
 }
 
 float wall_beam_transmission(vec3 surface_m, vec3 to_light) {

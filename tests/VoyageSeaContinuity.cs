@@ -156,6 +156,7 @@ public partial class VoyageSeaContinuity : AsyncSceneTest
         var weather = GD.Load<PackedScene>("res://world/weather/weather.tscn").Instantiate<Weather>();
         Root.AddChild(weather);
         weather.Sea.EnableVoyage();
+        CheckWallFormation(weather);
         using var cell = weather.SpawnStormCell(WeatherCellKind.Thundershower, FarSurvey, 80f, 3175);
         var area = WeatherArea.Circle(HullPoint, 12f, 4f);
         using var influence = weather.AddInfluence(new(area, 60f, rain: RainInfluence.Override(ScriptedRainRate), fadeInSeconds: 0));
@@ -177,6 +178,40 @@ public partial class VoyageSeaContinuity : AsyncSceneTest
         Near(weather.RainRateAt(EnginePoint(FarSurvey - Shift, 3f)), rain);
         Near(weather.RainRateAt(EnginePoint(HullPoint - Shift, 3f)), ScriptedRainRate);
         weather.Free();
+    }
+
+    private static void CheckWallFormation(Weather weather)
+    {
+        var behind = weather.GlobalPosition - EnginePoint(weather.Conditions.Heading * 5000f, 0);
+        var initialAir = weather.SampleAt(behind);
+        weather.StartCloudWall(2200f, 8f, 73);
+        Require(weather.CloudWallDistanceAt(behind) < -1000f && weather.CloudWallStrength == 0f,
+            "A positive-distance wall must start clear even inside its future offshore footprint.");
+        Near(weather.CloudWallCoverAt(behind), 0f);
+        Require(weather.SampleAt(behind) == initialAir, "The offshore probe received the full gale the moment the wall started.");
+        var saved = weather.CaptureCloudWall();
+        CheckWallChargeBuilds(weather);
+        weather.RestoreCloudWall(saved with { AgeSeconds = saved.FormationSeconds * 0.5 });
+        Near(weather.CloudWallStrength, 0.5f);
+        Near(weather.CloudWallCoverAt(behind), 0.5f);
+        Near(weather.Atmosphere.Clouds.GetShaderParameter("cloud_wall_front").AsVector4().W, 0.5f);
+        var half = weather.CaptureCloudWall();
+        weather.RestoreCloudWall(half);
+        Near(weather.CloudWallCoverAt(behind), 0.5f);
+        weather.RestoreCloudWall(half with { FormationSeconds = 0d });
+        Near(weather.CloudWallCoverAt(behind), 1f);
+        weather.ClearCloudWall();
+    }
+
+    private static void CheckWallChargeBuilds(Weather weather)
+    {
+        int strikes = 0;
+        void CountStrike(Vector3 source, int sequence) => strikes++;
+        weather.LightningDischarged += CountStrike;
+        weather._Process(25d);
+        weather.LightningDischarged -= CountStrike;
+        Require(strikes == 0 && weather.CloudWallStrength is > 0 and < 0.5f,
+            "The first offshore rain veil discharged before its convective charge built up.");
     }
 
     private static void Near(float actual, float expected) =>

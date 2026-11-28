@@ -43,7 +43,8 @@ public sealed record VoyageCloudWallState(
     [property: JsonRequired] double InitialPlaneMeters,
     [property: JsonRequired] float SpeedMetersPerSecond,
     [property: JsonRequired] int Seed,
-    [property: JsonRequired] double AgeSeconds);
+    [property: JsonRequired] double AgeSeconds,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] double FormationSeconds = 0d);
 
 public sealed record VoyageStoryTimeState(
     [property: JsonRequired] double MinuteOfDay,

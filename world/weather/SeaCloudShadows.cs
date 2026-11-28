@@ -81,6 +81,7 @@ public partial class SeaCloudShadows : Node, ISerializationListener
     private static readonly StringName[] NeighborParameters =
         ["storm_neighbor_cells", "storm_neighbor_frames", "storm_neighbor_forward", "storm_neighbor_rear", "storm_neighbor_hook"];
     private const float WallShadowStepKm = 0.0015f;
+    private const float WallStrengthStep = 1f / 255f;
     private const float WallCarrierRelativeTolerance = 0.012f;
     private const float WallMoonDirectionCosine = 0.999997f;
     private const float WallFillChange = 0.004f;
@@ -112,9 +113,12 @@ public partial class SeaCloudShadows : Node, ISerializationListener
 
     internal void SetCloudWall(Vector4 front, Vector4 motion)
     {
+        if (front.W == 0f && _lastWallFront.W == 0f) return;
         // The receiver field bends with chart position and seed, independently of the billow clock.
         motion.Z = 0f;
-        if (motion == _lastWallChart && front.W == _lastWallFront.W && front.X == _lastWallFront.X &&
+        bool sameStrength = front.W == _lastWallFront.W || (front.W is > 0f and < 1f && _lastWallFront.W is > 0f and < 1f &&
+            Mathf.Abs(front.W - _lastWallFront.W) < WallStrengthStep);
+        if (motion == _lastWallChart && sameStrength && front.X == _lastWallFront.X &&
             front.Y == _lastWallFront.Y && Mathf.Abs(front.Z - _lastWallFront.Z) < WallShadowStepKm) return;
         _lastWallFront = front;
         _lastWallChart = motion;

@@ -9,7 +9,7 @@ public partial class VoyageStorageRecoveryTest : AsyncSceneTest
 {
     private const int CurrentVersion = (int)VoyageCoastRevision.WindowWatch;
     private const int FutureVersion = CurrentVersion + 1;
-    private const int FutureSchema = VoyageStorage.CloudWallSchemaVersion + 1;
+    private const int FutureSchema = VoyageStorage.CloudWallFormationSchemaVersion + 1;
     private const int UnsupportedVersion = 0;
     private const int OversizedTextLength = 65 * 1024;
     private const string Truncated = "{{\"version\":{0},\"snapshot\":{{";
@@ -261,6 +261,15 @@ public partial class VoyageStorageRecoveryTest : AsyncSceneTest
         var recovered = _storage.Load();
         Require(recovered.Status == VoyageLoadStatus.RecoveredBackup && recovered.Snapshot == _primary &&
             recovered.Detail.Contains("cloud wall"), "Invalid wall data must fall back to the old wall-free snapshot.");
+        RestoreFiles();
+        var growing = active with { Environment = active.Environment with { CloudWall = wall with { AgeSeconds = 22.5, FormationSeconds = 90d } } };
+        _storage.Save(growing);
+        var formation = JsonNode.Parse(File.ReadAllText(_path)).AsObject();
+        Require((int)formation["schemaVersion"] == VoyageStorage.CloudWallFormationSchemaVersion && _storage.Load().Snapshot == growing,
+            "The formation clock must round-trip in a forward-protected snapshot.");
+        formation["snapshot"]["environment"]["cloudWall"].AsObject().Remove("formationSeconds");
+        File.WriteAllText(_path, formation.ToJsonString());
+        Require(_storage.Load().Status == VoyageLoadStatus.RecoveredBackup, "A forming snapshot silently became a mature wall.");
         RestoreFiles();
     }
 

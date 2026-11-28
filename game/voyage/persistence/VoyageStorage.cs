@@ -13,6 +13,7 @@ public sealed class VoyageStorage
     private const int MaximumSaveBytes = 64 * 1024;
     private const VoyageCoastRevision WriteVersion = VoyageCoastRevision.WindowWatch;
     internal const int CloudWallSchemaVersion = 3;
+    internal const int CloudWallFormationSchemaVersion = 4;
     private static readonly TimeSpan FileGateTimeout = TimeSpan.FromSeconds(2);
     private static readonly JsonSerializerOptions Format = new()
     {
@@ -132,7 +133,12 @@ public sealed class VoyageStorage
     {
         using var stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None);
         // Older strict readers recognize this header before inspecting the expanded weather state.
-        int? schema = snapshot.Environment.CloudWall == null ? null : CloudWallSchemaVersion;
+        int? schema = snapshot.Environment.CloudWall switch
+        {
+            null => null,
+            { FormationSeconds: > 0 } => CloudWallFormationSchemaVersion,
+            _ => CloudWallSchemaVersion
+        };
         JsonSerializer.Serialize(stream, new Envelope(schema, WriteVersion, snapshot), Format);
         if (stream.Length > MaximumSaveBytes)
             throw new InvalidDataException("The voyage snapshot exceeds its storage limit.");
@@ -168,11 +174,14 @@ public sealed class VoyageStorage
         if (number != (int)VoyageCoastRevision.OriginalWatch && number != (int)WriteVersion)
             return Result(source, VoyageLoadStatus.UnsupportedVersion, number, "Unsupported snapshot version.");
         var envelope = JsonSerializer.Deserialize<Envelope>(json, Format);
-        if (envelope.SchemaVersion is { } schema && schema != CloudWallSchemaVersion)
+        if (envelope.SchemaVersion is { } schema && schema is not (CloudWallSchemaVersion or CloudWallFormationSchemaVersion))
             return Result(source, VoyageLoadStatus.UnsupportedVersion, schema, "Unsupported snapshot schema.");
         if (envelope.Snapshot == null)
             throw new InvalidDataException("The voyage snapshot body is missing.");
         VoyageSnapshotValidation.ValidateStructure(envelope.Snapshot);
+        bool formingRecord = envelope.Snapshot.Environment.CloudWall is { FormationSeconds: > 0 };
+        if (formingRecord != (envelope.SchemaVersion == CloudWallFormationSchemaVersion))
+            throw new InvalidDataException("The cloud-wall formation duration does not match the snapshot schema.");
         return PrepareCandidate(source, envelope);
     }
 
@@ -202,7 +211,7 @@ public sealed class VoyageStorage
             if ((legacyKey || schemaKey) && reader.TokenType == JsonTokenType.Number && reader.TryGetInt64(out long number))
             {
                 if (legacyKey) version = number;
-                if (number > (legacyKey ? (int)WriteVersion : CloudWallSchemaVersion))
+                if (number > (legacyKey ? (int)WriteVersion : CloudWallFormationSchemaVersion))
                 {
                     version = number;
                     return;

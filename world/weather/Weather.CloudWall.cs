@@ -4,7 +4,7 @@ using Watcher.Domain.Weather;
 
 public partial class Weather
 {
-    public const float DefaultCloudWallDistanceMeters = 6000f;
+    public const float DefaultCloudWallDistanceMeters = 8000f;
     public const float DefaultCloudWallSpeedMetersPerSecond = 8f;
     private const float LightningDepthMeters = 1800f;
     private static readonly StringName WallFrontUniform = "cloud_wall_front";
@@ -12,9 +12,10 @@ public partial class Weather
     private SquallFront _wall;
     internal event Action CloudWallChanged;
     public bool CloudWallActive => _wall != null;
+    public float CloudWallStrength => _wall?.Strength ?? 0f;
     public float CloudWallFromDegrees => _wall?.FromDegrees ?? throw new InvalidOperationException("This station has no cloud wall.");
 
-    /// <summary>Positive distance places the front upwind of this station. Negative distance starts inside the wall.</summary>
+    /// <summary>A positive distance grows the shelf as it approaches. Zero or negative distance starts with a mature front.</summary>
     public void StartCloudWall(float distanceMeters = DefaultCloudWallDistanceMeters,
         float speedMetersPerSecond = DefaultCloudWallSpeedMetersPerSecond, int? seed = null)
     {
@@ -33,10 +34,14 @@ public partial class Weather
     private void InstallCloudWall(SquallFront wall)
     {
         if (_skyReflection == null) throw new InvalidOperationException("Cloud-wall playback requires an initialized weather station.");
+        bool visibleChange = CloudWallStrength > 0f || wall is { Strength: > 0f };
         _wall = wall;
         PublishCloudWallParameters();
-        InvalidateCloudMaps();
-        _directionalSky?.Invalidate();
+        if (visibleChange)
+        {
+            InvalidateCloudMaps();
+            _directionalSky?.Invalidate();
+        }
         RefreshAir();
     }
 
@@ -58,7 +63,7 @@ public partial class Weather
         if (_wall != null)
         {
             double plane = _wall.PlaneMetres - _wall.East * (double)_voyageOrigin.X - _wall.South * (double)_voyageOrigin.Y;
-            front = new(_wall.East, _wall.South, (float)Math.Clamp(plane * 0.001d, -float.MaxValue, float.MaxValue), 1f);
+            front = new(_wall.East, _wall.South, (float)Math.Clamp(plane * 0.001d, -float.MaxValue, float.MaxValue), _wall.Strength);
             motion = new(_voyageOrigin.X * WeatherKilometresPerMetre, _voyageOrigin.Y * WeatherKilometresPerMetre,
                 _wall.AnimationSeconds, _wall.Phase);
         }
@@ -95,11 +100,12 @@ public partial class Weather
     }
 
     internal VoyageCloudWallState CaptureCloudWall() => _wall == null ? null :
-        new(_wall.FromDegrees, _wall.InitialPlaneMetres, _wall.SpeedMetresPerSecond, _wall.Seed, _wall.AgeSeconds);
+        new(_wall.FromDegrees, _wall.InitialPlaneMetres, _wall.SpeedMetresPerSecond, _wall.Seed, _wall.AgeSeconds, _wall.FormationSeconds);
 
     internal void RestoreCloudWall(VoyageCloudWallState saved)
     {
         if (saved == null) ClearCloudWall();
-        else InstallCloudWall(new(saved.FromDegrees, saved.InitialPlaneMeters, saved.SpeedMetersPerSecond, saved.Seed, saved.AgeSeconds));
+        else InstallCloudWall(new(saved.FromDegrees, saved.InitialPlaneMeters, saved.SpeedMetersPerSecond, saved.Seed,
+            saved.AgeSeconds, saved.FormationSeconds));
     }
 }

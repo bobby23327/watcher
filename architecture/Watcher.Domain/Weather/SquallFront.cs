@@ -6,6 +6,9 @@ namespace Watcher.Domain.Weather;
 public sealed class SquallFront
 {
     public const float AnimationPeriodSeconds = 4096f;
+    public const double FullFormationSeconds = 90d;
+    private const double FormationFractionOfApproach = 0.25d;
+    private const int GustsPerPeriod = 128;
     private const double KilometresPerMetre = 0.001d;
     private const double BroadBendMetres = 320d, LocalBendMetres = 120d;
     private const double BroadFrequency = 0.69d, LocalFrequency = 2.05d;
@@ -13,6 +16,9 @@ public sealed class SquallFront
     private const double CoverStartsMetres = -80d, FullCoverMetres = 240d;
     private const double GustBeginsMetres = -490d, GustArrivesMetres = -60d;
     private const double RainBeginsMetres = 110d, RainCoreMetres = 760d;
+    private const float InteriorWindTrough = 13f, InteriorWindRange = 16f, LeadingGustBoost = 7f;
+    private const float RainBandTrough = 22f, RainBandRange = 48f;
+    private double _slowBandPhase, _gustBandPhase;
     public float FromDegrees { get; }
     public float East { get; }
     public float South { get; }
@@ -21,16 +27,21 @@ public sealed class SquallFront
     public float Phase { get; }
     public double InitialPlaneMetres { get; private set; }
     public double AgeSeconds { get; private set; }
+    public double FormationSeconds { get; }
+    public float Strength { get; private set; }
     public double PlaneMetres => InitialPlaneMetres + AgeSeconds * SpeedMetresPerSecond;
-    public float AnimationSeconds => (float)(AgeSeconds % AnimationPeriodSeconds);
+    public float AnimationSeconds { get; private set; }
 
-    public SquallFront(float fromDegrees, double initialPlaneMetres, float speedMetresPerSecond, int seed, double ageSeconds = 0)
+    public SquallFront(float fromDegrees, double initialPlaneMetres, float speedMetresPerSecond, int seed,
+        double ageSeconds = 0, double formationSeconds = 0)
     {
         if (!float.IsFinite(fromDegrees) || fromDegrees is < 0 or >= 360)
             throw new ArgumentOutOfRangeException(nameof(fromDegrees));
         if (!double.IsFinite(initialPlaneMetres)) throw new ArgumentOutOfRangeException(nameof(initialPlaneMetres));
         if (!float.IsFinite(speedMetresPerSecond) || speedMetresPerSecond <= 0)
             throw new ArgumentOutOfRangeException(nameof(speedMetresPerSecond));
+        if (!double.IsFinite(formationSeconds) || formationSeconds < 0) throw new ArgumentOutOfRangeException(nameof(formationSeconds));
+        FormationSeconds = formationSeconds;
         (FromDegrees, InitialPlaneMetres, SpeedMetresPerSecond, Seed) = (fromDegrees, initialPlaneMetres, speedMetresPerSecond, seed);
         var (sine, cosine) = double.SinCosPi(fromDegrees / 180d);
         (East, South) = (-(float)sine, (float)cosine);
@@ -42,7 +53,8 @@ public sealed class SquallFront
         float distanceMetres, float speedMetresPerSecond, int seed)
     {
         if (!float.IsFinite(distanceMetres)) throw new ArgumentOutOfRangeException(nameof(distanceMetres));
-        var front = new SquallFront(fromDegrees, 0, speedMetresPerSecond, seed);
+        double duration = Math.Min(FullFormationSeconds, Math.Max(0d, distanceMetres) * FormationFractionOfApproach / speedMetresPerSecond);
+        var front = new SquallFront(fromDegrees, 0, speedMetresPerSecond, seed, formationSeconds: duration);
         // Anchor the curved lip itself at the requested distance, including its bend at this longitude.
         front.InitialPlaneMetres = -front.DepthMetres(eastMetres, southMetres) - distanceMetres;
         return front;
@@ -54,6 +66,12 @@ public sealed class SquallFront
         if (!double.IsFinite(seconds) || seconds < 0 || !double.IsFinite(InitialPlaneMetres + age * SpeedMetresPerSecond))
             throw new ArgumentOutOfRangeException(nameof(seconds));
         AgeSeconds = age;
+        Strength = age >= FormationSeconds ? 1f : Smooth(0d, FormationSeconds, age);
+        double cyclicSeconds = age % AnimationPeriodSeconds;
+        AnimationSeconds = (float)cyclicSeconds;
+        double drift = Math.Tau * cyclicSeconds / AnimationPeriodSeconds;
+        _slowBandPhase = Phase * Math.Tau + 11 * drift;
+        _gustBandPhase = Phase * Math.Tau - GustsPerPeriod * drift;
     }
 
     private double AlongKm(double eastMetres, double southMetres) =>
@@ -79,9 +97,9 @@ public sealed class SquallFront
     {
         ValidateChartPoint(eastMetres, southMetres);
         double plane = PlaneDepth(eastMetres, southMetres);
-        if (plane + MaximumBendMetres <= CoverStartsMetres) return 0f;
-        if (plane - MaximumBendMetres >= FullCoverMetres) return 1f;
-        return Cover(plane + BendMetres(AlongKm(eastMetres, southMetres)));
+        if (Strength == 0 || plane + MaximumBendMetres <= CoverStartsMetres) return 0f;
+        if (plane - MaximumBendMetres >= FullCoverMetres) return Strength;
+        return Strength * Cover(plane + BendMetres(AlongKm(eastMetres, southMetres)));
     }
 
     /// <summary>Conservatively includes every gust which could reach the given chart-space disk.</summary>
@@ -89,6 +107,7 @@ public sealed class SquallFront
     {
         ValidateChartPoint(eastMetres, southMetres);
         if (!double.IsFinite(radiusMetres) || radiusMetres < 0) throw new ArgumentOutOfRangeException(nameof(radiusMetres));
+        if (Strength == 0f) return false;
         double reach = radiusMetres * (Math.Abs(East) + Math.Abs(South));
         double plane = PlaneDepth(eastMetres, southMetres);
         if (plane + reach + MaximumBendMetres <= GustBeginsMetres) return false;
@@ -102,7 +121,7 @@ public sealed class SquallFront
     {
         var wind = SampleWind(air.Wind, eastMetres, southMetres, out double depth, out float band);
         float rain = depth <= RainBeginsMetres ? air.RainRate :
-            Math.Max(air.RainRate, Smooth(RainBeginsMetres, RainCoreMetres, depth) * (34 + 28 * band));
+            Math.Max(air.RainRate, Strength * Smooth(RainBeginsMetres, RainCoreMetres, depth) * (RainBandTrough + RainBandRange * band));
         return new(wind, rain);
     }
 
@@ -112,17 +131,20 @@ public sealed class SquallFront
     private WindReading SampleWind(WindReading wind, double eastMetres, double southMetres, out double depth, out float band)
     {
         ValidateChartPoint(eastMetres, southMetres);
-        depth = PlaneDepth(eastMetres, southMetres);
+        double normalMetres = East * eastMetres + South * southMetres;
+        depth = PlaneMetres - normalMetres;
         band = 0f;
-        if (depth <= GustBeginsMetres - MaximumBendMetres) return wind;
+        if (Strength == 0f || depth <= GustBeginsMetres - MaximumBendMetres) return wind;
         double along = AlongKm(eastMetres, southMetres);
         depth += BendMetres(along);
-        float gust = Smooth(GustBeginsMetres, GustArrivesMetres, depth);
+        float gust = Strength * Smooth(GustBeginsMetres, GustArrivesMetres, depth);
         if (gust == 0) return wind;
         float surge = 1f - Smooth(150d, 1900d, depth);
-        double drift = Math.Tau * AnimationSeconds / AnimationPeriodSeconds;
-        band = (float)(0.5 + 0.5 * Math.Sin(along * 1.8 + Phase * Math.Tau + 11 * drift));
-        float outflowSpeed = 18 + 8 * surge + 3 * band;
+        double slow = Math.Sin(along * 1.8 + _slowBandPhase);
+        // Gusts cross a fixed point about every 32 s; the sub-kilometre band travels with the outflow.
+        double passing = Math.Sin(normalMetres * 0.01 + along * 1.45 + _gustBandPhase + 0.65 * slow);
+        band = (float)(0.5 + 0.5 * (0.77 * passing + 0.23 * slow));
+        float outflowSpeed = InteriorWindTrough + LeadingGustBoost * surge + InteriorWindRange * band;
         var outflow = new WindReading(FromDegrees, Math.Max(wind.Speed, outflowSpeed));
         return wind.BlendTo(outflow, gust);
     }
