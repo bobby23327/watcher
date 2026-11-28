@@ -27,7 +27,7 @@
 | `world/weather/`（海面、岸浪与潮池） | `FftSea*`、`Ocean*`、`WaveParticles*`、`ShoreBreaker*`、`FoamTransport`、`TidePool*`、`SeaReflection*`、`Horizon` | [海面、海岸与潮池](guides/coast.md) · [群岛航行](guides/voyage.md) | [FftSeaTransformTest](../tests/FftSeaTransformTest.cs) · [SwellShelterTest](../tests/SwellShelterTest.cs) · [TidePoolRendering](../tests/TidePoolRendering.cs) |
 | `world/weather/`（雨、飞沫、风与水下） | `LayeredRain`、`fog/`、`rain_surfaces/`、`shore_impact/`、`Spindrift`、`wind/`、`submersion/`、`wading/` | [风雨、飞沫与镜头](guides/storm-effects.md) · [海岸](guides/coast.md) | [LayeredRainTest](../tests/LayeredRainTest.cs) · [ShoreSpraySharedViewTest](../tests/ShoreSpraySharedViewTest.cs) · [WetLensRender](../tests/WetLensRender.cs) |
 | `world/weather/gulls/` | 银鸥栖位、滑翔避障决策与距离分档 | [岛体与资产](guides/assets.md#海鸥飞行与表现) | [GullRigTest](../tests/GullRigTest.cs) · [GullFlightTest](../tests/GullFlightTest.cs) |
-| `tools/` | Godot 启动脚本、文档检查脚本、配对性能采帧与截图分析脚本 | [构建与验证](validation.md#辅助脚本tools) · [性能复测](guides/performance.md) | `& .\tools\check_docs.ps1` |
+| `tools/` | Godot 启动、按需验证、worktree 状态、配对性能采帧与截图分析 | [构建与验证](validation.md#辅助脚本tools) · [性能复测](guides/performance.md) | `& .\tools\validate.ps1 -Step Docs` |
 
 ## 二、跨模块契约、节点组与运行配置速查
 
