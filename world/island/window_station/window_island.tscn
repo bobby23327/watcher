@@ -5,6 +5,8 @@
 [ext_resource type="Material" path="res://world/island/window_station/limestone.tres" id="rock"]
 [ext_resource type="Resource" path="res://world/interaction/shore_stone.tres" id="ground"]
 [ext_resource type="Resource" path="res://world/interaction/wood.tres" id="wood"]
+[ext_resource type="Script" path="res://world/lighting/skylight/TerrainSkylight.cs" id="skylight"]
+[ext_resource type="Resource" path="res://world/island/window_station/terrain_skylight.res" id="skylight_data"]
 
 [node name="BasaltIsland" type="Node3D"]
 script = ExtResource("island")
@@ -15,3 +17,10 @@ Timber = ExtResource("wood")
 Structures = ExtResource("structures")
 
 [node name="Geology" type="Node3D" parent="."]
+
+[node name="TerrainSkylight" type="Node" parent="."]
+script = ExtResource("skylight")
+Data = ExtResource("skylight_data")
+ReceiverRoots = Array[NodePath]([NodePath("Geology/DissectedObservatoryHead"), NodePath("Geology/TidalOverhang"), NodePath("Geology/BackOfGrotto"), NodePath("Geology/TideMouthTooth"), NodePath("StationStructures/TidalPassage"), NodePath("StationStructures/TidalPassageWeatheredRim"), NodePath("StationStructures/TidalRefugeRock")])
+OccluderRoots = Array[NodePath]([NodePath("Geology"), NodePath("StationStructures/TidalPassage"), NodePath("StationStructures/TidalPassageWeatheredRim"), NodePath("StationStructures/TidalRefugeRock")])
+TexelMeters = 0.4

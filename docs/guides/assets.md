@@ -30,6 +30,25 @@
 | [模型挡浪](../tasks/swell-runtime.md) | 岛岸、码头和防波墩会削弱背侧涌浪。给网格或其父节点添加 `wave_barrier` 组即可接入。模型移动、开缺口或被水淹没后，涌浪按距离逐步传入背侧。[防波墩实机对照](../media/breakwater-swell.mp4) |
 | [海鸥](../../world/weather/Gulls.cs) | 银鸥按局部风、坡面升力与六个可见近邻飞行，沿崖或塔身滑翔，靠近栏杆和岩台时检查实际净空。近场巡岛玩家能引起注视与连锁惊飞。[动画与模拟说明](#海鸥飞行与表现) · [蒙皮与接地回归](../../tests/GullRigTest.cs) · [飞行与撤离回归](../../tests/GullFlightTest.cs) |
 
+## 地形天光遮蔽
+
+WATCH 潮洞与 Kittiwake 近景岸坡（含栈桥下的遮蔽）使用同一套[地形光照装配](../../world/lighting/skylight/TerrainSkylight.cs)。烘焙器从接收面的 `UV2` 采样，向上半球发射按入射角加权的射线，用完整的静态三角网格判断遮挡。它保存的是线性 R8 天光可见度。贴图和网格随近景场景预读、装配及释放，查询使用表面 UV，原点迁移无需重算。远景代理继续使用自己的材质和网格。
+
+天空及天气实时决定漫射的亮度、颜色与云墙的局部变化。[着色接口](../../world/lighting/skylight/terrain_skylight.gdshaderinc)用几何可见度调制该漫射输入，实灯和日月直射继续在各自的光路中着色。略微遮挡的开阔面保持原亮度，遮蔽深处留有 11% 的漫射底光，近似首版烘焙省略的反弹。扩展天光方向或反弹时，可在现有资源中新增可选数据并复用 `UV2` 和漫射接口。
+
+1. 给独立的近景地形场景加一个名为 `TerrainSkylight` 的直接子节点并绑定对应脚本。用 `ReceiverRoots` 指定接收网格，用 `OccluderRoots` 指定同一场景里参与遮挡的静态岩体、地面和固定结构。遮挡范围应包含接缝另一侧会挡住天光的网格。
+2. 地形材质包含着色接口，在 `fragment()` 给 `IRRADIANCE` 赋值 `terrain_skylight(UV2, sky_fill)`。已有自定义天空漫射的材质传入当前的 `sky_fill`。使用 Godot 环境光的材质传入 `vec4(0.0)`。导入的地形可用 Godot 的「静态光照贴图」生成 UV2 并保留 LOD 和阴影网格。生成式网格由烘焙器按 `TexelMeters` 展开。
+3. 从 worktree 根目录运行通用烘焙命令。第一次指定输出 `.res` 路径，并把文件赋给节点的 `Data`。以后修改网格、UV2 或静态遮挡时重新运行，命令从 `Data` 读取输出路径。
+
+```powershell
+& .\tools\godot.ps1 --headless --editor --build-solutions --quit
+& .\tools\godot.ps1 --headless --script res://world/lighting/skylight/authoring/BakeTerrainSkylight.cs '--' res://world/island/window_station/window_island.tscn
+& .\tools\godot.ps1 --headless --script res://world/lighting/skylight/authoring/BakeTerrainSkylight.cs '--' res://world/voyage/island/kittiwake_coast.tscn
+& .\tools\godot.ps1 --rendering-driver d3d12 --resolution 864x486 --audio-driver Dummy --fixed-fps 60 --script res://tests/TerrainSkylightRender.cs '--' --capture
+```
+
+回归逐段比对 WATCH 的洞口、洞中、避潮台和开阔坡面，并使用实际航行原点和近景分区槽对照 Kittiwake 原点迁移前后的首帧。[图像回归](../../tests/TerrainSkylightRender.cs) · [航行流送](voyage.md#流送缓存与原点迁移)
+
 ## 双岛小区与装置预留
 
 穿空巨壁之前的 WATCH 版本用港湾检修坪、东坡石台、北岬风口、灯塔和西鞍草凹串起主岛巡检路。以下资源记录那一版的装配与检查入口。

@@ -10,6 +10,10 @@
 
 [ext_resource type="Resource" path="res://world/interaction/wood.tres" id="footfalls"]
 
+[ext_resource type="Script" path="res://world/lighting/skylight/TerrainSkylight.cs" id="skylight"]
+
+[ext_resource type="Resource" path="res://world/voyage/island/kittiwake_skylight.res" id="skylight_data"]
+
 [sub_resource type="BoxShape3D" id="LandingDeckShape"]
 size = Vector3(2.4, 0.18, 16.5)
 
@@ -38,6 +42,12 @@ size = Vector3(0.044, 2.22, 0.54)
 [node name="BakedCoastalRelief" parent="." groups=["sea_reflection_occluder"] instance=ExtResource("mesh")]
 
 [node name="CoastalHabitat" parent="." instance=ExtResource("habitat")]
+
+[node name="TerrainSkylight" type="Node" parent="."]
+script = ExtResource("skylight")
+Data = ExtResource("skylight_data")
+ReceiverRoots = Array[NodePath]([NodePath("BakedCoastalRelief")])
+OccluderRoots = Array[NodePath]([NodePath("BakedCoastalRelief"), NodePath("TimberLanding")])
 
 [node name="BakedCoastalCollision" type="StaticBody3D" parent="." groups=["island_walkable"]]
 

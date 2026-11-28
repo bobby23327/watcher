@@ -1,4 +1,6 @@
 shader_type spatial;
+
+#include "res://world/lighting/skylight/terrain_skylight.gdshaderinc"
 #define HABITAT_DATUM
 #define LOCAL_ROCK_GROWTH
 uniform vec2 swell_heading;
@@ -21,6 +23,7 @@ void fragment() {
     float joint = 1.0 - smoothstep(0.03, 0.15, abs(fract(site.y * 1.3 + 0.45 * colony_patch(site)) - 0.5));
     ALBEDO = COLOR.rgb;
     ROUGHNESS = 0.85;
+    IRRADIANCE = terrain_skylight(UV2, vec4(0.0));
     living_rock(site, n, joint, 0.0, false, ALBEDO, ROUGHNESS, NORMAL, habitat_to_view);
     if (n.y > 0.70 && site.y < 2.3) grade_sediment(site, n, coast_deposits(site.xz).g, colony_patch(site), ALBEDO, ROUGHNESS);
 }

@@ -3,6 +3,7 @@ extends RefCounted
 const Fabric = preload("res://prototypes/twin_review/structure_fabric.gd")
 const Walks = preload("res://prototypes/twin_review/structure_walks.gd")
 const Lighthouse = preload("res://prototypes/twin_review/structure_lighthouse.gd")
+const RefugeFinish = preload("res://world/lighting/skylight/vertex_pigment.tres")
 const MAST_HEIGHT := 11.4
 const OBSERVATORY_RADIUS := 2.65
 enum TrailStyle { PAVED, ROCK_CUT }
@@ -16,6 +17,8 @@ static func build(parent: Node3D, layout: Dictionary, style: TrailStyle, rock: M
 
 static func build_watch_station(parent: Node3D, layout: Dictionary, rock: Material, entrance: Vector3) -> void:
 	var site := _build_coastal_walks(parent, layout, TrailStyle.ROCK_CUT, rock)
+	var refuge := site.get_node("TidalRefugeRock") as MeshInstance3D
+	refuge.material_override = RefugeFinish
 	var summit: PackedVector3Array = layout.summit_route
 	var porch := PackedVector3Array([summit[-1], entrance])
 	Walks.branch(site, porch, Walks.SUMMIT_WIDTH, Walks.Surface.TOWER, "PorchApproach")

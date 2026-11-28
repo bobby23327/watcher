@@ -110,6 +110,6 @@ void fragment() {
 	}
 	land_sun_visibility = surface_directional_transmission(world, solar_direction);
 	land_specular = SPECULAR;
-	IRRADIANCE = land_sky_fill(NORMAL, INV_VIEW_MATRIX, world);
+	IRRADIANCE = terrain_skylight(UV2, land_sky_fill(NORMAL, INV_VIEW_MATRIX, world));
 #endif
 }

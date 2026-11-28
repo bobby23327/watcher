@@ -1,0 +1,6 @@
+[gd_resource type="ShaderMaterial" format=3]
+
+[ext_resource type="Shader" path="res://world/lighting/skylight/vertex_pigment.gdshader" id="1"]
+
+[resource]
+shader = ExtResource("1")
