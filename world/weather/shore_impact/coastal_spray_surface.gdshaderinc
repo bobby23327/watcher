@@ -374,9 +374,11 @@ SprayDrawPose project_mist(MistPose mist, vec2 uv, mat3 frame, mat4 view, mat4 p
 }
 
 SprayDrawPose project_spray(vec3 origin, vec3 outward, SprayInstance strike, inout vec2 mesh_uv, int vertex_id, vec2 cell,
-        mat4 view, mat4 inv_view, mat4 projection, mat4 inv_projection) {
+        mat4 view, mat4 inv_view, mat4 projection, mat4 inv_projection, out float root_stretch_m) {
+    root_stretch_m = 0.0;
     mat3 frame = shore_spray_frame(outward);
-    if (lane == SURGE_WATER_BODY) return project_water_body(origin, outward, strike.age, vertex_id, frame, view, projection, mesh_uv);
+    if (lane == SURGE_WATER_BODY)
+        return project_water_body(origin, outward, strike.age, vertex_id, frame, view, projection, mesh_uv, root_stretch_m);
     if (lane == SURGE_FOAM_CARD)
         return project_foam_card(origin, outward, strike.age, (vertex_id - BODY_VERTICES) / 4 - MAX_RIM_DROPS, mesh_uv, inv_view, view, projection);
     if (lane == SURGE_RIM_DROP) {
@@ -470,7 +472,8 @@ void vertex() {
             vec2 uv = surge_sheet() ? surge_cutout_uv(VERTEX_ID % SHEET_VERTEX_COUNT) : (lane == SPRAY_COLUMN ? UV : UV2);
             bool square_card = panel == TALL_SPRAY_PANEL || panel == CLIFF_SPUME_PANEL;
             if (square_card) uv = square_spray_uv(VERTEX_ID);
-            SprayDrawPose pose = project_spray(origin, outward, strike, uv, VERTEX_ID, source.custom.xy, VIEW_MATRIX, INV_VIEW_MATRIX, PROJECTION_MATRIX, INV_PROJECTION_MATRIX);
+            SprayDrawPose pose = project_spray(origin, outward, strike, uv, VERTEX_ID, source.custom.xy, VIEW_MATRIX,
+                    INV_VIEW_MATRIX, PROJECTION_MATRIX, INV_PROJECTION_MATRIX, UV2.y);
             UV = uv;
             if (!square_card && (water_sheet() || lane == SURGE_WATER_BODY))
                 UV2.x = crest_lace_layer(source.custom.xy, strike.record.contact.x, lane == SURGE_FOAM_CARD ? card : panel + int(lane == SURGE_FLANK));
@@ -765,13 +768,14 @@ vec3 relit_spray_normal(vec3 relief) {
 float spray_water_contact_alpha() {
     float clearance = spray_contact_or_mist_center.w;
 #ifndef COASTAL_HALF_PASS
-    if (use_spray_history && surge_sheet() && clearance < CURTAIN_CONTACT_REFINE_M.y) {
+    if (use_spray_history && (surge_sheet() || lane == SURGE_WATER_BODY) && clearance < CURTAIN_CONTACT_REFINE_M.y) {
         // Close to the waves, interpolated vertex heights can leave opaque coverage right at the hardware depth cut.
         vec3 coast = spray_contact_or_mist_center.xyz;
         float sampled_clearance = coast.y - spray_water_height(coast.xz);
         float vertex_weight = smoothstep(CURTAIN_CONTACT_REFINE_M.x, CURTAIN_CONTACT_REFINE_M.y, clearance);
         float refined = mix(min(clearance, sampled_clearance), clearance, vertex_weight);
-        return smoothstep(CURTAIN_WATER_FADE_M.x, CURTAIN_WATER_FADE_M.y, refined);
+        vec2 fade_m = lane == SURGE_WATER_BODY ? BODY_WATER_FADE_M : CURTAIN_WATER_FADE_M;
+        return smoothstep(fade_m.x, fade_m.y, refined);
     }
 #endif
     return smoothstep(-0.09, surge_sheet() ? 0.36 : 0.12, clearance);
@@ -887,7 +891,7 @@ void fragment() {
     vec3 sky_up = mat3(VIEW_MATRIX) * WORLD_UP;
     if (lane == SURGE_WATER_BODY) {
         if (!FRONT_FACING) discard;
-        BodySurface body = breaker_surface(VIEW, UV, UV2.x);
+        BodySurface body = breaker_surface(VIEW, UV, UV2.x, UV2.y);
         ALPHA = body_coverage(body.opacity, SCREEN_UV, VERTEX.z, INV_PROJECTION_MATRIX);
         NORMAL = body.normal;
         ALBEDO = body.color;

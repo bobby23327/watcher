@@ -4,6 +4,8 @@ const vec2 BREAKER_DEPTH_M = vec2(0.62, 3.10);
 const float LIP_DEPTH_FRACTION = 0.40;
 const vec2 BODY_ROOT_BLEND_V = vec2(0.05, 0.23);
 const float BODY_ROOT_OVERLAP_M = 0.24;
+const float DRAINING_FILM_DEPTH_M = 0.30;
+const vec2 BODY_WATER_FADE_M = vec2(0.0, 0.16);
 const float WATER_FRESNEL_F0 = 0.0204;
 
 int mirrored_body_vertex(int index) {
@@ -40,7 +42,8 @@ vec2 body_water_contact(vec3 coast, float atlas_v, float launch_m, float height_
     return vec2(y, y - water_m);
 }
 
-SprayDrawPose project_water_body(vec3 origin, vec3 outward, float age, int index, mat3 frame, mat4 view, mat4 projection, out vec2 atlas_uv) {
+SprayDrawPose project_water_body(vec3 origin, vec3 outward, float age, int index, mat3 frame, mat4 view, mat4 projection,
+        out vec2 atlas_uv, out float stretch_m) {
     bool mirror = surge_side() < 0.0;
     if (mirror) index = mirrored_body_vertex(index);
     vec3 rows = surge_pose_rows(life);
@@ -57,6 +60,7 @@ SprayDrawPose project_water_body(vec3 origin, vec3 outward, float age, int index
     coast = keep_surge_off_rock(coast);
     vec2 dimensions = surge_dimensions();
     vec2 contact = body_water_contact(coast, parcel.y, coast.y - offset.y, dimensions.y);
+    stretch_m = max(0.0, coast.y - contact.x - BODY_ROOT_OVERLAP_M);
     coast.y = contact.x;
     vec3 point = (view * inverse(coast_from_world) * vec4(coast, 1.0)).xyz;
     normal /= vec3(dimensions, depth_m);
@@ -90,7 +94,7 @@ BreakerSkin breaker_skin(vec2 uv, AdvectedSprayFrames frames, float thickness, f
     return BreakerSkin(foam, coverage, slope);
 }
 
-BodySurface breaker_surface(vec3 view_dir, vec2 atlas_uv, float layer) {
+BodySurface breaker_surface(vec3 view_dir, vec2 atlas_uv, float layer, float root_stretch_m) {
     vec3 optical_normal = spray_uv_or_mist_radii;
     float thickness = clamp(length(optical_normal), 0.01, 1.0);
     vec3 normal = optical_normal / thickness;
@@ -104,10 +108,12 @@ BodySurface breaker_surface(vec3 view_dir, vec2 atlas_uv, float layer) {
     normal = normalize(normal + perturb - normal * dot(perturb, normal));
     float cosine = clamp(abs(dot(normal, view_dir)), 0.0, 1.0);
     float fresnel = WATER_FRESNEL_F0 + (1.0 - WATER_FRESNEL_F0) * pow(1.0 - cosine, 5.0);
-    float extinction = 1.0 - exp(-1.35 * thickness / max(0.25, cosine));
+    // The same water spreads over a longer curtain as the trough exposes the root.
+    float liquid = DRAINING_FILM_DEPTH_M / (DRAINING_FILM_DEPTH_M + root_stretch_m);
+    float extinction = 1.0 - exp(-1.35 * thickness * liquid / max(0.25, cosine));
     vec3 water = mix(vec3(0.055, 0.19, 0.20), vec3(0.34, 0.54, 0.51), fresnel + 0.28 * (1.0 - extinction));
     return BodySurface(mix(water, vec3(0.85, 0.88, 0.87), skin.foam), normal,
-        skin.coverage * mix(max(fresnel, extinction), 0.89, skin.foam), skin.foam, positive, negative);
+        skin.coverage * liquid * mix(max(fresnel, extinction), 0.89, skin.foam), skin.foam, positive, negative);
 }
 
 vec3 breaker_light(vec3 normal, vec3 view_dir, vec3 light_dir, float foam) {

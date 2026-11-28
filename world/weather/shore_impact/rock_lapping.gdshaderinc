@@ -37,10 +37,15 @@ RockWash rock_lapping(vec3 section, vec2 p, vec2 parallax, float wave_y, float p
 	vec3 grain = lapping_grains(p, tangent, parallax, breath, pixel_m);
 	float rim = 1.0 - smoothstep(0.035, 0.25 + 0.09 * breath, distance_m);
 	float trail = (1.0 - smoothstep(0.12, width_m, distance_m)) * (0.46 + 0.34 * cos(ringing + 2.4 * grain.r));
-	float density = clamp(0.92 * rim + trail + 0.16 * breath, 0.0, 1.0);
+	// Draining water opens gaps between bubble clusters even at the foot of the rock.
+	float clusters = 0.5 + 0.5 * sin(phase * 1.7 + 3.0 * grain.r - 1.8 * breath);
+	float packing = smoothstep(0.23, 0.78, 0.48 * grain.g + 0.28 * grain.r + 0.24 * clusters);
+	float contact_foam = rim * mix(0.10 + 0.16 * breath, 1.0, packing);
+	float density = clamp(0.84 * contact_foam + trail * mix(0.28, 1.0, packing) + 0.12 * breath, 0.0, 1.0);
 	float aa = clamp(max(fwidth(grain.g), 0.065 + pixel_m), 0.065, 0.30);
 	float lace = smoothstep(1.0 - density - aa, 1.0 - density + aa, grain.g);
-	wash.foam = activity * max(rim * (0.52 + 0.30 * breath), lace * travel * (0.70 + 0.25 * breath));
+	float cover = max(contact_foam * (0.48 + 0.32 * breath), lace * travel * (0.70 + 0.25 * breath));
+	wash.foam = activity * cover * (1.0 - smoothstep(width_m, width_m + 0.15, distance_m));
 	wash.bubbles = travel * (1.0 - smoothstep(0.20, width_m + 0.15, distance_m)) * (0.15 + 0.46 * grain.b);
 	wash.feather = mix(1.0, 0.72 + 0.28 * smoothstep(0.0, 0.055, distance_m + 0.027 * (grain.r - 0.5)), activity);
 	return wash;

@@ -529,7 +529,7 @@ func add_root_test_water() -> MeshInstance3D:
 
 
 func check_body_waterline(water: MeshInstance3D, material: ShaderMaterial, age: float) -> bool:
-	var metrics := PackedVector2Array()
+	var metrics := PackedVector3Array()
 	for level: float in ROOT_WATER_LEVELS_M:
 		water.position.y = level - BODY_PROBE_VIEW_HEIGHT_M * 0.5
 		material.set_shader_parameter("fft_sea_field", uniform_sea_height(level))
@@ -541,12 +541,22 @@ func check_body_waterline(water: MeshInstance3D, material: ShaderMaterial, age: 
 		var sea_row := eye.unproject_position(Vector3(0.0, level, 0.0)).y
 		var meters_per_pixel := eye.size / image.get_height()
 		var gap := (sea_row - bounds.end.y) * meters_per_pixel
-		print("Closed water at %.2fs and sea level %.2fm: visible root gap %.2fm." % [age, level, gap])
+		var density := root_band_signal(image, bare, roundi(sea_row), roundi(1.0 / meters_per_pixel))
+		print("Closed water at %.2fs and sea level %.2fm: root gap %.2fm, bottom metre signal %.2f." % [age, level, gap, density])
 		save_optics_frame(image, "body-root-%.2f-%.2f" % [age, level])
 		if not bounds.has_area(): return false
-		metrics.append(Vector2(gap, bounds.position.y * meters_per_pixel))
+		metrics.append(Vector3(gap, bounds.position.y * meters_per_pixel, density))
 	return maxf(metrics[0].x, metrics[1].x) <= BODY_WATERLINE_TOLERANCE_M \
-		and absf(metrics[0].y - metrics[1].y) <= BODY_WATERLINE_TOLERANCE_M
+		and absf(metrics[0].y - metrics[1].y) <= BODY_WATERLINE_TOLERANCE_M \
+		and metrics[1].z > 0.0 and metrics[1].z < 0.45 * metrics[0].z
+
+
+func root_band_signal(frame: Image, bare: Image, water_row: int, rows: int) -> float:
+	var total := 0.0
+	for y in range(water_row - rows, water_row):
+		for x in frame.get_width():
+			total += absf(frame.get_pixel(x, y).get_luminance() - bare.get_pixel(x, y).get_luminance())
+	return total
 
 
 func check_crown_proportions() -> bool:

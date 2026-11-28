@@ -4,7 +4,7 @@ using System.Threading.Tasks;
 
 public partial class ShoreRockFilmTest : AsyncSceneTest
 {
-    private enum ProbeSurface { Rock, Beach, Islet, Wall, Drainage }
+    private enum ProbeSurface { Rock, Beach, Islet, Wall, Drainage, ReboundBoundary }
     private const float ImpactTime = 1f;
     private const float TransportStep = 0.125f;
     private const float SandSampleSeconds = 1f / 24f;
@@ -37,6 +37,14 @@ public partial class ShoreRockFilmTest : AsyncSceneTest
             vec2 p = center + vec2(index == 0 ? -1.18 : 1.18, 0);
             return islet_breaker(coast_impact(p, wave_clock), shore_wave_heading, 0.0);
         }
+        vec3 rebound_boundary_probe(int index) {
+            float offset = index == 0 ? -0.5 : (index == 1 ? -0.008 : (index == 2 ? 0.008 : 0.5));
+            vec2 p = probe_center + vec2(1.5 + offset, 2.2);
+            float fleck = 0.0;
+            float visible = swash_strike(p, 1.0, false, 0.01, fleck);
+            float nearest = wall_rebound(coast_impact(p, wave_clock));
+            return vec3(visible, coast_foam_deposit(p, wave_clock), nearest);
+        }
         vec3 drainage_probe(int index) {
             vec2 walls = vec2(0.0);
             if (index == 1) walls.x = 1.0;
@@ -57,6 +65,7 @@ public partial class ShoreRockFilmTest : AsyncSceneTest
             if (probe_surface == 1) COLOR.rgb = beach_probe(index);
             if (probe_surface == 2) COLOR.rgb = vec3(islet_probe(index));
             if (probe_surface == 4) COLOR.rgb = drainage_probe(index);
+            if (probe_surface == 5) COLOR.rgb = rebound_boundary_probe(index);
             if (probe_surface == 3) {
                 float sea_m = index == 0 ? 0.5 : (index == 1 ? 2.8 : (index == 2 ? -1.0 : 3.6));
                 COLOR.rgb = vec3(coast_foam_supply(coast_impact(probe_center + vec2(0, sea_m), wave_clock)));
@@ -79,6 +88,7 @@ public partial class ShoreRockFilmTest : AsyncSceneTest
         await CheckFilmErosion();
         await CheckWetFeedback();
         await CheckWallRebound();
+        await CheckReboundBoundary(footprints.Texture);
         await CheckSwashPhases();
         await CheckIsletWrap();
         using var noStrike = RecordedImpact(0);
@@ -253,6 +263,27 @@ public partial class ShoreRockFilmTest : AsyncSceneTest
         if (first.GetPixel(2, 0).R > 0.001f || last.GetPixel(3, 0).R > 0.001f)
             throw new InvalidOperationException("Wall rebound crossed inland or extended past its 3.5 m reach.");
         GD.Print($"Wall rebound, 0.5 m at +0.15 s / 2.8 m at +0.96 s: {toe:F3} / {outer:F3}.");
+    }
+
+    private async Task CheckReboundBoundary(Texture2D singleSource)
+    {
+        var footprints = new CoastalImpactFootprints();
+        footprints.Rebuild([Strike, Strike with { Position = Strike.Position + Vector2.Right * 2 }]);
+        _probe.SetShaderParameter("coastal_footprints", footprints.Texture);
+        _probe.SetShaderParameter("probe_surface", (int)ProbeSurface.ReboundBoundary);
+        using var image = await Probe(0.80f);
+        Color active = image.GetPixel(0, 0), left = image.GetPixel(1, 0), right = image.GetPixel(2, 0), quiet = image.GetPixel(3, 0);
+        if (left.B - right.B < 0.40f)
+            throw new InvalidOperationException($"Rebound probe missed the active-to-idle owner boundary: {left.B:F3}/{right.B:F3}.");
+        foreach (int channel in new[] { 0, 1 })
+        {
+            if (active[channel] < 0.65f || quiet[channel] > 0.01f || right[channel] < 0.15f ||
+                !(active[channel] > left[channel] && left[channel] > right[channel]) || left[channel] - right[channel] > 0.05f)
+                throw new InvalidOperationException($"Discontinuous rebound channel {channel}: {active}, {left}, {right}, {quiet}.");
+        }
+        GD.Print($"Rebound across 1.6 cm: nearest {left.B:F3}/{right.B:F3}, visible {left.R:F3}/{right.R:F3}, " +
+            $"foam supply {left.G:F3}/{right.G:F3}.");
+        _probe.SetShaderParameter("coastal_footprints", singleSource);
     }
 
     private async Task CheckIsletWrap()

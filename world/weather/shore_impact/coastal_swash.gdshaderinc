@@ -150,19 +150,10 @@ float lip_sun_occlusion(RollerRelief relief, vec2 p, float fleck, float footprin
 #endif
 
 float swash_strike(vec2 p, float depth, bool near_lip, float footprint_m, inout float fleck) {
-	CoastContact hit = coast_impact(p, wave_clock);
-	if (hit.kind == COAST_WALL && !hit.isolated_rock) {
-		float rebound = wall_rebound(hit);
-		if (rebound > 0.0 && !near_lip) fleck = swash_noise(p, wave_clock, footprint_m);
-		return rebound;
-	}
-	if (hit.isolated_rock) {
-		if (!near_lip) fleck = swash_noise(p, wave_clock, footprint_m);
-		return islet_breaker(hit, shore_wave_heading, 0.35 * fleck);
-	}
-	if (!near_lip || hit.energy <= 0.0) return 0.0;
+	if (!has_coast_foam_footprint(p)) return 0.0;
+	if (!near_lip) fleck = swash_noise(p, wave_clock, footprint_m);
 	float lip = smoothstep(SWASH_LIP_DEPTH_M.x, 0.09, depth) * (1.0 - smoothstep(0.27, SWASH_LIP_DEPTH_M.y, depth));
-	return lip * beach_front(hit, 0.32 * fleck) * smoothstep(0.0, 0.38, hit.age);
+	return filtered_coast_foam(p, wave_clock, fleck, lip, false);
 }
 
 SwashEdge water_swash(vec2 p, float water_column, float surveyed_column, float footprint_m, float range_m, SwashFlow flow) {

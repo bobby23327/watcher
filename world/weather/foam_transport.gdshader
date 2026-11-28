@@ -190,8 +190,7 @@ void fragment() {
 		float wet = smoothstep(0.0, 0.40, depth_m + surface.displacement.y);
 		float column = mean_y - bed.a + surface.displacement.y;
 		sand = sand_memory(column, bed.g, UV);
-		CoastContact strike = coast_impact(p, wave_clock);
-		float impact = strike.isolated_rock ? islet_breaker(strike, shore_wave_heading, 0.0) : coast_foam_supply(strike);
+		float impact = coast_foam_deposit(p, wave_clock);
 		float returning = coastal_returns(p, wave_clock, 0.0).z;
 		impact = max(impact, returning);
 		vec3 wall = rock_section(p, mean_y + surface.displacement.y);

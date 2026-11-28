@@ -1,4 +1,4 @@
-uniform sampler2D coastal_footprints : hint_default_black, repeat_disable, filter_nearest;
+uniform sampler2D coastal_footprints : hint_default_black, repeat_disable, filter_linear;
 uniform sampler2D coastal_impacts : hint_default_black, repeat_disable, filter_nearest;
 uniform vec2 shore_wave_heading = vec2(1.0, 0.0);
 
@@ -32,12 +32,13 @@ struct CoastContact {
 	vec2 rock_radius;
 };
 
-CoastContact coast_event_in_cell(vec2 p, vec2 sample_point, float clock) {
+vec4 coast_footprint(vec2 center) {
+	if (any(lessThan(center, vec2(0.0))) || any(greaterThanEqual(center, vec2(COAST_DOMAIN_M)))) return vec4(0.0);
+	return textureLod(coastal_footprints, center / COAST_DOMAIN_M, 0.0);
+}
+
+CoastContact coast_contact_from_footprint(vec2 p, vec2 center, vec4 footprint, float clock) {
 	CoastContact hit = CoastContact(0.0, 0.0, 0.0, COAST_BEACH, vec2(0.0), vec2(0.0), false, vec2(0.0));
-	vec2 grid = sample_point + COAST_DOMAIN_M * 0.5;
-	if (any(lessThan(grid, vec2(0.0))) || any(greaterThanEqual(grid, vec2(COAST_DOMAIN_M)))) return hit;
-	vec2 center = floor(grid) + 0.5;
-	vec4 footprint = textureLod(coastal_footprints, center / COAST_DOMAIN_M, 0.0);
 	if (footprint.r == 0.0) return hit;
 	vec2 encoded = round(footprint.rg * 255.0);
 	hit.isolated_rock = encoded.x < 0.5 * (COAST_OFFSET_BIAS + ISLET_OFFSET_BIAS);
@@ -52,6 +53,11 @@ CoastContact coast_event_in_cell(vec2 p, vec2 sample_point, float clock) {
 	hit.outward = direction / max(length(direction), 0.001);
 	if (hit.isolated_rock) hit.rock_radius = direction * ISLET_CENTER_RANGE_M;
 	return hit;
+}
+
+CoastContact coast_event_in_cell(vec2 p, vec2 sample_point, float clock) {
+	vec2 center = floor(sample_point + COAST_DOMAIN_M * 0.5) + 0.5;
+	return coast_contact_from_footprint(p, center, coast_footprint(center), clock);
 }
 
 CoastContact coast_impact(vec2 p, float clock) {
@@ -121,6 +127,50 @@ float coast_foam_supply(CoastContact hit) {
 	float along = dot(offset, vec2(hit.outward.y, -hit.outward.x));
 	float d = length(vec2(cross_shore * 1.15, along * 0.85));
 	return hit.energy * (1.0 - smoothstep(0.12, 1.0, t)) * (1.0 - smoothstep(0.35, radius, d));
+}
+
+// The filtered red channel only detects occupied neighbours. Source IDs are decoded at exact texel centres.
+bool has_coast_foam_footprint(vec2 p) {
+	vec2 grid = p + COAST_DOMAIN_M * 0.5;
+	if (any(lessThan(grid, vec2(-0.5))) || any(greaterThan(grid, vec2(COAST_DOMAIN_M + 0.5)))) return false;
+	return textureLod(coastal_footprints, grid / COAST_DOMAIN_M, 0.0).r > 0.0;
+}
+
+float coast_source_foam(CoastContact hit, float fleck, float lip, bool deposit) {
+	if (hit.energy <= 0.0) return 0.0;
+	if (hit.isolated_rock) return islet_breaker(hit, shore_wave_heading, 0.35 * fleck);
+	if (deposit) return coast_foam_supply(hit);
+	if (hit.kind == COAST_WALL) return wall_rebound(hit);
+	return lip * beach_front(hit, 0.32 * fleck) * smoothstep(0.0, 0.38, hit.age);
+}
+
+float filtered_coast_foam(vec2 p, float clock, float fleck, float lip, bool deposit) {
+	vec2 grid = p + COAST_DOMAIN_M * 0.5 - 0.5;
+	vec2 base = floor(grid) + 0.5;
+	vec2 blend = fract(grid);
+	vec4 previous_owner = vec4(-1.0);
+	float foam = 0.0, coverage = 0.0;
+	for (int i = 0; i < 4; i++) {
+		vec2 corner = vec2(float(i % 2), float(i / 2));
+		vec2 weight = mix(1.0 - blend, blend, corner);
+		if (weight.x * weight.y <= 0.0) continue;
+		vec4 footprint = coast_footprint(base + corner);
+		if (footprint.r == 0.0) continue;
+		// Offsets in adjacent texels differ even when they name the very same impact.
+		vec4 owner = vec4(round(footprint.rg * 255.0) + corner, footprint.ba);
+		if (any(notEqual(owner, previous_owner))) {
+			CoastContact hit = coast_contact_from_footprint(p, base + corner, footprint, clock);
+			foam = coast_source_foam(hit, fleck, lip, deposit);
+			previous_owner = owner;
+		}
+		coverage += weight.x * weight.y * foam;
+	}
+	return coverage;
+}
+
+float coast_foam_deposit(vec2 p, float clock) {
+	if (!has_coast_foam_footprint(p)) return 0.0;
+	return filtered_coast_foam(p, clock, 0.0, 0.0, true);
 }
 
 float coast_wet_cover(float y, CoastContact hit, float max_rise_m) {
