@@ -5,6 +5,7 @@ uniform sampler2D special_sea_parameters : hint_default_black, repeat_disable, f
 uniform sampler2D fft_sea_field : hint_default_black, repeat_enable, filter_linear;
 uniform vec2 fft_sea_times = vec2(0.0, 1.0);
 uniform vec2 fft_sea_gains = vec2(0.0);
+uniform vec2 fft_domain_m = vec2(384.0, 80.0);
 uniform sampler2D swell_shelter_field : hint_default_white, repeat_disable, filter_linear;
 uniform vec4 swell_shelter_domain = vec4(0.0);
 uniform float swell_shelter_blend = 1.0;
@@ -20,7 +21,7 @@ const float FFT_LAYER_ROWS = FFT_GRID_SIDE + 1.0;
 const float FFT_TILE_ROWS = 3.0 * FFT_LAYER_ROWS;
 const float FFT_ATLAS_ROWS = 4.0 * FFT_TILE_ROWS;
 const vec2 FFT_ATLAS_LAYER_STEP = vec2(0.0, FFT_LAYER_ROWS / FFT_ATLAS_ROWS);
-const vec2 FFT_DOMAIN_M = vec2(384.0, 80.0);
+#define FFT_DOMAIN_M fft_domain_m
 const float FFT_SHORT_PEAK_M = 10.0;
 uniform float fft_swell_peak_m = 76.8;
 const vec2 FFT_LOD_PHASE_STEP = vec2(1.2, 2.8);

@@ -240,3 +240,5 @@ light_energy = 2.1
 light_bake_mode = 2
 light_volumetric_fog_energy = 0.12
 omni_range = 7.2
+
+[editable path="Beacon"]

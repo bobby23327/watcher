@@ -1,10 +1,70 @@
 using Godot;
+using System;
 using System.Linq;
 using System.Threading.Tasks;
 
 public partial class ShoreImpactTest
 {
     private static readonly Vector2 FirstFrontContact = new(0, -16);
+
+    private async Task CheckFftDomains()
+    {
+        ConfigureWater();
+        _water.SetShaderParameter("offshore_rise_m", 0f);
+        _water.SetShaderParameter("orbital_steepness", 0f);
+        using var openWater = SolidTexture(2, 2, Colors.White);
+        _water.SetShaderParameter("swell_shelter_field", openWater);
+        foreach (var size in Enum.GetValues<SwellDomainSize>())
+            await CheckFftDomain(size);
+    }
+
+    private async Task CheckFftDomain(SwellDomainSize size)
+    {
+        const float clock = 1.5f / FftSea.SnapshotHz;
+        var sea = new FftSea { SwellDomain = size };
+        Root.AddChild(sea);
+        sea.Setup(Vector2.Right);
+        sea.UpdateField(clock, Vector2.Right, FftSea.NominalStormScale);
+        var cells = RisingFftContacts(sea);
+        sea.BindTo(_water);
+        _field.Advance(0, Vector2.Right, false, _water);
+        _field.Rebuild(cells);
+        _field.Advance(clock, Vector2.Right, true, _water);
+        await DrawFrame();
+        await DrawFrame();
+        VerifyFftWaterline(sea, cells, clock);
+        sea.Free();
+    }
+
+    private static CoastalImpactCell[] RisingFftContacts(FftSea sea)
+    {
+        const int Side = 11, PitchM = 16, ProbeCount = 8;
+        var cells = Enumerable.Range(0, Side * Side)
+            .Select(i => Exposed.Position + new Vector2(i % Side - Side / 2, i / Side - Side / 2) * PitchM)
+            .Where(point => sea.SampleDisplacement(point, 0f).Y > 0.15f && sea.SampleOrbitalVelocity(point, 0f).Y > 0.05f)
+            .Take(ProbeCount)
+            .Select(point => Exposed with { Position = point })
+            .ToArray();
+        Check(cells.Length == ProbeCount, "The FFT waterline probe needs enough rising crests to trigger contact.");
+        return cells;
+    }
+
+    private void VerifyFftWaterline(FftSea sea, CoastalImpactCell[] cells, float clock)
+    {
+        const float ToleranceM = 0.002f;
+        using var events = _field.Events.GetImage();
+        float maximum = 0f;
+        foreach (var cell in cells)
+        {
+            var hit = events.GetPixelv(Texel(cell));
+            float cpu = sea.SampleDisplacement(cell.Position, 0f).Y;
+            float error = Mathf.Abs(hit.G - cpu);
+            Check(hit.R == clock && hit.B > 0f && error <= ToleranceM,
+                $"Coastal FFT domains {sea.ActiveDomainM} at {cell.Position} had CPU height {cpu:F6} m and contact {hit}.");
+            maximum = Mathf.Max(maximum, error);
+        }
+        GD.Print($"Coastal FFT domains {sea.ActiveDomainM} maximum CPU / GPU contact waterline error: {maximum:F6} m.");
+    }
 
     private async Task CheckRockHeightResponse()
     {

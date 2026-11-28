@@ -6,7 +6,6 @@ public partial class FftSeaTransformTest : SceneTree
     public static readonly Vector2 Wind = new Vector2(0.101f, -0.073f);
     public const float Tolerance = 0.0001f;
     public const int BenchmarkFrames = 120;
-    public const float JointTilePeriodM = 1920.0f;
     private const int PlanAllocationBudgetBytes = 4 * 1024;
     private int _failures;
 
@@ -24,12 +23,16 @@ public partial class FftSeaTransformTest : SceneTree
         CheckSurfaceDerivatives();
         CheckStormSwellScale();
         CheckStormOrbitGain();
-        var sea = new FftSea();
-        Root.AddChild(sea);
-        sea.Setup(Wind);
-        CheckPeriodAndTime(sea);
-        Benchmark(sea);
-        sea.Free();
+        foreach (var size in Enum.GetValues<SwellDomainSize>())
+        {
+            var sea = new FftSea { SwellDomain = size };
+            Root.AddChild(sea);
+            sea.Setup(Wind);
+            Check(sea.ActiveDomainM == new Vector2((int)size, FftSea.DomainM.Y), "The configured swell domain was not published.");
+            CheckPeriodAndTime(sea);
+            Benchmark(sea);
+            sea.Free();
+        }
         GD.Print(string.Format("FFT sea checks finished with {0} failure(s).", _failures));
         Quit(_failures > 0 ? 1 : 0);
     }
@@ -184,7 +187,8 @@ public partial class FftSeaTransformTest : SceneTree
     private void CheckPeriodAndTime(FftSea sea)
     {
         var p = new Vector2(-73.5f, 2.25f);
-        var longPeriod = new Vector2(JointTilePeriodM, -JointTilePeriodM);
+        float period = JointPeriodM(sea.ActiveDomainM);
+        var longPeriod = new Vector2(period, -period);
         var step = 1.0f / FftSea.SnapshotHz;
         sea.UpdateField(step, Vector2.Right, FftSea.NominalStormScale);
         var start = sea.SampleDisplacement(p, 1.1f);
@@ -193,10 +197,19 @@ public partial class FftSeaTransformTest : SceneTree
         sea.UpdateField(1.5f * step, Vector2.Right, FftSea.NominalStormScale);
         var midpoint = sea.SampleDisplacement(p, 1.1f);
         Check(midpoint.DistanceTo(start.Lerp(end, 0.5f)) < Tolerance, "Frame interpolation must use the two bracketing FFT snapshots.");
-        Check(midpoint.DistanceTo(sea.SampleDisplacement(p + longPeriod, 1.1f)) < Tolerance, "Negative world coordinates must wrap periodically.");
+        Check(midpoint.DistanceTo(sea.SampleDisplacement(p + longPeriod, 1.1f)) < Tolerance,
+            $"Negative world coordinates must wrap after {period} m for domains {sea.ActiveDomainM}.");
         sea.UpdateField(10488.93f, Vector2.Zero, 1.0f);
         sea.UpdateField(1.5f * step, Vector2.Right, FftSea.NominalStormScale);
         Check(midpoint.IsEqualApprox(sea.SampleDisplacement(p, 1.1f)), "Seeking to the same clock and weather must recover the same sea.");
+    }
+
+    private static int JointPeriodM(Vector2 domain)
+    {
+        int swell = (int)domain.X, wind = (int)domain.Y;
+        int a = swell, b = wind;
+        while (b != 0) (a, b) = (b, a % b);
+        return swell / a * wind;
     }
 
     private void CheckSurfaceDerivatives()
@@ -237,7 +250,7 @@ public partial class FftSeaTransformTest : SceneTree
             sea.UpdateField((float)frame / FftSea.SnapshotHz, Vector2.Right, FftSea.NominalStormScale);
         }
         var averageMs = (Time.GetTicksUsec() - elapsed) / (1000.0f * BenchmarkFrames);
-        GD.Print(string.Format("Saturated two-cascade FFT and atlas publication: {0:F2} ms per snapshot.", averageMs));
+        GD.Print($"Saturated {sea.ActiveDomainM.X:F0}/{sea.ActiveDomainM.Y:F0} m two-cascade FFT and atlas publication: {averageMs:F2} ms per snapshot.");
     }
 
     private void Check(bool valid, string message)

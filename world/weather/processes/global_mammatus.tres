@@ -3,6 +3,7 @@
 [ext_resource type="Script" path="res://world/weather/processes/WeatherProcess.cs" id="process"]
 [ext_resource type="Script" path="res://world/weather/processes/WeatherStage.cs" id="stage"]
 [ext_resource type="Script" path="res://world/weather/WeatherProfile.cs" id="profile"]
+[ext_resource type="Resource" path="res://world/weather/processes/swell/prefrontal.tres" id="swell"]
 
 [sub_resource type="Resource" id="lull"]
 script = ExtResource("profile")
@@ -13,6 +14,7 @@ script = ExtResource("stage")
 DisplayName = "云底铺展"
 DurationSeconds = 75.0
 Air = SubResource("lull")
+Swell = ExtResource("swell")
 Mammatus = 1
 MammatusStrength = 0.85
 CoverageTransitionSeconds = 75.0

@@ -27,6 +27,7 @@ public partial class WeatherDirectorTest : AsyncSceneTest
         VerifyClock(catalog);
         VerifyAutomatic(catalog);
         VerifyInterruptedSchedule(catalog);
+        VerifySwellFallbacks(catalog);
         VerifyInvalid(catalog);
         GD.Print("Weather resource loading, timing, takeover, replay, and automatic scheduling passed.");
         Quit();
@@ -112,6 +113,21 @@ public partial class WeatherDirectorTest : AsyncSceneTest
         Require(solo.StageElapsedSeconds == 0.5, "A single-entry catalog failed to cycle.");
     }
 
+    private static void VerifySwellFallbacks(WeatherProcess[] catalog)
+    {
+        var director = new WeatherDirector(catalog, 1);
+        var landfall = catalog[1];
+        director.Play(landfall);
+        Require(landfall.Stages[0].Swell == null && director.Stage.Swell == OffshoreSwellState.Fair,
+            "An unconfigured fair stage lost its default offshore swell.");
+        director.Advance(landfall.Stages[0].DurationSeconds + landfall.Stages[1].DurationSeconds, _ => { });
+        Require(landfall.Stages[2].Swell == null && director.Stage.Swell == OffshoreSwellState.Storm,
+            "An unconfigured squall lost its default offshore swell.");
+        director.Play(catalog[5]);
+        Require(director.Stage.Swell == OffshoreSwellState.Fair,
+            "Anomaly suppression changed the default offshore source.");
+    }
+
     private static void VerifyInvalid(WeatherProcess[] catalog)
     {
         var director = new WeatherDirector(catalog, 1);
@@ -135,7 +151,11 @@ public partial class WeatherDirectorTest : AsyncSceneTest
         stage.Effects.Clear();
         stage.CoverageTransitionSeconds = -1;
         CheckRejected();
-        Require(director.CurrentProcess == catalog[0], "An invalid local event replaced the active process.");
+        stage.CoverageTransitionSeconds = 0;
+        using var swell = new OffshoreSwellProfile { SecondarySignificantHeightMeters = 0f, SecondaryPeakPeriodSeconds = float.NaN };
+        stage.Swell = swell;
+        CheckRejected();
+        Require(director.CurrentProcess == catalog[0], "An invalid stage replaced the active process.");
     }
 
     private static void Require(bool condition, string message)

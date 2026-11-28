@@ -7,6 +7,7 @@ internal sealed partial class CoastalImpactGpu
     private readonly RenderingDevice _device;
     private readonly RDShaderFile _source;
     private Rid _shader, _pipeline, _eventImage, _spentImage, _sprayImage, _clamp, _wrap, _cellBuffer, _cellSet, _seaSet;
+    private Rid _fftGrid;
     private readonly RDShaderFile _alignment = GD.Load<RDShaderFile>("res://world/weather/shore_impact/align_coastal_surge.glsl")
         ?? throw new InvalidOperationException("The coastal surge alignment shader is missing.");
     private Rid _alignShader, _alignPipeline, _alignSet;
@@ -146,10 +147,20 @@ internal sealed partial class CoastalImpactGpu
     {
         if (_bound == input && _seaSet.IsValid && _device.UniformSetIsValid(_seaSet)) return;
         if (_seaSet.IsValid && _device.UniformSetIsValid(_seaSet)) Free(ref _seaSet);
+        if (!_fftGrid.IsValid || _bound.DomainM != input.DomainM) ReplaceFftGrid(input.DomainM);
         _seaSet = CreateSet(_shader, 1, Sampled(0, _wrap, input.Fft), Sampled(1, _clamp, input.Shelter),
             Sampled(2, _clamp, input.Bed), Sampled(3, _clamp, input.Packets), Sampled(4, _clamp, input.Crossing),
-            Sampled(5, _clamp, input.WaveEvents));
+            Sampled(5, _clamp, input.WaveEvents), Binding(6, RenderingDevice.UniformType.UniformBuffer, _fftGrid));
         _bound = input;
+    }
+
+    private void ReplaceFftGrid(Vector2 domain)
+    {
+        Free(ref _fftGrid);
+        // Keep the domain in a std140 block to preserve the 128-byte forcing layout.
+        var parameters = new Vector4(domain.X, domain.Y, 0f, 0f);
+        var bytes = MemoryMarshal.AsBytes(MemoryMarshal.CreateReadOnlySpan(ref parameters, 1));
+        _fftGrid = Require(_device.UniformBufferCreate((uint)bytes.Length, bytes), "coastal FFT grid buffer");
     }
 
     private RDUniform Sampled(int slot, Rid sampler, Rid texture) =>
@@ -189,6 +200,7 @@ internal sealed partial class CoastalImpactGpu
         _sprayHistory.TextureRdRid = default;
         _sprayHistory.Dispose();
         if (_seaSet.IsValid && _device.UniformSetIsValid(_seaSet)) Free(ref _seaSet);
+        Free(ref _fftGrid);
         Free(ref _alignSet);
         Free(ref _cellSet);
         Free(ref _cellBuffer);

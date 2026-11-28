@@ -28,7 +28,7 @@ uniform float anomaly : hint_range(0.0,1.0) = 0.0;
 uniform vec4 ripple_headings = vec4(0.8105, -0.5858, 0.8105, -0.5858);
 uniform float ripple_blend = 1.0;
 uniform float ripple_gain = 1.0;
-uniform float sea_wind_speed_mps = 0.0;
+uniform float sea_wind_speed_mps = FULL_RIPPLE_WIND_MPS;
 uniform vec3 sea_sky_fill = vec3(0.31, 0.39, 0.43);
 instance uniform vec4 split_eye = vec4(0.0);
 instance uniform vec4 split_depths = vec4(0.0);
@@ -423,17 +423,6 @@ vec3 sea_foam_albedo(Whitewater water, float reflection_cover, float fresnel) {
 	return pigment * (1.0 - fresnel * wet);
 }
 
-WindFace local_ripple_face(vec2 parcel, vec2 heading, float exposure) {
-	mat2 wind = wind_frame(heading);
-	vec2 axes = transpose(wind) * parcel;
-	float gust = texture(breakup, wind_gust_uv(axes, wave_clock)).r;
-	WindFace face = sample_wind_face(axes, wave_clock, gust, squall, anomaly);
-	float gain = ripple_gain * exposure;
-	face.slope = wind * face.slope * gain;
-	face.roughness = mix(0.065, face.roughness, min(gain, 1.0));
-	return face;
-}
-
 float windrow_foam(vec2 parcel) {
 	float forcing = windrow_forcing(sea_wind_speed_mps);
 	if (forcing <= 0.0 || anomaly >= 1.0) return 0.0;
@@ -455,11 +444,6 @@ float foam_reflection_cover(float foam, float view_range) {
 float sea_macro_slope_variance() {
 	vec2 gx = dFdx(surface_gradient), gy = dFdy(surface_gradient);
 	return (dot(gx, gx) + dot(gy, gy)) / 12.0;
-}
-
-float sea_filtered_roughness(float base, float variance) {
-	float alpha = base * base;
-	return sqrt(sqrt(min(1.0, alpha * alpha + 0.60 * variance)));
 }
 
 vec2 offshore_fft_slope(vec2 parcel, float domain_m, float tile_row, float blend) {
@@ -486,20 +470,14 @@ vec3 offshore_fft_face(vec2 parcel, float pixel_span, float column_m) {
 vec3 sea_face_normal(float foam, float reflection_cover, float macro_variance, vec2 offshore_slope, out float roughness) {
 	vec2 parcel = water_position.xz - orbital_sweep;
 	if (anomaly >= 1.0) {
-		roughness = 0.065;
+		roughness = CALM_WATER_ROUGHNESS;
 		return normalize(sea_slope_vector(surface_gradient));
 	}
-	WindFace face = WindFace(vec2(0.0), 0.065);
-	if (ripple_gain > 0.0) {
-		face = local_ripple_face(parcel, ripple_headings.zw, ripple_exposure.y);
-		if (ripple_blend < 1.0) {
-			WindFace old = local_ripple_face(parcel, ripple_headings.xy, ripple_exposure.x);
-			face.slope = mix(old.slope, face.slope, ripple_blend);
-			face.roughness = mix(old.roughness, face.roughness, ripple_blend);
-		}
-	}
+	float amplitude = wind_ripple_amplitude(sea_wind_speed_mps, ripple_gain, anomaly);
+	WindFace face = sample_near_wind_face(parcel, wave_clock, squall, amplitude,
+			ripple_headings, ripple_blend, ripple_exposure);
 	// The FFT normals are vertex-filtered. Integrate their remaining variation over the pixel into the GGX lobe.
-	roughness = mix(sea_filtered_roughness(face.roughness, macro_variance), THICK_FOAM_ROUGHNESS, reflection_cover);
+	roughness = mix(wind_face_roughness(face, macro_variance), THICK_FOAM_ROUGHNESS, reflection_cover);
 	return wind_ruffled_normal(offshore_slope, face.slope, foam);
 }
 
@@ -804,18 +782,17 @@ float voyage_far_surface_weight(float view_range, float column, bool front) {
 
 float shade_voyage_depth(vec3 ray, vec3 macro_normal, float view_range, float macro_variance, mat3 world_to_view,
 		out vec3 normal, out vec3 pigment, out vec3 emission, out float roughness) {
-	const vec2 DETAIL_RANGE_M = vec2(50.0, 120.0);
-	float resolved = 1.0 - smoothstep(DETAIL_RANGE_M.x, DETAIL_RANGE_M.y, view_range);
-	vec2 uv = (water_position.xz - orbital_sweep) * 0.56 - ocean_wind * (wave_clock * 0.042);
-	vec4 grain = texture(wind_sea_detail, uv);
-	vec3 slope = filtered_wind_slopes(grain, 0.13 + 0.14 * squall);
-	vec2 ripple = slope.xy * resolved;
+	float resolved = voyage_wind_detail_weight(view_range);
+	vec2 parcel = water_position.xz - orbital_sweep;
+	vec4 grain = sample_voyage_wind_grain(parcel, ocean_wind, wave_clock);
+	float amplitude = wind_ripple_amplitude(sea_wind_speed_mps, ripple_gain, anomaly);
+	WindFace face = voyage_wind_face(grain, resolved, squall, amplitude, ripple_blend, ripple_exposure);
+	vec2 ripple = face.slope;
 	vec3 world_normal = normalize(macro_normal + vec3(ripple.x, 0.0, ripple.y));
 	float whitecap = smoothstep(0.065, 0.17, crest_compression) * smoothstep(0.09, 0.44, crest_height);
-	float local_crest = resolved > 0.0 ? crest_front_breaking(water_position.xz - orbital_sweep, whitecap) : whitecap;
+	float local_crest = resolved > 0.0 ? crest_front_breaking(parcel, whitecap) : whitecap;
 	float foam = mix(whitecap, local_crest, resolved) * mix(0.42, smoothstep(0.33, 0.73, grain.b), resolved) * (1.0 - anomaly);
-	float unresolved = macro_variance + slope.z + dot(slope.xy, slope.xy) * (1.0 - resolved * resolved);
-	roughness = mix(sea_filtered_roughness(0.13 + 0.17 * squall, unresolved), THICK_FOAM_ROUGHNESS, foam);
+	roughness = mix(wind_face_roughness(face, macro_variance), THICK_FOAM_ROUGHNESS, foam);
 	float fresnel = sea_rough_fresnel(dot(world_normal, -ray), roughness);
 	pigment = FOAM_STRAND_ALBEDO * foam;
 	normal = normalize(world_to_view * world_normal);

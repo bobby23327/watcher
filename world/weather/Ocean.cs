@@ -52,6 +52,7 @@ public partial class Ocean : MeshInstance3D, IEnvironmentPlayback, IDriftSea, IS
     private ulong _seenFftVersion, _seenParticleVersion;
     private float _environmentRate = 1;
     private Vector2? _worldWind;
+    private OffshoreSwellState? _worldSwell;
     [ExportGroup("Sea state")]
     [Export(PropertyHint.Range, "1.0,3.2,0.05")]
     public float StormWaveScale { get; set; } = 2.75f;
@@ -204,6 +205,7 @@ public partial class Ocean : MeshInstance3D, IEnvironmentPlayback, IDriftSea, IS
         _water.SetShaderParameter("coast_from_world", pose.AffineInverse());
         _shelf?.SetShaderParameter("coast_from_world", pose.AffineInverse());
         if (_worldWind is Vector2 wind) ApplyLocalAirVelocity(wind);
+        if (_swellShelter != null && _worldSwell is { } swell) _oceanFft.SetOffshoreSwell(ToCoastSwell(swell));
     }
 
     public Vector2 ToCoastXZ(Vector2 worldXz)
@@ -297,12 +299,13 @@ public partial class Ocean : MeshInstance3D, IEnvironmentPlayback, IDriftSea, IS
         UpdateRipples(0);
         _surf.BindSea(wind);
         _localWaves.Setup(wind, new CoastalBathymetry(Survey), OffshoreRiseMeters);
-        var swellHeading = FftSeaSpectrum.OffshoreSwellHeading(wind, 0);
+        var incoming = ToCoastSwell(_worldSwell ?? OffshoreSwellState.Fair);
+        var swellHeading = incoming.Primary.SignificantHeightMeters > 0 ? incoming.Primary.Heading : incoming.Secondary.Heading;
         _swellShelter = new SwellShelterField(_localWaves.Bed, swellHeading);
         _shelterUpdates = new WaveShelterUpdates(_swellShelter, _localWaves, swellHeading, OffshoreRiseMeters);
         _water.SetShaderParameter(SurfaceUniform.ShoreHeading, swellHeading);
         _shelterUpdates.CoastChanged += PublishImpactCoast;
-        _oceanFft.Setup(wind, _swellShelter);
+        _oceanFft.Setup(wind, _swellShelter, incoming);
         _fronts.Setup(wind, _choppiness, _water, _localWaves.Bed, CrestParcelDisplacement, _localWaves);
         _foam.Setup(wind);
         BindImpactFields();
@@ -323,11 +326,31 @@ public partial class Ocean : MeshInstance3D, IEnvironmentPlayback, IDriftSea, IS
         if (!(blend.IsFinite() && blend == blend.Clamp(Vector2.Zero, Vector2.One)))
             throw new InvalidOperationException("Sea state weights must lie in [0, 1].");
         if (_weatherBlend != blend) _shoreQueryVersion++;
+        if (!_worldSwell.HasValue && _weatherBlend.X != blend.X)
+            _oceanFft.SetOffshoreSwell(ToCoastSwell(OffshoreSwellState.Fair.BlendTo(OffshoreSwellState.Storm, blend.X)));
         _weatherBlend = blend;
         _water.SetShaderParameter("squall", blend.X);
         _water.SetShaderParameter("anomaly", blend.Y);
         _water.SetShaderParameter("rock_lap_activity", 1f - blend.Y);
         _shelf?.SetShaderParameter("rock_lap_activity", 1f - blend.Y);
+    }
+
+    internal void SetOffshoreSwell(OffshoreSwellState worldSwell)
+    {
+        worldSwell.Validate();
+        _worldSwell = worldSwell;
+        if (_swellShelter == null) return;
+        RefreshFrame();
+        _oceanFft.SetOffshoreSwell(ToCoastSwell(worldSwell));
+    }
+
+    private OffshoreSwellState ToCoastSwell(OffshoreSwellState world) =>
+        new(ToCoastSource(world.Primary), ToCoastSource(world.Secondary));
+
+    private SwellSource ToCoastSource(SwellSource source)
+    {
+        var heading = _frame.ToCoastDirection(new(source.Heading.X, source.Heading.Y));
+        return new(new Vector2(heading.X, heading.Y).Normalized(), source.PeakPeriodSeconds, source.SignificantHeightMeters, source.SpreadPower);
     }
 
     public override void _Process(double deltaSeconds)

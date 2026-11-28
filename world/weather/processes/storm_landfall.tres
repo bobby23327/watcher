@@ -3,6 +3,7 @@
 [ext_resource type="Script" path="res://world/weather/processes/WeatherProcess.cs" id="process"]
 [ext_resource type="Script" path="res://world/weather/processes/WeatherStage.cs" id="stage"]
 [ext_resource type="Script" path="res://world/weather/WeatherProfile.cs" id="profile"]
+[ext_resource type="Resource" path="res://world/weather/processes/swell/prefrontal.tres" id="swell"]
 
 [sub_resource type="Resource" id="wind"]
 script = ExtResource("profile")
@@ -20,6 +21,7 @@ script = ExtResource("stage")
 DisplayName = "砧云接近"
 DurationSeconds = 240.0
 Air = SubResource("wind")
+Swell = ExtResource("swell")
 Cell = 1
 Mammatus = 2
 MammatusStrength = 0.8

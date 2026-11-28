@@ -29,30 +29,33 @@ public partial class ShoreImpactTest : AsyncSceneTest
         if (RenderingServer.GetRenderingDevice() == null)
             throw new NotSupportedException("Coastal impact readback requires Forward+ or Mobile rendering.");
         ConfigureWater();
-        using (_field = new CoastalImpactGpu())
-        {
-            _field.Rebuild([Exposed, FacingAway, BehindWall, Sand, Pile]);
-            await CheckCrestGates();
-            await CheckCadence();
-            await CheckWindSeaLaunch();
-            await CheckSprayHistory();
-            await CheckGeometryChange();
-            await CheckClockReset();
-            await CheckSpillingBeachPacket();
-            await CheckCoherentCrest();
-            await CheckCrownSharing();
-            await CheckSurgeLanding();
-            await CheckRockLaps();
-            await CheckMaturingCrest();
-            await CheckTravellingRockFace();
-            await CheckSpumeSlotPriority();
-            await CheckRockHeightResponse();
-            await CheckWetContactMemory();
-            await CheckWetRingWrap();
-        }
+        using (_field = new CoastalImpactGpu()) await CheckImpacts();
         await DrawFrame();
         GD.Print("Coastal impacts passed crest, exposure, cooldown, overlapping spray histories, resurvey and clock reset checks.");
         Quit();
+    }
+
+    private async Task CheckImpacts()
+    {
+        _field.Rebuild([Exposed, FacingAway, BehindWall, Sand, Pile]);
+        await CheckCrestGates();
+        await CheckCadence();
+        await CheckWindSeaLaunch();
+        await CheckSprayHistory();
+        await CheckGeometryChange();
+        await CheckClockReset();
+        await CheckSpillingBeachPacket();
+        await CheckCoherentCrest();
+        await CheckCrownSharing();
+        await CheckSurgeLanding();
+        await CheckRockLaps();
+        await CheckMaturingCrest();
+        await CheckTravellingRockFace();
+        await CheckSpumeSlotPriority();
+        await CheckRockHeightResponse();
+        await CheckWetContactMemory();
+        await CheckWetRingWrap();
+        await CheckFftDomains();
     }
 
     private void ConfigureWater()

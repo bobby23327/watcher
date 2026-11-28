@@ -1,6 +1,8 @@
 uniform sampler2D wind_sea_detail : repeat_enable, filter_linear_mipmap_anisotropic;
 uniform sampler2D breakup : repeat_enable, filter_linear_mipmap;
 
+#define FULL_RIPPLE_WIND_MPS 4.0
+
 const float GRAVITY_MPS2 = 9.81;
 const float SLOPE_SECOND_MOMENT_RANGE = 0.25;
 const vec2 SHORT_RIPPLE_TILE_M = vec2(4.8, 1.12);
@@ -15,13 +17,31 @@ const vec2 WINDROW_CROSS_PIXEL_FADE_M = vec2(0.12, 0.43);
 const vec2 WINDROW_ONSET_MPS = vec2(12.0, 18.0);
 const float WINDROW_DRIFT_MPS = 0.34;
 const float MAX_WINDROW_COVER = 0.042;
+const float CALM_WATER_ROUGHNESS = 0.065;
 const float MIN_WATER_ROUGHNESS = 0.115;
+const vec2 VOYAGE_RIPPLE_FADE_M = vec2(50.0, 120.0);
 const vec2 FILTER_PHASE_RAD = vec2(1.1, 3.14);
 
 struct WindFace {
 	vec2 slope;
-	float roughness;
+	float variance;
+	float base_roughness;
 };
+
+float wind_ripple_amplitude(float wind_speed_mps, float ripple_gain, float anomaly) {
+	// Match Ocean's fair-wind scale so the smoothed gain cannot leave ripples after the wind drops.
+	return min(ripple_gain, wind_speed_mps / FULL_RIPPLE_WIND_MPS) * (1.0 - anomaly);
+}
+
+WindFace driven_wind_face(vec3 slope_and_variance, float windy_roughness, float amplitude) {
+	return WindFace(slope_and_variance.xy * amplitude, slope_and_variance.z * amplitude * amplitude,
+			mix(CALM_WATER_ROUGHNESS, windy_roughness, min(amplitude, 1.0)));
+}
+
+float wind_face_roughness(WindFace face, float macro_variance) {
+	float alpha = face.base_roughness * face.base_roughness;
+	return sqrt(sqrt(min(1.0, alpha * alpha + 0.60 * (face.variance + macro_variance))));
+}
 
 mat2 wind_frame(vec2 direction) {
 	return mat2(direction, vec2(-direction.y, direction.x));
@@ -82,7 +102,10 @@ vec3 filtered_wind_slopes(vec4 sample_value, float gain) {
 	return vec3(slope * gain, unresolved * gain * gain);
 }
 
-WindFace sample_wind_face(vec2 axes, float clock, float gust, float storm, float calm) {
+WindFace near_wind_heading(vec2 parcel, vec2 heading, float clock, float storm, float amplitude) {
+	mat2 wind = wind_frame(heading);
+	vec2 axes = transpose(wind) * parcel;
+	float gust = texture(breakup, wind_gust_uv(axes, clock)).r;
 	mat2 crossing = wind_frame(vec2(0.848, 0.530));
 	vec2 fine_uv = transpose(crossing) * (axes - vec2(clock * SHORT_RIPPLE_DRIFT_MPS.y, 0.0)) / SHORT_RIPPLE_TILE_M.y;
 	vec3 chop = filtered_wind_slopes(texture(wind_sea_detail, wind_chop_uv(axes, clock, gust)), 1.0);
@@ -91,11 +114,34 @@ WindFace sample_wind_face(vec2 axes, float clock, float gust, float storm, float
 	vec3 trains = short_wave_train(axes, clock, vec2(0.932, -0.362), 3.85, 0.135, 1.7);
 	trains += short_wave_train(axes, clock, vec2(0.714, 0.700), 2.45, 0.11, 4.1);
 	trains += short_wave_train(axes, clock, vec2(0.998, 0.063), 1.38, 0.080, 0.6);
-	float strength = mix(0.81, 1.13, storm) * mix(0.62, 1.23, gust) * (1.0 - calm);
-	WindFace face;
-	face.slope = (trains.xy + chop.xy + crossing * fine.xy) * strength;
+	float strength = mix(0.81, 1.13, storm) * mix(0.62, 1.23, gust);
+	vec2 slope = wind * (trains.xy + chop.xy + crossing * fine.xy) * strength;
 	float variance = (chop.z + fine.z + trains.z) * strength * strength;
 	float base = MIN_WATER_ROUGHNESS + 0.085 * gust + 0.026 * storm;
-	face.roughness = mix(sqrt(sqrt(pow(base, 4.0) + 0.60 * variance)), 0.065, calm);
-	return face;
+	return driven_wind_face(vec3(slope, variance), base, amplitude);
+}
+
+WindFace sample_near_wind_face(vec2 parcel, float clock, float storm, float amplitude,
+		vec4 headings, float heading_blend, vec2 exposure) {
+	if (amplitude <= 0.0) return WindFace(vec2(0.0), 0.0, CALM_WATER_ROUGHNESS);
+	WindFace face = near_wind_heading(parcel, headings.zw, clock, storm, amplitude * exposure.y);
+	if (heading_blend >= 1.0) return face;
+	WindFace old = near_wind_heading(parcel, headings.xy, clock, storm, amplitude * exposure.x);
+	return WindFace(mix(old.slope, face.slope, heading_blend), mix(old.variance, face.variance, heading_blend),
+			mix(old.base_roughness, face.base_roughness, heading_blend));
+}
+
+float voyage_wind_detail_weight(float range_m) {
+	return 1.0 - smoothstep(VOYAGE_RIPPLE_FADE_M.x, VOYAGE_RIPPLE_FADE_M.y, range_m);
+}
+
+vec4 sample_voyage_wind_grain(vec2 parcel, vec2 heading, float clock) {
+	return texture(wind_sea_detail, parcel * 0.56 - heading * (clock * 0.042));
+}
+
+WindFace voyage_wind_face(vec4 grain, float resolved, float storm, float amplitude, float heading_blend, vec2 exposure) {
+	vec3 slope = filtered_wind_slopes(grain, 0.13 + 0.14 * storm);
+	float variance = slope.z + dot(slope.xy, slope.xy) * (1.0 - resolved * resolved);
+	float local_amplitude = amplitude * mix(exposure.x, exposure.y, heading_blend);
+	return driven_wind_face(vec3(slope.xy * resolved, variance), 0.13 + 0.17 * storm, local_amplitude);
 }

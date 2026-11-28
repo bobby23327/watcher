@@ -162,6 +162,7 @@ public partial class Weather
             stage.Cell != WeatherCellKind.None ? cell : stage.Sea.ToPreset();
         _atmosphere.Begin(stage.AirProgram, _stageAir.Reading, preview && !first);
         SetAirTarget(new(_atmosphere.Target));
+        _sea.SetOffshoreSwell(stage.Swell);
         SetSea(stage.Sea);
     }
 

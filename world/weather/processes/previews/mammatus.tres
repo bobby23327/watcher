@@ -3,6 +3,7 @@
 [ext_resource type="Script" path="res://world/weather/processes/WeatherPreview.cs" id="preview"]
 [ext_resource type="Script" path="res://world/weather/processes/WeatherStage.cs" id="stage"]
 [ext_resource type="Script" path="res://world/weather/processes/LightningOpeningCue.cs" id="opening"]
+[ext_resource type="Resource" path="res://world/weather/processes/swell/prefrontal.tres" id="swell"]
 
 [sub_resource type="Resource" id="Opening"]
 script = ExtResource("opening")
@@ -20,6 +21,7 @@ Timing = 1
 Evolution = 1
 DryBackground = true
 CalmAtProgress = 0.8
+Swell = ExtResource("swell")
 Mammatus = 1
 MammatusStrength = 1
 

@@ -21,6 +21,7 @@ internal sealed partial class CoastalImpactGpu : IDisposable
     private static class Uniform
     {
         internal static readonly StringName FftTimes = "fft_sea_times";
+        internal static readonly StringName FftDomain = "fft_domain_m";
         internal static readonly StringName SpecialSeaState = "special_sea_state";
         internal static readonly StringName CoastalGrid = "coastal_grid";
         internal static readonly StringName ShelterDomain = "swell_shelter_domain";
@@ -55,7 +56,7 @@ internal sealed partial class CoastalImpactGpu : IDisposable
         internal bool HasWaveEvents => (Math.Abs(SignedCount) & 7) != 0;
     }
 
-    private readonly record struct Fields(Rid Fft, Rid Shelter, Rid Bed, Rid Packets, Rid Crossing, Rid WaveEvents);
+    private readonly record struct Fields(Rid Fft, Rid Shelter, Rid Bed, Rid Packets, Rid Crossing, Rid WaveEvents, Vector2 DomainM);
     private sealed record Survey(Cell[] Rows, int WetCapacity);
     private readonly Texture2Drd _wetHistory = new();
     private readonly Dictionary<Vector2I, int> _wetSites = new();
@@ -152,7 +153,7 @@ internal sealed partial class CoastalImpactGpu : IDisposable
         var fields = new Fields(Texture(water, Uniform.FftField), shelter,
             Texture(water, Uniform.Bed), Texture(water, Uniform.PacketField),
             forcing.Crossing.W > 0 ? Texture(water, Uniform.CrossingField) : shelter,
-            forcing.HasWaveEvents ? Texture(water, Uniform.WaveEvents) : shelter);
+            forcing.HasWaveEvents ? Texture(water, Uniform.WaveEvents) : shelter, ReadFftDomain(water));
         RenderingServer.CallOnRenderThread(Callable.From(() => Evaluate(forcing, fields, survey, tide)));
     }
 
@@ -193,6 +194,21 @@ internal sealed partial class CoastalImpactGpu : IDisposable
             times, packetTimes.AsVector2(), clock, specialState.AsVector3().Y, shelterBlend.AsSingle(),
             rise.AsSingle(), choppiness.AsSingle(), packetGain.AsSingle(), resurvey ? -packed : packed,
             crossingBlend.AsSingle(), primary.AsVector4(), crossing.AsVector4());
+    }
+
+    private static Vector2 ReadFftDomain(ShaderMaterial water)
+    {
+        using var value = water.GetShaderParameter(Uniform.FftDomain);
+        bool useDefault = value.VariantType == Variant.Type.Nil;
+        using var shaderDefault = useDefault && water.Shader is { } shader
+            ? RenderingServer.ShaderGetParameterDefault(shader.GetRid(), Uniform.FftDomain) : default;
+        var parameter = useDefault ? shaderDefault : value;
+        if (parameter.VariantType != Variant.Type.Vector2)
+            throw new InvalidOperationException("Shore impacts require the ocean's FFT domain lengths.");
+        var domain = parameter.AsVector2();
+        if (!domain.IsFinite() || domain.X <= 0f || domain.Y <= 0f)
+            throw new InvalidOperationException("Shore impacts require positive FFT domain lengths.");
+        return domain;
     }
 
     private static Rid Texture(ShaderMaterial water, StringName name)

@@ -1,9 +1,10 @@
 using Godot;
 using System;
 using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 
-public sealed class FftSeaSpectrum
+public sealed partial class FftSeaSpectrum
 {
     public enum Band { OffshoreSwell, LocalWindSea }
     public const int Resolution = 64;
@@ -23,17 +24,18 @@ public sealed class FftSeaSpectrum
     private readonly Vector2 _wavenumberCutoff;
     private readonly bool _localWindSea;
     private readonly (SeaSystem Fair, SeaSystem Squall) _systems;
-    private readonly List<Vector4> _stormSeeds;
+    private readonly List<Vector4> _stormSeeds = new();
     private readonly float _commonPower;
     internal IReadOnlyList<Vector4> SeedsModes => _seeds;
-    private readonly List<Vector4> _seeds;
+    private readonly List<Vector4> _seeds = new();
+    internal int ModeCount => _propagation.Count;
     internal IReadOnlyList<Vector3> PropagationModes => _propagation;
-    private readonly List<Vector3> _propagation;
+    private readonly List<Vector3> _propagation = new();
     internal IReadOnlyList<int> PositiveModes => _positive;
-    private readonly List<int> _positive;
-    private readonly List<int> _negative;
+    private readonly List<int> _positive = new();
+    private readonly List<int> _negative = new();
     private readonly record struct WindMode(Vector4 Phase, Vector2 FairPower, Vector2 StormPower);
-    private readonly List<WindMode> _windModes;
+    private readonly List<WindMode> _windModes = new();
 
     // The shorter, oblique system brings a different group velocity into the same transform.
     private readonly record struct SeaSystem(float PrimaryBearing, float CrossingBearing, float CrossingLengthRatio,
@@ -53,16 +55,13 @@ public sealed class FftSeaSpectrum
     }
 
     public FftSeaSpectrum(FftSeaTransform plan, float domainM, float peakLength, Vector2 wind, int randomSeed,
-        float? stormPeakLength = null, Band band = Band.OffshoreSwell)
+        float? stormPeakLength = null, Band band = Band.OffshoreSwell) : this(plan, domainM)
     {
-        ArgumentNullException.ThrowIfNull(plan);
         float stormPeak = stormPeakLength ?? peakLength;
-        if (!(float.IsFinite(domainM) && domainM > peakLength && peakLength > 0.0f && domainM > stormPeak && stormPeak > 0.0f))
+        if (!(domainM > peakLength && peakLength > 0.0f && domainM > stormPeak && stormPeak > 0.0f))
             throw new InvalidOperationException("The spectral peak must fit inside its periodic domain.");
         if (!wind.IsNormalized())
             throw new InvalidOperationException("Directional spectra require a unit wind vector.");
-        _plan = plan;
-        _centralDifferencePerMeter = Resolution / (2.0f * domainM);
         _localWindSea = band == Band.LocalWindSea;
         _wavenumberCutoff = _localWindSea ? LocalWindTail : OffshoreTail;
         _systems = band switch
@@ -71,31 +70,40 @@ public sealed class FftSeaSpectrum
             Band.LocalWindSea => (FairWindSea, SquallWindSea),
             _ => throw new ArgumentOutOfRangeException(nameof(band)),
         };
-        _seeds = new();
-        _stormSeeds = new();
-        _positive = new();
-        _negative = new();
-        _propagation = new();
-        _windModes = new();
         BuildModes(domainM, new Vector2(peakLength, stormPeak), wind, randomSeed);
         NormalizeVariance(_seeds);
         NormalizeVariance(_stormSeeds);
         _commonPower = SharedPower(_seeds, _stormSeeds);
     }
 
+    private FftSeaSpectrum(FftSeaTransform plan, float domainM)
+    {
+        ArgumentNullException.ThrowIfNull(plan);
+        if (!(float.IsFinite(domainM) && domainM > 0))
+            throw new InvalidOperationException("The periodic domain must be positive and finite.");
+        _plan = plan;
+        _centralDifferencePerMeter = Resolution / (2.0f * domainM);
+    }
+
     private void BuildModes(float domainM, Vector2 peaks, Vector2 wind, int randomSeed)
     {
         using var rng = new RandomNumberGenerator();
         rng.Seed = (ulong)randomSeed;
-        for (int row = 0; row < Resolution >> 1; row++)
+        float waveNumberStep = Mathf.Tau / domainM;
+        foreach (var cell in TravellingCells())
+            AddMode((Vector2)cell * waveNumberStep, peaks, wind, cell, rng);
+    }
+
+    private static IEnumerable<Vector2I> TravellingCells()
+    {
+        const int half = Resolution / 2;
+        for (int row = 0; row < half; row++)
         {
             for (int column = 0; column < Resolution; column++)
             {
-                if (column == Resolution >> 1 || row == 0 && (column == 0 || column > Resolution >> 1))
+                if (column == half || row == 0 && (column == 0 || column > half))
                     continue;
-                var signedColumn = column < Resolution >> 1 ? column : column - Resolution;
-                var k = new Vector2(signedColumn, row) * (Mathf.Tau / domainM);
-                AddMode(k, peaks, wind, new Vector2I(column, row), rng);
+                yield return new Vector2I(column < half ? column : column - Resolution, row);
             }
         }
     }
@@ -171,47 +179,67 @@ public sealed class FftSeaSpectrum
         return buffer.Samples;
     }
 
-    internal void WriteSnapshot(float seconds, float storm, IReadOnlyList<Vector4> windSeeds, SnapshotBuffer buffer)
+    internal void WriteSnapshot(float seconds, float storm, IReadOnlyList<Vector4> seeds, SnapshotBuffer buffer)
     {
         if (!float.IsFinite(seconds))
             throw new ArgumentOutOfRangeException(nameof(seconds));
         ArgumentNullException.ThrowIfNull(buffer);
-        if (windSeeds != null && windSeeds.Count != _seeds.Count)
-            throw new ArgumentException("Wind history must cover the spectrum's modes.", nameof(windSeeds));
-        float gain = InterpolationGain(storm, _commonPower);
+        if (seeds != null && seeds.Count != ModeCount)
+            throw new ArgumentException("Snapshot seeds must cover the spectrum's modes.", nameof(seeds));
         float orbitGain = Mathf.Lerp(1, _localWindSea ? StormWindSeaOrbitGain : StormSwellOrbitGain, storm);
         // Modes excluded by this spectrum must have the same zero value as a fresh frequency grid.
         Array.Clear(buffer.Frequencies);
-        WriteFrequencies(buffer.Frequencies, seconds, storm, gain, orbitGain, windSeeds);
+        if (_offshoreModes is null) WriteFrequencies(buffer.Frequencies, seconds, storm, orbitGain, seeds);
+        else
+        {
+            RequireStormWeight(storm);
+            if (!WriteOffshoreFrequencies(buffer.Frequencies, seconds, orbitGain, seeds))
+            {
+                Array.Clear(buffer.Samples);
+                return;
+            }
+        }
         _plan.InversePair(buffer.Frequencies, buffer.Spatial);
         WriteAtlas(buffer.Spatial, buffer.Samples);
     }
 
-    private void WriteFrequencies(Vector4[] frequencies, float seconds, float storm, float gain, float orbitGain,
+    private void WriteFrequencies(Vector4[] frequencies, float seconds, float storm, float orbitGain,
         IReadOnlyList<Vector4> windSeeds)
     {
+        float gain = InterpolationGain(storm, _commonPower);
         for (int mode = 0; mode < _seeds.Count; mode++)
         {
-            var travel = _propagation[mode];
             var seedPair = windSeeds == null ? BlendSeed(_seeds[mode], _stormSeeds[mode], storm, gain) : windSeeds[mode];
-            var phase = travel.Z * seconds;
-            var c = Mathf.Cos(phase);
-            var s = Mathf.Sin(phase);
-            var realH = (seedPair.X + seedPair.Z) * c + (seedPair.Y + seedPair.W) * s;
-            var imagH = (seedPair.Y - seedPair.W) * c + (seedPair.Z - seedPair.X) * s;
-            // Horizontal compression sharpens the displaced crest while the measured height spectrum keeps its energy.
-            var orbitX = travel.X * orbitGain;
-            var orbitZ = travel.Y * orbitGain;
-            // IFFT(H + iDx) yields two real fields together, while the second complex lane carries Dz.
-            frequencies[_positive[mode]] = new Vector4(realH * (1.0f - orbitX), imagH * (1.0f - orbitX), -orbitZ * imagH, orbitZ * realH);
-            frequencies[_negative[mode]] = new Vector4(realH * (1.0f + orbitX), -imagH * (1.0f + orbitX), -orbitZ * imagH, -orbitZ * realH);
+            WriteFrequency(frequencies, mode, seconds, orbitGain, seedPair);
         }
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private void WriteFrequency(Vector4[] frequencies, int mode, float seconds, float orbitGain, Vector4 seedPair)
+    {
+        var travel = _propagation[mode];
+        var phase = travel.Z * seconds;
+        var c = Mathf.Cos(phase);
+        var s = Mathf.Sin(phase);
+        var realH = (seedPair.X + seedPair.Z) * c + (seedPair.Y + seedPair.W) * s;
+        var imagH = (seedPair.Y - seedPair.W) * c + (seedPair.Z - seedPair.X) * s;
+        // Horizontal compression sharpens the displaced crest while the measured height spectrum keeps its energy.
+        var orbitX = travel.X * orbitGain;
+        var orbitZ = travel.Y * orbitGain;
+        // IFFT(H + iDx) yields two real fields together, while the second complex lane carries Dz.
+        frequencies[_positive[mode]] = new Vector4(realH * (1.0f - orbitX), imagH * (1.0f - orbitX), -orbitZ * imagH, orbitZ * realH);
+        frequencies[_negative[mode]] = new Vector4(realH * (1.0f + orbitX), -imagH * (1.0f + orbitX), -orbitZ * imagH, -orbitZ * realH);
+    }
+
+    private static void RequireStormWeight(float storm)
+    {
+        if (!float.IsFinite(storm) || storm < 0.0f || storm > 1.0f)
+            throw new ArgumentOutOfRangeException(nameof(storm));
     }
 
     private static float InterpolationGain(float storm, float commonPower)
     {
-        if (!float.IsFinite(storm) || storm < 0.0f || storm > 1.0f)
-            throw new ArgumentOutOfRangeException(nameof(storm));
+        RequireStormWeight(storm);
         // Shared phases preserve trajectories; covariance keeps the requested variance through a heading change.
         return 1.0f / Mathf.Sqrt(1.0f - 2.0f * storm * (1.0f - storm) * (1.0f - commonPower));
     }
@@ -262,26 +290,31 @@ public sealed class FftSeaSpectrum
         _windModes.Add(new WindMode(phaseSeed, fairPower, stormPower));
         _seeds.Add(phaseSeed * fair);
         _stormSeeds.Add(phaseSeed * squall);
+        AddPropagation(direction, waveNumber, cell);
+    }
+
+    private void AddPropagation(Vector2 direction, float waveNumber, Vector2I cell)
+    {
         _propagation.Add(new Vector3(direction.X, direction.Y, Mathf.Sqrt(Gravity * waveNumber)));
-        _positive.Add(cell.Y * Resolution + cell.X);
+        _positive.Add(cell.Y * Resolution + Mathf.PosMod(cell.X, Resolution));
         _negative.Add(Mathf.PosMod(-cell.Y, Resolution) * Resolution + Mathf.PosMod(-cell.X, Resolution));
     }
 
-    private float RadialPower(float kRatio)
+    private static float RadialPower(float kRatio, Vector2 cutoffs)
     {
         var frequencyRatio = Mathf.Sqrt(kRatio);
         var width = frequencyRatio < 1.0f ? LowFrequencyWidth : HighFrequencyWidth;
         var peakDistance = (frequencyRatio - 1.0f) / width;
         var peak = Mathf.Pow(PeakEnhancement, Mathf.Exp(-0.5f * peakDistance * peakDistance));
-        var tail = 1.0f - Mathf.SmoothStep(_wavenumberCutoff.X, _wavenumberCutoff.Y, kRatio);
+        var tail = 1.0f - Mathf.SmoothStep(cutoffs.X, cutoffs.Y, kRatio);
         return Mathf.Exp(-1.25f / (kRatio * kRatio)) * peak * tail / Mathf.Pow(kRatio, 4.0f);
     }
 
     private Vector2 RadialWeights(float kRatio, SeaSystem system)
     {
         float ratio = system.CrossingLengthRatio;
-        return new Vector2(RadialPower(kRatio) * (1 - system.CrossingShare),
-            RadialPower(kRatio * ratio) * system.CrossingShare * ratio * ratio);
+        return new Vector2(RadialPower(kRatio, _wavenumberCutoff) * (1 - system.CrossingShare),
+            RadialPower(kRatio * ratio, _wavenumberCutoff) * system.CrossingShare * ratio * ratio);
     }
 
     private static (Vector2 Main, Vector2 Crossing) Bearings(Vector2 wind, SeaSystem system) =>
@@ -309,7 +342,9 @@ public sealed class FftSeaSpectrum
         return Mathf.Clamp(crossPower / (samples * samples), 0.0f, 1.0f);
     }
 
-    private static void NormalizeVariance(List<Vector4> seeds)
+    private static void NormalizeVariance(List<Vector4> seeds) => NormalizeVariance(CollectionsMarshal.AsSpan(seeds));
+
+    private static void NormalizeVariance(Span<Vector4> seeds)
     {
         var totalPower = 0.0f;
         foreach (var pair in seeds)
@@ -320,7 +355,7 @@ public sealed class FftSeaSpectrum
             throw new InvalidOperationException("The directional spectrum must contain energy.");
         // Parseval fixes the time-averaged spatial variance of each cascade at one square metre before weather gain.
         var scale = Resolution * Resolution / Mathf.Sqrt(totalPower);
-        for (int index = 0; index < seeds.Count; index++)
+        for (int index = 0; index < seeds.Length; index++)
         {
             seeds[index] *= scale;
         }

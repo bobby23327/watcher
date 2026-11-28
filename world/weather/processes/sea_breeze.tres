@@ -2,11 +2,13 @@
 
 [ext_resource type="Script" path="res://world/weather/processes/WeatherProcess.cs" id="process"]
 [ext_resource type="Script" path="res://world/weather/processes/WeatherStage.cs" id="stage"]
+[ext_resource type="Resource" path="res://world/weather/processes/swell/sea_breeze.tres" id="swell"]
 
 [sub_resource type="Resource" id="Stage1"]
 script = ExtResource("stage")
 DisplayName = "海风稳定"
 DurationSeconds = 180.0
+Swell = ExtResource("swell")
 
 [resource]
 script = ExtResource("process")

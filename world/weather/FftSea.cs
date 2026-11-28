@@ -5,11 +5,15 @@ using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
 using SampleLanes = System.Numerics.Vector4;
 
+public enum SwellDomainSize { Meters384 = 384, Meters512 = 512 }
+
 [Tool]
 public partial class FftSea : Node
 {
     public const int Side = FftSeaSpectrum.Resolution;
-    public static readonly Vector2 DomainM = new Vector2(384.0f, 80.0f);
+    public const SwellDomainSize DefaultSwellDomain = SwellDomainSize.Meters384;
+    private const float WindDomainMeters = 80f;
+    public static readonly Vector2 DomainM = new((int)DefaultSwellDomain, WindDomainMeters);
     public static readonly Vector2 PeakLengthM = new Vector2(76.8f, 10.0f);
     public const int LongSeed = 51893;
     public const int ShortSeed = 74017;
@@ -19,15 +23,31 @@ public partial class FftSea : Node
     public const float StormSwellPeakM = 108.0f;
     private static readonly Vector2 SeaBuildSeconds = new(8.5f, 1.2f);
     private static readonly Vector2 SeaDecaySeconds = new(24.0f, 2.8f);
-    private const float SwellTurnSeconds = 8.0f;
+    private const float WindSeaOnsetMps = 1.2f;
+    private const float ResidualWindPowerSeconds = 12f;
     public const float NominalStormScale = 2.75f;
     public static readonly Vector2 ResolvedStep = new Vector2(1.2f, 2.8f);
-    private static readonly Vector2 CellsPerMeter = new(Side / DomainM.X, Side / DomainM.Y);
+    private SwellDomainSize _swellDomain = DefaultSwellDomain;
+    private Vector2 _cellsPerMeter;
+    public Vector2 ActiveDomainM => new((int)_swellDomain, WindDomainMeters);
+    [Export]
+    public SwellDomainSize SwellDomain
+    {
+        get => _swellDomain;
+        set
+        {
+            if (!Enum.IsDefined(value)) throw new ArgumentOutOfRangeException(nameof(value));
+            if (_long != null && value != _swellDomain)
+                throw new InvalidOperationException("Select the swell domain before initializing the FFT grid.");
+            _swellDomain = value;
+        }
+    }
     private static class Uniform
     {
         internal static readonly StringName FftField = "fft_sea_field";
         internal static readonly StringName FftTimes = "fft_sea_times";
         internal static readonly StringName FftGains = "fft_sea_gains";
+        internal static readonly StringName Domain = "fft_domain_m";
         internal static readonly StringName CrossSeaClock = "cross_sea_clock";
         internal static readonly StringName CrossSeaPrimary = "cross_sea_primary";
         internal static readonly StringName CrossSeaSecondary = "cross_sea_secondary";
@@ -48,12 +68,10 @@ public partial class FftSea : Node
     private Image _uploadImage;
     private FftSeaSpectrum _long;
     private FftSeaSpectrum _short;
-    private FftSeaSpectrum.DirectionalWeights _swellDirection;
-    private Vector2 _swellSpectrumAxis;
-    private Vector2 _initialHeading;
-    private Vector2 _swellAxis;
-    private Vector2 _swellTurnStart;
-    private float _swellTurnElapsed;
+    private OffshoreSwellHistory _swell;
+    private OffshoreSwellState _initialSwell;
+    private OffshoreSwellState? _prescribedSwell, _absoluteSwell;
+    internal OffshoreSwellState TargetSwell => _prescribedSwell ?? _initialSwell;
     private SwellShelterField _shelter;
     internal CrossSea CrossSeaPreview { get; } = new();
     internal SpecialSea Events { get; } = new();
@@ -62,7 +80,7 @@ public partial class FftSea : Node
     private Vector2 _windHeading;
     private float? _windSpeed;
     private int _lastWindTick;
-    private float _windPowerScale = 1.0f;
+    private float _windVarianceM2;
     private bool _liveWind;
     private sealed class Tile
     {
@@ -96,17 +114,19 @@ public partial class FftSea : Node
         public int Tick { get; private set; }
         public Vector2 Weather { get; private set; }
         public Vector2 SwellAxis { get; private set; }
+        public float SwellPeak { get; private set; }
         public Tile Swell { get; } = new();
         public Tile Chop { get; } = new();
         public Vector4[] SwellSeeds { get; } = new Vector4[swellModes];
         public Vector4[] WindSeeds { get; } = new Vector4[windModes];
 
-        public void Prepare(int tick, FftSeaSpectrum swell, FftSeaSpectrum chop, Vector2 weather, Vector2 swellAxis,
+        public void Prepare(int tick, FftSeaSpectrum swell, FftSeaSpectrum chop, Vector2 weather, Vector2 swellAxis, float swellPeak,
             (Vector4[] Swell, Vector4[] Wind) seeds, SnapshotTiming timing)
         {
             Tick = tick;
             Weather = weather;
             SwellAxis = swellAxis;
+            SwellPeak = swellPeak;
             _prepared = new(swell, chop, seeds.Swell, seeds.Wind);
             if (timing == SnapshotTiming.Eager) StartPreparedBands();
         }
@@ -151,22 +171,21 @@ public partial class FftSea : Node
             Math.Max(_lower.Chop.HighestElevation(), _upper.Chop.HighestElevation()));
         return peaks.Dot(CrossSeaPreview.Background(_gains)) + CrossSeaPreview.Primary.W + CrossSeaPreview.Crossing.W;
     }
-    internal float SwellPeakM => Mathf.Lerp(PeakLengthM.X, StormSwellPeakM, _spectralWeather.X);
+    internal float SwellPeakM => Mathf.Lerp(_lower.SwellPeak, _upper.SwellPeak, _mix);
     internal Vector2 IncidentHeading => CrossSeaPreview.Blend > 0 ? CrossSeaPreview.Heading : SwellHeading;
     internal Vector2 SwellHeading
     {
         get
         {
             RequirePublishedPair();
-            var axis = _lower.SwellAxis.Rotated(_lower.SwellAxis.AngleTo(_upper.SwellAxis) * _mix);
-            return FftSeaSpectrum.OffshoreSwellHeading(axis.Normalized(), _spectralWeather.X);
+            return _lower.SwellAxis.Rotated(_lower.SwellAxis.AngleTo(_upper.SwellAxis) * _mix).Normalized();
         }
     }
     private Vector2 _gains = FairRmsM;
 
-    public void Setup(Vector2 windDirection) => Setup(windDirection, null);
+    public void Setup(Vector2 windDirection) => Setup(windDirection, null, OffshoreSwellState.Fair);
 
-    internal void Setup(Vector2 windDirection, SwellShelterField shelter)
+    internal void Setup(Vector2 windDirection, SwellShelterField shelter, OffshoreSwellState initialSwell)
     {
         if (!(windDirection.IsFinite() && windDirection.LengthSquared() > 0.0f))
             throw new InvalidOperationException("Ocean spectra require a wind direction.");
@@ -177,17 +196,8 @@ public partial class FftSea : Node
         Events.Advance(0, 0);
         _shelter = shelter;
         var wind = windDirection.Normalized();
-        var plan = new FftSeaTransform(Side);
-        _long = new FftSeaSpectrum(plan, DomainM.X, PeakLengthM.X, wind, LongSeed, StormSwellPeakM);
-        _swellDirection = new(_long);
-        _swellSpectrumAxis = _initialHeading = _swellAxis = _swellTurnStart = wind;
-        _swellTurnElapsed = 0.0f;
-        _short = new FftSeaSpectrum(plan, DomainM.Y, PeakLengthM.Y, wind, ShortSeed, band: FftSeaSpectrum.Band.LocalWindSea);
-        _windHistory = new WindSeaHistory(_short, wind);
-        _windHeading = wind;
-        _windSpeed = null;
-        _liveWind = false;
-        _windPowerScale = 1;
+        BuildSpectra(wind, initialSwell);
+        InitializeWind(wind);
         _spectralWeather = Vector2.Zero;
         _previousCalm = 0.0f;
         SetForcing(0.0f, Vector2.Zero, 0.0f);
@@ -196,7 +206,40 @@ public partial class FftSea : Node
         _skippedForecastLastAdvance = false;
         Publish(SnapshotTiming.Eager);
         _mix = 0.0f;
-        _gains = FairRmsM;
+        _gains = new(initialSwell.RmsMeters, FairRmsM.Y);
+    }
+
+    private void BuildSpectra(Vector2 wind, OffshoreSwellState initial)
+    {
+        initial.Validate();
+        var plan = new FftSeaTransform(Side);
+        var domains = ActiveDomainM;
+        _cellsPerMeter = new(Side / domains.X, Side / domains.Y);
+        _long = FftSeaSpectrum.CreateOffshore(plan, domains.X, LongSeed);
+        _initialSwell = initial;
+        _prescribedSwell = _absoluteSwell = null;
+        _swell = new(_long, initial);
+        _short = new FftSeaSpectrum(plan, domains.Y, PeakLengthM.Y, wind, ShortSeed, band: FftSeaSpectrum.Band.LocalWindSea);
+    }
+
+    private void InitializeWind(Vector2 wind)
+    {
+        _windHistory = new WindSeaHistory(_short, wind, PeakLengthM.Y);
+        _windHeading = wind;
+        _windSpeed = null;
+        _lastWindTick = 0;
+        _liveWind = false;
+        _windVarianceM2 = FairRmsM.Y * FairRmsM.Y;
+    }
+
+    internal void SetOffshoreSwell(OffshoreSwellState target)
+    {
+        RequirePublishedPair();
+        target.Validate();
+        if (_prescribedSwell == target) return;
+        _prescribedSwell = target;
+        _absoluteSwell = null;
+        if (_previousCalm < 1f) _swell.SetTarget(target);
     }
 
     public override void _ExitTree() => DrainSlots();
@@ -219,12 +262,24 @@ public partial class FftSea : Node
         if (!(float.IsFinite(waveScale) && waveScale >= 0.0f))
             throw new InvalidOperationException("Sea amplitude must be finite and nonnegative.");
         ShoreSamplingVersion++;
-        float strength = Mathf.SmoothStep(0.0f, 1.0f, weather.X);
+        bool fullCalm = weather.Y >= 1f;
+        bool enteredCalm = fullCalm && _previousCalm < 1f;
+        float strength = fullCalm ? 0f : Mathf.SmoothStep(0.0f, 1.0f, weather.X);
         SetForcing(clock, Vector2.One * strength, 0.0f);
         _spectralWeather = Vector2.One * strength;
         _previousCalm = weather.Y;
+        var target = fullCalm ? _initialSwell : _prescribedSwell ?? _initialSwell.BlendTo(OffshoreSwellState.Storm, strength);
+        bool refresh = enteredCalm || _absoluteSwell != target || _liveWind || _lower.Weather != _spectralWeather
+            || _upper.Weather != _spectralWeather || _future.Weather != _spectralWeather;
+        if (enteredCalm)
+        {
+            _windHistory.Reset(_windHeading, 0f);
+            _windVarianceM2 = 0f;
+        }
+        if (_absoluteSwell != target) _swell.Reset(target);
+        _absoluteSwell = target;
         _gains = waveScale * FairRmsM.Lerp(StormRmsM / NominalStormScale, strength);
-        bool refresh = _liveWind || _lower.Weather != _spectralWeather || _upper.Weather != _spectralWeather || _future.Weather != _spectralWeather;
+        if (!fullCalm && _prescribedSwell.HasValue) _gains.X = waveScale * target.RmsMeters / Mathf.Lerp(1, NominalStormScale, strength);
         _liveWind = false;
         PublishAt(clock, refresh);
         Events.Advance(clock, weather.Y);
@@ -242,23 +297,49 @@ public partial class FftSea : Node
             throw new ArgumentOutOfRangeException(nameof(deadCalmScale));
         ShoreSamplingVersion++;
         _liveWind = _windSpeed.HasValue;
-        _swellTurnStart = _swellAxis;
-        _swellTurnElapsed = deltaSeconds;
-        _swellAxis = HorizontalWind.TurnToward(_swellTurnStart, _windHeading, deltaSeconds, SwellTurnSeconds);
-        UpdateWeatherHistory(clock, deltaSeconds, weather);
-        var variance = (StormRmsM * StormRmsM) * Mathf.Pow(stormScale / NominalStormScale, 2.0f);
-        var fairVariance = FairRmsM * FairRmsM;
-        var power = fairVariance + (variance - fairVariance) * _spectralWeather;
-        var rms = new Vector2(Mathf.Sqrt(power.X), Mathf.Sqrt(power.Y * _windPowerScale));
-        _gains = rms.Lerp(FairRmsM * deadCalmScale, weather.Y);
-        PublishAt(clock, false);
+        bool discardForecast = weather.Y >= 1f && _previousCalm < 1f || _absoluteSwell.HasValue && _previousCalm >= 1f;
+        AdvanceIncomingSwell(deltaSeconds, weather.Y);
+        UpdateWeatherHistory(clock, deltaSeconds, weather, stormScale);
+        _gains = SurfaceRms(stormScale).Lerp(FairRmsM * deadCalmScale, weather.Y);
+        PublishAt(clock, discardForecast);
         Events.Advance(clock, weather.Y);
         if (CrossSeaPreview.Requested || CrossSeaPreview.Blend > 0)
             CrossSeaPreview.Advance(clock, deltaSeconds, SwellHeading, _gains.X, weather.Y);
         return RmsMeters.Length() / FairRmsM.Length();
     }
 
-    private void UpdateWeatherHistory(float clock, float elapsed, Vector2 weather)
+    private void AdvanceIncomingSwell(float elapsed, float calm)
+    {
+        if (calm >= 1f)
+        {
+            _windVarianceM2 = 0f;
+            if (_previousCalm < 1f || _absoluteSwell.HasValue)
+            {
+                _swell.Reset(_initialSwell);
+                _windHistory.Reset(_windHeading, 0f);
+            }
+        }
+        else
+        {
+            if (_previousCalm >= 1f) _windHistory.Reset(_windHeading, 0f);
+            if (_previousCalm >= 1f || _absoluteSwell.HasValue) _swell.SetTarget(TargetSwell);
+            _swell.Advance(elapsed);
+        }
+        _absoluteSwell = null;
+    }
+
+    private Vector2 SurfaceRms(float stormScale)
+    {
+        float scale = stormScale / NominalStormScale;
+        float swell = _swell.RmsAt(0) * Mathf.Lerp(1f, scale, _spectralWeather.X);
+        float windVariance = _liveWind ? _windVarianceM2 : WindVariance(_spectralWeather.Y, scale);
+        return new(swell, Mathf.Sqrt(windVariance));
+    }
+
+    private static float WindVariance(float stormWeight, float scale) =>
+        Mathf.Lerp(FairRmsM.Y * FairRmsM.Y, Mathf.Pow(StormRmsM.Y * scale, 2), stormWeight);
+
+    private void UpdateWeatherHistory(float clock, float elapsed, Vector2 weather, float stormScale)
     {
         float storm = Mathf.SmoothStep(0.0f, 1.0f, weather.X);
         float chop = _windSpeed is float speed ? Mathf.SmoothStep(AirConditions.FairSpeed, AirConditions.GaleSpeed, speed) : storm;
@@ -267,11 +348,11 @@ public partial class FftSea : Node
         _spectralWeather = AdvanceBands(_spectralWeather, target, elapsed);
         if (_windSpeed is float localSpeed)
         {
-            float gain = Mathf.Min(localSpeed / AirConditions.FairSpeed, 1) * Mathf.Max(1, Mathf.Sqrt(localSpeed / AirConditions.GaleSpeed));
-            float power = gain * gain;
-            float response = power > _windPowerScale ? SeaBuildSeconds.Y : SeaDecaySeconds.Y;
-            _windPowerScale = Mathf.Lerp(power, _windPowerScale, Mathf.Exp(-elapsed / response));
-            if (weather.Y >= 1.0f) _windPowerScale = 0;
+            float gain = Mathf.SmoothStep(WindSeaOnsetMps, AirConditions.FairSpeed, localSpeed)
+                * Mathf.Max(1, Mathf.Sqrt(localSpeed / AirConditions.GaleSpeed));
+            float targetVariance = WindVariance(target.Y, stormScale / NominalStormScale) * gain * gain;
+            float response = targetVariance > _windVarianceM2 ? SeaBuildSeconds.Y : ResidualWindPowerSeconds;
+            _windVarianceM2 = weather.Y >= 1f ? 0f : Mathf.Lerp(targetVariance, _windVarianceM2, Mathf.Exp(-elapsed / response));
         }
         // The anomaly erases the incoming sea as it flattens it. On leaving, no hidden storm energy resurfaces.
         if (weather.Y > _previousCalm)
@@ -403,29 +484,20 @@ public partial class FftSea : Node
         var weather = lead > 0.0f ? AdvanceBands(_spectralWeather, _forcingTarget, lead) : _spectralWeather;
         float elapsed = Mathf.Max(0, tick - _lastWindTick) / SnapshotHz * _secondsPerWaveSecond;
         _lastWindTick = tick;
-        var axis = _liveWind
-            ? HorizontalWind.TurnToward(_swellTurnStart, _windHeading, Mathf.Max(0.0f, _swellTurnElapsed + clockOffset), SwellTurnSeconds)
-            : _initialHeading;
         // The interpolation pair and forecast are consecutive ticks, so their buffers never alias.
         int index = tick % _slots.Length;
-        var slot = _slots[index] ??= new Frame(_long.SeedsModes.Count, _short.SeedsModes.Count);
+        var slot = _slots[index] ??= new Frame(_long.ModeCount, _short.ModeCount);
         slot.Join();
         // Wind history depends on reservation order even when a skipped tick never needs its transforms.
-        var seeds = _liveWind ? PrepareDirectionalSeeds(slot, axis, weather, elapsed) : default;
-        slot.Prepare(tick, _long, _short, weather, axis, seeds, timing);
-        return slot;
-    }
-
-    private (Vector4[] Swell, Vector4[] Wind) PrepareDirectionalSeeds(Frame slot, Vector2 axis, Vector2 weather, float elapsed)
-    {
-        if (!axis.IsEqualApprox(_swellSpectrumAxis))
+        _swell.WriteSeeds(clockOffset, slot.SwellSeeds);
+        if (_liveWind)
         {
-            _swellDirection.Retarget(axis);
-            _swellSpectrumAxis = axis;
+            if (_windSpeed > WindSeaOnsetMps) _windHistory.Advance(_windHeading, weather.Y, elapsed, slot.WindSeeds);
+            else _windHistory.WriteResidual(slot.WindSeeds);
         }
-        _swellDirection.WriteSnapshotSeeds(weather.X, slot.SwellSeeds);
-        _windHistory.Advance(_windHeading, weather.Y, elapsed, slot.WindSeeds);
-        return (slot.SwellSeeds, slot.WindSeeds);
+        slot.Prepare(tick, _long, _short, weather, _swell.HeadingAt(clockOffset), _swell.PeakLengthAt(clockOffset),
+            (slot.SwellSeeds, _liveWind ? slot.WindSeeds : null), timing);
+        return slot;
     }
 
     private void DrainSlots()
@@ -461,6 +533,7 @@ public partial class FftSea : Node
     {
         RequirePublishedPair();
         material.SetShaderParameter(Uniform.FftField, _atlas);
+        material.SetShaderParameter(Uniform.Domain, ActiveDomainM);
         Events.BindTo(material);
         material.SetShaderParameter(Uniform.FftTimes, _times);
         material.SetShaderParameter(Uniform.FftGains, CrossSeaPreview.Background(_gains));
@@ -506,8 +579,8 @@ public partial class FftSea : Node
     private Vector3 SampleBands(Vector2 source, float gridSpan, bool derivative)
     {
         if (CrossSeaPreview.Blend > 0) return SampleCrossSea(source, gridSpan, derivative);
-        var swell = SampleCascade(_lower.Swell.Samples, _upper.Swell.Samples, source, CellsPerMeter.X, derivative);
-        var chop = SampleCascade(_lower.Chop.Samples, _upper.Chop.Samples, source, CellsPerMeter.Y, derivative);
+        var swell = SampleCascade(_lower.Swell.Samples, _upper.Swell.Samples, source, _cellsPerMeter.X, derivative);
+        var chop = SampleCascade(_lower.Chop.Samples, _upper.Chop.Samples, source, _cellsPerMeter.Y, derivative);
         var gains = new Vector2(Resolved(gridSpan, SwellPeakM), Resolved(gridSpan, PeakLengthM.Y)) * _gains;
         float transmission = _shelter?.TransmissionAt(source) ?? 1f;
         var xyz = swell * (gains.X * transmission) + chop * gains.Y;
@@ -522,10 +595,10 @@ public partial class FftSea : Node
             incident * Resolved(span, CrossSea.PrimaryLength), velocity);
         var crossing = CrossSea.Sample(CrossSeaPreview.Crossing, CrossSeaPreview.CrossingHeading, source,
             CrossingShelter.TransmissionAt(source) * Resolved(span, CrossSea.CrossingLength), velocity);
-        var chop = SampleCascade(_lower.Chop.Samples, _upper.Chop.Samples, source, CellsPerMeter.Y, velocity)
+        var chop = SampleCascade(_lower.Chop.Samples, _upper.Chop.Samples, source, _cellsPerMeter.Y, velocity)
             * (background.Y * Resolved(span, PeakLengthM.Y));
         if (background.X > 0)
-            chop += SampleCascade(_lower.Swell.Samples, _upper.Swell.Samples, source, CellsPerMeter.X, velocity)
+            chop += SampleCascade(_lower.Swell.Samples, _upper.Swell.Samples, source, _cellsPerMeter.X, velocity)
                 * (background.X * incident * Resolved(span, SwellPeakM));
         return main + crossing + new Vector3(chop.X, chop.Y, chop.Z);
     }

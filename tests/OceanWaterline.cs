@@ -1,4 +1,5 @@
 using Godot;
+using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
 
@@ -20,6 +21,7 @@ public partial class OceanWaterline : AsyncSceneTest
         "u_CoastBounds", "u_BarrierMap", "u_PitWaveSupport", "u_PoolStateMap", "u_TideLevel", "u_WaveEnvelope",
         "ocean_wind",
         "fft_sea_field",
+        "fft_domain_m",
         ..CrossSea.ShaderInputs, ..SpecialSea.ShaderInputs,
         "fft_sea_times",
         "fft_swell_peak_m",
@@ -39,13 +41,9 @@ public partial class OceanWaterline : AsyncSceneTest
     private enum ProbeMode { Waterline, BreakerSeam, PitBank }
     private const float MaxSeamContrast = 0.05f;
     private const float MinBreakingSignal = 0.55f;
-    private static readonly Vector2[] SeamPitchOrigin =
-    [
-        new(FftSea.DomainM.X / FftSea.Side, 0.0f),
-        new(FftSea.DomainM.Y / FftSea.Side, 0.0f),
-        new(WaveParticlesField.CellMeters, 0.5f * WaveParticlesField.CellMeters),
-    ];
     private Ocean _sea;
+    // At an exact tidal-cell edge a half-float displacement can land on the other side of a dry cliff.
+    private Vector2 WaterlineProbeOrigin => Vector2.One * (_sea.Survey.TidalGrid.CellMeters * 0.5f);
     private SubViewport _field = new SubViewport();
     private ShaderMaterial _probe = new ShaderMaterial();
 
@@ -56,11 +54,7 @@ public partial class OceanWaterline : AsyncSceneTest
             _field.Free();
             throw new System.NotSupportedException("The waterline comparison requires a rendering device with a floating-point render target.");
         }
-        _sea = Ocean.Instantiate<global::Ocean>();
-        _sea.Survey = CoastTestSurvey.FormerDefinition;
-        Root.AddChild(_sea);
-        _sea.SetProcess(false);
-        _sea.SetOffshoreRise(0f);
+        BuildSea();
         BuildProbe();
         var maximumError = 0.0f;
         var relief = new List<double>();
@@ -81,6 +75,25 @@ public partial class OceanWaterline : AsyncSceneTest
         maximumError = Mathf.Max(maximumError, await MeasureSquareSea());
         var wavesPresent = relief[0] > MinFairReliefM && relief[1] > MinStormReliefM && relief[2] < MaxCalmReliefM;
         Quit(!continuous || !wavesPresent || !float.IsFinite(maximumError) || maximumError > ToleranceMeters ? 1 : 0);
+    }
+
+    private void BuildSea()
+    {
+        _sea = Ocean.Instantiate<global::Ocean>();
+        _sea.Survey = CoastTestSurvey.FormerDefinition;
+        var fft = _sea.GetNode<FftSea>("FFTSea");
+        string argument = Array.Find(OS.GetCmdlineUserArgs(), arg => arg.StartsWith("--swell-domain=", StringComparison.Ordinal));
+        fft.SwellDomain = argument switch
+        {
+            null => fft.SwellDomain,
+            "--swell-domain=384" => SwellDomainSize.Meters384,
+            "--swell-domain=512" => SwellDomainSize.Meters512,
+            _ => throw new ArgumentException("Choose --swell-domain=384 or --swell-domain=512.")
+        };
+        Root.AddChild(_sea);
+        _sea.SetProcess(false);
+        _sea.SetOffshoreRise(0f);
+        GD.Print($"Waterline FFT domains, swell / wind sea: {fft.ActiveDomainM.X} / {fft.ActiveDomainM.Y} m.");
     }
 
     private async Task<float> MeasureSquareSea()
@@ -116,6 +129,7 @@ public partial class OceanWaterline : AsyncSceneTest
         var east = new Vector2(-5.5f, 31.5f);
         var state = new TidePoolStateController(_sea.Survey, IsolatedReach, _sea.PoolDrainRate, _sea.SandDryRate);
         _probe.SetShaderParameter("probe_mode", (int)ProbeMode.PitBank);
+        _probe.SetShaderParameter("probe_origin", Vector2.Zero);
         _probe.SetShaderParameter("u_WaveEnvelope", IsolatedReach);
         _probe.SetShaderParameter("domain_meters", Diameter);
         _probe.SetShaderParameter("pit_bank_center", east);
@@ -162,6 +176,7 @@ public partial class OceanWaterline : AsyncSceneTest
         _sea.SetOffshoreRise(8f);
         BindSurfaceInputs();
         _probe.SetShaderParameter("domain_meters", domain);
+        _probe.SetShaderParameter("probe_origin", WaterlineProbeOrigin);
         await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
         using var image = _field.GetTexture().GetImage();
         float error = WaterlineMetrics(image, domain).X;
@@ -186,6 +201,14 @@ public partial class OceanWaterline : AsyncSceneTest
 
     private async Task<bool> CheckBreakerSeams()
     {
+        _probe.SetShaderParameter("probe_origin", Vector2.Zero);
+        var domain = _sea.GetNode<FftSea>("FFTSea").ActiveDomainM;
+        Vector2[] seamPitchOrigin =
+        [
+            new(domain.X / FftSea.Side, 0f),
+            new(domain.Y / FftSea.Side, 0f),
+            new(WaveParticlesField.CellMeters, 0.5f * WaveParticlesField.CellMeters),
+        ];
         _sea.SetSeaState(Vector2.Right);
         _probe.SetShaderParameter("probe_mode", (int)ProbeMode.BreakerSeam);
         var peaks = Vector3.Zero;
@@ -193,7 +216,7 @@ public partial class OceanWaterline : AsyncSceneTest
         {
             _sea._Process(advance);
             BindSurfaceInputs();
-            foreach (var spacing in SeamPitchOrigin)
+            foreach (var spacing in seamPitchOrigin)
             {
                 _probe.SetShaderParameter("seam_pitch_origin", spacing);
                 foreach (var axis in new[] { Vector2.Right, Vector2.Down })
@@ -228,6 +251,7 @@ public partial class OceanWaterline : AsyncSceneTest
 
     private async Task<Vector2> MeasureState(Vector2 blend)
     {
+        _probe.SetShaderParameter("probe_origin", WaterlineProbeOrigin);
         _sea.SetSeaState(blend);
         var metrics = Vector2.Zero;
         foreach (float interval in SampleIntervals)
@@ -265,13 +289,15 @@ public partial class OceanWaterline : AsyncSceneTest
             for (int column = 0; column < SampleGrid.X; column++)
             {
                 var uv = (new Vector2(column, row) + new Vector2(0.5f, 0.5f)) / (Vector2)SampleGrid;
-                var source = (uv - new Vector2(0.5f, 0.5f)) * domainMeters;
+                var source = WaterlineProbeOrigin + (uv - new Vector2(0.5f, 0.5f)) * domainMeters;
                 var offset = image.GetPixel(column, row);
                 var position = source + new Vector2(offset.R, offset.B);
                 float sampled = _sea.SampleHeight(position);
                 var error = Mathf.Abs(sampled - offset.G);
                 if (!float.IsFinite(error))
                     return new Vector2(float.PositiveInfinity, 0.0f);
+                if (error > ToleranceMeters && error > maximum)
+                    GD.Print($"Waterline at {position} (source {source}): CPU {sampled:F4}, GPU {offset.G:F4}, depth {_sea.MeanDepthAt(position):F3} m.");
                 maximum = Mathf.Max(maximum, error);
                 // Dry inland basins return their bed elevation, which is independent of sea-state relief.
                 if (_sea.MeanDepthAt(position) <= 0) continue;

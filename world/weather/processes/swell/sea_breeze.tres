@@ -1,0 +1,14 @@
+[gd_resource type="Resource" script_class="OffshoreSwellProfile" format=3]
+
+[ext_resource type="Script" path="res://world/weather/processes/OffshoreSwellProfile.cs" id="swell"]
+
+[resource]
+script = ExtResource("swell")
+PrimaryFromDegrees = 198.5
+PrimaryPeakPeriodSeconds = 7.25
+PrimarySignificantHeightMeters = 2.4
+PrimarySpreadPower = 40.0
+SecondaryFromDegrees = 274.0
+SecondaryPeakPeriodSeconds = 6.2
+SecondarySignificantHeightMeters = 1.0
+SecondarySpreadPower = 24.0

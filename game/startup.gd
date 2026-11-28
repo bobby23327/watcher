@@ -2,6 +2,8 @@ extends ColorRect
 
 const VOYAGE_REPLAY_ARGUMENT := "voyage-replay"
 const VOYAGE_REPLAY_SCENE := "res://tests/voyage_route_replay.tscn"
+const OFFSHORE_SWELL_REPLAY_ARGUMENT := "offshore-swell-replay"
+const OFFSHORE_SWELL_REPLAY_SCENE := "res://tests/offshore_swell_replay.tscn"
 const PATROL_SCENE := "res://game/main.tscn"
 
 @export_file("*.tscn") var patrol_scene: String
@@ -11,7 +13,10 @@ var progress: Array = []
 var preparing := false
 
 func _ready() -> void:
-	if OS.get_cmdline_user_args().has(VOYAGE_REPLAY_ARGUMENT):
+	var arguments := OS.get_cmdline_user_args()
+	if not arguments.is_empty() and arguments[0] == OFFSHORE_SWELL_REPLAY_ARGUMENT:
+		patrol_scene = OFFSHORE_SWELL_REPLAY_SCENE
+	elif arguments.has(VOYAGE_REPLAY_ARGUMENT):
 		patrol_scene = VOYAGE_REPLAY_SCENE
 	# Load shared shader includes on one worker while the main thread presents the loading screen.
 	var error := ResourceLoader.load_threaded_request(patrol_scene, "PackedScene")

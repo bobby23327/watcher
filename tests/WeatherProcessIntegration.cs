@@ -21,6 +21,7 @@ public partial class WeatherProcessIntegration : AsyncSceneTest
         _sky = _weather.GetNode<MaritimeLight>("MaritimeAir").Clouds;
         Require(_weather.ControlMode == WeatherControlMode.Automatic && _weather.CurrentStage != null,
             "The independent weather scene did not start its automatic process.");
+        VerifyOffshoreSwellTarget();
         var landfall = LoadProcess("storm_landfall");
         VerifyLocalReplay(landfall);
         VerifyGlobalCover();
@@ -49,6 +50,32 @@ public partial class WeatherProcessIntegration : AsyncSceneTest
 
     private static WeatherProcess LoadProcess(string name) =>
         GD.Load<WeatherProcess>($"res://world/weather/processes/{name}.tres");
+
+    private void VerifyOffshoreSwellTarget()
+    {
+        var fft = _weather.GetNode<FftSea>("Sea/FFTSea");
+        var breeze = fft.TargetSwell;
+        var entry = _weather.Previews.Single(preview => preview.Preset == WeatherPreset.Mammatus).Stages[0];
+        var expected = entry.CompileSwell();
+        _weather.ReplayPreview(WeatherPreset.Mammatus);
+        var prefrontal = fft.TargetSwell;
+        Require(_weather.CurrentWeather == SeaState.BlueHour && prefrontal != breeze &&
+            prefrontal.Primary.Heading.IsEqualApprox(expected.Primary.Heading) &&
+            prefrontal.Secondary.Heading.IsEqualApprox(expected.Secondary.Heading) &&
+            prefrontal.Primary.PeakPeriodSeconds == expected.Primary.PeakPeriodSeconds &&
+            prefrontal.Secondary.PeakPeriodSeconds == expected.Secondary.PeakPeriodSeconds &&
+            prefrontal.Primary.SignificantHeightMeters == expected.Primary.SignificantHeightMeters &&
+            prefrontal.Secondary.SignificantHeightMeters == expected.Secondary.SignificantHeightMeters &&
+            prefrontal.Primary.SpreadPower == expected.Primary.SpreadPower &&
+            prefrontal.Secondary.SpreadPower == expected.Secondary.SpreadPower,
+            "Changing stages within fair sea state did not install the authored swell profile.");
+        _weather.SetWindOverride(32f, 0f);
+        Advance(2);
+        Require(_weather.Conditions.WindSpeed == 0f && fft.TargetSwell == prefrontal,
+            "Stopping the local wind changed the offshore swell target.");
+        _weather.ReplayPreview(WeatherPreset.SeaBreeze);
+        Require(fft.TargetSwell == breeze, "Replaying the sea breeze did not restore its offshore swell target.");
+    }
 
     private void VerifyLocalReplay(WeatherProcess storm)
     {

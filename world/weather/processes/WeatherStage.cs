@@ -21,6 +21,7 @@ public partial class WeatherStage : Resource
     [Export] public float GustAmplitude { get; set; }
     [Export] public LightningOpeningCue OpeningDischarge { get; set; }
     [Export] public WeatherProfile Air { get; set; }
+    [Export] public OffshoreSwellProfile Swell { get; set; }
     [Export] public WeatherCellKind Cell { get; set; }
     [Export] public MammatusScope Mammatus { get; set; }
     [Export(PropertyHint.Range, "0,1,0.01")] public float MammatusStrength { get; set; }
@@ -42,6 +43,7 @@ public partial class WeatherStage : Resource
         CompileAir(DurationSeconds);
         ValidateMammatus();
         Air?.Read();
+        Swell?.Read();
         ArgumentNullException.ThrowIfNull(Effects);
         foreach (var effect in Effects)
         {
@@ -52,6 +54,14 @@ public partial class WeatherStage : Resource
 
     internal StageAirDefinition CompileAir(double duration) =>
         new(Evolution, duration, DryBackground, CalmAtProgress, GustBaseline, GustAmplitude);
+
+    internal OffshoreSwellState CompileSwell() => Swell?.Read() ?? (Sea switch
+    {
+        // The story-driven sea blend applies the dead-calm suppression.
+        WatchStation.SeaState.BlueHour or WatchStation.SeaState.DeadCalm => OffshoreSwellState.Fair,
+        WatchStation.SeaState.Squall => OffshoreSwellState.Storm,
+        _ => throw new ArgumentOutOfRangeException(nameof(Sea))
+    });
 
     private void ValidateMammatus()
     {

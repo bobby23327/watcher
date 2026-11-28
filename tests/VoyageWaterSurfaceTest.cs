@@ -7,6 +7,11 @@ public partial class VoyageWaterSurfaceTest : AsyncSceneTest
     private const float MaximumGridOffsetMeters = 1.3f;
     private const float MaximumNearColorError = 0.002f;
     private const float MaximumFadeColorError = 0.006f;
+    private const float MaximumStillWindColorError = 0.00005f;
+    private const float MinimumCalmSwellColorDifference = 0.001f;
+    private const float CalmSwellDepthMeters = 48f;
+    private const float CalmSwellPitch = 70f;
+    private const float ViewYaw = 22f;
     private const float MaximumDeckDepthErrorMeters = 0.0001f;
     private const float MinimumSurfaceContrast = 0.08f;
     private const float WaveSeconds = 31.375f;
@@ -17,6 +22,7 @@ public partial class VoyageWaterSurfaceTest : AsyncSceneTest
     private static readonly Rect2 SoundingArea = new(Offshore - Vector2.One * 120f, Vector2.One * 240f);
     private readonly Node3D _station = new();
     private readonly Camera3D _eye = new();
+    private readonly DirectionalLight3D _sun = new() { RotationDegrees = new(-27f, -51f, 0f) };
     private Ocean _sea;
 
     protected override async Task RunTest()
@@ -26,6 +32,11 @@ public partial class VoyageWaterSurfaceTest : AsyncSceneTest
         {
             await CompareDepths("near", 7f, 65f, 14f, 44f, MaximumNearColorError);
             await CompareDepths("fade", 32f, 48f, 13.9f, 14.1f, MaximumFadeColorError);
+            _sun.RotationDegrees = new(-CalmSwellPitch, ViewYaw + 180f, 0f);
+            _sea.UpdateScattering(_sun, _eye.Environment);
+            await CheckCalmSwell("near", 7f);
+            await CheckCalmSwell("fade", 53f);
+            await CheckCalmSwell("deep", 96f);
         }
         CheckGridAlongRoute();
         CheckHarbourDeckDepths();
@@ -73,22 +84,54 @@ public partial class VoyageWaterSurfaceTest : AsyncSceneTest
         _sea.SetTideLevel(0);
         _sea.RestoreVoyageWaveTime(WaveSeconds);
         _sea.SetAirVelocity(new Vector2(9f, -4f));
-        var sun = new DirectionalLight3D { RotationDegrees = new(-27f, -51f, 0f) };
-        _station.AddChild(sun);
-        _sea.UpdateScattering(sun, _eye.Environment);
+        _station.AddChild(_sun);
+        _sea.UpdateScattering(_sun, _eye.Environment);
     }
 
     private async Task CompareDepths(string label, float height, float pitch, float beforeDepth, float afterDepth, float maxError)
     {
-        _eye.Position = new Vector3(Offshore.X, height, Offshore.Y);
-        _eye.RotationDegrees = new(-pitch, 22f, 0f);
-        _sea._Process(0);
+        SetWaterView(height, pitch);
         using var before = await DrawDepth(beforeDepth, label + "-shelf");
         using var after = await DrawDepth(afterDepth, label + "-deep");
         var (error, contrast) = CompareWater(before, after);
         GD.Print($"Voyage {label} surface: mean RGB error {error:F5}, contrast {contrast:F3}.");
         if (error > maxError || contrast < MinimumSurfaceContrast)
             throw new InvalidOperationException($"Voyage {label} water changed abruptly across the sounding level or lost visible wave detail.");
+    }
+
+    private async Task CheckCalmSwell(string label, float height)
+    {
+        SetWaterView(height, CalmSwellPitch);
+        var material = (ShaderMaterial)_sea.MaterialOverride;
+        var gains = material.GetShaderParameter("fft_sea_gains").AsVector2();
+        var windSpeed = material.GetShaderParameter("sea_wind_speed_mps");
+        var rippleGain = material.GetShaderParameter("ripple_gain");
+
+        // Keep the published long swell and isolate the response to wind in the material.
+        material.SetShaderParameter("fft_sea_gains", new Vector2(gains.X, 0f));
+        material.SetShaderParameter("sea_wind_speed_mps", 0f);
+        material.SetShaderParameter("ripple_gain", 1f);
+        using var residual = await DrawDepth(CalmSwellDepthMeters, label + "-calm-residual");
+        material.SetShaderParameter("ripple_gain", 0f);
+        using var swell = await DrawDepth(CalmSwellDepthMeters, label + "-calm-swell");
+        material.SetShaderParameter("fft_sea_gains", Vector2.Zero);
+        using var flat = await DrawDepth(CalmSwellDepthMeters, label + "-calm-flat");
+        material.SetShaderParameter("fft_sea_gains", gains);
+        material.SetShaderParameter("sea_wind_speed_mps", windSpeed);
+        material.SetShaderParameter("ripple_gain", rippleGain);
+
+        float windError = CompareWater(residual, swell).Error;
+        float swellDifference = CompareWater(swell, flat).Error;
+        GD.Print($"Calm {label} surface has wind RGB error {windError:F6} and swell RGB difference {swellDifference:F6}.");
+        if (!(windError <= MaximumStillWindColorError && swellDifference >= MinimumCalmSwellColorDifference))
+            throw new InvalidOperationException($"Calm {label} water must lose the wind ripples and retain the swell reflection.");
+    }
+
+    private void SetWaterView(float height, float pitch)
+    {
+        _eye.Position = new Vector3(Offshore.X, height, Offshore.Y);
+        _eye.RotationDegrees = new(-pitch, ViewYaw, 0f);
+        _sea._Process(0);
     }
 
     private async Task<Image> DrawDepth(float meters, string label)
