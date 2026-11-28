@@ -7,6 +7,8 @@ const float WALL_RAIN_REACH_KM = 26.0;
 const float WALL_CROWN_LIMIT_KM = 14.3;
 const float WALL_UPPER_SETBACK_SLOPE = 0.65;
 const float WALL_UPPER_SETBACK_MARGIN_KM = 4.25;
+const float WALL_SCUD_START_KM = 0.14;
+const float WALL_SCUD_TOP_KM = 0.30;
 
 vec3 wall_coordinates(vec3 world) {
 	vec2 tangent = vec2(-cloud_wall_front.y, cloud_wall_front.x);
@@ -74,6 +76,19 @@ float wall_bank_field(vec3 q, vec2 section, vec2 folds, vec2 broad, float floor_
 	return max(leading, max(floor_km - q.y, q.y - crown_km));
 }
 
+float wall_scud_tongues(vec3 q, vec2 folds, vec2 broad, vec2 skin, float cycle) {
+	// Narrow gust lanes feed a rising head into the shelf. The low end is suspended over the
+	// spray, with clear air above and below it between condensation patches.
+	float lane = sin(5.6 * q.z - 0.85 * q.x + folds.y + 1.7 * broad.x - TAU * 6.0 * cycle);
+	float roll = sin(4.2 * q.x + 1.1 * q.z + 1.5 * skin.x + folds.x + TAU * 7.0 * cycle);
+	float moisture = dot(skin, vec2(0.58, 0.17)) + 0.25 * lane + 0.10 * folds.y + 0.08 * roll;
+	float head = 0.5 + 0.5 * roll;
+	float height = 0.063 + 0.106 * head + 0.010 * folds.y + 0.014 * skin.y;
+	float thickness = 0.014 + 0.020 * head + 0.016 * smoothstep(0.12, 0.38, moisture);
+	float sheet = max(abs(q.y - height) - thickness, (0.13 - moisture) * 0.48);
+	return max(sheet, WALL_SCUD_START_KM - q.x);
+}
+
 float wall_field(vec3 world, float lod) {
 	vec3 q = wall_coordinates(world);
 	float cycle = cloud_wall_motion.z / CLOUD_WALL_LOOP_SECONDS;
@@ -88,14 +103,18 @@ float wall_field(vec3 world, float lod) {
 	vec2 section = vec2(q.x + 0.13 * folds.x + 0.31 * broad.x + torn * dot(skin, vec2(0.42, 0.15)),
 			q.y - upright * (0.040 * folds.y + 0.07 * broad.y));
 	float scud = smoothstep(0.13, 0.35, skin.x + 0.16 * folds.y + 0.12 * skin.y);
-	float floor_km = 0.188 + 0.022 * folds.x - 0.147 * scud;
+	float floor_km = 0.188 + 0.022 * folds.x - 0.085 * scud;
 	float body = wall_bank_field(q, section, folds, broad, floor_km);
 	float low = wall_lip(section, vec2(0.15 + 0.13 * folds.y, lip.x), vec2(0.64, 0.195));
 	float middle = wall_lip(section, vec2(0.46 - 0.18 * folds.x, lip.y), vec2(1.25, 0.45));
 	float shoulder = wall_lip(section, vec2(0.98 + 0.24 * folds.x, lip.z), vec2(1.88, 1.03));
 	body = joined_clouds(joined_clouds(joined_clouds(body, shoulder, 0.25), middle, 0.16), low, 0.075);
 	float billow = 0.082 * torn * (skin.x + 0.26 * skin.y) + 0.068 * upright * broad.x;
-	return max(WALL_MIN_BASE_KM - q.y, body - billow);
+	body -= billow;
+	if (q.y < WALL_SCUD_TOP_KM && q.x > WALL_SCUD_START_KM - 0.08) {
+		body = joined_clouds(body, wall_scud_tongues(q, folds, broad, skin, cycle), 0.025);
+	}
+	return max(WALL_MIN_BASE_KM - q.y, body);
 }
 
 // A ray down the length of the front may graze cloud for tens of kilometres. The growing minimum
@@ -188,7 +207,8 @@ vec3 wall_cloud_radiance(vec3 p, vec3 ray, float distance_km, float opacity, Clo
 			: mix(daylight, light.haze, haze * (0.48 + 0.22 * aloft));
 	vec3 color = air * mix(0.003, 1.0, edge_light);
 	if (lightning > 0.0 || storm_flash_count > 0) {
-		float through = smoothstep(0.045, 0.24, p.y) * (0.15 + 0.48 * thin * thin + 0.30 * lip);
+		float path = max(smoothstep(0.045, 0.24, p.y), 0.42 * sample_light.translucency);
+		float through = path * (0.15 + 0.48 * thin * thin + 0.30 * lip);
 		color += 0.09 * world_discharge_scatter(p) + through * world_discharge_scatter(p + ray * 0.42);
 	}
 	return color;
