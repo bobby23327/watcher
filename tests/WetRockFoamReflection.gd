@@ -119,9 +119,13 @@ func impact_at(origin: Vector3, outward: Vector2) -> void:
 	var center := Vector2i(Vector2(origin.x, origin.z).floor()) + Vector2i.ONE * (FIELD_SIDE / 2)
 	var events := Image.create_empty(FIELD_SIDE, FIELD_SIDE, false, Image.FORMAT_RGBAF)
 	events.set_pixelv(center, Color(0, 0, 1, 1))
+	var marks := Image.create_empty(FIELD_SIDE, FIELD_SIDE + 1, false, Image.FORMAT_RGBAF)
+	marks.set_pixelv(center, Color(0, 0, 1, 6.25))
+	marks.set_pixel(0, FIELD_SIDE, Color(0, 0, 1, 1))
 	var lookup := Image.create_empty(FIELD_SIDE, FIELD_SIDE, false, Image.FORMAT_RGBA8)
 	lookup.set_pixelv(center, Color(128.0/255, 128.0/255, 0.5 + 0.5 * outward.x, 0.5 + 0.5 * outward.y))
 	material.set_shader_parameter("coastal_impacts", ImageTexture.create_from_image(events))
+	material.set_shader_parameter("coastal_wet_history", ImageTexture.create_from_image(marks))
 	material.set_shader_parameter("coastal_footprints", ImageTexture.create_from_image(lookup))
 
 func foam_strip() -> Texture2D:

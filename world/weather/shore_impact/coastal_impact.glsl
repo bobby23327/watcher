@@ -16,7 +16,7 @@ struct Cell {
     vec2 position;
     vec2 outward;
     int kind;
-    int changed;
+    int wet_site;
     ivec2 neighbors;
 };
 layout(set = 0, binding = 0, std430) readonly buffer Coast { Cell cells[]; };
@@ -430,7 +430,7 @@ void main() {
     if (index >= (abs(sea.signed_count) >> 3)) return;
     Cell cell = cells[index];
     ivec2 pixel = ivec2(floor(cell.position + vec2(imageSize(impacts)) * 0.5));
-    if (sea.signed_count < 0 && cell.changed != 0) clear_strikes(pixel);
+    if (sea.signed_count < 0 && cell.wet_site < 0) clear_strikes(pixel);
     if (cell.kind != RETIRED) strike(cell, pixel);
     if (cell.kind == ROCK || cell.kind == ISOLATED_ROCK)
         for (int slot = 0; slot < SPRAY_HISTORY_SLOTS; slot++) observe_landing(cell, pixel, slot);

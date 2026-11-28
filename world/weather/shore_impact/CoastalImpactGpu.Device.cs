@@ -11,6 +11,8 @@ internal sealed partial class CoastalImpactGpu
         ?? throw new InvalidOperationException("The coastal surge alignment shader is missing.");
     private Rid _alignShader, _alignPipeline, _alignSet;
     private Fields _bound;
+    private Rid _wetImage;
+    private int _wetHeight;
 
     private (Rid, Rid) CreateKernel(RDShaderFile source)
     {
@@ -30,7 +32,10 @@ internal sealed partial class CoastalImpactGpu
         _eventImage = Image(RenderingDevice.DataFormat.R32G32B32A32Sfloat);
         _spentImage = Image(RenderingDevice.DataFormat.R32Uint);
         _sprayImage = Image(RenderingDevice.DataFormat.R32G32B32A32Sfloat, SprayHeight);
-        ClearHistory(clearSpray: true);
+        _wetHeight = Side;
+        _wetImage = Image(RenderingDevice.DataFormat.R32G32B32A32Sfloat, _wetHeight);
+        _wetHistory.TextureRdRid = _wetImage;
+        ClearHistory(clearSpray: true, clearWet: true);
         _events.TextureRdRid = _eventImage;
         _sprayHistory.TextureRdRid = _sprayImage;
     }
@@ -52,11 +57,12 @@ internal sealed partial class CoastalImpactGpu
         return Require(_device.SamplerCreate(state), "coastal sampler");
     }
 
-    private void ClearHistory(bool clearSpray)
+    private void ClearHistory(bool clearSpray, bool clearWet)
     {
         ClearImage(_eventImage);
         ClearImage(_spentImage);
         if (clearSpray) ClearImage(_sprayImage);
+        if (clearWet) ClearImage(_wetImage);
     }
 
     private void ClearImage(Rid image)
@@ -65,9 +71,9 @@ internal sealed partial class CoastalImpactGpu
             throw new InvalidOperationException("Could not clear coastal impact history.");
     }
 
-    private void Evaluate(Forcing forcing, Fields input, Survey survey)
+    private void Evaluate(Forcing forcing, Fields input, Survey survey, float tide)
     {
-        if (survey != null) ReplaceCells(survey.Rows);
+        if (survey != null) ReplaceCells(survey);
         if (forcing.Count == 0) return;
         BindSea(input);
         long list = _device.ComputeListBegin();
@@ -80,31 +86,60 @@ internal sealed partial class CoastalImpactGpu
         _device.ComputeListDispatch(list, groups, 1, 1);
         // Neighbors must all see the completed trigger pass, including across GPU workgroups.
         _device.ComputeListAddBarrier(list);
-        _device.ComputeListBindComputePipeline(list, _alignPipeline);
-        _device.ComputeListBindUniformSet(list, _alignSet, 0);
-        var observation = new AlignmentFrame(forcing.Clock, forcing.Count);
-        var bytes = MemoryMarshal.AsBytes(MemoryMarshal.CreateReadOnlySpan(ref observation, 1));
-        _device.ComputeListSetPushConstant(list, bytes, (uint)bytes.Length);
-        _device.ComputeListDispatch(list, groups, 1, 1);
+        Align(list, new AlignmentFrame(forcing.Clock, forcing.Count, tide, survey != null ? 1 : 0));
         _device.ComputeListEnd();
     }
 
-    [StructLayout(LayoutKind.Sequential)]
-    private readonly record struct AlignmentFrame(float Clock, int Count);
+    private void UpdateSleepingSurvey(Survey survey)
+    {
+        ReplaceCells(survey);
+        if (survey.Rows.Length == 0) return;
+        long list = _device.ComputeListBegin();
+        Align(list, new AlignmentFrame(0f, survey.Rows.Length, 0f, -1));
+        _device.ComputeListEnd();
+    }
 
-    private void ReplaceCells(Cell[] cells)
+    private void Align(long list, AlignmentFrame observation)
+    {
+        _device.ComputeListBindComputePipeline(list, _alignPipeline);
+        _device.ComputeListBindUniformSet(list, _alignSet, 0);
+        var bytes = MemoryMarshal.AsBytes(MemoryMarshal.CreateReadOnlySpan(ref observation, 1));
+        _device.ComputeListSetPushConstant(list, bytes, (uint)bytes.Length);
+        _device.ComputeListDispatch(list, (uint)((observation.Count + WorkgroupWidth - 1) / WorkgroupWidth), 1, 1);
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private readonly record struct AlignmentFrame(float Clock, int Count, float Tide, int SurveyMode);
+
+    private void ReplaceCells(Survey survey)
     {
         Free(ref _alignSet);
         Free(ref _cellSet);
         Free(ref _cellBuffer);
-        if (cells.Length == 0) return;
-        var bytes = MemoryMarshal.AsBytes(cells.AsSpan()).ToArray();
+        GrowWetHistory(survey.WetCapacity);
+        if (survey.Rows.Length == 0) return;
+        var bytes = MemoryMarshal.AsBytes(survey.Rows.AsSpan()).ToArray();
         _cellBuffer = Require(_device.StorageBufferCreate((uint)bytes.Length, bytes), "coastal cell buffer");
         _cellSet = CreateSet(_shader, 0, Binding(0, RenderingDevice.UniformType.StorageBuffer, _cellBuffer),
             Binding(1, RenderingDevice.UniformType.Image, _eventImage), Binding(2, RenderingDevice.UniformType.Image, _spentImage),
             Binding(3, RenderingDevice.UniformType.Image, _sprayImage));
         _alignSet = CreateSet(_alignShader, 0, Binding(0, RenderingDevice.UniformType.StorageBuffer, _cellBuffer),
-            Binding(1, RenderingDevice.UniformType.Image, _eventImage), Binding(2, RenderingDevice.UniformType.Image, _sprayImage));
+            Binding(1, RenderingDevice.UniformType.Image, _eventImage), Binding(2, RenderingDevice.UniformType.Image, _sprayImage),
+            Binding(3, RenderingDevice.UniformType.Image, _wetImage));
+    }
+
+    private void GrowWetHistory(int sites)
+    {
+        int height = Side + (sites * WetSlots + Side - 1) / Side;
+        if (height <= _wetHeight) return;
+        Rid grown = Image(RenderingDevice.DataFormat.R32G32B32A32Sfloat, height);
+        ClearImage(grown);
+        if (_device.TextureCopy(_wetImage, grown, Vector3.Zero, Vector3.Zero, new Vector3(Side, _wetHeight, 1), 0, 0, 0, 0) != Error.Ok)
+            throw new InvalidOperationException("Could not retain the wet contact rings while growing their atlas.");
+        _wetHistory.TextureRdRid = grown;
+        Free(ref _wetImage);
+        _wetImage = grown;
+        _wetHeight = height;
     }
 
     private void BindSea(Fields input)
@@ -147,6 +182,8 @@ internal sealed partial class CoastalImpactGpu
 
     private void Release()
     {
+        _wetHistory.TextureRdRid = default;
+        _wetHistory.Dispose();
         _events.TextureRdRid = default;
         _events.Dispose();
         _sprayHistory.TextureRdRid = default;
@@ -159,6 +196,7 @@ internal sealed partial class CoastalImpactGpu
         Free(ref _shader);
         Free(ref _alignPipeline);
         Free(ref _alignShader);
+        Free(ref _wetImage);
         Free(ref _eventImage);
         Free(ref _spentImage);
         Free(ref _sprayImage);

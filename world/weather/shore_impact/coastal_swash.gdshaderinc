@@ -150,7 +150,7 @@ float lip_sun_occlusion(RollerRelief relief, vec2 p, float fleck, float footprin
 #endif
 
 float swash_strike(vec2 p, float depth, bool near_lip, float footprint_m, inout float fleck) {
-	if (!has_coast_foam_footprint(p)) return 0.0;
+	if (!has_coast_footprint(p)) return 0.0;
 	if (!near_lip) fleck = swash_noise(p, wave_clock, footprint_m);
 	float lip = smoothstep(SWASH_LIP_DEPTH_M.x, 0.09, depth) * (1.0 - smoothstep(0.27, SWASH_LIP_DEPTH_M.y, depth));
 	return filtered_coast_foam(p, wave_clock, fleck, lip, false);

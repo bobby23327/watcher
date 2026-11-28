@@ -22,6 +22,7 @@ public partial class ShoreRockFilmTest : AsyncSceneTest
         uniform sampler2D breakup : hint_default_white;
         uniform float wave_clock;
         #include "res://world/weather/shore_impact/coastal_swash.gdshaderinc"
+        #include "res://world/weather/shore_impact/coast_wet_surface.gdshaderinc"
         uniform vec2 probe_center;
         uniform int probe_surface;
         vec3 beach_probe(int index) {
@@ -59,9 +60,11 @@ public partial class ShoreRockFilmTest : AsyncSceneTest
             vec2 offset = index == 2 ? vec2(18.0, 0.0) : vec2(0.0);
             float height_m = index == 1 ? 10.0 : 0.10;
             CoastContact contact = coast_impact(probe_center + offset, wave_clock);
-            float high_rock = coast_wet_cover(5.7, contact, 6.0);
-            float high_quay = coast_wet_cover(5.7, contact);
-            COLOR = vec4(coast_wet_cover(height_m, contact), coast_foam_supply(contact), high_rock - high_quay, 1.0);
+            vec3 point = vec3(probe_center.x + offset.x, height_m, probe_center.y);
+            vec3 upper = vec3(point.x, 5.7, point.z);
+            float high_rock = coast_wet_film(upper, 6.0).x;
+            if (index == 3) point.x += 2.0;
+            COLOR = vec4(seawater_film(point), coast_foam_supply(contact), high_rock - seawater_film(upper), 1.0);
             if (probe_surface == 1) COLOR.rgb = beach_probe(index);
             if (probe_surface == 2) COLOR.rgb = vec3(islet_probe(index));
             if (probe_surface == 4) COLOR.rgb = drainage_probe(index);
@@ -228,6 +231,7 @@ public partial class ShoreRockFilmTest : AsyncSceneTest
     private async Task<Image> Probe(float age)
     {
         _probe.SetShaderParameter("wave_clock", ImpactTime + age);
+        _probe.SetShaderParameter("coastal_wet_clock", ImpactTime + age);
         await DrawFrame();
         await DrawFrame();
         return _view.GetTexture().GetImage();
@@ -306,20 +310,47 @@ public partial class ShoreRockFilmTest : AsyncSceneTest
 
     private async Task CheckWetFeedback()
     {
-        using var recent = await Probe(0.5f);
-        float foot = recent.GetPixel(0, 0).R;
-        if (foot <= 0.1f || recent.GetPixel(1, 0).R > 0.001f || recent.GetPixel(2, 0).R > 0.001f)
-            throw new InvalidOperationException($"Unexpected coverage: toe {foot:F3}, wall {recent.GetPixel(1, 0).R:F3}, remote {recent.GetPixel(2, 0).R:F3}.");
+        var large = new Color(ImpactTime, 0, 1, (float)CoastalImpactKind.Rock);
+        using var marks = WetRecords(large);
+        _probe.SetShaderParameter("coastal_wet_enabled", true);
+        _probe.SetShaderParameter("coastal_wet_history", marks);
+        using var onset = await Probe(0);
+        using var spreading = await Probe(0.35f);
+        using var soaked = await Probe(1.80f);
+        float foot = spreading.GetPixel(0, 0).R;
+        if (onset.GetPixel(0, 0).R != 0 || foot <= 0.01f || foot > 0.8f ||
+            spreading.GetPixel(3, 0).B != 0 || spreading.GetPixel(3, 0).R != 0 || soaked.GetPixel(3, 0).R <= 0.1f)
+            throw new InvalidOperationException("Wetness must start after contact, then travel up the wall and along its foot.");
+        if (soaked.GetPixel(1, 0).R != 0 || soaked.GetPixel(2, 0).R != 0 || soaked.GetPixel(3, 0).B < 0.95f)
+            throw new InvalidOperationException("The strike must reach 5.7 m on basalt while respecting model height and distance.");
         using var receded = await Probe(6f);
         float stain = receded.GetPixel(0, 0).R;
         using var dry = await Probe(DryingSeconds);
-        float upperRock = recent.GetPixel(3, 0).B;
-        if (upperRock < 0.95f || dry.GetPixel(3, 0).B > 0.001f || recent.GetPixel(2, 0).B > 0.001f)
-            throw new InvalidOperationException($"A full-energy strike must wet basalt at 5.7 m locally and then dry: {upperRock:F3}.");
-        if (stain <= 0 || stain >= foot || dry.GetPixel(0, 0).R > 0.001f || receded.GetPixel(0, 0).G > 0.001f)
-            throw new InvalidOperationException($"Invalid drying sequence {foot:F3}, {stain:F3}, {dry.GetPixel(0, 0).R:F3}.");
-        GD.Print($"Rock toe wet coverage, +0.5 s {foot:F3}, +6 s {stain:F3}, +{DryingSeconds:F0} s {dry.GetPixel(0, 0).R:F3}.");
-        GD.Print($"Upper basalt wetness at 5.7 m above the strike minus the quay control: {upperRock:F3}.");
+        if (stain <= 0 || stain >= soaked.GetPixel(0, 0).R || dry.GetPixel(0, 0).R != 0 || receded.GetPixel(0, 0).G != 0)
+            throw new InvalidOperationException("A wet mark must drain after the water recedes and fade completely.");
+        await CheckOverlappingMarks(large, stain);
+        GD.Print($"Wet toe at birth / 0.35 s / 1.8 s / 6 s / 15 s: 0 / {foot:F3} / {soaked.GetPixel(0,0).R:F3} / {stain:F3} / 0.");
+    }
+
+    private static ImageTexture WetRecords(params Color[] events)
+    {
+        int side = CoastalImpactGpu.Side;
+        using var atlas = Image.CreateEmpty(side, side + 1, false, Image.Format.Rgbaf);
+        var source = (Vector2I)(Strike.Position + Vector2.One * (side / 2)).Floor();
+        atlas.SetPixelv(source, new Color(0, events.Length - 1, events.Length, 6.25f));
+        for (int i = 0; i < events.Length; i++) atlas.SetPixel(i, side, events[i]);
+        return ImageTexture.CreateFromImage(atlas);
+    }
+
+    private async Task CheckOverlappingMarks(Color large, float expectedStain)
+    {
+        using var overlap = WetRecords(large, new Color(ImpactTime + 6, 0, 0.45f, (float)CoastalImpactKind.Rock));
+        _probe.SetShaderParameter("coastal_wet_history", overlap);
+        using var next = await Probe(6f);
+        using var lowerWet = await Probe(7f);
+        if (Mathf.Abs(next.GetPixel(0, 0).R - expectedStain) > 0.002f || Mathf.Abs(next.GetPixel(3, 0).B - expectedStain) > 0.002f ||
+            lowerWet.GetPixel(0, 0).R <= expectedStain || lowerWet.GetPixel(3, 0).B >= expectedStain)
+            throw new InvalidOperationException("The lower wave must replenish the foot while the higher mark continues drying.");
     }
 
     private void SetupFoam(Texture2D events)

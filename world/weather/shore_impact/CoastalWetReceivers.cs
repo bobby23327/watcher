@@ -16,18 +16,19 @@ internal sealed class CoastalWetReceivers : IDisposable
     private readonly Dictionary<MeshInstance3D, Action> _bound = new();
     private readonly Node3D _station;
     private readonly Ocean _sea;
-    private readonly Texture2D _events, _footprints;
+    private readonly Texture2D _events, _footprints, _wetHistory;
     private Transform3D _worldFromCoast;
     private float _clock;
     private float _tide;
     internal CoastalFoamRadiance Reflections { get; } = new();
 
-    internal CoastalWetReceivers(Node3D station, Ocean sea, Texture2D events, Texture2D footprints)
+    internal CoastalWetReceivers(Node3D station, Ocean sea, Texture2D events, Texture2D footprints, Texture2D wetHistory)
     {
         _station = station;
         _sea = sea;
         _events = events;
         _footprints = footprints;
+        _wetHistory = wetHistory;
         _worldFromCoast = sea.GlobalTransform;
         _tide = sea.TideLevel;
         Reflections.SetFrame(_worldFromCoast);
@@ -72,6 +73,7 @@ internal sealed class CoastalWetReceivers : IDisposable
             wet = (ShaderMaterial)material.Duplicate();
             wet.ResourceLocalToScene = true;
             wet.SetShaderParameter("coastal_impacts", _events);
+            wet.SetShaderParameter("coastal_wet_history", _wetHistory);
             wet.SetShaderParameter("coastal_footprints", _footprints);
             wet.SetShaderParameter(CoastFromWorld, _worldFromCoast.AffineInverse());
             wet.SetShaderParameter(WetClock, _clock);

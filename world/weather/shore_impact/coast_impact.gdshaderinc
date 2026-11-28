@@ -1,3 +1,5 @@
+#ifndef COAST_IMPACT_INCLUDED
+#define COAST_IMPACT_INCLUDED
 uniform sampler2D coastal_footprints : hint_default_black, repeat_disable, filter_linear;
 uniform sampler2D coastal_impacts : hint_default_black, repeat_disable, filter_nearest;
 uniform vec2 shore_wave_heading = vec2(1.0, 0.0);
@@ -37,12 +39,17 @@ vec4 coast_footprint(vec2 center) {
 	return textureLod(coastal_footprints, center / COAST_DOMAIN_M, 0.0);
 }
 
+vec2 coast_source_offset(vec2 encoded) {
+	bool islet = encoded.x < 0.5 * (COAST_OFFSET_BIAS + ISLET_OFFSET_BIAS);
+	return encoded - vec2(islet ? ISLET_OFFSET_BIAS : COAST_OFFSET_BIAS, COAST_OFFSET_BIAS);
+}
+
 CoastContact coast_contact_from_footprint(vec2 p, vec2 center, vec4 footprint, float clock) {
 	CoastContact hit = CoastContact(0.0, 0.0, 0.0, COAST_BEACH, vec2(0.0), vec2(0.0), false, vec2(0.0));
 	if (footprint.r == 0.0) return hit;
 	vec2 encoded = round(footprint.rg * 255.0);
 	hit.isolated_rock = encoded.x < 0.5 * (COAST_OFFSET_BIAS + ISLET_OFFSET_BIAS);
-	vec2 source = center + encoded - vec2(hit.isolated_rock ? ISLET_OFFSET_BIAS : COAST_OFFSET_BIAS, COAST_OFFSET_BIAS);
+	vec2 source = center + coast_source_offset(encoded);
 	vec4 event = textureLod(coastal_impacts, source / COAST_DOMAIN_M, 0.0);
 	hit.age = clock - event.r;
 	hit.height = event.g;
@@ -130,7 +137,7 @@ float coast_foam_supply(CoastContact hit) {
 }
 
 // The filtered red channel only detects occupied neighbours. Source IDs are decoded at exact texel centres.
-bool has_coast_foam_footprint(vec2 p) {
+bool has_coast_footprint(vec2 p) {
 	vec2 grid = p + COAST_DOMAIN_M * 0.5;
 	if (any(lessThan(grid, vec2(-0.5))) || any(greaterThan(grid, vec2(COAST_DOMAIN_M + 0.5)))) return false;
 	return textureLod(coastal_footprints, grid / COAST_DOMAIN_M, 0.0).r > 0.0;
@@ -169,23 +176,7 @@ float filtered_coast_foam(vec2 p, float clock, float fleck, float lip, bool depo
 }
 
 float coast_foam_deposit(vec2 p, float clock) {
-	if (!has_coast_foam_footprint(p)) return 0.0;
+	if (!has_coast_footprint(p)) return 0.0;
 	return filtered_coast_foam(p, clock, 0.0, 0.0, true);
 }
-
-float coast_wet_cover(float y, CoastContact hit, float max_rise_m) {
-	if (hit.energy <= 0.0 || hit.age >= ROCK_DRYING_S) return 0.0;
-	float radius = hit.kind == COAST_PILE ? 1.7 : mix(1.9, 3.8, hit.energy);
-	float reach = 1.0 - smoothstep(0.45, radius, length(hit.offset));
-	float rise = mix(0.15, max_rise_m, hit.energy) * smoothstep(0.0, 0.45, hit.age);
-	float top = hit.height + reach * rise;
-	float vertical = 1.0 - smoothstep(top - 0.15, top + 0.25, y);
-	vertical *= smoothstep(hit.height - 2.0, hit.height - 1.0, y);
-	float retained = 1.0 - smoothstep(0.5, ROCK_DRYING_S, hit.age);
-	return reach * vertical * retained * smoothstep(0.0, 0.45, hit.energy);
-}
-
-float coast_wet_cover(float y, CoastContact hit) {
-	float max_rise_m = hit.kind == COAST_BEACH ? 0.32 : (hit.kind == COAST_PILE ? 0.85 : 4.2);
-	return coast_wet_cover(y, hit, max_rise_m);
-}
+#endif

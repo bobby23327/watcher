@@ -133,13 +133,14 @@ public partial class FoamTransport : Node
         _wetReceivers?.Refresh();
     }
 
-    internal void BindWetReceivers(Node3D station, Ocean sea)
+    internal void BindWetReceivers(Node3D station, Ocean sea, Texture2D wetHistory)
     {
         ArgumentNullException.ThrowIfNull(station);
         ArgumentNullException.ThrowIfNull(sea);
+        ArgumentNullException.ThrowIfNull(wetHistory);
         if (_events == null || _wetReceivers != null)
             throw new InvalidOperationException("Bind the island's wet receivers once after its impact events.");
-        _wetReceivers = new(station, sea, _events, _footprints.Texture);
+        _wetReceivers = new(station, sea, _events, _footprints.Texture, wetHistory);
     }
 
     public override void _ExitTree()

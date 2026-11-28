@@ -9,6 +9,8 @@ internal sealed partial class CoastalImpactGpu : IDisposable
     internal const int Side = CoastalImpactCells.FieldSide;
     internal const int SpraySlots = 3;
     internal const int SprayBands = 2;
+    // At most two rock records per crest: toe-to-peak >= 0.17 s and rearm >= 0.45 s over 15 s of drying.
+    internal const int WetSlots = 64;
     internal const int SprayLandingStart = Side * SpraySlots * (SprayBands + 1);
     internal const int SprayHeight = Side * SpraySlots * (SprayBands + 2);
     private const int WorkgroupWidth = 64;
@@ -39,8 +41,9 @@ internal sealed partial class CoastalImpactGpu : IDisposable
         internal static readonly StringName WaveEvents = "special_sea_parameters";
     }
 
+    // A complemented site ID marks a changed survey row without widening the shared cell buffer.
     [StructLayout(LayoutKind.Sequential)]
-    private readonly record struct Cell(Vector2 Position, Vector2 Outward, int Kind, int Changed, Vector2I Neighbors);
+    private readonly record struct Cell(Vector2 Position, Vector2 Outward, int Kind, int WetSite, Vector2I Neighbors);
 
     // Low three bits select wave events. The sign marks a resurvey within the 128-byte push-constant budget.
     [StructLayout(LayoutKind.Sequential)]
@@ -53,7 +56,11 @@ internal sealed partial class CoastalImpactGpu : IDisposable
     }
 
     private readonly record struct Fields(Rid Fft, Rid Shelter, Rid Bed, Rid Packets, Rid Crossing, Rid WaveEvents);
-    private sealed record Survey(Cell[] Rows);
+    private sealed record Survey(Cell[] Rows, int WetCapacity);
+    private readonly Texture2Drd _wetHistory = new();
+    private readonly Dictionary<Vector2I, int> _wetSites = new();
+    private readonly Stack<int> _freeWetSites = new();
+    private int _allocatedWetSites;
     private readonly Texture2Drd _events = new();
     private readonly Texture2Drd _sprayHistory = new();
     private Dictionary<Vector2I, CoastalImpactCell> _published = new();
@@ -62,6 +69,7 @@ internal sealed partial class CoastalImpactGpu : IDisposable
     private float _lastFrame;
     private bool _calm, _disposed;
     internal Texture2D Events => _events;
+    internal Texture2D WetHistory => _wetHistory;
     internal Texture2Drd SprayHistory => _sprayHistory;
 
     internal CoastalImpactGpu()
@@ -95,32 +103,46 @@ internal sealed partial class CoastalImpactGpu : IDisposable
         foreach (var (pixel, cell) in _pending)
         {
             bool changed = !_published.TryGetValue(pixel, out var previous) || !previous.Equals(cell);
+            if (!_wetSites.TryGetValue(pixel, out int site))
+            {
+                site = _freeWetSites.TryPop(out int recycled) ? recycled : _allocatedWetSites++;
+                _wetSites.Add(pixel, site);
+            }
             rows.Add(new(cell.Position, cell.Outward, cell.IsletCenter.HasValue ? IsolatedRock : (int)cell.Kind,
-                changed ? 1 : 0, adjacent[rows.Count]));
+                changed ? ~site : site, adjacent[rows.Count]));
         }
         foreach (var (pixel, old) in _published)
-            if (!_pending.ContainsKey(pixel)) rows.Add(new(old.Position, old.Outward, Retired, 1, CoastalSurgeNeighbors.Isolated));
+        {
+            if (_pending.ContainsKey(pixel)) continue;
+            int site = _wetSites[pixel];
+            rows.Add(new(old.Position, old.Outward, Retired, ~site, CoastalSurgeNeighbors.Isolated));
+            _wetSites.Remove(pixel);
+            // Release after assigning all incoming sites: a retired and a new row must never write the same ring.
+            _freeWetSites.Push(site);
+        }
         _published = _pending;
         _pending = null;
-        return new(rows.ToArray());
+        return new(rows.ToArray(), _allocatedWetSites);
     }
 
-    internal void Advance(float waveClock, Vector2 heading, bool wavesPresent, ShaderMaterial water)
+    internal void Advance(float waveClock, Vector2 heading, bool wavesPresent, ShaderMaterial water, float tide = 0f)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentNullException.ThrowIfNull(water);
         if (!float.IsFinite(waveClock) || waveClock < 0 || !heading.IsNormalized())
             throw new ArgumentOutOfRangeException(nameof(waveClock), "Invalid shore observation clock or wave bearing.");
-        bool resetSpray = waveClock < _lastFrame || (!wavesPresent && !_calm);
-        bool reset = resetSpray || waveClock - _lastFrame > MaximumClockGap;
-        _lastFrame = waveClock;
-        _calm = !wavesPresent;
-        if (reset)
+        if (!float.IsFinite(tide)) throw new ArgumentOutOfRangeException(nameof(tide));
+        bool reset = UpdateClock(waveClock, wavesPresent);
+        if (_calm)
         {
-            _lastEvaluation = float.NegativeInfinity;
-            RenderingServer.CallOnRenderThread(Callable.From(() => ClearHistory(resetSpray)));
+            if (_pending != null)
+            {
+                var sleepingSurvey = ConsumeSurvey();
+                RenderingServer.CallOnRenderThread(Callable.From(() => UpdateSleepingSurvey(sleepingSurvey)));
+            }
+            return;
         }
-        if (_calm || (!reset && _pending == null && waveClock - _lastEvaluation < SamplePeriod)) return;
+        if (!reset && _pending == null && waveClock - _lastEvaluation < SamplePeriod) return;
         _lastEvaluation = waveClock;
         var survey = _pending == null ? null : ConsumeSurvey();
         int count = survey?.Rows.Length ?? _published.Count;
@@ -131,7 +153,22 @@ internal sealed partial class CoastalImpactGpu : IDisposable
             Texture(water, Uniform.Bed), Texture(water, Uniform.PacketField),
             forcing.Crossing.W > 0 ? Texture(water, Uniform.CrossingField) : shelter,
             forcing.HasWaveEvents ? Texture(water, Uniform.WaveEvents) : shelter);
-        RenderingServer.CallOnRenderThread(Callable.From(() => Evaluate(forcing, fields, survey)));
+        RenderingServer.CallOnRenderThread(Callable.From(() => Evaluate(forcing, fields, survey, tide)));
+    }
+
+    private bool UpdateClock(float waveClock, bool wavesPresent)
+    {
+        bool rewound = waveClock < _lastFrame;
+        bool resetSpray = rewound || (!wavesPresent && !_calm);
+        bool reset = resetSpray || waveClock - _lastFrame > MaximumClockGap;
+        _lastFrame = waveClock;
+        _calm = !wavesPresent;
+        if (reset)
+        {
+            _lastEvaluation = float.NegativeInfinity;
+            RenderingServer.CallOnRenderThread(Callable.From(() => ClearHistory(resetSpray, rewound)));
+        }
+        return reset;
     }
 
     private static Forcing ReadForcing(float clock, Vector2 heading, ShaderMaterial water, int count, bool resurvey)

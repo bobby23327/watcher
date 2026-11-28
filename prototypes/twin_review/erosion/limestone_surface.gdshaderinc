@@ -98,7 +98,7 @@ void fragment() {
 	ROUGHNESS = mix(0.93 - 0.09 * trail_wear, 0.58, tidemark);
 #ifdef WATCH_STATION
 	rain_finish(surface_moisture(rain_face), grain, 0.38, ALBEDO, ROUGHNESS);
-	if (p.y < coastal_tide_level + 7.0 && coastal_wet_enabled) {
+	if (coastal_wet_enabled) {
 		float submerged = 1.0 - smoothstep(coastal_tide_level - 0.2, coastal_tide_level + 0.35, p.y);
 		coat_with_seawater(max(submerged, seawater_film(p)), ALBEDO, ROUGHNESS);
 	}

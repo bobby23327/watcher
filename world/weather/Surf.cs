@@ -63,6 +63,7 @@ public partial class Surf : MultiMeshInstance3D
     internal float OvertoppingLoadAt(Vector3 feet) => _overtopping?.LoadAt(feet) ?? 0;
     internal Vector3 ApplyOvertopping(Vector3 feet, Vector3 intended) => _overtopping?.Apply(feet, intended) ?? intended;
     internal Texture2D SurfaceWind => _air?.Texture;
+    internal Texture2D WetHistory => _impacts?.WetHistory;
     internal Texture2D Events => _impacts?.Events;
     internal Texture2D SprayHistory => _impacts?.SprayHistory;
     internal CoastalImpactCell[] Cells { get; private set; } = [];
@@ -139,7 +140,7 @@ public partial class Surf : MultiMeshInstance3D
     {
         var bed = packets.Bed;
         bool awake = _impacts != null && ObserveShore(clock, fft, packets);
-        _impacts?.Advance(clock, heading, awake, water);
+        _impacts?.Advance(clock, heading, awake, water, tide);
         _air?.Update(clock, GlobalTransform);
         float fogLength = _draw == null ? 0 : SelectMistRenderer(observer);
         _draw?.BindSurface(fft, bed, water, rise);

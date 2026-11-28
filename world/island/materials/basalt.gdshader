@@ -18,7 +18,6 @@ varying vec3 point;
 varying vec3 face;
 varying float basalt_water_y;
 const vec2 BASALT_STORM_REACH_M = vec2(5.1, 6.0);
-const vec2 RIVULET_DRAIN_S = vec2(1.0, 7.0);
 const vec2 SATURATED_ALBEDO_FACTOR = vec2(0.35, 0.50);
 const vec2 SATURATED_ROUGHNESS = vec2(0.055, 0.135);
 const float RIVULETS_PER_M = 6.3;
@@ -103,30 +102,6 @@ StoneFace coastal_minerals(PaintSample paint, float tint, float brush_height) {
 	return StoneFace(rock, wetness, dry, tide, salt, wash, seams);
 }
 
-vec2 basalt_water_film(float relief, CoastContact hit) {
-	if (!coastal_wet_enabled) return vec2(0.0);
-	if (hit.energy <= 0.0 || hit.age >= ROCK_DRYING_S) return vec2(0.0);
-	float upper = mix(BASALT_STORM_REACH_M.x, BASALT_STORM_REACH_M.y, relief);
-	float cover = hit.kind == COAST_BEACH || hit.kind == COAST_PILE ? coast_wet_cover(wet_coast_point.y, hit)
-			: coast_wet_cover(wet_coast_point.y, hit, upper);
-	return vec2(cover, cover * (1.0 - smoothstep(RIVULET_DRAIN_S.x, RIVULET_DRAIN_S.y, hit.age)));
-}
-
-vec2 basalt_lap_film(float wash, inout CoastContact hit) {
-	float above = wet_coast_point.y - basalt_water_y;
-	if (!coastal_wet_enabled || rock_chart.z <= 0.0 || rock_lap_activity <= 0.0 || above < -1.5 || above > 0.95) return vec2(0.0);
-	vec3 wall = rock_section(wet_coast_point.xz, basalt_water_y);
-	float contact = 1.0 - smoothstep(0.28, 0.85, abs(wall.x));
-	float breath = rock_breath(rock_phase(wet_coast_point.xz), coastal_wet_clock);
-	float top = mix(0.35, 0.90, 0.62 * wash + 0.38 * breath);
-	float damp = contact * rock_lap_activity * (1.0 - smoothstep(top - 0.24, top, above));
-	if (hit.energy <= 0.0 || hit.age >= ROCK_DRYING_S) {
-		hit.height = basalt_water_y;
-		hit.outward = wall.yz / max(length(wall.yz), 0.08);
-	}
-	return vec2(damp, damp * (0.28 + 0.38 * breath));
-}
-
 vec3 runoff_normal(vec3 normal, mat4 view, float flow, float relief, float pixel_width_m) {
 	if (flow <= 0.001) return normal;
 	vec3 gravity = normalize(mat3(wet_coast_from_world) * vec3(0.0, -1.0, 0.0));
@@ -167,9 +142,9 @@ void fragment() {
 	vec3 brush = coastal_brush_point(wet_coast_point);
 	PaintSample paint = sample_oil_paint(brush / BRUSH_TILE_METRES);
 	StoneFace stone = coastal_minerals(paint, COLOR.r, point.y + brush.y - wet_coast_point.y);
-	CoastContact hit = coast_impact(wet_coast_point.xz, coastal_wet_clock);
-	vec2 strike = basalt_water_film(stone.wash, hit);
-	vec2 wet = max(strike, basalt_lap_film(stone.wash, hit));
+	vec2 strike = coast_wet_film(wet_coast_point, mix(BASALT_STORM_REACH_M.x, BASALT_STORM_REACH_M.y, stone.wash));
+	vec4 lap = basalt_lap_film(stone.wash, basalt_water_y);
+	vec2 wet = max(strike, lap.xy);
 	float film = (0.4 + 0.6 * sin(stone.wash * 10.0 + dot(NORMAL, VIEW) * 4.0)) * anomaly;
 	float damp = stone.damp * (1.0 - stone.salt);
 	paint_basalt(paint, brush, stone.rock, max(damp, wet.x), VIEW_MATRIX, NORMAL, ALBEDO);
@@ -187,8 +162,7 @@ void fragment() {
 	vec4 sky = stone_sky_occlusion(world_point, ray, ROUGHNESS);
 	vec3 coast_ray = normalize(mat3(wet_coast_from_world) * ray);
 	land_sun_visibility = surface_directional_transmission(world_point, solar_direction);
-	vec4 foam = strike.x > 0.001 ? foam_in_rock(hit, coast_ray, ROUGHNESS, strike.x * (1.0 - anomaly))
-			: reflected_toe(coast_ray, hit.outward, basalt_water_y, wet.x * (1.0 - anomaly), land_sun_visibility);
+	vec4 foam = wet_rock_reflection(lap.zw, coast_ray, ROUGHNESS, vec2(lap.x, strike.x) * (1.0 - anomaly), basalt_water_y, land_sun_visibility);
 	// The near-field reflection replaces this portion of the sky lobe and carries its own water-film Fresnel.
 	RADIANCE = vec4(sky.rgb, mix(sky.a, 1.0, foam.a));
 	EMISSION = wet_foam_specular(foam, dot(NORMAL, VIEW));

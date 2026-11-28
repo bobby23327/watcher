@@ -46,6 +46,8 @@ public partial class ShoreImpactTest : AsyncSceneTest
             await CheckTravellingRockFace();
             await CheckSpumeSlotPriority();
             await CheckRockHeightResponse();
+            await CheckWetContactMemory();
+            await CheckWetRingWrap();
         }
         await DrawFrame();
         GD.Print("Coastal impacts passed crest, exposure, cooldown, overlapping spray histories, resurvey and clock reset checks.");
@@ -97,13 +99,13 @@ public partial class ShoreImpactTest : AsyncSceneTest
     }
 
     private async Task Step(float before, float after, float elapsed = ProbeStep, float activity = 1,
-        Vector2 windWave = default, float sampleInterval = ProbeStep)
+        Vector2 windWave = default, float sampleInterval = ProbeStep, float tide = 0f)
     {
         _clock += elapsed;
         using var atlas = SwellAtlas(before, after, windWave);
         _water.SetShaderParameter("fft_sea_field", atlas);
         _water.SetShaderParameter("fft_sea_times", new Vector2(_clock - sampleInterval, _clock));
-        _field.Advance(_clock, Vector2.Right, activity > 0, _water);
+        _field.Advance(_clock, Vector2.Right, activity > 0, _water, tide);
         await DrawFrame();
         await DrawFrame();
     }
@@ -246,9 +248,11 @@ public partial class ShoreImpactTest : AsyncSceneTest
             Check(hits[i].Contact.A > hits[i - 1].Contact.A * 1.12f, "Stronger crests produced nearly identical launch scales.");
         }
         var retained = ReadSpray(Exposed);
+        var wet = ReadWet(Exposed);
         await NextCrest(retainedCrestM * 2.1f);
         Check(Read(Exposed).R == _clock && ReadSpray(Exposed).SequenceEqual(retained),
             "A full airborne history truncated a fade or prevented new surface foam.");
+        Check(ReadWet(Exposed) == wet, "An impact with no spray slot prematurely wetted the wall.");
         await Step(CrestHeight, TroughHeight, 2.15f);
         Check(Read(Exposed).B == 0 && ReadSpray(Exposed).SequenceEqual(retained),
             "A forward rendering gap reset airborne spray that ages on the wave clock.");
@@ -356,6 +360,79 @@ public partial class ShoreImpactTest : AsyncSceneTest
         await Step(0, 0, elapsed: 1.6f, windWave: new Vector2(0.30f, 1.05f), sampleInterval: 0.4f);
         Check(Read(Exposed).R == _clock && Read(Exposed).B > 0, "Short wind waves with no swell missed their rock contact.");
         GD.Print($"Fair rock crests: small energy {lap.B:F3}, drive {lap.A:F3} m; larger energy {wave.B:F3}, drive {wave.A:F3} m.");
+    }
+
+    private (Color Head, Color Latest, Color Previous) ReadWet(CoastalImpactCell cell)
+    {
+        using var image = _field.WetHistory.GetImage();
+        var head = image.GetPixelv(Texel(cell));
+        if (head.B == 0) return (head, default, default);
+        Color Record(int back)
+        {
+            int slot = ((int)head.G + CoastalImpactGpu.WetSlots - back) % CoastalImpactGpu.WetSlots;
+            int at = (int)head.R * CoastalImpactGpu.WetSlots + slot;
+            return image.GetPixel(at % CoastalImpactGpu.Side, CoastalImpactGpu.Side + at / CoastalImpactGpu.Side);
+        }
+        return (head, Record(0), head.B > 1 ? Record(1) : default);
+    }
+
+    private async Task CheckWetContactMemory()
+    {
+        ConfigureWater();
+        _field.Rebuild([Exposed, Sand, Pile]);
+        _clock = 0;
+        await Step(CrestHeight, TroughHeight);
+        await Step(TroughHeight, CrestHeight, tide: 0.8f);
+        var first = ReadWet(Exposed);
+        foreach (var cell in new[] { Exposed, Sand, Pile })
+        {
+            var wet = ReadWet(cell);
+            var strike = Read(cell);
+            Check(wet.Head.B == 1 && wet.Latest == new Color(strike.R, strike.G + 0.8f, strike.B, (int)cell.Kind)
+                && wet.Latest.R == _clock && wet.Head.A >= wet.Latest.G + 6f,
+                $"Wet contact {cell.Kind} must start with the corresponding hit at its own tide: {wet} vs {strike}.");
+        }
+        await Step(CrestHeight, TroughHeight);
+        await Step(TroughHeight, 0.65f, 1.6f, tide: -0.6f);
+        var renewed = ReadWet(Exposed);
+        Check(renewed.Head.B == 2 && renewed.Previous == first.Latest && renewed.Latest.R == _clock &&
+            Mathf.IsEqualApprox(renewed.Latest.G, Read(Exposed).G - 0.6f),
+            $"A low follow-up hit lost the previous high-water mark: {renewed}.");
+        await CheckWetSurveyRetention();
+        GD.Print($"Wet rock contacts retain both tides, high {first.Latest.G:F2} m and low {renewed.Latest.G:F2} m.");
+    }
+
+    private async Task CheckWetSurveyRetention()
+    {
+        var wet = ReadWet(Exposed);
+        await Step(0, 0, activity: 0);
+        Check(ReadWet(Exposed) == wet, "Calm erased a still-drying contact.");
+        var extra = Enumerable.Range(0, 190).Select(i => Exposed with { Position = new(i - 95, 62) });
+        _field.Rebuild([Pile, ..extra, Exposed]);
+        await Step(0, 0, elapsed: 3.0f, activity: 0);
+        Check(ReadWet(Exposed) == wet && ReadWet(Sand).Head.B == 0,
+            "A sleeping resurvey lost an unchanged wet site or retained a removed one.");
+        await Step(0, 0, elapsed: 3.0f);
+        Check(ReadWet(Exposed) == wet, "A forward jump reset the wet atlas.");
+        var changed = Exposed with { Outward = Vector2.Down };
+        _field.Rebuild([Pile, changed]);
+        await Step(0, 0);
+        Check(ReadWet(changed).Head.B == 0 && ReadWet(Pile).Head.B > 0, "Changed rocks inherited their previous stains.");
+        _clock = 0;
+        await Step(0, 0, activity: 0);
+        Check(ReadWet(Pile).Head.B == 0, "A clock rewind retained a future wet contact.");
+    }
+
+    private async Task CheckWetRingWrap()
+    {
+        _field.Rebuild([Sand]);
+        _clock = 0f;
+        await Step(0, 0, activity: 0);
+        for (int i = 0; i <= CoastalImpactGpu.WetSlots; i++) await NextCrest(CrestHeight);
+        var wet = ReadWet(Sand);
+        Check(wet.Head.G == 0 && wet.Head.B == CoastalImpactGpu.WetSlots && wet.Latest.R == _clock &&
+            Mathf.IsEqualApprox(wet.Previous.R, _clock - (1.6f + ProbeStep)),
+            $"Wrapping a full wet site ring lost its newest pair: {wet}.");
     }
 
     private static void Check(bool passed, string message)

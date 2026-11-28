@@ -116,6 +116,32 @@ vec4 foam_in_rock(CoastContact hit, vec3 ray, float roughness, float wetness) {
 	return reflected_froth_radiance(surface_directional_transmission(world, solar_direction), weight, world.xz);
 }
 
+vec4 basalt_lap_film(float wash, float water_y) {
+	float above = wet_coast_point.y - water_y;
+	if (!coastal_wet_enabled || rock_chart.z <= 0.0 || rock_lap_activity <= 0.0 || above < -1.5 || above > 0.12) return vec4(0.0);
+	vec3 wall = rock_section(wet_coast_point.xz, water_y);
+	float contact = 1.0 - smoothstep(0.28, 0.85, abs(wall.x));
+	float breath = rock_breath(rock_phase(wet_coast_point.xz), coastal_wet_clock);
+	float top = mix(0.035, 0.12, 0.62 * wash + 0.38 * breath);
+	float damp = contact * rock_lap_activity * smoothstep(-1.5, -1.0, above) * (1.0 - smoothstep(top - 0.14, top, above));
+	return vec4(damp, damp * (0.28 + 0.38 * breath), wall.yz / max(length(wall.yz), 0.08));
+}
+
+vec4 wet_rock_reflection(vec2 toe_outward, vec3 ray, float roughness, vec2 moisture, float water_y, float sun_visibility) {
+	float strike_share = smoothstep(0.0, 0.12, moisture.y);
+	vec4 toe = vec4(0.0), impact = vec4(0.0);
+	if (strike_share < 1.0)
+		toe = reflected_toe(ray, toe_outward, water_y, moisture.x, sun_visibility);
+	if (strike_share > 0.0) {
+		// A retained mark reflects the sea at its current elevation.
+		CoastContact hit = coast_impact(wet_coast_point.xz, coastal_wet_clock);
+		hit.height = water_y;
+		impact = foam_in_rock(hit, ray, roughness, moisture.y);
+	}
+	float alpha = mix(toe.a, impact.a, strike_share);
+	return vec4(mix(toe.rgb * toe.a, impact.rgb * impact.a, strike_share) / max(alpha, 0.00001), alpha);
+}
+
 vec3 wet_foam_specular(vec4 incoming, float normal_to_eye) {
 	const float SEAWATER_F0 = 0.0204;
 	return incoming.rgb * incoming.a * mix(SEAWATER_F0, 1.0, schlick_weight(clamp(normal_to_eye, 0.0, 1.0)));

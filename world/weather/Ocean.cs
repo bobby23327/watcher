@@ -235,7 +235,7 @@ public partial class Ocean : MeshInstance3D, IEnvironmentPlayback, IDriftSea, IS
         _shoreQueryVersion++;
         _shelterUpdates.Bind(new WaveBarrierGeometry(station, this, _localWaves.Bed), OffshoreRiseMeters);
         _barrierStation = station;
-        if (ImpactEvents != null) _foam.BindWetReceivers(station, this);
+        if (ImpactEvents != null) _foam.BindWetReceivers(station, this, _surf.WetHistory);
     }
 
     private void PublishImpactCoast(CoastalImpactCell[] cells)
