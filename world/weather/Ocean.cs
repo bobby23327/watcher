@@ -147,6 +147,7 @@ public partial class Ocean : MeshInstance3D, IEnvironmentPlayback, IDriftSea, IS
 
     public override void _ExitTree()
     {
+        _offshoreFoam?.ResetHistory();
         _shoreQueryVersion++;
         _reflectionOccluders?.Dispose();
         _reflectionOccluders = null;
@@ -333,6 +334,7 @@ public partial class Ocean : MeshInstance3D, IEnvironmentPlayback, IDriftSea, IS
         if (!_worldSwell.HasValue && _weatherBlend.X != blend.X)
             _oceanFft.SetOffshoreSwell(ToCoastSwell(OffshoreSwellState.Fair.BlendTo(OffshoreSwellState.Storm, blend.X)));
         _weatherBlend = blend;
+        if (blend.Y == 1f) _offshoreFoam?.ResetHistory();
         _water.SetShaderParameter("squall", blend.X);
         _water.SetShaderParameter("anomaly", blend.Y);
         _water.SetShaderParameter("rock_lap_activity", 1f - blend.Y);
@@ -383,6 +385,10 @@ public partial class Ocean : MeshInstance3D, IEnvironmentPlayback, IDriftSea, IS
         _fronts.DrawBeachRollers = _voyageCoastVisuals;
         _fronts.UpdateFronts(observer, _waveClock, _weatherBlend, _waveScale, _oceanFft, _water,
             CrestFronts.ClockChange.Continuous, TideLevel);
+        // The interpolated camera can still carry the preceding world origin on the rebase frame.
+        if (observer != null && _weatherBlend.Y < 1f)
+            _offshoreFoam?.Advance(TransformToCoastXZ(Xz(observer.GlobalPosition)), delta, (float)realSeconds);
+        else _offshoreFoam?.ResetHistory();
         if (_voyageCoastVisuals)
         {
             _surf.Advance(_waveClock, _oceanFft.IncidentHeading, _weatherBlend, _water, _oceanFft,

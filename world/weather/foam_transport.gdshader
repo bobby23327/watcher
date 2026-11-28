@@ -2,7 +2,7 @@ shader_type canvas_item;
 render_mode unshaded, blend_disabled;
 
 #include "res://world/weather/foam_transport_domain.gdshaderinc"
-#include "res://world/weather/ocean_surface.gdshaderinc"
+#include "res://world/weather/foam_surface.gdshaderinc"
 #include "res://world/weather/shoal_current.gdshaderinc"
 #include "res://world/weather/shore_impact/coast_impact.gdshaderinc"
 #include "res://world/weather/shore_impact/coastal_return.gdshaderinc"
@@ -22,8 +22,6 @@ const float FILM_YIELD = 0.27;
 const float BREAKER_SUPPLY_PER_SECOND = 3.2;
 const vec2 PLUNGE_LANDING_DEPTH_M = vec2(0.55, 2.50);
 const vec2 WET_MARGIN_METERS = vec2(-0.7, 1.0);
-const int SURFACE_INVERSE_STEPS = 3;
-const float PARCEL_TOLERANCE_METERS = 0.012;
 const float MIN_TRACKED_PARCEL_AREA = 0.18;
 const float MAX_STENCIL_STRETCH = 2.0;
 const float MAX_CONCENTRATION_RATE = 1.8;
@@ -33,34 +31,8 @@ const vec2 FILM_ALONG_M2PS = vec2(1.05, 2.1);
 const vec2 FILM_ACROSS_M2PS = vec2(0.22, 0.42);
 const float MAX_DIFFUSED_FRACTION = 0.85;
 
-struct FoamSurface {
-	vec2 source;
-	vec3 displacement;
-	vec2 gradient;
-	mat2 mapping;
-	float grid_span;
-	float local_crest_m;
-};
-
 vec2 bounded_foam_offset(vec2 delta, float limit) {
 	return delta * min(1.0, limit / max(length(delta), 0.00001));
-}
-
-FoamSurface foam_surface_at(vec2 p) {
-	FoamSurface surface;
-	surface.source = p;
-	float attenuation = 1.0;
-	for (int i = 0; i < SURFACE_INVERSE_STEPS; i++) {
-		surface.grid_span = swell_grid_span_at(surface.source);
-		attenuation = sample_swell_orbits_at(surface.source, surface.grid_span, wave_clock, surface.displacement, surface.gradient, surface.mapping);
-		vec2 residual = surface.source + surface.displacement.xz - p;
-		if (i == SURFACE_INVERSE_STEPS - 1 || dot(residual, residual) < PARCEL_TOLERANCE_METERS * PARCEL_TOLERANCE_METERS) {
-			break;
-		}
-		surface.source -= ocean_parcel_step(surface.mapping, residual);
-	}
-	surface.local_crest_m = apply_local_surface(surface.source, attenuation, wave_clock, surface.mapping, surface.displacement, surface.gradient);
-	return surface;
 }
 
 vec3 foam_from_history(vec2 uv) {
@@ -169,12 +141,6 @@ float landed_whitewater(vec2 p, float column) {
 	return plunge * surveyed * front * (1.0 - smoothstep(PLUNGE_LANDING_DEPTH_M.x, PLUNGE_LANDING_DEPTH_M.y, column));
 }
 
-float surface_breaking(FoamSurface surface, float depth_m) {
-	vec2 slope = ocean_world_gradient(surface.mapping, surface.gradient);
-	float instability = swell_breaking_weight(surface.displacement.y, 1.0 - determinant(surface.mapping), slope, depth_m);
-	return crest_front_breaking(surface.source, instability);
-}
-
 void fragment() {
 	vec2 p = (UV - 0.5) * FOAM_DOMAIN_METERS;
 	float coast = surveyed_shore_distance(p);
@@ -187,7 +153,8 @@ void fragment() {
 	// The sounding saturates on high ground. The coastline mask disambiguates those dry inland cells.
 	bool connected = barrier.g <= 0.0 || u_WaveEnvelope > barrier.r;
 	if (connected && (depth_m > BED_DEPTH_RANGE_M.x + 0.02 || coast > WET_MARGIN_METERS.x)) {
-		FoamSurface surface = foam_surface_at(p);
+		vec2 unused_orbit;
+		FoamSurface surface = foam_surface_at(p, unused_orbit);
 		float breaking = surface_breaking(surface, depth_m);
 		float wet = smoothstep(0.0, 0.40, depth_m + surface.displacement.y);
 		float column = mean_y - bed.a + surface.displacement.y;

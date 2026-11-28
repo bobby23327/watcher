@@ -153,23 +153,22 @@ public partial class FoamTransport : Node
 
     private void AddField()
     {
-        var field = new SubViewport();
-        field.Size = FieldSize;
-        field.Disable3D = true;
-        field.UseHdr2D = true;
-        field.TransparentBg = true;
-        field.GuiDisableInput = true;
-        field.RenderTargetUpdateMode = SubViewport.UpdateMode.Disabled;
+        var field = CreateField(FieldSize, TransportShader, out var material);
         AddChild(field);
-        var material = new ShaderMaterial();
-        material.Shader = TransportShader;
-        var plane = new ColorRect();
-        plane.Size = (Vector2)FieldSize;
-        plane.Material = material;
-        plane.MouseFilter = Control.MouseFilterEnum.Ignore;
-        field.AddChild(plane);
         _fields.Add(field);
         _passes.Add(material);
+    }
+
+    internal static SubViewport CreateField(Vector2I size, Shader shader, out ShaderMaterial material)
+    {
+        var field = new SubViewport
+        {
+            Size = size, Disable3D = true, UseHdr2D = true, TransparentBg = true,
+            GuiDisableInput = true, RenderTargetUpdateMode = SubViewport.UpdateMode.Disabled
+        };
+        material = new ShaderMaterial { Shader = shader };
+        field.AddChild(new ColorRect { Size = size, Material = material, MouseFilter = Control.MouseFilterEnum.Ignore });
+        return field;
     }
 
     public void UpdateTransport(float delta, float waveClock, Vector2 blend, ShaderMaterial water, float environmentRate = 1)
@@ -246,7 +245,7 @@ public partial class FoamTransport : Node
         SyncSurface(water, material);
     }
 
-    private static void SyncSurface(ShaderMaterial water, ShaderMaterial destination)
+    internal static void SyncSurface(ShaderMaterial water, ShaderMaterial destination)
     {
         foreach (var control in SurfaceControls)
         {

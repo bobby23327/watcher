@@ -31,6 +31,14 @@
 
 落水白沫写入覆盖岸区 256 m 见方的 192² HDR 双缓冲。浪钟推进的每个显示帧都沿水面质点的轨道位移与近岸流速回溯，并沿拉伸方向扩散。浓度下降时，粗细两层 Voronoi 泡壁以不同阈值断开，海水先从泡孔中露出，最后剩下零散的粗泡丝。浪钟冻结时保留同一张历史图。[泡沫输运](../../world/weather/foam_transport.gdshader) · [泡壁侵蚀](../../world/weather/shore_impact/coastal_swash.gdshaderinc)
 
+### 航行外海的短浪与残泡
+
+80 米短风浪带在每个 64² 快照上用频域导数计算两轴坡度和水平挤压。两次成对逆 FFT 共用短浪位移的相位和种子。图集中的位移、两轴导数与高度坡度通道仍由同一对时间端点插值。长涌带使用原有的周期中心差分。[短浪快照](../../world/weather/FftSeaSpectrum.cs) · [直接 DFT 与单波回归](../../tests/FftSeaTransformTest.ShortWind.cs)
+
+航行镜头周围有一个 **240 米见方、192²** 的外海残泡窗口。它以 **1.25 米**海图格滚动，按环境时间 **12 Hz** 采样共享 FFT 挤压、浪面坡度和卷浪场。每次用上一张图记录的水平轨道和当前海流回溯泡膜。破浪停供后，残泡半衰期约 **0.79 秒**。冻结环境保留现场，恢复存档波时、完全跳出旧域或进入异常静海会清空旧膜。[滚动历史](../../world/weather/OffshoreFoam.cs) · [泡源与输运](../../world/weather/offshore_foam_transport.gdshader)
+
+详细、渐混和简化深水材质共用位移后海面的残泡浓度。岸区与外海重合时取较高的覆盖值，浅水与窗口边缘平滑淡出。近处用密度图打开细小泡孔，远处按像素足迹收敛到平均覆盖。参数 `offshore_foam_reference_mix` 取 0 时用原有风浪纹理，取 1 时用上游泡沫密度。[材质采样](../../world/weather/offshore_foam_film.gdshaderinc) · [同波时对照与实测](../tasks/offshore-foam-history.md)
+
 ## 光源与环境如何进入反射
 
 | 反射或折射来源 | 触发、约束与可见范围 |

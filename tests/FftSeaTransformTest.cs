@@ -16,9 +16,16 @@ public partial class FftSeaTransformTest : SceneTree
 
     private void Run()
     {
+        if (Array.IndexOf(OS.GetCmdlineUserArgs(), "--short-wind-timing") >= 0)
+        {
+            BenchmarkShortWind();
+            Quit(_failures == 0 ? 0 : 1);
+            return;
+        }
         CheckDirectTransform(4);
         CheckDirectTransform(8);
         CheckTransformWorkspace();
+        BenchmarkShortWind();
         CheckSpectralDisplacement();
         CheckSurfaceDerivatives();
         CheckStormSwellScale();
@@ -215,14 +222,13 @@ public partial class FftSeaTransformTest : SceneTree
     private void CheckSurfaceDerivatives()
     {
         var plan = new FftSeaTransform(FftSea.Side);
-        foreach (float domain in new[] { FftSea.DomainM.X, FftSea.DomainM.Y })
-        {
-            var spectrum = new FftSeaSpectrum(plan, domain, domain / 8.0f, Wind.Normalized(), FftSea.ShortSeed);
-            var data = spectrum.Snapshot(3.37f);
-            for (int z = 0; z < FftSea.Side; z++)
-                for (int x = 0; x < FftSea.Side; x++)
-                    CheckSurfaceCell(data, domain, x, z);
-        }
+        float domain = FftSea.DomainM.X;
+        var swell = new FftSeaSpectrum(plan, domain, FftSea.PeakLengthM.X, Wind.Normalized(), FftSea.LongSeed);
+        var data = swell.Snapshot(3.37f);
+        for (int z = 0; z < FftSea.Side; z++)
+        for (int x = 0; x < FftSea.Side; x++)
+            CheckSurfaceCell(data, domain, x, z);
+        CheckShortWindDerivatives();
     }
 
     private void CheckSurfaceCell(Vector4[] data, float domain, int x, int z)

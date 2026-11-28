@@ -83,6 +83,7 @@ const vec2 OFFSHORE_OPTICS_DEPTH_M = vec2(10.0, 24.0);
 const vec2 FFT_SLOPE_FREQUENCY_SCALE = vec2(1.5, 2.0);
 
 #include "res://world/weather/ocean_refraction.gdshaderinc"
+#include "res://world/weather/offshore_foam_film.gdshaderinc"
 
 struct RetainedFoam {
 	float wall;
@@ -780,7 +781,7 @@ float voyage_far_surface_weight(float view_range, float column, bool front) {
 			* (1.0 - smoothstep(ANOMALY_FADE.x, ANOMALY_FADE.y, anomaly));
 }
 
-float shade_voyage_depth(vec3 ray, vec3 macro_normal, float view_range, float macro_variance, mat3 world_to_view,
+float shade_voyage_depth(vec3 ray, vec3 macro_normal, float view_range, float macro_variance, float film, mat3 world_to_view,
 		out vec3 normal, out vec3 pigment, out vec3 emission, out float roughness) {
 	float resolved = voyage_wind_detail_weight(view_range);
 	vec2 parcel = water_position.xz - orbital_sweep;
@@ -791,7 +792,8 @@ float shade_voyage_depth(vec3 ray, vec3 macro_normal, float view_range, float ma
 	vec3 world_normal = normalize(macro_normal + vec3(ripple.x, 0.0, ripple.y));
 	float whitecap = smoothstep(0.065, 0.17, crest_compression) * smoothstep(0.09, 0.44, crest_height);
 	float local_crest = resolved > 0.0 ? crest_front_breaking(parcel, whitecap) : whitecap;
-	float foam = mix(whitecap, local_crest, resolved) * mix(0.42, smoothstep(0.33, 0.73, grain.b), resolved) * (1.0 - anomaly);
+	float fresh = mix(whitecap, local_crest, resolved) * mix(0.42, smoothstep(0.33, 0.73, grain.b), resolved) * (1.0 - anomaly);
+	float foam = max(fresh, film);
 	roughness = mix(wind_face_roughness(face, macro_variance), THICK_FOAM_ROUGHNESS, foam);
 	float fresnel = sea_rough_fresnel(dot(world_normal, -ray), roughness);
 	pigment = FOAM_STRAND_ALBEDO * foam;
@@ -801,16 +803,16 @@ float shade_voyage_depth(vec3 ray, vec3 macro_normal, float view_range, float ma
 	emission = pigment * water_sky_fill() + mix(volume, reflection, fresnel) * (1.0 - foam);
 	blend_sea_horizon(ray, view_range, pigment, emission);
 	emission += offshore_glint(ray, world_normal, foam, roughness);
-	return foam;
+	return fresh;
 }
 
-void blend_voyage_distance_lod(vec3 ray, vec3 macro_normal, float view_range, float macro_variance,
+void blend_voyage_distance_lod(vec3 ray, vec3 macro_normal, float view_range, float macro_variance, float film,
 		mat3 world_to_view, float far_weight,
 		inout vec3 normal, inout vec3 pigment, inout vec3 emission, inout float roughness, inout float metallic,
 		inout float alpha, inout vec2 foam_light) {
 	vec3 far_normal, far_pigment, far_emission;
 	float far_roughness;
-	float far_foam = shade_voyage_depth(ray, macro_normal, view_range, macro_variance, world_to_view,
+	float far_core = shade_voyage_depth(ray, macro_normal, view_range, macro_variance, film, world_to_view,
 			far_normal, far_pigment, far_emission, far_roughness);
 	normal = normalize(mix(normal, far_normal, far_weight));
 	pigment = mix(pigment, far_pigment, far_weight);
@@ -818,7 +820,7 @@ void blend_voyage_distance_lod(vec3 ray, vec3 macro_normal, float view_range, fl
 	roughness = mix(roughness, far_roughness, far_weight);
 	metallic *= 1.0 - far_weight;
 	alpha = mix(alpha, 1.0, far_weight);
-	foam_light = mix(foam_light, vec2(far_foam, 0.0), far_weight);
+	foam_light = mix(foam_light, vec2(far_core, 0.0), far_weight);
 }
 
 void fragment() {
@@ -838,6 +840,8 @@ void fragment() {
 	float shelf_coverage;
 	vec3 sounding = water_sounding(water_position.xz, shelf_coverage);
 	float column_m = water_position.y - sounding.z;
+	float offshore_film_coverage = FRONT_FACING ? offshore_surface_film(water_position.xz, parcel,
+			mat2(parcel_dx, parcel_dy), pixel_span, column_m) : 0.0;
 	const float LAMP_SCATTER_DEPTH_M = 2.0;
 	sea_lamp_column = FRONT_FACING ? smoothstep(0.0, LAMP_SCATTER_DEPTH_M, column_m) : 0.0;
 	vec3 offshore_face = FRONT_FACING ? offshore_fft_face(parcel, pixel_span, column_m) : vec3(0.0);
@@ -856,9 +860,9 @@ void fragment() {
 	sea_wall_skylight = wall_sky_transmission(world_surface.xz * 0.001);
 	vec3 voyage_normal = far_weight > 0.0 ? normalize(model * sea_slope_vector(surface_gradient + offshore_face.xy)) : geometric_normal;
 	if (far_weight >= 1.0) {
-		float deep_foam = shade_voyage_depth(sightline, voyage_normal, view_range, macro_variance,
+		float deep_core = shade_voyage_depth(sightline, voyage_normal, view_range, macro_variance, offshore_film_coverage,
 				mat3(VIEW_MATRIX), NORMAL, ALBEDO, EMISSION, ROUGHNESS);
-		sea_foam_light = vec2(deep_foam, 0.0);
+		sea_foam_light = vec2(deep_core, 0.0);
 		METALLIC = 0.0;
 		SPECULAR = sqrt(SEA_NORMAL_INCIDENCE_REFLECTANCE / 0.16);
 		ALPHA = 1.0;
@@ -869,6 +873,7 @@ void fragment() {
 		// The opaque offshore surface still contributes where the shore pass has zero coverage.
 		if (shore.edge.opacity <= 0.0 && far_weight <= 0.0) discard;
 		Whitewater whitewater = shore.whitewater;
+		whitewater.surface_foam = max(whitewater.surface_foam, offshore_film_coverage);
 		if (FRONT_FACING) add_breaker_core(whitewater, voyage_shelf_foam(shelf_coverage, sounding.z, view_range));
 		if (FRONT_FACING && launch.deck_access >= LAUNCH_DECK_CONNECTED) {
 			float advancing_foam = (1.0 - smoothstep(LAUNCH_DECK_CONNECTED, 0.77, launch.deck_access)) * 0.26;
@@ -902,7 +907,7 @@ void fragment() {
 			ALPHA = shore.edge.opacity;
 		}
 		if (far_weight > 0.0) {
-			blend_voyage_distance_lod(sightline, voyage_normal, view_range, macro_variance, mat3(VIEW_MATRIX), far_weight,
+			blend_voyage_distance_lod(sightline, voyage_normal, view_range, macro_variance, offshore_film_coverage, mat3(VIEW_MATRIX), far_weight,
 					NORMAL, ALBEDO, EMISSION, ROUGHNESS, METALLIC, ALPHA, sea_foam_light);
 		}
 		apply_pool_cover(connected, ALBEDO, EMISSION, SPECULAR, ALPHA);

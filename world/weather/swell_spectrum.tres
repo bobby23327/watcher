@@ -3,12 +3,14 @@
 [ext_resource type="Shader" path="res://world/weather/ocean.gdshader" id="2"]
 [ext_resource type="Texture2D" path="res://world/weather/marine_noise.tres" id="1"]
 [ext_resource type="Texture2D" path="res://world/weather/wind_sea_detail.res" id="3"]
+[ext_resource type="Texture2D" path="res://world/weather/sea_foam.png" id="foam"]
 
 [resource]
 resource_local_to_scene = true
 shader = ExtResource("2")
 shader_parameter/breakup = ExtResource("1")
 shader_parameter/wind_sea_detail = ExtResource("3")
+shader_parameter/offshore_foam_density = ExtResource("foam")
 shader_parameter/ocean_wind = Vector2(0.8105, -0.5858)
 shader_parameter/orbital_steepness = 0.8
 shader_parameter/shoreline_extent = 1.0

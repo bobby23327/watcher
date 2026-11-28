@@ -21,6 +21,7 @@ public sealed partial class FftSeaSpectrum
     public const int LayersPerTile = 3;
     private readonly FftSeaTransform _plan;
     private readonly float _centralDifferencePerMeter;
+    private readonly float[] _shortWaveNumbers;
     private readonly Vector2 _wavenumberCutoff;
     private readonly bool _localWindSea;
     private readonly (SeaSystem Fair, SeaSystem Squall) _systems;
@@ -63,6 +64,7 @@ public sealed partial class FftSeaSpectrum
         if (!wind.IsNormalized())
             throw new InvalidOperationException("Directional spectra require a unit wind vector.");
         _localWindSea = band == Band.LocalWindSea;
+        if (_localWindSea) _shortWaveNumbers = BuildDerivativeWaveNumbers(domainM);
         _wavenumberCutoff = _localWindSea ? LocalWindTail : OffshoreTail;
         _systems = band switch
         {
@@ -106,6 +108,19 @@ public sealed partial class FftSeaSpectrum
                 yield return new Vector2I(column < half ? column : column - Resolution, row);
             }
         }
+    }
+
+    private static float[] BuildDerivativeWaveNumbers(float domainM)
+    {
+        var numbers = new float[Resolution];
+        float step = Mathf.Tau / domainM;
+        // The even grid's DC and unpaired Nyquist bins have no real-valued nodal derivative.
+        for (int mode = 1; mode < Resolution / 2; mode++)
+        {
+            numbers[mode] = mode * step;
+            numbers[Resolution - mode] = -numbers[mode];
+        }
+        return numbers;
     }
 
     private void FillDirection(Vector2 heading, List<Vector4> fairSeeds, List<Vector4> stormSeeds)
@@ -200,7 +215,9 @@ public sealed partial class FftSeaSpectrum
             }
         }
         _plan.InversePair(buffer.Frequencies, buffer.Spatial);
-        WriteAtlas(buffer.Spatial, buffer.Samples);
+        if (_localWindSea) WriteWindAtlas(buffer);
+        else WriteSwellAtlas(buffer.Spatial, buffer.Samples);
+        DuplicateFirstRows(buffer.Samples);
     }
 
     private void WriteFrequencies(Vector4[] frequencies, float seconds, float storm, float orbitGain,
@@ -247,13 +264,43 @@ public sealed partial class FftSeaSpectrum
     private static Vector4 BlendSeed(Vector4 fair, Vector4 stormSeed, float storm, float gain) =>
         storm == 0f ? fair : fair.Lerp(stormSeed, storm) * gain;
 
-    private void WriteAtlas(Vector4[] spatial, Vector4[] samples)
+    private void WriteSwellAtlas(Vector4[] spatial, Vector4[] samples)
     {
         for (int row = 0; row < Resolution; row++)
         {
             for (int column = 0; column < Resolution; column++)
                 WriteSurfaceSample(spatial, samples, column, row);
         }
+    }
+
+    private void WriteWindAtlas(SnapshotBuffer buffer)
+    {
+        var dx = buffer.Samples.AsSpan(LayerSamples, Resolution * Resolution);
+        var dz = buffer.Samples.AsSpan(2 * LayerSamples, Resolution * Resolution);
+        for (int i = 0; i < dx.Length; i++)
+            buffer.Samples[i] = AtlasAxes(buffer.Spatial[i]);
+        // Both packed complex lanes admit the same i·k derivative. The output layers double as scratch.
+        for (int z = 0; z < Resolution; z++)
+        for (int x = 0; x < Resolution; x++)
+        {
+            int i = z * Resolution + x;
+            var f = buffer.Frequencies[i];
+            var rotated = new Vector4(-f.Y, f.X, -f.W, f.Z);
+            dx[i] = rotated * _shortWaveNumbers[x];
+            dz[i] = rotated * _shortWaveNumbers[z];
+        }
+        _plan.InversePair(dx, buffer.Frequencies);
+        _plan.InversePair(dz, buffer.Spatial);
+        for (int i = 0; i < dx.Length; i++)
+        {
+            dx[i] = AtlasAxes(buffer.Frequencies[i]);
+            dz[i] = AtlasAxes(buffer.Spatial[i]);
+            dx[i].W = dz[i].Y;
+        }
+    }
+
+    private static void DuplicateFirstRows(Vector4[] samples)
+    {
         // A duplicate row lets hardware filtering wrap within a cascade at both signs of world Z.
         for (int layer = 0; layer < LayersPerTile; layer++)
             Array.Copy(samples, layer * LayerSamples, samples, layer * LayerSamples + Resolution * Resolution, Resolution);

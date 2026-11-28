@@ -19,6 +19,7 @@ public partial class Ocean
     private bool _voyageHelm;
     private Vector2 _voyageOrigin;
     private Vector2 _voyageGridCenter;
+    private OffshoreFoam _offshoreFoam;
     private Func<Vector2, float> _voyageDepthAt;
     private float MeshHalfIntervals => _voyageEnabled ? VoyageHalfIntervals : GridHalfIntervals;
     internal float VoyageWaveSeconds => _waveClock;
@@ -103,6 +104,11 @@ public partial class Ocean
         _fronts.EnableVoyageSoundings(VoyageSoundingAt);
         SetOffshoreRise(0f);
         _water.SetShaderParameter("voyage_open_water", true);
+        if (RenderingServer.GetRenderingDevice() != null)
+        {
+            _offshoreFoam = new OffshoreFoam { Name = "OffshoreFoam" };
+            AddChild(_offshoreFoam);
+        }
         Mesh = new PlaneMesh { Size = new(2f, 2f), SubdivideWidth = VoyageGridSubdivisions, SubdivideDepth = VoyageGridSubdivisions };
         _water.SetShaderParameter("swell_grid_half_intervals", VoyageHalfIntervals);
         _shelf?.SetShaderParameter("swell_grid_half_intervals", VoyageHalfIntervals);
@@ -186,6 +192,7 @@ public partial class Ocean
         _localWaves.SeekVoyageClock(seconds);
         _water.SetShaderParameter("wave_clock", seconds);
         _foam.ResetVoyageHistory(seconds, _water);
+        _offshoreFoam?.ResetHistory();
         _fronts.UpdateFronts(null, seconds, _weatherBlend, _waveScale, _oceanFft, _water);
         UpdateDisplacementFields(0f, 0f, 0f);
         UpdateTide(0, seek: true);
