@@ -10,8 +10,11 @@ public partial class Spindrift : GpuParticles3D, IEnvironmentPlayback
     private static readonly Vector2 VoyageSprayRatio = new(0.125f, 0.30f);
     private const float CalmSprayCutoff = 0.99f;
     private const float SpumeSquallThreshold = 0.30f;
+    private const float FoamStrippingOnsetMps = 13f, FullFoamStrippingMps = 26f;
+    private const float SprayStrengthLevels = 255f;
     private static readonly StringName Calm = "anomaly";
     private static readonly StringName Storm = "squall";
+    private static readonly StringName WallSpray = "wall_spray";
     private static readonly StringName SeaActivity = "sea_activity";
     private static readonly StringName WindCell = "ribbon_wind_cell";
     private static readonly StringName AirVelocity = "air_velocity";
@@ -20,6 +23,7 @@ public partial class Spindrift : GpuParticles3D, IEnvironmentPlayback
     public enum Observation { CoastalSurvey, Voyage }
     private float _environmentRate = 1;
     private float _coastAmountRatio;
+    private float _wallSpray;
     private GpuParticles3D _spume;
     private uint? _dropletLayers;
     private MeshInstance3D _glazing;
@@ -76,13 +80,23 @@ public partial class Spindrift : GpuParticles3D, IEnvironmentPlayback
     private static readonly StringName[] SurfaceTextures =
         { "fft_sea_field", "particle_wave_field", "coastal_bed", "shore_distance", "crest_front_field", "swell_shelter_field", "u_BarrierMap", "u_PitWaveSupport", "u_PoolStateMap" };
 
+    internal void SetWallWind(float cover, float speed)
+    {
+        if (!float.IsFinite(cover) || cover is < 0 or > 1) throw new ArgumentOutOfRangeException(nameof(cover));
+        float forcing = cover * Mathf.SmoothStep(FoamStrippingOnsetMps, FullFoamStrippingMps, speed);
+        float strength = Mathf.Round(forcing * SprayStrengthLevels) / SprayStrengthLevels;
+        if (_wallSpray == strength) return;
+        _wallSpray = strength;
+        ((ShaderMaterial)ProcessMaterial).SetShaderParameter(WallSpray, strength);
+    }
+
     public void UpdateFrom(Camera3D observer, ShaderMaterial water, bool sheltered, float meanHeight = 0,
         Observation observation = Observation.CoastalSurvey)
     {
         if (!(water != null && water.Shader != null))
             throw new InvalidOperationException("Breaking spray requires a water shader material.");
         float calm = water.GetShaderParameter(Calm).AsSingle();
-        float storm = water.GetShaderParameter(Storm).AsSingle();
+        float storm = Mathf.Max(water.GetShaderParameter(Storm).AsSingle(), _wallSpray);
         bool seaView = calm < CalmSprayCutoff && CanSeeSea(observer, meanHeight);
         bool coastalView = seaView && WithinCoastalSurvey(observer);
         bool voyage = observation == Observation.Voyage;

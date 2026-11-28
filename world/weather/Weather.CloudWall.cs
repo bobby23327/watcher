@@ -70,6 +70,7 @@ public partial class Weather
         _air.Clouds.SetShaderParameter(WallFrontUniform, front);
         _air.Clouds.SetShaderParameter(WallMotionUniform, motion);
         _cloudShadows.SetCloudWall(front, motion);
+        SetCloudWallMistField(front, motion);
         CloudWallChanged?.Invoke();
     }
 

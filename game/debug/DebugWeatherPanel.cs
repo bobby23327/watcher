@@ -145,9 +145,10 @@ internal sealed class DebugWeatherPanel(Weather weather, DebugPanelActions actio
         SetButtonText(_wallToggle, active ? "清除云墙" : "启动云墙");
         var eye = _body.GetViewport().GetCamera3D();
         float distance = active ? weather.CloudWallDistanceAt(eye?.GlobalPosition ?? weather.GlobalPosition) : 0f;
+        string formation = active && weather.CloudWallStrength < 1f ? "云带形成中 · " : "";
         SetLabel(_wallReading, !active ? "云墙未启动" : distance > 0f
-            ? $"来向 {weather.CloudWallFromDegrees:0}° · 距锋面 {distance / MetersPerKilometer:0.0} km"
-            : "锋面已过 · 持续覆盖");
+            ? $"{formation}来向 {weather.CloudWallFromDegrees:0}° · 距锋面 {distance / MetersPerKilometer:0.0} km"
+            : $"{formation}锋面已过 · 持续覆盖");
         _storms.Disabled = eye == null || weather.EventStormCount >= Weather.MaxEventStorms;
     }
 

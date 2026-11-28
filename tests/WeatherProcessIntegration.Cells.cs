@@ -69,6 +69,7 @@ public partial class WeatherProcessIntegration
 
     private void VerifyWindFieldSampling()
     {
+        VerifyCloudWallSpray();
         _weather.SelectPreset(WeatherPreset.SeaBreeze);
         using var left = _weather.SpawnStormCell(WeatherCellKind.Thundershower, new(12000, 0), 90, 123);
         using var right = _weather.SpawnStormCell(WeatherCellKind.Thundershower, new(16000, 0), 90, 321);
@@ -90,6 +91,24 @@ public partial class WeatherProcessIntegration
             "The grid failed to respect the local gameplay wind's bounds during a manual override.");
         AssertWindMatches(Vector3.Zero, new(48, 74, 0), new(240, 0, 0));
         _weather.ClearCloudWall();
+    }
+
+    private void VerifyCloudWallSpray()
+    {
+        _weather.SelectPreset(WeatherPreset.SeaBreeze);
+        var spray = (ShaderMaterial)_weather.Sea.GetNode<Spindrift>("Spindrift").ProcessMaterial;
+        float GustSpray() => spray.GetShaderParameter("wall_spray").AsSingle();
+        _weather.SetWindOverride(0, 26);
+        _weather.StartCloudWall();
+        Require(GustSpray() == 0f, "A distant shelf stripped foam in front of its wind field.");
+        _weather.ClearCloudWall();
+        _weather.StartCloudWall(-2400f);
+        Require(GustSpray() == 1f, "A gale behind the shelf did not strip foam from breaking crests.");
+        _weather.SetWindOverride(0, 10);
+        Require(GustSpray() == 0f, "An in-cloud wind lull kept the gust spray active.");
+        _weather.SetWindOverride(0, 26);
+        _weather.ClearCloudWall();
+        Require(GustSpray() == 0f, "Clearing the shelf retained its crest spray forcing.");
     }
 
     private void AssertWindMatches(params Vector3[] points)

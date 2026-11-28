@@ -4,6 +4,7 @@ render_mode disable_velocity, disable_force;
 uniform vec2 observer_heading = vec2(0.0, -1.0);
 uniform float sea_activity = 1.0;
 uniform float driving_rain = 0.0;
+uniform float wall_spray = 0.0;
 
 const uint DROPLETS_PER_GUST = 8u;
 const int SOURCE_ATTEMPTS = 3;
@@ -34,7 +35,7 @@ const float RETURN_SPLASH_DRIFT_SHARE = 0.16;
 #include "res://world/weather/spindrift_sources.gdshaderinc"
 
 float mist_size(float size, float wind_speed, float breaking, inout uint seed) {
-	float share = WIND_TRAIL_MAX_SHARE * smoothstep(STORM_SPRAY_BLEND.x, STORM_SPRAY_BLEND.y, squall);
+	float share = WIND_TRAIL_MAX_SHARE * smoothstep(STORM_SPRAY_BLEND.x, STORM_SPRAY_BLEND.y, max(squall, wall_spray));
 	share *= smoothstep(WIND_TRAIL_SPEED_MPS.x, WIND_TRAIL_SPEED_MPS.y, wind_speed);
 	share *= smoothstep(0.26, 0.62, breaking);
 	return draw_random(seed) < share ? WIND_TRAIL_SIZE_OFFSET - size : -max(size, 0.0001);
@@ -57,7 +58,7 @@ void release_spray(SurfaceParcel parcel, vec2 wind, float size, float kick, inou
 
 void start() {
 	uint seed = mix_bits(NUMBER + RANDOM_SEED);
-	float weather = mix(squall, 1.0, 0.17 * driving_rain);
+	float weather = mix(max(squall, wall_spray), 1.0, 0.17 * driving_rain);
 	float chance = mix(FAIR_STORM_EMISSION_CHANCE.x, FAIR_STORM_EMISSION_CHANCE.y, weather) * sea_activity;
 	ACTIVE = draw_random(seed) < chance;
 	if (ACTIVE) {

@@ -410,8 +410,10 @@ public partial class Ocean : MeshInstance3D, IEnvironmentPlayback, IDriftSea, IS
         _foam.SetWindHeadings(whitecap, drift);
     }
 
-    internal void SetCrestRainRate(float mmPerHour)
+    internal void SetCrestWeather(AirConditions air, float wallCover)
     {
+        _spindrift.SetWallWind(wallCover, air.WindSpeed);
+        float mmPerHour = air.RainRate;
         if (!float.IsFinite(mmPerHour) || mmPerHour < 0) throw new ArgumentOutOfRangeException(nameof(mmPerHour));
         if (_crestRainRate == mmPerHour) return;
         _crestRainRate = mmPerHour;

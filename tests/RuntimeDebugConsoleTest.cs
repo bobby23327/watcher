@@ -115,10 +115,14 @@ public partial class RuntimeDebugConsoleTest : AsyncSceneTest
         var original = weather.ControlMode;
         var toggle = ControlIn<Button>("CloudWallToggle");
         var distance = ControlIn<SpinBox>("CloudWallDistance");
+        Require(Math.Abs(distance.Value - Weather.DefaultCloudWallDistanceMeters / 1000d) < 0.001,
+            "The debug panel and the story event must use the same default approach distance.");
         distance.Value = 0.35;
         Click(toggle);
         Require(weather.CloudWallActive && !distance.Editable && weather.ControlMode == original,
             "Starting the front must lock its range and preserve the background programme.");
+        Require(ControlIn<Label>("CloudWallStatus").Text.Contains("云带形成中"),
+            "A newly started front must announce its formation before full visibility.");
         Click(toggle);
         Require(!weather.CloudWallActive && distance.Editable && weather.ControlMode == original,
             "Clearing the test front must return the controls to their inactive state.");

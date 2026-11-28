@@ -290,7 +290,7 @@ public partial class Weather : Node3D, IEnvironmentPlayback
     {
         var position = RainObserverPosition;
         var local = SampleAt(position);
-        _sea.SetCrestRainRate(local.RainRate);
+        _sea.SetCrestWeather(local, CloudWallCoverAt(position));
         Wind.SampleWind(this, position, local.Velocity);
         if (_dropWind != local.Velocity)
         {
@@ -333,6 +333,7 @@ public partial class Weather : Node3D, IEnvironmentPlayback
         if (GetViewport().GetCamera3D() is Camera3D eye)
         {
             var position = eye.GetCameraTransform().Origin;
+            UpdateCloudWallMistView(position);
             _skyReflection.Update(position, daylight.SunDirection, Preset, (float)_cloudClock, (float)deltaSeconds);
             Rain.Follow(eye.GlobalPosition, delta);
         }
