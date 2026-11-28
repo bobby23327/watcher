@@ -14,10 +14,10 @@
 [node name="Hat" parent="." instance=ExtResource("hat")]
 
 [node name="RightGlove" parent="." instance=ExtResource("glove")]
-transform = Transform3D(-0.8952359, 0.4455925, 0, -0.4435015, -0.8910349, 0.096764, 0.0431173, 0.0866266, 0.9953074, -0.411, 0.931, -0.087)
+transform = Transform3D(-0.8952359, -0.4435015, 0.0431173, 0.4455925, -0.8910349, 0.0866266, 0, 0.096764, 0.9953074, -0.42263, 0.93358, -0.10296)
 
 [node name="LeftGlove" parent="." instance=ExtResource("glove")]
-transform = Transform3D(0.8952359, 0.4455925, 0, 0.4435015, -0.8910349, 0.096764, -0.0431173, 0.0866266, 0.9953074, 0.411, 0.931, -0.087)
+transform = Transform3D(0.8952359, 0.4435015, -0.0431173, 0.4455925, -0.8910349, 0.0866266, 0, 0.096764, 0.9953074, 0.42263, 0.93358, -0.10296)
 
 [node name="EyeHeightReference" type="Marker3D" parent="."]
 position = Vector3(0, 1.58, 0)
