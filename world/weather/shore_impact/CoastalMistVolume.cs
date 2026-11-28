@@ -24,14 +24,14 @@ internal sealed class CoastalMistVolume : IDisposable
     internal sealed record Capture(Texture3Drd Density, Transform3D GridFromWorld, float WaterHeight01, Vector3 SkyFill,
         float DistanceSquared);
 
-    internal CoastalMistVolume(Node3D coast, Texture2Drd history, Texture2Drd crestAtShore = null)
+    internal CoastalMistVolume(Node3D coast, Texture2Drd history)
     {
         _coast = coast ?? throw new ArgumentNullException(nameof(coast));
         var shader = GD.Load<Shader>("res://world/weather/shore_impact/coastal_froxel_mist.gdshader")
             ?? throw new InvalidOperationException("Missing coastal froxel mist material.");
         var billows = GD.Load<Texture3D>("res://world/weather/cloud_billows.res")
             ?? throw new InvalidOperationException("Missing the coastal mist billow field.");
-        _gpu = new CoastalMistGpu(history, crestAtShore);
+        _gpu = new CoastalMistGpu(history);
         Material = new ShaderMaterial { Shader = shader };
         // Texture3DRD creates a 2D placeholder if its server RID is requested before the compute texture exists.
         RenderingServer.CallOnRenderThread(Callable.From(() => Callable.From(BindDensity).CallDeferred()));

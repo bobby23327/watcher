@@ -13,7 +13,6 @@ internal sealed class CoastalMistGpu : IDisposable
     private static readonly Vector3I TileGroups = Grid / new Vector3I(8, 4, 4);
     private readonly RenderingDevice _device;
     private readonly Texture2Drd _history;
-    private readonly Texture2Drd _crestAtShore;
     private readonly RDShaderFile _injectFile = LoadKernel("inject_coastal_mist");
     private readonly RDShaderFile _resolveFile = LoadKernel("resolve_coastal_mist");
     private Rid _inject, _resolve, _injectPipeline, _resolvePipeline;
@@ -24,13 +23,10 @@ internal sealed class CoastalMistGpu : IDisposable
 
     [StructLayout(LayoutKind.Sequential)]
     private readonly record struct Window(Vector4 CornerClock, Vector4 VoxelTide, Vector4 WindActivity, Vector4I GridCount);
-    [Flags]
-    private enum Inputs { RegionalWind = 0, LocalWind = 1, LiveCrest = 2 }
 
-    internal CoastalMistGpu(Texture2Drd history, Texture2Drd crestAtShore)
+    internal CoastalMistGpu(Texture2Drd history)
     {
         _history = history ?? throw new ArgumentNullException(nameof(history));
-        _crestAtShore = crestAtShore;
         _device = RenderingServer.GetRenderingDevice() ?? throw new NotSupportedException("Coastal mist needs Forward+.");
         RenderingServer.CallOnRenderThread(Callable.From(Initialize));
     }
@@ -110,11 +106,9 @@ internal sealed class CoastalMistGpu : IDisposable
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         Rid windTexture = localWind?.GetRid() ?? default;
-        var inputs = windTexture.IsValid ? Inputs.LocalWind : Inputs.RegionalWind;
-        if (_crestAtShore != null) inputs |= Inputs.LiveCrest;
         var window = new Window(new Vector4(corner.X, corner.Y, corner.Z, clock),
             new Vector4(VoxelMeters.X, VoxelMeters.Y, VoxelMeters.Z, tide),
-            new Vector4(wind.X, wind.Y, activity, (int)inputs), new Vector4I(Grid.X, Grid.Y, Grid.Z, 0));
+            new Vector4(wind.X, wind.Y, activity, windTexture.IsValid ? 1f : 0f), new Vector4I(Grid.X, Grid.Y, Grid.Z, 0));
         RenderingServer.CallOnRenderThread(Callable.From(() => Solve(window, windTexture, timed)));
     }
 
@@ -150,10 +144,8 @@ internal sealed class CoastalMistGpu : IDisposable
         ReleaseInjectSet();
         var history = Require(_history.TextureRdRid, "mist strike history");
         var velocity = windTexture.IsValid ? Require(RenderingServer.TextureGetRdTexture(windTexture), "mist wind field") : history;
-        var crest = _crestAtShore == null ? history : Require(_crestAtShore.TextureRdRid, "mist crest heights");
         _injectSet = CreateSet(_inject, Binding(0, RenderingDevice.UniformType.Image, history), Storage(1, _candidates),
-            Storage(2, _accumulator), Storage(3, _tiles), Binding(4, RenderingDevice.UniformType.SamplerWithTexture, _sampler, velocity),
-            Binding(5, RenderingDevice.UniformType.SamplerWithTexture, _sampler, crest));
+            Storage(2, _accumulator), Storage(3, _tiles), Binding(4, RenderingDevice.UniformType.SamplerWithTexture, _sampler, velocity));
         _boundWind = windTexture;
     }
 

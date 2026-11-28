@@ -13,14 +13,8 @@ float fringe_travel(int panel, float local_seed, float power, float incoming_alo
     return side * reach * (0.90 + 0.10 * side * clamp(incoming_along, -1.0, 1.0));
 }
 
-// Keep the launch at the instantaneous free surface. A spent tongue separates only by a fraction of a metre.
-float fringe_foot_height(float water, float launch) {
-    return water + smoothstep(0.47, 0.95, life) * clamp(launch - water, -0.18, 0.34);
-}
-
-vec4 fringe_nozzle(vec3 base, vec2 normal, float side, float local_seed, float water) {
+vec4 fringe_nozzle(vec3 base, vec2 normal, float side, float local_seed) {
     base.xz += fringe_tangent(normal) * sign(side) * mix(0.10, 0.25, local_seed) + normal * (0.05 + 0.07 * local_seed);
-    base.y = fringe_foot_height(water, base.y);
     return vec4((inverse(coast_from_world) * vec4(base, 1.0)).xyz, 1.0);
 }
 
@@ -44,27 +38,22 @@ vec4 fringe_contact(vec3 origin, vec3 outward, int panel, float local_seed, floa
     normal /= max(length(normal), 0.001);
     float power = smoothstep(FRINGE_HEIGHT_M.x, FRINGE_HEIGHT_M.y, height_m);
     float travel = fringe_travel(panel, local_seed, power, incoming_along);
-    if (!use_spray_history) return fringe_nozzle(base, normal, travel, local_seed, base.y);
-    float source_water = spray_water_height(base.xz);
-    vec3 wet = vec3(base.x, source_water, base.z);
-    vec3 section = rock_section(wet.xz, wet.y);
-    float source_weight = rock_section_weight(wet);
+    if (!use_spray_history) return fringe_nozzle(base, normal, travel, local_seed);
+    // Follow the contour that was wet at impact, even after the next wave reaches this face.
+    vec3 section = rock_section(base.xz, base.y);
+    float source_weight = rock_section_weight(base);
     if (source_weight <= 0.0 || abs(section.x) >= ROCK_DISTANCE_BAND_M - 0.06 || length(section.yz) < 0.22)
-        return fringe_nozzle(base, normal, travel, local_seed, source_water);
+        return fringe_nozzle(base, normal, travel, local_seed);
     vec2 face = normalize(section.yz);
     float confidence = source_weight * smoothstep(0.08, 0.72, dot(face, normal));
     float clearance = mix(0.15, 0.42, local_seed) + (panel == 3 ? 0.12 : 0.0);
-    vec2 foot = wet.xz + face * (clearance - section.x);
+    vec2 foot = base.xz + face * (clearance - section.x);
     float step_m = travel / 3.0;
     for (int i = 0; i < 3; i++) {
-        confidence *= fringe_follow(foot, face, source_water, step_m, clearance);
+        confidence *= fringe_follow(foot, face, base.y, step_m, clearance);
         if (confidence < 0.002) return vec4(origin, 0.0);
     }
-    float water = spray_water_height(foot);
-    confidence *= fringe_follow(foot, face, water, 0.0, clearance);
-    confidence *= rock_section_weight(vec3(foot.x, water, foot.y));
-    float drop = max(source_water, base.y) - water;
-    confidence *= 1.0 - smoothstep(0.42 + 0.20 * power, 1.28 + 0.52 * power, drop);
-    wet = vec3(foot.x, fringe_foot_height(water, base.y), foot.y);
-    return vec4((inverse(coast_from_world) * vec4(wet, 1.0)).xyz, confidence);
+    confidence *= fringe_follow(foot, face, base.y, 0.0, clearance);
+    base.xz = foot;
+    return vec4((inverse(coast_from_world) * vec4(base, 1.0)).xyz, confidence * rock_section_weight(base));
 }

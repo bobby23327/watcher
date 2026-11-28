@@ -23,7 +23,6 @@ layout(set = 0, binding = 0, std430) readonly buffer Coast { Cell cells[]; };
 layout(set = 0, binding = 1, rgba32f) uniform image2D impacts;
 layout(set = 0, binding = 2, r32ui) uniform uimage2D spent;
 layout(set = 0, binding = 3, rgba32f) uniform image2D spray_history;
-layout(set = 0, binding = 4, r32f) uniform writeonly image2D crest_at_shore;
 layout(set = 1, binding = 0) uniform sampler2D fft_atlas;
 layout(set = 1, binding = 1) uniform sampler2D shelter;
 layout(set = 1, binding = 2) uniform sampler2D bed;
@@ -312,7 +311,6 @@ void preserve_spray(Cell cell, ivec2 pixel, vec4 hit, IncomingWave incoming, vec
 void clear_strikes(ivec2 pixel) {
     imageStore(impacts, pixel, vec4(0));
     imageStore(spent, pixel, uvec4(0));
-    imageStore(crest_at_shore, pixel, vec4(0));
     for (int slot = 0; slot < SPRAY_HISTORY_SLOTS; slot++) {
         imageStore(spray_history, spray_alignment_pixel(pixel, slot), vec4(0.0));
         imageStore(spray_history, spray_landing_pixel(pixel, slot), vec4(0.0));
@@ -394,7 +392,6 @@ void track_rock_crest(Cell cell, ivec2 pixel, vec2 surface, uint stage) {
 }
 
 void strike_rock(Cell cell, ivec2 pixel, vec2 surface, vec2 packet) {
-    imageStore(crest_at_shore, pixel, vec4(coastal_waterline(cell.position, surface.x)));
     uint stage = imageLoad(spent, pixel).r;
     if (stage == BREAKER_CONTACT) {
         if (surface.y < 0.0 || surface.x <= ROCK_CONTACT_M.x) imageStore(spent, pixel, uvec4(0));

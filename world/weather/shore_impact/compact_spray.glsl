@@ -73,9 +73,8 @@ void draw_tall_column(Cell cell, int slot, vec4 contact, float age, float base_s
 }
 
 void draw_cliff_spume(Cell cell, int slot, vec4 contact, float age, float base_seed) {
-    if (age < CLIFF_SPUME_DELAY_S.x || age >= CLIFF_SPUME_END_S.y || cliff_spume_weight(contact, base_seed) <= 0.0) return;
-    float elapsed = age - cliff_spume_delay(base_seed);
-    if (elapsed >= 0.0 && elapsed < cliff_spume_duration(contact, base_seed))
+    float power = cliff_spume_power(contact);
+    if (power > 0.0 && age >= cliff_spume_delay(base_seed) && age < cliff_spume_end(power))
         emit_instance(cell, slot * SPRAY_LANES + SPRAY_COLUMN, CLIFF_SPUME_PANEL);
 }
 

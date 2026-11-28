@@ -10,7 +10,6 @@ layout(set = 0, binding = 1, std430) readonly buffer Cells { vec4 cells[]; };
 layout(set = 0, binding = 2, std430) buffer Accumulator { uint density[]; };
 layout(set = 0, binding = 3, std430) buffer Tiles { uint tiles[]; };
 layout(set = 0, binding = 4) uniform sampler2D coast_wind;
-layout(set = 0, binding = 5) uniform sampler2D live_crest;
 
 layout(push_constant, std430) uniform Window {
     vec4 corner_clock;
@@ -20,15 +19,12 @@ layout(push_constant, std430) uniform Window {
 } field;
 
 const float CLOUD_DRIFT_LIMIT_M = 41.0;
-const int LOCAL_WIND = 1;
-const int LIVE_CREST = 2;
 const float IMPACT_DRAG_PER_SECOND = 1.9;
 const float VEIL_DRAG_PER_SECOND = 0.83;
 const float MIN_EXTINCTION_PER_M = 1.0 / MIST_DENSITY_UNITS;
 const vec2 IMPACT_DENSITY_PER_M = vec2(0.10, 0.30);
 const vec2 VEIL_DENSITY_PER_M = vec2(0.14, 0.43);
 const vec3 IMPACT_MIN_RADIUS_M = vec3(0.82, 0.66, 0.82);
-const vec2 CREST_RELEASE_AGE_S = vec2(2.8, 6.1);
 const vec2 ROLL_AMPLITUDE = vec2(0.22, 0.18);
 
 struct Puff {
@@ -44,7 +40,7 @@ shared Puff veil;
 
 vec2 local_wind(vec2 point, vec2 outward) {
     vec2 speed = field.wind_activity.xy;
-    if ((int(field.wind_activity.w) & LOCAL_WIND) != 0) {
+    if (field.wind_activity.w > 0.0) {
         vec2 size = vec2(textureSize(coast_wind, 0));
         vec2 uv = clamp(point / float(SPRAY_FIELD_SIDE) + 0.5, 0.0, 1.0);
         speed = textureLod(coast_wind, (uv * (size - 1.0) + 0.5) / size, 0.0).rg;
@@ -83,14 +79,6 @@ Puff landing_cloud(vec3 origin, vec2 outward, float age, float life, float scale
         landing_mist_radii(scale, life), mix(0.18, 0.38, scale), life * 3.7);
 }
 
-float live_waterline(vec4 contact, ivec2 pixel, float age) {
-    float remembered = contact.y * mix(1.0, 0.24, smoothstep(0.0, 4.5, age));
-    if ((int(field.wind_activity.w) & LIVE_CREST) == 0) return remembered + field.voxel_tide.w;
-    float crest = texelFetch(live_crest, pixel, 0).r;
-    float lift = max(0.0, crest - remembered) * (1.0 - smoothstep(CREST_RELEASE_AGE_S.x, CREST_RELEASE_AGE_S.y, age));
-    return field.voxel_tide.w + remembered + lift;
-}
-
 void prepare_strike(vec4 cell, int slot) {
     impact.density_m = 0.0;
     veil.density_m = 0.0;
@@ -101,7 +89,7 @@ void prepare_strike(vec4 cell, int slot) {
     float mist_age = age - IMPACT_MIST_DELAY_S;
     float progress = mist_age / spray_duration(SPRAY_MIST, contact.z, 0.0, 0.0);
     if (progress >= 0.0 && progress < 1.0) {
-        vec3 origin = vec3(cell.x, live_waterline(contact, pixel, age), cell.y);
+        vec3 origin = vec3(cell.x, contact.y + field.voxel_tide.w, cell.y);
         impact = impact_cloud(origin, cell.zw, local_wind(cell.xy, cell.zw), mist_age, progress, contact.z);
     }
     vec4 landing = imageLoad(spray_history, spray_landing_pixel(pixel, slot));

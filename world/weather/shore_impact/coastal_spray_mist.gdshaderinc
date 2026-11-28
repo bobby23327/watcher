@@ -32,7 +32,7 @@ const vec2 MIST_SKY_SHADOW = vec2(0.86, 1.02);
 struct MistPose {
     vec3 center;
     vec3 radii;
-    float loft;
+    float water_y;
 };
 
 struct MistLighting {
@@ -52,11 +52,11 @@ bool mist_lane() { return lane == SPRAY_MIST || lane == SURGE_VEIL; }
 MistPose impact_mist(vec3 origin, vec3 outward, vec3 wind, float age) {
     vec3 drift = flight(outward * (0.45 + strength), seaward_wind(wind, outward) * 0.44, MIST_DRAG, age);
     vec3 extent = vec3(1.25 + 3.75 * life, 0.50 + 1.20 * life, 0.68 + 2.10 * life);
-    float roll = sin(PI * life) * (0.65 + 0.35 * cos(seed * TAU + life * TAU));
+    float roll = sin(PI * life) * (0.65 + 0.35 * cos(seed * TAU));
     float loft = mix(MIST_BILLOW_HEIGHT_M.x, MIST_BILLOW_HEIGHT_M.y, roll * strength);
-    vec3 center = origin + drift;
-    center.y += to_surface(center) + loft;
-    return MistPose(center, extent * (0.5 * (0.65 + strength)), loft);
+    vec3 center = origin + drift + WORLD_UP * loft;
+    // Water passing beneath the airborne mist clips its base. Its flight stays in the launch frame.
+    return MistPose(center, extent * (0.5 * (0.65 + strength)), center.y + to_surface(center));
 }
 
 MistPose landing_mist(vec3 origin, vec3 outward, vec3 wind, float age) {
@@ -64,7 +64,8 @@ MistPose landing_mist(vec3 origin, vec3 outward, vec3 wind, float age) {
     vec3 drift = flight(launch, seaward_wind(wind, outward) * mix(0.18, 0.36, throw_scale), VEIL_DRAG, age);
     drift *= min(1.0, VEIL_MAX_DRIFT_M / max(length(drift), 0.01));
     float loft = landing_mist_loft(throw_scale, life);
-    return MistPose(origin + drift + WORLD_UP * loft, landing_mist_radii(throw_scale, life), loft);
+    vec3 center = origin + drift + WORLD_UP * loft;
+    return MistPose(center, landing_mist_radii(throw_scale, life), center.y + to_surface(center));
 }
 
 vec3 ellipsoid_view_extent(mat3 view_from_mist, vec3 radii) {

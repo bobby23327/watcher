@@ -222,13 +222,13 @@ SheetPose position_sheet(vec3 origin, vec3 outward, inout mat3 frame, vec3 wind,
         coast = corrected;
     }
     float clearance = offset.y;
-    bool draining_spume = is_cliff_spume() && uv.y > 0.55;
-    if (use_spray_history && (clearance < FULL_CONTACT_HEIGHT_M || draining_spume)) {
+    // Only the still-connected foot stretches into a trough. Airborne water keeps its launch height.
+    float foot = lane == SPRAY_COLUMN ? smoothstep(0.64, 0.95, uv.y) : 0.0;
+    if (use_spray_history && (clearance < FULL_CONTACT_HEIGHT_M || foot > 0.0)) {
         float water = spray_water_height(coast.xz);
-        if (draining_spume) {
-            float foot = smoothstep(0.55, 0.94, uv.y) * smoothstep(0.35, 0.75, life);
+        if (foot > 0.0) {
             float root_y = (coast_from_world * vec4(origin, 1.0)).y;
-            float drain = foot * clamp(water - root_y, -3.0, 3.0);
+            float drain = foot * clamp(water - root_y, -3.0, 0.0);
             point += inverse(mat3(coast_from_world)) * vec3(0.0, drain, 0.0);
             coast.y += drain;
         }
@@ -318,17 +318,9 @@ vec3 emission_normal(vec2 aligned, vec3 original) {
     return normalize(inverse(mat3(coast_from_world)) * vec3(aligned.x, 0.0, aligned.y));
 }
 
-vec3 lapping_column_origin(vec3 origin, vec3 outward, float drive_m) {
-    float fed = 1.0 - smoothstep(1.15, 3.0, drive_m);
-    if (!use_spray_history || fed <= 0.0) return origin;
+vec3 clear_rock_nozzle(vec3 origin, vec3 outward, float separation, float max_travel) {
     vec3 coast = (coast_from_world * vec4(origin, 1.0)).xyz;
-    // For a short slap the rising face keeps feeding water into the foot throughout the burst.
-    // The first touch can already be several decimetres underwater when the lip clears the rock.
-    float gap = spray_land_gap(coast);
-    vec2 sea_side = (mat3(coast_from_world) * outward).xz;
-    coast.xz += sea_side * (fed * clamp(SHORE_SOFT_CONTACT_M.y - gap, 0.0, 0.30));
-    float feed = fed * (1.0 - smoothstep(0.68, 1.0, life));
-    coast.y += feed * clamp(spray_water_height(coast.xz) - coast.y, 0.0, 2.4);
+    coast.xz += (mat3(coast_from_world) * outward).xz * clamp(separation - spray_land_gap(coast), 0.0, max_travel);
     return (inverse(coast_from_world) * vec4(coast, 1.0)).xyz;
 }
 
@@ -343,10 +335,13 @@ vec2 sheet_alignment(SprayInstance strike, int panel) {
 }
 
 vec4 spray_nozzle(vec3 origin, vec3 outward, SprayInstance strike, int panel) {
-    if (panel == CLIFF_SPUME_PANEL) return vec4(cliff_spume_base(origin, outward), 1.0);
-    if (panel == TALL_SPRAY_PANEL) return vec4(tall_jet_origin(origin, outward), 1.0);
+    if (panel == CLIFF_SPUME_PANEL) return vec4(clear_rock_nozzle(origin, outward, 0.48, 0.75), 1.0);
+    if (panel == TALL_SPRAY_PANEL) return vec4(clear_rock_nozzle(origin, outward, 0.38, 0.65), 1.0);
     if (panel > 0) return fringe_contact(origin, outward, panel, strike.seed, strike.record.contact.w, strike.record.shore.x);
-    if (lane == SPRAY_COLUMN) origin = lapping_column_origin(origin, outward, strike.record.contact.w);
+    if (lane == SPRAY_COLUMN && use_spray_history) {
+        float fed = 1.0 - smoothstep(1.15, 3.0, strike.record.contact.w);
+        if (fed > 0.0) origin = mix(origin, clear_rock_nozzle(origin, outward, SHORE_SOFT_CONTACT_M.y, 0.30), fed);
+    }
     return vec4(origin, 1.0);
 }
 
@@ -375,7 +370,7 @@ SprayDrawPose project_mist(MistPose mist, vec2 uv, mat3 frame, mat4 view, mat4 p
     vec3 center = (view * vec4(mist.center, 1.0)).xyz;
     vec3 point;
     vec4 clip = position_mist(uv, center, mist.radii, axes, projection, inv_projection, point);
-    return SprayDrawPose(clip, point, axes, mist.radii, vec4(center, mist.center.y - mist.loft));
+    return SprayDrawPose(clip, point, axes, mist.radii, vec4(center, mist.water_y));
 }
 
 SprayDrawPose project_spray(vec3 origin, vec3 outward, SprayInstance strike, inout vec2 mesh_uv, int vertex_id, vec2 cell,

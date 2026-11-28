@@ -331,20 +331,22 @@ func check_mist_drift() -> bool:
 	spray.hide()
 	var bare := await capture()
 	spray.show()
-	material.set_shader_parameter("fft_sea_field", uniform_sea_height(TEST_WATER_RISE_M))
 	material.set_shader_parameter("swell_shelter_domain", Vector4.ZERO)
 	material.set_shader_parameter("offshore_rise_m", 0.0)
-	material.set_shader_parameter("fft_sea_gains", Vector2.ZERO)
-	var calm := mist_moments(await capture(), bare)
 	material.set_shader_parameter("fft_sea_gains", Vector2.RIGHT)
-	var raised := mist_moments(await capture(), bare)
+	material.set_shader_parameter("fft_sea_field", uniform_sea_height(-2.0))
+	var low := mist_moments(await capture(), bare)
+	material.set_shader_parameter("fft_sea_field", uniform_sea_height(-1.0))
+	var clear := mist_moments(await capture(), bare)
 	material.set_shader_parameter("spray_wind_mps", Vector2.RIGHT * MIST_WIND_MPS)
 	var wind := mist_moments(await capture(), bare)
-	if minf(calm.z, minf(raised.z, wind.z)) < 1.0: return false
-	var rise_m := (calm.y / calm.z - raised.y / raised.z) * MIST_VIEW_HEIGHT_M / SIDE
-	var drift_m := (wind.x / wind.z - raised.x / raised.z) * MIST_VIEW_HEIGHT_M / SIDE
-	print("Coastal mist vertical lift %.3f m, downwind displacement %.3f m." % [rise_m, drift_m])
-	return absf(rise_m - TEST_WATER_RISE_M) < 0.12 and drift_m > 0.45
+	material.set_shader_parameter("fft_sea_field", uniform_sea_height(TEST_WATER_RISE_M))
+	var covered := mist_moments(await capture(), bare)
+	if minf(low.z, minf(clear.z, wind.z)) < 1.0: return false
+	var rise_m := (low.y / low.z - clear.y / clear.z) * MIST_VIEW_HEIGHT_M / SIDE
+	var drift_m := (wind.x / wind.z - clear.x / clear.z) * MIST_VIEW_HEIGHT_M / SIDE
+	print("Released mist movement above two troughs %.3f m, downwind %.3f m, covered signal %.3f." % [rise_m, drift_m, covered.z / wind.z])
+	return absf(rise_m) < 0.05 and drift_m > 0.45 and covered.z < 0.20 * wind.z
 
 
 func uniform_sea_height(height_m: float) -> ImageTexture:

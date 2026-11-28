@@ -6,7 +6,7 @@ internal sealed partial class CoastalImpactGpu
 {
     private readonly RenderingDevice _device;
     private readonly RDShaderFile _source;
-    private Rid _shader, _pipeline, _eventImage, _spentImage, _sprayImage, _crestImage, _clamp, _wrap, _cellBuffer, _cellSet, _seaSet;
+    private Rid _shader, _pipeline, _eventImage, _spentImage, _sprayImage, _clamp, _wrap, _cellBuffer, _cellSet, _seaSet;
     private readonly RDShaderFile _alignment = GD.Load<RDShaderFile>("res://world/weather/shore_impact/align_coastal_surge.glsl")
         ?? throw new InvalidOperationException("The coastal surge alignment shader is missing.");
     private Rid _alignShader, _alignPipeline, _alignSet;
@@ -30,11 +30,9 @@ internal sealed partial class CoastalImpactGpu
         _eventImage = Image(RenderingDevice.DataFormat.R32G32B32A32Sfloat);
         _spentImage = Image(RenderingDevice.DataFormat.R32Uint);
         _sprayImage = Image(RenderingDevice.DataFormat.R32G32B32A32Sfloat, SprayHeight);
-        _crestImage = Image(RenderingDevice.DataFormat.R32Sfloat);
         ClearHistory(clearSpray: true);
         _events.TextureRdRid = _eventImage;
         _sprayHistory.TextureRdRid = _sprayImage;
-        _crestAtShore.TextureRdRid = _crestImage;
     }
 
     private Rid Image(RenderingDevice.DataFormat format, int height = Side)
@@ -58,7 +56,6 @@ internal sealed partial class CoastalImpactGpu
     {
         ClearImage(_eventImage);
         ClearImage(_spentImage);
-        ClearImage(_crestImage);
         if (clearSpray) ClearImage(_sprayImage);
     }
 
@@ -105,7 +102,7 @@ internal sealed partial class CoastalImpactGpu
         _cellBuffer = Require(_device.StorageBufferCreate((uint)bytes.Length, bytes), "coastal cell buffer");
         _cellSet = CreateSet(_shader, 0, Binding(0, RenderingDevice.UniformType.StorageBuffer, _cellBuffer),
             Binding(1, RenderingDevice.UniformType.Image, _eventImage), Binding(2, RenderingDevice.UniformType.Image, _spentImage),
-            Binding(3, RenderingDevice.UniformType.Image, _sprayImage), Binding(4, RenderingDevice.UniformType.Image, _crestImage));
+            Binding(3, RenderingDevice.UniformType.Image, _sprayImage));
         _alignSet = CreateSet(_alignShader, 0, Binding(0, RenderingDevice.UniformType.StorageBuffer, _cellBuffer),
             Binding(1, RenderingDevice.UniformType.Image, _eventImage), Binding(2, RenderingDevice.UniformType.Image, _sprayImage));
     }
@@ -154,8 +151,6 @@ internal sealed partial class CoastalImpactGpu
         _events.Dispose();
         _sprayHistory.TextureRdRid = default;
         _sprayHistory.Dispose();
-        _crestAtShore.TextureRdRid = default;
-        _crestAtShore.Dispose();
         if (_seaSet.IsValid && _device.UniformSetIsValid(_seaSet)) Free(ref _seaSet);
         Free(ref _alignSet);
         Free(ref _cellSet);
@@ -167,7 +162,6 @@ internal sealed partial class CoastalImpactGpu
         Free(ref _eventImage);
         Free(ref _spentImage);
         Free(ref _sprayImage);
-        Free(ref _crestImage);
         Free(ref _clamp);
         Free(ref _wrap);
     }

@@ -33,17 +33,6 @@ float cliff_spume_size() {
     return mix(toe, SPUME_CARD_HEIGHT_M.y, drive) * throw_scale * mix(0.95, 1.07, fract(seed * 7.13));
 }
 
-vec3 cliff_spume_base(vec3 origin, vec3 outward) {
-    vec3 coast = (coast_from_world * vec4(origin, 1.0)).xyz;
-    float birth = coast.y;
-    coast.y = spray_water_height(coast.xz);
-    float clearance = clamp(0.48 - spray_land_gap(coast), 0.0, 0.75);
-    coast.xz += (mat3(coast_from_world) * outward).xz * clearance;
-    // Once the jet has atomized its crown no longer bobs with each advancing trough.
-    coast.y = mix(coast.y, birth, smoothstep(0.37, 0.76, life));
-    return (inverse(coast_from_world) * vec4(coast, 1.0)).xyz;
-}
-
 vec3 cliff_spume_offset(vec2 uv, vec3 outward, mat3 frame, vec3 wind, float age) {
     float size = cliff_spume_size();
     float tip = clamp((SPUME_ROOT_V - uv.y) / SPUME_ROOT_V, 0.0, 1.0);

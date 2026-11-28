@@ -10,6 +10,9 @@ public partial class ShoreFroxelRender : AsyncSceneTest
     private const int Warmup = 14, LampStartupFrames = 60, LoadTestCells = 50;
     private const string Output = "user://shore-froxel";
     private static readonly Vector2I CaptureSize = new(800, 450);
+    private const float LaunchSeparationM = 3.6f;
+    private static readonly CoastalImpactCell LowLaunch = new(new(-12, -12), Vector2.Up, CoastalImpactKind.Rock);
+    private static readonly CoastalImpactCell HighLaunch = LowLaunch with { Position = new(12, -12) };
     private static readonly Vector3 Shaft = new(0f, 14.27f, -15f);
     private readonly Node3D _coast = new() { Position = new Vector3(0, 11.35f, 0) };
     private readonly Camera3D _eye = new() { Position = new Vector3(14, 15.6f, -20), Fov = 32f,
@@ -31,6 +34,7 @@ public partial class ShoreFroxelRender : AsyncSceneTest
         {
             using var mist = new CoastalMistVolume(_coast, _history);
             _mist = mist;
+            await CheckLaunchSeparation();
             await CheckDensity();
             if (OS.GetCmdlineUserArgs().Contains("--profile")) await ProfileDensity();
             await CheckBeacon(beacon, occluder);
@@ -83,6 +87,11 @@ public partial class ShoreFroxelRender : AsyncSceneTest
             image.SetPixel(at.X, at.Y + CoastalImpactGpu.SprayLandingStart + 2 * side,
                 new Color(landing.X, 1.05f, landing.Y, Clock - 0.68f));
         }
+        foreach (var (probe, elevation) in new[] { (LowLaunch, 0f), (HighLaunch, LaunchSeparationM) })
+        {
+            var at = (Vector2I)(probe.Position + Vector2.One * (side / 2)).Floor();
+            image.SetPixelv(at, new Color(Clock, elevation, 0.92f, 4.2f));
+        }
         var pixels = image.GetData();
         RenderingServer.CallOnRenderThread(Callable.From(() => UploadHistory(pixels, side, height)));
     }
@@ -103,6 +112,23 @@ public partial class ShoreFroxelRender : AsyncSceneTest
         _history.TextureRdRid = default;
         _device.FreeRid(_historyRid);
         _history.Dispose();
+    }
+
+    private async Task CheckLaunchSeparation()
+    {
+        // Six vertical voxels separate the two emissions. Their centers must retain that distance throughout flight.
+        foreach (float age in new[] { 0.80f, 2.25f })
+        {
+            Publish([LowLaunch], Clock + age);
+            var low = await DensityMoments();
+            Publish([HighLaunch], Clock + age);
+            var high = await DensityMoments();
+            if (low.Sum <= 0 || high.Sum <= 0) throw new InvalidOperationException("Missing airborne mist.");
+            float distance = high.HeightMoment / high.Sum - low.HeightMoment / low.Sum;
+            GD.Print($"Twin mist plumes at {age:F2}s retained {distance:F3}m of launch separation.");
+            if (Math.Abs(distance - LaunchSeparationM) > 0.02f)
+                throw new InvalidOperationException("The released fog returned to the moving sea datum.");
+        }
     }
 
     private async Task CheckDensity()
@@ -136,7 +162,9 @@ public partial class ShoreFroxelRender : AsyncSceneTest
         _mist.Advance(SamplePeriod, clock, 0f, Vector2.Zero, 1f, _eye, 112f, null);
     }
 
-    private async Task<float> DensitySum()
+    private async Task<float> DensitySum() => (await DensityMoments()).Sum;
+
+    private async Task<(float Sum, float HeightMoment)> DensityMoments()
     {
         await Frames(1);
         var ready = new TaskCompletionSource<byte[]>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -145,9 +173,15 @@ public partial class ShoreFroxelRender : AsyncSceneTest
         var grid = CoastalMistGpu.Grid;
         if (data.Length != grid.X * grid.Y * grid.Z * sizeof(ushort))
             throw new InvalidOperationException("The R16F density volume did not return a complete snapshot.");
-        float total = 0f;
-        for (int i = 0; i < data.Length; i += sizeof(ushort)) total += (float)BitConverter.ToHalf(data, i);
-        return total;
+        float total = 0f, moment = 0f;
+        for (int i = 0; i < data.Length; i += sizeof(ushort))
+        {
+            float value = (float)BitConverter.ToHalf(data, i);
+            total += value;
+            int y = i / sizeof(ushort) / grid.X % grid.Y;
+            moment += value * ((y + 0.5f) * CoastalMistGpu.VoxelMeters.Y);
+        }
+        return (total, moment);
     }
 
     private async Task CheckSun()

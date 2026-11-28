@@ -161,7 +161,7 @@ public partial class Surf : MultiMeshInstance3D
         bool froxel = _supportsFroxel && _mistMode == MistRenderer.Froxel && environment?.VolumetricFogEnabled == true;
         if (froxel && _mist == null)
         {
-            _mist = new CoastalMistVolume(this, _impacts.SprayHistory, _impacts.CrestAtShore);
+            _mist = new CoastalMistVolume(this, _impacts.SprayHistory);
             _mist.Rebuild(Cells);
             _mist.SetLighting(_mistSkyFill, _mistKeyLight);
             _draw.AttachMistContact(_mist.Material);

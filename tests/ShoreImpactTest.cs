@@ -11,7 +11,6 @@ public partial class ShoreImpactTest : AsyncSceneTest
     private const float CrestHeight = 1.4f;
     private const float TroughHeight = -0.6f;
     private const float ProbeStep = 0.1f;
-    private const float CrestTextureToleranceM = 0.003f;
     private const int AtlasFrames = 2;
     private const int AtlasBands = 2;
     private static readonly CoastalImpactCell Exposed = new(new(-30, -18), Vector2.Left, CoastalImpactKind.Rock);
@@ -179,9 +178,6 @@ public partial class ShoreImpactTest : AsyncSceneTest
     {
         await Step(TroughHeight * 2, TroughHeight);
         Check(Read(Exposed).B == 0, "A rising trough launched spray before the crest.");
-        using (var crest = _field.CrestAtShore.GetImage())
-            Check(Mathf.Abs(crest.GetPixelv(Texel(Exposed)).R - (LiftMeters * BedRiseWeight + TroughHeight)) < CrestTextureToleranceM,
-                "The mist field lost the current waterline between impacts.");
         await Step(TroughHeight, CrestHeight);
         var launch = Read(Exposed);
         Check(launch.B > 0 && launch.B <= 1 && Mathf.IsEqualApprox(launch.R, _clock), "Missing or mistimed rising crest.");

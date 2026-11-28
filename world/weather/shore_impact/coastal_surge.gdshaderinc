@@ -197,7 +197,10 @@ float cliff_spume_delay(float base_seed) {
 }
 
 float cliff_spume_end(float power) {
-    return mix(CLIFF_SPUME_END_S.x, CLIFF_SPUME_END_S.y, power);
+    // Thin spray reaches its cap with the liquid tongue; only the heavier impacts sustain a long plume.
+    const float LIGHT_SPUME_END_S = 1.28;
+    float sustained = mix(CLIFF_SPUME_END_S.x, CLIFF_SPUME_END_S.y, power);
+    return mix(LIGHT_SPUME_END_S, sustained, smoothstep(0.0, 0.64, power));
 }
 
 float cliff_spume_duration(vec4 contact, float base_seed) {

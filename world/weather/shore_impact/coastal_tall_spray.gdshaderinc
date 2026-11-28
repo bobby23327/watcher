@@ -47,13 +47,3 @@ vec3 tall_jet_offset(vec2 uv, vec3 outward, mat3 frame, vec3 wind, float age) {
     float slip = tip * tip * smoothstep(0.08, 0.86, life);
     return sheet + slip * (outward * (0.10 * size.y) + seaward_wind(wind, outward) * (0.050 * age * age));
 }
-
-vec3 tall_jet_origin(vec3 origin, vec3 outward) {
-    vec3 coast = (coast_from_world * vec4(origin, 1.0)).xyz;
-    float water = spray_water_height(coast.xz);
-    vec3 wet = vec3(coast.x, water, coast.z);
-    vec2 normal = (mat3(coast_from_world) * outward).xz;
-    coast.xz += normal * clamp(0.38 - spray_land_gap(wet), 0.0, 0.65);
-    coast.y = water + smoothstep(0.45, 0.90, life) * clamp(coast.y - water, -0.20, 0.38);
-    return (inverse(coast_from_world) * vec4(coast, 1.0)).xyz;
-}
