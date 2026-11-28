@@ -463,7 +463,7 @@ public partial class VoyageRouteReplay : Node
     {
         GD.Print(message);
         string reportFile = MeasuresFrameTimes ? MetricsFile :
-            IsWallMotion ? "user://cloud-wall-motion.log" : "user://cloud-wall-visual.log";
+            IsWallMotion ? "user://cloud-wall-motion.log" : IsWallStudy ? "user://cloud-wall-study.log" : "user://cloud-wall-visual.log";
         bool append = !clear && FileAccess.FileExists(reportFile);
         using var output = FileAccess.Open(reportFile, append ? FileAccess.ModeFlags.ReadWrite : FileAccess.ModeFlags.Write)
             ?? throw new System.IO.IOException($"Cannot open the voyage report {reportFile}: {FileAccess.GetOpenError()}.");
