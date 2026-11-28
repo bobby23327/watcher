@@ -219,8 +219,59 @@ function reportHorizon(directories) {
     }
 }
 
+const dischargeWidth = 480;
+const dischargeHeight = 270;
+const skyRows = 183;
+
+function skyLuminance(directory, label) {
+    const image = readImage(directory, label, dischargeWidth * dischargeHeight);
+    return Float32Array.from({ length: skyRows * dischargeWidth }, (_, pixel) => {
+        const i = pixel * channels;
+        return 0.2126 * image[i] + 0.7152 * image[i + 1] + 0.0722 * image[i + 2];
+    });
+}
+
+function dischargeFrame(directory, label, dark) {
+    const frame = skyLuminance(directory, label);
+    return frame.map((v, i) => Math.max(0, v - dark[i]));
+}
+
+function energyCentre(frame) {
+    return frame.reduce((sum, value, i) => sum + value * (i % dischargeWidth + 0.5) / dischargeWidth, 0)
+        / (average(frame) * frame.length);
+}
+
+function foregroundRetention(directory) {
+    const gapDark = skyLuminance(directory, 'Gap-dark');
+    const cloudDark = skyLuminance(directory, 'Foreground-dark');
+    const gap = dischargeFrame(directory, 'Gap-lit', gapDark);
+    const cloud = dischargeFrame(directory, 'Foreground-lit', cloudDark);
+    const retained = [];
+    for (let i = 0; i < gap.length; i++) {
+        if (gap[i] > 0.025 && Math.abs(gapDark[i] - cloudDark[i]) > 0.025) retained.push(cloud[i] / gap[i]);
+    }
+    if (retained.length < 1000) throw new Error('Expected lit sky behind a visible foreground shower.');
+    return nearestRank(retained.sort((a, b) => a - b), 0.50);
+}
+
+function reportDischarge(directory) {
+    const dark = skyLuminance(directory, 'Inside-dark');
+    const [left, right, deep, secondary, both] = ['left', 'right', 'deep', 'secondary', 'both']
+        .map(label => dischargeFrame(directory, 'Inside-' + label, dark));
+    const separation = energyCentre(right) - energyCentre(left);
+    const deepRatio = average(deep) / average(left);
+    const sameSource = average(right.map((v, i) => Math.abs(v - secondary[i]))) / average(right);
+    const bothError = average(both.map((v, i) => Math.abs(v - left[i] - right[i]))) / average(both);
+    const retained = foregroundRetention(directory);
+    console.log(JSON.stringify({ separation, deepRatio, sameSource, bothError, retained }, null, 2));
+    if (!(separation > 0.19 && deepRatio < 0.7 && sameSource < 0.025 && bothError < 0.035 && retained < 0.8)) {
+        throw new Error('The cloud discharge lost its location, optical depth, foreground silhouette or independent sources.');
+    }
+}
+
 const [mode, ...directories] = process.argv.slice(2);
-if (mode === 'timing' && directories.length) reportTiming(directories);
+if (mode === 'discharge' && directories.length === 1) reportDischarge(directories[0]);
+else if (mode === 'timing' && directories.length) reportTiming(directories);
 else if (mode === 'rails' && directories.length) {
     console.log('directory,edge_pixels,edge_rgb_mae,edge_rgb_p95,opaque_pixels,opaque_rgb_max');
     directories.forEach(reportRails);
@@ -230,4 +281,4 @@ else if (mode === 'rails' && directories.length) {
         console.log([shot, ...lightingErrors(...directories.map(directory => readImage(directory, shot)))].join(','));
     }
 } else if (mode === 'horizon' && directories.length) reportHorizon(directories);
-else throw new Error('Use cloud_replay_report.mjs timing|rails|horizon <directories...> or lighting <baseline> <candidate>.');
+else throw new Error('Use cloud_replay_report.mjs timing|rails|horizon <directories...> or lighting <baseline> <candidate> or discharge <directory>.');

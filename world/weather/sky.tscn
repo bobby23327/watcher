@@ -130,6 +130,19 @@ shadow_enabled = true
 directional_shadow_max_distance = 135.0
 sky_mode = 1
 
+[node name="CloudDischargeSpill" type="SpotLight3D" parent="."]
+visible = false
+rotation = Vector3(-1.5707963, 0, 0)
+light_color = Color(0.84,0.88,1.0,1)
+light_energy = 0.0
+light_specular = 0.22
+light_volumetric_fog_energy = 0.30
+spot_range = 2400.0
+spot_angle = 73.0
+spot_angle_attenuation = 0.65
+spot_attenuation = 1.0
+shadow_enabled = true
+
 [node name="ChannelLight" type="OmniLight3D" parent="."]
 visible = false
 light_color = Color(0.90,0.95,1.0,1)

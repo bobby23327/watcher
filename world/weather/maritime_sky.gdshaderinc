@@ -32,19 +32,11 @@ float cloud_wall_daylight(vec2 world_xz_km) {
 	return cloud_wall_front.w > 0.0 ? mix(1.0, 0.003, cloud_wall_cover(world_xz_km)) : 1.0;
 }
 
-// Diffusion in a wet cloud spreads the flash sideways and loses energy through the cloud depth.
-vec3 discharge_scatter(vec3 offset_km) {
-	if (lightning <= 0.0) { return vec3(0.0); }
-	vec3 radius = offset_km * vec3(1.0, 1.65, 1.0) / lightning_radius_km;
-	float transmission = 1.0 / (1.0 + dot(radius, radius));
-	return vec3(1.36, 1.58, 1.94) * (lightning * transmission * transmission);
-}
-
+#include "res://world/weather/cloud_scattering.gdshaderinc"
 #include "res://world/weather/storm_flash.gdshaderinc"
 
 #define CLOUD_VIEW_LIGHTING
 #include "res://world/weather/supercell.gdshaderinc"
-#include "res://world/weather/cloud_scattering.gdshaderinc"
 
 #ifndef CLOUD_COMPUTE
 void record_cloud_depth(float distance_km, float opacity, float cell) {}
@@ -154,13 +146,13 @@ float marine_haze_visibility(vec3 eye_km, vec3 ray, float distance_km) {
 	return 1.0 - smoothstep(0.0, MARINE_HAZE_VISIBILITY_KM, path_km);
 }
 
-vec4 cloud_sample_light(vec3 p, vec3 world_km, float distance_km, float step_km, float haze_per_km, CloudLighting light) {
+vec4 cloud_sample_light(vec3 p, vec3 world_km, vec3 view_ray, float distance_km, float step_km, float haze_per_km, CloudLighting light) {
 	vec2 drift = cloud_drift_km();
 	float density = erode_cloud_edge(p, drift, cloud_density(p, drift));
 	if (density <= 0.0) { return vec4(0.0); }
 	float daylight = cloud_wall_daylight(world_km.xz);
 	vec3 lit = scatter_cloud(p, light.source, drift, density, light.direct, light.ambient, light.phase) * daylight;
-	lit += world_discharge_scatter(world_km);
+	lit += world_discharge_scatter(world_km, view_ray);
 	float opacity = 1.0 - exp(-density * EXTINCTION_PER_KM * step_km);
 	record_cloud_depth(distance_km, opacity, 0.0);
 	if (!physical_atmosphere()) { lit = mix(light.haze * daylight, lit, exp(-distance_km * haze_per_km)); }
@@ -206,7 +198,7 @@ vec4 march_cloud_band(vec3 eye_km, vec3 ray, CloudBand band, float offset, Cloud
 			step_km = interval.y - interval.x;
 		}
 		vec3 p = cloud_sample_position(eye_km, ray, distance_km, drift);
-		layer += (1.0 - layer.a) * cloud_sample_light(p, eye_km + ray * distance_km, distance_km, step_km, band.haze_per_km, light);
+		layer += (1.0 - layer.a) * cloud_sample_light(p, eye_km + ray * distance_km, ray, distance_km, step_km, band.haze_per_km, light);
 		if (layer.a > 0.992) { break; }
 	}
 	return layer;

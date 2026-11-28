@@ -10,6 +10,7 @@ public partial class StormLightningTest : AsyncSceneTest
     private Weather _weather;
     private MaritimeLight _air;
     private OmniLight3D _groundLight;
+    private SpotLight3D _cloudSpill;
     private MultiMeshInstance3D _channel;
     private Camera3D _eye;
     private Vector3 _dischargePosition;
@@ -23,6 +24,7 @@ public partial class StormLightningTest : AsyncSceneTest
         foreach (int fps in new[] { 15, 30, 60 }) VerifyEnvelope(fps, 1);
         VerifyEnvelope(30, 20);
         VerifyStationRelativeStrike();
+        VerifyShelfPlacement();
         SetUpWeather();
         _weather._Process(60);
         Require(_discharges == 0, "A fair-weather minute produced a discharge.");
@@ -64,6 +66,7 @@ public partial class StormLightningTest : AsyncSceneTest
         _air = _weather.GetNode<MaritimeLight>("MaritimeAir");
         _channel = _air.GetNode<MultiMeshInstance3D>("LightningChannel");
         _groundLight = _air.GetNode<OmniLight3D>("ChannelLight");
+        _cloudSpill = _air.GetNode<SpotLight3D>("CloudDischargeSpill");
         _weather.LightningDischarged += OnDischarge;
     }
 
@@ -102,10 +105,15 @@ public partial class StormLightningTest : AsyncSceneTest
         {
             _weather._Process(StrokeStep);
             float light = _groundLight.LightEnergy;
-            if (light > 0 && _channel.Visible) path = CheckGeometry(path);
+            if (light > 0 && _channel.Visible)
+            {
+                if (_capture && path == null) await WaitForChannelGeometry();
+                path = CheckGeometry(path);
+            }
             if (light > peak && _channel.Visible)
             {
-                Require(CloudFlash > 0, "Sea strike lit its local receiver while the sky stayed dark.");
+                Require(CloudFlash > 0 && _air.Flash.Visible && !_cloudSpill.Visible,
+                    "A sea return stroke must use the exposed channel and sheet light.");
                 if (peak == 0) VerifyPause();
                 if (_capture) bright = await CaptureFrame(bright);
                 peak = light;
@@ -116,23 +124,33 @@ public partial class StormLightningTest : AsyncSceneTest
         }
         Require(path != null && restrike && _discharges == 1, "The near strike lacked distinct return strokes on one path.");
         RequireDark();
-        using (bright)
-            if (_capture) await CheckCapture(bright, "offshore", 0.01f);
+        using (bright) if (_capture) await CheckCapture(bright, "offshore", 0.01f);
+    }
+
+    private async Task WaitForChannelGeometry()
+    {
+        // The first GPU readback may still contain the zero-filled allocation.
+        for (int frame = 0; frame < 12; frame++)
+        {
+            if (_channel.Multimesh.GetInstanceTransform(0).Basis.X.LengthSquared() > 0.01f) return;
+            await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+        }
+        throw new InvalidOperationException("The first rendered lightning segment never reached the MultiMesh.");
     }
 
     private Transform3D[] CheckGeometry(Transform3D[] first)
     {
         var mesh = _channel.Multimesh;
-        Require(mesh.InstanceCount > 20, "The offshore channel lost its segmented geometry.");
+        Require(mesh.VisibleInstanceCount > 20, "The offshore channel lost its segmented geometry.");
         if (first == null)
         {
-            first = new Transform3D[mesh.InstanceCount];
+            first = new Transform3D[mesh.VisibleInstanceCount];
             for (int i = 0; i < first.Length; i++) first[i] = mesh.GetInstanceTransform(i);
             return first;
         }
-        Require(mesh.InstanceCount == first.Length, "Return stroke changed the channel topology.");
+        Require(mesh.VisibleInstanceCount == first.Length, "Return stroke changed the channel topology.");
         for (int i = 0; i < first.Length; i++)
-            Require(mesh.GetInstanceTransform(i).IsEqualApprox(first[i]), $"Return stroke moved segment {i}.");
+            Require(mesh.GetInstanceTransform(i).IsEqualApprox(first[i]), $"Return stroke moved segment {i} from {first[i]} to {mesh.GetInstanceTransform(i)}.");
         return first;
     }
 
@@ -173,6 +191,10 @@ public partial class StormLightningTest : AsyncSceneTest
         AdvanceFrames(26);
         Require(CloudFlash > 0.4f && !_channel.Visible && _groundLight.LightEnergy == 0,
             $"The first offshore {preset} discharge must be confined to the clouds.");
+        var source = _air.Clouds.GetShaderParameter("lightning_cloud_km").AsVector3() * 1000f;
+        Require(!_air.Flash.Visible && _cloudSpill.Visible && _cloudSpill.GlobalPosition.DistanceTo(source) < 0.02f
+            && _cloudSpill.SpotRange <= 3600f && _cloudSpill.ShadowEnabled == _air.Flash.ShadowEnabled,
+            "A buried flash must follow its cloud and spill locally beneath it.");
         using var bright = _capture ? await CaptureFrame() : null;
         AdvanceFrames(18);
         var adjoiningCloud = _air.Clouds.GetShaderParameter("lightning_cloud_km").AsVector3();
@@ -237,6 +259,26 @@ public partial class StormLightningTest : AsyncSceneTest
             $"Unresolved lightning strokes at {fps} FPS / {rate}x: peak {peak}, valley {valley}, tail {previous}.");
     }
 
+    private static void VerifyShelfPlacement()
+    {
+        bool left = false, right = false, near = false, far = false;
+        var centre = new Vector2(4f, -3f);
+        for (int seed = 0; seed < 32; seed++)
+        {
+            var storm = new StormDischarges(() => Transform3D.Identity, _ => 100f, _ => 0f);
+            storm.Reseed(seed);
+            Require(storm.Advance(60f, 0.016f, WeatherPreset.Squall, 1f, centre, Vector2.Right), "No shelf discharge.");
+            var p = storm.Strike.Cloud - new Vector3(centre.X, 0f, centre.Y) * 1000f;
+            Require(!storm.Strike.ReachesSea && p.X is >= -520.1f and <= 360.1f && p.Y is >= 540f and <= 2100f,
+                "The discharge must remain in the low storm bank.");
+            left |= p.Z < 0f;
+            right |= p.Z > 0f;
+            near |= Mathf.Abs(p.Z) < 650f;
+            far |= Mathf.Abs(p.Z) > 2200f;
+        }
+        Require(left && right && near && far, "The shelf must produce both close and lateral flashes along the front.");
+    }
+
     private static void VerifyStationRelativeStrike()
     {
         var station = new Transform3D(new Basis(Vector3.Up, Mathf.Pi / 2), new Vector3(3000, 65, -1000));
@@ -256,7 +298,7 @@ public partial class StormLightningTest : AsyncSceneTest
 
     private void RequireDark()
     {
-        Require(CloudFlash == 0 && _groundLight.LightEnergy == 0 && _air.Flash.LightEnergy == 0 && !_channel.Visible,
+        Require(CloudFlash == 0 && _groundLight.LightEnergy == 0 && _air.Flash.LightEnergy == 0 && !_cloudSpill.Visible && !_channel.Visible,
             "Sky, sheet light or channel remained active after the discharge.");
     }
 

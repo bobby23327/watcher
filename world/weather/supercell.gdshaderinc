@@ -246,6 +246,26 @@ vec2 core_rain(ConvectiveCell cell, vec3 eye, vec3 ray, float limit_km) {
 	return vec2(moment / max(a, 0.00001), a * cell.location.z * (1.0 - anomaly));
 }
 
+#ifdef CLOUD_VIEW_LIGHTING
+vec3 cell_discharge_light(ConvectiveCell cell, vec3 p, vec3 ray) {
+	vec3 world = cell_world_position(cell, p);
+	float received = 0.0;
+	for (int slot = 0; slot <= storm_flash_count; slot++) {
+		vec4 source = discharge_source(slot);
+		vec3 offset = source.xyz - world;
+		float strength = discharge_strength(slot, offset, source.w);
+		if (strength <= 0.0001) { continue; }
+		vec3 local = cell_frame(cell, offset);
+		float near_cloud = 1.0 - smoothstep(-CELL_SKIN_KM, CELL_SKIN_KM, cell_distance(cell, p + 0.18 * local));
+		float far_cloud = 1.0 - smoothstep(-CELL_SKIN_KM, CELL_SKIN_KM, cell_distance(cell, p + 0.67 * local));
+		float column = length(offset) * (0.55 * near_cloud + 0.75 * far_cloud) * cell.location.z;
+		float optical = max(column, deck_flash_depth(world, offset));
+		received += strength * discharge_transmission(optical) * discharge_phase(ray, local, optical);
+	}
+	return DISCHARGE_TINT * received;
+}
+#endif
+
 // Return an opacity-weighted first surface and optical coverage. Both renderers march the same skin.
 vec2 trace_cell_volume(ConvectiveCell cell, vec3 eye, vec3 ray, float limit_km, out vec3 flash) {
 	flash = vec3(0.0);
@@ -254,6 +274,7 @@ vec2 trace_cell_volume(ConvectiveCell cell, vec3 eye, vec3 ray, float limit_km, 
 	vec2 bounds = cell_bounds(cell, eye, ray);
 	float end_km = min(bounds.y, limit_km);
 	float distance_km = bounds.x, depth = 0.0, opacity = 0.0;
+	vec4 incident = vec4(0.0, 0.0, 0.0, -1.0);
 	for (int i = 0; i < 112; i++) {
 		if (distance_km >= end_km || opacity > 0.992) { break; }
 		vec3 p = eye + ray * distance_km;
@@ -263,8 +284,11 @@ vec2 trace_cell_volume(ConvectiveCell cell, vec3 eye, vec3 ray, float limit_km, 
 		float extinction = cell.compact ? mix(0.32, 6.5, smoothstep(0.98, 1.38, p.y)) : 6.5;
 		float weight = (1.0 - opacity) * (1.0 - exp(-density * extinction * step_km));
 #ifdef CLOUD_VIEW_LIGHTING
-		if (weight > 0.0 && (lightning > 0.0 || storm_flash_count > 0)) {
-			flash += weight * world_discharge_scatter(cell_world_position(cell, p));
+		if (weight > 0.0001 && discharge_active()) {
+			if (distance_km - incident.w > CELL_SKIN_KM) {
+				incident = vec4(cell_discharge_light(cell, p, ray), distance_km);
+			}
+			flash += weight * incident.rgb;
 		}
 #endif
 		depth += distance_km * weight;

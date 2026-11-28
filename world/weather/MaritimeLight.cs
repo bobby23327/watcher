@@ -39,8 +39,10 @@ public partial class MaritimeLight : WorldEnvironment, ISerializationListener
     public DirectionalLight3D Flash { get; private set; }
     public ShaderMaterial Clouds { get; private set; }
     private OmniLight3D _channelLight;
+    private SpotLight3D _cloudSpill;
     private float _lastFlash;
     private float _cloudIrradiance;
+    private float _cloudSpillEnergy;
     private Vector3 _wallCarriers = Vector3.One;
     private float _wallFogProximity;
     private bool _wallLighting;
@@ -66,6 +68,7 @@ public partial class MaritimeLight : WorldEnvironment, ISerializationListener
         Sun = GetNode<DirectionalLight3D>("Sun");
         Moon = GetNode<DirectionalLight3D>("Moon");
         Flash = GetNode<DirectionalLight3D>("SheetLightning");
+        _cloudSpill = GetNode<SpotLight3D>("CloudDischargeSpill");
         ConfigureDirectionalShadows();
         _channelLight = GetNode<OmniLight3D>("ChannelLight");
         Clouds = (ShaderMaterial)Environment.Sky.SkyMaterial;
@@ -94,6 +97,7 @@ public partial class MaritimeLight : WorldEnvironment, ISerializationListener
             Flash.DirectionalShadowMode = DirectionalLight3D.ShadowMode.Orthogonal;
         if (SheetLightningShadows == FlashShadowMode.Disabled)
             Flash.ShadowEnabled = false;
+        _cloudSpill.ShadowEnabled = Flash.ShadowEnabled;
         if (SolarFirstCascadeMeters == 0f) return;
         float firstSplit = SolarFirstCascadeMeters / Sun.DirectionalShadowMaxDistance;
         if (firstSplit >= Sun.DirectionalShadowSplit2)
@@ -311,6 +315,7 @@ public partial class MaritimeLight : WorldEnvironment, ISerializationListener
             // The lower channel lights the waves at grazing incidence.
             if (strike.ReachesSea) _channelLight.GlobalPosition = strike.End.Lerp(strike.Cloud, 0.085f);
             Clouds.SetShaderParameter("lightning_radius_km", strike.CloudRadiusKm);
+            _cloudSpill.SpotRange = Mathf.Clamp(strike.CloudRadiusKm * 1600f, 1100f, 3600f);
         }
         float glow = pulse.Cloud;
         if (started || (glow > 0 && pulse.CloudTravel != _lastPulse.CloudTravel))
@@ -321,7 +326,9 @@ public partial class MaritimeLight : WorldEnvironment, ISerializationListener
             Clouds.SetShaderParameter("lightning", glow);
             _lastFlash = glow;
         }
-        Flash.LightEnergy = glow * _cloudIrradiance;
+        Flash.LightEnergy = strike.ReachesSea ? glow * _cloudIrradiance : 0f;
+        _cloudSpill.LightEnergy = strike.ReachesSea ? 0f : glow * _cloudSpillEnergy;
+        _cloudSpill.Visible = _cloudSpill.LightEnergy > 0f;
         Flash.Visible = Flash.LightEnergy > 0f;
         _channelLight.LightEnergy = strike.ReachesSea ? ChannelLightEnergy * pulse.Core : 0f;
         _channelLight.Visible = _channelLight.LightEnergy > 0f;
@@ -336,6 +343,11 @@ public partial class MaritimeLight : WorldEnvironment, ISerializationListener
     private void AimCloudLight(Vector3 cloudPosition)
     {
         const float CloudLightRange = 1350f;
+        const float CloudExitEnergy = 180f;
+        const float TransportHeightMetres = 720f;
+        _cloudSpill.GlobalPosition = cloudPosition;
+        float height = Mathf.Max(0f, cloudPosition.Y - Flash.GlobalPosition.Y);
+        _cloudSpillEnergy = CloudExitEnergy * Mathf.Exp(-height / TransportHeightMetres);
         var toCloud = cloudPosition - Flash.GlobalPosition;
         var direction = toCloud.Normalized();
         Flash.LookAt(Flash.GlobalPosition - direction, Mathf.Abs(direction.Y) > 0.999f ? Vector3.Forward : Vector3.Up);

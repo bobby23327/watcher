@@ -31,15 +31,15 @@ public partial class Weather
         }
         if (wall || _wallDischarges.ClearingGain > 0)
             AdvanceDischarge(_wallDischarges, delta, frameSeconds, WeatherPreset.Squall, CloudWallStrength,
-                wall ? CloudWallLightningCenterKm(RainObserverPosition) : Vector2.Zero, true);
+                wall ? CloudWallLightningCenterKm(RainObserverPosition) : Vector2.Zero, wall ? new Vector2(_wall.East, _wall.South) : null);
         PresentDischarges();
         NotifyStartedStrikes();
     }
 
     private void AdvanceDischarge(StormDischarges source, float delta, float frameSeconds, WeatherPreset preset,
-        float charge, Vector2 centerKm, bool shelf = false)
+        float charge, Vector2 centerKm, Vector2? shelfTravel = null)
     {
-        if (source.Advance(delta, frameSeconds, preset, charge, centerKm, shelf)) _newStrikes[_startedStrikes++] = source;
+        if (source.Advance(delta, frameSeconds, preset, charge, centerKm, shelfTravel)) _newStrikes[_startedStrikes++] = source;
     }
 
     private void NotifyStartedStrikes()
@@ -89,27 +89,30 @@ public partial class Weather
     private void PublishConcurrentFlashes(StormDischarges selected)
     {
         int count = 0;
-        StoreSecondary(_lightning, selected, ref count);
-        StoreSecondary(_wallDischarges, selected, ref count);
-        foreach (var storm in _stormEvents) StoreSecondary(storm.Discharges, selected, ref count);
-        if (count != _publishedFlashCount)
+        bool changed = StoreSecondary(_lightning, selected, ref count);
+        changed |= StoreSecondary(_wallDischarges, selected, ref count);
+        foreach (var storm in _stormEvents) changed |= StoreSecondary(storm.Discharges, selected, ref count);
+        if (count == _publishedFlashCount && !changed) return;
+        if (count != _publishedFlashCount) _air.Clouds.SetShaderParameter("storm_flash_count", count);
+        _publishedFlashCount = count;
+        if (count > 0)
         {
-            _air.Clouds.SetShaderParameter("storm_flash_count", count);
-            _publishedFlashCount = count;
-            _air.InvalidateCloudHistory();
-            _skyReflection.Invalidate();
+            _air.Clouds.SetShaderParameter("storm_flash_sources", _secondaryFlashes);
+            _air.Clouds.SetShaderParameter("storm_flash_energy", _secondaryEnergy);
         }
-        if (count == 0) return;
-        _air.Clouds.SetShaderParameter("storm_flash_sources", _secondaryFlashes);
-        _air.Clouds.SetShaderParameter("storm_flash_energy", _secondaryEnergy);
+        _air.InvalidateCloudHistory();
+        _skyReflection.Invalidate();
     }
 
-    private void StoreSecondary(StormDischarges source, StormDischarges selected, ref int count)
+    private bool StoreSecondary(StormDischarges source, StormDischarges selected, ref int count)
     {
-        if (source == selected || source.Pulse.Cloud <= 0f) return;
+        if (source == selected || source.Pulse.Cloud <= 0f) return false;
         var strike = source.Strike;
         Vector3 light = strike.Cloud.Lerp(strike.End, source.Pulse.CloudTravel) * WeatherKilometresPerMetre;
-        _secondaryFlashes[count] = new(light.X, light.Y, light.Z, strike.CloudRadiusKm);
+        var location = new Vector4(light.X, light.Y, light.Z, strike.CloudRadiusKm);
+        bool changed = _secondaryFlashes[count] != location || _secondaryEnergy[count] != source.Pulse.Cloud;
+        _secondaryFlashes[count] = location;
         _secondaryEnergy[count++] = source.Pulse.Cloud;
+        return changed;
     }
 }

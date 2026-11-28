@@ -85,26 +85,27 @@ internal sealed class StormDischarges
         _phase = Phase.Clearing;
     }
 
-    internal bool Advance(float delta, float frameSeconds, WeatherPreset preset, float charge, Vector2 cellKm, bool shelf = false)
+    internal bool Advance(float delta, float frameSeconds, WeatherPreset preset, float charge, Vector2 cellKm, Vector2? shelfTravel = null)
     {
         if (delta < 0 || !float.IsFinite(delta) || frameSeconds < 0 || !float.IsFinite(frameSeconds))
             throw new ArgumentOutOfRangeException(nameof(delta));
+        if (shelfTravel.HasValue && !shelfTravel.Value.IsNormalized()) throw new ArgumentException("Shelf travel must be a unit vector.", nameof(shelfTravel));
         if (delta == 0) return false;
         float visualStep = Mathf.Min(delta, Mathf.Min(frameSeconds, MaxVisualStep));
-        if (charge > 0) _next -= shelf ? delta * charge : delta;
+        if (charge > 0) _next -= shelfTravel.HasValue ? delta * charge : delta;
         if (_phase != Phase.Quiet)
         {
             AdvanceEnvelope(visualStep);
             return false;
         }
         if (charge <= 0) { _forecast = null; return false; }
-        if (_next <= _warningSeconds) _forecast ??= shelf ? PlaceShelf(charge, cellKm) : Place(preset, charge, cellKm);
+        if (_next <= _warningSeconds) _forecast ??= shelfTravel is Vector2 normal ? PlaceShelf(charge, cellKm, normal) : Place(preset, charge, cellKm);
         if (_next > 0) return false;
         Strike = _forecast.Value with { Number = _nextSequence?.Invoke() ?? ++_serial };
         _forecast = null;
         _warningSeconds = Range(1f, 1.8f);
         _age = Mathf.Min((float)-_next, visualStep);
-        _next = shelf ? Range(12, 27) : preset == WeatherPreset.Supercell ? Range(7, 15) : Range(10, 24);
+        _next = shelfTravel.HasValue ? Range(12, 27) : preset == WeatherPreset.Supercell ? Range(7, 15) : Range(10, 24);
         _opening = null;
         _phase = Phase.Discharging;
         Pulse = Sample(_age);
@@ -126,13 +127,14 @@ internal sealed class StormDischarges
             : Sample(_age, step);
     }
 
-    private LightningStrike PlaceShelf(float charge, Vector2 centerKm)
+    private LightningStrike PlaceShelf(float charge, Vector2 centerKm, Vector2 travel)
     {
-        float angle = Range(-Mathf.Pi, Mathf.Pi);
-        var along = new Vector3(Mathf.Cos(angle), 0, Mathf.Sin(angle));
+        var normal = new Vector3(travel.X, 0f, travel.Y);
+        var tangent = new Vector3(-travel.Y, 0f, travel.X) * (_random.Next(2) == 0 ? -1f : 1f);
         var center = new Vector3(centerKm.X * 1000f, _stationFrame().Origin.Y, centerKm.Y * 1000f);
-        var cloud = center + along * Range(100f, 650f) + Vector3.Up * Range(540f, 2100f);
-        var end = cloud + along.Rotated(Vector3.Up, Range(-0.8f, 0.8f)) * Range(600f, 1600f);
+        float lateral = Mathf.Lerp(180f, 3200f, Mathf.Pow(Range(0f, 1f), 1.45f));
+        var cloud = center + tangent * lateral + normal * Range(-520f, 360f) + Vector3.Up * Range(540f, 2100f);
+        var end = cloud + tangent.Rotated(Vector3.Up, Range(-0.40f, 0.40f)) * Range(600f, 1600f);
         float second = Range(0.18f, 0.33f);
         float third = _random.NextDouble() < 0.45f ? second + Range(0.14f, 0.27f) : float.PositiveInfinity;
         return new(0, cloud, end, false, Range(0.75f, 1.10f) * charge, second, third, Range(1.1f, 2.5f));

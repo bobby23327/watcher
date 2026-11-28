@@ -89,7 +89,7 @@ float wall_scud_tongues(vec3 q, vec2 folds, vec2 broad, vec2 skin, float cycle) 
 	return max(sheet, WALL_SCUD_START_KM - q.x);
 }
 
-float wall_field(vec3 world, float lod) {
+vec2 wall_medium(vec3 world, float lod) {
 	vec3 q = wall_coordinates(world);
 	float cycle = cloud_wall_motion.z / CLOUD_WALL_LOOP_SECONDS;
 	vec2 folds = wall_folds(q.z, cycle);
@@ -114,12 +114,19 @@ float wall_field(vec3 world, float lod) {
 	if (q.y < WALL_SCUD_TOP_KM && q.x > WALL_SCUD_START_KM - 0.08) {
 		body = joined_clouds(body, wall_scud_tongues(q, folds, broad, skin, cycle), 0.025);
 	}
-	return max(WALL_MIN_BASE_KM - q.y, body);
+	float moisture = dot(broad, vec2(0.70, 0.22)) + torn * dot(skin, vec2(0.90, 0.31)) + 0.065 * folds.y;
+	return vec2(max(WALL_MIN_BASE_KM - q.y, body), mix(0.27, 1.90, smoothstep(-0.15, 0.15, moisture)));
+}
+
+float wall_field(vec3 world, float lod) {
+	return wall_medium(world, lod).x;
 }
 
 // A ray down the length of the front may graze cloud for tens of kilometres. The growing minimum
 // footprint bounds work there; the wide semispace clip still gives short, fine steps at the near lip.
-vec2 wall_cloud_hit(vec3 eye, vec3 ray, vec2 span) {
+vec2 wall_cloud_hit(vec3 eye, vec3 ray, vec2 span, out vec2 near_cloud) {
+	near_cloud = vec2(0.0);
+	float first_km = -1.0;
 	float t = span.x, moment = 0.0, opacity = 0.0;
 	for (int i = 0; i < 36; i++) {
 		if (t >= span.y || opacity > 0.995) { break; }
@@ -133,7 +140,14 @@ vec2 wall_cloud_hit(vec3 eye, vec3 ray, vec2 span) {
 		float step_km = min(span.y - t, max(footprint, 0.77 * (field - skin)));
 		float extinction = 24.0 / (1.0 + 8.0 * crown);
 		float weight = (1.0 - opacity) * (1.0 - exp(-density * extinction * step_km));
-		moment += weight * (t + min(0.5 * step_km, skin));
+		float at_km = t + min(0.5 * step_km, skin);
+		moment += weight * at_km;
+		if (discharge_active() && weight > 0.00001) {
+			if (first_km < 0.0) { first_km = at_km; }
+			// Preserve the near fringe separately when a thin tongue stands in front of the bank.
+			float near_weight = weight * (1.0 - smoothstep(0.045, 0.18, at_km - first_km));
+			near_cloud += vec2(at_km, 1.0) * near_weight;
+		}
 		opacity += weight;
 		t += step_km;
 	}
@@ -195,9 +209,9 @@ vec3 wall_exterior_light(vec3 n, vec3 ray, CloudLighting light, WallLightSample 
 	return diffuse + wall_light_tint(light.direct, 0.66 + 0.24 * aloft) * sun;
 }
 
-vec3 wall_cloud_radiance(vec3 p, vec3 ray, float distance_km, float opacity, CloudLighting light) {
+vec3 wall_cloud_radiance(vec3 p, vec3 ray, float distance_km, float opacity, CloudLighting light, out vec3 n) {
 	vec3 q = wall_coordinates(p);
-	vec3 n = wall_normal(p, distance_km);
+	n = wall_normal(p, distance_km);
 	float aloft = smoothstep(1.45, 6.4, q.y);
 	float probe = mix(0.32, 0.84, aloft);
 	float opening = smoothstep(-0.69, 0.53, wall_field(p + probe * light.source, 1.0) / probe);
@@ -211,11 +225,6 @@ vec3 wall_cloud_radiance(vec3 p, vec3 ray, float distance_km, float opacity, Clo
 	vec3 air = physical_atmosphere() ? receive_aerial_perspective(daylight, ray, distance_km)
 			: mix(daylight, light.haze, haze * (0.48 + 0.22 * aloft));
 	vec3 color = air * mix(0.003, 1.0, edge_light);
-	if (lightning > 0.0 || storm_flash_count > 0) {
-		float path = max(smoothstep(0.045, 0.24, p.y), 0.42 * sample_light.translucency);
-		float through = path * (0.15 + 0.48 * thin * thin + 0.30 * lip);
-		color += 0.09 * world_discharge_scatter(p) + through * world_discharge_scatter(p + ray * 0.42);
-	}
 	return color;
 }
 
@@ -273,9 +282,68 @@ vec2 wall_rain_hit(vec3 eye, vec3 ray, vec2 span) {
 	return vec2(moment / max(opacity, 0.00001), opacity);
 }
 
+// Intervals concentrate a probe in the first cloud fold. All three follow the actual emitter,
+// including a return pulse that has travelled to a different part of its channel.
+float wall_flash_depth(vec3 p, vec3 offset) {
+	float distance_km = length(offset);
+	float near_end = min(0.20, 0.32 * distance_km);
+	float middle_end = 0.57 * distance_km;
+	vec3 stops = vec3(near_end, middle_end, distance_km);
+	float start = 0.0, optical = 0.0;
+	for (int i = 0; i < 3; i++) {
+		float fraction = (0.5 * (start + stops[i])) / max(distance_km, 0.0001);
+		vec2 medium = wall_medium(p + offset * fraction, 0.75);
+		float density = (1.0 - smoothstep(-0.12, 0.045, medium.x)) * medium.y;
+		optical += density * (stops[i] - start) * (1.17 + 0.85 * smoothstep(0.06, 0.50, -medium.x));
+		start = stops[i];
+	}
+	return optical * cloud_wall_front.w;
+}
+
+// Merge nearby optical moments continuously. A detached foreground bank keeps its own
+// source ray, while an opaque, contiguous face needs only one light-path estimate.
+void wall_flash_layers(vec2 body, vec2 fringe, vec2 rain, out vec3 depths, out vec3 weights) {
+	float rear = max(0.0, body.y - fringe.y);
+	float front_km = fringe.x / max(fringe.y, 0.00001);
+	float rear_km = (body.x * body.y - fringe.x) / max(rear, 0.00001);
+	rear *= smoothstep(0.09, 0.20, abs(rear_km - front_km));
+	float front = max(0.0, body.y - rear);
+	depths = vec3((body.x * body.y - rear_km * rear) / max(front, 0.00001), rear_km, rain.x);
+	weights = vec3((1.0 - rain.y) * vec2(front, rear), 0.12 * rain.y);
+}
+
+vec3 wall_discharge_scatter(vec3 eye, vec3 ray, vec2 body, vec2 fringe, vec2 rain, vec3 body_normal) {
+	vec3 depths, weights;
+	wall_flash_layers(body, fringe, rain, depths, weights);
+	float radiance = 0.0;
+	for (int layer = 0; layer < 3; layer++) {
+		if (weights[layer] <= 0.001) { continue; }
+		vec3 p = eye + ray * depths[layer];
+		vec3 n = body_normal;
+		float separation = abs(depths[layer] - body.x);
+		if (layer < 2 && separation > 0.075) {
+			n = mix(n, wall_normal(p, depths[layer]), smoothstep(0.075, 0.22, separation));
+		}
+		for (int slot = 0; slot <= storm_flash_count; slot++) {
+			vec4 source = discharge_source(slot);
+			vec3 offset = source.xyz - p;
+			float strength = discharge_strength(slot, offset, source.w);
+			if (strength > 0.0001) {
+				float optical = wall_flash_depth(p, offset);
+				float face = dot(n, offset) * inversesqrt(max(dot(offset, offset), 0.000001));
+				float rim = 1.0 - abs(dot(n, ray));
+				float escape = layer == 2 ? 1.0 : 0.26 + 1.15 * smoothstep(-0.55, 0.62, face) + 1.05 * rim * rim;
+				radiance += weights[layer] * strength * escape * discharge_transmission(optical) * discharge_phase(ray, offset, optical);
+			}
+		}
+	}
+	return (2.2 * DISCHARGE_TINT) * radiance;
+}
+
 vec4 cloud_wall_layer(vec3 eye, vec3 ray, float limit_km, out float depth_km) {
 	vec2 span = wall_cloud_bounds(eye, ray, limit_km);
-	vec2 body = wall_cloud_hit(eye, ray, span);
+	vec2 fringe;
+	vec2 body = wall_cloud_hit(eye, ray, span, fringe);
 	float rain_limit = body.y > 0.0 ? min(limit_km, body.x) : limit_km;
 	vec2 rain_span = wall_bounds(eye, ray, rain_limit, -0.42, 0.0);
 	vec2 rain = wall_rain_hit(eye, ray, wall_halfspace(rain_span, WALL_RAIN_TOP_KM - eye.y, -ray.y));
@@ -289,10 +357,12 @@ vec4 cloud_wall_layer(vec3 eye, vec3 ray, float limit_km, out float depth_km) {
 		vec3 p = eye + ray * rain.x;
 		float edge = 1.0 - smoothstep(0.20, 2.60, cloud_wall_depth(p.xz));
 		vec3 rain_light = vec3(0.95, 0.98, 1.02) * wall_luminance(light.ambient);
-		color = rain.y * (rain_light * mix(0.002, 0.16, edge) + 0.28 * world_discharge_scatter(p));
+		color = rain.y * rain_light * mix(0.002, 0.16, edge);
 	}
+	vec3 body_normal = vec3(0.0, -1.0, 0.0);
 	if (body_weight > 0.0) {
-		color += body_weight * wall_cloud_radiance(eye + ray * body.x, ray, body.x, body.y, light);
+		color += body_weight * wall_cloud_radiance(eye + ray * body.x, ray, body.x, body.y, light, body_normal);
 	}
+	if (discharge_active()) { color += wall_discharge_scatter(eye, ray, body, fringe, rain, body_normal); }
 	return vec4(color, opacity) * cloud_wall_front.w;
 }
