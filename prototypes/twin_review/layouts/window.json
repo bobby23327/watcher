@@ -1,5 +1,9 @@
 {
   "title": "穿空巨壁",
+  "debug_locations": [
+    {"id": "watch_station:tidal_passage", "title": "潮汐通道入口", "route": "cave_route", "point": 0},
+    {"id": "watch_station:summit_walk", "title": "登塔步道入口", "route": "summit_route", "point": 0}
+  ],
   "rocks": [
     {
       "name": "HeadlandFoot",

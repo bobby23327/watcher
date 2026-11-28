@@ -8,7 +8,7 @@ public partial class WindowStationIsland : StationIsland
 {
     private const float CoastalSprayCeiling = 3f;
     private const string WetReceiver = "coastal_wet_receiver";
-    [Export(PropertyHint.File, "*.json")] public string LayoutFile { get; set; }
+    [Export] public TerrainLayout TerrainLayout { get; set; }
     [Export] public ShaderMaterial CliffStone { get; set; }
     [Export] public GroundSurface Ground { get; set; }
     [Export] public GroundSurface Timber { get; set; }
@@ -23,10 +23,11 @@ public partial class WindowStationIsland : StationIsland
         ArgumentNullException.ThrowIfNull(Ground);
         ArgumentNullException.ThrowIfNull(Timber);
         ArgumentNullException.ThrowIfNull(Structures);
+        ArgumentNullException.ThrowIfNull(TerrainLayout);
         if (!CliffStone.ResourceLocalToScene)
             throw new InvalidOperationException("Each moving island requires a scene-local stone material.");
         using var reader = new ReviewLayout();
-        Layout = reader.Read(LayoutFile);
+        Layout = reader.Read(TerrainLayout.SourceFile);
         var summit = Layout["summit_route"].AsVector3Array();
         TowerPose = WindowTowerAccess.Pose(Layout["tower"].AsVector3(), summit[^1]);
         BuildGeology();

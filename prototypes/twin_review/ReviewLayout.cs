@@ -3,6 +3,7 @@ using System;
 using System.Linq;
 using System.Text.Json;
 using GDictionary = Godot.Collections.Dictionary;
+using static TerrainLayout;
 
 public partial class ReviewLayout : RefCounted
 {
@@ -17,9 +18,7 @@ public partial class ReviewLayout : RefCounted
 
     public GDictionary Read(string path)
     {
-        using var file = FileAccess.Open(path, FileAccess.ModeFlags.Read)
-            ?? throw new InvalidOperationException($"Cannot read {path}: {FileAccess.GetOpenError()}.");
-        using var document = JsonDocument.Parse(file.GetAsText());
+        using var document = OpenDocument(path);
         var root = document.RootElement;
         var layout = new GDictionary { ["title"] = root.GetProperty("title").GetString() };
         foreach (string key in PointKeys)
@@ -74,27 +73,5 @@ public partial class ReviewLayout : RefCounted
         }
         if (rocks.Count == 0) throw new FormatException("Island geometry is empty.");
         return rocks;
-    }
-
-    private static Vector3[] ReadPath(JsonElement definition, float maxGrade = float.PositiveInfinity)
-    {
-        var points = definition.EnumerateArray().Select(ReadVector).ToArray();
-        if (points.Length < 2) throw new FormatException("A route needs at least two survey points.");
-        for (int i = 1; i < points.Length; i++)
-        {
-            var delta = points[i] - points[i - 1];
-            float run = new Vector2(delta.X, delta.Z).Length();
-            if (Mathf.IsZeroApprox(run) || Mathf.Abs(delta.Y) > maxGrade * run)
-                throw new FormatException($"Unusable route edge at {points[i - 1]} to {points[i]}.");
-        }
-        return points;
-    }
-
-    private static Vector3 ReadVector(JsonElement tuple)
-    {
-        if (tuple.GetArrayLength() != 3) throw new FormatException("Survey points require x, y and z.");
-        var point = new Vector3(tuple[0].GetSingle(), tuple[1].GetSingle(), tuple[2].GetSingle());
-        if (!point.IsFinite()) throw new FormatException("Survey point must be finite.");
-        return point;
     }
 }

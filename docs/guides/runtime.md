@@ -78,6 +78,8 @@ Debug 巡视按反引号打开侧栏，Ctrl+K 聚焦搜索。结果显示分类�
 
 首次打开镜头面板时，地点目录在后台读取站点及航程近景场景中的标记数据。场景装卸由原有的流送流程处理。已保存的标记在所属场景卸载后仍可传送，使用场景里保存的眼位。场景加载后优先使用标记的实时位置。运行时动态创建的标记随节点进出显示。[地点标记](../../game/debug/DebugLocationMarker.cs) · [场景地点目录](../../game/debug/DebugSceneLocationIndex.cs)
 
+程序生成的地形可导出名为 `TerrainLayout` 的布局资源属性。生成器和地点目录读取该资源指向的同一份 JSON。地点只需在 `debug_locations` 里写 `id`、`title`、路线键 `route` 和从零开始的测点索引 `point`。目录从测点算出眼位，沿相邻线段确定朝向，并在地形实例化前把地点加入同一个传送列表。守望站的潮汐通道入口和登塔步道入口采用这条路径。[布局资源](../../world/island/TerrainLayout.cs) · [守望站布局](../../prototypes/twin_review/layouts/window.json)
+
 ## 玩法接入
 
 ### 设备索引与位置约定

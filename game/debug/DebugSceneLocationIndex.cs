@@ -15,44 +15,58 @@ internal sealed class DebugSceneLocationIndex
     private const string MarkerScript = "res://game/debug/DebugLocationMarker.cs";
     private static readonly Regex Placeholder = new(
         """(?m)^\[node [^\r\n]*?\binstance_placeholder=("(?:[^"\\]|\\.)*")""", RegexOptions.CultureInvariant);
-    private readonly Dictionary<string, bool> _containsMarker = new(StringComparer.Ordinal);
+    private static readonly Regex LayoutProperty = new(
+        $@"(?m)^{nameof(TerrainLayout)}[ \t]*=", RegexOptions.CultureInvariant);
+    private readonly Dictionary<string, bool> _containsLocation = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, IReadOnlyList<TerrainLayoutLocation>> _layoutLocations = new(StringComparer.Ordinal);
 
     internal IReadOnlyList<IndexedDebugLocation> Read(IEnumerable<DebugLocationSource> sources)
     {
         var locations = new List<IndexedDebugLocation>();
         foreach (var source in sources)
         {
-            if (!HasMarkerDependency(source.Path)) continue;
+            if (!HasLocationDependency(source.Path)) continue;
             var nodes = new Dictionary<string, SceneNode>(StringComparer.Ordinal);
             ReadScene(LoadState(source.Path), "", nodes);
             foreach (var (path, node) in nodes)
             {
-                if (!node.IsMarker) continue;
+                if (!node.IsMarker && node.Layout == null) continue;
                 var view = ResolveView(path, nodes, source);
-                locations.Add(new(node.LocationId, node.Title, view, source.Frame));
+                if (node.IsMarker) locations.Add(new(node.LocationId, node.Title, view, source.Frame));
+                if (node.Layout != null) AddLayoutLocations(locations, node.Layout, view, source.Frame);
             }
         }
         return locations;
     }
 
-    private bool HasMarkerDependency(string path)
+    private void AddLayoutLocations(List<IndexedDebugLocation> locations, TerrainLayout layout, Transform3D mount,
+        DebugSceneFrame frame)
     {
-        if (!_containsMarker.TryAdd(path, false)) return _containsMarker[path];
+        if (!_layoutLocations.TryGetValue(layout.SourceFile, out var entries))
+            _layoutLocations.Add(layout.SourceFile, entries = layout.ReadLocations());
+        foreach (var entry in entries) locations.Add(new(entry.Id, entry.Title, mount * entry.View, frame));
+    }
+
+    private bool HasLocationDependency(string path)
+    {
+        if (!_containsLocation.TryAdd(path, false)) return _containsLocation[path];
         foreach (string dependency in ResourceLoader.GetDependencies(path))
         {
             var resource = DependencyPath(dependency);
-            if (resource != MarkerScript && (!IsScenePath(resource) || !HasMarkerDependency(resource))) continue;
-            return _containsMarker[path] = true;
+            if (resource == MarkerScript || IsScenePath(resource) && HasLocationDependency(resource))
+                return _containsLocation[path] = true;
         }
         // Godot omits deferred scene instances from GetDependencies.
         // Text scenes expose those references without loading the scene or its assets.
         if (!path.EndsWith(".tscn", StringComparison.Ordinal) || !Godot.FileAccess.FileExists(path))
-            return _containsMarker[path] = true;
+            return _containsLocation[path] = true;
         using var scene = Godot.FileAccess.Open(path, Godot.FileAccess.ModeFlags.Read)
             ?? throw new IOException($"Cannot read '{path}': {Godot.FileAccess.GetOpenError()}.");
-        foreach (Match match in Placeholder.Matches(scene.GetAsText()))
-            if (HasMarkerDependency(GD.StrToVar(match.Groups[1].Value).AsString()))
-                return _containsMarker[path] = true;
+        string text = scene.GetAsText();
+        if (LayoutProperty.IsMatch(text)) return _containsLocation[path] = true;
+        foreach (Match match in Placeholder.Matches(text))
+            if (HasLocationDependency(GD.StrToVar(match.Groups[1].Value).AsString()))
+                return _containsLocation[path] = true;
         return false;
     }
 
@@ -98,7 +112,7 @@ internal sealed class DebugSceneLocationIndex
         if (state.IsNodeInstancePlaceholder(index))
         {
             string path = state.GetNodeInstancePlaceholder(index);
-            return HasMarkerDependency(path) ? LoadState(path) : null;
+            return HasLocationDependency(path) ? LoadState(path) : null;
         }
         return state.GetNodeInstance(index)?.GetState();
     }
@@ -119,6 +133,10 @@ internal sealed class DebugSceneLocationIndex
             {
                 case "script":
                     node.IsMarker = state.GetNodePropertyValue(index, i).AsGodotObject() is Script { ResourcePath: MarkerScript };
+                    break;
+                case nameof(TerrainLayout):
+                    node.Layout = state.GetNodePropertyValue(index, i).AsGodotObject() as TerrainLayout
+                        ?? throw new InvalidDataException($"Invalid terrain layout in '{state.GetPath()}'.");
                     break;
                 case nameof(DebugLocationMarker.LocationId): node.LocationId = state.GetNodePropertyValue(index, i).AsString(); break;
                 case nameof(DebugLocationMarker.Title): node.Title = state.GetNodePropertyValue(index, i).AsString(); break;
@@ -149,6 +167,7 @@ internal sealed class DebugSceneLocationIndex
     private sealed class SceneNode
     {
         internal bool IsMarker;
+        internal TerrainLayout Layout;
         internal string Type = "";
         internal string LocationId = "";
         internal string Title = "";
