@@ -14,19 +14,22 @@ public partial class Weather
 
     private void ApplyCloudWallLighting(Vector3 sun, Vector3 moon)
     {
-        if (!CloudWallActive && !_hadWallLighting) return;
-        _hadWallLighting = CloudWallActive;
+        float strength = CloudWallStrength;
+        bool visible = strength > 0f;
+        if (!visible && !_hadWallLighting) return;
+        _hadWallLighting = visible;
         var eye = RainObserverPosition;
-        float distance = CloudWallActive ? CloudWallDistanceAt(eye) : FarFogDistanceMeters;
-        float cover = Watcher.Domain.Weather.SquallFront.Cover(-distance);
+        float distance = visible ? CloudWallDistanceAt(eye) : FarFogDistanceMeters;
+        float footprint = Watcher.Domain.Weather.SquallFront.Cover(-distance);
         float face = WallSkyFaceOcclusion * Mathf.SmoothStep(-5200f, -180f, -distance);
-        float skylight = Mathf.Lerp(1f, WallDiffuseTransmission, cover + (1f - cover) * face);
-        var carriers = CloudWallActive ? new Vector3(WallBeamAt(eye, sun, cover), WallBeamAt(eye, moon, cover), skylight)
+        float skylight = Mathf.Lerp(1f, WallDiffuseTransmission, strength * (footprint + (1f - footprint) * face));
+        float cover = strength * footprint;
+        var carriers = visible ? new Vector3(WallBeamAt(eye, sun, cover), WallBeamAt(eye, moon, cover), skylight)
             : Vector3.One;
         if (sun.Y > 0f) carriers.X = Mathf.Max(carriers.X, WallDirectionalCarrierFloor / _cloudShadows.SolarCarrierGain);
         carriers = _cloudShadows.SetWallCarriers(carriers, moon);
-        float nearby = 1f - Mathf.SmoothStep(NearFogDistanceMeters, FarFogDistanceMeters, distance);
-        _air.SetWallLight(CloudWallActive, carriers, nearby);
+        float nearby = strength * (1f - Mathf.SmoothStep(NearFogDistanceMeters, FarFogDistanceMeters, distance));
+        _air.SetWallLight(visible, carriers, nearby);
     }
 
     private float WallBeamAt(Vector3 eye, Vector3 direction, float overhead)

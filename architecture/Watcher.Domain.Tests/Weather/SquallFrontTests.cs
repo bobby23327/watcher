@@ -8,6 +8,67 @@ namespace Watcher.Domain.Tests.Weather;
 public sealed class SquallFrontTests
 {
     [TestMethod]
+    public void OffshoreFrontFormsInPlaceBeforeItsFootprintGainsShadowAndOutflow()
+    {
+        var air = new AirReading(new WindReading(10, 4), 0);
+        var wall = SquallFront.Approaching(0, 0, 270, 8000, 8, 47);
+        Assert.AreEqual(90d, wall.FormationSeconds);
+        Assert.AreEqual(0f, wall.Strength);
+        Assert.AreEqual(0f, wall.CoverAt(-10_000, 0));
+        Assert.AreEqual(air, wall.SampleAir(air, -10_000, 0));
+        Assert.IsFalse(wall.WindCanReach(-10_000, 0, 0));
+        wall.Advance(22.5);
+        Assert.AreEqual(0.15625f, wall.CoverAt(-10_000, 0));
+        wall.Advance(22.5);
+        Assert.AreEqual(0.5f, wall.Strength);
+        var resumed = new SquallFront(wall.FromDegrees, wall.InitialPlaneMetres, 8, wall.Seed, wall.AgeSeconds, wall.FormationSeconds);
+        Assert.AreEqual(wall.Strength, resumed.Strength);
+        Assert.AreEqual(wall.SampleAir(air, -10_000, 0), resumed.SampleAir(air, -10_000, 0));
+        resumed.Advance(45);
+        Assert.AreEqual(1f, resumed.Strength);
+        Assert.AreEqual(-7280d, resumed.DepthMetres(0, 0), 1e-8);
+        Assert.AreEqual(0f, resumed.CoverAt(-5000, 0));
+    }
+
+    [TestMethod]
+    public void NearbyApproachFormsEarlyAndAStartInsideOrLegacySnapshotIsMature()
+    {
+        var near = SquallFront.Approaching(0, 0, 270, 120, 8, 3);
+        near.Advance(3.75);
+        Assert.AreEqual(1f, near.Strength);
+        Assert.AreEqual(-90d, near.DepthMetres(0, 0), 1e-8);
+        Assert.AreEqual(1f, SquallFront.Approaching(0, 0, 270, 0, 8, 3).Strength);
+        Assert.AreEqual(1f, SquallFront.Approaching(0, 0, 270, -1000, 8, 3).Strength);
+        Assert.AreEqual(1f, new SquallFront(270, -2200, 8, 3, ageSeconds: 2).Strength);
+        Assert.ThrowsException<ArgumentOutOfRangeException>(() => new SquallFront(270, 0, 8, 3, formationSeconds: double.NaN));
+    }
+
+    [TestMethod]
+    public void APassingBandModulatesRainAndWindInThePersistentInterior()
+    {
+        var wall = SquallFront.Approaching(0, 0, 270, -3500, 8, 73);
+        var baseline = new AirReading(new WindReading(10, 4), 0);
+        float weakest = float.MaxValue, strongest = 0f, driest = float.MaxValue, wettest = 0f;
+        for (int second = 0; second < 40; second++)
+        {
+            var sample = wall.SampleAir(baseline, -100, 80);
+            (weakest, strongest) = (Math.Min(weakest, sample.Wind.Speed), Math.Max(strongest, sample.Wind.Speed));
+            (driest, wettest) = (Math.Min(driest, sample.RainRate), Math.Max(wettest, sample.RainRate));
+            Assert.AreEqual(270f, sample.Wind.FromDegrees);
+            Assert.IsTrue(sample.Wind.Speed < WindReading.MaximumSpeed && sample.RainRate <= 70f);
+            wall.Advance(1d);
+        }
+        Assert.IsTrue(strongest - weakest > 10f && wettest - driest > 30f);
+        wall.Advance(SquallFront.AnimationPeriodSeconds - 40 - 0.001);
+        var before = wall.SampleAir(baseline, -100, 80);
+        wall.Advance(0.002);
+        var after = wall.SampleAir(baseline, -100, 80);
+        Assert.AreEqual(before.Wind.Speed, after.Wind.Speed, 0.01f);
+        Assert.AreEqual(before.RainRate, after.RainRate, 0.02f);
+        Assert.AreEqual(1f, wall.Strength);
+    }
+
+    [TestMethod]
     public void CurvedLipReachesItsAnchorOnTimeAndHasNoTrailingEdge()
     {
         var wall = SquallFront.Approaching(8321, -309, 270, 6000, 8, 47);

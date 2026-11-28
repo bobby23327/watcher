@@ -12,7 +12,7 @@ public partial class Weather
     private readonly StormNeighborUniforms _stormNeighbors = new();
     private readonly Vector4[] _nearbyShowers = new Vector4[MaxEventStorms];
     private bool CoupledCells => _stormEvents.Count > 1 || (_stormEvents.Count == 1 && _cloudWind.HasCell);
-    private bool NaturalWindVaries => !_atmosphere.OverridesWind && (CloudWallActive || CoupledCells);
+    private bool NaturalWindVaries => !_atmosphere.OverridesWind && (CloudWallStrength > 0f || CoupledCells);
     internal bool HasSpatialWind => NaturalWindVaries || (_influences.HasWind && _influences.HasLocalAir);
     internal bool NaturalSpatialWindOnly => NaturalWindVaries && !_influences.HasWind;
 
@@ -122,7 +122,7 @@ public partial class Weather
 
     private void AdvanceConvectiveWinds(AirConditions background, float delta)
     {
-        if (_stormEvents.Count == 0 && (!CloudWallActive || !_cloudWind.HasCell))
+        if (_stormEvents.Count == 0 && (CloudWallStrength <= 0f || !_cloudWind.HasCell))
         {
             _cloudWind.Advance(background, delta);
             return;

@@ -30,7 +30,7 @@ public partial class Weather
             _lightningWall = _wall;
         }
         if (wall || _wallDischarges.ClearingGain > 0)
-            AdvanceDischarge(_wallDischarges, delta, frameSeconds, WeatherPreset.Squall, wall ? 1f : 0f,
+            AdvanceDischarge(_wallDischarges, delta, frameSeconds, WeatherPreset.Squall, CloudWallStrength,
                 wall ? CloudWallLightningCenterKm(RainObserverPosition) : Vector2.Zero, true);
         PresentDischarges();
         NotifyStartedStrikes();

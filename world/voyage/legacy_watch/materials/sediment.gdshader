@@ -230,7 +230,7 @@ void fragment() {
 	EMISSION += shelf_sky_irradiance * runup * mix(0.02, 0.75, grazing);
 	if (cloud_wall_front.w > 0.0) { EMISSION *= wall_sky_transmission(world.xz * 0.001) / cloud_wall_light_carriers.z; }
 	land_sun_visibility = sun_visibility;
-	IRRADIANCE = cloud_wall_front.w > 0.0 ? land_sky_fill(NORMAL, INV_VIEW_MATRIX, world) : vec4(0.0);
+	IRRADIANCE = land_sky_fill(NORMAL, INV_VIEW_MATRIX, world, 0.0);
 	land_specular = SPECULAR;
 	if (u_TidePoolDebugMode != TIDE_DEBUG_OFF && tide_pool_in_survey(surveyed_bed.xz)) {
 		ALBEDO = vec3(0.0);

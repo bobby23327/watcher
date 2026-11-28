@@ -94,6 +94,7 @@ internal static class VoyageSnapshotValidation
             (!float.IsFinite(wall.FromDegrees) || wall.FromDegrees is < 0 or >= 360 ||
              !float.IsFinite(wall.SpeedMetersPerSecond) || wall.SpeedMetersPerSecond <= 0 ||
              !double.IsFinite(wall.AgeSeconds) || wall.AgeSeconds < 0 ||
+             !double.IsFinite(wall.FormationSeconds) || wall.FormationSeconds < 0 ||
              !double.IsFinite(wall.InitialPlaneMeters + wall.SpeedMetersPerSecond * wall.AgeSeconds)))
             throw new InvalidDataException("The saved cloud wall has invalid time, direction, position or speed.");
     }

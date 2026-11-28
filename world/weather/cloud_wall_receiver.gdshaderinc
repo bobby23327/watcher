@@ -40,6 +40,7 @@ vec3 wall_reflection_ray(vec3 ray, vec3 surface_m, vec3 eye_m, out float open_se
 		vec2 eye_target = eye_m.xz + ray.xz * wall_shelf_reach(eye_m.y, ray.y);
 		float captured_cover = cloud_wall_cover(eye_target * 0.001);
 		open_sector = max(0.0, captured_cover - cover) * (1.0 - cloud_wall_cover(surface_m.xz * 0.001));
+		open_sector *= 1.0 - smoothstep(0.60, 0.68, cloud_wall_light_carriers.z);
 	}
 	if (cover <= 0.0) { return ray; }
 	vec3 offset = target - eye_m;

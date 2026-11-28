@@ -8,15 +8,22 @@ uniform vec3 cloud_wall_open_fill = vec3(0.0);
 varying float land_sun_visibility;
 varying float land_specular;
 
-vec4 land_sky_fill(vec3 normal_view, mat4 world_from_view, vec3 position_m) {
-	if (cloud_wall_front.w <= 0.0 && sky_diffuse_strength <= 0.0) { return vec4(0.0); }
+vec4 land_sky_fill(vec3 normal_view, mat4 world_from_view, vec3 position_m, float clear_weight) {
+	float formation = cloud_wall_front.w;
+	if (formation <= 0.0 && clear_weight <= 0.0) { return vec4(0.0); }
+	float weight = mix(clear_weight, 1.0, formation);
 	vec3 fill = cloud_wall_open_fill;
 	if (sky_diffuse_strength > 0.0) {
 		vec3 light = sky_diffuse_irradiance(normalize(mat3(world_from_view) * normal_view));
-		if (cloud_wall_front.w <= 0.0) { return vec4(light, sky_diffuse_strength); }
+		if (formation <= 0.0) { return vec4(light, clear_weight); }
 		fill = mix(fill, light, sky_diffuse_strength);
+		if (formation < 1.0) { fill = mix(light, fill, formation / weight); }
 	}
-	return vec4(fill * wall_sky_transmission(position_m.xz * 0.001), 1.0);
+	return vec4(fill * wall_sky_transmission(position_m.xz * 0.001), weight);
+}
+
+vec4 land_sky_fill(vec3 normal_view, mat4 world_from_view, vec3 position_m) {
+	return land_sky_fill(normal_view, world_from_view, position_m, sky_diffuse_strength);
 }
 #ifdef LAND_CLEARCOAT
 varying vec2 land_coat;

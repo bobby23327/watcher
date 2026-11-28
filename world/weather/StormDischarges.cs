@@ -91,7 +91,7 @@ internal sealed class StormDischarges
             throw new ArgumentOutOfRangeException(nameof(delta));
         if (delta == 0) return false;
         float visualStep = Mathf.Min(delta, Mathf.Min(frameSeconds, MaxVisualStep));
-        if (charge > 0) _next -= delta;
+        if (charge > 0) _next -= shelf ? delta * charge : delta;
         if (_phase != Phase.Quiet)
         {
             AdvanceEnvelope(visualStep);

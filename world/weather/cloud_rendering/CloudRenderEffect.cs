@@ -176,6 +176,7 @@ public partial class CloudRenderEffect : CompositorEffect
         Projection clip, Vector2I size, uint globalFrame, bool reflection)
     {
         const float MaxCloudClockDelta = 2f;
+        const float MaxWallStrengthStep = 0.08f;
         const float MaxDriftSquared = 0.10f * 0.10f, MaxCellDriftSquared = 0.30f * 0.30f;
         const float MinSunCosine = 0.9994f, MinCameraCosine = 0.80f, MaxProjectionDelta = 0.08f;
         if (globalFrame - previous.GlobalFrame > 1) return HistoryReset.FrameGap;
@@ -184,7 +185,8 @@ public partial class CloudRenderEffect : CompositorEffect
         var old = previous.Weather;
         if (old.Revision != frame.Revision) return HistoryReset.Weather;
         if (old.Jitter != frame.Jitter) return HistoryReset.Jitter;
-        if (frame.Wall.W != old.Wall.W || (frame.Wall.W > 0f && (frame.Wall.X != old.Wall.X
+        if (Mathf.Abs(frame.Wall.W - old.Wall.W) > MaxWallStrengthStep ||
+            (frame.Wall.W > 0f && old.Wall.W > 0f && (frame.Wall.X != old.Wall.X
             || frame.Wall.Y != old.Wall.Y || Mathf.Abs(frame.Wall.Z - old.Wall.Z) > 0.10f))) return HistoryReset.CloudWall;
         if (old.Flash != frame.Flash || (frame.Flash > 0f && old.FlashPosition != frame.FlashPosition))
             return HistoryReset.Flash;
