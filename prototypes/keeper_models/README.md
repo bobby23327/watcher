@@ -21,12 +21,24 @@
 
 两件静态检查通过后再提交其余分件，先看灰模形体，再做 PBR。首个候选形体有缺陷时修一次输入参考图，再试同一件。第二个候选仍有关键形体缺陷时记录问题并停在试单阶段。
 
+### 试单记录
+
+| 部件 | Studio 任务与模型 | Godot 静态检查 |
+| --- | --- | --- |
+| [右手套首版](models/right_glove.glb) | 任务 `01a22407-0061-776b-acbc-82be7c9bc3dc`，模型 `01a22407-6018-7072-83da-40173af1b308` | 通过。6,060 三角面，单一闭合网格。五指和指缝清楚，腕口约 58 × 43 mm，可对齐参考袖口。 |
+| 提梁首版 | 任务 `01a22408-526f-7ad9-a77d-a8db6a5eb0bf`，模型 `01a22408-99ad-7ee8-96b9-70ab11afc2e6` | 未通过。1,686 三角面，开口左上存在跨接面。GLB 和原始 FBX 都有 197 条边界边及 42 条非流形边。 |
+| 提梁重试 | 任务 `01a22412-1734-7ce1-8e22-c807a1ee2963`，模型 `01a22412-5ee3-77a5-867e-efae0ca2b734` | 开口和 128 mm 轴端跨距符合参考。网格未通过。2,263 三角面分为 4 个连通分量，仍有 145 条边界边和 18 条非流形边。主体本身有 61 条边界边和 18 条非流形边。 |
+
+提梁重试用同一轴端位置，把参考杆径从 5.3 mm 增至 6.8 mm 并平滑转角，便于四个方向读出杆身。开放形状和握柄尺寸沿用首版参考。P2 保持四边面灰模，`face_limit` 提到 1,200，并开启 `symmetry`。[正](reference/lantern_bail_retry/front.png) · [左](reference/lantern_bail_retry/left.png) · [背](reference/lantern_bail_retry/back.png) · [右](reference/lantern_bail_retry/right.png)
+
+右手套采用 Studio 的 GLB 导出，解除网格压缩和量化后校准到实尺。提梁重试从原始 FBX 用 Godot 转换为 GLB 后校准轴端。移除分离面并尝试按亚毫米距离焊接的检查仍留下主体缺陷，本轮停在试单阶段。工作区缓存留有两版提梁、阴天和暖侧光对照。
+
 ## 运行静态预览
 
-沿用米制。整理 GLB 时按上表摆正朝向和根原点，烘焙缩放，使模型根节点缩放为 1。把试单模型放入 `.godot/tripo/candidates/` 后依次传右手套和提梁路径。可加第三个目录参数，让场景保存阴天和暖侧光的截图后退出。
+试单模型沿用米制和上表原点，缩放已烘焙到网格。依次传右手套和提梁路径。下面的命令用本轮入库的手套和工作区缓存的提梁重试件，可加第三个目录参数，让场景保存阴天和暖侧光的截图后退出。
 
 ```powershell
-& .\tools\godot.ps1 res://prototypes/keeper_models/pilot_review.tscn '--' res://.godot/tripo/candidates/right_glove.glb res://.godot/tripo/candidates/lantern_bail.glb
+& .\tools\godot.ps1 res://prototypes/keeper_models/pilot_review.tscn '--' res://prototypes/keeper_models/models/right_glove.glb res://.godot/tripo/candidates/lantern_bail_v2_rejected.glb
 ```
 
 `1` 看正面，`2` 看斜侧，`3` 看侧面，`L` 切换阴天和暖侧光。控制台打印每件的包围盒和三角面数。场景内的袖口和黄铜轴座用于对齐。正式角色和其余装备在后续交付中校核 1.58 m 眼高、握点、钩门与环的净空。骨架、蒙皮、动作和玩法接入另行验收。
