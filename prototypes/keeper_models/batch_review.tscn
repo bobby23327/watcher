@@ -1,0 +1,99 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://prototypes/keeper_models/batch_review.gd" id="review"]
+[ext_resource type="PackedScene" path="res://prototypes/keeper_models/keeper_static.tscn" id="keeper"]
+[ext_resource type="PackedScene" path="res://prototypes/keeper_models/models/batch/radio_body.glb" id="radio_body"]
+[ext_resource type="PackedScene" path="res://prototypes/keeper_models/models/batch/radio_ptt_left.glb" id="radio_ptt_left"]
+[ext_resource type="PackedScene" path="res://prototypes/keeper_models/models/batch/radio_ptt_right.glb" id="radio_ptt_right"]
+[ext_resource type="PackedScene" path="res://prototypes/keeper_models/models/batch/radio_indicator.glb" id="radio_indicator"]
+[ext_resource type="PackedScene" path="res://prototypes/keeper_models/models/batch/radio_lanyard.glb" id="radio_lanyard"]
+[ext_resource type="PackedScene" path="res://prototypes/keeper_models/models/batch/lantern_body_guard.glb" id="lantern_body_guard"]
+[ext_resource type="PackedScene" path="res://prototypes/keeper_models/models/batch/lantern_glass.glb" id="lantern_glass"]
+[ext_resource type="PackedScene" path="res://prototypes/keeper_models/models/batch/lantern_wick.glb" id="lantern_wick"]
+[ext_resource type="PackedScene" path="res://prototypes/keeper_models/models/batch/keys_ring.glb" id="keys_ring"]
+[ext_resource type="PackedScene" path="res://prototypes/keeper_models/models/batch/key_primary.glb" id="key_primary"]
+[ext_resource type="PackedScene" path="res://prototypes/keeper_models/models/batch/key_spare.glb" id="key_spare"]
+[ext_resource type="PackedScene" path="res://prototypes/keeper_models/models/batch/chest_hook_body.glb" id="chest_hook_body"]
+[ext_resource type="PackedScene" path="res://prototypes/keeper_models/models/batch/chest_hook_gate.glb" id="chest_hook_gate"]
+[ext_resource type="PackedScene" path="res://prototypes/keeper_models/models/batch/chest_hook_tab.glb" id="chest_hook_tab"]
+
+[sub_resource type="Environment" id="Lighting"]
+background_mode = 1
+background_color = Color(0.2, 0.222, 0.244, 1)
+ambient_light_source = 2
+ambient_light_color = Color(0.92, 0.96, 1, 1)
+ambient_light_energy = 0.76
+
+[node name="KeeperBatchReview" type="Node3D"]
+script = ExtResource("review")
+
+[node name="Environment" type="WorldEnvironment" parent="."]
+environment = SubResource("Lighting")
+
+[node name="Key" type="DirectionalLight3D" parent="."]
+rotation = Vector3(-0.68, 0.50, 0)
+light_color = Color(1, 0.94, 0.84, 1)
+light_energy = 1.24
+
+[node name="Fill" type="DirectionalLight3D" parent="."]
+rotation = Vector3(-0.42, -2.05, 0)
+light_color = Color(0.78, 0.87, 1, 1)
+light_energy = 0.78
+
+[node name="Camera" type="Camera3D" parent="."]
+current = true
+projection = 1
+near = 0.002
+far = 16.0
+
+[node name="Keeper" parent="." instance=ExtResource("keeper")]
+
+[node name="Radio" type="Node3D" parent="."]
+visible = false
+
+[node name="Housing" parent="Radio" instance=ExtResource("radio_body")]
+
+[node name="LeftPTT" parent="Radio" instance=ExtResource("radio_ptt_left")]
+
+[node name="RightPTT" parent="Radio" instance=ExtResource("radio_ptt_right")]
+
+[node name="Indicator" parent="Radio" instance=ExtResource("radio_indicator")]
+
+[node name="Lanyard" parent="Radio" instance=ExtResource("radio_lanyard")]
+
+[node name="Lantern" type="Node3D" parent="."]
+visible = false
+
+[node name="BodyAndGuard" parent="Lantern" instance=ExtResource("lantern_body_guard")]
+
+[node name="Glass" parent="Lantern" instance=ExtResource("lantern_glass")]
+
+[node name="Wick" parent="Lantern" instance=ExtResource("lantern_wick")]
+
+[node name="LeftBailAxis" type="Marker3D" parent="Lantern"]
+position = Vector3(-0.064, 0.151, 0)
+
+[node name="RightBailAxis" type="Marker3D" parent="Lantern"]
+position = Vector3(0.064, 0.151, 0)
+
+[node name="Keys" type="Node3D" parent="."]
+visible = false
+
+[node name="Ring" parent="Keys" instance=ExtResource("keys_ring")]
+
+[node name="Primary" parent="Keys" instance=ExtResource("key_primary")]
+position = Vector3(0.000, 0, 0.001)
+rotation = Vector3(0, 1.32, -0.19)
+
+[node name="Spare" parent="Keys" instance=ExtResource("key_spare")]
+position = Vector3(0.002, 0.001, -0.003)
+rotation = Vector3(0, -1.03, 0.47)
+
+[node name="ChestHook" type="Node3D" parent="."]
+visible = false
+
+[node name="Body" parent="ChestHook" instance=ExtResource("chest_hook_body")]
+
+[node name="Gate" parent="ChestHook" instance=ExtResource("chest_hook_gate")]
+
+[node name="LeatherTab" parent="ChestHook" instance=ExtResource("chest_hook_tab")]

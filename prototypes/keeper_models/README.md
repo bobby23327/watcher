@@ -19,7 +19,7 @@
 | 右手套 | [正](reference/glove/front.png) · [左](reference/glove/left.png) · [背](reference/glove/back.png) · [右](reference/glove/right.png) | 手腕为原点，指尖朝 +Y，手背朝 +Z。参考外框约 114 × 218 × 61 mm。检查掌面到五指的连通、手指净空和腕口与袖口重叠。 |
 | 灯提梁 | [正](reference/lantern_bail/front.png) · [左](reference/lantern_bail/left.png) · [背](reference/lantern_bail/back.png) · [右](reference/lantern_bail/right.png) | 两铰点中点为原点，转轴沿 X，握柄在 Y = 0.167 m。铰点跨距 128 mm，整体宽约 159 mm。检查杆截面、真实开口和轴端对齐。 |
 
-两件静态检查通过后再提交其余分件，先看灰模形体，再做 PBR。首个候选形体有缺陷时修一次输入参考图，再试同一件。第二个候选仍有关键形体缺陷时记录问题并停在试单阶段。
+试单原定两件静态检查通过后再提交其余分件。手套通过，第二版提梁及其 Remesh 结果形体通过、拓扑未通过。提梁转为手动修复待办，其他分件继续按灰模、贴图和 PBR 的顺序制作。
 
 ### 试单记录
 
@@ -31,7 +31,7 @@
 
 提梁重试用同一轴端位置，把参考杆径从 5.3 mm 增至 6.8 mm 并平滑转角，便于四个方向读出杆身。开放形状和握柄尺寸沿用首版参考。P2 保持四边面灰模，`face_limit` 提到 1,200，并开启 `symmetry`。[正](reference/lantern_bail_retry/front.png) · [左](reference/lantern_bail_retry/left.png) · [背](reference/lantern_bail_retry/back.png) · [右](reference/lantern_bail_retry/right.png)
 
-右手套采用 Studio 的 GLB 导出，解除网格压缩和量化后校准到实尺。提梁重试从原始 FBX 用 Godot 转换为 GLB 后校准轴端。移除分离面并尝试按亚毫米距离焊接的检查仍留下主体缺陷，本轮停在试单阶段。工作区缓存留有两版提梁、阴天和暖侧光对照。
+右手套采用 Studio 的 GLB 导出，解除网格压缩和量化后校准到实尺。提梁重试从原始 FBX 用 Godot 转换为 GLB 后校准轴端。移除分离面并尝试按亚毫米距离焊接的检查仍留下主体缺陷。工作区缓存留有两版提梁、阴天和暖侧光对照。
 
 ### 提梁 Remesh 复查
 
@@ -47,7 +47,47 @@
 
 阴天正视和暖侧光斜视下，中央开口完整，两端与轴座的偏差均小于 0.002 mm。开边与非流形边数没有减少，拓扑验收未通过。候选 GLB 和两张截图分别保留在 `.godot/tripo/candidates/lantern_bail_remesh.glb` 和 `.godot/tripo/review_remesh/`。
 
-## 运行静态预览
+### 提梁手修待办
+
+手修从第二版 Studio 模型 `01a22412-5ee3-77a5-867e-efae0ca2b734` 或其实尺候选 `.godot/tripo/candidates/lantern_bail_v2_rejected.glb` 开始。清掉脱离杆身的面片，修复主体接缝和重复或交叠面。保留中间净空、握柄轮廓与两端轴座位置。修完用下方 Godot 场景复查，在 1 μm 坐标网格下重新统计开边与非流形边，两项都为 0 才通过。提梁独立交付，灯身和护架按同一对 128 mm 轴座继续生成。
+
+## 人物和道具首版
+
+用现有角色的肩披、袖口和靴型，以及装备实尺接口制作 17 套独立四视图。每件各提交一次 Studio MCP `tripo_multiview_to_model`，参数为 `smart_mesh`、`Nexus-v2.0-20260801`、`quad: true`、`texture: false`。原始 FBX 用 Godot 转成 GLB，正面转到 +Z，按参考的最大尺寸统一缩放，各分件保留装配坐标。人物采用 A 姿势，双靴底为地面。
+
+| 分件 | 四边面目标 / 实际三角面 | 开边 / 非流形边 | Studio 任务 / 模型 |
+| --- | ---: | ---: | --- |
+| [制服主体](models/batch/keeper_uniform.glb) · [四视图](reference/batch/keeper_uniform/) | 8,000 / 14,745 | 1,116 / 48 | `01a22440-0abf-7b93-badc-0e07d5fb8be6` / `01a22440-8485-7ef3-a3ba-8ba718e77c6a` |
+| [头](models/batch/keeper_head.glb) · [四视图](reference/batch/keeper_head/) | 4,500 / 9,041 | 437 / 6 | `01a22441-2bd4-7565-9fb4-9dd62a2066fd` / `01a22442-13ff-7e2c-be85-8bfb55c6c5d2` |
+| [雨帽](models/batch/keeper_hat.glb) · [四视图](reference/batch/keeper_hat/) | 2,200 / 3,828 | 466 / 2 | `01a22441-339a-79b7-8d54-aed4fe7a013d` / `01a22442-1d65-749c-a031-3f8e074910d6` |
+| [对讲机机身](models/batch/radio_body.glb) · [四视图](reference/batch/radio_body/) | 3,400 / 6,419 | 813 / 221 | `01a22440-124f-7766-b6c5-4e313bfda3e5` / `01a22440-64c2-7dd8-aaa6-9cb833c2d79e` |
+| [左发射键](models/batch/radio_ptt_left.glb) · [四视图](reference/batch/radio_ptt_left/) | 650 / 1,388 | 0 / 0 | `01a22445-6e51-7123-bd57-d3934f594be6` / `01a22445-b467-7a6e-8a66-ac32ac615d71` |
+| [右发射键](models/batch/radio_ptt_right.glb) · [四视图](reference/batch/radio_ptt_right/) | 650 / 1,244 | 120 / 0 | `01a22445-a3c4-7b69-883b-30b8ca79d48b` / `01a22445-eedc-7754-bc7c-a6393a4d2d08` |
+| [指示灯](models/batch/radio_indicator.glb) · [四视图](reference/batch/radio_indicator/) | 500 / 1,076 | 0 / 0 | `01a22445-d8fe-72d7-a321-d2a1d8e0e35e` / `01a22446-17da-7ee5-ade5-2ca437b43282` |
+| [对讲机挂绳](models/batch/radio_lanyard.glb) · [四视图](reference/batch/radio_lanyard/) | 1,500 / 3,069 | 150 / 114 | `01a22446-0ee8-7cf8-92b5-5c81b78df50a` / `01a22446-59a5-7d76-9e46-a198203c1a0f` |
+| [灯身和护架](models/batch/lantern_body_guard.glb) · [四视图](reference/batch/lantern_body_guard/) | 3,800 / 7,014 | 818 / 0 | `01a22444-8c17-73c4-905a-81519379eb22` / `01a22444-eaaa-7796-baca-fbd0a19d9417` |
+| [玻璃罩](models/batch/lantern_glass.glb) · [四视图](reference/batch/lantern_glass/) | 1,200 / 2,387 | 52 / 21 | `01a22444-946b-7081-807f-13c0f419be56` / `01a22444-df30-74a9-bd36-3a67539a806e` |
+| [灯芯](models/batch/lantern_wick.glb) · [四视图](reference/batch/lantern_wick/) | 600 / 1,146 | 64 / 0 | `01a22446-444d-7c36-abca-f9803d873264` / `01a22446-7224-747e-8e6c-caaf962976b0` |
+| [钥匙环](models/batch/keys_ring.glb) · [四视图](reference/batch/keys_ring/) | 1,000 / 1,980 | 0 / 0 | `01a22445-03a1-728c-b826-b279bddf536c` / `01a22445-49c1-744e-9b9c-27478b4460e2` |
+| [主钥匙](models/batch/key_primary.glb) · [四视图](reference/batch/key_primary/) | 950 / 1,790 | 8 / 0 | `01a22446-7972-7303-8d49-809f5602f590` / `01a22446-b828-7706-9a67-c68e61a11973` |
+| [备用钥匙](models/batch/key_spare.glb) · [四视图](reference/batch/key_spare/) | 950 / 2,072 | 0 / 0 | `01a22446-b525-7396-884b-6c745e1bf871` / `01a22446-fa19-76d3-8af5-00cf91a65115` |
+| [胸钩钩体](models/batch/chest_hook_body.glb) · [四视图](reference/batch/chest_hook_body/) | 1,500 / 2,920 | 26 / 0 | `01a22445-0c0c-7d70-85b8-9b8a3c8740f2` / `01a22445-77bc-7523-abe8-d4e2be282fee` |
+| [弹簧门](models/batch/chest_hook_gate.glb) · [四视图](reference/batch/chest_hook_gate/) | 650 / 1,191 | 29 / 0 | `01a22447-0be8-7978-ba7d-0f4ecf84cc53` / `01a22447-4bae-7580-ae5c-8198f944f6f8` |
+| [皮革固定带](models/batch/chest_hook_tab.glb) · [四视图](reference/batch/chest_hook_tab/) | 1,000 / 1,982 | 0 / 0 | `01a22447-1342-75a3-a122-7d3408437a1c` / `01a22447-56ef-7147-8506-29a8216fdbaa` |
+
+在 Godot 对米制 GLB 按 1 μm 坐标网格统计边。左发射键、指示灯、钥匙环、备用钥匙和皮革固定带均为 0 / 0，其余 12 件进入拓扑待修。闭合的备用钥匙仍有两个连通分量，皮革固定带的主带、背片和铆钉分离。装配预览可查看袖口、头帽和道具配合，胸钩门与钩尖保留可见间隙。
+
+钥匙环、主钥匙和备用钥匙的实际开孔正视净宽分别约为 24.11、11.25 和 9.30 mm。防风灯按 128 mm 基准布置两个提梁轴座标记。玻璃和灯芯使用预览材质，PBR 和动态装配单独验收。
+
+[完整人物场景](keeper_static.tscn)可以作为一个节点实例化。制服主体、头、雨帽、双手套各自为子节点，左手套复用右手套镜像，人物保留 1.58 m 眼高标记。[批次装配预览](batch_review.tscn)包含人物、对讲机、防风灯、钥匙和胸钩。
+
+```powershell
+& .\tools\godot.ps1 res://prototypes/keeper_models/batch_review.tscn
+```
+
+`1` 到 `5` 切换五套装配，`F` 正视，`R` 斜视，`B` 背视。在命令尾加 `'--' res://.godot/tripo/review_batch` 可以保存每套装配的正视和斜视图。
+
+## 运行试单预览
 
 试单模型沿用米制和上表原点，缩放已烘焙到网格。依次传右手套和提梁路径。下面的命令用本轮入库的手套和工作区缓存的提梁重试件，可加第三个目录参数，让场景保存阴天和暖侧光的截图后退出。
 

@@ -1,0 +1,23 @@
+[gd_scene format=3]
+
+[ext_resource type="PackedScene" path="res://prototypes/keeper_models/models/batch/keeper_uniform.glb" id="uniform"]
+[ext_resource type="PackedScene" path="res://prototypes/keeper_models/models/batch/keeper_head.glb" id="head"]
+[ext_resource type="PackedScene" path="res://prototypes/keeper_models/models/batch/keeper_hat.glb" id="hat"]
+[ext_resource type="PackedScene" path="res://prototypes/keeper_models/models/right_glove.glb" id="glove"]
+
+[node name="Keeper" type="Node3D"]
+
+[node name="Uniform" parent="." instance=ExtResource("uniform")]
+
+[node name="Head" parent="." instance=ExtResource("head")]
+
+[node name="Hat" parent="." instance=ExtResource("hat")]
+
+[node name="RightGlove" parent="." instance=ExtResource("glove")]
+transform = Transform3D(-0.8952359, 0.4455925, 0, -0.4435015, -0.8910349, 0.096764, 0.0431173, 0.0866266, 0.9953074, -0.411, 0.931, -0.087)
+
+[node name="LeftGlove" parent="." instance=ExtResource("glove")]
+transform = Transform3D(0.8952359, 0.4455925, 0, 0.4435015, -0.8910349, 0.096764, -0.0431173, 0.0866266, 0.9953074, 0.411, 0.931, -0.087)
+
+[node name="EyeHeightReference" type="Marker3D" parent="."]
+position = Vector3(0, 1.58, 0)
