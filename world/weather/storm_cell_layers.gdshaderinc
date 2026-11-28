@@ -93,16 +93,6 @@ vec4 shade_storm_layer(StormLayer layer, vec3 eye, vec3 ray) {
     return layer.hit.y * vec4(shaded, 1.0);
 }
 
-vec4 wall_over_cloud_deck(vec3 eye, vec3 ray, vec2 pixel, float far_km, vec4 wall_rgba, float wall_km) {
-    vec4 color = low_clouds(eye, ray, pixel, vec2(0.0, min(wall_km, far_km)));
-    record_cloud_depth(wall_km, (1.0 - color.a) * wall_rgba.a, 2.0);
-    color += (1.0 - color.a) * wall_rgba;
-    if (color.a < 0.992 && far_km > wall_km) {
-        color += (1.0 - color.a) * low_clouds(eye, ray, pixel, vec2(wall_km, far_km));
-    }
-    return color;
-}
-
 struct StormIntersection {
     vec2 rain;
     vec2 cloud;
@@ -117,9 +107,7 @@ StormIntersection intersect_storm(ConvectiveCell cell, vec3 eye, vec3 ray, inout
     return StormIntersection(rain, hit, flash);
 }
 
-vec4 composite_storm_layer(StormLayer layer, vec3 eye, vec3 ray, vec2 pixel, float start, vec4 color, vec4 wall_rgba) {
-    color += (1.0 - color.a) * low_clouds(eye, ray, pixel, vec2(start, layer.hit.x));
-    if (color.a >= 0.992) { return color; }
+vec4 composite_storm_layer(StormLayer layer, vec3 eye, vec3 ray, vec4 color, vec4 wall_rgba) {
     float category = layer.slot < 0 ? 2.0 : (layer.slot == 0 ? 1.0 : 0.0);
     record_cloud_depth(layer.hit.x, (1.0 - color.a) * layer.hit.y, category);
     vec4 lit = wall_rgba;
@@ -127,12 +115,7 @@ vec4 composite_storm_layer(StormLayer layer, vec3 eye, vec3 ray, vec2 pixel, flo
     return color + (1.0 - color.a) * lit;
 }
 
-vec4 ordered_storms(vec3 eye, vec3 ray, vec2 pixel, float far_km, vec4 wall_rgba, float wall_km) {
-    StormLayer layers[MAX_STORM_LAYERS];
-    int count = 0;
-    if (wall_rgba.a > 0.0 && wall_km <= far_km) {
-        layers[count++] = StormLayer(vec2(wall_km, wall_rgba.a), vec3(0.0), -1, false);
-    }
+int collect_storm_layers(vec3 eye, vec3 ray, inout float far_km, inout StormLayer layers[MAX_STORM_LAYERS], int count) {
     for (int i = 0; i <= storm_neighbor_count; i++) {
         ConvectiveCell cell = storm_at(i);
         if (cell.location.z <= 0.001) { continue; }
@@ -140,30 +123,48 @@ vec4 ordered_storms(vec3 eye, vec3 ray, vec2 pixel, float far_km, vec4 wall_rgba
         if (hit.rain.y > 0.001) { layers[count++] = StormLayer(hit.rain, vec3(0.0), i, true); }
         if (hit.cloud.y > 0.001) { layers[count++] = StormLayer(hit.cloud, hit.flash, i, false); }
     }
+    return count;
+}
+
+StormLayer take_nearest_layer(inout StormLayer layers[MAX_STORM_LAYERS], int first, int count) {
+    int nearest = first;
+    for (int i = first + 1; i < count; i++) {
+        if (layers[i].hit.x < layers[nearest].hit.x) { nearest = i; }
+    }
+    StormLayer layer = layers[nearest];
+    layers[nearest] = layers[first];
+    return layer;
+}
+
+vec4 composite_cloud_layers(vec3 eye, vec3 ray, vec2 pixel, float far_km, vec4 wall_rgba, bool has_storms,
+        inout StormLayer layers[MAX_STORM_LAYERS], int count) {
     vec4 color = vec4(0.0);
     float start = 0.0;
-    for (int j = 0; j < count; j++) {
-        int nearest = j;
-        for (int k = j + 1; k < count; k++) {
-            if (layers[k].hit.x < layers[nearest].hit.x) { nearest = k; }
+    // The last interval has no storm surface. Sharing the deck call keeps its marcher from being inlined again.
+    for (int i = 0; i <= count; i++) {
+        bool tail = i == count;
+        StormLayer layer = StormLayer(vec2(far_km, 0.0), vec3(0.0), -1, false);
+        if (!tail) {
+            layer = take_nearest_layer(layers, i, count);
         }
-        StormLayer layer = layers[nearest];
-        layers[nearest] = layers[j];
-        color = composite_storm_layer(layer, eye, ray, pixel, start, color, wall_rgba);
-        if (color.a >= 0.992) { return color; }
+        float end = has_storms ? layer.hit.x : min(layer.hit.x, far_km);
+        color += (1.0 - color.a) * low_clouds(eye, ray, pixel, vec2(start, end));
+        if (tail || (has_storms && color.a >= 0.992)) { break; }
+        color = composite_storm_layer(layer, eye, ray, color, wall_rgba);
+        if (color.a >= 0.992 || (!has_storms && far_km <= layer.hit.x)) { break; }
         start = layer.hit.x;
     }
-    return color + (1.0 - color.a) * low_clouds(eye, ray, pixel, vec2(start, far_km));
+    return color;
 }
 
 vec4 maritime_clouds(vec3 eye, vec3 ray, vec2 pixel, float limit_km, vec4 wall_rgba, float wall_km) {
-    bool lone_deck = storm_neighbor_count == 0 && storm_cell.z <= 0.001;
-    if (lone_deck && wall_rgba.a <= 0.0) { return low_clouds(eye, ray, pixel, vec2(0.0, limit_km)); }
+    bool has_storms = !(storm_neighbor_count == 0 && storm_cell.z <= 0.001);
     float far_km = wall_rgba.a >= 0.992 ? min(limit_km, wall_km) : limit_km;
-    if (lone_deck) { return wall_over_cloud_deck(eye, ray, pixel, far_km, wall_rgba, wall_km); }
-    return ordered_storms(eye, ray, pixel, far_km, wall_rgba, wall_km);
-}
-
-vec4 maritime_clouds(vec3 eye, vec3 ray, vec2 pixel, float limit_km) {
-    return maritime_clouds(eye, ray, pixel, limit_km, vec4(0.0), limit_km);
+    StormLayer layers[MAX_STORM_LAYERS];
+    int count = 0;
+    if (wall_rgba.a > 0.0 && (!has_storms || wall_km <= far_km)) {
+        layers[count++] = StormLayer(vec2(wall_km, wall_rgba.a), vec3(0.0), -1, false);
+    }
+    if (has_storms) { count = collect_storm_layers(eye, ray, far_km, layers, count); }
+    return composite_cloud_layers(eye, ray, pixel, far_km, wall_rgba, has_storms, layers, count);
 }

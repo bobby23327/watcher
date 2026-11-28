@@ -34,7 +34,7 @@
 
 | 排查范围 | 当前工具和证据 |
 | --- | --- |
-| 启动画面、资源装配和首次绘制 | [StartupTiming.gd](../../tests/StartupTiming.gd) 测正式玩家入口；对照默认路径与 `-- --direct`，记录着色器缓存、窗口与 GPU 负载。[启动首帧样本与命令](../tasks/startup-timing-2026-11-25.md) |
+| 启动画面、资源装配和首次绘制 | [StartupTiming.gd](../../tests/StartupTiming.gd) 测正式玩家入口。用 `-- --render-stages` 记录各合成阶段，分别记录空项目着色器缓存和重启样本。[启动编译优化与复测](../tasks/startup-shader-compilation-2026-11-28.md) |
 | 常态走路、静海、暴雨整帧与尾部 | [PatrolFrameAudit.gd](../../tests/PatrolFrameAudit.gd) 保存帧和事件；用 [measure_patrol_pair.ps1](../../tools/measure_patrol_pair.ps1) 做 A1/B1/B2/A2 对照，或用 [compare_patrol_frames.ps1](../../tools/compare_patrol_frames.ps1) 重算样本。[帧时审计](../tasks/performance-audit-2026-11-25.md) · [1× 行走尾部](../tasks/walk-tail-summary-2026-11-25.md) |
 | 群岛航行 1080p60 全程与固定机位 | Release 导出包 `-- voyage-replay`（含 `probe`、`look-ashore`、`audit`、`without-paint`），详见[群岛航行回归](voyage.md#回归) · [航行性能实录](../tasks/voyage-north-reach.md) |
 | 20× 暴雨、卷浪提交与物理追帧 | [RealTimeStormCrestGate.gd](../../tests/RealTimeStormCrestGate.gd) 按墙钟验证卷浪与泡沫连续性。[卷浪验收](../tasks/crest-continuity-2026-11-25.md) · [388 件岸物](../tasks/shore-physics-2026-11-25.md) |
@@ -44,6 +44,8 @@
 | 飞沫、油画与其他局部 GPU 成本 | [粒子与多视口](../tasks/particle-render-parity-2026-11-25.md) · [4K 油画统计核](../tasks/oil-paint-tile-10.md) · [飞沫专项](../tasks/index/coast.md#飞沫) |
 
 ## 回归
+
+正式开场先装配港湾、玩家、地形碰撞和站点设施。灯塔门廊、窗框、方位标牌、室内饰面和声镜盐霜在首个绘制帧后进入后台读取队列。镜头 96 米内的细节优先，游玩 5 秒后开始补齐远处细节。每帧至多挂入一个细节模型。模型装入后仍随站点的原点迁移和光照绑定运行。[细节模型](../../world/StationDetailModel.cs) · [站点细节流送](../../world/StationDetailStreaming.cs) · [正式入口回归](../../tests/StationDetailStreamingTest.cs)
 
 ### 复测必记口径
 

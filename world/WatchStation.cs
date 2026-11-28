@@ -46,6 +46,16 @@ public partial class WatchStation : Node3D
     private bool _initialized;
     private bool _listenerSheltered;
     private readonly StationFixtures _fixtures = new();
+    private StationDetailStreaming _details;
+
+    internal void EnableDetailStreaming() => _details ??= new();
+
+    internal bool EnqueueDetail(StationDetailModel model)
+    {
+        if (_details == null) return false;
+        _details.Enqueue(model);
+        return true;
+    }
 
     public override void _Ready()
     {
@@ -113,6 +123,7 @@ public partial class WatchStation : Node3D
 
     public override void _ExitTree()
     {
+        _details?.Pause(GetTree());
         if (_initialized)
         {
             Clock.StoryMinuteChanged -= _dial.ShowTime;
@@ -187,11 +198,12 @@ public partial class WatchStation : Node3D
         return new(new(air.WindFromDegrees, air.WindSpeed * wind, air.RainRate * rain), false);
     }
 
-    public override void _Process(double _delta)
+    public override void _Process(double delta)
     {
         var listener = GetViewport().GetCamera3D();
         if (listener == null)
             return;
+        _details?.Tick(listener.GlobalPosition, delta);
         var sheltered = Exposure.Sample(listener.GlobalPosition).Sheltered;
         if (sheltered != _listenerSheltered)
         {

@@ -2,6 +2,7 @@ extends ColorRect
 
 const VOYAGE_REPLAY_ARGUMENT := "voyage-replay"
 const VOYAGE_REPLAY_SCENE := "res://tests/voyage_route_replay.tscn"
+const PATROL_SCENE := "res://game/main.tscn"
 
 @export_file("*.tscn") var patrol_scene: String
 @onready var status_label: Label = %Status
@@ -21,7 +22,7 @@ func _process(_delta: float) -> void:
 	if preparing:
 		set_process(false)
 		var scene: PackedScene = ResourceLoader.load_threaded_get(patrol_scene)
-		var error := get_tree().change_scene_to_packed(scene)
+		var error := open_patrol(scene)
 		if error != OK:
 			fail("Cannot open %s (%s)." % [patrol_scene, error_string(error)])
 		return
@@ -35,6 +36,18 @@ func _process(_delta: float) -> void:
 			preparing = true
 		_:
 			fail("Failed to load patrol scene %s." % patrol_scene)
+
+func open_patrol(scene: PackedScene) -> Error:
+	if patrol_scene != PATROL_SCENE:
+		return get_tree().change_scene_to_packed(scene)
+	var patrol := scene.instantiate()
+	if patrol == null:
+		return ERR_CANT_CREATE
+	patrol.set("StreamStationDetails", true)
+	var error := get_tree().change_scene_to_node(patrol)
+	if error != OK:
+		patrol.free()
+	return error
 
 func fail(message: String) -> void:
 	set_process(false)

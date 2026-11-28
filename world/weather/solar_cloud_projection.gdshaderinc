@@ -62,11 +62,11 @@ vec2 cached_cloud_transmission_and_coverage(vec3 surface, vec3 to_sun) {
 }
 
 vec2 solar_cloud_transmission_and_coverage(vec3 surface, vec3 to_sun) {
-	if (cloud_wall_front.w <= 0.0 || to_sun.y <= 0.0) {
-		return cached_cloud_transmission_and_coverage(surface, to_sun);
+	float beam = 1.0;
+	if (cloud_wall_front.w > 0.0 && to_sun.y > 0.0) {
+		beam = wall_beam_transmission(surface, to_sun);
+		if (beam <= 0.0) { return vec2(0.0, 1.0); }
 	}
-	float beam = wall_beam_transmission(surface, to_sun);
-	if (beam <= 0.0) { return vec2(0.0, 1.0); }
 	vec2 light = cached_cloud_transmission_and_coverage(surface, to_sun);
 	return vec2(light.x * beam, light.y);
 }
