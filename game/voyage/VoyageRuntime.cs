@@ -300,12 +300,13 @@ internal sealed partial class VoyageRuntime : Node3D
     private float PlayerWaterHeight(Vector2 at)
     {
         var feet = _player.GlobalPosition;
-        return _boat.SupportsDeckStance(feet) || StandsOnBoat() ? feet.Y : Sea.SampleVoyageHeight(at);
+        return _boat.SupportsDeckStance(feet) || StandsOnBoat() ? feet.Y : Sea.SamplePlayerSurfaceHeight(at);
     }
 
     private bool StandsOnBoat()
     {
         return _boat.WithinDeckContactRange(_player.GlobalPosition)
+            && _player.HasCurrentFloor
             && FootContacts.TryFloor(_player, out var floor) && floor.Collider == _boat;
     }
 

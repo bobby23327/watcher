@@ -30,6 +30,7 @@ public partial class BoatDeckFloodRender : AsyncSceneTest
             await CheckDeckPixels();
             await CheckNaturalEyeCrossing();
             await CheckControlsBelowCrest();
+            CheckPlayerWaterline();
         }
         finally
         {
@@ -152,6 +153,32 @@ public partial class BoatDeckFloodRender : AsyncSceneTest
         _sea.SetTideLevel(level);
         _sea._Process(0);
         for (int tick = 0; tick < deckTicks; tick++) _game.Voyage._Process(Tick);
+    }
+
+    private void CheckPlayerWaterline()
+    {
+        var start = new Vector2(Offshore.X + 12f, Offshore.Z);
+        _sea.CenterVoyageGridAt(start);
+        _sea.SetSeaState(Vector2.Right);
+        _sea.SetAirVelocity(Vector2.Right * AirConditions.GaleSpeed);
+        foreach (float seconds in new[] { 31.375f, 32.5f })
+        {
+            _sea.RestoreVoyageWaveTime(seconds);
+            for (int i = 0; i < 12; i++)
+            {
+                var xz = start + new Vector2(i * 0.27f, i * 0.13f);
+                float height = _sea.SampleRenderedHeight(xz);
+                var feet = new Vector3(xz.X, height - SurveyWalker.WaterlineAtChest, xz.Y);
+                Player.PlaceVoyager(feet, 0f, 0f, Vector3.Zero);
+                Require(Mathf.Abs(Player.WaterDepth - SurveyWalker.WaterlineAtChest) < 0.0001f,
+                    $"Player feet missed the rendered wave at {xz}, {seconds} s.");
+            }
+            float eyeDepth = _listener.WaterlineHysteresis + 0.02f;
+            Player.Lens.GlobalPosition = new Vector3(start.X, _sea.SampleRenderedHeight(start) - eyeDepth, start.Y);
+            _listener._Process(Tick);
+            Require(_listener.IsSubmerged && Mathf.Abs(_listener.DepthBelowSurface - eyeDepth) < 0.0001f,
+                $"The lens missed the rendered wave at {start}, {seconds} s.");
+        }
     }
 
     private float DeckDifference(Image a, Image b)

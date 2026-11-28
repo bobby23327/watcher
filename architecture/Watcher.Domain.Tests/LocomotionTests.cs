@@ -25,21 +25,49 @@ public class LocomotionTests
         var water = new WaterMovement();
         var neutral = LocomotionInput.Neutral;
         water.Place(0, 1.58f);
-        water.Observe(1, neutral);
+        water.Observe(1, neutral, hasFloor: true);
         Assert.AreEqual(WaterMedium.Land, water.Medium);
-        water.Observe(WaterMovement.ChestDepth, neutral);
+        water.Observe(WaterMovement.ChestDepth, neutral, hasFloor: true);
         Assert.AreEqual(WaterMedium.Surface, water.Medium);
-        water.Observe(1, neutral);
+        water.Observe(1, neutral, hasFloor: true);
         Assert.AreEqual(WaterMedium.Surface, water.Medium);
-        water.Observe(2, new(Vector2.Zero, false, false, -1));
-        water.Observe(1.6f, neutral);
+        water.Observe(2, new(Vector2.Zero, false, false, -1), hasFloor: false);
+        water.Observe(1.6f, neutral, hasFloor: false);
         Assert.AreEqual(WaterMedium.Diving, water.Medium);
-        water.Observe(1, neutral);
+        water.Observe(1, neutral, hasFloor: false);
         Assert.AreEqual(WaterMedium.Surface, water.Medium);
-        water.Observe(WaterMovement.WadingDepth - 0.01f, neutral);
+        water.Observe(WaterMovement.WadingDepth - 0.01f, neutral, hasFloor: true);
         Assert.AreEqual(WaterMedium.Land, water.Medium);
         water.Place(2, 1.58f);
         Assert.AreEqual(WaterMedium.Diving, water.Medium);
+    }
+
+    [TestMethod]
+    public void AnUnsupportedSwimmerKeepsSwimmingThroughAWaveTrough()
+    {
+        var water = new WaterMovement();
+        var neutral = LocomotionInput.Neutral;
+        water.Place(0, 1.58f);
+        foreach (float depth in new[] { WaterMovement.ChestDepth, 0.88f, 0.45f, 0.02f, 0.8f, 1.4f })
+        {
+            water.Observe(depth, neutral, hasFloor: false);
+            Assert.AreEqual(WaterMedium.Surface, water.Medium, $"Foot immersion {depth} m.");
+            Assert.AreEqual(depth, water.Depth);
+        }
+        water.Observe(0.45f, neutral, hasFloor: true);
+        Assert.AreEqual(WaterMedium.Land, water.Medium);
+    }
+
+    [TestMethod]
+    public void DryFeetLeaveWaterBeforeAFloorContactIsAvailable()
+    {
+        var water = new WaterMovement();
+        foreach (float dryDepth in new[] { 0f, -0.1f })
+        {
+            water.Place(2f, 1.58f);
+            water.Observe(dryDepth, LocomotionInput.Neutral, hasFloor: false);
+            Assert.AreEqual(WaterMedium.Land, water.Medium);
+        }
     }
 
     [TestMethod]

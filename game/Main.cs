@@ -57,7 +57,7 @@ public partial class Main : IslandVisit
         Player.HelmPanelModeChanged += ApplyMouseMode;
         Player.ChestHookModeChanged += ApplyMouseMode;
         _submersion = Station.GetNode<CoastalSubmersion>("Submersion");
-        Player.ConfigureWater(Station.SeaHeightAt);
+        Player.ConfigureWater(Station.Ocean.Sea.SamplePlayerSurfaceHeight);
         Player.BindStorm(GetNode<PatrolStorm>("Storm"), Station);
         BindTracks();
         Player.Lens.Compositor = BaseCompositor;

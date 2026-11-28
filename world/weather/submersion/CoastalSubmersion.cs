@@ -67,7 +67,7 @@ public partial class CoastalSubmersion : Node3D
         if (!GodotObject.IsInstanceValid(observer))
             return;
         var eye = observer.GetCameraTransform().Origin;
-        float immersion = _sea.SampleObserverDepth(eye, exactSurface: false);
+        float immersion = _sea.SampleObserverDepth(eye);
         _depth = Mathf.Max(0.0f, immersion);
         UpdateWaterline(immersion, delta, continuous);
         _previousImmersion = immersion;
@@ -91,8 +91,6 @@ public partial class CoastalSubmersion : Node3D
         return true;
     }
 
-    private float RenderedDepth(Vector3 point) => _sea.SampleObserverDepth(point, exactSurface: true);
-
     private void UpdateLensContact(Camera3D camera, float immersion, float seconds)
     {
         if (Mathf.Abs(immersion) > LensSamplingBandMeters)
@@ -103,10 +101,10 @@ public partial class CoastalSubmersion : Node3D
             return;
         }
         var size = camera.GetViewport().GetVisibleRect().Size;
-        var depths = new Vector4(RenderedDepth(camera.ProjectPosition(Vector2.Zero, camera.Near)),
-            RenderedDepth(camera.ProjectPosition(new Vector2(size.X, 0), camera.Near)),
-            RenderedDepth(camera.ProjectPosition(new Vector2(0, size.Y), camera.Near)),
-            RenderedDepth(camera.ProjectPosition(size, camera.Near)));
+        var depths = new Vector4(_sea.SampleObserverDepth(camera.ProjectPosition(Vector2.Zero, camera.Near)),
+            _sea.SampleObserverDepth(camera.ProjectPosition(new Vector2(size.X, 0), camera.Near)),
+            _sea.SampleObserverDepth(camera.ProjectPosition(new Vector2(0, size.Y), camera.Near)),
+            _sea.SampleObserverDepth(camera.ProjectPosition(size, camera.Near)));
         _lens.ObserveCamera(camera, Surface, depths, seconds);
         if (depths[(int)depths.MaxAxisIndex()] < -WetLens.MeniscusMarginMeters)
         {

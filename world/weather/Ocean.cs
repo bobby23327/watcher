@@ -100,7 +100,9 @@ public partial class Ocean : MeshInstance3D, IEnvironmentPlayback, IDriftSea, IS
         }
     }
 
-    ulong IShoreWaterField.ShoreQueryVersion
+    ulong IShoreWaterField.ShoreQueryVersion => ShoreQueryVersion;
+
+    private ulong ShoreQueryVersion
     {
         get
         {

@@ -18,10 +18,11 @@ public sealed class WaterMovement
         Medium = depth > eyeHeight ? WaterMedium.Diving : WaterMedium.Land;
     }
 
-    public void Observe(float depth, LocomotionInput input)
+    public void Observe(float depth, LocomotionInput input, bool hasFloor)
     {
         Depth = FiniteDepth(depth);
-        if (depth < WadingDepth || Medium == WaterMedium.Land && depth < ChestDepth)
+        // A receding wave can uncover the swimmer's chest over deep water.
+        if (depth <= 0f || (hasFloor && depth < WadingDepth) || (Medium == WaterMedium.Land && depth < ChestDepth))
             Medium = WaterMedium.Land;
         else if (input.Lift < 0 || Medium == WaterMedium.Diving && depth > ChestDepth)
             Medium = WaterMedium.Diving;

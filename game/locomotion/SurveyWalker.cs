@@ -36,6 +36,7 @@ public partial class SurveyWalker : CharacterBody3D, IWeightBearingActor
     public event Action<Footfall> Planted;
     internal event Action<float> Landed;
     internal RigidBody3D SupportingBody { get; private set; }
+    internal bool HasCurrentFloor => !_placed && IsOnFloor();
     internal event Action<AudibleStride> StrideTaken;
     private readonly WaterMovement _water = new();
     private readonly Gait _gait = new();
@@ -122,10 +123,11 @@ public partial class SurveyWalker : CharacterBody3D, IWeightBearingActor
     {
         if (!float.IsFinite(delta) || delta <= 0) throw new ArgumentOutOfRangeException(nameof(delta));
         var horizontal = new Vector3(input.Horizontal.X, 0, input.Horizontal.Y);
-        _water.Observe(SampleDepth(), input);
+        bool grounded = HasCurrentFloor;
+        _water.Observe(SampleDepth(), input, grounded);
         if (CurrentMedium == Medium.Land)
         {
-            Walk(horizontal, input.Fast, input.Jump, delta);
+            Walk(horizontal, input.Fast, input.Jump, grounded, delta);
         }
         else
         {
@@ -161,10 +163,9 @@ public partial class SurveyWalker : CharacterBody3D, IWeightBearingActor
         return height - GlobalPosition.Y;
     }
 
-    private void Walk(Vector3 horizontal, bool fast, bool jump, float delta)
+    private void Walk(Vector3 horizontal, bool fast, bool jump, bool grounded, float delta)
     {
         var speed = fast ? FastWalkingSpeed : WalkingSpeed;
-        var grounded = IsOnFloor() && !_placed;
         var planar = GroundVelocity(Velocity.Slide(UpDirection), horizontal * speed, grounded, delta);
         Velocity = planar + UpDirection * VerticalSpeed(jump, grounded, delta);
         if (grounded && Velocity.Y <= 0) PrepareGroundTravel(planar * delta);

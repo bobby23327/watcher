@@ -36,7 +36,7 @@ public partial class Ocean
         if (_voyageHull == null || _deckFlood != null)
             throw new InvalidOperationException("Deck water must bind to a single live launch.");
         _deckFlood = flood ?? throw new ArgumentNullException(nameof(flood));
-        _renderedWaterHeight = SampleRenderedHeight;
+        _renderedWaterHeight = SamplePlayerSurfaceHeight;
         if (DisplayServer.GetName() == "headless") return;
         foreach (var layer in _hullWaterLayers)
         {
@@ -45,11 +45,10 @@ public partial class Ocean
         }
     }
 
-    internal float SampleObserverDepth(Vector3 point, bool exactSurface)
+    internal float SampleObserverDepth(Vector3 point)
     {
         if (_deckFlood != null && _deckFlood.TryResolveDepth(point, _renderedWaterHeight, out float depth)) return depth;
-        var horizontal = Xz(point);
-        return (exactSurface ? SampleRenderedHeight(horizontal) : SampleHeight(horizontal)) - point.Y;
+        return SamplePlayerSurfaceHeight(Xz(point)) - point.Y;
     }
 
     internal void BindVoyageHull(Node3D hull)
@@ -99,6 +98,8 @@ public partial class Ocean
         if (_pools == null) throw new InvalidOperationException("The sea must be ready before enabling voyages.");
         if (_voyageEnabled) return;
         _voyageEnabled = true;
+        _shoreQueryVersion++;
+        _playerSurfaceCell = null;
         _fronts.EnableVoyageSoundings(VoyageSoundingAt);
         SetOffshoreRise(0f);
         _water.SetShaderParameter("voyage_open_water", true);
@@ -243,6 +244,13 @@ public partial class Ocean
         var center = (eye / VoyageGridSnapMeters).Round() * VoyageGridSnapMeters;
         if (center == _voyageGridCenter) return;
         _voyageGridCenter = center;
+        _shoreQueryVersion++;
         _water.SetShaderParameter("voyage_grid_center", center);
+    }
+
+    internal void CenterVoyageGridAt(Vector2 worldXz)
+    {
+        RequireVoyage();
+        UpdateVoyageGrid(ToCoastXZ(worldXz));
     }
 }

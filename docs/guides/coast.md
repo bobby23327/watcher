@@ -11,6 +11,8 @@
 
 ## 从波形到浪面明暗
 
+玩家脚底、镜头眼点和近裁面四角用位移后海面三角形的插值高度判定水线。脚底浸深达到 1.24 米时开始游泳。经过深水浪谷，只要脚仍在水中且没有地面支撑，就继续游泳。接触浅滩且浸深低于 0.89 米时恢复步行。脚完全离水后恢复空中或地面运动。船上由甲板承托脚位，越舷海水可单独淹过镜头。相邻查询共用当前波形的三角形，浪面更新后重新计算顶点。[游泳状态](../../architecture/Watcher.Domain/Locomotion/WaterMovement.cs) · [脚位与镜头采样](../../world/weather/Ocean.VoyageSurface.cs) · [甲板与游泳水线回归](../../tests/BoatDeckFloodRender.cs)
+
 | 视觉来源 | 数据与画法 |
 | --- | --- |
 | 开阔海面形体 | 天气阶段给出两个可独立编辑的涌源，共同进入一套 64² 长涌 FFT。80 m 的第二套 64² FFT 负责本地风浪。长涌域默认 512 m，可在 FFTSea 节点初始化前切换到 384 m。按波时 12 Hz 发布上下端点，水面、船体与附属效果共享图集、域长和波时。长涌保持阶段指定的来向，局地转风时新短浪增长、旧短浪衰减。岸外抬升默认 18 m。[谱源与转场](../../world/weather/OffshoreSwellHistory.cs) · [FFT 发布](../../world/weather/FftSea.cs) · [灯塔与驾驶位对照](../tasks/offshore-swell-phase1.md) |

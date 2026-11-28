@@ -293,6 +293,8 @@ internal sealed partial class VoyageRuntime
 
     private void RestorePlayer(VoyagePlayerState state, Vector3 feet)
     {
+        // Placement samples the water immediately, before the next camera update can move the mesh.
+        Sea.CenterVoyageGridAt(Xz(state.Driving ? _boat.Seat.GlobalPosition : feet));
         if (state.Driving) _player.TakeHelm(_boat.Seat, state.Yaw, state.Pitch);
         else _player.PlaceVoyager(feet, state.Yaw, state.Pitch, new(state.Velocity.X, state.Velocity.Y, state.Velocity.Z));
     }
