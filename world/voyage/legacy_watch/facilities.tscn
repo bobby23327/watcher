@@ -1,6 +1,7 @@
 [gd_scene format=3]
 
 [ext_resource type="Script" path="res://world/voyage/legacy_watch/LegacyWatchProps.cs" id="props"]
+[ext_resource type="Script" path="res://game/debug/DebugLocationMarker.cs" id="teleport"]
 [ext_resource type="PackedScene" path="res://world/voyage/legacy_watch/lighthouse.tscn" id="tower"]
 [ext_resource type="PackedScene" path="res://world/quarters/quarters.tscn" id="quarters"]
 [ext_resource type="PackedScene" path="res://world/instruments/acoustic_mirror.tscn" id="mirror"]
@@ -21,6 +22,13 @@ position = Vector3(0, 22, 0)
 [node name="Lighthouse" parent="LighthouseSite" instance=ExtResource("tower")]
 
 [node name="Quarters" parent="LighthouseSite" instance=ExtResource("quarters")]
+
+[node name="LegacyLighthouseTeleport" type="Marker3D" parent="LighthouseSite"]
+position = Vector3(-10, 11, 9)
+rotation = Vector3(-0.25, -0.8, 0)
+script = ExtResource("teleport")
+LocationId = "legacy_watch:lighthouse"
+Title = "旧双岛灯塔"
 
 [node name="Instruments" type="Node3D" parent="."]
 

@@ -1,5 +1,6 @@
 using Godot;
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
@@ -410,21 +411,56 @@ public partial class RuntimeDebugConsoleTest : AsyncSceneTest
         var home = Voyage.Chart.Coasts.Single(island => island.Id == Voyage.Chart.HomeBerth.Id);
         var boat = Voyage.ChartPosition(Voyage.Boat.GlobalPosition);
         Require(!sectors.RequiredReady(legacy.Center), "The second remote coast was already installed before teleporting.");
+        await CheckUnloadedLocation(sectors, legacy);
         TeleportTo(legacy);
-        await WaitForCoast(sectors, legacy);
         var moored = Voyage.ChartPosition(Voyage.Boat.GlobalPosition);
         Require(Mathf.IsEqualApprox((float)moored.X, (float)boat.X) && Mathf.IsEqualApprox((float)moored.Z, (float)boat.Z),
             "Island teleport moved the moored boat on the chart.");
         TeleportTo(home);
         await Ticks(SampleTicks);
         Require(Voyage.Origin == Vector2.Zero, "Returning to the home island did not rebase the voyage.");
+        await WaitForLocation(() => _game.FindChild("LegacyLighthouseTeleport", true, false) == null,
+            "The remote facility was not unloaded after returning to the home island.");
+        OpenLocationTags();
+        Require(LocationTag("旧双岛灯塔").IsVisibleInTree(), "Unloading the facility removed its authored teleport tag.");
         Press(Key.F6);
+        Press(Key.Quoteleft);
+    }
+
+    private async Task CheckUnloadedLocation(VoyageStreaming sectors, VoyageCoastDefinition island)
+    {
+        OpenLocationTags();
+        await WaitForLocation(() => LocationTags.Any(tag => tag.Text == "旧双岛灯塔"),
+            "The authored location did not appear before the island loaded.");
+        CheckStationLocationFallback();
+        Require(_game.FindChild("LegacyLighthouseTeleport", true, false) == null && !sectors.RequiredReady(island.Center),
+            "Indexing the scene installed the remote island.");
+        Click(LocationTag("旧双岛灯塔"));
+        var eye = Voyage.ChartPosition(Player.Lens.GlobalPosition);
+        Require(Player.IsDebugFlying && Mathf.IsEqualApprox((float)eye.X, island.Center.X - 10f) &&
+            Mathf.IsEqualApprox(eye.Y, 33f) && Mathf.IsEqualApprox((float)eye.Z, island.Center.Y + 9f),
+            "An unloaded scene tag used the wrong chart or parent transform.");
+        await WaitForCoast(sectors, island);
+        var marker = _game.FindChild("LegacyLighthouseTeleport", true, false) as DebugLocationMarker;
+        Require(marker != null && Player.Lens.GlobalTransform.IsEqualApprox(marker.GlobalTransform),
+            "The indexed pose and the loaded marker pose differ after the origin moved.");
+    }
+
+    private void CheckStationLocationFallback()
+    {
+        var marker = (DebugLocationMarker)_game.Station.FindChild("SummitTeleport", true, false);
+        var view = marker.GlobalTransform.Orthonormalized();
+        string id = marker.LocationId;
+        marker.GetParent().RemoveChild(marker);
+        marker.Free();
+        Require(_game.DebugLocations.TryGet(id, out var indexed) && indexed.ResolveView().IsEqualApprox(view),
+            "The deferred main-island tower placement differed from the live marker.");
     }
 
     private void TeleportTo(VoyageCoastDefinition island)
     {
         OpenLocationTags();
-        Require(ControlIn<HFlowContainer>("LocationTags").GetChildCount() == Voyage.Chart.Coasts.Count,
+        Require(Voyage.Chart.Coasts.All(coast => LocationTags.Count(tag => tag.Text == coast.IslandName) == 1),
             "The teleport panel does not list every charted island.");
         Click(LocationTag(island.IslandName));
         var position = Voyage.GlobalPlayerPosition;
@@ -462,16 +498,20 @@ public partial class RuntimeDebugConsoleTest : AsyncSceneTest
         Console.ShowPanel(DebugCameraPanel.Id);
     }
 
-    private Button LocationTag(string title) =>
-        ControlIn<HFlowContainer>("LocationTags").GetChildren().OfType<Button>().Single(tag => tag.Text == title);
+    private IEnumerable<Button> LocationTags => ControlIn<HFlowContainer>("LocationTags").GetChildren().OfType<Button>();
 
-    private async Task WaitForCoast(VoyageStreaming sectors, VoyageCoastDefinition coast)
+    private Button LocationTag(string title) => LocationTags.Single(tag => tag.Text == title);
+
+    private Task WaitForCoast(VoyageStreaming sectors, VoyageCoastDefinition coast) =>
+        WaitForLocation(() => sectors.RequiredReady(coast.Center), $"Coast {coast.Id} did not install around the flying player.");
+
+    private async Task WaitForLocation(Func<bool> ready, string timeout)
     {
         ulong started = Time.GetTicksMsec();
-        while (!sectors.RequiredReady(coast.Center))
+        while (!ready())
         {
             if (Time.GetTicksMsec() - started >= RestoreTimeoutMs)
-                throw new TimeoutException($"Coast {coast.Id} did not install around the flying player.");
+                throw new TimeoutException(timeout);
             await Ticks(1);
         }
     }

@@ -1,4 +1,6 @@
 [gd_scene format=3]
+
+[ext_resource type="Script" path="res://game/debug/DebugLocationMarker.cs" id="teleport"]
 [ext_resource type="Script" path="res://world/weather/rain_surfaces/RunoffCurtain.cs" id="runoff_edge"]
 [ext_resource type="Script" path="res://world/island/window_station/WindowTowerSite.cs" id="tower_site"]
 [ext_resource type="PackedScene" path="res://world/lighthouse/lighthouse.tscn" id="4"]
@@ -16,6 +18,13 @@
 script = ExtResource("tower_site")
 
 [node name="TowerWake" type="Marker3D" parent="."]
+
+[node name="SummitTeleport" type="Marker3D" parent="."]
+position = Vector3(7, 6, 10)
+rotation = Vector3(-0.25, 0.55, 0)
+script = ExtResource("teleport")
+LocationId = "watch_station:lighthouse"
+Title = "守望站灯塔"
 
 [node name="SummitShoulder" parent="." instance=ExtResource("summit_volume")]
 data = ExtResource("summit_bounce")

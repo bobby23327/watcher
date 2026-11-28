@@ -74,7 +74,9 @@ Debug 巡视按反引号打开侧栏，Ctrl+K 聚焦搜索。结果显示分类�
 
 新增面板时，提供稳定 ID、分组、恢复期间的可用性、搜索条目和视图工厂，再将定义加入对应分类的注册表。搜索条目用目标控件的节点名，视图第一次选中时创建，随后在当次巡视内复用。采样类面板通过激活回调管理自己的采集生命周期。[面板定义](../../game/debug/DebugPanelDefinition.cs) · [环境注册](../../game/debug/DebugEnvironmentPanels.cs) · [统一主题](../../game/debug/debug_console.tres)
 
-海图上的岛屿自动提供可从远处使用的传送标签，名称取海岸资源的 `DisplayName`，缺省时用呼号。地图场景内可以添加 `DebugLocationMarker`，填写本场巡视中唯一的 `LocationId` 和显示用的 `Title`。标记的变换就是传送后的眼位和朝向，沿局部负 Z 轴看向前方。标记随场景加载注册、卸载注销。面板只在地点列表有变化时更新标签，点击时才读取目标变换。[地点标记](../../game/debug/DebugLocationMarker.cs) · [地点注册表](../../game/debug/DebugLocationRegistry.cs)
+海图上的岛屿自动提供登陆点标签，名称取海岸资源的 `DisplayName`，缺省时用呼号。为地图添加自定义地点时，在地形或设施场景里放置一个 `DebugLocationMarker`，填写本场巡视中唯一的 `LocationId` 和显示用的 `Title`。标记的变换就是传送后的眼位和朝向，沿局部负 Z 轴看向前方。
+
+首次打开镜头面板时，地点目录在后台读取站点及航程近景场景中的标记数据。场景装卸由原有的流送流程处理。已保存的标记在所属场景卸载后仍可传送，使用场景里保存的眼位。场景加载后优先使用标记的实时位置。运行时动态创建的标记随节点进出显示。[地点标记](../../game/debug/DebugLocationMarker.cs) · [场景地点目录](../../game/debug/DebugSceneLocationIndex.cs)
 
 ## 玩法接入
 

@@ -5,7 +5,6 @@ using System.Linq;
 
 public partial class Main
 {
-    private const float IslandArrivalHeight = 24f;
     private bool _debugPanelOpen;
     private bool _debugCameraActive;
     private Control _debugMenuFocus;
@@ -44,6 +43,8 @@ public partial class Main
         DebugConsole = null;
         DebugCamera = null;
         DebugLocations = null;
+        _sceneLocationScan = null;
+        _sceneLocationsReady = false;
         _debugViewpoints = null;
         _debugMenuFocus = null;
         if (DebugLog == null) return;
@@ -162,7 +163,7 @@ public partial class Main
     {
         var state = new DebugConsoleState(() => !CanAdjustWorld, DebugViewTitle, Station.Clock, Station.Ocean);
         var cameras = new DebugCameraPanel.Commands(ReturnToPlayerView, StartDebugFlight, InspectViewpoint,
-            TeleportToDebugLocation, () => DebugFlightActive);
+            TeleportToDebugLocation, () => DebugFlightActive, UpdateSceneDebugLocations);
         console.Bind(state, DebugLog, actions =>
         [
             ..DebugEnvironmentPanels.Register(Station, actions),
@@ -245,21 +246,6 @@ public partial class Main
         Player.BeginDebugFlight(source, view);
         _submersion.CameraRelocated(Player.Lens);
         _debugCameraActive = false;
-    }
-
-    private void RegisterChartDebugLocations()
-    {
-        if (DebugLocations == null) return;
-        foreach (var island in _voyage.Chart.Coasts)
-            DebugLocations.Register(new($"island:{island.Id}", island.IslandName, () => IslandArrivalView(island)));
-    }
-
-    private Transform3D IslandArrivalView(VoyageCoastDefinition island)
-    {
-        var landing = island.Landing;
-        var facing = new Vector3(island.Center.X - landing.X, 0f, island.Center.Y - landing.Z);
-        var aim = facing.IsZeroApprox() ? Basis.FromEuler(new(0f, island.Heading, 0f)) : Basis.LookingAt(facing);
-        return new(aim, _voyage.LocalPosition(landing) + Vector3.Up * IslandArrivalHeight);
     }
 
     private void TeleportToDebugLocation(string id)

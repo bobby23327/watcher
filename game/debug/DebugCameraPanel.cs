@@ -8,12 +8,12 @@ internal sealed class DebugCameraPanel(
     Func<DebugPatrolStatus> readStatus, DebugCameraPanel.Commands commands, DebugPanelActions actions)
 {
     internal sealed record Commands(Action PlayerView, Action Flight, Action<ObservationPoint> Viewpoint,
-        Action<string> Teleport, Func<bool> IsFlying);
+        Action<string> Teleport, Func<bool> IsFlying, Func<bool> UpdateLocations);
     internal static readonly DebugPanelId Id = new("Camera");
     private Label _cameraPosition;
     private Button _flight;
     private HFlowContainer _locationTags;
-    private Label _noLocations;
+    private Label _locationStatus;
     private int _locationRevision = -1;
 
     internal static DebugPanelDefinition Register(
@@ -50,7 +50,7 @@ internal sealed class DebugCameraPanel(
         places.Name = "LocationTeleport";
         _locationTags = new HFlowContainer { Name = "LocationTags" };
         places.AddChild(_locationTags);
-        _noLocations = AddReading(places, "", "当前没有可传送的地点");
+        _locationStatus = AddReading(places, "", "正在读取场景地点…");
         var bookmarks = AddSection(body, "机位");
         foreach (var point in points)
             AddButton(bookmarks, ViewpointName(point), point.Title, () => Request(() => commands.Viewpoint(point)));
@@ -68,7 +68,6 @@ internal sealed class DebugCameraPanel(
         }
         foreach (var location in locations.Locations)
             AddButton(_locationTags, "", location.Title, () => Request(() => commands.Teleport(location.Id)));
-        _noLocations.Visible = locations.Locations.Count == 0;
     }
 
     private static string ViewpointName(ObservationPoint point) => $"Viewpoint{point.Name}";
@@ -80,7 +79,10 @@ internal sealed class DebugCameraPanel(
 
     private void Refresh()
     {
+        bool locationsReady = commands.UpdateLocations();
         RefreshLocationTags();
+        _locationStatus.Visible = !locationsReady || locations.Count == 0;
+        SetLabel(_locationStatus, locationsReady ? "当前没有可传送的地点" : "正在读取场景地点…");
         bool flying = commands.IsFlying();
         SetButtonText(_flight, flying ? "继续飞行" : "自由飞行 · F6");
         _flight.TooltipText = flying ? "收起面板继续飞行。F6 在当前位置恢复巡视。" : "从当前视角开始移动玩家";
