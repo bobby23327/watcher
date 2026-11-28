@@ -20,6 +20,7 @@ uniform vec3 wind_phase;
 uniform vec3 noise_scale_per_metre;
 uniform float projector_attenuation;
 uniform float projector_range;
+uniform vec2 projector_view_fade;
 // Lateral post center, half-width, distance from the lens, unblocked fraction of the circular footprint.
 uniform vec4 window_post = vec4(0.0, 0.0, 0.0, 1.0);
 uniform sampler2D scene_depth : hint_depth_texture, repeat_disable, filter_nearest;
@@ -150,6 +151,11 @@ void fragment() {
 		* view_gain(camera_plane-exit_view,ray,outside_native_fog(-middle.z,run));
 	vec2 shadow_fade = projector_range*SHADOW_RANGE_FRACTION;
 	float far_mix = volumetric_reach > 0.0 ? smoothstep(shadow_fade.x,shadow_fade.y,run) : 1.0;
+	if (offshore_handoff && projector_view_fade.y > projector_view_fade.x) {
+		// Carry the launch segment even when the distant viewport omits the native spotlight.
+		float projector_fade = smoothstep(projector_view_fade.x, projector_view_fade.y, length(camera_plane-exit_view));
+		far_mix = max(far_mix, projector_fade);
+	}
 	projected_radiance = radiance * (1.0-far_mix) * mix(NIGHT_PROJECTED_PUPIL_GAIN, 1.0, daylight);
 	source_direction = normalize(exit_view-middle);
 	distance_compensation = pow(max(length(exit_view-middle),1.0),projector_attenuation);

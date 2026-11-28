@@ -9,6 +9,7 @@ public partial class OffshoreBeaconTest : AsyncSceneTest
     private const string Output = "res://.godot/offshore-beacon";
     private const float BoatEyeHeight = 3.5f;
     private const ulong CaptureSeed = 47149;
+    private const float MinimumStormShaftContrast = 0.02f;
     private const float MinimumShaftTintContrast = 0.06f;
     private const float MaximumNeutralTintFraction = 0.4f;
     private static readonly (float Distance, float Yaw, LighthouseBeacon.BeamQuality Quality)[] SignalViews =
@@ -126,8 +127,9 @@ public partial class OffshoreBeaconTest : AsyncSceneTest
         _lamp.SetWeather(WatchStation.SeaState.Squall);
         var rain = await Capture("storm-extinction", LighthouseBeacon.BeamQuality.High);
         GD.Print($"Far red, clear {lit.R:F3}, storm {rain.R:F3}, single turned {side.R:F3}, four {four.R:F3}.");
-        if (rain.R - baseline.R > 0.35f * (lit.R - baseline.R))
-            throw new InvalidOperationException("Rain failed to extinguish the kilometre-scale beam.");
+        float stormContrast = rain.R - baseline.R;
+        if (stormContrast < MinimumStormShaftContrast || stormContrast > 0.35f * (lit.R - baseline.R))
+            throw new InvalidOperationException("A 3.2 km shaft must remain visible through the squall while attenuating.");
         _lamp.SetWeather(WatchStation.SeaState.BlueHour);
         await Frames(8);
         _lamp.EnvironmentRate = 0;

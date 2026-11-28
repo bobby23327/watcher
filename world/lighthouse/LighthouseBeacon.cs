@@ -149,6 +149,9 @@ public partial class LighthouseBeacon : Node3D, IEnvironmentPlayback
         _beamMaterial.SetShaderParameter("beam_shape", new Vector3(hull.TopRadius, hull.BottomRadius, hull.Height));
         _beamMaterial.SetShaderParameter("projector_attenuation", _projector.SpotAttenuation);
         _beamMaterial.SetShaderParameter("projector_range", _projector.SpotRange);
+        if (_projector.DistanceFadeEnabled)
+            _beamMaterial.SetShaderParameter("projector_view_fade",
+                new Vector2(_projector.DistanceFadeBegin, _projector.DistanceFadeBegin + _projector.DistanceFadeLength));
         _marineFog.BindBeam(_beamMaterial);
         _window = new LanternWindowTransmission(GetNode<MeshInstance3D>("../LanternRoom/WindowUprights"),
             _projector, _beamMaterial, hull);

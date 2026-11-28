@@ -534,16 +534,18 @@ void blend_sea_horizon(vec3 ray, float range_m, inout vec3 albedo, inout vec3 em
 
 vec3 offshore_glint(vec3 ray, vec3 normal_ws, float foam, float roughness) {
 	if (beacon_lens.w < 1.0) return vec3(0.0);
-	float light = beacon_irradiance(world_surface, beacon_lens, beacon_axis);
+	float light = beacon_irradiance(world_surface, beacon_lens, beacon_axis, true);
 	if (light <= 0.0) return vec3(0.0);
 	vec3 incident = normalize(beacon_lens.xyz - world_surface);
 	vec3 half_sum = incident - ray;
-	float nh = max(dot(normal_ws, half_sum) * inversesqrt(max(dot(half_sum, half_sum), 0.000001)), 0.0);
-	float a2 = pow(max(roughness, 0.16), 4.0);
-	float denom = 1.0 - nh * nh * (1.0 - a2);
-	float gloss = min(12.0, a2 / (3.14159 * denom * denom));
+	vec3 halfway = half_sum * inversesqrt(max(dot(half_sum, half_sum), 0.000001));
 	float nl = max(0.0, dot(normal_ws, incident));
-	return light * beacon_radiance.rgb * nl * (foam * 2.5 + gloss * (1.0 - foam));
+	float nv = max(0.0, dot(normal_ws, -ray));
+	vec4 cosines = vec4(nl, nv, max(0.0, dot(normal_ws, halfway)), clamp(dot(incident, halfway), 0.0, 1.0));
+	const float MAX_SEA_BEACON_GLINT = 3.0;
+	vec3 gloss = min(vec3(MAX_SEA_BEACON_GLINT), ggx_reflection(cosines, max(roughness, 0.22),
+		vec3(SEA_NORMAL_INCIDENCE_REFLECTANCE), 0.0));
+	return light * beacon_radiance.rgb * (foam * 2.5 * nl + gloss * (1.0 - foam));
 }
 
 void shade_open_surface(vec3 ray, vec3 normal_ws, vec3 geometric_normal, Whitewater whitewater,
@@ -820,8 +822,8 @@ float shade_voyage_depth(vec3 ray, vec3 macro_normal, float view_range, float ma
 	vec3 volume = sea_volume_source(sea_water_medium(squall, 0.0), -ray, water_sky_fill(), sea_sun_visibility);
 	vec3 reflection = voyage_deep_sky(reflect(ray, world_normal), world_surface - ray * view_range);
 	emission = pigment * water_sky_fill() + mix(volume, reflection, fresnel) * (1.0 - foam);
-	emission += offshore_glint(ray, world_normal, foam, roughness);
 	blend_sea_horizon(ray, view_range, pigment, emission);
+	emission += offshore_glint(ray, world_normal, foam, roughness);
 	return foam;
 }
 

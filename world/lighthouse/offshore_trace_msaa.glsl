@@ -1,6 +1,6 @@
 #[compute]
 #version 450
-// Select the nearest covered sample at silhouettes before integrating the cropped shaft.
+// Integrate the storm core and rain skirts up to the nearest covered depth sample.
 #define BEAM_MSAA
 // List dependencies here because the compute importer expands one level of includes.
 #include "res://world/lighthouse/offshore_camera.gdshaderinc"

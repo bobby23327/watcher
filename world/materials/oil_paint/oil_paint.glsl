@@ -527,7 +527,7 @@ float lantern_signal(ivec2 size, vec2 uv) {
 	float halo = 0.09 * exp2(-radius2 / (HALO_RADIUS * HALO_RADIUS));
 	vec2 streak = delta / vec2(12.0, 1.0);
 	float gleam = 0.025 * exp2(-dot(streak, streak));
-	float transmission = beacon_extinction(distance(beam.eye.xyz, beam.lens.xyz), beam.axis.w);
+	float transmission = beacon_transmittance(distance(beam.eye.xyz, beam.lens.xyz), beam.axis.w);
 	return (core + halo + gleam) * transmission * beam.signal.w;
 }
 
