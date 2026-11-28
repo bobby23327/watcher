@@ -36,6 +36,31 @@ function Get-GodotSource([string] $PackageName) {
     return $directory
 }
 
+function Get-GodotEngineCache([string] $LocalCache) {
+    if ($env:WATCHER_GODOT_ENGINE_CACHE) {
+        return $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($env:WATCHER_GODOT_ENGINE_CACHE)
+    }
+
+    return $LocalCache
+}
+
+function Get-GodotProfileDirectory([string] $LocalInstall, [string] $EngineInstall) {
+    if ($LocalInstall -eq $EngineInstall) {
+        return Join-Path $LocalInstall 'profile'
+    }
+
+    # The generated NuGet configuration points at this engine's bundled packages.
+    $sha = [Security.Cryptography.SHA256]::Create()
+    try {
+        $enginePath = [Text.Encoding]::UTF8.GetBytes($EngineInstall.ToUpperInvariant())
+        $digest = $sha.ComputeHash($enginePath)
+    } finally {
+        $sha.Dispose()
+    }
+    $engineId = [BitConverter]::ToString($digest, 0, 8).Replace('-', '').ToLowerInvariant()
+    return Join-Path $LocalInstall "shared-profile-$engineId"
+}
+
 function Open-GodotInstallLock([string] $Path) {
     $lockDeadline = [DateTime]::UtcNow.AddSeconds(30)
     $sharingViolation = 32
@@ -150,8 +175,10 @@ if (-not (Test-Path -LiteralPath (Join-Path $projectRoot 'project.godot') -PathT
 
 $packageName = Get-GodotPackageName (Join-Path $projectRoot 'watcher.csproj')
 Assert-DotNet8
-$cache = Join-Path $projectRoot '.godot\windows-godot'
-$install = Join-Path $cache $packageName
-$godotProfileDirectory = Join-Path $install 'profile'
+$localCache = Join-Path $projectRoot '.godot\windows-godot'
+$localInstall = Join-Path $localCache $packageName
+$engineCache = Get-GodotEngineCache $localCache
+$install = Join-Path $engineCache $packageName
+$godotProfileDirectory = Get-GodotProfileDirectory $localInstall $install
 Initialize-LocalGodot $install $packageName $godotProfileDirectory
 Invoke-LocalGodot (Join-Path $install "${packageName}_console.exe") $projectRoot $godotProfileDirectory $args

@@ -47,5 +47,5 @@
 ## 资源与版本控制
 
 - 将源资源与对应的导入配置一同纳入 Git，例如 [icon.svg](../icon.svg) 和 [icon.svg.import](../icon.svg.import)。添加脚本或着色器时，一并提交 Godot 生成的 `.uid`。
-- 每个 worktree 自己生成 `.godot/` 缓存，[.gitignore](../.gitignore) 已排除该目录。[docs/.gdignore](.gdignore) 将文档和媒体排除在 Godot 资源扫描之外。
+- 每个 worktree 自己生成 `.godot/` 导入和运行缓存，[.gitignore](../.gitignore) 已排除该目录。Godot 引擎包可[按需跨 worktree 复用](validation.md#多-worktree-复用引擎)。[docs/.gdignore](.gdignore) 将文档和媒体排除在 Godot 资源扫描之外。
 - 共享模型纹理采用编辑器顺序导入（`editor/import/use_multiple_threads=false`），避免成批烘焙后贴图 UID 和 mipmap 设置变化。[导入决策](decisions/2026-11-23-shared-texture-import.md)

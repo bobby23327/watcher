@@ -1,42 +1,77 @@
 # 多 agent 协作流程
 
-## 分工与开工
+## 何时并行
 
-协调者先收集本轮任务，通过[总索引](index.md)核对相关专题、跨模块契约与在途事项，按文件划分写入范围，并把任务标识、负责人、起始提交和验收条件发给参与者。分支中的任务记录要到合并后才对主线可见，派工时就要核对各方的写入范围。两个任务依赖同一接口时，先约定接口和集成顺序。
+| 任务形态 | 处理方式 |
+| --- | --- |
+| 单一模块、共享场景集中修改，或步骤必须串行 | 由一个 agent 从定位做到验证。 |
+| 独立复现、差异审阅、日志或实验数据分析 | 有可并行的工作时派只读子任务。需要验证指定版本时给出提交、工作目录和输出目录。 |
+| 可分别验收的独立实现 | 按文件划分写入范围。共享接口先约定签名和集成顺序，同一场景、资源与 `project.godot` 各指定一位负责人。 |
 
-从主工作区为每项并行任务创建独立 worktree。以下以任务 `settings-menu` 为例，目录建在仓库旁，避免 Godot 扫描到另一份工程。
+先确认独立工作的收益能覆盖派工、重复阅读和集成。首批派出能立刻开始的任务，下游等接口提交可用后再启动。并行可以缩短等待时间，每个 agent 的模型推理和工具调用会增加整轮用量。[Codex 子 agent 指南](https://learn.chatgpt.com/docs/agent-configuration/subagents#triggering-subagent-workflows)
 
-```shell
-git worktree list
-git worktree add -b codex/settings-menu ../watcher-settings-menu main
-cd ../watcher-settings-menu
-git status --short --branch
-git rev-parse HEAD
+## 派工与交接
+
+协调者按[文档入口](README.md)确认专题与契约，明确写入路径和当前在途工作。优先给子 agent 一份自包含的任务说明。工具若提供 `fork_turns`，所需事实已写清时用 `none` 开工。需要依赖原会话的用户决策、参考图或调试过程时，传必要上下文。同一职责的追加验证交给已有上下文的负责人。
+
+派工可直接复用下面四行。一个路径和一个验收入口足够时，就从这两项开始。
+
+```text
+任务与负责人 | 目标、交付物、负责人、基线 SHA、工作目录
+边界与依赖 | 允许写入的路径或只读、前置提交、共享接口或资源负责人
+阅读入口 | 专题锚点、入口文件或符号、影响结果的用户决定
+验收 | 命令或观察条件，所需日志、截图或测量证据
 ```
 
-负责人将[任务模板](tasks/TEMPLATE.md)复制为 `docs/tasks/settings-menu.md`，记录起始提交和派工约定，在该 worktree 编辑、运行和验证。每个任务使用自己的标识、分支名和目录名。
+子 agent 在指定目录核对基线和状态，从入口定位调用方。搜索用 `rg -n` 加目录或 `git diff <base>...HEAD -- <path>`，再打开命中附近的代码。现行指南足够时直接工作，需要设计原因、历史参数或实测基线时再查[任务索引](tasks/README.md)或[决策索引](decisions/README.md)。遇到共享文件冲突、契约变更或同一失败阻塞下游时，立即报告给协调者。
 
-## 修改与交接
+```text
+交付 | 完成或受阻、分支、提交号或只读结论
+变更 | 关键文件或行号与行为变化
+验证 | 命令、实际结果和日志或证据路径
+依赖与余项 | 集成顺序、待验证事项或需要的决定
+```
 
-1. 遇到写入范围重叠，由双方确定同一文件的负责人，更新任务记录。涉及场景或资源迁移时，由负责人一起更新引用。
-2. 提交前检查 `git status --short`、`git diff` 和暂存区差异 `git diff --cached`。资源变更执行[无界面导入](validation.md#基础命令)。行为变更按[改动选用例](validation.md#按改动选用例)和任务验收条件记录结果。
-3. 将变更和验证结果写入任务记录并登记到[任务索引](tasks/README.md)对应的主题索引。影响长期用法的变更同步更新 `docs/guides/` 专题，重大技术取舍使用[决策模板](decisions/TEMPLATE.md)登记到[决策索引](decisions/README.md)。
-4. 修改任何文档、索引或模板后，从 worktree 根目录运行 `& .\tools\check_docs.ps1` 并确认通过，再将分支名、交付提交号、依赖和待验证事项交给协调者。
+长日志、完整 diff 和采帧输出留在工作区，通过路径和定位行交接。协调者取变更证据用于集成，已有结论直接引用。需要持久保留的跨模块交付、审批、性能基线、实验与可复用验收证据，使用[任务模板](tasks/TEMPLATE.md)，由协调者指定归档和主题索引负责人。日常局部修正可用提交与交接记录。长期接口和行为变化仍同步现行指南，重大取舍登记[决策索引](decisions/README.md)。
+
+## Worktree 和验证
+
+从主工作区给并行写入任务创建独立分支和 worktree，使用派工中的明确提交。下面的例子使用当前 `HEAD` 快照，路径在仓库旁。
+
+```powershell
+& .\tools\worktree_status.ps1
+$base = git rev-parse --verify HEAD
+git worktree add -b codex/settings-menu ../watcher-settings-menu $base
+git -C ../watcher-settings-menu status --short --branch
+git -C ../watcher-settings-menu rev-parse HEAD
+```
+
+若 Codex 的写入权限仅覆盖当前仓库，可在仓库内已有 `.gdignore` 的专用目录下建 worktree，如 `.godot/worktrees/`，避免 Godot 扫描副本。需要查找现有目录时，`& .\tools\worktree_status.ps1 -Match 'codex/settings-*'` 只列出匹配项。`-Base` 可改用其他集成目标，可达性以 Git 提交祖先关系为准。长时间保留的分支在交接中记录用途。
+
+每位负责人检查自己的提交范围，执行[按改动选择的验证](validation.md#按改动选用例)，可用[验证入口](validation.md#快速验证入口)保留完整日志。协调者统一运行依赖集成后才有意义的用例。同一 worktree 中将导入、构建与 Godot 用例顺序执行，性能采样期间避免同机并行 GPU 验证。
 
 ## 集成与收尾
 
-协调者在主工作区确认当前分支为 `main`、工作区干净，按依赖顺序审阅并合并任务。下面的命令均从主工作区执行。
+协调者在集成目标干净时按依赖顺序合并。审阅每个交付分支时，先看文件范围和关键接口。
 
-```shell
+```powershell
 git status --short --branch
 git log --oneline main..codex/settings-menu
-git diff main...codex/settings-menu
+git diff --stat main...codex/settings-menu
+git diff main...codex/settings-menu -- game/settings
 git merge codex/settings-menu
+git rev-parse HEAD
 ```
 
-合并发生冲突时，协调者与相关负责人核对文件意图。合并后重新运行受影响的验证及 `& .\tools\check_docs.ps1`，特别检查跨任务的场景引用和接口。确认工作已合入、任务 worktree 中没有未提交的交付内容，且负责人已结束使用，再释放工作区。
+合并冲突时与文件负责人核对意图。合并后复查跨任务的场景引用、接口和受影响回归，改动文档时运行文档校验。只有在确认交付已集成、工作区干净、证据已保存且负责人已停用后，才释放 worktree。`git worktree remove` 与 `git branch -d` 保留 Git 的安全检查。使用挑拣或压缩合并时，先核对交付提交的等价改动和待保留证据。
 
-```shell
+```powershell
+git -C ../watcher-settings-menu status --short
+git merge-base --is-ancestor codex/settings-menu main
 git worktree remove ../watcher-settings-menu
 git branch -d codex/settings-menu
 ```
+
+## 比较协作效率
+
+用验收范围相近的任务比较单 agent 与并行方式。记录整轮墙钟、参与者、首次可验收时间、重复验证次数和集成返工。客户端提供用量时，汇总主 agent 和子 agent 的输入总量、其中的缓存输入，以及输出总量。只有主对话用量时注明观测范围，另记派工与回传长度、日志行数和重复读取文件数作为辅助指标。比较前固定验收命令、引擎缓存冷热状态和硬件负载。

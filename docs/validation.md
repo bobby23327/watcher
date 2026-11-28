@@ -4,9 +4,34 @@
 
 ## Windows 下从 Codex 运行 Godot
 
-[tools/godot.ps1](../tools/godot.ps1) 按 [watcher.csproj](../watcher.csproj) 的 SDK 版本选用 Godot .NET，自动传入当前 worktree 的 `--path`。需要 x64 .NET 8 SDK 和运行时。首次执行时，脚本把 Godot 安装包复制到该 worktree 的 `.godot/windows-godot/`，编辑器配置、`user://` 和 Godot NuGet 缓存也放在其中。
+[tools/godot.ps1](../tools/godot.ps1) 按 [watcher.csproj](../watcher.csproj) 的 SDK 版本选用 Godot .NET，自动传入当前 worktree 的 `--path`。需要 x64 .NET 8 SDK 和运行时。默认首次执行会把 Godot 安装包复制到该 worktree 的 `.godot/windows-godot/`，编辑器配置、`user://` 和 Godot NuGet 缓存也放在其中。
 
 默认在系统盘的 `Godot` 目录查找官方 Windows x64 .NET 包。其他位置可通过环境变量 `WATCHER_GODOT_DIRECTORY` 指向两个 Godot 可执行文件与 `GodotSharp/` 所在的解压目录。旧 worktree 缺少脚本时，可在其根目录用 `&` 调用其他 worktree 中脚本的绝对路径。Godot 直接从安装目录运行时，Codex 沙箱可能报 `.NET assemblies not found`，此时使用仓库脚本提供的本地副本。
+
+### 多 worktree 复用引擎
+
+在本轮 PowerShell 会话中，将 `WATCHER_GODOT_ENGINE_CACHE` 指向所有任务可访问且可写的缓存根目录。可以直接用主 worktree 下已有的 `.godot/windows-godot/`，同一 Godot SDK 版本的多个 worktree 共用一份引擎文件。首次安装按版本加锁，工作区导入结果、编译产物、编辑器配置、`user://` 和 NuGet 包缓存仍各自在本 worktree 下。用完可用 `Remove-Item Env:WATCHER_GODOT_ENGINE_CACHE` 恢复默认模式。
+
+```powershell
+# 在主 worktree 设置本轮共用的缓存，随后进入任务 worktree
+$env:WATCHER_GODOT_ENGINE_CACHE = Join-Path (Get-Location).Path '.godot/windows-godot'
+```
+
+## 快速验证入口
+
+[tools/validate.ps1](../tools/validate.ps1) 按给出的顺序运行 `Docs`、`Domain`、`Import`、`Build` 或自选 `Godot` 命令。成功时输出步骤、耗时和日志路径。命令退出非零时打印退出码及最多 20 行日志，停止后续步骤。启动期异常直接抛出。每次运行在当前 worktree 的 `.godot/validation/` 下创建独立目录，便于从交接记录直接定位证据。
+
+```powershell
+# 文档改动
+& .\tools\validate.ps1 -Step Docs
+
+# 资源或 C# 改动，需要导入、编译并运行已选的站点用例
+& .\tools\validate.ps1 -Step Import,Build,Godot -GodotArguments @(
+    '--headless', '--fixed-fps', '60', '--script', 'res://tests/StationSmoke.cs'
+)
+```
+
+`Import` 和 `Build` 按需要选择。已有可用导入结果的 worktree 可以直接编译，已有匹配程序集时可运行已选用例。`Godot` 透传 `-GodotArguments`，需要图形设备的用例以专题要求为准。原始命令见下文，调试时可直接运行查看实时输出。
 
 ## 基础命令
 
@@ -66,6 +91,8 @@ dotnet test architecture/Watcher.Domain.Tests/Watcher.Domain.Tests.csproj
 | 脚本 | 用途 |
 | --- | --- |
 | [godot.ps1](../tools/godot.ps1) | 准备本地工作区 Godot .NET 副本并透传运行参数 |
+| [validate.ps1](../tools/validate.ps1) | 顺序执行指定检查，回传简明结果并保存完整日志 |
+| [worktree_status.ps1](../tools/worktree_status.ps1) | 汇总登记的 worktree，并按路径或分支筛选 |
 | [check_docs.ps1](../tools/check_docs.ps1) | 校验全库 Markdown 相对链接、标题锚点、任务/决策索引与专题结构 |
 | [measure_patrol_pair.ps1](../tools/measure_patrol_pair.ps1) | 按 A1 / B1 / B2 / A2 顺序执行固定模拟步的巡岛配对性能采样 |
 | [compare_patrol_frames.ps1](../tools/compare_patrol_frames.ps1) | 重算并对比已采集的 `PatrolFrameAudit` 逐帧统计与 P95 / P99 分位数 |
