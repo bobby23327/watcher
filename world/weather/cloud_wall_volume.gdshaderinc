@@ -185,9 +185,14 @@ vec3 wall_exterior_light(vec3 n, vec3 ray, CloudLighting light, WallLightSample 
 			+ sample_light.lip * (0.024 + 0.11 * incidence + 0.042 * sample_light.grazing * scatter));
 	// Only optically thin cloud transmits a strong forward lobe; an opaque silhouette remains shaded.
 	sun += sample_light.translucency * scatter * (0.035 + 0.14 * sample_light.opening);
-	return wall_light_tint(light.ambient, 0.25 + 0.17 * aloft) * fill
-			+ wall_light_tint(mix(light.ambient, light.haze, 0.26), 0.50) * side_fill
-			+ wall_light_tint(light.direct, 0.66 + 0.24 * aloft) * sun;
+	vec3 diffuse = wall_light_tint(light.ambient, 0.25 + 0.17 * aloft) * fill
+			+ wall_light_tint(mix(light.ambient, light.haze, 0.26), 0.50) * side_fill;
+	float value = wall_luminance(diffuse);
+	float cool = smoothstep(0.055, 0.25, (diffuse.b - diffuse.r) / max(value, 0.0001));
+	float belly = (1.0 - aloft) * (1.0 - sky) * (1.0 - sample_light.translucency) * (1.0 - sample_light.lip);
+	float midday = smoothstep(0.065, 0.25, solar_direction.y);
+	diffuse = mix(diffuse, vec3(value), 0.35 * belly * cool * midday);
+	return diffuse + wall_light_tint(light.direct, 0.66 + 0.24 * aloft) * sun;
 }
 
 vec3 wall_cloud_radiance(vec3 p, vec3 ray, float distance_km, float opacity, CloudLighting light) {
