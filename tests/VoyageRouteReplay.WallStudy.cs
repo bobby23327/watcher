@@ -54,7 +54,7 @@ public partial class VoyageRouteReplay
         WallWeather.StartCloudWall(DistantWallMeters, WallSpeed, BudgetReplaySeed);
         double birth = _game.Station.Clock.PlaybackSeconds;
         await StudyFrame(table, "onset", "age-000");
-        foreach (double age in new[] { 22.5d, 45d, 90d })
+        foreach (double age in new[] { 1d, 22.5d, 45d, 90d })
         {
             await AdvanceStudyClock(birth + age);
             await StudyFrame(table, "onset", FormattableString.Invariant($"age-{age:000.#}"));
