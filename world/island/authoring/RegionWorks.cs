@@ -242,9 +242,7 @@ internal static class RegionWorks
 
     private static void ValidateFrame(Transform3D frame)
     {
-        if (!frame.IsFinite() || !frame.Basis.Y.IsEqualApprox(Vector3.Up) ||
-            !frame.Basis.X.IsEqualApprox(Vector3.Up.Cross(frame.Basis.Z)) ||
-            !Mathf.IsZeroApprox(frame.Basis.Z.Y) || !Mathf.IsEqualApprox(frame.Basis.Z.LengthSquared(), 1f))
+        if (!RegionSiteSurvey.IsUprightRigidFrame(frame))
             throw new ArgumentException("Regional masonry and rock require an upright rigid frame.", nameof(frame));
     }
 }

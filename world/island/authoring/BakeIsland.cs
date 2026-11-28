@@ -69,10 +69,11 @@ public partial class BakeIsland : ResourceBake
     {
         var sites = IslandRegions.Main.Sites;
         BakeFlight("harbour_steps", IslandRegions.HarbourSteps, bed, 89241);
-        BakeWorks("harbour_service_yard", RegionWorks.BakePaving(sites["HarbourServiceYard"].Frame,
-            sites["HarbourServiceYard"].Span, bed, 19329));
-        BakeWorks("east_stone_terrace", RegionWorks.BakePaving(sites["EastStoneTerrace"].Frame,
-            sites["EastStoneTerrace"].Span, bed, 60355));
+        foreach (var paving in IslandRegions.MainlandPaving)
+        {
+            var site = sites[paving.Marker];
+            BakeWorks(paving.OutputName, RegionWorks.BakePaving(site.Frame, site.Span, bed, paving.Seed));
+        }
         BakeWorks("bridge_overhang", RegionWorks.BakeOverhang(sites["BridgeOverhang"].Frame, bed));
     }
 

@@ -33,6 +33,26 @@ public sealed class RailingClearanceTests
     }
 
     [TestMethod]
+    public void WestSaddleLeavesTheSouthCircuitSupportOutsideTheGate()
+    {
+        var rules = new RailingClearance([], [new(new(-4.85f, 11.15f), new(-2.15f, 13.85f), 16.65f)], 1, 0, 0);
+        var foot = new Vector3(-2.1631f, 18, 10.0935f);
+        var clip = new Vector3(-1.2518f, 18, 11.6805f);
+        Assert.IsFalse(rules.IsOpen(foot, clip));
+        Assert.IsFalse(rules.IsOpen(clip, foot));
+    }
+
+    [TestMethod]
+    public void ApproachClipsThroughLinesAndIncludesContactWithItsBoundary()
+    {
+        var rules = new RailingClearance([], [new(new(0, 0), new(2, 2), 0)], 1, 0, 0);
+        Assert.IsTrue(rules.IsOpen(new(-1, 1, -1), new(3, 1, 3)));
+        Assert.IsTrue(rules.IsOpen(new(-1, 1, 1), new(1, 1, -1)));
+        Assert.IsTrue(rules.IsOpen(new(0, 1, 0), new(0, 1, 0)));
+        Assert.IsFalse(rules.IsOpen(new(-1, 1, 0), new(-1, 1, 2)));
+    }
+
+    [TestMethod]
     public void FixtureIdentifiersHaveOrdinalValueEquality()
     {
         Assert.AreEqual(new FixtureId("beacon"), new FixtureId("beacon"));

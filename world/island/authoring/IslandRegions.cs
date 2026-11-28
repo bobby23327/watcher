@@ -1,9 +1,21 @@
 using Godot;
+using System;
+using System.Collections.Generic;
+using System.Linq;
 
 internal static class IslandRegions
 {
-    private static readonly RegionSiteSurvey MainSites = new("res://world/island/regions/main_device_sites.tscn");
-    private static readonly RegionSiteSurvey SatelliteSites = new("res://world/island/regions/satellite_device_sites.tscn");
+    internal readonly record struct Paving(string Marker, string OutputName, int Seed);
+
+    internal static IReadOnlyList<Paving> MainlandPaving { get; } = Array.AsReadOnly<Paving>(
+    [
+        new("HarbourServiceYard", "harbour_service_yard", 19329),
+        new("EastStoneTerrace", "east_stone_terrace", 60355),
+    ]);
+
+    private static readonly RegionSiteSurvey MainSites = new("res://world/island/regions/main_device_sites.tscn",
+        MainlandPaving.Select(surface => surface.Marker));
+    private static readonly RegionSiteSurvey SatelliteSites = new("res://world/island/regions/satellite_device_sites.tscn", []);
 
     internal static readonly Vector3[] HarbourSteps =
     [

@@ -18,14 +18,24 @@ internal sealed class RegionSiteSurvey
     internal IEnumerable<Site> Platforms => _sites.Values;
     internal Site this[string name] => _sites[name];
 
-    internal RegionSiteSurvey(string scenePath)
+    internal RegionSiteSurvey(string scenePath, IEnumerable<string> pavedMarkers)
+        : this(GD.Load<PackedScene>(scenePath) ?? throw new InvalidOperationException($"Missing device sites at {scenePath}."), pavedMarkers)
     {
-        var scene = GD.Load<PackedScene>(scenePath) ?? throw new InvalidOperationException($"Missing device sites at {scenePath}.");
+    }
+
+    internal RegionSiteSurvey(PackedScene scene, IEnumerable<string> pavedMarkers)
+    {
+        ArgumentNullException.ThrowIfNull(scene);
+        var remainingPaving = new HashSet<string>(pavedMarkers, StringComparer.Ordinal);
         var root = scene.Instantiate<Node3D>();
         try
         {
+            if (root.TopLevel || !IsUprightRigidFrame(root.Transform))
+                throw new InvalidOperationException($"Device site root {root.Name} requires an inherited upright rigid frame.");
             foreach (var child in root.GetChildren())
-                ReadSite(child);
+                ReadSite(root.Transform, child, remainingPaving);
+            if (remainingPaving.Count > 0)
+                throw new InvalidOperationException($"Missing device sites for paving: {string.Join(", ", remainingPaving)}.");
         }
         finally
         {
@@ -35,12 +45,23 @@ internal sealed class RegionSiteSurvey
 
     internal Vector3 Point(string name) => this[name].Frame.Origin;
 
-    private void ReadSite(Node child)
+    private void ReadSite(Transform3D rootFrame, Node child, HashSet<string> remainingPaving)
     {
-        if (child is not DeviceSite site || !site.Transform.IsFinite() || !site.Footprint.IsFinite()
-            || site.Footprint.X <= 0 || site.Footprint.Y <= 0 || !Enum.IsDefined(site.Finish)
-            || !site.Basis.Y.IsEqualApprox(Vector3.Up) || !site.Scale.IsEqualApprox(Vector3.One))
+        if (child is not DeviceSite site || site.TopLevel || !site.Footprint.IsFinite()
+            || site.Footprint.X <= 0 || site.Footprint.Y <= 0)
             throw new InvalidOperationException($"Invalid device site at {child.Name}.");
-        _sites.Add(site.Name.ToString(), new Site(site.Transform, site.ClearSpan, site.Finish));
+        var frame = rootFrame * site.Transform;
+        if (!IsUprightRigidFrame(frame))
+            throw new InvalidOperationException($"Device site {child.Name} requires an upright rigid frame.");
+        string name = site.Name.ToString();
+        var finish = remainingPaving.Remove(name) ? DeviceSite.GroundFinish.Masonry : DeviceSite.GroundFinish.Bedrock;
+        if (site.Finish != finish)
+            throw new InvalidOperationException($"Device site {name} is marked {site.Finish}, but its baked surfaces require {finish}.");
+        _sites.Add(name, new Site(frame, site.ClearSpan, finish));
     }
+
+    internal static bool IsUprightRigidFrame(Transform3D frame) =>
+        frame.IsFinite() && frame.Basis.Y.IsEqualApprox(Vector3.Up) &&
+        frame.Basis.X.IsEqualApprox(Vector3.Up.Cross(frame.Basis.Z)) &&
+        Mathf.IsZeroApprox(frame.Basis.Z.Y) && Mathf.IsEqualApprox(frame.Basis.Z.LengthSquared(), 1f);
 }

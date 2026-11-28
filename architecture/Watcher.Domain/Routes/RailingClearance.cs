@@ -47,19 +47,29 @@ public sealed class RailingClearance
         var low = MathF.Min(from.Y, to.Y);
         var high = MathF.Max(from.Y, to.Y);
         foreach (var area in _approaches)
-            if (low > area.AboveElevation && Overlaps(start, end, area)) return true;
+            if (low > area.AboveElevation && IntersectsApproach(start, end, area)) return true;
         foreach (var fork in _junctions)
             if (low <= fork.Y + _above && high >= fork.Y - _below &&
                 DistanceSquared(start, end, new Vector2(fork.X, fork.Z)) < _radius * _radius) return true;
         return false;
     }
 
-    private static bool Overlaps(Vector2 a, Vector2 b, ApproachBounds area)
+    private static bool IntersectsApproach(Vector2 start, Vector2 end, ApproachBounds area)
     {
-        var low = Vector2.Min(a, b);
-        var high = Vector2.Max(a, b);
-        return low.X <= area.Maximum.X && low.Y <= area.Maximum.Y &&
-            high.X >= area.Minimum.X && high.Y >= area.Minimum.Y;
+        double enters = 0, exits = 1;
+        return ClipAxis(start.X, end.X, area.Minimum.X, area.Maximum.X, ref enters, ref exits)
+            && ClipAxis(start.Y, end.Y, area.Minimum.Y, area.Maximum.Y, ref enters, ref exits);
+    }
+
+    private static bool ClipAxis(double start, double end, double minimum, double maximum, ref double enters, ref double exits)
+    {
+        double run = end - start;
+        if (run == 0) return start >= minimum && start <= maximum;
+        double lowerCrossing = (minimum - start) / run;
+        double upperCrossing = (maximum - start) / run;
+        enters = Math.Max(enters, Math.Min(lowerCrossing, upperCrossing));
+        exits = Math.Min(exits, Math.Max(lowerCrossing, upperCrossing));
+        return enters <= exits;
     }
 
     private static float DistanceSquared(Vector2 a, Vector2 b, Vector2 p)

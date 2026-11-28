@@ -48,7 +48,12 @@ public partial class IslandRegionsTest : AsyncSceneTest
         try
         {
             await LoadPatrol();
-            if (mode is "all" or "geometry") await CheckSites();
+            if (mode is "all" or "geometry")
+            {
+                CheckSiteSurvey();
+                CheckSouthRailing();
+                await CheckSites();
+            }
             if (mode is "all" or "passage") await CheckPassage();
             if (mode is "all" or "loops") await CheckMainlandLoops();
             if (mode is "all" or "loops" or "satellite") await CheckSatelliteLoop();
@@ -72,6 +77,70 @@ public partial class IslandRegionsTest : AsyncSceneTest
         Require(station.SetWeatherPreset(WeatherPreset.DeadCalm) == Error.Ok, "Could not stage a calm sea.");
         Root.AddChild(_game);
         await ToSignal(this, SignalName.PhysicsFrame);
+    }
+
+    private static void CheckSiteSurvey()
+    {
+        var frame = new Transform3D(new Basis(Vector3.Up, Mathf.Pi * 0.5f), new Vector3(11, 4, -8));
+        var site = MakeSiteSurvey(frame, DeviceSite.GroundFinish.Masonry, ["TestTerrace"])["TestTerrace"];
+        Require(site.Frame.Origin.IsEqualApprox(new Vector3(6, 7, -10)) && site.Frame.Basis.IsEqualApprox(frame.Basis),
+            "Bake must use the inherited device site translation and heading.");
+        Require(site.Finish == DeviceSite.GroundFinish.Masonry && site.Span.IsEqualApprox(Vector2.One * 5.4f),
+            "Bake lost the supported finish or the clearance around the device site.");
+        RequireFinishRejected(DeviceSite.GroundFinish.Masonry, []);
+        RequireFinishRejected(DeviceSite.GroundFinish.Bedrock, ["TestTerrace"]);
+    }
+
+    private static RegionSiteSurvey MakeSiteSurvey(Transform3D frame, DeviceSite.GroundFinish finish, string[] paving)
+    {
+        var root = new Node3D { Name = "SurveyFrame", Transform = frame };
+        try
+        {
+            var site = new DeviceSite { Name = "TestTerrace", Position = new(2, 3, -5), Footprint = new(3, 3), Finish = finish };
+            root.AddChild(site);
+            site.Owner = root;
+            using var scene = new PackedScene();
+            Require(scene.Pack(root) == Error.Ok, "Could not pack the moved device site fixture.");
+            return new RegionSiteSurvey(scene, paving);
+        }
+        finally
+        {
+            root.Free();
+        }
+    }
+
+    private static void RequireFinishRejected(DeviceSite.GroundFinish finish, string[] paving)
+    {
+        try
+        {
+            MakeSiteSurvey(Transform3D.Identity, finish, paving);
+        }
+        catch (InvalidOperationException error) when (error.Message.Contains("baked surfaces require", StringComparison.Ordinal))
+        {
+            return;
+        }
+        throw new InvalidOperationException("Bake accepted a finish that disagrees with the configured paving surfaces.");
+    }
+
+    private static void CheckSouthRailing()
+    {
+        var post = new Vector2(-2.1631f, 10.0935f);
+        const float PostRadius = 0.18f;
+        var route = GD.Load<PackedScene>("res://world/island/routes/south.tscn").Instantiate<Node3D>();
+        try
+        {
+            var ironwork = route.GetNode<MeshInstance3D>("IronBollardsAndChain");
+            var guard = ironwork.GetNode<CollisionShape3D>("ChainAndBollardCollision/ForgedBarrier");
+            var shape = (ConcavePolygonShape3D)guard.Shape;
+            Require(ironwork.Mesh.GetFaces().Any(point => Xz(point).DistanceTo(post) < PostRadius),
+                "The West Saddle gate cut away the visible South Circuit post outside its approach.");
+            Require(shape.GetFaces().Any(point => Xz(point).DistanceTo(post) < PostRadius),
+                "The restored South Circuit post has no baked player collision.");
+        }
+        finally
+        {
+            route.Free();
+        }
     }
 
     private async Task CheckSites()
