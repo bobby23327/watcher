@@ -18,6 +18,7 @@
 | 自动过程列表、开场、阶段时长与风暴路线 | [天气场景](../world/weather/weather.tscn) · [过程资源](../world/weather/processes/) · 站点 `InitialProcess` |
 | 导览预设、乳状云入场、开场雷击 | [预览目录](../world/weather/processes/previews/) · `Weather.MammatusBuildSeconds` · [放电配置](../world/weather/processes/LightningOpeningCue.cs) |
 | 云层高度、云带疏密、卷云、平流与翻卷 | [云密度与边界](../world/weather/maritime_cloud_density.gdshaderinc) · [云体噪声与翻卷](../world/weather/cloud_volume.gdshaderinc) · [天空光照](../world/weather/maritime_sky.gdshaderinc) · [云风](../world/weather/CloudWind.cs) |
+| 日出至日落的直射、朝向天空的环境光与云缘清晰度 | [日月、雾与雷电](guides/cloud-rendering.md#日月雾与雷电) · [天气概念板与同机位实拍](tasks/coastal-daylight.md) |
 | 局部玩法风雨或云区 | [AddInfluence 与 SpawnStormCell](../world/weather/Weather.Programs.cs) · [阶段区域降雨资源](../world/weather/processes/WeatherRainAreaEffect.cs) |
 | 云影范围、采样节奏、倒影刷新 | [云影缓存](../world/weather/SeaCloudShadows.cs) · [倒影缓存](../world/weather/SeaSkyReflection.cs) |
 

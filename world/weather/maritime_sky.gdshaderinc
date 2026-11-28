@@ -23,6 +23,7 @@ const float FAR_CLOUD_LIGHT_KM = 1.08;
 const float MID_CLOUD_LIGHT_LOD = 1.0;
 const float FAR_CLOUD_LIGHT_LOD = 2.0;
 const vec2 DECK_JITTER_FADE_KM = vec2(5.0, 12.0);
+const float NEAR_DECK_JITTER_GAIN = 0.45;
 const float FAR_DECK_JITTER_GAIN = 0.18;
 
 #include "res://world/weather/maritime_cloud_density.gdshaderinc"
@@ -80,17 +81,22 @@ vec3 scatter_cloud(vec3 p, vec3 source, vec2 drift, float density, vec3 direct, 
 	vec2 distant = distant_cloud_light_density(p, source, drift);
 	float optical_depth = 1.6 * density + 4.7 * nearby + 7.2 * distant.x + 10.2 * distant.y;
 	float incident = cloud_multiple_scattering(optical_depth, phase) * cloud_powder(1.6 * density);
+	// The density derivative along the beam separates an exposed shoulder from its lee face.
+	float sunward_slope = smoothstep(-0.16, 0.20, density - nearby);
+	incident *= mix(0.74, 1.18, sunward_slope);
 	float height = clamp(cloud_height(p.y), 0.0, 1.0);
-	float sky_fill = 0.30 + 0.87 * height + 0.40 * exp(-2.8 * (density + distant.x));
+	// Dense low bellies see mostly sea bounce. Thin flanks and high crowns also see the upper sky.
+	float opening = exp(-2.8 * (density + distant.x));
+	float sky_fill = 0.30 + 0.87 * height + 0.54 * opening;
 	vec3 lit = ambient * sky_fill + direct * incident;
 	if (pendants > 0.0) { lit = mix(lit, shade_pendants(p, source, direct, ambient, phase, density), pendants); }
 	return lit;
 }
 
 vec3 solar_tint() {
-	vec3 low_sun = mix_solar_palette(vec3(1.0, 0.57, 0.43), vec3(1.0, 0.47, 0.19), sunset_weight());
-	vec3 sunlight = mix_solar_palette(vec3(1.0, 0.94, 0.84), low_sun, twilight());
-	return mix(sunlight, vec3(1.0, 0.89, 0.69), squall_daylight(squall));
+	vec3 low_sun = mix_solar_palette(vec3(1.0, 0.57, 0.52), vec3(1.0, 0.43, 0.18), sunset_weight());
+	vec3 sunlight = mix_solar_palette(vec3(1.0, 0.96, 0.89), low_sun, twilight());
+	return mix(sunlight, vec3(0.98, 0.96, 0.90), squall_daylight(squall));
 }
 
 vec3 moon_direction() {
@@ -98,12 +104,13 @@ vec3 moon_direction() {
 }
 
 vec3 cloud_beam() {
-	vec3 sun = solar_tint() * mix(1.48, 1.97, twilight());
+	float high_sun = smoothstep(0.02, 0.86, solar_direction.y);
 	float sun_visible = smoothstep(-0.12, 0.07, solar_direction.y);
+	vec3 sun = solar_tint() * mix(1.02, 1.20, high_sun) * sun_visible;
 	float lunar_light = 1.0 - smoothstep(-0.30, -0.12, solar_direction.y);
 	if (lunar_cycle_active) { lunar_light *= lunar_brightness * smoothstep(0.0, 0.05, lunar_direction.y); }
-	vec3 beam = sun * sun_visible + vec3(0.054, 0.073, 0.099) * lunar_light;
-	return beam * mix(1.0, 0.47, squall_daylight(squall)) * (1.0 - 0.51 * squall);
+	vec3 moon = vec3(0.054, 0.073, 0.099) * lunar_light;
+	return (sun + moon) * (1.0 - 0.51 * squall);
 }
 
 struct CloudLighting {
@@ -116,11 +123,10 @@ struct CloudLighting {
 
 CloudLighting cloud_lighting(vec3 ray) {
 	vec3 source = solar_direction.y > -0.12 ? solar_direction : moon_direction();
-	vec3 ambient = mix(vec3(0.009, 0.016, 0.031), vec3(0.16, 0.205, 0.30), sky_daylight());
-	ambient += twilight() * vec3(0.07, 0.039, 0.074);
-	ambient *= 1.0 - 0.50 * squall;
 	float storm_day = squall_daylight(squall);
-	ambient = mix(ambient, vec3(0.034, 0.052, 0.060), storm_day);
+	// The broad sky opposite the solar rim supplies the scattered fill between illuminated folds.
+	vec3 ambient = painted_horizon(vec3(-solar_direction.x, 0.0, -solar_direction.z), squall, anomaly)
+			* mix(0.43, 0.79, storm_day);
 	// Air in front of a high cloud sees less of the sunlit horizon than air below the deck.
 	float clear_light = (1.0 - squall) * (1.0 - anomaly) * max(sky_daylight(), twilight());
 	vec3 haze = horizon_light(ray, squall, anomaly);
@@ -148,7 +154,12 @@ float marine_haze_visibility(vec3 eye_km, vec3 ray, float distance_km) {
 
 vec4 cloud_sample_light(vec3 p, vec3 world_km, vec3 view_ray, float distance_km, float step_km, float haze_per_km, CloudLighting light) {
 	vec2 drift = cloud_drift_km();
-	float density = erode_cloud_edge(p, drift, cloud_density(p, drift));
+	// A sample integrates a segment through the 3D field. Use its half-width to
+	// suppress substep erosion while keeping the broader cloud silhouette.
+	float erosion_texels = step_km * 0.5 * float(textureSize(billows, 0).x) * length(view_ray * EROSION_FREQUENCY_PER_KM);
+	float erosion_lod = log2(max(erosion_texels, 1.0));
+	float shape_lod = max(erosion_lod - 2.0, 0.0);
+	float density = erode_cloud_edge(p, drift, cloud_density(p, drift, shape_lod), erosion_lod);
 	if (density <= 0.0) { return vec4(0.0); }
 	float daylight = cloud_wall_daylight(world_km.xz);
 	vec3 lit = scatter_cloud(p, light.source, drift, density, light.direct, light.ambient, light.phase) * daylight;
@@ -173,14 +184,15 @@ float pendant_step_km(vec3 p, float distance_km, vec3 ray, float deck_step_km) {
 }
 
 vec4 march_cloud_band(vec3 eye_km, vec3 ray, CloudBand band, float offset, CloudLighting light) {
-#ifdef CLOUD_COMPUTE
-	// At grazing angles, large shifts along each step make distant cloud edges shimmer between checkerboard phases.
+	// The projected footprint at grazing incidence needs less jitter than at the zenith.
 	float far_weight = smoothstep(DECK_JITTER_FADE_KM.x, DECK_JITTER_FADE_KM.y, band.distances.x);
-	offset = 0.5 + (offset - 0.5) * mix(1.0, FAR_DECK_JITTER_GAIN, far_weight);
-#endif
+	offset = 0.5 + (offset - 0.5) * mix(NEAR_DECK_JITTER_GAIN, FAR_DECK_JITTER_GAIN, far_weight);
 	float span = band.distances.y - band.distances.x;
-	int steps = int(clamp(ceil(span / band.target_step_km), band.step_limits.x, band.step_limits.y));
-	float stretch = max(0.0, 1.0 - band.target_step_km * float(steps) / span);
+	// A fractional last interval lets the grazing ray grow without moving every
+	// existing sample when the next interval enters view.
+	float intervals = clamp(span / band.target_step_km, band.step_limits.x, band.step_limits.y);
+	int steps = int(ceil(intervals));
+	float stretch = max(0.0, 1.0 - band.target_step_km * intervals / span);
 	float along = band.distances.x;
 	float deck_step_km = max(band.target_step_km, span / band.step_limits.y);
 	vec2 drift = cloud_drift_km();
@@ -193,7 +205,7 @@ vec4 march_cloud_band(vec3 eye_km, vec3 ray, CloudBand band, float offset, Cloud
 			distance_km = along + 0.5 * step_km;
 			along += step_km;
 		} else {
-			vec2 interval = cloud_step_interval(i, steps, span, stretch);
+			vec2 interval = cloud_step_interval(i, intervals, span, stretch);
 			distance_km = band.distances.x + mix(interval.x, interval.y, offset);
 			step_km = interval.y - interval.x;
 		}
@@ -257,10 +269,14 @@ vec4 low_clouds(vec3 eye_km, vec3 ray, vec2 pixel, vec2 clip_km) {
 	if (max(deck.y - deck.x, scud.y - scud.x) <= 0.0) { return vec4(0.0); }
 	CloudLighting light = cloud_lighting(ray);
 	float haze = mix(FAIR_HAZE_PER_KM, STORM_HAZE_PER_KM, squall);
-	float noise = fract(52.9829189 * fract(dot(floor(pixel), vec2(0.06711056, 0.00583715))));
-	float offset = mix(0.18, 0.82, noise);
 #ifdef CLOUD_COMPUTE
-	offset = mix(0.08, 0.92, cloud_jitter);
+	float offset = mix(0.08, 0.92, cloud_jitter);
+#else
+	// Sky cubemaps and reflection captures have no temporal history. A stable
+	// pixel hash avoids imprinting an interleaved diagonal lattice onto the deck.
+	vec3 seed = fract(floor(pixel.xyx) * vec3(0.1031, 0.1030, 0.0973));
+	seed += dot(seed, seed.yzx + 33.33);
+	float offset = mix(0.18, 0.82, fract((seed.x + seed.y) * seed.z));
 #endif
 	CloudBand cumulus = CloudBand(deck, CUMULUS_STEP_LIMITS, CUMULUS_STEP_KM, haze, CLOUD_RANGE_KM, joined_scud);
 	CloudBand fragments = CloudBand(scud, SCUD_STEP_LIMITS, SCUD_STEP_KM, haze + SCUD_HAZE_PER_KM, SCUD_RANGE_KM, false);

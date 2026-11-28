@@ -12,6 +12,7 @@ public partial class LunarCycleTest : AsyncSceneTest
     {
         var standalone = new IslandClock();
         Root.AddChild(standalone);
+        CheckSolarArc(standalone);
         CheckLegacyCycle(standalone);
         CheckSynodicCycle(standalone);
         CheckPlayback(standalone);
@@ -20,6 +21,29 @@ public partial class LunarCycleTest : AsyncSceneTest
         GD.Print("Continuous lighthouse daylight and persistent lunar tide passed.");
         Quit();
         return Task.CompletedTask;
+    }
+
+    private static void CheckSolarArc(IslandClock clock)
+    {
+        float AltitudeAt(double hour)
+        {
+            clock.SetHour(hour);
+            return Mathf.RadToDeg(Mathf.Asin(clock.SunDirection().Y));
+        }
+
+        Require(AltitudeAt(6.95) < 0 && AltitudeAt(7.05) > 0 && clock.SunDirection().X > 0,
+            "The sun must rise on the eastern coast near 07:00.");
+        float morning = AltitudeAt(9);
+        clock.PreviewDaylightAt(new TimeOnly(12, 0));
+        var preview = clock.Daylight.SunDirection;
+        clock.ClearDaylightPreview();
+        float noon = AltitudeAt(12);
+        Require(noon is > 58 and < 65 && clock.SunDirection().IsEqualApprox(preview),
+            "Solar noon and its preview must share the high daytime arc.");
+        Require(morning is > 25 and < 35 && Mathf.IsEqualApprox(morning, AltitudeAt(15)),
+            "Midmorning and midafternoon must pass between the coastal and overhead light.");
+        Require(AltitudeAt(16.95) > 0 && AltitudeAt(17.05) < 0 && clock.SunDirection().X < 0,
+            "The sun must set on the western coast near 17:00.");
     }
 
     private static void CheckLegacyCycle(IslandClock clock)

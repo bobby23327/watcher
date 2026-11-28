@@ -6,8 +6,8 @@
 [resource]
 resource_local_to_scene = true
 shader = ExtResource("stone")
-shader_parameter/weathered_limestone = Color(0.43, 0.415, 0.365, 1)
-shader_parameter/pale_beds = Color(0.63, 0.59, 0.49, 1)
+shader_parameter/weathered_limestone = Color(0.385, 0.382, 0.355, 1)
+shader_parameter/pale_beds = Color(0.565, 0.54, 0.47, 1)
 shader_parameter/marl = Color(0.255, 0.285, 0.275, 1)
 shader_parameter/ledge_turf = Color(0.29, 0.34, 0.20, 1)
 shader_parameter/grain_pigment = ExtResource("grain")

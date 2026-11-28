@@ -19,6 +19,7 @@ public partial class OilPaint : AsyncSceneTest
     private StationCameraFixture _visit;
     private OilPaintPanel _panel;
     private MeshInstance3D _backdrop;
+    private MeshInstance3D _nearCard;
     private int _failures = 0;
 
     protected override async Task RunTest()
@@ -132,7 +133,7 @@ public partial class OilPaint : AsyncSceneTest
         lens.GlobalTransform = new Transform3D(Basis.Identity, new Vector3(0.0f, 2000.0f, 0.0f));
         _backdrop = Card(lens, new Vector3(0, 0, -45), new Vector2(200, 140));
         var nearCentre = lens.ProjectPosition(lens.GetViewport().GetVisibleRect().Size * NearPatch.GetCenter(), 2.0f);
-        Card(lens, lens.ToLocal(nearCentre), new Vector2(0.7f, 0.7f));
+        _nearCard = Card(lens, lens.ToLocal(nearCentre), new Vector2(0.7f, 0.7f));
         var screen = lens.GetViewport().GetVisibleRect().Size;
         var post = lens.ProjectPosition(screen * PostPatch.GetCenter(), PostDepthMeters);
         var span = lens.ProjectPosition(screen * (PostPatch.GetCenter() + new Vector2(0.012f, 0)), PostDepthMeters);
@@ -193,12 +194,17 @@ public partial class OilPaint : AsyncSceneTest
 
     private async Task VerifyDefaultPaint()
     {
+        // A textured swatch measures the brush even when the finish preserves flat local colour.
+        using var shader = BrushPattern();
+        using var material = new ShaderMaterial { Shader = shader };
+        _nearCard.MaterialOverride = material;
         using var painted = await Frame();
         _panel.ToggleFilter();
         using var original = await Frame();
         _panel.ToggleFilter();
-        Check(Difference(painted, original, NearPatch) > MinPaintDifference,
-            "The project default must apply visible oil paint to the 2 m card.");
+        float difference = Difference(painted, original, NearPatch);
+        Check(difference > MinPaintDifference, $"The default brush must resolve the 2 m texture card: {difference:F4}.");
+        _nearCard.MaterialOverride = null;
     }
 
     private async Task VerifySurfacePaint()
@@ -255,17 +261,19 @@ public partial class OilPaint : AsyncSceneTest
         await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
     }
 
+    private static Shader BrushPattern() => new() { Code = """
+        shader_type spatial;
+        render_mode unshaded, fog_disabled;
+        void fragment() {
+            vec2 cell = floor(FRAGCOORD.xy / vec2(3.0, 5.0));
+            ALBEDO = mix(vec3(0.10, 0.16, 0.24), vec3(0.59, 0.35, 0.25), mod(cell.x + cell.y, 2.0));
+        }
+        """ };
+
     private async Task VerifyDepthBrush(SubViewport view, OilPaintEffect brush, OilPaintProfile profile, MeshInstance3D card)
     {
         view.UseHdr2D = true;
-        using var shader = new Shader { Code = """
-            shader_type spatial;
-            render_mode unshaded, fog_disabled;
-            void fragment() {
-                vec2 cell = floor(FRAGCOORD.xy / vec2(3.0, 5.0));
-                ALBEDO = mix(vec3(0.10, 0.16, 0.24), vec3(0.59, 0.35, 0.25), mod(cell.x + cell.y, 2.0));
-            }
-            """ };
+        using var shader = BrushPattern();
         using var material = new ShaderMaterial { Shader = shader };
         card.MaterialOverride = material;
         profile.ApplyPreset(OilPaintProfile.Preset.ProjectDefault);

@@ -61,7 +61,7 @@ vec3 fractured_normal(vec3 n, vec3 position_view, float relief) {
 	}
 	vec3 facet = normalize(plane) * sign(area);
 	vec3 grain_slope = (cross(dy, n) * rise.x + cross(n, dx) * rise.y) / area;
-	return normalize(mix(n, facet, 0.32) - grain_slope / max(1.0, length(grain_slope) * 2.5));
+	return normalize(mix(n, facet, 0.55) - grain_slope / max(1.0, length(grain_slope) * 2.5));
 }
 
 vec3 dry_stone(vec3 p, vec3 face, float grain, out float relief, out float tidemark) {

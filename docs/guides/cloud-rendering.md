@@ -22,8 +22,8 @@
 - **MSAA 剪影**。半分辨率格沿用固定射线，追踪深度从对应 2×2 全分辨率范围的所有 MSAA 样本取最远值。合成按每个 MSAA 样本的深度拒绝被近景截短的远侧候选，并检查云前缘是否在可见范围内。[追踪深度](../../world/weather/cloud_rendering/cloud_trace.gdshaderinc) · [上采样](../../world/weather/cloud_rendering/cloud_resolve.gdshaderinc)
 
 - **球壳曲率、噪声与视线积分**：主积云、碎云与卷云共享 **300 km** 视觉曲率半径（使岸上平视可见低处云岸），海面遮挡与上方约 150 m 贴海薄雾使用 **6,371 km** 半径。384² 可平铺 `marine_noise.tres` 给出大尺度湿度与空洞；144³ `cloud_billows.res` 在 RG8 保存云团形状（R）与细节侵蚀（G）。暴雨权重提升云带覆盖，对流单体入流侧在背景云带上留出空隙。每条射线裁出有效区间后按路径长分配采样（掠射偏前景），以 `1 − exp(−密度 × 消光系数 × 步长)` 累积至不透明度超约 `0.992` 提前退出；三阶散射复用日月方向光学厚度，结合 Draine–HG 定向散射与 Beer–Powder 褶皱厚度，闪电沿云体步进积分并被背景云与乳状云吸收散射。[云层边界](../../world/weather/maritime_cloud_density.gdshaderinc) · [球壳与衰减](../../world/weather/cloud_volume.gdshaderinc) · [视线积分与卷云](../../world/weather/maritime_sky.gdshaderinc) · [相函数](../../world/weather/cloud_scattering.gdshaderinc) · [湿度资源](../../world/weather/marine_noise.tres) · [烘焙入口](../../world/weather/authoring/BakeCloudBillows.cs)
-- **普通云自阴影**。光向 150 m 的近探针读取 144³ 原始层与边缘侵蚀，460 m 与 1,080 m 的探针分别读取 72³ 与 36³。视线主密度、用于陆海直射云影的密度和特殊云型的自阴影使用原始层。出现乳状云覆盖或局部云囊时，普通云光向样本沿用可识别云囊的密度路径。[光向样本](../../world/weather/maritime_sky.gdshaderinc) · [三维 mip 烘焙](../../world/weather/authoring/BakeCloudBillows.cs)
-- **远云采样稳定性**。积云带和碎云的可见区间起点距相机 5–12 km 时，`PostSky` 逐渐把每步的随机偏移收向区间中点。起点超过 12 km 后保留原偏移振幅的 18%，减轻掠射视线下的云缘抖动。远云回放可分别检查云原图和四象限油画输出。[视线采样](../../world/weather/maritime_sky.gdshaderinc) · [远云回放](../tasks/cloud-render-replay.md#四象限的远云稳定性)
+- **普通云自阴影**。光向 150 m 的近探针读取 144³ 原始层与边缘侵蚀，460 m 与 1,080 m 的探针分别读取 72³ 与 36³。迎光侧与背光侧的密度差控制云肩的明暗，背日方向的海平线提供漫射补光。乳状云继续使用云囊的自阴影路径。[光向样本](../../world/weather/maritime_sky.gdshaderinc) · [三维 mip 烘焙](../../world/weather/authoring/BakeCloudBillows.cs)
+- **远云采样稳定性**。主视口用时空蓝噪声分散云步进的偏移，无历史的天空和倒影使用固定像素散列。积云和碎云按采样区间的实际长度过滤细节，远处新增区间时保留前面已有的采样位置。距相机 5–12 km 时，随机偏移从原幅度的 45% 渐收至 18%。[视线采样](../../world/weather/maritime_sky.gdshaderinc) · [云缘实机对照](../tasks/coastal-daylight.md)
 
 ## 云如何移动和翻卷
 
@@ -82,7 +82,9 @@
 
 ## 日月、雾与雷电
 
-岛时从当地太阳时 12:00 开始，纬度 61°、赤纬 −8°。太阳与对日方向的月亮驱动天空盘面、方向光与海面反射；太阳、月亮和片状闪电阴影最大距离约 170、100、135 m。普通距离雾由 `MaritimeLight` 驱动，天空和水面共享地平线方向渐变。`StormDischarges` 发布云内脉冲和落海通道至可见云、地面片状光、海面局部光、发光闪电网格和天空反射。[日月与色层](../../world/weather/MaritimeLight.cs) · [灯光场景](../../world/weather/sky.tscn) · [地平线亮度](../../world/weather/horizon_light.gdshaderinc) · [放电调度](../../world/weather/StormDischarges.cs) · [闪电通道](../../world/lighting/hdr/LightningChannel.cs)
+海岛沿用北纬 61°、赤纬 −8° 的日出日落时刻与岸线方位，白天连续抬升日月轨道，正午太阳高度为 61°。晴天低角度太阳经过更长的大气路径，在东西海岸投下暖色掠射光。生产天气场景以 0.45 的权重将实际天空的方向漫射采样送到接入的陆海材质，地形可见天空的范围进一步约束石拱内侧的补光。地平线颜色也进入远雾、云层和倒影。[日月轨迹](../../world/weather/IslandClock.cs) · [日照与距离雾](../../world/weather/MaritimeLight.cs) · [日照和天气的实机对照](../tasks/coastal-daylight.md)
+
+太阳、月亮和片状闪电的阴影距离约为 170、100、135 m。`StormDischarges` 发布云内脉冲和落海通道，驱动可见云、地面片状光、海面局部光、发光闪电网格和天空反射。[灯光场景](../../world/weather/sky.tscn) · [放电调度](../../world/weather/StormDischarges.cs) · [闪电通道](../../world/lighting/hdr/LightningChannel.cs)
 
 ## 回归
 

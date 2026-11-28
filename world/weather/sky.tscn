@@ -32,9 +32,9 @@ gradient = SubResource("PigmentCurves")
 
 [sub_resource type="CameraAttributesPractical" id="DistantHaze"]
 dof_blur_far_enabled = true
-dof_blur_far_distance = 65.0
-dof_blur_far_transition = 180.0
-dof_blur_amount = 0.028
+dof_blur_far_distance = 115.0
+dof_blur_far_transition = 300.0
+dof_blur_amount = 0.009
 
 [sub_resource type="Environment" id="MaritimeAir"]
 resource_local_to_scene = true
@@ -87,6 +87,7 @@ glow_levels/7 = 0.0
 camera_attributes = SubResource("DistantHaze")
 environment = SubResource("MaritimeAir")
 script = ExtResource("4")
+CloudJitter = 1
 
 [node name="MammatusField" type="SubViewport" parent="."]
 size = Vector2i(512, 512)

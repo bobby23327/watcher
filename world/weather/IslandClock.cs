@@ -26,6 +26,8 @@ public partial class IslandClock : Node
     private LunarCycleMode _moonMode;
     public static readonly float Latitude = Mathf.DegToRad(61.0f);
     public static readonly float AutumnDeclination = Mathf.DegToRad(-8.0f);
+    private static readonly float NoonArcLift = Mathf.DegToRad(40f);
+    private static readonly float HorizonHourCosine = -Mathf.Tan(Latitude) * Mathf.Tan(AutumnDeclination);
     [Export(PropertyHint.Range, "0.0,23.99,0.01")]
     public float ArrivalHour { get; set; } = SolarNoon;
     [Export]
@@ -161,12 +163,16 @@ public partial class IslandClock : Node
 
     internal static Vector3 CelestialDirection(double hour, float declination, float rightAscensionOffset = 0f)
     {
-        float hourAngle = Mathf.Tau * ((float)hour / HoursPerDay - 0.5f) - rightAscensionOffset;
+        float solarHourAngle = Mathf.Tau * ((float)hour / HoursPerDay - 0.5f);
+        // Tilt both orbits together above the coastal horizon, preserving rise, set and lunar elongation.
+        float lift = NoonArcLift * Mathf.SmoothStep(HorizonHourCosine, 1f, Mathf.Cos(solarHourAngle));
+        float latitude = Latitude - lift;
+        float hourAngle = solarHourAngle - rightAscensionOffset;
         float equatorialRadius = Mathf.Cos(declination);
         float meridian = equatorialRadius * Mathf.Cos(hourAngle);
         float northPole = Mathf.Sin(declination);
         return new Vector3(-equatorialRadius * Mathf.Sin(hourAngle),
-            meridian * Mathf.Cos(Latitude) + northPole * Mathf.Sin(Latitude),
-            meridian * Mathf.Sin(Latitude) - northPole * Mathf.Cos(Latitude));
+            meridian * Mathf.Cos(latitude) + northPole * Mathf.Sin(latitude),
+            meridian * Mathf.Sin(latitude) - northPole * Mathf.Cos(latitude));
     }
 }

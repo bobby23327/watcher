@@ -17,7 +17,7 @@ float cloud_band_transmission(vec3 origin_km, vec2 drift, vec2 span, float range
 	float stretch = max(0.0, 1.0 - target_step_km * float(samples) / length_km);
 	float optical_depth = 0.0;
 	for (int i = 0; i < samples; i++) {
-		vec2 interval = cloud_step_interval(i, samples, length_km, stretch);
+		vec2 interval = cloud_step_interval(i, float(samples), length_km, stretch);
 		float distance_km = span.x + 0.5 * (interval.x + interval.y);
 		vec3 point = cloud_sample_position(origin_km, sun_direction, distance_km, drift);
 		float density = erode_cloud_edge(point, drift, cloud_density(point, drift));

@@ -16,7 +16,7 @@ float sunset_weight() {
 }
 
 float sunward_horizon(vec3 ray) {
-	float facing = max(dot(ray.xz, solar_direction.xz), 0.0);
+	float facing = max(dot(ray.xz, solar_direction.xz) / max(length(solar_direction.xz), 0.001), 0.0);
 	return facing * facing;
 }
 
@@ -25,25 +25,28 @@ float squall_daylight(float squall) {
 }
 
 vec3 squall_horizon(vec3 ray) {
-	const vec3 rain_shadow = vec3(0.026, 0.044, 0.051);
-	const vec3 sunlit_mist = vec3(1.65, 1.43, 0.99);
-	// Forward scattering lights the low air beneath the deck over the sunward sea.
+	const vec3 rain_shadow = vec3(0.105, 0.140, 0.166);
+	// A low sun lights a narrow opening under the deck. A high sun reaches the rain as diffuse skylight.
+	float high_sun = smoothstep(0.12, 0.85, solar_direction.y);
+	vec3 opening = mix(vec3(1.02, 0.86, 0.66), vec3(0.42, 0.48, 0.51), high_sun);
 	float facing = sunward_horizon(ray);
-	float lobe = facing * facing;
-	return mix(rain_shadow, sunlit_mist, lobe * lobe);
+	return mix(rain_shadow, opening, mix(facing * facing, 0.16 + 0.55 * facing, high_sun));
 }
 
 vec3 twilight_horizon(float facing) {
-	vec3 solar_rim = mix_solar_palette(vec3(1.10, 0.27, 0.17), vec3(1.52, 0.30, 0.033), sunset_weight());
+	vec3 solar_rim = mix_solar_palette(vec3(0.96, 0.45, 0.31), vec3(1.20, 0.48, 0.19), sunset_weight());
 	float rim_light = smoothstep(-0.16, 0.015, solar_direction.y);
 	solar_rim = mix(vec3(0.47, 0.103, 0.14), solar_rim, rim_light);
-	return mix_solar_palette(vec3(0.145, 0.175, 0.245), solar_rim, facing);
+	return mix_solar_palette(vec3(0.153, 0.191, 0.241), solar_rim, facing * facing);
 }
 
 vec3 painted_horizon(vec3 ray, float squall, float anomaly) {
 	float fair = (1.0 - squall) * (1.0 - anomaly);
-	vec3 horizon = mix(vec3(0.024, 0.040, 0.063), vec3(0.49, 0.58, 0.63), sky_daylight());
-	vec3 rim = mix(vec3(0.156, 0.204, 0.25), twilight_horizon(sunward_horizon(ray)), fair);
+	float facing = sunward_horizon(ray);
+	float high_sun = smoothstep(0.12, 0.85, solar_direction.y);
+	vec3 lit_air = mix(vec3(0.91, 0.78, 0.61), vec3(0.68, 0.76, 0.79), high_sun);
+	vec3 horizon = mix(vec3(0.024, 0.040, 0.063), mix(vec3(0.37, 0.48, 0.56), lit_air, facing * fair), sky_daylight());
+	vec3 rim = mix(vec3(0.156, 0.204, 0.25), twilight_horizon(facing), fair);
 	horizon = mix(horizon, rim, twilight());
 	horizon *= 1.0 - 0.36*squall - 0.19*anomaly;
 	return mix(horizon, squall_horizon(ray), squall_daylight(squall));
@@ -61,13 +64,13 @@ vec3 twilight_sky(vec3 ray, vec3 rim) {
 	float height = max(ray.y, 0.0);
 	float facing = sunward_horizon(ray);
 	float rim_light = smoothstep(-0.16, 0.015, solar_direction.y);
-	vec3 sunlit_haze = mix_solar_palette(vec3(0.73, 0.35, 0.38), vec3(1.02, 0.51, 0.095), sunset_weight());
+	vec3 sunlit_haze = mix_solar_palette(vec3(0.69, 0.41, 0.38), vec3(0.83, 0.52, 0.27), sunset_weight());
 	sunlit_haze = mix(vec3(0.37, 0.15, 0.235), sunlit_haze, rim_light);
-	vec3 haze = mix_solar_palette(vec3(0.285, 0.205, 0.33), sunlit_haze, facing);
-	vec3 marine_blue = mix(vec3(0.065, 0.12, 0.26), vec3(0.022, 0.195, 0.35), facing);
+	vec3 haze = mix_solar_palette(vec3(0.21, 0.16, 0.27), sunlit_haze, facing * facing);
+	vec3 marine_blue = mix(vec3(0.071, 0.115, 0.191), vec3(0.113, 0.183, 0.238), facing);
 	vec3 air = mix(rim, haze, smoothstep(0.0, 0.095, height));
 	air = mix(air, marine_blue, smoothstep(0.045, 0.32, height));
-	return mix(air, vec3(0.004, 0.030, 0.13), smoothstep(0.18, 0.68, height));
+	return mix(air, vec3(0.022, 0.047, 0.102), smoothstep(0.18, 0.68, height));
 }
 
 vec3 painted_atmosphere(vec3 ray, float storm, float calm) {
@@ -78,9 +81,9 @@ vec3 painted_atmosphere(vec3 ray, float storm, float calm) {
 	vec3 zenith = mix(vec3(0.0028, 0.006, 0.017), vec3(0.035, 0.12, 0.28), day);
 	zenith = mix(zenith, vec3(0.09, 0.125, 0.16) * (0.12 + 0.88 * day), storm * 0.85);
 	zenith = mix(zenith, vec3(0.091, 0.173, 0.19) * (0.10 + 0.90 * day), calm * 0.79);
-	zenith = mix(zenith, vec3(0.036, 0.061, 0.071), squall_daylight(storm));
+	zenith = mix(zenith, vec3(0.091, 0.124, 0.158), squall_daylight(storm));
 	vec3 air = mix(zenith, rim, exp(-height * 6.4));
-	vec3 day_sky = mix(vec3(0.022, 0.097, 0.285), vec3(0.11, 0.34, 0.56), exp(-height * 3.1));
+	vec3 day_sky = mix(vec3(0.041, 0.111, 0.225), vec3(0.176, 0.298, 0.40), exp(-height * 3.1));
 	day_sky = mix(day_sky, rim, exp(-height * 9.5));
 	air = mix(air, day_sky, fair * day);
 	return mix(air, twilight_sky(ray, rim), fair * twilight());

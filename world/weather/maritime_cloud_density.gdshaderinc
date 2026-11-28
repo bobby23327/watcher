@@ -72,10 +72,14 @@ float ordinary_cloud_density(vec3 p, vec2 drift, float shape_lod) {
 			: cumulus_density(p, shape_lod);
 }
 
-float cloud_density(vec3 p, vec2 drift) {
+float cloud_density(vec3 p, vec2 drift, float shape_lod) {
 	float cover = mammatus_front(p.xz);
 	if (cover >= 1.0) { return mammatus_density(p); }
-	float fair = ordinary_cloud_density(p, drift, CLOUD_SHAPE_BASE_LOD);
+	float fair = ordinary_cloud_density(p, drift, shape_lod);
 	if (cover <= 0.0) { return fair; }
 	return mix(fair, mammatus_density(p), cover);
+}
+
+float cloud_density(vec3 p, vec2 drift) {
+	return cloud_density(p, drift, CLOUD_SHAPE_BASE_LOD);
 }

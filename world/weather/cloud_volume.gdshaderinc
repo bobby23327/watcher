@@ -80,9 +80,9 @@ float cloud_range_visibility(float distance_km, float range_km) {
 	return 1.0 - smoothstep(0.75 * range_km, range_km, distance_km);
 }
 
-vec2 cloud_step_interval(int index, int count, float span, float stretch) {
+vec2 cloud_step_interval(int index, float count, float span, float stretch) {
 	// Long grazing rays still need small steps near the eye to resolve the nearest cloud edges.
-	vec2 fraction = vec2(float(index), float(index + 1)) / float(count);
+	vec2 fraction = min(vec2(float(index), float(index + 1)) / count, vec2(1.0));
 	return span * mix(fraction, fraction * fraction, stretch);
 }
 
@@ -123,11 +123,15 @@ float scud_density(vec3 point, vec2 bounds, vec2 drift_km, float shape_lod) {
 			* smoothstep(SCUD_PARENT_COVERAGE.x, SCUD_PARENT_COVERAGE.y, parent_bank) * (1.0 - 0.75 * anomaly);
 }
 
-float erode_cloud_edge(vec3 advected_point, vec2 drift_km, float density) {
+float erode_cloud_edge(vec3 advected_point, vec2 drift_km, float density, float erosion_lod) {
 	if (density <= 0.0) { return 0.0; }
 	// Independent advection lets the edges roll without stretching the bank over long sessions.
 	vec3 slip = vec3(drift_km.x * DETAIL_WIND_EXCESS, length(drift_km) * DETAIL_UPDRAFT_RATIO,
 			drift_km.y * DETAIL_WIND_EXCESS);
-	float detail = textureLod(billows, (advected_point - slip) * EROSION_FREQUENCY_PER_KM, 0.0).g;
+	float detail = textureLod(billows, (advected_point - slip) * EROSION_FREQUENCY_PER_KM, erosion_lod).g;
 	return max(0.0, density - EROSION_DENSITY * (1.0 - detail));
+}
+
+float erode_cloud_edge(vec3 advected_point, vec2 drift_km, float density) {
+	return erode_cloud_edge(advected_point, drift_km, density, 0.0);
 }

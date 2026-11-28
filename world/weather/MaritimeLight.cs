@@ -21,18 +21,17 @@ public partial class MaritimeLight : WorldEnvironment, ISerializationListener
     public static readonly Color DuskHaze = new Color("#95a3ae");
     private static readonly Color DawnHaze = new("#c2a6b4");
     private static readonly Color EveningHaze = new("#c4ab99");
-    private static readonly Color TwilightAmbient = new("#a3abcd");
-    private static readonly Color DaySkyFill = new("#afcbe0");
+    private static readonly Color TwilightAmbient = new("#9d9db5");
+    private static readonly Color DaySkyFill = new("#c2cfda");
     private static readonly Color Sunrise = new("#ffc4ae");
     public static readonly Color Sunset = new Color("#ffb578");
-    public static readonly Color Sunlight = new Color("#fff0d9");
+    public static readonly Color Sunlight = new Color("#fff2e3");
     public static readonly Color StormLight = new Color("#c2ced1");
     private static readonly Color SquallSun = new("#fff2d3");
-    private static readonly Color SquallSkyFill = new("#a3b5ba");
-    private static readonly Color SquallHaze = new("#425357");
+    private static readonly Color SquallSkyFill = new("#c4cdd1");
+    private static readonly Color SquallHaze = new("#697981");
     private const float CloudDiffuseFraction = 0.14f;
     private const float SquallSunFogFraction = 0.12f;
-    private const float SquallAmbientSkyFraction = 0.32f;
     private const float MoonriseFadeAltitude = 0.012f;
     public DirectionalLight3D Sun { get; private set; }
     public DirectionalLight3D Moon { get; private set; }
@@ -363,8 +362,8 @@ public partial class MaritimeLight : WorldEnvironment, ISerializationListener
         var sunColor = _atmosphere.Palette(Sunlight, _atmosphere.Palette(Sunrise, Sunset, sunset), dusk)
             .Lerp(StormLight, weather.X * 0.84f);
         Sun.LightColor = sunColor.Lerp(SquallSun, stormDay);
-        float beamEnergy = 1.85f - 1.36f * weather.X - 0.52f * weather.Y + 0.47f * stormDay;
-        float sunEnergy = Mathf.SmoothStep(0f, 0.22f, direction.Y) * beamEnergy;
+        float beamEnergy = Mathf.Lerp(Mathf.Lerp(1.95f, 1.36f, weather.Y), 0.98f, weather.X);
+        float sunEnergy = SolarTransmission(direction.Y) * beamEnergy;
         Sun.LightVolumetricFogEnergy = Mathf.Lerp(1f, SquallSunFogFraction, stormDay);
         float moonrise = Mathf.SmoothStep(0f, MoonriseFadeAltitude, moon.Direction.Y);
         float moonEnergy = moonrise * (1.0f - daylight) * (0.26f - weather.X * 0.17f) * moon.Brightness;
@@ -373,36 +372,50 @@ public partial class MaritimeLight : WorldEnvironment, ISerializationListener
         return new(sunEnergy, moonEnergy);
     }
 
+    private static float SolarTransmission(float height)
+    {
+        const float ClearAirOpticalDepth = 0.115f;
+        const float HorizonPathFloor = 0.035f;
+        // Grazing light travels through a longer column of air. Fade the visible disc across the horizon.
+        float path = 1f / (Mathf.Max(0f, height) + HorizonPathFloor);
+        return Mathf.SmoothStep(0f, 0.018f, height) * Mathf.Exp(-ClearAirOpticalDepth * (path - 1f));
+    }
+
     private Vector2 AirLight(float daylight, float dusk, float sunset, Vector2 weather, float stormDay, float rainRate)
     {
-        const float FairDayExtinction = 0.00055f;
-        const float BackgroundExtinction = 0.0015f;
-        const float LowSunSquallExtinction = 0.0039f;
-        const float DeadCalmExtinction = 0.0013f;
-        const float TwilightExtinction = 0.0015f;
-        const float RainExtinctionScale = 0.75f;
-        const float FullRainFogReductionRate = 2.5f;
         float fair = (1f - weather.X) * (1f - weather.Y);
-        // The bright horizon still lights the tower's sunward wall when a cloud hides the solar disc.
-        Environment.AmbientLightSource = stormDay > 0f ? Godot.Environment.AmbientSource.Sky : Godot.Environment.AmbientSource.Color;
-        Environment.AmbientLightSkyContribution = SquallAmbientSkyFraction * stormDay;
+        Environment.AmbientLightSource = Godot.Environment.AmbientSource.Sky;
+        Environment.AmbientLightSkyContribution = daylight * (0.20f * fair + 0.26f * weather.X);
         Environment.AmbientLightColor = NightAmbient.Lerp(DayAmbient.Lerp(DaySkyFill, fair), daylight)
             .Lerp(TwilightAmbient, fair * dusk).Lerp(SquallSkyFill, stormDay);
-        float ambient = (Mathf.Lerp(0.28f, 0.86f, daylight) + 0.19f * dusk) * (1.0f - weather.X * 0.28f);
+        float ambient = Mathf.Lerp(0.28f, 0.69f, daylight) + 0.07f * dusk + 0.18f * stormDay;
         var twilightHaze = DuskHaze.Lerp(_atmosphere.Palette(DawnHaze, EveningHaze, sunset), fair);
         Environment.FogLightColor = _atmosphere.Palette(NightHaze.Lerp(DayHaze, daylight), twilightHaze, dusk)
             .Lerp(SquallHaze, stormDay);
         // Distant spray takes its light from the same sky as the waves behind it.
-        Environment.FogAerialPerspective = HorizonFogMix(0.72f * fair * dusk + 0.46f * stormDay);
+        Environment.FogAerialPerspective = HorizonFogMix(0.30f * fair * dusk + 0.52f * stormDay);
         float fog = Mathf.Lerp(0.45f, 1.0f, Mathf.Max(daylight, dusk));
+        UpdateFogDensity(daylight, dusk, fair, weather, stormDay, rainRate);
+        return new(ambient, fog);
+    }
+
+    private void UpdateFogDensity(float daylight, float dusk, float fair, Vector2 weather, float stormDay, float rainRate)
+    {
+        const float FairDayExtinction = 0.00028f;
+        const float BackgroundExtinction = 0.0015f;
+        const float FairTwilightExtinction = 0.00078f;
+        const float LowSunSquallExtinction = 0.0039f;
+        const float DeadCalmExtinction = 0.0013f;
+        const float RainExtinctionScale = 0.75f;
+        const float FullRainFogReductionRate = 2.5f;
         float fairDay = daylight * (1f - dusk) * fair;
-        float extinction = Mathf.Lerp(BackgroundExtinction, FairDayExtinction, fairDay)
-            + (weather.X - stormDay) * LowSunSquallExtinction + weather.Y * DeadCalmExtinction + dusk * TwilightExtinction;
+        float fairExtinction = Mathf.Lerp(BackgroundExtinction, FairDayExtinction, fairDay);
+        float extinction = Mathf.Lerp(fairExtinction, FairTwilightExtinction, fair * dusk)
+            + (weather.X - stormDay) * LowSunSquallExtinction + weather.Y * DeadCalmExtinction;
         float rainWeight = Mathf.SmoothStep(0, FullRainFogReductionRate, rainRate);
         const float ClearAirFogRelief = 0.83f;
         Environment.FogDensity = extinction * Mathf.Lerp(1f, RainExtinctionScale, rainWeight)
             * (1f - ClearAirFogRelief * _wallFogProximity * _wallCarriers.Z);
-        return new(ambient, fog);
     }
 
 }
