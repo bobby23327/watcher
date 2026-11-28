@@ -17,12 +17,22 @@ void vertex() {
 	crest_compression = 0.0; ripple_exposure = vec2(0);
 }
 """
+const PROFILE_CONTACT := "if (FRONT_FACING) add_launch_contact(shore, launch, column_m, view_range);"
+const FORCE_OVERLAP := "\n\t\tif (test_far_cover) { shore.edge.opacity = 0.0; far_weight = 0.5; }"
 const PROFILE_COVER := "apply_pool_cover(connected, ALBEDO, EMISSION, SPECULAR, ALPHA);"
 const PROFILE_OUTPUT := """
-	ALBEDO = vec3(step(3.5, shore.path_m), float(shore.edge.opacity > 0.12 && shore.edge.opacity < 0.88), float(!FRONT_FACING));
-	EMISSION = vec3(0.0);
-	ALPHA = float(shore.edge.opacity > 0.0);
+	if (test_far_cover) {
+		ALBEDO = vec3(0.0, ALPHA, 0.0);
+		EMISSION = vec3(0.0);
+		ALPHA = 1.0;
+	} else {
+		ALBEDO = vec3(step(3.5, shore.path_m), float(shore.edge.opacity > 0.12 && shore.edge.opacity < 0.88), float(!FRONT_FACING));
+		EMISSION = vec3(0.0);
+		ALPHA = float(shore.edge.opacity > 0.0);
+	}
 """
+
+var profile_surface: ShaderMaterial
 
 func run() -> void:
 	if RenderingServer.get_rendering_device() == null:
@@ -133,7 +143,9 @@ func profile_material() -> ShaderMaterial:
 	var start := code.find("void vertex() {")
 	var finish := code.find("\n}", start) + 2
 	code = code.substr(0, start) + PROFILE_VERTEX + code.substr(finish)
-	assert(code.contains(PROFILE_COVER))
+	assert(code.contains(PROFILE_COVER) and code.contains(PROFILE_CONTACT))
+	code = code.replace("shader_type spatial;", "shader_type spatial;\nuniform bool test_far_cover = false;")
+	code = code.replace(PROFILE_CONTACT, PROFILE_CONTACT + FORCE_OVERLAP)
 	shader.code = code.replace(PROFILE_COVER, PROFILE_COVER + PROFILE_OUTPUT)
 	var material := ShaderMaterial.new()
 	material.shader = shader
@@ -166,7 +178,8 @@ func setup_profile() -> MeshInstance3D:
 	eye.environment.background_color = Color.BLACK
 	view.add_child(eye)
 	eye.make_current()
-	profile_plane(Vector2(70, 70), profile_material())
+	profile_surface = profile_material()
+	profile_plane(Vector2(70, 70), profile_surface)
 	var bed := profile_plane(Vector2(40.2, 70), StandardMaterial3D.new())
 	bed.rotation.z = -atan(PROFILE_GRADE)
 	bed.position = Vector3(19.72, -PROFILE_DEPTH_M - PROFILE_GRADE * 19.72, 0.0)
@@ -198,6 +211,12 @@ func check_profile() -> bool:
 	if steep.r > 0.2 or grazing.r < 0.8 or minf(steep.g, grazing.g) < 0.8: return fail("The 4 cm feather changed with oblique ray length.")
 	if underside.b < 0.8 or underside.g < 0.8: return fail("The underside lost the moving shallow-water feather.")
 	if dry.r < 0.8 or dry.b < 0.8 or dry.g > 0.2 or wet.b > 0.2: return fail("Invisible water wrote depth or the wet control failed to occlude.")
+	marker.hide()
+	profile_surface.set_shader_parameter("test_far_cover", true)
+	var overlap := await profile_pixel(0.0, 2.4)
+	if overlap.r > 0.15 or overlap.b > 0.15 or overlap.g < 0.25 or overlap.g > 0.95:
+		return fail("Zero shore coverage discarded the partially visible offshore surface: " + str(overlap))
+	print("Half-covered offshore surface over a transparent shore: ", overlap)
 	view.queue_free()
 	await view.tree_exited
 	return true
