@@ -8,6 +8,8 @@ using System.Threading.Tasks;
 public partial class VoyageRouteReplay
 {
     private const int MistPixelStride = 4;
+    private const int MistMotionFrames = 31;
+    private const int MistMotionStride = 6;
     private static readonly Vector2 MistBoatPosition = new(35, 160);
 
     private async Task TimeFirstMistEntry()
@@ -82,6 +84,7 @@ public partial class VoyageRouteReplay
             RestartWallAt(InsideMeters);
             await AdvanceStudyClock(_game.Station.Clock.PlaybackSeconds + 4d);
             await CaptureMistPairs(table, region);
+            if (HasOption("mist-motion")) await CaptureMistMotion();
             await CaptureMistFlash(table);
         }
         finally
@@ -154,6 +157,43 @@ public partial class VoyageRouteReplay
         for (int y = region.Position.Y; y < region.End.Y; y += MistPixelStride)
             for (int x = region.Position.X; x < region.End.X; x += MistPixelStride)
                 response[i++] += sign * image.GetPixel(x, y).Luminance;
+    }
+
+    private async Task CaptureMistMotion()
+    {
+        if (!Boat.Freeze || !Boat.Panel.Searchlight.IsVisibleInTree())
+            throw new InvalidOperationException("The mist movie needs a fixed launch and its working searchlight.");
+        string folder = WallImageFolder(Path.Combine("refinement", "mist", "motion"));
+        var clock = _game.Station.Clock;
+        double savedRate = clock.RateMultiplier;
+        SetWallClockRate(IslandClock.StandardRate);
+        try { await WriteMistMotion(folder, clock); }
+        finally { SetWallClockRate(savedRate); }
+        Report($"Real-time searchlight mist: {MistMotionFrames} frames, {MotionFps / MistMotionStride} images/s, 768x432. {folder}");
+    }
+
+    private async Task WriteMistMotion(string folder, IslandClock clock)
+    {
+        using var csv = new StreamWriter(Path.Combine(folder, "frames.csv"));
+        csv.WriteLine("frame,simulation_fps,environment_rate,environment_s,elapsed_s,wall_age_s,lightning");
+        var pose = _wallCamera.GlobalTransform;
+        var lamp = Boat.Panel.Searchlight;
+        var lightPose = lamp.GlobalTransform;
+        double start = clock.PlaybackSeconds;
+        for (int index = 0; index < MistMotionFrames; index++)
+        {
+            if (index > 0)
+                for (int step = 0; step < MistMotionStride; step++)
+                    await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+            double instant = clock.PlaybackSeconds;
+            double elapsed = instant - start;
+            if (Math.Abs(elapsed - index * MistMotionStride / (double)MotionFps) > 0.002d || !_wallCamera.GlobalTransform.IsEqualApprox(pose))
+                throw new InvalidOperationException($"The fixed-camera mist sequence lost its cadence at frame {index}.");
+            if (!lamp.IsVisibleInTree() || !lamp.GlobalTransform.IsEqualApprox(lightPose))
+                throw new InvalidOperationException($"The searchlight pose changed during mist frame {index}.");
+            SaveMotionFrame(Path.Combine(folder, $"frame-{index:D3}.png"));
+            csv.WriteLine(FormattableString.Invariant($"{index},{MotionFps},{clock.RateMultiplier},{instant:F6},{elapsed:F6},{WallWeather.CaptureCloudWall().AgeSeconds:F6},{FlashStrength():F6}"));
+        }
     }
 
     private async Task CaptureMistFlash(StreamWriter table)

@@ -79,6 +79,14 @@ public partial class VoyageRouteReplay
         await StudyFrame(table, "rim", "oblique-wall");
         LookFrom(eye, eye + grazing);
         await StudyFrame(table, "rim", "grazing-wall");
+        WallWeather.ClearCloudWall();
+        var splitSky = Vector3.Forward.Rotated(Vector3.Right, Mathf.DegToRad(46f)).Rotated(Vector3.Up, Mathf.DegToRad(95f));
+        LookFrom(eye, eye + splitSky);
+        await StudyFrame(table, "rim", "split-clear");
+        const float splitDistanceMeters = 600f;
+        StartBeforeMaturity(splitDistanceMeters);
+        RestoreMatureWall(splitDistanceMeters, eye);
+        await StudyFrame(table, "rim", "split-wall");
     }
 
     private async Task AdvanceStudyClock(double targetSeconds)

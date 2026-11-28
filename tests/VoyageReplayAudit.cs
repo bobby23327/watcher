@@ -109,9 +109,8 @@ internal sealed partial class VoyageReplayAudit : IDisposable
         _rows.Append(CultureInfo.InvariantCulture, $",{_renderWallMs:F3},{cpu:F3},{draw},{surface}");
     }
 
-    internal void Write(string label)
+    internal void Write(string path)
     {
-        string path = $"user://voyage-audit-{label}.csv";
         using var file = FileAccess.Open(path, FileAccess.ModeFlags.Write)
             ?? throw new System.IO.IOException($"Cannot write {path}: {FileAccess.GetOpenError()}.");
         file.StoreString(_rows.ToString());
