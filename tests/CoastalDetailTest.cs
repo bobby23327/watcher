@@ -10,7 +10,7 @@ public partial class CoastalDetailTest : AsyncSceneTest
 
     protected override async Task RunTest()
     {
-        _station = GD.Load<PackedScene>("res://world/watch_station.tscn").Instantiate<WatchStation>();
+        _station = FormerWatchStation.Create();
         Root.AddChild(_station);
         _details = _station.GetNode<CoastalDetails>("CoastalDetails");
         var parts = _details.GetChildren().Cast<Node3D>().Where(p => p.GetChildCount() > 0).ToArray();
@@ -49,7 +49,7 @@ public partial class CoastalDetailTest : AsyncSceneTest
         Require(steel.IsSupersetOf(new[] { "Hardware", "Rivet", "PaintFlake" }), "Steel connections or coating are missing.");
         var kinds = parts.SelectMany(p => p.GetChildren()).Select(BatchKind).ToHashSet();
         foreach (var kind in Enum.GetNames<Sculpture>().Concat(Enum.GetNames<DetailLayer>()))
-            Require(kinds.Contains(kind), $"Missing {kind} on the production island.");
+            Require(kinds.Contains(kind), $"Missing {kind} on the twin-island fixture.");
         foreach (var id in new[]{"StoneCoursesAndTieBands","Counterforts","LighthouseApron","ServiceRoutes/North",
                      "ServiceRoutes/West","ServiceRoutes/East","ServiceRoutes/South","ServiceRoutes/Dock","PilotsLookoutTrail"})
             Require(parts.Any(p => Matches(p, id) && p.GetChildren().Any(c => BatchKind(c) == "Skirt")), $"Missing visible seam at {id}.");
