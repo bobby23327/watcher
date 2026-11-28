@@ -2,7 +2,7 @@
 
 [ext_resource type="Script" path="res://world/quarters/Quarters.cs" id="controls"]
 
-[ext_resource type="PackedScene" path="res://world/quarters/models/DeckFinishes.glb" id="m1"]
+[ext_resource type="Script" path="res://world/StationDetailModel.cs" id="detail_model"]
 [ext_resource type="PackedScene" path="res://world/quarters/models/TowerDecks.glb" id="m2"]
 [ext_resource type="PackedScene" path="res://world/quarters/models/SpiralStair.glb" id="m3"]
 [ext_resource type="PackedScene" path="res://world/quarters/service_room.tscn" id="m4"]
@@ -13,7 +13,9 @@
 script = ExtResource("controls")
 CoffeeSurface = NodePath("WatchRoom/ObservationDesk/Coffee/LiquidSurface")
 
-[node name="DeckFinishes" parent="." instance=ExtResource("m1")]
+[node name="DeckFinishes" type="Node3D" parent="."]
+script = ExtResource("detail_model")
+ModelPath = "res://world/quarters/models/DeckFinishes.glb"
 
 [node name="Decks" parent="." instance=ExtResource("m2")]
 

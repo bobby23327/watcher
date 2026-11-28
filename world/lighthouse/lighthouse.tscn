@@ -3,9 +3,8 @@
 [ext_resource type="ArrayMesh" path="res://world/lighthouse/models/Shaft.obj" id="1_wall"]
 [ext_resource type="Shader" path="res://world/lighthouse/plaster.gdshader" id="2_plaster"]
 [ext_resource type="PackedScene" path="res://world/lighthouse/models/Masonry.glb" id="3_masonry"]
-[ext_resource type="PackedScene" path="res://world/lighthouse/models/Porch.glb" id="4_porch"]
+[ext_resource type="Script" path="res://world/StationDetailModel.cs" id="detail_model"]
 [ext_resource type="PackedScene" path="res://game/storm_interaction/porch_door.tscn" id="porch_door"]
-[ext_resource type="PackedScene" path="res://world/lighthouse/models/StudyWindow.glb" id="5_window"]
 [ext_resource type="PackedScene" path="res://world/lighthouse/models/Gallery.glb" id="6_gallery"]
 [ext_resource type="PackedScene" path="res://world/lighthouse/models/LanternFrame.glb" id="7_frame"]
 [ext_resource type="ArrayMesh" path="res://world/lighthouse/models/LanternGlass.obj" id="8_glass"]
@@ -20,9 +19,7 @@
 [ext_resource type="ConcavePolygonShape3D" path="res://world/lighthouse/models/GalleryCollision.tres" id="17_deck_collision"]
 [ext_resource type="ConcavePolygonShape3D" path="res://world/lighthouse/models/GlassCollision.tres" id="18_glass_collision"]
 [ext_resource type="PackedScene" path="res://world/lighthouse/models/FilterRack.glb" id="19_filters"]
-[ext_resource type="PackedScene" path="res://world/lighthouse/models/CompassBearings.tscn" id="20_bearings"]
 
-[ext_resource type="PackedScene" path="res://world/lighthouse/models/ServiceWindows.glb" id="22_service"]
 [ext_resource type="ConcavePolygonShape3D" path="res://world/lighthouse/models/StudyWindowCollision.tres" id="23_study"]
 [ext_resource type="ConcavePolygonShape3D" path="res://world/lighthouse/models/PorchCollision.tres" id="24_porch"]
 [ext_resource type="ConcavePolygonShape3D" path="res://world/lighthouse/models/SoffitCollision.tres" id="25_soffit"]
@@ -91,16 +88,22 @@ metadata/detail_finish = "Dressed granite"
 [node name="CoursesArchesAndHoops" type="CollisionShape3D" parent="Shaft/StoneCoursesAndTieBands/Cladding"]
 shape = ExtResource("26_cladding")
 
-[node name="StudyWindow" parent="Shaft" instance=ExtResource("5_window")]
+[node name="StudyWindow" type="Node3D" parent="Shaft"]
+script = ExtResource("detail_model")
+ModelPath = "res://world/lighthouse/models/StudyWindow.glb"
 [node name="StudySash" type="StaticBody3D" parent="Shaft/StudyWindow"]
 [node name="GlassAndRebates" type="CollisionShape3D" parent="Shaft/StudyWindow/StudySash"]
 shape = ExtResource("23_study")
-[node name="ServiceWindows" parent="Shaft" instance=ExtResource("22_service")]
+[node name="ServiceWindows" type="Node3D" parent="Shaft"]
+script = ExtResource("detail_model")
+ModelPath = "res://world/lighthouse/models/ServiceWindows.glb"
 [node name="ServiceSashes" type="StaticBody3D" parent="Shaft/ServiceWindows"]
 [node name="GlassAndRebates" type="CollisionShape3D" parent="Shaft/ServiceWindows/ServiceSashes"]
 shape = ExtResource("27_service")
 
-[node name="EntryPorch" parent="." groups=["rain_exterior"] instance=ExtResource("4_porch")]
+[node name="EntryPorch" type="Node3D" parent="." groups=["rain_exterior"]]
+script = ExtResource("detail_model")
+ModelPath = "res://world/lighthouse/models/Porch.glb"
 
 [node name="PorchFittings" type="StaticBody3D" parent="EntryPorch"]
 [node name="ChairAndThreshold" type="CollisionShape3D" parent="EntryPorch/PorchFittings"]
@@ -147,7 +150,9 @@ metadata/fixture_id = &"lighthouse_gallery"
 position = Vector3(0,12.02,3.78)
 
 [node name="LanternRoom" parent="." instance=ExtResource("7_frame")]
-[node name="CompassBearings" parent="LanternRoom" instance=ExtResource("20_bearings")]
+[node name="CompassBearings" type="Node3D" parent="LanternRoom"]
+script = ExtResource("detail_model")
+ModelPath = "res://world/lighthouse/models/CompassBearings.tscn"
 [node name="Glazing" type="MeshInstance3D" parent="LanternRoom" groups=["rain_exterior"]]
 mesh = ExtResource("8_glass")
 material_override = SubResource("Glazing")

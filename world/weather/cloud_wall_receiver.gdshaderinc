@@ -3,11 +3,11 @@ uniform vec3 cloud_wall_light_carriers = vec3(1.0);
 uniform vec3 cloud_wall_moon_direction = vec3(0.0, -1.0, 0.0);
 
 float surface_directional_transmission(vec3 surface_m, vec3 to_sun) {
-	if (cloud_wall_front.w <= 0.0) { return solar_cloud_transmission(surface_m, to_sun); }
-	if (to_sun.y <= 0.0) {
+	bool wall_active = cloud_wall_front.w > 0.0;
+	if (wall_active && to_sun.y <= 0.0) {
 		return wall_beam_transmission(surface_m, cloud_wall_moon_direction) / cloud_wall_light_carriers.y;
 	}
-	return solar_cloud_transmission(surface_m, to_sun) / cloud_wall_light_carriers.x;
+	return solar_cloud_transmission(surface_m, to_sun) / (wall_active ? cloud_wall_light_carriers.x : 1.0);
 }
 
 float wall_horizon_transmission(vec3 surface_m, vec3 direction, float local_skylight) {

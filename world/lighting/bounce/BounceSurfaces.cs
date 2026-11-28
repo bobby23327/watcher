@@ -60,6 +60,8 @@ internal static class BounceSurfaces
     {
         var building = GD.Load<PackedScene>(scene).Instantiate<Node3D>();
         building.Transform = footing;
+        foreach (var node in building.FindChildren("*", "Node3D", true, false))
+            if (node is StationDetailModel detail) detail.LoadImmediately();
         foreach (var path in paths)
             CopyStructure(building.GetNode<Node3D>(path), stage);
         building.Free();

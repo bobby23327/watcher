@@ -55,6 +55,8 @@
 
 在墙内，主云底下方有断续向下探到约 30–100 m 的碎云。更低处有紧贴海面的雾舌、约 4–14 m 的雾带，以及局部抬高到约 28 m 的雾卷。贴水雾层使用海图坐标平流。它们进入现有近景体积雾，受到灯塔、船灯、雷闪与遮蔽影响，经过船舷和近岸时可看见雾团在光束里横移。[低雾密度](../../world/weather/fog/shelf_mist_density.gdshaderinc) · [同机位对照](../tasks/cloud-wall-refinement.md)
 
+晴空、云墙和雷暴共用一处低云采样调用。按距离遍历雷暴与云墙之间的各段，普通云、碎云和乳状云在同一采样循环内选择各自的步长。这减少了着色器编译器内联时重复生成的密度与照明代码，采样位置和遮挡仍按各段的位置计算。[云带采样](../../world/weather/maritime_sky.gdshaderinc) · [雷暴与云墙排序](../../world/weather/storm_cell_layers.gdshaderinc) · [启动复测](../tasks/startup-shader-compilation-2026-11-28.md)
+
 ## 天空、云影和倒影的关系
 
 | 输出 | 输入与更新 | 影响范围 |

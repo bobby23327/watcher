@@ -180,22 +180,6 @@ float pendant_step_km(vec3 p, float distance_km, vec3 ray, float deck_step_km) {
 	return step_km;
 }
 
-vec4 march_pendants(vec3 eye, vec3 ray, CloudBand band, CloudLighting light) {
-	vec4 layer = vec4(0.0);
-	float along = band.distances.x;
-	float deck_step_km = max(band.target_step_km, (band.distances.y - along) / band.step_limits.y);
-	while (along < band.distances.y) {
-		vec3 edge = cloud_sample_position(eye, ray, along, cloud_drift_km());
-		float step_km = min(band.distances.y - along, pendant_step_km(edge, along, ray, deck_step_km));
-		float midpoint = along + 0.5 * step_km;
-		vec3 p = cloud_sample_position(eye, ray, midpoint, cloud_drift_km());
-		layer += (1.0 - layer.a) * cloud_sample_light(p, eye + ray * midpoint, midpoint, step_km, band.haze_per_km, light);
-		if (layer.a > 0.992) { break; }
-		along += step_km;
-	}
-	return layer;
-}
-
 vec4 march_cloud_band(vec3 eye_km, vec3 ray, CloudBand band, float offset, CloudLighting light) {
 #ifdef CLOUD_COMPUTE
 	// At grazing angles, large shifts along each step make distant cloud edges shimmer between checkerboard phases.
@@ -205,13 +189,24 @@ vec4 march_cloud_band(vec3 eye_km, vec3 ray, CloudBand band, float offset, Cloud
 	float span = band.distances.y - band.distances.x;
 	int steps = int(clamp(ceil(span / band.target_step_km), band.step_limits.x, band.step_limits.y));
 	float stretch = max(0.0, 1.0 - band.target_step_km * float(steps) / span);
+	float along = band.distances.x;
+	float deck_step_km = max(band.target_step_km, span / band.step_limits.y);
 	vec2 drift = cloud_drift_km();
 	vec4 layer = vec4(0.0);
-	for (int i = 0; i < steps; i++) {
-		vec2 interval = cloud_step_interval(i, steps, span, stretch);
-		float distance_km = band.distances.x + mix(interval.x, interval.y, offset);
+	for (int i = 0; band.pendants ? along < band.distances.y : i < steps; i++) {
+		float distance_km, step_km;
+		if (band.pendants) {
+			vec3 edge = cloud_sample_position(eye_km, ray, along, drift);
+			step_km = min(band.distances.y - along, pendant_step_km(edge, along, ray, deck_step_km));
+			distance_km = along + 0.5 * step_km;
+			along += step_km;
+		} else {
+			vec2 interval = cloud_step_interval(i, steps, span, stretch);
+			distance_km = band.distances.x + mix(interval.x, interval.y, offset);
+			step_km = interval.y - interval.x;
+		}
 		vec3 p = cloud_sample_position(eye_km, ray, distance_km, drift);
-		layer += (1.0 - layer.a) * cloud_sample_light(p, eye_km + ray * distance_km, distance_km, interval.y - interval.x, band.haze_per_km, light);
+		layer += (1.0 - layer.a) * cloud_sample_light(p, eye_km + ray * distance_km, distance_km, step_km, band.haze_per_km, light);
 		if (layer.a > 0.992) { break; }
 	}
 	return layer;
@@ -223,12 +218,7 @@ vec4 integrate_clouds(vec3 eye_km, vec3 ray, CloudBand band, float offset, Cloud
 	float mist = physical ? 1.0 : marine_haze_visibility(eye_km, ray, band.distances.x);
 	float daylight = cloud_wall_daylight(eye_km.xz + ray.xz * band.distances.x);
 	if (mist <= 0.0) { return vec4(light.haze * daylight, 1.0); }
-	vec4 layer;
-	if (band.pendants) {
-		layer = march_pendants(eye_km, ray, band, light);
-	} else {
-		layer = march_cloud_band(eye_km, ray, band, offset, light);
-	}
+	vec4 layer = march_cloud_band(eye_km, ray, band, offset, light);
 	if (physical) {
 		vec4 air = aerial_perspective(ray, band.distances.x);
 		layer.rgb = layer.rgb * air.a + air.rgb * (layer.a * daylight);
@@ -239,12 +229,11 @@ vec4 integrate_clouds(vec3 eye_km, vec3 ray, CloudBand band, float offset, Cloud
 }
 
 vec4 composite_cloud_bands(vec3 eye, vec3 ray, CloudLighting light, CloudBand deck, CloudBand scud, float offset) {
-	vec4 color = vec4(0.0);
-	if (scud.distances.y > scud.distances.x && deck.distances.x < scud.distances.x && deck.distances.y > scud.distances.y) {
+	bool split_deck = scud.distances.y > scud.distances.x && deck.distances.x < scud.distances.x && deck.distances.y > scud.distances.y;
+	CloudBand near_deck = deck;
+	if (split_deck) {
 		// A grazing ray can leave the deck, cross the fragments, then re-enter the deck beyond them.
-		CloudBand near_deck = deck;
 		near_deck.distances.y = scud.distances.x;
-		color = integrate_clouds(eye, ray, near_deck, offset, light);
 		deck.distances.x = scud.distances.y;
 	}
 	CloudBand near_band = scud;
@@ -253,8 +242,17 @@ vec4 composite_cloud_bands(vec3 eye, vec3 ray, CloudLighting light, CloudBand de
 		near_band = deck;
 		far_band = scud;
 	}
-	color += (1.0 - color.a) * integrate_clouds(eye, ray, near_band, offset, light);
-	if (color.a < 0.992) { color += (1.0 - color.a) * integrate_clouds(eye, ray, far_band, 1.0 - offset, light); }
+	// Keep the light marcher at one call site for shader compilers that inline every call.
+	vec4 color = vec4(0.0);
+	for (int i = split_deck ? -1 : 0; i < 2; i++) {
+		CloudBand band = near_band;
+		if (i < 0) { band = near_deck; }
+		if (i == 1) {
+			if (!(color.a < 0.992)) { break; }
+			band = far_band;
+		}
+		color += (1.0 - color.a) * integrate_clouds(eye, ray, band, i == 1 ? 1.0 - offset : offset, light);
+	}
 	return color;
 }
 
@@ -376,16 +374,14 @@ vec3 clear_sky(vec3 eye_km, vec3 ray, float disks) {
 }
 
 vec4 sky_cloud_layers(vec3 eye_km, vec3 ray, vec2 pixel, float limit_km) {
+	float wall_km = limit_km;
+	vec4 wall = vec4(0.0);
 	if (cloud_wall_front.w > 0.0) {
-		float wall_km;
-		vec4 wall = cloud_wall_layer(eye_km, ray, limit_km, wall_km);
-		vec4 clouds = maritime_clouds(eye_km, ray, pixel, limit_km, wall, wall_km);
-		float rain_limit = wall.a >= 0.992 ? min(limit_km, wall_km) : limit_km;
-		vec4 curtain = storm_curtain(eye_km, ray, rain_limit);
-		return curtain + clouds * (1.0 - curtain.a);
+		wall = cloud_wall_layer(eye_km, ray, limit_km, wall_km);
 	}
-	vec4 clouds = maritime_clouds(eye_km, ray, pixel, limit_km);
-	vec4 curtain = storm_curtain(eye_km, ray, limit_km);
+	vec4 clouds = maritime_clouds(eye_km, ray, pixel, limit_km, wall, wall_km);
+	float rain_limit = wall.a >= 0.992 ? min(limit_km, wall_km) : limit_km;
+	vec4 curtain = storm_curtain(eye_km, ray, rain_limit);
 	return curtain + clouds * (1.0 - curtain.a);
 }
 

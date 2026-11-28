@@ -24,7 +24,7 @@ public partial class Main
     private bool DebugFlightActive => _debugCameraActive && IsInstanceValid(DebugCamera) && DebugCamera.IsFlying;
     private DebugCameraShortcuts CameraShortcuts => _debugShortcuts ??= new(DebugCameraShortcutsPath);
 
-    public override void _EnterTree()
+    private void BeginDebugTools()
     {
         if (!CanUseDebugTools) return;
         DebugLog = new RuntimeDebugLog();

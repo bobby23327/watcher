@@ -2,7 +2,7 @@
 
 [ext_resource type="PackedScene" path="res://world/instruments/models/mirror_footing.glb" id="1"]
 [ext_resource type="PackedScene" path="res://world/instruments/models/reflector.glb" id="2"]
-[ext_resource type="PackedScene" path="res://world/instruments/models/salt_bloom.glb" id="3"]
+[ext_resource type="Script" path="res://world/StationDetailModel.cs" id="detail_model"]
 
 [ext_resource type="Script" path="res://world/instruments/AcousticMirror.cs" id="4"]
 
@@ -19,9 +19,11 @@ rotation = Vector3(-0.1222, 0, 0)
 [node name="AcousticReflector" parent="AzimuthAndDepression" instance=ExtResource("2")]
 position = Vector3(0, 0.02, -1.42)
 
-[node name="SaltBloom" parent="AzimuthAndDepression" instance=ExtResource("3")]
+[node name="SaltBloom" type="Node3D" parent="AzimuthAndDepression"]
 position = Vector3(0, 0.02, -1.42)
 visible = false
+script = ExtResource("detail_model")
+ModelPath = "res://world/instruments/models/salt_bloom.glb"
 
 [node name="PickupFocus" type="Marker3D" parent="AzimuthAndDepression" groups=["instrument_receivers"]]
 metadata/fixture_id = &"acoustic_probe"
