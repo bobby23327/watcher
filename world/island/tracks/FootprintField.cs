@@ -13,6 +13,7 @@ internal sealed class FootprintField : IDisposable
     private const float SoleRadius = 0.21f;
     private const float FullWashDepth = 0.18f;
     private const float FloodedLifetime = 4.5f;
+    private const string TerrainFrameUniform = "sole_terrain_from_world";
     private struct Print
     {
         internal Vector3 Center;
@@ -20,7 +21,7 @@ internal sealed class FootprintField : IDisposable
         internal bool Tidal;
     }
 
-    private sealed record MaterialState(Variant Cells, Variant Poses, Variant CellMeters, Variant Wash)
+    private sealed record MaterialState(Variant Cells, Variant Poses, Variant CellMeters, Variant Wash, Variant TerrainFromWorld)
     {
         public int Users = 1;
     }
@@ -31,6 +32,8 @@ internal sealed class FootprintField : IDisposable
     private int _next;
     private readonly ImageTexture _grid;
     private readonly ImageTexture _data;
+    private Transform3D _worldFromTerrain = Transform3D.Identity;
+    private Transform3D _terrainFromWorld = Transform3D.Identity;
 
     internal FootprintField()
     {
@@ -48,10 +51,23 @@ internal sealed class FootprintField : IDisposable
             return;
         }
         _materials.Add(surface, new(surface.GetShaderParameter("sole_cells"), surface.GetShaderParameter("sole_poses"),
-            surface.GetShaderParameter("sole_cell_m"), surface.GetShaderParameter("sole_wash_fraction")));
+            surface.GetShaderParameter("sole_cell_m"), surface.GetShaderParameter("sole_wash_fraction"),
+            surface.GetShaderParameter(TerrainFrameUniform)));
         surface.SetShaderParameter("sole_cells", _grid);
         surface.SetShaderParameter("sole_poses", _data);
         surface.SetShaderParameter("sole_cell_m", CellMeters);
+        surface.SetShaderParameter(TerrainFrameUniform, _terrainFromWorld);
+    }
+
+    internal void SetTerrainFrame(Transform3D worldFromTerrain)
+    {
+        if (_worldFromTerrain == worldFromTerrain) return;
+        if (!worldFromTerrain.IsFinite() || Mathf.IsZeroApprox(worldFromTerrain.Basis.Determinant()))
+            throw new ArgumentException("Footprint terrain must have a finite, invertible transform.", nameof(worldFromTerrain));
+        _worldFromTerrain = worldFromTerrain;
+        _terrainFromWorld = worldFromTerrain.AffineInverse();
+        foreach (var surface in _materials.Keys)
+            surface.SetShaderParameter(TerrainFrameUniform, _terrainFromWorld);
     }
 
     internal void Unbind(ShaderMaterial surface)
@@ -67,11 +83,14 @@ internal sealed class FootprintField : IDisposable
         surface.SetShaderParameter("sole_poses", previous.Poses);
         surface.SetShaderParameter("sole_cell_m", previous.CellMeters);
         surface.SetShaderParameter("sole_wash_fraction", previous.Wash);
+        surface.SetShaderParameter(TerrainFrameUniform, previous.TerrainFromWorld);
     }
 
-    internal void Stamp(Vector3 center, Footfall foot, bool tidal)
+    internal void Stamp(Vector3 worldCenter, Footfall foot, bool tidal)
     {
-        var heading = new Vector2(foot.Forward.X, foot.Forward.Z).Normalized();
+        var center = _terrainFromWorld * worldCenter;
+        var localForward = _terrainFromWorld.Basis * foot.Forward;
+        var heading = new Vector2(localForward.X, localForward.Z).Normalized();
         if (!center.IsFinite() || !heading.IsNormalized() || !float.IsFinite(foot.Pace))
             throw new ArgumentException("A footprint needs a finite location, pace and horizontal heading.");
         float pressure = Mathf.Lerp(0.9f, 1.15f, foot.Pace) * (foot.Left ? -1 : 1);
@@ -120,7 +139,10 @@ internal sealed class FootprintField : IDisposable
             var state = _poses.GetPixel(i, 1);
             float previous = mark.Relief;
             if (previous > 0)
-                mark.Relief = Scour(previous, seconds, seaHeight(new Vector2(mark.Center.X, mark.Center.Z)) - mark.Center.Y);
+            {
+                var world = _worldFromTerrain * mark.Center;
+                mark.Relief = Scour(previous, seconds, seaHeight(new Vector2(world.X, world.Z)) - world.Y);
+            }
             if (previous == mark.Relief && state.A == previous) continue;
             _poses.SetPixel(i, 1, state with { B = mark.Relief, A = previous });
             blending |= mark.Relief < previous;

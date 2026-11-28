@@ -2,6 +2,7 @@ uniform sampler2D sole_cells : hint_default_black, filter_nearest, repeat_enable
 uniform sampler2D sole_poses : hint_default_black, filter_nearest, repeat_disable;
 uniform float sole_cell_m = 0.0;
 uniform float sole_wash_fraction = 1.0;
+uniform mat4 sole_terrain_from_world;
 
 // Metres along and across a work boot. Mirroring the arch gives each foot an instep.
 float boot_outline(vec2 p) {
@@ -35,7 +36,8 @@ vec3 boot_relief(vec2 p, float integrity, float pressure, float friability, floa
 vec3 ground_print(vec3 world, bool tidal, float friability, float grain, float pixel_m) {
 	vec3 best = vec3(0.0);
 	if (sole_cell_m <= 0.0 || pixel_m > 0.06) { return best; }
-	vec2 cell = floor(world.xz / sole_cell_m);
+	vec3 terrain = (sole_terrain_from_world * vec4(world, 1.0)).xyz;
+	vec2 cell = floor(terrain.xz / sole_cell_m);
 	int head = int(round(textureLod(sole_cells, (cell + 0.5) / vec2(textureSize(sole_cells, 0)), 0.0).r * 255.0));
 	ivec2 parity = ivec2(cell) & ivec2(1);
 	int link = parity.x + 2 * parity.y;
@@ -43,7 +45,7 @@ vec3 ground_print(vec3 world, bool tidal, float friability, float grain, float p
 		int slot = head - 1;
 		head = int(texelFetch(sole_poses, ivec2(slot, 2), 0)[link]);
 		vec4 pose = texelFetch(sole_poses, ivec2(slot, 0), 0);
-		vec3 delta = world - pose.xyz;
+		vec3 delta = terrain - pose.xyz;
 		if (abs(delta.y) > 0.18 || dot(delta.xz, delta.xz) > 0.0441) { continue; }
 		vec4 state = texelFetch(sole_poses, ivec2(slot, 1), 0);
 		if ((state.w >= 0.0) != tidal) { continue; }

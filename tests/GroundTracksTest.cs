@@ -36,6 +36,7 @@ public partial class GroundTracksTest : AsyncSceneTest
         await CheckPeat();
         await CheckOverlappingCells(beach);
         CheckAdditionalSediment();
+        await CheckOriginShift(beach);
         GD.Print($"Ground tracks passed. Sand mean RGB change fresh={freshDelta:F5}, partly washed={washedDelta:F5}.");
         Quit();
     }
@@ -48,7 +49,7 @@ public partial class GroundTracksTest : AsyncSceneTest
         foreach (var grass in _island.GetNode("Woodland/Grasses").GetChildren().Cast<MultiMeshInstance3D>())
             grass.SetInstanceShaderParameter("environment_seconds", 0f);
         Root.AddChild(_tracks);
-        _tracks.Bind(_island, p => p.Y < _steps[0].Position.Z + 0.5f ? _water : -20);
+        _tracks.Bind(_island, p => p.Y < _steps[0].Position.Z + _island.GlobalPosition.Z + 0.5f ? _water : -20);
         _tracks.SetProcess(false);
         _walker = GD.Load<PackedScene>("res://game/player.tscn").Instantiate<PatrolPlayer>();
         Root.AddChild(_walker);
@@ -170,6 +171,25 @@ public partial class GroundTracksTest : AsyncSceneTest
     private void AdvanceSea(float seconds)
     {
         for (int frame = 0; frame < Mathf.RoundToInt(seconds * 60); frame++) _tracks._Process(1.0 / 60);
+    }
+
+    private async Task CheckOriginShift(Footfall foot)
+    {
+        var shift = new Vector3(-512, 0, -1024);
+        _tracks.Plant(foot);
+        _tracks.EnvironmentRate = 0;
+        _island.Position += shift;
+        _island.ResetPhysicsInterpolation();
+        _tracks._Process(0);
+        Observe(foot.Position + shift);
+        using var rebased = await Capture("sand-rebased");
+        _tracks.EnvironmentRate = 1;
+        AdvanceSea(6);
+        using var washed = await Capture("sand-rebased-washed");
+        float difference = Difference(rebased, washed);
+        if (difference < 0.001f)
+            throw new InvalidOperationException($"The rebased sand print was missing or sampled water at its former position ({difference:F5}).");
+        GD.Print($"Rebased sand mean RGB change after wash={difference:F5}.");
     }
 
     private async Task<Image> Capture(string name = null)

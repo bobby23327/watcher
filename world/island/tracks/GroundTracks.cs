@@ -9,13 +9,13 @@ internal partial class GroundTracks : Node, IEnvironmentPlayback
     private FootprintField _field;
     private readonly record struct Receiver(FootprintSurface Surface, ShaderMaterial Material);
     private readonly Dictionary<Node, Receiver> _surfaces = new();
-    private Node _terrain;
+    private Node3D _terrain;
     private Func<Vector2, float> _seaHeight;
     private float _washClock;
     private bool _blending;
     public float EnvironmentRate { private get; set; } = 1;
 
-    internal void Bind(Node terrain, Func<Vector2, float> seaHeight)
+    internal void Bind(Node3D terrain, Func<Vector2, float> seaHeight)
     {
         ArgumentNullException.ThrowIfNull(terrain);
         ArgumentNullException.ThrowIfNull(seaHeight);
@@ -25,6 +25,7 @@ internal partial class GroundTracks : Node, IEnvironmentPlayback
         _field = new FootprintField();
         _terrain = terrain;
         _seaHeight = seaHeight;
+        _field.SetTerrainFrame(_terrain.GlobalTransform);
         foreach (var receiver in terrain.FindChildren("*", "", true, false).OfType<FootprintSurface>())
             Register(receiver);
         GetTree().NodeRemoved += Forget;
@@ -56,12 +57,17 @@ internal partial class GroundTracks : Node, IEnvironmentPlayback
             receiver = _surfaces[foot.Collider];
         }
         if (receiver.Surface.TryProject(foot.Position, out var mark))
+        {
+            _field.SetTerrainFrame(_terrain.GlobalTransform);
             _field.Stamp(mark, foot, receiver.Surface.Tidal);
+        }
     }
 
     public override void _Process(double delta)
     {
-        if (_terrain == null || EnvironmentRate == 0) return;
+        if (_terrain == null) return;
+        _field.SetTerrainFrame(_terrain.GlobalTransform);
+        if (EnvironmentRate == 0) return;
         _washClock += (float)delta * EnvironmentRate;
         if (_washClock >= WashInterval)
         {
