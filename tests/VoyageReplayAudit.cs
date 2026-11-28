@@ -117,6 +117,25 @@ internal sealed partial class VoyageReplayAudit : IDisposable
         file.StoreString(_rows.ToString());
     }
 
+    internal void DiscardInitialFrames(int count)
+    {
+        if (count == 0) return;
+        int line = 0, start = 0, end = 0, offset = 0;
+        foreach (var chunk in _rows.GetChunks())
+        {
+            foreach (char character in chunk.Span)
+            {
+                offset++;
+                if (character != '\n') continue;
+                if (line == 0) start = offset;
+                if (line++ == count) { end = offset; break; }
+            }
+            if (end != 0) break;
+        }
+        if (end == 0) throw new InvalidOperationException("The frame audit ended before the selected interval.");
+        _rows.Remove(start, end - start);
+    }
+
     private void BoundScene(Node root, string name, bool physics)
     {
         var span = AddSpan(name);
