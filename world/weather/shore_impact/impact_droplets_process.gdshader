@@ -109,11 +109,11 @@ void sample_strike(int index, int entry, vec4 strike, inout mat4 pose, inout vec
     vec4 group = texelFetch(coastal_spray_history, spray_alignment_pixel(cell, slot), 0);
     vec4 selection = texelFetch(crest_selection, ivec2(entry, 1), 0);
     bool aligned = dot(group.xy, group.xy) > 0.5;
-    float seed = aligned ? fract(group.w) : spray_seed(cell, hit.x);
+    float seed = spray_seed(cell, hit.x);
     vec4 random = random_parcel(parcel, cell, hit.x);
     Droplet drop = droplet_properties(strength, random);
     float release = surge_delay(SURGE_LEAD, SURGE_CROWN, seed) + mix(0.10, 0.46, strength) * random.z * random.z;
-    float age = impact_clock - (aligned ? group.z : hit.x) - release;
+    float age = impact_clock - hit.x - release;
     if (age <= 0.0 || age >= drop.lifetime) return;
     weight *= smoothstep(0.0, 1.0, selection.z) * spray_activity;
     weight *= smoothstep(0.0, 0.035, age) * (1.0 - smoothstep(0.60, 1.0, age / drop.lifetime));

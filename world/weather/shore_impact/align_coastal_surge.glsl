@@ -10,9 +10,7 @@ layout(set = 0, binding = 2, rgba32f) uniform image2D history;
 layout(push_constant, std430) uniform Observation { float clock; int count; } frame;
 
 const float CREST_COHERENCE_S = 0.24;
-struct Crest { float birth; int key; float profile; int slot; };
-
-Crest recent_crest(ivec2 pixel) {
+int recent_crest_slot(ivec2 pixel) {
     vec4 hit = imageLoad(impacts, pixel);
     if (hit.z > CREST_ENERGY.x && frame.clock - hit.x <= CREST_COHERENCE_S) {
         for (int slot = 0; slot < SPRAY_HISTORY_SLOTS; slot++) {
@@ -21,10 +19,10 @@ Crest recent_crest(ivec2 pixel) {
             vec4 shore = imageLoad(history, spray_record_pixel(pixel, slot, 1));
             float seed = spray_seed(pixel, hit.x);
             int form = surge_form(SprayStrike(contact, shore), seed);
-            if (form != SURGE_SPILL) return Crest(hit.x, pixel.y * SPRAY_FIELD_SIDE + pixel.x, float(form) + seed, slot);
+            if (form != SURGE_SPILL) return slot;
         }
     }
-    return Crest(0.0, 0, 0.0, -1);
+    return -1;
 }
 
 ivec2 texel(Cell cell) { return ivec2(floor(cell.position + float(SPRAY_FIELD_SIDE) * 0.5)); }
@@ -36,19 +34,17 @@ void main() {
     if (cell.neighbors.x < 0) return;
     ivec2 pixel = texel(cell);
     if (imageLoad(impacts, pixel).x != frame.clock) return;
-    Crest own = recent_crest(pixel);
-    if (own.slot < 0) return;
-    Crest leader = own;
+    int slot = recent_crest_slot(pixel);
+    if (slot < 0) return;
     vec2 outward = cell.outward;
     int members = 1;
     for (int side = 0; side < 2; side++) {
         int other = cell.neighbors[side];
         if (other < 0) continue;
-        Crest crest = recent_crest(texel(cells[other]));
-        if (crest.slot < 0) continue;
+        if (recent_crest_slot(texel(cells[other])) < 0) continue;
         outward += cells[other].outward;
         members++;
-        if (crest.birth < leader.birth || (crest.birth == leader.birth && crest.key < leader.key)) leader = crest;
     }
-    if (members > 1) imageStore(history, spray_alignment_pixel(pixel, own.slot), vec4(normalize(outward), leader.birth, leader.profile));
+    // Nearby impacts share a cliff tangent. Timing and shape belong to the wave reaching each contact.
+    if (members > 1) imageStore(history, spray_alignment_pixel(pixel, slot), vec4(normalize(outward), 0.0, 0.0));
 }

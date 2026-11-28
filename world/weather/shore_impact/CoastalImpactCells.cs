@@ -15,7 +15,9 @@ internal static class CoastalImpactCells
     private const float MinimumCliffGradient = 0.65f;
     private const float CliffProbeInlandMeters = CellMeters * 0.5f;
     private const float MinimumRockFraction = 0.5f;
-    private const float EmitterSpacingMeters = 3.2f;
+    private const float PrimarySpacingMeters = 3.2f;
+    private const float RockSpacingMeters = 1.35f;
+    private const float SameRockFaceCosine = 0.5f;
     private const float MaximumPileSpanMeters = 1.65f;
     private const float MeshWeldMeters = 0.002f;
     private const float FaceProbeMeters = 0.008f;
@@ -31,9 +33,10 @@ internal static class CoastalImpactCells
             throw new ArgumentOutOfRangeException(nameof(rise));
         var contours = ConnectedContours(edges);
         var candidates = new List<CoastalImpactCell>();
-        foreach (var contour in contours) AddContour(candidates, contour, bed, rise);
+        var edgeMidpoints = new List<CoastalImpactCell>();
+        foreach (var contour in contours) AddContour(candidates, edgeMidpoints, contour, bed, rise);
         AddTerrain(candidates, bed, rise);
-        return SpaceEmitters(candidates);
+        return SpaceEmitters(candidates, edgeMidpoints, bed, rise);
     }
 
     private static void AddTerrain(List<CoastalImpactCell> candidates, CoastalBathymetry bed, float rise)
@@ -130,7 +133,8 @@ internal static class CoastalImpactCells
         }
     }
 
-    private static void AddContour(List<CoastalImpactCell> cells, List<Edge> contour, CoastalBathymetry bed, float rise)
+    private static void AddContour(List<CoastalImpactCell> cells, List<CoastalImpactCell> edgeMidpoints,
+        List<Edge> contour, CoastalBathymetry bed, float rise)
     {
         Vector2 low = contour[0].A, high = low;
         var odd = new HashSet<Vector2>();
@@ -150,7 +154,7 @@ internal static class CoastalImpactCells
             AddWet(cells, bed, rise, (low + high) * 0.5f, Vector2.Right, CoastalImpactKind.Pile);
             return;
         }
-        foreach (var edge in contour) AddBarrierFace(cells, bed, rise, edge, contour, closed);
+        foreach (var edge in contour) AddBarrierFace(cells, edgeMidpoints, bed, rise, edge, contour, closed);
     }
 
     private static bool IsInside(Vector2 p, List<Edge> contour)
@@ -164,7 +168,7 @@ internal static class CoastalImpactCells
         return inside;
     }
 
-    private static void AddBarrierFace(List<CoastalImpactCell> cells, CoastalBathymetry bed, float rise, Edge edge,
+    private static void AddBarrierFace(List<CoastalImpactCell> cells, List<CoastalImpactCell> edgeMidpoints, CoastalBathymetry bed, float rise, Edge edge,
         List<Edge> contour, bool closed)
     {
         Vector2 delta = edge.B - edge.A;
@@ -174,11 +178,13 @@ internal static class CoastalImpactCells
         Vector2 outward = delta.Normalized().Orthogonal();
         if (closed && IsInside((a + b) * 0.5f + outward * FaceProbeMeters, contour)) outward = -outward;
         int count = Math.Max(1, Mathf.CeilToInt(a.DistanceTo(b) / CellMeters));
-        for (int i = 0; i < count; i++)
+        // Between two grid-centred samples the exact mesh face also supplies its half-step wet toe.
+        for (int i = 0; i <= 2 * count; i++)
         {
-            var contact = a.Lerp(b, (i + 0.5f) / count);
-            AddWet(cells, bed, rise, contact + outward * WetOffsetMeters, outward, CoastalImpactKind.Rock);
-            if (!closed) AddWet(cells, bed, rise, contact - outward * WetOffsetMeters, -outward, CoastalImpactKind.Rock);
+            var target = (i & 1) == 0 ? edgeMidpoints : cells;
+            var contact = a.Lerp(b, i / (2f * count));
+            AddWet(target, bed, rise, contact + outward * WetOffsetMeters, outward, CoastalImpactKind.Rock);
+            if (!closed) AddWet(target, bed, rise, contact - outward * WetOffsetMeters, -outward, CoastalImpactKind.Rock);
         }
     }
 
@@ -191,52 +197,88 @@ internal static class CoastalImpactCells
         return enter < leave;
     }
 
+    private static bool InField(Vector2 p) => p.X >= -HalfExtentMeters && p.X < HalfExtentMeters
+        && p.Y >= -HalfExtentMeters && p.Y < HalfExtentMeters;
+
     private static void AddWet(List<CoastalImpactCell> cells, CoastalBathymetry bed, float rise,
         Vector2 p, Vector2 outward, CoastalImpactKind kind, Vector2? islet = null)
     {
-        if (p.X < -HalfExtentMeters || p.Y < -HalfExtentMeters || p.X >= HalfExtentMeters || p.Y >= HalfExtentMeters) return;
+        if (!InField(p)) return;
         if (bed.SampleWaterColumn(p, rise).X > 0) cells.Add(new(p, outward, kind, islet));
     }
 
-    private static CoastalImpactCell[] SpaceEmitters(List<CoastalImpactCell> proposals)
+    private static int CompareContacts(CoastalImpactCell a, CoastalImpactCell b)
     {
-        proposals.Sort((a, b) =>
-        {
-            int kind = b.Kind.CompareTo(a.Kind);
-            if (kind != 0) return kind;
-            if (a.Position != b.Position) return a.Position < b.Position ? -1 : 1;
-            if (a.Outward == b.Outward) return 0;
-            return a.Outward < b.Outward ? -1 : 1;
-        });
-        var occupied = new HashSet<Vector2I>();
-        var islets = new HashSet<Vector2>();
-        var buckets = new Dictionary<Vector2I, List<CoastalImpactCell>>();
-        var cells = new List<CoastalImpactCell>();
-        foreach (var cell in proposals)
-        {
-            var texel = (Vector2I)(cell.Position + HalfExtent).Floor();
-            var bucket = (Vector2I)(cell.Position / EmitterSpacingMeters).Floor();
-            if (occupied.Contains(texel) || IsCrowded(cell, bucket, buckets)) continue;
-            if (cell.IsletCenter is Vector2 center && !islets.Add(center)) continue;
-            occupied.Add(texel);
-            if (!buckets.TryGetValue(bucket, out var neighbors)) buckets.Add(bucket, neighbors = []);
-            neighbors.Add(cell);
-            cells.Add(cell);
-        }
-        return cells.ToArray();
+        int kind = b.Kind.CompareTo(a.Kind);
+        if (kind != 0) return kind;
+        if (a.Position != b.Position) return a.Position < b.Position ? -1 : 1;
+        if (a.Outward == b.Outward) return 0;
+        return a.Outward < b.Outward ? -1 : 1;
     }
 
-    private static bool IsCrowded(CoastalImpactCell cell, Vector2I bucket, Dictionary<Vector2I, List<CoastalImpactCell>> buckets)
+    private static CoastalImpactCell[] SpaceEmitters(List<CoastalImpactCell> proposals,
+        List<CoastalImpactCell> edgeMidpoints, CoastalBathymetry bed, float rise)
     {
-        if (cell.Kind == CoastalImpactKind.Pile) return false;
-        for (int z = -1; z <= 1; z++)
-        for (int x = -1; x <= 1; x++)
+        proposals.Sort(CompareContacts);
+        edgeMidpoints.Sort(CompareContacts);
+        // Keep the coarse shoreline contacts as anchors. Add the finer rock toes between them
+        // so filling a gap never moves a beach swash, a pile, or an existing event texel.
+        var selected = new SpacedContacts();
+        foreach (var cell in proposals) selected.Add(cell, PrimarySpacingMeters, 0);
+        foreach (var cell in proposals)
+            if (cell.Kind == CoastalImpactKind.Rock && !cell.IsletCenter.HasValue)
+                selected.FillRock(cell, bed, rise);
+        foreach (var cell in edgeMidpoints) selected.FillRock(cell, bed, rise);
+        return selected.Cells.ToArray();
+    }
+
+    private sealed class SpacedContacts
+    {
+        internal readonly List<CoastalImpactCell> Cells = new();
+        private readonly HashSet<Vector2I> _occupied = new();
+        private readonly HashSet<Vector2> _rings = new();
+        private readonly Dictionary<Vector2I, List<CoastalImpactCell>> _buckets = new();
+
+        private static Vector2I Texel(Vector2 p) => (Vector2I)(p + HalfExtent).Floor();
+        private static Vector2I Bucket(Vector2 p) => (Vector2I)(p / PrimarySpacingMeters).Floor();
+
+        internal void FillRock(CoastalImpactCell cell, CoastalBathymetry bed, float rise)
         {
-            if (!buckets.TryGetValue(bucket + new Vector2I(x, z), out var neighbors)) continue;
-            foreach (var other in neighbors)
-                if (other.Outward.Dot(cell.Outward) >= 0 &&
-                    other.Position.DistanceSquaredTo(cell.Position) < EmitterSpacingMeters * EmitterSpacingMeters) return true;
+            // Around a sharp corner, two real wet toes can land in the same event texel but face different seas.
+            if (_occupied.Contains(Texel(cell.Position)))
+            {
+                if (IsCrowded(cell, Bucket(cell.Position), RockSpacingMeters, SameRockFaceCosine)) return;
+                Vector2 toe = cell.Position + cell.Outward * WetOffsetMeters;
+                if (!InField(toe) || bed.DepthAt(toe, rise) <= 0) return;
+                cell = cell with { Position = toe };
+            }
+            Add(cell, RockSpacingMeters, SameRockFaceCosine);
         }
-        return false;
+
+        internal void Add(CoastalImpactCell cell, float spacing, float minimumFacing)
+        {
+            var texel = Texel(cell.Position);
+            var bucket = Bucket(cell.Position);
+            if (_occupied.Contains(texel) || IsCrowded(cell, bucket, spacing, minimumFacing)) return;
+            if (cell.IsletCenter is Vector2 center && !_rings.Add(center)) return;
+            _occupied.Add(texel);
+            if (!_buckets.TryGetValue(bucket, out var neighbors)) _buckets.Add(bucket, neighbors = []);
+            neighbors.Add(cell);
+            Cells.Add(cell);
+        }
+
+        private bool IsCrowded(CoastalImpactCell cell, Vector2I bucket, float spacing, float minimumFacing)
+        {
+            if (cell.Kind == CoastalImpactKind.Pile) return false;
+            for (int z = -1; z <= 1; z++)
+            for (int x = -1; x <= 1; x++)
+            {
+                if (!_buckets.TryGetValue(bucket + new Vector2I(x, z), out var neighbors)) continue;
+                foreach (var other in neighbors)
+                    if (other.Outward.Dot(cell.Outward) >= minimumFacing && other.Position.DistanceSquaredTo(cell.Position) < spacing * spacing)
+                        return true;
+            }
+            return false;
+        }
     }
 }

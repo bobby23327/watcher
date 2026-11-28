@@ -56,7 +56,9 @@ public partial class ShoreSprayViewTest : AsyncSceneTest
         Paused = false;
     }
 
-    private void SetUpPatrol()
+    protected Ocean PatrolSea => _ocean;
+
+    protected void SetUpPatrol()
     {
         Root.Mode = Window.ModeEnum.Windowed;
         Root.Size = new Vector2I(800, 450);
@@ -346,9 +348,9 @@ public partial class ShoreSprayViewTest : AsyncSceneTest
         return SdrReferenceCapture.Read(Root);
     }
 
-    private async Task Frame() => await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+    protected async Task Frame() => await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
 
-    private async Task ReleaseGame()
+    protected async Task ReleaseGame()
     {
         foreach (AudioStreamPlayer3D voice in _game.FindChildren("*", "AudioStreamPlayer3D", true, false)) voice.Stop();
         foreach (AudioStreamPlayer voice in _game.FindChildren("*", "AudioStreamPlayer", true, false)) voice.Stop();

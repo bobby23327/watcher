@@ -36,6 +36,10 @@ const int SURGE_SPILL = 4;
 const vec2 SPRAY_MIST_RANGE_M = vec2(42.0, 60.0);
 const vec2 SPRAY_DROP_RANGE_M = vec2(19.0, 30.0);
 const vec2 IMPACT_MIST_ENERGY = vec2(0.27, 0.47);
+const int FRINGE_SPLASH_COUNT = 3;
+const vec2 FRINGE_MID_RANGE_M = vec2(43.0, 70.0);
+const vec2 FRINGE_NEAR_RANGE_M = vec2(17.0, 32.0);
+const float FRINGE_MAX_DELAY_S = 0.46;
 
 struct SprayStrike {
     vec4 contact; // Birth time, launch waterline, normalized energy, launch drive in meters.
@@ -112,8 +116,9 @@ int surge_form(SprayStrike strike, float seed) {
     if (strike.shore.w > 0.5) return SURGE_REEF;
     if (strike.shore.z < 2.3 || strike.contact.w < 1.30) return SURGE_SPILL;
     if (strike.shore.y < 0.66) return SURGE_SLANT;
-    bool direct_breaker = strike.shore.y > 0.88 && strike.contact.w > 3.18;
-    if (direct_breaker || (strike.contact.w > 2.94 && seed > 0.28)) return SURGE_CROWN;
+    // Even a head-on crest splits or fans out at individual notches along the same rock face.
+    float fan_share = mix(0.38, 0.22, smoothstep(0.66, 0.95, strike.shore.y));
+    if (strike.contact.w > 2.94 && seed >= fan_share) return SURGE_CROWN;
     return SURGE_FAN;
 }
 
@@ -132,9 +137,32 @@ float spray_duration(int part, float energy, float scale, float seed) {
     return mix(1.22, 4.65, scale) * mix(0.78, 1.15, part == SURGE_LEAD ? seed : 1.0 - seed);
 }
 
+float fringe_seed(int panel, float base_seed) {
+    return fract(base_seed * (17.37 + 9.13 * float(panel)) + float(panel) * 0.618034);
+}
+
+float fringe_visibility(int panel, float distance_m, vec4 contact) {
+    vec2 range_m = panel == FRINGE_SPLASH_COUNT ? FRINGE_NEAR_RANGE_M : FRINGE_MID_RANGE_M;
+    float distance_weight = 1.0 - smoothstep(range_m.x, range_m.y, distance_m);
+    vec2 drive_m = panel == 1 ? vec2(0.12, 0.48) : (panel == 2 ? vec2(0.30, 0.85) : vec2(0.52, 1.18));
+    return distance_weight * smoothstep(drive_m.x, drive_m.y, contact.w) * smoothstep(0.025, 0.18, contact.z);
+}
+
+float fringe_delay(int panel, float seed, float along) {
+    float travel = max(0.0, (panel == 1 ? -1.0 : 1.0) * along);
+    return (panel == FRINGE_SPLASH_COUNT ? 0.12 : 0.035) + 0.18 * seed + 0.16 * travel;
+}
+
+float fringe_duration(int panel, float energy, float seed) {
+    float length_s = mix(0.45, 1.62, energy) * mix(0.82, 1.18, seed);
+    return panel == FRINGE_SPLASH_COUNT ? 0.76 * length_s : length_s;
+}
+
 float spray_retention(vec4 contact, bool pile) {
     if (pile) return spray_duration(SPRAY_RING, contact.z, 0.0, 0.0);
     float end = spray_duration(SPRAY_COLUMN, contact.z, 0.0, 1.0);
+    if (fringe_visibility(1, 0.0, contact) > 0.0)
+        end = max(end, FRINGE_MAX_DELAY_S + fringe_duration(1, contact.z, 1.0));
     if (contact.z > IMPACT_MIST_ENERGY.x)
         end = max(end, IMPACT_MIST_DELAY_S + spray_duration(SPRAY_MIST, contact.z, 0.0, 0.0));
     if (surge_coverage(contact) <= 0.0 && water_body_energy(contact) <= 0.0)

@@ -116,7 +116,7 @@ vec2 sheet_size() {
     if (lane >= SURGE_LEAD) return surge_dimensions();
     float narrow = smoothstep(0.20, 0.79, seed + 0.16 * abs(shore_alignment.x));
     vec2 aspect = mix(vec2(1.26, 0.66), vec2(0.74, 1.25), narrow);
-    return mix(SMALL_COLUMN_SIZE_M, LARGE_COLUMN_SIZE_M, strength) * aspect;
+    return mix(SMALL_COLUMN_SIZE_M, LARGE_COLUMN_SIZE_M, strength) * aspect * shore_alignment.y;
 }
 
 vec3 column_offset(vec2 uv, vec3 outward, mat3 frame, vec3 wind, float age) {
@@ -228,17 +228,18 @@ struct SprayInstance {
     vec4 landing;
 };
 
-vec4 read_spray_alignment(ivec2 pixel, int slot, vec4 contact) {
+vec2 read_spray_alignment(ivec2 pixel, int slot, vec4 contact) {
     ivec2 aligned = spray_alignment_pixel(pixel, slot);
     if (use_spray_history && lane >= SURGE_LEAD && crest_energy(contact) > 0.0 && aligned.y < textureSize(coastal_spray_history, 0).y)
-        return texelFetch(coastal_spray_history, aligned, 0);
-    return vec4(0.0);
+        return texelFetch(coastal_spray_history, aligned, 0).xy;
+    return vec2(0.0);
 }
 
-SprayInstance spray_instance(vec4 custom, int slot, int card) {
+SprayInstance spray_instance(vec4 custom, int slot, int card, int panel) {
     ivec2 pixel = ivec2(floor(custom.xy + float(SPRAY_FIELD_SIDE) * 0.5));
     SprayStrike strike = read_spray_strike(custom, pixel, slot);
     float variation = use_spray_history ? spray_seed(pixel, strike.contact.x) : fract(custom.w + spray_seed(ivec2(0), strike.contact.x));
+    if (panel > 0) variation = fringe_seed(panel, variation);
     int shape = surge_form(strike, variation);
     float scale = surge_scale(strike.contact.w);
     if (lane == SURGE_VEIL) {
@@ -247,18 +248,16 @@ SprayInstance spray_instance(vec4 custom, int slot, int card) {
         return SprayInstance(strike, variation, shape, scale, elapsed,
             clamp(elapsed / landing_mist_duration(scale), 0.0, 1.0), vec2(0.0), landing);
     }
-    float birth = strike.contact.x;
-    vec4 group = read_spray_alignment(pixel, slot, strike.contact);
-    if (dot(group.xy, group.xy) > 0.5) {
-        birth = group.z;
-        shape = int(floor(group.w));
-        variation = fract(group.w);
-    }
+    vec2 aligned_outward = read_spray_alignment(pixel, slot, strike.contact);
     int parent = lane >= SURGE_WATER_BODY ? SURGE_LEAD : lane;
-    float age = impact_clock - birth - surge_delay(parent, shape, variation);
+    float age = impact_clock - strike.contact.x - surge_delay(parent, shape, variation);
     if (lane == SURGE_FOAM_CARD) age -= 0.09 + 0.16 * float(card) + 0.07 * variation;
     float duration = spray_duration(parent, strike.contact.z, scale, variation);
-    return SprayInstance(strike, variation, shape, scale, age, clamp(age / duration, 0.0, 1.0), group.xy, vec4(0.0));
+    if (panel > 0) {
+        age -= fringe_delay(panel, variation, strike.shore.x);
+        duration = fringe_duration(panel, strike.contact.z, variation);
+    }
+    return SprayInstance(strike, variation, shape, scale, age, clamp(age / duration, 0.0, 1.0), aligned_outward, vec4(0.0));
 }
 
 vec3 spray_origin(vec3 base, vec3 vertical, SprayInstance strike) {
@@ -279,6 +278,7 @@ struct SprayDrawPose {
 
 #include "res://world/weather/shore_impact/coastal_spray_rim.gdshaderinc"
 #include "res://world/weather/shore_impact/coastal_spray_body.gdshaderinc"
+#include "res://world/weather/shore_impact/coastal_spray_fringe.gdshaderinc"
 
 vec3 emission_normal(vec2 aligned, vec3 original) {
     if (dot(aligned, aligned) <= 0.5) return normalize(original);
@@ -286,7 +286,7 @@ vec3 emission_normal(vec2 aligned, vec3 original) {
 }
 
 vec3 lapping_column_origin(vec3 origin, vec3 outward, float drive_m) {
-    float fed = 1.0 - smoothstep(0.40, 1.10, drive_m);
+    float fed = 1.0 - smoothstep(1.15, 3.0, drive_m);
     if (!use_spray_history || fed <= 0.0) return origin;
     vec3 coast = (coast_from_world * vec4(origin, 1.0)).xyz;
     // For a short slap the rising face keeps feeding water into the foot throughout the burst.
@@ -295,8 +295,23 @@ vec3 lapping_column_origin(vec3 origin, vec3 outward, float drive_m) {
     vec2 sea_side = (mat3(coast_from_world) * outward).xz;
     coast.xz += sea_side * (fed * clamp(SHORE_SOFT_CONTACT_M.y - gap, 0.0, 0.30));
     float feed = fed * (1.0 - smoothstep(0.68, 1.0, life));
-    coast.y += feed * clamp(spray_water_height(coast.xz) - coast.y, 0.0, 0.85);
+    coast.y += feed * clamp(spray_water_height(coast.xz) - coast.y, 0.0, 2.4);
     return (inverse(coast_from_world) * vec4(coast, 1.0)).xyz;
+}
+
+vec2 sheet_alignment(SprayInstance strike, int panel) {
+    float along = strike.record.shore.x;
+    if (lane != SPRAY_COLUMN) return vec2(along, dot(strike.aligned_outward, strike.aligned_outward));
+    // Columns use the curtain alignment channel for their own projected size.
+    if (panel == 0) return vec2(along, 1.0);
+    float size = panel == FRINGE_SPLASH_COUNT ? mix(0.46, 0.66, strike.seed) : mix(0.67, 0.95, strike.seed);
+    return vec2(clamp(along + (strike.seed - 0.5) * 0.55, -1.0, 1.0), size);
+}
+
+vec4 spray_nozzle(vec3 origin, vec3 outward, SprayInstance strike, int panel) {
+    if (panel > 0) return fringe_contact(origin, outward, panel, strike.seed, strike.record.contact.w, strike.record.shore.x);
+    if (lane == SPRAY_COLUMN) origin = lapping_column_origin(origin, outward, strike.record.contact.w);
+    return vec4(origin, 1.0);
 }
 
 // Each patch follows a different parcel on the crest. Only its thin spray fringe turns toward the eye.
@@ -327,10 +342,8 @@ SprayDrawPose project_mist(MistPose mist, vec2 uv, mat3 frame, mat4 view, mat4 p
     return SprayDrawPose(clip, point, axes, mist.radii, vec4(center, mist.center.y - mist.loft));
 }
 
-SprayDrawPose project_spray(vec3 origin, vec3 shore_normal, SprayInstance strike, inout vec2 mesh_uv, int vertex_id, vec2 cell,
+SprayDrawPose project_spray(vec3 origin, vec3 outward, SprayInstance strike, inout vec2 mesh_uv, int vertex_id, vec2 cell,
         mat4 view, mat4 inv_view, mat4 projection, mat4 inv_projection) {
-    vec3 outward = emission_normal(strike.aligned_outward, shore_normal);
-    if (lane == SPRAY_COLUMN) origin = lapping_column_origin(origin, outward, strike.record.contact.w);
     mat3 frame = shore_spray_frame(outward);
     if (lane == SURGE_WATER_BODY) return project_water_body(origin, outward, strike.age, vertex_id, frame, view, projection, mesh_uv);
     if (lane == SURGE_FOAM_CARD)
@@ -402,27 +415,33 @@ void vertex() {
         bool crest = packed >= CREST_INSTANCE_BASE;
         int card = (VERTEX_ID - BODY_VERTICES) / 4 - MAX_RIM_DROPS;
         lane = crest ? (VERTEX_ID < BODY_VERTICES ? SURGE_WATER_BODY : (card < 0 ? SURGE_RIM_DROP : SURGE_FOAM_CARD)) : packed % SPRAY_LANES;
-        SprayInstance strike = spray_instance(source.custom, crest ? packed - CREST_INSTANCE_BASE : packed / SPRAY_LANES, card);
+        int panel = use_spray_history && lane == SPRAY_COLUMN ? int(source.custom.w + 0.5) : 0;
+        SprayInstance strike = spray_instance(source.custom, crest ? packed - CREST_INSTANCE_BASE : packed / SPRAY_LANES, card, panel);
         seed = strike.seed;
         form = strike.form;
         life = strike.life;
         strength = strike.record.contact.z;
         throw_scale = strike.scale;
-        shore_alignment = vec2(strike.record.shore.x, dot(strike.aligned_outward, strike.aligned_outward));
+        shore_alignment = sheet_alignment(strike, panel);
         vec3 origin = spray_origin(source.base, MODEL_MATRIX[1].xyz, strike);
         float distance_m = distance(INV_VIEW_MATRIX[3].xyz, origin);
         part_weight = source.weight * spray_part_weight(distance_m, strike.record.contact);
+        if (panel > 0) part_weight *= fringe_visibility(panel, distance_m, strike.record.contact);
         if (strength > 0.0 && part_weight > 0.0 && strike.age >= 0.0 && life < 1.0 && spray_activity > 0.0) {
+            vec3 outward = emission_normal(strike.aligned_outward, source.outward);
+            vec4 nozzle = spray_nozzle(origin, outward, strike, panel);
+            origin = nozzle.xyz;
+            part_weight *= nozzle.w;
             vec2 uv = surge_sheet() ? surge_cutout_uv(VERTEX_ID % SHEET_VERTEX_COUNT) : (lane == SPRAY_COLUMN ? UV : UV2);
-            SprayDrawPose pose = project_spray(origin, source.outward, strike, uv, VERTEX_ID, source.custom.xy, VIEW_MATRIX, INV_VIEW_MATRIX, PROJECTION_MATRIX, INV_PROJECTION_MATRIX);
+            SprayDrawPose pose = project_spray(origin, outward, strike, uv, VERTEX_ID, source.custom.xy, VIEW_MATRIX, INV_VIEW_MATRIX, PROJECTION_MATRIX, INV_PROJECTION_MATRIX);
             UV = uv;
             if (water_sheet() || lane == SURGE_WATER_BODY)
-                UV2.x = crest_lace_layer(source.custom.xy, strike.record.contact.x, lane == SURGE_FOAM_CARD ? card : int(lane == SURGE_FLANK));
+                UV2.x = crest_lace_layer(source.custom.xy, strike.record.contact.x, lane == SURGE_FOAM_CARD ? card : panel + int(lane == SURGE_FLANK));
             sheet_frame = pose.frame;
             spray_uv_or_mist_radii = sheet_or_volume_coordinates(pose.uv_or_radii, origin, distance_m, strike.record.contact, source.custom);
             spray_contact_or_mist_center = pose.contact_or_center;
             VERTEX = pose.view;
-            POSITION = pose.clip;
+            POSITION = part_weight > 0.0 ? pose.clip : CULLED_SPRAY_POSITION;
         }
     }
 }

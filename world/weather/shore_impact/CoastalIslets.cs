@@ -4,7 +4,8 @@ using System.Collections.Generic;
 // A closed dry component has water on every side, so a single strike can wrap around its centre.
 internal sealed class CoastalIslets(CoastalBathymetry bed, float rise)
 {
-    private const int MaxSpanCells = 5;
+    // Larger outcrops have distinct incident and lee faces. Only a compact toe shares one ring.
+    private const int MaxSpanCells = 3;
     private static readonly Vector2I[] Cardinal = [Vector2I.Left, Vector2I.Right, Vector2I.Up, Vector2I.Down];
     private readonly Dictionary<Vector2I, Vector2?> _classified = new();
 

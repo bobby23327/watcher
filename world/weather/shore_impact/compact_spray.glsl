@@ -20,27 +20,17 @@ layout(push_constant, std430) uniform Frame {
 
 const int PILE = 2;
 
-void emit_instance(Cell cell, int key) {
+void emit_instance(Cell cell, int key, int panel) {
     uint index = atomicAdd(instance_count, 1u);
     vec2 n = cell.outward;
     instances[index].row0 = vec4(n.y, 0.0, n.x, cell.position.x);
     instances[index].row1 = vec4(0.0, 1.0, 0.0, 0.0);
     instances[index].row2 = vec4(-n.x, 0.0, n.y, cell.position.y);
-    instances[index].data = vec4(cell.position, float(key), 0.0);
+    instances[index].data = vec4(cell.position, float(key), float(panel));
 }
 
 void emit_sheet(Cell cell, int slot, int lane) {
-    emit_instance(cell, slot * SPRAY_LANES + lane);
-}
-
-vec3 surge_profile(ivec2 pixel, int slot, SprayStrike strike) {
-    float seed = spray_seed(pixel, strike.contact.x);
-    ivec2 aligned = spray_alignment_pixel(pixel, slot);
-    if (aligned.y < imageSize(spray_history).y && crest_energy(strike.contact) > 0.0) {
-        vec4 group = imageLoad(spray_history, aligned);
-        if (dot(group.xy, group.xy) > 0.5) return vec3(group.z, fract(group.w), floor(group.w));
-    }
-    return vec3(strike.contact.x, seed, float(surge_form(strike, seed)));
+    emit_instance(cell, slot * SPRAY_LANES + lane, 0);
 }
 
 bool active_lobe(int lane, float scale, float energy, vec3 profile) {
@@ -53,10 +43,25 @@ bool active_lobe(int lane, float scale, float energy, vec3 profile) {
 void draw_surge(Cell cell, ivec2 pixel, int slot, vec4 contact) {
     if (surge_coverage(contact) <= 0.0) return;
     SprayStrike strike = SprayStrike(contact, imageLoad(spray_history, spray_record_pixel(pixel, slot, 1)));
-    vec3 profile = surge_profile(pixel, slot, strike);
+    float seed = spray_seed(pixel, contact.x);
+    vec3 profile = vec3(contact.x, seed, float(surge_form(strike, seed)));
     float scale = surge_scale(contact.w);
     for (int lane = SURGE_LEAD; lane <= SURGE_FLANK; lane++)
         if (active_lobe(lane, scale, contact.z, profile)) emit_sheet(cell, slot, lane);
+}
+
+void draw_fringe(Cell cell, ivec2 pixel, int slot, vec4 contact, float eye_range, float age, float base_seed) {
+    if (eye_range >= FRINGE_MID_RANGE_M.y || age >= FRINGE_MAX_DELAY_S + fringe_duration(1, contact.z, 1.0)) return;
+    // The first wing has the lowest launch threshold and the widest viewing range.
+    if (fringe_visibility(1, eye_range, contact) <= 0.0) return;
+    float along = imageLoad(spray_history, spray_record_pixel(pixel, slot, 1)).x;
+    for (int panel = 1; panel <= FRINGE_SPLASH_COUNT; panel++) {
+        if (panel > 1 && fringe_visibility(panel, eye_range, contact) <= 0.0) continue;
+        float seed = fringe_seed(panel, base_seed);
+        float elapsed = age - fringe_delay(panel, seed, along);
+        if (elapsed >= 0.0 && elapsed < fringe_duration(panel, contact.z, seed))
+            emit_instance(cell, slot * SPRAY_LANES + SPRAY_COLUMN, panel);
+    }
 }
 
 void draw_strike(Cell cell, ivec2 pixel, int slot) {
@@ -83,6 +88,7 @@ void draw_strike(Cell cell, ivec2 pixel, int slot) {
         float elapsed = age - surge_delay(lane, 0, 0.0);
         if (elapsed >= 0.0 && elapsed < spray_duration(lane, contact.z, 0.0, seed)) emit_sheet(cell, slot, lane);
     }
+    draw_fringe(cell, pixel, slot, contact, eye_range, age, seed);
     draw_surge(cell, pixel, slot, contact);
 }
 

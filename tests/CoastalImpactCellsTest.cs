@@ -23,6 +23,8 @@ public partial class CoastalImpactCellsTest : AsyncSceneTest
         CheckTerrain(coast, bed);
         CheckIslets(coast);
         CheckBarriers(result);
+        CheckReefFaces();
+        CheckAlongshoreNeighbors();
         edges.Reverse();
         Require(result.SequenceEqual(CoastalImpactCells.Build(bed, TideM, edges)), "Mesh order changed emitter assignments.");
         Require(result.All(c => bed.SampleWaterColumn(c.Position, TideM).X > 0), "A candidate sits on dry terrain.");
@@ -73,6 +75,57 @@ public partial class CoastalImpactCellsTest : AsyncSceneTest
         Require(wall.Length > 3 && wall.All(c => c.Kind == CoastalImpactKind.Rock), "The long wall was lost or treated as piles.");
         Require(wall.All(c => (c.Position - Wall).Dot(c.Outward) > 0), "A wall normal faces the solid interior.");
         Require(wall.Any(c => c.Outward.Y > 0.9f) && wall.Any(c => c.Outward.Y < -0.9f), "One face of the wall is missing.");
+        CheckWallCoverage(wall, 1);
+        CheckWallCoverage(wall, -1);
+    }
+
+    private static void CheckWallCoverage(CoastalImpactCell[] wall, float facing)
+    {
+        var stations = wall.Where(c => c.Outward.Y * facing > 0.9f).Select(c => c.Position.X).Order().ToArray();
+        float widestGap = stations.Zip(stations.Skip(1), (left, right) => right - left).Max();
+        Require(widestGap <= 2.1f, $"A straight wet rock face has a {widestGap:F2} m hole between contacts.");
+    }
+
+    private static void CheckAlongshoreNeighbors()
+    {
+        var line = Enumerable.Range(0, 7).Select(i => new CoastalImpactCell(new Vector2(2 * i, 0), Vector2.Down, CoastalImpactKind.Rock)).ToArray();
+        var links = CoastalSurgeNeighbors.Build(line);
+        Require(links[0] == new Vector2I(1, -1) && links[^1] == new Vector2I(line.Length - 2, -1),
+            "A shoreline endpoint needs its sole neighbor in the first slot.");
+        for (int i = 1; i < line.Length - 1; i++)
+            Require(links[i] == new Vector2I(i - 1, i + 1), "A continuous rock face was split into isolated groups.");
+        var bank = new[] { line[0], line[2], line[1] with { Position = new(0, 0.9f), Outward = Vector2.Up } };
+        Require(CoastalSurgeNeighbors.Build(bank)[2] == CoastalSurgeNeighbors.Isolated, "A narrow inlet connected opposing banks.");
+        var pile = CoastalSurgeNeighbors.Build([line[0], line[1] with { Kind = CoastalImpactKind.Pile }, line[2]]);
+        Require(pile[0].X == 2 && pile[2].X == 0 && pile[1] == CoastalSurgeNeighbors.Isolated,
+            "A pier post should retain its own ring without severing the rock bank behind it.");
+        var bend = CoastalSurgeNeighbors.Build([line[0] with { Outward = new Vector2(-0.51f, 0.86f).Normalized() },
+            line[1] with { Position = new(1.45f, 0.09f), Outward = new Vector2(0.45f, 0.89f).Normalized() }]);
+        Require(bend[0].X == 1 && bend[1].X == 0, "A short, curved section of the same rocky bank lost its neighbor.");
+        foreach (var interruption in new[] { line[1] with { Kind = CoastalImpactKind.Beach },
+            line[1] with { IsletCenter = new Vector2(2, 0.5f) }, line[1] with { Outward = Vector2.Up } })
+            Require(CoastalSurgeNeighbors.Build([line[0], interruption, line[2]]).All(v => v == CoastalSurgeNeighbors.Isolated),
+                "A breaking rock face crossed an intervening shoreline feature.");
+    }
+
+    private static void CheckReefFaces()
+    {
+        const int side = 32;
+        using var grid = new CoastSurveyGrid { Size = Vector2I.One * side, CellMeters = 1 };
+        using var soundings = Image.CreateEmpty(side, side, false, Image.Format.Rgbah);
+        using var shore = Image.CreateEmpty(side, side, false, Image.Format.Rh);
+        soundings.Fill(new Color(0.12f, 1, 0));
+        var rock = new Color(0, 1, 0);
+        soundings.FillRect(new Rect2I(6, 8, 2, 2), rock);
+        soundings.FillRect(new Rect2I(20, 16, 5, 3), rock);
+        using var definition = new CoastSurveyDefinition { Grid = grid, Soundings = soundings, ShoreDistance = shore };
+        var cells = CoastalImpactCells.Build(new CoastalBathymetry(definition), 0, []);
+        var pebble = cells.Where(c => c.Position.X < 0).ToArray();
+        var ledge = cells.Where(c => c.Position.X > 0).ToArray();
+        Require(pebble.Length == 1 && pebble[0].IsletCenter.HasValue, "A two-metre reef should keep a single wraparound impact.");
+        Require(ledge.All(c => c.Kind == CoastalImpactKind.Rock && !c.IsletCenter.HasValue)
+            && ledge.Any(c => c.Outward.Y > 0.8f) && ledge.Any(c => c.Outward.Y < -0.8f),
+            "The faces of a five-metre reef must respond independently to a wave from either side.");
     }
 
     private static void CheckIslets(CoastalImpactCell[] coast)

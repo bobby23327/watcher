@@ -43,6 +43,8 @@ public partial class ShoreImpactTest : AsyncSceneTest
             await CheckCoherentCrest();
             await CheckSurgeLanding();
             await CheckRockLaps();
+            await CheckMaturingCrest();
+            await CheckTravellingRockFace();
         }
         await DrawFrame();
         GD.Print("Coastal impacts passed crest, exposure, cooldown, overlapping spray histories, resurvey and clock reset checks.");
@@ -195,10 +197,11 @@ public partial class ShoreImpactTest : AsyncSceneTest
         Check(Read(Exposed).R == first, "Receding water emitted a new strike.");
         await Step(TroughHeight, CrestHeight);
         Check(Read(Exposed).R == first, "A second strike broke the cell cooldown.");
-        await Step(CrestHeight, TroughHeight, 1.6f);
+        await Step(CrestHeight, TroughHeight, 0.5f);
         await Step(TroughHeight, CrestHeight);
         Check(Read(Exposed).R > first, "A rearmed cell missed the next crest.");
         first = Read(Exposed).R;
+        await Step(CrestHeight, CrestHeight + 0.001f);
         await Step(CrestHeight, CrestHeight * 2, 1.6f);
         Check(Read(Exposed).R == first, "A continuous rising face emitted twice after cooldown.");
     }
@@ -339,10 +342,10 @@ public partial class ShoreImpactTest : AsyncSceneTest
         await Step(TroughHeight, CrestHeight * 2);
         using var history = _field.SprayHistory.GetImage();
         var band = Vector2I.Down * (CoastalImpactGpu.Side * CoastalImpactGpu.SprayBands * CoastalImpactGpu.SpraySlots);
-        var phase = history.GetPixelv(Texel(Exposed) + band);
-        Check(phase == history.GetPixelv(Texel(next) + band) && phase.B == _clock,
-            "Adjacent crests did not share their launch phase and baked form.");
-        var facing = new Vector2(phase.R, phase.G);
+        var alignment = history.GetPixelv(Texel(Exposed) + band);
+        Check(alignment == history.GetPixelv(Texel(next) + band) && alignment.B == 0 && alignment.A == 0,
+            "A neighboring crest overrode the local launch time or splash form.");
+        var facing = new Vector2(alignment.R, alignment.G);
         Check(facing.DistanceTo((Exposed.Outward + next.Outward).Normalized()) < 0.001f,
             "The shared curtain did not follow the local cliff tangent.");
         Check(history.GetPixelv(Texel(reef) + band) == default && Read(reef).B > 0,
