@@ -65,13 +65,59 @@ int recent_crest_slot(ivec2 pixel) {
 
 ivec2 texel(Cell cell) { return ivec2(floor(cell.position + float(SPRAY_FIELD_SIDE) * 0.5)); }
 
-void main() {
-    int index = int(gl_GlobalInvocationID.x);
-    if (index >= frame.count) return;
-    Cell cell = cells[index];
-    ivec2 pixel = texel(cell);
-    record_wetting(cell, pixel);
-    if (frame.survey_mode < 0 || cell.neighbors.x < 0) return;
+const vec2 FULL_LAYER_PHASE = vec2(0.20, 0.58);
+const vec2 CROWN_SHARE_REACH_M = vec2(3.8, 9.0);
+
+vec2 airborne_cover(vec4 contact, ivec2 pixel) {
+    float seed = spray_seed(pixel, contact.x);
+    float tall_seed = tall_spray_seed(seed);
+    vec2 delay = vec2(cliff_spume_delay(seed), tall_spray_delay(tall_seed));
+    vec2 duration = vec2(cliff_spume_duration(contact, seed), tall_spray_duration(contact, tall_seed));
+    vec2 life = (frame.clock - contact.x - delay) / duration;
+    vec2 envelope = smoothstep(vec2(0.0), vec2(FULL_LAYER_PHASE.x), life)
+        * (1.0 - smoothstep(vec2(FULL_LAYER_PHASE.y), vec2(1.0), life));
+    return envelope * vec2(cliff_spume_weight(contact, seed), tall_spray_weight(contact));
+}
+
+vec2 nearby_cover(ivec2 pixel, int omit, vec4 source, float gap_squared) {
+    vec2 cover = vec2(0.0);
+    for (int i = 0; i < SPRAY_HISTORY_SLOTS; i++) {
+        if (i == omit) continue;
+        vec4 other = imageLoad(history, spray_record_pixel(pixel, i, 0));
+        if (other.z <= 0.0 || other.w <= TALL_SPRAY_HEIGHT_M.x || frame.clock - other.x >= CLIFF_SPUME_END_S.y) continue;
+        // A new strike may start well below an older high-water mark on the very same cliff.
+        float reach_m = mix(CROWN_SHARE_REACH_M.x, CROWN_SHARE_REACH_M.y, smoothstep(1.35, 4.75, min(source.w, other.w)));
+        float dy = (source.y - other.y) * 0.8;
+        float overlap = 1.0 - smoothstep(0.0, reach_m * reach_m, gap_squared + dy * dy);
+        if (overlap > 0.0) cover += overlap * airborne_cover(other, pixel);
+    }
+    return cover;
+}
+
+void update_crown_overlap(Cell cell, ivec2 pixel) {
+    for (int slot = 0; slot < SPRAY_HISTORY_SLOTS; slot++) {
+        vec4 hit = imageLoad(history, spray_record_pixel(pixel, slot, 0));
+        float age = frame.clock - hit.x;
+        if (hit.z <= 0.0 || hit.w <= 1.35 || age <= 0.0 || age >= CLIFF_SPUME_END_S.y) continue;
+        vec2 cover = nearby_cover(pixel, slot, hit, 0.0);
+        for (int side = 0; side < 2; side++) {
+            int index = cell.neighbors[side];
+            if (index < 0) continue;
+            Cell neighbor = cells[index];
+            vec2 gap = cell.position - neighbor.position;
+            cover += nearby_cover(texel(neighbor), -1, hit, dot(gap, gap));
+        }
+        // The broad mist and tall liquid tongues share some projected water, but the two optical depths differ.
+        vec2 excess = vec2(dot(cover, vec2(1.0, 0.40)), dot(cover, vec2(0.45, 0.72)))
+            * smoothstep(1.35, 2.65, hit.w);
+        ivec2 at = spray_alignment_pixel(pixel, slot);
+        vec4 old = imageLoad(history, at);
+        if (any(notEqual(excess, old.zw))) imageStore(history, at, vec4(old.xy, excess));
+    }
+}
+
+void align_new_crest(Cell cell, ivec2 pixel) {
+    if (cell.neighbors.x < 0) return;
     if (imageLoad(impacts, pixel).x != frame.clock) return;
     int slot = recent_crest_slot(pixel);
     if (slot < 0) return;
@@ -86,4 +132,15 @@ void main() {
     }
     // Nearby impacts share a cliff tangent. Timing and shape belong to the wave reaching each contact.
     if (members > 1) imageStore(history, spray_alignment_pixel(pixel, slot), vec4(normalize(outward), 0.0, 0.0));
+}
+
+void main() {
+    int index = int(gl_GlobalInvocationID.x);
+    if (index >= frame.count) return;
+    Cell cell = cells[index];
+    ivec2 pixel = texel(cell);
+    record_wetting(cell, pixel);
+    if (frame.survey_mode < 0 || (cell.kind != 1 && cell.kind != 3)) return;
+    align_new_crest(cell, pixel);
+    update_crown_overlap(cell, pixel);
 }

@@ -40,6 +40,7 @@ public partial class ShoreImpactTest : AsyncSceneTest
             await CheckClockReset();
             await CheckSpillingBeachPacket();
             await CheckCoherentCrest();
+            await CheckCrownSharing();
             await CheckSurgeLanding();
             await CheckRockLaps();
             await CheckMaturingCrest();
@@ -461,6 +462,36 @@ public partial class ShoreImpactTest : AsyncSceneTest
     }
 
     private async Task DrawFrame() => await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+
+    private async Task CheckCrownSharing()
+    {
+        ConfigureWater();
+        var adjacent = Exposed with { Position = Exposed.Position + 2f * Vector2.Down };
+        var isolated = Exposed with { Position = Exposed.Position + 14f * Vector2.Down };
+        _field.Rebuild([Exposed, adjacent, isolated]);
+        Vector2 Overlap(Image image, CoastalImpactCell cell)
+        {
+            int alignment = CoastalImpactGpu.Side * CoastalImpactGpu.SpraySlots * CoastalImpactGpu.SprayBands;
+            var group = image.GetPixelv(Texel(cell) + Vector2I.Down * alignment);
+            return new(group.B, group.A);
+        }
+        foreach (float height in new[] { 3.0f, 1.10f })
+        {
+            _clock = 0;
+            await Step(0, 0, activity: 0);
+            await Step(TroughHeight, height);
+            await Step(0, 0, elapsed: 0.7f);
+            using var frame = _field.SprayHistory.GetImage();
+            var shared = Overlap(frame, Exposed);
+            Check(ReadSpray(isolated)[0].Contact.B > 0 && Overlap(frame, isolated) == Vector2.Zero,
+                "An isolated crest must keep its original optical depth.");
+            Check(height < 1.35f ? shared == Vector2.Zero : shared.X > 0.25f && shared.Y > 0.25f,
+                $"Unexpected overlapping crown optical depth at {height:F2} m: {shared}.");
+            await Step(0, 0, elapsed: 0.04f);
+            using var next = _field.SprayHistory.GetImage();
+            Check(Overlap(next, Exposed).DistanceTo(shared) < 0.20f, "A single coastal sample jumped in density.");
+        }
+    }
 
     private async Task CheckCoherentCrest()
     {

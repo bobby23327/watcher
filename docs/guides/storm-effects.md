@@ -51,6 +51,8 @@ FLIP 水柱、主水帘、侧帘与浪冠飞沫分别绕自己的水体锚点朝
 
 局部密度场注入时沿浪向和切向卷曲雾团。椭球路径在视距 34 m 内取 8 个样本，远处取 4 个，复用体积云的时空蓝噪声错开采样点。两次沿光向的密度取样、双瓣相函数和岩面遮蔽共同控制背光亮边与贴壁暗部。`ShoreVolumeRender` 加 `--capture-optics` 可在 `.godot/shore-optics-validation/fixture/` 输出同波相的水体正面、背面、侧面和俯视图，以及碎滴、液丝和余雾照明对照。[椭球积分](../../world/weather/shore_impact/coastal_spray_mist.gdshaderinc) · [图形回归](../../tests/ShoreVolumeRender.gd)
 
+密集拍岸时，同一岩面上位置、高度和浪龄相近的高水舌及雾冠共享覆盖区内的浓度。主水帘与侧帘保留各自的亮部。宽帘朝向相机时，连着岩脚的部分沿海侧展开。全分辨率水帘用烘焙厚度计算岩石前可见水体的比例，半分辨率沿用逐样本深度合成。[相邻浪冠计算](../../world/weather/shore_impact/align_coastal_surge.glsl) · [实景对照](../tasks/shore-spray-cliff-contact.md)
+
 ## 水线、湿膜与玩家风暴镜头
 
 岩壁、防波堤和码头模型按每道浪实际接触时的水线留下湿痕。水从撞点向两侧和高处传播，先有飞沫，再逐渐吸水变深。贴面的流动水膜先退，残余潮痕按浪钟在 15 秒内干燥。后续低浪只补湿它能抵达的位置，高水痕继续原来的干燥过程。岩点与桩脚使用已起喷的接触记录，沙岸使用实际冲岸事件。[湿痕材质](../../world/weather/shore_impact/coast_wet_surface.gdshaderinc) · [同帧实景对照](../tasks/shore-wet-mark-timing.md)

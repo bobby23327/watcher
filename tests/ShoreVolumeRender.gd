@@ -8,6 +8,7 @@ const FRONT_PLATE := 1.5
 const BACK_PLATE := 7.5
 const MIN_DEPTH_SPAN := 0.05
 const MAX_DEPTH_SPAN := 0.5
+const CROWN_PLATE_RANGE_M := Vector2(20.0, 45.0)
 const TEST_ENERGY := 0.83
 const TEST_AGE := 0.86
 const MIST_LANE := 2
@@ -377,8 +378,32 @@ func check_surge() -> bool:
 	var forms := await check_surge_forms(bare)
 	var overlap := await check_overlap(bare)
 	var wall := await check_surge_wall(bare)
+	var contact := await check_crown_contact()
 	var feather := await check_surge_root()
-	return lifetime and forms and overlap and wall and feather
+	return lifetime and forms and overlap and wall and contact and feather
+
+
+func check_crown_contact() -> bool:
+	set_surge_environment(spray.material_override as ShaderMaterial)
+	set_surge_history([CROWN], [DEEP_HEAD_ON], [SURGE_LEAD_LANE])
+	eye.set_orthogonal(14.0, 0.05, 64.0)
+	var aim := Vector3(0, 5, 0)
+	eye.look_at_from_position(aim + Vector3.BACK * 32.0, aim)
+	plate.show()
+	move_plate(CROWN_PLATE_RANGE_M.y)
+	spray.hide()
+	var bare := await capture()
+	var background := bare.get_pixel(SIDE / 2, SIDE / 2).get_luminance()
+	spray.show()
+	var open := await surge_at(SURGE_FORM_AGE_S)
+	var patch := brightest_patch(open, background)
+	var full := patch_signal(open, patch, background)
+	var blocked := await sample_at(CROWN_PLATE_RANGE_M.x, patch, background)
+	var first := await depth_at_fraction(0.20, full, patch, background, CROWN_PLATE_RANGE_M)
+	var last := await depth_at_fraction(0.80, full, patch, background, CROWN_PLATE_RANGE_M)
+	plate.hide()
+	print("Dense crown at opaque rock: open %.3f, blocked %.3f, 20–80%% over %.3f m." % [full, blocked, last - first])
+	return full > 0.10 and absf(blocked) < 0.01 and last - first > 0.35
 
 
 func set_surge_environment(material: ShaderMaterial) -> void:
