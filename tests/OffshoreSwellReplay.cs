@@ -54,8 +54,11 @@ public partial class OffshoreSwellReplay : Node
         {
             if (IsInstanceValid(_game))
             {
+                RenderingServer.ViewportSetMeasureRenderTime(Root.GetViewportRid(), false);
+                RenderingServer.ForceSync();
                 _game.QueueFree();
                 await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                await DrawFrame();
                 RenderingServer.ForceSync();
             }
             GetTree().Quit(status);

@@ -39,6 +39,7 @@
 | 海上读档到油门响应 | [WatchOffshoreResumeTest.cs](../../tests/WatchOffshoreResumeTest.cs) 经正式入口恢复外海驾驶存档，记录落位、首次提交、首个可操作画面和实际 W 油门响应。用 `-- --render-stages --observe-stream` 查看首帧渲染阶段和随后十秒的分批流送，`--quay` 用相同画质采港湾对照。[海上读档实测](../tasks/open-water-startup-2026-11-28.md) |
 | 常态走路、静海、暴雨整帧与尾部 | [PatrolFrameAudit.gd](../../tests/PatrolFrameAudit.gd) 保存帧和事件；用 [measure_patrol_pair.ps1](../../tools/measure_patrol_pair.ps1) 做 A1/B1/B2/A2 对照，或用 [compare_patrol_frames.ps1](../../tools/compare_patrol_frames.ps1) 重算样本。[帧时审计](../tasks/performance-audit-2026-11-25.md) · [1× 行走尾部](../tasks/walk-tail-summary-2026-11-25.md) |
 | 群岛航行 1080p60 全程与固定机位 | Release 导出包 `-- voyage-replay`（含 `probe`、`look-ashore`、`audit`、`without-paint`），详见[群岛航行回归](voyage.md#回归) · [航行性能实录](../tasks/voyage-north-reach.md) |
+| 384 与 512 米涌浪域 | [外海涌浪域回放](#外海涌浪域回放)覆盖灯塔铁廊与工作艇舵位，记录配对画面和整帧时序。 |
 | 20× 暴雨、卷浪提交与物理追帧 | [RealTimeStormCrestGate.gd](../../tests/RealTimeStormCrestGate.gd) 按墙钟验证卷浪与泡沫连续性。[卷浪验收](../tasks/crest-continuity-2026-11-25.md) · [388 件岸物](../tasks/shore-physics-2026-11-25.md) |
 | FFT 耗时、托管分配和快照一致性 | [FFT 数值回归](coast.md#回归) · [快照复用验收](../tasks/fft-snapshot-buffer-2026-11-25.md) · [双级海谱分项测量](../tasks/perf-simulation-nov26.md) |
 | 云合成提交和视口资源 | [CloudBindingReplay.gd](../../tests/CloudBindingReplay.gd) 验证缓存重建、复入树和图像等价。[分配对照](../tasks/perf-render-nov26.md) |
@@ -70,6 +71,19 @@
 Windows 配对采集可用 `-ObserveGpu` 同步记录其他 Godot 进程的 GPU 和 CPU 活动。观察器在游戏启动前就绪，配对工具要求带起止时间的记录覆盖完整采样区间。`-EnforceBudget` 拒绝采样区间内有重叠活动的轮次。
 
 Windows Release 的巡视与港湾回望可用 `voyage-replay budget-10ms walk probe look-ashore home-only audit`。回放固定 1080p、太阳时 15:00，运行正式巡视出生点的步行和驾驶位机位。追加 `squall` 进入暴雨。`scale-75-only` 单独测 75% 3D 比例，保留其他画质设置。`quick-75` 在相同比例下关闭 MSAA，使用半分辨率岸涌、低太阳软阴影和 32×32 雾网格。回放汇总包含超过 10 ms 的帧数，逐帧 CSV 另有渲染提交包络、根视口 CPU 和管线累计计数。[航行回放与导出](voyage.md#release-性能复测与回放参数)
+
+### 外海涌浪域回放
+
+从 worktree 根目录运行 [外海涌浪回放脚本](../../tests/run_offshore_swell_replay.ps1)。默认用原生 1080p、Forward+ D3D12，分别采集灯塔铁廊和工作艇驾驶位下的海风与无风海况。每次指定新的输出目录。
+
+```powershell
+& .\tests\run_offshore_swell_replay.ps1 -Mode capture -OutputDirectory .godot/offshore-capture
+& .\tests\run_offshore_swell_replay.ps1 -Mode timing -OutputDirectory .godot/offshore-timing -Executable .godot/voyage-export/watcher.exe
+```
+
+`-Executable` 选择从同一 worktree 导出的 Windows Voyage 程序。省略该参数时通过 `tools/godot.ps1` 启动工作区版本。两者由正式启动场景识别 `-- offshore-swell-replay`，该参数后接本轮的机位、海况、长度和输出参数。可用 `-Camera lighthouse` 或 `-Camera helm` 选定机位，用 `-Sea breeze` 或 `-Sea no-wind` 选定海况。
+
+截图按 60 Hz 固定模拟步保存三张 PNG 和 `capture.json`，并核对两域的波时、岛时和镜头。帧时按 384 → 512 → 512 → 384 顺序以真实墙钟采集。逐轮 `timing.json` 保存墙钟与根视口 GPU 时间戳，`summary.csv` 列出各轮 P50、P95、P99。每个进程使用独立的设置与存档路径。
 
 ### 常用采帧与后处理脚本
 

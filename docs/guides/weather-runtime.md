@@ -35,10 +35,13 @@ flowchart TD
 | 预览 `WeatherPreset` | 控制台的六种天气快照。每项都有自己的阶段资源，最后一个阶段可一直播放。 |
 | 过程 `WeatherProcess` | 一条按环境秒播放的阶段序列。阶段可独立配置海况、风雨、对流单体、乳状云、开场放电和限时影响。 |
 | 区域背景风雨 | 来自阶段配置及手动风雨通道。全域玩法影响进一步参与区域风计算。 |
+| 远海涌浪 | 阶段的 `Swell` 资源分别指定两个涌源的真北来向、峰值周期、显著波高与峰值方向集中参数。阶段入场时安装一次，调风面板只改变局地风浪。 |
 | 实际风雨 `SampleAt(worldPosition)` | 对给定世界位置叠加单体降雨和玩法影响所得的读数。`Conditions` 是天气节点位置的实测值，`TargetConditions` 是大气通道的目标值，两者可以不同。 |
 | 渲染天气权重 | `Vector2(X, Y)` 分别表示暴雨和异常静海的强度。用于海面、天空、地平线、海鸥和悬停雨滴。 |
 
 风向表示来向，北为 0°、东为 90°，世界 X/Z 分别朝东、朝南。风速使用 m/s（0–40），雨率使用 mm/h（0–100）。玩法事件、站点和受体使用米，云场及单体位置在进入天空计算时换算成公里。[天气状态与采样](../../world/weather/Weather.cs) · [风雨数据](../../world/weather/WeatherProfile.cs) · [风向约定](../../world/weather/wind/HorizontalWind.cs)
+
+海风阶段使用[常态双涌](../../world/weather/processes/swell/sea_breeze.tres)，风暴登陆的接近阶段和乳状云静风前兆使用[前兆涌浪](../../world/weather/processes/swell/prefrontal.tres)。两组资源都能在 Godot Inspector 中编辑。把某个涌源的显著波高设为 0 米即可关闭该源。旧阶段资源按原海况选择默认入射谱，`DeadCalm` 继续由异常权重压低波钟和振幅。普通零风保留阶段配置的远涌。[阶段定义](../../world/weather/processes/WeatherStage.cs) · [海面采样](coast.md)
 
 | 海况 | 默认来风 | 默认雨率 | 空间表现 |
 | --- | --- | --- | --- |

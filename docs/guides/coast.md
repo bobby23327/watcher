@@ -13,7 +13,7 @@
 
 | 视觉来源 | 数据与画法 |
 | --- | --- |
-| 开阔海面形体 | CPU FFT 计算两套 64² 频带，384 m 域负责长涌，80 m 域负责短风浪。按波时 12 Hz 生成快照，上下端点插值，海面顶点与 CPU 水位查询读同源数据。连续跨过预报波时后，仍按顺序准备风况和谱种，等预报入选发布端点时再计算两带。风浪能量、转向惯性和静海权重决定幅度、坡度和移动节奏。岸外抬升默认 18 m，依据离岸距离平滑弯起地平线前的水面。[FFT 海谱](../../world/weather/FftSea.cs) · [海面运行更新](../../world/weather/Ocean.cs) · [海面顶点](../../world/weather/ocean_surface.gdshaderinc) |
+| 开阔海面形体 | 天气阶段给出两个可独立编辑的涌源，共同进入一套 64² 长涌 FFT。80 m 的第二套 64² FFT 负责本地风浪。长涌域在 FFTSea 节点初始化前选择 384 m 或 512 m。按波时 12 Hz 发布上下端点，水面、船体与附属效果共享图集、域长和波时。长涌保持阶段指定的来向，局地转风时新短浪增长、旧短浪衰减。岸外抬升默认 18 m。[谱源与转场](../../world/weather/OffshoreSwellHistory.cs) · [FFT 发布](../../world/weather/FftSea.cs) · [灯塔与驾驶位对照](../tasks/offshore-swell-phase1.md) |
 | 岛近处波形 | 烘焙海床深度、岸坡与模型挡浪场控制浅化、折射、背侧波幅和反射。普通碎浪的浪身、白沫由主海面绘制，沙面材质处理上冲。`ShoreBreakerChart` 沿等相位线生成连续的浪脊条带与着岸泡源；强浪另用 `BeachRollers` MultiMesh 绘制翻卷水唇与落水。风浪卷尖由 `CrestFronts` 追踪，岩壁使用切片水线。[测深](../../world/weather/CoastalBathymetry.cs) · [挡浪](../../world/weather/SwellShelterField.cs) · [卷浪条带](../../world/weather/ShoreBreakerChart.cs) · [翻卷着色](../../world/weather/beach_roller.gdshader) · [实录与回归](../tasks/storm-shore.md) |
 | 波面细节及散射 | 主海面用位移后的位置计算入水吸收和出水消光，以天光、太阳和云影驱动解析单次散射。光程来自受校验的屏幕深度或烘焙海床，入水方向按局地太阳透过率插值。泡沫和夹气沿实际波形分布，背光薄浪峰另有透光。FFT 坡度和风纹的未解析方差并入 GGX 粗糙度，粗糙度同时调节掠射菲涅耳。远处深水趋向散射极限并与天空地平线色融合。[主海面着色器](../../world/weather/ocean.gdshader) · [风纹法线](../../world/weather/wind_sea_face.gdshaderinc) · [海面直射光](../../world/weather/sea_cloud_light.gdshaderinc) · [水体散射](../../world/weather/sea_scattering.gdshaderinc) |
 | 白沫与泡沫保存 | 新生破浪白核、溶入水体的气泡、表面薄膜、轨迹残泡、风列白沫和回流细丝各有贡献。`FoamTransport` 的历史场使白沫随水漂移和衰减，局部岸浪追加源项。近处保留泡核遮阳、溶解泡视差和细丝，远处用像素覆盖近似抑制闪烁；异常静海压低破浪、风纹和泡沫。[海面光学](../../world/weather/ocean.gdshader) · [泡沫历史](../../world/weather/FoamTransport.cs) · [风浪白沫细节](../tasks/storm-foam-optics.md) |
@@ -23,6 +23,8 @@
 | 浅水焦散与潮池 | 沙床接收器从实际波面坡度近似折射聚光，按日照透射、水深和像素尺寸渐退。潮池以 0.25 m 网格烘焙海床和外海连通门槛，运行时更新积水高度与湿度。涌浪越过门槛时重新接入外海浪形与泡沫；退潮后独立池面保留折射、吸收、波纹和湿边。默认宏潮振幅 0.9 m，周期为岛时 12 小时。[浅水焦散](../../world/weather/shallow_caustics.gdshaderinc) · [潮池着色](../../world/island/littoral/tide_pool_surface.gdshader) · [潮池与外海交接](../tasks/tide-pools.md) |
 
 远处网格按顶点间距逐步滤掉短风浪与长涌浪。主海面和航行的深水着色都从同一组 FFT 快照补回网格滤掉、屏幕仍能分辨的坡度，让高处俯看时的远浪依然能分开反光。顶点计算补偿幅度，片元按水深和像素覆盖范围过滤。FFT 图集将两个高度坡度放在同一像素，每个频带只需读取前后两张快照各一次。像素无法再分辨的坡度逐渐并入 GGX 粗糙度。异常静海关闭这项补偿，水面位移及浮力仍使用原来的网格。[海面着色](../../world/weather/ocean.gdshader) · [FFT 图集](../../world/weather/FftSeaSpectrum.cs)
+
+普通零风时，近处和航行远处共享风致坡度增益，两条路径的风纹方差随增益平方下降。云天反射仍随远涌的坡面移动。转风后，近谱峰旧风浪的功率衰减时间常数为 19 环境秒，更高波数可缩短至 7 秒。失去本地风力后，残留方向分布继续传播，短带总方差以 12 环境秒的时间常数衰减。[风浪历史](../../world/weather/WindSeaHistory.cs) · [风纹滤波](../../world/weather/wind_sea_face.gdshaderinc)
 
 落水白沫写入覆盖岸区 256 m 见方的 192² HDR 双缓冲。浪钟推进的每个显示帧都沿水面质点的轨道位移与近岸流速回溯，并沿拉伸方向扩散。浓度下降时，粗细两层 Voronoi 泡壁以不同阈值断开，海水先从泡孔中露出，最后剩下零散的粗泡丝。浪钟冻结时保留同一张历史图。[泡沫输运](../../world/weather/foam_transport.gdshader) · [泡壁侵蚀](../../world/weather/shore_impact/coastal_swash.gdshaderinc)
 
