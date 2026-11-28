@@ -106,10 +106,11 @@ public partial class OilPaintEffect : CompositorEffect
             return;
         for (int view = 0; view < buffers.GetViewCount(); view++)
         {
+            // The snapshot and neighborhood statistics both need the shaft-lit scene.
+            var lens = _gpu.Offshore.PrepareView(buffers, camera, (uint)view, beam, cloudSeconds);
             var source = paint ? SceneCopy(buffers, size) : buffers.GetDepthLayer((uint)view, false);
-            var optics = _gpu.Offshore.Prepare(buffers, camera, (uint)view, beam, cloudSeconds);
             var specular = BindFinishForView(buffers, view, finish, brush);
-            DrawView(buffers, view, source, size, settings, optics, paint, specular, brush);
+            DrawView(buffers, view, source, size, settings, lens, paint, specular, brush);
         }
     }
 
@@ -158,7 +159,7 @@ public partial class OilPaintEffect : CompositorEffect
             frame[BrushSlot] = BrushCode((OilPaintProfile.Algorithm)frame[BrushSlot], frame[RadiusSlot], height);
             if (!PaintEnabled) frame[StrengthSlot] = 0;
             var brush = GetBrushTransition((int)frame[BrushSlot], height, frame[StrengthSlot]);
-            // These air effects add light after the paint pass has sampled the underwater radiance.
+            // The submerged view uses light and scattering from its own optical pass.
             if (_waterEnvironments.Contains(environment)) return (frame, default, _cloudSeconds, FinishConstants() with { NightAdaptation = 0 }, brush);
             if (_storm.X > 0)
             {
@@ -179,7 +180,7 @@ public partial class OilPaintEffect : CompositorEffect
     }
 
     private void DrawView(RenderSceneBuffersRD buffers, int view, Rid source, Vector2I size, float[] parameters,
-        Rid optics, bool paint, Rid specular, OilPaintBrushTransition brush)
+        Rid lens, bool paint, Rid specular, OilPaintBrushTransition brush)
     {
         var target = buffers.GetColorLayer((uint)view, false);
         var groups = new Vector2I(Mathf.CeilToInt((float)size.X / LocalSize), Mathf.CeilToInt((float)size.Y / LocalSize));
@@ -192,7 +193,7 @@ public partial class OilPaintEffect : CompositorEffect
             ? MeasureWindows(buffers, target, inputs, size, radius, parameters[^4..], brush, parameters[DepthGuardSlot] > 0)
             : (inputs, inputs);
         var bindings = Bindings(source, depth, target, boxes, fineBoxes, specular);
-        Dispatch(_gpu.Main.Pipeline, bindings, groups, System.Runtime.InteropServices.MemoryMarshal.AsBytes(parameters.AsSpan()).ToArray(), optics);
+        Dispatch(_gpu.Main.Pipeline, bindings, groups, System.Runtime.InteropServices.MemoryMarshal.AsBytes(parameters.AsSpan()).ToArray(), lens);
     }
 
     private void CopyFrame(Rid target, Rid source, Vector2I groups)
@@ -281,12 +282,12 @@ public partial class OilPaintEffect : CompositorEffect
         Dispatch(pipeline, uniforms, groups, constants);
     }
 
-    private void Dispatch(Rid pipeline, Rid uniforms, Vector2I groups, byte[] constants, Rid optics = default)
+    private void Dispatch(Rid pipeline, Rid uniforms, Vector2I groups, byte[] constants, Rid lens = default)
     {
         var commands = _gpu.Device.ComputeListBegin();
         _gpu.Device.ComputeListBindComputePipeline(commands, pipeline);
         _gpu.Device.ComputeListBindUniformSet(commands, uniforms, (uint)0);
-        if (optics.IsValid) _gpu.Device.ComputeListBindUniformSet(commands, optics, 1);
+        if (lens.IsValid) _gpu.Device.ComputeListBindUniformSet(commands, lens, 1);
         if (constants.Length != 0)
         {
             _gpu.Device.ComputeListSetPushConstant(commands, constants, (uint)constants.Length);

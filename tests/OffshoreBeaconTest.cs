@@ -8,6 +8,9 @@ public partial class OffshoreBeaconTest : AsyncSceneTest
 {
     private const string Output = "res://.godot/offshore-beacon";
     private const float BoatEyeHeight = 3.5f;
+    private const ulong CaptureSeed = 47149;
+    private const float MinimumShaftTintContrast = 0.06f;
+    private const float MaximumNeutralTintFraction = 0.4f;
     private static readonly (float Distance, float Yaw, LighthouseBeacon.BeamQuality Quality)[] SignalViews =
     [
         (1500f, Mathf.Pi, LighthouseBeacon.BeamQuality.High),
@@ -29,17 +32,31 @@ public partial class OffshoreBeaconTest : AsyncSceneTest
         Root.Unresizable = true;
         if (DirAccess.MakeDirRecursiveAbsolute(ProjectSettings.GlobalizePath(Output)) != Error.Ok)
             throw new InvalidOperationException("Cannot create the offshore capture directory.");
+        GD.Seed(CaptureSeed);
         OpenPatrol();
         _game.Station.Clock.SetHour(0);
         _game.Station.Clock.SetRateMultiplier(0);
         _lamp.RotationsPerMinute = 0;
-        _lamp.Rotation = Vector3.Zero;
+        SetBearing(0);
         await Frames(24);
+        await CaptureCoast();
         await CheckOffshore();
+        await CheckShaftPaint();
         if (OS.GetCmdlineUserArgs().Contains("--benchmark")) await Benchmark();
+        await ClosePatrol();
+        Quit();
+    }
+
+    private async Task ClosePatrol()
+    {
         _game.QueueFree();
         await Frames(8);
-        Quit();
+        _game = null;
+        _lamp = null;
+        _camera = null;
+        // Release native wrappers while the renderer can still service finalizers.
+        GC.Collect();
+        GC.WaitForPendingFinalizers();
     }
 
     private void OpenPatrol()
@@ -57,6 +74,15 @@ public partial class OffshoreBeaconTest : AsyncSceneTest
     }
 
     private void Aim(Vector3 position, Vector3 target) => _camera.LookAtFromPosition(position, target, Vector3.Up);
+
+    private void SetBearing(float yaw) => _lamp.GlobalRotation = new Vector3(0, yaw, 0);
+
+    private async Task CaptureCoast()
+    {
+        Aim(_lamp.GlobalPosition + new Vector3(190,18,80), _lamp.GlobalPosition + Vector3.Forward*130);
+        await Capture("coast-off", LighthouseBeacon.BeamQuality.Off);
+        await Capture("coast-high", LighthouseBeacon.BeamQuality.High);
+    }
 
     private Vector3 PlaceSideView()
     {
@@ -84,18 +110,15 @@ public partial class OffshoreBeaconTest : AsyncSceneTest
         await CheckBlocker("occluded");
         await CheckPupil();
         await CheckDistantPupil();
-        Aim(_lamp.GlobalPosition + new Vector3(190,18,80), _lamp.GlobalPosition + Vector3.Forward*130);
-        await Capture("coast-off", LighthouseBeacon.BeamQuality.Off);
-        await Capture("coast-high", LighthouseBeacon.BeamQuality.High);
     }
 
     private async Task CheckLensAndStorm(Color lit, Color baseline)
     {
-        _lamp.RotateY(Mathf.Pi / 2);
+        SetBearing(Mathf.Pi / 2);
         var side = await Capture("single-past", LighthouseBeacon.BeamQuality.High);
         _lamp.OffshoreFaces = LighthouseBeacon.LensFaces.Four;
         var four = await Capture("four-faces", LighthouseBeacon.BeamQuality.High);
-        _lamp.Rotation = Vector3.Zero;
+        SetBearing(0);
         _lamp.OffshoreFaces = LighthouseBeacon.LensFaces.Single;
         if (four.R - side.R < 0.035f) throw new InvalidOperationException("The orthogonal lens failed to sweep offshore.");
         _lamp.WeatherTransitionSeconds = 0.04f;
@@ -108,6 +131,34 @@ public partial class OffshoreBeaconTest : AsyncSceneTest
         _lamp.SetWeather(WatchStation.SeaState.BlueHour);
         await Frames(8);
         _lamp.EnvironmentRate = 0;
+    }
+
+    private async Task CheckShaftPaint()
+    {
+        PlaceSideView();
+        _game.Paint.SetPaintEnabled(false);
+        float tint = await ShaftTintContrast("unpainted");
+        using var profile = new OilPaintProfile();
+        profile.ApplyPreset(IslandVisit.DefaultPaintPreset);
+        if (profile.SetAmount("saturation", 0) != Error.Ok || profile.SetAmount("warmth", 0) != Error.Ok)
+            throw new InvalidOperationException("Cannot set neutral pigments for the shaft comparison.");
+        _game.Paint.Apply(profile, 0);
+        _game.Paint.SetPaintEnabled(true);
+        float remainingTint = await ShaftTintContrast("neutral-pigment");
+        _game.ApplyPaint();
+
+        GD.Print($"Offshore amber-violet color contrast before and after neutral pigments: {tint:F3}, {remainingTint:F3}.");
+        if (tint < MinimumShaftTintContrast || remainingTint >= tint * MaximumNeutralTintFraction)
+            throw new InvalidOperationException("The offshore shaft must take the oil paint pigment colors.");
+    }
+
+    private async Task<float> ShaftTintContrast(string label)
+    {
+        var amber = await Capture($"shaft-{label}-amber", LighthouseBeacon.BeamQuality.High);
+        _lamp.CurrentOpticalFilter = LighthouseBeacon.OpticalFilter.Ultraviolet;
+        var violet = await Capture($"shaft-{label}-violet", LighthouseBeacon.BeamQuality.High);
+        _lamp.CurrentOpticalFilter = LighthouseBeacon.OpticalFilter.Amber;
+        return Mathf.Abs((amber.R - amber.B) - (violet.R - violet.B));
     }
 
     private async Task CheckPupil()
@@ -136,16 +187,16 @@ public partial class OffshoreBeaconTest : AsyncSceneTest
     private async Task CheckDistantContrast(float distance, float yaw, LighthouseBeacon.BeamQuality quality)
     {
         string label = $"signal-{distance:0}";
-        _lamp.Rotation = new Vector3(0, yaw, 0);
+        SetBearing(yaw);
         using var frame = await CaptureFrame(label + "-flash", quality);
         float flash = MeanAt(frame, default, radius: 1).R;
         float sky = MeanAt(frame, new Vector2I(0, -frame.GetHeight() / 4), radius: 4).R;
-        _lamp.Rotation = new Vector3(0, yaw + Mathf.Pi / 2, 0);
+        SetBearing(yaw + Mathf.Pi / 2);
         var glow = await Capture(label + "-glow", quality, radius: 1);
         _lamp.Powered = false;
         var dark = await Capture(label + "-dark", quality, radius: 1);
         _lamp.Powered = true;
-        _lamp.Rotation = Vector3.Zero;
+        SetBearing(0);
         GD.Print($"{distance:0} m lantern, SDR red dark {dark.R:F3}, glow {glow.R:F3}, flash {flash:F3}, sky {sky:F3}.");
         if (glow.R < dark.R + 0.07f || flash < glow.R + 0.12f)
             throw new InvalidOperationException("The distant lantern lost its steady glow or directional flash.");

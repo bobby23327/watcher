@@ -19,7 +19,7 @@
 | `LowerSpill` 向下扫光 | 相对主轴下倾约 31.5°，射程 245 m，锥角 28°，能量 7.8 随日照降低。带投影纹理和阴影，扫过岛岩、浪峰及海面，间接能量 1.85，体积注入 0.20。[灯塔场景](../../world/lighthouse/lighthouse.tscn) · [扫海对照](../tasks/beacon-sea-visual.md) |
 | `LensExit` 与 `ChamberLight` | 灯口聚光射程 5.8 m、锥角 39°、能量 4.4、体积注入 4.5，负责近处强雾光及窗框遮挡。灯室点光射程 7.2 m、能量 2.1，补室内暖基底。[灯塔场景](../../world/lighthouse/lighthouse.tscn) |
 | 灯口与玻璃 | 方向性发光面模拟菲涅耳瞳孔，亮度随观察方向、太阳高度和滤色变化。玻璃透射随转子相对窗格的位置变化。自发光灯丝、晶体及窗格共同给出可见发光主体与高亮边缘。[灯口模型](../../world/lighthouse/lens_aperture.gdshader) · [窗格透射](../../world/lighthouse/LanternWindowTransmission.cs) · [灯室玻璃](../../world/lighthouse/lantern_glass.gdshader) |
-| 远距灯标 | 灯口投影直径从 1.7 缩至 0.6 像素时，HDR 合成平滑引入锚定灯室的灯芯和柔光晕。灯束扫到镜头时短促增亮，颜色和亮度随滤镜、日照、窗框透射及雨雾变化。高档和省耗档均以主视口内部渲染分辨率绘制，并检查灯室前方的场景深度。[灯标投影](../../world/lighthouse/OffshoreBeamGpu.cs) · [HDR 合成](../../world/materials/oil_paint/oil_paint.glsl) |
+| 远距灯标 | 灯口投影直径从 1.7 缩至 0.6 像素时，油画写回在色调映射前平滑加入锚定灯室的 HDR 灯芯和柔光晕。灯束扫到镜头时短促增亮，颜色和亮度随滤镜、日照、窗框透射及雨雾变化。高档和省耗档均以主视口内部渲染分辨率绘制，并检查灯室前方的场景深度。[灯标投影](../../world/lighthouse/OffshoreBeamGpu.cs) · [HDR 合成](../../world/materials/oil_paint/oil_paint.glsl) |
 | 日月与闪电方向光 | 太阳（角径 0.53°）、月亮和片状闪电各有方向光与阴影（Soft Ultra），最大阴影距离分别约为 **170 / 100 / 135 m**；日月近级联约 6 m 且关闭级联混合。[天空环境](../../world/weather/sky.tscn) · [昼夜与色层](../../world/weather/MaritimeLight.cs) |
 | 常驻辅助灯 | 门廊、书房窗、值班桌、炉火、前室与机房门使用各自的点光或补光。港口作业灯、针塔信号灯、气象掩体荧光与浮标自发光提供局部视觉锚点。[灯塔](../../world/lighthouse/lighthouse.tscn) · [值班室](../../world/quarters/watch_room.tscn) · [前室](../../world/quarters/service_room.tscn) · [港口](../../world/harbour/harbour.tscn) · [针塔](../../world/instruments/calibration_needle.tscn) |
 
@@ -32,7 +32,7 @@
 | 拍岸余雾与近场灯束 | GPU 生成的岸雾密度注入同一张相机 Froxel 网格。太阳和月亮的级联阴影为崖壁后方的水汽遮光。灯塔聚光的转向、滤色和电源，以及工作艇的远光灯，经 Forward+ 作用到密度场。灯塔远束仍使用同一转子和远光路径。工作艇灯前的局部 `FogVolume` 与聚光灯一起随船转动，由同一个开关控制。散射从暖白光芯过渡到冷灰雾缘，并沿 65 米光路淡出。聚光灯阴影同时作用于灯束和岸雾。[岸雾](storm-effects.md#拍岸飞沫与浪尖飞沫) · [灯塔场景](../../world/lighthouse/lighthouse.tscn) · [工作艇](../../game/voyage/boat/survey_boat.tscn) · [船灯散射](../../game/voyage/boat/searchlight_scatter.gdshader) |
 | 灯室局部雾流与侧散射 | 灯室雾在 24 × 16 × 24 格点推进（每格 0.5 m），标称 20 Hz 并做两个通量子步。门允许海雾交换，玻璃、屋面和楼板划为障碍；密度格以三维纹理提供给局部雾着色器。`LanternMistScatter` 沿灯口采样雾密度、遮挡和透过率，再用局部 `OmniLight3D` 近似雾向墙面和顶棚的侧散射。[雾流域](../../world/lighting/lantern_flow/LanternFlowDomain.cs) · [输运](../../world/lighting/lantern_flow/LanternFogTransport.cs) · [侧散射](../../world/lighting/mist_bounce/LanternMistScatter.cs) |
 | 近海与远光交接 | 近场沿光锥做三点雾密度积分，保留窗框透射和主灯实体遮挡。主灯阴影随观察距离从 80 m 开始渐退。正式巡视与调试镜头在距灯 100–240 m 之间将近场散射渐交给远束；画质中关闭「灯塔远光」切回原有 1,248 m 光束包络。[灯塔场景](../../world/lighthouse/lighthouse.tscn) · [近场散射](../../world/lighthouse/beacon_beam.gdshader) |
-| 公里级光束 | 截锥延伸至 6.5 km，按风雨消光、海平面及场景深度裁剪。高档以半宽半高积分 14 步（沿光轴观察时 12 步），省耗档以四分之一宽高积分 12 步。直视光束时平滑限制累积散射，使灯芯的短促亮峰仍可从海天背景中辨认。油画末次写回完成双边上采样，关闭油画也能看到远光。海面浪峰与云雨的可见前缘根据同一转子、滤镜及天气受光。[远场积分](../../world/lighthouse/offshore_trace.gdshaderinc) · [海面与云雨共用光型](../../world/lighthouse/offshore_profile.gdshaderinc) · [复测方法](../tasks/beacon-lighting.md#公里级远光) |
+| 公里级光束 | 截锥延伸至 6.5 km，按风雨消光、海平面及场景深度裁剪。高档以半宽半高积分 14 步（沿光轴观察时 12 步），省耗档以四分之一宽高积分 12 步。直视光束时平滑限制累积散射，使灯芯的短促亮峰仍可从海天背景中辨认。油画取样前，散射按深度双边上采样并加到光束覆盖范围内的 HDR 场景。海面浪峰与云雨的可见前缘根据同一转子、滤镜及天气受光。[远场积分](../../world/lighthouse/offshore_trace.gdshaderinc) · [散射合成](../../world/lighthouse/offshore_composite.glsl) · [海面与云雨共用光型](../../world/lighthouse/offshore_profile.gdshaderinc) |
 
 合成器中的体积云与云隙光积分、上述 `FogVolume`、光锥积分和空气中的雨/飞沫各有自己的取样域。同一轮扫光同时出现近处窗框投影、远处雾中光柱和水面亮带，分别由聚光阴影、空气散射和接收表面的照明与反射产生。[天空云](../../world/weather/sky.gdshader) · [雾光与复测](../tasks/beacon-lighting.md)
 
@@ -45,11 +45,13 @@
 
 用 Forward+ 测图像。灯室窗侧检查体积阴影与遮挡，外海低机位看扫光，副岛桥头在黄昏观察画外灯口倒影。对照时固定灯塔相位，再切电源、遮挡和滤色；运行方式见[构建与验证](../validation.md)。
 
+远光的油画对照使用 `OffshoreBeaconTest` 输出的 `coast-high.png`。巡视场景在默认自动天气下启动（种子 47149），岛时定在午夜，环境倍率设为 0× 以固定天气和起始浪相。镜头位于灯塔转子世界坐标加 `(190, 18, 80)` m，朝向转子以北 130 m。灯塔固定朝北，使用琥珀滤片和高档远光。以固定 60 FPS 在原生 1920 × 1080、2× MSAA、全分辨率飞沫、SDR 和项目默认油画预设下采帧。[截图夹具](../../tests/OffshoreBeaconTest.cs)
+
 | 现象 | 用例 |
 | --- | --- |
 | 局部雾、窗框遮挡和远光锥 | [BeaconVolume](../../tests/BeaconVolume.cs) · [BeaconWindowSweep](../../tests/BeaconWindowSweep.cs) · [灯塔回归与机位](../tasks/beacon-lighting.md) |
 | 工作艇的空中光芯、雾缘、水面照明和岸雾遮挡 | [LaunchSearchlightRender](../../tests/LaunchSearchlightRender.cs) · [ShoreFroxelRender](../../tests/ShoreFroxelRender.cs) |
-| 海上 1.5、3.2、6.5 km 的灯芯、迎面闪光、断电和场景遮挡 | [OffshoreBeaconTest](../../tests/OffshoreBeaconTest.cs) |
+| 海上 1.5、3.2、6.5 km 的灯芯和柔光晕、迎面闪光、断电、场景遮挡，以及远光随油画颜料变色 | [OffshoreBeaconTest](../../tests/OffshoreBeaconTest.cs) |
 | 远光包围体跨相机平面、视锥外剔除与画面边界 | Headless [OffshoreBeamBoundsTest](../../tests/OffshoreBeamBoundsTest.cs) 检查裁剪后的保守提交范围。 |
 | 局部间接光、灯室雾流与侧散射 | [BeaconBounce](../../tests/BeaconBounce.cs) · [LanternFogFlowTest](../../tests/LanternFogFlowTest.cs) · [LanternMistScattering](../../tests/LanternMistScattering.cs) |
 | 扫海、近岸亮光与积水中的画外倒影 | [BeaconSeaSweep](../../tests/BeaconSeaSweep.cs) · [BeaconReflections](../../tests/BeaconReflections.cs) |

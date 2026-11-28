@@ -4,7 +4,11 @@ using System.Runtime.InteropServices;
 
 internal sealed class OffshoreBeamGpu
 {
-    private enum Inputs { Composite, Shaft, Highlight, Horizontal, Vertical, ShaftCamera, StarCamera }
+    private enum Inputs
+    {
+        LensFinish, Shaft, ShaftComposite, Highlight, Horizontal, Vertical,
+        ShaftCamera, ShaftCompositeCamera, StarCamera,
+    }
     private enum StarPass { FirstExposure = -2, Highlight = 0, Horizontal = 1, Vertical = 2 }
     private const int CameraFloats = 48;
     private const int BeamHullCorners = 8;
@@ -20,7 +24,7 @@ internal sealed class OffshoreBeamGpu
     private readonly OilPaintGpu _gpu;
     private readonly Rid _view;
     private readonly OilPaintGpu.Kernel[] _trace = new OilPaintGpu.Kernel[2];
-    private OilPaintGpu.Kernel _star;
+    private OilPaintGpu.Kernel _shaftComposite, _star;
     private readonly Rid _gobo, _noise;
     private readonly record struct Key(Rid Shader, Rid First, Rid Second, Rid Third);
     private readonly (Key Key, Rid Uniforms)[] _sets = new (Key, Rid)[Enum.GetValues<Inputs>().Length];
@@ -38,16 +42,16 @@ internal sealed class OffshoreBeamGpu
     private static readonly Texture2D GoboResource = GD.Load<Texture2D>("res://world/lighthouse/prism_gobo.png");
     private static readonly Texture2D NoiseResource = GD.Load<Texture2D>("res://world/lighthouse/beam_jitter.png");
 
-    internal Rid Prepare(RenderSceneBuffersRD buffers, RenderSceneData scene, uint layer, OffshoreBeam beam, float wind)
+    internal Rid PrepareView(RenderSceneBuffersRD buffers, RenderSceneData scene, uint layer, OffshoreBeam beam, float wind)
     {
         Rid depth = buffers.GetDepthLayer(layer, false);
         Span<float> values = stackalloc float[CameraFloats];
         var size = buffers.GetInternalSize();
         var low = beam.Active ? Divide(size, beam.ResolutionDivisor) : Vector2I.One;
         var region = WriteView(values, scene, layer, beam, wind, low, size.Y);
-        Rid shaft = depth, star = depth;
-        if (beam.Active && region.HasArea())
-            shaft = Target(buffers, Shaft, low, RenderingDevice.DataFormat.R16G16Sfloat);
+        bool drawShaft = region.HasArea();
+        Rid shaft = drawShaft ? Target(buffers, Shaft, low, RenderingDevice.DataFormat.R16G16Sfloat) : default;
+        Rid star = depth;
         var pupilImage = PupilImage(layer);
         if (beam.Active && values[35] <= 0 && buffers.HasTexture(Context, pupilImage)) {
             star = buffers.GetTexture(Context, pupilImage);
@@ -56,12 +60,10 @@ internal sealed class OffshoreBeamGpu
         var bytes = MemoryMarshal.AsBytes(values);
         if (_gpu.Device.BufferUpdate(_view, 0, (uint)bytes.Length, bytes) != Error.Ok)
             throw new InvalidOperationException("Cannot upload the offshore beam camera.");
-        if (beam.Active)
-        {
-            if (region.HasArea()) Trace(buffers, layer, shaft, region.Size);
-            if (values[35] > 0f) star = Star(buffers, layer, depth, pupilImage);
-        }
-        return Set(Inputs.Composite, _gpu.Main.Shader, shaft, star);
+        // Sample the lamp before the shaft adds background radiance to the pupil.
+        if (values[35] > 0f) star = Star(buffers, layer, depth, pupilImage);
+        if (drawShaft) CompositeShaft(buffers, layer, depth, shaft, region.Size, beam.ResolutionDivisor);
+        return Set(Inputs.LensFinish, _gpu.Main.Shader, star);
     }
 
     private StringName PupilImage(uint view)
@@ -196,13 +198,22 @@ internal sealed class OffshoreBeamGpu
         return alignment;
     }
 
+    private void CompositeShaft(RenderSceneBuffersRD buffers, uint layer, Rid depth, Rid shaft, Vector2I size, int divisor)
+    {
+        Trace(buffers, layer, shaft, size);
+        if (!_shaftComposite.Pipeline.IsValid) _shaftComposite = LoadKernel("offshore_composite");
+        var color = buffers.GetColorLayer(layer, false);
+        var inputs = Set(Inputs.ShaftComposite, _shaftComposite.Shader, depth, shaft, color);
+        Run(_shaftComposite, inputs, size * divisor, Inputs.ShaftCompositeCamera);
+    }
+
     private void Trace(RenderSceneBuffersRD buffers, uint layer, Rid shaft, Vector2I size)
     {
         bool msaa = buffers.GetMsaa3D() != RenderingServer.ViewportMsaa.Disabled;
         ref var kernel = ref _trace[msaa ? 1 : 0];
         if (!kernel.Pipeline.IsValid) kernel = LoadKernel(msaa ? "offshore_trace_msaa" : "offshore_trace");
         var depth = buffers.GetDepthLayer(layer, msaa);
-        Run(kernel, Set(Inputs.Shaft, kernel.Shader, depth, shaft), size);
+        Run(kernel, Set(Inputs.Shaft, kernel.Shader, depth, shaft), size, Inputs.ShaftCamera);
     }
 
     private Rid Star(RenderSceneBuffersRD buffers, uint layer, Rid depth, StringName pupilImage)
@@ -212,9 +223,9 @@ internal sealed class OffshoreBeamGpu
         var first = Target(buffers, pupilImage, StarTile, RenderingDevice.DataFormat.R32G32Sfloat);
         var second = Target(buffers, StarB, StarTile, RenderingDevice.DataFormat.R32G32Sfloat);
         var source = Set(Inputs.Highlight, _star.Shader, buffers.GetColorLayer(layer, false), depth, first);
-        Run(_star, source, StarTile, fresh ? StarPass.FirstExposure : StarPass.Highlight);
-        Run(_star, Set(Inputs.Horizontal, _star.Shader, first, depth, second), StarTile, StarPass.Horizontal);
-        Run(_star, Set(Inputs.Vertical, _star.Shader, second, depth, first), StarTile, StarPass.Vertical);
+        Run(_star, source, StarTile, Inputs.StarCamera, fresh ? StarPass.FirstExposure : StarPass.Highlight);
+        Run(_star, Set(Inputs.Horizontal, _star.Shader, first, depth, second), StarTile, Inputs.StarCamera, StarPass.Horizontal);
+        Run(_star, Set(Inputs.Vertical, _star.Shader, second, depth, first), StarTile, Inputs.StarCamera, StarPass.Vertical);
         return first;
     }
 
@@ -244,19 +255,16 @@ internal sealed class OffshoreBeamGpu
         ref var entry = ref _sets[(int)slot];
         if (key == entry.Key && _gpu.Device.UniformSetIsValid(entry.Uniforms)) return entry.Uniforms;
         Godot.Collections.Array<RDUniform> bindings = [];
-        bool camera = slot is Inputs.Composite or Inputs.ShaftCamera or Inputs.StarCamera;
+        bool camera = slot is Inputs.LensFinish or Inputs.ShaftCamera or Inputs.ShaftCompositeCamera or Inputs.StarCamera;
         if (camera) bindings.Add(Uniform(0, RenderingDevice.UniformType.UniformBuffer, _view));
-        if (slot == Inputs.Composite) {
-            bindings.Add(Sample(1, first));
-            bindings.Add(Sample(2, second, true));
-        }
+        if (slot == Inputs.LensFinish) bindings.Add(Sample(1, first, true));
         if (slot == Inputs.Shaft) {
             bindings.Add(Sample(0, first));
             bindings.Add(Uniform(1, RenderingDevice.UniformType.Image, second));
             bindings.Add(Uniform(2, RenderingDevice.UniformType.SamplerWithTexture, _gpu.Repeat, _gobo));
             bindings.Add(Sample(3, _noise));
         }
-        if (slot is Inputs.Highlight or Inputs.Horizontal or Inputs.Vertical) {
+        if (slot is Inputs.ShaftComposite or Inputs.Highlight or Inputs.Horizontal or Inputs.Vertical) {
             bindings.Add(Sample(0, first));
             bindings.Add(Sample(1, second));
             bindings.Add(Uniform(2, RenderingDevice.UniformType.Image, third));
@@ -277,14 +285,14 @@ internal sealed class OffshoreBeamGpu
         return uniform;
     }
 
-    private void Run(OilPaintGpu.Kernel kernel, Rid inputs, Vector2I size, StarPass? stage = null)
+    private void Run(OilPaintGpu.Kernel kernel, Rid inputs, Vector2I size, Inputs camera, StarPass? stage = null)
     {
         var device = _gpu.Device;
         var group = Divide(size, 8);
         long list = device.ComputeListBegin();
         device.ComputeListBindComputePipeline(list, kernel.Pipeline);
         device.ComputeListBindUniformSet(list, inputs, 0);
-        device.ComputeListBindUniformSet(list, Set(stage.HasValue ? Inputs.StarCamera : Inputs.ShaftCamera, kernel.Shader), 1);
+        device.ComputeListBindUniformSet(list, Set(camera, kernel.Shader), 1);
         if (stage is StarPass pass) {
             ReadOnlySpan<int> push = [(int)pass];
             device.ComputeListSetPushConstant(list, MemoryMarshal.AsBytes(push), 4);

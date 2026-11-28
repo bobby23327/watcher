@@ -7,8 +7,7 @@ layout(set=0,binding=2) uniform sampler2D brush_tile;
 layout(rgba16f,set=0,binding=3) uniform image2D destination;
 #include "res://world/lighthouse/offshore_camera.gdshaderinc"
 #include "res://world/lighthouse/offshore_profile.gdshaderinc"
-layout(set=1,binding=1) uniform sampler2D offshore_shaft;
-layout(set=1,binding=2) uniform sampler2D offshore_star;
+layout(set=1,binding=1) uniform sampler2D offshore_star;
 
 layout(set=0,binding=4) uniform sampler2D quadrants;
 layout(set=0,binding=5) uniform sampler2D quadrant_depth;
@@ -532,27 +531,9 @@ float lantern_signal(ivec2 size, vec2 uv) {
 	return (core + halo + gleam) * transmission * beam.signal.w;
 }
 
-vec3 beacon_light(ivec2 px, ivec2 size, vec2 uv) {
+vec3 beacon_glow(ivec2 size, vec2 uv) {
 	if (beam.lens.w < 1.0) return vec3(0.0);
-	vec3 star = prism_streak(uv) + vec3(lantern_signal(size, uv));
-	vec2 cell = vec2(px) / beam.radiance.w;
-	if (any(lessThan(cell,beam.region.xy)) || any(greaterThanEqual(cell,beam.region.zw))) return beam.radiance.rgb*star;
-	float z = texelFetch(depth_buffer,px,0).r * 1024.0;
-	float divisor = beam.radiance.w;
-	vec2 pos = (vec2(px) - floor(divisor * 0.5)) / divisor;
-	ivec2 base = ivec2(floor(pos));
-	vec2 fraction = fract(pos);
-	float sum = 0.0, weights = 0.0;
-	for (int i = 0; i < 4; ++i) {
-		ivec2 offset = ivec2(i & 1,i >> 1);
-		vec2 sample_rg = texelFetch(offshore_shaft,clamp(base+offset,ivec2(beam.region.xy),ivec2(beam.region.zw)-1),0).rg;
-		vec2 w = mix(1.0-fraction,fraction,vec2(offset));
-		float edge = abs(z-sample_rg.y)/max(0.0001,0.035*z);
-		float weight = w.x*w.y / (1.0 + edge*edge);
-		sum += sample_rg.x*weight;
-		weights += weight;
-	}
-	return beam.radiance.rgb * (sum/max(0.25,weights) + star);
+	return beam.radiance.rgb * (prism_streak(uv) + vec3(lantern_signal(size, uv)));
 }
 
 vec3 preserve_paint_form(vec3 paint, float form_value) {
@@ -632,13 +613,13 @@ void main() {
 	float progress = near_paint_progress(depth);
 	float mask = p.strength * mix(progress, sqrt(progress), spatial_finish(device_depth));
 	bool storm = (p.strike_depth_shadow | p.bleach_wave) != 0u;
-	vec3 offshore = beacon_light(px, size, uv);
+	vec3 glow = beacon_glow(size, uv);
 	float adaptation = pupil_recovery();
 	bool painting = mask > 0.00001 && uv.x >= p.split;
-	if (!painting && !storm && finish.night_adaptation <= 0.0 && adaptation <= 0.0 && all(lessThanEqual(offshore, vec3(0)))) return;
+	if (!painting && !storm && finish.night_adaptation <= 0.0 && adaptation <= 0.0 && all(lessThanEqual(glow, vec3(0)))) return;
 	vec4 base;
 	if (painting) base = paint_depth_brush(px,size,uv,texel,device_depth,depth,mask);
 	else base = imageLoad(destination,px);
-	vec3 color = adapted_beacon(mesopic_finish(base.rgb) + offshore, adaptation);
+	vec3 color = adapted_beacon(mesopic_finish(base.rgb) + glow, adaptation);
 	imageStore(destination,px,vec4(storm ? storm_light(color,uv,texel,depth) : color,base.a));
 }
