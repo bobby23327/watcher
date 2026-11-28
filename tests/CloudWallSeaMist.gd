@@ -8,6 +8,10 @@ const FRONT := Vector4(1, 0, 2, 1)
 const CLEAR := Vector4(1, 0, -2, 1)
 const REBASE_M := Vector3(2048, 0, -1024)
 const STEP_SECONDS := 1.4
+const TIMING_SIZE := Vector2i(1920, 1080)
+const TIMING_WARMUP := 48
+const TIMING_FRAMES := 120
+const MIST_ROUNDS := [false, true, true, false, true, false, false, true]
 # Clear air around the middle of the cone excludes the lamp and the unlit border.
 const BEAM_AIR := Rect2i(52, 76, 278, 70)
 
@@ -28,6 +32,15 @@ func run() -> void:
 	var vapor: Texture2D = mist.material.get_shader_parameter(&"shelf_vapor")
 	if vapor.get_image() == null:
 		await vapor.changed
+	var args := OS.get_cmdline_user_args()
+	if args.size() == 2 and args[0] == "timing":
+		await time_mist(args[1])
+	elif args.is_empty() or args == PackedStringArray(["--capture"]):
+		await verify_scattering()
+	else:
+		fail("Use --capture or timing <output.csv>.")
+
+func verify_scattering() -> void:
 	var clear := await capture(CLEAR, PHASE, "shelf-mist-clear")
 	var lit := await capture(FRONT, PHASE, "shelf-mist-lit")
 	var second := PHASE
@@ -44,6 +57,45 @@ func run() -> void:
 		fail("The sea mist must scatter local light, move through the beam, disappear behind solid geometry and survive a voyage origin shift.")
 		return
 	quit()
+
+func time_mist(path: String) -> void:
+	var file := FileAccess.open(path, FileAccess.WRITE)
+	if file == null:
+		fail("Cannot write mist timings to " + path)
+		return
+	root.size = TIMING_SIZE
+	root.msaa_3d = Viewport.MSAA_2X
+	camera.environment.volumetric_fog_length = 112.0
+	camera.environment.volumetric_fog_temporal_reprojection_enabled = true
+	mist.material.set_shader_parameter(&"cloud_wall_front", FRONT)
+	var viewport := root.get_viewport_rid()
+	RenderingServer.viewport_set_measure_render_time(viewport, true)
+	file.store_line("round,mist_visible,frame,root_gpu_ms")
+	for index in MIST_ROUNDS.size():
+		mist.visible = MIST_ROUNDS[index]
+		var samples := await time_mist_round(viewport)
+		if samples.is_empty():
+			fail("Missing native 1080p GPU samples for the shelf sea mist.")
+			return
+		for frame in samples.size():
+			file.store_line("%d,%d,%d,%.6f" % [index + 1, int(mist.visible), frame, samples[frame]])
+	file.close()
+	print("Recorded eight interleaved mist rounds at ", root.get_texture().get_size(), " in ", path)
+	quit()
+
+func time_mist_round(viewport: RID) -> PackedFloat64Array:
+	var samples := PackedFloat64Array()
+	for frame in TIMING_WARMUP + TIMING_FRAMES:
+		var motion := PHASE
+		motion.z += frame / 60.0
+		mist.material.set_shader_parameter(&"cloud_wall_motion", motion)
+		await RenderingServer.frame_post_draw
+		if frame < TIMING_WARMUP: continue
+		var gpu_ms := RenderingServer.viewport_get_measured_render_time_gpu(viewport)
+		if gpu_ms <= 0.0 or Vector2i(root.get_texture().get_size()) != TIMING_SIZE:
+			return PackedFloat64Array()
+		samples.append(gpu_ms)
+	return samples
 
 func prepare_scene() -> void:
 	root.size = FRAME_SIZE
