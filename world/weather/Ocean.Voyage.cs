@@ -8,20 +8,16 @@ public partial class Ocean
     private const float SeawardObserverMinimumMeters = 30f;
     private const float SeawardSuspendDot = 0.82f;
     private const float SeawardResumeDot = 0.70f;
-    private const float VoyageMeshExtentMeters = 17000f;
     private const int VoyageGridSubdivisions = 254;
     private const float VoyageHalfIntervals = (VoyageGridSubdivisions + 1) * 0.5f;
-    private static readonly float VoyageGridSnapMeters = 2f * InnerGridScale / VoyageHalfIntervals;
-    private static readonly float VoyageFullyResolvedRadius = FindFullyResolvedShoreRadius(VoyageHalfIntervals);
     private bool _voyageEnabled;
     private bool _voyageCoastActive = true;
     private bool _voyageCoastVisuals = true;
     private bool _voyageHelm;
     private Vector2 _voyageOrigin;
-    private Vector2 _voyageGridCenter;
+    private Vector2 _surfaceGridCenter;
     private OffshoreFoam _offshoreFoam;
     private Func<Vector2, float> _voyageDepthAt;
-    private float MeshHalfIntervals => _voyageEnabled ? VoyageHalfIntervals : GridHalfIntervals;
     internal float VoyageWaveSeconds => _waveClock;
     internal void SetVoyageHelm(bool piloting) => _voyageHelm = piloting;
 
@@ -107,13 +103,11 @@ public partial class Ocean
         if (RenderingServer.GetRenderingDevice() != null)
         {
             _offshoreFoam = new OffshoreFoam { Name = "OffshoreFoam" };
+            if (WaveProfile != null) _offshoreFoam.ConfigureLevels(WaveProfile.FoamCoverage, WaveProfile.DynamicContactFilm);
             AddChild(_offshoreFoam);
         }
         Mesh = new PlaneMesh { Size = new(2f, 2f), SubdivideWidth = VoyageGridSubdivisions, SubdivideDepth = VoyageGridSubdivisions };
-        _water.SetShaderParameter("swell_grid_half_intervals", VoyageHalfIntervals);
-        _shelf?.SetShaderParameter("swell_grid_half_intervals", VoyageHalfIntervals);
-        CustomAabb = new Aabb(new Vector3(-VoyageMeshExtentMeters, -16f, -VoyageMeshExtentMeters),
-            new Vector3(2f * VoyageMeshExtentMeters, 92f, 2f * VoyageMeshExtentMeters));
+        SetGridShape(VoyageHalfIntervals, _grid.CellMeters);
     }
 
     public void SetVoyageOrigin(Vector2 originOffset)
@@ -211,11 +205,15 @@ public partial class Ocean
         return TideLevel + depth;
     }
 
-    internal void UpdateVoyageObserver(Camera3D observer)
+    internal void UpdateSurfaceObserver(Camera3D observer)
     {
-        if (!_voyageEnabled || !GodotObject.IsInstanceValid(observer)) return;
+        if (!GodotObject.IsInstanceValid(observer)) return;
         var eye = ToCoastXZ(Xz(observer.GlobalPosition));
-        UpdateVoyageGrid(eye);
+        float height = observer.GlobalPosition.Y - (_pose.Origin.Y + MeanLocalHeight(eye));
+        float cell = OceanSurfaceGrid.ProjectedCellMeters(observer, height, _grid.HalfIntervals);
+        if (_grid.CellMeters != cell) SetGridShape(_grid.HalfIntervals, cell);
+        UpdateSurfaceGrid(eye);
+        if (!_voyageEnabled) return;
         float margin = _voyageCoastActive ? CoastSuspendMeters : CoastResumeMeters;
         bool coastActive = _localWaves.Bed.Bounds.Grow(margin).HasPoint(eye);
         UpdateVoyageCoastSimulation(coastActive);
@@ -246,18 +244,35 @@ public partial class Ocean
         return eye.Normalized().Dot(Xz(direction).Normalized()) > threshold;
     }
 
-    private void UpdateVoyageGrid(Vector2 eye)
+    private void SetGridShape(float halfIntervals, float cell)
     {
-        var center = (eye / VoyageGridSnapMeters).Round() * VoyageGridSnapMeters;
-        if (center == _voyageGridCenter) return;
-        _voyageGridCenter = center;
+        _grid = new(halfIntervals, cell);
+        _water.SetShaderParameter("swell_grid_half_intervals", halfIntervals);
+        _water.SetShaderParameter("swell_grid_cell_m", cell);
+        _shelf?.SetShaderParameter("swell_grid_half_intervals", halfIntervals);
+        _shelf?.SetShaderParameter("swell_grid_cell_m", cell);
+        _playerSurfaceCell = null;
+        _shoreQueryVersion++;
+    }
+
+    private void UpdateSurfaceGrid(Vector2 eye)
+    {
+        float snap = 2f * _grid.CellMeters;
+        var center = (eye / snap).Round() * snap;
+        if (center == _surfaceGridCenter) return;
+        _surfaceGridCenter = center;
         _shoreQueryVersion++;
         _water.SetShaderParameter("voyage_grid_center", center);
+        _shelf?.SetShaderParameter("voyage_grid_center", center);
+        // Move the authored culling envelope together with the shader's chart-space geometry.
+        var bounds = CustomAabb;
+        bounds.Position = new Vector3(center.X - bounds.Size.X * 0.5f, bounds.Position.Y, center.Y - bounds.Size.Z * 0.5f);
+        CustomAabb = bounds;
     }
 
     internal void CenterVoyageGridAt(Vector2 worldXz)
     {
         RequireVoyage();
-        UpdateVoyageGrid(ToCoastXZ(worldXz));
+        UpdateSurfaceGrid(ToCoastXZ(worldXz));
     }
 }

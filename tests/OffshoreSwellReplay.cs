@@ -99,7 +99,7 @@ public partial class OffshoreSwellReplay : Node
         if (water.GetShaderParameter("fft_domain_m").AsVector2() != fft.ActiveDomainM)
             throw new InvalidOperationException($"The sea material did not receive the selected {fft.ActiveDomainM} m domain.");
         Require(Clock.SetRateMultiplier(0), "hold the environment during streaming");
-        Require(Station.SetWeatherPreset(WeatherPreset.SeaBreeze), "select SeaBreeze");
+        Require(Station.SetWeatherPreset(_options.Preset), $"select {_options.Preset}");
         if (_options.Sea == ReplaySea.NoWind) Weather.SetWindOverride(AirConditions.DefaultBearing, 0f);
         Sea.SetTideLevel(ReferenceTideMeters);
         _camera = _game.Player.Lens;
@@ -188,6 +188,8 @@ public partial class OffshoreSwellReplay : Node
             throw new InvalidOperationException($"The {_options.Camera} player camera is no longer active.");
         if (Root.GetTexture().GetSize() != (Vector2)_options.Resolution || Root.Scaling3DScale != 1f)
             throw new InvalidOperationException($"Expected a native {_options.Resolution} target, got {Root.GetTexture().GetSize()} at {Root.Scaling3DScale}.");
+        if (Weather.Preset != _options.Preset)
+            throw new InvalidOperationException($"Expected {_options.Preset} at the player camera, got {Weather.Preset}.");
         if (_options.Sea == ReplaySea.NoWind && Weather.SampleAt(_camera.GlobalPosition).WindSpeed != 0f)
             throw new InvalidOperationException("The no-wind replay lost its wind override.");
     }

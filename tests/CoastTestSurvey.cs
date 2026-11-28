@@ -3,6 +3,10 @@ using System;
 
 internal static class CoastTestSurvey
 {
+    // Use the surveyed cell center so station rotation cannot round a point onto the adjacent texel.
+    internal static readonly Vector2 WatchGrottoPool = new(42.21875f, -114.09375f);
+    internal static readonly StationTidalSounding WatchGrottoSounding = new(-0.8589f, -0.7056f, 0.1533f);
+
     public static CoastSurveyDefinition Definition => GD.Load<CoastSurveyDefinition>("res://world/weather/island_survey.tres")
         ?? throw new InvalidOperationException("Missing island reference survey.");
     internal static CoastSurveyDefinition FormerDefinition => GD.Load<CoastSurveyDefinition>("res://tests/shared/former_watch/survey.tres")

@@ -19,10 +19,10 @@ public sealed partial class FftSeaSpectrum
             Spread == 0 ? PeakLogPower : PeakLogPower + Spread * Math.Log(cosineSquaredHalf);
     }
 
-    internal static FftSeaSpectrum CreateOffshore(FftSeaTransform plan, float domainM, int randomSeed) =>
-        new(plan, domainM, randomSeed);
+    internal static FftSeaSpectrum CreateOffshore(FftSeaTransform plan, float domainM, int randomSeed, float repeatSeconds = 0f) =>
+        new(plan, domainM, randomSeed, repeatSeconds);
 
-    private FftSeaSpectrum(FftSeaTransform plan, float domainM, int randomSeed) : this(plan, domainM)
+    private FftSeaSpectrum(FftSeaTransform plan, float domainM, int randomSeed, float repeatSeconds) : this(plan, domainM, repeatSeconds)
     {
         if (domainM <= SwellSource.LengthForPeriod(SwellSource.MaximumPeriodSeconds))
             throw new ArgumentOutOfRangeException(nameof(domainM), "The offshore domain must fit the longest swell peak.");

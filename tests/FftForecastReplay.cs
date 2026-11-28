@@ -137,9 +137,9 @@ public partial class FftForecastReplay : AsyncSceneTest
         foreach (var field in new[] { "_lower", "_upper" })
         {
             var frame = Field(sea, field);
-            foreach (var band in new[] { "Swell", "Chop" })
+            foreach (var tile in (Array)Property(frame, "Tiles"))
             {
-                var samples = (Vector4[])Property(Property(frame, band), "Samples");
+                var samples = (Vector4[])Property(tile, "Samples");
                 hash.AppendData(MemoryMarshal.AsBytes(samples.AsSpan()));
             }
         }
@@ -166,8 +166,7 @@ public partial class FftForecastReplay : AsyncSceneTest
             foreach (var frame in (Array)Field(sea, "_slots"))
             {
                 if (frame == null) continue;
-                Record(Property(frame, "Swell"));
-                Record(Property(frame, "Chop"));
+                foreach (var tile in (Array)Property(frame, "Tiles")) Record(tile);
             }
         }
 

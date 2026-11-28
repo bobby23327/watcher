@@ -7,7 +7,6 @@ public partial class Ocean
 {
     private const float SurfaceEdgeTolerance = -0.00001f;
     private const int AdjacentSurfaceWalkSteps = 2;
-    private const float GridExtentMeters = InnerGridScale + ShelfGridScale + HorizonGridScale;
     private Vector2I? _playerSurfaceCell;
     private SurfaceTriangle _playerSurfaceTriangle;
     private ulong _playerSurfaceVersion;
@@ -38,9 +37,9 @@ public partial class Ocean
             Vector3 point = points[index];
             if (!point.IsFinite()) throw new ArgumentException("Water depth sample points must be finite.", nameof(points));
             Vector2 local = TransformToCoastXZ(Xz(point));
-            float level = _pools.TryGetIsolatedLevel(local, out float isolated)
-                ? isolated : CachedTriangleHeight(local, ref cell, ref triangle);
-            depths[index] = _pose.Origin.Y + level - point.Y;
+            if (_pools.TryGetIsolatedLevel(local, out float isolated)) depths[index] = _pose.Origin.Y + isolated - point.Y;
+            else if (OutsideSurfaceGrid(local)) depths[index] = ResolveShorePoint(local).Height - point.Y;
+            else depths[index] = _pose.Origin.Y + CachedTriangleHeight(local, ref cell, ref triangle) - point.Y;
         }
     }
 
@@ -50,13 +49,18 @@ public partial class Ocean
         ulong version = ShoreQueryVersion;
         Vector2 local = TransformToCoastXZ(worldXz);
         if (_pools.TryGetIsolatedLevel(local, out float level)) return _pose.Origin.Y + level;
-        var offset = (local - _voyageGridCenter).Abs();
         // A teleport can query the destination before the camera's ocean mesh has moved there.
-        if (Mathf.Max(offset.X, offset.Y) > GridExtentMeters) return ResolveShorePoint(local).Height;
+        if (OutsideSurfaceGrid(local)) return ResolveShorePoint(local).Height;
         float height = CachedTriangleHeight(local, ref _playerSurfaceCell, ref _playerSurfaceTriangle,
             triangleCurrent: version == _playerSurfaceVersion);
         _playerSurfaceVersion = version;
         return _pose.Origin.Y + height;
+    }
+
+    private bool OutsideSurfaceGrid(Vector2 local)
+    {
+        var offset = (local - _surfaceGridCenter).Abs();
+        return Mathf.Max(offset.X, offset.Y) >= OceanSurfaceGrid.ExtentMeters;
     }
 
     private float CachedTriangleHeight(Vector2 point, ref Vector2I? cell, ref SurfaceTriangle triangle, bool triangleCurrent = true)

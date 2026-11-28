@@ -16,13 +16,16 @@ public partial class ShoreImpactTest
         _water.SetShaderParameter("swell_shelter_field", openWater);
         foreach (var size in Enum.GetValues<SwellDomainSize>())
             await CheckFftDomain(size);
+        using var detail = FftBandAtlasRenderTest.ScaledDetailProfile(4f, 9f);
+        await CheckFftDomain(FftSea.DefaultSwellDomain, detail);
     }
 
-    private async Task CheckFftDomain(SwellDomainSize size)
+    private async Task CheckFftDomain(SwellDomainSize size, SeaWaveProfile profile = null)
     {
         const float clock = 1.5f / FftSea.SnapshotHz;
         var sea = new FftSea { SwellDomain = size };
         Root.AddChild(sea);
+        profile?.Configure(sea);
         sea.Setup(Vector2.Right);
         sea.UpdateField(clock, Vector2.Right, FftSea.NominalStormScale);
         var cells = RisingFftContacts(sea);
@@ -63,7 +66,8 @@ public partial class ShoreImpactTest
                 $"Coastal FFT domains {sea.ActiveDomainM} at {cell.Position} had CPU height {cpu:F6} m and contact {hit}.");
             maximum = Mathf.Max(maximum, error);
         }
-        GD.Print($"Coastal FFT domains {sea.ActiveDomainM} maximum CPU / GPU contact waterline error: {maximum:F6} m.");
+        GD.Print($"Coastal FFT domains {sea.ActiveDomainM}, short domains/peaks {sea.DetailScaleM}, " +
+            $"{cells.Length} CPU / GPU contact waterlines, max error {maximum:F6} m.");
     }
 
     private async Task CheckRockHeightResponse()

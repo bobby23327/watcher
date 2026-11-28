@@ -39,14 +39,16 @@ public partial class OffshoreFoamReplay
     {
         Pose(Probe, 5f, 26f);
         var domain = CurrentDomain;
+        var near = CurrentNearDomain;
         var spectral = _water.GetShaderParameter(FftAtlas).As<Texture2D>();
-        using var central = ShortWindDerivativeReference.CentralDifferenceAtlas(spectral);
-        _water.SetShaderParameter(DomainUniform, Vector4.Zero);
+        var scales = _water.GetShaderParameter("fft_detail_scale_m").AsVector4();
+        using var central = ShortWindDerivativeReference.CentralDifferenceAtlas(spectral, new(scales.X, scales.Y));
+        PresentFilm(false, domain, near);
         using var exact = await Picture("wind-spectral");
         _water.SetShaderParameter(FftAtlas, central);
         using var difference = await Picture("wind-central");
         _water.SetShaderParameter(FftAtlas, spectral);
-        _water.SetShaderParameter(DomainUniform, domain);
+        PresentFilm(true, domain, near);
         using var probe = CoverageProbe(false);
         _sea.MaterialOverride = probe;
         probe.SetShaderParameter(FftAtlas, spectral);

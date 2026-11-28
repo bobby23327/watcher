@@ -16,7 +16,7 @@ public partial class FftSeaTransformTest
     {
         var spectrum = ShortWindSpectrum();
         CheckFiveMeterWave(spectrum);
-        var weights = DerivativeDftWeights();
+        var weights = DerivativeDftWeights(FftSea.DomainM.Y);
         var direction = new FftSeaSpectrum.DirectionalWeights(spectrum);
         direction.Retarget(Vector2.FromAngle(2.1f));
         var seeds = new Vector4[spectrum.ModeCount];
@@ -58,32 +58,20 @@ public partial class FftSeaTransformTest
         GD.Print($"SHORT_WIND_5M analytic_slope={k:F6} central_slope={centralRatio * k:F6} response={centralRatio:F6}");
     }
 
-    private static double[] DerivativeDftWeights()
+    private static double[] DerivativeDftWeights(float domain)
     {
         // A direct real DFT of one line. DC and Nyquist cosines have zero derivative at its nodes.
         var weights = new double[WindSide];
         for (int offset = 0; offset < WindSide; offset++)
         for (int k = 1; k < WindSide / 2; k++)
-            weights[offset] += 2d / WindSide * (Math.Tau * k / FftSea.DomainM.Y) * Math.Sin(Math.Tau * k * offset / WindSide);
+            weights[offset] += 2d / WindSide * (Math.Tau * k / domain) * Math.Sin(Math.Tau * k * offset / WindSide);
         return weights;
     }
 
     private void CheckWindDftSamples(Vector4[] samples, double[] weights)
     {
         foreach (var node in new Vector2I[] { new(0, 0), new(3, 19), new(35, 41), new(63, 63) })
-        {
-            var dx = Vector4.Zero;
-            var dz = Vector4.Zero;
-            for (int offset = 0; offset < WindSide; offset++)
-            {
-                dx += samples[node.Y * WindSide + (node.X + offset) % WindSide] * (float)weights[offset];
-                dz += samples[((node.Y + offset) % WindSide) * WindSide + node.X] * (float)weights[offset];
-            }
-            dx.W = dz.Y;
-            int i = node.Y * WindSide + node.X;
-            Check(samples[WindLayer + i].DistanceTo(dx) < Tolerance && samples[2 * WindLayer + i].DistanceTo(dz) < Tolerance,
-                "A short-wind derivative differs from direct DFT of this snapshot's displacement.");
-        }
+            CheckSurfaceCell(samples, weights, node.X, node.Y);
         for (int layer = 0; layer < FftSeaSpectrum.LayersPerTile; layer++)
             Check(samples.AsSpan(layer * WindLayer, WindSide).SequenceEqual(samples.AsSpan(layer * WindLayer + WindSide * WindSide, WindSide)),
                 "A short-wind displacement or derivative row does not wrap.");

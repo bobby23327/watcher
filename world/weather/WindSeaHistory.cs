@@ -16,6 +16,7 @@ internal sealed class WindSeaHistory
     private readonly float _referencePower;
     private Vector2 _heading;
     private float _storm;
+    private float? _windSpeed;
     private float _remaining;
 
     private struct Mode(float buildSeconds, float decaySeconds)
@@ -51,17 +52,18 @@ internal sealed class WindSeaHistory
     internal void Reset(Vector2 heading, float storm)
     {
         ValidateTarget(heading, storm);
-        Retarget(heading, storm);
+        Retarget(heading, storm, null);
         SnapToTarget();
     }
 
-    internal void Advance(Vector2 heading, float storm, float seconds, Span<Vector4> snapshot)
+    internal void Advance(Vector2 heading, float storm, float seconds, Span<Vector4> snapshot, float? windSpeedMps = null)
     {
         ValidateTarget(heading, storm);
         if (!(float.IsFinite(seconds) && seconds >= 0f)) throw new ArgumentOutOfRangeException(nameof(seconds));
         RequireSnapshotStorage(snapshot);
-        if (!heading.IsEqualApprox(_heading) || !Mathf.IsEqualApprox(storm, _storm))
-            Retarget(heading, storm);
+        if (windSpeedMps is float speed && !(float.IsFinite(speed) && speed > 0f)) throw new ArgumentOutOfRangeException(nameof(windSpeedMps));
+        if (!heading.IsEqualApprox(_heading) || !Mathf.IsEqualApprox(storm, _storm) || windSpeedMps != _windSpeed)
+            Retarget(heading, storm, windSpeedMps);
         if (seconds > 0 && _remaining > 0) BlendTowardTarget(seconds);
         _currentSeeds.AsSpan().CopyTo(snapshot);
     }
@@ -101,12 +103,13 @@ internal sealed class WindSeaHistory
         for (int i = 0; i < _modes.Length; i++) _currentSeeds[i] *= gain;
     }
 
-    private void Retarget(Vector2 heading, float storm)
+    private void Retarget(Vector2 heading, float storm, float? windSpeedMps)
     {
-        if (!heading.IsEqualApprox(_heading))
+        if (!heading.IsEqualApprox(_heading) || windSpeedMps != _windSpeed)
         {
-            _direction.Retarget(heading);
+            _direction.Retarget(heading, windSpeedMps);
             _heading = heading;
+            _windSpeed = windSpeedMps;
         }
         _storm = storm;
         _direction.WriteWindTarget(storm, _targetSeeds);

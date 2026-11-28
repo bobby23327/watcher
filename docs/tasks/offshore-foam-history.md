@@ -61,7 +61,7 @@ RTX 4060 Laptop、驱动 591.86、Godot 4.7.2 .NET Debug、Forward+ D3D12、原�
 
 ## 复现
 
-按仓库说明完成资源导入与 C# 编译后，从目标 worktree 根目录运行以下命令。图像模式输出海况、相机、波时、画面、遮罩、出生位置与水深对照，生命周期模式另存衰减数据。[构建与验证](../validation.md)
+复现本页原始两带数值时，从交付提交 `1a1db43` 的 worktree 按仓库说明导入资源、编译 C#，再运行以下命令。图像模式输出海况、相机、波时、画面、遮罩、出生位置与水深对照，生命周期模式另存衰减数据。[构建与验证](../validation.md) · [后续四带实测](four-band-reference-sea.md)
 
 ```powershell
 & .\tools\godot.ps1 --rendering-driver d3d12 --audio-driver Dummy --resolution 960x540 --fixed-fps 60 --script res://tests/OffshoreFoamReplay.cs '--' capture breeze res://.godot/foam-breeze

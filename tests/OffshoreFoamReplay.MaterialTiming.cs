@@ -13,6 +13,7 @@ public partial class OffshoreFoamReplay
     private async Task MeasureMaterial()
     {
         var field = ReadField();
+        var near = CurrentNearDomain;
         Require(field.Film.Max() > MeasurableFilm, "The frozen material timing requires visible film.");
         float clock = _sea.VoyageWaveSeconds;
         var atlas = _water.GetShaderParameter(FftAtlas).As<Texture2D>();
@@ -22,10 +23,10 @@ public partial class OffshoreFoamReplay
         for (int round = 0; round < FrozenRounds; round++)
         foreach (bool on in new[] { false, true, true, false })
         {
-            _water.SetShaderParameter(DomainUniform, on ? field.Domain : Vector4.Zero);
+            PresentFilm(on, field.Domain, near);
             blocks.Add(new(on, round, await FrozenGpuBlock()));
         }
-        _water.SetShaderParameter(DomainUniform, field.Domain);
+        PresentFilm(true, field.Domain, near);
         AssertSameField(field, ReadField(), "profiling the frozen surface");
         Require(clock == _sea.VoyageWaveSeconds && _water.GetShaderParameter(FftAtlas).As<Texture2D>() == atlas &&
             _eye.GetCameraTransform() == camera, "Frozen material timing changed a wave snapshot or the camera.");

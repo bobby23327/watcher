@@ -3,32 +3,38 @@ render_mode unshaded, blend_disabled;
 
 #include "res://world/weather/foam_surface.gdshaderinc"
 #include "res://world/weather/shoal_current.gdshaderinc"
+#include "res://world/weather/offshore_foam_advection.gdshaderinc"
+#include "res://world/weather/offshore_foam_band_response.gdshaderinc"
 
-uniform sampler2D previous_foam : hint_default_transparent, repeat_disable, filter_linear;
 uniform vec4 previous_domain = vec4(0.0);
+uniform sampler2D coarse_previous_foam : hint_default_black, repeat_disable, filter_linear;
+uniform vec4 coarse_previous_domain = vec4(0.0);
 uniform vec4 offshore_foam_domain = vec4(0.0);
-uniform float step_seconds = 0.0;
-uniform float anomaly = 0.0;
+uniform bool track_contact_orbits = false;
+uniform bool separate_band_history = false;
 
 const float FILM_DECAY_PER_SECOND = 0.88;
 const float FILM_SUPPLY_PER_SECOND = 2.2;
 
-vec2 history_uv(vec2 p) {
-	return (p - previous_domain.xy) * previous_domain.z + 0.5;
-}
-
-bool within_history(vec2 uv, vec2 margin) {
-	return all(greaterThanEqual(uv, margin)) && all(lessThanEqual(uv, 1.0 - margin));
-}
-
 float advected_film(vec2 p, vec2 parcel, vec2 texel) {
 	vec2 margin = 0.5 * texel;
-	vec2 parcel_uv = history_uv(parcel);
-	if (previous_domain.w == 0.0 || !within_history(history_uv(p), margin) || !within_history(parcel_uv, margin)) return 0.0;
-	// G/B store the forward orbit at each undisplaced grid address, even after the FFT has advanced to another pair.
-	vec2 earlier_orbit = textureLod(previous_foam, parcel_uv, 0.0).gb;
-	vec2 back = history_uv(parcel + earlier_orbit - shoal_current(p) * step_seconds);
-	return within_history(back, margin) ? textureLod(previous_foam, back, 0.0).r : 0.0;
+	vec2 drift = shoal_current(p) * step_seconds;
+	vec2 back;
+	if (offshore_previous_uv(p, parcel, drift, margin, previous_foam, previous_domain, back))
+		return textureLod(previous_foam, back, 0.0).r;
+	// Newly exposed fine texels inherit the same parcel from the coarser field at the previous time.
+	if (offshore_previous_uv(p, parcel, drift, margin, coarse_previous_foam, coarse_previous_domain, back))
+		return textureLod(coarse_previous_foam, back, 0.0).r;
+	return 0.0;
+}
+
+float breaking_band_source(FoamSurface surface, float cell_m) {
+	// Squaring area makes a folding band visible even where another band stretches the combined surface.
+	vec2 slope = ocean_world_gradient(surface.mapping, surface.gradient);
+	float back_slope = dot(slope, normalize(ocean_wind)) / max(wave_scale, 0.001);
+	float facing = 1.0 - smoothstep(TRAILING_SLOPE_RANGE.x, TRAILING_SLOPE_RANGE.y, back_slope);
+	vec4 birth = offshore_band_births(surface.band_compression, facing, cell_m);
+	return max(max(birth.x, birth.y), max(birth.z, birth.w));
 }
 
 void fragment() {
@@ -39,11 +45,20 @@ void fragment() {
 	if (deep > 0.0) {
 		vec2 grid_orbit;
 		FoamSurface surface = foam_surface_at(p, grid_orbit);
-		float birth = deep * (1.0 - anomaly) * surface_breaking(surface, depth_m);
+		float cell_m = SCREEN_PIXEL_SIZE.x / offshore_foam_domain.z;
+		float birth = surface_breaking(surface, depth_m);
+		if (!separate_band_history) birth = max(birth, breaking_band_source(surface, cell_m));
+		float erosion = offshore_erosion(surface.source, cell_m);
+		birth *= deep * (1.0 - anomaly) * mix(0.78, 1.0, erosion);
 		float supply = FILM_SUPPLY_PER_SECOND * birth;
-		float rate = FILM_DECAY_PER_SECOND + supply;
-		float old = advected_film(p, surface.source, SCREEN_PIXEL_SIZE);
-		float film = mix(supply / rate, old, exp(-rate * step_seconds));
+		float loss = FILM_DECAY_PER_SECOND * mix(0.83, 1.17, erosion);
+		float film = integrate_offshore_film(advected_film(p, surface.source, SCREEN_PIXEL_SIZE), supply, loss);
 		COLOR = vec4(film, grid_orbit, birth);
+	} else if (track_contact_orbits) {
+		vec3 orbit;
+		vec2 gradient;
+		mat2 mapping;
+		sample_swell_orbits_at(p, swell_grid_span_at(p), wave_clock, orbit, gradient, mapping);
+		COLOR = vec4(0.0, orbit.xz, 0.0);
 	}
 }

@@ -3,6 +3,7 @@
 [ext_resource type="PackedScene" path="res://world/harbour/models/warning_buoy.gltf" id="1"]
 [ext_resource type="Script" path="res://world/harbour/Buoy.cs" id="2"]
 [ext_resource type="Shader" path="res://world/harbour/halo.gdshader" id="3"]
+[ext_resource type="Script" path="res://world/weather/WaterContactVolume.cs" id="contact"]
 
 [sub_resource type="StandardMaterial3D" id="SignalGlass"]
 resource_local_to_scene = true
@@ -82,6 +83,10 @@ position = Vector3(0, 3.04, 0)
 shape = SubResource("BeaconGlass")
 
 [node name="Hull" parent="FloatingHull" instance=ExtResource("1")]
+
+[node name="ContactVolume" type="Node" parent="FloatingHull" node_paths=PackedStringArray("Geometry")]
+script = ExtResource("contact")
+Geometry = NodePath("../DisplacementHull")
 
 [node name="FlashingBeacon" type="Node3D" parent="FloatingHull"]
 position = Vector3(0, 3.04, 0)

@@ -81,6 +81,8 @@ public partial class VoyageWaterSurfaceTest : AsyncSceneTest
         _eye.MakeCurrent();
         _sea.SetProcess(false);
         _sea.EnableVoyage();
+        // Moving GPU droplets would contaminate the pair of frozen water-material captures.
+        _sea.SetSheltered(true);
         _sea.SetTideLevel(0);
         _sea.RestoreVoyageWaveTime(WaveSeconds);
         _sea.SetAirVelocity(new Vector2(9f, -4f));

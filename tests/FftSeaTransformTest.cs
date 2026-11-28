@@ -194,7 +194,8 @@ public partial class FftSeaTransformTest : SceneTree
     private void CheckPeriodAndTime(FftSea sea)
     {
         var p = new Vector2(-73.5f, 2.25f);
-        float period = JointPeriodM(sea.ActiveDomainM);
+        float period = JointPeriodM(JointPeriodM((int)sea.ActiveDomainM.X, (int)sea.ActiveDomainM.Y),
+            JointPeriodM((int)FftSea.DetailDomainM.X, (int)FftSea.DetailDomainM.Y));
         var longPeriod = new Vector2(period, -period);
         var step = 1.0f / FftSea.SnapshotHz;
         sea.UpdateField(step, Vector2.Right, FftSea.NominalStormScale);
@@ -211,12 +212,11 @@ public partial class FftSeaTransformTest : SceneTree
         Check(midpoint.IsEqualApprox(sea.SampleDisplacement(p, 1.1f)), "Seeking to the same clock and weather must recover the same sea.");
     }
 
-    private static int JointPeriodM(Vector2 domain)
+    private static int JointPeriodM(int first, int second)
     {
-        int swell = (int)domain.X, wind = (int)domain.Y;
-        int a = swell, b = wind;
+        int a = first, b = second;
         while (b != 0) (a, b) = (b, a % b);
-        return swell / a * wind;
+        return first / a * second;
     }
 
     private void CheckSurfaceDerivatives()
@@ -225,24 +225,33 @@ public partial class FftSeaTransformTest : SceneTree
         float domain = FftSea.DomainM.X;
         var swell = new FftSeaSpectrum(plan, domain, FftSea.PeakLengthM.X, Wind.Normalized(), FftSea.LongSeed);
         var data = swell.Snapshot(3.37f);
+        var weights = DerivativeDftWeights(domain);
         for (int z = 0; z < FftSea.Side; z++)
         for (int x = 0; x < FftSea.Side; x++)
-            CheckSurfaceCell(data, domain, x, z);
+            CheckSurfaceCell(data, weights, x, z);
+        var former = (Vector4[])data.Clone();
+        ShortWindDerivativeReference.WriteCentralDifferences(former, domain);
+        float baseline = Mathf.Sqrt(HeightAndSlopePower(former).Y) / FftSea.Side;
+        float spectral = Mathf.Sqrt(HeightAndSlopePower(data).Y) / FftSea.Side;
+        GD.Print($"LONG_SWELL_GRID cells={FftSea.Side * FftSea.Side} slope_rms_central={baseline:F6} spectral={spectral:F6}");
         CheckShortWindDerivatives();
     }
 
-    private void CheckSurfaceCell(Vector4[] data, float domain, int x, int z)
+    private void CheckSurfaceCell(Vector4[] data, double[] weights, int x, int z)
     {
         int side = FftSea.Side;
         int layer = FftSeaSpectrum.LayerSamples;
         int index = z * side + x;
-        var dx = data[z * side + (x + 1) % side] - data[z * side + Mathf.PosMod(x - 1, side)];
-        var dz = data[((z + 1) % side) * side + x] - data[Mathf.PosMod(z - 1, side) * side + x];
-        float scale = side / (2.0f * domain);
-        dx *= scale;
-        dx.W = dz.Y * scale;
-        Check(data[layer + index].IsEqualApprox(dx), "The X derivative texel must also carry the height slope along Z.");
-        Check(data[2 * layer + index].IsEqualApprox(dz * scale), "FFT deformation along Z must include the adjacent cells.");
+        var dx = Vector4.Zero;
+        var dz = Vector4.Zero;
+        for (int offset = 0; offset < side; offset++)
+        {
+            dx += data[z * side + (x + offset) % side] * (float)weights[offset];
+            dz += data[((z + offset) % side) * side + x] * (float)weights[offset];
+        }
+        dx.W = dz.Y;
+        Check(data[layer + index].DistanceTo(dx) < Tolerance && data[2 * layer + index].DistanceTo(dz) < Tolerance,
+            "An atlas derivative differs from the direct DFT of its displacement.");
         if (z == 0)
             for (int field = 0; field < FftSeaSpectrum.LayersPerTile; field++)
                 Check(data[field * layer + index] == data[field * layer + index + side * side], "Filtering must wrap within its own layer.");
@@ -256,7 +265,7 @@ public partial class FftSeaTransformTest : SceneTree
             sea.UpdateField((float)frame / FftSea.SnapshotHz, Vector2.Right, FftSea.NominalStormScale);
         }
         var averageMs = (Time.GetTicksUsec() - elapsed) / (1000.0f * BenchmarkFrames);
-        GD.Print($"Saturated {sea.ActiveDomainM.X:F0}/{sea.ActiveDomainM.Y:F0} m two-cascade FFT and atlas publication: {averageMs:F2} ms per snapshot.");
+        GD.Print($"Saturated {sea.ActiveDomainM}/{FftSea.DetailDomainM} m four-cascade FFT and atlas publication: {averageMs:F2} ms per snapshot.");
     }
 
     private void Check(bool valid, string message)

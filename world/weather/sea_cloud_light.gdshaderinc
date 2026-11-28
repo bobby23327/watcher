@@ -3,7 +3,14 @@
 #include "res://world/weather/cloud_wall_receiver.gdshaderinc"
 
 // Forward+ allocates an interpolator slot per varying declaration, including fragment-to-light data.
+#ifdef LOCAL_WATER_SCATTER
+#include "res://world/weather/sea_facet_optics.gdshaderinc"
+varying vec4 sea_light_transmission;
+#define sea_open_face sea_light_transmission.z
+#define sea_near_rim sea_light_transmission.w
+#else
 varying vec2 sea_light_transmission;
+#endif
 #define sea_sun_visibility sea_light_transmission.x
 #define sea_wall_skylight sea_light_transmission.y
 #ifdef LOCAL_WATER_SCATTER
@@ -33,6 +40,17 @@ vec3 sea_water_radiance(SeaMedium medium, vec3 source, vec3 bed, vec2 view_and_c
 	return sea_water_column_radiance(medium, source, bed, view_and_column_m, solar_transmission);
 }
 
+#ifdef LOCAL_WATER_SCATTER
+vec3 sea_face_light_response(vec4 cosines, bool directional, bool sun) {
+	float solar_column = sun ? sea_open_face * sea_lamp_column : 0.0;
+	vec3 scattered = sea_facet_scatter(cosines, solar_column, sea_near_rim);
+	if (directional) return scattered;
+	// Lamp light scattered in the water column is independent of the surface foam's diffuse albedo.
+	float through_surface = sea_surface_transmission(cosines.x) * sea_surface_transmission(cosines.y);
+	return scattered + SEA_CLEAR_SCATTER * (cosines.x * through_surface / PI) * sea_lamp_column * (1.0 - sea_foam_light.x);
+}
+#endif
+
 void light() {
 	if (LIGHT_IS_AREA) {
 		DIFFUSE_LIGHT += ATTENUATION * LIGHT_COLOR * LIGHT_AREA_DIFFUSE_MULTIPLIER;
@@ -50,14 +68,12 @@ void light() {
 			diffuse = aerated_diffuse(dot(NORMAL, LIGHT), diffuse, sun);
 		#endif
 		DIFFUSE_LIGHT += incident * diffuse;
-		SPECULAR_LIGHT += incident * ggx_reflection(vec4(nl, nv, nh, lh), ROUGHNESS, f0, METALLIC) * SPECULAR_AMOUNT;
+		vec4 cosines = vec4(nl, nv, nh, lh);
 		#ifdef LOCAL_WATER_SCATTER
-		if (!LIGHT_IS_DIRECTIONAL) {
-			// Water-column radiance is independent of the foam albedo that multiplies DIFFUSE_LIGHT.
-			float through_surface = sea_surface_transmission(nl) * sea_surface_transmission(nv);
-			SPECULAR_LIGHT += incident * SEA_CLEAR_SCATTER * (nl * through_surface / PI)
-					* sea_lamp_column * (1.0 - sea_foam_light.x);
-		}
+		SPECULAR_LIGHT += incident * sea_facet_reflection(cosines, ROUGHNESS, f0, METALLIC, sea_open_face) * SPECULAR_AMOUNT;
+		SPECULAR_LIGHT += incident * sea_face_light_response(cosines, LIGHT_IS_DIRECTIONAL, sun);
+		#else
+		SPECULAR_LIGHT += incident * ggx_reflection(cosines, ROUGHNESS, f0, METALLIC) * SPECULAR_AMOUNT;
 		#endif
 	}
 }

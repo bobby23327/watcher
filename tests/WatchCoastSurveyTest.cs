@@ -2,6 +2,7 @@ using Godot;
 using System;
 using System.IO;
 using System.Threading.Tasks;
+using static CoastTestSurvey;
 using static StationTidalSounding;
 
 public partial class WatchCoastSurveyTest : AsyncSceneTest
@@ -16,11 +17,8 @@ public partial class WatchCoastSurveyTest : AsyncSceneTest
     private const float RelocationYaw = 0.82f;
     private static readonly Transform3D RelocatedStation = new(new Basis(Vector3.Up, RelocationYaw), new(-420, 8, 270));
     private static readonly Vector3 TowerAxis = new(-12.45f, 100, -6.65f);
-    // Transform round-off at the named grotto point's cell edge can select either texel.
-    private static readonly Vector2 GrottoPool = new(42.21875f, -114.09375f);
     private static readonly Vector2 GrottoRefuge = new(27, -109);
     private static readonly Vector2 SouthBeachSwimmingWater = new(-63.5f, 61.5f);
-    private static readonly StationTidalSounding GrottoSounding = new(-0.8589f, -0.7056f, 0.1533f);
     private static readonly StationTidalSounding RefugeSounding = new(1.0156f, 1.0156f, 0);
 
     protected override async Task RunTest()
@@ -31,7 +29,7 @@ public partial class WatchCoastSurveyTest : AsyncSceneTest
         {
             Root.AddChild(station);
             var sea = station.Ocean.Sea;
-            GrottoSounding.Check(sea.Survey, GrottoPool, "WATCH grotto pool");
+            WatchGrottoSounding.Check(sea.Survey, WatchGrottoPool, "WATCH grotto pool");
             RefugeSounding.Check(sea.Survey, GrottoRefuge, "WATCH grotto refuge");
             SetEbb(station.Clock, sea);
             CheckWaterFrame(station, sea);
@@ -54,19 +52,19 @@ public partial class WatchCoastSurveyTest : AsyncSceneTest
             throw new InvalidOperationException("WATCH refused to pause the survey tide.");
         sea.SetOffshoreRise(SurveyDatumRise);
         sea.SetTideLevel(HighTide);
-        if (sea.WaveEnvelope <= GrottoSounding.Sill)
+        if (sea.WaveEnvelope <= WatchGrottoSounding.Sill)
             throw new InvalidOperationException($"WATCH flood tide did not overtop the grotto sill, reach {sea.WaveEnvelope:F4} m.");
         sea.SetTideLevel(LowTide);
-        if (sea.WaveEnvelope >= GrottoSounding.Sill)
+        if (sea.WaveEnvelope >= WatchGrottoSounding.Sill)
             throw new InvalidOperationException($"WATCH ebb tide did not isolate the grotto, reach {sea.WaveEnvelope:F4} m.");
     }
 
     private static void CheckWaterFrame(WatchStation station, Ocean sea)
     {
-        var local = AtDatum(GrottoPool);
+        var local = AtDatum(WatchGrottoPool);
         var world = station.ToGlobal(local);
         var point = Xz(world);
-        float surface = world.Y + GrottoSounding.Sill;
+        float surface = world.Y + WatchGrottoSounding.Sill;
         var drift = sea.SampleDrift(point);
         RequireHeight(drift.Height, surface, "WATCH grotto retained surface");
         RequireHeight(sea.SampleHeight(point), surface, "WATCH grotto surface query");

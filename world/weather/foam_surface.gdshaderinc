@@ -7,6 +7,7 @@ struct FoamSurface {
 	mat2 mapping;
 	float grid_span;
 	float local_crest_m;
+	vec4 band_compression;
 };
 
 FoamSurface foam_surface_at(vec2 p, out vec2 orbit_at_grid_point) {
@@ -18,8 +19,8 @@ FoamSurface foam_surface_at(vec2 p, out vec2 orbit_at_grid_point) {
 	orbit_at_grid_point = vec2(0.0);
 	for (int i = 0; i < INVERSE_STEPS; i++) {
 		surface.grid_span = swell_grid_span_at(surface.source);
-		attenuation = sample_swell_orbits_at(surface.source, surface.grid_span, wave_clock,
-				surface.displacement, surface.gradient, surface.mapping);
+		attenuation = sample_swell_orbits_banded_at(surface.source, surface.grid_span, wave_clock,
+				surface.displacement, surface.gradient, surface.mapping, surface.band_compression);
 		if (i == 0) orbit_at_grid_point = surface.displacement.xz;
 		vec2 residual = surface.source + surface.displacement.xz - p;
 		if (i == INVERSE_STEPS - 1 || dot(residual, residual) < PARCEL_TOLERANCE_M * PARCEL_TOLERANCE_M) break;

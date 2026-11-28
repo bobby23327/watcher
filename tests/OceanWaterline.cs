@@ -17,11 +17,13 @@ public partial class OceanWaterline : AsyncSceneTest
     public static readonly Godot.Collections.Array<string> MaterialInputs =
     [
         "offshore_rise_m",
+        "voyage_grid_center", "swell_grid_half_intervals", "swell_grid_cell_m",
         "rock_waterlines", "rock_chart", "rock_slices", "rock_lap_activity",
         "u_CoastBounds", "u_BarrierMap", "u_PitWaveSupport", "u_PoolStateMap", "u_TideLevel", "u_WaveEnvelope",
         "ocean_wind",
         "fft_sea_field",
         "fft_domain_m",
+        "fft_detail_scale_m",
         ..CrossSea.ShaderInputs, ..SpecialSea.ShaderInputs,
         "fft_sea_times",
         "fft_swell_peak_m",

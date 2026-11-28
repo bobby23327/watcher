@@ -49,12 +49,13 @@ public partial class OffshoreFoamReplay
     {
         Pose(Probe, view.Height, view.Pitch);
         var domain = CurrentDomain;
+        var near = CurrentNearDomain;
         var texture = _water.GetShaderParameter(HistoryUniform).As<Texture2D>();
         float seconds = _sea.VoyageWaveSeconds;
         string prefix = $"{view.Label}-{shot:D2}";
-        _water.SetShaderParameter(DomainUniform, Vector4.Zero);
+        PresentFilm(false, domain, near);
         using var empty = await Picture(prefix + "-instant");
-        _water.SetShaderParameter(DomainUniform, domain);
+        PresentFilm(true, domain, near);
         _water.SetShaderParameter(DensityUniform, 0f);
         using var procedural = await Picture(prefix + "-procedural");
         _water.SetShaderParameter(DensityUniform, 1f);

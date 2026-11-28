@@ -6,7 +6,7 @@ using System.Runtime.InteropServices;
 
 public sealed partial class FftSeaSpectrum
 {
-    public enum Band { OffshoreSwell, LocalWindSea }
+    public enum Band { OffshoreSwell, LocalWindSea, WindChop, WindRipple }
     public const int Resolution = 64;
     public const float Gravity = 9.81f;
     public const float PeakEnhancement = 3.3f;
@@ -20,10 +20,10 @@ public sealed partial class FftSeaSpectrum
     public const int LayerSamples = Resolution * LayerRows;
     public const int LayersPerTile = 3;
     private readonly FftSeaTransform _plan;
-    private readonly float _centralDifferencePerMeter;
-    private readonly float[] _shortWaveNumbers;
+    private readonly float[] _waveNumbers;
     private readonly Vector2 _wavenumberCutoff;
     private readonly bool _localWindSea;
+    private readonly float _repeatSeconds;
     private readonly (SeaSystem Fair, SeaSystem Squall) _systems;
     private readonly List<Vector4> _stormSeeds = new();
     private readonly float _commonPower;
@@ -56,35 +56,43 @@ public sealed partial class FftSeaSpectrum
     }
 
     public FftSeaSpectrum(FftSeaTransform plan, float domainM, float peakLength, Vector2 wind, int randomSeed,
-        float? stormPeakLength = null, Band band = Band.OffshoreSwell) : this(plan, domainM)
+        float? stormPeakLength = null, Band band = Band.OffshoreSwell, DetailSeaBandSettings? detailSettings = null,
+        float repeatSeconds = 0f) : this(plan, domainM, repeatSeconds)
     {
         float stormPeak = stormPeakLength ?? peakLength;
         if (!(domainM > peakLength && peakLength > 0.0f && domainM > stormPeak && stormPeak > 0.0f))
             throw new InvalidOperationException("The spectral peak must fit inside its periodic domain.");
         if (!wind.IsNormalized())
             throw new InvalidOperationException("Directional spectra require a unit wind vector.");
-        _localWindSea = band == Band.LocalWindSea;
-        if (_localWindSea) _shortWaveNumbers = BuildDerivativeWaveNumbers(domainM);
+        _detail = ChooseDetailSettings(band, detailSettings);
+        _localWindSea = band != Band.OffshoreSwell;
         _wavenumberCutoff = _localWindSea ? LocalWindTail : OffshoreTail;
         _systems = band switch
         {
             Band.OffshoreSwell => (FairSwell, SquallSwell),
             Band.LocalWindSea => (FairWindSea, SquallWindSea),
+            Band.WindChop or Band.WindRipple => (FairWindSea, SquallWindSea),
             _ => throw new ArgumentOutOfRangeException(nameof(band)),
         };
-        BuildModes(domainM, new Vector2(peakLength, stormPeak), wind, randomSeed);
-        NormalizeVariance(_seeds);
-        NormalizeVariance(_stormSeeds);
+        if (_detail.HasValue) BuildDetailModes(domainM, peakLength, wind, randomSeed);
+        else
+        {
+            BuildModes(domainM, new Vector2(peakLength, stormPeak), wind, randomSeed);
+            NormalizeVariance(_seeds);
+            NormalizeVariance(_stormSeeds);
+        }
         _commonPower = SharedPower(_seeds, _stormSeeds);
     }
 
-    private FftSeaSpectrum(FftSeaTransform plan, float domainM)
+    private FftSeaSpectrum(FftSeaTransform plan, float domainM, float repeatSeconds)
     {
         ArgumentNullException.ThrowIfNull(plan);
         if (!(float.IsFinite(domainM) && domainM > 0))
             throw new InvalidOperationException("The periodic domain must be positive and finite.");
+        if (!float.IsFinite(repeatSeconds) || repeatSeconds < 0f) throw new ArgumentOutOfRangeException(nameof(repeatSeconds));
+        _repeatSeconds = repeatSeconds;
         _plan = plan;
-        _centralDifferencePerMeter = Resolution / (2.0f * domainM);
+        _waveNumbers = BuildDerivativeWaveNumbers(domainM);
     }
 
     private void BuildModes(float domainM, Vector2 peaks, Vector2 wind, int randomSeed)
@@ -123,9 +131,15 @@ public sealed partial class FftSeaSpectrum
         return numbers;
     }
 
-    private void FillDirection(Vector2 heading, List<Vector4> fairSeeds, List<Vector4> stormSeeds)
+    private void FillDirection(Vector2 heading, List<Vector4> fairSeeds, List<Vector4> stormSeeds, float? speed)
     {
         if (!heading.IsNormalized()) throw new ArgumentOutOfRangeException(nameof(heading));
+        if (_detail.HasValue)
+        {
+            FillDetailDirection(heading, speed ?? AirConditions.FairSpeed, false, fairSeeds);
+            FillDetailDirection(heading, speed ?? AirConditions.GaleSpeed, true, stormSeeds);
+            return;
+        }
         fairSeeds.Clear();
         stormSeeds.Clear();
         var fair = Bearings(heading, _systems.Fair);
@@ -147,9 +161,9 @@ public sealed partial class FftSeaSpectrum
         private readonly List<Vector4> _storm = new(basis._stormSeeds);
         private float _commonPower = basis._commonPower;
 
-        internal void Retarget(Vector2 heading)
+        internal void Retarget(Vector2 heading, float? windSpeedMps = null)
         {
-            basis.FillDirection(heading, _fair, _storm);
+            basis.FillDirection(heading, _fair, _storm, windSpeedMps);
             _commonPower = SharedPower(_fair, _storm);
         }
 
@@ -201,7 +215,8 @@ public sealed partial class FftSeaSpectrum
         ArgumentNullException.ThrowIfNull(buffer);
         if (seeds != null && seeds.Count != ModeCount)
             throw new ArgumentException("Snapshot seeds must cover the spectrum's modes.", nameof(seeds));
-        float orbitGain = Mathf.Lerp(1, _localWindSea ? StormWindSeaOrbitGain : StormSwellOrbitGain, storm);
+        float orbitGain = _detail?.OrbitGain ?? Mathf.Lerp(1, _localWindSea ? StormWindSeaOrbitGain : StormSwellOrbitGain, storm);
+        if (_repeatSeconds > 0f) seconds = Mathf.PosMod(seconds, _repeatSeconds);
         // Modes excluded by this spectrum must have the same zero value as a fresh frequency grid.
         Array.Clear(buffer.Frequencies);
         if (_offshoreModes is null) WriteFrequencies(buffer.Frequencies, seconds, storm, orbitGain, seeds);
@@ -214,9 +229,9 @@ public sealed partial class FftSeaSpectrum
                 return;
             }
         }
+        if (_detail.HasValue) ApplyDetailGroups(buffer, seconds, storm, seeds);
         _plan.InversePair(buffer.Frequencies, buffer.Spatial);
-        if (_localWindSea) WriteWindAtlas(buffer);
-        else WriteSwellAtlas(buffer.Spatial, buffer.Samples);
+        WriteDifferentiatedAtlas(buffer);
         DuplicateFirstRows(buffer.Samples);
     }
 
@@ -264,16 +279,7 @@ public sealed partial class FftSeaSpectrum
     private static Vector4 BlendSeed(Vector4 fair, Vector4 stormSeed, float storm, float gain) =>
         storm == 0f ? fair : fair.Lerp(stormSeed, storm) * gain;
 
-    private void WriteSwellAtlas(Vector4[] spatial, Vector4[] samples)
-    {
-        for (int row = 0; row < Resolution; row++)
-        {
-            for (int column = 0; column < Resolution; column++)
-                WriteSurfaceSample(spatial, samples, column, row);
-        }
-    }
-
-    private void WriteWindAtlas(SnapshotBuffer buffer)
+    private void WriteDifferentiatedAtlas(SnapshotBuffer buffer)
     {
         var dx = buffer.Samples.AsSpan(LayerSamples, Resolution * Resolution);
         var dz = buffer.Samples.AsSpan(2 * LayerSamples, Resolution * Resolution);
@@ -286,8 +292,8 @@ public sealed partial class FftSeaSpectrum
             int i = z * Resolution + x;
             var f = buffer.Frequencies[i];
             var rotated = new Vector4(-f.Y, f.X, -f.W, f.Z);
-            dx[i] = rotated * _shortWaveNumbers[x];
-            dz[i] = rotated * _shortWaveNumbers[z];
+            dx[i] = rotated * _waveNumbers[x];
+            dz[i] = rotated * _waveNumbers[z];
         }
         _plan.InversePair(dx, buffer.Frequencies);
         _plan.InversePair(dz, buffer.Spatial);
@@ -304,21 +310,6 @@ public sealed partial class FftSeaSpectrum
         // A duplicate row lets hardware filtering wrap within a cascade at both signs of world Z.
         for (int layer = 0; layer < LayersPerTile; layer++)
             Array.Copy(samples, layer * LayerSamples, samples, layer * LayerSamples + Resolution * Resolution, Resolution);
-    }
-
-    private void WriteSurfaceSample(Vector4[] spatial, Vector4[] samples, int x, int z)
-    {
-        const int wrap = Resolution - 1;
-        int index = z * Resolution + x;
-        var across = spatial[z * Resolution + ((x + 1) & wrap)] - spatial[z * Resolution + ((x - 1) & wrap)];
-        var along = spatial[((z + 1) & wrap) * Resolution + x] - spatial[((z - 1) & wrap) * Resolution + x];
-        var dx = AtlasAxes(across) * _centralDifferencePerMeter;
-        var dz = AtlasAxes(along) * _centralDifferencePerMeter;
-        // The X-derivative texel can also supply both height slopes to the offshore shader.
-        dx.W = dz.Y;
-        samples[index] = AtlasAxes(spatial[index]);
-        samples[LayerSamples + index] = dx;
-        samples[2 * LayerSamples + index] = dz;
     }
 
     private static Vector4 AtlasAxes(Vector4 value) => new(value.Y, value.X, value.Z, 0.0f);
@@ -340,12 +331,15 @@ public sealed partial class FftSeaSpectrum
         AddPropagation(direction, waveNumber, cell);
     }
 
-    private void AddPropagation(Vector2 direction, float waveNumber, Vector2I cell)
+    private void AddPropagation(Vector2 direction, float waveNumber, Vector2I cell, float? frequency = null)
     {
-        _propagation.Add(new Vector3(direction.X, direction.Y, Mathf.Sqrt(Gravity * waveNumber)));
+        _propagation.Add(new Vector3(direction.X, direction.Y, LoopFrequency(frequency ?? Mathf.Sqrt(Gravity * waveNumber))));
         _positive.Add(cell.Y * Resolution + Mathf.PosMod(cell.X, Resolution));
         _negative.Add(Mathf.PosMod(-cell.Y, Resolution) * Resolution + Mathf.PosMod(-cell.X, Resolution));
     }
+
+    private float LoopFrequency(float frequency) => _repeatSeconds == 0f ? frequency :
+        (float)(Math.Max(1d, Math.Round(frequency * (double)_repeatSeconds / Math.Tau)) * Math.Tau / _repeatSeconds);
 
     private static float RadialPower(float kRatio, Vector2 cutoffs)
     {

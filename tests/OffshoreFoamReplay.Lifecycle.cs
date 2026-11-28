@@ -11,12 +11,15 @@ public partial class OffshoreFoamReplay
     }
 
     private Vector4 CurrentDomain => _water.GetShaderParameter(DomainUniform).AsVector4();
+    private static readonly StringName NearDomainUniform = "offshore_foam_near_domain";
+    private static readonly StringName NearHistoryUniform = "offshore_foam_near_history";
+    private Vector4 CurrentNearDomain => _water.GetShaderParameter(NearDomainUniform).AsVector4();
 
-    private Field ReadField()
+    private Field ReadField(bool fine = false)
     {
-        Vector4 domain = CurrentDomain;
+        Vector4 domain = fine ? CurrentNearDomain : CurrentDomain;
         Require(domain.Z > 0 && domain.W > 0, "The offshore foam window is inactive.");
-        using var image = _water.GetShaderParameter(HistoryUniform).As<Texture2D>().GetImage();
+        using var image = _water.GetShaderParameter(fine ? NearHistoryUniform : HistoryUniform).As<Texture2D>().GetImage();
         int side = image.GetWidth();
         Require(side == image.GetHeight(), "The offshore history must have square texels.");
         var film = new float[side * side];
@@ -53,6 +56,7 @@ public partial class OffshoreFoamReplay
         Require(IsClear(), "Seeking wave time retained the old offshore film.");
         await Advance(100);
         Require(ReadField().Film.Max() > 0.04f, "Breaking waves did not resume after a seek.");
+        await CheckFoamLevels();
         await CheckDecayRates();
         _sea.SetSeaState(Vector2.Down);
         await Advance(1);
@@ -62,6 +66,8 @@ public partial class OffshoreFoamReplay
 
     private async Task CheckFrozenRebase(Field start)
     {
+        var fine = ReadField(true);
+        using var beforeBands = PublishedBands.GetImage();
         float clock = _sea.VoyageWaveSeconds;
         _sea.EnvironmentRate = 0;
         await Advance(12);
@@ -74,6 +80,9 @@ public partial class OffshoreFoamReplay
         _sea._Process(0);
         await Draw();
         AssertSameField(start, ReadField(), "rebasing physical coordinates");
+        AssertSameField(fine, ReadField(true), "rebasing the fine history");
+        using var afterBands = PublishedBands.GetImage();
+        Require(beforeBands.GetData().AsSpan().SequenceEqual(afterBands.GetData()), "A frozen rebase changed the four parcel-film channels.");
         Require(_sea.VoyageWaveSeconds == clock && Math.Abs(_sea.SampleRenderedHeight(Probe - _origin) - before) < 0.002f,
             "Rebasing the chart moved the local waterline or wave clock.");
         _sea.EnvironmentRate = 1;
@@ -160,5 +169,6 @@ public partial class OffshoreFoamReplay
         throw new InvalidOperationException("The offshore window did not follow a disjoint camera move.");
     }
 
-    private bool IsClear() => CurrentDomain.W <= 0 || ReadField().Film.Max() == 0f;
+    private bool IsClear() => CurrentDomain.W <= 0 && CurrentNearDomain.W <= 0 && PublishedBands == null &&
+        !_water.GetShaderParameter("offshore_contact_active").AsBool();
 }

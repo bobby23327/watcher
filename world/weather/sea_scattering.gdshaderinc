@@ -1,5 +1,6 @@
 uniform vec3 sea_scatter_to_sun = vec3(-0.855, 0.362, -0.371);
 uniform vec4 sea_scatter_irradiance = vec4(1.27, 0.704, 0.375, 0.70);
+uniform float sea_reference_optics : hint_range(0.0, 1.0) = 1.0;
 
 const vec3 SEA_EXTINCTION_PER_M = vec3(0.73, 0.27, 0.19);
 const vec3 SEA_CLEAR_SCATTER = vec3(0.047, 0.238, 0.194);
@@ -12,6 +13,7 @@ const vec2 SEA_TROUGH_CREST_SKY_EXPOSURE = vec2(0.035, 0.24);
 const float SEA_PHASE_ANISOTROPY = 0.53;
 const float SEA_SCATTER_WRAP = 0.72;
 const float SEA_NORMAL_INCIDENCE_REFLECTANCE = 0.0204;
+const float SEA_REFRACTIVE_INDEX = 1.333;
 
 const vec3 SEA_WATER_ABSORPTION_PER_M = vec3(0.42, 0.07, 0.03);
 const vec3 SEA_WATER_SCATTERING_PER_M = vec3(0.018, 0.041, 0.033);
@@ -55,11 +57,20 @@ float sea_surface_transmission(float normal_to_eye) {
 	return (1.0 - SEA_NORMAL_INCIDENCE_REFLECTANCE) * (1.0 - edge_sq * edge_sq * edge);
 }
 
-float sea_rough_fresnel(float normal_to_eye, float roughness) {
-	float edge = 1.0 - clamp(normal_to_eye, 0.0, 1.0);
+float sea_rough_fresnel(float normal_to_eye, float roughness, float optical_blend) {
+	float cosine = clamp(normal_to_eye, 0.0, 1.0);
+	float edge = 1.0 - cosine;
 	float edge_sq = edge * edge;
 	float grazing = max(1.0 - roughness, SEA_NORMAL_INCIDENCE_REFLECTANCE);
-	return mix(SEA_NORMAL_INCIDENCE_REFLECTANCE, grazing, edge_sq * edge_sq * edge);
+	float schlick = edge_sq * edge_sq * edge;
+	if (optical_blend <= 0.0) return mix(SEA_NORMAL_INCIDENCE_REFLECTANCE, grazing, schlick);
+	float transmitted = sqrt(1.0 - (1.0 - cosine * cosine) / (SEA_REFRACTIVE_INDEX * SEA_REFRACTIVE_INDEX));
+	vec2 incident = vec2(cosine, SEA_REFRACTIVE_INDEX * cosine);
+	vec2 refracted = vec2(SEA_REFRACTIVE_INDEX * transmitted, transmitted);
+	vec2 polarized = (incident - refracted) / (incident + refracted);
+	float dielectric = 0.5 * dot(polarized, polarized);
+	float edge_weight = max(0.0, dielectric - SEA_NORMAL_INCIDENCE_REFLECTANCE) / (1.0 - SEA_NORMAL_INCIDENCE_REFLECTANCE);
+	return mix(SEA_NORMAL_INCIDENCE_REFLECTANCE, grazing, mix(schlick, edge_weight, optical_blend));
 }
 
 vec3 sea_volume_source(SeaMedium medium, vec3 to_eye, vec3 sky_fill, float solar_visibility) {

@@ -11,14 +11,9 @@ public partial class Ocean : MeshInstance3D, IEnvironmentPlayback, IDriftSea, IS
     public const float MinResolvableJacobian = 0.18f;
     public const float MaxNewtonStepM = 6.0f;
     public const float WaterlinePrecisionM = 0.00028f;
-    public const int GridBracketSteps = 3;
-    public const int GridNewtonSteps = 3;
-    public const float InnerGridScale = 112.0f;
-    public const float ShelfGridScale = 122.0f;
-    public const float HorizonGridScale = 8000.0f;
-    public const int HorizonStretchPower = 16;
     public const float GridHalfIntervals = 191.5f;
-    internal static readonly float FullyResolvedShoreRadiusMeters = FindFullyResolvedShoreRadius(GridHalfIntervals);
+    private OceanSurfaceGrid _grid;
+    internal float UniformGridRadius => _grid.CoreRadius;
     public const float CalmClockRate = 0.1f;
     public const float MaxOffshoreRiseM = 60f;
     private static class SurfaceUniform
@@ -54,6 +49,7 @@ public partial class Ocean : MeshInstance3D, IEnvironmentPlayback, IDriftSea, IS
     private Vector2? _worldWind;
     private OffshoreSwellState? _worldSwell;
     [ExportGroup("Sea state")]
+    [Export] public SeaWaveProfile WaveProfile { get; set; }
     [Export(PropertyHint.Range, "1.0,3.2,0.05")]
     public float StormWaveScale { get; set; } = 2.75f;
     [Export(PropertyHint.Range, "0.0,0.08,0.001")]
@@ -128,6 +124,7 @@ public partial class Ocean : MeshInstance3D, IEnvironmentPlayback, IDriftSea, IS
             return;
         }
         _water = (ShaderMaterial)MaterialOverride;
+        SetGridShape(GridHalfIntervals, OceanSurfaceGrid.MinimumCellMeters);
         _surf = GetNode<Surf>("Surf");
         _fronts = GetNode<CrestFronts>("CrestFronts");
         _foam = GetNode<FoamTransport>("FoamTransport");
@@ -272,7 +269,8 @@ public partial class Ocean : MeshInstance3D, IEnvironmentPlayback, IDriftSea, IS
         _rockWaterlines?.Bind(shelf);
         shelf.SetShaderParameter("coast_from_world", GlobalTransform.AffineInverse());
         _foam.BindBeach(shelf);
-        foreach (string name in new[] { "breakup", "wind_sea_detail", "orbital_steepness", "offshore_rise_m", "ocean_wind", "ripple_headings", "ripple_blend", "rock_lap_activity" })
+        foreach (string name in new[] { "breakup", "wind_sea_detail", "orbital_steepness", "offshore_rise_m", "ocean_wind",
+            "ripple_headings", "ripple_blend", "rock_lap_activity", "voyage_grid_center", "swell_grid_half_intervals", "swell_grid_cell_m" })
             shelf.SetShaderParameter(name, _water.GetShaderParameter(name));
         shelf.SetShaderParameter(SurfaceUniform.ShelfSky, _water.GetShaderParameter(SurfaceUniform.SkyFill));
         _oceanFft.BindTo(shelf);
@@ -310,6 +308,7 @@ public partial class Ocean : MeshInstance3D, IEnvironmentPlayback, IDriftSea, IS
         _shelterUpdates = new WaveShelterUpdates(_swellShelter, _localWaves, swellHeading, OffshoreRiseMeters);
         _water.SetShaderParameter(SurfaceUniform.ShoreHeading, swellHeading);
         _shelterUpdates.CoastChanged += PublishImpactCoast;
+        WaveProfile?.Configure(_oceanFft);
         _oceanFft.Setup(wind, _swellShelter, incoming);
         _fronts.Setup(wind, _choppiness, _water, _localWaves.Bed, CrestParcelDisplacement, _localWaves);
         _foam.Setup(wind);
@@ -369,7 +368,7 @@ public partial class Ocean : MeshInstance3D, IEnvironmentPlayback, IDriftSea, IS
         float waveSeconds = delta * Mathf.Lerp(1.0f, CalmClockRate, _weatherBlend.Y);
         _waveClock += waveSeconds;
         var observer = GetViewport().GetCamera3D();
-        UpdateVoyageObserver(observer);
+        UpdateSurfaceObserver(observer);
         _water.SetShaderParameter(SurfaceUniform.WaveClock, _waveClock);
         UpdateRipples(delta);
         UpdateFoamWind(delta);
@@ -626,6 +625,7 @@ public partial class Ocean : MeshInstance3D, IEnvironmentPlayback, IDriftSea, IS
         if (!worldXz.IsFinite()) throw new ArgumentOutOfRangeException(nameof(worldXz));
         var local = ToCoastXZ(worldXz);
         if (_pools.TryGetIsolatedLevel(local, out float level)) return _pose.Origin.Y + level;
+        if (OutsideSurfaceGrid(local)) return ResolveShorePoint(local).Height;
         return _pose.Origin.Y + SampleLocalTriangle(local);
     }
 
@@ -638,9 +638,11 @@ public partial class Ocean : MeshInstance3D, IEnvironmentPlayback, IDriftSea, IS
 
     private Vector2I SurfaceCellAt(Vector2 local)
     {
-        var source = FindWaveSource(local).Source - _voyageGridCenter;
+        var source = FindWaveSource(local).Source - _surfaceGridCenter;
         var grid = new Vector2(SignedGridParameter(source.X), SignedGridParameter(source.Y));
-        return (Vector2I)((grid + Vector2.One) * MeshHalfIntervals).Floor();
+        var cell = (Vector2I)((grid + Vector2.One) * _grid.HalfIntervals).Floor();
+        int last = (int)(2f * _grid.HalfIntervals) - 1;
+        return cell.Clamp(Vector2I.Zero, new Vector2I(last, last));
     }
 
     private SurfaceTriangle LocateSurfaceTriangle(Vector2 local, ref Vector2I cell, out Vector3 weights)
@@ -653,8 +655,10 @@ public partial class Ocean : MeshInstance3D, IEnvironmentPlayback, IDriftSea, IS
     {
         triangle = default;
         weights = default;
+        int limit = (int)(2f * _grid.HalfIntervals);
         for (int step = 0; step < stepLimit; step++)
         {
+            if ((uint)cell.X >= limit || (uint)cell.Y >= limit) return false;
             Vector3 left = GridVertex(cell + Vector2I.Down), right = GridVertex(cell + Vector2I.Right);
             Vector2 diagonal = Xz(right - left);
             bool lower = diagonal.Cross(local - Xz(left)) <= 0;
@@ -681,14 +685,15 @@ public partial class Ocean : MeshInstance3D, IEnvironmentPlayback, IDriftSea, IS
         return wave;
     }
 
-    private float SignedGridParameter(float position) => Mathf.Sign(position) * GridParameter(Mathf.Abs(position));
+    private float SignedGridParameter(float position) => Mathf.Sign(position) * _grid.Parameter(Mathf.Abs(position));
 
     private Vector3 GridVertex(Vector2I index)
     {
-        Vector2 uv = (Vector2)index / MeshHalfIntervals - Vector2.One;
-        var source = _voyageGridCenter + new Vector2(
-            Mathf.Sign(uv.X) * GridRadius(Mathf.Abs(uv.X)), Mathf.Sign(uv.Y) * GridRadius(Mathf.Abs(uv.Y)));
-        float span = GridDerivative(Mathf.Max(Mathf.Abs(uv.X), Mathf.Abs(uv.Y))) / MeshHalfIntervals;
+        Vector2 uv = (Vector2)index / _grid.HalfIntervals - Vector2.One;
+        var relative = new Vector2(Mathf.Sign(uv.X) * _grid.Radius(Mathf.Abs(uv.X)),
+            Mathf.Sign(uv.Y) * _grid.Radius(Mathf.Abs(uv.Y)));
+        var source = _surfaceGridCenter + relative;
+        float span = _grid.SpanAtRadius(Mathf.Max(Mathf.Abs(relative.X), Mathf.Abs(relative.Y)));
         float attenuation = _pools.Attenuation(source);
         var wave = _oceanFft.SampleDisplacement(source, span) * attenuation;
         var xz = source + _choppiness * Xz(wave);
@@ -717,62 +722,7 @@ public partial class Ocean : MeshInstance3D, IEnvironmentPlayback, IDriftSea, IS
 
     private float FftGridInterval(Vector2 source)
     {
-        var relative = source - _voyageGridCenter;
-        float radius = Mathf.Max(Mathf.Abs(relative.X), Mathf.Abs(relative.Y));
-        if (radius <= (_voyageEnabled ? VoyageFullyResolvedRadius : FullyResolvedShoreRadiusMeters))
-            return InnerGridScale / MeshHalfIntervals;
-        if (_voyageEnabled) radius = Mathf.Min(radius, GridRadius(1f));
-        return GridDerivative(GridParameter(radius)) / MeshHalfIntervals;
-    }
-
-    private static float FindFullyResolvedShoreRadius(float halfIntervals)
-    {
-        float shortestSwell = Mathf.Min(FftSea.PeakLengthM.X, FftSea.StormSwellPeakM);
-        float shortestCrossing = Mathf.Min(CrossSea.PrimaryLength, CrossSea.CrossingLength);
-        float shortestPeak = Mathf.Min(FftSea.PeakLengthM.Y, Mathf.Min(shortestSwell, shortestCrossing));
-        int subdivisions = 1 << GridBracketSteps;
-        for (int i = subdivisions; i > 0; i--)
-        {
-            float upper = (float)i / subdivisions;
-            // Newton decreases above the root. Below it, R(u) >= inner*u and R'(u) >= inner bound the next iterate by radius/inner.
-            // Reserve one mesh interval for rounding before testing both bands' constant unit gain.
-            float span = GridDerivative(upper + 1f / halfIntervals) / halfIntervals;
-            if (span * Mathf.Tau / shortestPeak < FftSea.ResolvedStep.X) return upper * InnerGridScale;
-        }
-        return 0;
-    }
-
-    private float GridParameter(float radius)
-    {
-        var lower = 0.0f;
-        var upper = Mathf.Min(1.0f, radius / InnerGridScale);
-        for (int step = 0; step < GridBracketSteps; step++)
-        {
-            var middle = (lower + upper) * 0.5f;
-            if (GridRadius(middle) < radius)
-            {
-                lower = middle;
-            }
-            else
-            {
-                upper = middle;
-            }
-        }
-        var u = (lower + upper) * 0.5f;
-        for (int step = 0; step < GridNewtonSteps; step++)
-        {
-            u -= (GridRadius(u) - radius) / GridDerivative(u);
-        }
-        return u;
-    }
-
-    private float GridRadius(float u)
-    {
-        return u * (InnerGridScale + ShelfGridScale * u * u + HorizonGridScale * Mathf.Pow(u, HorizonStretchPower));
-    }
-
-    private static float GridDerivative(float u)
-    {
-        return InnerGridScale + 3.0f * ShelfGridScale * u * u + (HorizonStretchPower + 1) * HorizonGridScale * Mathf.Pow(u, HorizonStretchPower);
+        var relative = (source - _surfaceGridCenter).Abs();
+        return _grid.SpanAtRadius(Mathf.Max(relative.X, relative.Y));
     }
 }

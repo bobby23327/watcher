@@ -15,6 +15,8 @@ const int TIDE_DEBUG_CUTOUT = 3;
 const int TIDE_DEBUG_STATE = 4;
 const float PIT_WAVE_RECOVERY_M = 0.35;
 const vec2 PIT_SURFACE_FADE_M = vec2(-0.08, 0.02);
+const vec2 RETAINED_FILM_DEPTH_M = vec2(0.001, 0.005);
+const float RETAINED_BANK_FEATHER_M = 0.03;
 const float MIN_OCEAN_COVER = 0.005;
 const int BARRIER_PRESENCE_CHANNEL = 1;
 
@@ -41,6 +43,21 @@ vec2 tide_pool_barrier(vec2 coast_xz) {
 vec2 tide_pool_state(vec2 coast_xz) {
 	if (!tide_pool_in_survey(coast_xz)) return vec2(0.0);
 	return texelFetch(u_PoolStateMap, tide_pool_cell(coast_xz, textureSize(u_PoolStateMap, 0)), 0).rg;
+}
+
+float tide_pool_bank_support(vec2 corner, vec2 owning_cell, vec2 cell_m) {
+	vec2 toward = sign(corner) * cell_m;
+	vec2 weight = abs(corner);
+	float across_x = float(tide_pool_barrier(owning_cell + vec2(toward.x, 0.0)).g > 0.0);
+	float across_z = float(tide_pool_barrier(owning_cell + vec2(0.0, toward.y)).g > 0.0);
+	float diagonal = float(tide_pool_barrier(owning_cell + toward).g > 0.0);
+	// Feather inside the bank so an isolated cell cannot spill onto a neighbouring ridge.
+	return mix(mix(1.0, across_x, weight.x), mix(across_z, diagonal, weight.x), weight.y);
+}
+
+float tide_pool_bed_cover(float support, float pixel_width, float depth_over_bed) {
+	float edge = smoothstep(0.5, 0.76 + min(pixel_width, 0.15), support);
+	return edge * smoothstep(0.0, RETAINED_BANK_FEATHER_M, depth_over_bed);
 }
 
 float tide_pool_sand_wetness(vec2 p, vec2 capillary_m) {

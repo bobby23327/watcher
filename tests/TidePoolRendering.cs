@@ -48,11 +48,12 @@ public partial class TidePoolRendering : AsyncSceneTest
     private void SetupStation()
     {
         Root.AddChild(_view);
-        _view.AddChild(_eye);
-        _eye.LookAtFromPosition(new(-10.5f, 10, 31), new(-10.5f, 0, 31), Vector3.Forward);
-        _eye.MakeCurrent();
-        _station = GD.Load<PackedScene>("res://world/watch_station.tscn").Instantiate<WatchStation>();
+        _station = FormerWatchStation.Create();
+        _station.AddChild(_eye);
         _view.AddChild(_station);
+        var middle = (West + East) * 0.5f;
+        _eye.LookAtFromPosition(WorldPoint(middle, 10), WorldPoint(middle), -_station.GlobalBasis.Z);
+        _eye.MakeCurrent();
         _station.ProcessMode = Node.ProcessModeEnum.Disabled;
         _sea = _station.Ocean.Sea;
         _sea.SetAirVelocity(Vector2.Right * GaleMetersPerSecond);
@@ -136,10 +137,10 @@ public partial class TidePoolRendering : AsyncSceneTest
         const float NearSill = 0.005f, MaximumBrightnessStep = 0.05f;
         SetReach(_westSill + NearSill);
         using var above = await Capture("sill-above");
-        float upper = _sea.SampleHeight(West);
+        float upper = SurfaceHeight(West);
         SetReach(_westSill - NearSill);
         using var below = await Capture("sill-below");
-        float lower = _sea.SampleHeight(West);
+        float lower = SurfaceHeight(West);
         float brightnessStep = Mathf.Abs(Sample(above, West).Luminance - Sample(below, West).Luminance);
         GD.Print($"At west sill: surface {upper:F4} to {lower:F4} m, pixel luminance step {brightnessStep:F4}.");
         Require(Mathf.Abs(upper - lower) < 0.02f, "Waterline jumped at disconnection.");
@@ -189,7 +190,7 @@ public partial class TidePoolRendering : AsyncSceneTest
             {
                 float diff = Difference(Sample(actual, center), Sample(hidden, center));
                 Require(diff < 0.022f, $"Disconnected ocean changed {center} at phase {phase} by {diff}.");
-                AssertHeight(_sea.SampleHeight(center), SampleMap(state, center).R, "isolated GPU/CPU waterline");
+                AssertHeight(SurfaceHeight(center), SampleMap(state, center).R, "isolated GPU/CPU waterline");
             }
         }
     }
@@ -199,7 +200,7 @@ public partial class TidePoolRendering : AsyncSceneTest
         var ink = new StandardMaterial3D { ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
             Transparency = BaseMaterial3D.TransparencyEnum.Alpha, AlbedoColor = Colors.Magenta, RenderPriority = 100 };
         var marker = new MeshInstance3D { Mesh = new PlaneMesh { Size = Vector2.One * 0.44f }, MaterialOverride = ink };
-        _view.AddChild(marker);
+        _station.AddChild(marker);
         foreach (var center in new[] { West, East })
         {
             float level = State(center).R;
@@ -230,8 +231,8 @@ public partial class TidePoolRendering : AsyncSceneTest
         _view.Size = new(960, 540);
         _eye.Projection = Camera3D.ProjectionType.Perspective;
         _eye.Fov = 54;
-        var target = new Vector3(West.X, _westSill, West.Y);
-        _eye.LookAtFromPosition(target + new Vector3(1.9f, 0.70f, 2.25f), target);
+        var target = WorldPoint(West, _westSill);
+        _eye.LookAtFromPosition(target + _station.GlobalBasis * new Vector3(1.9f, 0.70f, 2.25f), target, _station.GlobalBasis.Y);
         using var shoreline = await Capture("shoreline");
         _eye.Projection = Camera3D.ProjectionType.Orthogonal;
         _eye.Transform = initial;
@@ -243,9 +244,8 @@ public partial class TidePoolRendering : AsyncSceneTest
         StartClockTide(CycleRate);
         float lastReach = _sea.WaveEnvelope;
         int floodCrossings = 0, ebbCrossings = 0, frame = 0;
-        using var initial = await Capture("clock-low");
-        using var strip = Image.CreateEmpty(initial.GetWidth() * 3, initial.GetHeight() * 3, false, initial.GetFormat());
-        var previous = new[] { Sample(initial, West), Sample(initial, East) };
+        using var previous = await Capture("clock-low");
+        using var strip = Image.CreateEmpty(previous.GetWidth() * 3, previous.GetHeight() * 3, false, previous.GetFormat());
         for (double elapsed = 0; elapsed < CycleSeconds; frame++)
         {
             float realStep = ProximityToSill(lastReach) < 0.085f ? StepSeconds : 0.20f;
@@ -259,6 +259,7 @@ public partial class TidePoolRendering : AsyncSceneTest
                 using var actual = await Capture();
                 if (tile >= 0) CopyTile(strip, actual, tile);
                 AccumulateCrossings(actual, previous, lastReach, reach, ref floodCrossings, ref ebbCrossings);
+                previous.CopyFrom(actual);
             }
             lastReach = reach;
             elapsed += dt * CycleRate;
@@ -297,22 +298,20 @@ public partial class TidePoolRendering : AsyncSceneTest
     private float ProximityToSill(float reach) =>
         MathF.Min(MathF.Abs(reach - _westSill), MathF.Abs(reach - _eastSill));
 
-    private void AccumulateCrossings(Image frame, Color[] previous, float before, float after, ref int rising, ref int falling)
+    private void AccumulateCrossings(Image frame, Image previous, float before, float after, ref int rising, ref int falling)
     {
-        for (int pit = 0; pit < previous.Length; pit++)
+        foreach (var point in new[] { West, East })
         {
-            Vector2 point = pit == 0 ? West : East;
-            float sill = pit == 0 ? _westSill : _eastSill;
-            var actual = Sample(frame, point);
-            if ((before >= sill) != (after >= sill))
-            {
-                float delta = MathF.Abs(actual.Luminance - previous[pit].Luminance);
-                Require(delta < 0.20f, $"Clock tide flashed at {point}: {delta:F3} in one crossing frame.");
-                if (after >= sill) rising++; else falling++;
-                Require(Mathf.Abs(State(point).R - sill) < 0.006f, $"Clock-driven handoff at {point} missed its sill.");
-                GD.Print($"Clock tide at {point}, reach {before:F4} to {after:F4} m; luminance change {delta:F4}.");
-            }
-            previous[pit] = actual;
+            float sill = point == West ? _westSill : _eastSill;
+            if ((before >= sill) == (after >= sill)) continue;
+            string name = $"clock-{(point == West ? "west" : "east")}-{(after >= sill ? "flood" : "ebb")}";
+            SaveCapture(previous, $"{name}-before");
+            SaveCapture(frame, $"{name}-after");
+            float delta = MathF.Abs(Sample(frame, point).Luminance - Sample(previous, point).Luminance);
+            GD.Print($"Clock tide at {point}, reach {before:F4} to {after:F4} m; luminance change {delta:F4}.");
+            Require(delta < 0.20f, $"Clock tide flashed at {point}: {delta:F3} in one crossing frame.");
+            if (after >= sill) rising++; else falling++;
+            Require(Mathf.Abs(State(point).R - sill) < 0.006f, $"Clock-driven handoff at {point} missed its sill.");
         }
     }
 
@@ -393,18 +392,29 @@ public partial class TidePoolRendering : AsyncSceneTest
         for (int i = 0; i < 3; i++) await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
         var image = _view.GetTexture().GetImage();
         Require(!image.IsEmpty(), "Missing rendered tide-pool frame.");
-        if (name != null) Require(image.SavePng($"{Output}/{name}.png") == Error.Ok, $"Could not save {name}.");
+        if (name != null) SaveCapture(image, name);
         return image;
     }
 
+    private static void SaveCapture(Image image, string name) =>
+        Require(image.SavePng($"{Output}/{name}.png") == Error.Ok, $"Could not save {name}.");
+
     private Color Sample(Image image, Vector2 point)
     {
-        Vector2I pixel = (Vector2I)_eye.UnprojectPosition(new(point.X, 0, point.Y)).Round();
+        Vector2I pixel = (Vector2I)_eye.UnprojectPosition(WorldPoint(point)).Round();
         var sum = new Color(0, 0, 0, 0);
         const int Radius = 2, SampleCount = 25;
         for (int y = -Radius; y <= Radius; y++)
         for (int x = -Radius; x <= Radius; x++) sum += image.GetPixelv(pixel + new Vector2I(x, y));
         return sum / SampleCount;
+    }
+
+    private Vector3 WorldPoint(Vector2 coast, float height = 0) => _station.ToGlobal(new(coast.X, height, coast.Y));
+
+    private float SurfaceHeight(Vector2 coast)
+    {
+        var world = WorldPoint(coast);
+        return _sea.SampleHeight(new(world.X, world.Z)) - world.Y;
     }
 
     private static bool IsMagenta(Color c) => c.R > 0.65f && c.B > 0.65f && c.G < 0.30f;

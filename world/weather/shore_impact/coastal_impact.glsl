@@ -1,6 +1,7 @@
 #[compute]
 #version 450
 // RDShaderFile imports expand direct includes. Keep the shared wave definitions at this level.
+#include "res://world/weather/fft_atlas_layout.gdshaderinc"
 #include "res://world/weather/special/sea_wave_shape.gdshaderinc"
 #include "res://world/weather/special/cleanup_set.gdshaderinc"
 #include "res://world/weather/special/rogue_wave.gdshaderinc"
@@ -35,6 +36,7 @@ layout(set = 1, binding = 7, std140) uniform Backwash {
     vec4 grid;
     vec2 blend_tide;
     vec2 fft_domain_m;
+    vec4 fft_detail_scale_m;
 } backwash;
 
 layout(push_constant, std430) uniform Forcing {
@@ -91,12 +93,9 @@ struct IncomingWave {
     float along;
 };
 
-// fft_sampling.gdshaderinc stores three padded layers per cascade, then the second snapshot.
-vec3 fft_snapshot(vec2 p, float domain, int cascade, int frame) {
+vec3 swell_snapshot(vec2 p, int frame) {
     vec2 size = vec2(textureSize(fft_atlas, 0));
-    float tile_rows = size.y * 0.25;
-    vec2 grid = fract(p / domain) * size.x;
-    vec2 uv = (grid + vec2(0.5, 0.5 + tile_rows * float(cascade + frame * 2))) / size;
+    vec2 uv = fft_atlas_uv(p, backwash.fft_domain_m.x, 0.5 * size.y * float(frame), size);
     return textureLod(fft_atlas, uv, 0.0).xyz;
 }
 
@@ -118,8 +117,10 @@ vec3 peak_orbit(vec4 mode, vec2 source, float offset_seconds) {
 }
 
 vec3 orbit(vec2 source, int frame) {
-    vec3 swell = fft_snapshot(source, backwash.fft_domain_m.x, 0, frame) * sea.fft_gains.x;
-    vec3 chop = fft_snapshot(source, backwash.fft_domain_m.y, 1, frame) * sea.fft_gains.y;
+    vec3 swell = swell_snapshot(source, frame) * sea.fft_gains.x;
+    vec3 chop = vec3(0.0);
+    if (sea.fft_gains.y > 0.0)
+        chop = fft_wind_snapshot(fft_atlas, source, vec3(backwash.fft_domain_m.y, backwash.fft_detail_scale_m.xy), frame) * sea.fft_gains.y;
     if (sea.primary.w > 0.0) {
         float dt = sea.fft_times[frame] - sea.clock;
         swell += peak_orbit(sea.primary, source, dt);
@@ -181,7 +182,9 @@ vec2 incident_exposure(Cell cell, vec2 upstream, out vec2 direction) {
 }
 
 float wind_wave_relief(vec2 p) {
-    vec2 samples = vec2(fft_snapshot(p, backwash.fft_domain_m.y, 1, 0).y, fft_snapshot(p, backwash.fft_domain_m.y, 1, 1).y);
+    if (sea.fft_gains.y <= 0.0) return 0.0;
+    vec3 domains = vec3(backwash.fft_domain_m.y, backwash.fft_detail_scale_m.xy);
+    vec2 samples = vec2(fft_wind_snapshot(fft_atlas, p, domains, 0).y, fft_wind_snapshot(fft_atlas, p, domains, 1).y);
     return length(height_and_rate(samples, sea.fft_times) * vec2(1.0, 0.32)) * sea.fft_gains.y;
 }
 
@@ -192,7 +195,7 @@ float swell_impulse(Cell cell, vec2 surface, out IncomingWave incoming) {
     incoming = IncomingWave(0.0, incident.x, dot(direction, vec2(cell.outward.y, -cell.outward.x)));
     float crest_gate = mix(CREST_GATE_M.x, CREST_GATE_M.y, clamp(sea.fft_gains.x / INCIDENT_AMPLITUDE_M.y, 0.0, 1.0));
     if (surface.x < crest_gate || surface.y <= RISE_BAND_MPS.x || incident.y <= SHELTER_CUTOFF.x) return 0.0;
-    vec2 snapshots = vec2(fft_snapshot(upstream, backwash.fft_domain_m.x, 0, 0).y, fft_snapshot(upstream, backwash.fft_domain_m.x, 0, 1).y);
+    vec2 snapshots = vec2(swell_snapshot(upstream, 0).y, swell_snapshot(upstream, 1).y);
     vec2 wave = height_and_rate(snapshots, sea.fft_times) * sea.fft_gains.x;
     // Height and vertical velocity are in quadrature, so large incoming waves already carry strong energy on the rising face.
     float amplitude = length(wave * vec2(1.0, SWELL_RATE_TO_HEIGHT_S));

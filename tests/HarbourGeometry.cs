@@ -92,6 +92,18 @@ public partial class HarbourGeometry : AsyncSceneTest
             var hit = Ray(hull.ToGlobal(new(0.5f, 2.4f, 0)), hull.ToGlobal(new(0.5f, -1.6f, 0)));
             Require(hit.Count != 0 && hit["collider"].AsGodotObject() == hull, "Wave-aligned hull ray missed.");
         }
+        CheckShortCrestSupport(buoy, hull, coast);
+    }
+
+    private static void CheckShortCrestSupport(Buoy buoy, Node3D hull, Vector2 center)
+    {
+        const float curvature = 0.2f;
+        buoy.BindHeightSampler(p => 1f - curvature * p.DistanceSquaredTo(center));
+        float diskMean = 1f - 0.5f * curvature * buoy.HullSampleRadius * buoy.HullSampleRadius;
+        Require(Mathf.Abs(hull.GlobalPosition.Y - diskMean) < 0.00001f,
+            "Short-crest heave must follow the displaced water over the round hull.");
+        Require(hull.GlobalBasis.Y.DistanceTo(Vector3.Up) < 0.00001f,
+            "A symmetric short crest tilted the buoy toward a single sample.");
     }
 
     private void CheckHeight(Node3D frame, Vector3 start, float elevation, string name)

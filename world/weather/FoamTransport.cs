@@ -32,7 +32,7 @@ public partial class FoamTransport : Node
     [
         "shoal_radii_m", "eddy_center_m", "current_speeds", "eddy_motion",
         "coastal_grid", "wave_scale", "u_CoastBounds", "u_TideLevel", "u_WaveEnvelope",
-        "orbital_steepness", "swell_grid_half_intervals", "voyage_grid_center",
+        "orbital_steepness", "swell_grid_half_intervals", "swell_grid_cell_m", "voyage_grid_center",
         "shore_wave_heading",
         "rock_chart", "rock_slices", "rock_lap_activity",
         "shoreline_extent", "shore_backwash_grid", "shore_backwash_blend",
@@ -42,6 +42,7 @@ public partial class FoamTransport : Node
         ..CrossSea.ShaderInputs, ..SpecialSea.ShaderInputs,
         "fft_sea_times",
         "fft_domain_m",
+        "fft_detail_scale_m",
         "fft_swell_peak_m",
         "swell_shelter_domain",
         "swell_shelter_blend",
@@ -176,7 +177,7 @@ public partial class FoamTransport : Node
         if (_fields.Count != TargetCount)
             throw new InvalidOperationException("Set the ocean wind before updating foam.");
         _wetReceivers?.Advance(waveClock);
-        _wetReceivers?.Reflections.UpdateIllumination(water);
+        _wetReceivers?.Reflections.UpdateSurfaceFrame(water);
         if (blend.Y >= 1.0f)
         {
             ClearHistory(water);

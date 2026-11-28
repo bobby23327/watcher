@@ -56,7 +56,8 @@ public partial class FftSeaWeatherTest : SceneTree
         Advance(sea, ref clock, 47f, Vector2.Right);
         sea.SetAirVelocity(Vector2.Down * AirConditions.GaleSpeed);
         Advance(sea, ref clock, 0f, Vector2.Down);
-        Check(sea.RmsMeters.DistanceTo(FftSea.FairRmsM * CalmAmplitude) < 0.00001f, "Full anomaly must immediately flatten both bands.");
+        Check(sea.RmsMeters.DistanceTo(FftSea.FairCombinedRmsM * CalmAmplitude) < 0.00001f,
+            "Full anomaly must immediately flatten the swell and all three wind bands.");
         sea.SetAirVelocity(Vector2.Zero);
         Advance(sea, ref clock, 1f);
         Check(sea.RmsMeters.Y < RmsToleranceM, "Leaving the anomaly in still air restored the preceding squall.");
@@ -360,11 +361,12 @@ public partial class FftSeaWeatherTest : SceneTree
         return flux.Normalized();
     }
 
-    // At 5 m grid pitch the short band is filtered out and the entire long band is resolved.
+    // At 1.8 m the ten-metre wind sea is resolved and both finer bands have faded completely.
     private static float BandHeight(FftSea sea, Vector2 point, FftSeaSpectrum.Band band)
     {
-        float swell = sea.SampleDisplacement(point, 5).Y;
-        return band == FftSeaSpectrum.Band.LocalWindSea ? sea.SampleDisplacement(point, 0).Y - swell : swell;
+        const float windAndSwellSpan = 1.8f, swellOnlySpan = 5f;
+        float swell = sea.SampleDisplacement(point, swellOnlySpan).Y;
+        return band == FftSeaSpectrum.Band.LocalWindSea ? sea.SampleDisplacement(point, windAndSwellSpan).Y - swell : swell;
     }
 
     private void CheckDirectionalDecay(FftSeaTransform plan)

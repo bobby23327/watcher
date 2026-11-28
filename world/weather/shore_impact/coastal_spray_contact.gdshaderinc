@@ -1,6 +1,5 @@
-#include "res://world/weather/fft_sampling.gdshaderinc"
+#include "res://world/weather/mesh_fft_sampling.gdshaderinc"
 #include "res://world/weather/shore_backwash.gdshaderinc"
-#include "res://world/weather/wave_particles.gdshaderinc"
 #include "res://world/weather/shore_impact/rock_waterline.gdshaderinc"
 
 uniform float impact_clock;
@@ -11,20 +10,8 @@ uniform float orbital_steepness = 0.0;
 const vec2 SHORE_SOFT_CONTACT_M = vec2(0.02, 0.62);
 const float ROCK_SECTION_BLEND = 0.85;
 
-vec3 spray_orbit(vec2 p) {
-    float t = clamp((impact_clock - fft_sea_times.x) / max(0.001, fft_sea_times.y - fft_sea_times.x), 0.0, 1.0);
-    vec2 uv = (p - swell_shelter_domain.xy) * swell_shelter_domain.zw;
-    float exposure = 1.0;
-    if (swell_shelter_domain.z > 0.0 && all(equal(uv, clamp(uv, vec2(0.0), vec2(1.0))))) exposure = swell_transmission(uv);
-    vec3 long_wave = fft_interpolated_field(fft_tile_uv(p, FFT_DOMAIN_M.x, 0.0), t) * exposure * fft_sea_gains.x;
-    vec3 wind_wave = fft_interpolated_field(fft_tile_uv(p, FFT_DOMAIN_M.y, FFT_TILE_ROWS), t) * fft_sea_gains.y;
-    return special_sea_orbit(p, impact_clock, long_wave + wind_wave + cross_sea_displacement(p));
-}
-
 float spray_water_height(vec2 p) {
-    vec3 orbit = spray_orbit(p);
-    if (orbital_steepness > 0.0) orbit = spray_orbit(p - orbital_steepness * orbit.xz);
-    float incident_y = u_TideLevel + offshore_rise_m * coastal_bed_sample(p).b + orbit.y + particle_wave_surface(p, impact_clock).x;
+    float incident_y = coastal_mesh_incident_height(p, impact_clock, orbital_steepness, u_TideLevel, offshore_rise_m);
     return shore_backwash_height(p, incident_y);
 }
 

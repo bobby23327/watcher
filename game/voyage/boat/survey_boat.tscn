@@ -1,6 +1,7 @@
 [gd_scene format=3]
 
 [ext_resource type="Script" path="res://game/voyage/boat/SurveyBoat.cs" id="boat"]
+[ext_resource type="Script" path="res://world/weather/WaterContactVolume.cs" id="contact"]
 [ext_resource type="Script" path="res://game/voyage/boat/BoatFeedback.cs" id="feedback"]
 [ext_resource type="PackedScene" path="res://world/harbour/models/survey_launch.gltf" id="launch"]
 [ext_resource type="PackedScene" path="res://game/voyage/boat/launch_hull.tscn" id="hull"]
@@ -191,6 +192,10 @@ shape = SubResource("MotorCover")
 [node name="OutboardLeg" type="CollisionShape3D" parent="."]
 position = Vector3(0, 0, 0.35)
 shape = SubResource("Gearcase")
+
+[node name="OutboardContact" type="Node" parent="." node_paths=PackedStringArray("Geometry")]
+script = ExtResource("contact")
+Geometry = NodePath("../OutboardLeg")
 
 [node name="Pedestal" type="CollisionShape3D" parent="."]
 position = Vector3(-0.25, 0.985, -0.47)

@@ -3,7 +3,7 @@ param(
     [Parameter(Mandatory)] [string] $OutputDirectory,
     [ValidateSet('capture', 'timing')] [string] $Mode = 'capture',
     [ValidateSet('lighthouse', 'helm', 'all')] [string] $Camera = 'all',
-    [ValidateSet('breeze', 'no-wind', 'all')] [string] $Sea = 'all',
+    [ValidateSet('breeze', 'no-wind', 'squall', 'dead-calm', 'breeze-and-no-wind', 'all')] [string] $Sea = 'breeze-and-no-wind',
     [ValidateSet('d3d12', 'vulkan')] [string] $Driver = 'd3d12',
     [ValidatePattern('^[1-9][0-9]*x[1-9][0-9]*$')] [string] $Resolution = '1920x1080',
     [ValidateRange(30, 36000)] [int] $Frames = 600,
@@ -89,7 +89,11 @@ function Format-TimingSummary([string] $Label, $Report) {
 }
 
 $cameras = if ($Camera -eq 'all') { @('lighthouse', 'helm') } else { @($Camera) }
-$seas = if ($Sea -eq 'all') { @('breeze', 'no-wind') } else { @($Sea) }
+$seas = switch ($Sea) {
+    'breeze-and-no-wind' { 'breeze', 'no-wind' }
+    'all' { 'breeze', 'no-wind', 'squall', 'dead-calm' }
+    default { $Sea }
+}
 $summary = foreach ($view in $cameras) {
     foreach ($conditions in $seas) {
         if ($Mode -eq 'capture') {

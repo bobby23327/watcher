@@ -154,6 +154,23 @@ float cell_water_column(vec2 barrier, float level) {
 	return level - texelFetch(u_TidalTerrain, cell, 0).r;
 }
 
+float exposed_sand_wetness(float wetness, vec2 barrier) {
+	if (barrier.g <= 0.0 || wetness <= 0.0) return wetness;
+	ivec2 size = textureSize(u_BarrierMap, 0);
+	ivec2 cell = tide_pool_cell(surveyed_bed.xz, size);
+	float level = texelFetch(u_PoolStateMap, cell, 0).r;
+	float stored = level - texelFetch(u_TidalTerrain, cell, 0).r;
+	float depth = level - surveyed_bed.y;
+	if (stored <= RETAINED_FILM_DEPTH_M.x || depth <= 0.0) return wetness;
+	vec2 cell_m = u_CoastBounds.zw / vec2(size);
+	vec2 center = u_CoastBounds.xy + (vec2(cell) + 0.5) * cell_m;
+	float film = smoothstep(RETAINED_FILM_DEPTH_M.x, RETAINED_FILM_DEPTH_M.y, stored);
+	float bank = tide_pool_bank_support((surveyed_bed.xz - center) / cell_m, center, cell_m);
+	float cover = tide_pool_bed_cover(bank, fwidth(bank), depth);
+	// The overlying water already supplies transmission and a reflective interface over the sand.
+	return wetness * (1.0 - film * cover);
+}
+
 vec3 pool_debug_color(vec2 barrier, vec2 state, float bed_y) {
 	if (u_TidePoolDebugMode == TIDE_DEBUG_CUTOUT)
 		return barrier.g > 0.0 && u_WaveEnvelope <= barrier.r ? vec3(1.0, 0.0, 1.0) : DEBUG_BACKGROUND;
@@ -214,11 +231,11 @@ void fragment() {
 	SandDetail detail;
 	ALBEDO = sediment_pigment(COLOR.r, pixel_m, detail);
 	vec2 capillary_m = vec2(detail.strata - 0.5, detail.gravel - 0.5) * CAPILLARY_OFFSET_M;
-	float wet = tide_pool_sand_wetness(surveyed_bed.xz, capillary_m) * COLOR.r;
+	vec2 sill = tide_pool_barrier(surveyed_bed.xz);
+	float wet = exposed_sand_wetness(tide_pool_sand_wetness(surveyed_bed.xz, capillary_m) * COLOR.r, sill);
 	vec3 macro_normal = NORMAL;
 	NORMAL = normalize(NORMAL + view_grain_tilt * detail.ridge * detail.sand);
 	ROUGHNESS = mix(0.40, 0.88, detail.dry) + 0.09 * detail.gravel;
-	vec2 sill = tide_pool_barrier(surveyed_bed.xz);
 	float pit = smoothstep(0.02, 0.26, sill.g) * (1.0 - smoothstep(mean_tide_m + tidal_amplitude_m, mean_tide_m + 2.0, sill.r));
 	grade_sediment(surveyed_bed, rain_face, pit, detail.gravel, ALBEDO, ROUGHNESS);
 	SPECULAR = mix(0.42, 0.25, detail.dry);

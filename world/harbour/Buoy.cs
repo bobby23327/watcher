@@ -60,9 +60,16 @@ public partial class Buoy : Node3D, IEnvironmentPlayback
     private void FollowWave()
     {
         var point = new Vector2(GlobalPosition.X, GlobalPosition.Z);
-        float height = _sampleHeight(point);
-        float dx = (_sampleHeight(point + Vector2.Right * HullSampleRadius) - height) / HullSampleRadius;
-        float dz = (_sampleHeight(point + Vector2.Down * HullSampleRadius) - height) / HullSampleRadius;
+        // Four equal columns at R / sqrt(2) integrate the circular waterplane's area and second moments.
+        float arm = HullSampleRadius * Mathf.Sqrt(0.5f);
+        float east = _sampleHeight(point + Vector2.Right * arm);
+        float west = _sampleHeight(point - Vector2.Right * arm);
+        float south = _sampleHeight(point + Vector2.Down * arm);
+        float north = _sampleHeight(point - Vector2.Down * arm);
+        float height = (east + west + south + north) * 0.25f;
+        if (!float.IsFinite(height)) throw new InvalidOperationException("Buoy flotation needs finite water-column heights.");
+        float dx = (east - west) / (2f * arm);
+        float dz = (south - north) / (2f * arm);
         var up = new Vector3(-dx, 1.0f, -dz).Normalized();
         var forward = GlobalBasis.Z;
         var right = up.Cross(forward).Normalized();

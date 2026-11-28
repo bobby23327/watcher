@@ -9,7 +9,6 @@ uniform vec2 u_PoolWind = vec2(0.0);
 uniform float u_PoolSeconds = 0.0;
 
 const float WATER_F0 = 0.02;
-const float BANK_FEATHER_M = 0.03;
 const vec3 ABSORPTION_PER_M = vec3(1.25, 0.69, 0.56);
 const vec3 SILT_SCATTER = vec3(0.035, 0.078, 0.072);
 varying vec3 coast_surface;
@@ -27,7 +26,7 @@ void vertex() {
 	// Keep the retained interface under passing troughs until even low waves cover the sill.
 	const float TROUGH_TO_ENVELOPE = 2.0;
 	float trough = u_TideLevel - TROUGH_TO_ENVELOPE * max(0.0, u_WaveEnvelope - u_TideLevel);
-	retained_cover = smoothstep(0.001, 0.005, stored_column) *
+	retained_cover = smoothstep(RETAINED_FILM_DEPTH_M.x, RETAINED_FILM_DEPTH_M.y, stored_column) *
 		(1.0 - smoothstep(0.0, PIT_SURFACE_FADE_M.y, trough - barrier.r));
 	depth_over_bed = level - VERTEX.y;
 	VERTEX.y = level;
@@ -94,24 +93,13 @@ vec4 reflected_bank(vec3 ray, mat4 model_view, mat4 projection, mat4 inverse_pro
 	return vec4(0.0);
 }
 
-float bank_edge(vec2 corner, vec2 cell_m) {
-	vec2 toward = sign(corner) * cell_m;
-	vec2 weight = abs(corner);
-	float across_x = float(tide_pool_barrier(owning_cell + vec2(toward.x, 0.0)).g > 0.0);
-	float across_z = float(tide_pool_barrier(owning_cell + vec2(0.0, toward.y)).g > 0.0);
-	float diagonal = float(tide_pool_barrier(owning_cell + toward).g > 0.0);
-	// Filter only the inner side of a bank. Sharing a level with an outside cell would spill across a ridge.
-	float support = mix(mix(1.0, across_x, weight.x), mix(across_z, diagonal, weight.x), weight.y);
-	float pixel = min(fwidth(support), 0.15);
-	return smoothstep(0.5, 0.76 + pixel, support);
-}
-
 void fragment() {
 	vec2 cell_m = u_CoastBounds.zw / vec2(textureSize(u_BarrierMap, 0));
 	vec2 corner = (coast_surface.xz - owning_cell) / cell_m;
 	if (u_TidePoolDebugMode != TIDE_DEBUG_OFF || retained_cover <= 0.0 || depth_over_bed <= 0.0 ||
 			any(lessThan(corner, vec2(-0.5))) || any(greaterThanEqual(corner, vec2(0.5)))) discard;
-	float cover = bank_edge(corner, cell_m) * smoothstep(0.0, BANK_FEATHER_M, depth_over_bed) * retained_cover;
+	float bank = tide_pool_bank_support(corner, owning_cell, cell_m);
+	float cover = tide_pool_bed_cover(bank, fwidth(bank), depth_over_bed) * retained_cover;
 	if (cover < MIN_OCEAN_COVER) discard;
 	vec3 rain_hit = vec3(0.0);
     if (rain_mm_h > 30.0) {

@@ -5,7 +5,7 @@ using System.Globalization;
 using System.IO;
 
 internal enum ReplayCamera { Lighthouse, Helm }
-internal enum ReplaySea { Breeze, NoWind }
+internal enum ReplaySea { Breeze, NoWind, Squall, DeadCalm }
 internal enum ReplayMode { Capture, Timing }
 
 internal sealed record ReplayOptions(ReplayCamera Camera, ReplaySea Sea, ReplayMode Mode,
@@ -19,6 +19,13 @@ internal sealed record ReplayOptions(ReplayCamera Camera, ReplaySea Sea, ReplayM
         ["--camera", "--sea", "--mode", "--domain", "--resolution", "--output", "--frames", "--adaptation-seconds"];
 
     internal bool Capture => Mode == ReplayMode.Capture;
+    internal WeatherPreset Preset => Sea switch
+    {
+        ReplaySea.Breeze or ReplaySea.NoWind => WeatherPreset.SeaBreeze,
+        ReplaySea.Squall => WeatherPreset.Squall,
+        ReplaySea.DeadCalm => WeatherPreset.DeadCalm,
+        _ => throw new ArgumentOutOfRangeException(nameof(Sea)),
+    };
 
     internal static ReplayOptions Parse(string[] arguments)
     {
@@ -35,7 +42,9 @@ internal sealed record ReplayOptions(ReplayCamera Camera, ReplaySea Sea, ReplayM
         {
             "breeze" => ReplaySea.Breeze,
             "no-wind" => ReplaySea.NoWind,
-            _ => throw new ArgumentException("Use --sea=breeze or --sea=no-wind."),
+            "squall" => ReplaySea.Squall,
+            "dead-calm" => ReplaySea.DeadCalm,
+            _ => throw new ArgumentException("Use --sea=breeze, no-wind, squall or dead-calm."),
         };
         var mode = Required(options, "--mode") switch
         {

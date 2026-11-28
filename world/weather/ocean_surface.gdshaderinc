@@ -1,6 +1,4 @@
-#include "res://world/weather/swell_dynamics.gdshaderinc"
-#include "res://world/weather/wave_particles.gdshaderinc"
-#include "res://world/weather/fft_sampling.gdshaderinc"
+#include "res://world/weather/mesh_fft_sampling.gdshaderinc"
 
 #include "res://world/weather/coast_frame.gdshaderinc"
 #include "res://world/weather/tide_pools.gdshaderinc"
@@ -68,15 +66,21 @@ vec3 tide_mean_surface(vec2 surface_xz, float attenuation) {
 	return vec3(mix(u_WaveEnvelope, u_TideLevel + mean.x, attenuation), mean.yz * attenuation);
 }
 
-float sample_swell_orbits_at(vec2 source, float span, float clock,
-		out vec3 displacement, out vec2 gradient, out mat2 mapping) {
-	sample_fft_orbits(source, span, clock, orbital_steepness, displacement, gradient, mapping);
+float sample_swell_orbits_banded_at(vec2 source, float span, float clock,
+		out vec3 displacement, out vec2 gradient, out mat2 mapping, out vec4 compression) {
 	float attenuation = tide_wave_at_source(source);
+	sample_fft_orbits(source, span, clock, orbital_steepness, attenuation, true, displacement, gradient, mapping, compression);
 	displacement *= attenuation;
 	gradient *= attenuation;
 	mapping[0] = mix(vec2(1.0, 0.0), mapping[0], attenuation);
 	mapping[1] = mix(vec2(0.0, 1.0), mapping[1], attenuation);
 	return attenuation;
+}
+
+float sample_swell_orbits_at(vec2 source, float span, float clock,
+		out vec3 displacement, out vec2 gradient, out mat2 mapping) {
+	vec4 compression;
+	return sample_swell_orbits_banded_at(source, span, clock, displacement, gradient, mapping, compression);
 }
 
 vec2 ocean_parcel_step(mat2 mapping, vec2 residual) {

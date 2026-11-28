@@ -1,44 +1,75 @@
 using Godot;
 using System;
 
-/// <summary>Advects voyage whitecaps in an integer grid fixed to the island's chart frame.</summary>
+[Flags]
+public enum OffshoreFoamCoverage { Disabled = 0, Near = 1, Far = 2, Both = Near | Far }
+
+/// <summary>Advects voyage whitecaps in near and far grids fixed to the island's chart frame.</summary>
 [Tool]
 public partial class OffshoreFoam : Node
 {
     internal const int Side = 192;
     internal const float CellMeters = 1.25f;
+    internal const float NearCellMeters = 0.25f;
     internal const float WidthMeters = Side * CellMeters;
     private const float TickSeconds = 1f / FftSea.SnapshotHz;
-    private static readonly StringName Domain = "offshore_foam_domain", History = "offshore_foam_history";
-    private static readonly StringName Previous = "previous_foam", PreviousDomain = "previous_domain", Step = "step_seconds";
+    private static readonly StringName Previous = "previous_foam", Step = "step_seconds";
     private static readonly StringName[] VoyageInputs = ["voyage_open_water", "voyage_shelf_domain", "voyage_shelf_axes",
-        "voyage_shelf", "squall", "anomaly", "wave_clock", "ocean_wind", "foam_drift_heading"];
-    private readonly SubViewport[] _fields = new SubViewport[2];
-    private readonly ShaderMaterial[] _passes = new ShaderMaterial[2];
+        "voyage_shelf", "squall", "anomaly", "wave_clock", "ocean_wind", "foam_drift_heading", "breakup"];
+    private Ocean _ocean;
     private ShaderMaterial _water;
-    private Vector4 _domain;
+    private WaterContactCapture _capture;
+    private WaveLevel _near, _far;
+    private Shader _transport;
+    private OffshoreFoamCoverage _coverage = OffshoreFoamCoverage.Both;
+    private bool _contactsEnabled = true;
     private float _elapsed, _cadence;
     private ulong _lastUpdateFrame = ulong.MaxValue;
-    private int _latest;
 
     public override void _Ready()
     {
-        _water = (ShaderMaterial)GetParent<Ocean>().MaterialOverride;
-        var shader = GD.Load<Shader>("res://world/weather/offshore_foam_transport.gdshader")
+        _ocean = GetParent<Ocean>();
+        _water = (ShaderMaterial)_ocean.MaterialOverride;
+        _transport = GD.Load<Shader>("res://world/weather/offshore_foam_transport.gdshader")
             ?? throw new InvalidOperationException("The offshore foam transport shader is missing.");
-        for (int index = 0; index < _fields.Length; index++)
+        EnsureEnabledTargets();
+    }
+
+    internal void ConfigureLevels(OffshoreFoamCoverage coverage, bool contactsEnabled)
+    {
+        if (!Enum.IsDefined(coverage)) throw new ArgumentOutOfRangeException(nameof(coverage));
+        if (_coverage == coverage && _contactsEnabled == contactsEnabled) return;
+        _coverage = coverage;
+        _contactsEnabled = contactsEnabled;
+        if (_water == null) return;
+        if (!UsesNear) ClearNear();
+        if (!UsesFar) _far?.Clear(_water);
+        ClearContactFilm();
+        if (coverage == OffshoreFoamCoverage.Disabled) _elapsed = _cadence = 0f;
+        EnsureEnabledTargets();
+    }
+
+    private bool UsesNear => (_coverage & OffshoreFoamCoverage.Near) != 0;
+    private bool UsesFar => (_coverage & OffshoreFoamCoverage.Far) != 0;
+
+    private void EnsureEnabledTargets()
+    {
+        if (UsesFar) _far ??= new WaveLevel(this, _transport, "FarWave", CellMeters, "offshore_foam_domain", "offshore_foam_history");
+        if (UsesNear) _near ??= new WaveLevel(this, _transport, "NearWave", NearCellMeters, "offshore_foam_near_domain", "offshore_foam_near_history");
+        if (_coverage != OffshoreFoamCoverage.Disabled && _contactsEnabled && _capture == null)
         {
-            _fields[index] = FoamTransport.CreateField(new(Side, Side), shader, out _passes[index]);
-            AddChild(_fields[index]);
+            _capture = new WaterContactCapture { Name = "ContactCapture" };
+            AddChild(_capture);
         }
     }
 
     internal void Advance(Vector2 eye, float seconds, float frameSeconds)
     {
-        var center = (eye / CellMeters).Round() * CellMeters;
-        var offset = (center - new Vector2(_domain.X, _domain.Y)).Abs();
-        if (_domain.W > 0f && Mathf.Max(offset.X, offset.Y) >= WidthMeters)
-            ResetHistory();
+        if (_coverage == OffshoreFoamCoverage.Disabled) return;
+        var farCenter = UsesFar ? _far.CenterAt(eye) : default;
+        var nearCenter = UsesNear ? _near.CenterAt(eye) : default;
+        if ((UsesFar && _far.IsDisjoint(farCenter)) || (!UsesFar && _near.IsDisjoint(nearCenter))) ResetHistory();
+        else if (UsesNear && _near.IsDisjoint(nearCenter)) ClearNear();
         if (seconds <= 0f) return;
         if (frameSeconds > FoamTransport.MaxStepSeconds)
         {
@@ -49,43 +80,43 @@ public partial class OffshoreFoam : Node
         _cadence += seconds;
         ulong frame = Engine.GetProcessFrames();
         if (_cadence < TickSeconds || frame == _lastUpdateFrame) return;
-        Publish(new Vector4(center.X, center.Y, 1f / WidthMeters, 1f), _elapsed);
+        Publish(eye, nearCenter, farCenter);
         _cadence %= TickSeconds;
         _elapsed = 0f;
         _lastUpdateFrame = frame;
     }
 
-    private void Publish(Vector4 domain, float seconds)
+    private void Publish(Vector2 eye, Vector2 nearCenter, Vector2 farCenter)
     {
-        int next = 1 - _latest;
-        var pass = _passes[next];
-        _passes[_latest].SetShaderParameter(Previous, default(Variant));
-        using Variant source = _domain.W > 0f ? _fields[_latest].GetTexture() : default(Variant);
-        pass.SetShaderParameter(Previous, source);
-        pass.SetShaderParameter(PreviousDomain, _domain);
-        pass.SetShaderParameter(Domain, domain);
-        pass.SetShaderParameter(Step, seconds);
-        FoamTransport.SyncSurface(_water, pass);
+        var nearBefore = _near?.Current ?? default;
+        var farBefore = _far?.Current ?? default;
+        float captureRadius = 0.5f * Side * (UsesFar ? CellMeters : NearCellMeters);
+        bool occupied = _contactsEnabled && _capture.Prepare(_ocean, eye, captureRadius);
+        bool contactOrbits = occupied || _contactHistory != null;
+        if (UsesFar) _far.Advance(_water, farCenter, _elapsed, default, contactOrbits);
+        if (UsesNear)
+        {
+            _near.Advance(_water, nearCenter, _elapsed, farBefore, contactOrbits);
+            AdvanceBandFilms(_near.Current.Domain);
+        }
+        UpdateContactFilm(occupied, nearBefore, farBefore);
+    }
+
+    private static void BindWater(ShaderMaterial water, ShaderMaterial pass)
+    {
+        FoamTransport.SyncSurface(water, pass);
         foreach (var parameter in VoyageInputs)
         {
-            using var value = _water.GetShaderParameter(parameter);
+            using var value = water.GetShaderParameter(parameter);
             pass.SetShaderParameter(parameter, value);
         }
-        _fields[next].RenderTargetUpdateMode = SubViewport.UpdateMode.Once;
-        _water.SetShaderParameter(History, _fields[next].GetTexture());
-        _water.SetShaderParameter(Domain, domain);
-        _domain = domain;
-        _latest = next;
     }
 
     internal void ResetHistory()
     {
         _elapsed = _cadence = 0f;
-        if (_domain.W == 0f) return;
-        _domain = Vector4.Zero;
-        _fields[_latest].RenderTargetUpdateMode = SubViewport.UpdateMode.Disabled;
-        _passes[_latest].SetShaderParameter(Previous, default(Variant));
-        _water.SetShaderParameter(History, default(Variant));
-        _water.SetShaderParameter(Domain, _domain);
+        _far?.Clear(_water);
+        ClearNear();
+        ClearContactFilm();
     }
 }

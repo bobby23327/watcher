@@ -1,6 +1,6 @@
 # 海面、海岸与潮池
 
-本页说明双级 FFT 海谱、近岸浅化、卷浪、泡沫输运、潮池门槛与海面各类反射/折射路径。群岛航行时的近镜头细浪裁剪与区块测深复用见[群岛航行](voyage.md#随玩家移动的海浪细节)。
+本页说明四层 FFT 海谱、近岸浅化、卷浪、泡沫输运、潮池门槛与海面反射和折射。航行时的镜头密网格与区块测深见[群岛航行](voyage.md#随玩家移动的海浪细节)。
 
 | 导览项 | 入口 |
 | --- | --- |
@@ -15,7 +15,7 @@
 
 | 视觉来源 | 数据与画法 |
 | --- | --- |
-| 开阔海面形体 | 天气阶段给出两个可独立编辑的涌源，共同进入一套 64² 长涌 FFT。80 m 的第二套 64² FFT 负责本地风浪。长涌域默认 512 m，可在 FFTSea 节点初始化前切换到 384 m。按波时 12 Hz 发布上下端点，水面、船体与附属效果共享图集、域长和波时。长涌保持阶段指定的来向，局地转风时新短浪增长、旧短浪衰减。岸外抬升默认 18 m。[谱源与转场](../../world/weather/OffshoreSwellHistory.cs) · [FFT 发布](../../world/weather/FftSea.cs) · [灯塔与驾驶位对照](../tasks/offshore-swell-phase1.md) |
+| 开阔海面形体 | 两个天气涌源共用长涌带（默认域 512 m，可选 384 m），80 m 带提供局地风浪，24 m 和 8 m 带补上短风浪与细浪。四带各自做 64² IFFT，按波时 12 Hz 发布同一对快照。船体、浮标、水线及破浪读同一波面。换风时旧浪衰减，新浪按风向和风区增长。[天气涌源](../../world/weather/OffshoreSwellHistory.cs) · [四带发布](../../world/weather/FftSea.cs) · [可编辑波谱](../../world/weather/processes/swell/four_band_sea.tres) |
 | 岛近处波形 | 烘焙海床深度、岸坡与模型挡浪场控制浅化、折射、背侧波幅和反射。普通碎浪的浪身、白沫由主海面绘制，沙面材质处理上冲。`ShoreBreakerChart` 沿等相位线生成连续的浪脊条带与着岸泡源；强浪另用 `BeachRollers` MultiMesh 绘制翻卷水唇与落水。风浪卷尖由 `CrestFronts` 追踪，岩壁使用切片水线。[测深](../../world/weather/CoastalBathymetry.cs) · [挡浪](../../world/weather/SwellShelterField.cs) · [卷浪条带](../../world/weather/ShoreBreakerChart.cs) · [翻卷着色](../../world/weather/beach_roller.gdshader) · [实录与回归](../tasks/storm-shore.md) |
 | 波面细节及散射 | 主海面用位移后的位置计算入水吸收和出水消光，以天光、太阳和云影驱动解析单次散射。光程来自受校验的屏幕深度或烘焙海床，入水方向按局地太阳透过率插值。泡沫和夹气沿实际波形分布，背光薄浪峰另有透光。FFT 坡度和风纹的未解析方差并入 GGX 粗糙度，粗糙度同时调节掠射菲涅耳。远处深水趋向散射极限并与天空地平线色融合。[主海面着色器](../../world/weather/ocean.gdshader) · [风纹法线](../../world/weather/wind_sea_face.gdshaderinc) · [海面直射光](../../world/weather/sea_cloud_light.gdshaderinc) · [水体散射](../../world/weather/sea_scattering.gdshaderinc) |
 | 白沫与泡沫保存 | 新生破浪白核、溶入水体的气泡、表面薄膜、轨迹残泡、风列白沫和回流细丝各有贡献。`FoamTransport` 的历史场使白沫随水漂移和衰减，局部岸浪追加源项。近处保留泡核遮阳、溶解泡视差和细丝，远处用像素覆盖近似抑制闪烁；异常静海压低破浪、风纹和泡沫。[海面光学](../../world/weather/ocean.gdshader) · [泡沫历史](../../world/weather/FoamTransport.cs) · [风浪白沫细节](../tasks/storm-foam-optics.md) |
@@ -33,11 +33,17 @@
 
 ### 航行外海的短浪与残泡
 
-80 米短风浪带在每个 64² 快照上用频域导数计算两轴坡度和水平挤压。两次成对逆 FFT 共用短浪位移的相位和种子。图集中的位移、两轴导数与高度坡度通道仍由同一对时间端点插值。长涌带使用原有的周期中心差分。[短浪快照](../../world/weather/FftSeaSpectrum.cs) · [直接 DFT 与单波回归](../../tests/FftSeaTransformTest.ShortWind.cs)
+四带均从各自的位移频谱乘 `i·kx`、`i·kz` 得到两轴坡度与水平形变。每个时间端点有四个 195 行图块，全图 64×1560，前后端点按共同波时插值。岸浪、卷浪和泡沫按合成形变识别破浪。浮标按圆形吃水面上的四根对称水柱取平均高度和倾斜，窄浪从浮标中心经过时两侧受水仍平衡。[FFT 快照](../../world/weather/FftSeaSpectrum.cs) · [浮标](../../world/harbour/Buoy.cs)
 
-航行镜头周围有一个 **240 米见方、192²** 的外海残泡窗口。它以 **1.25 米**海图格滚动，按环境时间 **12 Hz** 采样共享 FFT 挤压、浪面坡度和卷浪场。每次用上一张图记录的水平轨道和当前海流回溯泡膜。破浪停供后，残泡半衰期约 **0.79 秒**。冻结环境保留现场，恢复存档波时、完全跳出旧域或进入异常静海会清空旧膜。[滚动历史](../../world/weather/OffshoreFoam.cs) · [泡源与输运](../../world/weather/offshore_foam_transport.gdshader)
+`WaveProfile.Chop` 和 `Ripple` 的 `DomainMeters` 决定一张 64² 海谱图覆盖的海面宽度，每格为域长除以 64。`PeakWavelengthMeters` 指定选频窗和空间滤波的参考波长。两个参数各自填 0 时沿用该带默认值，短浪为 24 米域、4 米参考波长，细浪为 8 米域、1.4 米参考波长。风区与水深也会影响实际能量峰。水线、白沫和岸击共用这组物理尺度。[短浪参数](../../world/weather/processes/WindWaveBandProfile.cs)
 
-详细、渐混和简化深水材质共用位移后海面的残泡浓度。岸区与外海重合时取较高的覆盖值，浅水与窗口边缘平滑淡出。近处用密度图打开细小泡孔，远处按像素足迹收敛到平均覆盖。参数 `offshore_foam_reference_mix` 取 0 时用原有风浪纹理，取 1 时用上游泡沫密度。[材质采样](../../world/weather/offshore_foam_film.gdshaderinc) · [同波时对照与实测](../tasks/offshore-foam-history.md)
+海面场景的 `WaveProfile` 可分别设置长涌、风浪、短浪和细浪的贡献，海岸坐标两轴的水平位移也可独立缩放。两个新带可分别编辑主风区、有效水深、交叉谱方向和风区比例、谱峰增强、短波截止、成组强弱、相位扭曲和随向平移的高度细纹。峰长约 4 米和 1.4 米，默认 RMS 增益为 80 米带的 0.24 和 0.08。频率循环周期为 0 时连续传播，固定谱力下可用正周期制作回放。[资源接口](../../world/weather/processes/SeaWaveProfile.cs) · [谱参数](../../world/weather/processes/WindWaveBandProfile.cs)
+
+航行镜头周围有 **48 米**和 **240 米**两张 192² 残泡图，分别按 **0.25 米**和 **1.25 米**海图格滚动。两域按环境时间 12 Hz 读取 FFT 挤压、坡度和卷浪，沿海流与轨道位移回溯。距窗口中心 16.8–23.52 米时由细格过渡到粗格，103.2–120 米时粗格退净。主泡膜停止补给后的名义半衰期约 0.79 秒。近域另用 128² 四通道记录每一频带实际破浪的时间和强度，长涌、风浪、短浪、细浪的名义半衰期分别为 1.07、0.73、0.48、0.33 秒。冻结波钟会保留历史，原点迁移保留海图位置，恢复波时、海图窗口跳出和异常静海各按覆盖范围清空。[窗口与生命周期](../../world/weather/OffshoreFoam.cs) · [逐带残泡](../../world/weather/offshore_band_transport.gdshader)
+
+浮标与工作艇齿轮箱用各自的上下两张正交高度图识别与浪面的交集。泡膜沿真实接触处补给，物体离开后仍可暂留，垂直堆叠物体中间的空隙保持开敞。船壳继续按水线剖面裁切，船尾推进器继续写入船尾迹。两级浪泡覆盖和动态接触可分别在海面配置中启停。[接触捕捉](../../world/weather/WaterContactCapture.cs) · [接触回归](../../tests/WaterContactCaptureTest.cs)
+
+详细、渐混和简化深水材质共用位移后海面的残泡浓度。岸区与外海重合时取较高的覆盖值，浅水与窗口边缘平滑淡出。近处用密度图打开细小泡孔，远处按像素足迹收敛到平均覆盖。`offshore_foam_reference_mix` 为 0 时用原有风浪纹理，为 1 时用上游密度。清水镜面光照加入 Beckmann/Smith，随泡量调节镜面分布。低角度看浪峰时可见薄峰透光与近水泡缘亮光。四带的高度与物理坡度保持共享，独立低频遮罩调节局地光学坡度和未解析方差。[材质采样](../../world/weather/offshore_foam_film.gdshaderinc) · [泡孔纹理实测](../tasks/offshore-foam-history.md) · [四带波形、画面与性能](../tasks/four-band-reference-sea.md)
 
 ## 光源与环境如何进入反射
 
@@ -48,6 +54,8 @@
 | 异常静海反光 | 静海材质使用动态天空缓存和静态遮挡，静海权重收拢风纹、白沫和浪形。海面在主视口的透明阶段合成。[静海海况](../../world/weather/Ocean.cs) · [天空倒影](../../world/weather/sea_sky_reflection.gdshaderinc) |
 | 石阶与桥头积水 | 门廊和副岛桥头各有水洼。按视角、中心距离与积水量启用，15–18 m 渐退，256² HDR 捕获可反出主镜头外的塔灯。捕获同步天空、环境光与雾，关闭自身的 SSR、SSAO、SSIL、辉光和颜色校正。[站点水洼](../../world/watch_station.tscn) · [积水行为](../../world/lighting/reflections/PorchPuddle.cs) · [捕获环境](../../world/lighting/CaptureLighting.cs) |
 | 普通湿岩、湿砂与浅水折射 | 湿石按海岸地形高度图检查掠射反光遮挡，近岸白浪额外提供局部反射辐亮度。湿沙同时有本体变暗、薄水镜面、潮池湿度和干沙残泡。主海面浅水折射覆盖南湾、港口及其他近景水域。偏移采样检查颜色足迹内最近深度、局部波面、深度连续性与潮池连通性，遇到出水船舷或桩身等前景时回到原像素。屏幕颜色只在近距和较短水程内采样，模糊上限 LOD 1。[石面遮挡](../../world/island/materials/stone_reflection.gdshaderinc) · [泡沫反光](../../world/island/materials/foam_reflection.gdshaderinc) · [主海面折射](../../world/weather/ocean_refraction.gdshaderinc) |
+
+潮池坑格内有蓄水时，沉在水面下的砂床随水膜深度把露天湿面光泽交给上层池水。池岸按 3 cm 过渡，刚出水的砂面继续依原有湿度排干。旧南湾西池首次涨潮越槛的单步亮度变化由 0.244 降到约 0.004。[双池完整涨退潮回归](../../tests/TidePoolRendering.cs) · [海面与岸区实测](../tasks/four-band-reference-sea.md)
 
 ## 编辑与烘焙
 

@@ -3,14 +3,14 @@ using System;
 using System.IO;
 using System.Reflection;
 using System.Threading.Tasks;
+using static CoastTestSurvey;
 
 public partial class ShoreWaterQueryParity : AsyncSceneTest
 {
     private enum Mode { Record, Verify }
     private const double RenderStep = 1.0 / 60;
-    private static readonly Vector2 Pit = new(-15.375f, 30.625f);
     private static readonly Vector2[] CoastSites =
-        [Pit, new(-5.5f, 31.5f), new(-10, 37), new(-24, 45), new(-72, 12), new(220, -165)];
+        [new(-15.375f, 30.625f), new(-5.5f, 31.5f), new(-10, 37), new(-24, 45), new(-72, 12), new(220, -165), WatchGrottoPool];
     private static readonly Vector2 FixedWorldSite = new(-27.75f, 37.25f);
     private Ocean _ocean;
     private CacheProbe _cache;
@@ -47,6 +47,7 @@ public partial class ShoreWaterQueryParity : AsyncSceneTest
 
     private async Task Exercise(Mode mode)
     {
+        WatchGrottoSounding.Check(_ocean.Survey, WatchGrottoPool, "WATCH grotto pool");
         if (mode == Mode.Verify) _cache = new CacheProbe(_ocean, CoastSites.Length + 1);
         Capture("arrival");
         _ocean.SetSeaState(Vector2.Right);
@@ -59,13 +60,26 @@ public partial class ShoreWaterQueryParity : AsyncSceneTest
         }
         _ocean.SetAirVelocity(new(-11, 19));
         Capture("gust");
-        _ocean.SetTideLevel(1);
-        Capture("high-tide");
-        _ocean.SetTideLevel(-2);
-        Capture("isolated-pool");
-        if (_ocean.SampleDrift(Pit).Velocity != Vector2.Zero) throw new InvalidDataException("Isolated pool acquired flow.");
+        CheckGrottoTides();
         ChangeCoast();
         _cache?.CheckExactPosition(FixedWorldSite);
+    }
+
+    private void CheckGrottoTides()
+    {
+        float sill = WatchGrottoSounding.Sill;
+        _ocean.SetTideLevel(1);
+        Capture("high-tide");
+        var flood = _ocean.SampleDrift(WatchGrottoPool);
+        if (_ocean.WaveEnvelope <= sill || flood.Height <= sill || flood.Velocity == Vector2.Zero)
+            throw new InvalidDataException($"WATCH grotto did not reconnect at flood tide: reach {_ocean.WaveEnvelope:R}, water {flood}.");
+        _ocean.SetTideLevel(-2);
+        Capture("isolated-pool");
+        var ebb = _ocean.SampleDrift(WatchGrottoPool);
+        if (_ocean.WaveEnvelope >= sill || ebb.Velocity != Vector2.Zero)
+            throw new InvalidDataException($"WATCH grotto did not isolate at ebb tide: reach {_ocean.WaveEnvelope:R}, water {ebb}.");
+        StationTidalSounding.RequireHeight(ebb.Height, sill, "WATCH grotto retained surface");
+        GD.Print($"WATCH_GROTTO_TIDES flood_height={flood.Height:R} flood_velocity={flood.Velocity} ebb_height={ebb.Height:R} ebb_velocity={ebb.Velocity}");
     }
 
     private void ChangeCoast()
@@ -175,9 +189,7 @@ public partial class ShoreWaterQueryParity : AsyncSceneTest
 
         internal void CheckGridBoundary(Ocean sea, int index)
         {
-            var bound = typeof(Ocean).GetField("FullyResolvedShoreRadiusMeters", BindingFlags.Static | BindingFlags.NonPublic)
-                ?? throw new MissingFieldException(nameof(Ocean), "FullyResolvedShoreRadiusMeters");
-            float radius = (float)bound.GetValue(null);
+            float radius = sea.UniformGridRadius;
             foreach (float distance in new[] { MathF.BitDecrement(radius), radius, MathF.BitIncrement(radius), radius + Ocean.OrbitDifferenceM })
             {
                 foreach (var direction in new[] { Vector2.Right, Vector2.Left, Vector2.Down, Vector2.Up, Vector2.One, -Vector2.One })

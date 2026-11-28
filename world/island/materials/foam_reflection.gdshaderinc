@@ -1,5 +1,4 @@
-#include "res://world/weather/fft_sampling.gdshaderinc"
-#include "res://world/weather/wave_particles.gdshaderinc"
+#include "res://world/weather/mesh_fft_sampling.gdshaderinc"
 #include "res://world/weather/foam_transport_sampling.gdshaderinc"
 #include "res://world/weather/shore_impact/rock_waterline.gdshaderinc"
 
@@ -15,22 +14,8 @@ const float FOAM_REFLECTION_REACH_M = 9.0;
 const float MIN_DESCENT = 0.065;
 const vec3 FOAM_SCATTER_COLOR = vec3(0.91, 0.95, 0.98);
 
-vec3 reflection_orbit(vec2 p, vec2 gains, float blend) {
-	vec2 swell_uv = fft_tile_uv(p, FFT_DOMAIN_M.x, 0.0);
-	vec2 chop_uv = fft_tile_uv(p, FFT_DOMAIN_M.y, FFT_TILE_ROWS);
-	vec3 wave = cross_sea_displacement(p) + gains.x * fft_interpolated_field(swell_uv, blend) + gains.y * fft_interpolated_field(chop_uv, blend);
-	return special_sea_orbit(p, coastal_wet_clock, wave);
-}
-
 float reflected_water_height(vec2 p) {
-	vec2 uv = (p - swell_shelter_domain.xy) * swell_shelter_domain.zw;
-	vec2 gains = fft_sea_gains;
-	if (swell_shelter_domain.z > 0.0 && all(equal(uv, clamp(uv, vec2(0), vec2(1)))))
-		gains.x *= swell_transmission(uv);
-	float blend = clamp((coastal_wet_clock - fft_sea_times.x) / max(fft_sea_times.y - fft_sea_times.x, 0.0001), 0.0, 1.0);
-	vec2 parcel = p - orbital_steepness * reflection_orbit(p, gains, blend).xz;
-	float wave = reflection_orbit(parcel, gains, blend).y + particle_wave_surface(p, coastal_wet_clock).x;
-	return u_TideLevel + coastal_bed_sample(p).b * offshore_rise_m + wave;
+	return coastal_mesh_incident_height(p, coastal_wet_clock, orbital_steepness, u_TideLevel, offshore_rise_m);
 }
 
 float water_intersection(vec3 origin, vec3 ray, float impact_height) {

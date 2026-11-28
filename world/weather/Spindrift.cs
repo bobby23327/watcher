@@ -60,6 +60,7 @@ public partial class Spindrift : GpuParticles3D, IEnvironmentPlayback
     [
         "wave_clock", "coastal_grid", "coast_from_world", "u_CoastBounds", "u_TideLevel", "u_WaveEnvelope",
         "squall", "shore_backwash_grid", "shore_backwash_blend",
+        "voyage_grid_center", "swell_grid_half_intervals", "swell_grid_cell_m",
         "wave_scale",
         "orbital_steepness",
         "shoreline_extent",
@@ -69,6 +70,7 @@ public partial class Spindrift : GpuParticles3D, IEnvironmentPlayback
         ..CrossSea.ShaderInputs, ..SpecialSea.ShaderInputs,
         "fft_sea_times",
         "fft_domain_m",
+        "fft_detail_scale_m",
         "fft_swell_peak_m",
         "swell_shelter_domain",
         "swell_shelter_blend",
@@ -77,7 +79,7 @@ public partial class Spindrift : GpuParticles3D, IEnvironmentPlayback
         "particle_wave_gain"
     ];
     private static readonly StringName[] VoyageInputs =
-        { "voyage_open_water", "voyage_grid_center", "swell_grid_half_intervals", "voyage_shelf_domain", "voyage_shelf_axes" };
+        { "voyage_open_water", "voyage_shelf_domain", "voyage_shelf_axes" };
     private static readonly StringName[] SurfaceTextures =
         { "fft_sea_field", "particle_wave_field", "coastal_bed", "shore_distance", "crest_front_field", "swell_shelter_field", "u_BarrierMap", "u_PitWaveSupport", "u_PoolStateMap", "shore_backwash" };
 

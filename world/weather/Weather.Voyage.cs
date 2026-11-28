@@ -7,7 +7,7 @@ public partial class Weather
 
     internal void PrepareVoyageView(Camera3D observer)
     {
-        _sea.UpdateVoyageObserver(observer);
+        _sea.UpdateSurfaceObserver(observer);
         RefreshDaylightCaches();
         var daylight = Clock.Daylight;
         UpdateLight(daylight, 0f, RainRateAt(observer.GlobalPosition));
