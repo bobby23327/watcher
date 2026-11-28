@@ -30,7 +30,7 @@ public partial class VoyageRouteReplay
     {
         if (Math.Abs(_game.GetProcessDeltaTime() - 1d / MotionFps) > 0.00001d)
             throw new ArgumentException("Pass --fixed-fps 60 before -- when capturing the wall study.");
-        string[] selectors = ["onset-only", "rim-only"];
+        string[] selectors = ["onset-only", "rim-only", "mist-only"];
         string selected = selectors.Where(HasOption).SingleOrDefault();
         string folder = WallImageFolder("refinement");
         using var table = new StreamWriter(Path.Combine(folder, (selected ?? "all") + ".csv"));
@@ -41,6 +41,7 @@ public partial class VoyageRouteReplay
             SetWallClockRate(0);
             if (selected is null or "onset-only") await StudyOnset(table);
             if (selected is null or "rim-only") await StudyRim(table);
+            if (selected is null or "mist-only") await StudyMist(table);
         }
         finally { SetWallClockRate(previousRate); }
     }
@@ -96,12 +97,13 @@ public partial class VoyageRouteReplay
             throw new InvalidOperationException("The capture passed the specified environment time.");
     }
 
-    private async Task StudyFrame(StreamWriter table, string group, string label)
+    private async Task StudyFrame(StreamWriter table, string group, string label, Action<Image> inspect = null)
     {
         for (int i = 0; i < StudySettleFrames; i++)
             await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
         using var image = SdrReferenceCapture.Read(Root);
         WriteWallImage(image, label, Path.Combine("refinement", group));
+        inspect?.Invoke(image);
         var pose = _wallCamera.GlobalTransform;
         var eye = pose.Origin;
         var look = -pose.Basis.Z;
