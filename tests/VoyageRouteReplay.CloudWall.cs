@@ -60,7 +60,11 @@ public partial class VoyageRouteReplay
         await WallSteadyView("wall_approach", "approach");
         if (baseline is { } visual) VerifySeaSides(visual.Sea, await CaptureSeaSides("split-sea"));
         await MeasureWallCells();
-        if (IsWallTiming) RestartWallAt(ShelfApproachMeters);
+        if (IsWallTiming)
+        {
+            await TimeFirstMistEntry();
+            RestartWallAt(ShelfApproachMeters);
+        }
         else await CaptureShelfStill();
         await MeasureGrazingWall();
         await MeasureWallInterior(baseline);
@@ -142,6 +146,7 @@ public partial class VoyageRouteReplay
         try
         {
             await WallSteadyView("wall_grazing_underway", "grazing-underway");
+            if (IsWallTiming) await ConfirmGrazingMist();
         }
         finally { DriveInput(Vector2.Zero); }
     }
