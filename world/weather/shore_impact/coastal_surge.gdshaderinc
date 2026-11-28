@@ -37,6 +37,10 @@ const vec2 SPRAY_MIST_RANGE_M = vec2(42.0, 60.0);
 const vec2 SPRAY_DROP_RANGE_M = vec2(19.0, 30.0);
 const vec2 IMPACT_MIST_ENERGY = vec2(0.27, 0.47);
 const int FRINGE_SPLASH_COUNT = 3;
+const int TALL_SPRAY_PANEL = 4;
+const vec2 TALL_SPRAY_DRIVE_M = vec2(1.10, 2.60);
+const vec2 TALL_SPRAY_ENERGY = vec2(0.33, 0.78);
+const vec2 TALL_SPRAY_DELAY_S = vec2(0.07, 0.22);
 const vec2 FRINGE_MID_RANGE_M = vec2(43.0, 70.0);
 const vec2 FRINGE_NEAR_RANGE_M = vec2(17.0, 32.0);
 const float FRINGE_MAX_DELAY_S = 0.46;
@@ -158,11 +162,32 @@ float fringe_duration(int panel, float energy, float seed) {
     return panel == FRINGE_SPLASH_COUNT ? 0.76 * length_s : length_s;
 }
 
+float tall_spray_seed(float base_seed) {
+    return fract(base_seed * 23.71 + 0.381966);
+}
+
+float tall_spray_weight(vec4 contact, float seed) {
+    float onset = mix(TALL_SPRAY_DRIVE_M.x, 1.65, seed);
+    return smoothstep(onset, TALL_SPRAY_DRIVE_M.y, contact.w) * smoothstep(TALL_SPRAY_ENERGY.x, TALL_SPRAY_ENERGY.y, contact.z);
+}
+
+float tall_spray_delay(float seed) {
+    return mix(TALL_SPRAY_DELAY_S.x, TALL_SPRAY_DELAY_S.y, seed);
+}
+
+float tall_spray_duration(vec4 contact, float seed) {
+    float power = smoothstep(TALL_SPRAY_DRIVE_M.x, TALL_SPRAY_DRIVE_M.y, contact.w)
+        * smoothstep(TALL_SPRAY_ENERGY.x, TALL_SPRAY_ENERGY.y, contact.z);
+    return mix(1.40, 2.75, power) * mix(0.90, 1.12, seed);
+}
+
 float spray_retention(vec4 contact, bool pile) {
     if (pile) return spray_duration(SPRAY_RING, contact.z, 0.0, 0.0);
     float end = spray_duration(SPRAY_COLUMN, contact.z, 0.0, 1.0);
     if (fringe_visibility(1, 0.0, contact) > 0.0)
         end = max(end, FRINGE_MAX_DELAY_S + fringe_duration(1, contact.z, 1.0));
+    if (contact.w > TALL_SPRAY_DRIVE_M.x && contact.z > TALL_SPRAY_ENERGY.x)
+        end = max(end, TALL_SPRAY_DELAY_S.y + tall_spray_duration(contact, 1.0));
     if (contact.z > IMPACT_MIST_ENERGY.x)
         end = max(end, IMPACT_MIST_DELAY_S + spray_duration(SPRAY_MIST, contact.z, 0.0, 0.0));
     if (surge_coverage(contact) <= 0.0 && water_body_energy(contact) <= 0.0)

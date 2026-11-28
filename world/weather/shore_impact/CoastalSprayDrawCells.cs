@@ -7,8 +7,8 @@ internal static class CoastalSprayDrawCells
 {
     private enum Sheet { Column, PileRing, Mist, FirstDrop, SecondDrop, ThirdDrop, SurgeLead, SurgeFlank, SurfaceReturn, SurgeVeil }
     internal const int SheetCount = (int)Sheet.SurgeVeil + 1;
-    private const int FringePanels = 3;
-    internal const int MaximumSheetsPerCell = (SheetCount - 2 + FringePanels) * CoastalImpactGpu.SpraySlots;
+    private const int TallSprayPanel = 4;
+    internal const int MaximumSheetsPerCell = (SheetCount - 2 + TallSprayPanel) * CoastalImpactGpu.SpraySlots;
     private const int VectorsPerInstance = 4;
 
     internal static MultiMesh Build(CoastalImpactCell[] cells, Mesh cutout, Aabb bounds, bool includeMist = true)
@@ -33,7 +33,7 @@ internal static class CoastalSprayDrawCells
             Append(data, cell, Sheet.PileRing, slot);
             return;
         }
-        for (int panel = 0; panel <= FringePanels; panel++) Append(data, cell, Sheet.Column, slot, panel);
+        for (int panel = 0; panel <= TallSprayPanel; panel++) Append(data, cell, Sheet.Column, slot, panel);
         for (var sheet = Sheet.Mist; sheet <= Sheet.SurgeVeil; sheet++)
         {
             if (sheet == Sheet.SurfaceReturn) continue;

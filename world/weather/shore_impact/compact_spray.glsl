@@ -64,6 +64,15 @@ void draw_fringe(Cell cell, ivec2 pixel, int slot, vec4 contact, float eye_range
     }
 }
 
+void draw_tall_column(Cell cell, int slot, vec4 contact, float age, float base_seed) {
+    if (contact.w <= TALL_SPRAY_DRIVE_M.x || contact.z <= TALL_SPRAY_ENERGY.x || age < TALL_SPRAY_DELAY_S.x) return;
+    float seed = tall_spray_seed(base_seed);
+    if (tall_spray_weight(contact, seed) <= 0.0) return;
+    float elapsed = age - tall_spray_delay(seed);
+    if (elapsed >= 0.0 && elapsed < tall_spray_duration(contact, seed))
+        emit_instance(cell, slot * SPRAY_LANES + SPRAY_COLUMN, TALL_SPRAY_PANEL);
+}
+
 void draw_strike(Cell cell, ivec2 pixel, int slot) {
     vec4 contact = imageLoad(spray_history, spray_record_pixel(pixel, slot, 0));
     float age = eye_and_clock.w - contact.x;
@@ -88,6 +97,7 @@ void draw_strike(Cell cell, ivec2 pixel, int slot) {
         float elapsed = age - surge_delay(lane, 0, 0.0);
         if (elapsed >= 0.0 && elapsed < spray_duration(lane, contact.z, 0.0, seed)) emit_sheet(cell, slot, lane);
     }
+    draw_tall_column(cell, slot, contact, age, seed);
     draw_fringe(cell, pixel, slot, contact, eye_range, age, seed);
     draw_surge(cell, pixel, slot, contact);
 }
