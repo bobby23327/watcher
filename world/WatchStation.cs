@@ -22,6 +22,7 @@ public partial class WatchStation : Node3D
 
     public const string FixtureKey = "fixture_id";
     [Export] public StationCoastBindings Coast { get; set; }
+    [Export] public ResidentLighthouseBeacon ResidentBeacon { get; set; }
     [Export] public WeatherProcess InitialProcess { get; set; }
     private WeatherPreset? _initialPreset;
     private WeatherPreset? _pendingPreset;
@@ -50,6 +51,17 @@ public partial class WatchStation : Node3D
     private Quarters _quarters;
     private Instruments _instruments;
     internal LighthouseBeacon Beacon { get; private set; }
+    internal LighthouseSignal BeaconSignal => Beacon?.Signal ?? ResidentBeacon?.Signal
+        ?? throw new InvalidOperationException("The station requires a lighthouse signal.");
+    internal bool BeaconPowered
+    {
+        get => BeaconSignal.Powered;
+        set
+        {
+            if (Beacon != null) Beacon.Powered = value;
+            else BeaconSignal.Powered = value;
+        }
+    }
     internal event Action SummitLoaded;
     internal event Action<Node3D> RegionActorAdded;
 
@@ -97,11 +109,7 @@ public partial class WatchStation : Node3D
             RequireFixture(Coast.BellFixture), RequireFixture(Coast.EngineFixture));
         if (InitialProcess != null) Ocean.PlayProcess(InitialProcess);
         else if (_initialPreset.HasValue) Ocean.SelectPreset(_initialPreset.Value);
-        if (Coast.Island is WindowStationIsland island)
-        {
-            _regions = new(this, island);
-            if (_details == null) _regions.LoadAll();
-        }
+        if (Coast.Island is WindowStationIsland island) InitializeRegions(island);
         else BindSummit();
         _initialized = true;
     }
@@ -152,9 +160,10 @@ public partial class WatchStation : Node3D
     private void SyncSolarDirection(Vector3 direction)
     {
         if (Beacon is not { } beacon) return;
-        float transmission = Ocean.CloudWallActive ? 1f - Ocean.CloudWallCoverAt(beacon.GlobalPosition) : 1f;
-        beacon.SetExteriorDaylight(direction.Y, transmission);
+        beacon.SetExteriorDaylight(direction.Y, BeaconSkyTransmission(beacon.GlobalPosition));
     }
+
+    internal float BeaconSkyTransmission(Vector3 at) => Ocean.CloudWallActive ? 1f - Ocean.CloudWallCoverAt(at) : 1f;
 
     public Error IndexFixtures() => _fixtures.Rebuild(this);
 

@@ -3,6 +3,19 @@ using System;
 
 public partial class WatchStation
 {
+    private void InitializeRegions(WindowStationIsland island)
+    {
+        if (_details != null && ResidentBeacon is { } resident)
+        {
+            resident.Bind(this, island);
+            Ocean.BindOffshoreSignal(resident.CaptureOffshore);
+        }
+        _regions = new(this, island);
+        _regions.ResolveRoots();
+        if (_details == null) _regions.LoadAll();
+        _ = BeaconSignal;
+    }
+
     internal bool CanApproach(Vector3 point) => _regions?.AllowApproach(point) ?? true;
     internal bool CanStreamDistantVoyage => _details == null || _regions?.HasPresentedQuay == true;
     internal bool RequestFacility(string path) => _regions?.RequestFacility(path) ?? false;
@@ -69,6 +82,7 @@ public partial class WatchStation
         Shelter = Coast.PrimaryShelter;
         if (_regions == null) BindDial();
         Beacon = RequireFixture<LighthouseBeacon>(Coast.BeaconFixture);
+        if (_details != null && _regions != null) ResidentBeacon?.AttachOptics(Beacon);
         Ocean.BindOffshoreBeacon(Beacon);
         Ocean.Rain.BindMovingRoofs(Coast.MovingRainOccluders);
         Ocean.Rain.BindBeam(Beacon.BeamScattering);

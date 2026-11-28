@@ -34,9 +34,9 @@ internal sealed class WindowStationRegions
             : centers.Min(center => center.DistanceSquaredTo(point));
         internal bool Ready => Installed && Engine.GetPhysicsFrames() > InstalledFrame;
 
-        internal void Resolve(WatchStation station)
+        internal void Resolve(InstancePlaceholder mount)
         {
-            Mount = station.GetNode<InstancePlaceholder>(NodePath);
+            Mount = mount;
             Path = Mount.GetInstancePath();
             Reader = new(Path, Vector2.Zero, VoyageSceneSlot.Layer.Near);
         }
@@ -69,14 +69,26 @@ internal sealed class WindowStationRegions
             new(InstrumentsPath, [new(-96.8f, 22f, -12f), new(44f, 36f, -53.2f)], ApproachMeters),
             new(HabitatPath, [new(-55f, 18f, 3f)], 0f),
         ];
+    }
+
+    internal void ResolveRoots()
+    {
         foreach (var area in _areas)
-            if (area.Parent == null) area.Resolve(station);
+            if (area.Parent == null) Resolve(area);
+    }
+
+    private void Resolve(Area area)
+    {
+        var mount = _station.GetNode(area.NodePath);
+        if (mount is Node3D resident) Register(area, resident);
+        else if (mount is InstancePlaceholder placeholder) area.Resolve(placeholder);
+        else throw new InvalidDataException($"Invalid island area mount at {area.NodePath}.");
     }
 
     internal void LoadAll()
     {
         foreach (var area in _areas)
-            Install(area, ResourceLoader.Load<PackedScene>(area.Path));
+            if (!area.Installed) Install(area, ResourceLoader.Load<PackedScene>(area.Path));
     }
 
     internal bool AllowApproach(Vector3 point)
@@ -155,13 +167,19 @@ internal sealed class WindowStationRegions
     private void Install(Area area, PackedScene packed)
     {
         var instance = packed == null ? null : area.Mount.CreateInstance(true, packed) as Node3D;
-        if (instance == null || !instance.IsNodeReady())
+        if (instance == null)
             throw new InvalidDataException($"Cannot install island area {area.Path}.");
+        Register(area, instance);
+    }
+
+    private void Register(Area area, Node3D instance)
+    {
+        if (!instance.IsNodeReady()) throw new InvalidDataException($"Island area {area.NodePath} is unready.");
         _station.BindRegion(instance);
         area.Installed = true;
         area.InstalledFrame = Engine.GetPhysicsFrames();
         foreach (var dependent in _areas)
-            if (dependent.Parent == area) dependent.Resolve(_station);
+            if (dependent.Parent == area) Resolve(dependent);
     }
 
     private void RequireRead(Area area)

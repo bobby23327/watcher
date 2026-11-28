@@ -11,8 +11,7 @@ public partial class QualitySettingsPage : GridContainer, ISettingsPage
     private readonly List<Vector2I> _fogLevels = [new(32, 32), new(64, 64), new(96, 96), new(128, 128)];
     private OptionButton _scale, _msaa, _shadows, _occlusion, _fog, _spray, _offshore;
     private Surf _surf;
-    private LighthouseBeacon _beacon;
-    private LighthouseBeacon.BeamQuality? _offshoreQuality;
+    private LighthouseSignal _beacon;
 
     public override void _Ready()
     {
@@ -33,14 +32,10 @@ public partial class QualitySettingsPage : GridContainer, ISettingsPage
 
     internal void BindShore(Surf surf) => _surf = surf ?? throw new ArgumentNullException(nameof(surf));
 
-    internal void BindBeacon(LighthouseBeacon beacon)
-    {
-        _beacon = beacon ?? throw new ArgumentNullException(nameof(beacon));
-        if (_offshoreQuality is { } quality) _beacon.OffshoreQuality = quality;
-    }
+    internal void BindBeacon(LighthouseSignal beacon) => _beacon = beacon ?? throw new ArgumentNullException(nameof(beacon));
 
     private RenderQuality Current() =>
-        RenderQuality.Current(GetViewport(), _surf, _beacon, _offshoreQuality ?? LighthouseBeacon.BeamQuality.High);
+        RenderQuality.Current(GetViewport(), _surf, _beacon);
 
     private OptionButton Bind(string path, params string[] labels)
     {
@@ -86,7 +81,6 @@ public partial class QualitySettingsPage : GridContainer, ISettingsPage
     public void Apply(ConfigFile state)
     {
         var quality = Current().Read(state);
-        _offshoreQuality = quality.Offshore;
         quality.Apply(GetViewport(), _surf, _beacon);
     }
 }

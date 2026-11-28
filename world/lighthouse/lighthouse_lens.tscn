@@ -1,0 +1,20 @@
+[gd_scene format=3]
+
+[node name="Beacon" type="Node3D"]
+position = Vector3(0,14.27,0)
+rotation = Vector3(0,-1.05,0)
+
+[node name="Projector" type="SpotLight3D" parent="."]
+position = Vector3(0,0,-0.96)
+light_color = Color(1,0.77,0.41,1)
+shadow_enabled = true
+distance_fade_enabled = true
+distance_fade_shadow = 80.0
+distance_fade_begin = 245.0
+distance_fade_length = 32.0
+light_bake_mode = 2
+light_energy = 10.0
+spot_range = 165.0
+spot_angle = 5.0
+spot_attenuation = 0.55
+light_volumetric_fog_energy = 0.95

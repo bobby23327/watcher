@@ -167,15 +167,16 @@ internal sealed class OffshoreBeamGpu
     {
         if (!beam.Active || !TryProject(clip, beam.LanternCenter, out var screen)) return default;
         float diameter = Mathf.Abs(projection.Y.Y) * OffshoreBeam.PupilRadiusMeters * height / screen.W;
-        float unresolved = 1f - Mathf.SmoothStep(SubpixelPupilDiameter, ResolvedPupilDiameter, diameter);
-        if (unresolved <= 0f) return default;
+        float signalWeight = beam.HasLanternGeometry
+            ? 1f - Mathf.SmoothStep(SubpixelPupilDiameter, ResolvedPupilDiameter, diameter) : 1f;
+        if (signalWeight <= 0f) return default;
 
         var toEye = projection.W.W > 0.5f ? pose.Basis.Z : (pose.Origin - beam.LanternCenter).Normalized();
         // At this scale the room's own frame can cover the same texel as its lamp.
         var front = ClipPoint(clip, beam.LanternCenter + toEye * beam.LanternRadius);
         float depth = front.W > 0f ? Mathf.Min(1f, front.Z / front.W) : 1f;
         float flash = Mathf.SmoothStep(FlashEdgeCosine, FlashCoreCosine, FaceAlignment(beam, toEye));
-        return new(screen.X, screen.Y, depth, unresolved * (SignalGlow + SignalFlash * flash));
+        return new(screen.X, screen.Y, depth, signalWeight * (SignalGlow + SignalFlash * flash));
     }
 
     private static bool TryProject(Projection clip, Vector3 position, out Vector4 screen)

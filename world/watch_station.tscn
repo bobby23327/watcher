@@ -12,6 +12,8 @@
 [ext_resource type="PackedScene" path="res://world/island/window_station/window_island.tscn" id="3"]
 [ext_resource type="PackedScene" path="res://world/island/window_station/littoral.tscn" id="shore"]
 [ext_resource type="PackedScene" path="res://world/island/window_facilities/harbour.tscn" id="7"]
+[ext_resource type="PackedScene" path="res://world/lighthouse/lighthouse_lens.tscn" id="resident_lens"]
+[ext_resource type="Script" path="res://world/lighthouse/ResidentLighthouseBeacon.cs" id="resident_beacon"]
 [ext_resource type="PackedScene" path="res://world/soundscape/soundscape.tscn" id="8"]
 [ext_resource type="PackedScene" path="res://world/weather/submersion/submersion.tscn" id="submersion"]
 
@@ -34,9 +36,10 @@
 resource_local_to_scene = true
 shader = ExtResource("spray")
 
-[node name="WatchStation" type="Node3D" node_paths=PackedStringArray("Coast")]
+[node name="WatchStation" type="Node3D" node_paths=PackedStringArray("Coast", "ResidentBeacon")]
 script = ExtResource("1")
 Coast = NodePath("Coast")
+ResidentBeacon = NodePath("Resident/LighthouseBeacon")
 
 [node name="Coast" type="Node" parent="." node_paths=PackedStringArray("WeatherSystem", "ExposureField", "Island", "Strandline", "Shelf", "Flotsam", "OvertoppingJetty", "Harbour", "Soundscape", "SurveyRoots")]
 script = ExtResource("coast_bindings")
@@ -62,6 +65,12 @@ BeaconFixture = &"lighthouse_beacon"
 [node name="Littoral" parent="BasaltIsland" instance=ExtResource("shore")]
 
 [node name="OffshoreFlotsam" parent="." instance=ExtResource("offshore_flotsam")]
+
+[node name="Resident" type="Node3D" parent="."]
+
+[node name="LighthouseBeacon" parent="Resident" instance=ExtResource("resident_lens")]
+visible = false
+script = ExtResource("resident_beacon")
 
 [node name="LighthouseSite" parent="." instance_placeholder="res://world/island/window_station/lighthouse_site.tscn"]
 

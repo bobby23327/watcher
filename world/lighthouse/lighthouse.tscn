@@ -30,6 +30,7 @@
 [ext_resource type="ConcavePolygonShape3D" path="res://world/lighthouse/models/RotorCollision.tres" id="30_rotor"]
 [ext_resource type="PackedScene" path="res://world/weather/fog/marine_fog.tscn" id="gallery_fog"]
 [ext_resource type="Shader" path="res://world/lighting/hdr/arc_filament.gdshader" id="arc_filament"]
+[ext_resource type="PackedScene" path="res://world/lighthouse/lighthouse_lens.tscn" id="lens_pose"]
 
 [sub_resource type="ShaderMaterial" id="Limewash"]
 shader = ExtResource("2_plaster")
@@ -174,10 +175,8 @@ shape = ExtResource("29_rack")
 [node name="Housing" type="CollisionShape3D" parent="Clockwork/Machinery"]
 shape = ExtResource("28_clockwork")
 
-[node name="Beacon" type="Node3D" parent="." groups=["lighthouse_beacon"]]
+[node name="Beacon" parent="." groups=["lighthouse_beacon"] instance=ExtResource("lens_pose")]
 metadata/fixture_id = &"lighthouse_beacon"
-position = Vector3(0,14.27,0)
-rotation = Vector3(0,-1.05,0)
 script = ExtResource("15_beacon")
 ArcFilamentShader = ExtResource("arc_filament")
 
@@ -205,22 +204,6 @@ cast_shadow = 0
 gi_mode = 0
 mesh = SubResource("FresnelPupil")
 material_override = SubResource("ApertureRadiance")
-
-[node name="Projector" type="SpotLight3D" parent="Beacon"]
-unique_name_in_owner = true
-position = Vector3(0,0,-0.96)
-light_color = Color(1,0.77,0.41,1)
-shadow_enabled = true
-distance_fade_enabled = true
-distance_fade_shadow = 80.0
-distance_fade_begin = 245.0
-distance_fade_length = 32.0
-light_bake_mode = 2
-light_energy = 10.0
-spot_range = 165.0
-spot_angle = 5.0
-spot_attenuation = 0.55
-light_volumetric_fog_energy = 0.95
 
 [node name="LowerSpill" type="SpotLight3D" parent="Beacon/Projector"]
 unique_name_in_owner = true

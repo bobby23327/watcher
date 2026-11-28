@@ -46,19 +46,16 @@ public partial class SettingsPanel : CanvasLayer
     {
         if (IsInstanceValid(Beacon))
         {
-            _quality.BindBeacon(Beacon);
+            _quality.BindBeacon(Beacon.Signal);
             return;
         }
         if (!IsInstanceValid(Station)) throw new InvalidOperationException("The settings need a station or beacon.");
+        _quality.BindBeacon(Station.BeaconSignal);
         Station.SummitLoaded += BindStationBeacon;
-        if (Station.Beacon != null) BindStationBeacon();
+        BindStationBeacon();
     }
 
-    private void BindStationBeacon()
-    {
-        Beacon = Station.Beacon;
-        _quality.BindBeacon(Beacon);
-    }
+    private void BindStationBeacon() => Beacon = Station.Beacon;
 
     public override void _ExitTree()
     {

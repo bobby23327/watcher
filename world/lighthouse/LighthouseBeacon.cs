@@ -27,25 +27,23 @@ public partial class LighthouseBeacon : Node3D, IEnvironmentPlayback
     private const float IncandescentWickEnergy = 7.0f;
     private const float SpillSkirtWeight = 0.48f;
     private const float DaylightSpillFraction = 0.45f;
-    private const float NightContrastSunHeight = -0.16f;
-    private const float DayContrastSunHeight = 0.25f;
     private static readonly StringName DaylightParameter = "daylight";
+    internal LighthouseSignal Signal { get; private set; } = new();
     [Export]
     public Shader ArcFilamentShader { get; set; }
     [Export(PropertyHint.Range, "0.0,12.0,0.1,suffix:rpm")]
-    public float RotationsPerMinute { get; set; } = 2.2f;
+    public float RotationsPerMinute { get => Signal.RotationsPerMinute; set => Signal.RotationsPerMinute = value; }
     [Export(PropertyHint.Range, "0.1,40.0,0.1,suffix:s")]
     public float WeatherTransitionSeconds { get; set; } = 5.5f;
-    private bool _powered = true;
     [Export]
     public bool Powered
     {
-        get => _powered;
+        get => Signal.Powered;
         set
         {
-            if (_powered == value)
+            if (Signal.Powered == value)
                 return;
-            _powered = value;
+            Signal.Powered = value;
             if (IsNodeReady())
             {
                 ApplyOptics();
@@ -53,18 +51,17 @@ public partial class LighthouseBeacon : Node3D, IEnvironmentPlayback
             EmitSignal(SignalName.PowerChanged, value);
         }
     }
-    private OpticalFilter _currentOpticalFilter = OpticalFilter.Amber;
     [Export]
     public OpticalFilter CurrentOpticalFilter
     {
-        get => _currentOpticalFilter;
+        get => Signal.Filter;
         set
         {
             if (!Enum.IsDefined(typeof(OpticalFilter), value))
                 throw new InvalidOperationException("Unknown lighthouse optical filter.");
-            if (_currentOpticalFilter == value)
+            if (Signal.Filter == value)
                 return;
-            _currentOpticalFilter = value;
+            Signal.Filter = value;
             if (IsNodeReady())
             {
                 ApplyOptics();
@@ -108,7 +105,7 @@ public partial class LighthouseBeacon : Node3D, IEnvironmentPlayback
         _beamMaterial = _beam.MaterialOverride as ShaderMaterial
             ?? throw new InvalidOperationException("The beam requires its scattering material.");
         _marineFog = GetNode<MarineFog>("%MarineFog");
-        _projector = GetNode<SpotLight3D>("%Projector");
+        _projector = GetNode<SpotLight3D>("Projector");
         BindBeamOptics();
         _lensExit = GetNode<SpotLight3D>("%LensExit");
         _lowerSpill = GetNode<SpotLight3D>("%LowerSpill");
@@ -119,6 +116,16 @@ public partial class LighthouseBeacon : Node3D, IEnvironmentPlayback
         ApplyOptics();
         ApplySolarDaylight(_daylight);
         ScatterLight(_weather.AtmosphereBlend());
+    }
+
+    internal void AttachSignal(LighthouseSignal signal, float phase, SeaState weather)
+    {
+        Signal = signal;
+        RotateY(phase);
+        _weather = weather;
+        ScatterLight(weather.AtmosphereBlend());
+        ApplyOptics();
+        _window.Update();
     }
 
     private void BindOpticalSurfaces()
@@ -259,11 +266,7 @@ public partial class LighthouseBeacon : Node3D, IEnvironmentPlayback
 
     internal void SetExteriorDaylight(float altitude, float skyTransmission)
     {
-        if (!float.IsFinite(altitude) || altitude < -1f || altitude > 1f)
-            throw new ArgumentOutOfRangeException(nameof(altitude));
-        if (!float.IsFinite(skyTransmission) || skyTransmission is < 0f or > 1f)
-            throw new ArgumentOutOfRangeException(nameof(skyTransmission));
-        float daylight = skyTransmission * Mathf.SmoothStep(NightContrastSunHeight, DayContrastSunHeight, altitude);
+        float daylight = LighthouseSignal.ExteriorDaylight(altitude, skyTransmission);
         if (_daylight == daylight) return;
         _daylight = daylight;
         ApplySolarDaylight(daylight);

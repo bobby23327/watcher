@@ -38,7 +38,28 @@ public partial class StationDetailStreamingTest : WatchStartupTest
             GD.Print($"F5 opened the quay first and streamed {OpeningPlaceholders.Length + 1} island areas and {models.Length} detail models during patrol.");
         }
         finally { await ClosePatrol(); }
+        VerifyResidentMount();
         Quit();
+    }
+
+    private void VerifyResidentMount()
+    {
+        const string path = WindowStationRegions.InstrumentsPath;
+        var station = GD.Load<PackedScene>("res://world/watch_station.tscn").Instantiate<WatchStation>();
+        var placeholder = station.GetNode<InstancePlaceholder>(path);
+        var instruments = GD.Load<PackedScene>(placeholder.GetInstancePath()).Instantiate<Instruments>();
+        placeholder.Free();
+        instruments.Name = path;
+        station.AddChild(instruments);
+        station.EnableRegionStreaming();
+        Root.AddChild(station);
+        Require(instruments.IsNodeReady() && station.Coast.SurveyRoots.Count(root => root == instruments) == 1 &&
+            !station.RequestFacility(path),
+            "An authored resident region must bind once and bypass the streaming queue.");
+        Require(station.GetNodeOrNull<InstancePlaceholder>(WindowStationRegions.SummitPath) != null,
+            "A resident region must not cause neighboring placeholders to mount.");
+        station.GetNode<SurfaceRain>("SurfaceRain").Advance(station.Ocean.Conditions, 0f);
+        station.QueueFree();
     }
 
     private async Task VerifyPrefetchAtQuay()

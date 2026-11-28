@@ -18,9 +18,8 @@ internal readonly record struct RenderQuality(
     private static OcclusionQuality _occlusion = (OcclusionQuality)(int)Setting(SsaoSettings + "quality");
     private static Vector2I _fog = new((int)Setting(FogSettings + "volume_size"), (int)Setting(FogSettings + "volume_depth"));
 
-    internal static RenderQuality Current(Viewport view, Surf surf, LighthouseBeacon beacon,
-        LighthouseBeacon.BeamQuality storedBeam = LighthouseBeacon.BeamQuality.High) =>
-        new(view.Scaling3DScale, view.Msaa3D, _sun, _occlusion, _fog, surf.Resolution, beacon?.OffshoreQuality ?? storedBeam);
+    internal static RenderQuality Current(Viewport view, Surf surf, LighthouseSignal beacon) =>
+        new(view.Scaling3DScale, view.Msaa3D, _sun, _occlusion, _fog, surf.Resolution, beacon.Quality);
 
     internal RenderQuality Read(ConfigFile state)
     {
@@ -76,7 +75,7 @@ internal readonly record struct RenderQuality(
         state.SetValue(Section, "offshore_beam", (int)Offshore);
     }
 
-    internal void Apply(Viewport view, Surf surf, LighthouseBeacon beacon)
+    internal void Apply(Viewport view, Surf surf, LighthouseSignal beacon)
     {
         if (view.Scaling3DScale != Scale) view.Scaling3DScale = Scale;
         if (view.Msaa3D != Msaa) view.Msaa3D = Msaa;
@@ -85,7 +84,7 @@ internal readonly record struct RenderQuality(
         if (_fog != Fog) RenderingServer.EnvironmentSetVolumetricFogVolumeSize(Fog.X, Fog.Y);
         (_sun, _occlusion, _fog) = (SunShadows, Occlusion, Fog);
         if (surf.Resolution != ShoreSpray) surf.Resolution = ShoreSpray;
-        if (beacon != null) beacon.OffshoreQuality = Offshore;
+        beacon.Quality = Offshore;
     }
 
     private static Variant Setting(string path) => ProjectSettings.GetSettingWithOverride(path);

@@ -62,6 +62,7 @@ public partial class Weather : Node3D, IEnvironmentPlayback
     internal Ocean Sea => _sea;
     internal void BindOffshoreBeacon(LighthouseBeacon beacon) =>
         _air.BindOffshoreBeacon(beacon, _sea);
+    internal void BindOffshoreSignal(Func<float, OffshoreBeam> capture) => _air.BindOffshoreSignal(capture, _sea);
     internal void BindOffshorePaint(OilPaintEffect paint) => _air.BindPainterlyFinish(paint);
     internal Gulls Birds => _gulls;
     public float OffshoreRiseMeters

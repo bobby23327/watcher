@@ -46,7 +46,9 @@
 
 ## 回归
 
-正式开场先装配港湾、工作艇、岸线地形与共用环境。码头和护舷碰撞随开场就绪。灯塔、宿舍、观测设施、沿岸植被各有独立区块。进场后优先预读镜头附近的资源，玩家接近或请求指定区域时才接入场景。跨入区块和恢复该处的存档前会等待碰撞注册。远岛的地平线代理在离开港湾或登上高地后读取。[出生岛区块](../../world/island/window_station/WindowStationRegions.cs) · [正式入口流送回归](../../tests/StationDetailStreamingTest.cs)
+正式开场先装配港湾、工作艇、岸线地形与共用环境。码头和护舷碰撞随开场就绪。灯塔塔身、宿舍、观测设施、沿岸植被各有独立区块。进场后优先预读镜头附近的资源，玩家接近或请求指定区域时才接入场景。跨入区块和恢复该处的存档前会等待碰撞注册。远岛的地平线代理在离开港湾或登上高地后读取。[出生岛区块](../../world/island/window_station/WindowStationRegions.cs) · [正式入口流送回归](../../tests/StationDetailStreamingTest.cs)
+
+必须在开场可用的轻量设施可放入 `WatchStation/Resident`。现有区块如果需要整块常驻，可将场景里的 `instance_placeholder` 换为普通的 `instance`，保持挂载路径与类型；装配时会直接登记，附近区块仍各自流送。常驻航标依照恢复的岛时与环境秒发布远光、雾光和海面光信号，灯室接入时沿用同一份光学状态与旋转相位。[站点场景](../../world/watch_station.tscn) · [海上读档回归](../../tests/WatchOffshoreResumeTest.cs)
 
 门廊、窗框、方位标牌、室内饰面和声镜盐霜在父区块接入后继续走细节队列。镜头 96 米内的模型优先，游玩 5 秒后也可读取远处模型。每帧至多挂入一个模型。直接启动巡视场景和站点夹具会一次装配完整站点，以便用固定机位回归。[细节模型](../../world/StationDetailModel.cs) · [细节队列](../../world/StationDetailStreaming.cs)
 

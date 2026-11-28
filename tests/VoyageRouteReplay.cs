@@ -178,7 +178,7 @@ public partial class VoyageRouteReplay : Node
         }
         if (!HasOption("quick-75")) return;
         var surf = _game.Station.Ocean.Sea.GetNode<Surf>("Surf");
-        var beacon = _game.GetNode<SettingsPanel>("SettingsPanel").Beacon;
+        var beacon = _game.Station.BeaconSignal;
         var quality = RenderQuality.Current(Root, surf, beacon) with
         {
             Scale = BudgetRenderScale, Msaa = Viewport.Msaa.Disabled, Fog = new(32, 32),

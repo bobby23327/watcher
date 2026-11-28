@@ -1,4 +1,5 @@
 using Godot;
+using System;
 using System.Runtime.CompilerServices;
 
 [Tool]
@@ -163,6 +164,7 @@ public partial class MaritimeLight : WorldEnvironment, ISerializationListener
     internal void InvalidateCloudHistory() => _cloudRenderer?.Invalidate();
 
     private LighthouseBeacon _beacon;
+    private Func<float, OffshoreBeam> _captureOffshore;
     private ShaderMaterial _offshoreWater;
     private Ocean _offshoreSea;
     private OffshoreBeam _publishedBeam;
@@ -173,14 +175,21 @@ public partial class MaritimeLight : WorldEnvironment, ISerializationListener
     internal void BindOffshoreBeacon(LighthouseBeacon beacon, Ocean sea)
     {
         _beacon = beacon;
+        BindOffshoreSignal(beacon.CaptureOffshore, sea);
+    }
+
+    internal void BindOffshoreSignal(Func<float, OffshoreBeam> capture, Ocean sea)
+    {
+        _captureOffshore = capture;
         _offshoreSea = sea;
         _offshoreWater = (ShaderMaterial)sea.MaterialOverride;
     }
 
-    private void PublishClouds()
+    internal OffshoreBeam CaptureOffshore() => _captureOffshore?.Invoke(_offshoreSea.GlobalPosition.Y + _offshoreSea.TideLevel) ?? default;
+
+    private void PublishOffshore(OffshoreBeam beam)
     {
-        var beam = _beacon?.CaptureOffshore(_offshoreSea.GlobalPosition.Y + _offshoreSea.TideLevel) ?? default;
-        bool handoff = beam.Active && OffshorePaint != null;
+        bool handoff = _beacon != null && beam.Active && OffshorePaint != null;
         if (handoff != _offshoreHandoff)
         {
             _beacon.SetOffshoreHandoff(handoff);
@@ -192,6 +201,12 @@ public partial class MaritimeLight : WorldEnvironment, ISerializationListener
             _publishedBeam = beam;
         }
         OffshorePaint?.PublishBeam(beam, Clouds.GetShaderParameter(CloudClockKey).AsSingle());
+    }
+
+    private void PublishClouds()
+    {
+        var beam = CaptureOffshore();
+        PublishOffshore(beam);
         if (_contactShadows != null)
         {
             const float OpaqueSunEnergy = 1.85f;
