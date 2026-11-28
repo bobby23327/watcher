@@ -26,6 +26,8 @@ public partial class VoyageRouteReplay
             throw new NotSupportedException("The cloud wall replay needs a Forward+ display.");
         if (IsWallTiming && (IsWallMotion || HasOption("wall-day")))
             throw new ArgumentException("Use wall-timing separately from wall-motion and wall-day.");
+        if (IsWallStudy && (IsWallTiming || IsWallMotion || HasOption("wall-day")))
+            throw new ArgumentException("Run wall-study in its own fixed-step process.");
         Root.HdrOutputRequested = false;
         await PrepareHelm();
         if (!IsWallTiming) Runtime.GetNode<CanvasLayer>("VoyagePrompts").Hide();
@@ -33,9 +35,10 @@ public partial class VoyageRouteReplay
         await SetWallCourseWind();
         _wallCamera = (Camera3D)_game.Player.Lens.Duplicate();
         _game.AddChild(_wallCamera);
-        if (IsWallMotion)
+        if (IsWallStudy || IsWallMotion)
         {
-            await RecordShelfMotion();
+            if (IsWallStudy) await RunWallStudy();
+            else await RecordShelfMotion();
             return;
         }
         var baseline = await RunCloudWallRoute();
@@ -109,8 +112,11 @@ public partial class VoyageRouteReplay
         _game.Player.TakeHelm(Boat.Seat, yaw, 0.085f);
     }
 
-    private Task ActivateWall() => SampleWallFrames("wall_first_draw", FirstDrawFrames,
-        () => WallWeather.StartCloudWall(ApproachMeters, WallSpeed, BudgetReplaySeed));
+    private async Task ActivateWall()
+    {
+        await SampleWallFrames("wall_first_draw", FirstDrawFrames, () => StartBeforeMaturity(ApproachMeters));
+        RestoreMatureWall(ApproachMeters, WallWeather.GlobalPosition);
+    }
 
     private async Task MeasureWallCells()
     {
@@ -143,7 +149,12 @@ public partial class VoyageRouteReplay
     private void RestartWallAt(float distance)
     {
         WallWeather.ClearCloudWall();
-        WallWeather.StartCloudWall(distance, WallSpeed, BudgetReplaySeed);
+        if (distance <= 0f) WallWeather.StartCloudWall(distance, WallSpeed, BudgetReplaySeed);
+        else
+        {
+            StartBeforeMaturity(distance);
+            RestoreMatureWall(distance, WallWeather.GlobalPosition);
+        }
     }
 
     private async Task MeasureWallInterior(WallBaseline? baseline)
