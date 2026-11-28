@@ -68,6 +68,7 @@
 | [巡视与站点](guides/runtime.md) | F5 入口、调试控制台、出生点、`WatchStation` 装配、`fixture_id`、接触、场景风与 `Watcher.Domain` | [巡视与站点任务](tasks/index/runtime.md) |
 | [群岛航行](guides/voyage.md) | 工作艇驾驶、海图流送、6 项场景 LRU、1,024 m 原点迁移、近镜头细浪与 `Windows Voyage` 导出 | [巡视与站点任务](tasks/index/runtime.md#群岛航行) |
 | [岛体与资产](guides/assets.md) | 双岛地形、建筑、巡检线、悬索桥、接地装饰、风暴设施、设备海况响应与海鸥模拟 | [岛体与资产任务](tasks/index/assets.md) |
+| [Tripo 资产制作与性能验收](guides/asset-pipeline.md) | Studio MCP、Smart Mesh P2、智能 UV、PBR、Godot 贴图实测和资产分档 | [岛体与资产任务](tasks/index/assets.md) |
 | [天气过程与采样](guides/weather-runtime.md) | `WeatherDirector` 自动与剧情过程、六种预览、环境时钟、`AddInfluence` 与 `SampleAt` 分发 | [天气任务](tasks/index/weather.md) |
 | [体积云、云影与天空倒影](guides/cloud-rendering.md) | `PostSky` 棋盘重投影、三层云、乳状云、超级单体、两级云影缓存、倒影方向图与三层雾 | [天气任务](tasks/index/weather.md) |
 | [海面、海岸与潮池](guides/coast.md) | 双级 FFT、挡浪场、卷浪条带、泡沫输运、潮池门槛、双程吸收、近岸折射与静态遮挡 | [海面与海岸任务](tasks/index/coast.md) |
