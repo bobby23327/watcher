@@ -29,7 +29,7 @@ public partial class VoyageRouteReplay : Node
     private const float WalkDirectionSeconds = 2f;
     private const float MinimumWalkSeconds = 8f;
     private const float MinimumWalkTravelMeters = 1f;
-    private const string MetricsFile = "user://voyage-replay-metrics.log";
+    private const string MetricsFile = "voyage-replay-metrics.log";
     private const int BudgetReplaySeed = 40352;
     private const double BudgetReplayHour = 15d;
     private const double FrameBudget100HzMs = 10d;
@@ -127,11 +127,12 @@ public partial class VoyageRouteReplay : Node
 
     private async Task OpenPatrol()
     {
+        BeginReplaySetup();
         if (HasOption("budget-10ms") || HasOption("cloud-wall")) ConfigureBudgetWindow();
         _game = GD.Load<PackedScene>(GamePath).Instantiate<Main>();
-        _game.VoyageSavePath = $"user://voyage-replay-{Guid.NewGuid():N}.json";
+        _game.VoyageSavePath = ReplayOutputPath($"voyage-replay-{Guid.NewGuid():N}.json");
         if (HasOption("cloud-wall"))
-            _game.GetNode<SettingsPanel>("SettingsPanel").ConfigPath = $"user://wall-replay-settings-{Guid.NewGuid():N}.cfg";
+            _game.GetNode<SettingsPanel>("SettingsPanel").ConfigPath = ReplayOutputPath($"wall-replay-settings-{Guid.NewGuid():N}.cfg");
         _game.SuspendOnFocusLoss = false;
         Root.AddChild(_game);
         _streaming = Runtime.GetNode<VoyageStreaming>("Sectors");
@@ -199,14 +200,7 @@ public partial class VoyageRouteReplay : Node
     {
         var boat = Runtime.Chart.HomeBerth.Boat;
         var harbour = new Vector2(boat.X, boat.Z);
-        long started = Stopwatch.GetTimestamp();
-        while (!_streaming.RequiredReady(harbour))
-        {
-            if (Stopwatch.GetElapsedTime(started).TotalSeconds > HarbourPreparationTimeoutSeconds)
-                throw new TimeoutException($"Home pier did not load. {_streaming.BlockedReason(harbour)} " +
-                    $"Physics frames: {Engine.GetPhysicsFrames()}, sectors: {_streaming.Metrics}.");
-            await NextFrame();
-        }
+        await WaitForHomePier(harbour);
         Runtime.SetPlayerActive(true);
         _game.Player.TakeHelm(Boat.Seat, Boat.Seat.GlobalRotation.Y, -0.10f);
         if (HasOption("departure-only") || HasOption("cost-sweep") || HasOption("budget-10ms")) await WarmHelm();
@@ -420,7 +414,7 @@ public partial class VoyageRouteReplay : Node
         if (HasOption("budget-10ms"))
             Report($"{label}: above 10 ms={_frameMs.Count - 1 - _frameMs.FindLastIndex(static ms => ms <= FrameBudget100HzMs)}/{_frameMs.Count}.");
         ReportStreaming();
-        _audit?.Write(label);
+        _audit?.Write(ReplayOutputPath($"voyage-audit-{label}.csv"));
     }
 
     private void ReportStreaming()
@@ -462,8 +456,8 @@ public partial class VoyageRouteReplay : Node
     private static void Report(string message, bool clear = false)
     {
         GD.Print(message);
-        string reportFile = MeasuresFrameTimes ? MetricsFile :
-            IsWallMotion ? "user://cloud-wall-motion.log" : IsWallStudy ? "user://cloud-wall-study.log" : "user://cloud-wall-visual.log";
+        string reportFile = ReplayOutputPath(MeasuresFrameTimes ? MetricsFile :
+            IsWallMotion ? "cloud-wall-motion.log" : IsWallStudy ? "cloud-wall-study.log" : "cloud-wall-visual.log");
         bool append = !clear && FileAccess.FileExists(reportFile);
         using var output = FileAccess.Open(reportFile, append ? FileAccess.ModeFlags.ReadWrite : FileAccess.ModeFlags.Write)
             ?? throw new System.IO.IOException($"Cannot open the voyage report {reportFile}: {FileAccess.GetOpenError()}.");

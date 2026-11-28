@@ -17,7 +17,7 @@ public partial class WatchVoyageBackupTest : WatchStartupTest
     private string BackupPath => PrimaryPath + ".bak";
     private static readonly VoyageEnvironmentState BackupEnvironment =
         new(BackupMinute, (int)WeatherPreset.DeadCalm, 42d, 18f, new(6 * MinutesPerHour, 0.4d),
-            new(270f, -6000d, 8f, 40352, 1130d));
+            new(270f, 3100d, 8f, 40352, 2d));
     private StaticBody3D _blockedBerth;
 
     protected override async Task RunTest()
@@ -32,7 +32,8 @@ public partial class WatchVoyageBackupTest : WatchStartupTest
         {
             await CheckRepeatedRecovery();
             await CheckBlockedLanding();
-            GD.Print("F5 recovered the 08:00 backup across another save and preserved the environment through blocked placement.");
+            await CheckFormationResume();
+            GD.Print("F5 recovered the 08:00 backup, kept the legacy dark wall, and resumed an offshore wall during formation.");
         }
         finally { await ClosePatrol(); }
         Quit();
@@ -123,8 +124,27 @@ public partial class WatchVoyageBackupTest : WatchStartupTest
             $"F5 did not restore the 08:00 backup. Island hour {Station.Clock.Hour:F3}.");
         Require(Station.Ocean.Preset == (WeatherPreset)BackupEnvironment.WeatherPreset,
             "The backup weather preset was lost.");
-        Require(Station.Ocean.CloudWallActive && Station.Ocean.CloudWallDistanceAt(Station.GlobalPosition) < -2000f,
+        Require(Station.Ocean.CloudWallStrength == 1f && Station.Ocean.CloudWallDistanceAt(Station.GlobalPosition) < -2000f,
             "Loading the backup cleared the wall or restarted its approach.");
+    }
+
+    private async Task CheckFormationResume()
+    {
+        var weather = Station.Ocean;
+        weather.ClearCloudWall();
+        weather.StartCloudWall(seed: 73);
+        weather._Process(22.5);
+        var saved = weather.CaptureCloudWall();
+        Require(Mathf.IsEqualApprox(weather.CloudWallStrength, 0.15625f) && Game.Voyage.SaveNow(),
+            "Could not save a partly formed offshore wall from the patrol.");
+        await OpenFromStartup();
+        await AwaitPlacement();
+        var resumed = Station.Ocean.CaptureCloudWall();
+        Require(resumed != null && resumed.Seed == saved.Seed && resumed.FromDegrees == saved.FromDegrees &&
+            resumed.InitialPlaneMeters == saved.InitialPlaneMeters && resumed.FormationSeconds == saved.FormationSeconds &&
+            resumed.AgeSeconds >= saved.AgeSeconds && resumed.AgeSeconds < saved.AgeSeconds + 1,
+            "F5 lost the offshore wall's shape or its formation age.");
+        Require(Station.Ocean.CloudWallStrength is >= 0.15625f and < 0.18f, "The resumed offshore wall jumped to full strength.");
     }
 
     private async Task CheckBlockedLanding()

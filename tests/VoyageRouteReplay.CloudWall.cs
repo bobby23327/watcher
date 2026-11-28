@@ -294,7 +294,7 @@ public partial class VoyageRouteReplay
 
     private static string WallImageFolder(string subdirectory)
     {
-        string folder = Path.Combine(ProjectSettings.GlobalizePath("user://cloud-wall-replay"), subdirectory);
+        string folder = Path.Combine(ProjectSettings.GlobalizePath(ReplayOutputPath("cloud-wall-replay")), subdirectory);
         Directory.CreateDirectory(folder);
         return folder;
     }
