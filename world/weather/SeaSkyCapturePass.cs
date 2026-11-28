@@ -11,6 +11,7 @@ internal sealed class SeaSkyCapturePass
     private static readonly StringName PouchCoverage = "mammatus_cover";
     private static readonly StringName PouchPatchCount = "mammatus_patch_count";
     private static readonly StringName Lightning = "lightning";
+    private static readonly StringName FlashCount = "storm_flash_count";
     private readonly ShaderMaterial _source;
     private readonly StringName[] _inputs;
 
@@ -35,7 +36,11 @@ internal sealed class SeaSkyCapturePass
         Material.SetShaderParameter(Observer, observer * KilometersPerMeter);
     }
 
-    internal void IgnoreLightning() => Material.SetShaderParameter(Lightning, 0f);
+    internal void IgnoreLightning()
+    {
+        Material.SetShaderParameter(Lightning, 0f);
+        Material.SetShaderParameter(FlashCount, 0);
+    }
 
     internal bool HasLiveInputs()
     {

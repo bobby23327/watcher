@@ -5,8 +5,8 @@ using System.Threading.Tasks;
 
 public partial class CloudRenderReplay : AsyncSceneTest
 {
-    private enum Shot { FairDeck, LowSun, SquallDeck, Mammatus, Supercell, CameraCut, Rails, WallFront, WallGrazing, WallInterior, WallFlash }
-    private enum CaptureMode { All, Timing, Images, Horizon }
+    private enum Shot { FairDeck, LowSun, SquallDeck, Mammatus, Supercell, CameraCut, Rails, WallFront, WallGrazing, WallInterior, WallFlash, WallPulse, WallOverlapPulse }
+    private enum CaptureMode { All, Timing, Images, Horizon, Discharge }
     private enum HorizonFilter { Unpainted, Everyday, Landscape }
     private enum HorizonMotion { Wind, Turn }
 
@@ -42,14 +42,15 @@ public partial class CloudRenderReplay : AsyncSceneTest
     protected override async Task RunTest()
     {
         var args = OS.GetCmdlineUserArgs();
-        if (args.Length is < 1 or > 3) throw new ArgumentException("Use -- <output directory> [all|timing|images|horizon] [shot or horizon filter].");
+        if (args.Length is < 1 or > 3) throw new ArgumentException("Use -- <output directory> [all|timing|images|horizon|discharge] [shot or horizon filter].");
         var mode = args.Length == 1 ? CaptureMode.All : Enum.Parse<CaptureMode>(args[1], true);
         if (!Enum.IsDefined(mode)) throw new ArgumentOutOfRangeException(nameof(mode));
         _output = Path.GetFullPath(args[0]);
         Directory.CreateDirectory(_output);
         _timestamps = new(RenderingServer.GetRenderingDevice() ?? throw new NotSupportedException("Cloud replay needs Forward+."));
         Setup();
-        if (mode == CaptureMode.Horizon) await ReplayHorizon(args);
+        if (mode == CaptureMode.Discharge) await CaptureDischargeLayers();
+        else if (mode == CaptureMode.Horizon) await ReplayHorizon(args);
         else if (mode == CaptureMode.Timing && args.Length == 3 && args[2].Equals("wall-pair", StringComparison.OrdinalIgnoreCase))
             await MeasureWallPair();
         else foreach (var shot in SelectShots(args))
@@ -117,6 +118,8 @@ public partial class CloudRenderReplay : AsyncSceneTest
         sky.SetShaderParameter("solar_direction", shot == Shot.LowSun ? NearHorizonSun : Noon);
         sky.SetShaderParameter("squall", shot is Shot.LowSun or Shot.SquallDeck ? 0.82f : cell ? 0.35f : 0f);
         sky.SetShaderParameter("cloud_clock", ReplayCloudClock);
+        sky.SetShaderParameter("storm_flash_count", 0);
+        sky.SetShaderParameter("compact_cell", false);
         sky.SetShaderParameter("cloud_drift", ReplayCloudDrift);
         sky.SetShaderParameter("storm_cell", cell ? new Vector4(3f, -23f, 1f, 11f) : Vector4.Zero);
         sky.SetShaderParameter("cell_axis", new Vector2(0.8f, -0.6f));
@@ -130,14 +133,26 @@ public partial class CloudRenderReplay : AsyncSceneTest
         float depthKm = shot switch
         {
             Shot.WallFront => -2.2f,
+            Shot.WallOverlapPulse => -2.9f,
             Shot.WallGrazing => -0.2f,
-            Shot.WallInterior or Shot.WallFlash => 4f,
+            Shot.WallInterior or Shot.WallFlash or Shot.WallPulse => 4f,
             _ => 0f,
         };
         sky.SetShaderParameter("cloud_wall_front", depthKm != 0f ? new Vector4(0, 1, depthKm, 1) : Vector4.Zero);
         sky.SetShaderParameter("cloud_wall_motion", new Vector4(0, 0, 125, 0.23f));
-        sky.SetShaderParameter("lightning", shot == Shot.WallFlash ? 0.85f : 0f);
-        if (shot != Shot.WallFlash) return;
+        sky.SetShaderParameter("lightning", shot is Shot.WallFlash or Shot.WallPulse ? 0.85f : 0f);
+        if (shot == Shot.WallOverlapPulse)
+        {
+            sky.SetShaderParameter("compact_cell", true);
+            sky.SetShaderParameter("storm_cell", new Vector4(1.15f, -2.65f, 1f, 17f));
+            sky.SetShaderParameter("storm_flash_count", 1);
+            sky.SetShaderParameter("storm_flash_sources", new Vector4[] { new(1.25f, 1.6f, -2.7f, 1.4f), default, default, default, default });
+            sky.SetShaderParameter("storm_flash_energy", new float[] { 0.62f, 0f, 0f, 0f, 0f });
+            sky.SetShaderParameter("lightning_cloud_km", new Vector3(-0.15f, 1.8f, -4.1f));
+            sky.SetShaderParameter("lightning_radius_km", 2.1f);
+            return;
+        }
+        if (shot is not (Shot.WallFlash or Shot.WallPulse)) return;
         sky.SetShaderParameter("lightning_cloud_km", new Vector3(0.4f, 0.82f, -1.4f));
         sky.SetShaderParameter("lightning_radius_km", 2.8f);
     }
@@ -214,6 +229,7 @@ public partial class CloudRenderReplay : AsyncSceneTest
 
     private void Pose(Shot shot, int index)
     {
+        if (shot is Shot.WallPulse or Shot.WallOverlapPulse) _air.Clouds.SetShaderParameter("lightning", index % 2 == 0 ? 0.48f : 0.85f);
         var eye = shot switch
         {
             Shot.CameraCut => ShoreEye + Vector3.Right * (index % 2 * 120f),
@@ -227,7 +243,7 @@ public partial class CloudRenderReplay : AsyncSceneTest
             Shot.SquallDeck => new(-0.15f, 0.46f, -1f),
             Shot.Mammatus => new(0.20f, 0.66f, -1f),
             Shot.WallGrazing => new(1f, 0.07f, -0.09f),
-            Shot.WallFront or Shot.WallInterior or Shot.WallFlash => new(0.12f, 0.18f, -1f),
+            Shot.WallFront or Shot.WallInterior or Shot.WallFlash or Shot.WallPulse or Shot.WallOverlapPulse => new(0.12f, 0.18f, -1f),
             _ => new(0.14f, 0.26f, -1f),
         };
         _camera.LookAtFromPosition(eye, eye + heading, Vector3.Up);
@@ -288,7 +304,12 @@ public partial class CloudRenderReplay : AsyncSceneTest
         }
         await ToSignal(this, SignalName.ProcessFrame);
         _timestamps.Save(Path.Combine(_output, (label ?? shot.ToString()) + ".csv"), frames,
-            shot == Shot.CameraCut ? CloudRenderEffect.HistoryReset.Camera : CloudRenderEffect.HistoryReset.None);
+            shot switch
+            {
+                Shot.CameraCut => CloudRenderEffect.HistoryReset.Camera,
+                Shot.WallPulse or Shot.WallOverlapPulse => CloudRenderEffect.HistoryReset.Flash,
+                _ => CloudRenderEffect.HistoryReset.None,
+            });
     }
 
     private async Task ReadImages(Shot shot)

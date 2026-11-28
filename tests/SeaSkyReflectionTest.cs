@@ -64,6 +64,24 @@ public partial class SeaSkyReflectionTest : AsyncSceneTest
         if (noise == null) await ToSignal(vapor, Resource.SignalName.Changed);
         await CompareSky(air.Clouds, new Vector3(0.10f, 0.38f, 0.92f).Normalized());
         await CompareSky(air.Clouds, new Vector3(-0.68f, 0.09f, 0.72f).Normalized());
+        VerifyDiffuseFlashExclusion(air.Clouds);
+    }
+
+    private static void VerifyDiffuseFlashExclusion(ShaderMaterial sky)
+    {
+        var pass = new SeaSkyCapturePass(sky, 16);
+        sky.SetShaderParameter("lightning", 0.75f);
+        sky.SetShaderParameter("storm_flash_count", 1);
+        pass.CopyFromSky(Vector3.Zero);
+        bool HasFlash(ShaderMaterial m) => m.GetShaderParameter("lightning").AsSingle() > 0f
+            && m.GetShaderParameter("storm_flash_count").AsInt32() == 1;
+        if (!HasFlash(pass.Material)) throw new InvalidOperationException("The reflection capture must see both discharges.");
+        pass.IgnoreLightning();
+        if (pass.Material.GetShaderParameter("lightning").AsSingle() != 0f ||
+            pass.Material.GetShaderParameter("storm_flash_count").AsInt32() != 0 || !HasFlash(sky))
+            throw new InvalidOperationException("A transient flash escaped into the cached diffuse sky.");
+        sky.SetShaderParameter("lightning", 0f);
+        sky.SetShaderParameter("storm_flash_count", 0);
     }
 
     private void SetUpSkyView(MaritimeLight air)

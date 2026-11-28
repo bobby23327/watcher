@@ -25,7 +25,7 @@ public partial class SdrReferenceCapture : RefCounted
             return EncodeFloatTarget(source);
     }
 
-    private static Image EncodeFloatTarget(Image source)
+    internal static Image EncodeFloatTarget(Image source)
     {
         int channels = source.GetFormat() switch
         {

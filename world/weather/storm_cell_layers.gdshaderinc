@@ -55,7 +55,7 @@ vec3 shaft_light(ConvectiveCell cell, vec3 p, vec3 ray, float opacity) {
 	float beam = incoming_light(cell, p, cell_frame(cell, light.source));
 	float through = (0.22 + 0.35 * veil + 0.43 * (1.0 - opacity)) * (0.38 + 0.62 * rain_forward_lobe(ray, light.source));
 	return light.ambient * (0.63 + 0.30 * veil) + 0.12 * light.haze + light.direct * (0.10 + through) * sqrt(beam)
-			+ world_discharge_scatter(cell_world_position(cell, p)) * 0.43;
+			+ world_discharge_scatter(cell_world_position(cell, p), ray) * 0.43;
 }
 
 vec3 weather_air_path(vec3 radiance, vec3 ray, float distance_km) {
@@ -86,7 +86,7 @@ vec4 shade_storm_layer(StormLayer layer, vec3 eye, vec3 ray) {
     vec3 shaded = weather_air_path(radiance, ray, layer.hit.x);
     if (cloud_wall_front.w > 0.0) {
         float daylight = cloud_wall_daylight(world.xz);
-        vec3 flash = layer.shaft ? 0.43 * world_discharge_scatter(world) :
+        vec3 flash = layer.shaft ? 0.43 * world_discharge_scatter(world, ray) :
             layer.scatter * cell.location.z * (1.0 - anomaly) / max(layer.hit.y, 0.00001);
         shaded = mix(flash, shaded, daylight);
     }
