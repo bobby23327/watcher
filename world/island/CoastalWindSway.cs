@@ -3,6 +3,9 @@ using Godot;
 internal static class CoastalWindSway
 {
     private const float FrontWindowSeconds = 5.8f;
+    private static readonly StringName WindHeading = "wind_heading";
+    private static readonly StringName WindTravel = "wind_travel";
+    private static readonly StringName WindSpeed = "wind_speed_mps";
     internal static float SwayStrength(this HorizontalWind wind) => Mathf.Min(wind.Speed / HorizontalWind.GaleSpeed, 1.6f);
 
     internal static Vector3 GustDisplacement(this HorizontalWind wind, Vector3 worldPoint, float seconds, float galeTravel)
@@ -61,8 +64,8 @@ internal static class CoastalWindSway
 
     internal static void Bend(this HorizontalWind wind, GeometryInstance3D mesh, float galeTravel)
     {
-        mesh.SetInstanceShaderParameter("wind_heading", wind.Heading);
-        mesh.SetInstanceShaderParameter("wind_travel", wind.SwayStrength() * galeTravel);
-        mesh.SetInstanceShaderParameter("wind_speed_mps", wind.Speed);
+        mesh.SetInstanceShaderParameter(WindHeading, wind.Heading);
+        mesh.SetInstanceShaderParameter(WindTravel, wind.SwayStrength() * galeTravel);
+        mesh.SetInstanceShaderParameter(WindSpeed, wind.Speed);
     }
 }

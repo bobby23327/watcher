@@ -22,7 +22,8 @@ public partial class SceneWind : Node
 
         private static bool BelowMaterialResolution(HorizontalWind shown, HorizontalWind wind)
         {
-            const float SpeedStep = 0.02f, BearingStepDegrees = 0.1f;
+            // At the default 23 cm gale travel this is 1.3 mm at full bend. The shader still animates every frame.
+            const float SpeedStep = 0.1f, BearingStepDegrees = 0.1f;
             float angle = Mathf.Abs(shown.FromDegrees - wind.FromDegrees);
             return shown.Speed > 0 && wind.Speed > 0 && Mathf.Abs(wind.Speed - shown.Speed) < SpeedStep &&
                 Mathf.Min(angle, 360f - angle) < BearingStepDegrees;
