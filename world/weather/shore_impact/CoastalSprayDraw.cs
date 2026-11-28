@@ -13,7 +13,8 @@ internal sealed class CoastalSprayDraw : IDisposable
     private static readonly StringName NativeObserver = "native_crest_observer";
     private static readonly Aabb FlightBounds = new(new Vector3(-192, -12, -192), new Vector3(384, 94, 384));
     private static readonly StringName[] SurfaceInputs =
-        ["u_TideLevel", "orbital_steepness", "particle_wave_field", "particle_wave_times", "particle_wave_gain"];
+        ["u_TideLevel", "orbital_steepness", "particle_wave_field", "particle_wave_times", "particle_wave_gain",
+            "shore_backwash", "shore_backwash_grid", "shore_backwash_blend"];
     private readonly Surf _owner;
     private readonly ShaderMaterial _spray;
     private ShaderMaterial _offscreen, _mistContact;

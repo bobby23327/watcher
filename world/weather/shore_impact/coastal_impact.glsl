@@ -7,6 +7,7 @@
 #include "res://world/weather/special/rogue_barrier.gdshaderinc"
 #include "res://world/weather/special/clapotis.gdshaderinc"
 #include "res://world/weather/special/combined_wave_shape.gdshaderinc"
+#include "res://world/weather/shore_backwash_sampling.gdshaderinc"
 #include "res://world/weather/shore_impact/coastal_surge.gdshaderinc"
 #include "res://world/weather/shore_impact/coastal_surge_fall.gdshaderinc"
 
@@ -29,6 +30,11 @@ layout(set = 1, binding = 2) uniform sampler2D bed;
 layout(set = 1, binding = 3) uniform sampler2D packets;
 layout(set = 1, binding = 4) uniform sampler2D crossing_shelter;
 layout(set = 1, binding = 5) uniform sampler2D wave_events;
+layout(set = 1, binding = 6) uniform sampler2D backwash_field;
+layout(set = 1, binding = 7, std140) uniform Backwash {
+    vec4 grid;
+    vec4 blend_tide;
+} backwash;
 
 layout(push_constant, std430) uniform Forcing {
     vec4 coastal_grid;
@@ -320,9 +326,14 @@ void clear_strikes(ivec2 pixel) {
 }
 
 float coastal_waterline(vec2 point, float surface_m) {
-    if (sea.sea_rise == 0.0) return surface_m;
-    vec2 uv = point * sea.coastal_grid.xy + sea.coastal_grid.zw;
-    return textureLod(bed, uv, 0.0).b * sea.sea_rise + surface_m;
+    if (sea.sea_rise != 0.0) {
+        vec2 uv = point * sea.coastal_grid.xy + sea.coastal_grid.zw;
+        surface_m += textureLod(bed, uv, 0.0).b * sea.sea_rise;
+    }
+    if (backwash.grid.x <= 0.0) return surface_m;
+    // History stores the launch relative to the tide. The drainage map measures station-local elevations.
+    float tide = backwash.blend_tide.y;
+    return resolved_backwash_height(backwash_field, backwash.grid, backwash.blend_tide.x, point, surface_m + tide) - tide;
 }
 
 // Height and seaward travel of the part of the returning crown that feeds the splash.

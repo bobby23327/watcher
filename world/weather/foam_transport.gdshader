@@ -151,9 +151,11 @@ vec3 aeration_history(vec3 history, float breaking, float impact) {
 float sand_memory(float signed_depth, float rock, vec2 uv) {
 	if (rock >= 0.75) return 0.0;
 	float previous = textureLod(previous_foam, uv, 0.0).a;
-	float wash = smoothstep(0.015, 0.16, signed_depth) * (1.0 - smoothstep(0.35, 0.85, signed_depth));
-	float remaining = previous * exp(-step_seconds * SAND_DRAINAGE_PER_SECOND);
-	return mix(remaining, 1.0, 1.0 - exp(-SAND_WETTING_PER_SECOND * wash * step_seconds * (1.0 - calm)));
+	float submerged = smoothstep(0.015, 0.16, signed_depth) * (1.0 - calm);
+	float fill_rate = submerged * SAND_WETTING_PER_SECOND;
+	float rate = fill_rate + (1.0 - submerged) * SAND_DRAINAGE_PER_SECOND;
+	// Integrate filling while flooded and drainage after exposure at the transport step's actual duration.
+	return mix(fill_rate / rate, previous, exp(-rate * step_seconds));
 }
 
 float landed_whitewater(vec2 p, float column) {

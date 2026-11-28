@@ -9,7 +9,8 @@ internal sealed class WindRibbonSurface
     [
         ..CrossSea.ShaderInputs, ..SpecialSea.ShaderInputs,
         "coast_from_world", "coastal_grid", "wave_clock", "offshore_rise_m", "orbital_steepness", "fft_sea_times", "fft_sea_gains",
-        "swell_shelter_domain", "swell_shelter_blend", "particle_wave_times", "particle_wave_gain"
+        "swell_shelter_domain", "swell_shelter_blend", "particle_wave_times", "particle_wave_gain",
+        "u_TideLevel", "shore_backwash_grid", "shore_backwash_blend"
     ];
 
     private readonly ShaderMaterial _ocean;
@@ -27,6 +28,7 @@ internal sealed class WindRibbonSurface
                 throw new ArgumentException($"Wind ribbons require the ocean texture {name}.", nameof(ocean));
             ribbons.SetShaderParameter(name, texture);
         }
+        ribbons.SetShaderParameter("shore_backwash", ocean.GetShaderParameter("shore_backwash"));
         Sync();
         ribbons.SetShaderParameter("ribbon_ocean_bound", true);
     }

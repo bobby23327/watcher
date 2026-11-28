@@ -103,6 +103,7 @@ public partial class ShoreRockFilmTest : AsyncSceneTest
         var withLanding = await FoamSeries(events, history);
         CheckReturningFilm(withStrike, withLanding);
         await CheckSandMemory(noStrike);
+        await CheckDeepSandRundown(noStrike);
         await CheckReturningFoam(footprints.LandingSources);
         await CheckAmbientRockTransport();
         _view.QueueFree();
@@ -369,7 +370,7 @@ public partial class ShoreRockFilmTest : AsyncSceneTest
         _transport.RebuildImpactFootprints([Strike]);
     }
 
-    private static ImageTexture BreakingSwell()
+    private static ImageTexture BreakingSwell(float height = 1f)
     {
         const int layer = FftSeaSpectrum.LayerRows;
         const int frameRows = 2 * FftSeaSpectrum.LayersPerTile * layer;
@@ -378,7 +379,7 @@ public partial class ShoreRockFilmTest : AsyncSceneTest
         for (int frame = 0; frame < 2; frame++)
         {
             int first = frame * frameRows;
-            atlas.FillRect(new Rect2I(0, first, FftSea.Side, layer), new Color(0, 1, 0));
+            atlas.FillRect(new Rect2I(0, first, FftSea.Side, layer), new Color(0, height, 0));
             // The shared breaking face supplies a measurable offshore R/G baseline in both runs.
             atlas.FillRect(new Rect2I(0, first + layer, FftSea.Side, layer), new Color(-0.35f, -0.45f, 0));
         }
@@ -418,6 +419,29 @@ public partial class ShoreRockFilmTest : AsyncSceneTest
         if (first <= 0 || first > 0.12f || wetted < 0.5f || firstDry >= wetted || firstDry < 0.89f * wetted || drained >= 0.009f)
             throw new InvalidOperationException($"Invalid sand wetting, first receding tick or drainage: {first}, {wetted}, {firstDry}, {drained}.");
         GD.Print($"Sand retention, first tick / wetted / first dry tick / drained: {first:F3} / {wetted:F3} / {firstDry:F3} / {drained:F3}.");
+        _transport.QueueFree();
+        await DrawFrame();
+    }
+
+    private async Task CheckDeepSandRundown(Texture2D noStrike)
+    {
+        SetupFoam(noStrike);
+        SetTestSandHeight(0.45f);
+        using var trough = BreakingSwell(-1.05f);
+        using var crest = BreakingSwell(2.45f);
+        _water.SetShaderParameter("fft_sea_field", trough);
+        float neverWet = await SandMemoryAcross(1, 12);
+        _water.SetShaderParameter("fft_sea_field", crest);
+        float flooded = await SandMemoryAcross(13, 36);
+        _water.SetShaderParameter("fft_sea_field", trough);
+        float exposed = await SandMemoryAcross(37, 37);
+        float draining = await SandMemoryAcross(38, 61);
+        float spent = await SandMemoryAcross(62, 205);
+        GD.Print($"Deep sand at +2.0 m then -1.5 m: dry {neverWet:F3}, wet {flooded:F3}, exposed {exposed:F3}, " +
+            $"after 1 s {draining:F3}, after 7 s {spent:F3}.");
+        if (neverWet > 0.001f || flooded < 0.6f || exposed > flooded || exposed < 0.9f * flooded ||
+            draining < 0.20f || draining > 0.6f * exposed || spent > 0.01f)
+            throw new InvalidOperationException("Only inundated sand should hold water through a deep trough, then drain.");
         _transport.QueueFree();
         await DrawFrame();
     }

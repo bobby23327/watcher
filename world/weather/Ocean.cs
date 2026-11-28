@@ -158,6 +158,7 @@ public partial class Ocean : MeshInstance3D, IEnvironmentPlayback, IDriftSea, IS
         if (what != NotificationPredelete) return;
         _shelterUpdates?.CloseCrossing();
         _swellShelter?.Shutdown();
+        _backwash?.Dispose();
     }
 
     private void ReattachCoast()
@@ -262,6 +263,7 @@ public partial class Ocean : MeshInstance3D, IEnvironmentPlayback, IDriftSea, IS
             throw new ArgumentException("The caustic receiver must belong to this island.", nameof(shelf));
         _shelf = shelf;
         BindTideMaterial(shelf);
+        _backwash.Bind(shelf);
         _rockWaterlines?.Bind(shelf);
         shelf.SetShaderParameter("coast_from_world", GlobalTransform.AffineInverse());
         _foam.BindBeach(shelf);
@@ -347,6 +349,7 @@ public partial class Ocean : MeshInstance3D, IEnvironmentPlayback, IDriftSea, IS
         UpdateDisplacementFields((float)deltaSeconds, delta, waveSeconds);
         UpdateTide(deltaSeconds);
         UpdateSpecialWaves(waveSeconds);
+        if (_voyageCoastActive) UpdateBackwash();
         UpdateSurfaceObservation(observer, delta, deltaSeconds);
     }
 
@@ -641,7 +644,9 @@ public partial class Ocean : MeshInstance3D, IEnvironmentPlayback, IDriftSea, IS
     {
         float attenuation = _pools.Attenuation(source);
         var wave = _oceanFft.SampleDisplacement(source, span) * attenuation;
-        wave.Y += attenuation * _localWaves.HeightAt(source + _choppiness * Xz(wave));
+        var point = source + _choppiness * Xz(wave);
+        float mean = Mathf.Lerp(WaveEnvelope, MeanLocalHeight(point), attenuation);
+        wave.Y = _backwash.ResolveHeight(point, mean + wave.Y + attenuation * _localWaves.HeightAt(point)) - mean;
         return wave;
     }
 

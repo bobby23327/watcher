@@ -11,6 +11,8 @@ internal sealed partial class CoastalImpactGpu
         ?? throw new InvalidOperationException("The coastal surge alignment shader is missing.");
     private Rid _alignShader, _alignPipeline, _alignSet;
     private Fields _bound;
+    private Rid _backwashBuffer;
+    private Backwash _uploadedBackwash;
     private Rid _wetImage;
     private int _wetHeight;
 
@@ -29,6 +31,8 @@ internal sealed partial class CoastalImpactGpu
         (_alignShader, _alignPipeline) = CreateKernel(_alignment);
         _clamp = Sampler(RenderingDevice.SamplerRepeatMode.ClampToEdge);
         _wrap = Sampler(RenderingDevice.SamplerRepeatMode.Repeat);
+        var initialBackwash = MemoryMarshal.AsBytes(MemoryMarshal.CreateReadOnlySpan(ref _uploadedBackwash, 1));
+        _backwashBuffer = Require(_device.UniformBufferCreate((uint)initialBackwash.Length, initialBackwash), "shore drainage mapping");
         _eventImage = Image(RenderingDevice.DataFormat.R32G32B32A32Sfloat);
         _spentImage = Image(RenderingDevice.DataFormat.R32Uint);
         _sprayImage = Image(RenderingDevice.DataFormat.R32G32B32A32Sfloat, SprayHeight);
@@ -71,11 +75,12 @@ internal sealed partial class CoastalImpactGpu
             throw new InvalidOperationException("Could not clear coastal impact history.");
     }
 
-    private void Evaluate(Forcing forcing, Fields input, Survey survey, float tide)
+    private void Evaluate(Forcing forcing, Fields input, Backwash drainage, Survey survey, float tide)
     {
         if (survey != null) ReplaceCells(survey);
         if (forcing.Count == 0) return;
         BindSea(input);
+        UpdateBackwash(drainage);
         long list = _device.ComputeListBegin();
         _device.ComputeListBindComputePipeline(list, _pipeline);
         _device.ComputeListBindUniformSet(list, _cellSet, 0);
@@ -142,13 +147,23 @@ internal sealed partial class CoastalImpactGpu
         _wetHeight = height;
     }
 
+    private void UpdateBackwash(Backwash water)
+    {
+        if (water == _uploadedBackwash) return;
+        var bytes = MemoryMarshal.AsBytes(MemoryMarshal.CreateReadOnlySpan(ref water, 1));
+        if (_device.BufferUpdate(_backwashBuffer, 0, (uint)bytes.Length, bytes) != Error.Ok)
+            throw new InvalidOperationException("Could not upload the shore drainage mapping.");
+        _uploadedBackwash = water;
+    }
+
     private void BindSea(Fields input)
     {
         if (_bound == input && _seaSet.IsValid && _device.UniformSetIsValid(_seaSet)) return;
         if (_seaSet.IsValid && _device.UniformSetIsValid(_seaSet)) Free(ref _seaSet);
         _seaSet = CreateSet(_shader, 1, Sampled(0, _wrap, input.Fft), Sampled(1, _clamp, input.Shelter),
             Sampled(2, _clamp, input.Bed), Sampled(3, _clamp, input.Packets), Sampled(4, _clamp, input.Crossing),
-            Sampled(5, _clamp, input.WaveEvents));
+            Sampled(5, _clamp, input.WaveEvents), Sampled(6, _clamp, input.Backwash),
+            Binding(7, RenderingDevice.UniformType.UniformBuffer, _backwashBuffer));
         _bound = input;
     }
 
@@ -192,6 +207,7 @@ internal sealed partial class CoastalImpactGpu
         Free(ref _alignSet);
         Free(ref _cellSet);
         Free(ref _cellBuffer);
+        Free(ref _backwashBuffer);
         Free(ref _pipeline);
         Free(ref _shader);
         Free(ref _alignPipeline);

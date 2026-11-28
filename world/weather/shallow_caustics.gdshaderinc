@@ -48,6 +48,7 @@ vec3 shelf_receiver(vec3 bed, bool sunlight, bool afterwash) {
 	if (mean_depth < -CREST_MARGIN_M || mean_depth > CREST_MARGIN_M + (sunlight ? CAUSTIC_FADE_DEPTH_M.y : 0.0))
 		return vec3(bed.xz, mean_depth);
 	vec3 parcel = connected_shelf_parcel(bed);
+	parcel.z = shore_backwash_height(bed.xz, bed.y + parcel.z) - bed.y;
 	if (rock_chart.z > 0.0 && rock_lap_activity > 0.0) {
 		float wall_distance = rock_section(bed.xz, bed.y + parcel.z).x;
 		parcel.z += tide_wave_at_source(parcel.xy) * rock_climb(bed.xz, wall_distance, wave_clock);

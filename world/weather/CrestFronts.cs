@@ -43,13 +43,13 @@ public partial class CrestFronts : MultiMeshInstance3D
     private static readonly StringName[] StaticSurfaceInputs =
     [
         "orbital_steepness", "shoreline_extent", "fft_sea_field", "particle_wave_field",
-        "coastal_grid", "coastal_bed", "swell_shelter_domain", "swell_shelter_field", "u_CoastBounds", "u_BarrierMap", "u_PitWaveSupport"
+        "coastal_grid", "coastal_bed", "swell_shelter_domain", "swell_shelter_field", "u_CoastBounds", "u_BarrierMap", "u_PitWaveSupport", "shore_backwash_grid", "shore_backwash"
     ];
     private static readonly StringName[] AnimatedSurfaceInputs =
     [
         ..CrossSea.ShaderInputs, ..SpecialSea.ShaderInputs,
         "ocean_wind", "wave_clock", "wave_scale", "squall", "fft_sea_times", "fft_sea_gains", "fft_swell_peak_m",
-        "particle_wave_times", "particle_wave_gain", "swell_shelter_blend", "u_TideLevel", "u_WaveEnvelope", "u_TidePoolDebugMode"
+        "particle_wave_times", "particle_wave_gain", "swell_shelter_blend", "u_TideLevel", "u_WaveEnvelope", "u_TidePoolDebugMode", "shore_backwash_blend"
     ];
     private static readonly StringName[] VoyageSurfaceInputs =
     [

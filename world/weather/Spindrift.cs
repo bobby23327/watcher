@@ -59,7 +59,7 @@ public partial class Spindrift : GpuParticles3D, IEnvironmentPlayback
     private static readonly StringName[] SurfaceInputs =
     [
         "wave_clock", "coastal_grid", "coast_from_world", "u_CoastBounds", "u_TideLevel", "u_WaveEnvelope",
-        "squall",
+        "squall", "shore_backwash_grid", "shore_backwash_blend",
         "wave_scale",
         "orbital_steepness",
         "shoreline_extent",
@@ -78,7 +78,7 @@ public partial class Spindrift : GpuParticles3D, IEnvironmentPlayback
     private static readonly StringName[] VoyageInputs =
         { "voyage_open_water", "voyage_grid_center", "swell_grid_half_intervals", "voyage_shelf_domain", "voyage_shelf_axes" };
     private static readonly StringName[] SurfaceTextures =
-        { "fft_sea_field", "particle_wave_field", "coastal_bed", "shore_distance", "crest_front_field", "swell_shelter_field", "u_BarrierMap", "u_PitWaveSupport", "u_PoolStateMap" };
+        { "fft_sea_field", "particle_wave_field", "coastal_bed", "shore_distance", "crest_front_field", "swell_shelter_field", "u_BarrierMap", "u_PitWaveSupport", "u_PoolStateMap", "shore_backwash" };
 
     internal void SetWallWind(float cover, float speed)
     {

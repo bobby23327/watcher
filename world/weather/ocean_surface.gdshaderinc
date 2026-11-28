@@ -5,6 +5,7 @@
 #include "res://world/weather/coast_frame.gdshaderinc"
 #include "res://world/weather/tide_pools.gdshaderinc"
 #include "res://world/weather/shore_impact/rock_waterline.gdshaderinc"
+#include "res://world/weather/shore_backwash.gdshaderinc"
 
 uniform vec2 ocean_wind = vec2(0.8105, -0.5858);
 uniform float wave_clock = 0.0;
@@ -94,10 +95,29 @@ vec2 ocean_world_gradient(mat2 mapping, vec2 gradient) {
 			-mapping[1].x * gradient.x + mapping[0].x * gradient.y) / denominator;
 }
 
+void apply_backwash_surface(vec2 p, float attenuation, mat2 mapping, inout float elevation, inout vec2 gradient) {
+	vec2 held = shore_backwash_sample(shore_backwash, shore_backwash_grid, shore_backwash_blend, p);
+	if (held.y <= 0.0) return;
+	float mean = mix(u_WaveEnvelope, u_TideLevel + offshore_height(p), attenuation);
+	float incident = mean + elevation;
+	float lift = backwash_lift(held, incident);
+	if (lift <= 0.0) return;
+	// Differentiate the lift in shore coordinates before adding it to the parcel-space normal.
+	vec2 step_m = 0.5 / (shore_backwash_grid.xy * vec2(textureSize(shore_backwash, 0)));
+	vec2 slope = ocean_world_gradient(mapping, gradient);
+	vec2 adjacent_y = incident + slope * step_m;
+	vec2 lifted = vec2(shore_backwash_height(p + vec2(step_m.x, 0.0), adjacent_y.x),
+		shore_backwash_height(p + vec2(0.0, step_m.y), adjacent_y.y));
+	gradient += transpose(mapping) * ((lifted - adjacent_y - lift) / step_m);
+	elevation += lift;
+}
+
 float apply_local_surface(vec2 source, float attenuation, float clock, mat2 mapping, inout vec3 displacement, inout vec2 gradient) {
-	vec3 local_wave = particle_wave_surface(source + displacement.xz, clock) * attenuation;
+	vec2 point = source + displacement.xz;
+	vec3 local_wave = particle_wave_surface(point, clock) * attenuation;
 	displacement.y += local_wave.x;
 	gradient += transpose(mapping) * local_wave.yz;
+	apply_backwash_surface(point, attenuation, mapping, displacement.y, gradient);
 	return local_wave.x;
 }
 

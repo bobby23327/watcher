@@ -49,6 +49,7 @@ public partial class ShoreImpactTest : AsyncSceneTest
             await CheckRockHeightResponse();
             await CheckWetContactMemory();
             await CheckWetRingWrap();
+            await CheckBackwashContact();
         }
         await DrawFrame();
         GD.Print("Coastal impacts passed crest, exposure, cooldown, overlapping spray histories, resurvey and clock reset checks.");
@@ -158,6 +159,15 @@ public partial class ShoreImpactTest : AsyncSceneTest
         Check(ReadLanding(Exposed) == low, "A later wave moved an established landing and its ripples.");
         await Step(TroughHeight, TroughHeight, activity: 0f);
         Check(ReadLanding(Exposed) == default, "A reset retained the previous return splash.");
+        using var held = SolidTexture(4, 4, new Color(high.G, 1, high.G, 1));
+        _water.SetShaderParameter("shore_backwash", held);
+        _water.SetShaderParameter("shore_backwash_grid", new Vector4(1f / 128, 1f / 128, 0.5f, 0.5f));
+        var retained = await LandAt(-0.85f);
+        Check(Mathf.Abs(retained.G - high.G) < 0.002f && Mathf.IsEqualApprox(retained.A, high.A),
+            "A falling jet went through the retained surface to reach the incident trough.");
+        GD.Print($"Retained shelf contact {retained.G:F3}m at {retained.A:F2}s, incident trough {low.G:F3}m at {low.A:F2}s.");
+        _water.SetShaderParameter("shore_backwash_grid", Vector4.Zero);
+        _water.SetShaderParameter("shore_backwash", default(Variant));
     }
 
     private async Task<Color> LandAt(float seaLevel)
@@ -175,6 +185,27 @@ public partial class ShoreImpactTest : AsyncSceneTest
             if (landing.A > 0) return landing;
         }
         throw new InvalidOperationException("The falling crest did not record water contact.");
+    }
+
+    private async Task CheckBackwashContact()
+    {
+        ConfigureWater();
+        _field.Rebuild([Exposed]);
+        _clock = 0f;
+        await Step(0, 0, activity: 0);
+        const float tide = 1.25f, wave = 0.65f;
+        using var held = SolidTexture(4, 4, new Color(4.5f, 1, 5.5f, 1));
+        _water.SetShaderParameter("shore_backwash", held);
+        _water.SetShaderParameter("shore_backwash_grid", new Vector4(1f / 128, 1f / 128, 0.5f, 0.5f));
+        _water.SetShaderParameter("shore_backwash_blend", 0.25f);
+        await Step(0, 0, tide: tide);
+        Check(Read(Exposed) == default, "Water held above the trough triggered a strike without an incident crest.");
+        await Step(0, wave, tide: tide);
+        var contact = ReadSpray(Exposed)[0].Contact;
+        Check(Mathf.IsEqualApprox(contact.G + tide, 4.75f) && Mathf.IsEqualApprox(contact.A, wave),
+            $"The nozzle missed the held water or counted retention as incident wave height: {contact}.");
+        _water.SetShaderParameter("shore_backwash_grid", Vector4.Zero);
+        _water.SetShaderParameter("shore_backwash", default(Variant));
     }
 
     private async Task CheckCrestGates()

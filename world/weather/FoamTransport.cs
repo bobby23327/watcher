@@ -35,7 +35,7 @@ public partial class FoamTransport : Node
         "orbital_steepness", "swell_grid_half_intervals", "voyage_grid_center",
         "shore_wave_heading",
         "rock_chart", "rock_slices", "rock_lap_activity",
-        "shoreline_extent",
+        "shoreline_extent", "shore_backwash_grid", "shore_backwash_blend",
         "offshore_rise_m",
         "particle_wave_times",
         "particle_wave_gain",
@@ -49,7 +49,7 @@ public partial class FoamTransport : Node
     ];
     private static readonly StringName[] SurfaceFields =
     {
-        "particle_wave_field", "fft_sea_field", "coastal_bed", "shore_distance", "rock_waterlines", "crest_front_field", "swell_shelter_field", "u_BarrierMap", "u_PitWaveSupport"
+        "particle_wave_field", "fft_sea_field", "coastal_bed", "shore_distance", "rock_waterlines", "crest_front_field", "swell_shelter_field", "u_BarrierMap", "u_PitWaveSupport", "shore_backwash"
     };
     private Godot.Collections.Array<SubViewport> _fields = new();
     private Godot.Collections.Array<ShaderMaterial> _passes = new();
