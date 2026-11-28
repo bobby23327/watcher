@@ -10,15 +10,18 @@ const MAX_RETAINED_SAND_COVER := 0.08
 const PROFILE_VERTEX := """
 void vertex() {
 	water_position = VERTEX;
+	world_surface = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	offshore_slope_amplitudes = vec2(0.0); crossed_ridge_air = 0.0;
 	surface_gradient = vec2(0); swell_gradient = vec2(0); orbital_sweep = vec2(0);
 	foam_drift = vec2(0); inverse_surface_map = vec4(1, 0, 0, 1); crest_height = 0.0; local_crest_m = 0.0;
 	crest_compression = 0.0; ripple_exposure = vec2(0);
 }
 """
+const PROFILE_COVER := "apply_pool_cover(connected, ALBEDO, EMISSION, SPECULAR, ALPHA);"
 const PROFILE_OUTPUT := """
-	ALBEDO = vec3(step(3.5, water_path_m), float(edge.opacity > 0.12 && edge.opacity < 0.88), float(!FRONT_FACING));
+	ALBEDO = vec3(step(3.5, shore.path_m), float(shore.edge.opacity > 0.12 && shore.edge.opacity < 0.88), float(!FRONT_FACING));
 	EMISSION = vec3(0.0);
-	ALPHA = float(edge.opacity > 0.0);
+	ALPHA = float(shore.edge.opacity > 0.0);
 """
 
 func run() -> void:
@@ -130,7 +133,8 @@ func profile_material() -> ShaderMaterial:
 	var start := code.find("void vertex() {")
 	var finish := code.find("\n}", start) + 2
 	code = code.substr(0, start) + PROFILE_VERTEX + code.substr(finish)
-	shader.code = code.insert(code.rfind("\n}"), PROFILE_OUTPUT)
+	assert(code.contains(PROFILE_COVER))
+	shader.code = code.replace(PROFILE_COVER, PROFILE_COVER + PROFILE_OUTPUT)
 	var material := ShaderMaterial.new()
 	material.shader = shader
 	material.set_shader_parameter("anomaly", 1.0)

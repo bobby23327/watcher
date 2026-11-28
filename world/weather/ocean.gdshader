@@ -866,7 +866,8 @@ void fragment() {
 		SeaShoreFace shore = sample_shore_face(SCREEN_UV, VERTEX, sightline, geometric_normal, sounding,
 				view_range, INV_PROJECTION_MATRIX, VIEW_MATRIX, FRONT_FACING);
 		if (FRONT_FACING) add_launch_contact(shore, launch, column_m, view_range);
-		if (shore.edge.opacity <= 0.0) discard;
+		// The opaque offshore surface still contributes where the shore pass has zero coverage.
+		if (shore.edge.opacity <= 0.0 && far_weight <= 0.0) discard;
 		Whitewater whitewater = shore.whitewater;
 		if (FRONT_FACING) add_breaker_core(whitewater, voyage_shelf_foam(shelf_coverage, sounding.z, view_range));
 		if (FRONT_FACING && launch.deck_access >= LAUNCH_DECK_CONNECTED) {
