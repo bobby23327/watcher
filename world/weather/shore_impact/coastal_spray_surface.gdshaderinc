@@ -44,6 +44,8 @@ const float BAKED_DEPTH_M = 2.4;
 const float SURGE_BAKE_WIDTH_M = 5.8;
 const float FLIP_BAKE_WIDTH_M = 5.3;
 const float TALL_PLUME_DEPTH_RATIO = 0.24;
+const vec2 SPRAY_RELEASE_PHASE = vec2(0.43, 0.79);
+const float AEROSOL_FRAME_LOD = 3.0;
 const float CURTAIN_ROOT_CLEARANCE_M = 0.22;
 const vec3 SOFT_SPRAY_POSITIVE_LIGHT = vec3(0.65, 0.88, 0.72);
 const vec3 SOFT_SPRAY_NEGATIVE_LIGHT = vec3(0.65, 0.44, 0.57);
@@ -115,6 +117,40 @@ vec3 flight(vec3 initial, vec3 terminal, float drag, float age) {
 #include "res://world/weather/shore_impact/coastal_spray_facing.gdshaderinc"
 #include "res://world/weather/shore_impact/coastal_spray_mist.gdshaderinc"
 #include "res://world/weather/shore_impact/coastal_spray_detail.gdshaderinc"
+float returning_spray_fraction(float v) {
+    float phase = smoothstep(SPRAY_RELEASE_PHASE.x, SPRAY_RELEASE_PHASE.y, life);
+    // When the feed stops, the flat foot of the liquid sheet breaks up before the heavier tips.
+    float foot = smoothstep(0.53, 0.90, v);
+    phase = mix(phase, 1.0 - (1.0 - phase) * (1.0 - phase) * (1.0 - phase), foot);
+    return use_spray_history ? phase * smoothstep(0.45, 0.91, strength) : 0.0;
+}
+
+// Project overlapping pockets of airborne spray. Coordinates travel with the sheet so a frozen plume
+// keeps its silhouette as the observer moves. The outer shoulders lose optical depth on every side.
+float returning_mist_cover(vec2 uv, vec2 billow) {
+    vec2 p = uv + (billow - 0.5) * vec2(0.15, 0.13);
+    float side = fract(seed * 13.71) - 0.5;
+    vec2 core = (p - vec2(0.50 + 0.12 * side, 0.45)) / vec2(0.36, 0.42);
+    vec2 left = (p - vec2(0.29, 0.54 - 0.24 * side)) / vec2(0.24, 0.28);
+    vec2 right = (p - vec2(0.72, 0.53 + 0.26 * side)) / vec2(0.25, 0.32);
+    vec3 radius2 = vec3(dot(core, core), dot(left, left), dot(right, right));
+    vec3 air = smoothstep(vec3(0.28), vec3(1.16), radius2);
+    float feather = 1.0 - air.x * air.y * air.z;
+    vec2 margin = min(uv, 1.0 - uv);
+    feather *= smoothstep(0.0, 0.075, min(margin.x, margin.y));
+    return feather * mix(0.48, 1.0, smoothstep(0.21, 0.72, billow.x + 0.18 * (billow.y - 0.5)));
+}
+
+vec2 returning_mist_billows(vec2 uv) {
+    vec3 parcel = vec3(uv * vec2(0.84, 0.71), seed) + seed * vec3(1.23, 0.37, 1.82);
+    return texture(spray_billows, parcel + life * vec3(0.08, -0.10, 0.14)).rg;
+}
+
+float dispersed_mip(vec2 texel, float minimum) {
+    vec2 dx = dFdx(texel), dy = dFdy(texel);
+    return max(minimum, 0.5 * log2(max(1.0, max(dot(dx, dx), dot(dy, dy)))));
+}
+
 #include "res://world/weather/shore_impact/coastal_tall_spray.gdshaderinc"
 #include "res://world/weather/shore_impact/coastal_cliff_spume.gdshaderinc"
 
@@ -553,6 +589,37 @@ vec2 offset_within_frame(vec2 atlas_uv, vec2 offset, vec2 tiles) {
     return (tile + clamp(atlas_uv * tiles - tile + offset, vec2(0.5 / TILE_PIXELS), vec2(1.0 - 0.5 / TILE_PIXELS))) / tiles;
 }
 
+float diffuse_frame_density(sampler2D field, vec2 coord, vec2 tiles, float lod) {
+    // Include both trilinear footprints in the guard so adjacent animation frames never bleed in.
+    float guard = 0.5 * exp2(ceil(lod)) / TILE_PIXELS;
+    vec2 tile = coord * tiles;
+    vec2 center = floor(tile) + clamp(fract(tile), vec2(guard), vec2(1.0 - guard));
+    return textureLod(field, center / tiles, lod).r;
+}
+
+float column_release(vec2 uv, float height_m) {
+    if (lane != SPRAY_COLUMN && !surge_sheet()) return 0.0;
+    float released = returning_spray_fraction(uv.y);
+    if (!surge_sheet() || released <= 0.0) return released;
+    float height_above_foot = (ATLAS_WATERLINE_V - uv.y) * height_m;
+    float gap = spray_contact_or_mist_center.w - height_above_foot;
+    return released * smoothstep(ROOT_EXPOSURE_M.x, ROOT_EXPOSURE_M.y, gap);
+}
+
+float returning_column_density(float liquid, float released, vec2 uv, AdvectedSprayFrames frames,
+        vec2 atlas_tiles, sampler2D density_map) {
+    if (released <= 0.0) return liquid;
+    // At level six a 192 px tile still occupies three whole texels.
+    float lod = min(6.0, dispersed_mip(uv * TILE_PIXELS, AEROSOL_FRAME_LOD));
+    float haze = mix(diffuse_frame_density(density_map, frames.earlier, atlas_tiles, lod),
+        diffuse_frame_density(density_map, frames.later, atlas_tiles, lod), frames.blend);
+    vec2 cloud_uv = uv;
+    // Late FLIP frames contain a shorter plume above the baked waterline.
+    if (lane == SPRAY_COLUMN) cloud_uv.y = 1.0 - (ATLAS_WATERLINE_V - uv.y) / mix(1.0, 0.42, released);
+    float pockets = returning_mist_cover(cloud_uv, returning_mist_billows(uv));
+    return mix(liquid, mix(haze, liquid, 0.27) * pockets, released);
+}
+
 vec2 core_densities(AdvectedSprayFrames frames, vec3 first, vec3 next, vec2 tiles, vec3 view,
         float near_weight, sampler2D field) {
     vec2 skin = vec2(first.r, next.r);
@@ -589,12 +656,15 @@ SheetSample column_sample(vec2 uv, float variant, vec2 atlas_tiles, float distan
     vec3 normal = column_normal(normals, frames.earlier, frames.later, atlas_tiles, weights,
         lod * resolved * smoothstep(0.012, 0.12, density));
     vec2 metres = sheet_size();
+    float released = column_release(uv, metres.y);
     SprayDetail detail = spray_detail(uv, frames.velocity, metres, density, distance_m);
-    normal = normalize(normal + vec3(detail.tilt, 0.0));
+    normal = normalize(normal + vec3(detail.tilt * (1.0 - released), 0.0));
     // The atlas stores the 10–90% mass interval as a fraction of the bake depth.
     float volume_m = BAKED_DEPTH_M * metres.x / (surge_sheet() ? SURGE_BAKE_WIDTH_M : FLIP_BAKE_WIDTH_M);
     float depth_m = volume_m * dot(vec2(first.g, next.g), weights);
-    return SheetSample(min(1.0, density * detail.coverage), positive, negative, normal, detail.wet_core, depth_m);
+    density = returning_column_density(min(1.0, density * detail.coverage), released, uv, frames, atlas_tiles, density_map);
+    return SheetSample(density, mix(positive, SOFT_SPRAY_POSITIVE_LIGHT, released),
+        mix(negative, SOFT_SPRAY_NEGATIVE_LIGHT, released), normal, detail.wet_core * (1.0 - released), depth_m);
 }
 
 SheetSample mirror_sheet(SheetSample sheet) {
@@ -626,19 +696,28 @@ SheetSample tall_spray_sample(vec2 uv, float distance_m) {
     float lightness = sqrt(clamp(dot(water.rgb, vec3(0.21, 0.72, 0.07)), 0.0, 1.0));
     vec2 metres = tall_sheet_size();
     vec3 parcel = vec3(film * metres * vec2(0.53, 0.32), seed * 8.0) + life * vec3(0.11, 0.54, 0.70);
-    float holes = texture(spray_billows, parcel).r;
+    vec2 billow = texture(spray_billows, parcel).rg;
     float tail = smoothstep(0.47, 0.95, life);
     float density = water.a * (0.45 + 0.55 * lightness);
-    density *= smoothstep(0.03, 0.14 + 0.54 * tail, lightness * 0.48 + holes * 0.52);
+    density *= smoothstep(0.03, 0.14 + 0.54 * tail, lightness * 0.48 + billow.r * 0.52);
     float root = 1.0 - smoothstep(0.89, TALL_WATERLINE_V + 0.012, film.y);
     density *= root * mix(0.78, 1.0, lightness);
+    float released = returning_spray_fraction(film.y);
+    if (released > 0.0) {
+        vec2 eddy = returning_mist_billows(film);
+        vec2 dispersed_uv = film + (eddy - 0.5) * vec2(0.072, 0.085) * released;
+        float lod = dispersed_mip(dispersed_uv * vec2(textureSize(tall_spray_shapes, 0).xy), 4.75);
+        float haze = textureLod(tall_spray_shapes, vec3(dispersed_uv, float(shape)), lod).a;
+        float pockets = returning_mist_cover(uv, eddy);
+        density = mix(density, mix(haze, density, 0.24) * pockets, released);
+    }
     SprayDetail detail = spray_detail(film, frames.velocity, metres, density, distance_m);
-    vec3 relief = normalize(vec3(detail.tilt, 1.0));
+    vec3 relief = normalize(vec3(detail.tilt * (1.0 - released), 1.0));
     vec3 plus = mix(texture(spray_light_positive, frames.earlier).rgb, texture(spray_light_positive, frames.later).rgb, frames.blend);
     vec3 minus = mix(texture(spray_light_negative, frames.earlier).rgb, texture(spray_light_negative, frames.later).rgb, frames.blend);
     float depth_m = TALL_PLUME_DEPTH_RATIO * min(metres.x, metres.y) * sqrt(density);
-    SheetSample jet = SheetSample(density * detail.coverage, mix(SOFT_SPRAY_POSITIVE_LIGHT, plus, 0.24),
-        mix(SOFT_SPRAY_NEGATIVE_LIGHT, minus, 0.24), relief, (1.0 - lightness) * density, depth_m);
+    SheetSample jet = SheetSample(density * mix(detail.coverage, 1.0, released), mix(SOFT_SPRAY_POSITIVE_LIGHT, plus, 0.24),
+        mix(SOFT_SPRAY_NEGATIVE_LIGHT, minus, 0.24), relief, (1.0 - lightness) * density * (1.0 - released), depth_m);
     return mirror ? mirror_sheet(jet) : jet;
 }
 
@@ -815,7 +894,7 @@ float spray_contact_alpha() {
 }
 
 float cliff_spume_coverage(float thickness, vec2 screen, float view_z, mat4 inv_projection) {
-    float alpha = (1.0 - exp(-SPUME_EXTINCTION * thickness * part_weight * spray_activity)) * cliff_spume_root_fade(spray_uv());
+    float alpha = (1.0 - exp(-SPUME_EXTINCTION * thickness * part_weight * spray_activity)) * cliff_spume_contour(spray_uv());
     if (alpha < MIN_SPRAY_ALPHA) discard;
     vec4 contact = spray_contact_or_mist_center;
     alpha *= smoothstep(-0.08, 0.48, contact.w) * smoothstep(-0.04, 0.95, spray_land_gap(contact.xyz));
@@ -904,7 +983,14 @@ vec4 foam_card_lace(vec2 uv, float layer) {
     float tip = 1.0 - uv.y;
     vec2 fold = tip * vec2(0.16 * sin(4.8 * local.y + life * 4.9 + seed * TAU),
         0.13 * sin(3.3 * local.x - life * 4.2 + seed * TAU));
-    vec4 lace = texture(crest_lace_variants, vec3(0.5 + 0.5 * (local * stretch + fold), layer));
+    vec3 coordinate = vec3(0.5 + 0.5 * (local * stretch + fold), layer);
+    vec4 lace = texture(crest_lace_variants, coordinate);
+    float released = returning_spray_fraction(uv.y);
+    if (released > 0.0) {
+        float lod = dispersed_mip(coordinate.xy * vec2(textureSize(crest_lace_variants, 0).xy), 4.0);
+        float dispersed = textureLod(crest_lace_variants, coordinate, lod).a;
+        lace.a = mix(lace.a, dispersed * returning_mist_cover(uv, returning_mist_billows(uv)), released);
+    }
     vec2 edge = smoothstep(vec2(0.0), vec2(0.16), 1.0 - abs(local));
     lace.a *= edge.x * edge.y;
     return lace;

@@ -51,11 +51,13 @@ vec3 cliff_spume_offset(vec2 uv, vec3 outward, mat3 frame, vec3 wind, float age)
     return card - frame[2] * (0.025 * size * tip);
 }
 
-float cliff_spume_root_fade(vec2 uv) {
+float cliff_spume_contour(vec2 uv) {
     float released = smoothstep(0.40, 0.81, life);
     float ribbons = 0.5 + 0.5 * sin(18.0 * uv.x + seed * TAU + 1.4 * sin(9.0 * uv.x + life * 3.0));
     float clear = released * (0.04 + 0.12 * ribbons);
-    return 1.0 - smoothstep(0.88 - clear, 0.98 - clear, uv.y);
+    float attached = 1.0 - smoothstep(0.88 - clear, 0.98 - clear, uv.y);
+    float mist = returning_spray_fraction(uv.y);
+    return mist > 0.0 ? mix(attached, returning_mist_cover(uv, returning_mist_billows(uv)), mist) : attached;
 }
 
 // Each slice contains projected optical depth, two light-facing normal components and sky visibility.
