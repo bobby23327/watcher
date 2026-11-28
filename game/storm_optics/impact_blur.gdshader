@@ -4,7 +4,7 @@ render_mode unshaded;
 
 uniform sampler2D wet_scene : hint_screen_texture, repeat_disable, filter_linear;
 const int IMPACT_ROW = 4;
-const float BLUR_SIGMA_HEIGHTS = 0.005;
+const float BLUR_SIGMA_HEIGHTS = 0.009;
 const float CONTACT_RISE_SECONDS = 0.035;
 const float GAUSSIAN_WEIGHTS[5] = { 0.0625, 0.25, 0.375, 0.25, 0.0625 };
 varying flat float strength;
@@ -39,7 +39,7 @@ vec3 blurred_wet_scene(vec2 uv, vec2 pixel) {
 void fragment() {
     vec2 p = 2.0 * UV - 1.0;
     float falloff = max(0.0, 1.0 - dot(p, p));
-    float blur = strength * falloff * falloff * falloff;
+    float blur = strength * falloff * falloff;
     if (blur <= 0.001) discard;
     // All contacts mix toward the same filtered wet image, so overlapping footprints add coverage in either order.
     COLOR = vec4(blurred_wet_scene(SCREEN_UV, SCREEN_PIXEL_SIZE), blur);

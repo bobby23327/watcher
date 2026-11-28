@@ -16,8 +16,8 @@ const float STRIP_SPACING = 0.012;
 const float STRIP_LIFE = 3.8;
 const int IMPACT_ROW = 4;
 // Radii are fractions of the viewport height. The soft fringe fits inside this footprint.
-const vec2 BASE_IMPACT_RADIUS_RANGE = vec2(0.014, 0.035);
-const float LARGE_IMPACT_EXTRA_RADIUS = 0.005;
+const vec2 BASE_IMPACT_RADIUS_RANGE = vec2(0.025, 0.060);
+const float LARGE_IMPACT_EXTRA_RADIUS = 0.010;
 const vec2 IMPACT_DURATION_RANGE = vec2(0.18, 0.55);
 const float TAU = 6.28318530718;
 
@@ -88,14 +88,15 @@ void wet_film(vec2 uv, float amount, vec2 velocity) {
 vec2 record_impact(uint id, vec2 uv, float radius, uint seed) {
     // A drop can be absorbed and its slot reused while the old footprint is still clearing.
     if (bead(id, IMPACT_ROW).w > step_data.time) return bead(id, 2).zw;
-    float strength = smoothstep(0.0046, 0.0080, radius);
-    if (uv.y < 0.0 || strength <= 0.0) return vec2(0.0);
+    float size_factor = smoothstep(0.0046, 0.0080, radius);
+    if (uv.y < 0.0 || size_factor <= 0.0) return vec2(0.0);
     float rain_load = smoothstep(0.0, 0.65, step_data.rain);
-    float spread = 0.46 * strength + 0.32 * rain_load + 0.22 * random_lane(seed, 11u);
-    float retention = 0.34 * strength + 0.32 * rain_load + 0.34 * random_lane(seed, 12u);
+    float spread = 0.46 * size_factor + 0.32 * rain_load + 0.22 * random_lane(seed, 11u);
+    float retention = 0.34 * size_factor + 0.32 * rain_load + 0.34 * random_lane(seed, 12u);
     float footprint = mix(BASE_IMPACT_RADIUS_RANGE.x, BASE_IMPACT_RADIUS_RANGE.y, spread);
     footprint += LARGE_IMPACT_EXTRA_RADIUS * smoothstep(0.5, 1.0, spread);
     float duration = mix(IMPACT_DURATION_RANGE.x, IMPACT_DURATION_RANGE.y, retention);
+    float strength = size_factor * (2.0 - size_factor);
     set_bead(id, IMPACT_ROW, vec4(uv, strength, step_data.time + duration));
     return vec2(footprint, duration);
 }
