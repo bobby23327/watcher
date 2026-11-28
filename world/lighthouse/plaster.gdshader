@@ -1,6 +1,7 @@
 shader_type spatial;
 #include "res://world/weather/rain_surfaces/rain_surface.gdshaderinc"
 #define LAND_CLEARCOAT
+#define PAINTED_FORM_LIGHT
 #include "res://world/weather/solar_land_light.gdshaderinc"
 #include "res://world/materials/impasto.gdshaderinc"
 
@@ -119,6 +120,7 @@ void fragment() {
     vec3 world_point = (INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz;
     land_sun_visibility = surface_directional_transmission(world_point, solar_direction);
     land_specular = SPECULAR;
+    painted_form_strength = mix(0.82, 0.55, rivulets);
     IRRADIANCE = land_sky_fill(NORMAL, INV_VIEW_MATRIX, world_point);
     land_coat = vec2(CLEARCOAT, CLEARCOAT_ROUGHNESS);
 }

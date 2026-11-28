@@ -1,11 +1,13 @@
-[gd_resource type="StandardMaterial3D" format=3]
+[gd_resource type="ShaderMaterial" format=3]
 
-[ext_resource type="Texture2D" path="res://world/harbour/materials/timber.png" id="grain"]
+[ext_resource type="Shader" path="res://game/voyage/boat/painted_fitting.gdshader" id="finish"]
+[ext_resource type="Texture2D" path="res://world/harbour/materials/timber.png" id="pigment"]
 
 [resource]
-albedo_color = Color(0.70, 0.40, 0.22, 1)
-albedo_texture = ExtResource("grain")
-roughness = 0.32
-clearcoat_enabled = true
-clearcoat = 0.45
-clearcoat_roughness = 0.27
+shader = ExtResource("finish")
+shader_parameter/pigment_map = ExtResource("pigment")
+shader_parameter/pigment_tint = Color(0.70, 0.40, 0.22, 1)
+shader_parameter/varnish = 0.45
+shader_parameter/roughness = 0.32
+shader_parameter/metallic = 0.00
+shader_parameter/brush_tile_m = 0.44

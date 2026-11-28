@@ -1,3 +1,4 @@
+#define MODEL_PAINT_OPTICAL
 #include "res://world/weather/shore_impact/coastal_spray_contact.gdshaderinc"
 #include "res://world/weather/shore_impact/coastal_surge.gdshaderinc"
 #include "res://world/weather/shore_impact/coastal_surge_fall.gdshaderinc"

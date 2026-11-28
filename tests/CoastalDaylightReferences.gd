@@ -45,19 +45,27 @@ func run() -> void:
 	await patrol.tree_exited
 	quit()
 
-func prepare_patrol() -> Node:
+func create_patrol(voyage_save: String = "") -> Node:
 	seed(56281)
 	root.hdr_output_requested = false
 	root.content_scale_mode = Window.CONTENT_SCALE_MODE_DISABLED
 	root.size = FRAME_SIZE
 	var patrol: Node = load(PATROL).instantiate()
-	patrol.EnableVoyage = false
+	patrol.EnableVoyage = not voyage_save.is_empty()
+	if patrol.EnableVoyage: patrol.VoyageSavePath = voyage_save
 	patrol.StreamStationRegions = false
 	patrol.SuspendOnFocusLoss = false
 	station = patrol.get_node("WatchStation")
 	station.InitialProcess = null
 	station.InitialPreset = Preset.BREEZE
 	root.add_child(patrol)
+	for layer in patrol.find_children("*", "CanvasLayer", true, false):
+		if layer.name != &"PaintFinish": layer.hide()
+	clock_node = station.get_node("Weather/Clock")
+	return patrol
+
+func prepare_patrol() -> Node:
+	var patrol := create_patrol()
 	var player := patrol.get_node("Player")
 	player.process_mode = Node.PROCESS_MODE_DISABLED
 	player.hide()
@@ -67,9 +75,6 @@ func prepare_patrol() -> Node:
 	patrol.add_child(lens)
 	lens.look_at_from_position(SEA_EYE, SEA_TARGET)
 	lens.make_current()
-	for layer in patrol.find_children("*", "CanvasLayer", true, false):
-		if layer.name != &"PaintFinish": layer.hide()
-	clock_node = station.get_node("Weather/Clock")
 	return patrol
 
 func stage(preset: Preset) -> bool:
@@ -131,6 +136,10 @@ func shoot(label: String, hour: float, eye: Vector3, target: Vector3) -> bool:
 	lens.reset_physics_interpolation()
 	var submersion := station.get_node("Submersion")
 	submersion.CameraRelocated(lens)
+	return await capture_lens(label)
+
+func capture_lens(label: String) -> bool:
+	var submersion := station.get_node("Submersion")
 	for frame in 30:
 		await RenderingServer.frame_post_draw
 	if root.get_camera_3d() != lens or root.get_texture().get_size() != Vector2(FRAME_SIZE):

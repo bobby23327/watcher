@@ -1,3 +1,4 @@
+#define MODEL_PAINT_OPTICAL
 #include "res://world/weather/launch_waterline.gdshaderinc"
 #include "res://game/voyage/boat/launch_spray_sheet.gdshaderinc"
 

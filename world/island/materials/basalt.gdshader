@@ -2,6 +2,7 @@ shader_type spatial;
 render_mode diffuse_burley, specular_schlick_ggx;
 #include "res://world/weather/rain_surfaces/rain_surface.gdshaderinc"
 #define LAND_CLEARCOAT
+#define PAINTED_FORM_LIGHT
 #include "res://world/weather/solar_land_light.gdshaderinc"
 #include "res://world/materials/impasto.gdshaderinc"
 #include "res://world/island/materials/coastal_brush.gdshaderinc"
@@ -59,7 +60,7 @@ void vertex() {
 
 vec3 basalt_pigment(float dry, float wetness, float body, float wash) {
 	vec3 wet = vec3(0.006,0.012,0.017);
-	vec3 stone = vec3(0.071,0.091,0.104);
+	vec3 stone = vec3(0.062,0.089,0.107);
 	return mix(wet,stone,dry*(1.0-wetness)) * (0.65+body*0.47+wash*0.19);
 }
 
@@ -72,8 +73,11 @@ vec3 mineral_coat(vec3 stone, float body, float wash, float dry, float top, floa
 
 float basalt_seams(vec3 p, float body, float brush_height) {
 	float drift = 0.52 * (brush_height - p.y);
-	float strata = abs(fract(p.y * 0.94 + drift + body * 1.05 + p.x * 0.055 + p.z * 0.037) - 0.5);
-	return (1.0 - smoothstep(0.02, 0.086, strata)) * mix(0.32, 1.0, smoothstep(0.24, 0.73, body));
+	float phase = p.y * 0.94 + drift + body * 1.05 + p.x * 0.055 + p.z * 0.037;
+	float width = fwidth(phase);
+	float strata = abs(fract(phase) - 0.5);
+	float joints = (1.0 - smoothstep(0.02, 0.086 + width, strata)) * (1.0 - smoothstep(0.20, 0.50, width));
+	return joints * mix(0.32, 1.0, smoothstep(0.24, 0.73, body));
 }
 
 struct StoneFace {
@@ -131,7 +135,7 @@ void basalt_seawater_finish(PaintSample paint, StoneFace stone, vec2 wet, vec3 n
 }
 
 void paint_basalt(PaintSample fine, vec3 brush, vec3 rock, float moisture, mat4 view, inout vec3 normal, out vec3 albedo) {
-	const float BASALT_BRUSH_TILE_M = 6.4;
+	const float BASALT_BRUSH_TILE_M = 13.6;
 	PaintSample coat = sample_oil_paint(brush / BASALT_BRUSH_TILE_M + vec3(0.31, 0.57, 0.12));
 	albedo = laid_pigment(broken_color(rock, fine.pigment), coat, mix(0.94, 0.62, moisture));
 	normal = bristle_normal(normal, view, fine, mix(1.15, 0.29, moisture));
@@ -167,6 +171,7 @@ void fragment() {
 	RADIANCE = vec4(sky.rgb, mix(sky.a, 1.0, foam.a));
 	EMISSION = wet_foam_specular(foam, dot(NORMAL, VIEW));
 	land_specular = SPECULAR;
+	painted_form_strength = mix(0.35, 0.78, smoothstep(0.14, 0.68, ROUGHNESS));
 	IRRADIANCE = land_sky_fill(NORMAL, INV_VIEW_MATRIX, world_point);
 	land_coat = vec2(CLEARCOAT, CLEARCOAT_ROUGHNESS);
 }

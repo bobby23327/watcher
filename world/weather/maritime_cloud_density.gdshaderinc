@@ -49,6 +49,40 @@ float cloud_height(float altitude_km) {
 	return (altitude_km - base_km) / (CLOUD_TOP_KM - base_km);
 }
 
+float cumulus_lobe(vec2 offset, float height, vec2 radii, float top) {
+	vec3 point = vec3(offset / radii, (height / top - 0.28) / 0.72);
+	return dot(point, point);
+}
+
+float fair_cumulus(vec3 p, float height, float bank, float billow) {
+	// Each cell carries a rising column and two lower shoulders. Their envelope
+	// vanishes at the boundary as the wind advects the whole formation.
+	vec2 grid = vec2(0.92 * p.x + 0.38 * p.z, 0.92 * p.z - 0.38 * p.x) / vec2(9.5, 8.0);
+	grid += 0.17 * sin(grid.yx * vec2(2.2, 1.7));
+	vec2 cell = floor(grid);
+	vec2 coord = fract(grid) - 0.5;
+	vec3 seed = fract(cell.xyx * vec3(0.1031, 0.11369, 0.13787));
+	seed += dot(seed, seed.yzx + 19.19);
+	seed = fract((seed.xxy + seed.yzz) * seed.zyx);
+	float base_height = 0.025 + 0.12 * seed.y;
+	float rise = height - base_height;
+	float crown = 0.40 + 0.43 * bank + 0.12 * (seed.x - 0.5);
+	vec2 axis = normalize(vec2(1.0, seed.z * 1.6 - 0.8));
+	vec2 along = vec2(dot(coord, axis), dot(coord, vec2(-axis.y, axis.x)));
+	along = along * mix(0.88, 1.26, seed.x) + (seed.yz - 0.5) * 0.17;
+	along.x -= rise * (seed.z - 0.5) * 0.22;
+	float core = cumulus_lobe(along, rise, vec2(0.22, 0.23), crown);
+	float left = cumulus_lobe(along + vec2(0.18, 0.04), rise, vec2(0.19, 0.20), crown * (0.53 + 0.22 * seed.z));
+	float right = cumulus_lobe(along - vec2(0.21, 0.08), rise, vec2(0.16, 0.17), crown * (0.37 + 0.27 * seed.y));
+	float outline = min(core, min(left, right));
+	float fold = smoothstep(-0.10, 0.12, billow) - 0.5;
+	float envelope = 0.81 + 0.28 * bank + 1.30 * billow + 0.21 * fold - outline;
+	float margin = 1.0 - smoothstep(0.40, 0.50, max(abs(coord.x), abs(coord.y)));
+	float base = smoothstep(-0.035, 0.17, rise + 0.23 * billow);
+	float condensed = smoothstep(0.0, 0.18, envelope) * (0.13 + 0.80 * max(0.0, envelope));
+	return condensed * margin * base * smoothstep(0.15, 0.63, bank);
+}
+
 float cumulus_density(vec3 p, float shape_lod) {
 	float height = cloud_height(p.y);
 	if (height <= 0.0 || height >= 1.0) { return 0.0; }
@@ -63,7 +97,9 @@ float cumulus_density(vec3 p, float shape_lod) {
 	float shape = 0.83 * bank - 0.33 + (0.66 + 0.45 * height) * billow;
 	float cap = (mix(0.96, 0.55, updraft) + 0.24 * anomaly) * height * height;
 	float base = smoothstep(0.0, 0.13, height + (0.30 + 0.24 * squall) * billow);
-	return max(shape - cap, 0.0) * 1.8 * base * (1.0 - smoothstep(0.83, 1.0, height));
+	float deck = max(shape - cap, 0.0) * 1.8 * base * (1.0 - smoothstep(0.83, 1.0, height));
+	float fair = (1.0 - squall) * (1.0 - anomaly);
+	return fair > 0.0 ? mix(deck, fair_cumulus(rising, height, bank, billow), fair) : deck;
 }
 
 float ordinary_cloud_density(vec3 p, vec2 drift, float shape_lod) {

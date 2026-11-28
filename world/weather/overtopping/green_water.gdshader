@@ -1,4 +1,5 @@
 shader_type spatial;
+#define MODEL_PAINT_OPTICAL
 render_mode cull_disabled, depth_draw_never;
 uniform vec4 bore;
 

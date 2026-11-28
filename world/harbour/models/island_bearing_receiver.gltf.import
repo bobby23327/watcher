@@ -45,6 +45,21 @@ _subresources={
 "use_external/enabled": true,
 "use_external/fallback_path": "res://game/voyage/instruments/receiver_glass.tres",
 "use_external/path": "res://game/voyage/instruments/receiver_glass.tres"
+},
+"beam": {
+"use_external/enabled": true,
+"use_external/fallback_path": "res://game/voyage/boat/instrument_steel.tres",
+"use_external/path": "res://game/voyage/boat/instrument_steel.tres"
+},
+"brass": {
+"use_external/enabled": true,
+"use_external/fallback_path": "res://game/voyage/boat/fitting_brass.tres",
+"use_external/path": "res://game/voyage/boat/fitting_brass.tres"
+},
+"kelp": {
+"use_external/enabled": true,
+"use_external/fallback_path": "res://game/voyage/boat/receiver_enamel.tres",
+"use_external/path": "res://game/voyage/boat/receiver_enamel.tres"
 }
 }
 }

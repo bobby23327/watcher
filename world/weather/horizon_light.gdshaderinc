@@ -91,10 +91,17 @@ vec3 painted_atmosphere(vec3 ray, float storm, float calm) {
 
 vec3 maritime_atmosphere(vec3 ray, float storm, float calm) {
 	vec3 painted = painted_atmosphere(ray, storm, calm);
-	if (!physical_atmosphere()) { return painted; }
+	// Clear sea air is most chromatic across the sun, and whitens toward the
+	// sea line and the forward-scattering aureole.
+	float day = smoothstep(0.08, 0.50, solar_direction.y) * (1.0 - storm) * (1.0 - calm);
+	float high = smoothstep(0.0, 0.25, ray.y);
+	float away = 1.0 - smoothstep(0.65, 0.98, dot(ray, solar_direction));
+	vec3 chroma = mix(vec3(0.50, 0.82, 1.0), vec3(0.09, 0.60, 0.90), high);
+	vec3 sky_filter = mix(vec3(1.0), chroma, day * away);
+	if (!physical_atmosphere()) { return painted * sky_filter; }
 	float open = (1.0 - 0.70 * storm) * (1.0 - 0.78 * calm);
 	float above_sea = smoothstep(-0.025, 0.001, ray.y);
 	vec3 sky = physical_sky_radiance(ray) + antisolar_twilight(ray, storm, calm);
 	vec3 low_light = vec3(0.0028, 0.006, 0.017) * (1.0 - sky_daylight());
-	return mix(painted, max(sky, low_light), open * above_sea);
+	return mix(painted, max(sky, low_light), open * above_sea) * sky_filter;
 }
