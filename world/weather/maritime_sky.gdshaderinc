@@ -23,8 +23,8 @@ const float FAR_CLOUD_LIGHT_KM = 1.08;
 const float MID_CLOUD_LIGHT_LOD = 1.0;
 const float FAR_CLOUD_LIGHT_LOD = 2.0;
 const vec2 DECK_JITTER_FADE_KM = vec2(5.0, 12.0);
-const float NEAR_DECK_JITTER_GAIN = 0.45;
-const float FAR_DECK_JITTER_GAIN = 0.18;
+const float NEAR_DECK_JITTER_GAIN = 0.32;
+const float FAR_DECK_JITTER_GAIN = 0.12;
 
 #include "res://world/weather/maritime_cloud_density.gdshaderinc"
 #include "res://world/weather/cloud_wall_field.gdshaderinc"
@@ -73,17 +73,22 @@ vec2 distant_cloud_light_density(vec3 p, vec3 source, vec2 drift) {
 			ordinary_cloud_density(overhead, drift, FAR_CLOUD_LIGHT_LOD));
 }
 
-vec3 scatter_cloud(vec3 p, vec3 source, vec2 drift, float density, vec3 direct, vec3 ambient, vec3 phase) {
+vec3 scatter_cloud(vec3 p, vec3 source, vec2 drift, float density, vec2 footprint_lod, vec3 direct, vec3 ambient, vec3 phase) {
 	float pendants = mammatus_front(p.xz) * (1.0 - smoothstep(2.75, 3.15, p.y + MAMMATUS_DESCENT_KM));
 	if (pendants >= 0.995) { return shade_pendants(p, source, direct, ambient, phase, density); }
 	vec3 shoulder = p + source * NEAR_CLOUD_LIGHT_KM;
-	float nearby = erode_cloud_edge(shoulder, drift, cloud_density(shoulder, drift));
+	float nearby = erode_cloud_edge(shoulder, drift, cloud_density(shoulder, drift, footprint_lod.x), footprint_lod.y);
 	vec2 distant = distant_cloud_light_density(p, source, drift);
-	float optical_depth = 1.6 * density + 4.7 * nearby + 7.2 * distant.x + 10.2 * distant.y;
+	float bank_depth = dot(distant, vec2(7.2, 10.2));
+	float optical_depth = 1.6 * density + 4.7 * nearby + bank_depth;
 	float incident = cloud_multiple_scattering(optical_depth, phase) * cloud_powder(1.6 * density);
-	// The density derivative along the beam separates an exposed shoulder from its lee face.
-	float sunward_slope = smoothstep(-0.16, 0.20, density - nearby);
-	incident *= mix(0.74, 1.18, sunward_slope);
+	// Group broad lit faces by the optical depth of the bank ahead of them. The
+	// nearby gradient can still curve a shoulder inside either half of the transition.
+	float open_beam = 1.0 - smoothstep(0.35, 2.6, bank_depth);
+	float sunward_slope = smoothstep(-0.13, 0.17, density - nearby);
+	float fair = (1.0 - squall) * (1.0 - anomaly);
+	float fold = mix(0.78, 0.45, fair);
+	incident *= mix(0.72, 1.14, open_beam) * mix(fold, 1.20, sunward_slope);
 	float height = clamp(cloud_height(p.y), 0.0, 1.0);
 	// Dense low bellies see mostly sea bounce. Thin flanks and high crowns also see the upper sky.
 	float opening = exp(-2.8 * (density + distant.x));
@@ -127,13 +132,16 @@ CloudLighting cloud_lighting(vec3 ray) {
 	// The broad sky opposite the solar rim supplies the scattered fill between illuminated folds.
 	vec3 ambient = painted_horizon(vec3(-solar_direction.x, 0.0, -solar_direction.z), squall, anomaly)
 			* mix(0.43, 0.79, storm_day);
+	float open_day = (1.0 - squall) * (1.0 - anomaly) * smoothstep(-0.04, 0.28, solar_direction.y);
+	ambient *= mix(vec3(1.0), vec3(0.60, 0.92, 1.25), open_day);
+	vec3 direct = cloud_beam() * mix(vec3(1.0), vec3(1.10, 0.84, 0.49), open_day);
 	// Air in front of a high cloud sees less of the sunlit horizon than air below the deck.
 	float clear_light = (1.0 - squall) * (1.0 - anomaly) * max(sky_daylight(), twilight());
 	vec3 haze = horizon_light(ray, squall, anomaly);
 	float directional_haze = clear_light + storm_day;
 	if (directional_haze > 0.0) { haze = mix(haze, maritime_atmosphere(ray, squall, anomaly), directional_haze); }
 	haze *= mix(vec3(1.0), vec3(0.17, 0.23, 0.32), mammatus_cover * smoothstep(0.015, 0.22, ray.y));
-	return CloudLighting(source, cloud_beam(), ambient, haze, cloud_phase_octaves(clamp(dot(ray, source), -1.0, 1.0)));
+	return CloudLighting(source, direct, ambient, haze, cloud_phase_octaves(clamp(dot(ray, source), -1.0, 1.0)));
 }
 
 struct CloudBand {
@@ -162,7 +170,7 @@ vec4 cloud_sample_light(vec3 p, vec3 world_km, vec3 view_ray, float distance_km,
 	float density = erode_cloud_edge(p, drift, cloud_density(p, drift, shape_lod), erosion_lod);
 	if (density <= 0.0) { return vec4(0.0); }
 	float daylight = cloud_wall_daylight(world_km.xz);
-	vec3 lit = scatter_cloud(p, light.source, drift, density, light.direct, light.ambient, light.phase) * daylight;
+	vec3 lit = scatter_cloud(p, light.source, drift, density, vec2(shape_lod, erosion_lod), light.direct, light.ambient, light.phase) * daylight;
 	lit += world_discharge_scatter(world_km, view_ray);
 	float opacity = 1.0 - exp(-density * EXTINCTION_PER_KM * step_km);
 	record_cloud_depth(distance_km, opacity, 0.0);
@@ -278,7 +286,12 @@ vec4 low_clouds(vec3 eye_km, vec3 ray, vec2 pixel, vec2 clip_km) {
 	seed += dot(seed, seed.yzx + 33.33);
 	float offset = mix(0.18, 0.82, fract((seed.x + seed.y) * seed.z));
 #endif
-	CloudBand cumulus = CloudBand(deck, CUMULUS_STEP_LIMITS, CUMULUS_STEP_KM, haze, CLOUD_RANGE_KM, joined_scud);
+	// Fair towers have a thin sunward skin. Long grazing segments need additional
+	// samples to resolve it, while frontal rays and the continuous storm deck keep their budget.
+	float grazing = (1.0 - squall) * (1.0 - anomaly) * (1.0 - smoothstep(0.05, 0.45, ray.y));
+	vec2 limits = CUMULUS_STEP_LIMITS + vec2(0.0, 22.0 * grazing);
+	float step_km = CUMULUS_STEP_KM * mix(1.0, 0.75, grazing);
+	CloudBand cumulus = CloudBand(deck, limits, step_km, haze, CLOUD_RANGE_KM, joined_scud);
 	CloudBand fragments = CloudBand(scud, SCUD_STEP_LIMITS, SCUD_STEP_KM, haze + SCUD_HAZE_PER_KM, SCUD_RANGE_KM, false);
 	return composite_cloud_bands(eye_km, ray, light, cumulus, fragments, offset);
 }

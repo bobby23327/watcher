@@ -7,14 +7,25 @@ uniform vec3 solar_direction = vec3(0.0, 1.0, 0.0);
 uniform vec3 cloud_wall_open_fill = vec3(0.0);
 varying float land_sun_visibility;
 varying float land_specular;
+#ifdef PAINTED_FORM_LIGHT
+#include "res://world/materials/painted_form.gdshaderinc"
+varying float painted_form_strength;
+#endif
 
 vec4 land_sky_fill(vec3 normal_view, mat4 world_from_view, vec3 position_m, float clear_weight) {
 	float formation = cloud_wall_front.w;
 	if (formation <= 0.0 && clear_weight <= 0.0) { return vec4(0.0); }
-	float weight = mix(clear_weight, 1.0, formation);
 	vec3 fill = cloud_wall_open_fill;
+#ifdef PAINTED_FORM_LIGHT
+	// Give these surfaces more of the measured hemisphere during daylight.
+	clear_weight += (1.0 - clear_weight) * clear_weight * painted_form_strength * smoothstep(-0.12, 0.08, solar_direction.y);
+#endif
+	float weight = mix(clear_weight, 1.0, formation);
 	if (sky_diffuse_strength > 0.0) {
 		vec3 light = sky_diffuse_irradiance(normalize(mat3(world_from_view) * normal_view));
+#ifdef PAINTED_FORM_LIGHT
+		light = painted_sky_pigment(light, solar_direction.y, painted_form_strength);
+#endif
 		if (formation <= 0.0) { return vec4(light, clear_weight); }
 		fill = mix(fill, light, sky_diffuse_strength);
 		if (formation < 1.0) { fill = mix(light, fill, formation / weight); }
@@ -61,9 +72,16 @@ void light() {
 #endif
 #ifdef LAND_RIM
 		float rim = pow(max(0.0001, 1.0 - nv), max(0.0, (1.0 - ROUGHNESS) * 16.0));
+#ifdef PAINTED_FORM_LIGHT
+		rim *= ATTENUATION;
+#endif
 		DIFFUSE_LIGHT += source * rim * land_rim.x * mix(vec3(1.0), ALBEDO, land_rim.y);
 #endif
-		DIFFUSE_LIGHT += incident * base * diffuse;
+		vec3 diffuse_light = incident * base * diffuse;
+#ifdef PAINTED_FORM_LIGHT
+		diffuse_light *= painted_diffuse_tint(nl, painted_form_strength);
+#endif
+		DIFFUSE_LIGHT += diffuse_light;
 		SPECULAR_LIGHT += incident * base * SPECULAR_AMOUNT * ggx_reflection(vec4(nl, nv, nh, lh), ROUGHNESS, f0, METALLIC);
 	}
 }

@@ -1,4 +1,5 @@
 shader_type spatial;
+#define MODEL_PAINT_OPTICAL
 render_mode cull_disabled, depth_draw_never;
 #include "res://world/weather/wind/airflow.gdshaderinc"
 #include "res://world/weather/wind/ribbon_weather.gdshaderinc"

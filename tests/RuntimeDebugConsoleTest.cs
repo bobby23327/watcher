@@ -21,6 +21,11 @@ public partial class RuntimeDebugConsoleTest : AsyncSceneTest
     private const int SampleTicks = 8;
     private const int RestoreTimeoutMs = 20000;
     private const int FlightTravelTicks = 360;
+    private const string CaveLocationId = "watch_station:tidal_passage";
+    private const string CaveLocationLabel = "潮汐通道入口";
+    private const string GeneratedTerrain = "res://world/island/window_station/window_island.tscn";
+    private const string GeneratedTerrainMesh = "res://prototypes/twin_review/erosion/window.glb";
+    private static readonly Vector3 GeneratedSector = new(2048f, 0f, -1536f);
     private static readonly Vector3 FlightDeparture = new(0f, 80f, 1020f);
     private static readonly Vector2 RebaseChartPoint = new(21f, 1150f);
     private readonly string _savePath = $"user://runtime-debug-test-{Guid.NewGuid():N}.json";
@@ -29,6 +34,7 @@ public partial class RuntimeDebugConsoleTest : AsyncSceneTest
     private Main _game;
     private PackedScene _patrolScene;
     private DebugCameraPose _savedShortcutPose;
+    private Transform3D _deferredCaveView;
     private PatrolPlayer Player => _game.Player;
     private Node3D Keeper => Player.GetNode<Node3D>("Keeper");
     private CollisionShape3D PlayerShape => Player.GetNode<CollisionShape3D>("Shape");
@@ -41,6 +47,7 @@ public partial class RuntimeDebugConsoleTest : AsyncSceneTest
     {
         try
         {
+            _deferredCaveView = ReadDeferredCaveLocation();
             _patrolScene = GD.Load<PackedScene>(PlayerPatrol.GameScene)
                 ?? throw new InvalidOperationException($"Cannot load {PlayerPatrol.GameScene}.");
             OpenPatrol();
@@ -51,6 +58,7 @@ public partial class RuntimeDebugConsoleTest : AsyncSceneTest
             await CheckFlightAndFocus();
             await CheckCameraShortcuts();
             await CheckFlightStreaming();
+            await CheckProceduralTerrainTeleport();
             await CheckIslandTeleport();
             await CheckLocationMarker();
             await CheckHelmInput();
@@ -61,6 +69,31 @@ public partial class RuntimeDebugConsoleTest : AsyncSceneTest
             Quit();
         }
         finally { Cleanup(); }
+    }
+
+    private static Transform3D ReadDeferredCaveLocation()
+    {
+        string path = $"user://terrain-locations-{Guid.NewGuid():N}.tscn";
+        string file = ProjectSettings.GlobalizePath(path);
+        try
+        {
+            File.WriteAllText(file, $$"""
+                [gd_scene format=3]
+
+                [node name="Sector" type="Node3D"]
+                position = Vector3(999, 0, 0)
+
+                [node name="Terrain" parent="." instance_placeholder="{{GeneratedTerrain}}"]
+                position = Vector3(12, 5, -8)
+                rotation = Vector3(0, 1.57079633, 0)
+                """);
+            var locations = new DebugSceneLocationIndex().Read([new(path, DebugSceneFrame.Chart, GeneratedSector)]);
+            var cave = locations.Single(location => location.Id == CaveLocationId);
+            Require(cave.Title == CaveLocationLabel && !ResourceLoader.HasCached(GeneratedTerrainMesh),
+                "Reading the deferred layout loaded its geology or lost the location label.");
+            return cave.View;
+        }
+        finally { File.Delete(file); }
     }
 
     private void OpenPatrol()
@@ -425,6 +458,25 @@ public partial class RuntimeDebugConsoleTest : AsyncSceneTest
         Require(LocationTag("旧双岛灯塔").IsVisibleInTree(), "Unloading the facility removed its authored teleport tag.");
         Press(Key.F6);
         Press(Key.Quoteleft);
+    }
+
+    private async Task CheckProceduralTerrainTeleport()
+    {
+        OpenLocationTags();
+        await WaitForLocation(() => LocationTags.Any(tag => tag.Text == CaveLocationLabel),
+            "The generated route location was not listed.");
+        var terrain = (WindowStationIsland)_game.Station.Coast.Island;
+        var cave = terrain.Layout["cave_route"].AsVector3Array();
+        var facing = (cave[1] - cave[0]).Slide(Vector3.Up);
+        var routeView = new Transform3D(Basis.LookingAt(facing), cave[0] + Vector3.Up * SurveyWalker.EyeHeight);
+        var sector = new Transform3D(new Basis(Vector3.Up, Mathf.Pi / 2), GeneratedSector + new Vector3(12f, 5f, -8f));
+        var deferred = sector * routeView;
+        Require(_deferredCaveView.IsEqualApprox(deferred),
+            $"The unloaded terrain location was {_deferredCaveView} instead of {deferred}.");
+        Click(LocationTag(CaveLocationLabel));
+        Require(Player.IsDebugFlying && Player.Lens.GlobalTransform.IsEqualApprox((terrain.GlobalTransform * routeView).Orthonormalized()),
+            "Teleport did not use the generated route and current station origin.");
+        Press(Key.F6);
     }
 
     private async Task CheckUnloadedLocation(VoyageStreaming sectors, VoyageCoastDefinition island)

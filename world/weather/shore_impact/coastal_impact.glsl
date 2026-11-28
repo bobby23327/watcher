@@ -7,6 +7,7 @@
 #include "res://world/weather/special/rogue_barrier.gdshaderinc"
 #include "res://world/weather/special/clapotis.gdshaderinc"
 #include "res://world/weather/special/combined_wave_shape.gdshaderinc"
+#include "res://world/weather/shore_backwash_sampling.gdshaderinc"
 #include "res://world/weather/shore_impact/coastal_surge.gdshaderinc"
 #include "res://world/weather/shore_impact/coastal_surge_fall.gdshaderinc"
 
@@ -29,7 +30,12 @@ layout(set = 1, binding = 2) uniform sampler2D bed;
 layout(set = 1, binding = 3) uniform sampler2D packets;
 layout(set = 1, binding = 4) uniform sampler2D crossing_shelter;
 layout(set = 1, binding = 5) uniform sampler2D wave_events;
-layout(set = 1, binding = 6, std140) uniform FftGrid { vec2 fft_domain_m; };
+layout(set = 1, binding = 6) uniform sampler2D backwash_field;
+layout(set = 1, binding = 7, std140) uniform Backwash {
+    vec4 grid;
+    vec2 blend_tide;
+    vec2 fft_domain_m;
+} backwash;
 
 layout(push_constant, std430) uniform Forcing {
     vec4 coastal_grid;
@@ -112,8 +118,8 @@ vec3 peak_orbit(vec4 mode, vec2 source, float offset_seconds) {
 }
 
 vec3 orbit(vec2 source, int frame) {
-    vec3 swell = fft_snapshot(source, fft_domain_m.x, 0, frame) * sea.fft_gains.x;
-    vec3 chop = fft_snapshot(source, fft_domain_m.y, 1, frame) * sea.fft_gains.y;
+    vec3 swell = fft_snapshot(source, backwash.fft_domain_m.x, 0, frame) * sea.fft_gains.x;
+    vec3 chop = fft_snapshot(source, backwash.fft_domain_m.y, 1, frame) * sea.fft_gains.y;
     if (sea.primary.w > 0.0) {
         float dt = sea.fft_times[frame] - sea.clock;
         swell += peak_orbit(sea.primary, source, dt);
@@ -175,7 +181,7 @@ vec2 incident_exposure(Cell cell, vec2 upstream, out vec2 direction) {
 }
 
 float wind_wave_relief(vec2 p) {
-    vec2 samples = vec2(fft_snapshot(p, fft_domain_m.y, 1, 0).y, fft_snapshot(p, fft_domain_m.y, 1, 1).y);
+    vec2 samples = vec2(fft_snapshot(p, backwash.fft_domain_m.y, 1, 0).y, fft_snapshot(p, backwash.fft_domain_m.y, 1, 1).y);
     return length(height_and_rate(samples, sea.fft_times) * vec2(1.0, 0.32)) * sea.fft_gains.y;
 }
 
@@ -186,7 +192,7 @@ float swell_impulse(Cell cell, vec2 surface, out IncomingWave incoming) {
     incoming = IncomingWave(0.0, incident.x, dot(direction, vec2(cell.outward.y, -cell.outward.x)));
     float crest_gate = mix(CREST_GATE_M.x, CREST_GATE_M.y, clamp(sea.fft_gains.x / INCIDENT_AMPLITUDE_M.y, 0.0, 1.0));
     if (surface.x < crest_gate || surface.y <= RISE_BAND_MPS.x || incident.y <= SHELTER_CUTOFF.x) return 0.0;
-    vec2 snapshots = vec2(fft_snapshot(upstream, fft_domain_m.x, 0, 0).y, fft_snapshot(upstream, fft_domain_m.x, 0, 1).y);
+    vec2 snapshots = vec2(fft_snapshot(upstream, backwash.fft_domain_m.x, 0, 0).y, fft_snapshot(upstream, backwash.fft_domain_m.x, 0, 1).y);
     vec2 wave = height_and_rate(snapshots, sea.fft_times) * sea.fft_gains.x;
     // Height and vertical velocity are in quadrature, so large incoming waves already carry strong energy on the rising face.
     float amplitude = length(wave * vec2(1.0, SWELL_RATE_TO_HEIGHT_S));
@@ -321,9 +327,14 @@ void clear_strikes(ivec2 pixel) {
 }
 
 float coastal_waterline(vec2 point, float surface_m) {
-    if (sea.sea_rise == 0.0) return surface_m;
-    vec2 uv = point * sea.coastal_grid.xy + sea.coastal_grid.zw;
-    return textureLod(bed, uv, 0.0).b * sea.sea_rise + surface_m;
+    if (sea.sea_rise != 0.0) {
+        vec2 uv = point * sea.coastal_grid.xy + sea.coastal_grid.zw;
+        surface_m += textureLod(bed, uv, 0.0).b * sea.sea_rise;
+    }
+    if (backwash.grid.x <= 0.0) return surface_m;
+    // History stores the launch relative to the tide. The drainage map measures station-local elevations.
+    float tide = backwash.blend_tide.y;
+    return resolved_backwash_height(backwash_field, backwash.grid, backwash.blend_tide.x, point, surface_m + tide) - tide;
 }
 
 // Height and seaward travel of the part of the returning crown that feeds the splash.

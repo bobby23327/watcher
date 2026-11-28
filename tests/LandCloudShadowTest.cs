@@ -47,6 +47,7 @@ public partial class LandCloudShadowTest : AsyncSceneTest
         int width = clear.GetWidth();
         float error = MeanError(clear, native, 0, width);
         if (error > MaximumClearError) throw new InvalidOperationException($"Clear solid BRDF mean error {error:F5}.");
+        await VerifyPaintedForm(clear);
         _sun.LightEnergy *= 0.2f;
         BindCloud();
         using var broken = await Capture(_land);
@@ -60,6 +61,24 @@ public partial class LandCloudShadowTest : AsyncSceneTest
         await VerifyOtherLights();
         GD.Print($"Solid cloud shadows: clear BRDF mean error={error:F5}; shaded patch change={shaded:F4}; gap={exposed:F4}.");
         Quit();
+    }
+
+    private async Task VerifyPaintedForm(Image clear)
+    {
+        var nativeShader = _land.Shader;
+        using var painted = new Shader { Code = nativeShader.Code
+            .Replace("#define LAND_CLEARCOAT", "#define PAINTED_FORM_LIGHT\n#define LAND_CLEARCOAT")
+            .Replace("void fragment()", "uniform float amount;\nvoid fragment()")
+            .Replace("land_specular = SPECULAR;", "painted_form_strength = amount;\nland_specular = SPECULAR;") };
+        _land.Shader = painted;
+        _land.SetShaderParameter("amount", 1f);
+        using var grouped = await Capture(_land);
+        _land.SetShaderParameter("amount", 0f);
+        using var continuous = await Capture(_land);
+        float change = MeanError(grouped, continuous, 0, clear.GetWidth());
+        if (change < 0.004f || MeanError(continuous, clear, 0, clear.GetWidth()) > 0.002f)
+            throw new InvalidOperationException($"Material diffuse response did not follow its paint weight: {change:F5}.");
+        _land.Shader = nativeShader;
     }
 
     private void Configure()

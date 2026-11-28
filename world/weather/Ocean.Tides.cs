@@ -26,6 +26,9 @@ public partial class Ocean
 
     private TidePoolStateController _pools;
     private RockWaterlineField _rockWaterlines;
+    private ShoreBackwashField _backwash;
+    private Func<Vector2, bool> _connectedBackwashSite;
+    private Func<Vector2, float> _incomingSurface;
     private ShaderMaterial _poolSurface;
     internal void SetPressureSurface(Texture2D field, Vector4 window)
     {
@@ -75,6 +78,10 @@ public partial class Ocean
     private void InitializeTide()
     {
         _pools = new(Survey, WaveEnvelope, PoolDrainRate, SandDryRate);
+        _backwash = new(TerrainSurvey);
+        _backwash.Bind(_water);
+        _connectedBackwashSite = point => !_pools.TryGetIsolatedLevel(point, out _);
+        _incomingSurface = IncidentBackwashHeight;
         if (Survey.RockWaterlines != null)
         {
             _rockWaterlines = new(Survey.RockWaterlines, Survey.TidalGrid);
@@ -116,7 +123,11 @@ public partial class Ocean
 
     private void UpdateTide(double realSeconds, bool seek = false)
     {
-        if (seek) _shoreQueryVersion++;
+        if (seek)
+        {
+            _shoreQueryVersion++;
+            _backwash.Reset();
+        }
         float seconds = (float)Math.Min(realSeconds, MaxPoolFrameSeconds) * EnvironmentRate;
         if (seek) ReadTide();
         _pools.Advance(seconds, WaveEnvelope, seek);
@@ -137,10 +148,36 @@ public partial class Ocean
         _shelf?.SetShaderParameter("u_PoolWind", velocity);
     }
 
-    private float AttenuatedParcelHeight(Vector2 position, float fftHeight, float attenuation)
+    private void UpdateBackwash()
+    {
+        _backwash.Advance(_waveClock, _weatherBlend.Y < 1f, _connectedBackwashSite, _incomingSurface);
+        _water.SetShaderParameter("shore_backwash_blend", _backwash.Blend);
+        _shelf?.SetShaderParameter("shore_backwash_blend", _backwash.Blend);
+    }
+
+    private float IncidentBackwashHeight(Vector2 point)
+    {
+        // Match the Eulerian shoreline probe. The reservoir only receives water carried in by the incident wave.
+        float attenuation = _pools.Attenuation(point);
+        var orbit = _oceanFft.SampleDisplacement(point, ShoreBackwashField.SpacingM) * attenuation;
+        if (_choppiness > 0f)
+        {
+            var source = point - _choppiness * Xz(orbit);
+            attenuation = _pools.Attenuation(source);
+            orbit = _oceanFft.SampleDisplacement(source, ShoreBackwashField.SpacingM) * attenuation;
+        }
+        return IncidentParcelHeight(point, orbit.Y, attenuation);
+    }
+
+    private float IncidentParcelHeight(Vector2 position, float fftHeight, float attenuation)
     {
         float mean = Mathf.Lerp(WaveEnvelope, MeanLocalHeight(position), attenuation);
-        float level = mean + fftHeight + attenuation * _localWaves.HeightAt(position);
+        return mean + fftHeight + attenuation * _localWaves.HeightAt(position);
+    }
+
+    private float AttenuatedParcelHeight(Vector2 position, float fftHeight, float attenuation)
+    {
+        float level = _backwash.ResolveHeight(position, IncidentParcelHeight(position, fftHeight, attenuation));
         return level + (_rockWaterlines?.Climb(position, level, _waveClock, attenuation * (1 - _weatherBlend.Y)) ?? 0);
     }
 }

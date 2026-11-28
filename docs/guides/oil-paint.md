@@ -11,8 +11,15 @@
 
 ## 随物体受光的厚涂材质
 
+普通模型随场景入树时由 `ModelPaint` 自动接入。直接运行一个新建的模型场景也会经过同一入口。实体的粗笔和短笔改变底色及法线，太阳、点光源与投影阴影决定各笔面的明暗；转动模型时，笔触跟随表面。用模型局部坐标投影未蒙皮的表面，有蒙皮和 UV 的表面则用 UV 锚定笔触。巡视的 `F4` 开关控制屏幕油画，关掉后可以单看材质受光。[运行入口](../../world/materials/model_paint/ModelPaint.cs) · [笔触算法](../../world/materials/model_paint/brush_planes.gdshaderinc)
+
+美术需要手动指定笔宽或在材质检查器中预览时，新建 ShaderMaterial 并选择 `model_paint.gdshader`。可设置底色、色图、粗糙度、金属度、笔触大小和强度。特殊材质可以在自己的 spatial shader 中声明 `MODEL_SURFACE_PAINT` 后自行调用同一套笔触程序；石拱、雨衣等已调好的材质以 `PAINTED_FORM_LIGHT` 标识已有受光。自动接入识别这两个标志。自发光图标、折射和屏幕读回等特效沿用自己的着色。[可直接使用的 Shader](../../world/materials/model_paint/model_paint.gdshader) · [着色程序组合](../../world/materials/model_paint/ModelPaintShaderSource.cs)
+
+自动接入覆盖 MeshInstance3D 的空材质槽、原网格材质、逐面覆盖，以及 MultiMeshInstance3D。材质对象保留原有身份，可以在游戏里继续换贴图、调颜色和改变粗糙度。同配置共享着色程序。依赖独立透明合成的水幕或飞沫可在自己的空间着色程序中声明 `MODEL_PAINT_OPTICAL` 以保留原光学计算。标准材质的高级光学和特殊绘制组合由适配器检查。[运行时绑定](../../world/materials/model_paint/ModelPaintBinding.cs) · [标准材质适配和边界](../../world/materials/model_paint/ModelPaintStandard.cs)
+
 - **纹理烘焙**：`BakeImpasto` 用固定种子生成 512² 可平铺的 `impasto.png`。R、G 储存两方向颜料坡度，B 储存堆积高度权重，A 储存相邻笔触冷暖权重。烘焙起伏尺度 3.2 mm，材质默认每 1.6 m 平铺一次。着色器按表面朝向在三坐标平面采样加权，把坡度变换为受光法线扰动，并用颜料权重形成冷暖并置；部分材质按笔触高度调节粗糙度、腐蚀或盐层。[纹理烘焙](../../world/materials/BakeImpasto.cs) · [三平面采样](../../world/materials/impasto.gdshaderinc)
-- **材质接入与坐标**：塔身石灰、铜绿、玄武岩、砌石与接地过渡材质都能叠加厚涂。塔墙以 5.4 m、玄武岩以 6.4 m 平铺粗笔触改变底色与法线，细笔触保留原有材料细节。`painted_finish` 在原有色图、法线和 ORM 上叠加混凝土、铁、黄铜、胡桃木、油布和帆布差异。固定外墙与岩面用世界坐标，油布与帆布用模型局部坐标，摆动时笔触随物体移动。[颜料母版](../../world/materials/painted_finish.gdshader) · [导入映射](../../world/materials/FinishImport.cs) · [塔墙](../../world/lighthouse/plaster.gdshader) · [玄武岩](../../world/island/materials/basalt.gdshader)
+- 塔墙以 5.4 m、玄武岩以 13.6 m 平铺粗笔触，WATCH 石灰岩结合沿倾斜沉积层的非周期色块和 18 m、3.8 m 两档矿物色图。导入的混凝土、金属、胡桃木和织物按模型局部尺度取色。船体和舵轮用自身坐标，守塔人的皮革用模型记录的手套静止姿态坐标。纹理通过 mipmap 在远处逐步合并。[石灰岩](../../prototypes/twin_review/erosion/limestone_surface.gdshaderinc) · [颜料母版](../../world/materials/painted_finish.gdshader) · [船艇笔触](../../game/voyage/boat/launch_brush.gdshaderinc) · [衣物与手套](../../game/keeper/keeper_finish.gdshader)
+- 实体材质在引入 `solar_land_light` 前声明 `PAINTED_FORM_LIGHT`，在 fragment 内、调用 `land_sky_fill` 前赋值 `painted_form_strength`（0–1）。该权重控制直射漫反射的明暗分组和日间天光的冷色。金属与湿面继续按各自的粗糙度计算高光和清漆反射，石拱的天空可见度进一步限制洞内照度。正式巡视内的陆地、船和玩家共用所属站点的云影投影。[材质受光](../../world/materials/painted_form.gdshaderinc) · [光源和云影](../../world/weather/solar_land_light.gdshaderinc) · [实机验收](../tasks/painted-coastal-forms.md)
 
 ## 透明绘制后的油画合成
 

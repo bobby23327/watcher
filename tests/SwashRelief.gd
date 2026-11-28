@@ -30,6 +30,7 @@ func run() -> void:
 	if not await check_rotated_coast(): return
 	if not await check_residual_threads(): return
 	if not await check_sand_drying_edge(): return
+	if not await check_draining_water(): return
 	view.queue_free()
 	await view.tree_exited
 	quit(0)
@@ -74,6 +75,48 @@ func check_sand_drying_edge() -> bool:
 	if shot.get_pixel(74, row).b > 0.1 or shot.get_pixel(75, row).b < 0.9:
 		return stop("Wet-sand filtering changed discrete tide-pool state.")
 	return (width_m > 0.22 and width_m < 0.34) or stop("Drying sand has a grid edge or an excessively diffuse fringe.")
+
+func check_draining_water() -> bool:
+	var shader := Shader.new()
+	var sand: Shader = load("res://world/island/littoral/sediment.gdshader")
+	shader.code = sand.code.substr(0, sand.code.find("void fragment() {")) + """
+	uniform float test_connection = 1.0;
+	void fragment() {
+		vec3 pigment = vec3(0.4), normal = NORMAL;
+		float roughness = 0.8;
+		float cover = finish_wet_sand(0.0, test_connection, 1.0, 0.015, NORMAL, pigment, roughness, normal);
+		ALBEDO = vec3(0.0);
+		EMISSION = vec3(cover);
+	}"""
+	surface.shader = shader
+	surface.set_shader_parameter("coast_from_world", Transform3D.IDENTITY)
+	surface.set_shader_parameter("swash_activity", 1.0)
+	surface.set_shader_parameter("foam_history_blend", 1.0)
+	surface.set_shader_parameter("fft_sea_gains", Vector2.ZERO)
+	surface.set_shader_parameter("u_CoastBounds", Vector4.ZERO)
+	surface.set_shader_parameter("u_TideLevel", -1.5)
+	var fresh := await sand_water_cover(0.75)
+	var fading := await sand_water_cover(0.27)
+	var dry := await sand_water_cover(0.002)
+	surface.set_shader_parameter("test_connection", 0.0)
+	var isolated := await sand_water_cover(0.75)
+	print("Sand water cover in a 1.5 m trough (min / mean / max): fresh ", fresh, " draining ", fading, " spent ", dry, " isolated ", isolated)
+	if fresh.y < 0.18 or fading.y <= 0.01 or fading.y >= 0.55 * fresh.y or dry.z > 0.005 or isolated.z > 0.005:
+		return stop("Drained sand did not lose its retained sheet independently of the trough.")
+	return fading.z - fading.x > 0.06 or stop("Draining water covered sand depressions and ridges uniformly.")
+
+func sand_water_cover(load_fraction: float) -> Vector3:
+	var state := Image.create_empty(2, 2, false, Image.FORMAT_RGBAH)
+	state.fill(Color(0.0, 0.0, 0.0, load_fraction))
+	surface.set_shader_parameter("foam_history", ImageTexture.create_from_image(state))
+	var shot := await picture(false)
+	var stats := Vector3(1.0, 0.0, 0.0)
+	for y in range(4, FIXTURE_SIZE.y - 4):
+		for x in range(4, FIXTURE_SIZE.x - 4):
+			var value := linear_sample(shot, x, y).r
+			stats = Vector3(minf(stats.x, value), stats.y + value, maxf(stats.z, value))
+	stats.y /= (FIXTURE_SIZE.x - 8) * (FIXTURE_SIZE.y - 8)
+	return stats
 
 func create_material() -> void:
 	surface.shader = PROBE

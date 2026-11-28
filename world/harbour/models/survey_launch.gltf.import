@@ -56,6 +56,26 @@ _subresources={
 "use_external/fallback_path": "res://game/voyage/boat/hull_enamel.tres",
 "use_external/path": "res://game/voyage/boat/hull_enamel.tres"
 },
+"beam": {
+"use_external/enabled": true,
+"use_external/fallback_path": "res://game/voyage/boat/instrument_steel.tres",
+"use_external/path": "res://game/voyage/boat/instrument_steel.tres"
+},
+"brass": {
+"use_external/enabled": true,
+"use_external/fallback_path": "res://game/voyage/boat/fitting_brass.tres",
+"use_external/path": "res://game/voyage/boat/fitting_brass.tres"
+},
+"hardware": {
+"use_external/enabled": true,
+"use_external/fallback_path": "res://game/voyage/boat/fitting_hardware.tres",
+"use_external/path": "res://game/voyage/boat/fitting_hardware.tres"
+},
+"teal": {
+"use_external/enabled": true,
+"use_external/fallback_path": "res://game/voyage/boat/cabin_teal.tres",
+"use_external/path": "res://game/voyage/boat/cabin_teal.tres"
+},
 "timber": {
 "use_external/enabled": true,
 "use_external/fallback_path": "res://game/voyage/boat/deck_timber.tres",

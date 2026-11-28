@@ -13,7 +13,7 @@ internal sealed class WetGlass : IDisposable
     private readonly ShaderMaterial _sheet;
     private readonly List<WetGlassGpu.Step> _steps = new();
     private bool _reset = true;
-    private double _remainder, _time, _dryTime = DryAfterSeconds;
+    private double _remainder, _dryTime = DryAfterSeconds;
     private uint _tick, _rainSequence;
     private Vector2 _viewport;
     internal bool HasWater => _dryTime < DryAfterSeconds;
@@ -27,13 +27,15 @@ internal sealed class WetGlass : IDisposable
         _impacts = new(impacts, WetGlassGpu.BeadCount);
         _film = film;
         _sheet = film.Material as ShaderMaterial ?? throw new InvalidOperationException("The rain film needs a refraction shader.");
-        _drops.Material.SetShaderParameter("glass_particles", _gpu.Particles);
-        _impacts.Material.SetShaderParameter("glass_particles", _gpu.Particles);
-        _scatter.Material.SetShaderParameter("glass_particles", _gpu.Particles);
+        foreach (var batch in new[] { _drops, _impacts, _scatter, _trails })
+            batch.Material.SetShaderParameter("glass_particles", _gpu.Particles);
         _trails.Material.SetShaderParameter("glass_trails", _gpu.Trails);
         _scatter.Material.SetShaderParameter("glass_trails", _gpu.Trails);
-        _sheet.SetShaderParameter("lens_flow", _gpu.Film);
-        _trails.Material.SetShaderParameter("lens_flow", _gpu.Film);
+        foreach (var material in new[] { _sheet, _trails.Material })
+        {
+            material.SetShaderParameter("lens_flow", _gpu.Film);
+            material.SetShaderParameter("previous_flow", _gpu.PreviousFilm);
+        }
         RenderingServer.FramePreDraw += Flush;
     }
 
@@ -42,7 +44,7 @@ internal sealed class WetGlass : IDisposable
         if (HasWater || _steps.Count > 0) _reset = true;
         _steps.Clear();
         _tick = 0;
-        _remainder = _time = 0;
+        _remainder = 0;
         _dryTime = DryAfterSeconds;
         _film.Hide();
     }
@@ -53,21 +55,31 @@ internal sealed class WetGlass : IDisposable
         if (rain == 0 && _dryTime + delta >= DryAfterSeconds) { Clear(); return; }
         _dryTime = rain > 0 ? 0 : _dryTime + delta;
         Resize(viewport);
-        _time += delta;
         _remainder += delta;
         while (_remainder >= StepSeconds)
         {
             _remainder -= StepSeconds;
             _tick++;
-            _steps.Add(new(_tick, ++_rainSequence, (float)StepSeconds, (float)(_tick * StepSeconds), rain, viewport.Aspect(), wind));
+            _steps.Add(new(++_rainSequence, (float)StepSeconds, (float)(_tick * StepSeconds), rain, viewport.Aspect(), wind));
         }
-        float time = (float)_time;
+        PresentFrame();
+        _film.Show();
+    }
+
+    private void PresentFrame()
+    {
+        // The last two solved states bracket the same display time for the head, its trail and the film.
+        float blend = (float)(_remainder / StepSeconds);
+        float time = _tick == 0 ? 0 : (float)((_tick - 1) * StepSeconds + _remainder);
+        _drops.Material.SetShaderParameter("step_blend", blend);
+        _trails.Material.SetShaderParameter("step_blend", blend);
+        _scatter.Material.SetShaderParameter("step_blend", blend);
+        _sheet.SetShaderParameter("step_blend", blend);
         _impacts.Material.SetShaderParameter("glass_time", time);
         _trails.Material.SetShaderParameter("glass_time", time);
         _scatter.Material.SetShaderParameter("glass_time", time);
         _trails.Material.SetShaderParameter("film_time", time % 2f);
         _sheet.SetShaderParameter("film_time", time % 2f);
-        _film.Show();
     }
 
     private void Resize(Vector2 size)

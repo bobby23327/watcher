@@ -40,17 +40,18 @@ vec4 scatter_patch(int id) {
         vec4 state = texelFetch(glass_particles, ivec2(id, 1), 0);
         if (!pinned_drop(state)) return vec4(0.0);
         vec4 bead = texelFetch(glass_particles, ivec2(id, 0), 0);
-        centre = bead.xy;
+        vec4 pose = displayed_bead(id, bead, state.x);
+        centre = pose.xy;
         seed = bead.w;
         float threshold = seed > 0.86 ? 0.0048 : RELEASE_RADIUS;
-        wet = smoothstep(threshold, threshold + 0.0029, bead.z) * smoothstep(0.015, 0.20, state.x);
+        wet = smoothstep(threshold, threshold + 0.0029, pose.z) * smoothstep(0.015, 0.20, pose.w);
     } else {
         int slot = (id - beads) * SCATTER_TRAIL_STRIDE;
         if (slot >= textureSize(glass_trails, 0).x) return vec4(0.0);
         vec4 strip = texelFetch(glass_trails, ivec2(slot, 1), 0);
         wet = smoothstep(0.001, 0.005, max(strip.x, strip.y)) * retained_width(strip.z);
         if (wet < 0.002) return vec4(0.0);
-        vec4 segment = texelFetch(glass_trails, ivec2(slot, 0), 0);
+        vec4 segment = displayed_segment(slot, strip.w);
         centre = 0.5 * (segment.xy + segment.zw);
         seed = strip.w;
     }

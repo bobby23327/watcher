@@ -123,7 +123,7 @@ void try_spawn(uint id) {
     vec2 impact_profile = record_impact(id, uv, radius, seed);
     // Motion occupies XY. ZW retain the impact radius and duration independently of the moving bead.
     set_bead(id, 2, vec4(0.0, 0.0, impact_profile));
-    set_bead(id, 3, vec4(uv, 0, 0));
+    set_bead(id, 3, vec4(uv, radius, 0));
     wet_film(uv, 0.018 + radius * 17.0, vec2(0, 1.55 / 28.0));
 }
 
@@ -177,7 +177,7 @@ void extend_trail(uint id, vec2 previous, vec4 b, bool first) {
 void move_bead(uint id) {
     vec4 b = bead(id, 0), life = bead(id, 1);
     if (life.w == 0.0) { try_spawn(id); return; }
-    vec2 previous = b.xy;
+    vec4 previous = vec4(b.xyz, life.x);
     life.x += step_data.dt;
     float pinned_life = 3.0 + 5.0 * random_lane(floatBitsToUint(b.w), 10u);
     if (step_data.rain <= 0.0 || life.x > pinned_life) b.z -= step_data.dt * 0.0013;
@@ -188,14 +188,14 @@ void move_bead(uint id) {
         vec4 motion = bead(id, 2);
         vec2 velocity = slide_velocity(b, motion);
         b.xy += velocity / vec2(step_data.aspect, 1.0) * step_data.dt;
-        extend_trail(id, previous, b, release);
+        extend_trail(id, previous.xy, b, release);
         wet_film(b.xy, 26.0 * motion.x * step_data.dt * b.z / RELEASE_RADIUS, velocity);
         set_bead(id, 2, motion);
         if (b.y > 1.03 || b.x < -0.03 || b.x > 1.03) { life.w = 0.0; b.z = 0.0; }
     }
     set_bead(id, 0, b);
     set_bead(id, 1, life);
-    set_bead(id, 3, vec4(previous, 0, 0));
+    set_bead(id, 3, previous);
 }
 
 bool is_wet(vec4 shape) {

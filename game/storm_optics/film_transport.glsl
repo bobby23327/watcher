@@ -3,7 +3,8 @@
 layout(local_size_x = 8, local_size_y = 8) in;
 layout(rgba16f, set = 0, binding = 0) uniform readonly image2D previous;
 layout(rgba16f, set = 0, binding = 1) uniform writeonly image2D result;
-layout(std430, set = 0, binding = 2) buffer Deposits { ivec4 impacts[]; };
+layout(rgba16f, set = 0, binding = 2) uniform writeonly image2D previous_flow;
+layout(std430, set = 0, binding = 3) buffer Deposits { ivec4 impacts[]; };
 layout(push_constant, std430) uniform Tick {
     int transport, reset;
     float seconds, aspect;
@@ -19,6 +20,7 @@ vec3 at_depth(vec3 parcel, float depth) {
 
 vec3 deposit(ivec2 cell, ivec2 size) {
     vec3 parcel = tick.reset != 0 ? vec3(0.0) : imageLoad(previous, cell).rgb;
+    imageStore(previous_flow, cell, vec4(parcel, 1.0));
     int index = cell.y * size.x + cell.x;
     parcel += vec3(impacts[index].xyz) / 65536.0;
     impacts[index] = ivec4(0);

@@ -1,0 +1,11 @@
+[gd_resource type="ShaderMaterial" format=3]
+
+[ext_resource type="Shader" path="res://game/voyage/boat/painted_fitting.gdshader" id="finish"]
+[ext_resource type="Texture2D" path="res://world/harbour/materials/kelp.png" id="pigment"]
+
+[resource]
+shader = ExtResource("finish")
+shader_parameter/pigment_map = ExtResource("pigment")
+shader_parameter/roughness = 0.54
+shader_parameter/metallic = 0.13
+shader_parameter/brush_tile_m = 0.44

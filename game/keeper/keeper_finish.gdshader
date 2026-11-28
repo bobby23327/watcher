@@ -1,5 +1,7 @@
 shader_type spatial;
 render_mode diffuse_burley, specular_schlick_ggx;
+#define PAINTED_FORM_LIGHT
+#include "res://world/weather/solar_land_light.gdshaderinc"
 #include "res://world/materials/impasto.gdshaderinc"
 
 uniform sampler2D workwear_grain : repeat_enable, filter_linear_mipmap_anisotropic;
@@ -33,37 +35,60 @@ vec2 thumb_gusset(vec3 p) {
 	return vec2(welt, row * dash) * extent * (1.0 - smoothstep(0.0015, 0.005, aa));
 }
 
+// Glove vertices carry rest positions in the two UV streams. Weight the three planes
+// in this same frame so a finger curling under the wheel also carries its brush marks.
+vec3 glove_sample(vec3 point) {
+	vec3 planes = abs(cross(dFdx(point), dFdy(point)));
+	planes /= max(max(planes.x, max(planes.y, planes.z)), 1e-16);
+	planes *= planes;
+	planes /= max(dot(planes, vec3(1.0)), 1e-8);
+	vec3 grain = point / 0.068, brush = point / 0.47;
+	vec3 sample_x = vec3(texture(workwear_grain, grain.yz).g, texture(impasto_tile, brush.zy).ba);
+	vec3 sample_y = vec3(texture(workwear_grain, grain.zx).g, texture(impasto_tile, brush.zx).ba);
+	vec3 sample_z = vec3(texture(workwear_grain, grain.xy).g, texture(impasto_tile, brush.xy).ba);
+	return sample_x * planes.x + sample_y * planes.y + sample_z * planes.z;
+}
+
+vec3 fabric_sample(vec2 uv, vec2 finish) {
+	vec3 grain = texture(workwear_grain, uv / 0.068).rgb;
+	float hide = smoothstep(0.48, 0.53, finish.x) * (1.0 - smoothstep(0.63, 0.68, finish.x));
+	float relief = mix(mix(grain.r, grain.g, hide), grain.b, finish.y);
+	return vec3(relief, texture(impasto_tile, uv.yx / 0.62).ba);
+}
+
+vec3 sewn_normal(vec3 normal, vec3 position, float height) {
+	vec3 dx = dFdx(position), dy = dFdy(position);
+	vec3 u = cross(dy, normal), v = cross(normal, dx);
+	float det = dot(dx, u);
+	vec3 slope = (u * dFdx(height) + v * dFdy(height)) * sign(det);
+	return normalize(normal - slope / max(abs(det), 1e-10));
+}
+
 void fragment() {
-	float base_roughness = UV2.x;
-	float metalness = UV2.y;
-	float relief;
-	vec2 paint;
+	vec3 sample_data;
+	vec2 finish = UV2;
 	vec2 stitches = vec2(0.0);
 	if (spatial_leather) {
-		// Rest-space coordinates keep the grain continuous around the fingers and fixed during skinning.
-		vec3 grain_position = vec3(UV, UV2.x) / 0.068;
-		vec3 brush_position = vec3(UV, UV2.x) / 0.39;
-		relief = (texture(workwear_grain, grain_position.xy).g + texture(workwear_grain, grain_position.yz).g +
-			texture(workwear_grain, grain_position.zx).g) / 3.0;
-		paint = (texture(impasto_tile, brush_position.xy).ba + texture(impasto_tile, brush_position.yz).ba +
-			texture(impasto_tile, brush_position.zx).ba) / 3.0;
-		base_roughness = UV2.y;
-		metalness = 0.0;
-		stitches = dorsal_stitching(vec3(UV, UV2.x)) + thumb_gusset(vec3(UV, UV2.x));
+		vec3 rest = vec3(UV, UV2.x);
+		sample_data = glove_sample(rest);
+		stitches = dorsal_stitching(rest) + thumb_gusset(rest);
+		finish = vec2(UV2.y, 0.0);
 	} else {
-		vec3 grain = texture(workwear_grain, UV / 0.068).rgb;
-		paint = texture(impasto_tile, UV / 0.39).ba;
-		float hide = smoothstep(0.48, 0.53, UV2.x) * (1.0 - smoothstep(0.63, 0.68, UV2.x));
-		relief = mix(mix(grain.r, grain.g, hide), grain.b, UV2.y);
+		sample_data = fabric_sample(UV, finish);
 	}
-	ALBEDO = broken_color(COLOR.rgb, paint.y) * (0.81 + 0.41 * relief);
+	float relief = sample_data.x;
+	PaintSample brush = PaintSample(vec3(0.0), sample_data.y, sample_data.z);
+	vec3 cloth = broken_color(COLOR.rgb, brush.pigment) * (0.92 + 0.18 * relief);
+	ALBEDO = laid_pigment(cloth, brush, mix(0.91, 0.35, finish.y));
 	ALBEDO *= (1.0 - 0.16 * stitches.x) * (vec3(1.0) + vec3(0.70, 0.55, 0.35) * stitches.y);
-	METALLIC = metalness;
-	ROUGHNESS = clamp(base_roughness + (0.5 - relief) * 0.20 + 0.07 * (paint.x - 0.5), 0.1, 0.98);
-	vec3 dx = dFdx(VERTEX), dy = dFdy(VERTEX);
-	vec3 u = cross(dy, NORMAL), v = cross(NORMAL, dx);
-	float det = dot(dx, u);
-	float height = relief * 0.00021 + paint.x * 0.00032 + dot(stitches, vec2(0.0005, 0.0002));
-	vec3 slope = (u * dFdx(height) + v * dFdy(height)) * sign(det);
-	NORMAL = normalize(max(abs(det), 1e-10) * NORMAL - slope);
+	METALLIC = finish.y;
+	ROUGHNESS = clamp(finish.x + (0.5 - relief) * 0.15 + 0.10 * (0.5 - brush.ridge), 0.1, 0.98);
+	float height = relief * 0.00013 + brush.ridge * 0.00040 + dot(stitches, vec2(0.0005, 0.0002));
+	NORMAL = sewn_normal(NORMAL, VERTEX, height);
+	SPECULAR = spatial_leather ? 0.43 : 0.50;
+	vec3 world_point = (INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	painted_form_strength = mix(0.87, 0.45, METALLIC);
+	land_sun_visibility = surface_directional_transmission(world_point, solar_direction);
+	land_specular = SPECULAR;
+	IRRADIANCE = land_sky_fill(NORMAL, INV_VIEW_MATRIX, world_point);
 }

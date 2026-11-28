@@ -96,14 +96,17 @@ vec3 sediment_pigment(float sand_mask, float pixel_m, out SandDetail detail) {
 	return mix(stone, grains * (1.0 + ridge * (0.022 + 0.025 * underwater) + mica * resolution * 0.20), sand);
 }
 
-float sand_afterwash(float sand, float column, float pixel_m, inout vec3 pigment) {
-	if (swash_activity <= 0.0 || sand <= 0.01 || column <= -DAMP_SAND_REACH_M || column >= WATER_EDGE_DEPTH_M) return 0.0;
+vec2 sand_afterwash(float sand, float column, float pixel_m, inout vec3 pigment) {
+	if (swash_activity <= 0.0 || sand <= 0.01 || column >= WATER_EDGE_DEPTH_M) return vec2(0.0);
 	float retained = retained_sand_at(surveyed_bed.xz);
-	float damp = smoothstep(-DAMP_SAND_REACH_M, -AFTERWASH_EXPOSURE_M.x, column)
-			* (1.0 - smoothstep(0.0, WATER_EDGE_DEPTH_M, column));
-	pigment *= 1.0 - SATURATED_SAND_DARKENING * damp * retained * sand * swash_activity;
-	if (pixel_m >= STRANDED_FAR_FADE_M.y || exposed_afterwash(column) <= 0.0) return 0.0;
-	return sand * swash_activity * stranded_lace(surveyed_bed.xz, retained, column, pixel_m, backwash_direction(rain_face));
+	if (retained <= 0.008) return vec2(0.0);
+	float exposed = sand * swash_activity * (1.0 - smoothstep(0.0, WATER_EDGE_DEPTH_M, column));
+	pigment *= 1.0 - SATURATED_SAND_DARKENING * exposed * retained;
+	float sheet = exposed * draining_sand_water(surveyed_bed.xz, retained, pixel_m);
+	float lace = 0.0;
+	if (pixel_m < STRANDED_FAR_FADE_M.y)
+		lace = sand * swash_activity * stranded_lace(surveyed_bed.xz, retained, column, pixel_m, backwash_direction(rain_face));
+	return vec2(sheet, lace);
 }
 
 vec2 event_runup(float sand, float pixel_m) {
@@ -126,7 +129,7 @@ vec2 event_runup(float sand, float pixel_m) {
 }
 
 vec2 active_beach_wash(float sand, float column, float pixel_m) {
-	if (sand <= 0.01 || swash_activity <= 0.0 || column < -DAMP_SAND_REACH_M || column >= RUNUP_OVERLAP_M) return vec2(0.0);
+	if (sand <= 0.01 || swash_activity <= 0.0 || column >= RUNUP_OVERLAP_M) return vec2(0.0);
 	vec2 strike = event_runup(sand, pixel_m);
 	float energy = smoothstep(RUNUP_ONSET_HEAD_M.x, RUNUP_ONSET_HEAD_M.y, bore_head_m);
 	if (energy <= 0.0) return strike;
@@ -194,11 +197,12 @@ float finish_wet_sand(float wet, float connected, float sand, float pixel_m, vec
 	normal = normalize(mix(normal, macro_normal, wet * 0.6));
 	float column = caustic_parcel_depth.z;
 	vec2 wash = active_beach_wash(sand * connected, column, pixel_m);
+	vec2 afterwash = sand_afterwash(sand * connected, column, pixel_m, pigment);
+	wash.x = max(wash.x, afterwash.x);
 	pigment = mix(pigment, RUNUP_WATER_PIGMENT, 0.48 * wash.x);
 	roughness = mix(roughness, 0.13, wash.x);
-	float lace = sand_afterwash(sand * connected, column, pixel_m, pigment);
-	pigment = mix(pigment, STRANDED_LACE_PIGMENT, lace);
-	roughness = mix(roughness, 0.72, lace);
+	pigment = mix(pigment, STRANDED_LACE_PIGMENT, afterwash.y);
+	roughness = mix(roughness, 0.72, afterwash.y);
 	pigment = mix(pigment, RUNUP_FOAM_PIGMENT, wash.y);
 	roughness = mix(roughness, 0.76, wash.y);
 	return wash.x * (1.0 - wash.y);

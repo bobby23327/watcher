@@ -54,10 +54,12 @@ public partial class PatrolStormOpticsRender : AsyncSceneTest
             await CheckRain(dry);
             await CheckMerging();
             await CheckDownstreamPulse(dry);
+            await CheckSlidingFrames();
             await CheckContact(dry);
             await CheckImpactBlur(dry);
             await CheckOvercastBead();
             await CheckLightScatter();
+            await CheckFilmFrames(dry);
             await CheckFilmPool(dry);
         }
         GD.Print("GPU rain deposition, collection, runoff, flow refraction, scattering and drying passed.");
@@ -384,7 +386,35 @@ public partial class PatrolStormOpticsRender : AsyncSceneTest
         p.SetPixel(slot, 0, new Color(pos.X, pos.Y, radius, seed));
         p.SetPixel(slot, 1, new Color(age, 0, 1, sliding ? 2 : 1));
         p.SetPixel(slot, 2, new Color(sliding ? 0.2f : 0, 0, 0, 0));
-        p.SetPixel(slot, 3, new Color(pos.X, pos.Y, 0, 0));
+        p.SetPixel(slot, 3, new Color(pos.X, pos.Y, radius, age));
+    }
+
+    private async Task CheckSlidingFrames()
+    {
+        _lens.Advance(0, 0.03f, _wind);
+        await DrawFrame();
+        using var state = NewParticleState();
+        Bead(state, 0, new Vector2(0.5f, 0.45f), 0.012f, 0.37f, 0.7f, true);
+        await UploadState(_drops, "glass_particles", state);
+        _lens.Advance(Step, 0, _wind);
+        var patch = new Rect2(0.485f, 0.42f, 0.03f, 0.067f);
+        using var start = await Frame();
+        using var quarter = await DryingFrame(Step / 4);
+        using var half = await DryingFrame(Step / 4);
+        using var threeQuarters = await DryingFrame(Step / 4);
+        float first = Change(start, quarter, patch).Mean, second = Change(quarter, half, patch).Mean;
+        float third = Change(half, threeQuarters, patch).Mean;
+        GD.Print($"Sliding bead at 120 Hz, successive image differences {first:F4}, {second:F4}, {third:F4}.");
+        if (Mathf.Min(first, Mathf.Min(second, third)) < 0.0005f)
+            throw new InvalidOperationException("A sliding head must advance visibly between consecutive simulation ticks.");
+        _lens.Reset();
+        await DrawFrame();
+    }
+
+    private Task<Image> DryingFrame(float seconds)
+    {
+        _lens.Advance(seconds, 0, _wind);
+        return Frame();
     }
 
     private async Task CheckMerging()
@@ -490,6 +520,7 @@ public partial class PatrolStormOpticsRender : AsyncSceneTest
         await UploadState(_drops, "glass_particles", state);
         using var wet = await Frame();
         await CheckImpactColour();
+        await CheckOverlapOrder();
         _lens.Advance(0.28f, 0, _wind);
         using var fading = await Frame();
         _lens.Advance(0.32f, 0, _wind);
@@ -519,8 +550,29 @@ public partial class PatrolStormOpticsRender : AsyncSceneTest
 
     private static void SeedImpact(Image state, int slot, float x, float radius, float duration)
     {
-        state.SetPixel(slot, ImpactRow, new Color(x, 0.5f, 1, duration));
+        const float settledContactAge = 0.04f;
+        state.SetPixel(slot, ImpactRow, new Color(x, 0.5f, 1, duration - settledContactAge));
         state.SetPixel(slot, 2, new Color(0, 0, radius, duration));
+    }
+
+    private async Task CheckOverlapOrder()
+    {
+        var impacts = Material("ImpactBlur");
+        var original = impacts.GetShaderParameter("glass_particles");
+        using var state = NewParticleState();
+        SeedImpact(state, 0, 0.50f, MaxImpactRadius, 0.55f);
+        SeedImpact(state, 1, 0.51f, 0.022f, 0.24f);
+        using var texture = ImageTexture.CreateFromImage(state);
+        impacts.SetShaderParameter("glass_particles", texture);
+        using var forward = await Frame();
+        SeedImpact(state, 1, 0.50f, MaxImpactRadius, 0.55f);
+        SeedImpact(state, 0, 0.51f, 0.022f, 0.24f);
+        texture.Update(state);
+        using var reverse = await Frame();
+        var overlap = new Rect2(0.499f, 0.491f, 0.014f, 0.018f);
+        if (Change(forward, reverse, overlap).Mean > 0.001f)
+            throw new InvalidOperationException("Overlapping contacts must blend independently of their GPU slot order.");
+        impacts.SetShaderParameter("glass_particles", original);
     }
 
     private async Task CheckImpactColour()
@@ -550,7 +602,7 @@ public partial class PatrolStormOpticsRender : AsyncSceneTest
         var original = _drops.GetShaderParameter("glass_particles");
         using var texture = ImageTexture.CreateFromImage(bead);
         _drops.SetShaderParameter("glass_particles", texture);
-        _lens.Show();
+        _lens.Advance(0, 0.03f, _wind);
         using var wet = await Frame();
         sky.Hide();
         using var shaded = await Frame();
@@ -560,9 +612,66 @@ public partial class PatrolStormOpticsRender : AsyncSceneTest
         GD.Print($"Overcast bead, visible relief {relief.Mean:F4}, reflected sky {reflectedSky.Mean:F4}.");
         if (relief.Mean < 0.010f || reflectedSky.Mean < 0.009f)
             throw new InvalidOperationException("A bead on a dim wall must visibly catch the surrounding sky.");
+        await CheckWetImpact(dry, sky);
         _drops.SetShaderParameter("glass_particles", original);
         _lens.Reset();
         wall.Free();
+    }
+
+    private async Task CheckWetImpact(Image dry, ColorRect sky)
+    {
+        sky.Color = Colors.White;
+        sky.Show();
+        using var bead = await Frame();
+        var impacts = Material("ImpactBlur");
+        var original = impacts.GetShaderParameter("glass_particles");
+        using var state = NewParticleState();
+        SeedImpact(state, 0, 0.5f, MaxImpactRadius, 0.55f);
+        using var texture = ImageTexture.CreateFromImage(state);
+        impacts.SetShaderParameter("glass_particles", texture);
+        using var blurred = await Frame();
+        var patch = new Rect2(0.487f, 0.48f, 0.026f, 0.04f);
+        int spread = ReflectedPixelsOutsideBead(dry, bead, blurred, patch);
+        GD.Print($"Contact blur spreads the reflection onto {spread} previously clear wall pixels.");
+        if (spread < 3 || Change(bead, blurred, patch).Mean < 0.001f)
+            throw new InvalidOperationException("A contact must spread the bead's own reflection into the blurred image.");
+        impacts.SetShaderParameter("glass_particles", original);
+    }
+
+    private static int ReflectedPixelsOutsideBead(Image dry, Image bead, Image blurred, Rect2 region)
+    {
+        int count = 0;
+        for (int y = (int)(dry.GetHeight() * region.Position.Y); y < dry.GetHeight() * region.End.Y; y++)
+        for (int x = (int)(dry.GetWidth() * region.Position.X); x < dry.GetWidth() * region.End.X; x++)
+        {
+            float wall = dry.GetPixel(x, y).R;
+            if (bead.GetPixel(x, y).R == wall && blurred.GetPixel(x, y).R > wall + 1.5f / 255f) count++;
+        }
+        return count;
+    }
+
+    private async Task CheckFilmFrames(Image dry)
+    {
+        _lens.Advance(0, 0.03f, _wind);
+        _lens.Advance(Step, 0, _wind);
+        await DrawFrame();
+        using var water = Image.CreateEmpty(48, 28, false, Image.Format.Rgbah);
+        FillFilmPatch(water, 0);
+        await UploadState(_sheet, "lens_flow", water);
+        using var start = await Frame();
+        using var half = await DryingFrame(Step / 2);
+        using var threeQuarters = await DryingFrame(Step / 4);
+        using var full = await DryingFrame(Step / 4);
+        var patch = new Rect2(0.04f, 0.35f, 0.08f, 0.09f);
+        float middle = Change(dry, half, patch).Mean, later = Change(dry, threeQuarters, patch).Mean;
+        float initial = Change(dry, start, patch).Mean, final = Change(dry, full, patch).Mean;
+        using var previous = Read(_sheet, "previous_flow", water.GetSize(), Image.Format.Rgbah);
+        GD.Print($"Interpolated film change over dry glass: {initial:F4}, {middle:F4}, {later:F4}, {final:F4}.");
+        if (initial > 0.001f || middle < 0.002f || later < middle + 0.002f || final < later * 0.90f
+            || previous.GetPixel(4, 11).B != water.GetPixel(4, 11).B)
+            throw new InvalidOperationException("A new water deposit must grow across display frames, up to the next solved state.");
+        _lens.Reset();
+        await DrawFrame();
     }
 
     private async Task CheckFilmPool(Image dry)
@@ -570,11 +679,13 @@ public partial class PatrolStormOpticsRender : AsyncSceneTest
         _lens.Show();
         _lens.GetNode<ColorRect>("ThinFilm").Show();
         var original = _sheet.GetShaderParameter("lens_flow");
+        var previous = _sheet.GetShaderParameter("previous_flow");
         var originalTime = _sheet.GetShaderParameter("film_time");
         using var water = Image.CreateEmpty(48, 28, false, Image.Format.Rgbah);
         FillFilmPatch(water, 0.19f);
         using var texture = ImageTexture.CreateFromImage(water);
         _sheet.SetShaderParameter("lens_flow", texture);
+        _sheet.SetShaderParameter("previous_flow", texture);
         _sheet.SetShaderParameter("film_time", 0.0f);
         using var right = await Frame();
         var patch = new Rect2(0.04f, 0.35f, 0.08f, 0.09f);
@@ -584,7 +695,9 @@ public partial class PatrolStormOpticsRender : AsyncSceneTest
         FillFilmPatch(water, -0.19f);
         texture.Update(water);
         await CheckFlowSampling(right, patch);
+        await CheckFilmAtHorizon();
         _sheet.SetShaderParameter("lens_flow", original);
+        _sheet.SetShaderParameter("previous_flow", previous);
         _sheet.SetShaderParameter("film_time", originalTime);
         _lens.Reset();
     }
@@ -594,6 +707,25 @@ public partial class PatrolStormOpticsRender : AsyncSceneTest
         for (int y = 8; y < 15; y++)
         for (int x = 1; x < 8; x++)
             image.SetPixel(x, y, new Color(speedX, 0.28f, 1, 0));
+    }
+
+    private async Task CheckFilmAtHorizon()
+    {
+        var wall = new ColorRect { Color = new Color(0.18f, 0.20f, 0.22f) };
+        Root.AddChild(wall);
+        wall.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
+        wall.AddChild(new ColorRect { Color = Colors.White, Size = Root.GetVisibleRect().Size * new Vector2(1, 0.40f) });
+        using var wet = await Frame();
+        _lens.Hide();
+        using var dry = await Frame();
+        _lens.Show();
+        var horizon = new Rect2(0.045f, 0.39f, 0.08f, 0.02f);
+        var below = new Rect2(0.045f, 0.45f, 0.08f, 0.04f);
+        float nearby = Change(dry, wet, horizon).Mean, distant = Change(dry, wet, below).Mean;
+        GD.Print($"Film across a horizon: change on the silhouette {nearby:F4}, in the dark field below {distant:F4}.");
+        if (nearby < 0.003f || distant > 0.001f)
+            throw new InvalidOperationException("A shallow film must soften the skyline locally without copying it into the dark field.");
+        wall.Free();
     }
 
     private async Task CheckFlowSampling(Image right, Rect2 patch)

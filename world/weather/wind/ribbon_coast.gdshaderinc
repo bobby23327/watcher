@@ -30,7 +30,7 @@ const float WAVE_LOOKAHEAD_S = 0.24;
 vec2 ribbon_water_column(vec2 point) {
 	vec2 local = (coast_from_world * vec4(point.x, 0.0, point.y, 1.0)).xz;
 	vec3 sounding = coastal_bed_sample(local).rgb;
-	float mean = offshore_rise_m * sounding.b;
+	float mean = u_TideLevel + offshore_rise_m * sounding.b;
 	return vec2(mix(BED_DEPTH_RANGE_M.x, BED_DEPTH_RANGE_M.y, sounding.r) + mean, mean - coast_from_world[3].y);
 }
 
@@ -81,7 +81,9 @@ float ribbon_swell_height(vec2 point, float blend, out vec2 best_source) {
 float ribbon_sea_height(vec2 point, float mean) {
 	vec2 source;
 	vec2 local = (coast_from_world * vec4(point.x, 0.0, point.y, 1.0)).xz;
-	return mean + ribbon_swell_height(local, ribbon_wave_blend(), source) + particle_wave_surface(local, wave_clock).x;
+	float incident = mean + coast_from_world[3].y + ribbon_swell_height(local, ribbon_wave_blend(), source)
+			+ particle_wave_surface(local, wave_clock).x;
+	return shore_backwash_height(local, incident) - coast_from_world[3].y;
 }
 
 bool coastal_birth(vec3 eye, float stand_off, inout vec3 point) {

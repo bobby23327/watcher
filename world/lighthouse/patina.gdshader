@@ -1,5 +1,6 @@
 shader_type spatial;
 #include "res://world/weather/rain_surfaces/rain_surface.gdshaderinc"
+#define PAINTED_FORM_LIGHT
 #include "res://world/weather/solar_land_light.gdshaderinc"
 #include "res://world/materials/impasto.gdshaderinc"
 
@@ -60,5 +61,6 @@ void fragment() {
         EMISSION += vec3(0.30, 0.15, 1.0) * (3.8 * tip * corona_tip.x);
     }
     land_specular = SPECULAR;
+    painted_form_strength = mix(0.68, 0.36, METALLIC);
     IRRADIANCE = land_sky_fill(NORMAL, INV_VIEW_MATRIX, world_point);
 }

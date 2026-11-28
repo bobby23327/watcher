@@ -1,4 +1,5 @@
 #include "res://world/weather/fft_sampling.gdshaderinc"
+#include "res://world/weather/shore_backwash.gdshaderinc"
 #include "res://world/weather/wave_particles.gdshaderinc"
 #include "res://world/weather/shore_impact/rock_waterline.gdshaderinc"
 
@@ -23,7 +24,8 @@ vec3 spray_orbit(vec2 p) {
 float spray_water_height(vec2 p) {
     vec3 orbit = spray_orbit(p);
     if (orbital_steepness > 0.0) orbit = spray_orbit(p - orbital_steepness * orbit.xz);
-    return u_TideLevel + offshore_rise_m * coastal_bed_sample(p).b + orbit.y + particle_wave_surface(p, impact_clock).x;
+    float incident_y = u_TideLevel + offshore_rise_m * coastal_bed_sample(p).b + orbit.y + particle_wave_surface(p, impact_clock).x;
+    return shore_backwash_height(p, incident_y);
 }
 
 float rock_section_weight(vec3 coast) {

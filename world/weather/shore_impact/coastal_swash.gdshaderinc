@@ -66,6 +66,20 @@ float sand_drainage(vec2 p) {
 	return smoothstep(-0.70, 0.85, channel + 0.38 * sin(dot(p, vec2(-2.1, 5.4)) + bend));
 }
 
+float draining_sand_water(vec2 p, float retained, float pixel_m) {
+	const vec2 RIDGE_DRAIN_LEVEL = vec2(0.10, 0.83);
+	const vec2 RIDGE_FILTER_M = vec2(0.15, 0.55);
+	float filtered = smoothstep(RIDGE_FILTER_M.x, RIDGE_FILTER_M.y, pixel_m);
+	float mean = smoothstep(RIDGE_DRAIN_LEVEL.x, RIDGE_DRAIN_LEVEL.y, retained);
+	float channels = mean;
+	if (filtered < 1.0) {
+		// The same ridges that split the incoming sheet emerge first as the bed drains.
+		float ridge = mix(RIDGE_DRAIN_LEVEL.x, RIDGE_DRAIN_LEVEL.y, sand_drainage(p));
+		channels = mix(smoothstep(ridge - 0.08, ridge + 0.10, retained), mean, filtered);
+	}
+	return retained * mix(0.08, 0.94, channels);
+}
+
 float rippled_column(float column, float fleck, float raised_sand) {
 	float relief = EDGE_NOISE_M * fleck * smoothstep(0.0, 0.02, column);
 	float sheet = max(0.0, column + relief);

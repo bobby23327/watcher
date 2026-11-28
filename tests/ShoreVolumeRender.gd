@@ -343,11 +343,24 @@ func check_mist_drift() -> bool:
 	var wind := mist_moments(await capture(), bare)
 	material.set_shader_parameter("fft_sea_field", uniform_sea_height(TEST_WATER_RISE_M))
 	var covered := mist_moments(await capture(), bare)
+	var shelf := await retained_mist_mass(material, bare)
 	if minf(low.z, minf(clear.z, wind.z)) < 1.0: return false
 	var rise_m := (low.y / low.z - clear.y / clear.z) * MIST_VIEW_HEIGHT_M / SIDE
 	var drift_m := (wind.x / wind.z - clear.x / clear.z) * MIST_VIEW_HEIGHT_M / SIDE
 	print("Released mist movement above two troughs %.3f m, downwind %.3f m, covered signal %.3f." % [rise_m, drift_m, covered.z / wind.z])
-	return absf(rise_m) < 0.05 and drift_m > 0.45 and covered.z < 0.20 * wind.z
+	return absf(rise_m) < 0.05 and drift_m > 0.45 and covered.z < 0.20 * wind.z and absf(shelf - covered.z) < 0.01 * wind.z
+
+
+func retained_mist_mass(material: ShaderMaterial, bare: Image) -> float:
+	var held := Image.create(2, 2, false, Image.FORMAT_RGBAH)
+	held.fill(Color(TEST_WATER_RISE_M, 1.0, TEST_WATER_RISE_M, 1.0))
+	material.set_shader_parameter("fft_sea_field", uniform_sea_height(-2.0))
+	material.set_shader_parameter("shore_backwash", ImageTexture.create_from_image(held))
+	material.set_shader_parameter("shore_backwash_grid", Vector4(0.01, 0.01, 0.5, 0.5))
+	var mass := mist_moments(await capture(), bare).z
+	material.set_shader_parameter("shore_backwash_grid", Vector4.ZERO)
+	material.set_shader_parameter("shore_backwash", null)
+	return mass
 
 
 func uniform_sea_height(height_m: float) -> ImageTexture:

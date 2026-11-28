@@ -39,6 +39,9 @@ internal sealed partial class CoastalImpactGpu : IDisposable
         internal static readonly StringName Bed = "coastal_bed";
         internal static readonly StringName PacketField = "particle_wave_field";
         internal static readonly StringName CrossingField = "cross_shelter_field";
+        internal static readonly StringName Backwash = "shore_backwash";
+        internal static readonly StringName BackwashGrid = "shore_backwash_grid";
+        internal static readonly StringName BackwashBlend = "shore_backwash_blend";
         internal static readonly StringName WaveEvents = "special_sea_parameters";
     }
 
@@ -56,7 +59,9 @@ internal sealed partial class CoastalImpactGpu : IDisposable
         internal bool HasWaveEvents => (Math.Abs(SignedCount) & 7) != 0;
     }
 
-    private readonly record struct Fields(Rid Fft, Rid Shelter, Rid Bed, Rid Packets, Rid Crossing, Rid WaveEvents, Vector2 DomainM);
+    [StructLayout(LayoutKind.Sequential)]
+    private readonly record struct Backwash(Vector4 Grid, Vector4 BlendTideDomain);
+    private readonly record struct Fields(Rid Fft, Rid Shelter, Rid Bed, Rid Packets, Rid Crossing, Rid WaveEvents, Rid Backwash);
     private sealed record Survey(Cell[] Rows, int WetCapacity);
     private readonly Texture2Drd _wetHistory = new();
     private readonly Dictionary<Vector2I, int> _wetSites = new();
@@ -150,11 +155,23 @@ internal sealed partial class CoastalImpactGpu : IDisposable
         if (count == 0 && survey == null) return;
         var forcing = ReadForcing(waveClock, heading, water, count, survey != null);
         var shelter = Texture(water, Uniform.ShelterField);
+        var drainage = ReadBackwash(water, tide);
         var fields = new Fields(Texture(water, Uniform.FftField), shelter,
             Texture(water, Uniform.Bed), Texture(water, Uniform.PacketField),
             forcing.Crossing.W > 0 ? Texture(water, Uniform.CrossingField) : shelter,
-            forcing.HasWaveEvents ? Texture(water, Uniform.WaveEvents) : shelter, ReadFftDomain(water));
-        RenderingServer.CallOnRenderThread(Callable.From(() => Evaluate(forcing, fields, survey, tide)));
+            forcing.HasWaveEvents ? Texture(water, Uniform.WaveEvents) : shelter,
+            drainage.Grid.X > 0 ? Texture(water, Uniform.Backwash) : shelter);
+        RenderingServer.CallOnRenderThread(Callable.From(() => Evaluate(forcing, fields, drainage, survey, tide)));
+    }
+
+    private static Backwash ReadBackwash(ShaderMaterial water, float tide)
+    {
+        using var grid = water.GetShaderParameter(Uniform.BackwashGrid);
+        var mapping = grid.AsVector4();
+        var domain = ReadFftDomain(water);
+        if (mapping.X <= 0) return new(default, new Vector4(0, 0, domain.X, domain.Y));
+        using var blend = water.GetShaderParameter(Uniform.BackwashBlend);
+        return new(mapping, new Vector4(blend.AsSingle(), tide, domain.X, domain.Y));
     }
 
     private bool UpdateClock(float waveClock, bool wavesPresent)

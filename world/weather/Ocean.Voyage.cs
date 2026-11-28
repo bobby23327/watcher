@@ -224,6 +224,7 @@ public partial class Ocean
         if (coastActive == _voyageCoastActive) return;
         _voyageCoastActive = coastActive;
         if (coastActive) return;
+        _backwash.Reset();
         _localWaves.UpdateField(_waveClock, new Vector2(_weatherBlend.X, 1f), TideLevel);
         _localWaves.BindTo(_water);
     }

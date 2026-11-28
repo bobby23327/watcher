@@ -62,6 +62,8 @@ internal sealed partial class VoyageRuntime
         {
             if (mesh.GetActiveMaterial(i) is not ShaderMaterial original || original.Shader.ResourcePath != DeckShaderPath) continue;
             _deckMaterial ??= (ShaderMaterial)original.Duplicate();
+            // Flood drainage and the visit's cloud shadows both update this per-launch material.
+            _deckMaterial.ResourceLocalToScene = true;
             mesh.SetSurfaceOverrideMaterial(i, _deckMaterial);
         }
         if (_deckMaterial == null) throw new InvalidOperationException("The launch must have a wet timber deck material.");

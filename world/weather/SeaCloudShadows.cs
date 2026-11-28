@@ -222,7 +222,9 @@ public partial class SeaCloudShadows : Node, ISerializationListener
     internal void BindIsland(WatchStation station)
     {
         _station = station;
-        foreach (GeometryInstance3D geometry in station.FindChildren("*", "GeometryInstance3D", true, false))
+        // The player and launch belong to the visit alongside its station, and boarding reparents the player.
+        Node domain = station.GetParent() is IslandVisit visit ? visit : station;
+        foreach (GeometryInstance3D geometry in domain.FindChildren("*", "GeometryInstance3D", true, false))
             if (IsMember(geometry)) _receivers.Bind(geometry);
     }
 
@@ -242,9 +244,13 @@ public partial class SeaCloudShadows : Node, ISerializationListener
 
     private bool IsMember(Node node)
     {
-        for (var parent = node.GetParent(); parent != _station; parent = parent.GetParent())
-            if (parent == null || parent is WatchStation) return false;
-        return true;
+        for (var parent = node.GetParent(); parent != null; parent = parent.GetParent())
+        {
+            if (parent is WatchStation) return parent == _station;
+            if (parent is IslandVisit) return parent == _station.GetParent();
+            if (parent is Viewport) return false;
+        }
+        return false;
     }
 
     internal bool CanCapture => _far.Targets[^1] != null;
