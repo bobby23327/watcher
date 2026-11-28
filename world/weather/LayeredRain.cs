@@ -25,6 +25,7 @@ public partial class LayeredRain : GpuParticles3D, IEnvironmentPlayback
     private (Transform3D Pose, bool Visible)[] _roofStates = [];
     private bool _dirtyCover = true;
     private ShaderMaterial _beam;
+    private ShaderMaterial _shelfMist;
     private Vector2 _wind, _bandDrift;
     private double _bandSeconds;
     private Vector3? _lastEye;
@@ -207,12 +208,34 @@ public partial class LayeredRain : GpuParticles3D, IEnvironmentPlayback
         }
         if (!changed) return;
         _publishedCount = _shelters.Count;
-        foreach (var material in new[] { _midStreaks, _nearStreaks, _bands })
-        {
-            material.SetShaderParameter("shelter_count", _publishedCount);
-            material.SetShaderParameter("shelter_cylinders", _cylinders);
-            material.SetShaderParameter("shelter_heights", _heights);
-        }
+        PublishShelters(_midStreaks);
+        PublishShelters(_nearStreaks);
+        PublishShelters(_bands);
+        if (_shelfMist != null) PublishShelters(_shelfMist);
+    }
+
+    private void PublishShelters(ShaderMaterial material)
+    {
+        material.SetShaderParameter("shelter_count", _publishedCount);
+        material.SetShaderParameter("shelter_cylinders", _cylinders);
+        material.SetShaderParameter("shelter_heights", _heights);
+    }
+
+    internal void BindShelfMist(ShaderMaterial material)
+    {
+        ArgumentNullException.ThrowIfNull(material);
+        if (_shelfMist != null) throw new InvalidOperationException("The rain field already has a shelf-mist receiver.");
+        SyncShelter();
+        _shelfMist = material;
+        PublishShelters(material);
+        BindPrecipitationCover(material);
+    }
+
+    internal void UnbindShelfMist(ShaderMaterial material)
+    {
+        if (_shelfMist != material) throw new InvalidOperationException("The shelf mist belongs to a different rain field.");
+        UnbindPrecipitationCover(material);
+        _shelfMist = null;
     }
 
     public void SetSheltered(bool inside)
@@ -226,6 +249,7 @@ public partial class LayeredRain : GpuParticles3D, IEnvironmentPlayback
         if (!Visible)
         {
             _lastEye = null;
+            if (_shelfMist != null) SyncShelter();
             return;
         }
         SyncShelter();
