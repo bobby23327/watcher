@@ -57,5 +57,8 @@ material = SubResource("Film")
 [node name="Drops" type="MultiMeshInstance2D" parent="."]
 material = SubResource("Water")
 
+[node name="WetGlassCopy" type="BackBufferCopy" parent="."]
+copy_mode = 2
+
 [node name="ImpactBlur" type="MultiMeshInstance2D" parent="."]
 material = SubResource("ImpactBlur")
