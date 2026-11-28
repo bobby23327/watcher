@@ -9,7 +9,7 @@ public partial class PatrolStormOpticsRender : AsyncSceneTest
 {
     private const int ParticleSlots = 1536, TrailSlots = 4096;
     private const int ImpactRow = 4;
-    private const float MaxImpactRadius = 0.040f;
+    private const float MinImpactRadius = 0.025f, MaxImpactRadius = 0.070f;
     private const float Step = 1f / 30f;
     private PatrolStormOptics _lens;
     private ShaderMaterial _drops, _trails, _scatter, _sheet;
@@ -267,7 +267,7 @@ public partial class PatrolStormOpticsRender : AsyncSceneTest
             max = max.Max(profile);
             count++;
         }
-        if (count < 2 || min.X < 0.014f || max.X > MaxImpactRadius || min.Y < 0.18f || max.Y > 0.55f
+        if (count < 2 || min.X < MinImpactRadius || max.X > MaxImpactRadius || min.Y < 0.18f || max.Y > 0.55f
             || max.X - min.X < 0.001f || max.Y - min.Y < 0.02f)
             throw new InvalidOperationException($"Expected varied, bounded impact radii and lifetimes, got {min} to {max} in {count} samples.");
         return (count, sum / count);
@@ -516,7 +516,7 @@ public partial class PatrolStormOpticsRender : AsyncSceneTest
         using var state = NewParticleState();
         // The original drop has already been absorbed. Its stationary contact should finish clearing independently.
         SeedImpact(state, 0, 0.5f, MaxImpactRadius, 0.55f);
-        SeedImpact(state, 1, 0.7f, 0.018f, 0.20f);
+        SeedImpact(state, 1, 0.7f, MinImpactRadius, 0.20f);
         await UploadState(_drops, "glass_particles", state);
         using var wet = await Frame();
         await CheckImpactColour();
@@ -532,13 +532,13 @@ public partial class PatrolStormOpticsRender : AsyncSceneTest
     private static void CheckImpactFrames(Image dry, Image wet, Image fading, Image clear)
     {
         var centre = new Rect2(0.498f, 0.496f, 0.004f, 0.008f);
-        var shoulder = new Rect2(0.498f, 0.514f, 0.004f, 0.006f);
+        var shoulder = new Rect2(0.498f, 0.541f, 0.004f, 0.006f);
         var shortHit = new Rect2(0.698f, 0.496f, 0.004f, 0.008f);
         float core = Contrast(wet, centre) / Contrast(dry, centre);
         float outer = Contrast(wet, shoulder) / Contrast(dry, shoulder);
         float recovering = Contrast(fading, centre) / Contrast(dry, centre);
         GD.Print($"Impact contrast relative to dry, centre {core:F2}, shoulder {outer:F2}, recovering centre {recovering:F2}.");
-        if (core >= 0.30f || outer <= core + 0.20f || outer >= 0.90f || recovering <= core + 0.20f || recovering >= 0.90f)
+        if (core >= 0.18f || outer <= core + 0.20f || outer >= 0.82f || recovering <= core + 0.20f || recovering >= 0.90f)
             throw new InvalidOperationException("Impact blur must fall off radially and restore the original detail over time.");
         var small = Change(dry, wet, shortHit);
         if (small.Mean < 0.004f || Change(fading, dry, shortHit).Coverage != 0)
@@ -561,12 +561,12 @@ public partial class PatrolStormOpticsRender : AsyncSceneTest
         var original = impacts.GetShaderParameter("glass_particles");
         using var state = NewParticleState();
         SeedImpact(state, 0, 0.50f, MaxImpactRadius, 0.55f);
-        SeedImpact(state, 1, 0.51f, 0.022f, 0.24f);
+        SeedImpact(state, 1, 0.51f, MinImpactRadius, 0.24f);
         using var texture = ImageTexture.CreateFromImage(state);
         impacts.SetShaderParameter("glass_particles", texture);
         using var forward = await Frame();
         SeedImpact(state, 1, 0.50f, MaxImpactRadius, 0.55f);
-        SeedImpact(state, 0, 0.51f, 0.022f, 0.24f);
+        SeedImpact(state, 0, 0.51f, MinImpactRadius, 0.24f);
         texture.Update(state);
         using var reverse = await Frame();
         var overlap = new Rect2(0.499f, 0.491f, 0.014f, 0.018f);
