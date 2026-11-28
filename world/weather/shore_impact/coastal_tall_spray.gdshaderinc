@@ -19,7 +19,7 @@ vec2 tall_sheet_size() {
 }
 
 // The ordinary FLIP cutout omits the top of its tile. Give the taller silhouettes the whole UV square.
-vec2 tall_mesh_uv(int vertex_id) {
+vec2 square_spray_uv(int vertex_id) {
     if (vertex_id == 0) return vec2(0.5);
     int spoke = (vertex_id - 1) % 8;
     float along = float(spoke % 2) * 0.5;

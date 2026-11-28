@@ -37,10 +37,10 @@ public partial class ShoreFringeBatchesTest : AsyncSceneTest
         Require(count == mesh.InstanceCount && data.Length == count * Stride, "Incorrect rock, pile or beach allocation.");
         for (int slot = 0; slot < CoastalImpactGpu.SpraySlots; slot++)
             foreach (var rock in Sites.Where(c => c.Kind == CoastalImpactKind.Rock))
-                CheckPanels(data, rock.Position.X, slot, [0, 1, 2, 3, 4]);
+                CheckPanels(data, rock.Position.X, slot, [0, 1, 2, 3, 4, 5]);
         CheckPanels(data, Sites[2].Position.X, 0, []);
         CheckPanels(data, Sites[3].Position.X, 0, []);
-        GD.Print($"Fixed shore batch with mist={mist}: {mesh.InstanceCount} instances, each rock slot has primary, three fringes and its tall column.");
+        GD.Print($"Fixed shore batch with mist={mist}: {mesh.InstanceCount} instances, each rock slot has primary, three fringes, its tall column and its cliff spume.");
     }
 
     private async Task CheckCompaction(Mesh quad)
@@ -53,11 +53,16 @@ public partial class ShoreFringeBatchesTest : AsyncSceneTest
             batch.Rebuild(Sites);
             await Drawn();
             await CheckAt(batch, owner, 0.0f, 6, [0], [0]);
-            await CheckAt(batch, owner, 0.55f, 6, [0, 1, 2, 3, 4], [0, 1]);
-            await CheckAt(batch, owner, 0.55f, 46, [0, 1, 2, 4], [0, 1]);
-            await CheckAt(batch, owner, 0.55f, 76, [0, 4], [0]);
-            await CheckAt(batch, owner, 3.0f, 6, [4], []);
-            await CheckAt(batch, owner, 3.40f, 6, [], []);
+            await CheckAt(batch, owner, 0.55f, 6, [0, 1, 2, 3, 4, 5], [0, 1]);
+            await CheckAt(batch, owner, 0.55f, 46, [0, 1, 2, 4, 5], [0, 1]);
+            await CheckAt(batch, owner, 0.55f, 76, [0, 4, 5], [0]);
+            await CheckAt(batch, owner, 3.0f, 6, [4, 5], []);
+            await CheckAt(batch, owner, 3.40f, 6, [5], []);
+            // For the 2.21 m strike in slot zero, the previous longest sheet ends at 3.51 s.
+            await CheckAt(batch, owner, 3.55f, 6, [5], [], tailVisible: true);
+            await CheckAt(batch, owner, 3.62f, 6, [5], [], tailVisible: false);
+            await CheckAt(batch, owner, 4.32f, 76, [5], []);
+            await CheckAt(batch, owner, 4.38f, 76, [], []);
         }
         using var compacted = owner.Multimesh;
         owner.Multimesh = null;
@@ -66,7 +71,7 @@ public partial class ShoreFringeBatchesTest : AsyncSceneTest
         await Drawn();
     }
 
-    private async Task CheckAt(CoastalSprayDrawIndirect batch, Surf owner, float age, float distanceM, int[] strong, int[] weak)
+    private async Task CheckAt(CoastalSprayDrawIndirect batch, Surf owner, float age, float distanceM, int[] strong, int[] weak, bool? tailVisible = null)
     {
         var mesh = owner.Multimesh.GetRid();
         float[] data = null;
@@ -84,19 +89,24 @@ public partial class ShoreFringeBatchesTest : AsyncSceneTest
         CheckPanels(data, Sites[2].Position.X, 1, []);
         CheckPanels(data, Sites[3].Position.X, 1, []);
         Require(!Panels(data, Sites[0].Position.X, 0).Contains(4), "A low-energy strike produced a tall column from drive alone.");
+        Require(!Panels(data, Sites[0].Position.X, 2).Contains(5), "A sub-threshold drive produced cliff spume.");
+        Require(!Panels(data, Sites[1].Position.X, 2).Contains(5), "A sub-threshold energy produced cliff spume.");
+        if (tailVisible.HasValue)
+            Require(Panels(data, Sites[1].Position.X, 0).Contains(5) == tailVisible.Value, "The lightly driven spume tail has the wrong lifetime.");
         GD.Print($"Vulkan fringe age {age:F2}s, eye {distanceM}m: strong [{string.Join(',', strong)}], weak [{string.Join(',', weak)}].");
     }
 
     private static void CheckPanels(float[] data, float x, int slot, int[] panels)
     {
         var actual = Panels(data, x, slot);
-        Require(actual.SequenceEqual(panels), $"x={x}, slot={slot}: expected [{string.Join(',', panels)}], got [{string.Join(',', actual)}].");
+        if (actual.Contains(5)) Require(actual[0] == 5, "The spume core must draw behind the water sheets at its own site.");
+        Require(actual.Order().SequenceEqual(panels), $"x={x}, slot={slot}: expected [{string.Join(',', panels)}], got [{string.Join(',', actual)}].");
     }
 
     private static int[] Panels(float[] data, float x, int slot) =>
         Enumerable.Range(0, data.Length / Stride).Select(i => i * Stride + Custom)
             .Where(i => data[i] == x && data[i + 2] == slot * CoastalSprayDrawCells.SheetCount)
-            .Select(i => (int)data[i + 3]).Order().ToArray();
+            .Select(i => (int)data[i + 3]).ToArray();
 
     private void Seed()
     {
@@ -107,11 +117,15 @@ public partial class ShoreFringeBatchesTest : AsyncSceneTest
         foreach (var cell in Sites)
         {
             var p = (Vector2I)cell.Position + Vector2I.One * (side / 2) + Vector2I.Down * (side * CoastalImpactGpu.SprayBands);
-            image.SetPixelv(p, new Color(Birth, 0, 1, cell == Sites[1] ? 0.22f : 3.27f));
+            image.SetPixelv(p, new Color(Birth, 0, 1, cell == Sites[1] ? 0.22f : 2.93f));
             image.SetPixelv(p + Vector2I.Down * side, new Color(-0.7f, 1, 4, 0));
         }
         var lowEnergy = (Vector2I)Sites[0].Position + Vector2I.One * (side / 2);
         image.SetPixelv(lowEnergy, new Color(Birth, 0, 0.20f, 3.27f));
+        image.SetPixelv(lowEnergy + Vector2I.Right * 4, new Color(Birth, 0, 0.79f, 2.21f));
+        var thirdSlot = Vector2I.Down * (2 * side * CoastalImpactGpu.SprayBands);
+        image.SetPixelv(lowEnergy + thirdSlot, new Color(Birth, 0, 1.0f, 1.44f));
+        image.SetPixelv(lowEnergy + thirdSlot + Vector2I.Right * 4, new Color(Birth, 0, 0.37f, 2.93f));
         var pixels = image.GetData();
         RenderingServer.CallOnRenderThread(Callable.From(() =>
         {

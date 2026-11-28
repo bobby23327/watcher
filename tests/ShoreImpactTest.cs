@@ -45,6 +45,7 @@ public partial class ShoreImpactTest : AsyncSceneTest
             await CheckRockLaps();
             await CheckMaturingCrest();
             await CheckTravellingRockFace();
+            await CheckSpumeSlotPriority();
         }
         await DrawFrame();
         GD.Print("Coastal impacts passed crest, exposure, cooldown, overlapping spray histories, resurvey and clock reset checks.");
@@ -254,6 +255,62 @@ public partial class ShoreImpactTest : AsyncSceneTest
         Check(Read(Exposed).B == 0 && ReadSpray(Exposed).SequenceEqual(retained),
             "A forward rendering gap reset airborne spray that ages on the wave clock.");
         await Step(TroughHeight, CrestHeight);
+    }
+
+    private async Task CheckSpumeSlotPriority()
+    {
+        ConfigureWater();
+        var rocks = Enumerable.Range(0, 3).Select(i => Exposed with { Position = Exposed.Position + i * Vector2.Right }).ToArray();
+        _field.Rebuild(rocks);
+        _clock = 10;
+        await Step(0, 0, activity: 0);
+        await Step(0, 0);
+        float arrival = _clock + ProbeStep;
+        var tail = new Color(arrival - 3.55f, 0, 0.79f, 2.21f);
+        var active = new Color(arrival - 0.35f, 0, 1, 3.27f);
+        await SeedSpumeSlots(rocks, tail, active, arrival);
+        await Step(TroughHeight, CrestHeight);
+        Check(rocks.All(rock => Read(rock).R == arrival), "Every test site must receive the incoming crest.");
+        var free = ReadSpray(rocks[0]);
+        Check(free[0].Contact == tail && free[1].Contact.R == arrival && free[2].Contact == active,
+            "An optional spume tail was displaced despite a free slot.");
+        var full = ReadSpray(rocks[1]);
+        Check(full[0].Contact.R == arrival && full.Skip(1).All(slot => slot.Contact == active),
+            "An optional spume tail denied the next strike or displaced active spray.");
+        var landed = ReadSpray(rocks[2]);
+        Check(landed[0].Contact == tail && landed.Skip(1).All(slot => slot.Contact == active) && ReadLanding(rocks[2]).A > 0,
+            "A crowded rock truncated its landing ripples or mist to make room for spray.");
+        GD.Print("Crowded rock histories preferred the free slot, yielded only the optional spume tail, and preserved an active landing.");
+    }
+
+    private async Task SeedSpumeSlots(CoastalImpactCell[] rocks, Color tail, Color active, float arrival)
+    {
+        const int side = CoastalImpactGpu.Side, height = CoastalImpactGpu.SprayHeight;
+        var first = Texel(rocks[0]);
+        using var strip = Image.CreateEmpty(rocks.Length, height, false, Image.Format.Rgbaf);
+        strip.Fill(Colors.Transparent);
+        for (int x = 0; x < rocks.Length; x++)
+        for (int slot = 0; slot < CoastalImpactGpu.SpraySlots; slot++)
+        {
+            if (x == 0 && slot == 1) continue;
+            strip.SetPixel(x, first.Y + slot * side * CoastalImpactGpu.SprayBands, slot == 0 ? tail : active);
+        }
+        strip.SetPixel(2, first.Y + CoastalImpactGpu.SprayLandingStart, new Color(0, 0, 0, arrival - 0.1f));
+        var bytes = strip.GetData();
+        var uploaded = new TaskCompletionSource<Error>(TaskCreationOptions.RunContinuationsAsynchronously);
+        RenderingServer.CallOnRenderThread(Callable.From(() =>
+        {
+            var device = RenderingServer.GetRenderingDevice();
+            using var format = new RDTextureFormat { Width = (uint)rocks.Length, Height = height,
+                Format = RenderingDevice.DataFormat.R32G32B32A32Sfloat, UsageBits = RenderingDevice.TextureUsageBits.CanCopyFromBit };
+            using var view = new RDTextureView();
+            var source = device.TextureCreate(format, view, [bytes]);
+            var status = device.TextureCopy(source, _field.SprayHistory.TextureRdRid, Vector3.Zero,
+                new Vector3(first.X, 0, 0), new Vector3(rocks.Length, height, 1), 0, 0, 0, 0);
+            device.FreeRid(source);
+            uploaded.SetResult(status);
+        }));
+        Check(await uploaded.Task == Error.Ok, "Could not initialize crowded coastal history slots.");
     }
 
     private async Task CheckWindSeaLaunch()

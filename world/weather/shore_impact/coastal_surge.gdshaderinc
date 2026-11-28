@@ -41,6 +41,11 @@ const int TALL_SPRAY_PANEL = 4;
 const vec2 TALL_SPRAY_DRIVE_M = vec2(1.10, 2.60);
 const vec2 TALL_SPRAY_ENERGY = vec2(0.33, 0.78);
 const vec2 TALL_SPRAY_DELAY_S = vec2(0.07, 0.22);
+const int CLIFF_SPUME_PANEL = 5;
+const vec2 CLIFF_SPUME_DRIVE_M = vec2(1.45, 3.00);
+const vec2 CLIFF_SPUME_ENERGY = vec2(0.38, 0.80);
+const vec2 CLIFF_SPUME_DELAY_S = vec2(0.16, 0.28);
+const vec2 CLIFF_SPUME_END_S = vec2(2.88, 4.36);
 const vec2 FRINGE_MID_RANGE_M = vec2(43.0, 70.0);
 const vec2 FRINGE_NEAR_RANGE_M = vec2(17.0, 32.0);
 const float FRINGE_MAX_DELAY_S = 0.46;
@@ -181,7 +186,35 @@ float tall_spray_duration(vec4 contact, float seed) {
     return mix(1.40, 2.75, power) * mix(0.90, 1.12, seed);
 }
 
-float spray_retention(vec4 contact, bool pile) {
+float cliff_spume_power(vec4 contact) {
+    return smoothstep(CLIFF_SPUME_DRIVE_M.x, CLIFF_SPUME_DRIVE_M.y, contact.w)
+        * smoothstep(CLIFF_SPUME_ENERGY.x, CLIFF_SPUME_ENERGY.y, contact.z);
+}
+
+float cliff_spume_weight(vec4 contact, float base_seed) {
+    float power = cliff_spume_power(contact);
+    return power * mix(mix(0.82, 1.0, base_seed), 1.0, power);
+}
+
+float cliff_spume_delay(float base_seed) {
+    return mix(CLIFF_SPUME_DELAY_S.x, CLIFF_SPUME_DELAY_S.y, base_seed);
+}
+
+float cliff_spume_end(float power) {
+    return mix(CLIFF_SPUME_END_S.x, CLIFF_SPUME_END_S.y, power);
+}
+
+float cliff_spume_duration(vec4 contact, float base_seed) {
+    // Later launches reach the same dissipation time, so a slot need only reserve the actual tail.
+    return cliff_spume_end(cliff_spume_power(contact)) - cliff_spume_delay(base_seed);
+}
+
+float cliff_spume_retention(vec4 contact) {
+    float power = cliff_spume_power(contact);
+    return power > 0.0 ? cliff_spume_end(power) : 0.0;
+}
+
+float protected_spray_retention(vec4 contact, bool pile) {
     if (pile) return spray_duration(SPRAY_RING, contact.z, 0.0, 0.0);
     float end = spray_duration(SPRAY_COLUMN, contact.z, 0.0, 1.0);
     if (fringe_visibility(1, 0.0, contact) > 0.0)
@@ -194,6 +227,11 @@ float spray_retention(vec4 contact, bool pile) {
         return end;
     float scale = surge_scale(contact.w);
     return max(end, MAX_FLANK_DELAY_S + spray_duration(SURGE_LEAD, contact.z, scale, 1.0));
+}
+
+float spray_retention(vec4 contact, bool pile) {
+    float protected_end = protected_spray_retention(contact, pile);
+    return pile ? protected_end : max(protected_end, cliff_spume_retention(contact));
 }
 
 float spray_detail_weight(int part, float meters, float energy) {

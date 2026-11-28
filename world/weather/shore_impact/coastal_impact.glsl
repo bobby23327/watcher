@@ -310,22 +310,30 @@ vec2 launch_conditions(Cell cell, vec2 surface, IncomingWave incoming, float ene
     return vec2(depth, impulse_m * sqrt(energy) * depth_gain);
 }
 
-void preserve_spray(Cell cell, ivec2 pixel, vec4 hit, IncomingWave incoming, vec2 launch) {
+int available_spray_slot(ivec2 pixel, bool pile) {
+    int spume_tail = -1;
     for (int slot = 0; slot < SPRAY_HISTORY_SLOTS; slot++) {
-        ivec2 address = spray_record_pixel(pixel, slot, 0);
-        vec4 previous = imageLoad(spray_history, address);
-        // A closely spaced crest can renew surface foam while all airborne bursts are still visible.
-        if (previous.z > 0.0 && sea.clock - previous.x < spray_retention(previous, cell.kind == PILE)) continue;
+        vec4 previous = imageLoad(spray_history, spray_record_pixel(pixel, slot, 0));
+        float age = sea.clock - previous.x;
+        if (previous.z > 0.0 && age < protected_spray_retention(previous, pile)) continue;
         float returned = imageLoad(spray_history, spray_landing_pixel(pixel, slot)).w;
         float linger = max(SURGE_LANDING_RIPPLES_S, landing_mist_duration(surge_scale(previous.w)));
         if (returned > 0.0 && sea.clock >= returned && sea.clock - returned < linger) continue;
-        imageStore(spray_history, address, vec4(hit.xyz, launch.y));
-        imageStore(spray_history, spray_alignment_pixel(pixel, slot), vec4(0.0));
-        imageStore(spray_history, spray_landing_pixel(pixel, slot), vec4(0.0));
-        imageStore(spray_history, spray_record_pixel(pixel, slot, 1),
-            vec4(incoming.along, incoming.incidence, launch.x, cell.kind == ISOLATED_ROCK ? 1.0 : 0.0));
-        return;
+        if (previous.z <= 0.0 || pile || age >= cliff_spume_retention(previous)) return slot;
+        // A fading plume yields only if all the other slots are occupied.
+        if (spume_tail < 0) spume_tail = slot;
     }
+    return spume_tail;
+}
+
+void preserve_spray(Cell cell, ivec2 pixel, vec4 hit, IncomingWave incoming, vec2 launch) {
+    int slot = available_spray_slot(pixel, cell.kind == PILE);
+    if (slot < 0) return;
+    imageStore(spray_history, spray_record_pixel(pixel, slot, 0), vec4(hit.xyz, launch.y));
+    imageStore(spray_history, spray_alignment_pixel(pixel, slot), vec4(0.0));
+    imageStore(spray_history, spray_landing_pixel(pixel, slot), vec4(0.0));
+    imageStore(spray_history, spray_record_pixel(pixel, slot, 1),
+        vec4(incoming.along, incoming.incidence, launch.x, cell.kind == ISOLATED_ROCK ? 1.0 : 0.0));
 }
 
 void clear_strikes(ivec2 pixel) {

@@ -109,11 +109,13 @@ vec3 flight(vec3 initial, vec3 terminal, float drag, float age) {
 #include "res://world/weather/shore_impact/coastal_spray_mist.gdshaderinc"
 #include "res://world/weather/shore_impact/coastal_spray_detail.gdshaderinc"
 #include "res://world/weather/shore_impact/coastal_tall_spray.gdshaderinc"
+#include "res://world/weather/shore_impact/coastal_cliff_spume.gdshaderinc"
 
 bool surge_sheet() { return lane == SURGE_LEAD || lane == SURGE_FLANK; }
 bool water_sheet() { return lane == SPRAY_COLUMN || surge_sheet() || lane == SURGE_FOAM_CARD; }
 
 vec2 sheet_size() {
+    if (is_cliff_spume()) return vec2(cliff_spume_size());
     if (is_tall_spray()) return tall_sheet_size();
     if (lane >= SURGE_LEAD) return surge_dimensions();
     float narrow = smoothstep(0.20, 0.79, seed + 0.16 * abs(shore_alignment.x));
@@ -122,6 +124,7 @@ vec2 sheet_size() {
 }
 
 vec3 column_offset(vec2 uv, vec3 outward, mat3 frame, vec3 wind, float age) {
+    if (is_cliff_spume()) return cliff_spume_offset(uv, outward, frame, wind, age);
     if (is_tall_spray()) return tall_jet_offset(uv, outward, frame, wind, age);
     vec2 plane = vec2(uv.x - 0.5, ATLAS_WATERLINE_V - uv.y);
     vec2 size = sheet_size();
@@ -215,8 +218,18 @@ SheetPose position_sheet(vec3 origin, vec3 outward, inout mat3 frame, vec3 wind,
         coast = corrected;
     }
     float clearance = offset.y;
-    if (use_spray_history && clearance < FULL_CONTACT_HEIGHT_M)
-        clearance = coast.y - spray_water_height(coast.xz);
+    bool draining_spume = is_cliff_spume() && uv.y > 0.55;
+    if (use_spray_history && (clearance < FULL_CONTACT_HEIGHT_M || draining_spume)) {
+        float water = spray_water_height(coast.xz);
+        if (draining_spume) {
+            float foot = smoothstep(0.55, 0.94, uv.y) * smoothstep(0.35, 0.75, life);
+            float root_y = (coast_from_world * vec4(origin, 1.0)).y;
+            float drain = foot * clamp(water - root_y, -3.0, 3.0);
+            point += inverse(mat3(coast_from_world)) * vec3(0.0, drain, 0.0);
+            coast.y += drain;
+        }
+        clearance = coast.y - water;
+    }
     return SheetPose(uv, point, coast, clearance);
 }
 
@@ -242,6 +255,12 @@ SprayInstance spray_instance(vec4 custom, int slot, int card, int panel) {
     ivec2 pixel = ivec2(floor(custom.xy + float(SPRAY_FIELD_SIDE) * 0.5));
     SprayStrike strike = read_spray_strike(custom, pixel, slot);
     float variation = use_spray_history ? spray_seed(pixel, strike.contact.x) : fract(custom.w + spray_seed(ivec2(0), strike.contact.x));
+    if (panel == CLIFF_SPUME_PANEL) {
+        float elapsed = impact_clock - strike.contact.x - cliff_spume_delay(variation);
+        float phase = clamp(elapsed / cliff_spume_duration(strike.contact, variation), 0.0, 1.0);
+        return SprayInstance(strike, variation, cliff_spume_form(variation, strike.shore), cliff_spume_site_scale(strike.shore),
+                elapsed, phase, vec2(0.0), vec4(0.0));
+    }
     if (panel == TALL_SPRAY_PANEL) {
         variation = tall_spray_seed(variation);
         int tall_form = TALL_SPRAY_FORM_BASE + int(variation * float(TALL_SPRAY_FORMS));
@@ -311,7 +330,7 @@ vec3 lapping_column_origin(vec3 origin, vec3 outward, float drive_m) {
 
 vec2 sheet_alignment(SprayInstance strike, int panel) {
     float along = strike.record.shore.x;
-    if (panel == TALL_SPRAY_PANEL) return vec2(along, strike.record.contact.w);
+    if (panel == TALL_SPRAY_PANEL || panel == CLIFF_SPUME_PANEL) return vec2(along, strike.record.contact.w);
     if (lane != SPRAY_COLUMN) return vec2(along, dot(strike.aligned_outward, strike.aligned_outward));
     // Columns use the curtain alignment channel for their own projected size.
     if (panel == 0) return vec2(along, 1.0);
@@ -320,6 +339,7 @@ vec2 sheet_alignment(SprayInstance strike, int panel) {
 }
 
 vec4 spray_nozzle(vec3 origin, vec3 outward, SprayInstance strike, int panel) {
+    if (panel == CLIFF_SPUME_PANEL) return vec4(cliff_spume_base(origin, outward), 1.0);
     if (panel == TALL_SPRAY_PANEL) return vec4(tall_jet_origin(origin, outward), 1.0);
     if (panel > 0) return fringe_contact(origin, outward, panel, strike.seed, strike.record.contact.w, strike.record.shore.x);
     if (lane == SPRAY_COLUMN) origin = lapping_column_origin(origin, outward, strike.record.contact.w);
@@ -371,8 +391,10 @@ SprayDrawPose project_spray(vec3 origin, vec3 outward, SprayInstance strike, ino
         MistPose mist = lane == SURGE_VEIL ? landing_mist(origin, outward, wind, strike.age) : impact_mist(origin, outward, wind, strike.age);
         return project_mist(mist, mesh_uv, frame, view, projection, inv_projection);
     }
-    if (lane == SPRAY_COLUMN)
-        frame = water_card_frame(origin + WORLD_UP * column_pivot_height(sheet_size().y), outward, float(lane), inv_view, projection);
+    if (lane == SPRAY_COLUMN) {
+        float pivot = is_cliff_spume() ? 0.38 * cliff_spume_size() : column_pivot_height(sheet_size().y);
+        frame = water_card_frame(origin + WORLD_UP * pivot, outward, float(lane), inv_view, projection);
+    }
     else if (lane == SPRAY_RING) frame = mat3(1.0);
     else if (!surge_sheet()) frame = spray_frame(inv_view[2].xyz, outward);
     SheetPose pose = position_sheet(origin, outward, frame, wind, strike.age, mesh_uv, inv_view, projection);
@@ -438,7 +460,8 @@ void vertex() {
         vec3 origin = spray_origin(source.base, MODEL_MATRIX[1].xyz, strike);
         float distance_m = distance(INV_VIEW_MATRIX[3].xyz, origin);
         part_weight = source.weight * spray_part_weight(distance_m, strike.record.contact);
-        if (panel == TALL_SPRAY_PANEL) part_weight *= tall_spray_opacity * tall_spray_weight(strike.record.contact, seed);
+        if (panel == CLIFF_SPUME_PANEL) part_weight = source.weight * cliff_spume_opacity * cliff_spume_weight(strike.record.contact, seed);
+        else if (panel == TALL_SPRAY_PANEL) part_weight *= tall_spray_opacity * tall_spray_weight(strike.record.contact, seed);
         else if (panel > 0) part_weight *= fringe_visibility(panel, distance_m, strike.record.contact);
         if (strength > 0.0 && part_weight > 0.0 && strike.age >= 0.0 && life < 1.0 && spray_activity > 0.0) {
             vec3 outward = emission_normal(strike.aligned_outward, source.outward);
@@ -446,10 +469,11 @@ void vertex() {
             origin = nozzle.xyz;
             part_weight *= nozzle.w;
             vec2 uv = surge_sheet() ? surge_cutout_uv(VERTEX_ID % SHEET_VERTEX_COUNT) : (lane == SPRAY_COLUMN ? UV : UV2);
-            if (panel == TALL_SPRAY_PANEL) uv = tall_mesh_uv(VERTEX_ID);
+            bool square_card = panel == TALL_SPRAY_PANEL || panel == CLIFF_SPUME_PANEL;
+            if (square_card) uv = square_spray_uv(VERTEX_ID);
             SprayDrawPose pose = project_spray(origin, outward, strike, uv, VERTEX_ID, source.custom.xy, VIEW_MATRIX, INV_VIEW_MATRIX, PROJECTION_MATRIX, INV_PROJECTION_MATRIX);
             UV = uv;
-            if (panel != TALL_SPRAY_PANEL && (water_sheet() || lane == SURGE_WATER_BODY))
+            if (!square_card && (water_sheet() || lane == SURGE_WATER_BODY))
                 UV2.x = crest_lace_layer(source.custom.xy, strike.record.contact.x, lane == SURGE_FOAM_CARD ? card : panel + int(lane == SURGE_FLANK));
             sheet_frame = pose.frame;
             spray_uv_or_mist_radii = sheet_or_volume_coordinates(pose.uv_or_radii, origin, distance_m, strike.record.contact, source.custom);
@@ -761,6 +785,17 @@ float spray_contact_alpha() {
     return water * smoothstep(SHORE_SOFT_CONTACT_M.x, SHORE_SOFT_CONTACT_M.y, gap);
 }
 
+float cliff_spume_coverage(float thickness, vec2 screen, float view_z, mat4 inv_projection) {
+    float alpha = (1.0 - exp(-SPUME_EXTINCTION * thickness * part_weight * spray_activity)) * cliff_spume_root_fade(spray_uv());
+    if (alpha < MIN_SPRAY_ALPHA) discard;
+    vec4 contact = spray_contact_or_mist_center;
+    alpha *= smoothstep(-0.08, 0.48, contact.w) * smoothstep(-0.04, 0.95, spray_land_gap(contact.xyz));
+#ifndef COASTAL_HALF_PASS
+    alpha *= smoothstep(0.0, 1.10, view_z - spray_opaque_hit(screen, inv_projection).z);
+#endif
+    return alpha;
+}
+
 float sheet_coverage(vec2 screen, vec3 view_point, vec3 view, mat4 inv_projection, float lace_layer, out SheetSample sheet) {
     vec2 uv = spray_uv();
     if (surge_sheet() && (any(lessThan(uv, vec2(0))) || any(greaterThan(uv, vec2(1))))) discard;
@@ -860,6 +895,19 @@ void fragment() {
         EMISSION = ALBEDO * coastal_sky_fill * mix(0.37, 1.05, 0.5 + 0.5 * dot(NORMAL, sky_up)) * mix(0.65, 1.0, body.positive.y);
         positive_light = vec4(body.positive, body.foam);
         negative_light = vec4(body.negative, 0.0);
+    } else if (is_cliff_spume()) {
+        vec4 volume = cliff_spume_sample(spray_uv());
+        ALPHA = cliff_spume_coverage(volume.r, SCREEN_UV, VERTEX.z, INV_PROJECTION_MATRIX);
+        vec2 slope = 2.0 * volume.gb - 1.0;
+        NORMAL = normalize(sheet_frame * vec3(slope, sqrt(max(0.015, 1.0 - dot(slope, slope)))));
+        float open = volume.a;
+        float core = smoothstep(0.12, 0.84, volume.r) * (1.0 - open);
+        ALBEDO = mix(vec3(0.96, 0.98, 0.99), vec3(0.68, 0.80, 0.83), core);
+        float skylight = dot(coastal_sky_fill, vec3(0.2126, 0.7152, 0.0722));
+        vec3 fill = mix(coastal_sky_fill, vec3(skylight), 0.16 + 0.16 * open);
+        EMISSION = ALBEDO * fill * mix(0.43, 1.17, open);
+        positive_light = vec4(open, volume.r, 0.0, 0.0);
+        negative_light = vec4(0.0);
     } else {
         ALPHA = airborne_surface(SCREEN_UV, FRAGCOORD.xyz, VERTEX, VIEW, INV_PROJECTION_MATRIX, INV_VIEW_MATRIX, VIEW_MATRIX, PROJECTION_MATRIX, UV2.x, sheet, mist, depth);
         if (water_sheet()) NORMAL = relit_spray_normal(sheet.normal);
@@ -907,6 +955,7 @@ void light() {
         float scatter = dot(axis * axis, mix(negative_light.rgb, positive_light.rgb, step(vec3(0.0), axis)));
         shading = mix(shading, vec3(scatter), 0.64 * positive_light.w);
         SPECULAR_LIGHT += LIGHT_COLOR * ATTENUATION * breaker_reflection(NORMAL, VIEW, LIGHT, positive_light.w);
-    } else shading = scattered_spray_light(NORMAL, VIEW, LIGHT, ALPHA, LIGHT_IS_DIRECTIONAL, mat3(VIEW_MATRIX));
+    } else if (is_cliff_spume()) shading = cliff_spume_light(NORMAL, VIEW, LIGHT, positive_light.x, positive_light.y);
+    else shading = scattered_spray_light(NORMAL, VIEW, LIGHT, ALPHA, LIGHT_IS_DIRECTIONAL, mat3(VIEW_MATRIX));
     DIFFUSE_LIGHT += LIGHT_COLOR * ATTENUATION * shading / PI;
 }

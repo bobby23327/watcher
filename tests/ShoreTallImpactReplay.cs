@@ -16,22 +16,18 @@ public partial class ShoreTallImpactReplay : ShoreSprayViewTest
     private Surf _surf;
     private ShaderMaterial _material;
     private Vector3 _root, _outward;
-    private float Clock => (float)_material.GetShaderParameter("impact_clock");
+    protected float Clock => (float)_material.GetShaderParameter("impact_clock");
 
     protected override async Task RunTest()
     {
         SetUpPatrol();
         try
         {
-            _eye = PatrolSea.GetViewport().GetCamera3D();
-            _surf = PatrolSea.GetNode<Surf>("Surf");
-            _surf.Resolution = Surf.SprayResolution.Full;
-            _material = (ShaderMaterial)_surf.MaterialOverride;
+            BindPatrolSpray();
+            // Compare the existing liquid columns with and without their tall sheet at the same wave age.
+            _material.SetShaderParameter("cliff_spume_opacity", 0f);
             if (_capture || _film) Directory.CreateDirectory(ProjectSettings.GlobalizePath(Folder));
             var hit = await AwaitStrike();
-            _root = PatrolSea.ToGlobal(new(hit.Cell.Position.X, hit.Event.G + PatrolSea.TideLevel, hit.Cell.Position.Y));
-            _outward = PatrolSea.GlobalBasis * new Vector3(hit.Cell.Outward.X, 0, hit.Cell.Outward.Y);
-            GD.Print($"Tall patrol rock {hit.Cell.Position}, birth {hit.Event.R:F3}, drive {hit.Event.A:F2}m, energy {hit.Event.B:F3}, launch {_root}.");
             SetShot(false);
             if (_film) await Record(hit.Event.R, PeakAge);
             await Advance(hit.Event.R + PeakAge);
@@ -45,7 +41,21 @@ public partial class ShoreTallImpactReplay : ShoreSprayViewTest
         Quit();
     }
 
-    private async Task<ShoreStormBreaker> AwaitStrike()
+    protected Camera3D PatrolEye => _eye;
+    protected Surf PatrolSpray => _surf;
+    protected ShaderMaterial ImpactMaterial => _material;
+    protected Vector3 StrikeRoot => _root;
+    protected Vector3 StrikeOutward => _outward;
+
+    protected void BindPatrolSpray()
+    {
+        _eye = PatrolSea.GetViewport().GetCamera3D();
+        _surf = PatrolSea.GetNode<Surf>("Surf");
+        _surf.Resolution = Surf.SprayResolution.Full;
+        _material = (ShaderMaterial)_surf.MaterialOverride;
+    }
+
+    private protected async Task<ShoreStormBreaker> AwaitStrike()
     {
         var history = (Texture2D)_material.GetShaderParameter("coastal_spray_history");
         var bank = PatrolSea.ImpactCells.Where(c => c.Position.DistanceSquaredTo(WindwardBank) < 100).ToArray();
@@ -53,12 +63,17 @@ public partial class ShoreTallImpactReplay : ShoreSprayViewTest
         {
             await Frame(); await Frame(); await Frame();
             var hit = ShoreStormBreaker.Find(history, bank, Clock, 0, 0.18f, 2.60f, float.PositiveInfinity, 0.78f);
-            if (hit.HasValue) return hit.Value;
+            if (!hit.HasValue) continue;
+            var strike = hit.Value;
+            _root = PatrolSea.ToGlobal(new(strike.Cell.Position.X, strike.Event.G + PatrolSea.TideLevel, strike.Cell.Position.Y));
+            _outward = PatrolSea.GlobalBasis * new Vector3(strike.Cell.Outward.X, 0, strike.Cell.Outward.Y);
+            GD.Print($"Patrol rock {strike.Cell.Position}, birth {strike.Event.R:F3}, drive {strike.Event.A:F2}m, energy {strike.Event.B:F3}, launch {_root}.");
+            return strike;
         }
         throw new InvalidOperationException("No energetic rock strike reached the windward bank.");
     }
 
-    private void SetShot(bool oblique)
+    protected void SetShot(bool oblique)
     {
         var tangent = Vector3.Up.Cross(_outward);
         var aim = _root + Vector3.Up * (oblique ? 2.65f : 2.25f);
@@ -120,7 +135,7 @@ public partial class ShoreTallImpactReplay : ShoreSprayViewTest
         return (count, top);
     }
 
-    private async Task<Image> Still()
+    protected async Task<Image> Still()
     {
         for (int i = 0; i < 5; i++) await Frame();
         return SdrReferenceCapture.Read(Root);
@@ -137,13 +152,13 @@ public partial class ShoreTallImpactReplay : ShoreSprayViewTest
         }
     }
 
-    private async Task Advance(float target)
+    protected async Task Advance(float target)
     {
         for (int frame = 0; frame < 480 && Clock < target - 0.002f; ++frame) await Frame();
         if (Clock < target - 0.002f) throw new InvalidOperationException("The patrol wave clock stopped.");
     }
 
-    private void Freeze(bool value) { Paused = value; Engine.TimeScale = value ? 0 : 1; }
+    protected void Freeze(bool value) { Paused = value; Engine.TimeScale = value ? 0 : 1; }
 
     private static void Save(Image image, string name)
     {

@@ -7,6 +7,7 @@ internal sealed class CoastalSprayDraw : IDisposable
     private const int AfterSeaPriority = 2;
     private const int SurgeForms = 8, FramesPerSurge = 48, FramePixels = 192;
     private static readonly StringName TallSprayShapes = "tall_spray_shapes";
+    private static readonly StringName CliffSpumeVolume = "cliff_spume_volume";
     private static readonly StringName SkyFill = "coastal_sky_fill";
     private static readonly StringName MistLightDirection = "spray_mist_light_direction";
     private static readonly StringName NativeObserver = "native_crest_observer";
@@ -93,23 +94,29 @@ internal sealed class CoastalSprayDraw : IDisposable
             ?? throw new InvalidOperationException("Missing translucent crest spray textures.");
         if (lace.GetLayers() < 12) throw new InvalidOperationException("The coastal lip, jet and fan palettes require twelve spray shapes.");
         material.SetShaderParameter("crest_lace_variants", lace);
-        BindTallSprayShapes(material, lace);
+        BindSprayLayers(material, lace);
     }
 
-    private static void BindTallSprayShapes(ShaderMaterial material, TextureLayered reference)
+    private static void BindSprayLayers(ShaderMaterial material, TextureLayered reference)
     {
-        var shapes = ResourceLoader.Load<CompressedTexture2DArray>(AssetRoot + "art/tall_spray_shapes.png")
-            ?? throw new InvalidOperationException("The tall coastal spray shapes are missing.");
-        var size = new Vector2I(reference.GetWidth(), reference.GetHeight());
-        if (shapes.GetWidth() != size.X || shapes.GetHeight() != size.Y || shapes.GetLayers() != 8 || !shapes.HasMipmaps())
-            throw new InvalidOperationException($"Expected eight mipmapped {size} spray layers, got {shapes.GetLayers()} x {shapes.GetWidth()}x{shapes.GetHeight()}.");
+        var laceSize = new Vector2I(reference.GetWidth(), reference.GetHeight());
+        BindLayeredTexture(material, TallSprayShapes, "tall_spray_shapes.png", laceSize, 8);
+        BindLayeredTexture(material, CliffSpumeVolume, "cliff_spume.png", new(256, 256), 60);
+    }
+
+    private static void BindLayeredTexture(ShaderMaterial material, StringName input, string file, Vector2I size, int layers)
+    {
+        var texture = ResourceLoader.Load<CompressedTexture2DArray>(AssetRoot + "art/" + file)
+            ?? throw new InvalidOperationException($"Missing coastal spray array {file}.");
+        if (texture.GetWidth() != size.X || texture.GetHeight() != size.Y || texture.GetLayers() != layers || !texture.HasMipmaps())
+            throw new InvalidOperationException($"Expected {layers} mipmapped {size} layers in {file}, got {texture.GetLayers()} x {texture.GetWidth()}x{texture.GetHeight()}.");
         foreach (var uniform in material.Shader.GetShaderUniformList())
         {
-            if (uniform.AsGodotDictionary()["name"].AsStringName() != TallSprayShapes) continue;
-            material.SetShaderParameter(TallSprayShapes, shapes);
+            if (uniform.AsGodotDictionary()["name"].AsStringName() != input) continue;
+            material.SetShaderParameter(input, texture);
             return;
         }
-        throw new InvalidOperationException($"Missing {TallSprayShapes} in {material.Shader.ResourcePath}.");
+        throw new InvalidOperationException($"Missing {input} in {material.Shader.ResourcePath}.");
     }
 
     private static ArrayMesh Cutout()
@@ -165,7 +172,7 @@ internal sealed class CoastalSprayDraw : IDisposable
         _offscreen = new ShaderMaterial { RenderPriority = AfterSeaPriority,
             Shader = GD.Load<Shader>(AssetRoot + "coastal_spray_half.gdshader")
                 ?? throw new InvalidOperationException("The half-resolution coastal spray shader is missing.") };
-        BindTallSprayShapes(_offscreen, _spray.GetShaderParameter("crest_lace_variants").As<TextureLayered>());
+        BindSprayLayers(_offscreen, _spray.GetShaderParameter("crest_lace_variants").As<TextureLayered>());
         return _offscreen;
     }
 
