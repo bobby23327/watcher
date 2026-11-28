@@ -26,18 +26,9 @@ public partial class DebugCamera : Camera3D
     private const float MinimumIndoorFov = 28f;
     private const float MaximumIndoorFov = 92f;
     private const float LookRadiansPerPixel = 0.004f;
-    private const float FlyMetersPerSecond = 9f;
-    private const float FastMultiplier = 3.5f;
     private static readonly float PitchLimit = Mathf.DegToRad(86f);
-    private static readonly StringName LeftAction = "survey_left";
-    private static readonly StringName RightAction = "survey_right";
-    private static readonly StringName ForwardAction = "survey_forward";
-    private static readonly StringName BackAction = "survey_back";
-    private static readonly StringName RiseAction = "survey_rise";
-    private static readonly StringName DescendAction = "survey_descend";
-    private static readonly StringName FastAction = "survey_fast";
 
-    private enum CameraMode { Bookmark, Flight, Saved }
+    private enum CameraMode { Bookmark, Saved }
 
     private readonly OrbitClearance _clearance = new();
     private CoastalSubmersion _submersion;
@@ -51,7 +42,6 @@ public partial class DebugCamera : Camera3D
     private float _zoom = DefaultZoom;
 
     internal string ViewTitle { get; private set; }
-    internal bool IsFlying => _mode == CameraMode.Flight;
 
     public override void _Ready()
     {
@@ -93,21 +83,6 @@ public partial class DebugCamera : Camera3D
         ActivateAtCut();
     }
 
-    internal void FlyFrom(Camera3D source)
-    {
-        RequireBinding();
-        ArgumentNullException.ThrowIfNull(source);
-        if (!source.IsInsideTree() || source.GetViewport() != GetViewport())
-            throw new ArgumentException("The flight source must be in the same viewport.", nameof(source));
-        if (source != this) CopyPose(source);
-        if (source != this || !Current) ActivateAtCut();
-        _mode = CameraMode.Flight;
-        ViewTitle = "自由飞行";
-        _orbitPending = false;
-        SetDragging(false);
-        UpdatePhysicsProcessing();
-    }
-
     internal void InspectSaved(DebugCameraPose pose, string title)
     {
         RequireBinding();
@@ -123,15 +98,6 @@ public partial class DebugCamera : Camera3D
         SetDragging(false);
         UpdatePhysicsProcessing();
         ActivateAtCut();
-    }
-
-    private void CopyPose(Camera3D source)
-    {
-        GlobalTransform = source.GetCameraTransform();
-        Fov = source.Fov;
-        Near = source.Near;
-        Far = source.Far;
-        KeepAspect = source.KeepAspect;
     }
 
     private void ActivateAtCut()
@@ -160,10 +126,8 @@ public partial class DebugCamera : Camera3D
     internal bool HandleInput(InputEvent input)
     {
         if (!_inputEnabled || !Current || _mode == CameraMode.Saved) return false;
-        if (_mode == CameraMode.Bookmark && input is InputEventMouseButton button)
-            return HandleBookmarkButton(button);
-        if (input is not InputEventMouseMotion motion || (_mode == CameraMode.Bookmark && !_dragging))
-            return false;
+        if (input is InputEventMouseButton button) return HandleBookmarkButton(button);
+        if (input is not InputEventMouseMotion motion || !_dragging) return false;
         Turn(motion.ScreenRelative);
         return true;
     }
@@ -202,7 +166,7 @@ public partial class DebugCamera : Camera3D
     private void Turn(Vector2 pixels)
     {
         var turn = pixels * LookRadiansPerPixel;
-        if (_mode == CameraMode.Bookmark && !_point.Enclosed)
+        if (!_point.Enclosed)
         {
             _bearing -= turn.X;
             _pitch = Mathf.Clamp(_pitch + turn.Y, -PitchLimit, PitchLimit);
@@ -223,24 +187,11 @@ public partial class DebugCamera : Camera3D
         UpdatePhysicsProcessing();
     }
 
-    private void UpdatePhysicsProcessing() =>
-        SetPhysicsProcess(_inputEnabled && (_mode == CameraMode.Flight || _orbitPending));
+    private void UpdatePhysicsProcessing() => SetPhysicsProcess(_inputEnabled && _orbitPending);
 
     public override void _PhysicsProcess(double delta)
     {
-        if (!Current) return;
-        if (_mode == CameraMode.Flight) AdvanceFlight((float)delta);
-        else if (_orbitPending) ApplyOrbit();
-    }
-
-    private void AdvanceFlight(float delta)
-    {
-        var axis = Input.GetVector(LeftAction, RightAction, ForwardAction, BackAction);
-        float rise = Input.GetAxis(DescendAction, RiseAction);
-        if (axis == Vector2.Zero && rise == 0f) return;
-        var direction = GlobalBasis * new Vector3(axis.X, 0f, axis.Y) + Vector3.Up * rise;
-        float speed = FlyMetersPerSecond * (Input.IsActionPressed(FastAction) ? FastMultiplier : 1f);
-        GlobalPosition += direction.LimitLength() * (speed * delta);
+        if (Current && _orbitPending) ApplyOrbit();
     }
 
     private void ApplyOrbit()

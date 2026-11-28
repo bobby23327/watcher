@@ -4,7 +4,9 @@ using Godot;
 public partial class VoyageCoastDefinition : Resource
 {
     [Export] public string Id { get; set; } = "";
+    [Export] public string DisplayName { get; set; } = "";
     [Export] public string BeaconCallsign { get; set; } = "";
+    internal string IslandName => string.IsNullOrWhiteSpace(DisplayName) ? VoyageBeacon.ForCoast(this).Callsign : DisplayName;
     [Export] public Vector2 Center { get; set; }
     [Export] public Rect2 CoastalBounds { get; set; }
     [Export] public Vector2[] Shoreline { get; set; } = [];

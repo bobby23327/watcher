@@ -111,6 +111,7 @@ public partial class PatrolPlayer : SurveyWalker
     public override void _ExitTree()
     {
         if (_changingMount) return;
+        if (IsDebugFlying) ResetDebugFlight();
         CloseChestHooks();
         CloseHelmPanel();
         HandActions.Clear();
@@ -164,10 +165,10 @@ public partial class PatrolPlayer : SurveyWalker
     {
         _controlsEnabled = active;
         if (!active) CancelInteractions();
-        _storm?.SetControlled(active);
         _view.Reset();
         _controls.Reset();
-        if (!Piloting)
+        if (!IsDebugFlying) _storm?.SetControlled(active);
+        if (!Piloting && !IsDebugFlying)
         {
             ResetEyeHistory();
             PresentNeutral();
@@ -194,9 +195,10 @@ public partial class PatrolPlayer : SurveyWalker
     private void UpdateMovementProcessing()
     {
         bool seated = Piloting;
-        SetPhysicsProcess(_controlsEnabled || seated);
-        SetProcess(_controlsEnabled && !seated);
-        SetLoadBearing(_controlsEnabled && !seated);
+        bool walking = _controlsEnabled && !seated && !IsDebugFlying;
+        SetPhysicsProcess(_controlsEnabled || seated || IsDebugFlying);
+        SetProcess(walking);
+        SetLoadBearing(walking);
     }
 
     public override void _UnhandledInput(InputEvent input)
@@ -223,6 +225,11 @@ public partial class PatrolPlayer : SurveyWalker
 
     public override void _PhysicsProcess(double deltaSeconds)
     {
+        if (IsDebugFlying)
+        {
+            StepDebugFlight((float)deltaSeconds);
+            return;
+        }
         if (_interaction is { HasVoyage: false }) StepInteractions();
         float delta = (float)deltaSeconds;
         if (Piloting) StepHelm(delta);

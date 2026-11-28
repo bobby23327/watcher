@@ -5,6 +5,7 @@
 [resource]
 script = ExtResource("coast")
 Id = "watch_station"
+DisplayName = "守望主岛"
 BeaconCallsign = "WATCH"
 Center = Vector2(0, 0)
 CoastalBounds = Rect2(-160, -160, 320, 320)

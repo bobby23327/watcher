@@ -47,9 +47,10 @@ internal sealed partial class VoyageRuntime : Node3D
     internal VoyagePosition GlobalPlayerPosition => ChartPosition(_player.GlobalPosition);
     internal bool IsPlacing => _pending != null;
     private bool HasPatrolInput => _playerActive && !_player.DebugInputBlocked;
-    private PatrolPlayer OnFootPlayer => _player.Piloting ? null : _player;
+    private PatrolPlayer OnFootPlayer => _player.Piloting || _player.IsDebugFlying ? null : _player;
 
     internal VoyagePosition ChartPosition(Vector3 local) => _frame.ChartPosition(local);
+    internal Vector3 LocalPosition(Vector3 chart) => _frame.LocalPosition(chart);
 
     internal void Configure(Main main)
     {
@@ -160,7 +161,7 @@ internal sealed partial class VoyageRuntime : Node3D
         RebaseNear(_player.GlobalPosition);
         EnforcePlayerBounds();
         var playerGlobal = _frame.ChartPoint(Xz(_player.GlobalPosition));
-        if (_player.IsOnWall() && !_player.Piloting)
+        if (OnFootPlayer != null && _player.IsOnWall())
             _boundary.RecordContact(playerGlobal, _player.GlobalPosition.Y + RiderContactHeight, BoundaryRiderContact, -Xz(_player.GetWallNormal()));
         var velocity = _player.Piloting ? _boat.VelocityXZ : Xz(_player.Velocity);
         StreamUnderWay(playerGlobal, playerGlobal + velocity * ForecastSeconds, delta);

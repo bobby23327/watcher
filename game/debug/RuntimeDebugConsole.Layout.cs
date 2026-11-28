@@ -143,7 +143,7 @@ public partial class RuntimeDebugConsole
         _flightStrip.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.CenterTop);
         _flightStrip.OffsetTop = DockInset;
         _flightStrip.GrowHorizontal = Control.GrowDirection.Both;
-        AddReading(_flightStrip, "FlightHint", "自由飞行   WASD 移动   空格 / Q 升降   Shift 加速   ` 面板   F6 / Esc 返回", "Label");
+        AddReading(_flightStrip, "FlightHint", "自由飞行   WASD 移动   空格 / Q 升降   Shift 加速   ` 面板   F6 / Esc 就地退出", "Label");
     }
 
     private void RefreshHeader()

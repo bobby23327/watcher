@@ -19,6 +19,8 @@ public partial class RuntimeDebugConsoleTest : AsyncSceneTest
     private const int SettleTicks = 24;
     private const int SampleTicks = 8;
     private const int RestoreTimeoutMs = 20000;
+    private const int FlightTravelTicks = 360;
+    private static readonly Vector3 FlightDeparture = new(0f, 80f, 1020f);
     private static readonly Vector2 RebaseChartPoint = new(21f, 1150f);
     private readonly string _savePath = $"user://runtime-debug-test-{Guid.NewGuid():N}.json";
     private readonly string _settingsPath = $"user://runtime-debug-settings-{Guid.NewGuid():N}.cfg";
@@ -27,6 +29,8 @@ public partial class RuntimeDebugConsoleTest : AsyncSceneTest
     private PackedScene _patrolScene;
     private DebugCameraPose _savedShortcutPose;
     private PatrolPlayer Player => _game.Player;
+    private Node3D Keeper => Player.GetNode<Node3D>("Keeper");
+    private CollisionShape3D PlayerShape => Player.GetNode<CollisionShape3D>("Shape");
     private IslandClock Clock => _game.Station.Clock;
     private VoyageRuntime Voyage => _game.Voyage;
     private RuntimeDebugConsole Console => _game.DebugConsole
@@ -45,6 +49,9 @@ public partial class RuntimeDebugConsoleTest : AsyncSceneTest
             await CheckDiagnosticsLifecycle();
             await CheckFlightAndFocus();
             await CheckCameraShortcuts();
+            await CheckFlightStreaming();
+            await CheckIslandTeleport();
+            await CheckLocationMarker();
             await CheckHelmInput();
             await CheckCameraRebase();
             await CheckManualSaveAndReload();
@@ -234,14 +241,19 @@ public partial class RuntimeDebugConsoleTest : AsyncSceneTest
         Input.ActionPress(PlayerPatrol.Forward);
         try
         {
-            await CheckFlightContinuesAfterConsole(lens);
-            await CheckFlightStopsOnFocusLoss(lens);
+            await CheckFlightContinuesAfterConsole(Player.Lens);
+            await CheckFlightStopsOnFocusLoss(Player.Lens);
         }
         finally { Input.ActionRelease(PlayerPatrol.Forward); }
         Press(Key.Escape);
-        Require(!DockVisible() && Root.GetCamera3D() == lens, "Escape dismissed flight together with the dock.");
+        Require(!DockVisible() && Player.IsDebugFlying && Root.GetCamera3D() == Player.Lens,
+            "Escape dismissed flight together with the dock.");
+        var destination = Player.GlobalPosition;
         Press(Key.Escape);
-        Require(Root.GetCamera3D() == Player.Lens && !DockVisible(), "Exiting flight did not restore the patrol lens.");
+        Require(!Player.IsDebugFlying && Keeper.Visible && Player.GlobalPosition.IsEqualApprox(destination),
+            "Exiting flight did not restore the keeper at the flight destination.");
+        await Ticks(1);
+        Require(!PlayerShape.Disabled, "Exiting flight did not restore the player collision shape.");
     }
 
     private void CheckFlightToggle()
@@ -250,11 +262,11 @@ public partial class RuntimeDebugConsoleTest : AsyncSceneTest
         Press(Key.F6, ctrl: true);
         Require(Root.GetCamera3D() == Player.Lens && !DockVisible(), "Unassigned Ctrl+F6 toggled free flight.");
         Press(Key.F6);
-        Require(_game.DebugCamera.IsFlying && Root.GetCamera3D() == _game.DebugCamera &&
-            _game.DebugCamera.GlobalTransform.IsEqualApprox(playerPose) && !DockVisible(),
-            "F6 did not start free flight at the player view.");
+        Require(Player.IsDebugFlying && Root.GetCamera3D() == Player.Lens && _game.DebugCamera == null &&
+            Player.Lens.GlobalTransform.IsEqualApprox(playerPose) && !DockVisible() && !Keeper.Visible && !Player.BearsWeight,
+            "F6 did not switch the player to flight and hide the keeper.");
         Press(Key.F6);
-        Require(Root.GetCamera3D() == Player.Lens, "F6 did not return from flight to the player.");
+        Require(!Player.IsDebugFlying && Root.GetCamera3D() == Player.Lens, "F6 did not end player flight.");
         Press(Key.F6);
         Press(Key.Quoteleft);
         Press(Key.F6);
@@ -276,8 +288,11 @@ public partial class RuntimeDebugConsoleTest : AsyncSceneTest
     private async Task CheckFlightContinuesAfterConsole(Camera3D lens)
     {
         var start = lens.GlobalPosition;
+        var playerStart = Player.GlobalPosition;
         await Ticks(SampleTicks);
-        Require(!lens.GlobalPosition.IsEqualApprox(start), "The enabled flight camera did not read movement.");
+        var displacement = Player.GlobalPosition - playerStart;
+        Require(!displacement.IsZeroApprox() && (lens.GlobalPosition - start).IsEqualApprox(displacement) && PlayerShape.Disabled,
+            "Flight did not move the player and lens together with collision disabled.");
         Press(Key.Quoteleft);
         Console.ShowPanel(DebugWeatherPanel.Id);
         var paused = lens.GlobalTransform;
@@ -335,12 +350,15 @@ public partial class RuntimeDebugConsoleTest : AsyncSceneTest
 
     private async Task CaptureFlightShortcut()
     {
+        var source = _game.DebugCamera.GetCameraTransform();
         Press(Key.F6);
+        Require(Player.IsDebugFlying && Player.Lens.GlobalTransform.IsEqualApprox(source) &&
+            Player.EyePosition().IsEqualApprox(source.Origin), "Flight from a preset did not bring the player to its viewpoint.");
         Input.ActionPress(PlayerPatrol.Forward);
         try { await Ticks(SampleTicks); }
         finally { Input.ActionRelease(PlayerPatrol.Forward); }
         Press(Key.Quoteleft);
-        _savedShortcutPose = DebugCameraPose.Capture(_game.DebugCamera, _game.Station);
+        _savedShortcutPose = DebugCameraPose.Capture(Player.Lens, _game.Station);
         AssignShortcut("CtrlF6", "记录当前视角");
         Press(Key.Quoteleft);
         Press(Key.F6);
@@ -357,8 +375,105 @@ public partial class RuntimeDebugConsoleTest : AsyncSceneTest
     {
         var lens = _game.DebugCamera;
         var pose = DebugCameraPose.Capture(lens, _game.Station);
-        Require(Root.GetCamera3D() == lens && !lens.IsFlying && pose.StationTransform.IsEqualApprox(_savedShortcutPose.StationTransform) &&
+        Require(Root.GetCamera3D() == lens && !Player.IsDebugFlying && pose.StationTransform.IsEqualApprox(_savedShortcutPose.StationTransform) &&
             Mathf.IsEqualApprox(pose.Fov, _savedShortcutPose.Fov), "Ctrl+F6 did not restore the stored pose as a fixed view.");
+    }
+
+    private async Task CheckFlightStreaming()
+    {
+        var coast = Voyage.Chart.Coasts.Single(item => item.Id == "kittiwake");
+        var sectors = Voyage.GetNode<VoyageStreaming>("Sectors");
+        Require(!sectors.RequiredReady(coast.Center), "The remote coast was already installed before the flight.");
+        var origin = Voyage.Origin;
+        var local = FlightDeparture - new Vector3(origin.X, 0f, origin.Y);
+        Player.PlaceVoyager(local, Mathf.Pi, 0f, Vector3.Zero);
+        Press(Key.F6);
+        Input.ActionPress(PlayerPatrol.Forward);
+        Input.ActionPress("survey_fast");
+        try { await Ticks(FlightTravelTicks); }
+        finally
+        {
+            Input.ActionRelease(PlayerPatrol.Forward);
+            Input.ActionRelease("survey_fast");
+        }
+        Require(Voyage.Origin != origin && Voyage.GlobalPlayerPosition.Z > FlightDeparture.Z + 170f &&
+            Player.Lens.GlobalPosition.IsEqualApprox(Player.EyePosition()),
+            "Flying across the origin threshold did not move both the player and lens in chart space.");
+        await WaitForCoast(sectors, coast);
+        Press(Key.F6);
+    }
+
+    private async Task CheckIslandTeleport()
+    {
+        var sectors = Voyage.GetNode<VoyageStreaming>("Sectors");
+        var legacy = Voyage.Chart.Coasts.Single(island => island.Id == "legacy_watch");
+        var home = Voyage.Chart.Coasts.Single(island => island.Id == Voyage.Chart.HomeBerth.Id);
+        var boat = Voyage.ChartPosition(Voyage.Boat.GlobalPosition);
+        Require(!sectors.RequiredReady(legacy.Center), "The second remote coast was already installed before teleporting.");
+        TeleportTo(legacy);
+        await WaitForCoast(sectors, legacy);
+        var moored = Voyage.ChartPosition(Voyage.Boat.GlobalPosition);
+        Require(Mathf.IsEqualApprox((float)moored.X, (float)boat.X) && Mathf.IsEqualApprox((float)moored.Z, (float)boat.Z),
+            "Island teleport moved the moored boat on the chart.");
+        TeleportTo(home);
+        await Ticks(SampleTicks);
+        Require(Voyage.Origin == Vector2.Zero, "Returning to the home island did not rebase the voyage.");
+        Press(Key.F6);
+    }
+
+    private void TeleportTo(VoyageCoastDefinition island)
+    {
+        OpenLocationTags();
+        Require(ControlIn<HFlowContainer>("LocationTags").GetChildCount() == Voyage.Chart.Coasts.Count,
+            "The teleport panel does not list every charted island.");
+        Click(LocationTag(island.IslandName));
+        var position = Voyage.GlobalPlayerPosition;
+        Require(Player.IsDebugFlying && Root.GetCamera3D() == Player.Lens && !Keeper.Visible && !DockVisible() &&
+            Mathf.IsEqualApprox((float)position.X, island.Landing.X) && Mathf.IsEqualApprox((float)position.Z, island.Landing.Z) &&
+            position.Y > island.Landing.Y, "Island teleport did not move the player above the selected landing point in flight.");
+    }
+
+    private async Task CheckLocationMarker()
+    {
+        OpenLocationTags();
+        var marker = new DebugLocationMarker
+        {
+            LocationId = "test:ridge", Title = "测试山脊", Position = new(10f, 50f, 20f)
+        };
+        _game.Station.AddChild(marker);
+        await Ticks(SettleTicks);
+        marker.Position += Vector3.Up;
+        Click(LocationTag(marker.Title));
+        Require(Player.IsDebugFlying && Player.Lens.GlobalTransform.IsEqualApprox(marker.GlobalTransform),
+            "Teleporting to a live marker did not use its current transform.");
+        OpenLocationTags();
+        _game.Station.RemoveChild(marker);
+        marker.QueueFree();
+        await Ticks(SettleTicks);
+        Require(!ControlIn<HFlowContainer>("LocationTags").GetChildren().OfType<Button>().Any(tag => tag.Text == "测试山脊"),
+            "Unloading a map marker left its teleport tag registered.");
+        Press(Key.F6);
+        Press(Key.Quoteleft);
+    }
+
+    private void OpenLocationTags()
+    {
+        Press(Key.Quoteleft);
+        Console.ShowPanel(DebugCameraPanel.Id);
+    }
+
+    private Button LocationTag(string title) =>
+        ControlIn<HFlowContainer>("LocationTags").GetChildren().OfType<Button>().Single(tag => tag.Text == title);
+
+    private async Task WaitForCoast(VoyageStreaming sectors, VoyageCoastDefinition coast)
+    {
+        ulong started = Time.GetTicksMsec();
+        while (!sectors.RequiredReady(coast.Center))
+        {
+            if (Time.GetTicksMsec() - started >= RestoreTimeoutMs)
+                throw new TimeoutException($"Coast {coast.Id} did not install around the flying player.");
+            await Ticks(1);
+        }
     }
 
     private async Task CheckHelmInput()
@@ -368,7 +483,6 @@ public partial class RuntimeDebugConsoleTest : AsyncSceneTest
         await Ticks(SampleTicks);
         await CheckHeldInteractions(boat);
         boat.Release();
-        Press(Key.F6);
         Press(Key.Quoteleft);
         Input.ActionPress(PlayerPatrol.Forward);
         try
@@ -378,14 +492,17 @@ public partial class RuntimeDebugConsoleTest : AsyncSceneTest
                 "An open console applied throttle or stopped sampling the piloted hull.");
             Press(Key.Quoteleft);
             await Ticks(SampleTicks);
-            Require(_game.DebugCamera.IsFlying && Root.GetCamera3D() == _game.DebugCamera && Mathf.IsZeroApprox(boat.WakeInput.Throttle),
-                "Resuming flight passed movement input to the helm.");
-            Press(Key.Escape);
-            await Ticks(SampleTicks);
             Require(boat.WakeInput.Throttle > 0 && Root.GetCamera3D() == Player.Lens,
-                "Returning to the helm did not restore throttle and the player camera.");
+                "Closing the console did not restore throttle.");
+            Press(Key.F6);
+            await Ticks(SampleTicks);
+            Require(Player.IsDebugFlying && !Player.Piloting && Root.GetCamera3D() == Player.Lens &&
+                Mathf.IsZeroApprox(boat.WakeInput.Throttle), "Taking flight did not leave the helm and release throttle.");
+            Press(Key.Escape);
+            Require(!Player.IsDebugFlying && !Player.Piloting, "Exiting flight returned the player to the helm.");
         }
         finally { Input.ActionRelease(PlayerPatrol.Forward); }
+        Player.TakeHelm(boat.Seat, boat.GlobalRotation.Y, 0f);
     }
 
     private async Task CheckHeldInteractions(SurveyBoat boat)
@@ -520,7 +637,9 @@ public partial class RuntimeDebugConsoleTest : AsyncSceneTest
         } while (Voyage.IsPlacing);
         Console.ShowPanel(DebugCameraPanel.Id);
         var flight = ControlIn<Button>("Flight");
-        Require(flight.IsVisibleInTree() && !flight.Disabled, "The camera remained locked after placement.");
+        var teleport = LocationTag(Voyage.Chart.Coasts[0].IslandName);
+        Require(flight.IsVisibleInTree() && !flight.Disabled && teleport.IsVisibleInTree() && !teleport.Disabled,
+            "The camera or island teleport remained locked after placement.");
     }
 
     private void CheckExitSave()

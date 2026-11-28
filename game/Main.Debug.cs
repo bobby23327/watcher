@@ -5,6 +5,7 @@ using System.Linq;
 
 public partial class Main
 {
+    private const float IslandArrivalHeight = 24f;
     private bool _debugPanelOpen;
     private bool _debugCameraActive;
     private Control _debugMenuFocus;
@@ -15,18 +16,20 @@ public partial class Main
     internal RuntimeDebugConsole DebugConsole { get; private set; }
     internal DebugCamera DebugCamera { get; private set; }
     internal RuntimeDebugLog DebugLog { get; private set; }
+    internal DebugLocationRegistry DebugLocations { get; private set; }
     private bool CanUseDebugTools => DebugToolsEnabled && OS.IsDebugBuild();
     private bool CanAdjustWorld => _voyage?.IsPlacing != true;
     private bool CanOpenDebugTools => CanUseDebugTools && !_confirmRecovery.Visible &&
         _session is Session.Patrol or Session.PauseMenu;
     private bool CanSelectDebugView => CanOpenDebugTools && CanAdjustWorld && !_mouseCaptureSuspended;
-    private bool HasDebugControl => _debugPanelOpen || _debugCameraActive;
-    private bool DebugFlightActive => _debugCameraActive && IsInstanceValid(DebugCamera) && DebugCamera.IsFlying;
+    private bool HasDebugControl => _debugPanelOpen || _debugCameraActive || DebugFlightActive;
+    private bool DebugFlightActive => IsInstanceValid(Player) && Player.IsDebugFlying;
     private DebugCameraShortcuts CameraShortcuts => _debugShortcuts ??= new(DebugCameraShortcutsPath);
 
     private void BeginDebugTools()
     {
         if (!CanUseDebugTools) return;
+        DebugLocations = new();
         DebugLog = new RuntimeDebugLog();
         OS.AddLogger(DebugLog);
     }
@@ -40,6 +43,7 @@ public partial class Main
         if (IsInstanceValid(DebugCamera)) DebugCamera.TreeExiting -= OnDebugCameraExiting;
         DebugConsole = null;
         DebugCamera = null;
+        DebugLocations = null;
         _debugViewpoints = null;
         _debugMenuFocus = null;
         if (DebugLog == null) return;
@@ -157,12 +161,13 @@ public partial class Main
     private void BindConsolePanels(RuntimeDebugConsole console, IReadOnlyList<ObservationPoint> points)
     {
         var state = new DebugConsoleState(() => !CanAdjustWorld, DebugViewTitle, Station.Clock, Station.Ocean);
-        var cameras = new DebugCameraPanel.Commands(ReturnToPlayerView, StartDebugFlight, InspectViewpoint, () => DebugFlightActive);
+        var cameras = new DebugCameraPanel.Commands(ReturnToPlayerView, StartDebugFlight, InspectViewpoint,
+            TeleportToDebugLocation, () => DebugFlightActive);
         console.Bind(state, DebugLog, actions =>
         [
             ..DebugEnvironmentPanels.Register(Station, actions),
             DebugRenderPanel.Register(this, actions),
-            DebugCameraPanel.Register(points, ReadDebugStatus, cameras, actions),
+            DebugCameraPanel.Register(points, DebugLocations, ReadDebugStatus, cameras, actions),
             DebugCameraShortcutsPanel.Register(points, () => CameraShortcuts, CaptureDebugView, actions),
             DebugDiagnosticsPanel.Register(DebugLog, ReadDebugStatus)
         ]);
@@ -170,8 +175,8 @@ public partial class Main
 
     private string DebugViewTitle()
     {
-        if (!IsInstanceValid(DebugCamera) || !DebugCamera.Current) return "玩家镜头";
-        return DebugCamera.IsFlying && _debugPanelOpen ? "飞行已暂停 · 收起继续" : DebugCamera.ViewTitle;
+        if (DebugFlightActive) return _debugPanelOpen ? "飞行已暂停 · 收起继续" : "自由飞行";
+        return IsInstanceValid(DebugCamera) && DebugCamera.Current ? DebugCamera.ViewTitle : "玩家镜头";
     }
 
     private void BindDebugConsole(RuntimeDebugConsole console)
@@ -214,6 +219,7 @@ public partial class Main
         }
         EnsureDebugCamera();
         BeginDebugControl();
+        if (DebugFlightActive) Player.EndDebugFlight();
         DebugCamera.Inspect(point);
         SelectDebugCamera();
         DebugLog.RecordAction($"已切到机位 {point.Title}");
@@ -226,12 +232,55 @@ public partial class Main
         if (!DebugFlightActive)
         {
             var source = RequireCurrentLens();
-            EnsureDebugCamera();
-            BeginDebugControl();
-            DebugCamera.FlyFrom(source);
+            EnterDebugFlight(source, source.GetCameraTransform());
         }
         _debugPanelOpen = false;
-        SelectDebugCamera();
+        FinishDebugTransition();
+    }
+
+    private void EnterDebugFlight(Camera3D source, Transform3D view)
+    {
+        if (source != Player.Lens) _submersion.CameraRelocated(source);
+        BeginDebugControl();
+        Player.BeginDebugFlight(source, view);
+        _submersion.CameraRelocated(Player.Lens);
+        _debugCameraActive = false;
+    }
+
+    private void RegisterChartDebugLocations()
+    {
+        if (DebugLocations == null) return;
+        foreach (var island in _voyage.Chart.Coasts)
+            DebugLocations.Register(new($"island:{island.Id}", island.IslandName, () => IslandArrivalView(island)));
+    }
+
+    private Transform3D IslandArrivalView(VoyageCoastDefinition island)
+    {
+        var landing = island.Landing;
+        var facing = new Vector3(island.Center.X - landing.X, 0f, island.Center.Y - landing.Z);
+        var aim = facing.IsZeroApprox() ? Basis.FromEuler(new(0f, island.Heading, 0f)) : Basis.LookingAt(facing);
+        return new(aim, _voyage.LocalPosition(landing) + Vector3.Up * IslandArrivalHeight);
+    }
+
+    private void TeleportToDebugLocation(string id)
+    {
+        if (!CanSelectDebugView) return;
+        if (!DebugLocations.TryGet(id, out var location))
+        {
+            DebugLog.RecordAction($"传送地点已卸载：{id}", failed: true);
+            return;
+        }
+        var view = location.ResolveView();
+        if (!view.IsFinite()) throw new InvalidOperationException($"Debug location '{id}' has an invalid transform.");
+        if (DebugFlightActive)
+        {
+            Player.RelocateDebugFlight(view);
+            _submersion.CameraRelocated(Player.Lens);
+        }
+        else EnterDebugFlight(RequireCurrentLens(), view);
+        _debugPanelOpen = false;
+        FinishDebugTransition();
+        DebugLog.RecordAction($"已传送到 {location.Title}");
     }
 
     private bool RecallDebugView(DebugCameraShortcut shortcut)
@@ -248,6 +297,7 @@ public partial class Main
             case DebugCameraShortcuts.Saved saved:
                 EnsureDebugCamera();
                 BeginDebugControl();
+                if (DebugFlightActive) Player.EndDebugFlight();
                 DebugCamera.InspectSaved(saved.Pose, $"{shortcut.Label} 自定义视角");
                 SelectDebugCamera();
                 DebugLog.RecordAction($"已切到 {shortcut.Label} 自定义视角");
@@ -279,7 +329,8 @@ public partial class Main
     private void SyncDebugInput()
     {
         if (IsInstanceValid(DebugCamera))
-            DebugCamera.SetInputEnabled(_debugCameraActive && !_mouseCaptureSuspended && (!_debugPanelOpen || !DebugCamera.IsFlying));
+            DebugCamera.SetInputEnabled(_debugCameraActive && !_mouseCaptureSuspended);
+        Player.SetDebugFlightInput(DebugFlightActive && !_mouseCaptureSuspended && !_debugPanelOpen);
         if (_session == Session.PauseMenu) ApplyPatrolActivity();
         SyncWorldPause();
         ApplyMouseMode();
@@ -296,7 +347,12 @@ public partial class Main
 
     private void ReturnToPlayerView()
     {
-        if (!_debugCameraActive) return;
+        if (!_debugCameraActive && !DebugFlightActive) return;
+        if (DebugFlightActive)
+        {
+            Player.EndDebugFlight();
+            _submersion.CameraRelocated(Player.Lens);
+        }
         _debugCameraActive = false;
         RestorePlayerLens();
         FinishDebugTransition();
@@ -354,7 +410,7 @@ public partial class Main
     {
         if (!IsInsideTree() || DebugConsole != null || !HasDebugControl) return;
         _debugPanelOpen = false;
-        if (_debugCameraActive) ReturnToPlayerView();
+        if (_debugCameraActive || DebugFlightActive) ReturnToPlayerView();
         else EndDebugControl();
     }
 
@@ -368,21 +424,23 @@ public partial class Main
 
     private void RestoreAfterCameraExit()
     {
-        if (IsInsideTree() && DebugCamera == null) ReturnToPlayerView();
+        if (IsInsideTree() && DebugCamera == null && _debugCameraActive) ReturnToPlayerView();
     }
 
     public override void _UnhandledInput(InputEvent input)
     {
-        if (!_debugCameraActive || _mouseCaptureSuspended ||
-            !IsInstanceValid(DebugCamera) || !DebugCamera.Current) return;
-        if (DebugCamera.HandleInput(input)) GetViewport().SetInputAsHandled();
+        if (_mouseCaptureSuspended) return;
+        bool handled = DebugFlightActive ? Player.HandleDebugFlightInput(input) :
+            _debugCameraActive && IsInstanceValid(DebugCamera) && DebugCamera.HandleInput(input);
+        if (handled) GetViewport().SetInputAsHandled();
     }
 
     private DebugPatrolStatus ReadDebugStatus()
     {
         var camera = GetViewport().GetCamera3D() ?? Player.Lens;
         var position = camera.GlobalPosition;
-        string playerState = Player.Piloting ? "驾驶" : $"{Player.CurrentMedium} / {Player.CurrentMovement}";
+        string playerState = DebugFlightActive ? "自由飞行" :
+            Player.Piloting ? "驾驶" : $"{Player.CurrentMedium} / {Player.CurrentMovement}";
         string seaState = $"{Station.Ocean.Preset} · 潮位 {Station.Ocean.Sea.TideLevel:0.00} m";
         if (_voyage == null) return new(position, "场景坐标", playerState, "未启用航程", seaState);
         var chartPosition = _voyage.ChartPosition(position);

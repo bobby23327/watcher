@@ -97,7 +97,7 @@ internal sealed partial class VoyageRuntime
 
     private VoyageSnapshot CreateSnapshot()
     {
-        var playerVelocity = _player.Piloting ? Vector3.Zero : _player.Velocity;
+        var playerVelocity = _player.Piloting || _player.IsDebugFlying ? Vector3.Zero : _player.Velocity;
         var player = new VoyagePlayerState(SavePosition(_player.GlobalPosition), _player.VoyageYaw,
             _player.VoyagePitch, new(playerVelocity.X, playerVelocity.Y, playerVelocity.Z), _player.Piloting);
         var velocity = _boat.VelocityXZ;

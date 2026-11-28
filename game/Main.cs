@@ -84,6 +84,7 @@ public partial class Main : IslandVisit
         _voyage = new VoyageRuntime { Name = "Voyage" };
         AddChild(_voyage);
         _voyage.Configure(this);
+        RegisterChartDebugLocations();
     }
 
     private void BindTracks()

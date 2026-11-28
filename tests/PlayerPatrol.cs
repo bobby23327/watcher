@@ -164,8 +164,10 @@ public partial class PlayerPatrol : AsyncSceneTest
     private async Task CheckConsoleReturn()
     {
         await WaitSeconds(FloorSettleTime);
-        var keptPosition = _player.GlobalPosition;
-        var keptSight = -_camera.GlobalBasis.Z;
+        var player = _game.Player;
+        var departure = player.GlobalPosition;
+        float yaw = player.VoyageYaw;
+        float pitch = player.VoyagePitch;
         Check(_game.DebugConsole == null && _game.DebugCamera == null, "Patrol eagerly loaded debug tools.");
         var weather = _station.Weather;
         SendKey(Key.V);
@@ -178,12 +180,14 @@ public partial class PlayerPatrol : AsyncSceneTest
         console.ShowPanel(DebugCameraPanel.Id);
         ControlIn<Button>(console, "Flight").EmitSignal(BaseButton.SignalName.Pressed);
         await CheckFlightAtEnvironmentRates();
+        var arrived = _player.GlobalPosition;
         SendKey(Key.Escape);
         Check(Root.GetCamera3D() == _camera && !ControlIn<Control>(console, "ConsoleDock").IsVisibleInTree(),
             "Escape must restore the player camera and hide the console.");
         Check(_game.Station == _station, "Leaving the console replaced the world.");
-        Check(_player.GlobalPosition.DistanceTo(keptPosition) < ArrivalRadius &&
-            (-_camera.GlobalBasis.Z).IsEqualApprox(keptSight), "Flight input changed the player's position or heading.");
+        Check(arrived.DistanceTo(departure) > ArrivalRadius && _player.GlobalPosition.IsEqualApprox(arrived),
+            "Flight did not move the player or preserve the destination on exit.");
+        player.PlaceVoyager(departure, yaw, pitch, Vector3.Zero);
     }
 
     private async Task CheckWalkingDuringStoryHold()
@@ -217,7 +221,8 @@ public partial class PlayerPatrol : AsyncSceneTest
 
     private async Task CheckFlightAtEnvironmentRates()
     {
-        var lens = _game.DebugCamera ?? throw new InvalidOperationException("Flight did not create a camera.");
+        var lens = _camera;
+        Check(_game.Player.IsDebugFlying && Root.GetCamera3D() == lens, "Flight did not use the player lens.");
         try
         {
             Input.ActionPress(Forward);

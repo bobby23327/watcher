@@ -5,6 +5,7 @@
 [resource]
 script = ExtResource("coast")
 Id = "kittiwake"
+DisplayName = "Kittiwake 岛"
 BeaconCallsign = "KITTIWAKE"
 Center = Vector2(0, 1660)
 CoastalBounds = Rect2(-239, 1421, 478, 478)

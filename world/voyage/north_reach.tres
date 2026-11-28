@@ -15,6 +15,7 @@ CellMeters = 1
 [sub_resource type="Resource" id="legacy_watch"]
 script = ExtResource("coast")
 Id = "legacy_watch"
+DisplayName = "旧双岛"
 BeaconCallsign = "LEGACY"
 Center = Vector2(-1120, 860)
 CoastalBounds = Rect2(-1290, 690, 340, 340)
