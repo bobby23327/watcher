@@ -1,0 +1,15 @@
+[gd_scene format=3]
+
+[ext_resource type="Shader" path="res://world/weather/fog/shelf_sea_mist.gdshader" id="mist"]
+[ext_resource type="Texture2D" path="res://world/weather/marine_noise.tres" id="vapor"]
+
+[sub_resource type="ShaderMaterial" id="SeaMist"]
+resource_local_to_scene = true
+shader = ExtResource("mist")
+shader_parameter/shelf_vapor = ExtResource("vapor")
+
+[node name="CloudWallSeaMist" type="FogVolume"]
+top_level = true
+visible = false
+size = Vector3(272, 32, 272)
+material = SubResource("SeaMist")
