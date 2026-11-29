@@ -31,6 +31,13 @@ public partial class Ocean
         if (_hillMaterials.Contains(material)) return;
         _hillMaterials.Add(material);
         if (_hillCoast != null) BindHillSettings(material);
+        else BindHillFrame(material);
+    }
+
+    private void BindHillFrame(ShaderMaterial material)
+    {
+        material.SetShaderParameter(HillUniform.Axes, _hillChartAxes);
+        material.SetShaderParameter(HillUniform.Offset, _hillChartOffset);
     }
 
     private void BindHillSettings(ShaderMaterial material)
@@ -42,8 +49,7 @@ public partial class Ocean
         material.SetShaderParameter(HillUniform.Interval, c.ContourInterval);
         material.SetShaderParameter(HillUniform.Fade, c.CoastalFadeRadius);
         material.SetShaderParameter(HillUniform.ShoreBudget, _hillShoreBudget);
-        material.SetShaderParameter(HillUniform.Axes, _hillChartAxes);
-        material.SetShaderParameter(HillUniform.Offset, _hillChartOffset);
+        BindHillFrame(material);
         material.SetShaderParameter(HillUniform.Bound, _hillBound);
         material.SetShaderParameter(HillUniform.Active, HillSurfaceActive);
         material.SetShaderParameter(HillUniform.Strength, _hillStrength);
@@ -68,8 +74,7 @@ public partial class Ocean
         foreach (var material in _hillMaterials)
         {
             if (!IsInstanceValid(material)) continue;
-            material.SetShaderParameter(HillUniform.Axes, axes);
-            material.SetShaderParameter(HillUniform.Offset, offset);
+            BindHillFrame(material);
         }
         _shoreQueryVersion++;
     }

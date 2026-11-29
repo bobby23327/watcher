@@ -1,5 +1,6 @@
 #include "res://world/weather/mesh_fft_sampling.gdshaderinc"
 #include "res://world/weather/hills/ocean_hill_coupling.gdshaderinc"
+#include "res://world/weather/sea_surface_modulation.gdshaderinc"
 #include "res://world/weather/swell_orbit_limit.gdshaderinc"
 
 #include "res://world/weather/coast_frame.gdshaderinc"
@@ -91,7 +92,9 @@ float sample_hill_fft_input(vec2 source, float span, float clock,
 		return attenuation;
 	}
 	float band_gain = hill_surface_active ? frame.horizontal : 1.0;
-	sample_fft_orbits_with_short_form(source, span, clock, orbital_steepness, attenuation * band_gain, hill_fft_frequency(), coast, true,
+	mat3 wind_gains = (sea_surface_mask & SEA_SURFACE_PHYSICAL) != 0
+			? sea_surface_wind_gains(sea_surface_waves(source)) : FFT_NOMINAL_WIND_GAINS;
+	sample_fft_orbits_with_short_form(source, span, clock, orbital_steepness, attenuation * band_gain, hill_fft_frequency(), coast, wind_gains, true,
 			displacement, gradient, mapping, compression, short_form, curvature);
 	displacement *= attenuation;
 	gradient *= attenuation;
@@ -100,6 +103,13 @@ float sample_hill_fft_input(vec2 source, float span, float clock,
 	mapping[0] = mix(vec2(1.0, 0.0), mapping[0], attenuation);
 	mapping[1] = mix(vec2(0.0, 1.0), mapping[1], attenuation);
 	return attenuation;
+}
+
+void add_sea_surface_ring(vec2 source, float span, float attenuation, inout vec3 displacement, inout vec2 gradient) {
+	if (hill_macro_only()) return;
+	vec3 ring = sea_surface_ring(source, span) * attenuation;
+	displacement.y += ring.x;
+	gradient += ring.yz;
 }
 
 float sample_mesh_hill_orbits(vec2 source, float span, float clock,
@@ -115,6 +125,7 @@ float sample_mesh_hill_orbits(vec2 source, float span, float clock,
 		couple_hill_tangents(hill, frame, vec3(0.0), vec3(0.0), displacement, gradient, mapping, short_form);
 		curvature *= projection.z;
 	}
+	add_sea_surface_ring(source, span, attenuation, displacement, gradient);
 	raw_orbit = displacement.xz;
 	unrestricted_mapping = mapping;
 	limit_surface_orbit(source, displacement, mapping);
@@ -128,6 +139,7 @@ float sample_hill_swell_orbits(vec2 source, float span, float clock,
 	vec4 curvature;
 	float attenuation = sample_hill_fft_input(source, span, clock, displacement, gradient, mapping, compression, short_form, hill, frame, curvature);
 	if (hill_surface_active && !hill_macro_only()) couple_hill_surface(source, span, hill, frame, displacement, gradient, mapping, short_form);
+	add_sea_surface_ring(source, span, attenuation, displacement, gradient);
 	unrestricted_mapping = mapping;
 	limit_surface_orbit(source, displacement, mapping);
 	return attenuation;
