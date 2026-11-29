@@ -15,7 +15,7 @@ internal sealed class VoyageSceneSlot
     public Phase State { get; private set; }
     public Layer Detail { get; }
     public string Failure { get; private set; } = "";
-    public bool Available => State == Phase.Installed && Engine.GetPhysicsFrames() > _installedAt;
+    public bool Available => State == Phase.Installed && _scene.IsInsideTree() && Engine.GetPhysicsFrames() > _installedAt;
     public bool HasScene => State is Phase.Staged or Phase.Installing or Phase.Installed;
     public bool HasAsset => State == Phase.Prepared || HasScene;
     public bool WantsRead { get; set; }
@@ -45,12 +45,13 @@ internal sealed class VoyageSceneSlot
         RequireState(Phase.Reading);
         var status = ResourceLoader.LoadThreadedGetStatus(_path);
         if (status == ResourceLoader.ThreadLoadStatus.InProgress) return;
+        var resource = status == ResourceLoader.ThreadLoadStatus.InvalidResource ? null : ResourceLoader.LoadThreadedGet(_path);
         if (status != ResourceLoader.ThreadLoadStatus.Loaded)
         {
             Fail($"load: {status}");
             return;
         }
-        _packed = ResourceLoader.LoadThreadedGet(_path) as PackedScene;
+        _packed = resource as PackedScene;
         if (_packed is null) Fail("resource is not a PackedScene");
         else State = Phase.Prepared;
     }
@@ -129,9 +130,31 @@ internal sealed class VoyageSceneSlot
         DiscardScene();
     }
 
-    public void CancelIncomplete()
+    public void ReenterTree(ulong physicsFrame)
+    {
+        if (State == Phase.Installed) _installedAt = physicsFrame;
+    }
+
+    public void LeaveTree(SceneTree tree)
     {
         if (State is Phase.Staged or Phase.Installing) DiscardScene();
+        if (State != Phase.Reading) return;
+        State = Phase.Unloaded;
+        DrainAbandonedRead(tree, _path);
+    }
+
+    private static void DrainAbandonedRead(SceneTree tree, string path)
+    {
+        // The tree can collect this claim after the slot is freed or has started another read.
+        tree.ProcessFrame += PollUntilFinished;
+
+        void PollUntilFinished()
+        {
+            var status = ResourceLoader.LoadThreadedGetStatus(path);
+            if (status == ResourceLoader.ThreadLoadStatus.InProgress) return;
+            tree.ProcessFrame -= PollUntilFinished;
+            if (status != ResourceLoader.ThreadLoadStatus.InvalidResource) ResourceLoader.LoadThreadedGet(path);
+        }
     }
 
     internal void Drain(SceneTree tree)

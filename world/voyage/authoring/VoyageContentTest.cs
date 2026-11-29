@@ -17,9 +17,12 @@ public partial class VoyageContentTest : AsyncSceneTest
     protected override async Task RunTest()
     {
         ValidateChart();
+        await CheckFailedRead();
+        await CheckAbandonedRead();
         _streamer = AttachStreamer(_chart);
         AttachHomeIsland();
         await SettleAt(_chart.HomeBerth, HomeInstalledCount);
+        await CheckInstalledReentry();
         CheckMainLanding();
         await CheckDestination();
         await CheckWarmReturn();
@@ -27,7 +30,7 @@ public partial class VoyageContentTest : AsyncSceneTest
         await CheckLegacyLanding();
         CheckCacheOrder();
         await CheckSparseSelection();
-        GD.Print("Voyage chart passed: sector selection, bounded proxy and cache residency, warm collision re-entry and walkable landings.");
+        GD.Print("Voyage chart passed: read ownership, collision reentry, bounded residency, and walkable landings.");
         Quit();
     }
 
@@ -37,6 +40,74 @@ public partial class VoyageContentTest : AsyncSceneTest
         streamer.Configure(chart);
         Root.AddChild(streamer);
         return streamer;
+    }
+
+    private async Task CheckFailedRead()
+    {
+        string path = $"user://missing-voyage-{Guid.NewGuid():N}.tscn";
+        var slot = new VoyageSceneSlot(path, Vector2.Zero, VoyageSceneSlot.Layer.Near);
+        slot.Request();
+        Require(slot.State == VoyageSceneSlot.Phase.Reading, "The failing threaded read must acquire a claim.");
+        var status = await AwaitTerminalLoad(path);
+        Require(status == ResourceLoader.ThreadLoadStatus.Failed, $"The missing scene read ended with {status}.");
+        slot.Poll();
+        Require(slot.State == VoyageSceneSlot.Phase.Failed && slot.Failure.Contains("load: Failed", StringComparison.Ordinal),
+            "The scene slot must expose the terminal load failure.");
+        Require(ResourceLoader.LoadThreadedGetStatus(path) == ResourceLoader.ThreadLoadStatus.InvalidResource,
+            "The failed scene read still holds a threaded load claim.");
+    }
+
+    private async Task CheckAbandonedRead()
+    {
+        var streamer = AttachStreamer(_chart);
+        var focus = Xz(_chart.HomeBerth.Land);
+        var path = _chart.Coasts.Single(coast => coast.Id == _chart.HomeBerth.Id).CollisionAndTerrain;
+        ulong started = Time.GetTicksMsec();
+        do
+        {
+            streamer.Tick(focus, focus, streamHorizon: false);
+            if (ResourceLoader.LoadThreadedGetStatus(path) != ResourceLoader.ThreadLoadStatus.InvalidResource) break;
+            await ToSignal(this, SignalName.ProcessFrame);
+        }
+        while (Time.GetTicksMsec() - started < MaximumLoadMilliseconds);
+        Require(ResourceLoader.LoadThreadedGetStatus(path) != ResourceLoader.ThreadLoadStatus.InvalidResource,
+            "The streamer's threaded load did not start.");
+        Require(ResourceLoader.LoadThreadedRequest(path, "PackedScene") == Error.Ok,
+            "A second consumer must be able to request the same scene.");
+        Root.RemoveChild(streamer);
+        streamer.Free();
+
+        var status = await AwaitTerminalLoad(path);
+        Require(status == ResourceLoader.ThreadLoadStatus.Loaded && ResourceLoader.LoadThreadedGet(path) is PackedScene,
+            "Leaving the tree must preserve a second consumer's claim to the same scene.");
+        await ToSignal(this, SignalName.ProcessFrame);
+        Require(ResourceLoader.LoadThreadedGetStatus(path) == ResourceLoader.ThreadLoadStatus.InvalidResource,
+            "Leaving the tree must collect the streamer's own threaded load.");
+    }
+
+    private async Task<ResourceLoader.ThreadLoadStatus> AwaitTerminalLoad(string path)
+    {
+        ulong started = Time.GetTicksMsec();
+        var status = ResourceLoader.LoadThreadedGetStatus(path);
+        while (status == ResourceLoader.ThreadLoadStatus.InProgress &&
+            Time.GetTicksMsec() - started < MaximumLoadMilliseconds)
+        {
+            await ToSignal(this, SignalName.ProcessFrame);
+            status = ResourceLoader.LoadThreadedGetStatus(path);
+        }
+        return status;
+    }
+
+    private async Task CheckInstalledReentry()
+    {
+        var focus = Xz(_chart.HomeBerth.Land);
+        Root.RemoveChild(_streamer);
+        Require(!_streamer.RequiredReady(focus), "A detached streamer must not report collision ready.");
+        Root.AddChild(_streamer);
+        Require(!_streamer.RequiredReady(focus), "Reattached collision needs one physics step.");
+        await ToSignal(this, SignalName.PhysicsFrame);
+        await ToSignal(this, SignalName.PhysicsFrame);
+        Require(_streamer.RequiredReady(focus), "Installed collision must become ready again on reentry.");
     }
 
     private async Task CheckWarmReturn()

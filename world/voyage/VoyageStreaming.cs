@@ -51,9 +51,16 @@ public partial class VoyageStreaming : Node3D
     public VoyageStreamingMetrics Metrics { get; private set; }
     public int PeakInstalled => _peakInstalled;
 
+    public override void _EnterTree()
+    {
+        ulong physicsFrame = Engine.GetPhysicsFrames();
+        foreach (var slot in _working) slot.ReenterTree(physicsFrame);
+    }
+
     public override void _ExitTree()
     {
-        foreach (var slot in _working) slot.CancelIncomplete();
+        var tree = GetTree();
+        foreach (var slot in _working) slot.LeaveTree(tree);
     }
 
     public void Configure(VoyageChart chart)
