@@ -303,7 +303,7 @@ float rain_shaft(vec3 eye_km, vec3 ray, float distance_km) {
 	vec3 point = cloud_sample_position(eye_km, ray, distance_km, cloud_drift_km());
 	float height = point.y;
 	if (height >= 1.55) { return 0.0; }
-	float source_height = SQUALL_BASE_KM + 0.47;
+	float source_height = CUMULUS_SQUALL_HEIGHTS_KM.x + 0.47;
 	vec2 falling = point.xz - rain_slope * max(source_height - height, 0.0);
 	float overhead = cumulus_density(vec3(falling.x, source_height, falling.y), CLOUD_SHAPE_BASE_LOD);
 	return smoothstep(0.04, 0.33, overhead) * (1.0 - smoothstep(0.42, 1.55, height));

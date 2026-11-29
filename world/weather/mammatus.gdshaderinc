@@ -6,6 +6,7 @@ uniform float mammatus_feather_km[4];
 uniform sampler2D pouch_field : repeat_enable, filter_linear;
 const float POUCH_TILE_KM = 18.0;
 const float MAMMATUS_DESCENT_KM = 0.55;
+const float MAMMATUS_TOP_KM = 3.94 - MAMMATUS_DESCENT_KM;
 const float POUCH_SKIN_KM = 0.095;
 const vec2 POUCH_RELIEF_KM = vec2(0.42, 0.18);
 const float POUCH_HEIGHT_SCALE_KM = 4.0;
@@ -62,5 +63,5 @@ float mammatus_density(vec3 p) {
 	float depth = p.y - pouch_height_km(field.r) + dot(billow, POUCH_RELIEF_KM);
 	float skin = smoothstep(-POUCH_SKIN_KM, POUCH_SKIN_KM, depth);
 	return skin * (mix(0.47, 0.81, field.b) + 0.30 * billow.x + 0.16 * billow.y)
-			* (1.0 - smoothstep(3.35, 3.94, p.y + MAMMATUS_DESCENT_KM));
+			* (1.0 - smoothstep(3.35 - MAMMATUS_DESCENT_KM, MAMMATUS_TOP_KM, p.y));
 }

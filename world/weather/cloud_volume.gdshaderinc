@@ -5,10 +5,11 @@ const float CLOUD_TOP_LEAN_KM = 0.79;
 const float ROLL_RADIUS_KM = 0.26;
 const float ROLL_PERIOD_SECONDS = 48.0;
 const vec2 BANK_FREQUENCY_PER_KM = vec2(0.013, 0.023);
+const float FAIR_BANK_SCALE = 0.65;
 const float BANK_MASK_LOD = 3.0;
 const vec3 EROSION_FREQUENCY_PER_KM = vec3(0.19, 0.24, 0.21);
 const float EROSION_DENSITY = 0.16;
-const vec2 SCUD_FAIR_HEIGHTS_KM = vec2(0.55, 1.06);
+const vec2 SCUD_FAIR_HEIGHTS_KM = vec2(0.32, 0.62);
 const vec2 SCUD_STORM_HEIGHTS_KM = vec2(0.28, 0.61);
 const vec2 SCUD_PARENT_COVERAGE = vec2(0.48, 0.90);
 const float SCUD_DRIFT_LAG = 0.30;
@@ -26,6 +27,8 @@ vec2 scud_heights_km() {
 
 float maritime_bank(vec2 advected_xz) {
 	vec2 fetch = vec2(dot(advected_xz, BANK_AXIS), dot(advected_xz, BANK_CROSS));
+	// Keep fair-weather gaps proportional to the smaller coastal cumulus groups.
+	fetch /= mix(FAIR_BANK_SCALE, 1.0, squall);
 	// Only the broad moisture field can seed a bank; erosion acts inside that footprint.
 	float moisture = textureLod(vapor, fetch * BANK_FREQUENCY_PER_KM + vec2(0.31, 0.63), BANK_MASK_LOD).r;
 	vec2 lee = (fetch - vec2(1.6, 2.7)) * vec2(0.78, 1.08);

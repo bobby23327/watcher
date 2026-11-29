@@ -13,9 +13,9 @@ uniform vec2 rain_slope = vec2(0.0);
 // A shorter visual radius brings the offshore cloud bank into the island's visible range.
 const float CLOUD_CURVATURE_RADIUS_KM = 300.0;
 const float SEA_CURVATURE_RADIUS_KM = 6371.0;
-const float CLOUD_BASE_KM = 1.15;
-const float SQUALL_BASE_KM = 0.65;
-const float CLOUD_TOP_KM = 4.25;
+const vec2 CUMULUS_FAIR_HEIGHTS_KM = vec2(0.70, 2.65);
+const vec2 CUMULUS_SQUALL_HEIGHTS_KM = vec2(0.65, 4.25);
+const vec2 FAIR_CUMULUS_CELL_KM = vec2(6.0, 5.0);
 const float CLOUD_RANGE_KM = 40.0;
 const float EXTINCTION_PER_KM = 21.0;
 const float SCUD_RANGE_KM = 12.0;
@@ -28,25 +28,26 @@ const float CLOUD_SHAPE_BASE_LOD = 0.0;
 #include "res://world/weather/cloud_volume.gdshaderinc"
 #include "res://world/weather/mammatus.gdshaderinc"
 
-float cloud_base_km() {
-	return mix(CLOUD_BASE_KM, SQUALL_BASE_KM, squall);
+vec2 cumulus_heights_km() {
+	return mix(CUMULUS_FAIR_HEIGHTS_KM, CUMULUS_SQUALL_HEIGHTS_KM, squall);
 }
 
 vec2 deck_segment(vec3 eye, vec3 ray, out bool joined_scud) {
 	joined_scud = false;
+	vec2 heights = cumulus_heights_km();
 	if (mammatus_cover > 0.0 || mammatus_patch_count > 0) {
 		// A low pendant can cross the gap above the scud. Use a single interval only on affected rays.
-		vec2 heights = vec2(min(0.25, scud_heights_km().x), CLOUD_TOP_KM);
-		vec2 span = cloud_ray_segment(eye, ray, heights, CLOUD_RANGE_KM);
+		vec2 joined = vec2(min(0.25, scud_heights_km().x), max(heights.y, MAMMATUS_TOP_KM));
+		vec2 span = cloud_ray_segment(eye, ray, joined, CLOUD_RANGE_KM);
 		joined_scud = mammatus_crosses_ray(eye, ray, span);
 		if (joined_scud) { return span; }
 	}
-	return cloud_ray_segment(eye, ray, vec2(cloud_base_km(), CLOUD_TOP_KM), CLOUD_RANGE_KM);
+	return cloud_ray_segment(eye, ray, heights, CLOUD_RANGE_KM);
 }
 
 float cloud_height(float altitude_km) {
-	float base_km = cloud_base_km();
-	return (altitude_km - base_km) / (CLOUD_TOP_KM - base_km);
+	vec2 heights = cumulus_heights_km();
+	return (altitude_km - heights.x) / (heights.y - heights.x);
 }
 
 float cumulus_lobe(vec2 offset, float height, vec2 radii, float top) {
@@ -57,7 +58,7 @@ float cumulus_lobe(vec2 offset, float height, vec2 radii, float top) {
 float fair_cumulus(vec3 p, float height, float bank, float billow) {
 	// Each cell carries a rising column and two lower shoulders. Their envelope
 	// vanishes at the boundary as the wind advects the whole formation.
-	vec2 grid = vec2(0.92 * p.x + 0.38 * p.z, 0.92 * p.z - 0.38 * p.x) / vec2(9.5, 8.0);
+	vec2 grid = vec2(0.92 * p.x + 0.38 * p.z, 0.92 * p.z - 0.38 * p.x) / FAIR_CUMULUS_CELL_KM;
 	grid += 0.17 * sin(grid.yx * vec2(2.2, 1.7));
 	vec2 cell = floor(grid);
 	vec2 coord = fract(grid) - 0.5;
@@ -103,7 +104,7 @@ float cumulus_density(vec3 p, float shape_lod) {
 }
 
 float ordinary_cloud_density(vec3 p, vec2 drift, float shape_lod) {
-	return p.y < cloud_base_km()
+	return p.y < cumulus_heights_km().x
 			? scud_density(p, scud_heights_km(), drift, shape_lod)
 			: cumulus_density(p, shape_lod);
 }
