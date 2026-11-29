@@ -35,11 +35,12 @@ vec3 wall_reflection_ray(vec3 ray, vec3 surface_m, vec3 eye_m, out float open_se
 	vec3 target = surface_m + ray * wall_shelf_reach(surface_m.y, ray.y);
 	float cover = cloud_wall_cover(target.xz * 0.001);
 	// An atlas captured beneath the lid can show opaque cloud where the wave's own ray reaches open sky.
-	if (cover < 1.0) {
+	float observer_cover = cover < 1.0 ? cloud_wall_cover(eye_m.xz * 0.001) : 0.0;
+	if (observer_cover > 0.0) {
 		vec2 eye_target = eye_m.xz + ray.xz * wall_shelf_reach(eye_m.y, ray.y);
 		float captured_cover = cloud_wall_cover(eye_target * 0.001);
-		open_sector = max(0.0, captured_cover - cover) * (1.0 - cloud_wall_cover(surface_m.xz * 0.001));
-		open_sector *= cloud_wall_cover(eye_m.xz * 0.001);
+		float surface_open = 1.0 - cloud_wall_cover(surface_m.xz * 0.001);
+		open_sector = max(0.0, captured_cover - cover) * surface_open * observer_cover;
 	}
 	if (cover <= 0.0) { return ray; }
 	vec3 offset = target - eye_m;
