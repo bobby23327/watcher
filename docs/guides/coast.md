@@ -37,6 +37,8 @@
 
 四带均从各自的位移频谱乘 `i·kx`、`i·kz` 得到两轴坡度与水平形变。每个时间端点有四个 195 行图块，全图 64×1560，前后端点按共同波时插值。位移层的 A 通道保存有符号的高度曲率近似，单位为 m⁻¹。它取周期网格高度的负拉普拉斯差分，凸脊为正，凹谷为负。岸浪、卷浪和泡沫按合成形变识别破浪。浮标按圆形吃水面上的四根对称水柱取平均高度和倾斜，窄浪从浮标中心经过时两侧受水仍平衡。[FFT 快照](../../world/weather/FftSeaSpectrum.cs) · [浮标](../../world/harbour/Buoy.cs)
 
+Forward+ 的主海面把当前波时的前后快照预混到 64×780 的 RGBA32F 纹理。主海面的顶点与片元按原样做双线性空间采样，其他时间的查询仍从原始快照对插值。[快照预混](../../world/weather/FftSurfaceResolve.cs) · [采样误差回归](../../tests/OceanWaterline.cs)
+
 `WaveProfile.Chop` 和 `Ripple` 的 `DomainMeters` 决定一张 64² 海谱图覆盖的海面宽度，每格为域长除以 64。`PeakWavelengthMeters` 指定选频窗和空间滤波的参考波长。两个参数各自填 0 时沿用该带默认值，短浪为 24 米域、4 米参考波长，细浪为 8 米域、1.4 米参考波长。风区与水深也会影响实际能量峰。水线、白沫和岸击共用这组物理尺度。[短浪参数](../../world/weather/processes/WindWaveBandProfile.cs)
 
 正式场景为短风浪和细浪分别指定 3.05 m、1.18 m 参考波长，风区为 2,000 m、340 m，贡献为 1.12、1.17。短浪在长涌两侧产生更多相互错开的脊线。可在 `WaveProfile` 独立调整各带贡献、交叉来向、成组强弱与空间扭曲。频率循环周期为 0 时连续传播，固定谱力下可用正周期制作回放。[正式海谱](../../world/weather/processes/swell/four_band_sea.tres) · [测得的浪峰数量](../tasks/ink-wavelets.md)

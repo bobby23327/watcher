@@ -233,6 +233,10 @@ public partial class FftSea : Node
     private bool _skippedForecastLastAdvance;
     internal ulong ShoreSamplingVersion { get; private set; }
     private ImageTexture _atlas;
+    internal ImageTexture PublishedAtlas => _atlas
+        ?? throw new InvalidOperationException("The FFT sea has no published atlas.");
+    internal Vector2 PublishedAtlasTimes => _times;
+    internal ulong AtlasRevision { get; private set; }
     private Vector2 _times = Vector2.Zero;
     private float _mix = 0.0f;
     private Vector2 _spectralWeather;
@@ -593,6 +597,7 @@ public partial class FftSea : Node
         _times = new Vector2(_snapshotClock.AbsoluteSeconds(_lower.Tick), _snapshotClock.AbsoluteSeconds(_upper.Tick));
         _future = Request(_snapshotClock.Next(_upper.Tick), forecast);
         _hasPublishedPair = true;
+        AtlasRevision++;
     }
 
     private void CopyTile(Tile tile, ref int offset)

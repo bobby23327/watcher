@@ -65,6 +65,7 @@ public partial class Ocean : MeshInstance3D, IEnvironmentPlayback, IDriftSea, IS
     internal int ReflectionAtlasBuilds => _reflectionOccluders?.AtlasBuilds ?? 0;
     private WaveParticles _localWaves;
     private FftSea _oceanFft;
+    private FftSurfaceResolve _fftSurface;
     private SwellShelterField _swellShelter;
     private WaveShelterUpdates _shelterUpdates;
     private float _choppiness = 0.0f;
@@ -145,6 +146,8 @@ public partial class Ocean : MeshInstance3D, IEnvironmentPlayback, IDriftSea, IS
 
     public override void _ExitTree()
     {
+        _fftSurface?.Dispose();
+        _fftSurface = null;
         ReleaseHills();
         _offshoreFoam?.ResetHistory();
         _shoreQueryVersion++;
@@ -167,6 +170,7 @@ public partial class Ocean : MeshInstance3D, IEnvironmentPlayback, IDriftSea, IS
     private void ReattachCoast()
     {
         RefreshFrame();
+        PrepareFftSurface();
         ObserveReflectionOccluders();
         _surf.BindSea(_windHeading);
         if (_rockWaterlines != null) _surf.BindRockWaterlines(_rockWaterlines);
@@ -314,9 +318,16 @@ public partial class Ocean : MeshInstance3D, IEnvironmentPlayback, IDriftSea, IS
         _shelterUpdates.CoastChanged += PublishImpactCoast;
         WaveProfile?.Configure(_oceanFft);
         _oceanFft.Setup(wind, _swellShelter, incoming);
+        PrepareFftSurface();
         _fronts.Setup(wind, _choppiness, _water, _localWaves.Bed, CrestParcelDisplacement, _localWaves);
         _foam.Setup(wind);
         BindImpactFields();
+    }
+
+    private void PrepareFftSurface()
+    {
+        if (RenderingServer.GetRenderingDevice() != null && _water.Shader.ResourcePath == FftSurfaceResolve.SurfaceShader)
+            _fftSurface = new FftSurfaceResolve(_oceanFft, _water);
     }
 
     private void BindImpactFields()
@@ -364,6 +375,7 @@ public partial class Ocean : MeshInstance3D, IEnvironmentPlayback, IDriftSea, IS
 
     public override void _Process(double deltaSeconds)
     {
+        long phase = UpdateMeasured == null ? 0 : System.Diagnostics.Stopwatch.GetTimestamp();
         // Physics catch-up may share queries only until the next render-time sea update starts.
         _shoreQueryVersion++;
         RefreshFrame();
@@ -376,32 +388,49 @@ public partial class Ocean : MeshInstance3D, IEnvironmentPlayback, IDriftSea, IS
         _water.SetShaderParameter(SurfaceUniform.WaveClock, _waveClock);
         UpdateRipples(delta);
         UpdateFoamWind(delta);
+        phase = MeasureUpdate(UpdateStage.Observer, phase);
         UpdateDisplacementFields((float)deltaSeconds, delta, waveSeconds);
         UpdateTide(deltaSeconds);
         UpdateSpecialWaves(waveSeconds);
         if (_voyageCoastActive) UpdateBackwash();
-        UpdateSurfaceObservation(observer, delta, deltaSeconds);
+        phase = MeasureUpdate(UpdateStage.WaveFields, phase);
+        UpdateSurfaceObservation(observer, delta, deltaSeconds, phase);
     }
 
-    private void UpdateSurfaceObservation(Camera3D observer, float delta, double realSeconds)
+    internal enum UpdateStage { Observer, WaveFields, Crests, OffshoreFoam, ShoreFoam, Spindrift }
+    internal Action<UpdateStage, long> UpdateMeasured { get; set; }
+
+    private long MeasureUpdate(UpdateStage stage, long started)
+    {
+        if (started == 0 || UpdateMeasured == null) return 0;
+        long now = System.Diagnostics.Stopwatch.GetTimestamp();
+        UpdateMeasured(stage, now - started);
+        return now;
+    }
+
+    private void UpdateSurfaceObservation(Camera3D observer, float delta, double realSeconds, long phase)
     {
         _fronts.DrawBeachRollers = _voyageCoastVisuals;
         _fronts.UpdateFronts(observer, _waveClock, _weatherBlend, _waveScale, _oceanFft, _water,
             CrestFronts.ClockChange.Continuous, TideLevel);
+        phase = MeasureUpdate(UpdateStage.Crests, phase);
         // The interpolated camera can still carry the preceding world origin on the rebase frame.
         if (observer != null && _weatherBlend.Y < 1f)
             _offshoreFoam?.Advance(TransformToCoastXZ(Xz(observer.GlobalPosition)), delta, (float)realSeconds);
         else _offshoreFoam?.ResetHistory();
+        phase = MeasureUpdate(UpdateStage.OffshoreFoam, phase);
         if (_voyageCoastVisuals)
         {
             _surf.Advance(_waveClock, _oceanFft.IncidentHeading, _weatherBlend, _water, _oceanFft,
                 _localWaves, OffshoreRiseMeters, TideLevel, realSeconds, observer);
             _foam.UpdateTransport(delta, _waveClock, _weatherBlend, _water, EnvironmentRate);
         }
+        phase = MeasureUpdate(UpdateStage.ShoreFoam, phase);
         var eye = observer?.GlobalPosition ?? Vector3.Zero;
         float planeHeight = ObserverSeaLevel(ToCoastXZ(Xz(eye)));
         _spindrift.UpdateFrom(observer, _water, _sheltered, planeHeight,
             _voyageEnabled ? Spindrift.Observation.Voyage : Spindrift.Observation.CoastalSurvey);
+        MeasureUpdate(UpdateStage.Spindrift, phase);
     }
 
     public void SetSheltered(bool inside)
@@ -511,6 +540,7 @@ public partial class Ocean : MeshInstance3D, IEnvironmentPlayback, IDriftSea, IS
     private void UpdateDisplacementFields(float frameSeconds, float environmentSeconds, float waveSeconds)
     {
         _waveScale = _oceanFft.AdvanceField(_waveClock, environmentSeconds, _weatherBlend, StormWaveScale, DeadCalmWaveScale);
+        _fftSurface?.Publish(_waveClock);
         RefreshHills();
         ReadTide();
         _water.SetShaderParameter(SurfaceUniform.WaveScale, _waveScale);

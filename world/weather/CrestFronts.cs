@@ -12,6 +12,7 @@ public partial class CrestFronts : MultiMeshInstance3D
     private const float SpentSpillSupply = 0.30f;
     private static readonly StringName DomainParameter = "crest_front_domain";
     private static readonly StringName FieldParameter = "crest_front_field";
+    private static readonly StringName CoastFrame = "coast_from_world";
     private static readonly StringName[] LipLighting =
     [
         "sea_sky_fill", "solar_direction", "sea_scatter_to_sun", "sea_scatter_irradiance", "sea_cloud_blend",
@@ -246,7 +247,7 @@ public partial class CrestFronts : MultiMeshInstance3D
         _beachRibbons.VisibleInstanceCount = beachCount;
         water.SetShaderParameter(DomainParameter, _field.Publish(coverage));
         _frontMaskPublished = true;
-        if (count > 0 || beachCount > 0) SyncLip(water);
+        if (count > 0 || beachCount > 0) SyncLip(water, count > 0, beachCount > 0);
     }
 
     private void ClearMask(ShaderMaterial water)
@@ -287,12 +288,12 @@ public partial class CrestFronts : MultiMeshInstance3D
         Multimesh.SetInstanceCustomData(index, new Color(segment.Strength, segment.Bend, segment.Seed, segment.Progress));
     }
 
-    private void SyncLip(ShaderMaterial water)
+    private void SyncLip(ShaderMaterial water, bool lip, bool beach)
     {
         CopyWallLighting(water);
-        CopyParameter(water, "coast_from_world");
+        CopyParameter(water, CoastFrame, lip, beach);
         foreach (var parameter in LipLighting)
-            CopyParameter(water, parameter);
+            CopyParameter(water, parameter, lip, beach);
         if (!_surfaceFieldsBound)
         {
             foreach (StringName parameter in StaticSurfaceInputs)
@@ -300,10 +301,10 @@ public partial class CrestFronts : MultiMeshInstance3D
             _surfaceFieldsBound = true;
         }
         foreach (StringName parameter in AnimatedSurfaceInputs)
-            CopyParameter(water, parameter);
+            CopyParameter(water, parameter, lip, beach);
         if (_voyageSoundings)
             foreach (var parameter in VoyageSurfaceInputs)
-                CopyParameter(water, parameter);
+                CopyParameter(water, parameter, lip, beach);
     }
 
     private void CopyWallLighting(ShaderMaterial water)
@@ -317,10 +318,10 @@ public partial class CrestFronts : MultiMeshInstance3D
         foreach (var name in WallInputs) CopyParameter(water, name);
     }
 
-    private void CopyParameter(ShaderMaterial water, StringName parameter)
+    private void CopyParameter(ShaderMaterial water, StringName parameter, bool lip = true, bool beach = true)
     {
         using var value = water.GetShaderParameter(parameter);
-        _lip.SetShaderParameter(parameter, value);
-        _beachLip.SetShaderParameter(parameter, value);
+        if (lip) _lip.SetShaderParameter(parameter, value);
+        if (beach) _beachLip.SetShaderParameter(parameter, value);
     }
 }

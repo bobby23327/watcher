@@ -56,10 +56,37 @@ func compare_surface_light() -> void:
 	if not await check_motion(native, native_turned, painted): return
 	if not await check_live_edits(painted): return
 	if not await check_lights(painted): return
+	if not await check_reparented_surface(): return
 	lens.look_at_from_position(Vector3(2.0, 2.65, 6.7), FOCUS)
 	await shot("orbit")
 	print("Model paint acceptance passed. Output ", ProjectSettings.globalize_path(OUTPUT))
 	get_tree().quit()
+
+func check_reparented_surface() -> bool:
+	var holder := Node3D.new()
+	add_child(holder)
+	var surface := SurfaceTool.new()
+	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for vertex in [Vector3.ZERO, Vector3.RIGHT, Vector3.FORWARD]: surface.add_vertex(vertex)
+	var mesh := surface.commit()
+	var item := MeshInstance3D.new()
+	item.mesh = mesh
+	item.hide()
+	add_child(item)
+	await RenderingServer.frame_post_draw
+	var painted := RenderingServer.mesh_surface_get_material(mesh.get_rid(), 0)
+	item.reparent(holder)
+	if not painted.is_valid() or RenderingServer.mesh_surface_get_material(mesh.get_rid(), 0) != painted:
+		fail("Moving a mesh inside the scene removed its paint binding.")
+		return false
+	holder.remove_child(item)
+	await RenderingServer.frame_post_draw
+	item.free()
+	holder.queue_free()
+	if RenderingServer.mesh_surface_get_material(mesh.get_rid(), 0).is_valid():
+		fail("A mesh leaving the scene kept its paint binding.")
+		return false
+	return true
 
 func set_up() -> void:
 	var window := get_window()

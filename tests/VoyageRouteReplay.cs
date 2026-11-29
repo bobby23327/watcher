@@ -26,6 +26,8 @@ public partial class VoyageRouteReplay : Node
     private const float HelmSettlingSeconds = 3f;
     private const int TargetFramesPerSecond = 60;
     private const double FrameBudget60HzMs = 1000d / TargetFramesPerSecond;
+    private const double LaunchDepartureBudgetMs = 16.67d;
+    private const double LaunchFirstHelmBudgetMs = 33.33d;
     private const float WalkDirectionSeconds = 2f;
     private const float MinimumWalkSeconds = 8f;
     private const float MinimumWalkTravelMeters = 1f;
@@ -67,6 +69,7 @@ public partial class VoyageRouteReplay : Node
         int exitCode = 0;
         try
         {
+            ValidateLaunchGate();
             await OpenPatrol();
             if (HasOption("cloud-wall")) await RunCloudWallReplay();
             else await RunPatrolReplay();
@@ -81,6 +84,17 @@ public partial class VoyageRouteReplay : Node
         var tree = _tree;
         StopFrameClock();
         tree.Quit(exitCode);
+    }
+
+    private void ValidateLaunchGate()
+    {
+        if (!HasOption("enforce-launch-budget")) return;
+        bool otherProbe = HasOption("cost-sweep") || HasOption("probe") || HasOption("walk") ||
+            HasOption("budget-10ms") || HasOption("cloud-wall") || HasOption("trace-launch-callbacks") || HasOption("night");
+        if (!HasOption("native-1440") || DisplayServer.GetName() == "headless" || HasOption("limit-60") ||
+            HasOption("without-paint") || otherProbe || HasOption("first-helm") == HasOption("departure-only") ||
+            (HasOption("departure-only") && !HasOption("squall")))
+            throw new ArgumentException("The launch gate needs uncapped native 1440p Release departure-only or first-helm.");
     }
 
     private async Task RunPatrolReplay()
@@ -160,9 +174,10 @@ public partial class VoyageRouteReplay : Node
             ActivateFirstHelmDevices();
         }
         DriveInput(Vector2.Zero);
-        if (firstThrust < 0d || activationPeak <= 0d) throw new InvalidOperationException("The first helm probe did not execute its input sequence.");
-        Report($"First helm input to propulsion {firstThrust * 1000:F1} ms, peak speed {peakSpeed:F2} m/s, activation max {activationPeak:F2} ms.");
+        string thrust = firstThrust >= 0d ? $"{firstThrust * 1000:F1} ms" : "unobserved";
+        Report($"First helm input to propulsion {thrust}, peak speed {peakSpeed:F2} m/s, activation max {activationPeak:F2} ms.");
         PrintLeg("first_helm", (float)Stopwatch.GetElapsedTime(start).TotalSeconds, "wall-seconds");
+        if (firstThrust < 0d || activationPeak <= 0d) throw new InvalidOperationException("The first helm probe did not execute its input sequence.");
     }
 
     private Vector2 FirstHelmDrive(double elapsed) => elapsed switch
@@ -188,8 +203,8 @@ public partial class VoyageRouteReplay : Node
         if (HasOption("native-1440")) Root.ContentScaleMode = Window.ContentScaleModeEnum.Disabled;
         _game = GD.Load<PackedScene>(GamePath).Instantiate<Main>();
         _game.VoyageSavePath = ReplayOutputPath($"voyage-replay-{Guid.NewGuid():N}.json");
-        if (HasOption("cloud-wall"))
-            _game.GetNode<SettingsPanel>("SettingsPanel").ConfigPath = ReplayOutputPath($"wall-replay-settings-{Guid.NewGuid():N}.cfg");
+        if (HasOption("cloud-wall") || HasOption("enforce-launch-budget"))
+            _game.GetNode<SettingsPanel>("SettingsPanel").ConfigPath = ReplayOutputPath($"voyage-replay-settings-{Guid.NewGuid():N}.cfg");
         _game.SuspendOnFocusLoss = false;
         Root.AddChild(_game);
         _streaming = Runtime.GetNode<VoyageStreaming>("Sectors");
@@ -206,7 +221,8 @@ public partial class VoyageRouteReplay : Node
         if (HasOption("budget-10ms")) ApplyBudgetQuality();
         if (HasOption("night")) _game.Station.Clock.SetHour(22d);
         if (HasOption("without-paint")) _game.Paint.SetPaintEnabled(false);
-        if (HasOption("audit") && MeasuresFrameTimes) _audit = new VoyageReplayAudit(_game);
+        if (HasOption("audit") && MeasuresFrameTimes)
+            _audit = new VoyageReplayAudit(_game, HasOption("trace-launch-callbacks"));
         await NextFrame();
         string frameLimit = Engine.MaxFps == 0 ? "uncapped" : $"{Engine.MaxFps} FPS cap";
         string gcMode = System.Runtime.GCSettings.IsServerGC ? "server GC" : "workstation GC";
@@ -222,7 +238,16 @@ public partial class VoyageRouteReplay : Node
         if (size != NativeLaunchSize || Root.Scaling3DScale != 1f || Root.Msaa3D != Viewport.Msaa.Msaa2X || OS.IsDebugBuild())
             throw new InvalidOperationException($"Expected a native {NativeLaunchSize} Release render with 2x MSAA. Got {size}, " +
                 $"scale {Root.Scaling3DScale}, MSAA {Root.Msaa3D}, Debug {OS.IsDebugBuild()}.");
+        var weather = _game.Station.Ocean;
+        var surf = weather.Sea.GetNode<Surf>("Surf");
+        var quality = RenderQuality.Current(Root, surf, _game.Station.BeaconSignal);
+        bool fog = weather.GetNode<MaritimeLight>("MaritimeAir").Environment.VolumetricFogEnabled;
+        bool paint = _game.Paint.PaintEnabled;
         Report($"Native release target {size}, scale={Root.Scaling3DScale}, {Root.Msaa3D}, HDR2D={Root.UseHdr2D}.");
+        Report($"Shore spray={quality.ShoreSpray}, paint={paint}, volumetric fog={fog}/{quality.Fog}, " +
+            $"sun filter={quality.SunShadows}, SSAO quality={quality.Occlusion}, offshore beam={quality.Offshore}.");
+        if (HasOption("enforce-launch-budget") && (!paint || !fog || !Root.UseHdr2D || quality.ShoreSpray != Surf.SprayResolution.Full))
+            throw new InvalidOperationException("The native launch gate requires default paint, fog, HDR 2D and full shore spray.");
     }
 
     private void ConfigureBudgetWindow()
@@ -484,6 +509,15 @@ public partial class VoyageRouteReplay : Node
             Report($"{label}: above 10 ms={_frameMs.Count - 1 - _frameMs.FindLastIndex(static ms => ms <= FrameBudget100HzMs)}/{_frameMs.Count}.");
         ReportStreaming();
         _audit?.Write(ReplayOutputPath($"voyage-audit-{label}.csv"));
+        if (HasOption("enforce-launch-budget")) CheckLaunchBudget(label);
+    }
+
+    private void CheckLaunchBudget(string label)
+    {
+        double limit = label == "first_helm" ? LaunchFirstHelmBudgetMs : LaunchDepartureBudgetMs;
+        double measured = label == "first_helm" ? _frameMs[^1] : Percentile(_frameMs, 0.99);
+        if (measured > limit)
+            throw new InvalidOperationException($"{label} exceeded the launch gate by {measured - limit:F2} ms ({measured:F2} > {limit:F2}).");
     }
 
     private void ReportStreaming()

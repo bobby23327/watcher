@@ -21,8 +21,9 @@ internal sealed partial class VoyageReplayAudit : IDisposable
     private double _renderWallMs;
     private TimeSpan _lastGcPause;
     private ulong _lastPhysics;
+    private RenderTrace _renderTrace;
 
-    internal VoyageReplayAudit(Main game)
+    internal VoyageReplayAudit(Main game, bool traceCallbacks = false)
     {
         var station = game.Station;
         var weather = station.Ocean;
@@ -42,19 +43,62 @@ internal sealed partial class VoyageReplayAudit : IDisposable
         BoundNode(game.Voyage, "voyage", false);
         BoundNode(game.Voyage, "boat_physics", true);
         BoundNode(game.Player, "player_physics", true);
+        if (traceCallbacks)
+        {
+            BoundLaunchCallbacks(root);
+            BindOceanStages();
+            _renderTrace = new(game.Player.Lens, AddSpan);
+        }
         RenderingServer.FramePreDraw += BeginDraw;
         RenderingServer.FramePostDraw += EndDraw;
     }
 
-    public void Dispose()
+    private void BoundLaunchCallbacks(Node root)
     {
-        RenderingServer.FramePreDraw -= BeginDraw;
-        RenderingServer.FramePostDraw -= EndDraw;
+        var callbacks = new List<Node>();
+        CollectProcessNodes(root, callbacks);
+        foreach (var node in callbacks)
+        {
+            string path = node.GetPath().ToString().Replace(',', '_');
+            BoundNode(node, path, false);
+        }
     }
 
-    private void BeginDraw() => _drawStarted = Stopwatch.GetTimestamp();
+    private static void CollectProcessNodes(Node node, List<Node> callbacks)
+    {
+        if (node is Edge) return;
+        if (node.GetParent() != null && node.IsProcessing()) callbacks.Add(node);
+        foreach (var child in node.GetChildren()) CollectProcessNodes(child, callbacks);
+    }
 
-    private void EndDraw() => _renderWallMs = Stopwatch.GetElapsedTime(_drawStarted).TotalMilliseconds;
+    private void BindOceanStages()
+    {
+        var stages = Enum.GetValues<Ocean.UpdateStage>();
+        var spans = new Span[stages.Length];
+        foreach (var stage in stages) spans[(int)stage] = AddSpan($"sea_{stage}");
+        _ocean.UpdateMeasured = (stage, ticks) => spans[(int)stage].Record(ticks);
+    }
+
+    public void Dispose()
+    {
+        _ocean.UpdateMeasured = null;
+        RenderingServer.FramePreDraw -= BeginDraw;
+        RenderingServer.FramePostDraw -= EndDraw;
+        _renderTrace?.Dispose();
+    }
+
+    private void BeginDraw()
+    {
+        _drawStarted = Stopwatch.GetTimestamp();
+        _renderTrace?.Reset();
+    }
+
+    private void EndDraw()
+    {
+        long end = Stopwatch.GetTimestamp();
+        _renderWallMs = Stopwatch.GetElapsedTime(_drawStarted, end).TotalMilliseconds;
+        _renderTrace?.Record(_drawStarted, end);
+    }
 
     internal void Reset(long now)
     {
@@ -171,6 +215,8 @@ internal sealed partial class VoyageReplayAudit : IDisposable
     internal sealed class Span
     {
         private long _start, _elapsed, _startAllocated, _allocated;
+
+        internal void Record(long ticks) => _elapsed += ticks;
 
         internal void Stamp(bool start)
         {

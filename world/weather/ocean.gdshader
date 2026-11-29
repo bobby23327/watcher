@@ -4,6 +4,7 @@ render_mode cull_disabled, depth_draw_always, diffuse_burley, specular_schlick_g
 #include "res://world/weather/horizon_light.gdshaderinc"
 #include "res://world/weather/sea_sky_reflection.gdshaderinc"
 #include "res://world/weather/sky_diffuse_irradiance.gdshaderinc"
+#define FFT_RESOLVED_SURFACE
 #include "res://world/weather/ocean_surface.gdshaderinc"
 #include "res://world/weather/ocean_grid_visibility.gdshaderinc"
 #include "res://world/weather/sea_slope_variation.gdshaderinc"
@@ -567,11 +568,14 @@ float reflected_wave_face(vec3 reflection_ray, float roughness, float foam) {
 
 vec3 sea_reflected_radiance(vec3 sky_ray, vec3 eye_m, vec3 nearby_water, float roughness, float foam) {
 	// The ocean crosses the cliff GI volume. A single sky evaluation keeps its boundary out of the water.
-	float open_sector;
-	vec3 atlas_ray = wall_reflection_ray(sky_ray, world_surface, eye_m, open_sector);
-	float horizon = wall_horizon_transmission(world_surface, sky_ray, sea_wall_skylight);
-	vec3 sky = local_reflected_sky(sky_ray, atlas_ray, roughness, vec2(squall, anomaly), horizon, open_sector);
-	sky *= sea_sky_geometry_visibility(water_position, sky_ray, roughness);
+	float visibility = sea_sky_geometry_visibility(water_position, sky_ray, roughness);
+	vec3 sky = vec3(0.0);
+	if (visibility > 0.0) {
+		float open_sector;
+		vec3 atlas_ray = wall_reflection_ray(sky_ray, world_surface, eye_m, open_sector);
+		float horizon = wall_horizon_transmission(world_surface, sky_ray, sea_wall_skylight);
+		sky = visibility * local_reflected_sky(sky_ray, atlas_ray, roughness, vec2(squall, anomaly), horizon, open_sector);
+	}
 	return mix(sky, nearby_water, reflected_wave_face(sky_ray, roughness, foam));
 }
 
@@ -623,8 +627,11 @@ void shade_open_surface(vec3 ray, vec3 normal_ws, vec3 geometric_normal, Whitewa
 		diffuse_sky = mix(diffuse_sky, sky_diffuse_irradiance(normal_ws) * sea_wall_skylight, sky_diffuse_strength);
 	}
 	emission += albedo * diffuse_sky;
-	vec3 reflected = sea_reflected_radiance(reflect(ray, normal_ws), world_surface - ray * range_m, source, roughness, reflection_cover);
-	emission += reflected * (fresnel * (1.0 - reflection_cover));
+	float reflected_weight = fresnel * (1.0 - reflection_cover);
+	if (reflected_weight > 0.0) {
+		vec3 reflected = sea_reflected_radiance(reflect(ray, normal_ws), world_surface - ray * range_m, source, roughness, reflection_cover);
+		emission += reflected * reflected_weight;
+	}
 	emission += hill_transmission_tint(ray) * sea_subsurface_radiance(geometric_normal, -ray, crest_height, crest_compression,
 			vec2(whitewater.entrained_air, foam), anomaly, sea_sun_visibility, squall, sea_wall_skylight / cloud_wall_light_carriers.z);
 	blend_sea_horizon(ray, range_m, albedo, emission);

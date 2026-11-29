@@ -8,6 +8,8 @@ const float REFLECTION_AXIS_EPSILON = 0.00001;
 const float REFLECTION_SAMPLE_SPACING_CELLS = 0.5;
 const float REFLECTION_SURFACE_BIAS_M = 0.06;
 const vec2 REFLECTION_PENUMBRA_SLOPE = vec2(0.015, 0.12);
+const int REFLECTION_TILE_BITS = 3;
+const int REFLECTION_TILE_MASK = (1 << REFLECTION_TILE_BITS) - 1;
 
 struct SeaReflectionRay {
 	vec2 origin_cells;
@@ -30,11 +32,15 @@ float sea_reflection_tile_obstruction(SeaReflectionRay ray, vec2 interval, int l
 	int samples = int(ceil((interval.y - interval.x) / REFLECTION_SAMPLE_SPACING_CELLS));
 	ivec2 last_cell = textureSize(sea_reflection_surface, 0).xy - ivec2(1);
 	float height_budget = (peak - ray.origin_y) / sea_reflection_cell_m;
+	ivec2 previous_cell = ivec2(-1);
 	for (int i = 0; i < samples; i++) {
 		float distance_cells = mix(interval.x, interval.y, (float(i) + 0.5) / float(samples));
 		// A later sample needs a taller blocker to exceed the best slope already found.
 		if (height_budget <= (obstruction + ray.slope) * distance_cells) break;
 		ivec2 cell = clamp(ivec2(ray.origin_cells + ray.heading * distance_cells), ivec2(0), last_cell);
+		// A blocker in the same cell can only contribute a smaller slope at a greater distance.
+		if (all(equal(cell, previous_cell))) continue;
+		previous_cell = cell;
 		float reach_m = distance_cells * sea_reflection_cell_m;
 		float height = texelFetch(sea_reflection_surface, ivec3(cell, layer), 0).r;
 		obstruction = max(obstruction, (height - ray.origin_y) / reach_m - ray.slope);
@@ -43,16 +49,22 @@ float sea_reflection_tile_obstruction(SeaReflectionRay ray, vec2 interval, int l
 	return obstruction;
 }
 
-float sea_reflection_obstruction(SeaReflectionRay ray, int layer, float peak_height, float obstruction, float penumbra) {
+vec2 sea_reflection_occupied_interval(SeaReflectionRay ray, int bounds, float tile_cells) {
+	vec2 low = vec2(ivec2(bounds & REFLECTION_TILE_MASK, (bounds >> REFLECTION_TILE_BITS) & REFLECTION_TILE_MASK));
+	vec2 high = vec2(ivec2((bounds >> (2 * REFLECTION_TILE_BITS)) & REFLECTION_TILE_MASK, bounds >> (3 * REFLECTION_TILE_BITS)));
+	return sea_reflection_interval(ray.origin_cells, ray.inverse_heading, low * tile_cells, (high + 1.0) * tile_cells);
+}
+
+float sea_reflection_obstruction(SeaReflectionRay ray, int layer, float peak_height, int bounds, float obstruction, float penumbra) {
 	ivec2 raster = textureSize(sea_reflection_surface, 0).xy;
 	ivec2 tiles = textureSize(sea_reflection_heights, 0).xy;
 	vec2 forward = step(vec2(0.0), ray.heading);
 	vec2 axes = 2.0 * forward - 1.0;
-	vec2 interval = sea_reflection_interval(ray.origin_cells, ray.inverse_heading, vec2(0.0), vec2(raster));
+	float tile_cells = float(raster.x / tiles.x);
+	vec2 interval = sea_reflection_occupied_interval(ray, bounds, tile_cells);
 	float start = max(REFLECTION_SAMPLE_SPACING_CELLS, interval.x);
 	float target_slope = (ray.slope + obstruction) * sea_reflection_cell_m;
 	if (start >= interval.y || peak_height <= ray.origin_y + start * target_slope) return obstruction;
-	float tile_cells = float(raster.x / tiles.x);
 	vec2 entry = ray.origin_cells + ray.heading * start;
 	ivec2 tile = clamp(ivec2(floor(entry / tile_cells)), ivec2(0), tiles - ivec2(1));
 	vec2 next_crossing = ((vec2(tile) + forward) * tile_cells - ray.origin_cells) * ray.inverse_heading;
@@ -88,10 +100,11 @@ float sea_sky_geometry_visibility(vec3 coast_surface, vec3 world_ray, float roug
 	float penumbra = mix(REFLECTION_PENUMBRA_SLOPE.x, REFLECTION_PENUMBRA_SLOPE.y, roughness * roughness);
 	float obstruction = 0.0;
 	for (int layer = 0; layer < sea_reflection_region_count; layer++) {
-		vec3 region = texelFetch(sea_reflection_regions, ivec2(layer, 0), 0).rgb;
+		vec4 region = texelFetch(sea_reflection_regions, ivec2(layer, 0), 0);
+		if (region.z <= raised_y) continue;
 		vec2 origin_cells = (coast_surface.xz - region.xy) / sea_reflection_cell_m;
 		SeaReflectionRay ray = SeaReflectionRay(origin_cells, heading, inverse_heading, raised_y, slope);
-		obstruction = sea_reflection_obstruction(ray, layer, region.z, obstruction, penumbra);
+		obstruction = sea_reflection_obstruction(ray, layer, region.z, int(region.w), obstruction, penumbra);
 		if (obstruction >= penumbra) return 0.0;
 	}
 	return 1.0 - smoothstep(0.0, penumbra, obstruction);

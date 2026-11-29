@@ -172,9 +172,11 @@ New-Item -ItemType Directory -Force .godot/voyage-export | Out-Null
 | `probe` / `look-ashore` | 采样出港、深水与新岛岸外固定机位；追加 `look-ashore` 增测港外回望主岛 |
 | `walk` | 从正式巡视出生点横向往返步行 |
 | `audit` | 逐帧记录模拟耗时、各回调的主线程分配、进程托管分配、CLR 暂停时间、物理步数和反射遮挡图重建次数 |
+| `trace-launch-callbacks` | 与 `audit` 同用，追加节点回调、海面更新分项和合成阶段的 CPU 墙钟时间 |
 | `limit-60` | 以实际墙钟限制在 60 FPS，复查同一帧率预算下的分配量和 GC 暂停 |
 | `without-paint` | 关闭屏幕油画以分离厚涂开销 |
 | `native-1440` | 在 Release 中校验根渲染纹理确为 2560×1440、缩放 1.0 和 2× MSAA。与 `--fullscreen --resolution 2560x1440 --disable-vsync` 一起使用 |
 | `first-helm` | 从首次操作油门开始记录 10 秒墙钟，在第 5 秒调用雨刮、除雾和探照灯的设备命令，记录首次推力延迟及设备启用窗口峰值 |
+| `enforce-launch-budget` | 使用隔离的默认设置验证 `native-1440`。搭配 `squall departure-only` 检查整段 P99，搭配 `first-helm` 检查十秒内的整帧峰值。超标时先写结果，再以非零状态退出 |
 
 工作艇改型的独立验收目标为默认画质原生 1440p 下 P99 ≤ 16.67 ms，前十秒及首次设备启用窗口峰值 ≤ 33.33 ms。整段指标写入 `user://voyage-replay-metrics.log`，逐帧数据写入同目录 `voyage-audit-*.csv`。[小艇改型实测](../tasks/launch-overhaul.md) · [原航线实施记录](../tasks/voyage-north-reach.md)

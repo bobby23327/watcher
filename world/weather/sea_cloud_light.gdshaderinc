@@ -56,7 +56,7 @@ void light() {
 	if (LIGHT_IS_AREA) {
 		DIFFUSE_LIGHT += ATTENUATION * LIGHT_COLOR * LIGHT_AREA_DIFFUSE_MULTIPLIER;
 		SPECULAR_LIGHT += ATTENUATION * LIGHT_COLOR * LIGHT_AREA_SPECULAR_MULTIPLIER * SPECULAR_AMOUNT;
-	} else {
+	} else if (ATTENUATION != 0.0) {
 		float nl = max(dot(NORMAL, LIGHT), 0.0);
 		bool sun = LIGHT_IS_DIRECTIONAL && surface_celestial_light(LIGHT, mat3(VIEW_MATRIX), sea_scatter_to_sun);
 		vec3 incident = LIGHT_COLOR * (ATTENUATION * (sun ? sea_sun_visibility : 1.0));

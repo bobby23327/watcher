@@ -9,6 +9,7 @@ internal sealed class SeaReflectionRaster
     private const int RegionCells = 128;
     private const int TileCells = 16;
     private const int TilesPerRegion = RegionCells / TileCells;
+    private const int TileCoordinateBits = 3;
     private const float EmptyElevation = -65504f;
     private const float MinimumProjectedArea = 0.000001f;
     private static readonly StringName RegionCount = "sea_reflection_region_count";
@@ -16,7 +17,7 @@ internal sealed class SeaReflectionRaster
     private static readonly StringName Heights = "sea_reflection_surface";
     private static readonly StringName Peaks = "sea_reflection_heights";
     private readonly Dictionary<Vector2I, ElevationTiles> _regions = new();
-    internal sealed record Region(Vector2 Origin, float Peak, byte[] Surface, byte[] TilePeaks);
+    internal sealed record Region(Vector2 Origin, float Peak, int TileBounds, byte[] Surface, byte[] TilePeaks);
 
     private sealed class ElevationTiles
     {
@@ -126,15 +127,24 @@ internal sealed class SeaReflectionRaster
         surface.Fill(EmptyElevation);
         peaks.Fill(EmptyElevation);
         float highest = EmptyElevation;
+        var low = Vector2I.One * (TilesPerRegion - 1);
+        var high = Vector2I.Zero;
         for (int tile = 0; tile < peaks.Length; tile++)
         {
             if (tiles.Cells[tile] is not { } samples) continue;
+            var coordinate = new Vector2I(tile % TilesPerRegion, tile / TilesPerRegion);
+            low = low.Min(coordinate);
+            high = high.Max(coordinate);
             CopyTile(samples, surface, tile);
             foreach (float height in samples) peaks[tile] = Mathf.Max(peaks[tile], height);
             highest = Mathf.Max(highest, peaks[tile]);
         }
-        return new(origin, highest, surfaceBytes, peakBytes);
+        return new(origin, highest, PackTileBounds(low, high), surfaceBytes, peakBytes);
     }
+
+    // The region table stores four 3-bit inclusive bounds in its spare float channel.
+    private static int PackTileBounds(Vector2I low, Vector2I high) =>
+        low.X | (low.Y << TileCoordinateBits) | (high.X << (2 * TileCoordinateBits)) | (high.Y << (3 * TileCoordinateBits));
 
     private static void CopyTile(ReadOnlySpan<float> samples, Span<float> surface, int tile)
     {
@@ -155,9 +165,9 @@ internal sealed class SeaReflectionRaster
         var surfaces = new Godot.Collections.Array<Image>();
         var peaks = new Godot.Collections.Array<Image>();
         int layer = 0;
-        foreach (var (origin, highest, surface, tilePeaks) in layers)
+        foreach (var (origin, highest, tileBounds, surface, tilePeaks) in layers)
         {
-            regions.SetPixel(layer++, 0, new Color(origin.X, origin.Y, highest));
+            regions.SetPixel(layer++, 0, new Color(origin.X, origin.Y, highest, tileBounds));
             surfaces.Add(HeightImage(RegionCells, surface));
             peaks.Add(HeightImage(TilesPerRegion, tilePeaks));
         }
