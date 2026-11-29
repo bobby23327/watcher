@@ -9,6 +9,7 @@ internal sealed class RainDepthLayers : IDisposable
     private const uint SourceMask = 1u | (1u << 17);
     private readonly World3D _world;
     private readonly ScopedSceneNodes _scope;
+    private ScopedSceneNodes _voyageScope;
     private readonly HashSet<Node3D> _movingRoots;
     private readonly HashSet<Shader> _transparent;
     private readonly Dictionary<GeometryInstance3D, Member> _stationary = new(), _moving = new();
@@ -34,6 +35,12 @@ internal sealed class RainDepthLayers : IDisposable
             if (_owned != 0) source.Layers &= ~_owned;
             _owned = 0;
         }
+    }
+
+    internal void TrackVoyageObstacles(Node3D root)
+    {
+        _voyageScope?.Dispose();
+        _voyageScope = root == null ? null : new ScopedSceneNodes(root, node => node is GeometryInstance3D, Register, Remove);
     }
 
     internal RainDepthLayers(Node3D owner, Shader[] transparent, Node3D[] movingRoots)
@@ -101,6 +108,7 @@ internal sealed class RainDepthLayers : IDisposable
     internal (bool Stationary, bool Moving) FlushChanges()
     {
         _scope.Flush();
+        _voyageScope?.Flush();
         var changes = (_staticChanged, _movingChanged);
         _staticChanged = _movingChanged = false;
         return changes;
@@ -127,6 +135,7 @@ internal sealed class RainDepthLayers : IDisposable
     public void Dispose()
     {
         _scope.Dispose();
+        _voyageScope?.Dispose();
         foreach (var member in _stationary.Values) member.Restore();
         foreach (var member in _moving.Values) member.Restore();
         _stationary.Clear();

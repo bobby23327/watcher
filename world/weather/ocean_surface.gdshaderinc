@@ -1,6 +1,7 @@
 #include "res://world/weather/mesh_fft_sampling.gdshaderinc"
 #include "res://world/weather/hills/ocean_hill_coupling.gdshaderinc"
 #include "res://world/weather/swell_orbit_limit.gdshaderinc"
+#include "res://world/voyage/obstacles/surface/voyage_obstacle_water.gdshaderinc"
 
 #include "res://world/weather/coast_frame.gdshaderinc"
 #include "res://world/weather/tide_pools.gdshaderinc"
@@ -69,21 +70,25 @@ vec3 tide_mean_surface(vec2 surface_xz, float attenuation) {
 }
 
 vec3 limit_coupled_orbit(vec2 source, vec3 wave) {
-	wave = ocean_hill_orbit(source, wave);
+	wave = ocean_hill_orbit(source, wave, 1.0 - voyage_obstacle_at(source).r);
 	wave.xz *= ocean_orbit_limit(source, wave.xz).scale;
 	return wave;
 }
 
 float sample_hill_fft_input(vec2 source, float span, float clock,
 		out vec3 displacement, out vec2 gradient, out mat2 mapping, out vec4 compression, out vec3 short_form,
-		out vec4 hill, out HillWaveFrame frame, out vec4 curvature) {
+		out vec4 hill, out HillWaveFrame frame, out vec4 curvature, out VoyageObstacleMotion shelter) {
 	float attenuation = tide_wave_at_source(source);
 	hill = hill_at_footprint(source, span);
+	shelter = voyage_obstacle_motion(source, span, clock);
+	vec2 hill_slope = hill.x * shelter.transmission_slope;
+	hill *= shelter.transmission;
 	vec3 coast = hill_wave_control_mask(source);
 	frame = hill_wave_frame(hill, coast);
 	if (hill_macro_only()) {
 		displacement = vec3(0.0, hill.x, 0.0);
 		gradient = hill.yz;
+		shelter.lift = vec3(0.0, hill_slope);
 		mapping = mat2(1.0);
 		compression = vec4(0.0);
 		short_form = vec3(0.0);
@@ -91,14 +96,17 @@ float sample_hill_fft_input(vec2 source, float span, float clock,
 		return attenuation;
 	}
 	float band_gain = hill_surface_active ? frame.horizontal : 1.0;
-	sample_fft_orbits_with_short_form(source, span, clock, orbital_steepness, attenuation * band_gain, hill_fft_frequency(), coast, true,
+	float gain = attenuation * shelter.transmission;
+	sample_fft_orbits_with_short_form(source, span, clock, orbital_steepness, gain * band_gain, hill_fft_frequency(), coast, true,
 			displacement, gradient, mapping, compression, short_form, curvature);
-	displacement *= attenuation;
-	gradient *= attenuation;
-	short_form *= attenuation;
-	curvature *= attenuation;
-	mapping[0] = mix(vec2(1.0, 0.0), mapping[0], attenuation);
-	mapping[1] = mix(vec2(0.0, 1.0), mapping[1], attenuation);
+	vec2 slope = attenuation * shelter.transmission_slope;
+	gradient = gain * gradient + displacement.y * slope;
+	short_form = gain * short_form + vec3(short_form.z * slope, 0.0);
+	curvature *= gain;
+	mapping[0] = mix(vec2(1.0, 0.0), mapping[0], gain) + displacement.xz * slope.x;
+	mapping[1] = mix(vec2(0.0, 1.0), mapping[1], gain) + displacement.xz * slope.y;
+	displacement *= gain;
+	shelter.lift = attenuation * shelter.lift + vec3(0.0, hill_slope);
 	return attenuation;
 }
 
@@ -107,7 +115,8 @@ float sample_mesh_hill_orbits(vec2 source, float span, float clock,
 		out vec4 hill, out vec3 projection, out vec4 curvature, out vec2 raw_orbit, out mat2 unrestricted_mapping) {
 	HillWaveFrame frame;
 	vec4 compression;
-	float attenuation = sample_hill_fft_input(source, span, clock, displacement, gradient, mapping, compression, short_form, hill, frame, curvature);
+	VoyageObstacleMotion shelter;
+	float attenuation = sample_hill_fft_input(source, span, clock, displacement, gradient, mapping, compression, short_form, hill, frame, curvature, shelter);
 	projection = vec3(0.0, 0.0, 1.0);
 	if (hill_surface_active && !hill_macro_only()) {
 		projection.xy = vec2(displacement.y, short_form.z) * frame.amplitude * hill_optical_controls.x;
@@ -115,6 +124,9 @@ float sample_mesh_hill_orbits(vec2 source, float span, float clock,
 		couple_hill_tangents(hill, frame, vec3(0.0), vec3(0.0), displacement, gradient, mapping, short_form);
 		curvature *= projection.z;
 	}
+	projection.z *= shelter.transmission;
+	displacement.y += shelter.lift.x;
+	gradient += shelter.lift.yz;
 	raw_orbit = displacement.xz;
 	unrestricted_mapping = mapping;
 	limit_surface_orbit(source, displacement, mapping);
@@ -126,8 +138,11 @@ float sample_hill_swell_orbits(vec2 source, float span, float clock,
 		out vec4 hill, out mat2 unrestricted_mapping) {
 	HillWaveFrame frame;
 	vec4 curvature;
-	float attenuation = sample_hill_fft_input(source, span, clock, displacement, gradient, mapping, compression, short_form, hill, frame, curvature);
+	VoyageObstacleMotion shelter;
+	float attenuation = sample_hill_fft_input(source, span, clock, displacement, gradient, mapping, compression, short_form, hill, frame, curvature, shelter);
 	if (hill_surface_active && !hill_macro_only()) couple_hill_surface(source, span, hill, frame, displacement, gradient, mapping, short_form);
+	displacement.y += shelter.lift.x;
+	gradient += shelter.lift.yz;
 	unrestricted_mapping = mapping;
 	limit_surface_orbit(source, displacement, mapping);
 	return attenuation;
@@ -193,6 +208,7 @@ void apply_backwash_surface(vec2 p, float attenuation, mat2 mapping, inout float
 float apply_local_surface(vec2 source, float attenuation, float clock, mat2 mapping, inout vec3 displacement, inout vec2 gradient) {
 	vec2 point = source + displacement.xz;
 	vec3 local_wave = hill_macro_only() ? vec3(0.0) : particle_wave_surface(point, clock) * attenuation;
+	if (local_wave != vec3(0.0)) local_wave *= 1.0 - voyage_obstacle_at(point).r;
 	displacement.y += local_wave.x;
 	gradient += transpose(mapping) * local_wave.yz;
 	apply_backwash_surface(point, attenuation, mapping, displacement.y, gradient);

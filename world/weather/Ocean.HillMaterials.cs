@@ -31,6 +31,7 @@ public partial class Ocean
         if (_hillMaterials.Contains(material)) return;
         _hillMaterials.Add(material);
         if (_hillCoast != null) BindHillSettings(material);
+        if (_voyageObstacleWater != null) BindVoyageObstacleWater(material);
     }
 
     private void BindHillSettings(ShaderMaterial material)

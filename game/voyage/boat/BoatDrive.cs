@@ -24,7 +24,7 @@ internal static class BoatDrive
     internal static Vector2 Drift(BoatWater water) => (water.Flow + water.Wind * WindFactor).LimitLength(MaximumDriftSpeed);
 
     internal static BoatDriveStep Advance(Vector2 velocity, Vector2 forward, Vector2 drift,
-        float throttle, float propellerGrip, float delta)
+        float throttle, float propellerGrip, float delta, float engineAuthority = 1f)
     {
         var lateral = Across(forward);
         var relative = velocity - drift;
@@ -32,10 +32,16 @@ internal static class BoatDrive
         float target = throttle * (throttle >= 0 ? CruiseMetersPerSecond : ReverseMetersPerSecond);
         bool propelling = throttle * (target - ahead) > 0f;
         float acceleration = Acceleration(ahead, throttle) * (propelling ? propellerGrip : 1f);
-        float forwardSpeed = Mathf.MoveToward(ahead, target, acceleration * delta);
+        float poweredSpeed = Mathf.MoveToward(ahead, target, acceleration * delta);
+        float forwardSpeed = poweredSpeed;
+        if (engineAuthority < 1f)
+        {
+            float coastSpeed = Mathf.MoveToward(ahead, 0f, NeutralBraking * delta);
+            forwardSpeed = Mathf.Lerp(coastSpeed, poweredSpeed, engineAuthority);
+        }
         float across = relative.Dot(lateral);
         float lateralSpeed = across * Mathf.Exp(-SideGrip * delta);
-        Vector2 propulsionDelta = propelling ? forward * (forwardSpeed - ahead) : Vector2.Zero;
+        Vector2 propulsionDelta = propelling ? forward * ((poweredSpeed - ahead) * engineAuthority) : Vector2.Zero;
         Vector2 gripDelta = lateral * (lateralSpeed - across);
         return new(forward * forwardSpeed + lateral * lateralSpeed + drift, propulsionDelta, gripDelta);
     }

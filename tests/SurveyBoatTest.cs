@@ -22,7 +22,7 @@ public partial class SurveyBoatTest : SceneTree
     private float _wavePhase;
     private float? _sideFront;
     private int _waterSamples;
-    private enum Seabed { OpenWater, Shore, IsolatedShoal }
+    private enum Seabed { OpenWater, Shore, IsolatedShoal, HazardShoal }
     private Seabed _seabed;
 
     public override void _Initialize() => CallDeferred(MethodName.Run);
@@ -34,22 +34,15 @@ public partial class SurveyBoatTest : SceneTree
             _boat = GD.Load<PackedScene>(BoatScene).Instantiate<SurveyBoat>();
             Root.AddChild(_boat);
             _boat.Configure(Sample, Sounding, SurfaceHeight);
-            await VerifyHeaveResponse();
-            await VerifyFlotation();
-            await VerifyWaveFollowing();
-            await VerifySteepWaveEncounter();
-            await VerifyPreviewOutsideHull();
-            await VerifyHandling();
-            await VerifyWaterContact();
-            await VerifyCollision();
-            await VerifyHullShell();
-            await VerifyShoal();
+            _boat.ConfigureHazardShoal(IsHazardShoal);
+            await VerifyHullHandling();
+            await VerifyHazards();
             await VerifyAnchor();
             await VerifyDetachedDrift();
             await VerifyDeck();
             _boat.QueueFree();
             await DrainAudio();
-            GD.Print("SurveyBoatTest passed: flotation, cruise, steering, reverse, water contact, collision, shoal, anchor, rebase, remote drift and deck.");
+            GD.Print("SurveyBoatTest passed: flotation, cruise, steering, reverse, water contact, collision, shoal, hazard recovery, impulse, anchor, rebase, remote drift and deck.");
             Quit();
         }
         catch (Exception ex)
@@ -57,6 +50,20 @@ public partial class SurveyBoatTest : SceneTree
             GD.PushError(ex.ToString());
             Quit(1);
         }
+    }
+
+    private async Task VerifyHullHandling()
+    {
+        await VerifyHeaveResponse();
+        await VerifyFlotation();
+        await VerifyWaveFollowing();
+        await VerifySteepWaveEncounter();
+        await VerifyPreviewOutsideHull();
+        await VerifyHandling();
+        await VerifyWaterContact();
+        await VerifyCollision();
+        await VerifyHullShell();
+        await VerifyShoal();
     }
 
     private BoatWater Sample(Vector2 point)
@@ -84,6 +91,7 @@ public partial class SurveyBoatTest : SceneTree
         {
             Seabed.Shore => point.Y < 10f,
             Seabed.IsolatedShoal => point.X is > 0.65f and < 1.10f && point.Y is > 9.5f and < 10f,
+            Seabed.HazardShoal => point.Y < HazardShoalEdge,
             _ => false,
         }) ? 0.15f : 6f;
 

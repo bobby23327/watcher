@@ -39,9 +39,27 @@ WATCH 至 Kittiwake、WATCH 至 LEGACY 各有一条往返航线，出海口共�
 & .\tools\godot.ps1 --headless --script res://world/voyage/authoring/BakeNorthReachBuoys.cs '--' --check
 ```
 
+## 北海区巨构与礁险
+
+北海区固定布局有五型巨构各两座和四类礁群各三处。沿 Kittiwake 航线能看到钻井平台，沿 LEGACY 航线能看到混凝土堡垒。现有航标走廊可正常往返，驶离主航线后可穿过平台腿间、进入堡垒背浪侧、沿断桥辨向、穿静态坝口或绕过倾覆船身。主航道按 24 m 宽、低潮水深至少 1.2 m 校验。[布局资源](../../world/voyage/obstacles/layout/north_reach_obstacles.tres)
+
+玄武岩拱门留有可穿行净空。呼吸暗礁露出前会出现浅色水和白水，另留可往返的深槽。黑礁使磁罗盘偏移、测向仪失锁，手持电台试音带沙声。双闪险区标和雾钟提供方向。喷孔先低鸣再喷发，外侧水束有偏心冲量，极强喷发可以把艇抬离水面。重度触浅或极强喷发使艇失去推进 2 秒，随后用 1 秒恢复当前油门。故障期间仍能随惯性、浮力和水速舵效运动。[艇体故障与冲量](../../game/voyage/boat/SurveyBoat.Hazards.cs) · [礁石与测深](../../world/voyage/obstacles/reefs/VoyageReefKit.cs)
+
+离线烘焙按 2,048 m 宏格先选巨构，再按 512 m 分区选礁群。固定检查 64 个种子，发行通过校验的一张。稳定位置和种子用于复现水线与碎件。验证输出位于 `.godot/north-reach-obstacles/`，含俯视图、两条航线的接近范围和候选原因。[离线烘焙入口](../../world/voyage/obstacles/layout/authoring/BakeNorthReachObstacles.cs)
+
+远处以轮廓代理保留地标，接近时换入实体装配并注册船体碰撞。进入 256 m 的碎件范围后加载漂木、险区标和贴附礁面的海藻。海鸟停在险区标的固定顶盖上，会在近距离接近时沿标杆朝外的方向飞离。[障碍流送](../../world/voyage/obstacles/VoyageObstacleStreaming.cs) · [礁区碎件](../../world/voyage/obstacles/VoyageObstacleDetails.cs)
+
+```powershell
+& .\tools\godot.ps1 --headless --script res://world/voyage/obstacles/layout/authoring/BakeNorthReachObstacles.cs '--' --check
+& .\tools\godot.ps1 --headless --fixed-fps 60 --script res://tests/NorthReachObstaclesTest.cs
+& .\tools\godot.ps1 --headless --fixed-fps 60 --script res://tests/VoyageObstacleWaterTest.cs '--' boat-roll
+```
+
+Windows Voyage 发行回放在常规参数后加入 `budget-10ms quick-75 audit obstacle-route`，从海上快照驶向平台。加入 `obstacle-fortress` 切为堡垒，加入 `obstacle-passage` 沿已烘焙的中心开口穿行，加入 `squall` 切为暴雨。绝对帧时与证据见[首发验证](../tasks/north-reach-megastructures.md#发行帧时)。
+
 ## 航程存档
 
-正式航程按烘焙布局的修订号使用 `user://voyage-<布局修订号>.json` 和同名 `.bak`。各布局有独立的新航程，原 `voyage.json` 与旧布局档案保存在原路径。尺寸、岛位、中心线或浮标锚位变更会生成新修订号，外观变种共用该布局的档案。海上系泊记录浮筒 ID 和绳长，续玩时在同一布局上接回船首缆绳。安全回泊仍使用最近系缆的岛屿泊位。[文件读写](../../game/voyage/persistence/VoyageStorage.cs)
+正式航程以航标和障碍两个布局修订组成 `user://voyage-<航标修订>-<障碍修订>.json` 和同名 `.bak`。各布局有独立的新航程，原 `voyage.json` 与旧布局档案保存在原路径。海上系泊记录浮筒 ID 和绳长，续玩时在同一布局上接回船首缆绳。发动机失灵时，快照保留剩余时长与恢复阶段。安全回泊仍使用最近系缆的岛屿泊位。[文件读写](../../game/voyage/persistence/VoyageStorage.cs)
 
 调查记录随当前航程保存，保存来源、事实 ID 与剧情时间。回安全泊位保留已确认记录，旧航程缺少记录时以空簿载入，恢复已有记录时不重放发现批注。带调查记录的航程沿用天气、船体、涌浪和海上系泊的校验。[航程快照读写](../../game/voyage/persistence/VoyageStorage.cs) · [值班簿](../../game/ui/story/WatchLogbook.cs)
 
@@ -98,6 +116,7 @@ WATCH 至 Kittiwake、WATCH 至 LEGACY 各有一条往返航线，出海口共�
 | --- | --- |
 | 近岸分区流送 | 海图以 512 米格登记靠岸内容。流送器结合当前与预测位置，按海岸边界距离在 **512 m 内预读、256 m 内装配、640 m 外释放**；近岸碰撞需完成一个物理步才算就绪。 |
 | 远景代理流送 | 远景每移动 256 米重选一次，最多选 12 个代理。每个渲染帧最多执行一次实例化、挂载批次或卸载，物理追帧共用该额度，近岸装配优先。 |
+| 巨构与礁体流送 | 障碍按实际占地接近距离选择 3,000 m 内的代理、600 m 内近景及船周 256 m 内的碎件。碰撞以当前和预测位置在 250 m 内启用，经过一物理步才确认。退远时带滞回，碰撞复用已创建的凸形。续玩检查落点所需的可见几何和碰撞。[障碍流送](../../world/voyage/obstacles/VoyageObstacleStreaming.cs) |
 | 旧双岛分批挂载 | 独立的岩壁、巡检线、局部海床、桥体和设施子树按渲染帧挂入。全部近景批次完成并经过一个物理步后，才开放存档落位并切换远景代理。取消装配时释放已挂入的节点及剩余的离树分支。 |
 | 近景资源 LRU 缓存 | 离开岸区后卸载碰撞和场景节点；LRU 最多保留 **6 个**最近卸载的近景 `PackedScene`（同一岛地形与设施分别计项），折返时按当时原点重实例化。Godot 管理底层共享贴图、网格依赖与实际显存释放。 |
 | 原点迁移与主岛暂停 | 玩家离局部原点超过 **1,024 米**时迁移物理坐标。主岛远离后暂停部分岸上活动，保留主站点场景与远处灯塔地标；离岸驾驶时暂停岸物物理，背对主岛出航时减少画面外的岸沫和飞沫更新。 |

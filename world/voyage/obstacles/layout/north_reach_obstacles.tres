@@ -1,0 +1,207 @@
+[gd_resource type="Resource" script_class="VoyageObstacleLayout" format=3]
+
+[ext_resource type="Script" path="res://world/voyage/obstacles/layout/VoyageObstacleLayout.cs" id="layout"]
+[ext_resource type="Script" path="res://world/voyage/obstacles/layout/VoyageObstaclePlacement.cs" id="placement"]
+
+[sub_resource type="Resource" id="platform_01"]
+script = ExtResource("placement")
+Id = "platform-01"
+Kind = 0
+Variant = 0
+Center = Vector2(535, 832)
+Yaw = 2.41300011
+Seed = 1258207815
+
+[sub_resource type="Resource" id="platform_02"]
+script = ExtResource("placement")
+Id = "platform-02"
+Kind = 0
+Variant = 1
+Center = Vector2(-7333, 6827)
+Yaw = 1.18600011
+Seed = 306117789
+
+[sub_resource type="Resource" id="fortress_01"]
+script = ExtResource("placement")
+Id = "fortress-01"
+Kind = 1
+Variant = 0
+Center = Vector2(-1014, 321)
+Yaw = -2.19100022
+Seed = 82024594
+
+[sub_resource type="Resource" id="fortress_02"]
+script = ExtResource("placement")
+Id = "fortress-02"
+Kind = 1
+Variant = 1
+Center = Vector2(-6290, 650)
+Yaw = -3.01200008
+Seed = 408706117
+
+[sub_resource type="Resource" id="bridge_01"]
+script = ExtResource("placement")
+Id = "bridge-01"
+Kind = 2
+Variant = 0
+Center = Vector2(-4593, -4499)
+Yaw = -1.73800004
+Seed = 175931533
+
+[sub_resource type="Resource" id="bridge_02"]
+script = ExtResource("placement")
+Id = "bridge-02"
+Kind = 2
+Variant = 1
+Center = Vector2(-7222, -4306)
+Yaw = 0.265000015
+Seed = 2053516236
+
+[sub_resource type="Resource" id="dam_01"]
+script = ExtResource("placement")
+Id = "dam-01"
+Kind = 3
+Variant = 0
+Center = Vector2(5900, 4935)
+Yaw = -2.13000011
+Seed = 508480105
+
+[sub_resource type="Resource" id="dam_02"]
+script = ExtResource("placement")
+Id = "dam-02"
+Kind = 3
+Variant = 1
+Center = Vector2(-2455, 3901)
+Yaw = 2.12400007
+Seed = 67088159
+
+[sub_resource type="Resource" id="wreck_01"]
+script = ExtResource("placement")
+Id = "wreck-01"
+Kind = 4
+Variant = 0
+Center = Vector2(1146, 5358)
+Yaw = 1.28900003
+Seed = 1142746482
+
+[sub_resource type="Resource" id="wreck_02"]
+script = ExtResource("placement")
+Id = "wreck-02"
+Kind = 4
+Variant = 1
+Center = Vector2(-4623, -461)
+Yaw = -0.35800001
+Seed = 764400763
+
+[sub_resource type="Resource" id="basalt_arch_01"]
+script = ExtResource("placement")
+Id = "basalt-arch-01"
+Kind = 5
+Variant = 0
+Center = Vector2(913, 7570)
+Yaw = 2.28900003
+Seed = 1276537376
+
+[sub_resource type="Resource" id="breathing_reef_01"]
+script = ExtResource("placement")
+Id = "breathing-reef-01"
+Kind = 6
+Variant = 0
+Center = Vector2(-4560, 4700)
+Yaw = 2.31900001
+Seed = 439632097
+
+[sub_resource type="Resource" id="magnetite_01"]
+script = ExtResource("placement")
+Id = "magnetite-01"
+Kind = 7
+Variant = 0
+Center = Vector2(6586, 2545)
+Yaw = 0.526000023
+Seed = 1860935477
+
+[sub_resource type="Resource" id="blowhole_01"]
+script = ExtResource("placement")
+Id = "blowhole-01"
+Kind = 8
+Variant = 0
+Center = Vector2(-4711, -2965)
+Yaw = -1.42900002
+Seed = 417718055
+
+[sub_resource type="Resource" id="basalt_arch_02"]
+script = ExtResource("placement")
+Id = "basalt-arch-02"
+Kind = 5
+Variant = 1
+Center = Vector2(4444, 7750)
+Yaw = -1.36000001
+Seed = 1048583278
+
+[sub_resource type="Resource" id="breathing_reef_02"]
+script = ExtResource("placement")
+Id = "breathing-reef-02"
+Kind = 6
+Variant = 1
+Center = Vector2(3416, 4478)
+Yaw = -0.159000009
+Seed = 353259415
+
+[sub_resource type="Resource" id="magnetite_02"]
+script = ExtResource("placement")
+Id = "magnetite-02"
+Kind = 7
+Variant = 1
+Center = Vector2(2125, -4738)
+Yaw = -2.11500001
+Seed = 546189521
+
+[sub_resource type="Resource" id="blowhole_02"]
+script = ExtResource("placement")
+Id = "blowhole-02"
+Kind = 8
+Variant = 1
+Center = Vector2(-958, 6438)
+Yaw = 2.84300017
+Seed = 1848640586
+
+[sub_resource type="Resource" id="basalt_arch_03"]
+script = ExtResource("placement")
+Id = "basalt-arch-03"
+Kind = 5
+Variant = 2
+Center = Vector2(6491, -1544)
+Yaw = -1.23800004
+Seed = 117678732
+
+[sub_resource type="Resource" id="breathing_reef_03"]
+script = ExtResource("placement")
+Id = "breathing-reef-03"
+Kind = 6
+Variant = 2
+Center = Vector2(-26, 6698)
+Yaw = -0.064000003
+Seed = 415376730
+
+[sub_resource type="Resource" id="magnetite_03"]
+script = ExtResource("placement")
+Id = "magnetite-03"
+Kind = 7
+Variant = 2
+Center = Vector2(467, 3884)
+Yaw = 1.50600004
+Seed = 963883617
+
+[sub_resource type="Resource" id="blowhole_03"]
+script = ExtResource("placement")
+Id = "blowhole-03"
+Kind = 8
+Variant = 2
+Center = Vector2(-2743, -114)
+Yaw = -0.234000012
+Seed = 1546849277
+
+[resource]
+script = ExtResource("layout")
+Revision = "obstacles-5bd81172570175a54e4134a9"
+Placements = Array[ExtResource("placement")]([SubResource("platform_01"), SubResource("platform_02"), SubResource("fortress_01"), SubResource("fortress_02"), SubResource("bridge_01"), SubResource("bridge_02"), SubResource("dam_01"), SubResource("dam_02"), SubResource("wreck_01"), SubResource("wreck_02"), SubResource("basalt_arch_01"), SubResource("breathing_reef_01"), SubResource("magnetite_01"), SubResource("blowhole_01"), SubResource("basalt_arch_02"), SubResource("breathing_reef_02"), SubResource("magnetite_02"), SubResource("blowhole_02"), SubResource("basalt_arch_03"), SubResource("breathing_reef_03"), SubResource("magnetite_03"), SubResource("blowhole_03")])

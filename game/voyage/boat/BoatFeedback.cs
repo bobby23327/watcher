@@ -85,10 +85,10 @@ public partial class BoatFeedback : Node3D
         _impact.Stream = ImpactSound();
     }
 
-    internal void Present(float speed, float throttle, float steering, BoatWakeInput wake, float delta)
+    internal void Present(float speed, float steering, float engineAuthority, BoatWakeInput wake, float delta)
     {
         TurnWheel(steering * WheelLock, delta);
-        PresentEngine(speed, throttle, wake.PropellerGrip, delta);
+        PresentEngine(speed, wake.Throttle, wake.PropellerGrip, engineAuthority, delta);
         PresentWash(wake.WashStrength);
     }
 
@@ -141,11 +141,16 @@ public partial class BoatFeedback : Node3D
         _wheel.Basis = _wheelAtCenter * new Basis(Vector3.Forward, angle);
     }
 
-    private void PresentEngine(float speed, float throttle, float grip, float delta)
+    private void PresentEngine(float speed, float throttle, float grip, float authority, float delta)
     {
-        float target = Math.Max(Mathf.Abs(throttle), speed / BoatDrive.CruiseMetersPerSecond * SailingEngineGain);
+        if (authority == 0f)
+        {
+            StopEngine();
+            return;
+        }
+        float target = Math.Max(Mathf.Abs(throttle), speed / BoatDrive.CruiseMetersPerSecond * SailingEngineGain * authority);
         _power = Mathf.Lerp(_power, Mathf.Min(1f, target), 1f - Mathf.Exp(-EngineResponse * delta));
-        _engine.VolumeDb = Mathf.Lerp(IdleVolumeDb, PowerVolumeDb, _power);
+        _engine.VolumeDb = Mathf.Lerp(IdleVolumeDb, PowerVolumeDb, _power) + Mathf.LinearToDb(authority);
         float ventilation = Mathf.Abs(throttle) * (1f - grip);
         _engine.PitchScale = Mathf.Lerp(IdlePitch, PowerPitch, _power) + ventilation * VentilationPitchGain;
         if (_audio != null)
@@ -167,18 +172,20 @@ public partial class BoatFeedback : Node3D
 
     internal void Quiet()
     {
+        StopEngine();
         if (_audio == null)
         {
-            if (_engine.Playing) _engine.Stop();
             if (_impact.Playing) _impact.Stop();
         }
-        else
-        {
-            _audio.Voices.Stop(_engine);
-            _audio.Voices.Stop(_impact);
-        }
+        else _audio.Voices.Stop(_impact);
         if (_wake.Visible) _wake.Hide();
         ResetWheel();
+    }
+
+    private void StopEngine()
+    {
+        if (_audio != null) _audio.Voices.Stop(_engine);
+        else if (_engine.Playing) _engine.Stop();
         _power = 0f;
     }
 

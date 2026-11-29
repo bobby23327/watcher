@@ -21,6 +21,7 @@ public partial class LayeredRain : GpuParticles3D, IEnvironmentPlayback
     internal ShaderMaterial[] DropMotion { get; private set; }
     private readonly HashSet<ShaderMaterial> _coverReceivers = new();
     private PrecipitationCover _cover;
+    private Node3D _voyageObstacles;
     private Node3D[] _movingRoofs = [];
     private (Transform3D Pose, bool Visible)[] _roofStates = [];
     private bool _dirtyCover = true;
@@ -74,10 +75,20 @@ public partial class LayeredRain : GpuParticles3D, IEnvironmentPlayback
         _dirtyCover = true;
     }
 
+    internal void TrackVoyageObstacles(Node3D scope)
+    {
+        _voyageObstacles = scope;
+        _cover?.TrackVoyageObstacles(scope);
+    }
+
     private void RefreshCover(Vector3 eye)
     {
         if (RenderingServer.GetRenderingDevice() == null || _dropRate <= 0) return;
-        _cover ??= new PrecipitationCover(this, _coverReceivers, TransparentOnlyShaders, _movingRoofs);
+        if (_cover == null)
+        {
+            _cover = new PrecipitationCover(this, _coverReceivers, TransparentOnlyShaders, _movingRoofs);
+            if (IsInstanceValid(_voyageObstacles)) _cover.TrackVoyageObstacles(_voyageObstacles);
+        }
         for (int i = 0; i < _movingRoofs.Length; i++)
         {
             var roof = _movingRoofs[i];

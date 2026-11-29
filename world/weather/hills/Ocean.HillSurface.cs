@@ -13,13 +13,17 @@ public partial class Ocean
 
     private Vector3 UnrestrictedSurfaceDisplacement(Vector2 source, float span, float attenuation, out Vector4 hill)
     {
-        hill = HillAtFootprint(source, span);
+        Vector2 shelter = VoyageObstacleMotionAt(source, out var chart);
+        float transmission = 1f - shelter.X;
+        hill = HillAtFootprint(source, span) * transmission;
         if (HillMacroOnly) return Vector3.Up * hill.X;
         float coast = HillControlAt(source);
-        var wave = SurfaceSpectrum(source, span, coast, false) * attenuation;
+        var wave = SurfaceSpectrum(source, span, coast, false) * (attenuation * transmission);
         wave.X *= _choppiness;
         wave.Z *= _choppiness;
-        return HillSurfaceActive ? CoupleWaveToHill(wave, hill, coast) + Vector3.Up * hill.X : wave;
+        if (HillSurfaceActive) wave = CoupleWaveToHill(wave, hill, coast) + Vector3.Up * hill.X;
+        wave.Y += attenuation * VoyageReflectedHeight(chart, span, shelter.Y);
+        return wave;
     }
 
     private Vector3 LimitSurfaceOrbit(Vector2 source, Vector3 displacement)
@@ -32,10 +36,11 @@ public partial class Ocean
     {
         if (HillMacroOnly) return Vector2.Zero;
         float coast = HillControlAt(source);
-        var velocity = SurfaceSpectrum(source, span, coast, true);
+        float transmission = VoyageWaveTransmissionAt(source);
+        var velocity = SurfaceSpectrum(source, span, coast, true) * transmission;
         velocity.X *= _choppiness;
         velocity.Z *= _choppiness;
-        return Xz(HillSurfaceActive ? CoupleWaveToHill(velocity, HillAtFootprint(source, span), coast) : velocity);
+        return Xz(HillSurfaceActive ? CoupleWaveToHill(velocity, HillAtFootprint(source, span) * transmission, coast) : velocity);
     }
 
     private Vector4 HillAtFootprint(Vector2 source, float span)

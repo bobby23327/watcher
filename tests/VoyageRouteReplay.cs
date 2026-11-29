@@ -84,6 +84,11 @@ public partial class VoyageRouteReplay : Node
 
     private async Task RunPatrolReplay()
     {
+        if (HasOption("obstacle-route"))
+        {
+            await RunObstacleReplay();
+            return;
+        }
         if (HasOption("audio-probe")) { await RunAudioProbe(); return; }
         bool walk = HasOption("walk");
         if (walk) await RunWalkingProbe();
@@ -153,7 +158,8 @@ public partial class VoyageRouteReplay : Node
         if (HasOption("audio-probe"))
             _game.GetNode<SettingsPanel>("SettingsPanel").ConfigPath = ReplayOutputPath($"audio-replay-settings-{Guid.NewGuid():N}.cfg");
         _game.SuspendOnFocusLoss = false;
-        Root.AddChild(_game);
+        if (HasOption("obstacle-route")) OpenObstaclePatrol();
+        else Root.AddChild(_game);
         if (HasOption("without-buoys")) Runtime.SetBuoysForReplay(false);
         _streaming = Runtime.GetNode<VoyageStreaming>("Sectors");
         Root.Scaling3DScale = 1f;

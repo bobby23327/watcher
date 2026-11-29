@@ -129,6 +129,8 @@ public partial class Ocean
         _voyageOrigin = originOffset;
         RefreshFrame();
         RefreshHillFrame();
+        RefreshVoyageObstacleFrame();
+        UpdateVoyageObstacleWater();
         _spindrift.RestartVoyageSpray();
     }
 
@@ -167,7 +169,8 @@ public partial class Ocean
         if (bed.Bounds.HasPoint(coastPoint)) return bed.SampleWaterColumn(coastPoint, 0f).X;
         var world = _pose * new Vector3(coastPoint.X, 0f, coastPoint.Y);
         float depth = _voyageDepthAt?.Invoke(Xz(world) + _voyageOrigin) ?? float.PositiveInfinity;
-        return float.IsPositiveInfinity(depth) ? CoastalBathymetry.OffshoreDepthM : depth;
+        float chartDepth = float.IsPositiveInfinity(depth) ? CoastalBathymetry.OffshoreDepthM : depth;
+        return Mathf.Min(chartDepth, -VoyageReefBed(coastPoint));
     }
 
     public float SampleVoyageHeight(Vector2 engineXZ)
@@ -215,7 +218,7 @@ public partial class Ocean
         var bed = _localWaves.Bed;
         float depth = _voyageEnabled && !bed.Bounds.HasPoint(local)
             ? CoastalBathymetry.OffshoreDepthM : bed.SampleWaterColumn(local, OffshoreRiseMeters).X;
-        return TideLevel + depth;
+        return TideLevel + Mathf.Min(depth, -VoyageReefBed(local));
     }
 
     internal void UpdateSurfaceObserver(Camera3D observer)
@@ -262,7 +265,7 @@ public partial class Ocean
     }
 
     private float ObserverSeaLevel(Vector2 coastXz) =>
-        _pose.Origin.Y + MeanLocalHeight(coastXz) + (HillSurfaceActive ? SampleHillField(coastXz).X : 0f);
+        _pose.Origin.Y + MeanLocalHeight(coastXz) + SampleHillField(coastXz).X * VoyageWaveTransmissionAt(coastXz);
 
     private void SetVoyageMesh(bool hillRings)
     {
@@ -317,5 +320,6 @@ public partial class Ocean
     {
         RequireVoyage();
         UpdateSurfaceGrid(ToCoastXZ(worldXz));
+        UpdateVoyageObstacleWater();
     }
 }

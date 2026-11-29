@@ -145,6 +145,7 @@ public partial class Ocean : MeshInstance3D, IEnvironmentPlayback, IDriftSea, IS
 
     public override void _ExitTree()
     {
+        ClearVoyageObstacleWater();
         ReleaseHills();
         _offshoreFoam?.ResetHistory();
         _shoreQueryVersion++;
@@ -207,6 +208,7 @@ public partial class Ocean : MeshInstance3D, IEnvironmentPlayback, IDriftSea, IS
         _frame = new CoastFrame(new WorldXZ(new(pose.Origin.X, pose.Origin.Z)), new(east.X, east.Z));
         _pose = pose;
         if (_hillRuntimeEnabled) RefreshHillFrame();
+        RefreshVoyageObstacleFrame();
         _water.SetShaderParameter("coast_from_world", pose.AffineInverse());
         _shelf?.SetShaderParameter("coast_from_world", pose.AffineInverse());
         if (_worldWind is Vector2 wind) ApplyLocalAirVelocity(wind);
@@ -347,6 +349,7 @@ public partial class Ocean : MeshInstance3D, IEnvironmentPlayback, IDriftSea, IS
         _water.SetShaderParameter("anomaly", blend.Y);
         _water.SetShaderParameter("rock_lap_activity", 1f - blend.Y);
         _shelf?.SetShaderParameter("rock_lap_activity", 1f - blend.Y);
+        UpdateVoyageObstacleWater();
     }
 
     internal void SetOffshoreSwell(OffshoreSwellState worldSwell)
@@ -356,6 +359,7 @@ public partial class Ocean : MeshInstance3D, IEnvironmentPlayback, IDriftSea, IS
         if (_swellShelter == null) return;
         RefreshFrame();
         _oceanFft.SetOffshoreSwell(ToCoastSwell(worldSwell));
+        UpdateVoyageObstacleWater();
     }
 
     private OffshoreSwellState ToCoastSwell(OffshoreSwellState world) =>
@@ -519,6 +523,7 @@ public partial class Ocean : MeshInstance3D, IEnvironmentPlayback, IDriftSea, IS
         if (_voyageEnabled) _oceanFft.BindSurfaceSlopeCovariance(_water);
         RefreshHills();
         ReadTide();
+        UpdateVoyageObstacleWater();
         _water.SetShaderParameter(SurfaceUniform.WaveScale, _waveScale);
         if (!_voyageCoastActive)
         {
@@ -586,7 +591,7 @@ public partial class Ocean : MeshInstance3D, IEnvironmentPlayback, IDriftSea, IS
     {
         RefreshFrame();
         var point = ResolveShorePoint(coastXz);
-        float bed = -TerrainSurvey.ShoreProfile(coastXz, 0).Depth;
+        float bed = Mathf.Max(-TerrainSurvey.ShoreProfile(coastXz, 0).Depth, VoyageReefBed(coastXz));
         return new(point.Height - _pose.Origin.Y, bed, LocalShoreVelocity(in point));
     }
 

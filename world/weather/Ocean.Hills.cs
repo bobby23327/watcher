@@ -183,7 +183,8 @@ public partial class Ocean
     public Vector4 SampleMacroHeightAndGradient(Vector2 worldXz)
     {
         if (!worldXz.IsFinite()) throw new ArgumentOutOfRangeException(nameof(worldXz));
-        var field = SampleHillField(ToCoastXZ(worldXz));
+        Vector2 coast = ToCoastXZ(worldXz);
+        var field = SampleHillField(coast) * VoyageWaveTransmissionAt(coast);
         var slope = _pose.Basis * new Vector3(field.Y, 0f, field.Z);
         return new(field.X, slope.X, slope.Z, field.W);
     }

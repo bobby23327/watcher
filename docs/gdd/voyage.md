@@ -16,6 +16,8 @@
 
 **验收场景**。从 WATCH 按测向仪指针出港，分别航抵两个目的地。靠泊后再切回 WATCH，检查呼号、相对方位、近岸测深及上岸通路。[航线回归](../../tests/VoyagePatrol.cs) · [海图资源回归](../../world/voyage/authoring/VoyageContentTest.cs)
 
+航线侧面可看见钻井平台和混凝土堡垒。平台提供可从艇上穿过的高处甲板，堡垒背浪侧可低速稳舵。外海还有断桥轴线、静态坝口及倾覆巨轮。礁区提供拱门、潮起潮落的浅脊、仪表干扰和周期喷发。灯质、雾钟和水面预警帮助玩家自主选择驶近、等待、退出或沿原航线继续。[北海区巨构与礁险](../guides/voyage.md#北海区巨构与礁险)
+
 ## 工作艇与驾驶台
 
 `VoyageRuntime` 管理登船、入座、离座、解缆、系缆和锚。玩家可以在甲板走动或入水后从船尾两侧任一舷梯返回。驾驶位接受推进、倒车、转舵及手部拖动操作。驾驶台有实体方向盘与油门，测向指针读取目标岛相对船首的方向。按住空格进入仪表模式，通过三枚实体键切换远光、读取潮位修正水深、切换测向目标。选择仪表时不施加推进，船仍保留惯性和随浪起伏。[交互](../../game/voyage/VoyageRuntime.Interaction.cs) · [驾驶台](../../game/voyage/instruments/HelmPanel.cs) · [测向仪](../../game/voyage/instruments/IslandBearingReceiver.cs)

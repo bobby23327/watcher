@@ -12,10 +12,11 @@ internal sealed partial class VoyageRuntime
         VoyageBuoyLegend.AddTo(_buoys, _chart);
     }
 
-    internal static string SavePathForLayout(string path, VoyageBuoyLayout layout)
+    internal static string SavePathForLayout(string path, VoyageBuoyLayout layout, string obstacleRevision = null)
     {
         if (layout == null || path != VoyageStorage.DefaultPath) return path;
-        return $"user://voyage-{layout.Revision}.json";
+        string revision = obstacleRevision == null ? layout.Revision : $"{layout.Revision}-{obstacleRevision}";
+        return $"user://voyage-{revision}.json";
     }
 
     internal void SetBuoysForReplay(bool enabled) => _buoys.SetEnabled(enabled);

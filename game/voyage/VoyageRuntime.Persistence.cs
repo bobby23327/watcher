@@ -24,7 +24,7 @@ internal sealed partial class VoyageRuntime
         if (!_harbourFirst || !saved.HasSnapshot) return false;
         var snapshot = saved.Snapshot;
         return snapshot.Player.Driving && snapshot.Boat.Mooring != VoyageSaveMooring.Tied &&
-            _stream.CanEnter(Xz(snapshot.Player.Position)) && _stream.CanEnter(Xz(snapshot.Boat.Position));
+            CanEnterVoyage(Xz(snapshot.Player.Position)) && CanEnterVoyage(Xz(snapshot.Boat.Position));
     }
 
     private void OpenSavedVoyage(VoyageLoadResult result)
@@ -120,12 +120,14 @@ internal sealed partial class VoyageRuntime
         var tether = TiedBuoyId == null ? null : new VoyageBuoyMooringState(_chart.BuoyLayout.Revision, TiedBuoyId, _boat.BuoyRopeLength);
         var anchor = tether == null ? _frame.ChartPosition(new Vector3(_boat.AnchorXZ.X, 0f, _boat.AnchorXZ.Y)) : default;
         return new(SavePosition(_boat.GlobalPosition), rotation.Y, new(velocity.X, motion == null ? 0f : velocity.Y, velocity.Z),
-            ToSaveMooring(_boat.Mooring), anchor.X, anchor.Z, _boat.AnchorLength, _tiedBerth, motion, tether);
+            ToSaveMooring(_boat.Mooring), anchor.X, anchor.Z, _boat.AnchorLength, _tiedBerth, motion, tether,
+            VoyagePropulsionState.Capture(_boat.HazardFault));
     }
 
     private VoyageHullMotionState CaptureHullMotion(Vector3 rotation)
     {
-        if (_boat.Mooring != BoatMooring.TiedToBuoy && !HasHillMotion(rotation)) return null;
+        bool faultMotion = _boat.Mooring != BoatMooring.Tied && _boat.HazardFault.Stage != VoyageBoatFaultStage.Ready;
+        if (_boat.Mooring != BoatMooring.TiedToBuoy && !faultMotion && !HasHillMotion(rotation)) return null;
         var spin = _boat.AngularVelocity;
         return new(rotation.X, rotation.Z, new(spin.X, spin.Y, spin.Z));
     }
@@ -182,7 +184,7 @@ internal sealed partial class VoyageRuntime
     {
         var target = _pending.Snapshot.Player.Position;
         if (!_station.CanApproach(Local(target))) return "正在载入巡视区域…";
-        string reason = _stream.BlockedReason(Xz(target));
+        string reason = GeometryBlockReason(Xz(target));
         return string.IsNullOrWhiteSpace(reason) ? "安全泊位的落脚处受阻" : reason;
     }
 
@@ -200,7 +202,7 @@ internal sealed partial class VoyageRuntime
         _loadingSeconds = 0f;
         RebaseNear(_player.GlobalPosition);
         var origin = _frame.ChartPoint(Xz(_player.GlobalPosition));
-        _stream.Tick(origin, origin, WantsHorizon(origin, _player.GlobalPosition.Y));
+        StreamVoyageGeometry(origin, origin, WantsHorizon(origin, _player.GlobalPosition.Y));
         ReleaseDepartureHull();
         ApplyPlayerControl();
         return true;
@@ -239,8 +241,9 @@ internal sealed partial class VoyageRuntime
         RebaseNear(Local(target));
         var feet = Local(target);
         var focus = Xz(target);
-        _stream.Tick(focus, focus, WantsHorizon(focus, feet.Y));
-        if (_station.CanApproach(feet) && _stream.RequiredReady(focus))
+        var hull = Xz(_pending.Snapshot.Boat.Position);
+        StreamVoyageGeometry(focus, hull, WantsHorizon(focus, feet.Y));
+        if (_station.CanApproach(feet) && RequiredVoyageGeometry(focus) && _obstacleStreaming.RequiredReady(hull, requireVisual: false))
         {
             CompletePlacement();
             return true;
@@ -254,7 +257,7 @@ internal sealed partial class VoyageRuntime
         var placement = _pending;
         var snapshot = placement.Snapshot;
         var feet = Local(snapshot.Player.Position);
-        if (!snapshot.Player.Driving && !_player.HasStandingRoom(feet))
+        if ((!snapshot.Player.Driving && !_player.HasStandingRoom(feet)) || SavedHullBlocked(snapshot.Boat))
         {
             HandleBlockedPlacement(placement);
             return;
@@ -311,12 +314,14 @@ internal sealed partial class VoyageRuntime
             ? new(time.MinuteOfDay / IslandClock.MinutesPerHour, time.LunarPhase) : null;
         _station.Clock.RestoreVoyageClock(environment.MinuteOfDay / IslandClock.MinutesPerHour, environment.PlaybackSeconds, story);
         Sea.RestoreVoyageWaveTime(environment.WaveSeconds);
+        _obstacleEffects.SeekWaveTime();
         Sea.RestoreVoyageHills(environment.OceanHills);
         _station.Ocean.RestoreCloudWall(environment.CloudWall);
     }
 
     private void RestoreBoat(VoyageBoatState state)
     {
+        _boat.RestoreHazardFault(state.Propulsion?.Resolve() ?? default);
         _tiedBerth = state.TiedBerthId;
         if (state.Mooring == VoyageSaveMooring.Tied)
         {
