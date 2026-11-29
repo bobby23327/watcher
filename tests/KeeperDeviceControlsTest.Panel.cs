@@ -45,10 +45,14 @@ public partial class KeeperDeviceControlsTest
         await CheckPhysicalPress();
         await CheckRowArc(HelmButton.Searchlight, HelmButton.Sounding);
         await CheckRowArc(HelmButton.Sounding, HelmButton.Searchlight);
-        ClickPanel(await InspectRow(HelmButton.Sounding, "测深"));
+        Player.ShowButtonHints = false;
+        var sounding = await InspectRow(HelmButton.Sounding, "测深");
+        Require(Player.HelmPanelPrompt == "发出测深脉冲", "Disabling button hints must keep the active panel action.");
+        ClickPanel(sounding);
         await Ticks(72);
         var prompt = Game.Voyage.GetNode<CanvasLayer>("VoyagePrompts").GetChild<Label>(0);
         Require(prompt.Text.Contains("水深"), "The echo sounder must report depth on the helm display.");
+        Player.ShowButtonHints = true;
         var callsign = Boat.BearingReceiver.GetNode<Label3D>("Callsign");
         string before = callsign.Text;
         ClickPanel(await InspectRow(HelmButton.Bearing, "切换测向"));

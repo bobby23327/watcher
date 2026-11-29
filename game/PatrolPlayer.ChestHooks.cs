@@ -171,17 +171,17 @@ public partial class PatrolPlayer
     {
         string Contents(ChestHook hook) => Hands.OnHook(hook)?.DisplayLabel ?? "空";
         var summary = $"左 · {Contents(ChestHook.Left)}　　 中 · {Contents(ChestHook.Middle)}　　 右 · {Contents(ChestHook.Right)}";
-        string prompt = "长按左键或右键伸手";
+        string text = summary;
         if (_hookHand is { } hand && _reaches[KeeperHands.Slot(hand)] is { } reach)
-            prompt = (hand == KeeperHand.Left ? "左手 · " : "右手 · ") + HookPrompt(hand, reach);
-        string text = summary + "\n" + prompt;
+            text += "\n" + (hand == KeeperHand.Left ? "左手 · " : "右手 · ") + HookPrompt(hand, reach);
+        else if (ShowButtonHints) text += "\n长按左键或右键伸手";
         if (_hookHint.Text != text) _hookHint.Text = text;
     }
 
     private string HookPrompt(KeeperHand hand, HookReach reach)
     {
-        if (reach.Target is not { } hook) return "左右移动选择挂钩";
-        string prefix = HookReady(hand, reach) ? "松键" : "准备";
+        if (reach.Target is not { } hook) return ShowButtonHints ? "左右移动选择挂钩" : "选择挂钩";
+        string prefix = HookReady(hand, reach) ? (ShowButtonHints ? "松键" : "") : "准备";
         string held = Hands.GetHeld(hand)?.DisplayLabel, hung = Hands.OnHook(hook)?.DisplayLabel;
         return Hands.Operation(hand, hook) switch
         {

@@ -20,8 +20,8 @@ public partial class PatrolPlayer
     internal event Action HelmPanelModeChanged;
     private HelmButton? HandTarget => _stroke == ButtonStroke.Idle ? _hover : _pressedKey;
     internal string HelmPanelPrompt => HandTarget is { } key
-        ? _helmBoat.Panel.Instruction(key)
-        : "上下移动指针选择按钮  ·  松开空格 返回驾驶";
+        ? _helmBoat.Panel.Instruction(key, ShowButtonHints)
+        : ShowButtonHints ? "上下移动指针选择按钮  ·  松开空格 返回驾驶" : "选择仪表按钮";
 
     private bool ReceiveHelmPanelInput(InputEvent input, bool enabled)
     {

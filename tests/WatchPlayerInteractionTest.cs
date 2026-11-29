@@ -1,4 +1,5 @@
 using Godot;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 
@@ -12,7 +13,8 @@ public partial class WatchPlayerInteractionTest : WatchStartupTest
     private const string PressureResult = "油压正常";
     private SurveyBoat Boat => Game.Voyage.Boat;
     private Control Reticle => Game.GetNode<Control>("Storm/Interaction/Observation/Reticle");
-    private Label VoyageHint => Game.Voyage.GetNode<CanvasLayer>("VoyagePrompts").GetChildren().OfType<Label>().Single();
+    private CanvasLayer VoyagePrompts => Game.Voyage.GetNode<CanvasLayer>("VoyagePrompts");
+    private Label VoyageHint => VoyagePrompts.GetChildren().OfType<Label>().Single();
 
     protected override async Task RunTest()
     {
@@ -40,7 +42,11 @@ public partial class WatchPlayerInteractionTest : WatchStartupTest
     private async Task CheckHeldBoarding()
     {
         await Ticks(SettleTicks);
-        Require(VoyageHint.Text.Contains("E 登上甲板"), "The berth must offer boarding.");
+        var boarding = Game.Voyage.InteractionChoices().Use;
+        Require(boarding.Kind == PatrolInteractionKind.Board, "The berth must offer boarding.");
+        await AimAt(boarding.Target.GlobalPosition);
+        await Ticks(SettleTicks);
+        RequireFocus(PatrolInteractionKind.Board, boarding.Target, "patrol_interact");
         float fov = Player.Lens.Fov;
         SendKey(Key.E, true);
         try
@@ -74,16 +80,26 @@ public partial class WatchPlayerInteractionTest : WatchStartupTest
     private async Task CheckHelmAndQuay()
     {
         await Ticks(SettleTicks);
-        Require(VoyageHint.Text.Contains("E 驾驶小艇"), "The free deck press must offer the helm.");
+        var away = Player.Lens.GlobalPosition - Boat.Seat.GlobalPosition;
+        await AimAt(Player.Lens.GlobalPosition + away.Slide(Vector3.Up));
+        await Ticks(SettleTicks);
+        Require(Player.InteractionFocus.Kind == PatrolInteractionKind.None && VoyageHint.Text.Length == 0,
+            "Free deck movement must have no persistent prompt.");
+        await AimAt(Boat.Seat.GlobalPosition);
+        await Ticks(SettleTicks);
+        RequireFocus(PatrolInteractionKind.TakeHelm, Boat.Seat, "patrol_interact");
         await TapPad(JoyButton.X);
-        Require(Player.Piloting && !Reticle.Visible && VoyageHint.Text.Contains("B 换目标岛"), "The controller must take the helm once.");
+        Require(Player.Piloting && !Reticle.Visible, "The controller must take the helm once.");
+        Require(Player.InteractionFocus.Kind == PatrolInteractionKind.None && VoyageHint.Text.Length == 0,
+            "The seated helm must have no persistent prompt.");
         await CheckHelmEquipment();
         TapKey(Key.E);
         await Ticks(SettleTicks);
         var dock = Game.Voyage.Chart.HomeBerth.Land;
         await AimAt(dock);
         await Ticks(SettleTicks);
-        Require(!Player.Piloting && VoyageHint.Text.Contains("E 跨回码头"), "Looking at the quay must offer landing.");
+        Require(!Player.Piloting, "The helm press did not return to the deck.");
+        RequireFocus(PatrolInteractionKind.StepAshore, Boat, "patrol_interact");
         TapKey(Key.E);
         await Ticks(SettleTicks);
         Require(Player.GlobalPosition.DistanceTo(dock) < DeckTolerance && !Reticle.Visible, "E did not land at the quay.");
@@ -95,15 +111,27 @@ public partial class WatchPlayerInteractionTest : WatchStartupTest
         string initial = callsign.Text;
         await TapPad(JoyButton.LeftShoulder);
         Require(callsign.Text != initial && Player.Piloting, "The controller bearing button did not retune the receiver.");
+        Player.ShowButtonHints = false;
         TapKey(Key.R);
         await Ticks(SettleTicks);
         Require(Boat.Mooring == BoatMooring.Tied && VoyageHint.Text.Contains("无法下锚"), "R bypassed the tied hull's anchor rule.");
+        CheckCaptureSuppression();
+        Player.ShowButtonHints = true;
         TapKey(Key.T);
         await Ticks(SettleTicks);
         Require(Boat.Mooring == BoatMooring.Free, "T failed to release the lines.");
         TapKey(Key.T);
         await Ticks(SettleTicks);
         Require(Boat.Mooring == BoatMooring.Tied, "T failed to tie at the berth.");
+    }
+
+    private void CheckCaptureSuppression()
+    {
+        string status = VoyageHint.Text;
+        Game.Voyage.SetCaptureSuppressed(true);
+        Require(!VoyagePrompts.Visible, "Pause capture must hide the voyage status layer.");
+        Game.Voyage.SetCaptureSuppressed(false);
+        Require(VoyagePrompts.Visible && VoyageHint.Text == status, "Ending capture must restore the live voyage status.");
     }
 
     private async Task MoveBoatToOpenWater()
@@ -121,11 +149,12 @@ public partial class WatchPlayerInteractionTest : WatchStartupTest
         var feet = ladder.GlobalPosition + (Boat.GlobalBasis * outward) * LadderSideOffset;
         feet.Y = Station.SeaHeightAt(new(feet.X, feet.Z)) - SwimmingDepth;
         Player.PlaceVoyager(feet, Boat.GlobalRotation.Y, 0f, Vector3.Zero);
+        await AimAt(ladder.GlobalPosition);
         await Ticks(SettleTicks);
         var use = Game.Voyage.InteractionChoices().Use;
-        Require(Player.CurrentMedium != SurveyWalker.Medium.Land && use.Kind == PatrolInteractionKind.Board &&
-            use.Target == ladder && VoyageHint.Text.Contains("E 登上甲板"),
-            $"A swimmer beside {ladder.Name} must be offered that ladder. Medium {Player.CurrentMedium}, hint '{VoyageHint.Text}'.");
+        Require(Player.CurrentMedium != SurveyWalker.Medium.Land && use.Kind == PatrolInteractionKind.Board && use.Target == ladder,
+            $"A swimmer beside {ladder.Name} must be offered that ladder. Medium {Player.CurrentMedium}.");
+        RequireFocus(PatrolInteractionKind.Board, ladder, "patrol_interact");
         await TapPad(JoyButton.X);
         Require(Player.GlobalPosition.DistanceTo(Boat.DeckExit.GlobalPosition) < DeckTolerance && !Reticle.Visible,
             $"The controller did not return the swimmer to the deck via {ladder.Name}.");
@@ -228,6 +257,7 @@ public partial class WatchPlayerInteractionTest : WatchStartupTest
         {
             await Ticks(HeldTicks);
             Require(Reticle.Visible && Player.Lens.Fov < fov * 0.5f, "A held E without a target must raise the binoculars.");
+            Require(Player.InteractionFocus.Kind == PatrolInteractionKind.None, "The binoculars do not add a target hint.");
             TapKey(Key.Escape);
             Require(!Reticle.Visible && Mathf.IsEqualApprox(Player.Lens.Fov, fov), "The menu must immediately restore the normal view.");
             TapKey(Key.Escape);
@@ -265,20 +295,38 @@ public partial class WatchPlayerInteractionTest : WatchStartupTest
         group.GlobalPosition = Player.Lens.GlobalPosition - Player.Lens.GlobalBasis.Z.Normalized();
         var spare = AddBench(group, "Backup", diesel.Sample);
         var winner = AddBench(group, "Aimed", diesel.Sample);
+        var changes = new List<PatrolFocus>();
+        await Ticks(SettleTicks);
+        Require(Readout(winner).Visible && !Readout(spare).Visible, "Equal targets must select one bench by stable ID.");
+        RequireFocus(PatrolInteractionKind.OperateBench, winner, "voyage_beacon");
+        Player.InteractionFocusChanged += changes.Add;
         try
         {
             await Ticks(SettleTicks);
-            Require(Readout(winner).Visible && !Readout(spare).Visible, "Equal targets must select one bench by stable ID.");
+            Require(changes.Count == 0, "An unchanged target must not publish another focus event.");
             SendKey(Key.B, true);
             winner.Free();
+            Require(changes.Count == 1 && changes[0].Kind == PatrolInteractionKind.None, "A departing target must immediately clear its focus.");
             await Ticks(SettleTicks);
             Require(Readout(spare).Visible && Readout(spare).Text == spare.Legend, "An unloaded target redirected its held press.");
+            RequireFocus(PatrolInteractionKind.OperateBench, spare, "voyage_beacon");
         }
-        finally { SendKey(Key.B, false); }
+        finally
+        {
+            Player.InteractionFocusChanged -= changes.Add;
+            SendKey(Key.B, false);
+        }
         TapKey(Key.B);
         await Ticks(SettleTicks);
         Require(Readout(spare).Text == PressureResult, "The replacement bench did not accept a new press.");
         group.QueueFree();
+    }
+
+    private void RequireFocus(PatrolInteractionKind kind, Node3D target, string action)
+    {
+        var focus = Player.InteractionFocus;
+        Require(focus.Kind == kind && focus.TargetId == target.GetInstanceId() && focus.Action.ToString() == action,
+            $"Expected focus {kind} at {target.Name} using {action}, received {focus}.");
     }
 
     private static FacilityBench AddBench(Node3D parent, string name, AudioStream sample)

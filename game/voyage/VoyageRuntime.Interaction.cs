@@ -35,37 +35,37 @@ internal sealed partial class VoyageRuntime
         if (_pending != null || _waitingForShore) return (PlacementChoice(), default, default, default);
         if (!_player.HasControlInput || !IsInstanceValid(_boat) || !_boat.IsInsideTree() || _boat.IsQueuedForDeletion()) return default;
         bool aboard = IsAboard();
-        return (BoatUseChoice(aboard), BearingChoice(), aboard ? new(Kind.Anchor, _boat, "R 锚") : default,
-            aboard ? new(Kind.Tie, _boat, "T 缆绳") : default);
+        return (BoatUseChoice(aboard), BearingChoice(), aboard ? new(Kind.Anchor, _boat) : default,
+            aboard ? new(Kind.Tie, _boat) : default);
     }
 
     private PatrolInteractionChoice PlacementChoice()
     {
         if (_pending != null)
-            return _loadingSeconds >= RestoreWarningSeconds ? new(Kind.RetryPlacement, _stream, "E 重试") : default;
-        return CanRetryShore ? new(Kind.RetryShore, _stream, "E 重试") : default;
+            return _loadingSeconds >= RestoreWarningSeconds ? new(Kind.RetryPlacement, _stream) : default;
+        return CanRetryShore ? new(Kind.RetryShore, _stream) : default;
     }
 
     private PatrolInteractionChoice BoatUseChoice(bool aboard)
     {
-        if (_player.Piloting) return new(Kind.LeaveHelm, _boat.Seat, "E 离开驾驶位  ·  按住空格 操作仪表");
+        if (_player.Piloting) return new(Kind.LeaveHelm, _boat.Seat);
         if (aboard && CanStepAshore())
-            return AimAt(Kind.StepAshore, _boat, _frame.LocalPosition(_chart.HomeBerth.Land), "quay", "E 跨回码头");
+            return AimAt(Kind.StepAshore, _boat, _frame.LocalPosition(_chart.HomeBerth.Land), "quay");
         if (aboard && Near(_boat.Seat.GlobalPosition, HelmReach))
-            return AimAt(Kind.TakeHelm, _boat.Seat, _boat.Seat.GlobalPosition, "helm", "E 驾驶小艇");
+            return AimAt(Kind.TakeHelm, _boat.Seat, _boat.Seat.GlobalPosition, "helm");
         if (aboard) return default;
         var ladder = _boat.NearestLadder(_player.GlobalPosition);
         if (Near(ladder.GlobalPosition, LadderReach))
-            return AimAt(Kind.Board, ladder, ladder.GlobalPosition, "ladder", "E 登上甲板");
-        if (TryPlayerQuay(out var quay)) return AimAt(Kind.Board, _boat.DeckExit, quay, "quay", "E 登上甲板");
+            return AimAt(Kind.Board, ladder, ladder.GlobalPosition, "ladder");
+        if (AtTiedQuay()) return AimAt(Kind.Board, _boat.DeckExit, _boat.DeckExit.GlobalPosition, "quay");
         return default;
     }
 
-    private PatrolInteractionChoice AimAt(Kind kind, Node3D target, Vector3 point, string id, string prompt) =>
-        PatrolInteractionChoice.Aim(kind, target, point, _player.Lens, id, prompt);
+    private PatrolInteractionChoice AimAt(Kind kind, Node3D target, Vector3 point, string id) =>
+        PatrolInteractionChoice.Aim(kind, target, point, _player.Lens, id);
 
     private PatrolInteractionChoice BearingChoice() => _player.Piloting && _chart.Berths.Count > 2
-        ? new(Kind.TuneBearing, _boat.BearingReceiver, "B 换目标岛") : default;
+        ? new(Kind.TuneBearing, _boat.BearingReceiver) : default;
 
     private bool IsAboard()
     {
@@ -79,13 +79,8 @@ internal sealed partial class VoyageRuntime
     private bool Near(Vector3 interaction, float reach) =>
         interaction.DistanceSquaredTo(_player.GlobalPosition) <= reach * reach;
 
-    private bool TryPlayerQuay(out Vector3 quay)
-    {
-        quay = default;
-        if (_boat.Mooring != BoatMooring.Tied || !TryBerth(_tiedBerth, out var berth)) return false;
-        quay = _frame.LocalPosition(berth.Land);
-        return Near(quay, QuayReach);
-    }
+    private bool AtTiedQuay() => _boat.Mooring == BoatMooring.Tied && TryBerth(_tiedBerth, out var berth)
+        && Near(_frame.LocalPosition(berth.Land), QuayReach);
 
     private bool CanStepAshore()
     {

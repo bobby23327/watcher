@@ -25,6 +25,7 @@ public partial class StormInteractionTest : AsyncSceneTest
             await CheckPressureAndRelease();
             await CheckPassage();
             CheckObservationAndFocus();
+            CheckRadioFocus();
         }
         finally { await ReleasePatrol(); }
         GD.Print("Porch interaction passed: pressure, release, clearance, two-way passage and observation.");
@@ -88,6 +89,8 @@ public partial class StormInteractionTest : AsyncSceneTest
         Expect(!ClearAcrossThreshold(), "The closed iron door must block the opening.");
         SendUse(true);
         Advance(32);
+        Expect(_player.InteractionFocus.Kind == PatrolInteractionKind.PushDoor && _player.InteractionFocus.Engaged,
+            "The door focus must report the active push.");
         Expect(_door.Opening is > 0.1f and < 0.6f, "Pushing should move the solid leaf gradually.");
         SendUse(false);
         Advance(90);
@@ -177,6 +180,33 @@ public partial class StormInteractionTest : AsyncSceneTest
         using var ray = PhysicsRayQueryParameters3D.Create(_porch.ToGlobal(new(0, 1.5f, 4.65f)),
             _porch.ToGlobal(new(0, 1.5f, 3.6f)));
         return _porch.GetWorld3D().DirectSpaceState.IntersectRay(ray).Count == 0;
+    }
+
+    private void CheckRadioFocus()
+    {
+        var first = new Node3D();
+        var next = new Node3D();
+        _station.AddChild(first);
+        _station.AddChild(next);
+        var target = first;
+        var stage = PatrolInteractionKind.ListenRadio;
+        var executed = PatrolInteractionKind.None;
+        _controls.AttachRadio(() => new(stage, target), kind => (executed, stage) = (kind, PatrolInteractionKind.RecordRadio));
+        Advance(1);
+        Expect(_player.InteractionFocus.TargetId == first.GetInstanceId(), "The radio should take focus from ambient observation.");
+        SendUse(true);
+        target = next;
+        Advance(1);
+        SendUse(false);
+        Expect(executed == PatrolInteractionKind.None, "A queued press must not jump to a different radio.");
+        SendUse(true);
+        Advance(1);
+        SendUse(false);
+        Expect(executed == PatrolInteractionKind.ListenRadio && _player.InteractionFocus.Kind == PatrolInteractionKind.RecordRadio,
+            "The radio command must advance the focus action at the same target.");
+        next.Free();
+        Expect(_player.InteractionFocus.Kind == PatrolInteractionKind.None, "A departing radio must clear its focus immediately.");
+        first.Free();
     }
 
     private void Place(float z)

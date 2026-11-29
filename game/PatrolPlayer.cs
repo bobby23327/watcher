@@ -25,6 +25,9 @@ public partial class PatrolPlayer : SurveyWalker
     internal float Observation => _storm?.Interaction.ObservationAmount ?? 0;
     internal bool PushingDoor => _storm?.Interaction.PushingDoor ?? false;
     internal event Action LeavingWorld;
+    internal event Action<PatrolFocus> InteractionFocusChanged;
+    internal PatrolFocus InteractionFocus { get; private set; }
+    internal bool ShowButtonHints { get; set; } = true;
     private PatrolGroundMotor _ground;
     private PatrolControls _controls;
     private PatrolClimb _climb;
@@ -33,6 +36,7 @@ public partial class PatrolPlayer : SurveyWalker
     private CapsuleShape3D _capsule;
     private PatrolStorm _storm;
     private PatrolInteraction _interaction;
+    private Node3D _interactionFocusTarget;
     private bool _controlsEnabled = true;
     private DebugInput _debugInput;
     private float _pitch, _pendingYaw, _restFov;
@@ -42,7 +46,7 @@ public partial class PatrolPlayer : SurveyWalker
     protected override float CurrentEyeHeight => Piloting ? HelmEyeHeight : _ground.EyeLevel;
     internal bool DebugInputBlocked => _debugInput != DebugInput.Available;
     internal bool HasControlInput => _controlsEnabled && !DebugInputBlocked;
-    internal string InteractionPrompt => _interaction?.Prompt ?? "";
+    internal bool InteractionRetryOffered => _interaction?.RetryOffered == true;
 
     public override void _Ready()
     {
@@ -107,6 +111,26 @@ public partial class PatrolPlayer : SurveyWalker
         (_interaction ?? throw new InvalidOperationException("The patrol interaction must be bound before attaching a voyage.")).AttachVoyage(voyage);
 
     internal void DetachVoyage(VoyageRuntime voyage) => _interaction?.DetachVoyage(voyage);
+
+    internal void AttachRadioInteraction(Func<PatrolInteractionChoice> choose, Action<PatrolInteractionKind> execute) =>
+        (_interaction ?? throw new InvalidOperationException("The patrol interaction must be bound before attaching a radio."))
+            .AttachRadio(choose, execute);
+
+    internal void PresentInteractionFocus(PatrolInteractionChoice choice, StringName action = null, bool engaged = false)
+    {
+        PatrolFocus focus = choice.Offered ? new(choice.Kind, choice.Target.GetInstanceId(), action, engaged) : default;
+        if (InteractionFocus == focus) return;
+        if (!ReferenceEquals(_interactionFocusTarget, choice.Target))
+        {
+            if (IsInstanceValid(_interactionFocusTarget)) _interactionFocusTarget.TreeExiting -= ClearInteractionFocus;
+            _interactionFocusTarget = choice.Target;
+            if (_interactionFocusTarget != null) _interactionFocusTarget.TreeExiting += ClearInteractionFocus;
+        }
+        InteractionFocus = focus;
+        InteractionFocusChanged?.Invoke(focus);
+    }
+
+    private void ClearInteractionFocus() => PresentInteractionFocus(default);
 
     public override void _ExitTree()
     {
