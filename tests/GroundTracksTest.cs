@@ -17,7 +17,10 @@ public partial class GroundTracksTest : AsyncSceneTest
     {
         if (RenderingServer.GetRenderingDevice() == null) throw new NotSupportedException("Ground relief needs Forward+.");
         SetUp();
+        using var terrainPlayback = new EnvironmentPlayback(_island, rate: 0f, seconds: 0f);
+        terrainPlayback.Synchronize(0f);
         await WalkOnBeach();
+        _walker.Hide();
         var beach = _steps[0];
         Observe(beach.Position);
         using var clean = await Capture("sand-clean");
@@ -46,8 +49,6 @@ public partial class GroundTracksTest : AsyncSceneTest
         Root.Size = new Vector2I(840, 540);
         _island = GD.Load<PackedScene>("res://world/island/island.tscn").Instantiate<Island>();
         Root.AddChild(_island);
-        foreach (var grass in _island.GetNode("Woodland/Grasses").GetChildren().Cast<MultiMeshInstance3D>())
-            grass.SetInstanceShaderParameter("environment_seconds", 0f);
         Root.AddChild(_tracks);
         _tracks.Bind(_island, p => p.Y < _steps[0].Position.Z + _island.GlobalPosition.Z + 0.5f ? _water : -20);
         _tracks.SetProcess(false);
