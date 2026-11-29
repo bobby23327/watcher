@@ -74,11 +74,15 @@ function Get-RunSummary([string]$Label, $Capture) {
     }
 }
 
-function Compare-Replay($Before, $After) {
+function Assert-MatchingReplaySetup($Before, $After) {
     foreach ($field in @('device', 'scenario', 'size', 'msaa', 'rate', 'fixed_frame_clock')) {
         if ($Before.$field -ne $After.$field) { throw "Replay setting '$field' differs." }
     }
     if ($Before.frames.Count -ne $After.frames.Count) { throw 'Replay frame counts differ.' }
+}
+
+function Compare-Replay($Before, $After) {
+    Assert-MatchingReplaySetup $Before $After
     Assert-MatchingCaptureEye $Before.capture_eye $After.capture_eye
     if ($null -ne $Before.fixed_frame_clock -and !$Before.fixed_frame_clock) { return $null }
     $mismatches = [ordered]@{}
@@ -118,6 +122,7 @@ foreach ($label in @('A1', 'B1', 'B2', 'A2')) {
     $runs[$label] = Get-Content -LiteralPath $path -Encoding UTF8 -Raw | ConvertFrom-Json
     $summaries[$label] = Get-RunSummary $label $runs[$label]
 }
+Assert-MatchingReplaySetup $runs['A1'] $runs['A2']
 $pairs = foreach ($suffix in @('1', '2')) {
     $a = $summaries["A$suffix"]
     $b = $summaries["B$suffix"]

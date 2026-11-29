@@ -14,7 +14,7 @@ internal sealed partial class CoastalImpactGpu : IDisposable
     internal const int SprayLandingStart = Side * SpraySlots * (SprayBands + 1);
     internal const int SprayHeight = Side * SpraySlots * (SprayBands + 2);
     private const int WorkgroupWidth = 64;
-    private const float SamplePeriod = 1f / 30f;
+    private const double SamplePeriod = 1d / 30d;
     private const float MaximumClockGap = 2f;
     private const int Retired = -1;
     private const int IsolatedRock = 3;
@@ -73,7 +73,7 @@ internal sealed partial class CoastalImpactGpu : IDisposable
     private readonly Texture2Drd _sprayHistory = new();
     private Dictionary<Vector2I, CoastalImpactCell> _published = new();
     private Dictionary<Vector2I, CoastalImpactCell> _pending;
-    private float _lastEvaluation = float.NegativeInfinity;
+    private double _nextEvaluation;
     private float _lastFrame;
     private bool _calm, _disposed;
     internal Texture2D Events => _events;
@@ -140,7 +140,7 @@ internal sealed partial class CoastalImpactGpu : IDisposable
         if (!float.IsFinite(waveClock) || waveClock < 0 || !heading.IsNormalized())
             throw new ArgumentOutOfRangeException(nameof(waveClock), "Invalid shore observation clock or wave bearing.");
         if (!float.IsFinite(tide)) throw new ArgumentOutOfRangeException(nameof(tide));
-        bool reset = UpdateClock(waveClock, wavesPresent);
+        UpdateClock(waveClock, wavesPresent);
         if (_calm)
         {
             if (_pending != null)
@@ -150,8 +150,7 @@ internal sealed partial class CoastalImpactGpu : IDisposable
             }
             return;
         }
-        if (!reset && _pending == null && waveClock - _lastEvaluation < SamplePeriod) return;
-        _lastEvaluation = waveClock;
+        if (!TryAdvanceEvaluationDeadline(waveClock, ref _nextEvaluation) && _pending == null) return;
         var survey = _pending == null ? null : ConsumeSurvey();
         int count = survey?.Rows.Length ?? _published.Count;
         if (count == 0 && survey == null) return;
@@ -177,7 +176,15 @@ internal sealed partial class CoastalImpactGpu : IDisposable
         return new(mapping, new Vector4(blend.AsSingle(), tide, domain.X, domain.Y), detail);
     }
 
-    private bool UpdateClock(float waveClock, bool wavesPresent)
+    internal static bool TryAdvanceEvaluationDeadline(float waveClock, ref double deadline)
+    {
+        if (waveClock < deadline) return false;
+        // Keep the scheduled phase when a frame lands after the sampling instant.
+        deadline += (Math.Floor((waveClock - deadline) / SamplePeriod) + 1) * SamplePeriod;
+        return true;
+    }
+
+    private void UpdateClock(float waveClock, bool wavesPresent)
     {
         bool rewound = waveClock < _lastFrame;
         bool resetSpray = rewound || (!wavesPresent && !_calm);
@@ -186,10 +193,9 @@ internal sealed partial class CoastalImpactGpu : IDisposable
         _calm = !wavesPresent;
         if (reset)
         {
-            _lastEvaluation = float.NegativeInfinity;
+            _nextEvaluation = waveClock;
             RenderingServer.CallOnRenderThread(Callable.From(() => ClearHistory(resetSpray, rewound)));
         }
-        return reset;
     }
 
     private static Forcing ReadForcing(float clock, Vector2 heading, ShaderMaterial water, int count, bool resurvey)

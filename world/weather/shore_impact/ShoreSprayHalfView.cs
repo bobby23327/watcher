@@ -2,11 +2,13 @@ using Godot;
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.CompilerServices;
 
 [Tool]
 internal partial class ShoreSprayHalfView : SubViewport
 {
     private const int Divisor = 2;
+    private static readonly ConditionalWeakTable<SceneTree, HashSet<ShoreSprayHalfView>> ActiveViews = new();
     private readonly List<ShoreSprayEmitter> _emitters = new();
     private readonly CaptureLighting _lighting = new();
     private readonly ShoreSprayExposure _exposure = new();
@@ -18,6 +20,7 @@ internal partial class ShoreSprayHalfView : SubViewport
     private Camera3D _observer;
     private Compositor _original, _installed;
     private Viewport _source;
+    private HashSet<ShoreSprayHalfView> _activeViews;
     private bool _updating;
 
     internal static ShoreSprayEmitter Register(Surf owner, CoastalSprayDraw draw) =>
@@ -62,20 +65,32 @@ internal partial class ShoreSprayHalfView : SubViewport
             Compositor = new Compositor { CompositorEffects = [_handoff] } };
         AddChild(_capture);
         source.AddChild(this);
-        _layers = new ShoreSprayViewLayers(source.GetTree());
+        var tree = source.GetTree();
+        _layers = new ShoreSprayViewLayers(tree);
+        _activeViews = ActiveViews.GetOrCreateValue(tree);
     }
 
     internal void Refresh()
     {
         if (_layers == null) return;
-        bool enabled = _emitters.Exists(emitter => emitter.Enabled);
-        if (enabled != _updating)
-        {
-            if (enabled) RenderingServer.FramePreDraw += Sync;
-            else RenderingServer.FramePreDraw -= Sync;
-            _updating = enabled;
-        }
+        SetUpdating(_emitters.Exists(emitter => emitter.Enabled));
         Sync();
+    }
+
+    private void SetUpdating(bool enabled)
+    {
+        if (enabled == _updating) return;
+        if (enabled)
+        {
+            _activeViews.Add(this);
+            RenderingServer.FramePreDraw += Sync;
+        }
+        else
+        {
+            RenderingServer.FramePreDraw -= Sync;
+            _activeViews.Remove(this);
+        }
+        _updating = enabled;
     }
 
     internal void Unregister(ShoreSprayEmitter emitter)
@@ -89,18 +104,9 @@ internal partial class ShoreSprayHalfView : SubViewport
     private void Sync()
     {
         var eye = _source.GetCamera3D();
-        ShoreSprayViewLayers.VisibleSources visible = default;
-        CoastalMistVolume.Capture nearestMist = null;
-        foreach (var emitter in _emitters)
-        {
-            uint layers = emitter.Sync(eye, _source.Disable3D);
-            visible = visible.Include(emitter.Source, layers);
-            if (layers == 0) continue;
-            var field = emitter.MistFor(eye);
-            if (field != null && (nearestMist == null || field.DistanceSquared < nearestMist.DistanceSquared)) nearestMist = field;
-        }
-        _resolve.Mist = nearestMist;
-        if (visible.IsEmpty)
+        bool useCapture = TryPlanCapture(eye, out var visible);
+        _resolve.Mist = UpdateEmitters(eye, useCapture);
+        if (!useCapture)
         {
             if (_observer != null) Deactivate();
             return;
@@ -109,6 +115,42 @@ internal partial class ShoreSprayHalfView : SubViewport
         _layers.Apply(eye, _capture, visible);
         ConfigureCapture(eye);
         RenderTargetUpdateMode = UpdateMode.Always;
+    }
+
+    private bool TryPlanCapture(Camera3D eye, out ShoreSprayViewLayers.VisibleSources visible)
+    {
+        visible = default;
+        if (eye == null || _source.Disable3D) return false;
+        // Each source has one private layer pair per world. Use native layers if the routes cannot share it.
+        foreach (var emitter in _emitters)
+            if (!visible.TryInclude(emitter.Source, emitter.PublicLayersFor(eye))) return false;
+        if (visible.IsEmpty) return false;
+        var world = eye.GetWorld3D();
+        foreach (var other in _activeViews)
+            if (other != this && other.HasVisibleEmitters(world)) return false;
+        return true;
+    }
+
+    private bool HasVisibleEmitters(World3D world)
+    {
+        if (_source.Disable3D) return false;
+        var observer = _source.GetCamera3D();
+        if (observer == null || observer.GetWorld3D() != world) return false;
+        foreach (var emitter in _emitters)
+            if (emitter.PublicLayersFor(observer) != 0) return true;
+        return false;
+    }
+
+    private CoastalMistVolume.Capture UpdateEmitters(Camera3D eye, bool useCapture)
+    {
+        CoastalMistVolume.Capture nearestMist = null;
+        foreach (var emitter in _emitters)
+        {
+            if (!emitter.Sync(eye, useCapture)) continue;
+            var field = emitter.MistFor(eye);
+            if (field != null && (nearestMist == null || field.DistanceSquared < nearestMist.DistanceSquared)) nearestMist = field;
+        }
+        return nearestMist;
     }
 
     private void ConfigureCapture(Camera3D eye)
@@ -162,8 +204,7 @@ internal partial class ShoreSprayHalfView : SubViewport
 
     public override void _ExitTree()
     {
-        if (_updating) RenderingServer.FramePreDraw -= Sync;
-        _updating = false;
+        SetUpdating(false);
         Detach();
         _layers?.Dispose();
         _layers = null;

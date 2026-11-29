@@ -57,6 +57,7 @@ public partial class ShoreImpactTest : AsyncSceneTest
         await CheckWetRingWrap();
         await CheckBackwashContact();
         await CheckFftDomains();
+        CheckFixedStepCadences();
     }
 
     private void ConfigureWater()
@@ -239,6 +240,29 @@ public partial class ShoreImpactTest : AsyncSceneTest
         await Step(CrestHeight, CrestHeight + 0.001f);
         await Step(CrestHeight, CrestHeight * 2, 1.6f);
         Check(Read(Exposed).R == first, "A continuous rising face emitted twice after cooldown.");
+    }
+
+    private void CheckFixedStepCadences()
+    {
+        CheckFixedStepCadence(600f, 1f / 60f, 9);
+        CheckFixedStepCadence(600f, 1f / 120f, 5);
+        CheckFixedStepCadence(86_400f, 1f / 60f, 9);
+        CheckFixedStepCadence(0f, 1f / 60f, 10);
+    }
+
+    private void CheckFixedStepCadence(float startClock, float waveSecondsPerTick, int expectedSamples)
+    {
+        const int ticks = 18;
+        double deadline = startClock;
+        float clock = startClock;
+        int samples = 0;
+        for (int tick = 0; tick < ticks; tick++)
+        {
+            clock += waveSecondsPerTick;
+            if (CoastalImpactGpu.TryAdvanceEvaluationDeadline(clock, ref deadline)) samples++;
+        }
+        GD.Print($"Shore impact cadence from {startClock:0}s at {waveSecondsPerTick:F5}s per step: {samples}/{ticks} samples.");
+        Check(samples == expectedSamples, $"Expected {expectedSamples} timed coastal samples, got {samples}.");
     }
 
     private async Task CheckGeometryChange()

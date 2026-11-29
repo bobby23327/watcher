@@ -33,14 +33,16 @@ internal sealed class ShoreSprayEmitter : IDisposable
         View.Refresh();
     }
 
-    internal uint Sync(Camera3D eye, bool disabled)
+    internal uint PublicLayersFor(Camera3D eye) => Enabled && IsVisibleTo(eye) ? _owner.Layers : 0;
+
+    internal bool Sync(Camera3D eye, bool allowCapture)
     {
-        bool active = Enabled && !disabled && IsVisibleTo(eye);
+        bool active = allowCapture && PublicLayersFor(eye) != 0;
         if (_sheets.Visible != active) _sheets.Visible = active;
         if (!active)
         {
             Restore();
-            return 0;
+            return false;
         }
         if (_sheets.Multimesh != _owner.Multimesh) _sheets.Multimesh = _owner.Multimesh;
         if (_sheets.CustomAabb != _owner.CustomAabb) _sheets.CustomAabb = _owner.CustomAabb;
@@ -50,7 +52,7 @@ internal sealed class ShoreSprayEmitter : IDisposable
             RenderingServer.InstanceSetLayerMask(_owner.GetInstance(), ShoreSprayViewLayers.AuxiliaryLayer(Source));
             _nativeLayers = _owner.Layers;
         }
-        return _owner.Layers;
+        return true;
     }
 
     private bool IsVisibleTo(Camera3D eye)

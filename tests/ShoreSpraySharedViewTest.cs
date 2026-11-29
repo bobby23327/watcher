@@ -11,6 +11,8 @@ public partial class ShoreSpraySharedViewTest : AsyncSceneTest
     private const float ByteRoundingTolerance = 2f / 255f;
     private const int MinimumVisiblePixels = 35;
     private const uint ExternalLayer = 1u << 5;
+    private const uint LeftPublicLayer = 1u << 3, RightPublicLayer = 1u << 4;
+    private const uint LightingLayer = 1u;
     private readonly Node3D _scene = new();
     private readonly Compositor _base = new() { CompositorEffects = [new OilPaintEffect { Enabled = false }] };
     private readonly Compositor _otherBase = new();
@@ -27,13 +29,15 @@ public partial class ShoreSpraySharedViewTest : AsyncSceneTest
         {
             await VerifyReleaseOrder(leftFirst: true);
             await VerifyReleaseOrder(leftFirst: false);
+            await VerifyPublicLayerIsolation();
+            await VerifyCaptureOwnership();
         }
         finally
         {
             _scene.QueueFree();
             await ToSignal(_scene, Node.SignalName.TreeExited);
         }
-        GD.Print("Two shore spray sources shared one stable capture and resolved each column exactly once.");
+        GD.Print("Shore spray preserved one stable capture, auxiliary visibility, and independent viewport routing.");
         Quit();
     }
 
@@ -42,6 +46,7 @@ public partial class ShoreSpraySharedViewTest : AsyncSceneTest
         Root.Mode = Window.ModeEnum.Windowed;
         Root.ContentScaleMode = Window.ContentScaleModeEnum.Disabled;
         Root.Size = new Vector2I(640, 400);
+        Root.HdrOutputRequested = false;
         Root.Scaling3DScale = 1;
         Root.UseTaa = false;
         Root.AddChild(_scene);
@@ -63,12 +68,13 @@ public partial class ShoreSpraySharedViewTest : AsyncSceneTest
         return eye;
     }
 
-    private Surf FrozenSource(float x)
+    private Surf FrozenSource(float x, Node parent = null, uint? layers = null)
     {
         var surf = GD.Load<PackedScene>("res://world/weather/surf.tscn").Instantiate<Surf>();
         surf.Position = new Vector3(x, 0, 0);
         surf.Visible = false;
-        _scene.AddChild(surf);
+        if (layers.HasValue) surf.Layers = layers.Value;
+        (parent ?? _scene).AddChild(surf);
         ShoreSprayEdges.ConfigureFrozenSheet(surf);
         surf.Resolution = Surf.SprayResolution.Half;
         return surf;
@@ -110,6 +116,81 @@ public partial class ShoreSpraySharedViewTest : AsyncSceneTest
             Require(_eye.Compositor == installed, "Capture reinstalled its compositor during a stable frame.");
             RequireChain(_eye, _base);
         }
+    }
+
+    private async Task VerifyPublicLayerIsolation()
+    {
+        uint auxiliaryMask = LeftPublicLayer | LightingLayer;
+        var (view, auxiliary) = AddAuxiliaryView(auxiliaryMask);
+        _left = FrozenSource(-HalfSeparationMeters, layers: LeftPublicLayer);
+        _right = FrozenSource(HalfSeparationMeters, layers: RightPublicLayer);
+        uint illumination = _sun.LightCullMask, lightLayers = _sun.Layers;
+        using var solo = await Capture(true, false);
+        RequireChain(_eye, _base);
+        using var soloAuxiliary = SdrReferenceCapture.Read(view);
+        using var requestedHalf = await Capture(true, true);
+        using var bothAuxiliary = SdrReferenceCapture.Read(view);
+        RequireSameImage(soloAuxiliary, bothAuxiliary, "A second coast source appeared in a filtered auxiliary view");
+        Require(_eye.Compositor == _base && auxiliary.CullMask == auxiliaryMask && _sun.LightCullMask == illumination &&
+            _sun.Layers == lightLayers, "The conflicting public masks left private camera or lighting layers installed.");
+        _left.Resolution = _right.Resolution = Surf.SprayResolution.Full;
+        using var native = await Capture(true, true);
+        RequireSameImage(native, requestedHalf, "The conflicting masks changed the primary native draw");
+        _left.Resolution = _right.Resolution = Surf.SprayResolution.Half;
+        using var resumed = await Capture(true, false);
+        RequireChain(_eye, _base);
+        RequireSameImage(solo, resumed, "The primary half capture did not resume after the conflict cleared");
+        await Remove(_left);
+        await Remove(_right);
+        await Remove(view);
+    }
+
+    private async Task VerifyCaptureOwnership()
+    {
+        var (view, auxiliary) = AddAuxiliaryView(LeftPublicLayer | RightPublicLayer | LightingLayer);
+        _left = FrozenSource(-HalfSeparationMeters, layers: LeftPublicLayer);
+        _right = FrozenSource(HalfSeparationMeters, view, RightPublicLayer);
+        using var requestedHalf = await Capture(true, true);
+        using var requestedAuxiliary = SdrReferenceCapture.Read(view);
+        Require(_eye.Compositor == _base && auxiliary.Compositor == _otherBase,
+            "Two capture owners used the same reserved layers in one world.");
+        _left.Resolution = _right.Resolution = Surf.SprayResolution.Full;
+        using var nativeMain = await Capture(true, true);
+        using var nativeAuxiliary = SdrReferenceCapture.Read(view);
+        RequireSameImage(nativeMain, requestedHalf, "The primary viewport drew a shared-world source twice");
+        RequireSameImage(nativeAuxiliary, requestedAuxiliary, "The auxiliary viewport drew a shared-world source twice");
+        _left.Resolution = _right.Resolution = Surf.SprayResolution.Half;
+        await Frame();
+        await Remove(_right);
+        await Frame();
+        RequireChain(_eye, _base);
+        await Remove(_left);
+        await Remove(view);
+    }
+
+    private (SubViewport View, Camera3D Eye) AddAuxiliaryView(uint mask)
+    {
+        var view = new SubViewport { Size = Root.Size, World3D = _eye.GetWorld3D(),
+            RenderTargetUpdateMode = SubViewport.UpdateMode.Always };
+        var eye = new Camera3D { Fov = _eye.Fov, Near = _eye.Near, Far = _eye.Far, Position = _eye.Position,
+            Environment = _eye.Environment, Compositor = _otherBase, CullMask = mask };
+        view.AddChild(eye);
+        _scene.AddChild(view);
+        eye.MakeCurrent();
+        return (view, eye);
+    }
+
+    private static void RequireSameImage(Image expected, Image actual, string message)
+    {
+        Require(expected.GetSize() == actual.GetSize(), "The compared view changed size.");
+        int differences = 0;
+        for (int y = 0; y < expected.GetHeight(); y++)
+        for (int x = 0; x < expected.GetWidth(); x++)
+        {
+            Color delta = actual.GetPixel(x, y) - expected.GetPixel(x, y);
+            if (new Vector3(delta.R, delta.G, delta.B).Abs().Length() > ByteRoundingTolerance) differences++;
+        }
+        Require(differences == 0, $"{message}: {differences} changed pixels.");
     }
 
     private static void VerifySoloPixels(Image blank, Image solo, Image other, Image both)
@@ -158,10 +239,10 @@ public partial class ShoreSpraySharedViewTest : AsyncSceneTest
             Require(effects[i + 1] == original.CompositorEffects[i], "The base effect chain changed order.");
     }
 
-    private async Task Remove(Surf surf)
+    private async Task Remove(Node objectInScene)
     {
-        surf.QueueFree();
-        await ToSignal(surf, Node.SignalName.TreeExited);
+        objectInScene.QueueFree();
+        await ToSignal(objectInScene, Node.SignalName.TreeExited);
         await Frame();
     }
 

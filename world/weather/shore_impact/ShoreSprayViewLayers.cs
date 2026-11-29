@@ -12,22 +12,31 @@ internal sealed class ShoreSprayViewLayers : IDisposable
     private const uint AuxiliaryMask = CoastAuxiliary | LaunchAuxiliary;
     private const uint PrivateLayers = CaptureMask | AuxiliaryMask;
 
-    internal readonly record struct VisibleSources(uint Coast, uint Launch)
+    internal struct VisibleSources
     {
-        internal bool IsEmpty => (Coast | Launch) == 0;
+        private uint _coast, _launch;
+        internal readonly bool IsEmpty => (_coast | _launch) == 0;
 
-        internal VisibleSources Include(Source source, uint layers) => source switch
+        internal bool TryInclude(Source source, uint layers) => source switch
         {
-            Source.Coast => this with { Coast = Coast | layers },
-            Source.Launch => this with { Launch = Launch | layers },
+            Source.Coast => TryShareLayer(ref _coast, layers),
+            Source.Launch => TryShareLayer(ref _launch, layers),
             _ => throw new ArgumentOutOfRangeException(nameof(source)),
         };
 
-        internal uint CaptureFor(uint mask) =>
-            Overlap(mask, Coast, CoastCapture) | Overlap(mask, Launch, LaunchCapture);
+        private static bool TryShareLayer(ref uint existing, uint layers)
+        {
+            if (layers == 0) return true;
+            if (existing != 0 && existing != layers) return false;
+            existing = layers;
+            return true;
+        }
 
-        internal uint AuxiliaryFor(uint mask) =>
-            Overlap(mask, Coast, CoastAuxiliary) | Overlap(mask, Launch, LaunchAuxiliary);
+        internal readonly uint CaptureFor(uint mask) =>
+            Overlap(mask, _coast, CoastCapture) | Overlap(mask, _launch, LaunchCapture);
+
+        internal readonly uint AuxiliaryFor(uint mask) =>
+            Overlap(mask, _coast, CoastAuxiliary) | Overlap(mask, _launch, LaunchAuxiliary);
 
         private static uint Overlap(uint mask, uint visible, uint layer) => (mask & visible) == 0 ? 0 : layer;
     }
