@@ -5,42 +5,147 @@ using System.Linq;
 
 public partial class SettingsPanel : CanvasLayer
 {
+    internal enum Page { Display, Quality, Audio, Accessibility }
+
     [Export(PropertyHint.File, "*.cfg")]
     public string ConfigPath { get; set; } = "user://settings.cfg";
     [Export] public Surf Shore { get; set; }
     [Export] public WatchStation Station { get; set; }
     [Export] public LighthouseBeacon Beacon { get; set; }
     public event Action Closed;
+    internal event Action<UiPreferences> PresentationPreferencesChanged;
+    internal UiPreferences PresentationPreferences => _accessibility?.Preferences ?? UiPreferences.Defaults;
 
-    private TabContainer _tabs;
+    private const int NarrowWindowPixels = 1100;
+    private const float NarrowAspectRatio = 1.4f;
+    private const float PreviewAspectRatio = 16f / 9f;
+    private const float WidePreviewShare = 0.58f;
+    private const float MaxNarrowPreviewHeight = 420f;
+    private Window _window;
+    private Control _interface;
+    private ColorRect _fallbackBackdrop;
+    private MarginContainer _margins;
+    private BoxContainer _body;
+    private ScrollContainer _scroll;
+    private AspectRatioContainer _aperture;
+    private Button[] _tabs;
+    private Control[] _pageControls;
     private ISettingsPage[] _pages;
     private QualitySettingsPage _quality;
+    private AccessibilitySettingsPage _accessibility;
     private LighthousePreview _preview;
+    private SettingsEtching[] _etchings = [];
     private ConfigFile _baseline;
     private ConfigFile _draft;
-    private bool _edited;
+    private Page _activePage;
+    private bool _edited, _sessionBackdrop;
     private readonly Viewport3DSuspension _sceneDrawSuspension = new();
 
     public override void _Ready()
     {
-        _tabs = GetNode<TabContainer>("%Pages");
-        _pages = _tabs.GetChildren().Cast<ISettingsPage>().ToArray();
-        if (_pages.Length == 0)
-            throw new InvalidOperationException("The settings panel needs at least one category.");
+        BindLayout();
+        BindPages();
         _preview = GetNode<LighthousePreview>("%PreviewViewport");
-        _quality = _pages.OfType<QualitySettingsPage>().Single();
         _quality.BindShore(Shore);
         BindLighting();
-        foreach (var page in _pages) page.Edited += PreviewChanges;
-        GetNode<Button>("%Done").Pressed += SaveAndClose;
-        GetNode<Button>("%Cancel").Pressed += Cancel;
         using var saved = LoadConfig();
         if (saved.GetSections().Length > 0)
             Apply(saved);
     }
 
-    public void BindPreview(ObservationPoint point, Camera3D player, Compositor compositor) =>
-        _preview.Frame(point, player, compositor);
+    private void BindLayout()
+    {
+        _interface = GetNode<Control>("Interface");
+        _fallbackBackdrop = GetNode<ColorRect>("%FallbackBackdrop");
+        _fallbackBackdrop.Visible = !_sessionBackdrop;
+        _margins = GetNode<MarginContainer>("%Margins");
+        _body = GetNode<BoxContainer>("%Body");
+        _scroll = GetNode<ScrollContainer>("%Scroll");
+        _aperture = GetNode<AspectRatioContainer>("%Aperture");
+        _window = GetWindow();
+        _window.SizeChanged += FitLayout;
+        _window.DpiChanged += FitLayout;
+        GetNode<Button>("%Done").Pressed += SaveAndClose;
+        GetNode<Button>("%Cancel").Pressed += Cancel;
+        FitLayout();
+    }
+
+    private void BindPages()
+    {
+        _tabs = GetNode<HBoxContainer>("%Tabs").GetChildren().Cast<Button>().ToArray();
+        _pageControls = GetNode<VBoxContainer>("%Pages").GetChildren().Cast<Control>().ToArray();
+        _pages = _pageControls.Cast<ISettingsPage>().ToArray();
+        var pages = Enum.GetValues<Page>();
+        if (_tabs.Length != pages.Length || _pages.Length != pages.Length)
+            throw new InvalidOperationException("Each settings page needs one navigation button.");
+        _quality = GetPage<QualitySettingsPage>(Page.Quality);
+        _accessibility = GetPage<AccessibilitySettingsPage>(Page.Accessibility);
+        _accessibility.PreferencesChanged += OnPresentationPreferences;
+        foreach (var page in _pages) page.Edited += PreviewChanges;
+        foreach (var page in pages)
+            _tabs[(int)page].Pressed += () => SelectPage(page);
+        SelectPage(_activePage);
+    }
+
+    internal void SelectPage(Page page)
+    {
+        for (int index = 0; index < _pages.Length; index++)
+        {
+            bool selected = index == (int)page;
+            _pageControls[index].Visible = selected;
+            _tabs[index].SetPressedNoSignal(selected);
+        }
+        if (_activePage != page) _scroll.ScrollVertical = 0;
+        _activePage = page;
+    }
+
+    internal T GetPage<T>(Page page) where T : Control => (T)_pageControls[(int)page];
+
+    internal void UseSessionBackdrop()
+    {
+        if (Visible) throw new InvalidOperationException("Set the session backdrop before opening settings.");
+        _sessionBackdrop = true;
+        _fallbackBackdrop?.Hide();
+    }
+
+    internal void ApplySeaInkTheme(Theme theme, Shader previewMask, Shader etchedBrass = null)
+    {
+        ArgumentNullException.ThrowIfNull(theme);
+        ArgumentNullException.ThrowIfNull(previewMask);
+        _interface.Theme = theme;
+        _preview.ApplyMask(previewMask);
+        if (etchedBrass != null)
+            _etchings = _interface.FindChildren("*", "Control", owned: false)
+                .OfType<Control>().Where(control => control is HSlider or CheckButton)
+                .Select(control => SettingsEtching.Attach(control, etchedBrass)).ToArray();
+    }
+
+    public void BindPreview(ObservationPoint point, Camera3D player, Compositor compositor)
+    {
+        _preview.Bind(point, player, compositor);
+        GetNode<Label>("%PreviewTitle").Text = point.Title;
+    }
+
+    private void FitLayout()
+    {
+        var pixels = _window.Size;
+        bool narrow = pixels.X < NarrowWindowPixels || pixels.X < pixels.Y * NarrowAspectRatio;
+        int gutter = narrow ? 36 : 64;
+        _margins.AddThemeConstantOverride("margin_left", gutter);
+        _margins.AddThemeConstantOverride("margin_right", gutter);
+        _body.Vertical = narrow;
+        float width = _window.GetVisibleRect().Size.X - gutter * 2;
+        if (!narrow) width = (width - _body.GetThemeConstant("separation")) * WidePreviewShare;
+        float height = Mathf.Max(0f, width / PreviewAspectRatio);
+        _aperture.CustomMinimumSize = new Vector2(0, narrow ? Mathf.Min(height, MaxNarrowPreviewHeight) : height);
+        foreach (var etching in _etchings) etching.Measure();
+    }
+
+    private void OnPresentationPreferences(UiPreferences preferences)
+    {
+        GetNode<Label>("%ShortcutHint").Visible = preferences.ShowButtonHints;
+        PresentationPreferencesChanged?.Invoke(preferences);
+    }
 
     private void BindLighting()
     {
@@ -61,6 +166,12 @@ public partial class SettingsPanel : CanvasLayer
     {
         _sceneDrawSuspension.Resume();
         if (IsInstanceValid(Station)) Station.SummitLoaded -= BindStationBeacon;
+        if (IsInstanceValid(_window))
+        {
+            _window.SizeChanged -= FitLayout;
+            _window.DpiChanged -= FitLayout;
+        }
+        if (IsInstanceValid(_accessibility)) _accessibility.PreferencesChanged -= OnPresentationPreferences;
         if (_pages != null)
             foreach (var page in _pages) page.Edited -= PreviewChanges;
         _baseline?.Dispose();
@@ -79,11 +190,12 @@ public partial class SettingsPanel : CanvasLayer
             page.Edit(_baseline);
         }
         _edited = false;
+        _scroll.ScrollVertical = 0;
         Show();
+        foreach (var etching in _etchings) etching.Refresh();
         _preview.StartPreview();
-        // The opaque settings backdrop covers the scene, while the preview owns its own viewport.
-        _sceneDrawSuspension.Suspend(GetViewport());
-        _tabs.GetTabBar().GrabFocus();
+        if (!_sessionBackdrop) _sceneDrawSuspension.Suspend(GetViewport());
+        _tabs[(int)_activePage].GrabFocus();
     }
 
     private void PreviewChanges()
@@ -97,19 +209,22 @@ public partial class SettingsPanel : CanvasLayer
 
     private void Apply(ConfigFile state)
     {
+        var before = _quality.Current();
         foreach (var page in _pages)
             page.Apply(state);
-        _preview.SyncQuality();
+        _preview.RefreshQuality(_quality.Current() != before);
     }
 
     public void Cancel()
     {
+        RequireOpen();
         if (_edited) Apply(_baseline);
         ClosePanel();
     }
 
     public void SaveAndClose()
     {
+        RequireOpen();
         if (_edited)
         {
             using var saved = LoadConfig();
@@ -118,6 +233,11 @@ public partial class SettingsPanel : CanvasLayer
             SaveConfig(saved);
         }
         ClosePanel();
+    }
+
+    private void RequireOpen()
+    {
+        if (!Visible) throw new InvalidOperationException("The settings panel is already closed.");
     }
 
     private ConfigFile LoadConfig()

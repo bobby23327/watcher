@@ -2,6 +2,7 @@ using Godot;
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 
 public partial class DisplaySettingsPage : VBoxContainer, ISettingsPage
 {
@@ -12,6 +13,10 @@ public partial class DisplaySettingsPage : VBoxContainer, ISettingsPage
     private const string WindowSizeKey = "window_size";
     private const string VsyncKey = "vsync";
     private const string FpsLimitKey = "fps_limit";
+    private static readonly Window.ModeEnum[] ModeOptions =
+        [Window.ModeEnum.Windowed, Window.ModeEnum.Maximized, Window.ModeEnum.Fullscreen, Window.ModeEnum.ExclusiveFullscreen];
+    private static readonly DisplayServer.VSyncMode[] SyncOptions =
+        [DisplayServer.VSyncMode.Disabled, DisplayServer.VSyncMode.Enabled, DisplayServer.VSyncMode.Adaptive, DisplayServer.VSyncMode.Mailbox];
 
     private static readonly Vector2I[] WindowSizes =
     {
@@ -21,35 +26,26 @@ public partial class DisplaySettingsPage : VBoxContainer, ISettingsPage
     };
     private static readonly int[] FpsLimits = { 0, 30, 60, 75, 90, 120, 144, 165, 240 };
 
-    private OptionButton _mode;
-    private OptionButton _resolution;
-    private OptionButton _vsync;
-    private OptionButton _fpsLimit;
+    private SettingsChoice _mode, _resolution, _vsync, _fpsLimit;
     private Label _windowHint;
     private Vector2I _windowedSize;
+    private Vector2I[] _resolutions;
+    private int[] _limits;
 
     private bool HasDisplay => DisplayServer.GetName() != "headless";
     private bool HasNativeWindow => HasDisplay && !Engine.IsEmbeddedInEditor();
 
     public override void _Ready()
     {
-        _mode = GetNode<OptionButton>("%Mode");
-        _resolution = GetNode<OptionButton>("%Resolution");
-        _vsync = GetNode<OptionButton>("%Vsync");
-        _fpsLimit = GetNode<OptionButton>("%FpsLimit");
+        _mode = GetNode<SettingsChoice>("%Mode");
+        _resolution = GetNode<SettingsChoice>("%Resolution");
+        _vsync = GetNode<SettingsChoice>("%Vsync");
+        _fpsLimit = GetNode<SettingsChoice>("%FpsLimit");
         _windowHint = GetNode<Label>("%WindowHint");
-        _mode.AddItem("窗口", (int)Window.ModeEnum.Windowed);
-        _mode.AddItem("最大化", (int)Window.ModeEnum.Maximized);
-        _mode.AddItem("无边框全屏", (int)Window.ModeEnum.Fullscreen);
-        _mode.AddItem("独占全屏", (int)Window.ModeEnum.ExclusiveFullscreen);
-        _vsync.AddItem("关闭", (int)DisplayServer.VSyncMode.Disabled);
-        _vsync.AddItem("开启", (int)DisplayServer.VSyncMode.Enabled);
-        _vsync.AddItem("自适应", (int)DisplayServer.VSyncMode.Adaptive);
-        _vsync.AddItem("邮箱模式", (int)DisplayServer.VSyncMode.Mailbox);
-        _mode.ItemSelected += _ => { UpdateWindowControls(); Edited?.Invoke(); };
-        _resolution.ItemSelected += _ => Edited?.Invoke();
-        _vsync.ItemSelected += _ => Edited?.Invoke();
-        _fpsLimit.ItemSelected += _ => Edited?.Invoke();
+        _mode.ValueChanged += () => { UpdateWindowControls(); Edited?.Invoke(); };
+        _resolution.ValueChanged += () => Edited?.Invoke();
+        _vsync.ValueChanged += () => Edited?.Invoke();
+        _fpsLimit.ValueChanged += () => Edited?.Invoke();
     }
 
     public void Capture(ConfigFile state)
@@ -67,8 +63,8 @@ public partial class DisplaySettingsPage : VBoxContainer, ISettingsPage
     public void Edit(ConfigFile state)
     {
         var settings = Read(state);
-        _mode.Select(_mode.GetItemIndex((int)settings.Mode));
-        _vsync.Select(_vsync.GetItemIndex((int)settings.Vsync));
+        _mode.SetOptions(["窗口", "最大化", "无边框全屏", "独占全屏"], Array.IndexOf(ModeOptions, settings.Mode));
+        _vsync.SetOptions(["关闭", "开启", "自适应", "邮箱"], Array.IndexOf(SyncOptions, settings.Vsync));
         _vsync.Disabled = !HasDisplay;
         PopulateResolutions(settings.WindowSize);
         PopulateFrameRates(settings.Fps);
@@ -79,12 +75,12 @@ public partial class DisplaySettingsPage : VBoxContainer, ISettingsPage
     {
         if (HasNativeWindow)
         {
-            state.SetValue(Section, WindowModeKey, _mode.GetSelectedId());
-            state.SetValue(Section, WindowSizeKey, _resolution.GetSelectedMetadata());
+            state.SetValue(Section, WindowModeKey, (int)ModeOptions[_mode.SelectedIndex]);
+            state.SetValue(Section, WindowSizeKey, _resolutions[_resolution.SelectedIndex]);
         }
         if (HasDisplay)
-            state.SetValue(Section, VsyncKey, _vsync.GetSelectedId());
-        state.SetValue(Section, FpsLimitKey, _fpsLimit.GetSelectedId());
+            state.SetValue(Section, VsyncKey, (int)SyncOptions[_vsync.SelectedIndex]);
+        state.SetValue(Section, FpsLimitKey, _limits[_fpsLimit.SelectedIndex]);
     }
 
     public void Apply(ConfigFile state)
@@ -107,7 +103,7 @@ public partial class DisplaySettingsPage : VBoxContainer, ISettingsPage
 
     private void UpdateWindowControls()
     {
-        bool windowed = _mode.GetSelectedId() == (int)Window.ModeEnum.Windowed;
+        bool windowed = ModeOptions[_mode.SelectedIndex] == Window.ModeEnum.Windowed;
         _mode.Disabled = !HasNativeWindow;
         _resolution.Disabled = !HasNativeWindow || !windowed;
         _windowHint.Text = HasNativeWindow
@@ -125,24 +121,14 @@ public partial class DisplaySettingsPage : VBoxContainer, ISettingsPage
         foreach (var size in WindowSizes)
             if (size.X <= available.X && size.Y <= available.Y)
                 sizes.Add(size);
-        _resolution.Clear();
-        foreach (var size in sizes)
-        {
-            _resolution.AddItem($"{size.X} × {size.Y}");
-            int index = _resolution.ItemCount - 1;
-            _resolution.SetItemMetadata(index, size);
-            if (size == current)
-                _resolution.Select(index);
-        }
+        _resolutions = sizes.ToArray();
+        _resolution.SetOptions(_resolutions.Select(size => $"{size.X} × {size.Y}"), Array.IndexOf(_resolutions, current));
     }
 
     private void PopulateFrameRates(int current)
     {
-        var limits = new SortedSet<int>(FpsLimits) { current };
-        _fpsLimit.Clear();
-        foreach (int limit in limits)
-            _fpsLimit.AddItem(limit == 0 ? "不限" : $"{limit} FPS", limit);
-        _fpsLimit.Select(_fpsLimit.GetItemIndex(current));
+        _limits = new SortedSet<int>(FpsLimits) { current }.ToArray();
+        _fpsLimit.SetOptions(_limits.Select(limit => limit == 0 ? "不限" : $"{limit} FPS"), Array.IndexOf(_limits, current));
     }
 
     private Window.ModeEnum CurrentMode()

@@ -12,10 +12,11 @@ public partial class AudioSettingsPage : VBoxContainer, ISettingsPage
     private const string RangeKey = "dynamic_range";
     private const string CaptionsKey = "captions";
     private const double LevelStep = 0.01;
+    private static readonly AudioDynamicRange[] RangeOptions = [AudioDynamicRange.Natural, AudioDynamicRange.Night];
     public event Action Edited;
 
     private VolumeControl _master, _ambience, _effects, _dialogue;
-    private OptionButton _range;
+    private SettingsChoice _range;
     private CheckButton _captions;
 
     public override void _Ready()
@@ -25,10 +26,8 @@ public partial class AudioSettingsPage : VBoxContainer, ISettingsPage
         _ambience = BindLevel(levels, "Ambience", "环境");
         _effects = BindLevel(levels, "Effects", "效果");
         _dialogue = BindLevel(levels, "Dialogue", "对白");
-        _range = GetNode<OptionButton>("Dynamics/Range");
-        _range.AddItem("自然", (int)AudioDynamicRange.Natural);
-        _range.AddItem("夜间", (int)AudioDynamicRange.Night);
-        _range.ItemSelected += _ => Edited?.Invoke();
+        _range = GetNode<SettingsChoice>("Dynamics/Range");
+        _range.ValueChanged += () => Edited?.Invoke();
         _captions = GetNode<CheckButton>("Captions");
         _captions.Toggled += _ => Edited?.Invoke();
     }
@@ -42,19 +41,19 @@ public partial class AudioSettingsPage : VBoxContainer, ISettingsPage
         _ambience.Edit(audio.Ambience);
         _effects.Edit(audio.Effects);
         _dialogue.Edit(audio.Dialogue);
-        _range.Select(_range.GetItemIndex((int)audio.DynamicRange));
+        _range.SetOptions(["自然", "夜间"], Array.IndexOf(RangeOptions, audio.DynamicRange));
         _captions.SetPressedNoSignal(audio.Captions);
     }
 
     public void Write(ConfigFile state) => Store(state, new(_master.Level, _ambience.Level, _effects.Level,
-        _dialogue.Level, (AudioDynamicRange)_range.GetSelectedId(), _captions.ButtonPressed));
+        _dialogue.Level, RangeOptions[_range.SelectedIndex], _captions.ButtonPressed));
 
     public void Apply(ConfigFile state) => AudioPreferences.Apply(Read(state));
 
     private VolumeControl BindLevel(GridContainer container, string name, string title)
     {
-        var slider = new HSlider { Name = name, TooltipText = title, SizeFlagsHorizontal = SizeFlags.ExpandFill,
-            MaxValue = 1f, Step = LevelStep, CustomMinimumSize = new(120f, 28f) };
+        var slider = new HSlider { Name = name, AccessibilityName = title, SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            MaxValue = 1f, Step = LevelStep, CustomMinimumSize = new(120f, 36f), Scrollable = false };
         var meter = new Label { Name = $"{name}Level", HorizontalAlignment = HorizontalAlignment.Right,
             CustomMinimumSize = new(52f, 0f), MouseFilter = MouseFilterEnum.Ignore };
         container.AddChild(new Label { Text = title });

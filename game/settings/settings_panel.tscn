@@ -5,159 +5,221 @@
 [ext_resource type="PackedScene" path="res://game/settings/display_settings_page.tscn" id="display"]
 [ext_resource type="PackedScene" path="res://game/settings/quality_settings_page.tscn" id="quality"]
 [ext_resource type="PackedScene" path="res://game/settings/audio_settings_page.tscn" id="audio"]
+[ext_resource type="PackedScene" path="res://game/settings/accessibility_settings_page.tscn" id="accessibility"]
 
 [sub_resource type="SystemFont" id="Font"]
 font_names = PackedStringArray("Microsoft YaHei UI", "Noto Sans CJK SC", "PingFang SC", "Arial")
 
-[sub_resource type="StyleBoxFlat" id="Surface"]
-content_margin_left = 22.0
-content_margin_right = 22.0
-content_margin_top = 22.0
-content_margin_bottom = 22.0
-bg_color = Color(0.075, 0.119, 0.133, 1)
-corner_radius_bottom_left = 5
-corner_radius_bottom_right = 5
-corner_radius_top_right = 5
+[sub_resource type="StyleBoxEmpty" id="TextButton"]
+content_margin_left = 8.0
+content_margin_right = 8.0
 
-[sub_resource type="StyleBoxFlat" id="Tab"]
-content_margin_left = 22.0
-content_margin_right = 22.0
-content_margin_top = 11.0
-content_margin_bottom = 11.0
-bg_color = Color(0.075, 0.119, 0.133, 1)
-border_width_top = 2
-border_color = Color(0.88, 0.70, 0.45, 1)
+[sub_resource type="StyleBoxFlat" id="ActiveUnderline"]
+content_margin_left = 8.0
+content_margin_right = 8.0
+bg_color = Color(0, 0, 0, 0)
+border_width_bottom = 1
+border_color = Color(0.75, 0.59, 0.36, 0.85)
 
-[sub_resource type="StyleBoxFlat" id="InactiveTab"]
-content_margin_left = 22.0
-content_margin_right = 22.0
-content_margin_top = 11.0
-content_margin_bottom = 11.0
-bg_color = Color(0.046, 0.076, 0.086, 1)
+[sub_resource type="StyleBoxFlat" id="FocusUnderline"]
+bg_color = Color(0, 0, 0, 0)
+border_width_bottom = 3
+border_color = Color(0.94, 0.77, 0.5, 1)
 
-[sub_resource type="StyleBoxFlat" id="Field"]
-content_margin_left = 12.0
-content_margin_right = 12.0
-content_margin_top = 8.0
-content_margin_bottom = 8.0
-bg_color = Color(0.13, 0.193, 0.204, 1)
-corner_radius_top_left = 4
-corner_radius_top_right = 4
-corner_radius_bottom_left = 4
-corner_radius_bottom_right = 4
+[sub_resource type="StyleBoxLine" id="Divider"]
+color = Color(0.6, 0.69, 0.65, 0.36)
+thickness = 1
 
-[sub_resource type="StyleBoxFlat" id="Primary"]
-content_margin_top = 10.0
-content_margin_bottom = 10.0
-bg_color = Color(0.87, 0.72, 0.51, 1)
-corner_radius_top_left = 4
-corner_radius_top_right = 4
-corner_radius_bottom_left = 4
-corner_radius_bottom_right = 4
-
-[sub_resource type="Theme" id="Console"]
+[sub_resource type="Theme" id="FallbackTheme"]
 default_font = SubResource("Font")
-default_font_size = 18
-TabContainer/styles/panel = SubResource("Surface")
-TabContainer/styles/tab_selected = SubResource("Tab")
-TabContainer/styles/tab_hovered = SubResource("Field")
-TabContainer/styles/tab_unselected = SubResource("InactiveTab")
-OptionButton/styles/normal = SubResource("Field")
-Button/styles/normal = SubResource("Field")
-Label/colors/font_color = Color(0.86, 0.90, 0.89, 1)
+default_font_size = 20
+Button/colors/font_pressed_color = Color(0.94, 0.77, 0.5, 1)
+Button/styles/disabled = SubResource("TextButton")
+Button/styles/focus = SubResource("FocusUnderline")
+Button/styles/hover = SubResource("ActiveUnderline")
+Button/styles/normal = SubResource("TextButton")
+Button/styles/pressed = SubResource("ActiveUnderline")
+HSeparator/styles/separator = SubResource("Divider")
+Label/colors/font_color = Color(0.88, 0.93, 0.9, 1)
+SeaInkTitle/base_type = &"Label"
+SeaInkTitle/font_sizes/font_size = 48
+SeaInkHeading/base_type = &"Label"
+SeaInkHeading/font_sizes/font_size = 28
+SeaInkTelemetry/base_type = &"Label"
+SeaInkTelemetry/font_sizes/font_size = 16
+
+[sub_resource type="ButtonGroup" id="SettingsTabs"]
 
 [node name="SettingsPanel" type="CanvasLayer"]
 layer = 8
 visible = false
 script = ExtResource("panel")
 
-[node name="Backdrop" type="ColorRect" parent="."]
+[node name="Interface" type="Control" parent="."]
 anchor_right = 1.0
 anchor_bottom = 1.0
-color = Color(0.035, 0.064, 0.075, 1)
-theme = SubResource("Console")
+grow_horizontal = 2
+grow_vertical = 2
+theme = SubResource("FallbackTheme")
 
-[node name="Layout" type="VBoxContainer" parent="Backdrop"]
+[node name="FallbackBackdrop" type="ColorRect" parent="Interface"]
+unique_name_in_owner = true
+layout_mode = 1
+anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
-offset_left = 52.0
-offset_top = 38.0
-offset_right = -52.0
-offset_bottom = -36.0
-theme_override_constants/separation = 22
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+color = Color(0.036, 0.071, 0.078, 1)
 
-[node name="Title" type="Label" parent="Backdrop/Layout"]
-theme_override_font_sizes/font_size = 36
+[node name="Margins" type="MarginContainer" parent="Interface"]
+unique_name_in_owner = true
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+theme_override_constants/margin_left = 64
+theme_override_constants/margin_top = 42
+theme_override_constants/margin_right = 64
+theme_override_constants/margin_bottom = 36
+
+[node name="Layout" type="VBoxContainer" parent="Interface/Margins"]
+theme_override_constants/separation = 18
+
+[node name="Title" type="Label" parent="Interface/Margins/Layout"]
+theme_type_variation = &"SeaInkTitle"
 text = "设置"
 
-[node name="Body" type="HBoxContainer" parent="Backdrop/Layout"]
-size_flags_vertical = 3
-theme_override_constants/separation = 32
-
-[node name="Pages" type="TabContainer" parent="Backdrop/Layout/Body"]
+[node name="Scroll" type="ScrollContainer" parent="Interface/Margins/Layout"]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(420, 0)
+size_flags_vertical = 3
+follow_focus = true
+horizontal_scroll_mode = 0
 
-[node name="显示" parent="Backdrop/Layout/Body/Pages" instance=ExtResource("display")]
-
-[node name="画质" parent="Backdrop/Layout/Body/Pages" instance=ExtResource("quality")]
-
-[node name="声音" parent="Backdrop/Layout/Body/Pages" instance=ExtResource("audio")]
-
-[node name="Preview" type="VBoxContainer" parent="Backdrop/Layout/Body"]
+[node name="Body" type="BoxContainer" parent="Interface/Margins/Layout/Scroll"]
+unique_name_in_owner = true
 size_flags_horizontal = 3
+size_flags_vertical = 3
+theme_override_constants/separation = 40
+
+[node name="Options" type="VBoxContainer" parent="Interface/Margins/Layout/Scroll/Body"]
+size_flags_horizontal = 3
+size_flags_stretch_ratio = 0.42
+theme_override_constants/separation = 16
+
+[node name="Tabs" type="HBoxContainer" parent="Interface/Margins/Layout/Scroll/Body/Options"]
+unique_name_in_owner = true
 theme_override_constants/separation = 12
 
-[node name="Heading" type="Label" parent="Backdrop/Layout/Body/Preview"]
-custom_minimum_size = Vector2(0, 43)
-theme_override_font_sizes/font_size = 22
-text = "实时预览"
+[node name="Display" type="Button" parent="Interface/Margins/Layout/Scroll/Body/Options/Tabs"]
+custom_minimum_size = Vector2(0, 44)
+size_flags_horizontal = 3
+theme_type_variation = &"SeaInkTab"
+toggle_mode = true
+button_group = SubResource("SettingsTabs")
+text = "显示"
+
+[node name="Quality" type="Button" parent="Interface/Margins/Layout/Scroll/Body/Options/Tabs"]
+custom_minimum_size = Vector2(0, 44)
+size_flags_horizontal = 3
+theme_type_variation = &"SeaInkTab"
+toggle_mode = true
+button_group = SubResource("SettingsTabs")
+text = "画质"
+
+[node name="Audio" type="Button" parent="Interface/Margins/Layout/Scroll/Body/Options/Tabs"]
+custom_minimum_size = Vector2(0, 44)
+size_flags_horizontal = 3
+theme_type_variation = &"SeaInkTab"
+toggle_mode = true
+button_group = SubResource("SettingsTabs")
+text = "声音"
+
+[node name="Accessibility" type="Button" parent="Interface/Margins/Layout/Scroll/Body/Options/Tabs"]
+custom_minimum_size = Vector2(0, 44)
+size_flags_horizontal = 3
+theme_type_variation = &"SeaInkTab"
+toggle_mode = true
+button_group = SubResource("SettingsTabs")
+text = "辅助"
+
+[node name="PageRule" type="HSeparator" parent="Interface/Margins/Layout/Scroll/Body/Options"]
+
+[node name="Pages" type="VBoxContainer" parent="Interface/Margins/Layout/Scroll/Body/Options"]
+unique_name_in_owner = true
+
+[node name="DisplayPage" parent="Interface/Margins/Layout/Scroll/Body/Options/Pages" instance=ExtResource("display")]
+unique_name_in_owner = true
+
+[node name="QualityPage" parent="Interface/Margins/Layout/Scroll/Body/Options/Pages" instance=ExtResource("quality")]
+unique_name_in_owner = true
+visible = false
+
+[node name="AudioPage" parent="Interface/Margins/Layout/Scroll/Body/Options/Pages" instance=ExtResource("audio")]
+unique_name_in_owner = true
+visible = false
+
+[node name="AccessibilityPage" parent="Interface/Margins/Layout/Scroll/Body/Options/Pages" instance=ExtResource("accessibility")]
+unique_name_in_owner = true
+visible = false
+
+[node name="Preview" type="VBoxContainer" parent="Interface/Margins/Layout/Scroll/Body"]
+size_flags_horizontal = 3
+size_flags_stretch_ratio = 0.58
+theme_override_constants/separation = 12
+mouse_filter = 2
+
+[node name="Heading" type="Label" parent="Interface/Margins/Layout/Scroll/Body/Preview"]
+custom_minimum_size = Vector2(0, 44)
+theme_type_variation = &"SeaInkHeading"
+text = "画质预览"
 vertical_alignment = 1
 
-[node name="Frame" type="AspectRatioContainer" parent="Backdrop/Layout/Body/Preview"]
-size_flags_vertical = 3
+[node name="Aperture" type="AspectRatioContainer" parent="Interface/Margins/Layout/Scroll/Body/Preview"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 260)
 ratio = 1.777778
 alignment_vertical = 0
 mouse_filter = 2
 
-[node name="PreviewImage" type="TextureRect" parent="Backdrop/Layout/Body/Preview/Frame"]
+[node name="PreviewImage" type="TextureRect" parent="Interface/Margins/Layout/Scroll/Body/Preview/Aperture"]
 unique_name_in_owner = true
 expand_mode = 1
 mouse_filter = 2
 
-[node name="ViewName" type="Label" parent="Backdrop/Layout/Body/Preview/Frame/PreviewImage"]
-anchor_top = 1.0
-anchor_bottom = 1.0
-offset_left = 16.0
-offset_top = -44.0
-offset_bottom = -12.0
-theme_override_colors/font_shadow_color = Color(0, 0, 0, 1)
-theme_override_constants/shadow_offset_x = 1
-theme_override_constants/shadow_offset_y = 2
-theme_override_constants/shadow_outline_size = 4
-text = "西南桥头  /  灯塔外景"
-
-[node name="Rule" type="HSeparator" parent="Backdrop/Layout"]
-
-[node name="Footer" type="HBoxContainer" parent="Backdrop/Layout"]
-theme_override_constants/separation = 12
-
-[node name="Help" type="Label" parent="Backdrop/Layout/Footer"]
-size_flags_horizontal = 3
-theme_override_font_sizes/font_size = 16
-theme_override_colors/font_color = Color(0.66, 0.74, 0.75, 1)
-text = "完成或按 Esc 保存设置，取消可还原本次调整。"
-
-[node name="Cancel" type="Button" parent="Backdrop/Layout/Footer"]
+[node name="PreviewTitle" type="Label" parent="Interface/Margins/Layout/Scroll/Body/Preview"]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(108, 44)
+theme_type_variation = &"SeaInkTelemetry"
+horizontal_alignment = 1
+
+[node name="FooterRule" type="HSeparator" parent="Interface/Margins/Layout"]
+
+[node name="Footer" type="HBoxContainer" parent="Interface/Margins/Layout"]
+theme_override_constants/separation = 16
+
+[node name="ShortcutHint" type="Label" parent="Interface/Margins/Layout/Footer"]
+unique_name_in_owner = true
+theme_type_variation = &"SeaInkTelemetry"
+text = "Esc / Start / B  保存并返回"
+
+[node name="Spacer" type="Control" parent="Interface/Margins/Layout/Footer"]
+size_flags_horizontal = 3
+mouse_filter = 2
+
+[node name="Cancel" type="Button" parent="Interface/Margins/Layout/Footer"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(100, 44)
+theme_type_variation = &"SeaInkTab"
+size_flags_horizontal = 8
 text = "取消"
 
-[node name="Done" type="Button" parent="Backdrop/Layout/Footer"]
+[node name="Done" type="Button" parent="Interface/Margins/Layout/Footer"]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(128, 44)
-theme_override_styles/normal = SubResource("Primary")
-theme_override_colors/font_color = Color(0.09, 0.13, 0.13, 1)
+custom_minimum_size = Vector2(100, 44)
+theme_type_variation = &"SeaInkTab"
 text = "完成"
 
 [node name="PreviewViewport" type="SubViewport" parent="."]

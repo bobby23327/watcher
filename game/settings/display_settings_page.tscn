@@ -1,47 +1,59 @@
 [gd_scene format=3]
 
 [ext_resource type="Script" path="res://game/settings/DisplaySettingsPage.cs" id="display"]
+[ext_resource type="Script" path="res://game/settings/SettingsChoice.cs" id="choice"]
 
 [node name="显示" type="VBoxContainer"]
-theme_override_constants/separation = 10
+size_flags_horizontal = 3
+size_flags_vertical = 0
+theme_override_constants/separation = 16
 script = ExtResource("display")
 
 [node name="Rows" type="GridContainer" parent="."]
 columns = 2
-theme_override_constants/h_separation = 20
-theme_override_constants/v_separation = 12
+theme_override_constants/h_separation = 24
+theme_override_constants/v_separation = 14
 
 [node name="ModeLabel" type="Label" parent="Rows"]
-size_flags_horizontal = 3
 text = "窗口模式"
 
-[node name="Mode" type="OptionButton" parent="Rows"]
+[node name="Mode" type="HBoxContainer" parent="Rows"]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(158, 36)
+size_flags_horizontal = 3
+accessibility_name = "窗口模式"
+script = ExtResource("choice")
+UseStepper = true
 
 [node name="SizeLabel" type="Label" parent="Rows"]
 text = "窗口分辨率"
 
-[node name="Resolution" type="OptionButton" parent="Rows"]
+[node name="Resolution" type="HBoxContainer" parent="Rows"]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(158, 36)
+size_flags_horizontal = 3
+accessibility_name = "窗口分辨率"
+script = ExtResource("choice")
+UseStepper = true
 
 [node name="VsyncLabel" type="Label" parent="Rows"]
 text = "垂直同步"
 
-[node name="Vsync" type="OptionButton" parent="Rows"]
+[node name="Vsync" type="HBoxContainer" parent="Rows"]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(158, 36)
+size_flags_horizontal = 3
+accessibility_name = "垂直同步"
+script = ExtResource("choice")
 
 [node name="FpsLabel" type="Label" parent="Rows"]
 text = "帧率上限"
 
-[node name="FpsLimit" type="OptionButton" parent="Rows"]
+[node name="FpsLimit" type="HBoxContainer" parent="Rows"]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(158, 36)
+size_flags_horizontal = 3
+accessibility_name = "帧率上限"
+script = ExtResource("choice")
+UseStepper = true
 
 [node name="WindowHint" type="Label" parent="."]
 unique_name_in_owner = true
 autowrap_mode = 3
-theme_override_font_sizes/font_size = 14
-modulate = Color(0.75, 0.82, 0.82, 1)
+theme_type_variation = &"SeaInkTelemetry"

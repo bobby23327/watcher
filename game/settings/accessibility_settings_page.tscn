@@ -1,0 +1,60 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://game/settings/AccessibilitySettingsPage.cs" id="page"]
+
+[node name="Accessibility" type="GridContainer"]
+size_flags_horizontal = 3
+size_flags_vertical = 0
+theme_override_constants/h_separation = 24
+theme_override_constants/v_separation = 14
+columns = 2
+script = ExtResource("page")
+
+[node name="MotionLabel" type="Label" parent="."]
+text = "界面动效"
+
+[node name="Motion" type="CheckButton" parent="."]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(48, 36)
+size_flags_horizontal = 8
+accessibility_name = "界面动效"
+tooltip_text = "切换暂停菜单的展开和海雾流动。"
+
+[node name="SubtitlesLabel" type="Label" parent="."]
+text = "稳定字幕"
+
+[node name="StableSubtitles" type="CheckButton" parent="."]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(48, 36)
+size_flags_horizontal = 8
+accessibility_name = "稳定字幕"
+tooltip_text = "保持字幕文字清晰、稳定。"
+
+[node name="InkLabel" type="Label" parent="."]
+text = "墨幕浓度"
+
+[node name="Opacity" type="HBoxContainer" parent="."]
+size_flags_horizontal = 3
+theme_override_constants/separation = 12
+
+[node name="InkOpacity" type="HSlider" parent="Opacity"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(120, 36)
+size_flags_horizontal = 3
+accessibility_name = "墨幕浓度"
+
+[node name="OpacityValue" type="Label" parent="Opacity"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(56, 0)
+theme_type_variation = &"SeaInkTelemetry"
+horizontal_alignment = 2
+
+[node name="HintsLabel" type="Label" parent="."]
+text = "按键提示"
+
+[node name="ShowButtonHints" type="CheckButton" parent="."]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(48, 36)
+size_flags_horizontal = 8
+accessibility_name = "按键提示"
+tooltip_text = "显示可用操作的按键提示。"

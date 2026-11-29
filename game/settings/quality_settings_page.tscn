@@ -1,66 +1,86 @@
 [gd_scene format=3]
 
 [ext_resource type="Script" path="res://game/settings/QualitySettingsPage.cs" id="page"]
+[ext_resource type="Script" path="res://game/settings/SettingsChoice.cs" id="choice"]
 
 [node name="Quality" type="GridContainer"]
 size_flags_horizontal = 3
 size_flags_vertical = 0
 columns = 2
-theme_override_constants/h_separation = 16
-theme_override_constants/v_separation = 12
+theme_override_constants/h_separation = 24
+theme_override_constants/v_separation = 14
 script = ExtResource("page")
 
 [node name="ScaleLabel" type="Label" parent="."]
 text = "3D 渲染比例"
 
-[node name="RenderScale" type="OptionButton" parent="."]
+[node name="RenderScale" type="HBoxContainer" parent="."]
 unique_name_in_owner = true
 size_flags_horizontal = 3
+accessibility_name = "3D 渲染比例"
 tooltip_text = "调整三维画面的内部像素数量。100% 对应原生分辨率。"
+script = ExtResource("choice")
+UseStepper = true
 
 [node name="MsaaLabel" type="Label" parent="."]
 text = "多重采样抗锯齿"
 
-[node name="Msaa" type="OptionButton" parent="."]
+[node name="Msaa" type="HBoxContainer" parent="."]
 unique_name_in_owner = true
 size_flags_horizontal = 3
+accessibility_name = "多重采样抗锯齿"
 tooltip_text = "提高 MSAA 采样数可以让栏杆、灯塔等模型的轮廓更平滑。"
+script = ExtResource("choice")
 
 [node name="ShadowLabel" type="Label" parent="."]
 text = "日光阴影过滤"
 
-[node name="SunShadows" type="OptionButton" parent="."]
+[node name="SunShadows" type="HBoxContainer" parent="."]
 unique_name_in_owner = true
 size_flags_horizontal = 3
+accessibility_name = "日光阴影过滤"
 tooltip_text = "提高采样质量可减轻日光阴影边缘的颗粒感。"
+script = ExtResource("choice")
+UseStepper = true
 
 [node name="OcclusionLabel" type="Label" parent="."]
 text = "环境光遮蔽"
 
-[node name="Occlusion" type="OptionButton" parent="."]
+[node name="Occlusion" type="HBoxContainer" parent="."]
 unique_name_in_owner = true
 size_flags_horizontal = 3
+accessibility_name = "环境光遮蔽"
 tooltip_text = "调整岩缝、墙角等接触处的屏幕空间遮蔽采样质量。"
+script = ExtResource("choice")
+UseStepper = true
 
 [node name="FogLabel" type="Label" parent="."]
 text = "体积雾精度"
 
-[node name="Fog" type="OptionButton" parent="."]
+[node name="Fog" type="HBoxContainer" parent="."]
 unique_name_in_owner = true
 size_flags_horizontal = 3
+accessibility_name = "体积雾精度"
 tooltip_text = "提高雾体网格分辨率可以保留更多灯束和局部雾的细节。"
+script = ExtResource("choice")
+UseStepper = true
 
 [node name="ShoreSprayLabel" type="Label" parent="."]
 text = "浪花分辨率"
 
-[node name="ShoreSpray" type="OptionButton" parent="."]
+[node name="ShoreSpray" type="HBoxContainer" parent="."]
 unique_name_in_owner = true
 size_flags_horizontal = 3
+accessibility_name = "浪花分辨率"
 tooltip_text = "调整岸边浪花和工作艇大水束。半分辨率按场景深度合成，船边接触和细水珠保持清晰。"
+script = ExtResource("choice")
 
 [node name="OffshoreLabel" type="Label" parent="."]
 text = "灯塔远光"
 
-[node name="OffshoreBeam" type="OptionButton" parent="."]
+[node name="OffshoreBeam" type="HBoxContainer" parent="."]
 unique_name_in_owner = true
 size_flags_horizontal = 3
+accessibility_name = "灯塔远光"
+tooltip_text = "省耗档以四分之一宽高绘制灯塔远光，高档以二分之一宽高绘制。"
+script = ExtResource("choice")
