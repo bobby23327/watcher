@@ -1,21 +1,11 @@
 [gd_scene format=3]
 
 [ext_resource type="Script" path="res://game/footsteps/Footsteps.cs" id="1"]
-[ext_resource type="AudioStream" path="res://game/footsteps/stone_left.wav" id="stone_left"]
-[ext_resource type="AudioStream" path="res://game/footsteps/stone_right.wav" id="stone_right"]
-[ext_resource type="AudioStream" path="res://game/footsteps/wood_left.wav" id="wood_left"]
-[ext_resource type="AudioStream" path="res://game/footsteps/wood_right.wav" id="wood_right"]
-[ext_resource type="AudioStream" path="res://game/footsteps/sand_left.wav" id="sand_left"]
-[ext_resource type="AudioStream" path="res://game/footsteps/sand_right.wav" id="sand_right"]
-[ext_resource type="AudioStream" path="res://game/footsteps/shallows_left.wav" id="shallows_left"]
-[ext_resource type="AudioStream" path="res://game/footsteps/shallows_right.wav" id="shallows_right"]
+[ext_resource type="Resource" path="res://world/soundscape/acoustic_bank.tres" id="bank"]
 
 [node name="Footsteps" type="Node"]
 script = ExtResource("1")
-Stone = Array[AudioStream]([ExtResource("stone_left"), ExtResource("stone_right")])
-Wood = Array[AudioStream]([ExtResource("wood_left"), ExtResource("wood_right")])
-Sand = Array[AudioStream]([ExtResource("sand_left"), ExtResource("sand_right")])
-Shallows = Array[AudioStream]([ExtResource("shallows_left"), ExtResource("shallows_right")])
+Bank = ExtResource("bank")
 
 [node name="Left" type="AudioStreamPlayer" parent="."]
 

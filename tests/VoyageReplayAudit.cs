@@ -9,12 +9,13 @@ internal sealed partial class VoyageReplayAudit : IDisposable
 {
     private const int ScenePriority = 100_000;
     private const double SecondsToMilliseconds = 1000d;
-    private const string Columns = "wall_ms,root_gpu_ms,physics_steps,active_bodies,collision_pairs,main_alloc_bytes,total_alloc_bytes,gc_pause_ms,gen0,gen1,gen2,waterline_visible,spray_emitting,reflection_atlases,render_wall_ms,root_render_cpu_ms,pipeline_draws,pipeline_surfaces";
+    private const string Columns = "wall_ms,root_gpu_ms,physics_steps,active_bodies,collision_pairs,main_alloc_bytes,total_alloc_bytes,gc_pause_ms,gen0,gen1,gen2,waterline_visible,spray_emitting,reflection_atlases,render_wall_ms,root_render_cpu_ms,pipeline_draws,pipeline_surfaces,audio_active,audio_virtual,audio_peak,audio_dropped,audio_evicted";
     private readonly List<(string Name, Span Time)> _spans = new();
     private readonly StringBuilder _rows = new();
     private readonly CanvasLayer _waterline;
     private readonly GpuParticles3D _spray;
     private readonly Ocean _ocean;
+    private readonly AcousticVoices _voices;
     private long _lastFrame;
     private long _lastAllocated, _lastTotalAllocated;
     private long _drawStarted;
@@ -27,6 +28,7 @@ internal sealed partial class VoyageReplayAudit : IDisposable
         var station = game.Station;
         var weather = station.Ocean;
         _ocean = weather.Sea;
+        _voices = station.Audio.Voices;
         _spray = _ocean.GetNode<GpuParticles3D>("Spindrift");
         _waterline = station.GetNode<CanvasLayer>("Submersion/WaterlineView");
         var root = game.GetTree().Root;
@@ -42,8 +44,19 @@ internal sealed partial class VoyageReplayAudit : IDisposable
         BoundNode(game.Voyage, "voyage", false);
         BoundNode(game.Voyage, "boat_physics", true);
         BoundNode(game.Player, "player_physics", true);
+        BoundAudio(station);
         RenderingServer.FramePreDraw += BeginDraw;
         RenderingServer.FramePostDraw += EndDraw;
+    }
+
+    private void BoundAudio(WatchStation station)
+    {
+        var soundscape = station.Coast.Soundscape;
+        BoundNode(soundscape, "audio_beds", false);
+        BoundNode(station.Audio, "audio_listener", false);
+        BoundNode(soundscape.GetNode("Thunder"), "audio_thunder", false);
+        BoundNode(station.GetNode("RainSoundscape"), "audio_rain", true);
+        if (soundscape.GetNodeOrNull("ShoreAcoustics") is { } shore) BoundNode(shore, "audio_shore", false);
     }
 
     public void Dispose()
@@ -88,6 +101,8 @@ internal sealed partial class VoyageReplayAudit : IDisposable
         _rows.Append(CultureInfo.InvariantCulture, $",{GC.CollectionCount(0)},{GC.CollectionCount(1)},{GC.CollectionCount(2)}");
         _rows.Append(CultureInfo.InvariantCulture, $",{(_waterline.Visible ? 1 : 0)},{(_spray.Emitting ? 1 : 0)},{_ocean.ReflectionAtlasBuilds}");
         AppendRender(viewport);
+        _rows.Append(CultureInfo.InvariantCulture,
+            $",{_voices.ActiveCount},{_voices.VirtualCount},{_voices.Peak},{_voices.Dropped},{_voices.Evicted}");
         foreach (var (_, span) in _spans)
         {
             var (milliseconds, bytes) = span.Take();

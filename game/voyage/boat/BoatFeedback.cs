@@ -1,5 +1,6 @@
 using Godot;
 using System;
+using Watcher.Domain.Acoustics;
 
 public partial class BoatFeedback : Node3D
 {
@@ -34,8 +35,15 @@ public partial class BoatFeedback : Node3D
     private Basis _wheelAtCenter;
     private float _wheelAngle;
     private float _wheelSpeed;
+    private ImmersionAudio _audio;
+    private StringName _engineRoute;
 
-    internal void BindAudio(ImmersionAudio audio) => _engine.Bus = _impact.Bus = audio.LocalBus;
+    internal void BindAudio(ImmersionAudio audio)
+    {
+        _audio = audio;
+        _engine.Bus = _engineRoute = audio.WorldEffectsBus;
+        _impact.Bus = audio.WorldEffectsBus;
+    }
 
     public override void _Ready()
     {
@@ -100,7 +108,8 @@ public partial class BoatFeedback : Node3D
     {
         _impact.GlobalPosition = impact.Position;
         _impact.VolumeDb = Mathf.Lerp(ImpactMinimumDb, ImpactMaximumDb, impact.Strength);
-        _impact.Play();
+        if (_audio == null) _impact.Play();
+        else _audio.Voices.Play(_impact, AcousticVoiceClass.Focus);
     }
 
     private void TurnWheel(float target, float delta)
@@ -139,7 +148,14 @@ public partial class BoatFeedback : Node3D
         _engine.VolumeDb = Mathf.Lerp(IdleVolumeDb, PowerVolumeDb, _power);
         float ventilation = Mathf.Abs(throttle) * (1f - grip);
         _engine.PitchScale = Mathf.Lerp(IdlePitch, PowerPitch, _power) + ventilation * VentilationPitchGain;
-        if (!_engine.Playing) _engine.Play();
+        if (_audio != null)
+        {
+            var route = _audio.ListenerRoom == AcousticRoom.Wheelhouse ? _audio.NearBus : _audio.WorldEffectsBus;
+            if (_engineRoute != route) _engine.Bus = _engineRoute = route;
+        }
+        if (_engine.Playing) return;
+        if (_audio == null) _engine.Play();
+        else _audio.Voices.Play(_engine, AcousticVoiceClass.Focus, loop: true);
     }
 
     private void PresentWash(float strength)
@@ -151,8 +167,16 @@ public partial class BoatFeedback : Node3D
 
     internal void Quiet()
     {
-        if (_engine.Playing) _engine.Stop();
-        if (_impact.Playing) _impact.Stop();
+        if (_audio == null)
+        {
+            if (_engine.Playing) _engine.Stop();
+            if (_impact.Playing) _impact.Stop();
+        }
+        else
+        {
+            _audio.Voices.Stop(_engine);
+            _audio.Voices.Stop(_impact);
+        }
         if (_wake.Visible) _wake.Hide();
         ResetWheel();
         _power = 0f;

@@ -1,5 +1,6 @@
 using Godot;
 using System;
+using Watcher.Domain.Acoustics;
 
 public partial class FacilityBench : Marker3D
 {
@@ -16,7 +17,12 @@ public partial class FacilityBench : Marker3D
     [Export] public float StandHeight { get; set; }
     private Label3D _readout;
     private AudioStreamPlayer3D _sound;
-    internal void BindAudio(ImmersionAudio audio) => _sound.Bus = audio.LocalBus;
+    private ImmersionAudio _audio;
+    internal void BindAudio(ImmersionAudio audio)
+    {
+        _audio = audio;
+        _sound.Bus = audio.LocalBus;
+    }
     private double _remaining;
     private bool _adjusted;
     private HandControl _control;
@@ -123,7 +129,15 @@ public partial class FacilityBench : Marker3D
         _effort = 0;
         _remaining = TestDuration;
         _readout.Text = ApplyTest();
-        _sound.Play();
+        PlayResult();
+    }
+
+    private void PlayResult()
+    {
+        if (_audio == null) { _sound.Play(); return; }
+        _sound.Bus = _audio.NearBus;
+        _audio.Voices.Play(_sound, AcousticVoiceClass.Focus);
+        _audio.Caption("［设备响应］", _sound.GlobalPosition, AcousticCaptionPriority.Interaction);
     }
 
     public override void _Process(double delta)

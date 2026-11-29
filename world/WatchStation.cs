@@ -132,7 +132,7 @@ public partial class WatchStation : Node3D
         Ocean.Wind.BindObstacleMap(heights, GlobalTransform, survey.CellMeters);
         BindWindActors();
         Ocean.Birds.BindCoast(heights, this, survey.CellMeters);
-        Ocean.Birds.RouteCalls(Coast.Soundscape.AmbienceBus);
+        Ocean.Birds.BindAudio(Audio);
         SetNotifyTransform(true);
     }
 

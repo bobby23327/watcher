@@ -66,6 +66,10 @@ internal sealed partial class VoyageRuntime : Node3D
         var saved = _storage.Load();
         PrepareWorld(saved);
         PrepareBoat();
+        _station.Audio.TrackSpaces(this);
+        _station.Coast.Soundscape.TrackSources(this);
+        _station.Coast.Soundscape.TrackRemoteShore(_stream);
+        _station.GetNode<RainSoundscape>("RainSoundscape").TrackScope(this);
         PrepareInterface();
         _lastBerth = _chart.HomeBerth;
         _tiedBerth = _lastBerth.Id;

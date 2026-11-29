@@ -1,27 +1,33 @@
 using Godot;
 using System;
+using Watcher.Domain.Acoustics;
 
 public partial class Footsteps : Node
 {
     private const float SplashDepth = 0.075f;
-    private const float BaseGainDb = -8.0f, GainVariationDb = 1.25f, PitchVariation = 0.06f;
+    private const float GainVariationDb = 1.25f, PitchVariation = 0.06f;
     [Export] public SurveyWalker Source { get; set; }
-    [Export] public AudioStream[] Stone { get; set; } = [];
-    [Export] public AudioStream[] Wood { get; set; } = [];
-    [Export] public AudioStream[] Sand { get; set; } = [];
-    [Export] public AudioStream[] Shallows { get; set; } = [];
+    [Export] public AcousticBank Bank { get; set; }
+    private AcousticCue _stone, _wood, _sand, _shallows;
     private AudioStreamPlayer[] _feet;
     private SurveyWalker _walker;
+    private ImmersionAudio _audio;
 
     internal void BindAudio(ImmersionAudio audio)
     {
+        _audio = audio;
         foreach (var foot in _feet) foot.Bus = audio.LocalBus;
     }
 
     public override void _Ready()
     {
-        foreach (var pair in new[] { Stone, Wood, Sand, Shallows })
-            if (pair is not [not null, not null]) throw new InvalidOperationException("Each footstep surface needs left and right audio.");
+        ArgumentNullException.ThrowIfNull(Bank);
+        _stone = Bank.Require("foot.stone");
+        _wood = Bank.Require("foot.wood");
+        _sand = Bank.Require("foot.sand");
+        _shallows = Bank.Require("foot.shallows");
+        foreach (var cue in new[] { _stone, _wood, _sand, _shallows })
+            if (cue.Clips.Length < 2) throw new InvalidOperationException($"Audio cue '{cue.Id}' needs both feet.");
         _feet = [GetNode<AudioStreamPlayer>("Left"), GetNode<AudioStreamPlayer>("Right")];
         _walker = Source;
         if (_walker != null) _walker.StrideTaken += Play;
@@ -30,18 +36,21 @@ public partial class Footsteps : Node
     private void Play(AudibleStride step)
     {
         int foot = step.Stride.Left ? 0 : 1;
-        var clips = step.WaterDepth >= SplashDepth ? Shallows : step.Ground switch
+        var cue = step.WaterDepth >= SplashDepth ? _shallows : step.Ground switch
         {
-            SurfaceAcoustics.Wood => Wood,
-            SurfaceAcoustics.Sand => Sand,
-            SurfaceAcoustics.Stone => Stone,
+            SurfaceAcoustics.Wood => _wood,
+            SurfaceAcoustics.Sand => _sand,
+            SurfaceAcoustics.Stone => _stone,
             _ => throw new ArgumentOutOfRangeException(nameof(step))
         };
         var voice = _feet[foot];
-        voice.Stream = clips[foot];
-        voice.VolumeDb = BaseGainDb + (float)GD.RandRange(-GainVariationDb, GainVariationDb);
+        if (_audio != null) voice.Bus = _audio.NearBus;
+        voice.Stream = cue.Select(foot);
+        voice.VolumeDb = cue.Level(step.Stride.Pace) + (float)GD.RandRange(-GainVariationDb, GainVariationDb);
         voice.PitchScale = 1f + (float)GD.RandRange(-PitchVariation, PitchVariation);
-        if (DisplayServer.GetName() != "headless") voice.Play();
+        if (DisplayServer.GetName() == "headless") return;
+        if (_audio != null) _audio.Voices.Play(voice, AcousticVoiceClass.Focus);
+        else voice.Play();
     }
 
     public override void _ExitTree()

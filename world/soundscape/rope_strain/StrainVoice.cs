@@ -1,8 +1,22 @@
 using Godot;
 using System;
+using Watcher.Domain.Acoustics;
 
 public partial class StrainVoice : AudioStreamPlayer3D
 {
+    private ImmersionAudio _audio;
+
+    internal void BindAudio(ImmersionAudio audio)
+    {
+        _audio = audio;
+        Bus = audio.WorldEffectsBus;
+    }
+
+    internal void PauseSound(bool paused)
+    {
+        if (_audio == null) StreamPaused = paused;
+        else _audio.Voices.Pause(this, paused);
+    }
     [Export]
     public Godot.Collections.Array<AudioStream> Variations { get; set; }
     [Export(PropertyHint.Range, "0.0,0.4,0.01")]
@@ -27,7 +41,8 @@ public partial class StrainVoice : AudioStreamPlayer3D
         GlobalPosition = deckPoint;
         VolumeDb = _unloadedLevelDb + loadLevelDb;
         PitchScale = pitch * _random.RandfRange(1.0f - PitchSpread, 1.0f + PitchSpread);
-        Play();
+        if (_audio == null) Play();
+        else _audio.Voices.Play(this, AcousticVoiceClass.World);
     }
 
     private int ChooseVariation()

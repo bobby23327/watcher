@@ -13,6 +13,8 @@ const surfaces = {
   drip: [2.8, 620, 1130, 0.035, 0.38, 0.35],
   roof: [72, 420, 1750, 0.045, 0.87, 0.53],
   sea: [240, 1480, 2880, 0.018, 0.46, 0.94],
+  glass_drops: [96, 2270, 4320, 0.011, 0.78, 0.46],
+  gutter_runoff: [52, 480, 1090, 0.029, 0.53, 0.62],
 };
 
 function render(name, [density, low, high, decay, colour, noiseShare], seed) {

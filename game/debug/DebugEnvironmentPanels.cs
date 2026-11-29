@@ -5,6 +5,7 @@ internal static class DebugEnvironmentPanels
         DebugWeatherPanel.Register(station.Ocean, actions),
         DebugTimePanel.Register(station, actions),
         DebugSeaPanel.Register(station.Ocean, actions),
-        DebugShorePanel.Register(station.Ocean.Sea)
+        DebugShorePanel.Register(station.Ocean.Sea),
+        DebugAudioPanel.Register(station.Audio)
     ];
 }

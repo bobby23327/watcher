@@ -1,0 +1,106 @@
+[gd_resource type="Resource" script_class="AcousticBank" format=3]
+
+[ext_resource type="Script" path="res://world/soundscape/AcousticBank.cs" id="bank"]
+[ext_resource type="Script" path="res://world/soundscape/AcousticCue.cs" id="cue"]
+[ext_resource type="AudioStream" path="res://world/soundscape/radio/recording/sample.wav" id="radio_sample"]
+[ext_resource type="AudioStream" path="res://world/soundscape/shore/recordings/rock_light.wav" id="clip0"]
+[ext_resource type="AudioStream" path="res://world/soundscape/shore/recordings/rock_heavy.wav" id="clip1"]
+[ext_resource type="AudioStream" path="res://world/soundscape/shore/recordings/rock_backwash.wav" id="clip2"]
+[ext_resource type="AudioStream" path="res://world/soundscape/shore/recordings/beach_wash.wav" id="clip3"]
+[ext_resource type="AudioStream" path="res://game/footsteps/recordings/stone_01.wav" id="clip4"]
+[ext_resource type="AudioStream" path="res://game/footsteps/recordings/stone_02.wav" id="clip5"]
+[ext_resource type="AudioStream" path="res://game/footsteps/recordings/wood_01.wav" id="clip6"]
+[ext_resource type="AudioStream" path="res://game/footsteps/recordings/wood_02.wav" id="clip7"]
+[ext_resource type="AudioStream" path="res://game/footsteps/sand_left.wav" id="clip8"]
+[ext_resource type="AudioStream" path="res://game/footsteps/sand_right.wav" id="clip9"]
+[ext_resource type="AudioStream" path="res://game/footsteps/shallows_left.wav" id="clip10"]
+[ext_resource type="AudioStream" path="res://game/footsteps/shallows_right.wav" id="clip11"]
+
+[sub_resource type="Resource" id="shore_rock_light"]
+script = ExtResource("cue")
+Id = "shore.rock.light"
+Clips = Array[AudioStream]([ExtResource("clip0")])
+MinimumGainDb = -25.0
+MaximumGainDb = -9.0
+RangeMeters = 70.0
+Caption = "礁石拍浪"
+
+[sub_resource type="Resource" id="shore_rock_heavy"]
+script = ExtResource("cue")
+Id = "shore.rock.heavy"
+Clips = Array[AudioStream]([ExtResource("clip1")])
+MinimumGainDb = -23.0
+MaximumGainDb = -6.0
+RangeMeters = 100.0
+Caption = "大浪拍击礁石"
+
+[sub_resource type="Resource" id="shore_rock_backwash"]
+script = ExtResource("cue")
+Id = "shore.rock.backwash"
+Clips = Array[AudioStream]([ExtResource("clip2")])
+MinimumGainDb = -28.0
+MaximumGainDb = -15.0
+RangeMeters = 55.0
+
+[sub_resource type="Resource" id="shore_beach"]
+script = ExtResource("cue")
+Id = "shore.beach"
+Clips = Array[AudioStream]([ExtResource("clip3")])
+MinimumGainDb = -27.0
+MaximumGainDb = -12.0
+RangeMeters = 55.0
+Caption = "海浪漫过沙砾"
+
+[sub_resource type="Resource" id="shore_pile"]
+script = ExtResource("cue")
+Id = "shore.pile"
+Clips = Array[AudioStream]([ExtResource("clip0")])
+MinimumGainDb = -26.0
+MaximumGainDb = -11.0
+RangeMeters = 52.0
+Caption = "浪打木桩"
+
+[sub_resource type="Resource" id="foot_stone"]
+script = ExtResource("cue")
+Id = "foot.stone"
+Clips = Array[AudioStream]([ExtResource("clip4"), ExtResource("clip5")])
+MinimumGainDb = -1.0
+MaximumGainDb = -1.0
+RangeMeters = 0.0
+
+[sub_resource type="Resource" id="foot_wood"]
+script = ExtResource("cue")
+Id = "foot.wood"
+Clips = Array[AudioStream]([ExtResource("clip6"), ExtResource("clip7")])
+MinimumGainDb = -2.0
+MaximumGainDb = -2.0
+RangeMeters = 0.0
+
+[sub_resource type="Resource" id="foot_sand"]
+script = ExtResource("cue")
+Id = "foot.sand"
+Clips = Array[AudioStream]([ExtResource("clip8"), ExtResource("clip9")])
+MinimumGainDb = -8.0
+MaximumGainDb = -8.0
+RangeMeters = 0.0
+
+[sub_resource type="Resource" id="foot_shallows"]
+script = ExtResource("cue")
+Id = "foot.shallows"
+Clips = Array[AudioStream]([ExtResource("clip10"), ExtResource("clip11")])
+MinimumGainDb = -8.0
+MaximumGainDb = -8.0
+RangeMeters = 0.0
+
+[sub_resource type="Resource" id="radio_sample"]
+script = ExtResource("cue")
+Id = "radio.sample"
+Clips = Array[AudioStream]([ExtResource("radio_sample")])
+MinimumGainDb = -15.0
+MaximumGainDb = -9.0
+RangeMeters = 14.0
+Caption = "［无线电］试试这个。"
+
+[resource]
+script = ExtResource("bank")
+Cues = Array[ExtResource("cue")]([SubResource("shore_rock_light"), SubResource("shore_rock_heavy"), SubResource("shore_rock_backwash"), SubResource("shore_beach"), SubResource("shore_pile"), SubResource("foot_stone"), SubResource("foot_wood"), SubResource("foot_sand"), SubResource("foot_shallows"), SubResource("radio_sample")])

@@ -6,6 +6,7 @@
 
 | 记录 | 类型 | 状态 | 摘要 / 关键结论 |
 | --- | --- | --- | --- |
+| [音频架构重构](../audio-architecture.md) | 实施 | 发行复核中 | 总线、声部、门洞、物理海岸声、声音设置与素材登记已接入。原生卷积保留独立对照，发行验证按固定海岸和完整航线记录 |
 | [WATCH 正式美术接入与多岛玩法修复、重构计划](../watch-runtime-refactor-plan.md) | 计划与实施 | P0 已实施 | 输入互斥、正式暂停与回泊、有效备份及双站点回归已落地。后续覆盖美术首件、跨日续航与 Release 性能复测 |
 | [站点架构重构与集成回归](../station-architecture-integration.md) | 集成 | 已验收 | 完成 `WatchStation`、`IslandVisit` 与 `Watcher.Domain` 各子系统合入并全量通过回归 |
 | [站点环境重构](../architecture-environment.md) | 实施 | 已落地 | 收口 `CoastalSubmersion` 视口归还、`FogHistoryCamera` 与雨声退树回收 |

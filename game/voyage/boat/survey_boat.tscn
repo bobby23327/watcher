@@ -1,5 +1,7 @@
 [gd_scene format=3]
 
+[ext_resource type="Script" path="res://world/soundscape/AcousticZone.cs" id="acoustic_zone"]
+
 [ext_resource type="Script" path="res://game/voyage/boat/SurveyBoat.cs" id="boat"]
 [ext_resource type="Script" path="res://world/weather/WaterContactVolume.cs" id="contact"]
 [ext_resource type="Script" path="res://game/voyage/boat/BoatFeedback.cs" id="feedback"]
@@ -211,6 +213,12 @@ script = ExtResource("breaking_spray")
 Atlas = ExtResource("spray_atlas")
 
 [node name="Deck" type="Node3D" parent="."]
+
+[node name="WheelhouseAcoustics" type="Node3D" parent="Deck"]
+position = Vector3(-0.06, 1.43, 0.42)
+script = ExtResource("acoustic_zone")
+Room = 4
+HalfExtents = Vector3(1.05, 0.92, 1.15)
 
 [node name="Launch" parent="Deck" instance=ExtResource("launch")]
 

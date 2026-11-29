@@ -35,6 +35,18 @@ public partial class WindowStationIsland : StationIsland
         var site = GetNode<Node3D>("StationStructures");
         site.SetMeta("lighthouse_route", WindowTowerAccess.ToLantern(summit, TowerPose));
         BindWalkingSurfaces(site);
+        AddCaveAcoustics(site);
+    }
+
+    private void AddCaveAcoustics(Node3D site)
+    {
+        var route = Layout["cave_route"].AsVector3Array();
+        if (route.Length < 2) throw new InvalidOperationException("The acoustic cave requires its surveyed route.");
+        site.AddChild(new AcousticZone
+        {
+            Name = "CaveAcoustics", Room = AcousticRoom.Cave, Priority = 1,
+            Position = route[route.Length / 2] + Vector3.Up * 1.15f, HalfExtents = new Vector3(3.2f, 1.65f, 3.2f)
+        });
     }
 
     protected override IEnumerable<ShaderMaterial> ReflectiveStoneMaterials()

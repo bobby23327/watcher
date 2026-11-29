@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics;
 using System.Threading.Tasks;
 using Godot;
 using Watcher.Domain.Acoustics;
@@ -20,6 +21,7 @@ public partial class AcousticVoiceBrokerTest : AsyncSceneTest
         };
         await CheckCapacity(clip);
         await CheckVirtualPhase(clip);
+        await CheckRemovedVoice(clip);
         GD.Print("Acoustic voice broker passed the 120-emitter, fade retirement, pause and resume checks.");
         Quit();
     }
@@ -56,11 +58,32 @@ public partial class AcousticVoiceBrokerTest : AsyncSceneTest
 
     private void CheckAllocations(AudioStreamPlayer[] world)
     {
+        var elapsed = new double[100];
         SweepRejected(world);
         long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 12; i++) SweepRejected(world);
+        for (int i = 0; i < elapsed.Length; i++)
+        {
+            long start = Stopwatch.GetTimestamp();
+            SweepRejected(world);
+            elapsed[i] = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+        }
         long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
         Require(allocated == 0, $"The warmed broker allocated {allocated} managed bytes.");
+        Array.Sort(elapsed);
+        GD.Print($"120-emitter broker sweep: P95 {elapsed[94]:F3} ms, P99 {elapsed[98]:F3} ms, max {elapsed[^1]:F3} ms, {allocated} B measured.");
+    }
+
+    private async Task CheckRemovedVoice(AudioStream clip)
+    {
+        var voice = new AudioStreamPlayer3D { Stream = clip };
+        Root.AddChild(voice);
+        Require(_voices.Play(voice, AcousticVoiceClass.Bed, loop: true), "The removable emitter failed to start.");
+        Root.RemoveChild(voice);
+        _voices.Detach(voice);
+        voice.Free();
+        await Task.Delay(120);
+        _voices.Update(Vector3.Zero);
+        Require(_voices.ActiveCount == 0 && _voices.VirtualCount == 0, "An unloaded player kept its slot or phase.");
     }
 
     private void SweepRejected(AudioStreamPlayer[] world)

@@ -13,6 +13,7 @@
 [ext_resource type="Script" path="res://world/lighting/skylight/TerrainSkylight.cs" id="skylight"]
 
 [ext_resource type="Resource" path="res://world/voyage/island/kittiwake_skylight.res" id="skylight_data"]
+[ext_resource type="Script" path="res://world/soundscape/shore/AcousticCoastContact.cs" id="shore_audio"]
 
 [sub_resource type="BoxShape3D" id="LandingDeckShape"]
 size = Vector3(2.4, 0.18, 16.5)
@@ -38,6 +39,15 @@ radius = 0.348
 size = Vector3(0.044, 2.22, 0.54)
 
 [node name="KittiwakeCoast" type="Node3D"]
+
+[node name="JettySound" type="Marker3D" parent="."]
+position = Vector3(4.12, 0, -139)
+script = ExtResource("shore_audio")
+Material = 2
+
+[node name="BeachSound" type="Marker3D" parent="."]
+position = Vector3(-20, 0, -131)
+script = ExtResource("shore_audio")
 
 [node name="BakedCoastalRelief" parent="." groups=["sea_reflection_occluder"] instance=ExtResource("mesh")]
 

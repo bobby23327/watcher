@@ -74,6 +74,7 @@ dotnet test architecture/Watcher.Domain.Tests/Watcher.Domain.Tests.csproj
 | 天气时序、局地采样、风雨接管 | [天气回归](guides/weather-runtime.md#回归) |
 | 体积云、云影、天空倒影 | [云与光照回归](guides/cloud-rendering.md#回归) |
 | 峰线、挡浪、潮池、岸物、静态遮挡、水下 | [海面与海岸回归](guides/coast.md#回归) |
+| 声场、门洞、声部调度、音频设置和素材许可 | [音频回归](guides/audio.md#回归) |
 | 油画、模型边缘、灯塔、风雨与镜头 | [渲染链路](rendering.md) · [油画回归](guides/oil-paint.md#回归) · [灯塔回归](guides/lighting.md#回归) · [风雨回归](guides/storm-effects.md#回归) |
 | 首帧、整帧尾部、托管内存或 GPU 开销 | [性能复测](guides/performance.md#回归) |
 | 文档目录、索引、专题结构与相对链接 | `& .\tools\check_docs.ps1` |

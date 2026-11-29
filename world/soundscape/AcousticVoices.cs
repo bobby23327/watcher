@@ -177,12 +177,12 @@ internal sealed class AcousticVoices
         return sampleStart - latency * MicrosecondsPerSecond;
     }
 
-    private static void Retire(ref Slot slot)
+    private static void Retire(ref Slot slot, bool stopPlayer = true)
     {
         double retiredAt = slot.RetiredAt;
         if (retiredAt == 0 && slot.StartedAt > 0)
         {
-            if (GodotObject.IsInstanceValid(slot.Owner)) new Player(slot.Owner!).Stop();
+            if (stopPlayer && IsLive(slot.Owner)) new Player(slot.Owner!).Stop();
             retiredAt = Time.GetTicksUsec();
         }
         slot = new Slot { RetiredAt = retiredAt };
@@ -196,12 +196,17 @@ internal sealed class AcousticVoices
         slot.RetiredAt = 0;
     }
 
-    internal void Stop(Node voice)
+    internal void Stop(Node voice) => Release(voice, stopPlayer: true);
+
+    // On NodeRemoved, Godot has already removed the player from its process group.
+    internal void Detach(Node voice) => Release(voice, stopPlayer: false);
+
+    private void Release(Node voice, bool stopPlayer)
     {
         _virtual.Remove(voice);
         int index = Find(voice);
         if (index < 0) return;
-        Retire(ref _slots[index]);
+        Retire(ref _slots[index], stopPlayer);
         if (_slots[index].RetiredAt == 0) Remove(index);
     }
 
@@ -224,7 +229,7 @@ internal sealed class AcousticVoices
     internal void Clear()
     {
         for (int i = 0; i < ActiveCount; i++)
-            if (GodotObject.IsInstanceValid(_slots[i].Owner)) new Player(_slots[i].Owner!).Stop();
+            if (IsLive(_slots[i].Owner)) new Player(_slots[i].Owner!).Stop();
         Array.Clear(_slots);
         Array.Clear(_scores);
         _virtual.Clear();

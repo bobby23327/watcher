@@ -106,7 +106,7 @@ public partial class Gulls : Node3D, IEnvironmentPlayback
 
     public void SetDeparture(float weight) => SetDeparture(new Vector2(weight, 0));
 
-    internal void RouteCalls(StringName bus) => _calls.SetBus(bus);
+    internal void BindAudio(ImmersionAudio audio) => _calls.BindAudio(audio);
 
     internal void BindSummit(GullPerchSource gallery, Node3D tower) => _habitat.BindSummit(gallery, tower);
 

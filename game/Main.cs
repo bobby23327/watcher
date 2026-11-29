@@ -43,6 +43,9 @@ public partial class Main : IslandVisit
         _settings = GetNode<SettingsPanel>("SettingsPanel");
         _confirmRecovery = GetNode<ConfirmationDialog>("%ConfirmRecovery");
         base._Ready();
+        var captions = new AcousticCaptions { Name = "AudioCaptions" };
+        AddChild(captions);
+        Station.Audio.AttachCaptions(captions);
         BindPlayer();
         BindSettings();
         BindMenus();

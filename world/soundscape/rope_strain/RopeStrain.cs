@@ -32,7 +32,7 @@ public partial class RopeStrain : Node3D, IEnvironmentPlayback, IWindReceiver
         set
         {
             _environmentRate = value;
-            if (_gustVoice) _hemp.StreamPaused = value == 0f;
+            if (_gustVoice) _hemp.PauseSound(value == 0f);
         }
     }
 
@@ -112,7 +112,7 @@ public partial class RopeStrain : Node3D, IEnvironmentPlayback, IWindReceiver
     {
         if (_hemp.Playing) return;
         _gustVoice = gust;
-        _hemp.StreamPaused = false;
+        _hemp.PauseSound(false);
         _hemp.ReleaseAt(point, gain, pitch);
     }
 

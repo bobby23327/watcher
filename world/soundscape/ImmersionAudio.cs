@@ -1,5 +1,8 @@
 using Godot;
 using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using Watcher.Domain.Acoustics;
 
 public partial class ImmersionAudio : Node, IEnvironmentPlayback
 {
@@ -13,43 +16,56 @@ public partial class ImmersionAudio : Node, IEnvironmentPlayback
     internal StringName ExteriorBus { get; private set; }
     internal StringName LocalBus { get; private set; }
     internal StringName WaterBus { get; private set; }
+    internal StringName WaterEffectsBus { get; private set; }
     internal StringName AmbienceBus { get; private set; }
+    internal StringName ShelterAmbienceBus { get; private set; }
     internal StringName ThunderBus { get; private set; }
     internal StringName WindBus { get; private set; }
     internal AudioEffectPanner WindPanner { get; } = new();
+    internal AcousticVoices Voices { get; } = new();
+    internal double ListenerUpdateMilliseconds { get; private set; }
     internal float WaterMix { get; private set; }
     internal bool ListenerUnderwater => _listener.IsSubmerged;
     private readonly AudioEffectLowPassFilter _waterFilter = new();
     private readonly AudioEffectLowPassFilter _exteriorFilter = new();
+    private readonly List<StringName> _buses = new(16);
     private CoastalSubmersion _listener;
     private AudioStreamPlayer _bed;
     private AudioStreamPlayer _plunge;
     private AudioStreamPlayer _surface;
-    private const float IndoorCutoffHz = 4600;
+    private const float IndoorCutoffHz = 1250;
     private float _shelterMix;
     internal bool Sheltered { get; set; }
     private bool _playback;
     private bool _environmentPaused;
     public float EnvironmentRate
     {
-        set => _bed.StreamPaused = _environmentPaused = value == 0;
+        set
+        {
+            _environmentPaused = value == 0;
+            Voices.Pause(_bed, _environmentPaused);
+        }
     }
 
     public override void _EnterTree()
     {
         // Each station owns its exterior mix, including stations in independent viewports.
-        AirBus = AddBus("WorldAir", "Master", _waterFilter, bypass: true);
+        CreateOutputMix();
+        AirBus = AddBus("WorldAir", OutputBus, _waterFilter, bypass: true);
         ExteriorBus = AddBus("Exterior", AirBus, _exteriorFilter, bypass: true);
         LocalBus = AddBus("Local", AirBus);
-        WaterBus = AddBus("Water", "Master");
-        // Godot mixes right to left. The thunder detector must receive this block before the ambience compressor.
-        var duck = new AudioEffectCompressor { Threshold = -22, Ratio = 3f, Mix = 0.30f, AttackUs = 1800, ReleaseMs = 320 };
-        AmbienceBus = AddBus("Ambience", ExteriorBus, duck, bypass: false);
+        WaterBus = AddBus("Water", OutputBus);
+        WaterEffectsBus = AddBus("WaterEffects", OutputBus);
+        AmbienceBus = AddBus("Ambience", ExteriorBus, _exteriorFocus);
+        ShelterAmbienceBus = AddBus("ShelterAmbience", AirBus, _shelterFocus);
         var peal = new AudioEffectCompressor { Threshold = -20f, Ratio = 3f, Gain = 15f, AttackUs = 800, ReleaseMs = 95 };
         ThunderBus = AddBus("Thunder", ExteriorBus, peal, bypass: false);
         AudioServer.AddBusEffect(AudioServer.GetBusIndex(ThunderBus), new AudioEffectHardLimiter { CeilingDb = -3f });
-        duck.Sidechain = ThunderBus;
         WindBus = AddBus("Wind", AmbienceBus, WindPanner, bypass: false);
+        AddRoomBuses();
+        CreateDialogueMix();
+        ApplyPreferences(AudioPreferences.Current);
+        AudioPreferences.Changed += ApplyPreferences;
         WaterMix = _shelterMix = 0;
     }
 
@@ -62,6 +78,7 @@ public partial class ImmersionAudio : Node, IEnvironmentPlayback
         AudioServer.SetBusSend(slot, send);
         if (effect != null) AudioServer.AddBusEffect(slot, effect);
         AudioServer.SetBusBypassEffects(slot, bypass);
+        _buses.Add(name);
         return name;
     }
 
@@ -70,9 +87,11 @@ public partial class ImmersionAudio : Node, IEnvironmentPlayback
         _bed = GetNode<AudioStreamPlayer>("WaterBed");
         _plunge = GetNode<AudioStreamPlayer>("Plunge");
         _surface = GetNode<AudioStreamPlayer>("Surface");
-        _bed.Bus = _plunge.Bus = _surface.Bus = WaterBus;
+        _bed.Bus = WaterBus;
+        _plunge.Bus = _surface.Bus = WaterEffectsBus;
         _playback = DisplayServer.GetName() != "headless";
-        SetProcess(false);
+        ReadyDialogue();
+        SetProcess(_listener != null);
     }
 
     internal void ListenTo(CoastalSubmersion listener)
@@ -84,14 +103,27 @@ public partial class ImmersionAudio : Node, IEnvironmentPlayback
 
     public override void _Process(double delta)
     {
+        long start = Stopwatch.GetTimestamp();
+        UpdateListener(delta);
+        ListenerUpdateMilliseconds = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+    }
+
+    private void UpdateListener(double delta)
+    {
+        Voices.Update(GetViewport().GetCamera3D()?.GetCameraTransform().Origin);
         float depth = 1.0f - Mathf.Exp(-_listener.DepthBelowSurface / DepthScaleMeters);
         float target = _listener.IsSubmerged ? Mathf.Lerp(0.72f, 1.0f, depth) : 0.0f;
-        float shelterTarget = Sheltered ? 1 : 0;
         float elapsed = (float)delta;
+        UpdateThunderFocus(elapsed);
+        UpdateDialogue(elapsed);
         float water = Approach(WaterMix, target, elapsed, WaterAttackSeconds, WaterReleaseSeconds);
+        float shelterTarget = SampleSpace(elapsed);
         float inside = Approach(_shelterMix, shelterTarget, elapsed, ShelterSeconds, ShelterSeconds);
-        if (water == WaterMix && inside == _shelterMix) return;
-        ApplyFilter(water, inside);
+        if (water != WaterMix || inside != _shelterMix)
+        {
+            ApplyFilter(water, inside);
+            _bed.VolumeLinear = WaterMix * Mathf.DbToLinear(WaterBedDb);
+        }
         ApplyWaterBed();
     }
 
@@ -120,11 +152,10 @@ public partial class ImmersionAudio : Node, IEnvironmentPlayback
 
     private void ApplyWaterBed()
     {
-        _bed.VolumeLinear = WaterMix * Mathf.DbToLinear(WaterBedDb);
         if (_playback && !_environmentPaused && WaterMix > 0f && !_bed.Playing)
-            _bed.Play();
-        else if (WaterMix <= 0f && _bed.Playing)
-            _bed.Stop();
+            Voices.Play(_bed, AcousticVoiceClass.Bed, loop: true);
+        else if (WaterMix <= 0f)
+            Voices.Stop(_bed);
     }
 
     public void CrossSurface(bool submerged, float strength)
@@ -133,14 +164,19 @@ public partial class ImmersionAudio : Node, IEnvironmentPlayback
             return;
         var voice = submerged ? _plunge : _surface;
         var previous = submerged ? _surface : _plunge;
-        previous.Stop();
+        Voices.Stop(previous);
         voice.VolumeDb = Mathf.Lerp(-22.0f, -8.0f, strength);
-        voice.Play();
+        Voices.Play(voice, AcousticVoiceClass.Focus);
     }
 
     public override void _ExitTree()
     {
-        foreach (var bus in new[] { WindBus, ThunderBus, AmbienceBus, WaterBus, LocalBus, ExteriorBus, AirBus })
-            AudioServer.RemoveBus(AudioServer.GetBusIndex(bus));
+        _spaces.Dispose();
+        Voices.Clear();
+        AudioPreferences.Changed -= ApplyPreferences;
+        for (int i = _buses.Count - 1; i >= 0; --i)
+            AudioServer.RemoveBus(AudioServer.GetBusIndex(_buses[i]));
+        _buses.Clear();
+        RequestReady();
     }
 }
