@@ -903,6 +903,19 @@ void blend_voyage_distance_lod(vec3 ray, vec3 macro_normal, float view_range, fl
 	surface_coverage = mix(surface_coverage, max(far_core, film), far_weight);
 }
 
+mat2 ocean_projected_footprint(vec3 view_position, mat3 view_to_coast, mat4 projection, vec2 viewport) {
+	bool orthographic = projection[3][3] == 1.0;
+	float depth = orthographic ? 1.0 : -view_position.z;
+	vec2 pixel = 2.0 * depth / (abs(vec2(projection[0][0], projection[1][1])) * viewport);
+	vec3 ray = view_to_coast * (orthographic ? vec3(0.0, 0.0, -1.0) : normalize(view_position));
+	const float MIN_RAY_ELEVATION = 0.01;
+	float vertical = max(abs(ray.y), MIN_RAY_ELEVATION) * (ray.y < 0.0 ? -1.0 : 1.0);
+	vec2 horizontal = ray.xz / vertical;
+	vec3 right = view_to_coast[0], up = view_to_coast[1];
+	// Project adjacent rays onto the local water plane so neighbouring triangles share the same filter.
+	return mat2(pixel.x * (right.xz - right.y * horizontal), pixel.y * (up.y * horizontal - up.xz));
+}
+
 void fragment() {
 	HillMeshTangents face_geom = hill_mesh_tangents(water_position.xz, hill_face.yz, hill_projection,
 			mesh_slopes, mesh_inverse_map, mesh_short.xyz, mesh_crests.z);
@@ -921,6 +934,8 @@ void fragment() {
 	vec2 parcel = water_position.xz - orbital_sweep;
 	vec2 parcel_dx = dFdx(parcel), parcel_dy = dFdy(parcel);
 	float pixel_span = sqrt(max(dot(parcel_dx, parcel_dx), dot(parcel_dy, parcel_dy)));
+	mat2 offshore_grad = ocean_projected_footprint(VERTEX, transpose(model) * mat3(INV_VIEW_MATRIX), PROJECTION_MATRIX, VIEWPORT_SIZE);
+	float offshore_pixel = sqrt(max(dot(offshore_grad[0], offshore_grad[0]), dot(offshore_grad[1], offshore_grad[1])));
 	float macro_variance = sea_macro_slope_variance();
 	float shelf_coverage;
 	vec3 sounding = water_sounding(water_position.xz, shelf_coverage);
@@ -928,13 +943,13 @@ void fragment() {
 	vec2 wavelet_ink = FRONT_FACING ? wavelet_ink_coverage(parcel, mat2(parcel_dx, parcel_dy),
 			pixel_span, view_range, column_m, short_wave_form, mesh_short.xy) : vec2(0.0);
 	float offshore_film_coverage = FRONT_FACING ? offshore_surface_film(water_position.xz, parcel,
-			mat2(parcel_dx, parcel_dy), pixel_span, column_m, ordinary_crest_foam(column_m, pixel_span)) : 0.0;
+			offshore_grad, offshore_pixel, column_m, ordinary_crest_foam(column_m, offshore_pixel)) : 0.0;
 	const float SOLAR_SCATTER_DEPTH_M = 2.0;
 	sea_column_light = FRONT_FACING ? vec4(sea_lamp_column_scatter(sea_water_medium(squall, 0.0), column_m),
 			smoothstep(0.0, SOLAR_SCATTER_DEPTH_M, column_m)) : vec4(0.0);
-	vec3 offshore_face = FRONT_FACING ? offshore_fft_face(parcel, pixel_span, column_m, view_range) : vec3(0.0);
+	vec3 offshore_face = FRONT_FACING ? offshore_fft_face(parcel, offshore_pixel, column_m, view_range) : vec3(0.0);
 	if (FRONT_FACING && anomaly < 1.0)
-		offshore_face += calm_short_ripple_face(parcel, mat2(parcel_dx, parcel_dy), short_wave_form.xy, wave_clock, column_m);
+		offshore_face += calm_short_ripple_face(parcel, offshore_grad, short_wave_form.xy, wave_clock, column_m);
 	macro_variance += offshore_face.z;
 	float wake_footprint = 0.0;
 	float wake_water = 0.0;

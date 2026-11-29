@@ -19,6 +19,7 @@ public partial class OceanSurfaceGridTest : AsyncSceneTest
         Require(WaveGain(grid.SpanAtRadius(120f), ChopLength) == 0f, "The far grid aliases the short chop.");
         await CheckProjection();
         CheckSharedWaterline();
+        CheckFlightContinuity();
         GD.Print("Shore and voyage waterline queries follow the current observer at deck and aerial heights.");
         if (RenderingServer.GetRenderingDevice() != null)
         {
@@ -128,7 +129,7 @@ public partial class OceanSurfaceGridTest : AsyncSceneTest
         var material = (ShaderMaterial)sea.MaterialOverride;
         var center = material.GetShaderParameter("voyage_grid_center").AsVector2();
         float spacing = material.GetShaderParameter("swell_grid_cell_m").AsSingle();
-        Require(spacing >= OceanSurfaceGrid.MinimumCellMeters && center.DistanceTo(chart) <= Mathf.Sqrt2 * spacing,
+        Require(spacing >= OceanSurfaceGrid.MinimumCellMeters && center == chart,
             "The sea mesh did not follow the shoreline or voyage observer.");
         float reference = sea.SampleRenderedHeight(chart);
         Span<Vector3> points = stackalloc Vector3[] { new(chart.X, height, chart.Y) };
@@ -136,6 +137,55 @@ public partial class OceanSurfaceGridTest : AsyncSceneTest
         sea.SampleRenderedDepths(points, depths);
         Require(Mathf.Abs(sea.SamplePlayerSurfaceHeight(chart) - reference) < 0.0005f &&
             Mathf.Abs(depths[0] - (reference - height)) < 0.0005f, "The cached waterline moved off the camera's triangle.");
+    }
+
+    private void CheckFlightContinuity()
+    {
+        const float MaximumHeightStepM = 0.05f, FrozenWaveSeconds = 27.125f, WindMps = 8f;
+        var view = new SubViewport { Size = new(1440, 810), OwnWorld3D = true };
+        Root.AddChild(view);
+        var position = new Vector3(-440.22f, 35f, 430.22f);
+        var eye = new Camera3D { Position = position, Fov = 58f, RotationDegrees = new(-25f, 0f, 0f) };
+        view.AddChild(eye);
+        eye.MakeCurrent();
+        var sea = GD.Load<PackedScene>("res://world/weather/ocean.tscn").Instantiate<Ocean>();
+        view.AddChild(sea);
+        sea.SetProcess(false);
+        sea.EnableVoyage();
+        sea.SetAirVelocity(new Vector2(0.81f, -0.59f).Normalized() * WindMps);
+        sea._Process(120);
+        sea.RestoreVoyageWaveTime(FrozenWaveSeconds);
+        sea._Process(0);
+        var probes = new List<Vector2>();
+        for (int range = 58; range <= 106; range++)
+        foreach (float lateral in new[] { -5.15f, -2.36f, -0.44f, 1.81f, 4.37f })
+            probes.Add(new(position.X + lateral, position.Z - range - 0.27f));
+        float level = MaximumFlightHeightStep(sea, eye, position, Vector3.Forward, probes);
+        float pitched = MaximumFlightHeightStep(sea, eye, position, -eye.Basis.Z, probes);
+        view.Free();
+        Require(Mathf.Max(level, pitched) < MaximumHeightStepM,
+            $"The frozen wave mesh jumped {level:F4} m in level flight and {pitched:F4} m in pitched flight.");
+        GD.Print($"Frozen wave mesh maximum height step, level / pitched: {level:F4} / {pitched:F4} m.");
+    }
+
+    private static float MaximumFlightHeightStep(Ocean sea, Camera3D eye, Vector3 start, Vector3 heading, List<Vector2> probes)
+    {
+        const float StepMeters = 0.15f; // Free flight at 9 m/s, sampled at 60 Hz.
+        const int LegFrames = 40;
+        var previous = new float[probes.Count];
+        float maximum = 0f;
+        for (int frame = 0; frame <= 2 * LegFrames; frame++)
+        {
+            eye.Position = start + heading * (StepMeters * Math.Min(frame, 2 * LegFrames - frame));
+            sea.UpdateSurfaceObserver(eye);
+            for (int i = 0; i < probes.Count; i++)
+            {
+                float height = sea.SampleRenderedHeight(probes[i]);
+                if (frame > 0) maximum = Mathf.Max(maximum, Mathf.Abs(height - previous[i]));
+                previous[i] = height;
+            }
+        }
+        return maximum;
     }
 
     private async Task CheckGpuGrid()

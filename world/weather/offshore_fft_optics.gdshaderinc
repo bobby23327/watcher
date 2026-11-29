@@ -3,6 +3,8 @@ uniform vec4 fft_band_contributions = vec4(1.0);
 const float MAX_DETAIL_SLOPE_GAIN = 1.7;
 const vec2 OFFSHORE_OPTICS_DEPTH_M = vec2(10.0, 24.0);
 const vec4 FFT_SLOPE_FREQUENCY_SCALE = vec4(1.5, 2.0, 1.0, 1.0);
+const float FFT_OPTICAL_HALF_GAIN_RADIANS = 2.0;
+const float FFT_OPTICAL_MIN_GAIN = 1.0 / 256.0;
 const vec2 CROSS_RIPPLE_TILE_M = vec2(1.85, 1.23);
 const vec2 CROSS_RIPPLE_TRAVEL_MPS = vec2(0.53, 0.39);
 const float CROSS_RIPPLE_SLOPE_GAIN = 4.4;
@@ -49,6 +51,13 @@ vec3 calm_short_ripple_face(vec2 parcel, mat2 gradient, vec2 short_slope, float 
 	return vec3(gain * mapped, gain * gain * (0.64 * first.z + 0.36 * second.z));
 }
 
+vec4 resolved_optical_slopes(vec4 phase_step) {
+	vec4 phase = phase_step / FFT_OPTICAL_HALF_GAIN_RADIANS;
+	// A Gaussian rolls slope power into roughness before the shortest waves reach the pixel limit.
+	vec4 gain = exp2(-phase * phase);
+	return max(vec4(0.0), gain - FFT_OPTICAL_MIN_GAIN) / (1.0 - FFT_OPTICAL_MIN_GAIN);
+}
+
 vec3 offshore_fft_face_at_frequency(vec2 parcel, float pixel_span, float column_m, float view_range, float wind_frequency) {
 	if (column_m <= OFFSHORE_OPTICS_DEPTH_M.x || all(lessThanEqual(offshore_slope_amplitudes * fft_band_contributions, vec4(0.0)))) return vec3(0.0);
 	vec4 amplitude = offshore_slope_amplitudes * smoothstep(OFFSHORE_OPTICS_DEPTH_M.x, OFFSHORE_OPTICS_DEPTH_M.y, column_m);
@@ -59,7 +68,7 @@ vec3 offshore_fft_face_at_frequency(vec2 parcel, float pixel_span, float column_
 	// Restore mesh-filtered slopes only while the pixel footprint can resolve them.
 	vec4 frequency = vec4(1.0, vec3(wind_frequency));
 	vec4 slope_wavenumber = fft_peak_wavenumbers() * FFT_SLOPE_FREQUENCY_SCALE * frequency;
-	vec4 resolved = 1.0 - smoothstep(FFT_LOD_PHASE_STEP.x, FFT_LOD_PHASE_STEP.y, pixel_span * slope_wavenumber);
+	vec4 resolved = resolved_optical_slopes(pixel_span * slope_wavenumber);
 	// The atlas already contains the authored amplitude; only use the contribution as an on/off mask for texture reads.
 	vec4 weight = amplitude * resolved * sign(fft_band_contributions) * frequency;
 	float t = fft_snapshot_blend(wave_clock);

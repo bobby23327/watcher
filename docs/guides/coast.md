@@ -25,7 +25,9 @@
 | 工作艇水线 | 主海面、外海卷浪和沙滩破浪按刚体插值位姿与船壳剖面裁切，在舷侧保留少量水面搭接。主海面以真实浪面距船壳的距离生成贴船泡沫和卷入空气，宽度随海况改变，纹理随波钟和水体轨道位移变化。在有足够水深的船边抑制沙滩羽化，避免贴船水面出现透明缝。[船壳剖面采样](../../world/weather/launch_waterline.gdshaderinc) · [水线回归](../../tests/VoyageHullWaterlineTest.cs) |
 | 浅水焦散与潮池 | 沙床接收器从实际波面坡度近似折射聚光，按日照透射、水深和像素尺寸渐退。潮池以 0.25 m 网格烘焙海床和外海连通门槛，运行时更新积水高度与湿度。涌浪越过门槛时重新接入外海浪形与泡沫；退潮后独立池面保留折射、吸收、波纹和湿边。默认宏潮振幅 0.9 m，周期为岛时 12 小时。[浅水焦散](../../world/weather/shallow_caustics.gdshaderinc) · [潮池着色](../../world/island/littoral/tide_pool_surface.gdshader) · [潮池与外海交接](../tasks/tide-pools.md) |
 
-远处网格按顶点间距逐步滤掉短风浪与长涌浪。主海面和航行的深水着色都从同一组 FFT 快照补回网格滤掉、屏幕仍能分辨的坡度，让高处俯看时的远浪依然能分开反光。顶点计算补偿幅度，片元按水深和像素覆盖范围过滤。FFT 图集将两个高度坡度放在同一像素，每个频带只需读取前后两张快照各一次。像素无法再分辨的坡度逐渐并入 GGX 粗糙度。异常静海关闭这项补偿，水面位移及浮力仍使用原来的网格。[海面着色](../../world/weather/ocean.gdshader) · [FFT 图集](../../world/weather/FftSeaSpectrum.cs)
+海面网格连续跟随当前镜头，顶点在海图坐标采样四带波形。水丘过渡段从岸台网格的外缘开始，格距按水平距离线性加宽，让中距离的风浪位移平滑减弱。渲染与水线查询共用同一套顶点布局。[网格布局](../../world/weather/OceanSurfaceGrid.cs) · [定浪钟前后飞行回归](../../tests/OceanSurfaceGridTest.cs)
+
+深水着色从同一组 FFT 快照补回网格滤掉、屏幕仍能分辨的坡度。片元将相邻视线投到局部水平面，得到随镜头连续变化的像素覆盖范围，用于过滤坡度和白沫细纹。高斯权重逐渐把无法分辨的坡度能量并入 GGX 粗糙度。FFT 图集将两个高度坡度放在同一像素，每个频带只需读取前后两张快照各一次。异常静海关闭坡度补偿。[海面着色](../../world/weather/ocean.gdshader) · [坡度过滤](../../world/weather/offshore_fft_optics.gdshaderinc) · [FFT 图集](../../world/weather/FftSeaSpectrum.cs)
 
 普通零风保留长涌，以及来自多个方向的两条短涌。正式海谱的 `BackgroundShortSwellRmsMeters` 为 (0.048, 0.016) m，分别控制短浪与细浪的背景高度均方根，实际浪高还受各带贡献系数影响。局地风速从 0 增至 4 m/s 时，短涌能量连续转向风浪。方向响应的时间常数为起风 1.2 环境秒、落风 12 环境秒。较长的既有风浪转向后保留原有能量记忆，近谱峰按 19 环境秒衰减，较高波数可缩短至 7 秒。异常静海压低背景短涌。[静风交叉小浪与实景](../tasks/calm-cross-swell-and-foam.md) · [海谱配置](../../world/weather/processes/swell/four_band_sea.tres) · [风浪历史](../../world/weather/WindSeaHistory.cs)
 

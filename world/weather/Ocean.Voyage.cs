@@ -302,16 +302,14 @@ public partial class Ocean
 
     private void UpdateSurfaceGrid(Vector2 eye)
     {
-        float snap = 2f * _grid.CellMeters;
-        var center = (eye / snap).Round() * snap;
-        if (center == _surfaceGridCenter) return;
-        _surfaceGridCenter = center;
+        if (eye == _surfaceGridCenter) return;
+        _surfaceGridCenter = eye;
         _shoreQueryVersion++;
-        _water.SetShaderParameter("voyage_grid_center", center);
-        _shelf?.SetShaderParameter("voyage_grid_center", center);
+        _water.SetShaderParameter("voyage_grid_center", eye);
+        _shelf?.SetShaderParameter("voyage_grid_center", eye);
         // Move the authored culling envelope together with the shader's chart-space geometry.
         var bounds = CustomAabb;
-        bounds.Position = new Vector3(center.X - bounds.Size.X * 0.5f, bounds.Position.Y, center.Y - bounds.Size.Z * 0.5f);
+        bounds.Position = new Vector3(eye.X - bounds.Size.X * 0.5f, bounds.Position.Y, eye.Y - bounds.Size.Z * 0.5f);
         CustomAabb = bounds;
     }
 

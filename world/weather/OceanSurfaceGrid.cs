@@ -38,9 +38,10 @@ internal readonly struct OceanSurfaceGrid
         _shelfStep = ShelfSlope / nearIntervals;
         _hillStep = hillRings ? HillCellMeters : _shelfStep;
         _nearGrowth = (_shelfStep - cellMeters) / (_shelfStart - _coreEnd);
-        _hillGrowth = (_hillStep - _shelfStep) / HillRampIntervals;
+        // A constant change of spacing per metre gives wind waves a longer transition beyond the shelf.
+        _hillGrowth = Mathf.Log(_hillStep / _shelfStep) / HillRampIntervals;
         _shelfRadius = CoreRadius + 0.5f * (cellMeters + _shelfStep) * (_shelfStart - _coreEnd);
-        _hillRadius = _shelfRadius + 0.5f * (_shelfStep + _hillStep) * (_hillStart - _shelfStart);
+        _hillRadius = _shelfRadius + (hillRings ? (_hillStep - _shelfStep) / _hillGrowth : 0f);
         _horizonRadius = _hillRadius + _hillStep * (_horizonStart - _hillStart);
         float tail = halfIntervals - _horizonStart;
         _tailCurve = (1f - Mathf.Sqrt(_hillStep * tail / (ExtentMeters - _horizonRadius))) / tail;
@@ -63,7 +64,7 @@ internal readonly struct OceanSurfaceGrid
         float ring = u * HalfIntervals;
         if (ring <= _coreEnd) return CellMeters * ring;
         if (ring < _shelfStart) return CoreRadius + RampDistance(ring - _coreEnd, CellMeters, _nearGrowth);
-        if (ring < _hillStart) return _shelfRadius + RampDistance(ring - _shelfStart, _shelfStep, _hillGrowth);
+        if (ring < _hillStart) return _shelfRadius + _shelfStep * (Mathf.Exp(_hillGrowth * (ring - _shelfStart)) - 1f) / _hillGrowth;
         if (ring <= _horizonStart) return _hillRadius + _hillStep * (ring - _hillStart);
         float tail = ring - _horizonStart, scale = 1f - _tailCurve * tail;
         return _horizonRadius + _hillStep * tail / (scale * scale);
@@ -75,7 +76,7 @@ internal readonly struct OceanSurfaceGrid
     {
         if (r <= CoreRadius) return r / CellMeters;
         if (r < _shelfRadius) return _coreEnd + RampRing(r - CoreRadius, CellMeters, _nearGrowth);
-        if (r < _hillRadius) return _shelfStart + RampRing(r - _shelfRadius, _shelfStep, _hillGrowth);
+        if (r < _hillRadius) return _shelfStart + Mathf.Log(HillRampStep(r) / _shelfStep) / _hillGrowth;
         if (r <= _horizonRadius) return _hillStart + (r - _hillRadius) / _hillStep;
         if (r >= ExtentMeters) return HalfIntervals;
         float tail = (r - _horizonRadius) / _hillStep;
@@ -87,12 +88,14 @@ internal readonly struct OceanSurfaceGrid
     {
         if (r <= CoreRadius) return CellMeters;
         if (r < _shelfRadius) return RampStep(r - CoreRadius, CellMeters, _nearGrowth);
-        if (r < _hillRadius) return RampStep(r - _shelfRadius, _shelfStep, _hillGrowth);
+        if (r < _hillRadius) return HillRampStep(r);
         if (r <= _horizonRadius) return _hillStep;
         float tail = (Mathf.Min(r, ExtentMeters) - _horizonRadius) / _hillStep;
         float root = Mathf.Sqrt(1f + 4f * _tailCurve * tail);
         return 0.25f * _hillStep * root * (1f + root) * (1f + root);
     }
+
+    private float HillRampStep(float radius) => _shelfStep + _hillGrowth * (radius - _shelfRadius);
 
     private static float RampDistance(float ring, float step, float growth) => ring * (step + 0.5f * growth * ring);
     private static float RampStep(float distance, float step, float growth) => Mathf.Sqrt(step * step + 2f * growth * distance);
