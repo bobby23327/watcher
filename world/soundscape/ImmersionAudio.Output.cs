@@ -1,4 +1,6 @@
 using Godot;
+using System;
+using System.Buffers.Binary;
 using Watcher.Domain.Acoustics;
 
 public partial class ImmersionAudio
@@ -13,13 +15,18 @@ public partial class ImmersionAudio
     private float _thunderHold, _thunderTarget, _thunderFocus;
     private const float VoiceNoteSeconds = 2.2f;
     private const float CodecLeadSeconds = 0.19f;
+    private const float RadioStaticAttackSeconds = 0.18f, RadioStaticReleaseSeconds = 0.42f;
+    private const float RadioStaticPeakDb = -17f, RadioSpeechDropDb = -5f;
+    private const float RadioStaticCaptionThreshold = 0.3f;
     private AudioStreamPlayer3D _radio;
+    private AudioStreamPlayer3D _radioStatic;
     private Node3D _radioSource;
     private AcousticCaptions _captions;
     private AcousticCue _radioCue;
     private byte _radioCuesShown;
     private bool _radioDecoded;
     private float _dialogueGain, _radioOutputLatency;
+    private float _radioInterferenceTarget, _radioInterference;
     private StringName OutputBus { get; set; }
     internal StringName WorldEffectsBus { get; private set; }
     internal StringName RadioBus { get; private set; }
@@ -89,9 +96,19 @@ public partial class ImmersionAudio
 
     private void ReadyDialogue()
     {
-        _radio ??= new AudioStreamPlayer3D { Name = "RadioSample", MaxDistance = 14, UnitSize = 2, MaxPolyphony = 1 };
-        _radio.Bus = RadioBus;
+        _radio ??= CreateRadioVoice("RadioSample");
         if (_radio.GetParent() == null) AddChild(_radio);
+    }
+
+    private AudioStreamPlayer3D CreateRadioVoice(string name) => new()
+    {
+        Name = name, Bus = RadioBus, MaxDistance = 14, UnitSize = 2, MaxPolyphony = 1,
+    };
+
+    internal void SetRadioInterference(float amount)
+    {
+        if (!float.IsFinite(amount) || amount is < 0f or > 1f) throw new ArgumentOutOfRangeException(nameof(amount));
+        _radioInterferenceTarget = amount;
     }
 
     internal void AttachCaptions(AcousticCaptions captions) => _captions = captions;
@@ -110,7 +127,7 @@ public partial class ImmersionAudio
         _radioSource = source;
         _radioCuesShown = 0;
         _radio.Stream = _radioCue.Select(0);
-        _radio.VolumeDb = _radioCue.Level(1);
+        _radio.VolumeDb = _radioCue.Level(1) + _radioInterference * RadioSpeechDropDb;
         _radio.GlobalPosition = source.GlobalPosition;
         _radioOutputLatency = (float)AudioServer.GetOutputLatency();
         Voices.Play(_radio, AcousticVoiceClass.Focus);
@@ -126,9 +143,55 @@ public partial class ImmersionAudio
             _dialogueGain = gain;
             for (int band = 5; band <= 7; band++) _carve.SetBandGainDb(band, gain);
         }
-        if (!playing) return;
-        if (IsInstanceValid(_radioSource)) _radio.GlobalPosition = _radioSource.GlobalPosition;
-        PresentRadioCue();
+        UpdateRadioInterference(delta, playing);
+        if (playing) PresentRadioCue();
+    }
+
+    private void UpdateRadioInterference(float delta, bool playing)
+    {
+        float amount = Approach(_radioInterference, _radioInterferenceTarget, delta, RadioStaticAttackSeconds, RadioStaticReleaseSeconds);
+        if (playing && amount != _radioInterference) _radio.VolumeDb = _radioCue.Level(1) + amount * RadioSpeechDropDb;
+        _radioInterference = amount;
+
+        bool sourceIsValid = IsInstanceValid(_radioSource);
+        if (playing && sourceIsValid) _radio.GlobalPosition = _radioSource.GlobalPosition;
+        if (sourceIsValid && amount > 0 && (playing || _radioSource is MarineRadioItem { IsUsing: true }))
+            PresentRadioStatic(amount);
+        else if (_radioStatic != null)
+            Voices.Stop(_radioStatic);
+    }
+
+    private void PresentRadioStatic(float amount)
+    {
+        if (_radioStatic == null)
+        {
+            _radioStatic = CreateRadioVoice("RadioStatic");
+            _radioStatic.Stream = CreateRadioStatic();
+            AddChild(_radioStatic);
+        }
+        _radioStatic.GlobalPosition = _radioSource.GlobalPosition;
+        _radioStatic.VolumeDb = RadioStaticPeakDb + Mathf.LinearToDb(amount);
+        if (!_radioStatic.Playing) Voices.Play(_radioStatic, AcousticVoiceClass.Focus, loop: true);
+    }
+
+    private static AudioStreamWav CreateRadioStatic()
+    {
+        const int sampleRate = 24000, frames = sampleRate * 2;
+        var pcm = new byte[frames * sizeof(short)];
+        var random = new Random(815);
+        for (int frame = 0; frame < frames; frame++)
+        {
+            float phase = Mathf.Tau * frame / sampleRate;
+            float crackle = Mathf.Abs(Mathf.Sin(2f * phase) * Mathf.Cos(7f * phase));
+            float envelope = 0.55f + 0.45f * crackle * crackle * crackle;
+            short sample = (short)(random.Next(-28000, 28001) * envelope);
+            BinaryPrimitives.WriteInt16LittleEndian(pcm.AsSpan(frame * sizeof(short)), sample);
+        }
+        return new AudioStreamWav
+        {
+            Data = pcm, MixRate = sampleRate, Format = AudioStreamWav.FormatEnum.Format16Bits,
+            LoopMode = AudioStreamWav.LoopModeEnum.Forward, LoopEnd = frames,
+        };
     }
 
     private void PresentRadioCue()
@@ -137,7 +200,8 @@ public partial class ImmersionAudio
         if (_radioCuesShown == 0 && heard >= 0)
         {
             _radioCuesShown = 1;
-            _captions?.ShowCue("［无线电杂音］", seconds: 0.6f, priority: AcousticCaptionPriority.Dialogue);
+            string staticCue = _radioInterference >= RadioStaticCaptionThreshold ? "［无线电沙声增强］" : "［无线电杂音］";
+            _captions?.ShowCue(staticCue, seconds: 0.6f, priority: AcousticCaptionPriority.Dialogue);
         }
         if (_radioCuesShown != 1 || heard < CodecLeadSeconds) return;
         _radioCuesShown = 2;

@@ -131,6 +131,8 @@ public partial class Ocean
         _voyageOrigin = originOffset;
         RefreshFrame();
         RefreshHillFrame();
+        RefreshVoyageObstacleFrame();
+        UpdateVoyageObstacleWater();
         _spindrift.RestartVoyageSpray();
     }
 
@@ -171,8 +173,9 @@ public partial class Ocean
 
     private float OffshoreVoyageDepthAt(Vector2 coastPoint)
     {
+        if (_voyageDepthAt == null) return Mathf.Min(CoastalBathymetry.OffshoreDepthM, -VoyageReefBed(coastPoint));
         var world = _pose * new Vector3(coastPoint.X, 0f, coastPoint.Y);
-        float depth = _voyageDepthAt?.Invoke(Xz(world) + _voyageOrigin) ?? float.PositiveInfinity;
+        float depth = _voyageDepthAt(Xz(world) + _voyageOrigin);
         if (float.IsPositiveInfinity(depth)) return CoastalBathymetry.OffshoreDepthM;
         if (!float.IsFinite(depth)) throw new InvalidOperationException("The voyage chart returned an invalid sounding.");
         return depth;
@@ -273,7 +276,7 @@ public partial class Ocean
     }
 
     private float ObserverSeaLevel(Vector2 coastXz) =>
-        _pose.Origin.Y + MeanLocalHeight(coastXz) + (HillSurfaceActive ? SampleHillField(coastXz).X : 0f);
+        _pose.Origin.Y + MeanLocalHeight(coastXz) + SampleHillField(coastXz).X * VoyageWaveTransmissionAt(coastXz);
 
     private void SetVoyageMesh(bool hillRings)
     {
@@ -328,5 +331,6 @@ public partial class Ocean
     {
         RequireVoyage();
         UpdateSurfaceGrid(ToCoastXZ(worldXz));
+        UpdateVoyageObstacleWater();
     }
 }

@@ -8,6 +8,7 @@
 [ext_resource type="Image" path="res://world/voyage/legacy_watch/coastal_bed.res" id="legacy_soundings"]
 [ext_resource type="Resource" path="res://world/voyage/north_reach_hydrography.tres" id="hydrography"]
 [ext_resource type="Resource" path="res://world/voyage/north_reach_buoys.tres" id="buoys"]
+[ext_resource type="Resource" path="res://world/voyage/obstacles/layout/north_reach_obstacles.tres" id="obstacles"]
 
 [sub_resource type="Resource" id="legacy_grid"]
 script = ExtResource("survey_grid")
@@ -40,3 +41,4 @@ Coasts = Array[ExtResource("coast")]([ExtResource("watch_station"), ExtResource(
 HomeId = "watch_station"
 DestinationId = "kittiwake"
 BuoyLayout = ExtResource("buoys")
+ObstacleLayout = ExtResource("obstacles")

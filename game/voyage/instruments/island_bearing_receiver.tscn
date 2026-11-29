@@ -37,3 +37,15 @@ font = SubResource("TubeFont")
 font_size = 46
 outline_size = 0
 modulate = Color(1, 0.656, 0.278, 1)
+
+[node name="SignalStatus" type="Label3D" parent="."]
+visible = false
+position = Vector3(0.039, -0.0345, 0.0048)
+pixel_size = 0.00031
+cast_shadow = 0
+double_sided = false
+font = SubResource("TubeFont")
+font_size = 38
+outline_size = 0
+modulate = Color(1, 0.675, 0.352, 1)
+text = "WEAK SIGNAL"

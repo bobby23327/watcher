@@ -27,6 +27,7 @@ public partial class LayeredRain : GpuParticles3D, IEnvironmentPlayback
     private readonly HashSet<ShaderMaterial> _coverReceivers = new();
     private PrecipitationCover _cover;
     private VoyageStreaming _voyageCoasts;
+    private Node3D _voyageObstacles;
     private Node3D[] _movingRoofs = [];
     private (Transform3D Pose, bool Visible)[] _roofStates = [];
     private bool _dirtyCover = true;
@@ -129,7 +130,14 @@ public partial class LayeredRain : GpuParticles3D, IEnvironmentPlayback
     {
         var cover = new PrecipitationCover(this, _coverReceivers, TransparentOnlyShaders, _movingRoofs);
         if (_voyageCoasts != null) cover.BindVoyageCoasts(_voyageCoasts);
+        if (IsInstanceValid(_voyageObstacles)) cover.TrackVoyageObstacles(_voyageObstacles);
         return cover;
+    }
+
+    internal void TrackVoyageObstacles(Node3D scope)
+    {
+        _voyageObstacles = scope;
+        _cover?.TrackVoyageObstacles(scope);
     }
 
     private void RefreshCover(Vector3 eye)

@@ -113,6 +113,8 @@ internal sealed partial class VoyageRuntime
         var relativeWind = pose.Basis.Transposed() * (new Vector3(air.X, 0f, air.Y) - _boat.LinearVelocity);
         float deviation = _station.Ocean.Preset == WeatherPreset.DeadCalm
             ? Mathf.DegToRad(2.4f + .6f * Mathf.Sin(sample.Tick * 0.021f)) : 0f;
+        float interference = _chart.ObstacleIndex.InterferenceAt(_frame.ChartPoint(Xz(pose.Origin)));
+        deviation += CabinCompass.ReefDeviation(interference, Sea.VoyageWaveSeconds);
         var reading = new BoatInstrumentReading(-pose.Basis.GetEuler().Y, deviation, sample.SpeedThroughWater,
             sample.EngineRpm, sample.VoltageScale, _boat.Engine.FuelLiters / BoatEngine.TankLiters,
             _boat.Engine.OilTemperatureC, sample.GravityAt(new(-.4f, 1.64f, -.28f)), relativeWind);

@@ -38,5 +38,5 @@ vec3 orbit_wave(vec2 q, out vec2 gradient, out mat2 mapping) {
 vec3 final_point(vec2 q) {
 	vec2 slope;
 	mat2 mapping;
-	return vec3(q.x, 0.0, q.y) + ocean_hill_orbit(q, orbit_wave(q, slope, mapping));
+	return vec3(q.x, 0.0, q.y) + ocean_hill_orbit(q, orbit_wave(q, slope, mapping), 1.0);
 }

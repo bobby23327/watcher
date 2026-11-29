@@ -261,6 +261,7 @@ public partial class WatchStation : Node3D
         if (Exposure.Sample(worldPosition).Sheltered)
             return new(new(air.WindFromDegrees, 0f, 0f), true);
         var (wind, rain) = ExposureField.SampleTerrainAccess(GetWorld3D().DirectSpaceState, worldPosition, air);
+        rain = Mathf.Min(rain, Exposure.OffshoreRainAccess(worldPosition, air));
         return new(new(air.WindFromDegrees, air.WindSpeed * wind, air.RainRate * rain), false);
     }
 

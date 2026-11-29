@@ -78,6 +78,8 @@ internal sealed class OffshorePlacement
     private bool ClearWater(Vector2 center, float radius)
     {
         if (!_chart.Bounds.Grow(-radius).HasPoint(center) || !ClearRoute(center, radius)) return false;
+        foreach (var obstacle in _chart.ObstacleIndex.CellAt(center))
+            if (obstacle.IsMegastructure && obstacle.DistanceTo(center) <= radius) return false;
         float depth = _chart.DepthAt(center);
         if (depth < LowestSounding) return false;
         foreach (var contour in _chart.Shorelines)

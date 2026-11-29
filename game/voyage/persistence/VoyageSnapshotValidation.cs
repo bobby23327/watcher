@@ -156,6 +156,8 @@ internal static class VoyageSnapshotValidation
         if (boat.Mooring == VoyageSaveMooring.Tied && string.IsNullOrWhiteSpace(boat.TiedBerthId))
             throw new InvalidDataException("A tied boat requires a berth identifier.");
         ValidateBuoyMooring(boat);
+        if (boat.Propulsion is { } fault && !fault.Resolve().IsValid)
+            throw new InvalidDataException("The saved propulsion stage or duration is invalid.");
         if (boat.Motion is { } motion &&
             (boat.Mooring == VoyageSaveMooring.Tied || !float.IsFinite(motion.Pitch) || !float.IsFinite(motion.Roll) ||
              !float.IsFinite(motion.AngularVelocity.X) || !float.IsFinite(motion.AngularVelocity.Y) ||

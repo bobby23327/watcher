@@ -113,28 +113,39 @@ public partial class BoatFeedback : Node3D
         _scrub.Stream = ScrubLoop();
     }
 
-    internal void Present(float speed, float throttle, float steering, BoatWakeInput wake, float scrub, float delta)
+    internal void Present(float speed, float throttle, float steering, BoatWakeInput wake, float scrub, float delta, float authority)
     {
         TurnWheel(steering * WheelLock, delta);
         PresentWash(wake.WashStrength);
-        if (_engineQuiet) return;
-        UpdateEngineRoute();
-        PresentEngine(speed, throttle, wake.PropellerGrip, delta);
-        PresentScrub(scrub);
+        if (!CanPresentEngine(authority)) return;
+        PresentEngine(speed, throttle, wake.PropellerGrip, delta, authority);
+        PresentScrub(scrub * authority);
     }
 
     internal void PresentLever(float throttle) => _throttle.SetDemand(.5f + .5f * throttle);
 
-    internal void PresentMechanical(in BoatTelemetry sample, bool shifted, float leverTremor, BoatWakeInput wake, float scrub)
+    internal void PresentMechanical(in BoatTelemetry sample, bool shifted, float leverTremor, BoatWakeInput wake, float scrub, float authority)
     {
         SetWheelAngle(sample.Steering * WheelLock);
         _throttle.PresentPosition(.5f + .5f * sample.LeverPosition, leverTremor);
         if (shifted) _detent.Play();
         PresentWash(wake.WashStrength);
-        if (_engineQuiet) return;
+        if (!CanPresentEngine(authority)) return;
+        PresentRpm(sample.EngineRpm, sample.ShaftLoad, authority);
+        PresentScrub(scrub * authority);
+    }
+
+    private bool CanPresentEngine(float authority)
+    {
+        if (_engineQuiet) return false;
+        if (authority <= 0f)
+        {
+            StopEngineVoices();
+            _power = 0f;
+            return false;
+        }
         UpdateEngineRoute();
-        PresentRpm(sample.EngineRpm, sample.ShaftLoad);
-        PresentScrub(scrub);
+        return true;
     }
 
     internal void PresentStarter(bool started)
@@ -145,7 +156,7 @@ public partial class BoatFeedback : Node3D
 
     internal void BindAudio(StringName bus) => _engine.Bus = _starter.Bus = _impact.Bus = _detent.Bus = _scrub.Bus = bus;
 
-    private void PresentRpm(float rpm, float load)
+    private void PresentRpm(float rpm, float load, float authority)
     {
         if (rpm <= 0f)
         {
@@ -154,7 +165,7 @@ public partial class BoatFeedback : Node3D
         }
         float power = Mathf.Max(0f, (rpm - BoatEngine.IdleRpm) / (BoatEngine.RatedRpm - BoatEngine.IdleRpm));
         _engine.VolumeDb = Mathf.Lerp(IdleVolumeDb, PowerVolumeDb, Mathf.Clamp(.45f * power + .55f * load, 0f, 1f))
-            + Mathf.LinearToDb(Mathf.Clamp(rpm / BoatEngine.IdleRpm, .005f, 1f));
+            + Mathf.LinearToDb(Mathf.Clamp(rpm / BoatEngine.IdleRpm, .005f, 1f) * authority);
         _engine.PitchScale = Mathf.Lerp(IdlePitch, PowerPitch, power) * Mathf.Max(.30f, Mathf.Min(1f, rpm / BoatEngine.IdleRpm));
         PlayLoop(_engine);
     }
@@ -206,11 +217,11 @@ public partial class BoatFeedback : Node3D
         _wheel.Basis = _wheelAtCenter * new Basis(Vector3.Forward, angle);
     }
 
-    private void PresentEngine(float speed, float throttle, float grip, float delta)
+    private void PresentEngine(float speed, float throttle, float grip, float delta, float authority)
     {
-        float target = Math.Max(Mathf.Abs(throttle), speed / BoatDrive.CruiseMetersPerSecond * SailingEngineGain);
+        float target = Math.Max(Mathf.Abs(throttle), authority * speed / BoatDrive.CruiseMetersPerSecond * SailingEngineGain);
         _power = Mathf.Lerp(_power, Mathf.Min(1f, target), 1f - Mathf.Exp(-EngineResponse * delta));
-        _engine.VolumeDb = Mathf.Lerp(IdleVolumeDb, PowerVolumeDb, _power);
+        _engine.VolumeDb = Mathf.Lerp(IdleVolumeDb, PowerVolumeDb, _power) + Mathf.LinearToDb(authority);
         float ventilation = Mathf.Abs(throttle) * (1f - grip);
         _engine.PitchScale = Mathf.Lerp(IdlePitch, PowerPitch, _power) + ventilation * VentilationPitchGain;
         PlayLoop(_engine);

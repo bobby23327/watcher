@@ -11,7 +11,7 @@ public partial class VoyageStorageRecoveryTest : AsyncSceneTest
 {
     private const int CurrentVersion = (int)VoyageCoastRevision.WindowWatch;
     private const int FutureVersion = CurrentVersion + 1;
-    private const int FutureSchema = VoyageStorage.OffshoreSchemaVersion + 1;
+    private const int FutureSchema = VoyageStorage.PropulsionSchemaVersion + 1;
     private const int UnsupportedVersion = 0;
     private const int OversizedTextLength = 65 * 1024;
     private const string Truncated = "{{\"version\":{0},\"snapshot\":{{";
@@ -39,6 +39,7 @@ public partial class VoyageStorageRecoveryTest : AsyncSceneTest
             CheckDeckStorage();
             CheckBoatEquipmentStorage();
             CheckOffshoreStorage();
+            CheckPropulsionStorage();
             CheckMissingAndCorruptFiles();
             CheckChartFailures();
             CheckLockedFiles();
@@ -437,6 +438,30 @@ public partial class VoyageStorageRecoveryTest : AsyncSceneTest
             result.Snapshot.Boat == active.Boat with { Equipment = null } &&
             result.Snapshot.Player.DeckFeet == null && result.Snapshot.Journal == null,
             "A standalone schema 11 offshore save did not resume.");
+    }
+
+    private void CheckPropulsionStorage()
+    {
+        var active = OffshoreFixture();
+        var fault = new VoyagePropulsionState(VoyageSavePropulsion.Recovering, 0.35f);
+        var withFault = active with { Boat = active.Boat with { Propulsion = fault } };
+        _storage.Save(withFault);
+        var json = File.ReadAllText(_path);
+        var envelope = JsonNode.Parse(json).AsObject();
+        var restored = _storage.Load().Snapshot;
+        Require(json.Length > OversizedTextLength && (int)envelope["schemaVersion"] == VoyageStorage.PropulsionSchemaVersion &&
+            restored?.Boat == withFault.Boat && restored.Player.DeckFeet == withFault.Player.DeckFeet &&
+            restored.Offshore.CollectedIds.SequenceEqual(active.Offshore.CollectedIds),
+            "A propulsion save lost the equipment, deck feet, or expanded offshore state.");
+        CheckOffshoreRejection(json, data => data["snapshot"]["boat"].AsObject().Remove("propulsion"));
+        RestoreFiles();
+
+        _storage.Save(_primary with { Boat = _primary.Boat with { Propulsion = fault } });
+        var trial = JsonNode.Parse(File.ReadAllText(_path)).AsObject();
+        trial["schemaVersion"] = VoyageStorage.DeckSchemaVersion;
+        File.WriteAllText(_path, trial.ToJsonString());
+        Require(_storage.Load().Snapshot?.Boat.Propulsion == fault, "The standalone obstacle trial's save did not resume.");
+        RestoreFiles();
     }
 
     private VoyageSnapshot OffshoreFixture()

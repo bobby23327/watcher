@@ -32,6 +32,9 @@ public sealed class VoyageChart
     internal VoyageChartIndex Index { get; }
     internal IReadOnlyList<VoyageCoastDefinition> Coasts { get; }
     internal VoyageBuoyLayout BuoyLayout { get; }
+    internal VoyageObstacle[] Obstacles { get; }
+    internal string ObstacleRevision { get; }
+    internal VoyageObstacleIndex ObstacleIndex { get; }
     public Rect2 Bounds { get; }
     public Vector2[][] Shorelines { get; }
     public IReadOnlyList<VoyageBerth> Berths { get; }
@@ -48,6 +51,8 @@ public sealed class VoyageChart
             throw new InvalidDataException($"The voyage chart requires its baked buoy layout: {ManifestPath}");
         if (definition.BuoyLayout.Routes is not { Length: > 0 })
             throw new InvalidDataException($"The voyage chart requires baked buoy routes: {ManifestPath}");
+        if (definition.ObstacleLayout == null)
+            throw new InvalidDataException($"The voyage chart requires its baked obstacle layout: {ManifestPath}");
         return new(definition);
     }
 
@@ -60,6 +65,9 @@ public sealed class VoyageChart
         Hydrography?.Validate(Bounds);
         BuoyLayout = definition.BuoyLayout;
         BuoyLayout?.Validate(Bounds);
+        Obstacles = definition.ObstacleLayout?.Resolve(Bounds) ?? [];
+        ObstacleRevision = definition.ObstacleLayout?.Revision;
+        ObstacleIndex = new(Obstacles);
         Coasts = definition.Coasts;
         var coastById = new Dictionary<string, VoyageCoastDefinition>(StringComparer.Ordinal);
         var shorelines = new List<Vector2[]>();
@@ -114,8 +122,9 @@ public sealed class VoyageChart
 
     internal float DepthAt(Vector2 globalXz)
     {
-        float coast = Shelves.DepthAt(globalXz);
-        return float.IsFinite(coast) || Hydrography == null ? coast : Hydrography.DeepSounding(globalXz);
+        float depth = Shelves.DepthAt(globalXz);
+        if (!float.IsFinite(depth) && Hydrography != null) depth = Hydrography.DeepSounding(globalXz);
+        return Mathf.Min(depth, -ObstacleIndex.ReefElevationAt(globalXz));
     }
 
     private VoyageCoastDepth ConfigureShelves(string homeId, string destinationId)
