@@ -7,6 +7,7 @@ struct SurfaceParcel {
 	vec2 gradient;
 	mat2 mapping;
 	float span;
+	float depth_m;
 	float breaking;
 };
 
@@ -42,10 +43,10 @@ SurfaceParcel sample_parcel(vec2 source) {
 	vec2 shore_uv = survey_uv(parcel.position.xz, textureSize(shore_distance, 0));
 	bool remote = voyage_open_water && outside_coastal_survey(shore_uv);
 	float mean_height = tide_mean_height(source, parcel.position.xz);
-	float depth_m = coastal_bed_depth_m(parcel.position.xz) + mean_height;
-	float instability = parcel_breaking_weight(source, hill, displacement.y, parcel.mapping, parcel.gradient, depth_m);
+	parcel.depth_m = coastal_bed_depth_m(parcel.position.xz) + mean_height;
+	float instability = parcel_breaking_weight(source, hill, displacement.y, parcel.mapping, parcel.gradient, parcel.depth_m);
 	parcel.breaking = crest_front_breaking(source, instability);
-	parcel.breaking *= remote ? smoothstep(0.0, 0.45, depth_m + parcel.position.y)
+	parcel.breaking *= remote ? smoothstep(0.0, 0.45, parcel.depth_m + parcel.position.y)
 			: smoothstep(-0.2, 1.3, surveyed_shore_distance(parcel.position.xz));
 	parcel.position.y += mean_height;
 	parcel.breaking *= tide_pool_ocean_alpha(parcel.position.xz, parcel.position.y);

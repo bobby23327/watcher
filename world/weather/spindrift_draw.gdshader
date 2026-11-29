@@ -12,6 +12,7 @@ const vec3 WIND_TRAIL_FINAL_RADIUS_M = vec3(2.25, 0.46, 0.27);
 const float WIND_TRAIL_OPACITY = 0.78;
 const vec3 RETURN_SPLASH_MIN_RADIUS_M = vec3(0.22, 0.16, 0.22);
 const vec3 RETURN_SPLASH_MAX_RADIUS_M = vec3(0.40, 0.27, 0.40);
+const vec2 WAVELET_DRAW_DISTANCE_M = vec2(16.0, 24.0);
 varying flat vec3 parcel_center;
 varying flat mat3 world_to_parcel;
 varying flat float bead_filter;
@@ -21,6 +22,7 @@ varying flat float seed;
 varying flat float opacity;
 
 vec3 parcel_radii(float size, float age) {
+	if (is_wavelet_splash(size)) return mix(vec3(0.19, 0.17, 0.15), vec3(0.39, 0.31, 0.27), size - WAVELET_SPLASH_SIZE_OFFSET);
 	if (is_return_splash(size)) return mix(RETURN_SPLASH_MIN_RADIUS_M, RETURN_SPLASH_MAX_RADIUS_M, spray_size(size));
 	if (is_wind_trail(size)) return mix(WIND_TRAIL_INITIAL_RADIUS_M, WIND_TRAIL_FINAL_RADIUS_M, age) * mix(0.65, 1.0, spray_size(size));
 	if (size >= 0.0) return vec3(mix(0.050, 0.105, size));
@@ -35,6 +37,10 @@ void vertex() {
 	seed = COLOR.r;
 	opacity = COLOR.a * smoothstep(0.0, 0.06, life) * (1.0 - smoothstep(0.38, 1.0, life));
 	if (is_wind_trail(encoded_size)) opacity *= WIND_TRAIL_OPACITY;
+	if (is_wavelet_splash(encoded_size)) {
+		float reach = length(MODELVIEW_MATRIX[3].xyz);
+		opacity *= smoothstep(0.5, 1.4, reach) * (1.0 - smoothstep(WAVELET_DRAW_DISTANCE_M.x, WAVELET_DRAW_DISTANCE_M.y, reach));
+	}
 	parcel_center = MODEL_MATRIX[3].xyz;
 	vec3 radii = parcel_radii(encoded_size, life);
 	mat3 flight = mat3(MODEL_MATRIX);
@@ -44,6 +50,7 @@ void vertex() {
 	float pixel_m = 2.0 * max(0.0, clip_w) / (VIEWPORT_SIZE.y * abs(PROJECTION_MATRIX[1][1]));
 	bead_filter = encoded_size >= 0.0 ? min(1.0, 0.50 * pixel_m / radii.x) : 0.0;
 	if (is_return_splash(encoded_size)) bead_filter = min(1.0, 0.50 * pixel_m / radii.y);
+	if (is_wavelet_splash(encoded_size)) bead_filter = min(0.35, 0.29 * pixel_m / radii.y);
 	// All vertices of the particle box share opacity, so its projection can collapse exactly at zero.
 	VERTEX = opacity <= 0.0 ? vec3(0.0) : VERTEX * (2.0 * radii * (1.0 + bead_filter));
 }
@@ -114,6 +121,16 @@ float return_splash(vec3 origin, vec3 direction, out float first, out vec3 norma
 	return coverage;
 }
 
+#include "res://world/weather/spindrift_wavelet_shape.gdshaderinc"
+
+float wet_particle_surface(vec3 origin, vec3 direction, out float first, out vec3 normal, out bool film) {
+	film = false;
+	if (is_wavelet_splash(encoded_size))
+		return wavelet_surface(origin, direction, encoded_size - WAVELET_SPLASH_SIZE_OFFSET, first, normal, film);
+	if (is_return_splash(encoded_size)) return return_splash(origin, direction, first, normal);
+	return bead_cluster(origin, direction, first, normal);
+}
+
 void fragment() {
 	SprayRay ray = spray_view_ray(SCREEN_UV, INV_PROJECTION_MATRIX, INV_VIEW_MATRIX);
 	vec3 origin = world_to_parcel * (ray.origin - parcel_center);
@@ -130,16 +147,15 @@ void fragment() {
 		SPECULAR = 0.08;
 	} else {
 		vec3 surface_normal;
-		float coverage;
-		if (is_return_splash(encoded_size)) coverage = return_splash(origin, direction, first, surface_normal);
-		else coverage = bead_cluster(origin, direction, first, surface_normal);
-		if (coverage <= 0.0) discard;
-		if (first >= spray_solid_distance(SCREEN_UV, INV_PROJECTION_MATRIX, ray)) discard;
+		bool film;
+		bool wavelet = is_wavelet_splash(encoded_size);
+		float coverage = wet_particle_surface(origin, direction, first, surface_normal, film);
+		if (coverage <= 0.0 || first >= spray_solid_distance(SCREEN_UV, INV_PROJECTION_MATRIX, ray)) discard;
 		NORMAL = normalize(mat3(VIEW_MATRIX) * transpose(world_to_parcel) * surface_normal);
-		ALBEDO = vec3(0.63, 0.73, 0.78);
-		ROUGHNESS = 0.23;
-		SPECULAR = 0.62;
-		ALPHA = 0.70 * coverage * opacity;
+		ALBEDO = film ? vec3(0.40, 0.57, 0.60) : (wavelet ? vec3(0.66, 0.78, 0.81) : vec3(0.63, 0.73, 0.78));
+		ROUGHNESS = film ? 0.44 : (wavelet ? 0.39 : 0.23);
+		SPECULAR = film ? 0.22 : (wavelet ? 0.31 : 0.62);
+		ALPHA = (film ? 0.61 : (wavelet ? 0.76 : 0.70)) * coverage * opacity;
 	}
 	DEPTH = spray_fragment_depth(ray.origin + ray.direction * first, VIEW_MATRIX, PROJECTION_MATRIX);
 	EMISSION = ALBEDO * spray_sky_fill;

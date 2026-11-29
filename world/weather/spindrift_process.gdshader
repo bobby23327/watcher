@@ -5,6 +5,7 @@ uniform vec2 observer_heading = vec2(0.0, -1.0);
 uniform float sea_activity = 1.0;
 uniform float driving_rain = 0.0;
 uniform float wall_spray = 0.0;
+uniform bool wavelet_splashes = true;
 
 const uint DROPLETS_PER_GUST = 8u;
 const int SOURCE_ATTEMPTS = 3;
@@ -33,6 +34,7 @@ const float RETURN_SPLASH_DRIFT_SHARE = 0.16;
 
 #include "res://world/weather/spindrift_parcels.gdshaderinc"
 #include "res://world/weather/spindrift_sources.gdshaderinc"
+#include "res://world/weather/spindrift_wavelets.gdshaderinc"
 
 float mist_size(float size, float wind_speed, float breaking, inout uint seed) {
 	float share = WIND_TRAIL_MAX_SHARE * smoothstep(STORM_SPRAY_BLEND.x, STORM_SPRAY_BLEND.y, max(squall, wall_spray));
@@ -69,6 +71,13 @@ void start() {
 		uint cluster = mix_bits(NUMBER / DROPLETS_PER_GUST + RANDOM_SEED);
 		ACTIVE = find_breaker((coast_from_world * EMISSION_TRANSFORM[3]).xz, wind, cluster, seed, parcel);
 		if (ACTIVE) release_spray(parcel, wind, size, kick, seed, TRANSFORM, VELOCITY, CUSTOM, COLOR);
+	}
+	if (!ACTIVE && wavelet_splashes) {
+		vec2 observer = (coast_from_world * EMISSION_TRANSFORM[3]).xz;
+		SurfaceParcel parcel;
+		float strength;
+		ACTIVE = find_wavelet(observer, NUMBER, seed, parcel, strength);
+		if (ACTIVE) release_wavelet(parcel, normalize(air_velocity), strength, draw_random(seed), TRANSFORM, VELOCITY, CUSTOM, COLOR);
 	}
 }
 
@@ -111,27 +120,30 @@ void begin_return_splash(inout mat4 pose, inout vec3 velocity, inout vec4 parcel
 	parcel.w += RETURN_SPLASH_SIZE_OFFSET;
 }
 
+void advance_surface_splash(inout mat4 pose, vec3 velocity, inout vec4 state, float span, float dt, float lift_m) {
+	pose[3].xyz += velocity * dt;
+	vec3 local = (coast_from_world * pose[3]).xyz;
+	float water = track_surface(local, span, state.xy);
+	pose[3].xyz += pose[1].xyz * (water - local.y + lift_m);
+}
+
 bool advance_spray(inout mat4 pose, inout vec3 velocity, inout vec4 state, inout vec4 appearance, float dt) {
 	state.z += dt;
 	if (state.z >= appearance.g) return false;
-	bool returning = is_return_splash(state.w);
-	if (returning) {
-		pose[3].xyz += velocity * dt;
-	} else {
-		vec3 wind = transpose(mat3(coast_from_world)) * vec3(air_velocity.x, 0.0, air_velocity.y);
-		vec3 previous = velocity;
-		velocity = air_transport(previous, wind, state.w, state.z - dt, dt);
-		pose[3].xyz += 0.5 * (previous + velocity) * dt;
-		vec3 flight = state.w < 0.0 ? velocity + wind : velocity;
-		align_to_flight(pose, is_wind_trail(state.w) ? wind : flight);
+	if (is_wavelet_splash(state.w) || is_return_splash(state.w)) {
+		float lift_m = is_wavelet_splash(state.w) ? 0.0 : RETURN_SPLASH_HEIGHT_M;
+		advance_surface_splash(pose, velocity, state, appearance.b, dt, lift_m);
+		return true;
 	}
+	vec3 wind = transpose(mat3(coast_from_world)) * vec3(air_velocity.x, 0.0, air_velocity.y);
+	vec3 previous = velocity;
+	velocity = air_transport(previous, wind, state.w, state.z - dt, dt);
+	pose[3].xyz += 0.5 * (previous + velocity) * dt;
+	vec3 flight = state.w < 0.0 ? velocity + wind : velocity;
+	align_to_flight(pose, is_wind_trail(state.w) ? wind : flight);
 	vec3 local = (coast_from_world * pose[3]).xyz;
 	float water = track_surface(local, appearance.b, state.xy);
 	float lift = water + RETURN_SPLASH_HEIGHT_M - local.y;
-	if (returning) {
-		pose[3].xyz += pose[1].xyz * lift;
-		return true;
-	}
 	if (local.y > water - REENTRY_TOLERANCE_M) return true;
 	if (state.w < 0.0 || !can_splash(local, water, velocity, appearance)) return false;
 	begin_return_splash(pose, velocity, state, appearance, lift);

@@ -27,8 +27,10 @@ resource_local_to_scene = true
 shader = ExtResource("2")
 
 [sub_resource type="ShaderMaterial" id="WaterDroplets"]
+render_priority = 3
 shader = ExtResource("3")
 shader_parameter/spray_billows = ExtResource("4")
+shader_parameter/wavelet_lace = ExtResource("crest_lace")
 
 [sub_resource type="BoxMesh" id="DropletCloud"]
 size = Vector3(1, 1, 1)
