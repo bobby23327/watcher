@@ -7,6 +7,7 @@ public partial class StormFixtures : Node3D, IEnvironmentPlayback
     private FixtureCircuit _circuit;
     private FixtureResonance _sound;
     private StormRigging _rigging;
+    private WatchStation _station;
     private float _rate = 1;
 
     public float EnvironmentRate
@@ -16,10 +17,11 @@ public partial class StormFixtures : Node3D, IEnvironmentPlayback
 
     public override void _Ready()
     {
-        var station = GetParent<WatchStation>();
+        var station = _station = GetParent<WatchStation>();
         _weather = station.GetNode<Weather>("Weather");
         _thunder = station.GetNode<StormThunder>("Soundscape/Thunder");
         _circuit = new FixtureCircuit(station);
+        _circuit.VoltageSagChanged += station.PublishFixtureVoltageSag;
         if (DisplayServer.GetName() != "headless") _sound = new(this,station);
         if (RenderingServer.GetRenderingDevice() != null) _rigging = new(this,station);
         _weather.LightningDischarged += Discharged;
@@ -56,6 +58,7 @@ public partial class StormFixtures : Node3D, IEnvironmentPlayback
         _weather.LightningDischarged -= Discharged;
         _thunder.PressureArrived -= Pressure;
         _circuit.Dispose();
+        _circuit.VoltageSagChanged -= _station.PublishFixtureVoltageSag;
         _sound?.Dispose();
         _rigging?.Dispose();
         RequestReady();

@@ -64,6 +64,8 @@ public partial class WatchStation : Node3D
         }
     }
     internal event Action SummitLoaded;
+    internal event Action<float> FixtureVoltageSagChanged;
+    internal void PublishFixtureVoltageSag(float sag) => FixtureVoltageSagChanged?.Invoke(sag);
     internal event Action<Node3D> RegionActorAdded;
 
     internal bool StreamsRegions => _details != null;

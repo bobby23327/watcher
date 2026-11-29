@@ -50,6 +50,7 @@ internal sealed class WindowStationRegions
     }
 
     private readonly Area[] _areas;
+    private readonly Area _summit;
     private readonly WatchStation _station;
     private readonly int _openingFrame = Engine.GetFramesDrawn();
     private bool _drawn = DisplayServer.GetName() == "headless";
@@ -62,11 +63,11 @@ internal sealed class WindowStationRegions
     {
         _station = station;
         var tower = island.Transform * island.TowerPose.Origin;
-        var summit = new Area(SummitPath, [tower], ApproachMeters, offshoreLandmark: true);
+        _summit = new Area(SummitPath, [tower], ApproachMeters, offshoreLandmark: true);
         _areas =
         [
-            summit,
-            new(QuartersPath, [tower], ApproachMeters, summit),
+            _summit,
+            new(QuartersPath, [tower], ApproachMeters, _summit),
             new(InstrumentsPath, [new(-96.8f, 22f, -12f), new(44f, 36f, -53.2f)], ApproachMeters),
             new(HabitatPath, [new(-55f, 18f, 3f)], 0f),
         ];
@@ -121,22 +122,37 @@ internal sealed class WindowStationRegions
     {
         _drawn |= Engine.GetFramesDrawn() > _openingFrame;
         if (_drawn) _played += delta;
-        if (_reading != null)
-        {
-            if (_reading.Reader.State == VoyageSceneSlot.Phase.Reading) _reading.Reader.Poll();
-            RequireRead(_reading);
-            if (_reading.Reader.State == VoyageSceneSlot.Phase.Prepared) _reading = null;
-            return true;
-        }
+        if (PollRead()) return true;
         var near = _station.ToLocal(eye);
         if (TryInstall(near)) return true;
         float range = PrefetchRange(near);
         var next = Select(near, VoyageSceneSlot.Phase.Unloaded, range, FirstAreaSeconds);
         if (next == null) return false;
-        _reading = next;
-        next.Reader.Request();
-        RequireRead(next);
+        Read(next);
         return true;
+    }
+
+    internal void AdvanceSummitPreview()
+    {
+        if (_summit.Installed || PollRead()) return;
+        if (_summit.Reader.State == VoyageSceneSlot.Phase.Prepared) InstallPrepared(_summit);
+        else Read(_summit);
+    }
+
+    private bool PollRead()
+    {
+        if (_reading == null) return false;
+        if (_reading.Reader.State == VoyageSceneSlot.Phase.Reading) _reading.Reader.Poll();
+        RequireRead(_reading);
+        if (_reading.Reader.State == VoyageSceneSlot.Phase.Prepared) _reading = null;
+        return true;
+    }
+
+    private void Read(Area area)
+    {
+        _reading = area;
+        area.Reader.Request();
+        RequireRead(area);
     }
 
     private float PrefetchRange(Vector3 eye) => _played >= DistantPrefetchSeconds &&
@@ -164,9 +180,14 @@ internal sealed class WindowStationRegions
     {
         var area = Select(near, VoyageSceneSlot.Phase.Prepared, InstallationMeters, _nextInstall);
         if (area == null) return false;
+        InstallPrepared(area);
+        return true;
+    }
+
+    private void InstallPrepared(Area area)
+    {
         Install(area, area.Reader.Release());
         _nextInstall = _played + BetweenAreasSeconds;
-        return true;
     }
 
     private void Install(Area area, PackedScene packed)

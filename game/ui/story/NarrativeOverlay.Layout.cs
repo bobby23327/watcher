@@ -15,8 +15,8 @@ internal partial class NarrativeOverlay
     private static readonly float EdgeDepth = (1f - Mathf.Sqrt(ClearScreenFraction)) * 0.5f;
     private static readonly Vector2 SignalSize = new(30f, 24f);
     private static readonly Vector2 Feather = new(LeftRightFeather, TopBottomFeather);
-    private static readonly Color RadioPaper = new("#e4eae6");
-    private static readonly Color SignalBrass = new("#ddbb89");
+    private static readonly Color RadioPaper = new("#d9d3c7");
+    private static readonly Color SignalBrass = new("#c4af88");
     private MeshInstance2D _discoveryEdge;
     private Control _message;
     private ColorRect _ink, _signal;
@@ -33,7 +33,6 @@ internal partial class NarrativeOverlay
         _signal = AddInkRect("RadioSignal");
         _signal.Size = SignalSize;
         _voice = AddMessageLabel("Speaker", SignalBrass);
-        _voice.ThemeTypeVariation = "SeaInkTelemetry";
         _voice.AddThemeFontSizeOverride("font_size", SpeakerFontSize);
         _body = AddMessageLabel("Text", RadioPaper);
     }

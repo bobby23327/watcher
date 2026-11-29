@@ -9,6 +9,7 @@ internal sealed class FixtureCircuit : IDisposable
     private readonly List<(MeshInstance3D Mesh, float Height)> _tips = new();
     private readonly NeedleMotion _needle;
     private float _age = 3, _gain, _charge, _power = 1, _flickerTime;
+    internal event Action<float> VoltageSagChanged;
 
     internal FixtureCircuit(WatchStation station)
     {
@@ -90,6 +91,7 @@ internal sealed class FixtureCircuit : IDisposable
         _power = power;
         foreach (var light in _lights) light.Lamp.LightEnergy = light.Energy * power;
         foreach (var bulb in _bulbs) bulb.Lamp.EmissionEnergyMultiplier = bulb.Energy * power;
+        VoltageSagChanged?.Invoke(Mathf.Clamp(1f - power, 0f, 1f));
     }
 
     public void Dispose()

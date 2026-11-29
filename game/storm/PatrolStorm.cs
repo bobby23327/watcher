@@ -3,6 +3,7 @@ using System;
 
 public partial class PatrolStorm : Node
 {
+    internal event Action<Vector2, float> InterfaceWindSampled;
     [Export(PropertyHint.Range, "0,0.7,0.01")]
     public float HeadwindSpeedLoss { get; set; } = 0.38f;
     [Export(PropertyHint.Range, "0,1.5,0.01,suffix:m/s")]
@@ -161,6 +162,8 @@ public partial class PatrolStorm : Node
 
     private void PresentEnvironment(float delta, Vector2 projectedWind)
     {
+        InterfaceWindSampled?.Invoke(projectedWind * Mathf.Clamp(_exposure.WindSpeed / HorizontalWind.GaleSpeed, 0f, 1f),
+            _exposure.Gale);
         _waveRefractory = Mathf.Max(0, _waveRefractory - delta);
         float speed = _station.Ocean.SampleAt(_player.EyePosition()).WindSpeed;
         float structure = Mathf.SmoothStep(7, HorizontalWind.GaleSpeed, speed);

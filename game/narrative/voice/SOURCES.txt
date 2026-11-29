@@ -1,0 +1,8 @@
+Station No. 7 uses an excerpt of “Testing 1 2 3 4” by hgl.
+
+Original: https://freesound.org/people/hgl/sounds/157781/
+License: Creative Commons Attribution 3.0 Unported
+https://creativecommons.org/licenses/by/3.0/
+
+Watcher selects the first spoken take, remasters it as mono PCM, and plays it
+through an in-game radio filter. Station No. 7 is a fictional sender.

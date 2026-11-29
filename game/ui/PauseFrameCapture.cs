@@ -4,16 +4,21 @@ using System;
 internal sealed class PauseFrameCapture : IDisposable
 {
     private const uint GroupSide = 8;
+    internal const string CopyBegin = "Sea Ink: begin frame copy";
+    internal const string BlurBegin = "Sea Ink: begin fog passes";
+    internal const string BlurEnd = "Sea Ink: end fog passes";
     private enum Pass : byte { Capture, Downsample, Upsample }
     private readonly RDShaderSpirV _program;
+    private readonly bool _measurePasses;
     private Viewport _source;
     private Action<PauseFrame> _ready;
     private bool _waitingForDraw;
     private int _generation;
     private Rid _shader, _pipeline, _sampler;
 
-    internal PauseFrameCapture()
+    internal PauseFrameCapture(bool measurePasses = false)
     {
+        _measurePasses = measurePasses;
         var file = GD.Load<RDShaderFile>("res://game/ui/pause_frame.glsl")
             ?? throw new InvalidOperationException("The pause frame compute shader was not imported.");
         _program = file.GetSpirV();
@@ -65,9 +70,12 @@ internal sealed class PauseFrameCapture : IDisposable
         var sharp = CreateTarget(device, pixels);
         var half = CreateTarget(device, reduced);
         var mist = CreateTarget(device, pixels);
+        if (_measurePasses) device.CaptureTimestamp(CopyBegin);
         Dispatch(device, Pass.Capture, texture, sharp, pixels);
+        if (_measurePasses) device.CaptureTimestamp(BlurBegin);
         Dispatch(device, Pass.Downsample, sharp, half, reduced);
         Dispatch(device, Pass.Upsample, half, mist, pixels);
+        if (_measurePasses) device.CaptureTimestamp(BlurEnd);
         device.FreeRid(half);
         Callable.From(() => Publish(generation, sharp, mist)).CallDeferred();
     }

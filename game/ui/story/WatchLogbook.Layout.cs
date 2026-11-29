@@ -13,11 +13,10 @@ internal partial class WatchLogbook
     private const int EntryTitleSize = 29;
     private const int ReadingSize = 23;
     private const int MetadataSize = 18;
-    private static readonly Color Paper = new("#dce2de");
-    private static readonly Color Muted = new("#aabbb9");
-    private static readonly Color Brass = new("#dbb684");
-    private static readonly Color Ink = new("#111d23fa");
-    private static readonly Color Rule = new("#516665");
+    private static readonly Color Paper = new("#d9d3c7");
+    private static readonly Color Muted = new("#bdb9af");
+    private static readonly Color Brass = new("#9e8354");
+    private static readonly Color Rule = new("#9e835490");
 
     private PanelContainer _sheet;
     private Button _back;
@@ -118,8 +117,8 @@ internal partial class WatchLogbook
             CustomMinimumSize = new(0, RowHeight), MouseDefaultCursorShape = CursorShape.PointingHand
         };
         row.AddThemeStyleboxOverride("normal", RowRule(Colors.Transparent, Rule));
-        row.AddThemeStyleboxOverride("hover", RowRule(new("#223337"), Brass));
-        row.AddThemeStyleboxOverride("pressed", RowRule(new("#293d40"), Brass));
+        row.AddThemeStyleboxOverride("hover", RowRule(Colors.Transparent, Brass));
+        row.AddThemeStyleboxOverride("pressed", RowRule(Colors.Transparent, Brass));
         row.AddThemeStyleboxOverride("focus", new StyleBoxFlat
         {
             DrawCenter = false, BorderColor = Brass, BorderWidthLeft = 3
@@ -182,9 +181,8 @@ internal partial class WatchLogbook
         return label;
     }
 
-    private static StyleBoxFlat PageStyle() => new()
+    private static StyleBoxEmpty PageStyle() => new()
     {
-        BgColor = Ink, BorderColor = Rule, BorderWidthTop = 1, BorderWidthBottom = 1,
         ContentMarginLeft = PagePadding, ContentMarginRight = PagePadding,
         ContentMarginTop = PagePadding, ContentMarginBottom = PagePadding
     };

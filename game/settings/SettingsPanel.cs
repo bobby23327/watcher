@@ -116,13 +116,13 @@ public partial class SettingsPanel : CanvasLayer
         _preview.ApplyMask(previewMask);
         if (etchedBrass != null)
             _etchings = _interface.FindChildren("*", "Control", owned: false)
-                .OfType<Control>().Where(control => control is HSlider or CheckButton)
-                .Select(control => SettingsEtching.Attach(control, etchedBrass)).ToArray();
+                .OfType<Control>().Where(control => control is HSlider or CheckButton or SettingsChoice { UseStepper: false })
+                .Select(control => SettingsEtching.Attach(control, etchedBrass, PresentationPreferences.Motion)).ToArray();
     }
 
     public void BindPreview(ObservationPoint point, Camera3D player, Compositor compositor)
     {
-        _preview.Bind(point, player, compositor);
+        _preview.Bind(point, player, compositor, Station);
         GetNode<Label>("%PreviewTitle").Text = point.Title;
     }
 
@@ -144,6 +144,7 @@ public partial class SettingsPanel : CanvasLayer
     private void OnPresentationPreferences(UiPreferences preferences)
     {
         GetNode<Label>("%ShortcutHint").Visible = preferences.ShowButtonHints;
+        foreach (var etching in _etchings) etching.SetMotion(preferences.Motion);
         PresentationPreferencesChanged?.Invoke(preferences);
     }
 

@@ -15,7 +15,6 @@ public partial class PatrolPauseTest : AsyncSceneTest
     private const float DepartureSpeed = 1.2f;
     private const float MinimumResumedTravel = 0.15f;
     private const float DeckArrivalMeters = 0.7f;
-    private const int QualityTab = 1;
     private const float AftDeckJumpStation = 2.2f;
     private const int JumpAttempts = 3;
     private const int JumpIntervals = 48;
@@ -123,13 +122,14 @@ public partial class PatrolPauseTest : AsyncSceneTest
     {
         var coast = ReadSample();
         Press(Key.Escape);
-        Require(MenuVisible, "Esc at the helm did not open the pause menu.");
+        await WaitForPauseMenu();
+        Require(Root.Disable3D, "The pause scene retained an active root 3D pass.");
         await CheckFrozen(coast, "Free launch menu");
         var frozen = ReadSample();
         await Click(FindButton("%SaveVoyage"));
         CheckSavedVoyage(frozen);
         PressJoypad(JoyButton.Start);
-        Require(!MenuVisible && !Paused && Root.GetCamera3D() == Player.Lens && Player.Piloting,
+        Require(!MenuVisible && !Paused && !Root.Disable3D && Root.GetCamera3D() == Player.Lens && Player.Piloting,
             "Gamepad Start from the menu did not restore the helm and camera.");
         await CheckFirstResumedClock(coast);
         await Ticks(ResumeIntervals);
@@ -141,6 +141,7 @@ public partial class PatrolPauseTest : AsyncSceneTest
     {
         PressJoypad(JoyButton.Start);
         var coast = ReadSample();
+        await WaitForPauseMenu();
         Require(MenuVisible && Root.GuiGetFocusOwner() == FindButton("%Resume"),
             "Gamepad Start did not focus Continue on entering the pause menu.");
         PressJoypad(JoyButton.DpadDown);
@@ -156,7 +157,7 @@ public partial class PatrolPauseTest : AsyncSceneTest
         await ChangePreviewScale();
         await CheckFrozen(coast, "Settings after render scale change");
         await Click(Settings.GetNode<Button>("%Cancel"));
-        Require(MenuVisible && !Settings.Visible && !Root.Disable3D && Root.GetCamera3D() == Player.Lens,
+        Require(MenuVisible && !Settings.Visible && Root.Disable3D && Root.GetCamera3D() == Player.Lens,
             "Cancel from settings did not restore the menu and player view.");
         Require(Root.Scaling3DScale == originalScale, "Cancel did not restore the original render scale.");
         await CheckFrozen(coast, "Returned from settings");
@@ -166,25 +167,19 @@ public partial class PatrolPauseTest : AsyncSceneTest
 
     private async Task ChangePreviewScale()
     {
-        var tabs = Settings.GetNode<TabContainer>("%Pages");
-        var tabBar = tabs.GetTabBar();
-        await Click(tabBar, tabBar.GetTabRect(QualityTab).GetCenter());
-        Require(tabs.CurrentTab == QualityTab, "The quality tab did not open.");
-        var scale = tabs.GetTabControl(QualityTab).GetNode<OptionButton>("%RenderScale");
+        Settings.SelectPage(SettingsPanel.Page.Quality);
+        var scale = Settings.GetPage<QualitySettingsPage>(SettingsPanel.Page.Quality).GetNode<SettingsChoice>("%RenderScale");
         float previous = Root.Scaling3DScale;
-        int next = scale.Selected == 0 ? 1 : scale.Selected - 1;
-        await Click(scale);
-        var popup = scale.GetPopup();
-        Require(popup.Visible, "The render scale choices did not open.");
         await ToSignal(this, SignalName.ProcessFrame);
-        popup.SetFocusedItem(next);
-        SetInputKey(Key.Enter, true);
-        SetInputKey(Key.Enter, false);
+        int next = (scale.SelectedIndex + 1) % scale.OptionCount;
+        await Click(scale.GetNode<Button>("Next"));
         var preview = Settings.GetNode<SubViewport>("%PreviewViewport");
-        Require(scale.Selected == next && Root.Scaling3DScale != previous && preview.Scaling3DScale == Root.Scaling3DScale &&
-            preview.RenderTargetUpdateMode != SubViewport.UpdateMode.Disabled && !preview.Disable3D,
+        Require(scale.SelectedIndex == next && Root.Scaling3DScale != previous && preview.Scaling3DScale == Root.Scaling3DScale &&
+            !preview.Disable3D,
             "The new render scale did not reach the running settings preview.");
     }
+
+    private Task WaitForPauseMenu() => WaitFor(() => MenuVisible, "Capture did not expose the pause menu.");
 
     private async Task CheckFocusLoss()
     {
@@ -196,6 +191,7 @@ public partial class PatrolPauseTest : AsyncSceneTest
         Require(!Paused && !MenuVisible && Root.GetCamera3D() == Player.Lens, "Focusing patrol did not restore the helm view.");
         await CheckFirstResumedClock(coast);
         Press(Key.Escape);
+        await WaitForPauseMenu();
         coast = ReadSample();
         Root.EmitSignal(Window.SignalName.FocusExited);
         await CheckFrozen(coast, "Unfocused menu");
@@ -223,6 +219,7 @@ public partial class PatrolPauseTest : AsyncSceneTest
             "Debug did not advance all live clocks and the unpowered hull.");
         await ChangeDebugRate();
         Press(Key.Escape);
+        await WaitForPauseMenu();
         Require(MenuVisible && !dock.IsVisibleInTree() && Root.GetCamera3D() == Player.Lens,
             "Closing debug did not recover the source pause menu and camera.");
         var frozen = ReadSample();
@@ -252,6 +249,17 @@ public partial class PatrolPauseTest : AsyncSceneTest
         await CheckFirstResumedClock(swimmer);
         await HoldUntil(Key.Q, () => Player.CurrentMedium == SurveyWalker.Medium.Diving &&
             Player.GlobalPosition.DistanceTo(swimmer.Feet) > MinimumResumedTravel, "Continuing did not let the swimmer dive.");
+        await CheckDivePause();
+    }
+
+    private async Task CheckDivePause()
+    {
+        var diver = ReadSample();
+        Press(Key.Escape);
+        await WaitForPauseMenu();
+        await CheckFrozen(diver, "Fully submerged pause");
+        Press(Key.Escape);
+        Require(!Paused && !MenuVisible, "Leaving an underwater pause did not resume the simulation.");
     }
 
     private async Task EnterWater()

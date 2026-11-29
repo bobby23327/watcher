@@ -46,7 +46,8 @@ internal partial class NarrativeOverlay : Control
 
     internal void ApplyAppearance(bool motion, bool stableText, float inkOpacity)
     {
-        ValidateUnitInterval(inkOpacity, nameof(inkOpacity));
+        if (!float.IsFinite(inkOpacity) || inkOpacity < UiPreferences.MinInkOpacity || inkOpacity > UiPreferences.MaxInkOpacity)
+            throw new ArgumentOutOfRangeException(nameof(inkOpacity), inkOpacity, "Ink opacity must be within the settings range.");
         if (_motion == motion && _stableText == stableText && _inkOpacity == inkOpacity) return;
         _motion = motion;
         _stableText = stableText;
@@ -74,18 +75,21 @@ internal partial class NarrativeOverlay : Control
         RequireMaterials();
         ArgumentException.ThrowIfNullOrWhiteSpace(speaker);
         ArgumentException.ThrowIfNullOrWhiteSpace(text);
-        ValidateUnitInterval(integrity, nameof(integrity));
+        SetSignalIntegrity(integrity);
         bool wordsChanged = _speaker != speaker || _caption != text;
-        bool integrityChanged = _integrity != integrity;
         _speaker = speaker;
         _caption = text;
-        _integrity = integrity;
         if (wordsChanged) Refresh();
-        else if (integrityChanged && _shown == Content.Caption)
-        {
-            UpdateWeatherUniforms();
-            UpdateTextDrift();
-        }
+    }
+
+    internal void SetSignalIntegrity(float integrity)
+    {
+        ValidateUnitInterval(integrity, nameof(integrity));
+        if (_integrity == integrity) return;
+        _integrity = integrity;
+        if (_shown != Content.Caption) return;
+        UpdateSignalUniforms();
+        UpdateTextDrift();
     }
 
     internal void ClearCaption()

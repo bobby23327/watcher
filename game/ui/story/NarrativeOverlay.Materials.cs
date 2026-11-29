@@ -46,22 +46,26 @@ internal partial class NarrativeOverlay
             _captionMaterial.SetShaderParameter(DisturbanceUniform, 0f);
             return;
         }
+        _signalMaterial.SetShaderParameter(VoltageSagUniform, _motion ? _voltageSag : 0f);
+        UpdateSignalUniforms();
+    }
+
+    private void UpdateSignalUniforms()
+    {
         float disturbance = _motion ? (1f - _integrity) * (_stableText ? StableSignalDisturbance : 1f) : 0f;
         _captionMaterial.SetShaderParameter(DisturbanceUniform, disturbance);
         _signalMaterial.SetShaderParameter(IntegrityUniform, _integrity);
-        _signalMaterial.SetShaderParameter(VoltageSagUniform, _voltageSag);
     }
 
     private void UpdateInk()
     {
         float reveal = _motion ? Mathf.SmoothStep(0f, RevealSeconds, _timeVisible) : 1f;
-        float opacity = _inkOpacity;
         if (_shown == Content.Note)
         {
-            if (_motion) opacity *= Mathf.SmoothStep(0f, NoteRecedeSeconds, _noteRemaining);
-            WriteInk(_edgeMaterial, reveal, opacity);
+            if (_motion) reveal *= Mathf.SmoothStep(0f, NoteRecedeSeconds, _noteRemaining);
+            WriteInk(_edgeMaterial, reveal, _inkOpacity);
         }
-        WriteInk(_captionMaterial, reveal, opacity);
+        WriteInk(_captionMaterial, reveal, _inkOpacity);
         UpdateTextDrift();
     }
 

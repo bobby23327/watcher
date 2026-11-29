@@ -9,9 +9,10 @@ public partial class LighthousePreview : SubViewport
 
     private TextureRect _surface;
     private Window _window;
+    private WatchStation _station;
     private ObservationPoint _point;
     private Camera3D _source, _lens;
-    private bool _open;
+    private bool _open, _waitingForLandmark;
     private int _framesRemaining;
 
     public override void _Ready()
@@ -23,6 +24,7 @@ public partial class LighthousePreview : SubViewport
         _window = GetWindow();
         _window.SizeChanged += ResizePreview;
         _window.OutputMaxLinearValueChanged += OutputChanged;
+        SetProcess(false);
     }
 
     public override void _ExitTree()
@@ -36,13 +38,14 @@ public partial class LighthousePreview : SubViewport
         if (IsInstanceValid(_surface)) _surface.Resized -= ResizePreview;
     }
 
-    internal void Bind(ObservationPoint point, Camera3D source, Compositor compositor)
+    internal void Bind(ObservationPoint point, Camera3D source, Compositor compositor, WatchStation station)
     {
         ArgumentNullException.ThrowIfNull(point);
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(compositor);
         _point = point;
         _source = source;
+        _station = station ?? throw new ArgumentNullException(nameof(station));
         _lens.Compositor = compositor;
     }
 
@@ -59,6 +62,10 @@ public partial class LighthousePreview : SubViewport
         _open = true;
         ResizePreview();
         Refresh();
+        if (_station.Beacon != null) return;
+        _waitingForLandmark = true;
+        _station.SummitLoaded += LandmarkReady;
+        SetProcess(true);
     }
 
     internal void RefreshQuality(bool sceneQualityChanged)
@@ -70,8 +77,26 @@ public partial class LighthousePreview : SubViewport
     internal void StopPreview()
     {
         _open = false;
+        StopLandmarkLoad();
         if (_framesRemaining > 0) FinishRefresh();
         if (Size != InactiveSize) Size = InactiveSize;
+    }
+
+    // The player simulation stays paused while the observation view requests its own landmark.
+    public override void _Process(double delta) => _station.AdvanceSummitPreview();
+
+    private void LandmarkReady()
+    {
+        StopLandmarkLoad();
+        Refresh();
+    }
+
+    private void StopLandmarkLoad()
+    {
+        if (!_waitingForLandmark) return;
+        _waitingForLandmark = false;
+        SetProcess(false);
+        _station.SummitLoaded -= LandmarkReady;
     }
 
     private bool SyncQuality()
