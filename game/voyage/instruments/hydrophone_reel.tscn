@@ -1,0 +1,167 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://game/voyage/instruments/HydrophoneReel.cs" id="reel"]
+[ext_resource type="Material" path="res://game/voyage/boat/fitting_hardware.tres" id="steel"]
+[ext_resource type="Material" path="res://game/voyage/boat/fitting_brass.tres" id="brass"]
+[ext_resource type="Material" path="res://game/voyage/boat/cabin_teal.tres" id="teal"]
+
+[sub_resource type="StandardMaterial3D" id="LeadRubber"]
+albedo_color = Color(0.28, 0.20, 0.10, 1)
+roughness = 0.68
+
+[sub_resource type="StandardMaterial3D" id="ProbeEnamel"]
+albedo_color = Color(0.71, 0.35, 0.091, 1)
+metallic = 0.28
+roughness = 0.55
+
+[sub_resource type="BoxMesh" id="BedPlate"]
+material = ExtResource("steel")
+size = Vector3(0.178, 0.029, 0.174)
+
+[sub_resource type="BoxMesh" id="BearingStand"]
+material = ExtResource("teal")
+size = Vector3(0.113, 0.097, 0.022)
+
+[sub_resource type="BoxMesh" id="Outrigger"]
+material = ExtResource("steel")
+size = Vector3(0.248, 0.037, 0.043)
+
+[sub_resource type="CylinderMesh" id="Drum"]
+material = SubResource("LeadRubber")
+top_radius = 0.071
+bottom_radius = 0.071
+height = 0.090
+radial_segments = 24
+rings = 0
+
+[sub_resource type="CylinderMesh" id="Flange"]
+material = ExtResource("steel")
+top_radius = 0.082
+bottom_radius = 0.082
+height = 0.011
+radial_segments = 24
+rings = 0
+
+[sub_resource type="CylinderMesh" id="Axle"]
+material = ExtResource("brass")
+top_radius = 0.019
+bottom_radius = 0.019
+height = 0.154
+radial_segments = 12
+rings = 0
+
+[sub_resource type="BoxMesh" id="Crank"]
+material = ExtResource("brass")
+size = Vector3(0.013, 0.064, 0.013)
+
+[sub_resource type="CylinderMesh" id="CrankGrip"]
+material = SubResource("LeadRubber")
+top_radius = 0.012
+bottom_radius = 0.012
+height = 0.035
+radial_segments = 12
+rings = 0
+
+[sub_resource type="TorusMesh" id="EyeRing"]
+material = ExtResource("brass")
+inner_radius = 0.012
+outer_radius = 0.025
+rings = 24
+ring_segments = 8
+
+[sub_resource type="CylinderMesh" id="Wire"]
+material = SubResource("LeadRubber")
+top_radius = 0.005
+bottom_radius = 0.005
+height = 1.0
+radial_segments = 8
+rings = 0
+
+[sub_resource type="CapsuleMesh" id="ProbeHousing"]
+material = SubResource("ProbeEnamel")
+radius = 0.022
+height = 0.104
+radial_segments = 16
+rings = 5
+
+[sub_resource type="CylinderMesh" id="ProbeCollar"]
+material = ExtResource("steel")
+top_radius = 0.023
+bottom_radius = 0.023
+height = 0.023
+radial_segments = 16
+rings = 0
+
+[node name="HydrophoneReel" type="Node3D"]
+script = ExtResource("reel")
+
+[node name="BedPlate" type="MeshInstance3D" parent="."]
+mesh = SubResource("BedPlate")
+
+[node name="ForwardStand" type="MeshInstance3D" parent="."]
+position = Vector3(0, 0.058, -0.065)
+mesh = SubResource("BearingStand")
+
+[node name="AftStand" type="MeshInstance3D" parent="."]
+position = Vector3(0, 0.058, 0.065)
+mesh = SubResource("BearingStand")
+
+[node name="Spool" type="Node3D" parent="."]
+position = Vector3(0, 0.106, 0)
+
+[node name="Drum" type="MeshInstance3D" parent="Spool"]
+rotation = Vector3(1.5707963, 0, 0)
+mesh = SubResource("Drum")
+
+[node name="ForwardFlange" type="MeshInstance3D" parent="Spool"]
+position = Vector3(0, 0, -0.050)
+rotation = Vector3(1.5707963, 0, 0)
+mesh = SubResource("Flange")
+
+[node name="AftFlange" type="MeshInstance3D" parent="Spool"]
+position = Vector3(0, 0, 0.050)
+rotation = Vector3(1.5707963, 0, 0)
+mesh = SubResource("Flange")
+
+[node name="Axle" type="MeshInstance3D" parent="Spool"]
+rotation = Vector3(1.5707963, 0, 0)
+mesh = SubResource("Axle")
+
+[node name="Crank" type="MeshInstance3D" parent="Spool"]
+position = Vector3(0, 0.029, 0.079)
+mesh = SubResource("Crank")
+
+[node name="Grip" type="MeshInstance3D" parent="Spool"]
+position = Vector3(0, 0.061, 0.097)
+rotation = Vector3(1.5707963, 0, 0)
+mesh = SubResource("CrankGrip")
+
+[node name="Outrigger" type="MeshInstance3D" parent="."]
+position = Vector3(-0.126, 0.049, 0)
+mesh = SubResource("Outrigger")
+
+[node name="WireGuide" type="MeshInstance3D" parent="."]
+position = Vector3(-0.169, 0.079, 0)
+rotation = Vector3(0, 0, -1.399)
+scale = Vector3(1, 0.207, 1)
+mesh = SubResource("Wire")
+
+[node name="Fairlead" type="MeshInstance3D" parent="."]
+position = Vector3(-0.272, 0.061, 0)
+mesh = SubResource("EyeRing")
+
+[node name="Lead" type="MeshInstance3D" parent="."]
+position = Vector3(-0.272, 0.0285, 0)
+scale = Vector3(1, 0.065, 1)
+mesh = SubResource("Wire")
+
+[node name="Probe" type="Node3D" parent="."]
+position = Vector3(-0.272, -0.004, 0)
+
+[node name="Housing" type="MeshInstance3D" parent="Probe"]
+position = Vector3(0, -0.044, 0)
+mesh = SubResource("ProbeHousing")
+
+[node name="Collar" type="MeshInstance3D" parent="Probe"]
+position = Vector3(0, -0.055, 0)
+mesh = SubResource("ProbeCollar")

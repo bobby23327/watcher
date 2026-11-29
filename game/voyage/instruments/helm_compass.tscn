@@ -1,0 +1,95 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://game/voyage/instruments/HelmCompass.cs" id="compass"]
+[ext_resource type="Material" path="res://game/voyage/boat/fitting_brass.tres" id="brass"]
+[ext_resource type="Material" path="res://game/voyage/boat/instrument_steel.tres" id="steel"]
+[ext_resource type="Texture2D" path="res://game/voyage/instruments/compass_card.svg" id="card"]
+
+[sub_resource type="BoxMesh" id="Foot"]
+material = ExtResource("steel")
+size = Vector3(0.117, 0.030, 0.075)
+
+[sub_resource type="CylinderMesh" id="Binnacle"]
+material = ExtResource("steel")
+top_radius = 0.097
+bottom_radius = 0.083
+height = 0.061
+radial_segments = 48
+rings = 0
+
+[sub_resource type="TorusMesh" id="Bezel"]
+material = ExtResource("brass")
+inner_radius = 0.084
+outer_radius = 0.097
+rings = 48
+ring_segments = 12
+
+[sub_resource type="StandardMaterial3D" id="CardInk"]
+transparency = 2
+albedo_texture = ExtResource("card")
+roughness = 0.91
+emission_enabled = true
+emission_energy_multiplier = 0.25
+emission_texture = ExtResource("card")
+texture_filter = 5
+
+[sub_resource type="QuadMesh" id="CardFace"]
+material = SubResource("CardInk")
+size = Vector2(0.174, 0.174)
+
+[sub_resource type="StandardMaterial3D" id="CoverGlass"]
+transparency = 1
+albedo_color = Color(0.76, 0.88, 0.85, 0.042)
+roughness = 0.25
+metallic_specular = 0.36
+
+[sub_resource type="SphereMesh" id="Lens"]
+material = SubResource("CoverGlass")
+radius = 0.084
+height = 0.029
+radial_segments = 48
+rings = 8
+is_hemisphere = true
+
+[sub_resource type="StandardMaterial3D" id="IndexPaint"]
+albedo_color = Color(0.84, 0.31, 0.15, 1)
+roughness = 0.71
+emission_enabled = true
+emission = Color(1, 0.32, 0.09, 1)
+emission_energy_multiplier = 0.21
+
+[sub_resource type="BoxMesh" id="IndexLine"]
+material = SubResource("IndexPaint")
+size = Vector3(0.0036, 0.015, 0.002)
+
+[node name="HelmCompass" type="Node3D"]
+script = ExtResource("compass")
+
+[node name="Foot" type="MeshInstance3D" parent="."]
+position = Vector3(0, -0.075, -0.034)
+mesh = SubResource("Foot")
+
+[node name="Binnacle" type="MeshInstance3D" parent="."]
+position = Vector3(0, 0, -0.034)
+rotation = Vector3(1.5707963, 0, 0)
+mesh = SubResource("Binnacle")
+
+[node name="Bezel" type="MeshInstance3D" parent="."]
+position = Vector3(0, 0, 0.001)
+rotation = Vector3(1.5707963, 0, 0)
+mesh = SubResource("Bezel")
+
+[node name="Card" type="MeshInstance3D" parent="."]
+position = Vector3(0, 0, -0.001)
+cast_shadow = 0
+mesh = SubResource("CardFace")
+
+[node name="Glass" type="MeshInstance3D" parent="."]
+position = Vector3(0, 0, 0.001)
+rotation = Vector3(1.5707963, 0, 0)
+cast_shadow = 0
+mesh = SubResource("Lens")
+
+[node name="LubberLine" type="MeshInstance3D" parent="."]
+position = Vector3(0, 0.081, 0.008)
+mesh = SubResource("IndexLine")

@@ -1,0 +1,69 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="704" viewBox="0 0 1024 704">
+  <defs>
+    <linearGradient id="paper" x2=".78" y2="1">
+      <stop stop-color="#eae0be"/>
+      <stop offset=".64" stop-color="#e0d6b8"/>
+      <stop offset="1" stop-color="#c9bc96"/>
+    </linearGradient>
+    <linearGradient id="sea" x1="0" y1="0" x2=".91" y2=".57">
+      <stop stop-color="#b9cab8"/>
+      <stop offset="1" stop-color="#d5d4b4"/>
+    </linearGradient>
+  </defs>
+  <rect width="1024" height="704" fill="url(#paper)"/>
+  <rect x="16" y="16" width="992" height="672" fill="none" stroke="#76826c" stroke-width="3"/>
+  <rect x="26" y="26" width="612" height="652" fill="url(#sea)" stroke="#65766a" stroke-width="2"/>
+  <path d="M648 26v652M654 130h330M654 146h330" fill="none" stroke="#79856e" stroke-width="2"/>
+  <path d="M40 128h584m-584 72h584m-584 72h584m-584 73h584m-584 72h584m-584 72h584m-584 72h584m-584 73h584
+           M109 40v624m72-624v624m72-624v624m72-624v624m72-624v624m72-624v624m72-624v624m72-624v624"
+        fill="none" stroke="#637b6f" stroke-opacity=".30" stroke-width="1.8"/>
+  <!-- North-up chart coordinates from the North Reach buoy layout and coastal outlines. -->
+  <g transform="translate(325 128) scale(.289)">
+    <g fill="#91a384" stroke="#5c7159" stroke-width="6">
+      <polygon points="-109.75,23.25 -105.5,20.25 -108.5,-6 -97.5,-13.75 -96,-30.5 -73.5,-43.25 -49,-41.75 -36.25,-32.5 -1.5,-26 18,-3.25 17.75,8.75 -1.5,19.25 6.5,39.75 -17,48 -43.5,47.5 -60.25,39.75 -86,43 -94.5,33.5 -92.75,25 -103,30.25"/>
+      <polygon points="-27.5,-72.75 7.75,-117.25 34.75,-122 39.75,-116.25 29,-113.25 34,-106.75 52.5,-115.25 48.5,-121 59,-120.5 84.75,-111.25 95.75,-97 101.25,-56.75 75,-45.75 72,-39.25 61.75,-43.25 62.5,-38 19.5,-36.75 -24.5,-57.5"/>
+    </g>
+    <g transform="translate(0 1660)">
+      <polygon points="0,-128 37.01,-138.13 75.5,-130.77 95.46,-95.46 130.77,-75.5 121.71,-32.61 143,0 132.33,35.46 135.1,78 122.18,93.75 107.48,107.48 34.68,129.43 0,152 -75,129.9 -133.37,77 -147,0 -141.99,-38.05 -116.05,-67 -106.77,-106.77 -55.87,-134.89 -37.01,-138.13" transform="scale(1.22)"
+               fill="#b8a677" stroke="#978960" stroke-width="4"/>
+      <polygon points="0,-128 37.01,-138.13 75.5,-130.77 95.46,-95.46 130.77,-75.5 121.71,-32.61 143,0 132.33,35.46 135.1,78 122.18,93.75 107.48,107.48 34.68,129.43 0,152 -75,129.9 -133.37,77 -147,0 -141.99,-38.05 -116.05,-67 -106.77,-106.77 -55.87,-134.89 -37.01,-138.13" fill="#91a384" stroke="#5c7159" stroke-width="6"/>
+    </g>
+    <path d="M-4 170L12 1320" fill="none" stroke="#526f65"
+          stroke-width="7" stroke-linecap="round" stroke-dasharray="20 15"/>
+    <path fill="#4e8c75" fill-opacity=".43" d="M-35 622l18 69 39 67 57 67 32-18-46-79-47-68-2-40z"/>
+    <path d="M-8 625L3 676 42 742 90.79 801.30" fill="none" stroke="#227459" stroke-width="8"
+          stroke-linecap="round" stroke-linejoin="round"/>
+    <g fill="#456d57">
+      <path d="M71.99 456.50l15 0-7.5-17z" transform="translate(-7.5 5)"/>
+      <path d="M-53.99 745.81l15 0-7.5-17z" transform="translate(-7.5 5)"/>
+      <path d="M87.99 1031.39l15 0-7.5-17z" transform="translate(-7.5 5)"/>
+      <path d="M-51.99 1320.89l15 0-7.5-17z" transform="translate(-7.5 5)"/>
+    </g>
+    <circle cx="-3.67" cy="1507.71" r="10" fill="#a16c3d"/>
+    <circle cx="-42" cy="55" r="11" fill="#6a5742"/>
+    <circle cx="5.8" cy="1522" r="11" fill="#6a5742"/>
+    <circle cx="90.79" cy="801.30" r="18" fill="#edd9a7" stroke="#a35032" stroke-width="7"/>
+    <circle cx="90.79" cy="801.30" r="6.5" fill="#a35032"/>
+  </g>
+  <g stroke="#687a67" stroke-width="2" fill="none">
+    <path d="M343 111l48-9m-30 496 44 18m-216-82 83 34 10 12"/>
+    <circle cx="351.24" cy="359.58" r="15" stroke="#a35032" stroke-dasharray="3 4"/>
+    <path d="M366.24 359.58H638m16 0 18 14" stroke-dasharray="6 5"/>
+  </g>
+  <path d="m98 94-8 21 8-5 8 5z" fill="#506e61"/>
+  <path d="M55 650h73m-73-5v10m37-8v6m36-8v10" fill="none" stroke="#5c7362" stroke-width="2"/>
+  <rect x="672" y="310" width="300" height="225" fill="url(#sea)" stroke="#65766a" stroke-width="2"/>
+  <g transform="translate(804 -213) scale(.88)">
+    <path d="M-149 700h338m-338 100h338m-219-100v149m100-254v254m100-254v254"
+          fill="none" stroke="#637b6f" stroke-opacity=".30" stroke-width="2"/>
+    <path d="M2 596L4 850" fill="none" stroke="#526f65" stroke-width="4" stroke-dasharray="12 10"/>
+    <path fill="#528971" fill-opacity=".46" d="M-35 622l18 69 39 67 57 67 32-18-46-79-47-68-2-40z"/>
+    <path d="M-8 625L3 676 42 742 90.79 801.30" fill="none" stroke="#227459" stroke-width="6"
+          stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="m39 720 9 31-28-18 14 2z" fill="#227459"/>
+    <path d="m-64 750 20 0-10-20z" fill="#456d57"/>
+    <circle cx="90.79" cy="801.30" r="11" fill="#edd9a7" stroke="#a35032" stroke-width="4"/>
+    <circle cx="90.79" cy="801.30" r="4" fill="#a35032"/>
+  </g>
+  <path d="M42 456h576m40 0h13m303 0h19" fill="none" stroke="#fbf1d6" stroke-opacity=".25" stroke-width="2"/>
+</svg>

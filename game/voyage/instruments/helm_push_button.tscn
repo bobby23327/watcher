@@ -42,7 +42,7 @@ mesh = SubResource("Cap")
 [node name="Icon" type="Sprite3D" parent="Cap"]
 position = Vector3(-0.011, 0, 0.0106)
 texture = ExtResource("icons")
-hframes = 3
+hframes = 4
 pixel_size = 0.00062
 double_sided = false
 cast_shadow = 0

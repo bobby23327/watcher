@@ -1,0 +1,82 @@
+[gd_scene format=3]
+
+[ext_resource type="Shader" path="res://game/voyage/boat/painted_fitting.gdshader" id="finish"]
+[ext_resource type="Texture2D" path="res://world/harbour/materials/ochre.png" id="paint"]
+[ext_resource type="Material" path="res://game/voyage/boat/fitting_brass.tres" id="brass"]
+[ext_resource type="Material" path="res://game/voyage/boat/fitting_hardware.tres" id="steel"]
+
+[sub_resource type="ShaderMaterial" id="FloatPaint"]
+shader = ExtResource("finish")
+shader_parameter/pigment_map = ExtResource("paint")
+shader_parameter/pigment_tint = Color(1.0, 0.71, 0.44, 1)
+shader_parameter/roughness = 0.63
+shader_parameter/metallic = 0.22
+shader_parameter/brush_tile_m = 0.13
+
+[sub_resource type="StandardMaterial3D" id="SealTape"]
+albedo_color = Color(0.78, 0.74, 0.54, 1)
+roughness = 0.86
+
+[sub_resource type="CylinderMesh" id="Body"]
+material = SubResource("FloatPaint")
+top_radius = 0.041
+bottom_radius = 0.038
+height = 0.177
+radial_segments = 24
+rings = 0
+
+[sub_resource type="CylinderMesh" id="Plug"]
+material = ExtResource("brass")
+top_radius = 0.036
+bottom_radius = 0.043
+height = 0.022
+radial_segments = 24
+rings = 0
+
+[sub_resource type="CylinderMesh" id="Bottom"]
+material = ExtResource("steel")
+top_radius = 0.040
+bottom_radius = 0.034
+height = 0.016
+radial_segments = 24
+rings = 0
+
+[sub_resource type="CylinderMesh" id="Seal"]
+material = SubResource("SealTape")
+top_radius = 0.042
+bottom_radius = 0.041
+height = 0.013
+radial_segments = 24
+rings = 0
+
+[sub_resource type="TorusMesh" id="Eye"]
+material = ExtResource("brass")
+inner_radius = 0.009
+outer_radius = 0.017
+rings = 24
+ring_segments = 8
+
+[node name="DriftCanister" type="Node3D"]
+
+[node name="EnamelBody" type="MeshInstance3D" parent="."]
+rotation = Vector3(1.5707963, 0, 0)
+mesh = SubResource("Body")
+
+[node name="EndCap" type="MeshInstance3D" parent="."]
+position = Vector3(0, 0, 0.093)
+rotation = Vector3(1.5707963, 0, 0)
+mesh = SubResource("Plug")
+
+[node name="EndEye" type="MeshInstance3D" parent="."]
+position = Vector3(0, 0, 0.117)
+mesh = SubResource("Eye")
+
+[node name="Heel" type="MeshInstance3D" parent="."]
+position = Vector3(0, 0, -0.092)
+rotation = Vector3(1.5707963, 0, 0)
+mesh = SubResource("Bottom")
+
+[node name="Seal" type="MeshInstance3D" parent="."]
+position = Vector3(0, 0, 0.076)
+rotation = Vector3(1.5707963, 0, 0)
+mesh = SubResource("Seal")
