@@ -216,8 +216,11 @@ class Arm:
     def sleeve_skin(self, station, amount):
         bend = smooth(-.381, -.149, station)
         roll = smooth(-.171, -.055, station)
+        # Keep the wrist opening rigid while spreading flex into the distal sleeve.
+        cuff = smooth(-.112, -.038, station)
         return {"Chest": 1-amount, "Arm"+self.side: amount*(1-bend),
-                "Forearm"+self.side: amount*bend*(1-roll), "ForearmTwist"+self.side: amount*bend*roll}
+                "Forearm"+self.side: amount*bend*(1-roll)*(1-cuff),
+                "ForearmTwist"+self.side: amount*bend*roll*(1-cuff), "Hand"+self.side: amount*bend*cuff}
 
 
 def component_fit(group, points, arms):

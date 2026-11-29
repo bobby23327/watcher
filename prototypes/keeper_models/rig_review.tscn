@@ -12,6 +12,33 @@ ambient_light_source = 2
 ambient_light_color = Color(0.92, 0.96, 1, 1)
 ambient_light_energy = 0.76
 
+[sub_resource type="Shader" id="DeckShader"]
+code = "shader_type spatial;
+
+uniform float step_length = 0.56;
+varying vec2 deck_position;
+
+void vertex() {
+	deck_position = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xz;
+}
+
+void fragment() {
+	float seam = abs(fract(deck_position.y / step_length + 0.5) - 0.5) * step_length;
+	float edge = abs(abs(deck_position.x) - 0.62);
+	float distance_to_mark = min(seam, edge);
+	float pixel = fwidth(distance_to_mark);
+	float marks = 1.0 - smoothstep(0.004, 0.004 + pixel, distance_to_mark);
+	ALBEDO = mix(vec3(0.047, 0.057, 0.068), vec3(0.085, 0.104, 0.122), marks);
+	ROUGHNESS = 0.92;
+}
+"
+
+[sub_resource type="ShaderMaterial" id="DeckMaterial"]
+shader = SubResource("DeckShader")
+
+[sub_resource type="PlaneMesh" id="DeckMesh"]
+size = Vector2(12, 12)
+
 [node name="KeeperRigReview" type="Node3D"]
 script = ExtResource("review")
 
@@ -22,6 +49,8 @@ environment = SubResource("Lighting")
 rotation = Vector3(-0.68, 2.64, 0)
 light_color = Color(1, 0.94, 0.84, 1)
 light_energy = 1.24
+shadow_enabled = true
+directional_shadow_max_distance = 8.0
 
 [node name="Fill" type="DirectionalLight3D" parent="."]
 rotation = Vector3(-0.42, -0.76, 0)
@@ -34,6 +63,13 @@ projection = 1
 size = 1.96
 near = 0.002
 far = 16.0
+
+[node name="Deck" type="MeshInstance3D" parent="."]
+visible = false
+position = Vector3(0, -0.0005, 0)
+material_override = SubResource("DeckMaterial")
+cast_shadow = 0
+mesh = SubResource("DeckMesh")
 
 [node name="Keeper" parent="." instance=ExtResource("keeper")]
 
