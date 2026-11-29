@@ -15,7 +15,7 @@
 
 | 视觉来源 | 数据与画法 |
 | --- | --- |
-| 开阔海面形体 | 两个天气涌源共用长涌带（默认域 512 m，可选 384 m），80 m 带提供局地风浪，24 m 和 8 m 带补上短风浪与细浪。四带各自做 64² IFFT，按波时 12 Hz 发布同一对快照。船体、浮标、水线及破浪读同一波面。换风时旧浪衰减，新浪按风向和风区增长。[天气涌源](../../world/weather/OffshoreSwellHistory.cs) · [四带发布](../../world/weather/FftSea.cs) · [可编辑波谱](../../world/weather/processes/swell/four_band_sea.tres) |
+| 开阔海面形体 | 两个天气涌源共用长涌带（默认域 512 m，可选 384 m），80 m 带提供局地风浪。正式场景以 20.5 m 和 6.75 m 的两个域叠加短风浪和细浪。四带各自做 64² IFFT，按波时 12 Hz 发布同一对快照。船体、浮标、水线及破浪读同一波面。换风时旧浪衰减，新浪按风向和风区增长。[天气涌源](../../world/weather/OffshoreSwellHistory.cs) · [四带发布](../../world/weather/FftSea.cs) · [可编辑波谱](../../world/weather/processes/swell/four_band_sea.tres) |
 | 岛近处波形 | 烘焙海床深度、岸坡与模型挡浪场控制浅化、折射、背侧波幅和反射。普通碎浪的浪身、白沫由主海面绘制，沙面材质处理上冲。`ShoreBreakerChart` 沿等相位线生成连续的浪脊条带与着岸泡源；强浪另用 `BeachRollers` MultiMesh 绘制翻卷水唇与落水。风浪卷尖由 `CrestFronts` 追踪，岩壁使用切片水线。[测深](../../world/weather/CoastalBathymetry.cs) · [挡浪](../../world/weather/SwellShelterField.cs) · [卷浪条带](../../world/weather/ShoreBreakerChart.cs) · [翻卷着色](../../world/weather/beach_roller.gdshader) · [实录与回归](../tasks/storm-shore.md) |
 | 波面细节及散射 | 主海面用位移后的位置计算入水吸收和出水消光，以天光、太阳和云影驱动解析单次散射。光程来自受校验的屏幕深度或烘焙海床，入水方向按局地太阳透过率插值。泡沫和夹气沿实际波形分布，背光薄浪峰另有透光。FFT 坡度和风纹的未解析方差并入 GGX 粗糙度，粗糙度同时调节掠射菲涅耳。远处深水趋向散射极限并与天空地平线色融合。[主海面着色器](../../world/weather/ocean.gdshader) · [风纹法线](../../world/weather/wind_sea_face.gdshaderinc) · [海面直射光](../../world/weather/sea_cloud_light.gdshaderinc) · [水体散射](../../world/weather/sea_scattering.gdshaderinc) |
 | 白沫与泡沫保存 | 新生破浪白核、溶入水体的气泡、表面薄膜、轨迹残泡、风列白沫和回流细丝各有贡献。`FoamTransport` 的历史场使白沫随水漂移和衰减，局部岸浪追加源项。近处保留泡核遮阳、溶解泡视差和细丝，远处用像素覆盖近似抑制闪烁；异常静海压低破浪、风纹和泡沫。[海面光学](../../world/weather/ocean.gdshader) · [泡沫历史](../../world/weather/FoamTransport.cs) · [风浪白沫细节](../tasks/storm-foam-optics.md) |
@@ -37,7 +37,9 @@
 
 `WaveProfile.Chop` 和 `Ripple` 的 `DomainMeters` 决定一张 64² 海谱图覆盖的海面宽度，每格为域长除以 64。`PeakWavelengthMeters` 指定选频窗和空间滤波的参考波长。两个参数各自填 0 时沿用该带默认值，短浪为 24 米域、4 米参考波长，细浪为 8 米域、1.4 米参考波长。风区与水深也会影响实际能量峰。水线、白沫和岸击共用这组物理尺度。[短浪参数](../../world/weather/processes/WindWaveBandProfile.cs)
 
-海面场景的 `WaveProfile` 可分别设置长涌、风浪、短浪和细浪的贡献，海岸坐标两轴的水平位移也可独立缩放。两个新带可分别编辑主风区、有效水深、交叉谱方向和风区比例、谱峰增强、短波截止、成组强弱、相位扭曲和随向平移的高度细纹。峰长约 4 米和 1.4 米，默认 RMS 增益为 80 米带的 0.24 和 0.08。频率循环周期为 0 时连续传播，固定谱力下可用正周期制作回放。[资源接口](../../world/weather/processes/SeaWaveProfile.cs) · [谱参数](../../world/weather/processes/WindWaveBandProfile.cs)
+正式场景为短风浪和细浪分别指定 3.05 m、1.18 m 参考波长，风区为 2,000 m、340 m，贡献为 1.12、1.17。短浪在长涌两侧产生更多相互错开的脊线。可在 `WaveProfile` 独立调整各带贡献、交叉来向、成组强弱与空间扭曲。频率循环周期为 0 时连续传播，固定谱力下可用正周期制作回放。[正式海谱](../../world/weather/processes/swell/four_band_sea.tres) · [测得的浪峰数量](../tasks/ink-wavelets.md)
+
+近景细浪用两张透明的四格水墨切图描出勾线与淡染。两层颜料密度烘在同一张纹理里，一次读取即可让细笔跟着真实短浪的高度与坡面变化，淡墨调节水色，亮笔随天光和反光显现。画幅按海图坐标错位分布，随 14–34 m 视距渐退，笔画小到难以占满一个像素时也会淡出。表面材质的 `wavelet_ink_strength` 可从 0 调到 1，正式值为 0.82。[勾线原图](../../world/weather/ink_wavelets/brush_lines.png) · [淡染原图](../../world/weather/ink_wavelets/dilute_wash.png) · [笔触着色](../../world/weather/wavelet_ink.gdshaderinc)
 
 航行镜头周围有 **48 米**和 **240 米**两张 192² 残泡图，分别按 **0.25 米**和 **1.25 米**海图格滚动。两域按环境时间 12 Hz 读取 FFT 挤压、坡度和卷浪，沿海流与轨道位移回溯。距窗口中心 16.8–23.52 米时由细格过渡到粗格，103.2–120 米时粗格退净。主泡膜停止补给后的名义半衰期约 0.79 秒。近域另用 128² 四通道记录每一频带实际破浪的时间和强度，长涌、风浪、短浪、细浪的名义半衰期分别为 1.07、0.73、0.48、0.33 秒。冻结波钟会保留历史，原点迁移保留海图位置，恢复波时、海图窗口跳出和异常静海各按覆盖范围清空。[窗口与生命周期](../../world/weather/OffshoreFoam.cs) · [逐带残泡](../../world/weather/offshore_band_transport.gdshader)
 

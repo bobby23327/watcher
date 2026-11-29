@@ -1,6 +1,41 @@
 [gd_resource type="Resource" script_class="SeaWaveProfile" format=3]
 
 [ext_resource type="Script" path="res://world/weather/processes/SeaWaveProfile.cs" id="profile"]
+[ext_resource type="Script" path="res://world/weather/processes/WindWaveBandProfile.cs" id="band"]
+
+[sub_resource type="Resource" id="Chop"]
+script = ExtResource("band")
+DomainMeters = 20.5
+PeakWavelengthMeters = 3.05
+FetchMeters = 2000.0
+DepthMeters = 3.0
+DirectionalSpread = 7.5
+CrossingFraction = 0.24
+ShortWaveCutoffRatio = 2.75
+OrbitGain = 0.85
+GroupContrast = 0.44
+PhaseWarpFraction = 0.055
+AdvectedNoiseFraction = 0.14
+CrossingAngleDegrees = 39.0
+
+[sub_resource type="Resource" id="Ripple"]
+script = ExtResource("band")
+DomainMeters = 6.75
+PeakWavelengthMeters = 1.18
+FetchMeters = 340.0
+DepthMeters = 1.1
+DirectionalSpread = 4.8
+CrossingFraction = 0.29
+ShortWaveCutoffRatio = 3.1
+OrbitGain = 0.65
+GroupContrast = 0.52
+PhaseWarpFraction = 0.065
+AdvectedNoiseFraction = 0.17
+CrossingAngleDegrees = -32.0
 
 [resource]
 script = ExtResource("profile")
+Chop = SubResource("Chop")
+Ripple = SubResource("Ripple")
+ChopContribution = 1.12
+RippleContribution = 1.17

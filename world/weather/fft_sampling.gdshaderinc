@@ -171,8 +171,8 @@ void sample_fft_swell(vec2 source, float span, float clock, float gain, float bl
 		add_crossing_swell(source, span, axes.x, clock, derivatives, displacement, gradient, mapping);
 }
 
-void sample_fft_orbits(vec2 source, float span, float clock, float choppiness, float tide_gain, bool derivatives,
-		out vec3 displacement, out vec2 gradient, out mat2 mapping, out vec4 compression) {
+void sample_fft_orbits_with_short_form(vec2 source, float span, float clock, float choppiness, float tide_gain, bool derivatives,
+		out vec3 displacement, out vec2 gradient, out mat2 mapping, out vec4 compression, out vec3 short_form) {
 	float blend = fft_snapshot_blend(clock);
 	vec4 gains = fft_band_gains() * (1.0 - smoothstep(FFT_LOD_PHASE_STEP.x, FFT_LOD_PHASE_STEP.y, span * fft_peak_wavenumbers()));
 	vec3 axes = vec3(choppiness, 1.0, choppiness);
@@ -186,9 +186,20 @@ void sample_fft_orbits(vec2 source, float span, float clock, float choppiness, f
 	compression = vec4(fft_band_compression(mapping - mat2(1.0), displacement.xz, envelope), 0.0, 0.0, 0.0);
 	if (gains.y > 0.0) compression.y = accumulate_fft_cascade(source, FFT_DOMAIN_M.y, FFT_TILE_ROWS, blend,
 			axes * gains.y, envelope, derivatives, displacement, gradient, mapping);
+	vec3 coarse_form = vec3(gradient, displacement.y);
 	if (gains.z > 0.0) compression.z = accumulate_fft_cascade(source, fft_detail_scale_m.x, 2.0 * FFT_TILE_ROWS, blend,
 			axes * gains.z, envelope, derivatives, displacement, gradient, mapping);
 	if (gains.w > 0.0) compression.w = accumulate_fft_cascade(source, fft_detail_scale_m.y, 3.0 * FFT_TILE_ROWS, blend,
 			axes * gains.w, envelope, derivatives, displacement, gradient, mapping);
+	short_form = vec3(gradient, displacement.y) - coarse_form;
+	short_form.xy = short_form.xy * wave.gain + short_form.z * wave.gain_gradient;
+	short_form.z *= wave.gain;
 	if (special_sea_state.x != 0.0) apply_special_sea(wave, axes, displacement, gradient, mapping);
+}
+
+void sample_fft_orbits(vec2 source, float span, float clock, float choppiness, float tide_gain, bool derivatives,
+		out vec3 displacement, out vec2 gradient, out mat2 mapping, out vec4 compression) {
+	vec3 short_form;
+	sample_fft_orbits_with_short_form(source, span, clock, choppiness, tide_gain, derivatives,
+			displacement, gradient, mapping, compression, short_form);
 }

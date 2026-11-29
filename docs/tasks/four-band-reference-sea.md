@@ -1,5 +1,7 @@
 # 航行四带海面与近远碎泡
 
+本页记录 `8881fbb` 的四带交付。后续正式小浪谱、勾线与淡染切图见[更密的风成小浪与水墨笔触](ink-wavelets.md)。
+
 正式海面在 watcher 原来的长涌和风浪上增加两层有实际高度的短波。海面网格、船、浮标、游泳、船壳水线和破浪源读取同一时刻的位移与形变。两份参考的原始场景、八组方向谱、波组参数及对应源码均列于[固定版本逐项对照](reference-sea-matrix.md)。调参入口为 [Ocean 场景](../../world/weather/ocean.tscn) 与[四带配置](../../world/weather/processes/swell/four_band_sea.tres)。
 
 ## 海面差异怎样进入游戏

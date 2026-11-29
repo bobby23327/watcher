@@ -46,8 +46,18 @@ public partial class ReferenceSeaReplay
         var camera = _eye.GetCameraTransform();
         string prefix = $"{view.Name}-{phase:D2}";
         using var full = await Picture(prefix, atlas.Texture);
+        var isolation = _ink == InkControl.Pair
+            ? new Dictionary<string, Codes> { ["ink"] = await CaptureWithoutInk(prefix, full, atlas.Texture) }
+            : await CompareSurfaceContributors(atlas, lowerOnly, full, prefix, phase, view.Name);
+        Require(camera.IsEqualApprox(_eye.GetCameraTransform()), $"The camera moved during the {prefix} surface texture swap.");
+        return new { name = view.Name, camera = camera.ToString(), codes = isolation };
+    }
+
+    private async Task<Dictionary<string, Codes>> CompareSurfaceContributors(ReferenceSeaAtlas atlas, Texture2D lowerOnly,
+        Image full, string prefix, int phase, string viewName)
+    {
         var isolation = new Dictionary<string, Codes> { ["both"] = await WithoutBands(atlas, lowerOnly, full, prefix + "-two", 2, 2) };
-        if (phase == 0 && view.Name == "near" && atlas.Bands == 4)
+        if (phase == 0 && viewName == "near" && atlas.Bands == 4)
         {
             for (int band = 2; band <= 3; band++)
             {
@@ -57,8 +67,7 @@ public partial class ReferenceSeaReplay
             }
         }
         if (phase == 0) await CaptureOptics(prefix, full, atlas.Texture, isolation);
-        Require(camera.IsEqualApprox(_eye.GetCameraTransform()), $"The camera moved during the {prefix} surface texture swap.");
-        return new { name = view.Name, camera = camera.ToString(), codes = isolation };
+        return isolation;
     }
 
     private async Task<Codes> WithoutBands(ReferenceSeaAtlas atlas, Texture2D retained, Image full, string name, int first, int count)

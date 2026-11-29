@@ -23,12 +23,13 @@ public partial class ReferenceSeaReplay : AsyncSceneTest
     protected override async Task RunTest()
     {
         var args = OS.GetCmdlineUserArgs();
-        if (args.Length != 4 || args[0] is not ("capture" or "timing" or "motion") || args[2] is not ("2" or "4"))
-            throw new ArgumentException("Use -- capture|timing|motion breeze|squall|no-wind|dead-calm 2|4 OUTPUT_DIRECTORY.");
+        if (args.Length is < 4 or > 5 || args[0] is not ("capture" or "timing" or "motion") || args[2] is not ("2" or "4"))
+            throw new ArgumentException("Use -- capture|timing|motion breeze|squall|no-wind|dead-calm 2|4 OUTPUT_DIRECTORY [--ink-pair|--ink-on|--ink-off].");
         var (blend, speed) = Weather(args[1]);
         VerifyClock(args[0]);
         _output = Directory.CreateDirectory(ProjectSettings.GlobalizePath(args[3])).FullName;
         PrepareSea(blend, speed);
+        ConfigureInkComparison(args);
         await Advance(WarmupFrames);
         var bands = ReferenceSeaAtlas.CountBands(_water.GetShaderParameter("fft_sea_field").As<Texture2D>());
         Require(bands == int.Parse(args[2]), $"Expected {args[2]} live FFT bands, got {bands}.");

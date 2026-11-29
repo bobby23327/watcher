@@ -20,6 +20,8 @@ public partial class ReferenceSeaReplay
             string file = $"motion-{frame:D3}.png";
             using var image = SdrReferenceCapture.Read(Root);
             if (image.SavePng(Path.Combine(_output, file)) != Error.Ok) throw new IOException($"Cannot write {file}.");
+            if (_ink == InkControl.Pair)
+                await CaptureWithoutInk(Path.GetFileNameWithoutExtension(file), image, _water.GetShaderParameter("fft_sea_field").As<Texture2D>());
             var pose = _eye.GetCameraTransform();
             Require(pose.IsEqualApprox(camera), "The fixed motion camera moved during capture.");
             frames.Add(new { file, simulation_frame = frame, wave_seconds = _sea.VoyageWaveSeconds,

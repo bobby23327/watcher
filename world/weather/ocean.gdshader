@@ -47,6 +47,7 @@ varying float crest_compression;
 varying float crossed_ridge_air;
 varying vec2 ripple_exposure;
 varying vec4 offshore_slope_amplitudes;
+varying vec3 short_wave_form;
 #include "res://world/weather/shore_impact/rock_lapping.gdshaderinc"
 
 const vec3 SURVEYED_SAND_ALBEDO = vec3(0.21, 0.225, 0.14);
@@ -81,6 +82,7 @@ const vec2 WET_FOAM_COVERAGE_RANGE = vec2(0.22, 0.65);
 const float WET_FOAM_REFLECTANCE_FRACTION = 0.68;
 const float THICK_FOAM_ROUGHNESS = 0.76;
 #include "res://world/weather/offshore_fft_optics.gdshaderinc"
+#include "res://world/weather/wavelet_ink.gdshaderinc"
 
 #include "res://world/weather/ocean_refraction.gdshaderinc"
 #include "res://world/weather/offshore_foam_film.gdshaderinc"
@@ -161,8 +163,11 @@ void vertex() {
 		offshore_slope_amplitudes = offshore_mesh_amplitudes(source, span);
 		vec3 displacement;
 		vec2 gradient;
+		vec3 short_form;
+		vec4 band_compression;
 		mat2 mapping;
-		float attenuation = sample_swell_orbits_at(source, span, wave_clock, displacement, gradient, mapping);
+		float attenuation = sample_swell_orbits_with_short_form(source, span, wave_clock, displacement,
+				gradient, mapping, band_compression, short_form);
 		local_crest_m = apply_local_surface(source, attenuation, wave_clock, mapping, displacement, gradient);
 		water_position = vec3(source.x, 0.0, source.y) + displacement;
 		vec3 offshore = vertex_height_and_mean_slope(water_position, attenuation);
@@ -170,6 +175,7 @@ void vertex() {
 		orbital_sweep = displacement.xz;
 		foam_drift = transpose(wind_frame(normalize(foam_drift_heading))) * shoal_current(water_position.xz);
 		mat2 to_world_slope = mat2(ocean_world_gradient(mapping, vec2(1, 0)), ocean_world_gradient(mapping, vec2(0, 1)));
+		short_wave_form = vec3(to_world_slope * short_form.xy, short_form.z);
 		swell_gradient = to_world_slope * gradient;
 		surface_gradient = swell_gradient + offshore.yz;
 		inverse_surface_map = vec4(to_world_slope[0], to_world_slope[1]);
@@ -841,6 +847,8 @@ void fragment() {
 	float shelf_coverage;
 	vec3 sounding = water_sounding(water_position.xz, shelf_coverage);
 	float column_m = water_position.y - sounding.z;
+	vec2 wavelet_ink = FRONT_FACING ? wavelet_ink_coverage(parcel, mat2(parcel_dx, parcel_dy),
+			pixel_span, view_range, column_m, short_wave_form) : vec2(0.0);
 	float offshore_film_coverage = FRONT_FACING ? offshore_surface_film(water_position.xz, parcel,
 			mat2(parcel_dx, parcel_dy), pixel_span, column_m) : 0.0;
 	const float LAMP_SCATTER_DEPTH_M = 2.0;
@@ -884,11 +892,14 @@ void fragment() {
 		}
 		add_launch_wake(whitewater, wake.rg, world_surface.xz, wake_footprint);
 		float foam = whitewater.surface_foam;
+		wavelet_ink *= (1.0 - smoothstep(0.025, 0.50, foam)) * connected;
 		surface_coverage = foam;
 		float reflection_cover = foam_reflection_cover(foam, view_range);
 		if (FRONT_FACING) shore.lap_slope += coastal_returns(water_position.xz, wave_clock, pixel_span).xy;
+		vec2 ink_relief = dot(wavelet_ink, vec2(0.43, 0.20)) * short_wave_form.xy;
 		vec3 world_normal = sea_normal_with_shore_ripples(foam, reflection_cover, macro_variance,
-				offshore_face.xy, column_m, shore.lap_slope, FRONT_FACING, model, ROUGHNESS);
+				offshore_face.xy + ink_relief, column_m, shore.lap_slope, FRONT_FACING, model, ROUGHNESS);
+		ROUGHNESS = min(1.0, ROUGHNESS * (1.0 - 0.10 * wavelet_ink.x + 0.07 * wavelet_ink.y));
 		if (FRONT_FACING && wake_water > 0.0 && (launch_bow.w > 0.0 || wake.r > 0.0)) {
 			vec2 slope = launch_bow_slope(world_surface.xz, wake_footprint) * wake_water + wake.ba * 0.18;
 			world_normal = launch_wake_normal(world_normal, slope * (1.0 - 0.70 * foam));
@@ -903,6 +914,8 @@ void fragment() {
 					PROJECTION_MATRIX, INV_PROJECTION_MATRIX, INV_VIEW_MATRIX);
 			shade_upper_face(eye, sightline, world_normal, geometric_normal, mat3(VIEW_MATRIX), sounding, vec2(view_range, shore.path_m),
 					shore.edge, connected, whitewater, vec2(reflection_cover, ROUGHNESS), ALBEDO, EMISSION);
+			EMISSION *= vec3(1.0) - vec3(0.46, 0.34, 0.25) * wavelet_ink.y;
+			EMISSION += (0.22 * EMISSION + 0.055 * water_sky_fill()) * wavelet_ink.x;
 			ALPHA = shore.edge.opacity;
 		} else {
 			ALBEDO = vec3(0.0);
