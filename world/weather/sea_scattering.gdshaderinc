@@ -57,6 +57,19 @@ float sea_surface_transmission(float normal_to_eye) {
 	return (1.0 - SEA_NORMAL_INCIDENCE_REFLECTANCE) * (1.0 - edge_sq * edge_sq * edge);
 }
 
+vec3 sea_lamp_column_scatter(SeaMedium medium, float column_m) {
+	const float SCATTER_DEPTH_M = 4.0;
+	const float LAMP_SCATTER_GAIN = 1.1;
+	// Integrate incoming and outgoing extinction over the near-surface layer once per pixel.
+	float round_trip_m = 2.0 * clamp(column_m, 0.0, SCATTER_DEPTH_M);
+	vec3 extinction = medium.absorption + medium.scattering;
+	return LAMP_SCATTER_GAIN * (medium.scattering / extinction) * (vec3(1.0) - exp(-extinction * round_trip_m));
+}
+
+float sea_lamp_surface_transfer(vec2 cosines) {
+	return cosines.x * sea_surface_transmission(cosines.x) * sea_surface_transmission(cosines.y);
+}
+
 float sea_rough_fresnel(float normal_to_eye, float roughness, float optical_blend) {
 	float cosine = clamp(normal_to_eye, 0.0, 1.0);
 	float edge = 1.0 - cosine;

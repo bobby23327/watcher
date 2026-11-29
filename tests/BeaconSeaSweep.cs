@@ -9,16 +9,16 @@ public partial class BeaconSeaSweep : AsyncSceneTest
     private const int SettleFrames = 32;
     private const float Midnight = 0;
     private const float TurnPastWaterDegrees = 75;
-    private const float OffshoreFov = 48;
+    private const float OffshoreFov = 55;
     private const float MinimumSdrRedGain = 0.045f;
     private const float MinimumSdrVioletBlueGain = 0.02f;
     private const float Percentile = 0.75f;
     private static readonly Vector2 SweepHeading = new Vector2(0.34f, 0.94f).Normalized();
-    private static readonly Vector3 OffshoreEye = new(44, 31, 111);
-    private static readonly Vector3 CoastFraming = new(9, 13, 28);
     private Main _game;
     private Camera3D _eye;
     private LighthouseBeacon _beacon;
+    private Vector3 _eyePosition;
+    private Vector2 _sweepOrigin;
 
     protected override async Task RunTest()
     {
@@ -56,8 +56,6 @@ public partial class BeaconSeaSweep : AsyncSceneTest
 
     private async Task ReleaseCoast()
     {
-        Root.FocusEntered -= RestoreCamera;
-        Root.FocusExited -= RestoreCamera;
         foreach (AudioStreamPlayer3D voice in _game.FindChildren("*", "AudioStreamPlayer3D", true, false)) voice.Stop();
         foreach (AudioStreamPlayer voice in _game.FindChildren("*", "AudioStreamPlayer", true, false)) voice.Stop();
         _game.QueueFree();
@@ -72,35 +70,47 @@ public partial class BeaconSeaSweep : AsyncSceneTest
     {
         Root.HdrOutputRequested = false;
         _game = GD.Load<PackedScene>("res://game/main.tscn").Instantiate<Main>();
+        _game.SuspendOnFocusLoss = false;
         _game.GetNode<SettingsPanel>("SettingsPanel").ConfigPath = CaptureDirectory.PathJoin("settings.cfg");
         Root.AddChild(_game);
-        _game.Player.SetControlled(false);
-        _game.Player.DisableMode = CollisionObject3D.DisableModeEnum.KeepActive;
-        _game.Player.ProcessMode = Node.ProcessModeEnum.Disabled;
+        _game.Voyage.SetPlayerActive(false);
         var station = _game.Station;
         if (station.SetWeather(WatchStation.SeaState.BlueHour) != Error.Ok ||
             station.Clock.SetHour(Midnight) != Error.Ok || station.Clock.SetRateMultiplier(0) != Error.Ok)
             throw new InvalidOperationException("Cannot freeze midnight swells for the sweep reference.");
-        _eye = _game.Player.Lens;
-        _eye.Fov = OffshoreFov;
-        RestoreCamera();
-        Root.FocusEntered += RestoreCamera;
-        Root.FocusExited += RestoreCamera;
-        _beacon = station.RequireFixture<LighthouseBeacon>("lighthouse_beacon");
-        _beacon.Rotation = Vector3.Up * Mathf.Atan2(-SweepHeading.X, -SweepHeading.Y);
+        _beacon = station.RequireFixture<LighthouseBeacon>(station.Coast.BeaconFixture);
+        _beacon.RotationsPerMinute = 0.0f;
+        _beacon.OffshoreQuality = LighthouseBeacon.BeamQuality.High;
+        _beacon.GlobalRotation = Vector3.Up * Mathf.Atan2(-SweepHeading.X, -SweepHeading.Y);
+        FrameSweep();
     }
 
-    private void RestoreCamera()
+    private void FrameSweep()
     {
-        _game.Player.SetControlled(false);
-        _eye.LookAtFromPosition(OffshoreEye, CoastFraming, Vector3.Up);
+        const float FootprintInsetMeters = 20f;
+        const float EyeDistanceMeters = 105f;
+        const float EyeHeightMeters = 42f;
+        const float TowerFramingWeight = 0.27f;
+        var spill = _beacon.GetNode<SpotLight3D>("%LowerSpill");
+        var axis = -spill.GlobalBasis.Z.Normalized();
+        if (axis.Y >= 0.0f) throw new InvalidOperationException("The lighthouse spill must point down at the sea.");
+        var heading = new Vector3(SweepHeading.X, 0.0f, SweepHeading.Y);
+        var footprint = spill.GlobalPosition - axis * (spill.GlobalPosition.Y / axis.Y) - heading * FootprintInsetMeters;
+        _sweepOrigin = new Vector2(footprint.X, footprint.Z);
+        _eyePosition = footprint + heading * EyeDistanceMeters + Vector3.Up * EyeHeightMeters;
+        _eye = (Camera3D)_game.Player.Lens.Duplicate();
+        _eye.Fov = OffshoreFov;
+        _game.AddChild(_eye);
+        _eye.LookAtFromPosition(_eyePosition, footprint.Lerp(_beacon.GlobalPosition, TowerFramingWeight), Vector3.Up);
+        _eye.ResetPhysicsInterpolation();
+        _eye.MakeCurrent();
     }
 
     private async Task<Image> Capture(string frameName)
     {
         for (int frame = 0; frame < SettleFrames; frame++)
             await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
-        if (_eye != Root.GetCamera3D() || !_eye.GlobalPosition.IsEqualApprox(OffshoreEye))
+        if (_eye != Root.GetCamera3D() || !_eye.GlobalPosition.IsEqualApprox(_eyePosition))
             throw new InvalidOperationException("The offshore camera moved during capture.");
         var image = SdrReferenceCapture.Read(Root);
         var result = image.SavePng(CaptureDirectory.PathJoin(frameName + ".png"));
@@ -115,6 +125,7 @@ public partial class BeaconSeaSweep : AsyncSceneTest
         var air = _game.Station.GetNode<WorldEnvironment>("Weather/MaritimeAir").Environment;
         air.GlowEnabled = false;
         air.VolumetricFogEnabled = false;
+        _beacon.OffshoreQuality = LighthouseBeacon.BeamQuality.Off;
         using var off = await Capture("SurfaceOff");
         _beacon.Powered = true;
         _beacon.GetNode<MeshInstance3D>("%Beam").Hide();
@@ -135,13 +146,13 @@ public partial class BeaconSeaSweep : AsyncSceneTest
 
     private List<Vector2I> SurfacePixels(Vector2I imageSize)
     {
-        const int nearMeters = 46, farMeters = 94, halfWidthMeters = 4;
+        const int halfLengthMeters = 24, halfWidthMeters = 4;
         var across = SweepHeading.Orthogonal();
         var pixels = new List<Vector2I>();
-        for (int distance = nearMeters; distance <= farMeters; distance++)
+        for (int distance = -halfLengthMeters; distance <= halfLengthMeters; distance++)
         for (int lateral = -halfWidthMeters; lateral <= halfWidthMeters; lateral++)
         {
-            var xz = distance * SweepHeading + lateral * across;
+            var xz = _sweepOrigin + distance * SweepHeading + lateral * across;
             pixels.Add(ProjectWater(xz, imageSize));
         }
         return pixels;

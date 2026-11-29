@@ -597,7 +597,8 @@ vec3 offshore_glint(vec3 ray, vec3 normal_ws, float foam, float roughness) {
 	const float MAX_SEA_BEACON_GLINT = 3.0;
 	vec3 gloss = min(vec3(MAX_SEA_BEACON_GLINT), ggx_reflection(cosines, max(roughness, 0.22),
 		vec3(SEA_NORMAL_INCIDENCE_REFLECTANCE), 0.0));
-	return light * beacon_radiance.rgb * (foam * 2.5 * nl + gloss * (1.0 - foam));
+	vec3 water_scatter = sea_column_light.rgb * sea_lamp_surface_transfer(cosines.xy);
+	return light * beacon_radiance.rgb * (foam * 2.5 * nl + (gloss + water_scatter) * (1.0 - foam));
 }
 
 void shade_open_surface(vec3 ray, vec3 normal_ws, vec3 geometric_normal, Whitewater whitewater,
@@ -927,8 +928,9 @@ void fragment() {
 			pixel_span, view_range, column_m, short_wave_form, mesh_short.xy) : vec2(0.0);
 	float offshore_film_coverage = FRONT_FACING ? offshore_surface_film(water_position.xz, parcel,
 			mat2(parcel_dx, parcel_dy), pixel_span, column_m, ordinary_crest_foam(column_m, pixel_span)) : 0.0;
-	const float LAMP_SCATTER_DEPTH_M = 2.0;
-	sea_lamp_column = FRONT_FACING ? smoothstep(0.0, LAMP_SCATTER_DEPTH_M, column_m) : 0.0;
+	const float SOLAR_SCATTER_DEPTH_M = 2.0;
+	sea_column_light = FRONT_FACING ? vec4(sea_lamp_column_scatter(sea_water_medium(squall, 0.0), column_m),
+			smoothstep(0.0, SOLAR_SCATTER_DEPTH_M, column_m)) : vec4(0.0);
 	vec3 offshore_face = FRONT_FACING ? offshore_fft_face(parcel, pixel_span, column_m, view_range) : vec3(0.0);
 	if (FRONT_FACING && anomaly < 1.0)
 		offshore_face += calm_short_ripple_face(parcel, mat2(parcel_dx, parcel_dy), short_wave_form.xy, wave_clock, column_m);

@@ -30,6 +30,17 @@ public partial class SeaCloudShadowTest : AsyncSceneTest
             EMISSION = sea_water_radiance(medium, vec3(0.0), vec3(0.23, 0.25, 0.20), vec2(6.0, 4.0), solar_multiplier);
         }
         """;
+    private const string LampColumnSurface = """
+        uniform float test_storm = 0.0;
+        uniform float test_column_m = 0.0;
+        void fragment() {
+            ALBEDO = vec3(0.0);
+            sea_light_transmission = vec4(0.0);
+            sea_foam_light = vec2(0.0);
+            vec3 scatter = sea_lamp_column_scatter(sea_water_medium(test_storm, 0.0), test_column_m);
+            sea_column_light = vec4(scatter, 0.0);
+        }
+        """;
     private readonly ShaderMaterial _water = new();
     private readonly SeaCloudShadows _cache = new();
     private readonly DirectionalLight3D _sun = new();
@@ -59,6 +70,7 @@ public partial class SeaCloudShadowTest : AsyncSceneTest
         ConfigureRig();
         await CheckLights();
         await CheckWaterColumn();
+        await CheckLampColumn();
         Quit();
     }
 
@@ -301,6 +313,38 @@ public partial class SeaCloudShadowTest : AsyncSceneTest
     private async Task<Color> ReadColumn(float islandGain)
     {
         _water.SetShaderParameter("island_solar_gain", islandGain);
+        await WaitForReadback();
+        using var image = Root.GetTexture().GetImage();
+        return image.GetPixelv(image.GetSize() / 2);
+    }
+
+    private async Task CheckLampColumn()
+    {
+        const float ThinColumnMeters = 0.15f;
+        const float DeepColumnMeters = 12.0f;
+        const float MinimumDeepGreen = 0.05f;
+        const float MinimumHueChange = 0.02f;
+        _water.Shader = new Shader { Code = "shader_type spatial; render_mode ambient_light_disabled;\n" +
+            "#define AERATED_FOAM_LIGHT\n#define LOCAL_WATER_SCATTER\n" + Extensions + LampColumnSurface };
+        var lamp = new SpotLight3D { Position = Vector3.Back * 2.0f, LightEnergy = 0.75f, LightSpecular = 0.0f, SpotRange = 10.0f };
+        Root.AddChild(lamp);
+        var dry = await ReadLampColumn(0.0f, 0.0f);
+        var thin = await ReadLampColumn(0.0f, ThinColumnMeters);
+        var clear = await ReadLampColumn(0.0f, DeepColumnMeters);
+        var storm = await ReadLampColumn(1.0f, DeepColumnMeters);
+        lamp.QueueFree();
+        GD.Print($"Lamp water column: dry {dry}, thin {thin}, clear {clear}, storm {storm}.");
+        if (dry.Luminance > 0.001f || thin.G <= dry.G || thin.G >= clear.G || clear.G < MinimumDeepGreen)
+            throw new InvalidOperationException("Lamp scattering must brighten with water depth and vanish in the dry column.");
+        if (storm.G < MinimumDeepGreen || storm.B / storm.G + MinimumHueChange >= clear.B / clear.G ||
+            thin.R / thin.G <= clear.R / clear.G + MinimumHueChange)
+            throw new InvalidOperationException("Water depth and storm optics must change the color of the scattered lamp light.");
+    }
+
+    private async Task<Color> ReadLampColumn(float storm, float depthMeters)
+    {
+        _water.SetShaderParameter("test_storm", storm);
+        _water.SetShaderParameter("test_column_m", depthMeters);
         await WaitForReadback();
         using var image = Root.GetTexture().GetImage();
         return image.GetPixelv(image.GetSize() / 2);

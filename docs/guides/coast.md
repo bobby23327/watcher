@@ -71,6 +71,8 @@
 
 俯看海水时，近岸与外海的水体散射共用一套天光调色。太阳高度驱动昼夜和晨昏过渡，连续的暴雨权重与局部云影压低晴空的蓝绿色饱和度。低太阳角逐渐减弱投影的调色权重，使日落关闭云影图时的水色保持连续。浅滩仍按实际水深显露沙床，低角度仍能看见天空倒影。[主海面着色器](../../world/weather/ocean.gdshader) · [海面云影传输](../../world/weather/sea_cloud_light.gdshaderinc)
 
+船灯和灯塔扫光使用主海面的 RGB 吸收与散射系数估算入水后返回的光。散射随水深和暴雨权重改变，入水和出水角度控制光穿过界面的比例。泡沫对灯光另有自身的漫反射，水面镜面高光沿用光源颜色。[水体散射](../../world/weather/sea_scattering.gdshaderinc) · [局部灯光](../../world/weather/sea_cloud_light.gdshaderinc)
+
 潮池坑格内有蓄水时，沉在水面下的砂床随水膜深度把露天湿面光泽交给上层池水。池岸按 3 cm 过渡，刚出水的砂面继续依原有湿度排干。旧南湾西池首次涨潮越槛的单步亮度变化由 0.244 降到约 0.004。[双池完整涨退潮回归](../../tests/TidePoolRendering.cs) · [海面与岸区实测](../tasks/four-band-reference-sea.md)
 
 ## 编辑与烘焙
@@ -88,6 +90,6 @@
 | 破浪、上冲与贴岩泡膜 | Forward+ 运行 [BeachRunupReplay](../../tests/BeachRunupReplay.gd)、[PlungingCrownReplay](../../tests/PlungingCrownReplay.gd)、[RockLappingReplay](../../tests/RockLappingReplay.gd)、[CrestFrontTest](../../tests/CrestFrontTest.cs)。20× 真实时钟门禁见[卷浪连续性](../tasks/crest-continuity-2026-11-25.md)。 |
 | 岩岸浪击起落与接触 | Forward+ 运行 [ShoreImpactTest](../../tests/ShoreImpactTest.cs) 检查连续撞击历史、波钟重置和高低水位的落水时间。运行 [ShoreVolumeRender](../../tests/ShoreVolumeRender.gd) 检查根部接水、高宽比、水帘倾角、回落轨迹、退浪羽化、岩壁遮挡、余雾和液丝。运行 [ShoreRockFilmTest](../../tests/ShoreRockFilmTest.cs) 检查泡沫和波纹从落水点扩散。运行 [ShoreCrestHandoffTest](../../tests/ShoreCrestHandoffTest.cs) 验证三道浪竞争时的全分和半分辨率画面、折返和距离渐变。 |
 | 折射、焦散、潮池和离水 | Forward+ 运行 [SouthBayRefractionAB](../../tests/SouthBayRefractionAB.gd) 的 [海面光学配对测量](../tasks/ocean-optics.md#验证)、[ShallowCausticsTest](../../tests/ShallowCausticsTest.cs)、[TidePoolRendering](../../tests/TidePoolRendering.cs)、[WetLensRender](../../tests/WetLensRender.cs)。 |
-| 低太阳角水体吸收、云影及局部灯光 | Forward+ 运行 [SeaCloudShadowTest](../../tests/SeaCloudShadowTest.cs)，核对早晚水柱的吸收及云影对海面光照的影响。 |
+| 低太阳角水体吸收、云影及局部灯光 | Forward+ 运行 [SeaCloudShadowTest](../../tests/SeaCloudShadowTest.cs)，核对早晚水柱的吸收、云影对海面光照的影响，以及固定灯色时水深和海况对灯光散射颜色的影响。 |
 
 命令形式见[构建与验证](../validation.md)。机位、媒体和历史对照见[海面与海岸任务索引](../tasks/index/coast.md)。

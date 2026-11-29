@@ -6,6 +6,7 @@
 #ifdef LOCAL_WATER_SCATTER
 #include "res://world/weather/sea_facet_optics.gdshaderinc"
 varying vec4 sea_light_transmission;
+varying vec4 sea_column_light; // RGB holds lamp scattering, W holds the solar depth mask.
 #define sea_open_face sea_light_transmission.z
 #define sea_near_rim sea_light_transmission.w
 #else
@@ -13,9 +14,6 @@ varying vec2 sea_light_transmission;
 #endif
 #define sea_sun_visibility sea_light_transmission.x
 #define sea_wall_skylight sea_light_transmission.y
-#ifdef LOCAL_WATER_SCATTER
-varying float sea_lamp_column;
-#endif
 
 #ifdef AERATED_FOAM_LIGHT
 const vec3 AERATED_CORE_ALBEDO = vec3(0.92, 0.96, 0.98);
@@ -45,12 +43,12 @@ vec3 sea_water_radiance(SeaMedium medium, vec3 source, vec3 bed, vec2 view_and_c
 
 #ifdef LOCAL_WATER_SCATTER
 vec3 sea_face_light_response(vec4 cosines, bool directional, bool sun) {
-	float solar_column = sun ? sea_open_face * sea_lamp_column : 0.0;
+	float solar_column = sun ? sea_open_face * sea_column_light.w : 0.0;
 	vec3 scattered = sea_facet_scatter(cosines, solar_column, sea_near_rim);
 	if (directional) return scattered;
 	// Lamp light scattered in the water column is independent of the surface foam's diffuse albedo.
-	float through_surface = sea_surface_transmission(cosines.x) * sea_surface_transmission(cosines.y);
-	return scattered + SEA_CLEAR_SCATTER * (cosines.x * through_surface / PI) * sea_lamp_column * (1.0 - sea_foam_light.x);
+	float transfer = sea_lamp_surface_transfer(cosines.xy) * (1.0 - sea_foam_light.x);
+	return scattered + sea_column_light.rgb * (transfer / PI);
 }
 #endif
 
