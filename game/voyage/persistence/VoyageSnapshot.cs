@@ -21,6 +21,7 @@ public readonly record struct VoyageDeckFeet(
 }
 
 public enum VoyageSaveMooring { Free, Anchored, Tied, TiedToBuoy }
+public enum VoyageSavePropulsion { Stalled, Recovering }
 
 public enum VoyageSaveWiperMode { Off, Auto, Low, High }
 
@@ -43,7 +44,28 @@ public sealed record VoyageBoatState(
     string? TiedBerthId,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] VoyageHullMotionState? Motion = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] VoyageBuoyMooringState? BuoyMooring = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] VoyageBoatEquipmentState? Equipment = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] VoyageBoatEquipmentState? Equipment = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] VoyagePropulsionState? Propulsion = null);
+
+public sealed record VoyagePropulsionState(
+    [property: JsonRequired] VoyageSavePropulsion Stage,
+    [property: JsonRequired] float RemainingSeconds)
+{
+    internal VoyageBoatFault Resolve() => Stage switch
+    {
+        VoyageSavePropulsion.Stalled => new(VoyageBoatFaultStage.Stalled, RemainingSeconds),
+        VoyageSavePropulsion.Recovering => new(VoyageBoatFaultStage.Recovering, RemainingSeconds),
+        _ => throw new System.IO.InvalidDataException("The saved propulsion stage is unknown."),
+    };
+
+    internal static VoyagePropulsionState? Capture(VoyageBoatFault fault) => fault.Stage switch
+    {
+        VoyageBoatFaultStage.Ready => null,
+        VoyageBoatFaultStage.Stalled => new(VoyageSavePropulsion.Stalled, fault.RemainingSeconds),
+        VoyageBoatFaultStage.Recovering => new(VoyageSavePropulsion.Recovering, fault.RemainingSeconds),
+        _ => throw new System.ArgumentOutOfRangeException(nameof(fault)),
+    };
+}
 
 public sealed record VoyageBuoyMooringState(
     [property: JsonRequired] string LayoutRevision,

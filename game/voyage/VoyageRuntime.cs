@@ -65,7 +65,7 @@ internal sealed partial class VoyageRuntime : Node3D
         ProcessPhysicsPriority = BeforePlayerPhysics;
         ProcessPriority = AfterCameraAndOcean;
         _chart = VoyageChart.Load();
-        _storage = new(SavePathForLayout(main.VoyageSavePath, _chart.BuoyLayout), _chart);
+        _storage = new(SavePathForLayout(main.VoyageSavePath, _chart.BuoyLayout, _chart.ObstacleRevision), _chart);
         _harbourFirst = main.StreamStationRegions;
         var saved = _storage.Load();
         PrepareWorld(saved);
@@ -94,6 +94,7 @@ internal sealed partial class VoyageRuntime : Node3D
         _stream.TreeEntered += BindVoyageCoasts;
         _stream.TreeExiting += UnbindVoyageCoasts;
         AddChild(_stream);
+        PrepareObstacles();
         if (CanResumeAtSea(saved)) _offshoreOpening = new(_station, Xz(saved.Snapshot.Player.Position));
         else
         {
@@ -118,7 +119,8 @@ internal sealed partial class VoyageRuntime : Node3D
         _boat = LaunchScene.Instantiate<SurveyBoat>();
         AddChild(_boat);
         _boat.BindAudio(_station.Audio);
-        _boat.Configure(SampleBoatWater, SoundBoatDepth, Sea.SampleVoyageHeight, Sea.SampleRenderedHeight);
+        _boat.Configure(SampleBoatWater, SoundHullDepth, Sea.SampleVoyageHeight, Sea.SampleRenderedHeight);
+        PrepareObstacleBoat();
         _boat.Tie(_chart.HomeBerth.Boat, _chart.HomeBerth.Yaw);
         Sea.BindVoyageHull(_boat);
         PrepareBoatEffects();
@@ -162,6 +164,7 @@ internal sealed partial class VoyageRuntime : Node3D
     {
         if (IsInstanceValid(_player)) _player.DetachVoyage(this);
         ReleaseOffshorePresentation();
+        ReleaseObstacles();
         ReleaseBoatEffects();
         if (!IsInstanceValid(_window)) return;
         _window.CloseRequested -= CloseWithSave;
@@ -190,6 +193,7 @@ internal sealed partial class VoyageRuntime : Node3D
         PresentBoatEffects((float)seconds);
         PresentBuoyMooring();
         PresentOffshore((float)seconds);
+        PresentObstacleEffects((float)seconds);
     }
 
     public override void _PhysicsProcess(double seconds)
@@ -220,10 +224,10 @@ internal sealed partial class VoyageRuntime : Node3D
         if (_offshoreOpening != null)
         {
             _offshoreOpening.Tick(position, delta);
-            if (!_offshoreOpening.AllowScenery && _stream.CanEnter(position) && _stream.CanEnter(forecast)) return;
+            if (!_offshoreOpening.AllowScenery && CanEnterVoyage(position) && CanEnterVoyage(forecast)) return;
         }
         bool horizon = (_offshoreOpening?.AllowHorizon ?? true) && WantsHorizon(position, _player.GlobalPosition.Y);
-        _stream.Tick(position, forecast, horizon);
+        StreamVoyageGeometry(position, forecast, horizon);
     }
 
     private bool WantsHorizon(Vector2 focus, float elevation)
@@ -255,6 +259,7 @@ internal sealed partial class VoyageRuntime : Node3D
         _boat.Rebase(shift);
         _boundary.SetOrigin(_frame.Origin);
         _stream.SetOrigin(_frame.Origin);
+        _obstacleStreaming.SetOrigin(_frame.Origin);
         _station.Ocean.SetVoyageOrigin(_frame.Origin);
         _buoys.SetOrigin(_frame.Origin);
         RebaseOffshore(shift);
@@ -264,7 +269,7 @@ internal sealed partial class VoyageRuntime : Node3D
 
     private bool IsApproachingUnloadedShore(Vector2 current, Vector2 velocity, float delta)
     {
-        if (!_stream.CanEnter(current)) return true;
+        if (!CanEnterVoyage(current)) return true;
         if (!_playerActive) return false;
         if (_player.Piloting) return HullApproachesUnloadedShore(velocity, delta);
         Vector2 heading = velocity;
@@ -276,7 +281,7 @@ internal sealed partial class VoyageRuntime : Node3D
         if (heading.IsZeroApprox()) return !_station.CanApproach(_player.GlobalPosition);
         var advance = velocity * delta + heading.Normalized() * ShorePredictionMeters;
         var target = _player.GlobalPosition + new Vector3(advance.X, 0, advance.Y);
-        return !_stream.CanEnter(current + advance) || !_station.CanApproach(target);
+        return !CanEnterVoyage(current + advance) || !_station.CanApproach(target);
     }
 
     private bool HullApproachesUnloadedShore(Vector2 velocity, float delta)
@@ -294,7 +299,7 @@ internal sealed partial class VoyageRuntime : Node3D
         foreach (var local in edge)
         {
             var point = moved * local;
-            if (!_stream.CanEnter(_frame.ChartPoint(Xz(point))) || !_station.CanApproach(point)) return true;
+            if (!CanEnterVoyage(_frame.ChartPoint(Xz(point))) || !_station.CanApproach(point)) return true;
         }
         return false;
     }
@@ -319,6 +324,7 @@ internal sealed partial class VoyageRuntime : Node3D
             _boundary.RecordContact(_frame.ChartPoint(Xz(position)), position.Y, BoundaryHullContact, loss);
         _lastBoatVelocity = velocity;
         AdvanceBilge(delta, nearby);
+        if (!holdPosition) StepObstacleHull(position, nearby);
         _boat.StepHelm(delta, drive, nearby, piloting, holdPosition, OnFootPlayer);
         AdvanceBoatSystems(delta, nearby);
     }
@@ -359,7 +365,9 @@ internal sealed partial class VoyageRuntime : Node3D
             _sampledBoatWind = true;
         }
         var drift = Sea.SampleVoyageDrift(engineXZ);
-        return new(drift.Height, SoundBoatDepth(engineXZ), drift.Velocity, _boatWind);
+        float elevation = _chart.ObstacleIndex.ReefElevationAt(_frame.ChartPoint(engineXZ));
+        float depth = float.IsFinite(elevation) ? drift.Height - elevation : SoundBoatDepth(engineXZ);
+        return new(drift.Height, depth, drift.Velocity, _boatWind);
     }
 
     private float SoundBoatDepth(Vector2 engineXZ)
@@ -409,7 +417,9 @@ internal sealed partial class VoyageRuntime : Node3D
         Vector2 offset = target.Center - _frame.ChartPoint(Xz(_boat.GlobalPosition));
         if (offset.IsZeroApprox()) return;
         var forward = BoatDrive.Forward(_boat.GlobalRotation.Y);
-        _boat.BearingReceiver.ShowBearing(target.Callsign, forward.AngleTo(offset));
+        float interference = _chart.ObstacleIndex.InterferenceAt(_frame.ChartPoint(Xz(_boat.GlobalPosition)));
+        float seconds = Sea.VoyageWaveSeconds;
+        _boat.BearingReceiver.ShowBearing(target.Callsign, forward.AngleTo(offset), interference, seconds);
     }
 
     private void SetPrompt(Vector2 playerGlobal)
@@ -430,7 +440,7 @@ internal sealed partial class VoyageRuntime : Node3D
         if (_player.UsingHelmPanel) return _player.HelmPanelPrompt;
         if (_pending != null && _loadingSeconds < RestoreWarningSeconds) return "正在准备续航区域…";
         if (_pending == null && !_waitingForShore) return BoatHookGuidance();
-        string status = _pending != null ? PlacementBlockReason() : _stream.BlockedReason(playerGlobal);
+        string status = _pending != null ? PlacementBlockReason() : GeometryBlockReason(playerGlobal);
         if (string.IsNullOrWhiteSpace(status)) status = "正在准备前方区域…";
         if (!_player.InteractionRetryOffered) return status;
         return status + (_player.ShowButtonHints ? "  ·  E 重试  ·  Esc 打开菜单" : "  ·  可重试");

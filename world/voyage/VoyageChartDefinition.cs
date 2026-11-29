@@ -9,4 +9,5 @@ public partial class VoyageChartDefinition : Resource
     [Export] public string HomeId { get; set; } = "";
     [Export] public string DestinationId { get; set; } = "";
     [Export] public VoyageBuoyLayout BuoyLayout { get; set; }
+    [Export] public VoyageObstacleLayout ObstacleLayout { get; set; }
 }

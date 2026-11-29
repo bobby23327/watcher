@@ -33,6 +33,7 @@ public partial class SurveyBoat
         var drive = new Vector2(_helmControl.Steering, _helmControl.Throttle);
         StepForces(delta, drive, nearby, holdPosition, walker, mechanicalHelm: true);
         AdvanceHelmFeedback(delta, nearby, pilotActive);
+        AdvanceHazardFault(delta);
     }
 
     private void AdvanceHelmFeedback(float delta, bool nearby, bool pilotActive)
@@ -42,13 +43,16 @@ public partial class SurveyBoat
         float load = ShaftLoad;
         float slam = nearby ? _buoyancy.Strike.Strength : 0f;
         if (slam > 0f) Engine.ApplyBowLoad(slam);
-        Engine.Step(_helmControl.Throttle, grip, load, delta);
+        float throttle = WakeInput.Throttle;
+        float authority = EngineAuthority;
+        Engine.Step(throttle, grip, load, delta, authority);
         float speed = ThroughWaterSpeed;
         _kickbackTimer -= delta;
         if (pilotActive) FeelSteeringLoad(speed, acceleration.Z);
         Telemetry = new(Godot.Engine.GetPhysicsFrames(), speed, _helmControl.Steering, LeverPosition, _helmControl.Gear,
-            _helmControl.Throttle, Engine.Mode, Engine.Rpm, load, grip, PlaningBlend, slam, gravity, spin, acceleration);
-        if (nearby) _feedback.PresentMechanical(Telemetry, _helmControl.Shifted, Engine.LeverTremorDegrees, WakeInput, _propeller.ScrubStrength);
+            throttle, Engine.Mode, Engine.Rpm, load, grip, PlaningBlend, slam, gravity, spin, acceleration);
+        if (nearby)
+            _feedback.PresentMechanical(Telemetry, _helmControl.Shifted, Engine.LeverTremorDegrees, WakeInput, _propeller.ScrubStrength, authority);
     }
 
     internal void RecordCabinTelemetry(float wiperAngle, float voltage, float waterLiters) =>

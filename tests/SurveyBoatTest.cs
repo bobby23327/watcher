@@ -22,7 +22,7 @@ public partial class SurveyBoatTest : SceneTree
     private float _wavePhase;
     private float? _sideFront;
     private int _waterSamples;
-    private enum Seabed { OpenWater, DeepWater, Shore, IsolatedShoal, AnchorShoal, SweptShoal }
+    private enum Seabed { OpenWater, DeepWater, Shore, IsolatedShoal, AnchorShoal, SweptShoal, HazardShoal }
     private Seabed _seabed;
 
     public override void _Initialize() => CallDeferred(MethodName.Run);
@@ -34,6 +34,7 @@ public partial class SurveyBoatTest : SceneTree
             _boat = GD.Load<PackedScene>(BoatScene).Instantiate<SurveyBoat>();
             Root.AddChild(_boat);
             _boat.Configure(Sample, Sounding, SurfaceHeight);
+            _boat.ConfigureHazardShoal(IsHazardShoal);
             VerifyWaveContinuity();
             VerifyPlaningTransition();
             await VerifyHeaveResponse();
@@ -50,6 +51,7 @@ public partial class SurveyBoatTest : SceneTree
             await VerifyOffshoreImpacts();
             await VerifyHullShell();
             await VerifyShoal();
+            await VerifyHazards();
             await VerifyAnchor();
             VerifyChartedAnchorClearance();
             await VerifyDetachedDrift();
@@ -94,6 +96,7 @@ public partial class SurveyBoatTest : SceneTree
             Seabed.IsolatedShoal => point.X is > 0.65f and < 1.10f && point.Y is > 9.5f and < 10f,
             Seabed.AnchorShoal => point.DistanceSquaredTo(new(2.3f, -26f)) < 0.16f,
             Seabed.SweptShoal => point.X is > 0.008f and < 0.050f && point.Y is > -3.76f and < -3.66f,
+            Seabed.HazardShoal => IsHazardShoal(point),
             _ => false,
         };
         if (shallow) return 0.15f;

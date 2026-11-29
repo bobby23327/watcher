@@ -2,6 +2,7 @@ using Godot;
 
 internal struct CabinCompass
 {
+    private const float MaxReefDeflection = 0.98f;
     private const float LiquidResponse = 5.2f;
     private const float FloatTravel = 0.10f;
     private const float FloatResponse = 4.4f;
@@ -9,6 +10,12 @@ internal struct CabinCompass
     private float _velocity;
     internal float Heading { get; private set; }
     internal Vector2 FloatTilt { get; private set; }
+
+    internal static float ReefDeviation(float strength, float waveSeconds)
+    {
+        float sway = 0.67f + 0.23f * Mathf.Sin(waveSeconds * 1.5f) + 0.10f * Mathf.Sin(waveSeconds * 4.7f);
+        return MaxReefDeflection * strength * sway;
+    }
 
     internal void Follow(float heading, float offset, Vector3 apparentGravity, float delta)
     {

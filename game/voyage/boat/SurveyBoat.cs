@@ -138,7 +138,10 @@ public partial class SurveyBoat : RigidBody3D
     }
 
     public void Step(float delta, Vector2 drive, bool nearby, bool holdPosition = false, CharacterBody3D walker = null)
-        => StepForces(delta, drive, nearby, holdPosition, walker, mechanicalHelm: false);
+    {
+        StepForces(delta, drive, nearby, holdPosition, walker, mechanicalHelm: false);
+        AdvanceHazardFault(delta);
+    }
 
     private void StepForces(float delta, Vector2 drive, bool nearby, bool holdPosition, CharacterBody3D walker, bool mechanicalHelm)
     {
@@ -152,6 +155,7 @@ public partial class SurveyBoat : RigidBody3D
         var water = nearby ? Sample(Xz(pose.Origin)) : _remoteWater;
         var helm = nearby && !holdPosition ? drive.Clamp(-Vector2.One, Vector2.One) : Vector2.Zero;
         var input = Mooring == BoatMooring.Free ? helm : Vector2.Zero;
+        input.Y *= EngineAuthority;
         if (!mechanicalHelm) _feedback.PresentLever(helm.Y);
         var linear = LinearVelocity;
         var angular = AngularVelocity;
@@ -160,7 +164,7 @@ public partial class SurveyBoat : RigidBody3D
         float pressure = _planing.LiftPressure(AheadThroughWaterSpeed);
         var (force, torque) = _buoyancy.Evaluate(pose, linear, angular, _surfaceHeight, nearby ? null : water.Height,
             PlaningBlend, pressure, delta);
-        var (driveForce, driveTorque) = Navigate(pose, relative, Xz(linear), angular.Y, input, water.Wind, delta, nearby);
+        var (driveForce, driveTorque) = ResolveDrive(pose, relative, Xz(linear), angular.Y, ref input, water.Wind, delta, nearby);
         ApplyCentralForce(force + driveForce);
         ApplyTorque(torque + driveTorque);
         PresentWaterContact(pose, linear, water, input.Y, helm.X, nearby, delta, mechanicalHelm);
@@ -194,7 +198,7 @@ public partial class SurveyBoat : RigidBody3D
             return;
         }
         WakeInput = _propeller.Wake(_holdingPosition ? water.Flow : Xz(linear), water, throttle);
-        if (!mechanicalHelm) _feedback.Present(Xz(linear).Length(), throttle, steering, WakeInput, _propeller.ScrubStrength, delta);
+        if (!mechanicalHelm) _feedback.Present(Xz(linear).Length(), throttle, steering, WakeInput, _propeller.ScrubStrength, delta, EngineAuthority);
         var strike = _buoyancy.Strike;
         if (strike.Strength <= 0f) return;
         _feedback.PlayImpact(strike.Position, strike.Strength);
@@ -214,9 +218,21 @@ public partial class SurveyBoat : RigidBody3D
         _remoteElapsed = 0f;
     }
 
-    private (Vector3 Force, Vector3 Torque) Navigate(Transform3D pose, Vector2 relative, Vector2 velocity, float yawRate,
-        Vector2 input, Vector2 wind, float delta, bool nearby)
+    private (Vector3 Force, Vector3 Torque) ResolveDrive(Transform3D pose, Vector2 relative, Vector2 velocity, float yawRate,
+        ref Vector2 input, Vector2 wind, float delta, bool nearby)
     {
+        var result = Navigate(pose, relative, velocity, yawRate, input, wind, delta, nearby, out bool grounded);
+        if (!grounded) return result;
+        StallEngine();
+        input.Y = 0f;
+        ShaftLoad = _propeller.Load(0f);
+        return Navigate(pose, relative, velocity, yawRate, input, wind, delta, nearby, out _);
+    }
+
+    private (Vector3 Force, Vector3 Torque) Navigate(Transform3D pose, Vector2 relative, Vector2 velocity, float yawRate,
+        Vector2 input, Vector2 wind, float delta, bool nearby, out bool grounded)
+    {
+        grounded = false;
         float yaw = pose.Basis.GetEuler().Y;
         Vector2 forward = BoatDrive.Forward(yaw);
         Vector2 windForce = BoatHydrodynamicMoments.WindForce(forward, velocity, wind);
@@ -233,7 +249,7 @@ public partial class SurveyBoat : RigidBody3D
         float retention = Mathf.Max(0f, 1f - AngularDamp * delta);
         float angularResponse = YawResponse(pose.Basis, retention, delta);
         float turn = yawRate * (retention * delta) + (steering + moments.Y) * angularResponse;
-        var (safeTravel, safeTurn) = ConstrainSweep(pose, yaw, travel, turn);
+        var (safeTravel, safeTurn) = ConstrainSweep(pose, yaw, travel, turn, delta, out grounded);
         Vector2 constraint = (safeTravel - travel) * (Mass / (delta * delta));
         bool clippedTravel = safeTravel != travel;
         if (nearby && clippedTravel) moments = DriveMoments(pose, drive, constraint) + heel;
@@ -242,13 +258,15 @@ public partial class SurveyBoat : RigidBody3D
         return (ToWorld(force + constraint), moments + Vector3.Up * steering);
     }
 
-    private (Vector2 Travel, float Turn) ConstrainSweep(Transform3D pose, float yaw, Vector2 travel, float turn)
+    private (Vector2 Travel, float Turn) ConstrainSweep(Transform3D pose, float yaw, Vector2 travel, float turn,
+        float delta, out bool grounded)
     {
+        grounded = false;
         travel = LimitAnchorTravel(Xz(pose.Origin), travel);
         if (travel.IsZeroApprox() && Mathf.IsZeroApprox(turn)) return (travel, turn);
         // Soundings rotate about the mass center, which stays steady as the bow pitches.
         Vector2 center = Xz(pose * _buoyancy.CenterOfMass);
-        float safe = ClearanceFraction(center, yaw, travel, turn);
+        float safe = ClearanceFraction(center, yaw, travel, turn, delta, out grounded);
         return (travel * safe, turn * safe);
     }
 
@@ -282,8 +300,9 @@ public partial class SurveyBoat : RigidBody3D
         return requested * Mathf.Clamp(delivery, 0f, 1f);
     }
 
-    private float ClearanceFraction(Vector2 center, float yaw, Vector2 travel, float turn)
+    private float ClearanceFraction(Vector2 center, float yaw, Vector2 travel, float turn, float delta, out bool grounded)
     {
+        grounded = false;
         // On a falling tide we may already touch bottom. Increasing depth must still be reachable.
         float limit = Mathf.Min(DraftWithClearance, ShallowestDepth(center, BoatDrive.Forward(yaw)));
         float radius = _hullSoundingRadius + Xz(_buoyancy.CenterOfMass).Length();
@@ -294,13 +313,19 @@ public partial class SurveyBoat : RigidBody3D
         {
             float next = step / (float)steps;
             if (ShallowestDepth(center + travel * next, BoatDrive.Forward(yaw + turn * next)) < limit)
-                return LastClearFraction(center, yaw, travel, turn, limit, safe, next);
+            {
+                var (clear, blocked) = LastClearFraction(center, yaw, travel, turn, limit, safe, next);
+                grounded = IsSevereHazardGrounding(center + travel * blocked, BoatDrive.Forward(yaw + turn * blocked),
+                    limit, (1f - clear) * (travel.Length() / delta));
+                return clear;
+            }
             safe = next;
         }
         return safe;
     }
 
-    private float LastClearFraction(Vector2 center, float yaw, Vector2 travel, float turn, float limit, float safe, float blocked)
+    private (float Clear, float Blocked) LastClearFraction(Vector2 center, float yaw, Vector2 travel, float turn, float limit,
+        float safe, float blocked)
     {
         for (int step = 0; step < ClearanceSearchSteps; step++)
         {
@@ -308,20 +333,22 @@ public partial class SurveyBoat : RigidBody3D
             if (ShallowestDepth(center + travel * halfway, BoatDrive.Forward(yaw + turn * halfway)) >= limit) safe = halfway;
             else blocked = halfway;
         }
-        return safe;
+        return (safe, blocked);
     }
 
     private float ShallowestDepth(Vector2 hullCenter, Vector2 forward)
     {
         Vector2 across = BoatDrive.Across(forward);
         float shallowest = float.PositiveInfinity;
-        Vector2 center = Xz(_buoyancy.CenterOfMass);
         foreach (var local in _soundingPoints)
-        {
-            var sounding = hullCenter + across * (local.X - center.X) - forward * (local.Y - center.Y);
-            shallowest = Mathf.Min(shallowest, SoundingDepth(sounding));
-        }
+            shallowest = Mathf.Min(shallowest, SoundingDepth(SoundingPoint(hullCenter, forward, across, local)));
         return shallowest;
+    }
+
+    private Vector2 SoundingPoint(Vector2 hullCenter, Vector2 forward, Vector2 across, Vector2 local)
+    {
+        Vector2 center = Xz(_buoyancy.CenterOfMass);
+        return hullCenter + across * (local.X - center.X) - forward * (local.Y - center.Y);
     }
 
     internal bool SupportsDeckStance(Vector3 point) => DeckProfile.SupportsStance(GlobalTransform.AffineInverse() * point);

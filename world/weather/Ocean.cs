@@ -149,6 +149,7 @@ public partial class Ocean : MeshInstance3D, IEnvironmentPlayback, IDriftSea, IS
     {
         _fftSurface?.Dispose();
         _fftSurface = null;
+        ClearVoyageObstacleWater();
         ReleaseHills();
         _offshoreFoam?.ResetHistory();
         _shoreQueryVersion++;
@@ -213,6 +214,7 @@ public partial class Ocean : MeshInstance3D, IEnvironmentPlayback, IDriftSea, IS
         _pose = pose;
         if (_hillRuntimeEnabled || _voyageEnabled) RefreshHillFrame();
         RefreshOffshoreFloatFrame();
+        RefreshVoyageObstacleFrame();
         _water.SetShaderParameter("coast_from_world", pose.AffineInverse());
         _shelf?.SetShaderParameter("coast_from_world", pose.AffineInverse());
         if (_worldWind is Vector2 wind) ApplyLocalAirVelocity(wind);
@@ -360,6 +362,7 @@ public partial class Ocean : MeshInstance3D, IEnvironmentPlayback, IDriftSea, IS
         _water.SetShaderParameter("anomaly", blend.Y);
         _water.SetShaderParameter("rock_lap_activity", 1f - blend.Y);
         _shelf?.SetShaderParameter("rock_lap_activity", 1f - blend.Y);
+        UpdateVoyageObstacleWater();
     }
 
     internal void SetOffshoreSwell(OffshoreSwellState worldSwell)
@@ -369,6 +372,7 @@ public partial class Ocean : MeshInstance3D, IEnvironmentPlayback, IDriftSea, IS
         if (_swellShelter == null) return;
         RefreshFrame();
         _oceanFft.SetOffshoreSwell(ToCoastSwell(worldSwell));
+        UpdateVoyageObstacleWater();
     }
 
     private OffshoreSwellState ToCoastSwell(OffshoreSwellState world) =>
@@ -561,6 +565,7 @@ public partial class Ocean : MeshInstance3D, IEnvironmentPlayback, IDriftSea, IS
         phase = MeasureUpdate(UpdateStage.SpectralField, phase);
         RefreshHills();
         ReadTide();
+        UpdateVoyageObstacleWater();
         _water.SetShaderParameter(SurfaceUniform.WaveScale, _waveScale);
         if (!_voyageCoastActive)
         {

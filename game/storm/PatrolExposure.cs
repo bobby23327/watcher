@@ -74,7 +74,7 @@ internal sealed class PatrolExposureProbe
         var (wind, rain) = ExposureField.SampleTerrainAccess(_player.GetWorld3D().DirectSpaceState, eye,
             air, _player.CollisionMask, _exclude);
         RecordWindAccess(wind);
-        _rainAccess = rain;
+        _rainAccess = Mathf.Min(rain, _field.OffshoreRainAccess(eye, air));
         _probeIn = CoverProbeSeconds;
     }
 

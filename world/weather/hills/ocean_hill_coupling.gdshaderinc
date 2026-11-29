@@ -59,9 +59,10 @@ vec3 hill_displacement(vec4 hill, HillWaveFrame frame, vec3 wave) {
 	return vec3(0.0, hill.x, 0.0) + horizontal + frame.vertical * (frame.amplitude * wave.y);
 }
 
-vec3 ocean_hill_orbit(vec2 source, vec3 wave) {
+vec3 ocean_hill_orbit(vec2 source, vec3 wave, float transmission) {
+	wave *= transmission;
 	if (!hill_surface_active && !hill_macro_only()) return wave;
-	vec4 hill = hill_at_footprint(source, swell_grid_span_at(source));
+	vec4 hill = hill_at_footprint(source, swell_grid_span_at(source)) * transmission;
 	if (hill_macro_only()) return vec3(0.0, hill.x, 0.0);
 	return hill_displacement(hill, hill_wave_frame(hill, hill_wave_control_mask(source)), wave);
 }

@@ -129,7 +129,11 @@ public partial class Ocean
             _backwash.Reset();
         }
         float seconds = (float)Math.Min(realSeconds, MaxPoolFrameSeconds) * EnvironmentRate;
-        if (seek) ReadTide();
+        if (seek)
+        {
+            ReadTide();
+            UpdateVoyageObstacleWater();
+        }
         _pools.Advance(seconds, WaveEnvelope, seek);
         _poolSeconds += seconds;
         PublishLevels(_water);
@@ -172,7 +176,9 @@ public partial class Ocean
     private float IncidentParcelHeight(Vector2 position, float fftHeight, float attenuation)
     {
         float mean = Mathf.Lerp(WaveEnvelope, MeanLocalHeight(position), attenuation);
-        return mean + fftHeight + (HillMacroOnly ? 0f : attenuation * _localWaves.HeightAt(position));
+        float localWave = HillMacroOnly ? 0f : attenuation * _localWaves.HeightAt(position);
+        if (localWave != 0f) localWave *= VoyageWaveTransmissionAt(position);
+        return mean + fftHeight + localWave;
     }
 
     private float AttenuatedParcelHeight(Vector2 position, float fftHeight, float attenuation)

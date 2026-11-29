@@ -1,0 +1,78 @@
+using Godot;
+using System;
+
+internal static class VoyageStructureKit
+{
+    internal const string Directory = "res://world/voyage/obstacles/structures";
+
+    internal static string VisualScenePath(VoyageObstacle obstacle, bool proxy)
+    {
+        string type = obstacle.Kind switch
+        {
+            VoyageObstacleKind.Platform => "platform",
+            VoyageObstacleKind.Fortress => "fortress",
+            VoyageObstacleKind.Bridge => "bridge",
+            VoyageObstacleKind.Dam => "dam",
+            VoyageObstacleKind.Wreck => "wreck",
+            _ => throw new ArgumentOutOfRangeException(nameof(obstacle), obstacle.Kind, "Expected a megastructure."),
+        };
+        string variant = Alternate(obstacle.Variant) ? "2" : "1";
+        string detail = proxy ? "proxy" : "near";
+        return $"{Directory}/models/{type}_{variant}_{detail}.scn";
+    }
+
+    internal static Node3D CreateVisual(VoyageObstacle obstacle, bool proxy)
+    {
+        string path = VisualScenePath(obstacle, proxy);
+        var scene = ResourceLoader.Load<PackedScene>(path)
+            ?? throw new InvalidOperationException($"Missing megastructure scene {path}.");
+        return scene.Instantiate<Node3D>();
+    }
+
+    internal static Node3D CreateCollision(VoyageObstacle obstacle)
+        => Assemble(obstacle, StructureBuild.Collision).Collision();
+
+    internal static ReadOnlySpan<Vector2> FortressColumnCenters(int variant)
+        => StructureFortress.Centres(Alternate(variant));
+
+    internal static float FortressColumnRadius(int variant)
+        => StructureFortress.Radius(Alternate(variant));
+
+    internal static bool TryGetRoofHeight(VoyageObstacle obstacle, Vector2 localPoint, out float height)
+    {
+        bool alternate = Alternate(obstacle.Variant);
+        height = 0f;
+        return obstacle.Kind switch
+        {
+            VoyageObstacleKind.Platform => StructurePlatform.TryRoof(alternate, localPoint, out height),
+            VoyageObstacleKind.Fortress => StructureFortress.TryRoof(alternate, localPoint, out height),
+            VoyageObstacleKind.Bridge => StructureBridge.TryRoof(alternate, localPoint, out height),
+            VoyageObstacleKind.Dam => StructureDam.TryRoof(alternate, localPoint, out height),
+            VoyageObstacleKind.Wreck => false,
+            _ => throw new ArgumentOutOfRangeException(nameof(obstacle), obstacle.Kind, "Expected a megastructure."),
+        };
+    }
+
+    internal static StructureAssembly Assemble(VoyageObstacle obstacle, StructureBuild mode)
+    {
+        bool alternate = Alternate(obstacle.Variant);
+        var build = new StructureAssembly(mode);
+        switch (obstacle.Kind)
+        {
+            case VoyageObstacleKind.Platform: StructurePlatform.Build(build, alternate); break;
+            case VoyageObstacleKind.Fortress: StructureFortress.Build(build, alternate); break;
+            case VoyageObstacleKind.Bridge: StructureBridge.Build(build, alternate); break;
+            case VoyageObstacleKind.Dam: StructureDam.Build(build, alternate); break;
+            case VoyageObstacleKind.Wreck: StructureWreck.Build(build, alternate); break;
+            default: throw new ArgumentOutOfRangeException(nameof(obstacle), obstacle.Kind, "Expected a megastructure.");
+        }
+        return build;
+    }
+
+    private static bool Alternate(int variant) => variant switch
+    {
+        0 => false,
+        1 => true,
+        _ => throw new ArgumentOutOfRangeException(nameof(variant), variant, "Expected variant 0 or 1."),
+    };
+}

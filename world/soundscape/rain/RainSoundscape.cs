@@ -122,16 +122,18 @@ public partial class RainSoundscape : Node3D, IEnvironmentPlayback
     {
         Vector3 position = eye.GlobalPosition;
         bool inside = Exposure.Sample(position).Sheltered;
-        float listenerRain = WeatherSource.RainRateAt(position);
+        var listenerWeather = WeatherSource.SampleAt(position);
+        float offshoreAccess = Exposure.OffshoreRainAccess(position, listenerWeather);
+        float listenerRain = listenerWeather.RainRate;
         if (listenerRain > 0 && !inside && !Output.ListenerUnderwater) SampleGround(eye);
         else _ground = null;
         var (coverage, seaPosition) = listenerRain > 0 ? LocateSea(position) : default;
         float blend = 1f - Mathf.Exp(-7f * _elapsed);
         foreach (var source in _sources.Values)
-            MixSource(source, position, inside, coverage, seaPosition, blend);
+            MixSource(source, position, inside, coverage, seaPosition, blend, offshoreAccess);
     }
 
-    private void MixSource(Source source, Vector3 listener, bool inside, float coverage, Vector3 sea, float blend)
+    private void MixSource(Source source, Vector3 listener, bool inside, float coverage, Vector3 sea, float blend, float offshoreAccess)
     {
         var voice = source.Voice;
         voice.FollowAnchor();
@@ -146,7 +148,7 @@ public partial class RainSoundscape : Node3D, IEnvironmentPlayback
         var air = WeatherSource.SampleAt(position);
         float level = SourceLevel(source, air, coverage);
         bool shell = voice.RainResponse is Response.Glass or Response.Roof;
-        if (inside && !shell) level *= 0.25f;
+        if (!shell) level *= inside ? 0.25f : Mathf.Lerp(0.2f, 1f, offshoreAccess);
         SetInterior(source, shell && (inside || Output.ListenerRoom is AcousticRoom.Stone or AcousticRoom.Wood or AcousticRoom.Glass));
         SetGain(source, level, blend);
     }

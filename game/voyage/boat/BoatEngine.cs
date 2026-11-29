@@ -42,7 +42,7 @@ internal sealed class BoatEngine
         return true;
     }
 
-    internal void Step(float throttle, float grip, float load, float delta)
+    internal void Step(float throttle, float grip, float load, float delta, float authority = 1f)
     {
         if (Mode == BoatEngineMode.Starting)
         {
@@ -56,10 +56,11 @@ internal sealed class BoatEngine
             BoatEngineMode.Starting => StartingRpm,
             _ => 0f,
         };
+        targetRpm *= authority;
         Rpm = Mathf.Lerp(Rpm, targetRpm, 1f - Mathf.Exp(-8f * delta));
-        if (Mode == BoatEngineMode.Off && Rpm < 8f) Rpm = 0f;
+        if (targetRpm == 0f && Rpm < 8f) Rpm = 0f;
         _impactLoad *= Mathf.Exp(-ImpactDecay * delta);
-        UpdateReadings(power, load, delta);
+        UpdateReadings(power, load, delta, authority > 0f);
     }
 
     private float RunningRpm(float power, float grip, float load)
@@ -70,9 +71,9 @@ internal sealed class BoatEngine
         return Mathf.Max(IdleRpm, demand + vent - impact);
     }
 
-    private void UpdateReadings(float power, float load, float delta)
+    private void UpdateReadings(float power, float load, float delta, bool powered)
     {
-        bool running = Mode == BoatEngineMode.Running;
+        bool running = powered && Mode == BoatEngineMode.Running;
         if (running)
         {
             float consumption = Mathf.Lerp(IdleConsumptionLitersPerHour, FullConsumptionLitersPerHour, power);

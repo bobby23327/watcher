@@ -47,6 +47,8 @@ internal sealed class PrecipitationCover : IDisposable
 
     internal void UnbindVoyageCoasts(VoyageStreaming coasts) => _scene.UnbindVoyageCoasts(coasts);
 
+    internal void TrackVoyageObstacles(Node3D root) => _scene.TrackVoyageObstacles(root);
+
     internal void Refresh(Vector3 eye, Vector2 wind, bool movingChanged)
     {
         var direction = new Vector3(wind.X, -Weather.RainFallSpeed, wind.Y).Normalized();

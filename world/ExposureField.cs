@@ -11,7 +11,13 @@ public partial class ExposureField : Node
     private const float CoverReachMeters = 8f;
     private const float FullCoverDistanceMeters = 0.4f;
     private readonly List<TowerShelter> _zones = new();
+    private Func<Vector3, AirConditions, float> _offshoreRainAccess;
     internal IReadOnlyList<TowerShelter> Zones => _zones;
+
+    internal void SetOffshoreRainAccess(Func<Vector3, AirConditions, float> sample) => _offshoreRainAccess = sample;
+
+    internal float OffshoreRainAccess(Vector3 position, AirConditions air) =>
+        _offshoreRainAccess?.Invoke(position, air) ?? 1f;
 
     public override void _Ready()
     {
