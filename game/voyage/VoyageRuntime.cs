@@ -98,6 +98,7 @@ internal sealed partial class VoyageRuntime : Node3D
         var scene = GD.Load<PackedScene>(BoatScene) ?? throw new InvalidOperationException($"Cannot load {BoatScene}.");
         _boat = scene.Instantiate<SurveyBoat>();
         AddChild(_boat);
+        _boat.BindAudio(_station.Audio);
         _boat.Configure(SampleBoatWater, SoundBoatDepth, Sea.SampleVoyageHeight, Sea.SampleRenderedHeight);
         _boat.Tie(_chart.HomeBerth.Boat, _chart.HomeBerth.Yaw);
         Sea.BindVoyageHull(_boat);

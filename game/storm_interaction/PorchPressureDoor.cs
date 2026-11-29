@@ -58,10 +58,9 @@ public partial class PorchPressureDoor : AnimatableBody3D
 
     internal void MarkGrip(bool visible) => _hint.Visible = visible;
 
-    internal void SetAmbienceBus(StringName bus)
+    internal void BindAudio(ImmersionAudio audio)
     {
-        _hinge.Bus = bus;
-        _strike.Bus = bus;
+        _hinge.Bus = _strike.Bus = audio.LocalBus;
     }
 
     internal void Advance(float delta, float pressure, bool pushing, Vector3 feet, CapsuleShape3D playerShape)

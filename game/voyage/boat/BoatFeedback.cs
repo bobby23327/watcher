@@ -35,6 +35,8 @@ public partial class BoatFeedback : Node3D
     private float _wheelAngle;
     private float _wheelSpeed;
 
+    internal void BindAudio(ImmersionAudio audio) => _engine.Bus = _impact.Bus = audio.LocalBus;
+
     public override void _Ready()
     {
         _engine = GetNode<AudioStreamPlayer3D>("Engine");

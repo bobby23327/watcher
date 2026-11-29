@@ -16,6 +16,7 @@ public partial class FacilityBench : Marker3D
     [Export] public float StandHeight { get; set; }
     private Label3D _readout;
     private AudioStreamPlayer3D _sound;
+    internal void BindAudio(ImmersionAudio audio) => _sound.Bus = audio.LocalBus;
     private double _remaining;
     private bool _adjusted;
     private HandControl _control;

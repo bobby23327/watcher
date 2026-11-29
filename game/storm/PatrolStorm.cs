@@ -67,9 +67,8 @@ public partial class PatrolStorm : Node
 
     private static void RouteFootsteps(PatrolPlayer player, WatchStation station)
     {
-        var boots = Require<Footsteps>(player, "Footsteps");
-        var bus = Require<ImmersionAudio>(station, "Soundscape/Immersion").AmbienceBus;
-        foreach (AudioStreamPlayer foot in boots.GetChildren()) foot.Bus = bus;
+        Require<Footsteps>(player, "Footsteps").BindAudio(station.Audio);
+        player.Hands.BindAudio(station.Audio);
     }
 
     internal void SetControlled(bool active)

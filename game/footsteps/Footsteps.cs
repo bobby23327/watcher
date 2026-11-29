@@ -13,6 +13,11 @@ public partial class Footsteps : Node
     private AudioStreamPlayer[] _feet;
     private SurveyWalker _walker;
 
+    internal void BindAudio(ImmersionAudio audio)
+    {
+        foreach (var foot in _feet) foot.Bus = audio.LocalBus;
+    }
+
     public override void _Ready()
     {
         foreach (var pair in new[] { Stone, Wood, Sand, Shallows })

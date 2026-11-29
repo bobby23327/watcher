@@ -11,6 +11,8 @@ public partial class KeeperHands
     private readonly HandheldItem[] _hookItems = new HandheldItem[3];
     private AudioStreamPlayer3D _hookSnap;
 
+    internal void BindAudio(ImmersionAudio audio) => _hookSnap.Bus = audio.LocalBus;
+
     private void BindChestHooks()
     {
         _hookSnap = GetNode<AudioStreamPlayer3D>("../ChestMount/Hooks/Snap");

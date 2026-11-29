@@ -140,7 +140,7 @@ public partial class CoastalTraversal : AsyncSceneTest
             && wetEnvironment != null && wetEnvironment != original && wetEnvironment.FogEnabled != waterView.UsesSpectralFog,
             "The submerged view must render through its water environment.");
         var audio = _station.GetNode<ImmersionAudio>("Soundscape/Immersion");
-        var filter = (AudioEffectLowPassFilter)AudioServer.GetBusEffect(AudioServer.GetBusIndex(audio.ExteriorBus), 0);
+        var filter = (AudioEffectLowPassFilter)AudioServer.GetBusEffect(AudioServer.GetBusIndex(audio.AirBus), 0);
         Check(audio.WaterMix > 0.65f && filter.CutoffHz < 1500, "Diving did not filter the exterior soundscape.");
         var waterBed = audio.GetNode<AudioStreamPlayer>("WaterBed");
         Check(waterBed.VolumeLinear > 0.12f && ((AudioStreamWav)waterBed.Stream).LoopMode == AudioStreamWav.LoopModeEnum.Forward,
@@ -164,7 +164,7 @@ public partial class CoastalTraversal : AsyncSceneTest
         }
         Check(_body.CurrentMedium == SurveyWalker.Medium.Land && _body.IsOnFloor(), "Swimmer could not walk ashore.");
         var audio = _station.GetNode<ImmersionAudio>("Soundscape/Immersion");
-        Check(audio.WaterMix == 0 && AudioServer.IsBusBypassingEffects(AudioServer.GetBusIndex(audio.ExteriorBus)), "Exterior mix did not recover.");
+        Check(audio.WaterMix == 0 && AudioServer.IsBusBypassingEffects(AudioServer.GetBusIndex(audio.AirBus)), "Air mix did not recover.");
         Check(!_station.GetNode<WetLens>("Submersion/WetLens").Visible, "Lens film must dry completely.");
     }
 

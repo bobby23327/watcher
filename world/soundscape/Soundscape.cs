@@ -15,6 +15,7 @@ public partial class Soundscape : Node3D, IEnvironmentPlayback
     [Export]
     public CoastalSubmersion Listener { get; set; }
     private ImmersionAudio _immersion;
+    internal ImmersionAudio Audio => _immersion;
     internal StringName AmbienceBus => _immersion.AmbienceBus;
     private StormThunder _thunder;
     private AudioStreamPlayer _surf;
