@@ -1,0 +1,194 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://game/voyage/boat/equipment/BoatBilgeView.cs" id="view"]
+[ext_resource type="Shader" path="res://game/voyage/boat/equipment/bilge_surface.gdshader" id="surface"]
+[ext_resource type="Shader" path="res://game/voyage/boat/equipment/bilge_discharge.gdshader" id="discharge"]
+
+[sub_resource type="StandardMaterial3D" id="WellCoating"]
+albedo_color = Color(0.080, 0.143, 0.150, 1)
+metallic = 0.26
+roughness = 0.56
+
+[sub_resource type="StandardMaterial3D" id="GratedSteel"]
+albedo_color = Color(0.25, 0.29, 0.28, 1)
+metallic = 0.62
+roughness = 0.43
+
+[sub_resource type="StandardMaterial3D" id="PumpHousing"]
+albedo_color = Color(0.36, 0.17, 0.11, 1)
+metallic = 0.18
+roughness = 0.56
+
+[sub_resource type="StandardMaterial3D" id="OutletInterior"]
+albedo_color = Color(0.026, 0.032, 0.032, 1)
+roughness = 0.74
+
+[sub_resource type="BoxMesh" id="WellFloor"]
+material = SubResource("WellCoating")
+size = Vector3(1.36, 0.012, 0.51)
+
+[sub_resource type="BoxMesh" id="WellForeAft"]
+material = SubResource("WellCoating")
+size = Vector3(1.40, 0.452, 0.020)
+
+[sub_resource type="BoxMesh" id="WellPortStarboard"]
+material = SubResource("WellCoating")
+size = Vector3(0.020, 0.452, 0.51)
+
+[sub_resource type="BoxMesh" id="RimForeAft"]
+material = SubResource("GratedSteel")
+size = Vector3(1.40, 0.012, 0.024)
+
+[sub_resource type="BoxMesh" id="RimPortStarboard"]
+material = SubResource("GratedSteel")
+size = Vector3(0.024, 0.012, 0.51)
+
+[sub_resource type="BoxMesh" id="GrateBar"]
+material = SubResource("GratedSteel")
+size = Vector3(0.014, 0.012, 0.51)
+
+[sub_resource type="CylinderMesh" id="PumpBody"]
+material = SubResource("PumpHousing")
+top_radius = 0.071
+bottom_radius = 0.088
+height = 0.060
+radial_segments = 16
+rings = 0
+
+[sub_resource type="CylinderMesh" id="OutletFitting"]
+material = SubResource("GratedSteel")
+top_radius = 0.028
+bottom_radius = 0.035
+height = 0.055
+radial_segments = 16
+rings = 0
+
+[sub_resource type="CylinderMesh" id="OutletBore"]
+material = SubResource("OutletInterior")
+top_radius = 0.017
+bottom_radius = 0.017
+height = 0.008
+radial_segments = 16
+rings = 0
+
+[sub_resource type="ShaderMaterial" id="StandingWater"]
+resource_local_to_scene = true
+shader = ExtResource("surface")
+
+[sub_resource type="PlaneMesh" id="SurfacePlane"]
+size = Vector2(1.60, 1.60)
+
+[sub_resource type="ShaderMaterial" id="JetWater"]
+resource_local_to_scene = true
+shader = ExtResource("discharge")
+
+[sub_resource type="CylinderMesh" id="JetTube"]
+top_radius = 1.0
+bottom_radius = 1.0
+height = 2.0
+radial_segments = 12
+rings = 16
+cap_top = false
+cap_bottom = false
+
+[node name="BilgeView" type="Node3D"]
+position = Vector3(0.17, 0.40, 3.115)
+script = ExtResource("view")
+
+[node name="Floor" type="MeshInstance3D" parent="."]
+position = Vector3(0, 0.006, 0)
+mesh = SubResource("WellFloor")
+
+[node name="ForeWall" type="MeshInstance3D" parent="."]
+position = Vector3(0, 0.226, -0.265)
+mesh = SubResource("WellForeAft")
+
+[node name="AftWall" type="MeshInstance3D" parent="."]
+position = Vector3(0, 0.226, 0.265)
+mesh = SubResource("WellForeAft")
+
+[node name="PortWall" type="MeshInstance3D" parent="."]
+position = Vector3(-0.69, 0.226, 0)
+mesh = SubResource("WellPortStarboard")
+
+[node name="StarboardWall" type="MeshInstance3D" parent="."]
+position = Vector3(0.69, 0.226, 0)
+mesh = SubResource("WellPortStarboard")
+
+[node name="ForeRim" type="MeshInstance3D" parent="."]
+position = Vector3(0, 0.454, -0.263)
+mesh = SubResource("RimForeAft")
+
+[node name="AftRim" type="MeshInstance3D" parent="."]
+position = Vector3(0, 0.454, 0.263)
+mesh = SubResource("RimForeAft")
+
+[node name="PortRim" type="MeshInstance3D" parent="."]
+position = Vector3(-0.688, 0.454, 0)
+mesh = SubResource("RimPortStarboard")
+
+[node name="StarboardRim" type="MeshInstance3D" parent="."]
+position = Vector3(0.688, 0.454, 0)
+mesh = SubResource("RimPortStarboard")
+
+[node name="Grate1" type="MeshInstance3D" parent="."]
+position = Vector3(-0.51, 0.454, 0)
+mesh = SubResource("GrateBar")
+
+[node name="Grate2" type="MeshInstance3D" parent="."]
+position = Vector3(-0.34, 0.454, 0)
+mesh = SubResource("GrateBar")
+
+[node name="Grate3" type="MeshInstance3D" parent="."]
+position = Vector3(-0.17, 0.454, 0)
+mesh = SubResource("GrateBar")
+
+[node name="Grate4" type="MeshInstance3D" parent="."]
+position = Vector3(0, 0.454, 0)
+mesh = SubResource("GrateBar")
+
+[node name="Grate5" type="MeshInstance3D" parent="."]
+position = Vector3(0.17, 0.454, 0)
+mesh = SubResource("GrateBar")
+
+[node name="Grate6" type="MeshInstance3D" parent="."]
+position = Vector3(0.34, 0.454, 0)
+mesh = SubResource("GrateBar")
+
+[node name="Grate7" type="MeshInstance3D" parent="."]
+position = Vector3(0.51, 0.454, 0)
+mesh = SubResource("GrateBar")
+
+[node name="PumpHousing" type="MeshInstance3D" parent="."]
+position = Vector3(0.48, 0.042, 0.10)
+mesh = SubResource("PumpBody")
+
+[node name="PumpVoice" type="AudioStreamPlayer3D" parent="."]
+position = Vector3(0.48, 0.056, 0.10)
+max_distance = 16.0
+unit_size = 1.2
+
+[node name="OutletFitting" type="MeshInstance3D" parent="."]
+position = Vector3(1.252, 0.312, 0.025)
+rotation = Vector3(0, 0, -1.5707963)
+mesh = SubResource("OutletFitting")
+
+[node name="OutletBore" type="MeshInstance3D" parent="."]
+position = Vector3(1.279, 0.312, 0.025)
+rotation = Vector3(0, 0, -1.5707963)
+mesh = SubResource("OutletBore")
+
+[node name="Surface" type="MeshInstance3D" parent="."]
+visible = false
+cast_shadow = 0
+custom_aabb = AABB(-0.69, 0, -0.26, 1.38, 0.46, 0.52)
+material_override = SubResource("StandingWater")
+mesh = SubResource("SurfacePlane")
+
+[node name="Discharge" type="MeshInstance3D" parent="."]
+position = Vector3(1.283, 0.312, 0.025)
+visible = false
+cast_shadow = 0
+custom_aabb = AABB(-2.6, -2.6, -2.6, 5.2, 5.2, 5.2)
+material_override = SubResource("JetWater")
+mesh = SubResource("JetTube")
