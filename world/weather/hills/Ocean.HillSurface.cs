@@ -1,0 +1,66 @@
+using Godot;
+
+public partial class Ocean
+{
+    private const float HillReferenceHeightM = 8f;
+    private const float ValleyCouplingLimit = 0.45f;
+    private const float LastFullHillCellM = 32f;
+    private const float LastVisibleHillCellM = 120f;
+    private float WindWaveFrequency => HillSurfaceActive ? HillConfig.WaveFreqScale : 1f;
+
+    private Vector3 SurfaceDisplacement(Vector2 source, float span, float attenuation, out Vector4 hill)
+    {
+        hill = HillAtFootprint(source, span);
+        if (HillMacroOnly) return Vector3.Up * hill.X;
+        float coast = HillControlAt(source);
+        var wave = SurfaceSpectrum(source, span, coast, false) * attenuation;
+        wave.X *= _choppiness;
+        wave.Z *= _choppiness;
+        return HillSurfaceActive ? CoupleWaveToHill(wave, hill, coast) + Vector3.Up * hill.X : wave;
+    }
+
+    private Vector2 SurfaceOrbitalVelocity(Vector2 source, float span)
+    {
+        if (HillMacroOnly) return Vector2.Zero;
+        float coast = HillControlAt(source);
+        var velocity = SurfaceSpectrum(source, span, coast, true);
+        velocity.X *= _choppiness;
+        velocity.Z *= _choppiness;
+        return Xz(HillSurfaceActive ? CoupleWaveToHill(velocity, HillAtFootprint(source, span), coast) : velocity);
+    }
+
+    private Vector4 HillAtFootprint(Vector2 source, float span)
+    {
+        if (!HillSurfaceActive || span >= LastVisibleHillCellM) return Vector4.Zero;
+        return SampleHillField(source) * (1f - Mathf.SmoothStep(LastFullHillCellM, LastVisibleHillCellM, span));
+    }
+
+    internal float HillWaveControlMask(Vector2 source) => HillSurfaceActive
+        ? _hillCoast.Sample(HillChartPosition(source), HillConfig.CoastalFadeRadius).X : 0f;
+
+    private float HillControlAt(Vector2 source) => HillSurfaceActive && (HillConfig.WaveAmpScale != 1f
+        || HillConfig.WaveSteepness != 1f || HillConfig.WaveFreqScale != 1f) ? HillWaveControlMask(source) : 1f;
+
+    private Vector3 SurfaceSpectrum(Vector2 source, float span, float coast, bool velocity)
+    {
+        float frequency = coast > 0f ? WindWaveFrequency : 1f;
+        var authored = velocity ? _oceanFft.SampleOrbitalVelocity(source, span, frequency) : _oceanFft.SampleDisplacement(source, span, frequency);
+        if (frequency == 1f || coast >= 1f) return authored;
+        // Blend independently phased trains. Scaling the chart coordinate by a local frequency twists waves across the shoreline.
+        var original = velocity ? _oceanFft.SampleOrbitalVelocity(source, span) : _oceanFft.SampleDisplacement(source, span);
+        return original.Lerp(authored, coast);
+    }
+
+    private Vector3 CoupleWaveToHill(Vector3 wave, Vector4 hill, float coast)
+    {
+        float limit = hill.X >= 0f ? 1f : ValleyCouplingLimit;
+        float height = hill.X / limit;
+        float shape = hill.X / Mathf.Sqrt(HillReferenceHeightM * HillReferenceHeightM + height * height);
+        float gain = 1f + HillConfig.CrestCouplingStrength * shape;
+        float amplitude = Mathf.Lerp(1f, HillConfig.WaveAmpScale, coast) * gain;
+        var normal = new Vector3(-hill.Y, 1f, -hill.Z).Normalized();
+        var up = Vector3.Up.Lerp(normal, HillConfig.NormalProjectionMix);
+        var orbital = new Vector3(wave.X, 0f, wave.Z) * (Mathf.Lerp(1f, HillConfig.WaveSteepness, coast) * gain);
+        return (orbital + up * wave.Y) * amplitude;
+    }
+}

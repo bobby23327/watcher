@@ -26,9 +26,9 @@ public partial class OffshoreFoamReplay : AsyncSceneTest
     protected override async Task RunTest()
     {
         var args = OS.GetCmdlineUserArgs();
-        if (args.Length != 3 || args[0] is not ("timing" or "timing-baseline" or "timing-contact" or "material-timing" or "contact" or "capture" or "patches" or "shelf" or "lifecycle")
+        if (args.Length != 3 || args[0] is not ("timing" or "timing-baseline" or "timing-contact" or "material-timing" or "contact" or "capture" or "patches" or "shelf" or "lifecycle" or "hills")
                 || args[1] is not ("breeze" or "squall"))
-            throw new ArgumentException("Use -- timing|timing-baseline|timing-contact|material-timing|contact|capture|patches|shelf|lifecycle breeze|squall OUTPUT_DIRECTORY.");
+            throw new ArgumentException("Use -- timing|timing-baseline|timing-contact|material-timing|contact|capture|patches|shelf|lifecycle|hills breeze|squall OUTPUT_DIRECTORY.");
         bool timing = args[0] is "timing" or "timing-baseline" or "timing-contact" or "material-timing";
         bool withBuoy = args[0] is "contact" or "timing-contact";
         CheckClock(timing);
@@ -45,6 +45,7 @@ public partial class OffshoreFoamReplay : AsyncSceneTest
         else if (args[0] == "patches") await CapturePatches();
         else if (args[0] == "shelf") await CheckShelfFade();
         else if (args[0] == "lifecycle") await CheckLifecycle();
+        else if (args[0] == "hills") await CheckHillFoam();
         _station.QueueFree();
         await ToSignal(_station, Node.SignalName.TreeExited);
         Quit();

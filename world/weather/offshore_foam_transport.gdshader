@@ -4,7 +4,7 @@ render_mode unshaded, blend_disabled;
 #include "res://world/weather/foam_surface.gdshaderinc"
 #include "res://world/weather/shoal_current.gdshaderinc"
 #include "res://world/weather/offshore_foam_advection.gdshaderinc"
-#include "res://world/weather/offshore_foam_band_response.gdshaderinc"
+#include "res://world/weather/offshore_foam_sources.gdshaderinc"
 
 uniform vec4 previous_domain = vec4(0.0);
 uniform sampler2D coarse_previous_foam : hint_default_black, repeat_disable, filter_linear;
@@ -30,21 +30,18 @@ float advected_film(vec2 p, vec2 parcel, vec2 texel) {
 
 float breaking_band_source(FoamSurface surface, float cell_m) {
 	// Squaring area makes a folding band visible even where another band stretches the combined surface.
-	vec2 slope = ocean_world_gradient(surface.mapping, surface.gradient);
-	float back_slope = dot(slope, normalize(ocean_wind)) / max(wave_scale, 0.001);
-	float facing = 1.0 - smoothstep(TRAILING_SLOPE_RANGE.x, TRAILING_SLOPE_RANGE.y, back_slope);
-	vec4 birth = offshore_band_births(surface.band_compression, facing, cell_m);
+	vec4 birth = offshore_parcel_births(surface.source, surface.band_compression, surface.hill, surface.mapping, surface.gradient, cell_m);
 	return max(max(birth.x, birth.y), max(birth.z, birth.w));
 }
 
 void fragment() {
 	vec2 p = offshore_foam_domain.xy + (UV - 0.5) / offshore_foam_domain.z;
 	float depth_m = coastal_bed_depth_m(p) + u_TideLevel;
-	float deep = smoothstep(OFFSHORE_WHITECAP_DEPTH_M.x, OFFSHORE_WHITECAP_DEPTH_M.y, depth_m / shoreline_extent);
 	COLOR = vec4(0.0);
-	if (deep > 0.0) {
+	if (offshore_breaking_coverage(depth_m) > 0.0) {
 		vec2 grid_orbit;
 		FoamSurface surface = foam_surface_at(p, grid_orbit);
+		float deep = offshore_breaking_coverage(depth_m + surface.hill.x);
 		float cell_m = SCREEN_PIXEL_SIZE.x / offshore_foam_domain.z;
 		float birth = surface_breaking(surface, depth_m);
 		if (!separate_band_history) birth = max(birth, breaking_band_source(surface, cell_m));

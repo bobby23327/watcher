@@ -1,6 +1,6 @@
 #[compute]
 #version 450
-// Integrate the pupil and offshore shaft up to the nearest covered depth sample.
+// Use the nearest covered depth sample at a wave silhouette in the transparent pass.
 #define OFFSHORE_MULTISAMPLE_DEPTH
 // List dependencies here because the compute importer expands one level of includes.
 #include "res://world/lighthouse/offshore_camera.gdshaderinc"

@@ -159,12 +159,12 @@ public partial class Ocean
     {
         // Match the Eulerian shoreline probe. The reservoir only receives water carried in by the incident wave.
         float attenuation = _pools.Attenuation(point);
-        var orbit = _oceanFft.SampleDisplacement(point, ShoreBackwashField.SpacingM) * attenuation;
-        if (_choppiness > 0f)
+        var orbit = SurfaceDisplacement(point, ShoreBackwashField.SpacingM, attenuation, out _);
+        if (_choppiness > 0f || HillSurfaceActive)
         {
-            var source = point - _choppiness * Xz(orbit);
+            var source = point - Xz(orbit);
             attenuation = _pools.Attenuation(source);
-            orbit = _oceanFft.SampleDisplacement(source, ShoreBackwashField.SpacingM) * attenuation;
+            orbit = SurfaceDisplacement(source, ShoreBackwashField.SpacingM, attenuation, out _);
         }
         return IncidentParcelHeight(point, orbit.Y, attenuation);
     }
@@ -172,7 +172,7 @@ public partial class Ocean
     private float IncidentParcelHeight(Vector2 position, float fftHeight, float attenuation)
     {
         float mean = Mathf.Lerp(WaveEnvelope, MeanLocalHeight(position), attenuation);
-        return mean + fftHeight + attenuation * _localWaves.HeightAt(position);
+        return mean + fftHeight + (HillMacroOnly ? 0f : attenuation * _localWaves.HeightAt(position));
     }
 
     private float AttenuatedParcelHeight(Vector2 position, float fftHeight, float attenuation)

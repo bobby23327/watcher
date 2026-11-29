@@ -11,10 +11,10 @@ const PROFILE_VERTEX := """
 void vertex() {
 	water_position = VERTEX;
 	world_surface = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
-	offshore_slope_amplitudes = vec2(0.0); crossed_ridge_air = 0.0;
-	surface_gradient = vec2(0); swell_gradient = vec2(0); orbital_sweep = vec2(0);
-	foam_drift = vec2(0); inverse_surface_map = vec4(1, 0, 0, 1); crest_height = 0.0; local_crest_m = 0.0;
-	crest_compression = 0.0; ripple_exposure = vec2(0);
+	offshore_slope_amplitudes = vec4(0.0); mesh_crests = vec4(0.0);
+	mesh_slopes = vec4(0.0); mesh_short = vec3(0.0); orbital_sweep = vec2(0.0);
+	foam_drift = vec2(0.0); mesh_inverse_map = vec4(1, 0, 0, 1); ripple_exposure = vec2(0.0);
+	hill_face = vec4(0.0); hill_projection = vec4(0.0);
 }
 """
 const PROFILE_CONTACT := "if (FRONT_FACING) add_launch_contact(shore, launch, column_m, view_range);"

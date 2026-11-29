@@ -9,7 +9,7 @@ public partial class VoyageStorageRecoveryTest : AsyncSceneTest
 {
     private const int CurrentVersion = (int)VoyageCoastRevision.WindowWatch;
     private const int FutureVersion = CurrentVersion + 1;
-    private const int FutureSchema = VoyageStorage.CloudWallFormationSchemaVersion + 1;
+    private const int FutureSchema = VoyageStorage.HillSwellHullMotionSchemaVersion + 1;
     private const int UnsupportedVersion = 0;
     private const int OversizedTextLength = 65 * 1024;
     private const string Truncated = "{{\"version\":{0},\"snapshot\":{{";
@@ -29,6 +29,9 @@ public partial class VoyageStorageRecoveryTest : AsyncSceneTest
         {
             CreateFixtures();
             CheckCloudWallStorage();
+            CheckHillStorage();
+            CheckHullMotionStorage();
+            CheckHillSwellStorage();
             CheckMissingAndCorruptFiles();
             CheckChartFailures();
             CheckLockedFiles();

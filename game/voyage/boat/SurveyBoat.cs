@@ -315,7 +315,13 @@ public partial class SurveyBoat : RigidBody3D
 
     public void Place(Vector3 position, float yaw, Vector2 velocity, BoatMooring mooring, Vector2 anchor, float anchorLength)
     {
-        if (!position.IsFinite() || !float.IsFinite(yaw) || !velocity.IsFinite() || !anchor.IsFinite())
+        if (!float.IsFinite(yaw)) throw new ArgumentOutOfRangeException(nameof(yaw));
+        PlaceHull(new(new Basis(Vector3.Up, yaw), position), ToWorld(velocity), Vector3.Zero, mooring, anchor, anchorLength);
+    }
+
+    internal void PlaceHull(Transform3D pose, Vector3 linear, Vector3 angular, BoatMooring mooring, Vector2 anchor, float anchorLength)
+    {
+        if (!pose.IsFinite() || !linear.IsFinite() || !angular.IsFinite() || !anchor.IsFinite())
             throw new ArgumentException("Boat pose and velocity must be finite.");
         if (!Enum.IsDefined(mooring)) throw new ArgumentOutOfRangeException(nameof(mooring));
         if (!float.IsFinite(anchorLength) || anchorLength < 0f || (mooring == BoatMooring.Anchored && anchorLength == 0f))
@@ -325,9 +331,9 @@ public partial class SurveyBoat : RigidBody3D
         AnchorXZ = mooring == BoatMooring.Free ? Vector2.Zero : anchor;
         AnchorLength = mooring == BoatMooring.Anchored ? anchorLength : 0f;
         SetPositionHold(mooring == BoatMooring.Tied);
-        MoveHull(new Transform3D(new Basis(Vector3.Up, yaw), position));
-        LinearVelocity = mooring == BoatMooring.Tied ? Vector3.Zero : ToWorld(velocity);
-        AngularVelocity = Vector3.Zero;
+        MoveHull(pose);
+        LinearVelocity = mooring == BoatMooring.Tied ? Vector3.Zero : linear;
+        AngularVelocity = mooring == BoatMooring.Tied ? Vector3.Zero : angular;
         _remoteElapsed = RemoteStepSeconds;
         _buoyancy.ResetWavePrediction();
         _propeller.Reset();

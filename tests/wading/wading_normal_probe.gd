@@ -3,7 +3,9 @@ extends RefCounted
 const NORMAL_INCLUDE := '#include "res://world/weather/wading/ripple_normal.gdshaderinc"'
 const FRAGMENT := """
 void fragment() {
-	vec3 face = normalize(vec3(-surface_gradient.x, 1.0, -surface_gradient.y));
+	HillMeshTangents frame = hill_mesh_tangents(water_position.xz, hill_face.yz, hill_projection,
+			mesh_slopes, mesh_inverse_map, mesh_short, mesh_crests.z);
+	vec3 face = normalize(vec3(-frame.slopes.z, 1.0, -frame.slopes.w));
 	%s
 	ALBEDO = vec3(0.0);
 	EMISSION = vec3(0.5) + 0.5 * face;

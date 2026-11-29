@@ -77,6 +77,11 @@ internal static class VoyageSnapshotValidation
             throw new InvalidDataException("An anchored boat requires a positive anchor line length.");
         if (boat.Mooring == VoyageSaveMooring.Tied && string.IsNullOrWhiteSpace(boat.TiedBerthId))
             throw new InvalidDataException("A tied boat requires a berth identifier.");
+        if (boat.Motion is { } motion &&
+            (boat.Mooring == VoyageSaveMooring.Tied || !float.IsFinite(motion.Pitch) || !float.IsFinite(motion.Roll) ||
+             !float.IsFinite(motion.AngularVelocity.X) || !float.IsFinite(motion.AngularVelocity.Y) ||
+             !float.IsFinite(motion.AngularVelocity.Z)))
+            throw new InvalidDataException("The saved hull motion requires an afloat boat and finite angles and speeds.");
     }
 
     private static void ValidateEnvironment(VoyageEnvironmentState environment)
@@ -97,6 +102,7 @@ internal static class VoyageSnapshotValidation
              !double.IsFinite(wall.FormationSeconds) || wall.FormationSeconds < 0 ||
              !double.IsFinite(wall.InitialPlaneMeters + wall.SpeedMetersPerSecond * wall.AgeSeconds)))
             throw new InvalidDataException("The saved cloud wall has invalid time, direction, position or speed.");
+        environment.OceanHills?.Validate(environment.WaveSeconds);
     }
 
     private static void ValidateTransform(VoyageSavePosition position, float yaw, VoyageSaveVelocity velocity)

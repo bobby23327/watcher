@@ -1,4 +1,5 @@
 #include "res://world/weather/mesh_fft_sampling.gdshaderinc"
+#include "res://world/weather/hills/ocean_hill_coupling.gdshaderinc"
 
 #include "res://world/weather/coast_frame.gdshaderinc"
 #include "res://world/weather/tide_pools.gdshaderinc"
@@ -66,10 +67,24 @@ vec3 tide_mean_surface(vec2 surface_xz, float attenuation) {
 	return vec3(mix(u_WaveEnvelope, u_TideLevel + mean.x, attenuation), mean.yz * attenuation);
 }
 
-float sample_swell_orbits_with_short_form(vec2 source, float span, float clock,
-		out vec3 displacement, out vec2 gradient, out mat2 mapping, out vec4 compression, out vec3 short_form, out vec4 curvature) {
+float sample_hill_fft_input(vec2 source, float span, float clock,
+		out vec3 displacement, out vec2 gradient, out mat2 mapping, out vec4 compression, out vec3 short_form,
+		out vec4 hill, out HillWaveFrame frame, out vec4 curvature) {
 	float attenuation = tide_wave_at_source(source);
-	sample_fft_orbits_with_short_form(source, span, clock, orbital_steepness, attenuation, true,
+	hill = hill_at_footprint(source, span);
+	vec3 coast = hill_wave_control_mask(source);
+	frame = hill_wave_frame(hill, coast);
+	if (hill_macro_only()) {
+		displacement = vec3(0.0, hill.x, 0.0);
+		gradient = hill.yz;
+		mapping = mat2(1.0);
+		compression = vec4(0.0);
+		short_form = vec3(0.0);
+		curvature = vec4(0.0);
+		return attenuation;
+	}
+	float band_gain = hill_surface_active ? frame.horizontal : 1.0;
+	sample_fft_orbits_with_short_form(source, span, clock, orbital_steepness, attenuation * band_gain, hill_fft_frequency(), coast, true,
 			displacement, gradient, mapping, compression, short_form, curvature);
 	displacement *= attenuation;
 	gradient *= attenuation;
@@ -80,11 +95,40 @@ float sample_swell_orbits_with_short_form(vec2 source, float span, float clock,
 	return attenuation;
 }
 
+float sample_mesh_hill_orbits(vec2 source, float span, float clock,
+		out vec3 displacement, out vec2 gradient, out mat2 mapping, out vec4 compression, out vec3 short_form,
+		out vec4 hill, out vec3 projection, out vec4 curvature) {
+	HillWaveFrame frame;
+	float attenuation = sample_hill_fft_input(source, span, clock, displacement, gradient, mapping, compression, short_form, hill, frame, curvature);
+	projection = vec3(0.0, 0.0, 1.0);
+	if (hill_surface_active && !hill_macro_only()) {
+		projection.xy = vec2(displacement.y, short_form.z) * frame.amplitude * hill_optical_controls.x;
+		projection.z = frame.amplitude * frame.vertical.y;
+		couple_hill_tangents(hill, frame, vec3(0.0), vec3(0.0), displacement, gradient, mapping, short_form);
+		curvature *= projection.z;
+	}
+	return attenuation;
+}
+
+float sample_hill_swell_orbits(vec2 source, float span, float clock,
+		out vec3 displacement, out vec2 gradient, out mat2 mapping, out vec4 compression, out vec3 short_form, out vec4 hill) {
+	HillWaveFrame frame;
+	vec4 curvature;
+	float attenuation = sample_hill_fft_input(source, span, clock, displacement, gradient, mapping, compression, short_form, hill, frame, curvature);
+	if (hill_surface_active && !hill_macro_only()) couple_hill_surface(source, span, hill, frame, displacement, gradient, mapping, short_form);
+	return attenuation;
+}
+
+float sample_swell_orbits_with_short_form(vec2 source, float span, float clock,
+		out vec3 displacement, out vec2 gradient, out mat2 mapping, out vec4 compression, out vec3 short_form) {
+	vec4 hill;
+	return sample_hill_swell_orbits(source, span, clock, displacement, gradient, mapping, compression, short_form, hill);
+}
+
 float sample_swell_orbits_banded_at(vec2 source, float span, float clock,
 		out vec3 displacement, out vec2 gradient, out mat2 mapping, out vec4 compression) {
 	vec3 short_form;
-	vec4 curvature;
-	return sample_swell_orbits_with_short_form(source, span, clock, displacement, gradient, mapping, compression, short_form, curvature);
+	return sample_swell_orbits_with_short_form(source, span, clock, displacement, gradient, mapping, compression, short_form);
 }
 
 float sample_swell_orbits_at(vec2 source, float span, float clock,
@@ -128,7 +172,7 @@ void apply_backwash_surface(vec2 p, float attenuation, mat2 mapping, inout float
 
 float apply_local_surface(vec2 source, float attenuation, float clock, mat2 mapping, inout vec3 displacement, inout vec2 gradient) {
 	vec2 point = source + displacement.xz;
-	vec3 local_wave = particle_wave_surface(point, clock) * attenuation;
+	vec3 local_wave = hill_macro_only() ? vec3(0.0) : particle_wave_surface(point, clock) * attenuation;
 	displacement.y += local_wave.x;
 	gradient += transpose(mapping) * local_wave.yz;
 	apply_backwash_surface(point, attenuation, mapping, displacement.y, gradient);
@@ -199,4 +243,9 @@ float crest_front_breaking(vec2 source, float instability) {
 	// Isolated spill still occurs on unsurveyed weak tips. Active fronts can meet on a common ridge.
 	float spreading = clamp(instability * 0.59 + front * sqrt(instability) * 0.92, 0.0, 1.0);
 	return mix(instability, spreading, surveyed);
+}
+
+float hill_breaking_weight(vec2 source, vec4 hill, float wave_height, float compression, vec2 wave_slope, float depth_m) {
+	float gain = hill_foam_gain(hill, normalize(ocean_wind));
+	return clamp(gain * swell_breaking_weight(wave_height, compression / hill_foam_threshold(source), wave_slope, depth_m), 0.0, 1.0);
 }

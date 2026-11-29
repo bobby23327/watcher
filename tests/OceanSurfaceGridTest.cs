@@ -1,5 +1,6 @@
 using Godot;
 using System;
+using System.Collections.Generic;
 using System.Threading.Tasks;
 
 public partial class OceanSurfaceGridTest : AsyncSceneTest
@@ -10,17 +11,15 @@ public partial class OceanSurfaceGridTest : AsyncSceneTest
 
     protected override async Task RunTest()
     {
-        foreach (float resolution in new[] { VoyageHalfIntervals, Ocean.GridHalfIntervals })
-        {
-            CheckCurve(new(resolution, OceanSurfaceGrid.MinimumCellMeters));
-            CheckCurve(new(resolution, OceanSurfaceGrid.MaximumInnerScale / resolution));
-        }
+        foreach (var profile in GridProfiles()) CheckCurve(profile);
+        CheckHillRings();
         var grid = new OceanSurfaceGrid(VoyageHalfIntervals, OceanSurfaceGrid.MinimumCellMeters);
         Require(WaveGain(grid.SpanAtRadius(5f), RippleLength) == 1f, "The four-layer grid filtered out the near ripple.");
         Require(WaveGain(grid.SpanAtRadius(20f), ChopLength) > 0.85f, "The short chop cannot occupy the boat's approach.");
         Require(WaveGain(grid.SpanAtRadius(120f), ChopLength) == 0f, "The far grid aliases the short chop.");
         await CheckProjection();
         CheckSharedWaterline();
+        GD.Print("Shore and voyage waterline queries follow the current observer at deck and aerial heights.");
         if (RenderingServer.GetRenderingDevice() != null)
         {
             await CheckGpuGrid();
@@ -28,6 +27,44 @@ public partial class OceanSurfaceGridTest : AsyncSceneTest
         }
         GD.Print($"Voyage geometry at 5 / 20 / 88 m: {grid.SpanAtRadius(5):F3} / {grid.SpanAtRadius(20):F3} / {grid.SpanAtRadius(88):F3} m per edge.");
         Quit();
+    }
+
+    private static IEnumerable<OceanSurfaceGrid> GridProfiles()
+    {
+        float hillIntervals = 0.5f * (OceanSurfaceGrid.HillSubdivisions + 1);
+        foreach (var (mesh, near, hills) in new[] { (VoyageHalfIntervals, VoyageHalfIntervals, false),
+            (Ocean.GridHalfIntervals, Ocean.GridHalfIntervals, false), (hillIntervals, VoyageHalfIntervals, true) })
+        {
+            yield return new(mesh, OceanSurfaceGrid.MinimumCellMeters, hills);
+            yield return new(mesh, OceanSurfaceGrid.MaximumInnerScale / near, hills);
+        }
+    }
+
+    private static void CheckHillRings()
+    {
+        foreach (var hills in GridProfiles())
+        {
+            if (!hills.HillRings) continue;
+            var shelf = new OceanSurfaceGrid(VoyageHalfIntervals, hills.CellMeters);
+            for (float ring = 0.5f; ring <= 82.5f; ring++)
+            {
+                float source = shelf.Radius(ring / shelf.HalfIntervals);
+                float expanded = hills.Radius(ring / hills.HalfIntervals);
+                Require(Mathf.Abs(expanded - source) < 0.00005f, "Hill rings moved an existing near-water vertex.");
+            }
+            foreach (int distance in new[] { 250, 500, 1000, 1500 })
+            {
+                float oldWidth = LatticeEdgeAt(shelf, distance), newWidth = LatticeEdgeAt(hills, distance);
+                Require(newWidth < 22.01f, $"The hill grid undersamples a ridge at {distance} m.");
+                GD.Print($"Hill grid at {distance} m, near cell {hills.CellMeters:F2} m: {oldWidth:F3} -> {newWidth:F3} m.");
+            }
+        }
+    }
+
+    private static float LatticeEdgeAt(OceanSurfaceGrid grid, float radius)
+    {
+        float lower = Mathf.Floor(grid.Parameter(radius) * grid.HalfIntervals - 0.5f) + 0.5f;
+        return grid.Radius((lower + 1f) / grid.HalfIntervals) - grid.Radius(lower / grid.HalfIntervals);
     }
 
     private static void CheckCurve(OceanSurfaceGrid grid)
@@ -110,12 +147,11 @@ public partial class OceanSurfaceGridTest : AsyncSceneTest
         using var pass = new ShaderMaterial { Shader = shader };
         field.AddChild(new ColorRect { Size = field.Size, Material = pass });
         Root.AddChild(field);
-        foreach (float resolution in new[] { VoyageHalfIntervals, Ocean.GridHalfIntervals })
-        foreach (float cell in new[] { OceanSurfaceGrid.MinimumCellMeters, OceanSurfaceGrid.MaximumInnerScale / resolution })
+        foreach (var grid in GridProfiles())
         {
-            var grid = new OceanSurfaceGrid(resolution, cell);
-            pass.SetShaderParameter("swell_grid_half_intervals", resolution);
-            pass.SetShaderParameter("swell_grid_cell_m", cell);
+            pass.SetShaderParameter("swell_grid_half_intervals", grid.HalfIntervals);
+            pass.SetShaderParameter("swell_grid_cell_m", grid.CellMeters);
+            pass.SetShaderParameter("swell_grid_hill_rings", grid.HillRings);
             await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
             using var image = field.GetTexture().GetImage();
             CheckGpuSamples(image, grid);

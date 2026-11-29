@@ -29,6 +29,7 @@ public partial class CrestFronts : MultiMeshInstance3D
         ["cloud_wall_motion", "cloud_wall_light_carriers", "cloud_wall_moon_direction"];
     private bool _hadWall;
     private CrestFrontTracker _tracker;
+    private Ocean _ocean;
     private CrestFrontField _field;
     private readonly CrestSegment[] _activeSegments = new CrestSegment[CrestFrontTracker.Capacity];
     private readonly CrestSegment[] _rollingTips = new CrestSegment[CrestFrontTracker.Capacity];
@@ -48,7 +49,7 @@ public partial class CrestFronts : MultiMeshInstance3D
     private static readonly StringName[] AnimatedSurfaceInputs =
     [
         ..CrossSea.ShaderInputs, ..SpecialSea.ShaderInputs,
-        "swell_grid_half_intervals", "swell_grid_cell_m", "voyage_grid_center",
+        "swell_grid_half_intervals", "swell_grid_cell_m", "swell_grid_hill_rings", "voyage_grid_center",
         "ocean_wind", "wave_clock", "wave_scale", "squall", "fft_sea_times", "fft_sea_gains", "fft_domain_m", "fft_detail_scale_m", "fft_detail_rms_m", "fft_swell_peak_m",
         "particle_wave_times", "particle_wave_gain", "swell_shelter_blend", "u_TideLevel", "u_WaveEnvelope", "u_TidePoolDebugMode", "shore_backwash_blend"
     ];
@@ -91,12 +92,15 @@ public partial class CrestFronts : MultiMeshInstance3D
         Func<Vector2, float, Vector3> publishedSurface, WaveParticles localWaves = null)
     {
         ArgumentNullException.ThrowIfNull(water);
-        _tracker = new CrestFrontTracker(wind, steepness, bed, publishedSurface);
+        _ocean = GetParent() as Ocean;
+        _tracker = new CrestFrontTracker(wind, steepness, bed, publishedSurface, SampleHillWavesAt);
         _state = SurveyState.Unobserved;
         LastResetReason = ResetReason.None;
         _field = new CrestFrontField();
         _lip = MaterialOverride as ShaderMaterial ?? throw new InvalidOperationException("A spilling crest requires its water material.");
         BindBeachRollers(water);
+        _ocean?.BindHillMaterial(_lip);
+        _ocean?.BindHillMaterial(_beachLip);
         _localWaves = localWaves;
         _surfaceFieldsBound = false;
         _frontMaskPublished = false;
@@ -105,6 +109,15 @@ public partial class CrestFronts : MultiMeshInstance3D
         _lip.SetShaderParameter("wind_sea_detail", water.GetShaderParameter("wind_sea_detail"));
         water.SetShaderParameter(FieldParameter, _field.Texture);
         water.SetShaderParameter(DomainParameter, Vector4.Zero);
+    }
+
+    private bool SampleHillWavesAt(Vector2 source)
+    {
+        if (_ocean?.HillSurfaceActive != true) return false;
+        var config = _ocean.HillConfig;
+        if (config.WaveFreqScale != 1f || config.WaveAmpScale != 1f || config.WaveSteepness != 1f)
+            return _ocean.HillWaveControlMask(source) > 0f;
+        return _ocean.SampleHillField(source) != Vector4.Zero;
     }
 
     private void BindBeachRollers(ShaderMaterial water)
@@ -129,7 +142,7 @@ public partial class CrestFronts : MultiMeshInstance3D
         ValidateObservation(clock, weather, scale, change, tideLevel);
         LastResetReason = ResetReason.None;
         _surveyWork = Vector3I.Zero;
-        var suspension = SuspensionReason(eye, weather.Y, scale);
+        var suspension = SuspensionReason(eye, weather.Y, _ocean?.HillMacroOnly == true ? 0.0f : scale);
         if (suspension != ResetReason.None)
         {
             Suspend(suspension, water);
@@ -137,7 +150,8 @@ public partial class CrestFronts : MultiMeshInstance3D
         }
         var local = ToLocal(eye.GlobalPosition);
         var position = new Vector2(local.X, local.Z);
-        float eyeHeight = local.Y - _tracker.MeanHeightAt(position);
+        Vector4 hill = _ocean?.SampleHillField(position) ?? default;
+        float eyeHeight = local.Y - _tracker.MeanHeightAt(position) - hill.X;
         if (eyeHeight >= MaximumEyeHeightM)
         {
             Suspend(ResetReason.Aerial, water);
@@ -267,7 +281,8 @@ public partial class CrestFronts : MultiMeshInstance3D
     {
         var along = new Vector3(segment.Tangent.X, 0.0f, segment.Tangent.Y) * segment.HalfLength;
         var across = new Vector3(segment.Normal.X, 0.0f, segment.Normal.Y) * segment.Width;
-        var root = new Vector3(segment.Center.X, _tracker.MeanHeightAt(segment.Center), segment.Center.Y);
+        float level = _tracker.MeanHeightAt(segment.Center) + (_ocean?.SampleHillField(segment.Center).X ?? 0f);
+        var root = new Vector3(segment.Center.X, level, segment.Center.Y);
         Multimesh.SetInstanceTransform(index, new Transform3D(new Basis(along, Vector3.Up, across), root));
         Multimesh.SetInstanceCustomData(index, new Color(segment.Strength, segment.Bend, segment.Seed, segment.Progress));
     }

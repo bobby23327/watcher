@@ -71,15 +71,12 @@ float scatter_sample(vec3 local, vec3 direction, vec3 right, vec3 up, float stor
 	return (veil + core) * cut * mist * beacon_transmission(along, storm) * optics.y;
 }
 
-vec2 shaft_interval(vec3 local, vec3 ray, vec3 direction, float limit, float sea) {
+vec2 shaft_interval(vec3 local, vec3 ray, vec3 direction, float limit) {
 	float start = beam.shaft.x;
 	float pupil = BEAM_PUPIL_M + beam.shaft.y;
 	vec3 shape = vec3(pupil + start * BEAM_HALO_SLOPE, pupil + BEAM_HALO_SLOPE * BEAM_REACH_M, BEAM_REACH_M - start);
-	vec2 hit = beam_interval(local - direction * start, ray, direction, shape, limit);
-	if (ray.y < -0.000001) hit.y = min(hit.y, sea / ray.y);
-	else if (ray.y > 0.000001) hit.x = max(hit.x, sea / ray.y);
-	else if (sea > 0.0) return vec2(0.0);
-	return hit;
+	// Post-transparent depth ends each air ray at the displaced sea, including inside a trough.
+	return beam_interval(local - direction * start, ray, direction, shape, limit);
 }
 
 float integrate_scatter(vec3 local, vec3 ray, vec3 direction, vec2 hit, float cosine, float jitter) {
@@ -107,7 +104,7 @@ float integrate_scatter(vec3 local, vec3 ray, vec3 direction, vec2 hit, float co
 
 float integrate_face(vec3 origin, vec3 ray, vec3 direction, float limit, float jitter) {
 	vec3 local = origin - beam.lens.xyz;
-	vec2 hit = shaft_interval(local, ray, direction, limit, beam.motion.w - origin.y);
+	vec2 hit = shaft_interval(local, ray, direction, limit);
 	if (hit.y <= hit.x) return 0.0;
 	float cosine = dot(-ray, direction);
 	float total = integrate_scatter(local, ray, direction, hit, cosine, jitter);

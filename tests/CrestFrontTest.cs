@@ -74,7 +74,7 @@ public partial class CrestFrontTest : AsyncSceneTest
         _water.SetShaderParameter("squall", 1.0f);
         _water.SetShaderParameter("coastal_bed", bed.Texture);
         _fronts.Setup(wind, 0.8f, _water, bed);
-        return new CrestFrontTracker(wind, 0.8f, bed, null);
+        return new CrestFrontTracker(wind, 0.8f, bed, null, static _ => false);
     }
 
     private int CheckSurveyCorrection(CrestFrontTracker tracker, float clock)

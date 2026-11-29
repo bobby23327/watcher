@@ -3,7 +3,7 @@ using System;
 using System.Collections.Generic;
 using static DebugConsoleControls;
 
-internal sealed class DebugSeaPanel(Weather weather, DebugPanelActions actions)
+internal sealed partial class DebugSeaPanel(Weather weather, DebugPanelActions actions)
 {
     internal static readonly DebugPanelId Id = new("Sea");
     private const double OffshoreRiseStep = 0.5;
@@ -35,14 +35,16 @@ internal sealed class DebugSeaPanel(Weather weather, DebugPanelActions actions)
         };
         foreach (var (wave, title) in WaveEvents)
             entries.Add(new(wave.ToString(), title, $"特殊浪 触发 停止 {wave}"));
+        AddHillSearchEntries(entries);
         return entries.ToArray();
     }
 
     private DebugPanelView Build(VBoxContainer body)
     {
         BuildSeaLevel(AddSection(body, "水位与海面"));
+        BuildHillSection(AddSection(body, "外海水丘"));
         BuildWaves(AddSection(body, "特殊浪"));
-        return new(body, Refresh);
+        return new(body, Refresh, () => Dismiss(_hillView.GetPopup()));
     }
 
     private void BuildSeaLevel(VBoxContainer section)
@@ -127,6 +129,7 @@ internal sealed class DebugSeaPanel(Weather weather, DebugPanelActions actions)
         SetNumber(_offshoreRise, weather.OffshoreRiseMeters);
         _squareSea.SetPressedNoSignal(Sea.SquareSeaPreview);
         SetLabel(_seaStatus, $"潮位 {Sea.TideLevel:0.00} m");
+        RefreshHills();
         bool available = Sea.CanStartWave;
         _waveStatus.ThemeTypeVariation = available ? "DebugSecondary" : "DebugWarning";
         SetLabel(_waveStatus, available ? AimHint : "当前海况不支持触发特殊浪");

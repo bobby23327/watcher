@@ -140,10 +140,12 @@ public partial class Ocean : MeshInstance3D, IEnvironmentPlayback, IDriftSea, IS
         UpdateDisplacementFields(0, 0, 0);
         InitializeTide();
         PrepareWallSpray();
+        InitializeHills();
     }
 
     public override void _ExitTree()
     {
+        ReleaseHills();
         _offshoreFoam?.ResetHistory();
         _shoreQueryVersion++;
         _reflectionOccluders?.Dispose();
@@ -174,6 +176,7 @@ public partial class Ocean : MeshInstance3D, IEnvironmentPlayback, IDriftSea, IS
         if (GodotObject.IsInstanceValid(_barrierStation) && _barrierStation.IsAncestorOf(this))
             BindWaveBarriers(_barrierStation);
         else _barrierStation = null;
+        InitializeHills();
     }
 
     private void ObserveReflectionOccluders()
@@ -203,6 +206,7 @@ public partial class Ocean : MeshInstance3D, IEnvironmentPlayback, IDriftSea, IS
         _shoreQueryVersion++;
         _frame = new CoastFrame(new WorldXZ(new(pose.Origin.X, pose.Origin.Z)), new(east.X, east.Z));
         _pose = pose;
+        if (_hillRuntimeEnabled) RefreshHillFrame();
         _water.SetShaderParameter("coast_from_world", pose.AffineInverse());
         _shelf?.SetShaderParameter("coast_from_world", pose.AffineInverse());
         if (_worldWind is Vector2 wind) ApplyLocalAirVelocity(wind);
@@ -270,7 +274,7 @@ public partial class Ocean : MeshInstance3D, IEnvironmentPlayback, IDriftSea, IS
         shelf.SetShaderParameter("coast_from_world", GlobalTransform.AffineInverse());
         _foam.BindBeach(shelf);
         foreach (string name in new[] { "breakup", "wind_sea_detail", "orbital_steepness", "offshore_rise_m", "ocean_wind",
-            "ripple_headings", "ripple_blend", "rock_lap_activity", "voyage_grid_center", "swell_grid_half_intervals", "swell_grid_cell_m" })
+            "ripple_headings", "ripple_blend", "rock_lap_activity", "voyage_grid_center", "swell_grid_half_intervals", "swell_grid_cell_m", "swell_grid_hill_rings" })
             shelf.SetShaderParameter(name, _water.GetShaderParameter(name));
         shelf.SetShaderParameter(SurfaceUniform.ShelfSky, _water.GetShaderParameter(SurfaceUniform.SkyFill));
         _oceanFft.BindTo(shelf);
@@ -394,8 +398,8 @@ public partial class Ocean : MeshInstance3D, IEnvironmentPlayback, IDriftSea, IS
                 _localWaves, OffshoreRiseMeters, TideLevel, realSeconds, observer);
             _foam.UpdateTransport(delta, _waveClock, _weatherBlend, _water, EnvironmentRate);
         }
-        var eye = observer?.GetCameraTransform().Origin ?? Vector3.Zero;
-        float planeHeight = _pose.Origin.Y + MeanLocalHeight(ToCoastXZ(Xz(eye)));
+        var eye = observer?.GlobalPosition ?? Vector3.Zero;
+        float planeHeight = ObserverSeaLevel(ToCoastXZ(Xz(eye)));
         _spindrift.UpdateFrom(observer, _water, _sheltered, planeHeight,
             _voyageEnabled ? Spindrift.Observation.Voyage : Spindrift.Observation.CoastalSurvey);
     }
@@ -507,6 +511,7 @@ public partial class Ocean : MeshInstance3D, IEnvironmentPlayback, IDriftSea, IS
     private void UpdateDisplacementFields(float frameSeconds, float environmentSeconds, float waveSeconds)
     {
         _waveScale = _oceanFft.AdvanceField(_waveClock, environmentSeconds, _weatherBlend, StormWaveScale, DeadCalmWaveScale);
+        RefreshHills();
         ReadTide();
         _water.SetShaderParameter(SurfaceUniform.WaveScale, _waveScale);
         if (!_voyageCoastActive)
@@ -582,7 +587,7 @@ public partial class Ocean : MeshInstance3D, IEnvironmentPlayback, IDriftSea, IS
     private Vector2 LocalShoreVelocity(in ShoreWaterPoint point)
     {
         if (point.Isolated) return Vector2.Zero;
-        var orbital = Xz(_oceanFft.SampleOrbitalVelocity(point.Source, point.GridSpan)) * (_choppiness * Mathf.Lerp(1, CalmClockRate, _weatherBlend.Y));
+        var orbital = SurfaceOrbitalVelocity(point.Source, point.GridSpan) * Mathf.Lerp(1, CalmClockRate, _weatherBlend.Y);
         var current = _current.VelocityAt(new CoastXZ(new(point.Local.X, point.Local.Y)), new(_foamDriftHeading.X, _foamDriftHeading.Y), _waveClock, _weatherBlend.X);
         var velocity = orbital + new Vector2(current.X, current.Y) * (1 - _weatherBlend.Y);
         return velocity * point.Attenuation;
@@ -600,7 +605,7 @@ public partial class Ocean : MeshInstance3D, IEnvironmentPlayback, IDriftSea, IS
         for (int step = 0; step < MaxInverseSteps; step++)
         {
             var wave = SampleFft(source, out float attenuation, out float span);
-            var orbit = _choppiness * new Vector2(wave.X, wave.Z);
+            var orbit = Xz(wave);
             var residual = source + orbit - coastXz;
             var error = residual.LengthSquared();
             if (error < bestError)
@@ -678,11 +683,13 @@ public partial class Ocean : MeshInstance3D, IEnvironmentPlayback, IDriftSea, IS
     private Vector3 CrestParcelDisplacement(Vector2 source, float span)
     {
         float attenuation = _pools.Attenuation(source);
-        var wave = _oceanFft.SampleDisplacement(source, span) * attenuation;
-        var point = source + _choppiness * Xz(wave);
+        var wave = SurfaceDisplacement(source, span, attenuation, out var hill);
+        var point = source + Xz(wave);
         float mean = Mathf.Lerp(WaveEnvelope, MeanLocalHeight(point), attenuation);
-        wave.Y = _backwash.ResolveHeight(point, mean + wave.Y + attenuation * _localWaves.HeightAt(point)) - mean;
-        return wave;
+        float height = _backwash.ResolveHeight(point, IncidentParcelHeight(point, wave.Y, attenuation)) - mean - hill.X;
+        // Crest tracking expresses orbit in spectral units and tests local breaking above the broad hill.
+        var orbit = _choppiness > 0f ? Xz(wave) / _choppiness : Vector2.Zero;
+        return new Vector3(orbit.X, height, orbit.Y);
     }
 
     private float SignedGridParameter(float position) => Mathf.Sign(position) * _grid.Parameter(Mathf.Abs(position));
@@ -695,25 +702,24 @@ public partial class Ocean : MeshInstance3D, IEnvironmentPlayback, IDriftSea, IS
         var source = _surfaceGridCenter + relative;
         float span = _grid.SpanAtRadius(Mathf.Max(Mathf.Abs(relative.X), Mathf.Abs(relative.Y)));
         float attenuation = _pools.Attenuation(source);
-        var wave = _oceanFft.SampleDisplacement(source, span) * attenuation;
-        var xz = source + _choppiness * Xz(wave);
+        var wave = SurfaceDisplacement(source, span, attenuation, out _);
+        var xz = source + Xz(wave);
         return new Vector3(xz.X, AttenuatedParcelHeight(xz, wave.Y, attenuation), xz.Y);
     }
 
     private Vector3 SampleFft(Vector2 source, out float attenuation, out float span)
     {
         span = FftGridInterval(source);
-        var wave = _oceanFft.SampleDisplacement(source, span);
         attenuation = _pools.Attenuation(source);
-        return wave * attenuation;
+        return SurfaceDisplacement(source, span, attenuation, out _);
     }
 
     private Vector2 InverseStep(Vector2 source, Vector2 orbit, Vector2 residual)
     {
         var along = SampleFft(source + Vector2.Right * OrbitDifferenceM, out _, out _);
         var across = SampleFft(source + Vector2.Down * OrbitDifferenceM, out _, out _);
-        var dx = Vector2.Right + (_choppiness * new Vector2(along.X, along.Z) - orbit) / OrbitDifferenceM;
-        var dz = Vector2.Down + (_choppiness * new Vector2(across.X, across.Z) - orbit) / OrbitDifferenceM;
+        var dx = Vector2.Right + (Xz(along) - orbit) / OrbitDifferenceM;
+        var dz = Vector2.Down + (Xz(across) - orbit) / OrbitDifferenceM;
         var area = dx.Cross(dz);
         if (area < MinResolvableJacobian)
             return residual * 0.65f;

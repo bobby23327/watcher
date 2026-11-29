@@ -47,7 +47,7 @@ vec2 wavelet_brush_stamp(vec2 parcel, mat2 parcel_grad, vec2 heading, float phas
 	return taper * vec2(pigment.r / (0.29 + 0.71 * pigment.r), pigment.g * (1.8 - 0.8 * pigment.g));
 }
 
-vec2 wavelet_ink_coverage(vec2 parcel, mat2 parcel_grad, float pixel_m, float range_m, float column_m, vec3 short_form) {
+vec2 wavelet_ink_coverage(vec2 parcel, mat2 parcel_grad, float pixel_m, float range_m, float column_m, vec3 short_form, vec2 footprint_slope) {
 	float wind = min(1.0, wind_ripple_amplitude(sea_wind_speed_mps, ripple_gain, anomaly));
 	if (wavelet_ink_strength * wind <= 0.0) return vec2(0.0);
 	vec2 heading = wavelet_ink_heading();
@@ -56,7 +56,8 @@ vec2 wavelet_ink_coverage(vec2 parcel, mat2 parcel_grad, float pixel_m, float ra
 	float rms = max(0.055, length(band_slopes));
 	// The brush crosses its centre when the short-wave face rolls over, even on a passing long swell.
 	float phase = dot(short_form.xy, heading) / rms;
-	vec2 phase_grad = vec2(dFdx(phase), dFdy(phase));
+	float mesh_phase = dot(footprint_slope, heading) / rms;
+	vec2 phase_grad = vec2(dFdx(mesh_phase), dFdy(mesh_phase));
 	float height_rms = length(band_heights);
 	float elevation = short_form.z / max(0.008, height_rms);
 	float crest = smoothstep(-0.12, 0.65, elevation) * smoothstep(0.0, 0.25, abs(elevation) + abs(phase));

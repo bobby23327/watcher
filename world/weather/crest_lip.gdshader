@@ -3,7 +3,7 @@ render_mode skip_vertex_transform, cull_disabled, depth_draw_never, diffuse_burl
 
 #include "res://world/weather/horizon_light.gdshaderinc"
 #include "res://world/weather/sea_sky_reflection.gdshaderinc"
-#include "res://world/weather/ocean_surface.gdshaderinc"
+#include "res://world/weather/crest_breaking_surface.gdshaderinc"
 #include "res://world/weather/launch_waterline.gdshaderinc"
 #include "res://world/weather/sea_sky_occlusion.gdshaderinc"
 #include "res://world/weather/sea_scattering.gdshaderinc"
@@ -93,9 +93,7 @@ float lift_lip(CrestVertex strip, mat2 mapping, float span, float roll, float en
 	return smoothstep(ATTACHMENT_BLEND_M.x, ATTACHMENT_BLEND_M.y, clearance);
 }
 
-float breaking_lip_energy(CrestVertex strip, vec3 point, vec2 slope, float compression, float mean_height, vec3 eye, float strength) {
-	float depth_m = coastal_bed_depth_m(point.xz) + mean_height;
-	float unstable = swell_breaking_weight(point.y, compression, slope, depth_m);
+float breaking_lip_energy(CrestVertex strip, vec3 point, float unstable, float depth_m, float mean_height, vec3 eye, float strength) {
 	vec3 crest_position = point + vec3(0.0, mean_height, 0.0);
 	float clear_eye = smoothstep(EYE_CROSSING_FADE_M.x, EYE_CROSSING_FADE_M.y, distance(crest_position, eye));
 	float wet = smoothstep(-0.03, 0.45, depth_m + point.y);
@@ -115,12 +113,15 @@ void vertex() {
 	vec2 gradient;
 	mat2 mapping;
 	float span = swell_grid_span_at(strip.source);
-	float attenuation = sample_swell_surface(strip.source, span, displacement, gradient, mapping);
+	vec4 hill;
+	float attenuation = sample_breaking_surface(strip.source, span, wave_clock, displacement, gradient, mapping, hill);
 	vec3 point = vec3(strip.source.x, 0.0, strip.source.y) + displacement;
 	vec2 slope = ocean_world_gradient(mapping, gradient);
 	float mean_height = mix(u_WaveEnvelope, u_TideLevel + offshore_height(point.xz), attenuation);
 	vec3 coast_eye = (coast_from_world * vec4(CAMERA_POSITION_WORLD, 1.0)).xyz;
-	lip_energy = breaking_lip_energy(strip, point, slope, 1.0 - determinant(mapping), mean_height, coast_eye, INSTANCE_CUSTOM.r);
+	float depth_m = coastal_bed_depth_m(point.xz) + mean_height;
+	float unstable = parcel_breaking_weight(strip.source, hill, displacement.y, mapping, gradient, depth_m);
+	lip_energy = breaking_lip_energy(strip, point, unstable, depth_m, mean_height, coast_eye, INSTANCE_CUSTOM.r);
 	float roll = sin(PI * strip.section);
 	float exposed = lift_lip(strip, mapping, span, roll, lip_energy, point);
 	vec3 offshore = tide_mean_surface(point.xz, attenuation);

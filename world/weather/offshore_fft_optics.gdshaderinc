@@ -7,6 +7,14 @@ const vec2 CROSS_RIPPLE_TILE_M = vec2(1.85, 1.23);
 const vec2 CROSS_RIPPLE_TRAVEL_MPS = vec2(0.53, 0.39);
 const float CROSS_RIPPLE_SLOPE_GAIN = 4.4;
 
+float optical_wind_frequency() {
+#ifdef OCEAN_HILL_COUPLING
+	return hill_fft_frequency();
+#else
+	return 1.0;
+#endif
+}
+
 vec2 offshore_fft_slope(vec2 parcel, float domain_m, float tile_row, float blend) {
 	vec2 uv = fft_tile_uv(parcel, domain_m, tile_row);
 	return fft_interpolated_texel(uv + fft_layer_step(), blend).ga;
@@ -41,7 +49,7 @@ vec3 calm_short_ripple_face(vec2 parcel, mat2 gradient, vec2 short_slope, float 
 	return vec3(gain * mapped, gain * gain * (0.64 * first.z + 0.36 * second.z));
 }
 
-vec3 offshore_fft_face(vec2 parcel, float pixel_span, float column_m, float view_range) {
+vec3 offshore_fft_face_at_frequency(vec2 parcel, float pixel_span, float column_m, float view_range, float wind_frequency) {
 	if (column_m <= OFFSHORE_OPTICS_DEPTH_M.x || all(lessThanEqual(offshore_slope_amplitudes * fft_band_contributions, vec4(0.0)))) return vec3(0.0);
 	vec4 amplitude = offshore_slope_amplitudes * smoothstep(OFFSHORE_OPTICS_DEPTH_M.x, OFFSHORE_OPTICS_DEPTH_M.y, column_m);
 	float wind_patch = smoothstep(0.0, FULL_RIPPLE_WIND_MPS, sea_wind_speed_mps);
@@ -49,22 +57,37 @@ vec3 offshore_fft_face(vec2 parcel, float pixel_span, float column_m, float view
 			&& fft_has_detail_bands(textureSize(fft_sea_field, 0)))
 		amplitude *= mix(vec4(1.0), sea_optical_band_weights(parcel, pixel_span, view_range), wind_patch);
 	// Restore mesh-filtered slopes only while the pixel footprint can resolve them.
-	vec4 slope_wavenumber = fft_peak_wavenumbers() * FFT_SLOPE_FREQUENCY_SCALE;
+	vec4 frequency = vec4(1.0, vec3(wind_frequency));
+	vec4 slope_wavenumber = fft_peak_wavenumbers() * FFT_SLOPE_FREQUENCY_SCALE * frequency;
 	vec4 resolved = 1.0 - smoothstep(FFT_LOD_PHASE_STEP.x, FFT_LOD_PHASE_STEP.y, pixel_span * slope_wavenumber);
 	// The atlas already contains the authored amplitude; only use the contribution as an on/off mask for texture reads.
-	vec4 weight = amplitude * resolved * sign(fft_band_contributions);
+	vec4 weight = amplitude * resolved * sign(fft_band_contributions) * frequency;
 	float t = fft_snapshot_blend(wave_clock);
 	vec2 slope = vec2(0.0);
 	if (weight.x > 0.0) slope += weight.x * offshore_fft_slope(parcel, FFT_DOMAIN_M.x, 0.0, t);
-	if (weight.y > 0.0) slope += weight.y * offshore_fft_slope(parcel, FFT_DOMAIN_M.y, FFT_TILE_ROWS, t);
-	if (weight.z > 0.0) slope += weight.z * offshore_fft_slope(parcel, fft_detail_scale_m.x, 2.0 * FFT_TILE_ROWS, t);
-	if (weight.w > 0.0) slope += weight.w * offshore_fft_slope(parcel, fft_detail_scale_m.y, 3.0 * FFT_TILE_ROWS, t);
+	vec2 wind_parcel = parcel * frequency.y;
+	if (weight.y > 0.0) slope += weight.y * offshore_fft_slope(wind_parcel, FFT_DOMAIN_M.y, FFT_TILE_ROWS, t);
+	if (weight.z > 0.0) slope += weight.z * offshore_fft_slope(wind_parcel, fft_detail_scale_m.x, 2.0 * FFT_TILE_ROWS, t);
+	if (weight.w > 0.0) slope += weight.w * offshore_fft_slope(wind_parcel, fft_detail_scale_m.y, 3.0 * FFT_TILE_ROWS, t);
 	vec4 rms_slope = amplitude * fft_band_contributions * slope_wavenumber;
 	float variance = dot(rms_slope * rms_slope, 1.0 - resolved * resolved);
 	mat2 to_world = mat2(inverse_surface_map.xy, inverse_surface_map.zw);
 	vec2 mapped_slope = to_world * slope;
 	mapped_slope *= min(1.0, MAX_DETAIL_SLOPE_GAIN * length(slope) / max(length(mapped_slope), 0.0001));
 	return vec3(mapped_slope, variance);
+}
+
+vec3 offshore_fft_face(vec2 parcel, float pixel_span, float column_m, float view_range) {
+	float frequency = optical_wind_frequency();
+#ifdef OCEAN_HILL_COUPLING
+	if (frequency != 1.0) {
+		float coast = hill_wave_control_mask(parcel).x;
+		if (coast <= 0.0) return offshore_fft_face_at_frequency(parcel, pixel_span, column_m, view_range, 1.0);
+		if (coast < 1.0) return mix(offshore_fft_face_at_frequency(parcel, pixel_span, column_m, view_range, 1.0),
+				offshore_fft_face_at_frequency(parcel, pixel_span, column_m, view_range, frequency), coast);
+	}
+#endif
+	return offshore_fft_face_at_frequency(parcel, pixel_span, column_m, view_range, frequency);
 }
 
 float residual_wind_train_gain(float column_m) {

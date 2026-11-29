@@ -65,7 +65,7 @@ public partial class OffshoreFoam : Node
 
     internal void Advance(Vector2 eye, float seconds, float frameSeconds)
     {
-        if (_coverage == OffshoreFoamCoverage.Disabled) return;
+        if (_coverage == OffshoreFoamCoverage.Disabled || _ocean.HillMacroOnly) return;
         var farCenter = UsesFar ? _far.CenterAt(eye) : default;
         var nearCenter = UsesNear ? _near.CenterAt(eye) : default;
         if ((UsesFar && _far.IsDisjoint(farCenter)) || (!UsesFar && _near.IsDisjoint(nearCenter))) ResetHistory();

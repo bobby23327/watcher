@@ -34,6 +34,11 @@ vec2 ribbon_water_column(vec2 point) {
 	return vec2(mix(BED_DEPTH_RANGE_M.x, BED_DEPTH_RANGE_M.y, sounding.r) + mean, mean - coast_from_world[3].y);
 }
 
+vec3 ribbon_orbit(vec2 source) {
+	vec3 fft = mesh_fft_displacement_at_frequency(source, wave_clock, orbital_steepness, hill_fft_frequency(), hill_wave_control_mask(source));
+	return ocean_hill_orbit(source, fft);
+}
+
 float ribbon_swell_height(vec2 point, out vec2 best_source) {
 	const int ORBIT_SAMPLES = 3;
 	vec2 source = point;
@@ -41,7 +46,7 @@ float ribbon_swell_height(vec2 point, out vec2 best_source) {
 	float elevation = 0.0;
 	float best_error = 1e10;
 	for (int sample_index = 0; sample_index < ORBIT_SAMPLES; sample_index++) {
-		vec3 wave = mesh_fft_displacement(source, wave_clock, orbital_steepness);
+		vec3 wave = ribbon_orbit(source);
 		vec2 residual = source + wave.xz - point;
 		float error = dot(residual, residual);
 		if (error < best_error) {
@@ -129,7 +134,7 @@ vec2 wave_following_rise(vec3 point, vec2 ahead, vec2 forward, float mean, float
 	float wave = mean + swell + packet;
 	// A rising windward wave face needs a gradual response before the swept clearance limit.
 	vec2 lead = forward * (speed * WAVE_LOOKAHEAD_S);
-	float next_swell = mesh_fft_displacement(source + lead, wave_clock, orbital_steepness).y;
+	float next_swell = ribbon_orbit(source + lead).y;
 	float next_packet = particle_wave_surface(ahead + lead, wave_clock).x;
 	float rising = max(next_swell + next_packet - swell - packet, 0.0) / WAVE_LOOKAHEAD_S;
 	float response = clamp((wave + stand_off - point.y) * 5.2 + rising, -speed * 0.56, speed * 0.96);

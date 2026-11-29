@@ -24,12 +24,16 @@ public partial class OffshoreFoamReplay
 
     private const string BirthFragment = """
             void fragment() {
+                HillMeshTangents face = hill_mesh_tangents(water_position.xz, hill_face.yz, hill_projection,
+                        mesh_slopes, mesh_inverse_map, mesh_short.xyz, mesh_crests.z);
                 if (!FRONT_FACING) discard;
                 float shelf;
                 vec3 sounding = water_sounding(water_position.xz, shelf);
                 float elevation = crest_height * max(0.001, wave_scale);
-                float breaking = swell_breaking_weight(elevation, crest_compression, swell_gradient, sounding.x + water_position.y - elevation);
-                float birth = crest_front_breaking(water_position.xz - orbital_sweep, breaking);
+                vec2 source = water_position.xz - orbital_sweep;
+                float breaking = hill_breaking_weight(source, hill_face, elevation, face.short_and_compression.w,
+                        face.slopes.xy, sounding.x + water_position.y - elevation);
+                float birth = crest_front_breaking(source, breaking);
                 ALBEDO = vec3(1.0, 0.5 * birth, 1.0);
                 ALPHA = 1.0;
             }
