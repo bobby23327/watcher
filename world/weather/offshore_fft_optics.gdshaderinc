@@ -3,18 +3,51 @@ uniform vec4 fft_band_contributions = vec4(1.0);
 const float MAX_DETAIL_SLOPE_GAIN = 1.7;
 const vec2 OFFSHORE_OPTICS_DEPTH_M = vec2(10.0, 24.0);
 const vec4 FFT_SLOPE_FREQUENCY_SCALE = vec4(1.5, 2.0, 1.0, 1.0);
+const vec2 CROSS_RIPPLE_TILE_M = vec2(1.85, 1.23);
+const vec2 CROSS_RIPPLE_TRAVEL_MPS = vec2(0.53, 0.39);
+const float CROSS_RIPPLE_SLOPE_GAIN = 4.4;
 
 vec2 offshore_fft_slope(vec2 parcel, float domain_m, float tile_row, float blend) {
 	vec2 uv = fft_tile_uv(parcel, domain_m, tile_row);
 	return fft_interpolated_texel(uv + fft_layer_step(), blend).ga;
 }
 
+vec3 crossing_ripple_grain(vec2 parcel, mat2 gradient, vec2 bearing, vec2 origin, float period_m, float travel_m) {
+	mat2 frame = wind_frame(bearing);
+	vec2 uv = (transpose(frame) * parcel - vec2(travel_m, 0.0)) / period_m + origin;
+	mat2 grad = transpose(frame) * gradient * (1.0 / period_m);
+	vec3 grain = filtered_wind_slopes(textureGrad(wind_sea_detail, uv, grad[0], grad[1]), 1.0);
+	return vec3(frame * grain.xy, grain.z);
+}
+
+vec3 calm_short_ripple_face(vec2 parcel, mat2 gradient, vec2 short_slope, float clock, float column_m) {
+	// Feed the sub-metre normals only from the incoming swell energy left in the finest FFT band.
+	float total = max(0.0, fft_detail_rms_m.y);
+	float wind = fft_sea_gains.y * FFT_DETAIL_GAIN_RATIO.y;
+	// Subtract a tenth of a millimetre of RMS in quadrature so float rounding of pure wind never wakes these samples.
+	const float ROUNDING_ENERGY_M2 = 0.00000001;
+	float energy = (total - wind) * (total + wind) - ROUNDING_ENERGY_M2;
+	if (energy <= 0.0 || fft_band_contributions.w <= 0.0 || column_m <= 0.25
+			|| !fft_has_detail_bands(textureSize(fft_sea_field, 0))) return vec3(0.0);
+	float steepness = sqrt(energy) * fft_band_contributions.w * TAU / fft_detail_scale_m.w;
+	float exposure = smoothstep(0.25, 2.5, column_m) * mix(0.76, 1.16, smoothstep(0.02, 0.22, length(short_slope)));
+	float gain = min(0.72, CROSS_RIPPLE_SLOPE_GAIN * steepness) * exposure;
+	vec2 travel = CROSS_RIPPLE_TRAVEL_MPS * clock;
+	vec3 first = crossing_ripple_grain(parcel, gradient, vec2(0.8, 0.6), vec2(0.14, 0.38), CROSS_RIPPLE_TILE_M.x, travel.x);
+	vec3 second = crossing_ripple_grain(parcel, gradient, vec2(-0.6, 0.8), vec2(0.67, 0.19), CROSS_RIPPLE_TILE_M.y, travel.y);
+	vec2 slope = 0.80 * first.xy + 0.60 * second.xy;
+	vec2 mapped = mat2(inverse_surface_map.xy, inverse_surface_map.zw) * slope;
+	mapped *= min(1.0, MAX_DETAIL_SLOPE_GAIN * length(slope) / max(length(mapped), 0.0001));
+	return vec3(gain * mapped, gain * gain * (0.64 * first.z + 0.36 * second.z));
+}
+
 vec3 offshore_fft_face(vec2 parcel, float pixel_span, float column_m, float view_range) {
 	if (column_m <= OFFSHORE_OPTICS_DEPTH_M.x || all(lessThanEqual(offshore_slope_amplitudes * fft_band_contributions, vec4(0.0)))) return vec3(0.0);
 	vec4 amplitude = offshore_slope_amplitudes * smoothstep(OFFSHORE_OPTICS_DEPTH_M.x, OFFSHORE_OPTICS_DEPTH_M.y, column_m);
-	if (sea_wind_speed_mps > 0.0 && fft_sea_gains.y > 0.0 && any(greaterThan(fft_band_contributions.zw, vec2(0.0)))
+	float wind_patch = smoothstep(0.0, FULL_RIPPLE_WIND_MPS, sea_wind_speed_mps);
+	if (wind_patch > 0.0 && any(greaterThan(fft_band_contributions.zw, vec2(0.0)))
 			&& fft_has_detail_bands(textureSize(fft_sea_field, 0)))
-		amplitude *= sea_optical_band_weights(parcel, pixel_span, view_range);
+		amplitude *= mix(vec4(1.0), sea_optical_band_weights(parcel, pixel_span, view_range), wind_patch);
 	// Restore mesh-filtered slopes only while the pixel footprint can resolve them.
 	vec4 slope_wavenumber = fft_peak_wavenumbers() * FFT_SLOPE_FREQUENCY_SCALE;
 	vec4 resolved = 1.0 - smoothstep(FFT_LOD_PHASE_STEP.x, FFT_LOD_PHASE_STEP.y, pixel_span * slope_wavenumber);

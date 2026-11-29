@@ -70,7 +70,7 @@ public partial class Spindrift : GpuParticles3D, IEnvironmentPlayback
         ..CrossSea.ShaderInputs, ..SpecialSea.ShaderInputs,
         "fft_sea_times",
         "fft_domain_m",
-        "fft_detail_scale_m",
+        "fft_detail_scale_m", "fft_detail_rms_m",
         "fft_swell_peak_m",
         "swell_shelter_domain",
         "swell_shelter_blend",

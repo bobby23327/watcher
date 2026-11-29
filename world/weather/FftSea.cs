@@ -67,15 +67,19 @@ public partial class FftSea : Node
             _swellDomain = value;
         }
     }
-    internal void ConfigureDetailSpectra(DetailSeaBandSettings chop, DetailSeaBandSettings ripple, float repeatSeconds)
+    internal void ConfigureDetailSpectra(DetailSeaBandSettings chop, DetailSeaBandSettings ripple, float repeatSeconds,
+        Vector2 backgroundShortSwellRms = default)
     {
         if (_spectra != null) throw new InvalidOperationException("Configure the spectral sea before setting up its grids.");
         if (!float.IsFinite(repeatSeconds) || repeatSeconds < 0f) throw new ArgumentOutOfRangeException(nameof(repeatSeconds));
+        if (!backgroundShortSwellRms.IsFinite() || backgroundShortSwellRms != backgroundShortSwellRms.Abs())
+            throw new ArgumentOutOfRangeException(nameof(backgroundShortSwellRms));
         chop.Validate();
         ripple.Validate();
         _windBands = CreateWindBands(chop, ripple);
         _chopSettings = chop;
         _rippleSettings = ripple;
+        _stillAirShortRms = backgroundShortSwellRms;
         _snapshotClock = new(repeatSeconds);
     }
 
@@ -100,6 +104,7 @@ public partial class FftSea : Node
         internal static readonly StringName DisplacementBound = "fft_displacement_bound";
         internal static readonly StringName Domain = "fft_domain_m";
         internal static readonly StringName DetailScale = "fft_detail_scale_m";
+        internal static readonly StringName DetailRms = "fft_detail_rms_m";
         internal static readonly StringName CrossSeaClock = "cross_sea_clock";
         internal static readonly StringName CrossSeaPrimary = "cross_sea_primary";
         internal static readonly StringName CrossSeaSecondary = "cross_sea_secondary";
@@ -142,19 +147,19 @@ public partial class FftSea : Node
         public Task Calculation { get; private set; } = Task.CompletedTask;
         public Vector4[] Seeds { get; } = new Vector4[spectrum.ModeCount];
 
-        public void Schedule(float seconds, float storm, bool useSeeds)
+        public void Schedule(float seconds, float storm, bool useSeeds, float swellFraction = 0f)
         {
             _bounds = null;
             // Contributions are fixed for the lifetime of the grid. Disabled tiles start and remain empty.
             if (_componentGain.Y == 0f) return;
-            Calculation = Task.Run(() => Calculate(seconds, storm, useSeeds));
+            Calculation = Task.Run(() => Calculate(seconds, storm, useSeeds, swellFraction));
         }
 
         public Vector4[] Samples => _buffer.Samples;
 
-        private void Calculate(float seconds, float storm, bool useSeeds)
+        private void Calculate(float seconds, float storm, bool useSeeds, float swellFraction)
         {
-            spectrum.WriteSnapshot(seconds, storm, useSeeds ? Seeds : null, _buffer);
+            spectrum.WriteSnapshot(seconds, storm, useSeeds ? Seeds : null, _buffer, swellFraction);
             if (_componentGain == Vector4.One) return;
             for (int i = 0; i < Samples.Length; i++) Samples[i] *= _componentGain;
         }
@@ -177,6 +182,7 @@ public partial class FftSea : Node
     {
         private bool _prepared, _liveWind;
         private float _phaseSeconds;
+        private Vector2 _shortSwellFractions;
         public SnapshotTick Tick { get; private set; }
         public Vector2 Weather { get; private set; }
         public Vector2 SwellAxis { get; private set; }
@@ -191,7 +197,7 @@ public partial class FftSea : Node
         }
 
         public void Prepare(SnapshotTick tick, float phaseSeconds, Vector2 weather, Vector2 swellAxis, float swellPeak,
-            bool liveWind, SnapshotTiming timing)
+            bool liveWind, Vector2 shortSwellFractions, SnapshotTiming timing)
         {
             Tick = tick;
             _phaseSeconds = phaseSeconds;
@@ -200,6 +206,7 @@ public partial class FftSea : Node
             SwellPeak = swellPeak;
             _prepared = true;
             _liveWind = liveWind;
+            _shortSwellFractions = shortSwellFractions;
             if (timing == SnapshotTiming.Eager) StartPreparedBands();
         }
 
@@ -208,8 +215,9 @@ public partial class FftSea : Node
             if (!_prepared) return;
             _prepared = false;
             Swell.Schedule(_phaseSeconds, Weather.X, true);
-            for (int i = FirstWindTile; i < Tiles.Length; i++)
-                Tiles[i].Schedule(_phaseSeconds, Weather.Y, _liveWind);
+            Tiles[FirstWindTile].Schedule(_phaseSeconds, Weather.Y, _liveWind);
+            for (int i = 0; i < 2; i++)
+                Tiles[FirstWindTile + 1 + i].Schedule(_phaseSeconds, Weather.Y, _liveWind, _shortSwellFractions[i]);
         }
 
         public void Join()
@@ -233,7 +241,7 @@ public partial class FftSea : Node
     private float _secondsPerWaveSecond;
     private float _previousCalm;
     internal Vector2 BandWeather => _spectralWeather;
-    internal Vector2 RmsMeters => CrossSeaPreview.CombinedRms(new(_gains.X * _bandContributions.X, _gains.Y * _windRmsRatio));
+    internal Vector2 RmsMeters => CrossSeaPreview.CombinedRms(new(_gains.X * _bandContributions.X, ShortSurfaceRms()));
     internal static Vector2 FairCombinedRmsM => FairRmsM * new Vector2(1f, CombinedWindRmsRatio);
 
     internal float PublishedCrestBound() => PublishedBounds().W;
@@ -250,8 +258,9 @@ public partial class FftSea : Node
         RequirePublishedPair();
         var gains = CrossSeaPreview.Background(_gains);
         var bounds = TileBounds(0) * gains.X;
+        var shortGains = ShortSurfaceGains();
         for (int i = 0; i < _windBands.Length; i++)
-            bounds += TileBounds(FirstWindTile + i) * (gains.Y * _windBands[i].RmsRatio);
+            bounds += TileBounds(FirstWindTile + i) * shortGains[i];
         return bounds + CrossingBounds(CrossSeaPreview.Heading, CrossSeaPreview.Primary.W)
             + CrossingBounds(CrossSeaPreview.CrossingHeading, CrossSeaPreview.Crossing.W);
     }
@@ -298,6 +307,7 @@ public partial class FftSea : Node
         Publish(SnapshotTiming.Eager);
         _mix = 0.0f;
         _gains = new(initialSwell.RmsMeters, FairRmsM.Y);
+        UpdateShortSwell(0f, 0f);
     }
 
     private void BuildSpectra(Vector2 wind, OffshoreSwellState initial)
@@ -322,6 +332,7 @@ public partial class FftSea : Node
             };
             var spectrum = new FftSeaSpectrum(plan, band.Domain, band.Peak, wind, band.Seed,
                 band: band.Kind, detailSettings: settings, repeatSeconds: _snapshotClock.Period);
+            if (i > 0 && _stillAirShortRms[i - 1] > 0f) spectrum.PrepareBackgroundShortSwell(band.Domain, band.Peak, band.Seed);
             _spectra[FirstWindTile + i] = spectrum;
             _windHistories[i] = new(spectrum, wind, band.Peak);
         }
@@ -335,6 +346,8 @@ public partial class FftSea : Node
         _lastWindTick = default;
         _liveWind = false;
         _windVarianceM2 = FairRmsM.Y * FairRmsM.Y;
+        _shortSwellFractions = Vector2.Zero;
+        _breezeAlignment = 0f;
     }
 
     internal void SetOffshoreSwell(OffshoreSwellState target)
@@ -386,6 +399,7 @@ public partial class FftSea : Node
         _gains = waveScale * FairRmsM.Lerp(StormRmsM / NominalStormScale, strength);
         if (!fullCalm && _prescribedSwell.HasValue) _gains.X = waveScale * target.RmsMeters / Mathf.Lerp(1, NominalStormScale, strength);
         _liveWind = false;
+        UpdateShortSwell(weather.Y, 0f);
         PublishAt(clock, refresh);
         Events.Advance(clock, weather.Y);
         if (CrossSeaPreview.Blend > 0) CrossSeaPreview.Publish(clock, _gains.X * _bandContributions.X, weather.Y);
@@ -402,11 +416,14 @@ public partial class FftSea : Node
             throw new ArgumentOutOfRangeException(nameof(deadCalmScale));
         ShoreSamplingVersion++;
         _liveWind = _windSpeed.HasValue;
+        // Anomalous frames contain only the flattened wind shape. Restore the ordinary mixture before raising its metre gains.
+        bool resumeShortSwell = _liveWind && _stillAirShortRms != Vector2.Zero && _previousCalm >= 1f && weather.Y < 1f;
         bool discardForecast = weather.Y >= 1f && _previousCalm < 1f || _absoluteSwell.HasValue && _previousCalm >= 1f;
         AdvanceIncomingSwell(deltaSeconds, weather.Y);
         UpdateWeatherHistory(clock, deltaSeconds, weather, stormScale);
         _gains = SurfaceRms(stormScale).Lerp(FairRmsM * deadCalmScale, weather.Y);
-        PublishAt(clock, discardForecast);
+        UpdateShortSwell(weather.Y, deltaSeconds);
+        PublishAt(clock, discardForecast || resumeShortSwell);
         Events.Advance(clock, weather.Y);
         if (CrossSeaPreview.Requested || CrossSeaPreview.Blend > 0)
             CrossSeaPreview.Advance(clock, deltaSeconds, SwellHeading, _gains.X * _bandContributions.X, weather.Y);
@@ -599,7 +616,7 @@ public partial class FftSea : Node
         _swell.WriteSeeds(clockOffset, slot.Swell.Seeds);
         if (_liveWind) WriteWindSeeds(slot, weather.Y, elapsed);
         slot.Prepare(tick, _snapshotClock.PhaseSeconds(tick), weather, _swell.HeadingAt(clockOffset),
-            _swell.PeakLengthAt(clockOffset), _liveWind, timing);
+            _swell.PeakLengthAt(clockOffset), _liveWind, _shortSwellFractions, timing);
         return slot;
     }
 
@@ -608,7 +625,8 @@ public partial class FftSea : Node
         for (int i = 0; i < _windBands.Length; i++)
         {
             var seeds = frame.Tiles[FirstWindTile + i].Seeds;
-            if (_windSpeed > WindSeaOnsetMps)
+            bool growingDetail = i > 0 && _stillAirShortRms[i - 1] > 0f && _windSpeed > 0f && _previousCalm < 1f;
+            if (_windSpeed > WindSeaOnsetMps || growingDetail)
                 _windHistories[i].Advance(_windHeading, weather, elapsed, seeds,
                     _windBands[i].Kind == FftSeaSpectrum.Band.LocalWindSea ? null : _windSpeed);
             else _windHistories[i].WriteResidual(seeds);
@@ -649,6 +667,7 @@ public partial class FftSea : Node
         material.SetShaderParameter(Uniform.FftField, _atlas);
         material.SetShaderParameter(Uniform.Domain, ActiveDomainM);
         material.SetShaderParameter(Uniform.DetailScale, DetailScaleM);
+        material.SetShaderParameter(Uniform.DetailRms, _detailRms * CrossSeaPreview.ShortWaveGain);
         Events.BindTo(material);
         material.SetShaderParameter(Uniform.FftTimes, _times);
         material.SetShaderParameter(Uniform.FftGains, CrossSeaPreview.Background(_gains));
@@ -699,7 +718,7 @@ public partial class FftSea : Node
         if (CrossSeaPreview.Blend > 0) return SampleCrossSea(source, gridSpan, derivative);
         float transmission = _shelter?.TransmissionAt(source) ?? 1f;
         var swell = SampleTile(0, source, _swellCellsPerMeter, _gains.X * Resolved(gridSpan, SwellPeakM) * transmission, derivative);
-        var xyz = AddWindBands(swell, source, gridSpan, _gains.Y, derivative);
+        var xyz = AddWindBands(swell, source, gridSpan, derivative);
         return new Vector3(xyz.X, xyz.Y, xyz.Z);
     }
 
@@ -712,16 +731,17 @@ public partial class FftSea : Node
         var crossing = CrossSea.Sample(CrossSeaPreview.Crossing, CrossSeaPreview.CrossingHeading, source,
             CrossingShelter.TransmissionAt(source) * Resolved(span, CrossSea.CrossingLength), velocity);
         var swell = SampleTile(0, source, _swellCellsPerMeter, background.X * incident * Resolved(span, SwellPeakM), velocity);
-        var backgroundWaves = AddWindBands(swell, source, span, background.Y, velocity);
+        var backgroundWaves = AddWindBands(swell, source, span, velocity);
         return main + crossing + new Vector3(backgroundWaves.X, backgroundWaves.Y, backgroundWaves.Z);
     }
 
-    private Vector4 AddWindBands(Vector4 sum, Vector2 source, float span, float windGain, bool velocity)
+    private Vector4 AddWindBands(Vector4 sum, Vector2 source, float span, bool velocity)
     {
+        var rms = ShortSurfaceGains();
         for (int i = 0; i < _windBands.Length; i++)
         {
             var band = _windBands[i];
-            float gain = windGain * band.RmsRatio * Resolved(span, band.Peak);
+            float gain = rms[i] * Resolved(span, band.Peak);
             sum += SampleTile(FirstWindTile + i, source, Side / band.Domain, gain, velocity);
         }
         return sum;

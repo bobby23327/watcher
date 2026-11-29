@@ -106,11 +106,13 @@ public partial class VoyageWaterSurfaceTest : AsyncSceneTest
         SetWaterView(height, CalmSwellPitch);
         var material = (ShaderMaterial)_sea.MaterialOverride;
         var gains = material.GetShaderParameter("fft_sea_gains").AsVector2();
+        var shortRms = material.GetShaderParameter("fft_detail_rms_m").AsVector2();
         var windSpeed = material.GetShaderParameter("sea_wind_speed_mps");
         var rippleGain = material.GetShaderParameter("ripple_gain");
 
         // Keep the published long swell and isolate the response to wind in the material.
         material.SetShaderParameter("fft_sea_gains", new Vector2(gains.X, 0f));
+        material.SetShaderParameter("fft_detail_rms_m", Vector2.Zero);
         material.SetShaderParameter("sea_wind_speed_mps", 0f);
         material.SetShaderParameter("ripple_gain", 1f);
         using var residual = await DrawDepth(CalmSwellDepthMeters, label + "-calm-residual");
@@ -119,6 +121,7 @@ public partial class VoyageWaterSurfaceTest : AsyncSceneTest
         material.SetShaderParameter("fft_sea_gains", Vector2.Zero);
         using var flat = await DrawDepth(CalmSwellDepthMeters, label + "-calm-flat");
         material.SetShaderParameter("fft_sea_gains", gains);
+        material.SetShaderParameter("fft_detail_rms_m", shortRms);
         material.SetShaderParameter("sea_wind_speed_mps", windSpeed);
         material.SetShaderParameter("ripple_gain", rippleGain);
 

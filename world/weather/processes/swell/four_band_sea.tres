@@ -37,5 +37,6 @@ CrossingAngleDegrees = -32.0
 script = ExtResource("profile")
 Chop = SubResource("Chop")
 Ripple = SubResource("Ripple")
+BackgroundShortSwellRmsMeters = Vector2(0.048, 0.016)
 ChopContribution = 1.12
 RippleContribution = 1.17

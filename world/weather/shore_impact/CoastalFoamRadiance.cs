@@ -8,7 +8,7 @@ internal sealed class CoastalFoamRadiance : IDisposable
     private static readonly StringName[] Inputs =
     [
         ..CrossSea.ShaderInputs, ..SpecialSea.ShaderInputs,
-        "fft_sea_field", "fft_sea_times", "fft_sea_gains", "fft_domain_m", "fft_detail_scale_m", "fft_swell_peak_m", "orbital_steepness",
+        "fft_sea_field", "fft_sea_times", "fft_sea_gains", "fft_domain_m", "fft_detail_scale_m", "fft_detail_rms_m", "fft_swell_peak_m", "orbital_steepness",
         "swell_shelter_field", "swell_shelter_domain", "swell_shelter_blend",
         "particle_wave_field", "particle_wave_gain", "particle_wave_times",
         "coastal_bed", "coastal_grid", "offshore_rise_m", "foam_previous", "foam_history",

@@ -6,6 +6,7 @@ uniform sampler2D special_sea_parameters : hint_default_black, repeat_disable, f
 uniform sampler2D fft_sea_field : hint_default_black, repeat_enable, filter_linear;
 uniform vec2 fft_sea_times = vec2(0.0, 1.0);
 uniform vec2 fft_sea_gains = vec2(0.0);
+uniform vec2 fft_detail_rms_m = vec2(-1.0);
 uniform vec2 fft_domain_m = vec2(512.0, 80.0);
 // Periods of the two short-wave tiles, followed by their wavelengths for spatial filtering.
 uniform vec4 fft_detail_scale_m = vec4(24.0, 8.0, 4.0, 1.4);
@@ -34,7 +35,7 @@ vec4 fft_peak_wavenumbers() {
 }
 
 vec4 fft_band_gains() {
-	vec2 detail = fft_has_detail_bands(textureSize(fft_sea_field, 0)) ? fft_sea_gains.y * FFT_DETAIL_GAIN_RATIO : vec2(0.0);
+	vec2 detail = fft_has_detail_bands(textureSize(fft_sea_field, 0)) ? fft_short_gains(fft_sea_gains.y, fft_detail_rms_m).yz : vec2(0.0);
 	return vec4(fft_sea_gains, detail);
 }
 
@@ -57,10 +58,11 @@ vec2 fft_layer_step() {
 }
 
 vec3 fft_wind_displacement(vec2 source, float blend) {
-	if (fft_sea_gains.y <= 0.0) return vec3(0.0);
+	vec3 gains = fft_band_gains().yzw;
+	if (all(lessThanEqual(gains, vec3(0.0)))) return vec3(0.0);
 	vec3 domains = vec3(FFT_DOMAIN_M.y, fft_detail_scale_m.xy);
-	return fft_sea_gains.y * mix(fft_wind_snapshot(fft_sea_field, source, domains, 0),
-			fft_wind_snapshot(fft_sea_field, source, domains, 1), blend);
+	return mix(fft_wind_snapshot(fft_sea_field, source, domains, gains, 0),
+			fft_wind_snapshot(fft_sea_field, source, domains, gains, 1), blend);
 }
 
 float fft_band_compression(mat2 horizontal, vec2 orbit, vec3 envelope) {

@@ -49,7 +49,7 @@ public partial class CrestFronts : MultiMeshInstance3D
     [
         ..CrossSea.ShaderInputs, ..SpecialSea.ShaderInputs,
         "swell_grid_half_intervals", "swell_grid_cell_m", "voyage_grid_center",
-        "ocean_wind", "wave_clock", "wave_scale", "squall", "fft_sea_times", "fft_sea_gains", "fft_domain_m", "fft_detail_scale_m", "fft_swell_peak_m",
+        "ocean_wind", "wave_clock", "wave_scale", "squall", "fft_sea_times", "fft_sea_gains", "fft_domain_m", "fft_detail_scale_m", "fft_detail_rms_m", "fft_swell_peak_m",
         "particle_wave_times", "particle_wave_gain", "swell_shelter_blend", "u_TideLevel", "u_WaveEnvelope", "u_TidePoolDebugMode", "shore_backwash_blend"
     ];
     private static readonly StringName[] VoyageSurfaceInputs =

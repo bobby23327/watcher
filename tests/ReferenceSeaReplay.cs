@@ -23,6 +23,12 @@ public partial class ReferenceSeaReplay : AsyncSceneTest
     protected override async Task RunTest()
     {
         var args = OS.GetCmdlineUserArgs();
+        if (args.Length > 0 && args[0] == "glint")
+        {
+            await ReplayCalmGlint(args);
+            Quit();
+            return;
+        }
         if (args.Length is < 4 or > 5 || args[0] is not ("capture" or "timing" or "motion") || args[2] is not ("2" or "4"))
             throw new ArgumentException("Use -- capture|timing|motion breeze|squall|no-wind|dead-calm 2|4 OUTPUT_DIRECTORY [--ink-pair|--ink-on|--ink-off].");
         var (blend, speed) = Weather(args[1]);
@@ -65,7 +71,7 @@ public partial class ReferenceSeaReplay : AsyncSceneTest
             "This replay requires Forward+ with a physical render device.");
     }
 
-    private void PrepareSea(Vector2 blend, float speed)
+    private void PrepareSea(Vector2 blend, float speed, Action<Ocean> configure = null)
     {
         GD.Seed(Seed);
         Root.ContentScaleMode = Window.ContentScaleModeEnum.Disabled;
@@ -75,6 +81,7 @@ public partial class ReferenceSeaReplay : AsyncSceneTest
         DisplayServer.WindowSetVsyncMode(DisplayServer.VSyncMode.Disabled, Root.GetWindowId());
         Engine.MaxFps = 0;
         _sea = GD.Load<PackedScene>("res://world/weather/ocean.tscn").Instantiate<Ocean>();
+        configure?.Invoke(_sea);
         _station.AddChild(_sea);
         Root.AddChild(_station);
         _station.AddChild(_eye);

@@ -263,7 +263,9 @@ func make_probe(source: Shader) -> Shader:
 	var mode_end := code.find(";", code.find("render_mode "))
 	code = code.insert(mode_end + 1, "\nuniform int foam_probe_source;")
 	var coverage := "foam"
-	if code.contains("aerated_core"):
+	if code.contains("float surface_coverage;"):
+		coverage = "(foam_probe_source == %d ? sea_foam_light.x : surface_coverage)" % Probe.CORE
+	elif code.contains("aerated_core"):
 		coverage = "(foam_probe_source == %d ? whitewater.aerated_core : foam)" % Probe.CORE
 	var output_code := "\n\tif (!FRONT_FACING) discard;\n\tALBEDO = vec3(1.0, 0.5 * %s, 1.0);\n\tEMISSION = vec3(0.0);\n\tALPHA = 1.0;"
 	var shader := Shader.new()

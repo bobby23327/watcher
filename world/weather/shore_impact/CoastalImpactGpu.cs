@@ -23,6 +23,7 @@ internal sealed partial class CoastalImpactGpu : IDisposable
         internal static readonly StringName FftTimes = "fft_sea_times";
         internal static readonly StringName FftDomain = "fft_domain_m";
         internal static readonly StringName FftDetailScale = "fft_detail_scale_m";
+        internal static readonly StringName FftDetailRms = "fft_detail_rms_m";
         internal static readonly StringName SpecialSeaState = "special_sea_state";
         internal static readonly StringName CoastalGrid = "coastal_grid";
         internal static readonly StringName ShelterDomain = "swell_shelter_domain";
@@ -61,7 +62,7 @@ internal sealed partial class CoastalImpactGpu : IDisposable
     }
 
     [StructLayout(LayoutKind.Sequential)]
-    private readonly record struct Backwash(Vector4 Grid, Vector4 BlendTideDomain, Vector4 DetailScale);
+    private readonly record struct Backwash(Vector4 Grid, Vector4 BlendTideDomain, Vector4 DetailDomainsAndRms);
     private readonly record struct Fields(Rid Fft, Rid Shelter, Rid Bed, Rid Packets, Rid Crossing, Rid WaveEvents, Rid Backwash);
     private sealed record Survey(Cell[] Rows, int WetCapacity);
     private readonly Texture2Drd _wetHistory = new();
@@ -170,7 +171,7 @@ internal sealed partial class CoastalImpactGpu : IDisposable
         using var grid = water.GetShaderParameter(Uniform.BackwashGrid);
         var mapping = grid.AsVector4();
         var domain = ReadFftDomain(water);
-        var detail = ReadDetailScale(water);
+        var detail = ReadDetailDomainsAndRms(water);
         if (mapping.X <= 0) return new(default, new Vector4(0, 0, domain.X, domain.Y), detail);
         using var blend = water.GetShaderParameter(Uniform.BackwashBlend);
         return new(mapping, new Vector4(blend.AsSingle(), tide, domain.X, domain.Y), detail);
@@ -223,7 +224,7 @@ internal sealed partial class CoastalImpactGpu : IDisposable
         return RenderingServer.ShaderGetParameterDefault(water.Shader.GetRid(), name);
     }
 
-    private static Vector4 ReadDetailScale(ShaderMaterial water)
+    private static Vector4 ReadDetailDomainsAndRms(ShaderMaterial water)
     {
         using var parameter = ParameterOrShaderDefault(water, Uniform.FftDetailScale);
         if (parameter.VariantType != Variant.Type.Vector4)
@@ -231,7 +232,11 @@ internal sealed partial class CoastalImpactGpu : IDisposable
         var scale = parameter.AsVector4();
         if (!scale.IsFinite() || Mathf.Min(scale.X, scale.Y) <= 0f || Mathf.Min(scale.Z, scale.W) <= 0f)
             throw new InvalidOperationException("Shore impacts require positive short FFT scales.");
-        return scale;
+        using var rmsParameter = ParameterOrShaderDefault(water, Uniform.FftDetailRms);
+        var rms = rmsParameter.AsVector2();
+        if (rmsParameter.VariantType != Variant.Type.Vector2 || !rms.IsFinite())
+            throw new InvalidOperationException("Shore impacts require both short-band RMS amplitudes.");
+        return new(scale.X, scale.Y, rms.X, rms.Y);
     }
 
     private static Vector2 ReadFftDomain(ShaderMaterial water)

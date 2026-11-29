@@ -36,7 +36,8 @@ layout(set = 1, binding = 7, std140) uniform Backwash {
     vec4 grid;
     vec2 blend_tide;
     vec2 fft_domain_m;
-    vec4 fft_detail_scale_m;
+    vec2 fft_detail_domain_m;
+    vec2 fft_detail_rms_m;
 } backwash;
 
 layout(push_constant, std430) uniform Forcing {
@@ -119,8 +120,9 @@ vec3 peak_orbit(vec4 mode, vec2 source, float offset_seconds) {
 vec3 orbit(vec2 source, int frame) {
     vec3 swell = swell_snapshot(source, frame) * sea.fft_gains.x;
     vec3 chop = vec3(0.0);
-    if (sea.fft_gains.y > 0.0)
-        chop = fft_wind_snapshot(fft_atlas, source, vec3(backwash.fft_domain_m.y, backwash.fft_detail_scale_m.xy), frame) * sea.fft_gains.y;
+    vec3 gains = fft_short_gains(sea.fft_gains.y, backwash.fft_detail_rms_m);
+    if (any(greaterThan(gains, vec3(0.0))))
+        chop = fft_wind_snapshot(fft_atlas, source, vec3(backwash.fft_domain_m.y, backwash.fft_detail_domain_m), gains, frame);
     if (sea.primary.w > 0.0) {
         float dt = sea.fft_times[frame] - sea.clock;
         swell += peak_orbit(sea.primary, source, dt);
@@ -182,10 +184,11 @@ vec2 incident_exposure(Cell cell, vec2 upstream, out vec2 direction) {
 }
 
 float wind_wave_relief(vec2 p) {
-    if (sea.fft_gains.y <= 0.0) return 0.0;
-    vec3 domains = vec3(backwash.fft_domain_m.y, backwash.fft_detail_scale_m.xy);
-    vec2 samples = vec2(fft_wind_snapshot(fft_atlas, p, domains, 0).y, fft_wind_snapshot(fft_atlas, p, domains, 1).y);
-    return length(height_and_rate(samples, sea.fft_times) * vec2(1.0, 0.32)) * sea.fft_gains.y;
+    vec3 gains = fft_short_gains(sea.fft_gains.y, backwash.fft_detail_rms_m);
+    if (all(lessThanEqual(gains, vec3(0.0)))) return 0.0;
+    vec3 domains = vec3(backwash.fft_domain_m.y, backwash.fft_detail_domain_m);
+    vec2 samples = vec2(fft_wind_snapshot(fft_atlas, p, domains, gains, 0).y, fft_wind_snapshot(fft_atlas, p, domains, gains, 1).y);
+    return length(height_and_rate(samples, sea.fft_times) * vec2(1.0, 0.32));
 }
 
 float swell_impulse(Cell cell, vec2 surface, out IncomingWave incoming) {

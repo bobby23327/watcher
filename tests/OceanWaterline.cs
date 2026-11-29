@@ -23,7 +23,7 @@ public partial class OceanWaterline : AsyncSceneTest
         "ocean_wind",
         "fft_sea_field",
         "fft_domain_m",
-        "fft_detail_scale_m",
+        "fft_detail_scale_m", "fft_detail_rms_m",
         ..CrossSea.ShaderInputs, ..SpecialSea.ShaderInputs,
         "fft_sea_times",
         "fft_swell_peak_m",

@@ -30,7 +30,9 @@ internal sealed class ReferenceSeaAtlas
         var gain = water.GetShaderParameter("fft_sea_gains").AsVector2();
         var time = water.GetShaderParameter("fft_sea_times").AsVector2();
         _domains = ReadDomains(water, domain);
-        _gains = [gain.X, gain.Y, gain.Y * 0.24f, gain.Y * 0.08f];
+        using var detailRms = water.GetShaderParameter("fft_detail_rms_m");
+        var detail = detailRms.VariantType == Variant.Type.Vector2 ? detailRms.AsVector2() : -Vector2.One;
+        _gains = [gain.X, gain.Y, detail.X < 0f ? 0.24f * gain.Y : detail.X, detail.Y < 0f ? 0.08f * gain.Y : detail.Y];
         _seconds = time.Y - time.X;
         if (_seconds <= 0 || clock < time.X - 0.001f || clock > time.Y + 0.001f)
             throw new InvalidOperationException($"Wave clock {clock} is outside FFT endpoints {time}.");
@@ -97,6 +99,20 @@ internal sealed class ReferenceSeaAtlas
 
     private float HeightAt(int firstIndex, int band) =>
         Mathf.Lerp(_values[firstIndex].Y, _values[firstIndex + Bands * Tile].Y, _blend) * _gains[band];
+
+    internal double? ShortSlopeAxisRatio()
+    {
+        double xx = 0d, xz = 0d, zz = 0d;
+        for (int band = 2; band < Bands; band++)
+        for (int i = 0; i < Count; i++)
+        {
+            int at = band * Tile + i;
+            float dx = HeightAt(at + Layer, band), dz = HeightAt(at + 2 * Layer, band);
+            xx += dx * dx; xz += dx * dz; zz += dz * dz;
+        }
+        double trace = xx + zz, spread = Math.Sqrt((xx - zz) * (xx - zz) + 4 * xz * xz);
+        return trace <= 1e-16 ? null : Math.Sqrt(Math.Max(0, trace - spread) / (trace + spread));
+    }
 
     private double? PeakWavelength(Vector4[] heights, int band)
     {

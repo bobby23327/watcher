@@ -1,4 +1,5 @@
 #include "res://world/weather/offshore_foam_sampling.gdshaderinc"
+#include "res://world/weather/foam_patch_flow.gdshaderinc"
 uniform sampler2D offshore_foam_density : repeat_enable, filter_linear_mipmap_anisotropic;
 uniform float offshore_foam_reference_mix : hint_range(0.0, 1.0) = 1.0;
 
@@ -12,11 +13,7 @@ const float REFERENCE_WALL_FLOOR = 0.43245;
 const float REFERENCE_WALL_GAIN = 2.25;
 const float RESIDUAL_TILE_RATIO = 0.40;
 
-float offshore_film_wall(vec2 parcel, mat2 gradient, float pixel_m, float tile_ratio) {
-	float resolved = 1.0 - smoothstep(OFFSHORE_FILM_FILTER_M.x, OFFSHORE_FILM_FILTER_M.y, pixel_m / tile_ratio);
-	if (resolved <= 0.0) return OFFSHORE_FILM_MEAN_WALL;
-	vec2 p = (parcel - PRIMARY_WEB_DRIFT_MPS * wave_clock) / tile_ratio;
-	mat2 grad = gradient * (1.0 / tile_ratio);
+float offshore_wall_density(vec2 p, mat2 grad) {
 	float wall = 0.0;
 	if (offshore_foam_reference_mix < 1.0) {
 		float web = textureGrad(wind_sea_detail, p / WIND_WEB_TILE_M,
@@ -29,7 +26,35 @@ float offshore_film_wall(vec2 parcel, mat2 gradient, float pixel_m, float tile_r
 		// Match the mean wall coverage of the existing wind-sea tile before comparing the two patterns.
 		wall += offshore_foam_reference_mix * clamp((web - REFERENCE_WALL_FLOOR) * REFERENCE_WALL_GAIN, 0.0, 1.0);
 	}
-	return mix(OFFSHORE_FILM_MEAN_WALL, wall, resolved);
+	return wall;
+}
+
+float offshore_raft_weight(vec2 parcel, mat2 gradient) {
+	const vec2 PATCH_UV_PER_M = vec2(0.034, 0.049);
+	float wet = textureGrad(breakup, parcel * PATCH_UV_PER_M, gradient[0] * PATCH_UV_PER_M, gradient[1] * PATCH_UV_PER_M).r;
+	return smoothstep(0.28, 0.59, wet);
+}
+
+float offshore_patch_wall(vec2 point, mat2 gradient, float raft, float tile_ratio, float resolved) {
+	if (resolved <= 0.0) return OFFSHORE_FILM_MEAN_WALL;
+	float wall = offshore_wall_density(point / tile_ratio, gradient * (1.0 / tile_ratio));
+	// Thicker rims survive in draining water, while gathered bubbles meet across wider walls.
+	float drained = 0.32 * wall * wall * wall;
+	float gathered = min(1.0, wall * (2.28 - 1.28 * wall));
+	return mix(OFFSHORE_FILM_MEAN_WALL, mix(drained, gathered, raft), resolved);
+}
+
+float offshore_foam_pattern(vec2 parcel, mat2 gradient, float pixel_m, float fresh) {
+	vec2 resolved = 1.0 - smoothstep(vec2(OFFSHORE_FILM_FILTER_M.x), vec2(OFFSHORE_FILM_FILTER_M.y),
+			vec2(pixel_m / RESIDUAL_TILE_RATIO, pixel_m));
+	if (resolved.y <= 0.0 || (fresh <= 0.0 && resolved.x <= 0.0)) return OFFSHORE_FILM_MEAN_WALL;
+	vec2 drifting = parcel - PRIMARY_WEB_DRIFT_MPS * wave_clock;
+	FoamPatch patch = foam_patch_at(drifting);
+	mat2 grad = patch.tangent * gradient;
+	float raft = offshore_raft_weight(patch.point, grad);
+	float fine = fresh < 1.0 ? offshore_patch_wall(patch.point, grad, raft, RESIDUAL_TILE_RATIO, resolved.x) : 0.0;
+	float coarse = fresh > 0.0 ? offshore_patch_wall(patch.point, grad, raft, 1.0, resolved.y) : 0.0;
+	return mix(fine, coarse, fresh);
 }
 
 float offshore_surface_film(vec2 p, vec2 parcel, mat2 parcel_grad, float pixel_m, float column_m) {
@@ -44,8 +69,7 @@ float offshore_surface_film(vec2 p, vec2 parcel, mat2 parcel_grad, float pixel_m
 	float film = max(OFFSHORE_FILM_GAIN * wave, 0.65 * contact);
 	if (film <= MIN_VISIBLE_FOAM_FILM) return 0.0;
 	float fresh = smoothstep(0.10, 0.75, max(state.y, contact));
-	float fine = fresh < 1.0 ? offshore_film_wall(parcel, parcel_grad, pixel_m, RESIDUAL_TILE_RATIO) : 0.0;
-	float coarse = fresh > 0.0 ? offshore_film_wall(parcel, parcel_grad, pixel_m, 1.0) : 0.0;
+	float wall = offshore_foam_pattern(parcel, parcel_grad, pixel_m, fresh);
 	float fade = 1.0 - smoothstep(OFFSHORE_FILM_EDGE_UV.x, OFFSHORE_FILM_EDGE_UV.y, edge);
-	return film * mix(fine, coarse, fresh) * fade * whitecap_strength * (1.0 - anomaly);
+	return film * wall * fade * whitecap_strength * (1.0 - anomaly);
 }

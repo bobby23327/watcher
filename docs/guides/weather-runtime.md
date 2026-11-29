@@ -41,7 +41,7 @@ flowchart TD
 
 风向表示来向，北为 0°、东为 90°，世界 X/Z 分别朝东、朝南。风速使用 m/s（0–40），雨率使用 mm/h（0–100）。玩法事件、站点和受体使用米，云场及单体位置在进入天空计算时换算成公里。[天气状态与采样](../../world/weather/Weather.cs) · [风雨数据](../../world/weather/WeatherProfile.cs) · [风向约定](../../world/weather/wind/HorizontalWind.cs)
 
-海风阶段使用[常态双涌](../../world/weather/processes/swell/sea_breeze.tres)，风暴登陆的接近阶段和乳状云静风前兆使用[前兆涌浪](../../world/weather/processes/swell/prefrontal.tres)。两组资源都能在 Godot Inspector 中编辑。把某个涌源的显著波高设为 0 米即可关闭该源。旧阶段资源按原海况选择默认入射谱，`DeadCalm` 继续由异常权重压低波钟和振幅。普通零风保留阶段配置的远涌。[阶段定义](../../world/weather/processes/WeatherStage.cs) · [海面采样](coast.md)
+海风阶段使用常态双涌，风暴登陆的接近阶段和乳状云静风前兆使用前兆涌浪。两组资源都能在 Godot Inspector 中编辑，把某个涌源的显著波高设为 0 米即可关闭该源。旧阶段资源按原海况选择默认入射谱。普通零风保留阶段配置的远涌，正式海谱还能让多方向的背景短涌穿过水面。`DeadCalm` 由异常权重压低波钟、振幅与交叉短涌。[常态双涌](../../world/weather/processes/swell/sea_breeze.tres) · [前兆涌浪](../../world/weather/processes/swell/prefrontal.tres) · [阶段定义](../../world/weather/processes/WeatherStage.cs) · [海面采样](coast.md)
 
 | 海况 | 默认来风 | 默认雨率 | 空间表现 |
 | --- | --- | --- | --- |

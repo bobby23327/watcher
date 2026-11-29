@@ -27,7 +27,7 @@
 
 远处网格按顶点间距逐步滤掉短风浪与长涌浪。主海面和航行的深水着色都从同一组 FFT 快照补回网格滤掉、屏幕仍能分辨的坡度，让高处俯看时的远浪依然能分开反光。顶点计算补偿幅度，片元按水深和像素覆盖范围过滤。FFT 图集将两个高度坡度放在同一像素，每个频带只需读取前后两张快照各一次。像素无法再分辨的坡度逐渐并入 GGX 粗糙度。异常静海关闭这项补偿，水面位移及浮力仍使用原来的网格。[海面着色](../../world/weather/ocean.gdshader) · [FFT 图集](../../world/weather/FftSeaSpectrum.cs)
 
-普通零风时，近处和航行远处共享风致坡度增益，两条路径的风纹方差随增益平方下降。云天反射仍随远涌的坡面移动。转风后，近谱峰旧风浪的功率衰减时间常数为 19 环境秒，更高波数可缩短至 7 秒。失去本地风力后，残留方向分布继续传播，短带总方差以 12 环境秒的时间常数衰减。[风浪历史](../../world/weather/WindSeaHistory.cs) · [风纹滤波](../../world/weather/wind_sea_face.gdshaderinc)
+普通零风保留长涌，以及来自多个方向的两条短涌。正式海谱的 `BackgroundShortSwellRmsMeters` 为 (0.048, 0.016) m，分别控制短浪与细浪的背景高度均方根，实际浪高还受各带贡献系数影响。局地风速从 0 增至 4 m/s 时，短涌能量连续转向风浪。方向响应的时间常数为起风 1.2 环境秒、落风 12 环境秒。较长的既有风浪转向后保留原有能量记忆，近谱峰按 19 环境秒衰减，较高波数可缩短至 7 秒。异常静海压低背景短涌。[静风交叉小浪与实景](../tasks/calm-cross-swell-and-foam.md) · [海谱配置](../../world/weather/processes/swell/four_band_sea.tres) · [风浪历史](../../world/weather/WindSeaHistory.cs)
 
 落水白沫写入覆盖岸区 256 m 见方的 192² HDR 双缓冲。浪钟推进的每个显示帧都沿水面质点的轨道位移与近岸流速回溯，并沿拉伸方向扩散。浓度下降时，粗细两层 Voronoi 泡壁以不同阈值断开，海水先从泡孔中露出，最后剩下零散的粗泡丝。浪钟冻结时保留同一张历史图。[泡沫输运](../../world/weather/foam_transport.gdshader) · [泡壁侵蚀](../../world/weather/shore_impact/coastal_swash.gdshaderinc)
 
@@ -45,7 +45,7 @@
 
 浮标与工作艇齿轮箱用各自的上下两张正交高度图识别与浪面的交集。泡膜沿真实接触处补给，物体离开后仍可暂留，垂直堆叠物体中间的空隙保持开敞。船壳继续按水线剖面裁切，船尾推进器继续写入船尾迹。两级浪泡覆盖和动态接触可分别在海面配置中启停。[接触捕捉](../../world/weather/WaterContactCapture.cs) · [接触回归](../../tests/WaterContactCaptureTest.cs)
 
-详细、渐混和简化深水材质共用位移后海面的残泡浓度。岸区与外海重合时取较高的覆盖值，浅水与窗口边缘平滑淡出。近处用密度图打开细小泡孔，远处按像素足迹收敛到平均覆盖。`offshore_foam_reference_mix` 为 0 时用原有风浪纹理，为 1 时用上游密度。清水镜面光照加入 Beckmann/Smith，随泡量调节镜面分布。低角度看浪峰时可见薄峰透光与近水泡缘亮光。四带的高度与物理坡度保持共享，独立低频遮罩调节局地光学坡度和未解析方差。[材质采样](../../world/weather/offshore_foam_film.gdshaderinc) · [泡孔纹理实测](../tasks/offshore-foam-history.md) · [四带波形、画面与性能](../tasks/four-band-reference-sea.md)
+详细、渐混和简化深水材质共用位移后海面的残泡浓度。岸区与外海重合时取较高的覆盖值，浅水与窗口边缘平滑淡出。`offshore_foam_reference_mix` 为 0 时选用项目泡壁，为 1 时选用上游密度图。两种底纹都在漂移的水体坐标中弯曲，局部浓淡使积沫处泡壁连片、排水处露出海面。新沫和细残泡共用这一分布，像素无法分辨泡孔时收敛到平均覆盖。清水镜面光照使用 Beckmann/Smith，低角度看浪峰时可见薄峰透光与近水泡缘亮光。四带的高度与物理坡度保持共享，独立低频遮罩调节局地光学坡度和未解析方差。[材质采样](../../world/weather/offshore_foam_film.gdshaderinc) · [原始底纹对照](../tasks/offshore-foam-history.md) · [四带波形与光学](../tasks/four-band-reference-sea.md) · [白沫重复度与实景](../tasks/calm-cross-swell-and-foam.md)
 
 ## 光源与环境如何进入反射
 

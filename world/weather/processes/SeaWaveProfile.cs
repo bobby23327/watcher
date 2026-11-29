@@ -13,6 +13,8 @@ public partial class SeaWaveProfile : Resource
     public float RepeatSeconds { get; set; }
     /// <summary>Horizontal orbital displacement along the coast's X and Z axes.</summary>
     [Export] public Vector2 HorizontalOrbitScale { get; set; } = Vector2.One;
+    /// <summary>Short swell arriving from several bearings in still air, RMS metres before the Chop and Ripple contributions.</summary>
+    [Export] public Vector2 BackgroundShortSwellRmsMeters { get; set; }
 
     [ExportGroup("Band contributions")]
     [Export(PropertyHint.Range, "0,2,0.01,or_greater")] public float SwellContribution { get; set; } = 1f;
@@ -34,7 +36,7 @@ public partial class SeaWaveProfile : Resource
             throw new ArgumentOutOfRangeException(nameof(contributions), "Wave contributions must be finite and nonnegative.");
         if (!HorizontalOrbitScale.IsFinite() || HorizontalOrbitScale != HorizontalOrbitScale.Abs())
             throw new ArgumentOutOfRangeException(nameof(HorizontalOrbitScale));
-        sea.ConfigureDetailSpectra(Chop.Read(), Ripple.Read(), RepeatSeconds);
+        sea.ConfigureDetailSpectra(Chop.Read(), Ripple.Read(), RepeatSeconds, BackgroundShortSwellRmsMeters);
         sea.SetBandContributions(contributions, HorizontalOrbitScale);
     }
 }

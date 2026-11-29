@@ -199,8 +199,7 @@ float drifting_film(vec2 uv, mat2 uv_grad, vec2 travel, mat2 travel_grad) {
 
 struct FoamCoordinates {
 	mat2 basis;
-	vec2 axes;
-	mat2 gradient;
+	mat2 uv_from_axes;
 	vec2 uv;
 	mat2 uv_gradient;
 };
@@ -208,15 +207,17 @@ struct FoamCoordinates {
 FoamCoordinates foam_coordinates(vec2 parcel, mat2 parcel_grad, vec2 heading, out float eddy, out float froth) {
 	FoamCoordinates c;
 	c.basis = transpose(wind_frame(normalize(heading)));
-	c.axes = c.basis * parcel;
-	c.gradient = c.basis * parcel_grad;
+	vec2 axes = c.basis * parcel;
+	mat2 gradient = c.basis * parcel_grad;
 	vec2 eddy_scale = vec2(0.075, 0.042);
 	vec2 froth_scale = vec2(0.16, 0.27);
-	eddy = textureGrad(breakup, c.axes * eddy_scale, c.gradient[0] * eddy_scale, c.gradient[1] * eddy_scale).r;
-	vec2 roll = c.axes * froth_scale + vec2(0.64, -0.39) * eddy;
-	froth = textureGrad(breakup, roll, c.gradient[0] * froth_scale, c.gradient[1] * froth_scale).r;
-	c.uv = (c.axes - wave_clock * PRIMARY_WEB_DRIFT_MPS) * FOAM_WEB_UV_PER_M + vec2(eddy, froth) * vec2(0.16, 0.065);
-	c.uv_gradient = mat2(c.gradient[0] * FOAM_WEB_UV_PER_M, c.gradient[1] * FOAM_WEB_UV_PER_M);
+	eddy = textureGrad(breakup, axes * eddy_scale, gradient[0] * eddy_scale, gradient[1] * eddy_scale).r;
+	vec2 roll = axes * froth_scale + vec2(0.64, -0.39) * eddy;
+	froth = textureGrad(breakup, roll, gradient[0] * froth_scale, gradient[1] * froth_scale).r;
+	FoamPatch patch = foam_patch_at(axes - wave_clock * PRIMARY_WEB_DRIFT_MPS);
+	c.uv = patch.point * FOAM_WEB_UV_PER_M;
+	c.uv_from_axes = mat2(patch.tangent[0] * FOAM_WEB_UV_PER_M, patch.tangent[1] * FOAM_WEB_UV_PER_M);
+	c.uv_gradient = c.uv_from_axes * gradient;
 	return c;
 }
 
@@ -251,14 +252,13 @@ RetainedFoam retained_pattern(FoamCoordinates c, vec2 parcel, mat2 parcel_grad, 
 	mat2 grain_grad = grain_basis * c.uv_gradient;
 	vec2 grain_uv = foam_grain_uv(c, grain_basis);
 	vec2 grain = turning ? textureGrad(wind_sea_detail, grain_uv, grain_grad[0], grain_grad[1]).rb : grain_and_noise.xy;
-	vec2 travel_scale = FOAM_WEB_UV_PER_M * DRAINAGE_CYCLE_S;
-	mat2 travel_grad = mat2(drift_grad[0] * travel_scale, drift_grad[1] * travel_scale);
-	float coarse = drifting_film(c.uv, c.uv_gradient, foam_drift * travel_scale, travel_grad);
+	mat2 travel_scale = c.uv_from_axes * DRAINAGE_CYCLE_S;
+	float coarse = drifting_film(c.uv, c.uv_gradient, travel_scale * foam_drift, travel_scale * drift_grad);
 	float fine = grain.y * (0.48 + 0.35 * grain_and_noise.z);
 	float turbulence = dot(grain_and_noise.zw, vec2(0.60, 0.40));
 	RetainedFoam film = RetainedFoam(max(coarse, fine), grain.y, grain_density(grain), turbulence, 0.0);
 	if (submerged) {
-		vec2 offset = grain_basis * ((c.basis * parallax_m) * FOAM_WEB_UV_PER_M);
+		vec2 offset = grain_basis * c.uv_from_axes * c.basis * parallax_m;
 		film.submerged = submerged_wall(grain_uv + offset, grain_grad);
 	}
 	return film;
@@ -278,7 +278,7 @@ FoamPattern foam_pattern(vec2 parcel, mat2 parcel_grad, mat2 drift_grad, vec2 pa
 			: RetainedFoam(grain.b * (0.48 + 0.35 * pat.eddy), grain.b, pat.grains, 0.0, 0.0);
 	pat.sun_occlusion = 0.0;
 	if (detail.relief) {
-		vec2 offset = grain_basis * ((c.basis * coastal_horizontal_direction(sea_scatter_to_sun)) * FOAM_WEB_UV_PER_M * FOAM_SHADOW_STEP_M);
+		vec2 offset = grain_basis * c.uv_from_axes * c.basis * coastal_horizontal_direction(sea_scatter_to_sun) * FOAM_SHADOW_STEP_M;
 		float lit_wall = textureGrad(wind_sea_detail, grain_uv + offset, grain_grad[0], grain_grad[1]).b;
 		pat.sun_occlusion = max(0.0, lit_wall - grain.b);
 	}
@@ -854,6 +854,8 @@ void fragment() {
 	const float LAMP_SCATTER_DEPTH_M = 2.0;
 	sea_lamp_column = FRONT_FACING ? smoothstep(0.0, LAMP_SCATTER_DEPTH_M, column_m) : 0.0;
 	vec3 offshore_face = FRONT_FACING ? offshore_fft_face(parcel, pixel_span, column_m, view_range) : vec3(0.0);
+	if (FRONT_FACING && anomaly < 1.0)
+		offshore_face += calm_short_ripple_face(parcel, mat2(parcel_dx, parcel_dy), short_wave_form.xy, wave_clock, column_m);
 	macro_variance += offshore_face.z;
 	float wake_footprint = 0.0;
 	float wake_water = 0.0;
