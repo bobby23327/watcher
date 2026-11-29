@@ -6,3 +6,4 @@
 script = ExtResource("hills")
 Seed = 62417
 HillCount = 48
+HeightScale = 1.6

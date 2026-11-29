@@ -5,13 +5,15 @@ using System.Threading.Tasks;
 
 public partial class OceanHillMathTest : AsyncSceneTest
 {
+    private const float ReliefClockSeconds = 32f;
+
     protected override Task RunTest()
     {
         using var config = GD.Load<OceanHillConfig>(OceanHillSystem.DefaultConfigPath).Duplicate() as OceanHillConfig
             ?? throw new InvalidOperationException("The production ocean hill profile could not be instantiated.");
         var sea = new OceanHillSystem(config);
         Assert(Marshal.SizeOf<OceanHillEntity>() == 48, "Unexpected hill SSBO layout.");
-        CheckRelief(sea);
+        CheckHeightMultiplier(CheckRelief(sea), config);
         CheckSampling(sea);
         CheckEvents(sea, config);
         CheckRateChanges(config);
@@ -20,9 +22,9 @@ public partial class OceanHillMathTest : AsyncSceneTest
         return Task.CompletedTask;
     }
 
-    private static void CheckRelief(OceanHillSystem sea)
+    private static (float Low, float High) CheckRelief(OceanHillSystem sea)
     {
-        sea.Update(32.0f);
+        sea.Update(ReliefClockSeconds);
         var snapshot = sea.Previous;
         int[] counts = new int[4];
         foreach (var hill in snapshot.Entities) counts[(int)hill.Archetype]++;
@@ -39,10 +41,21 @@ public partial class OceanHillMathTest : AsyncSceneTest
             volume += p.X;
         }
         float mean = (float)(volume / (512 * 512));
-        GD.Print($"Strong swell at 32 s: {low:F3}..{high:F3} m, mean {mean:F6} m, max slope {Angle(steep):F3}°, archetypes {string.Join('/', counts)}.");
+        GD.Print($"Strong swell at {ReliefClockSeconds:F0} s: {low:F3}..{high:F3} m, mean {mean:F6} m, max slope {Angle(steep):F3}°, archetypes {string.Join('/', counts)}.");
         Assert(low < -4f && high >= 8f && Mathf.Abs(mean) < 0.001f, "Insufficient offshore relief or unbalanced mean.");
         Assert(steep <= Mathf.Tan(Mathf.DegToRad(24f)) + 0.0001f && sea.MaximumAbsoluteHeight >= Mathf.Max(-low, high),
             "Storm relief exceeded its slope or culling bound.");
+        return (low, high);
+    }
+
+    private static void CheckHeightMultiplier((float Low, float High) amplified, OceanHillConfig config)
+    {
+        using var referenceConfig = (OceanHillConfig)config.Duplicate();
+        referenceConfig.HeightScale = 1f;
+        var reference = CheckRelief(new OceanHillSystem(referenceConfig));
+        GD.Print($"Offshore relief at 1× and {config.HeightScale:F2}×: crest {reference.High:F3} to {amplified.High:F3} m; "
+            + $"trough {reference.Low:F3} to {amplified.Low:F3} m.");
+        Assert(amplified.High > reference.High && amplified.Low < reference.Low, "The authored multiplier did not increase both sides of the relief.");
     }
 
     private static void CheckSampling(OceanHillSystem sea)
