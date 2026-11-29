@@ -1,20 +1,22 @@
+#ifndef WATCHER_CLOUD_WALL_LIGHTING
+#define WATCHER_CLOUD_WALL_LIGHTING
+
 #include "res://world/weather/cloud_wall_field.gdshaderinc"
 
-// The shelf blocks the overhead sky and can shade sunward water before reaching it.
 const float WALL_SHELF_BASE_KM = 0.18;
 const float WALL_GRAZING_SLOPE = 0.06;
-const float WALL_DIFFUSE_TRANSMISSION = 0.004;
+const float WALL_DIFFUSE_TRANSMISSION = 0.20;
+const float WALL_DIFFUSE_FADE_KM = 0.50;
 
-// Even ahead of the shelf, its towering face occupies part of the sky hemisphere.
 float wall_sky_transmission(vec2 position_km) {
 	if (cloud_wall_front.w <= 0.0) { return 1.0; }
 	float planar = cloud_wall_front.z - dot(position_km, cloud_wall_front.xy);
-	if (planar < -5.2 - CLOUD_WALL_BEND_KM) { return 1.0; }
-	if (planar > 0.24 + CLOUD_WALL_BEND_KM) { return mix(1.0, WALL_DIFFUSE_TRANSMISSION, cloud_wall_front.w); }
-	float depth = cloud_wall_depth(position_km);
-	float shelf = smoothstep(-0.08, 0.24, depth);
-	float face = 0.32 * smoothstep(-5.2, -0.18, depth);
-	return mix(1.0, WALL_DIFFUSE_TRANSMISSION, cloud_wall_front.w * (shelf + (1.0 - shelf) * face));
+	if (planar <= -CLOUD_WALL_BEND_KM) { return 1.0; }
+	if (planar >= WALL_DIFFUSE_FADE_KM + CLOUD_WALL_BEND_KM) {
+		return 1.0 - (1.0 - WALL_DIFFUSE_TRANSMISSION) * cloud_wall_front.w;
+	}
+	float shade = smoothstep(0.0, WALL_DIFFUSE_FADE_KM, planar + cloud_wall_bend(position_km));
+	return 1.0 - (1.0 - WALL_DIFFUSE_TRANSMISSION) * (cloud_wall_front.w * shade);
 }
 
 float wall_penumbra_cover(vec2 position_km) {
@@ -36,3 +38,5 @@ float wall_beam_transmission(vec3 surface_m, vec3 to_light) {
 	float projected = wall_penumbra_cover(point.xz + distance_km * to_light.xz);
 	return 1.0 - max(overhead, projected);
 }
+
+#endif

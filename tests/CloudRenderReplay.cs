@@ -5,7 +5,11 @@ using System.Threading.Tasks;
 
 public partial class CloudRenderReplay : AsyncSceneTest
 {
-    private enum Shot { FairDeck, LowSun, SquallDeck, Mammatus, Supercell, CameraCut, Rails, WallFront, WallGrazing, WallInterior, WallFlash, WallPulse, WallOverlapPulse }
+    private enum Shot
+    {
+        FairDeck, LowSun, SquallDeck, Mammatus, Supercell, CameraCut, Rails,
+        WallFront, WallTower, WallGrazing, WallExit, WallBelly, WallInterior, WallFlash, WallPulse, WallOverlapPulse,
+    }
     private enum CaptureMode { All, Timing, Images, Horizon, Discharge }
     private enum HorizonFilter { Unpainted, Everyday, Landscape }
     private enum HorizonMotion { Wind, Turn }
@@ -23,6 +27,8 @@ public partial class CloudRenderReplay : AsyncSceneTest
     private const float TurnRadiansPerFrame = 0.00045f;
     private const float SimulationSecondsPerFrame = 1f / 60f;
     private const float ReplayCloudClock = 9f;
+    private const float WallAnimationSeconds = 125f;
+    private const float WallBellyMotionSeconds = 12f;
     private static readonly Vector2I FrameSize = new(1920, 1080);
     private static readonly Rect2I HorizonCrop = new(448, 454, 1024, 176);
     private static readonly Vector3 HorizonHeading = new(0.20f, 0.088f, -1f);
@@ -67,7 +73,7 @@ public partial class CloudRenderReplay : AsyncSceneTest
         if (args.Length < 3)
             return [Shot.FairDeck, Shot.LowSun, Shot.SquallDeck, Shot.Mammatus, Shot.Supercell, Shot.CameraCut, Shot.Rails];
         if (string.Equals(args[2], "wall", StringComparison.OrdinalIgnoreCase))
-            return [Shot.WallFront, Shot.WallGrazing, Shot.WallInterior, Shot.WallFlash];
+            return [Shot.WallFront, Shot.WallTower, Shot.WallGrazing, Shot.WallExit, Shot.WallBelly, Shot.WallInterior, Shot.WallFlash];
         return SelectCases<Shot>(args);
     }
 
@@ -133,13 +139,16 @@ public partial class CloudRenderReplay : AsyncSceneTest
         float depthKm = shot switch
         {
             Shot.WallFront => -2.2f,
+            Shot.WallTower => -8f,
             Shot.WallOverlapPulse => -2.9f,
             Shot.WallGrazing => -0.2f,
+            Shot.WallExit => 0.03f,
+            Shot.WallBelly => 1.6f,
             Shot.WallInterior or Shot.WallFlash or Shot.WallPulse => 4f,
             _ => 0f,
         };
         sky.SetShaderParameter("cloud_wall_front", depthKm != 0f ? new Vector4(0, 1, depthKm, 1) : Vector4.Zero);
-        sky.SetShaderParameter("cloud_wall_motion", new Vector4(0, 0, 125, 0.23f));
+        SetWallAnimation(sky, WallAnimationSeconds);
         sky.SetShaderParameter("lightning", shot is Shot.WallFlash or Shot.WallPulse ? 0.85f : 0f);
         if (shot == Shot.WallOverlapPulse)
         {
@@ -156,6 +165,9 @@ public partial class CloudRenderReplay : AsyncSceneTest
         sky.SetShaderParameter("lightning_cloud_km", new Vector3(0.4f, 0.82f, -1.4f));
         sky.SetShaderParameter("lightning_radius_km", 2.8f);
     }
+
+    private static void SetWallAnimation(ShaderMaterial sky, float seconds) =>
+        sky.SetShaderParameter("cloud_wall_motion", new Vector4(0, 0, seconds, 0.23f));
 
     private async Task ReplayHorizon(string[] args)
     {
@@ -230,22 +242,21 @@ public partial class CloudRenderReplay : AsyncSceneTest
     private void Pose(Shot shot, int index)
     {
         if (shot is Shot.WallPulse or Shot.WallOverlapPulse) _air.Clouds.SetShaderParameter("lightning", index % 2 == 0 ? 0.48f : 0.85f);
-        var eye = shot switch
-        {
-            Shot.CameraCut => ShoreEye + Vector3.Right * (index % 2 * 120f),
-            Shot.WallGrazing => new Vector3(index * 0.2f, 2.4f, 0f),
-            _ => ShoreEye,
-        };
+        var eye = ReplayEye(shot, index);
         Vector3 heading = shot switch
         {
             Shot.FairDeck or Shot.Rails => new(0.20f, 0.85f, -1f),
             Shot.LowSun => new(0.39f, 0.16f, -1f),
             Shot.SquallDeck => new(-0.15f, 0.46f, -1f),
             Shot.Mammatus => new(0.20f, 0.66f, -1f),
+            Shot.WallTower => new(0f, 2.05f, -1f),
             Shot.WallGrazing => new(1f, 0.07f, -0.09f),
+            Shot.WallExit => new(0.02f, 0.16f, 1f),
+            Shot.WallBelly => new(0.28f, 0.41f, -1f),
             Shot.WallFront or Shot.WallInterior or Shot.WallFlash or Shot.WallPulse or Shot.WallOverlapPulse => new(0.12f, 0.18f, -1f),
             _ => new(0.14f, 0.26f, -1f),
         };
+        _camera.Fov = shot == Shot.WallTower ? 42f : CameraFov;
         _camera.LookAtFromPosition(eye, eye + heading, Vector3.Up);
         _camera.ForceUpdateTransform();
         if (shot != Shot.Rails) return;
@@ -253,6 +264,14 @@ public partial class CloudRenderReplay : AsyncSceneTest
         _rails.GlobalTransform = _camera.GlobalTransform * new Transform3D(Basis.Identity,
             new Vector3(PixelAtRails() * phase * 3f, PixelAtRails() * phase, -RailDepth));
     }
+
+    private static Vector3 ReplayEye(Shot shot, int index) => shot switch
+    {
+        Shot.CameraCut => ShoreEye + Vector3.Right * (index % 2 * 120f),
+        Shot.WallGrazing => new Vector3(index * 0.2f, 2.4f, 0f),
+        Shot.WallTower or Shot.WallExit or Shot.WallBelly => new Vector3(0f, 6.5f, 0f),
+        _ => ShoreEye,
+    };
 
     private static float PixelAtRails() => 2f * RailDepth * Mathf.Tan(Mathf.DegToRad(CameraFov / 2f)) / FrameSize.Y;
 
@@ -318,6 +337,7 @@ public partial class CloudRenderReplay : AsyncSceneTest
         if (shot != Shot.Rails)
         {
             await SaveImage(shot.ToString());
+            if (shot == Shot.WallBelly) await CaptureWallBellyMotion();
             return;
         }
         await CaptureRailPhases(shot, "rails");
@@ -331,6 +351,17 @@ public partial class CloudRenderReplay : AsyncSceneTest
         _rails.Visible = true;
         Pose(shot, 0);
         await WaitFrames(ImageSettleFrames);
+    }
+
+    private async Task CaptureWallBellyMotion()
+    {
+        SetWallAnimation(_air.Clouds, WallAnimationSeconds + WallBellyMotionSeconds);
+        _clouds.Invalidate();
+        await WaitFrames(ImageSettleFrames);
+        await SaveImage("WallBellyLater");
+        SetWallAnimation(_air.Clouds, WallAnimationSeconds);
+        _clouds.Invalidate();
+        await WaitFrames(WarmupFrames);
     }
 
     private async Task CaptureRailPhases(Shot shot, string name)

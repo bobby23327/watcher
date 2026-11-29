@@ -11,7 +11,7 @@ float surface_directional_transmission(vec3 surface_m, vec3 to_sun) {
 }
 
 float wall_horizon_transmission(vec3 surface_m, vec3 direction, float local_skylight) {
-	if (cloud_wall_front.w <= 0.0 || local_skylight <= WALL_DIFFUSE_TRANSMISSION) { return local_skylight; }
+	if (cloud_wall_front.w <= 0.0) { return local_skylight; }
 	// A sunlit wave still reflects the dark rain curtain when viewed at grazing incidence.
 	// Headings looking along the shelf or back into clear air retain their own horizon.
 	const float HORIZON_REACH_KM = 26.0;
@@ -35,12 +35,11 @@ vec3 wall_reflection_ray(vec3 ray, vec3 surface_m, vec3 eye_m, out float open_se
 	vec3 target = surface_m + ray * wall_shelf_reach(surface_m.y, ray.y);
 	float cover = cloud_wall_cover(target.xz * 0.001);
 	// An atlas captured beneath the lid can show opaque cloud where the wave's own ray reaches open sky.
-	// The clear side's diffuse carrier always exceeds 0.68, even facing the entire storm.
-	if (cover < 1.0 && cloud_wall_light_carriers.z < 0.68) {
+	if (cover < 1.0) {
 		vec2 eye_target = eye_m.xz + ray.xz * wall_shelf_reach(eye_m.y, ray.y);
 		float captured_cover = cloud_wall_cover(eye_target * 0.001);
 		open_sector = max(0.0, captured_cover - cover) * (1.0 - cloud_wall_cover(surface_m.xz * 0.001));
-		open_sector *= 1.0 - smoothstep(0.60, 0.68, cloud_wall_light_carriers.z);
+		open_sector *= cloud_wall_cover(eye_m.xz * 0.001);
 	}
 	if (cover <= 0.0) { return ray; }
 	vec3 offset = target - eye_m;

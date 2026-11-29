@@ -12,7 +12,8 @@ public partial class WeatherLightContinuity : AsyncSceneTest
     protected override async Task RunTest()
     {
         if (RenderingServer.GetRenderingDevice() == null) throw new NotSupportedException("Cloud continuity requires a graphics device.");
-        Root.AddChild(new Camera3D());
+        var observer = new Camera3D();
+        Root.AddChild(observer);
         _weather = GD.Load<PackedScene>("res://world/weather/weather.tscn").Instantiate<Weather>();
         Root.AddChild(_weather);
         _air = _weather.GetNode<MaritimeLight>("MaritimeAir");
@@ -33,10 +34,36 @@ public partial class WeatherLightContinuity : AsyncSceneTest
         // Compare against the replacement texture after its asynchronous readback has completed.
         for (int i = 0; i < 12; i++) await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
         CheckPublishedLight();
+        VerifyWallDiffuseFalloff(observer);
         _weather.QueueFree();
         await ToSignal(_weather, Node.SignalName.TreeExited);
         GD.Print("Paused lighting edits and cloud readback continuity passed.");
         Quit(0);
+    }
+
+    private void VerifyWallDiffuseFalloff(Camera3D observer)
+    {
+        var origin = observer.GlobalPosition;
+        float openAmbient = _air.Environment.AmbientLightEnergy;
+        if (openAmbient <= 0f) throw new InvalidOperationException("The open scene needs measurable ambient light.");
+        _weather.StartCloudWall(0f, seed: 73);
+        var front = _air.Clouds.GetShaderParameter("cloud_wall_front").AsVector4();
+        var inside = new Vector3(-front.X, 0f, -front.Y);
+        float startDistance = _weather.CloudWallDistanceAt(origin);
+        (float Depth, float Gain)[] samples = [(-250f, 1f), (0f, 1f), (125f, 0.875f), (250f, 0.6f),
+            (375f, 0.325f), (500f, 0.20f), (800f, 0.20f)];
+        foreach (var sample in samples)
+        {
+            observer.GlobalPosition = origin + inside * (sample.Depth + startDistance);
+            _weather._Process(0);
+            float ambient = _air.Environment.AmbientLightEnergy / openAmbient;
+            float carrier = _water.GetShaderParameter("cloud_wall_light_carriers").AsVector3().Z;
+            GD.Print($"Wall diffuse at {sample.Depth:F0} m: ambient {ambient:P1}, water carrier {carrier:P1}.");
+            if (Mathf.Abs(ambient - sample.Gain) > 0.005f || Mathf.Abs(carrier - sample.Gain) > 0.005f)
+                throw new InvalidOperationException($"Expected {sample.Gain:P1} wall diffuse gain at {sample.Depth:F0} m.");
+        }
+        observer.GlobalPosition = origin;
+        _weather.ClearCloudWall();
     }
 
     private void CheckPublishedLight()

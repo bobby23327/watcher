@@ -68,14 +68,14 @@ Windows 独立 Release，Godot 4.7.2 Forward+、D3D12、RTX 4060 Laptop。原生
 
 ## 测量云通道
 
-独立 HDR 视口的光照与后期设置沿用[体积云 GPU 回放](cloud-render-replay.md)。`wall` 选择四个工况，分别是正面、沿锋移动、覆盖内部与固定的云内闪光。也可将 `wall` 替换为单个名字 `WallFront`、`WallGrazing`、`WallInterior` 或 `WallFlash`。
+独立 HDR 视口沿用体积云 GPU 回放的光照与后期设置。`wall` 选择正面、8 km 外仰视、沿锋移动、从内缘望出、贴海看云底、覆盖内部与固定云内闪光。也可将 `wall` 替换为单个名字 `WallFront`、`WallTower`、`WallGrazing`、`WallExit`、`WallBelly`、`WallInterior` 或 `WallFlash`。[体积云 GPU 回放](cloud-render-replay.md)
 
 ```powershell
 & .\tools\godot.ps1 --rendering-driver d3d12 --audio-driver Dummy --fixed-fps 60 --disable-vsync --script res://tests/CloudRenderReplay.cs '--' '.godot/cloud-wall-gpu' timing wall
 node tools/cloud_replay_report.mjs timing .godot/cloud-wall-gpu
 ```
 
-每个工况预热 48 帧，随后记录 120 组 GPU 追踪、合成和 MSAA 解析时间戳。用 `images` 代替 `timing` 可读回线性浮点图和 PNG 预览。该独立视口用于定位云通道开销，正式场景的海面、局地照明和整帧开销由航行回放采集。
+每个工况预热 48 帧，随后记录 120 组 GPU 追踪、合成和 MSAA 解析时间戳。用 `images` 代替 `timing` 可读回线性浮点图和 PNG 预览。`WallBelly` 额外在相同锋面位置和机位保存 12 秒后的云底。该独立视口用于定位云通道开销，正式场景的海面、局地照明和整帧开销由航行回放采集。
 
 沿锋开关配对在同一进程内连续采集 A1、B1、B2、A2。四轮均从相同眼位开始，沿晴天海面以每帧 0.2 米横移，只改变锋面启用状态。每轮重置历史、预热 48 帧，再采 360 帧。逐帧图形帧号和三个阶段的 GPU 耗时保存在各自的 `WallGrazing-A1.csv`、`-B1.csv`、`-B2.csv` 和 `-A2.csv`。
 

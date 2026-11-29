@@ -188,7 +188,8 @@ void main() {
 	vec2 uv = trace_uv(pixel, size);
 	vec3 origin = ray_origin(uv, world_from_clip, eye_m.xyz);
 	vec3 ray = world_ray(uv, world_from_clip, origin);
-	float scene_km = scene_distance_km(uv, origin, trace_opaque_depth(pixel * 2, sample_pixel));
+	float opaque = trace_opaque_depth(pixel * 2, sample_pixel);
+	float scene_km = scene_distance_km(uv, origin, opaque);
 	int phase = (pixel.x & 1) + 2 * (pixel.y & 1);
 	vec4 color, geometry;
 	bool reuse = !full_trace && phase != int(temporal.x) && reuse_cloud(pixel, size, origin, ray, scene_km, color, geometry);
@@ -196,7 +197,7 @@ void main() {
 		float limit_km = min(scene_km, CLOUD_VISIBLE_KM);
 		cloud_jitter = jitter_sample(pixel);
 		vec3 eye = origin * WORLD_TO_KM;
-		color = sky_cloud_layers(eye, ray, vec2(pixel), limit_km);
+		color = sky_cloud_layers(eye, ray, vec2(pixel), limit_km, opaque <= 0.0);
 		geometry = vec4(front_km, scene_km, 4.0 * front_cell, cloud_shafts(eye, ray, limit_km));
 	}
 	store_history(pixel, color, geometry);

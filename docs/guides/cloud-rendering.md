@@ -49,13 +49,15 @@
 
 ## 终局云墙
 
-沿推进法线和沿锋方向建立以公里为单位的坐标。平面在横向贯穿海图，弯曲前缘之后的云区持续延伸。较缓的大尺度起伏、三层楔形云架和卷入底缘的碎云使用不同的空间尺度与运动速度。主底面约在海拔 185 m，局部碎云可逼近 30 m。高处的云冠沿风暴后方退坡，薄边接收侧光、天光和视线上的大气散射。贴海雨幕另按沿锋位置形成稀疏和浓密的区域。[共享前锋](../../world/weather/cloud_wall_field.gdshaderinc) · [体积与雨幕](../../world/weather/cloud_wall_volume.gdshaderinc)
+沿推进法线和沿锋方向建立以公里为单位的坐标。平面在横向贯穿海图，弯曲前缘之后的云区持续延伸。较缓的大尺度起伏、三层楔形云架和卷入底缘的碎云使用不同的空间尺度与运动速度。主底面约在海拔 185 m，局部碎云可逼近 30 m。高处云塔向后收拢并继续向上延伸。晴侧仰望时，天空射线以锋后的云体为终点，高处采用较疏的采样，每条射线最多步进 36 次。贴海雨幕按沿锋位置形成稀疏和浓密的区域。[共享前锋](../../world/weather/cloud_wall_field.gdshaderinc) · [体积与雨幕](../../world/weather/cloud_wall_volume.gdshaderinc)
 
-主天空和海面天空方向图共用相同的云体、透射与云内放电。视线先裁到锋前可能出现云体的区间，普通云、独立雨柱和云墙按深度合成。时域历史跟随前锋位移，沿用已有的颜色和深度纹理。海陆接收点沿日月方向计算锋面透光，远处水面延续近场云影；覆盖区域压低环境天光，灯塔、作业灯及云内放电仍可照亮雨雾和海面。[局地遮光](../../world/weather/cloud_wall_lighting.gdshaderinc) · [回放与采帧](../tasks/cloud-wall-replay.md)
+主天空和海面天空方向图共用相同的云体、透射与云内放电。视线先裁到可能遇到云体的区间，普通云、独立雨柱和云墙按深度合成。从内缘向外看时，视线能穿出弯曲锋面便可接到晴空，云体和雨幕决定实际露出的范围。时域历史跟随前锋位移，沿用已有的颜色和深度纹理。[云层排序](../../world/weather/storm_cell_layers.gdshaderinc) · [回放与采帧](../tasks/cloud-wall-replay.md)
+
+成熟云墙的漫射天光从弯曲锋线处开始降低，向内 500 m 平滑降至背景天光的 20%。观察点的环境光及海陆材质各自按位置计算。太阳和月亮的直射光仍按锋面遮挡独立计算。灯塔、作业灯和云内放电可以照亮雨雾和海面。[环境天光](../../world/weather/Weather.CloudWallLighting.cs) · [海陆遮光](../../world/weather/cloud_wall_lighting.gdshaderinc)
 
 云内闪电沿实际通道移动。云墙分别保留近处碎云、后方云体和雨幕对视线的贡献，再沿各自到光源的路径估算透光量。小雷暴、超级单体和普通云也按局部光源位置受光。云内放电漏到近海的光有世界空间范围，落海回击保留清晰的通道、片状地面照明和落点光。并发放电变化会刷新天空及海面倒影。[光源与密度](../../world/weather/storm_flash.gdshaderinc) · [前云遮挡与正式航行实录](../tasks/cloud-lightning-depth.md)
 
-在墙内，主云底下方有断续向下探到约 30–100 m 的碎云。更低处有紧贴海面的雾舌、约 4–14 m 的雾带，以及局部抬高到约 28 m 的雾卷。贴水雾层使用海图坐标平流。它们进入现有近景体积雾，受到灯塔、船灯、雷闪与遮蔽影响，经过船舷和近岸时可看见雾团在光束里横移。[低雾密度](../../world/weather/fog/shelf_mist_density.gdshaderinc) · [同机位对照](../tasks/cloud-wall-refinement.md)
+在墙内，主云底在距锋线约 160–850 m 的区间逐渐出现参差的下垂云峰。云峰随云墙时钟横移、伸缩和收尖，较低的尖端可到海面上方约 40 m。断续碎云也可下探至约 30–100 m。更低处有紧贴海面的雾舌、约 4–14 m 的雾带，以及局部抬高到约 28 m 的雾卷。贴水雾层使用海图坐标平流。它们进入现有近景体积雾，受到灯塔、船灯、雷闪与遮蔽影响，经过船舷和近岸时可看见雾团在光束里横移。[下垂云底](../../world/weather/cloud_wall_volume.gdshaderinc) · [低雾密度](../../world/weather/fog/shelf_mist_density.gdshaderinc) · [同机位对照](../tasks/cloud-wall-refinement.md)
 
 晴空、云墙和雷暴共用一处低云采样调用。按距离遍历雷暴与云墙之间的各段，普通云、碎云和乳状云在同一采样循环内选择各自的步长。这减少了着色器编译器内联时重复生成的密度与照明代码，采样位置和遮挡仍按各段的位置计算。[云带采样](../../world/weather/maritime_sky.gdshaderinc) · [雷暴与云墙排序](../../world/weather/storm_cell_layers.gdshaderinc) · [启动复测](../tasks/startup-shader-compilation-2026-11-28.md)
 
@@ -98,6 +100,7 @@
 | 附件重建、MSAA 切换、进出树 | [CloudBindingReplay](../../tests/CloudBindingReplay.gd) |
 | 绘制连接的重载前解绑、退树重进、分帧倒影发布 | [SeaSkyCachePipelineTest](../../tests/SeaSkyCachePipelineTest.cs) |
 | 云追踪、全屏合成、MSAA 解析与剪影画面对照 | [CloudRenderReplay](../../tests/CloudRenderReplay.cs) · [复测命令与数据](../tasks/cloud-render-replay.md) |
+| 8 km 外仰视云塔、内缘望出、墙内云峰的 12 秒变化 | [CloudRenderReplay 的 `all wall` 工况](../../tests/CloudRenderReplay.cs) · [1080p 云通道预算与命令](../tasks/cloud-wall-replay.md#测量云通道) |
 | 桥头灯雾跨过远处剪影与厚云时的亮度连续性 | [BridgeLampCloudFog](../../tests/BridgeLampCloudFog.gd) |
 | 陆海云影、低太阳角的水体吸收、灯光连续性与倒影 | [SeaCloudShadowTest](../../tests/SeaCloudShadowTest.cs) · [LandCloudShadowTest](../../tests/LandCloudShadowTest.cs) · [WeatherLightContinuity](../../tests/WeatherLightContinuity.cs) · [SeaSkyReflectionTest](../../tests/SeaSkyReflectionTest.cs) |
 

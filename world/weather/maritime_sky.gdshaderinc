@@ -27,7 +27,7 @@ const float NEAR_DECK_JITTER_GAIN = 0.32;
 const float FAR_DECK_JITTER_GAIN = 0.12;
 
 #include "res://world/weather/maritime_cloud_density.gdshaderinc"
-#include "res://world/weather/cloud_wall_field.gdshaderinc"
+#include "res://world/weather/cloud_wall_lighting.gdshaderinc"
 
 float cloud_wall_daylight(vec2 world_xz_km) {
 	return cloud_wall_front.w > 0.0 ? mix(1.0, 0.003, cloud_wall_cover(world_xz_km)) : 1.0;
@@ -388,17 +388,17 @@ vec3 clear_sky(vec3 eye_km, vec3 ray, float disks) {
 	float veil = cirrus_veil(eye_km, ray) * (0.12 - 0.065 * squall);
 	vec3 ice = mix(vec3(0.033, 0.047, 0.072), vec3(0.79, 0.84, 0.88), day);
 	ice += sun_color * twilight() * max(dot(ray, solar_direction), 0.0) * 0.45;
-	float transmission = wall_horizon_daylight(eye_km, ray);
+	float transmission = wall_background_daylight(eye_km, ray);
 	if (physical_atmosphere()) { return mix(air, ice, veil) * transmission; }
 	float mist = marine_haze_visibility(eye_km, ray, CLOUD_RANGE_KM);
 	return mix(horizon_light(ray, squall, anomaly), mix(air, ice, veil), mist) * transmission;
 }
 
-vec4 sky_cloud_layers(vec3 eye_km, vec3 ray, vec2 pixel, float limit_km) {
+vec4 sky_cloud_layers(vec3 eye_km, vec3 ray, vec2 pixel, float limit_km, bool sky_visible) {
 	float wall_km = limit_km;
 	vec4 wall = vec4(0.0);
 	if (cloud_wall_front.w > 0.0) {
-		wall = cloud_wall_layer(eye_km, ray, limit_km, wall_km);
+		wall = cloud_wall_layer(eye_km, ray, limit_km, sky_visible, wall_km);
 	}
 	vec4 clouds = maritime_clouds(eye_km, ray, pixel, limit_km, wall, wall_km);
 	float rain_limit = wall.a >= 0.992 ? min(limit_km, wall_km) : limit_km;
@@ -407,5 +407,5 @@ vec4 sky_cloud_layers(vec3 eye_km, vec3 ray, vec2 pixel, float limit_km) {
 }
 
 vec4 sky_cloud_layers(vec3 eye_km, vec3 ray, vec2 pixel) {
-	return sky_cloud_layers(eye_km, ray, pixel, STORM_RAIN_RANGE_KM);
+	return sky_cloud_layers(eye_km, ray, pixel, STORM_RAIN_RANGE_KM, true);
 }
