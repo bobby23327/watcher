@@ -28,7 +28,6 @@ internal sealed class WindscreenWiper(WiperSector sector)
     internal WiperMode Mode { get; set; } = WiperMode.Auto;
     internal bool Moving { get; private set; }
     internal float Angle => Moving ? sector.SweepAngle(_phase, _towardRight) : sector.ParkAngle;
-    internal float Direction => Moving ? (_towardRight ? -1f : 1f) : 0f;
     internal float Speed => Moving ? Mathf.Sin(Mathf.Pi * _phase) * HighHalfCycle / _halfCycle : 0f;
     internal float MotorLoad { get; private set; }
 
@@ -71,8 +70,7 @@ internal sealed class WindscreenWiper(WiperSector sector)
     {
         float from = _phase;
         if (Moving) _phase = step >= (1f - _phase) * _halfCycle ? 1f : _phase + step / _halfCycle;
-        var sweep = Moving ? new WiperSweep(from, _phase, _towardRight) : default;
-        water.Advance(rain, step, sweep);
+        water.Advance(rain, step, _phase > from);
         if (!Moving) _parkWait = Mathf.Max(0f, _parkWait - step);
         if (_splashWait <= 0f) return;
         _splashWait = Mathf.Max(0f, _splashWait - step);
@@ -84,7 +82,6 @@ internal sealed class WindscreenWiper(WiperSector sector)
 
     private void FinishLeg(WindscreenWater water, Action reversed)
     {
-        water.PileAtEnd(_towardRight);
         var demand = RequestedDrive(water);
         if (_towardRight)
         {

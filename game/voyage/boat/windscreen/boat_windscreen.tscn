@@ -1,14 +1,6 @@
-[gd_scene load_steps=11 format=3]
+[gd_scene load_steps=8 format=3]
 
 [ext_resource type="Script" path="res://game/voyage/boat/windscreen/BoatWindscreen.cs" id="windscreen"]
-[ext_resource type="Shader" path="res://game/voyage/boat/windscreen/boat_windscreen.gdshader" id="glass"]
-
-[sub_resource type="ShaderMaterial" id="SafetyGlass"]
-resource_local_to_scene = true
-shader = ExtResource("glass")
-
-[sub_resource type="QuadMesh" id="FrontPane"]
-size = Vector2(1.62, 1.515)
 
 [sub_resource type="StandardMaterial3D" id="ArmMetal"]
 albedo_color = Color(0.038, 0.048, 0.047, 1)
@@ -39,11 +31,7 @@ rings = 0
 material = SubResource("ArmMetal")
 size = Vector3(0.11, 0.026, 0.012)
 
-[node name="Windshield" type="MeshInstance3D"]
-layers = 2
-cast_shadow = 0
-material_override = SubResource("SafetyGlass")
-mesh = SubResource("FrontPane")
+[node name="Windshield" type="Node3D"]
 script = ExtResource("windscreen")
 
 [node name="Wiper" type="Node3D" parent="."]

@@ -58,12 +58,12 @@ public partial class LaunchRainCoverTest : AsyncSceneTest
     {
         var boat = GD.Load<PackedScene>("res://game/voyage/boat/survey_boat.tscn").Instantiate<SurveyBoat>();
         var deck = boat.GetNode<Node3D>("Deck");
-        var pane = boat.GetNode<MeshInstance3D>("Deck/Windshield");
+        var pane = boat.GetNode<BoatWindscreen>("Deck/Windshield");
         var glass = material.GetShaderParameter("launch_glass_from_hull").AsTransform3D();
         var halfSize = material.GetShaderParameter("launch_glass_half_size").AsVector2();
         var actualGlass = deck.Transform * pane.Transform;
-        Require((glass * actualGlass).IsEqualApprox(Transform3D.Identity) && ((QuadMesh)pane.Mesh).Size == halfSize * 2f,
-            "The finite glass occluder matches the actual glazing mesh.");
+        Require((glass * actualGlass).IsEqualApprox(Transform3D.Identity) && BoatWindscreen.PaneSize == halfSize * 2f,
+            "The finite rain occluder matches the front pane.");
         boat.Free();
 
         var probe = new CoverProbe(material, pose);

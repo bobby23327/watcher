@@ -8,7 +8,6 @@ internal readonly record struct WiperSector
     internal float OuterRadius { get; }
     internal float RightAngle { get; }
     internal float ParkAngle { get; }
-    internal Vector4 SweepBounds => new(RightAngle, ParkAngle, InnerRadius, OuterRadius);
 
     internal WiperSector(Vector2 pivot, float innerRadius, float outerRadius, float rightAngle, float parkAngle)
     {
@@ -20,16 +19,6 @@ internal readonly record struct WiperSector
         (Pivot, InnerRadius, OuterRadius, RightAngle, ParkAngle) = (pivot, innerRadius, outerRadius, rightAngle, parkAngle);
     }
 
-    internal float AngleAt(float fraction) => Mathf.Lerp(RightAngle, ParkAngle, fraction);
     internal float SweepAngle(float phase, bool towardRight) =>
-        AngleAt(0.5f - 0.5f * Mathf.Cos(Mathf.Pi * (towardRight ? 1f - phase : phase)));
-
-    internal float SweepFraction(Vector2 point)
-    {
-        var offset = point - Pivot;
-        float radius = offset.Length();
-        if (radius < InnerRadius || radius > OuterRadius) return -1f;
-        float angle = RightAngle + Mathf.PosMod(offset.Angle() - RightAngle, Mathf.Tau);
-        return angle <= ParkAngle ? Mathf.InverseLerp(RightAngle, ParkAngle, angle) : -1f;
-    }
+        Mathf.Lerp(RightAngle, ParkAngle, 0.5f - 0.5f * Mathf.Cos(Mathf.Pi * (towardRight ? 1f - phase : phase)));
 }

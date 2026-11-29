@@ -12,7 +12,6 @@ internal sealed partial class VoyageRuntime
     private bool _whaleBlew;
     private bool _heardWhale;
     private SealEncounterPhase? _heardSeal;
-    private float _windowFog;
 
     private void PrepareOffshorePresentation()
     {
@@ -38,7 +37,6 @@ internal sealed partial class VoyageRuntime
         _offshoreHookId = 0;
         _whaleBlew = _heardWhale = false;
         _heardSeal = null;
-        _windowFog = 0f;
         _recoveredCanister.Hide();
         _iceSample.Hide();
         SetHydrophone(false);
@@ -49,7 +47,6 @@ internal sealed partial class VoyageRuntime
     private void StepOffshorePresentation(bool near)
     {
         float fog = near ? _phenomena.FogAt(_player.Lens.GlobalPosition) : 0f;
-        _windowFog = _player.Piloting ? fog : 0f;
         _station.Audio.SetOffshoreFog(fog);
         if (_phenomena.Whale is { } whale && near)
         {

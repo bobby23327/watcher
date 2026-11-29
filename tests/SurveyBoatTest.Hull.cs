@@ -32,13 +32,13 @@ public partial class SurveyBoatTest
 
     private void VerifyGlazingSeams()
     {
-        var front = _boat.GetNode<MeshInstance3D>("Deck/Windshield");
+        var front = _boat.GetNode<BoatWindscreen>("Deck/Windshield");
         foreach (var (name, side) in new[] { ("PortQuarterWindow", -1), ("StarboardQuarterWindow", 1) })
         {
             var quarter = _boat.GetNode<MeshInstance3D>("Deck/" + name);
             foreach (int end in new[] { -1, 1 })
             {
-                var frontEdge = ((QuadMesh)front.Mesh).Size * new Vector2(side, end) * 0.5f;
+                var frontEdge = BoatWindscreen.PaneSize * new Vector2(side, end) * 0.5f;
                 var sideEdge = ((QuadMesh)quarter.Mesh).Size * new Vector2(-side, end) * 0.5f;
                 Require(front.ToGlobal(new(frontEdge.X, frontEdge.Y, 0)).DistanceTo(
                     quarter.ToGlobal(new(sideEdge.X, sideEdge.Y, 0))) < 0.001f,
