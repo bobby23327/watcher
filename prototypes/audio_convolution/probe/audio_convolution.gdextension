@@ -1,0 +1,9 @@
+[configuration]
+
+entry_symbol = "watcher_audio_convolution_init"
+compatibility_minimum = "4.7.2"
+reloadable = false
+
+[libraries]
+
+windows.x86_64 = "res://bin/watcher_audio_dsp.dll"

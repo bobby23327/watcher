@@ -1,0 +1,21 @@
+; Standalone opt-in project staged by run.ps1.
+config_version=5
+
+[application]
+
+config/name="Watcher Audio Convolution Probe"
+run/main_scene="res://probe.tscn"
+config/features=PackedStringArray("4.7", "GL Compatibility")
+
+[audio]
+
+driver/mix_rate=48000
+
+[display]
+
+window/size/viewport_width=400
+window/size/viewport_height=220
+
+[rendering]
+
+renderer/rendering_method="gl_compatibility"
