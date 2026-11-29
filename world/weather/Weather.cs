@@ -34,7 +34,7 @@ public partial class Weather : Node3D, IEnvironmentPlayback
     public event Action<SeaState> SeaChanged;
     private readonly AtmosphericPlayback _atmosphere = new();
     private CloudWind ActiveCell => _stormEvents.Count > 0 ? _stormEvents[0].Cloud : _cloudWind;
-    private bool CellRain => !_atmosphere.OverridesRain && (_stormEvents.Count > 0 || _cloudWind?.HasCell == true);
+    private bool CellRain => !_atmosphere.OverridesRain && HasConvectiveCells;
     [Export] public WeatherProfile FairWeather { get; set; }
     [Export] public WeatherProfile StormWeather { get; set; }
     [Export] public WeatherProfile CalmWeather { get; set; }
@@ -268,24 +268,19 @@ public partial class Weather : Node3D, IEnvironmentPlayback
 
     public AirConditions SampleAt(Vector3 worldPosition)
     {
+        if (!worldPosition.IsFinite()) throw new ArgumentOutOfRangeException(nameof(worldPosition));
         var baseline = BackgroundAir;
-        if (CoupledCells && !_atmosphere.OverridesWind)
-        {
-            var point = new Vector2(worldPosition.X, worldPosition.Z) * WeatherKilometresPerMetre;
-            var local = OutflowsAt(point).Apply(baseline);
-            baseline = new(_atmosphere.WithOverrides(local.Reading));
-        }
-        if (CellRain)
-        {
-            float rain = ConvectiveRainAt(worldPosition * 0.001f, RegionalAir.Velocity);
-            baseline = new(baseline.WindFromDegrees, baseline.WindSpeed, Mathf.Max(rain, baseline.RainRate));
-        }
-        return _influences.Sample(ApplyCloudWallAir(baseline, worldPosition), worldPosition);
+        var wind = ApplyConvectiveWind(baseline.Wind, worldPosition);
+        float rain = CellRain
+            ? Mathf.Max(baseline.RainRate, ConvectiveRainAt(worldPosition * WeatherKilometresPerMetre, RegionalAir.Velocity))
+            : baseline.RainRate;
+        return _influences.Sample(ApplyCloudWallAir(new(wind.FromDegrees, wind.Speed, rain), worldPosition), worldPosition);
     }
 
     public float RainRateAt(Vector3 worldPosition) => SampleAt(worldPosition).RainRate;
 
-    internal float GustAt(Vector3 worldPosition) => SampleAt(worldPosition).Wind.GustAt(worldPosition, _weatherClock);
+    internal float GustAt(Vector3 worldPosition) =>
+        SampleAt(worldPosition).Wind.GustAt(ToWeatherChartPoint(worldPosition), _weatherClock);
 
     private float UpdateRainEmission()
     {
@@ -346,7 +341,7 @@ public partial class Weather : Node3D, IEnvironmentPlayback
     private void AdvanceAirEnvelope(double seconds)
     {
         bool gusty = _activeStage?.AirProgram.Evolution == AirEvolution.GustFront;
-        float gust = gusty ? _stageAir.Wind.GustAt(GlobalPosition, (float)(_atmosphere.Age + seconds)) : 0;
+        float gust = gusty ? _stageAir.Wind.GustAt(ToWeatherChartPoint(GlobalPosition), (float)(_atmosphere.Age + seconds)) : 0;
         _atmosphere.Advance(seconds, TransitionSeconds, gust);
         SetAirTarget(new(_atmosphere.Target));
     }
@@ -364,8 +359,7 @@ public partial class Weather : Node3D, IEnvironmentPlayback
             foreach (var storm in _stormEvents) storm.Remaining -= step;
             AdvanceAtmosphere(step);
             seconds -= step;
-            for (int i = _stormEvents.Count - 1; i >= 0; i--)
-                if (_stormEvents[i].Remaining <= 0) ReleaseEventCell(_stormEvents[i]);
+            ExpireEventCells();
         }
     }
 

@@ -45,8 +45,12 @@ public partial class StormAcousticsTest : AsyncSceneTest
         await WaitForMix();
         Require(roof.VolumeLinear > 0.1f && gutter.VolumeLinear > 0.04f, "The shed roof or drain was silent in rain.");
         var buoy = _station.RequireFixture("buoy_bell").GlobalPosition;
-        _eye.GlobalPosition = new Vector3(buoy.X, _station.SeaHeightAt(new Vector2(buoy.X, buoy.Z)) + 2, buoy.Z);
+        var point = new Vector2(buoy.X, buoy.Z);
+        float depth = _station.Ocean.Sea.MeanDepthAt(point);
+        Require(depth > 1f, $"The warning buoy listening point has only {depth:F2} m of water.");
+        _eye.GlobalPosition = new Vector3(point.X, _station.SeaHeightAt(point) + 2f, point.Y);
         await WaitForMix();
+        GD.Print($"Open-water rain at {depth:F2} m depth reached gain {sea.VolumeLinear:F3}, roof gain {roof.VolumeLinear:F4}.");
         Require(sea.VolumeLinear > 0.1f && roof.VolumeLinear < 0.01f, "Rain failed to move from the roof to the sea.");
         _station.Ocean.SetConditions(new AirConditions(270, 18, 0));
         await WaitForMix();

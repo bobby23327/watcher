@@ -32,11 +32,15 @@ public partial class WeatherProcessIntegration : AsyncSceneTest
         VerifyIndependentOverrides();
         VerifyIndependentStorm();
         VerifyConcurrentStorms();
+        VerifyStormWindIndependence();
+        VerifyReentrantStormExpiry();
         VerifyOutflowCoupling();
         VerifyConcurrentDischarges();
         VerifyWindFieldSampling();
         VerifyGameplayTakeover();
         VerifyAtmosphericTakeover();
+        VerifyGustCoordinates();
+        VerifyOutflowSpeedLimit();
         _weather.ResumeAutomatic();
         Require(_weather.ControlMode == WeatherControlMode.Automatic && _weather.CurrentStage != null,
             "Returning to automatic weather left the scene without a process.");

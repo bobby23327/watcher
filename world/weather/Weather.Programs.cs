@@ -29,8 +29,8 @@ public partial class Weather
     private CoverageTransition _stageCover, _localStageCover;
     private float _patchRadiusMeters;
     private Vector2 _patchCenterMeters;
-    internal bool HasWindInfluences => _influences.HasWind || CoupledCells || CloudWallStrength > 0f;
-    internal bool HasSpatialAir => CellRain || CoupledCells || CloudWallStrength > 0f || _influences.HasLocalAir;
+    internal bool HasWindInfluences => _influences.HasWind || NaturalWindVaries;
+    internal bool HasSpatialAir => CellRain || CloudWallStrength > 0f || NaturalWindVaries || _influences.HasLocalAir;
 
     private void InitializeDirector()
     {

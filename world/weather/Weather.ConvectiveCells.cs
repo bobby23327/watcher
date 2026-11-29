@@ -11,8 +11,8 @@ public partial class Weather
     private readonly StormOutflow[] _stormOutflows = new StormOutflow[MaxEventStorms];
     private readonly StormNeighborUniforms _stormNeighbors = new();
     private readonly Vector4[] _nearbyShowers = new Vector4[MaxEventStorms];
-    private bool CoupledCells => _stormEvents.Count > 1 || (_stormEvents.Count == 1 && _cloudWind.HasCell);
-    private bool NaturalWindVaries => !_atmosphere.OverridesWind && (CloudWallStrength > 0f || CoupledCells);
+    private bool HasConvectiveCells => _stormEvents.Count > 0 || _cloudWind?.HasCell == true;
+    private bool NaturalWindVaries => !_atmosphere.OverridesWind && (CloudWallStrength > 0f || HasConvectiveCells);
     internal bool HasSpatialWind => NaturalWindVaries || (_influences.HasWind && _influences.HasLocalAir);
     internal bool NaturalSpatialWindOnly => NaturalWindVaries && !_influences.HasWind;
 
@@ -22,11 +22,15 @@ public partial class Weather
         var reading = _atmosphere.Current.Wind;
         var wind = new HorizontalWind(reading.FromDegrees, reading.Speed);
         if (NaturalWindVaries)
-        {
-            if (CoupledCells) wind = OutflowsAt(CoastalLayout.Horizontal(worldPosition) * WeatherKilometresPerMetre).Apply(wind);
-            wind = ApplyCloudWallWind(wind, worldPosition);
-        }
+            wind = ApplyCloudWallWind(ApplyConvectiveWind(wind, worldPosition), worldPosition);
         return _influences.HasWind ? _influences.SampleWind(wind, worldPosition) : wind;
+    }
+
+    private HorizontalWind ApplyConvectiveWind(HorizontalWind wind, Vector3 position)
+    {
+        if (!HasConvectiveCells || _atmosphere.OverridesWind) return wind;
+        var pointKm = CoastalLayout.Horizontal(position) * WeatherKilometresPerMetre;
+        return OutflowsAt(pointKm).Apply(wind);
     }
 
     private HorizontalWind ApplyCloudWallWind(HorizontalWind wind, Vector3 position)
@@ -46,7 +50,7 @@ public partial class Weather
         if (!NaturalWindVaries) return false;
         if (_wall != null && _wall.WindCanReach((double)center.X + _voyageOrigin.X,
                 (double)center.Y + _voyageOrigin.Y, radiusMetres)) return true;
-        if (!CoupledCells) return false;
+        if (!HasConvectiveCells) return false;
         var centerKm = center * WeatherKilometresPerMetre;
         float radiusKm = radiusMetres * WeatherKilometresPerMetre;
         if (_cloudWind.OutflowCanReach(centerKm, radiusKm)) return true;
@@ -84,7 +88,17 @@ public partial class Weather
 
     private void ReleaseEventCell(StormEvent storm)
     {
-        if (!_stormEvents.Remove(storm) || !IsInsideTree()) return;
+        if (_stormEvents.Remove(storm) && IsInsideTree()) PublishEventCells();
+    }
+
+    private void ExpireEventCells()
+    {
+        // ConditionsChanged can release other leases. Finish modifying the collection before publishing.
+        if (_stormEvents.RemoveAll(static storm => storm.Remaining <= 0) != 0) PublishEventCells();
+    }
+
+    private void PublishEventCells()
+    {
         RefreshCell();
         PresentDischarges();
     }

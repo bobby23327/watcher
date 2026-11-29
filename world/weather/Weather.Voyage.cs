@@ -5,6 +5,9 @@ public partial class Weather
     private const float WeatherKilometresPerMetre = 0.001f;
     private Vector2 _voyageOrigin;
 
+    private Vector3 ToWeatherChartPoint(Vector3 worldPosition) =>
+        worldPosition + new Vector3(_voyageOrigin.X, 0f, _voyageOrigin.Y);
+
     internal void PrepareVoyageView(Camera3D observer)
     {
         _sea.UpdateSurfaceObserver(observer);
