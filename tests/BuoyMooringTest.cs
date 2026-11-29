@@ -10,7 +10,7 @@ public sealed partial class BuoyMooringTest : AsyncSceneTest
     private const string Tie = "voyage_tie";
     private const string Hook = "keeper_use_left";
     private const int HookHoldTicks = 30;
-    private const float LaunchToRing = 6.05f;
+    private const float LaunchToRing = 7.9f;
     private const float BowStance = -3.47f;
     private const float SpawnClearance = .045f;
     private readonly string _savePath = $"user://buoy-mooring-test-{Guid.NewGuid():N}.json";
@@ -86,16 +86,25 @@ public sealed partial class BuoyMooringTest : AsyncSceneTest
     private async Task ApproachRing()
     {
         _game.Station.SetWeatherPreset(WeatherPreset.DeadCalm);
-        var ring = Buoys.SeekMooring(_mooringId).Position;
-        var position = ring + Vector3.Back * LaunchToRing;
-        position.Y = _game.Station.SeaHeightAt(new Vector2(position.X, position.Z));
-        Boat.Place(position, 0f, Vector2.Zero, BoatMooring.Free, Vector2.Zero, 0f);
-        Player.TakeHelm(Boat.Seat, 0f, 0f);
+        Buoys.SeekMooring(_mooringId);
+        PlaceLaunchForHooking();
+        Player.TakeHelm(Boat.Seat, Boat.Seat.GlobalRotation.Y, 0f);
         await Ticks(10);
         await Tap(Use);
         Require(!Player.Piloting, "E did not leave the helm at the mooring drum.");
         await Tap(Tie);
         Require(Boat.Mooring == BoatMooring.Free, "T attached directly to the floating drum.");
+    }
+
+    private void PlaceLaunchForHooking()
+    {
+        var ring = Ring;
+        var lockerOffset = Buoys.LockerPosition(_mooringId) - ring.Position;
+        var outward = (lockerOffset with { Y = 0f }).Normalized();
+        var position = ring.Position + outward * LaunchToRing;
+        position.Y = _game.Station.SeaHeightAt(new Vector2(position.X, position.Z));
+        float yaw = Mathf.Atan2(outward.X, outward.Z);
+        Boat.Place(position, yaw, new Vector2(ring.Velocity.X, ring.Velocity.Z), BoatMooring.Free, Vector2.Zero, 0f);
     }
 
     private async Task VerifyRack()
@@ -114,6 +123,7 @@ public sealed partial class BuoyMooringTest : AsyncSceneTest
         await Tap(Hook, holdTicks: 2);
         await Ticks(HookHoldTicks);
         Require(Boat.Mooring == BoatMooring.Free, "Releasing before contact left a queued hook attempt.");
+        await AimAtRing();
         Send(Hook, true);
         await Ticks(4);
         PressEscape();
@@ -150,6 +160,8 @@ public sealed partial class BuoyMooringTest : AsyncSceneTest
     private async Task AttachByHook()
     {
         await AimAtRing();
+        Require(Player.Lens.GlobalPosition.DistanceTo(Ring.Position) > 3.2f,
+            "The floating drum approach must exercise the extending shaft.");
         Transform3D departure = Boat.GlobalTransform;
         await Tap(Hook, HookHoldTicks);
         Require(Boat.Mooring == BoatMooring.TiedToBuoy && Voyage.TiedBuoyId == _mooringId,
@@ -193,7 +205,7 @@ public sealed partial class BuoyMooringTest : AsyncSceneTest
         const string Throttle = "survey_forward";
         Player.TakeHelm(Boat.Seat, Boat.Seat.GlobalRotation.Y, 0f);
         float initialYaw = Boat.GlobalRotation.Y;
-        Boat.ApplyCentralImpulse(new Vector3(.65f, 0f, .76f) * (Boat.Mass * 2.6f));
+        Boat.ApplyCentralImpulse(Boat.GlobalBasis * new Vector3(.65f, 0f, .76f) * (Boat.Mass * 2.6f));
         Send(Throttle, true);
         float peakTension = 0f;
         try
@@ -220,8 +232,12 @@ public sealed partial class BuoyMooringTest : AsyncSceneTest
 
     private async Task AimAtRing()
     {
+        // Each operation starts with the bow in reach while the untied launch continues to drift.
+        PlaceLaunchForHooking();
         PlaceOnDeck(new Vector2(0f, BowStance), Ring.Position);
         await Ticks(3);
+        Require(Player.Lens.GlobalPosition.DistanceTo(Ring.Position) < Rack.GetNode<BoatHook>("BoatHook").MaximumReach,
+            "The launch drifted out of reach before the hook operation.");
     }
 
     private void PlaceOnDeck(Vector2 stance, Vector3 target)

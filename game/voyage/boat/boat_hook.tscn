@@ -24,6 +24,13 @@ height = 0.13
 radial_segments = 12
 rings = 1
 
+[sub_resource type="CylinderMesh" id="SteelExtension"]
+material = ExtResource("steel")
+top_radius = 0.014
+bottom_radius = 0.014
+height = 2.15
+radial_segments = 12
+
 [sub_resource type="CylinderMesh" id="Ferrule"]
 material = ExtResource("brass")
 top_radius = 0.019
@@ -75,30 +82,37 @@ mesh = SubResource("Shaft")
 rotation = Vector3(-1.5707963, 0, 0)
 mesh = SubResource("Grip")
 
-[node name="Ferrule" type="MeshInstance3D" parent="."]
+[node name="SlidingHead" type="Node3D" parent="."]
+
+[node name="ExtensionShaft" type="MeshInstance3D" parent="SlidingHead"]
+position = Vector3(0, 0, -1.355)
+rotation = Vector3(-1.5707963, 0, 0)
+mesh = SubResource("SteelExtension")
+
+[node name="Ferrule" type="MeshInstance3D" parent="SlidingHead"]
 position = Vector3(0, 0, -2.42)
 rotation = Vector3(-1.5707963, 0, 0)
 mesh = SubResource("Ferrule")
 
-[node name="HookStem" type="MeshInstance3D" parent="."]
+[node name="HookStem" type="MeshInstance3D" parent="SlidingHead"]
 position = Vector3(0, 0, -2.605)
 rotation = Vector3(-1.5707963, 0, 0)
 mesh = SubResource("Stem")
 
-[node name="HookCrown" type="MeshInstance3D" parent="."]
+[node name="HookCrown" type="MeshInstance3D" parent="SlidingHead"]
 position = Vector3(0, 0, -2.73)
 mesh = SubResource("Knuckle")
 
-[node name="HookBend" type="MeshInstance3D" parent="."]
+[node name="HookBend" type="MeshInstance3D" parent="SlidingHead"]
 position = Vector3(0, 0.035, -2.716)
 rotation = Vector3(0.38, 0, 0)
 mesh = SubResource("Neck")
 
-[node name="HookShoulder" type="MeshInstance3D" parent="."]
+[node name="HookShoulder" type="MeshInstance3D" parent="SlidingHead"]
 position = Vector3(0, 0.068, -2.703)
 mesh = SubResource("Knuckle")
 
-[node name="HookPoint" type="MeshInstance3D" parent="."]
+[node name="HookPoint" type="MeshInstance3D" parent="SlidingHead"]
 position = Vector3(0, 0.068, -2.652)
 rotation = Vector3(1.5707963, 0, 0)
 mesh = SubResource("Point")
@@ -109,5 +123,5 @@ position = Vector3(0.016, 0, 0)
 [node name="LeftGrip" type="Marker3D" parent="."]
 position = Vector3(-0.016, 0, -0.23)
 
-[node name="HookThroat" type="Marker3D" parent="."]
+[node name="HookThroat" type="Marker3D" parent="SlidingHead"]
 position = Vector3(0, 0.034, -2.654)

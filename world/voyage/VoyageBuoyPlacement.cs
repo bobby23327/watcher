@@ -7,6 +7,8 @@ public enum VoyageBuoyKind { BellLight, WhistleSpar, MooringDrum }
 [GlobalClass]
 public partial class VoyageBuoyPlacement : Resource
 {
+    internal const float ModelScale = 2.5f;
+
     [Export] public string Id { get; set; } = "";
     [Export] public string RouteId { get; set; } = "";
     [Export] public VoyageBuoyKind Kind { get; set; }

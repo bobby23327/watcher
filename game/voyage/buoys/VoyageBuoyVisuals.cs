@@ -27,7 +27,7 @@ internal sealed partial class VoyageBuoyVisuals
         var random = new Random(placement.VariantSeed);
         float flashOffset = random.NextSingle();
         _list = Mathf.DegToRad(Pick(random, -2.2f, 2.2f));
-        _draft = Pick(random, -0.035f, 0.035f);
+        _draft = Pick(random, -0.035f, 0.035f) * VoyageBuoyPlacement.ModelScale;
         if (placement.Kind == VoyageBuoyKind.BellLight) _clapper = body.GetNode<Node3D>("Clapper");
         else if (placement.Kind == VoyageBuoyKind.WhistleSpar) _flowVane = body.GetNode<Node3D>("FlowVane");
         else _lockerLid = body.GetNode<Node3D>("LockerLid");

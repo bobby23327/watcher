@@ -44,6 +44,7 @@ public partial class VoyageBuoysTest : WatchStartupTest
         foreach (var placement in layout.Placements)
         {
             var shape = marks.GetNode<AnimatableBody3D>("Buoy_" + placement.Label);
+            CheckModelScale(shape);
             Require(shape.GetNode<WaterContactVolume>("WaterContact").Geometry ==
                 shape.GetNode<CollisionShape3D>("DisplacementHull"), $"Waterline contact on {placement.Id} uses the wrong geometry.");
             string voice = placement.Kind switch
@@ -81,10 +82,15 @@ public partial class VoyageBuoysTest : WatchStartupTest
         {
             var body = marks.GetNode<AnimatableBody3D>("Buoy_" + placement.Label);
             await PlaceLaunchOnApproach(launch, body);
+            CheckModelScale(body);
             CheckSolidFittings(body, placement.Kind);
             await VerifyPoweredContact(launch, body);
         }
     }
+
+    private static void CheckModelScale(AnimatableBody3D body) =>
+        Require(body.GlobalBasis.Scale.IsEqualApprox(Vector3.One * 2.5f),
+            $"{body.Name} must have the same 2.5x scale in its stationary and floating poses.");
 
     private async Task PlaceLaunchOnApproach(SurveyBoat launch, AnimatableBody3D body)
     {

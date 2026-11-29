@@ -14,7 +14,8 @@ void vertex() {
 	float clip_w = abs((PROJECTION_MATRIX * vec4(center, 1.0)).w);
 	vec2 projection_scale = abs(vec2(PROJECTION_MATRIX[0][0], PROJECTION_MATRIX[1][1]));
 	vec2 pixel_radius = (2.0 * HALO_RADIUS_PIXELS * clip_w) / (projection_scale * VIEWPORT_SIZE);
-	VERTEX = center + vec3(VERTEX.xy * max(vec2(HALO_RADIUS_METERS), pixel_radius), 0.0);
+	float radius_m = HALO_RADIUS_METERS * length(MODEL_MATRIX[0].xyz);
+	VERTEX = center + vec3(VERTEX.xy * max(vec2(radius_m), pixel_radius), 0.0);
 	// Apply extinction to emitted light alone so the additive halo doesn't add airlight again.
 	transmission = exp(-length(center) * fog_density * SIGNAL_EXTINCTION_SCALE);
 }

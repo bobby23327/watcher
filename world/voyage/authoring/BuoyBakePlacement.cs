@@ -23,12 +23,13 @@ internal sealed class BuoyBakePlacement(BuoyBakeWater water, BuoyRoute[] routes,
     private const float MaximumStaggeredInterval = 365f;
     private const float SharedStationReach = 80f;
     private const float SharedReachAlignment = 0.95f;
-    private const float MinimumSparDepth = 4.6f;
+    private const float MinimumSparDepth = 4.6f * VoyageBuoyPlacement.ModelScale;
     private const float ShoalWarningDepth = 8f;
     private const float TurnDegrees = 40f;
     private const float ProtectedHarborHalfWidth = 5f;
     private const float MooringTurnRadius = 8f;
-    private const float MinimumBellDepth = 1.6f;
+    private const float MinimumBellDepth = 1.6f * VoyageBuoyPlacement.ModelScale;
+    private const float MinimumMooringDepth = 1.25f * VoyageBuoyPlacement.ModelScale;
     private static readonly float[] Stagger = [54f, 72f, 58f, 80f, 64f];
     private static readonly float[] LampOffsets = [60f, 72f, 52f, 82f, 46f, 94f, MinimumOffset, MaximumOffset];
     private static readonly float[] MooringOffsets = [86f, 96f, 76f, 64f, 54f];
@@ -113,7 +114,7 @@ internal sealed class BuoyBakePlacement(BuoyBakeWater water, BuoyRoute[] routes,
             {
                 if (!Staggered(station, point)) continue;
                 float depth = Clearance(point, VoyageBuoyKind.MooringDrum);
-                if (depth < BuoyBakeWater.LaunchWaterDepth
+                if (depth < Mathf.Max(MinimumMooringDepth, BuoyBakeWater.LaunchWaterDepth)
                     || water.MinimumLowDepth(station.Position, point, MooringTurnRadius) < BuoyBakeWater.LaunchWaterDepth
                     || CrossesMark(station.Position, point, MooringTurnRadius)) continue;
                 Add((point, depth), VoyageBuoyKind.MooringDrum, id, $"{route.Signal.Prefix} MOOR", route.Id, route.Signal,
@@ -285,8 +286,8 @@ internal sealed class BuoyBakePlacement(BuoyBakeWater water, BuoyRoute[] routes,
 
     private static float Envelope(VoyageBuoyKind kind) => kind switch
     {
-        VoyageBuoyKind.BellLight => Drift(kind) + 1.4f,
-        VoyageBuoyKind.WhistleSpar => Drift(kind) + 1f,
+        VoyageBuoyKind.BellLight => Drift(kind) + 1.4f * VoyageBuoyPlacement.ModelScale,
+        VoyageBuoyKind.WhistleSpar => Drift(kind) + VoyageBuoyPlacement.ModelScale,
         VoyageBuoyKind.MooringDrum => SwingRadius,
         _ => throw new ArgumentOutOfRangeException(nameof(kind)),
     };

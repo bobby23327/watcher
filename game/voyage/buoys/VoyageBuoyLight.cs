@@ -35,7 +35,7 @@ internal sealed class VoyageBuoyLight
         _spill = new OmniLight3D
         {
             Name = "NavigationSpill", Position = lens.Position, Visible = false, LightColor = _flash.Color,
-            LightEnergy = 0.65f, OmniRange = 2.8f, OmniAttenuation = 1.7f
+            LightEnergy = 0.65f, OmniRange = 2.8f * VoyageBuoyPlacement.ModelScale, OmniAttenuation = 1.7f
         };
         var mount = lens.GetParent<Node3D>();
         mount.AddChild(Glow);

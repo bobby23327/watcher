@@ -11,6 +11,7 @@ internal sealed class VoyageBuoy
     private const float DistantSampleSeconds = 1f / FftSea.SnapshotHz;
     private const float CurrentDrag = 1.15f;
     private const float WindDrag = 0.017f;
+    private static readonly Vector3 ModelScale = Vector3.One * VoyageBuoyPlacement.ModelScale;
     private readonly VoyageBuoyPlacement _placement;
     private readonly Ocean _sea;
     private readonly CollisionShape3D[] _shapes;
@@ -34,8 +35,7 @@ internal sealed class VoyageBuoy
         _reverseHeading = new Basis(Vector3.Up, placement.Heading).Z;
         Body = scene.Instantiate<AnimatableBody3D>();
         Body.Name = "Buoy_" + placement.Label;
-        Body.Position = new(placement.Anchor.X, sea.TideLevel, placement.Anchor.Y);
-        Body.Rotation = new(0, placement.Heading, 0);
+        SetFarPose();
         _visuals = new VoyageBuoyVisuals(Body, placement);
         _shapes = Body.GetChildren().OfType<CollisionShape3D>().ToArray();
         foreach (var shape in _shapes) shape.Disabled = true;
@@ -105,8 +105,9 @@ internal sealed class VoyageBuoy
         var wind = weather.SampleAt(new Vector3(local.X, _sea.TideLevel, local.Y)).Velocity;
         var flow = _sea.SampleVoyageWakeCurrent(local);
         var drift = (flow * CurrentDrag + wind * WindDrag).LimitLength(1f) * _placement.DriftRadius;
-        Transform3D pose = Buoy.WaterplanePose(local + drift, HullRadius(_placement.Kind), _reverseHeading, _surface);
-        Body.GlobalTransform = _visuals.Trim(pose);
+        float waterplaneRadius = HullRadius(_placement.Kind) * VoyageBuoyPlacement.ModelScale;
+        var pose = _visuals.Trim(Buoy.WaterplanePose(local + drift, waterplaneRadius, _reverseHeading, _surface));
+        Body.GlobalTransform = new(pose.Basis.Scaled(ModelScale), pose.Origin);
         if (HasCollision) Body.ForceUpdateTransform();
         _visuals.PresentWater(flow, elapsed);
         _visuals.PresentChain(new Vector3(local.X, -_placement.Depth, local.Y), _detailed || HasCollision);
@@ -125,8 +126,8 @@ internal sealed class VoyageBuoy
 
     private void SetFarPose()
     {
-        Body.Position = new(_placement.Anchor.X, _sea.TideLevel, _placement.Anchor.Y);
-        Body.Rotation = new(0f, _placement.Heading, 0f);
+        Body.Transform = new(new Basis(Vector3.Up, _placement.Heading).Scaled(ModelScale),
+            new Vector3(_placement.Anchor.X, _sea.TideLevel, _placement.Anchor.Y));
     }
 
     private void SetCollision(bool enabled)

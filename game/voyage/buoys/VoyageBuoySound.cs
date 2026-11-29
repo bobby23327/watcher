@@ -58,7 +58,7 @@ internal sealed class VoyageBuoySound
     internal void Advance(float delta, bool deadCalm, Vector2 wind, Vector3 listener, SurveyBoat boat, float tension, float time)
     {
         float height = _body.GlobalPosition.Y;
-        float tilt = _body.GlobalBasis.X.Y;
+        float tilt = _body.GlobalBasis.X.Normalized().Y;
         if (!_sampled)
         {
             _sampled = true;
@@ -148,7 +148,8 @@ internal sealed class VoyageBuoySound
         var local = boat.ToLocal(_body.GlobalPosition);
         float width = Mathf.Lerp(1.55f, 0.51f, Mathf.SmoothStep(2.0f, 3.8f, -local.Z));
         var gap = new Vector2(Mathf.Max(Mathf.Abs(local.X) - width, 0f), Mathf.Max(Mathf.Abs(local.Z) - 3.78f, 0f));
-        return Mathf.Abs(local.Y) < 1.8f && gap.LengthSquared() <= 1.72f * 1.72f;
+        const float FenderReach = 1.72f * VoyageBuoyPlacement.ModelScale;
+        return Mathf.Abs(local.Y) < 1.8f && gap.LengthSquared() <= FenderReach * FenderReach;
     }
 
     private BuoyVoice CreateVoice(string name, AcousticCue cue, float unit)

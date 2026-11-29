@@ -5,22 +5,28 @@ internal sealed partial class BoatHook : Node3D
     private const float GripRadius = .019f;
     private const float DrawBack = .36f;
     private const float ForwardStroke = .21f;
-    private const float StrokeSeconds = .34f;
+    private const float StrokeSeconds = .45f;
     private const float AimPhaseEnd = .48f;
+    private const float ShaftExtension = 1.90f;
     private const float HandBelowEye = .29f;
     private const float HandAhead = .14f;
     private const float HandAside = .07f;
     private Marker3D _left, _right, _throat;
+    private Node3D _head;
     private float _extension;
 
     internal bool Carried { get; private set; }
     internal bool PointingAlongSight => _extension >= AimPhaseEnd;
+    internal float MaximumReach => (_throat.Position + Vector3.Forward * ShaftExtension).Length() +
+        new Vector3(HandAside, HandBelowEye, HandAhead).Length() + ForwardStroke;
+    private Vector3 ThroatOffset => _head.Position + _throat.Position;
 
     public override void _Ready()
     {
         _left = GetNode<Marker3D>("LeftGrip");
         _right = GetNode<Marker3D>("RightGrip");
-        _throat = GetNode<Marker3D>("HookThroat");
+        _head = GetNode<Node3D>("SlidingHead");
+        _throat = _head.GetNode<Marker3D>("HookThroat");
     }
 
     internal void Take(Transform3D eye)
@@ -36,16 +42,20 @@ internal sealed partial class BoatHook : Node3D
         if (!Carried) return;
         Carried = false;
         _extension = 0f;
+        _head.Position = Vector3.Zero;
         TopLevel = false;
         Transform = Transform3D.Identity;
         PhysicsInterpolationMode = PhysicsInterpolationModeEnum.Inherit;
         ResetPhysicsInterpolation();
     }
 
-    internal void Step(float delta, bool extending) =>
+    internal void Step(float delta, bool extending)
+    {
         _extension = Mathf.MoveToward(_extension, extending ? 1f : 0f, delta / StrokeSeconds);
+        _head.Position = Vector3.Forward * (ShaftExtension * Mathf.SmoothStep(AimPhaseEnd, 1f, _extension));
+    }
 
-    internal Vector3 Throat(Transform3D pose) => pose * _throat.Position;
+    internal Vector3 Throat(Transform3D pose) => pose * ThroatOffset;
 
     internal KeeperHandContact Grip(KeeperHand hand, Transform3D pose)
     {
@@ -66,10 +76,11 @@ internal sealed partial class BoatHook : Node3D
         Vector3 rear = eye.Origin - Vector3.Up * HandBelowEye + ahead * HandAhead + aside * HandAside
             + forward * position;
         var resting = (ahead + Vector3.Up * .37f - aside * .52f).Normalized();
-        var pointing = SightLine(eye.Origin, forward, rear, _throat.Position.Length());
+        var throat = ThroatOffset;
+        var pointing = SightLine(eye.Origin, forward, rear, throat.Length());
         var along = resting.Slerp(pointing, aim);
         var up = Mathf.Abs(along.Y) > .95f ? -ahead : Vector3.Up;
-        var throatOffset = new Basis(Vector3.Right, -Mathf.Atan2(_throat.Position.Y, -_throat.Position.Z));
+        var throatOffset = new Basis(Vector3.Right, -Mathf.Atan2(throat.Y, -throat.Z));
         return new(Basis.LookingAt(along, up) * throatOffset, rear);
     }
 

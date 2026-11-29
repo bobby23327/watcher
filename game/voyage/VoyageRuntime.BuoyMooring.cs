@@ -4,8 +4,8 @@ using Kind = PatrolInteractionKind;
 internal sealed partial class VoyageRuntime
 {
     private const float HookRackReach = 1.65f;
-    private const float RingSearchReach = 3.2f;
     private const float RingCatchRadius = .21f;
+    private const float RingOuterRadius = .325f * VoyageBuoyPlacement.ModelScale;
     private const float RingFacingCosine = .93f;
     private const float RackFacingCosine = .77f;
     private const float LockerReach = 3.4f;
@@ -21,6 +21,7 @@ internal sealed partial class VoyageRuntime
     internal bool CarryingBoatHook => _boatHook.Carried;
     internal string TiedBuoyId => _boat.TiedBuoyId;
     internal float BuoyMooringTension => _boat.BuoyMooringTension;
+    private float RingSearchReach => _boatHook.MaximumReach + RingCatchRadius;
 
     private void PrepareBuoyMooring()
     {
@@ -153,7 +154,7 @@ internal sealed partial class VoyageRuntime
     {
         var pose = _boatHook.AimPose(_player.Lens.GlobalTransform);
         if (_boatHook.Throat(pose).DistanceSquaredTo(ring.Position) > RingCatchRadius * RingCatchRadius ||
-            !ClearHookRay(pose.Origin, ring.Position)) return;
+            !ClearHookRay(pose.Origin, ring.Position, ring.Body, RingOuterRadius)) return;
         CancelBoatHookAttempt();
         if (!HookingSpeedAllowed(ring))
         {
@@ -173,19 +174,21 @@ internal sealed partial class VoyageRuntime
         Vector3 offset = ring.Position - eye;
         return offset.LengthSquared() <= RingSearchReach * RingSearchReach &&
             (-_player.Lens.GlobalBasis.Z).Dot(offset.Normalized()) >= RingFacingCosine &&
-            ClearHookRay(eye, ring.Position);
+            ClearHookRay(eye, ring.Position, ring.Body, RingOuterRadius);
     }
 
     private bool HookingSpeedAllowed(VoyageBuoyRing ring) =>
         Xz(_boat.LinearVelocity - ring.Velocity).LengthSquared() <= MaximumHookingSpeed * MaximumHookingSpeed;
 
-    private bool ClearHookRay(Vector3 from, Vector3 to, CollisionObject3D endpoint = null)
+    private bool ClearHookRay(Vector3 from, Vector3 to, CollisionObject3D endpoint = null,
+        float endpointRadius = float.PositiveInfinity)
     {
         var exclude = new Godot.Collections.Array<Rid> { _player.GetRid() };
         using var nativeExclude = (Godot.Collections.Array)exclude;
         using var query = PhysicsRayQueryParameters3D.Create(from, to, _player.CollisionMask, exclude);
         query.HitFromInside = true;
         using var hit = GetWorld3D().DirectSpaceState.IntersectRay(query);
-        return hit.Count == 0 || endpoint != null && hit["collider"].AsGodotObject() == endpoint;
+        return hit.Count == 0 || endpoint != null && hit["collider"].AsGodotObject() == endpoint &&
+            hit["position"].AsVector3().DistanceSquaredTo(to) <= endpointRadius * endpointRadius;
     }
 }
