@@ -26,7 +26,7 @@ internal sealed class GullCalls
     internal GullCalls(Gulls owner)
     {
         _owner = owner ?? throw new ArgumentNullException(nameof(owner));
-        if (Engine.IsEditorHint() || DisplayServer.GetName() == "headless") return;
+        if (Engine.IsEditorHint() || !AcousticPlayback.Enabled) return;
         _voices = new AudioStreamPlayer3D[VoiceCount];
         for (int i = 0; i < _voices.Length; i++) _voices[i] = CreateVoice(i);
     }

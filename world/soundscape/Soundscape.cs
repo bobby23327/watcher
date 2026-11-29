@@ -85,7 +85,7 @@ public partial class Soundscape : Node3D, IEnvironmentPlayback
         _immersion.TrackSpaces(GetParent());
         TrackSources(GetParent());
         _thunder.ListenTo(Listener.Surface, _immersion);
-        if (DisplayServer.GetName() == "headless")
+        if (!AcousticPlayback.Enabled)
             return;
         if (_shore == null)
         {

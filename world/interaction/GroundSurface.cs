@@ -28,22 +28,20 @@ public partial class GroundSurface : Resource
     [Export] public bool SupportsStranding { get; set; }
 
     public static SurfaceAcoustics AcousticsAt(Node collider) =>
-        TryResolve(collider, out var surface) ? surface.Acoustics : SurfaceAcoustics.Stone;
+        MaterialAt(collider)?.Acoustics ?? SurfaceAcoustics.Stone;
 
     public static bool SupportsCargo(Node collider) =>
-        TryResolve(collider, out var surface) && surface.SupportsStranding;
+        MaterialAt(collider)?.SupportsStranding ?? false;
 
-    private static bool TryResolve(Node collider, out GroundSurface surface)
+    internal static GroundSurface MaterialAt(Node collider)
     {
         ArgumentNullException.ThrowIfNull(collider);
         for (var owner = collider; owner != null; owner = owner.GetParent())
         {
             if (!owner.HasMeta(SurfaceMetadata)) continue;
-            surface = owner.GetMeta(SurfaceMetadata).AsGodotObject() as GroundSurface ??
+            return owner.GetMeta(SurfaceMetadata).AsGodotObject() as GroundSurface ??
                 throw new InvalidOperationException($"Expected a GroundSurface on {owner.GetPath()}.");
-            return true;
         }
-        surface = default;
-        return false;
+        return null;
     }
 }

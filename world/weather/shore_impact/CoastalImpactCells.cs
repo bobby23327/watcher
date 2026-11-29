@@ -2,7 +2,7 @@ using Godot;
 using System;
 using System.Collections.Generic;
 
-public enum CoastalImpactKind { Beach = 0, Rock = 1, Pile = 2 }
+internal enum CoastalImpactKind { Beach = 0, Rock = 1, Pile = 2 }
 
 internal readonly record struct CoastalImpactCell(Vector2 Position, Vector2 Outward, CoastalImpactKind Kind, Vector2? IsletCenter = null);
 

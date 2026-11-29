@@ -26,7 +26,11 @@ public partial class ImmersionAudio
 
     private void CreateOutputMix()
     {
-        var night = new AudioEffectCompressor { Threshold = -29, Ratio = 3f, AttackUs = 2500, ReleaseMs = 210 };
+        // Parallel compression limits how far a peal can duck quiet details during release.
+        var night = new AudioEffectCompressor
+        {
+            Threshold = -23f, Ratio = 2.6f, Mix = 0.65f, Gain = 3f, AttackUs = 1800, ReleaseMs = 210
+        };
         OutputBus = AddBus("Diegetic", "Master", night);
         AudioServer.AddBusEffect(AudioServer.GetBusIndex(OutputBus), new AudioEffectHardLimiter { CeilingDb = MasterCeilingDb });
         _thunderHold = _thunderTarget = _thunderFocus = 0;
@@ -65,7 +69,7 @@ public partial class ImmersionAudio
         _thunderHold = ThunderDuckSeconds;
     }
 
-    private void UpdateThunderFocus(float delta)
+    internal void UpdateThunderFocus(float delta)
     {
         float focus = Approach(_thunderFocus, _thunderTarget, delta, 0.018f, 1.1f);
         if (_thunderHold > 0 && (_thunderHold -= delta) <= 0) _thunderTarget = 0;

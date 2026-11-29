@@ -111,22 +111,27 @@ public partial class ThunderPropagationTest : AsyncSceneTest
         float received = 0;
         _thunder.NearPealArrived += strength => received = strength;
         int ambience = AudioServer.GetBusIndex(mix.AmbienceBus);
-        var duck = (AudioEffectCompressor)AudioServer.GetBusEffect(ambience, 0);
-        Require(duck.Sidechain == mix.ThunderBus && duck.Mix <= 0.30f &&
-            AudioServer.GetBusSend(ambience) == mix.ExteriorBus &&
+        var exterior = (AudioEffectAmplify)AudioServer.GetBusEffect(ambience, 0);
+        var shelter = (AudioEffectAmplify)AudioServer.GetBusEffect(AudioServer.GetBusIndex(mix.ShelterAmbienceBus), 0);
+        Require(AudioServer.GetBusSend(ambience) == mix.ExteriorBus &&
             AudioServer.GetBusSend(AudioServer.GetBusIndex(mix.ThunderBus)) == mix.ExteriorBus,
-            "Audible thunder must key a bounded ambience reduction before the common underwater filter.");
+            "The environment and peal must travel through the common exterior path.");
         _thunder.OnDischarge(_eye.GlobalPosition + Vector3.Right * 171.5f, 3);
         _thunder._Process(0.49);
-        Require(received == 0, "The near-peal event arrived ahead of the wave.");
-        foreach (double elapsed in new[] { 0.02, 0.12, 0.9, 0.92 })
-        {
-            _thunder._Process(elapsed);
-            Require(received == 1 && Voice("Crack2").Stream != null, "The close crack failed to arrive.");
-            Require(AudioServer.GetBusVolumeDb(ambience) == 0 &&
-                AudioServer.IsBusBypassingEffects(AudioServer.GetBusIndex(mix.ExteriorBus)),
-                "The discharge applied an event-based level drop or an underwater filter in air.");
-        }
+        mix.UpdateThunderFocus(0.49f);
+        Require(received == 0 && exterior.VolumeDb == 0, "Thunder ducking began before the wave arrived.");
+        _thunder._Process(0.02);
+        mix.UpdateThunderFocus(0.12f);
+        Require(received == 1 && Voice("Crack2").Stream != null, "The close crack failed to arrive.");
+        Require(exterior.VolumeDb is >= -7 and < -6 && shelter.VolumeDb is >= -3 and < -2.5f,
+            "The near peal exceeded its per-group attenuation ceiling or did not duck the background.");
+        Require(AudioServer.GetBusVolumeDb(AudioServer.GetBusIndex(mix.WorldEffectsBus)) == 0 &&
+            AudioServer.IsBusBypassingEffects(AudioServer.GetBusIndex(mix.ExteriorBus)),
+            "Thunder affected navigation cues or enabled exterior filtering in open air.");
+        mix.UpdateThunderFocus(1.1f);
+        Require(exterior.VolumeDb is > -4 and < -1, "The ambience did not recover gradually after the peal.");
+        mix.UpdateThunderFocus(8f);
+        Require(exterior.VolumeDb == 0 && shelter.VolumeDb == 0, "The proximity envelope retained attenuation.");
     }
 
     private async Task CheckAudibleOnset(ImmersionAudio mix)

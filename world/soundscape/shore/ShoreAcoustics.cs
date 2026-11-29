@@ -27,7 +27,7 @@ internal sealed partial class ShoreAcoustics : Node3D, IEnvironmentPlayback
     private ImmersionAudio _audio;
     private AcousticCue _light, _heavy, _wash, _beach, _pile;
     private ScopedSceneNodes _remoteScope;
-    private readonly List<AcousticCoastContact> _remote = new();
+    private readonly Dictionary<Marker3D, AcousticCoastContact> _remote = new();
     private Ocean _ocean;
     private int _count, _sequence;
     private double _time;
@@ -49,8 +49,15 @@ internal sealed partial class ShoreAcoustics : Node3D, IEnvironmentPlayback
         _surf.ShoreSoundContact += Record;
     }
 
-    internal void TrackRemote(Node root) => _remoteScope = new(root, node => node is AcousticCoastContact,
-        node => _remote.Add((AcousticCoastContact)node), node => _remote.Remove((AcousticCoastContact)node));
+    internal void TrackRemote(Node root) => _remoteScope = new(root,
+        node => node is Marker3D && node.HasMeta(AcousticCoastContact.MaterialKey), RegisterRemote,
+        node => _remote.Remove((Marker3D)node));
+
+    private void RegisterRemote(Node node)
+    {
+        var marker = (Marker3D)node;
+        _remote.Add(marker, AcousticCoastContact.Read(marker));
+    }
 
     public override void _EnterTree()
     {
@@ -125,7 +132,7 @@ internal sealed partial class ShoreAcoustics : Node3D, IEnvironmentPlayback
         _remoteWall += delta;
         if (_remoteElapsed < RemoteEnvironmentSeconds || _remoteWall < RemoteRealtimeSeconds) return;
         _remoteScope.Flush();
-        foreach (var contact in _remote) contact.Sample(_ocean, this, eye, _remoteElapsed);
+        foreach (var contact in _remote.Values) contact.Sample(_ocean, this, eye, _remoteElapsed);
         _remoteElapsed = _remoteWall = 0;
     }
 

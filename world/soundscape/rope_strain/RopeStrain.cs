@@ -48,7 +48,7 @@ public partial class RopeStrain : Node3D, IEnvironmentPlayback, IWindReceiver
         }
         _bridge = host as CoastalRopeBridge ?? throw new InvalidOperationException("Rope strain requires a coastal bridge.");
         _untilGust = InRange(WindStartDelay);
-        SetPhysicsProcess(DisplayServer.GetName() != "headless");
+        SetPhysicsProcess(AcousticPlayback.Enabled);
     }
 
     public Error SetWeather(WatchStation.SeaState state)

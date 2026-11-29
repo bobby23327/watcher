@@ -9,11 +9,12 @@ public partial class VoyageRouteReplay
 
     private async Task RunAudioProbe()
     {
-        if (DisplayServer.GetName() == "headless")
-            throw new InvalidOperationException("The audio probe requires a graphical game and output driver.");
+        if (AudioServer.GetDriverName() == "Dummy")
+            throw new InvalidOperationException("Select a real output driver for the audio probe.");
         var mix = HasOption("night-mix") ? AudioDynamicRange.Night : AudioDynamicRange.Natural;
         AudioPreferences.Apply(AudioPreferences.Defaults with { DynamicRange = mix });
-        Report($"Audio probe mix {mix}, 3D drawing {(!Root.Disable3D ? "enabled" : "disabled")}.");
+        string drawing = DisplayServer.GetName() == "headless" ? "headless" : Root.Disable3D ? "disabled" : "enabled";
+        Report($"Audio probe mix {mix}, 3D drawing {drawing}.");
         await PrepareHelm();
         await SampleAudioRate(1);
         await SampleAudioRate(20);

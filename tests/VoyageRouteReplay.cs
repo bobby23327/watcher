@@ -130,7 +130,11 @@ public partial class VoyageRouteReplay : Node
     {
         BeginReplaySetup();
         if (HasOption("budget-10ms") || HasOption("cloud-wall")) ConfigureBudgetWindow();
-        if (HasOption("audio-probe") && HasOption("audio-only")) Root.Disable3D = true;
+        if (HasOption("audio-probe"))
+        {
+            GD.Seed(BudgetReplaySeed);
+            if (HasOption("audio-only")) Root.Disable3D = true;
+        }
         _game = GD.Load<PackedScene>(GamePath).Instantiate<Main>();
         _game.VoyageSavePath = ReplayOutputPath($"voyage-replay-{Guid.NewGuid():N}.json");
         if (HasOption("cloud-wall"))

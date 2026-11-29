@@ -38,6 +38,7 @@ Windows 安装相应导出模板后，可从发行包复现同一泊位的 1×�
 
 ```powershell
 .\watcher.exe --rendering-driver d3d12 --resolution 1920x1080 --audio-driver WASAPI -- voyage-replay audio-probe audit squall limit-60
+.\watcher.exe --display-driver headless --audio-driver WASAPI -- voyage-replay audio-probe audit squall limit-60
 python tools/measure_audio_pcm.py "$env:APPDATA/Godot/app_userdata/watcher/audio_squall_1x.wav" --max-true-peak -1
 ```
 

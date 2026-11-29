@@ -48,7 +48,7 @@ public partial class Footsteps : Node
         voice.Stream = cue.Select(foot);
         voice.VolumeDb = cue.Level(step.Stride.Pace) + (float)GD.RandRange(-GainVariationDb, GainVariationDb);
         voice.PitchScale = 1f + (float)GD.RandRange(-PitchVariation, PitchVariation);
-        if (DisplayServer.GetName() == "headless") return;
+        if (!AcousticPlayback.Enabled) return;
         if (_audio != null) _audio.Voices.Play(voice, AcousticVoiceClass.Focus);
         else voice.Play();
     }

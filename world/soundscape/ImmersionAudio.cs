@@ -89,7 +89,7 @@ public partial class ImmersionAudio : Node, IEnvironmentPlayback
         _surface = GetNode<AudioStreamPlayer>("Surface");
         _bed.Bus = WaterBus;
         _plunge.Bus = _surface.Bus = WaterEffectsBus;
-        _playback = DisplayServer.GetName() != "headless";
+        _playback = AcousticPlayback.Enabled;
         ReadyDialogue();
         SetProcess(_listener != null);
     }

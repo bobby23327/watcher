@@ -23,6 +23,9 @@ public partial class RainSoundscape : Node3D, IEnvironmentPlayback
     private readonly List<Node> _scopes = new();
     private RayCast3D _groundRay;
     private CharacterBody3D _excludedActor;
+    private Rid _groundCollider;
+    private int _groundShape;
+    private GroundSurface _groundMaterial;
     private Response? _ground;
     private float _groundGain, _elapsed;
     private bool _playback, _paused;
@@ -48,7 +51,7 @@ public partial class RainSoundscape : Node3D, IEnvironmentPlayback
             _groundRay = new RayCast3D { Enabled = false, CollisionMask = uint.MaxValue, TargetPosition = Vector3.Down * RangeToGround };
             AddChild(_groundRay);
         }
-        _playback = DisplayServer.GetName() != "headless";
+        _playback = AcousticPlayback.Enabled;
         TrackScope(GetParent());
         GetTree().NodeAdded += Register;
         GetTree().NodeRemoved += Unregister;
@@ -93,6 +96,8 @@ public partial class RainSoundscape : Node3D, IEnvironmentPlayback
         foreach (var voice in _sources.Keys) Output.Voices.Stop(voice);
         _sources.Clear();
         _scopes.Clear();
+        _groundCollider = default;
+        _groundMaterial = null;
         RequestReady();
     }
 
@@ -119,27 +124,44 @@ public partial class RainSoundscape : Node3D, IEnvironmentPlayback
         if (listenerRain > 0 && !inside && !Output.ListenerUnderwater) SampleGround(eye);
         else _ground = null;
         var (coverage, seaPosition) = listenerRain > 0 ? LocateSea(position) : default;
+        float blend = 1f - Mathf.Exp(-7f * _elapsed);
         foreach (var source in _sources.Values)
+            MixSource(source, position, inside, coverage, seaPosition, blend);
+    }
+
+    private void MixSource(Source source, Vector3 listener, bool inside, float coverage, Vector3 sea, float blend)
+    {
+        var voice = source.Voice;
+        voice.FollowAnchor();
+        if (voice.RainResponse == Response.Sea && coverage > 0) voice.GlobalPosition = sea;
+        var position = voice.GlobalPosition;
+        float range = voice.MaxDistance;
+        if (listener.DistanceSquaredTo(position) > range * range || !voice.IsActive)
         {
-            source.Voice.FollowAnchor();
-            if (source.Voice.RainResponse == Response.Sea && coverage > 0) source.Voice.GlobalPosition = seaPosition;
-            if (!source.Voice.IsActive) { SetGain(source, 0); continue; }
-            var air = WeatherSource.SampleAt(source.Voice.GlobalPosition);
-            float rate = Mathf.Sqrt(air.RainRate / 100f);
-            float level = source.Voice.RainResponse switch {
-                Response.Stone or Response.Timber or Response.Sand => source.Voice.RainResponse == _ground ? rate * _groundGain : 0,
-                Response.Pool => rate * source.Water.Pool,
-                Response.Drip => source.Water.Ground * source.Water.Ground,
-                Response.Sea => rate * coverage,
-                Response.Glass or Response.Roof => rate * source.Voice.RainIncidence(air),
-                _ => rate
-            };
-            bool shell = source.Voice.RainResponse is Response.Glass or Response.Roof;
-            if (inside && !shell) level *= 0.25f;
-            SetInterior(source, shell && (inside || Output.ListenerRoom is AcousticRoom.Stone or AcousticRoom.Wood or AcousticRoom.Glass));
-            if (position.DistanceSquaredTo(source.Voice.GlobalPosition) > Mathf.Pow(source.Voice.MaxDistance, 2)) level = 0;
-            SetGain(source, level);
+            SetGain(source, 0, blend);
+            return;
         }
+        var air = WeatherSource.SampleAt(position);
+        float level = SourceLevel(source, air, coverage);
+        bool shell = voice.RainResponse is Response.Glass or Response.Roof;
+        if (inside && !shell) level *= 0.25f;
+        SetInterior(source, shell && (inside || Output.ListenerRoom is AcousticRoom.Stone or AcousticRoom.Wood or AcousticRoom.Glass));
+        SetGain(source, level, blend);
+    }
+
+    private float SourceLevel(Source source, AirConditions air, float coverage)
+    {
+        var voice = source.Voice;
+        float rate = Mathf.Sqrt(air.RainRate / 100f);
+        return voice.RainResponse switch
+        {
+            Response.Stone or Response.Timber or Response.Sand => voice.RainResponse == _ground ? rate * _groundGain : 0,
+            Response.Pool => rate * source.Water.Pool,
+            Response.Drip => source.Water.Ground * source.Water.Ground,
+            Response.Sea => rate * coverage,
+            Response.Glass or Response.Roof => rate * voice.RainIncidence(air),
+            _ => rate
+        };
     }
 
     private void SetInterior(Source source, bool interior)
@@ -176,14 +198,27 @@ public partial class RainSoundscape : Node3D, IEnvironmentPlayback
         if (!_groundRay.IsColliding()) return;
         Vector3 point = _groundRay.GetCollisionPoint();
         if (point.Y < Sea.SampleHeight(new Vector2(point.X, point.Z))) return;
-        var support = SurfaceHit.FromCollider((Node)_groundRay.GetCollider(), _groundRay.GetColliderShape());
-        _ground = GroundSurface.AcousticsAt(support.MaterialSource) switch {
+        _ground = SampleGroundMaterial() switch {
             SurfaceAcoustics.Wood => Response.Timber, SurfaceAcoustics.Sand => Response.Sand, SurfaceAcoustics.Stone => Response.Stone,
             _ => throw new InvalidOperationException("Unknown ground acoustics.")
         };
         _groundGain = 1f - Mathf.SmoothStep(2, RangeToGround, start.DistanceTo(point));
         foreach (var source in _sources.Values)
             if (source.Voice.RainResponse == _ground) source.Voice.GlobalPosition = point;
+    }
+
+    private SurfaceAcoustics SampleGroundMaterial()
+    {
+        Rid collider = _groundRay.GetColliderRid();
+        int shape = _groundRay.GetColliderShape();
+        if (collider != _groundCollider || shape != _groundShape)
+        {
+            // Authored material metadata needs a Variant walk only when the probe changes support.
+            var support = SurfaceHit.FromCollider((Node)_groundRay.GetCollider(), shape);
+            _groundMaterial = GroundSurface.MaterialAt(support.MaterialSource);
+            (_groundCollider, _groundShape) = (collider, shape);
+        }
+        return _groundMaterial?.Acoustics ?? SurfaceAcoustics.Stone;
     }
 
     private void SetRayExclusion(Node eye)
@@ -197,13 +232,15 @@ public partial class RainSoundscape : Node3D, IEnvironmentPlayback
         if (actor != null) _groundRay.AddException(actor);
     }
 
-    private void SetGain(Source source, float level)
+    private void SetGain(Source source, float level, float blend)
     {
         var voice = source.Voice;
-        float gain = Mathf.Lerp(voice.VolumeLinear, source.Gain * level, 1f - Mathf.Exp(-7f * _elapsed));
-        voice.VolumeLinear = gain < 0.0005f ? 0 : gain;
+        float prior = voice.VolumeLinear;
+        float gain = Mathf.Lerp(prior, source.Gain * level, blend);
+        if (gain < 0.0005f) gain = 0;
+        if (gain != prior) voice.VolumeLinear = gain;
         if (!_playback) return;
-        if (voice.VolumeLinear == 0) Output.Voices.Stop(voice);
+        if (gain == 0) Output.Voices.Stop(voice);
         else if (!voice.Playing)
             Output.Voices.Play(voice, AcousticVoiceClass.World, loop: true, offset: (float)(GD.Randf() * voice.Stream.GetLength()));
     }

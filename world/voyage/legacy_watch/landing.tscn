@@ -1,7 +1,5 @@
 [gd_scene format=3]
 
-[ext_resource type="Script" path="res://world/soundscape/shore/AcousticCoastContact.cs" id="shore_audio"]
-
 [ext_resource type="PackedScene" path="res://world/harbour/models/station_jetty.gltf" id="jetty"]
 
 [ext_resource type="Resource" path="res://world/interaction/wood.tres" id="footfalls"]
@@ -33,13 +31,11 @@ size = Vector3(0.044, 2.22, 0.54)
 
 [node name="LandingSound" type="Marker3D" parent="."]
 position = Vector3(-5.34, 0, 37.5)
-script = ExtResource("shore_audio")
-Material = 2
+metadata/coastal_sound_material = 2
 
 [node name="RockSound" type="Marker3D" parent="."]
 position = Vector3(-12, 0, 31.5)
-script = ExtResource("shore_audio")
-Material = 1
+metadata/coastal_sound_material = 1
 
 [node name="TimberLanding" parent="." instance=ExtResource("jetty")]
 position = Vector3(-6.2, 0, 37.5)
