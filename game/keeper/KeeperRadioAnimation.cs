@@ -9,8 +9,8 @@ internal static class KeeperRadioAnimation
     internal const float RecoverEnd = 4.78f;
 
     // The grille sits below the lips and the antenna rolls outward to clear the brim.
-    private static readonly Vector3 AimPosition = new(-.211f, 1.439f, -.160f);
-    private static readonly Vector3 AimAngles = new(.89f, .24f, .43f);
+    private static readonly Vector3 AimPosition = new(-.250f, 1.445f, -.352f);
+    private static readonly Vector3 AimAngles = new(.22f, .13f, .15f);
 
     internal static KeeperMotionFrame Sample(float seconds, Transform3D radioCarry, Transform3D lanternCarry)
     {
@@ -43,14 +43,14 @@ internal static class KeeperRadioAnimation
         if (seconds < LowerStart)
         {
             var prepared = Offset(rest, new Vector3(.042f, -.021f, -.024f) * gather,
-                new Vector3(.037f, .080f, -.038f) * gather);
+                new Vector3(.037f, .061f, -.033f) * gather);
             float lift = Mathf.SmoothStep(RaiseStart, AimArrival, seconds);
             float roll = Mathf.SmoothStep(.66f, 1.24f, seconds);
             // Keep the antenna clear of the collar as the wrist rolls into aim.
-            return FollowArc(prepared, aim, lift, roll, new(-.047f, .075f, -.068f), new(-.062f, -.041f, -.037f));
+            return FollowArc(prepared, aim, lift, roll, new(-.022f, .043f, -.039f), new(-.033f, -.020f, -.027f));
         }
 
-        var listenPosition = rest.Origin.Lerp(new(-.280f, 1.267f, -.225f), .70f);
+        var listenPosition = rest.Origin + new Vector3(-.037f, .016f, -.005f);
         var lowered = new Transform3D(Basis.FromEuler(new(.23f, .093f, .067f)) * carry.Basis, listenPosition);
         if (seconds < RecoverStart)
         {

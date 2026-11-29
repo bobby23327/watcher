@@ -10,7 +10,7 @@ public partial class KeeperAnimationMixTest : WatchStartupTest
     private const string Forward = "survey_forward", Sprint = "survey_fast";
     private const string Crouch = "patrol_crouch", Turn = "patrol_look_right", LookDown = "patrol_look_down";
     private const float SettleSeconds = .65f, MaxStoppedSpeed = .025f;
-    private const float LanternLift = .12f, RadioLift = .10f;
+    private const float LanternLift = .045f, RadioLift = .043f;
     private const float KeyTravel = .0034f, KeyTolerance = .0001f;
     private const float CarryTolerance = .065f;
     private readonly bool _capture = OS.GetCmdlineUserArgs().Contains("--capture");
@@ -26,8 +26,8 @@ public partial class KeeperAnimationMixTest : WatchStartupTest
                 "Cannot set the quay lighting.");
             BindRig(Player);
             await CheckQuickLantern();
-            await CheckSimultaneousUse();
             await CheckSprintUse();
+            await CheckSimultaneousUse();
         }
         finally
         {
@@ -72,9 +72,12 @@ public partial class KeeperAnimationMixTest : WatchStartupTest
         var walk = await Record(.90f, "walk");
         CheckPace(walk[^1], Move.Walking, _subject.WalkingSpeed);
         CheckGripContinuity(walk);
+        CheckCarryFraming([standing], "standing carry");
+        CheckCarryFraming(Tail(walk), "walking carry");
         Input.ActionPress(Sprint);
         var sprint = await Record(.90f, "sprint");
         CheckPace(sprint[^1], Move.Sprinting, _subject.FastWalkingSpeed);
+        CheckCarryFraming(Tail(sprint), "sprint carry");
         Input.ActionRelease(Sprint);
         Input.ActionPress(Crouch);
         var crouch = await Record(1.15f, "crouch");
@@ -155,6 +158,7 @@ public partial class KeeperAnimationMixTest : WatchStartupTest
         {
             var walking = await Record(.64f, "walking carry");
             float carry = LanternCarry(walking);
+            await CapturePatrolView("quay-carry.png");
             bool lit = _lantern.Lit;
             SendUse(MouseButton.Right, true);
             try { await Record(.05f, "lantern tap"); }
@@ -254,9 +258,12 @@ public partial class KeeperAnimationMixTest : WatchStartupTest
         CheckTransmit(held, lanternCarry, radioCarry, "Sprinting");
         CheckGripContinuity(early.Concat(held));
         CheckQuaySprint(held);
-        Require(held.SkipWhile(frame => !frame.Transmitting)
+        var transmitting = held.SkipWhile(frame => !frame.Transmitting).ToArray();
+        Require(transmitting
             .All(frame => frame.Transmitting && frame.Lantern.Palm.Y > lanternCarry + LanternLift),
             "Held input lapsed during the sprint stride.");
+        CheckFraming(transmitting, "sprint with both items held", raised: true);
+        await CapturePatrolView("quay-sprint-call.png");
     }
 
     private async Task CheckSprintRelease(float lanternCarry, bool lit)
@@ -273,10 +280,12 @@ public partial class KeeperAnimationMixTest : WatchStartupTest
         var lampOnly = await Record(.22f, "lantern held alone after the sprint");
         Require(lampOnly.All(frame => !frame.Transmitting && frame.Lantern.Palm.Y > lanternCarry + LanternLift),
             "Releasing the left button interrupted the held right-hand action.");
+        Input.ActionRelease(Forward);
+        var heldAtRest = await Record(SettleSeconds, "lantern still raised after stopping");
         SendUse(MouseButton.Right, false);
         Require(!_lantern.IsUsing, "Releasing the right button did not clear the held lantern input.");
         var lowered = await Record(.74f, "lantern lowered after the sprint");
-        float drop = LanternCarry(lampOnly) - lowered[^1].Lantern.Palm.Y;
+        float drop = LanternCarry(heldAtRest) - LanternCarry(lowered);
         Require(drop > LanternLift, $"Releasing the right button lowered the lantern by only {drop:F3} m.");
         GD.Print($"Both holds survived releasing Shift. The right hand lowered the lantern by {drop:F3} m after release.");
         CheckFlame(lit);
@@ -298,6 +307,36 @@ public partial class KeeperAnimationMixTest : WatchStartupTest
             "The actual transmit key did not complete its travel.");
         Require(transmitting.All(frame => frame.Lantern.Palm.Y > lanternCarry + LanternLift),
             "Raising the radio interrupted the lantern lift.");
+    }
+
+    private static void CheckCarryFraming(IEnumerable<Frame> frames, string phase)
+    {
+        var samples = frames.ToArray();
+        Require(samples.All(frame => frame.Radio.Palm.Y > 1.30f && frame.Lantern.Palm.Y > 1.34f &&
+            Mathf.Abs(frame.Radio.Palm.X) < .30f && frame.Lantern.Palm.X < .38f),
+            $"{phase} lost the adjusted carry position.");
+        CheckFraming(samples, phase);
+    }
+
+    private static void CheckFraming(Frame[] frames, string phase, bool raised = false)
+    {
+        const float LeftEdge = .37f, RightEdge = .63f;
+        float radioEdge = frames.Max(frame => frame.Framing.Radio.End.X);
+        float lanternEdge = frames.Min(frame => frame.Framing.Lantern.Position.X);
+        float radioVisible = frames.Min(frame => VisibleFraction(frame.Framing.Radio));
+        float lanternVisible = frames.Min(frame => VisibleFraction(frame.Framing.Lantern));
+        GD.Print($"{phase} screen edges {radioEdge:P1} and {lanternEdge:P1}, visible bounds {radioVisible:P1} and {lanternVisible:P1}.");
+        Require(radioEdge < LeftEdge && lanternEdge > RightEdge,
+            $"Held tools covered the central view during {phase}.");
+        Require(radioVisible > .38f && lanternVisible > (raised ? .56f : .31f),
+            $"A held tool fell out of view during {phase}.");
+    }
+
+    private static float VisibleFraction(Rect2 bounds)
+    {
+        if (!bounds.HasArea()) return 0;
+        var visible = bounds.Intersection(new(Vector2.Zero, Vector2.One)).Size;
+        return visible.X * visible.Y / (bounds.Size.X * bounds.Size.Y);
     }
 
     private static void CheckPace(Frame frame, Move movement, float expectedSpeed) =>
@@ -338,20 +377,26 @@ public partial class KeeperAnimationMixTest : WatchStartupTest
     private async Task CaptureOverlap()
     {
         if (!_capture) return;
-        Require(RenderingServer.GetRenderingDevice() != null, "Capture requires a Forward+ graphics device.");
-        Root.HdrOutputRequested = false;
         var camera = new Camera3D { Projection = Camera3D.ProjectionType.Orthogonal, Size = 2.2f, Near = .025f };
         Game.AddChild(camera);
         var subject = Player.GetGlobalTransformInterpolated();
         camera.LookAtFromPosition(subject * new Vector3(-1.65f, 1.14f, -2.58f), subject * new Vector3(0, .89f, 0));
         camera.MakeCurrent();
+        await CapturePatrolView("quay-lantern-radio.png");
+        Player.Lens.MakeCurrent();
+        camera.QueueFree();
+    }
+
+    private async Task CapturePatrolView(string file)
+    {
+        if (!_capture) return;
+        Require(RenderingServer.GetRenderingDevice() != null, "Capture requires a Forward+ graphics device.");
+        Root.HdrOutputRequested = false;
         await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
         string directory = ProjectSettings.GlobalizePath("res://.godot/keeper-animation-mix");
         Directory.CreateDirectory(directory);
         using var image = SdrReferenceCapture.Read(Root);
-        string path = Path.Combine(directory, "quay-lantern-radio.png");
+        string path = Path.Combine(directory, file);
         Require(image.SavePng(path) == Error.Ok, $"Cannot save {path}.");
-        Player.Lens.MakeCurrent();
-        camera.QueueFree();
     }
 }

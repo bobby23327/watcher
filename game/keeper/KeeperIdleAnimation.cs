@@ -37,9 +37,9 @@ internal static class KeeperIdleAnimation
     {
         float check = CheckRadio(time - .10f);
         float load = Bearing(time - .17f);
-        var offset = new Vector3(.010f + .034f * check + .025f * load,
-            -.031f + .034f * check + .008f * Breath(time - .28f), .019f - .023f * check + .018f * load);
-        var angles = new Vector3(-.038f + .11f * check, -.046f + .075f * load, .028f * check);
+        var offset = new Vector3(.004f + .015f * check + .012f * load,
+            -.027f + .024f * check + .008f * Breath(time - .28f), .019f - .023f * check + .018f * load);
+        var angles = new Vector3(-.17f + .10f * check, .045f + .064f * load, .050f + .028f * check);
         return OffsetCarry(carry, offset, angles);
     }
 
@@ -47,9 +47,9 @@ internal static class KeeperIdleAnimation
     {
         float load = Bearing(time - LanternDelay);
         float release = Window(time, 4.73f, 5.38f, 5.62f, 6.96f);
-        var offset = new Vector3(.009f + .034f * load - .017f * release,
-            -.053f - .020f * load + .008f * release, .043f + .025f * load - .021f * release);
-        var angles = new Vector3(.021f * load - .047f * release, -.16f - .074f * load, -.043f * load + .030f * release);
+        var offset = new Vector3(.008f + .021f * load - .011f * release,
+            -.025f - .016f * load + .007f * release, .017f + .023f * load - .016f * release);
+        var angles = new Vector3(.021f * load - .047f * release, -.105f - .070f * load, -.043f * load + .030f * release);
         return OffsetCarry(carry, offset, angles);
     }
 

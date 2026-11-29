@@ -18,7 +18,7 @@ public partial class KeeperAnimationMixTest
     private float? _floorHeight;
     private MarineRadioItem _radio;
     private HurricaneLanternItem _lantern;
-    private MeshInstance3D _lanternHousing;
+    private MeshInstance3D _radioHousing, _lanternHousing;
     private Marker3D _radioGrip, _lanternGrip;
     private Node3D _transmitKey;
     private Vector3 _transmitRest;
@@ -26,9 +26,10 @@ public partial class KeeperAnimationMixTest
 
     private readonly record struct Boot(float Clearance, Vector3 Anchor, Vector3 Forward);
     private readonly record struct Hand(Vector3 Palm, float Gap, bool Mounted);
+    private readonly record struct GearFraming(Rect2 Radio, Rect2 Lantern);
     private readonly record struct Frame(Vector3 Root, Vector3 View, Move Movement, float Speed, bool Grounded,
         float Head, float Pelvis, Boot LeftBoot, Boot RightBoot, Hand Radio, Hand Lantern, bool Transmitting, float ButtonTravel,
-        float LanternFloorClearance, float ViewPitch, Vector3 HeadAngles, int VisibleCollarPoints);
+        float LanternFloorClearance, float ViewPitch, Vector3 HeadAngles, int VisibleCollarPoints, GearFraming Framing);
 
     private void BindRig(PatrolPlayer player, float? floorHeight = null)
     {
@@ -61,6 +62,7 @@ public partial class KeeperAnimationMixTest
             ?? throw new InvalidOperationException("Expected the production right-hand hurricane lantern.");
         _radioGrip = _radio.GetNode<Marker3D>("LeftGrip");
         _lanternGrip = _lantern.GetNode<Marker3D>("RightGrip");
+        _radioHousing = _radio.GetNode<MeshInstance3D>("Model/Housing");
         _lanternHousing = _lantern.GetNode<MeshInstance3D>("Model/Housing");
         _transmitKey = _radio.GetNode<Node3D>("Model/LeftTransmitKey");
         _transmitRest = _transmitKey.Position;
@@ -87,7 +89,29 @@ public partial class KeeperAnimationMixTest
             _bootL.Read(world, floor), _bootR.Read(world, floor),
             ReadHand(_handL, KeeperHand.Left, _radio, _radioGrip), ReadHand(_handR, KeeperHand.Right, _lantern, _lanternGrip),
             _radio.IsUsing, _transmitKey.Position.DistanceTo(_transmitRest), LanternBottom() - floor,
-            lens.Basis.GetEuler().X, _rig.GetBonePoseRotation(_head).GetEuler(), CountVisibleCollarPoints(world, lens)));
+            lens.Basis.GetEuler().X, _rig.GetBonePoseRotation(_head).GetEuler(), CountVisibleCollarPoints(world, lens),
+            new(ProjectHousing(_radioHousing, lens), ProjectHousing(_lanternHousing, lens))));
+    }
+
+    private Rect2 ProjectHousing(MeshInstance3D mesh, Transform3D lens)
+    {
+        const float ReferenceAspect = 16f / 9;
+        var camera = _subject.Lens;
+        float slope = Mathf.Tan(Mathf.DegToRad(camera.Fov * .5f));
+        var halfHeightFrame = new Vector2(slope * ReferenceAspect, -slope);
+        var bounds = mesh.GetAabb();
+        var toView = lens.AffineInverse() * mesh.GetGlobalTransformInterpolated();
+        var smallest = new Vector2(float.PositiveInfinity, float.PositiveInfinity);
+        var largest = new Vector2(float.NegativeInfinity, float.NegativeInfinity);
+        for (int corner = 0; corner < 8; corner++)
+        {
+            var point = toView * bounds.GetEndpoint(corner);
+            if (-point.Z <= camera.Near) return default;
+            var screen = Vector2.One * .5f + new Vector2(point.X, point.Y) / (halfHeightFrame * (-2 * point.Z));
+            smallest = smallest.Min(screen);
+            largest = largest.Max(screen);
+        }
+        return new(smallest, largest - smallest);
     }
 
     private int CountVisibleCollarPoints(Transform3D world, Transform3D lens)

@@ -12,7 +12,6 @@ internal static class KeeperWalkAnimation
     private const float ToeOffPitch = -.455f;
     private const float HeelStrikeReach = .32f;
     private const float SwingClearance = .083f;
-    private static readonly Vector3 LanternBesideThigh = new(.060f, -.247f, .164f);
 
     internal static KeeperMotionFrame Sample(float seconds, Transform3D radioCarry, Transform3D lanternCarry)
     {
@@ -75,8 +74,8 @@ internal static class KeeperWalkAnimation
     {
         float reach = Mathf.Cos(stride - .37f);
         var offset = new Vector3(.010f - .015f * bearing, -.016f + .24f * pelvis.Y + .011f * reach,
-            .018f + .041f * reach + .25f * pelvis.Z);
-        var angles = new Vector3(-.026f - .032f * reach, -.059f - .045f * reach, -.015f + .036f * bearing);
+            -.006f + .024f * reach + .25f * pelvis.Z);
+        var angles = new Vector3(-.135f - .032f * reach, .048f - .041f * reach, .043f + .031f * bearing);
         return new(Basis.FromEuler(angles) * carry.Basis, carry.Origin + offset);
     }
 
@@ -85,10 +84,10 @@ internal static class KeeperWalkAnimation
         float phase = stride - .49f;
         float reach = Mathf.Cos(phase);
         float followThrough = Mathf.Sin(phase);
-        var offset = LanternBesideThigh + new Vector3(-.013f * bearing + .012f * followThrough * followThrough,
-            .36f * pelvis.Y + .010f * reach + .016f * reach * reach,
-            -.118f * reach + .022f * Mathf.Sin(2 * phase));
-        var angles = new Vector3(-.073f + .088f * followThrough, -.584f + .175f * reach, -.025f * bearing);
+        var offset = new Vector3(.012f - .013f * bearing + .008f * followThrough * followThrough,
+            -.016f + .24f * pelvis.Y + .010f * reach + .008f * reach * reach,
+            .008f - .046f * reach + .012f * Mathf.Sin(2 * phase));
+        var angles = new Vector3(-.058f + .075f * followThrough, -.16f + .13f * reach, -.025f * bearing);
         return new(Basis.FromEuler(angles) * carry.Basis, carry.Origin + offset);
     }
 }

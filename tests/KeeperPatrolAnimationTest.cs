@@ -28,7 +28,7 @@ public partial class KeeperPatrolAnimationTest : WatchStartupTest
             await RaiseAndTransmit();
             GD.Print($"Formal Keeper sequence passed. Grip error {_maximumGripError * 1000:F4} mm, " +
                 $"sole drift {_slip * 1000:F3} mm, peak ankle lift {_highestBoot * 1000:F1} mm, " +
-                $"low lantern grip {_lowestLantern:F3} m, PTT 3.4 mm.");
+                $"minimum lantern carry {_lowestLantern:F3} m, PTT 3.4 mm.");
         }
         finally { await ClosePatrol(); }
         Quit();
@@ -74,7 +74,7 @@ public partial class KeeperPatrolAnimationTest : WatchStartupTest
         }
         finally { SendKey(Key.W, false); }
         Require(start - Player.GlobalPosition.Z > 4, "Player did not walk along the quay.");
-        Require(_highestBoot > .04f && _lowestLantern < .90f, "The boots or lantern missed their patrol pose.");
+        Require(_highestBoot > .04f && _lowestLantern > 1.34f, "The boots or carried lantern missed their patrol pose.");
         Require(_slip < .006f, $"The planted sole drifted {_slip * 1000:F1} mm between samples.");
         await Ticks(StopTime, CheckGrips);
         Require(Player.GetRealVelocity().Slide(Vector3.Up).Length() < .025f && Player.HasCurrentFloor,
@@ -90,7 +90,7 @@ public partial class KeeperPatrolAnimationTest : WatchStartupTest
         {
             await Ticks(.35f, () => Require(!_radio.IsUsing, "The radio keyed before it rose."));
             await Ticks(.83f, CheckGrips);
-            Require(_radio.IsUsing && RadioHeight > carry + .13f, "The raised carry did not transmit.");
+            Require(_radio.IsUsing && RadioHeight > carry + .045f, "The raised carry did not transmit.");
             Require(Mathf.Abs(_key.Position.DistanceTo(_keyRest) - ButtonTravel) < .0001f, "PTT did not complete its travel.");
             await Capture("transmit", -36);
         }

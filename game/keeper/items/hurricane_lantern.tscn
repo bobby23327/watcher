@@ -16,10 +16,11 @@ position = Vector3(0, 0.318, 0)
 
 [node name="RightGrip" type="Marker3D" parent="."]
 position = Vector3(0, 0.318, 0)
+rotation = Vector3(-0.22, 0, 0)
 
 [node name="LeftGrip" type="Marker3D" parent="."]
 position = Vector3(0, 0.318, 0)
-rotation = Vector3(0, 0, -1.5707963)
+rotation = Vector3(-0.22, 0, -1.5707963)
 
 [node name="StowGrip" type="Marker3D" parent="."]
 position = Vector3(0, 0.318, 0)

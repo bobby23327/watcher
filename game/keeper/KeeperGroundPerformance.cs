@@ -50,14 +50,14 @@ internal static class KeeperGroundPerformance
 
     private static Transform3D SprintRadio(Transform3D palm, Vector3 stride, float drive, float recoil)
     {
-        var position = new Vector3(.018f + .008f * stride.X, .016f - .012f * recoil - .018f * drive, -.019f + .029f * drive);
+        var position = new Vector3(.007f + .008f * stride.X, -.006f - .009f * recoil - .012f * drive, -.020f + .024f * drive);
         var angles = new Vector3(-.066f + .036f * drive, -.037f * drive, .038f);
         return OffsetCarry(palm, position, angles);
     }
 
     private static Transform3D SprintLantern(Transform3D palm, float phase, float drive, float recoil)
     {
-        var position = new Vector3(.018f, .032f - .018f * recoil + .022f * drive, -.044f * Mathf.Cos(phase - .37f));
+        var position = new Vector3(.006f, .001f - .009f * recoil + .012f * drive, -.019f * Mathf.Cos(phase - .37f));
         var angles = new Vector3(-.031f + .074f * Mathf.Sin(phase - .51f), .039f * drive, -.023f);
         return OffsetCarry(palm, position, angles);
     }
@@ -72,7 +72,7 @@ internal static class KeeperGroundPerformance
     private static Transform3D CrouchLantern(Transform3D palm, float drive, float pressure, float gaitWeight)
     {
         // Keep the lantern forward of the folding knee, with the forearm taking its weight.
-        var position = new Vector3(.035f, .042f + .237f * gaitWeight - .005f * pressure, -.079f + .039f * drive);
+        var position = new Vector3(.024f, .025f + .028f * gaitWeight - .005f * pressure, -.033f + .022f * drive);
         var angles = new Vector3(-.042f + .029f * drive, .061f * drive, -.022f);
         return OffsetCarry(palm, position, angles);
     }

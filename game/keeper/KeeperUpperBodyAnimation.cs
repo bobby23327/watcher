@@ -6,26 +6,19 @@ internal readonly record struct KeeperCarryNeutral(Transform3D Radio, Transform3
         Sample(motion, Find<MarineRadioItem>(hands), Find<HurricaneLanternItem>(hands));
 
     internal static KeeperCarryNeutral Sample(KeeperHandMotion motion, HandheldItem radio, HandheldItem lantern) =>
-        new(Neutral(motion, KeeperHand.Left, new(-.235f, 1.22f, -.245f), radio),
-            Neutral(motion, KeeperHand.Right, new(.292f, 1.045f, -.175f), lantern));
+        new(Neutral(motion, KeeperHand.Left, radio), Neutral(motion, KeeperHand.Right, lantern));
 
     private static T Find<T>(KeeperHands hands) where T : HandheldItem =>
         hands.GetHeld(KeeperHand.Left) as T ?? hands.GetHeld(KeeperHand.Right) as T;
 
-    private static Transform3D Neutral(KeeperHandMotion motion, KeeperHand authored,
-        Vector3 origin, HandheldItem item)
+    private static Transform3D Neutral(KeeperHandMotion motion, KeeperHand authored, HandheldItem item)
     {
-        if (item == null) return new(Basis.Identity, origin - Vector3.Up * motion.Drop);
-        var source = item.HasGrip(authored) ? authored : authored == KeeperHand.Left ? KeeperHand.Right : KeeperHand.Left;
-        var offset = item.Profile.CarryOffsetFromEye;
+        if (item == null) return Transform3D.Identity;
+        if (item.HasGrip(authored)) return motion.Carry(authored, item);
+        var source = authored == KeeperHand.Left ? KeeperHand.Right : KeeperHand.Left;
         var carry = motion.Carry(source, item);
-        if (source != authored)
-        {
-            var flip = new Basis(Vector3.Left, Vector3.Up, Vector3.Back);
-            carry = new(flip * carry.Basis * item.CarryBasis(source).Inverse() * flip, flip * carry.Origin);
-        }
-        float authoredSide = authored == KeeperHand.Left ? -1 : 1;
-        return carry.Translated(origin - new Vector3(authoredSide * offset.X, SurveyWalker.EyeHeight + offset.Y, offset.Z));
+        var reflect = new Basis(Vector3.Left, Vector3.Up, Vector3.Back);
+        return new(reflect * carry.Basis * item.CarryBasis(source).Inverse() * reflect, reflect * carry.Origin);
     }
 }
 

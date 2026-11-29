@@ -6,7 +6,7 @@
 script = ExtResource("profile")
 Grip = 2
 GripRadius = 0.0046
-CarryOffsetFromEye = Vector3(0.326, -0.052, -0.478)
+CarryOffsetFromEye = Vector3(0.323, -0.12, -0.502)
 BelowGrip = 0.32
 Holster = 1
 Frequency = 3.4
