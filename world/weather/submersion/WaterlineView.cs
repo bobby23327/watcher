@@ -25,7 +25,6 @@ public partial class WaterlineView : CanvasLayer
     private Rid _waterEnvironment;
     private readonly Viewport3DSuspension _airDrawSuspension = new();
     private float _coveredSeconds;
-    private bool _clipsSea;
     private Transform3D _lastAirPose;
     private Projection _lastProjection;
     private Vector2I _lastResolution;
@@ -65,6 +64,7 @@ public partial class WaterlineView : CanvasLayer
 
     internal void Draw(Camera3D eye, Contact contact, float seconds, Godot.Environment water, CoastalWaterOptics.Medium medium)
     {
+        _sea.PublishSurfaceView(eye.GetCameraTransform().Origin, contact.Depths);
         bool full = UseFullCapture(contact, seconds);
         var capture = full ? _fullCapture : _capture;
         var camera = full ? _fullCamera : _camera;
@@ -72,7 +72,7 @@ public partial class WaterlineView : CanvasLayer
         ConfigureWaterCamera(capture, camera, eye, water, medium, contact.EyeDepth);
         _motes?.SetVisible(true);
         if (contact.CoversView) DrawCoveredAir(eye, contact.EyeDepth);
-        else DrawVisibleAir(eye, contact.Depths);
+        else DrawVisibleAir(eye);
         _composite.SetShaderParameter("corner_depth_m", contact.Depths);
         ActivateCapture(capture);
     }
@@ -98,7 +98,6 @@ public partial class WaterlineView : CanvasLayer
 
     private void DrawCoveredAir(Camera3D eye, float eyeDepth)
     {
-        ClearSeaClip();
         if (eyeDepth < NativeExitMeters || AirNeedsRefresh(eye))
         {
             RefreshAirView(eye);
@@ -107,23 +106,30 @@ public partial class WaterlineView : CanvasLayer
         else _airDrawSuspension.Suspend(eye.GetViewport());
     }
 
-    private void DrawVisibleAir(Camera3D eye, Vector4 depths)
+    private void DrawVisibleAir(Camera3D eye)
     {
         _fogHistory.Restore();
         RefreshAirView(eye);
-        var origin = eye.GetCameraTransform().Origin;
-        _sea.SetInstanceShaderParameter("split_eye", new Vector4(origin.X, origin.Y, origin.Z, 1));
-        _sea.SetInstanceShaderParameter("split_depths", depths);
-        _clipsSea = true;
+    }
+
+    internal void DrawAir(Camera3D eye)
+    {
+        StopCapture();
+        _sea.PublishSurfaceView(eye.GetCameraTransform().Origin, -Vector4.One);
     }
 
     public void EndCapture()
+    {
+        StopCapture();
+        _sea.ClearSurfaceView();
+    }
+
+    private void StopCapture()
     {
         _fogHistory.Restore();
         _airDrawSuspension.Resume();
         _lastAirTime = 0;
         _coveredSeconds = 0;
-        ClearSeaClip();
         ParkCapture();
         _motes?.SetVisible(false);
         if (Visible) Hide();
@@ -162,13 +168,6 @@ public partial class WaterlineView : CanvasLayer
         _lastProjection = eye.GetCameraProjection();
         _lastResolution = (Vector2I)eye.GetViewport().GetTexture().GetSize();
         _lastAirTime = Time.GetTicksMsec();
-    }
-
-    private void ClearSeaClip()
-    {
-        if (!_clipsSea) return;
-        _sea.SetInstanceShaderParameter("split_eye", Vector4.Zero);
-        _clipsSea = false;
     }
 
     private static Vector2I TargetSize(Viewport source)

@@ -21,6 +21,8 @@ public partial class Ocean
     internal void SetVoyageHelm(bool piloting) => _voyageHelm = piloting;
 
     private static readonly StringName HullTransformParameter = "launch_hull_from_world";
+    private static readonly StringName SurfaceViewEye = "split_eye";
+    private static readonly StringName SurfaceViewDepths = "split_depths";
     private Node3D _voyageHull;
     private ShaderMaterial[] _hullWaterLayers;
     private Projection _displayedHull;
@@ -46,6 +48,16 @@ public partial class Ocean
         if (_deckFlood != null && _deckFlood.TryResolveDepth(point, _renderedWaterHeight, out float depth)) return depth;
         return SamplePlayerSurfaceHeight(Xz(point)) - point.Y;
     }
+
+    internal void PublishSurfaceView(Vector3 eye, Vector4 nearDepths)
+    {
+        if (!eye.IsFinite()) throw new ArgumentOutOfRangeException(nameof(eye));
+        if (!nearDepths.IsFinite()) throw new ArgumentOutOfRangeException(nameof(nearDepths));
+        SetInstanceShaderParameter(SurfaceViewEye, new Vector4(eye.X, eye.Y, eye.Z, 1f));
+        SetInstanceShaderParameter(SurfaceViewDepths, nearDepths);
+    }
+
+    internal void ClearSurfaceView() => SetInstanceShaderParameter(SurfaceViewEye, Vector4.Zero);
 
     internal void BindVoyageHull(Node3D hull)
     {

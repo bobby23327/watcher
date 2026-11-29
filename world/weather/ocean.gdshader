@@ -633,10 +633,11 @@ void shade_open_surface(vec3 ray, vec3 normal_ws, vec3 geometric_normal, Whitewa
 	emission *= edge_shade;
 }
 
-bool hidden_at_waterline(vec3 eye, vec2 uv, bool front) {
-	// At the clip plane a wet ray first sees the underside, and an air ray first sees the upper face.
+bool hidden_by_view_medium(vec3 eye, vec2 uv, bool front) {
+	// A steep folded crest can expose back faces in air. Keep the first interface consistent with the ray's near-plane medium.
 	if (split_eye.w <= 0.0 || distance(split_eye.xyz, eye) >= 0.001) return false;
-	float depth = mix(mix(split_depths.x, split_depths.y, uv.x), mix(split_depths.z, split_depths.w, uv.x), uv.y);
+	vec4 corners = split_depths;
+	float depth = mix(mix(corners.x, corners.y, uv.x), mix(corners.z, corners.w, uv.x), uv.y);
 	return (depth > 0.0) == front;
 }
 
@@ -910,7 +911,7 @@ void fragment() {
 	short_and_compression = face_geom.short_and_compression;
 	LaunchWaterline launch = sample_launch_waterline(world_surface, LAUNCH_CONTACT_REACH_M);
 	if (launch.clipped) discard;
-	if (hidden_at_waterline(CAMERA_POSITION_WORLD, SCREEN_UV, FRONT_FACING)) discard;
+	if (hidden_by_view_medium(CAMERA_POSITION_WORLD, SCREEN_UV, FRONT_FACING)) discard;
 	float connected = tide_pool_ocean_alpha(water_position.xz, water_position.y);
 	if (hidden_by_tide_pool(connected)) discard;
 	vec3 sightline = normalize(world_surface - CAMERA_POSITION_WORLD);

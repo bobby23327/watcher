@@ -124,7 +124,8 @@ public partial class CoastalSubmersion : Node3D
 
     private void DrawAirView(Camera3D camera, float immersion)
     {
-        EndSplitView();
+        _split.DrawAir(camera);
+        RestoreAirborneGeometry();
         // Warm the capped target offscreen. Waves can cross the eye repeatedly in a single swim.
         if (!_split.NeedsPreparation(camera)) return;
         var lighting = WaterLighting(camera);
@@ -141,12 +142,6 @@ public partial class CoastalSubmersion : Node3D
         }
         var medium = Optics.Apply(_waterEnvironment, air, _depth, IsSubmerged ? _weatherMix : Surface.CurrentWeather.AtmosphereBlend());
         return (_waterEnvironment, medium);
-    }
-
-    private void EndSplitView()
-    {
-        _split.EndCapture();
-        RestoreAirborneGeometry();
     }
 
     private void UpdateWaterline(float immersion, float delta, bool continuous)
@@ -181,7 +176,8 @@ public partial class CoastalSubmersion : Node3D
     {
         if (IsSubmerged)
             LeaveWater();
-        EndSplitView();
+        _split.EndCapture();
+        RestoreAirborneGeometry();
         _observer = next;
         _depth = 0.0f;
         _lens.ClearFilm();
