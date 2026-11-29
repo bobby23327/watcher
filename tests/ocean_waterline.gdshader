@@ -1,7 +1,7 @@
 shader_type canvas_item;
 render_mode unshaded, blend_disabled;
 
-#include "res://world/weather/ocean_surface.gdshaderinc"
+#include "res://world/weather/crest_breaking_surface.gdshaderinc"
 
 uniform float domain_meters;
 uniform vec2 probe_origin;
@@ -19,12 +19,12 @@ const float SEAM_SIDE_METERS = 0.001;
 vec2 crest_signals(vec2 source) {
 	vec3 displacement;
 	vec2 gradient;
-	mat2 mapping;
-	sample_swell_surface(source, swell_grid_span_at(source), displacement, gradient, mapping);
-	float compression = 1.0 - determinant(mapping);
+	mat2 mapping, unrestricted_mapping;
+	vec4 hill;
+	sample_breaking_surface(source, swell_grid_span_at(source), wave_clock, displacement, gradient, mapping, hill, unrestricted_mapping);
+	float compression = 1.0 - determinant(unrestricted_mapping);
 	float depth_m = coastal_bed_depth_m(source + displacement.xz);
-	vec4 hill = hill_at_footprint(source, swell_grid_span_at(source));
-	float breaker = hill_breaking_weight(source, hill, displacement.y - hill.x, compression, ocean_world_gradient(mapping, gradient - hill.yz), depth_m);
+	float breaker = parcel_breaking_weight(source, hill, displacement.y, unrestricted_mapping, gradient, depth_m);
 	return vec2(compression, breaker);
 }
 

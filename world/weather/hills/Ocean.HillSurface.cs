@@ -8,7 +8,10 @@ public partial class Ocean
     private const float LastVisibleHillCellM = 120f;
     private float WindWaveFrequency => HillSurfaceActive ? HillConfig.WaveFreqScale : 1f;
 
-    private Vector3 SurfaceDisplacement(Vector2 source, float span, float attenuation, out Vector4 hill)
+    private Vector3 SurfaceDisplacement(Vector2 source, float span, float attenuation, out Vector4 hill) =>
+        LimitSurfaceOrbit(source, UnrestrictedSurfaceDisplacement(source, span, attenuation, out hill));
+
+    private Vector3 UnrestrictedSurfaceDisplacement(Vector2 source, float span, float attenuation, out Vector4 hill)
     {
         hill = HillAtFootprint(source, span);
         if (HillMacroOnly) return Vector3.Up * hill.X;
@@ -17,6 +20,12 @@ public partial class Ocean
         wave.X *= _choppiness;
         wave.Z *= _choppiness;
         return HillSurfaceActive ? CoupleWaveToHill(wave, hill, coast) + Vector3.Up * hill.X : wave;
+    }
+
+    private Vector3 LimitSurfaceOrbit(Vector2 source, Vector3 displacement)
+    {
+        var orbit = _grid.LimitOrbit(source - _surfaceGridCenter, Xz(displacement));
+        return new(orbit.X, displacement.Y, orbit.Y);
     }
 
     private Vector2 SurfaceOrbitalVelocity(Vector2 source, float span)

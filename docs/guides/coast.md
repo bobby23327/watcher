@@ -53,13 +53,15 @@
 
 实体卷尖和它的起沫遮罩共用同一条浪脊。常速推进时，复测的位置、朝向和强度修正分摊到下一次调查前的 0.10 波秒。浪冠沿脊错开翻滚相位，白沫团、水丝和泡粒在卷尖自身的米制坐标中随浪龄卷动和排水。细水丝与泡粒小于像素可辨范围时，逐渐过渡到平均覆盖率。[浪脊追踪](../../world/weather/CrestFrontTracker.cs) · [卷尖材质](../../world/weather/crest_lip.gdshader) · [同波时复测回归](../../tests/CrestFrontTest.cs)
 
-主海面按观察射线在近裁面处所处的介质选择可见界面。全干镜头显示水面上侧，全湿镜头显示水下侧，半浸没按四角水深逐像素选择。海面在空气视图中剔除高陡度折回所露出的反面三角形。近裁面水深只用于同一眼点。[介质与相机绑定](../../world/weather/submersion/WaterlineView.cs) · [高陡度与半浸没回归](../../tests/SeaViewMediumRenderTest.cs)
+主海面按观察射线在近裁面处所处的介质选择可见界面。全干镜头显示水面上侧，全湿镜头显示水下侧，半浸没按四角水深逐像素选择。近裁面水深只用于同一眼点。[介质与相机绑定](../../world/weather/submersion/WaterlineView.cs) · [半浸没回归](../../tests/SeaViewMediumRenderTest.cs)
 
 ### 驾驶位下的宏观水丘
 
 航行海面在四层 FFT 下叠加顺着海图移动的高原、长脊、紧凑丘和深谷。正式资源用种子 62417 生成 48 座水丘，作业域宽 2,048 m。水丘以浪钟 12 Hz 发布两组高程、两轴坡度和浪峰权重，船舷、八个浮力点和材质取同一对时空样本。常态、强涌的宏观幅度随入射长涌的均方根连续变化。普通零风保留交叉小浪，异常静海将丘峦权重降到零。[水丘资源](../../world/weather/hills/offshore_hills.tres) · [幅度与海面查询](../../world/weather/Ocean.Hills.cs)
 
 短浪依据坡面高程改变振幅与水平挤压，部分垂直位移沿丘面法线投影。最终波面驱动船体、临水镜头、碎沫和飞沫。岸区保护使用全航图各岛的浅水、岸缘和泊位，过渡带同时衰减高度与坡度。临时水丘在出生地点逐渐隆起和消退，同一个事件只出现在指定海图位置。[岸线保护](../../world/weather/hills/OceanHillCoast.cs) · [共享浪面](../../world/weather/ocean_surface.gdshaderinc)
+
+主海面把合成后的水平位移按两轴相邻边长归一化。使用平滑绝对值计算两轴位移之和，超过 0.30 时将总位移平滑约束在 0.45 以内。相邻顶点的位移差小于一个网格边长，因此三角形水平投影保持正朝向。渲染与 CPU 水线使用同一约束，破浪强度从原始波形的挤压取值。[CPU 位移](../../world/weather/OceanSurfaceGrid.cs) · [GPU 位移](../../world/weather/swell_orbit_limit.gdshaderinc) · [逐档网格回归](../../tests/OceanGridWindingTest.cs)
 
 按反引号打开调试控制台，进入「环境／海况」可调整丘数、种子、尺度、陡度、坡面投影和透光。在固定浪钟下切换完整海面、仅宏观、仅波浪、高程、坡度与等高线，可分别校准船边细浪和远处水墙。坡度热图显示宏观坡角，等高线间距以米计。[海况面板](../../game/debug/DebugSeaPanel.cs) · [固定航线实测](../tasks/ocean-hills.md)
 

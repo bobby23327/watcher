@@ -5,6 +5,7 @@ struct FoamSurface {
 	vec3 displacement;
 	vec2 gradient;
 	mat2 mapping;
+	mat2 unrestricted_mapping;
 	float grid_span;
 	float local_crest_m;
 	vec4 band_compression;
@@ -22,7 +23,7 @@ FoamSurface foam_at_parcel(vec2 source, out float attenuation) {
 	surface.grid_span = swell_grid_span_at(source);
 	vec3 short_form;
 	attenuation = sample_hill_swell_orbits(source, surface.grid_span, wave_clock,
-			surface.displacement, surface.gradient, surface.mapping, surface.band_compression, short_form, surface.hill);
+			surface.displacement, surface.gradient, surface.mapping, surface.band_compression, short_form, surface.hill, surface.unrestricted_mapping);
 	return surface;
 }
 
@@ -35,7 +36,7 @@ bool needs_hill_inverse(vec2 point) {
 vec2 hill_foam_orbit(vec2 source) {
 	vec3 coast = hill_wave_control_mask(source);
 	vec3 fft = mesh_fft_displacement_at_frequency(source, wave_clock, orbital_steepness, hill_fft_frequency(), coast);
-	return ocean_hill_orbit(source, tide_wave_at_source(source) * fft).xz;
+	return limit_coupled_orbit(source, tide_wave_at_source(source) * fft).xz;
 }
 
 vec2 hill_foam_initial_source(vec2 point, out vec2 grid_orbit, out vec2 best_source, out float best_error) {
@@ -82,6 +83,6 @@ FoamSurface foam_surface_at(vec2 point, out vec2 orbit_at_grid_point) {
 }
 
 float surface_breaking(FoamSurface surface, float depth_m) {
-	float instability = parcel_breaking_weight(surface.source, surface.hill, surface.displacement.y, surface.mapping, surface.gradient, depth_m);
+	float instability = parcel_breaking_weight(surface.source, surface.hill, surface.displacement.y, surface.unrestricted_mapping, surface.gradient, depth_m);
 	return crest_front_breaking(surface.source, instability);
 }

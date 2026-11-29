@@ -48,7 +48,7 @@ void vertex() {
 
 void fragment() {
 	HillMeshTangents face = HillMeshTangents(original_slopes, original_basis, short_and_area);
-	if (curvature_mode != 0) face = hill_mesh_tangents(physical_xz, broad_slope, projection_data,
+	if (curvature_mode != 0) face = hill_mesh_tangents(physical_xz, mat2(1.0), broad_slope, projection_data,
 			original_slopes, original_basis, short_and_area.xyz, short_and_area.w);
 	if (curvature_mode == 2) face = HillMeshTangents(previous_slopes, previous_basis, previous_short);
 	vec2 q = patch + (UV - 0.5) * patch_m;

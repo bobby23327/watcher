@@ -11,11 +11,11 @@ float parcel_breaking_weight(vec2 source, vec4 hill, float elevation, mat2 mappi
 }
 
 float sample_breaking_surface(vec2 source, float span, float clock, out vec3 displacement,
-		out vec2 gradient, out mat2 mapping, out vec4 hill) {
+		out vec2 gradient, out mat2 mapping, out vec4 hill, out mat2 unrestricted_mapping) {
 	vec4 compression;
 	vec3 short_form;
 	float attenuation = sample_hill_swell_orbits(source, span, clock, displacement, gradient, mapping,
-			compression, short_form, hill);
+			compression, short_form, hill, unrestricted_mapping);
 	apply_local_surface(source, attenuation, clock, mapping, displacement, gradient);
 	return attenuation;
 }

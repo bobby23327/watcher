@@ -50,7 +50,8 @@ varying vec4 short_and_compression;
 #define crest_height mesh_crests.x
 #define local_crest_m mesh_crests.y
 #define crossed_ridge_air mesh_crests.w
-varying vec2 orbital_sweep;
+varying vec4 mesh_orbit;
+#define orbital_sweep mesh_orbit.xy
 varying vec4 drift_and_exposure;
 #define foam_drift drift_and_exposure.xy
 #define ripple_exposure drift_and_exposure.zw
@@ -187,13 +188,14 @@ void vertex() {
 		vec3 displacement;
 		vec2 gradient;
 		vec3 short_form;
-		vec4 band_compression;
 		vec4 band_curvature;
 		mat2 mapping;
 		vec4 hill;
 		vec3 projection;
+		vec2 raw_orbit;
+		mat2 unrestricted_mapping;
 		float attenuation = sample_mesh_hill_orbits(source, span, wave_clock, displacement,
-				gradient, mapping, band_compression, short_form, hill, projection, band_curvature);
+				gradient, mapping, short_form, hill, projection, band_curvature, raw_orbit, unrestricted_mapping);
 		hill_face = hill;
 		offshore_slope_amplitudes *= projection.z;
 		vec2 spectral_gradient = gradient;
@@ -201,16 +203,16 @@ void vertex() {
 		water_position = vec3(source.x, 0.0, source.y) + displacement;
 		vec3 offshore = vertex_height_and_mean_slope(water_position, attenuation);
 		water_position.y = offshore.x;
-		orbital_sweep = displacement.xz;
+		mesh_orbit = vec4(displacement.xz, raw_orbit);
 		foam_drift = transpose(wind_frame(normalize(foam_drift_heading))) * shoal_current(water_position.xz);
 		mat2 to_world_slope = mat2(ocean_world_gradient(mapping, vec2(1, 0)), ocean_world_gradient(mapping, vec2(0, 1)));
 		mesh_short = vec4(to_world_slope * short_form.xy, short_form.z, dot(band_curvature, CREST_CURVATURE_BAND_WEIGHT));
 		mesh_slopes.zw = to_world_slope * gradient + offshore.yz;
 		mesh_slopes.xy = to_world_slope * (gradient - hill.yz);
 		mesh_inverse_map = vec4(to_world_slope[0], to_world_slope[1]);
-		mesh_crests.z = 1.0 - determinant(mapping);
+		mesh_crests.z = 1.0 - determinant(unrestricted_mapping);
 		hill_projection = vec4(to_world_slope * (gradient - spectral_gradient) + offshore.yz, projection.xy);
-		crossed_ridge_air = crossed_ridge_scatter(mapping);
+		crossed_ridge_air = crossed_ridge_scatter(unrestricted_mapping);
 		crest_height = (displacement.y - hill.x) / max(0.001, wave_scale);
 		VERTEX = water_position;
 		world_surface = (MODEL_MATRIX * vec4(water_position, 1.0)).xyz;
@@ -916,9 +918,18 @@ mat2 ocean_projected_footprint(vec3 view_position, mat3 view_to_coast, mat4 proj
 	return mat2(pixel.x * (right.xz - right.y * horizontal), pixel.y * (up.y * horizontal - up.xz));
 }
 
-void fragment() {
-	HillMeshTangents face_geom = hill_mesh_tangents(water_position.xz, hill_face.yz, hill_projection,
+HillMeshTangents ocean_mesh_tangents() {
+	mat2 response = mat2(1.0);
+	if (hill_surface_active && hill_projection.z != 0.0) {
+		OceanOrbitLimit limit = ocean_orbit_limit(water_position.xz - orbital_sweep, mesh_orbit.zw);
+		response = ocean_orbit_transport(limit, mesh_orbit.zw);
+	}
+	return hill_mesh_tangents(water_position.xz, response, hill_face.yz, hill_projection,
 			mesh_slopes, mesh_inverse_map, mesh_short.xyz, mesh_crests.z);
+}
+
+void fragment() {
+	HillMeshTangents face_geom = ocean_mesh_tangents();
 	face_slopes = face_geom.slopes;
 	inverse_surface_map = face_geom.inverse_map;
 	short_and_compression = face_geom.short_and_compression;

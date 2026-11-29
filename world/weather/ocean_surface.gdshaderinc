@@ -1,5 +1,6 @@
 #include "res://world/weather/mesh_fft_sampling.gdshaderinc"
 #include "res://world/weather/hills/ocean_hill_coupling.gdshaderinc"
+#include "res://world/weather/swell_orbit_limit.gdshaderinc"
 
 #include "res://world/weather/coast_frame.gdshaderinc"
 #include "res://world/weather/tide_pools.gdshaderinc"
@@ -67,6 +68,12 @@ vec3 tide_mean_surface(vec2 surface_xz, float attenuation) {
 	return vec3(mix(u_WaveEnvelope, u_TideLevel + mean.x, attenuation), mean.yz * attenuation);
 }
 
+vec3 limit_coupled_orbit(vec2 source, vec3 wave) {
+	wave = ocean_hill_orbit(source, wave);
+	wave.xz *= ocean_orbit_limit(source, wave.xz).scale;
+	return wave;
+}
+
 float sample_hill_fft_input(vec2 source, float span, float clock,
 		out vec3 displacement, out vec2 gradient, out mat2 mapping, out vec4 compression, out vec3 short_form,
 		out vec4 hill, out HillWaveFrame frame, out vec4 curvature) {
@@ -96,9 +103,10 @@ float sample_hill_fft_input(vec2 source, float span, float clock,
 }
 
 float sample_mesh_hill_orbits(vec2 source, float span, float clock,
-		out vec3 displacement, out vec2 gradient, out mat2 mapping, out vec4 compression, out vec3 short_form,
-		out vec4 hill, out vec3 projection, out vec4 curvature) {
+		out vec3 displacement, out vec2 gradient, out mat2 mapping, out vec3 short_form,
+		out vec4 hill, out vec3 projection, out vec4 curvature, out vec2 raw_orbit, out mat2 unrestricted_mapping) {
 	HillWaveFrame frame;
+	vec4 compression;
 	float attenuation = sample_hill_fft_input(source, span, clock, displacement, gradient, mapping, compression, short_form, hill, frame, curvature);
 	projection = vec3(0.0, 0.0, 1.0);
 	if (hill_surface_active && !hill_macro_only()) {
@@ -107,16 +115,28 @@ float sample_mesh_hill_orbits(vec2 source, float span, float clock,
 		couple_hill_tangents(hill, frame, vec3(0.0), vec3(0.0), displacement, gradient, mapping, short_form);
 		curvature *= projection.z;
 	}
+	raw_orbit = displacement.xz;
+	unrestricted_mapping = mapping;
+	limit_surface_orbit(source, displacement, mapping);
+	return attenuation;
+}
+
+float sample_hill_swell_orbits(vec2 source, float span, float clock,
+		out vec3 displacement, out vec2 gradient, out mat2 mapping, out vec4 compression, out vec3 short_form,
+		out vec4 hill, out mat2 unrestricted_mapping) {
+	HillWaveFrame frame;
+	vec4 curvature;
+	float attenuation = sample_hill_fft_input(source, span, clock, displacement, gradient, mapping, compression, short_form, hill, frame, curvature);
+	if (hill_surface_active && !hill_macro_only()) couple_hill_surface(source, span, hill, frame, displacement, gradient, mapping, short_form);
+	unrestricted_mapping = mapping;
+	limit_surface_orbit(source, displacement, mapping);
 	return attenuation;
 }
 
 float sample_hill_swell_orbits(vec2 source, float span, float clock,
 		out vec3 displacement, out vec2 gradient, out mat2 mapping, out vec4 compression, out vec3 short_form, out vec4 hill) {
-	HillWaveFrame frame;
-	vec4 curvature;
-	float attenuation = sample_hill_fft_input(source, span, clock, displacement, gradient, mapping, compression, short_form, hill, frame, curvature);
-	if (hill_surface_active && !hill_macro_only()) couple_hill_surface(source, span, hill, frame, displacement, gradient, mapping, short_form);
-	return attenuation;
+	mat2 unrestricted_mapping;
+	return sample_hill_swell_orbits(source, span, clock, displacement, gradient, mapping, compression, short_form, hill, unrestricted_mapping);
 }
 
 float sample_swell_orbits_with_short_form(vec2 source, float span, float clock,

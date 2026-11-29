@@ -12,6 +12,10 @@ internal readonly struct OceanSurfaceGrid
     private const float ShelfSlope = 240f;
     private const float HillRampIntervals = 16f, HillHorizonIntervals = 9f, HillCellMeters = 22f;
     private const float TargetEdgePixels = 8f;
+    // In triangle edge units each column changes by less than twice this budget. Below one,
+    // the straight path from the original to the displaced triangle cannot cross zero determinant.
+    private const float OrbitEdgeBudget = 0.45f, OrbitEdgeKnee = 0.30f;
+    private const float OrbitLoadSmoothing = 0.01f;
     private readonly float _coreEnd, _shelfStart, _hillStart, _horizonStart;
     private readonly float _shelfStep, _hillStep, _nearGrowth, _hillGrowth;
     private readonly float _shelfRadius, _hillRadius, _horizonRadius, _tailCurve;
@@ -93,6 +97,29 @@ internal readonly struct OceanSurfaceGrid
         float tail = (Mathf.Min(r, ExtentMeters) - _horizonRadius) / _hillStep;
         float root = Mathf.Sqrt(1f + 4f * _tailCurve * tail);
         return 0.25f * _hillStep * root * (1f + root) * (1f + root);
+    }
+
+    internal Vector2 LimitOrbit(Vector2 relative, Vector2 orbit)
+    {
+        var travel = orbit.Abs();
+        if (travel.X + travel.Y <= (OrbitEdgeKnee - 2f * OrbitLoadSmoothing) * CellMeters) return orbit;
+        var edges = new Vector2(InwardEdgeMeters(relative.X), InwardEdgeMeters(relative.Y));
+        var cells = travel / edges;
+        const float smoothingSquared = OrbitLoadSmoothing * OrbitLoadSmoothing;
+        float load = Mathf.Sqrt(cells.X * cells.X + smoothingSquared) + Mathf.Sqrt(cells.Y * cells.Y + smoothingSquared);
+        if (load <= OrbitEdgeKnee) return orbit;
+        const float shoulder = OrbitEdgeBudget - OrbitEdgeKnee;
+        float response = shoulder / (load - OrbitEdgeKnee + shoulder);
+        return orbit * ((OrbitEdgeBudget - shoulder * response) / load);
+    }
+
+    private float InwardEdgeMeters(float coordinate)
+    {
+        float radius = Mathf.Abs(coordinate);
+        if (radius <= CoreRadius) return CellMeters;
+        // With outward-growing spacing, the pitch at this vertex bounds the inward edge from above.
+        // Stepping back by it reaches a pitch no greater than either incident edge.
+        return SpanAtRadius(Mathf.Max(0f, radius - SpanAtRadius(radius)));
     }
 
     private float HillRampStep(float radius) => _shelfStep + _hillGrowth * (radius - _shelfRadius);

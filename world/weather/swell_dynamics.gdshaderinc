@@ -70,15 +70,25 @@ float swell_grid_span(float u) {
 	return grid.steps.y * (1.0 + v) / (scale * scale * scale);
 }
 
+vec2 swell_ramp_pitch(float distance_m, float step_m, float growth) {
+	float pitch = sqrt(step_m * step_m + 2.0 * growth * distance_m);
+	return vec2(pitch, growth / pitch);
+}
+
+vec2 swell_grid_pitch_at_radius(float r, SwellGridProfile grid) {
+	if (r <= grid.radii.x) return vec2(swell_grid_cell_m, 0.0);
+	if (r < grid.radii.y) return swell_ramp_pitch(r - grid.radii.x, swell_grid_cell_m, grid.steps.z);
+	if (r < grid.radii.z) return vec2(grid.steps.x + grid.steps.w * (r - grid.radii.y), grid.steps.w);
+	if (r <= grid.radii.w) return vec2(grid.steps.y, 0.0);
+	float tail = (min(r, SWELL_GRID_EXTENT_M) - grid.radii.w) / grid.steps.y;
+	float curve = swell_horizon_curve(grid);
+	float root = sqrt(1.0 + 4.0 * curve * tail);
+	float pitch = 0.25 * grid.steps.y * root * (1.0 + root) * (1.0 + root);
+	float growth = r < SWELL_GRID_EXTENT_M ? 0.5 * curve * (1.0 + root) * (1.0 + 3.0 * root) / root : 0.0;
+	return vec2(pitch, growth);
+}
+
 float swell_grid_span_at(vec2 p) {
 	vec2 relative = abs(p - voyage_grid_center);
-	float r = max(relative.x, relative.y);
-	SwellGridProfile grid = swell_grid_profile();
-	if (r <= grid.radii.x) return swell_grid_cell_m;
-	if (r < grid.radii.y) return sqrt(swell_grid_cell_m * swell_grid_cell_m + 2.0 * grid.steps.z * (r - grid.radii.x));
-	if (r < grid.radii.z) return grid.steps.x + grid.steps.w * (r - grid.radii.y);
-	if (r <= grid.radii.w) return grid.steps.y;
-	float tail = (min(r, SWELL_GRID_EXTENT_M) - grid.radii.w) / grid.steps.y;
-	float root = sqrt(1.0 + 4.0 * swell_horizon_curve(grid) * tail);
-	return 0.25 * grid.steps.y * root * (1.0 + root) * (1.0 + root);
+	return swell_grid_pitch_at_radius(max(relative.x, relative.y), swell_grid_profile()).x;
 }

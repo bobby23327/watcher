@@ -683,8 +683,8 @@ public partial class Ocean : MeshInstance3D, IEnvironmentPlayback, IDriftSea, IS
     private Vector3 CrestParcelDisplacement(Vector2 source, float span)
     {
         float attenuation = _pools.Attenuation(source);
-        var wave = SurfaceDisplacement(source, span, attenuation, out var hill);
-        var point = source + Xz(wave);
+        var wave = UnrestrictedSurfaceDisplacement(source, span, attenuation, out var hill);
+        var point = source + Xz(LimitSurfaceOrbit(source, wave));
         float mean = Mathf.Lerp(WaveEnvelope, MeanLocalHeight(point), attenuation);
         float height = _backwash.ResolveHeight(point, IncidentParcelHeight(point, wave.Y, attenuation)) - mean - hill.X;
         // Crest tracking expresses orbit in spectral units and tests local breaking above the broad hill.
@@ -694,7 +694,7 @@ public partial class Ocean : MeshInstance3D, IEnvironmentPlayback, IDriftSea, IS
 
     private float SignedGridParameter(float position) => Mathf.Sign(position) * _grid.Parameter(Mathf.Abs(position));
 
-    private Vector3 GridVertex(Vector2I index)
+    internal Vector3 GridVertex(Vector2I index)
     {
         Vector2 uv = (Vector2)index / _grid.HalfIntervals - Vector2.One;
         var relative = new Vector2(Mathf.Sign(uv.X) * _grid.Radius(Mathf.Abs(uv.X)),

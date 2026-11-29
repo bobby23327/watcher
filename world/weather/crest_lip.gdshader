@@ -114,13 +114,14 @@ void vertex() {
 	mat2 mapping;
 	float span = swell_grid_span_at(strip.source);
 	vec4 hill;
-	float attenuation = sample_breaking_surface(strip.source, span, wave_clock, displacement, gradient, mapping, hill);
+	mat2 unrestricted_mapping;
+	float attenuation = sample_breaking_surface(strip.source, span, wave_clock, displacement, gradient, mapping, hill, unrestricted_mapping);
 	vec3 point = vec3(strip.source.x, 0.0, strip.source.y) + displacement;
 	vec2 slope = ocean_world_gradient(mapping, gradient);
 	float mean_height = mix(u_WaveEnvelope, u_TideLevel + offshore_height(point.xz), attenuation);
 	vec3 coast_eye = (coast_from_world * vec4(CAMERA_POSITION_WORLD, 1.0)).xyz;
 	float depth_m = coastal_bed_depth_m(point.xz) + mean_height;
-	float unstable = parcel_breaking_weight(strip.source, hill, displacement.y, mapping, gradient, depth_m);
+	float unstable = parcel_breaking_weight(strip.source, hill, displacement.y, unrestricted_mapping, gradient, depth_m);
 	lip_energy = breaking_lip_energy(strip, point, unstable, depth_m, mean_height, coast_eye, INSTANCE_CUSTOM.r);
 	float roll = sin(PI * strip.section);
 	float exposed = lift_lip(strip, mapping, span, roll, lip_energy, point);

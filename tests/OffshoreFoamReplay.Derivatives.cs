@@ -24,8 +24,7 @@ public partial class OffshoreFoamReplay
 
     private const string BirthFragment = """
             void fragment() {
-                HillMeshTangents face = hill_mesh_tangents(water_position.xz, hill_face.yz, hill_projection,
-                        mesh_slopes, mesh_inverse_map, mesh_short.xyz, mesh_crests.z);
+                HillMeshTangents face = ocean_mesh_tangents();
                 if (!FRONT_FACING) discard;
                 float shelf;
                 vec3 sounding = water_sounding(water_position.xz, shelf);

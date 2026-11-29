@@ -61,7 +61,13 @@ public partial class SeaViewMediumRenderTest : AsyncSceneTest
     {
         int fragment = source.IndexOf("\nvoid fragment() {", StringComparison.Ordinal);
         if (fragment < 0) throw new InvalidOperationException("Missing production sea fragment.");
-        return source[..fragment] + """
+        const string MeshPosition = "VERTEX = water_position;";
+        string vertices = source[..fragment];
+        if (!vertices.Contains(MeshPosition, StringComparison.Ordinal))
+            throw new InvalidOperationException("Missing production sea vertex placement.");
+        // Reintroduce folded geometry in the fixture to isolate the separate view-medium filter.
+        vertices = vertices.Replace(MeshPosition, "water_position.xz += mesh_orbit.zw - mesh_orbit.xy; " + MeshPosition);
+        return vertices + """
             void fragment() {
                 if (hidden_by_view_medium(CAMERA_POSITION_WORLD, SCREEN_UV, FRONT_FACING)) discard;
                 ALBEDO = vec3(0.0);
