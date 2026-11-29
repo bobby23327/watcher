@@ -75,6 +75,8 @@ internal static class VoyageSnapshotValidation
         ValidateTransform(player.Position, player.Yaw, player.Velocity);
         if (!float.IsFinite(player.Pitch) || MathF.Abs(player.Pitch) > MathF.PI / 2)
             throw new InvalidDataException("The saved player pitch is outside the vertical look range.");
+        if (player.DeckFeet is { } feet && (player.Driving || !SurveyBoat.IsDeckContactOffset(feet.LocalPosition)))
+            throw new InvalidDataException("The saved deck feet require an on-foot player within reach of the hull.");
     }
 
     private static void ValidateBoat(VoyageBoatState boat)
@@ -115,10 +117,12 @@ internal static class VoyageSnapshotValidation
     private static void ValidateEnvironment(VoyageEnvironmentState environment)
     {
         if (!double.IsFinite(environment.MinuteOfDay) || environment.MinuteOfDay < 0 ||
-            environment.MinuteOfDay >= MinutesPerDay || environment.WeatherPreset < 0 ||
-            !double.IsFinite(environment.PlaybackSeconds) || environment.PlaybackSeconds < 0 ||
-            !float.IsFinite(environment.WaveSeconds) || environment.WaveSeconds < 0)
+            environment.MinuteOfDay >= MinutesPerDay || environment.WeatherPreset < 0)
             throw new InvalidDataException("The saved environment time or weather is invalid.");
+        if (!IslandClock.SupportsPlaybackSeconds(environment.PlaybackSeconds))
+            throw new InvalidDataException("The saved environment clock cannot be represented by the animation shader clock.");
+        if (!Ocean.SupportsVoyageWaveTime(environment.WaveSeconds))
+            throw new InvalidDataException("The saved wave clock is outside the FFT time range.");
         if (environment.StoryTime is { } story &&
             (!double.IsFinite(story.MinuteOfDay) || story.MinuteOfDay < 0 || story.MinuteOfDay >= MinutesPerDay ||
              !double.IsFinite(story.LunarPhase) || story.LunarPhase < 0 || story.LunarPhase >= Math.Tau))

@@ -23,6 +23,7 @@ public partial class SurveyBoat : RigidBody3D
     private const float MinimumAnchorScope = 3f;
     private const float AnchorScopeRatio = 1.8f;
     private const float MaximumAnchoringSpeed = 0.7f;
+    private const float AnchorSoundingSpacing = 0.5f;
     private const float RudderResponse = 16f;
 
     private Func<Vector2, BoatWater> _sample;
@@ -99,8 +100,10 @@ public partial class SurveyBoat : RigidBody3D
         _spraySurfaceHeight = spraySurfaceHeight ?? _surfaceHeight;
     }
 
-    internal bool WithinDeckContactRange(Vector3 position) =>
-        position.DistanceSquaredTo(GlobalPosition) <= DeckContactSearchMeters * DeckContactSearchMeters;
+    internal static bool IsDeckContactOffset(Vector3 offset) =>
+        offset.LengthSquared() <= DeckContactSearchMeters * DeckContactSearchMeters;
+
+    internal bool WithinDeckContactRange(Vector3 position) => IsDeckContactOffset(position - GlobalPosition);
 
     private void UpdateCollisionSweep(CharacterBody3D walker)
     {
@@ -258,9 +261,7 @@ public partial class SurveyBoat : RigidBody3D
         foreach (var local in _soundingPoints)
         {
             var sounding = hullCenter + across * local.X - forward * (local.Y - centerZ);
-            float depth = _soundDepth(sounding);
-            if (!float.IsFinite(depth)) throw new InvalidOperationException("Hull soundings must be finite.");
-            shallowest = Mathf.Min(shallowest, depth);
+            shallowest = Mathf.Min(shallowest, SoundingDepth(sounding));
         }
         return shallowest;
     }
@@ -281,9 +282,9 @@ public partial class SurveyBoat : RigidBody3D
         }
         if (VelocityXZ.LengthSquared() > MaximumAnchoringSpeed * MaximumAnchoringSpeed) return false;
         var at = Xz(GlobalPosition);
-        var water = Sample(at);
-        if (water.Depth is < DraftWithClearance or > MaximumAnchorDepth) return false;
-        float scope = Mathf.Max(MinimumAnchorScope, water.Depth * AnchorScopeRatio);
+        float depth = SoundingDepth(at);
+        if (depth is < DraftWithClearance or > MaximumAnchorDepth) return false;
+        float scope = Mathf.Max(MinimumAnchorScope, depth * AnchorScopeRatio);
         if (!HasSwingRoom(at, scope)) return false;
         Mooring = BoatMooring.Anchored;
         AnchorXZ = at;
@@ -293,11 +294,31 @@ public partial class SurveyBoat : RigidBody3D
 
     private bool HasSwingRoom(Vector2 at, float scope)
     {
+        // Translation by the chain scope and rotation of the hull can reach this disk in any direction.
         float reach = scope + _hullSoundingRadius;
-        return Sample(at + Vector2.Right * reach).Depth >= DraftWithClearance
-            && Sample(at + Vector2.Left * reach).Depth >= DraftWithClearance
-            && Sample(at + Vector2.Up * reach).Depth >= DraftWithClearance
-            && Sample(at + Vector2.Down * reach).Depth >= DraftWithClearance;
+        int rings = Mathf.CeilToInt(reach / AnchorSoundingSpacing);
+        for (int i = rings; i > 0; i--)
+            if (!IsSwingRingClear(at, reach * i / rings)) return false;
+        return true;
+    }
+
+    private bool IsSwingRingClear(Vector2 at, float radius)
+    {
+        int samples = Mathf.CeilToInt(Mathf.Tau * radius / AnchorSoundingSpacing);
+        for (int i = 0; i < samples; i++)
+        {
+            var offset = Vector2.FromAngle(Mathf.Tau * i / samples) * radius;
+            if (SoundingDepth(at + offset) < DraftWithClearance) return false;
+        }
+        return true;
+    }
+
+    private float SoundingDepth(Vector2 at)
+    {
+        var sound = _soundDepth ?? throw new InvalidOperationException("Configure the boat with the shared water sampler before sailing.");
+        float depth = sound(at);
+        if (!float.IsFinite(depth)) throw new InvalidOperationException($"The boat requires a finite sounding at {at}.");
+        return depth;
     }
 
     public void Tie(Vector3 position, float yaw) =>

@@ -104,12 +104,24 @@ internal sealed partial class VoyageRuntime
         _ => throw new ArgumentOutOfRangeException(nameof(status)),
     };
 
-    private VoyageSnapshot CreateSnapshot()
+    private VoyageSnapshot CreateSnapshot() =>
+        new(CapturePlayer(), CaptureBoat(), _lastBerth.Id, CaptureEnvironment(), VoyageJournalState.Capture(_investigation));
+
+    private VoyagePlayerState CapturePlayer()
     {
-        var playerVelocity = _player.Piloting || _player.IsDebugFlying ? Vector3.Zero : _player.Velocity;
-        var player = new VoyagePlayerState(SavePosition(_player.GlobalPosition), _player.VoyageYaw,
-            _player.VoyagePitch, new(playerVelocity.X, playerVelocity.Y, playerVelocity.Z), _player.Piloting);
-        return new(player, CaptureBoat(), _lastBerth.Id, CaptureEnvironment(), VoyageJournalState.Capture(_investigation));
+        bool piloting = _player.Piloting;
+        bool flying = _player.IsDebugFlying;
+        var position = _player.GlobalPosition;
+        var velocity = piloting || flying ? Vector3.Zero : _player.Velocity;
+        VoyageDeckFeet? deckFeet = null;
+        if (!piloting && !flying && _player.CurrentMedium == SurveyWalker.Medium.Land &&
+            (Near(_boat.DeckExit.GlobalPosition, DeckArrivalTolerance) || StandsOnBoat()))
+        {
+            var local = _boat.ToLocal(position);
+            deckFeet = new(local.X, local.Y, local.Z);
+        }
+        return new(SavePosition(position), _player.VoyageYaw, _player.VoyagePitch,
+            new(velocity.X, velocity.Y, velocity.Z), piloting, deckFeet);
     }
 
     private VoyageBoatState CaptureBoat()
@@ -180,9 +192,9 @@ internal sealed partial class VoyageRuntime
 
     private string PlacementBlockReason()
     {
-        var target = _pending.Snapshot.Player.Position;
-        if (!_station.CanApproach(Local(target))) return "正在载入巡视区域…";
-        string reason = _stream.BlockedReason(Xz(target));
+        var target = PlacementFocus(_pending.Snapshot);
+        if (!_station.CanApproach(target)) return "正在载入巡视区域…";
+        string reason = _stream.BlockedReason(_frame.ChartPoint(Xz(target)));
         return string.IsNullOrWhiteSpace(reason) ? "安全泊位的落脚处受阻" : reason;
     }
 
@@ -235,10 +247,11 @@ internal sealed partial class VoyageRuntime
     private bool AdvancePlacement(float delta)
     {
         if (_pending == null) return false;
-        var target = _pending.Snapshot.Player.Position;
-        RebaseNear(Local(target));
-        var feet = Local(target);
-        var focus = Xz(target);
+        var target = PlacementFocus(_pending.Snapshot);
+        var chartTarget = _frame.ChartPosition(target);
+        var focus = _frame.ChartPoint(Xz(target));
+        RebaseNear(target);
+        var feet = _frame.LocalPosition(chartTarget);
         _stream.Tick(focus, focus, WantsHorizon(focus, feet.Y));
         if (_station.CanApproach(feet) && _stream.RequiredReady(focus))
         {
@@ -249,16 +262,47 @@ internal sealed partial class VoyageRuntime
         return true;
     }
 
+    private Vector3 PlacementFocus(VoyageSnapshot snapshot)
+    {
+        if (snapshot.Player.DeckFeet is { } feet) return FindBoatLanding(snapshot.Boat) * feet.LocalPosition;
+        if (snapshot.Player.Driving) return FindBoatLanding(snapshot.Boat).Origin;
+        return Local(snapshot.Player.Position);
+    }
+
     private void CompletePlacement()
     {
         var placement = _pending;
         var snapshot = placement.Snapshot;
-        var feet = Local(snapshot.Player.Position);
-        if (!snapshot.Player.Driving && !_player.HasStandingRoom(feet))
+        var hull = FindBoatLanding(snapshot.Boat);
+        var deckFeet = snapshot.Player.DeckFeet;
+        var feet = deckFeet is { } deck ? hull * deck.LocalPosition : Local(snapshot.Player.Position);
+        bool hasRoom = snapshot.Player.Driving
+            || (deckFeet.HasValue ? HasDeckStandingRoom(hull, feet) : _player.HasStandingRoom(feet));
+        if (!hasRoom)
         {
             HandleBlockedPlacement(placement);
             return;
         }
+        CommitPlacement(placement, hull, feet);
+    }
+
+    private bool HasDeckStandingRoom(Transform3D hull, Vector3 feet)
+    {
+        // The clearance query includes the hull. Keep the departure's mooring and velocities until landing succeeds.
+        var previous = _boat.GlobalTransform;
+        _boat.GlobalTransform = hull;
+        _boat.ForceUpdateTransform();
+        try { return _player.HasStandingRoom(feet); }
+        finally
+        {
+            _boat.GlobalTransform = previous;
+            _boat.ForceUpdateTransform();
+        }
+    }
+
+    private void CommitPlacement(Placement placement, Transform3D hull, Vector3 feet)
+    {
+        var snapshot = placement.Snapshot;
         if (placement.Intent != PlacementIntent.Recovery)
         {
             RestoreEnvironment(snapshot.Environment);
@@ -266,8 +310,8 @@ internal sealed partial class VoyageRuntime
         }
         ReleaseDepartureHull();
         ReturnBoatHook();
-        RestoreBoat(snapshot.Boat);
-        RestorePlayer(snapshot.Player, feet);
+        RestoreBoat(snapshot.Boat, hull);
+        RestorePlayer(snapshot.Player, feet, snapshot.Boat.Yaw);
         if (placement.Intent != PlacementIntent.Resume) _offshoreOpening?.Arrive(Xz(snapshot.Player.Position));
         _lastBerth = VoyageSnapshotValidation.RequireBerth(_chart, snapshot.LastSafeBerthId, "safe berth");
         _pending = null;
@@ -315,28 +359,35 @@ internal sealed partial class VoyageRuntime
         _station.Ocean.RestoreCloudWall(environment.CloudWall);
     }
 
-    private void RestoreBoat(VoyageBoatState state)
+    private Transform3D FindBoatLanding(VoyageBoatState state)
     {
-        _tiedBerth = state.TiedBerthId;
         if (state.Mooring == VoyageSaveMooring.Tied)
         {
-            var berth = VoyageSnapshotValidation.RequireBerth(_chart, _tiedBerth, "tied berth");
-            _boat.Tie(_frame.LocalPosition(berth.Boat), berth.Yaw);
-            return;
+            var berth = VoyageSnapshotValidation.RequireBerth(_chart, state.TiedBerthId, "tied berth");
+            return new(new Basis(Vector3.Up, berth.Yaw), _frame.LocalPosition(berth.Boat));
         }
-        var anchor = new Vector2((float)(state.AnchorX - _frame.Origin.X), (float)(state.AnchorZ - _frame.Origin.Y));
         Vector3 position = Local(state.Position);
         Vector2 safe = _boundary.Constrain(Xz(state.Position), BoundaryFallbackInset);
         position.X = safe.X - _frame.Origin.X;
         position.Z = safe.Y - _frame.Origin.Y;
-        if (state.Motion is { } motion)
+        var basis = state.Motion is { } motion
+            ? Basis.FromEuler(new(motion.Pitch, state.Yaw, motion.Roll))
+            : new Basis(Vector3.Up, state.Yaw);
+        return new(basis, position);
+    }
+
+    private void RestoreBoat(VoyageBoatState state, Transform3D hull)
+    {
+        _tiedBerth = state.TiedBerthId;
+        if (state.Mooring == VoyageSaveMooring.Tied)
         {
-            var basis = Basis.FromEuler(new(motion.Pitch, state.Yaw, motion.Roll));
-            var spin = motion.AngularVelocity;
-            _boat.PlaceHull(new(basis, position), new(state.Velocity.X, state.Velocity.Y, state.Velocity.Z),
-                new(spin.X, spin.Y, spin.Z), FromSaveMooring(state.Mooring), anchor, state.AnchorLength);
+            _boat.PlaceHull(hull, Vector3.Zero, Vector3.Zero, BoatMooring.Tied, Xz(hull.Origin), 0f);
+            return;
         }
-        else _boat.Place(position, state.Yaw, new(state.Velocity.X, state.Velocity.Z),
+        var anchor = new Vector2((float)(state.AnchorX - _frame.Origin.X), (float)(state.AnchorZ - _frame.Origin.Y));
+        var velocity = state.Velocity;
+        var spin = state.Motion?.AngularVelocity ?? default;
+        _boat.PlaceHull(hull, new(velocity.X, state.Motion == null ? 0f : velocity.Y, velocity.Z), new(spin.X, spin.Y, spin.Z),
             FromSaveMooring(state.Mooring), anchor, state.AnchorLength);
         if (state.BuoyMooring is { } tether)
         {
@@ -345,12 +396,24 @@ internal sealed partial class VoyageRuntime
         }
     }
 
-    private void RestorePlayer(VoyagePlayerState state, Vector3 feet)
+    private void RestorePlayer(VoyagePlayerState state, Vector3 feet, float savedHullYaw)
     {
         // Placement samples the water immediately, before the next camera update can move the mesh.
         Sea.CenterVoyageGridAt(Xz(state.Driving ? _boat.Seat.GlobalPosition : feet));
-        if (state.Driving) _player.TakeHelm(_boat.Seat, state.Yaw, state.Pitch);
-        else _player.PlaceVoyager(feet, state.Yaw, state.Pitch, new(state.Velocity.X, state.Velocity.Y, state.Velocity.Z));
+        if (state.Driving)
+        {
+            _player.TakeHelm(_boat.Seat, state.Yaw, state.Pitch);
+            return;
+        }
+        float yaw = state.Yaw;
+        var velocity = new Vector3(state.Velocity.X, state.Velocity.Y, state.Velocity.Z);
+        if (state.DeckFeet != null)
+        {
+            float turn = Mathf.AngleDifference(savedHullYaw, _boat.GlobalRotation.Y);
+            yaw += turn;
+            velocity = velocity.Rotated(Vector3.Up, turn);
+        }
+        _player.PlaceVoyager(feet, yaw, state.Pitch, velocity);
     }
 
     private VoyageSavePosition SavePosition(Vector3 local)

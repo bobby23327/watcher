@@ -22,7 +22,7 @@ public partial class SurveyBoatTest : SceneTree
     private float _wavePhase;
     private float? _sideFront;
     private int _waterSamples;
-    private enum Seabed { OpenWater, Shore, IsolatedShoal }
+    private enum Seabed { OpenWater, Shore, IsolatedShoal, AnchorShoal }
     private Seabed _seabed;
 
     public override void _Initialize() => CallDeferred(MethodName.Run);
@@ -45,6 +45,7 @@ public partial class SurveyBoatTest : SceneTree
             await VerifyHullShell();
             await VerifyShoal();
             await VerifyAnchor();
+            VerifyChartedAnchorClearance();
             await VerifyDetachedDrift();
             await VerifyDeck();
             _boat.QueueFree();
@@ -84,6 +85,7 @@ public partial class SurveyBoatTest : SceneTree
         {
             Seabed.Shore => point.Y < 10f,
             Seabed.IsolatedShoal => point.X is > 0.65f and < 1.10f && point.Y is > 9.5f and < 10f,
+            Seabed.AnchorShoal => point.DistanceSquaredTo(new(2.3f, -26f)) < 0.16f,
             _ => false,
         }) ? 0.15f : 6f;
 
@@ -280,6 +282,9 @@ public partial class SurveyBoatTest : SceneTree
         _seabed = Seabed.Shore;
         Place(new Vector3(0f, 0f, 24.70f));
         Require(!_boat.TryAnchor(), "the larger hull needs clearance throughout its anchor swing");
+        _seabed = Seabed.AnchorShoal;
+        Place(new Vector3(0f, 0f, -28f));
+        Require(!_boat.TryAnchor(), "a submerged obstruction inside the swing disk prevents anchoring");
         _seabed = Seabed.OpenWater;
         Place(new Vector3(0f, 0f, -28f));
         _flow = new Vector2(0.55f, 0f);
@@ -293,6 +298,29 @@ public partial class SurveyBoatTest : SceneTree
         Require(_boat.AnchorXZ.IsEqualApprox(anchor + delta), "anchor rebase");
         Require(_boat.TryAnchor() && _boat.Mooring == BoatMooring.Free, "anchor raised");
         _flow = Vector2.Zero;
+    }
+
+    private void VerifyChartedAnchorClearance()
+    {
+        var chart = VoyageChart.Load();
+        var boat = GD.Load<PackedScene>(BoatScene).Instantiate<SurveyBoat>();
+        Root.AddChild(boat);
+        const float RisingTideMeters = 0.70f;
+        float tide = 0f;
+        float DepthAt(Vector2 point) => chart.DestinationDepth(point) + tide;
+        boat.Configure(point => new(0f, DepthAt(point), Vector2.Zero, Vector2.Zero), DepthAt);
+        var diagonalShoal = new Vector3(134.7171f, 0f, 1577.4452f);
+        const float EncounterYaw = -Mathf.Pi / 8f;
+        boat.Place(diagonalShoal, EncounterYaw, Vector2.Zero, BoatMooring.Free, Vector2.Zero, 0f);
+        Require(!boat.TryAnchor(), "the diagonal Kittiwake shoal prevents anchoring at mean tide");
+        tide = RisingTideMeters;
+        Require(boat.TryAnchor(), "rising tide clears the same shoal throughout the swing");
+
+        tide = 0f;
+        var safeApproach = new Vector3(5.8f, 0f, 1508f);
+        boat.Place(safeApproach, 0f, Vector2.Zero, BoatMooring.Free, Vector2.Zero, 0f);
+        Require(boat.TryAnchor(), "the charted Kittiwake approach retains a usable anchorage");
+        boat.QueueFree();
     }
 
     private async Task VerifyDeck()

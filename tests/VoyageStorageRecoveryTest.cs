@@ -9,7 +9,7 @@ public partial class VoyageStorageRecoveryTest : AsyncSceneTest
 {
     private const int CurrentVersion = (int)VoyageCoastRevision.WindowWatch;
     private const int FutureVersion = CurrentVersion + 1;
-    private const int FutureSchema = VoyageStorage.InvestigationSchemaVersion + 1;
+    private const int FutureSchema = VoyageStorage.DeckSchemaVersion + 1;
     private const int UnsupportedVersion = 0;
     private const int OversizedTextLength = 65 * 1024;
     private const string Truncated = "{{\"version\":{0},\"snapshot\":{{";
@@ -28,15 +28,19 @@ public partial class VoyageStorageRecoveryTest : AsyncSceneTest
         try
         {
             CreateFixtures();
+            CheckClockRanges();
             CheckCloudWallStorage();
             CheckHillStorage();
             CheckHullMotionStorage();
             CheckHillSwellStorage();
             CheckJournalStorage();
+            CheckDeckStorage();
             CheckMissingAndCorruptFiles();
             CheckChartFailures();
             CheckLockedFiles();
             CheckVersions();
+            CheckOverflowingVersion("version");
+            CheckOverflowingVersion("schemaVersion");
             CheckOversizedKnownVersions();
             CheckOversizedUnknownVersion();
             CheckInterruptedWrite();
@@ -68,6 +72,40 @@ public partial class VoyageStorageRecoveryTest : AsyncSceneTest
         Require(loaded.Status == VoyageLoadStatus.Loaded && loaded.Source == VoyageSaveSource.Primary && loaded.Snapshot == _primary,
             "An available primary did not take precedence over the backup.");
         Require(_backupJson != _primaryJson, "Saving a valid primary did not rotate its predecessor.");
+    }
+
+    private void CheckClockRanges()
+    {
+        const float FirstUnsupportedWaveSeconds = 178_956_976f;
+        const double UnsupportedPlaybackSeconds = 1e100;
+        var environment = _primary.Environment;
+        CheckClockRange("waveSeconds", FirstUnsupportedWaveSeconds, environment with
+        {
+            WaveSeconds = MathF.BitDecrement(FirstUnsupportedWaveSeconds),
+        }, environment with { WaveSeconds = FirstUnsupportedWaveSeconds }, "wave clock");
+        CheckClockRange("playbackSeconds", UnsupportedPlaybackSeconds, environment with
+        {
+            PlaybackSeconds = float.MaxValue,
+        }, environment with { PlaybackSeconds = UnsupportedPlaybackSeconds }, "environment clock");
+    }
+
+    private void CheckClockRange(string field, double invalidSeconds, VoyageEnvironmentState supported,
+        VoyageEnvironmentState unsupported, string reason)
+    {
+        RestoreFiles();
+        var nearLimit = _primary with { Environment = supported };
+        _storage.Save(nearLimit);
+        Require(_storage.Load().Snapshot == nearLimit, $"The supported {reason} did not round-trip.");
+
+        RestoreFiles();
+        var envelope = ParsePrimary();
+        envelope["snapshot"]["environment"][field] = invalidSeconds;
+        File.WriteAllText(_path, envelope.ToJsonString());
+        RequireBackup(reason);
+        RequireThrows<InvalidDataException>(() => _storage.Save(_primary with { Environment = unsupported }),
+            $"An out-of-range {reason} was written.");
+        _storage.Save(_primary);
+        RequireOriginalFiles();
     }
 
     private void CheckMissingAndCorruptFiles()
@@ -178,6 +216,73 @@ public partial class VoyageStorageRecoveryTest : AsyncSceneTest
         var unavailable = _storage.Load();
         Require(unavailable.Status == VoyageLoadStatus.FutureVersion && unavailable.Source == VoyageSaveSource.Backup &&
             unavailable.Version == FutureSchema, "A newer schema was reported as corrupt.");
+    }
+
+    private void CheckOverflowingVersion(string field)
+    {
+        const string BeyondInt64 = "9223372036854775808";
+        RestoreFiles();
+        var envelope = ParsePrimary();
+        envelope[field] = JsonNode.Parse(BeyondInt64);
+        string newer = envelope.ToJsonString();
+        File.WriteAllText(_path, newer);
+        RequireThrows<VoyageProtectedSaveException>(() => _storage.Save(_primary),
+            $"The writer did not report a protected primary with overflowing {field}.");
+        Require(File.ReadAllText(_path) == newer && File.ReadAllText(BackupPath) == _backupJson,
+            $"Saving changed the protected primary with overflowing {field} or its backup.");
+        RequireBackup("written by a newer version");
+
+        RestoreFiles();
+        File.WriteAllText(BackupPath, newer);
+        _storage.Save(_backup);
+        Require(File.ReadAllText(BackupPath) == newer && _storage.Load().Snapshot == _backup,
+            $"Saving could not write the new primary while retaining the backup with overflowing {field}.");
+        File.Delete(_path);
+        var loaded = _storage.Load();
+        Require(loaded.Status == VoyageLoadStatus.FutureVersion && loaded.Source == VoyageSaveSource.Backup && loaded.Version == null,
+            $"An overflowing {field} was not reported as a newer backup with an unrepresentable version.");
+    }
+
+    private void CheckDeckStorage()
+    {
+        var wall = new VoyageCloudWallState(234f, -6000, 8f, -729, 12.5, 45);
+        var feet = new VoyageDeckFeet(0.2f, 0.46f, 1.56f);
+        var onDeck = _primary with
+        {
+            Player = _primary.Player with { DeckFeet = feet },
+            Environment = _primary.Environment with { CloudWall = wall },
+        };
+        CheckDeckEnvelope(onDeck, VoyageStorage.CloudWallFormationSchemaVersion);
+        string valid = File.ReadAllText(_path);
+        RestoreFiles();
+
+        CheckRejectedDeck(valid, node => node.Remove("schemaVersion"), "deck schema");
+        CheckRejectedDeck(valid, node => node["version"] = (int)VoyageCoastRevision.OriginalWatch, "coast revision");
+        CheckRejectedDeck(valid, node => node["snapshot"]["player"].AsObject().Remove("deckFeet"), "deck schema");
+        CheckRejectedDeck(valid, node => node["snapshot"]["player"]["deckFeet"]["x"] = 75, "deck feet");
+        CheckRejectedDeck(valid, node => node["baseSchemaVersion"] = VoyageStorage.CloudWallSchemaVersion, "recorded weather");
+        RequireThrows<InvalidDataException>(() => _storage.Save(onDeck with { Player = onDeck.Player with { Driving = true } }),
+            "A pilot was saved with on-foot deck contact.");
+        RestoreFiles();
+    }
+
+    private void CheckDeckEnvelope(VoyageSnapshot snapshot, int? baseSchema, int? environmentSchema = null)
+    {
+        RestoreFiles();
+        _storage.Save(snapshot);
+        var envelope = JsonNode.Parse(File.ReadAllText(_path)).AsObject();
+        Require((int)envelope["schemaVersion"] == VoyageStorage.DeckSchemaVersion &&
+            envelope.TryGetPropertyValue("baseSchemaVersion", out var recordedBase) && recordedBase?.GetValue<int>() == baseSchema &&
+            envelope["environmentSchema"]?.GetValue<int>() == environmentSchema && _storage.Load().Snapshot == snapshot,
+            $"Deck feet did not round-trip with base schema {baseSchema} and weather schema {environmentSchema}.");
+    }
+
+    private void CheckRejectedDeck(string valid, Action<JsonObject> alter, string reason)
+    {
+        var envelope = JsonNode.Parse(valid).AsObject();
+        alter(envelope);
+        File.WriteAllText(_path, envelope.ToJsonString());
+        RequireBackup(reason);
     }
 
     private void CheckOversizedKnownVersions()

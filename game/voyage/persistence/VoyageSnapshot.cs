@@ -1,4 +1,5 @@
 #nullable enable
+using Godot;
 using System.Text.Json.Serialization;
 
 public readonly record struct VoyageSavePosition(
@@ -11,6 +12,14 @@ public readonly record struct VoyageSaveVelocity(
     [property: JsonRequired] float Y,
     [property: JsonRequired] float Z);
 
+public readonly record struct VoyageDeckFeet(
+    [property: JsonRequired] float X,
+    [property: JsonRequired] float Y,
+    [property: JsonRequired] float Z)
+{
+    internal Vector3 LocalPosition => new(X, Y, Z);
+}
+
 public enum VoyageSaveMooring { Free, Anchored, Tied, TiedToBuoy }
 
 public sealed record VoyagePlayerState(
@@ -18,7 +27,8 @@ public sealed record VoyagePlayerState(
     [property: JsonRequired] float Yaw,
     [property: JsonRequired] float Pitch,
     [property: JsonRequired] VoyageSaveVelocity Velocity,
-    [property: JsonRequired] bool Driving);
+    [property: JsonRequired] bool Driving,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] VoyageDeckFeet? DeckFeet = null);
 
 public sealed record VoyageBoatState(
     [property: JsonRequired] VoyageSavePosition Position,

@@ -21,6 +21,7 @@ public sealed class VoyageStorage
     internal const int HillSwellHullMotionSchemaVersion = 9;
     internal const int BuoyMooringSchemaVersion = 10;
     internal const int InvestigationSchemaVersion = 11;
+    internal const int DeckSchemaVersion = 12;
     private static readonly TimeSpan FileGateTimeout = TimeSpan.FromSeconds(2);
     private static readonly JsonSerializerOptions Format = new()
     {
@@ -158,9 +159,10 @@ public sealed class VoyageStorage
     private static Envelope Wrap(VoyageSnapshot snapshot)
     {
         var header = DescribeBase(snapshot);
-        if (snapshot.Journal == null)
+        if (snapshot.Player.DeckFeet == null && snapshot.Journal == null)
             return new(header.SchemaVersion, WriteVersion, snapshot, header.EnvironmentSchema);
-        return new(InvestigationSchemaVersion, WriteVersion, snapshot, header.EnvironmentSchema,
+        int schema = snapshot.Player.DeckFeet == null ? InvestigationSchemaVersion : DeckSchemaVersion;
+        return new(schema, WriteVersion, snapshot, header.EnvironmentSchema,
             JsonSerializer.SerializeToElement(header.SchemaVersion));
     }
 
@@ -201,20 +203,28 @@ public sealed class VoyageStorage
         bool oversized = bytes.Length > MaximumSaveBytes;
         ReadOnlySpan<byte> json = bytes;
         if (json.StartsWith(Encoding.UTF8.Preamble)) json = json[Encoding.UTF8.Preamble.Length..];
-        try { InspectVersion(json, out version); }
+        bool fromNewerVersion;
+        try { fromNewerVersion = InspectFutureVersion(json, out version); }
         catch (JsonException) when (oversized) { return OversizedCandidate(source, version); }
-        if (version > (int)WriteVersion)
-            return Result(source, VoyageLoadStatus.FutureVersion, version, "Snapshot was written by a newer version.");
+        if (fromNewerVersion)
+            return Result(source, VoyageLoadStatus.FutureVersion, version, version.HasValue
+                ? "Snapshot was written by a newer version."
+                : "Snapshot was written by a newer version outside the supported integer range.");
         if (oversized) return OversizedCandidate(source, version);
         if (version is not { } number)
             throw new InvalidDataException("The voyage snapshot requires an integer version.");
-        if (number != (int)VoyageCoastRevision.OriginalWatch && number != (int)WriteVersion)
-            return Result(source, VoyageLoadStatus.UnsupportedVersion, number, "Unsupported snapshot version.");
+        return DecodeEnvelope(source, json, number);
+    }
+
+    private VoyageLoadResult DecodeEnvelope(VoyageSaveSource source, ReadOnlySpan<byte> json, long version)
+    {
+        if (version != (int)VoyageCoastRevision.OriginalWatch && version != (int)WriteVersion)
+            return Result(source, VoyageLoadStatus.UnsupportedVersion, version, "Unsupported snapshot version.");
         var envelope = JsonSerializer.Deserialize<Envelope>(json, Format);
         if (envelope.SchemaVersion is { } schema && schema is not
             (CloudWallSchemaVersion or CloudWallFormationSchemaVersion or OceanHillSchemaVersion or OceanHillFormationSchemaVersion
                 or HullMotionSchemaVersion or HillSwellSchemaVersion or HillSwellHullMotionSchemaVersion
-                or BuoyMooringSchemaVersion or InvestigationSchemaVersion))
+                or BuoyMooringSchemaVersion or InvestigationSchemaVersion or DeckSchemaVersion))
             return Result(source, VoyageLoadStatus.UnsupportedVersion, schema, "Unsupported snapshot schema.");
         if (envelope.Snapshot == null)
             throw new InvalidDataException("The voyage snapshot body is missing.");
@@ -225,6 +235,14 @@ public sealed class VoyageStorage
 
     private static void ValidateStateHeader(Envelope envelope)
     {
+        bool hasDeckFeet = envelope.Snapshot.Player.DeckFeet != null;
+        if (hasDeckFeet != (envelope.SchemaVersion == DeckSchemaVersion) || (hasDeckFeet && envelope.Version != WriteVersion))
+            throw new InvalidDataException("Saved deck feet require the deck schema and the current coast revision.");
+        if (hasDeckFeet)
+        {
+            ValidateBaseHeader(envelope, "deck");
+            return;
+        }
         if (envelope.SchemaVersion == InvestigationSchemaVersion || IsLegacyInvestigation(envelope))
         {
             ValidateJournalHeader(envelope);
@@ -249,18 +267,23 @@ public sealed class VoyageStorage
 
     private static void ValidateJournalHeader(Envelope envelope)
     {
-        var recordedBase = envelope.BaseSchemaVersion;
         if (envelope.Version != WriteVersion || envelope.Snapshot.Journal == null)
             throw new InvalidDataException("The investigation snapshot requires the current coast revision and a journal.");
+        ValidateBaseHeader(envelope, "investigation");
+    }
+
+    private static void ValidateBaseHeader(Envelope envelope, string feature)
+    {
+        var recordedBase = envelope.BaseSchemaVersion;
         var expected = DescribeBase(envelope.Snapshot);
         int? version = recordedBase.ValueKind switch
         {
             JsonValueKind.Null => null,
             JsonValueKind.Number when recordedBase.TryGetInt32(out int number) => number,
-            _ => throw new InvalidDataException("The investigation snapshot requires a base schema version."),
+            _ => throw new InvalidDataException($"The {feature} snapshot requires a base schema version."),
         };
         if (version != expected.SchemaVersion || envelope.EnvironmentSchema != expected.EnvironmentSchema)
-            throw new InvalidDataException("The investigation snapshot does not match the recorded weather and boat schemas.");
+            throw new InvalidDataException($"The {feature} snapshot does not match the recorded weather and boat schemas.");
     }
 
     private static void ValidateLegacyStateHeader(Envelope envelope)
@@ -305,28 +328,46 @@ public sealed class VoyageStorage
         return bytes;
     }
 
-    private static void InspectVersion(ReadOnlySpan<byte> json, out long? version)
+    private static bool InspectFutureVersion(ReadOnlySpan<byte> json, out long? version)
     {
         version = null;
         // Check the bounded header separately because newer schemas can add fields and exceed the current size limit.
         var reader = new Utf8JsonReader(json, isFinalBlock: false, state: default);
-        if (!reader.Read() || reader.TokenType != JsonTokenType.StartObject) return;
+        if (!reader.Read() || reader.TokenType != JsonTokenType.StartObject) return false;
         while (reader.Read() && reader.TokenType == JsonTokenType.PropertyName)
         {
             bool legacyKey = reader.ValueTextEquals("version"u8);
             bool schemaKey = reader.ValueTextEquals("schemaVersion"u8);
-            if (!reader.Read()) return;
-            if ((legacyKey || schemaKey) && reader.TokenType == JsonTokenType.Number && reader.TryGetInt64(out long number))
+            if (!reader.Read()) return false;
+            if (legacyKey || schemaKey)
             {
-                if (legacyKey) version = number;
-                if (number > (legacyKey ? (int)WriteVersion : InvestigationSchemaVersion))
+                int supported = legacyKey ? (int)WriteVersion : DeckSchemaVersion;
+                if (IsNewerVersion(ref reader, supported, out var number))
                 {
                     version = number;
-                    return;
+                    return true;
                 }
+                if (legacyKey && number.HasValue) version = number;
             }
-            if (!reader.TrySkip()) return;
+            if (!reader.TrySkip()) return false;
         }
+        return false;
+    }
+
+    private static bool IsNewerVersion(ref Utf8JsonReader reader, int supportedVersion, out long? version)
+    {
+        version = null;
+        if (reader.TokenType != JsonTokenType.Number) return false;
+        if (reader.TryGetInt64(out long number))
+        {
+            version = number;
+            return number > supportedVersion;
+        }
+
+        // An overflowing positive integer is higher than every supported version.
+        foreach (byte digit in reader.ValueSpan)
+            if (digit < '0' || digit > '9') return false;
+        return true;
     }
 
     private VoyageLoadResult PrepareCandidate(VoyageSaveSource source, Envelope envelope)

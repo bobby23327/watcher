@@ -31,9 +31,11 @@ public partial class WatchVoyageBackupTest : WatchStartupTest
         try
         {
             await CheckRepeatedRecovery();
+            await CheckInvalidClock("waveSeconds", 200_000_000f);
+            await CheckInvalidClock("playbackSeconds", 1e100);
             await CheckBlockedLanding();
             await CheckFormationResume();
-            GD.Print("F5 recovered the 08:00 backup, kept the legacy dark wall, and resumed an offshore wall during formation.");
+            GD.Print("F5 recovered the 08:00 backup after chart, wave, and playback rejection, and resumed an offshore wall during formation.");
         }
         finally { await ClosePatrol(); }
         Quit();
@@ -116,6 +118,19 @@ public partial class WatchVoyageBackupTest : WatchStartupTest
         snapshot["lastSafeBerthId"] = MissingBerth;
         snapshot["environment"]["minuteOfDay"] = PrimaryMinute;
         File.WriteAllText(PrimaryPath, envelope.ToJsonString());
+    }
+
+    private async Task CheckInvalidClock(string field, double seconds)
+    {
+        var envelope = JsonNode.Parse(File.ReadAllText(BackupPath)).AsObject();
+        var environment = envelope["snapshot"]["environment"];
+        environment["minuteOfDay"] = PrimaryMinute;
+        environment[field] = seconds;
+        File.WriteAllText(PrimaryPath, envelope.ToJsonString());
+        await OpenFromStartup();
+        await AwaitPlacement();
+        RequireBackupClock();
+        RequireSavedEnvironment();
     }
 
     private void RequireBackupClock()

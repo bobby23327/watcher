@@ -64,9 +64,12 @@ public partial class VoyageStorageRecoveryTest
             AnchorX = 0d, AnchorZ = 0d, AnchorLength = 0f,
             BuoyMooring = new(layout.Revision, drum.Id, SurveyBoat.MinimumBuoyRopeLength),
         };
-        CheckJournalEnvelope(snapshot with { Boat = boat }, VoyageStorage.BuoyMooringSchemaVersion,
+        var moored = snapshot with { Boat = boat };
+        CheckJournalEnvelope(moored, VoyageStorage.BuoyMooringSchemaVersion,
             VoyageStorage.OceanHillFormationSchemaVersion);
         CheckRejectedJournal(File.ReadAllText(_path), node => node["schemaVersion"] = VoyageStorage.BuoyMooringSchemaVersion);
+        CheckDeckEnvelope(moored with { Player = moored.Player with { DeckFeet = new VoyageDeckFeet(0.2f, 0.46f, 1.56f) } },
+            VoyageStorage.BuoyMooringSchemaVersion, VoyageStorage.OceanHillFormationSchemaVersion);
     }
 
     private void CheckJournalEnvelope(VoyageSnapshot snapshot, int? baseSchema, int? environmentSchema = null)
