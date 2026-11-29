@@ -1,0 +1,23 @@
+[gd_scene format=3]
+
+[ext_resource type="PackedScene" path="res://prototypes/keeper_models/models/keeper_skin.glb" id="skin"]
+[ext_resource type="PackedScene" path="res://prototypes/keeper_models/models/batch/keeper_head.glb" id="head"]
+[ext_resource type="PackedScene" path="res://prototypes/keeper_models/models/batch/keeper_hat.glb" id="hat"]
+
+[node name="Keeper" type="Node3D"]
+
+[node name="Model" parent="." instance=ExtResource("skin")]
+
+[node name="HeadMount" type="BoneAttachment3D" parent="."]
+bone_name = "Head"
+use_external_skeleton = true
+external_skeleton = NodePath("../Model/Skeleton3D")
+
+[node name="Head" parent="HeadMount" instance=ExtResource("head")]
+transform = Transform3D(-1, 0, 0, 0, 1, 0, 0, 0, -1, 0, -1.48, -0.118)
+
+[node name="Hat" parent="HeadMount" instance=ExtResource("hat")]
+transform = Transform3D(-1, 0, 0, 0, 1, 0, 0, 0, -1, 0, -1.48, -0.118)
+
+[node name="EyeHeightReference" type="Marker3D" parent="HeadMount"]
+position = Vector3(0, 0.1, -0.118)

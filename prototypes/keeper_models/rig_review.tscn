@@ -1,0 +1,36 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://prototypes/keeper_models/KeeperRigReview.cs" id="review"]
+[ext_resource type="PackedScene" path="res://prototypes/keeper_models/keeper_rigged.tscn" id="keeper"]
+
+[sub_resource type="Environment" id="Lighting"]
+background_mode = 1
+background_color = Color(0.2, 0.222, 0.244, 1)
+ambient_light_source = 2
+ambient_light_color = Color(0.92, 0.96, 1, 1)
+ambient_light_energy = 0.76
+
+[node name="KeeperRigReview" type="Node3D"]
+script = ExtResource("review")
+
+[node name="Environment" type="WorldEnvironment" parent="."]
+environment = SubResource("Lighting")
+
+[node name="Key" type="DirectionalLight3D" parent="."]
+rotation = Vector3(-0.68, 2.64, 0)
+light_color = Color(1, 0.94, 0.84, 1)
+light_energy = 1.24
+
+[node name="Fill" type="DirectionalLight3D" parent="."]
+rotation = Vector3(-0.42, -0.76, 0)
+light_color = Color(0.78, 0.87, 1, 1)
+light_energy = 0.78
+
+[node name="Camera" type="Camera3D" parent="."]
+current = true
+projection = 1
+size = 1.96
+near = 0.002
+far = 16.0
+
+[node name="Keeper" parent="." instance=ExtResource("keeper")]
