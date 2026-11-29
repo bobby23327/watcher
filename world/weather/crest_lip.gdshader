@@ -3,7 +3,7 @@ render_mode skip_vertex_transform, cull_disabled, depth_draw_never, diffuse_burl
 
 #include "res://world/weather/horizon_light.gdshaderinc"
 #include "res://world/weather/sea_sky_reflection.gdshaderinc"
-#include "res://world/weather/ocean_surface.gdshaderinc"
+#include "res://world/weather/crest_breaking_surface.gdshaderinc"
 #include "res://world/weather/launch_waterline.gdshaderinc"
 #include "res://world/weather/sea_sky_occlusion.gdshaderinc"
 #include "res://world/weather/sea_scattering.gdshaderinc"
@@ -85,12 +85,13 @@ void vertex() {
 	vec2 gradient;
 	mat2 mapping;
 	float span = swell_grid_span_at(strip.source);
-	float attenuation = sample_swell_surface(strip.source, span, displacement, gradient, mapping);
+	vec4 hill;
+	float attenuation = sample_breaking_surface(strip.source, span, wave_clock, displacement, gradient, mapping, hill);
 	vec3 point = vec3(strip.source.x, 0.0, strip.source.y) + displacement;
 	vec2 slope = ocean_world_gradient(mapping, gradient);
 	float mean_height = mix(u_WaveEnvelope, u_TideLevel + offshore_height(point.xz), attenuation);
 	float depth_m = coastal_bed_depth_m(point.xz) + mean_height;
-	float unstable = swell_breaking_weight(point.y, 1.0 - determinant(mapping), slope, depth_m);
+	float unstable = parcel_breaking_weight(strip.source, hill, displacement.y, mapping, gradient, depth_m);
 	lip_energy = INSTANCE_CUSTOM.r * strip.span_fade * smoothstep(0.04, 0.70, unstable);
 	lip_energy *= smoothstep(-0.03, 0.45, depth_m + point.y);
 	vec3 crest_position = vec3(point.x, point.y + mean_height, point.z);

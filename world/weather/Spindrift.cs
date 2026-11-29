@@ -25,14 +25,21 @@ public partial class Spindrift : GpuParticles3D, IEnvironmentPlayback
     private float _coastAmountRatio;
     private float _wallSpray;
     private GpuParticles3D _spume;
+    private Aabb _sprayBounds, _spumeBounds;
     private uint? _dropletLayers;
     private MeshInstance3D _glazing;
     private Transform3D? _glassPose;
+    private Ocean _sea;
     internal ShaderMaterial SpumeMaterial => (ShaderMaterial)_spume.ProcessMaterial;
 
     public override void _Ready()
     {
         _spume = GetNode<GpuParticles3D>("Spume");
+        _sprayBounds = VisibilityAabb;
+        _spumeBounds = _spume.VisibilityAabb;
+        _sea = GetParent() as Ocean;
+        _sea?.BindHillMaterial((ShaderMaterial)ProcessMaterial);
+        _sea?.BindHillMaterial(SpumeMaterial);
         _coastAmountRatio = AmountRatio;
         var face = (ShaderMaterial)((PrimitiveMesh)_spume.DrawPass1).Material;
         face.SetShaderParameter("particle_lifetime_s", _spume.Lifetime);
@@ -60,7 +67,7 @@ public partial class Spindrift : GpuParticles3D, IEnvironmentPlayback
     [
         "wave_clock", "coastal_grid", "coast_from_world", "u_CoastBounds", "u_TideLevel", "u_WaveEnvelope",
         "squall", "shore_backwash_grid", "shore_backwash_blend",
-        "voyage_grid_center", "swell_grid_half_intervals", "swell_grid_cell_m",
+        "voyage_grid_center", "swell_grid_half_intervals", "swell_grid_cell_m", "swell_grid_hill_rings",
         "wave_scale",
         "orbital_steepness",
         "shoreline_extent",
@@ -100,7 +107,7 @@ public partial class Spindrift : GpuParticles3D, IEnvironmentPlayback
             throw new InvalidOperationException("Breaking spray requires a water shader material.");
         float calm = water.GetShaderParameter(Calm).AsSingle();
         float storm = Mathf.Max(water.GetShaderParameter(Storm).AsSingle(), _wallSpray);
-        bool seaView = calm < CalmSprayCutoff && CanSeeSea(observer, meanHeight);
+        bool seaView = calm < CalmSprayCutoff && _sea?.HillMacroOnly != true && CanSeeSea(observer, meanHeight);
         bool coastalView = seaView && WithinCoastalSurvey(observer);
         bool voyage = observation == Observation.Voyage;
         bool gale = coastalView && storm > SpumeSquallThreshold && CanStripFoam();
@@ -112,7 +119,7 @@ public partial class Spindrift : GpuParticles3D, IEnvironmentPlayback
         if (voyage && spray) SyncVoyageSurface(water, (ShaderMaterial)ProcessMaterial);
         if (voyage && gale) SyncVoyageSurface(water, SpumeMaterial);
         UpdateSpume(gale);
-        if (Visible) FollowObserver(observer);
+        if (Visible) FollowObserver(observer, voyage ? meanHeight : GetParentNode3D().GlobalPosition.Y);
         if (spray)
             ((ShaderMaterial)ProcessMaterial).SetShaderParameter(SeaActivity, 1.0f - calm);
         ShowDroplets(spray, gale);
@@ -159,11 +166,22 @@ public partial class Spindrift : GpuParticles3D, IEnvironmentPlayback
         if (active) _spume.Restart();
     }
 
-    private void FollowObserver(Camera3D observer)
+    internal void SetHillCullingMargin(float heightBound)
+    {
+        // Source and observer may lie on opposite sides of the mean water level.
+        float relativeHeight = 2f * heightBound;
+        VisibilityAabb = ExpandVertically(_sprayBounds, relativeHeight);
+        _spume.VisibilityAabb = ExpandVertically(_spumeBounds, relativeHeight);
+    }
+
+    private static Aabb ExpandVertically(Aabb bounds, float margin) =>
+        new(bounds.Position + Vector3.Down * margin, bounds.Size + Vector3.Up * (2f * margin));
+
+    private void FollowObserver(Camera3D observer, float surfaceLevel)
     {
         var eye = observer.GlobalPosition;
         var forward = -observer.GlobalBasis.Z;
-        GlobalPosition = new Vector3(eye.X, GetParentNode3D().GlobalPosition.Y, eye.Z);
+        GlobalPosition = new Vector3(eye.X, surfaceLevel, eye.Z);
         forward = GetParentNode3D().GlobalBasis.Inverse() * forward;
         var heading = new Vector2(forward.X, forward.Z);
         if (heading.LengthSquared() < 0.0001f)

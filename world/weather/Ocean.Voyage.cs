@@ -8,14 +8,13 @@ public partial class Ocean
     private const float SeawardObserverMinimumMeters = 30f;
     private const float SeawardSuspendDot = 0.82f;
     private const float SeawardResumeDot = 0.70f;
-    private const int VoyageGridSubdivisions = 254;
-    private const float VoyageHalfIntervals = (VoyageGridSubdivisions + 1) * 0.5f;
     private bool _voyageEnabled;
     private bool _voyageCoastActive = true;
     private bool _voyageCoastVisuals = true;
     private bool _voyageHelm;
     private Vector2 _voyageOrigin;
     private Vector2 _surfaceGridCenter;
+    private Aabb? _baseCullingBounds;
     private OffshoreFoam _offshoreFoam;
     private Func<Vector2, float> _voyageDepthAt;
     internal float VoyageWaveSeconds => _waveClock;
@@ -106,8 +105,8 @@ public partial class Ocean
             if (WaveProfile != null) _offshoreFoam.ConfigureLevels(WaveProfile.FoamCoverage, WaveProfile.DynamicContactFilm);
             AddChild(_offshoreFoam);
         }
-        Mesh = new PlaneMesh { Size = new(2f, 2f), SubdivideWidth = VoyageGridSubdivisions, SubdivideDepth = VoyageGridSubdivisions };
-        SetGridShape(VoyageHalfIntervals, _grid.CellMeters);
+        SetVoyageMesh(HillConfig != null);
+        EnableHillsForVoyage();
     }
 
     public void SetVoyageOrigin(Vector2 originOffset)
@@ -117,6 +116,7 @@ public partial class Ocean
         if (_voyageOrigin == originOffset) return;
         _voyageOrigin = originOffset;
         RefreshFrame();
+        RefreshHillFrame();
         _spindrift.RestartVoyageSpray();
     }
 
@@ -183,6 +183,7 @@ public partial class Ocean
             throw new ArgumentOutOfRangeException(nameof(seconds));
         ClearSpecialWaves();
         _waveClock = seconds;
+        RefreshHills();
         _localWaves.SeekVoyageClock(seconds);
         _water.SetShaderParameter("wave_clock", seconds);
         _foam.ResetVoyageHistory(seconds, _water);
@@ -208,10 +209,14 @@ public partial class Ocean
     internal void UpdateSurfaceObserver(Camera3D observer)
     {
         if (!GodotObject.IsInstanceValid(observer)) return;
-        var eye = ToCoastXZ(Xz(observer.GlobalPosition));
-        float height = observer.GlobalPosition.Y - (_pose.Origin.Y + MeanLocalHeight(eye));
-        float cell = OceanSurfaceGrid.ProjectedCellMeters(observer, height, _grid.HalfIntervals);
-        if (_grid.CellMeters != cell) SetGridShape(_grid.HalfIntervals, cell);
+        if (_voyageEnabled && _grid.HillRings != (HillConfig != null)) SetVoyageMesh(HillConfig != null);
+        // A teleported or rebased observer already owns its new physical grid before the next draw.
+        var cameraPosition = observer.GlobalPosition;
+        var eye = ToCoastXZ(Xz(cameraPosition));
+        float height = cameraPosition.Y - ObserverSeaLevel(eye);
+        float nearIntervals = _grid.HillRings ? OceanSurfaceGrid.VoyageHalfIntervals : _grid.HalfIntervals;
+        float cell = OceanSurfaceGrid.ProjectedCellMeters(observer, height, nearIntervals);
+        if (_grid.CellMeters != cell) SetGridShape(_grid.HalfIntervals, cell, _grid.HillRings);
         UpdateSurfaceGrid(eye);
         if (!_voyageEnabled) return;
         float margin = _voyageCoastActive ? CoastSuspendMeters : CoastResumeMeters;
@@ -244,15 +249,43 @@ public partial class Ocean
         return eye.Normalized().Dot(Xz(direction).Normalized()) > threshold;
     }
 
-    private void SetGridShape(float halfIntervals, float cell)
+    private float ObserverSeaLevel(Vector2 coastXz) =>
+        _pose.Origin.Y + MeanLocalHeight(coastXz) + (HillSurfaceActive ? SampleHillField(coastXz).X : 0f);
+
+    private void SetVoyageMesh(bool hillRings)
     {
-        _grid = new(halfIntervals, cell);
+        int divisions = hillRings ? OceanSurfaceGrid.HillSubdivisions : OceanSurfaceGrid.VoyageSubdivisions;
+        Mesh = new PlaneMesh { Size = new(2f, 2f), SubdivideWidth = divisions, SubdivideDepth = divisions };
+        SetGridShape((divisions + 1) * 0.5f, _grid.CellMeters, hillRings);
+    }
+
+    private void SetGridShape(float halfIntervals, float cell, bool hillRings = false)
+    {
+        _grid = new(halfIntervals, cell, hillRings);
         _water.SetShaderParameter("swell_grid_half_intervals", halfIntervals);
         _water.SetShaderParameter("swell_grid_cell_m", cell);
+        _water.SetShaderParameter("swell_grid_hill_rings", hillRings);
         _shelf?.SetShaderParameter("swell_grid_half_intervals", halfIntervals);
         _shelf?.SetShaderParameter("swell_grid_cell_m", cell);
+        _shelf?.SetShaderParameter("swell_grid_hill_rings", hillRings);
         _playerSurfaceCell = null;
         _shoreQueryVersion++;
+    }
+
+    private void SetHillCullingBounds(Vector2 displacementBound)
+    {
+        if (!displacementBound.IsFinite() || displacementBound.X < 0f || displacementBound.Y < 0f)
+            throw new ArgumentOutOfRangeException(nameof(displacementBound));
+        _baseCullingBounds ??= CustomAabb;
+        var authored = _baseCullingBounds.Value;
+        Vector3 margin = new(displacementBound.Y, displacementBound.X, displacementBound.Y);
+        var size = authored.Size + 2f * margin;
+        var origin = new Vector3(_surfaceGridCenter.X - 0.5f * size.X, authored.Position.Y - margin.Y,
+            _surfaceGridCenter.Y - 0.5f * size.Z);
+        var bounds = new Aabb(origin, size);
+        if (CustomAabb == bounds) return;
+        CustomAabb = bounds;
+        _spindrift?.SetHillCullingMargin(displacementBound.X);
     }
 
     private void UpdateSurfaceGrid(Vector2 eye)

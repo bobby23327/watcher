@@ -23,6 +23,7 @@ public partial class OffshoreFoam
             for (int i = 0; i < _fields.Length; i++)
             {
                 var field = FoamTransport.CreateField(new(side, side), shader, out _passes[i]);
+                owner._ocean.BindHillMaterial(_passes[i]);
                 field.Name = name + i;
                 owner.AddChild(field);
                 _fields[i] = field;

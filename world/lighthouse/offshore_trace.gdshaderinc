@@ -56,10 +56,8 @@ float integrate_face(vec3 origin, vec3 ray, vec3 direction, float limit, float j
 	vec3 local = origin - beam.lens.xyz;
 	const float START_M = 100.0;
 	vec3 shape = vec3(BEAM_PUPIL_M+START_M*BEAM_HALO_SLOPE, BEAM_PUPIL_M + BEAM_HALO_SLOPE * BEAM_REACH_M, BEAM_REACH_M-START_M);
+	// Post-transparent depth already ends each air ray at the displaced sea, including inside a trough.
 	vec2 hit = beam_interval(local-direction*START_M, ray, direction, shape, limit);
-	if (ray.y < -0.000001) hit.y = min(hit.y,(beam.motion.w-origin.y)/ray.y);
-	else if (ray.y > 0.000001) hit.x = max(hit.x,(beam.motion.w-origin.y)/ray.y);
-	else if (origin.y < beam.motion.w) return 0.0;
 	if (hit.y <= hit.x) return 0.0;
 	float cosine = dot(-ray, direction);
 	int steps = beam.radiance.w > 2.0 || abs(cosine) > 0.965 ? 12 : 14;

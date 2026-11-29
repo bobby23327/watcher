@@ -54,6 +54,7 @@ internal sealed class CrestFrontTracker
     private readonly CoastalBathymetry _bed;
     private readonly CrestSurveySites _sites;
     private readonly Func<Vector2, float, Vector3> _publishedSurface;
+    private readonly Func<Vector2, bool> _usesHillWaves;
     private Func<Vector2, float> _voyageDepthAt;
     public float OffshoreRiseMeters { get; set; }
     public float TideLevel { get; set; }
@@ -72,7 +73,8 @@ internal sealed class CrestFrontTracker
     private readonly record struct Probe(float Score, Vector2 Normal);
     private enum Observation { Regular, MissedSurveys }
 
-    public CrestFrontTracker(Vector2 wind, float steepness, CoastalBathymetry bed, Func<Vector2, float, Vector3> publishedSurface)
+    public CrestFrontTracker(Vector2 wind, float steepness, CoastalBathymetry bed,
+        Func<Vector2, float, Vector3> publishedSurface, Func<Vector2, bool> usesHillWaves)
     {
         if (!float.IsFinite(steepness) || steepness is < 0.0f or > 1.0f)
             throw new ArgumentOutOfRangeException(nameof(steepness));
@@ -81,6 +83,7 @@ internal sealed class CrestFrontTracker
         _bed = bed ?? throw new ArgumentNullException(nameof(bed));
         _sites = new(_bed);
         _publishedSurface = publishedSurface;
+        _usesHillWaves = usesHillWaves;
     }
 
     internal void EnableVoyageSoundings(Func<Vector2, float> depthAt)
@@ -191,21 +194,21 @@ internal sealed class CrestFrontTracker
     private static float SpreadSpeed(float storm) => Mathf.Lerp(2.2f, 4.7f, storm);
     private static float GrowthSpeed(float storm, float seed) => SpreadSpeed(storm) * (0.65f + 0.24f * seed);
 
-    private Vector3 SampleParcel(Vector2 source, FftSea sea, Observation observation) =>
-        observation == Observation.MissedSurveys && _publishedSurface != null
-            ? _publishedSurface(source, ProbeGridSpanM) : sea.SampleDisplacement(source, ProbeGridSpanM);
+    private Vector3 SampleParcel(Vector2 source, FftSea sea, bool published) =>
+        published ? _publishedSurface(source, ProbeGridSpanM) : sea.SampleDisplacement(source, ProbeGridSpanM);
 
     private Probe ReadInstability(Vector2 source, float waveScale, float storm, FftSea sea, Observation observation)
     {
-        Vector3 wave = SampleParcel(source, sea, observation);
+        bool published = _publishedSurface != null && (observation == Observation.MissedSurveys || _usesHillWaves(source));
+        Vector3 wave = SampleParcel(source, sea, published);
         float high = Mathf.SmoothStep(SeedHeightInSeaScales.X, SeedHeightInSeaScales.Y, wave.Y / waveScale);
         if (wave.Y <= 0 || (high <= 0 && observation == Observation.Regular)) return new Probe(0.0f, _wind);
         var point = source + _steepness * new Vector2(wave.X, wave.Z);
         float depth = _voyageDepthAt is null ? _bed.SampleWaterColumn(point, OffshoreRiseMeters).X : _voyageDepthAt(point);
         if (_voyageDepthAt != null || observation == Observation.MissedSurveys) depth += TideLevel;
         if (depth + wave.Y < MinimumWaterColumnM) return new Probe(0.0f, _wind);
-        Vector3 dx = (SampleParcel(source + Vector2.Right * ProbeStepM, sea, observation) - wave) / ProbeStepM;
-        Vector3 dz = (SampleParcel(source + Vector2.Down * ProbeStepM, sea, observation) - wave) / ProbeStepM;
+        Vector3 dx = (SampleParcel(source + Vector2.Right * ProbeStepM, sea, published) - wave) / ProbeStepM;
+        Vector3 dz = (SampleParcel(source + Vector2.Down * ProbeStepM, sea, published) - wave) / ProbeStepM;
         Vector2 jx = Vector2.Right + _steepness * new Vector2(dx.X, dx.Z);
         Vector2 jz = Vector2.Down + _steepness * new Vector2(dz.X, dz.Z);
         float area = jx.Cross(jz);

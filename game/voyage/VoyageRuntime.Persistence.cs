@@ -100,11 +100,31 @@ internal sealed partial class VoyageRuntime
         var playerVelocity = _player.Piloting || _player.IsDebugFlying ? Vector3.Zero : _player.Velocity;
         var player = new VoyagePlayerState(SavePosition(_player.GlobalPosition), _player.VoyageYaw,
             _player.VoyagePitch, new(playerVelocity.X, playerVelocity.Y, playerVelocity.Z), _player.Piloting);
-        var velocity = _boat.VelocityXZ;
+        return new(player, CaptureBoat(), _lastBerth.Id, CaptureEnvironment());
+    }
+
+    private VoyageBoatState CaptureBoat()
+    {
+        var rotation = _boat.GlobalBasis.Orthonormalized().GetEuler();
+        var velocity = _boat.LinearVelocity;
+        var motion = CaptureHillMotion(rotation);
         var anchor = _frame.ChartPosition(new Vector3(_boat.AnchorXZ.X, 0f, _boat.AnchorXZ.Y));
-        var boat = new VoyageBoatState(SavePosition(_boat.GlobalPosition), _boat.GlobalRotation.Y,
-            new(velocity.X, 0f, velocity.Y), ToSaveMooring(_boat.Mooring), anchor.X, anchor.Z, _boat.AnchorLength, _tiedBerth);
-        return new(player, boat, _lastBerth.Id, CaptureEnvironment());
+        return new(SavePosition(_boat.GlobalPosition), rotation.Y, new(velocity.X, motion == null ? 0f : velocity.Y, velocity.Z),
+            ToSaveMooring(_boat.Mooring), anchor.X, anchor.Z, _boat.AnchorLength, _tiedBerth, motion);
+    }
+
+    private VoyageHullMotionState CaptureHillMotion(Vector3 rotation)
+    {
+        if (_boat.Mooring == BoatMooring.Tied || !Sea.HillSurfaceActive) return null;
+        // A low, level background far between hill trains keeps the legacy open-water save representation.
+        const float MinHillHeightM = 0.25f;
+        float minGrade = Mathf.Tan(Mathf.DegToRad(0.5f));
+        var field = Sea.SampleMacroHeightAndGradient(Xz(_boat.GlobalPosition));
+        if (Mathf.Abs(field.X) < MinHillHeightM && field.Y * field.Y + field.Z * field.Z < minGrade * minGrade) return null;
+        var spin = _boat.AngularVelocity;
+        if (Mathf.IsZeroApprox(rotation.X) && Mathf.IsZeroApprox(rotation.Z) && spin.IsZeroApprox() &&
+            Mathf.IsZeroApprox(_boat.LinearVelocity.Y)) return null;
+        return new(rotation.X, rotation.Z, new(spin.X, spin.Y, spin.Z));
     }
 
     private VoyageEnvironmentState CaptureEnvironment()
@@ -114,7 +134,7 @@ internal sealed partial class VoyageRuntime
         var story = continuation is { } time
             ? new VoyageStoryTimeState(time.Hour * IslandClock.MinutesPerHour, time.LunarPhase) : null;
         return new(clock.Hour * IslandClock.MinutesPerHour, (int)_station.Ocean.Preset,
-            clock.PlaybackSeconds, Sea.VoyageWaveSeconds, story, _station.Ocean.CaptureCloudWall());
+            clock.PlaybackSeconds, Sea.VoyageWaveSeconds, story, _station.Ocean.CaptureCloudWall(), Sea.CaptureVoyageHills());
     }
 
     internal void RecoverToBerth()
@@ -270,6 +290,7 @@ internal sealed partial class VoyageRuntime
             ? new(time.MinuteOfDay / IslandClock.MinutesPerHour, time.LunarPhase) : null;
         _station.Clock.RestoreVoyageClock(environment.MinuteOfDay / IslandClock.MinutesPerHour, environment.PlaybackSeconds, story);
         Sea.RestoreVoyageWaveTime(environment.WaveSeconds);
+        Sea.RestoreVoyageHills(environment.OceanHills);
         _station.Ocean.RestoreCloudWall(environment.CloudWall);
     }
 
@@ -287,7 +308,14 @@ internal sealed partial class VoyageRuntime
         Vector2 safe = _boundary.Constrain(Xz(state.Position), BoundaryFallbackInset);
         position.X = safe.X - _frame.Origin.X;
         position.Z = safe.Y - _frame.Origin.Y;
-        _boat.Place(position, state.Yaw, new(state.Velocity.X, state.Velocity.Z),
+        if (state.Motion is { } motion)
+        {
+            var basis = Basis.FromEuler(new(motion.Pitch, state.Yaw, motion.Roll));
+            var spin = motion.AngularVelocity;
+            _boat.PlaceHull(new(basis, position), new(state.Velocity.X, state.Velocity.Y, state.Velocity.Z),
+                new(spin.X, spin.Y, spin.Z), FromSaveMooring(state.Mooring), anchor, state.AnchorLength);
+        }
+        else _boat.Place(position, state.Yaw, new(state.Velocity.X, state.Velocity.Z),
             FromSaveMooring(state.Mooring), anchor, state.AnchorLength);
     }
 

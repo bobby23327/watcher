@@ -11,6 +11,7 @@
 
 [ext_resource type="Resource" path="res://world/weather/island_survey.tres" id="survey"]
 [ext_resource type="Resource" path="res://world/weather/processes/swell/four_band_sea.tres" id="waves"]
+[ext_resource type="Resource" path="res://world/weather/hills/offshore_hills.tres" id="hills"]
 
 [sub_resource type="PlaneMesh" id="OceanGrid"]
 size = Vector2(2,2)
@@ -21,6 +22,7 @@ subdivide_depth = 382
 script = ExtResource("4")
 Survey = ExtResource("survey")
 WaveProfile = ExtResource("waves")
+HillConfig = ExtResource("hills")
 layers = 524288
 cast_shadow = 0
 gi_mode = 0

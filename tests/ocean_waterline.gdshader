@@ -5,9 +5,11 @@ render_mode unshaded, blend_disabled;
 
 uniform float domain_meters;
 uniform vec2 probe_origin;
+uniform float probe_height_origin = 0.0;
 
 const int PROBE_WATERLINE = 0;
 const int PROBE_PIT_BANK = 2;
+const int PROBE_MACRO_FIELD = 3;
 uniform int probe_mode;
 uniform vec2 pit_bank_center;
 uniform vec2 seam_axis;
@@ -21,7 +23,8 @@ vec2 crest_signals(vec2 source) {
 	sample_swell_surface(source, swell_grid_span_at(source), displacement, gradient, mapping);
 	float compression = 1.0 - determinant(mapping);
 	float depth_m = coastal_bed_depth_m(source + displacement.xz);
-	float breaker = swell_breaking_weight(displacement.y, compression, ocean_world_gradient(mapping, gradient), depth_m);
+	vec4 hill = hill_at_footprint(source, swell_grid_span_at(source));
+	float breaker = hill_breaking_weight(source, hill, displacement.y - hill.x, compression, ocean_world_gradient(mapping, gradient - hill.yz), depth_m);
 	return vec2(compression, breaker);
 }
 
@@ -49,6 +52,7 @@ vec4 waterline_probe(vec2 source) {
 	vec2 barrier = tide_pool_barrier(displaced_xz);
 	if (barrier.g > 0.0 && u_WaveEnvelope <= barrier.r)
 		displacement.y = tide_pool_state(displaced_xz).r;
+	displacement.y -= probe_height_origin;
 	return vec4(displacement, 1.0);
 }
 
@@ -61,7 +65,8 @@ vec4 pit_bank_probe(vec2 p) {
 
 void fragment() {
 	vec2 source = probe_origin + (UV - 0.5) * domain_meters;
-	if (probe_mode == PROBE_PIT_BANK) COLOR = pit_bank_probe(source + pit_bank_center);
+	if (probe_mode == PROBE_MACRO_FIELD) COLOR = vec4(ocean_hill_sample(source).xyz - vec3(probe_height_origin, 0.0, 0.0), 1.0);
+	else if (probe_mode == PROBE_PIT_BANK) COLOR = pit_bank_probe(source + pit_bank_center);
 	else if (probe_mode == PROBE_WATERLINE) COLOR = waterline_probe(source);
 	else COLOR = boundary_probe(source);
 }

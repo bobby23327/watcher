@@ -27,8 +27,20 @@ public partial class OceanSurfaceGridTest
         eye.Projection = Camera3D.ProjectionType.Orthogonal;
         eye.Size = 180f;
         await CheckClipPose(view, eye, probe, new(0, 16f, 7950), new(0, 3f, 8200));
+        await CheckHillClipPoses(view, mesh, eye, probe);
         view.Free();
-        GD.Print("Projected sea frustum: five full-mesh pairs are pixel-identical, including the near and horizon edges.");
+        GD.Print("Projected sea frustum: seven full-mesh pairs are pixel-identical, including summit, valley and horizon edges.");
+    }
+
+    private async Task CheckHillClipPoses(SubViewport view, PlaneMesh mesh, Camera3D eye, ShaderMaterial probe)
+    {
+        mesh.SubdivideWidth = mesh.SubdivideDepth = OceanSurfaceGrid.HillSubdivisions;
+        probe.SetShaderParameter("swell_grid_half_intervals", (mesh.SubdivideWidth + 1) * 0.5f);
+        probe.SetShaderParameter("swell_grid_hill_rings", true);
+        probe.SetShaderParameter("hill_displacement_bound", new Vector2(16f, 3f));
+        eye.Projection = Camera3D.ProjectionType.Perspective;
+        await CheckClipPose(view, eye, probe, new(0, -5f, 0), new(30f, 4f, -150f));
+        await CheckClipPose(view, eye, probe, new(35f, 14f, 0), new(-60f, 0, -1000f));
     }
 
     private async Task CheckClipPose(SubViewport view, Camera3D eye, ShaderMaterial pass, Vector3 position, Vector3 target)
@@ -107,7 +119,9 @@ public partial class OceanSurfaceGridTest
                 marker = vec3(1.0, 0.0, 1.0);
             } else {
                 float phase = dot(source, vec2(0.039, 0.047));
-                VERTEX = vec3(source.x + 9.0 * cos(phase), 12.0 * sin(phase), source.y + 8.0 * cos(phase));
+                float ridge = sin(dot(source, vec2(0.0083, -0.011)));
+                vec3 hill = vec3(hill_displacement_bound.y, hill_displacement_bound.x, -hill_displacement_bound.y) * ridge;
+                VERTEX = vec3(source.x + 9.0 * cos(phase), 12.0 * sin(phase), source.y + 8.0 * cos(phase)) + hill;
                 marker = vec3(0.1, 0.7 + 0.3 * sin(phase), 0.9);
             }
         }

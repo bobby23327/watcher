@@ -125,7 +125,12 @@ public partial class WindEffects : Node3D, IEnvironmentPlayback
         _haze.BindClearance(_clearance, worldToCoast, _inverseMapSpan);
     }
 
-    internal void BindOceanSurface(ShaderMaterial ocean) => _surface = new WindRibbonSurface(ocean, _strokes.Motion);
+    internal void BindOceanSurface(Ocean sea)
+    {
+        ArgumentNullException.ThrowIfNull(sea);
+        _surface = new WindRibbonSurface((ShaderMaterial)sea.MaterialOverride, _strokes.Motion);
+        sea.BindHillMaterial(_strokes.Motion);
+    }
 
     public void BindIsland(Node3D obstacle, params Node3D[] litterSources) =>
         BindIsland(null, obstacle, TowerRadius, TowerHeight, litterSources);

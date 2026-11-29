@@ -1,6 +1,6 @@
 #[compute]
 #version 450
-// Integrate the storm core and rain skirts up to the nearest covered depth sample.
+// Use the nearest covered depth sample at a wave silhouette in the transparent pass.
 #define BEAM_MSAA
 // List dependencies here because the compute importer expands one level of includes.
 #include "res://world/lighthouse/offshore_camera.gdshaderinc"

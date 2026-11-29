@@ -14,18 +14,29 @@ public sealed class VoyageStorage
     private const VoyageCoastRevision WriteVersion = VoyageCoastRevision.WindowWatch;
     internal const int CloudWallSchemaVersion = 3;
     internal const int CloudWallFormationSchemaVersion = 4;
+    internal const int OceanHillSchemaVersion = 5;
+    internal const int OceanHillFormationSchemaVersion = 6;
+    internal const int HullMotionSchemaVersion = 7;
+    internal const int HillSwellSchemaVersion = 8;
+    internal const int HillSwellHullMotionSchemaVersion = 9;
     private static readonly TimeSpan FileGateTimeout = TimeSpan.FromSeconds(2);
     private static readonly JsonSerializerOptions Format = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
         UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
-        Converters = { new JsonStringEnumConverter<VoyageSaveMooring>(allowIntegerValues: false) },
+        Converters =
+        {
+            new JsonStringEnumConverter<VoyageSaveMooring>(allowIntegerValues: false),
+            new JsonStringEnumConverter<OceanHillArchetype>(allowIntegerValues: false),
+            new JsonStringEnumConverter<OceanHillView>(allowIntegerValues: false),
+        },
     };
 
     private readonly record struct Envelope(
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? SchemaVersion,
         [property: JsonRequired] VoyageCoastRevision Version,
-        [property: JsonRequired] VoyageSnapshot Snapshot);
+        [property: JsonRequired] VoyageSnapshot Snapshot,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? EnvironmentSchema = null);
 
     private readonly string _primaryPath;
     private readonly string _directory;
@@ -133,16 +144,27 @@ public sealed class VoyageStorage
     {
         using var stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None);
         // Older strict readers recognize this header before inspecting the expanded weather state.
-        int? schema = snapshot.Environment.CloudWall switch
-        {
-            null => null,
-            { FormationSeconds: > 0 } => CloudWallFormationSchemaVersion,
-            _ => CloudWallSchemaVersion
-        };
-        JsonSerializer.Serialize(stream, new Envelope(schema, WriteVersion, snapshot), Format);
+        JsonSerializer.Serialize(stream, Wrap(snapshot), Format);
         if (stream.Length > MaximumSaveBytes)
             throw new InvalidDataException("The voyage snapshot exceeds its storage limit.");
         stream.Flush(flushToDisk: true);
+    }
+
+    private static Envelope Wrap(VoyageSnapshot snapshot)
+    {
+        int? weather = EnvironmentSchema(snapshot.Environment);
+        bool motion = snapshot.Boat.Motion != null;
+        if (snapshot.Environment.OceanHills?.Swell != null)
+            return new(motion ? HillSwellHullMotionSchemaVersion : HillSwellSchemaVersion, WriteVersion, snapshot, weather);
+        return motion ? new(HullMotionSchemaVersion, WriteVersion, snapshot, weather) : new(weather, WriteVersion, snapshot);
+    }
+
+    private static int? EnvironmentSchema(VoyageEnvironmentState environment)
+    {
+        bool forming = environment.CloudWall is { FormationSeconds: > 0 };
+        if (environment.OceanHills != null) return forming ? OceanHillFormationSchemaVersion : OceanHillSchemaVersion;
+        if (environment.CloudWall == null) return null;
+        return forming ? CloudWallFormationSchemaVersion : CloudWallSchemaVersion;
     }
 
     private VoyageLoadResult Read(VoyageSaveSource source)
@@ -174,15 +196,38 @@ public sealed class VoyageStorage
         if (number != (int)VoyageCoastRevision.OriginalWatch && number != (int)WriteVersion)
             return Result(source, VoyageLoadStatus.UnsupportedVersion, number, "Unsupported snapshot version.");
         var envelope = JsonSerializer.Deserialize<Envelope>(json, Format);
-        if (envelope.SchemaVersion is { } schema && schema is not (CloudWallSchemaVersion or CloudWallFormationSchemaVersion))
+        if (envelope.SchemaVersion is { } schema && schema is not
+            (CloudWallSchemaVersion or CloudWallFormationSchemaVersion or OceanHillSchemaVersion or OceanHillFormationSchemaVersion
+                or HullMotionSchemaVersion or HillSwellSchemaVersion or HillSwellHullMotionSchemaVersion))
             return Result(source, VoyageLoadStatus.UnsupportedVersion, schema, "Unsupported snapshot schema.");
         if (envelope.Snapshot == null)
             throw new InvalidDataException("The voyage snapshot body is missing.");
         VoyageSnapshotValidation.ValidateStructure(envelope.Snapshot);
-        bool formingRecord = envelope.Snapshot.Environment.CloudWall is { FormationSeconds: > 0 };
-        if (formingRecord != (envelope.SchemaVersion == CloudWallFormationSchemaVersion))
-            throw new InvalidDataException("The cloud-wall formation duration does not match the snapshot schema.");
+        ValidateStateHeader(envelope);
         return PrepareCandidate(source, envelope);
+    }
+
+    private static void ValidateStateHeader(Envelope envelope)
+    {
+        int? schema = envelope.SchemaVersion;
+        bool swell = envelope.Snapshot.Environment.OceanHills?.Swell != null;
+        bool motion = envelope.Snapshot.Boat.Motion != null;
+        if (schema is HullMotionSchemaVersion or HillSwellSchemaVersion or HillSwellHullMotionSchemaVersion)
+        {
+            bool writesMotion = schema is HullMotionSchemaVersion or HillSwellHullMotionSchemaVersion;
+            bool writesSwell = schema is HillSwellSchemaVersion or HillSwellHullMotionSchemaVersion;
+            if (motion != writesMotion || swell != writesSwell || envelope.EnvironmentSchema != EnvironmentSchema(envelope.Snapshot.Environment))
+                throw new InvalidDataException("The hull motion or offshore swell does not match the recorded weather schema.");
+            return;
+        }
+        if (motion || swell || envelope.EnvironmentSchema != null)
+            throw new InvalidDataException("The hull motion and offshore swell require a protected snapshot schema.");
+        bool formingRecord = envelope.Snapshot.Environment.CloudWall is { FormationSeconds: > 0 };
+        if (formingRecord != (envelope.SchemaVersion is CloudWallFormationSchemaVersion or OceanHillFormationSchemaVersion))
+            throw new InvalidDataException("The cloud-wall formation duration does not match the snapshot schema.");
+        if ((envelope.Snapshot.Environment.OceanHills != null) !=
+            (envelope.SchemaVersion is OceanHillSchemaVersion or OceanHillFormationSchemaVersion))
+            throw new InvalidDataException("The ocean hill state does not match the snapshot schema.");
     }
 
     private VoyageLoadResult OversizedCandidate(VoyageSaveSource source, long? version) => version is null
@@ -211,7 +256,7 @@ public sealed class VoyageStorage
             if ((legacyKey || schemaKey) && reader.TokenType == JsonTokenType.Number && reader.TryGetInt64(out long number))
             {
                 if (legacyKey) version = number;
-                if (number > (legacyKey ? (int)WriteVersion : CloudWallFormationSchemaVersion))
+                if (number > (legacyKey ? (int)WriteVersion : HillSwellHullMotionSchemaVersion))
                 {
                     version = number;
                     return;

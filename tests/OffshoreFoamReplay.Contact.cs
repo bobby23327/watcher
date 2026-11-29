@@ -60,9 +60,9 @@ public partial class OffshoreFoamReplay
             $"Contact restart must repopulate only the current body: {current}.");
     }
 
-    private MeshInstance3D ContactBody(Vector2 chart, float height)
+    private MeshInstance3D ContactBody(Vector2 chart, float height, float thickness = 16f)
     {
-        var body = new MeshInstance3D { Position = new(chart.X, height, chart.Y), Mesh = new BoxMesh { Size = new(6, 16, 6) } };
+        var body = new MeshInstance3D { Position = new(chart.X, height, chart.Y), Mesh = new BoxMesh { Size = new(6, thickness, 6) } };
         _station.AddChild(body);
         body.AddChild(new WaterContactVolume { Geometry = body });
         body.ResetPhysicsInterpolation();

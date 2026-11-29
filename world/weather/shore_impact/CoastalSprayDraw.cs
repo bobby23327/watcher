@@ -15,7 +15,7 @@ internal sealed class CoastalSprayDraw : IDisposable
     private static readonly StringName[] SurfaceInputs =
         ["u_TideLevel", "orbital_steepness", "particle_wave_field", "particle_wave_times", "particle_wave_gain",
             "shore_backwash", "shore_backwash_grid", "shore_backwash_blend",
-            "voyage_grid_center", "swell_grid_half_intervals", "swell_grid_cell_m"];
+            "voyage_grid_center", "swell_grid_half_intervals", "swell_grid_cell_m", "swell_grid_hill_rings"];
     private readonly Surf _owner;
     private readonly ShaderMaterial _spray;
     private ShaderMaterial _offscreen, _mistContact;

@@ -125,7 +125,7 @@ public partial class Weather : Node3D, IEnvironmentPlayback
         _air = GetNode<MaritimeLight>("MaritimeAir");
         Rain = GetNode<LayeredRain>("Rain");
         Wind = GetNode<WindEffects>("Wind");
-        Wind.BindOceanSurface((ShaderMaterial)_sea.MaterialOverride);
+        Wind.BindOceanSurface(_sea);
         _gulls = GetNode<Gulls>("Gulls");
     }
 

@@ -6,26 +6,44 @@ internal readonly struct OceanSurfaceGrid
     internal const float MinimumCellMeters = 0.22f;
     internal const float MaximumInnerScale = 112f;
     internal const float ExtentMeters = 8234f;
+    internal const int VoyageSubdivisions = 254, HillSubdivisions = 334;
+    internal const float VoyageHalfIntervals = (VoyageSubdivisions + 1) * 0.5f;
     private const float CoreEnd = 0.25f, ShelfStart = 0.65f, HorizonStart = 0.76f;
     private const float ShelfSlope = 240f;
+    private const float HillRampIntervals = 16f, HillHorizonIntervals = 9f, HillCellMeters = 22f;
     private const float TargetEdgePixels = 8f;
-    private readonly float _innerSlope, _acceleration, _shelfRadius, _horizonRadius, _tailCurve;
+    private readonly float _coreEnd, _shelfStart, _hillStart, _horizonStart;
+    private readonly float _shelfStep, _hillStep, _nearGrowth, _hillGrowth;
+    private readonly float _shelfRadius, _hillRadius, _horizonRadius, _tailCurve;
     internal float HalfIntervals { get; }
     internal float CellMeters { get; }
-    internal float CoreRadius => _innerSlope * CoreEnd;
+    internal bool HillRings { get; }
+    internal float CoreRadius => CellMeters * _coreEnd;
 
-    internal OceanSurfaceGrid(float halfIntervals, float cellMeters)
+    internal OceanSurfaceGrid(float halfIntervals, float cellMeters, bool hillRings = false)
     {
-        if (!(halfIntervals > 0f && cellMeters > 0f && cellMeters * halfIntervals <= MaximumInnerScale + 0.001f))
+        float nearIntervals = hillRings ? VoyageHalfIntervals : halfIntervals;
+        if (hillRings && halfIntervals != (HillSubdivisions + 1) * 0.5f)
+            throw new ArgumentOutOfRangeException(nameof(halfIntervals), "The hill rings need the voyage hill mesh.");
+        if (!(nearIntervals > 0f && cellMeters > 0f && cellMeters * nearIntervals <= MaximumInnerScale + 0.001f))
             throw new ArgumentOutOfRangeException(nameof(cellMeters), "The near-water spacing must fit the shore grid.");
         HalfIntervals = halfIntervals;
         CellMeters = cellMeters;
-        _innerSlope = halfIntervals * cellMeters;
-        _acceleration = (ShelfSlope - _innerSlope) / (ShelfStart - CoreEnd);
-        _shelfRadius = _innerSlope * CoreEnd + 0.5f * (_innerSlope + ShelfSlope) * (ShelfStart - CoreEnd);
-        _horizonRadius = _shelfRadius + ShelfSlope * (HorizonStart - ShelfStart);
-        // The rational outer map reaches the same horizon for every camera footprint and has an exact inverse.
-        _tailCurve = (1f - Mathf.Sqrt(ShelfSlope * (1f - HorizonStart) / (ExtentMeters - _horizonRadius))) / (1f - HorizonStart);
+        HillRings = hillRings;
+        _coreEnd = nearIntervals * CoreEnd;
+        _shelfStart = nearIntervals * ShelfStart;
+        // Extra rings begin beyond the shoreline shelf, preserving every inner cell under the boat.
+        _hillStart = _shelfStart + (hillRings ? HillRampIntervals : 0f);
+        _horizonStart = hillRings ? halfIntervals - HillHorizonIntervals : halfIntervals * HorizonStart;
+        _shelfStep = ShelfSlope / nearIntervals;
+        _hillStep = hillRings ? HillCellMeters : _shelfStep;
+        _nearGrowth = (_shelfStep - cellMeters) / (_shelfStart - _coreEnd);
+        _hillGrowth = (_hillStep - _shelfStep) / HillRampIntervals;
+        _shelfRadius = CoreRadius + 0.5f * (cellMeters + _shelfStep) * (_shelfStart - _coreEnd);
+        _hillRadius = _shelfRadius + 0.5f * (_shelfStep + _hillStep) * (_hillStart - _shelfStart);
+        _horizonRadius = _hillRadius + _hillStep * (_horizonStart - _hillStart);
+        float tail = halfIntervals - _horizonStart;
+        _tailCurve = (1f - Mathf.Sqrt(_hillStep * tail / (ExtentMeters - _horizonRadius))) / tail;
     }
 
     internal static float ProjectedCellMeters(Camera3D camera, float heightAboveWater, float halfIntervals)
@@ -41,40 +59,42 @@ internal readonly struct OceanSurfaceGrid
 
     internal float Radius(float u)
     {
-        if (u <= CoreEnd) return _innerSlope * u;
-        if (u < ShelfStart)
-        {
-            float v = u - CoreEnd;
-            return CoreRadius + v * (_innerSlope + 0.5f * _acceleration * v);
-        }
-        if (u <= HorizonStart) return _shelfRadius + ShelfSlope * (u - ShelfStart);
         if (u >= 1f) return ExtentMeters;
-        float tail = u - HorizonStart, scale = 1f - _tailCurve * tail;
-        return _horizonRadius + ShelfSlope * tail / (scale * scale);
+        float ring = u * HalfIntervals;
+        if (ring <= _coreEnd) return CellMeters * ring;
+        if (ring < _shelfStart) return CoreRadius + RampDistance(ring - _coreEnd, CellMeters, _nearGrowth);
+        if (ring < _hillStart) return _shelfRadius + RampDistance(ring - _shelfStart, _shelfStep, _hillGrowth);
+        if (ring <= _horizonStart) return _hillRadius + _hillStep * (ring - _hillStart);
+        float tail = ring - _horizonStart, scale = 1f - _tailCurve * tail;
+        return _horizonRadius + _hillStep * tail / (scale * scale);
     }
 
-    internal float Parameter(float r)
+    internal float Parameter(float r) => RingAtRadius(r) / HalfIntervals;
+
+    private float RingAtRadius(float r)
     {
-        if (r <= CoreRadius) return r / _innerSlope;
-        if (r < _shelfRadius)
-        {
-            float distance = r - CoreRadius;
-            return CoreEnd + 2f * distance / (_innerSlope + Mathf.Sqrt(_innerSlope * _innerSlope + 2f * _acceleration * distance));
-        }
-        if (r <= _horizonRadius) return ShelfStart + (r - _shelfRadius) / ShelfSlope;
-        if (r >= ExtentMeters) return 1f;
-        float tail = (r - _horizonRadius) / ShelfSlope;
+        if (r <= CoreRadius) return r / CellMeters;
+        if (r < _shelfRadius) return _coreEnd + RampRing(r - CoreRadius, CellMeters, _nearGrowth);
+        if (r < _hillRadius) return _shelfStart + RampRing(r - _shelfRadius, _shelfStep, _hillGrowth);
+        if (r <= _horizonRadius) return _hillStart + (r - _hillRadius) / _hillStep;
+        if (r >= ExtentMeters) return HalfIntervals;
+        float tail = (r - _horizonRadius) / _hillStep;
         float root = Mathf.Sqrt(1f + 4f * _tailCurve * tail);
-        return HorizonStart + 4f * tail / ((1f + root) * (1f + root));
+        return _horizonStart + 4f * tail / ((1f + root) * (1f + root));
     }
 
     internal float SpanAtRadius(float r)
     {
         if (r <= CoreRadius) return CellMeters;
-        if (r < _shelfRadius) return Mathf.Sqrt(_innerSlope * _innerSlope + 2f * _acceleration * (r - CoreRadius)) / HalfIntervals;
-        if (r <= _horizonRadius) return ShelfSlope / HalfIntervals;
-        float tail = (Mathf.Min(r, ExtentMeters) - _horizonRadius) / ShelfSlope;
+        if (r < _shelfRadius) return RampStep(r - CoreRadius, CellMeters, _nearGrowth);
+        if (r < _hillRadius) return RampStep(r - _shelfRadius, _shelfStep, _hillGrowth);
+        if (r <= _horizonRadius) return _hillStep;
+        float tail = (Mathf.Min(r, ExtentMeters) - _horizonRadius) / _hillStep;
         float root = Mathf.Sqrt(1f + 4f * _tailCurve * tail);
-        return 0.25f * ShelfSlope * root * (1f + root) * (1f + root) / HalfIntervals;
+        return 0.25f * _hillStep * root * (1f + root) * (1f + root);
     }
+
+    private static float RampDistance(float ring, float step, float growth) => ring * (step + 0.5f * growth * ring);
+    private static float RampStep(float distance, float step, float growth) => Mathf.Sqrt(step * step + 2f * growth * distance);
+    private static float RampRing(float distance, float step, float growth) => 2f * distance / (step + RampStep(distance, step, growth));
 }

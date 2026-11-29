@@ -28,7 +28,13 @@ public sealed record VoyageBoatState(
     [property: JsonRequired] double AnchorX,
     [property: JsonRequired] double AnchorZ,
     [property: JsonRequired] float AnchorLength,
-    string? TiedBerthId);
+    string? TiedBerthId,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] VoyageHullMotionState? Motion = null);
+
+public sealed record VoyageHullMotionState(
+    [property: JsonRequired] float Pitch,
+    [property: JsonRequired] float Roll,
+    [property: JsonRequired] VoyageSaveVelocity AngularVelocity);
 
 public sealed record VoyageEnvironmentState(
     [property: JsonRequired] double MinuteOfDay,
@@ -36,7 +42,8 @@ public sealed record VoyageEnvironmentState(
     double PlaybackSeconds = 0d,
     float WaveSeconds = 0f,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] VoyageStoryTimeState? StoryTime = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] VoyageCloudWallState? CloudWall = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] VoyageCloudWallState? CloudWall = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] VoyageHillState? OceanHills = null);
 
 public sealed record VoyageCloudWallState(
     [property: JsonRequired] float FromDegrees,

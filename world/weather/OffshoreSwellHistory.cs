@@ -1,7 +1,7 @@
 using Godot;
 using System;
 
-internal sealed class OffshoreSwellHistory
+internal sealed partial class OffshoreSwellHistory
 {
     private const float TransitionSeconds = 24f;
     private readonly FftSeaSpectrum _basis;
@@ -36,6 +36,7 @@ internal sealed class OffshoreSwellHistory
             StoreTarget(target, seeds);
         }
         _hasTransition = false;
+        _hillResume = null;
     }
 
     internal void SetTarget(OffshoreSwellState target)
@@ -53,6 +54,7 @@ internal sealed class OffshoreSwellHistory
             ? UnitSumVariance(_startSeeds, _targetSeeds) : 0;
         _elapsed = 0;
         _hasTransition = true;
+        if (_hillResume is { } hill) _hillResume = new(hill.RmsMeters, target.RmsMeters, 0);
     }
 
     private void StoreTarget(OffshoreSwellState state, ReadOnlySpan<Vector4> seeds)
@@ -69,6 +71,7 @@ internal sealed class OffshoreSwellHistory
         if (!float.IsFinite(elapsed) || elapsed < 0)
             throw new ArgumentOutOfRangeException(nameof(elapsed));
         if (_hasTransition) _elapsed += elapsed;
+        AdvanceHillResume(elapsed);
     }
 
     internal float RmsAt(float offsetSeconds) => BlendedRms(BlendAt(offsetSeconds));
@@ -80,7 +83,12 @@ internal sealed class OffshoreSwellHistory
         if (!float.IsFinite(offsetSeconds))
             throw new ArgumentOutOfRangeException(nameof(offsetSeconds));
         if (!_hasTransition) return 1;
-        double fraction = Math.Clamp((_elapsed + offsetSeconds) / TransitionSeconds, 0, 1);
+        return BlendFraction(_elapsed + offsetSeconds);
+    }
+
+    private static float BlendFraction(double elapsed)
+    {
+        double fraction = Math.Clamp(elapsed / TransitionSeconds, 0, 1);
         return (float)(fraction * fraction * (3 - 2 * fraction));
     }
 

@@ -32,7 +32,7 @@ public partial class FoamTransport : Node
     [
         "shoal_radii_m", "eddy_center_m", "current_speeds", "eddy_motion",
         "coastal_grid", "wave_scale", "u_CoastBounds", "u_TideLevel", "u_WaveEnvelope",
-        "orbital_steepness", "swell_grid_half_intervals", "swell_grid_cell_m", "voyage_grid_center",
+        "orbital_steepness", "swell_grid_half_intervals", "swell_grid_cell_m", "swell_grid_hill_rings", "voyage_grid_center",
         "shore_wave_heading",
         "rock_chart", "rock_slices", "rock_lap_activity",
         "shoreline_extent", "shore_backwash_grid", "shore_backwash_blend",
@@ -63,11 +63,13 @@ public partial class FoamTransport : Node
     private CoastalImpactFootprints _footprints;
     private CoastalWetReceivers _wetReceivers;
     private ShaderMaterial _beach;
+    private Ocean _sea;
 
     public void Setup(Vector2 windDirection)
     {
         if (!(windDirection.IsFinite() && !windDirection.IsZeroApprox()))
             throw new InvalidOperationException("Foam transport needs a finite wind direction.");
+        _sea = GetParent() as Ocean;
         if (_fields.Count == 0)
         {
             for (int index = 0; index < TargetCount; index++)
@@ -155,6 +157,7 @@ public partial class FoamTransport : Node
     private void AddField()
     {
         var field = CreateField(FieldSize, TransportShader, out var material);
+        _sea?.BindHillMaterial(material);
         AddChild(field);
         _fields.Add(field);
         _passes.Add(material);
@@ -178,7 +181,7 @@ public partial class FoamTransport : Node
             throw new InvalidOperationException("Set the ocean wind before updating foam.");
         _wetReceivers?.Advance(waveClock);
         _wetReceivers?.Reflections.UpdateSurfaceFrame(water);
-        if (blend.Y >= 1.0f)
+        if (blend.Y >= 1.0f || _sea?.HillMacroOnly == true)
         {
             ClearHistory(water);
             return;

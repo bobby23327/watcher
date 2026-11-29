@@ -1,4 +1,4 @@
-#include "res://world/weather/ocean_surface.gdshaderinc"
+#include "res://world/weather/crest_breaking_surface.gdshaderinc"
 #include "res://world/weather/foam_transport_domain.gdshaderinc"
 
 struct SurfaceParcel {
@@ -36,14 +36,14 @@ SurfaceParcel sample_parcel(vec2 source) {
 	parcel.source = source;
 	parcel.span = swell_grid_span_at(source);
 	vec3 displacement;
-	sample_swell_surface(source, parcel.span, displacement, parcel.gradient, parcel.mapping);
+	vec4 hill;
+	sample_breaking_surface(source, parcel.span, wave_clock, displacement, parcel.gradient, parcel.mapping, hill);
 	parcel.position = vec3(source.x, 0.0, source.y) + displacement;
 	vec2 shore_uv = survey_uv(parcel.position.xz, textureSize(shore_distance, 0));
 	bool remote = voyage_open_water && outside_coastal_survey(shore_uv);
-	vec2 slope = ocean_world_gradient(parcel.mapping, parcel.gradient);
 	float mean_height = tide_mean_height(source, parcel.position.xz);
 	float depth_m = coastal_bed_depth_m(parcel.position.xz) + mean_height;
-	float instability = swell_breaking_weight(parcel.position.y, 1.0 - determinant(parcel.mapping), slope, depth_m);
+	float instability = parcel_breaking_weight(source, hill, displacement.y, parcel.mapping, parcel.gradient, depth_m);
 	parcel.breaking = crest_front_breaking(source, instability);
 	parcel.breaking *= remote ? smoothstep(0.0, 0.45, depth_m + parcel.position.y)
 			: smoothstep(-0.2, 1.3, surveyed_shore_distance(parcel.position.xz));
@@ -60,7 +60,9 @@ vec3 orbital_velocity(SurfaceParcel parcel) {
 	previous += vec3(parcel.source.x, 0.0, parcel.source.y);
 	previous.y += tide_mean_height(parcel.source, previous.xz);
 	float clock_rate = mix(0.10, 1.0, sea_activity);
-	return (parcel.position - previous) * (clock_rate / WATER_VELOCITY_INTERVAL_S);
+	vec3 travel = (parcel.position - previous) / WATER_VELOCITY_INTERVAL_S;
+	travel.y += ocean_hill_vertical_speed(parcel.source);
+	return travel * clock_rate;
 }
 
 vec3 launch_velocity(SurfaceParcel parcel, vec2 wind, float size_noise, float impulse_noise) {
