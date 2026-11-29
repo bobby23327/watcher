@@ -19,7 +19,8 @@ public partial class WatchCoastMigrationTest : AsyncSceneTest
         {
             CheckStorageRevisions(path);
             CheckIndependentPlacement();
-            GD.Print("WATCH migration passed for both file revisions, alternate berth, offshore helm, anchor, and backup.");
+            CheckEquipmentPreserved();
+            GD.Print("WATCH migration passed for both file revisions, alternate berth, offshore helm, anchor, backup and equipment.");
             Quit();
         }
         finally
@@ -77,6 +78,15 @@ public partial class WatchCoastMigrationTest : AsyncSceneTest
 
     private static VoyageSnapshot Upgrade(VoyageSnapshot snapshot) =>
         WatchCoastMigration.Restore(snapshot, VoyageCoastRevision.OriginalWatch, Home);
+
+    private static void CheckEquipmentPreserved()
+    {
+        var equipment = VoyageBoatEquipmentState.Default with { EngineRunning = false, BilgeLiters = 42f };
+        var moving = Boat with { Equipment = equipment, Motion = new(0.12f, 0f, default) };
+        var migrated = Upgrade(Original with { Boat = moving });
+        Check(migrated.Boat.Equipment == equipment && (migrated.Boat with { Equipment = null }) == WatchCoastMigration.TiedBoat(Home),
+            "Relocation did not preserve equipment independently of the tied hull state.");
+    }
 
     private static void Check(bool condition, string failure)
     {

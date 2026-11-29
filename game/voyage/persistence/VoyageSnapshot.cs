@@ -13,6 +13,8 @@ public readonly record struct VoyageSaveVelocity(
 
 public enum VoyageSaveMooring { Free, Anchored, Tied }
 
+public enum VoyageSaveWiperMode { Off, Auto, Low, High }
+
 public sealed record VoyagePlayerState(
     [property: JsonRequired] VoyageSavePosition Position,
     [property: JsonRequired] float Yaw,
@@ -29,7 +31,25 @@ public sealed record VoyageBoatState(
     [property: JsonRequired] double AnchorZ,
     [property: JsonRequired] float AnchorLength,
     string? TiedBerthId,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] VoyageHullMotionState? Motion = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] VoyageHullMotionState? Motion = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] VoyageBoatEquipmentState? Equipment = null);
+
+public sealed record VoyageBoatEquipmentState(
+    [property: JsonRequired] bool EngineRunning,
+    [property: JsonRequired] VoyageSaveWiperMode WiperMode,
+    [property: JsonRequired] bool DefrostEnabled,
+    [property: JsonRequired] bool SearchlightEnabled,
+    [property: JsonRequired] float SearchlightYawRadians,
+    [property: JsonRequired] float SearchlightPitchRadians,
+    [property: JsonRequired] float BilgeLiters,
+    [property: JsonRequired] float FuelLiters,
+    [property: JsonRequired] float OilTemperatureC)
+{
+    internal const float FuelCapacityLiters = 120f;
+
+    public static VoyageBoatEquipmentState Default { get; } =
+        new(true, VoyageSaveWiperMode.Auto, false, false, 0f, 0f, 0f, FuelCapacityLiters, 20f);
+}
 
 public sealed record VoyageHullMotionState(
     [property: JsonRequired] float Pitch,
