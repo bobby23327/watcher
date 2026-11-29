@@ -1,0 +1,35 @@
+[gd_scene format=3]
+
+[ext_resource type="ArrayMesh" path="res://world/voyage/marks/models/meshes/spar_float.res" id="float"]
+[ext_resource type="ArrayMesh" path="res://world/voyage/marks/models/meshes/spar_mast.res" id="mast"]
+[ext_resource type="ArrayMesh" path="res://world/voyage/marks/models/meshes/spar_vane.res" id="vane"]
+[ext_resource type="ArrayMesh" path="res://world/voyage/marks/models/meshes/spar_flag.res" id="flag"]
+[ext_resource type="ConvexPolygonShape3D" path="res://world/voyage/marks/models/meshes/spar_displacement.res" id="displacement"]
+
+[node name="WhistleSpar" type="AnimatableBody3D"]
+sync_to_physics = false
+
+[node name="DisplacementHull" type="CollisionShape3D" parent="."]
+shape = ExtResource("displacement")
+
+[node name="AnchorEye" type="Marker3D" parent="."]
+position = Vector3(0, -4.096, 0)
+
+[node name="FloatAndPressureTube" type="MeshInstance3D" parent="."]
+mesh = ExtResource("float")
+
+[node name="SparUpper" type="Node3D" parent="."]
+
+[node name="ShaftAndWhistle" type="MeshInstance3D" parent="SparUpper"]
+mesh = ExtResource("mast")
+
+[node name="Flag" type="Node3D" parent="."]
+position = Vector3(0, 2.805, 0)
+
+[node name="CanvasAndGrommets" type="MeshInstance3D" parent="Flag"]
+mesh = ExtResource("flag")
+
+[node name="FlowVane" type="Node3D" parent="."]
+
+[node name="TailFin" type="MeshInstance3D" parent="FlowVane"]
+mesh = ExtResource("vane")

@@ -1,0 +1,121 @@
+[gd_scene format=3]
+
+[ext_resource type="ArrayMesh" path="res://world/voyage/marks/models/meshes/mooring_body.res" id="hull"]
+[ext_resource type="ArrayMesh" path="res://world/voyage/marks/models/meshes/mooring_hardware.res" id="fittings"]
+[ext_resource type="ArrayMesh" path="res://world/voyage/marks/models/meshes/mooring_tire.res" id="tire"]
+[ext_resource type="ArrayMesh" path="res://world/voyage/marks/models/meshes/mooring_lid.res" id="lid"]
+[ext_resource type="ArrayMesh" path="res://world/voyage/marks/models/meshes/mooring_rope.res" id="rope"]
+[ext_resource type="ConvexPolygonShape3D" path="res://world/voyage/marks/models/meshes/mooring_displacement.res" id="displacement"]
+[ext_resource type="ConvexPolygonShape3D" path="res://world/voyage/marks/models/meshes/mooring_ring_sector.res" id="ring"]
+
+[sub_resource type="CylinderShape3D" id="RubberBumper"]
+height = 0.18
+radius = 0.383
+
+[node name="MooringDrum" type="AnimatableBody3D"]
+sync_to_physics = false
+
+[node name="DisplacementHull" type="CollisionShape3D" parent="."]
+shape = ExtResource("displacement")
+
+[node name="AnchorEye" type="Marker3D" parent="."]
+position = Vector3(0, -0.825, 0)
+
+[node name="TopRing" type="Marker3D" parent="."]
+position = Vector3(0, 1.04, 0)
+
+[node name="PaintedDrum" type="MeshInstance3D" parent="." groups=["voyage_buoy_drum_paint"]]
+mesh = ExtResource("hull")
+
+[node name="Fittings" type="MeshInstance3D" parent="."]
+mesh = ExtResource("fittings")
+
+[node name="Tire1" type="MeshInstance3D" parent="." groups=["voyage_buoy_tire"]]
+position = Vector3(1.36, 0.145, 0)
+mesh = ExtResource("tire")
+
+[node name="Bumper1" type="CollisionShape3D" parent="."]
+position = Vector3(1.36, 0.145, 0)
+rotation = Vector3(0, 0, -1.57079633)
+shape = SubResource("RubberBumper")
+
+[node name="Tire2" type="MeshInstance3D" parent="." groups=["voyage_buoy_tire"]]
+position = Vector3(0, 0.145, -1.36)
+rotation = Vector3(0, 1.57079633, 0)
+mesh = ExtResource("tire")
+
+[node name="Bumper2" type="CollisionShape3D" parent="."]
+position = Vector3(0, 0.145, -1.36)
+rotation = Vector3(0, 1.57079633, -1.57079633)
+shape = SubResource("RubberBumper")
+
+[node name="Tire3" type="MeshInstance3D" parent="." groups=["voyage_buoy_tire"]]
+position = Vector3(-1.36, 0.145, 0)
+rotation = Vector3(0, 3.14159265, 0)
+mesh = ExtResource("tire")
+
+[node name="Bumper3" type="CollisionShape3D" parent="."]
+position = Vector3(-1.36, 0.145, 0)
+rotation = Vector3(0, 3.14159265, -1.57079633)
+shape = SubResource("RubberBumper")
+
+[node name="Tire4" type="MeshInstance3D" parent="." groups=["voyage_buoy_tire"]]
+position = Vector3(0, 0.145, 1.36)
+rotation = Vector3(0, -1.57079633, 0)
+mesh = ExtResource("tire")
+
+[node name="Bumper4" type="CollisionShape3D" parent="."]
+position = Vector3(0, 0.145, 1.36)
+rotation = Vector3(0, -1.57079633, -1.57079633)
+shape = SubResource("RubberBumper")
+
+[node name="RingSector1" type="CollisionShape3D" parent="."]
+position = Vector3(0, 1.04, 0)
+shape = ExtResource("ring")
+
+[node name="RingSector2" type="CollisionShape3D" parent="."]
+position = Vector3(0, 1.04, 0)
+rotation = Vector3(0, 0.78539816, 0)
+shape = ExtResource("ring")
+
+[node name="RingSector3" type="CollisionShape3D" parent="."]
+position = Vector3(0, 1.04, 0)
+rotation = Vector3(0, 1.57079633, 0)
+shape = ExtResource("ring")
+
+[node name="RingSector4" type="CollisionShape3D" parent="."]
+position = Vector3(0, 1.04, 0)
+rotation = Vector3(0, 2.35619449, 0)
+shape = ExtResource("ring")
+
+[node name="RingSector5" type="CollisionShape3D" parent="."]
+position = Vector3(0, 1.04, 0)
+rotation = Vector3(0, 3.14159265, 0)
+shape = ExtResource("ring")
+
+[node name="RingSector6" type="CollisionShape3D" parent="."]
+position = Vector3(0, 1.04, 0)
+rotation = Vector3(0, 3.92699082, 0)
+shape = ExtResource("ring")
+
+[node name="RingSector7" type="CollisionShape3D" parent="."]
+position = Vector3(0, 1.04, 0)
+rotation = Vector3(0, 4.71238898, 0)
+shape = ExtResource("ring")
+
+[node name="RingSector8" type="CollisionShape3D" parent="."]
+position = Vector3(0, 1.04, 0)
+rotation = Vector3(0, 5.49778714, 0)
+shape = ExtResource("ring")
+
+[node name="LockerLid" type="Node3D" parent="."]
+position = Vector3(0.662, 0.79, 0.393)
+
+[node name="Cover" type="MeshInstance3D" parent="LockerLid"]
+mesh = ExtResource("lid")
+
+[node name="RopeScrap" type="Node3D" parent="."]
+position = Vector3(-0.55, 0.628, 0.458)
+
+[node name="Coil" type="MeshInstance3D" parent="RopeScrap"]
+mesh = ExtResource("rope")

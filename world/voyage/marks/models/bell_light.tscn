@@ -1,0 +1,80 @@
+[gd_scene format=3]
+
+[ext_resource type="ArrayMesh" path="res://world/voyage/marks/models/meshes/bell_hull.res" id="hull"]
+[ext_resource type="ArrayMesh" path="res://world/voyage/marks/models/meshes/bell_fittings.res" id="fittings"]
+[ext_resource type="ArrayMesh" path="res://world/voyage/marks/models/meshes/bell_reflectors.res" id="reflectors"]
+[ext_resource type="ArrayMesh" path="res://world/voyage/marks/models/meshes/bell_tower_leg.res" id="leg"]
+[ext_resource type="ArrayMesh" path="res://world/voyage/marks/models/meshes/bell_tower_braces.res" id="braces"]
+[ext_resource type="ArrayMesh" path="res://world/voyage/marks/models/meshes/bell_clapper.res" id="clapper"]
+[ext_resource type="ArrayMesh" path="res://world/voyage/marks/models/meshes/bell_glass.res" id="glass"]
+[ext_resource type="ArrayMesh" path="res://world/voyage/marks/models/meshes/bell_lamp.res" id="lamp"]
+[ext_resource type="ConvexPolygonShape3D" path="res://world/voyage/marks/models/meshes/bell_displacement.res" id="displacement"]
+
+[sub_resource type="StandardMaterial3D" id="LampOptic"]
+resource_local_to_scene = true
+albedo_color = Color(0.78, 0.85, 0.79, 1)
+roughness = 0.28
+emission_enabled = true
+emission = Color(0.89, 1, 0.83, 1)
+emission_energy_multiplier = 0.08
+
+[sub_resource type="StandardMaterial3D" id="PressedGlass"]
+transparency = 1
+albedo_color = Color(0.75, 0.88, 0.86, 0.23)
+roughness = 0.14
+metallic_specular = 0.78
+clearcoat_enabled = true
+clearcoat = 0.65
+clearcoat_roughness = 0.09
+
+[node name="BellLight" type="AnimatableBody3D"]
+sync_to_physics = false
+
+[node name="DisplacementHull" type="CollisionShape3D" parent="."]
+shape = ExtResource("displacement")
+
+[node name="AnchorEye" type="Marker3D" parent="."]
+position = Vector3(0, -1.222, 0)
+
+[node name="PaintedHull" type="MeshInstance3D" parent="." groups=["voyage_buoy_paint"]]
+mesh = ExtResource("hull")
+
+[node name="Fittings" type="MeshInstance3D" parent="."]
+mesh = ExtResource("fittings")
+
+[node name="Reflectors" type="MeshInstance3D" parent="." groups=["voyage_buoy_reflector"]]
+mesh = ExtResource("reflectors")
+
+[node name="Tower" type="Node3D" parent="."]
+
+[node name="Leg1" type="MeshInstance3D" parent="Tower" groups=["voyage_buoy_tower_corner"]]
+mesh = ExtResource("leg")
+
+[node name="Leg2" type="MeshInstance3D" parent="Tower" groups=["voyage_buoy_tower_corner"]]
+rotation = Vector3(0, 2.0943951, 0)
+mesh = ExtResource("leg")
+
+[node name="Leg3" type="MeshInstance3D" parent="Tower" groups=["voyage_buoy_tower_corner"]]
+rotation = Vector3(0, -2.0943951, 0)
+mesh = ExtResource("leg")
+
+[node name="Braces" type="MeshInstance3D" parent="Tower"]
+mesh = ExtResource("braces")
+
+[node name="Clapper" type="Node3D" parent="."]
+position = Vector3(0, 1.994, 0)
+
+[node name="Striker" type="MeshInstance3D" parent="Clapper"]
+mesh = ExtResource("clapper")
+
+[node name="Lamp" type="MeshInstance3D" parent="."]
+position = Vector3(0, 3.027, 0)
+cast_shadow = 0
+material_override = SubResource("LampOptic")
+mesh = ExtResource("lamp")
+
+[node name="FresnelGlass" type="MeshInstance3D" parent="."]
+position = Vector3(0, 3.027, 0)
+cast_shadow = 0
+material_override = SubResource("PressedGlass")
+mesh = ExtResource("glass")
