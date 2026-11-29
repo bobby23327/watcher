@@ -16,6 +16,9 @@
 [ext_resource type="PackedScene" path="res://game/voyage/instruments/deck_devices/boat_deck_devices.tscn" id="deck_devices"]
 [ext_resource type="Script" path="res://game/voyage/instruments/HelmPanel.cs" id="helm_panel"]
 [ext_resource type="PackedScene" path="res://game/voyage/instruments/helm_throttle.tscn" id="throttle"]
+[ext_resource type="PackedScene" path="res://game/voyage/instruments/hydrophone_reel.tscn" id="hydrophone"]
+[ext_resource type="PackedScene" path="res://game/voyage/instruments/recovered_chart.tscn" id="recovered_chart"]
+[ext_resource type="PackedScene" path="res://game/voyage/instruments/drift_canister.tscn" id="canister"]
 [ext_resource type="Shader" path="res://game/voyage/boat/propeller_wash.gdshader" id="wash"]
 [ext_resource type="Resource" path="res://world/interaction/wood.tres" id="wood_footfalls"]
 [ext_resource type="Script" path="res://game/voyage/boat/BoatBreakingSpray.cs" id="breaking_spray"]
@@ -163,9 +166,17 @@ roughness = 0.62
 material = SubResource("PanelFinish")
 size = Vector3(0.169, 0.258, 0.108)
 
+[sub_resource type="BoxMesh" id="PanelHousingExtension"]
+material = SubResource("PanelFinish")
+size = Vector3(0.093, 0.065, 0.108)
+
 [sub_resource type="BoxMesh" id="PanelFoot"]
 material = SubResource("PanelFinish")
 size = Vector3(0.11, 0.039, 0.075)
+
+[sub_resource type="BoxMesh" id="CanisterTray"]
+material = ExtResource("hook_rack_metal")
+size = Vector3(0.249, 0.019, 0.097)
 
 [node name="SurveyBoat" instance=ExtResource("hull")]
 physics_interpolation_mode = 1
@@ -266,6 +277,9 @@ mesh = SubResource("HookRackPost")
 
 [node name="BoatHook" parent="Deck/BoatHookRack" instance=ExtResource("boat_hook")]
 
+[node name="HydrophoneReel" parent="Deck" instance=ExtResource("hydrophone")]
+position = Vector3(-1.414, 0.827, 0.91)
+
 [node name="NightLights" type="Node3D" parent="Deck"]
 visible = false
 
@@ -298,6 +312,18 @@ light_cull_mask = 4294967293
 shadow_enabled = true
 spot_range = 0.34
 spot_angle = 55.0
+spot_attenuation = 0.5
+
+[node name="ChartLight" type="SpotLight3D" parent="Deck/NightLights"]
+position = Vector3(-0.295, 1.904, -0.078)
+rotation = Vector3(-0.55, 0, 0)
+light_color = Color(1, 0.77, 0.52, 1)
+light_energy = 0.36
+light_specular = 0.0
+light_volumetric_fog_energy = 0.0
+light_cull_mask = 4294967293
+spot_range = 0.65
+spot_angle = 46.0
 spot_attenuation = 0.5
 
 [node name="Searchlight" type="SpotLight3D" parent="Deck"]
@@ -388,15 +414,22 @@ light_cull_mask = 4294967293
 omni_range = 1.55
 omni_attenuation = 1.1
 
-[node name="HelmPanel" type="Node3D" parent="Deck" node_paths=PackedStringArray("Searchlight")]
+[node name="HelmPanel" type="Node3D" parent="Deck" node_paths=PackedStringArray("Searchlight", "Hydrophone", "RecoveredNavigation", "ChartLight")]
 position = Vector3(0.170, 1.60, -0.055)
 rotation = Vector3(-0.17, -0.40, 0)
 script = ExtResource("helm_panel")
 Searchlight = NodePath("../Searchlight")
+Hydrophone = NodePath("../HydrophoneReel")
+RecoveredNavigation = NodePath("../RecoveredNavigation")
+ChartLight = NodePath("../NightLights/ChartLight")
 
 [node name="Housing" type="MeshInstance3D" parent="Deck/HelmPanel"]
 position = Vector3(0.038, 0, -0.060)
 mesh = SubResource("PanelHousing")
+
+[node name="HousingExtension" type="MeshInstance3D" parent="Deck/HelmPanel"]
+position = Vector3(0, -0.1295, -0.060)
+mesh = SubResource("PanelHousingExtension")
 
 [node name="Mount" type="MeshInstance3D" parent="Deck/HelmPanel"]
 position = Vector3(-0.069, -0.042, -0.090)
@@ -422,6 +455,9 @@ position = Vector3(0.076, -0.032, 0)
 [node name="Bilge" parent="Deck/HelmPanel" instance=ExtResource("aux_key")]
 position = Vector3(0.076, -0.096, 0)
 
+[node name="Hydrophone" parent="Deck/HelmPanel" instance=ExtResource("helm_key")]
+position = Vector3(0, -0.130, 0)
+
 [node name="Throttle" parent="Deck" instance=ExtResource("throttle")]
 position = Vector3(0.128, 0.40, 0.145)
 rotation = Vector3(0, -1.5707963, 0)
@@ -438,6 +474,21 @@ position = Vector3(1.62, -0.10, 2.52)
 [node name="IslandBearingReceiver" parent="Deck" instance=ExtResource("receiver")]
 position = Vector3(-0.025, 1.632, -0.132)
 rotation = Vector3(-0.285, -0.14, 0)
+
+[node name="RecoveredNavigation" type="Node3D" parent="Deck"]
+visible = false
+
+[node name="Chart" parent="Deck/RecoveredNavigation" instance=ExtResource("recovered_chart")]
+position = Vector3(-0.204, 1.676, -0.433)
+rotation = Vector3(-0.94, 0.035, -0.018)
+
+[node name="Tray" type="MeshInstance3D" parent="Deck/RecoveredNavigation"]
+position = Vector3(-0.221, 1.591, -0.248)
+mesh = SubResource("CanisterTray")
+
+[node name="Canister" parent="Deck/RecoveredNavigation" instance=ExtResource("canister")]
+position = Vector3(-0.225, 1.640, -0.248)
+rotation = Vector3(0, 1.5707963, 0)
 
 [node name="Feedback" type="Node3D" parent="Deck"]
 script = ExtResource("feedback")

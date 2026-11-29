@@ -77,7 +77,7 @@ public partial class BoatWindscreen : MeshInstance3D
         RequestReady();
     }
 
-    internal void Advance(float delta, AirConditions air, Vector3 worldGlassVelocity, bool nearby)
+    internal void Advance(float delta, AirConditions air, Vector3 worldGlassVelocity, bool nearby, float offshoreFog = 0f)
     {
         if (!(delta >= 0f && float.IsFinite(delta))) throw new ArgumentOutOfRangeException(nameof(delta));
         if (!worldGlassVelocity.IsFinite()) throw new ArgumentOutOfRangeException(nameof(worldGlassVelocity));
@@ -85,7 +85,7 @@ public partial class BoatWindscreen : MeshInstance3D
         _nearby = nearby;
         _glassVelocity = worldGlassVelocity;
         var rain = WindscreenRain.FromWeather(GlobalBasis.Inverse(), air, worldGlassVelocity);
-        _fog.Advance(delta, air, Defrost);
+        _fog.Advance(delta, air, Defrost, offshoreFog);
         AdvanceWater(delta, rain);
         if (nearby) Publish();
         _sound.Present(nearby, _wiper.Speed, MotorLoad);

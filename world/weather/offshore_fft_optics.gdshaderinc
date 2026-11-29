@@ -102,26 +102,26 @@ vec3 filtered_fft_optics(vec2 parcel, OffshoreFftFootprint footprint, float view
 	return vec3(slope, variance);
 }
 
-vec3 offshore_fft_face_at_frequency(vec2 parcel, OffshoreFftFootprint footprint, float column_m, float view_range, float wind_frequency) {
+vec3 offshore_fft_face_at_frequency(vec2 parcel, OffshoreFftFootprint footprint, float column_m, float view_range, float wind_frequency, vec3 wind_gains) {
 	float depth_gain = smoothstep(OFFSHORE_OPTICS_DEPTH_M.x, OFFSHORE_OPTICS_DEPTH_M.y, column_m);
-	vec3 filtered = filtered_fft_optics(parcel, footprint, view_range, wind_frequency, offshore_slope_amplitudes * depth_gain);
+	vec3 filtered = filtered_fft_optics(parcel, footprint, view_range, wind_frequency, offshore_slope_amplitudes * vec4(1.0, wind_gains) * depth_gain);
 	mat2 to_world = mat2(inverse_surface_map.xy, inverse_surface_map.zw);
 	vec2 mapped_slope = to_world * filtered.xy;
 	mapped_slope *= min(1.0, MAX_DETAIL_SLOPE_GAIN * length(filtered.xy) / max(length(mapped_slope), 0.0001));
 	return vec3(mapped_slope, filtered.z);
 }
 
-vec3 offshore_fft_face(vec2 parcel, OffshoreFftFootprint footprint, float column_m, float view_range) {
+vec3 offshore_fft_face(vec2 parcel, OffshoreFftFootprint footprint, float column_m, float view_range, vec3 wind_gains) {
 	float frequency = optical_wind_frequency();
 #ifdef OCEAN_HILL_COUPLING
 	if (frequency != 1.0) {
 		float coast = hill_wave_control_mask(parcel).x;
-		if (coast <= 0.0) return offshore_fft_face_at_frequency(parcel, footprint, column_m, view_range, 1.0);
-		if (coast < 1.0) return mix(offshore_fft_face_at_frequency(parcel, footprint, column_m, view_range, 1.0),
-				offshore_fft_face_at_frequency(parcel, footprint, column_m, view_range, frequency), coast);
+		if (coast <= 0.0) return offshore_fft_face_at_frequency(parcel, footprint, column_m, view_range, 1.0, wind_gains);
+		if (coast < 1.0) return mix(offshore_fft_face_at_frequency(parcel, footprint, column_m, view_range, 1.0, wind_gains),
+				offshore_fft_face_at_frequency(parcel, footprint, column_m, view_range, frequency, wind_gains), coast);
 	}
 #endif
-	return offshore_fft_face_at_frequency(parcel, footprint, column_m, view_range, frequency);
+	return offshore_fft_face_at_frequency(parcel, footprint, column_m, view_range, frequency, wind_gains);
 }
 
 float residual_wind_train_gain(float column_m) {

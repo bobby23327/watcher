@@ -48,7 +48,7 @@ public partial class SurveyBoat
         if (pilotActive) FeelSteeringLoad(speed, acceleration.Z);
         Telemetry = new(Godot.Engine.GetPhysicsFrames(), speed, _helmControl.Steering, LeverPosition, _helmControl.Gear,
             _helmControl.Throttle, Engine.Mode, Engine.Rpm, load, grip, PlaningBlend, slam, gravity, spin, acceleration);
-        if (nearby) _feedback.PresentMechanical(Telemetry, _helmControl.Shifted, Engine.LeverTremorDegrees, WakeInput);
+        if (nearby) _feedback.PresentMechanical(Telemetry, _helmControl.Shifted, Engine.LeverTremorDegrees, WakeInput, _propeller.ScrubStrength);
     }
 
     internal void RecordCabinTelemetry(float wiperAngle, float voltage, float waterLiters) =>

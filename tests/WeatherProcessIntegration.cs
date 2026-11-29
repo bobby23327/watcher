@@ -24,6 +24,7 @@ public partial class WeatherProcessIntegration : AsyncSceneTest
         VerifyOffshoreSwellTarget();
         var landfall = LoadProcess("storm_landfall");
         VerifyLocalReplay(landfall);
+        VerifyFormalWeatherResume(landfall);
         VerifyGlobalCover();
         VerifyTracks(landfall, LoadProcess("storm_offshore"));
         VerifyLocalInfluence();
@@ -107,6 +108,54 @@ public partial class WeatherProcessIntegration : AsyncSceneTest
         Require(new Vector2(patch.X, patch.Y).DistanceTo(new(cloud.X, cloud.Y)) < 0.1f &&
             patch.Z > 0 && patch.W > 0, $"Mammatus footprint does not follow its active cloud: {cloud}, {patch}.");
         return (cloud, patch);
+    }
+
+    private void VerifyFormalWeatherResume(WeatherProcess storm)
+    {
+        _weather.PlayProcess(storm, -ReplaySeed);
+        const double toSquall = 25.5;
+        Advance(storm.Stages[0].DurationSeconds + storm.Stages[1].DurationSeconds - toSquall);
+        var saved = _weather.CaptureFormalResume();
+        var cell = new Vector2(Cloud.X, Cloud.Y);
+        Require(saved is { Mode: OffshoreWeatherMode.Directed, StageIndex: 1, PlacementSeed: -ReplaySeed } &&
+            _weather.IsFormalSquallApproaching(60) && !_weather.IsFormalSquallApproaching(20),
+            "The formal weather snapshot lost its position, seed, or squall timing.");
+        _weather.ReplayPreview(WeatherPreset.Squall);
+        Require(_weather.CaptureFormalResume() == null && !_weather.IsFormalSquallApproaching(60),
+            "A weather preview became an eligible formal storm.");
+        int changes = 0;
+        double clock = _weather.Clock.PlaybackSeconds;
+        void CountChange() => changes++;
+        _weather.ProgramChanged += CountChange;
+        try { _weather.RestoreFormalResume(saved); }
+        finally { _weather.ProgramChanged -= CountChange; }
+        Require(_weather.CaptureFormalResume() == saved && _weather.CurrentStage == storm.Stages[1] && changes == 1 &&
+            _weather.Clock.PlaybackSeconds == clock && new Vector2(Cloud.X, Cloud.Y).DistanceTo(cell) < 1f,
+            "The restored storm must notify once, preserve island time, and rebuild its advancing cell.");
+        VerifyAutomaticWeatherResume(storm, saved, toSquall);
+    }
+
+    private void VerifyAutomaticWeatherResume(WeatherProcess storm, OffshoreWeatherResume saved, double toSquall)
+    {
+        const float OutflowWindTolerance = 0.35f;
+        _weather.RestoreFormalResume(saved with { Mode = OffshoreWeatherMode.Automatic });
+        Advance(toSquall + 12.75);
+        var squall = _weather.CaptureFormalResume();
+        Require(squall is { Mode: OffshoreWeatherMode.Automatic, StageIndex: 2, StageElapsed: 12.75 } &&
+            _weather.CurrentWeather == SeaState.Squall && !_weather.IsFormalSquallApproaching(60),
+            "Restored automatic weather did not reach the squall at the remaining stage boundary.");
+        var wind = _weather.Conditions.Velocity;
+        var outsideStorm = _weather.GlobalPosition + Vector3.Back * 90000f;
+        _weather.ReplayPreview(WeatherPreset.DeadCalm);
+        _weather.RestoreFormalResume(squall);
+        var resumedWind = _weather.Conditions.Velocity;
+        Require(_weather.CaptureFormalResume() == squall && _weather.CurrentWeather == SeaState.Squall &&
+            _weather.WindAt(outsideStorm).Speed == storm.Stages[2].Air.WindSpeed &&
+            resumedWind.DistanceTo(wind) < OutflowWindTolerance,
+            $"Restoring the active squall changed local wind from {wind} to {resumedWind}.");
+        Advance(storm.Stages.Skip(2).Sum(stage => stage.DurationSeconds) - squall.StageElapsed);
+        Require(_weather.ControlMode == WeatherControlMode.Automatic && _weather.CurrentProcess != storm,
+            "Automatic weather repeated its restored program instead of choosing a different one.");
     }
 
     private void VerifyGlobalCover()

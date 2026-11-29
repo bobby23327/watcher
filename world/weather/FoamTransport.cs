@@ -256,6 +256,7 @@ public partial class FoamTransport : Node
 
     internal static void SyncSurface(ShaderMaterial water, ShaderMaterial destination)
     {
+        Ocean.SyncSeaSurfaceWaves(water, destination);
         foreach (var control in SurfaceControls)
         {
             using var value = water.GetShaderParameter(control);

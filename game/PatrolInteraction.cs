@@ -7,6 +7,7 @@ internal enum PatrolInteractionKind
     None, LeaveHelm, RetryPlacement, RetryShore, TakeHelm, Board, StepAshore,
     PushDoor, Observe, Anchor, Tie, TuneBearing, OperateBench,
     TakeBoatHook, ReturnBoatHook, ReadBuoyLocker, ListenRadio, RecordRadio,
+    OpenOffshoreCanister, RepairOffshoreHull,
 }
 
 internal readonly record struct PatrolFocus(PatrolInteractionKind Kind, ulong TargetId, StringName Action, bool Engaged);
@@ -24,7 +25,8 @@ internal readonly record struct PatrolInteractionChoice(PatrolInteractionKind Ki
     // Boarding and taking the helm remain available by proximity even while the player looks away.
     internal bool CanPresentFocus => Kind switch
     {
-        PatrolInteractionKind.Board or PatrolInteractionKind.TakeHelm or PatrolInteractionKind.StepAshore =>
+        PatrolInteractionKind.Board or PatrolInteractionKind.TakeHelm or PatrolInteractionKind.StepAshore or
+            PatrolInteractionKind.OpenOffshoreCanister or PatrolInteractionKind.RepairOffshoreHull =>
             Facing >= BoatFocusFacing && HasLiveTarget,
         PatrolInteractionKind.PushDoor or PatrolInteractionKind.OperateBench or
             PatrolInteractionKind.TakeBoatHook or PatrolInteractionKind.ReturnBoatHook or PatrolInteractionKind.ReadBuoyLocker or

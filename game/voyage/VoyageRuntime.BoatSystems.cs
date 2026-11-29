@@ -104,7 +104,7 @@ internal sealed partial class VoyageRuntime
         var at = _windscreen.GlobalPosition;
         var offset = at - pose * _boat.CenterOfMass;
         var velocity = _boat.LinearVelocity + _boat.AngularVelocity.Cross(offset);
-        _windscreen.Advance(delta, _station.Ocean.SampleAt(at), velocity, nearby: true);
+        _windscreen.Advance(delta, _station.Ocean.SampleAt(at), velocity, nearby: true, offshoreFog: _windowFog);
     }
 
     private void PresentCabinReadings(float delta, Transform3D pose, BoatTelemetry sample)
