@@ -32,6 +32,9 @@ public partial class SettingsChoice : HBoxContainer
         if (UseStepper) BuildStepper();
     }
 
+    internal void SetLocalizedOptions(int selectedIndex, params string[] keys) =>
+        SetOptions(keys.Select(key => UiText.Label(key)), selectedIndex);
+
     internal void SetOptions(IEnumerable<string> options, int selectedIndex)
     {
         var labels = options.ToArray();
@@ -48,7 +51,7 @@ public partial class SettingsChoice : HBoxContainer
 
     private void BuildStepper()
     {
-        AddStepButton("Previous", "‹", "上一项", -1);
+        AddStepButton("Previous", "‹", "UI_SETTINGS_STEP_PREVIOUS", -1);
         _value = new Label
         {
             Name = "Value",
@@ -57,16 +60,16 @@ public partial class SettingsChoice : HBoxContainer
             MouseFilter = MouseFilterEnum.Ignore,
         };
         AddChild(_value);
-        AddStepButton("Next", "›", "下一项", 1);
+        AddStepButton("Next", "›", "UI_SETTINGS_STEP_NEXT", 1);
         UpdateButtonAvailability();
     }
 
-    private void AddStepButton(string name, string glyph, string action, int offset)
+    private void AddStepButton(string name, string glyph, string actionKey, int offset)
     {
         var button = NewButton(name, glyph);
         button.CustomMinimumSize = new Vector2(TargetHeight, TargetHeight);
         button.SizeFlagsHorizontal = SizeFlags.Fill;
-        button.AccessibilityName = $"{AccessibilityName}，{action}";
+        button.AccessibilityName = ContextDescription(UiText.Label(actionKey));
         button.Pressed += () => ChangeSelection(Mathf.PosMod(SelectedIndex + offset, OptionCount));
     }
 
@@ -83,7 +86,7 @@ public partial class SettingsChoice : HBoxContainer
         {
             int option = index;
             var button = NewButton($"Choice{index}", _options[index]);
-            button.AccessibilityName = $"{AccessibilityName}，{button.Text}";
+            button.AccessibilityName = ContextDescription(button.Text);
             button.ToggleMode = true;
             button.ButtonGroup = group;
             button.Pressed += () => ChangeSelection(option);
@@ -119,7 +122,7 @@ public partial class SettingsChoice : HBoxContainer
         if (UseStepper)
         {
             _value.Text = _options[index];
-            _value.AccessibilityName = $"{AccessibilityName}，{_value.Text}";
+            _value.AccessibilityName = ContextDescription(_value.Text);
         }
         else
         {
@@ -133,4 +136,7 @@ public partial class SettingsChoice : HBoxContainer
         foreach (var button in _buttons)
             button.Disabled = _disabled || (UseStepper && OptionCount < 2);
     }
+
+    private string ContextDescription(string text) =>
+        UiText.Format("UI_SETTINGS_CHOICE_CONTEXT", AccessibilityName, text);
 }

@@ -65,6 +65,6 @@ public partial class AccessibilitySettingsPage : GridContainer, ISettingsPage
     private void ShowOpacity(float value)
     {
         _opacityMultiplier = value;
-        _opacityValue.Text = $"{value * 100:0.#}%";
+        _opacityValue.Text = UiText.Format("UI_SETTINGS_PERCENT", $"{value * 100:0.#}");
     }
 }

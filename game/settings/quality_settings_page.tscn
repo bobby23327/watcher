@@ -12,75 +12,75 @@ theme_override_constants/v_separation = 14
 script = ExtResource("page")
 
 [node name="ScaleLabel" type="Label" parent="."]
-text = "3D 渲染比例"
+text = "UI_SETTINGS_RENDER_SCALE"
 
 [node name="RenderScale" type="HBoxContainer" parent="."]
 unique_name_in_owner = true
 size_flags_horizontal = 3
-accessibility_name = "3D 渲染比例"
-tooltip_text = "调整三维画面的内部像素数量。100% 对应原生分辨率。"
+accessibility_name = "UI_SETTINGS_RENDER_SCALE"
+tooltip_text = "UI_SETTINGS_RENDER_SCALE_HELP"
 script = ExtResource("choice")
 UseStepper = true
 
 [node name="MsaaLabel" type="Label" parent="."]
-text = "多重采样抗锯齿"
+text = "UI_SETTINGS_MSAA"
 
 [node name="Msaa" type="HBoxContainer" parent="."]
 unique_name_in_owner = true
 size_flags_horizontal = 3
-accessibility_name = "多重采样抗锯齿"
-tooltip_text = "提高 MSAA 采样数可以让栏杆、灯塔等模型的轮廓更平滑。"
+accessibility_name = "UI_SETTINGS_MSAA"
+tooltip_text = "UI_SETTINGS_MSAA_HELP"
 script = ExtResource("choice")
 
 [node name="ShadowLabel" type="Label" parent="."]
-text = "日光阴影过滤"
+text = "UI_SETTINGS_SUN_SHADOWS"
 
 [node name="SunShadows" type="HBoxContainer" parent="."]
 unique_name_in_owner = true
 size_flags_horizontal = 3
-accessibility_name = "日光阴影过滤"
-tooltip_text = "提高采样质量可减轻日光阴影边缘的颗粒感。"
+accessibility_name = "UI_SETTINGS_SUN_SHADOWS"
+tooltip_text = "UI_SETTINGS_SUN_SHADOWS_HELP"
 script = ExtResource("choice")
 UseStepper = true
 
 [node name="OcclusionLabel" type="Label" parent="."]
-text = "环境光遮蔽"
+text = "UI_SETTINGS_OCCLUSION"
 
 [node name="Occlusion" type="HBoxContainer" parent="."]
 unique_name_in_owner = true
 size_flags_horizontal = 3
-accessibility_name = "环境光遮蔽"
-tooltip_text = "调整岩缝、墙角等接触处的屏幕空间遮蔽采样质量。"
+accessibility_name = "UI_SETTINGS_OCCLUSION"
+tooltip_text = "UI_SETTINGS_OCCLUSION_HELP"
 script = ExtResource("choice")
 UseStepper = true
 
 [node name="FogLabel" type="Label" parent="."]
-text = "体积雾精度"
+text = "UI_SETTINGS_FOG"
 
 [node name="Fog" type="HBoxContainer" parent="."]
 unique_name_in_owner = true
 size_flags_horizontal = 3
-accessibility_name = "体积雾精度"
-tooltip_text = "提高雾体网格分辨率可以保留更多灯束和局部雾的细节。"
+accessibility_name = "UI_SETTINGS_FOG"
+tooltip_text = "UI_SETTINGS_FOG_HELP"
 script = ExtResource("choice")
 UseStepper = true
 
 [node name="ShoreSprayLabel" type="Label" parent="."]
-text = "浪花分辨率"
+text = "UI_SETTINGS_SPRAY"
 
 [node name="ShoreSpray" type="HBoxContainer" parent="."]
 unique_name_in_owner = true
 size_flags_horizontal = 3
-accessibility_name = "浪花分辨率"
-tooltip_text = "调整岸边浪花和工作艇大水束。半分辨率按场景深度合成，船边接触和细水珠保持清晰。"
+accessibility_name = "UI_SETTINGS_SPRAY"
+tooltip_text = "UI_SETTINGS_SPRAY_HELP"
 script = ExtResource("choice")
 
 [node name="OffshoreLabel" type="Label" parent="."]
-text = "灯塔远光"
+text = "UI_SETTINGS_BEAM"
 
 [node name="OffshoreBeam" type="HBoxContainer" parent="."]
 unique_name_in_owner = true
 size_flags_horizontal = 3
-accessibility_name = "灯塔远光"
-tooltip_text = "省耗档以四分之一宽高绘制灯塔远光，高档以二分之一宽高绘制。"
+accessibility_name = "UI_SETTINGS_BEAM"
+tooltip_text = "UI_SETTINGS_BEAM_HELP"
 script = ExtResource("choice")

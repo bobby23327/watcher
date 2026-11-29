@@ -15,41 +15,41 @@ theme_override_constants/h_separation = 24
 theme_override_constants/v_separation = 14
 
 [node name="ModeLabel" type="Label" parent="Rows"]
-text = "窗口模式"
+text = "UI_SETTINGS_WINDOW_MODE"
 
 [node name="Mode" type="HBoxContainer" parent="Rows"]
 unique_name_in_owner = true
 size_flags_horizontal = 3
-accessibility_name = "窗口模式"
+accessibility_name = "UI_SETTINGS_WINDOW_MODE"
 script = ExtResource("choice")
 UseStepper = true
 
 [node name="SizeLabel" type="Label" parent="Rows"]
-text = "窗口分辨率"
+text = "UI_SETTINGS_WINDOW_RESOLUTION"
 
 [node name="Resolution" type="HBoxContainer" parent="Rows"]
 unique_name_in_owner = true
 size_flags_horizontal = 3
-accessibility_name = "窗口分辨率"
+accessibility_name = "UI_SETTINGS_WINDOW_RESOLUTION"
 script = ExtResource("choice")
 UseStepper = true
 
 [node name="VsyncLabel" type="Label" parent="Rows"]
-text = "垂直同步"
+text = "UI_SETTINGS_VSYNC"
 
 [node name="Vsync" type="HBoxContainer" parent="Rows"]
 unique_name_in_owner = true
 size_flags_horizontal = 3
-accessibility_name = "垂直同步"
+accessibility_name = "UI_SETTINGS_VSYNC"
 script = ExtResource("choice")
 
 [node name="FpsLabel" type="Label" parent="Rows"]
-text = "帧率上限"
+text = "UI_SETTINGS_FPS_LIMIT"
 
 [node name="FpsLimit" type="HBoxContainer" parent="Rows"]
 unique_name_in_owner = true
 size_flags_horizontal = 3
-accessibility_name = "帧率上限"
+accessibility_name = "UI_SETTINGS_FPS_LIMIT"
 script = ExtResource("choice")
 UseStepper = true
 

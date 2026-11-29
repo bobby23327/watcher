@@ -22,10 +22,10 @@ public partial class AudioSettingsPage : VBoxContainer, ISettingsPage
     public override void _Ready()
     {
         var levels = GetNode<GridContainer>("Levels");
-        _master = BindLevel(levels, "Master", "主音量");
-        _ambience = BindLevel(levels, "Ambience", "环境");
-        _effects = BindLevel(levels, "Effects", "效果");
-        _dialogue = BindLevel(levels, "Dialogue", "对白");
+        _master = BindLevel(levels, "Master", "UI_SETTINGS_MASTER_GAIN");
+        _ambience = BindLevel(levels, "Ambience", "UI_SETTINGS_AMBIENCE_GAIN");
+        _effects = BindLevel(levels, "Effects", "UI_SETTINGS_EFFECTS_GAIN");
+        _dialogue = BindLevel(levels, "Dialogue", "UI_SETTINGS_DIALOGUE_GAIN");
         _range = GetNode<SettingsChoice>("Dynamics/Range");
         _range.ValueChanged += () => Edited?.Invoke();
         _captions = GetNode<CheckButton>("Captions");
@@ -41,7 +41,8 @@ public partial class AudioSettingsPage : VBoxContainer, ISettingsPage
         _ambience.Edit(audio.Ambience);
         _effects.Edit(audio.Effects);
         _dialogue.Edit(audio.Dialogue);
-        _range.SetOptions(["自然", "夜间"], Array.IndexOf(RangeOptions, audio.DynamicRange));
+        _range.SetLocalizedOptions(Array.IndexOf(RangeOptions, audio.DynamicRange),
+            "UI_SETTINGS_RANGE_NATURAL", "UI_SETTINGS_RANGE_NIGHT");
         _captions.SetPressedNoSignal(audio.Captions);
     }
 
@@ -50,13 +51,13 @@ public partial class AudioSettingsPage : VBoxContainer, ISettingsPage
 
     public void Apply(ConfigFile state) => AudioPreferences.Apply(Read(state));
 
-    private VolumeControl BindLevel(GridContainer container, string name, string title)
+    private VolumeControl BindLevel(GridContainer container, string name, string titleKey)
     {
-        var slider = new HSlider { Name = name, AccessibilityName = title, SizeFlagsHorizontal = SizeFlags.ExpandFill,
+        var slider = new HSlider { Name = name, AccessibilityName = titleKey, SizeFlagsHorizontal = SizeFlags.ExpandFill,
             MaxValue = 1f, Step = LevelStep, CustomMinimumSize = new(120f, 36f), Scrollable = false };
         var meter = new Label { Name = $"{name}Level", HorizontalAlignment = HorizontalAlignment.Right,
             CustomMinimumSize = new(52f, 0f), MouseFilter = MouseFilterEnum.Ignore };
-        container.AddChild(new Label { Text = title });
+        container.AddChild(new Label { Text = titleKey });
         container.AddChild(slider);
         container.AddChild(meter);
         var control = new VolumeControl(slider, meter);
@@ -103,7 +104,7 @@ public partial class AudioSettingsPage : VBoxContainer, ISettingsPage
     private readonly record struct VolumeControl(HSlider Slider, Label Meter)
     {
         internal float Level => (float)Slider.Value;
-        internal void ShowLevel(double level) => Meter.Text = $"{level * 100:0}%";
+        internal void ShowLevel(double level) => Meter.Text = UiText.Format("UI_SETTINGS_PERCENT", $"{level * 100:0}");
 
         internal void Edit(float level)
         {

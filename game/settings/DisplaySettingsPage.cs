@@ -63,8 +63,10 @@ public partial class DisplaySettingsPage : VBoxContainer, ISettingsPage
     public void Edit(ConfigFile state)
     {
         var settings = Read(state);
-        _mode.SetOptions(["窗口", "最大化", "无边框全屏", "独占全屏"], Array.IndexOf(ModeOptions, settings.Mode));
-        _vsync.SetOptions(["关闭", "开启", "自适应", "邮箱"], Array.IndexOf(SyncOptions, settings.Vsync));
+        _mode.SetLocalizedOptions(Array.IndexOf(ModeOptions, settings.Mode), "UI_SETTINGS_WINDOWED",
+            "UI_SETTINGS_MAXIMIZED", "UI_SETTINGS_BORDERLESS", "UI_SETTINGS_EXCLUSIVE");
+        _vsync.SetLocalizedOptions(Array.IndexOf(SyncOptions, settings.Vsync),
+            "UI_SETTINGS_OFF", "UI_SETTINGS_ON", "UI_SETTINGS_VSYNC_ADAPTIVE", "UI_SETTINGS_VSYNC_MAILBOX");
         _vsync.Disabled = !HasDisplay;
         PopulateResolutions(settings.WindowSize);
         PopulateFrameRates(settings.Fps);
@@ -106,11 +108,15 @@ public partial class DisplaySettingsPage : VBoxContainer, ISettingsPage
         bool windowed = ModeOptions[_mode.SelectedIndex] == Window.ModeEnum.Windowed;
         _mode.Disabled = !HasNativeWindow;
         _resolution.Disabled = !HasNativeWindow || !windowed;
-        _windowHint.Text = HasNativeWindow
-            ? (windowed ? "" : "最大化和全屏时，分辨率跟随显示器。")
-            : (HasDisplay ? "编辑器嵌入模式由编辑器控制窗口。独立运行游戏可调整尺寸和全屏。"
-                : "无头运行时没有可调整的显示窗口。");
+        _windowHint.Text = WindowHint(windowed);
         _windowHint.Visible = _windowHint.Text.Length > 0;
+    }
+
+    private string WindowHint(bool windowed)
+    {
+        if (HasNativeWindow)
+            return windowed ? "" : UiText.Label("UI_SETTINGS_WINDOW_FOLLOW_DISPLAY");
+        return UiText.Label(HasDisplay ? "UI_SETTINGS_WINDOW_EMBEDDED" : "UI_SETTINGS_WINDOW_HEADLESS");
     }
 
     private void PopulateResolutions(Vector2I current)
@@ -122,14 +128,18 @@ public partial class DisplaySettingsPage : VBoxContainer, ISettingsPage
             if (size.X <= available.X && size.Y <= available.Y)
                 sizes.Add(size);
         _resolutions = sizes.ToArray();
-        _resolution.SetOptions(_resolutions.Select(size => $"{size.X} × {size.Y}"), Array.IndexOf(_resolutions, current));
+        _resolution.SetOptions(_resolutions.Select(size => UiText.Format("UI_SETTINGS_RESOLUTION_VALUE", size.X, size.Y)),
+            Array.IndexOf(_resolutions, current));
     }
 
     private void PopulateFrameRates(int current)
     {
         _limits = new SortedSet<int>(FpsLimits) { current }.ToArray();
-        _fpsLimit.SetOptions(_limits.Select(limit => limit == 0 ? "不限" : $"{limit} FPS"), Array.IndexOf(_limits, current));
+        _fpsLimit.SetOptions(_limits.Select(FrameRateLabel), Array.IndexOf(_limits, current));
     }
+
+    private static string FrameRateLabel(int limit) => limit == 0
+        ? UiText.Label("UI_SETTINGS_UNCAPPED") : UiText.Format("UI_SETTINGS_FPS_VALUE", limit);
 
     private Window.ModeEnum CurrentMode()
     {

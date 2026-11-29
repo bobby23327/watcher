@@ -50,11 +50,14 @@ public partial class QualitySettingsPage : GridContainer, ISettingsPage
         int fog = IncludeCustom(_fogLevels, quality.Fog);
         _scale.SetOptions(_scales.Select(Percent), scale);
         _fog.SetOptions(_fogLevels.Select(FogLabel), fog);
-        _msaa.SetOptions(["关闭", "2×", "4×", "8×"], (int)quality.Msaa);
-        _shadows.SetOptions(["硬阴影", "极低", "低", "中", "高", "极高"], (int)quality.SunShadows);
-        _occlusion.SetOptions(["极低", "低", "中", "高", "极高"], (int)quality.Occlusion);
-        _spray.SetOptions(["全分辨率", "半分辨率"], (int)quality.ShoreSpray);
-        _offshore.SetOptions(["关闭", "省耗", "高"], Array.IndexOf(BeamOptions, quality.Offshore));
+        _msaa.SetOptions([UiText.Label("UI_SETTINGS_OFF"), "2×", "4×", "8×"], (int)quality.Msaa);
+        _shadows.SetLocalizedOptions((int)quality.SunShadows, "UI_SETTINGS_HARD_SHADOWS",
+            "UI_SETTINGS_VERY_LOW", "UI_SETTINGS_LOW", "UI_SETTINGS_MEDIUM", "UI_SETTINGS_HIGH", "UI_SETTINGS_VERY_HIGH");
+        _occlusion.SetLocalizedOptions((int)quality.Occlusion, "UI_SETTINGS_VERY_LOW", "UI_SETTINGS_LOW",
+            "UI_SETTINGS_MEDIUM", "UI_SETTINGS_HIGH", "UI_SETTINGS_VERY_HIGH");
+        _spray.SetLocalizedOptions((int)quality.ShoreSpray, "UI_SETTINGS_FULL_RESOLUTION", "UI_SETTINGS_HALF_RESOLUTION");
+        _offshore.SetLocalizedOptions(Array.IndexOf(BeamOptions, quality.Offshore),
+            "UI_SETTINGS_OFF", "UI_SETTINGS_ECONOMY", "UI_SETTINGS_HIGH");
     }
 
     private static int IncludeCustom<T>(List<T> values, T current)
@@ -65,15 +68,15 @@ public partial class QualitySettingsPage : GridContainer, ISettingsPage
         return values.Count - 1;
     }
 
-    private static string Percent(float scale) => $"{scale * 100f:0.##}%";
+    private static string Percent(float scale) => UiText.Format("UI_SETTINGS_PERCENT", $"{scale * 100f:0.##}");
 
     private static string FogLabel(Vector2I fog) => (fog.X, fog.Y) switch
     {
-        (32, 32) => "低",
-        (64, 64) => "中",
-        (96, 96) => "高",
-        (128, 128) => "极高",
-        _ => $"自定义（{fog.X} / {fog.Y}）",
+        (32, 32) => UiText.Label("UI_SETTINGS_LOW"),
+        (64, 64) => UiText.Label("UI_SETTINGS_MEDIUM"),
+        (96, 96) => UiText.Label("UI_SETTINGS_HIGH"),
+        (128, 128) => UiText.Label("UI_SETTINGS_VERY_HIGH"),
+        _ => UiText.Format("UI_SETTINGS_FOG_CUSTOM", fog.X, fog.Y),
     };
 
     public void Write(ConfigFile state) => new RenderQuality(

@@ -91,7 +91,7 @@ theme_override_constants/separation = 18
 
 [node name="Title" type="Label" parent="Interface/Margins/Layout"]
 theme_type_variation = &"SeaInkTitle"
-text = "设置"
+text = "UI_SETTINGS"
 
 [node name="Scroll" type="ScrollContainer" parent="Interface/Margins/Layout"]
 unique_name_in_owner = true
@@ -120,7 +120,7 @@ size_flags_horizontal = 3
 theme_type_variation = &"SeaInkTab"
 toggle_mode = true
 button_group = SubResource("SettingsTabs")
-text = "显示"
+text = "UI_SETTINGS_TAB_DISPLAY"
 
 [node name="Quality" type="Button" parent="Interface/Margins/Layout/Scroll/Body/Options/Tabs"]
 custom_minimum_size = Vector2(0, 44)
@@ -128,7 +128,7 @@ size_flags_horizontal = 3
 theme_type_variation = &"SeaInkTab"
 toggle_mode = true
 button_group = SubResource("SettingsTabs")
-text = "画质"
+text = "UI_SETTINGS_TAB_QUALITY"
 
 [node name="Audio" type="Button" parent="Interface/Margins/Layout/Scroll/Body/Options/Tabs"]
 custom_minimum_size = Vector2(0, 44)
@@ -136,7 +136,7 @@ size_flags_horizontal = 3
 theme_type_variation = &"SeaInkTab"
 toggle_mode = true
 button_group = SubResource("SettingsTabs")
-text = "声音"
+text = "UI_SETTINGS_TAB_AUDIO"
 
 [node name="Accessibility" type="Button" parent="Interface/Margins/Layout/Scroll/Body/Options/Tabs"]
 custom_minimum_size = Vector2(0, 44)
@@ -144,7 +144,7 @@ size_flags_horizontal = 3
 theme_type_variation = &"SeaInkTab"
 toggle_mode = true
 button_group = SubResource("SettingsTabs")
-text = "辅助"
+text = "UI_SETTINGS_TAB_ACCESSIBILITY"
 
 [node name="PageRule" type="HSeparator" parent="Interface/Margins/Layout/Scroll/Body/Options"]
 
@@ -175,7 +175,7 @@ mouse_filter = 2
 [node name="Heading" type="Label" parent="Interface/Margins/Layout/Scroll/Body/Preview"]
 custom_minimum_size = Vector2(0, 44)
 theme_type_variation = &"SeaInkHeading"
-text = "画质预览"
+text = "UI_SETTINGS_PREVIEW"
 vertical_alignment = 1
 
 [node name="Aperture" type="AspectRatioContainer" parent="Interface/Margins/Layout/Scroll/Body/Preview"]
@@ -203,7 +203,7 @@ theme_override_constants/separation = 16
 [node name="ShortcutHint" type="Label" parent="Interface/Margins/Layout/Footer"]
 unique_name_in_owner = true
 theme_type_variation = &"SeaInkTelemetry"
-text = "Esc / Start / B  保存并返回"
+text = "UI_SETTINGS_SHORTCUT"
 
 [node name="Spacer" type="Control" parent="Interface/Margins/Layout/Footer"]
 size_flags_horizontal = 3
@@ -214,13 +214,13 @@ unique_name_in_owner = true
 custom_minimum_size = Vector2(100, 44)
 theme_type_variation = &"SeaInkTab"
 size_flags_horizontal = 8
-text = "取消"
+text = "UI_CANCEL"
 
 [node name="Done" type="Button" parent="Interface/Margins/Layout/Footer"]
 unique_name_in_owner = true
 custom_minimum_size = Vector2(100, 44)
 theme_type_variation = &"SeaInkTab"
-text = "完成"
+text = "UI_SETTINGS_DONE"
 
 [node name="PreviewViewport" type="SubViewport" parent="."]
 unique_name_in_owner = true

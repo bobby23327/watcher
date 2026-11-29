@@ -18,15 +18,15 @@ columns = 3
 theme_override_constants/separation = 24
 
 [node name="RangeLabel" type="Label" parent="Dynamics"]
-text = "动态范围"
+text = "UI_SETTINGS_RANGE"
 
 [node name="Range" type="HBoxContainer" parent="Dynamics"]
 size_flags_horizontal = 3
-accessibility_name = "动态范围"
-tooltip_text = "夜间模式减弱突然出现的响声，保留关键操作与对白。"
+accessibility_name = "UI_SETTINGS_RANGE"
+tooltip_text = "UI_SETTINGS_RANGE_HELP"
 script = ExtResource("choice")
 
 [node name="Captions" type="CheckButton" parent="."]
 custom_minimum_size = Vector2(0, 36)
-text = "关键声音字幕"
-tooltip_text = "为重要声音显示提示。能够定位时，标注相对于当前视角的方位。"
+text = "UI_SETTINGS_SOUND_CAPTIONS"
+tooltip_text = "UI_SETTINGS_SOUND_CAPTIONS_HELP"
