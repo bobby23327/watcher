@@ -5,7 +5,8 @@ using System.Threading.Tasks;
 
 public partial class BreathVaporRender : AsyncSceneTest
 {
-    private readonly Node3D _world = new();
+    // The fixture advances many simulated steps between engine physics frames.
+    private readonly Node3D _world = new() { PhysicsInterpolationMode = Node.PhysicsInterpolationModeEnum.Off };
     private readonly Camera3D _eye = new() { Near = 0.06f, Fov = 74 };
     private readonly DirectionalLight3D _sun = new() { LightEnergy = 1.7f };
     private PatrolBreathVapor _breath;
@@ -135,7 +136,9 @@ public partial class BreathVaporRender : AsyncSceneTest
             _breath.Advance(1f / 120f, _eye, 1, Vector3.Zero);
         }
         using var passing = await Frame("walking");
-        Expect(Cloud(passing, background).Change > 0.0008f, "The walker outran the jet before it left the mouth.");
+        var walking = Cloud(passing, background);
+        GD.Print($"Walking condensation mean RGB change {walking.Change:F6} at {walking.Center}.");
+        Expect(walking.Change > 0.0008f, "The walker outran the jet before it left the mouth.");
         _eye.Position = EyePosition;
     }
 
