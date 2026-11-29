@@ -25,6 +25,7 @@ public sealed class VoyageChart
     internal VoyageShelfSectors Shelves { get; } = new();
     internal VoyageChartIndex Index { get; }
     internal IReadOnlyList<VoyageCoastDefinition> Coasts { get; }
+    internal VoyageBuoyLayout BuoyLayout { get; }
     public Rect2 Bounds { get; }
     public Vector2[][] Shorelines { get; }
     public IReadOnlyList<VoyageBerth> Berths { get; }
@@ -34,14 +35,24 @@ public sealed class VoyageChart
     private readonly VoyageBeacon[] _beacons;
     public Rect2 DestinationBedBounds => _destinationDepth.Bounds;
 
-    public static VoyageChart Load() => new(ResourceLoader.Load<VoyageChartDefinition>(ManifestPath)
-        ?? throw new InvalidDataException($"Cannot load the voyage chart: {ManifestPath}"));
+    public static VoyageChart Load()
+    {
+        var definition = ResourceLoader.Load<VoyageChartDefinition>(ManifestPath)
+            ?? throw new InvalidDataException($"Cannot load the voyage chart: {ManifestPath}");
+        if (definition.BuoyLayout == null)
+            throw new InvalidDataException($"The voyage chart requires its baked buoy layout: {ManifestPath}");
+        if (definition.BuoyLayout.Routes is not { Length: > 0 })
+            throw new InvalidDataException($"The voyage chart requires baked buoy routes: {ManifestPath}");
+        return new(definition);
+    }
 
     public VoyageChart(VoyageChartDefinition definition)
     {
         ArgumentNullException.ThrowIfNull(definition);
         Bounds = definition.Bounds;
         ValidateBounds(Bounds, "chart");
+        BuoyLayout = definition.BuoyLayout;
+        BuoyLayout?.Validate(Bounds);
         Coasts = definition.Coasts;
         var coastById = new Dictionary<string, VoyageCoastDefinition>(StringComparer.Ordinal);
         var shorelines = new List<Vector2[]>();
@@ -57,6 +68,7 @@ public sealed class VoyageChart
         }
         if (definition.HomeId == definition.DestinationId || !coastById.ContainsKey(definition.DestinationId))
             throw new InvalidDataException("The chart requires a separate destination coast.");
+        ValidateBuoyDestinations(coastById, definition.HomeId);
         Berths = berths.AsReadOnly();
         int home = berths.FindIndex(berth => berth.Id == definition.HomeId);
         if (home < 0) throw new InvalidDataException("The chart's home berth must exist.");
@@ -70,6 +82,14 @@ public sealed class VoyageChart
     }
 
     public float DestinationDepth(Vector2 globalXz) => _destinationDepth.Sample(globalXz);
+
+    private void ValidateBuoyDestinations(Dictionary<string, VoyageCoastDefinition> coasts, string homeId)
+    {
+        if (BuoyLayout == null) return;
+        foreach (var route in BuoyLayout.Routes)
+            if (route.DestinationId == homeId || !coasts.ContainsKey(route.DestinationId))
+                throw new InvalidDataException($"Buoy route '{route.Id}' requires a charted destination coast.");
+    }
 
     internal VoyageBeacon BeaconFrom(string lastBerthId) =>
         lastBerthId == HomeBerth.Id ? _destinationBeacon : _homeBeacon;

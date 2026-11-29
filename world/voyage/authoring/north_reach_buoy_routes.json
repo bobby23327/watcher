@@ -1,0 +1,22 @@
+{
+  "ports": [
+    { "id": "watch-outlet", "coast": "watch_station", "offset": { "x": -4, "z": 170 } },
+    { "id": "kittiwake-outer", "coast": "kittiwake", "offset": { "x": 12, "z": -340 } },
+    { "id": "legacy-outer", "coast": "legacy_watch", "relativeToBerth": true, "offset": { "x": 0, "z": 24 } }
+  ],
+  "shared": { "prefix": "WATCH", "rgb": "d1a858", "flashCount": 1, "flashPeriod": 6.5 },
+  "routes": [
+    {
+      "id": "watch-kittiwake",
+      "from": "watch-outlet",
+      "to": "kittiwake-outer",
+      "signal": { "prefix": "KW", "rgb": "609771", "flashCount": 1, "flashPeriod": 5.5 }
+    },
+    {
+      "id": "watch-legacy",
+      "from": "watch-outlet",
+      "to": "legacy-outer",
+      "signal": { "prefix": "LG", "rgb": "a4514b", "flashCount": 2, "flashPeriod": 7.5 }
+    }
+  ]
+}

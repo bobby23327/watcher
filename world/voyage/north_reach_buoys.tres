@@ -1,0 +1,203 @@
+[gd_resource type="Resource" script_class="VoyageBuoyLayout" format=3]
+
+[ext_resource type="Script" path="res://world/voyage/VoyageBuoyLayout.cs" id="layout"]
+[ext_resource type="Script" path="res://world/voyage/VoyageBuoyPlacement.cs" id="placement"]
+[ext_resource type="Script" path="res://world/voyage/VoyageBuoyRoute.cs" id="route"]
+
+[sub_resource type="Resource" id="route_watch_kittiwake"]
+script = ExtResource("route")
+Id = "watch-kittiwake"
+DestinationId = "kittiwake"
+Centerline = PackedVector2Array(-4, 170, 12, 1320)
+
+[sub_resource type="Resource" id="route_watch_legacy"]
+script = ExtResource("route")
+Id = "watch-legacy"
+DestinationId = "legacy_watch"
+Centerline = PackedVector2Array(-4, 170, -1123.09998, 923.25)
+
+[sub_resource type="Resource" id="mark_watch_kittiwake_02"]
+script = ExtResource("placement")
+Id = "watch-kittiwake-02"
+RouteId = "watch-kittiwake"
+Kind = 0
+Anchor = Vector2(71.9930267, 456.498352)
+Heading = 1.58470857
+DriftRadius = 1.35000002
+Depth = 48
+VariantSeed = 763980595
+Label = "KW 02"
+SignalColor = Color(0.376470596, 0.592156887, 0.443137258, 1)
+FlashCount = 1
+FlashPeriod = 5.5
+
+[sub_resource type="Resource" id="mark_watch_kittiwake_03"]
+script = ExtResource("placement")
+Id = "watch-kittiwake-03"
+RouteId = "watch-kittiwake"
+Kind = 0
+Anchor = Vector2(-53.9943848, 745.806885)
+Heading = -1.55688405
+DriftRadius = 1.35000002
+Depth = 48
+VariantSeed = 460748888
+Label = "KW 03"
+SignalColor = Color(0.376470596, 0.592156887, 0.443137258, 1)
+FlashCount = 1
+FlashPeriod = 5.5
+
+[sub_resource type="Resource" id="mark_watch_kittiwake_04"]
+script = ExtResource("placement")
+Id = "watch-kittiwake-04"
+RouteId = "watch-kittiwake"
+Kind = 0
+Anchor = Vector2(87.9922562, 1031.38708)
+Heading = 1.58470821
+DriftRadius = 1.35000002
+Depth = 48
+VariantSeed = 127704508
+Label = "KW 04"
+SignalColor = Color(0.376470596, 0.592156887, 0.443137258, 1)
+FlashCount = 1
+FlashPeriod = 5.5
+
+[sub_resource type="Resource" id="mark_watch_kittiwake_05"]
+script = ExtResource("placement")
+Id = "watch-kittiwake-05"
+RouteId = "watch-kittiwake"
+Kind = 0
+Anchor = Vector2(-51.9938049, 1320.89038)
+Heading = -1.55688369
+DriftRadius = 1.35000002
+Depth = 48
+VariantSeed = 313405107
+Label = "KW 05"
+SignalColor = Color(0.376470596, 0.592156887, 0.443137258, 1)
+FlashCount = 1
+FlashPeriod = 5.5
+
+[sub_resource type="Resource" id="mark_watch_kittiwake_mooring"]
+script = ExtResource("placement")
+Id = "watch-kittiwake-mooring"
+RouteId = "watch-kittiwake"
+Kind = 2
+Anchor = Vector2(90.7916794, 801.303589)
+Heading = 1.58470857
+DriftRadius = 1
+Depth = 48
+VariantSeed = 328951193
+Label = "KW MOOR"
+SignalColor = Color(0.376470596, 0.592156887, 0.443137258, 1)
+FlashCount = 0
+FlashPeriod = 0
+
+[sub_resource type="Resource" id="mark_watch_kittiwake_shoal"]
+script = ExtResource("placement")
+Id = "watch-kittiwake-shoal"
+RouteId = "watch-kittiwake"
+Kind = 1
+Anchor = Vector2(-3.66553259, 1507.70935)
+Heading = -0.816078782
+DriftRadius = 0.75
+Depth = 6.62554836
+VariantSeed = 1981083270
+Label = "KW SHOAL"
+SignalColor = Color(0.376470596, 0.592156887, 0.443137258, 1)
+FlashCount = 0
+FlashPeriod = 0
+
+[sub_resource type="Resource" id="mark_watch_legacy_02"]
+script = ExtResource("placement")
+Id = "watch-legacy-02"
+RouteId = "watch-legacy"
+Kind = 0
+Anchor = Vector2(-243.571548, 418.042572)
+Heading = 0.592433274
+DriftRadius = 1.35000002
+Depth = 48
+VariantSeed = 501556582
+Label = "LG 02"
+SignalColor = Color(0.643137276, 0.31764707, 0.294117659, 1)
+FlashCount = 2
+FlashPeriod = 7.5
+
+[sub_resource type="Resource" id="mark_watch_legacy_03"]
+script = ExtResource("placement")
+Id = "watch-legacy-03"
+RouteId = "watch-legacy"
+Kind = 0
+Anchor = Vector2(-595.936096, 498.509094)
+Heading = -2.54915953
+DriftRadius = 1.35000002
+Depth = 48
+VariantSeed = 205748394
+Label = "LG 03"
+SignalColor = Color(0.643137276, 0.31764707, 0.294117659, 1)
+FlashCount = 2
+FlashPeriod = 7.5
+
+[sub_resource type="Resource" id="mark_watch_legacy_04"]
+script = ExtResource("placement")
+Id = "watch-legacy-04"
+RouteId = "watch-legacy"
+Kind = 0
+Anchor = Vector2(-798.654419, 801.30426)
+Heading = 0.592433572
+DriftRadius = 1.35000002
+Depth = 48
+VariantSeed = 1559559718
+Label = "LG 04"
+SignalColor = Color(0.643137276, 0.31764707, 0.294117659, 1)
+FlashCount = 2
+FlashPeriod = 7.5
+
+[sub_resource type="Resource" id="mark_watch_legacy_mooring"]
+script = ExtResource("placement")
+Id = "watch-legacy-mooring"
+RouteId = "watch-legacy"
+Kind = 2
+Anchor = Vector2(-667.525818, 512.943237)
+Heading = -2.54915905
+DriftRadius = 1
+Depth = 48
+VariantSeed = 1738628715
+Label = "LG MOOR"
+SignalColor = Color(0.643137276, 0.31764707, 0.294117659, 1)
+FlashCount = 0
+FlashPeriod = 0
+
+[sub_resource type="Resource" id="mark_watch_legacy_turn"]
+script = ExtResource("placement")
+Id = "watch-legacy-turn"
+RouteId = "watch-legacy"
+Kind = 1
+Anchor = Vector2(-1138.65637, 907.693665)
+Heading = -2.35619259
+DriftRadius = 0.75
+Depth = 6.81599188
+VariantSeed = 459937308
+Label = "LG TURN"
+SignalColor = Color(0.643137276, 0.31764707, 0.294117659, 1)
+FlashCount = 0
+FlashPeriod = 0
+
+[sub_resource type="Resource" id="mark_watch_shared_01"]
+script = ExtResource("placement")
+Id = "watch-shared-01"
+RouteId = "watch-shared"
+Kind = 0
+Anchor = Vector2(49.9947739, 169.248764)
+Heading = 1.58470857
+DriftRadius = 1.35000002
+Depth = 48
+VariantSeed = 2034381045
+Label = "WATCH 01"
+SignalColor = Color(0.819607854, 0.65882355, 0.345098048, 1)
+FlashCount = 1
+FlashPeriod = 6.5
+
+[resource]
+script = ExtResource("layout")
+Revision = "buoys-9ddae15a2895b3e7b6697cb6"
+Routes = Array[ExtResource("route")]([SubResource("route_watch_kittiwake"), SubResource("route_watch_legacy")])
+Placements = Array[ExtResource("placement")]([SubResource("mark_watch_kittiwake_02"), SubResource("mark_watch_kittiwake_03"), SubResource("mark_watch_kittiwake_04"), SubResource("mark_watch_kittiwake_05"), SubResource("mark_watch_kittiwake_mooring"), SubResource("mark_watch_kittiwake_shoal"), SubResource("mark_watch_legacy_02"), SubResource("mark_watch_legacy_03"), SubResource("mark_watch_legacy_04"), SubResource("mark_watch_legacy_mooring"), SubResource("mark_watch_legacy_turn"), SubResource("mark_watch_shared_01")])
