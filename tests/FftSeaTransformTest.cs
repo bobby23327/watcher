@@ -229,6 +229,7 @@ public partial class FftSeaTransformTest : SceneTree
         for (int z = 0; z < FftSea.Side; z++)
         for (int x = 0; x < FftSea.Side; x++)
             CheckSurfaceCell(data, weights, x, z);
+        CheckCrestCurvature(data, domain);
         var former = (Vector4[])data.Clone();
         ShortWindDerivativeReference.WriteCentralDifferences(former, domain);
         float baseline = Mathf.Sqrt(HeightAndSlopePower(former).Y) / FftSea.Side;
@@ -250,11 +251,30 @@ public partial class FftSeaTransformTest : SceneTree
             dz += data[((z + offset) % side) * side + x] * (float)weights[offset];
         }
         dx.W = dz.Y;
+        dz.W = 0f;
         Check(data[layer + index].DistanceTo(dx) < Tolerance && data[2 * layer + index].DistanceTo(dz) < Tolerance,
             "An atlas derivative differs from the direct DFT of its displacement.");
         if (z == 0)
             for (int field = 0; field < FftSeaSpectrum.LayersPerTile; field++)
                 Check(data[field * layer + index] == data[field * layer + index + side * side], "Filtering must wrap within its own layer.");
+    }
+
+    private void CheckCrestCurvature(Vector4[] data, float domain)
+    {
+        const int Side = FftSea.Side;
+        float cell = domain / Side;
+        float low = 0f, high = 0f;
+        for (int z = 0; z < Side; z++)
+        for (int x = 0; x < Side; x++)
+        {
+            float Height(int east, int south) => data[Mathf.PosMod(z + south, Side) * Side + Mathf.PosMod(x + east, Side)].Y;
+            float expected = (4f * Height(0, 0) - Height(-1, 0) - Height(1, 0) - Height(0, -1) - Height(0, 1)) / (cell * cell);
+            float curvature = data[z * Side + x].W;
+            Check(Mathf.Abs(curvature - expected) < Tolerance, "The signed crest curvature did not match the periodic height stencil.");
+            low = Mathf.Min(low, curvature);
+            high = Mathf.Max(high, curvature);
+        }
+        Check(low < -Tolerance && high > Tolerance, "The atlas must distinguish concave troughs from convex crests.");
     }
 
     private void Benchmark(FftSea sea)

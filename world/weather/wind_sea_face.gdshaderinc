@@ -7,8 +7,8 @@ const float GRAVITY_MPS2 = 9.81;
 const float SLOPE_SECOND_MOMENT_RANGE = 0.25;
 const vec2 SHORT_RIPPLE_TILE_M = vec2(4.8, 1.12);
 const vec2 SHORT_RIPPLE_DRIFT_MPS = vec2(1.10, 0.54);
-const float RIPPLE_SLOPE_RATIO = 0.53;
-const float GALE_CAPILLARY_SLOPE_RATIO = 0.67;
+const float RIPPLE_SLOPE_RATIO = 0.64;
+const float GALE_CAPILLARY_SLOPE_RATIO = 0.81;
 const vec2 WINDROW_TILE_M = vec2(92.0, 8.6);
 // The baked tile contains sixteen cells per axis. Each strand spans metres along the wind and centimetres across it.
 const vec2 WINDROW_FILAMENT_TILE_M = vec2(39.0, 5.2);
@@ -45,6 +45,14 @@ WindFace driven_wind_face(vec3 slope_and_variance, float windy_roughness, float 
 float wind_face_roughness(WindFace face, float macro_variance) {
 	float alpha = face.base_roughness * face.base_roughness;
 	return sqrt(sqrt(min(1.0, alpha * alpha + 0.60 * (face.variance + macro_variance))));
+}
+
+float wind_ripple_tone(vec2 slope, vec2 wind, float foam) {
+	const float RIPPLE_TONE_SLOPE = 0.15;
+	const float MAX_RIPPLE_TONE = 0.22;
+	// A broad overcast sky flattens specular contrast. Keep the alternating sides of resolved ripples legible in the water colour.
+	float facet = clamp(dot(slope, wind) / RIPPLE_TONE_SLOPE, -1.0, 1.0);
+	return 1.0 + MAX_RIPPLE_TONE * facet * (1.0 - smoothstep(0.03, 0.45, foam));
 }
 
 mat2 wind_frame(vec2 direction) {

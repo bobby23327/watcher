@@ -21,6 +21,7 @@ public sealed partial class FftSeaSpectrum
     public const int LayersPerTile = 3;
     private readonly FftSeaTransform _plan;
     private readonly float[] _waveNumbers;
+    private readonly float _inverseCellArea;
     private readonly Vector2 _wavenumberCutoff;
     private readonly bool _localWindSea;
     private readonly float _repeatSeconds;
@@ -93,6 +94,8 @@ public sealed partial class FftSeaSpectrum
         _repeatSeconds = repeatSeconds;
         _plan = plan;
         _waveNumbers = BuildDerivativeWaveNumbers(domainM);
+        float cellsPerMeter = Resolution / domainM;
+        _inverseCellArea = cellsPerMeter * cellsPerMeter;
     }
 
     private void BuildModes(float domainM, Vector2 peaks, Vector2 wind, int randomSeed)
@@ -298,8 +301,7 @@ public sealed partial class FftSeaSpectrum
     {
         var dx = buffer.Samples.AsSpan(LayerSamples, Resolution * Resolution);
         var dz = buffer.Samples.AsSpan(2 * LayerSamples, Resolution * Resolution);
-        for (int i = 0; i < dx.Length; i++)
-            buffer.Samples[i] = AtlasAxes(buffer.Spatial[i]);
+        WriteDisplacementAndCurvature(buffer);
         // Both packed complex lanes admit the same i·k derivative. The output layers double as scratch.
         for (int z = 0; z < Resolution; z++)
         for (int x = 0; x < Resolution; x++)
@@ -317,6 +319,28 @@ public sealed partial class FftSeaSpectrum
             dx[i] = AtlasAxes(buffer.Frequencies[i]);
             dz[i] = AtlasAxes(buffer.Spatial[i]);
             dx[i].W = dz[i].Y;
+        }
+    }
+
+    private void WriteDisplacementAndCurvature(SnapshotBuffer buffer)
+    {
+        const int Wrap = Resolution - 1;
+        var height = buffer.Spatial;
+        for (int z = 0; z < Resolution; z++)
+        {
+            int row = z * Resolution;
+            int north = ((z - 1) & Wrap) * Resolution;
+            int south = ((z + 1) & Wrap) * Resolution;
+            for (int x = 0; x < Resolution; x++)
+            {
+                int i = row + x;
+                Vector4 sample = AtlasAxes(height[i]);
+                // The negative height Laplacian is positive on convex crests. Keep the sign across FFT interpolation.
+                float neighbors = height[row + ((x - 1) & Wrap)].X + height[row + ((x + 1) & Wrap)].X
+                    + height[north + x].X + height[south + x].X;
+                sample.W = (4f * sample.Y - neighbors) * _inverseCellArea;
+                buffer.Samples[i] = sample;
+            }
         }
     }
 

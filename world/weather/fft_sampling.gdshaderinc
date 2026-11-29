@@ -73,9 +73,11 @@ float fft_band_compression(mat2 horizontal, vec2 orbit, vec3 envelope) {
 }
 
 float accumulate_fft_cascade(vec2 source, float domain_m, float tile_row, float blend, vec3 amplitude, vec3 envelope, bool derivatives,
-		inout vec3 displacement, inout vec2 gradient, inout mat2 mapping) {
+		inout vec3 displacement, inout vec2 gradient, inout mat2 mapping, out float curvature) {
 	vec2 uv = fft_tile_uv(source, domain_m, tile_row);
-	vec3 orbit = fft_interpolated_field(uv, blend) * amplitude;
+	vec4 node = fft_interpolated_texel(uv, blend);
+	vec3 orbit = node.rgb * amplitude;
+	curvature = node.a * amplitude.y;
 	displacement += orbit;
 	if (!derivatives) return 0.0;
 	// Filtering nodal derivatives keeps compression continuous as a breaking front crosses FFT cells.
@@ -93,15 +95,15 @@ float directional_transmission(sampler2D field, float blend, vec2 uv) {
 	return mix(history.x, history.y, blend);
 }
 
-void shelter_offshore_swell(sampler2D field, float blend, vec2 source, bool derivatives,
+float shelter_offshore_swell(sampler2D field, float blend, vec2 source, bool derivatives,
 		inout vec3 displacement, inout vec2 gradient, inout mat2 mapping) {
 	vec2 uv = (source - swell_shelter_domain.xy) * swell_shelter_domain.zw;
-	if (swell_shelter_domain.z <= 0.0 || any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) return;
+	if (swell_shelter_domain.z <= 0.0 || any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) return 1.0;
 	float transmission = directional_transmission(field, blend, uv);
-	if (transmission >= 1.0) return;
+	if (transmission >= 1.0) return 1.0;
 	if (!derivatives) {
 		displacement *= transmission;
-		return;
+		return transmission;
 	}
 	vec2 texel = 1.0 / vec2(textureSize(field, 0));
 	vec2 delta = vec2(directional_transmission(field, blend, uv + vec2(texel.x, 0.0)) - directional_transmission(field, blend, uv - vec2(texel.x, 0.0)),
@@ -112,6 +114,7 @@ void shelter_offshore_swell(sampler2D field, float blend, vec2 source, bool deri
 	mapping[1] = mix(vec2(0.0, 1.0), mapping[1], transmission) + displacement.xz * slope.y;
 	gradient = gradient * transmission + displacement.y * slope;
 	displacement *= transmission;
+	return transmission;
 }
 
 float swell_transmission(vec2 uv) {
@@ -125,7 +128,7 @@ vec3 cross_sea_orbit(vec4 mode, vec2 source, out vec2 phase_orbit) {
 	return vec3(horizontal.x, phase_orbit.y, horizontal.y);
 }
 
-void add_cross_peak(vec4 mode, vec2 source, float span, float choppiness, float clock,
+float add_cross_peak(vec4 mode, vec2 source, float span, float choppiness, float clock,
 		inout vec3 displacement, inout vec2 gradient, inout mat2 mapping) {
 	float gain = 1.0 - smoothstep(FFT_LOD_PHASE_STEP.x, FFT_LOD_PHASE_STEP.y, span * length(mode.xy));
 	vec2 orbit;
@@ -136,18 +139,20 @@ void add_cross_peak(vec4 mode, vec2 source, float span, float choppiness, float 
 	vec2 horizontal_slope = -normalize(mode.xy) * (gain * orbit.y * choppiness);
 	mapping[0] += horizontal_slope * mode.x;
 	mapping[1] += horizontal_slope * mode.y;
+	return peak.y * dot(mode.xy, mode.xy);
 }
 
-void add_crossing_swell(vec2 source, float span, float choppiness, float clock, bool derivatives,
+float add_crossing_swell(vec2 source, float span, float choppiness, float clock, bool derivatives,
 		inout vec3 displacement, inout vec2 gradient, inout mat2 mapping) {
 	vec3 secondary = vec3(0.0);
 	vec2 slope = vec2(0.0);
 	mat2 jacobian = mat2(1.0);
-	add_cross_peak(cross_sea_secondary, source, span, choppiness, clock, secondary, slope, jacobian);
-	shelter_offshore_swell(cross_shelter_field, cross_shelter_blend, source, derivatives, secondary, slope, jacobian);
+	float curvature = add_cross_peak(cross_sea_secondary, source, span, choppiness, clock, secondary, slope, jacobian);
+	float transmission = shelter_offshore_swell(cross_shelter_field, cross_shelter_blend, source, derivatives, secondary, slope, jacobian);
 	displacement += secondary;
 	gradient += slope;
 	mapping += jacobian - mat2(1.0);
+	return curvature * transmission;
 }
 
 void apply_special_sea(SeaWaveShape wave, vec3 axes, inout vec3 displacement, inout vec2 gradient, inout mat2 mapping) {
@@ -158,27 +163,29 @@ void apply_special_sea(SeaWaveShape wave, vec3 axes, inout vec3 displacement, in
 	displacement = displacement * wave.gain + wave.displacement * axes;
 }
 
-void sample_fft_swell(vec2 source, float span, float clock, float gain, float blend, vec3 axes, bool derivatives,
+float sample_fft_swell(vec2 source, float span, float clock, float gain, float blend, vec3 axes, bool derivatives,
 		out vec3 displacement, out vec2 gradient, out mat2 mapping) {
 	displacement = vec3(0.0);
 	gradient = vec2(0.0);
 	mapping = mat2(1.0);
+	float curvature = 0.0;
 	if (gain > 0.0)
-		accumulate_fft_cascade(source, FFT_DOMAIN_M.x, 0.0, blend, axes * gain, vec3(0.0), derivatives, displacement, gradient, mapping);
+		accumulate_fft_cascade(source, FFT_DOMAIN_M.x, 0.0, blend, axes * gain, vec3(0.0), derivatives, displacement, gradient, mapping, curvature);
 	if (cross_sea_primary.w > 0.0)
-		add_cross_peak(cross_sea_primary, source, span, axes.x, clock, displacement, gradient, mapping);
+		curvature += add_cross_peak(cross_sea_primary, source, span, axes.x, clock, displacement, gradient, mapping);
 	if (gain > 0.0 || cross_sea_primary.w > 0.0)
-		shelter_offshore_swell(swell_shelter_field, swell_shelter_blend, source, derivatives, displacement, gradient, mapping);
+		curvature *= shelter_offshore_swell(swell_shelter_field, swell_shelter_blend, source, derivatives, displacement, gradient, mapping);
 	if (cross_sea_secondary.w > 0.0)
-		add_crossing_swell(source, span, axes.x, clock, derivatives, displacement, gradient, mapping);
+		curvature += add_crossing_swell(source, span, axes.x, clock, derivatives, displacement, gradient, mapping);
+	return curvature;
 }
 
 void sample_fft_orbits_with_short_form(vec2 source, float span, float clock, float choppiness, float tide_gain, bool derivatives,
-		out vec3 displacement, out vec2 gradient, out mat2 mapping, out vec4 compression, out vec3 short_form) {
+		out vec3 displacement, out vec2 gradient, out mat2 mapping, out vec4 compression, out vec3 short_form, out vec4 curvature) {
 	float blend = fft_snapshot_blend(clock);
 	vec4 gains = fft_band_gains() * (1.0 - smoothstep(FFT_LOD_PHASE_STEP.x, FFT_LOD_PHASE_STEP.y, span * fft_peak_wavenumbers()));
 	vec3 axes = vec3(choppiness, 1.0, choppiness);
-	sample_fft_swell(source, span, clock, gains.x, blend, axes, derivatives, displacement, gradient, mapping);
+	curvature = vec4(sample_fft_swell(source, span, clock, gains.x, blend, axes, derivatives, displacement, gradient, mapping), 0.0, 0.0, 0.0);
 	vec3 envelope = vec3(0.0, 0.0, tide_gain);
 	SeaWaveShape wave = sea_wave_identity();
 	if (special_sea_state.x != 0.0) {
@@ -187,21 +194,23 @@ void sample_fft_orbits_with_short_form(vec2 source, float span, float clock, flo
 	}
 	compression = vec4(fft_band_compression(mapping - mat2(1.0), displacement.xz, envelope), 0.0, 0.0, 0.0);
 	if (gains.y > 0.0) compression.y = accumulate_fft_cascade(source, FFT_DOMAIN_M.y, FFT_TILE_ROWS, blend,
-			axes * gains.y, envelope, derivatives, displacement, gradient, mapping);
+			axes * gains.y, envelope, derivatives, displacement, gradient, mapping, curvature.y);
 	vec3 coarse_form = vec3(gradient, displacement.y);
 	if (gains.z > 0.0) compression.z = accumulate_fft_cascade(source, fft_detail_scale_m.x, 2.0 * FFT_TILE_ROWS, blend,
-			axes * gains.z, envelope, derivatives, displacement, gradient, mapping);
+			axes * gains.z, envelope, derivatives, displacement, gradient, mapping, curvature.z);
 	if (gains.w > 0.0) compression.w = accumulate_fft_cascade(source, fft_detail_scale_m.y, 3.0 * FFT_TILE_ROWS, blend,
-			axes * gains.w, envelope, derivatives, displacement, gradient, mapping);
+			axes * gains.w, envelope, derivatives, displacement, gradient, mapping, curvature.w);
 	short_form = vec3(gradient, displacement.y) - coarse_form;
 	short_form.xy = short_form.xy * wave.gain + short_form.z * wave.gain_gradient;
 	short_form.z *= wave.gain;
+	curvature *= wave.gain;
 	if (special_sea_state.x != 0.0) apply_special_sea(wave, axes, displacement, gradient, mapping);
 }
 
 void sample_fft_orbits(vec2 source, float span, float clock, float choppiness, float tide_gain, bool derivatives,
 		out vec3 displacement, out vec2 gradient, out mat2 mapping, out vec4 compression) {
 	vec3 short_form;
+	vec4 curvature;
 	sample_fft_orbits_with_short_form(source, span, clock, choppiness, tide_gain, derivatives,
-			displacement, gradient, mapping, compression, short_form);
+			displacement, gradient, mapping, compression, short_form, curvature);
 }

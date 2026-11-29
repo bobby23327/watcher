@@ -14,7 +14,7 @@ public partial class OffshoreFoamReplay
                 float shelf;
                 float column = water_position.y - water_sounding(water_position.xz, shelf).z;
                 float film = offshore_surface_film(water_position.xz, parcel, mat2(dx, dy),
-                        sqrt(max(dot(dx, dx), dot(dy, dy))), column);
+                        sqrt(max(dot(dx, dx), dot(dy, dy))), column, 0.0);
                 float range_m = length(world_surface - CAMERA_POSITION_WORLD);
                 float band = range_m < 36.0 ? 0.0 : (range_m < 88.0 ? 0.5 : 1.0);
                 ALBEDO = vec3(band, film * 0.5, 1.0);

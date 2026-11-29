@@ -138,7 +138,10 @@ public partial class FftSeaTransformTest
         foreach (var (time, storm) in new[] { (0f, 0f), (3.37f, 0.45f), (280.125f, 1f) })
         {
             spectrum.WriteSnapshot(time, storm, null, buffer);
-            digest.AppendData(MemoryMarshal.AsBytes(buffer.Samples.AsSpan(0, WindLayer)));
+            var displacement = buffer.Samples.AsSpan(0, WindLayer);
+            // Keep the displacement digest independent of the crest curvature stored in alpha.
+            for (int i = 0; i < displacement.Length; i++) displacement[i].W = 0f;
+            digest.AppendData(MemoryMarshal.AsBytes(displacement));
         }
         return Convert.ToHexString(digest.GetHashAndReset());
     }

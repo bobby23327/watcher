@@ -57,19 +57,27 @@ float offshore_foam_pattern(vec2 parcel, mat2 gradient, float pixel_m, float fre
 	return mix(fine, coarse, fresh);
 }
 
-float offshore_surface_film(vec2 p, vec2 parcel, mat2 parcel_grad, float pixel_m, float column_m) {
+vec2 offshore_film_state(vec2 p, vec2 parcel, float column_m) {
 	vec4 outer = offshore_foam_domain.w > 0.0 ? offshore_foam_domain : offshore_foam_near_domain;
-	if (outer.w <= 0.0 || anomaly >= 1.0 || column_m <= 0.04) return 0.0;
+	if (outer.w <= 0.0 || column_m <= 0.04) return vec2(0.0);
 	vec2 centered = (p - outer.xy) * outer.z;
 	float edge = max(abs(centered.x), abs(centered.y));
-	if (edge >= OFFSHORE_FILM_EDGE_UV.y) return 0.0;
+	if (edge >= OFFSHORE_FILM_EDGE_UV.y) return vec2(0.0);
 	vec3 state = offshore_history_layers(p, parcel, centered + 0.5);
 	float wave = state.x * smoothstep(OFFSHORE_WHITECAP_DEPTH_M.x, OFFSHORE_WHITECAP_DEPTH_M.y, column_m);
 	float contact = state.z * smoothstep(0.04, 0.30, column_m);
 	float film = max(OFFSHORE_FILM_GAIN * wave, 0.65 * contact);
-	if (film <= MIN_VISIBLE_FOAM_FILM) return 0.0;
 	float fresh = smoothstep(0.10, 0.75, max(state.y, contact));
-	float wall = offshore_foam_pattern(parcel, parcel_grad, pixel_m, fresh);
 	float fade = 1.0 - smoothstep(OFFSHORE_FILM_EDGE_UV.x, OFFSHORE_FILM_EDGE_UV.y, edge);
-	return film * wall * fade * whitecap_strength * (1.0 - anomaly);
+	return vec2(film * fade, fresh);
+}
+
+float offshore_surface_film(vec2 p, vec2 parcel, mat2 parcel_grad, float pixel_m, float column_m, float crest) {
+	if (anomaly >= 1.0) return 0.0;
+	vec2 film = offshore_film_state(p, parcel, column_m);
+	float density = max(film.x, crest);
+	if (density <= MIN_VISIBLE_FOAM_FILM) return 0.0;
+	float fresh = (film.x * film.y + crest) / (film.x + crest);
+	float wall = offshore_foam_pattern(parcel, parcel_grad, pixel_m, fresh);
+	return density * wall * whitecap_strength * (1.0 - anomaly);
 }

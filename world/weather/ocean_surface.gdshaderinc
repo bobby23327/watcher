@@ -67,13 +67,14 @@ vec3 tide_mean_surface(vec2 surface_xz, float attenuation) {
 }
 
 float sample_swell_orbits_with_short_form(vec2 source, float span, float clock,
-		out vec3 displacement, out vec2 gradient, out mat2 mapping, out vec4 compression, out vec3 short_form) {
+		out vec3 displacement, out vec2 gradient, out mat2 mapping, out vec4 compression, out vec3 short_form, out vec4 curvature) {
 	float attenuation = tide_wave_at_source(source);
 	sample_fft_orbits_with_short_form(source, span, clock, orbital_steepness, attenuation, true,
-			displacement, gradient, mapping, compression, short_form);
+			displacement, gradient, mapping, compression, short_form, curvature);
 	displacement *= attenuation;
 	gradient *= attenuation;
 	short_form *= attenuation;
+	curvature *= attenuation;
 	mapping[0] = mix(vec2(1.0, 0.0), mapping[0], attenuation);
 	mapping[1] = mix(vec2(0.0, 1.0), mapping[1], attenuation);
 	return attenuation;
@@ -82,7 +83,8 @@ float sample_swell_orbits_with_short_form(vec2 source, float span, float clock,
 float sample_swell_orbits_banded_at(vec2 source, float span, float clock,
 		out vec3 displacement, out vec2 gradient, out mat2 mapping, out vec4 compression) {
 	vec3 short_form;
-	return sample_swell_orbits_with_short_form(source, span, clock, displacement, gradient, mapping, compression, short_form);
+	vec4 curvature;
+	return sample_swell_orbits_with_short_form(source, span, clock, displacement, gradient, mapping, compression, short_form, curvature);
 }
 
 float sample_swell_orbits_at(vec2 source, float span, float clock,
