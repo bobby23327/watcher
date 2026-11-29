@@ -1,6 +1,7 @@
 using Godot;
 using System;
 using System.Buffers.Binary;
+using Watcher.Domain.Acoustics;
 
 internal enum GullCall { Launch, Cruise, Perch }
 
@@ -17,6 +18,7 @@ internal sealed class GullCalls
     private readonly AudioStreamPlayer3D[] _voices = Array.Empty<AudioStreamPlayer3D>();
     private int _nextPitch;
     private bool _paused;
+    private ImmersionAudio _audio;
 
     private readonly record struct Syllable(float Start, float Duration, float OnsetHz, float PeakHz,
         float TailHz, float Gain);
@@ -24,7 +26,7 @@ internal sealed class GullCalls
     internal GullCalls(Gulls owner)
     {
         _owner = owner ?? throw new ArgumentNullException(nameof(owner));
-        if (Engine.IsEditorHint() || DisplayServer.GetName() == "headless") return;
+        if (Engine.IsEditorHint() || !AcousticPlayback.Enabled) return;
         _voices = new AudioStreamPlayer3D[VoiceCount];
         for (int i = 0; i < _voices.Length; i++) _voices[i] = CreateVoice(i);
     }
@@ -42,17 +44,21 @@ internal sealed class GullCalls
         return voice;
     }
 
-    internal void SetBus(StringName bus)
+    internal void BindAudio(ImmersionAudio audio)
     {
-        ArgumentNullException.ThrowIfNull(bus);
-        foreach (var voice in _voices) voice.Bus = bus;
+        _audio = audio ?? throw new ArgumentNullException(nameof(audio));
+        foreach (var voice in _voices) voice.Bus = audio.WorldEffectsBus;
     }
 
     internal void SetPaused(bool paused)
     {
         if (_paused == paused) return;
         _paused = paused;
-        foreach (var voice in _voices) voice.StreamPaused = paused;
+        foreach (var voice in _voices)
+        {
+            if (_audio == null) voice.StreamPaused = paused;
+            else _audio.Voices.Pause(voice, paused);
+        }
     }
 
     internal void Play(GullCall call, Vector3 location)
@@ -68,7 +74,8 @@ internal sealed class GullCalls
             voice.GlobalPosition = location;
             voice.PitchScale = PitchVariations[_nextPitch];
             _nextPitch = (_nextPitch + 1) % PitchVariations.Length;
-            voice.Play();
+            if (_audio == null) voice.Play();
+            else _audio.Voices.Play(voice, AcousticVoiceClass.World);
             return;
         }
     }

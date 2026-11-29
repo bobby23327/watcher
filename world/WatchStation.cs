@@ -42,6 +42,7 @@ public partial class WatchStation : Node3D
     public TowerShelter Shelter { get; private set; }
     public SeaState Weather { get; private set; }
     public ExposureField Exposure { get; private set; }
+    internal ImmersionAudio Audio => Coast.Soundscape.Audio;
     private ShipsClock _dial;
     private bool _initialized;
     private bool _listenerSheltered;
@@ -131,7 +132,7 @@ public partial class WatchStation : Node3D
         Ocean.Wind.BindObstacleMap(heights, GlobalTransform, survey.CellMeters);
         BindWindActors();
         Ocean.Birds.BindCoast(heights, this, survey.CellMeters);
-        Ocean.Birds.RouteCalls(Coast.Soundscape.AmbienceBus);
+        Ocean.Birds.BindAudio(Audio);
         SetNotifyTransform(true);
     }
 

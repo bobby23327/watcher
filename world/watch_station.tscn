@@ -29,7 +29,7 @@
 [ext_resource type="AudioStreamWAV" path="res://world/soundscape/rain/sand.wav" id="rain_sand"]
 [ext_resource type="AudioStreamWAV" path="res://world/soundscape/rain/sea.wav" id="rain_sea"]
 [ext_resource type="AudioStreamWAV" path="res://world/soundscape/rain/roof.wav" id="rain_roof"]
-[ext_resource type="AudioStreamMP3" path="res://world/soundscape/rain/gutter.mp3" id="rain_gutter"]
+[ext_resource type="AudioStreamWAV" path="res://world/soundscape/rain/gutter_runoff.wav" id="rain_gutter"]
 [ext_resource type="AudioStreamWAV" path="res://world/soundscape/rain/canvas.wav" id="rain_canvas"]
 
 [sub_resource type="ShaderMaterial" id="ImpactWater"]

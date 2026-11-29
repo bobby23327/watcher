@@ -266,6 +266,8 @@ public partial class SurveyBoat : RigidBody3D
 
     internal bool SupportsDeckStance(Vector3 point) => DeckProfile.SupportsStance(GlobalTransform.AffineInverse() * point);
 
+    internal void BindAudio(ImmersionAudio audio) => _feedback.BindAudio(audio);
+
     internal KeeperHandContact HelmContact(KeeperHand hand) => _feedback.HelmContact(hand);
 
     public bool TryAnchor()

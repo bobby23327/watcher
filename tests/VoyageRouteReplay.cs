@@ -84,6 +84,7 @@ public partial class VoyageRouteReplay : Node
 
     private async Task RunPatrolReplay()
     {
+        if (HasOption("audio-probe")) { await RunAudioProbe(); return; }
         bool walk = HasOption("walk");
         if (walk) await RunWalkingProbe();
         if (!walk || HasOption("probe")) await RunSailingReplay();
@@ -129,10 +130,17 @@ public partial class VoyageRouteReplay : Node
     {
         BeginReplaySetup();
         if (HasOption("budget-10ms") || HasOption("cloud-wall")) ConfigureBudgetWindow();
+        if (HasOption("audio-probe"))
+        {
+            GD.Seed(BudgetReplaySeed);
+            if (HasOption("audio-only")) Root.Disable3D = true;
+        }
         _game = GD.Load<PackedScene>(GamePath).Instantiate<Main>();
         _game.VoyageSavePath = ReplayOutputPath($"voyage-replay-{Guid.NewGuid():N}.json");
         if (HasOption("cloud-wall"))
             _game.GetNode<SettingsPanel>("SettingsPanel").ConfigPath = ReplayOutputPath($"wall-replay-settings-{Guid.NewGuid():N}.cfg");
+        if (HasOption("audio-probe"))
+            _game.GetNode<SettingsPanel>("SettingsPanel").ConfigPath = ReplayOutputPath($"audio-replay-settings-{Guid.NewGuid():N}.cfg");
         _game.SuspendOnFocusLoss = false;
         Root.AddChild(_game);
         _streaming = Runtime.GetNode<VoyageStreaming>("Sectors");
@@ -203,7 +211,7 @@ public partial class VoyageRouteReplay : Node
         await WaitForHomePier(harbour);
         Runtime.SetPlayerActive(true);
         _game.Player.TakeHelm(Boat.Seat, Boat.Seat.GlobalRotation.Y, -0.10f);
-        if (HasOption("departure-only") || HasOption("cost-sweep") || HasOption("budget-10ms")) await WarmHelm();
+        if (HasOption("departure-only") || HasOption("cost-sweep") || HasOption("budget-10ms") || HasOption("audio-probe")) await WarmHelm();
         Boat.Release();
         await NextFrame();
     }
@@ -302,7 +310,7 @@ public partial class VoyageRouteReplay : Node
         finally { toggle?.Invoke(true); }
     }
 
-    private async Task SampleStationaryView(string label, Vector2 point, float yaw, int samples = ProbeSampleFrames)
+    private async Task SampleStationaryView(string label, Vector2 point, float yaw, int samples = ProbeSampleFrames, Action onSampling = null)
     {
         var local = point - Runtime.Origin;
         float height = _game.Station.SeaHeightAt(local);
@@ -311,6 +319,7 @@ public partial class VoyageRouteReplay : Node
         for (int i = 0; i < ProbeWarmupFrames; i++) await NextFrame();
         if (HasOption("budget-10ms")) Report($"{label} eye: {_game.Player.Lens.GlobalTransform}.");
         StartSampling();
+        onSampling?.Invoke();
         long started = Stopwatch.GetTimestamp();
         for (int i = 0; i < samples; i++)
         {

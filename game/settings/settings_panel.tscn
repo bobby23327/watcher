@@ -4,6 +4,7 @@
 [ext_resource type="Script" path="res://game/settings/LighthousePreview.cs" id="preview"]
 [ext_resource type="PackedScene" path="res://game/settings/display_settings_page.tscn" id="display"]
 [ext_resource type="PackedScene" path="res://game/settings/quality_settings_page.tscn" id="quality"]
+[ext_resource type="PackedScene" path="res://game/settings/audio_settings_page.tscn" id="audio"]
 
 [sub_resource type="SystemFont" id="Font"]
 font_names = PackedStringArray("Microsoft YaHei UI", "Noto Sans CJK SC", "PingFang SC", "Arial")
@@ -100,6 +101,8 @@ custom_minimum_size = Vector2(420, 0)
 [node name="显示" parent="Backdrop/Layout/Body/Pages" instance=ExtResource("display")]
 
 [node name="画质" parent="Backdrop/Layout/Body/Pages" instance=ExtResource("quality")]
+
+[node name="声音" parent="Backdrop/Layout/Body/Pages" instance=ExtResource("audio")]
 
 [node name="Preview" type="VBoxContainer" parent="Backdrop/Layout/Body"]
 size_flags_horizontal = 3

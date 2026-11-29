@@ -146,7 +146,12 @@ public partial class KeeperHands : Node
     {
         var slot = _slots[Slot(hand)];
         // Once the hand has picked the tool up, its controls are usable during the lift.
-        slot.Held?.Item.Use(pressed && slot.Wanted == slot.Held, hand);
+        var item = slot.Held?.Item;
+        if (item == null) return;
+        bool use = pressed && slot.Wanted == slot.Held;
+        bool requestRadio = use && !item.IsUsing && item is MarineRadioItem;
+        item.Use(use, hand);
+        if (requestRadio) _audio?.PlayRadioSample(item);
     }
 
     public void SetImmersed(bool immersed)

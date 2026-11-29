@@ -8,9 +8,11 @@ public partial class Surf : MultiMeshInstance3D
     public enum MistRenderer { Froxel, Ellipsoid }
 
     private const float MinimumRockContactM = 0.025f;
+    private const double SoundProbeRealtimeSeconds = 0.075;
     // The longest falling sheet and its landing mist finish within this many seconds of wave time.
     private const float HistoryDrainSeconds = 10f;
     private float _lastPossibleStrike = float.NegativeInfinity;
+    private double _soundProbeAge;
 
     private SprayResolution _resolution = SprayResolution.Full;
     private MistRenderer _mistMode = MistRenderer.Froxel;
@@ -42,6 +44,8 @@ public partial class Surf : MultiMeshInstance3D
 
     internal SubViewport HalfSprayViewport => _half?.View;
     private readonly ShoreImpactFeedback _feedback = new();
+    private readonly ShoreImpactFeedback _soundContacts = new(includeShoreMaterials: true);
+    private Action<Vector3, float, CoastalImpactKind> _publishRock, _publishSound;
     private CoastalImpactGpu _impacts;
     private CoastalSprayDraw _draw;
     private CoastalMistVolume _mist;
@@ -52,6 +56,7 @@ public partial class Surf : MultiMeshInstance3D
     private bool _supportsFroxel;
     private JettyOvertopping _overtopping;
     internal event Action<Vector3, float> RockStruck;
+    internal event Action<Vector3, float, CoastalImpactKind> ShoreSoundContact;
 
     internal void BindOvertopping(Node3D quay, Ocean sea)
     {
@@ -110,6 +115,9 @@ public partial class Surf : MultiMeshInstance3D
         _draw?.Rebuild(cells);
         _mist?.Rebuild(cells);
         _feedback.Rebuild(cells.Length);
+        _soundContacts.Rebuild(cells.Length);
+        _publishRock ??= PublishStrike;
+        _publishSound ??= PublishSoundContact;
     }
 
     internal void SetAirVelocity(Vector2 velocity)
@@ -152,8 +160,15 @@ public partial class Surf : MultiMeshInstance3D
             if (fft.Events.Mask != 0 && _overtopping.IsAttached && fft.Events.AffectsSurface(LocalXz(_overtopping.ProbePosition))) forcing = 1;
             _overtopping.Update(clock, forcing * (1 - weather.Y), observer);
         }
-        if (RockStruck != null && observer != null && (weather.X > 0 || fft.Events.Mask != 0) && weather.Y < 1)
-            _feedback.Observe(clock, heading, ToLocal(observer.GlobalPosition), Cells, fft, bed, rise, PublishStrike, weather.X == 0);
+        if (observer == null || weather.Y >= 1 || Cells.Length == 0) return;
+        Vector3 listener = ToLocal(observer.GlobalPosition);
+        if (RockStruck != null && (weather.X > 0 || fft.Events.Mask != 0))
+            _feedback.Observe(clock, heading, listener, Cells, fft, bed, rise, _publishRock, weather.X == 0);
+        if (ShoreSoundContact != null && (_soundProbeAge += realSeconds) >= SoundProbeRealtimeSeconds)
+        {
+            _soundProbeAge = 0;
+            _soundContacts.Observe(clock, heading, listener, Cells, fft, bed, rise, _publishSound);
+        }
     }
 
     private float SelectMistRenderer(Camera3D eye)
@@ -180,7 +195,10 @@ public partial class Surf : MultiMeshInstance3D
         return new(local.X, local.Z);
     }
 
-    private void PublishStrike(Vector3 local, float speed) => RockStruck?.Invoke(ToGlobal(local), speed);
+    private void PublishStrike(Vector3 local, float speed, CoastalImpactKind _) => RockStruck?.Invoke(ToGlobal(local), speed);
+
+    private void PublishSoundContact(Vector3 local, float speed, CoastalImpactKind kind) =>
+        ShoreSoundContact?.Invoke(ToGlobal(local), speed, kind);
 
     public override void _Notification(int what)
     {

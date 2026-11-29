@@ -365,7 +365,12 @@ internal sealed class PatrolInteraction : IDisposable
         if (changed) Prompt = string.Join("  ·  ", NonemptyPrompts());
     }
 
-    private void RegisterBench(Node node) => _benches.Add((FacilityBench)node, _station.GetPathTo(node).ToString());
+    private void RegisterBench(Node node)
+    {
+        var bench = (FacilityBench)node;
+        bench.BindAudio(_station.Audio);
+        _benches.Add(bench, _station.GetPathTo(node).ToString());
+    }
 
     private void RemoveBench(Node node)
     {

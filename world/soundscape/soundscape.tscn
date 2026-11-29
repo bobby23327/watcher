@@ -16,9 +16,11 @@
 [ext_resource type="AudioStream" path="res://world/soundscape/thunder/roll_short.ogg" id="roll1"]
 [ext_resource type="AudioStream" path="res://world/soundscape/thunder/roll_broad.ogg" id="roll2"]
 [ext_resource type="AudioStream" path="res://world/soundscape/thunder/roll_long.ogg" id="roll3"]
+[ext_resource type="Resource" path="res://world/soundscape/acoustic_bank.tres" id="acoustic_bank"]
 
 [node name="Soundscape" type="Node3D"]
 script = ExtResource("1")
+Bank = ExtResource("acoustic_bank")
 
 [node name="Surf" type="AudioStreamPlayer" parent="."]
 stream = ExtResource("2")

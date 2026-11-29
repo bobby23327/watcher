@@ -1,32 +1,34 @@
 using Godot;
 using System;
 using System.Collections.Generic;
+using Watcher.Domain.Acoustics;
 
 public partial class StormThunder : Node3D, IEnvironmentPlayback
 {
-    internal const float SoundSpeed = 343f;
+    internal const float SoundSpeed = AcousticWavefronts.SoundSpeed;
     private const float AudibleRange = 18000f;
     private const float ReferenceDistance = 240f;
     private const float NearPealGainDb = 4f;
     private const float NearPealFullMeters = 210f;
     private const float NearPealLimitMeters = 540f;
     private const int MaxOverlappingPeals = 4;
-    private readonly record struct Wave(Vector3 LocalSource, int Sequence, double Start);
+    private const int PendingWaveLimit = 128;
+    private const int ArrivalsPerFrame = 8;
     private sealed record Peal(AudioStreamPlayer3D Crack, AudioStreamPlayer3D Roll);
     [Export] public Godot.Collections.Array<AudioStream> Cracks { get; set; } = new();
     [Export] public Godot.Collections.Array<AudioStream> Rolls { get; set; } = new();
 
-    private readonly List<Wave> _waves = new();
+    private readonly AcousticWavefronts _waves = new(PendingWaveLimit, AudibleRange);
     private readonly List<Peal> _voices = new();
     private Weather _weather;
     private ImmersionAudio _mix;
     private double _seconds;
-    private int _lastSequence = int.MinValue;
     private int _nextVoice;
     private float _rate = 1;
     internal bool Sheltered { get; set; }
     internal event Action<float> NearPealArrived;
     internal event Action<Vector3, float> PressureArrived;
+    internal int PendingCount => _waves.PendingCount;
 
     public float EnvironmentRate
     {
@@ -34,7 +36,10 @@ public partial class StormThunder : Node3D, IEnvironmentPlayback
         {
             _rate = value;
             foreach (var voice in _voices)
-                voice.Crack.StreamPaused = voice.Roll.StreamPaused = value == 0;
+            {
+                _mix.Voices.Pause(voice.Crack, value == 0);
+                _mix.Voices.Pause(voice.Roll, value == 0);
+            }
         }
     }
 
@@ -81,10 +86,7 @@ public partial class StormThunder : Node3D, IEnvironmentPlayback
 
     internal void OnDischarge(Vector3 source, int sequence)
     {
-        if (sequence <= _lastSequence) return;
-        _lastSequence = sequence;
-        _waves.Add(new Wave(ToLocal(source), sequence, _seconds));
-        SetProcess(true);
+        if (_waves.TryAdd(Point(ToLocal(source)), sequence, _seconds)) SetProcess(true);
     }
 
     public override void _Process(double delta)
@@ -101,23 +103,22 @@ public partial class StormThunder : Node3D, IEnvironmentPlayback
             playing = true;
             if (listener.HasValue) MixVoice(voice, listener.Value.DistanceTo(voice.Roll.GlobalPosition));
         }
-        if (!playing && _waves.Count == 0) SetProcess(false);
+        if (!playing && _waves.PendingCount == 0) SetProcess(false);
     }
 
     private void AdvanceWavefronts(Vector3? listener)
     {
-        for (int i = 0; i < _waves.Count;)
+        Span<AcousticArrival> arrivals = stackalloc AcousticArrival[ArrivalsPerFrame];
+        int count = _waves.Collect(_seconds, listener is { } eye ? Point(ToLocal(eye)) : null, arrivals);
+        for (int i = 0; i < count; i++)
         {
-            var wave = _waves[i];
-            var source = ToGlobal(wave.LocalSource);
-            float radius = (float)(_seconds - wave.Start) * SoundSpeed;
-            float distance = listener?.DistanceTo(source) ?? float.PositiveInfinity;
-            if (distance <= AudibleRange && radius >= distance)
-                PlayPeal(source, wave.Sequence, distance);
-            else if (radius < AudibleRange) { i++; continue; }
-            _waves.RemoveAt(i);
+            var arrived = arrivals[i];
+            var point = arrived.Source;
+            PlayPeal(ToGlobal(new Vector3((float)point.X, (float)point.Y, (float)point.Z)), arrived.Sequence, (float)arrived.Distance);
         }
     }
+
+    private static AcousticPoint Point(Vector3 v) => new(v.X, v.Y, v.Z);
 
     private void PlayPeal(Vector3 source, int sequence, float distance)
     {
@@ -130,11 +131,17 @@ public partial class StormThunder : Node3D, IEnvironmentPlayback
         voice.Crack.GlobalPosition = voice.Roll.GlobalPosition = source;
         MixVoice(voice, distance);
         float near = 1f - Mathf.SmoothStep(NearPealFullMeters, NearPealLimitMeters, distance);
-        if (near > 0) NearPealArrived?.Invoke(Sheltered ? near * 0.55f : near);
+        if (near > 0)
+        {
+            float presence = Sheltered ? near * 0.55f : near;
+            _mix.AccentThunder(presence);
+            NearPealArrived?.Invoke(presence);
+            _mix.Caption("［近处雷鸣］", source);
+        }
         if (distance < 400f) PressureArrived?.Invoke(source,
             (1f - Mathf.SmoothStep(100, 400, distance)) * (Sheltered ? 0.55f : 1f));
-        voice.Roll.Play();
-        voice.Crack.Play();
+        _mix.Voices.Play(voice.Roll, AcousticVoiceClass.World);
+        _mix.Voices.Play(voice.Crack, AcousticVoiceClass.World);
     }
 
     private void MixVoice(Peal voice, float distance)
@@ -155,8 +162,8 @@ public partial class StormThunder : Node3D, IEnvironmentPlayback
         SetProcess(false);
         foreach (var voice in _voices)
         {
-            voice.Roll.Stop();
-            voice.Crack.Stop();
+            _mix.Voices.Stop(voice.Roll);
+            _mix.Voices.Stop(voice.Crack);
             voice.Roll.Stream = voice.Crack.Stream = null;
         }
     }

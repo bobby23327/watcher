@@ -29,6 +29,14 @@ size = Vector3(0.044, 2.22, 0.54)
 
 [node name="WatchStationMooring" type="Node3D"]
 
+[node name="LandingSound" type="Marker3D" parent="."]
+position = Vector3(-5.34, 0, 37.5)
+metadata/coastal_sound_material = 2
+
+[node name="RockSound" type="Marker3D" parent="."]
+position = Vector3(-12, 0, 31.5)
+metadata/coastal_sound_material = 1
+
 [node name="TimberLanding" parent="." instance=ExtResource("jetty")]
 position = Vector3(-6.2, 0, 37.5)
 

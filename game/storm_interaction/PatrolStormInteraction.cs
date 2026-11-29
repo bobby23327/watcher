@@ -51,7 +51,7 @@ public partial class PatrolStormInteraction : Node
     private void BindDoor()
     {
         _door = _station.RequireFixture<PorchPressureDoor>(PorchDoorId);
-        _door.SetAmbienceBus(_station.GetNode<ImmersionAudio>("Soundscape/Immersion").AmbienceBus);
+        _door.BindAudio(_station.Audio);
         _door.Slammed += OnSlam;
         _door.TreeExiting += OnDoorLeaving;
     }

@@ -2,6 +2,7 @@ using Godot;
 using System;
 using System.Buffers.Binary;
 using System.Collections.Generic;
+using Watcher.Domain.Acoustics;
 
 internal sealed class FixtureResonance : IDisposable
 {
@@ -28,7 +29,7 @@ internal sealed class FixtureResonance : IDisposable
         Whistling("WireWhistle", "Instruments/CalibrationNeedle", new(1, 9, 0), 0.009f);
         _radio = At("RadioStatic", "LighthouseSite/Quarters/WatchRoom/ObservationDesk/Receiver", Vector3.Zero, _noise, 6);
         _radio.Bus = Bus("Static", new AudioEffectHighPassFilter { CutoffHz = 2700 }, _output.AmbienceBus);
-        _glass = At("GlassResonance", "LighthouseSite/Lighthouse/LanternRoom", new(0, 14.1f, 3.36f), Clip("rain/glass"), 17);
+        _glass = At("GlassResonance", "LighthouseSite/Lighthouse/LanternRoom", new(0, 14.1f, 3.36f), Clip("rain/glass_drops"), 17);
         _structure = At("FrameResonance", "LighthouseSite/Lighthouse", new(0, 10, 0), Clip("rope_strain/board_joint"), 23);
         _ear = new AudioStreamPlayer { Name = "WindPressure", Stream = _noise, VolumeLinear = 0,
             Bus = Bus("EarPressure", new AudioEffectBandPassFilter { CutoffHz = 44, Resonance = 0.55f }, _output.WindBus) };
@@ -96,39 +97,37 @@ internal sealed class FixtureResonance : IDisposable
         float gust = weather.GustAt(pose.Origin);
         float ear = sheltered ? 0 : gale * (0.32f + 0.68f * gust) * (1 - _output.WaterMix);
         _ear.VolumeLinear = 0.40f * ear;
-        if (ear > 0 && !_ear.Playing) _ear.Play();
-        else if (ear == 0 && _ear.Playing) _ear.Stop();
+        if (ear > 0 && !_ear.Playing) _output.Voices.Play(_ear, AcousticVoiceClass.World, loop: true);
+        else if (ear == 0) _output.Voices.Stop(_ear);
         float burst = Mathf.Pow(Mathf.Abs(Mathf.Sin(_time * 73) * Mathf.Cos(_time * 19)), 3);
         Mix(_radio, charge * (0.03f + 0.48f * burst), pose.Origin);
         Mix(_glass, _rattle * 0.56f, pose.Origin);
         Mix(_structure, 0.45f * _rattle + (sheltered ? 0.21f : 0.03f) * gale * Mathf.SmoothStep(0.68f, 0.94f, gust), pose.Origin);
     }
 
-    private static void Tune(Whistle whistle, Weather weather, Vector3 ear, bool sheltered)
+    private void Tune(Whistle whistle, Weather weather, Vector3 ear, bool sheltered)
     {
         float speed = weather.SampleAt(whistle.Voice.GlobalPosition).WindSpeed;
         whistle.Band.CutoffHz = Mathf.Clamp(Strouhal * speed / whistle.Diameter, 25, 6200);
         Mix(whistle.Voice, Mathf.SmoothStep(8, 24, speed) * (sheltered ? 0.10f : 0.35f), ear);
     }
 
-    private static void Mix(AudioStreamPlayer3D voice, float gain, Vector3 eye)
+    private void Mix(AudioStreamPlayer3D voice, float gain, Vector3 eye)
     {
         bool audible = gain > 0.001f && voice.GlobalPosition.DistanceSquaredTo(eye) < voice.MaxDistance * voice.MaxDistance;
         voice.VolumeLinear = audible ? gain : 0;
-        if (audible && !voice.Playing) voice.Play();
-        else if (!audible && voice.Playing) voice.Stop();
+        if (audible && !voice.Playing) _output.Voices.Play(voice, AcousticVoiceClass.World, loop: voice != _structure);
+        else if (!audible) _output.Voices.Stop(voice);
     }
 
     internal void Pause(bool value)
     {
-        foreach (var node in _players)
-            if (node is AudioStreamPlayer3D spatial) spatial.StreamPaused = value;
-            else ((AudioStreamPlayer)node).StreamPaused = value;
+        foreach (var node in _players) _output.Voices.Pause(node, value);
     }
 
     public void Dispose()
     {
-        foreach (var node in _players) node.Free();
+        foreach (var node in _players) { _output.Voices.Stop(node); node.Free(); }
         for (int i = _buses.Count - 1; i >= 0; i--) AudioServer.RemoveBus(AudioServer.GetBusIndex(_buses[i]));
         _noise.Dispose();
     }

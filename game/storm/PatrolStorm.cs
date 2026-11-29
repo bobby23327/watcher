@@ -49,7 +49,7 @@ public partial class PatrolStorm : Node
         _wetLens = Require<WetLens>(_water, "WetLens");
         _surf = Require<Surf>(station, "Weather/Sea/Surf");
         _thunder = Require<StormThunder>(station, "Soundscape/Thunder");
-        RouteFootsteps(player, station);
+        BindPlayerAudio(player, station);
         _interaction.Bind(player, station);
         _restFov = player.Lens.Fov;
         _player = player;
@@ -65,11 +65,10 @@ public partial class PatrolStorm : Node
     private static T Require<T>(Node parent, NodePath path) where T : Node =>
         parent.GetNodeOrNull<T>(path) ?? throw new InvalidOperationException($"Patrol storm requires {typeof(T).Name} at {path}.");
 
-    private static void RouteFootsteps(PatrolPlayer player, WatchStation station)
+    private static void BindPlayerAudio(PatrolPlayer player, WatchStation station)
     {
-        var boots = Require<Footsteps>(player, "Footsteps");
-        var bus = Require<ImmersionAudio>(station, "Soundscape/Immersion").AmbienceBus;
-        foreach (AudioStreamPlayer foot in boots.GetChildren()) foot.Bus = bus;
+        Require<Footsteps>(player, "Footsteps").BindAudio(station.Audio);
+        player.Hands.BindAudio(station.Audio);
     }
 
     internal void SetControlled(bool active)

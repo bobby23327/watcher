@@ -39,6 +39,14 @@ size = Vector3(0.044, 2.22, 0.54)
 
 [node name="KittiwakeCoast" type="Node3D"]
 
+[node name="JettySound" type="Marker3D" parent="."]
+position = Vector3(4.12, 0, -139)
+metadata/coastal_sound_material = 2
+
+[node name="BeachSound" type="Marker3D" parent="."]
+position = Vector3(-20, 0, -131)
+metadata/coastal_sound_material = 0
+
 [node name="BakedCoastalRelief" parent="." groups=["sea_reflection_occluder"] instance=ExtResource("mesh")]
 
 [node name="CoastalHabitat" parent="." instance=ExtResource("habitat")]

@@ -1,0 +1,45 @@
+# 音频与声场
+
+`WatchStation` 的 `Soundscape/Immersion` 持有一套运行时总线和声部预算。室外风浪与雨声独立于拍岸、船艏拍水、浮标钟和雷声的音效电平。脚步、门、胸挂卡扣和工位进入近身总线，根据听者所在空间送往相应的短混响。听者在驾驶棚内时，工作艇发动机切换到棚内混响。屋顶和玻璃雨还可经室内环境总线传入。空气声和无线电统一经过浸没滤波，水下底声和入出水经过独立水声总线。[总线与滤波](../../world/soundscape/ImmersionAudio.cs) · [输出设置](../../world/soundscape/ImmersionAudio.Output.cs)
+
+```mermaid
+flowchart LR
+    State[环境和交互] --> Voices[声部预算]
+    Voices --> Exterior[室外声与门洞]
+    Voices --> Near[近身声与空间混响]
+    Voices --> Radio[无线电]
+    Voices --> Water[水声]
+    Exterior --> Air[空气声与浸没滤波]
+    Near --> Air
+    Radio --> Air
+    Air --> Mix[游戏音效母线]
+    Water --> Mix
+    Mix --> Master[Master]
+```
+
+## 声场和时间
+
+- 灯塔石梯、值班室、灯室、工作艇驾驶棚和主岛海洞配置声学区。门的实际开度影响室外高频和门框内的风浪声像。房间离开后，已经发声的混响尾音可在原总线上衰减。[空间配置](../../world/soundscape/ImmersionAudio.Space.cs) · [门洞](../../world/soundscape/AcousticPortal.cs)
+- 持续的远海声跟随海况。主岛岸线用海面位移和波峰上升速度推算触岸时间，Kittiwake 与 LEGACY 岸标用航行海面采样。16 米网格将近处撞击归并到四组声源，礁石、沙滩和桩脚各有不同音色。浮标倾动驱动有阻尼的撞锤，在墙钟时间内限制重复敲击。[海岸求解](../../world/weather/Surf.cs) · [撞击声部](../../world/soundscape/shore/ShoreAcoustics.cs) · [浮标撞锤](../../world/soundscape/BuoyClapper.cs)
+- 雷声波前以 343 米每环境秒传播。队列以站点局部坐标保存声源，航行原点迁移时仍保持相对位置。海岸采样和瞬态冷却同时受墙钟约束。环境暂停时停住环境循环与传播。8× 以上合并连续风浪和雨声的参数更新，限制同一帧的调度量。[波前规则](../../architecture/Watcher.Domain/Acoustics/AcousticWavefronts.cs) · [雷声装配](../../world/soundscape/thunder/StormThunder.cs)
+- 声部预算为 32 路，环境底轨、世界事件和近身重点声有 8、16、8 路预留，空位可借用。声源按听者距离、响度及事件类别参与排序。远处循环保留相位，回到听距后续播。回收等待混音器跨过旧声部的结束斜坡。[分配规则](../../architecture/Watcher.Domain/Acoustics/AcousticVoicePolicy.cs) · [播放调度](../../world/soundscape/AcousticVoices.cs)
+
+## 设置与制作
+
+暂停菜单的声音页设置主音量、环境、音效、对白，自然或夜间动态范围与方向字幕。夜间在游戏混音总线启用压缩。无线电试音使用设备频段与轻度饱和，同时降低环境总线的人声频段。字幕在静音下仍可显示，依据听者朝向提示声源方位。[音频设置](../../game/audio/AudioPreferences.cs) · [字幕](../../game/audio/AcousticCaptions.cs)
+
+新增素材先登记事件 ID、当前资源路径、替换位置与许可，再用表中指定的插槽替换。脚步、浪击、退水和试音的音源由强类型资源定义。运行 `& .\tools\check_audio_assets.ps1 -Release -WriteNotice` 可以核对启用条目并生成随发行包存档的素材署名。[素材需求表](../audio-requirements.csv) · [录音筛选与试听](../audio-sourcing.md) · [声音库](../../world/soundscape/acoustic_bank.tres)
+
+## 回归
+
+用 [Godot 入口](../validation.md#基础命令) 执行固定 60 Hz 和 Dummy 音频。路由测试比较同一信号在三条路径的 PCM，还检查门的开启和转身对高频与声像的影响。声部测试单独验证 120 个请求的预算、回收、热路径分配和循环相位。结合暴雨、雷声、涉水和设置场景检查正式调用入口。[路由](../../tests/AudioRoutingTest.cs) · [声部](../../tests/AcousticVoiceBrokerTest.cs) · [暴雨](../../tests/StormAcousticsTest.cs) · [雷声](../../tests/ThunderPropagationTest.cs) · [涉水](../../tests/CoastalTraversal.cs) · [设置](../../tests/PatrolSettingsTest.cs)
+
+Windows 安装相应导出模板后，可从发行包复现同一泊位的 1×、20×、0× 和恢复到 1× 的采样。`audit` 记录被测音频回调的主线程用时、分配及声部计数。`audio-probe` 在 `user://` 写入 Master 总线的 32 位浮点 WAV。`squall` 工况在首段 1× 采样中触发近雷与试音。可追加 `night-mix` 选择夜间动态，或用 `audio-only` 暂停主视口 3D 绘制以排查混音。PCM 报告依赖 Python 和 NumPy，按 ITU-R BS.1770-5 计算 48 kHz 双声道响度及过采样峰值。[PCM 工具](../../tools/measure_audio_pcm.py) · [ITU-R BS.1770-5](https://www.itu.int/rec/R-REC-BS.1770-5-202311-I/en)
+
+```powershell
+.\watcher.exe --rendering-driver d3d12 --resolution 1920x1080 --audio-driver WASAPI -- voyage-replay audio-probe audit squall limit-60
+.\watcher.exe --display-driver headless --audio-driver WASAPI -- voyage-replay audio-probe audit squall limit-60
+python tools/measure_audio_pcm.py "$env:APPDATA/Godot/app_userdata/watcher/audio_squall_1x.wav" --max-true-peak -1
+```
+
+独立的原生短 IR 实验提供离线对照、导出回调计时和 Windows WASAPI 进程回环。测试结果、口径与剩余发行验收见实施记录。[原生实验](../../prototypes/audio_convolution/README.md) · [实施与验证](../tasks/audio-architecture.md)

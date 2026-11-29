@@ -6,6 +6,8 @@ using System.Threading.Tasks;
 public partial class PatrolSettingsTest : AsyncSceneTest
 {
     private const int QualityTab = 1;
+    private const int AudioTab = 2;
+    private static readonly AudioPreferences NightAudio = new(0f, 0.65f, 0.4f, 0.8f, AudioDynamicRange.Night, true);
     private Main _game;
     private SettingsPanel _panel;
     private SubViewport _preview;
@@ -14,17 +16,21 @@ public partial class PatrolSettingsTest : AsyncSceneTest
     protected override async Task RunTest()
     {
         string configPath = ProjectSettings.GlobalizePath($"user://watcher-settings-{Guid.NewGuid():N}.cfg");
+        var originalAudio = AudioPreferences.Current;
         try
         {
             LoadGame(configPath);
             float original = Root.Scaling3DScale;
             await CheckCancel(configPath, original);
+            CheckAudioCancel(configPath);
             SeedOtherCategory(configPath);
             CheckReload(configPath, original, original, Surf.SprayResolution.Full);
             float saved = SaveWithEscape(configPath);
             CheckReload(configPath, original, saved, Surf.SprayResolution.Half);
             float completed = SaveWithDone();
             CheckReload(configPath, saved, completed, Surf.SprayResolution.Full);
+            CheckAudioSaveAndReload(configPath);
+            CheckCaptions();
             CheckSharedDrawOwnership();
             OpenQualityPage();
             await UnloadGame();
@@ -32,6 +38,7 @@ public partial class PatrolSettingsTest : AsyncSceneTest
         }
         finally
         {
+            AudioPreferences.Apply(originalAudio);
             File.Delete(configPath);
         }
         GD.Print("Patrol settings preview, cancel and persistence checks passed.");
@@ -173,6 +180,69 @@ public partial class PatrolSettingsTest : AsyncSceneTest
         using var config = new ConfigFile();
         config.SetValue("other_category", "kept", true);
         Require(config.Save(path) == Error.Ok, "Could not create the test settings file.");
+    }
+
+    private void CheckAudioCancel(string path)
+    {
+        var original = AudioPreferences.Current;
+        OpenAudioPage();
+        Require(AudioPreferences.Current == NightAudio, "Audio edits did not preview all four gain groups, range and captions.");
+        _panel.Cancel();
+        CheckBackAtMenu();
+        Require(AudioPreferences.Current == original && !File.Exists(path), "Cancel did not restore the original audio preferences.");
+    }
+
+    private void CheckAudioSaveAndReload(string path)
+    {
+        var page = OpenAudioPage();
+        _panel.SaveAndClose();
+        CheckBackAtMenu();
+        using var stored = new ConfigFile();
+        Require(stored.Load(path) == Error.Ok && stored.GetValue("other_category", "kept", false).AsBool(),
+            "Saving audio preferences dropped other categories.");
+        AudioPreferences.Apply(AudioPreferences.Defaults);
+        page.Apply(stored);
+        Require(AudioPreferences.Current == NightAudio, "Reload did not restore the complete audio settings.");
+    }
+
+    private AudioSettingsPage OpenAudioPage()
+    {
+        _settingsButton.EmitSignal(BaseButton.SignalName.Pressed);
+        var pages = _panel.GetNode<TabContainer>("%Pages");
+        pages.CurrentTab = AudioTab;
+        var page = (AudioSettingsPage)pages.GetTabControl(AudioTab);
+        page.GetNode<HSlider>("Levels/Master").Value = NightAudio.Master;
+        page.GetNode<HSlider>("Levels/Ambience").Value = NightAudio.Ambience;
+        page.GetNode<HSlider>("Levels/Effects").Value = NightAudio.Effects;
+        page.GetNode<HSlider>("Levels/Dialogue").Value = NightAudio.Dialogue;
+        var range = page.GetNode<OptionButton>("Dynamics/Range");
+        int night = range.GetItemIndex((int)AudioDynamicRange.Night);
+        range.Select(night);
+        range.EmitSignal(OptionButton.SignalName.ItemSelected, night);
+        page.GetNode<CheckButton>("Captions").ButtonPressed = true;
+        return page;
+    }
+
+    private void CheckCaptions()
+    {
+        var captions = new AcousticCaptions();
+        Root.AddChild(captions);
+        var listener = _game.Player.Lens;
+        var cue = captions.GetNode<Label>("Placement/Caption/Cue");
+        try
+        {
+            captions.ShowCue("浮标钟", listener, listener.GlobalPosition + listener.GlobalBasis.X * 8f,
+                priority: AcousticCaptionPriority.Dialogue);
+            Require(cue.IsVisibleInTree() && cue.Text == "右侧 · 浮标钟", "Muted audio lost its directional caption.");
+            captions.ShowCue("海浪");
+            Require(cue.Text == "右侧 · 浮标钟", "An environmental cue replaced a higher priority caption.");
+            captions._Process(3);
+            Require(!cue.IsVisibleInTree(), "The caption did not expire.");
+            AudioPreferences.Apply(NightAudio with { Captions = false });
+            captions.ShowCue("海浪");
+            Require(!cue.IsVisibleInTree(), "The caption toggle did not suppress a cue.");
+        }
+        finally { captions.Free(); }
     }
 
     private float SaveWithEscape(string path)

@@ -32,7 +32,7 @@ public partial class RopeStrain : Node3D, IEnvironmentPlayback, IWindReceiver
         set
         {
             _environmentRate = value;
-            if (_gustVoice) _hemp.StreamPaused = value == 0f;
+            if (_gustVoice) _hemp.PauseSound(value == 0f);
         }
     }
 
@@ -48,7 +48,7 @@ public partial class RopeStrain : Node3D, IEnvironmentPlayback, IWindReceiver
         }
         _bridge = host as CoastalRopeBridge ?? throw new InvalidOperationException("Rope strain requires a coastal bridge.");
         _untilGust = InRange(WindStartDelay);
-        SetPhysicsProcess(DisplayServer.GetName() != "headless");
+        SetPhysicsProcess(AcousticPlayback.Enabled);
     }
 
     public Error SetWeather(WatchStation.SeaState state)
@@ -112,7 +112,7 @@ public partial class RopeStrain : Node3D, IEnvironmentPlayback, IWindReceiver
     {
         if (_hemp.Playing) return;
         _gustVoice = gust;
-        _hemp.StreamPaused = false;
+        _hemp.PauseSound(false);
         _hemp.ReleaseAt(point, gain, pitch);
     }
 

@@ -1,5 +1,6 @@
 using Godot;
 using System;
+using Watcher.Domain.Acoustics;
 
 internal enum ChestHook { Left, Middle, Right }
 internal enum HookOperation { Empty, Busy, NoFit, Take, Hang, Exchange }
@@ -10,6 +11,13 @@ public partial class KeeperHands
     private readonly Node3D[] _hooks = new Node3D[3], _gates = new Node3D[3];
     private readonly HandheldItem[] _hookItems = new HandheldItem[3];
     private AudioStreamPlayer3D _hookSnap;
+    private ImmersionAudio _audio;
+
+    internal void BindAudio(ImmersionAudio audio)
+    {
+        _audio = audio;
+        _hookSnap.Bus = audio.LocalBus;
+    }
 
     private void BindChestHooks()
     {
@@ -74,7 +82,12 @@ public partial class KeeperHands
         if (carry != null) Mount(carry, slot, hand, true);
         else RestoreParked(slot);
         _hookSnap.Position = HookMount(hook).Position;
-        _hookSnap.Play();
+        if (_audio == null) _hookSnap.Play();
+        else
+        {
+            _hookSnap.Bus = _audio.NearBus;
+            _audio.Voices.Play(_hookSnap, AcousticVoiceClass.Focus);
+        }
     }
 
     private static void RestoreParked(SlotState slot)

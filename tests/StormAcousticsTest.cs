@@ -34,7 +34,7 @@ public partial class StormAcousticsTest : AsyncSceneTest
     {
         var roof = _rain.GetNode<AudioStreamPlayer3D>("Roof");
         var sea = _rain.GetNode<AudioStreamPlayer3D>("Sea");
-        var glass = _rain.GetNode<AudioStreamPlayer3D>("Glass");
+        var glass = _station.GetNode<AudioStreamPlayer3D>("LighthouseSite/Rain/Glass");
         var gutter = _rain.GetNode<AudioStreamPlayer3D>("Gutter");
         var bus = _station.GetNode<ImmersionAudio>("Soundscape/Immersion").AmbienceBus;
         Require(roof.Bus == bus && sea.Bus == bus && glass.Bus == bus && gutter.Bus == bus,
@@ -44,7 +44,8 @@ public partial class StormAcousticsTest : AsyncSceneTest
         _eye.GlobalPosition = roof.GlobalPosition + Vector3.Back * 3;
         await WaitForMix();
         Require(roof.VolumeLinear > 0.1f && gutter.VolumeLinear > 0.04f, "The shed roof or drain was silent in rain.");
-        _eye.GlobalPosition = new Vector3(-85, 2, 25);
+        var buoy = _station.RequireFixture("buoy_bell").GlobalPosition;
+        _eye.GlobalPosition = new Vector3(buoy.X, _station.SeaHeightAt(new Vector2(buoy.X, buoy.Z)) + 2, buoy.Z);
         await WaitForMix();
         Require(sea.VolumeLinear > 0.1f && roof.VolumeLinear < 0.01f, "Rain failed to move from the roof to the sea.");
         _station.Ocean.SetConditions(new AirConditions(270, 18, 0));

@@ -12,7 +12,9 @@
 [ext_resource type="Script" path="res://world/weather/gulls/GullPerchSource.cs" id="perches"]
 [ext_resource type="Script" path="res://world/soundscape/rain/RainAudioEmitter.cs" id="rain_emitter"]
 [ext_resource type="AudioStreamWAV" path="res://world/soundscape/rain/roof.wav" id="rain_roof"]
-[ext_resource type="AudioStreamWAV" path="res://world/soundscape/rain/glass.wav" id="rain_glass"]
+[ext_resource type="AudioStreamWAV" path="res://world/soundscape/rain/glass_drops.wav" id="rain_glass"]
+[ext_resource type="Script" path="res://world/soundscape/AcousticZone.cs" id="acoustic_zone"]
+[ext_resource type="Script" path="res://world/soundscape/AcousticPortal.cs" id="acoustic_portal"]
 
 [node name="LighthouseSite" type="Node3D"]
 script = ExtResource("tower_site")
@@ -38,6 +40,32 @@ data = ExtResource("chamber_bounce")
 [node name="Lighthouse" parent="." instance=ExtResource("4")]
 
 [node name="Quarters" parent="." instance_placeholder="res://world/quarters/quarters.tscn"]
+
+[node name="StoneAcoustics" type="Node3D" parent="."]
+position = Vector3(0, 6, 0)
+script = ExtResource("acoustic_zone")
+HalfExtents = Vector3(3.4, 6, 3.4)
+Cylindrical = true
+
+[node name="WoodAcoustics" type="Node3D" parent="."]
+position = Vector3(0, 6.55, 0)
+script = ExtResource("acoustic_zone")
+Room = 2
+HalfExtents = Vector3(3.2, 1.55, 3.2)
+Priority = 1
+Cylindrical = true
+
+[node name="LanternAcoustics" type="Node3D" parent="."]
+position = Vector3(0, 13.95, 0)
+script = ExtResource("acoustic_zone")
+Room = 3
+HalfExtents = Vector3(3.4, 1.95, 3.4)
+Cylindrical = true
+
+[node name="PorchAcousticPortal" type="Marker3D" parent="." node_paths=PackedStringArray("Door")]
+position = Vector3(-0.03, 1.1, 4.12)
+script = ExtResource("acoustic_portal")
+Door = NodePath("../Lighthouse/EntryPorch/PorchDoor")
 
 [node name="PorchPuddle" parent="." instance=ExtResource("porch_puddle")]
 position = Vector3(-5.4, 0.0106, 5.4)
