@@ -13,7 +13,7 @@ public partial class BoatCabinReadouts : Node3D
     private static readonly StringName DialsParam = "cabin_dials";
     private static readonly StringName AccessoriesParam = "cabin_accessories";
     private static readonly (string Name, float Minimum, float Maximum)[] Gauges =
-        [("Speed", 0f, 20f), ("Tachometer", 0f, 6000f), ("Volts", 8f, 16f), ("Fuel", 0f, 1f), ("Oil", 40f, 120f)];
+        [("Speed", 0f, 30f), ("Tachometer", 0f, 6000f), ("Volts", 8f, 16f), ("Fuel", 0f, 1f), ("Oil", 40f, 120f)];
 
     private readonly Transform3D[] _needleMounts = new Transform3D[Gauges.Length];
     private readonly float[] _needleAngles = new float[Gauges.Length];

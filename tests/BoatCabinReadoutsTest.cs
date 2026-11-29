@@ -5,8 +5,10 @@ public partial class BoatCabinReadoutsTest : SceneTree
 {
     private const string CabinPath = "res://game/voyage/instruments/cabin/";
     private const float Tick = 1f / 60f;
+    private const float FullSpeedMps = 12f;
+    private const float SpeedometerEndMps = 30f * 1852f / 3600f;
     private static readonly Vector3 Level = Vector3.Down * 9.8f;
-    private static readonly BoatInstrumentReading MidScale = new(0, 0, 10 * 1852f / 3600f, 3000, 1, 0.5f, 80, Level, Vector3.Zero);
+    private static readonly BoatInstrumentReading MidScale = new(0, 0, SpeedometerEndMps / 2f, 3000, 1, 0.5f, 80, Level, Vector3.Zero);
     private BoatCabinReadouts _cabin;
 
     public override void _Initialize() => CallDeferred(MethodName.Run);
@@ -57,22 +59,25 @@ public partial class BoatCabinReadoutsTest : SceneTree
         for (int part = 0; part <= 4; part++)
             Require(Array.Exists(data, uv => Mathf.RoundToInt(uv.X) == part), $"The baked UV2 attribute contains part {part}.");
         _cabin.Present(MidScale, 0f);
-        RequireNeedleAngle(0f);
-        _cabin.Present(MidScale with { WaterSpeedMps = -15, EngineRpm = 7600, VoltageScale = 1.5f, FuelFraction = 1f,
+        RequireNeedleAngles(0f);
+        _cabin.Present(MidScale with { WaterSpeedMps = -SpeedometerEndMps * 1.1f, EngineRpm = 7600, VoltageScale = 1.5f, FuelFraction = 1f,
             OilTemperatureC = 160 }, 0f);
-        RequireNeedleAngle(Mathf.Pi * 0.75f);
+        RequireNeedleAngles(Mathf.Pi * 0.75f);
     }
 
-    private void RequireNeedleAngle(float expected)
+    private void RequireNeedleAngles(float expected)
     {
         string[] names = ["Speed", "Tachometer", "Volts", "Fuel", "Oil"];
         for (int i = 0; i < names.Length; i++)
-        {
-            var mount = _cabin.GetNode<Node3D>($"Geometry/{names[i]}");
-            var local = mount.Basis.Inverse() * _cabin.NeedlePose(i).Basis.Y;
-            Require(local.IsEqualApprox(new(Mathf.Sin(expected), Mathf.Cos(expected), 0f)),
-                $"{names[i]} points to {Mathf.RadToDeg(expected):F1} degrees on its engraved scale.");
-        }
+            RequireNeedleAngle(names[i], i, expected);
+    }
+
+    private void RequireNeedleAngle(string name, int index, float expected)
+    {
+        var mount = _cabin.GetNode<Node3D>($"Geometry/{name}");
+        var local = mount.Basis.Inverse() * _cabin.NeedlePose(index).Basis.Y;
+        Require(local.IsEqualApprox(new(Mathf.Sin(expected), Mathf.Cos(expected), 0f)),
+            $"{name} points to {Mathf.RadToDeg(expected):F1} degrees on its engraved scale.");
     }
 
     private static void VerifyCompass()
@@ -135,13 +140,15 @@ public partial class BoatCabinReadoutsTest : SceneTree
             var frame = Basis.FromEuler(new(pitch, t * -.65f, roll));
             var acceleration = new Vector3(3.1f, 4.2f * Mathf.Sin(t * 6f), -1.35f);
             var gravity = frame.Inverse() * (Level - acceleration);
-            var wind = frame.Inverse() * new Vector3(8f, -1f, 6.25f);
-            var reading = MidScale with { Heading = t * .65f + 5.7f, WaterSpeedMps = 6.25f,
+            var wind = frame.Inverse() * new Vector3(8f, -1f, FullSpeedMps);
+            var reading = MidScale with { Heading = t * .65f + 5.7f, WaterSpeedMps = FullSpeedMps,
                 EngineRpm = 5200f + 480f * Mathf.Sin(t * 6f), ApparentGravity = gravity, RelativeWind = wind };
             _cabin.Present(reading, Tick);
         }
+        float fullSpeedAngle = 1.5f * Mathf.Pi * (FullSpeedMps / SpeedometerEndMps - 0.5f);
+        RequireNeedleAngle("Speed", 0, fullSpeedAngle);
         _cabin.Present(MidScale, 0f);
-        RequireNeedleAngle(0f);
+        RequireNeedleAngles(0f);
     }
 
     private static void Require(bool condition, string message)
