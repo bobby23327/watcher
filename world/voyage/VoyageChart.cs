@@ -28,6 +28,7 @@ public sealed class VoyageChart
 
     private readonly VoyageCoastDepth _destinationDepth;
     internal VoyageShelfSectors Shelves { get; } = new();
+    internal WorldHydrographyMap Hydrography { get; }
     internal VoyageChartIndex Index { get; }
     internal IReadOnlyList<VoyageCoastDefinition> Coasts { get; }
     internal VoyageBuoyLayout BuoyLayout { get; }
@@ -55,6 +56,8 @@ public sealed class VoyageChart
         ArgumentNullException.ThrowIfNull(definition);
         Bounds = definition.Bounds;
         ValidateBounds(Bounds, "chart");
+        Hydrography = definition.Hydrography;
+        Hydrography?.Validate(Bounds);
         BuoyLayout = definition.BuoyLayout;
         BuoyLayout?.Validate(Bounds);
         Coasts = definition.Coasts;
@@ -109,7 +112,11 @@ public sealed class VoyageChart
 
     public Texture2D CreateDestinationDepthTexture() => _destinationDepth.CreateTexture();
 
-    internal float DepthAt(Vector2 globalXz) => Shelves.DepthAt(globalXz);
+    internal float DepthAt(Vector2 globalXz)
+    {
+        float coast = Shelves.DepthAt(globalXz);
+        return float.IsFinite(coast) || Hydrography == null ? coast : Hydrography.DeepSounding(globalXz);
+    }
 
     private VoyageCoastDepth ConfigureShelves(string homeId, string destinationId)
     {

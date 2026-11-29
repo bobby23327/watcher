@@ -105,7 +105,8 @@ internal sealed partial class VoyageRuntime
     };
 
     private VoyageSnapshot CreateSnapshot() =>
-        new(CapturePlayer(), CaptureBoat(), _lastBerth.Id, CaptureEnvironment(), VoyageJournalState.Capture(_investigation));
+        new(CapturePlayer(), CaptureBoat(), _lastBerth.Id, CaptureEnvironment(),
+            VoyageJournalState.Capture(_investigation), CaptureOffshore());
 
     private VoyagePlayerState CapturePlayer()
     {
@@ -300,12 +301,13 @@ internal sealed partial class VoyageRuntime
         var snapshot = placement.Snapshot;
         if (placement.Intent != PlacementIntent.Recovery)
         {
-            RestoreEnvironment(snapshot.Environment);
+            RestoreEnvironment(snapshot.Environment, snapshot.Offshore?.WeatherResume);
             _investigation.Restore(snapshot.Journal?.Restore() ?? []);
         }
         ReleaseDepartureHull();
         ReturnBoatHook();
         RestoreBoat(snapshot.Boat, hull);
+        RestoreOffshore(snapshot.Offshore);
         RestorePlayer(snapshot.Player, feet, snapshot.Boat.Yaw);
         if (placement.Intent != PlacementIntent.Resume) _offshoreOpening?.Arrive(Xz(snapshot.Player.Position));
         _lastBerth = VoyageSnapshotValidation.RequireBerth(_chart, snapshot.LastSafeBerthId, "safe berth");
@@ -342,10 +344,11 @@ internal sealed partial class VoyageRuntime
         }
     }
 
-    private void RestoreEnvironment(VoyageEnvironmentState environment)
+    private void RestoreEnvironment(VoyageEnvironmentState environment, OffshoreWeatherResume formal)
     {
         var preset = (WeatherPreset)environment.WeatherPreset;
-        if (_station.Ocean.Preset != preset) _station.SetWeatherPreset(preset);
+        if (formal != null) _station.Ocean.RestoreFormalResume(formal);
+        else if (_station.Ocean.Preset != preset) _station.SetWeatherPreset(preset);
         IslandTime? story = environment.StoryTime is { } time
             ? new(time.MinuteOfDay / IslandClock.MinutesPerHour, time.LunarPhase) : null;
         _station.Clock.RestoreVoyageClock(environment.MinuteOfDay / IslandClock.MinutesPerHour, environment.PlaybackSeconds, story);

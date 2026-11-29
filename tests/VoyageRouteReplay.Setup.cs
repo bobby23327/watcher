@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 public partial class VoyageRouteReplay
 {
     private const string WallOutputVariable = "WATCHER_WALL_REPLAY_OUTPUT";
+    private const string OffshoreOutputVariable = "WATCHER_OFFSHORE_REPLAY_OUTPUT";
     private const double ColdReadingHardLimitSeconds = 600d;
     private const ulong MinimumStartupPhysicsFrames = 60;
     private static string _wallOutputRoot;
@@ -17,11 +18,13 @@ public partial class VoyageRouteReplay
     {
         _sceneLoadStarted = Stopwatch.GetTimestamp();
         _sceneLoadPhysics = Engine.GetPhysicsFrames();
-        string requested = HasOption("cloud-wall") ? System.Environment.GetEnvironmentVariable(WallOutputVariable) : null;
+        string variable = HasOption("offshore-probe") ? OffshoreOutputVariable : WallOutputVariable;
+        string requested = HasOption("cloud-wall") || HasOption("offshore-probe")
+            ? System.Environment.GetEnvironmentVariable(variable) : null;
         _wallOutputRoot = null;
         if (string.IsNullOrEmpty(requested)) return;
         if (!Path.IsPathFullyQualified(requested))
-            throw new ArgumentException($"{WallOutputVariable} must be an absolute filesystem directory.");
+            throw new ArgumentException($"{variable} must be an absolute filesystem directory.");
         _wallOutputRoot = Path.GetFullPath(requested);
         Directory.CreateDirectory(_wallOutputRoot);
     }

@@ -128,6 +128,11 @@ public partial class VoyageRouteReplay : Node
 
     private async Task RunSailingReplay()
     {
+        if (HasOption("offshore-probe"))
+        {
+            await RunOffshoreProbes();
+            return;
+        }
         if (HasOption("buoy-probe"))
         {
             Runtime.SetPlayerActive(true);
@@ -247,7 +252,7 @@ public partial class VoyageRouteReplay : Node
         Engine.MaxFps = HasOption("limit-60") ? TargetFramesPerSecond : 0;
         _game.Station.SetWeatherPreset(HasOption("squall") ? WeatherPreset.Squall : WeatherPreset.SeaBreeze);
         if (HasOption("budget-10ms")) ApplyBudgetQuality();
-        if (HasOption("night")) _game.Station.Clock.SetHour(22d);
+        if (HasOption("night") || HasOption("offshore-probe")) _game.Station.Clock.SetHour(22d);
         if (HasOption("without-paint")) _game.Paint.SetPaintEnabled(false);
         if (HasOption("audit") && MeasuresFrameTimes)
             _audit = new VoyageReplayAudit(_game, HasOption("trace-launch-callbacks"));

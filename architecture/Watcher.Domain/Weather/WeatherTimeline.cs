@@ -59,6 +59,36 @@ public sealed class WeatherTimeline
         Install(new WeatherStageStart(program, 0, mode, seed ?? _seed));
     }
 
+    public void Restore(WeatherStageStart saved, double elapsed, Action<double> warmStage)
+    {
+        ArgumentNullException.ThrowIfNull(warmStage);
+        int automaticIndex = ValidateRestore(saved, elapsed);
+        var first = saved with { Index = 0 };
+        Prepare(first);
+        if (automaticIndex >= 0) _lastAutomatic = automaticIndex;
+        _pendingAutomatic = null;
+        Commit(first);
+        for (int index = 0; index < saved.Index; index++)
+            Advance(saved.Program.DurationAt(index), warmStage);
+        Elapsed = elapsed;
+        if (elapsed > 0) warmStage(elapsed);
+    }
+
+    private int ValidateRestore(WeatherStageStart stage, double elapsed)
+    {
+        ArgumentNullException.ThrowIfNull(stage.Program);
+        if (stage.Mode is not (PlaybackMode.Automatic or PlaybackMode.Directed))
+            throw new ArgumentOutOfRangeException(nameof(stage), "Only formal weather can be restored.");
+        if (stage.Index < 0 || stage.Index >= stage.Program.StageCount)
+            throw new ArgumentOutOfRangeException(nameof(stage));
+        bool held = stage.Index + 1 == stage.Program.StageCount && stage.Program.Completion == ProgramCompletion.HoldFinalStage;
+        if (!double.IsFinite(elapsed) || elapsed < 0 || (!held && elapsed > stage.Program.DurationAt(stage.Index)))
+            throw new ArgumentOutOfRangeException(nameof(elapsed));
+        if (stage.Mode == PlaybackMode.Directed) return -1;
+        int index = Array.IndexOf(_catalog, stage.Program);
+        return index >= 0 ? index : throw new ArgumentException("The restored automatic program is not in the catalog.", nameof(stage));
+    }
+
     public void NextAutomatic()
     {
         var pending = _pendingAutomatic ??= ChooseAutomatic();

@@ -66,6 +66,7 @@ public partial class SurveyBoat : RigidBody3D
         Mass = _buoyancy.Mass;
         CenterOfMassMode = CenterOfMassModeEnum.Custom;
         CenterOfMass = _buoyancy.CenterOfMass;
+        MaxContactsReported = MaximumOffshoreContacts;
         _feedback = GetNode<BoatFeedback>("Deck/Feedback");
         _breakingSpray = GetNode<BoatBreakingSpray>("BreakingSpray");
         Seat = GetNode<Marker3D>("Deck/Seat");
@@ -163,6 +164,7 @@ public partial class SurveyBoat : RigidBody3D
         ApplyCentralForce(force + driveForce);
         ApplyTorque(torque + driveTorque);
         PresentWaterContact(pose, linear, water, input.Y, helm.X, nearby, delta, mechanicalHelm);
+        PresentOffshoreImpacts(nearby);
     }
 
     private void UpdateDriveContact(Transform3D pose, Vector2 relative, float throttle, bool nearby, float delta)
@@ -170,7 +172,11 @@ public partial class SurveyBoat : RigidBody3D
         ThroughWaterSpeed = relative.Length();
         AheadThroughWaterSpeed = relative.Dot(BoatDrive.Forward(pose.Basis.GetEuler().Y));
         _planing.Advance(_holdingPosition ? 0f : AheadThroughWaterSpeed, delta);
-        if (nearby) _propeller.Observe(pose, _surfaceHeight, delta);
+        if (nearby)
+        {
+            _propeller.Observe(pose, _surfaceHeight, delta);
+            _propeller.StepKelp(_offshoreKelpDensity, throttle, ThroughWaterSpeed, delta);
+        }
         ShaftLoad = _propeller.Load(throttle);
     }
 
@@ -188,10 +194,10 @@ public partial class SurveyBoat : RigidBody3D
             return;
         }
         WakeInput = _propeller.Wake(_holdingPosition ? water.Flow : Xz(linear), water, throttle);
-        if (!mechanicalHelm) _feedback.Present(Xz(linear).Length(), throttle, steering, WakeInput, delta);
+        if (!mechanicalHelm) _feedback.Present(Xz(linear).Length(), throttle, steering, WakeInput, _propeller.ScrubStrength, delta);
         var strike = _buoyancy.Strike;
         if (strike.Strength <= 0f) return;
-        _feedback.PlayImpact(strike);
+        _feedback.PlayImpact(strike.Position, strike.Strength);
         BowSlam?.Invoke(strike);
     }
 
@@ -216,7 +222,9 @@ public partial class SurveyBoat : RigidBody3D
         Vector2 windForce = BoatHydrodynamicMoments.WindForce(forward, velocity, wind);
         Vector3 heel = nearby ? BoatHydrodynamicMoments.FromWind(pose.Basis.Y, ToWorld(windForce)) : Vector3.Zero;
         if (_holdingPosition) return (Vector3.Zero, heel);
-        var drive = BoatDrive.Forces(relative, forward, input.Y, ShaftLoad, PlaningBlend, _buoyancy.BaseMass);
+        float cruiseFraction = HullCruiseFraction * _propeller.CruiseFraction;
+        var drive = BoatDrive.Forces(relative, forward, input.Y, ShaftLoad, PlaningBlend, _buoyancy.BaseMass,
+            cruiseFraction, _offshoreKelpDensity * _propeller.Grip);
         Vector2 force = drive.Net + windForce;
         Vector2 travel = (velocity + force * (delta / Mass)) * delta;
         float steering = Mooring == BoatMooring.TiedToBuoy ? 0f :
@@ -415,6 +423,7 @@ public partial class SurveyBoat : RigidBody3D
         _buoyancy.ResetWavePrediction();
         _propeller.Reset();
         _planing.Reset();
+        ResetOffshorePlacement();
         ThroughWaterSpeed = AheadThroughWaterSpeed = ShaftLoad = 0f;
         WakeInput = default;
         PlacementSerial++;
@@ -432,6 +441,7 @@ public partial class SurveyBoat : RigidBody3D
         if (Mooring is BoatMooring.Anchored or BoatMooring.Tied) AnchorXZ += Xz(shift);
         if (WakeInput != default) WakeInput = WakeInput with { PropellerPosition = WakeInput.PropellerPosition + shift };
         _buoyancy.RebaseWavePrediction(Xz(shift));
+        RebaseOffshoreImpacts(shift);
         _feedback.Relocate();
         _breakingSpray.Rebase(shift);
     }

@@ -16,8 +16,9 @@ internal sealed class WindscreenFog
 
     internal Vector2 State => new(_density, _front);
 
-    internal void Advance(float seconds, AirConditions air, bool defrost)
+    internal void Advance(float seconds, AirConditions air, bool defrost, float offshoreFog = 0f)
     {
+        if (!(offshoreFog >= 0f && offshoreFog <= 1f)) throw new ArgumentOutOfRangeException(nameof(offshoreFog));
         float wet = Mathf.SmoothStep(0.25f, 44f, air.RainRate);
         float breeze = Mathf.SmoothStep(AirConditions.FairSpeed, AirConditions.GaleSpeed, air.WindSpeed);
         _front = Mathf.MoveToward(_front, defrost ? 1f : 0f, seconds / (defrost ? DefrostReachSeconds : 13f));
@@ -26,7 +27,7 @@ internal sealed class WindscreenFog
         _glassTemperature = Follow(_glassTemperature, GlassRestCelsius - 5.8f * wet - 1.65f * breeze + 2.3f * _front, seconds, 4f);
 
         float margin = DewPointCelsius(_cabinTemperature, _humidity) - _glassTemperature;
-        float target = Mathf.SmoothStep(0.15f, 5.3f, margin);
+        float target = Mathf.Max(Mathf.SmoothStep(0.15f, 5.3f, margin), offshoreFog * (1f - _front));
         _density = Follow(_density, target, seconds, _density < target ? 4f : 9f);
         if (target == 0f && _density < 0.0005f) _density = 0f;
     }

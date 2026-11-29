@@ -74,6 +74,8 @@ flowchart TD
 
 同一过程相邻阶段使用同类单体时保留单体位置；新过程首段或单体类型切换时重新设置路线。阶段效果先创建候选描述并校验容量再替换旧句柄，由 `SeaChanged` 或 `ProgramChanged` 触发的后续切换会排队以避免嵌套修改。[阶段安装与事务](../../world/weather/Weather.Programs.cs) · [编译后的阶段](../../world/weather/processes/CompiledWeatherProcess.cs)
 
+航程存档保存正式天气的过程资源路径、阶段索引、阶段内环境秒、放置种子和自动或编排模式。读档从该过程的开场重建海况过渡、风雨与单体路径，并在保存的阶段时点继续。对流路径采用近似时间步，放电以放置种子重新调度，后续自动选段使用本次会话的随机序列。云墙沿用独立的海图存档。外海风暴判定和暴雨临近提示的天气输入来自正式过程。[天气恢复](../../world/weather/Weather.Programs.cs) · [航程存档](voyage.md#航程存档)
+
 ### 剧情时钟与天光
 
 - 岛上钟表和剧情读 `station.Clock.StoryTime`，按分钟更新的接收方可监听 `StoryMinuteChanged`。默认跟随模拟时钟。剧情事件在主线程调用 `BeginStoryTimeHold(new TimeOnly(0, 0))` 进入午夜，无参数版本锁住当前剧情时间。锁住的月相、月亮位置和亮度一并保留。云遮日月、闪电、风雨、潮汐、海浪及角色仍实时运行。[时钟接口](../../world/weather/IslandClock.Daylight.cs)

@@ -45,9 +45,11 @@ vec2 sample_wavelet_spectrum(WaveletSpectrum sea, float phase, bool derivatives,
 	vec3 axes = vec3(orbital_steepness, 1.0, orbital_steepness);
 	vec3 envelope = vec3(0.0, 0.0, 1.0);
 	accumulate_wind_cascade(sea.source, fft_detail_scale_m.x, 2.0 * FFT_TILE_ROWS, phase, axes,
-			vec2(sea.gains.x, sea.scaled_gains.x), envelope, sea.frequency, sea.coast, derivatives, orbit, slope, mapping, curvature.x);
+			vec2(sea.gains.x, sea.scaled_gains.x), envelope, sea.frequency, sea.coast, FFT_NOMINAL_WIND_GAINS[1], derivatives,
+			orbit, slope, mapping, curvature.x);
 	accumulate_wind_cascade(sea.source, fft_detail_scale_m.y, 3.0 * FFT_TILE_ROWS, phase, axes,
-			vec2(sea.gains.y, sea.scaled_gains.y), envelope, sea.frequency, sea.coast, derivatives, orbit, slope, mapping, curvature.y);
+			vec2(sea.gains.y, sea.scaled_gains.y), envelope, sea.frequency, sea.coast, FFT_NOMINAL_WIND_GAINS[2], derivatives,
+			orbit, slope, mapping, curvature.y);
 	return vec2(orbit.y, dot(curvature, vec2(1.0, 0.38)));
 }
 

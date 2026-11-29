@@ -127,17 +127,14 @@ public partial class KeeperDeviceControlsTest
         PanelKey(true);
         try
         {
-            Input.ActionPress("survey_forward");
             SendRightTrigger(1);
-            Require(Player.UsingHelmPanel && Player.HelmDrive().Y == 0, "Opening the panel must cut propulsion.");
-            Input.ActionRelease("survey_forward");
+            Require(Player.UsingHelmPanel && Player.ReadHelm().LeversReleased, "The panel must own the trigger while open.");
             PanelKey(false);
-            Require(!Player.UsingHelmPanel && Player.HelmDrive().Y == 0,
-                $"A trigger pressed at the panel engaged throttle after closing. Drive {Player.HelmDrive()}.");
+            Require(!Player.UsingHelmPanel && Player.ReadHelm().LeversReleased,
+                $"A trigger pressed at the panel engaged throttle after closing. Intent {Player.ReadHelm()}.");
         }
         finally
         {
-            Input.ActionRelease("survey_forward");
             PanelKey(false);
             SendRightTrigger(0);
         }
@@ -156,7 +153,7 @@ public partial class KeeperDeviceControlsTest
             SendButton(MouseButton.Right, true);
             Input.ActionPress(LookUp);
             await Ticks(12);
-            Require(Player.HelmDrive().Y > .1f, "The panel swallowed the mouse release and blocked a fresh throttle grip.");
+            Require(Player.ReadHelm().LeverTarget is > .1f, "The panel swallowed the mouse release and blocked a fresh throttle grip.");
         }
         finally
         {

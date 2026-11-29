@@ -11,6 +11,7 @@ public sealed class VoyageStorage
 {
     public const string DefaultPath = "user://voyage.json";
     private const int MaximumSaveBytes = 64 * 1024;
+    private const int MaximumOffshoreSaveBytes = 256 * 1024;
     private const VoyageCoastRevision WriteVersion = VoyageCoastRevision.WindowWatch;
     internal const int CloudWallSchemaVersion = 3;
     internal const int CloudWallFormationSchemaVersion = 4;
@@ -24,6 +25,7 @@ public sealed class VoyageStorage
     internal const int DeckSchemaVersion = 12;
     internal const int BoatEquipmentSchemaVersion = 13;
     internal const int LegacyEquipmentSchemaVersion = 10;
+    internal const int OffshoreSchemaVersion = 14;
     private static readonly TimeSpan FileGateTimeout = TimeSpan.FromSeconds(2);
     private static readonly JsonSerializerOptions Format = new()
     {
@@ -158,7 +160,7 @@ public sealed class VoyageStorage
         using var stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None);
         // Older strict readers inspect the schema header before deserializing the snapshot.
         JsonSerializer.Serialize(stream, Wrap(snapshot), Format);
-        if (stream.Length > MaximumSaveBytes)
+        if (stream.Length > (snapshot.Offshore == null ? MaximumSaveBytes : MaximumOffshoreSaveBytes))
             throw new InvalidDataException("The voyage snapshot exceeds its storage limit.");
         stream.Flush(flushToDisk: true);
     }
@@ -167,12 +169,14 @@ public sealed class VoyageStorage
     {
         var header = DescribeBase(snapshot);
         if (snapshot.Boat.Equipment != null)
-            return new(BoatEquipmentSchemaVersion, WriteVersion, snapshot, header.EnvironmentSchema,
+            return new(snapshot.Offshore == null ? BoatEquipmentSchemaVersion : OffshoreSchemaVersion,
+                WriteVersion, snapshot, header.EnvironmentSchema,
                 JsonSerializer.SerializeToElement(header.SchemaVersion), snapshot.Boat.Motion != null,
                 snapshot.Environment.OceanHills?.Swell != null, snapshot.Journal != null, snapshot.Player.DeckFeet != null);
-        if (snapshot.Player.DeckFeet == null && snapshot.Journal == null)
+        if (snapshot.Offshore == null && snapshot.Player.DeckFeet == null && snapshot.Journal == null)
             return new(header.SchemaVersion, WriteVersion, snapshot, header.EnvironmentSchema);
-        int schema = snapshot.Player.DeckFeet == null ? InvestigationSchemaVersion : DeckSchemaVersion;
+        int schema = snapshot.Offshore != null ? OffshoreSchemaVersion :
+            snapshot.Player.DeckFeet == null ? InvestigationSchemaVersion : DeckSchemaVersion;
         return new(schema, WriteVersion, snapshot, header.EnvironmentSchema,
             JsonSerializer.SerializeToElement(header.SchemaVersion));
     }
@@ -212,22 +216,35 @@ public sealed class VoyageStorage
         version = null;
         var bytes = ReadBounded(PathFor(source));
         bool oversized = bytes.Length > MaximumSaveBytes;
-        ReadOnlySpan<byte> json = bytes;
-        if (json.StartsWith(Encoding.UTF8.Preamble)) json = json[Encoding.UTF8.Preamble.Length..];
+        int? schema;
         bool fromNewerVersion;
-        try { fromNewerVersion = InspectFutureVersion(json, out version); }
+        try { fromNewerVersion = InspectSnapshotHeader(bytes, out version, out schema); }
         catch (JsonException) when (oversized) { return OversizedCandidate(source, version); }
         if (fromNewerVersion)
             return Result(source, VoyageLoadStatus.FutureVersion, version, version.HasValue
                 ? "Snapshot was written by a newer version."
                 : "Snapshot was written by a newer version outside the supported integer range.");
-        if (oversized) return OversizedCandidate(source, version);
+        if (bytes.Length > MaximumOffshoreSaveBytes || (oversized && !PotentialOffshoreSchema(schema)))
+            return OversizedCandidate(source, version);
         if (version is not { } number)
             throw new InvalidDataException("The voyage snapshot requires an integer version.");
-        return DecodeEnvelope(source, json, number);
+        return DecodeEnvelope(source, WithoutPreamble(bytes), number, oversized);
     }
 
-    private VoyageLoadResult DecodeEnvelope(VoyageSaveSource source, ReadOnlySpan<byte> json, long version)
+    private static bool InspectSnapshotHeader(ReadOnlySpan<byte> bytes, out long? version, out int? schema)
+    {
+        var prefix = bytes[..Math.Min(bytes.Length, MaximumSaveBytes + 1)];
+        if (InspectFutureVersion(WithoutPreamble(prefix), out version, out schema)) return true;
+        return bytes.Length > prefix.Length && PotentialOffshoreSchema(schema) &&
+            InspectFutureVersion(WithoutPreamble(bytes), out version, out schema);
+    }
+
+    private static bool PotentialOffshoreSchema(int? schema) => schema is OffshoreSchemaVersion or InvestigationSchemaVersion;
+
+    private static ReadOnlySpan<byte> WithoutPreamble(ReadOnlySpan<byte> bytes) =>
+        bytes.StartsWith(Encoding.UTF8.Preamble) ? bytes[Encoding.UTF8.Preamble.Length..] : bytes;
+
+    private VoyageLoadResult DecodeEnvelope(VoyageSaveSource source, ReadOnlySpan<byte> json, long version, bool oversized)
     {
         if (version != (int)VoyageCoastRevision.OriginalWatch && version != (int)WriteVersion)
             return Result(source, VoyageLoadStatus.UnsupportedVersion, version, "Unsupported snapshot version.");
@@ -235,10 +252,13 @@ public sealed class VoyageStorage
         if (envelope.SchemaVersion is { } schema && schema is not
             (CloudWallSchemaVersion or CloudWallFormationSchemaVersion or OceanHillSchemaVersion or OceanHillFormationSchemaVersion
                 or HullMotionSchemaVersion or HillSwellSchemaVersion or HillSwellHullMotionSchemaVersion
-                or BuoyMooringSchemaVersion or InvestigationSchemaVersion or DeckSchemaVersion or BoatEquipmentSchemaVersion))
+                or BuoyMooringSchemaVersion or InvestigationSchemaVersion or DeckSchemaVersion
+                or BoatEquipmentSchemaVersion or OffshoreSchemaVersion))
             return Result(source, VoyageLoadStatus.UnsupportedVersion, schema, "Unsupported snapshot schema.");
         if (envelope.Snapshot == null)
             throw new InvalidDataException("The voyage snapshot body is missing.");
+        if (oversized && (envelope.Snapshot.Offshore == null || !PotentialOffshoreSchema(envelope.SchemaVersion)))
+            return OversizedCandidate(source, version);
         VoyageSnapshotValidation.ValidateStructure(envelope.Snapshot);
         ValidateStateHeader(envelope);
         return PrepareCandidate(source, envelope);
@@ -246,13 +266,13 @@ public sealed class VoyageStorage
 
     private static void ValidateStateHeader(Envelope envelope)
     {
+        if (ValidateOffshoreHeader(envelope)) return;
         if (envelope.SchemaVersion == BoatEquipmentSchemaVersion || IsLegacyEquipment(envelope))
         {
             ValidateEquipmentHeader(envelope);
             return;
         }
-        if (envelope.Snapshot.Boat.Equipment != null || envelope.HasHullMotion != null ||
-            envelope.HasOceanSwell != null || envelope.HasJournal != null || envelope.HasDeckFeet != null)
+        if (envelope.Snapshot.Boat.Equipment != null || HasEquipmentFlags(envelope))
             throw new InvalidDataException("Boat equipment data requires the equipment snapshot schema.");
         bool hasDeckFeet = envelope.Snapshot.Player.DeckFeet != null;
         if (hasDeckFeet != (envelope.SchemaVersion == DeckSchemaVersion) || (hasDeckFeet && envelope.Version != WriteVersion))
@@ -278,6 +298,31 @@ public sealed class VoyageStorage
             throw new InvalidDataException("Buoy mooring requires a protected snapshot schema.");
         ValidateLegacyStateHeader(envelope);
     }
+
+    private static bool ValidateOffshoreHeader(Envelope envelope)
+    {
+        var snapshot = envelope.Snapshot;
+        if (envelope.SchemaVersion == OffshoreSchemaVersion)
+        {
+            if (envelope.Version != WriteVersion || snapshot.Offshore == null)
+                throw new InvalidDataException("The offshore snapshot requires the current coast revision and encounter state.");
+            if (snapshot.Boat.Equipment != null) ValidateEquipmentHeader(envelope);
+            else if (HasEquipmentFlags(envelope)) throw new InvalidDataException("The offshore header records missing boat equipment.");
+            else ValidateBaseHeader(envelope, "offshore");
+            return true;
+        }
+        if (snapshot.Offshore == null) return false;
+        // The standalone offshore build used 11 without the journal or base schema header.
+        if (envelope.SchemaVersion != InvestigationSchemaVersion || envelope.Version != WriteVersion ||
+            snapshot.Journal != null || snapshot.Player.DeckFeet != null || snapshot.Boat.Equipment != null ||
+            HasEquipmentFlags(envelope) || envelope.BaseSchemaVersion.ValueKind != JsonValueKind.Undefined ||
+            envelope.EnvironmentSchema != EnvironmentSchema(snapshot.Environment))
+            throw new InvalidDataException("Offshore encounters do not match the snapshot schema.");
+        return true;
+    }
+
+    private static bool HasEquipmentFlags(Envelope envelope) => envelope.HasHullMotion != null ||
+        envelope.HasOceanSwell != null || envelope.HasJournal != null || envelope.HasDeckFeet != null;
 
     // The standalone investigation build used schema 10 before buoy mooring was integrated.
     private static bool IsLegacyInvestigation(Envelope envelope) =>
@@ -320,7 +365,7 @@ public sealed class VoyageStorage
             envelope.HasOceanSwell != (envelope.Snapshot.Environment.OceanHills?.Swell != null) ||
             envelope.EnvironmentSchema != EnvironmentSchema(envelope.Snapshot.Environment))
             throw new InvalidDataException("The hull motion, offshore swell or weather does not match the equipment snapshot header.");
-        if (envelope.SchemaVersion != BoatEquipmentSchemaVersion) return;
+        if (envelope.SchemaVersion is not (BoatEquipmentSchemaVersion or OffshoreSchemaVersion)) return;
         if (envelope.HasJournal != (envelope.Snapshot.Journal != null) ||
             envelope.HasDeckFeet != (envelope.Snapshot.Player.DeckFeet != null))
             throw new InvalidDataException("The investigation or deck feet do not match the equipment snapshot header.");
@@ -364,14 +409,15 @@ public sealed class VoyageStorage
     private static byte[] ReadBounded(string path)
     {
         using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
-        var bytes = new byte[Math.Min(stream.Length, MaximumSaveBytes + 1)];
+        var bytes = new byte[Math.Min(stream.Length, MaximumOffshoreSaveBytes + 1)];
         stream.ReadExactly(bytes);
         return bytes;
     }
 
-    private static bool InspectFutureVersion(ReadOnlySpan<byte> json, out long? version)
+    private static bool InspectFutureVersion(ReadOnlySpan<byte> json, out long? version, out int? schema)
     {
         version = null;
+        schema = null;
         // Check the bounded header separately because newer schemas can add fields and exceed the current size limit.
         var reader = new Utf8JsonReader(json, isFinalBlock: false, state: default);
         if (!reader.Read() || reader.TokenType != JsonTokenType.StartObject) return false;
@@ -382,13 +428,14 @@ public sealed class VoyageStorage
             if (!reader.Read()) return false;
             if (legacyKey || schemaKey)
             {
-                int supported = legacyKey ? (int)WriteVersion : BoatEquipmentSchemaVersion;
+                int supported = legacyKey ? (int)WriteVersion : OffshoreSchemaVersion;
                 if (IsNewerVersion(ref reader, supported, out var number))
                 {
                     version = number;
                     return true;
                 }
                 if (legacyKey && number.HasValue) version = number;
+                if (schemaKey) schema = reader.TryGetInt32(out int parsed) ? parsed : null;
             }
             if (!reader.TrySkip()) return false;
         }

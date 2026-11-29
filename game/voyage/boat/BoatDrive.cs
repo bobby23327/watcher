@@ -18,6 +18,8 @@ internal static class BoatDrive
     private const float QuadraticLeverPower = 0.70f;
     private const float SideGripPerSecond = 2.85f;
     private const float MaximumLateralAcceleration = 2.2f;
+    private const float KelpDragPerKilogram = 0.25f;
+    private const float FullKelpDragSpeed = 0.85f;
     private const float RudderDegreesPerSecond = 37f;
     private const float RudderReferenceSpeed = 6.25f;
     private const float MinimumSteeringSpeed = 0.16f;
@@ -36,13 +38,20 @@ internal static class BoatDrive
     }
 
     internal static BoatDriveForces Forces(Vector2 relative, Vector2 forward, float throttle, float shaftLoad,
-        float planingBlend, float baseMass)
+        float planingBlend, float baseMass, float cruiseFraction, float kelpDensity)
     {
         float ahead = relative.Dot(forward);
         var across = Across(forward);
         float maximumThrust = throttle < 0f ? FullReverseThrustPerKilogram : FullForwardThrustPerKilogram;
+        if (throttle > 0f && cruiseFraction < 1f)
+        {
+            // Match thrust to drag at reduced cruise speed without overriding the hull's velocity.
+            float cruiseDrag = Resistance(CruiseMetersPerSecond * cruiseFraction, planingBlend);
+            maximumThrust = Mathf.Min(maximumThrust, cruiseDrag);
+        }
         var thrust = forward * (Mathf.Sign(throttle) * maximumThrust * shaftLoad * baseMass);
-        var drag = forward * (Resistance(ahead, planingBlend) * baseMass);
+        float kelpDrag = KelpDragPerKilogram * kelpDensity * Mathf.Clamp(ahead / FullKelpDragSpeed, -1f, 1f);
+        var drag = forward * ((Resistance(ahead, planingBlend) + kelpDrag) * baseMass);
         float sideAcceleration = Mathf.Clamp(-relative.Dot(across) * SideGripPerSecond,
             -MaximumLateralAcceleration, MaximumLateralAcceleration);
         var sideGrip = across * (sideAcceleration * baseMass);

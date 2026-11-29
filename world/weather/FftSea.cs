@@ -678,24 +678,29 @@ public partial class FftSea : Node
 
     public void BindTo(ShaderMaterial material)
     {
-        RequirePublishedPair();
-        material.SetShaderParameter(Uniform.FftField, _atlas);
-        material.SetShaderParameter(Uniform.Domain, ActiveDomainM);
+        BindLongSurface(material);
         material.SetShaderParameter(Uniform.DetailScale, DetailScaleM);
         material.SetShaderParameter(Uniform.DetailRms, _detailRms * CrossSeaPreview.ShortWaveGain);
-        Events.BindTo(material);
-        material.SetShaderParameter(Uniform.FftTimes, _times);
-        material.SetShaderParameter(Uniform.FftGains, CrossSeaPreview.Background(_gains));
         material.SetShaderParameter(Uniform.BandContributions, _bandContributions);
         material.SetShaderParameter(Uniform.DisplacementBound, PublishedDisplacementBound());
         BindSlopeVariation(material);
+        material.SetShaderParameter(Uniform.SwellPeak, SwellPeakM);
+    }
+
+    internal void BindLongSurface(ShaderMaterial material)
+    {
+        RequirePublishedPair();
+        material.SetShaderParameter(Uniform.FftField, _atlas);
+        material.SetShaderParameter(Uniform.Domain, ActiveDomainM);
+        Events.BindTo(material);
+        material.SetShaderParameter(Uniform.FftTimes, _times);
+        material.SetShaderParameter(Uniform.FftGains, CrossSeaPreview.Background(_gains));
         material.SetShaderParameter(Uniform.CrossSeaClock, CrossSeaPreview.Clock);
         material.SetShaderParameter(Uniform.CrossSeaPrimary, CrossSeaPreview.Primary);
         material.SetShaderParameter(Uniform.CrossSeaSecondary, CrossSeaPreview.Crossing);
         material.SetShaderParameter(Uniform.CrossShelterBlend, CrossingShelter?.Blend ?? 1f);
         if (material.GetShaderParameter(Uniform.CrossShelterField).AsGodotObject() != CrossingShelter?.Texture)
             material.SetShaderParameter(Uniform.CrossShelterField, CrossingShelter?.Texture);
-        material.SetShaderParameter(Uniform.SwellPeak, SwellPeakM);
         material.SetShaderParameter(Uniform.SwellShelterDomain, _shelter?.Domain ?? Vector4.Zero);
         material.SetShaderParameter(Uniform.SwellShelterBlend, _shelter?.Blend ?? 1f);
         if (_shelter != null && material.GetShaderParameter(Uniform.SwellShelterField).AsGodotObject() != _shelter.Texture)
@@ -734,22 +739,22 @@ public partial class FftSea : Node
 
     public Vector3 SampleDisplacement(Vector2 source, float gridSpan) => SampleDisplacement(source, gridSpan, 1f);
 
-    internal Vector3 SampleDisplacement(Vector2 source, float gridSpan, float windFrequency)
+    internal Vector3 SampleDisplacement(Vector2 source, float gridSpan, float windFrequency, Vector3 shortDamping = default)
     {
         ValidateSample(source, gridSpan);
-        if (Events.Mask == 0) return SampleBands(source, gridSpan, false, windFrequency);
+        if (Events.Mask == 0) return SampleBands(source, gridSpan, false, windFrequency, shortDamping);
         var wave = Events.Sample(source, withVelocity: false);
-        return wave.Gain == 0 ? wave.Offset : SampleBands(source, gridSpan, false, windFrequency) * wave.Gain + wave.Offset;
+        return wave.Gain == 0 ? wave.Offset : SampleBands(source, gridSpan, false, windFrequency, shortDamping) * wave.Gain + wave.Offset;
     }
 
-    internal Vector3 SampleOrbitalVelocity(Vector2 source, float gridSpan, float windFrequency = 1f)
+    internal Vector3 SampleOrbitalVelocity(Vector2 source, float gridSpan, float windFrequency = 1f, Vector3 shortDamping = default)
     {
         ValidateSample(source, gridSpan);
-        if (Events.Mask == 0) return SampleBands(source, gridSpan, true, windFrequency);
+        if (Events.Mask == 0) return SampleBands(source, gridSpan, true, windFrequency, shortDamping);
         var wave = Events.Sample(source);
         var rate = wave.Velocity;
-        if (wave.Gain != 0) rate += SampleBands(source, gridSpan, true, windFrequency) * wave.Gain;
-        if (wave.GainRate != 0) rate += SampleBands(source, gridSpan, false, windFrequency) * wave.GainRate;
+        if (wave.Gain != 0) rate += SampleBands(source, gridSpan, true, windFrequency, shortDamping) * wave.Gain;
+        if (wave.GainRate != 0) rate += SampleBands(source, gridSpan, false, windFrequency, shortDamping) * wave.GainRate;
         return rate;
     }
 
@@ -760,16 +765,16 @@ public partial class FftSea : Node
             throw new InvalidOperationException("Invalid FFT surface sample.");
     }
 
-    private Vector3 SampleBands(Vector2 source, float gridSpan, bool derivative, float windFrequency)
+    private Vector3 SampleBands(Vector2 source, float gridSpan, bool derivative, float windFrequency, Vector3 shortDamping)
     {
-        if (CrossSeaPreview.Blend > 0) return SampleCrossSea(source, gridSpan, derivative, windFrequency);
+        if (CrossSeaPreview.Blend > 0) return SampleCrossSea(source, gridSpan, derivative, windFrequency, shortDamping);
         float transmission = _shelter?.TransmissionAt(source) ?? 1f;
         var swell = SampleTile(0, source, _swellCellsPerMeter, _gains.X * Resolved(gridSpan, SwellPeakM) * transmission, derivative);
-        var xyz = AddWindBands(swell, source * windFrequency, gridSpan * windFrequency, derivative);
+        var xyz = AddWindBands(swell, source * windFrequency, gridSpan * windFrequency, derivative, shortDamping);
         return new Vector3(xyz.X, xyz.Y, xyz.Z);
     }
 
-    private Vector3 SampleCrossSea(Vector2 source, float span, bool velocity, float windFrequency)
+    private Vector3 SampleCrossSea(Vector2 source, float span, bool velocity, float windFrequency, Vector3 shortDamping)
     {
         var background = CrossSeaPreview.Background(_gains);
         float incident = _shelter?.TransmissionAt(source) ?? 1f;
@@ -780,17 +785,17 @@ public partial class FftSea : Node
         var crossing = CrossSea.Sample(CrossSeaPreview.Crossing, CrossSeaPreview.CrossingHeading, source,
             transverse * Resolved(span, CrossSea.CrossingLength), velocity);
         var swell = SampleTile(0, source, _swellCellsPerMeter, background.X * incident * Resolved(span, SwellPeakM), velocity);
-        var backgroundWaves = AddWindBands(swell, source * windFrequency, span * windFrequency, velocity);
+        var backgroundWaves = AddWindBands(swell, source * windFrequency, span * windFrequency, velocity, shortDamping);
         return main + crossing + new Vector3(backgroundWaves.X, backgroundWaves.Y, backgroundWaves.Z);
     }
 
-    private Vector4 AddWindBands(Vector4 sum, Vector2 source, float span, bool velocity)
+    private Vector4 AddWindBands(Vector4 sum, Vector2 source, float span, bool velocity, Vector3 shortDamping)
     {
         var rms = ShortSurfaceGains();
         for (int i = 0; i < _windBands.Length; i++)
         {
             var band = _windBands[i];
-            float gain = rms[i] * Resolved(span, band.Peak);
+            float gain = rms[i] * Resolved(span, band.Peak) * (1f - shortDamping[i]);
             sum += SampleTile(FirstWindTile + i, source, Side / band.Domain, gain, velocity);
         }
         return sum;

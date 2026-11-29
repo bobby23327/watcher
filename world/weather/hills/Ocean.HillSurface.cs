@@ -16,10 +16,13 @@ public partial class Ocean
         hill = HillAtFootprint(source, span);
         if (HillMacroOnly) return Vector3.Up * hill.X;
         float coast = HillControlAt(source);
-        var wave = SurfaceSpectrum(source, span, coast, false) * attenuation;
+        var surface = SampleSeaSurfaceWaves(source, span);
+        var wave = SurfaceSpectrum(source, span, coast, false, surface.ShortDamping) * attenuation;
         wave.X *= _choppiness;
         wave.Z *= _choppiness;
-        return HillSurfaceActive ? CoupleWaveToHill(wave, hill, coast) + Vector3.Up * hill.X : wave;
+        if (HillSurfaceActive) wave = CoupleWaveToHill(wave, hill, coast) + Vector3.Up * hill.X;
+        wave.Y += surface.RingHeight * attenuation;
+        return wave;
     }
 
     private Vector3 LimitSurfaceOrbit(Vector2 source, Vector3 displacement)
@@ -32,7 +35,7 @@ public partial class Ocean
     {
         if (HillMacroOnly) return Vector2.Zero;
         float coast = HillControlAt(source);
-        var velocity = SurfaceSpectrum(source, span, coast, true);
+        var velocity = SurfaceSpectrum(source, span, coast, true, SampleSeaSurfaceWaves(source, span).ShortDamping);
         velocity.X *= _choppiness;
         velocity.Z *= _choppiness;
         return Xz(HillSurfaceActive ? CoupleWaveToHill(velocity, HillAtFootprint(source, span), coast) : velocity);
@@ -50,13 +53,15 @@ public partial class Ocean
     private float HillControlAt(Vector2 source) => HillSurfaceActive && (HillConfig.WaveAmpScale != 1f
         || HillConfig.WaveSteepness != 1f || HillConfig.WaveFreqScale != 1f) ? HillWaveControlMask(source) : 1f;
 
-    private Vector3 SurfaceSpectrum(Vector2 source, float span, float coast, bool velocity)
+    private Vector3 SurfaceSpectrum(Vector2 source, float span, float coast, bool velocity, Vector3 shortDamping)
     {
         float frequency = coast > 0f ? WindWaveFrequency : 1f;
-        var authored = velocity ? _oceanFft.SampleOrbitalVelocity(source, span, frequency) : _oceanFft.SampleDisplacement(source, span, frequency);
+        var authored = velocity ? _oceanFft.SampleOrbitalVelocity(source, span, frequency, shortDamping)
+            : _oceanFft.SampleDisplacement(source, span, frequency, shortDamping);
         if (frequency == 1f || coast >= 1f) return authored;
         // Blend independently phased trains. Scaling the chart coordinate by a local frequency twists waves across the shoreline.
-        var original = velocity ? _oceanFft.SampleOrbitalVelocity(source, span) : _oceanFft.SampleDisplacement(source, span);
+        var original = velocity ? _oceanFft.SampleOrbitalVelocity(source, span, 1f, shortDamping)
+            : _oceanFft.SampleDisplacement(source, span, 1f, shortDamping);
         return original.Lerp(authored, coast);
     }
 

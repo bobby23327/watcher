@@ -1,15 +1,17 @@
 using Godot;
 using System;
 using System.IO;
+using System.Linq;
 using System.Text.Json.Nodes;
 using System.Threading.Tasks;
+using Watcher.Domain.Investigation;
 using FileAccess = System.IO.FileAccess;
 
 public partial class VoyageStorageRecoveryTest : AsyncSceneTest
 {
     private const int CurrentVersion = (int)VoyageCoastRevision.WindowWatch;
     private const int FutureVersion = CurrentVersion + 1;
-    private const int FutureSchema = VoyageStorage.BoatEquipmentSchemaVersion + 1;
+    private const int FutureSchema = VoyageStorage.OffshoreSchemaVersion + 1;
     private const int UnsupportedVersion = 0;
     private const int OversizedTextLength = 65 * 1024;
     private const string Truncated = "{{\"version\":{0},\"snapshot\":{{";
@@ -36,6 +38,7 @@ public partial class VoyageStorageRecoveryTest : AsyncSceneTest
             CheckJournalStorage();
             CheckDeckStorage();
             CheckBoatEquipmentStorage();
+            CheckOffshoreStorage();
             CheckMissingAndCorruptFiles();
             CheckChartFailures();
             CheckLockedFiles();
@@ -384,6 +387,103 @@ public partial class VoyageStorageRecoveryTest : AsyncSceneTest
     }
 
     private JsonObject ParsePrimary() => JsonNode.Parse(_primaryJson).AsObject();
+
+    private void CheckOffshoreStorage()
+    {
+        var active = OffshoreFixture();
+        _storage.Save(active);
+        var json = File.ReadAllText(_path);
+        var envelope = JsonNode.Parse(json).AsObject();
+        var loaded = _storage.Load().Snapshot;
+        Require(json.Length > OversizedTextLength && (int)envelope["schemaVersion"] == VoyageStorage.OffshoreSchemaVersion &&
+            (int)envelope["baseSchemaVersion"] == VoyageStorage.BuoyMooringSchemaVersion &&
+            (int)envelope["environmentSchema"] == VoyageStorage.OceanHillFormationSchemaVersion,
+            "A full offshore collection needed the expanded schema and a protected environment header.");
+        var offshore = active.Offshore;
+        var restored = loaded.Offshore;
+        Require(loaded with { Offshore = null } == active with { Offshore = null } &&
+            restored == offshore with { CollectedIds = restored.CollectedIds, RetiringItems = restored.RetiringItems } &&
+            restored.CollectedIds.SequenceEqual(offshore.CollectedIds) && restored.RetiringItems.SequenceEqual(offshore.RetiringItems),
+            "Offshore progression, the active weather stage, or buoy and ocean state did not round-trip.");
+        CheckOffshoreRejection(json, data => data["snapshot"]["offshore"]["weatherResume"]["programPath"] = "res://missing-weather.tres");
+        CheckOffshoreRejection(json, data => data["snapshot"]["offshore"]["retiringItems"][0]["chartX"] = _chart.Bounds.End.X);
+        CheckOffshoreRejection(json, data => data["snapshot"]["offshore"].AsObject().Remove("stormLowSeconds"));
+        CheckOffshoreRejection(json, data => data["snapshot"].AsObject().Remove("offshore"));
+        CheckOffshoreRejection(json, data => data["schemaVersion"] = VoyageStorage.BuoyMooringSchemaVersion);
+        CheckOffshoreRejection(json, data => data["schemaVersion"] = VoyageStorage.InvestigationSchemaVersion);
+        CheckOffshoreRejection(json, data => data["schemaVersion"] = VoyageStorage.BoatEquipmentSchemaVersion);
+        CheckOffshoreRejection(json, data => data["hasDeckFeet"] = false);
+        CheckOffshoreRejection(json, data => data["baseSchemaVersion"] = VoyageStorage.HullMotionSchemaVersion);
+        CheckStandaloneOffshoreSave(envelope, active);
+        RestoreFiles();
+    }
+
+    private void CheckStandaloneOffshoreSave(JsonObject envelope, VoyageSnapshot active)
+    {
+        envelope["schemaVersion"] = VoyageStorage.InvestigationSchemaVersion;
+        envelope.Remove("baseSchemaVersion");
+        envelope.Remove("hasHullMotion");
+        envelope.Remove("hasOceanSwell");
+        envelope.Remove("hasJournal");
+        envelope.Remove("hasDeckFeet");
+        var snapshot = envelope["snapshot"].AsObject();
+        snapshot.Remove("journal");
+        snapshot["player"].AsObject().Remove("deckFeet");
+        snapshot["boat"].AsObject().Remove("equipment");
+        File.WriteAllText(_path, envelope.ToJsonString());
+        var result = _storage.Load();
+        Require(result.Source == VoyageSaveSource.Primary && result.Snapshot?.Offshore is { } restored &&
+            restored.CollectedIds.SequenceEqual(active.Offshore.CollectedIds) &&
+            result.Snapshot.Boat == active.Boat with { Equipment = null } &&
+            result.Snapshot.Player.DeckFeet == null && result.Snapshot.Journal == null,
+            "A standalone schema 11 offshore save did not resume.");
+    }
+
+    private VoyageSnapshot OffshoreFixture()
+    {
+        var layout = _chart.BuoyLayout;
+        var buoy = layout.Placements.First(placement => placement.Kind == VoyageBuoyKind.MooringDrum);
+        var boat = _primary.Boat with
+        {
+            Position = new(buoy.Anchor.X, 0f, buoy.Anchor.Y),
+            Mooring = VoyageSaveMooring.TiedToBuoy,
+            AnchorX = 0d, AnchorZ = 0d,
+            TiedBerthId = null,
+            Motion = new(0.2f, -0.1f, new(0.03f, 0.08f, 0.01f)),
+            BuoyMooring = new(layout.Revision, buoy.Id, SurveyBoat.MinimumBuoyRopeLength),
+            Equipment = VoyageBoatEquipmentState.Default with { BilgeLiters = 18f, DefrostEnabled = true },
+        };
+        var environment = _primary.Environment with
+        {
+            PlaybackSeconds = 620,
+            WaveSeconds = 29,
+            CloudWall = new(180, 70, 6, 27, 8, 90),
+            OceanHills = new(null, [], new(0.65f, 1.88f, 7.5)),
+        };
+        var ids = Enumerable.Range(1, OffshoreVoyageState.MaximumCollectedIds)
+            .Select(index => ulong.MaxValue - (ulong)(OffshoreVoyageState.MaximumCollectedIds - index)).ToArray();
+        var weather = new OffshoreWeatherResume("res://world/weather/processes/storm_landfall.tres", 2, 91.5, -253, OffshoreWeatherMode.Directed);
+        var offshore = new OffshoreVoyageState(47149, 3, 205, true, 20, 7.5, ids,
+            [new(125, 3, buoy.Anchor.X + 4, buoy.Anchor.Y, 1.8f, -0.03f, 510)],
+            72, 1, 0.7f, OffshoreCanisterProgress.ChartRecovered, weather);
+        var journal = new InvestigationJournal();
+        journal.RecordStationSeven(821);
+        return _primary with
+        {
+            Player = _primary.Player with { Position = boat.Position, DeckFeet = new(0.2f, 0.46f, 1.56f) },
+            Boat = boat, Environment = environment, Journal = VoyageJournalState.Capture(journal), Offshore = offshore,
+        };
+    }
+
+    private void CheckOffshoreRejection(string json, Action<JsonObject> alter)
+    {
+        var envelope = JsonNode.Parse(json).AsObject();
+        alter(envelope);
+        File.WriteAllText(_path, envelope.ToJsonString());
+        var recovered = _storage.Load();
+        Require(recovered.Status == VoyageLoadStatus.RecoveredBackup && recovered.Snapshot == _primary,
+            $"An invalid offshore snapshot did not restore the older voyage. {recovered.Detail}");
+    }
 
     private void RequireOriginalFiles() =>
         Require(File.ReadAllText(_path) == _primaryJson && File.ReadAllText(BackupPath) == _backupJson, "The known save pair changed.");
