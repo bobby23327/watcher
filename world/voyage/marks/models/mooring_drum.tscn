@@ -24,6 +24,9 @@ position = Vector3(0, -0.825, 0)
 [node name="TopRing" type="Marker3D" parent="."]
 position = Vector3(0, 1.04, 0)
 
+[node name="BeaconMount" type="Marker3D" parent="."]
+position = Vector3(-0.775, 0.689, -0.425)
+
 [node name="PaintedDrum" type="MeshInstance3D" parent="." groups=["voyage_buoy_drum_paint"]]
 mesh = ExtResource("hull")
 

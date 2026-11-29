@@ -1,5 +1,6 @@
 using Godot;
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 
@@ -15,7 +16,14 @@ public partial class VoyageBuoysTest : WatchStartupTest
             var layout = voyage.Chart.BuoyLayout;
             CheckLayout(layout);
             CheckModels(marks, layout, Station.Audio.WorldEffectsBus);
-            CheckRingRebase(marks, layout);
+            if (OS.GetCmdlineUserArgs().Contains("--render-signals"))
+                await CheckRenderedSignals(marks, layout);
+            else
+            {
+                CheckRingRebase(marks, layout);
+                await CheckCollisions(marks, layout, voyage);
+                await CheckSignalCycles(marks, layout);
+            }
             GD.Print($"F5 vessel navigation has {layout.Placements.Length} working buoy scenes, two spokes and revision {layout.Revision}.");
         }
         finally { await ClosePatrol(); }
@@ -62,5 +70,123 @@ public partial class VoyageBuoysTest : WatchStartupTest
         Require(shifted.Position.DistanceTo(before.Position - new Vector3(origin.X, 0f, origin.Y)) < 0.002f &&
             shifted.Velocity == before.Velocity, "Rebasing changed the chart anchor or introduced impulse in the ring.");
         marks.SetOrigin(Vector2.Zero);
+    }
+
+    private async Task CheckCollisions(VoyageBuoys marks, VoyageBuoyLayout layout, VoyageRuntime voyage)
+    {
+        Station.SetWeatherPreset(WeatherPreset.DeadCalm);
+        while (voyage.IsPlacing) await ToSignal(this, SignalName.PhysicsFrame);
+        var launch = voyage.Boat;
+        foreach (var placement in layout.Placements.DistinctBy(mark => mark.Kind))
+        {
+            var body = marks.GetNode<AnimatableBody3D>("Buoy_" + placement.Label);
+            await PlaceLaunchOnApproach(launch, body);
+            CheckSolidFittings(body, placement.Kind);
+            await VerifyPoweredContact(launch, body);
+        }
+    }
+
+    private async Task PlaceLaunchOnApproach(SurveyBoat launch, AnimatableBody3D body)
+    {
+        var start = body.GlobalPosition + Vector3.Back * 8f;
+        launch.Place(start, 0f, Vector2.Zero, BoatMooring.Free, Vector2.Zero, 0f);
+        if (!Player.Piloting) Player.TakeHelm(launch.Seat, 0f, 0f);
+        for (int frame = 0; frame < 4; frame++) await ToSignal(this, SignalName.PhysicsFrame);
+    }
+
+    private async Task VerifyPoweredContact(SurveyBoat launch, AnimatableBody3D body)
+    {
+        const string throttle = "survey_forward";
+        launch.MaxContactsReported = 12;
+        launch.ContactMonitor = true;
+        Input.ActionPress(throttle);
+        try
+        {
+            for (int frame = 0; frame < Engine.PhysicsTicksPerSecond * 5; frame++)
+            {
+                await ToSignal(this, SignalName.PhysicsFrame);
+                using var contacts = (Godot.Collections.Array)launch.GetCollidingBodies();
+                if (!contacts.Contains(body)) continue;
+                float clearance = launch.ToLocal(body.GlobalPosition).Z;
+                Require(clearance < -2.5f, $"The launch overlapped {body.Name} before making contact.");
+                GD.Print($"Powered launch contacted {body.Name} at {clearance:F2} m along the bow axis.");
+                return;
+            }
+            throw new InvalidOperationException($"The launch did not collide with {body.Name} under power.");
+        }
+        finally
+        {
+            Input.ActionRelease(throttle);
+            launch.ContactMonitor = false;
+        }
+    }
+
+    private static void CheckSolidFittings(AnimatableBody3D body, VoyageBuoyKind kind)
+    {
+        float height = kind == VoyageBuoyKind.MooringDrum ? 1.04f : 1.55f;
+        var left = body.ToGlobal(new Vector3(-2f, height, 0f));
+        var right = body.ToGlobal(new Vector3(2f, height, 0f));
+        using var ray = PhysicsRayQueryParameters3D.Create(left, right, body.CollisionLayer);
+        using var hit = body.GetWorld3D().DirectSpaceState.IntersectRay(ray);
+        Require(hit.Count > 0 && hit["collider"].AsGodotObject() == body,
+            $"The visible {kind} fittings have no collision above the flotation hull.");
+    }
+
+    private async Task CheckSignalCycles(VoyageBuoys marks, VoyageBuoyLayout layout)
+    {
+        var observations = layout.Placements.Select(mark => new FlashObservation(mark, GlowOf(marks, mark))).ToArray();
+        var clock = Station.Clock;
+        double end = clock.PlaybackSeconds + 16d;
+        double originalRate = clock.RateMultiplier;
+        Require(clock.SetRateMultiplier(5d) == Error.Ok, "Cannot accelerate the buoy flash test clock.");
+        try
+        {
+            for (int frame = 0; frame < 300 && clock.PlaybackSeconds < end; frame++)
+            {
+                await ToSignal(this, SignalName.ProcessFrame);
+                foreach (var observation in observations) observation.Record(clock.PlaybackSeconds);
+            }
+        }
+        finally { clock.SetRateMultiplier(originalRate); }
+        Require(clock.PlaybackSeconds >= end, "The environment clock did not complete the buoy flash playback.");
+        foreach (var observation in observations) observation.Verify();
+        GD.Print($"Verified repeating flash groups on {observations.Length} buoy lights.");
+    }
+
+    private sealed class FlashObservation(VoyageBuoyPlacement mark, MeshInstance3D glow)
+    {
+        private readonly List<double> _starts = [];
+        private bool _lit = glow.Visible;
+
+        internal void Record(double time)
+        {
+            bool lit = glow.IsVisibleInTree();
+            if (lit && !_lit) _starts.Add(time);
+            _lit = lit;
+        }
+
+        internal void Verify()
+        {
+            var (count, period) = ExpectedCycle(mark);
+            Require(_starts.Count > count, $"No repeat flash group on {mark.Id}.");
+            for (int index = count; index < _starts.Count; index++)
+                Require(Math.Abs(_starts[index] - _starts[index - count] - period) < 0.15d,
+                    $"Wrong flash group cadence on {mark.Id}.");
+        }
+    }
+
+    private static (int Count, double Period) ExpectedCycle(VoyageBuoyPlacement mark) => mark.Kind switch
+    {
+        VoyageBuoyKind.BellLight => (mark.FlashCount, mark.FlashPeriod),
+        VoyageBuoyKind.WhistleSpar => (3, 4.5),
+        VoyageBuoyKind.MooringDrum => (1, 5),
+        _ => throw new ArgumentOutOfRangeException(nameof(mark))
+    };
+
+    private static MeshInstance3D GlowOf(VoyageBuoys marks, VoyageBuoyPlacement mark)
+    {
+        var body = marks.GetNode<AnimatableBody3D>("Buoy_" + mark.Label);
+        return body.FindChild("NavigationGlow", recursive: true, owned: false) as MeshInstance3D ??
+            throw new InvalidOperationException($"Missing navigation light on {mark.Id}.");
     }
 }

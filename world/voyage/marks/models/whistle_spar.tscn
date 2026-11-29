@@ -23,6 +23,9 @@ mesh = ExtResource("float")
 [node name="ShaftAndWhistle" type="MeshInstance3D" parent="SparUpper"]
 mesh = ExtResource("mast")
 
+[node name="BeaconMount" type="Marker3D" parent="SparUpper"]
+position = Vector3(0, 2.892, 0)
+
 [node name="Flag" type="Node3D" parent="."]
 position = Vector3(0, 2.805, 0)
 

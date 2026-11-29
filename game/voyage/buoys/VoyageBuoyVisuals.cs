@@ -6,8 +6,6 @@ using System.Linq;
 internal sealed partial class VoyageBuoyVisuals
 {
     private const float WeakCurrent = 0.045f;
-    private const double FlashSeconds = 0.31;
-    private const double SecondFlashSeconds = 0.68;
     private static readonly Color Steel = new(0.10f, 0.13f, 0.13f);
     private static readonly Color Brass = new(0.45f, 0.33f, 0.18f);
     private static readonly Color Oxide = new(0.37f, 0.16f, 0.075f);
@@ -18,54 +16,39 @@ internal sealed partial class VoyageBuoyVisuals
     private readonly Node3D _lockerLid;
     private readonly Node3D _clapper;
     private readonly VoyageBuoyChain _chain;
-    private readonly StandardMaterial3D _lamp;
-    private readonly MeshInstance3D _halo;
-    private readonly float _phase;
+    private readonly VoyageBuoyLight _light;
     private readonly float _list;
     private readonly float _draft;
     private bool? _wasDetailed;
-    private bool _lampLit;
 
     internal VoyageBuoyVisuals(AnimatableBody3D body, VoyageBuoyPlacement placement)
     {
         _placement = placement;
         var random = new Random(placement.VariantSeed);
-        _phase = Pick(random, 0f, placement.FlashPeriod);
+        float flashOffset = random.NextSingle();
         _list = Mathf.DegToRad(Pick(random, -2.2f, 2.2f));
         _draft = Pick(random, -0.035f, 0.035f);
-        if (placement.Kind == VoyageBuoyKind.BellLight)
-        {
-            _clapper = body.GetNode<Node3D>("Clapper");
-            (_lamp, _halo) = PrepareLens(body, placement.SignalColor);
-        }
+        if (placement.Kind == VoyageBuoyKind.BellLight) _clapper = body.GetNode<Node3D>("Clapper");
         else if (placement.Kind == VoyageBuoyKind.WhistleSpar) _flowVane = body.GetNode<Node3D>("FlowVane");
         else _lockerLid = body.GetNode<Node3D>("LockerLid");
         ApplyVariation(body, random);
+        _light = new VoyageBuoyLight(body, placement, flashOffset);
+        _details = ModelMeshes(body).Where(mesh => mesh != _light.Glow).ToArray();
         _chain = new VoyageBuoyChain(body);
-        _details = ModelMeshes(body)
-            .Where(mesh => mesh != _halo && mesh.Name != "Lamp").ToArray();
         _proxy = CreateProxy(placement);
         body.AddChild(_proxy);
-        Present(0, detailed: false);
+        SetDetail(false);
     }
 
-    internal void Present(double time, bool detailed)
+    internal void SetDetail(bool detailed)
     {
-        if (_wasDetailed != detailed)
-        {
-            foreach (var detail in _details) detail.Visible = detailed;
-            _proxy.Visible = !detailed;
-            _wasDetailed = detailed;
-        }
-        if (_lamp == null) return;
-        double phase = (time + _phase) % _placement.FlashPeriod;
-        bool lit = phase < FlashSeconds || (_placement.FlashCount > 1 &&
-            phase >= SecondFlashSeconds && phase < SecondFlashSeconds + FlashSeconds);
-        if (_lampLit == lit) return;
-        _lampLit = lit;
-        _lamp.EmissionEnabled = lit;
-        _halo.Visible = lit;
+        if (_wasDetailed == detailed) return;
+        foreach (var detail in _details) detail.Visible = detailed;
+        _proxy.Visible = !detailed;
+        _wasDetailed = detailed;
     }
+
+    internal void PresentLight(double time, float fogDensity) => _light.Present(time, _wasDetailed == true, fogDensity);
 
     internal Transform3D Trim(Transform3D pose) => new(pose.Basis * new Basis(Vector3.Back, _list),
         pose.Origin + Vector3.Up * _draft);
@@ -126,10 +109,16 @@ internal sealed partial class VoyageBuoyVisuals
     private static void VaryTower(AnimatableBody3D body, Random random)
     {
         Node3D tower = body.GetNode<Node3D>("Tower");
-        var corners = Enumerable.Range(0, tower.GetChildCount()).Select(index => tower.GetChild(index)).OfType<Node3D>()
+        var corners = tower.GetChildren().OfType<Node3D>()
             .Where(part => part.IsInGroup("voyage_buoy_tower_corner")).ToArray();
         if (corners.Length != 3) throw new InvalidOperationException("The base bell tower requires three corner modules.");
-        if (random.Next(2) != 0) return;
+        if (random.Next(2) == 0) corners = SquareTower(tower, corners);
+        foreach (var corner in corners)
+            AddTowerLegContact(body, tower.Transform * corner.Transform);
+    }
+
+    private static Node3D[] SquareTower(Node3D tower, Node3D[] corners)
+    {
         tower.GetNode<MeshInstance3D>("Braces").Free();
         var fourth = (Node3D)corners[0].Duplicate();
         tower.AddChild(fourth);
@@ -140,6 +129,19 @@ internal sealed partial class VoyageBuoyVisuals
             fourCorners[corner].Rotation = new(0, yaw, 0);
             AddTowerBrace(tower, yaw);
         }
+        return fourCorners;
+    }
+
+    private static void AddTowerLegContact(AnimatableBody3D body, Transform3D corner)
+    {
+        var foot = corner * new Vector3(0.753f, 0.656f, 0f);
+        var crown = corner * new Vector3(0.281f, 2.821f, 0f);
+        var leg = crown - foot;
+        body.AddChild(new CollisionShape3D
+        {
+            Shape = new CylinderShape3D { Radius = 0.065f, Height = leg.Length() },
+            Transform = new Transform3D(new Basis(new Quaternion(Vector3.Up, leg.Normalized())), (foot + crown) * 0.5f)
+        });
     }
 
     private static void AddTowerBrace(Node3D tower, float yaw)
@@ -165,6 +167,13 @@ internal sealed partial class VoyageBuoyVisuals
         flag.Position *= new Vector3(1f, height, 1f);
         flag.Scale = new(Pick(random, 0.64f, 1f), Pick(random, 0.72f, 1f), 1f);
         flag.Rotation = new(0f, Pick(random, -0.26f, 0.26f), Pick(random, -0.12f, 0.12f));
+        const float mastHeel = 0.19f;
+        float mastTip = mast.GetNode<Marker3D>("BeaconMount").Position.Y;
+        body.AddChild(new CollisionShape3D
+        {
+            Name = "MastContact", Position = Vector3.Up * ((mastHeel + mastTip) * 0.5f * height),
+            Shape = new CylinderShape3D { Radius = 0.10f, Height = (mastTip - mastHeel) * height }
+        });
     }
 
     private static void VaryDrum(AnimatableBody3D body, Random random)
@@ -220,29 +229,6 @@ internal sealed partial class VoyageBuoyVisuals
     private static StandardMaterial3D BaseFinish(MeshInstance3D mesh, int surface) =>
         mesh.GetActiveMaterial(surface) as StandardMaterial3D ??
         throw new InvalidOperationException($"Buoy surface {mesh.Name}/{surface} requires a standard finish.");
-
-    private static (StandardMaterial3D Lamp, MeshInstance3D Halo) PrepareLens(AnimatableBody3D body, Color color)
-    {
-        var lens = body.GetNode<MeshInstance3D>("Lamp");
-        var original = lens.GetActiveMaterial(0) as StandardMaterial3D ??
-            throw new InvalidOperationException("The route light lens needs a standard material.");
-        var lamp = (StandardMaterial3D)original.Duplicate();
-        lamp.AlbedoColor = color.Darkened(0.35f);
-        lamp.Emission = color;
-        lamp.EmissionEnergyMultiplier = 5f;
-        lamp.EmissionEnabled = false;
-        lens.MaterialOverride = lamp;
-        var glow = new ShaderMaterial { Shader = GD.Load<Shader>("res://world/harbour/halo.gdshader") };
-        glow.SetShaderParameter("halo_color", new Color(color.R, color.G, color.B, 0.64f));
-        var halo = new MeshInstance3D
-        {
-            Name = "RouteMistHalo", Mesh = new QuadMesh { Size = new(3.8f, 3.8f) },
-            MaterialOverride = glow, Position = lens.Position, Visible = false,
-            CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
-        };
-        body.AddChild(halo);
-        return (lamp, halo);
-    }
 
     private static void AddNumber(AnimatableBody3D body, VoyageBuoyPlacement placement)
     {

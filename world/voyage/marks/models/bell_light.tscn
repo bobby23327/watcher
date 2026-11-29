@@ -27,11 +27,27 @@ clearcoat_enabled = true
 clearcoat = 0.65
 clearcoat_roughness = 0.09
 
+[sub_resource type="CylinderShape3D" id="BellCasting"]
+radius = 0.26
+height = 0.51
+
+[sub_resource type="CylinderShape3D" id="LanternHousing"]
+radius = 0.23
+height = 0.57
+
 [node name="BellLight" type="AnimatableBody3D"]
 sync_to_physics = false
 
 [node name="DisplacementHull" type="CollisionShape3D" parent="."]
 shape = ExtResource("displacement")
+
+[node name="BellContact" type="CollisionShape3D" parent="."]
+position = Vector3(0, 1.741, 0)
+shape = SubResource("BellCasting")
+
+[node name="LanternContact" type="CollisionShape3D" parent="."]
+position = Vector3(0, 3.047, 0)
+shape = SubResource("LanternHousing")
 
 [node name="AnchorEye" type="Marker3D" parent="."]
 position = Vector3(0, -1.222, 0)

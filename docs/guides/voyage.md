@@ -27,12 +27,16 @@ WATCH 至 Kittiwake、WATCH 至 LEGACY 各有一条往返航线，出海口共�
 | 浮标 | 驾驶和作业 |
 | --- | --- |
 | 雾钟灯浮 | 远处凭灯质辨支线。雾中用随浪鸣响的钟声确认浮标方位，再用驾驶台测向和测深修正航迹。船灯扫过白色条带时反光增强。 |
-| 气笛立柱标 | 黑黄柱和低沉气笛提示附近浅礁、浅滩边缘或转向处。尾板显示局地水流去向，浪涌使水线在刻度环上起伏。异常静海会让气笛停鸣。 |
-| 轮胎系泊筒 | 低速靠近，离座后到前甲板取挠钩，瞄准红色顶环并按住使用键伸钩。接合后缆绳约束船首，船仍随浪和回转。按 `T` 或右肩键解缆。靠稳后可开铁盒读值守便签。 |
+| 气笛立柱标 | 琥珀灯每 4.5 秒短闪三下，配合黑黄柱和低沉气笛提示浅礁、浅滩边缘或转向处。尾板显示局地水流去向，浪涌使水线在刻度环上起伏。异常静海会让气笛停鸣。 |
+| 轮胎系泊筒 | 暖白灯每 5 秒亮 0.6 秒。低速靠近，离座后到前甲板取挠钩，瞄准红色顶环并按住使用键伸钩。接合后缆绳约束船首，船仍随浪和回转。按 `T` 或右肩键解缆。靠稳后可开铁盒读值守便签。 |
 
 [航线配置](../../world/voyage/authoring/north_reach_buoy_routes.json)记录岸区局部口门、标志险点、配色与种子。[烘焙结果](../../world/voyage/north_reach_buoys.tres)存海图锚点和中心线。扩展海图时调整边界和岸区位置，登记新 WATCH 支线，重新烘焙并检查 `.godot/north-reach-buoys/` 内的俯视图和报告。
 
-三类基础场景位于 [浮标模型](../../world/voyage/marks/models/)。各实例的塔架、灯相、锈蚀、编号、旗帜、藤壶、轮胎磨损和断缆按烘焙种子变动。钢件保留船坞图集的纹理和粗糙度，在水线以上叠加港区盐纹，并用局部噪声生成剥漆和竖向锈迹。工作艇逼近后，浮态和碰撞共用四点取样，与船一起跨原点迁移。远处使用简化剪影，声源的有效距离独立于几何切档。[运行时](../../game/voyage/buoys/VoyageBuoys.cs) · [挠钩和系泊](../../game/voyage/VoyageRuntime.BuoyMooring.cs)
+三类基础场景位于 [浮标模型](../../world/voyage/marks/models/)。各实例的塔架、灯相、锈蚀、编号、旗帜、藤壶、轮胎磨损和断缆按烘焙种子变动。钢件保留船坞图集的纹理和粗糙度，在水线以上叠加港区盐纹，并用局部噪声生成剥漆和竖向锈迹。
+
+工作艇或玩家进入浮标 **65 米**内时启用碰撞，离开 **80 米**后释放。排水壳、钟塔支腿与灯壳、气笛标桅杆、系泊筒护舷和顶环随同一四点采样姿态移动，系泊期间保持碰撞。浮标与船一起跨原点迁移。[运行时](../../game/voyage/buoys/VoyageBuoys.cs) · [挠钩和系泊](../../game/voyage/VoyageRuntime.BuoyMooring.cs)
+
+远景简化剪影仍显示周期闪灯。镜头距离和投影决定光晕尺寸，远处保留可辨认的光点。光点随雾量衰减，岛体与浪峰仍可遮挡。近处的镜片发光同时照亮周围少量部件。闪灯和声源分别按环境时钟和各自的有效距离更新。[灯质](../../game/voyage/buoys/VoyageBuoyLight.cs) · [远距光晕](../../game/voyage/buoys/buoy_signal.gdshader)
 
 ```powershell
 & .\tools\godot.ps1 --headless --script res://world/voyage/authoring/BakeNorthReachBuoys.cs
@@ -126,6 +130,7 @@ New-Item -ItemType Directory -Force .godot/voyage-export | Out-Null
 ```powershell
 & .\tools\godot.ps1 --headless --import --build-solutions
 & .\tools\godot.ps1 --headless --fixed-fps 60 --script res://tests/VoyageBuoysTest.cs
+& .\tools\godot.ps1 --rendering-driver d3d12 --resolution 1280x720 --audio-driver Dummy --fixed-fps 60 --script res://tests/VoyageBuoysTest.cs '--' --render-signals
 & .\tools\godot.ps1 --headless --fixed-fps 60 --script res://tests/BuoyMooringTest.cs
 & .\tools\godot.ps1 --headless --script res://tests/VoyageStorageRecoveryTest.cs
 & .\tools\godot.ps1 --headless --script res://tests/WatchCoastMigrationTest.cs

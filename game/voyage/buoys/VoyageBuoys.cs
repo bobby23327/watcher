@@ -51,18 +51,30 @@ internal sealed partial class VoyageBuoys : Node3D
     {
         _origin = origin;
         Position = new(-origin.X, 0, -origin.Y);
-        foreach (var mark in _marks) mark.Body.ResetPhysicsInterpolation();
+        foreach (var mark in _marks)
+        {
+            if (mark.HasCollision) mark.Body.ForceUpdateTransform();
+            mark.Body.ResetPhysicsInterpolation();
+        }
     }
 
     internal void Step(float delta, Vector3 view, SurveyBoat boat, string tiedBuoy, float tension)
     {
         if (!_enabled) return;
-        double time = _clock.PlaybackSeconds;
         foreach (var mark in _marks)
         {
             bool tied = mark.Id == tiedBuoy;
-            mark.Step(delta, time, _origin, view, boat, _weather, tied, tied ? tension : 0f);
+            mark.Step(delta, _origin, view, boat, _weather, tied, tied ? tension : 0f);
         }
+    }
+
+    public override void _Process(double delta)
+    {
+        if (!_enabled || _marks.Count == 0) return;
+        double time = _clock.PlaybackSeconds;
+        var air = _weather.Atmosphere.Environment;
+        float fogDensity = air.FogEnabled ? air.FogDensity : 0f;
+        foreach (var mark in _marks) mark.PresentLight(time, fogDensity);
     }
 
     internal void SetEnabled(bool enabled)
@@ -96,7 +108,7 @@ internal sealed partial class VoyageBuoys : Node3D
     internal VoyageBuoyRing SeekMooring(string id)
     {
         var mark = GetMooring(id);
-        mark.Seek(_origin, _weather, _clock.PlaybackSeconds);
+        mark.Seek(_origin, _weather);
         return mark.Ring;
     }
 

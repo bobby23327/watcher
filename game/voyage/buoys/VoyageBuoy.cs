@@ -36,13 +36,12 @@ internal sealed class VoyageBuoy
         Body.Name = "Buoy_" + placement.Label;
         Body.Position = new(placement.Anchor.X, sea.TideLevel, placement.Anchor.Y);
         Body.Rotation = new(0, placement.Heading, 0);
-        _shapes = Enumerable.Range(0, Body.GetChildCount()).Select(index => Body.GetChild(index))
-            .OfType<CollisionShape3D>().ToArray();
+        _visuals = new VoyageBuoyVisuals(Body, placement);
+        _shapes = Body.GetChildren().OfType<CollisionShape3D>().ToArray();
         foreach (var shape in _shapes) shape.Disabled = true;
         var displacement = Body.GetNode<CollisionShape3D>("DisplacementHull");
         Body.AddChild(new WaterContactVolume { Name = "WaterContact", Geometry = displacement });
         _ring = placement.Kind == VoyageBuoyKind.MooringDrum ? Body.GetNode<Marker3D>("TopRing") : null;
-        _visuals = new VoyageBuoyVisuals(Body, placement);
         _sound = new VoyageBuoySound(Body, placement.Kind, samples, _visuals, audio);
     }
 
@@ -60,14 +59,14 @@ internal sealed class VoyageBuoy
         _sound.Stop();
     }
 
-    internal void Step(float delta, double time, Vector2 origin, Vector3 view, SurveyBoat boat,
+    internal void Step(float delta, Vector2 origin, Vector3 view, SurveyBoat boat,
         Weather weather, bool tied, float tension)
     {
         float viewDistance = Horizontal(view).DistanceTo(Horizontal(Body.GlobalPosition));
         float boatDistance = Horizontal(boat.GlobalPosition).DistanceTo(Horizontal(Body.GlobalPosition));
-        SetCollision(tied || boatDistance < (HasCollision ? CollisionLeaveMeters : CollisionEnterMeters));
+        SetCollision(tied || Mathf.Min(viewDistance, boatDistance) < (HasCollision ? CollisionLeaveMeters : CollisionEnterMeters));
         _detailed = tied || HasCollision || viewDistance < (_detailed ? DetailedLeaveMeters : DetailedEnterMeters);
-        _visuals.Present(time, _detailed);
+        _visuals.SetDetail(_detailed);
         _sampleSeconds += delta;
         if (!_detailed && _sampleSeconds < DistantSampleSeconds) return;
         float elapsed = _sampleSeconds;
@@ -88,13 +87,14 @@ internal sealed class VoyageBuoy
         _lastWaveSeconds = waveTime;
     }
 
-    internal void Seek(Vector2 origin, Weather weather, double time)
+    internal void Seek(Vector2 origin, Weather weather)
     {
         SetCollision(true);
         _hasRingSample = false;
         SamplePose(origin, weather, 0f);
         Body.ResetPhysicsInterpolation();
-        _visuals.Present(time, detailed: true);
+        _detailed = true;
+        _visuals.SetDetail(true);
         _sound.Stop();
         _lastWaveSeconds = -1f;
     }
@@ -107,6 +107,7 @@ internal sealed class VoyageBuoy
         var drift = (flow * CurrentDrag + wind * WindDrag).LimitLength(1f) * _placement.DriftRadius;
         Transform3D pose = Buoy.WaterplanePose(local + drift, HullRadius(_placement.Kind), _reverseHeading, _surface);
         Body.GlobalTransform = _visuals.Trim(pose);
+        if (HasCollision) Body.ForceUpdateTransform();
         _visuals.PresentWater(flow, elapsed);
         _visuals.PresentChain(new Vector3(local.X, -_placement.Depth, local.Y), _detailed || HasCollision);
         RecordRing(origin, elapsed);
@@ -136,6 +137,7 @@ internal sealed class VoyageBuoy
     }
 
     internal void OpenLocker() => _visuals.OpenLocker();
+    internal void PresentLight(double time, float fogDensity) => _visuals.PresentLight(time, fogDensity);
 
     private static float HullRadius(VoyageBuoyKind kind) => kind switch
     {
