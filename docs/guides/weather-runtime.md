@@ -107,6 +107,8 @@ flowchart TD
 
 ### 雷暴与局地影响
 
+单团雷暴也能产生自身外流，邻团在有效范围内才参与相互作用。单体推进并移除到期对象后再发布风雨变化，监听者可以同步撤销其他单体。云墙阵风使用海图坐标，合成风速在标量输出保持 40 m/s 的上限。[并发和风速回归](../../tests/WeatherProcessIntegration.Cells.cs)
+
 - **风雨合成。** 各雷暴在测点处贡献局地外流，降雨按背景与各雨柱在该点的最大雨率合成。云墙按测点与锋面的距离贡献风雨，随后依优先级叠加局地玩法影响。手动接管的风雨通道保留设置值。[采样入口](../../world/weather/Weather.cs) · [局地影响](../../world/weather/influences/WeatherInfluenceSet.cs)
 - **局部影响 `AddInfluence(...)`**：可同时影响风、雨或乳状云，区域支持全域或世界 X/Z 圆形软边；普通局部影响覆盖与高度无关（单体降雨另有高度和斜率）。持续时间含淡入淡出（默认各 0.5 环境秒），句柄 `Cancel()` 或 `Dispose()` 可提前触发剩余淡出。[区域描述](../../world/weather/influences/WeatherArea.cs)
 - **并发单体。** `SpawnStormCell(kind, centerXZ, durationSeconds, seed)` 在当前物理世界的 XZ 米坐标生成小雷暴或超级单体。背景过程保留自己的云团，站点另外支持四个独立事件。返回的句柄只撤销对应云团。每团有自己的雨区和放电位置，推进时统一采样上一步的邻团外流。外围和冷池内部可分别改变邻团的强度与移动。[并发单体与采样](../../world/weather/Weather.ConvectiveCells.cs) · [放电调度](../../world/weather/Weather.StormDischarges.cs)
@@ -114,6 +116,8 @@ flowchart TD
 - **分清测点**：玩家和近身雨取眼部/镜头位置，表面湿度和局部声源取各自接收点，控制台读数取当前相机位置（约每 0.25 s 刷新）。云层平流与海面风输入用区域量，局地静风区主要影响内部对象与近场表现。[玩家暴露](../../game/storm/PatrolExposure.cs) · [表面降雨](../../world/weather/rain_surfaces/SurfaceRain.cs) · [雨声](../../world/soundscape/rain/RainSoundscape.cs) · [实时读数](runtime.md#运行时调试控制台)
 
 ## 天气如何传到场景
+
+同一航程的流送岸区共享主站的环境秒数与倍率。航区装配后，雨深度和太阳遮光分别绑定该范围的接收网格，航区退树时解除。每个独立站点持有自己的时钟和接收范围。[站点绑定](../../world/WatchStation.cs) · [共享时钟回归](../../tests/VoyageEnvironmentClockTest.cs)
 
 | 接收方 | 使用方式 |
 | --- | --- |

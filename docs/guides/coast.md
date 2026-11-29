@@ -35,6 +35,10 @@
 
 ### 航行外海的短浪与残泡
 
+浪钟内部以双精度累加，FFT、存档与 GPU 继续接收浮点秒数。岩岸浪击保留 30 Hz 的下一次采样时刻，补充测绘与回拨可以触发立即刷新。离开近岸效果范围时释放旧越浪和沿岸推力，水线效果按自己的范围更新。[海面时钟](../../world/weather/Ocean.cs) · [岸击采样](../../world/weather/shore_impact/CoastalImpactGpu.cs)
+
+外海方形浪使用无遮蔽透过系数，有局地挡浪场时按岸区采样。远岛浪、雷击与水柱查同一海图水深，水下散射和微粒用海图原点保持重定位前后的相位。[航行水面](../../world/weather/Ocean.Voyage.cs) · [航海连续性回归](../../tests/VoyageSeaContinuity.cs) · [水下回归](../../tests/UnderwaterOpticsRender.cs)
+
 四带均从各自的位移频谱乘 `i·kx`、`i·kz` 得到两轴坡度与水平形变。每个时间端点有四个 195 行图块，全图 64×1560，前后端点按共同波时插值。位移层的 A 通道保存有符号的高度曲率近似，单位为 m⁻¹。它取周期网格高度的负拉普拉斯差分，凸脊为正，凹谷为负。岸浪、卷浪和泡沫按合成形变识别破浪。浮标按圆形吃水面上的四根对称水柱取平均高度和倾斜，窄浪从浮标中心经过时两侧受水仍平衡。[FFT 快照](../../world/weather/FftSeaSpectrum.cs) · [浮标](../../world/harbour/Buoy.cs)
 
 `WaveProfile.Chop` 和 `Ripple` 的 `DomainMeters` 决定一张 64² 海谱图覆盖的海面宽度，每格为域长除以 64。`PeakWavelengthMeters` 指定选频窗和空间滤波的参考波长。两个参数各自填 0 时沿用该带默认值，短浪为 24 米域、4 米参考波长，细浪为 8 米域、1.4 米参考波长。风区与水深也会影响实际能量峰。水线、白沫和岸击共用这组物理尺度。[短浪参数](../../world/weather/processes/WindWaveBandProfile.cs)

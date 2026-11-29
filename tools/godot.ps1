@@ -1,12 +1,12 @@
 $ErrorActionPreference = 'Stop'
 
-function Get-GodotPackageName([string] $ProjectFile) {
+function Get-GodotSdkVersion([string] $ProjectFile) {
     $project = [xml](Get-Content -Encoding UTF8 -LiteralPath $ProjectFile -Raw)
     if ($project.Project.Sdk -notmatch '^Godot\.NET\.Sdk/(?<Version>\d+\.\d+\.\d+)$') {
         throw [IO.InvalidDataException]::new("Expected a versioned Godot.NET.Sdk in '$ProjectFile'.")
     }
 
-    return "Godot_v$($Matches.Version)-stable_mono_win64"
+    return $Matches.Version
 }
 
 function Assert-DotNet8 {
@@ -111,7 +111,54 @@ function Initialize-GodotNuGetSource([string] $GodotProfileDirectory, [string] $
     }
 }
 
-function Initialize-LocalGodot([string] $Directory, [string] $PackageName, [string] $GodotProfileDirectory) {
+function Get-WindowsExportTemplate([string[]] $GodotArguments) {
+    foreach ($argument in $GodotArguments) {
+        switch -CaseSensitive ($argument) {
+            '--' { return }
+            '--export-release' { return 'windows_release_x86_64' }
+            '--export-debug' { return 'windows_debug_x86_64' }
+        }
+    }
+}
+
+function Get-WindowsExportTemplateSource([string] $TemplateVersion) {
+    if ($env:WATCHER_GODOT_TEMPLATE_DIRECTORY) { return $env:WATCHER_GODOT_TEMPLATE_DIRECTORY }
+    if ($env:APPDATA) {
+        $installed = Join-Path $env:APPDATA "Godot\export_templates\$TemplateVersion"
+        if (Test-Path -LiteralPath $installed -PathType Container) { return $installed }
+    }
+}
+
+function Initialize-WindowsExportTemplate([string] $Profile, [string] $TemplateVersion, [string] $Template) {
+    $target = Join-Path $Profile "Roaming\Godot\export_templates\$TemplateVersion"
+    if (Test-Path -LiteralPath (Join-Path $target "$Template.exe") -PathType Leaf) { return }
+    $source = Get-WindowsExportTemplateSource $TemplateVersion
+    if (-not $source) { return }
+
+    $templateFile = Join-Path $source "$Template.exe"
+    if (-not (Test-Path -LiteralPath $templateFile -PathType Leaf)) {
+        if (-not $env:WATCHER_GODOT_TEMPLATE_DIRECTORY) { return }
+        throw [IO.FileNotFoundException]::new("Expected the $TemplateVersion export template at '$templateFile'.")
+    }
+    $versionFile = Join-Path $source 'version.txt'
+    if ((Test-Path -LiteralPath $versionFile -PathType Leaf) -and
+        (Get-Content -LiteralPath $versionFile -Encoding UTF8 -Raw).Trim() -ne $TemplateVersion) {
+        throw [IO.InvalidDataException]::new("Export template version in '$versionFile' must be $TemplateVersion.")
+    }
+    New-Item -ItemType Directory -Path $target -Force | Out-Null
+    foreach ($file in @("${Template}_console.exe", "$Template.exe")) {
+        $sourceFile = Join-Path $source $file
+        $destination = Join-Path $target $file
+        if (Test-Path -LiteralPath $destination -PathType Leaf) { continue }
+        if (-not (Test-Path -LiteralPath $sourceFile -PathType Leaf)) { continue }
+        $partial = "$destination.copying"
+        Copy-Item -LiteralPath $sourceFile -Destination $partial -Force
+        Move-Item -LiteralPath $partial -Destination $destination
+    }
+}
+
+function Initialize-LocalGodot([string] $Directory, [string] $PackageName, [string] $GodotProfileDirectory,
+        [string] $TemplateVersion, [string] $ExportTemplate) {
     New-Item -ItemType Directory -Path $Directory -Force | Out-Null
     $ready = Join-Path $Directory '.installed'
     $installLock = Open-GodotInstallLock (Join-Path $Directory '.install.lock')
@@ -129,6 +176,7 @@ function Initialize-LocalGodot([string] $Directory, [string] $PackageName, [stri
 
         Assert-GodotPackage $Directory $PackageName
         Initialize-GodotNuGetSource $GodotProfileDirectory $Directory
+        if ($ExportTemplate) { Initialize-WindowsExportTemplate $GodotProfileDirectory $TemplateVersion $ExportTemplate }
         if (-not (Test-Path -LiteralPath $ready -PathType Leaf)) {
             New-Item -ItemType File -Path $ready | Out-Null
         }
@@ -164,7 +212,7 @@ function Invoke-LocalGodot([string] $Executable, [string] $ProjectRoot, [string]
     }
 }
 
-if ($env:OS -ne 'Windows_NT') {
+if ([Environment]::OSVersion.Platform -ne [PlatformID]::Win32NT) {
     throw [PlatformNotSupportedException]::new('Use the Windows x64 launcher from a Windows worktree.')
 }
 
@@ -173,12 +221,14 @@ if (-not (Test-Path -LiteralPath (Join-Path $projectRoot 'project.godot') -PathT
     throw [IO.FileNotFoundException]::new('Run the launcher from the watcher worktree root.')
 }
 
-$packageName = Get-GodotPackageName (Join-Path $projectRoot 'watcher.csproj')
+$sdkVersion = Get-GodotSdkVersion (Join-Path $projectRoot 'watcher.csproj')
+$packageName = "Godot_v${sdkVersion}-stable_mono_win64"
+$exportTemplate = Get-WindowsExportTemplate $args
 Assert-DotNet8
 $localCache = Join-Path $projectRoot '.godot\windows-godot'
 $localInstall = Join-Path $localCache $packageName
 $engineCache = Get-GodotEngineCache $localCache
 $install = Join-Path $engineCache $packageName
 $godotProfileDirectory = Get-GodotProfileDirectory $localInstall $install
-Initialize-LocalGodot $install $packageName $godotProfileDirectory
+Initialize-LocalGodot $install $packageName $godotProfileDirectory "$sdkVersion.stable.mono" $exportTemplate
 Invoke-LocalGodot (Join-Path $install "${packageName}_console.exe") $projectRoot $godotProfileDirectory $args

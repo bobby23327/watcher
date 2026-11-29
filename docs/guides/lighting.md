@@ -38,6 +38,8 @@
 
 合成器中的体积云与云隙光积分、上述 `FogVolume`、光锥积分和空气中的雨/飞沫各有自己的取样域。同一轮扫光同时出现近处窗框投影、远处雾中光柱和水面亮带，分别由聚光阴影、空气散射和接收表面的照明与反射产生。[天空云](../../world/weather/sky.gdshader) · [雾光与复测](../tasks/beacon-lighting.md)
 
+灯室退树后解除密度纹理绑定，重新入树时为雾体重建密度纹理和上传。离树期间设定的天气用于下次入树的雾与光束。树内切换沿用现有渐变。[灯室复入回归](../../tests/LanternFogFlowTest.cs)
+
 ## 体素反弹光与项目边界
 
 - **已落地范围**：站点挂载 `ColumnarCliffs`（68 × 32 × 54 m）和 `LanternChamber`（10 × 8 × 10 m）两个 `VoxelGI`；烘焙资源存入岩壁和楼层等静态表面几何及颜料反射率，聚光转向、换色或断电时实时更新间接光（场景配置 GI 半分辨率采样）。正式环境全局项为天空环境光、SSAO 与 SSR；已接入的浅水焦散在沙床和水体回路中。[体素节点](../../world/lighting/bounce/bounce_volumes.tscn) · [烘焙数据实例](../../world/lighting/bounce/beacon_bounce.tscn) · [表面烘焙](../../world/lighting/bounce/BakeBeaconBounce.cs) · [浅水焦散](../../world/weather/shallow_caustics.gdshaderinc)

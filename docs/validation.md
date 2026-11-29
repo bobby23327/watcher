@@ -8,6 +8,8 @@
 
 默认在系统盘的 `Godot` 目录查找官方 Windows x64 .NET 包。其他位置可通过环境变量 `WATCHER_GODOT_DIRECTORY` 指向两个 Godot 可执行文件与 `GodotSharp/` 所在的解压目录。旧 worktree 缺少脚本时，可在其根目录用 `&` 调用其他 worktree 中脚本的绝对路径。Godot 直接从安装目录运行时，Codex 沙箱可能报 `.NET assemblies not found`，此时使用仓库脚本提供的本地副本。
 
+Windows x64 导出使用本工作树的同版本 .NET 模板，缺少时从当前用户的 Godot 模板目录准备。可以将 `WATCHER_GODOT_TEMPLATE_DIRECTORY` 指向包含 `windows_release_x86_64.exe` 或 `windows_debug_x86_64.exe` 的版本目录。[Windows Voyage 导出](guides/voyage.md#导出预设)
+
 ### 多 worktree 复用引擎
 
 在本轮 PowerShell 会话中，将 `WATCHER_GODOT_ENGINE_CACHE` 指向所有任务可访问且可写的缓存根目录。可以直接用主 worktree 下已有的 `.godot/windows-godot/`，同一 Godot SDK 版本的多个 worktree 共用一份引擎文件。首次安装按版本加锁，工作区导入结果、编译产物、编辑器配置、`user://` 和 NuGet 包缓存仍各自在本 worktree 下。用完可用 `Remove-Item Env:WATCHER_GODOT_ENGINE_CACHE` 恢复默认模式。

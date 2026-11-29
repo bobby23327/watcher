@@ -63,6 +63,8 @@ WATCH 潮洞与 Kittiwake 近景岸坡（含栈桥下的遮蔽）使用同一套
 
 安装锚点的原点在底面中心，局部 −Z 朝向操作侧。每处按标注净空加 1.2 米操作带成形，地形植被沿地坪和步道边缘布置。变更点位或路径后依次运行 `BakeIsland`、`BakeLittoral`、`BakeCoastalBed` 和 `BakeWindObstacles`，再用 Forward+ 运行站点 `BakeHabitat`。同步核对 [海图轮廓](../../world/voyage/north_reach.tres) 和 [调试机位](../../game/debug/camera/viewpoints.tscn)。
 
+地坪烘焙合成装置场景根和锚点的水平平移与偏航。砌石装置使用与 `Finish` 对应的地坪配方。旧岛护栏按实际线段与门区的相交范围裁剪，修改门区后一起重烘护栏碰撞、链条与线缆。[锚点烘焙](../../world/island/authoring/RegionSiteSurvey.cs) · [开口裁剪](../../architecture/Watcher.Domain/Routes/RailingClearance.cs)
+
 ## 海鸥飞行与表现
 
 - **运动与动作**：位置由空速加局部风推进，拍翼负荷和侧倾以空速计算。正常天气借坡面升力盘旋，暴雨迎风边拉升边拍翼，异常静海受惊后低空急飞。栏杆和岩台优先检查低进拉起曲线，净空不足时改走高位进近。落脚以姿态和脚底为准，起飞由 `takeoff` 的 `toe_off` 标记控制离地；在[银鸥场景](../../world/weather/gulls/silver_gull.tscn)的 `AnimationPlayer` 时间轴可调七段动作。
@@ -76,7 +78,7 @@ WATCH 潮洞与 Kittiwake 近景岸坡（含栈桥下的遮蔽）使用同一套
 | --- | --- |
 | 地被与远处风剪树 | 草皮、草丛、枝叶和松树采用专门材质、风摆与湿润处理。成批植被和地表细节按位置铺设，叶片和法线扰动保留侧光层次。[林地场景](../../world/island/woodland/woodland.tscn) · [林地实现](../tasks/coastal-woodland.md) |
 | 吊桥、链条和带状物 | 桥板随风和玩家接触载荷下沉、扭转，损伤配置决定脱开的木板、断开扶索与磨损网格。绳索、流苏和绑布批量实例化，近远细节按距离变化。栏杆链条用批次绘制并跟随绑定点。门、窗、转子、风标等交互与动画也改变局部遮挡和取景。[吊桥](../../world/island/rope_bridge/CoastalRopeBridge.cs) · [桥体视觉批次](../../world/island/rope_bridge/BridgeRigVisuals.cs) · [损伤](../tasks/bridge-condition-profile.md) · [链条](../../world/island/routes/ChainVisualBatch.cs) |
-| 足印、近岸小物和浮体 | 玩家实际着地触发草地或沙地变形场，材质贴入颜色与凹陷，随时间和水淹逐步恢复。搁浅物和风暴漂浮物由各自生成规则决定出现范围，随后随波与潮水移动，浮标采样同一水面。[足印场](../../world/island/tracks/GroundTracks.cs) · [浮标](../../world/harbour/Buoy.cs) · [岸边小物与漂浮物](../decisions/2026-11-24-shore-flotsam.md) |
+| 足印、近岸小物和浮体 | 玩家实际着地触发草地或沙地变形场，材质贴入颜色与凹陷，随时间和水淹逐步恢复。足印存于地形局部坐标，冲刷取样使用迁移后的世界位置。搁浅物和风暴漂浮物由各自生成规则决定出现范围，随后随波与潮水移动，浮标采样同一水面。[足印场](../../world/island/tracks/GroundTracks.cs) · [浮标](../../world/harbour/Buoy.cs) · [岸边小物与漂浮物](../decisions/2026-11-24-shore-flotsam.md) |
 | 海鸥、仪表、风暴设施与室内道具 | 针塔、浮标灯、玻璃与各设施活动件提供近景运动。异常静海开启港口盐层、听音碗盐霜和针塔间歇电晕，改变针塔传动并将机房排汽速度降至常态的 0.25 倍。近雷预报触发电晕和暖灯压降，压力波驱动 GPU 索具摆动。门廊、工作间与住舱明暗受人工灯、开口与日照影响。[海况设备配置](../../world/weather/equipment/sea_equipment.tres) · [针塔](../../world/instruments/NeedleMotion.cs) · [港口](../../world/harbour/Harbour.cs) · [风暴设施](../../world/storm_fixtures/StormFixtures.cs) · [仪表](../tasks/instruments.md) · [值班设施](../tasks/quarters.md) |
 
 ## 回归

@@ -68,7 +68,7 @@
 
 固定南岸暴雨使用 [SouthShorePatrolAudit](../../tests/SouthShorePatrolAudit.gd)。配对脚本加 `-SouthShore` 可采用同一落地眼位和原生 1080p 设置，`-RenderingDriver vulkan` 可选 Vulkan。巡岛夹具阻止窗口焦点改变测试玩家的控制状态，配对时检查实际眼位和时钟。配对脚本的 `-Case fast` 使用真实墙钟，以保留物理追帧压力。[南岸暴雨复核](../tasks/south-shore-storm-followup.md)
 
-Windows 配对采集可用 `-ObserveGpu` 同步记录其他 Godot 进程的 GPU 和 CPU 活动。观察器在游戏启动前就绪，配对工具要求带起止时间的记录覆盖完整采样区间。`-EnforceBudget` 拒绝采样区间内有重叠活动的轮次。
+Windows 配对采集可用 `-ObserveGpu` 同步记录其他 Godot 进程的 GPU 和 CPU 活动。观察器在游戏启动前就绪，配对工具要求带起止时间的记录覆盖完整采样区间。ABBA 四轮使用相同的回放工况和帧数。`-EnforceBudget` 拒绝采样区间内有重叠活动的轮次。[配对校验](../../tools/compare_patrol_frames.ps1)
 
 Windows Release 的巡视与港湾回望可用 `voyage-replay budget-10ms walk probe look-ashore home-only audit`。回放固定 1080p、太阳时 15:00，运行正式巡视出生点的步行和驾驶位机位。追加 `squall` 进入暴雨。`scale-75-only` 单独测 75% 3D 比例，保留其他画质设置。`quick-75` 在相同比例下关闭 MSAA，使用半分辨率岸涌、低太阳软阴影和 32×32 雾网格。回放汇总包含超过 10 ms 的帧数，逐帧 CSV 另有渲染提交包络、根视口 CPU 和管线累计计数。[航行回放与导出](voyage.md#release-性能复测与回放参数)
 
