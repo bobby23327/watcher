@@ -22,7 +22,7 @@ public partial class SurveyBoatTest : SceneTree
     private float _wavePhase;
     private float? _sideFront;
     private int _waterSamples;
-    private enum Seabed { OpenWater, Shore, IsolatedShoal }
+    private enum Seabed { OpenWater, DeepWater, Shore, IsolatedShoal, SweptShoal }
     private Seabed _seabed;
 
     public override void _Initialize() => CallDeferred(MethodName.Run);
@@ -34,12 +34,15 @@ public partial class SurveyBoatTest : SceneTree
             _boat = GD.Load<PackedScene>(BoatScene).Instantiate<SurveyBoat>();
             Root.AddChild(_boat);
             _boat.Configure(Sample, Sounding, SurfaceHeight);
+            VerifyWaveContinuity();
+            VerifyPlaningTransition();
             await VerifyHeaveResponse();
             await VerifyFlotation();
             await VerifyWaveFollowing();
             await VerifySteepWaveEncounter();
             await VerifyPreviewOutsideHull();
             await VerifyHandling();
+            await VerifyBilgeWater();
             await VerifyWaterContact();
             await VerifyCollision();
             await VerifyHullShell();
@@ -79,13 +82,18 @@ public partial class SurveyBoatTest : SceneTree
             WaveAmplitude * Mathf.Sin(_wavePhase - Mathf.Tau * _waveDirection.Dot(point) / WaveLength));
     }
 
-    private float Sounding(Vector2 point) =>
-        (_seabed switch
+    private float Sounding(Vector2 point)
+    {
+        bool shallow = _seabed switch
         {
             Seabed.Shore => point.Y < 10f,
             Seabed.IsolatedShoal => point.X is > 0.65f and < 1.10f && point.Y is > 9.5f and < 10f,
+            Seabed.SweptShoal => point.X is > 0.008f and < 0.050f && point.Y is > -3.76f and < -3.66f,
             _ => false,
-        }) ? 0.15f : 6f;
+        };
+        if (shallow) return 0.15f;
+        return _seabed is Seabed.DeepWater or Seabed.SweptShoal ? 24f : 6f;
+    }
 
     private async Task VerifyHeaveResponse()
     {
@@ -215,21 +223,104 @@ public partial class SurveyBoatTest : SceneTree
 
     private async Task VerifyHandling()
     {
-        const int AccelerationTrimTicks = 20;
-        const int CruiseTicks = 265;
-        Place(new Vector3(0f, 0f, 0f));
-        await Drive(AccelerationTrimTicks, Ahead);
+        _seabed = Seabed.DeepWater;
+        await VerifyAcceleration();
+        await VerifyFastTurn();
+        float before = _boat.ThroughWaterSpeed;
+        await Drive(60, Vector2.Zero);
+        float coast = _boat.ThroughWaterSpeed;
+        Require(_boat.ShaftLoad == 0f && _boat.ThroughWaterSpeed > 8f && _boat.ThroughWaterSpeed < before,
+            $"neutral coasts under water resistance ({before:F2} to {_boat.ThroughWaterSpeed:F2} m/s)");
+        await Drive(720, Astern);
+        Require(Near(_boat.AheadThroughWaterSpeed, -BoatDrive.ReverseMetersPerSecond, 0.15f) && _boat.PlaningBlend == 0f,
+            $"settles to displacement astern ({_boat.AheadThroughWaterSpeed:F2} m/s)");
+        GD.Print($"Neutral coast over 1 s: {before:F2} to {coast:F2} m/s. Steady astern {_boat.AheadThroughWaterSpeed:F2} m/s.");
+        _seabed = Seabed.OpenWater;
+    }
+
+    private static void VerifyPlaningTransition()
+    {
+        const float AboveEntry = 7.9f, BetweenThresholds = 7.1f, BelowExit = 6.4f;
+        var hull = new BoatPlaning();
+        for (int i = 0; i < 17; i++) hull.Advance(AboveEntry, Tick);
+        Require(hull.Blend == 0f, "planing requires 0.30 seconds above the entry speed");
+        hull.Advance(BetweenThresholds, Tick);
+        for (int i = 0; i < 17; i++) hull.Advance(AboveEntry, Tick);
+        Require(hull.Blend == 0f, "dropping below the entry speed resets the planing dwell");
+        hull.Advance(AboveEntry, Tick);
+        Require(hull.Blend is > 0f and < 0.05f, "transition starts gradually after the sustained entry");
+        for (int i = 0; i < 33; i++) hull.Advance(BetweenThresholds, Tick);
+        Require(hull.Blend == 1f, "the blend reaches planing and stays there between thresholds");
+        for (int i = 0; i < 20; i++) hull.Advance(BelowExit, Tick);
+        Require(hull.Blend == 1f, "brief deceleration preserves the planing state");
+        hull.Advance(BelowExit, Tick);
+        Require(hull.Blend is > 0.95f and < 1f, "0.35 seconds below the exit speed starts the return");
+        for (int i = 0; i < 33; i++) hull.Advance(BelowExit, Tick);
+        Require(hull.Blend == 0f, "the blend returns to displacement");
+    }
+
+    private async Task VerifyAcceleration()
+    {
+        const int TicksPerSecond = 60;
+        Place(Vector3.Zero);
+        await Drive(20, Ahead);
         Require(-_boat.GlobalBasis.Z.Y is > 0.0005f and < 0.04f, "low thrust line raises the bow gently under acceleration");
-        await Drive(CruiseTicks - AccelerationTrimTicks, Ahead);
-        Require(Near(_boat.VelocityXZ.Length(), BoatDrive.CruiseMetersPerSecond, 0.02f), "cruise speed");
-        float before = _boat.VelocityXZ.Length();
-        await Drive(10, Vector2.Zero);
-        Require(_boat.VelocityXZ.Length() is > 5f && _boat.VelocityXZ.Length() < before, "neutral has inertia");
-        await Drive(50, new Vector2(1f, 1f));
-        Require(_boat.GlobalRotation.Y < -0.30f && _boat.GlobalPosition.X > 0.55f,
-            $"starboard steering (yaw {_boat.GlobalRotation.Y:F3} rad, x {_boat.GlobalPosition.X:F3} m)");
-        await Drive(330, Astern);
-        Require(Near(_boat.VelocityXZ.Length(), BoatDrive.ReverseMetersPerSecond, 0.02f), "reverse speed");
+        await Drive(8 * TicksPerSecond - 20, Ahead);
+        float eightSeconds = _boat.ThroughWaterSpeed;
+        Require(_boat.PlaningBlend > 0.99f, $"fully planing inside eight seconds ({_boat.PlaningBlend:F2})");
+        await Drive(4 * TicksPerSecond, Ahead);
+        float twelveSeconds = _boat.ThroughWaterSpeed;
+        await Drive(8 * TicksPerSecond, Ahead);
+        float twentySeconds = _boat.ThroughWaterSpeed;
+        float trim = Mathf.RadToDeg(Mathf.Asin(-_boat.GlobalBasis.Z.Y));
+        GD.Print($"Deep water full ahead at 8/12/20 s: {eightSeconds:F2}/{twelveSeconds:F2}/{twentySeconds:F2} m/s, trim {trim:F2}°.");
+        Require(twelveSeconds >= 10.8f && Near(twentySeconds, BoatDrive.CruiseMetersPerSecond, 0.30f),
+            "the launch accelerates to 12 m/s in deep water");
+        Require(trim is >= 2f and <= 4f && _boat.ShaftLoad > 0.98f && Mathf.Abs(_boat.LinearVelocity.Y) < 0.05f,
+            $"planing trim {trim:F2}°, load {_boat.ShaftLoad:F2}, heave speed {_boat.LinearVelocity.Y:F3} m/s");
+    }
+
+    private async Task VerifyFastTurn()
+    {
+        const int TurnTicks = 120;
+        float peak = 0f;
+        var starboard = new Vector2(1f, 1f);
+        for (int tick = 0; tick < TurnTicks; tick++)
+        {
+            Vector2 previous = _boat.VelocityXZ;
+            Vector2 across = BoatDrive.Across(BoatDrive.Forward(_boat.GlobalRotation.Y));
+            await Drive(1, starboard);
+            peak = Mathf.Max(peak, Mathf.Abs((_boat.VelocityXZ - previous).Dot(across)) / Tick);
+        }
+        GD.Print($"Full-speed starboard turn: {peak:F3} m/s², yaw {_boat.GlobalRotation.Y:F3} rad.");
+        Require(peak <= 2.27f && _boat.GlobalRotation.Y < -0.30f && _boat.GlobalPosition.X > 1f,
+            "starboard turn keeps high-speed lateral acceleration near or below 2.2 m/s²");
+    }
+
+    private async Task VerifyBilgeWater()
+    {
+        const float WaterLiters = 300f;
+        Place(Vector3.Zero);
+        float mass = _boat.Mass;
+        var center = _boat.CenterOfMass;
+        var inertia = _boat.Inertia;
+        _boat.SetBilgeWater(WaterLiters);
+        Require(Near(_boat.Mass - mass, 307.5f, 0.01f) && _boat.CenterOfMass.X > center.X
+            && _boat.CenterOfMass.Y < center.Y && _boat.CenterOfMass.Z > center.Z,
+            "seawater adds mass beneath the aft pump well");
+        Require(_boat.Inertia.X > inertia.X && _boat.Inertia.Y > inertia.Y && _boat.Inertia.Z > inertia.Z,
+            "the loaded hull gains inertia about its revised center");
+        await Drive(120, Vector2.Zero);
+        float sink = -_boat.GlobalPosition.Y;
+        float sternSink = BoatPropeller.DiscCenter.Y - _boat.ToGlobal(BoatPropeller.DiscCenter).Y;
+        GD.Print($"300 L bilge load: mass +{_boat.Mass - mass:F1} kg, hull reference sinks {sink:F3} m, propeller {sternSink:F3} m.");
+        Require(sink is > 0.004f and < 0.05f && sternSink is > 0.015f and < 0.12f && Mathf.Abs(_boat.LinearVelocity.Y) < 0.02f,
+            "bilge weight increases the still-water draft and settles");
+        await Drive(180, new Vector2(1f, 0.65f));
+        Require(_boat.GlobalRotation.Y < -0.3f && _boat.ThroughWaterSpeed > 2f, "the loaded launch accelerates and turns");
+        _boat.SetBilgeWater(0f);
+        Require(_boat.Mass == mass && _boat.CenterOfMass == center && _boat.Inertia == inertia,
+            "emptying the bilge restores the base mass properties");
     }
 
     private async Task VerifyCollision()
@@ -272,7 +363,22 @@ public partial class SurveyBoatTest : SceneTree
         Place(new Vector3(0, 0, 16));
         await Drive(190, Ahead);
         Require(_boat.GlobalPosition.Z is >= 12.55f and < 12.58f, "starboard sounding detects an isolated shoal");
+        await VerifyCombinedSoundingSweep();
         _seabed = Seabed.OpenWater;
+    }
+
+    private async Task VerifyCombinedSoundingSweep()
+    {
+        _seabed = Seabed.SweptShoal;
+        await ToSignal(this, SignalName.PhysicsFrame);
+        _boat.Place(Vector3.Zero, 0f, Vector2.Up * BoatDrive.CruiseMetersPerSecond, BoatMooring.Free, Vector2.Zero, 0f);
+        _boat.AngularVelocity = Vector3.Down * 0.45f;
+        _boat.Step(Tick, new Vector2(1f, 1f), nearby: true);
+        await ToSignal(this, SignalName.PhysicsFrame);
+        float advance = -_boat.GlobalPosition.Z;
+        GD.Print($"Combined sounding sweep at 12 m/s: stopped after {advance:F3} m and yaw {_boat.GlobalRotation.Y:F4} rad.");
+        Require(advance is > 0.06f and < 0.14f && _boat.GlobalRotation.Y > -0.006f,
+            $"combined translation and yaw detect a narrow shoal mid-step ({advance:F3} m, {_boat.GlobalRotation.Y:F4} rad)");
     }
 
     private async Task VerifyAnchor()

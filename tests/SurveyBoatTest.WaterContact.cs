@@ -3,11 +3,24 @@ using System.Threading.Tasks;
 
 public partial class SurveyBoatTest
 {
+    private readonly record struct WaveEncounter(float Freeboard, float Tilt);
+
     private const float VentilationWaterLevel = -0.80f;
     private Vector2 _wind;
     private bool _propellerWaterLoss;
     private Vector2 _crestDirection;
     private float _crestPosition;
+
+    private static void VerifyWaveContinuity()
+    {
+        var previous = new BoatSurfaceSample(Vector2.Zero, 0f);
+        var current = new BoatSurfaceSample(new Vector2(0.20f, 0f), 0.21f);
+        Require(current.TryRiseSince(previous, point => 0.09f + 0.60f * point.X, Tick, out float rise) && rise > 8f,
+            "a fast probe keeps its wave history on a continuous face");
+        Require(!current.TryRiseSince(previous, _ => current.Height, Tick, out _), "a temporal water jump breaks wave history");
+        Require(!current.TryRiseSince(previous, point => point.X > 0.10f ? current.Height : 0f, Tick, out _),
+            "a spatial discontinuity breaks wave history");
+    }
 
     private float EncounterHeight(Vector2 point)
     {
@@ -19,35 +32,61 @@ public partial class SurveyBoatTest
 
     private async Task VerifySteepWaveEncounter()
     {
-        float head = await CrossSteepWave(Vector2.Down, 1);
-        float quarter = await CrossSteepWave(Vector2.Down.Rotated(Mathf.DegToRad(-30f)), 1);
-        float lowRate = await CrossSteepWave(Vector2.Down, 2);
-        GD.Print($"Minimum bow freeboard crossing a 3.2 m crest at cruise: head {head:F3} m, quartering {quarter:F3} m, " +
+        const float DisplacementCruise = 6.25f;
+        Vector2 quartering = Vector2.Down.Rotated(Mathf.DegToRad(-30f));
+        float head = (await CrossSteepWave(Vector2.Down, 1, DisplacementCruise)).Freeboard;
+        float quarter = (await CrossSteepWave(quartering, 1, DisplacementCruise)).Freeboard;
+        float lowRate = (await CrossSteepWave(Vector2.Down, 2, DisplacementCruise)).Freeboard;
+        GD.Print($"Minimum bow freeboard crossing a 3.2 m crest at 6.25 m/s: head {head:F3} m, quartering {quarter:F3} m, " +
             $"head with 30 Hz water {lowRate:F3} m.");
         Require(Mathf.Min(head, quarter) >= 0.10f, "the forward rim clears a steep approaching crest at cruise");
         Require(lowRate > 0f, "the bow still clears the crest between 30 Hz ocean updates");
+
+        var fast = await CrossSteepWave(Vector2.Down, 1, BoatDrive.CruiseMetersPerSecond);
+        var fastQuarter = await CrossSteepWave(quartering, 1, BoatDrive.CruiseMetersPerSecond);
+        var fastLowRate = await CrossSteepWave(Vector2.Down, 2, BoatDrive.CruiseMetersPerSecond);
+        GD.Print($"12 m/s crest freeboard: head {fast.Freeboard:F3} m, quartering {fastQuarter.Freeboard:F3} m, " +
+            $"head at 30 Hz {fastLowRate.Freeboard:F3} m. Peak tilt {fast.Tilt:F1}/{fastQuarter.Tilt:F1}/{fastLowRate.Tilt:F1}°.");
+        Require(Mathf.Min(Mathf.Min(fast.Freeboard, fastQuarter.Freeboard), fastLowRate.Freeboard) >= 0f,
+            "the planing launch clears the same extreme crest at both ocean update rates");
+        Require(Mathf.Max(Mathf.Max(fast.Tilt, fastQuarter.Tilt), fastLowRate.Tilt) <= 55f,
+            "the launch stays upright during extreme planing-speed encounters");
     }
 
-    private async Task<float> CrossSteepWave(Vector2 direction, int waterUpdateTicks)
+    private async Task<WaveEncounter> CrossSteepWave(Vector2 direction, int waterUpdateTicks, float speed)
     {
         const float WaveSpeed = 5f;
-        _boat.Place(Vector3.Zero, 0f, Vector2.Up * BoatDrive.CruiseMetersPerSecond, BoatMooring.Free, Vector2.Zero, 0f);
+        const int TrimTicks = 180;
+        var power = new Vector2(0f, BoatDrive.ThrottleForSpeed(speed));
+        _boat.Place(Vector3.Back * (speed * Tick * TrimTicks), 0f, Vector2.Up * speed, BoatMooring.Free, Vector2.Zero, 0f);
+        await Drive(TrimTicks, power);
+        Require(Near(_boat.AheadThroughWaterSpeed, speed, 0.30f), "the launch reaches the encounter speed before the wave arrives");
+        var equilibrium = _boat.GlobalTransform;
         _crestDirection = direction;
-        const float InitialCrestPosition = -20f;
+        float initialCrestPosition = direction.Dot(new Vector2(equilibrium.Origin.X, equilibrium.Origin.Z)) - 20f;
         const int ObservationTicks = 300;
         float freeboard = float.PositiveInfinity;
+        float tilt = 0f;
         for (int tick = 0; tick < ObservationTicks; tick++)
         {
             if (tick % waterUpdateTicks == 0)
-                _crestPosition = InitialCrestPosition + WaveSpeed * (tick + 1) * Tick;
-            await Drive(1, Ahead);
+                _crestPosition = initialCrestPosition + WaveSpeed * (tick + 1) * Tick;
+            await Drive(1, power);
             freeboard = Mathf.Min(freeboard, RimFreeboard(_boat.DeckProfile.Bow));
             freeboard = Mathf.Min(freeboard, RimFreeboard(-3.15f));
+            tilt = Mathf.Max(tilt, Mathf.RadToDeg(_boat.GlobalBasis.Y.AngleTo(Vector3.Up)));
         }
         _crestDirection = Vector2.Zero;
-        Require(Mathf.Abs(_boat.GlobalPosition.Y) < 0.05f && Mathf.Abs(_boat.LinearVelocity.Y) < 0.1f
-            && _boat.GlobalBasis.Y.AngleTo(Vector3.Up) < Mathf.DegToRad(2f), "the hull settles after clearing the crest");
-        return freeboard;
+        VerifySettledAfterCrest(equilibrium, speed, waterUpdateTicks, freeboard, tilt);
+        return new(freeboard, tilt);
+    }
+
+    private void VerifySettledAfterCrest(Transform3D equilibrium, float speed, int waterUpdateTicks, float freeboard, float tilt)
+    {
+        Require(Near(_boat.GlobalPosition.Y, equilibrium.Origin.Y, 0.05f) && Mathf.Abs(_boat.LinearVelocity.Y) < 0.1f
+            && _boat.GlobalBasis.Y.AngleTo(equilibrium.Basis.Y) < Mathf.DegToRad(2f),
+            $"{speed:F2} m/s hull settles after {waterUpdateTicks}-tick water crest (heave {equilibrium.Origin.Y:F3} to {_boat.GlobalPosition.Y:F3}, vertical speed {_boat.LinearVelocity.Y:F3}, " +
+            $"tilt difference {Mathf.RadToDeg(_boat.GlobalBasis.Y.AngleTo(equilibrium.Basis.Y)):F3}°, freeboard {freeboard:F3}, peak tilt {tilt:F1}°)");
     }
 
     private float RimFreeboard(float station)
@@ -159,7 +198,7 @@ public partial class SurveyBoatTest
         _propellerWaterLoss = false;
         await Drive(60, Ahead);
         Require(wet.Grip >= 0.97f && ventilated.Grip < 0.02f, "ventilation follows the propeller disc submergence");
-        Require(wet.Speed > 0.85f && ventilated.Speed < 0.05f, "the speed controller cannot regain thrust on an exposed propeller");
+        Require(wet.Speed > 0.85f && ventilated.Speed < 0.05f, "the exposed propeller produces almost no thrust");
         Require(ventilated.Pitch > wet.Pitch + 0.35f, "ventilation raises the engine pitch");
         Require(_boat.WakeInput.PropellerGrip > 0.98f && _boat.WakeInput.WashStrength > 0.98f,
             "a resubmerged propeller recovers grip and wash");

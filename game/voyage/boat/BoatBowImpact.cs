@@ -2,7 +2,7 @@ using Godot;
 
 internal readonly record struct BoatSlam(Vector3 Position, Vector2 Forward, float Strength);
 
-internal sealed class BoatBowImpact(float mass)
+internal sealed class BoatBowImpact
 {
     private const float ArmClearance = -0.04f;
     private const float StrikeDepth = 0.018f;
@@ -37,7 +37,7 @@ internal sealed class BoatBowImpact(float mass)
         _strikeWeight = _strikeStrength = 0f;
     }
 
-    internal void Observe(Vector4 probe, Vector3 point, float waterHeight, float surfaceRise, float inverseDelta)
+    internal void Observe(Vector4 probe, Vector3 point, float waterHeight, bool continuousSurface, float inverseDelta)
     {
         ref Contact contact = ref (probe.X < 0f ? ref _port : ref _starboard);
         float depth = waterHeight - point.Y;
@@ -46,7 +46,7 @@ internal sealed class BoatBowImpact(float mass)
         if (depth < ArmClearance) contact.Airborne = true;
         if (!contact.Airborne || depth < StrikeDepth) return;
         contact.Airborne = false;
-        if (!_hasHistory || _cooldown > 0f || Mathf.Abs(surfaceRise) > BoatWavePreview.MaximumContinuousRiseRate) return;
+        if (!_hasHistory || _cooldown > 0f || !continuousSurface) return;
         float strength = Mathf.SmoothStep(MinimumApproach, FullApproach, closeRate);
         if (strength <= 0f) return;
         _strikePosition += (point with { Y = waterHeight }) * strength;
@@ -55,10 +55,10 @@ internal sealed class BoatBowImpact(float mass)
         _strikeStrength = Mathf.Max(_strikeStrength, strength);
     }
 
-    internal (float Lift, Vector3 Moment) Resolve(Transform3D pose, Vector3 centerOfMass, float delta)
+    internal (float Lift, Vector3 Moment) Resolve(Transform3D pose, Vector3 centerOfMass, float mass, float delta)
     {
         _hasHistory = true;
-        if (_strikeWeight > 0f) StartStrike(pose);
+        if (_strikeWeight > 0f) StartStrike(pose, mass);
         if (_remainingImpulse <= 0f) return default;
         float before = _remainingImpulse / ImpulseSeconds;
         _remainingImpulse = Mathf.Max(0f, _remainingImpulse - delta);
@@ -67,7 +67,7 @@ internal sealed class BoatBowImpact(float mass)
         return (lift, (pose.Basis * (_localLever - centerOfMass)).Cross(Vector3.Up * lift));
     }
 
-    private void StartStrike(Transform3D pose)
+    private void StartStrike(Transform3D pose, float mass)
     {
         _localLever = _strikeLever / _strikeWeight;
         _impulse = _strikeStrength * mass * MaximumVerticalKickMetersPerSecond;

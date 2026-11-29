@@ -1,19 +1,25 @@
 using Godot;
+using System;
 
-internal readonly record struct BoatDriveStep(Vector2 Velocity, Vector2 PropulsionDelta, Vector2 SideGripDelta);
+internal readonly record struct BoatDriveForces(Vector2 Net, Vector2 Thrust, Vector2 SideGrip);
 
 internal static class BoatDrive
 {
-    internal const float CruiseMetersPerSecond = 6.25f;
-    internal const float ReverseMetersPerSecond = 2.0f;
-    private const float EngineAcceleration = 1.6f;
-    private const float ReverseAcceleration = 1.1f;
-    private const float NeutralBraking = 0.85f;
-    private const float CounterThrustBraking = 2.3f;
-    private const float SideGrip = 2.85f;
-    private const float WindFactor = 0.024f;
-    private const float MaximumDriftSpeed = 0.65f;
+    internal const float CruiseMetersPerSecond = 12f;
+    internal const float ReverseMetersPerSecond = 2f;
+    private const float FullForwardThrustPerKilogram = 2.5956f;
+    private const float FullReverseThrustPerKilogram = 1.10f;
+    private const float ForwardLinearDrag = 0.0375f;
+    private const float ForwardQuadraticDrag = 0.0149f;
+    private const float DisplacementQuadraticFactor = 1.22f;
+    private const float ReverseLinearDrag = 0.25f;
+    private const float ReverseQuadraticDrag = 0.15f;
+    private const float LinearLeverPower = 0.30f;
+    private const float QuadraticLeverPower = 0.70f;
+    private const float SideGripPerSecond = 2.85f;
+    private const float MaximumLateralAcceleration = 2.2f;
     private const float RudderDegreesPerSecond = 37f;
+    private const float RudderReferenceSpeed = 6.25f;
     private const float MinimumSteeringSpeed = 0.16f;
     private const float PropWashSteering = 0.33f;
 
@@ -21,40 +27,54 @@ internal static class BoatDrive
 
     internal static Vector2 Across(Vector2 forward) => new(-forward.Y, forward.X);
 
-    internal static Vector2 Drift(BoatWater water) => (water.Flow + water.Wind * WindFactor).LimitLength(MaximumDriftSpeed);
+    internal static Vector2 Drift(BoatWater water) => water.Flow;
 
-    internal static BoatDriveStep Advance(Vector2 velocity, Vector2 forward, Vector2 drift,
-        float throttle, float propellerGrip, float delta)
+    internal static float Power(float throttle)
     {
-        var lateral = Across(forward);
-        var relative = velocity - drift;
+        float lever = Mathf.Abs(throttle);
+        return LinearLeverPower * lever + QuadraticLeverPower * lever * lever;
+    }
+
+    internal static BoatDriveForces Forces(Vector2 relative, Vector2 forward, float throttle, float shaftLoad,
+        float planingBlend, float baseMass)
+    {
         float ahead = relative.Dot(forward);
-        float target = throttle * (throttle >= 0 ? CruiseMetersPerSecond : ReverseMetersPerSecond);
-        bool propelling = throttle * (target - ahead) > 0f;
-        float acceleration = Acceleration(ahead, throttle) * (propelling ? propellerGrip : 1f);
-        float forwardSpeed = Mathf.MoveToward(ahead, target, acceleration * delta);
-        float across = relative.Dot(lateral);
-        float lateralSpeed = across * Mathf.Exp(-SideGrip * delta);
-        Vector2 propulsionDelta = propelling ? forward * (forwardSpeed - ahead) : Vector2.Zero;
-        Vector2 gripDelta = lateral * (lateralSpeed - across);
-        return new(forward * forwardSpeed + lateral * lateralSpeed + drift, propulsionDelta, gripDelta);
+        var across = Across(forward);
+        float maximumThrust = throttle < 0f ? FullReverseThrustPerKilogram : FullForwardThrustPerKilogram;
+        var thrust = forward * (Mathf.Sign(throttle) * maximumThrust * shaftLoad * baseMass);
+        var drag = forward * (Resistance(ahead, planingBlend) * baseMass);
+        float sideAcceleration = Mathf.Clamp(-relative.Dot(across) * SideGripPerSecond,
+            -MaximumLateralAcceleration, MaximumLateralAcceleration);
+        var sideGrip = across * (sideAcceleration * baseMass);
+        return new(thrust - drag + sideGrip, thrust, sideGrip);
     }
 
-    private static float Acceleration(float ahead, float throttle)
+    private static float Resistance(float ahead, float planingBlend)
     {
-        if (Mathf.IsZeroApprox(throttle)) return NeutralBraking;
-        if (ahead * throttle < 0) return CounterThrustBraking;
-        return throttle > 0 ? EngineAcceleration : ReverseAcceleration;
+        if (ahead < 0f) return ahead * (ReverseLinearDrag - ReverseQuadraticDrag * ahead);
+        float quadratic = ForwardQuadraticDrag * Mathf.Lerp(DisplacementQuadraticFactor, 1f, planingBlend);
+        return ahead * (ForwardLinearDrag + quadratic * ahead);
     }
 
-    internal static float Turn(float yaw, Vector2 velocity, Vector2 drift, Vector2 input, float propellerGrip, float delta)
+    // Steady still-water lever setting for route fixtures, with a submerged propeller.
+    internal static float ThrottleForSpeed(float forwardSpeed)
     {
-        float ahead = (velocity - drift).Dot(Forward(yaw));
-        if (Mathf.Abs(ahead) < MinimumSteeringSpeed && Mathf.IsZeroApprox(input.Y)) return yaw;
-        float direction = Mathf.Sign(Mathf.Abs(ahead) >= MinimumSteeringSpeed ? ahead : input.Y);
-        float propellerSteerage = Mathf.Abs(input.Y) * PropWashSteering * propellerGrip;
-        float steerage = Mathf.Max(Mathf.Abs(ahead) / CruiseMetersPerSecond, propellerSteerage);
-        float turnRate = Mathf.DegToRad(RudderDegreesPerSecond) * Mathf.Min(steerage, 1f);
-        return Mathf.Wrap(yaw - input.X * turnRate * direction * delta, -Mathf.Pi, Mathf.Pi);
+        if (!float.IsFinite(forwardSpeed)) throw new ArgumentOutOfRangeException(nameof(forwardSpeed));
+        float maximumThrust = forwardSpeed < 0f ? FullReverseThrustPerKilogram : FullForwardThrustPerKilogram;
+        float blend = forwardSpeed >= BoatPlaning.EngageSpeed ? 1f : 0f;
+        float power = Mathf.Min(1f, Mathf.Abs(Resistance(forwardSpeed, blend)) / maximumThrust);
+        float root = Mathf.Sqrt(LinearLeverPower * LinearLeverPower + 4f * QuadraticLeverPower * power);
+        return Mathf.Sign(forwardSpeed) * (root - LinearLeverPower) / (2f * QuadraticLeverPower);
+    }
+
+    internal static float YawRate(float ahead, Vector2 input, float grip)
+    {
+        float speed = Mathf.Abs(ahead);
+        if (speed < MinimumSteeringSpeed && Mathf.IsZeroApprox(input.Y)) return 0f;
+        float direction = Mathf.Sign(speed >= MinimumSteeringSpeed ? ahead : input.Y);
+        float steerage = Mathf.Max(speed / RudderReferenceSpeed, Mathf.Abs(input.Y) * PropWashSteering * grip);
+        float rate = Mathf.DegToRad(RudderDegreesPerSecond) * Mathf.Min(steerage, 1f);
+        float lateralLimit = MaximumLateralAcceleration / Mathf.Max(speed, MinimumSteeringSpeed);
+        return -input.X * direction * Mathf.Min(rate, lateralLimit);
     }
 }
