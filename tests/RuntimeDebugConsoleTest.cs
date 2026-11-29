@@ -3,6 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
 
 public partial class RuntimeDebugConsoleTest : AsyncSceneTest
@@ -47,6 +48,7 @@ public partial class RuntimeDebugConsoleTest : AsyncSceneTest
     {
         try
         {
+            CheckInstalledManifestLifetime();
             _deferredCaveView = ReadDeferredCaveLocation();
             _patrolScene = GD.Load<PackedScene>(PlayerPatrol.GameScene)
                 ?? throw new InvalidOperationException($"Cannot load {PlayerPatrol.GameScene}.");
@@ -69,6 +71,22 @@ public partial class RuntimeDebugConsoleTest : AsyncSceneTest
             Quit();
         }
         finally { Cleanup(); }
+    }
+
+    private static void CheckInstalledManifestLifetime()
+    {
+        var manifest = ObserveInstalledManifest();
+        GC.Collect();
+        Require(manifest.TryGetTarget(out _), "The installed voyage chart definition did not survive between patrols.");
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static WeakReference<VoyageChartDefinition> ObserveInstalledManifest()
+    {
+        _ = VoyageChart.Load();
+        var definition = ResourceLoader.Load<VoyageChartDefinition>(VoyageChart.ManifestPath)
+            ?? throw new InvalidDataException("The installed voyage chart definition could not be inspected.");
+        return new(definition);
     }
 
     private static Transform3D ReadDeferredCaveLocation()
@@ -743,7 +761,7 @@ public partial class RuntimeDebugConsoleTest : AsyncSceneTest
 
     private void CheckSnapshot(string time, WeatherPreset preset)
     {
-        var loaded = new VoyageStorage(_savePath).Load();
+        var loaded = new VoyageStorage(_savePath, Voyage.Chart).Load();
         Require(loaded.HasSnapshot && loaded.Snapshot.Player.Driving, "The voyage did not save the current helm.");
         var environment = loaded.Snapshot.Environment;
         Require(environment.WeatherPreset == (int)preset && Math.Abs(environment.MinuteOfDay - MinuteOf(time)) < SavedMinuteTolerance,

@@ -21,6 +21,11 @@ public sealed class VoyageChart
     public const string ManifestPath = "res://world/voyage/north_reach.tres";
     public const float SectorMeters = 512f;
 
+    // Godot can reuse the native cached manifest between patrols, so its managed instance must outlive them.
+    private static readonly Lazy<VoyageChartDefinition> InstalledManifest = new(() =>
+        ResourceLoader.Load<VoyageChartDefinition>(ManifestPath)
+        ?? throw new InvalidDataException($"Cannot load the voyage chart: {ManifestPath}"));
+
     private readonly VoyageCoastDepth _destinationDepth;
     internal VoyageShelfSectors Shelves { get; } = new();
     internal VoyageChartIndex Index { get; }
@@ -37,8 +42,7 @@ public sealed class VoyageChart
 
     public static VoyageChart Load()
     {
-        var definition = ResourceLoader.Load<VoyageChartDefinition>(ManifestPath)
-            ?? throw new InvalidDataException($"Cannot load the voyage chart: {ManifestPath}");
+        var definition = InstalledManifest.Value;
         if (definition.BuoyLayout == null)
             throw new InvalidDataException($"The voyage chart requires its baked buoy layout: {ManifestPath}");
         if (definition.BuoyLayout.Routes is not { Length: > 0 })
