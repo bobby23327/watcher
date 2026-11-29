@@ -18,7 +18,7 @@ internal partial class UnderwaterOpticsEffect : CompositorEffect
     private Rid _shader, _pipeline, _nearest, _parameters;
 
     internal readonly record struct WaterFrame(Rid Environment, CoastalWaterOptics.Medium Medium, float EyeDepth,
-        Vector3 ToSun, float SunEnergy, float WaveSeconds = 0f);
+        Vector3 ToSun, float SunEnergy, float WaveSeconds = 0f, Vector2 VoyageOriginOffset = default);
     private readonly record struct ViewBinding(Rid Color, Rid Depth, Rid UniformSet);
 
     internal static bool Supported => RenderingServer.GetRenderingDevice() != null
@@ -111,8 +111,8 @@ internal partial class UnderwaterOpticsEffect : CompositorEffect
         constants[6] = Pack(frame.Medium.Scatter, frame.Medium.FarDistance);
         constants[7] = Pack(worldToView * frame.ToSun, frame.SunEnergy);
         var eye = pose * offset;
-        constants[8] = Pack(worldToView * Vector3.Right, eye.X);
-        constants[9] = Pack(worldToView * Vector3.Back, eye.Z);
+        constants[8] = Pack(worldToView * Vector3.Right, eye.X + frame.VoyageOriginOffset.X);
+        constants[9] = Pack(worldToView * Vector3.Back, eye.Z + frame.VoyageOriginOffset.Y);
         constants[10] = new Vector4(frame.WaveSeconds, 0f, 0f, 0f);
     }
 

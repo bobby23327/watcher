@@ -766,10 +766,12 @@ public partial class FftSea : Node
     {
         var background = CrossSeaPreview.Background(_gains);
         float incident = _shelter?.TransmissionAt(source) ?? 1f;
+        // The open sea has no crossing shelter field, matching the shader's white default sampler.
+        float transverse = CrossingShelter?.TransmissionAt(source) ?? 1f;
         var main = CrossSea.Sample(CrossSeaPreview.Primary, CrossSeaPreview.Heading, source,
             incident * Resolved(span, CrossSea.PrimaryLength), velocity);
         var crossing = CrossSea.Sample(CrossSeaPreview.Crossing, CrossSeaPreview.CrossingHeading, source,
-            CrossingShelter.TransmissionAt(source) * Resolved(span, CrossSea.CrossingLength), velocity);
+            transverse * Resolved(span, CrossSea.CrossingLength), velocity);
         var swell = SampleTile(0, source, _swellCellsPerMeter, background.X * incident * Resolved(span, SwellPeakM), velocity);
         var backgroundWaves = AddWindBands(swell, source * windFrequency, span * windFrequency, velocity);
         return main + crossing + new Vector3(backgroundWaves.X, backgroundWaves.Y, backgroundWaves.Z);

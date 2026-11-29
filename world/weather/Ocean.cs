@@ -522,6 +522,11 @@ public partial class Ocean : MeshInstance3D, IEnvironmentPlayback, IDriftSea, IS
         _water.SetShaderParameter(SurfaceUniform.WaveScale, _waveScale);
         if (!_voyageCoastActive)
         {
+            if (_oceanFft.CrossSeaPreview.Blend == 0f && _oceanFft.CrossingShelter != null)
+            {
+                BindCrossingShelter();
+                if (_shelf != null) _oceanFft.BindTo(_shelf);
+            }
             _oceanFft.BindTo(_water);
             return;
         }
@@ -536,13 +541,18 @@ public partial class Ocean : MeshInstance3D, IEnvironmentPlayback, IDriftSea, IS
         if (waveDeltaSeconds > 0) _shoreQueryVersion++;
         var preview = _oceanFft.CrossSeaPreview;
         var heading = _oceanFft.IncidentHeading;
-        _shelterUpdates.SetCrossing(preview);
-        _oceanFft.CrossingShelter = _shelterUpdates.CrossingField;
+        BindCrossingShelter();
         _water.SetShaderParameter(SurfaceUniform.ShoreHeading, heading);
         _shelterUpdates.Advance(realDeltaSeconds, waveDeltaSeconds, OffshoreRiseMeters, heading,
             Mathf.Lerp(_oceanFft.SwellPeakM, CrossSea.PrimaryLength, preview.Blend));
         _oceanFft.BindTo(_water);
         if (_shelf != null) _oceanFft.BindTo(_shelf);
+    }
+
+    private void BindCrossingShelter()
+    {
+        _shelterUpdates.SetCrossing(_oceanFft.CrossSeaPreview);
+        _oceanFft.CrossingShelter = _shelterUpdates.CrossingField;
     }
 
     public float SampleHeight(Vector2 worldXz)
@@ -586,8 +596,10 @@ public partial class Ocean : MeshInstance3D, IEnvironmentPlayback, IDriftSea, IS
     {
         RefreshFrame();
         var point = ResolveShorePoint(coastXz);
-        float bed = -TerrainSurvey.ShoreProfile(coastXz, 0).Depth;
-        return new(point.Height - _pose.Origin.Y, bed, LocalShoreVelocity(in point));
+        var survey = TerrainSurvey;
+        float depth = _voyageEnabled && !survey.Bounds.HasPoint(coastXz)
+            ? OffshoreVoyageDepthAt(coastXz) : survey.ShoreProfile(coastXz, 0f).Depth;
+        return new(point.Height - _pose.Origin.Y, -depth, LocalShoreVelocity(in point));
     }
 
     private Vector2 LocalShoreVelocity(in ShoreWaterPoint point)

@@ -35,11 +35,11 @@ internal sealed class WaterMotes
         return pool;
     }
 
-    internal void Observe(Vector3 eye, float eyeDepth, float waveSeconds, float sunlight)
+    internal void Observe(Vector3 eye, float eyeDepth, float waveSeconds, float sunlight, Vector2 voyageOrigin)
     {
         _instance.GlobalPosition = eye;
         _material.SetShaderParameter("eye_and_surface", new Vector4(eye.X, eye.Y, eye.Z, eyeDepth));
-        _material.SetShaderParameter("time_and_sun", new Vector2(waveSeconds, sunlight));
+        _material.SetShaderParameter("time_sun_and_voyage_origin", new Vector4(waveSeconds, sunlight, voyageOrigin.X, voyageOrigin.Y));
     }
 
     internal void SetVisible(bool visible)

@@ -5,12 +5,19 @@ using System.Threading.Tasks;
 
 public partial class SquareSeaTest : AsyncSceneTest
 {
+    private const float SwellOnlySpan = 5f;
     private static readonly Vector2 Offshore = new(-90, -85);
     private static readonly Vector2 Lee = new(4, -31);
     private static readonly Vector2 Headland = new(56, -38);
 
     protected override Task RunTest()
     {
+        CheckOpenWaterPreview();
+        if (Array.IndexOf(OS.GetCmdlineUserArgs(), "--offshore-only") >= 0)
+        {
+            Quit();
+            return Task.CompletedTask;
+        }
         var sea = OceanWaterline.Ocean.Instantiate<Ocean>();
         sea.Survey = CoastTestSurvey.SouthBayStation();
         Root.AddChild(sea);
@@ -29,6 +36,58 @@ public partial class SquareSeaTest : AsyncSceneTest
         sea.Free();
         Quit();
         return Task.CompletedTask;
+    }
+
+    private void CheckOpenWaterPreview()
+    {
+        var point = new Vector2(6144f, -5632f);
+        var sea = OceanWaterline.Ocean.Instantiate<Ocean>();
+        var observer = new Camera3D { Position = new(point.X, 3f, point.Y) };
+        Root.AddChild(sea);
+        Root.AddChild(observer);
+        observer.MakeCurrent();
+        sea.SetProcess(false);
+        sea.EnableVoyage();
+        sea._Process(0);
+        sea.SquareSeaPreview = true;
+        sea._Process(4);
+
+        var fft = sea.GetNode<FftSea>("FFTSea");
+        CheckDirections(fft);
+        if (fft.CrossingShelter != null)
+            throw new InvalidOperationException("Offshore square sea created a coastal shelter field.");
+        var drift = sea.SampleVoyageDrift(point);
+        if (!float.IsFinite(drift.Height) || !drift.Velocity.IsFinite() || drift.Height != sea.SampleVoyageHeight(point))
+            throw new InvalidOperationException("Offshore square sea returned an invalid water sample.");
+        CheckOpenWaterOrbit(fft, point);
+        CheckShelterRetirement(sea, fft, observer);
+        GD.Print($"Offshore square sea at {point}: height {drift.Height:F3} m, drift {drift.Velocity}.");
+        observer.Free();
+        sea.Free();
+    }
+
+    private static void CheckOpenWaterOrbit(FftSea fft, Vector2 point)
+    {
+        var orbit = fft.SampleDisplacement(point, SwellOnlySpan);
+        var horizontal = new Vector2(orbit.X, orbit.Z);
+        var mode = fft.CrossSeaPreview;
+        CheckComponent(point, mode.Primary, mode.Heading, 1f, horizontal);
+        CheckComponent(point, mode.Crossing, mode.CrossingHeading, 1f, horizontal);
+    }
+
+    private static void CheckShelterRetirement(Ocean sea, FftSea fft, Camera3D observer)
+    {
+        var offshore = observer.Position;
+        observer.Position = Vector3.Up * offshore.Y;
+        sea._Process(0);
+        if (fft.CrossingShelter == null)
+            throw new InvalidOperationException("Returning to the coast did not initialize crossing shelter.");
+        observer.Position = offshore;
+        sea._Process(0);
+        sea.SquareSeaPreview = false;
+        sea._Process(4);
+        if (fft.CrossSeaPreview.Blend != 0f || fft.CrossingShelter != null)
+            throw new InvalidOperationException("An offshore preview ended without retiring its coastal crossing shelter.");
     }
 
     private static void CheckDirections(FftSea fft)
@@ -55,7 +114,6 @@ public partial class SquareSeaTest : AsyncSceneTest
             if (crossing < 0.9f || (p == Lee ? primary > 0.35f : primary < 0.9f))
                 throw new InvalidOperationException($"Unexpected directional shelter at {p}.");
         }
-        const float SwellOnlySpan = 5;
         for (int step = 0; step < 12; step++)
         {
             sea._Process(0.25);

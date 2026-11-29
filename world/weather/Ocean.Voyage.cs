@@ -18,6 +18,7 @@ public partial class Ocean
     private OffshoreFoam _offshoreFoam;
     private Func<Vector2, float> _voyageDepthAt;
     internal float VoyageWaveSeconds => _waveClock;
+    internal Vector2 VoyageOriginOffset => _voyageOrigin;
     internal void SetVoyageHelm(bool piloting) => _voyageHelm = piloting;
 
     private static readonly StringName HullTransformParameter = "launch_hull_from_world";
@@ -164,10 +165,16 @@ public partial class Ocean
     private float VoyageSoundingAt(Vector2 coastPoint)
     {
         var bed = _localWaves.Bed;
-        if (bed.Bounds.HasPoint(coastPoint)) return bed.SampleWaterColumn(coastPoint, 0f).X;
+        return bed.Bounds.HasPoint(coastPoint) ? bed.DepthAt(coastPoint, 0f) : OffshoreVoyageDepthAt(coastPoint);
+    }
+
+    private float OffshoreVoyageDepthAt(Vector2 coastPoint)
+    {
         var world = _pose * new Vector3(coastPoint.X, 0f, coastPoint.Y);
         float depth = _voyageDepthAt?.Invoke(Xz(world) + _voyageOrigin) ?? float.PositiveInfinity;
-        return float.IsPositiveInfinity(depth) ? CoastalBathymetry.OffshoreDepthM : depth;
+        if (float.IsPositiveInfinity(depth)) return CoastalBathymetry.OffshoreDepthM;
+        if (!float.IsFinite(depth)) throw new InvalidOperationException("The voyage chart returned an invalid sounding.");
+        return depth;
     }
 
     public float SampleVoyageHeight(Vector2 engineXZ)
@@ -216,7 +223,7 @@ public partial class Ocean
     {
         var bed = _localWaves.Bed;
         float depth = _voyageEnabled && !bed.Bounds.HasPoint(local)
-            ? CoastalBathymetry.OffshoreDepthM : bed.SampleWaterColumn(local, OffshoreRiseMeters).X;
+            ? OffshoreVoyageDepthAt(local) : bed.DepthAt(local, OffshoreRiseMeters);
         return TideLevel + depth;
     }
 
@@ -240,7 +247,7 @@ public partial class Ocean
         if (drawCoast == _voyageCoastVisuals) return;
         _voyageCoastVisuals = drawCoast;
         _surf.Visible = drawCoast;
-        if (!drawCoast) _surf.SuspendMist();
+        if (!drawCoast) _surf.SuspendCoastalEffects();
         _foam.ResetVoyageHistory(_waveClock, _water);
     }
 

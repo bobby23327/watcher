@@ -26,6 +26,7 @@ public partial class OvertoppingTest : AsyncSceneTest
         VerifyShader("spume_process.gdshader", "pane_count");
         VerifyShader("overtopping/green_water.gdshader", "bore");
         VerifyPanels();
+        VerifyVoyageSuspension();
         if (OS.GetCmdlineUserArgs().Contains("--storm-sea")) VerifyStormSea();
         GD.Print("Overtopping passed: translated and rotated quay, advancing crest, finite footprint, hold, trough and cut.");
         Quit();
@@ -58,6 +59,54 @@ public partial class OvertoppingTest : AsyncSceneTest
         Require(lane.LoadAt(foot) > 0, "A second crest failed to follow a trough.");
         lane.Update(5.95f, 0, eye);
         Require(lane.Apply(foot, quay.GlobalBasis.X) == quay.GlobalBasis.X, "Clearing weather kept the route blocked.");
+    }
+
+    private void VerifyVoyageSuspension()
+    {
+        var sea = OceanWaterline.Ocean.Instantiate<Ocean>();
+        var quay = new Node3D { Position = new(-90f, 0f, -85f) };
+        var eye = new Camera3D { Position = quay.Position + Vector3.Up * 2f };
+        Root.AddChild(sea);
+        Root.AddChild(quay);
+        Root.AddChild(eye);
+        eye.MakeCurrent();
+        sea.SetProcess(false);
+        sea.EnableVoyage();
+        sea.SetSeaState(Vector2.Right);
+        var surf = sea.GetNode<Surf>("Surf");
+        surf.BindOvertopping(quay, sea);
+        var foot = quay.ToGlobal(new(0, 0, OvertoppingBore.LipZ - 1.5f));
+        var sheet = quay.GetNode<MeshInstance3D>("OvertoppingWater");
+        CheckRetreatFromBore(sea, surf, sheet, eye, foot);
+        sea.Free();
+        quay.Free();
+        eye.Free();
+    }
+
+    private static void CheckRetreatFromBore(Ocean sea, Surf surf, MeshInstance3D sheet, Camera3D eye, Vector3 foot)
+    {
+        StartBore(sea);
+        Require(sheet.Visible && surf.OvertoppingLoadAt(foot) > 0f, "The voyage suspension fixture did not start a green-water bore.");
+        var near = eye.Position;
+        eye.Position += Vector3.Right * 4096f;
+        sea._Process(0);
+        Require(!surf.Visible && !sheet.Visible && surf.OvertoppingLoadAt(foot) == 0f,
+            "Suspending the coast left the quay sheet or its force active.");
+        eye.Position = near;
+        sea._Process(0);
+        Require(surf.Visible && !sheet.Visible && surf.OvertoppingLoadAt(foot) == 0f,
+            "Resuming coastal observation replayed the suspended bore.");
+        StartBore(sea);
+        Require(sheet.Visible && surf.OvertoppingLoadAt(foot) > 0f, "The resumed coast could not admit a new crest.");
+    }
+
+    private static void StartBore(Ocean sea)
+    {
+        sea.SetTideLevel(-4f);
+        sea._Process(0.1);
+        sea.SetTideLevel(4f);
+        sea._Process(0.1);
+        sea._Process(0.4);
     }
 
     private void VerifyStormSea()

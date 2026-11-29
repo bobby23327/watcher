@@ -1,10 +1,10 @@
 using Godot;
 using System;
+using System.Threading.Tasks;
 
 [Tool]
 public partial class WaveParticles : Node
 {
-    public const int NoTask = -1;
     private const int MaxStepsPerSnapshot = 20;
     public const float FairGain = 0.56f;
     public const float StormGain = 1.52f;
@@ -35,7 +35,8 @@ public partial class WaveParticles : Node
     private readonly WaveParticlesSolver _solver = new();
     internal ulong ShoreSamplingVersion { get; private set; }
     private WaveBarrierSegments _barriers = WaveBarrierSegments.Empty;
-    private long _task = NoTask;
+    private Task _pendingSnapshot;
+    private bool _hasPublishedSnapshot;
     private bool _discardPending = false;
     private WaveParticlesSolver.Population _nextPopulation = WaveParticlesSolver.Population.Continue;
     private bool _settled = false;
@@ -54,6 +55,7 @@ public partial class WaveParticles : Node
     {
         ShoreSamplingVersion++;
         JoinTask();
+        _hasPublishedSnapshot = false;
         SetOffshoreRise(offshoreRiseMeters);
         _solver.Start(windDirection, bed, offshoreRiseMeters);
         _initialHeading = windDirection.Normalized();
@@ -68,6 +70,7 @@ public partial class WaveParticles : Node
         _nextPopulation = WaveParticlesSolver.Population.Continue;
         _times = new Vector2(0.0f, WaveParticlesSolver.StepSeconds);
         _gain = Strength * FairGain;
+        _hasPublishedSnapshot = true;
     }
 
     public override void _ExitTree()
@@ -89,6 +92,7 @@ public partial class WaveParticles : Node
 
     public void UpdateField(float clock, Vector2 weather, float tideLevel = 0f)
     {
+        RequirePublishedSnapshot();
         if (!float.IsFinite(tideLevel)) throw new ArgumentOutOfRangeException(nameof(tideLevel));
         if (!(clock >= _lastClock && float.IsFinite(clock)))
             throw new InvalidOperationException("Wave particle time must advance monotonically.");
@@ -108,11 +112,15 @@ public partial class WaveParticles : Node
         _settled = false;
         float seaGain = _airVelocity.HasValue ? FairGain : Mathf.Lerp(FairGain, StormGain, weather.X);
         _gain = Strength * seaGain * (1.0f - weather.Y);
-        if (delta == 0) return;
+        if (delta > 0) AdvanceSnapshots(clock, delta, weather, tideLevel);
+    }
+
+    private void AdvanceSnapshots(float clock, float delta, Vector2 weather, float tideLevel)
+    {
         // Keep only a bounded gap if rendering stalls while a worker owns the next field.
         _elapsed = Mathf.Min(_elapsed + delta, _visibleStep + MaxStepsPerSnapshot * WaveParticlesSolver.StepSeconds);
         PresentReadySnapshot();
-        if (_task == NoTask)
+        if (_pendingSnapshot == null)
             QueueNext(weather, Mathf.Max(delta, _elapsed - _visibleStep), tideLevel);
         _fraction = Mathf.Min(1.0f, _elapsed / _visibleStep);
         _times = new Vector2(clock - _elapsed, clock - _elapsed + _visibleStep);
@@ -120,8 +128,7 @@ public partial class WaveParticles : Node
 
     private void PresentReadySnapshot()
     {
-        if (_task == NoTask || !WorkerThreadPool.IsTaskCompleted(_task))
-            return;
+        if (_pendingSnapshot?.IsCompleted != true) return;
         if (_discardPending)
         {
             JoinTask();
@@ -130,8 +137,10 @@ public partial class WaveParticles : Node
         else if (_elapsed >= _visibleStep)
         {
             JoinTask();
+            _hasPublishedSnapshot = false;
             _solver.Field.PublishSnapshot();
             _solver.Field.Upload();
+            _hasPublishedSnapshot = true;
             _elapsed -= _visibleStep;
             _visibleStep = _queuedStep;
         }
@@ -155,13 +164,13 @@ public partial class WaveParticles : Node
         _queuedStep = steps * WaveParticlesSolver.StepSeconds;
         float rise = _offshoreRiseMeters;
         var barriers = _barriers;
-        var advance = Callable.From(() => _solver.PrepareSteps(weather, population, heading, windGain, steps, rise, barriers, tideLevel));
-        _task = WorkerThreadPool.AddTask(advance, false, "Coastal wave particles");
+        _pendingSnapshot = Task.Run(() => _solver.PrepareSteps(weather, population, heading, windGain, steps, rise, barriers, tideLevel));
         _nextPopulation = WaveParticlesSolver.Population.Continue;
     }
 
     internal void SeekVoyageClock(float clock)
     {
+        RequirePublishedSnapshot();
         Settle();
         _lastClock = clock;
         _times = new Vector2(clock, clock + WaveParticlesSolver.StepSeconds);
@@ -173,7 +182,7 @@ public partial class WaveParticles : Node
         {
             _solver.Field.ClearVisible();
             _solver.Field.Upload();
-            _discardPending = _task != NoTask;
+            _discardPending = _pendingSnapshot != null;
             _nextPopulation = WaveParticlesSolver.Population.ReformAfterCalm;
             _settled = true;
         }
@@ -189,17 +198,25 @@ public partial class WaveParticles : Node
 
     private void JoinTask()
     {
-        if (_task != NoTask)
+        var snapshot = _pendingSnapshot;
+        if (snapshot == null) return;
+        _pendingSnapshot = null;
+        try { snapshot.GetAwaiter().GetResult(); }
+        finally
         {
-            var result = WorkerThreadPool.WaitForTaskCompletion(_task);
-            if (result != Error.Ok)
-                throw new InvalidOperationException("Could not join the particle wave field task.");
-            _task = NoTask;
+            if (!snapshot.IsCompletedSuccessfully) _hasPublishedSnapshot = false;
         }
+    }
+
+    private void RequirePublishedSnapshot()
+    {
+        if (!_hasPublishedSnapshot)
+            throw new InvalidOperationException("The coastal particles require a successfully published snapshot.");
     }
 
     public void BindTo(ShaderMaterial material)
     {
+        RequirePublishedSnapshot();
         if (material.GetShaderParameter(Uniform.CoastalBed).AsGodotObject() != _solver.Bed.Texture)
         {
             material.SetShaderParameter(Uniform.CoastalBed, Bed.Texture);
@@ -213,9 +230,13 @@ public partial class WaveParticles : Node
 
     public float HeightAt(Vector2 coastXz)
     {
+        RequirePublishedSnapshot();
         return _gain * _solver.Field.HeightAt(coastXz, _fraction);
     }
 
-    internal int DrawBreakers(MultiMesh ribbons, CrestFrontField foam, Vector2 eye, float coverage) =>
-        _solver.Field.DrawBreakers(ribbons, foam, eye, _fraction, coverage * _gain / FairGain);
+    internal int DrawBreakers(MultiMesh ribbons, CrestFrontField foam, Vector2 eye, float coverage)
+    {
+        RequirePublishedSnapshot();
+        return _solver.Field.DrawBreakers(ribbons, foam, eye, _fraction, coverage * _gain / FairGain);
+    }
 }

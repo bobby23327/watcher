@@ -187,7 +187,11 @@ public partial class Surf : MultiMeshInstance3D
         return froxel ? environment.VolumetricFogLength : 0;
     }
 
-    internal void SuspendMist() => _mist?.Suspend();
+    internal void SuspendCoastalEffects()
+    {
+        _mist?.Suspend();
+        _overtopping?.Clear();
+    }
 
     private Vector2 LocalXz(Vector3 world)
     {

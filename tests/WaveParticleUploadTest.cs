@@ -16,10 +16,52 @@ public partial class WaveParticleUploadTest : AsyncSceneTest
 
     protected override Task RunTest()
     {
-        if (Array.IndexOf(OS.GetCmdlineUserArgs(), "--allocations") >= 0) MeasureUploads();
+        var args = OS.GetCmdlineUserArgs();
+        if (Array.IndexOf(args, "--worker-failure") >= 0) VerifyWorkerFailure();
+        else if (Array.IndexOf(args, "--allocations") >= 0) MeasureUploads();
         else VerifyTexture();
         Quit();
         return Task.CompletedTask;
+    }
+
+    private void VerifyWorkerFailure()
+    {
+        var sea = OceanWaterline.Ocean.Instantiate<Ocean>();
+        Root.AddChild(sea);
+        sea.SetProcess(false);
+        var waves = sea.GetNode<WaveParticles>("WaveParticles");
+        var bed = waves.Bed;
+        var solver = ReadPrivateField<WaveParticlesSolver>(waves, "_solver");
+        var earlier = ReadPrivateField<float[]>(solver.Field, "_previous");
+        var later = ReadPrivateField<float[]>(solver.Field, "_next");
+        var rays = ReadPrivateField<WaveParticlesRay[]>(solver, "_rays");
+        rays[3].Center = new(float.NaN, 0f);
+        float tick = WaveParticlesSolver.StepSeconds;
+        waves.UpdateField(tick, Vector2.Zero);
+        Task.WhenAny(ReadPrivateField<Task>(waves, "_pendingSnapshot")).GetAwaiter().GetResult();
+        ExpectFailure<ArgumentOutOfRangeException>(() => waves.UpdateField(2f * tick, Vector2.Zero));
+        if (!ReferenceEquals(earlier, ReadPrivateField<float[]>(solver.Field, "_previous")) ||
+            !ReferenceEquals(later, ReadPrivateField<float[]>(solver.Field, "_next")))
+            throw new InvalidDataException("A failed wave worker replaced one of the published grids.");
+        using var material = new ShaderMaterial();
+        ExpectFailure<InvalidOperationException>(() => waves.HeightAt(Vector2.Zero));
+        ExpectFailure<InvalidOperationException>(() => waves.BindTo(material));
+        waves.Setup(Vector2.Right, bed, 0f);
+        if (!float.IsFinite(waves.HeightAt(Vector2.Zero)))
+            throw new InvalidDataException("Reinitialization failed to restore the coastal particle field.");
+        sea.Free();
+        GD.Print("Coastal wave worker exception propagated without swapping published grids; reinitialization passed.");
+    }
+
+    private static T ReadPrivateField<T>(object owner, string name) where T : class =>
+        owner.GetType().GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)?.GetValue(owner) as T
+        ?? throw new MissingFieldException(owner.GetType().Name, name);
+
+    private static void ExpectFailure<T>(Action attempt) where T : Exception
+    {
+        try { attempt(); }
+        catch (T) { return; }
+        throw new InvalidOperationException($"Expected {typeof(T).Name}.");
     }
 
     private static void MeasureUploads()

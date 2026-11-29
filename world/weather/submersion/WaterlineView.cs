@@ -213,8 +213,9 @@ public partial class WaterlineView : CanvasLayer
         if (_optics == null) return;
         var (direction, energy) = CoastalWaterOptics.RefractedSun(_air.Sun);
         float waveSeconds = _sea.VoyageWaveSeconds;
-        _optics.Publish(new(water.GetRid(), medium, eyeDepth, direction, energy, waveSeconds));
-        _motes.Observe(camera.GlobalPosition, eyeDepth, waveSeconds, energy);
+        var voyageOrigin = _sea.VoyageOriginOffset;
+        _optics.Publish(new(water.GetRid(), medium, eyeDepth, direction, energy, waveSeconds, voyageOrigin));
+        _motes.Observe(camera.GlobalPosition, eyeDepth, waveSeconds, energy, voyageOrigin);
     }
 
     private Compositor WaterCompositor(Compositor inherited, Rid environment)

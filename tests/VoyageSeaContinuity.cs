@@ -1,5 +1,6 @@
 using Godot;
 using System;
+using System.Linq;
 using System.Threading.Tasks;
 
 public partial class VoyageSeaContinuity : AsyncSceneTest
@@ -24,13 +25,17 @@ public partial class VoyageSeaContinuity : AsyncSceneTest
         observer.MakeCurrent();
         sea.SetProcess(false);
         sea.EnableVoyage();
+        var chart = VoyageChart.Load();
+        sea.ConfigureVoyageSoundings(chart.DepthAt);
         sea.SetTideLevel(0.3f);
         sea.RestoreVoyageWaveTime(ReferenceWaveSeconds);
         sea._Process(0);
         CheckOpenWater(sea);
+        CheckVoyageSoundings(sea, chart, Vector2.Zero);
         if (RenderingServer.GetRenderingDevice() != null)
             await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
         CheckRebase(station, observer, sea);
+        CheckVoyageSoundings(sea, chart, Shift);
         await CheckOffshoreDetail(station, sea, observer);
         observer.Free();
         station.Free();
@@ -147,6 +152,29 @@ public partial class VoyageSeaContinuity : AsyncSceneTest
         observer.Position = EnginePoint(-Shift, 3f);
         sea._Process(0);
         Require(sea.GetNode<Surf>("Surf").Visible, "Returning to the main coast did not restore its spray.");
+    }
+
+    private static void CheckVoyageSoundings(Ocean sea, VoyageChart chart, Vector2 origin)
+    {
+        var home = chart.HomeBerth.Boat;
+        var localHome = sea.ToCoastXZ(new Vector2(home.X, home.Z) - origin);
+        Near(sea.SampleWadingColumn(localHome).Bed, -sea.TerrainSurvey.ShoreProfile(localHome, 0f).Depth);
+        var kittiwake = chart.Coasts.Single(coast => coast.Id == "kittiwake");
+        Require(sea.MeanVoyageDepthAt(kittiwake.Center - origin) < 0f, "A dry remote island was treated as sea.");
+        foreach (var berth in chart.Berths)
+        {
+            if (berth.Id == chart.HomeBerth.Id) continue;
+            var chartPoint = new Vector2(berth.Boat.X, berth.Boat.Z);
+            float depth = chart.DepthAt(chartPoint);
+            Require(float.IsFinite(depth), $"The {berth.Id} berth is outside its chart sounding.");
+            var point = chartPoint - origin;
+            var coast = sea.ToCoastXZ(point);
+            Require(!sea.TerrainSurvey.Bounds.HasPoint(coast), $"The {berth.Id} berth is not outside the home survey.");
+            float bed = sea.SampleWadingColumn(coast).Bed;
+            Require(Mathf.Abs(bed + depth) < ToleranceMeters,
+                $"Pressure water at {berth.Id} used bed {bed:F3} m, expected {-depth:F3} m.");
+            Near(sea.MeanVoyageDepthAt(point), depth + sea.TideLevel);
+        }
     }
 
     private static Vector3 EnginePoint(Vector2 horizontal, float height) => new(horizontal.X, height, horizontal.Y);

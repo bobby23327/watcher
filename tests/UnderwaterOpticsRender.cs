@@ -28,6 +28,7 @@ public partial class UnderwaterOpticsRender : AsyncSceneTest
 
         await CheckViewRebinding();
         await CheckScattering(effect, water, medium, toSun);
+        await CheckVoyageRebase(effect, water, medium, toSun);
         await CheckContrast();
         await CheckDepthAndHorizon(effect, water, medium);
 
@@ -74,6 +75,27 @@ public partial class UnderwaterOpticsRender : AsyncSceneTest
         if (Mathf.Abs(sunward.B - advanced.B) < ambient.B * 0.12f)
             throw new InvalidOperationException("The scattering pattern must move with the wave clock at a fixed camera pose.");
         effect.Publish(new(water.GetRid(), medium, EyeDepth, toSun, 0f));
+    }
+
+    private async Task CheckVoyageRebase(UnderwaterOpticsEffect effect, Godot.Environment water,
+        CoastalWaterOptics.Medium medium, Vector3 toSun)
+    {
+        const float ReadbackTolerance = 0.001f;
+        var origin = _eye.Position;
+        var target = origin + toSun;
+        var step = new Vector3(VoyageChart.SectorMeters, 0f, 0f);
+        var frame = new UnderwaterOpticsEffect.WaterFrame(water.GetRid(), medium, EyeDepth, toSun, 1f);
+        effect.Publish(frame);
+        var before = await Sample(target);
+        _eye.Position = origin - step;
+        var engineOnly = await Sample(target - step);
+        effect.Publish(frame with { VoyageOriginOffset = new(step.X, step.Z) });
+        var rebased = await Sample(target - step);
+        _eye.Position = origin;
+        effect.Publish(frame with { SunEnergy = 0f });
+        GD.Print($"Underwater blue before / engine-only shift / chart rebase: {before.B:F4} / {engineOnly.B:F4} / {rebased.B:F4}.");
+        if (Mathf.Abs(before.B - engineOnly.B) <= ReadbackTolerance || Mathf.Abs(before.B - rebased.B) > ReadbackTolerance)
+            throw new InvalidOperationException("The underwater light pattern did not stay fixed at the chart position.");
     }
 
     private async Task CheckContrast()
