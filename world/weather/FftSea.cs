@@ -510,10 +510,13 @@ public partial class FftSea : Node
         _forcingTarget = target;
     }
 
+    internal static bool SupportsClock(float clock) =>
+        float.IsFinite(clock) && clock >= 0f && clock < int.MaxValue / SnapshotHz - 1f;
+
     private void ValidateUpdate(float clock, Vector2 weather)
     {
         RequirePublishedPair();
-        if (!(float.IsFinite(clock) && clock >= 0.0f && clock < int.MaxValue / SnapshotHz - 1.0f))
+        if (!SupportsClock(clock))
             throw new ArgumentOutOfRangeException(nameof(clock));
         if (!(weather.IsFinite() && weather == weather.Clamp(Vector2.Zero, Vector2.One)))
             throw new InvalidOperationException("Weather weights must lie in [0, 1].");

@@ -188,10 +188,12 @@ public partial class Ocean
         return MeanDepthAt(engineXZ);
     }
 
+    internal static bool SupportsVoyageWaveTime(float seconds) => FftSea.SupportsClock(seconds);
+
     internal void RestoreVoyageWaveTime(float seconds)
     {
         RequireVoyage();
-        if (!float.IsFinite(seconds) || seconds < 0f || seconds >= int.MaxValue / FftSea.SnapshotHz - 1f)
+        if (!SupportsVoyageWaveTime(seconds))
             throw new ArgumentOutOfRangeException(nameof(seconds));
         ClearSpecialWaves();
         _waveClock = seconds;

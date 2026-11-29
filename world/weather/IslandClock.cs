@@ -119,9 +119,11 @@ public partial class IslandClock : Node
         return minute;
     }
 
+    internal static bool SupportsPlaybackSeconds(double seconds) => seconds >= 0d && float.IsFinite((float)seconds);
+
     internal void RestoreVoyageClock(double hour, double playbackSeconds, IslandTime? story = null)
     {
-        if (!double.IsFinite(playbackSeconds) || playbackSeconds < 0d)
+        if (!SupportsPlaybackSeconds(playbackSeconds))
             throw new ArgumentOutOfRangeException(nameof(playbackSeconds));
         if (!IsSolarHour(hour)) throw new ArgumentOutOfRangeException(nameof(hour));
         ResetTimeHolds();
