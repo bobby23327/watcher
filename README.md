@@ -42,6 +42,7 @@ Debug 构建按 **Esc 下方的反引号键**打开控制台，Esc 菜单也有�
 
 ## 开发入口
 
+- [游戏设计文档（GDD）](docs/gdd/README.md)汇总核心体验、关卡、系统架构与各模块设计。
 - 开始修改前，阅读 [仓库工程规范](AGENTS.md)。
 - [整岛组合场景](world/watch_station.tscn)可直接实例化到后续玩法场景。设备标识与海面采样见[巡视与站点](docs/guides/runtime.md)。
 - 导入、构建与测试见[构建与验证](docs/validation.md)。按改动查其他模块与任务记录，进入[项目文档库](docs/README.md)。
