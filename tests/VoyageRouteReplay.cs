@@ -379,7 +379,11 @@ public partial class VoyageRouteReplay : Node
         var elapsed = 0f;
         while (BoatPoint().DistanceTo(target) > arrival)
         {
-            if (elapsed > timeout) throw new TimeoutException($"{label}: {BoatPoint()} could not approach {target}.");
+            if (elapsed > timeout)
+            {
+                PrintLeg(label + "_timeout", elapsed);
+                throw new TimeoutException($"{label}: {BoatPoint()} could not approach {target}.");
+            }
             DriveInput(ControlToward(target, arrival));
             await NextFrame();
             elapsed += (float)_game.GetProcessDeltaTime();

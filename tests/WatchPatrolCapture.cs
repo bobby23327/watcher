@@ -1,5 +1,6 @@
 using Godot;
 using System;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
@@ -8,6 +9,8 @@ public partial class WatchPatrolCapture : WatchStartupTest
 {
     private const float CaptureHour = 14.5f, ReviewFov = 74f, TideHeight = 0f;
     private const int WarmupFrames = 24;
+    private const string NeedlePath = "Instruments/CalibrationNeedle";
+    private static readonly TimeSpan LandmarkTimeout = TimeSpan.FromSeconds(90);
     private Camera3D _camera;
     private string _output;
     private readonly record struct View(string Name, Vector3 Eye, Vector3 Target);
@@ -31,12 +34,28 @@ public partial class WatchPatrolCapture : WatchStartupTest
         {
             PrepareCamera();
             foreach (var view in CoastalViews) await Capture(view);
+            await WaitForLandmarks(args[0] == "after");
             await CaptureLandmarks();
             if (args[0] == "after") await CaptureBridge();
             GD.Print($"Production F5 capture {Game.SceneFilePath}: {_output}");
         }
         finally { await ClosePatrol(); }
         Quit();
+    }
+
+    private async Task WaitForLandmarks(bool captureBridge)
+    {
+        if (Station.Beacon == null)
+            Require(Station.RequestFacility(WindowStationRegions.SummitPath), "Cannot request the summit for capture.");
+        if (captureBridge && !Station.HasNode(NeedlePath))
+            Require(Station.RequestFacility(WindowStationRegions.InstrumentsPath), "Cannot request the instruments for capture.");
+
+        var wait = Stopwatch.StartNew();
+        while (Station.Beacon == null || (captureBridge && !Station.HasNode(NeedlePath)))
+        {
+            if (wait.Elapsed >= LandmarkTimeout) throw new TimeoutException("The requested landmark regions did not stream for capture.");
+            await ToSignal(this, SignalName.ProcessFrame);
+        }
     }
 
     private async Task CaptureLandmarks()
@@ -60,7 +79,7 @@ public partial class WatchPatrolCapture : WatchStartupTest
         var eye = crossing.GlobalPosition + Vector3.Up * 1.62f;
         var lamp = Station.RequireFixture<LighthouseBeacon>("lighthouse_beacon").GlobalPosition;
         await Capture(new("bridge-tower", eye, eye.Lerp(lamp, 0.6f) - Vector3.Up * 13f));
-        var needle = Station.GetNode<Node3D>("Instruments/CalibrationNeedle");
+        var needle = Station.GetNode<Node3D>(NeedlePath);
         await Capture(new("bridge-needle", eye, needle.GlobalPosition + Vector3.Up * 7f));
         _camera.Fov = 64f;
         await Capture(new("cliff-oblique", new(-101, 14, 116), new(-42, 50, -1)));

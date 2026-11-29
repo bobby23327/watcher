@@ -14,6 +14,7 @@ public partial class WatchWindowPatrol : WatchStartupTest
     private enum FloorSurvey { FollowElevation, FollowInteriorRamp }
     private Godot.Collections.Dictionary _layout;
     private Node3D _island;
+    private RouteCameraEvidence _routeEvidence;
     private int _ticks, _airborne, _longestAirborne;
 
     protected override async Task RunTest()
@@ -24,8 +25,12 @@ public partial class WatchWindowPatrol : WatchStartupTest
         try
         {
             await CheckArrival();
+            using var evidence = RouteCameraEvidence.Open(Game);
+            _routeEvidence = evidence;
+            await CaptureRoute("harbour-start");
             if (args[0] == "tower") await WalkToLantern();
             else await WalkAcross(args[0] == "stations");
+            await CaptureRoute(args[0] + "-end");
             GD.Print($"F5 {args[0]} passed from {Game.Start.GlobalPosition} to {Player.GlobalPosition}, " +
                 $"{Seconds(_ticks):F2}s walked, longest unsupported {Seconds(_longestAirborne):F3}s.");
         }
@@ -66,7 +71,10 @@ public partial class WatchWindowPatrol : WatchStartupTest
         Require(fork >= 0, "The mountain route has no junction on the port road.");
         foreach (var point in main.Take(fork + 1)) await WalkTo(_island.ToGlobal(point));
         for (int i = 0; i < stairs.Length; i++)
+        {
             await WalkTo(_island.ToGlobal(stairs[i]), i < mountain.Length ? FloorSurvey.FollowElevation : FloorSurvey.FollowInteriorRamp);
+            if (i == mountain.Length - 1) await CaptureRoute("tower-approach");
+        }
         var room = Station.GetNode<Node3D>("LighthouseSite/Quarters/LanternControls");
         var beacon = Station.RequireFixture<LighthouseBeacon>("lighthouse_beacon");
         var feet = room.ToLocal(Player.GlobalPosition);
@@ -80,9 +88,11 @@ public partial class WatchWindowPatrol : WatchStartupTest
     private async Task WalkAcross(bool inspectStations)
     {
         var main = Route("route");
+        int bridge = _layout["bridge_index"].AsInt32();
         for (int i = 0; i < main.Length; i++)
         {
             await WalkTo(_island.ToGlobal(main[i]));
+            if (i == bridge || i == bridge + 1) await CaptureRoute(i == bridge ? "bridge-entry" : "bridge-exit");
             if (inspectStations) await InspectFrom(i, main[i]);
         }
         if (!inspectStations) await WalkCave();
@@ -91,9 +101,14 @@ public partial class WatchWindowPatrol : WatchStartupTest
     private async Task WalkCave()
     {
         var cave = Route("cave_route");
-        foreach (var point in cave) await WalkTo(_island.ToGlobal(point));
+        var lowest = cave.MinBy(waypoint => waypoint.Y);
+        foreach (var point in cave)
+        {
+            await WalkTo(_island.ToGlobal(point));
+            if (point == lowest) await CaptureRoute("cave-low-tide");
+        }
         Input.ActionRelease(Forward);
-        var sill = _island.ToGlobal(cave.MinBy(waypoint => waypoint.Y));
+        var sill = _island.ToGlobal(lowest);
         float low = Station.SeaHeightAt(new(sill.X, sill.Z));
         Require(low < sill.Y, $"The cave sill at {sill.Y:F2}m is underwater at low tide, sea {low:F2}m.");
         Station.Ocean.Sea.SetTideLevel(HighTide);
@@ -147,6 +162,7 @@ public partial class WatchWindowPatrol : WatchStartupTest
         string initial = readout.Text;
         await TapBenchKey();
         Require(readout.Visible && readout.Text != initial, $"B delivered no response at {stop.Fixture}.");
+        await CaptureRoute(stop.Fixture);
         GD.Print($"Operated {stop.Fixture} from {Player.GlobalPosition}: {readout.Text}, fixture {fixture.GlobalPosition}.");
     }
 
@@ -163,6 +179,13 @@ public partial class WatchWindowPatrol : WatchStartupTest
     }
 
     private Vector3[] Route(string name) => _layout[name].AsVector3Array();
+    private Task CaptureRoute(string label)
+    {
+        if (_routeEvidence == null) return Task.CompletedTask;
+        Input.ActionRelease(Forward);
+        return _routeEvidence.Checkpoint(label);
+    }
+
     private static float XzDistance(Vector3 a, Vector3 b) => (a - b).Slide(Vector3.Up).Length();
     private static float Seconds(int ticks) => (float)ticks / Engine.PhysicsTicksPerSecond;
 

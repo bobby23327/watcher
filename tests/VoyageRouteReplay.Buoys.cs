@@ -73,17 +73,24 @@ public partial class VoyageRouteReplay
         var point = new Vector2(berth.Boat.X, berth.Boat.Z);
         await AlignForBerth(berth, point);
         await ApproachBerthPoint(berth.Id + "_berth_approach", point, BerthApproach);
+        StartSampling();
         float elapsed = 0f;
         while (BoatPoint().DistanceTo(point) > BuoyReplayMooringRadius || Boat.VelocityXZ.Length() > BuoyReplayMooringSpeed)
         {
-            if (elapsed > DepartureTimeoutSeconds) throw new TimeoutException($"Cannot dock at {berth.Id} from {BoatPoint()}.");
+            if (elapsed > DepartureTimeoutSeconds)
+            {
+                PrintLeg(berth.Id + "_berth_stop_timeout", elapsed);
+                throw new TimeoutException($"Cannot dock at {berth.Id} from {BoatPoint()}.");
+            }
             var controls = ControlToward(point, BuoyReplayMooringRadius);
             float distance = BoatPoint().DistanceTo(point);
             DriveInput(distance <= BuoyReplayMooringRadius ? Vector2.Zero :
                 new Vector2(controls.X, Mathf.Sign(controls.Y) * Mathf.Min(Mathf.Abs(controls.Y), Mathf.Clamp(distance * 0.061f, 0.08f, 0.6f))));
             await NextFrame();
             elapsed += (float)_game.GetProcessDeltaTime();
+            RecordFrame();
         }
+        if (_frameMs.Count > 0) PrintLeg(berth.Id + "_berth_stop", elapsed);
         DriveInput(Vector2.Zero);
         await ReplayTie();
         if (Boat.Mooring != BoatMooring.Tied) throw new InvalidOperationException($"Could not moor at {berth.Id}.");

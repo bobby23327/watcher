@@ -7,7 +7,11 @@ public partial class WatchHarbourPassage : WatchStartupTest
 {
     private const string Use = "patrol_interact", Tie = "voyage_tie";
     private const float WaypointRadius = 4.5f, MooringRadius = 2.3f, MooringSpeed = 0.65f;
-    private const float BerthApproachDistance = 12f, MaximumLegSeconds = 100f;
+    private const float MaximumLegSeconds = 100f;
+    private const float CruiseSpeed = 4.5f, TurningSpeed = 2.1f, MinimumBerthSpeed = 0.8f, MaximumBerthSpeed = 2.2f;
+    private const float BerthSpeedPerMeter = 0.18f, MinimumAheadLever = 0.14f, BrakingLever = -0.30f;
+    private const float BrakingTolerance = 0.25f;
+    private const float FullRudderGain = 3f, TurnThresholdDegrees = 28f;
     private Vector2 _bridgeNear, _bridgeFar;
     private int _crossings, _ticks;
     private SurveyBoat Boat => Game.Voyage.Boat;
@@ -19,12 +23,17 @@ public partial class WatchHarbourPassage : WatchStartupTest
         {
             var channel = ReadChannel();
             Require(Station.SetWeatherPreset(WeatherPreset.DeadCalm) == Error.Ok, "Cannot select calm passage conditions.");
+            using var evidence = RouteCameraEvidence.Open(Game);
+            await ConfirmCamera(evidence, "quay");
             await BoardFromDock();
+            await ConfirmCamera(evidence, "helm-departure");
             foreach (var point in channel.Skip(1)) await DriveTo(Xz(point), false);
             Require(_crossings == 1, $"Outbound voyage crossed the bridge span {_crossings} times.");
+            await ConfirmCamera(evidence, "open-channel");
             foreach (var point in channel.Reverse().Skip(1)) await DriveTo(Xz(point), point == channel[0]);
             Require(_crossings == 2, $"Return voyage missed the bridge span. Crossings: {_crossings}.");
             await LandAtHome();
+            await ConfirmCamera(evidence, "quay-return");
             GD.Print($"F5 WATCH sailed the complete harbour channel twice in {(float)_ticks / Engine.PhysicsTicksPerSecond:F2}s; " +
                 $"bridge crossings {_crossings}, player ashore {Player.GlobalPosition}, berth {Game.Voyage.Chart.HomeBerth.Id}.");
         }
@@ -69,23 +78,36 @@ public partial class WatchHarbourPassage : WatchStartupTest
     {
         float arrival = mooring ? MooringRadius : WaypointRadius;
         int start = _ticks;
-        while (Xz(Boat.GlobalPosition).DistanceTo(target) > arrival)
+        while (true)
         {
             if (_ticks - start > MaximumLegSeconds * Engine.PhysicsTicksPerSecond)
                 throw new TimeoutException($"Boat stalled at {Boat.GlobalPosition}, target {target}, yaw {Boat.RotationDegrees.Y:F1}.");
             var delta = target - Xz(Boat.GlobalPosition);
-            float angle = Xz(-Boat.GlobalBasis.Z).AngleTo(delta);
-            VoyagePatrol.SetMovement(new(Mathf.Clamp(angle * 3f, -1f, 1f), -Throttle(angle, delta.Length(), mooring)));
+            bool inRange = delta.Length() <= arrival;
+            if (inRange && (!mooring || Boat.VelocityXZ.Length() <= MooringSpeed)) break;
+            VoyagePatrol.SetMovement(ChannelControl(delta, mooring, inRange));
             await Step();
         }
-        GD.Print($"Channel reached {target}, boat {Boat.GlobalPosition}, tick {_ticks}.");
+        GD.Print($"Channel reached {target}, boat {Boat.GlobalPosition}, speed {Boat.VelocityXZ.Length():F2}m/s, tick {_ticks}.");
     }
 
-    private static float Throttle(float angle, float distance, bool mooring)
+    private Vector2 ChannelControl(Vector2 offset, bool mooring, bool inRange)
     {
-        if (mooring && distance < BerthApproachDistance)
-            return Mathf.Clamp((distance - MooringRadius) * 0.06f, 0.07f, 0.45f);
-        return Mathf.Abs(angle) > Mathf.DegToRad(28) ? 0.68f : 0.9f;
+        if (inRange) return new(0f, -VoyagePatrol.LeverRate(Boat, BrakingLever));
+        float angle = Xz(-Boat.GlobalBasis.Z).AngleTo(offset);
+        float speed = ChannelSpeed(angle, offset.Length(), mooring);
+        float closingSpeed = Boat.VelocityXZ.Dot(offset.Normalized());
+        float lever = mooring && closingSpeed > speed + BrakingTolerance
+            ? BrakingLever : Mathf.Max(MinimumAheadLever, BoatDrive.ThrottleForSpeed(speed));
+        return new(Mathf.Clamp(angle * FullRudderGain, -1f, 1f), -VoyagePatrol.LeverRate(Boat, lever));
+    }
+
+    private static float ChannelSpeed(float angle, float distance, bool mooring)
+    {
+        float speed = Mathf.Abs(angle) > Mathf.DegToRad(TurnThresholdDegrees) ? TurningSpeed : CruiseSpeed;
+        if (mooring)
+            speed = Mathf.Min(speed, Mathf.Clamp((distance - MooringRadius) * BerthSpeedPerMeter, MinimumBerthSpeed, MaximumBerthSpeed));
+        return speed;
     }
 
     private async Task Step()
@@ -117,4 +139,6 @@ public partial class WatchHarbourPassage : WatchStartupTest
     }
 
     private static Vector2 Xz(Vector3 point) => new(point.X, point.Z);
+    private static Task ConfirmCamera(RouteCameraEvidence evidence, string label) =>
+        evidence?.Checkpoint(label) ?? Task.CompletedTask;
 }

@@ -276,7 +276,9 @@ public partial class VoyagePatrol : AsyncSceneTest
         await SampleSeatedFrames();
         TogglePatrolMenu();
         var start = Voyage.Boat.GlobalTransform;
-        Require(Paused && _game.GetNode<CanvasLayer>("PatrolBreak").Visible, "The patrol menu must pause a coasting hull.");
+        Require(Paused, "The patrol menu must pause a coasting hull before capturing the backdrop.");
+        var pauseMenu = _game.GetNode<CanvasLayer>("PatrolBreak");
+        await WaitFor(() => pauseMenu.Visible, "The patrol menu did not appear after capturing the backdrop.");
         await SampleSeatedFrames();
         Require(Voyage.Boat.GlobalTransform.IsEqualApprox(start), "The coasting hull moved in the pause menu.");
         TogglePatrolMenu();

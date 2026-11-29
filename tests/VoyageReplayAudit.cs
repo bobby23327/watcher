@@ -9,7 +9,7 @@ internal sealed partial class VoyageReplayAudit : IDisposable
 {
     private const int ScenePriority = 100_000;
     private const double SecondsToMilliseconds = 1000d;
-    private const string Columns = "wall_ms,root_gpu_ms,physics_steps,active_bodies,collision_pairs,main_alloc_bytes,total_alloc_bytes,gc_pause_ms,gen0,gen1,gen2,waterline_visible,spray_emitting,reflection_atlases,render_wall_ms,root_render_cpu_ms,pipeline_draws,pipeline_surfaces,pipeline_canvas,audio_active,audio_virtual,audio_peak,audio_dropped,audio_evicted";
+    private const string Columns = "wall_ms,root_gpu_ms,physics_steps,active_bodies,collision_pairs,main_alloc_bytes,total_alloc_bytes,gc_pause_ms,gen0,gen1,gen2,waterline_visible,spray_emitting,reflection_atlases,render_wall_ms,root_render_cpu_ms,pipeline_draws,pipeline_surfaces,pipeline_canvas,audio_active,audio_virtual,audio_peak,audio_dropped,audio_evicted,unix_ms,render_video_bytes,render_texture_bytes,render_buffer_bytes,gc_heap_at_last_collection_bytes";
     private readonly List<(string Name, Span Time)> _spans = new();
     private readonly StringBuilder _rows = new();
     private readonly CanvasLayer _waterline;
@@ -147,6 +147,7 @@ internal sealed partial class VoyageReplayAudit : IDisposable
         AppendRender(viewport);
         _rows.Append(CultureInfo.InvariantCulture,
             $",{_voices.ActiveCount},{_voices.VirtualCount},{_voices.Peak},{_voices.Dropped},{_voices.Evicted}");
+        AppendMemoryCounters();
         foreach (var (_, span) in _spans)
         {
             var (milliseconds, bytes) = span.Take();
@@ -158,6 +159,16 @@ internal sealed partial class VoyageReplayAudit : IDisposable
         _lastAllocated = allocated;
         _lastTotalAllocated = totalAllocated;
         _lastGcPause = gcPause;
+    }
+
+    private void AppendMemoryCounters()
+    {
+        double video = Performance.GetMonitor(Performance.Monitor.RenderVideoMemUsed);
+        double textures = Performance.GetMonitor(Performance.Monitor.RenderTextureMemUsed);
+        double buffers = Performance.GetMonitor(Performance.Monitor.RenderBufferMemUsed);
+        long heap = GC.GetGCMemoryInfo().HeapSizeBytes;
+        _rows.Append(CultureInfo.InvariantCulture,
+            $",{DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()},{video:F0},{textures:F0},{buffers:F0},{heap}");
     }
 
     private void AppendRender(Rid viewport)

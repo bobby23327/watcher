@@ -12,6 +12,7 @@ var capture: SubViewport
 var full_capture: SubViewport
 var sea: Node
 var live_sea: bool
+var samples: FileAccess
 
 func _initialize() -> void:
 	call_deferred("run")
@@ -21,6 +22,7 @@ func run() -> void:
 		push_error("Waterline timing requires a graphics device.")
 		quit(1)
 		return
+	if not open_samples(): return
 	set_up()
 	for frame in 8: await RenderingServer.frame_post_draw
 	print("GPU ", RenderingServer.get_video_adapter_name(), ", target ", root.get_texture().get_size(),
@@ -33,10 +35,25 @@ func run() -> void:
 	await measure("surfacing", -1.2, 48, 0)
 	await measure("repeated crossings", 0.0, 144, 0, Motion.CROSSINGS)
 	await measure("air after swim", -1.2, 36, 16)
+	if samples != null: samples.close()
 	game.queue_free()
 	await game.tree_exited
 	await process_frame
 	quit()
+
+func open_samples() -> bool:
+	for argument in OS.get_cmdline_user_args():
+		if not argument.begins_with("--samples="): continue
+		samples = FileAccess.open(argument.trim_prefix("--samples="), FileAccess.WRITE)
+		if samples == null:
+			push_error("Cannot open waterline samples: %s." % error_string(FileAccess.get_open_error()))
+			quit(1)
+			return false
+		samples.store_csv_line(PackedStringArray(["stage", "frame", "unix_ms", "wall_ms", "depth_m",
+				"angle_rad", "root_gpu_ms", "split_gpu_ms", "full_gpu_ms", "render_video_bytes",
+				"render_texture_bytes", "render_buffer_bytes"]))
+		break
+	return true
 
 func set_up() -> void:
 	game = load("res://game/main.tscn").instantiate()
@@ -91,11 +108,23 @@ func measure(stage: String, depth: float, count: int, warmup: int, motion: Motio
 			water_gpu.append(RenderingServer.viewport_get_measured_render_time_gpu(capture.get_viewport_rid()) if active else 0.0)
 			var full := full_capture != null and full_capture.render_target_update_mode != SubViewport.UPDATE_DISABLED
 			full_gpu.append(RenderingServer.viewport_get_measured_render_time_gpu(full_capture.get_viewport_rid()) if full else 0.0)
+			if samples != null:
+				store_sample(stage, frame - warmup, immersion, angle,
+						Vector4(wall.back(), air_gpu.back(), water_gpu.back(), full_gpu.back()))
 		previous = now
 	var first := wall[0]
 	print(stage, ": first ", snappedf(first, 0.01), " ms, median/P95/max ms ", percentiles(wall),
 			", main GPU ", percentiles(air_gpu), ", split GPU ", percentiles(water_gpu), ", full GPU ", percentiles(full_gpu),
 			", split target ", capture.size, ", full target ", full_capture.size if full_capture != null else Vector2i.ZERO)
+
+func store_sample(stage: String, frame: int, depth: float, angle: float, timing: Vector4) -> void:
+	var unix_ms := int(Time.get_unix_time_from_system() * 1000.0)
+	var video := int(Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED))
+	var textures := int(Performance.get_monitor(Performance.RENDER_TEXTURE_MEM_USED))
+	var buffers := int(Performance.get_monitor(Performance.RENDER_BUFFER_MEM_USED))
+	samples.store_csv_line(PackedStringArray([stage, str(frame), str(unix_ms), "%.3f" % timing.x,
+			"%.5f" % depth, "%.5f" % angle, "%.3f" % timing.y, "%.3f" % timing.z, "%.3f" % timing.w,
+			str(video), str(textures), str(buffers)]))
 
 func percentiles(samples: Array[float]) -> Vector3:
 	samples.sort()
