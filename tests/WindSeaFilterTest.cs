@@ -38,7 +38,7 @@ public partial class WindSeaFilterTest : AsyncSceneTest
         WindFace measure_face(vec2 parcel) {
             float amplitude = wind_ripple_amplitude(wind_speed_mps, ripple_gain, anomaly);
             if (measurement == VOYAGE_FACE) {
-                vec4 grain = sample_voyage_wind_grain(parcel, HEADING, WAVE_CLOCK);
+                vec4 grain = sample_voyage_wind_grain(parcel, HEADING, WAVE_CLOCK, mat2(pixel_m));
                 return voyage_wind_face(grain, voyage_wind_detail_weight(VOYAGE_RANGE_M),
                         storm, amplitude, 1.0, vec2(exposure));
             }

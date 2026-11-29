@@ -152,8 +152,10 @@ float voyage_wind_detail_weight(float range_m) {
 	return 1.0 - smoothstep(VOYAGE_RIPPLE_FADE_M.x, VOYAGE_RIPPLE_FADE_M.y, range_m);
 }
 
-vec4 sample_voyage_wind_grain(vec2 parcel, vec2 heading, float clock) {
-	return texture(wind_sea_detail, parcel * 0.56 - heading * (clock * 0.042));
+vec4 sample_voyage_wind_grain(vec2 parcel, vec2 heading, float clock, mat2 gradient) {
+	const float WIND_GRAIN_UV_PER_M = 0.56;
+	vec2 uv = parcel * WIND_GRAIN_UV_PER_M - heading * (clock * 0.042);
+	return textureGrad(wind_sea_detail, uv, gradient[0] * WIND_GRAIN_UV_PER_M, gradient[1] * WIND_GRAIN_UV_PER_M);
 }
 
 WindFace voyage_wind_face(vec4 grain, float resolved, float storm, float amplitude, float heading_blend, vec2 exposure) {

@@ -27,7 +27,7 @@
 
 海面网格连续跟随当前镜头，顶点在海图坐标采样四带波形。水丘过渡段从岸台网格的外缘开始，格距按水平距离线性加宽，让中距离的风浪位移平滑减弱。渲染与水线查询共用同一套顶点布局。[网格布局](../../world/weather/OceanSurfaceGrid.cs) · [定浪钟前后飞行回归](../../tests/OceanSurfaceGridTest.cs)
 
-深水着色从同一组 FFT 快照补回网格滤掉、屏幕仍能分辨的坡度。片元将相邻视线投到局部水平面，得到随镜头连续变化的像素覆盖范围，用于过滤坡度和白沫细纹。高斯权重逐渐把无法分辨的坡度能量并入 GGX 粗糙度。FFT 图集将两个高度坡度放在同一像素，每个频带只需读取前后两张快照各一次。异常静海关闭坡度补偿。[海面着色](../../world/weather/ocean.gdshader) · [坡度过滤](../../world/weather/offshore_fft_optics.gdshaderinc) · [FFT 图集](../../world/weather/FftSeaSpectrum.cs)
+常规深水的片元按海图波形源坐标重采 FFT 快照。浪峰高度、曲率和挤压驱动白沫与薄峰透光，反射使用按像素过滤的谱坡度。片元将相邻视线投到局部水平面，并在掠视浪侧时根据波面坡度扩大像素覆盖范围。白沫和风纹按该范围采样，像素内无法分辨的坡度方差并入微表面粗糙度。冻结浪钟的 D3D12 回归在同一海图点比较连续帧亮度，分别检查网格跟随和镜头前后移动。[海面着色](../../world/weather/ocean.gdshader) · [坡度过滤](../../world/weather/offshore_fft_optics.gdshaderinc) · [浪缘亮度回归](../../tests/OceanSurfaceGridTest.Visibility.cs)
 
 普通零风保留长涌，以及来自多个方向的两条短涌。正式海谱的 `BackgroundShortSwellRmsMeters` 为 (0.048, 0.016) m，分别控制短浪与细浪的背景高度均方根，实际浪高还受各带贡献系数影响。局地风速从 0 增至 4 m/s 时，短涌能量连续转向风浪。方向响应的时间常数为起风 1.2 环境秒、落风 12 环境秒。较长的既有风浪转向后保留原有能量记忆，近谱峰按 19 环境秒衰减，较高波数可缩短至 7 秒。异常静海压低背景短涌。[静风交叉小浪与实景](../tasks/calm-cross-swell-and-foam.md) · [海谱配置](../../world/weather/processes/swell/four_band_sea.tres) · [风浪历史](../../world/weather/WindSeaHistory.cs)
 

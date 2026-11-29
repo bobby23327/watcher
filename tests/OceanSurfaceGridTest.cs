@@ -19,7 +19,7 @@ public partial class OceanSurfaceGridTest : AsyncSceneTest
         Require(WaveGain(grid.SpanAtRadius(120f), ChopLength) == 0f, "The far grid aliases the short chop.");
         await CheckProjection();
         CheckSharedWaterline();
-        CheckFlightContinuity();
+        await CheckFlightContinuity();
         GD.Print("Shore and voyage waterline queries follow the current observer at deck and aerial heights.");
         if (RenderingServer.GetRenderingDevice() != null)
         {
@@ -139,7 +139,7 @@ public partial class OceanSurfaceGridTest : AsyncSceneTest
             Mathf.Abs(depths[0] - (reference - height)) < 0.0005f, "The cached waterline moved off the camera's triangle.");
     }
 
-    private void CheckFlightContinuity()
+    private async Task CheckFlightContinuity()
     {
         const float MaximumHeightStepM = 0.05f, FrozenWaveSeconds = 27.125f, WindMps = 8f;
         var view = new SubViewport { Size = new(1440, 810), OwnWorld3D = true };
@@ -162,6 +162,8 @@ public partial class OceanSurfaceGridTest : AsyncSceneTest
             probes.Add(new(position.X + lateral, position.Z - range - 0.27f));
         float level = MaximumFlightHeightStep(sea, eye, position, Vector3.Forward, probes);
         float pitched = MaximumFlightHeightStep(sea, eye, position, -eye.Basis.Z, probes);
+        if (RenderingServer.GetRenderingDevice() != null)
+            await CheckFlightCrestLighting(view, sea, eye, position);
         view.Free();
         Require(Mathf.Max(level, pitched) < MaximumHeightStepM,
             $"The frozen wave mesh jumped {level:F4} m in level flight and {pitched:F4} m in pitched flight.");

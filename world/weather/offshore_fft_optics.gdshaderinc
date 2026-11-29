@@ -58,14 +58,13 @@ vec4 resolved_optical_slopes(vec4 phase_step) {
 	return max(vec4(0.0), gain - FFT_OPTICAL_MIN_GAIN) / (1.0 - FFT_OPTICAL_MIN_GAIN);
 }
 
-vec3 offshore_fft_face_at_frequency(vec2 parcel, float pixel_span, float column_m, float view_range, float wind_frequency) {
-	if (column_m <= OFFSHORE_OPTICS_DEPTH_M.x || all(lessThanEqual(offshore_slope_amplitudes * fft_band_contributions, vec4(0.0)))) return vec3(0.0);
-	vec4 amplitude = offshore_slope_amplitudes * smoothstep(OFFSHORE_OPTICS_DEPTH_M.x, OFFSHORE_OPTICS_DEPTH_M.y, column_m);
+vec3 filtered_fft_optics(vec2 parcel, float pixel_span, float view_range, float wind_frequency, vec4 amplitude) {
+	if (all(lessThanEqual(amplitude * fft_band_contributions, vec4(0.0)))) return vec3(0.0);
 	float wind_patch = smoothstep(0.0, FULL_RIPPLE_WIND_MPS, sea_wind_speed_mps);
 	if (wind_patch > 0.0 && any(greaterThan(fft_band_contributions.zw, vec2(0.0)))
 			&& fft_has_detail_bands(textureSize(fft_sea_field, 0)))
 		amplitude *= mix(vec4(1.0), sea_optical_band_weights(parcel, pixel_span, view_range), wind_patch);
-	// Restore mesh-filtered slopes only while the pixel footprint can resolve them.
+	// The pixel footprint determines which spectral slopes are visible in the reflection.
 	vec4 frequency = vec4(1.0, vec3(wind_frequency));
 	vec4 slope_wavenumber = fft_peak_wavenumbers() * FFT_SLOPE_FREQUENCY_SCALE * frequency;
 	vec4 resolved = resolved_optical_slopes(pixel_span * slope_wavenumber);
@@ -80,10 +79,16 @@ vec3 offshore_fft_face_at_frequency(vec2 parcel, float pixel_span, float column_
 	if (weight.w > 0.0) slope += weight.w * offshore_fft_slope(wind_parcel, fft_detail_scale_m.y, 3.0 * FFT_TILE_ROWS, t);
 	vec4 rms_slope = amplitude * fft_band_contributions * slope_wavenumber;
 	float variance = dot(rms_slope * rms_slope, 1.0 - resolved * resolved);
+	return vec3(slope, variance);
+}
+
+vec3 offshore_fft_face_at_frequency(vec2 parcel, float pixel_span, float column_m, float view_range, float wind_frequency) {
+	float depth_gain = smoothstep(OFFSHORE_OPTICS_DEPTH_M.x, OFFSHORE_OPTICS_DEPTH_M.y, column_m);
+	vec3 filtered = filtered_fft_optics(parcel, pixel_span, view_range, wind_frequency, offshore_slope_amplitudes * depth_gain);
 	mat2 to_world = mat2(inverse_surface_map.xy, inverse_surface_map.zw);
-	vec2 mapped_slope = to_world * slope;
-	mapped_slope *= min(1.0, MAX_DETAIL_SLOPE_GAIN * length(slope) / max(length(mapped_slope), 0.0001));
-	return vec3(mapped_slope, variance);
+	vec2 mapped_slope = to_world * filtered.xy;
+	mapped_slope *= min(1.0, MAX_DETAIL_SLOPE_GAIN * length(filtered.xy) / max(length(mapped_slope), 0.0001));
+	return vec3(mapped_slope, filtered.z);
 }
 
 vec3 offshore_fft_face(vec2 parcel, float pixel_span, float column_m, float view_range) {

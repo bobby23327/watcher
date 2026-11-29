@@ -1,9 +1,101 @@
 using Godot;
 using System;
+using System.Collections.Generic;
 using System.Threading.Tasks;
 
 public partial class OceanSurfaceGridTest
 {
+    private async Task CheckFlightCrestLighting(SubViewport view, Ocean sea, Camera3D eye, Vector3 start)
+    {
+        PrepareCrestCapture(view, sea, eye);
+        var sites = CrestProbeSites(start);
+        var mesh = await MeasureCrestLuminance(view, sea, eye, sites, start, moveEye: false);
+        var flight = await MeasureCrestLuminance(view, sea, eye, sites, start, moveEye: true);
+        GD.Print($"Frozen crest luminance contrast {flight.Contrast:F3}, second difference (P95) " +
+            $"{mesh.Change:F3} following mesh / {flight.Change:F3} moving camera, in SDR codes.");
+        Require(flight.Contrast > 16f && mesh.Contrast > 16f, "Frozen wave crests lost their luminance contrast.");
+        Require(mesh.Change < 1.7f && flight.Change < 14f, "Frozen wave crests flickered during the flight replay.");
+    }
+
+    private async Task<(float Contrast, float Change)> MeasureCrestLuminance(SubViewport view, Ocean sea, Camera3D eye,
+        List<Vector2> sites, Vector3 start, bool moveEye)
+    {
+        const int LegFrames = 12;
+        const float StepMeters = 0.15f;
+        var changes = new List<float>();
+        float[] previous = [], earlier = [];
+        for (int frame = 0; frame <= 2 * LegFrames; frame++)
+        {
+            float travel = StepMeters * Math.Min(frame, 2 * LegFrames - frame);
+            eye.Position = start + Vector3.Forward * travel;
+            sea.UpdateSurfaceObserver(eye);
+            // The held view isolates mesh resampling. The travelling view also crosses the pixel grid.
+            if (!moveEye) eye.Position = start;
+            eye.ResetPhysicsInterpolation();
+            var current = await ReadCrestLuminance(view, sea, eye, sites);
+            if (frame >= 2 && frame != LegFrames + 1)
+                for (int i = 0; i < current.Length; i++)
+                    changes.Add(Mathf.Abs(current[i] - 2f * previous[i] + earlier[i]));
+            earlier = previous;
+            previous = current;
+        }
+        Array.Sort(previous);
+        changes.Sort();
+        float contrast = previous[(int)(0.95f * previous.Length)] - previous[(int)(0.05f * previous.Length)];
+        return (contrast, changes[(int)(0.95f * changes.Count)]);
+    }
+
+    private void PrepareCrestCapture(SubViewport view, Ocean sea, Camera3D eye)
+    {
+        Root.HdrOutputRequested = false;
+        view.Msaa3D = Viewport.Msaa.Msaa2X;
+        view.RenderTargetUpdateMode = SubViewport.UpdateMode.Always;
+        eye.Far = 4000f;
+        var environment = new Godot.Environment { BackgroundMode = Godot.Environment.BGMode.Color,
+            BackgroundColor = new(0.46f, 0.57f, 0.65f), AmbientLightSource = Godot.Environment.AmbientSource.Color,
+            AmbientLightColor = new(0.74f, 0.81f, 0.88f), AmbientLightEnergy = 0.72f };
+        eye.Environment = environment;
+        var sun = new DirectionalLight3D { RotationDegrees = new(-35f, 128f, 0f) };
+        view.AddChild(sun);
+        sea.UpdateScattering(sun, environment);
+        foreach (string name in new[] { "Surf", "CrestFronts", "Spindrift" }) sea.GetNode<Node3D>(name).Hide();
+    }
+
+    private static List<Vector2> CrestProbeSites(Vector3 start)
+    {
+        const int HalfWidth = 24, NearMeters = 34, FarMeters = 82;
+        const float SiteSpacing = 0.43f;
+        var sites = new List<Vector2>();
+        for (int z = NearMeters; z <= FarMeters; z++)
+        for (int x = -HalfWidth; x <= HalfWidth; x++)
+            sites.Add(new(start.X + SiteSpacing * x + 0.123f, start.Z - z - 0.27f));
+        return sites;
+    }
+
+    private async Task<float[]> ReadCrestLuminance(SubViewport view, Ocean sea, Camera3D eye, List<Vector2> sites)
+    {
+        await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+        using var image = view.GetTexture().GetImage();
+        var samples = new float[sites.Count];
+        for (int i = 0; i < samples.Length; i++)
+        {
+            var p = sites[i];
+            var onScreen = eye.UnprojectPosition(new(p.X, sea.SampleRenderedHeight(p), p.Y)) - Vector2.One * 0.5f;
+            samples[i] = BilinearLuminance(image, onScreen);
+        }
+        return samples;
+    }
+
+    private static float BilinearLuminance(Image image, Vector2 pixel)
+    {
+        var point = (Vector2I)pixel.Floor();
+        Vector2 phase = pixel - (Vector2)point;
+        var top = image.GetPixel(point.X, point.Y).Lerp(image.GetPixel(point.X + 1, point.Y), phase.X);
+        var bottom = image.GetPixel(point.X, point.Y + 1).Lerp(image.GetPixel(point.X + 1, point.Y + 1), phase.X);
+        var color = top.Lerp(bottom, phase.Y);
+        return 255f * (0.2126f * color.R + 0.7152f * color.G + 0.0722f * color.B);
+    }
+
     private async Task CheckFrustumEdges()
     {
         await CheckClipDecisions();
