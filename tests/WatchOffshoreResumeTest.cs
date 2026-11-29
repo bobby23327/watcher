@@ -28,6 +28,8 @@ public partial class WatchOffshoreResumeTest : WatchStartupTest
 
     protected override async Task RunTest()
     {
+        Root.HdrOutputRequested = false;
+        Root.ContentScaleMode = Window.ContentScaleModeEnum.Disabled;
         var args = OS.GetCmdlineUserArgs();
         bool quay = args.Contains("--quay");
         _traceRender = args.Contains("--render-stages");
@@ -305,6 +307,41 @@ public partial class WatchOffshoreResumeTest : WatchStartupTest
         var nearshore = opening.LanternCenter + Vector3.Forward * NearshoreTestRange;
         nearshore.Y = Player.Lens.GlobalPosition.Y;
         await CheckContrast(camera, nearshore, opening.LanternCenter);
+        await CheckResidentLaunch(camera);
+    }
+
+    private async Task CheckResidentLaunch(Camera3D camera)
+    {
+        var weather = Station.Ocean;
+        weather.StartCloudWall(-2600f, seed: 73);
+        Station.BeaconPowered = true;
+        var beam = weather.Atmosphere.CaptureOffshore();
+        Require(beam.Active && !beam.HasLanternGeometry && weather.CloudWallCoverAt(beam.Position) >= 0.99f,
+            "The mature wall must cover the active resident light.");
+        var axis = beam.FaceDirection(0);
+        var eye = beam.Position + axis.Cross(Vector3.Up) * NearshoreTestRange + axis * 44f + Vector3.Up * 10f;
+        camera.LookAtFromPosition(eye, beam.Position + axis * 38f, Vector3.Up);
+        using var lit = await ReadSettledFrame();
+        Station.BeaconPowered = false;
+        using var dark = await ReadSettledFrame();
+        RequireSummitDeferred();
+        if (OS.GetCmdlineUserArgs().Contains("--capture")) SaveResidentLaunch(lit, dark);
+        float minimum = float.PositiveInfinity;
+        foreach (float run in new[] { 12f, 30f, 65f })
+        {
+            var pixel = (Vector2I)camera.UnprojectPosition(beam.Position + axis * run).Round();
+            float contrast = MeanRed(lit, pixel) - MeanRed(dark, pixel);
+            GD.Print($"Resident shaft at {run:F0} m from the lens: SDR red contrast {contrast:F3}.");
+            minimum = Mathf.Min(minimum, contrast);
+        }
+        Require(minimum >= SignalContrast, "The resident beam left a dark gap beyond the lamp under the cloud wall.");
+    }
+
+    private static void SaveResidentLaunch(Image lit, Image dark)
+    {
+        if (lit.SavePng("res://.godot/resident-shaft-lit.png") != Error.Ok ||
+            dark.SavePng("res://.godot/resident-shaft-dark.png") != Error.Ok)
+            throw new IOException("Cannot save the resident lighthouse comparison.");
     }
 
     private async Task CheckContrast(Camera3D camera, Vector3 eye, Vector3 lantern)
@@ -322,9 +359,18 @@ public partial class WatchOffshoreResumeTest : WatchStartupTest
 
     private async Task<float> LanternRed()
     {
+        using var image = await ReadSettledFrame();
+        return MeanRed(image, image.GetSize() / 2);
+    }
+
+    private async Task<Image> ReadSettledFrame()
+    {
         for (int frame = 0; frame < RenderSettlingFrames; frame++) await NextDraw();
-        using var image = SdrReferenceCapture.Read(Root);
-        var center = image.GetSize() / 2;
+        return SdrReferenceCapture.Read(Root);
+    }
+
+    private static float MeanRed(Image image, Vector2I center)
+    {
         float red = 0;
         for (int dy = -1; dy <= 1; dy++)
             for (int dx = -1; dx <= 1; dx++)

@@ -27,6 +27,7 @@ public partial class LighthouseBeacon : Node3D, IEnvironmentPlayback
     private const float IncandescentWickEnergy = 7.0f;
     private const float SpillSkirtWeight = 0.48f;
     private const float DaylightSpillFraction = 0.45f;
+    private const float ExteriorFillDaylightCutoff = 0.78f;
     private static readonly StringName DaylightParameter = "daylight";
     internal LighthouseSignal Signal { get; private set; } = new();
     [Export]
@@ -82,6 +83,8 @@ public partial class LighthouseBeacon : Node3D, IEnvironmentPlayback
     private SpotLight3D _lowerSpill;
     private float _nightSpillEnergy;
     private OmniLight3D _chamberLight;
+    private OmniLight3D _exteriorFill;
+    private float _nightExteriorFillEnergy;
     private StandardMaterial3D _crystal;
     private ShaderMaterial _wick;
     private Vector2 _atmosphere = Vector2.Zero;
@@ -111,6 +114,8 @@ public partial class LighthouseBeacon : Node3D, IEnvironmentPlayback
         _lowerSpill = GetNode<SpotLight3D>("%LowerSpill");
         _nightSpillEnergy = _lowerSpill.LightEnergy;
         _chamberLight = GetNode<OmniLight3D>("%ChamberLight");
+        _exteriorFill = _chamberLight.GetNode<OmniLight3D>("ExteriorFill");
+        _nightExteriorFillEnergy = _exteriorFill.LightEnergy;
         _supportsVolumetricFog = RenderingServer.GetCurrentRenderingMethod() == "forward_plus";
         BindOpticalSurfaces();
         ApplyOptics();
@@ -145,6 +150,7 @@ public partial class LighthouseBeacon : Node3D, IEnvironmentPlayback
     private void BindBeamOptics()
     {
         _aperture = GetNode<MeshInstance3D>("%LensAperture");
+        _aperture.Transform = _projector.Transform.RotatedLocal(Vector3.Up, Mathf.Pi);
         _apertureMaterial = _aperture.MaterialOverride as ShaderMaterial
             ?? throw new InvalidOperationException("The lens aperture requires its directional radiance material.");
         var hull = _beam.Mesh as CylinderMesh
@@ -254,6 +260,7 @@ public partial class LighthouseBeacon : Node3D, IEnvironmentPlayback
         _lowerSpill.LightColor = color.Lerp(skirt, SpillSkirtWeight);
         _lensExit.LightColor = color.Lerp(skirt, 0.24f);
         _chamberLight.LightColor = color;
+        _exteriorFill.LightColor = color.Lerp(skirt, 0.18f);
         _beamMaterial.SetShaderParameter("beam_color", color);
         _beamMaterial.SetShaderParameter("skirt_color", skirt);
         var prism = UnlitGlass.Darkened(0.48f).Lerp(color.Darkened(0.54f), 0.28f);
@@ -275,6 +282,8 @@ public partial class LighthouseBeacon : Node3D, IEnvironmentPlayback
     private void ApplySolarDaylight(float daylight)
     {
         _lowerSpill.LightEnergy = _nightSpillEnergy * Mathf.Lerp(1.0f, DaylightSpillFraction, daylight);
+        _exteriorFill.Visible = daylight < ExteriorFillDaylightCutoff;
+        _exteriorFill.LightEnergy = _nightExteriorFillEnergy * (1f - Mathf.SmoothStep(0f, ExteriorFillDaylightCutoff, daylight));
         _beamMaterial.SetShaderParameter(DaylightParameter, daylight);
         _apertureMaterial.SetShaderParameter(DaylightParameter, daylight);
     }

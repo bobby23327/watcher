@@ -14,6 +14,7 @@
 [ext_resource type="Script" path="res://game/voyage/boat/BoatBreakingSpray.cs" id="breaking_spray"]
 [ext_resource type="Texture2D" path="res://game/voyage/boat/spray/boat_broadsides.png" id="spray_atlas"]
 [ext_resource type="Shader" path="res://game/voyage/boat/searchlight_scatter.gdshader" id="searchlight_scatter"]
+[ext_resource type="Script" path="res://game/voyage/boat/SearchlightFog.cs" id="searchlight_fog"]
 
 [sub_resource type="ShaderMaterial" id="WashMaterial"]
 resource_local_to_scene = true
@@ -258,7 +259,7 @@ light_volumetric_fog_energy = 1.7
 shadow_enabled = true
 spot_range = 65.0
 spot_attenuation = 0.5
-spot_angle = 13.0
+spot_angle = 26.0
 spot_angle_attenuation = 0.85
 
 [node name="Bulb" type="MeshInstance3D" parent="Deck/Searchlight"]
@@ -268,12 +269,20 @@ cast_shadow = 0
 mesh = SubResource("SearchlightBulb")
 
 [node name="Scatter" type="FogVolume" parent="Deck/Searchlight"]
-; The box starts at the lens and spans the spotlight's range and full cone diameter.
-position = Vector3(0, 0, -32.5)
 layers = 262144
-size = Vector3(30, 30, 65)
 shape = 3
 material = SubResource("SearchlightScatter")
+script = ExtResource("searchlight_fog")
+
+[node name="BowFill" type="OmniLight3D" parent="Deck/Searchlight"]
+position = Vector3(0, -0.88, -2.05)
+light_color = Color(1, 0.93, 0.84, 1)
+light_energy = 1.65
+light_specular = 0.0
+light_bake_mode = 0
+light_volumetric_fog_energy = 0.38
+omni_range = 18.0
+omni_attenuation = 0.82
 
 [node name="SternBeacon" type="MeshInstance3D" parent="Deck"]
 position = Vector3(0.86, 1.105, 3.46)

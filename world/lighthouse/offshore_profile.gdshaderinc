@@ -16,10 +16,10 @@ vec3 beacon_face(vec3 axis, int face, int count) {
 	return vec3(side.x, axis.y, side.y);
 }
 
-float beacon_profile(float along, float perpendicular_sq) {
-	float radius = BEAM_PUPIL_M + BEAM_HALO_SLOPE * along;
+float beacon_profile(float along, float perpendicular_sq, float pupil) {
+	float radius = pupil + BEAM_HALO_SLOPE * along;
 	if (perpendicular_sq >= radius * radius) return 0.0;
-	float core = BEAM_PUPIL_M + BEAM_CORE_SLOPE * along;
+	float core = pupil + BEAM_CORE_SLOPE * along;
 	float halo = 1.0 - perpendicular_sq / (radius * radius);
 	return 0.86 * exp(-perpendicular_sq / (core * core)) + 0.14 * halo * halo;
 }
@@ -50,7 +50,7 @@ float beacon_irradiance(vec3 point, vec4 lens, vec4 axis, bool water_surface) {
 		float along = dot(delta, direction);
 		if (along <= 140.0 || along >= BEAM_REACH_M) continue;
 		vec3 radial = delta - direction * along;
-		float weight = beacon_profile(along, dot(radial, radial));
+		float weight = beacon_profile(along, dot(radial, radial), BEAM_PUPIL_M);
 		if (water_surface) weight += beacon_sea_spill(radial, direction, along);
 		if (weight > 0.0) total += weight * beacon_transmission(along, axis.w) * smoothstep(140.0, 265.0, along);
 	}

@@ -198,7 +198,7 @@ material_override = SubResource("AtmosphericBeam")
 
 [node name="LensAperture" type="MeshInstance3D" parent="Beacon"]
 unique_name_in_owner = true
-position = Vector3(0,0,-0.84)
+position = Vector3(0,0,-0.96)
 rotation = Vector3(0,3.14159265,0)
 cast_shadow = 0
 gi_mode = 0
@@ -240,5 +240,15 @@ light_energy = 2.1
 light_bake_mode = 2
 light_volumetric_fog_energy = 0.12
 omni_range = 7.2
+
+[node name="ExteriorFill" type="OmniLight3D" parent="Beacon/ChamberLight"]
+; Keep diffuse fill below the projector so the visible shaft retains its projected shadows.
+position = Vector3(0,-2.25,0)
+light_energy = 1.5
+light_specular = 0.0
+light_bake_mode = 0
+light_volumetric_fog_energy = 0.04
+omni_range = 56.0
+omni_attenuation = 0.65
 
 [editable path="Beacon"]

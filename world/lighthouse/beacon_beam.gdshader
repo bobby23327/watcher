@@ -14,7 +14,6 @@ uniform float daylight = 0.0;
 uniform float volumetric_reach = 0.0;
 uniform vec3 beam_shape;
 uniform bool offshore_handoff = false;
-const vec2 OFFSHORE_HANDOFF_M = vec2(100.0, 240.0);
 uniform sampler3D water_vapor : repeat_enable, filter_linear;
 uniform vec3 wind_phase;
 uniform vec3 noise_scale_per_metre;
@@ -30,7 +29,9 @@ const vec3 SAMPLE_WEIGHTS = vec3(0.277778, 0.444444, 0.277778);
 const float END_FADE_START = 0.72;
 const float AIR_EXTINCTION_SQUALL = 0.0055;
 const float AIR_EXTINCTION_FAIR = 0.0022;
-const vec2 GLAZING_TRANSITION_M = vec2(2.0, 4.8);
+const vec2 LANTERN_PUPIL_TRANSITION_M = vec2(0.8, 2.4);
+const vec2 GLAZING_TRANSITION_M = vec2(1.2, 4.8);
+const float LANTERN_AIR_FRACTION = 0.38;
 const vec2 FORWARD_LOBE_COSINES = vec2(0.96, 0.996);
 const float REFERENCE_PROJECTOR_ENERGY = 10.0;
 // Concentrate the projected pupil without lifting the ambient veil behind an occluder.
@@ -38,8 +39,8 @@ const float NIGHT_PROJECTED_PUPIL_GAIN = 1.8;
 const vec2 SHADOW_RANGE_FRACTION = vec2(0.48, 0.92);
 const float MATCH_PROJECTOR_DIRECTION = 0.9998;
 const float CHORD_EXTINCTION_PER_METRE = 0.038;
-const float CLEAR_NIGHT_SCATTER_GAIN = 0.68;
-const float SQUALL_NIGHT_SCATTER_GAIN = 1.35;
+const float CLEAR_NIGHT_SCATTER_GAIN = 0.95;
+const float SQUALL_NIGHT_SCATTER_GAIN = 1.52;
 const float DAY_SCATTER_GAIN = 0.34;
 varying flat vec3 exit_view;
 varying flat vec3 axis_view;
@@ -104,7 +105,7 @@ vec3 scattering(vec3 point, vec3 world, float forward) {
 	float dilution = pow(beam_shape.x/radius,1.43)*exp(-span*extinction);
 	float weather = mix(mix(0.73,1.25,marine_air.x),0.43,marine_air.y);
 	vec3 color = mix(skirt_color.rgb,beam_color.rgb,0.42+0.52*core);
-	float outside = smoothstep(GLAZING_TRANSITION_M.x,GLAZING_TRANSITION_M.y,span);
+	float outside = mix(LANTERN_AIR_FRACTION,1.0,smoothstep(GLAZING_TRANSITION_M.x,GLAZING_TRANSITION_M.y,span));
 	if (offshore_handoff) outside *= 1.0 - smoothstep(OFFSHORE_HANDOFF_M.x, OFFSHORE_HANDOFF_M.y, span);
 	return color * ((0.26+0.74*core)*rim*air*dilution*weather*outside)*local_post_shadow(point,span,radius);
 }
@@ -156,11 +157,13 @@ void fragment() {
 		float projector_fade = smoothstep(projector_view_fade.x, projector_view_fade.y, length(camera_plane-exit_view));
 		far_mix = max(far_mix, projector_fade);
 	}
-	projected_radiance = radiance * (1.0-far_mix) * mix(NIGHT_PROJECTED_PUPIL_GAIN, 1.0, daylight);
+	// The point projector cannot cover its own finite pupil. Resolve that part inside the glazing.
+	float pupil_mix = (1.0-far_mix) * (1.0-smoothstep(LANTERN_PUPIL_TRANSITION_M.x,LANTERN_PUPIL_TRANSITION_M.y,run));
+	projected_radiance = radiance * (1.0-far_mix-pupil_mix) * mix(NIGHT_PROJECTED_PUPIL_GAIN, 1.0, daylight);
 	source_direction = normalize(exit_view-middle);
 	distance_compensation = pow(max(length(exit_view-middle),1.0),projector_attenuation);
 	LIGHT_VERTEX = middle;
-	EMISSION = radiance*(far_mix*window_post.w);
+	EMISSION = radiance*(far_mix*window_post.w+pupil_mix);
 	ALBEDO = vec3(1.0);
 	ALPHA = 1.0;
 }

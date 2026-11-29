@@ -41,6 +41,7 @@ public partial class OffshoreBeaconTest : AsyncSceneTest
         SetBearing(0);
         await Frames(24);
         await CaptureCoast();
+        await CheckCloudWallLighting();
         await CheckOffshore();
         await CheckShaftPaint();
         if (OS.GetCmdlineUserArgs().Contains("--benchmark")) await Benchmark();
@@ -83,6 +84,47 @@ public partial class OffshoreBeaconTest : AsyncSceneTest
         Aim(_lamp.GlobalPosition + new Vector3(190,18,80), _lamp.GlobalPosition + Vector3.Forward*130);
         await Capture("coast-off", LighthouseBeacon.BeamQuality.Off);
         await Capture("coast-high", LighthouseBeacon.BeamQuality.High);
+    }
+
+    private async Task CheckCloudWallLighting()
+    {
+        var weather = _game.Station.Ocean;
+        weather.StartCloudWall(-2600f, seed: 73);
+        var pupil = _lamp.GetNode<Node3D>("%LensAperture").GlobalPosition;
+        if (weather.CloudWallCoverAt(pupil) < 0.99f)
+            throw new InvalidOperationException("The tower must be underneath the mature cloud wall.");
+        Aim(pupil + new Vector3(97, 6, -26), pupil + new Vector3(0, -6, -35));
+        using var lit = await CaptureFrame("cloud-wall-lighthouse", LighthouseBeacon.BeamQuality.High);
+        _lamp.Powered = false;
+        using var dark = await CaptureFrame("cloud-wall-lighthouse-off", LighthouseBeacon.BeamQuality.High);
+        _lamp.Powered = true;
+        foreach (float run in new[] { 6f, 18f, 42f, 80f })
+        {
+            var pixel = (Vector2I)_camera.UnprojectPosition(pupil + Vector3.Forward * run).Round();
+            var offset = pixel - lit.GetSize() / 2;
+            float contrast = MeanAt(lit, offset, 2).R - MeanAt(dark, offset, 2).R;
+            GD.Print($"Detailed shaft at {run:F0} m from the lens: SDR red contrast {contrast:F3}.");
+            if (contrast < 0.025f) throw new InvalidOperationException("The detailed shaft lost its near-lens contrast under the cloud wall.");
+        }
+        await CheckExteriorFill(pupil);
+        weather.ClearCloudWall();
+    }
+
+    private async Task CheckExteriorFill(Vector3 pupil)
+    {
+        var fill = _lamp.GetNode<OmniLight3D>("%ChamberLight/ExteriorFill");
+        var receiver = new MeshInstance3D { Mesh = new QuadMesh { Size = new(4f, 4f) } };
+        _game.AddChild(receiver);
+        receiver.LookAtFromPosition(pupil + new Vector3(24, 0, 5), fill.GlobalPosition, Vector3.Up, true);
+        Aim(pupil + new Vector3(7, 6, 17), receiver.GlobalPosition);
+        var lit = await Capture("cloud-wall-tower-fill", LighthouseBeacon.BeamQuality.High);
+        fill.Hide();
+        var dark = await Capture("cloud-wall-tower-fill-off", LighthouseBeacon.BeamQuality.High);
+        fill.Show();
+        receiver.QueueFree();
+        GD.Print($"Cloud wall tower-side receiver: SDR luminance {dark.Luminance:F4} -> {lit.Luminance:F4}.");
+        if (lit.Luminance < dark.Luminance + 0.025f)
+            throw new InvalidOperationException("The lantern fill must reach surfaces away from the direct sweep.");
     }
 
     private Vector3 PlaceSideView()

@@ -1,4 +1,5 @@
 const float PARALLEL_EPSILON = 0.000001;
+const vec2 OFFSHORE_HANDOFF_M = vec2(100.0, 240.0);
 
 vec2 clip_cone_wall(vec2 interval, float a, float b, float c, float axial_step) {
 	if (abs(a) <= PARALLEL_EPSILON) {

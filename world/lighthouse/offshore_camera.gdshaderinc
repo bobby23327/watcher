@@ -8,4 +8,5 @@ layout(std140, set=1, binding=0) uniform OffshoreView {
 	vec4 motion;       // Weather seconds, real seconds, blue-noise slice, mean sea level.
 	vec4 region;       // Half-open low-resolution texel bounds.
 	vec4 signal;       // Projected lantern UV, frontmost room depth and signal radiance.
+	vec4 shaft;        // Trace start and pupil padding in metres.
 } beam;

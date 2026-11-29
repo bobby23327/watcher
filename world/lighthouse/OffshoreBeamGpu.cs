@@ -10,7 +10,7 @@ internal sealed class OffshoreBeamGpu
         ShaftCamera, ShaftCompositeCamera, StarCamera,
     }
     private enum StarPass { FirstExposure = -2, Highlight = 0, Horizontal = 1, Vertical = 2 }
-    private const int CameraFloats = 48;
+    private const int CameraFloats = 52;
     private const int BeamHullCorners = 8;
     private const int FarCapBit = 4;
     private const float EyePlaneW = 0.001f;
@@ -88,17 +88,28 @@ internal sealed class OffshoreBeamGpu
         var pupil = ProjectPupil(beam, eye, clip);
         CloudShaderSource.Copy(values[32..], pupil);
         CloudShaderSource.Copy(values[36..], new(wind, Time.GetTicksMsec() * 0.001f, Engine.GetFramesDrawn() & 15, beam.SeaLevel));
+        float pupilPadding = PupilPadding(beam, projection, clip, height);
         Rect2I region = default;
         for (int face = 0; face < (int)beam.Lens.W; ++face) {
-            var bounds = BeamBounds(beam, face, clip, low);
+            var bounds = BeamBounds(beam, face, clip, low, pupilPadding);
             if (bounds.HasArea()) region = region.HasArea() ? region.Merge(bounds) : bounds;
         }
         CloudShaderSource.Copy(values[40..], new(region.Position.X, region.Position.Y, region.End.X, region.End.Y));
         CloudShaderSource.Copy(values[44..], ProjectSignal(beam, pose, projection, clip, height));
+        CloudShaderSource.Copy(values[48..], new(beam.TraceStartMeters, pupilPadding, 0f, 0f));
         return region;
     }
 
-    private static Rect2I BeamBounds(OffshoreBeam beam, int face, Projection clip, Vector2I size)
+    private static float PupilPadding(OffshoreBeam beam, Projection projection, Projection clip, int height)
+    {
+        if (!beam.Active || beam.HasLanternGeometry) return 0f;
+        // The launch can fall between two low-resolution rays even when the signal is visible.
+        float depth = Mathf.Max(0f, ClipPoint(clip, beam.Position).W);
+        float texelRadius = Mathf.Sqrt(2f) * depth * beam.ResolutionDivisor / (Mathf.Abs(projection.Y.Y) * height);
+        return Mathf.Max(0f, texelRadius - OffshoreBeam.PupilRadiusMeters);
+    }
+
+    private static Rect2I BeamBounds(OffshoreBeam beam, int face, Projection clip, Vector2I size, float pupilPadding)
     {
         var axis = beam.FaceDirection(face);
         var right = axis.Cross(Vector3.Up).Normalized();
@@ -106,9 +117,10 @@ internal sealed class OffshoreBeamGpu
         Span<Vector4> corners = stackalloc Vector4[BeamHullCorners];
         for (int i = 0; i < corners.Length; ++i)
         {
-            float run = (i & FarCapBit) == 0 ? OffshoreBeam.StartMeters : OffshoreBeam.ReachMeters;
+            float run = (i & FarCapBit) == 0 ? beam.TraceStartMeters : OffshoreBeam.ReachMeters;
             var corner = right * ((i & 1) == 0 ? -1f : 1f) + up * ((i & 2) == 0 ? -1f : 1f);
-            var point = beam.Position + run * axis + (OffshoreBeam.PupilRadiusMeters + OffshoreBeam.HaloSlope * run) * corner;
+            float radius = OffshoreBeam.PupilRadiusMeters + OffshoreBeam.HaloSlope * run + pupilPadding;
+            var point = beam.Position + run * axis + radius * corner;
             corners[i] = ClipPoint(clip, point);
         }
         return ProjectHullBounds(corners, size);
@@ -165,7 +177,7 @@ internal sealed class OffshoreBeamGpu
 
     private static Vector4 ProjectSignal(OffshoreBeam beam, Transform3D pose, Projection projection, Projection clip, int height)
     {
-        if (!beam.Active || !TryProject(clip, beam.LanternCenter, out var screen)) return default;
+        if (!beam.Active || !TryProject(clip, beam.Position, out var screen)) return default;
         float diameter = Mathf.Abs(projection.Y.Y) * OffshoreBeam.PupilRadiusMeters * height / screen.W;
         float signalWeight = beam.HasLanternGeometry
             ? 1f - Mathf.SmoothStep(SubpixelPupilDiameter, ResolvedPupilDiameter, diameter) : 1f;
