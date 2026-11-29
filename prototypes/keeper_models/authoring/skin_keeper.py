@@ -24,7 +24,7 @@ CLAY = {"name": "KeeperGray", "pbrMetallicRoughness": {
     "baseColorFactor": [.263, .285, .296, 1], "metallicFactor": 0, "roughnessFactor": .8,
 }}
 
-# Section centres measured in the right glove GLB, from the knuckle to the pad.
+# Section centres from the knuckle to the pad, ordered index through little finger, then thumb.
 DIGITS_MM = (
     ((-32, 89, 6), (-36.4, 126, 1.55), (-39.5, 154, -6), (-41.3, 174, -15.8)),
     ((-10.5, 94, 4.6), (-11.5, 134, -4.2), (-12, 162, -15), (-12.4, 185, -28)),
@@ -32,6 +32,11 @@ DIGITS_MM = (
     ((31.3, 78, 2.2), (34.6, 114, -5.8), (36.9, 132, -18.7), (38, 142, -26)),
     ((-21, 16, -3), (-49.5, 49, -12), (-62.75, 69, -19), (-69, 85, -22)),
 )
+# Keep some hand influence at the proximal phalanx and some middle-joint
+# influence at the pad so the palmar wall clears the equipment when curled.
+PROXIMAL_HAND = (.36, .39, .36, .94, 0)
+DISTAL_MIDDLE = (0, 0, .05, .48, .29)
+LITTLE_FINGER = 3
 
 
 class SourceGlb:
@@ -298,6 +303,13 @@ class Digit:
         second = smooth(1.73, 2.25, station)
         return root, (root*(1-first), root*first*(1-second), root*second)
 
+    def contact_weights(self, station, weights):
+        start, end = (.02, 1.17) if self.index == LITTLE_FINGER else (.09, .87)
+        hand = PROXIMAL_HAND[self.index] * smooth(start, .49, station) * (1-smooth(end, end+.69, station))
+        distal = DISTAL_MIDDLE[self.index] * smooth(1.985, 2.69, station)
+        base, middle, tip = scale(weights, 1-hand)
+        return base, middle+tip*distal, tip*(1-distal)
+
 
 def glove_vertex(point, arm, digits):
     joined = smooth(-.020, .025, point[1])
@@ -311,8 +323,10 @@ def glove_vertex(point, arm, digits):
     pad = smooth(.022, .012, sqrt(distance))
     alpha = root*pad
     fit = add(shape, scale(mix(digit.corrections[segment], digit.corrections[segment+1], t), alpha))
+    weights = digit.contact_weights(segment+t, weights)
     skin = {name: w*pad for name, w in zip(digit.names, weights)}
-    skin.update({"Hand"+arm.side: (1-alpha)*joined, "ForearmTwist"+arm.side: (1-alpha)*(1-joined)})
+    remaining = 1-sum(skin.values())
+    skin.update({"Hand"+arm.side: remaining*joined, "ForearmTwist"+arm.side: remaining*(1-joined)})
     return fit, skin
 
 

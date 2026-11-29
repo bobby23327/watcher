@@ -2,6 +2,8 @@
 
 [ext_resource type="Script" path="res://prototypes/keeper_models/KeeperRigReview.cs" id="review"]
 [ext_resource type="PackedScene" path="res://prototypes/keeper_models/keeper_rigged.tscn" id="keeper"]
+[ext_resource type="PackedScene" path="res://game/keeper/items/marine_radio.tscn" id="radio"]
+[ext_resource type="PackedScene" path="res://game/keeper/items/hurricane_lantern.tscn" id="lantern"]
 
 [sub_resource type="Environment" id="Lighting"]
 background_mode = 1
@@ -34,3 +36,11 @@ near = 0.002
 far = 16.0
 
 [node name="Keeper" parent="." instance=ExtResource("keeper")]
+
+[node name="Radio" parent="Keeper/LeftHand/Grip" instance=ExtResource("radio")]
+visible = false
+
+[node name="Lantern" parent="Keeper/RightHand/Grip" instance=ExtResource("lantern")]
+visible = false
+
+[editable path="Keeper"]

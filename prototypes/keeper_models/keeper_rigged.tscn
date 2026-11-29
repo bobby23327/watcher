@@ -21,3 +21,19 @@ transform = Transform3D(-1, 0, 0, 0, 1, 0, 0, 0, -1, 0, -1.48, -0.118)
 
 [node name="EyeHeightReference" type="Marker3D" parent="HeadMount"]
 position = Vector3(0, 0.1, -0.118)
+
+[node name="LeftHand" type="BoneAttachment3D" parent="."]
+bone_name = "HandL"
+use_external_skeleton = true
+external_skeleton = NodePath("../Model/Skeleton3D")
+
+[node name="Grip" type="Marker3D" parent="LeftHand"]
+position = Vector3(0.021, 0.013, -0.087)
+
+[node name="RightHand" type="BoneAttachment3D" parent="."]
+bone_name = "HandR"
+use_external_skeleton = true
+external_skeleton = NodePath("../Model/Skeleton3D")
+
+[node name="Grip" type="Marker3D" parent="RightHand"]
+position = Vector3(-0.013, -0.021, -0.087)
