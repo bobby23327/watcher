@@ -9,6 +9,8 @@ internal sealed partial class VoyageReplayAudit
     {
         private static readonly Stage[] Stages = [Stage.PreOpaque, Stage.PostOpaque, Stage.PostSky,
             Stage.PreTransparent, Stage.PostTransparent];
+        private const ulong LongRenderGapUsec = 20_000;
+        private const string NativeEndMarker = "Voyage: end of PostTransparent";
         private readonly long[] _stamps = new long[Stages.Length + 1];
         private readonly Span[] _intervals = new Span[Stages.Length + 2];
         private readonly Camera3D _eye;
@@ -29,10 +31,31 @@ internal sealed partial class VoyageReplayAudit
             foreach (var effect in _original.CompositorEffects) effects.Add(effect);
             _intervals[Stages.Length] = add("draw_PostTransparent_effects");
             effects.Add(new RenderStamp { EffectCallbackType = Stage.PostTransparent,
-                Observe = () => _stamps[^1] = Stopwatch.GetTimestamp() });
+                Observe = ObserveEndOfTransparency });
             _intervals[^1] = add("draw_until_FramePostDraw");
             _traced = new Compositor { CompositorEffects = effects };
             _eye.Compositor = _traced;
+        }
+
+        private void ObserveEndOfTransparency()
+        {
+            _stamps[^1] = Stopwatch.GetTimestamp();
+            var device = RenderingServer.GetRenderingDevice();
+            ReportNativeGaps(device);
+            device.CaptureTimestamp(NativeEndMarker);
+        }
+
+        private static void ReportNativeGaps(RenderingDevice device)
+        {
+            uint count = device.GetCapturedTimestampsCount();
+            for (uint i = 1; i < count; i++)
+            {
+                ulong before = device.GetCapturedTimestampCpuTime(i - 1);
+                ulong after = device.GetCapturedTimestampCpuTime(i);
+                if (after < before || after - before < LongRenderGapUsec) continue;
+                GD.Print($"Native render CPU gap {after - before} us ({before} to {after}, {i}/{count}): " +
+                    $"{device.GetCapturedTimestampName(i - 1)} -> {device.GetCapturedTimestampName(i)}.");
+            }
         }
 
         internal void Reset() => Array.Clear(_stamps);

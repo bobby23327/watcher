@@ -3,6 +3,7 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Linq;
 using System.Threading.Tasks;
 
 public partial class PatrolStormOpticsRender : AsyncSceneTest
@@ -28,6 +29,8 @@ public partial class PatrolStormOpticsRender : AsyncSceneTest
         Root.AddChild(plate);
         plate.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
         bool profile = Array.IndexOf(OS.GetCmdlineUserArgs(), "--profile") >= 0;
+        using var dryPlate = profile ? null : await Frame();
+        double initialPipelines = Performance.GetMonitor(Performance.Monitor.PipelineCompilationsCanvas);
         if (profile) RenderingServer.FramePreDraw += MarkComputeStart;
         _lens = GD.Load<PackedScene>("res://game/storm_optics/storm_optics.tscn").Instantiate<PatrolStormOptics>();
         Root.AddChild(_lens);
@@ -38,8 +41,23 @@ public partial class PatrolStormOpticsRender : AsyncSceneTest
         if (profile)
             await ProfileDownpour();
         else
+        {
+            await VerifyDryPreparation(dryPlate, initialPipelines);
             await VerifyOptics();
+        }
         Quit();
+    }
+
+    private async Task VerifyDryPreparation(Image dryPlate, double initialPipelines)
+    {
+        await DrawFrame();
+        using var drawn = Root.GetTexture().GetImage();
+        if (_lens.Visible || !dryPlate.GetData().AsSpan().SequenceEqual(drawn.GetData()))
+            throw new InvalidOperationException("Preparing the rain canvas altered the dry view.");
+        double prepared = Performance.GetMonitor(Performance.Monitor.PipelineCompilationsCanvas) - initialPipelines;
+        int programs = _lens.GetChildren().OfType<CanvasItem>().Count(item => item.Material is ShaderMaterial);
+        if (prepared < programs)
+            throw new InvalidOperationException($"The dry draw prepared only {prepared} of the rain canvas pipelines.");
     }
 
     private ShaderMaterial Material(string node) => (ShaderMaterial)_lens.GetNode<CanvasItem>(node).Material;

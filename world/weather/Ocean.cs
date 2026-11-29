@@ -389,7 +389,7 @@ public partial class Ocean : MeshInstance3D, IEnvironmentPlayback, IDriftSea, IS
         UpdateRipples(delta);
         UpdateFoamWind(delta);
         phase = MeasureUpdate(UpdateStage.Observer, phase);
-        UpdateDisplacementFields((float)deltaSeconds, delta, waveSeconds);
+        phase = UpdateDisplacementFields((float)deltaSeconds, delta, waveSeconds, phase);
         UpdateTide(deltaSeconds);
         UpdateSpecialWaves(waveSeconds);
         if (_voyageCoastActive) UpdateBackwash();
@@ -397,7 +397,7 @@ public partial class Ocean : MeshInstance3D, IEnvironmentPlayback, IDriftSea, IS
         UpdateSurfaceObservation(observer, delta, deltaSeconds, phase);
     }
 
-    internal enum UpdateStage { Observer, WaveFields, Crests, OffshoreFoam, ShoreFoam, Spindrift }
+    internal enum UpdateStage { Observer, SpectralField, LocalWaveField, WaveFields, Crests, OffshoreFoam, ShoreFoam, Spindrift }
     internal Action<UpdateStage, long> UpdateMeasured { get; set; }
 
     private long MeasureUpdate(UpdateStage stage, long started)
@@ -537,22 +537,24 @@ public partial class Ocean : MeshInstance3D, IEnvironmentPlayback, IDriftSea, IS
         return sunlight > 0f ? sunDirection : Vector3.Zero;
     }
 
-    private void UpdateDisplacementFields(float frameSeconds, float environmentSeconds, float waveSeconds)
+    private long UpdateDisplacementFields(float frameSeconds, float environmentSeconds, float waveSeconds, long phase = 0)
     {
         _waveScale = _oceanFft.AdvanceField(_waveClock, environmentSeconds, _weatherBlend, StormWaveScale, DeadCalmWaveScale);
         _fftSurface?.Publish(_waveClock);
+        phase = MeasureUpdate(UpdateStage.SpectralField, phase);
         RefreshHills();
         ReadTide();
         _water.SetShaderParameter(SurfaceUniform.WaveScale, _waveScale);
         if (!_voyageCoastActive)
         {
             _oceanFft.BindTo(_water);
-            return;
+            return MeasureUpdate(UpdateStage.LocalWaveField, phase);
         }
         AdvanceWaveShelter(frameSeconds, waveSeconds);
         _localWaves.UpdateField(_waveClock, _weatherBlend, TideLevel);
         _localWaves.BindTo(_water);
         UpdateShelfLighting();
+        return MeasureUpdate(UpdateStage.LocalWaveField, phase);
     }
 
     internal void AdvanceWaveShelter(float realDeltaSeconds, float waveDeltaSeconds)

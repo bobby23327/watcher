@@ -143,13 +143,12 @@ public partial class FftSea : Node
     {
         private readonly Vector4 _componentGain = contribution * new Vector4(orbit.X, 1f, orbit.Y, 1f);
         private readonly FftSeaSpectrum.SnapshotBuffer _buffer = new();
-        private Vector4? _bounds;
+        public Vector4 DisplacementBounds { get; private set; }
         public Task Calculation { get; private set; } = Task.CompletedTask;
         public Vector4[] Seeds { get; } = new Vector4[spectrum.ModeCount];
 
         public void Schedule(float seconds, float storm, bool useSeeds, float swellFraction = 0f)
         {
-            _bounds = null;
             // Contributions are fixed for the lifetime of the grid. Disabled tiles start and remain empty.
             if (_componentGain.Y == 0f) return;
             Calculation = Task.Run(() => Calculate(seconds, storm, useSeeds, swellFraction));
@@ -160,21 +159,24 @@ public partial class FftSea : Node
         private void Calculate(float seconds, float storm, bool useSeeds, float swellFraction)
         {
             spectrum.WriteSnapshot(seconds, storm, useSeeds ? Seeds : null, _buffer, swellFraction);
-            if (_componentGain == Vector4.One) return;
-            for (int i = 0; i < Samples.Length; i++) Samples[i] *= _componentGain;
+            ApplyGainAndMeasureBounds();
         }
 
-        public Vector4 DisplacementBounds()
+        private void ApplyGainAndMeasureBounds()
         {
-            if (_bounds.HasValue) return _bounds.Value;
+            // Publish the culling bounds with the snapshot so the main thread only reads the result.
+            var samples = Samples.AsSpan();
+            var displacement = samples[..(Side * Side)];
             var maximum = Vector4.Zero;
-            for (int i = 0; i < Side * Side; i++)
+            for (int i = 0; i < displacement.Length; i++)
             {
-                var value = Samples[i];
+                var value = displacement[i] * _componentGain;
+                displacement[i] = value;
                 maximum = maximum.Max(new Vector4(Mathf.Abs(value.X), Mathf.Abs(value.Y), Mathf.Abs(value.Z), value.Y));
             }
-            _bounds = maximum;
-            return maximum;
+            DisplacementBounds = maximum;
+            if (_componentGain == Vector4.One) return;
+            for (int i = displacement.Length; i < samples.Length; i++) samples[i] *= _componentGain;
         }
     }
 
@@ -270,7 +272,7 @@ public partial class FftSea : Node
             + CrossingBounds(CrossSeaPreview.CrossingHeading, CrossSeaPreview.Crossing.W);
     }
 
-    private Vector4 TileBounds(int tile) => _lower.Tiles[tile].DisplacementBounds().Max(_upper.Tiles[tile].DisplacementBounds());
+    private Vector4 TileBounds(int tile) => _lower.Tiles[tile].DisplacementBounds.Max(_upper.Tiles[tile].DisplacementBounds);
 
     private static Vector4 CrossingBounds(Vector2 heading, float amplitude) =>
         amplitude * new Vector4(Mathf.Abs(heading.X), 1f, Mathf.Abs(heading.Y), 1f);

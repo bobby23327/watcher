@@ -70,6 +70,7 @@ public partial class VoyageRouteReplay : Node
         try
         {
             ValidateLaunchGate();
+            ValidateLaunchCostStudy();
             await OpenPatrol();
             if (HasOption("cloud-wall")) await RunCloudWallReplay();
             else await RunPatrolReplay();
@@ -90,7 +91,8 @@ public partial class VoyageRouteReplay : Node
     {
         if (!HasOption("enforce-launch-budget")) return;
         bool otherProbe = HasOption("cost-sweep") || HasOption("probe") || HasOption("walk") ||
-            HasOption("budget-10ms") || HasOption("cloud-wall") || HasOption("trace-launch-callbacks") || HasOption("night");
+            HasOption("budget-10ms") || HasOption("cloud-wall") || HasOption("trace-launch-callbacks") || HasOption("night") ||
+            HasOption("cost-decisions");
         if (!HasOption("native-1440") || DisplayServer.GetName() == "headless" || HasOption("limit-60") ||
             HasOption("without-paint") || otherProbe || HasOption("first-helm") == HasOption("departure-only") ||
             (HasOption("departure-only") && !HasOption("squall")))
@@ -136,6 +138,11 @@ public partial class VoyageRouteReplay : Node
             await RunCostSweep();
             return;
         }
+        if (HasOption("cost-decisions"))
+        {
+            await RunLaunchCostPairs();
+            return;
+        }
         if (HasOption("probe"))
         {
             await RunProbes();
@@ -150,6 +157,9 @@ public partial class VoyageRouteReplay : Node
         const double SampleSeconds = 10d;
         const double ActivateAtSeconds = 5d;
         const double ActivationWindowSeconds = 1d;
+        if (HasOption("trace-launch-callbacks"))
+            Report($"First helm input at engine {Time.GetTicksUsec()} us; canvas pipelines " +
+                $"{Performance.GetMonitor(Performance.Monitor.PipelineCompilationsCanvas)}.");
         var start = Stopwatch.GetTimestamp();
         double firstThrust = -1d;
         double activatedAt = double.PositiveInfinity;
@@ -203,7 +213,7 @@ public partial class VoyageRouteReplay : Node
         if (HasOption("native-1440")) Root.ContentScaleMode = Window.ContentScaleModeEnum.Disabled;
         _game = GD.Load<PackedScene>(GamePath).Instantiate<Main>();
         _game.VoyageSavePath = ReplayOutputPath($"voyage-replay-{Guid.NewGuid():N}.json");
-        if (HasOption("cloud-wall") || HasOption("enforce-launch-budget"))
+        if (HasOption("cloud-wall") || HasOption("enforce-launch-budget") || HasOption("cost-decisions"))
             _game.GetNode<SettingsPanel>("SettingsPanel").ConfigPath = ReplayOutputPath($"voyage-replay-settings-{Guid.NewGuid():N}.cfg");
         _game.SuspendOnFocusLoss = false;
         Root.AddChild(_game);
@@ -295,7 +305,8 @@ public partial class VoyageRouteReplay : Node
         await WaitForHomePier(harbour);
         Runtime.SetPlayerActive(true);
         _game.Player.TakeHelm(Boat.Seat, Boat.Seat.GlobalRotation.Y, -0.10f);
-        if (HasOption("departure-only") || HasOption("cost-sweep") || HasOption("budget-10ms")) await WarmHelm();
+        if (HasOption("departure-only") || HasOption("cost-sweep") || HasOption("budget-10ms") || HasOption("cost-decisions"))
+            await WarmHelm();
         Boat.Release();
         await NextFrame();
     }

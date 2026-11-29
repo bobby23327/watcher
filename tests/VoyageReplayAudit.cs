@@ -9,7 +9,7 @@ internal sealed partial class VoyageReplayAudit : IDisposable
 {
     private const int ScenePriority = 100_000;
     private const double SecondsToMilliseconds = 1000d;
-    private const string Columns = "wall_ms,root_gpu_ms,physics_steps,active_bodies,collision_pairs,main_alloc_bytes,total_alloc_bytes,gc_pause_ms,gen0,gen1,gen2,waterline_visible,spray_emitting,reflection_atlases,render_wall_ms,root_render_cpu_ms,pipeline_draws,pipeline_surfaces";
+    private const string Columns = "wall_ms,root_gpu_ms,physics_steps,active_bodies,collision_pairs,main_alloc_bytes,total_alloc_bytes,gc_pause_ms,gen0,gen1,gen2,waterline_visible,spray_emitting,reflection_atlases,render_wall_ms,root_render_cpu_ms,pipeline_draws,pipeline_surfaces,pipeline_canvas";
     private readonly List<(string Name, Span Time)> _spans = new();
     private readonly StringBuilder _rows = new();
     private readonly CanvasLayer _waterline;
@@ -150,7 +150,8 @@ internal sealed partial class VoyageReplayAudit : IDisposable
         double cpu = viewport.IsValid ? RenderingServer.ViewportGetMeasuredRenderTimeCpu(viewport) : 0d;
         var draw = Performance.GetMonitor(Performance.Monitor.PipelineCompilationsDraw);
         var surface = Performance.GetMonitor(Performance.Monitor.PipelineCompilationsSurface);
-        _rows.Append(CultureInfo.InvariantCulture, $",{_renderWallMs:F3},{cpu:F3},{draw},{surface}");
+        var canvas = Performance.GetMonitor(Performance.Monitor.PipelineCompilationsCanvas);
+        _rows.Append(CultureInfo.InvariantCulture, $",{_renderWallMs:F3},{cpu:F3},{draw},{surface},{canvas}");
     }
 
     internal void Write(string path)
