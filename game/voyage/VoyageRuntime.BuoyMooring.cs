@@ -182,10 +182,11 @@ internal sealed partial class VoyageRuntime
 
     private bool ClearHookRay(Vector3 from, Vector3 to, CollisionObject3D endpoint = null)
     {
-        var query = PhysicsRayQueryParameters3D.Create(from, to, _player.CollisionMask,
-            new Godot.Collections.Array<Rid> { _player.GetRid() });
+        var exclude = new Godot.Collections.Array<Rid> { _player.GetRid() };
+        using var nativeExclude = (Godot.Collections.Array)exclude;
+        using var query = PhysicsRayQueryParameters3D.Create(from, to, _player.CollisionMask, exclude);
         query.HitFromInside = true;
-        var hit = GetWorld3D().DirectSpaceState.IntersectRay(query);
+        using var hit = GetWorld3D().DirectSpaceState.IntersectRay(query);
         return hit.Count == 0 || endpoint != null && hit["collider"].AsGodotObject() == endpoint;
     }
 }

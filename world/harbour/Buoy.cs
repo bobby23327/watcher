@@ -60,20 +60,25 @@ public partial class Buoy : Node3D, IEnvironmentPlayback
     private void FollowWave()
     {
         var point = new Vector2(GlobalPosition.X, GlobalPosition.Z);
+        _hull.GlobalTransform = WaterplanePose(point, HullSampleRadius, GlobalBasis.Z, _sampleHeight);
+    }
+
+    internal static Transform3D WaterplanePose(Vector2 point, float radius, Vector3 reverseHeading,
+        Func<Vector2, float> sampleHeight)
+    {
         // Four equal columns at R / sqrt(2) integrate the circular waterplane's area and second moments.
-        float arm = HullSampleRadius * Mathf.Sqrt(0.5f);
-        float east = _sampleHeight(point + Vector2.Right * arm);
-        float west = _sampleHeight(point - Vector2.Right * arm);
-        float south = _sampleHeight(point + Vector2.Down * arm);
-        float north = _sampleHeight(point - Vector2.Down * arm);
+        float arm = radius * Mathf.Sqrt(0.5f);
+        float east = sampleHeight(point + Vector2.Right * arm);
+        float west = sampleHeight(point - Vector2.Right * arm);
+        float south = sampleHeight(point + Vector2.Down * arm);
+        float north = sampleHeight(point - Vector2.Down * arm);
         float height = (east + west + south + north) * 0.25f;
         if (!float.IsFinite(height)) throw new InvalidOperationException("Buoy flotation needs finite water-column heights.");
         float dx = (east - west) / (2f * arm);
         float dz = (south - north) / (2f * arm);
         var up = new Vector3(-dx, 1.0f, -dz).Normalized();
-        var forward = GlobalBasis.Z;
-        var right = up.Cross(forward).Normalized();
+        var right = up.Cross(reverseHeading).Normalized();
         var attitude = new Basis(right, up, right.Cross(up).Normalized());
-        _hull.GlobalTransform = new Transform3D(attitude, new Vector3(point.X, height, point.Y));
+        return new Transform3D(attitude, new Vector3(point.X, height, point.Y));
     }
 }

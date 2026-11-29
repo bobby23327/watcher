@@ -39,17 +39,17 @@ public sealed partial class BuoyMooringTest : AsyncSceneTest
             await VerifyTetherLoad();
             await Tap(Tie);
             Require(Boat.Mooring == BoatMooring.Free && Voyage.TiedBuoyId == null, "T did not release the restored buoy tether.");
-            GD.Print("BuoyMooringTest passed: rack, cancellations, hook contact, locker, restore, dynamic tether and release.");
-            Quit();
         }
         finally
         {
             Send(Hook, false);
-            if (GodotObject.IsInstanceValid(_game)) _game.QueueFree();
+            await ClosePatrol();
             string path = ProjectSettings.GlobalizePath(_savePath);
             File.Delete(path);
             File.Delete(path + ".bak");
         }
+        GD.Print("BuoyMooringTest passed: rack, cancellations, hook contact, locker, restore, dynamic tether and release.");
+        Quit();
     }
 
     private async Task OpenPatrol()
@@ -65,6 +65,22 @@ public sealed partial class BuoyMooringTest : AsyncSceneTest
             await Ticks(1);
         }
         await Ticks(3);
+    }
+
+    private async Task ClosePatrol()
+    {
+        if (!GodotObject.IsInstanceValid(_game)) return;
+        foreach (var player in _game.FindChildren("*", "AudioStreamPlayer", true, false).OfType<AudioStreamPlayer>()) player.Stop();
+        foreach (var player in _game.FindChildren("*", "AudioStreamPlayer3D", true, false).OfType<AudioStreamPlayer3D>()) player.Stop();
+        _game.QueueFree();
+        await ToSignal(_game, Node.SignalName.TreeExited);
+        _game = null;
+        await ToSignal(this, SignalName.ProcessFrame);
+        // Fixed-FPS runs still need wall time to drain the audio mixer before native shutdown.
+        await Task.Delay(TimeSpan.FromMilliseconds(220));
+        GC.Collect();
+        GC.WaitForPendingFinalizers();
+        await ToSignal(this, SignalName.ProcessFrame);
     }
 
     private async Task ApproachRing()
@@ -153,8 +169,7 @@ public sealed partial class BuoyMooringTest : AsyncSceneTest
         RequireInvalidSave(storage, saved, tether with { LayoutRevision = "different-layout" });
         RequireInvalidSave(storage, saved, tether with { BuoyId = "missing-drum" });
         RequireInvalidSave(storage, saved, tether with { RopeLength = SurveyBoat.MaximumBuoyRopeLength + 1f });
-        _game.QueueFree();
-        await ToSignal(this, SignalName.ProcessFrame);
+        await ClosePatrol();
         await OpenPatrol();
         Require(Voyage.TiedBuoyId == tether.BuoyId && Boat.BuoyRopeLength == tether.RopeLength && !Player.Piloting,
             "Restore did not bind the same drum and rope length for a walking player.");
@@ -225,14 +240,17 @@ public sealed partial class BuoyMooringTest : AsyncSceneTest
 
     private static void Send(string action, bool pressed)
     {
-        Input.ParseInputEvent(new InputEventAction { Action = action, Pressed = pressed });
+        using var input = new InputEventAction { Action = action, Pressed = pressed };
+        Input.ParseInputEvent(input);
         Input.FlushBufferedEvents();
     }
 
     private static void PressEscape()
     {
-        Input.ParseInputEvent(new InputEventKey { PhysicalKeycode = Key.Escape, Pressed = true });
-        Input.ParseInputEvent(new InputEventKey { PhysicalKeycode = Key.Escape, Pressed = false });
+        using var press = new InputEventKey { PhysicalKeycode = Key.Escape, Pressed = true };
+        using var release = new InputEventKey { PhysicalKeycode = Key.Escape, Pressed = false };
+        Input.ParseInputEvent(press);
+        Input.ParseInputEvent(release);
         Input.FlushBufferedEvents();
     }
 

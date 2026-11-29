@@ -61,11 +61,13 @@ internal sealed partial class VoyageRuntime : Node3D
         ProcessPhysicsPriority = BeforePlayerPhysics;
         ProcessPriority = AfterCameraAndOcean;
         _chart = VoyageChart.Load();
-        _storage = new(main.VoyageSavePath, _chart);
+        _storage = new(SavePathForLayout(main.VoyageSavePath, _chart.BuoyLayout), _chart);
         _harbourFirst = main.StreamStationRegions;
         var saved = _storage.Load();
         PrepareWorld(saved);
         PrepareBoat();
+        PrepareBuoys();
+        PrepareBuoyMooring();
         PrepareInterface();
         _lastBerth = _chart.HomeBerth;
         _tiedBerth = _lastBerth.Id;
@@ -150,7 +152,11 @@ internal sealed partial class VoyageRuntime : Node3D
 
     private void ApplyPlayerControl() => _player.SetControlled(_playerActive && _pending == null && !_waitingForShore);
 
-    public override void _Process(double seconds) => PresentBoatEffects((float)seconds);
+    public override void _Process(double seconds)
+    {
+        PresentBoatEffects((float)seconds);
+        PresentBuoyMooring();
+    }
 
     public override void _PhysicsProcess(double seconds)
     {
@@ -167,7 +173,9 @@ internal sealed partial class VoyageRuntime : Node3D
         StreamUnderWay(playerGlobal, playerGlobal + velocity * ForecastSeconds, delta);
         bool blocked = IsApproachingUnloadedShore(playerGlobal, velocity, delta);
         SetWaitingForShore(blocked);
+        _buoys.Step(delta, _player.Lens.GlobalPosition, _boat, TiedBuoyId, BuoyMooringTension);
         _player.StepInteractions();
+        StepBuoyMooring(delta);
         AdvanceBoat(delta, blocked && _player.Piloting);
         PresentVoyage(playerGlobal, delta);
     }
@@ -213,6 +221,8 @@ internal sealed partial class VoyageRuntime : Node3D
         _boundary.SetOrigin(_frame.Origin);
         _stream.SetOrigin(_frame.Origin);
         _station.Ocean.SetVoyageOrigin(_frame.Origin);
+        _buoys.SetOrigin(_frame.Origin);
+        ResetBuoyMooringInterpolation();
     }
 
     private bool IsApproachingUnloadedShore(Vector2 current, Vector2 velocity, float delta)
