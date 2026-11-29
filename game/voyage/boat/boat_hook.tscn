@@ -1,0 +1,113 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://game/voyage/boat/BoatHook.cs" id="hook"]
+[ext_resource type="Material" path="res://game/voyage/boat/fitting_hardware.tres" id="steel"]
+[ext_resource type="Material" path="res://game/voyage/boat/fitting_brass.tres" id="brass"]
+
+[sub_resource type="StandardMaterial3D" id="Ash"]
+albedo_color = Color(0.58, 0.365, 0.175, 1)
+roughness = 0.72
+
+[sub_resource type="CylinderMesh" id="Shaft"]
+material = SubResource("Ash")
+top_radius = 0.017
+bottom_radius = 0.020
+height = 2.67
+radial_segments = 12
+rings = 1
+
+[sub_resource type="CylinderMesh" id="Grip"]
+material = ExtResource("steel")
+top_radius = 0.020
+bottom_radius = 0.020
+height = 0.13
+radial_segments = 12
+rings = 1
+
+[sub_resource type="CylinderMesh" id="Ferrule"]
+material = ExtResource("brass")
+top_radius = 0.019
+bottom_radius = 0.019
+height = 0.14
+radial_segments = 12
+rings = 1
+
+[sub_resource type="CylinderMesh" id="Stem"]
+material = ExtResource("steel")
+top_radius = 0.010
+bottom_radius = 0.013
+height = 0.29
+radial_segments = 10
+rings = 1
+
+[sub_resource type="CylinderMesh" id="Neck"]
+material = ExtResource("steel")
+top_radius = 0.010
+bottom_radius = 0.010
+height = 0.083
+radial_segments = 10
+rings = 1
+
+[sub_resource type="SphereMesh" id="Knuckle"]
+material = ExtResource("steel")
+radius = 0.011
+height = 0.022
+radial_segments = 10
+rings = 5
+
+[sub_resource type="CylinderMesh" id="Point"]
+material = ExtResource("steel")
+top_radius = 0.005
+bottom_radius = 0.010
+height = 0.102
+radial_segments = 10
+rings = 1
+
+[node name="BoatHook" type="Node3D"]
+script = ExtResource("hook")
+
+[node name="AshShaft" type="MeshInstance3D" parent="."]
+position = Vector3(0, 0, -1.095)
+rotation = Vector3(-1.5707963, 0, 0)
+mesh = SubResource("Shaft")
+
+[node name="HandGrip" type="MeshInstance3D" parent="."]
+rotation = Vector3(-1.5707963, 0, 0)
+mesh = SubResource("Grip")
+
+[node name="Ferrule" type="MeshInstance3D" parent="."]
+position = Vector3(0, 0, -2.42)
+rotation = Vector3(-1.5707963, 0, 0)
+mesh = SubResource("Ferrule")
+
+[node name="HookStem" type="MeshInstance3D" parent="."]
+position = Vector3(0, 0, -2.605)
+rotation = Vector3(-1.5707963, 0, 0)
+mesh = SubResource("Stem")
+
+[node name="HookCrown" type="MeshInstance3D" parent="."]
+position = Vector3(0, 0, -2.73)
+mesh = SubResource("Knuckle")
+
+[node name="HookBend" type="MeshInstance3D" parent="."]
+position = Vector3(0, 0.035, -2.716)
+rotation = Vector3(0.38, 0, 0)
+mesh = SubResource("Neck")
+
+[node name="HookShoulder" type="MeshInstance3D" parent="."]
+position = Vector3(0, 0.068, -2.703)
+mesh = SubResource("Knuckle")
+
+[node name="HookPoint" type="MeshInstance3D" parent="."]
+position = Vector3(0, 0.068, -2.652)
+rotation = Vector3(1.5707963, 0, 0)
+mesh = SubResource("Point")
+
+[node name="RightGrip" type="Marker3D" parent="."]
+position = Vector3(0.016, 0, 0)
+
+[node name="LeftGrip" type="Marker3D" parent="."]
+position = Vector3(-0.016, 0, -0.23)
+
+[node name="HookThroat" type="Marker3D" parent="."]
+position = Vector3(0, 0.034, -2.654)

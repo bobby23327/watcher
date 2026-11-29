@@ -7,4 +7,5 @@ public enum BoatMooring
     Free,
     Anchored,
     Tied,
+    TiedToBuoy,
 }

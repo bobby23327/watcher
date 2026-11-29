@@ -15,6 +15,16 @@
 [ext_resource type="Texture2D" path="res://game/voyage/boat/spray/boat_broadsides.png" id="spray_atlas"]
 [ext_resource type="Shader" path="res://game/voyage/boat/searchlight_scatter.gdshader" id="searchlight_scatter"]
 [ext_resource type="Script" path="res://game/voyage/boat/SearchlightFog.cs" id="searchlight_fog"]
+[ext_resource type="PackedScene" path="res://game/voyage/boat/boat_hook.tscn" id="boat_hook"]
+[ext_resource type="Material" path="res://game/voyage/boat/fitting_hardware.tres" id="hook_rack_metal"]
+
+[sub_resource type="BoxMesh" id="HookRackClip"]
+material = ExtResource("hook_rack_metal")
+size = Vector3(0.072, 0.037, 0.061)
+
+[sub_resource type="BoxMesh" id="HookRackPost"]
+material = ExtResource("hook_rack_metal")
+size = Vector3(0.032, 0.125, 0.043)
 
 [sub_resource type="ShaderMaterial" id="WashMaterial"]
 resource_local_to_scene = true
@@ -213,6 +223,32 @@ Atlas = ExtResource("spray_atlas")
 [node name="Deck" type="Node3D" parent="."]
 
 [node name="Launch" parent="Deck" instance=ExtResource("launch")]
+
+[node name="BowMooringCleat" type="Marker3D" parent="Deck"]
+position = Vector3(0, 1.153, -3.53)
+
+[node name="BoatHookRack" type="Marker3D" parent="Deck"]
+position = Vector3(1.13, 1.065, -0.74)
+rotation = Vector3(0, 0.18, 0)
+
+[node name="AftClip" type="MeshInstance3D" parent="Deck/BoatHookRack"]
+position = Vector3(0, -0.039, 0.065)
+mesh = SubResource("HookRackClip")
+
+[node name="AftMount" type="MeshInstance3D" parent="Deck/BoatHookRack"]
+position = Vector3(0, -0.148, 0.065)
+scale = Vector3(1, 1.68, 1)
+mesh = SubResource("HookRackPost")
+
+[node name="ForwardClip" type="MeshInstance3D" parent="Deck/BoatHookRack"]
+position = Vector3(0, -0.039, -1.63)
+mesh = SubResource("HookRackClip")
+
+[node name="ForwardMount" type="MeshInstance3D" parent="Deck/BoatHookRack"]
+position = Vector3(0, -0.112, -1.63)
+mesh = SubResource("HookRackPost")
+
+[node name="BoatHook" parent="Deck/BoatHookRack" instance=ExtResource("boat_hook")]
 
 [node name="NightLights" type="Node3D" parent="Deck"]
 visible = false

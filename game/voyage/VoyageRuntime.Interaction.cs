@@ -36,7 +36,7 @@ internal sealed partial class VoyageRuntime
         if (!_player.HasControlInput || !IsInstanceValid(_boat) || !_boat.IsInsideTree() || _boat.IsQueuedForDeletion()) return default;
         bool aboard = IsAboard();
         return (BoatUseChoice(aboard), BearingChoice(), aboard ? new(Kind.Anchor, _boat, "R 锚") : default,
-            aboard ? new(Kind.Tie, _boat, "T 缆绳") : default);
+            aboard ? new(Kind.Tie, _boat, TiePrompt()) : default);
     }
 
     private PatrolInteractionChoice PlacementChoice()
@@ -49,17 +49,32 @@ internal sealed partial class VoyageRuntime
     private PatrolInteractionChoice BoatUseChoice(bool aboard)
     {
         if (_player.Piloting) return new(Kind.LeaveHelm, _boat.Seat, "E 离开驾驶位  ·  按住空格 操作仪表");
-        if (aboard && CanStepAshore())
-            return AimAt(Kind.StepAshore, _boat, _frame.LocalPosition(_chart.HomeBerth.Land), "quay", "E 跨回码头");
-        if (aboard && Near(_boat.Seat.GlobalPosition, HelmReach))
-            return AimAt(Kind.TakeHelm, _boat.Seat, _boat.Seat.GlobalPosition, "helm", "E 驾驶小艇");
-        if (aboard) return default;
+        if (aboard) return DeckUseChoice();
         var ladder = _boat.NearestLadder(_player.GlobalPosition);
         if (Near(ladder.GlobalPosition, LadderReach))
             return AimAt(Kind.Board, ladder, ladder.GlobalPosition, "ladder", "E 登上甲板");
         if (TryPlayerQuay(out var quay)) return AimAt(Kind.Board, _boat.DeckExit, quay, "quay", "E 登上甲板");
         return default;
     }
+
+    private PatrolInteractionChoice DeckUseChoice()
+    {
+        if (CanStepAshore())
+            return AimAt(Kind.StepAshore, _boat, _frame.LocalPosition(_chart.HomeBerth.Land), "quay", "E 跨回码头");
+        var choice = Near(_boat.Seat.GlobalPosition, HelmReach)
+            ? AimAt(Kind.TakeHelm, _boat.Seat, _boat.Seat.GlobalPosition, "helm", "E 驾驶小艇") : default;
+        var rack = BoatHookChoice();
+        if (rack.Outranks(choice)) choice = rack;
+        var locker = LockerChoice();
+        return locker.Outranks(choice) ? locker : choice;
+    }
+
+    private string TiePrompt() => _boat.Mooring switch
+    {
+        BoatMooring.TiedToBuoy => "T 解开浮标缆绳",
+        BoatMooring.Free when CarryingBoatHook => "T 缆绳  ·  瞄准系泊环，按住左键 / LT 伸出船钩",
+        _ => "T 缆绳",
+    };
 
     private PatrolInteractionChoice AimAt(Kind kind, Node3D target, Vector3 point, string id, string prompt) =>
         PatrolInteractionChoice.Aim(kind, target, point, _player.Lens, id, prompt);
@@ -106,6 +121,7 @@ internal sealed partial class VoyageRuntime
             NotifyPlayer("码头落脚处受阻");
             return;
         }
+        ReturnBoatHook();
         _player.PlaceVoyager(feet, _player.VoyageYaw, _player.VoyagePitch, Vector3.Zero);
         _submersion.CameraRelocated(_player.Lens);
     }
@@ -120,6 +136,9 @@ internal sealed partial class VoyageRuntime
             case Kind.StepAshore: StepAshore(); break;
             case Kind.Anchor: ToggleAnchor(); break;
             case Kind.Tie: ToggleTie(); break;
+            case Kind.TakeBoatHook: _boatHook.Take(_player.Lens.GlobalTransform); break;
+            case Kind.ReturnBoatHook: ReturnBoatHook(); break;
+            case Kind.ReadBuoyLocker: _buoys.OpenLocker(TiedBuoyId); break;
             case Kind.TuneBearing: TuneBeacon(); break;
             case Kind.RetryPlacement:
                 _loadingSeconds = 0f;
@@ -132,6 +151,7 @@ internal sealed partial class VoyageRuntime
 
     private void TakeHelm()
     {
+        ReturnBoatHook();
         _player.TakeHelm(_boat.Seat, _boat.Seat.GlobalRotation.Y, HelmBoardingPitch);
         _submersion.CameraRelocated(_player.Lens);
     }
@@ -158,8 +178,9 @@ internal sealed partial class VoyageRuntime
 
     private void ToggleTie()
     {
-        if (_boat.Mooring == BoatMooring.Tied)
+        if (_boat.Mooring is BoatMooring.Tied or BoatMooring.TiedToBuoy)
         {
+            CancelBoatHookAttempt();
             _boat.Release();
             _tiedBerth = null;
             NotifyPlayer("已解缆");

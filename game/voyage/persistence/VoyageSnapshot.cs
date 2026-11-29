@@ -11,7 +11,7 @@ public readonly record struct VoyageSaveVelocity(
     [property: JsonRequired] float Y,
     [property: JsonRequired] float Z);
 
-public enum VoyageSaveMooring { Free, Anchored, Tied }
+public enum VoyageSaveMooring { Free, Anchored, Tied, TiedToBuoy }
 
 public sealed record VoyagePlayerState(
     [property: JsonRequired] VoyageSavePosition Position,
@@ -29,7 +29,13 @@ public sealed record VoyageBoatState(
     [property: JsonRequired] double AnchorZ,
     [property: JsonRequired] float AnchorLength,
     string? TiedBerthId,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] VoyageHullMotionState? Motion = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] VoyageHullMotionState? Motion = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] VoyageBuoyMooringState? BuoyMooring = null);
+
+public sealed record VoyageBuoyMooringState(
+    [property: JsonRequired] string LayoutRevision,
+    [property: JsonRequired] string BuoyId,
+    [property: JsonRequired] float RopeLength);
 
 public sealed record VoyageHullMotionState(
     [property: JsonRequired] float Pitch,

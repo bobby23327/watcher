@@ -6,6 +6,7 @@ internal enum PatrolInteractionKind
 {
     None, LeaveHelm, RetryPlacement, RetryShore, TakeHelm, Board, StepAshore,
     PushDoor, Observe, Anchor, Tie, TuneBearing, OperateBench,
+    TakeBoatHook, ReturnBoatHook, ReadBuoyLocker,
 }
 
 internal readonly record struct PatrolInteractionChoice(PatrolInteractionKind Kind, Node3D Target,
@@ -139,8 +140,11 @@ internal sealed class PatrolInteraction : IDisposable
     }
 
     internal bool HasVoyage => _voyage != null;
+    internal bool CarryingBoatHook => _voyage?.CarryingBoatHook == true;
     internal bool AllowsHandInput => _voyage == null || _voyage.AllowsHandInput;
     internal string Prompt { get; private set; } = "";
+
+    internal bool HandleBoatHookUse(KeeperHand hand, bool pressed) => _voyage?.HandleBoatHookUse(hand, pressed) == true;
 
     private IEnumerable<string> NonemptyPrompts()
     {
@@ -311,6 +315,7 @@ internal sealed class PatrolInteraction : IDisposable
     internal bool TryContact(KeeperHand hand, out KeeperHandContact contact)
     {
         contact = default;
+        if (_voyage?.TryBoatHookContact(hand, out contact) == true) return true;
         if (_player.Observation > 0) return _storm.ObservationContact(hand, out contact);
         if (_storm.PushingDoor && hand == _doorHand) return _storm.DoorContact(hand, out contact);
         if (_tuningTime > 0 && _player.Piloting && hand == KeeperHand.Right && _voyage != null)
@@ -334,7 +339,7 @@ internal sealed class PatrolInteraction : IDisposable
     private void ReadFocus()
     {
         (_use.Focus, _equipment.Focus, _anchor.Focus, _tie.Focus) = _voyage?.InteractionChoices() ?? default;
-        if (!_player.HasControlInput || !_storm.CanUseOnFoot || (_voyage?.IsPlacing ?? false)) return;
+        if (!_player.HasControlInput || !_storm.CanUseOnFoot || CarryingBoatHook || (_voyage?.IsPlacing ?? false)) return;
         var door = _storm.DoorChoice();
         if (door.Outranks(_use.Focus)) _use.Focus = door;
         if (!_use.Focus.Offered) _use.Focus = new(PatrolInteractionKind.Observe, _player);
@@ -349,6 +354,7 @@ internal sealed class PatrolInteraction : IDisposable
     internal void Cancel()
     {
         ClearBench();
+        _voyage?.CancelBoatHookAttempt();
         _wasPushing = false;
         _tuningTime = 0;
         _player.ReleaseHelmGrips();

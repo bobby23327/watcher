@@ -68,7 +68,8 @@ internal sealed class KeeperHandInput
             case Command.UseLeft:
             case Command.UseRight:
                 var hand = command == Command.UseLeft ? KeeperHand.Left : KeeperHand.Right;
-                if (!player.HandleHelmUse(hand, pressed) || !pressed) hands.SetUsing(hand, pressed);
+                bool handled = player.HandleBoatHookUse(hand, pressed) || player.HandleHelmUse(hand, pressed);
+                if (!handled || !pressed) hands.SetUsing(hand, pressed);
                 break;
             default: throw new ArgumentOutOfRangeException(nameof(command));
         }

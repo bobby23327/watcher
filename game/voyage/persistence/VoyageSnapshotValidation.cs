@@ -34,8 +34,19 @@ internal static class VoyageSnapshotValidation
             RequireBerth(chart, snapshot.Boat.TiedBerthId, "tied berth");
         if (snapshot.Boat.Mooring == VoyageSaveMooring.Anchored)
             RequireInChart(chart.Bounds, snapshot.Boat.AnchorX, snapshot.Boat.AnchorZ, "anchor position");
+        if (snapshot.Boat.BuoyMooring is { } mooring) RequireMooringBuoy(chart, mooring);
         if (snapshot.Player.Driving && HelmTooFar(player, boat))
             throw new InvalidDataException("The saved pilot is too far from the boat.");
+    }
+
+    private static void RequireMooringBuoy(VoyageChart chart, VoyageBuoyMooringState mooring)
+    {
+        var layout = chart.BuoyLayout;
+        if (layout == null || !string.Equals(layout.Revision, mooring.LayoutRevision, StringComparison.Ordinal))
+            throw new InvalidDataException($"Buoy mooring requires layout '{mooring.LayoutRevision}'.");
+        foreach (var placement in layout.Placements)
+            if (placement.Id == mooring.BuoyId && placement.Kind == VoyageBuoyKind.MooringDrum) return;
+        throw new InvalidDataException($"Unknown mooring buoy '{mooring.BuoyId}'.");
     }
 
     internal static VoyageBerth RequireBerth(VoyageChart chart, string? id, string subject)
@@ -77,11 +88,27 @@ internal static class VoyageSnapshotValidation
             throw new InvalidDataException("An anchored boat requires a positive anchor line length.");
         if (boat.Mooring == VoyageSaveMooring.Tied && string.IsNullOrWhiteSpace(boat.TiedBerthId))
             throw new InvalidDataException("A tied boat requires a berth identifier.");
+        ValidateBuoyMooring(boat);
         if (boat.Motion is { } motion &&
             (boat.Mooring == VoyageSaveMooring.Tied || !float.IsFinite(motion.Pitch) || !float.IsFinite(motion.Roll) ||
              !float.IsFinite(motion.AngularVelocity.X) || !float.IsFinite(motion.AngularVelocity.Y) ||
              !float.IsFinite(motion.AngularVelocity.Z)))
             throw new InvalidDataException("The saved hull motion requires an afloat boat and finite angles and speeds.");
+    }
+
+    private static void ValidateBuoyMooring(VoyageBoatState boat)
+    {
+        if (boat.Mooring != VoyageSaveMooring.TiedToBuoy)
+        {
+            if (boat.BuoyMooring != null) throw new InvalidDataException("Only a buoy-moored boat can have a buoy tether.");
+            return;
+        }
+        var mooring = boat.BuoyMooring;
+        if (mooring == null || string.IsNullOrWhiteSpace(mooring.LayoutRevision) || string.IsNullOrWhiteSpace(mooring.BuoyId) ||
+            !float.IsFinite(mooring.RopeLength) || mooring.RopeLength is < SurveyBoat.MinimumBuoyRopeLength or > SurveyBoat.MaximumBuoyRopeLength)
+            throw new InvalidDataException("A buoy-moored boat needs a layout revision, buoy identifier and valid rope length.");
+        if (boat.Motion == null || boat.TiedBerthId != null || boat.AnchorLength != 0f || boat.AnchorX != 0d || boat.AnchorZ != 0d)
+            throw new InvalidDataException("A buoy-moored boat requires hull motion and an exclusive buoy tether.");
     }
 
     private static void ValidateEnvironment(VoyageEnvironmentState environment)
