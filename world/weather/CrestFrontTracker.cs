@@ -2,7 +2,7 @@ using Godot;
 using System;
 
 internal readonly record struct CrestSegment(Vector2 Center, Vector2 Normal, float HalfLength, float Width,
-    float Strength, float Bend, float Seed, float AdvanceSide)
+    float Strength, float Bend, float Seed, float AdvanceSide, float Progress = 0.0f)
 {
     private const float YoungestRollingFraction = 0.72f;
     private const float MinimumRollingHalfLengthM = 0.52f;
@@ -65,10 +65,12 @@ internal sealed class CrestFrontTracker
     private struct Event
     {
         public Vector2 Origin, Normal, Velocity;
+        public CrestPose PreviousPose;
         public float Birth, Life, Energy, Seed, Side;
         public bool ObservedCore;
     }
 
+    private readonly record struct CrestPose(Vector2 Origin, Vector2 Normal, float Energy);
     private readonly record struct Probe(float Score, Vector2 Normal);
     private enum Observation { Regular, MissedSurveys }
 
@@ -185,6 +187,7 @@ internal sealed class CrestFrontTracker
         age = Mathf.Min(age, Mathf.Min(elapsed, BreakingOnsetS));
         item.Birth = clock - age;
         item.Origin -= tangent * (item.Side * SpreadSpeed(storm) * age * LateralDriftFraction);
+        item.PreviousPose = new(item.Origin, item.Normal, item.Energy);
         return true;
     }
 
@@ -250,13 +253,25 @@ internal sealed class CrestFrontTracker
         float ahead = ReadInstability(predicted + item.Normal * ProbeStepM, scale, storm, sea, observation).Score;
         float behind = ReadInstability(predicted - item.Normal * ProbeStepM, scale, storm, sea, observation).Score;
         float correction = Mathf.Clamp(ahead - behind, -1.0f, 1.0f);
+        var previousPose = PresentedPose(item, elapsed);
         item.Normal = item.Normal.Lerp(center.Normal, 0.16f).Normalized();
         float speed = Mathf.Lerp(FairStormCrestSpeedMps.X, FairStormCrestSpeedMps.Y, storm) + correction * 4.0f;
         item.Velocity = item.Velocity.Lerp(item.Normal * speed, 0.36f);
         item.Origin = predicted + item.Normal * (correction * Mathf.Min(elapsed, CorrectionHorizonS) * 3.0f);
         float target = Mathf.Max(center.Score, Mathf.Max(ahead, behind) * 0.74f);
         item.Energy = Mathf.MoveToward(item.Energy, target, elapsed * LostCrestDecayPerSecond);
+        item.PreviousPose = observation == Observation.Regular ? previousPose : new(item.Origin, item.Normal, item.Energy);
         if (observation == Observation.MissedSurveys && item.Energy < VisibleStrength) item.Life = 0.0f;
+    }
+
+    private static CrestPose PresentedPose(in Event item, float elapsed)
+    {
+        float step = Mathf.Clamp(elapsed, 0.0f, SurveyPeriodS);
+        // Spread survey corrections across the next interval so the lip and its foam source stay aligned without jumping.
+        float blend = Mathf.SmoothStep(0.0f, SurveyPeriodS, step);
+        var previous = item.PreviousPose;
+        return new(previous.Origin.Lerp(item.Origin, blend) + item.Velocity * step,
+            previous.Normal.Lerp(item.Normal, blend).Normalized(), Mathf.Lerp(previous.Energy, item.Energy, blend));
     }
 
     private int FreeSlot()
@@ -284,6 +299,7 @@ internal sealed class CrestFrontTracker
         return new Event
         {
             Origin = p, Normal = probe.Normal, Velocity = probe.Normal * Mathf.Lerp(FairStormCrestSpeedMps.X, FairStormCrestSpeedMps.Y, storm),
+            PreviousPose = new(p, probe.Normal, probe.Score),
             Birth = clock, Life = Mathf.Lerp(2.1f, 3.8f, seed), Energy = probe.Score, Seed = seed,
             Side = sequence % 2 == 0 ? 1.0f : -1.0f
         };
@@ -295,18 +311,18 @@ internal sealed class CrestFrontTracker
         segment = default;
         float age = clock - item.Birth;
         if (item.Life <= 0.0f || age < 0.0f || age >= item.Life) return false;
+        var pose = PresentedPose(item, clock - _surveyClock);
         float rise = item.ObservedCore ? 1.0f : Mathf.SmoothStep(0.0f, BreakingOnsetS, age);
         float fall = Mathf.SmoothStep(0.0f, 0.64f, item.Life - age);
-        float strength = item.Energy * rise * fall * activity;
+        float strength = pose.Energy * rise * fall * activity;
         if (strength < VisibleStrength) return false;
         float spread = SpreadSpeed(storm) * age;
         float halfLength = InitialHalfLengthM + spread * (0.65f + 0.24f * item.Seed);
-        Vector2 tangent = new(-item.Normal.Y, item.Normal.X);
-        Vector2 origin = item.Origin + item.Velocity * Mathf.Clamp(clock - _surveyClock, 0.0f, SurveyPeriodS);
-        origin += tangent * item.Side * spread * LateralDriftFraction;
+        Vector2 tangent = new(-pose.Normal.Y, pose.Normal.X);
+        Vector2 origin = pose.Origin + tangent * (item.Side * spread * LateralDriftFraction);
         float width = Mathf.Lerp(0.98f, 1.78f, storm) * (0.88f + 0.26f * item.Seed);
         float bend = (item.Seed - 0.5f) * Mathf.Min(2.8f, halfLength * 0.55f);
-        segment = new CrestSegment(origin, item.Normal, halfLength, width, strength, bend, item.Seed, item.Side);
+        segment = new CrestSegment(origin, pose.Normal, halfLength, width, strength, bend, item.Seed, item.Side, age / item.Life);
         return true;
     }
 }

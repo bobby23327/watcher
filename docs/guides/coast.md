@@ -47,6 +47,8 @@
 
 详细、渐混和简化深水材质共用位移后海面的残泡浓度。岸区与外海重合时取较高的覆盖值，浅水与窗口边缘平滑淡出。`offshore_foam_reference_mix` 为 0 时选用项目泡壁，为 1 时选用上游密度图。两种底纹都在漂移的水体坐标中弯曲，局部浓淡使积沫处泡壁连片、排水处露出海面。新沫和细残泡共用这一分布，像素无法分辨泡孔时收敛到平均覆盖。清水镜面光照使用 Beckmann/Smith，低角度看浪峰时可见薄峰透光与近水泡缘亮光。四带的高度与物理坡度保持共享，独立低频遮罩调节局地光学坡度和未解析方差。[材质采样](../../world/weather/offshore_foam_film.gdshaderinc) · [原始底纹对照](../tasks/offshore-foam-history.md) · [四带波形与光学](../tasks/four-band-reference-sea.md) · [白沫重复度与实景](../tasks/calm-cross-swell-and-foam.md)
 
+实体卷尖和它的起沫遮罩共用同一条浪脊。常速推进时，复测的位置、朝向和强度修正分摊到下一次调查前的 0.10 波秒。浪冠沿脊错开翻滚相位，白沫团、水丝和泡粒在卷尖自身的米制坐标中随浪龄卷动和排水。细水丝与泡粒小于像素可辨范围时，逐渐过渡到平均覆盖率。[浪脊追踪](../../world/weather/CrestFrontTracker.cs) · [卷尖材质](../../world/weather/crest_lip.gdshader) · [同波时复测回归](../../tests/CrestFrontTest.cs)
+
 ## 光源与环境如何进入反射
 
 | 反射或折射来源 | 触发、约束与可见范围 |
@@ -56,6 +58,8 @@
 | 异常静海反光 | 静海材质使用动态天空缓存和静态遮挡，静海权重收拢风纹、白沫和浪形。海面在主视口的透明阶段合成。[静海海况](../../world/weather/Ocean.cs) · [天空倒影](../../world/weather/sea_sky_reflection.gdshaderinc) |
 | 石阶与桥头积水 | 门廊和副岛桥头各有水洼。按视角、中心距离与积水量启用，15–18 m 渐退，256² HDR 捕获可反出主镜头外的塔灯。捕获同步天空、环境光与雾，关闭自身的 SSR、SSAO、SSIL、辉光和颜色校正。[站点水洼](../../world/watch_station.tscn) · [积水行为](../../world/lighting/reflections/PorchPuddle.cs) · [捕获环境](../../world/lighting/CaptureLighting.cs) |
 | 普通湿岩、湿砂与浅水折射 | 湿石按海岸地形高度图检查掠射反光遮挡，近岸白浪额外提供局部反射辐亮度。湿沙同时有本体变暗、薄水镜面、潮池湿度和干沙残泡。主海面浅水折射覆盖南湾、港口及其他近景水域。偏移采样检查颜色足迹内最近深度、局部波面、深度连续性与潮池连通性，遇到出水船舷或桩身等前景时回到原像素。屏幕颜色只在近距和较短水程内采样，模糊上限 LOD 1。[石面遮挡](../../world/island/materials/stone_reflection.gdshaderinc) · [泡沫反光](../../world/island/materials/foam_reflection.gdshaderinc) · [主海面折射](../../world/weather/ocean_refraction.gdshaderinc) |
+
+俯看海水时，近岸与外海的水体散射共用一套天光调色。太阳高度驱动昼夜和晨昏过渡，连续的暴雨权重与局部云影压低晴空的蓝绿色饱和度。低太阳角逐渐减弱投影的调色权重，使日落关闭云影图时的水色保持连续。浅滩仍按实际水深显露沙床，低角度仍能看见天空倒影。[主海面着色器](../../world/weather/ocean.gdshader) · [海面云影传输](../../world/weather/sea_cloud_light.gdshaderinc)
 
 潮池坑格内有蓄水时，沉在水面下的砂床随水膜深度把露天湿面光泽交给上层池水。池岸按 3 cm 过渡，刚出水的砂面继续依原有湿度排干。旧南湾西池首次涨潮越槛的单步亮度变化由 0.244 降到约 0.004。[双池完整涨退潮回归](../../tests/TidePoolRendering.cs) · [海面与岸区实测](../tasks/four-band-reference-sea.md)
 

@@ -12,6 +12,7 @@ public partial class CrestFrontTest : AsyncSceneTest
     private const float CameraCutM = 180.0f;
     private const float StormRate = 20.0f;
     private const int SlowRenderFps = 20;
+    private const float SurveyPoseTolerance = 0.00001f;
     private readonly Camera3D _camera = new() { Position = new Vector3(-72, 5, 12) };
     private readonly FftSea _fft = new();
     private CrestFronts _fronts;
@@ -25,10 +26,12 @@ public partial class CrestFrontTest : AsyncSceneTest
         if (RenderingServer.GetRenderingDevice() == null)
             throw new InvalidOperationException("Crest geometry and mask readback require a graphics device.");
         await CheckOutlyingTip();
-        SetupSurvey();
+        var continuity = SetupSurvey();
+        int checkedCorrections = 0;
         for (int frame = 1; frame <= FrameCount; frame++)
         {
             Advance(frame * FrameS);
+            checkedCorrections += CheckSurveyCorrection(continuity, frame * FrameS);
             if (frame == 1) ExpectReason(Reason.FirstObservation);
             await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
             ReadFronts(frame % 20 == 0);
@@ -36,6 +39,8 @@ public partial class CrestFrontTest : AsyncSceneTest
         GD.Print($"Crest fronts: concurrent={_maxCount}, growth={_maxGrowth:F2} m, lateral={_maxLateral:F2} m, mask={_peakCoverage:F3}");
         if (_maxCount < 3 || _maxGrowth < 1.0f || _maxLateral < 0.30f || _peakCoverage < 0.35f)
             throw new InvalidOperationException("Real FFT crests must propagate along part of a ridge and write their foam/spindrift source.");
+        if (checkedCorrections == 0) throw new InvalidOperationException("No live crest crossed a survey correction.");
+        GD.Print($"Crest survey continuity: {checkedCorrections} live tips held their pose and strength across correction updates.");
         await CheckTimeAndVisibility();
         Quit();
     }
@@ -56,7 +61,7 @@ public partial class CrestFrontTest : AsyncSceneTest
             throw new InvalidOperationException("The last tracked crest drifted outside its published foam mask.");
     }
 
-    private void SetupSurvey()
+    private CrestFrontTracker SetupSurvey()
     {
         var bed = CoastTestSurvey.Load();
         _fronts = GD.Load<PackedScene>("res://world/weather/crest_fronts.tscn").Instantiate<CrestFronts>();
@@ -69,6 +74,28 @@ public partial class CrestFrontTest : AsyncSceneTest
         _water.SetShaderParameter("squall", 1.0f);
         _water.SetShaderParameter("coastal_bed", bed.Texture);
         _fronts.Setup(wind, 0.8f, _water, bed);
+        return new CrestFrontTracker(wind, 0.8f, bed, null);
+    }
+
+    private int CheckSurveyCorrection(CrestFrontTracker tracker, float clock)
+    {
+        const float Storm = 1.0f;
+        Span<CrestSegment> prior = stackalloc CrestSegment[CrestFrontTracker.Capacity];
+        for (int i = 0; i < prior.Length; i++)
+            tracker.TrySegment(i, clock, Storm, 1f, out prior[i]);
+        tracker.Survey(new Vector2(_camera.Position.X, _camera.Position.Z), clock, FftSea.NominalStormScale, Storm, _fft);
+        if (tracker.LastSurveyWork.X == 0) return 0;
+        int checkedTips = 0;
+        for (int i = 0; i < prior.Length; i++)
+        {
+            var before = prior[i];
+            if (before.Strength <= 0f || !tracker.TrySegment(i, clock, Storm, 1f, out var after) || before.Seed != after.Seed) continue;
+            if (before.Center.DistanceTo(after.Center) > SurveyPoseTolerance || before.Normal.DistanceTo(after.Normal) > SurveyPoseTolerance ||
+                Mathf.Abs(before.Strength - after.Strength) > SurveyPoseTolerance)
+                throw new InvalidOperationException($"Tip {before.Seed} jumped on a survey at wave time {clock:F3} s.");
+            checkedTips++;
+        }
+        return checkedTips;
     }
 
     private void Advance(float clock, CrestFronts.ClockChange change = CrestFronts.ClockChange.Continuous)

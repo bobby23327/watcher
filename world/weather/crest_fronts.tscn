@@ -13,6 +13,8 @@
 resource_local_to_scene = true
 render_priority = 1
 shader = ExtResource("2")
+shader_parameter/whitewater_density = ExtResource("whitewater")
+shader_parameter/crest_ligaments = ExtResource("ligaments")
 
 [sub_resource type="ShaderMaterial" id="BeachWater"]
 resource_local_to_scene = true

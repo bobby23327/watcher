@@ -102,7 +102,6 @@ public partial class CrestFronts : MultiMeshInstance3D
         _frontMaskPublished = false;
         Multimesh.InstanceCount = CrestFrontTracker.Capacity;
         Multimesh.VisibleInstanceCount = 0;
-        _lip.SetShaderParameter("breakup", water.GetShaderParameter("breakup"));
         _lip.SetShaderParameter("wind_sea_detail", water.GetShaderParameter("wind_sea_detail"));
         water.SetShaderParameter(FieldParameter, _field.Texture);
         water.SetShaderParameter(DomainParameter, Vector4.Zero);
@@ -270,7 +269,7 @@ public partial class CrestFronts : MultiMeshInstance3D
         var across = new Vector3(segment.Normal.X, 0.0f, segment.Normal.Y) * segment.Width;
         var root = new Vector3(segment.Center.X, _tracker.MeanHeightAt(segment.Center), segment.Center.Y);
         Multimesh.SetInstanceTransform(index, new Transform3D(new Basis(along, Vector3.Up, across), root));
-        Multimesh.SetInstanceCustomData(index, new Color(segment.Strength, segment.Bend, segment.Seed, 0.0f));
+        Multimesh.SetInstanceCustomData(index, new Color(segment.Strength, segment.Bend, segment.Seed, segment.Progress));
     }
 
     private void SyncLip(ShaderMaterial water)
