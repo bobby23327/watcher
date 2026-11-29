@@ -132,26 +132,17 @@ internal sealed partial class VoyageRuntime
         var tether = TiedBuoyId == null ? null : new VoyageBuoyMooringState(_chart.BuoyLayout.Revision, TiedBuoyId, _boat.BuoyRopeLength);
         var anchor = tether == null ? _frame.ChartPosition(new Vector3(_boat.AnchorXZ.X, 0f, _boat.AnchorXZ.Y)) : default;
         return new(SavePosition(_boat.GlobalPosition), rotation.Y, new(velocity.X, motion == null ? 0f : velocity.Y, velocity.Z),
-            ToSaveMooring(_boat.Mooring), anchor.X, anchor.Z, _boat.AnchorLength, _tiedBerth, motion, tether);
+            ToSaveMooring(_boat.Mooring), anchor.X, anchor.Z, _boat.AnchorLength, _tiedBerth, motion, tether, CaptureBoatEquipment());
     }
 
     private VoyageHullMotionState CaptureHullMotion(Vector3 rotation)
     {
-        if (_boat.Mooring != BoatMooring.TiedToBuoy && !HasHillMotion(rotation)) return null;
+        if (_boat.Mooring == BoatMooring.Tied) return null;
         var spin = _boat.AngularVelocity;
+        if (_boat.Mooring != BoatMooring.TiedToBuoy && Mathf.IsZeroApprox(rotation.X) &&
+            Mathf.IsZeroApprox(rotation.Z) && spin.IsZeroApprox() &&
+            Mathf.IsZeroApprox(_boat.LinearVelocity.Y)) return null;
         return new(rotation.X, rotation.Z, new(spin.X, spin.Y, spin.Z));
-    }
-
-    private bool HasHillMotion(Vector3 rotation)
-    {
-        if (_boat.Mooring == BoatMooring.Tied || !Sea.HillSurfaceActive) return false;
-        // A low, level background far between hill trains keeps the legacy open-water save representation.
-        const float MinHillHeightM = 0.25f;
-        float minGrade = Mathf.Tan(Mathf.DegToRad(0.5f));
-        var field = Sea.SampleMacroHeightAndGradient(Xz(_boat.GlobalPosition));
-        if (Mathf.Abs(field.X) < MinHillHeightM && field.Y * field.Y + field.Z * field.Z < minGrade * minGrade) return false;
-        return !Mathf.IsZeroApprox(rotation.X) || !Mathf.IsZeroApprox(rotation.Z) ||
-            !_boat.AngularVelocity.IsZeroApprox() || !Mathf.IsZeroApprox(_boat.LinearVelocity.Y);
     }
 
     private VoyageEnvironmentState CaptureEnvironment()
@@ -231,7 +222,11 @@ internal sealed partial class VoyageRuntime
     {
         var snapshot = placement.Snapshot;
         var berth = VoyageSnapshotValidation.RequireBerth(_chart, snapshot.LastSafeBerthId, "safe berth");
-        var docked = snapshot with { Player = WatchCoastMigration.OnDock(berth), Boat = WatchCoastMigration.TiedBoat(berth) };
+        var docked = snapshot with
+        {
+            Player = WatchCoastMigration.OnDock(berth),
+            Boat = WatchCoastMigration.TiedBoat(berth, snapshot.Boat.Equipment),
+        };
         var intent = placement.Intent == PlacementIntent.Recovery ? PlacementIntent.Recovery : PlacementIntent.ResumeAtBerth;
         BeginPlacement(placement with { Snapshot = docked, Intent = intent });
     }
@@ -379,6 +374,7 @@ internal sealed partial class VoyageRuntime
     private void RestoreBoat(VoyageBoatState state, Transform3D hull)
     {
         _tiedBerth = state.TiedBerthId;
+        RestoreBoatEquipment(state.Equipment ?? VoyageBoatEquipmentState.Default);
         if (state.Mooring == VoyageSaveMooring.Tied)
         {
             _boat.PlaceHull(hull, Vector3.Zero, Vector3.Zero, BoatMooring.Tied, Xz(hull.Origin), 0f);
@@ -394,6 +390,7 @@ internal sealed partial class VoyageRuntime
             _buoys.SeekMooring(tether.BuoyId);
             _boat.TieToBuoy(tether.BuoyId, tether.RopeLength);
         }
+        else if (state.Motion != null && state.Mooring == VoyageSaveMooring.Free) _boat.RestoreCruisingState();
     }
 
     private void RestorePlayer(VoyagePlayerState state, Vector3 feet, float savedHullYaw)

@@ -49,6 +49,7 @@ public partial class BoatBreakingSpray : Node3D
 
     private readonly Random _random = new(56291);
     private SurveyBoat _hull;
+    internal event Action<Vector3, Vector3, float> SprayRising;
     private BoatBreakingSprayBatch _foam;
     private BoatBreakingSprayBatch _air;
     private BoatBreakingSprayBatch _sheets;
@@ -209,6 +210,7 @@ public partial class BoatBreakingSpray : Node3D
         var curl = hit.Point - hit.Outward * 0.14f;
         EmitAir(anchor, curl, jet, new Vector2(0.49f + energy * 0.69f, 0.46f + 0.89f * energy) * variation,
             time, Range(0.37f, 0.49f) + energy * 0.16f, airTile, hit.Port, 0.86f * Mathf.Sqrt(energy));
+        if (energy >= 0.32f) PublishRimDroplets(curl, hit, jet);
 
         float billow = Mathf.SmoothStep(0.32f, 0.78f, energy);
         if (billow < MinimumVisibleStrength) return;
@@ -216,6 +218,14 @@ public partial class BoatBreakingSpray : Node3D
         var mistOrigin = hit.Point + hit.Outward * 0.19f + Vector3.Up * (0.14f + billow * 0.24f);
         EmitAir(anchor, mistOrigin, mist, new(0.82f + 0.75f * billow, 0.52f + 0.61f * billow),
             time, 0.41f + billow * 0.24f, Tile.OverwashMist, !hit.Port, 0.57f * billow);
+    }
+
+    private void PublishRimDroplets(Vector3 origin, Contact hit, Vector3 jet)
+    {
+        var aft = _hull.GlobalBasis.Z;
+        var speed = jet + _hull.LinearVelocity + aft * (1.5f + 2.5f * hit.Strength)
+            - hit.Outward * 2.8f + Vector3.Up * (3.5f + 2.5f * hit.Strength);
+        SprayRising?.Invoke(origin, speed, hit.Strength);
     }
 
     private bool TakeEmissionStep(float delta)

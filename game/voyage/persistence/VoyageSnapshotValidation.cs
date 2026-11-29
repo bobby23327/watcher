@@ -8,6 +8,13 @@ internal static class VoyageSnapshotValidation
 {
     private const double MinutesPerDay = IslandTime.HoursPerDay * IslandClock.MinutesPerHour;
     private const double MaximumHelmRestoreDistance = 5d;
+    private const float RadiansPerDegree = MathF.PI / 180f;
+    private const float MaximumSearchlightYaw = 60f * RadiansPerDegree;
+    private const float MinimumSearchlightPitch = -15f * RadiansPerDegree;
+    private const float MaximumSearchlightPitch = 10f * RadiansPerDegree;
+    private const float MaximumBilgeLiters = 300f;
+    private const float MinimumOilTemperatureC = -50f;
+    private const float MaximumOilTemperatureC = 200f;
 
     internal static void ValidateStructure(VoyageSnapshot snapshot)
     {
@@ -97,6 +104,27 @@ internal static class VoyageSnapshotValidation
              !float.IsFinite(motion.AngularVelocity.X) || !float.IsFinite(motion.AngularVelocity.Y) ||
              !float.IsFinite(motion.AngularVelocity.Z)))
             throw new InvalidDataException("The saved hull motion requires an afloat boat and finite angles and speeds.");
+        if (boat.Equipment is { } equipment)
+            ValidateEquipment(equipment);
+    }
+
+    private static void ValidateEquipment(VoyageBoatEquipmentState equipment)
+    {
+        if (!Enum.IsDefined(equipment.WiperMode))
+            throw new InvalidDataException("The saved boat wiper mode is unknown.");
+        if (!float.IsFinite(equipment.SearchlightYawRadians) ||
+            equipment.SearchlightYawRadians is < -MaximumSearchlightYaw or > MaximumSearchlightYaw ||
+            !float.IsFinite(equipment.SearchlightPitchRadians) ||
+            equipment.SearchlightPitchRadians is < MinimumSearchlightPitch or > MaximumSearchlightPitch)
+            throw new InvalidDataException("The saved boat searchlight aim exceeds its travel limits.");
+        if (!float.IsFinite(equipment.BilgeLiters) || equipment.BilgeLiters is < 0f or > MaximumBilgeLiters)
+            throw new InvalidDataException("The saved boat bilge volume exceeds its capacity.");
+        if (!float.IsFinite(equipment.FuelLiters) ||
+            equipment.FuelLiters is < 0f or > VoyageBoatEquipmentState.FuelCapacityLiters)
+            throw new InvalidDataException("The saved boat fuel volume exceeds its capacity.");
+        if (!float.IsFinite(equipment.OilTemperatureC) ||
+            equipment.OilTemperatureC is < MinimumOilTemperatureC or > MaximumOilTemperatureC)
+            throw new InvalidDataException("The saved boat oil temperature is outside its valid range.");
     }
 
     private static void ValidateBuoyMooring(VoyageBoatState boat)

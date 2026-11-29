@@ -13,8 +13,8 @@
 
 | 操作 / 流程 | 说明 |
 | --- | --- |
-| 登船与操船 | 首次巡视从 WATCH 内港木泊道开始。靠近船时按 `E` 登上甲板，再按 `E` 驾驶。`W/S` 推进和倒车，`A/D` 转向，`T` 解缆或系缆，`R` 下锚或起锚。按 `E` 离开驾驶位后，沿右舷绕过挡风玻璃，经坡道步行上前甲板。落水后游到任一侧的船尾舷梯附近，按 `E` 重新登船。 |
-| 手柄操作 | 左摇杆驾驶，`X` 交互，`Y` 操作锚，右肩键操作缆绳。 |
+| 登船与操船 | 首次巡视从 WATCH 内港木泊道开始。靠近船时按 `E` 登甲板，再按 `E` 入座。`T` 解缆后，按住 `W/S` 连续推拉油门，松开保持杆位。`A/D` 手动转舵，`T` 操作缆绳，`R` 操作锚。按 `E` 离座，沿右舷绕过挡风玻璃可步行上前甲板。落水后可从两侧船尾舷梯按 `E` 登船。 |
+| 手柄操作 | 左摇杆纵轴推拉油门，横轴转舵，`X` 交互，`Y` 操作锚，右肩键操作缆绳。按住左摇杆按键进入驾驶台指针模式，右摇杆选取，`A` 操作。 |
 | 旧双岛航线 | 旧双岛位于主站西南约 1.4 公里。驾驶时按 `B` 或手柄左肩键切换测向目标，选 `LEGACY` 后沿指针前往原双岛的泊位。靠泊后可步行登塔、过桥和登上副岛瞭望坪。 |
 | 首条航线 | 由主岛向南约 1.5 公里到 Kittiwake 岛北岸码头。码头西侧沙岸可游上去，岸上路径通往信号瞭望站。驾驶台无线电测向仪默认指向此航段的目标岛。 |
 | 边界、存档与续玩 | 玩家进入海图外缘前 100 米时可见能量屏障。暂停菜单提供保存与返回最近系缆的安全泊位，关窗会尝试保存。续玩时先准备玩家所在区域，再恢复驾驶、步行或游泳状态。 |
@@ -53,6 +53,8 @@ WATCH 至 Kittiwake、WATCH 至 LEGACY 各有一条往返航线，出海口共�
 
 保存时在同目录写入并刷盘，再原子替换主档。写入锁内重新校验当前主档，只有可恢复的主档才可轮换成备份。读档和备份选择共用浪钟的 FFT 索引上限及环境动画秒数范围。若从备份读回且主档仍失效，下一次保存保留备份。版本过新或版本号超出读取范围的文件会原样保留，主档受保护时提示后仍可关窗。[文件读写](../../game/voyage/persistence/VoyageStorage.cs)
 
+第 13 版把发动机、雨刮、除雾、探照灯、舱底积水、燃油和油温与调查记录、甲板落脚位置、海上系泊一同保存。自由航行和锚泊保留船体姿态、线速度和角速度，续玩时油门回空挡。继续支持第 12 版甲板存档和第 10 版设备档、系泊档与早期调查档。缺少设备字段的旧档沿用默认设备状态。[快照与设备字段](../../game/voyage/persistence/VoyageSnapshot.cs)
+
 ## 制作与装配
 
 | 内容 | 编辑入口 |
@@ -68,19 +70,30 @@ WATCH 至 Kittiwake、WATCH 至 LEGACY 各有一条往返航线，出海口共�
 
 巡检艇船壳长 **7.60 米**，护舷处最宽 **3.15 米**。船舷从水线以上向外展开，硬顶最高处高出设计水线 **3.09 米**。左舷的 **1.48 × 0.64 米**平顶置物台位于船梯前方，左右舷梯的内侧都留有登船空间。水平停在设计水线时，驾驶视点高 **1.80 米**。宽 **1.62 米**的玻璃前窗居中对着驾驶位，上沿贴近棚顶，雨刷停在左侧。右侧窗框向内收，舷侧通道沿护栏接到前甲板坡道。两端泊位各向离岸一侧移 **0.25 米**。主岛泊位另沿栈桥向深水移 **1.85 米**，为舷外机与海床留出净空。旧双岛的系缆点向外移了 **0.24 米**，为加宽的护舷留出靠泊间隙。
 
-驾驶时按住 **空格** 显示鼠标指针，上下移动选择测向仪右侧的竖排图标键（从上到下为远光、测深、测向），按 **鼠标左键** 让右手按下。换键时，食指先离开键面，沿短弧快速移到目标行，再减速悬停。字幕显示当前操作，松开空格恢复驾驶视角，右手握回座椅旁的立式油门。向船首推杆前进，向座椅拉杆倒车，中位直立。选钮期间切断正向和倒车推进，船继续滑行和随浪起伏。**远光**默认关闭，昼夜均可手动切换，离座保留灯态。**测深**报告船位当前的潮位修正水深，**测向**切换测向仪的目标岛，与 B 键共用同一台接收机。
+### 驾驶台
 
 驾驶员双脚落在舱内地板上。右手先开指松开油门，再抬腕、伸食指并略微前倾。指垫随按钮实际行程压到行程末端后触发，短暂停留再松开。退出面板时手腕沿原弧线退回，最后合指握住油门。期间左手保持在轮缘的同一个握点。[按键姿势](../../game/keeper/KeeperPanelMotion.cs) · [实际驾驶台回归](../../tests/KeeperDeviceControlsTest.Panel.cs)
 
-面板接管时锁住新的油门握杆，先前开始的握持仍会收到释放。关面板后需要重新握杆才能推进。
+油门杆向船首推为前进，向座椅拉为倒车。短按可微调，持续按键逐步推到底。回到中位会经过机械卡位，换向需经过空挡。鼠标拖动实体油门与键盘、手柄共用同一个杆位。首次登船发动机已运行。按实体 **发动机** 键会切断推力并回空挡，船靠惯性滑行。再按启动，随后可重新推杆。离座、下锚、系缆或读档均回空挡。
 
-驾驶时平视船首，低头可见小型测向仪。指针以船首为零度，显示目标岛在左舷或右舷的方向。主岛出港时呼号为 `KITTIWAKE`，在 Kittiwake 或旧双岛系缆后自动切到主岛 `WATCH`。按住 A/D 时，方向盘起转加速，接近满舵时放缓。手柄可控制中间舵角，反打时轮盘先减速，松开后平顺回中。入座后玩家挂在甲板的 `Seat` 节点下，镜头以座椅为基准随船移动，并保留部分横摇和纵倾。离座后恢复步行镜头。[改型前的驾驶位实机画面](../media/survey-launch-helm.webp)
+按住 **空格** 调出指针，用鼠标左键操作实体按钮。面板接管鼠标时会松开油门握杆，关面板后可重新握杆。打开面板期间仍可用键盘和手柄调整油门和转舵。**测深**报出脚下的潮位修正水深，**测向**与 `B` 共用目标选择。平时驾驶，低头可见测向仪，它以船首为零度指示目标相对方位。罗盘、倾角仪与转速、对水航速、电压、燃油及油温表直接反映船的状态。[控制台](../../game/voyage/instruments/HelmPanel.cs) · [船舱仪表](../../game/voyage/instruments/cabin/BoatCabinReadouts.cs)
+
+| 设备 | 操作与反馈 |
+| --- | --- |
+| 雨刮与除雾 | 雨刮键循环关闭、自动、低速和高速。自动模式在小雨中间歇摆动，拍浪打中前窗后会短时提速。除雾从玻璃底部两处风口向上扩展。 |
+| 探照灯 | 用实体键开关，再抓住棚顶下方的万向手柄拖动光束。灯的开关和瞄准角在离座后保留。 |
+| 舱底泵 | 按住 **抽水** 键手动排水。积水达 20 L 会自动抽，到 5 L 自动停。观察凹处积水与右舷排口可以判断泵是否在工作。 |
+| 雾笛 | 抓住棚顶的配重绳向下拉。岸壁能产生延迟回声，邻近的海鸥会受惊起飞。 |
+
+主岛出港时测向仪默认指向 `KITTIWAKE`，在 Kittiwake 或旧双岛系缆后自动切到主岛 `WATCH`。反打时轮盘先减速。航速越高，松手后回正越明显。原地泊着时轮盘保留较松的手感。驾驶视点随座椅移动，衰减约 65% 的慢速横摇，保留短促的拍浪。离座后恢复步行镜头。[改型前的驾驶位画面](../media/survey-launch-helm.webp)
+
+### 船体、水面与听感
 
 船壳和凹入的后甲板由贴合船形的凸多面体组成，共用一个 Jolt 刚体。烘焙从同一套船壳截面生成水线裁切数据和左右各四个浮力采样点。近处逐物理步查询各点浪高，按浸水量和垂向阻力计算浮力，合并为一次施力和一次施加力矩。浸水超过设计吃水时启用附加浮力和阻尼，让船更快抬上浪峰并抑制回弹。远处船体每半秒更新一次共用海况，各物理步继续积分。刚体的三轴转动惯量按改型前的实测值折算，使加宽后的甲板碰撞保持原有随浪响应。系缆锁定水平平移和偏航，保留随浪升沉、横摇和纵倾。[碰撞烘焙](../../world/harbour/model_source/survey_collision.mjs) · [浮力](../../game/voyage/boat/BoatBuoyancy.cs)
 
 船首前方 **2.5 米**、船尾和两舷外各 **2 米**处设有采样柱，距离从对应的浮力点算起，每秒最多更新 **30 次**。船内外水位在同一物理步比较，用高度差和变化方向识别来浪。普通波动沿用平滑的水位预判。当前方陡坡逼近时，船首预判最多计入 **0.70 米**水头，八个浮力点的阻尼逐步转为按该点相对浪面的垂向速度计算。这样船首驶上浪坡时，上升的水面能及时托起船首。预判修正随浸水深度淡入，浮力点离水即停止施力。横摇阻尼强于纵倾，升沉和倾斜由 Jolt 积分。重新放置或转入远距采样时清除历史，原点迁移保留浪相与采样历史。[浮力计算](../../game/voyage/boat/BoatBuoyancy.cs) · [船外浪高预判](../../game/voyage/boat/BoatWavePreview.cs)
 
-迎浪回归以 **6.25 米/秒**巡航速度驶过高 **3.2 米**、上坡长 **8 米**、以 **5 米/秒**传播的单个浪峰，测量船尖和前舷两侧的最小离水高度。覆盖正迎浪、偏转 **30°** 迎浪、水面以 **30 Hz** 更新和越峰后回稳。[迎浪用例](../../tests/SurveyBoatTest.WaterContact.cs)
+深水平水无风时，满油门稳定航速约 **12 m/s**，倒车约 **2 m/s**。中段加速时船首抬起、船尾下沉，进入滑行后纵倾逐步压平。迎浪回归覆盖 **6.25** 和 **12 m/s**，测试高 **3.2 米**、上坡长 **8 米**、以 **5 m/s** 传播的单个浪峰。用例测量船尖和前舷在正迎浪、偏转 **30°** 与水面以 **30 Hz** 更新时的最小离水高度，以及越峰后的回稳。[推进与滑行](../../game/voyage/boat/BoatDrive.cs) · [迎浪回归](../../tests/SurveyBoatTest.WaterContact.cs)
 
 离开驾驶位的角色在船体原点 **6 米**内时，小艇使用逐物理步的离散碰撞。这样浪面托起船体时，甲板和舱顶能载着角色一起上升。角色进入驾驶位或离开该范围后，船体恢复连续碰撞检测。载人和空船共用浮力参数。[船体碰撞](../../game/voyage/boat/SurveyBoat.cs) · [载人随浪回归](../../tests/SurveyBoatTest.WaterContact.cs)
 
@@ -90,13 +103,19 @@ WATCH 至 Kittiwake、WATCH 至 LEGACY 各有一条往返航线，出海口共�
 
 螺旋桨按油门、桨盘浸没量和运动方向发出白水。短段局部白水留在桨后，航迹泡沫和水下气泡存入 **128 米见方、256²** 的随动水面纹理，以不超过 **30 Hz** 输运。旧白水在转弯后留在海图位置，过远或消散时停止更新。船首分水读取相对水速并贡献波纹法线。它沿用共享海面的原有高程和 CPU 水线查询。[尾迹调度](../../game/voyage/boat/BoatWake.cs) · [尾迹实现与回归](../tasks/boat-wake.md)
 
-推进力线低于质心，转弯与横风可产生轻微倾侧。桨盘露出水面时减弱推进并升高发动机音调。船首先离浪再快速落水会产生有限冲量，同时发出闷响、突发水花和驾驶反馈。船板与木甲板保留退浪和降雨后的湿润记忆，风会缩短排干时间。夜航时启用舷灯、尾灯和暖色仪表灯，驾驶员在仪表台手动开关棚顶前缘的 **65 米**远光灯，照亮前方水面与岸物。晴夜外海也能看见灯束的暖白光芯与冷灰雾缘，光束在远端逐渐消散。平静水面通过水体散射显出灯斑，浪尖和白沫仍保留各自的反光。右舷船尾的小绿灯每 **2 秒**亮 **0.35 秒**。前挡风玻璃使用 `Launch Windscreen` 渲染层，仪表灯遮罩排除这一层，避免在驾驶视线内形成亮点。[操纵与拍浪](../tasks/boat-handling.md) · [船板与夜航装配](../tasks/boat-interaction-upgrade.md) · [灯束与岸雾](lighting.md#四类空气与散射效果)
+推进力线低于质心，转弯与横风可产生倾侧。高速打舵时，侧浪冲量会短暂反推舵轮。桨盘出水会减小推进并升高发动机音调，船首拍浪会压低转速、触发船壳低频震动，并在实际溅水命中前窗时留下水滴。船板和甲板保留退水湿痕，风速加快排干，积盐处的干湿反差较明显。[操纵与拍浪](../tasks/boat-handling.md) · [船体反馈与遥测](../../game/voyage/boat/SurveyBoat.Helm.cs)
+
+夜航启用舷灯、尾灯和暖色灯。棚顶探照灯的主灯束射程 **65 米**，连同固定船首补光一起开关。平静水面通过水体散射显出灯斑，浪尖和白沫保留各自的反光。右舷船尾小绿灯每 **2 秒**亮 **0.35 秒**。启动马达、雨刮换向、泵起转和亮灯共用电气负荷，仪表和舱灯短暂变暗后回亮。[电气负荷](../../game/voyage/boat/equipment/BoatElectrical.cs) · [灯束与岸雾](lighting.md#四类空气与散射效果)
+
+前窗使用角度分区擦拭纹理，实体刮臂扫过的范围同时更新玻璃上的雨滴遮罩和胶条水边。飞沫、雨滴与两侧除雾梯度在舷窗单次着色中合成。棚顶和窗格按船的插值位姿遮挡舱内环境雨，后部敞开。前窗使用独立照明层，避免仪表灯直射玻璃形成亮点。[挡风玻璃](../../game/voyage/boat/windscreen/BoatWindscreen.cs) · [雨棚回归](../../tests/LaunchRainCoverTest.cs)
 
 正常航行时，贴水泡沫、细水束和水珠由两舷独立发出，随浪高、相对水速和风变化。水束大轮廓用带光流和六向受光的序列帧，细水珠继续按弹道运动。越浪飞沫在实际船首、双舷、船尾的舷缘采样，用越缘水高、上升速度与来浪坡度控制卷沫和水雾。喷溅受船壳遮挡，迁移原点时随整片海面平移。[船周破浪](../../game/voyage/boat/BoatBreakingSpray.cs) · [定向受光与图集](../tasks/boat-spray-relight.md)
 
 船首拍浪时，两束水冠各自朝舷外翻卷。根部沿拍浪弹道运动，水片中段向船首鼓出，迎向镜头的水平偏转从根部到浪尖逐渐增加，上限约 14°。环绕对照冻结同一次拍浪，每转 5° 用同一对实例绘制新旧形状。[360° 环绕对照](../media/bow-impact-orbit.webp) · [三个典型角度](../media/bow-impact-angles.png)
 
 船壳和甲板下的空间沿烘焙截面裁水。外浪即使高于凹下的后甲板，也要先越过可进水的舷缘。船附近以 **30 Hz** 在 **15×33** 的局部格网推进进水前缘，各入口可先后进水。主海面在前缘到达的甲板上方连续盖过船身。退浪后，甲板材质按保留的浅水量显示薄层反光和下坡流水，薄水排干后留下湿痕。格网跟随船壳，原点迁移保留进水与薄水历史。[甲板进水与退水](../../game/voyage/boat/BoatDeckFlood.cs) · [主海面裁切](../../world/weather/launch_waterline.gdshaderinc)
+
+越舷水同时向舱底补水，最多积存 **300 L**。水重计入船的质量和转动惯量；积水液面随船体的表观重力倾斜，和越入甲板的主浪连续出现。泵实际排出积水，出水口同时更新水束与水流声。[舱底积水](../../game/voyage/boat/equipment/BoatBilge.cs) · [压载回归](../../tests/SurveyBoatTest.cs)
 
 船上和海里的镜头共用水线、折射、水下散射、镜片湿膜和浸没音频。共享海面在小艇附近返回含进水前缘的真实水深，近裁面被水面切过时显示半浸没，眼位没入水下后按潜深处理画面和声音。座椅继续负责驾驶，脚下有甲板支撑时继续步行，离船下水则按游泳规则移动。[水深查询](../../world/weather/Ocean.Voyage.cs) · [风雨镜头](storm-effects.md#水线湿膜与玩家风暴镜头)
 
@@ -136,6 +155,14 @@ New-Item -ItemType Directory -Force .godot/voyage-export | Out-Null
 & .\tools\godot.ps1 --headless --fixed-fps 60 --script res://tests/VoyageBuoysTest.cs
 & .\tools\godot.ps1 --rendering-driver d3d12 --resolution 1280x720 --audio-driver Dummy --fixed-fps 60 --script res://tests/VoyageBuoysTest.cs '--' --render-signals
 & .\tools\godot.ps1 --headless --fixed-fps 60 --script res://tests/BuoyMooringTest.cs
+& .\tools\godot.ps1 --headless --script res://tests/BoatHelmActuationTest.cs
+& .\tools\godot.ps1 --headless --fixed-fps 60 --script res://tests/KeeperDeviceControlsTest.cs '--' --helm-only
+& .\tools\godot.ps1 --headless --script res://tests/BoatWindscreenTest.cs
+& .\tools\godot.ps1 --headless --script res://tests/LaunchRainCoverTest.cs
+& .\tools\godot.ps1 --headless --max-fps 60 --script res://tests/BoatEquipmentTest.cs
+& .\tools\godot.ps1 --headless --script res://tests/BoatCabinReadoutsTest.cs
+& .\tools\godot.ps1 --headless --script res://tests/LaunchDeckDevicesTest.cs
+& .\tools\godot.ps1 --headless --script res://tests/GullDeckPerchTest.cs
 & .\tools\godot.ps1 --headless --script res://tests/VoyageStorageRecoveryTest.cs
 & .\tools\godot.ps1 --headless --script res://tests/WatchCoastMigrationTest.cs
 & .\tools\godot.ps1 --headless --fixed-fps 60 --script res://tests/WatchSavedPatrolTest.cs
@@ -155,6 +182,7 @@ New-Item -ItemType Directory -Force .godot/voyage-export | Out-Null
 & .\tools\godot.ps1 --rendering-driver d3d12 --resolution 640x400 --audio-driver Dummy --script res://tests/BoatWakeOceanTest.cs
 & .\tools\godot.ps1 --rendering-driver d3d12 --script res://tests/VoyageWaterSurfaceTest.cs
 & .\tools\godot.ps1 --rendering-driver d3d12 --resolution 640x400 --script res://tests/VoyageHullWaterlineTest.cs
+& .\tools\godot.ps1 --rendering-driver d3d12 --resolution 640x360 --audio-driver Dummy --fixed-fps 60 --script res://tests/BoatWindscreenRender.cs
 & .\tools\godot.ps1 --headless --script res://tests/BoatDeckFloodTest.cs
 & .\tools\godot.ps1 --rendering-driver d3d12 --resolution 800x450 --audio-driver Dummy --fixed-fps 60 --script res://tests/BoatDeckFloodRender.cs -- --capture
 & .\tools\godot.ps1 --rendering-driver d3d12 --fixed-fps 30 --script res://tests/LaunchSearchlightRender.cs -- --capture
@@ -185,7 +213,12 @@ New-Item -ItemType Directory -Force .godot/voyage-export | Out-Null
 | `walk` | 从正式巡视出生点横向往返步行 |
 | `audit` | 逐帧记录模拟耗时、各回调的主线程分配、进程托管分配、CLR 暂停时间、物理步数和反射遮挡图重建次数 |
 | `audio-probe` | 在同一泊位记录 1×、20× 与 0× 运行时混音。可与 `audit` 和 `squall` 组合，输出 32 位浮点 WAV 与声部数据。见[音频回归](audio.md#回归) |
+| `trace-launch-callbacks` | 与 `audit` 同用，记录节点回调、海面分项、合成阶段及原生渲染长间隔。需要引擎内部绘制标签时追加 `--gpu-profile` |
 | `limit-60` | 以实际墙钟限制在 60 FPS，复查同一帧率预算下的分配量和 GC 暂停 |
 | `without-paint` | 关闭屏幕油画以分离厚涂开销 |
+| `native-1440` | 在 Release 中校验根渲染纹理确为 2560×1440、缩放 1.0 和 2× MSAA。与 `--fullscreen --resolution 2560x1440 --disable-vsync` 一起使用 |
+| `first-helm` | 从首次操作油门开始记录 10 秒墙钟，在第 5 秒调用雨刮、除雾和探照灯的设备命令，记录首次推力延迟及设备启用窗口峰值 |
+| `cost-decisions` | 与 `squall native-1440 audit` 同用，在固定波相与舵位对照七项候选画质。每组保留两轮默认、两轮候选的帧时和截图 |
+| `enforce-launch-budget` | 使用隔离的默认设置验证 `native-1440`。搭配 `squall departure-only` 检查整段 P99，搭配 `first-helm` 检查十秒内的整帧峰值。超标时先写结果，再以非零状态退出 |
 
-整段指标写入 `user://voyage-replay-metrics.log`，逐帧数据写入同目录 `voyage-audit-*.csv`。[实施记录与最新实测](../tasks/voyage-north-reach.md)
+工作艇改型的独立验收目标为默认画质原生 1440p 下 P99 ≤ 16.67 ms，前十秒及首次设备启用窗口峰值 ≤ 33.33 ms。整段指标写入 `user://voyage-replay-metrics.log`，逐帧数据写入同目录 `voyage-audit-*.csv`。[小艇改型实测](../tasks/launch-overhaul.md) · [原航线实施记录](../tasks/voyage-north-reach.md)

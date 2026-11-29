@@ -22,6 +22,7 @@ public partial class WatchHillHullResumeTest : WatchStartupTest
             Require(legacy.Basis.Y.DistanceTo(Vector3.Up) < 0.0001f && legacy.Angular == Vector3.Zero && legacy.Linear.Y == 0,
                 "A legacy voyage acquired a new tilt, spin or heave.");
             var before = await SaveOnMovingHill();
+            var equipment = StageSavedEquipment();
             string path = ProjectSettings.GlobalizePath(SavePath);
             byte[] voyage = File.ReadAllBytes(path);
             await ClosePatrol();
@@ -30,10 +31,37 @@ public partial class WatchHillHullResumeTest : WatchStartupTest
             await OpenFromStartup(waitForHome: false);
             var after = _firstPlacement ?? throw new InvalidDataException("The moving hull was unavailable on the first placement.");
             CompareFirstFrame(before, after);
+            await CheckRestoredEquipment(equipment);
             await CheckFlatSeaAndBerth();
         }
         finally { SceneChanged -= ObserveFirstPlacement; await ClosePatrol(); }
         Quit();
+    }
+
+    private VoyageBoatEquipmentState StageSavedEquipment()
+    {
+        var saved = Storage.Load().Snapshot;
+        var equipment = new VoyageBoatEquipmentState(false, VoyageSaveWiperMode.High, true, true, .28f, -.07f,
+            12.5f, 64f, 42f);
+        Storage.Save(saved with { Boat = saved.Boat with { Equipment = equipment } });
+        return equipment;
+    }
+
+    private async Task CheckRestoredEquipment(VoyageBoatEquipmentState expected)
+    {
+        await ToSignal(this, SignalName.PhysicsFrame);
+        await ToSignal(this, SignalName.PhysicsFrame);
+        var boat = Game.Voyage.Boat;
+        var glass = boat.GetNode<BoatWindscreen>("Deck/Windshield");
+        Require(boat.Engine.Mode == BoatEngineMode.Off && boat.Telemetry.Throttle == 0f &&
+            Mathf.IsZeroApprox(boat.LeverDemand), "The saved engine must be off with the controls in neutral.");
+        Require(glass.Mode == WiperMode.High && glass.Defrost && boat.Panel.Powered &&
+            boat.DeckDevices.Aim.IsEqualApprox(new(expected.SearchlightYawRadians, expected.SearchlightPitchRadians)),
+            "The saved wiper, defrost and lamp settings must reach the installed hardware.");
+        Require(Mathf.IsEqualApprox(boat.Engine.FuelLiters, expected.FuelLiters) &&
+            Mathf.Abs(boat.Engine.OilTemperatureC - expected.OilTemperatureC) < .05f &&
+            Mathf.Abs(boat.Telemetry.BilgeLiters - expected.BilgeLiters) < .05f,
+            "The saved instrument readings and bilge mass must reach the moving hull.");
     }
 
     private void WriteLegacyHelm()
@@ -124,8 +152,8 @@ public partial class WatchHillHullResumeTest : WatchStartupTest
     {
         Station.Ocean.Sea.SetSeaState(Vector2.Down);
         Station.Ocean.Sea._Process(0);
-        Require(Game.Voyage.SaveNow() && Storage.Load().Snapshot.Boat.Motion == null,
-            "A flat anomalous sea forced a hull-motion envelope.");
+        Require(Game.Voyage.SaveNow() && Storage.Load().Snapshot.Boat.Motion != null,
+            "Open-water hull motion must also be preserved in a flat anomalous sea.");
         Game.Voyage.RequestBerthFromMenu();
         var timer = Stopwatch.StartNew();
         while (Game.Voyage.IsPlacing)

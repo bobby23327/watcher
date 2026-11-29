@@ -18,7 +18,7 @@
 
 ## 工作艇与驾驶台
 
-`VoyageRuntime` 管理登船、入座、离座、解缆、系缆和锚。玩家可以在甲板走动或入水后从船尾两侧任一舷梯返回。驾驶位接受推进、倒车、转舵及手部拖动操作。驾驶台有实体方向盘与油门，测向指针读取目标岛相对船首的方向。按住空格进入仪表模式，通过三枚实体键切换远光、读取潮位修正水深、切换测向目标。选择仪表时不施加推进，船仍保留惯性和随浪起伏。[交互](../../game/voyage/VoyageRuntime.Interaction.cs) · [驾驶台](../../game/voyage/instruments/HelmPanel.cs) · [测向仪](../../game/voyage/instruments/IslandBearingReceiver.cs)
+`VoyageRuntime` 管理登船、入座、离座、解缆、系缆和锚。玩家可以在甲板走动或入水后从船尾两侧任一舷梯返回。驾驶位的连续油门通过键盘、摇杆或实体拖杆改变，释放输入后保留杆位。转向由玩家操控。仪表模式允许一边驾驶一边操作面板。发动机按钮可熄火或从空挡启动，其他实体设备包括测向、测深、雨刮、除雾、舱底泵、手摇探照灯和拉绳雾笛。[交互](../../game/voyage/VoyageRuntime.Interaction.cs) · [实体设备用法](../guides/voyage.md#驾驶台)
 
 **验收场景**。从岸上分两次操作登船和入座，解缆推进、回中转舵、倒车、下锚、起锚和再系缆。核对仪表期间推进、离座后灯态及落水再登船。[驾驶台回归](../../tests/KeeperDeviceControlsTest.cs) · [船艇回归](../../tests/SurveyBoatTest.cs)
 
@@ -26,7 +26,7 @@
 
 ## 船体、水线与航行反馈
 
-艇体由 Jolt 刚体积分，浮力点读同一海面的高度和运动信息。船会随浪升沉、横摇和纵倾，系缆主要约束水平移动和偏航。桨盘出水会减小推进并抬高发动机音调，船首拍浪同时作用到船身、声音和水花。不同速度下的船尾残泡会留在水面。海水越过舷缘后沿实际入口爬上甲板，退去时保留流水和湿痕，甲板仍可承托脚下。船灯提供夜航标识，手动远光帮助在雨雾里辨读前方。[船体刚体](../../game/voyage/boat/SurveyBoat.cs) · [浮力](../../game/voyage/boat/BoatBuoyancy.cs) · [甲板进退水](../../game/voyage/boat/BoatDeckFlood.cs) · [尾迹](../../game/voyage/boat/BoatWake.cs)
+艇体由 Jolt 刚体积分，浮力点读同一海面的高度和运动信息。加速抬首、船尾下沉，进滑行后逐步压平，深水平水无风满杆约达 12 m/s。桨盘出水会减小推进并抬高发动机音调，船首拍浪将冲量传给船体、转速、视听和玻璃。海水越过舷缘后沿实际入口爬上甲板，退去时保留流水和湿痕，并可能将水留在舱底。积水改变质量和惯量，泵能真实排水。手动探照灯帮助在雨雾中辨读前方。[船体刚体](../../game/voyage/boat/SurveyBoat.cs) · [浮力](../../game/voyage/boat/BoatBuoyancy.cs) · [甲板进退水](../../game/voyage/boat/BoatDeckFlood.cs) · [尾迹](../../game/voyage/boat/BoatWake.cs)
 
 **验收场景**。正向和斜向迎浪，分别在驾驶位、甲板和水中观察，检查操纵、壳线、进水和相机浸没是否与实际水面一致。[过浪与甲板承托](../../tests/SurveyBoatTest.WaterContact.cs) · [船壳水线](../../tests/VoyageHullWaterlineTest.cs) · [甲板进水图像](../../tests/BoatDeckFloodRender.cs)
 
@@ -38,7 +38,7 @@
 
 ## 存档续玩与回泊
 
-暂停可以保存或确认返回最近系缆的安全泊位，关闭窗口时按会话状态处理保存。航程快照记录人船海图位置和运动、驾驶状态、系泊或锚状态、安全泊位、天气预设、模拟岛时、环境秒、浪钟、可选的已提交剧情时间与活动云墙。存档读取依次校验主档与备份，适用时迁移旧版 WATCH 海岸落点。主档保存采用同目录原子替换，受保护版本保留原文件。[快照字段](../../game/voyage/persistence/VoyageSnapshot.cs) · [读写和备份](../../game/voyage/persistence/VoyageStorage.cs) · [航程存档规则](../guides/voyage.md#航程存档)
+暂停可以保存或确认返回最近系缆的安全泊位，关闭窗口时按会话状态处理保存。航程快照记录人船海图位置和运动、设备状态、驾驶状态、系泊或锚状态、安全泊位、天气预设、模拟岛时、环境秒、浪钟、可选的已提交剧情时间与活动云墙。续玩保留船体运动，油门从空挡开始。存档读取依次校验主档与备份，适用时迁移旧版 WATCH 海岸落点。主档保存采用同目录原子替换，受保护版本保留原文件。[快照字段](../../game/voyage/persistence/VoyageSnapshot.cs) · [读写和备份](../../game/voyage/persistence/VoyageStorage.cs) · [航程存档规则](../guides/voyage.md#航程存档)
 
 恢复须等落点区域碰撞就绪。原落点受阻时尝试安全泊位，同步存档中的环境。安全泊位也受阻时保留待恢复状态。主动回泊可取消，受阻或超时会提示原因并允许从原位置继续或重试。符合条件的外海驾驶档可先恢复操船，远景分批呈现。[落位与回泊](../../game/voyage/VoyageRuntime.Persistence.cs) · [外海续航](../../game/voyage/OffshoreVoyageOpening.cs)
 

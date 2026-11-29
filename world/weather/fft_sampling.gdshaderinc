@@ -4,6 +4,10 @@
 uniform vec3 special_sea_state = vec3(0.0);
 uniform sampler2D special_sea_parameters : hint_default_black, repeat_disable, filter_nearest;
 uniform sampler2D fft_sea_field : hint_default_black, repeat_enable, filter_linear;
+#ifdef FFT_RESOLVED_SURFACE
+uniform sampler2D fft_resolved_surface : hint_default_black, repeat_enable, filter_linear;
+uniform float fft_resolved_blend = -1.0;
+#endif
 uniform vec2 fft_sea_times = vec2(0.0, 1.0);
 uniform vec2 fft_sea_gains = vec2(0.0);
 uniform vec2 fft_detail_rms_m = vec2(-1.0);
@@ -40,6 +44,11 @@ vec4 fft_band_gains() {
 }
 
 vec4 fft_interpolated_texel(vec2 uv, float blend) {
+#ifdef FFT_RESOLVED_SURFACE
+	// Bilinear filtering and the temporal blend commute on the padded snapshot rows.
+	if (abs(blend - fft_resolved_blend) <= 0.000001)
+		return textureLod(fft_resolved_surface, vec2(uv.x, 2.0 * uv.y), 0.0);
+#endif
 	vec4 earlier = textureLod(fft_sea_field, uv, 0.0);
 	vec4 later = textureLod(fft_sea_field, uv + vec2(0.0, 0.5), 0.0);
 	return mix(earlier, later, blend);

@@ -42,7 +42,7 @@ public partial class OceanWaterline : AsyncSceneTest
         "particle_wave_times",
         "particle_wave_gain"
     ];
-    private enum ProbeMode { Waterline, BreakerSeam, PitBank }
+    private enum ProbeMode { Waterline, BreakerSeam, PitBank, ResolvedParity = 4 }
     private const float MaxSeamContrast = 0.05f;
     private const float MinBreakingSignal = 0.55f;
     private Ocean _sea;
@@ -60,6 +60,7 @@ public partial class OceanWaterline : AsyncSceneTest
         }
         BuildSea();
         BuildProbe();
+        await CheckResolvedSurface();
         var maximumError = 0.0f;
         var relief = new List<double>();
         foreach (Vector2 blend in new Godot.Collections.Array<Vector2> { Vector2.Zero, Vector2.Right, Vector2.Down })
@@ -249,8 +250,32 @@ public partial class OceanWaterline : AsyncSceneTest
 
     private void BindSurfaceInputs()
     {
+        var water = (ShaderMaterial)_sea.MaterialOverride;
         foreach (StringName parameter in MaterialInputs)
-            _probe.SetShaderParameter(parameter, ((ShaderMaterial)_sea.MaterialOverride).GetShaderParameter(parameter));
+            _probe.SetShaderParameter(parameter, water.GetShaderParameter(parameter));
+        _probe.SetShaderParameter(FftSurfaceResolve.Field, water.GetShaderParameter(FftSurfaceResolve.Field));
+        _probe.SetShaderParameter(FftSurfaceResolve.Blend, water.GetShaderParameter(FftSurfaceResolve.Blend));
+    }
+
+    private async Task CheckResolvedSurface()
+    {
+        const float tolerance = 0.0001f;
+        _probe.SetShaderParameter("probe_mode", (int)ProbeMode.ResolvedParity);
+        float maximum = 0f;
+        foreach (float advance in new[] { 0.015f, 0.033f, 0.078f, 0.19f })
+        {
+            _sea._Process(advance);
+            BindSurfaceInputs();
+            await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+            using var image = _field.GetTexture().GetImage();
+            for (int y = 0; y < image.GetHeight(); y++)
+                for (int x = 0; x < image.GetWidth(); x++)
+                    maximum = Mathf.Max(maximum, image.GetPixel(x, y).R);
+        }
+        if (!float.IsFinite(maximum) || maximum > tolerance)
+            throw new InvalidOperationException($"FFT surface resolve changed the filtered atlas by {maximum}.");
+        GD.Print($"FFT temporal resolve max channel difference: {maximum:G4}.");
+        _probe.SetShaderParameter("probe_mode", (int)ProbeMode.Waterline);
     }
 
     private async Task<Vector2> MeasureState(Vector2 blend)

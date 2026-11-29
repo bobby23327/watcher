@@ -15,7 +15,7 @@ internal static class WatchCoastMigration
         bool moveWalker = !snapshot.Player.Driving && Inside(snapshot.Player.Position.X, snapshot.Player.Position.Z);
         if (!moveBoat && !moveWalker) return snapshot;
 
-        var boat = moveBoat ? TiedBoat(home) : snapshot.Boat;
+        var boat = moveBoat ? TiedBoat(home, snapshot.Boat.Equipment) : snapshot.Boat;
         var player = moveWalker ? OnDock(home) : snapshot.Player;
         if (moveBoat && player.Driving)
             player = player with { Position = boat.Position, Velocity = default, Yaw = boat.Yaw };
@@ -26,9 +26,9 @@ internal static class WatchCoastMigration
     internal static VoyagePlayerState OnDock(VoyageBerth berth) =>
         new(Position(berth.LandingFeet), berth.Yaw, 0f, default, false);
 
-    internal static VoyageBoatState TiedBoat(VoyageBerth berth) =>
+    internal static VoyageBoatState TiedBoat(VoyageBerth berth, VoyageBoatEquipmentState? equipment = null) =>
         new(Position(berth.Boat), berth.Yaw, default, VoyageSaveMooring.Tied,
-            berth.Boat.X, berth.Boat.Z, 0f, berth.Id);
+            berth.Boat.X, berth.Boat.Z, 0f, berth.Id, Equipment: equipment);
 
     private static bool BoatNeedsBerth(VoyageBoatState boat, string homeId) => boat.Mooring switch
     {

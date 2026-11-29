@@ -9,11 +9,11 @@ public partial class VoyageRouteReplay : Node
 {
     private const string GamePath = "res://game/main.tscn";
     private static readonly StringName Forward = "survey_forward";
+    private static readonly StringName Backward = "survey_back";
     private static readonly StringName Left = "survey_left";
     private static readonly StringName Right = "survey_right";
     private const float OpenSeaArrival = 9f;
     private const float HarbourArrival = 3f;
-    private const float FullPowerDistance = 25f;
     private const float SecondsPerLegLimit = 390f;
     private const float DepartureTimeoutSeconds = 60f;
     private const double BytesPerMib = 1024d * 1024d;
@@ -26,6 +26,8 @@ public partial class VoyageRouteReplay : Node
     private const float HelmSettlingSeconds = 3f;
     private const int TargetFramesPerSecond = 60;
     private const double FrameBudget60HzMs = 1000d / TargetFramesPerSecond;
+    private const double LaunchDepartureBudgetMs = 16.67d;
+    private const double LaunchFirstHelmBudgetMs = 33.33d;
     private const float WalkDirectionSeconds = 2f;
     private const float MinimumWalkSeconds = 8f;
     private const float MinimumWalkTravelMeters = 1f;
@@ -35,6 +37,7 @@ public partial class VoyageRouteReplay : Node
     private const double FrameBudget100HzMs = 10d;
     private const float BudgetRenderScale = 0.75f;
     private static readonly Vector2I BudgetReplaySize = new(1920, 1080);
+    private static readonly Vector2I NativeLaunchSize = new(2560, 1440);
     private Main _game;
     private SceneTree _tree;
     private readonly ProcessFrameClock _frameClock = new();
@@ -66,6 +69,8 @@ public partial class VoyageRouteReplay : Node
         int exitCode = 0;
         try
         {
+            ValidateLaunchGate();
+            ValidateLaunchCostStudy();
             await OpenPatrol();
             if (HasOption("cloud-wall")) await RunCloudWallReplay();
             else await RunPatrolReplay();
@@ -80,6 +85,18 @@ public partial class VoyageRouteReplay : Node
         var tree = _tree;
         StopFrameClock();
         tree.Quit(exitCode);
+    }
+
+    private void ValidateLaunchGate()
+    {
+        if (!HasOption("enforce-launch-budget")) return;
+        bool otherProbe = HasOption("cost-sweep") || HasOption("probe") || HasOption("walk") ||
+            HasOption("budget-10ms") || HasOption("cloud-wall") || HasOption("trace-launch-callbacks") || HasOption("night") ||
+            HasOption("cost-decisions") || HasOption("audio-probe") || HasOption("without-buoys");
+        if (!HasOption("native-1440") || DisplayServer.GetName() == "headless" || HasOption("limit-60") ||
+            HasOption("without-paint") || otherProbe || HasOption("first-helm") == HasOption("departure-only") ||
+            (HasOption("departure-only") && !HasOption("squall")))
+            throw new ArgumentException("The launch gate needs uncapped native 1440p Release departure-only or first-helm.");
     }
 
     private async Task RunPatrolReplay()
@@ -118,9 +135,19 @@ public partial class VoyageRouteReplay : Node
             return;
         }
         await PrepareHelm();
+        if (HasOption("first-helm"))
+        {
+            await SampleFirstHelm();
+            return;
+        }
         if (HasOption("cost-sweep"))
         {
             await RunCostSweep();
+            return;
+        }
+        if (HasOption("cost-decisions"))
+        {
+            await RunLaunchCostPairs();
             return;
         }
         if (HasOption("probe"))
@@ -137,6 +164,60 @@ public partial class VoyageRouteReplay : Node
         if (!HasOption("departure-only") && HasOption("round-trip")) await RunReturn();
     }
 
+    private async Task SampleFirstHelm()
+    {
+        const double SampleSeconds = 10d;
+        const double ActivateAtSeconds = 5d;
+        const double ActivationWindowSeconds = 1d;
+        if (HasOption("trace-launch-callbacks"))
+            Report($"First helm input at engine {Time.GetTicksUsec()} us; canvas pipelines " +
+                $"{Performance.GetMonitor(Performance.Monitor.PipelineCompilationsCanvas)}.");
+        var start = Stopwatch.GetTimestamp();
+        double firstThrust = -1d;
+        double activatedAt = double.PositiveInfinity;
+        double previous = 0d;
+        double activationPeak = 0d;
+        float peakSpeed = 0f;
+        StartSampling();
+        DriveInput(new(0f, 1f));
+        while (Stopwatch.GetElapsedTime(start).TotalSeconds < SampleSeconds)
+        {
+            await NextFrame();
+            RecordFrame();
+            double elapsed = Stopwatch.GetElapsedTime(start).TotalSeconds;
+            if (firstThrust < 0d && Boat.Telemetry.Throttle > 0f) firstThrust = elapsed;
+            peakSpeed = Mathf.Max(peakSpeed, Boat.AheadThroughWaterSpeed);
+            DriveInput(FirstHelmDrive(elapsed));
+            if (previous >= activatedAt && previous < activatedAt + ActivationWindowSeconds)
+                activationPeak = Math.Max(activationPeak, _frameMs[^1]);
+            previous = elapsed;
+            if (elapsed < ActivateAtSeconds || double.IsFinite(activatedAt)) continue;
+            activatedAt = elapsed;
+            ActivateFirstHelmDevices();
+        }
+        DriveInput(Vector2.Zero);
+        string thrust = firstThrust >= 0d ? $"{firstThrust * 1000:F1} ms" : "unobserved";
+        Report($"First helm input to propulsion {thrust}, peak speed {peakSpeed:F2} m/s, activation max {activationPeak:F2} ms.");
+        PrintLeg("first_helm", (float)Stopwatch.GetElapsedTime(start).TotalSeconds, "wall-seconds");
+        if (firstThrust < 0d || activationPeak <= 0d) throw new InvalidOperationException("The first helm probe did not execute its input sequence.");
+    }
+
+    private Vector2 FirstHelmDrive(double elapsed) => elapsed switch
+    {
+        < .85d => new(0f, 1f),
+        < 3d => Vector2.Zero,
+        < 3.5d => new(.25f, 0f),
+        < 7d => Vector2.Zero,
+        _ => new(0f, VoyagePatrol.LeverRate(Boat, 0f)),
+    };
+
+    private void ActivateFirstHelmDevices()
+    {
+        Boat.Panel.Activate(HelmButton.Wiper);
+        Boat.Panel.Activate(HelmButton.Defrost);
+        Boat.Panel.Activate(HelmButton.Searchlight);
+    }
+
     private async Task OpenPatrol()
     {
         BeginReplaySetup();
@@ -146,12 +227,11 @@ public partial class VoyageRouteReplay : Node
             GD.Seed(BudgetReplaySeed);
             if (HasOption("audio-only")) Root.Disable3D = true;
         }
+        if (HasOption("native-1440")) Root.ContentScaleMode = Window.ContentScaleModeEnum.Disabled;
         _game = GD.Load<PackedScene>(GamePath).Instantiate<Main>();
         _game.VoyageSavePath = ReplayOutputPath($"voyage-replay-{Guid.NewGuid():N}.json");
-        if (HasOption("cloud-wall"))
-            _game.GetNode<SettingsPanel>("SettingsPanel").ConfigPath = ReplayOutputPath($"wall-replay-settings-{Guid.NewGuid():N}.cfg");
-        if (HasOption("audio-probe"))
-            _game.GetNode<SettingsPanel>("SettingsPanel").ConfigPath = ReplayOutputPath($"audio-replay-settings-{Guid.NewGuid():N}.cfg");
+        if (HasOption("audio-probe") || HasOption("cloud-wall") || HasOption("enforce-launch-budget") || HasOption("cost-decisions"))
+            _game.GetNode<SettingsPanel>("SettingsPanel").ConfigPath = ReplayOutputPath($"voyage-replay-settings-{Guid.NewGuid():N}.cfg");
         _game.SuspendOnFocusLoss = false;
         Root.AddChild(_game);
         if (HasOption("without-buoys")) Runtime.SetBuoysForReplay(false);
@@ -169,13 +249,33 @@ public partial class VoyageRouteReplay : Node
         if (HasOption("budget-10ms")) ApplyBudgetQuality();
         if (HasOption("night")) _game.Station.Clock.SetHour(22d);
         if (HasOption("without-paint")) _game.Paint.SetPaintEnabled(false);
-        if (HasOption("audit") && MeasuresFrameTimes) _audit = new VoyageReplayAudit(_game);
+        if (HasOption("audit") && MeasuresFrameTimes)
+            _audit = new VoyageReplayAudit(_game, HasOption("trace-launch-callbacks"));
         await NextFrame();
         string frameLimit = Engine.MaxFps == 0 ? "uncapped" : $"{Engine.MaxFps} FPS cap";
         string gcMode = System.Runtime.GCSettings.IsServerGC ? "server GC" : "workstation GC";
         Report($"Voyage route at {Root.Size}, {_game.Station.Ocean.Preset}, {RenderingServer.GetCurrentRenderingDriverName()}, " +
             $"{RenderingServer.GetVideoAdapterName()}, {frameLimit}, {gcMode}.", clear: true);
         if (HasOption("budget-10ms")) ReportBudgetQuality();
+        if (HasOption("native-1440") && DisplayServer.GetName() != "headless") ReportNativeLaunchQuality();
+    }
+
+    private void ReportNativeLaunchQuality()
+    {
+        var size = Root.GetTexture().GetSize();
+        if (size != NativeLaunchSize || Root.Scaling3DScale != 1f || Root.Msaa3D != Viewport.Msaa.Msaa2X || OS.IsDebugBuild())
+            throw new InvalidOperationException($"Expected a native {NativeLaunchSize} Release render with 2x MSAA. Got {size}, " +
+                $"scale {Root.Scaling3DScale}, MSAA {Root.Msaa3D}, Debug {OS.IsDebugBuild()}.");
+        var weather = _game.Station.Ocean;
+        var surf = weather.Sea.GetNode<Surf>("Surf");
+        var quality = RenderQuality.Current(Root, surf, _game.Station.BeaconSignal);
+        bool fog = weather.GetNode<MaritimeLight>("MaritimeAir").Environment.VolumetricFogEnabled;
+        bool paint = _game.Paint.PaintEnabled;
+        Report($"Native release target {size}, scale={Root.Scaling3DScale}, {Root.Msaa3D}, HDR2D={Root.UseHdr2D}.");
+        Report($"Shore spray={quality.ShoreSpray}, paint={paint}, volumetric fog={fog}/{quality.Fog}, " +
+            $"sun filter={quality.SunShadows}, SSAO quality={quality.Occlusion}, offshore beam={quality.Offshore}.");
+        if (HasOption("enforce-launch-budget") && (!paint || !fog || !Root.UseHdr2D || quality.ShoreSpray != Surf.SprayResolution.Full))
+            throw new InvalidOperationException("The native launch gate requires default paint, fog, HDR 2D and full shore spray.");
     }
 
     private void ConfigureBudgetWindow()
@@ -223,7 +323,9 @@ public partial class VoyageRouteReplay : Node
         await WaitForHomePier(harbour);
         Runtime.SetPlayerActive(true);
         _game.Player.TakeHelm(Boat.Seat, Boat.Seat.GlobalRotation.Y, -0.10f);
-        if (HasOption("departure-only") || HasOption("cost-sweep") || HasOption("budget-10ms") || HasOption("audio-probe")) await WarmHelm();
+        if (HasOption("departure-only") || HasOption("cost-sweep") || HasOption("budget-10ms") ||
+            HasOption("audio-probe") || HasOption("cost-decisions"))
+            await WarmHelm();
         Boat.Release();
         await NextFrame();
     }
@@ -382,9 +484,10 @@ public partial class VoyageRouteReplay : Node
         float headingError = Mathf.AngleDifference(Boat.GlobalRotation.Y, desired);
         float steering = Mathf.Clamp(-headingError / RudderRange, -1f, 1f);
         float distance = offset.Length();
-        if (Mathf.Abs(headingError) > Mathf.Pi * 0.3f) return new(steering, MinimumThrottle);
-        float throttle = arrival == OpenSeaArrival ? 1f : Mathf.Clamp(distance / FullPowerDistance, MinimumThrottle, 1f);
-        return new(steering, throttle);
+        if (Mathf.Abs(headingError) > Mathf.Pi * 0.3f) return new(steering, VoyagePatrol.LeverRate(Boat, MinimumThrottle));
+        float speed = Mathf.Clamp((distance - arrival) * .24f, .75f, BoatDrive.CruiseMetersPerSecond);
+        float throttle = arrival == OpenSeaArrival ? 1f : BoatDrive.ThrottleForSpeed(speed);
+        return new(steering, VoyagePatrol.LeverRate(Boat, throttle));
     }
 
     private Vector2 BoatPoint() => new(Boat.GlobalPosition.X + Runtime.Origin.X, Boat.GlobalPosition.Z + Runtime.Origin.Y);
@@ -392,6 +495,7 @@ public partial class VoyageRouteReplay : Node
     private static void DriveInput(Vector2 control)
     {
         SetAction(Forward, control.Y);
+        SetAction(Backward, -control.Y);
         SetAction(Left, -control.X);
         SetAction(Right, control.X);
     }
@@ -419,14 +523,14 @@ public partial class VoyageRouteReplay : Node
         _peakVideoMib = Math.Max(_peakVideoMib, Performance.GetMonitor(Performance.Monitor.RenderVideoMemUsed) / BytesPerMib);
     }
 
-    private void PrintLeg(string label, float elapsed)
+    private void PrintLeg(string label, float elapsed, string clock = "game-seconds")
     {
         if (_frameMs.Count == 0) throw new InvalidOperationException($"{label} recorded no frames.");
         _frameMs.Sort();
         _gpuMs.Sort();
         _renderCpuMs.Sort();
         int overBudget = _frameMs.Count - 1 - _frameMs.FindLastIndex(static ms => ms <= FrameBudget60HzMs);
-        Report($"{label}: {_frameMs.Count} frames / {elapsed:F1} game-seconds, " +
+        Report($"{label}: {_frameMs.Count} frames / {elapsed:F1} {clock}, " +
             $"p50={Percentile(_frameMs, 0.50):F2} p95={Percentile(_frameMs, 0.95):F2} p99={Percentile(_frameMs, 0.99):F2} " +
             $"max={_frameMs[^1]:F2}, above 60 Hz budget={overBudget}/{_frameMs.Count}, GPU p95={Percentile(_gpuMs, 0.95):F2}, " +
             $"render CPU p95={Percentile(_renderCpuMs, 0.95):F2}, " +
@@ -436,6 +540,15 @@ public partial class VoyageRouteReplay : Node
             Report($"{label}: above 10 ms={_frameMs.Count - 1 - _frameMs.FindLastIndex(static ms => ms <= FrameBudget100HzMs)}/{_frameMs.Count}.");
         ReportStreaming();
         _audit?.Write(ReplayOutputPath($"voyage-audit-{label}.csv"));
+        if (HasOption("enforce-launch-budget")) CheckLaunchBudget(label);
+    }
+
+    private void CheckLaunchBudget(string label)
+    {
+        double limit = label == "first_helm" ? LaunchFirstHelmBudgetMs : LaunchDepartureBudgetMs;
+        double measured = label == "first_helm" ? _frameMs[^1] : Percentile(_frameMs, 0.99);
+        if (measured > limit)
+            throw new InvalidOperationException($"{label} exceeded the launch gate by {measured - limit:F2} ms ({measured:F2} > {limit:F2}).");
     }
 
     private void ReportStreaming()

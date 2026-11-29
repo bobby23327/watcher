@@ -17,9 +17,8 @@ public partial class PatrolPlayer
         ref bool grabbed = ref (hand == KeeperHand.Left ? ref _wheelGrab : ref _leverGrab);
         if (pressed == grabbed) return grabbed;
         grabbed = pressed;
-        var axes = pressed ? PatrolControls.ReadAxes() : Vector2.Zero;
-        if (hand == KeeperHand.Left) _handDrive.X = axes.X;
-        else _handDrive.Y = -axes.Y;
+        if (hand == KeeperHand.Left) _handDrive.X = pressed ? _helmBoat.WheelPosition : 0f;
+        else _handDrive.Y = pressed ? _helmBoat.LeverPosition : 0f;
         return true;
     }
 
@@ -38,12 +37,13 @@ public partial class PatrolPlayer
         return true;
     }
 
-    internal Vector2 HelmDrive()
+    internal HelmIntent ReadHelm()
     {
         var axes = PatrolControls.ReadAxes();
-        if (UsingHelmPanel) return new(axes.X, 0);
+        if (UsingHelmPanel) return new(axes.X, -axes.Y);
+        float? leverTarget = _leverGrab && Mathf.IsZeroApprox(axes.Y) ? _handDrive.Y : null;
         return new(_wheelGrab && Mathf.IsZeroApprox(axes.X) ? _handDrive.X : axes.X,
-            _leverGrab && Mathf.IsZeroApprox(axes.Y) ? _handDrive.Y : -axes.Y);
+            -axes.Y, leverTarget);
     }
 
     internal bool TryGetDeviceHand(KeeperHand hand, out KeeperHandContact contact)
@@ -51,6 +51,7 @@ public partial class PatrolPlayer
         contact = default;
         if (!HasControlInput) return false;
         if (_climb.Active) return _climb.TryRung(hand, out contact) && CanTouch(hand, contact);
+        if (Piloting && DeckGripContact(hand, out contact)) return true;
         if (hand == KeeperHand.Right && Piloting && _panelReach > 0)
         {
             contact = PanelHandContact();

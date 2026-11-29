@@ -17,6 +17,8 @@ internal sealed class BoatPropeller
     internal float Grip { get; private set; } = 1f;
     internal Vector3 Position { get; private set; }
 
+    internal float Load(float throttle) => Grip * BoatDrive.Power(throttle);
+
     internal void Observe(Transform3D pose, Func<Vector2, float> surfaceHeight, float delta)
     {
         Position = pose * DiscCenter;

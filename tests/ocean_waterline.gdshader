@@ -1,6 +1,7 @@
 shader_type canvas_item;
 render_mode unshaded, blend_disabled;
 
+#define FFT_RESOLVED_SURFACE
 #include "res://world/weather/crest_breaking_surface.gdshaderinc"
 
 uniform float domain_meters;
@@ -10,6 +11,7 @@ uniform float probe_height_origin = 0.0;
 const int PROBE_WATERLINE = 0;
 const int PROBE_PIT_BANK = 2;
 const int PROBE_MACRO_FIELD = 3;
+const int PROBE_RESOLVED_PARITY = 4;
 uniform int probe_mode;
 uniform vec2 pit_bank_center;
 uniform vec2 seam_axis;
@@ -63,10 +65,21 @@ vec4 pit_bank_probe(vec2 p) {
 	return vec4(tide_wave_at_source(p), tide_pool_barrier(p).g, max(dx, dz), 1.0);
 }
 
+vec4 fft_resolved_parity(vec2 position) {
+	float texel_height = 1.0 / float(textureSize(fft_sea_field, 0).y);
+	vec2 uv = vec2(position.x, mix(0.5 * texel_height, 0.5 - 0.5 * texel_height, position.y));
+	float weight = fft_snapshot_blend(wave_clock);
+	vec4 earlier = textureLod(fft_sea_field, uv, 0.0);
+	vec4 later = textureLod(fft_sea_field, uv + vec2(0.0, 0.5), 0.0);
+	vec4 diff = abs(textureLod(fft_resolved_surface, vec2(uv.x, 2.0 * uv.y), 0.0) - mix(earlier, later, weight));
+	return vec4(max(max(diff.x, diff.y), max(diff.z, diff.w)), 0.0, 0.0, 1.0);
+}
+
 void fragment() {
 	vec2 source = probe_origin + (UV - 0.5) * domain_meters;
 	if (probe_mode == PROBE_MACRO_FIELD) COLOR = vec4(ocean_hill_sample(source).xyz - vec3(probe_height_origin, 0.0, 0.0), 1.0);
 	else if (probe_mode == PROBE_PIT_BANK) COLOR = pit_bank_probe(source + pit_bank_center);
 	else if (probe_mode == PROBE_WATERLINE) COLOR = waterline_probe(source);
+	else if (probe_mode == PROBE_RESOLVED_PARITY) COLOR = fft_resolved_parity(UV);
 	else COLOR = boundary_probe(source);
 }

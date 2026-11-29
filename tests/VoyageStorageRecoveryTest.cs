@@ -9,7 +9,7 @@ public partial class VoyageStorageRecoveryTest : AsyncSceneTest
 {
     private const int CurrentVersion = (int)VoyageCoastRevision.WindowWatch;
     private const int FutureVersion = CurrentVersion + 1;
-    private const int FutureSchema = VoyageStorage.DeckSchemaVersion + 1;
+    private const int FutureSchema = VoyageStorage.BoatEquipmentSchemaVersion + 1;
     private const int UnsupportedVersion = 0;
     private const int OversizedTextLength = 65 * 1024;
     private const string Truncated = "{{\"version\":{0},\"snapshot\":{{";
@@ -35,6 +35,7 @@ public partial class VoyageStorageRecoveryTest : AsyncSceneTest
             CheckHillSwellStorage();
             CheckJournalStorage();
             CheckDeckStorage();
+            CheckBoatEquipmentStorage();
             CheckMissingAndCorruptFiles();
             CheckChartFailures();
             CheckLockedFiles();
@@ -45,7 +46,7 @@ public partial class VoyageStorageRecoveryTest : AsyncSceneTest
             CheckOversizedUnknownVersion();
             CheckInterruptedWrite();
             CheckConcurrentSaves();
-            GD.Print("Voyage storage passed candidate selection, version guards, interrupted writes, and concurrent rotation.");
+            GD.Print("Voyage storage passed boat equipment, candidate selection, version guards, interrupted writes, and concurrent rotation.");
             Quit();
         }
         finally

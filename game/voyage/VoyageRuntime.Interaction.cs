@@ -208,7 +208,7 @@ internal sealed partial class VoyageRuntime
                 NotifyPlayer($"回声测深  ·  水深 {Mathf.Max(0,depth):F1} 米");
                 break;
             case HelmButton.Bearing: TuneBeacon(); break;
-            default: throw new ArgumentOutOfRangeException(nameof(key));
+            default: OperateBoatSystem(key); break;
         }
     }
 

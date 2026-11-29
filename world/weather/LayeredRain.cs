@@ -15,6 +15,11 @@ public partial class LayeredRain : GpuParticles3D, IEnvironmentPlayback
     private const float BandTransport = 0.36f;
     private const float LightRainRate = 6f;
     private const float DenseRainRate = 40f;
+    private static readonly Transform3D LaunchGlassFromHull = new Transform3D(new Basis(Vector3.Right, 0.2254f),
+        new Vector3(-0.25f, 2.1905143f, -0.7351889f)).AffineInverse();
+    private static readonly Vector4 LaunchRoof = new(2.96f, -1.28f, 1.27f, 1.22f);
+    private static readonly StringName LaunchCoverEnabled = "launch_cover_enabled";
+    private static readonly StringName LaunchFromWorld = "launch_cover_from_world";
     private GpuParticles3D _near;
     private FogVolume _curtain;
     private ShaderMaterial _midStreaks, _nearStreaks, _bands;
@@ -25,6 +30,7 @@ public partial class LayeredRain : GpuParticles3D, IEnvironmentPlayback
     private Node3D[] _movingRoofs = [];
     private (Transform3D Pose, bool Visible)[] _roofStates = [];
     private bool _dirtyCover = true;
+    private Transform3D? _launchCoverPose;
     private ShaderMaterial _beam;
     private ShaderMaterial _shelfMist;
     private Vector2 _wind, _bandDrift;
@@ -49,10 +55,36 @@ public partial class LayeredRain : GpuParticles3D, IEnvironmentPlayback
         BindPrecipitationCover(_midStreaks);
         BindPrecipitationCover(_nearStreaks);
         BindPrecipitationCover(_bands);
+        SetLaunchDropParameter("launch_glass_from_hull", LaunchGlassFromHull);
+        SetLaunchDropParameter("launch_glass_half_size", BoatWindscreen.PaneSize * 0.5f);
+        SetLaunchDropParameter("launch_roof", LaunchRoof);
     }
 
     private static ShaderMaterial DrawMaterial(GpuParticles3D pool) =>
         (ShaderMaterial)((PrimitiveMesh)pool.DrawPass1).Material;
+
+    internal void SetLaunchCover(Transform3D boatPose)
+    {
+        if (!boatPose.IsFinite() || Mathf.IsZeroApprox(boatPose.Basis.Determinant()))
+            throw new ArgumentOutOfRangeException(nameof(boatPose));
+        if (_launchCoverPose == boatPose) return;
+        SetLaunchDropParameter(LaunchFromWorld, boatPose.AffineInverse());
+        if (!_launchCoverPose.HasValue) SetLaunchDropParameter(LaunchCoverEnabled, true);
+        _launchCoverPose = boatPose;
+    }
+
+    internal void ClearLaunchCover()
+    {
+        if (!_launchCoverPose.HasValue) return;
+        SetLaunchDropParameter(LaunchCoverEnabled, false);
+        _launchCoverPose = null;
+    }
+
+    private void SetLaunchDropParameter(StringName name, Variant value)
+    {
+        _midStreaks.SetShaderParameter(name, value);
+        _nearStreaks.SetShaderParameter(name, value);
+    }
 
     public void BindPrecipitationCover(ShaderMaterial receiver)
     {
@@ -119,6 +151,7 @@ public partial class LayeredRain : GpuParticles3D, IEnvironmentPlayback
 
     public override void _ExitTree()
     {
+        ClearLaunchCover();
         _cover?.Dispose();
         _cover = null;
         _dirtyCover = true;

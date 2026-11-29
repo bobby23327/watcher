@@ -14,7 +14,12 @@ public partial class KeeperDeviceControlsTest
     private Vector2 HoverButton(HelmButton key)
     {
         var cap = Boat.Panel.GetNode<MeshInstance3D>($"{key}/Cap");
-        var screen = Player.Lens.UnprojectPosition(cap.GetGlobalTransformInterpolated() * new Vector3(0,0,.010f));
+        return HoverAt(cap.GetGlobalTransformInterpolated() * new Vector3(0, 0, .010f));
+    }
+
+    private Vector2 HoverAt(Vector3 worldPosition)
+    {
+        var screen = Player.Lens.UnprojectPosition(worldPosition);
         MovePanelPointer(screen);
         return screen;
     }
@@ -28,10 +33,87 @@ public partial class KeeperDeviceControlsTest
 
     private void ClickPanel(Vector2 screen)
     {
-        foreach (bool down in new[] { true, false })
+        PanelMouse(screen, true);
+        PanelMouse(screen, false);
+    }
+
+    private async Task CheckAuxiliaryPanel()
+    {
+        PanelKey(true);
+        await Ticks(24);
+        var pane = Boat.GetNode<BoatWindscreen>("Deck/Windshield");
+        ClickPanel(await InspectRow(HelmButton.Wiper, "雨刮"));
+        await Ticks(54);
+        Require(pane.Mode == WiperMode.Low, "The wiper button must cycle the installed wiper.");
+        ClickPanel(await InspectRow(HelmButton.Defrost, "开启除雾"));
+        await Ticks(54);
+        Require(pane.Defrost, "The defrost button must start the installed blower.");
+        await CheckPumpButton();
+        PanelKey(false);
+    }
+
+    private async Task CheckPumpButton()
+    {
+        bool held = false;
+        void Follow(bool down) => held = down;
+        Boat.Panel.ManualPump += Follow;
+        try
         {
-            PanelMouse(screen, down);
+            var screen = await InspectRow(HelmButton.Bilge, "手动抽水");
+            PanelMouse(screen, true);
+            await Ticks(60);
+            Require(held, "Holding the physical pump button must activate the pump.");
+            PanelMouse(screen, false);
+            Require(!held, "Releasing the physical pump button must stop manual pumping.");
         }
+        finally { Boat.Panel.ManualPump -= Follow; }
+    }
+
+    private async Task CheckDeckGrips()
+    {
+        PanelKey(true);
+        await Ticks(24);
+        await CheckAimGrip();
+        await CheckHornGrip();
+        PanelKey(false);
+        await Ticks(60);
+    }
+
+    private async Task CheckAimGrip()
+    {
+        var lamp = Boat.DeckDevices;
+        var position = lamp.AimGrip.GetGlobalTransformInterpolated().Origin;
+        Require(Player.Lens.IsPositionInFrustum(position), "The hand crank must be visible in the helm panel view.");
+        var screen = HoverAt(position);
+        Require(Player.HelmPanelPrompt.Contains("转动探照灯"), $"The helm pointer at the searchlight crank gives {Player.HelmPanelPrompt}.");
+        PanelMouse(screen, true);
+        await Ticks(36);
+        CheckAnchor(KeeperHand.Right, lamp.AimGrip);
+        using var drag = new InputEventMouseMotion { Position = screen, ScreenRelative = new(85, -30) };
+        Root.PushInput(drag, true);
+        Require(lamp.Aim.Length() > 0.05f, "Dragging the crank must turn the live searchlight.");
+        PanelMouse(screen, false);
+        await Ticks(34);
+    }
+
+    private async Task CheckHornGrip()
+    {
+        var lamp = Boat.DeckDevices;
+        var position = lamp.HornGrip.GetGlobalTransformInterpolated().Origin;
+        Require(Player.Lens.IsPositionInFrustum(position), "The horn weight must be visible in the helm panel view.");
+        var screen = HoverAt(position);
+        Require(Player.HelmPanelPrompt.Contains("拉响雾笛"), $"The helm pointer at the horn weight gives {Player.HelmPanelPrompt}.");
+        int sounds = 0;
+        void Count(Vector3 _) => sounds++;
+        lamp.HornSounded += Count;
+        try
+        {
+            PanelMouse(screen, true);
+            await Ticks(90);
+            CheckAnchor(KeeperHand.Left, lamp.HornGrip);
+            Require(sounds == 1, $"One pull sounded the horn {sounds} times.");
+        }
+        finally { lamp.HornSounded -= Count; PanelMouse(screen, false); }
     }
 
     private void PanelMouse(Vector2 screen, bool down)
@@ -112,10 +194,10 @@ public partial class KeeperDeviceControlsTest
     private void CheckPanelThrottleCut()
     {
         Input.ActionPress("survey_forward");
-        try { Require(Player.HelmDrive().Y == 0, "The panel must cut propulsion while W is held."); }
+        try { Require(Player.ReadHelm().LeverRate > .9f, "The panel must leave forward lever control available."); }
         finally { Input.ActionRelease("survey_forward"); }
         Input.ActionPress("survey_back");
-        try { Require(Player.HelmDrive().Y == 0, "The panel must also cut reverse propulsion."); }
+        try { Require(Player.ReadHelm().LeverRate < -.9f, "Panel operation must leave the pilot free to pull back the lever."); }
         finally { Input.ActionRelease("survey_back"); }
     }
 
@@ -283,7 +365,7 @@ public partial class KeeperDeviceControlsTest
             await Ticks(48);
             GD.Print($"Panel {from} to {to}: lift {(peak-start.Z)*1000:F1} mm, early travel {traverse*1000:F1} mm.");
             Require(peak > Mathf.Max(start.Z, pad.Z) + .012f && traverse > .015f &&
-                Mathf.Abs(pad.Y - Boat.Panel.KeyHeight(to)) < .007f, "The fingertip must arc outward and settle on the next row.");
+                Mathf.Abs(pad.Y - Boat.Panel.KeyCenter(to).Y) < .007f, "The fingertip must arc outward and settle on the next row.");
         }
         finally { rig.SkeletonUpdated -= Observe; }
     }

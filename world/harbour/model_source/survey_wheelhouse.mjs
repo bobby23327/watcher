@@ -104,9 +104,6 @@ function windscreenFrame(g) {
     const bottom = glassCorner(side,-1,true), top = glassCorner(side,1,true);
     tube(g,[bottom,top,[frameX(side,.11),2.92,-.31]],.024,'hardware');
   }
-  const blade = [[-.86,1.55,-.895],[-.95,1.98,-.797]];
-  g.pipe([-.69,1.46,-.916],blade[0],.009,'hardware');
-  tube(g,blade,.014,'tire');
 }
 
 function runningLights(g) {
@@ -141,20 +138,6 @@ function deckLights(g) {
   g.pipe([.86,1.14,3.46],[.86,1.155,3.46],.055,'beam',16);
 }
 
-function gauge(g, x, y, radius, heading) {
-  const z = -.097;
-  g.pipe([x,y,z-.046],[x,y,z+.007],radius,'brass',24);
-  g.pipe([x,y,z+.008],[x,y,z+.011],radius*.84,'coal',24);
-  for (let i=0; i<=14; i++) {
-    const a = -2.35+i*4.7/14, ray = [Math.sin(a),Math.cos(a),0], c = [x,y,z+.014];
-    const major = i%2 === 0;
-    g.beam(add(c,mul(ray,radius*(major ? .56 : .68))),add(c,mul(ray,radius*.77)),
-      major ? .0035 : .002,.0028,i>11 ? 'ochre' : 'ivory');
-  }
-  g.beam([x,y,z+.016],[x+Math.sin(heading)*radius*.69,y+Math.cos(heading)*radius*.69,z+.016],.005,.003,'ochre');
-  g.pipe([x,y,z+.017],[x,y,z+.019],.006,'brass',12);
-}
-
 function faceplateFasteners(g) {
   for (const x of [-.526,.026]) for (const y of [1.123,1.239]) {
     g.pipe(raised([x,y,-.089]),raised([x,y,-.084]),.008,'hardware',12);
@@ -169,8 +152,6 @@ function dashboard(g) {
     ['beam','teal','teal','CabinEnamel','CabinEnamel','timber']);
   g.block(raised([helmX,1.18,-.106]),[.59,.15,.034],'beam');
   faceplateFasteners(g);
-  gauge(g,-.43,1.19+helmRise,.057,-.72);
-  gauge(g,-.30,1.19+helmRise,.043,.91);
   for (const x of [-.17,-.10,-.03]) {
     g.pipe(raised([x,1.18,-.098]),raised([x,1.18,-.077]),.016,'hardware');
     g.pipe(raised([x,1.18,-.079]),raised([x,1.201,-.061]),.007,'beam');

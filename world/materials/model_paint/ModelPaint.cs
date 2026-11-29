@@ -10,6 +10,7 @@ public partial class ModelPaint : Node
     private readonly Dictionary<GeometryInstance3D, int> _locations = new();
     private readonly List<ModelPaintGeometry> _geometry = new();
     private readonly HashSet<GeometryInstance3D> _dirty = new();
+    private readonly HashSet<GeometryInstance3D> _departed = new();
     private readonly List<ModelPaintGeometry.Use> _scratch = new();
     private int _cursor;
     private bool _enabled, _observing;
@@ -45,14 +46,31 @@ public partial class ModelPaint : Node
     {
         if (node is not (MeshInstance3D or MultiMeshInstance3D)) return;
         var geometry = (GeometryInstance3D)node;
-        if (!_locations.TryAdd(geometry, _geometry.Count)) return;
+        if (_locations.TryGetValue(geometry, out int index))
+        {
+            if (_departed.Remove(geometry))
+            {
+                _geometry[index].InScope = false;
+                _dirty.Add(geometry);
+            }
+            return;
+        }
+        _locations.Add(geometry, _geometry.Count);
         _geometry.Add(new(geometry));
         _dirty.Add(geometry);
     }
 
     private void OnRemoved(Node node)
     {
-        if (node is not GeometryInstance3D geometry || !_locations.Remove(geometry, out int index)) return;
+        // Moving an item between a hand and a holster emits both tree signals synchronously.
+        // Keep its shader bound until the tree has finished moving it.
+        if (node is GeometryInstance3D geometry && _locations.ContainsKey(geometry)) _departed.Add(geometry);
+    }
+
+    private void ReleaseGeometry(GeometryInstance3D geometry)
+    {
+        int index = _locations[geometry];
+        _locations.Remove(geometry);
         _dirty.Remove(geometry);
         _geometry[index].Clear(_materials);
         int last = _geometry.Count - 1;
@@ -66,6 +84,8 @@ public partial class ModelPaint : Node
 
     public override void _Process(double delta)
     {
+        foreach (var geometry in _departed) ReleaseGeometry(geometry);
+        _departed.Clear();
         if (!_enabled || _geometry.Count == 0) return;
         var current = GetTree().CurrentScene;
         foreach (var node in _dirty) Inspect(_geometry[_locations[node]], current);
@@ -87,6 +107,7 @@ public partial class ModelPaint : Node
                 if (parent == current || parent is IslandVisit) { shape.InScope = true; break; }
         }
         if (shape.InScope) shape.Refresh(_materials, _scratch);
+        else shape.Clear(_materials);
     }
 
     public override void _ExitTree()
@@ -100,5 +121,6 @@ public partial class ModelPaint : Node
         _geometry.Clear();
         _locations.Clear();
         _dirty.Clear();
+        _departed.Clear();
     }
 }

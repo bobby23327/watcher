@@ -224,6 +224,8 @@ public partial class PatrolStorm : Node
         _head.Recoil(strength * HelmImpactRecoil);
     }
 
+    internal void FeelHelmKick(float strength) => VibrateOnImpact(strength * .28f);
+
     private void DoorSlam(float strength)
     {
         if (_controlled) _pad.Strike(strength);

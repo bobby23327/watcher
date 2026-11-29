@@ -1,0 +1,13 @@
+[remap]
+
+importer="glsl"
+type="RDShaderFile"
+uid="uid://b3qawyt1y1730"
+path="res://.godot/imported/fft_surface_resolve.glsl-0250fdda96fbd510baa446c753d93d85.res"
+
+[deps]
+
+source_file="res://world/weather/fft_surface_resolve.glsl"
+dest_files=["res://.godot/imported/fft_surface_resolve.glsl-0250fdda96fbd510baa446c753d93d85.res"]
+
+[params]

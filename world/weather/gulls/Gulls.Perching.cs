@@ -24,7 +24,7 @@ public partial class Gulls
     private static readonly Vector3[] LaunchRecoveryOffsets = {
         Vector3.Up, new(0.8f, 1, 0), new(-0.8f, 1, 0), new(0, 1, -0.8f), new(0, 1, 0.8f) };
 
-    private static Vector3 Seat(GullPerch perch, float size) => perch.Feet + Vector3.Up * (GullModel.FootHeight * size);
+    private static Vector3 Seat(GullPerch perch, float size) => perch.Feet + perch.Up * (GullModel.FootHeight * size);
 
     private void SeekPerch(PhysicsDirectSpaceState3D space, int index)
     {
@@ -33,9 +33,16 @@ public partial class Gulls
         float best = ApproachRadius;
         Span<Occupant> occupants = stackalloc Occupant[FlockSize];
         int count = CaptureOccupants(index, occupants);
+        var goal = MobileApproach(index);
+        if (goal.Available)
+        {
+            SearchPerch(space, ref bird, goal, goal.Surface.GlobalTransform, occupants[..count], ref best);
+            return;
+        }
         var sites = CollectionsMarshal.AsSpan(_habitat.Sites);
         foreach (var range in _habitat.PerchGroups)
             SearchSupport(space, ref bird, sites[range], occupants[..count], ref best);
+        SearchMobilePerches(space, ref bird, occupants[..count], ref best);
     }
 
     private void SearchSupport(PhysicsDirectSpaceState3D space, ref Bird bird, ReadOnlySpan<GullPerch> sites,
@@ -43,17 +50,21 @@ public partial class Gulls
     {
         if (!sites[0].Available) return;
         var frame = sites[0].Surface.GlobalTransform;
-        foreach (var site in sites)
-        {
-            var feet = frame * site.LocalFeet;
-            var seat = feet + Vector3.Up * (GullModel.FootHeight * bird.Size);
-            if (bird.Position.DistanceSquaredTo(seat) > (ApproachRadius + LowRunwayDistance) * (ApproachRadius + LowRunwayDistance)
-                || Busy(feet + Vector3.Up * GullModel.FootHeight, occupants, out float company)) continue;
-            var outward = Flat(frame.Basis * site.LocalOutward).Normalized();
-            if (outward.LengthSquared() < 0.5f) continue;
-            if (TryApproach(space, ref bird, site, seat, outward, company, ApproachKind.LowFlare, ref best)) continue;
-            TryApproach(space, ref bird, site, seat, outward, company, ApproachKind.HighDescent, ref best);
-        }
+        foreach (var site in sites) SearchPerch(space, ref bird, site, frame, occupants, ref best);
+    }
+
+    private void SearchPerch(PhysicsDirectSpaceState3D space, ref Bird bird, GullPerch site, Transform3D frame,
+        ReadOnlySpan<Occupant> occupants, ref float best)
+    {
+        var feet = frame * site.LocalFeet;
+        var rise = (site.Tilts ? frame.Basis.Y.Normalized() : Vector3.Up) * GullModel.FootHeight;
+        var seat = feet + rise * bird.Size;
+        const float searchRadius = ApproachRadius + LowRunwayDistance;
+        if (bird.Position.DistanceSquaredTo(seat) > searchRadius * searchRadius || Busy(feet + rise, occupants, out float company)) return;
+        var outward = Flat(frame.Basis * site.LocalOutward).Normalized();
+        if (outward.LengthSquared() < 0.5f) return;
+        if (TryApproach(space, ref bird, site, seat, outward, company, ApproachKind.LowFlare, ref best)) return;
+        TryApproach(space, ref bird, site, seat, outward, company, ApproachKind.HighDescent, ref best);
     }
 
     private bool TryApproach(PhysicsDirectSpaceState3D space, ref Bird bird, GullPerch site, Vector3 seat, Vector3 outward,
@@ -231,8 +242,7 @@ public partial class Gulls
         bird.Heading = Flat(bird.Runway - bird.Position).Normalized() * -1;
         bird.Bank = bird.Flare = 0;
         bird.AirVelocity = -bird.Wind;
-        bird.AlarmIn = float.PositiveInfinity;
-        bird.RestIn = bird.Endurance * 0.4f;
+        if (float.IsPositiveInfinity(bird.AlarmIn)) bird.RestIn = bird.Endurance * 0.4f;
         if (bird.CallIn < 5) Call(ref bird, GullCall.Perch);
     }
 
@@ -397,6 +407,7 @@ public partial class Gulls
         bird.YawRate = bird.Flare = 0;
         bird.RetryIn = 4;
         bird.AlarmIn = float.PositiveInfinity;
+        bird.AlarmAway = Vector3.Zero;
         bird.LaunchDirection = Vector3.Zero;
     }
 

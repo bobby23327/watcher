@@ -49,6 +49,13 @@ internal sealed class WetGlass : IDisposable
         _film.Hide();
     }
 
+    internal void PrepareDryDraw(Vector2 viewport)
+    {
+        if (HasWater) throw new InvalidOperationException("Only a cleared wet lens can prepare a dry draw.");
+        Resize(viewport);
+        _film.Show();
+    }
+
     internal void Advance(float delta, float rain, Vector2 wind, Vector2 viewport)
     {
         if (rain == 0 && !HasWater) return;

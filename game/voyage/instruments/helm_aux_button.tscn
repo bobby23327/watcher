@@ -1,0 +1,49 @@
+[gd_scene format=3]
+
+[sub_resource type="StandardMaterial3D" id="Bronze"]
+albedo_color = Color(0.25, 0.23, 0.15, 1)
+metallic = 0.59
+roughness = 0.45
+
+[sub_resource type="StandardMaterial3D" id="CapFinish"]
+albedo_color = Color(0.071, 0.099, 0.09, 1)
+roughness = 0.72
+
+[sub_resource type="StandardMaterial3D" id="LampFinish"]
+albedo_color = Color(0.43, 0.68, 0.35, 1)
+emission_enabled = true
+emission = Color(0.34, 0.62, 0.27, 1)
+
+[sub_resource type="BoxMesh" id="Base"]
+material = SubResource("Bronze")
+size = Vector3(0.077, 0.052, 0.025)
+
+[sub_resource type="BoxMesh" id="Cap"]
+material = SubResource("CapFinish")
+size = Vector3(0.064, 0.041, 0.020)
+
+[sub_resource type="BoxMesh" id="Lamp"]
+material = SubResource("LampFinish")
+size = Vector3(0.015, 0.003, 0.002)
+
+[node name="AuxButton" type="MeshInstance3D"]
+mesh = SubResource("Base")
+
+[node name="Cap" type="MeshInstance3D" parent="."]
+position = Vector3(0, 0, 0.025)
+mesh = SubResource("Cap")
+
+[node name="Legend" type="Label3D" parent="Cap"]
+position = Vector3(0, 0.003, 0.0105)
+cast_shadow = 0
+text = "ENGINE"
+font_size = 20
+outline_size = 0
+pixel_size = 0.00059
+double_sided = false
+
+[node name="Power" type="MeshInstance3D" parent="Cap"]
+visible = false
+position = Vector3(0, -0.012, 0.0105)
+cast_shadow = 0
+mesh = SubResource("Lamp")

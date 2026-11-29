@@ -3,6 +3,7 @@ render_mode skip_vertex_transform, cull_disabled, depth_draw_never;
 
 #include "rain_shelter.gdshaderinc"
 #include "precipitation_cover.gdshaderinc"
+#include "launch_rain_cover.gdshaderinc"
 #include "squall_sheets.gdshaderinc"
 
 uniform vec4 fade_range = vec4(3.2, 7.0, 29.0, 47.0);
@@ -26,9 +27,12 @@ const vec2 DIRECTIONAL_SCATTER = vec2(0.20, 0.80);
 const vec2 LOCAL_LIGHT_SCATTER = vec2(0.75, 1.30);
 varying flat float streak_alpha;
 
-float rain_visibility(vec3 world, float distance_m) {
+float rain_visibility(vec3 world, vec3 upstream, float distance_m) {
 	float visibility = smoothstep(fade_range.x, fade_range.y, distance_m)
 		* (1.0 - smoothstep(fade_range.z, fade_range.w, distance_m));
+	if (visibility <= 0.0) return 0.0;
+	visibility *= launch_rain_exposure(world, upstream);
+	if (visibility <= 0.0) return 0.0;
 	visibility *= exposed_rain(world) * precipitation_exposure(world);
 	// Standalone weather scenes can report an indoor observer without supplying a building envelope.
 	if (sheltered && shelter_count == 0) visibility *= smoothstep(SHELTER_EDGE_M.x, SHELTER_EDGE_M.y, distance_m);
@@ -40,7 +44,8 @@ float rain_visibility(vec3 world, float distance_m) {
 void vertex() {
 	vec3 point = MODELVIEW_MATRIX[3].xyz;
 	float distance_m = length(point);
-	vec3 travel = mat3(VIEW_MATRIX) * normalize(MODEL_MATRIX[1].xyz) * INSTANCE_CUSTOM.w * EXPOSURE_SECONDS;
+	vec3 rain_direction = normalize(MODEL_MATRIX[1].xyz);
+	vec3 travel = mat3(VIEW_MATRIX) * rain_direction * INSTANCE_CUSTOM.w * EXPOSURE_SECONDS;
 	float clip_w = PROJECTION_MATRIX[2][3] * point.z + PROJECTION_MATRIX[3][3];
 	vec2 projected = travel.xy * clip_w - point.xy * (PROJECTION_MATRIX[2][3] * travel.z);
 	float projected_length = length(projected);
@@ -52,7 +57,7 @@ void vertex() {
 	// Broadening a glint distributes its light across pixels, especially close to the lens.
 	float filter_m = FILTER_WIDTH_PX * pixel_m;
 	float drawn_width = length(vec3(width_m, filter_m, defocus_m));
-	streak_alpha = rain_visibility(MODEL_MATRIX[3].xyz, distance_m) * rain_contrast * opacity
+	streak_alpha = rain_visibility(MODEL_MATRIX[3].xyz, -rain_direction, distance_m) * rain_contrast * opacity
 		* width_m / max(drawn_width, 0.0001);
 	point += travel * VERTEX.y;
 	point.xy += (across * VERTEX.x + along * VERTEX.y) * drawn_width;
