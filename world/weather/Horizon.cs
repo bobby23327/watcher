@@ -6,6 +6,7 @@ using System.Collections.Generic;
 public partial class Horizon : Node3D
 {
     public const int OffshorePillars = 9;
+    private const int PierCorners = 8;
     public const int IceFrontSections = 672;
     public static readonly Vector2 WallArc = new Vector2(-1.98f, 2.67f);
     public static readonly Godot.Collections.Array<Vector2> FrozenCrossSection = new()
@@ -55,11 +56,16 @@ public partial class Horizon : Node3D
     [ExportToolButton("Bake crystal wall")]
     public Callable BakeWallButton => Callable.From(BakeCrystalWall);
     private MeshInstance3D _wall;
+    private readonly record struct Pier(Vector3 Origin, Vector3[] Lower, Vector3[] Waist, Vector3[] Upper, Vector3 Fracture);
 
     public override void _Ready()
     {
         _wall = GetNode<MeshInstance3D>("CrystallizedSea");
-        GetNode<MeshInstance3D>("AbandonedBreakwaters").Mesh = BuildPillars();
+        var breakwaters = GetNode<MeshInstance3D>("AbandonedBreakwaters");
+        var piers = SurveyPiers();
+        breakwaters.Mesh = BuildPillars(piers);
+        for (int index = 0; index < piers.Length; index++)
+            AddPierCollision(breakwaters, piers[index], index);
     }
 
     private void BakeCrystalWall()
@@ -78,42 +84,70 @@ public partial class Horizon : Node3D
         ((ShaderMaterial)_wall.MaterialOverride).SetShaderParameter("emergence", blend.Y);
     }
 
-    internal ArrayMesh BuildPillars()
+    internal ArrayMesh BuildPillars() => BuildPillars(SurveyPiers());
+
+    private ArrayMesh BuildPillars(Pier[] piers)
     {
-        var surfaces = new SurfaceTool();
+        using var surfaces = new SurfaceTool();
         surfaces.Begin(Mesh.PrimitiveType.Triangles);
-        for (int index = 0; index < OffshorePillars; index++)
+        foreach (var (_, lower, waist, upper, fracture) in piers)
         {
-            var @base = new Vector3(-112.0f + 38.0f * index, -7.0f, -93.0f - index * 15.5f);
-            var height = 30.0f + Mathf.Sin(index * 7.9f) * 9.0f - 10.0f * (index == 3 ? 1 : 0);
-            AddPier(surfaces, @base, height, index);
+            JoinRings(surfaces, lower, waist);
+            JoinRings(surfaces, waist, upper);
+            for (int corner = 0; corner < PierCorners; corner++)
+                Triangle(surfaces, upper[corner], upper[(corner + 1) % PierCorners], fracture);
         }
         return Finish(surfaces);
     }
 
-    private void AddPier(SurfaceTool surface, Vector3 @base, float height, int index)
+    private static Pier[] SurveyPiers()
     {
-        var rng = new RandomNumberGenerator();
+        var piers = new Pier[OffshorePillars];
+        for (int index = 0; index < OffshorePillars; index++)
+        {
+            var @base = new Vector3(-112.0f + 38.0f * index, -7.0f, -93.0f - index * 15.5f);
+            var height = 30.0f + Mathf.Sin(index * 7.9f) * 9.0f - 10.0f * (index == 3 ? 1 : 0);
+            piers[index] = PierProfile(@base, height, index);
+        }
+        return piers;
+    }
+
+    private static Pier PierProfile(Vector3 @base, float height, int index)
+    {
+        using var rng = new RandomNumberGenerator();
         rng.Seed = (ulong)(5187 + index);
-        var lower = new List<Vector3>();
-        var waist = new List<Vector3>();
-        var upper = new List<Vector3>();
+        var lower = new Vector3[PierCorners];
+        var waist = new Vector3[PierCorners];
+        var upper = new Vector3[PierCorners];
         var rotationAxis = new Basis(Vector3.Up, 0.29f + Mathf.Sin(index * 4.2f) * 0.24f);
         var tilt = new Vector3(rng.RandfRange(-3.2f, 3.2f), 0, rng.RandfRange(-2.8f, 2.8f));
-        for (int corner = 0; corner < 8; corner++)
+        for (int corner = 0; corner < PierCorners; corner++)
         {
-            var theta = Mathf.Tau * corner / 8.0f + Mathf.Pi / 8.0f;
+            var theta = Mathf.Tau * corner / PierCorners + Mathf.Pi / 8.0f;
             var edge = rotationAxis * new Vector3(Mathf.Sign(Mathf.Cos(theta)) * Mathf.Pow(Mathf.Abs(Mathf.Cos(theta)), 0.32f) * 4.3f, 0, Mathf.Sign(Mathf.Sin(theta)) * Mathf.Pow(Mathf.Abs(Mathf.Sin(theta)), 0.32f) * 3.2f);
-            lower.Add(@base + edge * 1.5f);
-            waist.Add(@base + edge + Vector3.Up * height * 0.47f + tilt * 0.28f);
-            upper.Add(@base + edge * 0.91f + Vector3.Up * (height + rng.RandfRange(-2.8f, 1.4f)) + tilt);
+            lower[corner] = @base + edge * 1.5f;
+            waist[corner] = @base + edge + Vector3.Up * height * 0.47f + tilt * 0.28f;
+            upper[corner] = @base + edge * 0.91f + Vector3.Up * (height + rng.RandfRange(-2.8f, 1.4f)) + tilt;
         }
-        JoinRings(surface, lower, waist);
-        JoinRings(surface, waist, upper);
-        for (int corner = 0; corner < 8; corner++)
+        return new(@base, lower, waist, upper, @base + tilt + Vector3.Up * (height - 1.7f));
+    }
+
+    private static void AddPierCollision(Node3D parent, Pier pier, int index)
+    {
+        var (origin, lower, waist, upper, _) = pier;
+        var points = new Vector3[3 * PierCorners];
+        for (int corner = 0; corner < PierCorners; corner++)
         {
-            Triangle(surface, upper[corner], upper[(corner + 1) % 8], @base + tilt + Vector3.Up * (height - 1.7f));
+            points[corner] = lower[corner] - origin;
+            points[PierCorners + corner] = waist[corner] - origin;
+            points[2 * PierCorners + corner] = upper[corner] - origin;
         }
+        var body = new StaticBody3D { Name = $"Pier{index + 1}", Position = origin };
+        body.AddChild(new CollisionShape3D
+        {
+            Name = "Hull", Shape = new ConvexPolygonShape3D { Points = points }
+        });
+        parent.AddChild(body);
     }
 
     private ArrayMesh BuildCrystalWall()

@@ -35,15 +35,20 @@ internal sealed class WaveBarrierSlice
 
     public static IReadOnlyList<(Vector2 A, Vector2 B)> WaterlineAt(WaveBarrierSlice[] slices, float rise, float tide = 0)
     {
-        if (!float.IsFinite(rise) || rise < 0 || rise > Ocean.MaxOffshoreRiseM)
-            throw new ArgumentOutOfRangeException(nameof(rise));
+        RequireWaterLevel(rise, tide);
         var segments = new List<(Vector2 A, Vector2 B)>();
-        if (!float.IsFinite(tide)) throw new ArgumentOutOfRangeException(nameof(tide));
         foreach (var slice in slices) slice.AppendWaterline(rise, segments, tide);
         return segments;
     }
 
-    private void AppendWaterline(float rise, List<(Vector2 A, Vector2 B)> segments, float tide)
+    internal static void RequireWaterLevel(float rise, float tide = 0)
+    {
+        if (!float.IsFinite(rise) || rise < 0 || rise > Ocean.MaxOffshoreRiseM)
+            throw new ArgumentOutOfRangeException(nameof(rise));
+        if (!float.IsFinite(tide)) throw new ArgumentOutOfRangeException(nameof(tide));
+    }
+
+    internal void AppendWaterline(float rise, List<(Vector2 A, Vector2 B)> segments, float tide = 0)
     {
         var vertices = _survey.Value;
         for (int i = 0; i < vertices.Length; i += VerticesPerFace)

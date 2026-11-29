@@ -46,24 +46,7 @@ public partial class WaterContactVolume : Node
             _hull = convex;
             _hull.Changed += InvalidateFaces;
         }
-        return _faces ??= Triangulate(_hull);
-    }
-
-    private static ArrayMesh Triangulate(ConvexPolygonShape3D convex)
-    {
-        // Godot exposes its convex-hull triangulation through Shape3D. The private shape uses solid fill
-        // independently of the collider's authoring display, and the capture omits the debug wire outline.
-        using var solid = new ConvexPolygonShape3D { Points = convex.Points };
-        var boundary = solid.GetDebugMesh();
-        var mesh = new ArrayMesh();
-        for (int i = 0; i < boundary.GetSurfaceCount(); i++)
-        {
-            if (boundary.SurfaceGetPrimitiveType(i) != Mesh.PrimitiveType.Triangles) continue;
-            using var arrays = boundary.SurfaceGetArrays(i);
-            mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays);
-        }
-        if (mesh.GetSurfaceCount() == 0) throw new InvalidOperationException("The displacement hull must enclose finite volume.");
-        return mesh;
+        return _faces ??= CollisionShapeSurface.ConvexHull(_hull);
     }
 
     public override void _ExitTree() => ReleaseHull();

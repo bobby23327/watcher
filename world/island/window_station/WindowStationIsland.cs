@@ -82,5 +82,6 @@ public partial class WindowStationIsland : StationIsland
         var landing = site.GetNode<MeshInstance3D>("StationWalk");
         landing.AddToGroup("rain_deck");
         landing.AddToGroup(WaveBarrierGeometry.BarrierGroup);
+        landing.AddToGroup(WaveBarrierGeometry.ImpactGroup);
     }
 }

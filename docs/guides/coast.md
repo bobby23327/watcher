@@ -83,6 +83,16 @@
 
 ## 编辑与烘焙
 
+固定海上障碍用场景组选择水线的用途。将组加在 `StaticBody3D` 上时，水线自动读取其直接子节点中启用的碰撞形状，支持盒体、圆柱、凸多面体和三角网格。复杂的水下开口可用多个形状表达，也可把组加在专用的简化网格上，按可见网格切出水线。登记同一轮廓时选一个来源。
+
+| 场景组 | 用途 |
+| --- | --- |
+| `coastal_waterline` | 计算水线，供测量和其他取样使用。 |
+| `wave_barrier` | 计算水线，供涌浪遮蔽、反射波包和特殊巨浪使用。 |
+| `coastal_impact` | 计算水线，供拍岸白沫、飞沫和随撞击留下的湿痕使用。 |
+
+固定障碍可以同时使用挡浪和拍岸效果。碰撞源与表面网格分开时，可在采用湿膜材质的网格上加 `coastal_wet_receiver` 以接收拍岸湿痕。玩家、刚体和随浪浮动的碰撞体使用各自的水面表现。静态几何在资源或姿态变化时更新，海面每半秒检查一次。相同的拍岸轮廓和离岸抬升复用现有触点。WATCH 的九座防波墩从同一份墩身轮廓生成合批网格与独立凸碰撞，水线沿可见网格切出各墩的断面。[水线登记](../../world/weather/WaveBarrierGeometry.cs) · [更新与缓存](../../world/weather/WaveShelterUpdates.cs) · [防波墩](../../world/weather/Horizon.cs)
+
 - **模型挡浪**：给挡浪网格或父节点加 `wave_barrier` 组后，用固定点复测背浪与反射。[挡浪与方形浪](../tasks/swell-runtime.md#导览方形浪)
 - **静海冰墙**：修改异常静海的冰墙截面或卷浪形状时，在 [horizon.tscn](../../world/weather/horizon.tscn) 根节点运行 `Bake crystal wall`，保存[烘焙网格](../../world/weather/crystal_wall.res)。[冰墙形状](../../world/weather/Horizon.cs)
 - **海床、潮池与岩壁切片**：修改双岛或海岸碰撞后，用 [BakeCoastalBed](../../world/weather/authoring/BakeCoastalBed.cs) / [BakeRockWaterlines](../../world/weather/authoring/BakeRockWaterlines.cs)（读取 `island_bake.tres`）重新烘焙。
@@ -93,6 +103,7 @@
 | --- | --- |
 | FFT、风向、快照发布与水线 | 无图形运行 [FftSeaTransformTest](../../tests/FftSeaTransformTest.cs)、[FftSeaWeatherTest](../../tests/FftSeaWeatherTest.cs)、[FftSnapshotFailureTest](../../tests/FftSnapshotFailureTest.cs) 和 [FftForecastReplay](../../tests/FftForecastReplay.cs)。Forward+ 运行 [OceanWaterline](../../tests/OceanWaterline.cs)。 |
 | 包络、挡浪、特殊海况、岸物与静态遮挡 | [SwellShelterTest](../../tests/SwellShelterTest.cs) · [SpecialSeaIntegrationTest](../../tests/SpecialSeaIntegrationTest.cs) · [OffshoreFlotsamTest](../../tests/OffshoreFlotsamTest.cs) · [SeaSkyReflectionTest](../../tests/SeaSkyReflectionTest.cs)（`'--' occluders-only` 专测静态遮挡） |
+| 固定海上障碍和效果接入 | 无图形运行 [OffshoreObstacleTest](../../tests/OffshoreObstacleTest.cs)，检查碰撞水线、挡浪与拍岸独立启用、浮体过滤、墩间扫掠和原点迁移。 |
 | 破浪、上冲与贴岩泡膜 | Forward+ 运行 [BeachRunupReplay](../../tests/BeachRunupReplay.gd)、[PlungingCrownReplay](../../tests/PlungingCrownReplay.gd)、[RockLappingReplay](../../tests/RockLappingReplay.gd)、[CrestFrontTest](../../tests/CrestFrontTest.cs)。20× 真实时钟门禁见[卷浪连续性](../tasks/crest-continuity-2026-11-25.md)。 |
 | 岩岸浪击起落与接触 | Forward+ 运行 [ShoreImpactTest](../../tests/ShoreImpactTest.cs) 检查连续撞击历史、波钟重置和高低水位的落水时间。运行 [ShoreVolumeRender](../../tests/ShoreVolumeRender.gd) 检查根部接水、高宽比、水帘倾角、回落轨迹、退浪羽化、岩壁遮挡、余雾和液丝。运行 [ShoreRockFilmTest](../../tests/ShoreRockFilmTest.cs) 检查泡沫和波纹从落水点扩散。运行 [ShoreCrestHandoffTest](../../tests/ShoreCrestHandoffTest.cs) 验证三道浪竞争时的全分和半分辨率画面、折返和距离渐变。 |
 | 折射、焦散、潮池和离水 | Forward+ 运行 [SouthBayRefractionAB](../../tests/SouthBayRefractionAB.gd) 的 [海面光学配对测量](../tasks/ocean-optics.md#验证)、[ShallowCausticsTest](../../tests/ShallowCausticsTest.cs)、[TidePoolRendering](../../tests/TidePoolRendering.cs)、[WetLensRender](../../tests/WetLensRender.cs)。 |

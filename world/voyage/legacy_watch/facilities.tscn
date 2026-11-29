@@ -58,5 +58,5 @@ position = Vector3(8, 13, 13)
 [node name="SupplyJetty" parent="Harbour" instance=ExtResource("jetty")]
 position = Vector3(2, 2, 21)
 
-[node name="SubmergedMooring" parent="Harbour" groups=["wave_barrier"] instance=ExtResource("mooring")]
+[node name="SubmergedMooring" parent="Harbour" groups=["coastal_impact", "wave_barrier"] instance=ExtResource("mooring")]
 position = Vector3(-9.8, -2.3, -24.8)

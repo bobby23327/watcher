@@ -62,7 +62,7 @@ OccluderRoots = Array[NodePath]([NodePath("BakedCoastalRelief"), NodePath("Timbe
 [node name="Collision" type="CollisionShape3D" parent="BakedCoastalCollision"]
 shape = ExtResource("shape")
 
-[node name="TimberLanding" parent="." groups=["wave_barrier"] instance=ExtResource("jetty")]
+[node name="TimberLanding" parent="." groups=["coastal_impact", "wave_barrier"] instance=ExtResource("jetty")]
 position = Vector3(3, 0, -134.25)
 
 [node name="Walkway" type="StaticBody3D" parent="."]

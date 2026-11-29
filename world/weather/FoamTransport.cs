@@ -134,6 +134,11 @@ public partial class FoamTransport : Node
     {
         if (_footprints == null) throw new InvalidOperationException("Bind impact events before mapping the coast.");
         _footprints.Rebuild(cells);
+        RefreshWetReceivers();
+    }
+
+    internal void RefreshWetReceivers()
+    {
         _wetReceivers?.Refresh();
     }
 

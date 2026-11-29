@@ -23,7 +23,7 @@ shader_parameter/veins = ExtResource("4")
 [node name="Horizon" type="Node3D"]
 script = ExtResource("1")
 
-[node name="AbandonedBreakwaters" type="MeshInstance3D" parent="." groups=["wave_barrier"]]
+[node name="AbandonedBreakwaters" type="MeshInstance3D" parent="." groups=["coastal_impact", "wave_barrier"]]
 material_override = SubResource("Breakwater")
 
 [node name="CrystallizedSea" type="MeshInstance3D" parent="."]

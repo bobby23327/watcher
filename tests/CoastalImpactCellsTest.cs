@@ -46,7 +46,7 @@ public partial class CoastalImpactCellsTest : AsyncSceneTest
         station.AddChild(ocean);
         Root.AddChild(station);
         var geometry = new WaveBarrierGeometry(station, ocean, bed);
-        var cells = CoastalImpactCells.Build(bed, TideM, geometry.WaterlineAt(TideM));
+        var cells = CoastalImpactCells.Build(bed, TideM, geometry.WaterlineAt(TideM, WaveBarrierEffects.CoastalImpact));
         int piles = cells.Count(c => c.Kind == CoastalImpactKind.Pile);
         Require(piles > 0, "The island's timber bents produced no pile contacts.");
         GD.Print($"Supply jetty pile contacts: {piles}.");

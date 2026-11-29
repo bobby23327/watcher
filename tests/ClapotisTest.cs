@@ -70,7 +70,7 @@ public partial class ClapotisTest : AsyncSceneTest
         station.AddChild(horizon);
         Root.AddChild(station);
         var geometry = new WaveBarrierGeometry(station, surface, bed);
-        var cells = CoastalImpactCells.Build(bed, 0, geometry.WaterlineAt(0));
+        var cells = CoastalImpactCells.Build(bed, 0, geometry.WaterlineAt(0, WaveBarrierEffects.CoastalImpact));
         var swell = new Vector2(0.35f, -0.94f).Normalized();
         RequireSurveyedFace(cells, new(-112, -93), swell, 15f, "breakwater");
         RequireSurveyedFace(cells, new(0, -20), -swell, 35f, "cliff");

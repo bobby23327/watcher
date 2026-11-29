@@ -3,71 +3,29 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 
+[Flags]
+internal enum WaveBarrierEffects { None = 0, Waves = 1, CoastalImpact = 2 }
+
+internal readonly record struct WaveBarrierWaterlines(
+    IReadOnlyList<(Vector2 A, Vector2 B)> Waves, IReadOnlyList<(Vector2 A, Vector2 B)> Impacts);
+
 internal sealed class WaveBarrierGeometry
 {
+    internal const string WaterlineGroup = "coastal_waterline";
     internal const string BarrierGroup = "wave_barrier";
+    internal const string ImpactGroup = "coastal_impact";
     private readonly Node3D _station, _ocean;
     private readonly CoastalBathymetry _bed;
     private readonly SceneTree _tree;
-    private readonly HashSet<ulong> _rootIds = [];
-    private readonly HashSet<ulong> _polledRootIds = [];
-    private readonly Dictionary<ulong, TrackedMesh> _meshes = [];
+    private readonly Dictionary<ulong, Source> _roots = [];
+    private readonly Dictionary<ulong, Source> _polledRoots = [];
+    private readonly Dictionary<ulong, WaveBarrierSource> _sources = [];
     private bool _membershipDirty = true;
     private bool _disposed;
-    private WaveBarrierSlice[] _slices = [];
+    private Surface[] _surfaces = [];
 
-    private sealed class TrackedMesh(MeshInstance3D node)
-    {
-        private Mesh _resource;
-        private Vector3[] _triangles = [];
-        private Transform3D _pose;
-        private bool _meshDirty;
-        public WaveBarrierSlice Slice { get; private set; }
-
-        public bool Refresh(Transform3D toSea, CoastalBathymetry bed)
-        {
-            BindResource(node.Mesh);
-            if (_resource == null || !node.IsVisibleInTree())
-                return RetireSlice();
-            bool changed = ReadChangedFaces();
-            if (_triangles.Length == 0) return RetireSlice();
-            Transform3D pose = toSea * node.GlobalTransform;
-            if (Slice != null && !changed && pose == _pose) return false;
-            if (!pose.IsFinite() || pose.Basis.Determinant() == 0)
-                throw new InvalidOperationException($"Invalid wave barrier transform at {node.GetPath()}.");
-            _pose = pose;
-            Slice = new WaveBarrierSlice(_triangles, pose, bed);
-            return true;
-        }
-
-        private bool ReadChangedFaces()
-        {
-            if (!_meshDirty) return false;
-            _meshDirty = false;
-            var faces = _resource.GetFaces();
-            if (_triangles.AsSpan().SequenceEqual(faces)) return false;
-            _triangles = faces;
-            return true;
-        }
-
-        private bool RetireSlice()
-        {
-            bool retired = Slice != null;
-            Slice = null;
-            return retired;
-        }
-
-        public void BindResource(Mesh resource)
-        {
-            if (_resource == resource) return;
-            if (_resource != null) _resource.Changed -= InvalidateFaces;
-            _resource = resource;
-            if (_resource != null) _resource.Changed += InvalidateFaces;
-            InvalidateFaces();
-        }
-
-        private void InvalidateFaces() => _meshDirty = true;
-    }
+    private readonly record struct Source(Node3D Node, WaveBarrierEffects Effects);
+    private readonly record struct Surface(WaveBarrierSlice Slice, WaveBarrierEffects Effects);
 
     public WaveBarrierGeometry(Node3D station, Node3D ocean, CoastalBathymetry bed)
     {
@@ -86,68 +44,103 @@ internal sealed class WaveBarrierGeometry
     public bool Refresh()
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        var roots = _tree.GetNodesInGroup(BarrierGroup);
-        // The typed view shares this native collection. Release it on the scene thread after the survey.
-        using var rootStorage = (Godot.Collections.Array)roots;
-        CollectRootIds(roots);
-        bool changed = false;
-        if (_membershipDirty || !_rootIds.SetEquals(_polledRootIds))
-            changed = RefreshMembership(roots);
+        _polledRoots.Clear();
+        PollGroup(BarrierGroup, WaveBarrierEffects.Waves);
+        PollGroup(ImpactGroup, WaveBarrierEffects.CoastalImpact);
+        PollGroup(WaterlineGroup, WaveBarrierEffects.None);
+        bool changed = (_membershipDirty || RootsChanged()) && RefreshMembership();
         var toSea = _ocean.GlobalTransform.AffineInverse();
-        foreach (var mesh in _meshes.Values) changed |= mesh.Refresh(toSea, _bed);
+        foreach (var source in _sources.Values) changed |= source.Refresh(toSea, _bed);
         if (changed)
-            _slices = _meshes.Values.Select(mesh => mesh.Slice).Where(slice => slice != null).ToArray();
+            _surfaces = _sources.Values.Where(source => source.Slice != null)
+                .Select(source => new Surface(source.Slice, source.Effects)).ToArray();
         return changed;
     }
 
-    private void CollectRootIds(Godot.Collections.Array<Node> roots)
+    private void PollGroup(string group, WaveBarrierEffects effect)
     {
-        _polledRootIds.Clear();
+        var roots = _tree.GetNodesInGroup(group);
+        using var rootStorage = (Godot.Collections.Array)roots;
         foreach (var host in roots)
         {
             if (host != _station && !_station.IsAncestorOf(host)) continue;
-            if (host is not Node3D)
-                throw new InvalidOperationException($"Wave barrier {host.GetPath()} needs a spatial model.");
-            _polledRootIds.Add(host.GetInstanceId());
+            if (host is not Node3D spatial)
+                throw new InvalidOperationException($"Coastal waterline source {host.GetPath()} must be spatial.");
+            Include(_polledRoots, spatial, effect);
         }
     }
 
-    private bool RefreshMembership(Godot.Collections.Array<Node> roots)
+    private bool RootsChanged()
     {
-        _rootIds.Clear();
-        _rootIds.UnionWith(_polledRootIds);
+        if (_roots.Count != _polledRoots.Count) return true;
+        foreach (var (id, root) in _polledRoots)
+            if (!_roots.TryGetValue(id, out var previous) || previous.Effects != root.Effects) return true;
+        return false;
+    }
+
+    private bool RefreshMembership()
+    {
+        var active = new Dictionary<ulong, Source>();
+        foreach (var root in _polledRoots.Values) CollectSources(root, active);
+        _roots.Clear();
+        foreach (var pair in _polledRoots) _roots.Add(pair.Key, pair.Value);
         _membershipDirty = false;
-        var active = new HashSet<ulong>();
-        foreach (var host in roots)
+        bool changed = false;
+        foreach (var id in _sources.Keys.Where(id => !active.ContainsKey(id)).ToArray())
         {
-            if (!_rootIds.Contains(host.GetInstanceId())) continue;
-            if (host is MeshInstance3D model) Track(model, active);
-            var children = host.FindChildren("*", "MeshInstance3D", recursive: true, owned: false);
-            using var childStorage = (Godot.Collections.Array)children;
-            foreach (MeshInstance3D child in children) Track(child, active);
+            changed |= _sources[id].Slice != null;
+            _sources[id].Dispose();
+            _sources.Remove(id);
         }
-        bool retired = false;
-        foreach (var id in _meshes.Keys.Where(id => !active.Contains(id)).ToArray())
+        foreach (var (id, (node, effects)) in active)
         {
-            retired |= _meshes[id].Slice != null;
-            _meshes[id].BindResource(null);
-            _meshes.Remove(id);
+            if (!_sources.TryGetValue(id, out var source))
+                _sources.Add(id, new WaveBarrierSource(node, effects));
+            else
+            {
+                changed |= source.Slice != null && source.Effects != effects;
+                source.Effects = effects;
+            }
         }
-        return retired;
+        return changed;
     }
 
-    private void Track(MeshInstance3D mesh, HashSet<ulong> active)
+    private static void CollectSources(Source root, Dictionary<ulong, Source> active)
     {
-        ulong id = mesh.GetInstanceId();
-        if (active.Add(id) && !_meshes.ContainsKey(id))
-            _meshes.Add(id, new TrackedMesh(mesh));
+        var (host, effects) = root;
+        if (MovesWithBody(host) || host is Area3D or CollisionShape3D)
+            throw new InvalidOperationException($"Coastal waterline source {host.GetPath()} requires fixed geometry.");
+        if (host is StaticBody3D body)
+        {
+            for (int i = 0; i < body.GetChildCount(); i++)
+                if (body.GetChild(i) is CollisionShape3D shape) Include(active, shape, effects);
+            return;
+        }
+        if (host is MeshInstance3D model) Include(active, model, effects);
+        var meshes = host.FindChildren("*", "MeshInstance3D", recursive: true, owned: false);
+        using var meshStorage = (Godot.Collections.Array)meshes;
+        foreach (MeshInstance3D mesh in meshes)
+            if (!MovesWithBody(mesh)) Include(active, mesh, effects);
+    }
+
+    private static bool MovesWithBody(Node node)
+    {
+        for (var current = node; current != null; current = current.GetParent())
+            if (current is RigidBody3D or CharacterBody3D or AnimatableBody3D) return true;
+        return false;
+    }
+
+    private static void Include(Dictionary<ulong, Source> sources, Node3D node, WaveBarrierEffects effects)
+    {
+        ulong id = node.GetInstanceId();
+        sources[id] = new(node, sources.GetValueOrDefault(id).Effects | effects);
     }
 
     private void OnNodeAdded(Node node)
     {
-        if (_membershipDirty || node is not MeshInstance3D) return;
-        for (Node parent = node; parent != null; parent = parent.GetParent())
-            if (_rootIds.Contains(parent.GetInstanceId()))
+        if (_membershipDirty || node is not (MeshInstance3D or CollisionShape3D)) return;
+        for (Node parent = node.GetParent(); parent != null; parent = parent.GetParent())
+            if (_roots.ContainsKey(parent.GetInstanceId()))
             {
                 _membershipDirty = true;
                 return;
@@ -156,21 +149,42 @@ internal sealed class WaveBarrierGeometry
 
     private void OnNodeRemoved(Node node)
     {
-        if (node is MeshInstance3D && _meshes.ContainsKey(node.GetInstanceId()))
+        if (node is MeshInstance3D or CollisionShape3D && _sources.ContainsKey(node.GetInstanceId()))
             _membershipDirty = true;
     }
 
-    public Func<float, IReadOnlyList<(Vector2 A, Vector2 B)>> CaptureWaterlineSampler()
+    public Func<float, WaveBarrierWaterlines> CaptureWaterlineSampler()
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        var snapshot = _slices;
-        return rise => WaveBarrierSlice.WaterlineAt(snapshot, rise);
+        var snapshot = _surfaces;
+        return rise => WaterlinesAt(snapshot, rise);
     }
 
-    public IReadOnlyList<(Vector2 A, Vector2 B)> WaterlineAt(float offshoreRiseMeters)
+    private static WaveBarrierWaterlines WaterlinesAt(Surface[] snapshot, float rise)
+    {
+        WaveBarrierSlice.RequireWaterLevel(rise);
+        var waves = new List<(Vector2 A, Vector2 B)>();
+        var impacts = new List<(Vector2 A, Vector2 B)>();
+        var section = new List<(Vector2 A, Vector2 B)>();
+        foreach (var (slice, effects) in snapshot)
+        {
+            if (effects == WaveBarrierEffects.None) continue;
+            section.Clear();
+            slice.AppendWaterline(rise, section);
+            if ((effects & WaveBarrierEffects.Waves) != 0) waves.AddRange(section);
+            if ((effects & WaveBarrierEffects.CoastalImpact) != 0) impacts.AddRange(section);
+        }
+        return new(waves, impacts);
+    }
+
+    public IReadOnlyList<(Vector2 A, Vector2 B)> WaterlineAt(float rise, WaveBarrierEffects effects = WaveBarrierEffects.Waves)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        return WaveBarrierSlice.WaterlineAt(_slices, offshoreRiseMeters);
+        WaveBarrierSlice.RequireWaterLevel(rise);
+        var segments = new List<(Vector2 A, Vector2 B)>();
+        foreach (var surface in _surfaces)
+            if ((surface.Effects & effects) == effects) surface.Slice.AppendWaterline(rise, segments);
+        return segments;
     }
 
     internal RogueBarrier RogueBarrierAt(Vector2 focus, Vector2 heading, float rise, float tide)
@@ -178,9 +192,10 @@ internal sealed class WaveBarrierGeometry
         const float FocusReach = 100;
         float nearest = FocusReach * FocusReach;
         RogueBarrier best = default;
-        foreach (var mesh in _slices)
+        foreach (var (slice, effects) in _surfaces)
         {
-            if (!mesh.TryRogueBarrier(rise, tide, focus, heading, out var barrier, out float distance) || distance >= nearest)
+            if ((effects & WaveBarrierEffects.Waves) == 0) continue;
+            if (!slice.TryRogueBarrier(rise, tide, focus, heading, out var barrier, out float distance) || distance >= nearest)
                 continue;
             nearest = distance;
             best = barrier;
@@ -195,8 +210,10 @@ internal sealed class WaveBarrierGeometry
         _tree.NodeAdded -= OnNodeAdded;
         _tree.NodeRemoved -= OnNodeRemoved;
         _ocean.TreeExiting -= Shutdown;
-        foreach (var mesh in _meshes.Values) mesh.BindResource(null);
-        _meshes.Clear();
-        _slices = [];
+        foreach (var source in _sources.Values) source.Dispose();
+        _sources.Clear();
+        _roots.Clear();
+        _polledRoots.Clear();
+        _surfaces = [];
     }
 }

@@ -247,6 +247,11 @@ public partial class Ocean : MeshInstance3D, IEnvironmentPlayback, IDriftSea, IS
 
     private void PublishImpactCoast(CoastalImpactCell[] cells)
     {
+        if (ReferenceEquals(_surf.Cells, cells))
+        {
+            if (ImpactEvents != null) _foam.RefreshWetReceivers();
+            return;
+        }
         _surf.Rebuild(cells);
         RefreshSpecialCoast(cells);
         if (ImpactEvents != null) _foam.RebuildImpactFootprints(cells);
