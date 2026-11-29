@@ -40,6 +40,59 @@ public partial class KeeperDeviceControlsTest
         Root.PushInput(click, true);
     }
 
+    private void CheckPanelTriggerOwnership()
+    {
+        PanelKey(true);
+        try
+        {
+            Input.ActionPress("survey_forward");
+            SendRightTrigger(1);
+            Require(Player.UsingHelmPanel && Player.HelmDrive().Y == 0, "Opening the panel must cut propulsion.");
+            Input.ActionRelease("survey_forward");
+            PanelKey(false);
+            Require(!Player.UsingHelmPanel && Player.HelmDrive().Y == 0,
+                $"A trigger pressed at the panel engaged throttle after closing. Drive {Player.HelmDrive()}.");
+        }
+        finally
+        {
+            Input.ActionRelease("survey_forward");
+            PanelKey(false);
+            SendRightTrigger(0);
+        }
+    }
+
+    private async Task CheckPanelReleasesMouseGrip()
+    {
+        SendButton(MouseButton.Right, true);
+        try
+        {
+            PanelKey(true);
+            SendRightTrigger(1);
+            SendButton(MouseButton.Right, false);
+            PanelKey(false);
+            SendRightTrigger(0);
+            SendButton(MouseButton.Right, true);
+            Input.ActionPress(LookUp);
+            await Ticks(12);
+            Require(Player.HelmDrive().Y > .1f, "The panel swallowed the mouse release and blocked a fresh throttle grip.");
+        }
+        finally
+        {
+            Input.ActionRelease(LookUp);
+            SendButton(MouseButton.Right, false);
+            PanelKey(false);
+            SendRightTrigger(0);
+        }
+        await Ticks(35);
+    }
+
+    private static void SendRightTrigger(float value)
+    {
+        using var input = new InputEventJoypadMotion { Axis = JoyAxis.TriggerRight, AxisValue = value };
+        Input.ParseInputEvent(input);
+        Input.FlushBufferedEvents();
+    }
+
     private async Task CheckHelmPanel()
     {
         await CheckThrottleTravel();

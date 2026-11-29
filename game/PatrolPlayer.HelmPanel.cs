@@ -41,6 +41,7 @@ public partial class PatrolPlayer
         if (!UsingHelmPanel) return false;
         if (input is InputEventMouseMotion move) { SelectPanelKey(move.Position.Y); return true; }
         if (input is not InputEventMouseButton button) return false;
+        _handInput.Receive(input, false, this);
         if (button.ButtonIndex == MouseButton.Left)
         {
             if (!Mathf.IsEqualApprox(button.Position.Y, _cursorY)) SelectPanelKey(button.Position.Y);
@@ -57,7 +58,7 @@ public partial class PatrolPlayer
     private void OpenHelmPanel()
     {
         _panelMotion ??= new(GetNode<Skeleton3D>("Keeper/Model/Skeleton3D"));
-        ReleaseHelmGrips();
+        _handInput.Cancel(this);
         UsingHelmPanel = true;
         HelmPanelModeChanged?.Invoke();
         var viewport = GetViewport();

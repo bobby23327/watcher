@@ -85,11 +85,14 @@ public partial class PatrolPlayer : SurveyWalker
         _storm = null;
     }
 
-    internal bool ReceiveInteractionInput(InputEvent input, bool acceptsInput) =>
-        ReceiveHookInput(input, acceptsInput) ||
-        ReceiveHelmPanelInput(input, acceptsInput && HasControlInput && (_interaction?.AllowsHandInput ?? true)) ||
-        _handInput.Receive(input, acceptsInput && HasControlInput && (_interaction?.AllowsHandInput ?? true), this) ||
-        _interaction?.Receive(input, acceptsInput) == true;
+    internal bool ReceiveInteractionInput(InputEvent input, bool acceptsInput)
+    {
+        bool handsEnabled = acceptsInput && HasControlInput && (_interaction?.AllowsHandInput ?? true);
+        return ReceiveHookInput(input, acceptsInput) ||
+            ReceiveHelmPanelInput(input, handsEnabled) ||
+            _handInput.Receive(input, handsEnabled && !UsingHelmPanel, this) ||
+            _interaction?.Receive(input, acceptsInput) == true;
+    }
 
     internal void CancelInteractions()
     {

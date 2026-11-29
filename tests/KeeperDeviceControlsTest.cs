@@ -39,6 +39,8 @@ public partial class KeeperDeviceControlsTest : WatchStartupTest
         Require(drive.Length() < .001f, "Helm input must start at neutral.");
         CheckRim(wheel);
         CheckAnchor(KeeperHand.Right, lever);
+        await CheckPanelReleasesMouseGrip();
+        CheckPanelTriggerOwnership();
         await CheckHelmPanel();
         await CheckHandDrive(wheel, lever);
         var receiver = Boat.BearingReceiver;

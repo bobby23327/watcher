@@ -93,16 +93,33 @@ public partial class WatchPlayerInteractionTest : WatchStartupTest
         Require(Player.InteractionFocus.Kind == PatrolInteractionKind.None && VoyageHint.Text.Length == 0,
             "The seated helm must have no persistent prompt.");
         await CheckHelmEquipment();
-        TapKey(Key.E);
+        await CheckHeldHelmKey(expectedPiloting: false);
+        await AimAt(Boat.Seat.GlobalPosition);
         await Ticks(SettleTicks);
+        await CheckHeldHelmKey(expectedPiloting: true);
+        await CheckHeldHelmKey(expectedPiloting: false);
         var dock = Game.Voyage.Chart.HomeBerth.Land;
         await AimAt(dock);
         await Ticks(SettleTicks);
-        Require(!Player.Piloting, "The helm press did not return to the deck.");
         RequireFocus(PatrolInteractionKind.StepAshore, Boat, "patrol_interact");
         TapKey(Key.E);
         await Ticks(SettleTicks);
         Require(Player.GlobalPosition.DistanceTo(dock) < DeckTolerance && !Reticle.Visible, "E did not land at the quay.");
+    }
+
+    private async Task CheckHeldHelmKey(bool expectedPiloting)
+    {
+        float fov = Player.Lens.Fov;
+        SendKey(Key.E, true);
+        try
+        {
+            await Ticks(HeldTicks);
+            Require(Player.Piloting == expectedPiloting, "A held E must change helm ownership exactly once.");
+            Require(!Reticle.Visible && Mathf.IsEqualApprox(Player.Lens.Fov, fov),
+                $"A held E raised binoculars at the helm transition. FOV {Player.Lens.Fov:F2} vs {fov:F2}.");
+        }
+        finally { SendKey(Key.E, false); }
+        await Ticks(SettleTicks);
     }
 
     private async Task CheckHelmEquipment()
