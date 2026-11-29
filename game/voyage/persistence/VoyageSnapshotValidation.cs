@@ -1,6 +1,7 @@
 #nullable enable
 using Godot;
 using System;
+using System.Collections.Generic;
 using System.IO;
 using Watcher.Domain.Environment;
 
@@ -8,6 +9,8 @@ internal static class VoyageSnapshotValidation
 {
     private const double MinutesPerDay = IslandTime.HoursPerDay * IslandClock.MinutesPerHour;
     private const double MaximumHelmRestoreDistance = 5d;
+    private const int FirstRetiringItemKind = 1;
+    private const int LastRetiringItemKind = 4;
 
     internal static void ValidateStructure(VoyageSnapshot snapshot)
     {
@@ -19,6 +22,7 @@ internal static class VoyageSnapshotValidation
         ValidatePlayer(snapshot.Player);
         ValidateBoat(snapshot.Boat);
         ValidateEnvironment(snapshot.Environment);
+        if (snapshot.Offshore is { } offshore) ValidateOffshore(offshore);
     }
 
     internal static void ValidateChart(VoyageSnapshot snapshot, VoyageChart chart)
@@ -37,6 +41,59 @@ internal static class VoyageSnapshotValidation
         if (snapshot.Boat.BuoyMooring is { } mooring) RequireMooringBuoy(chart, mooring);
         if (snapshot.Player.Driving && HelmTooFar(player, boat))
             throw new InvalidDataException("The saved pilot is too far from the boat.");
+        if (snapshot.Offshore is { } offshore) ValidateOffshoreChart(offshore, chart.Bounds);
+    }
+
+    private static void ValidateOffshore(OffshoreVoyageState offshore)
+    {
+        if (offshore.StormCycle < 0 || !IsElapsedTime(offshore.StormCycleStartedAt) ||
+            !IsElapsedTime(offshore.StormHighSeconds) || !IsElapsedTime(offshore.StormLowSeconds))
+            throw new InvalidDataException("The saved offshore storm cycle or elapsed time is invalid.");
+        if (offshore.BoatCondition is < 0 or > OffshoreVoyageState.MaximumBoatCondition ||
+            offshore.RepairParts is < 0 or > OffshoreVoyageState.MaximumRepairParts ||
+            !float.IsFinite(offshore.PropellerFouling) || offshore.PropellerFouling is < 0 or > 1 ||
+            !Enum.IsDefined(offshore.CanisterProgress))
+            throw new InvalidDataException("The saved offshore boat or canister progress is invalid.");
+        ValidateCollectedIds(offshore.CollectedIds);
+        ValidateRetiringItems(offshore.RetiringItems, offshore.CollectedIds);
+        offshore.WeatherResume?.Validate();
+    }
+
+    private static bool IsElapsedTime(double seconds) => double.IsFinite(seconds) && seconds >= 0;
+
+    private static void ValidateCollectedIds(ulong[] ids)
+    {
+        if (ids == null || ids.Length > OffshoreVoyageState.MaximumCollectedIds)
+            throw new InvalidDataException("The saved offshore collected items exceed their storage limit or are missing.");
+        ulong previous = 0;
+        foreach (ulong id in ids)
+        {
+            if (id <= previous) throw new InvalidDataException("Saved collected offshore identifiers must be positive and increasing.");
+            previous = id;
+        }
+    }
+
+    private static void ValidateRetiringItems(OffshoreRetiringItem[] items, ulong[] collected)
+    {
+        if (items == null || items.Length > OffshoreVoyageState.MaximumRetiringItems)
+            throw new InvalidDataException("The saved retiring offshore items exceed their storage limit or are missing.");
+        if (items.Length == 0) return;
+        var seen = new HashSet<ulong>();
+        foreach (var item in items)
+        {
+            if (item == null || item.Id == 0 || !seen.Add(item.Id) || Array.BinarySearch(collected, item.Id) >= 0 ||
+                item.Kind is < FirstRetiringItemKind or > LastRetiringItemKind ||
+                !double.IsFinite(item.ChartX) || !double.IsFinite(item.ChartZ) ||
+                !float.IsFinite(item.Radius) || item.Radius <= 0 || !float.IsFinite(item.Yaw) || !IsElapsedTime(item.Epoch))
+                throw new InvalidDataException("A saved retiring offshore item has an invalid identifier, kind, geometry or time.");
+        }
+    }
+
+    private static void ValidateOffshoreChart(OffshoreVoyageState offshore, Rect2 bounds)
+    {
+        foreach (var item in offshore.RetiringItems)
+            RequireInChart(bounds, item.ChartX, item.ChartZ, "retiring offshore item position");
+        offshore.WeatherResume?.RequireProgram();
     }
 
     private static void RequireMooringBuoy(VoyageChart chart, VoyageBuoyMooringState mooring)

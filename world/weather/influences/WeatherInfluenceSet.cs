@@ -16,12 +16,12 @@ public sealed class WeatherInfluenceSet
     public bool HasWind => _windCount > 0;
     public int Count => _entries.Count;
 
-    internal void ValidateReplacement(IEnumerable<WeatherInfluence> next, IEnumerable<WeatherInfluenceHandle> outgoing)
+    internal void ValidateReplacement(IEnumerable<WeatherInfluence> next, IEnumerable<WeatherInfluenceHandle> outgoing, bool keepFadeOut)
     {
         int used = _localCloudCount;
         foreach (var handle in outgoing)
             if (handle.IsActive && HasLocalCloud(handle.Spec) &&
-                (handle.Spec.FadeOutSeconds == 0 || handle.Strength == 0)) used--;
+                (!keepFadeOut || handle.Spec.FadeOutSeconds == 0 || handle.Strength == 0)) used--;
         foreach (var influence in next)
         {
             ArgumentNullException.ThrowIfNull(influence);

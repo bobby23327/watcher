@@ -5,6 +5,8 @@ using System.Linq;
 
 public partial class Weather
 {
+    private const double FormalWarmupWindStepSeconds = 1d;
+    private const int MaximumFormalWarmupWindSlices = 2048;
     [Export] public Godot.Collections.Array<WeatherProcess> Processes { get; set; } = new();
     [Export] public WeatherPreviewCatalog PreviewCatalog { get; set; }
     public Godot.Collections.Array<WeatherPreview> Previews => PreviewCatalog.Entries;
@@ -22,6 +24,7 @@ public partial class Weather
     private WeatherInfluence[] _preparedEffects = [];
     private CompiledWeatherStage _activeStage;
     private bool _installingStage;
+    private bool _restoringFormalProgram;
     private WeatherDirector _director;
     private Action<double> _advanceSlice;
     private bool HasProcess => _director?.CurrentProcess != null && ControlMode != WeatherControlMode.PresetPreview;
@@ -66,6 +69,13 @@ public partial class Weather
     public void PlayProcess(WeatherProcess process, int? seed = null) => ChangeProgram(() => _director.Play(process, seed));
 
     public void ResumeAutomatic() => ChangeProgram(RestoreAutomatic);
+
+    public OffshoreWeatherResume CaptureFormalResume() => _director.CaptureFormalResume();
+
+    public void RestoreFormalResume(OffshoreWeatherResume resume) =>
+        ChangeProgram(() => RestoreFormalProgram(resume));
+
+    public bool IsFormalSquallApproaching(double withinSeconds) => _director.IsFormalSquallApproaching(withinSeconds);
 
     private void RestoreAutomatic()
     {
@@ -120,11 +130,17 @@ public partial class Weather
     {
         var frame = GlobalTransform;
         var next = stage.Effects.Select(create => create(frame, stage.Duration)).ToArray();
-        _influences.ValidateReplacement(next, _stageEffects);
+        _influences.ValidateReplacement(next, _stageEffects, keepFadeOut: !_restoringFormalProgram);
         _preparedEffects = next;
     }
 
     private void EnterStage()
+    {
+        if (_restoringFormalProgram) ApplyStage(_director.Stage);
+        else ApplyProgramChange(() => ApplyStage(_director.Stage));
+    }
+
+    private void ApplyProgramChange(Action apply)
     {
         var previousSea = CurrentWeather;
         var previousAir = Conditions;
@@ -132,7 +148,7 @@ public partial class Weather
         _installingStage = true;
         try
         {
-            ApplyStage(_director.Stage);
+            apply();
             AdvanceCloudWind(0);
             InvalidateCloudMaps();
             RefreshAir();
@@ -145,6 +161,48 @@ public partial class Weather
         ProgramChanged?.Invoke();
     }
 
+    private void RestoreFormalProgram(OffshoreWeatherResume resume)
+    {
+        _restoringFormalProgram = true;
+        try { ApplyProgramChange(() => WarmFormalProgram(resume)); }
+        finally { _restoringFormalProgram = false; }
+    }
+
+    private void WarmFormalProgram(OffshoreWeatherResume resume)
+    {
+        _director.RestoreFormalResume(resume, WarmFormalStage);
+        var opening = _director.Stage.OpeningDischarge;
+        _lightning.Reseed(resume.PlacementSeed, opening is { } cue && resume.StageElapsed < cue.Delay
+            ? cue with { Delay = cue.Delay - (float)resume.StageElapsed } : null);
+        PresentDischarges();
+    }
+
+    private void WarmFormalStage(double seconds)
+    {
+        double elapsed = Math.Min(seconds, _director.Stage.Duration);
+        AdvanceTransitions(elapsed);
+        AdvanceAirEnvelope(elapsed);
+        foreach (var effect in _stageEffects)
+            if (effect.IsActive && !effect.Advance(elapsed)) _influences.Remove(effect);
+        var steering = _influences.SampleGlobal(new(_stageAir.Reading));
+        double windStep = Math.Max(FormalWarmupWindStepSeconds, elapsed / MaximumFormalWarmupWindSlices);
+        for (double offset = 0; offset < elapsed; offset += windStep)
+            _cloudWind.Advance(steering, (float)Math.Min(windStep, elapsed - offset));
+        UpdateCoverage((float)elapsed);
+    }
+
+    private void ResetFormalWeatherAppearance()
+    {
+        var fair = FairWeather.Read();
+        _atmosphere.SetSnapshot(fair.Reading);
+        _cloudWind = new CloudWind(fair);
+        _cloudWind.Rebase(-_voyageOrigin * WeatherKilometresPerMetre);
+        _lightning = CreateDischarges();
+        _clearingCell = default;
+        _stageCover = _localStageCover = default;
+        ApplyWeather(Vector2.Zero);
+    }
+
     private void ApplyStage(CompiledWeatherStage stage)
     {
         ReleaseStageEffects();
@@ -152,6 +210,7 @@ public partial class Weather
         _preparedEffects = [];
         bool first = _director.StageIndex == 0;
         bool preview = ControlMode == WeatherControlMode.PresetPreview;
+        if (first && _restoringFormalProgram) ResetFormalWeatherAppearance();
         if (preview && first) _stageCover = _localStageCover = default;
         _activeStage = stage;
         var cell = CellPreset(stage.Cell);
@@ -168,7 +227,12 @@ public partial class Weather
 
     private void ReleaseStageEffects()
     {
-        for (int i = _stageEffects.Count - 1; i >= 0; i--) _stageEffects[i].Dispose();
+        for (int i = _stageEffects.Count - 1; i >= 0; i--)
+        {
+            var effect = _stageEffects[i];
+            if (_restoringFormalProgram && effect.IsActive) _influences.Remove(effect);
+            else effect.Dispose();
+        }
         _stageEffects.Clear();
     }
 
