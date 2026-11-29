@@ -34,10 +34,13 @@ float sea_cloud_transmission(vec3 surface) {
 	return surface_directional_transmission(surface, sea_scatter_to_sun);
 }
 
-vec3 sea_water_radiance(SeaMedium medium, vec3 source, vec3 bed, vec2 view_and_column_m, float solar_multiplier) {
+float sea_incident_solar_transmission(float solar_multiplier) {
 	// Cloud compensation can exceed one when the island is darker than the water.
-	float solar_transmission = solar_multiplier * (solar_cloud_reference_gain(sea_scatter_to_sun) * cloud_wall_light_carriers.x);
-	return sea_water_column_radiance(medium, source, bed, view_and_column_m, solar_transmission);
+	return clamp(solar_multiplier * solar_cloud_reference_gain(sea_scatter_to_sun) * cloud_wall_light_carriers.x, 0.0, 1.0);
+}
+
+vec3 sea_water_radiance(SeaMedium medium, vec3 source, vec3 bed, vec2 view_and_column_m, float solar_multiplier) {
+	return sea_water_column_radiance(medium, source, bed, view_and_column_m, sea_incident_solar_transmission(solar_multiplier));
 }
 
 #ifdef LOCAL_WATER_SCATTER

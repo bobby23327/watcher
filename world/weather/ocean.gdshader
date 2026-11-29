@@ -485,6 +485,22 @@ vec3 water_sky_fill() {
 	return sea_sky_fill * (sea_wall_skylight / cloud_wall_light_carriers.z);
 }
 
+vec3 water_column_skylight() {
+	const vec3 CLEAR_DAY = vec3(0.78, 1.02, 1.18);
+	const vec3 OVERCAST_DAY = vec3(2.60, 0.69, 0.87);
+	const vec3 TWILIGHT = vec3(1.48, 0.91, 0.86);
+	const vec3 NIGHT = vec3(0.68, 0.82, 1.0);
+	const float FULL_CLOUD_COLOR_SUN_ELEVATION = 0.20;
+	// The solar shadow maps switch off at sunset. Fade their color influence before that boundary.
+	float cloud_weight = smoothstep(0.0, FULL_CLOUD_COLOR_SUN_ELEVATION, solar_direction.y);
+	float shade = (1.0 - sea_incident_solar_transmission(sea_sun_visibility)) * cloud_weight;
+	float open_sky = (1.0 - shade) * (1.0 - squall);
+	vec3 day = mix(OVERCAST_DAY, CLEAR_DAY, open_sky);
+	vec3 filter = mix(NIGHT, day, sky_daylight());
+	filter = mix(filter, TWILIGHT, twilight() * open_sky);
+	return water_sky_fill() * filter;
+}
+
 float reflected_wave_face(vec3 reflection_ray, float roughness, float foam) {
 	float crest = sea_thin_crest(crest_height, crest_compression);
 	float wave_horizon = mix(0.10 + 0.07 * squall, -0.035, crest);
@@ -538,7 +554,7 @@ void shade_open_surface(vec3 ray, vec3 normal_ws, vec3 geometric_normal, Whitewa
 	float transmitted = (1.0 - fresnel) * (1.0 - foam);
 	float aeration = max(whitewater.entrained_air, 0.65 * crossed_ridge_air);
 	SeaMedium medium = sea_water_medium(squall, aeration);
-	vec3 source = sea_volume_source(medium, -ray, water_sky_fill(), sea_sun_visibility);
+	vec3 source = sea_volume_source(medium, -ray, water_column_skylight(), sea_sun_visibility);
 	vec3 volume = sea_water_radiance(medium, source, bed.color, bed.view_and_column_m, sea_sun_visibility);
 	float bubbles = transmitted * whitewater.submerged_foam;
 	vec3 bubble_pigment = SUBMERGED_FOAM_ALBEDO * exp(-2.0 * RESIDUAL_BUBBLE_DEPTH_M * SEA_EXTINCTION_PER_M);
@@ -802,7 +818,7 @@ float shade_voyage_depth(vec3 ray, vec3 macro_normal, float view_range, float ma
 	pigment = FOAM_STRAND_ALBEDO * foam;
 	normal = normalize(world_to_view * world_normal);
 	float air = sea_reference_optics * max(0.17 * local_crest, 0.65 * crossed_ridge_air);
-	vec3 volume = sea_volume_source(sea_water_medium(squall, air), -ray, water_sky_fill(), sea_sun_visibility);
+	vec3 volume = sea_volume_source(sea_water_medium(squall, air), -ray, water_column_skylight(), sea_sun_visibility);
 	vec3 reflection = voyage_deep_sky(reflect(ray, world_normal), world_surface - ray * view_range);
 	emission = pigment * water_sky_fill() + mix(volume, reflection, fresnel) * (1.0 - foam);
 	if (sea_reference_optics > 0.0) emission += sea_reference_optics * sea_subsurface_radiance(macro_normal, -ray, crest_height, crest_compression,
