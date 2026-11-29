@@ -98,11 +98,13 @@ public partial class Gulls
         if (observer is { } player) ObservePlayer(ref bird, player, dt);
         bird.AlarmIn -= dt;
         if (bird.AlarmIn > 0) return;
-        var away = observer is { } source && bird.PlayerLook != Vector3.Zero
-            ? Flat(bird.Position - source.Feet).Normalized() : Vector3.Zero;
+        var away = bird.AlarmAway;
+        if (away == Vector3.Zero && observer is { } source && bird.PlayerLook != Vector3.Zero)
+            away = Flat(bird.Position - source.Feet).Normalized();
         PrepareLaunch(space, ref bird, away);
         bird.Mode = Activity.PushOff;
         bird.AlarmIn = float.PositiveInfinity;
+        bird.AlarmAway = Vector3.Zero;
         Call(ref bird, GullCall.Launch);
         FlushNeighbours(index);
     }

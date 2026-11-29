@@ -1,0 +1,334 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://game/voyage/instruments/deck_devices/BoatDeckDevices.cs" id="controls"]
+
+[sub_resource type="StandardMaterial3D" id="enamel"]
+albedo_color = Color(0.11, 0.19, 0.185, 1)
+metallic = 0.25
+roughness = 0.47
+
+[sub_resource type="StandardMaterial3D" id="brass"]
+albedo_color = Color(0.41, 0.295, 0.15, 1)
+metallic = 0.7
+roughness = 0.4
+
+[sub_resource type="StandardMaterial3D" id="rubber"]
+albedo_color = Color(0.043, 0.036, 0.027, 1)
+roughness = 0.86
+
+[sub_resource type="StandardMaterial3D" id="rope"]
+albedo_color = Color(0.43, 0.35, 0.224, 1)
+roughness = 0.96
+
+[sub_resource type="StandardMaterial3D" id="lens"]
+resource_local_to_scene = true
+albedo_color = Color(0.56, 0.66, 0.61, 1)
+metallic = 0.5
+roughness = 0.19
+emission_enabled = true
+emission = Color(1, 0.88, 0.70, 1)
+emission_energy_multiplier = 2.8
+
+[sub_resource type="CylinderMesh" id="aim_mount"]
+material = SubResource("enamel")
+top_radius = 0.051
+bottom_radius = 0.067
+height = 0.072
+radial_segments = 16
+rings = 1
+
+[sub_resource type="CylinderMesh" id="aim_yoke"]
+material = SubResource("brass")
+top_radius = 0.014
+bottom_radius = 0.018
+height = 0.104
+radial_segments = 12
+rings = 1
+
+[sub_resource type="CylinderMesh" id="crank_axle"]
+material = SubResource("brass")
+top_radius = 0.009
+bottom_radius = 0.009
+height = 0.103
+radial_segments = 10
+rings = 1
+
+[sub_resource type="CapsuleMesh" id="aim_grip"]
+material = SubResource("rubber")
+radius = 0.021
+height = 0.101
+radial_segments = 12
+rings = 4
+
+[sub_resource type="CylinderMesh" id="lamp_pedestal"]
+material = SubResource("brass")
+top_radius = 0.052
+bottom_radius = 0.098
+height = 0.16
+radial_segments = 20
+rings = 1
+
+[sub_resource type="CylinderMesh" id="lamp_drum"]
+material = SubResource("enamel")
+top_radius = 0.116
+bottom_radius = 0.093
+height = 0.195
+radial_segments = 24
+rings = 1
+
+[sub_resource type="CylinderMesh" id="lamp_rim"]
+material = SubResource("brass")
+top_radius = 0.121
+bottom_radius = 0.117
+height = 0.021
+radial_segments = 24
+rings = 1
+
+[sub_resource type="CylinderMesh" id="lamp_lens"]
+top_radius = 0.109
+bottom_radius = 0.109
+height = 0.009
+radial_segments = 24
+rings = 1
+
+[sub_resource type="SphereMesh" id="horn_diaphragm"]
+material = SubResource("enamel")
+radius = 0.061
+height = 0.081
+radial_segments = 16
+rings = 6
+
+[sub_resource type="CylinderMesh" id="horn_flare"]
+material = SubResource("brass")
+top_radius = 0.094
+bottom_radius = 0.024
+height = 0.28
+radial_segments = 20
+rings = 4
+cap_top = false
+
+[sub_resource type="StandardMaterial3D" id="inside_bell"]
+cull_mode = 1
+albedo_color = Color(0.17, 0.109, 0.056, 1)
+metallic = 0.42
+roughness = 0.72
+
+[sub_resource type="CylinderMesh" id="horn_inner_flare"]
+material = SubResource("inside_bell")
+top_radius = 0.088
+bottom_radius = 0.019
+height = 0.274
+radial_segments = 20
+rings = 1
+cap_top = false
+
+[sub_resource type="TorusMesh" id="bell_lip"]
+material = SubResource("brass")
+inner_radius = 0.087
+outer_radius = 0.098
+rings = 20
+ring_segments = 8
+
+[sub_resource type="CylinderMesh" id="rope_length"]
+material = SubResource("rope")
+top_radius = 0.005
+bottom_radius = 0.005
+height = 1.0
+radial_segments = 8
+rings = 1
+
+[sub_resource type="TorusMesh" id="rope_guide"]
+material = SubResource("brass")
+inner_radius = 0.009
+outer_radius = 0.024
+rings = 16
+ring_segments = 8
+
+[sub_resource type="CapsuleMesh" id="rope_weight"]
+material = SubResource("enamel")
+radius = 0.022
+height = 0.105
+radial_segments = 14
+rings = 4
+
+[sub_resource type="Curve" id="puff_growth"]
+_data = [Vector2(0, 0.22), 0.0, 2.0, 0, 0, Vector2(0.59, 0.81), 0.7, 0.7, 0, 0, Vector2(1, 1), 0.4, 0.0, 0, 0]
+point_count = 3
+
+[sub_resource type="CurveTexture" id="puff_growth_texture"]
+curve = SubResource("puff_growth")
+
+[sub_resource type="Gradient" id="mist_age"]
+offsets = PackedFloat32Array(0, 0.15, 0.58, 1)
+colors = PackedColorArray(0.79, 0.88, 0.91, 0.03, 0.79, 0.88, 0.91, 0.39, 0.63, 0.74, 0.79, 0.15, 0.58, 0.67, 0.72, 0)
+
+[sub_resource type="GradientTexture1D" id="mist_age_texture"]
+gradient = SubResource("mist_age")
+
+[sub_resource type="ParticleProcessMaterial" id="horn_vapour"]
+direction = Vector3(0, 0, -1)
+spread = 23.0
+initial_velocity_min = 0.8
+initial_velocity_max = 2.6
+gravity = Vector3(0, 0.29, 0)
+damping_min = 0.6
+damping_max = 1.4
+angle_min = -180.0
+angle_max = 180.0
+angular_velocity_min = -35.0
+angular_velocity_max = 35.0
+scale_min = 0.45
+scale_max = 1.0
+scale_curve = SubResource("puff_growth_texture")
+color_ramp = SubResource("mist_age_texture")
+
+[sub_resource type="Gradient" id="mist_edge"]
+offsets = PackedFloat32Array(0, 0.25, 0.64, 1)
+colors = PackedColorArray(1, 1, 1, 0.83, 1, 1, 1, 0.61, 1, 1, 1, 0.16, 1, 1, 1, 0)
+
+[sub_resource type="GradientTexture2D" id="mist_mask"]
+gradient = SubResource("mist_edge")
+width = 32
+height = 32
+fill = 1
+fill_from = Vector2(0.5, 0.5)
+fill_to = Vector2(1, 0.5)
+
+[sub_resource type="StandardMaterial3D" id="puff"]
+transparency = 1
+cull_mode = 2
+shading_mode = 0
+vertex_color_use_as_albedo = true
+albedo_texture = SubResource("mist_mask")
+billboard_mode = 3
+billboard_keep_scale = true
+
+[sub_resource type="QuadMesh" id="puff_quad"]
+material = SubResource("puff")
+size = Vector2(0.44, 0.44)
+
+[node name="DeckDevices" type="Node3D"]
+script = ExtResource("controls")
+
+[node name="AimStand" type="MeshInstance3D" parent="."]
+position = Vector3(0.071, 1.49, 0.108)
+mesh = SubResource("aim_mount")
+
+[node name="AimPivot" type="Node3D" parent="."]
+position = Vector3(0.071, 1.535, 0.108)
+
+[node name="Yoke" type="MeshInstance3D" parent="AimPivot"]
+position = Vector3(0, 0.041, 0.019)
+rotation = Vector3(0.41, 0, 0)
+mesh = SubResource("aim_yoke")
+
+[node name="Axle" type="MeshInstance3D" parent="AimPivot"]
+position = Vector3(0, 0.075, 0.067)
+rotation = Vector3(1.5707963, 0, 0)
+mesh = SubResource("crank_axle")
+
+[node name="Grip" type="Marker3D" parent="AimPivot"]
+position = Vector3(0, 0.075, 0.104)
+
+[node name="CrankKnob" type="MeshInstance3D" parent="AimPivot/Grip"]
+rotation = Vector3(1.5707963, 0, 0)
+mesh = SubResource("aim_grip")
+
+[node name="Lamp" type="Node3D" parent="."]
+
+[node name="Pedestal" type="MeshInstance3D" parent="Lamp"]
+position = Vector3(0, 3.102, -1.15)
+mesh = SubResource("lamp_pedestal")
+
+[node name="Head" type="Node3D" parent="Lamp"]
+position = Vector3(0, 3.22, -1.20)
+
+[node name="Drum" type="MeshInstance3D" parent="Lamp/Head"]
+position = Vector3(0, 0, 0.105)
+rotation = Vector3(-1.5707963, 0, 0)
+cast_shadow = 0
+mesh = SubResource("lamp_drum")
+
+[node name="Bezel" type="MeshInstance3D" parent="Lamp/Head"]
+position = Vector3(0, 0, 0.012)
+rotation = Vector3(-1.5707963, 0, 0)
+cast_shadow = 0
+mesh = SubResource("lamp_rim")
+
+[node name="Lens" type="MeshInstance3D" parent="Lamp/Head"]
+position = Vector3(0, 0, 0.002)
+rotation = Vector3(-1.5707963, 0, 0)
+cast_shadow = 0
+material_override = SubResource("lens")
+mesh = SubResource("lamp_lens")
+
+[node name="Horn" type="Node3D" parent="."]
+position = Vector3(-0.61, 3.142, -0.91)
+
+[node name="Pedestal" type="MeshInstance3D" parent="Horn"]
+position = Vector3(0, -0.102, 0.025)
+mesh = SubResource("aim_mount")
+
+[node name="Trumpet" type="Node3D" parent="Horn"]
+
+[node name="Diaphragm" type="MeshInstance3D" parent="Horn/Trumpet"]
+rotation = Vector3(1.5707963, 0, 0)
+mesh = SubResource("horn_diaphragm")
+
+[node name="Bell" type="MeshInstance3D" parent="Horn/Trumpet"]
+position = Vector3(0, 0, -0.15)
+rotation = Vector3(-1.5707963, 0, 0)
+mesh = SubResource("horn_flare")
+
+[node name="Lining" type="MeshInstance3D" parent="Horn/Trumpet"]
+position = Vector3(0, 0, -0.151)
+rotation = Vector3(-1.5707963, 0, 0)
+mesh = SubResource("horn_inner_flare")
+
+[node name="Lip" type="MeshInstance3D" parent="Horn/Trumpet"]
+position = Vector3(0, 0, -0.29)
+rotation = Vector3(-1.5707963, 0, 0)
+mesh = SubResource("bell_lip")
+
+[node name="Mouth" type="Marker3D" parent="Horn/Trumpet"]
+position = Vector3(0, 0, -0.30)
+
+[node name="Mist" type="GPUParticles3D" parent="Horn/Trumpet/Mouth"]
+emitting = false
+amount = 12
+lifetime = 0.63
+one_shot = true
+explosiveness = 0.82
+visibility_aabb = AABB(-1, -1, -3, 2, 2, 4)
+local_coords = true
+process_material = SubResource("horn_vapour")
+draw_pass_1 = SubResource("puff_quad")
+cast_shadow = 0
+
+[node name="StrungCord" type="MeshInstance3D" parent="."]
+position = Vector3(-0.59, 2.55, 0.11)
+scale = Vector3(1, 0.76, 1)
+mesh = SubResource("rope_length")
+
+[node name="HornPull" type="Node3D" parent="."]
+position = Vector3(-0.59, 2.17, 0.11)
+
+[node name="EyeGuide" type="MeshInstance3D" parent="HornPull"]
+mesh = SubResource("rope_guide")
+
+[node name="Hanging" type="Node3D" parent="HornPull"]
+
+[node name="Cord" type="MeshInstance3D" parent="HornPull/Hanging"]
+position = Vector3(0, -0.23, 0)
+scale = Vector3(1, 0.46, 1)
+mesh = SubResource("rope_length")
+
+[node name="Grip" type="Marker3D" parent="HornPull/Hanging"]
+position = Vector3(0, -0.46, 0)
+
+[node name="Weight" type="MeshInstance3D" parent="HornPull/Hanging/Grip"]
+mesh = SubResource("rope_weight")
+
+[node name="BowPerch" type="Marker3D" parent="."]
+position = Vector3(-0.309, 1.408, -3.82)
+rotation = Vector3(0, 0.48, 0)

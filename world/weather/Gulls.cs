@@ -22,7 +22,7 @@ public partial class Gulls : Node3D, IEnvironmentPlayback
     private struct Bird
     {
         public Vector3 Position, AirVelocity, Heading, CruiseAir, Wind, WindTarget, LocalRunway;
-        public Vector3 LaunchTarget, LaunchDirection, LandingStart, PlayerLook, CalmExit;
+        public Vector3 LaunchTarget, LaunchDirection, LandingStart, PlayerLook, CalmExit, AlarmAway;
         public float Pace, Endurance, RestIn, RetryIn, Bank, Lift, LiftDebt, BeatTime, YawRate;
         public float Size, Boldness, Gust, Flare, StrongLiftTime, LaunchAge, LandingPhase, LandingRate, LandingEnergy;
         public float RailGrip, CallIn, CallPose, AlarmIn;
@@ -156,6 +156,7 @@ public partial class Gulls : Node3D, IEnvironmentPlayback
         var space = GetWorld3D().DirectSpaceState;
         _habitat?.RefreshClearanceFrame();
         if (!_spawned) Spawn(space);
+        SampleLaunchSpeed();
         var observer = PatrolObserver(camera);
         float elapsed = (float)delta * _environmentRate;
         if (elapsed > 0) DecideBatch(space);
@@ -171,6 +172,7 @@ public partial class Gulls : Node3D, IEnvironmentPlayback
 
     private void DecideBatch(PhysicsDirectSpaceState3D space)
     {
+        if (_nextBird == 0) SelectMobileApproaches();
         for (int count = 0; count < DecisionBatchSize; count++)
         {
             Decide(space, _nextBird);
@@ -198,7 +200,7 @@ public partial class Gulls : Node3D, IEnvironmentPlayback
             bird.Mode = Activity.Offshore;
             return;
         }
-        var aim = departing ? EscapeFlight(ref bird, radial) : RidgeFlight(bird, radial, slope);
+        var aim = departing ? EscapeFlight(ref bird, radial) : MobilePerchCourse(bird, index) ?? RidgeFlight(bird, radial, slope);
         aim += FlockSteering(index, departing);
         bird.CruiseAir = Avoid(space, bird, aim);
         if (!departing && bird.RestIn <= 0 && bird.RetryIn <= 0 && _habitat != null)
@@ -218,6 +220,7 @@ public partial class Gulls : Node3D, IEnvironmentPlayback
         bird.RestIn -= dt;
         if (bird.Mode == Activity.Offshore) return;
         if (RequiresPerch(bird.Mode) && !bird.Perch.Available) ResumeFlight(ref bird);
+        RespondToPerchDisturbance(space, ref bird, dt);
         var previousGround = bird.GroundVelocity;
         bird.Wind = bird.Wind.MoveToward(bird.WindTarget, WindResponse * dt);
         if (OnSupport(bird.Mode)) bird.Position = Seat(bird.Perch, bird.Size);
@@ -328,7 +331,9 @@ public partial class Gulls : Node3D, IEnvironmentPlayback
     private void PresentBird(GullModel model, in Bird bird, Transform3D inverse, in GullView view, float delta)
     {
         float fade = 1 - Mathf.SmoothStep(OffshoreRadius - 20, OffshoreRadius, Flat(bird.Position - Home).Length());
-        var basis = Facing(bird.Heading) * new Basis(Vector3.Back, bird.Bank);
+        var basis = OnSupport(bird.Mode) && bird.Perch.Tilts
+            ? Basis.LookingAt(bird.Heading.Slide(bird.Perch.Up).Normalized(), bird.Perch.Up, true)
+            : Facing(bird.Heading) * new Basis(Vector3.Back, bird.Bank);
         var placement = inverse * new Transform3D(basis.Scaled(Vector3.One * (bird.Size * fade)), bird.Position);
         var look = basis.Transposed() * bird.PlayerLook;
         float sweep = bird.Mode == Activity.Soaring

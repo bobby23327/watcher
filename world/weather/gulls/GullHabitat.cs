@@ -3,12 +3,14 @@ using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
 
-internal readonly record struct GullPerch(CollisionShape3D Surface, Vector3 LocalFeet, Vector3 LocalOutward, GullSupport Support)
+internal readonly record struct GullPerch(Node3D Surface, Vector3 LocalFeet, Vector3 LocalOutward, GullSupport Support, bool Tilts = false)
 {
-    public bool Available => GodotObject.IsInstanceValid(Surface) && Surface.IsInsideTree() && !Surface.Disabled;
+    public bool Available => GodotObject.IsInstanceValid(Surface) && Surface.IsInsideTree() &&
+        Surface is not CollisionShape3D { Disabled: true };
     public Vector3 Feet => Surface.ToGlobal(LocalFeet);
     public Vector3 Outward => GullHabitat.Flat(Surface.GlobalBasis * LocalOutward).Normalized();
-    public Vector3 Seat => Feet + Vector3.Up * GullModel.FootHeight;
+    public Vector3 Up => Tilts ? Surface.GlobalBasis.Y.Normalized() : Vector3.Up;
+    public Vector3 Seat => Feet + Up * GullModel.FootHeight;
 }
 
 internal sealed class GullHabitat
