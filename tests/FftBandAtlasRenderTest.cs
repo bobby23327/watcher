@@ -24,7 +24,7 @@ public partial class FftBandAtlasRenderTest : AsyncSceneTest
             vec2 slope;
             mat2 mapping;
             vec4 compression;
-            sample_swell_orbits_banded_at(probe_source, probe_span, wave_clock, orbit, slope, mapping, compression);
+            sample_fft_orbits(probe_source, probe_span, wave_clock, orbital_steepness, 1.0, true, orbit, slope, mapping, compression);
             int column = int(FRAGCOORD.x);
             COLOR = vec4(orbit, 1.0);
             if (column == 1) COLOR = vec4(slope, 0.0, 1.0);

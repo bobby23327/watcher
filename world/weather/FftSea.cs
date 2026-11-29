@@ -111,6 +111,8 @@ public partial class FftSea : Node
         internal static readonly StringName CrossShelterBlend = "cross_shelter_blend";
         internal static readonly StringName CrossShelterField = "cross_shelter_field";
         internal static readonly StringName SwellPeak = "fft_swell_peak_m";
+        internal static readonly StringName WindSlopeCovariance = "fft_wind_slope_covariance";
+        internal static readonly StringName ChopSlopeCovariance = "fft_chop_slope_covariance";
         internal static readonly StringName SwellShelterDomain = "swell_shelter_domain";
         internal static readonly StringName SwellShelterBlend = "swell_shelter_blend";
         internal static readonly StringName SwellShelterField = "swell_shelter_field";
@@ -139,13 +141,14 @@ public partial class FftSea : Node
     private int _nextSlot;
     private float _windVarianceM2;
     private bool _liveWind;
-    private sealed class Tile(FftSeaSpectrum spectrum, float contribution, Vector2 orbit)
+    private sealed class Tile(FftSeaSpectrum spectrum, float contribution, Vector2 orbit, bool measureSlopes)
     {
         private readonly Vector4 _componentGain = contribution * new Vector4(orbit.X, 1f, orbit.Y, 1f);
         private readonly FftSeaSpectrum.SnapshotBuffer _buffer = new();
         private Vector4? _bounds;
         public Task Calculation { get; private set; } = Task.CompletedTask;
         public Vector4[] Seeds { get; } = new Vector4[spectrum.ModeCount];
+        public Vector3 SlopeMoment { get; private set; }
 
         public void Schedule(float seconds, float storm, bool useSeeds, float swellFraction = 0f)
         {
@@ -160,6 +163,7 @@ public partial class FftSea : Node
         private void Calculate(float seconds, float storm, bool useSeeds, float swellFraction)
         {
             spectrum.WriteSnapshot(seconds, storm, useSeeds ? Seeds : null, _buffer, swellFraction);
+            if (measureSlopes) SlopeMoment = OpticalSlopeMoment(Samples);
             if (_componentGain == Vector4.One) return;
             for (int i = 0; i < Samples.Length; i++) Samples[i] *= _componentGain;
         }
@@ -193,7 +197,7 @@ public partial class FftSea : Node
         public Frame(FftSeaSpectrum[] spectra, Vector4 contributions, Vector2 orbit)
         {
             for (int i = 0; i < Tiles.Length; i++)
-                Tiles[i] = new Tile(spectra[i], contributions[i], orbit);
+                Tiles[i] = new Tile(spectra[i], contributions[i], orbit, i == FirstWindTile || i == FirstWindTile + 1);
         }
 
         public void Prepare(SnapshotTick tick, float phaseSeconds, Vector2 weather, Vector2 swellAxis, float swellPeak,
@@ -686,6 +690,36 @@ public partial class FftSea : Node
         material.SetShaderParameter(Uniform.SwellShelterBlend, _shelter?.Blend ?? 1f);
         if (_shelter != null && material.GetShaderParameter(Uniform.SwellShelterField).AsGodotObject() != _shelter.Texture)
             material.SetShaderParameter(Uniform.SwellShelterField, _shelter.Texture);
+    }
+
+    internal void BindSurfaceSlopeCovariance(ShaderMaterial material)
+    {
+        material.SetShaderParameter(Uniform.WindSlopeCovariance, OpticalSlopeCovariance(FirstWindTile));
+        material.SetShaderParameter(Uniform.ChopSlopeCovariance, OpticalSlopeCovariance(FirstWindTile + 1));
+    }
+
+    private static Vector3 OpticalSlopeMoment(Vector4[] samples)
+    {
+        const int layer = FftSeaSpectrum.LayerSamples;
+        var moment = Vector3.Zero;
+        for (int i = 0; i < Side * Side; i++)
+        {
+            float x = samples[layer + i].Y, z = samples[2 * layer + i].Y;
+            moment += new Vector3(x * x, x * z, z * z);
+        }
+        return moment;
+    }
+
+    private Vector3 OpticalSlopeCovariance(int band)
+    {
+        var moment = _lower.Tiles[band].SlopeMoment.Lerp(_upper.Tiles[band].SlopeMoment, _mix);
+        float mean = 0.5f * (moment.X + moment.Z);
+        var isotropic = new Vector3(1f, 0f, 1f);
+        if (mean <= 0f) return isotropic;
+        float major = mean + float.Hypot(0.5f * (moment.X - moment.Z), moment.Y);
+        // Keep finite directional spread even when a snapshot is dominated by a single wave train.
+        const float CrossAxisFloor = 0.16f;
+        return isotropic * CrossAxisFloor + moment * ((1f - CrossAxisFloor) / major);
     }
 
     public Vector3 SampleDisplacement(Vector2 source, float gridSpan) => SampleDisplacement(source, gridSpan, 1f);

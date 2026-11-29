@@ -78,8 +78,9 @@ public partial class FftBandAtlasRenderTest
             var source = ((new Vector2(x + 0.5f, z + 0.5f) / WaterlineSamples) - Vector2.One * 0.5f) * ProbeWidthMeters;
             float span = grid.SpanAtRadius(Mathf.Max(Mathf.Abs(source.X), Mathf.Abs(source.Y)));
             Vector3 cpu = sea.SampleDisplacement(source, span);
+            var orbit = grid.LimitOrbit(source, new Vector2(cpu.X, cpu.Z));
             Color sample = image.GetPixel(x, z);
-            maximumError = Mathf.Max(maximumError, cpu.DistanceTo(new Vector3(sample.R, sample.G, sample.B)));
+            maximumError = Mathf.Max(maximumError, new Vector3(orbit.X, cpu.Y, orbit.Y).DistanceTo(new Vector3(sample.R, sample.G, sample.B)));
             signal = Mathf.Max(signal, Mathf.Abs(sample.G));
         }
         if (!float.IsFinite(maximumError) || signal < 0.01f || maximumError > 0.0015f)

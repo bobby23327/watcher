@@ -1030,14 +1030,18 @@ void fragment() {
 	const float SOLAR_SCATTER_DEPTH_M = 2.0;
 	sea_column_light = FRONT_FACING ? vec4(sea_lamp_column_scatter(sea_water_medium(squall, 0.0), column_m),
 			smoothstep(0.0, SOLAR_SCATTER_DEPTH_M, column_m)) : vec4(0.0);
-	vec3 offshore_face = FRONT_FACING && optical_weight < 1.0 ? offshore_fft_face(parcel, offshore_pixel, column_m, view_range) : vec3(0.0);
-	if (optical_weight > 0.0) {
-		vec4 amplitude = fft_band_gains() * wave_gains.x;
-		if (amplitude.x > 0.0) amplitude.x *= offshore_swell_transmission(parcel);
-		vec3 optics = filtered_fft_optics(parcel, offshore_pixel, view_range, 1.0, amplitude);
-		// Replace the interpolated spectral slope with the projected pixel's resolved slope.
-		optics.xy += hill_face.yz - surface_gradient;
-		offshore_face = mix(offshore_face, optics, optical_weight);
+	vec3 offshore_face = vec3(0.0);
+	if (FRONT_FACING && column_m > OFFSHORE_OPTICS_DEPTH_M.x) {
+		OffshoreFftFootprint slope_footprint = offshore_fft_footprint(offshore_grad, offshore_pixel);
+		if (optical_weight < 1.0) offshore_face = offshore_fft_face(parcel, slope_footprint, column_m, view_range);
+		if (optical_weight > 0.0) {
+			vec4 amplitude = fft_band_gains() * wave_gains.x;
+			if (amplitude.x > 0.0) amplitude.x *= offshore_swell_transmission(parcel);
+			vec3 optics = filtered_fft_optics(parcel, slope_footprint, view_range, 1.0, amplitude);
+			// Replace the interpolated spectral slope with the projected pixel's resolved slope.
+			optics.xy += hill_face.yz - surface_gradient;
+			offshore_face = mix(offshore_face, optics, optical_weight);
+		}
 	}
 	if (FRONT_FACING && anomaly < 1.0)
 		offshore_face += calm_short_ripple_face(parcel, offshore_grad, short_wave_slope, wave_clock, column_m);

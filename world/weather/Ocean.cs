@@ -511,6 +511,7 @@ public partial class Ocean : MeshInstance3D, IEnvironmentPlayback, IDriftSea, IS
     private void UpdateDisplacementFields(float frameSeconds, float environmentSeconds, float waveSeconds)
     {
         _waveScale = _oceanFft.AdvanceField(_waveClock, environmentSeconds, _weatherBlend, StormWaveScale, DeadCalmWaveScale);
+        if (_voyageEnabled) _oceanFft.BindSurfaceSlopeCovariance(_water);
         RefreshHills();
         ReadTide();
         _water.SetShaderParameter(SurfaceUniform.WaveScale, _waveScale);
