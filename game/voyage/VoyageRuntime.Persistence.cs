@@ -107,24 +107,30 @@ internal sealed partial class VoyageRuntime
     {
         var rotation = _boat.GlobalBasis.Orthonormalized().GetEuler();
         var velocity = _boat.LinearVelocity;
-        var motion = CaptureHillMotion(rotation);
-        var anchor = _frame.ChartPosition(new Vector3(_boat.AnchorXZ.X, 0f, _boat.AnchorXZ.Y));
+        var motion = CaptureHullMotion(rotation);
+        var tether = TiedBuoyId == null ? null : new VoyageBuoyMooringState(_chart.BuoyLayout.Revision, TiedBuoyId, _boat.BuoyRopeLength);
+        var anchor = tether == null ? _frame.ChartPosition(new Vector3(_boat.AnchorXZ.X, 0f, _boat.AnchorXZ.Y)) : default;
         return new(SavePosition(_boat.GlobalPosition), rotation.Y, new(velocity.X, motion == null ? 0f : velocity.Y, velocity.Z),
-            ToSaveMooring(_boat.Mooring), anchor.X, anchor.Z, _boat.AnchorLength, _tiedBerth, motion);
+            ToSaveMooring(_boat.Mooring), anchor.X, anchor.Z, _boat.AnchorLength, _tiedBerth, motion, tether);
     }
 
-    private VoyageHullMotionState CaptureHillMotion(Vector3 rotation)
+    private VoyageHullMotionState CaptureHullMotion(Vector3 rotation)
     {
-        if (_boat.Mooring == BoatMooring.Tied || !Sea.HillSurfaceActive) return null;
+        if (_boat.Mooring != BoatMooring.TiedToBuoy && !HasHillMotion(rotation)) return null;
+        var spin = _boat.AngularVelocity;
+        return new(rotation.X, rotation.Z, new(spin.X, spin.Y, spin.Z));
+    }
+
+    private bool HasHillMotion(Vector3 rotation)
+    {
+        if (_boat.Mooring == BoatMooring.Tied || !Sea.HillSurfaceActive) return false;
         // A low, level background far between hill trains keeps the legacy open-water save representation.
         const float MinHillHeightM = 0.25f;
         float minGrade = Mathf.Tan(Mathf.DegToRad(0.5f));
         var field = Sea.SampleMacroHeightAndGradient(Xz(_boat.GlobalPosition));
-        if (Mathf.Abs(field.X) < MinHillHeightM && field.Y * field.Y + field.Z * field.Z < minGrade * minGrade) return null;
-        var spin = _boat.AngularVelocity;
-        if (Mathf.IsZeroApprox(rotation.X) && Mathf.IsZeroApprox(rotation.Z) && spin.IsZeroApprox() &&
-            Mathf.IsZeroApprox(_boat.LinearVelocity.Y)) return null;
-        return new(rotation.X, rotation.Z, new(spin.X, spin.Y, spin.Z));
+        if (Mathf.Abs(field.X) < MinHillHeightM && field.Y * field.Y + field.Z * field.Z < minGrade * minGrade) return false;
+        return !Mathf.IsZeroApprox(rotation.X) || !Mathf.IsZeroApprox(rotation.Z) ||
+            !_boat.AngularVelocity.IsZeroApprox() || !Mathf.IsZeroApprox(_boat.LinearVelocity.Y);
     }
 
     private VoyageEnvironmentState CaptureEnvironment()
@@ -211,6 +217,7 @@ internal sealed partial class VoyageRuntime
 
     private void BeginPlacement(Placement placement)
     {
+        CancelBoatHookAttempt();
         _pending = placement;
         _loadingSeconds = 0f;
         ApplyPlayerControl();
@@ -245,6 +252,7 @@ internal sealed partial class VoyageRuntime
         }
         if (placement.Intent != PlacementIntent.Recovery) RestoreEnvironment(snapshot.Environment);
         ReleaseDepartureHull();
+        ReturnBoatHook();
         RestoreBoat(snapshot.Boat);
         RestorePlayer(snapshot.Player, feet);
         if (placement.Intent != PlacementIntent.Resume) _offshoreOpening?.Arrive(Xz(snapshot.Player.Position));
@@ -317,6 +325,11 @@ internal sealed partial class VoyageRuntime
         }
         else _boat.Place(position, state.Yaw, new(state.Velocity.X, state.Velocity.Z),
             FromSaveMooring(state.Mooring), anchor, state.AnchorLength);
+        if (state.BuoyMooring is { } tether)
+        {
+            _buoys.SeekMooring(tether.BuoyId);
+            _boat.TieToBuoy(tether.BuoyId, tether.RopeLength);
+        }
     }
 
     private void RestorePlayer(VoyagePlayerState state, Vector3 feet)
@@ -341,12 +354,13 @@ internal sealed partial class VoyageRuntime
         BoatMooring.Free => VoyageSaveMooring.Free,
         BoatMooring.Anchored => VoyageSaveMooring.Anchored,
         BoatMooring.Tied => VoyageSaveMooring.Tied,
+        BoatMooring.TiedToBuoy => VoyageSaveMooring.TiedToBuoy,
         _ => throw new ArgumentOutOfRangeException(nameof(mooring)),
     };
 
     private static BoatMooring FromSaveMooring(VoyageSaveMooring mooring) => mooring switch
     {
-        VoyageSaveMooring.Free => BoatMooring.Free,
+        VoyageSaveMooring.Free or VoyageSaveMooring.TiedToBuoy => BoatMooring.Free,
         VoyageSaveMooring.Anchored => BoatMooring.Anchored,
         VoyageSaveMooring.Tied => BoatMooring.Tied,
         _ => throw new ArgumentOutOfRangeException(nameof(mooring)),

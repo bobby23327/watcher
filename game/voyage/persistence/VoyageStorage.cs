@@ -19,6 +19,7 @@ public sealed class VoyageStorage
     internal const int HullMotionSchemaVersion = 7;
     internal const int HillSwellSchemaVersion = 8;
     internal const int HillSwellHullMotionSchemaVersion = 9;
+    internal const int BuoyMooringSchemaVersion = 10;
     private static readonly TimeSpan FileGateTimeout = TimeSpan.FromSeconds(2);
     private static readonly JsonSerializerOptions Format = new()
     {
@@ -153,6 +154,7 @@ public sealed class VoyageStorage
     private static Envelope Wrap(VoyageSnapshot snapshot)
     {
         int? weather = EnvironmentSchema(snapshot.Environment);
+        if (snapshot.Boat.BuoyMooring != null) return new(BuoyMooringSchemaVersion, WriteVersion, snapshot, weather);
         bool motion = snapshot.Boat.Motion != null;
         if (snapshot.Environment.OceanHills?.Swell != null)
             return new(motion ? HillSwellHullMotionSchemaVersion : HillSwellSchemaVersion, WriteVersion, snapshot, weather);
@@ -198,7 +200,7 @@ public sealed class VoyageStorage
         var envelope = JsonSerializer.Deserialize<Envelope>(json, Format);
         if (envelope.SchemaVersion is { } schema && schema is not
             (CloudWallSchemaVersion or CloudWallFormationSchemaVersion or OceanHillSchemaVersion or OceanHillFormationSchemaVersion
-                or HullMotionSchemaVersion or HillSwellSchemaVersion or HillSwellHullMotionSchemaVersion))
+                or HullMotionSchemaVersion or HillSwellSchemaVersion or HillSwellHullMotionSchemaVersion or BuoyMooringSchemaVersion))
             return Result(source, VoyageLoadStatus.UnsupportedVersion, schema, "Unsupported snapshot schema.");
         if (envelope.Snapshot == null)
             throw new InvalidDataException("The voyage snapshot body is missing.");
@@ -209,6 +211,13 @@ public sealed class VoyageStorage
 
     private static void ValidateStateHeader(Envelope envelope)
     {
+        if (envelope.SchemaVersion == BuoyMooringSchemaVersion)
+        {
+            ValidateBuoyMooringHeader(envelope);
+            return;
+        }
+        if (envelope.Snapshot.Boat.BuoyMooring != null)
+            throw new InvalidDataException("Buoy mooring requires a protected snapshot schema.");
         int? schema = envelope.SchemaVersion;
         bool swell = envelope.Snapshot.Environment.OceanHills?.Swell != null;
         bool motion = envelope.Snapshot.Boat.Motion != null;
@@ -228,6 +237,13 @@ public sealed class VoyageStorage
         if ((envelope.Snapshot.Environment.OceanHills != null) !=
             (envelope.SchemaVersion is OceanHillSchemaVersion or OceanHillFormationSchemaVersion))
             throw new InvalidDataException("The ocean hill state does not match the snapshot schema.");
+    }
+
+    private static void ValidateBuoyMooringHeader(Envelope envelope)
+    {
+        if (envelope.Version != WriteVersion || envelope.Snapshot.Boat.BuoyMooring == null ||
+            envelope.EnvironmentSchema != EnvironmentSchema(envelope.Snapshot.Environment))
+            throw new InvalidDataException("The buoy mooring and environment do not match the snapshot schema.");
     }
 
     private VoyageLoadResult OversizedCandidate(VoyageSaveSource source, long? version) => version is null
@@ -256,7 +272,7 @@ public sealed class VoyageStorage
             if ((legacyKey || schemaKey) && reader.TokenType == JsonTokenType.Number && reader.TryGetInt64(out long number))
             {
                 if (legacyKey) version = number;
-                if (number > (legacyKey ? (int)WriteVersion : HillSwellHullMotionSchemaVersion))
+                if (number > (legacyKey ? (int)WriteVersion : BuoyMooringSchemaVersion))
                 {
                     version = number;
                     return;

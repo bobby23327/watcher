@@ -12,6 +12,8 @@
 | Kittiwake | 北岸码头、沙岸与信号瞭望站。 | 可停靠，从码头或西侧沙岸登陆，沿步道抵达信号站。 |
 | LEGACY | 旧双岛轮廓和原有塔桥组合。 | 可沿玄武岩巡检路登塔、走悬索木桥或至副岛瞭望坪。 |
 
+浮标沿两条以 WATCH 为起点的支线布设。出海口共用琥珀灯，Kittiwake 用绿灯单闪，LEGACY 用红灯双闪。雾钟提供方位参考，气笛立柱提示险边并用尾板示流。每条支线中段有一座轮胎系泊筒。[航标和灯质](../guides/voyage.md#watch-航标网)
+
 **验收场景**。从 WATCH 按测向仪指针出港，分别航抵两个目的地。靠泊后再切回 WATCH，检查呼号、相对方位、近岸测深及上岸通路。[航线回归](../../tests/VoyagePatrol.cs) · [海图资源回归](../../world/voyage/authoring/VoyageContentTest.cs)
 
 ## 工作艇与驾驶台
@@ -19,6 +21,8 @@
 `VoyageRuntime` 管理登船、入座、离座、解缆、系缆和锚。玩家可以在甲板走动或入水后从船尾两侧任一舷梯返回。驾驶位接受推进、倒车、转舵及手部拖动操作。驾驶台有实体方向盘与油门，测向指针读取目标岛相对船首的方向。按住空格进入仪表模式，通过三枚实体键切换远光、读取潮位修正水深、切换测向目标。选择仪表时不施加推进，船仍保留惯性和随浪起伏。[交互](../../game/voyage/VoyageRuntime.Interaction.cs) · [驾驶台](../../game/voyage/instruments/HelmPanel.cs) · [测向仪](../../game/voyage/instruments/IslandBearingReceiver.cs)
 
 **验收场景**。从岸上分两次操作登船和入座，解缆推进、回中转舵、倒车、下锚、起锚和再系缆。核对仪表期间推进、离座后灯态及落水再登船。[驾驶台回归](../../tests/KeeperDeviceControlsTest.cs) · [船艇回归](../../tests/SurveyBoatTest.cs)
+
+遇到轮胎筒时，玩家低速靠近，在前甲板实际用挠钩勾住顶环。接合后船首受缆绳约束，仍随浪起伏和有限回转。临时系泊可以存读，回泊仍以最近的岛屿泊位为准。[挠钩系泊回归](../../tests/BuoyMooringTest.cs)
 
 ## 船体、水线与航行反馈
 

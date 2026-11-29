@@ -28,7 +28,7 @@ flowchart LR
 
 暂停菜单的声音页设置主音量、环境、音效、对白，自然或夜间动态范围与方向字幕。夜间在游戏混音总线启用压缩。无线电试音使用设备频段与轻度饱和，同时降低环境总线的人声频段。字幕在静音下仍可显示，依据听者朝向提示声源方位。[音频设置](../../game/audio/AudioPreferences.cs) · [字幕](../../game/audio/AcousticCaptions.cs)
 
-新增素材先登记事件 ID、当前资源路径、替换位置与许可，再用表中指定的插槽替换。脚步、浪击、退水和试音的音源由强类型资源定义。运行 `& .\tools\check_audio_assets.ps1 -Release -WriteNotice` 可以核对启用条目并生成随发行包存档的素材署名。[素材需求表](../audio-requirements.csv) · [录音筛选与试听](../audio-sourcing.md) · [声音库](../../world/soundscape/acoustic_bank.tres)
+新增素材先登记事件 ID、当前资源路径、替换位置与许可，再用表中指定的插槽替换。脚步、浪击、退水、浮标和试音的音源由强类型资源定义。外海浮标的瞬态通过世界音效总线，参与同一声部预算。运行 `& .\tools\check_audio_assets.ps1 -Release -WriteNotice` 可以核对启用条目并生成随发行包存档的素材署名。[素材需求表](../audio-requirements.csv) · [录音筛选与试听](../audio-sourcing.md) · [声音库](../../world/soundscape/acoustic_bank.tres)
 
 ## 回归
 

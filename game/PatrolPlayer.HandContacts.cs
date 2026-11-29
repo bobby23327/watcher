@@ -9,6 +9,8 @@ public partial class PatrolPlayer
     private bool _wheelGrab, _leverGrab;
     private Vector2 _handDrive;
 
+    internal bool HandleBoatHookUse(KeeperHand hand, bool pressed) => _interaction?.HandleBoatHookUse(hand, pressed) == true;
+
     internal bool HandleHelmUse(KeeperHand hand, bool pressed)
     {
         if (pressed && (!Piloting || !HasControlInput || _helmBoat == null)) return false;

@@ -59,6 +59,7 @@ public partial class SurveyBoat : RigidBody3D
         DeckExit = GetNode<Marker3D>("Deck/DeckExit");
         PortLadder = GetNode<Marker3D>("Deck/PortLadder");
         StarboardLadder = GetNode<Marker3D>("Deck/StarboardLadder");
+        MooringCleat = GetNode<Marker3D>("Deck/BowMooringCleat");
         BearingReceiver = GetNode<IslandBearingReceiver>("Deck/IslandBearingReceiver");
         Panel = GetNode<HelmPanel>("Deck/HelmPanel");
     }
@@ -187,7 +188,7 @@ public partial class SurveyBoat : RigidBody3D
         if (sounding) turn = LimitShallowTurn(center, yaw, turn, forward);
         float forcePerSpeed = Mass / delta;
         Vector3 force = ToWorld(safeVelocity - velocity) * forcePerSpeed;
-        Vector3 torque = SteeringMoment(yaw, turn, yawRate, delta);
+        Vector3 torque = Mooring == BoatMooring.TiedToBuoy ? Vector3.Zero : SteeringMoment(yaw, turn, yawRate, delta);
         if (nearby) torque += DriveMoments(pose, drive, safeVelocity, forcePerSpeed);
         return (force, torque);
     }
@@ -272,7 +273,7 @@ public partial class SurveyBoat : RigidBody3D
 
     public bool TryAnchor()
     {
-        if (Mooring == BoatMooring.Tied) return false;
+        if (Mooring is not (BoatMooring.Free or BoatMooring.Anchored)) return false;
         if (Mooring == BoatMooring.Anchored)
         {
             Release();
@@ -307,6 +308,7 @@ public partial class SurveyBoat : RigidBody3D
         Mooring = BoatMooring.Free;
         AnchorXZ = Vector2.Zero;
         AnchorLength = 0f;
+        ClearBuoyTether();
     }
 
     public void Halt()
@@ -325,11 +327,13 @@ public partial class SurveyBoat : RigidBody3D
     {
         if (!pose.IsFinite() || !linear.IsFinite() || !angular.IsFinite() || !anchor.IsFinite())
             throw new ArgumentException("Boat pose and velocity must be finite.");
-        if (!Enum.IsDefined(mooring)) throw new ArgumentOutOfRangeException(nameof(mooring));
+        if (!Enum.IsDefined(mooring) || mooring == BoatMooring.TiedToBuoy)
+            throw new ArgumentOutOfRangeException(nameof(mooring), "Place the hull before connecting a buoy tether.");
         if (!float.IsFinite(anchorLength) || anchorLength < 0f || (mooring == BoatMooring.Anchored && anchorLength == 0f))
             throw new ArgumentOutOfRangeException(nameof(anchorLength));
         if (!IsNodeReady()) throw new InvalidOperationException("Add the boat to the world before placing it.");
         Mooring = mooring;
+        ClearBuoyTether();
         AnchorXZ = mooring == BoatMooring.Free ? Vector2.Zero : anchor;
         AnchorLength = mooring == BoatMooring.Anchored ? anchorLength : 0f;
         SetPositionHold(mooring == BoatMooring.Tied);
@@ -351,7 +355,7 @@ public partial class SurveyBoat : RigidBody3D
         var pose = GlobalTransform;
         pose.Origin += shift;
         MoveHull(pose);
-        if (Mooring != BoatMooring.Free) AnchorXZ += Xz(shift);
+        if (Mooring is BoatMooring.Anchored or BoatMooring.Tied) AnchorXZ += Xz(shift);
         if (WakeInput != default) WakeInput = WakeInput with { PropellerPosition = WakeInput.PropellerPosition + shift };
         _feedback.Relocate();
         _breakingSpray.Rebase(shift);

@@ -20,11 +20,28 @@
 | 边界、存档与续玩 | 玩家进入海图外缘前 100 米时可见能量屏障。暂停菜单提供保存与返回最近系缆的安全泊位，关窗会尝试保存。续玩时先准备玩家所在区域，再恢复驾驶、步行或游泳状态。 |
 | 环境与剧情时间 | 航程存档保存模拟岛时、环境秒和浪钟。剧情完成造成的时差以可选的剧情时刻及月相保存。旧档缺少该字段时，剧情时间跟随岛时。进行中的剧情锁由事件进度在读档后重建。[剧情时钟](weather-runtime.md#剧情时钟与天光) |
 
+## WATCH 航标网
+
+WATCH 至 Kittiwake、WATCH 至 LEGACY 各有一条往返航线，出海口共用一座琥珀灯标。Kittiwake 的暗海绿灯单闪，LEGACY 的褪红灯双闪。颜色表示目的地，WATCH 泊道的呼号牌可以查灯质。桥下航道和各岸口门使用已校准的控制点。外海走廊按 **32 米**格距生成，低潮和障碍检查使用各岸区的测深和岸线。常规标沿航线每 **250–400 米**选点，向两侧偏置 **40–100 米**，险区标和停船筒另验吃水与活动范围。
+
+| 浮标 | 驾驶和作业 |
+| --- | --- |
+| 雾钟灯浮 | 远处凭灯质辨支线。雾中用随浪鸣响的钟声确认浮标方位，再用驾驶台测向和测深修正航迹。船灯扫过白色条带时反光增强。 |
+| 气笛立柱标 | 黑黄柱和低沉气笛提示附近浅礁、浅滩边缘或转向处。尾板显示局地水流去向，浪涌使水线在刻度环上起伏。异常静海会让气笛停鸣。 |
+| 轮胎系泊筒 | 低速靠近，离座后到前甲板取挠钩，瞄准红色顶环并按住使用键伸钩。接合后缆绳约束船首，船仍随浪和回转。按 `T` 或右肩键解缆。靠稳后可开铁盒读值守便签。 |
+
+[航线配置](../../world/voyage/authoring/north_reach_buoy_routes.json)记录岸区局部口门、标志险点、配色与种子。[烘焙结果](../../world/voyage/north_reach_buoys.tres)存海图锚点和中心线。扩展海图时调整边界和岸区位置，登记新 WATCH 支线，重新烘焙并检查 `.godot/north-reach-buoys/` 内的俯视图和报告。
+
+三类基础场景位于 [浮标模型](../../world/voyage/marks/models/)。各实例的塔架、灯相、锈蚀、编号、旗帜、藤壶、轮胎磨损和断缆按烘焙种子变动。钢件保留船坞图集的纹理和粗糙度，在水线以上叠加港区盐纹，并用局部噪声生成剥漆和竖向锈迹。工作艇逼近后，浮态和碰撞共用四点取样，与船一起跨原点迁移。远处使用简化剪影，声源的有效距离独立于几何切档。[运行时](../../game/voyage/buoys/VoyageBuoys.cs) · [挠钩和系泊](../../game/voyage/VoyageRuntime.BuoyMooring.cs)
+
+```powershell
+& .\tools\godot.ps1 --headless --script res://world/voyage/authoring/BakeNorthReachBuoys.cs
+& .\tools\godot.ps1 --headless --script res://world/voyage/authoring/BakeNorthReachBuoys.cs '--' --check
+```
+
 ## 航程存档
 
-游戏先检查 `user://voyage.json`，失败时检查同目录的 `voyage.json.bak`。每份候选依次通过格式和数值校验、旧岸迁移、当前海图与内容校验。恢复告警记录来源、可识别的文件版本和拒绝原因，包括缺档、文件损坏、读取失败、版本过新和内容失效。[文件读写](../../game/voyage/persistence/VoyageStorage.cs)
-
-旧版航程首次载入新版 WATCH 时，身处改建海岸的步行者移到内港，有搁浅风险的小艇移到新泊位。驾驶中的人随船，在外岛或远海的人船按各自的海图坐标恢复。存档的天气、岛时和剧情时间照常接续。下一次保存写入新版海岸标记，之后在新岛上可以原地续玩。
+正式航程按烘焙布局的修订号使用 `user://voyage-<布局修订号>.json` 和同名 `.bak`。各布局有独立的新航程，原 `voyage.json` 与旧布局档案保存在原路径。尺寸、岛位、中心线或浮标锚位变更会生成新修订号，外观变种共用该布局的档案。海上系泊记录浮筒 ID 和绳长，续玩时在同一布局上接回船首缆绳。安全回泊仍使用最近系缆的岛屿泊位。[文件读写](../../game/voyage/persistence/VoyageStorage.cs)
 
 装配和碰撞注册完成后才尝试落位。原落点受阻时，在同一存档指定的安全泊位恢复天气预设、岛时、环境秒、浪钟和已提交的剧情时间。若安全泊位也受阻，继续等待落位，移开障碍后即可续玩。恢复完成后才可保存。[落位流程](../../game/voyage/VoyageRuntime.Persistence.cs)
 
@@ -104,6 +121,8 @@ New-Item -ItemType Directory -Force .godot/voyage-export | Out-Null
 
 ```powershell
 & .\tools\godot.ps1 --headless --import --build-solutions
+& .\tools\godot.ps1 --headless --fixed-fps 60 --script res://tests/VoyageBuoysTest.cs
+& .\tools\godot.ps1 --headless --fixed-fps 60 --script res://tests/BuoyMooringTest.cs
 & .\tools\godot.ps1 --headless --script res://tests/VoyageStorageRecoveryTest.cs
 & .\tools\godot.ps1 --headless --script res://tests/WatchCoastMigrationTest.cs
 & .\tools\godot.ps1 --headless --fixed-fps 60 --script res://tests/WatchSavedPatrolTest.cs
@@ -131,6 +150,14 @@ New-Item -ItemType Directory -Force .godot/voyage-export | Out-Null
 ```
 
 ### Release 性能复测与回放参数
+
+航标往返回放从 WATCH 港内航迹的第一个转向点驶向共用南侧外港口，随后沿烘焙中心线往返并在靠岸时系缆。`buoy-dock-probe` 从外港口前的中心线起航，单独复查转向和靠泊。加 `without-buoys` 关闭新增标的显示、浮态、碰撞与声源，可在同样海况和画质下比较整段。近景配对可在同一进程以关、开、开、关的顺序测每种标。传入 `buoy-capture` 在 `.godot/buoy-verification/` 保存画面。
+
+```powershell
+& .\tools\godot.ps1 --headless --fixed-fps 24 res://tests/voyage_route_replay.tscn '--' buoys-kittiwake round-trip
+& .\tools\godot.ps1 --headless --fixed-fps 24 res://tests/voyage_route_replay.tscn '--' buoys-legacy round-trip
+& .\tools\godot.ps1 --rendering-driver d3d12 --resolution 1920x1080 res://tests/voyage_route_replay.tscn '--' buoy-probe buoys-kittiwake buoy-pair buoy-capture
+```
 
 用 Windows Release 和 Forward+ D3D12 原生 1080p 测整段航程，关闭限帧和垂直同步，区分冷、热缓存；分别记录主岛出港、外海、Kittiwake 进港和折返的帧时分位数、流送耗时与驻留数量，并注明显卡、画质、天气、缓存与窗口设置。预计门槛为 **P95 ≤ 16.7 ms、P99 ≤ 22.2 ms，启用与首次绘制阻塞峰值 ≤ 33.3 ms**。
 

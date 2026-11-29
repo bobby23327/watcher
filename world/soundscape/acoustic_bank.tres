@@ -15,6 +15,12 @@
 [ext_resource type="AudioStream" path="res://game/footsteps/sand_right.wav" id="clip9"]
 [ext_resource type="AudioStream" path="res://game/footsteps/shallows_left.wav" id="clip10"]
 [ext_resource type="AudioStream" path="res://game/footsteps/shallows_right.wav" id="clip11"]
+[ext_resource type="AudioStream" path="res://game/voyage/buoys/audio/bell_strike.wav" id="voyage_buoy_bell"]
+[ext_resource type="AudioStream" path="res://game/voyage/buoys/audio/air_horn.wav" id="voyage_buoy_horn"]
+[ext_resource type="AudioStream" path="res://game/voyage/buoys/audio/air_intake.wav" id="voyage_buoy_intake"]
+[ext_resource type="AudioStream" path="res://game/voyage/buoys/audio/drum_impact.wav" id="voyage_buoy_drum"]
+[ext_resource type="AudioStream" path="res://game/voyage/buoys/audio/chain_load.wav" id="voyage_buoy_chain"]
+[ext_resource type="AudioStream" path="res://game/voyage/buoys/audio/fender_rub.wav" id="voyage_buoy_fender"]
 
 [sub_resource type="Resource" id="shore_rock_light"]
 script = ExtResource("cue")
@@ -101,6 +107,54 @@ MaximumGainDb = -9.0
 RangeMeters = 14.0
 Caption = "［无线电］试试这个。"
 
+[sub_resource type="Resource" id="voyage_buoy_bell"]
+script = ExtResource("cue")
+Id = "buoy.route.bell"
+Clips = Array[AudioStream]([ExtResource("voyage_buoy_bell")])
+MinimumGainDb = -19.0
+MaximumGainDb = 0.0
+RangeMeters = 450.0
+
+[sub_resource type="Resource" id="voyage_buoy_horn"]
+script = ExtResource("cue")
+Id = "buoy.route.horn"
+Clips = Array[AudioStream]([ExtResource("voyage_buoy_horn")])
+MinimumGainDb = -19.0
+MaximumGainDb = 0.0
+RangeMeters = 420.0
+
+[sub_resource type="Resource" id="voyage_buoy_intake"]
+script = ExtResource("cue")
+Id = "buoy.route.intake"
+Clips = Array[AudioStream]([ExtResource("voyage_buoy_intake")])
+MinimumGainDb = -19.0
+MaximumGainDb = 0.0
+RangeMeters = 44.0
+
+[sub_resource type="Resource" id="voyage_buoy_drum"]
+script = ExtResource("cue")
+Id = "buoy.route.drum"
+Clips = Array[AudioStream]([ExtResource("voyage_buoy_drum")])
+MinimumGainDb = -19.0
+MaximumGainDb = 0.0
+RangeMeters = 62.0
+
+[sub_resource type="Resource" id="voyage_buoy_chain"]
+script = ExtResource("cue")
+Id = "buoy.route.chain"
+Clips = Array[AudioStream]([ExtResource("voyage_buoy_chain")])
+MinimumGainDb = -19.0
+MaximumGainDb = 0.0
+RangeMeters = 50.0
+
+[sub_resource type="Resource" id="voyage_buoy_fender"]
+script = ExtResource("cue")
+Id = "buoy.route.fender"
+Clips = Array[AudioStream]([ExtResource("voyage_buoy_fender")])
+MinimumGainDb = -19.0
+MaximumGainDb = 0.0
+RangeMeters = 23.0
+
 [resource]
 script = ExtResource("bank")
-Cues = Array[ExtResource("cue")]([SubResource("shore_rock_light"), SubResource("shore_rock_heavy"), SubResource("shore_rock_backwash"), SubResource("shore_beach"), SubResource("shore_pile"), SubResource("foot_stone"), SubResource("foot_wood"), SubResource("foot_sand"), SubResource("foot_shallows"), SubResource("radio_sample")])
+Cues = Array[ExtResource("cue")]([SubResource("shore_rock_light"), SubResource("shore_rock_heavy"), SubResource("shore_rock_backwash"), SubResource("shore_beach"), SubResource("shore_pile"), SubResource("foot_stone"), SubResource("foot_wood"), SubResource("foot_sand"), SubResource("foot_shallows"), SubResource("radio_sample"), SubResource("voyage_buoy_bell"), SubResource("voyage_buoy_horn"), SubResource("voyage_buoy_intake"), SubResource("voyage_buoy_drum"), SubResource("voyage_buoy_chain"), SubResource("voyage_buoy_fender")])

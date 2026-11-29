@@ -19,6 +19,7 @@ public partial class PatrolPlayer
     internal bool InspectingHooks { get; private set; }
     internal event System.Action ChestHookModeChanged;
     private bool CanInspectHooks => HasControlInput && !Piloting && !_climb.Active &&
+        _interaction?.CarryingBoatHook != true &&
         CurrentMedium == Medium.Land && (_interaction?.AllowsHandInput ?? true);
     private Transform3D HookFrame => Hands.HookMount(ChestHook.Middle).GetGlobalTransformInterpolated();
 

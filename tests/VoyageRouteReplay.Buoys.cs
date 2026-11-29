@@ -1,0 +1,163 @@
+using Godot;
+using System;
+using System.IO;
+using System.Linq;
+using System.Threading.Tasks;
+
+public partial class VoyageRouteReplay
+{
+    private const float GateArrival = 4.5f;
+    private const float BerthTurnRoom = 60f;
+    private const float SeawardHeadingDot = 0.20f;
+    private const float BerthAlignment = 22f;
+    private const float BerthApproach = 10f;
+    private const float BuoyReplayMooringRadius = 2.9f;
+    private const float BuoyReplayMooringSpeed = 0.72f;
+
+    private async Task RunBakedBuoyRoute()
+    {
+        bool legacy = HasOption("buoys-legacy");
+        if (legacy && HasOption("buoys-kittiwake")) throw new ArgumentException("Select one baked buoy route.");
+        var target = legacy ? "legacy_watch" : "kittiwake";
+        var route = Runtime.Chart.BuoyLayout.Routes.Single(item => item.DestinationId == target);
+        var berth = Runtime.Chart.Berths.Single(item => item.Id == target);
+        if (HasOption("buoy-dock-probe"))
+        {
+            await ApproachFromOutboard(route, berth);
+            return;
+        }
+        var homeApproach = WatchPierApproach();
+        Report($"Baked route {route.Id}, {route.Centerline.Length} open-water points, buoys enabled {!HasOption("without-buoys")}.");
+        await RunLeg("watch_channel_out", homeApproach, HarbourArrival);
+        await FollowPoints(route.Id + "_out", route.Centerline, GateArrival);
+        await DockBakedRoute(berth);
+        if (!HasOption("round-trip")) return;
+        await ReplayTie();
+        await FollowPoints(route.Id + "_return", route.Centerline.Reverse().ToArray(), GateArrival);
+        await RunLeg("watch_channel_in", homeApproach, HarbourArrival);
+        await DockBakedRoute(Runtime.Chart.HomeBerth);
+    }
+
+    private async Task ApproachFromOutboard(VoyageBuoyRoute route, VoyageBerth berth)
+    {
+        const float TurningRunIn = 42f;
+        var gate = route.Centerline[^1];
+        var heading = (gate - route.Centerline[^2]).Normalized();
+        var start = gate - heading * TurningRunIn - Runtime.Origin;
+        float height = _game.Station.SeaHeightAt(start);
+        float yaw = Mathf.Atan2(-heading.X, -heading.Y);
+        Boat.Place(new(start.X, height, start.Y), yaw, Vector2.Zero, BoatMooring.Free, Vector2.Zero, 0f);
+        _game.Player.TakeHelm(Boat.Seat, yaw, -0.10f);
+        await RunLeg(route.Id + "_gate", gate, GateArrival);
+        await DockBakedRoute(berth);
+    }
+
+    private Vector2 WatchPierApproach()
+    {
+        var island = _game.Station.Coast.Island;
+        using var islandLayout = island.Get("Layout").AsGodotDictionary();
+        var route = islandLayout["boat_route"].AsVector3Array();
+        // The first turning point clears the pier before the departure south to the shared offshore gate.
+        var point = Runtime.ChartPosition(island.ToGlobal(route[1]));
+        return new((float)point.X, (float)point.Z);
+    }
+
+    private async Task FollowPoints(string label, Vector2[] points, float tolerance)
+    {
+        for (int index = 0; index < points.Length; index++)
+            await RunLeg($"{label}_{index + 1}", points[index], tolerance);
+    }
+
+    private async Task DockBakedRoute(VoyageBerth berth)
+    {
+        var point = new Vector2(berth.Boat.X, berth.Boat.Z);
+        await AlignForBerth(berth, point);
+        await ApproachBerthPoint(berth.Id + "_berth_approach", point, BerthApproach);
+        float elapsed = 0f;
+        while (BoatPoint().DistanceTo(point) > BuoyReplayMooringRadius || Boat.VelocityXZ.Length() > BuoyReplayMooringSpeed)
+        {
+            if (elapsed > DepartureTimeoutSeconds) throw new TimeoutException($"Cannot dock at {berth.Id} from {BoatPoint()}.");
+            var controls = ControlToward(point, BuoyReplayMooringRadius);
+            float distance = BoatPoint().DistanceTo(point);
+            DriveInput(distance <= BuoyReplayMooringRadius ? Vector2.Zero :
+                new Vector2(controls.X, Mathf.Sign(controls.Y) * Mathf.Min(Mathf.Abs(controls.Y), Mathf.Clamp(distance * 0.061f, 0.08f, 0.6f))));
+            await NextFrame();
+            elapsed += (float)_game.GetProcessDeltaTime();
+        }
+        DriveInput(Vector2.Zero);
+        await ReplayTie();
+        if (Boat.Mooring != BoatMooring.Tied) throw new InvalidOperationException($"Could not moor at {berth.Id}.");
+        Report($"Baked route moored at {berth.Id}, approach {elapsed:F1} simulated seconds.");
+    }
+
+    private async Task AlignForBerth(VoyageBerth berth, Vector2 point)
+    {
+        var outward = BoatDrive.Forward(berth.Yaw);
+        var heading = BoatDrive.Forward(Boat.GlobalRotation.Y);
+        // A launch arriving across the pier needs clear water for its turning circle.
+        if (BoatPoint().DistanceTo(point) < BerthTurnRoom && heading.Dot(outward) > SeawardHeadingDot)
+            await ApproachBerthPoint(berth.Id + "_berth_turn", point + outward * BerthTurnRoom, HarbourArrival);
+        await ApproachBerthPoint(berth.Id + "_berth_alignment", point + outward * BerthAlignment, HarbourArrival);
+    }
+
+    private Task ApproachBerthPoint(string label, Vector2 point, float arrival) => BoatPoint().DistanceTo(point) <= arrival
+        ? Task.CompletedTask : RunLeg(label, point, arrival, DepartureTimeoutSeconds);
+
+    private async Task ReplayTie()
+    {
+        foreach (bool pressed in new[] { true, false })
+        {
+            using var input = new InputEventAction { Action = "voyage_tie", Pressed = pressed };
+            Input.ParseInputEvent(input);
+            Input.FlushBufferedEvents();
+            await ToSignal(_tree, SceneTree.SignalName.PhysicsFrame);
+            await NextFrame();
+        }
+    }
+
+    private async Task RunBuoyProbes()
+    {
+        var layout = Runtime.Chart.BuoyLayout;
+        string destination = HasOption("buoys-legacy") ? "legacy_watch" : "kittiwake";
+        var route = layout.Routes.Single(item => item.DestinationId == destination);
+        bool pair = HasOption("buoy-pair");
+        bool[] states = pair ? [false, true, true, false] : [!HasOption("without-buoys")];
+        foreach (var kind in Enum.GetValues<VoyageBuoyKind>())
+        {
+            var mark = layout.Placements.First(item => item.RouteId == route.Id && item.Kind == kind);
+            await ProbeBuoy(mark, states);
+        }
+    }
+
+    private async Task ProbeBuoy(VoyageBuoyPlacement mark, bool[] states)
+    {
+        const float ViewingDistance = 18f;
+        float yaw = mark.Heading + Mathf.Pi / 5f;
+        var view = mark.Anchor + new Vector2(Mathf.Sin(yaw), Mathf.Cos(yaw)) * ViewingDistance;
+        bool captured = false;
+        for (int i = 0; i < states.Length; i++)
+        {
+            bool on = states[i];
+            string label = $"{mark.Kind}_{(on ? "on" : "off")}_{i + 1}";
+            Runtime.SetBuoysForReplay(on);
+            await SampleStationaryView(label, view, yaw, CostProbeFrames);
+            if (on && !captured && HasOption("buoy-capture"))
+            {
+                CaptureBuoy(mark);
+                captured = true;
+            }
+        }
+    }
+
+    private void CaptureBuoy(VoyageBuoyPlacement mark)
+    {
+        if (DisplayServer.GetName() == "headless") throw new InvalidOperationException("The buoy capture needs a rendering device.");
+        string folder = ProjectSettings.GlobalizePath("res://.godot/buoy-verification");
+        Directory.CreateDirectory(folder);
+        string time = HasOption("night") ? "night" : "day";
+        string path = Path.Combine(folder, $"{mark.Id}-{time}.png");
+        using var image = Root.GetTexture().GetImage();
+        if (image.SavePng(path) != Error.Ok) throw new IOException($"Cannot save buoy image '{path}'.");
+        Report($"Captured {path}.");
+    }
+}

@@ -111,6 +111,12 @@ public partial class VoyageRouteReplay : Node
 
     private async Task RunSailingReplay()
     {
+        if (HasOption("buoy-probe"))
+        {
+            Runtime.SetPlayerActive(true);
+            await RunBuoyProbes();
+            return;
+        }
         await PrepareHelm();
         if (HasOption("cost-sweep"))
         {
@@ -120,6 +126,11 @@ public partial class VoyageRouteReplay : Node
         if (HasOption("probe"))
         {
             await RunProbes();
+            return;
+        }
+        if (HasOption("buoys-kittiwake") || HasOption("buoys-legacy"))
+        {
+            await RunBakedBuoyRoute();
             return;
         }
         await RunOutbound();
@@ -143,6 +154,7 @@ public partial class VoyageRouteReplay : Node
             _game.GetNode<SettingsPanel>("SettingsPanel").ConfigPath = ReplayOutputPath($"audio-replay-settings-{Guid.NewGuid():N}.cfg");
         _game.SuspendOnFocusLoss = false;
         Root.AddChild(_game);
+        if (HasOption("without-buoys")) Runtime.SetBuoysForReplay(false);
         _streaming = Runtime.GetNode<VoyageStreaming>("Sectors");
         Root.Scaling3DScale = 1f;
         Root.Msaa3D = Viewport.Msaa.Msaa2X;
