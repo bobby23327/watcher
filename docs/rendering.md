@@ -55,6 +55,7 @@ Windows Release、1920×1080、2× MSAA、HDR 2D、D3D12 RTX 4060 Laptop 的配�
 ```powershell
 & .\tools\godot.ps1 --rendering-driver d3d12 --resolution 1920x1080 --script res://tests/PauseFrameCaptureTest.cs '--' --measure
 & .\tools\godot.ps1 --rendering-driver d3d12 --resolution 1920x1080 --audio-driver Dummy --script res://tests/SeaInkPatrolTest.cs '--' --measure-preview
+& .\tools\godot.ps1 --rendering-driver d3d12 --resolution 960x540 --audio-driver Dummy --fixed-fps 60 --script res://tests/SeaInkPatrolTest.cs '--' --storm-night --capture
 ```
 
 ## 视觉分层排查速查

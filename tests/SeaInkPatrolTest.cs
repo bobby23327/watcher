@@ -19,13 +19,35 @@ public partial class SeaInkPatrolTest : WatchStartupTest
         {
             await OpenFromStartup();
             CheckIdlePresentation();
-            await ReadPauseScene();
-            await ListenAndRecord();
-            await ReadLogbook();
+            if (OS.GetCmdlineUserArgs().Contains("--storm-night")) await CheckStormNightPause();
+            else await VerifyPatrol();
         }
         finally { await ClosePatrol(); }
-        GD.Print("Sea Ink F5 pause, equipment radio focus, complete recording, and logbook passed.");
         Quit();
+    }
+
+    private async Task VerifyPatrol()
+    {
+        await ReadPauseScene();
+        await ListenAndRecord();
+        await ReadLogbook();
+        GD.Print("Sea Ink F5 pause, equipment radio focus, complete recording, and logbook passed.");
+    }
+
+    private async Task CheckStormNightPause()
+    {
+        Require(Station.SetWeather(WatchStation.SeaState.Squall) == Error.Ok && Station.Clock.SetHour(23.0) == Error.Ok,
+            "The fixture could not stage a night squall.");
+        var optics = Game.GetNode<PatrolStormOptics>("Storm/Optics");
+        await WaitFor(() => optics.Visible, "Rain optics did not build up at the quay.", StreamTimeout);
+        Press(Key.Escape);
+        Require(Paused && optics.Visible && !Menu.Visible, "The last world frame lost rain or exposed the menu before capture.");
+        await WaitFor(() => Menu.Visible, "The storm pause frame did not latch.");
+        Require(Root.Disable3D, "The root 3D draw was left active behind the storm pause.");
+        await Capture("sea-ink-storm-night");
+        Press(Key.Escape);
+        Require(!Paused && !Root.Disable3D, "Leaving the storm pause did not restore the patrol.");
+        GD.Print("Sea Ink F5 night squall kept the rain optics through capture and resumed the patrol.");
     }
 
     private void CheckIdlePresentation()
