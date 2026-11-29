@@ -101,6 +101,12 @@
 - **静海冰墙**：修改异常静海的冰墙截面或卷浪形状时，在 [horizon.tscn](../../world/weather/horizon.tscn) 根节点运行 `Bake crystal wall`，保存[烘焙网格](../../world/weather/crystal_wall.res)。[冰墙形状](../../world/weather/Horizon.cs)
 - **海床、潮池与岩壁切片**：修改双岛或海岸碰撞后，用 [BakeCoastalBed](../../world/weather/authoring/BakeCoastalBed.cs) / [BakeRockWaterlines](../../world/weather/authoring/BakeRockWaterlines.cs)（读取 `island_bake.tres`）重新烘焙。
 
+## 外海局部调制
+
+航行运行时向共享海面发布四个槽，每槽两个 `vec4`。藻毯和密冰取离船进路最近的两个圆区，通过同一海图位置调低短风浪。CPU 浮力、水线查询、海面顶点和泡沫源共用该权重，长涌继续通过。鲸尾涡在出生后的短时间给出有界环纹，之后仍在 18 米半径内平滑毛细纹和粗糙度。
+
+荧光带使用现有白沫和桨后扰动。在夜间，定向带状区域只给有效扰动自发光。远处复用海面已有破浪信号。白天、静水和空槽经过原有海面着色。远处来物批次与近处浮体共用长涌采样和原点偏移。[表面调制实现](../../world/weather/Ocean.SeaSurfaceModulation.cs)
+
 ## 回归
 
 | 改动 | 用例 |

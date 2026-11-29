@@ -107,6 +107,7 @@ public partial class Ocean
         if (_pools == null) throw new InvalidOperationException("The sea must be ready before enabling voyages.");
         if (_voyageEnabled) return;
         _voyageEnabled = true;
+        RefreshHillFrame();
         _shoreQueryVersion++;
         _playerSurfaceCell = null;
         _fronts.EnableVoyageSoundings(VoyageSoundingAt);
@@ -212,6 +213,7 @@ public partial class Ocean
         _fronts.UpdateFronts(null, seconds, _weatherBlend, _waveScale, _oceanFft, _water);
         UpdateDisplacementFields(0f, 0f, 0f);
         UpdateTide(0, seek: true);
+        UpdateOffshoreFloatMaterials();
     }
 
     private void RequireVoyage()

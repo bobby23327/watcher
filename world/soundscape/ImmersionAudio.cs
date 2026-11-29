@@ -28,6 +28,9 @@ public partial class ImmersionAudio : Node, IEnvironmentPlayback
     internal bool ListenerUnderwater => _listener.IsSubmerged;
     private readonly AudioEffectLowPassFilter _waterFilter = new();
     private readonly AudioEffectLowPassFilter _exteriorFilter = new();
+    private readonly AudioEffectLowPassFilter _offshoreFogFilter = new();
+    private const int OffshoreFogEffectIndex = 1;
+    private int _offshoreFogBand;
     private readonly List<StringName> _buses = new(16);
     private CoastalSubmersion _listener;
     private AudioStreamPlayer _bed;
@@ -57,6 +60,9 @@ public partial class ImmersionAudio : Node, IEnvironmentPlayback
         WaterBus = AddBus("Water", OutputBus);
         WaterEffectsBus = AddBus("WaterEffects", OutputBus);
         AmbienceBus = AddBus("Ambience", ExteriorBus, _exteriorFocus);
+        int ambience = AudioServer.GetBusIndex(AmbienceBus);
+        AudioServer.AddBusEffect(ambience, _offshoreFogFilter);
+        AudioServer.SetBusEffectEnabled(ambience, OffshoreFogEffectIndex, false);
         ShelterAmbienceBus = AddBus("ShelterAmbience", AirBus, _shelterFocus);
         var peal = new AudioEffectCompressor { Threshold = -20f, Ratio = 3f, Gain = 15f, AttackUs = 800, ReleaseMs = 95 };
         ThunderBus = AddBus("Thunder", ExteriorBus, peal, bypass: false);
@@ -80,6 +86,18 @@ public partial class ImmersionAudio : Node, IEnvironmentPlayback
         AudioServer.SetBusBypassEffects(slot, bypass);
         _buses.Add(name);
         return name;
+    }
+
+    internal void SetOffshoreFog(float density)
+    {
+        const int bands = 16;
+        const float fogCutoffHz = 1850f;
+        int band = Mathf.RoundToInt(Mathf.Clamp(density, 0f, 1f) * bands);
+        if (_offshoreFogBand == band) return;
+        _offshoreFogFilter.CutoffHz = AirCutoffHz * Mathf.Pow(fogCutoffHz / AirCutoffHz, (float)band / bands);
+        if ((_offshoreFogBand > 0) != (band > 0))
+            AudioServer.SetBusEffectEnabled(AudioServer.GetBusIndex(AmbienceBus), OffshoreFogEffectIndex, band > 0);
+        _offshoreFogBand = band;
     }
 
     public override void _Ready()

@@ -13,9 +13,17 @@ internal sealed class BoatPropeller
     private const float RegripSeconds = 0.16f;
     private const float MinimumWashThrottle = 0.06f;
     private const float FullWashThrottle = 0.80f;
+    private const float FullFoulingSeconds = 3f;
+    private const float ReverseClearingSeconds = 2f;
+    private const float MaximumClearingSpeed = 2.1f;
+    private const float FouledCruiseFraction = 0.5f;
+    private double _reverseSeconds;
 
     internal float Grip { get; private set; } = 1f;
     internal Vector3 Position { get; private set; }
+    internal float Fouling { get; private set; }
+    internal float CruiseFraction => Mathf.Lerp(1f, FouledCruiseFraction, Fouling);
+    internal float ScrubStrength { get; private set; }
 
     internal void Observe(Transform3D pose, Func<Vector2, float> surfaceHeight, float delta)
     {
@@ -36,12 +44,33 @@ internal sealed class BoatPropeller
     internal BoatWakeInput Wake(Vector2 velocity, BoatWater water, float throttle)
     {
         float wash = Grip * Mathf.SmoothStep(MinimumWashThrottle, FullWashThrottle, Mathf.Abs(throttle));
+        wash *= CruiseFraction;
         return new(Position, velocity - water.Flow, water.Flow, water.Wind, throttle, Grip, wash);
+    }
+
+    internal void StepKelp(float density, float throttle, float waterSpeed, float delta)
+    {
+        float immersedKelp = density * Grip;
+        Fouling = Mathf.Min(1f, Fouling + Mathf.Max(0f, throttle) * immersedKelp * delta / FullFoulingSeconds);
+        bool reversing = throttle <= -MinimumWashThrottle && waterSpeed <= MaximumClearingSpeed;
+        _reverseSeconds = reversing ? _reverseSeconds + delta : 0;
+        if (_reverseSeconds >= ReverseClearingSeconds) Fouling = 0f;
+        ScrubStrength = Mathf.Abs(throttle) * Mathf.Max(immersedKelp, Fouling);
+    }
+
+    internal void RestoreFouling(float fouling)
+    {
+        if (!float.IsFinite(fouling) || fouling is < 0f or > 1f)
+            throw new ArgumentOutOfRangeException(nameof(fouling));
+        Fouling = fouling;
+        _reverseSeconds = 0;
     }
 
     internal void Reset()
     {
         Position = Vector3.Zero;
         Grip = 1f;
+        _reverseSeconds = 0;
+        ScrubStrength = 0f;
     }
 }

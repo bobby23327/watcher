@@ -105,6 +105,8 @@ internal partial class UiPresentationHub : CanvasLayer
             PatrolInteractionKind.TakeBoatHook => "UI_TAKE_BOAT_HOOK",
             PatrolInteractionKind.ReturnBoatHook => "UI_RETURN_BOAT_HOOK",
             PatrolInteractionKind.ReadBuoyLocker => "UI_READ_BUOY_LOCKER",
+            PatrolInteractionKind.OpenOffshoreCanister => "UI_OPEN_OFFSHORE_CANISTER",
+            PatrolInteractionKind.RepairOffshoreHull => "UI_REPAIR_OFFSHORE_HULL",
             PatrolInteractionKind.ListenRadio => "UI_LISTEN_RADIO",
             PatrolInteractionKind.RecordRadio => "UI_RECORD_RADIO",
             _ => throw new System.InvalidOperationException($"Unhandled UI focus kind {focus.Kind}."),

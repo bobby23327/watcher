@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using Watcher.Domain.Weather;
@@ -10,6 +11,7 @@ public sealed class WeatherDirector
 {
     private readonly ConditionalWeakTable<WeatherProgramDefinition, CompiledWeatherProcess> _bindings = new();
     private readonly WeatherTimeline _timeline;
+    private readonly WeatherProgramDefinition[] _automaticPrograms;
     private readonly Func<float> _formationSeconds;
     private readonly Func<WatchStation.SeaState, AirConditions> _defaultAir;
     internal event Action<CompiledWeatherStage> Preparing;
@@ -43,7 +45,8 @@ public sealed class WeatherDirector
         _defaultAir = defaultAir;
         if (processes.Distinct().Count() != processes.Count)
             throw new ArgumentException("Duplicate automatic weather process.", nameof(processes));
-        _timeline = new WeatherTimeline(processes.Select(Compile), seed);
+        _automaticPrograms = processes.Select(Compile).ToArray();
+        _timeline = new WeatherTimeline(_automaticPrograms, seed);
         _timeline.Preparing += stage => Preparing?.Invoke(Binding(stage.Program).Stages[stage.Index]);
         _timeline.Changed += () => StageChanged?.Invoke();
     }
@@ -65,6 +68,45 @@ public sealed class WeatherDirector
         _timeline.Play(Compile(process), PlaybackMode.Directed, seed);
 
     internal void Preview(WeatherProcess process) => _timeline.Play(Compile(process), PlaybackMode.Preview);
+
+    internal OffshoreWeatherResume CaptureFormalResume()
+    {
+        if (Mode == WeatherControlMode.PresetPreview || CurrentProcess is not { } process || process is WeatherPreview ||
+            !OffshoreWeatherResume.IsProjectResource(process.ResourcePath))
+            return null;
+        var mode = Mode == WeatherControlMode.Automatic ? OffshoreWeatherMode.Automatic : OffshoreWeatherMode.Directed;
+        return new(process.ResourcePath, StageIndex, StageElapsedSeconds, PlacementSeed, mode);
+    }
+
+    internal void RestoreFormalResume(OffshoreWeatherResume resume, Action<double> warmStage)
+    {
+        ArgumentNullException.ThrowIfNull(resume);
+        resume.Validate();
+        var process = resume.RequireProgram();
+        var mode = resume.Mode == OffshoreWeatherMode.Automatic ? PlaybackMode.Automatic : PlaybackMode.Directed;
+        var schedule = mode == PlaybackMode.Automatic
+            ? _automaticPrograms.SingleOrDefault(program => Binding(program).Source.ResourcePath == resume.ProgramPath)
+                ?? throw new InvalidDataException($"Saved automatic weather process '{resume.ProgramPath}' is outside the catalog.")
+            : Compile(process);
+        _timeline.Restore(new(schedule, resume.StageIndex, mode, resume.PlacementSeed), resume.StageElapsed, warmStage);
+    }
+
+    internal bool IsFormalSquallApproaching(double withinSeconds)
+    {
+        if (!double.IsFinite(withinSeconds) || withinSeconds < 0)
+            throw new ArgumentOutOfRangeException(nameof(withinSeconds));
+        if (Mode == WeatherControlMode.PresetPreview || CurrentProcess == null || CurrentProcess is WeatherPreview ||
+            Stage.Sea == WatchStation.SeaState.Squall)
+            return false;
+        double remaining = Stage.Duration - StageElapsedSeconds;
+        for (int index = StageIndex + 1; index < Program.Stages.Count && remaining <= withinSeconds; index++)
+        {
+            var stage = Program.Stages[index];
+            if (stage.Sea == WatchStation.SeaState.Squall) return true;
+            remaining += stage.Duration;
+        }
+        return false;
+    }
 
     public void ResumeAutomatic()
     {

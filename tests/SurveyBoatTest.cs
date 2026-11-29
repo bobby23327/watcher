@@ -42,6 +42,9 @@ public partial class SurveyBoatTest : SceneTree
             await VerifyHandling();
             await VerifyWaterContact();
             await VerifyCollision();
+            await VerifyOffshoreKelp();
+            await VerifyHullCondition();
+            await VerifyOffshoreImpacts();
             await VerifyHullShell();
             await VerifyShoal();
             await VerifyAnchor();
@@ -50,7 +53,7 @@ public partial class SurveyBoatTest : SceneTree
             await VerifyDeck();
             _boat.QueueFree();
             await DrainAudio();
-            GD.Print("SurveyBoatTest passed: flotation, cruise, steering, reverse, water contact, collision, shoal, anchor, rebase, remote drift and deck.");
+            GD.Print("SurveyBoatTest passed: flotation, cruise, reverse, steering, water contact, hull impacts, kelp, shoal, anchor, rebase, remote drift and deck.");
             Quit();
         }
         catch (Exception ex)

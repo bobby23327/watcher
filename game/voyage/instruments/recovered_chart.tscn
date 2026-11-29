@@ -1,0 +1,135 @@
+[gd_scene format=3]
+
+[ext_resource type="Texture2D" path="res://game/voyage/instruments/kittiwake_approach.svg" id="chart"]
+[ext_resource type="Material" path="res://game/voyage/boat/helm_varnish.tres" id="wood"]
+[ext_resource type="Material" path="res://game/voyage/boat/fitting_brass.tres" id="brass"]
+
+[sub_resource type="BoxMesh" id="Backing"]
+material = ExtResource("wood")
+size = Vector3(0.344, 0.239, 0.010)
+
+[sub_resource type="StandardMaterial3D" id="Paper"]
+albedo_texture = ExtResource("chart")
+roughness = 0.98
+metallic_specular = 0.10
+texture_filter = 5
+
+[sub_resource type="QuadMesh" id="Sheet"]
+material = SubResource("Paper")
+size = Vector2(0.324, 0.22275)
+
+[sub_resource type="BoxMesh" id="Clip"]
+material = ExtResource("brass")
+size = Vector3(0.038, 0.014, 0.005)
+
+[sub_resource type="SystemFont" id="Press"]
+font_names = PackedStringArray("Consolas", "DejaVu Sans Mono", "monospace")
+font_weight = 700
+
+[node name="RecoveredChart" type="Node3D"]
+
+[node name="Board" type="MeshInstance3D" parent="."]
+position = Vector3(0, 0, -0.0057)
+mesh = SubResource("Backing")
+
+[node name="Paper" type="MeshInstance3D" parent="."]
+cast_shadow = 0
+mesh = SubResource("Sheet")
+
+[node name="LeftClip" type="MeshInstance3D" parent="."]
+position = Vector3(-0.129, 0.112, 0.002)
+mesh = SubResource("Clip")
+
+[node name="RightClip" type="MeshInstance3D" parent="."]
+position = Vector3(0.129, 0.112, 0.002)
+mesh = SubResource("Clip")
+
+[node name="Title" type="Label3D" parent="."]
+position = Vector3(0.102, 0.083, 0.0009)
+cast_shadow = 0
+double_sided = false
+pixel_size = 0.00032
+font = SubResource("Press")
+font_size = 39
+outline_size = 0
+modulate = Color(0.12, 0.27, 0.25, 1)
+text = "NORTH REACH"
+
+[node name="Waypoint" type="Label3D" parent="."]
+position = Vector3(0.102, 0.052, 0.0009)
+cast_shadow = 0
+double_sided = false
+pixel_size = 0.00032
+font = SubResource("Press")
+font_size = 42
+outline_size = 0
+modulate = Color(0.43, 0.16, 0.10, 1)
+text = "KW MOOR"
+
+[node name="Coordinates" type="Label3D" parent="."]
+position = Vector3(0.102, 0.034, 0.0009)
+cast_shadow = 0
+double_sided = false
+pixel_size = 0.00032
+font = SubResource("Press")
+font_size = 32
+outline_size = 0
+modulate = Color(0.19, 0.27, 0.24, 1)
+text = "E 90.79
+S 801.30"
+
+[node name="Approach" type="Label3D" parent="."]
+position = Vector3(0.102, -0.072, 0.0009)
+cast_shadow = 0
+double_sided = false
+pixel_size = 0.00032
+font = SubResource("Press")
+font_size = 31
+outline_size = 0
+modulate = Color(0.12, 0.27, 0.25, 1)
+text = "NW APPROACH
+SLOW ON FINAL"
+
+[node name="North" type="Label3D" parent="."]
+position = Vector3(-0.131, 0.087, 0.0009)
+cast_shadow = 0
+double_sided = false
+pixel_size = 0.00032
+font = SubResource("Press")
+font_size = 31
+outline_size = 0
+modulate = Color(0.12, 0.27, 0.25, 1)
+text = "N"
+
+[node name="Watch" type="Label3D" parent="."]
+position = Vector3(-0.023, 0.080, 0.0009)
+cast_shadow = 0
+double_sided = false
+pixel_size = 0.00032
+font = SubResource("Press")
+font_size = 34
+outline_size = 0
+modulate = Color(0.19, 0.27, 0.24, 1)
+text = "WATCH"
+
+[node name="Kittiwake" type="Label3D" parent="."]
+position = Vector3(-0.016, -0.087, 0.0009)
+cast_shadow = 0
+double_sided = false
+pixel_size = 0.00032
+font = SubResource("Press")
+font_size = 34
+outline_size = 0
+modulate = Color(0.19, 0.27, 0.24, 1)
+text = "KITTIWAKE"
+
+[node name="Shoals" type="Label3D" parent="."]
+position = Vector3(-0.111, -0.050, 0.0009)
+cast_shadow = 0
+double_sided = false
+pixel_size = 0.00032
+font = SubResource("Press")
+font_size = 29
+outline_size = 0
+modulate = Color(0.43, 0.25, 0.11, 1)
+text = "SHOALS"

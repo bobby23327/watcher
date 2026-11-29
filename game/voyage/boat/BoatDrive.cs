@@ -9,6 +9,7 @@ internal static class BoatDrive
     private const float EngineAcceleration = 1.6f;
     private const float ReverseAcceleration = 1.1f;
     private const float NeutralBraking = 0.85f;
+    private const float KelpNeutralBraking = 0.25f;
     private const float CounterThrustBraking = 2.3f;
     private const float SideGrip = 2.85f;
     private const float WindFactor = 0.024f;
@@ -24,14 +25,14 @@ internal static class BoatDrive
     internal static Vector2 Drift(BoatWater water) => (water.Flow + water.Wind * WindFactor).LimitLength(MaximumDriftSpeed);
 
     internal static BoatDriveStep Advance(Vector2 velocity, Vector2 forward, Vector2 drift,
-        float throttle, float propellerGrip, float delta)
+        float throttle, float propellerGrip, float cruiseFraction, float kelpDensity, float delta)
     {
         var lateral = Across(forward);
         var relative = velocity - drift;
         float ahead = relative.Dot(forward);
-        float target = throttle * (throttle >= 0 ? CruiseMetersPerSecond : ReverseMetersPerSecond);
+        float target = throttle * (throttle >= 0 ? CruiseMetersPerSecond * cruiseFraction : ReverseMetersPerSecond);
         bool propelling = throttle * (target - ahead) > 0f;
-        float acceleration = Acceleration(ahead, throttle) * (propelling ? propellerGrip : 1f);
+        float acceleration = Acceleration(ahead, throttle, kelpDensity) * (propelling ? propellerGrip : 1f);
         float forwardSpeed = Mathf.MoveToward(ahead, target, acceleration * delta);
         float across = relative.Dot(lateral);
         float lateralSpeed = across * Mathf.Exp(-SideGrip * delta);
@@ -40,9 +41,9 @@ internal static class BoatDrive
         return new(forward * forwardSpeed + lateral * lateralSpeed + drift, propulsionDelta, gripDelta);
     }
 
-    private static float Acceleration(float ahead, float throttle)
+    private static float Acceleration(float ahead, float throttle, float kelpDensity)
     {
-        if (Mathf.IsZeroApprox(throttle)) return NeutralBraking;
+        if (Mathf.IsZeroApprox(throttle)) return NeutralBraking + KelpNeutralBraking * kelpDensity;
         if (ahead * throttle < 0) return CounterThrustBraking;
         return throttle > 0 ? EngineAcceleration : ReverseAcceleration;
     }

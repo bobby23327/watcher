@@ -70,6 +70,7 @@ internal sealed partial class VoyageRuntime : Node3D
         PrepareBoat();
         PrepareBuoys();
         PrepareBuoyMooring();
+        PrepareOffshore(saved);
         _station.Audio.TrackSpaces(this);
         _station.Coast.Soundscape.TrackSources(this);
         _station.Coast.Soundscape.TrackRemoteShore(_stream);
@@ -159,6 +160,7 @@ internal sealed partial class VoyageRuntime : Node3D
     public override void _ExitTree()
     {
         if (IsInstanceValid(_player)) _player.DetachVoyage(this);
+        ReleaseOffshorePresentation();
         ReleaseBoatEffects();
         if (!IsInstanceValid(_window)) return;
         _window.CloseRequested -= CloseWithSave;
@@ -186,6 +188,7 @@ internal sealed partial class VoyageRuntime : Node3D
     {
         PresentBoatEffects((float)seconds);
         PresentBuoyMooring();
+        PresentOffshore((float)seconds);
     }
 
     public override void _PhysicsProcess(double seconds)
@@ -204,6 +207,7 @@ internal sealed partial class VoyageRuntime : Node3D
         bool blocked = IsApproachingUnloadedShore(playerGlobal, velocity, delta);
         SetWaitingForShore(blocked);
         _buoys.Step(delta, _player.Lens.GlobalPosition, _boat, TiedBuoyId, BuoyMooringTension);
+        StepOffshore(delta);
         _player.StepInteractions();
         StepBuoyMooring(delta);
         AdvanceBoat(delta, blocked && _player.Piloting);
@@ -252,6 +256,7 @@ internal sealed partial class VoyageRuntime : Node3D
         _stream.SetOrigin(_frame.Origin);
         _station.Ocean.SetVoyageOrigin(_frame.Origin);
         _buoys.SetOrigin(_frame.Origin);
+        RebaseOffshore(shift);
         ResetBuoyMooringInterpolation();
     }
 

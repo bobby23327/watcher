@@ -207,7 +207,8 @@ public partial class Ocean : MeshInstance3D, IEnvironmentPlayback, IDriftSea, IS
         _shoreQueryVersion++;
         _frame = new CoastFrame(new WorldXZ(new(pose.Origin.X, pose.Origin.Z)), new(east.X, east.Z));
         _pose = pose;
-        if (_hillRuntimeEnabled) RefreshHillFrame();
+        if (_hillRuntimeEnabled || _voyageEnabled) RefreshHillFrame();
+        RefreshOffshoreFloatFrame();
         _water.SetShaderParameter("coast_from_world", pose.AffineInverse());
         _shelf?.SetShaderParameter("coast_from_world", pose.AffineInverse());
         if (_worldWind is Vector2 wind) ApplyLocalAirVelocity(wind);
@@ -385,6 +386,7 @@ public partial class Ocean : MeshInstance3D, IEnvironmentPlayback, IDriftSea, IS
         UpdateDisplacementFields((float)deltaSeconds, delta, waveSeconds);
         UpdateTide(deltaSeconds);
         UpdateSpecialWaves(waveSeconds);
+        UpdateOffshoreFloatMaterials();
         if (_voyageCoastActive) UpdateBackwash();
         UpdateSurfaceObservation(observer, delta, deltaSeconds);
     }

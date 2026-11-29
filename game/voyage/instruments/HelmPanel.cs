@@ -1,7 +1,7 @@
 using Godot;
 using System;
 
-internal enum HelmButton { Searchlight, Sounding, Bearing }
+internal enum HelmButton { Searchlight, Sounding, Bearing, Hydrophone }
 
 public partial class HelmPanel : Node3D
 {
@@ -11,17 +11,31 @@ public partial class HelmPanel : Node3D
     private const string ReleaseHint = "  ·  松开空格 返回驾驶";
     private static readonly Color LegendGlow = new(.49f,.78f,.67f);
     private static readonly Color FocusGlow = new(.91f,1f,.84f);
-    private readonly MeshInstance3D[] _caps = new MeshInstance3D[3];
-    private readonly MeshInstance3D[] _indicators = new MeshInstance3D[3];
-    private readonly Sprite3D[] _icons = new Sprite3D[3];
+    private static readonly HelmButton[] Keys = Enum.GetValues<HelmButton>();
+    private readonly MeshInstance3D[] _caps = new MeshInstance3D[Keys.Length];
+    private readonly MeshInstance3D[] _indicators = new MeshInstance3D[Keys.Length];
+    private readonly Sprite3D[] _icons = new Sprite3D[Keys.Length];
+    private MeshInstance3D _housingExtension;
+    private bool _offshoreInstrumentsVisible = true;
+    private bool _recoveredChartVisible;
     [Export] public SpotLight3D Searchlight { get; set; }
+    [Export] public HelmCompass Compass { get; set; }
+    [Export] public HydrophoneReel Hydrophone { get; set; }
+    [Export] public Node3D RecoveredNavigation { get; set; }
+    [Export] public SpotLight3D ChartLight { get; set; }
     internal event Action<HelmButton> Command;
     internal bool Powered => Searchlight.Visible;
+    internal bool HydrophoneDeployed => Hydrophone.Deployed;
 
     public override void _Ready()
     {
         ArgumentNullException.ThrowIfNull(Searchlight);
-        foreach (var key in Enum.GetValues<HelmButton>())
+        ArgumentNullException.ThrowIfNull(Compass);
+        ArgumentNullException.ThrowIfNull(Hydrophone);
+        ArgumentNullException.ThrowIfNull(RecoveredNavigation);
+        ArgumentNullException.ThrowIfNull(ChartLight);
+        _housingExtension = GetNode<MeshInstance3D>("HousingExtension");
+        foreach (var key in Keys)
         {
             _caps[(int)key] = GetNode<MeshInstance3D>($"{key}/Cap");
             _indicators[(int)key] = _caps[(int)key].GetNode<MeshInstance3D>("Power");
@@ -40,11 +54,13 @@ public partial class HelmPanel : Node3D
         var pose = GetGlobalTransformInterpolated();
         for (int i = 0; i < _caps.Length; i++)
         {
-            var center = new Vector3(0, KeyHeight((HelmButton)i), CapFace);
+            var key = (HelmButton)i;
+            if (key == HelmButton.Hydrophone && !_offshoreInstrumentsVisible) continue;
+            var center = new Vector3(0, KeyHeight(key), CapFace);
             if (!eye.IsPositionInFrustum(pose * center)) continue;
             float top = eye.UnprojectPosition(pose * (center + Vector3.Up * HalfKeyPitch)).Y;
             float bottom = eye.UnprojectPosition(pose * (center + Vector3.Down * HalfKeyPitch)).Y;
-            if (cursorY >= Mathf.Min(top,bottom) && cursorY < Mathf.Max(top,bottom)) return (HelmButton)i;
+            if (cursorY >= Mathf.Min(top,bottom) && cursorY < Mathf.Max(top,bottom)) return key;
         }
         return null;
     }
@@ -58,7 +74,7 @@ public partial class HelmPanel : Node3D
     internal void Depress(HelmButton key, float travel)
     {
         _caps[(int)key].Position = new(0,0,.025f - CapTravel * travel);
-        if (key != HelmButton.Searchlight) _indicators[(int)key].Visible = travel > .5f;
+        if (key is HelmButton.Sounding or HelmButton.Bearing) _indicators[(int)key].Visible = travel > .5f;
     }
 
     internal float PadHeight(float pressure) => CapFace - CapTravel * pressure;
@@ -70,9 +86,34 @@ public partial class HelmPanel : Node3D
             HelmButton.Searchlight => Powered ? "关闭远光灯" : "打开远光灯",
             HelmButton.Sounding => "发出测深脉冲",
             HelmButton.Bearing => "切换测向目标岛",
+            HelmButton.Hydrophone => HydrophoneDeployed ? "收回水听器" : "放下水听器",
             _ => throw new ArgumentOutOfRangeException(nameof(key)),
         };
         return showButtonHints ? "左键 " + action + ReleaseHint : action;
+    }
+
+    internal void SetHydrophoneDeployed(bool deployed)
+    {
+        Hydrophone.SetDeployed(deployed);
+        _indicators[(int)HelmButton.Hydrophone].Visible = deployed;
+    }
+
+    internal void SetRecoveredChartVisible(bool visible)
+    {
+        _recoveredChartVisible = visible;
+        RecoveredNavigation.Visible = visible && _offshoreInstrumentsVisible;
+    }
+
+    internal void SetOffshoreInstrumentsVisible(bool enabled)
+    {
+        _offshoreInstrumentsVisible = enabled;
+        Compass.Visible = enabled;
+        Compass.SetPhysicsProcess(enabled);
+        Hydrophone.Visible = enabled;
+        _caps[(int)HelmButton.Hydrophone].GetParent<Node3D>().Visible = enabled;
+        _housingExtension.Visible = enabled;
+        ChartLight.Visible = enabled;
+        SetRecoveredChartVisible(_recoveredChartVisible);
     }
 
     internal void Activate(HelmButton key)
