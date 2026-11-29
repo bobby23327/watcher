@@ -6,6 +6,9 @@ using System.Threading.Tasks;
 
 public partial class VoyageBuoysTest : WatchStartupTest
 {
+    private const float BeforeOldSwitch = 140f, BeyondOldSwitch = 180f;
+    private const float SamplingStep = 1f / FftSea.SnapshotHz;
+
     protected override async Task RunTest()
     {
         await OpenFromStartup();
@@ -21,6 +24,7 @@ public partial class VoyageBuoysTest : WatchStartupTest
             else
             {
                 CheckRingRebase(marks, layout);
+                CheckLodContinuity(marks, layout, voyage.Boat);
                 await CheckCollisions(marks, layout, voyage);
                 await CheckSignalCycles(marks, layout);
             }
@@ -71,6 +75,33 @@ public partial class VoyageBuoysTest : WatchStartupTest
         Require(shifted.Position.DistanceTo(before.Position - new Vector3(origin.X, 0f, origin.Y)) < 0.002f &&
             shifted.Velocity == before.Velocity, "Rebasing changed the chart anchor or introduced impulse in the ring.");
         marks.SetOrigin(Vector2.Zero);
+    }
+
+    private static void CheckLodContinuity(VoyageBuoys marks, VoyageBuoyLayout layout, SurveyBoat launch)
+    {
+        const float DistantView = 1200f;
+        foreach (var placement in layout.Placements.DistinctBy(mark => mark.Kind))
+        {
+            var body = marks.GetNode<AnimatableBody3D>("Buoy_" + placement.Label);
+            var meshPath = placement.Kind switch
+            {
+                VoyageBuoyKind.BellLight => "PaintedHull",
+                VoyageBuoyKind.WhistleSpar => "SparUpper/ShaftAndWhistle",
+                VoyageBuoyKind.MooringDrum => "PaintedDrum",
+                _ => throw new ArgumentOutOfRangeException()
+            };
+            var hull = body.GetNode<MeshInstance3D>(meshPath);
+            var lamp = (MeshInstance3D)body.FindChild("Lamp", owned: false);
+            var center = body.GlobalPosition;
+            marks.Step(SamplingStep, center + Vector3.Right * BeforeOldSwitch, launch, null, 0f);
+            var pose = body.GlobalTransform;
+            marks.Step(SamplingStep, center + Vector3.Right * BeyondOldSwitch, launch, null, 0f);
+            Require(body.GlobalTransform.IsEqualApprox(pose), $"{placement.Id} changed flotation pose at the old LOD boundary.");
+            marks.Step(SamplingStep, center + Vector3.Right * DistantView, launch, null, 0f);
+            Require(hull.IsVisibleInTree() && lamp.IsVisibleInTree(), $"{placement.Id} lost its hull or lantern silhouette.");
+            CheckModelScale(body);
+        }
+        GD.Print("All three buoy types retain their hulls, lanterns and scale across the former LOD boundary.");
     }
 
     private async Task CheckCollisions(VoyageBuoys marks, VoyageBuoyLayout layout, VoyageRuntime voyage)

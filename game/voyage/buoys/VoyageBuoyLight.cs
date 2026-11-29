@@ -16,7 +16,7 @@ internal sealed class VoyageBuoyLight
     private readonly OmniLight3D _spill;
     private float _fogDensity = -1f;
 
-    internal MeshInstance3D Glow { get; }
+    private MeshInstance3D Glow { get; }
 
     internal VoyageBuoyLight(AnimatableBody3D body, VoyageBuoyPlacement placement, float phaseFraction)
     {
@@ -35,14 +35,16 @@ internal sealed class VoyageBuoyLight
         _spill = new OmniLight3D
         {
             Name = "NavigationSpill", Position = lens.Position, Visible = false, LightColor = _flash.Color,
-            LightEnergy = 0.65f, OmniRange = 2.8f * VoyageBuoyPlacement.ModelScale, OmniAttenuation = 1.7f
+            LightEnergy = 0.65f, OmniRange = 2.8f * VoyageBuoyPlacement.ModelScale, OmniAttenuation = 1.7f,
+            DistanceFadeEnabled = true, DistanceFadeBegin = VoyageBuoyVisuals.DetailFadeStart,
+            DistanceFadeLength = VoyageBuoyVisuals.DetailFadeEnd - VoyageBuoyVisuals.DetailFadeStart
         };
         var mount = lens.GetParent<Node3D>();
         mount.AddChild(Glow);
         mount.AddChild(_spill);
     }
 
-    internal void Present(double time, bool detailed, float fogDensity)
+    internal void Present(double time, float fogDensity)
     {
         double cycle = (time + _phase) % _flash.Period;
         int pulse = (int)(cycle / FlashSpacing);
@@ -51,9 +53,8 @@ internal sealed class VoyageBuoyLight
         {
             Glow.Visible = lit;
             _optic.EmissionEnabled = lit;
+            _spill.Visible = lit;
         }
-        bool lightNearby = lit && detailed;
-        if (_spill.Visible != lightNearby) _spill.Visible = lightNearby;
         if (lit && _fogDensity != fogDensity)
         {
             _fogDensity = fogDensity;

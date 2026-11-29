@@ -2,6 +2,7 @@ extends SceneTree
 
 const SCRATCH := "res://.godot/buoy-bake/"
 const OUTPUT := "res://world/voyage/marks/models/meshes/"
+const LOD_NORMAL_MERGE_DEGREES := 25.0
 
 
 func _initialize() -> void:
@@ -51,8 +52,7 @@ func make_texture(path: String, sizes: Dictionary) -> Texture2D:
 
 
 func make_mesh(mesh_name: String, surfaces: Dictionary, materials: Dictionary) -> ArrayMesh:
-	var mesh := ArrayMesh.new()
-	mesh.resource_name = mesh_name
+	var source_mesh := ImporterMesh.new()
 	for finish: String in surfaces:
 		var source: Dictionary = surfaces[finish]
 		var arrays := []
@@ -61,10 +61,10 @@ func make_mesh(mesh_name: String, surfaces: Dictionary, materials: Dictionary) -
 		arrays[Mesh.ARRAY_NORMAL] = vectors_3(source.n)
 		arrays[Mesh.ARRAY_TEX_UV] = vectors_2(source.uv)
 		arrays[Mesh.ARRAY_INDEX] = clockwise(source.i)
-		var index := mesh.get_surface_count()
-		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-		mesh.surface_set_name(index, finish)
-		mesh.surface_set_material(index, materials[finish])
+		source_mesh.add_surface(Mesh.PRIMITIVE_TRIANGLES, arrays, [], {}, materials[finish], finish)
+	source_mesh.generate_lods(LOD_NORMAL_MERGE_DEGREES, 0.0, [])
+	var mesh := source_mesh.get_mesh()
+	mesh.resource_name = mesh_name
 	return mesh
 
 

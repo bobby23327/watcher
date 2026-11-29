@@ -17,6 +17,7 @@ internal sealed class VoyageBuoyChain
         for (int index = 0; index < _links.Length; index++)
         {
             var mesh = new MeshInstance3D { Mesh = link, MaterialOverride = steel, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
+            VoyageBuoyVisuals.FadeSmallDetail(mesh);
             _root.AddChild(mesh);
             _links[index] = mesh;
         }

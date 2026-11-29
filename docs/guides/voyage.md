@@ -36,7 +36,9 @@ WATCH 至 Kittiwake、WATCH 至 LEGACY 各有一条往返航线，出海口共�
 
 工作艇或玩家进入浮标 **65 米**内时启用碰撞，离开 **80 米**后释放。排水壳、钟塔支腿与灯壳、气笛标桅杆、系泊筒护舷和顶环随同一四点采样姿态移动，系泊期间保持碰撞。浮标与船一起跨原点迁移。[运行时](../../game/voyage/buoys/VoyageBuoys.cs) · [挠钩和系泊](../../game/voyage/VoyageRuntime.BuoyMooring.cs)
 
-远景简化剪影仍显示周期闪灯。镜头距离和投影决定光晕尺寸，远处保留可辨认的光点。光点随雾量衰减，岛体与浪峰仍可遮挡。近处的镜片发光同时照亮周围少量部件。闪灯和声源分别按环境时钟和各自的有效距离更新。[灯质](../../game/voyage/buoys/VoyageBuoyLight.cs) · [远距光晕](../../game/voyage/buoys/buoy_signal.gdshader)
+远近共用浮体、塔架、护舷和灯座的模型。渲染器按屏幕上的大小选择烘焙网格的减面层级，编号牌、藤壶和链条在约 **125–175 米**渐隐。离开 **200 米**和主声源范围中的较大者后，浮态再经过 **160 米**逐渐回到锚位的静止姿态。[网格烘焙](../../world/voyage/marks/models/authoring/pack_buoys.gd)
+
+镜头距离和投影决定光晕尺寸，远处保留可辨认的周期闪灯。光点随雾量衰减，岛体与浪峰仍可遮挡。近处的镜片发光同时照亮周围少量部件。闪灯和声源分别按环境时钟和各自的有效距离更新。[灯质](../../game/voyage/buoys/VoyageBuoyLight.cs) · [远距光晕](../../game/voyage/buoys/buoy_signal.gdshader)
 
 ```powershell
 & .\tools\godot.ps1 --headless --script res://world/voyage/authoring/BakeNorthReachBuoys.cs

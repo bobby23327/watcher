@@ -6,12 +6,10 @@ using System.Linq;
 internal sealed partial class VoyageBuoyVisuals
 {
     private const float WeakCurrent = 0.045f;
+    internal const float DetailFadeStart = 125f;
+    internal const float DetailFadeEnd = 175f;
     private static readonly Color Steel = new(0.10f, 0.13f, 0.13f);
-    private static readonly Color Brass = new(0.45f, 0.33f, 0.18f);
-    private static readonly Color Oxide = new(0.37f, 0.16f, 0.075f);
     private readonly VoyageBuoyPlacement _placement;
-    private readonly MeshInstance3D[] _details;
-    private readonly Node3D _proxy;
     private readonly Node3D _flowVane;
     private readonly Node3D _lockerLid;
     private readonly Node3D _clapper;
@@ -19,7 +17,6 @@ internal sealed partial class VoyageBuoyVisuals
     private readonly VoyageBuoyLight _light;
     private readonly float _list;
     private readonly float _draft;
-    private bool? _wasDetailed;
 
     internal VoyageBuoyVisuals(AnimatableBody3D body, VoyageBuoyPlacement placement)
     {
@@ -33,22 +30,17 @@ internal sealed partial class VoyageBuoyVisuals
         else _lockerLid = body.GetNode<Node3D>("LockerLid");
         ApplyVariation(body, random);
         _light = new VoyageBuoyLight(body, placement, flashOffset);
-        _details = ModelMeshes(body).Where(mesh => mesh != _light.Glow).ToArray();
         _chain = new VoyageBuoyChain(body);
-        _proxy = CreateProxy(placement);
-        body.AddChild(_proxy);
-        SetDetail(false);
     }
 
-    internal void SetDetail(bool detailed)
+    internal static void FadeSmallDetail(GeometryInstance3D detail)
     {
-        if (_wasDetailed == detailed) return;
-        foreach (var detail in _details) detail.Visible = detailed;
-        _proxy.Visible = !detailed;
-        _wasDetailed = detailed;
+        detail.VisibilityRangeEnd = (DetailFadeStart + DetailFadeEnd) * 0.5f;
+        detail.VisibilityRangeEndMargin = (DetailFadeEnd - DetailFadeStart) * 0.5f;
+        detail.VisibilityRangeFadeMode = GeometryInstance3D.VisibilityRangeFadeModeEnum.Self;
     }
 
-    internal void PresentLight(double time, float fogDensity) => _light.Present(time, _wasDetailed == true, fogDensity);
+    internal void PresentLight(double time, float fogDensity) => _light.Present(time, fogDensity);
 
     internal Transform3D Trim(Transform3D pose) => new(pose.Basis * new Basis(Vector3.Back, _list),
         pose.Origin + Vector3.Up * _draft);
@@ -248,12 +240,15 @@ internal sealed partial class VoyageBuoyVisuals
                 Position = new(0, height, radius * side), Rotation = new(0, side < 0 ? Mathf.Pi : 0f, 0),
                 Mesh = plate, MaterialOverride = enamel, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
             };
+            FadeSmallDetail(panel);
             body.AddChild(panel);
-            panel.AddChild(new Label3D
+            var label = new Label3D
             {
                 Text = text, Position = new(0, 0, size.Z * 0.5f + 0.002f), PixelSize = scale, FontSize = 38, OutlineSize = 0,
-                Modulate = new Color(0.87f, 0.83f, 0.70f), Shaded = true, VisibilityRangeEnd = 125f
-            });
+                Modulate = new Color(0.87f, 0.83f, 0.70f), Shaded = true
+            };
+            FadeSmallDetail(label);
+            panel.AddChild(label);
         }
     }
 
@@ -271,50 +266,16 @@ internal sealed partial class VoyageBuoyVisuals
             float yaw = Pick(random, 0f, Mathf.Tau);
             bool frond = index % 3 == 0;
             var scale = frond ? new Vector3(0.03f, Pick(random, 0.10f, 0.21f), 0.017f) : new Vector3(0.041f, 0.018f, 0.033f);
-            body.AddChild(new MeshInstance3D
+            var detail = new MeshInstance3D
             {
                 Mesh = frond ? leaf : shell, MaterialOverride = frond ? weed : shells, Scale = scale,
                 Position = new(Mathf.Sin(yaw) * radius, Pick(random, -0.16f, 0.09f), Mathf.Cos(yaw) * radius),
                 Rotation = new(frond ? 0f : Mathf.Pi / 2f, yaw, frond ? Pick(random, -0.65f, 0.65f) : 0f),
                 CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
-            });
+            };
+            FadeSmallDetail(detail);
+            body.AddChild(detail);
         }
-    }
-
-    private static Node3D CreateProxy(VoyageBuoyPlacement placement)
-    {
-        var root = new Node3D { Name = "DistantSilhouette" };
-        switch (placement.Kind)
-        {
-            case VoyageBuoyKind.BellLight:
-                AddCylinder(root, new(0, 0.08f, 0), 0.52f, 1.13f, 0.95f, placement.SignalColor.Darkened(0.21f));
-                AddCylinder(root, new(0, 1.47f, 0), 2.25f, 0.16f, 0.48f, Steel);
-                AddCylinder(root, new(0, 1.83f, 0), 0.54f, 0.31f, 0.46f, Brass);
-                break;
-            case VoyageBuoyKind.WhistleSpar:
-                AddCylinder(root, new(0, 1.46f, 0), 3.08f, 0.17f, 0.29f, Steel);
-                AddCylinder(root, new(0, 1.77f, 0), 0.47f, 0.20f, 0.23f, new Color(0.72f, 0.55f, 0.16f));
-                break;
-            case VoyageBuoyKind.MooringDrum:
-                AddCylinder(root, new(0, 0.19f, 0), 0.62f, 1.55f, 1.6f, Steel);
-                AddCylinder(root, new(0, 0.55f, 0), 0.17f, 1.24f, 1.30f, Oxide);
-                AddCylinder(root, new(0, 0.84f, 0), 0.28f, 0.17f, 0.18f, new Color(0.53f, 0.12f, 0.09f));
-                break;
-            default:
-                throw new ArgumentOutOfRangeException(nameof(placement));
-        }
-        return root;
-    }
-
-    private static void AddCylinder(Node3D root, Vector3 position, float height, float top, float bottom, Color color)
-    {
-        root.AddChild(new MeshInstance3D
-        {
-            Position = position,
-            Mesh = new CylinderMesh { Height = height, TopRadius = top, BottomRadius = bottom, RadialSegments = 8, Rings = 1 },
-            MaterialOverride = new StandardMaterial3D { AlbedoColor = color, Roughness = 0.85f },
-            CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
-        });
     }
 
     private static float Pick(Random random, float minimum, float maximum) => Mathf.Lerp(minimum, maximum, random.NextSingle());

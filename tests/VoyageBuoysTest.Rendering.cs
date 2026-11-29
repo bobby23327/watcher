@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 public partial class VoyageBuoysTest
 {
     private const float SignalDistance = 2000f;
+    private const uint LodTestLayer = 1u << 16;
 
     private async Task CheckRenderedSignals(VoyageBuoys marks, VoyageBuoyLayout layout)
     {
@@ -27,12 +28,106 @@ public partial class VoyageBuoysTest
             foreach (double hour in new[] { 12d, 23d })
             foreach (var mark in layout.Placements.DistinctBy(placement => placement.Kind))
                 await CheckRenderedSignal(camera, marks, mark, hour, directory);
+
+            Game.Voyage.SetPhysicsProcess(false);
+            IsolateLodGeometry(camera);
+            foreach (var mark in layout.Placements.DistinctBy(placement => placement.Kind))
+                await CheckRenderedLodPair(camera, marks, mark, directory);
         }
         finally
         {
+            Game.Voyage.SetPhysicsProcess(true);
             Player.Lens.MakeCurrent();
             camera.QueueFree();
         }
+    }
+
+    private static void IsolateLodGeometry(Camera3D camera)
+    {
+        camera.CullMask = LodTestLayer;
+        camera.Compositor = null;
+        camera.Environment = new Godot.Environment
+        {
+            BackgroundMode = Godot.Environment.BGMode.Color, BackgroundColor = new Color("#4b535d"),
+            AmbientLightSource = Godot.Environment.AmbientSource.Color,
+            AmbientLightColor = Colors.White, AmbientLightEnergy = 0.8f
+        };
+    }
+
+    private async Task CheckRenderedLodPair(Camera3D camera, VoyageBuoys marks, VoyageBuoyPlacement mark, string directory)
+    {
+        var (_, period) = ExpectedCycle(mark);
+        double offset = new Random(mark.VariantSeed).NextSingle() * period;
+        Station.Clock.RestoreVoyageClock(12d, 1.8d * period - offset);
+        var body = marks.GetNode<AnimatableBody3D>("Buoy_" + mark.Label);
+        var parts = body.FindChildren("*", "MeshInstance3D", recursive: true, owned: false).OfType<MeshInstance3D>()
+            .Where(mesh => mesh.VisibilityRangeEnd == 0f && mesh.Name != "NavigationGlow")
+            .Select(mesh => (Mesh: mesh, Layers: mesh.Layers, Material: mesh.MaterialOverride)).ToArray();
+        using var matte = new StandardMaterial3D { ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded, DisableFog = true };
+        try
+        {
+            foreach (var item in parts)
+            {
+                item.Mesh.Layers = LodTestLayer;
+                item.Mesh.MaterialOverride = matte;
+            }
+            await CompareLodFrames(camera, marks, body, mark.Id, directory);
+        }
+        finally
+        {
+            foreach (var item in parts)
+            {
+                item.Mesh.Layers = item.Layers;
+                item.Mesh.MaterialOverride = item.Material;
+            }
+        }
+    }
+
+    private async Task CompareLodFrames(Camera3D camera, VoyageBuoys marks, AnimatableBody3D body, string id, string directory)
+    {
+        var center = body.GlobalPosition;
+        var near = center + Vector3.Right * BeforeOldSwitch;
+        var far = center + Vector3.Right * BeyondOldSwitch;
+        var focus = center + Vector3.Up * 3.5f;
+        camera.GlobalPosition = near with { Y = Station.Ocean.Sea.TideLevel + 1.8f };
+        camera.LookAt(focus);
+
+        // The headless test checks flotation. Keep its transform fixed here to measure geometry alone.
+        var launch = Game.Voyage.Boat;
+        marks.Step(SamplingStep, near, launch, null, 0f);
+        var pose = body.GlobalTransform;
+        body.ResetPhysicsInterpolation();
+        await WaitForRender();
+        using var before = Root.GetTexture().GetImage();
+        marks.Step(SamplingStep, far, launch, null, 0f);
+        body.GlobalTransform = pose;
+        body.ResetPhysicsInterpolation();
+        await WaitForRender();
+        using var after = Root.GetTexture().GetImage();
+
+        var pixel = camera.UnprojectPosition(focus) / Root.GetVisibleRect().Size * (Vector2)before.GetSize();
+        CheckLodSilhouette(before, after, pixel, id, directory);
+    }
+
+    private static void CheckLodSilhouette(Image before, Image after, Vector2 center, string id, string directory)
+    {
+        const float SilhouetteLuminance = 0.3f;
+        const int SampleRadius = 18;
+        int x = Mathf.RoundToInt(center.X);
+        int y = Mathf.RoundToInt(center.Y);
+        int visible = 0, changes = 0;
+        for (int i = x - SampleRadius; i <= x + SampleRadius; i++)
+        for (int j = y - SampleRadius; j <= y + SampleRadius; j++)
+        {
+            bool a = before.GetPixel(i, j).Luminance >= SilhouetteLuminance;
+            bool b = after.GetPixel(i, j).Luminance >= SilhouetteLuminance;
+            if (a) visible++;
+            if (a != b) changes++;
+        }
+        Require(before.SavePng(Path.Combine(directory, $"{id}-lod-before.png")) == Error.Ok, "Cannot capture buoy approach frame.");
+        Require(after.SavePng(Path.Combine(directory, $"{id}-lod-after.png")) == Error.Ok, "Cannot capture buoy departure frame.");
+        Require(visible >= 12 && changes <= 8, $"{id} covered {visible} pixels and changed {changes} across the old LOD boundary.");
+        GD.Print($"{id}: silhouette covers {visible} pixels, {changes} changed across {BeforeOldSwitch}–{BeyondOldSwitch} m in the fixed view.");
     }
 
     private async Task CheckRenderedSignal(Camera3D camera, VoyageBuoys marks, VoyageBuoyPlacement mark,
