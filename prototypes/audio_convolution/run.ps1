@@ -6,7 +6,8 @@ param(
     [string] $NinjaExecutable = 'ninja',
     [ValidateSet('Dummy', 'WASAPI')]
     [string] $AudioDriver = 'Dummy',
-    [string] $ReleaseTemplate = ''
+    [string] $ReleaseTemplate = '',
+    [switch] $ProcessLoopback
 )
 
 Set-StrictMode -Version Latest
@@ -19,6 +20,9 @@ $bindingSource = (Resolve-Path -LiteralPath $GodotCppSource).Path
 $ninja = (Get-Command -CommandType Application $NinjaExecutable).Source
 if ($PythonExecutable) { $PythonExecutable = (Resolve-Path -LiteralPath $PythonExecutable).Path }
 if ($ReleaseTemplate) { $ReleaseTemplate = (Resolve-Path -LiteralPath $ReleaseTemplate).Path }
+if ($ProcessLoopback -and ($AudioDriver -ne 'WASAPI' -or !$ReleaseTemplate)) {
+    throw '-ProcessLoopback requires -AudioDriver WASAPI and -ReleaseTemplate.'
+}
 
 function Invoke-Checked([string] $Operation, [scriptblock] $Run) {
     & $Run
@@ -42,9 +46,11 @@ function Set-ReleaseTemplate([string] $Preset, [string] $Template) {
 }
 
 function Build-Probe([string] $At, [string] $Api, [string] $Logs) {
+    $loopbackBuild = if ($ProcessLoopback) { 'ON' } else { 'OFF' }
     $arguments = @(
         '-S', $PSScriptRoot, '-B', $At, '-G', 'Ninja',
         '-DCMAKE_BUILD_TYPE=Release', "-DCMAKE_MAKE_PROGRAM=$ninja",
+        "-DWATCHER_WASAPI_LOOPBACK=$loopbackBuild",
         "-DWATCHER_GODOT_CPP=$bindingSource", "-DGODOTCPP_CUSTOM_API_FILE=$Api"
     )
     if ($PythonExecutable) {
@@ -79,6 +85,26 @@ function Get-MixerArguments([string] $Output) {
         '--log-file', (Join-Path $Output 'engine.log'), '--', '--evidence', $Output)
 }
 
+function Invoke-LoopbackProbe([string] $Exe, [string[]] $Arguments, [string] $Output) {
+    $collector = Join-Path $build 'wasapi_loopback.exe'
+    if (!(Test-Path -LiteralPath $collector)) {
+        throw "Missing WASAPI recorder at $collector."
+    }
+    $quoted = $Arguments | ForEach-Object { '"' + $_ + '"' }
+    $probe = Start-Process -FilePath $Exe -ArgumentList $quoted -WindowStyle Hidden -PassThru
+    try {
+        Invoke-Checked 'Record the exported process with WASAPI loopback' {
+            & $collector $probe.Id (Join-Path $Output 'loopback.wav') |
+                Tee-Object -FilePath (Join-Path $Output 'loopback.json')
+        }
+        if (!$probe.WaitForExit(1000) -or $probe.ExitCode -ne 0) {
+            throw 'The exported probe failed during WASAPI loopback.'
+        }
+    } finally {
+        $probe.Dispose()
+    }
+}
+
 function Invoke-ExportedProbe([string] $Output) {
     Set-ReleaseTemplate 'export_presets.cfg' $ReleaseTemplate
     [void][IO.Directory]::CreateDirectory($Output)
@@ -87,8 +113,12 @@ function Invoke-ExportedProbe([string] $Output) {
         & $godot --headless --export-release 'Windows Audio Convolution' $exe
     }
     $arguments = Get-MixerArguments $Output
-    Invoke-Checked 'Run exported Windows probe' {
-        & $exe @arguments | Tee-Object -FilePath (Join-Path $Output 'mixer.log')
+    if ($ProcessLoopback) {
+        Invoke-LoopbackProbe $exe $arguments $Output
+    } else {
+        Invoke-Checked 'Run exported Windows probe' {
+            & $exe @arguments | Tee-Object -FilePath (Join-Path $Output 'mixer.log')
+        }
     }
     Confirm-Evidence $Output
 }

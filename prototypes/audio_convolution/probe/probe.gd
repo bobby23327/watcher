@@ -6,6 +6,9 @@ const PULSE_FRAMES := 4 * BLOCK_SIZE
 const FIRST_REFLECTION := BLOCK_SIZE + 288
 const CALLBACK_BUDGET_US := 1500
 const SILENT_THRESHOLD := 0.005
+const TONE_PERIOD_FRAMES := 64
+const BEFORE_STALL_SECONDS := 1.0
+const STALL_MSEC := 50
 const NATIVE_EFFECT := &"WatcherRoomConvolution"
 const PROBE_BUS := &"ConvolutionProbe"
 const TEST_SECONDS := 4.5
@@ -23,13 +26,13 @@ func _run() -> void:
 	AudioServer.set_bus_volume_db(0, MONITOR_LEVEL_DB)
 	if not _prepare_output():
 		return
-	var impulse := await _capture(_native(), _pulse(false), 0.8)
+	var impulse := await _capture(_native(), _test_signal(false), 0.8)
 	if not _verify_impulse(impulse.pcm) or not _write_pcm("native_impulse.wav", impulse.pcm):
 		return
 	if not await _compare_footsteps():
 		return
 	var check_stall := AudioServer.get_driver_name() == "WASAPI"
-	var stress := await _capture(_native(), _pulse(true), TEST_SECONDS, check_stall)
+	var stress := await _capture(_native(), _test_signal(true), TEST_SECONDS, check_stall)
 	var verified := _verify_benchmark(stress) and (not check_stall or _verify_stall(stress))
 	if not _write_stats(stress, check_stall, verified) or not verified:
 		return
@@ -74,11 +77,12 @@ func _capture(effect: AudioEffect, source: AudioStreamWAV, duration: float, stal
 	var stall_begin := 0
 	var stall_end := 0
 	if stall:
-		await get_tree().create_timer(0.25).timeout
+		await get_tree().create_timer(BEFORE_STALL_SECONDS).timeout
 		stall_begin = recorder.get_pushed_frames() - start_frame
-		OS.delay_msec(50)
+		OS.delay_msec(STALL_MSEC)
 		stall_end = recorder.get_pushed_frames() - start_frame
-	await get_tree().create_timer(duration - 0.30 if stall else duration).timeout
+	var elapsed := BEFORE_STALL_SECONDS + STALL_MSEC / 1000.0 if stall else 0.0
+	await get_tree().create_timer(duration - elapsed).timeout
 	var pcm := recorder.get_buffer(recorder.get_frames_available())
 	var timings: Dictionary = instance.call("timing_snapshot") if instance.has_method("timing_snapshot") else {}
 	player.stop()
@@ -95,16 +99,18 @@ func _add_probe_bus(effect: AudioEffect) -> int:
 	AudioServer.add_bus_effect(bus, effect)
 	return bus
 
-func _pulse(held: bool) -> AudioStreamWAV:
+func _test_signal(held: bool) -> AudioStreamWAV:
 	var stream := AudioStreamWAV.new()
 	var data := PackedByteArray()
 	data.resize(PULSE_FRAMES * 2)
-	data.encode_s16(0, 16_384)
 	if held:
-		for offset in range(2, data.size(), 2):
-			data.encode_s16(offset, 16_384)
+		for frame in PULSE_FRAMES:
+			var phase := TAU * float(frame % TONE_PERIOD_FRAMES) / TONE_PERIOD_FRAMES
+			data.encode_s16(frame * 2, roundi(16_384 * sin(phase)))
 		stream.loop_mode = AudioStreamWAV.LOOP_FORWARD
 		stream.loop_end = PULSE_FRAMES
+	else:
+		data.encode_s16(0, 16_384)
 	stream.format = AudioStreamWAV.FORMAT_16_BITS
 	stream.mix_rate = SAMPLE_RATE
 	stream.data = data
@@ -139,8 +145,12 @@ func _verify_stall(take: Dictionary) -> bool:
 	if take.dropped != 0 or start <= 0 or end - start < 3 * BLOCK_SIZE or end > pcm.size():
 		return _fail("Incomplete 50 ms stall capture. Frames %d–%d of %d, discarded %d." %
 			[start, end, pcm.size(), take.dropped])
-	for i in range(start, end):
-		if absf(pcm[i].x) < SILENT_THRESHOLD or absf(pcm[i].y) < SILENT_THRESHOLD:
+	var minimum := SILENT_THRESHOLD * TONE_PERIOD_FRAMES
+	for i in range(start, end - TONE_PERIOD_FRAMES + 1, TONE_PERIOD_FRAMES):
+		var magnitude_sum := Vector2.ZERO
+		for frame in range(i, i + TONE_PERIOD_FRAMES):
+			magnitude_sum += pcm[frame].abs()
+		if magnitude_sum.x < minimum or magnitude_sum.y < minimum:
 			return _fail("Missing continuous probe signal during the main-thread stall.")
 	return true
 
@@ -173,7 +183,7 @@ func _write_stats(take: Dictionary, stall_tested: bool, verified: bool) -> bool:
 	var report := {
 		"engine": Engine.get_version_info().string, "driver": AudioServer.get_driver_name(),
 		"mix_rate": AudioServer.get_mix_rate(), "convolution_hop": BLOCK_SIZE,
-		"stall_ms": 50 if stall_tested else 0, "stall_frames": take.stall_end - take.stall_begin,
+		"stall_ms": STALL_MSEC if stall_tested else 0, "stall_frames": take.stall_end - take.stall_begin,
 		"stall_tested": stall_tested, "verified": verified, "discarded_frames": take.dropped,
 		"native_callback": take.timings,
 	}
