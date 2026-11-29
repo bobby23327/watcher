@@ -83,19 +83,23 @@ internal sealed class KeeperArmSolver
 
     // The target is the socket on the palm. Everything up to the final bone writes is in chest space.
     internal void Solve(Transform3D palm, KeeperGrip grip, float radius, float thumbPress, float blend,
-        Vector3? usePad = null, float swimCup = 0, float shapeWeight = 1, bool followForearm = false)
+        Vector3? usePad = null, float swimCup = 0, float shapeWeight = 1, bool followForearm = false,
+        float wristLimit = Mathf.Pi)
     {
         var target = _rig.GetBoneGlobalPose(_chest).AffineInverse() * palm;
         var rotation = target.Basis.Orthonormalized();
         var offset = SocketOffset(_side, grip);
         GripOffset = GripOffset.IsEqualApprox(offset) ? offset : GripOffset.Lerp(offset, blend);
-        Vector3 requestedWrist = target.Origin - rotation * GripOffset;
-        Vector3 wrist = ConstrainReach(requestedWrist, out var axis, out float span);
-        float along = (_upperLength * _upperLength - _lowerLength * _lowerLength + span * span) / (2 * span);
-        float bend = Mathf.Sqrt(Mathf.Max(0, _upperLength * _upperLength - along * along));
-        Vector3 elbow = _shoulder + axis * along + BendDirection(axis, requestedWrist) * bend;
-        _forearmFollow = Mathf.Lerp(_forearmFollow, followForearm ? 1 : 0, blend);
         var hand = rotation.GetRotationQuaternion();
+        var (elbow, wrist, pole) = PlaceWrist(target.Origin, hand);
+        var limited = LimitBend(hand, elbow.DirectionTo(wrist), wristLimit);
+        if (limited != hand)
+        {
+            // Keep the same elbow plane while moving the wrist around the grip.
+            (elbow, wrist, _) = PlaceWrist(target.Origin, limited, pole);
+            hand = LimitBend(limited, elbow.DirectionTo(wrist), wristLimit);
+        }
+        _forearmFollow = Mathf.Lerp(_forearmFollow, followForearm ? 1 : 0, blend);
         if (_forearmFollow > .0001f)
         {
             var align = new Quaternion(hand * Vector3.Forward, elbow.DirectionTo(wrist));
@@ -103,6 +107,25 @@ internal sealed class KeeperArmSolver
         }
         SetArmPose(elbow, wrist, hand);
         _fingers.Pose(grip, radius, thumbPress, blend, usePad, swimCup, shapeWeight);
+    }
+
+    private (Vector3 Elbow, Vector3 Wrist, Vector3 Pole) PlaceWrist(Vector3 palm, Quaternion hand, Vector3? pinnedPole = null)
+    {
+        var requested = palm - hand * GripOffset;
+        var wrist = ConstrainReach(requested, out var axis, out float span);
+        float along = (_upperLength * _upperLength - _lowerLength * _lowerLength + span * span) / (2 * span);
+        float bend = Mathf.Sqrt(Mathf.Max(0, _upperLength * _upperLength - along * along));
+        var pole = pinnedPole?.Slide(axis).Normalized() ?? BendDirection(axis, requested);
+        return (_shoulder + axis * along + pole * bend, wrist, pole);
+    }
+
+    private static Quaternion LimitBend(Quaternion hand, Vector3 along, float limit)
+    {
+        if (limit >= Mathf.Pi) return hand;
+        var forward = hand * Vector3.Forward;
+        float bend = forward.AngleTo(along);
+        return bend <= limit ? hand :
+            (Quaternion.Identity.Slerp(new Quaternion(forward, along), 1 - limit / bend) * hand).Normalized();
     }
 
     private Vector3 ConstrainReach(Vector3 wrist, out Vector3 axis, out float span)

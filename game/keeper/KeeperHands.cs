@@ -16,6 +16,7 @@ public partial class KeeperHands : Node
         public Carry Assigned, Held, Transfer;
         // A visibly empty hand can borrow from a hook while its quick-draw gear stays on its original mount.
         public readonly Stack<Carry> Parked = new();
+        public readonly KeeperRadioPlayback Radio = new();
         public Passage Passage;
         public float Progress;
         public bool Withdrawing, Stowed, Reserved;
@@ -145,13 +146,25 @@ public partial class KeeperHands : Node
     public void SetUsing(KeeperHand hand, bool pressed)
     {
         var slot = _slots[Slot(hand)];
-        // Once the hand has picked the tool up, its controls are usable during the lift.
-        var item = slot.Held?.Item;
-        if (item == null) return;
         bool use = pressed && slot.Wanted == slot.Held;
-        bool requestRadio = use && !item.IsUsing && item is MarineRadioItem;
-        item.Use(use, hand);
-        if (requestRadio) _audio?.PlayRadioSample(item);
+        if (slot.Held?.Item is MarineRadioItem radio)
+        {
+            slot.Radio.Request(radio, use);
+            return;
+        }
+        if (!pressed) slot.Radio.Request(null, false);
+        // Once the hand has picked the tool up, its controls are usable during the lift.
+        slot.Held?.Item.Use(use, hand);
+    }
+
+    internal KeeperRadioPose PresentRadio(KeeperHand hand, bool animate, bool ready, float delta)
+    {
+        var slot = _slots[Slot(hand)];
+        var radio = slot.Wanted == slot.Held ? slot.Held?.Item as MarineRadioItem : null;
+        bool transmitting = radio?.IsUsing == true;
+        var pose = slot.Radio.Advance(radio, hand, animate, ready, delta);
+        if (!transmitting && radio?.IsUsing == true) _audio?.PlayRadioSample(radio);
+        return pose;
     }
 
     public void SetImmersed(bool immersed)
@@ -255,7 +268,8 @@ public partial class KeeperHands : Node
     internal void AdvanceDynamics(Vector3 worldAcceleration, Vector3 worldWind, float delta) =>
         AdvanceDynamics(worldAcceleration, worldAcceleration, worldWind, delta);
 
-    internal void AdvanceDynamics(Vector3 leftAcceleration, Vector3 rightAcceleration, Vector3 worldWind, float delta)
+    internal void AdvanceDynamics(Vector3 leftAcceleration, Vector3 rightAcceleration, Vector3 worldWind, float delta,
+        Basis? leftBasis = null, Basis? rightBasis = null)
     {
         foreach (var item in _hookItems) item?.AdvanceDocked(delta);
         for (int i = 0; i < _slots.Length; i++)
@@ -265,8 +279,23 @@ public partial class KeeperHands : Node
                 slot.Assigned.Item.AdvanceDocked(delta);
             if (slot.Held == null) continue;
             float swingWeight = slot.Transfer == null ? 1 : 1 - Mathf.SmoothStep(0, 1, slot.Progress);
-            slot.Held.Item.Advance(slot.Socket.GetGlobalTransformInterpolated().Basis.Orthonormalized(),
+            var basis = (i == 0 ? leftBasis : rightBasis) ?? slot.Socket.GetGlobalTransformInterpolated().Basis;
+            slot.Held.Item.Advance(basis.Orthonormalized(),
                 i == 0 ? leftAcceleration : rightAcceleration, worldWind, swingWeight, delta);
         }
+    }
+
+    internal KeeperPalmPose SeatAnimatedGrip(KeeperHand hand, KeeperPalmPose pose)
+    {
+        var item = GetHeld(hand);
+        if (pose.Source != KeeperHandPoseSource.Carry || item == null) return pose;
+        if (!pose.FollowHeldSwing)
+            return pose with { Press = item.IsUsing ? item.ThumbPress : 0 };
+        // Keep the integral bail in the hand while the wrist follows the lantern's pendulum.
+        var grip = item.Grip(hand);
+        var palm = pose.Palm;
+        palm.Basis *= (item.Transform * grip).Basis;
+        item.Transform = grip.AffineInverse();
+        return pose with { Palm = palm };
     }
 }

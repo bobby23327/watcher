@@ -35,10 +35,10 @@ internal sealed class KeeperArmTrack
     }
 
     internal KeeperPalmPose Advance(KeeperHandMotion motion, KeeperHands hands, Transform3D toRig,
-        KeeperHandContact? contact, bool support, bool shield, float dt)
+        KeeperHandContact? contact, bool support, bool shield, float dt, Transform3D? patrolPalm = null)
     {
         var held = hands.GetHeld(_hand);
-        var pose = Intent(motion, held, toRig, contact, support, shield);
+        var pose = Intent(motion, held, toRig, contact, support, shield, patrolPalm);
         _reach = pose.Palm.Origin;
         if (pose.Source is KeeperHandPoseSource.Carry or KeeperHandPoseSource.Relaxed)
             pose = Tuck(pose, motion.Drop);
@@ -61,7 +61,7 @@ internal sealed class KeeperArmTrack
         SamplePivot(toRig.Basis.Transposed() * (palm.Origin - Vector3.Up * (SurveyWalker.EyeHeight-motion.Drop)), dt);
         _previous = pose.Source;
         _reset = false;
-        return pose with { Palm = palm, Source = Source };
+        return pose with { Palm = palm, Source = Source, FollowHeldSwing = pose.FollowHeldSwing && !moving };
     }
 
     // The carrier contributes acceleration at the eye. The changing world-space
@@ -80,15 +80,16 @@ internal sealed class KeeperArmTrack
     }
 
     private KeeperPalmPose Intent(KeeperHandMotion motion, HandheldItem held, Transform3D toRig,
-        KeeperHandContact? contact, bool support, bool shield)
+        KeeperHandContact? contact, bool support, bool shield, Transform3D? patrolPalm)
     {
         if (contact is { } c) return new(toRig * c.WorldPalm, c.Grip, c.Radius, c.Press,
             support ? KeeperHandPoseSource.Support : KeeperHandPoseSource.Device);
         if (motion.Swim.Water > .04f)
             return motion.Swim.Palm(_hand, SurveyWalker.EyeHeight - motion.Drop);
         if (held != null)
-            return new(motion.Carry(_hand, held), held.Profile.Grip, held.Profile.GripRadius, held.ThumbPress,
-                KeeperHandPoseSource.Carry, held.TryGetUsePoint(_hand, out var pad) ? pad : null);
+            return new(patrolPalm ?? motion.Carry(_hand, held), held.Profile.Grip, held.Profile.GripRadius, held.ThumbPress,
+                KeeperHandPoseSource.Carry, held.TryGetUsePoint(_hand, out var pad) ? pad : null,
+                FollowHeldSwing: patrolPalm.HasValue && held is HurricaneLanternItem);
         if (_surroundings.TryBrace(out var rail))
             return new(toRig * rail, KeeperGrip.Palm, Source: KeeperHandPoseSource.Brace);
         if (shield)

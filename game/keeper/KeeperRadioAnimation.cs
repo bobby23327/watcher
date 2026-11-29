@@ -4,9 +4,9 @@ internal static class KeeperRadioAnimation
 {
     internal const float Duration = 5.20f;
     private const float RaiseStart = .48f, AimArrival = 1.29f;
-    private const float TransmitStart = 1.38f, TransmitEnd = 2.58f;
-    private const float LowerStart = 2.76f, ListenArrival = 3.35f;
-    private const float RecoverStart = 3.95f, RecoverEnd = 4.78f;
+    internal const float TransmitStart = 1.38f, TransmitEnd = 2.58f, LowerStart = 2.76f;
+    private const float ListenArrival = 3.35f, RecoverStart = 3.95f;
+    internal const float RecoverEnd = 4.78f;
 
     // The grille sits below the lips and the antenna rolls outward to clear the brim.
     private static readonly Vector3 AimPosition = new(-.211f, 1.434f, -.146f);

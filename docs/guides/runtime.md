@@ -37,6 +37,10 @@
 
 #### 手持物品
 
+常规陆上站立时，按住对讲机所在手的使用键可抬机发话。停步收脚后抬到嘴侧，再压下发射键。松键立即结束发射，手臂随后放低，经聆听姿势回到持物待机。左手默认用鼠标左键或手柄 LT，换手后对应鼠标右键或 RT。[陆上动作](../../game/keeper/KeeperPatrolAnimation.cs) · [抬机时序](../../game/keeper/KeeperRadioPlayback.cs)
+
+待机、起步、巡走和停步使用同一组姿势。步长根据玩家的实际速度和地面高度调整。承重时靴底固定在碰撞面上，停步后以短步收拢双脚。提灯沿着手腕摆动，握点留在插槽中。[脚底接触](../../game/keeper/KeeperGroundSteps.cs) · [正式泊道回归](../../tests/KeeperPatrolAnimationTest.cs)
+
 默认左手持海事对讲机，右手提防风灯。按键盘 `X` 换手，`1`、`2` 分别在左、右手与挂具之间取放。手柄对应十字键上、左、右。鼠标左、右键或手柄 LT、RT 使用对应手中的物品。按住对讲机时拇指压下发射键、指示灯变红，松开恢复待机。提灯按一下切换点亮状态。入水时两件装备回到胸夹和腰挂，出水后恢复此前的持物偏好和灯的开关状态。[手槽](../../game/keeper/KeeperHands.cs) · [对讲机](../../game/keeper/items/marine_radio.tscn) · [防风灯](../../game/keeper/items/hurricane_lantern.tscn)
 
 掌舵时，左手随轮缘上同一个点转过左右满舵并回正，右手握油门。按住对应手的使用键并水平或纵向拖动鼠标、拨右摇杆，可以直接操作舵或油门。工位支持原有的 B 点按检测，也可在够到操纵件时按住 B 拖动，跨过机械卡点。推门和单人工位只占操作手。空手遇到阵风或倾斜甲板时会沿近侧墙栏支撑，迎风暴雨时可抬袖遮面。[设备接触](../../game/PatrolPlayer.HandContacts.cs) · [舵轮握点](../../game/voyage/boat/BoatFeedback.cs) · [环境探测](../../game/keeper/KeeperHandSurroundings.cs)

@@ -42,6 +42,9 @@ internal static class FootContacts
         return false;
     }
 
+    internal static bool TryPlant(CharacterBody3D body, Vector3 sole, out FootContact contact) =>
+        TryRay(body, sole, out contact) && IsFloor(body, contact.Normal);
+
     private static bool TryRay(CharacterBody3D body, Vector3 feet, out FootContact contact)
     {
         var up = body.UpDirection;

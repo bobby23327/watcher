@@ -97,18 +97,19 @@ internal sealed class KeeperHandMotion
         Swing = -Mathf.Cos(Stride) * Amplitude;
     }
 
-    internal Transform3D Carry(KeeperHand hand, HandheldItem item)
+    internal Transform3D Carry(KeeperHand hand, HandheldItem item, bool swing = true)
     {
         float side = hand == KeeperHand.Left ? -1 : 1;
+        float cadence = swing ? Swing : 0;
         var wind = _localWind.LimitLength(28) * (.0010f + .035f*item.Profile.WindDrag);
         var jitter = _tremor * new Vector3(.0023f*Mathf.Sin(48.3f*_time+side), .0029f*Mathf.Sin(54f*_time+side), 0);
         var inertia = (-.0028f*_localAcceleration).LimitLength(.045f);
         var mount = item.Profile.CarryOffsetFromEye;
         var position = new Vector3(side * mount.X - .18f*_lag,
             SurveyWalker.EyeHeight + mount.Y + .13f*Aim - Drop, mount.Z);
-        position += new Vector3(.013f*Swing, .006f*Breath - _impact - side*.025f*Swing,
-            side*.039f*Swing - .012f*Amplitude);
-        var angles = new Vector3(.12f + .31f*Aim - side*.085f*Swing, _lag - side*.10f, side*.028f);
+        position += new Vector3(.013f*cadence, .006f*Breath - _impact - side*.025f*cadence,
+            side*.039f*cadence - .012f*(swing ? Amplitude : 0));
+        var angles = new Vector3(.12f + .31f*Aim - side*.085f*cadence, _lag - side*.10f, side*.028f);
         var wrist = Basis.FromEuler(angles) * item.CarryBasis(hand);
         var gust = Curl(_flowPhase + position) * (.00021f * _localWind.Length());
         return new(wrist, position + wind + jitter + inertia + gust);

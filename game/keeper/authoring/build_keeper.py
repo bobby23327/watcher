@@ -1,6 +1,6 @@
 """Bake the keeper facing -Z with relaxed hands."""
 from math import cos, sin, tau
-from keeper_glove import build_glove
+from keeper_glove import build_glove, smooth
 from keeper_mesh import (ROOT, KeeperFile, add, case, circle_loft, cord, cross, dot,
                          finish, mix, scale, soften, stitch, stud, sub, sweep, tailored_sweep, unit)
 
@@ -145,6 +145,31 @@ def sleeve_seams(b,c,fore,side_sign):
         sweep(UNIFORM,seam,[(.001+.0025*sin(i/16*tau*.5),.002) for i in range(17)],OIL,fore,flat,9)
 
 
+def fit_cuffs(mesh):
+    for side in ("L", "R"):
+        forearm = {mesh.ids[joint + side] for joint in ("Forearm", "ForearmTwist")}
+        elbow, wrist = (PIVOTS[joint + side] for joint in ("Forearm", "Hand"))
+        axis = sub(wrist, elbow)
+        inverse_length_squared = 1 / dot(axis, axis)
+        for i, point in enumerate(mesh.positions):
+            station = dot(sub(point, elbow), axis) * inverse_length_squared
+            # The cuff rim moves with the wrist. Spread the remaining bend over the sleeve.
+            follow = smooth(.61, .88, station)
+            if follow <= 0:
+                continue
+            old = [(j, w) for j, w in zip(mesh.joints[i], mesh.weights[i]) if w > 0]
+            flex = sum(w for j, w in old if j in forearm) * follow
+            if flex <= 0:
+                continue
+            fitted = [(j, w * (1-follow) if j in forearm else w) for j, w in old]
+            fitted = [(j, w) for j, w in fitted if w > 0]
+            fitted.append((mesh.ids["Hand" + side], flex))
+            if len(fitted) > 4:
+                raise ValueError(f"Cuff vertex {i} has more than four joint weights")
+            fitted += [(0, 0)] * (4-len(fitted))
+            mesh.joints[i], mesh.weights[i] = map(tuple, zip(*fitted))
+
+
 def hood():
     m = RIG.parts["SouWester"][0]
     profile = [(1.451,.045,.056,.132),(1.475,.058,.068,.121),(1.494,.059,.080,.108),
@@ -216,6 +241,7 @@ if __name__ == "__main__":
     for side,s in (("L",-1),("R",1)):
         leg(side,s)
         sleeve(side)
+    fit_cuffs(UNIFORM)
     for side in ("R", "L"):
         build_glove(GLOVES, side, PIVOTS["Forearm" + side], PIVOTS["Hand" + side])
     hood()

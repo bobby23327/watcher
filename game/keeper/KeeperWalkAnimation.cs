@@ -5,7 +5,7 @@ internal static class KeeperWalkAnimation
     internal const float Duration = 1.22f;
     internal const float Speed = .92f;
     private const float StrideLength = Speed * Duration;
-    private const float StanceEnd = .61f;
+    internal const float StanceEnd = .61f;
     private const float HeelRollEnd = .13f;
     private const float ToeRollStart = .43f;
     private const float HeelStrikePitch = .20f;
@@ -33,7 +33,7 @@ internal static class KeeperWalkAnimation
             Radio(radioCarry, stride, load, pelvisOffset), Lantern(lanternCarry, stride, load, pelvisOffset));
     }
 
-    private static KeeperMotionFoot Foot(float phase, float side)
+    internal static KeeperMotionFoot Foot(float phase, float side)
     {
         float z = StrideLength * phase - HeelStrikeReach;
         float x = -.018f * side;

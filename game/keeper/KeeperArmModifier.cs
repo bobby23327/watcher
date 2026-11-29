@@ -4,7 +4,7 @@ internal enum KeeperHandPoseSource { Carry, Relaxed, Swim, Shield, Brace, Suppor
 
 internal readonly record struct KeeperPalmPose(Transform3D Palm, KeeperGrip Grip, float Radius = .023f,
     float Press = 0, KeeperHandPoseSource Source = KeeperHandPoseSource.Relaxed, Vector3? UsePad = null,
-    float SwimCup = 0, float ShapeWeight = 1);
+    float SwimCup = 0, float ShapeWeight = 1, bool FollowHeldSwing = false);
 
 internal partial class KeeperArmModifier : SkeletonModifier3D
 {
@@ -39,8 +39,10 @@ internal partial class KeeperArmModifier : SkeletonModifier3D
 
     private void Solve(KeeperArmSolver arm, KeeperHand hand, KeeperPalmPose pose)
     {
+        const float LanternWristLimit = .90f;
         arm.Solve(pose.Palm, pose.Grip, pose.Radius, pose.Press, _fingerBlend, pose.UsePad, pose.SwimCup,
-            pose.ShapeWeight, followForearm: pose.Source == KeeperHandPoseSource.Relaxed);
+            pose.ShapeWeight, followForearm: pose.Source == KeeperHandPoseSource.Relaxed,
+            wristLimit: pose.FollowHeldSwing ? LanternWristLimit : Mathf.Pi);
         Hands.SetGripOffset(hand, arm.GripOffset);
     }
 }
