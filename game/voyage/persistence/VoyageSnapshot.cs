@@ -61,4 +61,5 @@ public sealed record VoyageSnapshot(
     [property: JsonRequired] VoyagePlayerState Player,
     [property: JsonRequired] VoyageBoatState Boat,
     [property: JsonRequired] string LastSafeBerthId,
-    [property: JsonRequired] VoyageEnvironmentState Environment);
+    [property: JsonRequired] VoyageEnvironmentState Environment,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] VoyageJournalState? Journal = null);

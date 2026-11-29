@@ -32,6 +32,7 @@ $columns = @(
 $bankResource = 'res://world/soundscape/acoustic_bank.tres'
 $licenseUrls = @{
     'CC0-1.0' = 'https://creativecommons.org/publicdomain/zero/1.0/'
+    'CC-BY-3.0' = 'https://creativecommons.org/licenses/by/3.0/'
     'CC-BY-4.0' = 'https://creativecommons.org/licenses/by/4.0/'
 }
 
@@ -249,7 +250,7 @@ function Assert-Provenance($Row) {
         ![Uri]::TryCreate($Row.source, [UriKind]::Absolute, [ref]$uri) -or $uri.Scheme -notin 'https','http') {
         throw "Missing supported license or source URL: $($Row.requirement_id)"
     }
-    if (($Row.license -ceq 'CC-BY-4.0' -and $Row.credit -cne 'required') -or
+    if (($Row.license -cin 'CC-BY-3.0', 'CC-BY-4.0' -and $Row.credit -cne 'required') -or
         ($Row.license -ceq 'CC0-1.0' -and $Row.credit -cnotin 'optional','included')) {
         throw "Credit does not match license: $($Row.requirement_id)"
     }
