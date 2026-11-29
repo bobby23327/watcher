@@ -4,12 +4,13 @@ internal static class KeeperGroundPerformance
 {
     internal static KeeperMotionFrame Sprint(KeeperMotionFrame walk, float phase, Vector3 travel)
     {
+        const float RunningHipBalance = .105f;
         var stride = travel.LimitLength(1);
         float load = Mathf.Sin(phase - .16f);
         float drive = Mathf.Cos(phase - .12f);
         float recoil = Mathf.Cos(2 * phase - .57f);
         var pelvis = new Vector3(.006f - .028f * load + .012f * stride.X,
-            -.089f - .027f * recoil + .006f * load, -.013f + .028f * stride.Z - .010f * Mathf.Sin(2 * phase));
+            -.089f - .027f * recoil + .006f * load, RunningHipBalance + .028f * stride.Z - .010f * Mathf.Sin(2 * phase));
         var hips = new Vector3(.065f * stride.Z + .022f * recoil, -.120f * drive, -.059f * load - .046f * stride.X);
         var chest = new Vector3(.143f * stride.Z + .034f * recoil, .170f * Mathf.Cos(phase - .26f),
             -.74f * hips.Z - .038f * stride.X);

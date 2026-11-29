@@ -12,7 +12,8 @@ public partial class KeeperAnimationMixTest
     private readonly List<Frame> _frames = [];
     private PatrolPlayer _subject;
     private Skeleton3D _rig;
-    private int _head, _pelvis, _handL, _handR;
+    private int _head, _chest, _pelvis, _handL, _handR;
+    private Vector3[] _collarRim;
     private BootProbe _bootL, _bootR;
     private float? _floorHeight;
     private MarineRadioItem _radio;
@@ -27,7 +28,7 @@ public partial class KeeperAnimationMixTest
     private readonly record struct Hand(Vector3 Palm, float Gap, bool Mounted);
     private readonly record struct Frame(Vector3 Root, Vector3 View, Move Movement, float Speed, bool Grounded,
         float Head, float Pelvis, Boot LeftBoot, Boot RightBoot, Hand Radio, Hand Lantern, bool Transmitting, float ButtonTravel,
-        float LanternFloorClearance);
+        float LanternFloorClearance, float ViewPitch, Vector3 HeadAngles, int VisibleCollarPoints);
 
     private void BindRig(PatrolPlayer player, float? floorHeight = null)
     {
@@ -35,11 +36,16 @@ public partial class KeeperAnimationMixTest
         _subject = player;
         _floorHeight = floorHeight;
         _head = KeeperBody.RequireBone(rig, "Head");
+        _chest = KeeperBody.RequireBone(rig, "Chest");
         _pelvis = KeeperBody.RequireBone(rig, "Pelvis");
         _handL = KeeperBody.RequireBone(rig, "HandL");
         _handR = KeeperBody.RequireBone(rig, "HandR");
         var uniform = rig.GetNode<MeshInstance3D>("Uniform").Mesh.SurfaceGetArrays(0);
         var vertices = uniform[(int)Mesh.ArrayType.Vertex].AsVector3Array();
+        var chestLocal = rig.GetBoneGlobalRest(_chest).AffineInverse();
+        const float CollarLipHeight = 1.481f;
+        _collarRim = vertices.Where(point => point.Y > CollarLipHeight).Select(point => chestLocal * point).ToArray();
+        Require(_collarRim.Length > 0, "The Tripo uniform lost its collar rim probe.");
         _bootL = new(rig, vertices, true);
         _bootR = new(rig, vertices, false);
         BindItems(player);
@@ -71,7 +77,8 @@ public partial class KeeperAnimationMixTest
     private void ObserveSkeleton()
     {
         var root = _subject.GetGlobalTransformInterpolated().Origin;
-        var view = -_subject.Lens.GlobalBasis.Z.Slide(Vector3.Up).Normalized();
+        var lens = _subject.Lens.GetGlobalTransformInterpolated();
+        var view = -lens.Basis.Z.Slide(Vector3.Up).Normalized();
         float speed = _subject.GetRealVelocity().Slide(Vector3.Up).Length();
         var world = _rig.GetGlobalTransformInterpolated();
         float floor = _floorHeight ?? root.Y;
@@ -79,7 +86,27 @@ public partial class KeeperAnimationMixTest
             _rig.GetBoneGlobalPose(_head).Origin.Y, _rig.GetBoneGlobalPose(_pelvis).Origin.Y,
             _bootL.Read(world, floor), _bootR.Read(world, floor),
             ReadHand(_handL, KeeperHand.Left, _radio, _radioGrip), ReadHand(_handR, KeeperHand.Right, _lantern, _lanternGrip),
-            _radio.IsUsing, _transmitKey.Position.DistanceTo(_transmitRest), LanternBottom() - floor));
+            _radio.IsUsing, _transmitKey.Position.DistanceTo(_transmitRest), LanternBottom() - floor,
+            lens.Basis.GetEuler().X, _rig.GetBonePoseRotation(_head).GetEuler(), CountVisibleCollarPoints(world, lens)));
+    }
+
+    private int CountVisibleCollarPoints(Transform3D world, Transform3D lens)
+    {
+        var camera = _subject.Lens;
+        var slope = camera.GetCameraProjection().GetViewportHalfExtents() / camera.Near;
+        var toView = lens.AffineInverse() * world * _rig.GetBoneGlobalPose(_chest);
+        return _collarRim.Count(point =>
+        {
+            var p = toView * point;
+            float depth = -p.Z;
+            return depth >= camera.Near && Mathf.Abs(p.X) <= depth * slope.X && Mathf.Abs(p.Y) <= depth * slope.Y;
+        });
+    }
+
+    private static float NeckExtent(Vector3 radians)
+    {
+        var degrees = radians * (180f / Mathf.Pi);
+        return new Vector3(degrees.X / (degrees.X < 0 ? 50 : 36), degrees.Y / 55, degrees.Z / 16).Length();
     }
 
     private float LanternBottom()

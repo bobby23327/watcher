@@ -5,10 +5,13 @@ using Move = PatrolPlayer.Movement;
 internal sealed class KeeperLocomotionAnimation(PatrolPlayer player, KeeperMotionRig rig)
 {
     private const float SeatFootWidth = .042f, SeatFootReach = .30f, SeatFootStagger = .029f;
+    private const float CallGaitThreshold = .65f, HeadAimResponse = 19f;
+    private static readonly float HeadAimYawLimit = Mathf.DegToRad(85f);
     private const KeeperHand Left = KeeperHand.Left, Right = KeeperHand.Right;
     private readonly KeeperGroundSteps _ground = new(player, rig);
     private readonly KeeperPoseMixer _mixer = new();
     private float _idleTime, _modeTime;
+    private Vector2 _headAim;
     private bool _reset = true;
 
     internal KeeperBaseMotion Mode { get; private set; }
@@ -18,7 +21,7 @@ internal sealed class KeeperLocomotionAnimation(PatrolPlayer player, KeeperMotio
     internal float Sprint => _ground.SprintWeight;
     internal float Crouch => _ground.CrouchWeight;
     internal bool ReadyForCall => Mode == KeeperBaseMotion.Ground &&
-        (_ground.Settled || player.CurrentMovement == Move.Walking && Gait > .65f);
+        (_ground.Settled || player.CurrentMovement is (Move.Walking or Move.Sprinting) && Gait > CallGaitThreshold);
 
     internal void SamplePhysics(float dt, bool reset)
     {
@@ -44,7 +47,7 @@ internal sealed class KeeperLocomotionAnimation(PatrolPlayer player, KeeperMotio
             KeeperBaseMotion.Helm => Seated(idle, motion),
             _ => throw new ArgumentOutOfRangeException(nameof(mode), mode, "Unsupported Keeper motion."),
         };
-        target = target with { Frame = Look(target.Frame, motion.HeadLead, toRig) };
+        target = target with { Frame = Look(target.Frame, motion.HeadLead, toRig, dt) };
         var current = _mixer.Advance(mode, target, _reset, dt);
         _reset = false;
         return current with { Frame = KeeperTraversalMotion.Land(current.Frame, motion.LandAge, motion.LandStrength) };
@@ -146,20 +149,25 @@ internal sealed class KeeperLocomotionAnimation(PatrolPlayer player, KeeperMotio
         return new(new(new Basis(Vector3.Up, yaw), pose.Sole.Origin), foot.Pitch, ContactRoll: 0);
     }
 
-    private KeeperMotionFrame Look(KeeperMotionFrame frame, float lead, Transform3D toRig)
+    private KeeperMotionFrame Look(KeeperMotionFrame frame, float lead, Transform3D toRig, float dt)
     {
-        if (Mode == KeeperBaseMotion.Water) return frame;
+        if (Mode == KeeperBaseMotion.Water)
+        {
+            _headAim = Vector2.Zero;
+            return frame;
+        }
         var forward = toRig.Basis * -player.Lens.GetGlobalTransformInterpolated().Basis.Z;
         float pitch = Mathf.Asin(Mathf.Clamp(forward.Y, -1, 1));
-        float yaw = Mathf.Atan2(-forward.X, -forward.Z) + lead;
-        if (Mode == KeeperBaseMotion.Ladder) yaw = Mathf.AngleDifference(player.LadderFacingOffset, yaw);
+        float bodyYaw = Mode == KeeperBaseMotion.Ladder ? player.LadderFacingOffset : 0;
+        float yaw = Mathf.AngleDifference(bodyYaw, Mathf.Atan2(-forward.X, -forward.Z) + lead);
         float gain = Mode == KeeperBaseMotion.Ladder ? .32f : .77f;
-        float turn = Mathf.Clamp(yaw, -1.48f, 1.48f) * gain;
-        float chest = .24f * turn;
+        var target = new Vector2(pitch, Mathf.Clamp(yaw, -HeadAimYawLimit, HeadAimYawLimit)) * gain;
+        _headAim = _headAim.Lerp(target, _reset ? 1 : 1 - Mathf.Exp(-HeadAimResponse * dt));
+        float chest = .30f * _headAim.Y;
         return frame with
         {
             ChestAngles = frame.ChestAngles + Vector3.Up * chest,
-            HeadAngles = frame.HeadAngles + new Vector3(Mathf.Clamp(pitch * gain, -.89f, .75f), turn - chest, 0),
+            HeadAngles = frame.HeadAngles + new Vector3(_headAim.X, _headAim.Y - chest, 0),
         };
     }
 

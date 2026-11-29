@@ -1,15 +1,18 @@
 using Godot;
 using System;
 
-internal readonly record struct PatrolViewOffset(float Bob, float Roll, float Fov)
+internal readonly record struct PatrolViewOffset(float Bob, float Roll, float Fov, float Walk, float Run)
 {
     internal PatrolViewOffset Blend(PatrolViewOffset target, float weight) => new(
         Mathf.Lerp(Bob, target.Bob, weight), Mathf.Lerp(Roll, target.Roll, weight),
-        Mathf.Lerp(Fov, target.Fov, weight));
+        Mathf.Lerp(Fov, target.Fov, weight), Mathf.Lerp(Walk, target.Walk, weight), Mathf.Lerp(Run, target.Run, weight));
 }
 
 internal sealed class PatrolView
 {
+    private const float EyeLead = .098f, SprintEyeLead = .126f, SprintEyeDrop = .048f;
+    private static readonly float WalkDown = Mathf.DegToRad(73f), RunDown = Mathf.DegToRad(67f);
+    private static readonly float TurnWhenLookingDown = Mathf.DegToRad(25f);
     private readonly PatrolViewProfile _profile;
     private PatrolViewOffset _previous, _current;
 
@@ -50,7 +53,32 @@ internal sealed class PatrolView
         float height = 2f * _profile.StepHeight.SampleBaked(phase) - 1f;
         float amplitude = Mathf.Lerp(_profile.WalkBob, _profile.RunBob, running);
         return new(height * amplitude * walking, -Mathf.DegToRad(_profile.StrafeRollDegrees) * side,
-            _profile.RunFovDegrees * running);
+            _profile.RunFovDegrees * running, walking, running);
+    }
+
+    internal static Vector3 FitAim(float pitch, float yaw, float idleDown, Basis body, PatrolViewOffset stride)
+    {
+        float down = Mathf.Lerp(Mathf.Lerp(idleDown, WalkDown, stride.Walk), RunDown, stride.Run);
+        pitch = Mathf.Max(pitch, -down);
+        // At a steep downward glance, the body catches up before the lens can swing across the collar.
+        float guard = stride.Walk * Mathf.SmoothStep(Mathf.DegToRad(42f), Mathf.DegToRad(64f), -pitch);
+        float turn = Mathf.Lerp(Mathf.Pi, TurnWhenLookingDown, guard);
+        float heading = Mathf.Atan2(body.Z.X, body.Z.Z);
+        float difference = Mathf.AngleDifference(heading, yaw);
+        return new(pitch, heading + Mathf.Clamp(difference, -turn, turn), stride.Roll);
+    }
+
+    internal static Vector3 FitEye(Vector3 eye, Vector3 center, CapsuleShape3D capsule,
+        Vector3 forward, PatrolViewOffset stride, float lensRadius)
+    {
+        eye.Y -= SprintEyeDrop * stride.Run;
+        var planar = (eye - center).Slide(Vector3.Up);
+        var wanted = planar + forward * Mathf.Lerp(EyeLead * stride.Walk, SprintEyeLead, stride.Run);
+        // Reserve room for the near-plane corners at the capsule's rounded upper end.
+        float radius = Mathf.Max(0, capsule.Radius - lensRadius);
+        float dome = Mathf.Max(0, Mathf.Abs(eye.Y - center.Y) - (capsule.Height * .5f - capsule.Radius));
+        float reach = Mathf.Sqrt(Mathf.Max(0, radius * radius - dome * dome));
+        return eye + wanted.LimitLength(reach) - planar;
     }
 
     internal PatrolViewOffset OffsetAt(float fraction) => _previous.Blend(_current, Mathf.Clamp(fraction, 0f, 1f));

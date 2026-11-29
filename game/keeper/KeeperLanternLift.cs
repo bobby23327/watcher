@@ -3,6 +3,7 @@ using Godot;
 internal struct KeeperLanternLift
 {
     private const float RaiseSeconds = .36f, LowerSeconds = .48f, ShowSeconds = .48f;
+    private static readonly Vector3 RaisedPalm = new(.325f, 1.33f, -.49f);
     private HurricaneLanternItem _item;
     private uint _serial;
     private float _phase, _show;
@@ -32,7 +33,7 @@ internal struct KeeperLanternLift
         float side = hand == KeeperHand.Left ? -1 : 1;
         float weight = Weight;
         float reach = Mathf.SmoothStep(.08f, 1, _phase);
-        var raised = new Vector3(side * .365f, 1.25f - drop + .11f * aim, -.344f);
+        var raised = new Vector3(side * RaisedPalm.X, RaisedPalm.Y - drop + .11f * aim, RaisedPalm.Z);
         var position = carry.Origin.Lerp(raised, reach);
         // Unweight the wrist first, then take the glass around the elbow and forward.
         position += new Vector3(side * .040f, .022f, .024f) * (4 * weight * (1 - weight));

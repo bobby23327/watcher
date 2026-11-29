@@ -39,8 +39,12 @@ public partial class PatrolPlayer : SurveyWalker
     private DebugInput _debugInput;
     private float _pitch, _pendingYaw, _restFov;
     private float LookYaw => GlobalRotation.Y + _pendingYaw;
-    private Vector3 _lastEye, _currentEye;
-    private float _lastCeiling, _currentCeiling;
+    private readonly record struct EyeSample(float RootHeight, Vector3 Offset, float Ceiling)
+    {
+        internal float Height => RootHeight + Offset.Y;
+        internal EyeSample Shift(float displacement) => this with { RootHeight = RootHeight + displacement };
+    }
+    private EyeSample _lastEye, _currentEye;
     protected override float CurrentEyeHeight => Piloting ? HelmEyeHeight : _ground.EyeLevel;
     internal bool DebugInputBlocked => _debugInput != DebugInput.Available;
     internal bool HasControlInput => _controlsEnabled && !DebugInputBlocked;
@@ -323,11 +327,11 @@ public partial class PatrolPlayer : SurveyWalker
         return input.Fast ? Movement.Sprinting : Movement.Walking;
     }
 
-    private float EyeCeiling()
+    private float EyeCeiling(float eyeHeight)
     {
-        float dome = GlobalPosition.Y + _collider.Position.Y + _capsule.Height * 0.5f;
+        float dome = _collider.Position.Y + _capsule.Height * 0.5f;
         float safe = dome - OrbitClearance.LensRadius(Lens) - ViewProfile.UphillLean;
-        float wanted = _currentEye.Y + Mathf.Max(ViewProfile.WalkBob, ViewProfile.RunBob);
+        float wanted = eyeHeight + Mathf.Max(ViewProfile.WalkBob, ViewProfile.RunBob);
         if (wanted <= safe) return safe;
         // On open stairs the view can settle above the descending capsule. A low lintel takes precedence.
         return TestMove(GlobalTransform, Vector3.Up * (wanted - safe)) ? safe : wanted;
@@ -335,13 +339,13 @@ public partial class PatrolPlayer : SurveyWalker
 
     private void ResetEyeHistory()
     {
-        _lastEye = _currentEye = EyePosition();
-        _lastCeiling = _currentCeiling = EyeCeiling();
+        var eye = Vector3.Up * CurrentEyeHeight;
+        _lastEye = _currentEye = new(GlobalPosition.Y, eye, EyeCeiling(eye.Y));
     }
 
     private void PresentNeutral()
     {
-        Lens.GlobalPosition = _currentEye;
+        Lens.GlobalPosition = RenderEye(GlobalTransform, 1, default);
         Lens.GlobalRotation = new Vector3(_pitch, LookYaw, 0);
         Lens.Fov = _restFov;
     }
@@ -349,16 +353,27 @@ public partial class PatrolPlayer : SurveyWalker
     private void SampleEye(float delta)
     {
         _lastEye = _currentEye;
-        _currentEye = EyePosition();
-        _lastCeiling = _currentCeiling;
+        float rootHeight = GlobalPosition.Y;
+        var offset = Vector3.Up * CurrentEyeHeight;
         if (!_climb.Active && CurrentMedium == Medium.Land && IsOnFloor())
         {
-            var lag = (_lastEye.Y - _currentEye.Y) * Mathf.Exp(-ViewProfile.StairResponse * delta);
-            _currentEye.Y += Mathf.Clamp(lag, -ViewProfile.MaxStairLag, ViewProfile.MaxStairLag);
-            _currentEye += Velocity.Slide(Vector3.Up).Normalized() * (_ground.UphillGrade * ViewProfile.UphillLean);
+            var lag = (_lastEye.Height - rootHeight - offset.Y) * Mathf.Exp(-ViewProfile.StairResponse * delta);
+            offset.Y += Mathf.Clamp(lag, -ViewProfile.MaxStairLag, ViewProfile.MaxStairLag);
+            offset += Velocity.Slide(Vector3.Up).Normalized() * (_ground.UphillGrade * ViewProfile.UphillLean);
         }
-        _currentCeiling = EyeCeiling();
-        _currentEye.Y = Mathf.Min(_currentEye.Y, _currentCeiling);
+        float ceiling = EyeCeiling(offset.Y);
+        offset.Y = Mathf.Min(offset.Y, ceiling);
+        _currentEye = new(rootHeight, offset, ceiling);
+    }
+
+    private Vector3 RenderEye(Transform3D body, float fraction, PatrolViewOffset stride)
+    {
+        var offset = _lastEye.Offset.Lerp(_currentEye.Offset, fraction);
+        offset.Y = Mathf.Min(offset.Y + stride.Bob, Mathf.Lerp(_lastEye.Ceiling, _currentEye.Ceiling, fraction));
+        var eye = body.Origin + offset;
+        return CurrentMedium == Medium.Land && !_climb.Active
+            ? PatrolView.FitEye(eye, body * _collider.Position, _capsule, -body.Basis.Z, stride, OrbitClearance.LensRadius(Lens))
+            : eye;
     }
 
     public override void _Process(double delta)
@@ -366,9 +381,9 @@ public partial class PatrolPlayer : SurveyWalker
         if (HasControlInput && !InspectingHooks) Turn(_controls.LookDelta((float)delta));
         float fraction = (float)Engine.GetPhysicsInterpolationFraction();
         var offset = _view.OffsetAt(fraction);
-        var eye = _lastEye.Lerp(_currentEye, fraction);
-        eye.Y = Mathf.Min(eye.Y + offset.Bob, Mathf.Lerp(_lastCeiling, _currentCeiling, fraction));
-        var aim = new Vector3(_pitch, LookYaw, offset.Roll);
+        var body = GetGlobalTransformInterpolated();
+        var eye = RenderEye(body, fraction, offset);
+        var aim = PatrolView.FitAim(_pitch, LookYaw, PitchLimit, body.Basis, offset);
         PresentHookView((float)delta, ref eye, ref aim);
         if (_storm != null) _storm.Present((float)delta, eye, aim, offset.Fov);
         else

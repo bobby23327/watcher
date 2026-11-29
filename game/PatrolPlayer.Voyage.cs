@@ -109,10 +109,8 @@ public partial class PatrolPlayer
         if (Piloting) return;
         GlobalPosition += shift;
         Lens.GlobalPosition += shift;
-        _lastEye += shift;
-        _currentEye += shift;
-        _lastCeiling += shift.Y;
-        _currentCeiling += shift.Y;
+        _lastEye = _lastEye.Shift(shift.Y);
+        _currentEye = _currentEye.Shift(shift.Y);
         ResetPhysicsInterpolation();
     }
 

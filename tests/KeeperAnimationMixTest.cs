@@ -8,7 +8,7 @@ using Move = PatrolPlayer.Movement;
 public partial class KeeperAnimationMixTest : WatchStartupTest
 {
     private const string Forward = "survey_forward", Sprint = "survey_fast";
-    private const string Crouch = "patrol_crouch", Turn = "patrol_look_right";
+    private const string Crouch = "patrol_crouch", Turn = "patrol_look_right", LookDown = "patrol_look_down";
     private const float SettleSeconds = .65f, MaxStoppedSpeed = .025f;
     private const float LanternLift = .12f, RadioLift = .10f;
     private const float KeyTravel = .0034f, KeyTolerance = .0001f;
@@ -27,6 +27,7 @@ public partial class KeeperAnimationMixTest : WatchStartupTest
             BindRig(Player);
             await CheckQuickLantern();
             await CheckSimultaneousUse();
+            await CheckSprintUse();
         }
         finally
         {
@@ -54,10 +55,11 @@ public partial class KeeperAnimationMixTest : WatchStartupTest
             var standing = (await Record(SettleSeconds, "standing"))[^1];
             await CheckGaits(standing);
             await CheckTurn();
+            await CheckSprintView();
         }
         finally
         {
-            foreach (string action in new[] { Forward, Sprint, Crouch, Turn }) Input.ActionRelease(action);
+            foreach (string action in new[] { Forward, Sprint, Crouch, Turn, LookDown }) Input.ActionRelease(action);
             UnbindRig();
             arena.QueueFree();
             await ToSignal(arena, Node.SignalName.TreeExited);
@@ -111,6 +113,30 @@ public partial class KeeperAnimationMixTest : WatchStartupTest
         float facingLimit = Mathf.Cos(Mathf.DegToRad(30));
         Require(end.LeftBoot.Forward.Dot(end.View) > facingLimit && end.RightBoot.Forward.Dot(end.View) > facingLimit,
             "The settled boots did not follow the new heading.");
+    }
+
+    private async Task CheckSprintView()
+    {
+        _subject.PlaceVoyager(new(0, .035f, 8), 0, 0, Vector3.Zero);
+        await Record(SettleSeconds, "before sprint view");
+        Input.ActionPress(Forward);
+        Input.ActionPress(Sprint);
+        Input.ActionPress(LookDown);
+        await Record(.72f, "sprint look down");
+        var down = await Record(.36f, "sprint at maximum down pitch");
+        Input.ActionPress(Turn);
+        var turning = await Record(.62f, "sprint turn while looking down");
+        foreach (string action in new[] { Forward, Sprint, LookDown, Turn }) Input.ActionRelease(action);
+        CheckPace(down[^1], Move.Sprinting, _subject.FastWalkingSpeed);
+        var samples = down.Concat(turning).ToArray();
+        float lowestPitch = Mathf.RadToDeg(samples.Min(frame => frame.ViewPitch));
+        float headExtent = samples.Max(frame => NeckExtent(frame.HeadAngles));
+        int visibleRim = samples.Max(frame => frame.VisibleCollarPoints);
+        GD.Print($"Sprint view: lowest pitch {lowestPitch:F1}°, maximum neck extent {headExtent:F3}, {visibleRim} collar rim points in view.");
+        Require(lowestPitch is < -65f and > -68f && headExtent <= 1.001f,
+            "Running gaze did not reach its downward limit or over-rotated the neck.");
+        Require(visibleRim == 0, "Looking down at speed revealed the inside of the collar.");
+        Require(down[0].View.Dot(turning[^1].View) < .60f, "The neck limit prevented turning the view and body.");
     }
 
     private async Task StartQuayWalk()
@@ -195,14 +221,79 @@ public partial class KeeperAnimationMixTest : WatchStartupTest
             "Radio release did not clear the physical PTT immediately.");
     }
 
-    private static void CheckTransmit(Frame[] overlap, float lanternCarry, float radioCarry)
+    private async Task CheckSprintUse()
+    {
+        await StartQuayWalk();
+        SendShift(true);
+        bool lit = _lantern.Lit;
+        try
+        {
+            var sprint = await Record(.58f, "sprint before both inputs");
+            CheckQuaySprint(Tail(sprint));
+            float carry = LanternCarry(sprint);
+            SendUse(MouseButton.Right, true, shift: true);
+            SendUse(MouseButton.Left, true, shift: true);
+            CheckFlame(!lit);
+            await CheckSprintHold(carry, Tail(sprint).Average(frame => frame.Radio.Palm.Y));
+            await CheckSprintRelease(carry, !lit);
+        }
+        finally
+        {
+            SendUse(MouseButton.Left, false);
+            SendUse(MouseButton.Right, false);
+            SendShift(false);
+            Input.ActionRelease(Forward);
+        }
+    }
+
+    private async Task CheckSprintHold(float lanternCarry, float radioCarry)
+    {
+        var early = await Record(.23f, "radio lift in sprint");
+        Require(early.All(frame => !frame.Transmitting), "The sprint press keyed the radio before it was raised.");
+        var held = await Record(.90f, "both mouse buttons held in sprint");
+        CheckTransmit(held, lanternCarry, radioCarry, "Sprinting");
+        CheckGripContinuity(early.Concat(held));
+        CheckQuaySprint(held);
+        Require(held.SkipWhile(frame => !frame.Transmitting)
+            .All(frame => frame.Transmitting && frame.Lantern.Palm.Y > lanternCarry + LanternLift),
+            "Held input lapsed during the sprint stride.");
+    }
+
+    private async Task CheckSprintRelease(float lanternCarry, bool lit)
+    {
+        SendShift(false);
+        Require(!Input.IsActionPressed(Sprint), "Releasing physical Shift left sprint input active.");
+        var walking = await Record(.46f, "walk with both buttons still held");
+        CheckMoving(Tail(walking), "release of Shift");
+        Require(walking.All(frame => frame.Transmitting && frame.Lantern.Palm.Y > lanternCarry + LanternLift),
+            "Letting go of Shift interrupted a held mouse button.");
+        SendUse(MouseButton.Left, false);
+        Require(!_radio.IsUsing && _transmitKey.Position.IsEqualApprox(_transmitRest),
+            "Releasing a mouse button after Shift did not stop the radio.");
+        var lampOnly = await Record(.22f, "lantern held alone after the sprint");
+        Require(lampOnly.All(frame => !frame.Transmitting && frame.Lantern.Palm.Y > lanternCarry + LanternLift),
+            "Releasing the left button interrupted the held right-hand action.");
+        SendUse(MouseButton.Right, false);
+        Require(!_lantern.IsUsing, "Releasing the right button did not clear the held lantern input.");
+        var lowered = await Record(.74f, "lantern lowered after the sprint");
+        float drop = LanternCarry(lampOnly) - lowered[^1].Lantern.Palm.Y;
+        Require(drop > LanternLift, $"Releasing the right button lowered the lantern by only {drop:F3} m.");
+        GD.Print($"Both holds survived releasing Shift. The right hand lowered the lantern by {drop:F3} m after release.");
+        CheckFlame(lit);
+    }
+
+    private void CheckQuaySprint(IEnumerable<Frame> frames) =>
+        Require(frames.All(frame => frame.Grounded && frame.Movement == Move.Sprinting &&
+            frame.Speed > Player.FastWalkingSpeed * .90f), "The held actions did not preserve the sprint on the quay.");
+
+    private static void CheckTransmit(Frame[] overlap, float lanternCarry, float radioCarry, string gait = "Walking")
     {
         var transmitting = overlap.Where(frame => frame.Transmitting).ToArray();
-        GD.Print($"Walking use: {transmitting.Length} transmitting samples, " +
+        GD.Print($"{gait} use: {transmitting.Length} transmitting samples, " +
             $"peak radio {overlap.Max(frame => frame.Radio.Palm.Y):F3} m (carry {radioCarry:F3} m), " +
             $"peak lantern {overlap.Max(frame => frame.Lantern.Palm.Y):F3} m (carry {lanternCarry:F3} m).");
         Require(transmitting.Length >= 5 && transmitting[0].Radio.Palm.Y > radioCarry + RadioLift,
-            "PTT did not start at the raised hand during walking.");
+            $"PTT did not start at the raised hand during {gait.ToLowerInvariant()}.");
         Require(Mathf.Abs(transmitting[^1].ButtonTravel - KeyTravel) < KeyTolerance,
             "The actual transmit key did not complete its travel.");
         Require(transmitting.All(frame => frame.Lantern.Palm.Y > lanternCarry + LanternLift),
@@ -224,9 +315,20 @@ public partial class KeeperAnimationMixTest : WatchStartupTest
 
     private static IEnumerable<Frame> Tail(Frame[] frames) => frames.Skip(frames.Length / 2);
 
-    private static void SendUse(MouseButton button, bool pressed)
+    private static void SendShift(bool pressed)
     {
-        using var input = new InputEventMouseButton { ButtonIndex = button, Pressed = pressed };
+        using var input = new InputEventKey
+        {
+            Keycode = Key.Shift, PhysicalKeycode = Key.Shift, Pressed = pressed, ShiftPressed = pressed,
+        };
+        Require(input.IsAction(Sprint), "Shift is not bound to sprint.");
+        Input.ParseInputEvent(input);
+        Input.FlushBufferedEvents();
+    }
+
+    private static void SendUse(MouseButton button, bool pressed, bool shift = false)
+    {
+        using var input = new InputEventMouseButton { ButtonIndex = button, Pressed = pressed, ShiftPressed = shift };
         string action = button == MouseButton.Left ? "keeper_use_left" : "keeper_use_right";
         Require(input.IsAction(action), $"{button} mouse is not bound to {action}.");
         Input.ParseInputEvent(input);

@@ -12,6 +12,8 @@ internal readonly record struct KeeperFootPose(Transform3D Sole, float Pitch, fl
 
 internal sealed class KeeperMotionRig
 {
+    private static readonly float HeadPitchDown = Mathf.DegToRad(50f), HeadPitchUp = Mathf.DegToRad(36f);
+    private static readonly float HeadYaw = Mathf.DegToRad(55f), HeadRoll = Mathf.DegToRad(16f);
     private readonly Skeleton3D _rig;
     private readonly int _pelvis, _chest, _head;
     private readonly Leg _left, _right;
@@ -49,9 +51,17 @@ internal sealed class KeeperMotionRig
         _rig.SetBonePosePosition(_pelvis, hips.Origin);
         _rig.SetBonePoseRotation(_pelvis, hips.Basis.GetRotationQuaternion());
         _rig.SetBonePoseRotation(_chest, Quaternion.FromEuler(pose.ChestAngles).Normalized());
-        _rig.SetBonePoseRotation(_head, Quaternion.FromEuler(pose.HeadAngles).Normalized());
+        _rig.SetBonePoseRotation(_head, HeadRotation(pose.HeadAngles));
         _left.Apply(hips, left);
         _right.Apply(hips, right);
+    }
+
+    private static Quaternion HeadRotation(Vector3 angles)
+    {
+        float pitchLimit = angles.X < 0 ? HeadPitchDown : HeadPitchUp;
+        // Turning and nodding share the same neck range after all pose layers have been added.
+        var extent = new Vector3(angles.X / pitchLimit, angles.Y / HeadYaw, angles.Z / HeadRoll);
+        return Quaternion.FromEuler(angles / Mathf.Max(1, extent.Length())).Normalized();
     }
 
     private readonly record struct FootTarget(Vector3 Ankle, Basis BootBasis);

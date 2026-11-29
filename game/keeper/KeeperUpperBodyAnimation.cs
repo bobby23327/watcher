@@ -93,6 +93,7 @@ internal sealed class KeeperUpperBodyAnimation(PatrolPlayer player, KeeperHands 
     private static KeeperMotionFrame AddRadio(KeeperMotionFrame frame, KeeperRadioPose call, KeeperHand hand,
         KeeperCarryNeutral neutral)
     {
+        const float VoiceHeadWeight = .50f;
         if (!call.Active) return frame;
         var voice = call.Sample(neutral.Radio, neutral.Lantern);
         float blend = CallWeight(call);
@@ -100,7 +101,7 @@ internal sealed class KeeperUpperBodyAnimation(PatrolPlayer player, KeeperHands 
         return frame with
         {
             ChestAngles = frame.ChestAngles + MirrorAngles(voice.ChestAngles, side) * blend,
-            HeadAngles = frame.HeadAngles.Lerp(MirrorAngles(voice.HeadAngles, side), blend),
+            HeadAngles = frame.HeadAngles + MirrorAngles(voice.HeadAngles, side) * (VoiceHeadWeight * blend),
         };
     }
 
