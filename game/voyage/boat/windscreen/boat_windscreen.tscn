@@ -1,0 +1,78 @@
+[gd_scene load_steps=11 format=3]
+
+[ext_resource type="Script" path="res://game/voyage/boat/windscreen/BoatWindscreen.cs" id="windscreen"]
+[ext_resource type="Shader" path="res://game/voyage/boat/windscreen/boat_windscreen.gdshader" id="glass"]
+
+[sub_resource type="ShaderMaterial" id="SafetyGlass"]
+resource_local_to_scene = true
+shader = ExtResource("glass")
+
+[sub_resource type="QuadMesh" id="FrontPane"]
+size = Vector2(1.62, 1.515)
+
+[sub_resource type="StandardMaterial3D" id="ArmMetal"]
+albedo_color = Color(0.038, 0.048, 0.047, 1)
+metallic = 0.42
+roughness = 0.48
+
+[sub_resource type="StandardMaterial3D" id="BladeRubber"]
+albedo_color = Color(0.014, 0.019, 0.018, 1)
+roughness = 0.81
+
+[sub_resource type="BoxMesh" id="Arm"]
+material = SubResource("ArmMetal")
+size = Vector3(0.74, 0.017, 0.017)
+
+[sub_resource type="BoxMesh" id="Blade"]
+material = SubResource("BladeRubber")
+size = Vector3(0.86, 0.019, 0.014)
+
+[sub_resource type="CylinderMesh" id="Hub"]
+material = SubResource("ArmMetal")
+top_radius = 0.026
+bottom_radius = 0.030
+height = 0.029
+radial_segments = 16
+rings = 0
+
+[sub_resource type="BoxMesh" id="BladeBracket"]
+material = SubResource("ArmMetal")
+size = Vector3(0.11, 0.026, 0.012)
+
+[node name="Windshield" type="MeshInstance3D"]
+layers = 2
+cast_shadow = 0
+material_override = SubResource("SafetyGlass")
+mesh = SubResource("FrontPane")
+script = ExtResource("windscreen")
+
+[node name="Wiper" type="Node3D" parent="."]
+position = Vector3(-0.44, -0.745, -0.012)
+rotation = Vector3(0, 0, 1.8675023)
+physics_interpolation_mode = 2
+
+[node name="Hub" type="MeshInstance3D" parent="Wiper"]
+position = Vector3(0, 0, -0.016)
+rotation = Vector3(1.5707963, 0, 0)
+mesh = SubResource("Hub")
+
+[node name="Arm" type="MeshInstance3D" parent="Wiper"]
+position = Vector3(0.37, 0, -0.022)
+mesh = SubResource("Arm")
+
+[node name="Blade" type="MeshInstance3D" parent="Wiper"]
+position = Vector3(0.75, 0, 0)
+mesh = SubResource("Blade")
+
+[node name="BladeBracket" type="MeshInstance3D" parent="Wiper"]
+position = Vector3(0.74, 0, -0.010)
+mesh = SubResource("BladeBracket")
+
+[node name="Friction" type="AudioStreamPlayer3D" parent="."]
+position = Vector3(-0.10, -0.20, -0.02)
+max_distance = 9.0
+
+[node name="Relay" type="AudioStreamPlayer3D" parent="."]
+position = Vector3(-0.44, -0.745, 0.03)
+volume_db = -24.0
+max_distance = 9.0
