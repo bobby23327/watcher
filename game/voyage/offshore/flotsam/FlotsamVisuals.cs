@@ -48,7 +48,7 @@ internal sealed class FlotsamVisuals
     internal bool TryGetHookTarget(ulong id, out FlotsamHookTarget target)
     {
         foreach (var actor in _actors)
-            if (actor != null && actor.Id == id && actor.Kind == FlotsamKind.Canister)
+            if (actor != null && actor.Id != 0 && actor.Id == id)
             {
                 target = actor.HookTarget;
                 return true;
@@ -100,7 +100,7 @@ internal sealed class FlotsamVisuals
         ulong protectedId, Span<int> occupied)
     {
         int reserved = protectedId == 0 ? -1 : Find(items, protectedId);
-        if (reserved >= 0 && occupied[reserved] < 0 && items[reserved].Kind == FlotsamKind.Canister)
+        if (reserved >= 0 && occupied[reserved] < 0 && items[reserved].Kind != FlotsamKind.Kelp)
         {
             int slot = FreeSlot();
             if (slot < 0) slot = ReleaseFarthest(distances, occupied);

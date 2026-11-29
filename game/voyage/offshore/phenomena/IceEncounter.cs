@@ -3,6 +3,9 @@ using System;
 
 internal sealed class IceEncounter : SeaPhenomenon
 {
+    // The cleared chart radius covers the whole field, including ice pushed by the hull.
+    internal const float ClearanceMeters = 110f;
+    private const float DriftLimitMeters = 40f;
     private const int FloeCount = 20;
     private const int SolidFloeCount = 5;
     private const int NearLimit = 6;
@@ -64,8 +67,9 @@ internal sealed class IceEncounter : SeaPhenomenon
 
     protected override void Advance(in SeaPhenomenonFrame frame, float environmentDelta)
     {
-        _fieldVelocity = _current * CurrentDrift + frame.Air.Velocity * WindDrift;
-        ChartPosition += _fieldVelocity * frame.Delta;
+        Vector2 before = ChartPosition;
+        DriftWithin((_current * CurrentDrift + frame.Air.Velocity * WindDrift) * frame.Delta, DriftLimitMeters);
+        _fieldVelocity = frame.Delta > 0f ? (ChartPosition - before) / frame.Delta : Vector2.Zero;
         _root.GlobalPosition = Point(ChartPosition - frame.ChartOrigin, frame.Tide);
 
         Span<int> nearest = stackalloc int[NearLimit];

@@ -100,7 +100,7 @@ internal sealed partial class VoyageRuntime
         var playerVelocity = _player.Piloting || _player.IsDebugFlying ? Vector3.Zero : _player.Velocity;
         var player = new VoyagePlayerState(SavePosition(_player.GlobalPosition), _player.VoyageYaw,
             _player.VoyagePitch, new(playerVelocity.X, playerVelocity.Y, playerVelocity.Z), _player.Piloting);
-        return new(player, CaptureBoat(), _lastBerth.Id, CaptureEnvironment());
+        return new(player, CaptureBoat(), _lastBerth.Id, CaptureEnvironment(), CaptureOffshore());
     }
 
     private VoyageBoatState CaptureBoat()
@@ -250,10 +250,11 @@ internal sealed partial class VoyageRuntime
             HandleBlockedPlacement(placement);
             return;
         }
-        if (placement.Intent != PlacementIntent.Recovery) RestoreEnvironment(snapshot.Environment);
+        if (placement.Intent != PlacementIntent.Recovery) RestoreEnvironment(snapshot.Environment, snapshot.Offshore?.WeatherResume);
         ReleaseDepartureHull();
         ReturnBoatHook();
         RestoreBoat(snapshot.Boat);
+        RestoreOffshore(snapshot.Offshore);
         RestorePlayer(snapshot.Player, feet);
         if (placement.Intent != PlacementIntent.Resume) _offshoreOpening?.Arrive(Xz(snapshot.Player.Position));
         _lastBerth = VoyageSnapshotValidation.RequireBerth(_chart, snapshot.LastSafeBerthId, "safe berth");
@@ -290,10 +291,11 @@ internal sealed partial class VoyageRuntime
         }
     }
 
-    private void RestoreEnvironment(VoyageEnvironmentState environment)
+    private void RestoreEnvironment(VoyageEnvironmentState environment, OffshoreWeatherResume formal)
     {
         var preset = (WeatherPreset)environment.WeatherPreset;
-        if (_station.Ocean.Preset != preset) _station.SetWeatherPreset(preset);
+        if (formal != null) _station.Ocean.RestoreFormalResume(formal);
+        else if (_station.Ocean.Preset != preset) _station.SetWeatherPreset(preset);
         IslandTime? story = environment.StoryTime is { } time
             ? new(time.MinuteOfDay / IslandClock.MinutesPerHour, time.LunarPhase) : null;
         _station.Clock.RestoreVoyageClock(environment.MinuteOfDay / IslandClock.MinutesPerHour, environment.PlaybackSeconds, story);

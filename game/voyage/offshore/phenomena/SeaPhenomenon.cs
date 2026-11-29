@@ -39,6 +39,7 @@ internal abstract class SeaPhenomenon(SeaPhenomenonKind kind, Vector2 chartPosit
     private const float FadeOutSeconds = 2f;
     private const float FadeDistance = 750f;
     private const float RecycleDistance = 800f;
+    private readonly Vector2 _spawnChart = chartPosition;
     private bool _retiring;
     protected Vector2 ChartPosition { get; set; } = chartPosition;
     protected float Age { get; private set; }
@@ -62,6 +63,19 @@ internal abstract class SeaPhenomenon(SeaPhenomenonKind kind, Vector2 chartPosit
     }
 
     protected void Retire() => _retiring = true;
+
+    protected void DriftWithin(Vector2 displacement, float maximumMeters)
+    {
+        if (Retiring) return;
+        var offset = ChartPosition + displacement - _spawnChart;
+        if (offset.LengthSquared() >= maximumMeters * maximumMeters)
+        {
+            offset = offset.LimitLength(maximumMeters);
+            Retire();
+        }
+        ChartPosition = _spawnChart + offset;
+    }
+
     protected abstract void Advance(in SeaPhenomenonFrame frame, float environmentDelta);
     internal virtual void Release() { }
 

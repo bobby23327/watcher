@@ -34,4 +34,5 @@ public sealed record OffshoreRetiringItem(
     [property: JsonRequired] double ChartZ,
     [property: JsonRequired] float Radius,
     [property: JsonRequired] float Yaw,
-    [property: JsonRequired] double Epoch);
+    [property: JsonRequired] double Epoch,
+    bool ContainerSalvaged = false);

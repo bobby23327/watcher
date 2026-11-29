@@ -79,6 +79,7 @@ internal sealed partial class VoyageRuntime
     {
         _hookPressQueued = false;
         _hookAttemptId = null;
+        _offshoreHookId = 0;
     }
 
     private void ReturnBoatHook()
@@ -119,6 +120,11 @@ internal sealed partial class VoyageRuntime
         bool canHook = AllowsHandInput && IsAboard() && _boat.Mooring == BoatMooring.Free;
         if (!canHook) CancelBoatHookAttempt();
         if (_hookPressQueued) BeginHookAttempt();
+        if (_offshoreHookId != 0)
+        {
+            StepOffshoreHook(delta);
+            return;
+        }
         if (_hookAttemptId == null)
         {
             _boatHook.Step(delta, extending: false);
@@ -139,10 +145,10 @@ internal sealed partial class VoyageRuntime
         _hookPressQueued = false;
         if (!_buoys.TryFindMooring(_player.Lens.GlobalPosition, RingSearchReach, out var ring) || !CanAimAt(ring))
         {
-            NotifyPlayer("请靠近浮标，在前甲板瞄准系泊环");
+            if (!BeginOffshoreHook()) NotifyPlayer(_flotsam == null ? "请靠近浮标，在前甲板瞄准系泊环" : "请在前甲板瞄准系泊环或来物的回收点");
             return;
         }
-        if (!HookingSpeedAllowed(ring))
+        if (!HookingSpeedAllowed(ring.Velocity))
         {
             NotifyPlayer("船速过快  ·  请先减速");
             return;
@@ -156,7 +162,7 @@ internal sealed partial class VoyageRuntime
         if (_boatHook.Throat(pose).DistanceSquaredTo(ring.Position) > RingCatchRadius * RingCatchRadius ||
             !ClearHookRay(pose.Origin, ring.Position)) return;
         CancelBoatHookAttempt();
-        if (!HookingSpeedAllowed(ring))
+        if (!HookingSpeedAllowed(ring.Velocity))
         {
             NotifyPlayer("船速过快  ·  请先减速");
             return;
@@ -168,17 +174,19 @@ internal sealed partial class VoyageRuntime
         NotifyPlayer("已系泊浮标  ·  T 解缆");
     }
 
-    private bool CanAimAt(VoyageBuoyRing ring)
+    private bool CanAimAt(VoyageBuoyRing ring) => CanAimHook(ring.Position, null);
+
+    private bool CanAimHook(Vector3 at, CollisionObject3D endpoint)
     {
         Vector3 eye = _player.Lens.GlobalPosition;
-        Vector3 offset = ring.Position - eye;
+        Vector3 offset = at - eye;
         return offset.LengthSquared() <= RingSearchReach * RingSearchReach &&
             (-_player.Lens.GlobalBasis.Z).Dot(offset.Normalized()) >= RingFacingCosine &&
-            ClearHookRay(eye, ring.Position);
+            ClearHookRay(eye, at, endpoint);
     }
 
-    private bool HookingSpeedAllowed(VoyageBuoyRing ring) =>
-        Xz(_boat.LinearVelocity - ring.Velocity).LengthSquared() <= MaximumHookingSpeed * MaximumHookingSpeed;
+    private bool HookingSpeedAllowed(Vector3 velocity) =>
+        Xz(_boat.LinearVelocity - velocity).LengthSquared() <= MaximumHookingSpeed * MaximumHookingSpeed;
 
     private bool ClearHookRay(Vector3 from, Vector3 to, CollisionObject3D endpoint = null)
     {

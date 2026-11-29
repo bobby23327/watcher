@@ -17,6 +17,9 @@ internal static partial class FlotsamGeometry
             EndPanel(mesh, side);
             SteelFrame(mesh, side);
         }
+        Box(mesh, SteelEyeCenter - Vector3.Up * 0.055f, new(0.26f, 0.042f, 0.095f),
+            new Color(0.58f, 0.43f, 0.26f, 0.76f));
+        Bail(mesh, SteelEyeCenter, SteelEyeBend, SteelEyeWire, SteelEdge.Lightened(0.23f));
         return mesh.Commit();
     }
 

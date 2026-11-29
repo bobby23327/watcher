@@ -39,7 +39,27 @@ WATCH 至 Kittiwake、WATCH 至 LEGACY 各有一条往返航线，出海口共�
 & .\tools\godot.ps1 --headless --script res://world/voyage/authoring/BakeNorthReachBuoys.cs '--' --check
 ```
 
+## 外海来物、打捞与船况
+
+当前通过 `offshore-encounters` 启用海面玩法。测试本地版本时，从该 worktree 根目录运行 `& .\tools\godot.ps1 '--' offshore-encounters`。原生 1440p 的发行对照达到增量门槛后再打开正式启动的默认开关。
+
+`north_reach_hydrography.tres` 标定锋面、背流、深槽、寒流和露礁。WATCH 至 Kittiwake 东侧有少量可绕行的来物和夜光，其他遭遇主要在两条航线之外。选点避开口门、航线中心线两侧 80 米、各航标和泊位附近。来物检查整段漂移范围，雾团和冰排在用完选址预留的漂移距离时淡出。深槽的测深随地理位置变化。鲸影、海豹和荧光都是现场观察线索，净空依测深和航标判断。
+
+| 遭遇 | 现场操作 |
+| --- | --- |
+| 藻毯 | 看见深绿褐叶带时可绕行或收空挡。带油门进入厚藻会缠桨并减速，低速倒车可解缠。 |
+| 漂木与半沉箱角 | 放慢到可停船的速度。箱角硬撞会减船况，低速靠船头可用挠钩收回漂木和箱边木衬。 |
+| 无主挂筒 | 近扫浮子的浅色环，离舵到甲板用实体挠钩对准提环，提起后在船上打开。海图夹会出现去 Kittiwake 海上系泊筒的补丁，系泊后从浮筒储物箱读前任记录。 |
+| 雾团与荧光带 | 预判雾缘，决定绕行或对着实体罗盘穿行。夜里观察尾迹和确实破碎的浪缘发光，必要时用远光复查。 |
+| 碎冰、鲸影与海豹 | 怠速推开薄冰，绕开厚冰。可慢靠钩一块冰样至甲板。空挡且相对水速不超过 0.7 m/s 时可用第四键下放水听器，给油或离座会收起。海豹随潮浪、推进和距离改变行为。 |
+
+修补料最多 3 份。船况低于 60 开始限制推进，最低保留正常巡航上限的 45%。正式岛屿泊位系缆后，离舵在甲板入口检查船况。基础检修可将船况恢复到 60，每份修补料另恢复 25 点。冰样保留实体回收动作，处理和耗水留在后续淡水维护设计中。
+
+`StormFlotsamManager` 更新艇周 3×3 个 512 米格，60 米升格、75 米退格，近景最多 10 个对象。`SeaPhenomenonDirector` 在航行时每 15 个环境秒检查前向扇区，最多同场一个大型奇观和一个生态／光学奇观。两者通过 `VoyageFrame` 共享海图坐标与原点迁移。
+
 ## 航程存档
+
+外海格式 11 在现有布局档名下记录当期风暴、领取、船况、材料、缠藻、已发现线索和正式天气阶段。旧档初始船况为满值，首次合格风暴开始计数。
 
 正式航程按烘焙布局的修订号使用 `user://voyage-<布局修订号>.json` 和同名 `.bak`。各布局有独立的新航程，原 `voyage.json` 与旧布局档案保存在原路径。尺寸、岛位、中心线或浮标锚位变更会生成新修订号，外观变种共用该布局的档案。海上系泊记录浮筒 ID 和绳长，续玩时在同一布局上接回船首缆绳。安全回泊仍使用最近系缆的岛屿泊位。[文件读写](../../game/voyage/persistence/VoyageStorage.cs)
 
@@ -152,6 +172,8 @@ New-Item -ItemType Directory -Force .godot/voyage-export | Out-Null
 ```
 
 ### Release 性能复测与回放参数
+
+外海开关对照使用 `--fullscreen --resolution 2560x1440 -- voyage-replay offshore-probe offshore-pair`。可附加 `offshore-case=empty/glow/flotsam/fog/ice/dual/whale` 中的一项和 `offshore-capture`。用 `WATCHER_OFFSHORE_REPLAY_OUTPUT` 指定工作区内的绝对输出目录。连续航行基线可加 `without-offshore-encounters`，关闭外海遭遇和新增船载仪表。打捞、读图、修船和状态落盘用 [OffshoreEncountersTest](../../tests/OffshoreEncountersTest.cs) 回归，脚本参数为 `offshore-fixture`。
 
 航标往返回放从 WATCH 港内航迹的第一个转向点驶向共用南侧外港口，随后沿烘焙中心线往返并在靠岸时系缆。`buoy-dock-probe` 从外港口前的中心线起航，单独复查转向和靠泊。加 `without-buoys` 关闭新增标的显示、浮态、碰撞与声源，可在同样海况和画质下比较整段。近景配对可在同一进程以关、开、开、关的顺序测每种标。传入 `buoy-capture` 在 `.godot/buoy-verification/` 保存画面。
 

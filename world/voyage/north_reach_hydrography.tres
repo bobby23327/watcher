@@ -1,0 +1,63 @@
+[gd_resource type="Resource" script_class="WorldHydrographyMap" format=3]
+
+[ext_resource type="Script" path="res://world/voyage/WorldHydrographyMap.cs" id="map"]
+[ext_resource type="Script" path="res://world/voyage/WorldHydrographyArea.cs" id="area"]
+
+[sub_resource type="Resource" id="channel_flank"]
+script = ExtResource("area")
+Id = "kittiwake-east-flank"
+Bounds = Rect2(136, 430, 157, 730)
+Habitat = 267
+Transport = Vector2(0.015, 0.12)
+Density = 0.44
+
+[sub_resource type="Resource" id="north_eddy"]
+script = ExtResource("area")
+Id = "watch-north-eddy"
+Bounds = Rect2(-2260, -2470, 1930, 1840)
+Habitat = 287
+Transport = Vector2(0.11, 0.05)
+Density = 0.85
+
+[sub_resource type="Resource" id="east_front"]
+script = ExtResource("area")
+Id = "east-front"
+Bounds = Rect2(435, -360, 1510, 2940)
+Habitat = 287
+Transport = Vector2(0.025, 0.18)
+Density = 0.9
+
+[sub_resource type="Resource" id="southern_wake"]
+script = ExtResource("area")
+Id = "southwest-return"
+Bounds = Rect2(-2760, 1280, 2280, 1780)
+Habitat = 287
+Transport = Vector2(0.13, 0.065)
+Density = 0.82
+
+[sub_resource type="Resource" id="deep_trough"]
+script = ExtResource("area")
+Id = "east-trough"
+Bounds = Rect2(1750, -1850, 2230, 3910)
+Habitat = 80
+Transport = Vector2(0.07, 0.15)
+DepthMeters = 74.0
+Density = 0.62
+
+[sub_resource type="Resource" id="cold_stream"]
+script = ExtResource("area")
+Id = "northwest-cold-stream"
+Bounds = Rect2(-1890, -4530, 2350, 2990)
+Habitat = 32
+Transport = Vector2(0.22, 0.10)
+Density = 0.76
+
+[sub_resource type="Resource" id="legacy_haulout"]
+script = ExtResource("area")
+Id = "legacy-basalt"
+Bounds = Rect2(-1380, 570, 490, 620)
+Habitat = 128
+
+[resource]
+script = ExtResource("map")
+Areas = Array[ExtResource("area")]([SubResource("channel_flank"), SubResource("north_eddy"), SubResource("east_front"), SubResource("southern_wake"), SubResource("deep_trough"), SubResource("cold_stream"), SubResource("legacy_haulout")])

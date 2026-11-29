@@ -25,7 +25,7 @@ internal sealed class FlotsamActor
 
     internal ulong Id { get; private set; }
     internal FlotsamKind Kind { get; private set; }
-    internal FlotsamHookTarget HookTarget => new(Id, _eyePoint, _eyeVelocity, _retrieval);
+    internal FlotsamHookTarget HookTarget => new(Id, _eyePoint, _eyeVelocity, Kind == FlotsamKind.Container ? _steel : _retrieval);
 
     internal FlotsamActor(Node3D parent, int number)
     {
@@ -33,7 +33,7 @@ internal sealed class FlotsamActor
             PhysicsInterpolationMode = Node.PhysicsInterpolationModeEnum.Off };
         _steel = new AnimatableBody3D { Name = "Steel", CollisionLayer = WorldLayer,
             CollisionMask = WorldLayer, SyncToPhysics = false };
-        _retrieval = new Area3D { Name = "FloatEye", CollisionLayer = WorldLayer, CollisionMask = 0,
+        _retrieval = new Area3D { Name = "SalvagePoint", CollisionLayer = WorldLayer, CollisionMask = 0,
             Monitoring = false, Monitorable = false };
         _steelContact = new CollisionShape3D { Name = "Hull", Shape = _steelHull, Disabled = true };
         _eyeContact = new CollisionShape3D { Name = "Eye", Shape = _eyeShape, Disabled = true };
@@ -60,7 +60,7 @@ internal sealed class FlotsamActor
         bool steel = Kind == FlotsamKind.Container;
         if (steel) _steel.AddToGroup(HardObstacleGroup);
         _steelContact.Disabled = !steel;
-        _eyeContact.Disabled = Kind != FlotsamKind.Canister;
+        _eyeContact.Disabled = steel;
         _displacement.Visible = Kind is FlotsamKind.Container or FlotsamKind.Driftwood;
         _displacement.Mesh = steel ? _steelDisplacement : _woodDisplacement;
         _root.Show();
@@ -87,7 +87,7 @@ internal sealed class FlotsamActor
         var position = offset + Vector3.Up * Mathf.Lerp(longHeight, detailedHeight, blend);
         _root.GlobalTransform = new Transform3D(basis, position);
         SyncCollider();
-        if (Kind == FlotsamKind.Canister) RecordEye(elapsed);
+        RecordEye(elapsed);
         return new(detailedHeight, blend);
     }
 
@@ -102,18 +102,15 @@ internal sealed class FlotsamActor
     private void SyncCollider()
     {
         if (Kind == FlotsamKind.Container) _steel.ForceUpdateTransform();
-        else if (Kind == FlotsamKind.Canister) _retrieval.ForceUpdateTransform();
+        else _retrieval.ForceUpdateTransform();
     }
 
     private void SizeGeometry(float radius)
     {
         _size = radius;
         if (Kind == FlotsamKind.Container) _steelHull.Size = FlotsamGeometry.ContainerHalfSize * (2f * radius);
-        if (Kind == FlotsamKind.Canister)
-        {
-            _eyeShape.Radius = FlotsamGeometry.FloatEyeRadius * radius;
-            _eyeContact.Position = FlotsamGeometry.FloatHookPoint * radius;
-        }
+        _eyeShape.Radius = FlotsamGeometry.FloatEyeRadius * radius;
+        _eyeContact.Position = FlotsamGeometry.HookPoint(Kind) * radius;
         var basis = Kind == FlotsamKind.Driftwood ? new Basis(Vector3.Back, Mathf.Pi / 2f) : Basis.Identity;
         _displacement.Basis = basis.ScaledLocal(Vector3.One * radius);
     }

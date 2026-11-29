@@ -6,7 +6,7 @@ internal enum PatrolInteractionKind
 {
     None, LeaveHelm, RetryPlacement, RetryShore, TakeHelm, Board, StepAshore,
     PushDoor, Observe, Anchor, Tie, TuneBearing, OperateBench,
-    TakeBoatHook, ReturnBoatHook, ReadBuoyLocker,
+    TakeBoatHook, ReturnBoatHook, ReadBuoyLocker, OpenOffshoreCanister, RepairOffshoreHull,
 }
 
 internal readonly record struct PatrolInteractionChoice(PatrolInteractionKind Kind, Node3D Target,

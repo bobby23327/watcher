@@ -66,12 +66,15 @@ internal sealed partial class VoyageRuntime
         var rack = BoatHookChoice();
         if (rack.Outranks(choice)) choice = rack;
         var locker = LockerChoice();
-        return locker.Outranks(choice) ? locker : choice;
+        if (locker.Outranks(choice)) choice = locker;
+        var offshore = OffshoreDeckChoice();
+        return offshore.Outranks(choice) ? offshore : choice;
     }
 
     private string TiePrompt() => _boat.Mooring switch
     {
         BoatMooring.TiedToBuoy => "T 解开浮标缆绳",
+        BoatMooring.Free when CarryingBoatHook && _flotsam != null => "T 缆绳  ·  瞄准系泊环或回收点，按住左键 / LT 伸钩",
         BoatMooring.Free when CarryingBoatHook => "T 缆绳  ·  瞄准系泊环，按住左键 / LT 伸出船钩",
         _ => "T 缆绳",
     };
@@ -138,7 +141,9 @@ internal sealed partial class VoyageRuntime
             case Kind.Tie: ToggleTie(); break;
             case Kind.TakeBoatHook: _boatHook.Take(_player.Lens.GlobalTransform); break;
             case Kind.ReturnBoatHook: ReturnBoatHook(); break;
-            case Kind.ReadBuoyLocker: _buoys.OpenLocker(TiedBuoyId); break;
+            case Kind.ReadBuoyLocker: InspectOffshoreBuoyLocker(); break;
+            case Kind.OpenOffshoreCanister: OpenOffshoreCanister(); break;
+            case Kind.RepairOffshoreHull: RepairOffshoreHull(); break;
             case Kind.TuneBearing: TuneBeacon(); break;
             case Kind.RetryPlacement:
                 _loadingSeconds = 0f;
@@ -220,6 +225,7 @@ internal sealed partial class VoyageRuntime
                 NotifyPlayer($"回声测深  ·  水深 {Mathf.Max(0,depth):F1} 米");
                 break;
             case HelmButton.Bearing: TuneBeacon(); break;
+            case HelmButton.Hydrophone: ToggleOffshoreHydrophone(); break;
             default: throw new ArgumentOutOfRangeException(nameof(key));
         }
     }

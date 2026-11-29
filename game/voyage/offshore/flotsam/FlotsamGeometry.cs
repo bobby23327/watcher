@@ -12,6 +12,9 @@ internal static partial class FlotsamGeometry
     internal const float FloatEyeRadius = 0.21f;
     internal static readonly Vector3 FloatHookPoint = EyeCenter + Vector3.Up * (EyeBendRadius + EyeWireRadius);
     internal static readonly Vector3 ContainerHalfSize = new(0.74f, 0.62f, 0.52f);
+    private static readonly Vector3 SteelEyeCenter = new(0.52f, 0.70f, 0.33f);
+    private const float SteelEyeBend = 0.073f;
+    private const float SteelEyeWire = 0.017f;
     private readonly record struct Ring(float Along, float Radius, Color Tint);
 
     internal static Mesh Make(FlotsamKind kind) => kind switch
@@ -61,6 +64,14 @@ internal static partial class FlotsamGeometry
         FlotsamKind.Canister => 0.19f,
         _ => throw new ArgumentOutOfRangeException(nameof(item)),
     });
+
+    internal static Vector3 HookPoint(FlotsamKind kind) => kind switch
+    {
+        FlotsamKind.Driftwood => new(0.22f, 0.18f, 0.023f),
+        FlotsamKind.Container => SteelEyeCenter + Vector3.Up * (SteelEyeBend + SteelEyeWire),
+        FlotsamKind.Canister => FloatHookPoint,
+        _ => throw new ArgumentOutOfRangeException(nameof(kind)),
+    };
 
     private static T Load<T>(string path) where T : Resource =>
         GD.Load<T>(path) ?? throw new InvalidOperationException($"Missing flotsam resource {path}.");

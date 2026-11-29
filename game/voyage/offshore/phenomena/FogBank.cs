@@ -3,6 +3,9 @@ using System;
 
 internal sealed class FogBank : SeaPhenomenon
 {
+    // Leave room for the rotated fog box inside the cleared chart radius.
+    internal const float ClearanceMeters = 145f;
+    internal const float DriftLimitMeters = 45f;
     private const float BelowWater = 1.5f;
     private const float DriftFactor = 0.075f;
     private const float BillowRadiansPerSecond = 0.17f;
@@ -51,7 +54,7 @@ internal sealed class FogBank : SeaPhenomenon
     protected override void Advance(in SeaPhenomenonFrame frame, float environmentDelta)
     {
         if (frame.Air.WindSpeed >= DissipatingWind || frame.Air.RainRate >= DissipatingRain) Retire();
-        ChartPosition += frame.Air.Velocity * (DriftFactor * environmentDelta);
+        DriftWithin(frame.Air.Velocity * (DriftFactor * environmentDelta), DriftLimitMeters);
         _billows = Mathf.PosMod(_billows + environmentDelta * BillowRadiansPerSecond, Mathf.Tau);
         _centerY = frame.Tide + _size.Y * 0.5f - BelowWater;
         _root.GlobalPosition = Point(ChartPosition - frame.ChartOrigin, _centerY);
