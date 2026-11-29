@@ -5,6 +5,7 @@ using System.Threading.Tasks;
 
 public partial class PatrolSettingsTest : AsyncSceneTest
 {
+    private const string DisplayPageScene = "res://game/settings/display_settings_page.tscn";
     private static readonly AudioPreferences NightAudio = new(0f, 0.65f, 0.4f, 0.8f, AudioDynamicRange.Night, true);
     private static readonly UiPreferences AccessibleUi = new(false, false, 1.35f, false);
     private Main _game;
@@ -15,30 +16,21 @@ public partial class PatrolSettingsTest : AsyncSceneTest
 
     protected override async Task RunTest()
     {
+        if (Array.Exists(OS.GetCmdlineUserArgs(), arg => arg == "--native-window"))
+            await CheckNativeWindow();
+        else
+            await CheckPatrolSettings();
+        Quit();
+    }
+
+    private async Task CheckPatrolSettings()
+    {
         string configPath = ProjectSettings.GlobalizePath($"user://watcher-settings-{Guid.NewGuid():N}.cfg");
         var originalAudio = AudioPreferences.Current;
         try
         {
             await LoadGame(configPath);
-            float original = Root.Scaling3DScale;
-            await CheckCancel(configPath, original);
-            CheckAudioCancel(configPath);
-            CheckAccessibilityCancel(configPath);
-            SeedOtherCategory(configPath);
-            CheckReload(configPath, original, original, Surf.SprayResolution.Full);
-            float saved = SaveWithEscape(configPath);
-            CheckReload(configPath, original, saved, Surf.SprayResolution.Half);
-            float completed = SaveWithDone();
-            CheckReload(configPath, saved, completed, Surf.SprayResolution.Full);
-            CheckAudioSaveAndReload(configPath);
-            CheckAccessibilitySaveAndReload(configPath);
-            CheckInvalidPreferences();
-            CheckObservationReframe();
-            CheckCaptions();
-            CheckSharedDrawOwnership();
-            OpenQualityPage();
-            await UnloadGame();
-            Require(!Root.Disable3D, "Removing the open settings panel left the patrol viewport suspended.");
+            await CheckPreviewAndPersistence(configPath);
         }
         finally
         {
@@ -46,7 +38,84 @@ public partial class PatrolSettingsTest : AsyncSceneTest
             File.Delete(configPath);
         }
         GD.Print("Patrol settings input, preview budget, cancel and persistence checks passed.");
-        Quit();
+    }
+
+    private async Task CheckPreviewAndPersistence(string configPath)
+    {
+        float original = Root.Scaling3DScale;
+        await CheckCancel(configPath, original);
+        CheckAudioCancel(configPath);
+        CheckAccessibilityCancel(configPath);
+        SeedOtherCategory(configPath);
+        CheckReload(configPath, original, original, Surf.SprayResolution.Full);
+        float saved = SaveWithEscape(configPath);
+        CheckReload(configPath, original, saved, Surf.SprayResolution.Half);
+        float completed = SaveWithDone();
+        CheckReload(configPath, saved, completed, Surf.SprayResolution.Full);
+        CheckAudioSaveAndReload(configPath);
+        CheckAccessibilitySaveAndReload(configPath);
+        CheckInvalidPreferences();
+        CheckObservationReframe();
+        CheckCaptions();
+        CheckSharedDrawOwnership();
+        OpenQualityPage();
+        await UnloadGame();
+        Require(!Root.Disable3D, "Removing the open settings panel left the patrol viewport suspended.");
+    }
+
+    private async Task CheckNativeWindow()
+    {
+        Require(DisplayServer.GetName() != "headless" && !Engine.IsEmbeddedInEditor(),
+            "The resize regression requires a native window.");
+        var page = GD.Load<PackedScene>(DisplayPageScene).Instantiate<DisplaySettingsPage>();
+        Root.AddChild(page);
+        var initialMode = Root.Mode;
+        Root.Mode = Window.ModeEnum.Windowed;
+        await WaitWindow(() => Root.Mode == Window.ModeEnum.Windowed, "enter windowed mode");
+        var initialSize = Root.Size;
+        var resized = initialSize - new Vector2I(37, 23);
+        try { await CheckWindowedClientRestore(page, resized); }
+        finally
+        {
+            Root.Mode = Window.ModeEnum.Windowed;
+            Root.Size = initialSize;
+            Root.Mode = initialMode;
+            page.Free();
+        }
+        GD.Print($"Patrol display restored the last native window size {resized}.");
+    }
+
+    private async Task CheckWindowedClientRestore(DisplaySettingsPage page, Vector2I resized)
+    {
+        int id = Root.GetWindowId();
+        DisplayServer.WindowSetSize(resized, id);
+        await WaitWindow(() => Root.Size == resized, "resize the native client area");
+        DisplayServer.WindowSetMode(DisplayServer.WindowMode.Maximized, id);
+        await WaitWindow(() => Root.Mode == Window.ModeEnum.Maximized, "maximize the native window");
+        SelectWindowedModeInSettings(page);
+        await WaitWindow(() => Root.Mode == Window.ModeEnum.Windowed && Root.Size == resized,
+            $"restore the resized client area {resized} from settings");
+    }
+
+    private static void SelectWindowedModeInSettings(DisplaySettingsPage page)
+    {
+        using var baseline = new ConfigFile();
+        page.Capture(baseline);
+        page.Edit(baseline);
+        var previous = page.GetNode<Button>("%Mode/Previous");
+        Require(!previous.Disabled, "Settings must let the player change a maximized native window.");
+        previous.EmitSignal(BaseButton.SignalName.Pressed);
+        using var draft = new ConfigFile();
+        page.Write(draft);
+        page.Apply(draft);
+    }
+
+    private async Task WaitWindow(Func<bool> condition, string operation)
+    {
+        const int maxFrames = 30;
+        for (int frame = 0; frame < maxFrames && !condition(); frame++)
+            await ToSignal(this, SignalName.ProcessFrame);
+        Require(condition(), $"Could not {operation}. Window mode {Root.Mode}, size {Root.Size}.");
     }
 
     private async Task LoadGame(string path)

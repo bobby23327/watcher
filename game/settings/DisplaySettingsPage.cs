@@ -28,12 +28,27 @@ public partial class DisplaySettingsPage : VBoxContainer, ISettingsPage
 
     private SettingsChoice _mode, _resolution, _vsync, _fpsLimit;
     private Label _windowHint;
+    private Window _nativeWindow;
     private Vector2I _windowedSize;
     private Vector2I[] _resolutions;
     private int[] _limits;
 
     private bool HasDisplay => DisplayServer.GetName() != "headless";
     private bool HasNativeWindow => HasDisplay && !Engine.IsEmbeddedInEditor();
+
+    public override void _EnterTree()
+    {
+        if (!HasNativeWindow) return;
+        _nativeWindow = GetWindow();
+        _nativeWindow.SizeChanged += RememberWindowedSize;
+        RememberWindowedSize();
+    }
+
+    public override void _ExitTree()
+    {
+        if (IsInstanceValid(_nativeWindow)) _nativeWindow.SizeChanged -= RememberWindowedSize;
+        _nativeWindow = null;
+    }
 
     public override void _Ready()
     {
@@ -149,12 +164,17 @@ public partial class DisplaySettingsPage : VBoxContainer, ISettingsPage
 
     private Vector2I CurrentWindowedSize()
     {
-        var window = GetWindow();
-        if (HasNativeWindow && window.Mode == Window.ModeEnum.Windowed)
-            return window.Size;
+        if (_nativeWindow != null) RememberWindowedSize();
         if (_windowedSize != Vector2I.Zero)
             return _windowedSize;
         return new Vector2I(ProjectWindowDimension("width"), ProjectWindowDimension("height"));
+    }
+
+    private void RememberWindowedSize()
+    {
+        if (_nativeWindow.Mode != Window.ModeEnum.Windowed) return;
+        var size = _nativeWindow.Size;
+        if (size.X > 0 && size.Y > 0) _windowedSize = size;
     }
 
     private static int ProjectWindowDimension(string dimension)
@@ -173,12 +193,20 @@ public partial class DisplaySettingsPage : VBoxContainer, ISettingsPage
 
     private void ApplyWindow(Window.ModeEnum mode, Vector2I size)
     {
-        var window = GetWindow();
-        _windowedSize = size;
+        var window = _nativeWindow;
         if (window.Mode != mode)
             window.Mode = mode;
-        if (mode != Window.ModeEnum.Windowed || window.Size == size)
+        if (mode != Window.ModeEnum.Windowed)
+        {
+            _windowedSize = size;
             return;
+        }
+        if (window.Size != size) ResizeWindowedClient(window, size);
+        RememberWindowedSize();
+    }
+
+    private void ResizeWindowedClient(Window window, Vector2I size)
+    {
         window.Size = size.Min(UsableClientSize()).Max(Vector2I.One);
         var workArea = DisplayServer.ScreenGetUsableRect(window.CurrentScreen);
         var frameOffset = window.Position - window.GetPositionWithDecorations();
