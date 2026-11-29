@@ -188,6 +188,6 @@ public partial class Ocean
             return;
         }
         var row = SpecialWaves.Parameters(SpecialWave.Clapotis);
-        _wallSpray.UpdateJet(row, _waveClock, SpecialWaves.Strength, MeanLocalHeight(Clapotis.JetSource(row)));
+        _wallSpray.UpdateJet(row, WaveClock, SpecialWaves.Strength, MeanLocalHeight(Clapotis.JetSource(row)));
     }
 }

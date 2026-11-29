@@ -150,7 +150,7 @@ public partial class Ocean
 
     private void UpdateBackwash()
     {
-        _backwash.Advance(_waveClock, _weatherBlend.Y < 1f, _connectedBackwashSite, _incomingSurface);
+        _backwash.Advance(WaveClock, _weatherBlend.Y < 1f, _connectedBackwashSite, _incomingSurface);
         _water.SetShaderParameter("shore_backwash_blend", _backwash.Blend);
         _shelf?.SetShaderParameter("shore_backwash_blend", _backwash.Blend);
     }
@@ -178,6 +178,6 @@ public partial class Ocean
     private float AttenuatedParcelHeight(Vector2 position, float fftHeight, float attenuation)
     {
         float level = _backwash.ResolveHeight(position, IncidentParcelHeight(position, fftHeight, attenuation));
-        return level + (_rockWaterlines?.Climb(position, level, _waveClock, attenuation * (1 - _weatherBlend.Y)) ?? 0);
+        return level + (_rockWaterlines?.Climb(position, level, WaveClock, attenuation * (1 - _weatherBlend.Y)) ?? 0);
     }
 }

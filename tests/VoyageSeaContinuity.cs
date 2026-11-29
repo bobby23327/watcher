@@ -135,6 +135,26 @@ public partial class VoyageSeaContinuity : AsyncSceneTest
         Require(Mathf.Abs(sea.SampleVoyageHeight(HullPoint) - height) > 0.01f, "Seeking did not advance the FFT phase.");
         sea.RestoreVoyageWaveTime(ReferenceWaveSeconds);
         Near(sea.SampleVoyageHeight(HullPoint), height);
+        CheckLongRunningWaveClock(sea);
+    }
+
+    private static void CheckLongRunningWaveClock(Ocean sea)
+    {
+        const int FrameRate = 60;
+        const int DurationSeconds = 2;
+        const float DaySeconds = 86400f;
+        const float FirstFrozenSecondAt60Hz = 1 << 19;
+        float initial = sea.VoyageWaveSeconds;
+        foreach (float start in new[] { DaySeconds, FirstFrozenSecondAt60Hz })
+        {
+            sea.RestoreVoyageWaveTime(start);
+            for (int frame = 0; frame < DurationSeconds * FrameRate; frame++)
+                sea._Process(1d / FrameRate);
+            float elapsed = sea.VoyageWaveSeconds - start;
+            GD.Print($"Voyage wave clock at {start:F0} s advanced {elapsed:F4} s over {DurationSeconds} s.");
+            Require(elapsed == DurationSeconds, "Accumulated wave time did not match the simulated duration.");
+        }
+        sea.RestoreVoyageWaveTime(initial);
     }
 
     private static void CheckRebase(Node3D station, Camera3D observer, Ocean sea)

@@ -17,7 +17,7 @@ public partial class Ocean
     private Aabb? _baseCullingBounds;
     private OffshoreFoam _offshoreFoam;
     private Func<Vector2, float> _voyageDepthAt;
-    internal float VoyageWaveSeconds => _waveClock;
+    internal float VoyageWaveSeconds => WaveClock;
     internal Vector2 VoyageOriginOffset => _voyageOrigin;
     internal void SetVoyageHelm(bool piloting) => _voyageHelm = piloting;
 
@@ -248,7 +248,7 @@ public partial class Ocean
         _voyageCoastVisuals = drawCoast;
         _surf.Visible = drawCoast;
         if (!drawCoast) _surf.SuspendCoastalEffects();
-        _foam.ResetVoyageHistory(_waveClock, _water);
+        _foam.ResetVoyageHistory(WaveClock, _water);
     }
 
     private void UpdateVoyageCoastSimulation(bool coastActive)
@@ -257,7 +257,7 @@ public partial class Ocean
         _voyageCoastActive = coastActive;
         if (coastActive) return;
         _backwash.Reset();
-        _localWaves.UpdateField(_waveClock, new Vector2(_weatherBlend.X, 1f), TideLevel);
+        _localWaves.UpdateField(WaveClock, new Vector2(_weatherBlend.X, 1f), TideLevel);
         _localWaves.BindTo(_water);
     }
 

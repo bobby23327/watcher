@@ -17,7 +17,7 @@ public partial class Ocean
         RequireVoyage();
         Vector2 local = ToCoastXZ(worldXZ);
         var current = _current.VelocityAt(new CoastXZ(new(local.X, local.Y)),
-            new(_foamDriftHeading.X, _foamDriftHeading.Y), _waveClock, _weatherBlend.X);
+            new(_foamDriftHeading.X, _foamDriftHeading.Y), WaveClock, _weatherBlend.X);
         var world = _frame.ToWorldDirection(current);
         return new Vector2(world.X, world.Y) * ((1f - _weatherBlend.Y) * _pools.Attenuation(local));
     }

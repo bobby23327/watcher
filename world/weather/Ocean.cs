@@ -68,7 +68,8 @@ public partial class Ocean : MeshInstance3D, IEnvironmentPlayback, IDriftSea, IS
     private SwellShelterField _swellShelter;
     private WaveShelterUpdates _shelterUpdates;
     private float _choppiness = 0.0f;
-    private float _waveClock = 0.0f;
+    private double _waveClock;
+    private float WaveClock => (float)_waveClock;
     private float _waveScale = 1.0f;
     private Vector2 _weatherBlend = Vector2.Zero;
     private bool _sheltered = false;
@@ -289,7 +290,7 @@ public partial class Ocean : MeshInstance3D, IEnvironmentPlayback, IDriftSea, IS
     private void UpdateShelfLighting()
     {
         if (_shelf == null) return;
-        _shelf.SetShaderParameter(SurfaceUniform.WaveClock, _waveClock);
+        _shelf.SetShaderParameter(SurfaceUniform.WaveClock, WaveClock);
         _shelf.SetShaderParameter(SurfaceUniform.SwashActivity, 1f - _weatherBlend.Y);
         _shelf.SetShaderParameter(SurfaceUniform.ShelfCaustics, _rippleGain * (1f - _weatherBlend.Y) * (1f - 0.8f * _weatherBlend.X));
         _localWaves.BindTo(_shelf);
@@ -375,10 +376,10 @@ public partial class Ocean : MeshInstance3D, IEnvironmentPlayback, IDriftSea, IS
         _reflectionOccluders?.Update();
         float delta = (float)deltaSeconds * EnvironmentRate;
         float waveSeconds = delta * Mathf.Lerp(1.0f, CalmClockRate, _weatherBlend.Y);
-        _waveClock += waveSeconds;
+        AdvanceWaveClock(waveSeconds);
         var observer = GetViewport().GetCamera3D();
         UpdateSurfaceObserver(observer);
-        _water.SetShaderParameter(SurfaceUniform.WaveClock, _waveClock);
+        _water.SetShaderParameter(SurfaceUniform.WaveClock, WaveClock);
         UpdateRipples(delta);
         UpdateFoamWind(delta);
         UpdateDisplacementFields((float)deltaSeconds, delta, waveSeconds);
@@ -388,10 +389,18 @@ public partial class Ocean : MeshInstance3D, IEnvironmentPlayback, IDriftSea, IS
         UpdateSurfaceObservation(observer, delta, deltaSeconds);
     }
 
+    private void AdvanceWaveClock(float elapsed)
+    {
+        double next = _waveClock + elapsed;
+        if (elapsed < 0f || !FftSea.SupportsClock((float)next))
+            throw new ArgumentOutOfRangeException(nameof(elapsed), "The step exceeds the supported wave clock.");
+        _waveClock = next;
+    }
+
     private void UpdateSurfaceObservation(Camera3D observer, float delta, double realSeconds)
     {
         _fronts.DrawBeachRollers = _voyageCoastVisuals;
-        _fronts.UpdateFronts(observer, _waveClock, _weatherBlend, _waveScale, _oceanFft, _water,
+        _fronts.UpdateFronts(observer, WaveClock, _weatherBlend, _waveScale, _oceanFft, _water,
             CrestFronts.ClockChange.Continuous, TideLevel);
         // The interpolated camera can still carry the preceding world origin on the rebase frame.
         if (observer != null && _weatherBlend.Y < 1f)
@@ -399,9 +408,9 @@ public partial class Ocean : MeshInstance3D, IEnvironmentPlayback, IDriftSea, IS
         else _offshoreFoam?.ResetHistory();
         if (_voyageCoastVisuals)
         {
-            _surf.Advance(_waveClock, _oceanFft.IncidentHeading, _weatherBlend, _water, _oceanFft,
+            _surf.Advance(WaveClock, _oceanFft.IncidentHeading, _weatherBlend, _water, _oceanFft,
                 _localWaves, OffshoreRiseMeters, TideLevel, realSeconds, observer);
-            _foam.UpdateTransport(delta, _waveClock, _weatherBlend, _water, EnvironmentRate);
+            _foam.UpdateTransport(delta, WaveClock, _weatherBlend, _water, EnvironmentRate);
         }
         var eye = observer?.GlobalPosition ?? Vector3.Zero;
         float planeHeight = ObserverSeaLevel(ToCoastXZ(Xz(eye)));
@@ -515,7 +524,7 @@ public partial class Ocean : MeshInstance3D, IEnvironmentPlayback, IDriftSea, IS
 
     private void UpdateDisplacementFields(float frameSeconds, float environmentSeconds, float waveSeconds)
     {
-        _waveScale = _oceanFft.AdvanceField(_waveClock, environmentSeconds, _weatherBlend, StormWaveScale, DeadCalmWaveScale);
+        _waveScale = _oceanFft.AdvanceField(WaveClock, environmentSeconds, _weatherBlend, StormWaveScale, DeadCalmWaveScale);
         if (_voyageEnabled) _oceanFft.BindSurfaceSlopeCovariance(_water);
         RefreshHills();
         ReadTide();
@@ -531,7 +540,7 @@ public partial class Ocean : MeshInstance3D, IEnvironmentPlayback, IDriftSea, IS
             return;
         }
         AdvanceWaveShelter(frameSeconds, waveSeconds);
-        _localWaves.UpdateField(_waveClock, _weatherBlend, TideLevel);
+        _localWaves.UpdateField(WaveClock, _weatherBlend, TideLevel);
         _localWaves.BindTo(_water);
         UpdateShelfLighting();
     }
@@ -606,7 +615,7 @@ public partial class Ocean : MeshInstance3D, IEnvironmentPlayback, IDriftSea, IS
     {
         if (point.Isolated) return Vector2.Zero;
         var orbital = SurfaceOrbitalVelocity(point.Source, point.GridSpan) * Mathf.Lerp(1, CalmClockRate, _weatherBlend.Y);
-        var current = _current.VelocityAt(new CoastXZ(new(point.Local.X, point.Local.Y)), new(_foamDriftHeading.X, _foamDriftHeading.Y), _waveClock, _weatherBlend.X);
+        var current = _current.VelocityAt(new CoastXZ(new(point.Local.X, point.Local.Y)), new(_foamDriftHeading.X, _foamDriftHeading.Y), WaveClock, _weatherBlend.X);
         var velocity = orbital + new Vector2(current.X, current.Y) * (1 - _weatherBlend.Y);
         return velocity * point.Attenuation;
     }
