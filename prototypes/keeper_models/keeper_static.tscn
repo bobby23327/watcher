@@ -1,8 +1,8 @@
 [gd_scene format=3]
 
 [ext_resource type="PackedScene" path="res://prototypes/keeper_models/models/batch/keeper_uniform.glb" id="uniform"]
-[ext_resource type="PackedScene" path="res://prototypes/keeper_models/models/batch/keeper_head.glb" id="head"]
-[ext_resource type="PackedScene" path="res://prototypes/keeper_models/models/batch/keeper_hat.glb" id="hat"]
+[ext_resource type="PackedScene" path="res://game/keeper/keeper_head.glb" id="head"]
+[ext_resource type="PackedScene" path="res://game/keeper/keeper_hat.glb" id="hat"]
 [ext_resource type="PackedScene" path="res://prototypes/keeper_models/models/right_glove.glb" id="glove"]
 
 [node name="Keeper" type="Node3D"]

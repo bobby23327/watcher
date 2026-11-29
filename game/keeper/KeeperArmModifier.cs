@@ -8,6 +8,7 @@ internal readonly record struct KeeperPalmPose(Transform3D Palm, KeeperGrip Grip
 
 internal partial class KeeperArmModifier : SkeletonModifier3D
 {
+    internal const float LanternWristLimit = .90f;
     internal KeeperHands Hands { private get; init; }
     private KeeperArmSolver _left, _right;
     private KeeperPalmPose _leftTarget, _rightTarget;
@@ -39,7 +40,6 @@ internal partial class KeeperArmModifier : SkeletonModifier3D
 
     private void Solve(KeeperArmSolver arm, KeeperHand hand, KeeperPalmPose pose)
     {
-        const float LanternWristLimit = .90f;
         arm.Solve(pose.Palm, pose.Grip, pose.Radius, pose.Press, _fingerBlend, pose.UsePad, pose.SwimCup,
             pose.ShapeWeight, followForearm: pose.Source == KeeperHandPoseSource.Relaxed,
             wristLimit: pose.FollowHeldSwing ? LanternWristLimit : Mathf.Pi);

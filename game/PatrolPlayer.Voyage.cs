@@ -16,6 +16,12 @@ public partial class PatrolPlayer
     internal float VoyageYaw => Piloting ? _helm.GlobalRotation.Y + _boatLookYaw : LookYaw;
     internal float VoyagePitch => _pitch;
 
+    internal float KeeperSeatFloorAt(float localDepth)
+    {
+        var seat = _helm.Position;
+        return _helmBoat.DeckProfile.FloorAt(seat.Z + localDepth).Y - seat.Y;
+    }
+
     internal void FeelBowImpact(float strength)
     {
         if (Piloting && _controlsEnabled) _storm?.FeelBowImpact(strength);
@@ -62,7 +68,7 @@ public partial class PatrolPlayer
     {
         if (_onFootParent == null) return;
         CloseHelmPanel();
-        _panelReach = 0;
+        _panelReach = _reachSpeed = 0;
         _panelViewWeight = 0;
         MountUnder(_onFootParent);
         _onFootParent = null;

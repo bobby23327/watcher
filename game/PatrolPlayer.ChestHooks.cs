@@ -3,17 +3,26 @@ using Godot;
 public partial class PatrolPlayer
 {
     private const string InspectHooks = "keeper_inspect_hooks";
-    private const float HookReachSeconds = .30f, HookLookSeconds = .34f, HookContactTolerance = .038f;
+    private const float HookLookSeconds = .34f, HookContactTolerance = .038f, HookGateTolerance = .070f;
+    private const float HookTakeSeconds = .38f, HookHangSeconds = .46f, HookExchangeSeconds = .50f;
+    private const float HookRegraspSeconds = .20f, HookRegraspTolerance = .023f, HookWithdrawSeconds = .32f;
     private const float SelectionHysteresis = .055f;
+    private enum HookPhase { Idle, Reaching, Withdrawing, Regrasping }
     private sealed class HookReach
     {
+        public HookPhase Phase;
+        public HookOperation Operation;
         public ChestHook? Target;
         public Transform3D Start, Current;
-        public float Time;
+        public KeeperGrip Grip;
+        public float Time, Radius, Shape, StartingShape, StartingEffort, Weight;
+        public bool Pressed, Lifting;
     }
 
-    private readonly HookReach[] _reaches = new HookReach[2];
+    private readonly HookReach[] _reaches = [new(), new()];
     private KeeperHand? _hookHand;
+    private ChestHook? _pointedHook;
+    private bool _hookPointerMoved;
     private float _hookCursorX, _hookView;
     private Label _hookHint;
     internal bool InspectingHooks { get; private set; }
@@ -35,10 +44,10 @@ public partial class PatrolPlayer
         if (!InspectingHooks) return false;
         _handInput.Receive(input, false, this);
         _interaction?.Receive(input, false);
-        if (input is InputEventMouseMotion move) _hookCursorX = move.Position.X;
+        if (input is InputEventMouseMotion move) MoveHookPointer(move.Position.X);
         if (input is InputEventMouseButton button && button.ButtonIndex is MouseButton.Left or MouseButton.Right)
         {
-            _hookCursorX = button.Position.X;
+            MoveHookPointer(button.Position.X);
             var hand = button.ButtonIndex == MouseButton.Left ? KeeperHand.Left : KeeperHand.Right;
             if (button.Pressed) BeginHookReach(hand);
             else EndHookReach(hand);
@@ -54,6 +63,8 @@ public partial class PatrolPlayer
         ChestHookModeChanged?.Invoke();
         var center = GetViewport().GetVisibleRect().GetCenter();
         _hookCursorX = center.X;
+        _pointedHook = null;
+        _hookPointerMoved = true;
         GetViewport().WarpMouse(center);
         _hookHint.Visible = true;
         UpdateHookHint();
@@ -65,94 +76,254 @@ public partial class PatrolPlayer
         InspectingHooks = false;
         _hookHint.Visible = false;
         _hookHand = null;
-        System.Array.Clear(_reaches);
-        Hands.AnimateGates(null, 1);
+        ReleaseHookButton(KeeperHand.Left);
+        ReleaseHookButton(KeeperHand.Right);
         _handInput.Reconcile();
         ChestHookModeChanged?.Invoke();
     }
 
     private void BeginHookReach(KeeperHand hand)
     {
-        int i = KeeperHands.Slot(hand);
-        if (_reaches[i] != null) return;
-        _reaches[i] = new() { Current = HookFrame.AffineInverse() * Hands.PalmTransform(hand) };
+        var reach = ReachOf(hand);
+        if (reach.Pressed) return;
+        reach.Pressed = true;
+        if (_hookHand is { } previous && previous != hand) WithdrawHookHand(previous);
         _hookHand = hand;
-        AimHookReach(_reaches[i], SelectedHook());
     }
 
     private void EndHookReach(KeeperHand hand)
     {
-        int i = KeeperHands.Slot(hand);
-        if (_reaches[i] is not { } reach) return;
-        var selected = _hookHand == hand ? SelectedHook() : null;
-        _reaches[i] = null;
+        var reach = ReachOf(hand);
+        if (!reach.Pressed) return;
+        reach.Pressed = false;
         if (_hookHand != hand) return;
-        if (selected is { } hook && reach.Target == hook && HookReady(hand, reach))
-            Hands.TransferAtHook(hand, hook);
+        if (SelectedHook() is { } hook && reach.Target == hook && HookReady(hand, reach)) CompleteHookReach(hand, hook);
+        else WithdrawHookHand(hand);
         var other = hand == KeeperHand.Left ? KeeperHand.Right : KeeperHand.Left;
-        var remaining = _reaches[KeeperHands.Slot(other)];
-        _hookHand = remaining == null ? null : other;
-        if (remaining != null) AimHookReach(remaining, selected);
+        _hookHand = ReachOf(other).Pressed ? other : null;
         UpdateHookHint();
+    }
+
+    private HookReach ReachOf(KeeperHand hand) => _reaches[KeeperHands.Slot(hand)];
+
+    private void MoveHookPointer(float x)
+    {
+        if (Mathf.IsEqualApprox(x, _hookCursorX)) return;
+        _hookCursorX = x;
+        _hookPointerMoved = true;
     }
 
     private ChestHook? SelectedHook()
     {
         if (_hookView < .85f) return null;
+        if (!_hookPointerMoved) return _pointedHook;
+        _hookPointerMoved = false;
+        return _pointedHook = ProjectHookPointer();
+    }
+
+    private ChestHook? ProjectHookPointer()
+    {
         float X(ChestHook hook) => Lens.UnprojectPosition(Hands.HookMount(hook).GetGlobalTransformInterpolated().Origin).X;
         float left = X(ChestHook.Left), mid = X(ChestHook.Middle), right = X(ChestHook.Right);
         if (_hookCursorX < left - (mid-left)*.55f || _hookCursorX > right + (right-mid)*.55f) return null;
         float a = (left+mid)*.5f, b = (right+mid)*.5f;
         float margin = SelectionHysteresis * Mathf.Min(mid-left, right-mid);
-        var previous = _hookHand is { } hand ? _reaches[KeeperHands.Slot(hand)]?.Target : null;
+        var previous = _hookHand is { } hand && ReachOf(hand).Phase == HookPhase.Reaching ? ReachOf(hand).Target : null;
         if (previous == ChestHook.Left && _hookCursorX < a+margin) return ChestHook.Left;
         if (previous == ChestHook.Right && _hookCursorX > b-margin) return ChestHook.Right;
         if (previous == ChestHook.Middle && _hookCursorX >= a-margin && _hookCursorX <= b+margin) return ChestHook.Middle;
         return _hookCursorX < a ? ChestHook.Left : _hookCursorX > b ? ChestHook.Right : ChestHook.Middle;
     }
 
-    private static void AimHookReach(HookReach reach, ChestHook? target)
+    private void StartHookPhase(KeeperHand hand, HookReach reach, HookPhase phase)
     {
-        reach.Start = reach.Current;
-        reach.Target = target;
+        reach.Start = reach.Current = HookFrame.AffineInverse() * Hands.PalmTransform(hand);
+        reach.StartingShape = reach.Shape;
+        reach.StartingEffort = HookReachEffort(hand);
+        reach.Weight = 1;
         reach.Time = 0;
+        reach.Phase = phase;
     }
 
     private void AdvanceHookReach(float delta)
     {
-        ChestHook? opened = null;
-        if (_hookHand is { } hand)
+        if (!InspectingHooks && ReachOf(KeeperHand.Left).Phase == HookPhase.Idle &&
+            ReachOf(KeeperHand.Right).Phase == HookPhase.Idle) return;
+        if (!CanInspectHooks)
         {
-            var reach = _reaches[KeeperHands.Slot(hand)];
-            var selected = SelectedHook();
-            if (reach.Target != selected) AimHookReach(reach, selected);
-            if (selected is { } hook)
-            {
-                var goal = HookFrame.AffineInverse() * Hands.HookContact(hand, hook).WorldPalm;
-                reach.Time = Mathf.Min(1, reach.Time + delta / HookReachSeconds);
-                float t = Mathf.SmoothStep(0, 1, reach.Time);
-                reach.Current = reach.Start.InterpolateWith(goal, t);
-                reach.Current.Origin += Vector3.Forward * (.045f * 4*t*(1-t));
-                if (HookReady(hand, reach)) opened = hook;
-            }
+            ResetHookHand(KeeperHand.Left);
+            ResetHookHand(KeeperHand.Right);
+            Hands.AnimateGates(null, 1);
+            return;
         }
+        var leftGate = AdvanceReleasedHookHand(KeeperHand.Left, delta);
+        var rightGate = AdvanceReleasedHookHand(KeeperHand.Right, delta);
+        var opened = _hookHand is { } hand ? AdvanceAimedHook(hand, delta) : null;
+        opened ??= leftGate ?? rightGate;
         Hands.AnimateGates(opened, delta);
-        UpdateHookHint();
+        if (InspectingHooks) UpdateHookHint();
+    }
+
+    private ChestHook? AdvanceAimedHook(KeeperHand hand, float delta)
+    {
+        var reach = ReachOf(hand);
+        if (reach.Phase == HookPhase.Regrasping || reach is { Phase: HookPhase.Withdrawing, Lifting: true, Time: < .44f }) return null;
+        if (SelectedHook() is not { } hook)
+        {
+            WithdrawHookHand(hand);
+            return null;
+        }
+        var operation = Hands.Operation(hand, hook);
+        if (operation == HookOperation.Busy)
+        {
+            WithdrawHookHand(hand);
+            return null;
+        }
+        if (reach.Phase != HookPhase.Reaching || reach.Target != hook || reach.Operation != operation)
+        {
+            if (reach.Phase == HookPhase.Idle) reach.Shape = Hands.GetHeld(hand) == null ? 0 : 1;
+            StartHookPhase(hand, reach, HookPhase.Reaching);
+            (reach.Target, reach.Operation, reach.Lifting) = (hook, operation, false);
+        }
+        var contact = HookSeat(hand, hook, operation);
+        AdvanceHookArrival(hand, reach, contact, delta);
+        return CanTransferAtHook(operation) && reach.Time > .80f &&
+            HookPalmAt(hand, contact.WorldPalm, HookGateTolerance) ? hook : null;
+    }
+
+    private void AdvanceHookArrival(KeeperHand hand, HookReach reach, KeeperHandContact contact, float delta)
+    {
+        bool carrying = Hands.GetHeld(hand) != null;
+        float duration = reach.Operation switch
+        {
+            HookOperation.Hang => HookHangSeconds,
+            HookOperation.Exchange => HookExchangeSeconds,
+            _ => HookTakeSeconds
+        };
+        reach.Time = Mathf.MoveToward(reach.Time, 1, delta / duration);
+        var goal = HookFrame.AffineInverse() * contact.WorldPalm;
+        float side = HookSide(hand);
+        var departure = new Vector3(side * .046f, .075f, -.085f);
+        var entry = new Vector3(side * .046f, carrying ? .062f : -.018f, -.103f);
+        reach.Current = KeeperEquipmentPath.Approach(reach.Start, goal, departure, entry, reach.Time, side * .23f);
+        (reach.Grip, reach.Radius) = (contact.Grip, contact.Radius);
+        reach.Shape = carrying ? 1 : Mathf.Lerp(reach.StartingShape, 1, Mathf.SmoothStep(.49f, 1, reach.Time));
+    }
+
+    private KeeperHandContact HookSeat(KeeperHand hand, ChestHook hook, HookOperation operation)
+    {
+        if (operation != HookOperation.Take) return Hands.HookContact(hand, hook);
+        var item = Hands.OnHook(hook);
+        var palm = item.GetGlobalTransformInterpolated() * item.Grip(hand);
+        return new(palm, item.Profile.Grip, item.Profile.GripRadius, 0);
     }
 
     private bool HookReady(KeeperHand hand, HookReach reach)
     {
-        if (reach.Target is not { } hook || reach.Time < 1 || !CanInspectHooks) return false;
-        if (Hands.Operation(hand, hook) is not (HookOperation.Take or HookOperation.Hang or HookOperation.Exchange)) return false;
-        return Hands.PalmTransform(hand).Origin.DistanceTo(Hands.HookContact(hand, hook).WorldPalm.Origin) <= HookContactTolerance;
+        if (reach.Phase != HookPhase.Reaching || reach.Target is not { } hook || reach.Time < 1 || !CanInspectHooks) return false;
+        if (!CanTransferAtHook(reach.Operation) || Hands.Operation(hand, hook) != reach.Operation) return false;
+        return HookPalmAt(hand, HookSeat(hand, hook, reach.Operation).WorldPalm, HookContactTolerance);
     }
 
-    internal KeeperHandContact? InspectHand(KeeperHand hand)
+    private static bool CanTransferAtHook(HookOperation operation) =>
+        operation is HookOperation.Take or HookOperation.Hang or HookOperation.Exchange;
+
+    private bool HookPalmAt(KeeperHand hand, Transform3D pose, float tolerance) =>
+        Hands.PalmTransform(hand).Origin.DistanceSquaredTo(pose.Origin) <= tolerance * tolerance;
+
+    private void CompleteHookReach(KeeperHand hand, ChestHook hook)
     {
-        var reach = _reaches[KeeperHands.Slot(hand)];
-        if (reach == null) return null;
+        var reach = ReachOf(hand);
+        if (reach.Operation == HookOperation.Exchange)
+        {
+            var mount = Hands.HookMount(hook);
+            var fit = mount.GetGlobalTransformInterpolated().AffineInverse() * Hands.OnHook(hook).GetGlobalTransformInterpolated();
+            Hands.TransferAtHook(hand, hook);
+            Hands.HoldHookPickup(hand, mount, fit);
+            StartHookPhase(hand, reach, HookPhase.Regrasping);
+            return;
+        }
+        reach.Lifting = reach.Operation == HookOperation.Take;
+        Hands.TransferAtHook(hand, hook);
+        WithdrawHookHand(hand);
+    }
+
+    private void ReleaseHookButton(KeeperHand hand)
+    {
+        ReachOf(hand).Pressed = false;
+        WithdrawHookHand(hand);
+    }
+
+    private void WithdrawHookHand(KeeperHand hand)
+    {
+        var reach = ReachOf(hand);
+        if (reach.Phase != HookPhase.Reaching) return;
+        StartHookPhase(hand, reach, HookPhase.Withdrawing);
+    }
+
+    private ChestHook? AdvanceReleasedHookHand(KeeperHand hand, float delta)
+    {
+        var reach = ReachOf(hand);
+        if (reach.Phase == HookPhase.Regrasping)
+        {
+            AdvanceHookRegrasp(hand, reach, delta);
+            return reach.Target;
+        }
+        if (reach.Phase != HookPhase.Withdrawing) return null;
+        reach.Time = Mathf.MoveToward(reach.Time, 1, delta / HookWithdrawSeconds);
+        float lift = reach.Lifting ? .064f : .028f * reach.StartingEffort;
+        float clearance = Mathf.Lerp(.025f, .094f, reach.StartingEffort);
+        reach.Current = KeeperEquipmentPath.Clear(reach.Start, HookSide(hand), reach.Time, lift, clearance);
+        reach.Weight = KeeperEquipmentPath.ReturnWeight(reach.Time);
         var item = Hands.GetHeld(hand);
-        return new(HookFrame * reach.Current, item?.Profile.Grip ?? KeeperGrip.Pinch, item?.Profile.GripRadius ?? .012f, 0);
+        if (item != null) (reach.Grip, reach.Radius, reach.Shape) = (item.Profile.Grip, item.Profile.GripRadius, 1);
+        else reach.Shape = reach.StartingShape * (1 - Mathf.SmoothStep(0, .68f, reach.Time));
+        if (reach.Time == 1) reach.Phase = HookPhase.Idle;
+        return reach.Lifting && reach.Time < .52f ? reach.Target : null;
+    }
+
+    private void AdvanceHookRegrasp(KeeperHand hand, HookReach reach, float delta)
+    {
+        if (Hands.HookPickupContact(hand) is not { } contact)
+        {
+            StartHookPhase(hand, reach, HookPhase.Withdrawing);
+            return;
+        }
+        reach.Time = Mathf.MoveToward(reach.Time, 1, delta / HookRegraspSeconds);
+        var goal = HookFrame.AffineInverse() * contact.WorldPalm;
+        var release = new Vector3(0, .02f, -.057f);
+        var closing = new Vector3(HookSide(hand) * .025f, -.019f, -.056f);
+        reach.Current = KeeperEquipmentPath.Approach(reach.Start, goal, release, closing, reach.Time, HookSide(hand) * .16f);
+        (reach.Grip, reach.Radius) = (contact.Grip, contact.Radius);
+        reach.Shape = .24f + .76f * Mathf.SmoothStep(.45f, 1, reach.Time);
+        if (reach.Time < 1 || !HookPalmAt(hand, contact.WorldPalm, HookRegraspTolerance)) return;
+        Hands.SeatHookPickup(hand);
+        reach.Lifting = true;
+        StartHookPhase(hand, reach, HookPhase.Withdrawing);
+    }
+
+    private void ResetHookHand(KeeperHand hand)
+    {
+        Hands.SeatHookPickup(hand, moving: true);
+        var reach = ReachOf(hand);
+        (reach.Pressed, reach.Phase) = (false, HookPhase.Idle);
+    }
+
+    private static float HookSide(KeeperHand hand) => hand == KeeperHand.Left ? -1 : 1;
+
+    internal float HookReachEffort(KeeperHand hand) => ReachOf(hand) switch
+    {
+        { Phase: HookPhase.Reaching } reach => Mathf.Lerp(reach.StartingEffort, 1, Mathf.SmoothStep(0, .70f, reach.Time)),
+        { Phase: HookPhase.Regrasping } => 1,
+        { Phase: HookPhase.Withdrawing } reach => reach.StartingEffort * reach.Weight,
+        _ => 0
+    };
+
+    internal KeeperEquipmentPose? InspectHand(KeeperHand hand)
+    {
+        var reach = ReachOf(hand);
+        if (reach.Phase == HookPhase.Idle) return null;
+        return new(HookFrame * reach.Current, reach.Weight, reach.Grip, reach.Radius, reach.Shape);
     }
 
     private void PresentHookView(float delta, ref Vector3 eye, ref Vector3 aim)
@@ -173,15 +344,16 @@ public partial class PatrolPlayer
         string Contents(ChestHook hook) => Hands.OnHook(hook)?.DisplayLabel ?? "空";
         var summary = $"左 · {Contents(ChestHook.Left)}　　 中 · {Contents(ChestHook.Middle)}　　 右 · {Contents(ChestHook.Right)}";
         string prompt = "长按左键或右键伸手";
-        if (_hookHand is { } hand && _reaches[KeeperHands.Slot(hand)] is { } reach)
-            prompt = (hand == KeeperHand.Left ? "左手 · " : "右手 · ") + HookPrompt(hand, reach);
+        if (_hookHand is { } hand)
+            prompt = (hand == KeeperHand.Left ? "左手 · " : "右手 · ") + HookPrompt(hand, ReachOf(hand));
         string text = summary + "\n" + prompt;
         if (_hookHint.Text != text) _hookHint.Text = text;
     }
 
     private string HookPrompt(KeeperHand hand, HookReach reach)
     {
-        if (reach.Target is not { } hook) return "左右移动选择挂钩";
+        if (reach.Phase == HookPhase.Regrasping) return "正在取下装备";
+        if (reach.Phase != HookPhase.Reaching || reach.Target is not { } hook) return "左右移动选择挂钩";
         string prefix = HookReady(hand, reach) ? "松键" : "准备";
         string held = Hands.GetHeld(hand)?.DisplayLabel, hung = Hands.OnHook(hook)?.DisplayLabel;
         return Hands.Operation(hand, hook) switch

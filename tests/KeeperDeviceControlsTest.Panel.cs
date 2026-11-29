@@ -15,19 +15,29 @@ public partial class KeeperDeviceControlsTest
     {
         var cap = Boat.Panel.GetNode<MeshInstance3D>($"{key}/Cap");
         var screen = Player.Lens.UnprojectPosition(cap.GetGlobalTransformInterpolated() * new Vector3(0,0,.010f));
+        MovePanelPointer(screen);
+        return screen;
+    }
+
+    private void MovePanelPointer(Vector2 screen)
+    {
         if (DisplayServer.GetName() != "headless") Root.WarpMouse(screen);
         using var motion = new InputEventMouseMotion { Position = screen };
         Root.PushInput(motion, true);
-        return screen;
     }
 
     private void ClickPanel(Vector2 screen)
     {
         foreach (bool down in new[] { true, false })
         {
-            using var click = new InputEventMouseButton { ButtonIndex = MouseButton.Left, Position = screen, Pressed = down };
-            Root.PushInput(click, true);
+            PanelMouse(screen, down);
         }
+    }
+
+    private void PanelMouse(Vector2 screen, bool down)
+    {
+        using var click = new InputEventMouseButton { ButtonIndex = MouseButton.Left, Position = screen, Pressed = down };
+        Root.PushInput(click, true);
     }
 
     private async Task CheckHelmPanel()
@@ -35,16 +45,29 @@ public partial class KeeperDeviceControlsTest
         await CheckThrottleTravel();
         PanelKey(true);
         Require(Player.UsingHelmPanel && !Boat.Panel.Powered, "Space must open an unpowered dashboard.");
+        CheckPanelThrottleCut();
+        await CheckGripRelease();
+        await CheckPhysicalPress();
+        await CheckRowArc(HelmButton.Searchlight, HelmButton.Sounding);
+        await CheckRowArc(HelmButton.Sounding, HelmButton.Searchlight);
+        await CheckPanelInstrumentCommands();
+        await CheckCancelledPress();
+        await CheckPauseDuringPress();
+        await CaptureThrottleGrip(Boat.GetNode<Marker3D>("Deck/Throttle/Travel/Grip"));
+    }
+
+    private void CheckPanelThrottleCut()
+    {
         Input.ActionPress("survey_forward");
         try { Require(Player.HelmDrive().Y == 0, "The panel must cut propulsion while W is held."); }
         finally { Input.ActionRelease("survey_forward"); }
         Input.ActionPress("survey_back");
         try { Require(Player.HelmDrive().Y == 0, "The panel must also cut reverse propulsion."); }
         finally { Input.ActionRelease("survey_back"); }
-        await Ticks(24);
-        await CheckPhysicalPress();
-        await CheckRowArc(HelmButton.Searchlight, HelmButton.Sounding);
-        await CheckRowArc(HelmButton.Sounding, HelmButton.Searchlight);
+    }
+
+    private async Task CheckPanelInstrumentCommands()
+    {
         ClickPanel(await InspectRow(HelmButton.Sounding, "测深"));
         await Ticks(72);
         var prompt = Game.Voyage.GetNode<CanvasLayer>("VoyagePrompts").GetChild<Label>(0);
@@ -56,13 +79,78 @@ public partial class KeeperDeviceControlsTest
         Require(callsign.Text != before, "The bearing key must retune the actual receiver.");
         ClickPanel(HoverButton(HelmButton.Bearing));
         await Ticks(72);
-        ClickPanel(HoverButton(HelmButton.Searchlight));
+    }
+
+    private async Task CheckGripRelease()
+    {
+        MovePanelPointer(Vector2.One);
+        await Ticks(34);
+        var held = await ReadGripOpening();
+        HoverButton(HelmButton.Sounding);
+        await Ticks(9);
+        var opening = await ReadGripOpening();
+        float extension = opening.FingerSpan - held.FingerSpan, rise = opening.WristHeight - held.WristHeight;
+        GD.Print($"Helm grip release: finger opened {extension * 1000:F1} mm, wrist rose {rise * 1000:F1} mm.");
+        Require(extension > .008f && rise < .026f, "The glove must open before the wrist lifts over the lever.");
+    }
+
+    private async Task<(float FingerSpan, float WristHeight)> ReadGripOpening()
+    {
+        var rig = Player.GetNode<Skeleton3D>("Keeper/Model/Skeleton3D");
+        await ToSignal(rig, Skeleton3D.SignalName.SkeletonUpdated);
+        var wrist = rig.GetBoneGlobalPose(rig.FindBone("HandR")).Origin;
+        var index = rig.GetBoneGlobalPose(rig.FindBone("Pad0R")).Origin;
+        return (wrist.DistanceTo(index), wrist.Y);
+    }
+
+    private async Task CheckCancelledPress()
+    {
+        var cap = Boat.Panel.GetNode<MeshInstance3D>("Searchlight/Cap");
+        float rest = cap.Position.Z;
+        ClickPanel(await InspectRow(HelmButton.Searchlight, "关闭远光灯"));
+        await WaitForCapToMove(cap, rest);
         PanelKey(false);
-        await Ticks(54);
-        Require(!Player.UsingHelmPanel && Boat.Panel.Powered, "Releasing Space must cancel a pending press.");
+        await Ticks(3);
+        PanelKey(true);
+        await Ticks(34);
+        Require(Player.UsingHelmPanel && Boat.Panel.Powered && Mathf.IsEqualApprox(cap.Position.Z, rest),
+            "Quickly reopening the panel must release the old cap without completing its press.");
+    }
+
+    private async Task CheckPauseDuringPress()
+    {
+        var cap = Boat.Panel.GetNode<MeshInstance3D>("Searchlight/Cap");
+        float rest = cap.Position.Z;
+        ClickPanel(await InspectRow(HelmButton.Searchlight, "关闭远光灯"));
+        await WaitForCapToMove(cap, rest);
+        TapPause();
+        Require(Paused && !Player.UsingHelmPanel && Boat.Panel.Powered && Mathf.IsEqualApprox(cap.Position.Z, rest),
+            "Pausing must reset the moving cap before the scene stops.");
+        TapPause();
+        await Ticks(55);
         var grip = Boat.GetNode<Marker3D>("Deck/Throttle/Travel/Grip");
         CheckAnchor(KeeperHand.Right, grip);
-        await CaptureThrottleGrip(grip);
+        var rig = Player.GetNode<Skeleton3D>("Keeper/Model/Skeleton3D");
+        await ToSignal(rig, Skeleton3D.SignalName.SkeletonUpdated);
+        var palm = rig.GetGlobalTransformInterpolated() * (rig.GetBoneGlobalPose(rig.FindBone("HandR")) *
+            KeeperArmSolver.SocketOffset(KeeperHand.Right));
+        Require(palm.DistanceTo(grip.GetGlobalTransformInterpolated().Origin) < .008f,
+            "After resuming, the posed right glove must settle back onto the live throttle.");
+    }
+
+    private async Task WaitForCapToMove(MeshInstance3D cap, float rest)
+    {
+        for (int i = 0; i < 32 && rest - cap.Position.Z < .0006f; i++) await Ticks(1);
+        Require(rest - cap.Position.Z is > .0005f and < .007f, "Expected to interrupt a cap partway through its travel.");
+    }
+
+    private void TapPause()
+    {
+        foreach (bool down in new[] { true, false })
+        {
+            using var key = new InputEventKey { PhysicalKeycode = Key.Escape, Keycode = Key.Escape, Pressed = down };
+            Root.PushInput(key, true);
+        }
     }
 
     private async Task CheckThrottleTravel()
@@ -169,19 +257,43 @@ public partial class KeeperDeviceControlsTest
         var screen = await InspectRow(HelmButton.Searchlight, "打开远光灯");
         var cap = Boat.Panel.GetNode<MeshInstance3D>("Searchlight/Cap");
         var rig = Player.GetNode<Skeleton3D>("Keeper/Model/Skeleton3D");
-        int indexPad = rig.FindBone("Pad0R");
-        float nearest = float.PositiveInfinity;
+        float rest = cap.Position.Z, wheelDrift = 0;
+        int dwellFrames = 0;
+        PanelPressSample? fired = null;
         void Measure()
         {
-            var pad = rig.GetGlobalTransformInterpolated() * rig.GetBoneGlobalPose(indexPad).Origin;
-            var face = cap.GetGlobalTransformInterpolated() * new Vector3(.022f,0,.010f);
-            nearest = Mathf.Min(nearest, pad.DistanceTo(face));
+            var sample = ReadPanelPress(rig, cap, rest);
+            wheelDrift = Mathf.Max(wheelDrift, sample.WheelDrift);
+            if (!Boat.Panel.Powered) return;
+            fired ??= sample;
+            if (sample.Travel > .0075f) dwellFrames++;
         }
         rig.SkeletonUpdated += Measure;
-        try { ClickPanel(screen); await Ticks(34); }
-        finally { rig.SkeletonUpdated -= Measure; }
-        GD.Print($"Helm panel index-to-key distance {1000*nearest:F1} mm.");
-        Require(Boat.Panel.Powered && nearest < .016f && Player.HelmPanelPrompt.Contains("关闭远光灯"),
-            "The physical fingertip must depress the key once and update its action.");
+        try { PanelMouse(screen, true); await Ticks(65); }
+        finally { rig.SkeletonUpdated -= Measure; PanelMouse(screen, false); }
+        ReportPhysicalPress(fired, dwellFrames, wheelDrift);
+        Require(Boat.Panel.Powered && Player.HelmPanelPrompt.Contains("关闭远光灯"),
+            "A held click must switch the searchlight once and update its action.");
+    }
+
+    private readonly record struct PanelPressSample(float Travel, float PadGap, float WheelDrift);
+
+    private PanelPressSample ReadPanelPress(Skeleton3D rig, Node3D cap, float rest)
+    {
+        var toWorld = rig.GetGlobalTransformInterpolated();
+        var pad = toWorld * rig.GetBoneGlobalPose(rig.FindBone("Pad0R")).Origin;
+        var face = cap.GetGlobalTransformInterpolated() * new Vector3(.022f, 0, .010f);
+        var palm = toWorld * (rig.GetBoneGlobalPose(rig.FindBone("HandL")) * KeeperArmSolver.SocketOffset(KeeperHand.Left));
+        return new(rest - cap.Position.Z, pad.DistanceTo(face), palm.DistanceTo(Boat.HelmContact(KeeperHand.Left).WorldPalm.Origin));
+    }
+
+    private static void ReportPhysicalPress(PanelPressSample? fired, int dwellFrames, float wheelDrift)
+    {
+        Require(fired.HasValue, "The physical searchlight switch never fired.");
+        var sample = fired.Value;
+        GD.Print($"Helm switch: {sample.Travel * 1000:F1} mm of travel, pad gap {sample.PadGap * 1000:F1} mm, " +
+            $"{dwellFrames} frames at full travel, wheel drift {wheelDrift * 1000:F1} mm.");
+        Require(sample.Travel > .0075f && sample.PadGap < .009f && dwellFrames >= 4 && wheelDrift < .004f,
+            "The index must meet the fully depressed cap as it switches and dwell while the other glove holds the wheel.");
     }
 }

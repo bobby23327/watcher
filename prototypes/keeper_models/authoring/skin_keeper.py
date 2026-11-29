@@ -10,19 +10,36 @@ import sys
 PROTOTYPE = Path(__file__).resolve().parents[1]
 ROOT = PROTOTYPE.parents[1]
 sys.path.insert(0, str(ROOT / "world/weather/gulls/authoring"))
-from gull_mesh import Glb, add, cross, dot, mix, scale, smooth, sub, unit
+from gull_mesh import Glb, add, cross, dot, mix, pigment, scale, smooth, sub, unit
 
 
 MODELS = PROTOTYPE / "models"
+KEEPER = ROOT / "game/keeper"
 BODY_DEPTH_OFFSET = .012
 CUFF_TO_ELBOW = .265
 CUFF_TO_SHOULDER = .500
 ELBOW_BLEND = .130
 WELD_GRID = 1_000_000
 FRONT = (0, 0, -1)
-CLAY = {"name": "KeeperGray", "pbrMetallicRoughness": {
-    "baseColorFactor": [.263, .285, .296, 1], "metallicFactor": 0, "roughnessFactor": .8,
-}}
+MATERIALS = [{"name": "KeeperUniform"}, {"name": "KeeperGlove"}]
+BOOT_RIM_HEIGHT = .302
+BOOT_TREAD_HEIGHT = .049
+FINISH_BLEND = .006
+CUFF_TRIM_START = -.065
+HARDWARE_MAX_SPAN = .025
+
+
+def finish(hex_color, roughness, metal=0):
+    return (*pigment(hex_color), metal, roughness)
+
+
+OILSKIN = finish("58634b", .48)
+YOKE = finish("445344", .46)
+TROUSER_TWILL = finish("3d5059", .78)
+BOOT_RUBBER = finish("303b3a", .65)
+BOOT_TREAD = finish("273a3d", .75)
+BRASS = finish("b08b4e", .35, .72)
+GLOVE_LEATHER = finish("645047", .62)
 
 # Section centres from the knuckle to the pad, ordered index through little finger, then thumb.
 DIGITS_MM = (
@@ -95,16 +112,21 @@ class KeeperSkin(Glb):
                        for bone, matrix in zip(self.nodes, inverse_binds)}
         self.skin["inverseBindMatrices"] = self.stream(inverse_binds, "f", 5126, "MAT4")
 
-    def mesh(self, name, positions, normals, indices, skin):
+    def mesh(self, name, positions, normals, indices, skin, material, canvas, paint):
         joints, weights = zip(*(self.influences(row) for row in skin))
         attrs = {"POSITION": self.stream(positions, "f", 5126, "VEC3", bounds=True),
                  "NORMAL": self.stream(normals, "f", 5126, "VEC3"),
                  "JOINTS_0": self.stream(joints, "B", 5121, "VEC4"),
                  "WEIGHTS_0": self.stream(weights, "f", 5126, "VEC4")}
+        attrs["COLOR_0"] = self.stream([layer[:4] for layer in paint], "f", 5126, "VEC4")
+        attrs["TEXCOORD_0"] = self.stream([(x, y) for x, y, _ in canvas], "f", 5126, "VEC2")
+        attrs["TEXCOORD_1"] = self.stream([(z, layer[4]) for (_, _, z), layer in zip(canvas, paint, strict=True)],
+                                          "f", 5126, "VEC2")
         faces = self.stream(indices, "I", 5125, "SCALAR")
         self.roots.append(len(self.nodes))
         self.nodes.append({"name": name, "mesh": len(self.meshes), "skin": 0})
-        self.meshes.append({"name": name, "primitives": [{"attributes": attrs, "indices": faces, "material": 0}]})
+        self.meshes.append({"name": name,
+                            "primitives": [{"attributes": attrs, "indices": faces, "material": material}]})
 
     def influences(self, skin):
         joints = [(self.joints[name], w) for name, w in skin.items() if w > 1e-7]
@@ -113,9 +135,9 @@ class KeeperSkin(Glb):
         return tuple(zip(*(joints + [(0, 0)] * (4-len(joints)))))
 
     def scene(self, _):
-        return {"asset": {"version": "2.0", "generator": "Watcher Keeper gray skin"}, "scene": 0,
+        return {"asset": {"version": "2.0", "generator": "Watcher Keeper skin"}, "scene": 0,
                 "scenes": [{"nodes": self.roots}], "nodes": self.nodes, "skins": [self.skin],
-                "meshes": self.meshes, "materials": [CLAY]}
+                "meshes": self.meshes, "materials": MATERIALS}
 
 
 def face_forward(point, offset=0):
@@ -255,30 +277,53 @@ def shoulder_fit(point, arm):
     return local, amount
 
 
+def fit_uniform_vertex(point, normal, kind, arm):
+    if kind in ("cape", "sleeve"):
+        def shape(p):
+            local, amount = shoulder_fit(p, arm)
+            return mix(p, arm.sleeve_point(local), amount)
+        local, amount = shoulder_fit(point, arm)
+        return shape(point), warped_normal(shape, point, normal), arm.sleeve_skin(local[1], amount)
+    if kind == "legs":
+        return point, normal, leg_skin(point)
+    chest = smooth(.948, 1.195, point[1])
+    return point, normal, {"Chest": chest, "Pelvis": 1-chest}
+
+
+def uniform_finish(point, kind, cuff, hardware):
+    height = point[1]
+    if kind == "legs":
+        tread = smooth(BOOT_TREAD_HEIGHT - FINISH_BLEND, BOOT_TREAD_HEIGHT, height)
+        boot = mix(BOOT_TREAD, BOOT_RUBBER, tread)
+        rim = smooth(BOOT_RIM_HEIGHT - FINISH_BLEND, BOOT_RIM_HEIGHT + FINISH_BLEND, height)
+        return mix(boot, TROUSER_TWILL, rim)
+    if hardware:
+        return BRASS
+    if kind == "cape" or cuff or height > 1.453:
+        return YOKE
+    return OILSKIN
+
+
+def is_hardware(group, points):
+    coordinates = zip(*(points[i] for i in group))
+    return max(max(axis) - min(axis) for axis in coordinates) < HARDWARE_MAX_SPAN
+
+
 def uniform_fit(rig, arms):
     points, normals, indices = SourceGlb(MODELS / "batch/keeper_uniform.glb").geometry()
     points = [face_forward(point, BODY_DEPTH_OFFSET) for point in points]
     normals = [face_forward(normal) for normal in normals]
-    result, skin = list(points), [None] * len(points)
+    result, skin, paint = list(points), [None] * len(points), [None] * len(points)
     for group in local_groups(points, indices):
         kind, sleeve = component_fit(group, points, arms)
+        hardware = kind == "torso" and is_hardware(group, points)
         for i in group:
             p = points[i]
-            if kind in ("cape", "sleeve"):
-                arm = sleeve or arms["L" if p[0] < 0 else "R"]
-                local, amount = shoulder_fit(p, arm)
-                def shape(q):
-                    where, influence = shoulder_fit(q, arm)
-                    return mix(q, arm.sleeve_point(where), influence)
-                result[i] = shape(p)
-                normals[i] = warped_normal(shape, p, normals[i])
-                skin[i] = arm.sleeve_skin(local[1], amount)
-            elif kind == "legs":
-                skin[i] = leg_skin(p)
-            else:
-                chest = smooth(.948, 1.195, p[1])
-                skin[i] = {"Chest": chest, "Pelvis": 1-chest}
-    rig.mesh("Uniform", result, normals, indices, skin)
+            arm = sleeve or arms["L" if p[0] < 0 else "R"]
+            result[i], normals[i], skin[i] = fit_uniform_vertex(p, normals[i], kind, arm)
+            cuff = sleeve is not None and sleeve.source_local(p)[1] > CUFF_TRIM_START
+            paint[i] = uniform_finish(p, kind, cuff, hardware)
+    rig.mesh("Uniform", result, normals, indices, skin, 0, points, paint)
 
 
 class Digit:
@@ -342,18 +387,19 @@ def glove_fit(rig, arm, name, geometry):
     corrected = [warped_normal(shape, p, n, arm.left) for p, n in zip(points, normals)]
     if arm.left:
         indices = [indices[i+j] for i in range(0, len(indices), 3) for j in (0, 2, 1)]
-    rig.mesh(name, fitted, corrected, indices, skin)
+    grain = [(x, z, y) for x, y, z in points]
+    rig.mesh(name, fitted, corrected, indices, skin, 1, grain, [GLOVE_LEATHER] * len(points))
 
 
 def main():
-    rig = KeeperSkin(SourceGlb(ROOT / "game/keeper/keeper.glb"))
+    rig = KeeperSkin(SourceGlb(KEEPER / "keeper.glb"))
     parts = {"L": "LeftGlove", "R": "RightGlove"}
     arms = {side: Arm(rig.pivots, side, name) for side, name in parts.items()}
     uniform_fit(rig, arms)
     glove = SourceGlb(MODELS / "right_glove.glb").geometry()
     for side, name in parts.items():
         glove_fit(rig, arms[side], name, glove)
-    rig.write(None, MODELS / "keeper_skin.glb")
+    rig.write(None, KEEPER / "keeper_skin.glb")
 
 
 if __name__ == "__main__":

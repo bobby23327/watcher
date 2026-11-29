@@ -5,34 +5,29 @@ internal static class KeeperIdleAnimation
 {
     internal const float Duration = 8.4f;
 
-    private const float PelvisBend = .019f;
-    private const float ShoulderFollow = .16f;
-    private const float HipFollow = .25f;
-    private const float RadioFollow = .34f;
-    private const float LanternFollow = .43f;
-    private const float BreathLead = .90f;
+    private const float SettledPelvis = .022f;
+    private const float ShoulderDelay = .24f, LanternDelay = .38f;
 
     internal static KeeperMotionFrame Sample(float seconds, Transform3D radioCarry, Transform3D lanternCarry)
     {
         if (!float.IsFinite(seconds)) throw new ArgumentOutOfRangeException(nameof(seconds));
         float time = Mathf.PosMod(seconds, Duration);
         float breath = Breath(time);
-        float anticipation = Envelope(time, .95f, 1.55f, 1.68f, 2.16f);
-        float look = Horizon(time);
-        float focus = Envelope(time, 2.28f, 2.80f, 3.18f, 3.94f);
-        float shoulders = Horizon(time - ShoulderFollow);
-        float weight = Horizon(time - HipFollow);
-        float settle = Envelope(time, 4.06f, 4.88f, 5.02f, 5.96f);
+        float check = CheckRadio(time);
+        float look = Window(time, 1.31f, 2.53f, 3.65f, 4.75f);
+        float refocus = Window(time, 3.92f, 4.64f, 4.98f, 5.92f);
+        float turn = Window(time - ShoulderDelay, 1.55f, 2.80f, 3.97f, 5.22f);
+        float load = Bearing(time);
+        float settle = Window(time, 4.85f, 5.51f, 5.63f, 6.58f);
 
-        var pelvis = new Vector3(.028f * weight - .009f * settle,
-            -PelvisBend + .008f * breath - .008f * anticipation - .009f * settle,
-            .008f * anticipation - .011f * weight + .008f * settle);
-        var hips = new Vector3(.025f * anticipation - .021f * weight + .027f * settle,
-            -.028f * weight, -.028f * weight + .010f * settle);
-        var chest = new Vector3(.031f * breath - .025f * anticipation + .021f * shoulders - .035f * settle,
-            .016f * anticipation - .061f * shoulders, .024f * shoulders + .010f * settle);
-        var head = new Vector3(.062f * look + .024f * focus - .059f * anticipation - .046f * settle,
-            .049f * anticipation - .410f * look - .047f * focus, .029f * look - .021f * anticipation);
+        var pelvis = new Vector3(-.009f + .045f * load - .014f * settle,
+            -SettledPelvis + .008f * breath - .006f * load - .012f * settle,
+            .006f * check + .012f * load - .010f * settle);
+        var hips = new Vector3(.028f * load - .020f * settle, -.034f * load, -.044f * load + .020f * settle);
+        var chest = new Vector3(.038f * breath - .040f * check - .017f * load,
+            .033f * check - .066f * turn + .022f * settle, .031f * load - .023f * settle);
+        var head = new Vector3(-.028f - .111f * check + .087f * look - .016f * refocus,
+            .136f * check - .385f * look + .126f * refocus, -.029f * check + .034f * look + .038f * refocus);
 
         return new(pelvis, hips, chest, head, default, default,
             RadioPalm(time, radioCarry), LanternPalm(time, lanternCarry));
@@ -40,39 +35,41 @@ internal static class KeeperIdleAnimation
 
     private static Transform3D RadioPalm(float time, Transform3D carry)
     {
-        float follow = Horizon(time - RadioFollow);
-        float breath = Breath(time - RadioFollow);
-        float resettle = Envelope(time, 3.83f, 4.48f, 4.63f, 5.62f);
-        var offset = new Vector3(.020f * follow + .004f * resettle,
-            .009f * breath - .006f * follow - .014f * resettle, .018f * follow + .012f * resettle);
-        var angles = new Vector3(-.028f * follow + .043f * resettle, -.054f * follow, -.026f * resettle);
+        float check = CheckRadio(time - .10f);
+        float load = Bearing(time - .17f);
+        var offset = new Vector3(.010f + .034f * check + .025f * load,
+            -.031f + .034f * check + .008f * Breath(time - .28f), .019f - .023f * check + .018f * load);
+        var angles = new Vector3(-.038f + .11f * check, -.046f + .075f * load, .028f * check);
         return OffsetCarry(carry, offset, angles);
     }
 
     private static Transform3D LanternPalm(float time, Transform3D carry)
     {
-        float follow = Horizon(time - LanternFollow);
-        float breath = Breath(time - LanternFollow);
-        float resettle = Envelope(time, 4.48f, 5.10f, 5.24f, 6.42f);
-        var offset = new Vector3(.030f * follow - .012f * resettle,
-            .005f * breath - .014f * follow - .017f * resettle, .008f * follow + .018f * resettle);
-        var angles = new Vector3(.018f * follow - .026f * resettle, -.040f * follow, -.037f * follow + .026f * resettle);
+        float load = Bearing(time - LanternDelay);
+        float release = Window(time, 4.73f, 5.38f, 5.62f, 6.96f);
+        var offset = new Vector3(.009f + .034f * load - .017f * release,
+            -.053f - .020f * load + .008f * release, .043f + .025f * load - .021f * release);
+        var angles = new Vector3(.021f * load - .047f * release, -.16f - .074f * load, -.043f * load + .030f * release);
         return OffsetCarry(carry, offset, angles);
     }
 
     private static Transform3D OffsetCarry(Transform3D carry, Vector3 offset, Vector3 angles) =>
         new(Basis.FromEuler(angles) * carry.Basis, carry.Origin + offset);
 
-    private static float Horizon(float time) => Envelope(time, 1.66f, 2.41f, 3.53f, 4.65f);
+    private static float CheckRadio(float time) => Window(time, .61f, 1.21f, 1.42f, 2.07f);
+
+    private static float Bearing(float time) => Window(time, 1.61f, 2.97f, 4.02f, 5.54f);
 
     private static float Breath(float time)
     {
-        // The first inhale crosses the loop seam and the second has a shallower peak.
-        float phase = Mathf.PosMod(time + BreathLead, Duration);
-        return Envelope(phase, .17f, 1.70f, 1.79f, 3.13f) + .69f * Envelope(phase, 4.88f, 6.72f, 6.76f, 8.05f);
+        // A shallow breath carries over the seam. The longer exhale accompanies the scan.
+        float breathTime = Mathf.PosMod(time + .82f, Duration);
+        return .62f * Window(breathTime, .18f, 1.51f, 1.58f, 2.69f)
+            + Window(breathTime, 2.74f, 3.55f, 3.72f, 5.62f)
+            + .39f * Window(breathTime, 6.29f, 7.17f, 7.26f, 8.21f);
     }
 
-    private static float Envelope(float time, float riseFrom, float riseTo, float fallFrom, float fallTo) =>
+    private static float Window(float time, float riseFrom, float riseTo, float fallFrom, float fallTo) =>
         Ease(riseFrom, riseTo, time) * (1 - Ease(fallFrom, fallTo, time));
 
     private static float Ease(float from, float to, float time)

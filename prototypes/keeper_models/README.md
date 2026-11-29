@@ -60,8 +60,8 @@
 | 分件 | 四边面目标 / 实际三角面 | 开边 / 非流形边 | Studio 任务 / 模型 |
 | --- | ---: | ---: | --- |
 | [制服主体](models/batch/keeper_uniform.glb) · [四视图](reference/batch/keeper_uniform/) | 8,000 / 14,745 | 1,116 / 48 | `01a22440-0abf-7b93-badc-0e07d5fb8be6` / `01a22440-8485-7ef3-a3ba-8ba718e77c6a` |
-| [头](models/batch/keeper_head.glb) · [四视图](reference/batch/keeper_head/) | 4,500 / 9,041 | 437 / 6 | `01a22441-2bd4-7565-9fb4-9dd62a2066fd` / `01a22442-13ff-7e2c-be85-8bfb55c6c5d2` |
-| [雨帽](models/batch/keeper_hat.glb) · [四视图](reference/batch/keeper_hat/) | 2,200 / 3,828 | 466 / 2 | `01a22441-339a-79b7-8d54-aed4fe7a013d` / `01a22442-1d65-749c-a031-3f8e074910d6` |
+| [头](../../game/keeper/keeper_head.glb) · [四视图](reference/batch/keeper_head/) | 4,500 / 9,041 | 437 / 6 | `01a22441-2bd4-7565-9fb4-9dd62a2066fd` / `01a22442-13ff-7e2c-be85-8bfb55c6c5d2` |
+| [雨帽](../../game/keeper/keeper_hat.glb) · [四视图](reference/batch/keeper_hat/) | 2,200 / 3,828 | 466 / 2 | `01a22441-339a-79b7-8d54-aed4fe7a013d` / `01a22442-1d65-749c-a031-3f8e074910d6` |
 | [对讲机机身](models/batch/radio_body.glb) · [四视图](reference/batch/radio_body/) | 3,400 / 6,419 | 813 / 221 | `01a22440-124f-7766-b6c5-4e313bfda3e5` / `01a22440-64c2-7dd8-aaa6-9cb833c2d79e` |
 | [左发射键](models/batch/radio_ptt_left.glb) · [四视图](reference/batch/radio_ptt_left/) | 650 / 1,388 | 0 / 0 | `01a22445-6e51-7123-bd57-d3934f594be6` / `01a22445-b467-7a6e-8a66-ac32ac615d71` |
 | [右发射键](models/batch/radio_ptt_right.glb) · [四视图](reference/batch/radio_ptt_right/) | 650 / 1,244 | 120 / 0 | `01a22445-a3c4-7b69-883b-30b8ca79d48b` / `01a22445-eedc-7754-bc7c-a6393a4d2d08` |
@@ -131,7 +131,7 @@ Godot 读取装配场景中导入网格的顶点和索引，再以 1 μm 坐标�
 
 Godot 导入后逐项对比了骨名、父级和静止变换。四个姿势中，制服的 18,932 个三角面和每只手套的 6,060 个三角面均保持 0 开边、0 非流形边，无折叠到同一点的三角面。两侧袖口原边圈的投影尺寸均约为 90.7 × 89.4 mm，四姿势下手套截面距袖口内圈最小 7.1 mm。绑定姿势的眼高标记仍为 1.58 m，转头时头和雨帽一同跟随。肩披和袖顶交界仍可见灰模折线。行走和换手过程中的穿插以及头帽拓扑留待后续验收。
 
-需要重烘焙时，在仓库根目录依次执行以下命令。生成的蒙皮网格为 [keeper_skin.glb](models/keeper_skin.glb)。
+[正式角色场景](../../game/keeper/keeper.tscn)复用同一套制服、头、雨帽和手套网格。制服和手套由下列命令重烘焙到 [keeper_skin.glb](../../game/keeper/keeper_skin.glb)，并写入底色与随蒙皮移动的纹理坐标。姿势预览以灰模显示。
 
 ```powershell
 python prototypes/keeper_models/authoring/skin_keeper.py

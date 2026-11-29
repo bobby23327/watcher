@@ -33,19 +33,21 @@
 
 玩家每次按下交互键后，在物理步复核屏幕提示选中的目标。按住登船键只登船一次。推门与举镜持续到松键、入水或离开可操作状态。船上测向与岸上工位共用键盘 B，工位只接受当前巡视玩家从可操作一侧发出的输入。打开菜单、设置或调试面板会取消待执行和持续交互。持键返回巡视时须先松开，再发起下一次操作。[玩家交互](../../game/PatrolInteraction.cs) · [船上交互](../../game/voyage/VoyageRuntime.Interaction.cs) · [工位](../../world/island/window_facilities/FacilityBench.cs)
 
-巡视使用[守望员模型](../../game/keeper/keeper.tscn)。衣料、分指皮手套和装备共用[表面着色器](../../game/keeper/keeper_finish.gdshader)。玩家镜头排除第 18 渲染层的头部和帽檐，其他镜头可拍到完整人物。步态跟随实际落脚相位，蹲伏按眼高屈膝，攀梯按梯档间距交替伸手。
+正式玩家使用已绑骨的 Tripo 守望员。制服、左右手套、头和雨帽各自装配。头和雨帽随头骨旋转，第 18 渲染层由第一人称镜头排除。正式场景与灰模预览共用骨架和模型。[正式装配](../../game/keeper/keeper.tscn) · [分件与制作记录](../../prototypes/keeper_models/README.md)
+
+[基础动作](../../game/keeper/KeeperLocomotionAnimation.cs)按陆地、空中、梯子、水中和驾驶位采样。状态变化时从上一帧实际姿势向新动作过渡，陆上的走、跑和蹲行共用落脚相位。可将新的持物或反应姿态接到[上半身混合](../../game/keeper/KeeperUpperBodyAnimation.cs)，按手分配动作。脚底与掌心由同一轮解算落到地面、梯档或设备握点。新交互继续使用世界空间掌心接口。
 
 #### 手持物品
 
-常规陆上站立时，按住对讲机所在手的使用键可抬机发话。停步收脚后抬到嘴侧，再压下发射键。松键立即结束发射，手臂随后放低，经聆听姿势回到持物待机。左手默认用鼠标左键或手柄 LT，换手后对应鼠标右键或 RT。[陆上动作](../../game/keeper/KeeperPatrolAnimation.cs) · [抬机时序](../../game/keeper/KeeperRadioPlayback.cs)
+原地收稳脚步或进入稳定巡走后，按住对讲机所在手的使用键可抬机发话。到达嘴侧才压下发射键。松键立即结束发射，手臂经过聆听姿势后回到持物位。步行中可以同时举灯和发话。左手默认用鼠标左键或手柄 LT，换手后对应鼠标右键或 RT。[抬机时序](../../game/keeper/KeeperRadioPlayback.cs) · [混合回归](../../tests/KeeperAnimationMixTest.cs)
 
-待机、起步、巡走和停步使用同一组姿势。步长根据玩家的实际速度和地面高度调整。承重时靴底固定在碰撞面上，停步后以短步收拢双脚。提灯沿着手腕摆动，握点留在插槽中。[脚底接触](../../game/keeper/KeeperGroundSteps.cs) · [正式泊道回归](../../tests/KeeperPatrolAnimationTest.cs)
+起步先移重心，随后按实际速度、转向和地面高度调整步长。巡走有脚跟到前掌的滚动，疾跑加快交替，蹲行缩短步距。减速时回收摆动脚，原地转身以短步重新落脚。攀梯时手脚在梯档上保留承重段，抬起或松手后才移动到下一档。跳下落地时由屈膝和躯干缓冲。[脚底接触](../../game/keeper/KeeperGroundSteps.cs) · [正式泊道回归](../../tests/KeeperPatrolAnimationTest.cs)
 
-默认左手持海事对讲机，右手提防风灯。按键盘 `X` 换手，`1`、`2` 分别在左、右手与挂具之间取放。手柄对应十字键上、左、右。鼠标左、右键或手柄 LT、RT 使用对应手中的物品。按住对讲机时拇指压下发射键、指示灯变红，松开恢复待机。提灯按一下切换点亮状态。入水时两件装备回到胸夹和腰挂，出水后恢复此前的持物偏好和灯的开关状态。[手槽](../../game/keeper/KeeperHands.cs) · [对讲机](../../game/keeper/items/marine_radio.tscn) · [防风灯](../../game/keeper/items/hurricane_lantern.tscn)
+默认左手持海事对讲机，右手提防风灯。按键盘 `X` 换手，`1`、`2` 分别在左、右手与挂具之间取放。手柄对应十字键上、左、右。鼠标左、右键或手柄 LT、RT 使用对应手中的物品。提灯键切换灯态并带动手腕沿肘部弧线抬灯。按住维持举灯，松开后顺势放回身侧。入水时装备回到胸夹和腰挂，出水后恢复此前的持物偏好和灯态。[取放与换手](../../game/keeper/KeeperHands.cs) · [举灯姿态](../../game/keeper/KeeperLanternLift.cs) · [防风灯](../../game/keeper/items/hurricane_lantern.tscn)
 
 掌舵时，左手随轮缘上同一个点转过左右满舵并回正，右手握油门。按住对应手的使用键并水平或纵向拖动鼠标、拨右摇杆，可以直接操作舵或油门。工位支持原有的 B 点按检测，也可在够到操纵件时按住 B 拖动，跨过机械卡点。推门和单人工位只占操作手。空手遇到阵风或倾斜甲板时会沿近侧墙栏支撑，迎风暴雨时可抬袖遮面。[设备接触](../../game/PatrolPlayer.HandContacts.cs) · [舵轮握点](../../game/voyage/boat/BoatFeedback.cs) · [环境探测](../../game/keeper/KeeperHandSurroundings.cs)
 
-陆上从静止起跑时，第一步在约 0.24 米处落脚，摆臂更快跟上步态。水中静止时踩水，游动时两手同步前伸、短暂滑行、外划并收回胸前，双腿配合收蹬。水面和水下均可按住 Shift 快游。手柄在游动时按下左摇杆开启快游，摇杆回中恢复常速。水平常速为 2.15 米/秒，快游为 3.8 米/秒，两档共用同一套蛙泳动作和稳定巡游频率。潜泳时手臂随俯仰和升降调整。[水中动作](../../game/keeper/KeeperSwimStroke.cs) · [移动速度](../../game/locomotion/SurveyWalker.cs) · [步态](../../architecture/Watcher.Domain/Locomotion/Gait.cs)
+水中静止时踩水。游动时双臂收拢、前伸，双腿收踵翻掌后蹬水，在短暂滑行后再划开。潜泳时身体俯仰跟随升降，头和肩分担转向。水面和水下均可按住 Shift 快游。手柄在游动时按下左摇杆开启快游，摇杆回中恢复常速。水平常速为 2.15 米/秒，快游为 3.8 米/秒，两档共用同一套蛙泳动作和稳定巡游频率。[水中动作](../../game/keeper/KeeperSwimStroke.cs) · [移动速度](../../game/locomotion/SurveyWalker.cs)
 
 左右手套按同一套掌宽、指长和指节位置镜像建模，空手时手腕顺着前臂，四指自然微屈。取放物品时，空手在接近挂具时张开，接触后由指根带动末节合拢。握柄半径决定包握的弯曲程度，按钮的位置决定拇指落点。捏取时握点移到拇指与食指的指垫之间。每只手套的手掌、指蹼和五指共享一张闭合网格，腕口伸入袖口。[手指姿态](../../game/keeper/KeeperFingers.cs) · [手套建模](../../game/keeper/authoring/keeper_glove.py)
 
@@ -55,7 +57,7 @@
 
 物品系统通过 `PatrolPlayer.Hands` 的 `GetEquipped` 读分配，通过 `GetHeld` 读实际握持。调用 `Equip`、`Unequip`、`SwapHands` 和 `ToggleStowed` 调整装备。替换会先验证握点，替换或卸下的实例交还调用方。新动作可实现 `IKeeperHandAction`，经 `PatrolPlayer.HandActions.Begin(hand, action)` 注册世界空间掌心目标，用 `End` 主动释放。动作结束、暂停取消或被当前设备接管时会收到 `Released`。腰胸挂具与手掌在到达交接点后更换父节点。[动作扩展](../../game/keeper/KeeperHandActions.cs) · [双手集成验收](../../tests/KeeperEquipmentTest.cs)
 
-模型按米制作，顶点色记录底色。衣料和装备使用表面距离采样细纹和厚涂笔触。手套用绑定姿态下相对手腕的三维坐标采样皮纹与笔触，纹理随蒙皮移动并连续绕过指蹼和指尖。运行 `python game/keeper/authoring/build_keeper.py` 重烘焙角色模型，再导入并运行 `& .\tools\godot.ps1 --headless --script res://tests/KeeperGloveMeshTest.cs` 检查闭合网格、纹理坐标、空手轮廓和各握姿的左右镜像。[角色模型源](../../game/keeper/authoring/build_keeper.py) · [道具模型源](../../game/keeper/authoring/build_tools.py) · [织纹与皮纹烘焙](../../game/keeper/authoring/bake_grain.py)
+人物模型按米制作。制服和手套共享 57 骨骼的绑定姿态，手套和袖口保留独立网格。头、帽和手持装备是各自挂点上的独立资产。修改蒙皮后应与真实提梁、对讲机发射键、胸钩和驾驶台接触一起回归。[蒙皮制作](../../prototypes/keeper_models/authoring/skin_keeper.py) · [道具模型源](../../game/keeper/authoring/build_tools.py)
 
 实机留样见[码头换手](../media/keeper-hand-transfer.webp)、[驾驶与工位](../media/keeper-device-grips.webp)、[水面游泳与潜泳](../media/keeper-swimming.webp)、[行走随动](../media/keeper-walk.webp)、[黄昏持握](../media/keeper-at-dusk.webp)和[全身服装](../media/keeper-uniform.webp)。给手槽回归脚本传入 `--capture --motion` 可在图形设备上重录。
 
@@ -64,6 +66,8 @@
 步行时按住 **Alt** 低头查看三个弹簧挂钩，中上方显示左、中、右钩上的物品。长按鼠标左键或右键，横移指针将对应的手送到挂钩，提示出现「松键」时松开即可交接。空手取下物品，持物遇空钩时挂上，两边都有物品时直接互换。两键同时按住时，最后按下的手跟随指针。松开非操控手只收手，松开操控手后另一只仍按着的手重新就位。提前松键、松 Alt 或暂停均取消尚未完成的交接。驾驶台使用空格，游泳和攀梯期间由原动作接管双手。
 
 开局左钩挂着钥匙环。对讲机的金属环、钥匙环和防风灯提梁都能接入胸钩，`1`、`2` 仍操作各手的原装备挂具。新物品可用 `HookGrip` 标记承重时接触钩底的位置和朝向，`ItemLabel` 提供提示用的名称。每个钩始终持有同一个场景实例，交换保留灯态及原有使用行为。[实体挂钩](../../game/keeper/chest_hook.tscn) · [取挂与持物归属](../../game/keeper/KeeperHands.Hooks.cs) · [整场景回归](../../tests/KeeperChestHooksTest.cs)
+
+伸手从当前掌心出发，沿衣身外侧让开挂钩，先预成握姿，再贴到承重位置。交换后先在原挂点重新握住来件，再提起越过钩门。空手退回时先松指、撤肘。腰挂的快取和收纳同样在实际握点就位后交接。[取挂过渡](../../game/PatrolPlayer.ChestHooks.cs)
 
 ## 运行时调试控制台
 

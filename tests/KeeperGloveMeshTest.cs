@@ -8,40 +8,64 @@ public partial class KeeperGloveMeshTest : AsyncSceneTest
 {
     protected override Task RunTest()
     {
-        var keeper = GD.Load<PackedScene>("res://game/keeper/keeper.glb").Instantiate<Node3D>();
-        Root.AddChild(keeper);
-        var rig = keeper.GetNode<Skeleton3D>("Skeleton3D");
-        var uniform = rig.GetNode<MeshInstance3D>("Uniform").Mesh;
-        int surface = Enumerable.Range(0, uniform.GetSurfaceCount()).Single(i =>
-            uniform.SurfaceGetMaterial(i) is ShaderMaterial material &&
-            material.GetShaderParameter("spatial_leather").AsBool());
-        var arrays = uniform.SurfaceGetArrays(surface);
-        var vertices = arrays[(int)Mesh.ArrayType.Vertex].AsVector3Array();
-        CheckTopology(vertices, arrays[(int)Mesh.ArrayType.Index].AsInt32Array());
-        CheckGrainCoordinates(rig, vertices, arrays[(int)Mesh.ArrayType.TexUV].AsVector2Array(),
-            arrays[(int)Mesh.ArrayType.TexUV2].AsVector2Array());
+        var player = GD.Load<PackedScene>("res://game/player.tscn").Instantiate<PatrolPlayer>();
+        Root.AddChild(player);
+        var rig = player.GetNode<Skeleton3D>("Keeper/Model/Skeleton3D");
+        var left = CheckGlove(rig.GetNode<MeshInstance3D>("LeftGlove"));
+        var right = CheckGlove(rig.GetNode<MeshInstance3D>("RightGlove"));
+        Require(left.SetEquals(right), "The gloves must share the same mirrored grain coordinates.");
         CheckHandShapes(rig);
-        keeper.Free();
+        player.Free();
         GD.Print("Keeper gloves have continuous closed surfaces and matching anatomical poses.");
         Quit();
         return Task.CompletedTask;
     }
 
-    private static void CheckTopology(Vector3[] vertices, int[] indices)
+    private static HashSet<Vector3> CheckGlove(MeshInstance3D glove)
     {
-        var parents = Enumerable.Range(0, vertices.Length).ToArray();
+        Require(glove.Skin != null && glove.Mesh.GetSurfaceCount() == 1, $"{glove.Name} must have one skinned surface.");
+        Require(glove.Mesh.SurfaceGetMaterial(0) is ShaderMaterial material &&
+            material.GetShaderParameter("spatial_leather").AsBool(), $"{glove.Name} has no leather finish.");
+        var arrays = glove.Mesh.SurfaceGetArrays(0);
+        var vertices = arrays[(int)Mesh.ArrayType.Vertex].AsVector3Array();
+        var welded = Weld(vertices);
+        CheckTopology(vertices, welded, arrays[(int)Mesh.ArrayType.Index].AsInt32Array());
+        return CheckGrainCoordinates(welded, arrays[(int)Mesh.ArrayType.TexUV].AsVector2Array(),
+            arrays[(int)Mesh.ArrayType.TexUV2].AsVector2Array());
+    }
+
+    private static int[] Weld(Vector3[] vertices)
+    {
+        const float MicrometresPerMetre = 1_000_000;
+        var positions = new Dictionary<Vector3I, int>();
+        var welded = new int[vertices.Length];
+        for (int i = 0; i < vertices.Length; i++)
+        {
+            var p = vertices[i] * MicrometresPerMetre;
+            var key = new Vector3I(Mathf.RoundToInt(p.X), Mathf.RoundToInt(p.Y), Mathf.RoundToInt(p.Z));
+            if (positions.TryAdd(key, positions.Count))
+                welded[i] = positions.Count - 1;
+            else
+                welded[i] = positions[key];
+        }
+        return welded;
+    }
+
+    private static void CheckTopology(Vector3[] vertices, int[] welded, int[] indices)
+    {
+        var parents = Enumerable.Range(0, welded.Max() + 1).ToArray();
         var edges = new HashSet<(int From, int To)>();
         for (int i = 0; i < indices.Length; i += 3)
         {
             int a = indices[i], b = indices[i + 1], c = indices[i + 2];
             Require((vertices[b] - vertices[a]).Cross(vertices[c] - vertices[a]).LengthSquared() > 1e-16f,
                 $"Degenerate glove triangle at {i / 3}.");
-            AddEdge(edges, parents, a, b);
-            AddEdge(edges, parents, b, c);
-            AddEdge(edges, parents, c, a);
+            AddEdge(edges, parents, welded[a], welded[b]);
+            AddEdge(edges, parents, welded[b], welded[c]);
+            AddEdge(edges, parents, welded[c], welded[a]);
         }
         Require(edges.All(edge => edges.Contains((edge.To, edge.From))), "A glove has a boundary edge.");
-        Require(parents.Select((_, i) => Component(parents, i)).Distinct().Count() == 2,
+        Require(parents.Select((_, i) => Component(parents, i)).Distinct().Count() == 1,
             "Expected one connected component for each glove.");
     }
 
@@ -61,18 +85,20 @@ public partial class KeeperGloveMeshTest : AsyncSceneTest
         return vertex;
     }
 
-    private static void CheckGrainCoordinates(Skeleton3D rig, Vector3[] vertices, Vector2[] xy, Vector2[] zRoughness)
+    private static HashSet<Vector3> CheckGrainCoordinates(int[] welded, Vector2[] xy, Vector2[] zRoughness)
     {
-        var left = rig.GetBoneGlobalRest(KeeperBody.RequireBone(rig, "HandL")).Origin;
-        var right = rig.GetBoneGlobalRest(KeeperBody.RequireBone(rig, "HandR")).Origin;
-        for (int i = 0; i < vertices.Length; i++)
+        Require(xy.Length == welded.Length && zRoughness.Length == welded.Length,
+            "Every glove vertex needs material coordinates.");
+        var canvas = new Dictionary<int, Vector3>();
+        for (int i = 0; i < welded.Length; i++)
         {
-            bool isLeft = vertices[i].X < 0;
-            var local = vertices[i] - (isLeft ? left : right);
-            var anatomical = isLeft ? new Vector3(-local.Y, -local.X, -local.Z) : new Vector3(local.X, local.Y, -local.Z);
             var grain = new Vector3(xy[i].X, xy[i].Y, zRoughness[i].X);
-            Require(grain.DistanceTo(anatomical) < .0001f, $"Discontinuous glove grain at vertex {i}.");
+            Require(grain.IsFinite() && zRoughness[i].Y is > .60f and < .64f, $"Invalid leather finish at vertex {i}.");
+            if (!canvas.TryAdd(welded[i], grain))
+                Require(grain.DistanceTo(canvas[welded[i]]) < .0001f, $"Discontinuous glove grain at vertex {i}.");
         }
+        Require(canvas.Values.Max(p => p.Z) - canvas.Values.Min(p => p.Z) > .20f, "The grain must cover the wrist and fingertips.");
+        return canvas.Values.ToHashSet();
     }
 
     private static void CheckHandShapes(Skeleton3D rig)

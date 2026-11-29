@@ -32,7 +32,9 @@ internal sealed class KeeperFingers
         }
         // Distal joints follow the knuckles as the glove opens or wraps around a grip.
         var response = new Vector3(blend, 1 - Mathf.Pow(1 - blend, .80f), 1 - Mathf.Pow(1 - blend, .66f));
-        foreach (var digit in _digits) digit.Blend(response, shapeWeight);
+        // The panel motion already animates the index from its rest shape to the moving cap.
+        for (int i = 0; i < _digits.Length; i++)
+            _digits[i].Blend(grip == KeeperGrip.Point && i == 0 ? Vector3.One : response, shapeWeight);
     }
 
     private sealed class Digit
@@ -43,7 +45,7 @@ internal sealed class KeeperFingers
         private static readonly float MinJointDot = Mathf.Cos(Mathf.DegToRad(142));
         private readonly Skeleton3D _rig;
         private readonly int _index, _base, _middle, _tip;
-        private readonly Vector3 _basePosition, _proximal, _intermediate, _distal, _palm, _thumbSide, _socket, _pinch, _point;
+        private readonly Vector3 _basePosition, _proximal, _intermediate, _distal, _palm, _thumbSide, _socket, _pinch;
         private readonly float _thumbToIndex;
         private readonly record struct Joints(Quaternion Base, Quaternion Middle, Quaternion Tip);
         private readonly Joints _glide, _catch;
@@ -63,7 +65,6 @@ internal sealed class KeeperFingers
             _distal = rig.GetBoneRest(Joint("Pad")).Origin;
             _socket = KeeperArmSolver.SocketOffset(hand);
             _pinch = KeeperArmSolver.SocketOffset(hand, KeeperGrip.Pinch);
-            _point = _socket + KeeperArmSolver.IndexPadOffset(hand);
             _palm = KeeperArmSolver.PalmFacing(hand);
             _thumbSide = KeeperArmSolver.ThumbSide(hand);
             if (Thumb)
@@ -121,19 +122,34 @@ internal sealed class KeeperFingers
                 Pinch(radius);
                 return;
             }
-            if (grip == KeeperGrip.Point && _index == 0)
+            if (grip == KeeperGrip.Point)
             {
-                Touch(_point, Vector3.Forward, -_palm);
+                Point(press);
                 return;
             }
             (_rootTarget, _middleTarget, _tipTarget) = grip switch
             {
                 KeeperGrip.Relaxed => new Joints(Quaternion.Identity, Quaternion.Identity, Quaternion.Identity),
                 KeeperGrip.Palm => Flex(Thumb ? 41 : (1.5f - _index) * 3.5f, 3, 6, 10),
-                KeeperGrip.Pinch or KeeperGrip.Point => Thumb ? Flex(30, 16, 29, 44)
+                KeeperGrip.Pinch => Thumb ? Flex(30, 16, 29, 44)
                     : Flex(1.5f - _index, 52 + 4 * _index, 106 + 5 * _index, 140 + 5 * _index),
                 _ => throw new ArgumentOutOfRangeException(nameof(grip))
             };
+        }
+
+        private void Point(float shape)
+        {
+            if (Thumb)
+            {
+                var tuck = Flex(23, 10, 27, 46);
+                float weight = Mathf.SmoothStep(0, .66f, shape);
+                (_rootTarget, _middleTarget, _tipTarget) = (Quaternion.Identity.Slerp(tuck.Base, weight),
+                    Quaternion.Identity.Slerp(tuck.Middle, weight), Quaternion.Identity.Slerp(tuck.Tip, weight));
+                return;
+            }
+            var (first, second, last) = KeeperPanelMotion.PointingLinks(_index, _palm, _thumbSide,
+                shape, (_proximal, _intermediate, _distal));
+            (_rootTarget, _middleTarget, _tipTarget) = AimLinks(first, second, last);
         }
 
         private void Pinch(float radius)

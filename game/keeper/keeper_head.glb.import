@@ -3,13 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
-uid="uid://lmg4rij2ohcp"
-path="res://.godot/imported/keeper_skin.glb-e835ca05b3dd82677e9922dc1a2ad2aa.scn"
+uid="uid://bthfgj6sc0rug"
+path="res://.godot/imported/keeper_head.glb-6cdd2c8d90e60f577a39a58a45554a34.scn"
 
 [deps]
 
-source_file="res://prototypes/keeper_models/models/keeper_skin.glb"
-dest_files=["res://.godot/imported/keeper_skin.glb-e835ca05b3dd82677e9922dc1a2ad2aa.scn"]
+source_file="res://game/keeper/keeper_head.glb"
+dest_files=["res://.godot/imported/keeper_head.glb-6cdd2c8d90e60f577a39a58a45554a34.scn"]
 
 [params]
 
@@ -23,12 +23,12 @@ nodes/root_scale=1.0
 nodes/import_as_skeleton_bones=false
 nodes/use_name_suffixes=true
 nodes/use_node_type_suffixes=true
-meshes/ensure_tangents=false
-meshes/generate_lods=false
+meshes/ensure_tangents=true
+meshes/generate_lods=true
 meshes/create_shadow_meshes=true
-meshes/light_baking=0
+meshes/light_baking=1
 meshes/lightmap_texel_size=0.2
-meshes/force_disable_compression=true
+meshes/force_disable_compression=false
 skins/use_named_skins=true
 animation/import=true
 animation/fps=30

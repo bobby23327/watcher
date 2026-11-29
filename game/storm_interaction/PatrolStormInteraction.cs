@@ -19,6 +19,7 @@ public partial class PatrolStormInteraction : Node
     private readonly Godot.Collections.Array<Rid> _playerExclusion = new();
     private Kind _held;
     private float _restFov;
+    private float _previousObservation;
     internal float ObservationAmount { get; private set; }
     internal bool PushingDoor => _held == Kind.PushDoor;
     internal Vector3 DoorGripPosition => _door.GripPosition;
@@ -77,9 +78,16 @@ public partial class PatrolStormInteraction : Node
     private Transform3D GlassesPose()
     {
         var lens = _player.Lens.GetGlobalTransformInterpolated();
-        var stowed = new Vector3(0, -.30f, -.27f);
+        float amount = Mathf.Lerp(_previousObservation, ObservationAmount, (float)Engine.GetPhysicsInterpolationFraction());
+        float lift = Mathf.SmoothStep(.06f, .93f, amount);
+        float seat = Mathf.SmoothStep(.72f, 1, amount);
+        var stowed = new Vector3(.020f, -.32f, -.235f);
+        var hover = new Vector3(0, -.014f, -.135f);
         var eyepieces = new Vector3(0, -.008f, -.105f);
-        return lens * new Transform3D(Basis.Identity, stowed.Lerp(eyepieces, Mathf.SmoothStep(0, 1, ObservationAmount)));
+        var arc = new Vector3(0, -.021f, -.046f) * (4 * lift * (1 - lift));
+        var offset = (stowed.Lerp(hover, lift) + arc).Lerp(eyepieces, seat);
+        var tilt = new Basis(Vector3.Right, .48f * (1 - lift) - .058f * (lift - seat));
+        return lens * new Transform3D(tilt, offset);
     }
 
     public override void _Process(double delta)
@@ -129,6 +137,7 @@ public partial class PatrolStormInteraction : Node
     {
         PresentInteraction(Kind.None, false);
         if (ObservationAmount > 0f && IsInstanceValid(_player)) _player.Lens.Fov = _restFov;
+        _previousObservation = 0;
         SetObservation(0f);
     }
 
@@ -143,6 +152,7 @@ public partial class PatrolStormInteraction : Node
             bool pushing = _held == Kind.PushDoor && CanReachDoor() && pressure > 0f;
             _door.Advance(delta, pressure, pushing, _player.GlobalPosition, _capsule);
         }
+        _previousObservation = ObservationAmount;
         SetObservation(Mathf.MoveToward(ObservationAmount, _held == Kind.Observe ? 1f : 0f, delta / RaiseSeconds));
     }
 

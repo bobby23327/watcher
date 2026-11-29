@@ -1,13 +1,27 @@
 [gd_scene format=3]
 
 [ext_resource type="Script" path="res://game/keeper/KeeperBody.cs" id="pose"]
-[ext_resource type="PackedScene" path="res://game/keeper/keeper.glb" id="uniform"]
+[ext_resource type="PackedScene" path="res://game/keeper/keeper_skin.glb" id="uniform"]
+[ext_resource type="PackedScene" path="res://game/keeper/keeper_head.glb" id="head"]
+[ext_resource type="PackedScene" path="res://game/keeper/keeper_hat.glb" id="hat"]
+[ext_resource type="Shader" path="res://world/materials/model_paint/model_paint.gdshader" id="paint"]
 [ext_resource type="Script" path="res://game/keeper/KeeperHands.cs" id="hands"]
 [ext_resource type="PackedScene" path="res://game/keeper/items/marine_radio.tscn" id="radio"]
 [ext_resource type="PackedScene" path="res://game/keeper/items/hurricane_lantern.tscn" id="lamp"]
 [ext_resource type="PackedScene" path="res://game/keeper/chest_hook.tscn" id="hook"]
 [ext_resource type="PackedScene" path="res://game/keeper/items/keeper_keys.tscn" id="keys"]
 [ext_resource type="AudioStream" path="res://game/keeper/hook_snap.wav" id="snap"]
+
+[sub_resource type="ShaderMaterial" id="complexion"]
+shader = ExtResource("paint")
+shader_parameter/base_colour = Color(0.68, 0.47, 0.36, 1)
+shader_parameter/roughness = 0.71
+shader_parameter/brush_strength = 0.55
+
+[sub_resource type="ShaderMaterial" id="oilskin"]
+shader = ExtResource("paint")
+shader_parameter/base_colour = Color(0.345, 0.388, 0.294, 1)
+shader_parameter/roughness = 0.48
 
 [sub_resource type="StandardMaterial3D" id="leather"]
 albedo_color = Color(0.18, 0.14, 0.105, 1)
@@ -34,6 +48,23 @@ script = ExtResource("pose")
 process_priority = 1
 
 [node name="Model" parent="." instance=ExtResource("uniform")]
+
+[node name="HeadMount" type="BoneAttachment3D" parent="Model/Skeleton3D"]
+bone_name = "Head"
+
+[node name="Head" parent="Model/Skeleton3D/HeadMount" instance=ExtResource("head")]
+transform = Transform3D(-1, 0, 0, 0, 1, 0, 0, 0, -1, 0, -1.48, -0.118)
+
+[node name="keeper_head" parent="Model/Skeleton3D/HeadMount/Head" index="0"]
+layers = 131072
+material_override = SubResource("complexion")
+
+[node name="SouWester" parent="Model/Skeleton3D/HeadMount" instance=ExtResource("hat")]
+transform = Transform3D(-1, 0, 0, 0, 1, 0, 0, 0, -1, 0, -1.48, -0.118)
+
+[node name="keeper_hat" parent="Model/Skeleton3D/HeadMount/SouWester" index="0"]
+layers = 131072
+material_override = SubResource("oilskin")
 
 [node name="ChestMount" type="BoneAttachment3D" parent="."]
 use_external_skeleton = true
@@ -108,3 +139,7 @@ script = ExtResource("hands")
 InitialLeftItem = ExtResource("radio")
 InitialRightItem = ExtResource("lamp")
 InitialHookItem = ExtResource("keys")
+
+[editable path="Model"]
+[editable path="Model/Skeleton3D/HeadMount/Head"]
+[editable path="Model/Skeleton3D/HeadMount/SouWester"]

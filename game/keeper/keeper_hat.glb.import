@@ -3,13 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
-uid="uid://bthfgj6sc0rug"
-path="res://.godot/imported/keeper_head.glb-01f159c37ca87ecf93d49d8ff2c5e37b.scn"
+uid="uid://ddcltnbswcnq3"
+path="res://.godot/imported/keeper_hat.glb-66b40b8520e08da296c139691b504fc3.scn"
 
 [deps]
 
-source_file="res://prototypes/keeper_models/models/batch/keeper_head.glb"
-dest_files=["res://.godot/imported/keeper_head.glb-01f159c37ca87ecf93d49d8ff2c5e37b.scn"]
+source_file="res://game/keeper/keeper_hat.glb"
+dest_files=["res://.godot/imported/keeper_hat.glb-66b40b8520e08da296c139691b504fc3.scn"]
 
 [params]
 

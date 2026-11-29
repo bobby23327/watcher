@@ -1,6 +1,5 @@
 using Godot;
 using System;
-using Move = PatrolPlayer.Movement;
 
 public partial class KeeperBody : Node3D
 {
@@ -9,16 +8,15 @@ public partial class KeeperBody : Node3D
     private Skeleton3D _rig;
     private KeeperHands _hands;
     private KeeperArmModifier _modifier;
-    private KeeperLimb _leftLeg, _rightLeg;
     private KeeperArmTrack _left, _right;
-    private KeeperPatrolAnimation _patrol;
+    private KeeperMotionRig _motionRig;
+    private KeeperLocomotionAnimation _locomotion;
+    private KeeperUpperBodyAnimation _upper;
     private PatrolPlayer _player;
-    private int _pelvis, _chest, _head;
 
     public override void _EnterTree()
     {
         _player = GetParent<PatrolPlayer>();
-        _player.StrideTaken += _motion.Plant;
         _player.Landed += _motion.Land;
     }
 
@@ -26,15 +24,13 @@ public partial class KeeperBody : Node3D
     {
         _rig = GetNode<Skeleton3D>("Model/Skeleton3D");
         _hands = GetNode<KeeperHands>("Hands");
-        (_pelvis, _chest, _head) = (RequireBone(_rig,"Pelvis"), RequireBone(_rig,"Chest"), RequireBone(_rig,"Head"));
-        _leftLeg = new(_rig, KeeperHand.Left);
-        _rightLeg = new(_rig, KeeperHand.Right);
-        _patrol = new(_player, _rig, _hands);
+        _motionRig = new(_rig);
+        _locomotion = new(_player, _motionRig);
+        _upper = new(_player, _hands, _locomotion);
         _modifier = new() { Name = "HandIK", Hands = _hands };
         _rig.AddChild(_modifier);
         _left = new(this, _player, KeeperHand.Left, _modifier.RestPalm(KeeperHand.Left));
         _right = new(this, _player, KeeperHand.Right, _modifier.RestPalm(KeeperHand.Right));
-        _rig.GetNode<MeshInstance3D>("SouWester").Layers = 1u << (HeadLayer - 1);
         GetNode<Camera3D>("../Lens").SetCullMaskValue(HeadLayer, false);
     }
 
@@ -44,17 +40,13 @@ public partial class KeeperBody : Node3D
         return index >= 0 ? index : throw new InvalidOperationException($"Keeper rig is missing {name}.");
     }
 
-    public override void _ExitTree()
-    {
-        _player.StrideTaken -= _motion.Plant;
-        _player.Landed -= _motion.Land;
-    }
+    public override void _ExitTree() => _player.Landed -= _motion.Land;
 
     public override void _PhysicsProcess(double elapsed)
     {
         float dt = (float)elapsed;
         bool reset = _motion.SamplePhysics(_player, dt);
-        _patrol.SamplePhysics(dt, reset);
+        _locomotion.SamplePhysics(dt, reset);
         _left.Sample(_motion, _player, reset, dt);
         _right.Sample(_motion, _player, reset, dt);
     }
@@ -63,7 +55,6 @@ public partial class KeeperBody : Node3D
     {
         float dt = (float)elapsed;
         _motion.Advance(_player, dt);
-        PoseTrunk();
         PresentHands(dt);
     }
 
@@ -73,35 +64,36 @@ public partial class KeeperBody : Node3D
     private void PresentHands(float dt)
     {
         bool immersed = !_player.Piloting && _player.CurrentMedium != SurveyWalker.Medium.Land;
-        var leftContact = Contact(KeeperHand.Left, immersed);
-        var rightContact = Contact(KeeperHand.Right, immersed);
-        bool bothBusy = immersed || _player.Piloting || _player.CurrentMovement == Move.Climbing || _player.Observation > .01f;
+        var left = Contact(KeeperHand.Left, immersed);
+        var right = Contact(KeeperHand.Right, immersed);
+        bool bothBusy = immersed || _player.Piloting || _player.CurrentMovement == PatrolPlayer.Movement.Climbing ||
+            _player.Observation > .01f;
         _hands.SetImmersed(immersed);
-        _hands.StepCarry(dt, bothBusy || leftContact.HasValue, bothBusy || rightContact.HasValue);
-        leftContact ??= _player.InspectHand(KeeperHand.Left);
-        rightContact ??= _player.InspectHand(KeeperHand.Right);
+        _hands.StepCarry(dt, bothBusy || left.HasValue, bothBusy || right.HasValue);
+        var leftHook = AvailableHook(KeeperHand.Left, left, bothBusy);
+        var rightHook = AvailableHook(KeeperHand.Right, right, bothBusy);
         var toWorld = _rig.GetGlobalTransformInterpolated().Orthonormalized();
         var toRig = toWorld.AffineInverse();
-        _patrol.Advance(_motion, !bothBusy && !leftContact.HasValue, !bothBusy && !rightContact.HasValue, dt);
-        PresentFeet(dt, toRig);
-        bool shield = _motion.Shield && !bothBusy;
-        bool leftShields = shield && !leftContact.HasValue && _hands.GetHeld(KeeperHand.Left) == null;
-        bool rightShields = shield && !leftShields;
-        var pair = SolvePair(dt, new(leftContact, leftShields), new(rightContact, rightShields), bothBusy, toWorld, toRig);
+        var neutral = KeeperCarryNeutral.Sample(_hands, _motion);
+        var body = _locomotion.Sample(_motion, neutral.Radio, neutral.Lantern, toRig, dt);
+        bool open = !bothBusy && _locomotion.Mode == KeeperBaseMotion.Ground && !_player.InspectingHooks;
+        float contact = bothBusy ? 0 : (right.HasValue ? 1f : 0) - (left.HasValue ? 1f : 0);
+        var frame = _upper.Layer(body.Frame, neutral, _motion, open && !left.HasValue && !leftHook.HasValue,
+            open && !right.HasValue && !rightHook.HasValue, contact, dt);
+        _motionRig.Apply(frame, body.Left, body.Right);
+        bool leftShields = CanShield(KeeperHand.Left, left, leftHook, bothBusy);
+        bool rightShields = !leftShields && CanShield(KeeperHand.Right, right, rightHook, bothBusy);
+        var a = new Intent(left, leftHook, leftShields, _upper.Arm(KeeperHand.Left, frame, neutral, _motion));
+        var b = new Intent(right, rightHook, rightShields, _upper.Arm(KeeperHand.Right, frame, neutral, _motion));
+        var pair = SolvePair(dt, a, b, bothBusy, toWorld, toRig);
         PresentArms(pair.Left, pair.Right, toWorld.Basis, dt);
     }
 
-    private void PresentFeet(float dt, Transform3D toRig)
-    {
-        if (_patrol.Active)
-        {
-            _patrol.ApplyBody(_rig.GetBonePoseRotation(_chest), _rig.GetBonePoseRotation(_head), toRig);
-            return;
-        }
-        float blend = 1 - Mathf.Exp(-15f * dt);
-        PoseLeg(_leftLeg, -1, blend);
-        PoseLeg(_rightLeg, 1, blend);
-    }
+    private KeeperEquipmentPose? AvailableHook(KeeperHand hand, KeeperHandContact? contact, bool busy) =>
+        busy || contact.HasValue ? null : _player.InspectHand(hand);
+
+    private bool CanShield(KeeperHand hand, KeeperHandContact? contact, KeeperEquipmentPose? hook, bool bothBusy) =>
+        _motion.Shield && !bothBusy && !contact.HasValue && !hook.HasValue && _hands.GetHeld(hand) == null;
 
     private void PresentArms(KeeperPalmPose left, KeeperPalmPose right, Basis toWorld, float dt)
     {
@@ -119,27 +111,30 @@ public partial class KeeperBody : Node3D
         return pose.FollowHeldSwing ? acceleration.LimitLength(WristAccelerationLimit) : acceleration;
     }
 
-    private readonly record struct Intent(KeeperHandContact? Contact, bool Shield);
+    private readonly record struct Intent(KeeperHandContact? Contact, KeeperEquipmentPose? Hook, bool Shield,
+        KeeperArmPerformance Performance);
 
     private (KeeperPalmPose Left, KeeperPalmPose Right) SolvePair(float dt, Intent leftIntent, Intent rightIntent,
         bool bothBusy, Transform3D toWorld, Transform3D toRig)
     {
         var leftContact = leftIntent.Contact;
         var rightContact = rightIntent.Contact;
-        var leftPalm = _patrol.Carry(KeeperHand.Left);
-        var rightPalm = _patrol.Carry(KeeperHand.Right);
-        bool leftSupports = Support(KeeperHand.Left, ref leftContact, rightContact, bothBusy);
+        bool reserved = bothBusy || leftIntent.Hook.HasValue || rightIntent.Hook.HasValue;
+        bool leftSupports = Support(KeeperHand.Left, ref leftContact, rightContact, reserved);
         if (leftSupports)
         {
-            var right = _right.Advance(_motion, _hands, toRig, rightContact, false, rightIntent.Shield, dt, rightPalm);
+            var right = AdvanceArm(_right, rightIntent, false, toRig, dt);
             leftContact = FollowPrimary(KeeperHand.Right, right, leftContact.Value, toWorld);
-            return (_left.Advance(_motion, _hands, toRig, leftContact, true, false, dt), right);
+            return (AdvanceArm(_left, leftIntent with { Contact = leftContact, Shield = false }, true, toRig, dt), right);
         }
-        var primary = _left.Advance(_motion, _hands, toRig, leftContact, false, leftIntent.Shield, dt, leftPalm);
-        bool rightSupports = Support(KeeperHand.Right, ref rightContact, leftContact, bothBusy);
+        var primary = AdvanceArm(_left, leftIntent, false, toRig, dt);
+        bool rightSupports = Support(KeeperHand.Right, ref rightContact, leftContact, reserved);
         if (rightSupports) rightContact = FollowPrimary(KeeperHand.Left, primary, rightContact.Value, toWorld);
-        return (primary, _right.Advance(_motion, _hands, toRig, rightContact, rightSupports, rightIntent.Shield, dt, rightPalm));
+        return (primary, AdvanceArm(_right, rightIntent with { Contact = rightContact }, rightSupports, toRig, dt));
     }
+
+    private KeeperPalmPose AdvanceArm(KeeperArmTrack arm, Intent intent, bool support, Transform3D toRig, float dt) =>
+        arm.Advance(_motion, _hands, intent.Performance, toRig, intent.Contact, intent.Hook, support, intent.Shield, dt);
 
     private KeeperHandContact? Contact(KeeperHand hand, bool immersed)
     {
@@ -168,33 +163,4 @@ public partial class KeeperBody : Node3D
         return contact with { WorldPalm = toWorld * primary.Palm * socket.AffineInverse() * contact.WorldPalm };
     }
 
-    private void PoseTrunk()
-    {
-        float swim = _motion.Swim.BodyPitch;
-        var rest = _rig.GetBoneRest(_pelvis).Origin;
-        // Rotate the swimming body about eye level, keeping the anatomical shoulders near the lens.
-        float neck = SurveyWalker.EyeHeight - rest.Y;
-        var swimHip = new Vector3(0, neck * (1-Mathf.Cos(swim)), -neck*Mathf.Sin(swim));
-        var hip = new Vector3(.009f*_motion.Swing, -_motion.Drop, .036f*_motion.Drop);
-        _rig.SetBonePosePosition(_pelvis, rest + hip + swimHip);
-        _rig.SetBonePoseRotation(_pelvis, Quaternion.FromEuler(new(swim, -.047f*_motion.Swing, .014f*_motion.Swing)));
-        var bend = .014f*_motion.Breath - .15f*_motion.Drop - .027f*_motion.Amplitude + .15f*Mathf.Max(0,-_motion.Aim);
-        _rig.SetBonePoseRotation(_chest, Quaternion.FromEuler(new(bend, .094f*_motion.Swing, -.026f*_motion.Swing)));
-        _rig.SetBonePoseRotation(_head, Quaternion.FromEuler(new(_motion.Aim*.65f - swim*.72f, 0, 0)));
-    }
-
-    private void PoseLeg(KeeperLimb leg, float side, float blend)
-    {
-        float swing = side * _motion.Swing;
-        float lift = Mathf.Max(0, side * Mathf.Sin(_motion.Stride)) * _motion.Amplitude;
-        var direction = new Vector3(_motion.Travel.X, 0, _motion.Travel.Z).Normalized();
-        var ankle = direction * (.245f * swing) + Vector3.Up * (.085f * lift);
-        ankle.Z -= .048f + .055f * side;
-        if (_player.Piloting) ankle = new(0, .13f, -.28f);
-        else if (_player.CurrentMovement == Move.Climbing)
-            ankle = new(0, .14f + .11f * side * Mathf.Sin(_player.ClimbPhase), -.12f);
-        else if (_player.CurrentMovement == Move.Airborne) ankle = new(0, .06f+.025f*side, -.035f*side);
-        ankle = ankle.Lerp(_motion.Swim.Kick(side), _motion.Swim.Water);
-        leg.Step(_motion.Drop, ankle, .085f*swing + .39f*_motion.Swim.Water, blend);
-    }
 }

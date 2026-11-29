@@ -4,10 +4,10 @@ internal sealed class KeeperArmTrack
 {
     private readonly KeeperHand _hand;
     private readonly float _side;
-    private readonly Basis _relaxedWrist;
     private readonly KeeperHandSurroundings _surroundings;
     private KeeperPalmSpring _spring;
-    private float _lock;
+    private Transform3D _presented;
+    private float _lock, _obstruction, _shield;
     private KeeperHandPoseSource _previous;
     private bool _reset = true;
     private Vector3 _reach;
@@ -20,8 +20,6 @@ internal sealed class KeeperArmTrack
         _hand = hand;
         _side = hand == KeeperHand.Left ? -1 : 1;
         _reach = rest.Origin;
-        _relaxedWrist = KeeperArmSolver.SurfaceBasis(hand, new(_side * .18f, .96f, -.20f),
-            new(-_side * .06f, -.20f, -1));
         _surroundings = new(body, player, hand);
     }
 
@@ -34,34 +32,51 @@ internal sealed class KeeperArmTrack
         _reset |= reset;
     }
 
-    internal KeeperPalmPose Advance(KeeperHandMotion motion, KeeperHands hands, Transform3D toRig,
-        KeeperHandContact? contact, bool support, bool shield, float dt, Transform3D? patrolPalm = null)
+    internal KeeperPalmPose Advance(KeeperHandMotion motion, KeeperHands hands, KeeperArmPerformance performance,
+        Transform3D toRig, KeeperHandContact? contact, KeeperEquipmentPose? inspection, bool support, bool shield, float dt)
     {
         var held = hands.GetHeld(_hand);
-        var pose = Intent(motion, held, toRig, contact, support, shield, patrolPalm);
+        _shield = Mathf.MoveToward(_shield, shield ? 1 : 0, dt / .33f);
+        _obstruction = Mathf.Lerp(_obstruction, _surroundings.Obstruction, 1 - Mathf.Exp(-22f * dt));
+        var pose = Intent(motion, held, performance, toRig, contact, support);
         _reach = pose.Palm.Origin;
         if (pose.Source is KeeperHandPoseSource.Carry or KeeperHandPoseSource.Relaxed)
             pose = Tuck(pose, motion.Drop);
-        var profile = held?.Profile;
-        if (_reset) _spring.Reset(pose.Palm);
-        var palm = _spring.Follow(pose.Palm, dt, profile?.Frequency ?? 4.0f,
-            profile?.DampingRatio ?? .92f, profile?.Response ?? .22f);
-        bool moving = hands.TryGetTransfer(_hand, out var docking, out float transfer);
-        bool locked = pose.Source is KeeperHandPoseSource.Device or KeeperHandPoseSource.Brace or KeeperHandPoseSource.Support;
-        if (pose.Source != _previous) _lock = 0;
-        _lock = Mathf.MoveToward(_lock, locked && !moving ? 1 : 0, dt * 6);
-        palm = palm.InterpolateWith(pose.Palm, Mathf.SmoothStep(0, 1, _lock));
-        Source = moving ? KeeperHandPoseSource.Transfer : pose.Source;
-        if (moving)
-        {
-            palm = palm.InterpolateWith(toRig * docking, transfer);
-            if (held == null)
-                pose = pose with { Grip = KeeperGrip.Palm, ShapeWeight = Mathf.SmoothStep(.12f, .85f, transfer) };
-        }
-        SamplePivot(toRig.Basis.Transposed() * (palm.Origin - Vector3.Up * (SurveyWalker.EyeHeight-motion.Drop)), dt);
+        var equipment = hands.TransferPose(_hand) ?? inspection;
+        var palm = Follow(pose, held?.Profile, equipment.HasValue, dt);
+        if (equipment is { } transfer) pose = ApplyEquipment(pose, toRig, transfer, ref palm);
+        _presented = palm;
+        Source = pose.Source;
+        SamplePivot(toRig.Basis.Transposed() * (palm.Origin - Vector3.Up * (SurveyWalker.EyeHeight - motion.Drop)), dt);
         _previous = pose.Source;
         _reset = false;
-        return pose with { Palm = palm, Source = Source, FollowHeldSwing = pose.FollowHeldSwing && !moving };
+        return pose with { Palm = palm };
+    }
+
+    private Transform3D Follow(KeeperPalmPose pose, HeldItemRigProfile profile, bool moving, float dt)
+    {
+        bool locked = pose.Source is KeeperHandPoseSource.Device or KeeperHandPoseSource.Brace or KeeperHandPoseSource.Support;
+        if (_reset) { _spring.Reset(pose.Palm); _lock = 0; }
+        else if (pose.Source != _previous && _lock > 0)
+        {
+            _spring.Reset(_presented);
+            _lock = 0;
+        }
+        var palm = _spring.Follow(pose.Palm, dt, profile?.Frequency ?? 4.5f,
+            profile?.DampingRatio ?? .92f, profile?.Response ?? .22f);
+        _lock = Mathf.MoveToward(_lock, locked && !moving ? 1 : 0, dt * 6f);
+        return palm.InterpolateWith(pose.Palm, Mathf.SmoothStep(0, 1, _lock));
+    }
+
+    private static KeeperPalmPose ApplyEquipment(KeeperPalmPose pose, Transform3D toRig, KeeperEquipmentPose transfer,
+        ref Transform3D palm)
+    {
+        palm = palm.InterpolateWith(toRig * transfer.WorldPalm, transfer.Weight);
+        return pose with
+        {
+            Grip = transfer.Grip, Radius = transfer.Radius, ShapeWeight = transfer.ShapeWeight, Press = 0,
+            UsePad = null, Source = KeeperHandPoseSource.Transfer, FollowHeldSwing = false,
+        };
     }
 
     // The carrier contributes acceleration at the eye. The changing world-space
@@ -79,34 +94,41 @@ internal sealed class KeeperArmTrack
         _lastPivot = offset;
     }
 
-    private KeeperPalmPose Intent(KeeperHandMotion motion, HandheldItem held, Transform3D toRig,
-        KeeperHandContact? contact, bool support, bool shield, Transform3D? patrolPalm)
+    private KeeperPalmPose Intent(KeeperHandMotion motion, HandheldItem held, KeeperArmPerformance performance,
+        Transform3D toRig, KeeperHandContact? contact, bool support)
     {
         if (contact is { } c) return new(toRig * c.WorldPalm, c.Grip, c.Radius, c.Press,
             support ? KeeperHandPoseSource.Support : KeeperHandPoseSource.Device);
-        if (motion.Swim.Water > .04f)
-            return motion.Swim.Palm(_hand, SurveyWalker.EyeHeight - motion.Drop);
+        var land = LandIntent(motion, held, performance, toRig);
+        float water = Mathf.SmoothStep(0, 1, motion.Swim.Water);
+        if (water <= 0) return land;
+        var swim = motion.Swim.Palm(_hand, SurveyWalker.EyeHeight - motion.Drop);
+        var form = water < .5f ? land : swim;
+        return form with { Palm = land.Palm.InterpolateWith(swim.Palm, water) };
+    }
+
+    private KeeperPalmPose LandIntent(KeeperHandMotion motion, HandheldItem held, KeeperArmPerformance performance,
+        Transform3D toRig)
+    {
         if (held != null)
-            return new(patrolPalm ?? motion.Carry(_hand, held), held.Profile.Grip, held.Profile.GripRadius, held.ThumbPress,
+            return new(performance.Carry ?? motion.Carry(_hand, held), held.Profile.Grip, held.Profile.GripRadius, held.ThumbPress,
                 KeeperHandPoseSource.Carry, held.TryGetUsePoint(_hand, out var pad) ? pad : null,
-                FollowHeldSwing: patrolPalm.HasValue && held is HurricaneLanternItem);
+                FollowHeldSwing: held is HurricaneLanternItem);
         if (_surroundings.TryBrace(out var rail))
             return new(toRig * rail, KeeperGrip.Palm, Source: KeeperHandPoseSource.Brace);
-        if (shield)
-        {
-            var basis = KeeperArmSolver.SurfaceBasis(_hand, Vector3.Back, new(-_side*.9f,.18f,-.3f));
-            return new(new(basis, new(_side*.215f, 1.52f-motion.Drop, -.255f)), KeeperGrip.Palm, Source: KeeperHandPoseSource.Shield);
-        }
-        var swing = new Basis(Vector3.Right, .13f * _side * motion.Swing);
-        var rest = new Transform3D(swing * _relaxedWrist, new(_side*.285f, 1.08f-motion.Drop+.014f*motion.Breath,
-            -.16f + _side*.09f*motion.Swing));
-        return new(rest, KeeperGrip.Relaxed);
+        if (_shield <= 0) return new(performance.Rest, KeeperGrip.Relaxed);
+        var basis = KeeperArmSolver.SurfaceBasis(_hand, new(_side * .23f, .21f, .95f), new(-_side * .9f, .30f, -.21f));
+        var cover = new Transform3D(basis, new(_side * .171f, 1.51f - motion.Drop, -.251f));
+        float lift = Mathf.SmoothStep(0, 1, _shield);
+        var palm = performance.Rest.InterpolateWith(cover, lift);
+        palm.Origin += new Vector3(_side * .05f, 0, -.08f) * (4 * lift * (1 - lift));
+        return new(palm, KeeperGrip.Palm, Source: KeeperHandPoseSource.Shield, ShapeWeight: lift);
     }
 
     private KeeperPalmPose Tuck(KeeperPalmPose pose, float drop)
     {
-        float amount = _surroundings.Obstruction;
-        var rest = new Vector3(_side*.215f, 1.03f - drop, -.095f);
+        float amount = _obstruction;
+        var rest = new Vector3(_side * .25f, 1.03f - drop, .045f);
         var rotation = new Basis(Vector3.Right, -.48f * amount) * pose.Palm.Basis;
         return pose with { Palm = new(rotation, pose.Palm.Origin.Lerp(rest, amount)) };
     }

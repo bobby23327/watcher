@@ -4,23 +4,30 @@ using Move = PatrolPlayer.Movement;
 internal sealed class KeeperHandMotion
 {
     private const float BraceWindSpeed = 18f, ShieldWindSpeed = 15f;
-    private const float GaitResponse = 13f, SprintAttack = 26f;
     internal KeeperSwimStroke Swim;
     internal Vector3 Travel { get; private set; }
     internal Vector3 Acceleration { get; private set; }
     internal Vector3 Wind { get; private set; }
     internal bool Brace { get; private set; }
     internal bool Shield { get; private set; }
-    internal float Stride, Amplitude, Swing, Drop, Aim, Breath;
-    private float _time, _followYaw, _lag, _impact, _effort, _tremor;
+    internal float HeadLead => -_lag;
+    internal float Drop { get; private set; }
+    internal float Aim { get; private set; }
+    internal float Breath { get; private set; }
+    internal float LandAge { get; private set; }
+    internal float LandStrength { get; private set; }
+    private float _time, _followYaw, _lag, _effort, _tremor;
     private Vector3 _lastSpeed, _localWind, _localAcceleration, _flowPhase;
-    private bool _physicsReady, _leftPlanted;
+    private bool _physicsReady;
     private uint _placement;
     private Node _mountParent;
     private RigidBody3D _carrier;
 
-    internal void Plant(AudibleStride step) => _leftPlanted = step.Stride.Left;
-    internal void Land(float speed) => _impact = Mathf.Max(_impact, .088f * Mathf.SmoothStep(1.3f, 7f, speed));
+    internal void Land(float speed)
+    {
+        LandAge = 0;
+        LandStrength = Mathf.SmoothStep(1.3f, 7f, speed);
+    }
 
     internal bool SamplePhysics(PatrolPlayer player, float dt)
     {
@@ -37,7 +44,7 @@ internal sealed class KeeperHandMotion
         var acceleration = reset ? Vector3.Zero : ((velocity - _lastSpeed) / dt).LimitLength(28);
         Acceleration = reset ? Vector3.Zero : Acceleration.Lerp(acceleration, 1 - Mathf.Exp(-14 * dt));
         _lastSpeed = velocity;
-        if (reset) { _impact = 0; _followYaw = player.VoyageYaw; }
+        if (reset) { LandStrength = 0; _followYaw = player.VoyageYaw; }
         var air = player.HandExposure;
         Wind = player.CurrentMedium == SurveyWalker.Medium.Diving ? Vector3.Zero :
             air.Downwind * (air.WindSpeed * (1 + .18f * air.GustLoad));
@@ -73,12 +80,11 @@ internal sealed class KeeperHandMotion
         _flowPhase = (_flowPhase + (Travel - _localWind) * (.62f * dt)).PosMod(Mathf.Tau * 100);
         _localAcceleration = local * Acceleration;
         Swim.Advance(player, Travel, dt);
-        AdvanceGait(player, dt);
         Drop = SurveyWalker.EyeHeight - player.PostureHeight;
         Aim = Mathf.Clamp(player.VoyagePitch, -.78f, .85f);
         _time = Mathf.PosMod(_time + dt, Mathf.Tau * 100);
         Breath = Mathf.Sin(_time * 1.47f);
-        _impact *= Mathf.Exp(-10 * dt);
+        LandAge += dt;
         _lag = Mathf.Clamp(Mathf.AngleDifference(player.VoyageYaw, _followYaw), -.25f, .25f) * Mathf.Exp(-9*dt);
         _followYaw = player.VoyageYaw + _lag;
         float exertion = player.CurrentMovement is Move.Climbing or Move.Sprinting ? 1 : 0;
@@ -86,30 +92,17 @@ internal sealed class KeeperHandMotion
         _tremor = Mathf.Clamp(player.HandExposure.Breath + .5f*_effort, 0, 1);
     }
 
-    private void AdvanceGait(PatrolPlayer player, float dt)
-    {
-        bool stepping = !player.Piloting && player.CurrentMovement is Move.Walking or Move.Sprinting or Move.Crouching;
-        float speed = new Vector2(Travel.X, Travel.Z).Length() / player.WalkingSpeed;
-        float target = stepping ? Mathf.Min(speed, 1.55f) : 0;
-        float response = player.CurrentMovement == Move.Sprinting && target > Amplitude ? SprintAttack : GaitResponse;
-        Amplitude = Mathf.Lerp(Amplitude, target, 1 - Mathf.Exp(-response * dt));
-        Stride = (player.FootPhase + (_leftPlanted ? 0 : 1)) * Mathf.Pi;
-        Swing = -Mathf.Cos(Stride) * Amplitude;
-    }
-
-    internal Transform3D Carry(KeeperHand hand, HandheldItem item, bool swing = true)
+    internal Transform3D Carry(KeeperHand hand, HandheldItem item)
     {
         float side = hand == KeeperHand.Left ? -1 : 1;
-        float cadence = swing ? Swing : 0;
         var wind = _localWind.LimitLength(28) * (.0010f + .035f*item.Profile.WindDrag);
         var jitter = _tremor * new Vector3(.0023f*Mathf.Sin(48.3f*_time+side), .0029f*Mathf.Sin(54f*_time+side), 0);
         var inertia = (-.0028f*_localAcceleration).LimitLength(.045f);
         var mount = item.Profile.CarryOffsetFromEye;
-        var position = new Vector3(side * mount.X - .18f*_lag,
-            SurveyWalker.EyeHeight + mount.Y + .13f*Aim - Drop, mount.Z);
-        position += new Vector3(.013f*cadence, .006f*Breath - _impact - side*.025f*cadence,
-            side*.039f*cadence - .012f*(swing ? Amplitude : 0));
-        var angles = new Vector3(.12f + .31f*Aim - side*.085f*cadence, _lag - side*.10f, side*.028f);
+        float impact = .062f * LandStrength * LandAge * Mathf.Exp(-10 * LandAge) * Mathf.Tau;
+        var position = new Vector3(side * mount.X - .12f * _lag,
+            SurveyWalker.EyeHeight + mount.Y + .055f * Aim - Drop + .005f * Breath - impact, mount.Z);
+        var angles = new Vector3(.08f + .18f * Aim, _lag + side * .19f, side * .018f);
         var wrist = Basis.FromEuler(angles) * item.CarryBasis(hand);
         var gust = Curl(_flowPhase + position) * (.00021f * _localWind.Length());
         return new(wrist, position + wind + jitter + inertia + gust);

@@ -46,8 +46,6 @@ internal sealed class KeeperArmSolver
         RestPalm = rig.GetBoneGlobalRest(_hand).TranslatedLocal(GripOffset);
     }
 
-    internal static readonly Vector3 ButtonPadOffset = IndexPadOffset(KeeperHand.Right);
-
     internal static Vector3 PalmFacing(KeeperHand side) => side switch
     {
         KeeperHand.Left => Vector3.Right,
@@ -66,9 +64,6 @@ internal sealed class KeeperArmSolver
         grip == KeeperGrip.Pinch
             ? Vector3.Forward * .098f + PalmFacing(side) * .035f + ThumbSide(side) * .032f
             : Vector3.Forward * .087f + PalmFacing(side) * .021f + ThumbSide(side) * .013f;
-
-    internal static Vector3 IndexPadOffset(KeeperHand side) =>
-        ThumbSide(side) * .019f - PalmFacing(side) * .012f + Vector3.Forward * .088f;
 
     internal static Basis SurfaceBasis(KeeperHand side, Vector3 normal, Vector3 fingers)
     {

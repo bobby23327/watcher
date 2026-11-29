@@ -441,7 +441,8 @@ public partial class KeeperEquipmentTest : WatchStartupTest
         await Settle();
         var clear = Player.ToLocal(_rightSocket.GlobalPosition);
         var other = Player.ToLocal(_leftSocket.GlobalPosition);
-        var ledge = AddTestSurface(stage, new(.31f,1.26f,-.24f), new(.18f,.10f,.09f));
+        // Position the ledge across the lamp's envelope below the current carry grip.
+        var ledge = AddTestSurface(stage, clear + new Vector3(.02f, -.11f, .035f), new(.14f, .10f, .10f));
         try
         {
             await Until(() => Player.ToLocal(_rightSocket.GlobalPosition).Z > clear.Z + .105f,

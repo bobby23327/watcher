@@ -1,0 +1,9 @@
+[gd_resource type="ShaderMaterial" format=3]
+
+[ext_resource type="Shader" path="res://game/keeper/keeper_finish.gdshader" id="finish"]
+[ext_resource type="Texture2D" path="res://game/keeper/workwear_grain.png" id="grain"]
+
+[resource]
+shader = ExtResource("finish")
+shader_parameter/spatial_workwear = true
+shader_parameter/workwear_grain = ExtResource("grain")

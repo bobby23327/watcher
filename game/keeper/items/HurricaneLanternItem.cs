@@ -6,6 +6,7 @@ public partial class HurricaneLanternItem : HandheldItem
     private OmniLight3D _wick;
     private MeshInstance3D _glass;
     public bool Lit { get; private set; } = true;
+    internal uint UseSerial { get; private set; }
     private bool _underwater;
 
     public override void _Ready()
@@ -18,6 +19,7 @@ public partial class HurricaneLanternItem : HandheldItem
     protected override void OnUseChanged(bool pressed)
     {
         if (!pressed) return;
+        UseSerial++;
         Lit = !Lit;
         PresentFlame();
     }

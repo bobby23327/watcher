@@ -1,12 +1,13 @@
 using Godot;
 using System.Linq;
 
-internal readonly record struct KeeperFootPose(Transform3D Sole, float Pitch)
+internal readonly record struct KeeperFootPose(Transform3D Sole, float Pitch, float ContactRoll = 1)
 {
     internal KeeperFootPose Blend(KeeperFootPose to, float weight) =>
-        new(Sole.InterpolateWith(to.Sole, weight), Mathf.Lerp(Pitch, to.Pitch, weight));
+        new(Sole.InterpolateWith(to.Sole, weight), Mathf.LerpAngle(Pitch, to.Pitch, weight),
+            Mathf.Lerp(ContactRoll, to.ContactRoll, weight));
 
-    internal KeeperFootPose RelativeTo(Transform3D space) => new(space * Sole, Pitch);
+    internal KeeperFootPose RelativeTo(Transform3D space) => this with { Sole = space * Sole };
 }
 
 internal sealed class KeeperMotionRig
@@ -28,12 +29,15 @@ internal sealed class KeeperMotionRig
     }
 
     internal Vector3 StandPoint(KeeperHand hand) => (hand == KeeperHand.Left ? _left : _right).StandPoint;
+    internal Vector3 PelvisRest => _rig.GetBoneRest(_pelvis).Origin;
+
+    internal KeeperFootPose PlaceFoot(KeeperHand hand, KeeperMotionFoot foot) =>
+        (hand == KeeperHand.Left ? _left : _right).Authored(foot);
 
     internal void Apply(KeeperMotionFrame pose) =>
-        Apply(pose, _left.Authored(pose.LeftFoot), _right.Authored(pose.RightFoot), Quaternion.Identity, Quaternion.Identity);
+        Apply(pose, _left.Authored(pose.LeftFoot), _right.Authored(pose.RightFoot));
 
-    internal void Apply(KeeperMotionFrame pose, KeeperFootPose plantedLeft, KeeperFootPose plantedRight,
-        Quaternion chest, Quaternion head)
+    internal void Apply(KeeperMotionFrame pose, KeeperFootPose plantedLeft, KeeperFootPose plantedRight)
     {
         var hips = new Transform3D(Basis.FromEuler(pose.PelvisAngles),
             _rig.GetBoneRest(_pelvis).Origin + pose.PelvisOffset);
@@ -44,8 +48,8 @@ internal sealed class KeeperMotionRig
         hips.Origin.Y = Mathf.Clamp(ceiling, hips.Origin.Y - MaximumCompensatingDrop, hips.Origin.Y);
         _rig.SetBonePosePosition(_pelvis, hips.Origin);
         _rig.SetBonePoseRotation(_pelvis, hips.Basis.GetRotationQuaternion());
-        _rig.SetBonePoseRotation(_chest, (chest * Quaternion.FromEuler(pose.ChestAngles)).Normalized());
-        _rig.SetBonePoseRotation(_head, (head * Quaternion.FromEuler(pose.HeadAngles)).Normalized());
+        _rig.SetBonePoseRotation(_chest, Quaternion.FromEuler(pose.ChestAngles).Normalized());
+        _rig.SetBonePoseRotation(_head, Quaternion.FromEuler(pose.HeadAngles).Normalized());
         _left.Apply(hips, left);
         _right.Apply(hips, right);
     }
@@ -59,6 +63,7 @@ internal sealed class KeeperMotionRig
         private readonly int _thigh, _shin, _boot;
         private readonly Vector3 _hip, _ankle, _pole, _heel, _toe;
         private readonly Vector3[] _sole;
+        private readonly Vector3 _freeAnkle;
         private readonly float _upperLength, _lowerLength;
         private readonly Basis _upperFrameInverse, _lowerFrameInverse;
         internal Vector3 StandPoint => new(_ankle.X, 0, _ankle.Z);
@@ -82,6 +87,7 @@ internal sealed class KeeperMotionRig
             int side = hand == KeeperHand.Left ? -1 : 1;
             _sole = vertices.Where(p => side * p.X > 0 && p.Y < SoleBand).Select(p => p - _ankle).ToArray();
             float bottom = _sole.Min(p => p.Y);
+            _freeAnkle = Vector3.Down * bottom;
             var contact = _sole.Where(p => p.Y <= bottom + ContactBand).ToArray();
             _heel = contact.MaxBy(p => p.Z);
             _toe = contact.MinBy(p => p.Z);
@@ -93,13 +99,15 @@ internal sealed class KeeperMotionRig
         internal FootTarget Target(KeeperFootPose foot)
         {
             var basis = new Basis(Vector3.Right, foot.Pitch);
+            var rotation = foot.Sole.Basis * basis;
+            if (foot.ContactRoll <= 0) return new(foot.Sole * _freeAnkle, rotation);
             var pivot = foot.Pitch >= 0 ? _heel : _toe;
             var offset = pivot - basis * pivot;
             float bottom = float.PositiveInfinity;
             foreach (var vertex in _sole)
                 bottom = Mathf.Min(bottom, (basis * vertex).Y);
             offset.Y = -bottom;
-            return new(foot.Sole * offset, foot.Sole.Basis * basis);
+            return new(foot.Sole * _freeAnkle.Lerp(offset, foot.ContactRoll), rotation);
         }
 
         internal float HipCeiling(Transform3D hips, FootTarget foot)
@@ -119,8 +127,11 @@ internal sealed class KeeperMotionRig
                 _upperLength + _lowerLength - KneeSlack);
             span = axis * distance;
             float projection = (_upperLength * _upperLength - _lowerLength * _lowerLength + distance * distance) / (2 * distance);
-            float flex = Mathf.Sqrt(_upperLength * _upperLength - projection * projection);
-            var upper = axis * projection + (hips.Basis * _pole).Slide(axis).Normalized() * flex;
+            float flex = Mathf.Sqrt(Mathf.Max(0, _upperLength * _upperLength - projection * projection));
+            var bend = (hips.Basis * _pole).Slide(axis);
+            if (bend.LengthSquared() < .000001f)
+                bend = (hips.Basis * Vector3.Right).Slide(axis);
+            var upper = axis * projection + bend.Normalized() * flex;
             var lower = span - upper;
             var normal = upper.Cross(lower).Normalized();
             var thigh = SegmentBasis(upper, normal) * _upperFrameInverse;

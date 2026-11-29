@@ -135,13 +135,12 @@ public partial class KeeperRigReview : Node3D
         _seconds = Mathf.PosMod(_seconds + delta, duration);
         // The deck is patterned at half-stride intervals, so the walk can loop with a tracking camera.
         if (_pose == Pose.Walk) _keeper.Position = Vector3.Forward * (KeeperWalkAnimation.Speed * _seconds);
-        var radio = _carry.Carry(KeeperHand.Left, _radio.Item);
-        var lantern = _carry.Carry(KeeperHand.Right, _lantern.Item);
+        var neutral = KeeperCarryNeutral.Sample(_carry, _radio.Item, _lantern.Item);
         var frame = _pose switch
         {
-            Pose.Idle => KeeperIdleAnimation.Sample(_seconds, radio, lantern),
-            Pose.Walk => KeeperWalkAnimation.Sample(_seconds, radio, lantern),
-            Pose.Radio => KeeperRadioAnimation.Sample(_seconds, radio, lantern),
+            Pose.Idle => KeeperIdleAnimation.Sample(_seconds, neutral.Radio, neutral.Lantern),
+            Pose.Walk => KeeperWalkAnimation.Sample(_seconds, neutral.Radio, neutral.Lantern),
+            Pose.Radio => KeeperRadioAnimation.Sample(_seconds, neutral.Radio, neutral.Lantern),
             _ => throw new InvalidOperationException($"No animation for {_pose}."),
         };
         _motion.Apply(frame);
@@ -172,7 +171,7 @@ public partial class KeeperRigReview : Node3D
         var solver = new KeeperArmSolver(_rig, hand);
         var wrist = _rig.GetBoneGlobalPose(KeeperBody.RequireBone(_rig, hand == KeeperHand.Left ? "HandL" : "HandR"));
         var target = wrist.TranslatedLocal(KeeperArmSolver.SocketOffset(hand, grip)).Translated(offset);
-        solver.Solve(target, grip, GripRadius, 0, 1, followForearm: grip == KeeperGrip.Relaxed);
+        solver.Solve(target, grip, GripRadius, grip == KeeperGrip.Point ? 1 : 0, 1, followForearm: grip == KeeperGrip.Relaxed);
     }
 
     private void ApplyReach()
@@ -185,13 +184,10 @@ public partial class KeeperRigReview : Node3D
 
     private void ApplyStep()
     {
-        const float drop = .105f;
-        int pelvis = KeeperBody.RequireBone(_rig, "Pelvis");
-        _rig.SetBonePosePosition(pelvis, _rig.GetBoneRest(pelvis).Origin + Vector3.Down * drop);
-        Rotate("Chest", new(-.13f, .12f, 0));
-        Rotate("Head", new(.11f, -.28f, 0));
-        new KeeperLimb(_rig, KeeperHand.Left).Step(drop, new(0, 0, -.14f), 0, 1);
-        new KeeperLimb(_rig, KeeperHand.Right).Step(drop, new(0, .09f, .15f), .24f, 1);
+        _motion.Apply(new(
+            new(0, -.105f, 0), Vector3.Zero, new(-.13f, .12f, 0), new(.11f, -.28f, 0),
+            new(new(0, 0, -.14f), 0), new(new(0, .09f, .15f), .24f),
+            Transform3D.Identity, Transform3D.Identity));
         PoseArm(KeeperHand.Left, new(-.05f, -.24f, .14f), KeeperGrip.Relaxed);
         PoseArm(KeeperHand.Right, new(.03f, -.16f, .12f), KeeperGrip.Relaxed);
     }
@@ -256,7 +252,7 @@ public partial class KeeperRigReview : Node3D
             // The radio key springs back as soon as Use(false) releases its operating hand.
             float press = hasUsePoint && Item.IsUsing ? Item.ThumbPress : 0;
             _arm.Solve(palm, profile.Grip, profile.GripRadius + _gripClearance, press, 1,
-                hasUsePoint ? pad : null);
+                hasUsePoint ? pad : null, wristLimit: swinging ? KeeperArmModifier.LanternWristLimit : Mathf.Pi);
             _socket.Position = _arm.GripOffset;
         }
 

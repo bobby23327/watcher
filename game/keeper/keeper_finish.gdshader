@@ -6,6 +6,7 @@ render_mode diffuse_burley, specular_schlick_ggx;
 
 uniform sampler2D workwear_grain : repeat_enable, filter_linear_mipmap_anisotropic;
 uniform bool spatial_leather = false;
+uniform bool spatial_workwear = false;
 
 // Three sewn darts fan out over the metacarpals. Coordinates are in metres in the relaxed glove.
 vec2 dorsal_stitching(vec3 p) {
@@ -35,13 +36,16 @@ vec2 thumb_gusset(vec3 p) {
 	return vec2(welt, row * dash) * extent * (1.0 - smoothstep(0.0015, 0.005, aa));
 }
 
-// Glove vertices carry rest positions in the two UV streams. Weight the three planes
-// in this same frame so a finger curling under the wheel also carries its brush marks.
-vec3 glove_sample(vec3 point) {
+// The two UV streams carry the coordinates in which the cloth and gloves were cut.
+vec3 material_planes(vec3 point) {
 	vec3 planes = abs(cross(dFdx(point), dFdy(point)));
 	planes /= max(max(planes.x, max(planes.y, planes.z)), 1e-16);
 	planes *= planes;
-	planes /= max(dot(planes, vec3(1.0)), 1e-8);
+	return planes / max(dot(planes, vec3(1.0)), 1e-8);
+}
+
+vec3 glove_sample(vec3 point) {
+	vec3 planes = material_planes(point);
 	vec3 grain = point / 0.068, brush = point / 0.47;
 	vec3 sample_x = vec3(texture(workwear_grain, grain.yz).g, texture(impasto_tile, brush.zy).ba);
 	vec3 sample_y = vec3(texture(workwear_grain, grain.zx).g, texture(impasto_tile, brush.zx).ba);
@@ -54,6 +58,13 @@ vec3 fabric_sample(vec2 uv, vec2 finish) {
 	float hide = smoothstep(0.48, 0.53, finish.x) * (1.0 - smoothstep(0.63, 0.68, finish.x));
 	float relief = mix(mix(grain.r, grain.g, hide), grain.b, finish.y);
 	return vec3(relief, texture(impasto_tile, uv.yx / 0.62).ba);
+}
+
+vec3 workwear_sample(vec3 point, vec2 finish) {
+	vec3 planes = material_planes(point);
+	return fabric_sample(point.yz, finish) * planes.x
+		+ fabric_sample(point.zx, finish) * planes.y
+		+ fabric_sample(point.xy, finish) * planes.z;
 }
 
 vec3 sewn_normal(vec3 normal, vec3 position, float height) {
@@ -73,6 +84,9 @@ void fragment() {
 		sample_data = glove_sample(rest);
 		stitches = dorsal_stitching(rest) + thumb_gusset(rest);
 		finish = vec2(UV2.y, 0.0);
+	} else if (spatial_workwear) {
+		finish = vec2(UV2.y, COLOR.a);
+		sample_data = workwear_sample(vec3(UV, UV2.x), finish);
 	} else {
 		sample_data = fabric_sample(UV, finish);
 	}

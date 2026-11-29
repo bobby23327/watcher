@@ -9,7 +9,9 @@ public partial class KeeperHands : Node
     [Export] public PackedScene InitialRightItem { get; set; }
 
     private sealed record Carry(HandheldItem Item, Node3D Holster);
+    private sealed record HookPickup(Node3D Mount, Transform3D Fit, bool PreviousTopLevel);
     private enum Passage { ToHolster, FromHolster }
+    private enum TransferPhase { Approaching, Seated, Withdrawing }
     private sealed class SlotState
     {
         public Node3D Socket;
@@ -17,13 +19,18 @@ public partial class KeeperHands : Node
         // A visibly empty hand can borrow from a hook while its quick-draw gear stays on its original mount.
         public readonly Stack<Carry> Parked = new();
         public readonly KeeperRadioPlayback Radio = new();
+        public HookPickup Pickup;
         public Passage Passage;
-        public float Progress;
-        public bool Withdrawing, Stowed, Reserved;
+        public TransferPhase Phase;
+        public Transform3D TransferStart;
+        public float Progress, StartingShape;
+        public bool Stowed, Reserved;
         public Carry Wanted => Stowed || Reserved ? null : Assigned;
     }
 
-    private const float ReachSeconds = .19f, SeatingTolerance = .025f;
+    private const float StowSeconds = .34f, DrawSeconds = .30f, DockSeconds = .055f, ClearSeconds = .24f;
+    private const float YieldStowSeconds = .28f, YieldClearSeconds = .17f;
+    private const float SeatingTolerance = .025f;
     private readonly SlotState[] _slots = [new(), new()];
     private readonly Node3D[,] _holsters = new Node3D[2,2];
     private bool _immersed;
@@ -115,7 +122,11 @@ public partial class KeeperHands : Node
         foreach (var state in _slots)
         {
             if (state.Transfer == carry) state.Transfer = null;
-            if (state.Held == carry) state.Held = null;
+            if (state.Held == carry)
+            {
+                if (state.Pickup is { } pickup) carry.Item.TopLevel = pickup.PreviousTopLevel;
+                (state.Held, state.Pickup) = (null, null);
+            }
         }
         var item = carry.Item;
         item.Use(false);
@@ -181,28 +192,49 @@ public partial class KeeperHands : Node
     {
         _slots[0].Reserved = leftReserved;
         _slots[1].Reserved = rightReserved;
+        if (leftReserved) SeatHookPickup(KeeperHand.Left, moving: true);
+        if (rightReserved) SeatHookPickup(KeeperHand.Right, moving: true);
         AdvanceTransfer(KeeperHand.Left, _slots[0], delta);
         AdvanceTransfer(KeeperHand.Right, _slots[1], delta);
     }
 
     private static void AdvanceTransfer(KeeperHand hand, SlotState slot, float delta)
     {
+        if (slot.Pickup != null) return;
         if (slot.Transfer == null) BeginTransfer(slot);
         if (slot.Transfer == null) return;
-        bool depositing = slot.Passage == Passage.ToHolster;
-        if (depositing == (slot.Wanted == slot.Transfer)) slot.Withdrawing = true;
-        if (!slot.Withdrawing && slot.Progress == 1 && PalmAtDock(hand,slot))
+        if (slot.Phase == TransferPhase.Withdrawing)
         {
-            if (depositing)
-            {
-                Park(slot.Transfer, true);
-                slot.Held = null;
-            }
-            else Mount(slot.Transfer, slot, hand, true);
-            slot.Withdrawing = true;
+            float clear = slot.Reserved ? YieldClearSeconds : ClearSeconds;
+            slot.Progress = Mathf.MoveToward(slot.Progress, 1, delta / clear);
+            if (slot.Progress == 1) slot.Transfer = null;
+            return;
         }
-        slot.Progress = Mathf.MoveToward(slot.Progress, slot.Withdrawing ? 0 : 1, delta / ReachSeconds);
-        if (slot.Withdrawing && slot.Progress == 0) slot.Transfer = null;
+        bool depositing = slot.Passage == Passage.ToHolster;
+        if (depositing == (slot.Wanted == slot.Transfer)) BeginTransferPhase(slot, TransferPhase.Withdrawing);
+        else if (slot.Phase == TransferPhase.Approaching) AdvanceDockApproach(slot, depositing, delta);
+        else SeatTransfer(hand, slot, depositing, delta);
+    }
+
+    private static void AdvanceDockApproach(SlotState slot, bool depositing, float delta)
+    {
+        float duration = depositing ? (slot.Reserved ? YieldStowSeconds : StowSeconds) : DrawSeconds;
+        slot.Progress = Mathf.MoveToward(slot.Progress, 1, delta / duration);
+        if (slot.Progress == 1) BeginTransferPhase(slot, TransferPhase.Seated);
+    }
+
+    private static void SeatTransfer(KeeperHand hand, SlotState slot, bool depositing, float delta)
+    {
+        if (!PalmAtDock(hand, slot)) { slot.Progress = 0; return; }
+        slot.Progress = Mathf.MoveToward(slot.Progress, 1, delta / DockSeconds);
+        if (slot.Progress < 1) return;
+        if (depositing)
+        {
+            Park(slot.Transfer, true);
+            slot.Held = null;
+        }
+        else Mount(slot.Transfer, slot, hand, true);
+        BeginTransferPhase(slot, TransferPhase.Withdrawing);
     }
 
     private static void BeginTransfer(SlotState slot)
@@ -219,31 +251,98 @@ public partial class KeeperHands : Node
             slot.Transfer = slot.Wanted;
             slot.Passage = Passage.FromHolster;
         }
-        slot.Progress = 0;
-        slot.Withdrawing = false;
+        if (slot.Transfer != null) BeginTransferPhase(slot, TransferPhase.Approaching);
     }
 
-    private static Transform3D DockPose(Carry item, KeeperHand hand) =>
-        item.Holster.GetGlobalTransformInterpolated() * item.Item.StorageFit * item.Item.Grip(hand);
+    private static void BeginTransferPhase(SlotState slot, TransferPhase phase)
+    {
+        var holster = slot.Transfer.Holster.GetGlobalTransformInterpolated();
+        slot.TransferStart = holster.AffineInverse() * slot.Socket.GetGlobalTransformInterpolated();
+        slot.StartingShape = TransferGripShape(slot);
+        (slot.Phase, slot.Progress) = (phase, 0);
+    }
+
+    private static Transform3D DockPose(SlotState slot, KeeperHand hand)
+    {
+        var carry = slot.Transfer;
+        var item = slot.Passage == Passage.ToHolster ? carry.Holster.GetGlobalTransformInterpolated() * carry.Item.StorageFit
+            : carry.Item.GetGlobalTransformInterpolated();
+        return item * carry.Item.Grip(hand);
+    }
 
     private static bool PalmAtDock(KeeperHand hand, SlotState slot)
     {
-        var target = DockPose(slot.Transfer, hand);
+        var target = DockPose(slot, hand);
         return slot.Socket.GetGlobalTransformInterpolated().Origin.DistanceSquaredTo(target.Origin)
             <= SeatingTolerance * SeatingTolerance;
     }
 
     internal bool TryGetTransfer(KeeperHand hand, out Transform3D worldPalm, out float weight)
     {
+        var pose = TransferPose(hand);
+        worldPalm = pose?.WorldPalm ?? Transform3D.Identity;
+        weight = pose?.Weight ?? 0;
+        return pose.HasValue;
+    }
+
+    internal KeeperEquipmentPose? TransferPose(KeeperHand hand)
+    {
         var slot = _slots[Slot(hand)];
-        weight = Mathf.SmoothStep(0, 1, slot.Progress);
-        worldPalm = Transform3D.Identity;
-        if (slot.Transfer == null) return false;
-        worldPalm = DockPose(slot.Transfer, hand);
-        // The offset is applied before the caller's Hermite blend, so it vanishes at both endpoints.
-        var hook = slot.Transfer.Holster.GetGlobalTransformInterpolated().Basis;
-        worldPalm.Origin += (hook.Y * .08f - hook.Z * .16f) * (1 - weight);
-        return true;
+        if (slot.Transfer == null) return null;
+        var profile = slot.Transfer.Item.Profile;
+        float progress = slot.Progress;
+        var frame = slot.Transfer.Holster.GetGlobalTransformInterpolated();
+        float side = hand == KeeperHand.Left ? -1 : 1;
+        if (slot.Phase == TransferPhase.Withdrawing)
+        {
+            float shape = slot.Held != null ? 1 : slot.StartingShape * (1 - Mathf.SmoothStep(0, .65f, progress));
+            var clear = KeeperEquipmentPath.Clear(slot.TransferStart, side, progress, .039f, .089f);
+            return new(frame * clear, KeeperEquipmentPath.ReturnWeight(progress), profile.Grip, profile.GripRadius, shape);
+        }
+        var seat = DockPose(slot, hand);
+        if (slot.Phase == TransferPhase.Seated) return new(seat, 1, profile.Grip, profile.GripRadius);
+        var departure = new Vector3(side * .049f, .031f, -.075f);
+        var entry = new Vector3(side * .026f, slot.Held != null ? .054f : -.019f, -.089f);
+        var approach = KeeperEquipmentPath.Approach(slot.TransferStart, frame.AffineInverse() * seat,
+            departure, entry, progress, side * .21f);
+        return new(frame * approach, 1, profile.Grip, profile.GripRadius, TransferGripShape(slot));
+    }
+
+    private static float TransferGripShape(SlotState slot) =>
+        slot.Held != null || slot.Phase == TransferPhase.Seated ? 1 : Mathf.SmoothStep(.50f, 1, slot.Progress);
+
+    internal void HoldHookPickup(KeeperHand hand, Node3D mount, Transform3D fit)
+    {
+        var slot = _slots[Slot(hand)];
+        if (slot.Held == null || slot.Pickup != null) throw new InvalidOperationException($"Cannot start a {hand} hook pickup.");
+        var item = slot.Held.Item;
+        // Bone IK runs after the item update. The moving socket must not pull the ring off the hook during regrasp.
+        slot.Pickup = new(mount, fit, item.TopLevel);
+        item.TopLevel = true;
+        item.GlobalTransform = mount.GlobalTransform * fit;
+        item.ResetPhysicsInterpolation();
+    }
+
+    internal KeeperHandContact? HookPickupContact(KeeperHand hand)
+    {
+        var slot = _slots[Slot(hand)];
+        if (slot.Pickup is not { } pickup) return null;
+        var item = slot.Held.Item;
+        var palm = pickup.Mount.GetGlobalTransformInterpolated() * pickup.Fit * item.Grip(hand);
+        return new(palm, item.Profile.Grip, item.Profile.GripRadius, 0);
+    }
+
+    internal void SeatHookPickup(KeeperHand hand, bool moving = false)
+    {
+        var slot = _slots[Slot(hand)];
+        if (slot.Pickup is not { } pickup) return;
+        var item = slot.Held.Item;
+        var world = item.GlobalTransform;
+        item.TopLevel = pickup.PreviousTopLevel;
+        if (moving) item.GlobalTransform = world;
+        item.Dress(item.Grip(hand).AffineInverse(), moving);
+        item.ResetPhysicsInterpolation();
+        slot.Pickup = null;
     }
 
     private static void Park(Carry carry, bool moving)
@@ -278,11 +377,27 @@ public partial class KeeperHands : Node
             if (slot.Assigned != null && slot.Assigned.Item.GetParent() == slot.Assigned.Holster)
                 slot.Assigned.Item.AdvanceDocked(delta);
             if (slot.Held == null) continue;
-            float swingWeight = slot.Transfer == null ? 1 : 1 - Mathf.SmoothStep(0, 1, slot.Progress);
+            if (slot.Pickup is { } pickup)
+            {
+                slot.Held.Item.GlobalTransform = pickup.Mount.GlobalTransform * pickup.Fit;
+                continue;
+            }
+            float swingWeight = TransferSwing(slot);
             var basis = (i == 0 ? leftBasis : rightBasis) ?? slot.Socket.GetGlobalTransformInterpolated().Basis;
             slot.Held.Item.Advance(basis.Orthonormalized(),
                 i == 0 ? leftAcceleration : rightAcceleration, worldWind, swingWeight, delta);
         }
+    }
+
+    private static float TransferSwing(SlotState slot)
+    {
+        if (slot.Transfer == null) return 1;
+        return slot.Phase switch
+        {
+            TransferPhase.Approaching => 1 - Mathf.SmoothStep(.12f, .89f, slot.Progress),
+            TransferPhase.Withdrawing => Mathf.SmoothStep(.40f, 1, slot.Progress),
+            _ => 0
+        };
     }
 
     internal KeeperPalmPose SeatAnimatedGrip(KeeperHand hand, KeeperPalmPose pose)

@@ -14,6 +14,9 @@ internal sealed class PatrolClimb
     private Phase _phase;
     private PatrolLadder _ladder;
     private PatrolLadder.End _end;
+    private Transform3D _landing;
+    private Transform3D? _leftLedge, _rightLedge;
+    private bool _searchedLedge;
 
     internal PatrolClimb(PatrolPlayer owner)
     {
@@ -23,19 +26,52 @@ internal sealed class PatrolClimb
     }
 
     internal bool Active => _phase != Phase.Free;
+    internal float RungPhase { get; private set; }
+
+    internal float InterpolatedRungPhase => TrySample(out var sample)
+        ? sample.Rider.Origin.Y * Mathf.Pi / _ladder.RungSpacing : RungPhase;
+
+    internal float FacingOffset
+    {
+        get
+        {
+            if (!TrySample(out var sample)) return 0;
+            var back = sample.Rider.Basis.Orthonormalized().Transposed() * Vector3.Back;
+            return Mathf.Atan2(back.X, back.Z);
+        }
+    }
+
     internal bool TryRung(KeeperHand hand, out KeeperHandContact contact)
     {
         contact = default;
-        if (_ladder == null || !GodotObject.IsInstanceValid(_ladder) || _ladder.IsQueuedForDeletion()) return false;
-        contact = _ladder.GripRung(hand, _ladder.ToLocal(_owner.GlobalPosition).Y);
+        return TrySample(out var sample) && _ladder.TryGripRung(hand, sample, out contact);
+    }
+
+    internal bool TryFoot(KeeperHand hand, out KeeperFootPose foot)
+    {
+        foot = default;
+        return TrySample(out var sample) && _ladder.TryBootRung(hand, sample, hand == KeeperHand.Left ? _leftLedge : _rightLedge, out foot);
+    }
+
+    private bool TrySample(out PatrolLadder.VisualSample sample)
+    {
+        sample = default;
+        if (!GodotObject.IsInstanceValid(_ladder) || !_ladder.IsInsideTree() || _ladder.IsQueuedForDeletion())
+            return false;
+        bool transferring = _phase is Phase.AlignToRail or Phase.StepOntoLanding;
+        sample = _ladder.Sample(_owner.GetGlobalTransformInterpolated(), transferring, _end, _landing);
         return true;
     }
-    internal float RungPhase { get; private set; }
+
+    private Transform3D AtLanding(Vector3 feet) =>
+        _ladder.GlobalTransform.AffineInverse() * new Transform3D(_owner.GlobalBasis.Orthonormalized(), feet);
 
     internal void Reset()
     {
         _phase = Phase.Free;
         _ladder = null;
+        _leftLedge = _rightLedge = null;
+        _searchedLedge = false;
     }
 
     internal bool Advance(float forward, bool confirm, float delta)
@@ -53,8 +89,17 @@ internal sealed class PatrolClimb
             case Phase.Climb: Climb(forward, delta); break;
             case Phase.StepOntoLanding: StepOntoLanding(forward, delta); break;
         }
-        RungPhase = ladder.ToLocal(_owner.GlobalPosition).Y * Mathf.Pi / ladder.RungSpacing;
+        float height = ladder.ToLocal(_owner.GlobalPosition).Y;
+        if (Active && !_searchedLedge && height > ladder.Height - PatrolLadder.LedgeApproach) SampleLedge(ladder);
+        RungPhase = height * Mathf.Pi / ladder.RungSpacing;
         return true;
+    }
+
+    private void SampleLedge(PatrolLadder ladder)
+    {
+        _leftLedge = ladder.LedgeBoot(_owner, KeeperHand.Left);
+        _rightLedge = ladder.LedgeBoot(_owner, KeeperHand.Right);
+        _searchedLedge = true;
     }
 
     private bool HasLiveLadder() =>
@@ -84,6 +129,7 @@ internal sealed class PatrolClimb
             ConsiderEnd(ladder, PatrolLadder.End.Top, ref nearest);
         }
         if (_ladder == null) return false;
+        _landing = AtLanding(_owner.GlobalPosition);
         _phase = Phase.AlignToRail;
         return true;
     }
@@ -145,6 +191,7 @@ internal sealed class PatrolClimb
         if (travel != Travel.Reached || !HasSupport(_ladder.LandingFeet(end))) return;
         if (!PathClear(_ladder.TransferEnd(end))) return;
         _end = end;
+        _landing = AtLanding(_ladder.LandingFeet(end));
         _phase = Phase.StepOntoLanding;
     }
 

@@ -19,9 +19,7 @@ public partial class PatrolPlayer : SurveyWalker
     private readonly KeeperHandInput _handInput = new();
     internal PatrolExposure HandExposure => _storm?.Exposure ?? default;
     internal uint HandPlacementSerial { get; private set; }
-    internal float FootPhase => StepPhase;
     internal float PostureHeight => CurrentEyeHeight;
-    internal float ClimbPhase => _climb.RungPhase;
     internal float Observation => _storm?.Interaction.ObservationAmount ?? 0;
     internal bool PushingDoor => _storm?.Interaction.PushingDoor ?? false;
     internal event Action LeavingWorld;
@@ -356,6 +354,6 @@ public partial class PatrolPlayer : SurveyWalker
             Lens.Fov = _restFov + offset.Fov;
         }
         if (_hookView > 0) Lens.Fov -= 10 * Mathf.SmoothStep(0, 1, _hookView);
-        if (InspectingHooks) AdvanceHookReach((float)delta);
+        AdvanceHookReach((float)delta);
     }
 }

@@ -39,7 +39,7 @@ public partial class KeeperChestHooksTest : WatchStartupTest
     {
         var forward = -Player.Lens.GlobalBasis.Z;
         Button(Left, true, L, false);
-        Require(_radio.IsUsing, "Normal left mouse must hold PTT.");
+        await WaitForTransmit(Left, "Normal left mouse must hold PTT.");
         KeyInput(Key.Alt, true);
         Require(Player.InspectingHooks && Hint.Visible && !_radio.IsUsing, "Alt must open and release PTT.");
         if (DisplayServer.GetName() != "headless") Require(Input.MouseMode == Input.MouseModeEnum.Visible, "Alt did not free the pointer.");
@@ -62,7 +62,7 @@ public partial class KeeperChestHooksTest : WatchStartupTest
         Require(!Hint.Visible && forward.Dot(-Player.Lens.GlobalBasis.Z) > .98f, "Look direction did not return.");
         if (DisplayServer.GetName() != "headless") Require(Input.MouseMode == Input.MouseModeEnum.Captured, "Alt release did not recapture the pointer.");
         Button(Left, true, L, false);
-        Require(_radio.IsUsing, "PTT not restored.");
+        await WaitForTransmit(Left, "PTT not restored.");
         Button(Left, false, L, false);
     }
 
@@ -87,10 +87,35 @@ public partial class KeeperChestHooksTest : WatchStartupTest
         Button(Left, false, L);
         Require(Hands.OnHook(L) == _lamp && Hands.GetHeld(Right) == _radio && Hands.GetHeld(Left) == null, "Hand-off committed twice.");
         Require(_lamp.Lit == lit && !_radio.IsUsing, "Hook operation leaked into equipment use.");
+        await CheckLanternRegrasp(lit);
         await Reach(Left, M);
         KeyInput(Key.Alt, false);
         Button(Left, false, M, false);
         Require(Hands.OnHook(M) == _keys, "Alt release committed a pending pickup.");
+    }
+
+    private async Task CheckLanternRegrasp(bool lit)
+    {
+        await Reach(Right, L);
+        var hook = Hands.HookMount(L);
+        var local = hook.ToLocal(_lamp.GlobalPosition);
+        Button(Right, false, L);
+        Require(Hands.GetHeld(Right) == _lamp && Hands.OnHook(L) == _radio, "The lamp exchange lost its item.");
+        float drift = 0;
+        for (int tick = 0; tick < 5; tick++)
+        {
+            await Frames(1);
+            drift = Mathf.Max(drift, local.DistanceTo(hook.ToLocal(_lamp.GlobalPosition)));
+        }
+        Require(drift < .008f, $"The lantern left the hook before regrasp ({drift * 1000:F1} mm).");
+        await Frames(36);
+        var grip = _lamp.GlobalTransform * _lamp.Grip(Right);
+        Require(grip.Origin.DistanceTo(Hands.PalmTransform(Right).Origin) < .003f && _lamp.Lit == lit,
+            "Withdrawal lost the real lantern grip or flame state.");
+        if (Array.IndexOf(OS.GetCmdlineUserArgs(), "--capture") >= 0) await Capture("lantern-regrasp");
+        await Reach(Right, L);
+        Button(Right, false, L);
+        Require(Hands.OnHook(L) == _lamp && Hands.GetHeld(Right) == _radio, "Restoring the lantern hook lost gear.");
     }
 
     private async Task CheckStowedGear()
@@ -110,7 +135,7 @@ public partial class KeeperChestHooksTest : WatchStartupTest
         await Frames(85);
         Require(Hands.GetHeld(Right) == _radio && Hands.OnHook(R) == _keys, "Quick draw lost the previous radio.");
         Button(Right, true, R, false);
-        Require(_radio.IsUsing && _radio.UsingHand == Right, "Transferred radio cannot transmit.");
+        await WaitForTransmit(Right, "Transferred radio cannot transmit.");
         Button(Right, false, R, false);
     }
 
@@ -182,6 +207,13 @@ public partial class KeeperChestHooksTest : WatchStartupTest
     private async Task Frames(int count)
     {
         for (int i = 0; i < count; i++) await ToSignal(this, SignalName.PhysicsFrame);
+    }
+
+    private async Task WaitForTransmit(KeeperHand hand, string message)
+    {
+        // The radio button changes state once the hand reaches the mouth.
+        for (int tick = 0; tick < 90 && !_radio.IsUsing; tick++) await Frames(1);
+        Require(_radio.IsUsing && _radio.UsingHand == hand, message);
     }
 
     private async Task Capture(string name)
