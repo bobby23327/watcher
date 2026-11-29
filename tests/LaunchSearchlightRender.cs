@@ -121,7 +121,7 @@ public partial class LaunchSearchlightRender : AsyncSceneTest
 
     private async Task CheckBowReceiver()
     {
-        var fill = Boat.Panel.Searchlight.GetNode<OmniLight3D>("BowFill");
+        var fill = Boat.GetNode<OmniLight3D>("Deck/BowFill");
         Boat.Panel.Activate(HelmButton.Searchlight);
         using var lit = await Capture("wall-on");
         fill.Hide();

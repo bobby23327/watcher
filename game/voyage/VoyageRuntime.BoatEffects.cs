@@ -32,10 +32,13 @@ internal sealed partial class VoyageRuntime
         _bowSpray = _boat.GetNode<BoatBreakingSpray>("BreakingSpray");
         _coastalSpray = Sea.GetNode<Surf>("Surf");
         _boat.BowSlam += OnBowSlam;
+        _boat.WheelKicked += _player.FeelHelmKick;
         _deckFlood = new(_boat.DeckProfile);
         _sampleFloodEntries = Sea.SampleRenderedDepths;
         Sea.BindLaunchDeckFlood(_deckFlood);
         if (_boatVisuals) BindDeckFinish();
+        PrepareBoatSystems();
+        _bowSpray.SprayRising += OnRisingSpray;
     }
 
     private void PresentBoatEffects(float seconds)
@@ -47,6 +50,8 @@ internal sealed partial class VoyageRuntime
         bool advancing = _station.Clock.RateMultiplier > 0;
         _deckFlood.Advance(advancing ? seconds : 0f, pose, nearby, _sampleFloodEntries);
         if (!_boatVisuals) return;
+        if (nearby && _boat.IsVisibleInTree()) _station.Ocean.Rain.SetLaunchCover(pose);
+        else _station.Ocean.Rain.ClearLaunchCover();
         PresentBoatLighting(distanceSquared);
         if (!advancing) return;
         _hullWetness.Advance(seconds, nearby, pose);
@@ -87,6 +92,7 @@ internal sealed partial class VoyageRuntime
         _deckFlood.Reset();
         _wake.Reset();
         _hullWetness.Reset();
+        ResetBoatSystemsHistory();
     }
 
     private void OnBowSlam(BoatSlam impact)
@@ -95,15 +101,25 @@ internal sealed partial class VoyageRuntime
         var leading = new Vector3(impact.Forward.X, 0f, impact.Forward.Y) * StemReach;
         _bowSpray.EmitBowImpact(impact.Position + leading, impact.Strength);
         _hullWetness.WashBow(impact.Strength);
+        var aft = -leading.Normalized();
+        var sprayVelocity = _boat.LinearVelocity + aft * (5.0f + 2.0f * impact.Strength)
+            + Vector3.Up * (4f + 3f * impact.Strength);
+        _windscreen.Splash(impact.Position + leading, sprayVelocity, impact.Strength);
         if (_playerActive) _player.FeelBowImpact(impact.Strength);
     }
+
+    private void OnRisingSpray(Vector3 origin, Vector3 velocity, float strength) => _windscreen.Splash(origin, velocity, strength);
 
     private void ReleaseBoatEffects()
     {
         if (IsInstanceValid(_boat))
         {
             _boat.BowSlam -= OnBowSlam;
+            _boat.WheelKicked -= _player.FeelHelmKick;
             _boat.Panel.Command -= OperatePanel;
+            _bowSpray.SprayRising -= OnRisingSpray;
+            ReleaseBoatSystems();
+            if (_boatVisuals && IsInstanceValid(_station)) _station.Ocean.Rain.ClearLaunchCover();
         }
         _wake?.Dispose();
         _deckFlood?.Dispose();

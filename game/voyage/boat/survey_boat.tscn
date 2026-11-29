@@ -7,6 +7,11 @@
 [ext_resource type="PackedScene" path="res://game/voyage/boat/launch_hull.tscn" id="hull"]
 [ext_resource type="PackedScene" path="res://game/voyage/instruments/island_bearing_receiver.tscn" id="receiver"]
 [ext_resource type="PackedScene" path="res://game/voyage/instruments/helm_push_button.tscn" id="helm_key"]
+[ext_resource type="PackedScene" path="res://game/voyage/instruments/helm_aux_button.tscn" id="aux_key"]
+[ext_resource type="PackedScene" path="res://game/voyage/boat/windscreen/boat_windscreen.tscn" id="windscreen"]
+[ext_resource type="PackedScene" path="res://game/voyage/boat/equipment/boat_bilge_view.tscn" id="bilge"]
+[ext_resource type="PackedScene" path="res://game/voyage/instruments/cabin/boat_cabin_readouts.tscn" id="gauges"]
+[ext_resource type="PackedScene" path="res://game/voyage/instruments/deck_devices/boat_deck_devices.tscn" id="deck_devices"]
 [ext_resource type="Script" path="res://game/voyage/instruments/HelmPanel.cs" id="helm_panel"]
 [ext_resource type="PackedScene" path="res://game/voyage/instruments/helm_throttle.tscn" id="throttle"]
 [ext_resource type="Shader" path="res://game/voyage/boat/propeller_wash.gdshader" id="wash"]
@@ -40,6 +45,9 @@ points = PackedVector3Array(-0.06,-0.47,3.23, 0.06,-0.47,3.23, -0.06,-0.47,3.58,
 
 [sub_resource type="BoxShape3D" id="ConsoleFooting"]
 size = Vector3(0.80, 1.17, 0.61)
+
+[sub_resource type="BoxShape3D" id="BilgeCover"]
+size = Vector3(1.40, 0.46, 0.55)
 
 [sub_resource type="BoxShape3D" id="ThrottleFooting"]
 size = Vector3(0.14, 0.677, 0.20)
@@ -78,10 +86,6 @@ cull_mode = 2
 albedo_color = Color(0.78, 0.88, 0.87, 0.035)
 metallic_specular = 0.18
 roughness = 0.12
-
-[sub_resource type="QuadMesh" id="Windscreen"]
-material = SubResource("SafetyGlass")
-size = Vector2(1.62, 1.515)
 
 [sub_resource type="QuadMesh" id="QuarterWindscreen"]
 material = SubResource("SafetyGlass")
@@ -145,7 +149,7 @@ roughness = 0.62
 
 [sub_resource type="BoxMesh" id="PanelHousing"]
 material = SubResource("PanelFinish")
-size = Vector3(0.093, 0.194, 0.108)
+size = Vector3(0.169, 0.258, 0.108)
 
 [sub_resource type="BoxMesh" id="PanelFoot"]
 material = SubResource("PanelFinish")
@@ -205,6 +209,10 @@ shape = SubResource("ConsoleFooting")
 [node name="ThrottlePedestal" type="CollisionShape3D" parent="."]
 position = Vector3(0.128, 0.7385, 0.145)
 shape = SubResource("ThrottleFooting")
+
+[node name="BilgeCover" type="CollisionShape3D" parent="."]
+position = Vector3(0.17, 0.63, 3.115)
+shape = SubResource("BilgeCover")
 
 [node name="BreakingSpray" type="Node3D" parent="."]
 script = ExtResource("breaking_spray")
@@ -274,8 +282,9 @@ shape = 3
 material = SubResource("SearchlightScatter")
 script = ExtResource("searchlight_fog")
 
-[node name="BowFill" type="OmniLight3D" parent="Deck/Searchlight"]
-position = Vector3(0, -0.88, -2.05)
+[node name="BowFill" type="OmniLight3D" parent="Deck"]
+position = Vector3(0, 2.1397378, -3.1519077)
+visible = false
 light_color = Color(1, 0.93, 0.84, 1)
 light_energy = 1.65
 light_specular = 0.0
@@ -300,12 +309,9 @@ omni_range = 1.2
 libraries = {&"": SubResource("BeaconCycle")}
 autoplay = "flash"
 
-[node name="Windshield" type="MeshInstance3D" parent="Deck"]
+[node name="Windshield" parent="Deck" instance=ExtResource("windscreen")]
 position = Vector3(-0.25, 2.1905143, -0.7351889)
 rotation = Vector3(0.2254, 0, 0)
-layers = 2
-cast_shadow = 0
-mesh = SubResource("Windscreen")
 
 [node name="PortQuarterWindow" type="MeshInstance3D" parent="Deck"]
 transform = Transform3D(0.3014183, 0, 0.953492, 0.2131019, 0.9747048, -0.0673659, -0.9293732, 0.2234963, 0.2937939, -1.12, 2.1480945, -0.5501889)
@@ -322,6 +328,22 @@ mesh = SubResource("QuarterWindscreen")
 [node name="Seat" type="Marker3D" parent="Deck"]
 position = Vector3(-0.235, 0.70, 0.43)
 
+[node name="CabinReadouts" parent="Deck" instance=ExtResource("gauges")]
+
+[node name="BilgeView" parent="Deck" instance=ExtResource("bilge")]
+
+[node name="DeckDevices" parent="Deck" instance=ExtResource("deck_devices")]
+
+[node name="CabinLight" type="OmniLight3D" parent="Deck/NightLights"]
+position = Vector3(-0.22, 2.87, 0.35)
+light_color = Color(1, 0.64, 0.36, 1)
+light_energy = 0.18
+light_specular = 0.0
+light_volumetric_fog_energy = 0.0
+light_cull_mask = 4294967293
+omni_range = 1.55
+omni_attenuation = 1.1
+
 [node name="HelmPanel" type="Node3D" parent="Deck" node_paths=PackedStringArray("Searchlight")]
 position = Vector3(0.170, 1.60, -0.055)
 rotation = Vector3(-0.17, -0.40, 0)
@@ -329,7 +351,7 @@ script = ExtResource("helm_panel")
 Searchlight = NodePath("../Searchlight")
 
 [node name="Housing" type="MeshInstance3D" parent="Deck/HelmPanel"]
-position = Vector3(0, 0, -0.060)
+position = Vector3(0.038, 0, -0.060)
 mesh = SubResource("PanelHousing")
 
 [node name="Mount" type="MeshInstance3D" parent="Deck/HelmPanel"]
@@ -343,6 +365,18 @@ position = Vector3(0, 0.065, 0)
 
 [node name="Bearing" parent="Deck/HelmPanel" instance=ExtResource("helm_key")]
 position = Vector3(0, -0.065, 0)
+
+[node name="Engine" parent="Deck/HelmPanel" instance=ExtResource("aux_key")]
+position = Vector3(0.076, 0.096, 0)
+
+[node name="Wiper" parent="Deck/HelmPanel" instance=ExtResource("aux_key")]
+position = Vector3(0.076, 0.032, 0)
+
+[node name="Defrost" parent="Deck/HelmPanel" instance=ExtResource("aux_key")]
+position = Vector3(0.076, -0.032, 0)
+
+[node name="Bilge" parent="Deck/HelmPanel" instance=ExtResource("aux_key")]
+position = Vector3(0.076, -0.096, 0)
 
 [node name="Throttle" parent="Deck" instance=ExtResource("throttle")]
 position = Vector3(0.128, 0.40, 0.145)

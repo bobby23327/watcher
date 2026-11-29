@@ -39,6 +39,7 @@ public partial class BoatWindscreen : MeshInstance3D
     internal WiperMode Mode { get => _wiper.Mode; set => _wiper.Mode = value; }
     internal bool Defrost { get; set; }
     internal bool IsWiping => _wiper.Moving;
+    internal float WiperAngleRadians => _wiper.Angle;
     internal float MotorLoad => _wiper.MotorLoad;
     internal event Action WiperReversed;
 
@@ -51,6 +52,7 @@ public partial class BoatWindscreen : MeshInstance3D
         _glass.SetShaderParameter("sweep_bounds", BladeSector.SweepBounds);
         _wiperArm = GetNode<Node3D>("Wiper");
         _wiperArm.TopLevel = true;
+        _wiperArm.PhysicsInterpolationMode = PhysicsInterpolationModeEnum.Off;
         FitWiper();
         _reverse = Reverse;
         _sound = new(GetNode<AudioStreamPlayer3D>("Friction"), GetNode<AudioStreamPlayer3D>("Relay"));
@@ -59,7 +61,10 @@ public partial class BoatWindscreen : MeshInstance3D
         _glass.SetShaderParameter(SweepHistory, _historyTexture);
         Publish();
         AlignBlade(GlobalTransform, _wiper.Angle);
+        SetProcess(false);
     }
+
+    public override void _Process(double delta) => AlignBlade(GetGlobalTransformInterpolated(), _publishedBlade.X);
 
     public override void _ExitTree()
     {
@@ -76,14 +81,13 @@ public partial class BoatWindscreen : MeshInstance3D
     {
         if (!(delta >= 0f && float.IsFinite(delta))) throw new ArgumentOutOfRangeException(nameof(delta));
         if (!worldGlassVelocity.IsFinite()) throw new ArgumentOutOfRangeException(nameof(worldGlassVelocity));
+        if (_nearby != nearby) SetProcess(nearby);
         _nearby = nearby;
         _glassVelocity = worldGlassVelocity;
-        var pose = GetGlobalTransformInterpolated();
-        var rain = WindscreenRain.FromWeather(pose.Basis.Inverse(), air, worldGlassVelocity);
+        var rain = WindscreenRain.FromWeather(GlobalBasis.Inverse(), air, worldGlassVelocity);
         _fog.Advance(delta, air, Defrost);
         AdvanceWater(delta, rain);
         if (nearby) Publish();
-        AlignBlade(pose, _publishedBlade.X);
         _sound.Present(nearby, _wiper.Speed, MotorLoad);
     }
 

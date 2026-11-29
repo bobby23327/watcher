@@ -58,4 +58,11 @@ internal sealed class BoatPlaning
         _dwell = 0f;
         Blend = 0f;
     }
+
+    internal void RestoreAtSpeed(float ahead)
+    {
+        _engaged = ahead >= EngageSpeed;
+        _dwell = 0f;
+        Blend = _engaged ? 1f : 0f;
+    }
 }

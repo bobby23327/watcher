@@ -215,14 +215,14 @@ public partial class VoyagePatrol : AsyncSceneTest
         float Angle() => WheelDegrees(center, wheel.Basis);
         Input.ActionPress(Starboard);
         await CheckWheelEasing(Angle);
-        Require(Mathf.IsEqualApprox(Angle(), WheelLockDegrees), "Starboard helm did not reach its lock.");
+        Require(Mathf.Abs(Angle() - WheelLockDegrees) < .1f, "Starboard helm did not reach its lock.");
         Input.ActionRelease(Starboard);
         Input.ActionPress(Port);
         await Ticks(WheelSettleTicks);
-        Require(Mathf.IsEqualApprox(Angle(), -WheelLockDegrees), "Port helm did not reach its opposite lock.");
+        Require(Mathf.Abs(Angle() + WheelLockDegrees) < .1f, "Port helm did not reach its opposite lock.");
         Input.ActionRelease(Port);
-        await CheckWheelEasing(() => Angle() + WheelLockDegrees);
-        Require(wheel.Basis.IsEqualApprox(center), "The steering wheel did not center on release.");
+        await Ticks(WheelSettleTicks);
+        Require(Mathf.Abs(Angle() + WheelLockDegrees) < .5f, "A berthed wheel must stay loosely at the released angle.");
         await CheckWheelReversal(Angle);
     }
 
@@ -272,6 +272,7 @@ public partial class VoyagePatrol : AsyncSceneTest
         Input.ActionPress(Forward);
         await Ticks(AccelerationTicks);
         Input.ActionRelease(Forward);
+        float demand = Voyage.Boat.LeverDemand;
         await SampleSeatedFrames();
         TogglePatrolMenu();
         var start = Voyage.Boat.GlobalTransform;
@@ -281,6 +282,7 @@ public partial class VoyagePatrol : AsyncSceneTest
         TogglePatrolMenu();
         await SampleSeatedFrames();
         Require(!Paused && Voyage.Boat.GlobalPosition.DistanceTo(start.Origin) > 0.3f, "Resuming must release a coasting hull.");
+        Require(demand > .5f && Mathf.IsEqualApprox(Voyage.Boat.LeverDemand, demand), "Pause lost the cruising lever position.");
         Root.EmitSignal(Window.SignalName.FocusExited);
         await SampleSeatedFrames();
         Root.EmitSignal(Window.SignalName.FocusEntered);
@@ -486,7 +488,8 @@ public partial class VoyagePatrol : AsyncSceneTest
                 GD.Print($"Steered LEGACY approach reached {range:F2}m at {speed:F2}m/s in {seconds:F1}s.");
                 return;
             }
-            SetMovement(range < MooringArrivalRadius ? Vector2.Zero : ApproachControls(aim - point));
+            SetMovement(range < MooringArrivalRadius
+                ? new(0f, -LeverRate(Voyage.Boat, 0f)) : ApproachControls(aim - point));
             await Ticks(CourseUpdateTicks);
         }
         throw new InvalidOperationException(LegacyApproachFailure(mooring, nearest, ApproachBudgetSeconds));
@@ -501,9 +504,11 @@ public partial class VoyagePatrol : AsyncSceneTest
         var throughWater = towardAim - BoatDrift();
         var bow = BoatDrive.Forward(Voyage.Boat.GlobalRotation.Y);
         float rudder = Mathf.Clamp(bow.AngleTo(throughWater) / FullRudderAngle, -1f, 1f);
-        float throttle = throughWater.Length() / BoatDrive.CruiseMetersPerSecond;
-        return new(rudder, -throttle);
+        float throttle = BoatDrive.ThrottleForSpeed(throughWater.Length());
+        return new(rudder, -LeverRate(Voyage.Boat, throttle));
     }
+
+    internal static float LeverRate(SurveyBoat boat, float target) => Mathf.Clamp(9f * (target - boat.LeverDemand), -1f, 1f);
 
     private Vector2 BoatDrift()
     {

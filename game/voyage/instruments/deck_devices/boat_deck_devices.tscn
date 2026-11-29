@@ -211,11 +211,11 @@ size = Vector2(0.44, 0.44)
 script = ExtResource("controls")
 
 [node name="AimStand" type="MeshInstance3D" parent="."]
-position = Vector3(0.071, 1.49, 0.108)
+position = Vector3(-0.105, 1.49, 0.015)
 mesh = SubResource("aim_mount")
 
 [node name="AimPivot" type="Node3D" parent="."]
-position = Vector3(0.071, 1.535, 0.108)
+position = Vector3(-0.105, 1.535, 0.015)
 
 [node name="Yoke" type="MeshInstance3D" parent="AimPivot"]
 position = Vector3(0, 0.041, 0.019)
@@ -306,12 +306,12 @@ draw_pass_1 = SubResource("puff_quad")
 cast_shadow = 0
 
 [node name="StrungCord" type="MeshInstance3D" parent="."]
-position = Vector3(-0.59, 2.55, 0.11)
+position = Vector3(-0.54, 2.55, -0.08)
 scale = Vector3(1, 0.76, 1)
 mesh = SubResource("rope_length")
 
 [node name="HornPull" type="Node3D" parent="."]
-position = Vector3(-0.59, 2.17, 0.11)
+position = Vector3(-0.54, 2.17, -0.08)
 
 [node name="EyeGuide" type="MeshInstance3D" parent="HornPull"]
 mesh = SubResource("rope_guide")

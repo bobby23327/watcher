@@ -107,20 +107,15 @@ internal sealed partial class VoyageRuntime
     {
         var rotation = _boat.GlobalBasis.Orthonormalized().GetEuler();
         var velocity = _boat.LinearVelocity;
-        var motion = CaptureHillMotion(rotation);
+        var motion = CaptureHullMotion(rotation);
         var anchor = _frame.ChartPosition(new Vector3(_boat.AnchorXZ.X, 0f, _boat.AnchorXZ.Y));
         return new(SavePosition(_boat.GlobalPosition), rotation.Y, new(velocity.X, motion == null ? 0f : velocity.Y, velocity.Z),
-            ToSaveMooring(_boat.Mooring), anchor.X, anchor.Z, _boat.AnchorLength, _tiedBerth, motion);
+            ToSaveMooring(_boat.Mooring), anchor.X, anchor.Z, _boat.AnchorLength, _tiedBerth, motion, CaptureBoatEquipment());
     }
 
-    private VoyageHullMotionState CaptureHillMotion(Vector3 rotation)
+    private VoyageHullMotionState CaptureHullMotion(Vector3 rotation)
     {
-        if (_boat.Mooring == BoatMooring.Tied || !Sea.HillSurfaceActive) return null;
-        // A low, level background far between hill trains keeps the legacy open-water save representation.
-        const float MinHillHeightM = 0.25f;
-        float minGrade = Mathf.Tan(Mathf.DegToRad(0.5f));
-        var field = Sea.SampleMacroHeightAndGradient(Xz(_boat.GlobalPosition));
-        if (Mathf.Abs(field.X) < MinHillHeightM && field.Y * field.Y + field.Z * field.Z < minGrade * minGrade) return null;
+        if (_boat.Mooring == BoatMooring.Tied) return null;
         var spin = _boat.AngularVelocity;
         if (Mathf.IsZeroApprox(rotation.X) && Mathf.IsZeroApprox(rotation.Z) && spin.IsZeroApprox() &&
             Mathf.IsZeroApprox(_boat.LinearVelocity.Y)) return null;
@@ -204,7 +199,11 @@ internal sealed partial class VoyageRuntime
     {
         var snapshot = placement.Snapshot;
         var berth = VoyageSnapshotValidation.RequireBerth(_chart, snapshot.LastSafeBerthId, "safe berth");
-        var docked = snapshot with { Player = WatchCoastMigration.OnDock(berth), Boat = WatchCoastMigration.TiedBoat(berth) };
+        var docked = snapshot with
+        {
+            Player = WatchCoastMigration.OnDock(berth),
+            Boat = WatchCoastMigration.TiedBoat(berth, snapshot.Boat.Equipment),
+        };
         var intent = placement.Intent == PlacementIntent.Recovery ? PlacementIntent.Recovery : PlacementIntent.ResumeAtBerth;
         BeginPlacement(placement with { Snapshot = docked, Intent = intent });
     }
@@ -297,6 +296,7 @@ internal sealed partial class VoyageRuntime
     private void RestoreBoat(VoyageBoatState state)
     {
         _tiedBerth = state.TiedBerthId;
+        RestoreBoatEquipment(state.Equipment ?? VoyageBoatEquipmentState.Default);
         if (state.Mooring == VoyageSaveMooring.Tied)
         {
             var berth = VoyageSnapshotValidation.RequireBerth(_chart, _tiedBerth, "tied berth");
@@ -317,6 +317,7 @@ internal sealed partial class VoyageRuntime
         }
         else _boat.Place(position, state.Yaw, new(state.Velocity.X, state.Velocity.Z),
             FromSaveMooring(state.Mooring), anchor, state.AnchorLength);
+        if (state.Motion != null && state.Mooring == VoyageSaveMooring.Free) _boat.RestoreCruisingState();
     }
 
     private void RestorePlayer(VoyagePlayerState state, Vector3 feet)

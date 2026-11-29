@@ -26,6 +26,8 @@ public partial class BoatFeedback : Node3D
 
     private AudioStreamPlayer3D _engine;
     private AudioStreamPlayer3D _impact;
+    private AudioStreamPlayer3D _detent;
+    private AudioStreamPlayer3D _starter;
     private MeshInstance3D _wake;
     private ShaderMaterial _wash;
     private float _power;
@@ -42,10 +44,12 @@ public partial class BoatFeedback : Node3D
         _wash = (ShaderMaterial)_wake.MaterialOverride;
         _wheel = GetNode<MeshInstance3D>("../Launch/SteeringWheel");
         _throttle = GetNode<HandControl>("../Throttle");
-        _throttle.SetDemand(.5f);
+        _throttle.PresentPosition(.5f, 0f);
         _wheelAtCenter = _wheel.Basis;
         _engine.Stream = EngineLoop();
         PrepareImpactVoice();
+        _detent = PrepareMechanicalVoice(_detent, "ShiftDetent", ImpactDurationSeconds * .38f, false);
+        _starter = PrepareMechanicalVoice(_starter, "Starter", 0.45f, true);
         _wake.Hide();
     }
 
@@ -61,6 +65,8 @@ public partial class BoatFeedback : Node3D
             _impact.Stop();
             _impact.Stream = null;
         }
+        if (IsInstanceValid(_detent)) _detent.Stop();
+        if (IsInstanceValid(_starter)) _starter.Stop();
         if (IsInstanceValid(_wheel)) ResetWheel();
         RequestReady();
     }
@@ -83,6 +89,37 @@ public partial class BoatFeedback : Node3D
     }
 
     internal void PresentLever(float throttle) => _throttle.SetDemand(.5f + .5f * throttle);
+
+    internal void PresentMechanical(in BoatTelemetry sample, bool shifted, float leverTremor, BoatWakeInput wake)
+    {
+        SetWheelAngle(sample.Steering * WheelLock);
+        _throttle.PresentPosition(.5f + .5f * sample.LeverPosition, leverTremor);
+        if (shifted) _detent.Play();
+        PresentRpm(sample.EngineRpm, sample.ShaftLoad);
+        PresentWash(wake.WashStrength);
+    }
+
+    internal void PresentStarter(bool started)
+    {
+        if (started) _starter.Play();
+        else _starter.Stop();
+    }
+
+    internal void BindAudio(StringName bus) => _engine.Bus = _starter.Bus = _impact.Bus = _detent.Bus = bus;
+
+    private void PresentRpm(float rpm, float load)
+    {
+        if (rpm <= 0f)
+        {
+            if (_engine.Playing) _engine.Stop();
+            return;
+        }
+        float power = Mathf.Max(0f, (rpm - BoatEngine.IdleRpm) / (BoatEngine.RatedRpm - BoatEngine.IdleRpm));
+        _engine.VolumeDb = Mathf.Lerp(IdleVolumeDb, PowerVolumeDb, Mathf.Clamp(.45f * power + .55f * load, 0f, 1f))
+            + Mathf.LinearToDb(Mathf.Clamp(rpm / BoatEngine.IdleRpm, .005f, 1f));
+        _engine.PitchScale = Mathf.Lerp(IdlePitch, PowerPitch, power) * Mathf.Max(.30f, Mathf.Min(1f, rpm / BoatEngine.IdleRpm));
+        if (!_engine.Playing) _engine.Play();
+    }
 
     internal KeeperHandContact HelmContact(KeeperHand hand)
     {
@@ -151,12 +188,44 @@ public partial class BoatFeedback : Node3D
     {
         if (_engine.Playing) _engine.Stop();
         if (_impact.Playing) _impact.Stop();
+        if (_detent.Playing) _detent.Stop();
+        if (_starter.Playing) _starter.Stop();
         if (_wake.Visible) _wake.Hide();
         ResetWheel();
         _power = 0f;
     }
 
     internal void Relocate() => _wake.ResetPhysicsInterpolation();
+
+    private AudioStreamPlayer3D PrepareMechanicalVoice(AudioStreamPlayer3D voice, string name, float length, bool starter)
+    {
+        if (IsInstanceValid(voice)) return voice;
+        voice = new AudioStreamPlayer3D
+        {
+            Name = name, MaxDistance = 12f, VolumeDb = starter ? -16f : -17f,
+            Position = starter ? _engine.Position : ToLocal(_throttle.GlobalPosition),
+            Stream = MechanicalSound(length, starter),
+        };
+        AddChild(voice);
+        return voice;
+    }
+
+    private static AudioStreamWav MechanicalSound(float seconds, bool starter)
+    {
+        int samples = Mathf.RoundToInt(seconds * SampleRate);
+        byte[] sound = new byte[samples * sizeof(short)];
+        for (int i = 0; i < samples; i++)
+        {
+            float t = (float)i / SampleRate;
+            float attack = Mathf.SmoothStep(0f, .006f, t);
+            float body = starter
+                ? (.55f * Mathf.Sin(Mathf.Tau * (52f + 25f * t) * t) + .18f * Mathf.Sin(Mathf.Tau * 123f * t))
+                    * (1f - Mathf.SmoothStep(seconds - .06f, seconds, t))
+                : Mathf.Exp(-t * 43f) * (.56f * Mathf.Sin(Mathf.Tau * 780f * t) + .33f * Mathf.Sin(Mathf.Tau * 1870f * t));
+            WriteSample(sound, i, attack * body);
+        }
+        return new AudioStreamWav { Data = sound, Format = AudioStreamWav.FormatEnum.Format16Bits, MixRate = SampleRate };
+    }
 
     private static AudioStreamWav ImpactSound()
     {

@@ -12,6 +12,7 @@ public partial class BoatCabinReadouts : Node3D
     private const float AudibleImpactRadiansPerSecond = 0.75f;
     private static readonly StringName DialsParam = "cabin_dials";
     private static readonly StringName AccessoriesParam = "cabin_accessories";
+    private static readonly StringName VoltageParam = "cabin_voltage";
     private static readonly (string Name, float Minimum, float Maximum)[] Gauges =
         [("Speed", 0f, 30f), ("Tachometer", 0f, 6000f), ("Volts", 8f, 16f), ("Fuel", 0f, 1f), ("Oil", 40f, 120f)];
 
@@ -23,9 +24,11 @@ public partial class BoatCabinReadouts : Node3D
     private CabinPendulum _keyPitch = new(0.061f, 6.3f, 0.24f);
     private CabinChart _chart;
     private MeshInstance3D _fittings;
+    private MultiMeshInstance3D _needleBatch;
     private MultiMesh _needles;
     private AudioStreamPlayer3D _stop;
     private float _stopCooldown;
+    private float _voltage = 1f;
 
     public override void _Ready()
     {
@@ -53,6 +56,7 @@ public partial class BoatCabinReadouts : Node3D
         _fittings.SetInstanceShaderParameter(DialsParam, new Vector4(_compass.Heading, _inclination.Angle, floatTilt.X, floatTilt.Y));
         PresentAccessories(reading.ApparentGravity, reading.RelativeWind, delta);
         PresentNeedles(reading, delta);
+        PresentBacklight(reading.VoltageScale);
     }
 
     private void BindNeedles()
@@ -60,16 +64,24 @@ public partial class BoatCabinReadouts : Node3D
         var template = GetNode<MeshInstance3D>("Geometry/NeedleTemplate");
         if (template.Mesh.GetSurfaceCount() != 1)
             throw new InvalidOperationException("The five cabin needles must share a single-surface mesh.");
-        var batch = GetNode<MultiMeshInstance3D>("Needles");
+        _needleBatch = GetNode<MultiMeshInstance3D>("Needles");
         _needles = new MultiMesh
         {
             TransformFormat = MultiMesh.TransformFormatEnum.Transform3D,
             Mesh = template.Mesh,
             InstanceCount = Gauges.Length,
         };
-        batch.Multimesh = _needles;
+        _needleBatch.Multimesh = _needles;
         for (int i = 0; i < Gauges.Length; i++)
             _needleMounts[i] = GetNode<Node3D>($"Geometry/{Gauges[i].Name}").Transform;
+    }
+
+    private void PresentBacklight(float voltage)
+    {
+        if (Mathf.IsEqualApprox(_voltage, voltage)) return;
+        _voltage = voltage;
+        _fittings.SetInstanceShaderParameter(VoltageParam, voltage);
+        _needleBatch.SetInstanceShaderParameter(VoltageParam, voltage);
     }
 
     private void PresentNeedles(in BoatInstrumentReading reading, float delta)

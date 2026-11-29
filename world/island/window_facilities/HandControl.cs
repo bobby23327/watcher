@@ -28,6 +28,16 @@ public partial class HandControl : Node3D
         if (!Mathf.IsEqualApprox(_target, _position)) SetPhysicsProcess(true);
     }
 
+    internal void PresentPosition(float amount, float tremorDegrees)
+    {
+        if (!float.IsFinite(amount) || amount is < 0f or > 1f) throw new ArgumentOutOfRangeException(nameof(amount));
+        if (!float.IsFinite(tremorDegrees)) throw new ArgumentOutOfRangeException(nameof(tremorDegrees));
+        _position = _target = amount;
+        _speed = _resistance = 0f;
+        SetPhysicsProcess(false);
+        Present(tremorDegrees);
+    }
+
     internal void LoadDetent(float resistance)
     {
         _resistance = Mathf.Clamp(resistance, 0, 1);
@@ -59,9 +69,9 @@ public partial class HandControl : Node3D
         Present();
     }
 
-    private void Present()
+    private void Present(float tremorDegrees = 0f)
     {
-        float tremor = .85f * _resistance * Mathf.Sin(_phase);
+        float tremor = tremorDegrees + .85f * _resistance * Mathf.Sin(_phase);
         _travel.Rotation = Vector3.Back * Mathf.DegToRad(StartDegrees + TravelDegrees * _position + tremor);
     }
 

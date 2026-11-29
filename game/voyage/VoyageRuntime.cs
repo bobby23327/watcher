@@ -17,6 +17,8 @@ internal sealed partial class VoyageRuntime : Node3D
     private const float TelemetryTimeout = 2.6f;
     private const int BeforePlayerPhysics = -20;
     private const int AfterCameraAndOcean = 20;
+    private static readonly PackedScene LaunchScene = GD.Load<PackedScene>(BoatScene)
+        ?? throw new InvalidOperationException($"Cannot load {BoatScene}.");
     private readonly VoyageFrame _frame = new();
     private VoyageChart _chart;
     private VoyageStreaming _stream;
@@ -95,8 +97,7 @@ internal sealed partial class VoyageRuntime : Node3D
 
     private void PrepareBoat()
     {
-        var scene = GD.Load<PackedScene>(BoatScene) ?? throw new InvalidOperationException($"Cannot load {BoatScene}.");
-        _boat = scene.Instantiate<SurveyBoat>();
+        _boat = LaunchScene.Instantiate<SurveyBoat>();
         AddChild(_boat);
         _boat.Configure(SampleBoatWater, SoundBoatDepth, Sea.SampleVoyageHeight, Sea.SampleRenderedHeight);
         _boat.Tie(_chart.HomeBerth.Boat, _chart.HomeBerth.Yaw);
@@ -213,12 +214,14 @@ internal sealed partial class VoyageRuntime : Node3D
         _boundary.SetOrigin(_frame.Origin);
         _stream.SetOrigin(_frame.Origin);
         _station.Ocean.SetVoyageOrigin(_frame.Origin);
+        _voyageGulls.Rebase(shift);
     }
 
     private bool IsApproachingUnloadedShore(Vector2 current, Vector2 velocity, float delta)
     {
         if (!_stream.CanEnter(current)) return true;
         if (!_playerActive) return false;
+        if (_player.Piloting) return HullApproachesUnloadedShore(velocity, delta);
         Vector2 heading = velocity;
         if (heading.IsZeroApprox() && HasPatrolInput)
         {
@@ -229,6 +232,26 @@ internal sealed partial class VoyageRuntime : Node3D
         var advance = velocity * delta + heading.Normalized() * ShorePredictionMeters;
         var target = _player.GlobalPosition + new Vector3(advance.X, 0, advance.Y);
         return !_stream.CanEnter(current + advance) || !_station.CanApproach(target);
+    }
+
+    private bool HullApproachesUnloadedShore(Vector2 velocity, float delta)
+    {
+        var pose = _boat.GlobalTransform;
+        var deck = _boat.DeckProfile;
+        var advance = velocity * delta + velocity.Normalized() * ShorePredictionMeters;
+        var moved = new Transform3D(pose.Basis.Rotated(Vector3.Up, _boat.AngularVelocity.Y * delta),
+            pose.Origin + new Vector3(advance.X, 0f, advance.Y));
+        Span<Vector3> edge = stackalloc Vector3[]
+        {
+            new(0f, 0f, deck.Bow), new(0f, 0f, deck.Stern),
+            new(-deck.HalfBeam, 0f, 0f), new(deck.HalfBeam, 0f, 0f),
+        };
+        foreach (var local in edge)
+        {
+            var point = moved * local;
+            if (!_stream.CanEnter(_frame.ChartPoint(Xz(point))) || !_station.CanApproach(point)) return true;
+        }
+        return false;
     }
 
     private void SetWaitingForShore(bool waiting)
@@ -242,14 +265,17 @@ internal sealed partial class VoyageRuntime : Node3D
     {
         EnforceBoatBounds();
         var position = _boat.GlobalPosition;
-        var drive = _player.Piloting && AllowsHandInput ? _player.HelmDrive() : Vector2.Zero;
+        bool piloting = _player.Piloting && AllowsHandInput;
+        var drive = piloting ? _player.ReadHelm() : default;
         bool nearby = position.DistanceSquaredTo(_player.GlobalPosition) <= NearBoatMeters * NearBoatMeters;
         var velocity = _boat.VelocityXZ;
         Vector2 loss = _lastBoatVelocity - velocity;
         if (loss.LengthSquared() >= HullHitSpeedLoss * HullHitSpeedLoss)
             _boundary.RecordContact(_frame.ChartPoint(Xz(position)), position.Y, BoundaryHullContact, loss);
         _lastBoatVelocity = velocity;
-        _boat.Step(delta, drive, nearby, holdPosition, OnFootPlayer);
+        AdvanceBilge(delta, nearby);
+        _boat.StepHelm(delta, drive, nearby, piloting, holdPosition, OnFootPlayer);
+        AdvanceBoatSystems(delta, nearby);
     }
 
     private void EnforceBoatBounds()

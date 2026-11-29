@@ -35,11 +35,13 @@ public partial class KeeperDeviceControlsTest : WatchStartupTest
         Require(Player.Piloting, "Two distinct use presses must board the launch and take the helm.");
         var wheel = Boat.GetNode<Node3D>("Deck/Launch/SteeringWheel");
         var lever = Boat.GetNode<Node3D>("Deck/Throttle/Travel/Grip");
-        var drive = Player.HelmDrive();
-        Require(drive.Length() < .001f, "Helm input must start at neutral.");
+        var drive = Player.ReadHelm();
+        Require(drive.LeversReleased && Mathf.IsZeroApprox(drive.Steering), "Helm input must start at neutral.");
         CheckRim(wheel);
         CheckAnchor(KeeperHand.Right, lever);
         await CheckHelmPanel();
+        await CheckAuxiliaryPanel();
+        await CheckDeckGrips();
         await CheckHandDrive(wheel, lever);
         var receiver = Boat.BearingReceiver;
         await Tap(Service);
@@ -63,14 +65,23 @@ public partial class KeeperDeviceControlsTest : WatchStartupTest
         {
             await CheckWheelLock(wheel);
             Require(Boat.VelocityXZ.Length() > .5f, "The helm check must include a moving hull.");
-            PanelKey(true);
-            await Ticks(3);
-            Require(Player.HelmDrive().Y == 0 && Boat.VelocityXZ.Length() > .1f && Boat.Mooring == BoatMooring.Free,
-                "A moving launch must coast with propulsion cut while the panel is open.");
-            PanelKey(false);
-            Require(Player.HelmDrive().Y > .9f, "Closing the panel must return throttle control.");
         }
         finally { Input.ActionRelease("survey_forward"); }
+        await CheckRunningPanel();
+    }
+
+    private async Task CheckRunningPanel()
+    {
+        float held = Boat.LeverDemand;
+        PanelKey(true);
+        await Ticks(24);
+        Require(Boat.Telemetry.Throttle > .5f && Mathf.IsEqualApprox(Boat.LeverDemand, held),
+            "Releasing W and opening the panel must retain the cruising lever position and propulsion.");
+        ClickPanel(await InspectRow(HelmButton.Engine, "关闭发动机"));
+        await Ticks(70);
+        Require(Boat.Engine.Mode == BoatEngineMode.Off && Boat.Telemetry.Throttle == 0f && Mathf.Abs(Boat.LeverPosition) < .001f,
+            $"The engine button left {Boat.Engine.Mode}, throttle={Boat.Telemetry.Throttle:F3}, lever={Boat.LeverPosition:F3}.");
+        PanelKey(false);
     }
 
     private async Task CheckHandDrive(Node3D wheel, Node3D lever)
@@ -83,18 +94,18 @@ public partial class KeeperDeviceControlsTest : WatchStartupTest
         Input.ActionPress(LookUp);
         try { await Ticks(28); }
         finally { Input.ActionRelease(LookRight); Input.ActionRelease(LookUp); }
-        var moved = Player.HelmDrive();
-        Require(moved.X > .25f && moved.Y > .25f, $"Dragging the held wheel and lever gave {moved}.");
+        var moved = Player.ReadHelm();
+        Require(moved.Steering > .25f && moved.LeverTarget > .25f, $"Dragging the held wheel and lever gave {moved}.");
         Require(!idleWheel.IsEqualApprox(wheel.Basis) && !idleLever.IsEqualApprox(lever.GetParent<Node3D>().Basis),
             "Helm drag must move both physical controls at the mooring.");
         CheckRim(wheel);
         CheckAnchor(KeeperHand.Right, lever);
         Input.ActionPress("survey_left");
-        try { Require(Player.HelmDrive().X < -.9f, "The normal helm axis must override hand steering."); }
+        try { Require(Player.ReadHelm().Steering < -.9f, "The normal helm axis must override hand steering."); }
         finally { Input.ActionRelease("survey_left"); }
         Player.CancelInteractions();
         await Ticks(3);
-        Require(Player.HelmDrive().Length() < .001f, "Cancelling left an active throttle or steering grab.");
+        Require(Player.ReadHelm() == default, "Cancelling left an active throttle or steering grab.");
         SendButton(MouseButton.Left, false);
         SendButton(MouseButton.Right, false);
     }

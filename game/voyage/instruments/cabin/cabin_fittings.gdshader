@@ -10,6 +10,7 @@ instance uniform vec3 pendulum_pivot;
 instance uniform vec3 key_pivot;
 instance uniform vec4 cabin_dials;
 instance uniform vec4 cabin_accessories;
+instance uniform float cabin_voltage = 1.0;
 
 vec3 rotate_axis(vec3 v, vec3 axis, float angle) {
 	float c = cos(angle);
@@ -64,9 +65,9 @@ void fragment() {
 	METALLIC = metal ? 0.54 : 0.0;
 	SPECULAR = 0.47;
 	NORMAL = bristle_normal(NORMAL, VIEW_MATRIX * MODEL_MATRIX, stroke, metal ? 0.18 : 0.32);
-	float luminous_ink = smoothstep(0.23, 0.77, max(pigment.r, max(pigment.g, pigment.b)));
-	float backlight = swatch <= 5 || swatch == 15 ? 0.105 : (swatch == 6 ? 0.026 : 0.0);
-	EMISSION = pigment * luminous_ink * backlight;
+	float luminous_ink = smoothstep(0.12, 0.66, max(pigment.r, max(pigment.g, pigment.b)));
+	float backlight = swatch <= 5 || swatch == 15 ? 0.22 : (swatch == 6 ? 0.065 : 0.0);
+	EMISSION = pigment * vec3(1.0, 0.77, 0.51) * (luminous_ink * backlight * cabin_voltage * cabin_voltage);
 	vec3 world_point = (INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	painted_form_strength = metal ? 0.43 : 0.77;
 	land_sun_visibility = surface_directional_transmission(world_point, solar_direction);

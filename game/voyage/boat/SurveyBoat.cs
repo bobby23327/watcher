@@ -73,6 +73,7 @@ public partial class SurveyBoat : RigidBody3D
         StarboardLadder = GetNode<Marker3D>("Deck/StarboardLadder");
         BearingReceiver = GetNode<IslandBearingReceiver>("Deck/IslandBearingReceiver");
         Panel = GetNode<HelmPanel>("Deck/HelmPanel");
+        BindDeckDevices();
     }
 
     internal Marker3D NearestLadder(Vector3 position) =>
@@ -132,6 +133,9 @@ public partial class SurveyBoat : RigidBody3D
     }
 
     public void Step(float delta, Vector2 drive, bool nearby, bool holdPosition = false, CharacterBody3D walker = null)
+        => StepForces(delta, drive, nearby, holdPosition, walker, mechanicalHelm: false);
+
+    private void StepForces(float delta, Vector2 drive, bool nearby, bool holdPosition, CharacterBody3D walker, bool mechanicalHelm)
     {
         if (!float.IsFinite(delta) || delta <= 0f) throw new ArgumentOutOfRangeException(nameof(delta));
         if (!drive.IsFinite()) throw new ArgumentOutOfRangeException(nameof(drive));
@@ -143,7 +147,7 @@ public partial class SurveyBoat : RigidBody3D
         var water = nearby ? Sample(Xz(pose.Origin)) : _remoteWater;
         var helm = nearby && !holdPosition ? drive.Clamp(-Vector2.One, Vector2.One) : Vector2.Zero;
         var input = Mooring == BoatMooring.Free ? helm : Vector2.Zero;
-        _feedback.PresentLever(helm.Y);
+        if (!mechanicalHelm) _feedback.PresentLever(helm.Y);
         var linear = LinearVelocity;
         var angular = AngularVelocity;
         Vector2 relative = Xz(linear) - BoatDrive.Drift(water);
@@ -154,7 +158,7 @@ public partial class SurveyBoat : RigidBody3D
         var (driveForce, driveTorque) = Navigate(pose, relative, Xz(linear), angular.Y, input, water.Wind, delta, nearby);
         ApplyCentralForce(force + driveForce);
         ApplyTorque(torque + driveTorque);
-        PresentWaterContact(pose, linear, water, input.Y, helm.X, nearby, delta);
+        PresentWaterContact(pose, linear, water, input.Y, helm.X, nearby, delta, mechanicalHelm);
     }
 
     private void UpdateDriveContact(Transform3D pose, Vector2 relative, float throttle, bool nearby, float delta)
@@ -167,7 +171,7 @@ public partial class SurveyBoat : RigidBody3D
     }
 
     private void PresentWaterContact(Transform3D pose, Vector3 linear, BoatWater water, float throttle,
-        float steering, bool nearby, float delta)
+        float steering, bool nearby, float delta, bool mechanicalHelm)
     {
         var sprayVelocity = _holdingPosition ? Vector3.Zero : linear;
         var sprayFlow = _holdingPosition ? Vector2.Zero : water.Flow;
@@ -180,7 +184,7 @@ public partial class SurveyBoat : RigidBody3D
             return;
         }
         WakeInput = _propeller.Wake(_holdingPosition ? water.Flow : Xz(linear), water, throttle);
-        _feedback.Present(Xz(linear).Length(), throttle, steering, WakeInput, delta);
+        if (!mechanicalHelm) _feedback.Present(Xz(linear).Length(), throttle, steering, WakeInput, delta);
         var strike = _buoyancy.Strike;
         if (strike.Strength <= 0f) return;
         _feedback.PlayImpact(strike);
@@ -387,6 +391,7 @@ public partial class SurveyBoat : RigidBody3D
         ThroughWaterSpeed = AheadThroughWaterSpeed = ShaftLoad = 0f;
         WakeInput = default;
         PlacementSerial++;
+        ResetHelm();
         _feedback.Relocate();
         _breakingSpray.Reset();
     }

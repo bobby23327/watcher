@@ -217,7 +217,11 @@ public partial class PatrolPlayer : SurveyWalker
         if (radians == Vector2.Zero) return;
         if (_interaction?.DragControl(radians) == true) return;
         if (Piloting)
+        {
             _boatLookYaw = Mathf.Clamp(_boatLookYaw - radians.X, -HelmLookLimit, HelmLookLimit);
+            _returnLook.Reset(_boatLookYaw);
+            _helmLookIdle = 0f;
+        }
         else
             _pendingYaw -= radians.X;
         _pitch = Mathf.Clamp(_pitch - radians.Y, -PitchLimit, PitchLimit);

@@ -16,10 +16,11 @@ void fragment() {
 	float scuff_height = 0.29 + 0.043 * sin(plate.x * 3.3) + 0.013 * sin(plate.x * 12.0);
 	float dragged = (1.0 - smoothstep(0.002, 0.014, abs(plate.y - scuff_height))) * smoothstep(0.24, 0.42, mottling);
 	float salt = (1.0 - smoothstep(0.035, 0.17, plate.y)) * (0.6 + tooth);
+	float wet = max(launch_wet_contact(launch_point), launch_wet_weather.x * 0.58);
+	salt *= (1.0 - 0.87 * wet) * (1.0 - 0.35 * launch_wet_weather.x);
 	ALBEDO = mix(enamel * (0.81 + 0.65 * mottling), vec3(0.23, 0.19, 0.143), dragged * 0.8);
 	ALBEDO = mix(ALBEDO, vec3(0.185, 0.165, 0.128), salt * 0.30);
 	ROUGHNESS = 0.48 + faded * 0.17 + dragged * 0.13 - salt * 0.16;
-	float wet = max(launch_wet_contact(launch_point), launch_wet_weather.x * 0.58);
 	PaintSample stroke = launch_strokes(1.76);
 	ALBEDO = laid_pigment(ALBEDO, stroke, 0.91) * mix(1.0, 0.64, wet);
 	NORMAL = bristle_normal(NORMAL, VIEW_MATRIX * MODEL_MATRIX, stroke, mix(0.78, 0.19, wet));
