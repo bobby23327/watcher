@@ -37,6 +37,7 @@ public partial class LanternFogFlow : Node3D, ILanternMistDensity, IEnvironmentP
         _texture = new LanternDensityTexture(_visible);
         _fog.SetShaderParameter(DensityGrid, _texture.Texture);
         _fog.SetShaderParameter(EnableGrid, GridMix);
+        SetProcess(true);
     }
 
     public override void _Process(double deltaSeconds)
@@ -113,8 +114,19 @@ public partial class LanternFogFlow : Node3D, ILanternMistDensity, IEnvironmentP
 
     public override void _ExitTree()
     {
-        _worker?.GetAwaiter().GetResult();
-        _worker = null;
+        try { _worker?.GetAwaiter().GetResult(); }
+        finally
+        {
+            _worker = null;
+            _elapsed = 0f;
+            GridMix = 0f;
+            ReleaseDensityTexture();
+            RequestReady();
+        }
+    }
+
+    private void ReleaseDensityTexture()
+    {
         if (_texture == null) return;
         _fog.SetShaderParameter(EnableGrid, 0f);
         _fog.SetShaderParameter(DensityGrid, default(Variant));

@@ -33,7 +33,7 @@ public partial class LayeredRainTest : AsyncSceneTest
         await VerifyWindwardCover();
         await VerifySquallAdvection();
         await VerifyShelter();
-        VerifyShowerEdge();
+        await VerifyShowerEdge();
         _rain.SetRainRate(0);
         Require(!_rain.Visible && !_near.Emitting && !_rain.Emitting && !_curtain.Visible, "Rain survived zero precipitation.");
         _stage.QueueFree();
@@ -55,7 +55,7 @@ public partial class LayeredRainTest : AsyncSceneTest
             "Light, moderate and heavy rain should emit progressively more drops.");
     }
 
-    private void VerifyShowerEdge()
+    private async Task VerifyShowerEdge()
     {
         var air = new AirConditions(270, 13, 0);
         var shower = new CloudWind(air);
@@ -66,10 +66,31 @@ public partial class LayeredRainTest : AsyncSceneTest
         _rain.SetWind(air.Velocity);
         _rain.SetLocalShower(shower, dryEdge);
         Require(!_rain.Emitting && !_near.Emitting && _curtain.IsVisibleInTree(), "The dry edge should see the nearby curtain.");
-        _rain.Follow(dryEdge, 0);
+        await VerifyDryEdgeCover(dryEdge, air.Velocity);
         Require(!_rain.Emitting && _curtain.GlobalPosition.IsEqualApprox(dryEdge), "A camera cut restarted rain outside the shaft.");
         _rain.SetLocalShower(shower, dryEdge + Vector3.Right * 1000);
         Require(!_curtain.IsVisibleInTree(), "An offshore shower left its local footprint.");
+    }
+
+    private async Task VerifyDryEdgeCover(Vector3 eye, Vector2 wind)
+    {
+        var wetSide = eye + Vector3.Left * 36f;
+        var travel = new Vector3(wind.X, -Weather.RainFallSpeed, wind.Y).Normalized();
+        var awning = new MeshInstance3D
+        {
+            Mesh = new BoxMesh { Size = new Vector3(6, 0.3f, 6) },
+            Position = wetSide - travel * 4f
+        };
+        _stage.AddChild(awning);
+        _rain.Follow(eye, 0);
+        var curtain = (ShaderMaterial)_curtain.Material;
+        using var view = curtain.GetShaderParameter("rain_view");
+        Vector3 observer = view.AsTransform3D() * eye;
+        Require(new Vector2(observer.X, observer.Y).Length() < 0.01f,
+            "A visible rain curtain at a dry viewpoint retained stale shelter coordinates.");
+        await Frames(5);
+        Require(IsCovered(wetSide), "A roof near the dry viewpoint did not shield the visible rain curtain.");
+        awning.QueueFree();
     }
 
     private void BuildProbe()

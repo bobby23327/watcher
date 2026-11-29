@@ -75,6 +75,7 @@ public partial class SeaCloudShadows : Node, ISerializationListener
     private readonly IslandSunlight _island = new();
     private readonly CloudShadowReceivers _receivers = new();
     private WatchStation _station;
+    private VoyageStreaming _voyageCoasts;
     private static readonly StringName[] TransportParameters =
         { "cloud_drift", "cell_axis", "storm_cell", "anvil_slip", "compact_cell", "mammatus_cover", "rain_slope", "pouch_field",
           "mammatus_patch_count", "mammatus_patches", "mammatus_feather_km", "hp_forward", "hp_rear", "hp_hook" };
@@ -173,7 +174,15 @@ public partial class SeaCloudShadows : Node, ISerializationListener
     {
         ConnectSignals();
         if (_lastWallFront.W > 0f) RestoreWallReceivers();
-        if (_station != null) BindIsland(_station);
+        if (_station != null || _voyageCoasts != null)
+            new Callable(this, MethodName.RebindLiveReceivers).CallDeferred();
+    }
+
+    private void RebindLiveReceivers()
+    {
+        if (!IsInsideTree()) return;
+        if (IsInstanceValid(_station)) BindIsland(_station);
+        if (IsInstanceValid(_voyageCoasts) && _voyageCoasts.IsInsideTree()) BindExistingReceivers(_voyageCoasts);
     }
 
     private void RestoreWallReceivers()
@@ -221,16 +230,43 @@ public partial class SeaCloudShadows : Node, ISerializationListener
 
     internal void BindIsland(WatchStation station)
     {
+        ArgumentNullException.ThrowIfNull(station);
         _station = station;
         // The player and launch belong to the visit alongside its station, and boarding reparents the player.
         Node domain = station.GetParent() is IslandVisit visit ? visit : station;
-        foreach (GeometryInstance3D geometry in domain.FindChildren("*", "GeometryInstance3D", true, false))
-            if (IsMember(geometry)) _receivers.Bind(geometry);
+        BindExistingReceivers(domain);
+    }
+
+    internal void BindVoyageCoasts(VoyageStreaming coasts)
+    {
+        ArgumentNullException.ThrowIfNull(coasts);
+        if (_voyageCoasts == coasts) return;
+        if (_voyageCoasts != null || !IsInsideTree() || !coasts.IsInsideTree() || coasts.GetTree() != GetTree())
+            throw new InvalidOperationException("Cloud shadow receivers require one active voyage streamer in the same scene tree.");
+        _voyageCoasts = coasts;
+        BindExistingReceivers(coasts);
+    }
+
+    internal void UnbindVoyageCoasts(VoyageStreaming coasts)
+    {
+        if (coasts == null || _voyageCoasts != coasts) return;
+        _voyageCoasts = null;
+        var nodes = coasts.FindChildren("*", "GeometryInstance3D", true, false);
+        using var storage = (Godot.Collections.Array)nodes;
+        foreach (var node in nodes) _receivers.Remove(node);
+    }
+
+    private void BindExistingReceivers(Node root)
+    {
+        var nodes = root.FindChildren("*", "GeometryInstance3D", true, false);
+        using var storage = (Godot.Collections.Array)nodes;
+        foreach (GeometryInstance3D geometry in nodes)
+            if (geometry.IsNodeReady() && geometry.IsInsideTree() && IsMember(geometry)) _receivers.Bind(geometry);
     }
 
     private void OnNodeAdded(Node node)
     {
-        if (node is GeometryInstance3D geometry && _station != null && IsMember(geometry))
+        if (node is GeometryInstance3D geometry && IsMember(geometry))
             new Callable(this, MethodName.BindAddedReceiver).CallDeferred(geometry);
     }
 
@@ -246,8 +282,9 @@ public partial class SeaCloudShadows : Node, ISerializationListener
     {
         for (var parent = node.GetParent(); parent != null; parent = parent.GetParent())
         {
+            if (parent is VoyageStreaming) return parent == _voyageCoasts;
             if (parent is WatchStation) return parent == _station;
-            if (parent is IslandVisit) return parent == _station.GetParent();
+            if (parent is IslandVisit) return parent == _station?.GetParent();
             if (parent is Viewport) return false;
         }
         return false;

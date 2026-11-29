@@ -43,6 +43,10 @@ internal sealed class PrecipitationCover : IDisposable
 
     internal void SetMovingRoofs(Node3D[] roofs) => _scene.SetMovingRoofs(roofs);
 
+    internal void BindVoyageCoasts(VoyageStreaming coasts) => _scene.BindVoyageCoasts(coasts);
+
+    internal void UnbindVoyageCoasts(VoyageStreaming coasts) => _scene.UnbindVoyageCoasts(coasts);
+
     internal void Refresh(Vector3 eye, Vector2 wind, bool movingChanged)
     {
         var direction = new Vector3(wind.X, -Weather.RainFallSpeed, wind.Y).Normalized();

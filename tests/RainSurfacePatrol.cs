@@ -41,7 +41,8 @@ public partial class RainSurfacePatrol : AsyncSceneTest
     {
         var pool = _station.GetNode<PorchPuddle>("LighthouseSite/PorchPuddle");
         Vector3 stairEye = pool.GlobalPosition + new Vector3(0.08f, 1.62f, 0.76f);
-        Vector3 wallEye = new(-8, 24.5f, 5), wallTarget = new(0, 25, 0);
+        Vector3 wallTarget = _station.GetNode<Node3D>("LighthouseSite").GlobalPosition + Vector3.Up;
+        Vector3 wallEye = wallTarget + new Vector3(-8f, -0.5f, 5f);
         _eye.LookAtFromPosition(stairEye, pool.GlobalPosition);
         using var dryStair = await Frame();
         var mirror = pool.GetNode<SubViewport>("PlanarReflection");
@@ -71,10 +72,10 @@ public partial class RainSurfacePatrol : AsyncSceneTest
         Require(water.Pool == 1 && water.Walls.Y > 0.95f && water.Walls.X < 0.1f, "Windward wetting failed.");
         _surfaces.Advance(new AirConditions(90, 18, 40), 1);
         Require(water.Walls.Y > 0.9f && water.Walls.X > 0.1f, "Reversing wind erased the wet wall.");
-        var apron = _station.GetNode<MeshInstance3D>("BasaltIsland/LighthouseApron");
-        Require(apron.GetInstanceShaderParameter("rain_ground").AsVector2().Y == 1, "Paving missed the water level.");
-        VerifyHarbourFinish("roof");
-        VerifyHarbourFinish("canvas");
+        var footpath = _station.Coast.Island.GetNode<MeshInstance3D>("StationStructures/ShoreFootpath");
+        Require(footpath.GetInstanceShaderParameter("rain_ground").AsVector2().Y == 1,
+            "The limestone footpath missed the water level.");
+        VerifyDieselRoof();
         foreach (var path in new[] { "Instruments/OuterLandingPuddle", "LighthouseSite/PorchPuddle" })
             Require(((ShaderMaterial)_station.GetNode<PorchPuddle>(path).MaterialOverride).GetShaderParameter("fill").AsSingle() == 1,
                 $"Unfilled basin at {path}.");
@@ -84,15 +85,24 @@ public partial class RainSurfacePatrol : AsyncSceneTest
     {
         var pool = GD.Load<PackedScene>("res://world/lighting/reflections/porch_puddle.tscn").Instantiate<PorchPuddle>();
         _station.AddChild(pool);
-        var pigment = GD.Load<Texture2D>("res://world/harbour/materials/roof.png");
-        var original = new StandardMaterial3D { ResourceName = "NewMetalRoof", AlbedoTexture = pigment };
+        _surfaces.Advance(WestRain, 1);
+        Require(((ShaderMaterial)pool.MaterialOverride).GetShaderParameter("fill").AsSingle() == 1, "New basin did not fill.");
+        pool.Free();
+        VerifyDynamicFinish("roof");
+        VerifyDynamicFinish("canvas");
+        _surfaces.Advance(WestRain, 0);
+    }
+
+    private void VerifyDynamicFinish(string finish)
+    {
+        var pigment = GD.Load<Texture2D>($"res://world/harbour/materials/{finish}.png");
+        var original = new StandardMaterial3D { ResourceName = "RenamedFinish", AlbedoTexture = pigment };
         var mesh = new MeshInstance3D { Mesh = new BoxMesh(), MaterialOverride = original };
         mesh.AddToGroup("rain_exterior");
         _station.AddChild(mesh);
         _surfaces.Advance(WestRain, 1);
-        Require(((ShaderMaterial)pool.MaterialOverride).GetShaderParameter("fill").AsSingle() == 1, "New basin did not fill.");
         Require(mesh.MaterialOverride is ShaderMaterial && mesh.GetInstanceShaderParameter("rain_ground").AsVector2().Y == 1,
-            "A renamed metal finish outside the harbour did not receive rain.");
+            $"A renamed {finish} finish outside the harbour did not receive rain.");
         _station.RemoveChild(mesh);
         Require(mesh.MaterialOverride == original, "Removing a rain receiver lost its original material.");
         _station.AddChild(mesh);
@@ -101,8 +111,6 @@ public partial class RainSurfacePatrol : AsyncSceneTest
         _station.RemoveChild(mesh);
         Require(mesh.MaterialOverride == later, "Rain cleanup overwrote a newer material.");
         mesh.Free();
-        pool.Free();
-        _surfaces.Advance(WestRain, 0);
     }
 
     private void VerifyAdditionalShelter()
@@ -116,18 +124,20 @@ public partial class RainSurfacePatrol : AsyncSceneTest
         Require(!field.Sample(point).Sheltered, "A removed shelter still affected exposure.");
     }
 
-    private void VerifyHarbourFinish(string name)
+    private void VerifyDieselRoof()
     {
         var shed = _station.GetNode("Harbour/DieselStation");
-        foreach (MeshInstance3D mesh in shed.FindChildren("*", "MeshInstance3D", true, false))
+        var meshes = shed.FindChildren("*", "MeshInstance3D", true, false);
+        using var meshStorage = (Godot.Collections.Array)meshes;
+        foreach (MeshInstance3D mesh in meshes)
         for (int i = 0; i < mesh.Mesh.GetSurfaceCount(); i++)
-            if (mesh.GetActiveMaterial(i)?.ResourceName == name)
+            if (mesh.GetActiveMaterial(i)?.ResourceName == "roof")
             {
                 Require(mesh.GetActiveMaterial(i) is ShaderMaterial && mesh.GetInstanceShaderParameter("rain_ground").AsVector2().X == 1,
-                    $"The imported {name} finish did not receive rain.");
+                    "The imported diesel roof finish did not receive rain.");
                 return;
             }
-        throw new InvalidOperationException($"Missing {name} surface at the diesel shed.");
+        throw new InvalidOperationException("Missing roof surface at the diesel shed.");
     }
 
     private void VerifyViewportOwnership()
@@ -199,32 +209,57 @@ public partial class RainSurfacePatrol : AsyncSceneTest
         var audio = _station.GetNode<RainSoundscape>("RainSoundscape");
         var gutter = audio.GetNode<AudioStreamPlayer3D>("Gutter");
         var cloth = audio.GetNode<AudioStreamPlayer3D>("Canvas");
-        Require(gutter.Stream is AudioStreamMP3 { Loop: true } && cloth.Stream is AudioStreamWav { LoopMode: AudioStreamWav.LoopModeEnum.Forward },
+        Require(gutter.Stream is AudioStreamWav { LoopMode: AudioStreamWav.LoopModeEnum.Forward } &&
+            cloth.Stream is AudioStreamWav { LoopMode: AudioStreamWav.LoopModeEnum.Forward },
             "Imported rain recordings must loop.");
         _station.Ocean.SetConditions(WestRain);
         _eye.GlobalPosition = gutter.GlobalPosition.Lerp(cloth.GlobalPosition, 0.5f) + Vector3.Up;
         await PhysicsTicks(32);
         Require(gutter.VolumeLinear > 0.04f && cloth.VolumeLinear > 0 && gutter.Stream != cloth.Stream, "Shed and canvas rain failed.");
-        var bridge = _station.GetNode<CoastalRopeBridge>("BasaltIsland/RopeBridge");
-        _eye.GlobalPosition = bridge.SampleDeckPosition(0.5f) + Vector3.Up * 1.4f;
+        var island = (WindowStationIsland)_station.Coast.Island;
+        using var surveyedRoute = island.Layout["route"];
+        var route = surveyedRoute.AsVector3Array();
+        _eye.GlobalPosition = island.ToGlobal(route[0].Lerp(route[1], 0.5f)) + Vector3.Up * 1.4f;
         await PhysicsTicks(32);
-        Require(audio.GetNode<AudioStreamPlayer3D>("Timber").VolumeLinear > 0.05f, "Bridge rain did not strike timber.");
-        var window = audio.GetNode<AudioStreamPlayer3D>("Glass");
-        _eye.GlobalPosition = window.GlobalPosition + Vector3.Back * 0.4f;
-        await PhysicsTicks(32);
-        Require(window.VolumeLinear > 0.05f && window.Stream != gutter.Stream, "Lantern glazing lost its recording.");
+        Require(audio.GetNode<AudioStreamPlayer3D>("Timber").VolumeLinear > 0.05f, "Landing rain did not strike timber.");
+        await VerifyGlassRain(_station.GetNode<RainAudioEmitter>("LighthouseSite/Rain/Glass"), gutter);
         _station.Ocean.SetConditions(Dry);
         await PhysicsTicks(90);
         Require(gutter.VolumeLinear < 0.001f, "Roof impacts continued after rain stopped.");
     }
 
+    private async Task VerifyGlassRain(RainAudioEmitter window, AudioStreamPlayer3D gutter)
+    {
+        Vector3 normal = (window.Anchor.GlobalBasis * window.SurfaceNormal).Normalized();
+        _eye.GlobalPosition = window.GlobalPosition + normal * 0.4f;
+        float windFrom = Mathf.PosMod(Mathf.RadToDeg(Mathf.Atan2(normal.X, -normal.Z)), 360f);
+        float crosswindFrom = (windFrom + 90f) % 360f;
+        _station.Ocean.SetConditions(new AirConditions(crosswindFrom, WestRain.WindSpeed, WestRain.RainRate));
+        await PhysicsTicks(48);
+        float crosswind = window.VolumeLinear;
+        _station.Ocean.SetConditions(new AirConditions(windFrom, WestRain.WindSpeed, WestRain.RainRate));
+        await PhysicsTicks(48);
+        float windward = window.VolumeLinear;
+        float normalGain = Mathf.DbToLinear(window.FullRainGainDb) * Mathf.Sqrt(WestRain.RainRate / 100f);
+        GD.Print($"Glass rain gain, crosswind {crosswind:F4} and windward {windward:F4} of {normalGain:F4}.");
+        Require(window.Stream != null && window.Stream != gutter.Stream, "Lantern glazing lost its distinct recording.");
+        Require(crosswind > normalGain * 0.18f && crosswind < normalGain * 0.28f && windward > normalGain * 0.72f,
+            "Lantern glazing must retain a light crosswind recording and react strongly to windward rain.");
+    }
+
     private async Task ReleaseStation()
     {
-        foreach (AudioStreamPlayer3D voice in _station.FindChildren("*", "AudioStreamPlayer3D", true, false))
+        var spatial = _station.FindChildren("*", "AudioStreamPlayer3D", true, false);
+        using var spatialStorage = (Godot.Collections.Array)spatial;
+        foreach (AudioStreamPlayer3D voice in spatial)
             voice.Stop();
-        foreach (AudioStreamPlayer voice in _station.FindChildren("*", "AudioStreamPlayer", true, false))
+        var ambient = _station.FindChildren("*", "AudioStreamPlayer", true, false);
+        using var ambientStorage = (Godot.Collections.Array)ambient;
+        foreach (AudioStreamPlayer voice in ambient)
             voice.Stop();
         _station.QueueFree();
+        _eye.QueueFree();
+        await ToSignal(_station, Node.SignalName.TreeExited);
         var timer = System.Diagnostics.Stopwatch.StartNew();
         while (timer.ElapsedMilliseconds < 250) await ToSignal(this, SceneTree.SignalName.ProcessFrame);
     }

@@ -9,6 +9,10 @@ internal sealed class RainDepthLayers : IDisposable
     private const uint SourceMask = 1u | (1u << 17);
     private readonly World3D _world;
     private readonly ScopedSceneNodes _scope;
+    private ScopedSceneNodes _voyageScope;
+    private VoyageStreaming _voyageCoasts;
+    private readonly HashSet<GeometryInstance3D> _voyageGeometry = new();
+    private readonly HashSet<Node3D> _voyageBranches = new();
     private readonly HashSet<Node3D> _movingRoots;
     private readonly HashSet<Shader> _transparent;
     private readonly Dictionary<GeometryInstance3D, Member> _stationary = new(), _moving = new();
@@ -44,7 +48,69 @@ internal sealed class RainDepthLayers : IDisposable
         Node root = owner;
         while (root is not WatchStation && root.GetParent() != null && root is not Viewport)
             root = root.GetParent();
-        _scope = new ScopedSceneNodes(root, node => node is GeometryInstance3D, Register, Remove);
+        _scope = new ScopedSceneNodes(root, IsGeometry, node => Register((GeometryInstance3D)node), Remove);
+    }
+
+    private static bool IsGeometry(Node node) => node is GeometryInstance3D;
+
+    internal void BindVoyageCoasts(VoyageStreaming coasts)
+    {
+        ArgumentNullException.ThrowIfNull(coasts);
+        if (_voyageCoasts == coasts) return;
+        if (_voyageCoasts != null) throw new InvalidOperationException("Rain depth already has a voyage scope.");
+        if (!coasts.IsInsideTree() || coasts.GetWorld3D() != _world)
+            throw new ArgumentException("Voyage coasts must share the rain world.", nameof(coasts));
+        _voyageCoasts = coasts;
+        _voyageScope = new ScopedSceneNodes(coasts, IsGeometry, RegisterVoyageGeometry, RemoveVoyageGeometry);
+        var branches = coasts.GetChildren();
+        using var storage = (Godot.Collections.Array)branches;
+        foreach (var branch in branches) WatchVoyageBranch(branch);
+        coasts.ChildEnteredTree += WatchVoyageBranch;
+        coasts.ChildExitingTree += UnwatchVoyageBranch;
+    }
+
+    internal void UnbindVoyageCoasts(VoyageStreaming coasts)
+    {
+        if (coasts == null || _voyageCoasts != coasts) return;
+        _voyageScope.Dispose();
+        _voyageScope = null;
+        _voyageCoasts = null;
+        if (GodotObject.IsInstanceValid(coasts))
+        {
+            coasts.ChildEnteredTree -= WatchVoyageBranch;
+            coasts.ChildExitingTree -= UnwatchVoyageBranch;
+        }
+        foreach (var branch in _voyageBranches)
+            if (GodotObject.IsInstanceValid(branch)) branch.VisibilityChanged -= InvalidateVoyageDepth;
+        _voyageBranches.Clear();
+        foreach (var source in _voyageGeometry) Remove(source);
+        _voyageGeometry.Clear();
+    }
+
+    private void WatchVoyageBranch(Node node)
+    {
+        if (node is Node3D branch && _voyageBranches.Add(branch))
+            branch.VisibilityChanged += InvalidateVoyageDepth;
+    }
+
+    private void UnwatchVoyageBranch(Node node)
+    {
+        if (node is Node3D branch && _voyageBranches.Remove(branch))
+            branch.VisibilityChanged -= InvalidateVoyageDepth;
+    }
+
+    // Installed shore meshes and their proxies exchange visibility without changing tree membership.
+    private void InvalidateVoyageDepth() => _staticChanged = _movingChanged = true;
+
+    private void RegisterVoyageGeometry(Node node)
+    {
+        var source = (GeometryInstance3D)node;
+        if (Register(source)) _voyageGeometry.Add(source);
+    }
+
+    private void RemoveVoyageGeometry(Node node)
+    {
+        if (_voyageGeometry.Remove((GeometryInstance3D)node)) Remove(node);
     }
 
     private bool MovesWithRoof(Node node)
@@ -54,15 +120,15 @@ internal sealed class RainDepthLayers : IDisposable
         return false;
     }
 
-    private void Register(Node node)
+    private bool Register(GeometryInstance3D source)
     {
-        var source = (GeometryInstance3D)node;
-        if (source.GetWorld3D() != _world) return;
+        if (!source.IsInsideTree() || source.GetWorld3D() != _world) return false;
         bool moving = MovesWithRoof(source);
         var set = moving ? _moving : _stationary;
-        if (!set.TryAdd(source, new Member(source))) return;
+        if (!set.TryAdd(source, new Member(source))) return false;
         if (moving) _movingChanged |= Eligible(source);
         else _staticChanged |= Eligible(source);
+        return true;
     }
 
     private void Remove(Node node)
@@ -101,6 +167,7 @@ internal sealed class RainDepthLayers : IDisposable
     internal (bool Stationary, bool Moving) FlushChanges()
     {
         _scope.Flush();
+        _voyageScope?.Flush();
         var changes = (_staticChanged, _movingChanged);
         _staticChanged = _movingChanged = false;
         return changes;
@@ -126,6 +193,7 @@ internal sealed class RainDepthLayers : IDisposable
 
     public void Dispose()
     {
+        UnbindVoyageCoasts(_voyageCoasts);
         _scope.Dispose();
         foreach (var member in _stationary.Values) member.Restore();
         foreach (var member in _moving.Values) member.Restore();

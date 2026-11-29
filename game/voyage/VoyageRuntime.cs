@@ -88,6 +88,8 @@ internal sealed partial class VoyageRuntime : Node3D
         Sea.ConfigureVoyageSoundings(_chart.DepthAt);
         _stream = new VoyageStreaming { Name = "Sectors" };
         _stream.Configure(_chart);
+        _stream.TreeEntered += BindVoyageCoasts;
+        _stream.TreeExiting += UnbindVoyageCoasts;
         AddChild(_stream);
         if (CanResumeAtSea(saved)) _offshoreOpening = new(_station, Xz(saved.Snapshot.Player.Position));
         else
@@ -99,6 +101,13 @@ internal sealed partial class VoyageRuntime : Node3D
         _boundary.Configure(_chart.Bounds);
         AddChild(_boundary);
         _stationDetail = new(_station);
+    }
+
+    private void BindVoyageCoasts() => _station.BindVoyageCoasts(_stream);
+
+    private void UnbindVoyageCoasts()
+    {
+        if (IsInstanceValid(_station)) _station.UnbindVoyageCoasts(_stream);
     }
 
     private void PrepareBoat()

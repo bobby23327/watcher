@@ -21,6 +21,7 @@ public partial class LayeredRain : GpuParticles3D, IEnvironmentPlayback
     internal ShaderMaterial[] DropMotion { get; private set; }
     private readonly HashSet<ShaderMaterial> _coverReceivers = new();
     private PrecipitationCover _cover;
+    private VoyageStreaming _voyageCoasts;
     private Node3D[] _movingRoofs = [];
     private (Transform3D Pose, bool Visible)[] _roofStates = [];
     private bool _dirtyCover = true;
@@ -74,10 +75,36 @@ public partial class LayeredRain : GpuParticles3D, IEnvironmentPlayback
         _dirtyCover = true;
     }
 
+    internal void BindVoyageCoasts(VoyageStreaming coasts)
+    {
+        ArgumentNullException.ThrowIfNull(coasts);
+        if (_voyageCoasts == coasts) return;
+        if (_voyageCoasts != null) throw new InvalidOperationException("Rain already has a voyage scope.");
+        if (!IsInsideTree() || !coasts.IsInsideTree() || coasts.GetWorld3D() != GetWorld3D())
+            throw new ArgumentException("Voyage coasts must share the rain world.", nameof(coasts));
+        _cover?.BindVoyageCoasts(coasts);
+        _voyageCoasts = coasts;
+    }
+
+    internal void UnbindVoyageCoasts(VoyageStreaming coasts)
+    {
+        if (coasts == null || _voyageCoasts != coasts) return;
+        _cover?.UnbindVoyageCoasts(coasts);
+        _voyageCoasts = null;
+    }
+
+    private PrecipitationCover CreateCover()
+    {
+        var cover = new PrecipitationCover(this, _coverReceivers, TransparentOnlyShaders, _movingRoofs);
+        if (_voyageCoasts != null) cover.BindVoyageCoasts(_voyageCoasts);
+        return cover;
+    }
+
     private void RefreshCover(Vector3 eye)
     {
-        if (RenderingServer.GetRenderingDevice() == null || _dropRate <= 0) return;
-        _cover ??= new PrecipitationCover(this, _coverReceivers, TransparentOnlyShaders, _movingRoofs);
+        // Follow also runs when the eye is dry but the distant rain curtain is visible.
+        if (RenderingServer.GetRenderingDevice() == null) return;
+        _cover ??= CreateCover();
         for (int i = 0; i < _movingRoofs.Length; i++)
         {
             var roof = _movingRoofs[i];

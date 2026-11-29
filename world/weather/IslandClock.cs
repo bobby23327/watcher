@@ -22,6 +22,8 @@ public partial class IslandClock : Node
     private const float SolarNoon = 12f;
     private EnvironmentPlayback _environment;
     private Node _environmentRoot;
+    private EnvironmentPlayback _voyageEnvironment;
+    private VoyageStreaming _voyageCoasts;
     private double _environmentSeconds;
     private LunarCycleMode _moonMode;
     public static readonly float Latitude = Mathf.DegToRad(61.0f);
@@ -44,7 +46,7 @@ public partial class IslandClock : Node
     }
     public double Hour { get; private set; } = SolarNoon;
     public double RateMultiplier { get; private set; } = StandardRate;
-    internal double PlaybackSeconds => _environment?.Seconds ?? _environmentSeconds;
+    internal double PlaybackSeconds => _environmentSeconds;
     internal double SynodicPhaseRadians => LunarCycle.PhaseAt(PlaybackSeconds);
     public int MinuteOfDay => MinuteAt(Hour);
     private Vector3 _solarDirection = CelestialDirection(SolarNoon, AutumnDeclination);
@@ -63,8 +65,29 @@ public partial class IslandClock : Node
         if (Engine.IsEditorHint() || (_environment != null && _environmentRoot == root)) return;
         DetachEnvironment();
         _environmentRoot = root;
-        _environment = new EnvironmentPlayback(root, (float)RateMultiplier, _environmentSeconds);
+        _environment = CreatePlayback(root);
     }
+
+    internal void BindVoyageCoasts(VoyageStreaming coasts)
+    {
+        ArgumentNullException.ThrowIfNull(coasts);
+        if (_voyageCoasts == coasts) return;
+        if (_voyageCoasts != null || !IsInsideTree() || !coasts.IsInsideTree() || coasts.GetTree() != GetTree())
+            throw new InvalidOperationException("Bind one live voyage streamer to the station clock.");
+        _voyageEnvironment = CreatePlayback(coasts);
+        _voyageCoasts = coasts;
+    }
+
+    internal void UnbindVoyageCoasts(VoyageStreaming coasts)
+    {
+        if (coasts == null || _voyageCoasts != coasts) return;
+        _voyageEnvironment.Dispose();
+        _voyageEnvironment = null;
+        _voyageCoasts = null;
+    }
+
+    private EnvironmentPlayback CreatePlayback(Node root) =>
+        new(root, (float)RateMultiplier, (float)_environmentSeconds);
 
     public override void _EnterTree()
     {
@@ -81,13 +104,12 @@ public partial class IslandClock : Node
         ResetTimeHolds();
         RefreshDaylight(cut: true, notify: false);
         DetachEnvironment();
+        UnbindVoyageCoasts(_voyageCoasts);
     }
 
     private void DetachEnvironment()
     {
-        if (_environment == null) return;
-        _environmentSeconds = _environment.Seconds;
-        _environment.Dispose();
+        _environment?.Dispose();
         _environment = null;
     }
 
@@ -128,8 +150,7 @@ public partial class IslandClock : Node
         if (!IsSolarHour(hour)) throw new ArgumentOutOfRangeException(nameof(hour));
         ResetTimeHolds();
         _storyTimeline.Restore(new(hour, LunarCycle.PhaseAt(playbackSeconds)), story);
-        _environmentSeconds = playbackSeconds;
-        _environment?.SetSeconds(playbackSeconds);
+        ApplyPlaybackSeconds(playbackSeconds);
         UpdateHour(hour, cut: true);
     }
 
@@ -140,6 +161,7 @@ public partial class IslandClock : Node
         if (multiplier == RateMultiplier) return Error.Ok;
         RateMultiplier = multiplier;
         _environment?.SetRate((float)multiplier);
+        _voyageEnvironment?.SetRate((float)multiplier);
         EmitSignal(SignalName.RateMultiplierChanged, multiplier);
         return Error.Ok;
     }
@@ -149,9 +171,17 @@ public partial class IslandClock : Node
         if (!double.IsFinite(deltaSeconds) || deltaSeconds < 0d)
             throw new ArgumentOutOfRangeException(nameof(deltaSeconds));
         double elapsed = deltaSeconds * RateMultiplier;
-        if (_environment != null) _environment.Advance(elapsed);
-        else _environmentSeconds += elapsed;
+        ApplyPlaybackSeconds(_environmentSeconds + elapsed);
         if (elapsed > 0) UpdateHour((Hour + elapsed * HoursPerDay / DaySeconds) % HoursPerDay, cut: false);
+    }
+
+    private void ApplyPlaybackSeconds(double seconds)
+    {
+        if (!SupportsPlaybackSeconds(seconds)) throw new ArgumentOutOfRangeException(nameof(seconds));
+        _environmentSeconds = seconds;
+        var shaderSeconds = (float)seconds;
+        _environment?.Synchronize(shaderSeconds);
+        _voyageEnvironment?.Synchronize(shaderSeconds);
     }
 
     public Vector3 SunDirection() => _solarDirection;

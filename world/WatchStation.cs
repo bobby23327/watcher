@@ -47,6 +47,7 @@ public partial class WatchStation : Node3D
     private bool _initialized;
     private bool _listenerSheltered;
     private readonly StationFixtures _fixtures = new();
+    private VoyageStreaming _voyageCoasts;
     private StationDetailStreaming _details;
     private WindowStationRegions _regions;
     private Quarters _quarters;
@@ -89,6 +90,7 @@ public partial class WatchStation : Node3D
             _pendingPreset = null;
         }
         Clock.BindEnvironment(this);
+        AttachVoyageReceivers(_voyageCoasts);
         Clock.StoryMinuteChanged += SyncDial;
         Clock.DaylightSunChanged += SyncSolarDirection;
         Ocean.CloudWallChanged += SyncBeaconCloudWall;
@@ -150,12 +152,46 @@ public partial class WatchStation : Node3D
         _regions?.Pause(GetTree());
         if (_initialized)
         {
+            DetachVoyageReceivers();
             Clock.StoryMinuteChanged -= SyncDial;
             Clock.DaylightSunChanged -= SyncSolarDirection;
             Ocean.CloudWallChanged -= SyncBeaconCloudWall;
             Ocean.SeaChanged -= PublishWeather;
         }
         RequestReady();
+    }
+
+    internal void BindVoyageCoasts(VoyageStreaming coasts)
+    {
+        ArgumentNullException.ThrowIfNull(coasts);
+        if (_voyageCoasts == coasts) return;
+        if (!_initialized || _voyageCoasts != null || !coasts.IsInsideTree())
+            throw new InvalidOperationException("Bind one live voyage streamer to an initialized station.");
+        AttachVoyageReceivers(coasts);
+        _voyageCoasts = coasts;
+    }
+
+    internal void UnbindVoyageCoasts(VoyageStreaming coasts)
+    {
+        if (coasts == null || _voyageCoasts != coasts) return;
+        DetachVoyageReceivers();
+        _voyageCoasts = null;
+    }
+
+    private void AttachVoyageReceivers(VoyageStreaming coasts)
+    {
+        if (coasts == null || !IsInsideTree()) return;
+        if (coasts.GetWorld3D() != GetWorld3D())
+            throw new InvalidOperationException("The station and its voyage streamer must share a world.");
+        Clock.BindVoyageCoasts(coasts);
+        Ocean.BindVoyageCoasts(coasts);
+    }
+
+    private void DetachVoyageReceivers()
+    {
+        if (_voyageCoasts is not { } coasts) return;
+        Ocean.UnbindVoyageCoasts(coasts);
+        Clock.UnbindVoyageCoasts(coasts);
     }
 
     private void SyncBeaconCloudWall() => SyncSolarDirection(Clock.Daylight.SunDirection);

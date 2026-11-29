@@ -409,6 +409,18 @@ public partial class Weather : Node3D, IEnvironmentPlayback
 
     internal void BindSunlight(WatchStation station) => _cloudShadows.BindIsland(station);
 
+    internal void BindVoyageCoasts(VoyageStreaming coasts)
+    {
+        Rain.BindVoyageCoasts(coasts);
+        _cloudShadows.BindVoyageCoasts(coasts);
+    }
+
+    internal void UnbindVoyageCoasts(VoyageStreaming coasts)
+    {
+        _cloudShadows.UnbindVoyageCoasts(coasts);
+        Rain.UnbindVoyageCoasts(coasts);
+    }
+
     internal Compositor WithClouds(Compositor previous) => _air.WithClouds(previous);
 
     private void RefreshDaylightCaches()

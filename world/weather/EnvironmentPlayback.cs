@@ -15,13 +15,12 @@ internal sealed class EnvironmentPlayback : IDisposable
     private readonly HashSet<GeometryInstance3D> _animated = new();
     private readonly Dictionary<Shader, bool> _shaders = new();
     private float _rate;
+    private float _seconds;
 
-    internal double Seconds { get; private set; }
-
-    internal EnvironmentPlayback(Node root, float rate, double seconds)
+    internal EnvironmentPlayback(Node root, float rate, float seconds)
     {
         _rate = rate;
-        Seconds = seconds;
+        _seconds = seconds;
         _nodes = new ScopedSceneNodes(root, node => node is IEnvironmentPlayback or GeometryInstance3D, Register, OnRemoved);
     }
 
@@ -45,19 +44,14 @@ internal sealed class EnvironmentPlayback : IDisposable
         foreach (var actor in _actors) actor.EnvironmentRate = rate;
     }
 
-    internal void Advance(double elapsed)
+    internal void Synchronize(float seconds)
     {
+        if (seconds != _seconds)
+        {
+            _seconds = seconds;
+            foreach (var geometry in _animated) geometry.SetInstanceShaderParameter(SecondsUniform, seconds);
+        }
         _nodes.Flush();
-        if (elapsed == 0) return;
-        SetSeconds(Seconds + elapsed);
-    }
-
-    internal void SetSeconds(double seconds)
-    {
-        if (!double.IsFinite(seconds) || seconds < 0d) throw new ArgumentOutOfRangeException(nameof(seconds));
-        Seconds = seconds;
-        foreach (var geometry in _animated)
-            geometry.SetInstanceShaderParameter(SecondsUniform, (float)Seconds);
     }
 
     private void Register(Node node)
@@ -70,7 +64,7 @@ internal sealed class EnvironmentPlayback : IDisposable
         if (node is GeometryInstance3D geometry && UsesClock(geometry))
         {
             _animated.Add(geometry);
-            geometry.SetInstanceShaderParameter(SecondsUniform, (float)Seconds);
+            geometry.SetInstanceShaderParameter(SecondsUniform, _seconds);
         }
     }
 

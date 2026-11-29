@@ -45,7 +45,7 @@ public partial class LighthouseBeacon : Node3D, IEnvironmentPlayback
             if (Signal.Powered == value)
                 return;
             Signal.Powered = value;
-            if (IsNodeReady())
+            if (_opticsBound)
             {
                 ApplyOptics();
             }
@@ -63,7 +63,7 @@ public partial class LighthouseBeacon : Node3D, IEnvironmentPlayback
             if (Signal.Filter == value)
                 return;
             Signal.Filter = value;
-            if (IsNodeReady())
+            if (_opticsBound)
             {
                 ApplyOptics();
             }
@@ -91,6 +91,7 @@ public partial class LighthouseBeacon : Node3D, IEnvironmentPlayback
     private SeaState _weather = SeaState.BlueHour;
     private Tween _weatherTransition;
     private float _environmentRate = 1;
+    private bool _opticsBound;
     public float EnvironmentRate
     {
         set
@@ -118,6 +119,7 @@ public partial class LighthouseBeacon : Node3D, IEnvironmentPlayback
         _nightExteriorFillEnergy = _exteriorFill.LightEnergy;
         _supportsVolumetricFog = RenderingServer.GetCurrentRenderingMethod() == "forward_plus";
         BindOpticalSurfaces();
+        _opticsBound = true;
         ApplyOptics();
         ApplySolarDaylight(_daylight);
         ScatterLight(_weather.AtmosphereBlend());
@@ -178,18 +180,21 @@ public partial class LighthouseBeacon : Node3D, IEnvironmentPlayback
         if (state == _weather)
             return Error.Ok;
         _weather = state;
-        if (IsNodeReady())
+        if (_opticsBound)
         {
-            TransitionAtmosphere(state.AtmosphereBlend());
+            ApplyWeatherTarget(state.AtmosphereBlend());
         }
         return Error.Ok;
     }
 
-    private void TransitionAtmosphere(Vector2 target)
+    private void ApplyWeatherTarget(Vector2 target)
     {
-        if (_weatherTransition != null)
+        _weatherTransition?.Kill();
+        if (!IsInsideTree())
         {
-            _weatherTransition.Kill();
+            _weatherTransition = null;
+            ScatterLight(target);
+            return;
         }
         _weatherTransition = CreateTween().SetSpeedScale(_environmentRate).SetTrans(Tween.TransitionType.Sine).SetEase(Tween.EaseType.InOut);
         _weatherTransition.TweenMethod(Callable.From<Vector2>(ScatterLight), _atmosphere, target, WeatherTransitionSeconds);
@@ -276,7 +281,7 @@ public partial class LighthouseBeacon : Node3D, IEnvironmentPlayback
         float daylight = LighthouseSignal.ExteriorDaylight(altitude, skyTransmission);
         if (_daylight == daylight) return;
         _daylight = daylight;
-        ApplySolarDaylight(daylight);
+        if (_opticsBound) ApplySolarDaylight(daylight);
     }
 
     private void ApplySolarDaylight(float daylight)

@@ -17,7 +17,7 @@ public partial class LanternFogFlowTest : AsyncSceneTest
     {
         TestImpermeability();
         TestTransport();
-        TestMarineWind();
+        await TestMarineWind();
         if (RenderingServer.GetRenderingDevice() != null)
             await CheckRenderer();
         Quit();
@@ -111,10 +111,9 @@ public partial class LanternFogFlowTest : AsyncSceneTest
         Check(LanternFlowDomain.Sample(density, Machinery) == 0f, "Solid lamp pedestal accumulated fog.");
     }
 
-    private void TestMarineWind()
+    private async Task TestMarineWind()
     {
-        var tower = GD.Load<PackedScene>("res://world/lighthouse/lighthouse.tscn").Instantiate<Node3D>();
-        Root.AddChild(tower);
+        var tower = AddDaylitTower();
         var fog = tower.GetNode<MarineFog>("MarineFog");
         var mist = (ShaderMaterial)fog.Material;
         var beam = (ShaderMaterial)tower.GetNode<MeshInstance3D>("Beacon/Beam").MaterialOverride;
@@ -134,7 +133,40 @@ public partial class LanternFogFlowTest : AsyncSceneTest
         fog._Process(1);
         Check(mist.GetShaderParameter("wind_phase").AsVector3() == returned
             && beam.GetShaderParameter("wind_phase").AsVector3() == returned, "Paused near fog and offshore beam lost their shared phase.");
+        await CheckDetachedBeacon(tower);
         tower.Free();
+    }
+
+    private Node3D AddDaylitTower()
+    {
+        var tower = GD.Load<PackedScene>("res://world/lighthouse/lighthouse.tscn").Instantiate<Node3D>();
+        var beacon = tower.GetNode<LighthouseBeacon>("Beacon");
+        var spill = beacon.GetNode<SpotLight3D>("Projector/LowerSpill");
+        float nightEnergy = spill.LightEnergy;
+        beacon.SetSolarAltitude(0.5f);
+        Root.AddChild(tower);
+        Check(spill.LightEnergy < nightEnergy, "The beacon lost its daylight setting during initial binding.");
+        return tower;
+    }
+
+    private async Task CheckDetachedBeacon(Node3D tower)
+    {
+        const float TransitionSeconds = 0.1f;
+        var beacon = tower.GetNode<LighthouseBeacon>("Beacon");
+        var projector = beacon.GetNode<SpotLight3D>("Projector");
+        beacon.WeatherTransitionSeconds = TransitionSeconds;
+        Root.RemoveChild(tower);
+        beacon.Powered = false;
+        beacon.CurrentOpticalFilter = LighthouseBeacon.OpticalFilter.Ultraviolet;
+        Check(beacon.SetWeather(WatchStation.SeaState.Squall) == Error.Ok, "The detached beacon did not accept storm weather.");
+        Root.AddChild(tower);
+        Check(!projector.IsVisibleInTree() && projector.LightColor.B > projector.LightColor.R,
+            "The detached beacon's power and filter changes did not reach its optics after re-entry.");
+        await ToSignal(CreateTimer(2 * TransitionSeconds), SceneTreeTimer.SignalName.Timeout);
+        var fog = (ShaderMaterial)tower.GetNode<MarineFog>("MarineFog").Material;
+        Check(fog.GetShaderParameter("marine_air").AsVector2() == Vector2.Right,
+            "The detached beacon's storm weather did not reach the fog after re-entry.");
+        GD.Print("Beacon daylight before initial entry and weather while detached reached the bound optics.");
     }
 
     private async Task CheckRenderer()
@@ -147,18 +179,46 @@ public partial class LanternFogFlowTest : AsyncSceneTest
         var camera = new Camera3D { Position = LanternFlowDomain.Centre + Vector3.Right };
         Root.AddChild(camera);
         camera.MakeCurrent();
-        ulong deadline = Time.GetTicksMsec() + 10000;
-        while (_flow.GridMix < 0.99f && Time.GetTicksMsec() < deadline)
-            await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
-        Check(_flow.GridMix >= 0.99f, "Nearby observer never received a completed simulation.");
+        await WaitForInfluence(nearby: true);
         VerifyUploadedDensity();
+        await CheckReentry();
         camera.Position = LanternFlowDomain.Centre + Vector3.Right * 75f;
-        while (_flow.GridMix > 0 && Time.GetTicksMsec() < deadline)
-            await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
-        Check(_flow.GridMix == 0f, "Distant observer should release simulation work.");
+        await WaitForInfluence(nearby: false);
         _volume.QueueFree();
         camera.QueueFree();
         await ToSignal(this, SignalName.ProcessFrame);
+    }
+
+    private async Task CheckReentry()
+    {
+        const int Reentries = 3;
+        var shader = (ShaderMaterial)_volume.Material;
+        for (int i = 0; i < Reentries; i++)
+        {
+            var previous = shader.GetShaderParameter("density_grid").As<Texture3D>().GetRid();
+            Root.RemoveChild(_volume);
+            Check(shader.GetShaderParameter("density_grid").As<Texture3D>() == null,
+                "The detached fog still binds its released density texture.");
+            Root.AddChild(_volume);
+            var restored = shader.GetShaderParameter("density_grid").As<Texture3D>();
+            Check(restored != null && restored.GetRid() != previous, "Re-entering the tree did not create a new fog density texture.");
+            Check(_flow.GridMix == 0f && shader.GetShaderParameter("enable_grid").AsSingle() == 0f,
+                "Re-entering the tree must restart the fog influence fade.");
+            await WaitForInfluence(nearby: true);
+            VerifyUploadedDensity();
+        }
+        GD.Print($"Lantern fog density rebuilt and uploaded after {Reentries} re-entries.");
+    }
+
+    private async Task WaitForInfluence(bool nearby)
+    {
+        const ulong TimeoutMilliseconds = 10000;
+        ulong deadline = Time.GetTicksMsec() + TimeoutMilliseconds;
+        while (nearby ? _flow.GridMix < 0.99f : _flow.GridMix > 0f)
+        {
+            Check(Time.GetTicksMsec() < deadline, $"The {(nearby ? "nearby" : "distant")} observer did not reach its fog influence target.");
+            await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+        }
     }
 
     private void VerifyUploadedDensity()

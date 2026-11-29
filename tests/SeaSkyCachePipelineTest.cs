@@ -1,6 +1,7 @@
 using Godot;
 using System;
 using System.Buffers.Binary;
+using System.Reflection;
 using System.Threading.Tasks;
 
 public partial class SeaSkyCachePipelineTest : AsyncSceneTest
@@ -33,6 +34,7 @@ public partial class SeaSkyCachePipelineTest : AsyncSceneTest
         CheckLivePouch();
         await CheckFrozenTiles();
         await CheckFlashCut();
+        await CheckCloudDescriptorSlotReuse();
         await CheckStationCapture();
         CheckSignalLifecycle();
         Quit();
@@ -144,6 +146,64 @@ public partial class SeaSkyCachePipelineTest : AsyncSceneTest
             throw new InvalidOperationException("Flash waited behind ordinary tiles.");
         await CompleteCapture(sun, 6f);
         CompareAtlases("flash cut");
+    }
+
+    private async Task CheckCloudDescriptorSlotReuse()
+    {
+        const int CameraFloats = 80;
+        var source = new CloudShaderSource();
+        using var before = SolidTexture(Colors.Black);
+        using var after = SolidTexture(Colors.White);
+        var cascade = new SeaCloudShadows.CascadeSnapshot(before, after, SeaCloudShadows.NearDomainMeters, 0f, default, default);
+        var shadow = new SeaCloudShadows.Snapshot(cascade, cascade, Vector2.Zero, true);
+        var slot = new Rid[source.TextureCount];
+        source.Capture(_sky, shadow, new float[source.ValueCount], slot);
+        int earlier = TextureSlot(source, "sea_cloud_near_earlier");
+        int later = TextureSlot(source, "sea_cloud_near_later");
+        var complete = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        RenderingServer.CallOnRenderThread(Callable.From(() =>
+        {
+            try
+            {
+                CheckReusedWeatherBindings(source, slot, earlier, later, CameraFloats);
+                complete.SetResult();
+            }
+            catch (Exception failure) { complete.SetException(failure); }
+        }));
+        await complete.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        GD.Print("Cloud texture bindings follow reused publication slots with two live shadow RIDs.");
+    }
+
+    private static void CheckReusedWeatherBindings(CloudShaderSource source, Rid[] slot, int earlier, int later, int cameraFloats)
+    {
+        var method = typeof(CloudRenderGpu).GetMethod("TextureSet", BindingFlags.Instance | BindingFlags.NonPublic)
+            ?? throw new MissingMethodException(nameof(CloudRenderGpu), "TextureSet");
+        var gpu = new CloudRenderGpu(source, false, cameraFloats, source.ValueCount);
+        try
+        {
+            Rid Bind() => (Rid)method.Invoke(gpu, [slot]);
+            var original = Bind();
+            (slot[earlier], slot[later]) = (slot[later], slot[earlier]);
+            var swapped = Bind();
+            var device = RenderingServer.GetRenderingDevice();
+            if (!device.UniformSetIsValid(original) || !device.UniformSetIsValid(swapped) || original == swapped || Bind() != swapped)
+                throw new InvalidOperationException("Reused cloud capture slot retained stale weather texture bindings.");
+        }
+        finally { gpu.Release(); }
+    }
+
+    private static ImageTexture SolidTexture(Color color)
+    {
+        using var image = Image.CreateEmpty(1, 1, false, Image.Format.Rgba8);
+        image.Fill(color);
+        return ImageTexture.CreateFromImage(image);
+    }
+
+    private static int TextureSlot(CloudShaderSource source, string name)
+    {
+        for (int i = 0; i < source.TextureCount; i++)
+            if (source.TextureName(i) == name) return i;
+        throw new InvalidOperationException($"Missing cloud sampler {name}.");
     }
 
     private async Task CompleteCapture(Vector3 sun, float clock)
