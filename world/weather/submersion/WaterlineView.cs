@@ -35,6 +35,12 @@ public partial class WaterlineView : CanvasLayer
     internal bool UsesSpectralFog => _optics != null;
     internal bool RendersFullResolution => _activeCapture != null && _activeCapture == _fullCapture;
 
+    internal void SetFrozenBackdrop(bool frozen)
+    {
+        if (_activeCapture != null)
+            _activeCapture.RenderTargetUpdateMode = frozen ? SubViewport.UpdateMode.Disabled : SubViewport.UpdateMode.Always;
+    }
+
     internal void Bind(Ocean sea, MaritimeLight air, Node station)
     {
         _sea = sea;

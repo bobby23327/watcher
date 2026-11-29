@@ -1,0 +1,195 @@
+[gd_resource type="Theme" load_steps=27 format=3]
+
+[ext_resource type="FontFile" path="res://game/ui/skin/fonts/SourceHanSerifSC-Regular.otf" id="1_serif"]
+[ext_resource type="FontFile" path="res://game/ui/skin/fonts/JetBrainsMono-Regular.ttf" id="2_mono"]
+
+[sub_resource type="StyleBoxEmpty" id="OpenRow"]
+content_margin_left = 1.0
+content_margin_top = 4.0
+content_margin_right = 1.0
+content_margin_bottom = 4.0
+
+[sub_resource type="StyleBoxFlat" id="SelectedRow"]
+content_margin_left = 1.0
+content_margin_top = 4.0
+content_margin_right = 1.0
+content_margin_bottom = 4.0
+draw_center = false
+border_width_bottom = 1
+border_color = Color(0.619608, 0.513725, 0.329412, 0.78)
+
+[sub_resource type="StyleBoxFlat" id="FocusedRow"]
+content_margin_left = 1.0
+content_margin_top = 4.0
+content_margin_right = 1.0
+content_margin_bottom = 4.0
+draw_center = false
+border_width_bottom = 1
+border_color = Color(0.941176, 0.658824, 0.345098, 1)
+
+[sub_resource type="StyleBoxEmpty" id="ClearTrack"]
+content_margin_top = 0.5
+content_margin_bottom = 0.5
+
+[sub_resource type="StyleBoxFlat" id="Rail"]
+content_margin_top = 0.5
+content_margin_bottom = 0.5
+bg_color = Color(0.619608, 0.513725, 0.329412, 0.54)
+
+[sub_resource type="StyleBoxFlat" id="MarkedRail"]
+content_margin_top = 0.5
+content_margin_bottom = 0.5
+bg_color = Color(0.619608, 0.513725, 0.329412, 1)
+
+[sub_resource type="StyleBoxFlat" id="FocusedRail"]
+content_margin_top = 0.5
+content_margin_bottom = 0.5
+bg_color = Color(0.941176, 0.658824, 0.345098, 1)
+
+[sub_resource type="Gradient" id="BrassNotch"]
+interpolation_mode = 1
+offsets = PackedFloat32Array(0, 0.39, 0.61, 1)
+colors = PackedColorArray(1, 1, 1, 0, 0.619608, 0.513725, 0.329412, 1, 1, 1, 1, 0, 1, 1, 1, 0)
+
+[sub_resource type="GradientTexture2D" id="Grabber"]
+gradient = SubResource("BrassNotch")
+width = 12
+height = 10
+
+[sub_resource type="Gradient" id="EmberNotch"]
+interpolation_mode = 1
+offsets = PackedFloat32Array(0, 0.39, 0.61, 1)
+colors = PackedColorArray(1, 1, 1, 0, 0.941176, 0.658824, 0.345098, 1, 1, 1, 1, 0, 1, 1, 1, 0)
+
+[sub_resource type="GradientTexture2D" id="FocusedGrabber"]
+gradient = SubResource("EmberNotch")
+width = 12
+height = 12
+
+[sub_resource type="Gradient" id="MutedNotch"]
+interpolation_mode = 1
+offsets = PackedFloat32Array(0, 0.39, 0.61, 1)
+colors = PackedColorArray(1, 1, 1, 0, 0.619608, 0.513725, 0.329412, 0.4, 1, 1, 1, 0, 1, 1, 1, 0)
+
+[sub_resource type="GradientTexture2D" id="DisabledGrabber"]
+gradient = SubResource("MutedNotch")
+width = 12
+height = 10
+
+[sub_resource type="Gradient" id="Clear"]
+colors = PackedColorArray(1, 1, 1, 0, 1, 1, 1, 0)
+
+[sub_resource type="GradientTexture2D" id="ClearGrabber"]
+gradient = SubResource("Clear")
+width = 12
+height = 10
+
+[sub_resource type="Gradient" id="ToggleOffMarks"]
+interpolation_mode = 1
+offsets = PackedFloat32Array(0, 0.12, 0.33, 0.68, 0.88, 1)
+colors = PackedColorArray(1, 1, 1, 0, 0.85098, 0.827451, 0.780392, 0.8, 0.619608, 0.513725, 0.329412, 0.32, 0.619608, 0.513725, 0.329412, 0.6, 1, 1, 1, 0, 1, 1, 1, 0)
+
+[sub_resource type="GradientTexture2D" id="ToggleOff"]
+gradient = SubResource("ToggleOffMarks")
+width = 30
+height = 3
+
+[sub_resource type="Gradient" id="ToggleOnMarks"]
+interpolation_mode = 1
+offsets = PackedFloat32Array(0, 0.12, 0.33, 0.68, 0.88, 1)
+colors = PackedColorArray(1, 1, 1, 0, 0.619608, 0.513725, 0.329412, 0.6, 0.619608, 0.513725, 0.329412, 0.50, 0.941176, 0.658824, 0.345098, 1, 1, 1, 1, 0, 1, 1, 1, 0)
+
+[sub_resource type="GradientTexture2D" id="ToggleOn"]
+gradient = SubResource("ToggleOnMarks")
+width = 30
+height = 3
+
+[sub_resource type="GradientTexture2D" id="ToggleOffMirrored"]
+gradient = SubResource("ToggleOffMarks")
+width = 30
+height = 3
+fill_from = Vector2(1, 0)
+fill_to = Vector2(0, 0)
+
+[sub_resource type="GradientTexture2D" id="ToggleOnMirrored"]
+gradient = SubResource("ToggleOnMarks")
+width = 30
+height = 3
+fill_from = Vector2(1, 0)
+fill_to = Vector2(0, 0)
+
+[sub_resource type="GradientTexture2D" id="ClearToggle"]
+gradient = SubResource("Clear")
+width = 30
+height = 3
+
+[sub_resource type="StyleBoxFlat" id="NotchedSeparator"]
+content_margin_top = 0.5
+content_margin_bottom = 0.5
+bg_color = Color(0.619608, 0.513725, 0.329412, 0.36)
+
+[sub_resource type="FontVariation" id="TelemetryFont"]
+base_font = ExtResource("2_mono")
+fallbacks = Array[Font]([ExtResource("1_serif")])
+
+[resource]
+default_font = ExtResource("1_serif")
+default_font_size = 20
+Button/colors/font_color = Color(0.85098, 0.827451, 0.780392, 1)
+Button/colors/font_disabled_color = Color(0.85098, 0.827451, 0.780392, 0.54)
+Button/colors/font_focus_color = Color(0.941176, 0.658824, 0.345098, 1)
+Button/colors/font_hover_color = Color(0.941176, 0.658824, 0.345098, 1)
+Button/colors/font_hover_pressed_color = Color(0.941176, 0.658824, 0.345098, 1)
+Button/colors/font_outline_color = Color(0.043137, 0.07451, 0.094118, 0.8)
+Button/colors/font_pressed_color = Color(0.941176, 0.658824, 0.345098, 1)
+Button/constants/outline_size = 1
+Button/styles/disabled = SubResource("OpenRow")
+Button/styles/focus = SubResource("FocusedRow")
+Button/styles/hover = SubResource("OpenRow")
+Button/styles/hover_pressed = SubResource("SelectedRow")
+Button/styles/normal = SubResource("OpenRow")
+Button/styles/pressed = SubResource("SelectedRow")
+CheckButton/icons/checked = SubResource("ToggleOn")
+CheckButton/icons/checked_disabled = SubResource("ToggleOn")
+CheckButton/icons/checked_disabled_mirrored = SubResource("ToggleOnMirrored")
+CheckButton/icons/checked_mirrored = SubResource("ToggleOnMirrored")
+CheckButton/icons/unchecked = SubResource("ToggleOff")
+CheckButton/icons/unchecked_disabled = SubResource("ToggleOff")
+CheckButton/icons/unchecked_disabled_mirrored = SubResource("ToggleOffMirrored")
+CheckButton/icons/unchecked_mirrored = SubResource("ToggleOffMirrored")
+HSeparator/styles/separator = SubResource("NotchedSeparator")
+HSlider/icons/grabber = SubResource("Grabber")
+HSlider/icons/grabber_disabled = SubResource("DisabledGrabber")
+HSlider/icons/grabber_highlight = SubResource("FocusedGrabber")
+HSlider/styles/grabber_area = SubResource("MarkedRail")
+HSlider/styles/grabber_area_highlight = SubResource("FocusedRail")
+HSlider/styles/slider = SubResource("Rail")
+Label/colors/font_color = Color(0.85098, 0.827451, 0.780392, 1)
+Label/colors/font_outline_color = Color(0.043137, 0.07451, 0.094118, 0.72)
+Label/constants/outline_size = 1
+SeaInkEtchedSlider/base_type = &"HSlider"
+SeaInkEtchedSlider/icons/grabber = SubResource("ClearGrabber")
+SeaInkEtchedSlider/icons/grabber_disabled = SubResource("ClearGrabber")
+SeaInkEtchedSlider/styles/grabber_area = SubResource("ClearTrack")
+SeaInkEtchedSlider/styles/grabber_area_highlight = SubResource("ClearTrack")
+SeaInkEtchedSlider/styles/slider = SubResource("ClearTrack")
+SeaInkEtchedToggle/base_type = &"CheckButton"
+SeaInkEtchedToggle/icons/checked = SubResource("ClearToggle")
+SeaInkEtchedToggle/icons/checked_disabled = SubResource("ClearToggle")
+SeaInkEtchedToggle/icons/checked_disabled_mirrored = SubResource("ClearToggle")
+SeaInkEtchedToggle/icons/checked_mirrored = SubResource("ClearToggle")
+SeaInkEtchedToggle/icons/unchecked = SubResource("ClearToggle")
+SeaInkEtchedToggle/icons/unchecked_disabled = SubResource("ClearToggle")
+SeaInkEtchedToggle/icons/unchecked_disabled_mirrored = SubResource("ClearToggle")
+SeaInkEtchedToggle/icons/unchecked_mirrored = SubResource("ClearToggle")
+SeaInkHeading/base_type = &"Label"
+SeaInkHeading/font_sizes/font_size = 28
+SeaInkOption/base_type = &"Button"
+SeaInkOption/font_sizes/font_size = 19
+SeaInkTab/base_type = &"Button"
+SeaInkTab/font_sizes/font_size = 20
+SeaInkTelemetry/base_type = &"Label"
+SeaInkTelemetry/font_sizes/font_size = 14
+SeaInkTelemetry/fonts/font = SubResource("TelemetryFont")
+SeaInkTitle/base_type = &"Label"
+SeaInkTitle/font_sizes/font_size = 48

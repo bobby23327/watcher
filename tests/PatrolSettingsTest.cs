@@ -5,13 +5,13 @@ using System.Threading.Tasks;
 
 public partial class PatrolSettingsTest : AsyncSceneTest
 {
-    private const int QualityTab = 1;
-    private const int AudioTab = 2;
     private static readonly AudioPreferences NightAudio = new(0f, 0.65f, 0.4f, 0.8f, AudioDynamicRange.Night, true);
+    private static readonly UiPreferences AccessibleUi = new(false, false, 1.35f, false);
     private Main _game;
     private SettingsPanel _panel;
     private SubViewport _preview;
     private Button _settingsButton;
+    private bool _sessionBackdrop;
 
     protected override async Task RunTest()
     {
@@ -19,10 +19,11 @@ public partial class PatrolSettingsTest : AsyncSceneTest
         var originalAudio = AudioPreferences.Current;
         try
         {
-            LoadGame(configPath);
+            await LoadGame(configPath);
             float original = Root.Scaling3DScale;
             await CheckCancel(configPath, original);
             CheckAudioCancel(configPath);
+            CheckAccessibilityCancel(configPath);
             SeedOtherCategory(configPath);
             CheckReload(configPath, original, original, Surf.SprayResolution.Full);
             float saved = SaveWithEscape(configPath);
@@ -30,6 +31,9 @@ public partial class PatrolSettingsTest : AsyncSceneTest
             float completed = SaveWithDone();
             CheckReload(configPath, saved, completed, Surf.SprayResolution.Full);
             CheckAudioSaveAndReload(configPath);
+            CheckAccessibilitySaveAndReload(configPath);
+            CheckInvalidPreferences();
+            CheckObservationReframe();
             CheckCaptions();
             CheckSharedDrawOwnership();
             OpenQualityPage();
@@ -41,11 +45,11 @@ public partial class PatrolSettingsTest : AsyncSceneTest
             AudioPreferences.Apply(originalAudio);
             File.Delete(configPath);
         }
-        GD.Print("Patrol settings preview, cancel and persistence checks passed.");
+        GD.Print("Patrol settings input, preview budget, cancel and persistence checks passed.");
         Quit();
     }
 
-    private void LoadGame(string path)
+    private async Task LoadGame(string path)
     {
         _game = GD.Load<PackedScene>(PlayerPatrol.GameScene).Instantiate<Main>();
         _game.DebugToolsEnabled = false;
@@ -55,10 +59,14 @@ public partial class PatrolSettingsTest : AsyncSceneTest
         Root.AddChild(_game);
         _preview = _panel.GetNode<SubViewport>("%PreviewViewport");
         _settingsButton = _game.GetNode<Button>("%Settings");
+        _sessionBackdrop = !_panel.GetNode<ColorRect>("%FallbackBackdrop").Visible;
         CheckDebugGate();
         Require(_preview.RenderTargetUpdateMode == SubViewport.UpdateMode.Disabled,
             "The preview must start with rendering disabled.");
+        if (DisplayServer.GetName() != "headless") await Draw();
         Escape();
+        for (int frame = 0; frame < 30 && !_settingsButton.IsVisibleInTree(); frame++)
+            await ToSignal(this, SignalName.ProcessFrame);
         Require(_settingsButton.IsVisibleInTree(), "Esc must expose the settings entry in the patrol menu.");
     }
 
@@ -82,14 +90,11 @@ public partial class PatrolSettingsTest : AsyncSceneTest
 
     private void OpenQualityPage()
     {
-        _settingsButton.EmitSignal(BaseButton.SignalName.Pressed);
-        Require(_panel.GetNode<Button>("%Done").IsVisibleInTree(), "Settings button did not open the panel.");
-        var pages = _panel.GetNode<TabContainer>("%Pages");
-        pages.CurrentTab = QualityTab;
+        OpenPage(SettingsPanel.Page.Quality);
         Require(_preview.RenderTargetUpdateMode != SubViewport.UpdateMode.Disabled,
             "Opening settings must activate the preview.");
         Require(Root.Disable3D && !_preview.Disable3D,
-            "The opaque panel must park the patrol draw without parking its live preview.");
+            "The settings layer must park the patrol draw without parking its live preview.");
         var camera = _preview.GetCamera3D();
         Require(camera != null && camera != _game.Player.Lens && Root.GetCamera3D() == _game.Player.Lens,
             "The preview and the patrol must keep independent current cameras.");
@@ -97,16 +102,24 @@ public partial class PatrolSettingsTest : AsyncSceneTest
             "The lighthouse preview must use its own fixed vantage point.");
     }
 
+    private void OpenPage(SettingsPanel.Page page)
+    {
+        _settingsButton.EmitSignal(BaseButton.SignalName.Pressed);
+        Require(_panel.GetNode<Button>("%Done").IsVisibleInTree(), "Settings button did not open the panel.");
+        _panel.SelectPage(page);
+    }
+
+    private QualitySettingsPage Quality => _panel.GetPage<QualitySettingsPage>(SettingsPanel.Page.Quality);
+
     private float ChangeRenderScale()
     {
-        var pages = _panel.GetNode<TabContainer>("%Pages");
-        var scale = pages.GetTabControl(QualityTab).GetNode<OptionButton>("%RenderScale");
-        Require(scale.IsVisibleInTree() && !scale.Disabled && scale.ItemCount >= 2 && scale.Selected >= 0,
+        var scale = Quality.GetNode<SettingsChoice>("%RenderScale");
+        Require(scale.IsVisibleInTree() && !scale.Disabled && scale.OptionCount >= 2,
             "The graphics tab must offer at least two selectable render scales.");
-        int next = scale.Selected == 0 ? 1 : scale.Selected - 1;
         float previous = Root.Scaling3DScale;
-        scale.Select(next);
-        scale.EmitSignal(OptionButton.SignalName.ItemSelected, next);
+        var next = scale.GetNode<Button>(scale.SelectedIndex == 0 ? "Next" : "Previous");
+        next.GrabFocus();
+        Press(Key.Enter);
         Require(!Mathf.IsEqualApprox(Root.Scaling3DScale, previous), "Changing render scale did not update the game.");
         Require(Mathf.IsEqualApprox(_preview.Scaling3DScale, Root.Scaling3DScale),
             "The fixed preview must render at the selected scale.");
@@ -115,23 +128,16 @@ public partial class PatrolSettingsTest : AsyncSceneTest
 
     private void ChangeShoreSpray(Surf.SprayResolution resolution)
     {
-        var pages = _panel.GetNode<TabContainer>("%Pages");
-        var button = pages.GetTabControl(QualityTab).GetNode<OptionButton>("%ShoreSpray");
-        Require(button.GetSelectedId() == (int)_panel.Shore.Resolution, "The quality page shows a stale spray setting.");
-        int index = button.GetItemIndex((int)resolution);
-        Require(index >= 0 && !button.Disabled, "The requested spray resolution is unavailable.");
-        button.Select(index);
-        button.EmitSignal(OptionButton.SignalName.ItemSelected, index);
+        var choice = Quality.GetNode<SettingsChoice>("%ShoreSpray");
+        Require(choice.SelectedIndex == (int)_panel.Shore.Resolution, "The quality page shows a stale spray setting.");
+        choice.GetNode<Button>($"Choice{(int)resolution}").EmitSignal(BaseButton.SignalName.Pressed);
         Require(_panel.Shore.Resolution == resolution, "Changing spray resolution did not update the patrol view.");
     }
 
-    private void ChangeBeam(LighthouseBeacon.BeamQuality quality)
+    private void ChangeBeam(LighthouseBeacon.BeamQuality quality, int option)
     {
-        var page = _panel.GetNode<TabContainer>("%Pages").GetTabControl(QualityTab);
-        var control = page.GetNode<OptionButton>("%OffshoreBeam");
-        int index = control.GetItemIndex((int)quality);
-        control.Select(index);
-        control.EmitSignal(OptionButton.SignalName.ItemSelected, index);
+        var control = Quality.GetNode<SettingsChoice>("%OffshoreBeam");
+        control.GetNode<Button>($"Choice{option}").EmitSignal(BaseButton.SignalName.Pressed);
         Require(_panel.Beacon.OffshoreQuality == quality, "The quality preview did not update the beacon.");
     }
 
@@ -142,7 +148,7 @@ public partial class PatrolSettingsTest : AsyncSceneTest
         var originalMsaa = Root.Msaa3D;
         OpenQualityPage();
         CheckCrossTabEdits();
-        ChangeBeam(LighthouseBeacon.BeamQuality.Off);
+        ChangeBeam(LighthouseBeacon.BeamQuality.Off, 0);
         ChangeRenderScale();
         ChangeShoreSpray(Surf.SprayResolution.Half);
         if (DisplayServer.GetName() != "headless")
@@ -159,18 +165,19 @@ public partial class PatrolSettingsTest : AsyncSceneTest
 
     private void CheckCrossTabEdits()
     {
-        var pages = _panel.GetNode<TabContainer>("%Pages");
-        pages.CurrentTab = 0;
-        var fps = pages.GetTabControl(0).GetNode<OptionButton>("%FpsLimit");
-        int cap = Engine.MaxFps == 60 ? 30 : 60;
-        int index = fps.GetItemIndex(cap);
-        fps.Select(index);
-        fps.EmitSignal(OptionButton.SignalName.ItemSelected, index);
-        pages.CurrentTab = QualityTab;
-        var aa = pages.GetTabControl(QualityTab).GetNode<OptionButton>("%Msaa");
-        int sampling = aa.Selected == 0 ? 1 : 0;
-        aa.Select(sampling);
-        aa.EmitSignal(OptionButton.SignalName.ItemSelected, sampling);
+        var display = _panel.GetPage<DisplaySettingsPage>(SettingsPanel.Page.Display);
+        _panel.SelectPage(SettingsPanel.Page.Display);
+        var fps = display.GetNode<SettingsChoice>("%FpsLimit");
+        int previous = Engine.MaxFps;
+        var next = fps.GetNode<Button>("Next");
+        next.GrabFocus();
+        PressJoypad(JoyButton.A);
+        int cap = Engine.MaxFps;
+        Require(cap != previous, "The frame-rate stepper did not accept controller input.");
+        _panel.SelectPage(SettingsPanel.Page.Quality);
+        var aa = Quality.GetNode<SettingsChoice>("%Msaa");
+        int sampling = aa.SelectedIndex == 0 ? 1 : 0;
+        aa.GetNode<Button>($"Choice{sampling}").EmitSignal(BaseButton.SignalName.Pressed);
         Require(Engine.MaxFps == cap && (int)Root.Msaa3D == sampling && _preview.Msaa3D == Root.Msaa3D,
             "Switching tabs lost the FPS cap or failed to update preview antialiasing.");
     }
@@ -195,7 +202,7 @@ public partial class PatrolSettingsTest : AsyncSceneTest
     private void CheckAudioSaveAndReload(string path)
     {
         var page = OpenAudioPage();
-        _panel.SaveAndClose();
+        PressJoypad(JoyButton.Start);
         CheckBackAtMenu();
         using var stored = new ConfigFile();
         Require(stored.Load(path) == Error.Ok && stored.GetValue("other_category", "kept", false).AsBool(),
@@ -207,20 +214,93 @@ public partial class PatrolSettingsTest : AsyncSceneTest
 
     private AudioSettingsPage OpenAudioPage()
     {
-        _settingsButton.EmitSignal(BaseButton.SignalName.Pressed);
-        var pages = _panel.GetNode<TabContainer>("%Pages");
-        pages.CurrentTab = AudioTab;
-        var page = (AudioSettingsPage)pages.GetTabControl(AudioTab);
+        OpenPage(SettingsPanel.Page.Audio);
+        var page = _panel.GetPage<AudioSettingsPage>(SettingsPanel.Page.Audio);
         page.GetNode<HSlider>("Levels/Master").Value = NightAudio.Master;
         page.GetNode<HSlider>("Levels/Ambience").Value = NightAudio.Ambience;
         page.GetNode<HSlider>("Levels/Effects").Value = NightAudio.Effects;
         page.GetNode<HSlider>("Levels/Dialogue").Value = NightAudio.Dialogue;
-        var range = page.GetNode<OptionButton>("Dynamics/Range");
-        int night = range.GetItemIndex((int)AudioDynamicRange.Night);
-        range.Select(night);
-        range.EmitSignal(OptionButton.SignalName.ItemSelected, night);
+        page.GetNode<Button>("Dynamics/Range/Choice1").EmitSignal(BaseButton.SignalName.Pressed);
         page.GetNode<CheckButton>("Captions").ButtonPressed = true;
         return page;
+    }
+
+    private void CheckAccessibilityCancel(string path)
+    {
+        Require(_panel.PresentationPreferences == UiPreferences.Defaults, "A legacy config changed accessibility defaults.");
+        UiPreferences latest = default;
+        void Notify(UiPreferences value) => latest = value;
+        _panel.PresentationPreferencesChanged += Notify;
+        EditAccessibility();
+        Require(latest == AccessibleUi && _panel.PresentationPreferences == AccessibleUi,
+            "The controls did not publish the accessibility preview.");
+        _panel.Cancel();
+        CheckBackAtMenu();
+        Require(latest == UiPreferences.Defaults && _panel.PresentationPreferences == latest && !File.Exists(path),
+            "Cancelling did not restore accessibility preferences.");
+        _panel.PresentationPreferencesChanged -= Notify;
+    }
+
+    private void CheckAccessibilitySaveAndReload(string path)
+    {
+        EditAccessibility();
+        PressJoypad(JoyButton.B);
+        CheckBackAtMenu();
+        using var stored = new ConfigFile();
+        Require(stored.Load(path) == Error.Ok && UiPreferences.Read(stored) == AccessibleUi,
+            "Closing with B did not save the accessibility preferences.");
+        Require(stored.GetValue("other_category", "kept", false).AsBool(),
+            "The accessibility settings overwrote another config section.");
+        var fresh = CreateSettings(path);
+        Require(fresh.PresentationPreferences == AccessibleUi, "A new settings panel did not load the saved accessibility values.");
+        fresh.Free();
+    }
+
+    private void EditAccessibility()
+    {
+        OpenPage(SettingsPanel.Page.Accessibility);
+        var page = _panel.GetPage<AccessibilitySettingsPage>(SettingsPanel.Page.Accessibility);
+        page.GetNode<CheckButton>("%Motion").ButtonPressed = AccessibleUi.Motion;
+        page.GetNode<CheckButton>("%StableSubtitles").ButtonPressed = AccessibleUi.StableSubtitles;
+        page.GetNode<HSlider>("%InkOpacity").Value = AccessibleUi.InkOpacity;
+        page.GetNode<CheckButton>("%ShowButtonHints").ButtonPressed = AccessibleUi.ShowButtonHints;
+    }
+
+    private static void CheckInvalidPreferences()
+    {
+        using var stored = new ConfigFile();
+        stored.SetValue("ui", "ink_opacity", "1.0");
+        RequireInvalidPreferences(stored);
+        stored.SetValue("ui", "ink_opacity", 1.55f);
+        RequireInvalidPreferences(stored);
+        stored.SetValue("ui", "ink_opacity", float.NaN);
+        RequireInvalidPreferences(stored);
+        stored.SetValue("ui", "ink_opacity", 1.0f);
+        stored.SetValue("ui", "motion", "yes");
+        RequireInvalidPreferences(stored);
+    }
+
+    private static void RequireInvalidPreferences(ConfigFile stored)
+    {
+        try { UiPreferences.Read(stored); }
+        catch (InvalidDataException) { return; }
+        throw new InvalidOperationException("Invalid accessibility data was accepted.");
+    }
+
+    private void CheckObservationReframe()
+    {
+        var point = _game.GetNode<ObservationPoint>("SettingsView");
+        var previous = point.Position;
+        point.Position += new Vector3(7f, 0f, -9f);
+        try
+        {
+            OpenQualityPage();
+            Require(_preview.GetCamera3D().GlobalPosition.IsEqualApprox(point.EyePosition()),
+                "Reopening kept a stale observer position after the observation point moved.");
+            _panel.Cancel();
+            CheckBackAtMenu();
+        }
+        finally { point.Position = previous; }
     }
 
     private void CheckCaptions()
@@ -248,7 +328,7 @@ public partial class PatrolSettingsTest : AsyncSceneTest
     private float SaveWithEscape(string path)
     {
         OpenQualityPage();
-        ChangeBeam(LighthouseBeacon.BeamQuality.Economy);
+        ChangeBeam(LighthouseBeacon.BeamQuality.Economy, 1);
         float saved = ChangeRenderScale();
         ChangeShoreSpray(Surf.SprayResolution.Half);
         Escape();
@@ -276,17 +356,23 @@ public partial class PatrolSettingsTest : AsyncSceneTest
             "Saving dropped another category's configuration.");
         Root.Scaling3DScale = otherScale;
         _panel.Shore.Resolution = spray == Surf.SprayResolution.Full ? Surf.SprayResolution.Half : Surf.SprayResolution.Full;
-        var fresh = GD.Load<PackedScene>(_panel.SceneFilePath).Instantiate<SettingsPanel>();
-        fresh.ConfigPath = path;
-        fresh.Shore = _panel.Shore;
-        fresh.Beacon = _panel.Beacon;
-        var expectedBeam = (LighthouseBeacon.BeamQuality)(long)stored.GetValue("quality", "offshore_beam", (int)fresh.Beacon.OffshoreQuality);
-        if (stored.HasSectionKey("quality", "offshore_beam")) fresh.Beacon.OffshoreQuality = LighthouseBeacon.BeamQuality.Off;
-        Root.AddChild(fresh);
+        var expectedBeam = (LighthouseBeacon.BeamQuality)(long)stored.GetValue("quality", "offshore_beam", (int)_panel.Beacon.OffshoreQuality);
+        if (stored.HasSectionKey("quality", "offshore_beam")) _panel.Beacon.OffshoreQuality = LighthouseBeacon.BeamQuality.Off;
+        var fresh = CreateSettings(path);
         Require(Mathf.IsEqualApprox(Root.Scaling3DScale, saved), "Opening a new settings instance did not restore the saved scale.");
         Require(fresh.Shore.Resolution == spray, "Reloading did not restore the expected shore spray resolution.");
         Require(fresh.Beacon.OffshoreQuality == expectedBeam, "Reloading lost the offshore beam quality.");
         fresh.Free();
+    }
+
+    private SettingsPanel CreateSettings(string path)
+    {
+        var settings = GD.Load<PackedScene>(_panel.SceneFilePath).Instantiate<SettingsPanel>();
+        settings.ConfigPath = path;
+        settings.Shore = _panel.Shore;
+        settings.Beacon = _panel.Beacon;
+        Root.AddChild(settings);
+        return settings;
     }
 
     private void CheckSharedDrawOwnership()
@@ -300,8 +386,9 @@ public partial class PatrolSettingsTest : AsyncSceneTest
             CheckBackAtMenu(sceneDrawSuspended: true);
         }
         finally { airDrawSuspension.Resume(); }
-        Require(!Root.Disable3D, "Releasing the last owner did not restore the patrol draw.");
+        Require(Root.Disable3D == _sessionBackdrop, "Releasing the other owner changed the parent session's draw state.");
 
+        if (_sessionBackdrop) return;
         Root.Disable3D = true;
         OpenQualityPage();
         _panel.Cancel();
@@ -314,19 +401,61 @@ public partial class PatrolSettingsTest : AsyncSceneTest
         Require(_settingsButton.IsVisibleInTree() && !_panel.GetNode<Button>("%Done").IsVisibleInTree(),
             "Closing settings must return to the patrol menu.");
         Require(_settingsButton.HasFocus(), "Focus must return to the settings entry.");
-        Require(_preview.RenderTargetUpdateMode == SubViewport.UpdateMode.Disabled,
-            "Closing settings must stop rendering the preview.");
-        Require(Root.Disable3D == sceneDrawSuspended,
+        Require(_preview.RenderTargetUpdateMode == SubViewport.UpdateMode.Disabled && _preview.Size == new Vector2I(2, 2),
+            "Closing settings must stop the preview and retire its render target.");
+        Require(Root.Disable3D == (sceneDrawSuspended || _sessionBackdrop),
             "Closing settings did not restore the viewport to its independently owned draw state.");
     }
 
     private async Task CheckPreviewImage()
     {
-        for (int frame = 0; frame < 3; frame++)
-            await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
-        var backdrop = _panel.GetNode<ColorRect>("Backdrop");
-        Require(backdrop.Color.A == 1.0f && backdrop.GetGlobalRect().Encloses(Root.GetVisibleRect()),
-            "Parking the patrol draw requires an opaque backdrop covering the whole viewport.");
+        for (int frame = 0; frame < 12 && _preview.RenderTargetUpdateMode != SubViewport.UpdateMode.Disabled; frame++)
+            await Draw();
+        RequireCappedIdlePreview();
+        if (!_sessionBackdrop)
+        {
+            var backdrop = _panel.GetNode<ColorRect>("%FallbackBackdrop");
+            Require(backdrop.Color.A == 1.0f && backdrop.GetGlobalRect().Encloses(Root.GetVisibleRect()),
+                "The self-owned settings layer needs an opaque fallback when it parks the patrol draw.");
+        }
+        RequirePreviewImage();
+        await CheckRefreshBudget();
+        if (Array.Exists(OS.GetCmdlineUserArgs(), value => value == "--capture-settings"))
+        {
+            using var screen = SdrReferenceCapture.Read(Root);
+            Require(screen.SavePng("res://.godot/patrol-settings-preview.png") == Error.Ok, "Could not save the settings preview.");
+        }
+    }
+
+    private async Task CheckRefreshBudget()
+    {
+        var idleSize = _preview.Size;
+        _panel.SelectPage(SettingsPanel.Page.Audio);
+        var page = _panel.GetPage<AudioSettingsPage>(SettingsPanel.Page.Audio);
+        var gain = page.GetNode<HSlider>("Levels/Master");
+        gain.Value = gain.Value > .5 ? .4 : .6;
+        RequireCappedIdlePreview();
+        _panel.SelectPage(SettingsPanel.Page.Quality);
+        ChangeRenderScale();
+        for (int frame = 0; frame < 8; frame++)
+        {
+            Require(_preview.RenderTargetUpdateMode == SubViewport.UpdateMode.Always,
+                $"Preview stopped before draw {frame + 1} of its refresh.");
+            await Draw();
+        }
+        RequireCappedIdlePreview();
+        Require(_preview.Size == idleSize, "A quality edit changed the preview's output dimensions.");
+        RequirePreviewImage();
+    }
+
+    private void RequireCappedIdlePreview()
+    {
+        Require(_preview.RenderTargetUpdateMode == SubViewport.UpdateMode.Disabled && _preview.Size.X is > 2 and <= 960
+            && _preview.Size.Y is > 2 and <= 540, "An idle preview must retain a rendered target no larger than 960×540.");
+    }
+
+    private void RequirePreviewImage()
+    {
         using var image = _preview.GetTexture().GetImage();
         Require(image != null && !image.IsEmpty(), "The lighthouse preview returned no image.");
         image.Resize(16, 16, Image.Interpolation.Bilinear);
@@ -339,18 +468,23 @@ public partial class PatrolSettingsTest : AsyncSceneTest
             brightest = Mathf.Max(brightest, luminance);
         }
         Require(brightest - darkest > 0.01f, "The fixed camera rendered a uniform image.");
-        if (Array.Exists(OS.GetCmdlineUserArgs(), value => value == "--capture-settings"))
-        {
-            using var screen = SdrReferenceCapture.Read(Root);
-            Require(screen.SavePng("res://.godot/patrol-settings-preview.png") == Error.Ok, "Could not save the settings preview.");
-        }
     }
+
+    private SignalAwaiter Draw() => ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
 
     private void Escape() => Press(Key.Escape);
 
     private void Press(Key key)
     {
         using var input = new InputEventKey { PhysicalKeycode = key, Keycode = key, Pressed = true };
+        Root.PushInput(input);
+        input.Pressed = false;
+        Root.PushInput(input);
+    }
+
+    private void PressJoypad(JoyButton button)
+    {
+        using var input = new InputEventJoypadButton { ButtonIndex = button, Pressed = true };
         Root.PushInput(input);
         input.Pressed = false;
         Root.PushInput(input);

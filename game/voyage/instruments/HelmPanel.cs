@@ -63,13 +63,17 @@ public partial class HelmPanel : Node3D
 
     internal float PadHeight(float pressure) => CapFace - CapTravel * pressure;
 
-    internal string Instruction(HelmButton key) => key switch
+    internal string Instruction(HelmButton key, bool showButtonHints)
     {
-        HelmButton.Searchlight => Powered ? "左键 关闭远光灯" + ReleaseHint : "左键 打开远光灯" + ReleaseHint,
-        HelmButton.Sounding => "左键 发出测深脉冲" + ReleaseHint,
-        HelmButton.Bearing => "左键 切换测向目标岛" + ReleaseHint,
-        _ => throw new ArgumentOutOfRangeException(nameof(key)),
-    };
+        string action = key switch
+        {
+            HelmButton.Searchlight => Powered ? "关闭远光灯" : "打开远光灯",
+            HelmButton.Sounding => "发出测深脉冲",
+            HelmButton.Bearing => "切换测向目标岛",
+            _ => throw new ArgumentOutOfRangeException(nameof(key)),
+        };
+        return showButtonHints ? "左键 " + action + ReleaseHint : action;
+    }
 
     internal void Activate(HelmButton key)
     {

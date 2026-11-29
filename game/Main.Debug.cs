@@ -320,6 +320,7 @@ public partial class Main
         if (_session == Session.PauseMenu) ApplyPatrolActivity();
         SyncWorldPause();
         ApplyMouseMode();
+        SyncPresentation();
     }
 
     private void BeginDebugControl()
@@ -329,6 +330,7 @@ public partial class Main
         _voyage?.ClearPendingInteraction();
         Player.SetDebugInputCaptured(true);
         _breakPanel.Hide();
+        EndPauseCapture();
     }
 
     private void ReturnToPlayerView()
@@ -371,9 +373,12 @@ public partial class Main
     {
         _voyage?.ClearPendingInteraction();
         Player.SetDebugInputCaptured(false);
-        _breakPanel.Visible = _session == Session.PauseMenu;
+        if (_session == Session.PauseMenu)
+        {
+            BeginPauseCapture();
+            return;
+        }
         SyncDebugInput();
-        if (_breakPanel.Visible) RestoreDebugMenuFocus();
         _debugMenuFocus = null;
     }
 

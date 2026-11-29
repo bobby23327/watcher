@@ -1,0 +1,18 @@
+[gd_scene load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://game/narrative/StationRadioOutput.cs" id="1"]
+[ext_resource type="AudioStream" path="res://game/narrative/voice/station_seven_en.wav" id="2"]
+
+[node name="StationRadioOutput" type="Node3D"]
+script = ExtResource("1")
+English = ExtResource("2")
+EnglishCueStartSeconds = 0.23
+
+[node name="Speech" type="AudioStreamPlayer3D" parent="."]
+volume_db = -4.0
+unit_size = 2.2
+max_distance = 10.0
+
+[node name="Carrier" type="AudioStreamPlayer3D" parent="."]
+unit_size = 2.2
+max_distance = 10.0

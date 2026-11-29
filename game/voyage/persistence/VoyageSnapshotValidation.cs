@@ -19,6 +19,7 @@ internal static class VoyageSnapshotValidation
         ValidatePlayer(snapshot.Player);
         ValidateBoat(snapshot.Boat);
         ValidateEnvironment(snapshot.Environment);
+        snapshot.Journal?.Validate();
     }
 
     internal static void ValidateChart(VoyageSnapshot snapshot, VoyageChart chart)

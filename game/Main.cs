@@ -5,9 +5,11 @@ public partial class Main : IslandVisit
     public enum Session
     {
         Patrol,
+        CapturingPause,
         PauseMenu,
         WindowUnfocused,
         Settings,
+        Logbook,
         ReturningToBerth,
     }
 
@@ -43,11 +45,9 @@ public partial class Main : IslandVisit
         _settings = GetNode<SettingsPanel>("SettingsPanel");
         _confirmRecovery = GetNode<ConfirmationDialog>("%ConfirmRecovery");
         base._Ready();
-        var captions = new AcousticCaptions { Name = "AudioCaptions" };
-        AddChild(captions);
-        Station.Audio.AttachCaptions(captions);
         BindPlayer();
         BindSettings();
+        BindPresentation();
         BindMenus();
         BindWindow();
         SpawnPlayer();
@@ -70,6 +70,7 @@ public partial class Main : IslandVisit
     {
         _settings.ProcessMode = ProcessModeEnum.Always;
         var view = GetNode<ObservationPoint>("SettingsView");
+        view.Title = UiText.Label("UI_SETTINGS_PREVIEW_SITE");
         view.Attach(Station);
         _settings.BindPreview(view, Player.Lens, BaseCompositor);
     }
@@ -86,6 +87,7 @@ public partial class Main : IslandVisit
     {
         _voyage = new VoyageRuntime { Name = "Voyage" };
         AddChild(_voyage);
+        _voyage.BindInvestigation(_investigation);
         _voyage.Configure(this);
         RegisterChartDebugLocations();
     }
@@ -157,6 +159,7 @@ public partial class Main : IslandVisit
 
     public override void _ExitTree()
     {
+        ReleasePresentation();
         if (IsInstanceValid(Player))
         {
             Player.HelmPanelModeChanged -= ApplyMouseMode;
@@ -183,6 +186,17 @@ public partial class Main : IslandVisit
     private void SetSession(Session next)
     {
         var previous = _session;
+        if (next == Session.PauseMenu && !_presentation.HasBackdrop)
+        {
+            BeginPauseCapture();
+            return;
+        }
+        if (!UsesPauseBackdrop(next)) EndPauseCapture(previous == Session.PauseMenu && next == Session.Patrol);
+        ApplySession(next, previous);
+    }
+
+    private void ApplySession(Session next, Session previous)
+    {
         if (next == Session.Patrol) Player.ReconcileInteractionInput();
         _session = next;
         SetPhysicsProcess(next == Session.ReturningToBerth);
@@ -190,11 +204,15 @@ public partial class Main : IslandVisit
         ApplyPatrolActivity();
         SyncWorldPause();
         ApplyMouseMode();
+        SyncPresentation();
         if (next == Session.Settings)
             _settings.Open();
         if (next == Session.PauseMenu)
-            GetNode<Button>(previous == Session.Settings ? "%Settings" : "%Resume").GrabFocus();
+            FocusPauseMenu(previous);
     }
+
+    private static bool UsesPauseBackdrop(Session session) =>
+        session is Session.PauseMenu or Session.CapturingPause or Session.Settings or Session.Logbook;
 
     private void ApplyPatrolActivity()
     {
@@ -207,7 +225,7 @@ public partial class Main : IslandVisit
     private void SyncWorldPause()
     {
         bool freeze = !HasDebugControl &&
-            (_session is Session.PauseMenu or Session.Settings or Session.WindowUnfocused || _mouseCaptureSuspended);
+            (UsesPauseBackdrop(_session) || _session == Session.WindowUnfocused || _mouseCaptureSuspended);
         if (!freeze) ReleaseWorldPause();
         else if (!GetTree().Paused)
         {
@@ -252,6 +270,7 @@ public partial class Main : IslandVisit
     internal void RoutePatrolInput(InputEvent input)
     {
         if (!IsNodeReady()) return;
+        _presentation.ObserveDevice(input);
         bool available = !_confirmRecovery.Visible && !_mouseCaptureSuspended;
         bool sessionHandled = available && input switch
         {
@@ -269,6 +288,19 @@ public partial class Main : IslandVisit
 
     private bool HandleSessionKey(Key key, InputEventKey keyboard = null)
     {
+        if (_session == Session.CapturingPause)
+        {
+            if (key != Key.Escape) return false;
+            Player.CancelInteractions();
+            SetSession(Session.Patrol);
+            return true;
+        }
+        if (_session == Session.Logbook)
+        {
+            if (key != Key.Escape) return false;
+            CloseLogbookPage();
+            return true;
+        }
         if (_session == Session.Settings)
         {
             if (key != Key.Escape) return false;

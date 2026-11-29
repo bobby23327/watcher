@@ -100,7 +100,8 @@ internal sealed class FixtureResonance : IDisposable
         if (ear > 0 && !_ear.Playing) _output.Voices.Play(_ear, AcousticVoiceClass.World, loop: true);
         else if (ear == 0) _output.Voices.Stop(_ear);
         float burst = Mathf.Pow(Mathf.Abs(Mathf.Sin(_time * 73) * Mathf.Cos(_time * 19)), 3);
-        Mix(_radio, charge * (0.03f + 0.48f * burst), pose.Origin);
+        float radio = _output.StationReceptionActive ? 0f : charge * (0.03f + 0.48f * burst);
+        Mix(_radio, radio, pose.Origin);
         Mix(_glass, _rattle * 0.56f, pose.Origin);
         Mix(_structure, 0.45f * _rattle + (sheltered ? 0.21f : 0.03f) * gale * Mathf.SmoothStep(0.68f, 0.94f, gust), pose.Origin);
     }

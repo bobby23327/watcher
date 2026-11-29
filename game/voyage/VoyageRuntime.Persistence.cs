@@ -2,11 +2,13 @@ using Godot;
 using System;
 using System.IO;
 using Watcher.Domain.Environment;
+using Watcher.Domain.Investigation;
 
 internal sealed partial class VoyageRuntime
 {
     private const float RestoreWarningSeconds = 8f;
     private VoyageStorage _storage;
+    private InvestigationJournal _investigation;
     private enum PlacementIntent { Resume, ResumeAtBerth, Recovery }
     private enum SaveOutcome { Saved, AwaitingPlacement, ProtectedSave, Failed }
     private sealed record Placement(VoyageSnapshot Snapshot, PlacementIntent Intent, VoyageSaveSource? Source = null);
@@ -51,6 +53,13 @@ internal sealed partial class VoyageRuntime
         _stationDetail.Update(Xz(position), atHelm: true);
         _station.Ocean.PrepareVoyageView(_player.Lens);
         if (_boatVisuals) PresentBoatLighting(_boat.GlobalPosition.DistanceSquaredTo(_player.GlobalPosition));
+    }
+
+    internal void BindInvestigation(InvestigationJournal investigation)
+    {
+        ArgumentNullException.ThrowIfNull(investigation);
+        if (_investigation != null) throw new InvalidOperationException("The voyage already has an investigation journal.");
+        _investigation = investigation;
     }
 
     internal bool SaveNow() => SaveVoyage() == SaveOutcome.Saved;
@@ -100,7 +109,7 @@ internal sealed partial class VoyageRuntime
         var playerVelocity = _player.Piloting || _player.IsDebugFlying ? Vector3.Zero : _player.Velocity;
         var player = new VoyagePlayerState(SavePosition(_player.GlobalPosition), _player.VoyageYaw,
             _player.VoyagePitch, new(playerVelocity.X, playerVelocity.Y, playerVelocity.Z), _player.Piloting);
-        return new(player, CaptureBoat(), _lastBerth.Id, CaptureEnvironment());
+        return new(player, CaptureBoat(), _lastBerth.Id, CaptureEnvironment(), VoyageJournalState.Capture(_investigation));
     }
 
     private VoyageBoatState CaptureBoat()
@@ -250,7 +259,11 @@ internal sealed partial class VoyageRuntime
             HandleBlockedPlacement(placement);
             return;
         }
-        if (placement.Intent != PlacementIntent.Recovery) RestoreEnvironment(snapshot.Environment);
+        if (placement.Intent != PlacementIntent.Recovery)
+        {
+            RestoreEnvironment(snapshot.Environment);
+            _investigation.Restore(snapshot.Journal?.Restore() ?? []);
+        }
         ReleaseDepartureHull();
         ReturnBoatHook();
         RestoreBoat(snapshot.Boat);

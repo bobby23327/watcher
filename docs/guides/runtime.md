@@ -21,11 +21,13 @@
 | 纯 .NET 领域规则与边界 | [Watcher.Domain](../../architecture/Watcher.Domain/) 保存纯 .NET 规则（`Stations`、`Locomotion`、`Routes`、`Bridges`、`Equipment`、`Weather`、`Coast`、`Environment`）。在游戏边界转换 Godot 状态，播放状态、事件订阅和缓存按实例持有。 |
 | 行走、游泳、脚步与受力 | [玩家接触接口](../../game/PlayerContact.cs) 从实际滑动碰撞取得接触；由形状优先接收，否则交给物理体。表面声学与搁浅承托见 [GroundSurface](../../world/interaction/GroundSurface.cs)，可变形跨度与桥面承托见 [FlexibleSpan](../../world/interaction/FlexibleSpan.cs)、[桥体](../../world/island/rope_bridge/CoastalRopeBridge.cs)。[接触与承托](../tasks/refactor-character-contacts.md) |
 | 通行度量白盒（Gym） | [3C_Metrics_Gym.tscn](../../game/gym/3C_Metrics_Gym.tscn) 用于独立度量楼段、阶梯高度与扶手净空，不接入正式岛屿流程。 |
-| 画质设置和独立预览 | [画质配置](../../game/settings/RenderQuality.cs) 设置正式场景，[LighthousePreview](../../game/settings/LighthousePreview.cs) 在设置打开时绘制共享世界的子视口。[设置面板](../../game/settings/SettingsPanel.cs) 的全屏不透明底板覆盖主视口时，暂停其 3D 绘制。 |
+| 画质设置和独立预览 | [画质配置](../../game/settings/RenderQuality.cs) 设置正式场景，[LighthousePreview](../../game/settings/LighthousePreview.cs) 按变动绘制共享世界的子视口。暂停会话锁存完整世界帧后挂起主 3D。画质预览按窗口上限 960×540 分配，重绘后保留画面。 |
 
 ### 正式暂停与安全回泊
 
 巡视或驾驶时按 `Esc` 或手柄 Start，或让游戏窗口失焦，暂停角色、艇刚体、岛时、环境秒、浪钟及设备计时。暂停菜单和画质设置仍可操作，独立灯塔预览使用冻结的世界重绘。设置关闭后回到菜单，继续巡视时沿原来的倍率和船速运行。暂停中打开 Debug 控制台可实时观察世界，关闭后回到暂停菜单。[会话](../../game/Main.cs) · [菜单输入](../../game/PatrolMenu.cs)
+
+常规巡视、无目标甲板和自由驾驶保持零常驻 HUD。真实目标出现微点或手势，主动使用胸钩与驾驶台时仍显示对应反馈。界面与辅助页可关闭装饰动效或按键提示，调整墨幕浓度和无线电字幕保真。音频、画质、显示和界面共用设置的保存与撤销。[交互选择](../../game/PatrolInteraction.cs) · [界面装配](../../game/ui/UiPresentationHub.cs)
 
 菜单中的保存读取暂停时点。确认返回安全泊位后，游戏恢复分区装配和碰撞注册，暂时锁住操作。成功后在新泊位回到暂停菜单。主动回泊途中按 Esc 或手柄 Start 可以返回菜单。加载超时或落脚处受阻时显示原因，玩家可从原船位继续或重试回泊。开场续航遇阻时保留原存档和待恢复的环境进度，恢复途中关窗也保留已有存档。[航行与回泊](../../game/voyage/VoyageRuntime.Persistence.cs)
 
@@ -128,6 +130,7 @@ float height = station.SeaHeightAt(new Vector2(12, 30));
 | 巡视、设置、控制台与镜头交接 | [RuntimeDebugConsoleTest](../../tests/RuntimeDebugConsoleTest.cs) · [PlayerPatrol](../../tests/PlayerPatrol.cs) · [StationSmoke](../../tests/StationSmoke.cs) · [PatrolSettingsTest](../../tests/PatrolSettingsTest.cs) · [PatrolGymRoute](../../tests/PatrolGymRoute.cs) |
 | 泊位、门、望远镜及工位的输入选择 | [WatchPlayerInteractionTest](../../tests/WatchPlayerInteractionTest.cs) · [WatchHarbourPassage](../../tests/WatchHarbourPassage.cs) · [WatchWindowPatrol](../../tests/WatchWindowPatrol.cs) |
 | 正式暂停、失焦、手柄确认、保存和回泊重试 | [PatrolPauseTest](../../tests/PatrolPauseTest.cs) · [回泊失败及重试](../../tests/PatrolPauseTest.Recovery.cs) · [VoyagePatrol](../../tests/VoyagePatrol.cs) |
+| 海墨界面、值班室接收机和首次发现存档 | [SeaInkPatrolTest](../../tests/SeaInkPatrolTest.cs) · [StationRadioTest](../../tests/StationRadioTest.cs) · [图形与性能复测](../rendering.md#海墨界面与画质预览) |
 | 双站点设备、时钟、材料、变换及重入 | [StationConfigurationTest](../../tests/StationConfigurationTest.cs) · [集成验收](../tasks/station-architecture-integration.md) |
 | 旧 WATCH 潮池首帧与蓄排、现行 WATCH 潮洞测绘和实景对位 | [FormerWatchTidePoolTest](../../tests/FormerWatchTidePoolTest.cs) · [WatchCoastSurveyTest](../../tests/WatchCoastSurveyTest.cs) · [现行测绘校验](../../world/weather/window_coast/verify_survey.gd) |
 | 移动、落脚、承托与水陆切换 | [PatrolLocomotionTest](../../tests/PatrolLocomotionTest.cs) · [PlayerContactTest](../../tests/PlayerContactTest.cs) · [SceneContacts](../../tests/SceneContacts.cs) · [CrossingGeometry](../../tests/CrossingGeometry.cs) · [CoastalTraversal](../../tests/CoastalTraversal.cs) |

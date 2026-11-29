@@ -98,8 +98,7 @@ internal sealed partial class VoyageRuntime
     private PatrolInteractionChoice BoatHookChoice()
     {
         var point = _hookRack.GlobalPosition;
-        string prompt = CarryingBoatHook ? "E 放回船钩" : "E 取船钩";
-        var choice = AimAt(CarryingBoatHook ? Kind.ReturnBoatHook : Kind.TakeBoatHook, _hookRack, point, "boat-hook-rack", prompt);
+        var choice = AimAt(CarryingBoatHook ? Kind.ReturnBoatHook : Kind.TakeBoatHook, _hookRack, point, "boat-hook-rack");
         return choice.DistanceSquared <= HookRackReach * HookRackReach && choice.Facing >= RackFacingCosine &&
             ClearHookRay(_player.Lens.GlobalPosition, point) ? choice : default;
     }
@@ -109,7 +108,7 @@ internal sealed partial class VoyageRuntime
         if (TiedBuoyId == null) return default;
         var ring = _buoys.RequireMooring(TiedBuoyId);
         var point = _buoys.LockerPosition(ring.Id);
-        var choice = AimAt(Kind.ReadBuoyLocker, ring.Body, point, ring.Id, "E 查看浮标储物箱");
+        var choice = AimAt(Kind.ReadBuoyLocker, ring.Body, point, ring.Id);
         return choice.DistanceSquared <= LockerReach * LockerReach && choice.Facing >= LockerFacingCosine &&
             ClearHookRay(_player.Lens.GlobalPosition, point, ring.Body) ? choice : default;
     }
@@ -165,7 +164,7 @@ internal sealed partial class VoyageRuntime
         _boat.TieToBuoy(ring.Id, Mathf.Clamp(gap + InitialRopeSlack,
             SurveyBoat.MinimumBuoyRopeLength, SurveyBoat.MaximumBuoyRopeLength));
         _tiedBerth = null;
-        NotifyPlayer("已系泊浮标  ·  T 解缆");
+        NotifyPlayer(_player.ShowButtonHints ? "已系泊浮标  ·  T 解缆" : "已系泊浮标");
     }
 
     private bool CanAimAt(VoyageBuoyRing ring)

@@ -68,10 +68,14 @@ public partial class KeeperDeviceControlsTest
 
     private async Task CheckPanelInstrumentCommands()
     {
-        ClickPanel(await InspectRow(HelmButton.Sounding, "测深"));
+        Player.ShowButtonHints = false;
+        var sounding = await InspectRow(HelmButton.Sounding, "测深");
+        Require(Player.HelmPanelPrompt == "发出测深脉冲", "Disabling button hints must keep the active panel action.");
+        ClickPanel(sounding);
         await Ticks(72);
         var prompt = Game.Voyage.GetNode<CanvasLayer>("VoyagePrompts").GetChild<Label>(0);
         Require(prompt.Text.Contains("水深"), "The echo sounder must report depth on the helm display.");
+        Player.ShowButtonHints = true;
         var callsign = Boat.BearingReceiver.GetNode<Label3D>("Callsign");
         string before = callsign.Text;
         ClickPanel(await InspectRow(HelmButton.Bearing, "切换测向"));
@@ -124,8 +128,10 @@ public partial class KeeperDeviceControlsTest
         ClickPanel(await InspectRow(HelmButton.Searchlight, "关闭远光灯"));
         await WaitForCapToMove(cap, rest);
         TapPause();
-        Require(Paused && !Player.UsingHelmPanel && Boat.Panel.Powered && Mathf.IsEqualApprox(cap.Position.Z, rest),
-            "Pausing must reset the moving cap before the scene stops.");
+        var menu = Game.GetNode<CanvasLayer>("PatrolBreak");
+        for (int frame = 0; frame < 30 && !menu.Visible; frame++) await ToSignal(this, SignalName.ProcessFrame);
+        Require(Paused && menu.Visible && !Player.UsingHelmPanel && Boat.Panel.Powered && Mathf.IsEqualApprox(cap.Position.Z, rest),
+            "Entering the pause menu must reset the moving cap.");
         TapPause();
         await Ticks(55);
         var grip = Boat.GetNode<Marker3D>("Deck/Throttle/Travel/Grip");

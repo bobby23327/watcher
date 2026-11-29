@@ -38,6 +38,7 @@ public partial class CoastalSubmersion : Node3D
     private float _previousImmersion;
     private WetLens _lens;
     private WaterlineView _split;
+    internal void SetFrozenBackdrop(bool frozen) => _split.SetFrozenBackdrop(frozen);
     private Ocean _sea;
 
     public override void _Ready()

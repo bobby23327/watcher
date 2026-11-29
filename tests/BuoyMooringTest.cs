@@ -102,8 +102,10 @@ public sealed partial class BuoyMooringTest : AsyncSceneTest
     {
         PlaceOnDeck(new Vector2(.88f, -1.73f), Rack.GlobalPosition);
         await Ticks(4);
+        Require(Player.InteractionFocus.Kind == PatrolInteractionKind.TakeBoatHook,
+            $"The rack did not become the focused target: {Player.InteractionFocus.Kind}.");
         await Tap(Use);
-        Require(Voyage.CarryingBoatHook, $"E did not take the physical hook from its rack. Prompt: {Player.InteractionPrompt}");
+        Require(Voyage.CarryingBoatHook, "E did not take the physical hook from its rack.");
         await AimAtRing();
     }
 

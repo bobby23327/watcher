@@ -20,6 +20,13 @@ public partial class WatchStation
     internal bool CanStreamDistantVoyage => _details == null || _regions?.HasPresentedQuay == true;
     internal bool RequestFacility(string path) => _regions?.RequestFacility(path) ?? false;
 
+    internal void AdvanceSummitPreview()
+    {
+        if (Beacon != null) return;
+        if (_regions == null) throw new InvalidOperationException("The preview summit has no registered region.");
+        _regions.AdvanceSummitPreview();
+    }
+
     internal void BindRegion(Node3D instance)
     {
         switch (instance)

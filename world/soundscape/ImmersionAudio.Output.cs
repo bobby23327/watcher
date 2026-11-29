@@ -23,6 +23,7 @@ public partial class ImmersionAudio
     private StringName OutputBus { get; set; }
     internal StringName WorldEffectsBus { get; private set; }
     internal StringName RadioBus { get; private set; }
+    internal bool StationReceptionActive { get; set; }
 
     private void CreateOutputMix()
     {
@@ -118,7 +119,7 @@ public partial class ImmersionAudio
     private void UpdateDialogue(float delta)
     {
         bool playing = _radio.Playing;
-        float target = playing && AudioPreferences.Current.Dialogue > 0 ? DialogueCarveDb : 0;
+        float target = (playing || StationReceptionActive) && AudioPreferences.Current.Dialogue > 0 ? DialogueCarveDb : 0;
         float gain = Approach(_dialogueGain, target, delta, 0.04f, 0.32f);
         if (gain != _dialogueGain)
         {

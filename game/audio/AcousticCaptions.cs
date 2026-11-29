@@ -12,9 +12,12 @@ public partial class AcousticCaptions : CanvasLayer
     private static readonly string[] Directions = ["前方", "右前方", "右侧", "右后方", "后方", "左后方", "左侧", "左前方"];
 
     private CenterContainer _placement;
+    private PanelContainer _background;
+    private ShaderMaterial _ink;
     private Label _cue;
     private double _remaining;
     private AcousticCaptionPriority _priority;
+    private bool _presenting = true, _motion;
 
     public override void _Ready()
     {
@@ -25,14 +28,16 @@ public partial class AcousticCaptions : CanvasLayer
         _placement.GrowVertical = Control.GrowDirection.Begin;
         _placement.OffsetTop = -BottomInsetPixels;
         _placement.OffsetBottom = -BottomInsetPixels;
-        var background = new PanelContainer { Name = "Caption", MouseFilter = Control.MouseFilterEnum.Ignore };
-        background.AddThemeStyleboxOverride("panel", CaptionStyle());
-        _placement.AddChild(background);
+        _background = new PanelContainer { Name = "Caption", MouseFilter = Control.MouseFilterEnum.Ignore };
+        _background.AddThemeStyleboxOverride("panel", new StyleBoxEmpty
+        {
+            ContentMarginLeft = 24, ContentMarginRight = 24, ContentMarginTop = 9, ContentMarginBottom = 9,
+        });
+        _placement.AddChild(_background);
         _cue = new Label { Name = "Cue", HorizontalAlignment = HorizontalAlignment.Center,
             AutowrapMode = TextServer.AutowrapMode.WordSmart, MouseFilter = Control.MouseFilterEnum.Ignore };
-        _cue.AddThemeFontOverride("font", new SystemFont { FontNames = ["Microsoft YaHei UI", "Noto Sans CJK SC", "PingFang SC", "Arial"] });
         _cue.AddThemeFontSizeOverride("font_size", 19);
-        background.AddChild(_cue);
+        _background.AddChild(_cue);
         ResizeCue();
         GetViewport().SizeChanged += ResizeCue;
         AudioPreferences.Changed += UpdatePreferences;
@@ -49,6 +54,7 @@ public partial class AcousticCaptions : CanvasLayer
     {
         _remaining -= delta;
         if (_remaining <= 0) HideCue();
+        else if (_motion && _ink != null) _ink.SetShaderParameter("reveal_progress", (float)Math.Min(1, _remaining / 0.25));
     }
 
     internal void ShowCue(string text, Camera3D listener = null, Vector3? source = null, float seconds = 2.5f,
@@ -59,13 +65,15 @@ public partial class AcousticCaptions : CanvasLayer
             throw new ArgumentOutOfRangeException(nameof(seconds));
         if (source is { } position && (!position.IsFinite() || !IsInstanceValid(listener)))
             throw new ArgumentException("Directional captions need a finite position and a live listener.", nameof(source));
-        if (!AudioPreferences.Current.Captions || (_remaining > 0 && priority < _priority)) return;
+        if (!_presenting || !AudioPreferences.Current.Captions || (_remaining > 0 && priority < _priority)) return;
         var direction = source.HasValue ? Direction(listener, source.Value) : null;
         string caption = direction == null ? text : $"{direction} · {text}";
         if (_remaining > 0 && _priority == priority && _cue.Text == caption) return;
         _cue.Text = caption;
         _priority = priority;
         _remaining = seconds;
+        ResizeCue();
+        _ink?.SetShaderParameter("reveal_progress", 1f);
         _placement.Show();
         SetProcess(true);
     }
@@ -84,17 +92,33 @@ public partial class AcousticCaptions : CanvasLayer
     private void ResizeCue()
     {
         float width = GetViewport().GetVisibleRect().Size.X;
-        _cue.CustomMinimumSize = new(Mathf.Min(CaptionWidthPixels, width * 0.75f), 0f);
+        float textWidth = _cue.GetThemeFont("font").GetStringSize(_cue.Text, fontSize: _cue.GetThemeFontSize("font_size")).X;
+        _cue.CustomMinimumSize = new(Mathf.Ceil(Mathf.Min(textWidth, Mathf.Min(CaptionWidthPixels, width * 0.75f))), 0f);
     }
 
-    private static StyleBoxFlat CaptionStyle() => new()
+    internal void UseSeaInk(Theme theme, ShaderMaterial template)
     {
-        BgColor = new(0.035f, 0.064f, 0.075f, 0.92f),
-        ContentMarginLeft = 12f, ContentMarginRight = 12f,
-        ContentMarginTop = 6f, ContentMarginBottom = 6f,
-        CornerRadiusTopLeft = 5, CornerRadiusTopRight = 5,
-        CornerRadiusBottomLeft = 5, CornerRadiusBottomRight = 5,
-    };
+        _placement.Theme = theme;
+        _ink = (ShaderMaterial)template.Duplicate();
+        var surface = SeaInkAssets.Surface(_ink);
+        surface.ZIndex = -1;
+        _background.AddChild(surface);
+        surface.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
+    }
+
+    internal void ApplyAppearance(bool motion, float opacity)
+    {
+        _motion = motion;
+        _ink.SetShaderParameter("ink_opacity", opacity);
+        if (!motion) _ink.SetShaderParameter("reveal_progress", 1f);
+    }
+
+    internal void SetPresenting(bool presenting)
+    {
+        _presenting = presenting;
+        Visible = presenting;
+        SetProcess(presenting && _remaining > 0);
+    }
 
     private void UpdatePreferences(AudioPreferences preferences)
     {

@@ -28,7 +28,9 @@ internal sealed partial class VoyageRuntime : Node3D
     private WatchStation _station;
     private CoastalSubmersion _submersion;
     private Window _window;
+    private CanvasLayer _promptLayer;
     private Label _hint;
+    private bool? _promptVisibilityBeforeCapture;
     private bool _savedAutoAcceptQuit;
     private bool _harbourFirst;
     private OffshoreVoyageOpening _offshoreOpening;
@@ -117,18 +119,32 @@ internal sealed partial class VoyageRuntime : Node3D
         _savedAutoAcceptQuit = GetTree().AutoAcceptQuit;
         GetTree().AutoAcceptQuit = false;
         _window.CloseRequested += CloseWithSave;
-        var layer = new CanvasLayer { Name = "VoyagePrompts", Layer = 3 };
+        _promptLayer = new CanvasLayer { Name = "VoyagePrompts", Layer = 3 };
         _hint = new Label { HorizontalAlignment = HorizontalAlignment.Center, MouseFilter = Control.MouseFilterEnum.Ignore };
         _hint.AddThemeColorOverride("font_outline_color", new Color(0.024f, 0.04f, 0.055f));
         _hint.AddThemeConstantOverride("outline_size", 5);
-        AddChild(layer);
-        layer.AddChild(_hint);
+        AddChild(_promptLayer);
+        _promptLayer.AddChild(_hint);
         _hint.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.BottomWide);
         const float PromptInsetPixels = 22f;
         _hint.OffsetLeft = PromptInsetPixels;
         _hint.OffsetRight = -PromptInsetPixels;
         _hint.OffsetTop = -62f;
         _hint.OffsetBottom = -PromptInsetPixels;
+    }
+
+    internal void SetCaptureSuppressed(bool suppressed)
+    {
+        if (suppressed && _promptVisibilityBeforeCapture == null)
+        {
+            _promptVisibilityBeforeCapture = _promptLayer.Visible;
+            _promptLayer.Hide();
+        }
+        else if (!suppressed && _promptVisibilityBeforeCapture is { } wasVisible)
+        {
+            _promptLayer.Visible = wasVisible;
+            _promptVisibilityBeforeCapture = null;
+        }
     }
 
     public override void _ExitTree()
@@ -361,22 +377,29 @@ internal sealed partial class VoyageRuntime : Node3D
         var alignment = _player.Piloting ? HorizontalAlignment.Right : HorizontalAlignment.Center;
         if (_hint.HorizontalAlignment != alignment) _hint.HorizontalAlignment = alignment;
         string prompt = "";
-        if (HasPatrolInput) prompt = InteractionPrompt(playerGlobal);
-        else if (!_playerActive && _pending != null) prompt = "正在准备安全泊位…  ·  Esc / Start 返回菜单";
+        if (HasPatrolInput) prompt = PatrolStatus(playerGlobal);
+        else if (!_playerActive && _pending != null)
+            prompt = _player.ShowButtonHints ? "正在准备安全泊位…  ·  Esc / Start 返回菜单" : "正在准备安全泊位…  ·  可返回菜单";
         if (_noticeTime > 0f && !_player.DebugInputBlocked) prompt = prompt.Length == 0 ? _notice : _notice + "\n" + prompt;
         if (_hint.Text != prompt) _hint.Text = prompt;
     }
 
-    private string InteractionPrompt(Vector2 playerGlobal)
+    private string PatrolStatus(Vector2 playerGlobal)
     {
         if (_player.InspectingHooks) return "";
         if (_player.UsingHelmPanel) return _player.HelmPanelPrompt;
-        string choices = _player.InteractionPrompt;
         if (_pending != null && _loadingSeconds < RestoreWarningSeconds) return "正在准备续航区域…";
-        if (_pending == null && !_waitingForShore) return choices;
+        if (_pending == null && !_waitingForShore) return BoatHookGuidance();
         string status = _pending != null ? PlacementBlockReason() : _stream.BlockedReason(playerGlobal);
         if (string.IsNullOrWhiteSpace(status)) status = "正在准备前方区域…";
-        return choices.Length == 0 ? status : status + "  ·  " + choices + "  ·  Esc 打开菜单";
+        if (!_player.InteractionRetryOffered) return status;
+        return status + (_player.ShowButtonHints ? "  ·  E 重试  ·  Esc 打开菜单" : "  ·  可重试");
+    }
+
+    private string BoatHookGuidance()
+    {
+        if (!CarryingBoatHook || _boat.Mooring != BoatMooring.Free) return "";
+        return _player.ShowButtonHints ? "瞄准系泊环  ·  按住左键 / LT 伸出船钩" : "瞄准系泊环";
     }
 
     private void NotifyPlayer(string notice)

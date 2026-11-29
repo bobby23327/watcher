@@ -3,15 +3,16 @@ using System;
 using System.Collections.Concurrent;
 using System.Linq;
 
-internal sealed class ViewportGpuTimestamps(RenderingDevice device, Rid viewport)
+internal sealed class ViewportGpuTimestamps(RenderingDevice device, string beginName, string endName)
 {
     internal readonly record struct Stamp(ulong frame, ulong cpu, ulong begin, ulong end);
 
     private const int MaximumPendingFrames = 4;
     private readonly ConcurrentQueue<Stamp> _samples = new();
-    private readonly string _begin = $"vp_begin_{viewport.Id}";
-    private readonly string _end = $"vp_end_{viewport.Id}";
     private ulong _lastFrame = ulong.MaxValue;
+
+    internal ViewportGpuTimestamps(RenderingDevice device, Rid viewport)
+        : this(device, $"vp_begin_{viewport.Id}", $"vp_end_{viewport.Id}") { }
 
     internal void Poll() => RenderingServer.CallOnRenderThread(Callable.From(ReadAvailable));
 
@@ -25,12 +26,12 @@ internal sealed class ViewportGpuTimestamps(RenderingDevice device, Rid viewport
         for (uint i = 0; i < count; i++)
         {
             string name = device.GetCapturedTimestampName(i);
-            if (name == _begin)
+            if (name == beginName)
             {
                 begin = device.GetCapturedTimestampGpuTime(i);
                 cpu = device.GetCapturedTimestampCpuTime(i);
             }
-            if (name != _end || begin == 0) continue;
+            if (name != endName || begin == 0) continue;
             _samples.Enqueue(new(frame, cpu, begin, device.GetCapturedTimestampGpuTime(i)));
             return;
         }
@@ -52,5 +53,13 @@ internal sealed class ViewportGpuTimestamps(RenderingDevice device, Rid viewport
         if (!double.IsFinite(ratio) || Math.Abs(ratio / unitsPerCpuMicrosecond - 1d) > 0.20)
             throw new InvalidOperationException($"Unexpected GPU-to-CPU timestamp clock ratio {ratio}.");
         return unitsPerCpuMicrosecond * 1000;
+    }
+
+    internal static string Describe(Stamp[] samples)
+    {
+        double units = UnitsPerMillisecond(samples);
+        var times = samples.Select(stamp => (stamp.end - stamp.begin) / units).Order().ToArray();
+        double At(double fraction) => times[(int)Math.Ceiling(times.Length * fraction) - 1];
+        return FormattableString.Invariant($"{At(.5):F4}/{At(.95):F4}/{At(.99):F4}");
     }
 }

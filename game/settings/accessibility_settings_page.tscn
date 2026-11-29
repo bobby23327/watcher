@@ -1,0 +1,60 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://game/settings/AccessibilitySettingsPage.cs" id="page"]
+
+[node name="Accessibility" type="GridContainer"]
+size_flags_horizontal = 3
+size_flags_vertical = 0
+theme_override_constants/h_separation = 24
+theme_override_constants/v_separation = 14
+columns = 2
+script = ExtResource("page")
+
+[node name="MotionLabel" type="Label" parent="."]
+text = "UI_SETTINGS_MOTION"
+
+[node name="Motion" type="CheckButton" parent="."]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(48, 36)
+size_flags_horizontal = 8
+accessibility_name = "UI_SETTINGS_MOTION"
+tooltip_text = "UI_SETTINGS_MOTION_HELP"
+
+[node name="SubtitlesLabel" type="Label" parent="."]
+text = "UI_SETTINGS_STABLE_SUBTITLES"
+
+[node name="StableSubtitles" type="CheckButton" parent="."]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(48, 36)
+size_flags_horizontal = 8
+accessibility_name = "UI_SETTINGS_STABLE_SUBTITLES"
+tooltip_text = "UI_SETTINGS_STABLE_SUBTITLES_HELP"
+
+[node name="InkLabel" type="Label" parent="."]
+text = "UI_SETTINGS_INK_OPACITY"
+
+[node name="Opacity" type="HBoxContainer" parent="."]
+size_flags_horizontal = 3
+theme_override_constants/separation = 12
+
+[node name="InkOpacity" type="HSlider" parent="Opacity"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(120, 36)
+size_flags_horizontal = 3
+accessibility_name = "UI_SETTINGS_INK_OPACITY"
+
+[node name="OpacityValue" type="Label" parent="Opacity"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(56, 0)
+theme_type_variation = &"SeaInkTelemetry"
+horizontal_alignment = 2
+
+[node name="HintsLabel" type="Label" parent="."]
+text = "UI_SETTINGS_BUTTON_HINTS"
+
+[node name="ShowButtonHints" type="CheckButton" parent="."]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(48, 36)
+size_flags_horizontal = 8
+accessibility_name = "UI_SETTINGS_BUTTON_HINTS"
+tooltip_text = "UI_SETTINGS_BUTTON_HINTS_HELP"

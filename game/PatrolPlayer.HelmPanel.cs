@@ -26,8 +26,8 @@ public partial class PatrolPlayer
         PadApproach * new Vector3(-.025f, -.01f, -.012f));
     private HelmButton? HandTarget => UsingHelmPanel ? (_stroke == ButtonStroke.Idle ? _hover : _pressedKey) : null;
     internal string HelmPanelPrompt => HandTarget is { } key
-        ? _helmBoat.Panel.Instruction(key)
-        : "上下移动指针选择按钮  ·  松开空格 返回驾驶";
+        ? _helmBoat.Panel.Instruction(key, ShowButtonHints)
+        : ShowButtonHints ? "上下移动指针选择按钮  ·  松开空格 返回驾驶" : "选择仪表按钮";
 
     private bool ReceiveHelmPanelInput(InputEvent input, bool enabled)
     {

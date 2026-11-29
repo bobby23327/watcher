@@ -194,6 +194,7 @@ public partial class PatrolPauseTest
 
     private async Task<ConfirmationDialog> OpenRecoveryConfirmation()
     {
+        await WaitForPauseMenu();
         await Click(FindButton("%RecoverVoyage"));
         var dialog = _game.GetNode<ConfirmationDialog>("%ConfirmRecovery");
         Require(dialog.Visible, "The return-to-berth button did not open its confirmation.");

@@ -20,6 +20,7 @@ public sealed class VoyageStorage
     internal const int HillSwellSchemaVersion = 8;
     internal const int HillSwellHullMotionSchemaVersion = 9;
     internal const int BuoyMooringSchemaVersion = 10;
+    internal const int InvestigationSchemaVersion = 11;
     private static readonly TimeSpan FileGateTimeout = TimeSpan.FromSeconds(2);
     private static readonly JsonSerializerOptions Format = new()
     {
@@ -37,7 +38,10 @@ public sealed class VoyageStorage
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? SchemaVersion,
         [property: JsonRequired] VoyageCoastRevision Version,
         [property: JsonRequired] VoyageSnapshot Snapshot,
-        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? EnvironmentSchema = null);
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? EnvironmentSchema = null,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] JsonElement BaseSchemaVersion = default);
+
+    private readonly record struct BaseHeader(int? SchemaVersion, int? EnvironmentSchema = null);
 
     private readonly string _primaryPath;
     private readonly string _directory;
@@ -153,12 +157,21 @@ public sealed class VoyageStorage
 
     private static Envelope Wrap(VoyageSnapshot snapshot)
     {
+        var header = DescribeBase(snapshot);
+        if (snapshot.Journal == null)
+            return new(header.SchemaVersion, WriteVersion, snapshot, header.EnvironmentSchema);
+        return new(InvestigationSchemaVersion, WriteVersion, snapshot, header.EnvironmentSchema,
+            JsonSerializer.SerializeToElement(header.SchemaVersion));
+    }
+
+    private static BaseHeader DescribeBase(VoyageSnapshot snapshot)
+    {
         int? weather = EnvironmentSchema(snapshot.Environment);
-        if (snapshot.Boat.BuoyMooring != null) return new(BuoyMooringSchemaVersion, WriteVersion, snapshot, weather);
+        if (snapshot.Boat.BuoyMooring != null) return new(BuoyMooringSchemaVersion, weather);
         bool motion = snapshot.Boat.Motion != null;
         if (snapshot.Environment.OceanHills?.Swell != null)
-            return new(motion ? HillSwellHullMotionSchemaVersion : HillSwellSchemaVersion, WriteVersion, snapshot, weather);
-        return motion ? new(HullMotionSchemaVersion, WriteVersion, snapshot, weather) : new(weather, WriteVersion, snapshot);
+            return new(motion ? HillSwellHullMotionSchemaVersion : HillSwellSchemaVersion, weather);
+        return motion ? new(HullMotionSchemaVersion, weather) : new(weather);
     }
 
     private static int? EnvironmentSchema(VoyageEnvironmentState environment)
@@ -200,7 +213,8 @@ public sealed class VoyageStorage
         var envelope = JsonSerializer.Deserialize<Envelope>(json, Format);
         if (envelope.SchemaVersion is { } schema && schema is not
             (CloudWallSchemaVersion or CloudWallFormationSchemaVersion or OceanHillSchemaVersion or OceanHillFormationSchemaVersion
-                or HullMotionSchemaVersion or HillSwellSchemaVersion or HillSwellHullMotionSchemaVersion or BuoyMooringSchemaVersion))
+                or HullMotionSchemaVersion or HillSwellSchemaVersion or HillSwellHullMotionSchemaVersion
+                or BuoyMooringSchemaVersion or InvestigationSchemaVersion))
             return Result(source, VoyageLoadStatus.UnsupportedVersion, schema, "Unsupported snapshot schema.");
         if (envelope.Snapshot == null)
             throw new InvalidDataException("The voyage snapshot body is missing.");
@@ -211,6 +225,13 @@ public sealed class VoyageStorage
 
     private static void ValidateStateHeader(Envelope envelope)
     {
+        if (envelope.SchemaVersion == InvestigationSchemaVersion || IsLegacyInvestigation(envelope))
+        {
+            ValidateJournalHeader(envelope);
+            return;
+        }
+        if (envelope.Snapshot.Journal != null || envelope.BaseSchemaVersion.ValueKind != JsonValueKind.Undefined)
+            throw new InvalidDataException("The investigation journal requires a protected snapshot schema.");
         if (envelope.SchemaVersion == BuoyMooringSchemaVersion)
         {
             ValidateBuoyMooringHeader(envelope);
@@ -218,6 +239,32 @@ public sealed class VoyageStorage
         }
         if (envelope.Snapshot.Boat.BuoyMooring != null)
             throw new InvalidDataException("Buoy mooring requires a protected snapshot schema.");
+        ValidateLegacyStateHeader(envelope);
+    }
+
+    // The standalone investigation build used schema 10 before buoy mooring was integrated.
+    private static bool IsLegacyInvestigation(Envelope envelope) =>
+        envelope.SchemaVersion == BuoyMooringSchemaVersion && envelope.Snapshot.Journal != null
+            && envelope.Snapshot.Boat.BuoyMooring == null;
+
+    private static void ValidateJournalHeader(Envelope envelope)
+    {
+        var recordedBase = envelope.BaseSchemaVersion;
+        if (envelope.Version != WriteVersion || envelope.Snapshot.Journal == null)
+            throw new InvalidDataException("The investigation snapshot requires the current coast revision and a journal.");
+        var expected = DescribeBase(envelope.Snapshot);
+        int? version = recordedBase.ValueKind switch
+        {
+            JsonValueKind.Null => null,
+            JsonValueKind.Number when recordedBase.TryGetInt32(out int number) => number,
+            _ => throw new InvalidDataException("The investigation snapshot requires a base schema version."),
+        };
+        if (version != expected.SchemaVersion || envelope.EnvironmentSchema != expected.EnvironmentSchema)
+            throw new InvalidDataException("The investigation snapshot does not match the recorded weather and boat schemas.");
+    }
+
+    private static void ValidateLegacyStateHeader(Envelope envelope)
+    {
         int? schema = envelope.SchemaVersion;
         bool swell = envelope.Snapshot.Environment.OceanHills?.Swell != null;
         bool motion = envelope.Snapshot.Boat.Motion != null;
@@ -272,7 +319,7 @@ public sealed class VoyageStorage
             if ((legacyKey || schemaKey) && reader.TokenType == JsonTokenType.Number && reader.TryGetInt64(out long number))
             {
                 if (legacyKey) version = number;
-                if (number > (legacyKey ? (int)WriteVersion : BuoyMooringSchemaVersion))
+                if (number > (legacyKey ? (int)WriteVersion : InvestigationSchemaVersion))
                 {
                     version = number;
                     return;
