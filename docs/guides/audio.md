@@ -21,7 +21,7 @@ flowchart LR
 
 - 灯塔石梯、值班室、灯室、工作艇驾驶棚和主岛海洞配置声学区。门的实际开度影响室外高频和门框内的风浪声像。房间离开后，已经发声的混响尾音可在原总线上衰减。[空间配置](../../world/soundscape/ImmersionAudio.Space.cs) · [门洞](../../world/soundscape/AcousticPortal.cs)
 - 持续的远海声跟随海况。主岛岸线用海面位移和波峰上升速度推算触岸时间，Kittiwake 与 LEGACY 岸标用航行海面采样。16 米网格将近处撞击归并到四组声源，礁石、沙滩和桩脚各有不同音色。浮标倾动驱动有阻尼的撞锤，在墙钟时间内限制重复敲击。[海岸求解](../../world/weather/Surf.cs) · [撞击声部](../../world/soundscape/shore/ShoreAcoustics.cs) · [浮标撞锤](../../world/soundscape/BuoyClapper.cs)
-- 雷声波前以 343 米每环境秒传播。队列以站点局部坐标保存声源，航行原点迁移时仍保持相对位置。海岸采样和瞬态冷却同时受墙钟约束。环境暂停时停住环境循环与传播。[波前规则](../../architecture/Watcher.Domain/Acoustics/AcousticWavefronts.cs) · [雷声装配](../../world/soundscape/thunder/StormThunder.cs)
+- 雷声波前以 343 米每环境秒传播。队列以站点局部坐标保存声源，航行原点迁移时仍保持相对位置。海岸采样和瞬态冷却同时受墙钟约束。环境暂停时停住环境循环与传播。8× 以上合并连续风浪和雨声的参数更新，限制同一帧的调度量。[波前规则](../../architecture/Watcher.Domain/Acoustics/AcousticWavefronts.cs) · [雷声装配](../../world/soundscape/thunder/StormThunder.cs)
 - 声部预算为 32 路，环境底轨、世界事件和近身重点声有 8、16、8 路预留，空位可借用。声源按听者距离、响度及事件类别参与排序。远处循环保留相位，回到听距后续播。回收等待混音器跨过旧声部的结束斜坡。[分配规则](../../architecture/Watcher.Domain/Acoustics/AcousticVoicePolicy.cs) · [播放调度](../../world/soundscape/AcousticVoices.cs)
 
 ## 设置与制作

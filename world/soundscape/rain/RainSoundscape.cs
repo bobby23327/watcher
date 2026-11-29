@@ -12,6 +12,7 @@ public partial class RainSoundscape : Node3D, IEnvironmentPlayback
     }
     private const float RangeToGround = 6f;
     private const float UpdateSeconds = 0.12f;
+    private const float StressUpdateSeconds = 0.32f;
     private const float AudibleSeaRadius = 8f;
     private static readonly Vector2[] SeaProbes = [Vector2.Zero, Vector2.Left, Vector2.Right, Vector2.Up, Vector2.Down];
     [Export] public Ocean Sea { get; set; }
@@ -27,7 +28,7 @@ public partial class RainSoundscape : Node3D, IEnvironmentPlayback
     private int _groundShape;
     private GroundSurface _groundMaterial;
     private Response? _ground;
-    private float _groundGain, _elapsed;
+    private float _groundGain, _elapsed, _updateInterval = UpdateSeconds;
     private bool _playback, _paused;
 
     public float EnvironmentRate
@@ -35,6 +36,7 @@ public partial class RainSoundscape : Node3D, IEnvironmentPlayback
         set
         {
             _paused = value == 0;
+            _updateInterval = value >= AcousticPlayback.StressRate ? StressUpdateSeconds : UpdateSeconds;
             foreach (var voice in _sources.Keys) Output.Voices.Pause(voice, _paused);
         }
     }
@@ -104,7 +106,7 @@ public partial class RainSoundscape : Node3D, IEnvironmentPlayback
     public override void _PhysicsProcess(double delta)
     {
         if (_paused) return;
-        if ((_elapsed += (float)delta) < UpdateSeconds) return;
+        if ((_elapsed += (float)delta) < _updateInterval) return;
         var eye = GetViewport().GetCamera3D();
         if (eye != null) Mix(eye);
         else

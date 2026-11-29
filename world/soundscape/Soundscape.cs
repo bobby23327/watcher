@@ -7,6 +7,7 @@ public partial class Soundscape : Node3D, IEnvironmentPlayback
 {
     public const float MuffledLevel = -12.0f;
     public const float GainResponse = 1.1f;
+    private const float FastBedUpdateSeconds = 0.12f;
     public static readonly Godot.Collections.Array<float> SurfDb = new() { -13.0f, -4.0f, -54.0f };
     public static readonly Godot.Collections.Array<float> WindDb = new() { -19.0f, -4.0f, -58.0f };
     public static readonly Godot.Collections.Array<float> BellDb = new() { -9.0f, -6.0f, -60.0f };
@@ -35,6 +36,7 @@ public partial class Soundscape : Node3D, IEnvironmentPlayback
     private BuoyClapper _clapper;
     private float _clockRate = 1f;
     private float _bellWait;
+    private float _bedElapsed;
     public float EnvironmentRate
     {
         set
@@ -168,13 +170,17 @@ public partial class Soundscape : Node3D, IEnvironmentPlayback
     public override void _Process(double deltaSeconds)
     {
         float delta = (float)deltaSeconds;
-        UpdateEmitters();
+        UpdateBell(delta);
         foreach (var scope in _sourceScopes) scope.Flush();
-        var blend = 1.0f - Mathf.Exp(-GainResponse * delta);
+        _bedElapsed += delta;
+        // Fast-forward is a stress mode. Keep transient timing separate from continuous bed controls.
+        if (_clockRate >= AcousticPlayback.StressRate && _bedElapsed < FastBedUpdateSeconds) return;
+        UpdateEmitters();
+        var blend = 1.0f - Mathf.Exp(-GainResponse * _bedElapsed);
         float wash = _shore == null ? 0 : 4 * _shore.Crowding;
         MixPortal(_surf, _surfPortal, SurfDb[(int)_state] + wash + DiffuseWallLoss - 6f * _immersion.WaterMix, blend);
-        if (GetViewport().GetCamera3D() is Camera3D eye) MixWind(eye, delta);
-        UpdateBell(delta);
+        if (GetViewport().GetCamera3D() is Camera3D eye) MixWind(eye, _bedElapsed);
+        _bedElapsed = 0;
         StartBeds();
     }
 
@@ -186,6 +192,7 @@ public partial class Soundscape : Node3D, IEnvironmentPlayback
         float impact = _clapper.Advance(new Vector2(vertical.X, vertical.Z), delta * _clockRate);
         if (impact <= 0 || _bellWait > 0) return;
         _bellWait = 0.55f;
+        _bell.GlobalPosition = _bellMount.GlobalPosition;
         _bell.VolumeDb = BellDb[(int)_state] + _wallLoss + Mathf.Lerp(-11, 0, impact);
         if (_immersion.Voices.Play(_bell, AcousticVoiceClass.World) && GetViewport().GetCamera3D() is Camera3D eye &&
             eye.GlobalPosition.DistanceSquaredTo(_bell.GlobalPosition) < _bell.MaxDistance * _bell.MaxDistance)
