@@ -148,6 +148,26 @@ public partial class KeeperHands
         slot.Stowed = true;
     }
 
+    internal ChestHook? FirstEmptyHook()
+    {
+        foreach (var hook in ChestHooks.All)
+            if (OnHook(hook) == null) return hook;
+        return null;
+    }
+
+    // Hangs a loose world item straight onto an empty hook, e.g. salvage taken from a locker while both hands are full.
+    internal void HangFromWorld(ChestHook hook, HandheldItem item)
+    {
+        ArgumentNullException.ThrowIfNull(item);
+        if (OnHook(hook) != null) throw new InvalidOperationException($"{hook} already carries {OnHook(hook).DisplayLabel}.");
+        if (item.GetParent() == null) throw new ArgumentException("Hang an item placed in the world.", nameof(item));
+        item.BindMarkers();
+        if (item.HookGrip == null) throw new InvalidOperationException($"{item.DisplayLabel} has no HookGrip.");
+        item.Immerse(_immersed);
+        HangItem(hook, item, true);
+        PlayHookSnap(hook);
+    }
+
     // Like Unequip, the caller owns the returned instance.
     internal HandheldItem Unhook(ChestHook hook)
     {
