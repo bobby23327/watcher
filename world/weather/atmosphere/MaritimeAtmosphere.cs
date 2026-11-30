@@ -21,6 +21,7 @@ internal sealed class MaritimeAtmosphere
 
     private const string LookupShader = "res://world/weather/atmosphere/lookups.gdshader";
     private const string DefaultSkyShader = "res://world/weather/sky.gdshader";
+    private const string CompositedSkyShader = "res://world/weather/sky_composited.gdshader";
     private const string NativeProbeSky = "res://world/weather/atmosphere/sky_probes.gdshader";
     private const float KilometersPerMeter = 0.001f;
     private const float MinEyeAltitudeKm = 0.001f;
@@ -91,11 +92,22 @@ internal sealed class MaritimeAtmosphere
 
     internal void PrepareAerialCompositor()
     {
-        if (_sky.Shader.ResourcePath == NativeProbeSky) return;
+        if (_sky.Shader.ResourcePath is NativeProbeSky or CompositedSkyShader) return;
         if (_sky.Shader.ResourcePath != DefaultSkyShader)
             throw new NotSupportedException("Opaque aerial perspective requires the maritime sky.");
         SetSkyShader(GD.Load<Shader>(NativeProbeSky)
             ?? throw new InvalidOperationException("The native fog probe shader is missing."));
+    }
+
+    internal void UseNativeCloudPreview(bool native)
+    {
+        if (_initialSky.ResourcePath == CompositedSkyShader)
+        {
+            var shader = native ? GD.Load<Shader>(DefaultSkyShader) : _initialSky;
+            if (shader == null) throw new InvalidOperationException("The native cloud shader is missing.");
+            if (_sky.Shader != shader) SetSkyShader(shader);
+        }
+        _sky.SetShaderParameter("compositor_clouds", !native);
     }
 
     private void SetSkyShader(Shader shader)

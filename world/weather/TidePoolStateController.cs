@@ -18,6 +18,7 @@ internal sealed class TidePoolStateController
     private readonly byte[] _pixels;
     private readonly TidePoolState _state;
     private float _pendingSeconds, _lastReach;
+    internal readonly record struct FixedColumn(int TerrainCell, Vector2 WaveSupport);
 
     internal TidePoolStateController(CoastSurveyDefinition survey, float initialReach,
         float drainRate, float dryRate) : this(new TidePoolSurveyMaps(survey), initialReach, drainRate, dryRate) { }
@@ -49,7 +50,16 @@ internal sealed class TidePoolStateController
         return Math.Min(cell.Y, _size.Y - 1) * _size.X + Math.Min(cell.X, _size.X - 1);
     }
 
-    internal float Attenuation(Vector2 source) => _maps.WaveSupport.Attenuation(source, _lastReach, WaveRecoveryMeters);
+    internal float Attenuation(Vector2 source) => AttenuationAtSupport(_maps.WaveSupport.SupportAt(source));
+
+    internal FixedColumn PrepareColumn(Vector2 point) => new(Index(point), _maps.WaveSupport.SupportAt(point));
+
+    internal bool IsIsolated(FixedColumn column) =>
+        column.TerrainCell >= 0 && _state.TryGetIsolatedLevel(column.TerrainCell, _lastReach, out _);
+
+    internal float Attenuation(FixedColumn column) => AttenuationAtSupport(column.WaveSupport);
+
+    private float AttenuationAtSupport(Vector2 support) => TidePoolWaveSupport.Attenuation(support, _lastReach, WaveRecoveryMeters);
 
     internal bool TryGetIsolatedLevel(Vector2 point, out float level)
     {

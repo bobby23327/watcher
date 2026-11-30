@@ -143,7 +143,7 @@ internal sealed class VoyageSceneSlot
         DrainAbandonedRead(tree, _path);
     }
 
-    private static void DrainAbandonedRead(SceneTree tree, string path)
+    internal static void DrainAbandonedRead(SceneTree tree, string path)
     {
         // The tree can collect this claim after the slot is freed or has started another read.
         tree.ProcessFrame += PollUntilFinished;

@@ -75,14 +75,18 @@ internal sealed class TidePoolWaveSupport
         }
     }
 
-    internal float Attenuation(Vector2 source, float reach, float waveRecoveryMeters)
+    internal Vector2 SupportAt(Vector2 source)
     {
         var p = (source - _origin) * _cellsPerMeter;
-        if (p.X < 0 || p.Y < 0 || p.X >= _size.X - 1 || p.Y >= _size.Y - 1) return 1f;
+        if (p.X < 0 || p.Y < 0 || p.X >= _size.X - 1 || p.Y >= _size.Y - 1) return Vector2.Zero;
         int x = (int)p.X, z = (int)p.Y, i = z * _size.X + x;
         var near = _corners[i].Lerp(_corners[i + 1], p.X - x);
         var far = _corners[i + _size.X].Lerp(_corners[i + _size.X + 1], p.X - x);
-        var support = near.Lerp(far, p.Y - z);
+        return near.Lerp(far, p.Y - z);
+    }
+
+    internal static float Attenuation(Vector2 support, float reach, float waveRecoveryMeters)
+    {
         if (support.Y == 0) return 1f;
         float sill = support.X / support.Y;
         return Mathf.Lerp(1f, Mathf.SmoothStep(0f, waveRecoveryMeters, reach - sill), support.Y);

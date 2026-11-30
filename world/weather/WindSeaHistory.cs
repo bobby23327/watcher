@@ -1,5 +1,6 @@
 using Godot;
 using System;
+using System.Collections.Generic;
 
 internal sealed class WindSeaHistory
 {
@@ -11,6 +12,7 @@ internal sealed class WindSeaHistory
     private const float SettledFraction = 0.00001f;
     private readonly FftSeaSpectrum.DirectionalWeights _direction;
     private readonly Mode[] _modes;
+    private readonly WindResponse[] _responses;
     private readonly Vector4[] _targetSeeds;
     private readonly Vector4[] _currentSeeds;
     private readonly float _referencePower;
@@ -19,10 +21,15 @@ internal sealed class WindSeaHistory
     private float? _windSpeed;
     private float _remaining;
 
-    private struct Mode(float buildSeconds, float decaySeconds)
+    private readonly record struct WindResponse(float BuildSeconds, float DecaySeconds)
     {
-        internal readonly float BuildSeconds = buildSeconds;
-        internal readonly float DecaySeconds = decaySeconds;
+        internal Vector2 WeightsAt(float seconds) =>
+            new(1f - Mathf.Exp(-seconds / BuildSeconds), 1f - Mathf.Exp(-seconds / DecaySeconds));
+    }
+
+    private struct Mode(int responseIndex)
+    {
+        internal readonly int ResponseIndex = responseIndex;
         internal Vector2 Power;
         internal Vector2 TargetPower;
         internal Vector4 Phase;
@@ -34,19 +41,34 @@ internal sealed class WindSeaHistory
         if (!(float.IsFinite(peakLengthM) && peakLengthM > 0f))
             throw new ArgumentOutOfRangeException(nameof(peakLengthM));
         _direction = new(initial);
-        _modes = new Mode[initial.SeedsModes.Count];
+        (_modes, _responses) = CreateModes(initial, peakLengthM);
         _targetSeeds = new Vector4[_modes.Length];
         _currentSeeds = new Vector4[_modes.Length];
-        float peakFrequency = Mathf.Sqrt(FftSeaSpectrum.Gravity * Mathf.Tau / peakLengthM);
-        for (int i = 0; i < _modes.Length; i++)
-        {
-            float frequencyRatio = initial.PropagationModes[i].Z / peakFrequency;
-            float highWavenumber = Mathf.Clamp((frequencyRatio * frequencyRatio - 1f) / (HighWavenumberRatio - 1f), 0f, 1f);
-            _modes[i] = new Mode(Mathf.Lerp(PeakBuildSeconds, HighWavenumberBuildSeconds, highWavenumber),
-                Mathf.Lerp(PeakDecaySeconds, HighWavenumberDecaySeconds, highWavenumber));
-        }
         Reset(heading, 0f);
         foreach (var mode in _modes) _referencePower += mode.Power.X + mode.Power.Y;
+    }
+
+    private static (Mode[], WindResponse[]) CreateModes(FftSeaSpectrum spectrum, float peakLengthM)
+    {
+        var modes = new Mode[spectrum.SeedsModes.Count];
+        var responses = new List<WindResponse>();
+        var indices = new Dictionary<WindResponse, int>();
+        float peakFrequency = Mathf.Sqrt(FftSeaSpectrum.Gravity * Mathf.Tau / peakLengthM);
+        for (int i = 0; i < modes.Length; i++)
+        {
+            float frequencyRatio = spectrum.PropagationModes[i].Z / peakFrequency;
+            float highWavenumber = Mathf.Clamp((frequencyRatio * frequencyRatio - 1f) / (HighWavenumberRatio - 1f), 0f, 1f);
+            var response = new WindResponse(Mathf.Lerp(PeakBuildSeconds, HighWavenumberBuildSeconds, highWavenumber),
+                Mathf.Lerp(PeakDecaySeconds, HighWavenumberDecaySeconds, highWavenumber));
+            if (!indices.TryGetValue(response, out int index))
+            {
+                index = responses.Count;
+                indices.Add(response, index);
+                responses.Add(response);
+            }
+            modes[i] = new Mode(index);
+        }
+        return (modes, responses.ToArray());
     }
 
     internal void Reset(Vector2 heading, float storm)
@@ -87,12 +109,15 @@ internal sealed class WindSeaHistory
             SnapToTarget();
             return;
         }
+        Span<Vector2> weights = stackalloc Vector2[_responses.Length];
+        for (int i = 0; i < weights.Length; i++) weights[i] = _responses[i].WeightsAt(seconds);
         float totalPower = 0f;
         for (int i = 0; i < _modes.Length; i++)
         {
             ref var mode = ref _modes[i];
-            mode.Power = new Vector2(AdvancePower(mode.Power.X, mode.TargetPower.X, seconds, mode),
-                AdvancePower(mode.Power.Y, mode.TargetPower.Y, seconds, mode));
+            var response = weights[mode.ResponseIndex];
+            mode.Power = new Vector2(AdvancePower(mode.Power.X, mode.TargetPower.X, response),
+                AdvancePower(mode.Power.Y, mode.TargetPower.Y, response));
             float forward = Mathf.Sqrt(mode.Power.X);
             float reverse = Mathf.Sqrt(mode.Power.Y);
             _currentSeeds[i] = mode.Phase * new Vector4(forward, forward, reverse, reverse);
@@ -144,11 +169,8 @@ internal sealed class WindSeaHistory
         }
     }
 
-    private static float AdvancePower(float current, float target, float seconds, in Mode mode)
-    {
-        float response = target > current ? mode.BuildSeconds : mode.DecaySeconds;
-        return Mathf.Lerp(current, target, 1f - Mathf.Exp(-seconds / response));
-    }
+    private static float AdvancePower(float current, float target, Vector2 weight) =>
+        Mathf.Lerp(current, target, target > current ? weight.X : weight.Y);
 
     private static void ValidateTarget(Vector2 heading, float storm)
     {

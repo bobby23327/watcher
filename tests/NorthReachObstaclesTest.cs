@@ -5,6 +5,10 @@ using System.Threading.Tasks;
 
 public partial class NorthReachObstaclesTest : AsyncSceneTest
 {
+    private const ulong PlatformLoadTimeoutMs = 20_000;
+    private const float PlatformProxyDistance = 1_000f;
+    private const float PlatformApproachDistance = 430f;
+
     protected override async Task RunTest()
     {
         var chart = VoyageChart.Load();
@@ -126,25 +130,92 @@ public partial class NorthReachObstaclesTest : AsyncSceneTest
         stream.SetOrigin(platform.Center);
         Root.AddChild(stream);
         Require(!stream.CanEnter(platform.Center), "The platform opened before its collision was installed.");
-        await WaitForStructure(stream, platform.Center);
+        Vector2 offshore = platform.ToChart(new(0f, -PlatformProxyDistance));
+        Vector2 approach = platform.ToChart(new(0f, -PlatformApproachDistance));
+        await WaitForStructure(stream, offshore, offshore, () => stream.ResidentCounts.Proxy == 1);
+        var anchor = stream.GetNode<Node3D>(platform.Id);
+        var proxy = anchor.GetNode<Node3D>("Proxy");
+        await CheckPlatformHandoff(stream, anchor, proxy, approach, platform.Center);
         VerifyChannel(platform, stream, platform.Center);
         Vector2 moved = platform.Center + new Vector2(80f, -32f);
         stream.SetOrigin(moved);
         await ToSignal(this, SignalName.PhysicsFrame);
         VerifyChannel(platform, stream, moved);
+        await CheckPlatformRetreat(stream, anchor, proxy, offshore, approach);
+        stream.QueueFree();
+        await AfterStreamingFrame();
+        await CheckDirectPlatformArrival(platform, approach);
+    }
+
+    private async Task CheckPlatformHandoff(VoyageObstacleStreaming stream, Node3D anchor, Node3D proxy, Vector2 approach, Vector2 center)
+    {
+        stream.Tick(approach, center, horizon: true);
+        Require(stream.ResidentCounts.Collisions == 1 && !stream.RequiredReady(center, requireVisual: false),
+            "The forecast collision must enter first and wait for physics registration.");
+        await AfterStreamingFrame();
+        await WaitForStructure(stream, approach, center, () => anchor.HasNode("Near"));
+        var near = anchor.GetNode<Node3D>("Near");
+        Require(!near.Visible && proxy.Visible && stream.RequiredReady(center, requireVisual: false) && !stream.CanEnter(center),
+            "An incomplete platform must keep its silhouette and registered forecast collision.");
+        await WaitForStructure(stream, approach, center, () => stream.CanEnter(center));
+        Require(near.Visible && !proxy.Visible, "The completed near model and proxy did not switch together.");
+    }
+
+    private async Task CheckPlatformRetreat(VoyageObstacleStreaming stream, Node3D anchor, Node3D proxy, Vector2 offshore, Vector2 approach)
+    {
+        await WaitForStructure(stream, offshore, offshore, () => stream.ResidentCounts is (0, 1, 0));
+        Require(proxy.Visible && stream.PreparedVisualCount == 0, "Retreat must restore the proxy and release consumed visual preparations.");
+        await WaitForStructure(stream, approach, approach, () => anchor.HasNode("Near"));
+        var interrupted = anchor.GetNode<Node3D>("Near");
+        Require(!interrupted.Visible && proxy.Visible, "A renewed approach must keep its proxy during assembly.");
+        await WaitForStructure(stream, offshore, offshore, () => !GodotObject.IsInstanceValid(interrupted));
+        Require(proxy.Visible && stream.PreparedVisualCount == 0, "An interrupted assembly must leave the proxy and release its resources.");
+    }
+
+    private async Task CheckDirectPlatformArrival(VoyageObstacle platform, Vector2 approach)
+    {
+        var stream = new VoyageObstacleStreaming();
+        stream.Configure([platform]);
+        stream.SetOrigin(approach);
+        Root.AddChild(stream);
+        stream.Tick(approach, approach, horizon: true);
+        await WaitForVisualRead(VoyageStructureKit.VisualScenePath(platform, false));
+        await WaitForVisualRead(VoyageStructureKit.VisualScenePath(platform, true));
+        await WaitForStructure(stream, approach, approach, () => stream.ResidentCounts.Proxy == 1);
+        var proxy = stream.GetNode<Node3D>($"{platform.Id}/Proxy");
+        Require(proxy.Visible && stream.ResidentCounts.Near == 0, "Direct arrival should use an available proxy during near assembly.");
+        await WaitForStructure(stream, approach, approach, () => stream.ResidentCounts.Near == 1);
+        Require(!proxy.Visible, "Direct arrival should switch from the proxy once near assembly completes.");
         stream.QueueFree();
     }
 
-    private async Task WaitForStructure(VoyageObstacleStreaming stream, Vector2 point)
+    private async Task WaitForVisualRead(string path)
     {
         ulong started = Time.GetTicksMsec();
-        while (!stream.CanEnter(point) && Time.GetTicksMsec() - started < 20_000)
+        var status = ResourceLoader.LoadThreadedGetStatus(path);
+        while (status == ResourceLoader.ThreadLoadStatus.InProgress && Time.GetTicksMsec() - started < PlatformLoadTimeoutMs)
         {
-            stream.Tick(point, point, horizon: true);
-            await ToSignal(this, SignalName.ProcessFrame);
-            await ToSignal(this, SignalName.PhysicsFrame);
+            await AfterStreamingFrame();
+            status = ResourceLoader.LoadThreadedGetStatus(path);
         }
-        Require(stream.CanEnter(point), "The platform never assembled and registered its collision.");
+        Require(status == ResourceLoader.ThreadLoadStatus.Loaded, $"The direct arrival never prepared {path}: {status}.");
+    }
+
+    private async Task WaitForStructure(VoyageObstacleStreaming stream, Vector2 focus, Vector2 forecast, Func<bool> ready)
+    {
+        ulong started = Time.GetTicksMsec();
+        while (!ready() && Time.GetTicksMsec() - started < PlatformLoadTimeoutMs)
+        {
+            stream.Tick(focus, forecast, horizon: true);
+            await AfterStreamingFrame();
+        }
+        Require(ready(), $"The platform did not reach its expected streaming state at {focus} with forecast {forecast}.");
+    }
+
+    private async Task AfterStreamingFrame()
+    {
+        await ToSignal(this, SignalName.ProcessFrame);
+        await ToSignal(this, SignalName.PhysicsFrame);
     }
 
     private void VerifyChannel(VoyageObstacle obstacle, Node3D stream, Vector2 origin)

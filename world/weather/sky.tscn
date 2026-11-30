@@ -2,7 +2,7 @@
 
 [ext_resource type="Texture2D" path="res://world/weather/marine_noise.tres" id="1"]
 [ext_resource type="Texture3D" path="res://world/weather/cloud_billows.res" id="2"]
-[ext_resource type="Shader" path="res://world/weather/sky.gdshader" id="3"]
+[ext_resource type="Shader" path="res://world/weather/sky_composited.gdshader" id="3"]
 [ext_resource type="Script" path="res://world/weather/MaritimeLight.cs" id="4"]
 [ext_resource type="Shader" path="res://world/weather/mammatus_flow.gdshader" id="pouch_flow"]
 

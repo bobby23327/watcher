@@ -80,7 +80,7 @@
 | `WorldEnvironment` 距离雾 | 随海况与日照平滑改变全局色层与消光。[天气光照](../../world/weather/MaritimeLight.cs) |
 | Forward+ 局部体积雾 | 全局基础密度 0、启用长度 112 m；`MarineFog` 与雨带 `FogVolume` 注入局部散射。[体积配置](../../world/weather/sky.tscn) · [灯塔局地海雾](../../world/weather/fog/marine_fog.tscn) |
 
-云层在天空之后合成：半分辨率通道绘黑底（前景散射）、四分之一分辨率通道绘白底，两者之差给出穿雾天空亮度，据此衰减远云并保留近处灯雾，使桥头灯光晕连续跨过岸崖剪影与云背景。[天空通道](../../world/weather/sky.gdshader) · [云层合成](../../world/weather/cloud_rendering/cloud_resolve.gdshaderinc)
+云层在天空之后合成：半分辨率通道绘黑底（前景散射）、四分之一分辨率通道绘白底，两者之差给出穿雾天空亮度，据此衰减远云并保留近处灯雾，使桥头灯光晕连续跨过岸崖剪影与云背景。正式 Forward+ 天空在编译时选择合成路径，保留环境立方体贴图的云层积分和原生云预览。[合成天空](../../world/weather/sky_composited.gdshader) · [天空通道](../../world/weather/atmosphere/sky_passes.gdshaderinc) · [云层合成](../../world/weather/cloud_rendering/cloud_resolve.gdshaderinc)
 
 ## 日月、雾与雷电
 

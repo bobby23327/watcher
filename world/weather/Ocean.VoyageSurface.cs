@@ -7,6 +7,7 @@ public partial class Ocean
 {
     private const float SurfaceEdgeTolerance = -0.00001f;
     private const int AdjacentSurfaceWalkSteps = 2;
+    private const int NominalSurfaceWalkSteps = 3;
     private Vector2I? _playerSurfaceCell;
     private SurfaceTriangle _playerSurfaceTriangle;
     private ulong _playerSurfaceVersion;
@@ -83,9 +84,7 @@ public partial class Ocean
                 return adjacent.InterpolateHeight(adjacentWeights);
             }
         }
-        // A batch can jump across the hull or past a fold. Seed the full walk from this point's displacement.
-        var search = SurfaceCellAt(point);
-        triangle = LocateSurfaceTriangle(point, ref search, out var resolvedWeights);
+        triangle = LocateSurfaceTriangle(point, out var search, out var resolvedWeights);
         cell = search;
         return triangle.InterpolateHeight(resolvedWeights);
     }

@@ -6,6 +6,7 @@ internal sealed class OceanHillSnapshot
 {
     internal const int BinSide = 32;
     private const int CacheSize = 256;
+    private const int CacheRowStride = 73;
     private const float CrestHeightCarrierMeters = 8f;
     private const float BinMeters = OceanHillSystem.DomainMeters / BinSide;
     private const float WarpX = Mathf.Tau * 11f / OceanHillSystem.DomainMeters;
@@ -94,16 +95,25 @@ internal sealed class OceanHillSnapshot
     {
         const int mask = OceanHillSystem.Resolution - 1;
         int x = column & mask, z = row & mask, address = x + OceanHillSystem.Resolution * z;
-        int slot = (x + 73 * z) & (CacheSize - 1);
-        ref NodeSample cached = ref _nodes[slot];
-        if (cached.Address == address + 1) return cached.Value;
+        int slot = (x + CacheRowStride * z) & (CacheSize - 1);
+        // Shore readers can reach the same slot while resolving different water parcels.
+        lock (_nodes)
+        {
+            var cached = _nodes[slot];
+            if (cached.Address == address + 1) return cached.Value;
+        }
+        var value = EvaluateNode(x, z);
+        lock (_nodes) _nodes[slot] = new(address + 1, value);
+        return value;
+    }
+
+    private Vector4 EvaluateNode(int x, int z)
+    {
         var sample = SampleAnalyticBase(new Vector2(x, z) * OceanHillSystem.CellMeters);
         float crest = (float)(Half)sample.W;
         // The compute volume stores the remaining height after the crest's known contribution.
         float height = (float)(Half)(sample.X - CrestHeightCarrierMeters * crest) + CrestHeightCarrierMeters * crest;
-        var rounded = new Vector4(height, (float)(Half)sample.Y, (float)(Half)sample.Z, crest);
-        cached = new(address + 1, rounded);
-        return rounded;
+        return new(height, (float)(Half)sample.Y, (float)(Half)sample.Z, crest);
     }
 
     internal Vector4 SampleAnalyticBase(Vector2 chart)

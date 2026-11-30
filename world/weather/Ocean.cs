@@ -99,6 +99,7 @@ public partial class Ocean : MeshInstance3D, IEnvironmentPlayback, IDriftSea, IS
     }
 
     ulong IShoreWaterField.ShoreQueryVersion => ShoreQueryVersion;
+    bool IShoreWaterField.SupportsParallelReads => true;
 
     private ulong ShoreQueryVersion
     {
@@ -273,7 +274,8 @@ public partial class Ocean : MeshInstance3D, IEnvironmentPlayback, IDriftSea, IS
         set => _oceanFft.CrossSeaPreview.Requested = value;
     }
 
-    private float MeanLocalHeight(Vector2 coastXz) => TideLevel + _localWaves.Bed.OffshoreRiseAt(coastXz, OffshoreRiseMeters);
+    private float MeanLocalHeight(Vector2 coastXz) =>
+        TideLevel + (OffshoreRiseMeters == 0f ? 0f : _localWaves.Bed.OffshoreRiseAt(coastXz, OffshoreRiseMeters));
 
     internal void BindShelf(ShaderMaterial shelf)
     {
@@ -703,23 +705,26 @@ public partial class Ocean : MeshInstance3D, IEnvironmentPlayback, IDriftSea, IS
 
     private float SampleLocalTriangle(Vector2 local)
     {
-        var cell = SurfaceCellAt(local);
-        var triangle = LocateSurfaceTriangle(local, ref cell, out var weights);
+        var triangle = LocateSurfaceTriangle(local, out _, out var weights);
         return triangle.InterpolateHeight(weights);
     }
 
-    private Vector2I SurfaceCellAt(Vector2 local)
+    private Vector2I SurfaceCellAt(Vector2 source)
     {
-        var source = FindWaveSource(local).Source - _surfaceGridCenter;
-        var grid = new Vector2(SignedGridParameter(source.X), SignedGridParameter(source.Y));
+        var relative = source - _surfaceGridCenter;
+        var grid = new Vector2(SignedGridParameter(relative.X), SignedGridParameter(relative.Y));
         var cell = (Vector2I)((grid + Vector2.One) * _grid.HalfIntervals).Floor();
         int last = (int)(2f * _grid.HalfIntervals) - 1;
         return cell.Clamp(Vector2I.Zero, new Vector2I(last, last));
     }
 
-    private SurfaceTriangle LocateSurfaceTriangle(Vector2 local, ref Vector2I cell, out Vector3 weights)
+    private SurfaceTriangle LocateSurfaceTriangle(Vector2 local, out Vector2I cell, out Vector3 weights)
     {
-        if (TryLocateSurfaceTriangle(local, ref cell, MaxInverseSteps, out var triangle, out weights)) return triangle;
+        // The bounded horizontal orbit keeps the rendered cell at or next to the original lattice position.
+        cell = SurfaceCellAt(local);
+        if (TryLocateSurfaceTriangle(local, ref cell, NominalSurfaceWalkSteps, out var triangle, out weights)) return triangle;
+        cell = SurfaceCellAt(FindWaveSource(local).Source);
+        if (TryLocateSurfaceTriangle(local, ref cell, MaxInverseSteps, out triangle, out weights)) return triangle;
         throw new InvalidOperationException($"Cannot locate ocean grid triangle at {local}.");
     }
 
@@ -752,8 +757,9 @@ public partial class Ocean : MeshInstance3D, IEnvironmentPlayback, IDriftSea, IS
         float attenuation = _pools.Attenuation(source);
         var wave = UnrestrictedSurfaceDisplacement(source, span, attenuation, out var hill);
         var point = source + Xz(LimitSurfaceOrbit(source, wave));
-        float mean = Mathf.Lerp(WaveEnvelope, MeanLocalHeight(point), attenuation);
-        float height = _backwash.ResolveHeight(point, IncidentParcelHeight(point, wave.Y, attenuation)) - mean - hill.X;
+        float mean = ParcelMeanHeight(point, attenuation);
+        float incident = mean + wave.Y + LocalParcelWave(point, attenuation);
+        float height = _backwash.ResolveHeight(point, incident) - mean - hill.X;
         // Crest tracking expresses orbit in spectral units and tests local breaking above the broad hill.
         var orbit = _choppiness > 0f ? Xz(wave) / _choppiness : Vector2.Zero;
         return new Vector3(orbit.X, height, orbit.Y);

@@ -60,10 +60,18 @@ function Invoke-CaseProcess([Diagnostics.ProcessStartInfo] $Start, [string] $Dir
     $process.StartInfo = $Start
     try {
         if (-not $process.Start()) { throw "Could not start $($Start.FileName)." }
-        return Receive-CaseProcess $process $Directory $Seconds
+        try { return Receive-CaseProcess $process $Directory $Seconds }
+        finally { Stop-CaseProcess $process }
     } finally {
         $process.Dispose()
     }
+}
+
+function Stop-CaseProcess([Diagnostics.Process] $Process) {
+    if ($Process.HasExited) { return }
+    try { $Process.Kill($true) }
+    catch [InvalidOperationException] { if (-not $Process.HasExited) { throw } }
+    $Process.WaitForExit()
 }
 
 function Receive-CaseProcess([Diagnostics.Process] $Process, [string] $Directory, [int] $Seconds) {
@@ -77,10 +85,7 @@ function Receive-CaseProcess([Diagnostics.Process] $Process, [string] $Directory
         $exited = if ($ObserveHost) { Wait-ObservedAuditProcess $Process $Directory $Seconds }
             else { $Process.WaitForExit($Seconds * 1000) }
         $timedOut = -not $exited
-        if ($timedOut) {
-            $Process.Kill($true)
-            $Process.WaitForExit()
-        }
+        if ($timedOut) { Stop-CaseProcess $Process }
         [void]($copy.GetAwaiter().GetResult())
         return @{ exitCode = $Process.ExitCode; timedOut = $timedOut }
     } finally {

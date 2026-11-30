@@ -83,8 +83,11 @@ internal sealed class SeaReflectionOccluders : IDisposable
     private bool _membershipChanged = true;
     private Task _rasterizing;
     private Task<SeaReflectionRaster.Region[]> _building;
-    private long _revision, _buildingRevision, _publishedRevision;
+    private long _revision, _buildingRevision;
+    // The materials may still hold a previous world's atlas when the new world has no visible sources.
+    private long? _publishedRevision;
     internal int AtlasBuilds { get; private set; }
+    internal bool AtlasPending => _publishedRevision != _revision;
 
     public SeaReflectionOccluders(Node3D sea, params ShaderMaterial[] materials)
     {
@@ -100,13 +103,12 @@ internal sealed class SeaReflectionOccluders : IDisposable
 
     public void Update()
     {
-        bool changed = _membershipChanged;
-        if (changed) CollectSources();
+        bool changed = _membershipChanged && CollectSources();
         var coastFromWorld = _sea.GlobalTransform.AffineInverse();
         foreach (var source in _sources.Values) changed |= source.Observe(coastFromWorld);
         if (changed) _revision++;
         PublishReady();
-        if (_building != null || _publishedRevision == _revision) return;
+        if (_building != null || !AtlasPending) return;
         if (!FinishRasterSlice() || BeginRasterSlice()) return;
         BeginAtlas();
     }
@@ -170,7 +172,7 @@ internal sealed class SeaReflectionOccluders : IDisposable
         return raster.PrepareRegions();
     }
 
-    private void CollectSources()
+    private bool CollectSources()
     {
         (_sources, _previousSources) = (_previousSources, _sources);
         var world = _sea.GetWorld3D();
@@ -182,9 +184,15 @@ internal sealed class SeaReflectionOccluders : IDisposable
                     AddSource((MeshInstance3D)child, world);
             else throw new InvalidOperationException($"{node.GetPath()} must be a 3D node to cast sea reflection occlusion.");
         }
-        foreach (var removed in _previousSources.Values) removed.Dispose();
+        bool removedRaster = false;
+        foreach (var removed in _previousSources.Values)
+        {
+            removedRaster |= removed.Raster != null;
+            removed.Dispose();
+        }
         _previousSources.Clear();
         _membershipChanged = false;
+        return removedRaster;
     }
 
     private void AddSource(MeshInstance3D mesh, World3D world)

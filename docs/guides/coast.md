@@ -76,16 +76,20 @@ Forward+ 的主海面把当前波时的前后快照预混到 64×780 的 RGBA32F
 | 反射或折射来源 | 触发、约束与可见范围 |
 | --- | --- |
 | 海面天空缓存 | `SeaSkyReflection` 为水面生成两张 96² HDR 天空图。云钟推进时按约 0.20 真实秒刷新并插值，太阳转向、观察点移动超过 60 m、闪电和预设跳转可触发重取。水面另计算太阳、粗糙度、Fresnel 和泡沫对反射的影响。[天空缓存](../../world/weather/SeaSkyReflection.cs) · [天空反射采样](../../world/weather/sea_sky_reflection.gdshaderinc) |
-| 静态海面反射遮挡 | 海面与浪尖沿反射方向检查场景静态高度图。仅将整棵子树均为固定实体的岩体、墙体或屋顶加入 `sea_reflection_occluder` 组；风动植被、布料、雨衣、玻璃与架空桥面**不得加入**，避免每帧触发全图重建。[遮挡采集](../../world/weather/SeaReflectionOccluders.cs) · [栅格化](../../world/weather/SeaReflectionRaster.cs) · [反射遮挡着色](../../world/weather/sea_sky_occlusion.gdshaderinc) |
+| 静态海面反射遮挡 | 海面与浪尖沿反射方向检查静态高度图。先跳过射线未触及的图集或区域组，命中部分按原区域和纹素取样。仅将整棵子树均为固定实体的岩体、墙体或屋顶加入 `sea_reflection_occluder` 组；风动植被、布料、雨衣、玻璃与架空桥面**不得加入**，避免每帧触发全图重建。[遮挡采集](../../world/weather/SeaReflectionOccluders.cs) · [栅格化](../../world/weather/SeaReflectionRaster.cs) · [反射遮挡着色](../../world/weather/sea_sky_occlusion.gdshaderinc) |
 | 异常静海反光 | 静海材质使用动态天空缓存和静态遮挡，静海权重收拢风纹、白沫和浪形。海面在主视口的透明阶段合成。[静海海况](../../world/weather/Ocean.cs) · [天空倒影](../../world/weather/sea_sky_reflection.gdshaderinc) |
 | 石阶与桥头积水 | 门廊和副岛桥头各有水洼。按视角、中心距离与积水量启用，15–18 m 渐退，256² HDR 捕获可反出主镜头外的塔灯。捕获同步天空、环境光与雾，关闭自身的 SSR、SSAO、SSIL、辉光和颜色校正。[站点水洼](../../world/watch_station.tscn) · [积水行为](../../world/lighting/reflections/PorchPuddle.cs) · [捕获环境](../../world/lighting/CaptureLighting.cs) |
 | 普通湿岩、湿砂与浅水折射 | 湿石按海岸地形高度图检查掠射反光遮挡，近岸白浪额外提供局部反射辐亮度。湿沙同时有本体变暗、薄水镜面、潮池湿度和干沙残泡。主海面浅水折射覆盖南湾、港口及其他近景水域。偏移采样检查颜色足迹内最近深度、局部波面、深度连续性与潮池连通性，遇到出水船舷或桩身等前景时回到原像素。屏幕颜色只在近距和较短水程内采样，模糊上限 LOD 1。[石面遮挡](../../world/island/materials/stone_reflection.gdshaderinc) · [泡沫反光](../../world/island/materials/foam_reflection.gdshaderinc) · [主海面折射](../../world/weather/ocean_refraction.gdshaderinc) |
+
+流送中的隐藏网格只更新成员清单。可见几何加入、移动、修改或退出时重新发布完整反射图集。重进空场会清空材质上的旧图集。`SeaSkyReflectionTest` 的 `atlas-lifecycle-only` 用例可在无图形模式检查这些变化。[遮挡生命周期](../../world/weather/SeaReflectionOccluders.cs) · [回归](../../tests/SeaSkyReflectionTest.cs)
 
 俯看海水时，近岸与外海的水体散射共用一套天光调色。太阳高度驱动昼夜和晨昏过渡，连续的暴雨权重与局部云影压低晴空的蓝绿色饱和度。低太阳角逐渐减弱投影的调色权重，使日落关闭云影图时的水色保持连续。浅滩仍按实际水深显露沙床，低角度仍能看见天空倒影。[主海面着色器](../../world/weather/ocean.gdshader) · [海面云影传输](../../world/weather/sea_cloud_light.gdshaderinc)
 
 船灯和灯塔扫光使用主海面的 RGB 吸收与散射系数估算入水后返回的光。散射随水深和暴雨权重改变，入水和出水角度控制光穿过界面的比例。泡沫对灯光另有自身的漫反射，水面镜面高光沿用光源颜色。[水体散射](../../world/weather/sea_scattering.gdshaderinc) · [局部灯光](../../world/weather/sea_cloud_light.gdshaderinc)
 
 潮池坑格内有蓄水时，沉在水面下的砂床随水膜深度把露天湿面光泽交给上层池水。池岸按 3 cm 过渡，刚出水的砂面继续依原有湿度排干。旧南湾西池首次涨潮越槛的单步亮度变化由 0.244 降到约 0.004。[双池完整涨退潮回归](../../tests/TidePoolRendering.cs) · [海面与岸区实测](../tasks/four-band-reference-sea.md)
+
+运行中的同址站点共用同一份烘焙海床、潮池门槛、波浪支撑和岩壁切片。各站点各自推进潮位、积水和湿度，并维护各自的状态纹理。测绘资源仅以弱引用缓存这些只读数据，最后一片海释放后即可回收。岸边退水固定点在装配时计算潮格索引与波浪支撑，实时衰减继续使用当帧潮位。[测绘数据](../../world/weather/CoastSurveyRuntime.cs) · [潮池状态](../../world/weather/TidePoolStateController.cs) · [驻留探针](../../tests/StationMemoryProbe.cs)
 
 ## 编辑与烘焙
 

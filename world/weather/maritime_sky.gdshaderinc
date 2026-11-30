@@ -75,7 +75,11 @@ vec2 distant_cloud_light_density(vec3 p, vec3 source, vec2 drift) {
 
 vec3 scatter_cloud(vec3 p, vec3 source, vec2 drift, float density, vec2 footprint_lod, vec3 direct, vec3 ambient, vec3 phase) {
 	float pendants = mammatus_front(p.xz) * (1.0 - smoothstep(2.75, 3.15, p.y + MAMMATUS_DESCENT_KM));
-	if (pendants >= 0.995) { return shade_pendants(p, source, direct, ambient, phase, density); }
+	vec3 pendant_light = vec3(0.0);
+	if (pendants > 0.0) {
+		pendant_light = shade_pendants(p, source, direct, ambient, phase, density);
+		if (pendants >= 0.995) { return pendant_light; }
+	}
 	vec3 shoulder = p + source * NEAR_CLOUD_LIGHT_KM;
 	float nearby = erode_cloud_edge(shoulder, drift, cloud_density(shoulder, drift, footprint_lod.x), footprint_lod.y);
 	vec2 distant = distant_cloud_light_density(p, source, drift);
@@ -94,7 +98,7 @@ vec3 scatter_cloud(vec3 p, vec3 source, vec2 drift, float density, vec2 footprin
 	float opening = exp(-2.8 * (density + distant.x));
 	float sky_fill = 0.30 + 0.87 * height + 0.54 * opening;
 	vec3 lit = ambient * sky_fill + direct * incident;
-	if (pendants > 0.0) { lit = mix(lit, shade_pendants(p, source, direct, ambient, phase, density), pendants); }
+	if (pendants > 0.0) { lit = mix(lit, pendant_light, pendants); }
 	return lit;
 }
 

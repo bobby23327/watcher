@@ -3,6 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using VisualLayer = VoyageSceneSlot.Layer;
 
 internal sealed partial class VoyageObstacleStreaming : Node3D
 {
@@ -16,12 +17,15 @@ internal sealed partial class VoyageObstacleStreaming : Node3D
     private const float SafetyDistance = 72f;
     private const float DetailsDistance = 256f;
     private const float DetailsRelease = 300f;
+    private const int ParallelVisualReads = 2;
+    private readonly HashSet<string> _assetDemand = new(StringComparer.Ordinal);
     private readonly HashSet<string> _reads = new(StringComparer.Ordinal);
     private readonly Dictionary<string, PackedScene> _prepared = new(StringComparer.Ordinal);
     private Slot[] _slots = [];
     private ulong _lastFrame = ulong.MaxValue;
     private Vector2 _origin;
     internal double PeakUpdateMillis { get; private set; }
+    internal int PreparedVisualCount => _prepared.Count;
 
     internal (int Near, int Proxy, int Collisions) ResidentCounts
     {
@@ -30,7 +34,7 @@ internal sealed partial class VoyageObstacleStreaming : Node3D
             int near = 0, proxy = 0, collisions = 0;
             foreach (var slot in _slots)
             {
-                if (slot.Visual != null) ++near;
+                if (slot.NearReady) ++near;
                 if (slot.Proxy != null) ++proxy;
                 if (slot.Collision?.GetParent() != null) ++collisions;
             }
@@ -41,25 +45,32 @@ internal sealed partial class VoyageObstacleStreaming : Node3D
     private sealed class Slot(VoyageObstacle obstacle)
     {
         internal VoyageObstacle Obstacle { get; } = obstacle;
+        internal string NearPath { get; } = obstacle.IsMegastructure ? VoyageStructureKit.VisualScenePath(obstacle, false) : null;
+        internal string ProxyPath { get; } = obstacle.IsMegastructure ? VoyageStructureKit.VisualScenePath(obstacle, true) : null;
         internal Node3D Anchor;
         internal Node3D Proxy;
         internal Node3D Visual;
+        internal VoyageStructureVisualAssembly Assembly;
         internal Node3D Collision;
         internal VoyageObstacleDetails Details;
         internal ulong ReadyPhysicsFrame = ulong.MaxValue;
         internal float CurrentDistance;
         internal float ApproachDistance;
 
-        internal bool Available(ulong physicsFrame) => physicsFrame >= ReadyPhysicsFrame;
+        internal bool NearReady => Visual != null && Assembly == null;
+        internal bool Available(ulong physicsFrame) => physicsFrame >= ReadyPhysicsFrame && Collision.IsInsideTree();
+        internal string Path(VisualLayer layer) => layer == VisualLayer.Near ? NearPath : ProxyPath;
     }
 
     internal void Configure(VoyageObstacle[] obstacles)
     {
+        ArgumentNullException.ThrowIfNull(obstacles);
         _slots = Array.ConvertAll(obstacles, static obstacle => new Slot(obstacle));
     }
 
     internal void SetOrigin(Vector2 origin)
     {
+        if (!origin.IsFinite()) throw new ArgumentOutOfRangeException(nameof(origin));
         _origin = origin;
         foreach (var slot in _slots)
             if (slot.Anchor != null) MoveAnchor(slot);
@@ -67,11 +78,14 @@ internal sealed partial class VoyageObstacleStreaming : Node3D
 
     internal void Tick(Vector2 focus, Vector2 forecast, bool horizon)
     {
+        if (!focus.IsFinite()) throw new ArgumentOutOfRangeException(nameof(focus));
+        if (!forecast.IsFinite()) throw new ArgumentOutOfRangeException(nameof(forecast));
         ulong frame = Engine.GetProcessFrames();
         if (_lastFrame == frame) return;
         _lastFrame = frame;
         long started = Stopwatch.GetTimestamp();
         RefreshDemand(focus, forecast);
+        RefreshAssetDemand(horizon);
         PollRead();
         PrefetchVisuals(horizon);
         if (!InstallCollision() && !InstallVisual(horizon) && !InstallDetails()) ReleaseDistant(horizon);
@@ -97,7 +111,7 @@ internal sealed partial class VoyageObstacleStreaming : Node3D
         foreach (var slot in _slots)
         {
             float distance = slot.Obstacle.DistanceTo(chartPoint);
-            if (distance <= radius && (!slot.Available(physicsFrame) || (requireVisual && distance <= SafetyDistance && slot.Visual == null)))
+            if (distance <= radius && (!slot.Available(physicsFrame) || (requireVisual && distance <= SafetyDistance && !slot.NearReady)))
                 return false;
         }
         return true;
@@ -131,61 +145,96 @@ internal sealed partial class VoyageObstacleStreaming : Node3D
 
     private bool InstallVisual(bool horizon)
     {
-        var near = Closest(static (stream, s) => s.Visual == null && s.CurrentDistance <= VisualDistance && stream.AssetReady(s, false));
+        var near = Closest(static (_, s) => s.Assembly != null && s.CurrentDistance <= VisualRelease)
+            ?? Closest(static (stream, s) => s.Visual == null && s.CurrentDistance <= VisualDistance && stream.AssetReady(s, VisualLayer.Near));
         if (near != null)
         {
-            near.Visual = CreateVisual(near, false);
-            if (near.Proxy != null) near.Proxy.Hide();
+            if (horizon && near.Obstacle.IsMegastructure && WantsProxy(near) && AssetReady(near, VisualLayer.Proxy))
+                InstallProxy(near);
+            else
+                InstallNear(near);
             return true;
         }
         if (!horizon) return false;
-        var far = Closest(static (stream, s) => s.Proxy == null && s.Visual == null && s.CurrentDistance <= ProxyDistance && stream.AssetReady(s, true));
+        var far = Closest(static (stream, s) => WantsProxy(s) && stream.AssetReady(s, VisualLayer.Proxy));
         if (far == null) return false;
-        far.Proxy = CreateVisual(far, true);
+        InstallProxy(far);
         return true;
     }
 
-    private Node3D CreateVisual(Slot slot, bool proxy)
+    private void InstallNear(Slot slot)
     {
-        var obstacle = slot.Obstacle;
-        Node3D visual = obstacle.IsMegastructure ? VoyageStructureKit.CreateVisual(obstacle, proxy)
-            : VoyageReefKit.CreateVisual(obstacle, proxy);
-        EnsureAnchor(slot).AddChild(visual);
-        return visual;
+        if (slot.Assembly is { } assembly)
+        {
+            if (assembly.AttachNext()) RevealNear(slot);
+            return;
+        }
+        if (slot.Obstacle.IsMegastructure)
+        {
+            slot.Assembly = new VoyageStructureVisualAssembly(_prepared[slot.NearPath]);
+            slot.Visual = slot.Assembly.Root;
+        }
+        else
+            slot.Visual = VoyageReefKit.CreateVisual(slot.Obstacle, false);
+        EnsureAnchor(slot).AddChild(slot.Visual);
+        if (slot.Assembly == null) RevealNear(slot);
+    }
+
+    private static void RevealNear(Slot slot)
+    {
+        slot.Assembly = null;
+        slot.Visual.Show();
+        slot.Proxy?.Hide();
+    }
+
+    private void InstallProxy(Slot slot)
+    {
+        var proxy = slot.Obstacle.IsMegastructure ? _prepared[slot.ProxyPath].Instantiate<Node3D>()
+            : VoyageReefKit.CreateVisual(slot.Obstacle, true);
+        proxy.Visible = !slot.NearReady;
+        EnsureAnchor(slot).AddChild(proxy);
+        slot.Proxy = proxy;
+    }
+
+    private static bool WantsProxy(Slot slot) => slot.Proxy == null && slot.CurrentDistance <= ProxyDistance
+        && (!slot.NearReady || slot.CurrentDistance > VisualRelease);
+
+    private void RefreshAssetDemand(bool horizon)
+    {
+        _assetDemand.Clear();
+        foreach (var slot in _slots)
+        {
+            if (!slot.Obstacle.IsMegastructure) continue;
+            if (slot.Visual == null && slot.ApproachDistance <= VisualPrefetch) _assetDemand.Add(slot.NearPath);
+            if (horizon && WantsProxy(slot)) _assetDemand.Add(slot.ProxyPath);
+        }
+        foreach (string path in _prepared.Keys)
+            if (!_assetDemand.Contains(path)) _prepared.Remove(path);
     }
 
     private void PrefetchVisuals(bool horizon)
     {
-        if (_reads.Count >= 2) return;
-        var near = Closest(static (stream, s) => s.Obstacle.IsMegastructure && s.Visual == null &&
-            s.ApproachDistance <= VisualPrefetch && stream.NeedsRead(s, false));
-        if (near != null) StartRead(near, false);
-        if (_reads.Count >= 2 || !horizon) return;
-        var far = Closest(static (stream, s) => s.Obstacle.IsMegastructure && s.Proxy == null &&
-            s.CurrentDistance <= ProxyDistance && stream.NeedsRead(s, true));
-        if (far != null) StartRead(far, true);
+        if (_reads.Count >= ParallelVisualReads) return;
+        var near = Closest(static (stream, s) => stream.NeedsRead(s.NearPath));
+        if (near != null) StartRead(near.NearPath);
+        if (_reads.Count >= ParallelVisualReads || !horizon) return;
+        var far = Closest(static (stream, s) => stream.NeedsRead(s.ProxyPath));
+        if (far != null) StartRead(far.ProxyPath);
     }
 
-    private bool NeedsRead(Slot slot, bool proxy)
-    {
-        string path = VoyageStructureKit.VisualScenePath(slot.Obstacle, proxy);
-        return !_reads.Contains(path) && !_prepared.ContainsKey(path);
-    }
+    private bool NeedsRead(string path) => path != null && _assetDemand.Contains(path) &&
+        !_reads.Contains(path) && !_prepared.ContainsKey(path);
 
-    private void StartRead(Slot slot, bool proxy)
+    private void StartRead(string path)
     {
-        string path = VoyageStructureKit.VisualScenePath(slot.Obstacle, proxy);
         var error = ResourceLoader.LoadThreadedRequest(path, nameof(PackedScene));
         if (error != Error.Ok)
-            throw new IOException($"Cannot request obstacle {slot.Obstacle.Id} at {path}: {error}.");
+            throw new IOException($"Cannot request obstacle scene {path}: {error}.");
         _reads.Add(path);
     }
 
-    private bool AssetReady(Slot slot, bool proxy)
-    {
-        if (!slot.Obstacle.IsMegastructure) return true;
-        return _prepared.ContainsKey(VoyageStructureKit.VisualScenePath(slot.Obstacle, proxy));
-    }
+    private bool AssetReady(Slot slot, VisualLayer layer) =>
+        !slot.Obstacle.IsMegastructure || _prepared.ContainsKey(slot.Path(layer));
 
     private void PollRead()
     {
@@ -193,17 +242,18 @@ internal sealed partial class VoyageObstacleStreaming : Node3D
         {
             var status = ResourceLoader.LoadThreadedGetStatus(path);
             if (status == ResourceLoader.ThreadLoadStatus.InProgress) continue;
-            if (status != ResourceLoader.ThreadLoadStatus.Loaded || ResourceLoader.LoadThreadedGet(path) is not PackedScene scene)
-                throw new IOException($"Cannot load obstacle scene {path}: {status}.");
-            _prepared.Add(path, scene);
+            var resource = status == ResourceLoader.ThreadLoadStatus.InvalidResource ? null : ResourceLoader.LoadThreadedGet(path);
             _reads.Remove(path);
+            if (status != ResourceLoader.ThreadLoadStatus.Loaded || resource is not PackedScene scene)
+                throw new IOException($"Cannot load obstacle scene {path}: {status}.");
+            if (_assetDemand.Contains(path)) _prepared.Add(path, scene);
             return;
         }
     }
 
     private bool InstallDetails()
     {
-        var slot = Closest(static (_, s) => s.Visual != null && s.Details == null && s.CurrentDistance <= DetailsDistance);
+        var slot = Closest(static (_, s) => s.NearReady && s.Details == null && s.CurrentDistance <= DetailsDistance);
         if (slot == null) return false;
         slot.Details = VoyageObstacleDetails.Create(slot.Obstacle);
         EnsureAnchor(slot).AddChild(slot.Details);
@@ -234,11 +284,9 @@ internal sealed partial class VoyageObstacleStreaming : Node3D
     {
         if (slot.Visual != null && slot.CurrentDistance > VisualRelease)
         {
-            if (horizon && slot.CurrentDistance <= ProxyDistance && !EnsureProxy(slot)) return false;
-            slot.Visual.Hide();
-            slot.Visual.QueueFree();
-            slot.Visual = null;
-            slot.Proxy?.Show();
+            if (slot.NearReady && horizon && slot.CurrentDistance <= ProxyDistance && !EnsureProxy(slot)) return false;
+            ReleaseNear(slot);
+            if (slot.CurrentDistance <= ProxyRelease) slot.Proxy?.Show();
             return true;
         }
         if (slot.Proxy == null || slot.CurrentDistance <= ProxyRelease) return false;
@@ -250,9 +298,17 @@ internal sealed partial class VoyageObstacleStreaming : Node3D
     private bool EnsureProxy(Slot slot)
     {
         if (slot.Proxy != null) return true;
-        if (!AssetReady(slot, true)) return false;
-        slot.Proxy = CreateVisual(slot, true);
+        if (!AssetReady(slot, VisualLayer.Proxy)) return false;
+        InstallProxy(slot);
         return true;
+    }
+
+    private static void ReleaseNear(Slot slot)
+    {
+        slot.Assembly = null;
+        slot.Visual.Hide();
+        slot.Visual.QueueFree();
+        slot.Visual = null;
     }
 
     private Node3D EnsureAnchor(Slot slot)
@@ -279,9 +335,24 @@ internal sealed partial class VoyageObstacleStreaming : Node3D
         return nearest;
     }
 
+    public override void _EnterTree()
+    {
+        _lastFrame = ulong.MaxValue;
+        foreach (var slot in _slots)
+            if (slot.Collision?.GetParent() != null) slot.ReadyPhysicsFrame = Engine.GetPhysicsFrames() + 1;
+    }
+
     public override void _ExitTree()
     {
+        foreach (string path in _reads) VoyageSceneSlot.DrainAbandonedRead(GetTree(), path);
+        _reads.Clear();
+        _prepared.Clear();
         foreach (var slot in _slots)
-            if (slot.Collision != null && slot.Collision.GetParent() == null) slot.Collision.Free();
+        {
+            if (slot.Assembly != null) ReleaseNear(slot);
+            if (slot.Collision == null || slot.Collision.GetParent() != null) continue;
+            slot.Collision.Free();
+            slot.Collision = null;
+        }
     }
 }

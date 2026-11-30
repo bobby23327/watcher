@@ -9,7 +9,6 @@ public partial class ShoreBody : RigidBody3D
     [Export] public Vector3 HalfSize { get; set; }
 
     private const float MaxSwashSpeed = 3.8f;
-    private const float SurfaceProbeReach = 0.4f;
     private float _gravity;
     private Vector2 _sampleAt, _gradient, _current;
     private double _lastSample;
@@ -32,31 +31,35 @@ public partial class ShoreBody : RigidBody3D
 
     internal void Observe(IDriftSea sea, double clock, ShoreWaterSampler sampler = null, int index = 0)
     {
-        if (_observed && clock == _lastSample) return;
-        var position = GlobalPosition;
-        var site = SiteLayout.Horizontal(position);
-        float wetAbove = position.Y - HalfSize.Length();
-        var water = sampler == null ? sea.SampleDrift(site) : sampler.Center(index, site, wetAbove);
-        float height = water.Height;
-        _rise = _observed ? Mathf.Clamp((height - WaterAt(site)) / (float)(clock - _lastSample), -MaxSwashSpeed, MaxSwashSpeed) : 0;
-        _lastSample = clock;
-        _height = height;
-        _sampleAt = site;
-        _observed = true;
-        _gradient = Vector2.Zero;
-        _nearWater = height > wetAbove;
-        if (Response.DistributedLift && _nearWater)
-            _gradient = SurfaceGradient(sea, sampler, index, site, height);
-        _current = water.Velocity;
+        if (!TryPrepareObservation(clock, out var probe)) return;
+        AcceptObservation(clock, sampler == null ? probe.Sample(sea) : sampler.Observe(index, in probe));
     }
 
-    private static Vector2 SurfaceGradient(IDriftSea sea, ShoreWaterSampler sampler, int index, Vector2 site, float height)
+    internal bool TryPrepareObservation(double clock, out ShoreWaterProbe probe)
     {
-        var east = site + Vector2.Right * SurfaceProbeReach;
-        var south = site + Vector2.Down * SurfaceProbeReach;
-        float x = sampler == null ? sea.SampleHeight(east) : sampler.Side(index, ShoreWaterSampler.SlopeProbe.East, east);
-        float z = sampler == null ? sea.SampleHeight(south) : sampler.Side(index, ShoreWaterSampler.SlopeProbe.South, south);
-        return new Vector2(x - height, z - height) / SurfaceProbeReach;
+        probe = default;
+        if (_observed && clock == _lastSample) return false;
+        probe = CaptureWaterProbe();
+        return true;
+    }
+
+    internal ShoreWaterProbe CaptureWaterProbe()
+    {
+        var position = GlobalPosition;
+        return new(SiteLayout.Horizontal(position), position.Y - HalfSize.Length(), Response.DistributedLift);
+    }
+
+    internal void AcceptObservation(double clock, in ShoreWaterObservation sample)
+    {
+        _rise = _observed ? Mathf.Clamp((sample.Water.Height - WaterAt(sample.Site)) / (float)(clock - _lastSample),
+            -MaxSwashSpeed, MaxSwashSpeed) : 0;
+        _lastSample = clock;
+        _height = sample.Water.Height;
+        _sampleAt = sample.Site;
+        _observed = true;
+        _gradient = sample.Gradient;
+        _nearWater = sample.NearWater;
+        _current = sample.Water.Velocity;
     }
 
     internal void Launch(Vector2 waterVelocity)

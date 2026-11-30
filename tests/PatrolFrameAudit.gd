@@ -15,6 +15,8 @@ const MAX_RAIN_MM_H := 100.0
 const PEAK_WIND_M_S := 40.0
 const PEAK_BEARING_DEGREES := 230.0
 const SQUALL := 1
+const VOYAGE_FIXTURE := "voyage-fixture.json"
+const SETTINGS_FIXTURE := "settings-fixture.cfg"
 const WALK_LEFT := &"survey_left"
 const WALK_RIGHT := &"survey_right"
 const COUNTERS := preload("res://tests/PatrolAuditCounters.cs")
@@ -90,6 +92,8 @@ func configure_patrol(patrol: Node3D) -> bool:
 		return fail("The audit requires the patrol's pre-tree focus setting.")
 	# Window focus changes stop player physics and the automatic wave program.
 	patrol.set("SuspendOnFocusLoss", false)
+	patrol.set("VoyageSavePath", ProjectSettings.globalize_path(output.path_join(VOYAGE_FIXTURE)))
+	patrol.get_node("SettingsPanel").set("ConfigPath", output.path_join(SETTINGS_FIXTURE))
 	return patrol.get("SuspendOnFocusLoss") == false or fail("Cannot keep the audit patrol active.")
 
 func settle_capture() -> bool:

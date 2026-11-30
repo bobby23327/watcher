@@ -166,6 +166,14 @@ public partial class MaritimeLight : WorldEnvironment, ISerializationListener
 
     internal void InvalidateCloudHistory() => _cloudRenderer?.Invalidate();
 
+    public void UseNativeCloudPreview(bool native)
+    {
+        if (_cloudRenderer == null) throw new System.InvalidOperationException("Cloud preview requires a compositor.");
+        _atmosphere.UseNativeCloudPreview(native);
+        _cloudRenderer.Enabled = !native;
+        _cloudRenderer.Invalidate();
+    }
+
     private LighthouseBeacon _beacon;
     private Func<float, OffshoreBeam> _captureOffshore;
     private ShaderMaterial _offshoreWater;
