@@ -16,7 +16,7 @@ public partial class KeeperHands
 {
     // One entry per ChestHook in declaration order. Missing or null entries leave that hook empty.
     [Export] public Godot.Collections.Array<PackedScene> InitialHookItems { get; set; } = [];
-    private readonly Node3D[] _hooks = new Node3D[ChestHooks.Count], _gates = new Node3D[ChestHooks.Count];
+    private readonly ChestHookHardware[] _hooks = new ChestHookHardware[ChestHooks.Count];
     private readonly HandheldItem[] _hookItems = new HandheldItem[ChestHooks.Count];
     private Node3D _hookRack;
     private AudioStreamPlayer3D _hookSnap;
@@ -33,11 +33,7 @@ public partial class KeeperHands
         _hookRack = GetNode<Node3D>("../ChestMount/Hooks");
         _hookSnap = _hookRack.GetNode<AudioStreamPlayer3D>("Snap");
         foreach (var hook in ChestHooks.All)
-        {
-            var mount = _hookRack.GetNode<Node3D>(hook.ToString());
-            _hooks[(int)hook] = mount;
-            _gates[(int)hook] = mount.GetNode<Node3D>("Hardware/Hinge");
-        }
+            _hooks[(int)hook] = _hookRack.GetNode<ChestHookHardware>(hook.ToString());
         if (InitialHookItems.Count > ChestHooks.Count)
             throw new InvalidOperationException($"{InitialHookItems.Count} initial hook items for {ChestHooks.Count} hooks.");
         for (int i = 0; i < InitialHookItems.Count; i++)
@@ -191,13 +187,11 @@ public partial class KeeperHands
         _hookItems[(int)hook] = item;
     }
 
-    internal void AnimateGates(ChestHook? open, float delta)
+    internal void HoldGateOpen(ChestHook? open)
     {
-        for (int i = 0; i < _gates.Length; i++)
-        {
-            var gate = _gates[i];
-            float angle = Mathf.MoveToward(gate.Rotation.Z, (ChestHook)i == open ? .65f : 0, 6f * delta);
-            if (angle != gate.Rotation.Z) gate.Rotation = new(0, 0, angle);
-        }
+        foreach (var hook in ChestHooks.All) _hooks[(int)hook].HoldOpen(hook == open);
     }
+
+    internal float GateAngle(ChestHook hook) => _hooks[(int)hook].GateAngle;
+    internal float WebbingSway(ChestHook hook) => _hooks[(int)hook].WebbingSway;
 }

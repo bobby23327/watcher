@@ -36,6 +36,8 @@ public partial class Main
         Player.InteractionFocusChanged += _presentation.ChangeFocus;
         _settings.PresentationPreferencesChanged += ApplyInterfacePreferences;
         ApplyInterfacePreferences(_settings.PresentationPreferences);
+        _settings.ControlPreferencesChanged += ApplyControlPreferences;
+        ApplyControlPreferences(_settings.ControlPreferences);
         _stormPresentation = GetNode<PatrolStorm>("Storm");
         _stormPresentation.InterfaceWindSampled += _presentation.SetWind;
         Station.FixtureVoltageSagChanged += OnInterfaceVoltageSag;
@@ -63,6 +65,8 @@ public partial class Main
         _environmentCaptions.ApplyAppearance(preferences.Motion, preferences.InkOpacity);
         Player.ShowButtonHints = preferences.ShowButtonHints;
     }
+
+    private void ApplyControlPreferences(ControlPreferences preferences) => Player.HookControlMode = preferences.HookMode;
 
     private void OnInterfaceVoltageSag(float sag)
     {
@@ -165,6 +169,7 @@ public partial class Main
         if (!IsInstanceValid(_presentation)) return;
         Player.InteractionFocusChanged -= _presentation.ChangeFocus;
         _settings.PresentationPreferencesChanged -= ApplyInterfacePreferences;
+        _settings.ControlPreferencesChanged -= ApplyControlPreferences;
         _stormPresentation.InterfaceWindSampled -= _presentation.SetWind;
         Station.FixtureVoltageSagChanged -= OnInterfaceVoltageSag;
         ReleaseStationReceiver();

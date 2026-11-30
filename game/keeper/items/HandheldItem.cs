@@ -79,6 +79,7 @@ public partial class HandheldItem : Node3D
         _seat = moving ? 0 : 1;
         if (!moving) Transform = fit;
         _swing = default;
+        HookSwingDegrees = 0;
     }
 
     internal void Use(bool pressed, KeeperHand? hand = null)
@@ -115,7 +116,23 @@ public partial class HandheldItem : Node3D
     internal void AdvanceDocked(float delta)
     {
         AdvanceThumb(delta);
-        if (_seat < 1) Seat(_handFit, delta);
+        if (GetParent() is ChestHookHardware hook) SwingOnHook(hook, delta);
+        else if (_seat < 1) Seat(_handFit, delta);
+    }
+
+    // Angle between the item's authored hang and its current swing, read by regression tests.
+    internal float HookSwingDegrees { get; private set; }
+
+    private void SwingOnHook(ChestHookHardware hook, float delta)
+    {
+        var socket = hook.GetGlobalTransformInterpolated().Basis.Orthonormalized();
+        var restDown = (socket * _handFit.Basis * Vector3.Down).Normalized();
+        // Hung gear keeps its authored lean at rest, so gravity is re-aimed along that lean and only chest motion swings it.
+        var bias = (Vector3.Down - restDown) * HookSwing.Gravity;
+        var down = _swing.Step(restDown, bias + hook.Acceleration * HookSwing.ChestCoupling, Vector3.Zero, HookSwing.ProfileFor(Profile), delta);
+        HookSwingDegrees = Mathf.RadToDeg(restDown.AngleTo(down));
+        var rotation = socket.Transposed() * new Basis(new Quaternion(restDown, down)) * socket;
+        Seat(new Transform3D(rotation, Vector3.Zero) * _handFit, delta);
     }
 
     private void Seat(Transform3D target, float delta)

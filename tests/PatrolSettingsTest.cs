@@ -46,6 +46,7 @@ public partial class PatrolSettingsTest : AsyncSceneTest
         await CheckCancel(configPath, original);
         CheckAudioCancel(configPath);
         CheckAccessibilityCancel(configPath);
+        CheckControlsCancel(configPath);
         SeedOtherCategory(configPath);
         CheckReload(configPath, original, original, Surf.SprayResolution.Full);
         float saved = SaveWithEscape(configPath);
@@ -54,6 +55,7 @@ public partial class PatrolSettingsTest : AsyncSceneTest
         CheckReload(configPath, saved, completed, Surf.SprayResolution.Full);
         CheckAudioSaveAndReload(configPath);
         CheckAccessibilitySaveAndReload(configPath);
+        CheckControlsSaveAndReload(configPath);
         CheckInvalidPreferences();
         CheckObservationReframe();
         CheckCaptions();
@@ -347,6 +349,54 @@ public partial class PatrolSettingsTest : AsyncSceneTest
         stored.SetValue("ui", "ink_opacity", 1.0f);
         stored.SetValue("ui", "motion", "yes");
         RequireInvalidPreferences(stored);
+        foreach (var invalid in new Variant[] { "1", 7, -1, 1.0f })
+        {
+            using var controls = new ConfigFile();
+            controls.SetValue("controls", "chest_hook_mode", invalid);
+            RequireInvalidControls(controls);
+        }
+    }
+
+    private static void RequireInvalidControls(ConfigFile stored)
+    {
+        try { ControlPreferences.Read(stored); }
+        catch (InvalidDataException) { return; }
+        throw new InvalidOperationException("Invalid chest hook control data was accepted.");
+    }
+
+    private void CheckControlsCancel(string path)
+    {
+        Require(_panel.ControlPreferences == ControlPreferences.Defaults &&
+            _game.Player.HookControlMode == ChestHookControlMode.HoldToSelect, "Chest hooks must default to hold-to-select.");
+        SelectPointAndClick();
+        Require(_game.Player.HookControlMode == ChestHookControlMode.PointAndClick, "The 操作 page did not preview the hook mode.");
+        _panel.Cancel();
+        CheckBackAtMenu();
+        Require(_game.Player.HookControlMode == ChestHookControlMode.HoldToSelect && !File.Exists(path),
+            "Cancelling did not restore the hook mode.");
+    }
+
+    private void CheckControlsSaveAndReload(string path)
+    {
+        SelectPointAndClick();
+        _panel.GetNode<Button>("%Done").EmitSignal(BaseButton.SignalName.Pressed);
+        CheckBackAtMenu();
+        using var stored = new ConfigFile();
+        Require(stored.Load(path) == Error.Ok &&
+            ControlPreferences.Read(stored).HookMode == ChestHookControlMode.PointAndClick &&
+            stored.GetValue("other_category", "kept", false).AsBool(), "Done did not save the hook mode beside other sections.");
+        var fresh = CreateSettings(path);
+        Require(fresh.ControlPreferences.HookMode == ChestHookControlMode.PointAndClick, "A new settings panel lost the hook mode.");
+        fresh.Free();
+        Require(_game.Player.HookControlMode == ChestHookControlMode.PointAndClick, "Saving dropped the applied hook mode.");
+    }
+
+    private void SelectPointAndClick()
+    {
+        OpenPage(SettingsPanel.Page.Controls);
+        var choice = _panel.GetPage<ControlsSettingsPage>(SettingsPanel.Page.Controls).GetNode<SettingsChoice>("%HookMode");
+        Require(choice.IsVisibleInTree() && choice.OptionCount == 2, "The 操作 page must offer both hook modes.");
+        choice.GetNode<Button>("Choice1").EmitSignal(BaseButton.SignalName.Pressed);
     }
 
     private static void RequireInvalidPreferences(ConfigFile stored)

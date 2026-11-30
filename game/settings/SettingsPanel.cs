@@ -5,7 +5,7 @@ using System.Linq;
 
 public partial class SettingsPanel : CanvasLayer
 {
-    internal enum Page { Display, Quality, Audio, Accessibility }
+    internal enum Page { Display, Quality, Audio, Accessibility, Controls }
 
     [Export(PropertyHint.File, "*.cfg")]
     public string ConfigPath { get; set; } = "user://settings.cfg";
@@ -15,6 +15,8 @@ public partial class SettingsPanel : CanvasLayer
     public event Action Closed;
     internal event Action<UiPreferences> PresentationPreferencesChanged;
     internal UiPreferences PresentationPreferences => _accessibility?.Preferences ?? UiPreferences.Defaults;
+    internal event Action<ControlPreferences> ControlPreferencesChanged;
+    internal ControlPreferences ControlPreferences => _controls?.Preferences ?? ControlPreferences.Defaults;
 
     private const int NarrowWindowPixels = 1100;
     private const float NarrowAspectRatio = 1.4f;
@@ -33,6 +35,7 @@ public partial class SettingsPanel : CanvasLayer
     private ISettingsPage[] _pages;
     private QualitySettingsPage _quality;
     private AccessibilitySettingsPage _accessibility;
+    private ControlsSettingsPage _controls;
     private LighthousePreview _preview;
     private SettingsEtching[] _etchings = [];
     private ConfigFile _baseline;
@@ -81,6 +84,8 @@ public partial class SettingsPanel : CanvasLayer
         _quality = GetPage<QualitySettingsPage>(Page.Quality);
         _accessibility = GetPage<AccessibilitySettingsPage>(Page.Accessibility);
         _accessibility.PreferencesChanged += OnPresentationPreferences;
+        _controls = GetPage<ControlsSettingsPage>(Page.Controls);
+        _controls.PreferencesChanged += OnControlPreferences;
         foreach (var page in _pages) page.Edited += PreviewChanges;
         foreach (var page in pages)
             _tabs[(int)page].Pressed += () => SelectPage(page);
@@ -148,6 +153,8 @@ public partial class SettingsPanel : CanvasLayer
         PresentationPreferencesChanged?.Invoke(preferences);
     }
 
+    private void OnControlPreferences(ControlPreferences preferences) => ControlPreferencesChanged?.Invoke(preferences);
+
     private void BindLighting()
     {
         if (IsInstanceValid(Beacon))
@@ -173,6 +180,7 @@ public partial class SettingsPanel : CanvasLayer
             _window.DpiChanged -= FitLayout;
         }
         if (IsInstanceValid(_accessibility)) _accessibility.PreferencesChanged -= OnPresentationPreferences;
+        if (IsInstanceValid(_controls)) _controls.PreferencesChanged -= OnControlPreferences;
         if (_pages != null)
             foreach (var page in _pages) page.Edited -= PreviewChanges;
         _baseline?.Dispose();
