@@ -26,6 +26,7 @@ public partial class LayeredRain : GpuParticles3D, IEnvironmentPlayback
     internal ShaderMaterial[] DropMotion { get; private set; }
     private readonly HashSet<ShaderMaterial> _coverReceivers = new();
     private PrecipitationCover _cover;
+    internal (int Static, int Moving) CoverCaptureRequests => (_cover?.StaticCaptureRequests ?? 0, _cover?.MovingCaptureRequests ?? 0);
     private VoyageStreaming _voyageCoasts;
     private Node3D _voyageObstacles;
     private Node3D[] _movingRoofs = [];
@@ -160,6 +161,7 @@ public partial class LayeredRain : GpuParticles3D, IEnvironmentPlayback
     public override void _ExitTree()
     {
         ClearSolarRainLighting();
+        ClearRainField();
         ClearLaunchCover();
         _cover?.Dispose();
         _cover = null;

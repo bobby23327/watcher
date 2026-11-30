@@ -1,6 +1,7 @@
 using Godot;
 using System;
 using System.Collections.Generic;
+using System.Threading;
 
 [Tool]
 public partial class CloudRenderEffect : CompositorEffect
@@ -14,7 +15,7 @@ public partial class CloudRenderEffect : CompositorEffect
     internal enum HistoryReset
     {
         None, NewView, FrameGap, Reflection, Size, Weather, Jitter, Flash,
-        CloudClock, CloudDrift, StormCell, Sun, Camera, Projection, CloudWall,
+        CloudClock, CloudDrift, StormCell, Sun, Camera, Projection, CloudWall, RainField,
     }
 
     private const int CameraFloats = 80;
@@ -43,6 +44,9 @@ public partial class CloudRenderEffect : CompositorEffect
     private uint _lastSweep;
     private JitterMode _jitterSampling;
     internal volatile bool CaptureGpuTimings;
+    internal volatile bool CountTraceModes;
+    private int _fullTraces, _checkerboardTraces;
+    internal (int Full, int Checkerboard) TraceModes => (Volatile.Read(ref _fullTraces), Volatile.Read(ref _checkerboardTraces));
 
     private sealed class Frame(CloudShaderSource source)
     {
@@ -58,7 +62,7 @@ public partial class CloudRenderEffect : CompositorEffect
         Projection Clip, Projection WorldToClip, Projection ClipToWorld, Vector2I Size, bool Reflection,
         CloudRenderGpu.ViewPass[] Passes, CloudBlueNoise.Cursor Noise);
     private readonly record struct Motion(Vector2 Drift, Vector2 Cell, Vector4 Wall, Vector3 Sun, float Clock, float Flash,
-        Vector3 FlashPosition, int Revision, JitterMode Jitter);
+        Vector3 FlashPosition, int Revision, JitterMode Jitter, bool RainFieldEnabled);
 
     [Export]
     public JitterMode JitterSampling
@@ -82,11 +86,13 @@ public partial class CloudRenderEffect : CompositorEffect
         var frame = NextPublication();
         _source.Capture(sky, shadows, frame.Values, frame.Textures);
         var storm = sky.GetShaderParameter(StormCell).AsVector4();
+        using var rain = sky.GetShaderParameter(CloudShaderSource.RainEnabled);
         frame.Environment = environment.GetRid();
         frame.Background = environment.BackgroundEnergyMultiplier;
         frame.Weather = new(sky.GetShaderParameter(Drift).AsVector2(), new(storm.X, storm.Y), sky.GetShaderParameter(WallFront).AsVector4(),
             sky.GetShaderParameter(Sun).AsVector3(), sky.GetShaderParameter(Clock).AsSingle(),
-            sky.GetShaderParameter(Lightning).AsSingle(), sky.GetShaderParameter(LightningPosition).AsVector3(), _revision, JitterSampling);
+            sky.GetShaderParameter(Lightning).AsSingle(), sky.GetShaderParameter(LightningPosition).AsVector3(), _revision, JitterSampling,
+            rain.AsBool());
         frame.Beam = beam;
         frame.Publication = ++_publication;
         lock (_frameLock) _frame = frame;
@@ -168,8 +174,15 @@ public partial class CloudRenderEffect : CompositorEffect
         CloudShaderSource.Copy(camera[72..], frame.Beam.Axis);
         CloudShaderSource.Copy(camera[76..], frame.Beam.Radiance);
         int output = (int)((uint)sequence % HistoryBufferCount);
+        if (CountTraceModes) CountTrace(reuse);
         gpu.Draw(buffers, view, half, camera, frame.Textures, reflection, output, reset, CaptureGpuTimings, ref passes[output]);
         _history[key] = current;
+    }
+
+    private void CountTrace(bool checkerboard)
+    {
+        if (checkerboard) Interlocked.Increment(ref _checkerboardTraces);
+        else Interlocked.Increment(ref _fullTraces);
     }
 
     private static HistoryReset ResetReason(in ViewHistory previous, in Motion frame, Transform3D eye,
@@ -185,6 +198,7 @@ public partial class CloudRenderEffect : CompositorEffect
         var old = previous.Weather;
         if (old.Revision != frame.Revision) return HistoryReset.Weather;
         if (old.Jitter != frame.Jitter) return HistoryReset.Jitter;
+        if (old.RainFieldEnabled != frame.RainFieldEnabled) return HistoryReset.RainField;
         if (Mathf.Abs(frame.Wall.W - old.Wall.W) > MaxWallStrengthStep ||
             (frame.Wall.W > 0f && old.Wall.W > 0f && (frame.Wall.X != old.Wall.X
             || frame.Wall.Y != old.Wall.Y || Mathf.Abs(frame.Wall.Z - old.Wall.Z) > 0.10f))) return HistoryReset.CloudWall;

@@ -17,6 +17,9 @@ internal sealed class CloudWind
     private const float UpperSteeringWeight = 0.58f;
     private const float CrossShearRatio = 0.32f;
     private const float ShowerRetirementKm = 18f;
+    private const float ShowerRainMillimetresPerHour = 24f;
+    private const float SupercellRainMillimetresPerHour = 72f;
+    private const float MetresPerKilometre = 1000f;
     internal const float ShowerBaseKm = 1.2f;
     internal const float ShowerCoreKm = 0.5f;
     internal const float ShowerEdgeKm = 1.65f;
@@ -33,7 +36,7 @@ internal sealed class CloudWind
     private float _generation;
     private float _birthSeconds;
     internal Vector2 CenterKm { get; private set; }
-    internal float ShowerPeakRain => 24f * CellActivity;
+    internal float ShowerPeakRain => ShowerRainMillimetresPerHour * CellActivity;
     internal Vector2 LowDriftKm => _lowDrift;
     internal Vector2 UpperDriftKm => _upperDrift;
     internal Vector2 CellAxis => _axis;
@@ -143,7 +146,16 @@ internal sealed class CloudWind
         var q = new Vector2(offset.Dot(_axis), _axis.Cross(offset)) + tilt * (Mathf.Max(0, pointKm.Y) - 1.4f);
         float wet = Mathf.Max(RainWeight(q, ForwardRain), Mathf.Max(RainWeight(q, _rearRain), RainWeight(q, _hookRain)));
         if (wet == 0f) return 0f;
-        return 72f * CellActivity * wet * (1f - Mathf.SmoothStep(3.0f, 4.6f, pointKm.Y));
+        return SupercellRainMillimetresPerHour * CellActivity * wet * (1f - Mathf.SmoothStep(3.0f, 4.6f, pointKm.Y));
+    }
+
+    internal RainFieldCell CaptureRain(int sourceId, Vector2 fallTilt)
+    {
+        if (!HasCell) throw new InvalidOperationException("A cloud without a cell has no convective rain source.");
+        bool shower = Preset == WeatherPreset.Thundershower;
+        return new(sourceId, shower ? RainCellProfile.Shower : RainCellProfile.Supercell,
+            CenterKm * MetresPerKilometre, shower ? ShowerPeakRain : SupercellRainMillimetresPerHour * CellActivity,
+            _axis, fallTilt, ForwardLobe * MetresPerKilometre, RearLobe * MetresPerKilometre, HookLobe * MetresPerKilometre);
     }
 
     private static float RainWeight(Vector2 p, Vector4 lobe)

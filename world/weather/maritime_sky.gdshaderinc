@@ -35,6 +35,7 @@ float cloud_wall_daylight(vec2 world_xz_km) {
 
 #include "res://world/weather/cloud_scattering.gdshaderinc"
 #include "res://world/weather/storm_flash.gdshaderinc"
+#include "res://world/weather/rain_field/rain_field.gdshaderinc"
 
 #define CLOUD_VIEW_LIGHTING
 #include "res://world/weather/supercell.gdshaderinc"
@@ -272,6 +273,18 @@ vec4 composite_cloud_bands(vec3 eye, vec3 ray, CloudLighting light, CloudBand de
 	return color;
 }
 
+float cloud_march_jitter(vec2 pixel) {
+#ifdef CLOUD_COMPUTE
+	return cloud_jitter;
+#else
+	// Sky cubemaps and reflection captures have no temporal history. A stable
+	// pixel hash avoids imprinting an interleaved diagonal lattice onto the deck.
+	vec3 seed = fract(floor(pixel.xyx) * vec3(0.1031, 0.1030, 0.0973));
+	seed += dot(seed, seed.yzx + 33.33);
+	return fract((seed.x + seed.y) * seed.z);
+#endif
+}
+
 vec4 low_clouds(vec3 eye_km, vec3 ray, vec2 pixel, vec2 clip_km) {
 	bool joined_scud;
 	vec2 deck = deck_segment(eye_km, ray, joined_scud);
@@ -282,13 +295,9 @@ vec4 low_clouds(vec3 eye_km, vec3 ray, vec2 pixel, vec2 clip_km) {
 	CloudLighting light = cloud_lighting(ray);
 	float haze = mix(FAIR_HAZE_PER_KM, STORM_HAZE_PER_KM, squall);
 #ifdef CLOUD_COMPUTE
-	float offset = mix(0.08, 0.92, cloud_jitter);
+	float offset = mix(0.08, 0.92, cloud_march_jitter(pixel));
 #else
-	// Sky cubemaps and reflection captures have no temporal history. A stable
-	// pixel hash avoids imprinting an interleaved diagonal lattice onto the deck.
-	vec3 seed = fract(floor(pixel.xyx) * vec3(0.1031, 0.1030, 0.0973));
-	seed += dot(seed, seed.yzx + 33.33);
-	float offset = mix(0.18, 0.82, fract((seed.x + seed.y) * seed.z));
+	float offset = mix(0.18, 0.82, cloud_march_jitter(pixel));
 #endif
 	// Fair towers have a thin sunward skin. Long grazing segments need additional
 	// samples to resolve it, while frontal rays and the continuous storm deck keep their budget.
@@ -300,8 +309,13 @@ vec4 low_clouds(vec3 eye_km, vec3 ray, vec2 pixel, vec2 clip_km) {
 	return composite_cloud_bands(eye_km, ray, light, cumulus, fragments, offset);
 }
 
-#include "res://world/weather/storm_cell_layers.gdshaderinc"
+vec3 weather_air_path(vec3 radiance, vec3 ray, float distance_km) {
+	return physical_atmosphere() ? receive_aerial_perspective(radiance, ray, distance_km) : radiance;
+}
+
 #include "res://world/weather/cloud_wall_volume.gdshaderinc"
+#include "res://world/weather/cloud_rendering/cloud_rain.gdshaderinc"
+#include "res://world/weather/storm_cell_layers.gdshaderinc"
 
 float rain_shaft(vec3 eye_km, vec3 ray, float distance_km) {
 	vec3 point = cloud_sample_position(eye_km, ray, distance_km, cloud_drift_km());
@@ -405,6 +419,7 @@ vec4 sky_cloud_layers(vec3 eye_km, vec3 ray, vec2 pixel, float limit_km, bool sk
 		wall = cloud_wall_layer(eye_km, ray, limit_km, sky_visible, wall_km);
 	}
 	vec4 clouds = maritime_clouds(eye_km, ray, pixel, limit_km, wall, wall_km);
+	if (rain_field_enabled) { return clouds; }
 	float rain_limit = wall.a >= 0.992 ? min(limit_km, wall_km) : limit_km;
 	vec4 curtain = storm_curtain(eye_km, ray, rain_limit);
 	return curtain + clouds * (1.0 - curtain.a);

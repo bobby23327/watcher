@@ -34,8 +34,6 @@ public partial class Weather : Node3D, IEnvironmentPlayback
     public event Action<SeaState> SeaChanged;
     private readonly AtmosphericPlayback _atmosphere = new();
     private CloudWind ActiveCell => _stormEvents.Count > 0 ? _stormEvents[0].Cloud : _cloudWind;
-    internal RainUpgradeFeatures ActiveRainUpgrade { get; private set; } = RainUpgradeSelection.Requested;
-    private bool UsesRainSolar => (ActiveRainUpgrade & RainUpgradeFeatures.SolarStreaks) != 0;
     private bool CellRain => !_atmosphere.OverridesRain && HasConvectiveCells;
     [Export] public WeatherProfile FairWeather { get; set; }
     [Export] public WeatherProfile StormWeather { get; set; }
@@ -241,11 +239,13 @@ public partial class Weather : Node3D, IEnvironmentPlayback
     private void PublishAir()
     {
         SetAirTarget(new(_atmosphere.Target));
+        if (UsesRainField) InvalidateCloudMaps();
         RefreshAir();
     }
 
-    private float RefreshAir()
+    private float RefreshAir(float rainElapsed = 0f)
     {
+        PublishRainField(rainElapsed);
         var measured = SampleAt(GlobalPosition);
         if (measured != Conditions)
         {
@@ -271,6 +271,7 @@ public partial class Weather : Node3D, IEnvironmentPlayback
     public AirConditions SampleAt(Vector3 worldPosition)
     {
         if (!worldPosition.IsFinite()) throw new ArgumentOutOfRangeException(nameof(worldPosition));
+        if (CurrentRainField is { } field) return SampleAirWithRainField(worldPosition, field);
         var baseline = BackgroundAir;
         var wind = ApplyConvectiveWind(baseline.Wind, worldPosition);
         float rain = CellRain
@@ -279,7 +280,11 @@ public partial class Weather : Node3D, IEnvironmentPlayback
         return _influences.Sample(ApplyCloudWallAir(new(wind.FromDegrees, wind.Speed, rain), worldPosition), worldPosition);
     }
 
-    public float RainRateAt(Vector3 worldPosition) => SampleAt(worldPosition).RainRate;
+    public float RainRateAt(Vector3 worldPosition)
+    {
+        if (!worldPosition.IsFinite()) throw new ArgumentOutOfRangeException(nameof(worldPosition));
+        return CurrentRainField is { } field ? field.RateAt(worldPosition) : SampleAt(worldPosition).RainRate;
+    }
 
     internal float GustAt(Vector3 worldPosition) =>
         SampleAt(worldPosition).Wind.GustAt(ToWeatherChartPoint(worldPosition), _weatherClock);
@@ -295,10 +300,16 @@ public partial class Weather : Node3D, IEnvironmentPlayback
             Rain.SetWind(local.Velocity);
             _dropWind = local.Velocity;
         }
-        CloudWind near = CellRain ? ShowerAt(position * 0.001f, local.RainRate) : null;
-        if (near != null) ApplyLocalShowers(near, position, local.RainRate);
-        else Rain.SetRainRate(local.RainRate);
+        if (UsesRainField) UpdateFieldRainEmission(position, local.RainRate);
+        else UpdateLegacyRainEmission(position, local.RainRate);
         return local.RainRate;
+    }
+
+    private void UpdateLegacyRainEmission(Vector3 position, float localRate)
+    {
+        CloudWind near = CellRain ? ShowerAt(position * WeatherKilometresPerMetre, localRate) : null;
+        if (near != null) ApplyLocalShowers(near, position, localRate);
+        else Rain.SetRainRate(localRate);
     }
 
     public void SetSheltered(bool inside)
@@ -319,7 +330,7 @@ public partial class Weather : Node3D, IEnvironmentPlayback
         float delta = (float)elapsed;
         if (elapsed > 0) _director.Advance(elapsed, _advanceSlice);
         else AdvanceSlice(elapsed);
-        float rainRate = RefreshAir();
+        float rainRate = RefreshAir(delta);
         var daylight = Clock.Daylight;
         RefreshDaylightCaches();
         UpdateLight(daylight, delta, rainRate, (float)deltaSeconds);

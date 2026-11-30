@@ -26,7 +26,9 @@ public partial class Weather
         _coverage.SetVoyageOrigin(_air.Clouds, originOffset);
         PublishCloudWallOrigin();
         RebaseWeatherCells(shift * WeatherKilometresPerMetre);
+        _rainWhiteout.Rebase(shift);
         _influences.SetVoyageOrigin(originOffset);
+        PublishRainField();
         _patchCenterMeters += shift;
         var offset = new Vector3(shift.X, 0, shift.Y);
         _lightning.Rebase(offset);

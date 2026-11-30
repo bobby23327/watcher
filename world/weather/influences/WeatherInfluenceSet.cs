@@ -15,6 +15,7 @@ public sealed class WeatherInfluenceSet
     public bool HasLocalAir => _localAirCount > 0;
     public bool HasWind => _windCount > 0;
     public int Count => _entries.Count;
+    internal ulong RainLayoutRevision { get; private set; }
 
     internal void ValidateReplacement(IEnumerable<WeatherInfluence> next, IEnumerable<WeatherInfluenceHandle> outgoing, bool keepFadeOut)
     {
@@ -43,6 +44,7 @@ public sealed class WeatherInfluenceSet
         if (HasLocalAirChannel(spec)) _localAirCount++;
         if (HasLocalCloud(spec)) _localCloudCount++;
         if (spec.Wind.HasValue) _windCount++;
+        if (spec.Rain.HasValue) RainLayoutRevision++;
         return handle;
     }
 
@@ -59,6 +61,7 @@ public sealed class WeatherInfluenceSet
     {
         foreach (var entry in _entries) entry.Detach();
         _entries.Clear();
+        RainLayoutRevision++;
         _localCloudCount = _localAirCount = _windCount = 0;
     }
 
@@ -70,6 +73,7 @@ public sealed class WeatherInfluenceSet
         if (HasLocalAirChannel(handle.Spec)) _localAirCount--;
         if (HasLocalCloud(handle.Spec)) _localCloudCount--;
         if (handle.Spec.Wind.HasValue) _windCount--;
+        if (handle.Spec.Rain.HasValue) RainLayoutRevision++;
         handle.Detach();
         _entries.RemoveAt(index);
     }
@@ -103,6 +107,17 @@ public sealed class WeatherInfluenceSet
     }
 
     public AirConditions SampleGlobal(AirConditions baseline) => Sample(baseline, default, true);
+
+    internal void CaptureRain(WeatherRainField field)
+    {
+        foreach (var entry in _entries)
+        {
+            if (entry.Strength <= 0f || entry.Spec.Rain is not { } rain) continue;
+            var area = entry.Spec.Area;
+            var centre = area.Center - (_voyageOrigin - entry.PlacementOrigin);
+            field.Add(new RainFieldInfluence(centre, area.Radius, area.Feather, entry.Strength, rain));
+        }
+    }
 
     internal bool LocalWindCanReach(Vector2 center, float radius)
     {

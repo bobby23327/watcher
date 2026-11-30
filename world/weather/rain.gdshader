@@ -44,8 +44,10 @@ float rain_visibility(vec3 world, vec3 upstream, float distance_m) {
 	// Standalone weather scenes can report an indoor observer without supplying a building envelope.
 	if (sheltered && shelter_count == 0) visibility *= smoothstep(SHELTER_EDGE_M.x, SHELTER_EDGE_M.y, distance_m);
 	if (visibility <= 0.0) return 0.0;
+	float rain = local_rain(world);
+	if (rain_field_enabled && rain <= 0.0) return 0.0;
 	if (grouped) visibility *= mix(BAND_OPACITY_RANGE.x, BAND_OPACITY_RANGE.y, rain_band_density(world));
-	return visibility * (1.0 + SQUALL_OPACITY_GAIN * squall_sheet(world, local_rain(world)));
+	return visibility * (1.0 + SQUALL_OPACITY_GAIN * squall_sheet(world, rain));
 }
 
 vec2 streak_screen_axis(vec3 point, vec3 travel, float clip_w, float projection_w) {
@@ -69,7 +71,7 @@ void vertex() {
 	vec3 rain_direction = normalize(MODEL_MATRIX[1].xyz);
 	float width_m = streak_width_m * INSTANCE_CUSTOM.x;
 	float alpha = rain_visibility(world, -rain_direction, distance_m) * rain_contrast * opacity;
-	if (rain_solar_lighting && !(alpha > 0.0 && width_m > 0.0)) {
+	if ((rain_solar_lighting || rain_field_enabled) && !(alpha > 0.0 && width_m > 0.0)) {
 		streak_opacity_and_solar_gain = vec2(0.0, 1.0);
 		POSITION = CULLED_STREAK_POSITION;
 	} else {

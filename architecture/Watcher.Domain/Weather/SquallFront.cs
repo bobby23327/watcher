@@ -91,6 +91,20 @@ public sealed class SquallFront
     private double PlaneDepth(double eastMetres, double southMetres) =>
         PlaneMetres - East * eastMetres - South * southMetres;
 
+    public RainFrontSnapshot CaptureRain(double eastOriginMetres, double southOriginMetres)
+    {
+        ValidateChartPoint(eastOriginMetres, southOriginMetres);
+        double along = AlongKm(eastOriginMetres, southOriginMetres);
+        double normal = East * eastOriginMetres + South * southOriginMetres;
+        return new(East, South, (float)(PlaneMetres - normal), Strength,
+            WrapPhase(along * BroadFrequency + Phase * Math.Tau),
+            WrapPhase(along * LocalFrequency - Phase * (2 * Math.Tau)),
+            WrapPhase(along * 1.8 + _slowBandPhase),
+            WrapPhase(normal * 0.01 + along * 1.45 + _gustBandPhase));
+    }
+
+    private static float WrapPhase(double radians) => (float)(radians % Math.Tau);
+
     public static float Cover(double depthMetres) => Smooth(CoverStartsMetres, FullCoverMetres, depthMetres);
 
     public float CoverAt(double eastMetres, double southMetres)

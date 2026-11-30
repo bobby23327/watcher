@@ -281,6 +281,7 @@ float wall_background_daylight(vec3 eye, vec3 ray) {
 		// Admit the open backdrop where the ray leaves the front. Cloud and rain opacity still occlude it.
 		local_sky = max(local_sky, cloud_wall_daylight(eye.xz + ray.xz * WALL_SKY_OPENING_REACH_KM));
 	}
+	if (rain_field_enabled) { return local_sky; }
 	float slope = abs(ray.y);
 	if (slope >= 0.065) { return local_sky; }
 	// A grazing ray beneath the low shelf still sees the distant rain column behind the front.
@@ -379,9 +380,12 @@ vec4 cloud_wall_layer(vec3 eye, vec3 ray, float limit_km, bool sky_visible, out 
 	vec2 span = wall_cloud_bounds(eye, ray, limit_km, sky_visible);
 	vec2 fringe;
 	vec2 body = wall_cloud_hit(eye, ray, span, fringe);
-	float rain_limit = body.y > 0.0 ? min(limit_km, body.x) : limit_km;
-	vec2 rain_span = wall_bounds(eye, ray, rain_limit, -0.42, 0.0);
-	vec2 rain = wall_rain_hit(eye, ray, wall_halfspace(rain_span, WALL_RAIN_TOP_KM - eye.y, -ray.y));
+	vec2 rain = vec2(0.0);
+	if (!rain_field_enabled) {
+		float rain_limit = body.y > 0.0 ? min(limit_km, body.x) : limit_km;
+		vec2 rain_span = wall_bounds(eye, ray, rain_limit, -0.42, 0.0);
+		rain = wall_rain_hit(eye, ray, wall_halfspace(rain_span, WALL_RAIN_TOP_KM - eye.y, -ray.y));
+	}
 	float body_weight = (1.0 - rain.y) * body.y;
 	float opacity = body_weight + rain.y;
 	depth_km = min(limit_km, (rain.x * rain.y + body.x * body_weight) / max(opacity, 0.00001));

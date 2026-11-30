@@ -155,6 +155,9 @@ float shower_distance(ConvectiveCell cell, vec3 p) {
 	float tower = (length(up) - 1.0) * 1.5;
 	float flank = length((p - vec3(-1.25, 2.05, 0.42)) / vec3(1.55, 1.22, 1.16)) - 1.0;
 	float cloud = max(joined_clouds(tower, flank, 0.44) - billow, 1.20 - 0.17 * billow - p.y);
+#ifdef CLOUD_VIEW_LIGHTING
+	if (rain_field_enabled) { return cloud; }
+#endif
 	vec2 tilt = cell_frame(cell, vec3(rain_slope.x, 0.0, rain_slope.y)).xz;
 	vec2 offset = p.xz - tilt * max(0.0, 1.2 - p.y);
 	float shaft = max(length(offset) - 1.37 - 0.22 * billow, p.y - 1.25);

@@ -7,7 +7,11 @@ shader_type fog;
 void fog() {
     float range_m = length((UVW - vec3(0.5)) * SIZE);
     float edge = 1.0 - smoothstep(90.0, 111.0, range_m);
-    if (edge > 0.0) {
+    if (rain_field_enabled && range_m < rf_handoff_end()) {
+        float fresh_rain = rain_field_extinction(WORLD_POSITION);
+        DENSITY = fresh_rain * (1.0 - rf_handoff(range_m)) * exposed_rain(WORLD_POSITION)
+            * precipitation_exposure(WORLD_POSITION);
+    } else if (!rain_field_enabled && edge > 0.0) {
         float rain = local_rain(WORLD_POSITION);
         float band = rain_band_density(WORLD_POSITION);
         float far_density = 0.035 * rain * smoothstep(22.0, 43.0, range_m) * (0.02 + band * band);

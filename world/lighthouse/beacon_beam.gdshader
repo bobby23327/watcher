@@ -29,6 +29,7 @@ const vec3 SAMPLE_WEIGHTS = vec3(0.277778, 0.444444, 0.277778);
 const float END_FADE_START = 0.72;
 const float AIR_EXTINCTION_SQUALL = 0.0055;
 const float AIR_EXTINCTION_FAIR = 0.0022;
+const float RAIN_SCATTERING_LENGTH_M = 32.0;
 const vec2 LANTERN_PUPIL_TRANSITION_M = vec2(0.8, 2.4);
 const vec2 GLAZING_TRANSITION_M = vec2(1.2, 4.8);
 const float LANTERN_AIR_FRACTION = 0.38;
@@ -95,7 +96,8 @@ vec3 scattering(vec3 point, vec3 world, float forward) {
 	float bank = textureLod(water_vapor,parcel,0.0).r;
 	float wisps = textureLod(water_vapor,parcel*2.7+0.39,0.0).r;
 	float air = marine_fog_scale * mix(0.38,1.12,smoothstep(0.24,0.77,bank*0.74 + wisps*0.26));
-    float sheet = squall_sheet(world, local_rain(world));
+    float sheet = rain_field_enabled ? rain_field_extinction(world) * RAIN_SCATTERING_LENGTH_M
+        : squall_sheet(world, local_rain(world));
     if (sheet > 0.0) {
         const float G = 0.78;
         float hg = (1.0 - G * G) / pow(1.0 + G * G - 2.0 * G * forward, 1.5);
