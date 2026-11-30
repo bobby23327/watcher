@@ -161,6 +161,7 @@ public partial class PatrolPauseTest
         var vessel = Voyage.ChartPosition(Boat.GlobalPosition);
         var feet = Voyage.GlobalPlayerPosition;
         var velocity = Boat.LinearVelocity;
+        float leverDemand = Boat.LeverDemand, throttle = Boat.WakeInput.Throttle;
         await BeginRecovery();
         Require(RecoveryPrompt.IsVisibleInTree() && !string.IsNullOrWhiteSpace(RecoveryPrompt.Text),
             "The active recovery did not display a streaming status.");
@@ -172,7 +173,8 @@ public partial class PatrolPauseTest
             await CheckRecoveryFailure(coastPath);
         }
         finally { SetInputKey(Key.W, false); }
-        Require(Player.Piloting && Boat.Mooring == BoatMooring.Free && Boat.WakeInput.Throttle == 0,
+        Require(Player.Piloting && Boat.Mooring == BoatMooring.Free &&
+            Boat.LeverDemand == leverDemand && Boat.WakeInput.Throttle == throttle,
             "Recovering let the player operate the helm or changed the active voyage on failure.");
         Require(SameChartPosition(vessel, Voyage.ChartPosition(Boat.GlobalPosition)) && SameChartPosition(feet, Voyage.GlobalPlayerPosition) &&
             Boat.LinearVelocity.DistanceTo(velocity) <= SpeedToleranceMetersPerSecond,

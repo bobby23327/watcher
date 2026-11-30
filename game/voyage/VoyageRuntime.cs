@@ -37,7 +37,7 @@ internal sealed partial class VoyageRuntime : Node3D
     private bool _harbourFirst;
     private OffshoreVoyageOpening _offshoreOpening;
     private bool _playerActive;
-    private bool _waitingForShore;
+    private ApproachBlock _approachBlock;
     private string _notice = "";
     private float _noticeTime;
     private Vector2 _boatWind;
@@ -186,7 +186,7 @@ internal sealed partial class VoyageRuntime : Node3D
         ApplyPlayerControl();
     }
 
-    private void ApplyPlayerControl() => _player.SetControlled(_playerActive && _pending == null && !_waitingForShore);
+    private void ApplyPlayerControl() => _player.SetControlled(_playerActive && _pending == null && !_approachBlock.IsBlocked);
 
     public override void _Process(double seconds)
     {
@@ -209,13 +209,13 @@ internal sealed partial class VoyageRuntime : Node3D
             _boundary.RecordContact(playerGlobal, _player.GlobalPosition.Y + RiderContactHeight, BoundaryRiderContact, -Xz(_player.GetWallNormal()));
         var velocity = _player.Piloting ? _boat.VelocityXZ : Xz(_player.Velocity);
         StreamUnderWay(playerGlobal, playerGlobal + velocity * ForecastSeconds, delta);
-        bool blocked = IsApproachingUnloadedShore(playerGlobal, velocity, delta);
-        SetWaitingForShore(blocked);
+        var block = FindApproachBlock(velocity, delta);
+        SetApproachBlock(block);
         _buoys.Step(delta, _player.Lens.GlobalPosition, _boat, TiedBuoyId, BuoyMooringTension);
         StepOffshore(delta);
         _player.StepInteractions();
         StepBuoyMooring(delta);
-        AdvanceBoat(delta, blocked && _player.Piloting);
+        AdvanceBoat(delta, block.IsBlocked && _player.Piloting);
         PresentVoyage(playerGlobal, delta);
     }
 
@@ -242,7 +242,7 @@ internal sealed partial class VoyageRuntime : Node3D
         bool heldAtDeparture = _departureMotion.HasValue;
         if (!AdvancePlacement(delta)) return false;
         _player.StepInteractions();
-        if (_pending != null) SetPrompt(default);
+        if (_pending != null) SetPrompt();
         if (!heldAtDeparture)
             _boat.Step(delta, Vector2.Zero, nearby: false, holdPosition: _pending != null, walker: OnFootPlayer);
         _lastBoatVelocity = _boat.VelocityXZ;
@@ -267,24 +267,24 @@ internal sealed partial class VoyageRuntime : Node3D
         _voyageGulls.Rebase(shift);
     }
 
-    private bool IsApproachingUnloadedShore(Vector2 current, Vector2 velocity, float delta)
+    private ApproachBlock FindApproachBlock(Vector2 velocity, float delta)
     {
-        if (!CanEnterVoyage(current)) return true;
-        if (!_playerActive) return false;
-        if (_player.Piloting) return HullApproachesUnloadedShore(velocity, delta);
+        var position = _player.GlobalPosition;
+        var current = GeometryApproachBlock(position);
+        if (current.IsBlocked || !_playerActive) return current;
+        if (_player.Piloting) return FindHullApproachBlock(velocity, delta);
         Vector2 heading = velocity;
         if (heading.IsZeroApprox() && HasPatrolInput)
         {
             var axes = PatrolControls.ReadAxes();
             heading = Xz(_player.GlobalBasis * new Vector3(axes.X, 0f, axes.Y));
         }
-        if (heading.IsZeroApprox()) return !_station.CanApproach(_player.GlobalPosition);
+        if (heading.IsZeroApprox()) return StationApproachBlock(position);
         var advance = velocity * delta + heading.Normalized() * ShorePredictionMeters;
-        var target = _player.GlobalPosition + new Vector3(advance.X, 0, advance.Y);
-        return !CanEnterVoyage(current + advance) || !_station.CanApproach(target);
+        return ApproachBlockAt(position + new Vector3(advance.X, 0f, advance.Y));
     }
 
-    private bool HullApproachesUnloadedShore(Vector2 velocity, float delta)
+    private ApproachBlock FindHullApproachBlock(Vector2 velocity, float delta)
     {
         var pose = _boat.GlobalTransform;
         var deck = _boat.DeckProfile;
@@ -298,17 +298,29 @@ internal sealed partial class VoyageRuntime : Node3D
         };
         foreach (var local in edge)
         {
-            var point = moved * local;
-            if (!CanEnterVoyage(_frame.ChartPoint(Xz(point))) || !_station.CanApproach(point)) return true;
+            var block = ApproachBlockAt(moved * local);
+            if (block.IsBlocked) return block;
         }
-        return false;
+        // Holding the boat zeros its velocity, so the triggering prediction must survive the stop.
+        return velocity.IsZeroApprox() && _approachBlock.IsBlocked
+            ? ApproachBlockAt(_frame.LocalPosition(_approachBlock.Point)) : default;
     }
 
-    private void SetWaitingForShore(bool waiting)
+    private ApproachBlock ApproachBlockAt(Vector3 position)
     {
-        if (_waitingForShore == waiting) return;
-        _waitingForShore = waiting;
-        ApplyPlayerControl();
+        var block = GeometryApproachBlock(position);
+        return block.IsBlocked ? block : StationApproachBlock(position);
+    }
+
+    private ApproachBlock StationApproachBlock(Vector3 position) =>
+        _station.CanApproach(position) ? default :
+            new(ApproachState.Preparing, _frame.ChartPosition(position), "正在载入巡视区域…");
+
+    private void SetApproachBlock(ApproachBlock block)
+    {
+        bool wasBlocked = _approachBlock.IsBlocked;
+        _approachBlock = block;
+        if (wasBlocked != block.IsBlocked) ApplyPlayerControl();
     }
 
     private void AdvanceBoat(float delta, bool holdPosition)
@@ -398,7 +410,7 @@ internal sealed partial class VoyageRuntime : Node3D
         if (_playerActive) _stationDetail.Update(playerGlobal, _player.Piloting);
         PresentIslandBearing();
         _noticeTime = Mathf.Max(0f, _noticeTime - delta);
-        SetPrompt(playerGlobal);
+        SetPrompt();
     }
 
     private void SelectShelf(Vector2 playerGlobal)
@@ -422,26 +434,25 @@ internal sealed partial class VoyageRuntime : Node3D
         _boat.BearingReceiver.ShowBearing(target.Callsign, forward.AngleTo(offset), interference, seconds);
     }
 
-    private void SetPrompt(Vector2 playerGlobal)
+    private void SetPrompt()
     {
         var alignment = _player.Piloting ? HorizontalAlignment.Right : HorizontalAlignment.Center;
         if (_hint.HorizontalAlignment != alignment) _hint.HorizontalAlignment = alignment;
         string prompt = "";
-        if (HasPatrolInput) prompt = PatrolStatus(playerGlobal);
+        if (HasPatrolInput) prompt = PatrolStatus();
         else if (!_playerActive && _pending != null)
             prompt = _player.ShowButtonHints ? "正在准备安全泊位…  ·  Esc / Start 返回菜单" : "正在准备安全泊位…  ·  可返回菜单";
         if (_noticeTime > 0f && !_player.DebugInputBlocked) prompt = prompt.Length == 0 ? _notice : _notice + "\n" + prompt;
         if (_hint.Text != prompt) _hint.Text = prompt;
     }
 
-    private string PatrolStatus(Vector2 playerGlobal)
+    private string PatrolStatus()
     {
         if (_player.InspectingHooks) return "";
         if (_player.UsingHelmPanel) return _player.HelmPanelPrompt;
         if (_pending != null && _loadingSeconds < RestoreWarningSeconds) return "正在准备续航区域…";
-        if (_pending == null && !_waitingForShore) return BoatHookGuidance();
-        string status = _pending != null ? PlacementBlockReason() : GeometryBlockReason(playerGlobal);
-        if (string.IsNullOrWhiteSpace(status)) status = "正在准备前方区域…";
+        if (_pending == null && !_approachBlock.IsBlocked) return BoatHookGuidance();
+        string status = _pending != null ? PlacementBlockReason() : _approachBlock.Reason;
         if (!_player.InteractionRetryOffered) return status;
         return status + (_player.ShowButtonHints ? "  ·  E 重试  ·  Esc 打开菜单" : "  ·  可重试");
     }

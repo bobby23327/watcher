@@ -39,7 +39,7 @@ public sealed partial class FftSeaSpectrum
         NormalizeVariance(_shortSwellSeeds);
     }
 
-    private void AddBackgroundShortSwell(Vector4[] field, float clock, float fraction, float orbitGain)
+    private void AddBackgroundShortSwell(Vector4[] field, double clock, float fraction, float orbitGain)
     {
         if (fraction < 1f)
         {

@@ -4,7 +4,7 @@ using System.Collections.Generic;
 
 internal sealed partial class OceanHillSystem
 {
-    internal int ActiveEventCount(float waveSeconds)
+    internal int ActiveEventCount(double waveSeconds)
     {
         CheckClock(waveSeconds);
         int count = 0;
@@ -13,7 +13,7 @@ internal sealed partial class OceanHillSystem
         return count;
     }
 
-    internal OceanHillEvent[] CaptureEvents(float waveSeconds)
+    internal OceanHillEvent[] CaptureEvents(double waveSeconds)
     {
         int count = ActiveEventCount(waveSeconds);
         if (count == 0) return Array.Empty<OceanHillEvent>();
@@ -24,7 +24,7 @@ internal sealed partial class OceanHillSystem
         return result;
     }
 
-    internal int InjectTemporary(Vector2 chartCenter, OceanHillArchetype archetype, float waveSeconds, float lifetimeSeconds)
+    internal int InjectTemporary(Vector2 chartCenter, OceanHillArchetype archetype, double waveSeconds, float lifetimeSeconds)
     {
         CheckClock(waveSeconds);
         var active = CaptureEvents(waveSeconds);
@@ -33,7 +33,7 @@ internal sealed partial class OceanHillSystem
         occupied.Clear();
         foreach (var e in active) occupied[e.Slot] = true;
         int slot = occupied.IndexOf(false);
-        int id = EventId(chartCenter, archetype, waveSeconds, active);
+        int id = EventId(chartCenter, archetype, (float)waveSeconds, active);
         var entry = new OceanHillEvent(id, chartCenter, archetype, waveSeconds, lifetimeSeconds, slot, DriftAt(waveSeconds));
         entry.Validate();
         _events.RemoveAll(e => e.StartSeconds + e.LifetimeSeconds <= waveSeconds || e.StartSeconds >= waveSeconds && e.Slot == slot);
@@ -42,7 +42,7 @@ internal sealed partial class OceanHillSystem
         return id;
     }
 
-    internal void RestoreEvents(ReadOnlySpan<OceanHillEvent> events, float waveSeconds)
+    internal void RestoreEvents(ReadOnlySpan<OceanHillEvent> events, double waveSeconds)
     {
         CheckClock(waveSeconds);
         ValidateEvents(events, waveSeconds);
@@ -51,7 +51,7 @@ internal sealed partial class OceanHillSystem
         Republish(waveSeconds);
     }
 
-    internal static void ValidateEvents(ReadOnlySpan<OceanHillEvent> events, float seconds)
+    internal static void ValidateEvents(ReadOnlySpan<OceanHillEvent> events, double seconds)
     {
         if (events.Length > MaximumLocalEvents) throw new ArgumentOutOfRangeException(nameof(events));
         var ids = new HashSet<int>();
@@ -81,7 +81,7 @@ internal sealed partial class OceanHillSystem
         var result = Array.Empty<OceanHillEntity>();
         foreach (var e in _events)
         {
-            if (!e.Active((float)seconds)) continue;
+            if (!e.Active(seconds)) continue;
             if (result.Length == 0) result = new OceanHillEntity[MaximumLocalEvents];
             var random = new Random(e.Id);
             var shape = ConfigureShape(_config, DrawShape(e.Archetype, random));

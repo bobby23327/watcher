@@ -1,5 +1,6 @@
 using Godot;
 using System;
+using System.IO;
 using System.Threading.Tasks;
 
 public partial class OceanHillVoyageRestoreTest : AsyncSceneTest
@@ -7,6 +8,8 @@ public partial class OceanHillVoyageRestoreTest : AsyncSceneTest
     private static readonly Vector2 Site = new(4391.75f, -2807.5f);
     private static readonly Vector2 OriginShift = new(4096f, -2560f);
     private const float StartSeconds = 92.375f, LifetimeSeconds = 42f, SavedAge = 16.125f;
+    private const double LongEventBirth = 1_048_576.375 + 1d / 96d;
+    private const double BeforeNextFloatStep = 1d / 48d;
     private const float PositionTolerance = 0.001f;
 
     protected override Task RunTest()
@@ -25,6 +28,7 @@ public partial class OceanHillVoyageRestoreTest : AsyncSceneTest
         var saved = GrowHill(sea);
         float amplitude = CheckSavedField(station, sea, saved);
         CheckExpiration(sea, saved, originalSeed);
+        CheckLongClockSave(sea);
         station.Free();
         GD.Print($"Temporary chart hill restored at wave age {SavedAge} s, local contribution {amplitude:F3} m.");
         Quit();
@@ -80,6 +84,39 @@ public partial class OceanHillVoyageRestoreTest : AsyncSceneTest
         sea.RestoreVoyageWaveTime(StartSeconds + SavedAge);
         sea.RestoreVoyageHills(saved);
         Require(sea.CaptureVoyageHills() == saved, "Restoring the same voyage twice changed the edited profile or event.");
+    }
+
+    private static void CheckLongClockSave(Ocean sea)
+    {
+        double clock = LongEventBirth + BeforeNextFloatStep;
+        sea.RestoreVoyageWaveTime(LongEventBirth);
+        sea.InjectTemporaryHill(Site - OriginShift, OceanHillArchetype.Plateau, LifetimeSeconds);
+        sea.RestoreVoyageWaveTime(clock);
+        var hills = sea.CaptureVoyageHills() ?? throw new InvalidOperationException("The long-clock hill was not captured.");
+        Require(hills.Events.Length == 1 && hills.Events[0].StartSeconds == LongEventBirth,
+            "The long-clock hill rounded its saved birth time.");
+        var saved = RoundTripClockAndHills(sea.VoyageWaveTime, hills);
+        Require(saved.WaveSeconds == clock && saved.OceanHills == hills,
+            "The save must preserve subdivisions of the wave clock and hill birth time.");
+        sea.RestoreVoyageWaveTime(saved.WaveSeconds);
+        sea.RestoreVoyageHills(saved.OceanHills);
+        Require(sea.VoyageWaveTime == clock && sea.CaptureVoyageHills() == hills,
+            "The persisted long clock or its active hill changed on restoration.");
+    }
+
+    private static VoyageEnvironmentState RoundTripClockAndHills(double clock, VoyageHillState hills)
+    {
+        var chart = VoyageChart.Load();
+        var berth = chart.HomeBerth;
+        string path = ProjectSettings.GlobalizePath($"user://hill-clock-{Guid.NewGuid():N}.json");
+        var storage = new VoyageStorage(path, chart);
+        var environment = new VoyageEnvironmentState(0d, (int)WeatherPreset.SeaBreeze, WaveSeconds: clock, OceanHills: hills);
+        try
+        {
+            storage.Save(new(WatchCoastMigration.OnDock(berth), WatchCoastMigration.TiedBoat(berth), berth.Id, environment));
+            return storage.Load().Snapshot.Environment;
+        }
+        finally { File.Delete(path); }
     }
 
     private static void Require(bool condition, string message)

@@ -12,6 +12,7 @@ public partial class WatchVoyageBackupTest : WatchStartupTest
     private const double SaveMinute = 10 * MinutesPerHour;
     private const double HourTolerance = 0.1;
     private const string MissingBerth = "no_such_berth";
+    private const string IncompatibleArchivePattern = ".incompatible-*";
     private static readonly Vector3 BlockedLandingOffset = Vector3.Right * 4f;
     private string PrimaryPath => ProjectSettings.GlobalizePath(SavePath);
     private string BackupPath => PrimaryPath + ".bak";
@@ -35,9 +36,13 @@ public partial class WatchVoyageBackupTest : WatchStartupTest
             await CheckInvalidClock("playbackSeconds", 1e100);
             await CheckBlockedLanding();
             await CheckFormationResume();
-            GD.Print("F5 recovered the 08:00 backup after chart, wave, and playback rejection, and resumed an offshore wall during formation.");
+            GD.Print("F5 preserved the incompatible primary, recovered the 08:00 backup, and resumed an offshore wall during formation.");
         }
-        finally { await ClosePatrol(); }
+        finally
+        {
+            foreach (string archive in IncompatibleArchives()) File.Delete(archive);
+            await ClosePatrol();
+        }
         Quit();
     }
 
@@ -92,21 +97,30 @@ public partial class WatchVoyageBackupTest : WatchStartupTest
     private async Task CheckRepeatedRecovery()
     {
         WriteUnusablePrimary();
-        string originalBackup = File.ReadAllText(BackupPath);
+        byte[] originalPrimary = File.ReadAllBytes(PrimaryPath);
+        byte[] originalBackup = File.ReadAllBytes(BackupPath);
         await OpenFromStartup();
         await AwaitPlacement();
         RequireBackupClock();
         Require(Station.Clock.SetHour(SaveMinute / MinutesPerHour) == Error.Ok, "Cannot set the new save time.");
         Game.GetNode<Button>("%SaveVoyage").EmitSignal(Button.SignalName.Pressed);
         var saved = new VoyageStorage(SavePath).Load();
-        Require(saved.Snapshot.Environment.MinuteOfDay == SaveMinute, "The recovered patrol did not write the new clock.");
-        Require(File.ReadAllText(BackupPath) == originalBackup, "Saving rotated the unusable primary over the 08:00 backup.");
+        Require(saved.HasSnapshot, $"The recovered patrol did not leave a usable save. {saved.Detail}");
+        Require(saved.Status == VoyageLoadStatus.Loaded && saved.Snapshot.Environment.MinuteOfDay == SaveMinute,
+            $"The recovered patrol saved minute {saved.Snapshot.Environment.MinuteOfDay:R} from {saved.Source}, expected {SaveMinute}. {saved.Detail}");
+        Require(originalBackup.AsSpan().SequenceEqual(File.ReadAllBytes(BackupPath)), "Saving changed the 08:00 backup.");
+        var archives = IncompatibleArchives();
+        Require(archives.Length == 1 && originalPrimary.AsSpan().SequenceEqual(File.ReadAllBytes(archives[0])),
+            "Saving did not archive the original incompatible voyage byte for byte.");
 
         File.WriteAllText(PrimaryPath, "{");
         await OpenFromStartup();
         await AwaitPlacement();
         RequireBackupClock();
     }
+
+    private string[] IncompatibleArchives() => Directory.GetFiles(Path.GetDirectoryName(PrimaryPath),
+        Path.GetFileName(PrimaryPath) + IncompatibleArchivePattern);
 
     private void WriteUnusablePrimary()
     {

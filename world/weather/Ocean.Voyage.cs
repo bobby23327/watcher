@@ -18,6 +18,7 @@ public partial class Ocean
     private OffshoreFoam _offshoreFoam;
     private Func<Vector2, float> _voyageDepthAt;
     internal float VoyageWaveSeconds => WaveClock;
+    internal double VoyageWaveTime => _waveClock;
     internal Vector2 VoyageOriginOffset => _voyageOrigin;
     internal void SetVoyageHelm(bool piloting) => _voyageHelm = piloting;
 
@@ -199,9 +200,9 @@ public partial class Ocean
         return MeanDepthAt(engineXZ);
     }
 
-    internal static bool SupportsVoyageWaveTime(float seconds) => FftSea.SupportsClock(seconds);
+    internal static bool SupportsVoyageWaveTime(double seconds) => FftSea.SupportsClock(seconds);
 
-    internal void RestoreVoyageWaveTime(float seconds)
+    internal void RestoreVoyageWaveTime(double seconds)
     {
         RequireVoyage();
         if (!SupportsVoyageWaveTime(seconds))
@@ -209,11 +210,11 @@ public partial class Ocean
         ClearSpecialWaves();
         _waveClock = seconds;
         RefreshHills();
-        _localWaves.SeekVoyageClock(seconds);
-        _water.SetShaderParameter("wave_clock", seconds);
+        _localWaves.SeekVoyageClock(WaveClock);
+        _water.SetShaderParameter(SurfaceUniform.WaveClock, WaveClock);
         _foam.ResetVoyageHistory(seconds, _water);
         _offshoreFoam?.ResetHistory();
-        _fronts.UpdateFronts(null, seconds, _weatherBlend, _waveScale, _oceanFft, _water);
+        _fronts.UpdateFronts(null, WaveClock, _weatherBlend, _waveScale, _oceanFft, _water);
         UpdateDisplacementFields(0f, 0f, 0f);
         UpdateTide(0, seek: true);
         UpdateOffshoreFloatMaterials();
@@ -253,7 +254,7 @@ public partial class Ocean
         _voyageCoastVisuals = drawCoast;
         _surf.Visible = drawCoast;
         if (!drawCoast) _surf.SuspendCoastalEffects();
-        _foam.ResetVoyageHistory(WaveClock, _water);
+        _foam.ResetVoyageHistory(_waveClock, _water);
     }
 
     private void UpdateVoyageCoastSimulation(bool coastActive)

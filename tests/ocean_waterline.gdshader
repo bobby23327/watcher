@@ -68,7 +68,7 @@ vec4 pit_bank_probe(vec2 p) {
 vec4 fft_resolved_parity(vec2 position) {
 	float texel_height = 1.0 / float(textureSize(fft_sea_field, 0).y);
 	vec2 uv = vec2(position.x, mix(0.5 * texel_height, 0.5 - 0.5 * texel_height, position.y));
-	float weight = fft_snapshot_blend(wave_clock);
+	float weight = fft_snapshot_timing.x;
 	vec4 earlier = textureLod(fft_sea_field, uv, 0.0);
 	vec4 later = textureLod(fft_sea_field, uv + vec2(0.0, 0.5), 0.0);
 	vec4 diff = abs(textureLod(fft_resolved_surface, vec2(uv.x, 2.0 * uv.y), 0.0) - mix(earlier, later, weight));

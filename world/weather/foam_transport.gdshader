@@ -9,7 +9,7 @@ render_mode unshaded, blend_disabled;
 
 uniform sampler2D previous_foam : hint_default_transparent, repeat_disable, filter_linear;
 uniform float step_seconds = 0.0;
-uniform float previous_wave_clock = 0.0;
+uniform float previous_wave_offset_s = 0.0;
 uniform float calm = 0.0;
 
 const float BUBBLE_DECAY_PER_SECOND = 2.65;
@@ -77,8 +77,9 @@ vec2 along_rock(vec2 velocity, vec3 wall, float weight) {
 
 float rock_micro_source(vec2 p, float current_y, float earlier_orbit_y, float d, float near_wall, float cell_m) {
 	if (near_wall <= 0.0 || d < 0.0 || d >= 0.8 + 0.5 * cell_m) return 0.0;
-	float previous_y = earlier_orbit_y + particle_wave_surface(p, previous_wave_clock).x;
-	float rising_mps = (current_y - previous_y) / max(0.005, wave_clock - previous_wave_clock);
+	const float MINIMUM_RISE_INTERVAL_S = 0.005;
+	float previous_y = earlier_orbit_y + particle_wave_surface(p, wave_clock + previous_wave_offset_s).x;
+	float rising_mps = (current_y - previous_y) / max(MINIMUM_RISE_INTERVAL_S, -previous_wave_offset_s);
 	float covered = clamp((0.80 + 0.5 * cell_m - d) / cell_m, 0.0, 1.0);
 	return covered * near_wall * smoothstep(0.012, 0.22, rising_mps);
 }
@@ -87,7 +88,8 @@ vec3 advected_foam(vec2 p, FoamSurface surface, float cell_m, vec3 wall, out flo
 	vec3 previous_orbit;
 	vec2 ignored_gradient;
 	mat2 previous_mapping;
-	sample_swell_orbits_at(surface.source, surface.grid_span, previous_wave_clock, previous_orbit, ignored_gradient, previous_mapping);
+	sample_swell_orbits_at_offset(surface.source, surface.grid_span, previous_wave_offset_s,
+			previous_orbit, ignored_gradient, previous_mapping);
 	mat2 pullback = mat2(vec2(1.0, 0.0), vec2(0.0, 1.0));
 	float concentration = 1.0;
 	float area_now = determinant(surface.mapping);

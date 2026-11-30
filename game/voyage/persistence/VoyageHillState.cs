@@ -8,7 +8,7 @@ public readonly record struct VoyageHillEvent(
     [property: JsonRequired] float ChartX,
     [property: JsonRequired] float ChartZ,
     [property: JsonRequired] OceanHillArchetype Archetype,
-    [property: JsonRequired] float StartSeconds,
+    [property: JsonRequired] double StartSeconds,
     [property: JsonRequired] float LifetimeSeconds,
     [property: JsonRequired] int Slot,
     [property: JsonRequired] double BirthDrift)
@@ -39,7 +39,7 @@ public sealed record VoyageHillState(
 
     internal OceanHillEvent[] ToEvents() => Array.ConvertAll(Events, entry => entry.ToEvent());
 
-    internal void Validate(float waveSeconds)
+    internal void Validate(double waveSeconds)
     {
         if (Events == null || Events.Length > OceanHillSystem.MaximumLocalEvents ||
             (Events.Length == 0 && Settings == null && Swell == null))

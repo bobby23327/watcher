@@ -43,8 +43,8 @@ public partial class CoastalImpactGpuTiming : AsyncSceneTest
     {
         const int HalfCycle = 12;
         if (frame % HalfCycle == 0) atlas.Update((frame / HalfCycle) % 2 == 0 ? rising : falling);
-        float clock = (frame + 1) * Step;
-        water.SetShaderParameter("fft_sea_times", new Vector2(clock - Step, clock + Step));
+        double clock = (frame + 1) * (double)Step;
+        water.SetShaderParameter("fft_snapshot_timing", new Vector2(0.5f, 2 * Step));
         Readback();
         bool measured = frame >= Warmup;
         if (measured) Mark(BeginMark);

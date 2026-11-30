@@ -47,15 +47,15 @@ internal readonly record struct OceanHillEntity(Vector4 Data0, Vector4 Data1, Ve
 }
 
 public readonly record struct OceanHillEvent(int Id, Vector2 Center, OceanHillArchetype Archetype,
-    float StartSeconds, float LifetimeSeconds, int Slot, double BirthDrift)
+    double StartSeconds, float LifetimeSeconds, int Slot, double BirthDrift)
 {
     internal const float MinimumLifetimeSeconds = 14f, MaximumLifetimeSeconds = 3600f;
-    internal bool Active(float seconds) => seconds >= StartSeconds && seconds < StartSeconds + LifetimeSeconds;
+    internal bool Active(double seconds) => seconds >= StartSeconds && seconds < StartSeconds + LifetimeSeconds;
 
     internal void Validate()
     {
         if (Id <= 0 || Slot is < 0 or >= OceanHillSystem.MaximumLocalEvents || !Center.IsFinite() ||
-            !Enum.IsDefined(Archetype) || !float.IsFinite(StartSeconds) || StartSeconds < 0 || !double.IsFinite(BirthDrift) || BirthDrift < 0 ||
+            !Enum.IsDefined(Archetype) || !double.IsFinite(StartSeconds) || StartSeconds < 0 || !double.IsFinite(BirthDrift) || BirthDrift < 0 ||
             !float.IsFinite(LifetimeSeconds) || LifetimeSeconds is < MinimumLifetimeSeconds or > MaximumLifetimeSeconds)
             throw new ArgumentOutOfRangeException(nameof(OceanHillEvent));
     }

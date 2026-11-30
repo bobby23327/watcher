@@ -1,4 +1,3 @@
-using Godot;
 using System;
 
 public partial class FftSea
@@ -13,37 +12,36 @@ public partial class FftSea
     {
         // Round to near 12 Hz, but keep an integral number of interpolation segments in every cycle.
         private readonly double _segments = Math.Max(3, Math.Round((double)period * SnapshotHz));
-        private double Interval => period / _segments;
+        private double Interval => period == 0f ? 1d / SnapshotHz : period / _segments;
         internal float Period => period;
-        internal float Rate => period == 0f ? SnapshotHz : (float)(_segments / period);
+        internal float IntervalSeconds => (float)Interval;
+        internal float Rate => 1f / IntervalSeconds;
 
-        internal SnapshotTick LowerAt(float clock)
+        internal SnapshotTick LowerAt(double clock)
         {
-            if (period == 0f) return new(0d, Mathf.FloorToInt(clock * SnapshotHz));
-            double phase = (double)clock % period;
-            var lower = new SnapshotTick(clock - phase, (int)Math.Floor(phase / Interval));
+            var lower = period == 0f ? new SnapshotTick(0d, (int)Math.Floor(clock * SnapshotHz)) : CycleTickAt(clock);
             var upper = Next(lower);
-            // Published times are floats. Seeking an endpoint must pick its right-hand velocity at the seam, too.
-            return AbsoluteSeconds(upper) == clock && AbsoluteSeconds(lower) != clock ? upper : lower;
+            // If division rounded down at a boundary, seeking still takes the right-hand velocity.
+            return AbsoluteSeconds(upper) <= clock && AbsoluteSeconds(lower) < clock ? upper : lower;
+        }
+
+        private SnapshotTick CycleTickAt(double clock)
+        {
+            double phase = clock % period;
+            int index = (int)Math.Min(Math.Floor(phase / Interval), _segments - 1);
+            return new(clock - phase, index);
         }
 
         internal SnapshotTick Next(SnapshotTick tick) => period > 0f && tick.Index + 1 >= _segments
             ? new(tick.CycleStart + period, 0) : new(tick.CycleStart, tick.Index + 1);
 
-        internal float PhaseSeconds(SnapshotTick tick) => period == 0f
-            ? tick.Index / SnapshotHz : (float)(tick.Index * Interval);
+        internal double PhaseSeconds(SnapshotTick tick) => period == 0f ? tick.Index / (double)SnapshotHz : tick.Index * Interval;
+        internal double AbsoluteSeconds(SnapshotTick tick) => tick.CycleStart + PhaseSeconds(tick);
 
-        internal float AbsoluteSeconds(SnapshotTick tick) => period == 0f
-            ? tick.Index / SnapshotHz : (float)(tick.CycleStart + tick.Index * Interval);
+        internal double Elapsed(SnapshotTick earlier, SnapshotTick later) =>
+            Math.Max(0d, later.CycleStart - earlier.CycleStart + (later.Index - earlier.Index) * Interval);
 
-        internal float Elapsed(SnapshotTick earlier, SnapshotTick later) => period == 0f
-            ? Mathf.Max(0, later.Index - earlier.Index) / SnapshotHz
-            : (float)Math.Max(0d, later.CycleStart - earlier.CycleStart + (later.Index - earlier.Index) * Interval);
-
-        internal float Blend(float clock, SnapshotTick lower, Vector2 times)
-        {
-            if (period == 0f) return clock * SnapshotHz - lower.Index;
-            return times.Y > times.X ? Mathf.Clamp((clock - times.X) / (times.Y - times.X), 0f, 1f) : 0f;
-        }
+        internal float Blend(double clock, SnapshotTick lower) =>
+            (float)Math.Clamp((clock - AbsoluteSeconds(lower)) / Interval, 0d, 1d);
     }
 }

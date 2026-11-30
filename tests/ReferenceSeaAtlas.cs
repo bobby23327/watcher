@@ -17,7 +17,7 @@ internal sealed class ReferenceSeaAtlas
     internal sealed record Band(string name, float domain_m, float gain_m, double rms_height_m, double rms_slope,
         double rms_vertical_speed_mps, double? peak_shell_wavelength_m, double patch_rms_p10_m, double patch_rms_p90_m);
 
-    internal ReferenceSeaAtlas(ShaderMaterial water, float clock)
+    internal ReferenceSeaAtlas(ShaderMaterial water)
     {
         Texture = water.GetShaderParameter("fft_sea_field").As<Texture2D>();
         using var image = Texture.GetImage();
@@ -28,15 +28,16 @@ internal sealed class ReferenceSeaAtlas
         _values = MemoryMarshal.Cast<byte, Vector4>(image.GetData()).ToArray();
         var domain = water.GetShaderParameter("fft_domain_m").AsVector2();
         var gain = water.GetShaderParameter("fft_sea_gains").AsVector2();
-        var time = water.GetShaderParameter("fft_sea_times").AsVector2();
+        using var snapshotTiming = water.GetShaderParameter("fft_snapshot_timing");
+        var timing = snapshotTiming.AsVector2();
+        if (snapshotTiming.VariantType != Variant.Type.Vector2 || !timing.IsFinite() || timing.X is < 0f or > 1f || timing.Y <= 0f)
+            throw new InvalidOperationException("The shared FFT atlas requires a bounded blend and positive interval.");
         _domains = ReadDomains(water, domain);
         using var detailRms = water.GetShaderParameter("fft_detail_rms_m");
         var detail = detailRms.VariantType == Variant.Type.Vector2 ? detailRms.AsVector2() : -Vector2.One;
         _gains = [gain.X, gain.Y, detail.X < 0f ? 0.24f * gain.Y : detail.X, detail.Y < 0f ? 0.08f * gain.Y : detail.Y];
-        _seconds = time.Y - time.X;
-        if (_seconds <= 0 || clock < time.X - 0.001f || clock > time.Y + 0.001f)
-            throw new InvalidOperationException($"Wave clock {clock} is outside FFT endpoints {time}.");
-        _blend = Mathf.Clamp((clock - time.X) / _seconds, 0f, 1f);
+        _seconds = timing.Y;
+        _blend = timing.X;
     }
 
     private float[] ReadDomains(ShaderMaterial water, Vector2 domain)

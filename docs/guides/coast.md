@@ -35,7 +35,7 @@
 
 ### 航行外海的短浪与残泡
 
-浪钟内部以双精度累加，FFT、存档与 GPU 继续接收浮点秒数。岩岸浪击保留 30 Hz 的下一次采样时刻，补充测绘与回拨可以触发立即刷新。离开近岸效果范围时释放旧越浪和沿岸推力，水线效果按自己的范围更新。[海面时钟](../../world/weather/Ocean.cs) · [岸击采样](../../world/weather/shore_impact/CoastalImpactGpu.cs)
+FFT 选帧、频谱相位和航程存档使用双精度浪钟。CPU 发布当前快照的插值权重和两帧的间隔秒数，GPU 以当前浪相为基准计算附近时刻的浪面和速度。岩岸浪击的 30 Hz 调度也使用双精度，补充测绘与回拨可以触发立即刷新。离开近岸效果范围时释放旧越浪和沿岸推力，水线效果按自己的范围更新。[海面时钟](../../world/weather/Ocean.cs) · [快照时钟](../../world/weather/FftSea.SnapshotClock.cs) · [岸击采样](../../world/weather/shore_impact/CoastalImpactGpu.cs)
 
 外海方形浪使用无遮蔽透过系数，有局地挡浪场时按岸区采样。远岛浪、雷击与水柱查同一海图水深，水下散射和微粒用海图原点保持重定位前后的相位。[航行水面](../../world/weather/Ocean.Voyage.cs) · [航海连续性回归](../../tests/VoyageSeaContinuity.cs) · [水下回归](../../tests/UnderwaterOpticsRender.cs)
 
@@ -122,11 +122,11 @@ Forward+ 的主海面把当前波时的前后快照预混到 64×780 的 RGBA32F
 
 | 改动 | 用例 |
 | --- | --- |
-| FFT、风向、快照发布与水线 | 无图形运行 [FftSeaTransformTest](../../tests/FftSeaTransformTest.cs)、[FftSeaWeatherTest](../../tests/FftSeaWeatherTest.cs)、[FftSnapshotFailureTest](../../tests/FftSnapshotFailureTest.cs) 和 [FftForecastReplay](../../tests/FftForecastReplay.cs)。Forward+ 运行 [OceanWaterline](../../tests/OceanWaterline.cs)。 |
+| FFT、风向、快照发布与水线 | 无图形运行 [FftSeaTransformTest](../../tests/FftSeaTransformTest.cs)、[FftSeaWeatherTest](../../tests/FftSeaWeatherTest.cs)、[FftSnapshotFailureTest](../../tests/FftSnapshotFailureTest.cs) 和 [FftForecastReplay](../../tests/FftForecastReplay.cs)。[FftFourCascadeTest](../../tests/FftFourCascadeTest.cs) 检查长浪钟下的不同插值权重、波速与周期接缝。[OceanHillVoyageRestoreTest](../../tests/OceanHillVoyageRestoreTest.cs) 检查浪钟和临时水丘写盘后恢复。Forward+ 运行 [OceanWaterline](../../tests/OceanWaterline.cs) 和 [FftBandAtlasRenderTest](../../tests/FftBandAtlasRenderTest.cs)，核对当前及历史偏移的采样。 |
 | 包络、挡浪、特殊海况、岸物与静态遮挡 | [SwellShelterTest](../../tests/SwellShelterTest.cs) · [SpecialSeaIntegrationTest](../../tests/SpecialSeaIntegrationTest.cs) · [OffshoreFlotsamTest](../../tests/OffshoreFlotsamTest.cs) · [SeaSkyReflectionTest](../../tests/SeaSkyReflectionTest.cs)（`'--' occluders-only` 专测静态遮挡） |
 | 固定海上障碍和效果接入 | 无图形运行 [OffshoreObstacleTest](../../tests/OffshoreObstacleTest.cs)，检查碰撞水线、挡浪与拍岸独立启用、浮体过滤、墩间扫掠和原点迁移。 |
 | 破浪、上冲与贴岩泡膜 | Forward+ 运行 [BeachRunupReplay](../../tests/BeachRunupReplay.gd)、[PlungingCrownReplay](../../tests/PlungingCrownReplay.gd)、[RockLappingReplay](../../tests/RockLappingReplay.gd)、[CrestFrontTest](../../tests/CrestFrontTest.cs)。20× 真实时钟门禁见[卷浪连续性](../tasks/crest-continuity-2026-11-25.md)。 |
-| 岩岸浪击起落与接触 | Forward+ 运行 [ShoreImpactTest](../../tests/ShoreImpactTest.cs) 检查连续撞击历史、波钟重置和高低水位的落水时间。运行 [ShoreVolumeRender](../../tests/ShoreVolumeRender.gd) 检查根部接水、高宽比、水帘倾角、回落轨迹、退浪羽化、岩壁遮挡、余雾和液丝。运行 [ShoreRockFilmTest](../../tests/ShoreRockFilmTest.cs) 检查泡沫和波纹从落水点扩散。运行 [ShoreCrestHandoffTest](../../tests/ShoreCrestHandoffTest.cs) 验证三道浪竞争时的全分和半分辨率画面、折返和距离渐变。 |
+| 岩岸浪击起落与接触 | Forward+ 运行 [ShoreImpactTest](../../tests/ShoreImpactTest.cs) 检查连续撞击历史、长浪钟、无效插值参数、回拨与高低水位的落水时间。运行 [ShoreVolumeRender](../../tests/ShoreVolumeRender.gd) 检查根部接水、高宽比、水帘倾角、回落轨迹、退浪羽化、岩壁遮挡、余雾和液丝。运行 [ShoreRockFilmTest](../../tests/ShoreRockFilmTest.cs) 检查泡沫和波纹从落水点扩散。运行 [ShoreCrestHandoffTest](../../tests/ShoreCrestHandoffTest.cs) 验证三道浪竞争时的全分和半分辨率画面、折返和距离渐变。 |
 | 折射、焦散、潮池和离水 | Forward+ 运行 [SouthBayRefractionAB](../../tests/SouthBayRefractionAB.gd) 的 [海面光学配对测量](../tasks/ocean-optics.md#验证)、[ShallowCausticsTest](../../tests/ShallowCausticsTest.cs)、[TidePoolRendering](../../tests/TidePoolRendering.cs)、[WetLensRender](../../tests/WetLensRender.cs)。 |
 | 低太阳角水体吸收、云影及局部灯光 | Forward+ 运行 [SeaCloudShadowTest](../../tests/SeaCloudShadowTest.cs)，核对早晚水柱的吸收、云影对海面光照的影响，以及固定灯色时水深和海况对灯光散射颜色的影响。 |
 

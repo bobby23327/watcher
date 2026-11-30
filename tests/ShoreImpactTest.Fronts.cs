@@ -5,6 +5,8 @@ using System.Threading.Tasks;
 
 public partial class ShoreImpactTest
 {
+    private const double FftProbeClock = 1.5d / FftSea.SnapshotHz;
+    private const double CoincidentFloatEndpointClock = 1_048_576.375;
     private static readonly Vector2 FirstFrontContact = new(0, -16);
 
     private async Task CheckFftDomains()
@@ -18,11 +20,11 @@ public partial class ShoreImpactTest
             await CheckFftDomain(size);
         using var detail = FftBandAtlasRenderTest.ScaledDetailProfile(4f, 9f);
         await CheckFftDomain(FftSea.DefaultSwellDomain, detail);
+        await CheckFftDomain(FftSea.DefaultSwellDomain, detail, CoincidentFloatEndpointClock);
     }
 
-    private async Task CheckFftDomain(SwellDomainSize size, SeaWaveProfile profile = null)
+    private async Task CheckFftDomain(SwellDomainSize size, SeaWaveProfile profile = null, double clock = FftProbeClock)
     {
-        const float clock = 1.5f / FftSea.SnapshotHz;
         var sea = new FftSea { SwellDomain = size };
         Root.AddChild(sea);
         profile?.Configure(sea);
@@ -52,7 +54,7 @@ public partial class ShoreImpactTest
         return cells;
     }
 
-    private void VerifyFftWaterline(FftSea sea, CoastalImpactCell[] cells, float clock)
+    private void VerifyFftWaterline(FftSea sea, CoastalImpactCell[] cells, double clock)
     {
         const float ToleranceM = 0.002f;
         using var events = _field.Events.GetImage();
@@ -62,11 +64,11 @@ public partial class ShoreImpactTest
             var hit = events.GetPixelv(Texel(cell));
             float cpu = sea.SampleDisplacement(cell.Position, 0f).Y;
             float error = Mathf.Abs(hit.G - cpu);
-            Check(hit.R == clock && hit.B > 0f && error <= ToleranceM,
+            Check(hit.R == (float)clock && hit.B > 0f && error <= ToleranceM,
                 $"Coastal FFT domains {sea.ActiveDomainM} at {cell.Position} had CPU height {cpu:F6} m and contact {hit}.");
             maximum = Mathf.Max(maximum, error);
         }
-        GD.Print($"Coastal FFT domains {sea.ActiveDomainM}, short domains/peaks {sea.DetailScaleM}, " +
+        GD.Print($"Coastal FFT domains {sea.ActiveDomainM} at {clock:R}s, short domains/peaks {sea.DetailScaleM}, " +
             $"{cells.Length} CPU / GPU contact waterlines, max error {maximum:F6} m.");
     }
 

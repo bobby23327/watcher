@@ -110,7 +110,7 @@ public partial class Ocean
         if (_hillSystem == null) { StartHillSurface(); return; }
         var shape = HillShapeSettings.From(config);
         bool rebuild = shape != _hillShapeSettings;
-        if (rebuild) _hillSystem.Reconfigure(config, WaveClock);
+        if (rebuild) _hillSystem.Reconfigure(config, _waveClock);
         _hillShapeSettings = shape;
         RefreshHills(true);
         if (rebuild || previous.ViewMode != config.ViewMode || previous.WaveAmpScale != config.WaveAmpScale
@@ -126,7 +126,7 @@ public partial class Ocean
         _shoreQueryVersion++;
         _playerSurfaceCell = null;
         _offshoreFoam?.ResetHistory();
-        _foam.ResetVoyageHistory(WaveClock, _water);
+        _foam.ResetVoyageHistory(_waveClock, _water);
         _fronts.UpdateFronts(null, WaveClock, _weatherBlend, _waveScale, _oceanFft, _water,
             CrestFronts.ClockChange.Seek, TideLevel);
     }

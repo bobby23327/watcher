@@ -45,7 +45,7 @@ layout(push_constant, std430) uniform Forcing {
     vec4 shelter_domain;
     vec2 heading;
     vec2 fft_gains;
-    vec2 fft_times;
+    vec2 fft_snapshot_timing;
     vec2 packet_times;
     float clock;
     float special_strength;
@@ -60,6 +60,7 @@ layout(push_constant, std430) uniform Forcing {
 } sea;
 
 const int RETIRED = -1, BEACH = 0, ROCK = 1, PILE = 2, ISOLATED_ROCK = 3;
+const float CROSS_SEA_GRAVITY_MPS2 = 9.81;
 const float PACKET_CELL_M = 2.0;
 const float UPSTREAM_PROBE_M = 2.0;
 const vec2 CREST_GATE_M = vec2(0.16, 0.48);
@@ -112,7 +113,7 @@ float transmission(vec2 position) {
 }
 
 vec3 peak_orbit(vec4 mode, vec2 source, float offset_seconds) {
-    float phase = dot(mode.xy, source) + mode.z - sqrt(9.81 * length(mode.xy)) * offset_seconds;
+    float phase = dot(mode.xy, source) + mode.z - sqrt(CROSS_SEA_GRAVITY_MPS2 * length(mode.xy)) * offset_seconds;
     vec2 orbit = -normalize(mode.xy) * sin(phase);
     return vec3(orbit.x, cos(phase), orbit.y) * mode.w;
 }
@@ -123,22 +124,20 @@ vec3 orbit(vec2 source, int frame) {
     vec3 gains = fft_short_gains(sea.fft_gains.y, backwash.fft_detail_rms_m);
     if (any(greaterThan(gains, vec3(0.0))))
         chop = fft_wind_snapshot(fft_atlas, source, vec3(backwash.fft_domain_m.y, backwash.fft_detail_domain_m), gains, frame);
+    float offset_s = (float(frame) - sea.fft_snapshot_timing.x) * sea.fft_snapshot_timing.y;
     if (sea.primary.w > 0.0) {
-        float dt = sea.fft_times[frame] - sea.clock;
-        swell += peak_orbit(sea.primary, source, dt);
-        chop += peak_orbit(sea.crossing, source, dt) * directional_transmission(source, crossing_shelter, sea.crossing_blend);
+        swell += peak_orbit(sea.primary, source, offset_s);
+        chop += peak_orbit(sea.crossing, source, offset_s) * directional_transmission(source, crossing_shelter, sea.crossing_blend);
     }
     vec3 background = swell * transmission(source) + chop;
     int mask = abs(sea.signed_count) & 7;
     if (mask == 0) return background;
-    SeaWaveShape wave = special_sea_shape(wave_events, mask, sea.special_strength, source, sea.fft_times[frame]);
+    SeaWaveShape wave = special_sea_shape(wave_events, mask, sea.special_strength, source, sea.clock + offset_s);
     return background * wave.gain + wave.displacement;
 }
 
-vec2 height_and_rate(vec2 pair, vec2 times) {
-    float dt = max(times.y - times.x, 0.00001);
-    float t = clamp((sea.clock - times.x) / dt, 0.0, 1.0);
-    return vec2(mix(pair.x, pair.y, t), (pair.y - pair.x) / dt);
+vec2 height_and_rate(vec2 pair, vec2 timing) {
+    return vec2(mix(pair.x, pair.y, timing.x), (pair.y - pair.x) / timing.y);
 }
 
 vec2 packet_surface(vec2 p) {
@@ -147,15 +146,16 @@ vec2 packet_surface(vec2 p) {
     if (any(lessThan(grid, vec2(1))) || any(greaterThan(grid, vec2(size.x - 1.0)))) return vec2(0);
     vec2 uv = grid / size;
     vec2 pair = vec2(textureLod(packets, uv, 0.0).r, textureLod(packets, uv + vec2(0, 0.5), 0.0).r);
-    return height_and_rate(pair, sea.packet_times) * sea.packet_gain;
+    float interval = max(sea.packet_times.y - sea.packet_times.x, 0.00001);
+    float blend = clamp((sea.clock - sea.packet_times.x) / interval, 0.0, 1.0);
+    return height_and_rate(pair, vec2(blend, interval)) * sea.packet_gain;
 }
 
 vec2 coastal_surface(vec2 p, vec2 packet) {
-    float t = clamp((sea.clock - sea.fft_times.x) / (sea.fft_times.y - sea.fft_times.x), 0.0, 1.0);
     // A single parcel correction keeps the strike beside the visible displaced FFT crest.
-    vec2 source = p - mix(orbit(p, 0).xz, orbit(p, 1).xz, t) * sea.choppiness;
+    vec2 source = p - mix(orbit(p, 0).xz, orbit(p, 1).xz, sea.fft_snapshot_timing.x) * sea.choppiness;
     vec2 pair = vec2(orbit(source, 0).y, orbit(source, 1).y);
-    return height_and_rate(pair, sea.fft_times) + packet;
+    return height_and_rate(pair, sea.fft_snapshot_timing) + packet;
 }
 
 vec2 incident_exposure(Cell cell, vec2 upstream, out vec2 direction) {
@@ -188,7 +188,7 @@ float wind_wave_relief(vec2 p) {
     if (all(lessThanEqual(gains, vec3(0.0)))) return 0.0;
     vec3 domains = vec3(backwash.fft_domain_m.y, backwash.fft_detail_domain_m);
     vec2 samples = vec2(fft_wind_snapshot(fft_atlas, p, domains, gains, 0).y, fft_wind_snapshot(fft_atlas, p, domains, gains, 1).y);
-    return length(height_and_rate(samples, sea.fft_times) * vec2(1.0, 0.32));
+    return length(height_and_rate(samples, sea.fft_snapshot_timing) * vec2(1.0, 0.32));
 }
 
 float swell_impulse(Cell cell, vec2 surface, out IncomingWave incoming) {
@@ -199,7 +199,7 @@ float swell_impulse(Cell cell, vec2 surface, out IncomingWave incoming) {
     float crest_gate = mix(CREST_GATE_M.x, CREST_GATE_M.y, clamp(sea.fft_gains.x / INCIDENT_AMPLITUDE_M.y, 0.0, 1.0));
     if (surface.x < crest_gate || surface.y <= RISE_BAND_MPS.x || incident.y <= SHELTER_CUTOFF.x) return 0.0;
     vec2 snapshots = vec2(swell_snapshot(upstream, 0).y, swell_snapshot(upstream, 1).y);
-    vec2 wave = height_and_rate(snapshots, sea.fft_times) * sea.fft_gains.x;
+    vec2 wave = height_and_rate(snapshots, sea.fft_snapshot_timing) * sea.fft_gains.x;
     // Height and vertical velocity are in quadrature, so large incoming waves already carry strong energy on the rising face.
     float amplitude = length(wave * vec2(1.0, SWELL_RATE_TO_HEIGHT_S));
     if (sea.primary.w > 0.0) amplitude = length(vec3(amplitude, sea.primary.w, sea.crossing.w));

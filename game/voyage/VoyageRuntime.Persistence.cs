@@ -154,7 +154,7 @@ internal sealed partial class VoyageRuntime
         var story = continuation is { } time
             ? new VoyageStoryTimeState(time.Hour * IslandClock.MinutesPerHour, time.LunarPhase) : null;
         return new(clock.Hour * IslandClock.MinutesPerHour, (int)_station.Ocean.Preset,
-            clock.PlaybackSeconds, Sea.VoyageWaveSeconds, story, _station.Ocean.CaptureCloudWall(), Sea.CaptureVoyageHills());
+            clock.PlaybackSeconds, Sea.VoyageWaveTime, story, _station.Ocean.CaptureCloudWall(), Sea.CaptureVoyageHills());
     }
 
     internal void RecoverToBerth()
@@ -164,7 +164,7 @@ internal sealed partial class VoyageRuntime
 
     internal void RequestBerthFromMenu()
     {
-        _stream.Retry();
+        RetryVoyageGeometry();
         if (_pending == null)
         {
             _departureMotion = new(_boat.LinearVelocity, _boat.AngularVelocity, _boat.Freeze);
@@ -185,9 +185,12 @@ internal sealed partial class VoyageRuntime
 
     private string PlacementBlockReason()
     {
-        var target = PlacementFocus(_pending.Snapshot);
+        var snapshot = _pending.Snapshot;
+        var target = PlacementFocus(snapshot);
         if (!_station.CanApproach(target)) return "正在载入巡视区域…";
         string reason = GeometryBlockReason(_frame.ChartPoint(Xz(target)));
+        if (!string.IsNullOrWhiteSpace(reason)) return reason;
+        reason = _obstacleStreaming.BlockedReason(PlacementHullPoint(snapshot), requireVisual: false);
         return string.IsNullOrWhiteSpace(reason) ? "安全泊位的落脚处受阻" : reason;
     }
 
@@ -249,7 +252,7 @@ internal sealed partial class VoyageRuntime
         var focus = _frame.ChartPoint(Xz(target));
         RebaseNear(target);
         var feet = _frame.LocalPosition(chartTarget);
-        var hull = _frame.ChartPoint(Xz(FindBoatLanding(_pending.Snapshot.Boat).Origin));
+        var hull = PlacementHullPoint(_pending.Snapshot);
         StreamVoyageGeometry(focus, hull, WantsHorizon(focus, feet.Y));
         if (_station.CanApproach(feet) && RequiredVoyageGeometry(focus) && _obstacleStreaming.RequiredReady(hull, requireVisual: false))
         {
@@ -266,6 +269,9 @@ internal sealed partial class VoyageRuntime
         if (snapshot.Player.Driving) return FindBoatLanding(snapshot.Boat).Origin;
         return Local(snapshot.Player.Position);
     }
+
+    private Vector2 PlacementHullPoint(VoyageSnapshot snapshot) =>
+        _frame.ChartPoint(Xz(FindBoatLanding(snapshot.Boat).Origin));
 
     private void CompletePlacement()
     {
@@ -314,7 +320,7 @@ internal sealed partial class VoyageRuntime
         if (placement.Intent != PlacementIntent.Resume) _offshoreOpening?.Arrive(Xz(snapshot.Player.Position));
         _lastBerth = VoyageSnapshotValidation.RequireBerth(_chart, snapshot.LastSafeBerthId, "safe berth");
         _pending = null;
-        _waitingForShore = false;
+        _approachBlock = default;
         _loadingSeconds = 0f;
         ApplyPlayerControl();
         _submersion.CameraRelocated(_player.Lens);

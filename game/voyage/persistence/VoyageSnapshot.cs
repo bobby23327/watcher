@@ -98,7 +98,7 @@ public sealed record VoyageEnvironmentState(
     [property: JsonRequired] double MinuteOfDay,
     [property: JsonRequired] int WeatherPreset,
     double PlaybackSeconds = 0d,
-    float WaveSeconds = 0f,
+    double WaveSeconds = 0d,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] VoyageStoryTimeState? StoryTime = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] VoyageCloudWallState? CloudWall = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] VoyageHillState? OceanHills = null);

@@ -116,12 +116,25 @@ public partial class VoyageStreaming : Node3D
         CaptureMetrics(started);
     }
 
-    public bool CanEnter(Vector2 globalXz)
+    public bool CanEnter(Vector2 globalXz) => !TryGetBlockedTerrain(globalXz, out _);
+
+    internal string ApproachBlockReason(Vector2 globalXz) =>
+        TryGetBlockedTerrain(globalXz, out var coast) ? DescribeBlockage(coast, _coasts[coast].Terrain.Failure) : "";
+
+    private bool TryGetBlockedTerrain(Vector2 globalXz, out VoyageCoastDefinition blocked)
     {
         QuerySafety(globalXz, SafeApproachDistance);
+        blocked = null;
         foreach (var coast in _safety)
-            if (!_coasts[coast].Terrain.Available) return false;
-        return true;
+        {
+            var terrain = _coasts[coast].Terrain;
+            if (terrain.Available) continue;
+            blocked ??= coast;
+            if (terrain.Failure.Length == 0) continue;
+            blocked = coast;
+            return true;
+        }
+        return blocked != null;
     }
 
     public bool RequiredReady(Vector2 globalXz)
@@ -139,10 +152,13 @@ public partial class VoyageStreaming : Node3D
         {
             var slots = _coasts[coast];
             if (slots.IsReady) continue;
-            return slots.Failure.Length == 0 ? $"正在准备海岸 {coast.Id}…" : $"海岸资源加载失败 {slots.Failure}";
+            return DescribeBlockage(coast, slots.Failure);
         }
         return "";
     }
+
+    private static string DescribeBlockage(VoyageCoastDefinition coast, string failure) =>
+        failure.Length == 0 ? $"正在准备海岸 {coast.Id}…" : $"海岸资源加载失败 {failure}";
 
     public void Retry()
     {

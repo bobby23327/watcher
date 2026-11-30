@@ -204,33 +204,26 @@ public sealed partial class FftSeaSpectrum
         internal Vector4[] Samples { get; } = new Vector4[LayersPerTile * LayerSamples];
     }
 
-    public Vector4[] Snapshot(float seconds, float storm = 0.0f)
+    public Vector4[] Snapshot(double seconds, float storm = 0.0f)
     {
         var buffer = new SnapshotBuffer();
         WriteSnapshot(seconds, storm, null, buffer);
         return buffer.Samples;
     }
 
-    internal void WriteSnapshot(float seconds, float storm, IReadOnlyList<Vector4> seeds, SnapshotBuffer buffer, float swellFraction = 0f)
+    internal void WriteSnapshot(double seconds, float storm, IReadOnlyList<Vector4> seeds, SnapshotBuffer buffer, float swellFraction = 0f)
     {
-        if (!float.IsFinite(seconds))
+        if (!double.IsFinite(seconds))
             throw new ArgumentOutOfRangeException(nameof(seconds));
         ArgumentNullException.ThrowIfNull(buffer);
         if (seeds != null && seeds.Count != ModeCount)
             throw new ArgumentException("Snapshot seeds must cover the spectrum's modes.", nameof(seeds));
         float orbitGain = _detail?.OrbitGain ?? Mathf.Lerp(1, _localWindSea ? StormWindSeaOrbitGain : StormSwellOrbitGain, storm);
-        if (_repeatSeconds > 0f) seconds = Mathf.PosMod(seconds, _repeatSeconds);
+        if (_repeatSeconds > 0f) seconds = PhaseWithinPeriod(seconds, _repeatSeconds);
         // Modes excluded by this spectrum must have the same zero value as a fresh frequency grid.
         Array.Clear(buffer.Frequencies);
         if (_offshoreModes is null)
-        {
-            if (swellFraction < 1f)
-            {
-                WriteFrequencies(buffer.Frequencies, seconds, storm, orbitGain, seeds);
-                if (_detail.HasValue) ApplyDetailGroups(buffer, seconds, storm, seeds);
-            }
-            if (swellFraction > 0f) AddBackgroundShortSwell(buffer.Frequencies, seconds, swellFraction, orbitGain);
-        }
+            WriteWindFrequencies(buffer, seconds, storm, seeds, orbitGain, swellFraction);
         else
         {
             RequireStormWeight(storm);
@@ -245,7 +238,24 @@ public sealed partial class FftSeaSpectrum
         DuplicateFirstRows(buffer.Samples);
     }
 
-    private void WriteFrequencies(Vector4[] frequencies, float seconds, float storm, float orbitGain,
+    private void WriteWindFrequencies(SnapshotBuffer buffer, double seconds, float storm, IReadOnlyList<Vector4> seeds,
+        float orbitGain, float swellFraction)
+    {
+        if (swellFraction < 1f)
+        {
+            WriteFrequencies(buffer.Frequencies, seconds, storm, orbitGain, seeds);
+            if (_detail.HasValue) ApplyDetailGroups(buffer, seconds, storm, seeds);
+        }
+        if (swellFraction > 0f) AddBackgroundShortSwell(buffer.Frequencies, seconds, swellFraction, orbitGain);
+    }
+
+    private static double PhaseWithinPeriod(double seconds, double period)
+    {
+        double phase = seconds % period;
+        return phase < 0d ? phase + period : phase;
+    }
+
+    private void WriteFrequencies(Vector4[] frequencies, double seconds, float storm, float orbitGain,
         IReadOnlyList<Vector4> windSeeds)
     {
         float gain = InterpolationGain(storm, _commonPower);
@@ -257,7 +267,7 @@ public sealed partial class FftSeaSpectrum
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private void WriteFrequency(Vector4[] frequencies, int mode, float seconds, float orbitGain, Vector4 seedPair)
+    private void WriteFrequency(Vector4[] frequencies, int mode, double seconds, float orbitGain, Vector4 seedPair)
     {
         FrequencyPair(mode, seconds, orbitGain, seedPair, out var positive, out var negative);
         frequencies[_positive[mode]] = positive;
@@ -265,12 +275,11 @@ public sealed partial class FftSeaSpectrum
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private void FrequencyPair(int mode, float seconds, float orbitGain, Vector4 seedPair, out Vector4 positive, out Vector4 negative)
+    private void FrequencyPair(int mode, double seconds, float orbitGain, Vector4 seedPair, out Vector4 positive, out Vector4 negative)
     {
         var travel = _propagation[mode];
-        var phase = travel.Z * seconds;
-        var c = Mathf.Cos(phase);
-        var s = Mathf.Sin(phase);
+        var phase = UnitPhasor(travel.Z * seconds);
+        float c = phase.X, s = phase.Y;
         var realH = (seedPair.X + seedPair.Z) * c + (seedPair.Y + seedPair.W) * s;
         var imagH = (seedPair.Y - seedPair.W) * c + (seedPair.Z - seedPair.X) * s;
         // Horizontal compression sharpens the displaced crest while the measured height spectrum keeps its energy.
@@ -279,6 +288,13 @@ public sealed partial class FftSeaSpectrum
         // IFFT(H + iDx) yields two real fields together, while the second complex lane carries Dz.
         positive = new Vector4(realH * (1.0f - orbitX), imagH * (1.0f - orbitX), -orbitZ * imagH, orbitZ * realH);
         negative = new Vector4(realH * (1.0f + orbitX), -imagH * (1.0f + orbitX), -orbitZ * imagH, -orbitZ * realH);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector2 UnitPhasor(double radians)
+    {
+        var (sine, cosine) = Math.SinCos(radians);
+        return new((float)cosine, (float)sine);
     }
 
     private static void RequireStormWeight(float storm)

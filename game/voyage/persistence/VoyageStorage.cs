@@ -12,6 +12,7 @@ public sealed class VoyageStorage
     public const string DefaultPath = "user://voyage.json";
     private const int MaximumSaveBytes = 64 * 1024;
     private const int MaximumOffshoreSaveBytes = 256 * 1024;
+    private const string IncompatibleArchiveSuffix = ".incompatible-";
     private const VoyageCoastRevision WriteVersion = VoyageCoastRevision.WindowWatch;
     internal const int CloudWallSchemaVersion = 3;
     internal const int CloudWallFormationSchemaVersion = 4;
@@ -116,9 +117,9 @@ public sealed class VoyageStorage
 
     private VoyageLoadResult LoadCandidates()
     {
-        var primary = Read(VoyageSaveSource.Primary);
+        var primary = Read(VoyageSaveSource.Primary, out _);
         if (primary.HasSnapshot) return primary;
-        var backup = Read(VoyageSaveSource.Backup);
+        var backup = Read(VoyageSaveSource.Backup, out _);
         string detail = $"{primary.Detail} {backup.Detail}";
         if (backup.HasSnapshot)
             return new(VoyageLoadStatus.RecoveredBackup, backup.Source, backup.Version, detail, backup.Snapshot);
@@ -129,12 +130,11 @@ public sealed class VoyageStorage
     private void Write(VoyageSnapshot snapshot)
     {
         Directory.CreateDirectory(_directory);
-        string pending = _primaryPath + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        string pending = NewPendingPath();
         try
         {
             WritePending(pending, snapshot);
-            if (CanRotatePrimary()) File.Replace(pending, _primaryPath, BackupPath);
-            else File.Move(pending, _primaryPath, overwrite: true);
+            PublishSave(pending);
         }
         finally
         {
@@ -142,20 +142,68 @@ public sealed class VoyageStorage
         }
     }
 
-    private bool CanRotatePrimary()
+    private void PublishSave(string pending)
     {
         // Recheck both files under the same gate as replacement so an earlier load cannot authorize rotation.
-        var primary = Read(VoyageSaveSource.Primary);
+        var primary = Read(VoyageSaveSource.Primary, out var primaryBytes);
         if (primary.RequiresProtection)
             throw new VoyageProtectedSaveException(primary.Status, primary.Detail);
-        if (primary.Status == VoyageLoadStatus.Unavailable)
-            throw new IOException(primary.Detail);
-        if (!primary.HasSnapshot) return false;
-        var backup = Read(VoyageSaveSource.Backup);
-        if (backup.Status == VoyageLoadStatus.Unavailable)
-            throw new IOException(backup.Detail);
-        return !backup.RequiresProtection;
+        RequireReadable(primary);
+        if (primary.HasSnapshot)
+        {
+            var backup = Read(VoyageSaveSource.Backup, out var backupBytes);
+            RequireReadable(backup);
+            if (!backup.RequiresProtection)
+            {
+                ArchiveIfIncompatible(backup, backupBytes);
+                File.Replace(pending, _primaryPath, BackupPath);
+                return;
+            }
+        }
+        ArchiveIfIncompatible(primary, primaryBytes);
+        File.Move(pending, _primaryPath, overwrite: true);
     }
+
+    private static void RequireReadable(VoyageLoadResult candidate)
+    {
+        if (candidate.Status == VoyageLoadStatus.Unavailable) throw new IOException(candidate.Detail);
+    }
+
+    private void ArchiveIfIncompatible(VoyageLoadResult candidate, ReadOnlySpan<byte> bytes)
+    {
+        if (candidate.Status != VoyageLoadStatus.InvalidContent) return;
+        string archive = _primaryPath + IncompatibleArchiveSuffix + Convert.ToHexString(SHA256.HashData(bytes));
+        if (HasMatchingArchive(archive, bytes)) return;
+
+        // Publish a complete copy so a retry can reuse it after an interrupted save.
+        string pending = NewPendingPath();
+        try
+        {
+            using (var stream = new FileStream(pending, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            {
+                stream.Write(bytes);
+                stream.Flush(flushToDisk: true);
+            }
+            File.Move(pending, archive, overwrite: false);
+        }
+        finally
+        {
+            File.Delete(pending);
+        }
+    }
+
+    private static bool HasMatchingArchive(string path, ReadOnlySpan<byte> bytes)
+    {
+        try
+        {
+            if (!bytes.SequenceEqual(ReadBounded(path)))
+                throw new IOException($"The incompatible voyage archive '{path}' contains different bytes.");
+            return true;
+        }
+        catch (FileNotFoundException) { return false; }
+    }
+
+    private string NewPendingPath() => $"{_primaryPath}.{Guid.NewGuid():N}.tmp";
 
     private static void WritePending(string path, VoyageSnapshot snapshot)
     {
@@ -212,10 +260,15 @@ public sealed class VoyageStorage
         return forming ? CloudWallFormationSchemaVersion : CloudWallSchemaVersion;
     }
 
-    private VoyageLoadResult Read(VoyageSaveSource source)
+    private VoyageLoadResult Read(VoyageSaveSource source, out byte[] bytes)
     {
         long? version = null;
-        try { return ReadSnapshot(source, out version); }
+        bytes = [];
+        try
+        {
+            bytes = ReadBounded(PathFor(source));
+            return ReadSnapshot(source, bytes, out version);
+        }
         catch (FileNotFoundException) { return Result(source, VoyageLoadStatus.Missing, version, "No snapshot exists."); }
         catch (DirectoryNotFoundException) { return Result(source, VoyageLoadStatus.Missing, version, "No snapshot exists."); }
         catch (JsonException error) { return Result(source, VoyageLoadStatus.Invalid, version, error.Message); }
@@ -224,10 +277,9 @@ public sealed class VoyageStorage
         catch (UnauthorizedAccessException error) { return Result(source, VoyageLoadStatus.Unavailable, version, error.Message); }
     }
 
-    private VoyageLoadResult ReadSnapshot(VoyageSaveSource source, out long? version)
+    private VoyageLoadResult ReadSnapshot(VoyageSaveSource source, ReadOnlySpan<byte> bytes, out long? version)
     {
         version = null;
-        var bytes = ReadBounded(PathFor(source));
         bool oversized = bytes.Length > MaximumSaveBytes;
         int? schema;
         bool fromNewerVersion;
@@ -396,15 +448,18 @@ public sealed class VoyageStorage
 
     private static void ValidateEquipmentHeader(Envelope envelope)
     {
-        if (envelope.Snapshot.Boat.Equipment == null)
+        var snapshot = envelope.Snapshot;
+        if (snapshot.Boat.Equipment == null)
             throw new InvalidDataException("The equipment snapshot schema requires boat equipment data.");
-        if (envelope.Version != WriteVersion || envelope.HasHullMotion != (envelope.Snapshot.Boat.Motion != null) ||
-            envelope.HasOceanSwell != (envelope.Snapshot.Environment.OceanHills?.Swell != null) ||
-            envelope.EnvironmentSchema != EnvironmentSchema(envelope.Snapshot.Environment))
+        // The standalone equipment format stored weather outside a base header.
+        bool legacy = envelope.SchemaVersion == LegacyEquipmentSchemaVersion;
+        int? weatherSchema = legacy ? EnvironmentSchema(snapshot.Environment) : DescribeBase(snapshot).EnvironmentSchema;
+        if (envelope.Version != WriteVersion || envelope.HasHullMotion != (snapshot.Boat.Motion != null) ||
+            envelope.HasOceanSwell != (snapshot.Environment.OceanHills?.Swell != null) ||
+            envelope.EnvironmentSchema != weatherSchema)
             throw new InvalidDataException("The hull motion, offshore swell or weather does not match the equipment snapshot header.");
-        if (envelope.SchemaVersion is not (BoatEquipmentSchemaVersion or OffshoreSchemaVersion)) return;
-        if (envelope.HasJournal != (envelope.Snapshot.Journal != null) ||
-            envelope.HasDeckFeet != (envelope.Snapshot.Player.DeckFeet != null))
+        if (legacy) return;
+        if (envelope.HasJournal != (snapshot.Journal != null) || envelope.HasDeckFeet != (snapshot.Player.DeckFeet != null))
             throw new InvalidDataException("The investigation or deck feet do not match the equipment snapshot header.");
         ValidateBaseHeader(envelope, "equipment");
     }

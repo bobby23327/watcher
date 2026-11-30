@@ -61,7 +61,7 @@ public partial class FftBandAtlasRenderTest
             throw new InvalidOperationException($"FFT band {band + 2} disagrees with its period or its spatial filter.");
         using var water = new ShaderMaterial { Shader = GD.Load<Shader>("res://world/weather/ocean.gdshader") };
         sea.BindTo(water);
-        var measured = new ReferenceSeaAtlas(water, TestClock).Analyze(band + 2);
+        var measured = new ReferenceSeaAtlas(water).Analyze(band + 2);
         if (measured.domain_m != AuthoredScale[band] || measured.peak_shell_wavelength_m is not > 0.0)
             throw new InvalidOperationException($"The measured short-wave spectrum has the wrong domain or peak: {measured}.");
         GD.Print($"Authored FFT {measured.name}: independently measured dominant wavelength {measured.peak_shell_wavelength_m:F3} m, " +

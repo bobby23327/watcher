@@ -11,7 +11,7 @@ public partial class Surf : MultiMeshInstance3D
     private const double SoundProbeRealtimeSeconds = 0.075;
     // The longest falling sheet and its landing mist finish within this many seconds of wave time.
     private const float HistoryDrainSeconds = 10f;
-    private float _lastPossibleStrike = float.NegativeInfinity;
+    private double _lastPossibleStrike = double.NegativeInfinity;
     private double _soundProbeAge;
 
     private SprayResolution _resolution = SprayResolution.Full;
@@ -135,20 +135,21 @@ public partial class Surf : MultiMeshInstance3D
     }
     internal void BindRockWaterlines(RockWaterlineField rock) => _draw?.BindRockWaterlines(rock);
 
-    private bool ObserveShore(float clock, FftSea fft, WaveParticles packets)
+    private bool ObserveShore(double clock, FftSea fft, WaveParticles packets)
     {
-        if (clock < _lastPossibleStrike) _lastPossibleStrike = float.NegativeInfinity;
+        if (clock < _lastPossibleStrike) _lastPossibleStrike = double.NegativeInfinity;
         if (packets.CanDisplaceSurface || fft.Events.Mask != 0 || fft.PublishedCrestBound() >= MinimumRockContactM)
             _lastPossibleStrike = clock;
         return clock - _lastPossibleStrike <= HistoryDrainSeconds;
     }
 
-    internal void Advance(float clock, Vector2 heading, Vector2 weather, ShaderMaterial water, FftSea fft,
+    internal void Advance(double waveClock, Vector2 heading, Vector2 weather, ShaderMaterial water, FftSea fft,
         WaveParticles packets, float rise, float tide, double realSeconds, Camera3D observer)
     {
         var bed = packets.Bed;
-        bool awake = _impacts != null && ObserveShore(clock, fft, packets);
-        _impacts?.Advance(clock, heading, awake, water, tide);
+        bool awake = _impacts != null && ObserveShore(waveClock, fft, packets);
+        _impacts?.Advance(waveClock, heading, awake, water, tide);
+        float clock = (float)waveClock;
         _air?.Update(clock, GlobalTransform);
         float fogLength = _draw == null ? 0 : SelectMistRenderer(observer);
         _draw?.BindSurface(fft, bed, water, rise);

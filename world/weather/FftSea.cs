@@ -72,6 +72,8 @@ public partial class FftSea : Node
     {
         if (_spectra != null) throw new InvalidOperationException("Configure the spectral sea before setting up its grids.");
         if (!float.IsFinite(repeatSeconds) || repeatSeconds < 0f) throw new ArgumentOutOfRangeException(nameof(repeatSeconds));
+        var clock = new SnapshotClock(repeatSeconds);
+        if (!float.IsFinite(clock.Rate)) throw new ArgumentOutOfRangeException(nameof(repeatSeconds), "The snapshot interval is too short.");
         if (!backgroundShortSwellRms.IsFinite() || backgroundShortSwellRms != backgroundShortSwellRms.Abs())
             throw new ArgumentOutOfRangeException(nameof(backgroundShortSwellRms));
         chop.Validate();
@@ -80,7 +82,7 @@ public partial class FftSea : Node
         _chopSettings = chop;
         _rippleSettings = ripple;
         _stillAirShortRms = backgroundShortSwellRms;
-        _snapshotClock = new(repeatSeconds);
+        _snapshotClock = clock;
     }
 
     internal void SetBandContributions(Vector4 gains, Vector2? horizontalOrbitScale = null)
@@ -98,14 +100,13 @@ public partial class FftSea : Node
     private static class Uniform
     {
         internal static readonly StringName FftField = "fft_sea_field";
-        internal static readonly StringName FftTimes = "fft_sea_times";
+        internal static readonly StringName SnapshotInterpolation = "fft_snapshot_timing";
         internal static readonly StringName FftGains = "fft_sea_gains";
         internal static readonly StringName BandContributions = "fft_band_contributions";
         internal static readonly StringName DisplacementBound = "fft_displacement_bound";
         internal static readonly StringName Domain = "fft_domain_m";
         internal static readonly StringName DetailScale = "fft_detail_scale_m";
         internal static readonly StringName DetailRms = "fft_detail_rms_m";
-        internal static readonly StringName CrossSeaClock = "cross_sea_clock";
         internal static readonly StringName CrossSeaPrimary = "cross_sea_primary";
         internal static readonly StringName CrossSeaSecondary = "cross_sea_secondary";
         internal static readonly StringName CrossShelterBlend = "cross_shelter_blend";
@@ -120,6 +121,7 @@ public partial class FftSea : Node
 
     private const int AtlasTiles = 2 * CascadeCount;
     private const int InterpolationAndForecastSlots = 3;
+    private const int MaximumLowerTick = int.MaxValue - (InterpolationAndForecastSlots - 1);
     private const int AtlasRows = FftSeaSpectrum.LayerRows * FftSeaSpectrum.LayersPerTile * AtlasTiles;
     private enum SnapshotTiming { Eager, OnPublication }
     private readonly byte[] _uploadPixels = new byte[Side * AtlasRows * sizeof(float) * 4];
@@ -150,7 +152,7 @@ public partial class FftSea : Node
         public Vector4[] Seeds { get; } = new Vector4[spectrum.ModeCount];
         public Vector3 SlopeMoment { get; private set; }
 
-        public void Schedule(float seconds, float storm, bool useSeeds, float swellFraction = 0f)
+        public void Schedule(double seconds, float storm, bool useSeeds, float swellFraction = 0f)
         {
             // Contributions are fixed for the lifetime of the grid. Disabled tiles start and remain empty.
             if (_componentGain.Y == 0f) return;
@@ -159,7 +161,7 @@ public partial class FftSea : Node
 
         public Vector4[] Samples => _buffer.Samples;
 
-        private void Calculate(float seconds, float storm, bool useSeeds, float swellFraction)
+        private void Calculate(double seconds, float storm, bool useSeeds, float swellFraction)
         {
             spectrum.WriteSnapshot(seconds, storm, useSeeds ? Seeds : null, _buffer, swellFraction);
             if (measureSlopes) SlopeMoment = OpticalSlopeMoment(Samples);
@@ -187,7 +189,7 @@ public partial class FftSea : Node
     private sealed class Frame
     {
         private bool _prepared, _liveWind;
-        private float _phaseSeconds;
+        private double _phaseSeconds;
         private Vector2 _shortSwellFractions;
         public SnapshotTick Tick { get; private set; }
         public Vector2 Weather { get; private set; }
@@ -202,7 +204,7 @@ public partial class FftSea : Node
                 Tiles[i] = new Tile(spectra[i], contributions[i], orbit, i == FirstWindTile || i == FirstWindTile + 1);
         }
 
-        public void Prepare(SnapshotTick tick, float phaseSeconds, Vector2 weather, Vector2 swellAxis, float swellPeak,
+        public void Prepare(SnapshotTick tick, double phaseSeconds, Vector2 weather, Vector2 swellAxis, float swellPeak,
             bool liveWind, Vector2 shortSwellFractions, SnapshotTiming timing)
         {
             Tick = tick;
@@ -241,14 +243,20 @@ public partial class FftSea : Node
     private ImageTexture _atlas;
     internal ImageTexture PublishedAtlas => _atlas
         ?? throw new InvalidOperationException("The FFT sea has no published atlas.");
-    internal Vector2 PublishedAtlasTimes => _times;
+    internal Vector2 PublishedTiming
+    {
+        get
+        {
+            RequirePublishedPair();
+            return new(_mix, _snapshotClock.IntervalSeconds);
+        }
+    }
     internal ulong AtlasRevision { get; private set; }
-    private Vector2 _times = Vector2.Zero;
     private float _mix = 0.0f;
     private Vector2 _spectralWeather;
-    private float _forcingClock;
+    private double _forcingClock;
     private Vector2 _forcingTarget;
-    private float _secondsPerWaveSecond;
+    private double _secondsPerWaveSecond;
     private float _previousCalm;
     internal Vector2 BandWeather => _spectralWeather;
     internal float IncomingSwellRmsMeters => _swell.RmsAt(0f);
@@ -385,7 +393,7 @@ public partial class FftSea : Node
         if (_windSpeed > 0) _windHeading = velocity.Normalized();
     }
 
-    public void UpdateField(float clock, Vector2 weather, float waveScale)
+    public void UpdateField(double clock, Vector2 weather, float waveScale)
     {
         ValidateUpdate(clock, weather);
         if (!(float.IsFinite(waveScale) && waveScale >= 0.0f))
@@ -412,11 +420,11 @@ public partial class FftSea : Node
         _liveWind = false;
         UpdateShortSwell(weather.Y, 0f);
         PublishAt(clock, refresh);
-        Events.Advance(clock, weather.Y);
+        Events.Advance((float)clock, weather.Y);
         if (CrossSeaPreview.Blend > 0) CrossSeaPreview.Publish(clock, _gains.X * _bandContributions.X, weather.Y);
     }
 
-    public float AdvanceField(float clock, float deltaSeconds, Vector2 weather, float stormScale, float deadCalmScale)
+    public float AdvanceField(double clock, float deltaSeconds, Vector2 weather, float stormScale, float deadCalmScale)
     {
         ValidateUpdate(clock, weather);
         if (!(float.IsFinite(deltaSeconds) && deltaSeconds >= 0.0f))
@@ -435,7 +443,7 @@ public partial class FftSea : Node
         _gains = SurfaceRms(stormScale).Lerp(FairRmsM * deadCalmScale, weather.Y);
         UpdateShortSwell(weather.Y, deltaSeconds);
         PublishAt(clock, discardForecast || resumeShortSwell);
-        Events.Advance(clock, weather.Y);
+        Events.Advance((float)clock, weather.Y);
         if (CrossSeaPreview.Requested || CrossSeaPreview.Blend > 0)
             CrossSeaPreview.Advance(clock, deltaSeconds, SwellHeading, _gains.X * _bandContributions.X, weather.Y);
         return RmsMeters.Length() / FairCombinedRmsM.Length();
@@ -477,7 +485,7 @@ public partial class FftSea : Node
     private static float WindVariance(float stormWeight, float scale) =>
         Mathf.Lerp(FairRmsM.Y * FairRmsM.Y, Mathf.Pow(StormRmsM.Y * scale, 2), stormWeight);
 
-    private void UpdateWeatherHistory(float clock, float elapsed, Vector2 weather, float stormScale)
+    private void UpdateWeatherHistory(double clock, float elapsed, Vector2 weather, float stormScale)
     {
         float storm = Mathf.SmoothStep(0.0f, 1.0f, weather.X);
         float chop = _windSpeed is float speed ? Mathf.SmoothStep(AirConditions.FairSpeed, AirConditions.GaleSpeed, speed) : storm;
@@ -509,17 +517,17 @@ public partial class FftSea : Node
         return target + (current - target) * persistence;
     }
 
-    private void SetForcing(float clock, Vector2 target, float elapsed)
+    private void SetForcing(double clock, Vector2 target, float elapsed)
     {
-        _secondsPerWaveSecond = clock > _forcingClock ? elapsed / (clock - _forcingClock) : 0.0f;
+        _secondsPerWaveSecond = clock > _forcingClock ? elapsed / (clock - _forcingClock) : 0d;
         _forcingClock = clock;
         _forcingTarget = target;
     }
 
-    internal static bool SupportsClock(float clock) =>
-        float.IsFinite(clock) && clock >= 0f && clock < int.MaxValue / SnapshotHz - 1f;
+    internal static bool SupportsClock(double clock) =>
+        double.IsFinite(clock) && clock >= 0d && clock * SnapshotHz < MaximumLowerTick + 1d;
 
-    private void ValidateUpdate(float clock, Vector2 weather)
+    private void ValidateUpdate(double clock, Vector2 weather)
     {
         RequirePublishedPair();
         if (!SupportsClock(clock))
@@ -528,14 +536,14 @@ public partial class FftSea : Node
             throw new InvalidOperationException("Weather weights must lie in [0, 1].");
     }
 
-    private void PublishAt(float clock, bool resetFrames)
+    private void PublishAt(double clock, bool resetFrames)
     {
         var tick = _snapshotClock.LowerAt(clock);
         if (resetFrames || tick != _lower.Tick)
             MoveTo(tick, resetFrames);
         else
             _skippedForecastLastAdvance = false;
-        _mix = _snapshotClock.Blend(clock, tick, _times);
+        _mix = _snapshotClock.Blend(clock, tick);
     }
 
     private void MoveTo(SnapshotTick tick, bool resetFrames)
@@ -603,7 +611,6 @@ public partial class FftSea : Node
             _uploadImage.SetData(Side, AtlasRows, false, Image.Format.Rgbaf, _uploadPixels);
             _atlas.Update(_uploadImage);
         }
-        _times = new Vector2(_snapshotClock.AbsoluteSeconds(_lower.Tick), _snapshotClock.AbsoluteSeconds(_upper.Tick));
         _future = Request(_snapshotClock.Next(_upper.Tick), forecast);
         _hasPublishedPair = true;
         AtlasRevision++;
@@ -618,10 +625,10 @@ public partial class FftSea : Node
 
     private Frame Request(SnapshotTick tick, SnapshotTiming timing = SnapshotTiming.Eager)
     {
-        float clockOffset = (_snapshotClock.AbsoluteSeconds(tick) - _forcingClock) * _secondsPerWaveSecond;
+        float clockOffset = (float)((_snapshotClock.AbsoluteSeconds(tick) - _forcingClock) * _secondsPerWaveSecond);
         float lead = Mathf.Max(0.0f, clockOffset);
         var weather = lead > 0.0f ? AdvanceBands(_spectralWeather, _forcingTarget, lead) : _spectralWeather;
-        float elapsed = _snapshotClock.Elapsed(_lastWindTick, tick) * _secondsPerWaveSecond;
+        float elapsed = (float)(_snapshotClock.Elapsed(_lastWindTick, tick) * _secondsPerWaveSecond);
         _lastWindTick = tick;
         // Reserving lower, upper and forecast in publication order keeps all three buffers distinct across a loop seam.
         var slot = _slots[_nextSlot] ??= new Frame(_spectra, _bandContributions, _horizontalOrbitScale);
@@ -693,9 +700,8 @@ public partial class FftSea : Node
         material.SetShaderParameter(Uniform.FftField, _atlas);
         material.SetShaderParameter(Uniform.Domain, ActiveDomainM);
         Events.BindTo(material);
-        material.SetShaderParameter(Uniform.FftTimes, _times);
+        material.SetShaderParameter(Uniform.SnapshotInterpolation, PublishedTiming);
         material.SetShaderParameter(Uniform.FftGains, CrossSeaPreview.Background(_gains));
-        material.SetShaderParameter(Uniform.CrossSeaClock, CrossSeaPreview.Clock);
         material.SetShaderParameter(Uniform.CrossSeaPrimary, CrossSeaPreview.Primary);
         material.SetShaderParameter(Uniform.CrossSeaSecondary, CrossSeaPreview.Crossing);
         material.SetShaderParameter(Uniform.CrossShelterBlend, CrossingShelter?.Blend ?? 1f);

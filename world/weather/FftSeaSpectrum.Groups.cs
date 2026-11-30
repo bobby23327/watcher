@@ -7,7 +7,7 @@ using System.Runtime.Intrinsics;
 
 public sealed partial class FftSeaSpectrum
 {
-    private void ApplyDetailGroups(SnapshotBuffer buffer, float time, float storm, IReadOnlyList<Vector4> seeds)
+    private void ApplyDetailGroups(SnapshotBuffer buffer, double time, float storm, IReadOnlyList<Vector4> seeds)
     {
         _groups.Deform(buffer.Frequencies, buffer.Spatial, time);
         if (_detail.Value.AdvectedNoiseFraction > 0f)
@@ -159,7 +159,7 @@ public sealed partial class FftSeaSpectrum
             }
         }
 
-        internal void Deform(Vector4[] spectrum, Vector4[] scratch, float time)
+        internal void Deform(Vector4[] spectrum, Vector4[] scratch, double time)
         {
             if (_settings.PhaseWarpFraction == 0f && _settings.GroupContrast == 0f) return;
             if (_settings.PhaseWarpFraction == 0f) spectrum.AsSpan().CopyTo(scratch);
@@ -168,16 +168,16 @@ public sealed partial class FftSeaSpectrum
             else Modulate(scratch, spectrum, time);
         }
 
-        private void Warp(Vector4[] source, Vector4[] result, float time)
+        private void Warp(Vector4[] source, Vector4[] result, double time)
         {
             Array.Clear(result);
             var input = MemoryMarshal.Cast<Vector4, Vector128<float>>(source.AsSpan());
             var output = MemoryMarshal.Cast<Vector4, Vector128<float>>(result.AsSpan());
-            float large = _offset - time * _longRate, small = _shortOffset - time * _shortRate;
+            double large = _offset - time * _longRate, small = _shortOffset - time * _shortRate;
             // Multiplying the two Jacobi–Anger expansions retains the mixed harmonics of one warped carrier.
             foreach (var band in _sidebands)
             {
-                var phase = Vector2.FromAngle(band.LongOrder * large + band.ShortOrder * small);
+                var phase = UnitPhasor(band.LongOrder * large + band.ShortOrder * small);
                 var imaginary = ImaginaryLanes(phase.Y);
                 var taps = CollectionsMarshal.AsSpan(band.Taps);
                 for (int i = 0; i < taps.Length; i++)
@@ -193,9 +193,9 @@ public sealed partial class FftSeaSpectrum
             }
         }
 
-        private void Modulate(Vector4[] source, Vector4[] result, float time)
+        private void Modulate(Vector4[] source, Vector4[] result, double time)
         {
-            var phasor = Vector2.FromAngle(-_offset - time * _envelopeRate) * (0.5f * _settings.GroupContrast);
+            var phasor = UnitPhasor(-_offset - time * _envelopeRate) * (0.5f * _settings.GroupContrast);
             var imaginary = ImaginaryLanes(phasor.Y);
             var input = MemoryMarshal.Cast<Vector4, Vector128<float>>(source.AsSpan());
             var output = MemoryMarshal.Cast<Vector4, Vector128<float>>(result.AsSpan());
@@ -217,7 +217,7 @@ public sealed partial class FftSeaSpectrum
 
         private static Vector128<float> ImaginaryLanes(float y) => Vector128.Create(-y, y, -y, y);
 
-        internal void AddNoise(Vector4[] target, float time, Vector2 headingMoment, float spectralRms) =>
+        internal void AddNoise(Vector4[] target, double time, Vector2 headingMoment, float spectralRms) =>
             _noise.Add(target, time, headingMoment, spectralRms * _settings.AdvectedNoiseFraction);
     }
 

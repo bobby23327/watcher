@@ -39,7 +39,7 @@ public sealed partial class FftSeaSpectrum
             }
         }
 
-        internal void Add(Vector4[] target, float time, Vector2 moment, float spectralRms)
+        internal void Add(Vector4[] target, double time, Vector2 moment, float spectralRms)
         {
             Span<Vector2> weights = stackalloc Vector2[DirectionCount];
             float total = 0f;
@@ -53,8 +53,8 @@ public sealed partial class FftSeaSpectrum
             foreach (var mode in _harmonics)
             {
                 var weightsAtMode = weights[mode.Group] * (_normalization[mode.Group] * gain * mode.Amplitude);
-                var value = weightsAtMode.X * Vector2.FromAngle(mode.ForwardPhase - time * mode.Rate)
-                    + weightsAtMode.Y * Vector2.FromAngle(mode.ReversePhase + time * mode.Rate);
+                var value = weightsAtMode.X * UnitPhasor(mode.ForwardPhase - time * mode.Rate)
+                    + weightsAtMode.Y * UnitPhasor(mode.ReversePhase + time * mode.Rate);
                 // A translating scalar rough-water texture adds height, independently of the horizontal orbit.
                 target[mode.Positive].X += value.X;
                 target[mode.Positive].Y += value.Y;

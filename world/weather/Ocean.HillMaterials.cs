@@ -124,7 +124,7 @@ public partial class Ocean
 
     private void PublishHillSnapshots()
     {
-        _hillSystem.Update(WaveClock);
+        _hillSystem.Update(_waveClock);
         _hillPreviousSlot = _hillSystem.Previous.Tick & 1;
         _hillLayer = OceanHillGpu.Layer(_hillSystem.Blend, _hillPreviousSlot);
         if (_hillGpu == null || !HillSurfaceActive) return;

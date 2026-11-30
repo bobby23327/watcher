@@ -21,7 +21,7 @@ public partial class FoamTransport : Node
         internal static readonly StringName CurrentHistory = "foam_history";
         internal static readonly StringName PreviousFoam = "previous_foam";
         internal static readonly StringName StepSeconds = "step_seconds";
-        internal static readonly StringName PreviousWaveClock = "previous_wave_clock";
+        internal static readonly StringName PreviousWaveOffset = "previous_wave_offset_s";
         internal static readonly StringName WaveClock = "wave_clock";
         internal static readonly StringName Squall = "squall";
         internal static readonly StringName Calm = "calm";
@@ -40,7 +40,7 @@ public partial class FoamTransport : Node
         "particle_wave_times",
         "particle_wave_gain",
         ..CrossSea.ShaderInputs, ..SpecialSea.ShaderInputs,
-        "fft_sea_times",
+        "fft_snapshot_timing",
         "fft_domain_m",
         "fft_detail_scale_m", "fft_detail_rms_m",
         "fft_swell_peak_m",
@@ -57,7 +57,7 @@ public partial class FoamTransport : Node
     private Godot.Collections.Array<ShaderMaterial> _passes = new();
     private int _latest = 0;
     private bool _historyValid = false;
-    private float _previousWaveClock = 0.0f;
+    private double _previousWaveClock;
     private Vector2 _whitecapHeading, _driftHeading;
     private Texture2D _events;
     private CoastalImpactFootprints _footprints;
@@ -180,11 +180,11 @@ public partial class FoamTransport : Node
         return field;
     }
 
-    public void UpdateTransport(float delta, float waveClock, Vector2 blend, ShaderMaterial water, float environmentRate = 1)
+    public void UpdateTransport(float delta, double waveClock, Vector2 blend, ShaderMaterial water, float environmentRate = 1)
     {
         if (_fields.Count != TargetCount)
             throw new InvalidOperationException("Set the ocean wind before updating foam.");
-        _wetReceivers?.Advance(waveClock);
+        _wetReceivers?.Advance((float)waveClock);
         _wetReceivers?.Reflections.UpdateSurfaceFrame(water);
         if (blend.Y >= 1.0f || _sea?.HillMacroOnly == true)
         {
@@ -197,7 +197,7 @@ public partial class FoamTransport : Node
         Publish(waveClock, Mathf.Min(delta, maxStep), blend, water);
     }
 
-    internal void ResetVoyageHistory(float clock, ShaderMaterial water)
+    internal void ResetVoyageHistory(double clock, ShaderMaterial water)
     {
         _previousWaveClock = clock;
         ClearHistory(water);
@@ -212,7 +212,7 @@ public partial class FoamTransport : Node
         _historyValid = false;
     }
 
-    private void Publish(float clock, float seconds, Vector2 blend, ShaderMaterial water)
+    private void Publish(double clock, float seconds, Vector2 blend, ShaderMaterial water)
     {
         int destination = (_latest + 1) % TargetCount;
         UpdatePass(destination, clock, seconds, blend, water);
@@ -237,7 +237,7 @@ public partial class FoamTransport : Node
         _wetReceivers?.Reflections.Publish(water);
     }
 
-    private void UpdatePass(int destination, float waveClock, float stepSeconds, Vector2 blend, ShaderMaterial water)
+    private void UpdatePass(int destination, double waveClock, float stepSeconds, Vector2 blend, ShaderMaterial water)
     {
         // A disabled pass must release its input before its old output becomes the next source.
         _passes[_latest].SetShaderParameter(Uniform.PreviousFoam, default(Variant));
@@ -245,8 +245,8 @@ public partial class FoamTransport : Node
         using Variant source = _historyValid ? _fields[_latest].GetTexture() : default(Variant);
         material.SetShaderParameter(Uniform.PreviousFoam, source);
         material.SetShaderParameter(Uniform.StepSeconds, stepSeconds);
-        material.SetShaderParameter(Uniform.PreviousWaveClock, _historyValid ? _previousWaveClock : waveClock);
-        material.SetShaderParameter(Uniform.WaveClock, waveClock);
+        material.SetShaderParameter(Uniform.PreviousWaveOffset, _historyValid ? (float)(_previousWaveClock - waveClock) : 0f);
+        material.SetShaderParameter(Uniform.WaveClock, (float)waveClock);
         material.SetShaderParameter(Uniform.Squall, blend.X);
         material.SetShaderParameter(Uniform.Calm, blend.Y);
         material.SetShaderParameter(Uniform.OceanWind, _whitecapHeading);

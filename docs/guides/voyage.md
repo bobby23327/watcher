@@ -97,9 +97,9 @@ Windows Voyage 发行回放在常规参数后加入 `budget-10ms quick-75 audit 
 
 装配和碰撞注册完成后才尝试落位。站在小艇甲板上保存时，版本 12 保存船体局部脚点和相对朝向，可同时保存艇姿、浮标系缆和调查记录。续玩用恢复后的艇姿转换脚点，再检查支撑和站立净空。旧档继续使用原海图脚点。原落点受阻时，在同一存档指定的安全泊位恢复天气预设、岛时、环境秒、浪钟和已提交的剧情时间。若安全泊位也受阻，继续等待落位，移开障碍后即可续玩。恢复完成后才可保存。[落位流程](../../game/voyage/VoyageRuntime.Persistence.cs) · [甲板回归](../../tests/WatchVoyageDeckTest.cs)
 
-保存时在同目录写入并刷盘，再原子替换主档。写入锁内重新校验当前主档，只有可恢复的主档才可轮换成备份。读档和备份选择共用浪钟的 FFT 索引上限及环境动画秒数范围。若从备份读回且主档仍失效，下一次保存保留备份。版本过新或版本号超出读取范围的文件会原样保留，主档受保护时提示后仍可关窗。[文件读写](../../game/voyage/persistence/VoyageStorage.cs)
+保存时在同目录写入并刷盘，再原子替换主档。写入锁内重新校验主档和将要轮换的备份。可恢复的主档可轮换成备份。从备份恢复且主档仍失效时，下一次保存保留备份。通过格式和结构校验但与当前航程内容不兼容的档案，在覆盖之前会将原始字节刷盘到同目录的 `<主档名>.incompatible-<SHA256>`。内容相同复用归档，归档失败则停止保存，主档和备份原样保留。未来版本和版本未知的超限主档继续受写入保护，提示后仍可关窗。读档和备份选择共用浪钟的 FFT 索引上限及环境动画秒数范围，浪钟按双精度秒数读写。[文件读写](../../game/voyage/persistence/VoyageStorage.cs) · [归档和失败回归](../../tests/VoyageStorageRecoveryTest.cs)
 
-第 13 版把发动机、雨刮、除雾、探照灯、舱底积水、燃油和油温与调查记录、甲板落脚位置、海上系泊一同保存。自由航行和锚泊保留船体姿态、线速度和角速度，续玩时油门回空挡。继续支持第 12 版甲板存档和第 10 版设备档、系泊档与早期调查档。缺少设备字段的旧档沿用默认设备状态。[快照与设备字段](../../game/voyage/persistence/VoyageSnapshot.cs)
+第 13 版把发动机、雨刮、除雾、探照灯、舱底积水、燃油和油温与调查记录、甲板落脚位置、海上系泊一同保存。第 13 至 15 版按嵌套航程版本读取云墙与环境时钟。自由航行和锚泊保留船体姿态、线速度和角速度，续玩时油门回空挡。继续支持第 12 版甲板存档和第 10 版设备档、系泊档与早期调查档。缺少设备字段的旧档沿用默认设备状态。[快照与设备字段](../../game/voyage/persistence/VoyageSnapshot.cs)
 
 ## 制作与装配
 
@@ -171,7 +171,7 @@ Windows Voyage 发行回放在常规参数后加入 `budget-10ms quick-75 audit 
 | --- | --- |
 | 近岸分区流送 | 海图以 512 米格登记靠岸内容。流送器结合当前与预测位置，按海岸边界距离在 **512 m 内预读、256 m 内装配、640 m 外释放**；近岸碰撞需完成一个物理步才算就绪。 |
 | 远景代理流送 | 远景每移动 256 米重选一次，最多选 12 个代理。每个渲染帧最多执行一次实例化、挂载批次或卸载，物理追帧共用该额度，近岸装配优先。 |
-| 巨构与礁体流送 | 障碍按实际占地接近距离选择 3,000 m 内的代理、600 m 内近景及船周 256 m 内的碎件。巨构逐帧创建近景网格扇区，保持已显示的代理，所有扇区就绪后完成切换。预读场景按当前需求保存。碰撞以当前和预测位置在 250 m 内启用，经过一物理步才确认。退远时带滞回，碰撞复用已创建的凸形。续玩检查落点所需的可见几何和碰撞。[障碍流送](../../world/voyage/obstacles/VoyageObstacleStreaming.cs) |
+| 巨构与礁体流送 | 障碍按实际占地接近距离选择 3,000 m 内的代理、600 m 内近景及船周 256 m 内的碎件。巨构逐帧创建近景网格扇区，保持已显示的代理，所有扇区就绪后完成切换。预读场景按当前需求保存。失败按资源路径记录，远景代理失败时保留已完成的近景，其他障碍继续流送。近景失败时在实际预测的步行或船体接近点暂缓通行，提示对应障碍并可按 E 重试。碰撞以当前和预测位置在 250 m 内启用，经过一物理步才确认。退远时带滞回，碰撞复用已创建的凸形。续玩检查落点所需的可见几何和碰撞，菜单回泊和交互重试均重新请求失败的海岸与障碍资源。[障碍流送](../../world/voyage/obstacles/VoyageObstacleStreaming.cs) · [失败和重试回归](../../tests/VoyageObstacleStreamingRecoveryTest.cs) |
 | 旧双岛分批挂载 | 独立的岩壁、巡检线、局部海床、桥体和设施子树按渲染帧挂入。全部近景批次完成并经过一个物理步后，才开放存档落位并切换远景代理。取消装配时释放已挂入的节点及剩余的离树分支。仍在后台读取的请求由场景树随后领回，碰撞在航区重新入树后也需等待一个物理步。 |
 | 近景资源 LRU 缓存 | 离开岸区后卸载碰撞和场景节点；LRU 最多保留 **6 个**最近卸载的近景 `PackedScene`（同一岛地形与设施分别计项），折返时按当时原点重实例化。Godot 管理底层共享贴图、网格依赖与实际显存释放。 |
 | 原点迁移与主岛暂停 | 玩家离局部原点超过 **1,024 米**时迁移物理坐标。主岛远离后暂停部分岸上活动，保留主站点场景与远处灯塔地标；离岸驾驶时暂停岸物物理，背对主岛出航时减少画面外的岸沫和飞沫更新。 |
@@ -211,6 +211,7 @@ New-Item -ItemType Directory -Force .godot/voyage-export | Out-Null
 & .\tools\godot.ps1 --headless --script res://tests/LaunchDeckDevicesTest.cs
 & .\tools\godot.ps1 --headless --script res://tests/GullDeckPerchTest.cs
 & .\tools\godot.ps1 --headless --script res://tests/VoyageStorageRecoveryTest.cs
+& .\tools\godot.ps1 --headless --fixed-fps 60 --script res://tests/VoyageObstacleStreamingRecoveryTest.cs
 & .\tools\godot.ps1 --headless --script res://tests/WatchCoastMigrationTest.cs
 & .\tools\godot.ps1 --headless --fixed-fps 60 --script res://tests/WatchSavedPatrolTest.cs
 & .\tools\godot.ps1 --headless --fixed-fps 60 --script res://tests/WatchVoyageBackupTest.cs

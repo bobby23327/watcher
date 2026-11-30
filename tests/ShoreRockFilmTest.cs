@@ -115,19 +115,20 @@ public partial class ShoreRockFilmTest : AsyncSceneTest
     private async Task CheckFrameTransport(Texture2D events)
     {
         const float frameSeconds = 1f / 120f;
+        const double firstClock = 16_777_216d, nextClock = firstClock + frameSeconds;
         SetupFoam(events);
-        _transport.UpdateTransport(frameSeconds, frameSeconds, Vector2.Zero, _water);
+        _transport.UpdateTransport(frameSeconds, firstClock, Vector2.Zero, _water);
         await DrawFrame();
         using var first = _water.GetShaderParameter("foam_history");
-        _transport.UpdateTransport(frameSeconds, 2f * frameSeconds, Vector2.Zero, _water);
+        _transport.UpdateTransport(frameSeconds, nextClock, Vector2.Zero, _water);
         await DrawFrame();
         using var next = _water.GetShaderParameter("foam_history");
         using var source = _water.GetShaderParameter("foam_previous");
-        _transport.UpdateTransport(0f, 2f * frameSeconds, Vector2.Zero, _water);
+        _transport.UpdateTransport(0f, nextClock, Vector2.Zero, _water);
         using var held = _water.GetShaderParameter("foam_history");
         if (first.AsGodotObject() == null || next.AsGodotObject() == first.AsGodotObject() ||
             first.AsGodotObject() != source.AsGodotObject() || next.AsGodotObject() != held.AsGodotObject())
-            throw new InvalidOperationException("Each advancing display frame must transport the previous deposit and hold it when paused.");
+            throw new InvalidOperationException("Foam must advance within one legacy float wave step and hold its history when paused.");
         _transport.QueueFree();
         await DrawFrame();
     }
@@ -195,7 +196,7 @@ public partial class ShoreRockFilmTest : AsyncSceneTest
             """;
         string code = FoamTransport.TransportShader.Code;
         _probe.Shader = new Shader { Code = code.Insert(code.LastIndexOf('}'), controls) };
-        _probe.SetShaderParameter("previous_wave_clock", 1.0f);
+        _probe.SetShaderParameter("previous_wave_offset_s", -0.5f);
         _probe.SetShaderParameter("foam_drift_heading", Vector2.Down);
         using var sample = await Probe(0.5f);
         var rising = sample.GetPixel(0, 0);
@@ -362,7 +363,7 @@ public partial class ShoreRockFilmTest : AsyncSceneTest
         _water.SetShaderParameter("coastal_bed", ImageTexture.CreateFromImage(bed));
         _water.SetShaderParameter("fft_sea_gains", Vector2.Right);
         _water.SetShaderParameter("fft_sea_field", BreakingSwell());
-        _water.SetShaderParameter("fft_sea_times", new Vector2(0, 1));
+        _water.SetShaderParameter("fft_snapshot_timing", Vector2.Down);
         _transport = new FoamTransport();
         Root.AddChild(_transport);
         _transport.Setup(Vector2.Right);

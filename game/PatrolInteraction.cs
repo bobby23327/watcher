@@ -4,7 +4,7 @@ using System.Collections.Generic;
 
 internal enum PatrolInteractionKind
 {
-    None, LeaveHelm, RetryPlacement, RetryShore, TakeHelm, Board, StepAshore,
+    None, LeaveHelm, RetryPlacement, RetryGeometry, TakeHelm, Board, StepAshore,
     PushDoor, Observe, Anchor, Tie, TuneBearing, OperateBench,
     TakeBoatHook, ReturnBoatHook, ReadBuoyLocker, ListenRadio, RecordRadio,
     OpenOffshoreCanister, RepairOffshoreHull,
@@ -36,7 +36,7 @@ internal readonly record struct PatrolInteractionChoice(PatrolInteractionKind Ki
 
     private Priority Rank => Kind switch
     {
-        PatrolInteractionKind.LeaveHelm or PatrolInteractionKind.RetryPlacement or PatrolInteractionKind.RetryShore => Priority.VoyageState,
+        PatrolInteractionKind.LeaveHelm or PatrolInteractionKind.RetryPlacement or PatrolInteractionKind.RetryGeometry => Priority.VoyageState,
         PatrolInteractionKind.Observe => Priority.Fallback,
         _ => Priority.Nearby,
     };
@@ -154,7 +154,7 @@ internal sealed class PatrolInteraction : IDisposable
     internal bool CarryingBoatHook => _voyage?.CarryingBoatHook == true;
     internal bool AllowsHandInput => _voyage == null || _voyage.AllowsHandInput;
     internal bool RetryOffered => _use.PressedSources == 0 &&
-        _use.Focus.Kind is PatrolInteractionKind.RetryPlacement or PatrolInteractionKind.RetryShore;
+        _use.Focus.Kind is PatrolInteractionKind.RetryPlacement or PatrolInteractionKind.RetryGeometry;
 
     internal bool HandleBoatHookUse(KeeperHand hand, bool pressed) => _voyage?.HandleBoatHookUse(hand, pressed) == true;
 
@@ -201,7 +201,7 @@ internal sealed class PatrolInteraction : IDisposable
     {
         var choice = binding.Focus;
         // The streamer can register collision after presenting a retry prompt and before receiving E.
-        if (choice.Kind == PatrolInteractionKind.RetryShore && !_voyage.CanRetryShore) choice = default;
+        if (choice.Kind == PatrolInteractionKind.RetryGeometry && !_voyage.CanRetryGeometry) choice = default;
         binding.Pending = choice;
         binding.SelectOnNextStep = !choice.Offered;
     }

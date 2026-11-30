@@ -2,6 +2,8 @@ using Godot;
 using System;
 using System.IO;
 using System.Linq;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json.Nodes;
 using System.Threading.Tasks;
 using Watcher.Domain.Investigation;
@@ -15,6 +17,8 @@ public partial class VoyageStorageRecoveryTest : AsyncSceneTest
     private const int UnsupportedVersion = 0;
     private const int OversizedTextLength = 65 * 1024;
     private const string Truncated = "{{\"version\":{0},\"snapshot\":{{";
+    private const string IncompatibleArchiveSuffix = ".incompatible-";
+    private const string MissingBerth = "missing_safe_berth";
     private VoyageChart _chart;
     private VoyageStorage _storage;
     private VoyageSnapshot _primary;
@@ -30,35 +34,50 @@ public partial class VoyageStorageRecoveryTest : AsyncSceneTest
         try
         {
             CreateFixtures();
-            CheckClockRanges();
-            CheckCloudWallStorage();
-            CheckHillStorage();
-            CheckHullMotionStorage();
-            CheckHillSwellStorage();
-            CheckJournalStorage();
-            CheckDeckStorage();
-            CheckBoatEquipmentStorage();
-            CheckOffshoreStorage();
-            CheckPropulsionStorage();
-            CheckMissingAndCorruptFiles();
-            CheckChartFailures();
-            CheckLockedFiles();
-            CheckVersions();
-            CheckOverflowingVersion("version");
-            CheckOverflowingVersion("schemaVersion");
-            CheckOversizedKnownVersions();
-            CheckOversizedUnknownVersion();
-            CheckInterruptedWrite();
-            CheckConcurrentSaves();
-            GD.Print("Voyage storage passed boat equipment, candidate selection, version guards, interrupted writes, and concurrent rotation.");
+            CheckSnapshotFormats();
+            CheckStorageFiles();
+            GD.Print("Voyage storage passed snapshot formats, candidate selection, incompatible archives, version guards, interrupted writes, and concurrent rotation.");
             Quit();
         }
         finally
         {
             File.Delete(_path);
             File.Delete(BackupPath);
+            DeleteIncompatibleArchives();
         }
         return Task.CompletedTask;
+    }
+
+    private void CheckSnapshotFormats()
+    {
+        CheckClockRanges();
+        CheckCloudWallStorage();
+        CheckHillStorage();
+        CheckHullMotionStorage();
+        CheckHillSwellStorage();
+        CheckJournalStorage();
+        CheckDeckStorage();
+        CheckBoatEquipmentStorage();
+        CheckOffshoreStorage();
+        CheckPropulsionStorage();
+    }
+
+    private void CheckStorageFiles()
+    {
+        CheckMissingAndCorruptFiles();
+        CheckChartFailures();
+        CheckIncompatiblePrimaryArchive();
+        CheckIncompatibleBackupArchive();
+        CheckArchiveObstruction(_path);
+        CheckArchiveObstruction(BackupPath);
+        CheckLockedFiles();
+        CheckVersions();
+        CheckOverflowingVersion("version");
+        CheckOverflowingVersion("schemaVersion");
+        CheckOversizedKnownVersions();
+        CheckOversizedUnknownVersion();
+        CheckInterruptedWrite();
+        CheckConcurrentSaves();
     }
 
     private void CreateFixtures()
@@ -134,11 +153,14 @@ public partial class VoyageStorageRecoveryTest : AsyncSceneTest
         envelope["unmapped"] = true;
         File.WriteAllText(_path, envelope.ToJsonString());
         RequireBackup("unmapped");
+        _storage.Save(_primary);
+        RequireOriginalFiles();
+        Require(IncompatibleArchives().Length == 0, "An unreadable snapshot was treated as an incompatible voyage.");
     }
 
     private void CheckChartFailures()
     {
-        CheckInvalidContent(state => state["lastSafeBerthId"] = "missing_safe_berth", "Unknown safe berth");
+        CheckInvalidContent(state => state["lastSafeBerthId"] = MissingBerth, "Unknown safe berth");
         CheckInvalidContent(state => state["boat"]["tiedBerthId"] = "missing_tied_berth", "Unknown tied berth");
         CheckInvalidContent(state => state["player"]["position"]["x"] = _chart.Bounds.End.X, "player position");
         CheckInvalidContent(state => state["boat"]["position"]["z"] = _chart.Bounds.Position.Y - 1f, "boat position");
@@ -167,6 +189,75 @@ public partial class VoyageStorageRecoveryTest : AsyncSceneTest
         var failure = _storage.Load();
         Require(failure.Status == VoyageLoadStatus.InvalidContent && failure.Version == CurrentVersion && failure.Detail.Contains(reason),
             $"Expected a chart rejection for {reason}.");
+    }
+
+    private void CheckIncompatiblePrimaryArchive()
+    {
+        RestoreFiles();
+        byte[] incompatible = WriteIncompatibleFile(_path);
+        RequireBackup("Unknown safe berth");
+        _storage.Save(_primary);
+        RequireOriginalFiles();
+        RequireIncompatibleArchive(incompatible);
+
+        File.WriteAllBytes(_path, incompatible);
+        _storage.Save(_primary);
+        RequireOriginalFiles();
+        RequireIncompatibleArchive(incompatible);
+        DeleteIncompatibleArchives();
+    }
+
+    private void CheckIncompatibleBackupArchive()
+    {
+        RestoreFiles();
+        byte[] incompatible = WriteIncompatibleFile(BackupPath);
+        _storage.Save(_backup);
+        Require(_storage.Load().Snapshot == _backup && File.ReadAllText(BackupPath) == _primaryJson,
+            "Saving did not rotate the valid primary over the incompatible backup.");
+        RequireIncompatibleArchive(incompatible);
+        DeleteIncompatibleArchives();
+    }
+
+    private void CheckArchiveObstruction(string path)
+    {
+        RestoreFiles();
+        byte[] incompatible = WriteIncompatibleFile(path);
+        var primary = File.ReadAllBytes(_path);
+        var backup = File.ReadAllBytes(BackupPath);
+        string archive = _path + IncompatibleArchiveSuffix + Convert.ToHexString(SHA256.HashData(incompatible));
+        const string ExistingArchive = "Different bytes at the intended archive path.";
+        File.WriteAllText(archive, ExistingArchive);
+        try
+        {
+            RequireThrows<IOException>(() => _storage.Save(_backup), "Saving proceeded without preserving the incompatible voyage.");
+            Require(primary.AsSpan().SequenceEqual(File.ReadAllBytes(_path)) && backup.AsSpan().SequenceEqual(File.ReadAllBytes(BackupPath)),
+                "An archive failure changed the primary or the backup.");
+            Require(File.ReadAllText(archive) == ExistingArchive, "An archive failure changed the existing archive.");
+        }
+        finally { File.Delete(archive); }
+    }
+
+    private byte[] WriteIncompatibleFile(string path)
+    {
+        var envelope = ParsePrimary();
+        envelope["snapshot"]["lastSafeBerthId"] = MissingBerth;
+        File.WriteAllText(path, envelope.ToJsonString() + System.Environment.NewLine,
+            new UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
+        return File.ReadAllBytes(path);
+    }
+
+    private void RequireIncompatibleArchive(byte[] incompatible)
+    {
+        var archives = IncompatibleArchives();
+        Require(archives.Length == 1 && incompatible.AsSpan().SequenceEqual(File.ReadAllBytes(archives[0])),
+            $"Expected one archive with the original incompatible bytes, found {archives.Length} archive(s).");
+    }
+
+    private string[] IncompatibleArchives() => Directory.GetFiles(Path.GetDirectoryName(_path), Path.GetFileName(_path) + IncompatibleArchiveSuffix + "*");
+
+    private void DeleteIncompatibleArchives()
+    {
+        foreach (string archive in IncompatibleArchives()) File.Delete(archive);
     }
 
     private void CheckLockedFiles()

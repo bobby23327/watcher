@@ -415,7 +415,7 @@ public partial class Ocean : MeshInstance3D, IEnvironmentPlayback, IDriftSea, IS
     private void AdvanceWaveClock(float elapsed)
     {
         double next = _waveClock + elapsed;
-        if (elapsed < 0f || !FftSea.SupportsClock((float)next))
+        if (elapsed < 0f || !FftSea.SupportsClock(next))
             throw new ArgumentOutOfRangeException(nameof(elapsed), "The step exceeds the supported wave clock.");
         _waveClock = next;
     }
@@ -444,9 +444,9 @@ public partial class Ocean : MeshInstance3D, IEnvironmentPlayback, IDriftSea, IS
         phase = MeasureUpdate(UpdateStage.OffshoreFoam, phase);
         if (_voyageCoastVisuals)
         {
-            _surf.Advance(WaveClock, _oceanFft.IncidentHeading, _weatherBlend, _water, _oceanFft,
+            _surf.Advance(_waveClock, _oceanFft.IncidentHeading, _weatherBlend, _water, _oceanFft,
                 _localWaves, OffshoreRiseMeters, TideLevel, realSeconds, observer);
-            _foam.UpdateTransport(delta, WaveClock, _weatherBlend, _water, EnvironmentRate);
+            _foam.UpdateTransport(delta, _waveClock, _weatherBlend, _water, EnvironmentRate);
         }
         phase = MeasureUpdate(UpdateStage.ShoreFoam, phase);
         var eye = observer?.GlobalPosition ?? Vector3.Zero;
@@ -562,9 +562,9 @@ public partial class Ocean : MeshInstance3D, IEnvironmentPlayback, IDriftSea, IS
 
     private long UpdateDisplacementFields(float frameSeconds, float environmentSeconds, float waveSeconds, long phase = 0)
     {
-        _waveScale = _oceanFft.AdvanceField(WaveClock, environmentSeconds, _weatherBlend, StormWaveScale, DeadCalmWaveScale);
+        _waveScale = _oceanFft.AdvanceField(_waveClock, environmentSeconds, _weatherBlend, StormWaveScale, DeadCalmWaveScale);
         if (_voyageEnabled) _oceanFft.BindSurfaceSlopeCovariance(_water);
-        _fftSurface?.Publish(WaveClock);
+        _fftSurface?.Publish();
         phase = MeasureUpdate(UpdateStage.SpectralField, phase);
         RefreshHills();
         ReadTide();

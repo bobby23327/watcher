@@ -11,6 +11,7 @@
   {"id":"kittiwake-dock-probe","phase":"logic","area":"sailing","arguments":["--headless","--audio-driver","Dummy","--fixed-fps","24","res://tests/voyage_route_replay.tscn","--","buoys-kittiwake","buoy-dock-probe"],"timeoutSeconds":190},
   {"id":"legacy-dock-probe","phase":"logic","area":"sailing","arguments":["--headless","--audio-driver","Dummy","--fixed-fps","24","res://tests/voyage_route_replay.tscn","--","buoys-legacy","buoy-dock-probe","squall"],"timeoutSeconds":190},
   {"id":"north-reach-collision-layout","phase":"logic","area":"sailing","arguments":["--headless","--fixed-fps","60","--script","res://tests/NorthReachObstaclesTest.cs"],"timeoutSeconds":240},
+  {"id":"north-reach-streaming-recovery","phase":"logic","area":"sailing","arguments":["--headless","--audio-driver","Dummy","--fixed-fps","60","--script","res://tests/VoyageObstacleStreamingRecoveryTest.cs"],"timeoutSeconds":150},
   {"id":"north-reach-compass","phase":"logic","area":"controls","arguments":["--headless","--fixed-fps","60","--script","res://tests/VoyageMagneticInstrumentsTest.cs"],"timeoutSeconds":240},
   {"id":"north-reach-lee-roll","phase":"logic","area":"sailing","arguments":["--headless","--fixed-fps","60","--script","res://tests/VoyageObstacleWaterTest.cs","--","boat-roll"],"timeoutSeconds":240},
   {"id":"StationSmoke","phase":"logic","area":"walking","arguments":["--headless","--audio-driver","Dummy","--fixed-fps","60","--script","res://tests/StationSmoke.cs"],"timeoutSeconds":150},

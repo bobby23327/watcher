@@ -2,6 +2,13 @@ using Godot;
 
 internal sealed partial class VoyageRuntime
 {
+    private enum ApproachState { Clear, Preparing, Retryable }
+
+    private readonly record struct ApproachBlock(ApproachState State, VoyagePosition Point, string Reason)
+    {
+        internal bool IsBlocked => State != ApproachState.Clear;
+    }
+
     private VoyageObstacleStreaming _obstacleStreaming;
     private VoyageObstacleEffects _obstacleEffects;
 
@@ -39,8 +46,23 @@ internal sealed partial class VoyageRuntime
     private string GeometryBlockReason(Vector2 chartPoint)
     {
         string coast = _stream.BlockedReason(chartPoint);
-        if (coast.Length != 0 || _obstacleStreaming.RequiredReady(chartPoint)) return coast;
-        return "正在准备外海障碍…";
+        return coast.Length != 0 ? coast : _obstacleStreaming.BlockedReason(chartPoint);
+    }
+
+    private ApproachBlock GeometryApproachBlock(Vector3 position)
+    {
+        var point = _frame.ChartPoint(Xz(position));
+        string coast = _stream.ApproachBlockReason(point);
+        if (coast.Length != 0) return new(ApproachState.Retryable, _frame.ChartPosition(position), coast);
+        if (!_obstacleStreaming.TryGetApproachBlockage(point, out var block)) return default;
+        return new(block.Failed ? ApproachState.Retryable : ApproachState.Preparing,
+            _frame.ChartPosition(position), block.Reason);
+    }
+
+    private void RetryVoyageGeometry()
+    {
+        _stream.Retry();
+        _obstacleStreaming.Retry();
     }
 
     private float SoundHullDepth(Vector2 engineXZ)
