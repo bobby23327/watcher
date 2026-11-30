@@ -1,14 +1,162 @@
 using Godot;
+using System;
 
-// Brass draw telescope. Raised with the holding hand's use key like the radio's PTT.
+public enum TelescopeFilter { Clear, Polarized }
+
+// Brass draw telescope. Raised with the holding hand's use key like the radio's PTT;
+// while raised, the wheel or d-pad turns the front ring between the clear and yellow polarizing glass.
 [GlobalClass]
 public partial class TelescopeItem : HandheldItem, IKeeperLensItem, IKeeperCarryPose, IKeeperItemInput
 {
+    private const float RaiseSeconds = .3f, RingTurnSeconds = .18f;
+    // Past this point the eyecap is inside the lens near plane; the eyepiece view stands in for the tube.
+    private const float SeatedAtEye = .72f;
+    private const uint WorldLayer = 1u, HeadLayer = 1u << 17;
+    // Matches build_tools.telescope(): the eyecap of the fully drawn tube sits this far above the grip.
+    private const float EyecapFromGrip = .152f, EyeRelief = .022f;
+    // Collapsed, each draw rests its collar on the tube below it; the eye draw rides inside the middle draw.
+    private const float DrawTubeTravel = .030f, EyeDrawTravel = .041f;
+    private const float BreathPitch = .0012f, RaiseArc = .04f;
+    // A third of a degree: the arm spring may trail the eye, but the reticle must not wander off the field.
+    private const float MaxAimDrift = .006f;
+    private static readonly Basis TubeAlongView = new(Vector3.Right, Vector3.Back, Vector3.Down);
+
     [Export(PropertyHint.Range, "1,12,0.1")] public float RaisedMagnification { get; set; } = 6;
 
-    public float Magnification => IsUsing ? RaisedMagnification : 1;
+    public float Magnification => 1 + (RaisedMagnification - 1) * Raise;
+    internal float Raise => Mathf.SmoothStep(0, 1, _raise);
+    internal TelescopeFilter Filter { get; private set; }
+    internal bool ViewVisible => _view.Visible;
 
-    Transform3D? IKeeperCarryPose.CarryPose(KeeperHand hand, Transform3D carry, KeeperHandMotion signal) => null;
+    private Node3D _frontRing, _drawTube, _eyeDraw;
+    private MeshInstance3D[] _meshes;
+    private TelescopeView _view;
+    private Camera3D _lens;
+    private Skeleton3D _rig;
+    private Ocean _sea;
+    private float _raise, _ring;
+    private uint _layers = WorldLayer;
 
-    bool IKeeperItemInput.ReceiveItemInput(InputEvent input, KeeperHand hand) => false;
+    public override void _Ready()
+    {
+        if (!float.IsFinite(RaisedMagnification) || RaisedMagnification < 1 || RaisedMagnification > 12)
+            throw new ArgumentOutOfRangeException(nameof(RaisedMagnification), RaisedMagnification, "Expected 1 to 12.");
+        _frontRing = GetNode<Node3D>("Model/FrontRing");
+        _drawTube = GetNode<Node3D>("Model/DrawTube");
+        _eyeDraw = GetNode<Node3D>("Model/EyeDraw");
+        var meshes = GetNode("Model").FindChildren("*", "MeshInstance3D", true, false);
+        _meshes = new MeshInstance3D[meshes.Count];
+        for (int i = 0; i < meshes.Count; i++) _meshes[i] = (MeshInstance3D)meshes[i];
+        _view = GetNode<TelescopeView>("View");
+        // Runs after KeeperBody (priority 1) so the reticle reads the tube where this frame's arm left it.
+        ProcessPriority = 2;
+        PoseModel();
+    }
+
+    public override void _Process(double elapsed)
+    {
+        float dt = (float)elapsed;
+        _raise = Mathf.MoveToward(_raise, IsUsing ? 1 : 0, dt / RaiseSeconds);
+        _ring = Mathf.MoveToward(_ring, (int)Filter, dt / RingTurnSeconds);
+        PoseModel();
+        PresentView();
+    }
+
+    public override void _ExitTree()
+    {
+        _raise = 0;
+        PoseModel();
+        _view.Conceal();
+    }
+
+    protected override void OnUseChanged(bool pressed)
+    {
+        if (!pressed) return;
+        var player = FindAncestor<PatrolPlayer>() ?? throw new InvalidOperationException("Only a keeper can raise the telescope.");
+        _lens = player.Lens;
+        _rig = FindAncestor<Skeleton3D>() ?? throw new InvalidOperationException("A raised telescope must be in a keeper's hand.");
+        // Scenes without a watch station have no tide to read, so their eyepiece omits the gauge.
+        _sea = (GetTree().CurrentScene as IslandVisit)?.Station?.Ocean?.Sea;
+    }
+
+    Transform3D? IKeeperCarryPose.CarryPose(KeeperHand hand, Transform3D carry, KeeperHandMotion signal)
+    {
+        if (_raise <= 0) return null;
+        float raise = Raise;
+        var palm = EyePose(signal.Breath) * Grip(hand);
+        var pose = carry.InterpolateWith(palm, raise);
+        // Swing out past the cheek rather than through it.
+        float side = hand == KeeperHand.Left ? -1 : 1;
+        pose.Origin += new Vector3(side * RaiseArc * 4 * raise * (1 - raise), 0, 0);
+        return pose;
+    }
+
+    // Rig-space pose with the eyecap just in front of the lens and the tube on its axis.
+    private Transform3D EyePose(float breath)
+    {
+        var toRig = _rig.GetGlobalTransformInterpolated().Orthonormalized().AffineInverse();
+        var sway = new Transform3D(new Basis(Vector3.Right, BreathPitch * breath), Vector3.Zero);
+        var seat = new Transform3D(TubeAlongView, new Vector3(0, 0, -(EyecapFromGrip + EyeRelief)));
+        return toRig * _lens.GetGlobalTransformInterpolated() * sway * seat;
+    }
+
+    bool IKeeperItemInput.ReceiveItemInput(InputEvent input, KeeperHand hand)
+    {
+        int step = RingStep(input);
+        if (step == 0 || !IsUsing) return false;
+        int count = Enum.GetValues<TelescopeFilter>().Length;
+        Filter = (TelescopeFilter)(((int)Filter + step + count) % count);
+        return true;
+    }
+
+    // Only presses turn the ring. A release must still reach the hand input that saw its press,
+    // or a d-pad swap pressed before raising would stay latched.
+    private static int RingStep(InputEvent input) => input switch
+    {
+        InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.WheelUp } => 1,
+        InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.WheelDown } => -1,
+        InputEventJoypadButton { Pressed: true, ButtonIndex: JoyButton.DpadUp } => 1,
+        InputEventJoypadButton { Pressed: true, ButtonIndex: JoyButton.DpadDown } => -1,
+        _ => 0,
+    };
+
+    private void PoseModel()
+    {
+        float raise = Raise, ring = Mathf.SmoothStep(0, 1, _ring);
+        _drawTube.Position = Vector3.Down * (DrawTubeTravel * (1 - raise));
+        _eyeDraw.Position = Vector3.Down * (EyeDrawTravel * (1 - raise));
+        // A quarter turn carries the amber pip from the side onto the index line.
+        _frontRing.Rotation = new Vector3(0, Mathf.Pi * .5f * ring, 0);
+        uint layers = raise > SeatedAtEye ? HeadLayer : WorldLayer;
+        if (layers == _layers) return;
+        _layers = layers;
+        foreach (var mesh in _meshes) mesh.Layers = layers;
+    }
+
+    private void PresentView()
+    {
+        if (_raise <= 0 || !IsInstanceValid(_lens))
+        {
+            _view.Conceal();
+            return;
+        }
+        float? tide = IsInstanceValid(_sea) ? _sea.TideLevel : null;
+        _view.Present(new(Raise, AimTangent(), _lens.Fov, Mathf.SmoothStep(0, 1, _ring), Filter, tide));
+    }
+
+    // Where the objective points, as a tangent offset from the lens axis (+X right, +Y down the screen).
+    private Vector2 AimTangent()
+    {
+        var aim = _lens.GlobalBasis.Transposed() * -GlobalBasis.Y.Normalized();
+        var across = new Vector2(aim.X, -aim.Y);
+        var tangent = aim.Z < -.01f ? across / -aim.Z : across.Normalized() * MaxAimDrift;
+        return tangent.LimitLength(MaxAimDrift);
+    }
+
+    private T FindAncestor<T>() where T : Node
+    {
+        for (var node = GetParent(); node != null; node = node.GetParent())
+            if (node is T match) return match;
+        return null;
+    }
 }
