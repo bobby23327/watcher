@@ -5,6 +5,12 @@ using System.Threading.Tasks;
 
 public partial class KeeperDeviceControlsTest
 {
+    private const float NeutralWristBendDegrees = 10f;
+    private const float ThrottleWristBendDegrees = 34f;
+    private const float ThrottleThumbTiltDegrees = 3f;
+    private const float ThrottlePalmDriftMeters = .008f;
+    private Marker3D ThrottleGripAnchor => Boat.GetNode<Marker3D>("Deck/Throttle/Travel/Grip");
+
     private void PanelKey(bool down)
     {
         using var key = new InputEventKey { PhysicalKeycode = Key.Space, Pressed = down };
@@ -185,7 +191,6 @@ public partial class KeeperDeviceControlsTest
         await CheckPanelInstrumentCommands();
         await CheckCancelledPress();
         await CheckPauseDuringPress();
-        await CaptureThrottleGrip(Boat.GetNode<Marker3D>("Deck/Throttle/Travel/Grip"));
     }
 
     private void CheckPanelThrottleCut()
@@ -266,7 +271,7 @@ public partial class KeeperDeviceControlsTest
             "Entering the pause menu must reset the moving cap.");
         TapPause();
         await Ticks(55);
-        var grip = Boat.GetNode<Marker3D>("Deck/Throttle/Travel/Grip");
+        var grip = ThrottleGripAnchor;
         CheckAnchor(KeeperHand.Right, grip);
         var rig = Player.GetNode<Skeleton3D>("Keeper/Model/Skeleton3D");
         await ToSignal(rig, Skeleton3D.SignalName.SkeletonUpdated);
@@ -293,49 +298,99 @@ public partial class KeeperDeviceControlsTest
 
     private async Task CheckThrottleTravel()
     {
-        var grip = Boat.GetNode<Marker3D>("Deck/Throttle/Travel/Grip");
+        var grip = ThrottleGripAnchor;
         var rig = Player.GetNode<Skeleton3D>("Keeper/Model/Skeleton3D");
-        int wrist = rig.FindBone("HandR");
-        float drift = 0;
-        void Observe()
-        {
-            var palm = rig.GetGlobalTransformInterpolated() * (rig.GetBoneGlobalPose(wrist) * KeeperArmSolver.SocketOffset(KeeperHand.Right));
-            drift = Mathf.Max(drift, palm.DistanceTo(grip.GetGlobalTransformInterpolated().Origin));
-        }
-        rig.SkeletonUpdated += Observe;
+        var probe = new ThrottleGripProbe(rig, grip);
+        rig.SkeletonUpdated += probe.Observe;
         try
         {
-            var neutral = Boat.ToLocal(grip.GlobalPosition);
-            Require(Mathf.Abs(grip.GlobalBasis.Z.Dot(Boat.GlobalBasis.Y)) > .995f, "The neutral grip must be upright.");
-            var ahead = await ThrottleAt("survey_forward", grip);
-            var reverse = await ThrottleAt("survey_back", grip);
-            Require(ahead.Z < neutral.Z - .08f && reverse.Z > neutral.Z + .08f, "The lever must push forward and pull aft.");
-            var bottom = Boat.ToLocal(Boat.Panel.GetNode<Node3D>("Bearing").GlobalPosition);
-            Require(ahead.Z > bottom.Z + .06f && neutral.Y < bottom.Y - .12f, "The lever sweep must clear the bottom button.");
-            await Ticks(35);
+            await Ticks(2);
+            Require(probe.Samples > 0 && probe.Peak.WristBend < NeutralWristBendDegrees,
+                $"The wrist must follow the forearm in neutral. Bend: {probe.Peak.WristBend:F1}°.");
+            GD.Print($"Neutral throttle wrist bend: {probe.Peak.WristBend:F1}°.");
+            await CheckThrottleRange(grip);
         }
-        finally { rig.SkeletonUpdated -= Observe; }
-        GD.Print($"Throttle palm drift through full throw: {drift * 1000:F1} mm.");
-        Require(drift < .008f, "The right glove must travel with the upright handle.");
+        finally { rig.SkeletonUpdated -= probe.Observe; }
+        probe.RequireStable("through full throw");
     }
 
-    private async Task CaptureThrottleGrip(Marker3D grip)
+    private async Task CheckThrottleRange(Marker3D grip)
+    {
+        const float MinimumTravelMeters = .08f;
+        const float ButtonDepthClearanceMeters = .06f, ButtonHeightClearanceMeters = .12f;
+        var neutral = Boat.ToLocal(grip.GlobalPosition);
+        Require(Mathf.Abs(grip.GlobalBasis.Z.Dot(Boat.GlobalBasis.Y)) > .995f, "The neutral grip must be upright.");
+        await CaptureThrottleGrip(grip, "neutral");
+        var ahead = await ThrottleAt("survey_forward", grip, "ahead");
+        var reverse = await ThrottleAt("survey_back", grip, "astern");
+        Require(ahead.Z < neutral.Z - MinimumTravelMeters && reverse.Z > neutral.Z + MinimumTravelMeters,
+            "The lever must push forward and pull aft.");
+        var bottom = Boat.ToLocal(Boat.Panel.GetNode<Node3D>("Bearing").GlobalPosition);
+        Require(ahead.Z > bottom.Z + ButtonDepthClearanceMeters && neutral.Y < bottom.Y - ButtonHeightClearanceMeters,
+            "The lever sweep must clear the bottom button.");
+        await Ticks(35);
+    }
+
+    private readonly record struct ThrottlePose(float PalmDrift, float WristBend, float ThumbTilt)
+    {
+        internal ThrottlePose Maximum(ThrottlePose other) => new(Mathf.Max(PalmDrift, other.PalmDrift),
+            Mathf.Max(WristBend, other.WristBend), Mathf.Max(ThumbTilt, other.ThumbTilt));
+    }
+
+    private sealed class ThrottleGripProbe(Skeleton3D rig, Marker3D grip)
+    {
+        private readonly int _wrist = KeeperBody.RequireBone(rig, "HandR");
+        private readonly int _elbow = KeeperBody.RequireBone(rig, "ForearmR");
+        internal int Samples { get; private set; }
+        internal ThrottlePose Peak { get; private set; }
+
+        internal void Observe()
+        {
+            var wrist = rig.GetBoneGlobalPose(_wrist);
+            var elbow = rig.GetBoneGlobalPose(_elbow).Origin;
+            var toWorld = rig.GetGlobalTransformInterpolated();
+            var palm = toWorld * (wrist * KeeperArmSolver.SocketOffset(KeeperHand.Right));
+            var anchor = grip.GetGlobalTransformInterpolated();
+            float bend = Mathf.RadToDeg(elbow.DirectionTo(wrist.Origin).AngleTo(-wrist.Basis.Z));
+            var thumb = toWorld.Basis * (wrist.Basis * KeeperArmSolver.ThumbSide(KeeperHand.Right));
+            float tilt = Mathf.RadToDeg(thumb.AngleTo(-anchor.Basis.Z));
+            Peak = Peak.Maximum(new(palm.DistanceTo(anchor.Origin), bend, tilt));
+            Samples++;
+        }
+
+        internal void RequireStable(string movement)
+        {
+            var (drift, bend, thumbTilt) = Peak;
+            string report = $"Throttle {movement}: {Samples} poses, palm drift {drift * 1000:F1} mm, " +
+                $"wrist bend {bend:F1}°, thumb tilt {thumbTilt:F1}°.";
+            Require(Samples > 0 && drift < ThrottlePalmDriftMeters && bend < ThrottleWristBendDegrees &&
+                thumbTilt < ThrottleThumbTiltDegrees, report);
+            GD.Print(report);
+        }
+    }
+
+    private async Task CaptureThrottleGrip(Marker3D grip, string position)
     {
         if (Array.IndexOf(OS.GetCmdlineUserArgs(), "--capture-panel") < 0) return;
         float yaw = Player.VoyageYaw, pitch = Player.VoyagePitch;
         var focus = grip.GlobalPosition.Lerp(Boat.Panel.GlobalPosition, .36f);
         var aim = (focus - Player.Lens.GlobalPosition).Normalized();
-        Player.TakeHelm(Boat.Seat, Mathf.Atan2(-aim.X,-aim.Z), Mathf.Asin(aim.Y));
+        Player.TakeHelm(Boat.Seat, Mathf.Atan2(-aim.X, -aim.Z), Mathf.Asin(aim.Y));
         await Ticks(24);
-        await CapturePanelView("throttle-grip");
+        await CapturePanelView($"throttle-{position}");
         Player.TakeHelm(Boat.Seat, yaw, pitch);
         await Ticks(24);
     }
 
-    private async Task<Vector3> ThrottleAt(string action, Marker3D grip)
+    private async Task<Vector3> ThrottleAt(string action, Marker3D grip, string position)
     {
         Input.ActionPress(action);
-        try { await Ticks(40); return Boat.ToLocal(grip.GlobalPosition); }
+        try
+        {
+            await Ticks(40);
+            await CaptureThrottleGrip(grip, position);
+            return Boat.ToLocal(grip.GlobalPosition);
+        }
         finally { Input.ActionRelease(action); }
     }
 

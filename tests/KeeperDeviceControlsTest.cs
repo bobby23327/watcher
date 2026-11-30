@@ -34,7 +34,7 @@ public partial class KeeperDeviceControlsTest : WatchStartupTest
         await Ticks(35);
         Require(Player.Piloting, "Two distinct use presses must board the launch and take the helm.");
         var wheel = Boat.GetNode<Node3D>("Deck/Launch/SteeringWheel");
-        var lever = Boat.GetNode<Node3D>("Deck/Throttle/Travel/Grip");
+        var lever = ThrottleGripAnchor;
         var drive = Player.ReadHelm();
         Require(drive.LeversReleased && Mathf.IsZeroApprox(drive.Steering), "Helm input must start at neutral.");
         CheckRim(wheel);
@@ -62,13 +62,21 @@ public partial class KeeperDeviceControlsTest : WatchStartupTest
     {
         await Tap("voyage_tie");
         Require(Boat.Mooring == BoatMooring.Free, "Release the launch before checking the moving helm.");
+        var rig = Player.GetNode<Skeleton3D>("Keeper/Model/Skeleton3D");
+        var throttle = new ThrottleGripProbe(rig, ThrottleGripAnchor);
+        rig.SkeletonUpdated += throttle.Observe;
         Input.ActionPress("survey_forward");
         try
         {
             await CheckWheelLock(wheel);
             Require(Boat.VelocityXZ.Length() > .5f, "The helm check must include a moving hull.");
         }
-        finally { Input.ActionRelease("survey_forward"); }
+        finally
+        {
+            Input.ActionRelease("survey_forward");
+            rig.SkeletonUpdated -= throttle.Observe;
+        }
+        throttle.RequireStable("underway");
         await CheckRunningPanel();
     }
 

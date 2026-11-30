@@ -103,4 +103,4 @@ position = Vector3(0, 0.260, 0)
 mesh = SubResource("Knob")
 
 [node name="Grip" type="Marker3D" parent="Travel"]
-transform = Transform3D(0, 1, 0, 0, 0, -1, -1, 0, 0, 0, 0.260, 0)
+transform = Transform3D(-0.309017, 0.9510565, 0, 0, 0, -1, -0.9510565, -0.309017, 0, 0, 0.276, 0)
