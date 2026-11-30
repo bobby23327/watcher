@@ -117,6 +117,12 @@ flowchart TD
 - **乳状云区域。** 全域云锋可与四处局部圆形覆盖并存。一个局部位置留给天气过程，跟随过程云团移动，其余三个供影响系统使用，重叠处取最大覆盖值。[云区上传](../../world/weather/MammatusCoverage.cs)
 - **分清测点**：玩家和近身雨取眼部/镜头位置，表面湿度和局部声源取各自接收点，控制台读数取当前相机位置（约每 0.25 s 刷新）。云层平流与海面风输入用区域量，局地静风区主要影响内部对象与近场表现。[玩家暴露](../../game/storm/PatrolExposure.cs) · [表面降雨](../../world/weather/rain_surfaces/SurfaceRain.cs) · [雨声](../../world/soundscape/rain/RainSoundscape.cs) · [实时读数](runtime.md#运行时调试控制台)
 
+## 统一雨场实验
+
+从 Godot 启动参数的 `--` 之后传入 `rain-upgrade=field` 可试用统一雨场，`rain-upgrade=all` 同时启用雨丝太阳照明和 WATCH 门廊湿度。默认档继续使用当前正式降雨。实验在每个天气状态提交点发布站点自己的背景雨、对流单体、云墙和有序局地覆盖数据。降雨的 C# 和 shader 标量公式同源，修改后用[生成脚本](../../tools/generate_rain_field.ps1)更新 C#。 [状态发布](../../world/weather/Weather.RainField.cs) · [求值公式](../../world/weather/rain_field/rain_field_math.gdshaderinc)
+
+实验中的 `SampleAt`、`RainRateAt` 和雨幕使用同一组数据。自然雨源取最大值，再应用覆盖。最终雨率为零的位置停止新增降水，风暴天色、海况、旧湿痕各自继续更新。局地影响到期和航区原点迁移会刷新快照。 [CPU 与 GPU 采样回归](../../tests/RainFieldParity.cs) · [验收记录](../tasks/rain-field-upgrade.md)
+
 ## 天气如何传到场景
 
 同一航程的流送岸区共享主站的环境秒数与倍率。航区装配后，雨深度和太阳遮光分别绑定该范围的接收网格，航区退树时解除。每个独立站点持有自己的时钟和接收范围。[站点绑定](../../world/WatchStation.cs) · [共享时钟回归](../../tests/VoyageEnvironmentClockTest.cs)

@@ -9,6 +9,10 @@
 | 关联专题 | [天气过程与采样](weather-runtime.md) · [海面、海岸与潮池](coast.md) · [灯塔与体积光](lighting.md) |
 | 任务与决策索引 | [天气任务](../tasks/index/weather.md) · [历史渲染回归](../tasks/visual-regression-2026-11-25.md) · [昼夜升级配置](../tasks/daylight-upgrade.md) |
 
+## 统一雨场实验
+
+启用 `rain-upgrade=field` 后，现有 `PostSky` 计算在 70–110 m 与雨雾体交接，并在 1 km 内采用至多四个区间样本。更远雨幕也从同一场取得消光。雨贡献按深度与云体排序。紧凑历史编码额外标记含雨的积分终点，解析时用各 MSAA 样本自身的场景深度筛选。海面方向图读取相同的天气参数。有动态局地覆盖时，方向图采用已有的整图更新。 [雨幕积分](../../world/weather/cloud_rendering/cloud_rain.gdshaderinc) · [历史编码](../../world/weather/cloud_rendering/cloud_history.gdshaderinc) · [雨场验收记录](../tasks/rain-field-upgrade.md)
+
 ## 普通云带、碎云与卷云
 
 - **时域重投影与紧凑历史**：Forward+ 在 `PostSky` 用半宽、半高计算网格积分云和远雨，以 2×2 相位分帧更新。历史按相机变换、主云带平流或对流中心位移重投影，落回同一历史纹素时复用深度；遮挡变化与天气跳变触发重采样，整帧重追在同一计算管线中按视图常量改用连续像素，减少首次驱动编译。支持紧凑格式的设备将云深度、遮挡深度及三位云体类型/龄期写入同一张 `R32_UINT` 纹理（保留双方 FP16 位模式），云隙光用 `R16_SFLOAT`（平面倒影相机关闭云隙光并绑定 1×1 占位纹理），HDR 颜色与不透明度用 `RGBA16F`；缺少紧凑格式时退回 `RGBA16F` 几何纹理。每个视图按历史读写相位复用提交绑定，仅在尺寸、附件、视图类型变化或设备缓存失效时重建。[天空入口](../../world/weather/sky.gdshader) · [时域合成器](../../world/weather/cloud_rendering/CloudRenderEffect.cs) · [历史编码](../../world/weather/cloud_rendering/cloud_history.gdshaderinc) · [资源分配](../../world/weather/cloud_rendering/CloudRenderGpu.cs) · [生命周期与分配对照](../tasks/perf-render-nov26.md)

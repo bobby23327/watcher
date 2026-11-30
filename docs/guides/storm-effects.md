@@ -17,6 +17,12 @@
 | 落地雨与湿材质 | `SurfaceRain` 按受雨区域与站点遮蔽采样，驱动岩面、砖、金属、木、帆布等外表含水状态；材质按表面朝向、纹理、吸水性和湿度调颜色与粗糙度。雨溅实例与固定水洼环纹分开绘制，屋顶、檐口、墙面和脚边有不同响应。[雨面响应](../../world/weather/rain_surfaces/SurfaceRain.cs) · [半干湿材质](../../world/weather/rain_surfaces/rain_surface.gdshaderinc) · [雨溅](../../world/weather/rain_surfaces/RainSplashes.cs) |
 | 可见风与环境动作 | `WindEffects` 绘制近处干刷状风线、远处风雾、草屑及羽片，受 5 × 5 局部风网格、地形障碍高度图、塔身和实时海面约束；近远默认 8–32 m 与 20–52 m，依当前镜头裁剪发射范围。草叶、树冠、绳索和布带通过各自的风接收器或着色器变形。[风线与风场](../../world/weather/wind/WindEffects.cs) · [地物风响应](../../world/weather/wind/SceneWind.cs) · [风线实景验证](../tasks/wind-ribbon-full-validation.md) |
 
+### 降雨实验开关
+
+`rain-upgrade=sun` 打开近、中景雨丝的局部太阳透射。修正应用于已有太阳直射项，岩壁和雨丝按各自世界位置读取同一份云影。完全不可见的雨丝可提前退出。 [雨丝着色器](../../world/weather/rain.gdshader) · [受光回归](../../tests/RainStreakSolarTest.cs)
+
+`rain-upgrade=porch` 为 WATCH 门槛与相邻铺面启用 4 × 4 m、0.25 m 间距的含水图。固定拱顶和实际门扇位姿决定新雨是否打到地面，环境时钟驱动旧水膜排干。小图在站点坐标中保存，切镜和航行原点迁移时保留。铺面使用原有顶点颜色，湿度采样影响区域内的吸湿和薄膜。关闭实验时铺面恢复原材质。这张图的输入为直接降雨。 [门廊湿度](../../world/weather/rain_surfaces/PorchRainWetness.cs) · [门廊回归](../../tests/PorchRainWetnessTest.cs)
+
 ## 拍岸飞沫与浪尖飞沫
 
 | 系统 | 触发、计算与分辨率路径 |

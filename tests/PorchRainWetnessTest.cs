@@ -6,6 +6,7 @@ public partial class PorchRainWetnessTest : AsyncSceneTest
 {
     private const float HeavyRain = 65f;
     private const float DrivingWind = 18f;
+    private const float OppositeBearing = 180f;
     private const int CenterColumn = 8;
     private const int CoveredRow = 5;
     private const int ExposedRow = 14;
@@ -30,6 +31,7 @@ public partial class PorchRainWetnessTest : AsyncSceneTest
         CheckMaterialScope();
         CheckRoofAndDrying();
         CheckDoorAndPause();
+        CheckWindReversal();
         CheckStationMove();
         CheckRemoval();
         _station.QueueFree();
@@ -110,6 +112,20 @@ public partial class PorchRainWetnessTest : AsyncSceneTest
             "Re-enabling the trial while paused must retain the previous map.");
     }
 
+    private void CheckWindReversal()
+    {
+        _site.PorchDoor.Rotation = new Vector3(0, PorchPressureDoor.OpenAngle, 0);
+        Rain(DrivingWind, HeavyRain);
+        Step(22);
+        var windward = State(CoveredRow);
+        Rain(DrivingWind, HeavyRain, OppositeBearing);
+        Step(15);
+        var leeward = State(CoveredRow);
+        Require(windward.X > 200 && leeward.X > 0 && leeward.X < windward.X && leeward.Y < windward.Y,
+            $"Reversing the wind with the door open did not let the old wet boundary drain: {windward}, {leeward}.");
+        _site.PorchDoor.Rotation = Vector3.Zero;
+    }
+
     private void CheckStationMove()
     {
         SetRate(0);
@@ -140,10 +156,10 @@ public partial class PorchRainWetnessTest : AsyncSceneTest
             "Re-entering the summit must start a new empty and correctly bound porch field.");
     }
 
-    private void Rain(float speed, float rate)
+    private void Rain(float speed, float rate, float bearingOffset = 0f)
     {
         var exterior = _site.PorchRainOrigin.GlobalBasis.Z;
-        float bearing = Mathf.PosMod(Mathf.RadToDeg(Mathf.Atan2(exterior.X, -exterior.Z)), 360f);
+        float bearing = Mathf.PosMod(Mathf.RadToDeg(Mathf.Atan2(exterior.X, -exterior.Z)) + bearingOffset, 360f);
         _station.Ocean.SetConditions(new AirConditions(bearing, speed, rate));
     }
 

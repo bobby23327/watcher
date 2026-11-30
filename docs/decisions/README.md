@@ -6,6 +6,7 @@
 
 | 日期 | 状态 | 记录 | 核心结论 | 当前入口 |
 | --- | --- | --- | --- | --- |
+| 2026-11-30 | 部分落地 | [降雨用途共用雨场](2026-11-30-shared-rain-field.md) | CPU 即时查询与半分辨率云 compute 从同源公式求值，实验通过独立配对门槛后成组默认启用 | [统一雨场实验](../guides/weather-runtime.md#统一雨场实验) |
 | 2026-11-28 | 已采纳 | [以天气阶段提供独立涌源](2026-11-28-offshore-swell-sources.md) | 天气资源提供两个独立源，开阔水域共用一次长带逆 FFT，风浪按波数保留旧方向 | [海面与海岸](../guides/coast.md) |
 | 2026-11-23 | 已采纳 | [共享模型纹理的编辑器导入顺序](2026-11-23-shared-texture-import.md) | 设 `editor/import/use_multiple_threads=false`，避免批量重导模型改写共享 PNG 的 UID 与 mipmap | [资源与版本控制](../project.md#资源与版本控制) |
 | 2026-11-23 | 已取代（导览部分） | [运行时架构与扩展入口](2026-11-23-runtime-architecture.md) | 确立 `Main` / `IslandVisit` / `SurveyControls` / `WatchStation` 职责划分与扩展接口 | [巡视与站点](../guides/runtime.md) |
