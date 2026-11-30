@@ -34,6 +34,8 @@ public partial class Weather : Node3D, IEnvironmentPlayback
     public event Action<SeaState> SeaChanged;
     private readonly AtmosphericPlayback _atmosphere = new();
     private CloudWind ActiveCell => _stormEvents.Count > 0 ? _stormEvents[0].Cloud : _cloudWind;
+    internal RainUpgradeFeatures ActiveRainUpgrade { get; private set; } = RainUpgradeSelection.Requested;
+    private bool UsesRainSolar => (ActiveRainUpgrade & RainUpgradeFeatures.SolarStreaks) != 0;
     private bool CellRain => !_atmosphere.OverridesRain && HasConvectiveCells;
     [Export] public WeatherProfile FairWeather { get; set; }
     [Export] public WeatherProfile StormWeather { get; set; }
@@ -445,6 +447,7 @@ public partial class Weather : Node3D, IEnvironmentPlayback
         float pathGain = SolarCarrier == SeaCloudShadows.SolarCarrierMode.Unoccluded && sun.Y > 0f
             ? 1f - Mathf.Clamp(overcast, 0f, 1f) : _cloudShadows.IslandGain;
         ApplyCloudWallLighting(sun, moon.Direction);
+        Rain.SetSolarRainLighting(_cloudShadows, sun, UsesRainSolar && _cloudShadows.CanCapture);
         _air.Illuminate(sun, moon, _weatherBlend, overcast, pathGain, _cloudShadows.SolarCarrierGain, rainRate);
         _sea.UpdateScattering(_air.Sun, _air.Environment, _air.Moon);
     }

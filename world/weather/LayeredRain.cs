@@ -159,6 +159,7 @@ public partial class LayeredRain : GpuParticles3D, IEnvironmentPlayback
 
     public override void _ExitTree()
     {
+        ClearSolarRainLighting();
         ClearLaunchCover();
         _cover?.Dispose();
         _cover = null;

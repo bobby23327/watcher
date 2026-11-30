@@ -228,6 +228,14 @@ public partial class SeaCloudShadows : Node, ISerializationListener
         NodeSignal.Disconnect(tree, SceneTree.SignalName.NodeRemoved, this, MethodName.OnNodeRemoved);
     }
 
+    internal void BindCloudReceiver(ShaderMaterial material)
+    {
+        ArgumentNullException.ThrowIfNull(material);
+        _receivers.Add(material);
+    }
+
+    internal void UnbindCloudReceiver(ShaderMaterial material) => _receivers.Remove(material);
+
     internal void BindIsland(WatchStation station)
     {
         ArgumentNullException.ThrowIfNull(station);
