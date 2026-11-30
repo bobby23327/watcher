@@ -119,6 +119,21 @@ public sealed class TidePoolStateTests
     }
 
     [TestMethod]
+    public void TwoTidesSharingOneSurveyRetainTheirOwnLevelsAndWetness()
+    {
+        var survey = new TidePoolSurvey([-0.2f], [Sill], [0.7f]);
+        var dry = new TidePoolState(survey, LowTide, DrainRate, DryRate);
+        var wet = new TidePoolState(survey, Sill, DrainRate, DryRate);
+        wet.Step(LowTide, 1f);
+        Assert.AreEqual(Sill - DrainRate, wet.Levels[0], Tolerance);
+        Assert.AreEqual(-0.2f, dry.Levels[0]);
+        Assert.AreEqual(0f, dry.Wetness[0]);
+        dry.Step(Sill, 0);
+        Assert.AreEqual(Sill, dry.Levels[0]);
+        Assert.AreEqual(Sill - DrainRate, wet.Levels[0], Tolerance);
+    }
+
+    [TestMethod]
     public void InvalidSurveyOrElapsedTimeIsRejectedBeforeUpdatingAnyCell()
     {
         Assert.ThrowsException<ArgumentException>(() => new TidePoolState([], [], [], 0, DrainRate, DryRate));

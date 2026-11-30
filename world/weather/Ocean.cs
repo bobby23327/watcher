@@ -318,7 +318,8 @@ public partial class Ocean : MeshInstance3D, IEnvironmentPlayback, IDriftSea, IS
         _rippleFrom = _rippleTo = _windHeading = wind;
         UpdateRipples(0);
         _surf.BindSea(wind);
-        _localWaves.Setup(wind, new CoastalBathymetry(Survey), OffshoreRiseMeters);
+        _surveyRuntime = Survey.AcquireRuntime();
+        _localWaves.Setup(wind, _surveyRuntime.Bathymetry, OffshoreRiseMeters);
         var incoming = ToCoastSwell(_worldSwell ?? OffshoreSwellState.Fair);
         var swellHeading = incoming.Primary.SignificantHeightMeters > 0 ? incoming.Primary.Heading : incoming.Secondary.Heading;
         _swellShelter = new SwellShelterField(_localWaves.Bed, swellHeading);

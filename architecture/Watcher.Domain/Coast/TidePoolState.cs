@@ -5,10 +5,8 @@ namespace Watcher.Domain.Coast;
 public sealed class TidePoolState
 {
     public const float DryFilmDepthMeters = 0.005f;
-    private readonly float[] _terrain;
-    private readonly float[] _barrier;
-    private readonly bool[] _isPit;
-    private readonly int[] _ascendingSills, _drainingCells, _changedCells;
+    private readonly TidePoolSurvey _survey;
+    private readonly int[] _drainingCells, _changedCells;
     private int _connectedCount, _drainingCount, _changedCount;
     private readonly float _drainRate;
     private readonly float _dryRate;
@@ -17,55 +15,31 @@ public sealed class TidePoolState
     public ReadOnlySpan<int> ChangedCells => _changedCells.AsSpan(0, _changedCount);
 
     public TidePoolState(float[] terrain, float[] barrier, float[] pitDepth, float initialReach,
-        float drainRate, float dryRate)
+        float drainRate, float dryRate) : this(new TidePoolSurvey(terrain, barrier, pitDepth), initialReach, drainRate, dryRate) { }
+
+    public TidePoolState(TidePoolSurvey survey, float initialReach, float drainRate, float dryRate)
     {
-        ValidateSurvey(terrain, barrier, pitDepth);
+        ArgumentNullException.ThrowIfNull(survey);
         if (!float.IsFinite(initialReach)) throw new ArgumentOutOfRangeException(nameof(initialReach));
         if (!float.IsFinite(drainRate) || drainRate < 0) throw new ArgumentOutOfRangeException(nameof(drainRate));
         if (!float.IsFinite(dryRate) || dryRate < 0) throw new ArgumentOutOfRangeException(nameof(dryRate));
-        _terrain = (float[])terrain.Clone();
-        _barrier = (float[])barrier.Clone();
-        _isPit = Array.ConvertAll(pitDepth, depth => depth > 0);
+        _survey = survey;
         _drainRate = drainRate;
         _dryRate = dryRate;
-        Levels = (float[])terrain.Clone();
-        Wetness = new float[terrain.Length];
-        _ascendingSills = SortBySill(_barrier);
-        _drainingCells = new int[terrain.Length];
-        _changedCells = new int[terrain.Length];
+        Levels = survey.Terrain.ToArray();
+        Wetness = new float[Levels.Length];
+        _drainingCells = new int[Levels.Length];
+        _changedCells = new int[Levels.Length];
         Step(initialReach, 0);
     }
 
     public bool TryGetIsolatedLevel(int cell, float reach, out float level)
     {
-        if ((uint)cell >= (uint)_barrier.Length) throw new ArgumentOutOfRangeException(nameof(cell));
+        if ((uint)cell >= (uint)Levels.Length) throw new ArgumentOutOfRangeException(nameof(cell));
         if (!float.IsFinite(reach)) throw new ArgumentOutOfRangeException(nameof(reach));
-        bool isolated = _isPit[cell] && reach <= _barrier[cell];
+        bool isolated = _survey.IsPit[cell] && reach <= _survey.Barrier[cell];
         level = isolated ? Levels[cell] : default;
         return isolated;
-    }
-
-    private static int[] SortBySill(float[] barrier)
-    {
-        var cells = new int[barrier.Length];
-        for (int i = 0; i < cells.Length; i++) cells[i] = i;
-        Array.Sort((float[])barrier.Clone(), cells);
-        return cells;
-    }
-
-    private static void ValidateSurvey(float[] terrain, float[] barrier, float[] pitDepth)
-    {
-        ArgumentNullException.ThrowIfNull(terrain);
-        ArgumentNullException.ThrowIfNull(barrier);
-        ArgumentNullException.ThrowIfNull(pitDepth);
-        if (terrain.Length == 0 || terrain.Length != barrier.Length || terrain.Length != pitDepth.Length)
-            throw new ArgumentException("Terrain, barrier and capacity must cover the same nonempty grid.");
-        for (int i = 0; i < terrain.Length; i++)
-        {
-            if (!float.IsFinite(terrain[i])) throw new ArgumentOutOfRangeException(nameof(terrain));
-            if (!float.IsFinite(barrier[i]) || barrier[i] < terrain[i]) throw new ArgumentOutOfRangeException(nameof(barrier));
-            if (!float.IsFinite(pitDepth[i]) || pitDepth[i] < 0) throw new ArgumentOutOfRangeException(nameof(pitDepth));
-        }
     }
 
     public bool Step(float reach, float elapsedSimulationSeconds)
@@ -81,13 +55,15 @@ public sealed class TidePoolState
 
     private void CrossSills(float reach)
     {
-        while (_connectedCount < _ascendingSills.Length && _barrier[_ascendingSills[_connectedCount]] <= reach)
+        var sills = _survey.AscendingSills;
+        var barrier = _survey.Barrier;
+        while (_connectedCount < sills.Length && barrier[sills[_connectedCount]] <= reach)
         {
-            int cell = _ascendingSills[_connectedCount++];
+            int cell = sills[_connectedCount++];
             if (Flood(cell)) _changedCells[_changedCount++] = cell;
         }
-        while (_connectedCount > 0 && _barrier[_ascendingSills[_connectedCount - 1]] > reach)
-            _drainingCells[_drainingCount++] = _ascendingSills[--_connectedCount];
+        while (_connectedCount > 0 && barrier[sills[_connectedCount - 1]] > reach)
+            _drainingCells[_drainingCount++] = sills[--_connectedCount];
     }
 
     private void DrainExposedCells(float reach, float elapsed)
@@ -96,10 +72,10 @@ public sealed class TidePoolState
         for (int slot = _drainingCount - 1; slot >= 0; slot--)
         {
             int cell = _drainingCells[slot];
-            if (_barrier[cell] > reach)
+            if (_survey.Barrier[cell] > reach)
             {
                 if (elapsed > 0 && Drain(cell, elapsed)) _changedCells[_changedCount++] = cell;
-                if (Wetness[cell] > 0 || Levels[cell] > _terrain[cell]) continue;
+                if (Wetness[cell] > 0 || Levels[cell] > _survey.Terrain[cell]) continue;
             }
             _drainingCells[slot] = _drainingCells[--_drainingCount];
         }
@@ -107,7 +83,7 @@ public sealed class TidePoolState
 
     private bool Flood(int cell)
     {
-        float level = _isPit[cell] ? _barrier[cell] : _terrain[cell];
+        float level = _survey.IsPit[cell] ? _survey.Barrier[cell] : _survey.Terrain[cell];
         bool changed = Levels[cell] != level || Wetness[cell] != 1;
         Levels[cell] = level;
         Wetness[cell] = 1;
@@ -118,7 +94,7 @@ public sealed class TidePoolState
     {
         float level = Levels[cell];
         float wetness = Wetness[cell];
-        float bed = _terrain[cell];
+        float bed = _survey.Terrain[cell];
         float column = level - bed;
         // Only the time after the last water film is exposed counts toward drying the sand.
         float submergedSeconds = column <= DryFilmDepthMeters ? 0 :

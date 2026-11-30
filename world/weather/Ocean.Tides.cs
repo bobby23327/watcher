@@ -24,6 +24,7 @@ public partial class Ocean
         }
     }
 
+    private CoastSurveyRuntime _surveyRuntime;
     private TidePoolStateController _pools;
     private RockWaterlineField _rockWaterlines;
     private ShoreBackwashField _backwash;
@@ -77,14 +78,14 @@ public partial class Ocean
 
     private void InitializeTide()
     {
-        _pools = new(Survey, WaveEnvelope, PoolDrainRate, SandDryRate);
+        _pools = new(_surveyRuntime.Pools, WaveEnvelope, PoolDrainRate, SandDryRate);
         _backwash = new(TerrainSurvey);
         _backwash.Bind(_water);
         _connectedBackwashSite = point => !_pools.TryGetIsolatedLevel(point, out _);
         _incomingSurface = IncidentBackwashHeight;
         if (Survey.RockWaterlines != null)
         {
-            _rockWaterlines = new(Survey.RockWaterlines, Survey.TidalGrid);
+            _rockWaterlines = _surveyRuntime.RockWaterlines;
             _rockWaterlines.Bind(_water);
             _surf.BindRockWaterlines(_rockWaterlines);
         }

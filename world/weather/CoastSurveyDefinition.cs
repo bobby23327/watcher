@@ -1,4 +1,5 @@
 using Godot;
+using System;
 using Watcher.Domain.Coast;
 
 [Tool, GlobalClass]
@@ -19,6 +20,18 @@ public partial class CoastSurveyDefinition : Resource
     [Export] public float EddyWanderFrequency { get; set; }
     [Export] public float EddySpinPerSecond { get; set; }
     [Export] public float EddyRadiusSquared { get; set; }
+
+    private WeakReference<CoastSurveyRuntime> _resident;
+
+    internal CoastSurveyRuntime AcquireRuntime()
+    {
+        // Baked surveys share their immutable payload only while a mounted sea uses it.
+        if (Engine.IsEditorHint() || !ResourcePath.StartsWith("res://", StringComparison.Ordinal)) return new(this);
+        if (_resident != null && _resident.TryGetTarget(out var runtime) && runtime.Matches(this)) return runtime;
+        runtime = new(this);
+        _resident = new(runtime);
+        return runtime;
+    }
 
     internal ShoalCirculation CreateCirculation() => new(new(ShoalRadiiMeters.X, ShoalRadiiMeters.Y),
         new(EddyCenterMeters.X, EddyCenterMeters.Y), new(FairStormCurrentMps.X, FairStormCurrentMps.Y),
