@@ -86,7 +86,7 @@ Forward+ 的主海面把当前波时的前后快照预混到 64×780 的 RGBA32F
 
 俯看海水时，近岸与外海的水体散射共用一套天光调色。太阳高度驱动昼夜和晨昏过渡，连续的暴雨权重与局部云影压低晴空的蓝绿色饱和度。低太阳角逐渐减弱投影的调色权重，使日落关闭云影图时的水色保持连续。浅滩仍按实际水深显露沙床，低角度仍能看见天空倒影。[主海面着色器](../../world/weather/ocean.gdshader) · [海面云影传输](../../world/weather/sea_cloud_light.gdshaderinc)
 
-船灯和灯塔扫光使用主海面的 RGB 吸收与散射系数估算入水后返回的光。散射随水深和暴雨权重改变，入水和出水角度控制光穿过界面的比例。泡沫对灯光另有自身的漫反射，水面镜面高光沿用光源颜色。[水体散射](../../world/weather/sea_scattering.gdshaderinc) · [局部灯光](../../world/weather/sea_cloud_light.gdshaderinc)
+船灯和灯塔扫光使用主海面的 RGB 吸收与散射系数估算入水后返回的光。散射随水深和暴雨权重改变，入水和出水角度控制光穿过界面的比例。工作艇把主探照灯和船首补光的插值灯位传给海面，对应的水体回光保留 42% 亮度和 55% 色度，让灯斑中仍能看见底下的水色。泡沫单独接收漫反射，水面镜面高光沿用灯色。[水体散射](../../world/weather/sea_scattering.gdshaderinc) · [工作艇水面回光](../../world/weather/launch_water_lighting.gdshaderinc) · [局部灯光](../../world/weather/sea_cloud_light.gdshaderinc)
 
 潮池坑格内有蓄水时，沉在水面下的砂床随水膜深度把露天湿面光泽交给上层池水。池岸按 3 cm 过渡，刚出水的砂面继续依原有湿度排干。旧南湾西池首次涨潮越槛的单步亮度变化由 0.244 降到约 0.004。[双池完整涨退潮回归](../../tests/TidePoolRendering.cs) · [海面与岸区实测](../tasks/four-band-reference-sea.md)
 

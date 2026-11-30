@@ -5,9 +5,14 @@ using System.Threading.Tasks;
 
 public partial class LaunchSearchlightRender : AsyncSceneTest
 {
+    private const float SearchlightHalfAngle = 26f;
+    private const float ForegroundWaterProbeMeters = 20f;
+    private const float MaximumWaterCyanExcess = 0.06f;
+    private const int SampleHalfWidth = 8;
+    private const int SampleHalfHeight = 3;
+
     private Main _game;
     private MeshInstance3D _pile;
-    private const float SearchlightHalfAngle = 26f;
     private SurveyBoat Boat => _game.Voyage.Boat;
     private Camera3D Eye => _game.Player.Lens;
     private static bool SaveCaptures => Array.IndexOf(OS.GetCmdlineUserArgs(), "--capture") >= 0;
@@ -73,12 +78,7 @@ public partial class LaunchSearchlightRender : AsyncSceneTest
         if (!lamp.IsVisibleInTree()) throw new InvalidOperationException("The midnight helm did not switch on the lamp.");
         Boat.Panel.Activate(HelmButton.Searchlight);
         using var dark = await Capture("off");
-        float water = Difference(lit, dark, new(0, 0, -23));
-        float outside = Difference(lit, dark, new(15, 0, -23));
-        float pile = Difference(lit, dark, new(3.5f, 0.95f, -33.75f));
-        GD.Print($"Midnight helm: water {water:F4}, outside beam {outside:F4}, mooring pile {pile:F4}.");
-        if (water < 0.035f || water < outside + 0.025f || pile < 0.05f)
-            throw new InvalidOperationException("The beam must distinguish water inside its cone and reveal the mooring pile.");
+        CheckSurfaceLighting(lit, dark);
         CheckAirborneBeam(lit, dark);
         var instruments = Boat.GetNode<SpotLight3D>("Deck/NightLights/InstrumentLight");
         instruments.Hide();
@@ -87,6 +87,20 @@ public partial class LaunchSearchlightRender : AsyncSceneTest
         float spill = Difference(dark, unlit, new(-.43f,1.586f,-.50f));
         GD.Print($"Hooded instrument light on the console top: {spill:F4}.");
         if (Mathf.Abs(spill) > .015f) throw new InvalidOperationException("Instrument lighting leaked through the console.");
+    }
+
+    private void CheckSurfaceLighting(Image lit, Image dark)
+    {
+        Color water = AddedLight(lit, dark, new(0, 0, -23));
+        Color foreground = AddedLight(lit, dark, Vector3.Forward * ForegroundWaterProbeMeters);
+        float outside = Difference(lit, dark, new(15, 0, -23));
+        float pile = Difference(lit, dark, new(3.5f, 0.95f, -33.75f));
+        float cyanExcess = (foreground.G + foreground.B) * 0.5f - foreground.R;
+        GD.Print($"Midnight helm: water {water.Luminance:F4}, cyan excess {cyanExcess:F4}, outside {outside:F4}, pile {pile:F4}.");
+        if (water.Luminance < 0.035f || water.Luminance < outside + 0.025f || pile < 0.05f)
+            throw new InvalidOperationException("The beam must distinguish water inside its cone and reveal the mooring pile.");
+        if (cyanExcess > MaximumWaterCyanExcess)
+            throw new InvalidOperationException("Blue-green scattering is overpowering the sea in the beam.");
     }
 
     private void CheckAirborneBeam(Image lit, Image dark)
@@ -177,19 +191,21 @@ public partial class LaunchSearchlightRender : AsyncSceneTest
         if (!lamp.IsVisibleInTree()) throw new InvalidOperationException("Leaving the helm changed the switch setting.");
     }
 
-    private float Difference(Image lit, Image dark, Vector3 target)
+    private float Difference(Image lit, Image dark, Vector3 target) => AddedLight(lit, dark, target).Luminance;
+
+    private Color AddedLight(Image lit, Image dark, Vector3 target)
     {
         var center = (Vector2I)Root.GetCamera3D().UnprojectPosition(Boat.ToGlobal(target)).Round();
-        if (!new Rect2I(0, 0, lit.GetWidth(), lit.GetHeight()).Grow(-8).HasPoint(center))
+        if (!new Rect2I(0, 0, lit.GetWidth(), lit.GetHeight()).Grow(-SampleHalfWidth).HasPoint(center))
             throw new InvalidOperationException($"Searchlight sample outside the helm view at {center}.");
-        float sum = 0;
-        for (int y = -3; y <= 3; y++)
-        for (int x = -8; x <= 8; x++)
+        Color sum = default;
+        for (int y = -SampleHalfHeight; y <= SampleHalfHeight; y++)
+        for (int x = -SampleHalfWidth; x <= SampleHalfWidth; x++)
         {
             Vector2I p = center + new Vector2I(x, y);
-            sum += lit.GetPixelv(p).Luminance - dark.GetPixelv(p).Luminance;
+            sum += lit.GetPixelv(p) - dark.GetPixelv(p);
         }
-        return sum / (7 * 17);
+        return sum / ((SampleHalfHeight * 2 + 1) * (SampleHalfWidth * 2 + 1));
     }
 
     private async Task<Image> Capture(string state)

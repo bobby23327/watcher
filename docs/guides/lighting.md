@@ -54,7 +54,7 @@
 | 现象 | 用例 |
 | --- | --- |
 | 局部雾、窗框遮挡和远光锥 | [BeaconVolume](../../tests/BeaconVolume.cs) · [BeaconWindowSweep](../../tests/BeaconWindowSweep.cs) · [灯塔回归与机位](../tasks/beacon-lighting.md) |
-| 工作艇的 52° 灯束、水面照明、云墙下的船首补光和岸雾遮挡 | [LaunchSearchlightRender](../../tests/LaunchSearchlightRender.cs) · [ShoreFroxelRender](../../tests/ShoreFroxelRender.cs) |
+| 工作艇的 52° 灯束、水面亮度和蓝绿色偏移、云墙下的船首补光和岸雾遮挡 | [LaunchSearchlightRender](../../tests/LaunchSearchlightRender.cs) · [ShoreFroxelRender](../../tests/ShoreFroxelRender.cs) |
 | 海上 1.5、3.2、6.5 km 的灯芯和柔光晕、迎面闪光、断电、场景遮挡，以及远光随油画颜料变色 | [OffshoreBeaconTest](../../tests/OffshoreBeaconTest.cs) |
 | 成熟云墙下灯口到光束的连续性和塔边补光 | [OffshoreBeaconTest](../../tests/OffshoreBeaconTest.cs) |
 | 海上读档后的首个可操作画面、成熟云墙下的常驻灯口和起束段、浮动原点和灯室接入时的相位连续性 | [WatchOffshoreResumeTest](../../tests/WatchOffshoreResumeTest.cs) |

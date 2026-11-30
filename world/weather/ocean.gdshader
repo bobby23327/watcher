@@ -19,6 +19,8 @@ render_mode cull_disabled, depth_draw_always, diffuse_burley, specular_schlick_g
 #include "res://world/weather/submersion/coastal_optics.gdshaderinc"
 #define AERATED_FOAM_LIGHT
 #define LOCAL_WATER_SCATTER
+varying vec3 world_surface;
+#include "res://world/weather/launch_water_lighting.gdshaderinc"
 #include "res://world/weather/sea_cloud_light.gdshaderinc"
 #include "res://world/weather/wind_sea_face.gdshaderinc"
 #include "res://world/weather/shore_impact/coastal_swash.gdshaderinc"
@@ -37,7 +39,6 @@ uniform vec3 sea_sky_fill = vec3(0.31, 0.39, 0.43);
 instance uniform vec4 split_eye = vec4(0.0);
 instance uniform vec4 split_depths = vec4(0.0);
 varying vec3 water_position;
-varying vec3 world_surface;
 varying vec4 mesh_slopes;
 varying vec4 mesh_inverse_map;
 varying vec4 mesh_crests;
