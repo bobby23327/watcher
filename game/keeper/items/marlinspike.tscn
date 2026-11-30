@@ -2,35 +2,22 @@
 
 [ext_resource type="Script" path="res://game/keeper/items/MarlinspikeItem.cs" id="item"]
 [ext_resource type="Script" path="res://game/keeper/items/HeldItemRigProfile.cs" id="rig"]
+[ext_resource type="PackedScene" path="res://game/keeper/items/marlinspike.glb" id="spike"]
 
 [sub_resource type="Resource" id="fit"]
 script = ExtResource("rig")
 Grip = 5
-GripRadius = 0.011
-BelowGrip = 0.2
+GripRadius = 0.012
+BelowGrip = 0.23
+AboveGrip = 0.04
 CarryOffsetFromEye = Vector3(0.24, -0.26, -0.36)
-
-[sub_resource type="StandardMaterial3D" id="iron"]
-albedo_color = Color(0.22, 0.21, 0.2, 1)
-metallic = 0.8
-roughness = 0.55
-
-[sub_resource type="CylinderMesh" id="shank"]
-material = SubResource("iron")
-top_radius = 0.009
-bottom_radius = 0.002
-height = 0.21
-radial_segments = 10
-rings = 1
 
 [node name="Marlinspike" type="Node3D"]
 script = ExtResource("item")
 ItemLabel = "撬扳"
 Profile = SubResource("fit")
 
-[node name="Shank" type="MeshInstance3D" parent="."]
-position = Vector3(0, -0.105, 0)
-mesh = SubResource("shank")
+[node name="Model" parent="." instance=ExtResource("spike")]
 
 [node name="LeftGrip" type="Marker3D" parent="."]
 [node name="RightGrip" type="Marker3D" parent="."]
@@ -38,4 +25,6 @@ rotation = Vector3(0, 0, -1.5707963)
 [node name="StowGrip" type="Marker3D" parent="."]
 position = Vector3(0, 0.012, 0)
 [node name="HookGrip" type="Marker3D" parent="."]
-position = Vector3(0, 0.012, 0)
+position = Vector3(0, 0.040, 0)
+[node name="PryTip" type="Marker3D" parent="."]
+position = Vector3(0, -0.226, 0)

@@ -1,0 +1,34 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://game/keeper/items/HandheldItem.cs" id="item"]
+[ext_resource type="Script" path="res://game/keeper/items/HeldItemRigProfile.cs" id="rig"]
+[ext_resource type="PackedScene" path="res://game/keeper/items/salvage/fuse_box.glb" id="model"]
+
+[sub_resource type="Resource" id="fit"]
+script = ExtResource("rig")
+Grip = 2
+GripRadius = 0.004
+BelowGrip = 0.1
+CarryOffsetFromEye = Vector3(0.26, -0.22, -0.4)
+SwingLimitDegrees = 30.0
+PendulumLength = 0.12
+Frequency = 3.6
+DampingRatio = 0.5
+
+[node name="FuseBox" type="Node3D"]
+script = ExtResource("item")
+ItemLabel = "保险丝盒"
+Profile = SubResource("fit")
+
+[node name="Model" parent="." instance=ExtResource("model")]
+
+[node name="LeftGrip" type="Marker3D" parent="."]
+position = Vector3(0, 0.06, 0)
+rotation = Vector3(-0.22, 0, -1.5707963)
+[node name="RightGrip" type="Marker3D" parent="."]
+position = Vector3(0, 0.06, 0)
+rotation = Vector3(-0.22, 0, 0)
+[node name="StowGrip" type="Marker3D" parent="."]
+position = Vector3(0, 0.06, 0)
+[node name="HookGrip" type="Marker3D" parent="."]
+position = Vector3(0, 0.06, 0)
