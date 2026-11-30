@@ -1,0 +1,42 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://game/keeper/items/TelescopeItem.cs" id="item"]
+[ext_resource type="Script" path="res://game/keeper/items/HeldItemRigProfile.cs" id="rig"]
+
+[sub_resource type="Resource" id="fit"]
+script = ExtResource("rig")
+Grip = 5
+GripRadius = 0.017
+BelowGrip = 0.03
+AboveGrip = 0.03
+CarryOffsetFromEye = Vector3(0.22, -0.24, -0.34)
+
+[sub_resource type="StandardMaterial3D" id="brass"]
+albedo_color = Color(0.62, 0.46, 0.22, 1)
+metallic = 0.72
+roughness = 0.38
+
+[sub_resource type="CylinderMesh" id="tube"]
+material = SubResource("brass")
+top_radius = 0.016
+bottom_radius = 0.019
+height = 0.26
+radial_segments = 16
+rings = 1
+
+[node name="Telescope" type="Node3D"]
+script = ExtResource("item")
+ItemLabel = "望远镜"
+Profile = SubResource("fit")
+
+[node name="Tube" type="MeshInstance3D" parent="."]
+position = Vector3(0, -0.11, 0)
+mesh = SubResource("tube")
+
+[node name="LeftGrip" type="Marker3D" parent="."]
+[node name="RightGrip" type="Marker3D" parent="."]
+rotation = Vector3(0, 0, -1.5707963)
+[node name="StowGrip" type="Marker3D" parent="."]
+position = Vector3(0, 0.012, 0)
+[node name="HookGrip" type="Marker3D" parent="."]
+position = Vector3(0, 0.012, 0)

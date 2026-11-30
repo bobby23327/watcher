@@ -5,7 +5,8 @@ using System.Threading.Tasks;
 public partial class KeeperChestHooksTest : WatchStartupTest
 {
     private const KeeperHand Left = KeeperHand.Left, Right = KeeperHand.Right;
-    private const ChestHook L = ChestHook.Left, M = ChestHook.Middle, R = ChestHook.Right;
+    // The legacy chord script needs two empty hooks; the middle-left hook stands in for the old centre hook.
+    private const ChestHook L = ChestHook.Left, M = ChestHook.MiddleLeft, R = ChestHook.Right;
     private KeeperHands Hands => Player.Hands;
     private Label Hint => Player.GetNode<Label>("HookPrompts/Hint");
     private HandheldItem _keys, _radio;
@@ -24,6 +25,7 @@ public partial class KeeperChestHooksTest : WatchStartupTest
             _lamp = (HurricaneLanternItem)Hands.GetHeld(Right);
             _keys = Hands.OnHook(L);
             Require(_radio != null && _lamp != null && _keys != null, "Missing initial gear.");
+            CheckInitialLoadout();
             await CheckInspection();
             await CheckTransfers();
             await CheckStowedGear();
@@ -33,6 +35,19 @@ public partial class KeeperChestHooksTest : WatchStartupTest
         finally { await ClosePatrol(); }
         GD.Print("Chest hooks passed physical reach, ownership, chord priority, stow, PTT, lamp and helm checks.");
         Quit();
+    }
+
+    private void CheckInitialLoadout()
+    {
+        Require(ChestHooks.Count == 4, $"Expected four chest hooks, found {ChestHooks.Count}.");
+        Require(_keys.DisplayLabel == "钥匙环" && Hands.OnHook(ChestHook.MiddleLeft) is TelescopeItem &&
+            Hands.OnHook(ChestHook.MiddleRight) is MarlinspikeItem && Hands.OnHook(R) == null,
+            "Starting hooks must carry keys, telescope, marlinspike and one empty hook.");
+        var scope = (TelescopeItem)Hands.OnHook(ChestHook.MiddleLeft);
+        Require(scope.Magnification == 1 && scope.DisplayLabel == "望远镜", "A hooked telescope must not magnify.");
+        foreach (var hook in new[] { ChestHook.MiddleLeft, ChestHook.MiddleRight })
+            Hands.Unhook(hook).Free();
+        Require(Hands.OnHook(ChestHook.MiddleLeft) == null && Hands.OnHook(ChestHook.MiddleRight) == null, "Unhook left an item behind.");
     }
 
     private async Task CheckInspection()

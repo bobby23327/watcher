@@ -7,7 +7,7 @@ internal enum PatrolInteractionKind
     None, LeaveHelm, RetryPlacement, RetryGeometry, TakeHelm, Board, StepAshore,
     PushDoor, Observe, Anchor, Tie, TuneBearing, OperateBench,
     TakeBoatHook, ReturnBoatHook, ReadBuoyLocker, ListenRadio, RecordRadio,
-    OpenOffshoreCanister, RepairOffshoreHull,
+    OpenOffshoreCanister, RepairOffshoreHull, PryRustedBox, TakeBoxItem,
 }
 
 internal readonly record struct PatrolFocus(PatrolInteractionKind Kind, ulong TargetId, StringName Action, bool Engaged);
@@ -30,7 +30,8 @@ internal readonly record struct PatrolInteractionChoice(PatrolInteractionKind Ki
             Facing >= BoatFocusFacing && HasLiveTarget,
         PatrolInteractionKind.PushDoor or PatrolInteractionKind.OperateBench or
             PatrolInteractionKind.TakeBoatHook or PatrolInteractionKind.ReturnBoatHook or PatrolInteractionKind.ReadBuoyLocker or
-            PatrolInteractionKind.ListenRadio or PatrolInteractionKind.RecordRadio => HasLiveTarget,
+            PatrolInteractionKind.ListenRadio or PatrolInteractionKind.RecordRadio or
+            PatrolInteractionKind.PryRustedBox or PatrolInteractionKind.TakeBoxItem => HasLiveTarget,
         _ => false,
     };
 

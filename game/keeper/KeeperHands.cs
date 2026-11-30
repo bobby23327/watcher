@@ -59,6 +59,8 @@ public partial class KeeperHands : Node
         return socket;
     }
 
+    internal static readonly KeeperHand[] All = [KeeperHand.Left, KeeperHand.Right];
+
     internal static int Slot(KeeperHand hand) => hand switch
     {
         KeeperHand.Left => 0,

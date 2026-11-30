@@ -1,4 +1,7 @@
 using Godot;
+using System;
+
+internal enum ChestHookControlMode { HoldToSelect, PointAndClick }
 
 public partial class PatrolPlayer
 {
@@ -6,7 +9,7 @@ public partial class PatrolPlayer
     private const float HookLookSeconds = .34f, HookContactTolerance = .038f, HookGateTolerance = .070f;
     private const float HookTakeSeconds = .38f, HookHangSeconds = .46f, HookExchangeSeconds = .50f;
     private const float HookRegraspSeconds = .20f, HookRegraspTolerance = .023f, HookWithdrawSeconds = .32f;
-    private const float SelectionHysteresis = .055f;
+    private const float SelectionHysteresis = .055f, HookOuterReach = .55f;
     private enum HookPhase { Idle, Reaching, Withdrawing, Regrasping }
     private sealed class HookReach
     {
@@ -26,11 +29,12 @@ public partial class PatrolPlayer
     private float _hookCursorX, _hookView;
     private Label _hookHint;
     internal bool InspectingHooks { get; private set; }
+    internal ChestHookControlMode HookControlMode { get; set; } = ChestHookControlMode.HoldToSelect;
     internal event System.Action ChestHookModeChanged;
     private bool CanInspectHooks => HasControlInput && !Piloting && !_climb.Active &&
         _interaction?.CarryingBoatHook != true &&
         CurrentMedium == Medium.Land && (_interaction?.AllowsHandInput ?? true);
-    private Transform3D HookFrame => Hands.HookMount(ChestHook.Middle).GetGlobalTransformInterpolated();
+    private Transform3D HookFrame => Hands.HookRack.GetGlobalTransformInterpolated();
 
     private bool ReceiveHookInput(InputEvent input, bool enabled)
     {
@@ -123,16 +127,27 @@ public partial class PatrolPlayer
 
     private ChestHook? ProjectHookPointer()
     {
-        float X(ChestHook hook) => Lens.UnprojectPosition(Hands.HookMount(hook).GetGlobalTransformInterpolated().Origin).X;
-        float left = X(ChestHook.Left), mid = X(ChestHook.Middle), right = X(ChestHook.Right);
-        if (_hookCursorX < left - (mid-left)*.55f || _hookCursorX > right + (right-mid)*.55f) return null;
-        float a = (left+mid)*.5f, b = (right+mid)*.5f;
-        float margin = SelectionHysteresis * Mathf.Min(mid-left, right-mid);
+        var hooks = ChestHooks.All;
+        Span<float> x = stackalloc float[hooks.Length];
+        for (int i = 0; i < hooks.Length; i++)
+            x[i] = Lens.UnprojectPosition(Hands.HookMount(hooks[i]).GetGlobalTransformInterpolated().Origin).X;
+        float last = x[^1] - x[^2], first = x[1] - x[0];
+        if (_hookCursorX < x[0] - first * HookOuterReach || _hookCursorX > x[^1] + last * HookOuterReach) return null;
         var previous = _hookHand is { } hand && ReachOf(hand).Phase == HookPhase.Reaching ? ReachOf(hand).Target : null;
-        if (previous == ChestHook.Left && _hookCursorX < a+margin) return ChestHook.Left;
-        if (previous == ChestHook.Right && _hookCursorX > b-margin) return ChestHook.Right;
-        if (previous == ChestHook.Middle && _hookCursorX >= a-margin && _hookCursorX <= b+margin) return ChestHook.Middle;
-        return _hookCursorX < a ? ChestHook.Left : _hookCursorX > b ? ChestHook.Right : ChestHook.Middle;
+        if (previous is { } held && InHookCell(x, (int)held, SelectionHysteresis)) return held;
+        for (int i = 0; i < hooks.Length; i++)
+            if (InHookCell(x, i, 0)) return hooks[i];
+        return null;
+    }
+
+    // Cells split at midpoints between neighbouring hooks; outer cells are bounded by the reach test above.
+    private bool InHookCell(ReadOnlySpan<float> x, int index, float hysteresis)
+    {
+        float low = index == 0 ? float.NegativeInfinity : (x[index - 1] + x[index]) * .5f;
+        float high = index == x.Length - 1 ? float.PositiveInfinity : (x[index] + x[index + 1]) * .5f;
+        float spacing = index == 0 ? x[1] - x[0] : x[index] - x[index - 1];
+        float margin = hysteresis * spacing;
+        return _hookCursorX >= low - margin && _hookCursorX <= high + margin;
     }
 
     private void StartHookPhase(KeeperHand hand, HookReach reach, HookPhase phase)
@@ -339,11 +354,17 @@ public partial class PatrolPlayer
         aim.X = Mathf.Lerp(aim.X, pitch + .09f, t);
     }
 
+    private static readonly string[] HookNames = ["左", "中左", "中右", "右"];
+
     private void UpdateHookHint()
     {
-        string Contents(ChestHook hook) => Hands.OnHook(hook)?.DisplayLabel ?? "空";
-        var summary = $"左 · {Contents(ChestHook.Left)}　　 中 · {Contents(ChestHook.Middle)}　　 右 · {Contents(ChestHook.Right)}";
-        string text = summary;
+        var summary = new System.Text.StringBuilder();
+        foreach (var hook in ChestHooks.All)
+        {
+            if (summary.Length > 0) summary.Append("　　 ");
+            summary.Append(HookNames[(int)hook]).Append(" · ").Append(Hands.OnHook(hook)?.DisplayLabel ?? "空");
+        }
+        string text = summary.ToString();
         if (_hookHand is { } hand)
             text += "\n" + (hand == KeeperHand.Left ? "左手 · " : "右手 · ") + HookPrompt(hand, ReachOf(hand));
         else if (ShowButtonHints) text += "\n长按左键或右键伸手";

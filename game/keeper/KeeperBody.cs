@@ -12,6 +12,8 @@ public partial class KeeperBody : Node3D
     private KeeperMotionRig _motionRig;
     private KeeperLocomotionAnimation _locomotion;
     private KeeperUpperBodyAnimation _upper;
+    private readonly KeeperBodyLayers _layers = new();
+    private bool _layerReset = true;
     private PatrolPlayer _player;
     private KeeperBodySample _presented, _transferFrom;
     private (KeeperPalmPose Left, KeeperPalmPose Right) _transferPalms;
@@ -49,6 +51,7 @@ public partial class KeeperBody : Node3D
     {
         float dt = (float)elapsed;
         bool reset = _motion.SamplePhysics(_player, dt);
+        _layerReset |= reset;
         _locomotion.SamplePhysics(dt, reset);
         _left.Sample(_motion, _player, reset, dt);
         _right.Sample(_motion, _player, reset, dt);
@@ -63,6 +66,10 @@ public partial class KeeperBody : Node3D
 
     internal KeeperHandPoseSource SourceOf(KeeperHand hand) =>
         hand == KeeperHand.Left ? _left.Source : _right.Source;
+
+    // Read by regression tests to bound each procedural layer's contribution.
+    internal KeeperLayerDelta LayerDelta(KeeperBodyLayerSlot slot) => _layers.Delta(slot);
+    internal KeeperHandMotion Signals => _motion;
 
     internal void CaptureBoatTransfer()
     {
@@ -86,6 +93,8 @@ public partial class KeeperBody : Node3D
         var toRig = toWorld.AffineInverse();
         var neutral = KeeperCarryNeutral.Sample(_hands, _motion);
         var body = _locomotion.Sample(_motion, neutral.Radio, neutral.Lantern, toRig, dt);
+        body = body with { Frame = _layers.Apply(body.Frame, new(_player, _motion, _locomotion, toRig, _layerReset, dt)) };
+        _layerReset = false;
         bool open = !bothBusy && _locomotion.Mode == KeeperBaseMotion.Ground && !_player.InspectingHooks;
         float contact = bothBusy ? 0 : (right.HasValue ? 1f : 0) - (left.HasValue ? 1f : 0);
         var frame = _upper.Layer(body.Frame, neutral, _motion, open && !left.HasValue && !leftHook.HasValue,

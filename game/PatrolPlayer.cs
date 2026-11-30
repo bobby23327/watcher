@@ -91,6 +91,7 @@ public partial class PatrolPlayer : SurveyWalker
         bool handsEnabled = acceptsInput && HasControlInput && !PresentingBoatTransfer && (_interaction?.AllowsHandInput ?? true);
         return ReceiveHookInput(input, acceptsInput) ||
             ReceiveHelmPanelInput(input, handsEnabled) ||
+            ReceiveHeldItemInput(input, handsEnabled && !UsingHelmPanel) ||
             _handInput.Receive(input, handsEnabled && !UsingHelmPanel, this) ||
             _interaction?.Receive(input, acceptsInput) == true;
     }
@@ -250,6 +251,7 @@ public partial class PatrolPlayer : SurveyWalker
     private void Turn(Vector2 radians)
     {
         if (radians == Vector2.Zero || PresentingBoatTransfer) return;
+        radians /= HeldMagnification;
         if (_interaction?.DragControl(radians) == true) return;
         if (Piloting)
         {
@@ -409,6 +411,7 @@ public partial class PatrolPlayer : SurveyWalker
             Lens.Fov = _restFov + offset.Fov;
         }
         if (_hookView > 0) Lens.Fov -= 10 * Mathf.SmoothStep(0, 1, _hookView);
+        Lens.Fov = MagnifiedFov(Lens.Fov);
         AdvanceHookReach((float)delta);
     }
 }

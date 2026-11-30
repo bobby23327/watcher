@@ -16,6 +16,9 @@ internal sealed class KeeperHandMotion
     internal float Breath { get; private set; }
     internal float LandAge { get; private set; }
     internal float LandStrength { get; private set; }
+    // Slow exertion memory from climbing or sprinting, 0..1, and the weather that produced the current wind sample.
+    internal float Effort => _effort;
+    internal PatrolExposure Exposure { get; private set; }
     private float _time, _followYaw, _lag, _effort, _tremor;
     private Vector3 _lastSpeed, _localWind, _localAcceleration, _flowPhase;
     private bool _physicsReady;
@@ -48,6 +51,7 @@ internal sealed class KeeperHandMotion
         SampleAcceleration(velocity, piloting ? deck as SurveyBoat : null, basis, reset, dt);
         if (reset) { LandStrength = 0; _followYaw = player.VoyageYaw; }
         var air = player.HandExposure;
+        Exposure = air;
         Wind = player.CurrentMedium == SurveyWalker.Medium.Diving ? Vector3.Zero :
             air.Downwind * (air.WindSpeed * (1 + .18f * air.GustLoad));
         float heel = deck != null ? basis.Y.Normalized().Dot(Vector3.Up) : 1f;

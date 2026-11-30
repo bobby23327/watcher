@@ -56,6 +56,7 @@ internal sealed class KeeperUpperBodyAnimation(PatrolPlayer player, KeeperHands 
             MarineRadioItem radio => FitSide(hand, Left, radio, RadioPalm(frame, neutral, call)),
             HurricaneLanternItem lantern => LanternPalm(hand, frame.LanternPalm, lantern, lift, signal),
             null => (Transform3D?)null,
+            IKeeperCarryPose posed => posed.CarryPose(hand, signal.Carry(hand, item), signal) ?? signal.Carry(hand, item),
             _ => signal.Carry(hand, item),
         };
         return new(carry, FreeArm(hand, signal));

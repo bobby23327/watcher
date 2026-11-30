@@ -26,9 +26,15 @@ public partial class HandheldItem : Node3D
 
     internal void Prepare(KeeperHand hand)
     {
+        BindMarkers();
+        Grip(hand);
+    }
+
+    // Loose items in the world bind their markers before any hand is chosen.
+    internal void BindMarkers()
+    {
         _grips[0] = GetNodeOrNull<Marker3D>("LeftGrip");
         _grips[1] = GetNodeOrNull<Marker3D>("RightGrip");
-        Grip(hand);
         ArgumentNullException.ThrowIfNull(Profile);
         Profile.Validate();
         StorageFit = GetNode<Marker3D>("StowGrip").Transform.AffineInverse();
