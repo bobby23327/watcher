@@ -140,4 +140,6 @@ float height = station.SeaHeightAt(new Vector2(12, 30));
 | 移动、落脚、承托与水陆切换 | [PatrolLocomotionTest](../../tests/PatrolLocomotionTest.cs) · [PlayerContactTest](../../tests/PlayerContactTest.cs) · [SceneContacts](../../tests/SceneContacts.cs) · [CrossingGeometry](../../tests/CrossingGeometry.cs) · [CoastalTraversal](../../tests/CoastalTraversal.cs) |
 | 风压门、望远镜、设施响应与风暴反馈 | [PatrolStormTest](../../tests/PatrolStormTest.cs) · [StormFixtureTest](../../tests/StormFixtureTest.cs) · [实景与声场](storm-effects.md#回归) |
 
+`PlayerPatrol` 完整模式从正式启动场景进入，等待塔区及其碰撞就绪后检查门槛、跳步和螺旋楼梯，再验证风暴过桥、水陆切换及四类脚步声。`--daylight-only` 专测剧情时钟与镜头交接。
+
 背景和专项实测见[巡视与站点任务索引](../tasks/index/runtime.md)。

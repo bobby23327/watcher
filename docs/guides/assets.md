@@ -90,6 +90,7 @@ WATCH 潮洞与 Kittiwake 近景岸坡（含栈桥下的遮蔽）使用同一套
 | --- | --- |
 | 地形、踏步、桥梁与建筑接缝通行 | [TerrainJoints](../../tests/TerrainJoints.cs) · [TowerEnvelope](../../tests/TowerEnvelope.cs) · [QuartersCollision](../../tests/QuartersCollision.cs) · [HarbourGeometry](../../tests/HarbourGeometry.cs) · [InstrumentGeometry](../../tests/InstrumentGeometry.cs) · [接缝总览](../tasks/scene-joints.md) |
 | 吊桥损伤、足印场与海岸接地细节 | [BridgeConditionSceneTest](../../tests/BridgeConditionSceneTest.cs) · [GroundTracksTest](../../tests/GroundTracksTest.cs) · [CoastalDetailTest](../../tests/CoastalDetailTest.cs) |
+| 植被分布、潮间带和礁岛材质 | [CoastalHabitatTest](../../tests/CoastalHabitatTest.cs) 在旧 WATCH 与 Kittiwake 检查动态植被和礁面材质。现行 WATCH 的烘焙植被由 [WindowHabitatTest](../../world/island/window_habitat/WindowHabitatTest.cs) 验证。两项均需要 Forward+。 |
 | 海鸥蒙皮接地、飞行与撤离 | [GullRigTest](../../tests/GullRigTest.cs) · [GullFlightTest](../../tests/GullFlightTest.cs) · [GullWingClearanceTest](../../tests/GullWingClearanceTest.cs) |
 | 海况设备响应与近雷风暴设施 | [SeaEquipmentTest](../../tests/SeaEquipmentTest.cs) · [StormFixtureTest](../../tests/StormFixtureTest.cs) |
 

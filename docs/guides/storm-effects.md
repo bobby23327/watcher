@@ -81,6 +81,7 @@ FLIP 水柱、主水帘、侧帘与浪冠飞沫分别绕自己的水体锚点朝
 | 现象 | 用例 |
 | --- | --- |
 | 近中远雨、遮蔽、湿面与声场 | [LayeredRainTest](../../tests/LayeredRainTest.cs) · [RainSurfacePatrol](../../tests/RainSurfacePatrol.cs) · [StormRainIntegrationTest](../../tests/StormRainIntegrationTest.cs) · [StormAcousticsTest](../../tests/StormAcousticsTest.cs) |
+| 遮雨深度、门扇变化和图层归属 | [RainCoverParity](../../tests/RainCoverParity.cs) 用旧 WATCH 的玄武岩与灯室资源做深度对照，覆盖站点变换前后。 |
 | 步行受风、离开遮蔽与偏头速度 | [PatrolStormTest](../../tests/PatrolStormTest.cs)，固定帧率 60 |
 | 放电、声压抵达与掠过镜头 | [StormLightningTest](../../tests/StormLightningTest.cs) · [ThunderPropagationTest](../../tests/ThunderPropagationTest.cs) · [StormFlashRendering](../../tests/StormFlashRendering.cs) |
 | 风线、飞沫、码头越顶与遮挡边缘 | [WindRibbonRender](../../tests/WindRibbonRender.cs) · [SpindriftRender](../../tests/SpindriftRender.gd) · [OvertoppingTest](../../tests/OvertoppingTest.cs) · [ShoreSpraySharedViewTest](../../tests/ShoreSpraySharedViewTest.cs) · [ShoreSprayEdges](../../tests/ShoreSprayEdges.cs) |
