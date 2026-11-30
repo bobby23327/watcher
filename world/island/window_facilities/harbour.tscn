@@ -6,6 +6,7 @@
 [ext_resource type="PackedScene" path="res://world/harbour/warning_buoy.tscn" id="buoy"]
 [ext_resource type="PackedScene" path="res://world/harbour/models/window_bollard.gltf" id="bollard"]
 [ext_resource type="PackedScene" path="res://world/harbour/models/leviathan_mooring.gltf" id="mooring"]
+[ext_resource type="PackedScene" path="res://world/interaction/rusted_box/rusted_box.tscn" id="rusted_box"]
 
 [node name="Harbour" type="Node3D"]
 script = ExtResource("harbour")
@@ -36,6 +37,10 @@ position = Vector3(1.05, 0.50, 4.18)
 
 [node name="SpringEnd" type="Marker3D" parent="SupplyJetty"]
 position = Vector3(1.5, -0.60, 5.6)
+
+[node name="RustedBox" parent="SupplyJetty" instance=ExtResource("rusted_box")]
+position = Vector3(-0.95, -0.054, 4.12)
+rotation = Vector3(0, -1.5707963, 0)
 
 [node name="SubmergedMooring" parent="." groups=["coastal_impact", "wave_barrier"] instance=ExtResource("mooring")]
 position = Vector3(-55, -4.5, 44)

@@ -127,6 +127,7 @@ internal sealed class PatrolInteraction : IDisposable
     private readonly WatchStation _station;
     private readonly PatrolStormInteraction _storm;
     private readonly ScopedSceneNodes _facilities;
+    private readonly PatrolBoxSalvage _boxes;
     private VoyageRuntime _voyage;
     private Func<PatrolInteractionChoice> _chooseRadio;
     private Action<PatrolInteractionKind> _executeRadio;
@@ -148,6 +149,7 @@ internal sealed class PatrolInteraction : IDisposable
         foreach (var binding in _bindings)
             if (!InputMap.HasAction(binding.Action)) throw new InvalidOperationException($"Missing {binding.Action}.");
         _facilities = new(station, node => node is FacilityBench, RegisterBench, RemoveBench);
+        _boxes = new(player, station, ForgetTarget);
         _storm.DoorLeaving += ForgetTarget;
     }
 
@@ -237,12 +239,14 @@ internal sealed class PatrolInteraction : IDisposable
     internal void Step()
     {
         _facilities.Flush();
+        _boxes.Flush();
         ReadFocus();
         foreach (var binding in _bindings) Advance(binding);
         var doorFocus = _use.PressedSources == 0 ? _use.Focus : _use.Held;
         _storm.PresentInteraction(_use.Held.Kind, doorFocus.Kind == PatrolInteractionKind.PushDoor);
         UpdateHandContacts((float)_player.GetPhysicsProcessDeltaTime());
         FocusBench(_equipment.Focus.Target as FacilityBench);
+        _boxes.Present(_use.Focus);
         var (choice, focusBinding, engaged) = VisibleFocus();
         _player.PresentInteractionFocus(choice, focusBinding?.Action, engaged);
     }
@@ -274,6 +278,7 @@ internal sealed class PatrolInteraction : IDisposable
     {
         if (choice.IsRadio) _executeRadio(choice.Kind);
         else if (choice.Target is FacilityBench bench) StartBench(bench, held);
+        else if (PatrolBoxSalvage.Handles(choice)) _boxes.Execute(choice);
         else
         {
             _voyage.ExecuteInteraction(choice.Kind);
@@ -367,6 +372,8 @@ internal sealed class PatrolInteraction : IDisposable
         if (door.Outranks(_use.Focus)) _use.Focus = door;
         var radio = RadioChoice();
         if (radio.Outranks(_use.Focus)) _use.Focus = radio;
+        var box = _boxes.Choice();
+        if (box.Outranks(_use.Focus)) _use.Focus = box;
         if (!_use.Focus.Offered) _use.Focus = new(PatrolInteractionKind.Observe, _player);
         foreach (var (bench, stableId) in _benches)
         {
@@ -387,6 +394,7 @@ internal sealed class PatrolInteraction : IDisposable
     internal void Cancel()
     {
         ClearBench();
+        _boxes.Cancel();
         _voyage?.CancelBoatHookAttempt();
         _wasPushing = false;
         _tuningTime = 0;
@@ -451,6 +459,7 @@ internal sealed class PatrolInteraction : IDisposable
     {
         Cancel();
         _facilities.Dispose();
+        _boxes.Dispose();
         _storm.DoorLeaving -= ForgetTarget;
     }
 }
