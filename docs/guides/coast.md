@@ -77,6 +77,7 @@ Forward+ 的主海面把当前波时的前后快照预混到 64×780 的 RGBA32F
 | --- | --- |
 | 海面天空缓存 | `SeaSkyReflection` 为水面生成两张 96² HDR 天空图。云钟推进时按约 0.20 真实秒刷新并插值，太阳转向、观察点移动超过 60 m、闪电和预设跳转可触发重取。水面另计算太阳、粗糙度、Fresnel 和泡沫对反射的影响。[天空缓存](../../world/weather/SeaSkyReflection.cs) · [天空反射采样](../../world/weather/sea_sky_reflection.gdshaderinc) |
 | 静态海面反射遮挡 | 海面与浪尖沿反射方向检查静态高度图。先跳过射线未触及的图集或区域组，命中部分按原区域和纹素取样。仅将整棵子树均为固定实体的岩体、墙体或屋顶加入 `sea_reflection_occluder` 组；风动植被、布料、雨衣、玻璃与架空桥面**不得加入**，避免每帧触发全图重建。[遮挡采集](../../world/weather/SeaReflectionOccluders.cs) · [栅格化](../../world/weather/SeaReflectionRaster.cs) · [反射遮挡着色](../../world/weather/sea_sky_occlusion.gdshaderinc) |
+| 外海巨构倒影 | 专用低分辨率视口捕获当前可见的近景或轮廓代理。按潮面裁切模型，保留桥面和平台下的透空。清水按波面法线、粗糙度和 Fresnel 混合巨构颜色与天空倒光，泡沫覆盖反射。远离巨构或镜头浸没时停用捕获。[捕获](../../world/voyage/obstacles/surface/VoyageStructureReflection.cs) · [反射采样](../../world/voyage/obstacles/surface/voyage_structure_reflection.gdshaderinc) |
 | 异常静海反光 | 静海材质使用动态天空缓存和静态遮挡，静海权重收拢风纹、白沫和浪形。海面在主视口的透明阶段合成。[静海海况](../../world/weather/Ocean.cs) · [天空倒影](../../world/weather/sea_sky_reflection.gdshaderinc) |
 | 石阶与桥头积水 | 门廊和副岛桥头各有水洼。按视角、中心距离与积水量启用，15–18 m 渐退，256² HDR 捕获可反出主镜头外的塔灯。捕获同步天空、环境光与雾，关闭自身的 SSR、SSAO、SSIL、辉光和颜色校正。[站点水洼](../../world/watch_station.tscn) · [积水行为](../../world/lighting/reflections/PorchPuddle.cs) · [捕获环境](../../world/lighting/CaptureLighting.cs) |
 | 普通湿岩、湿砂与浅水折射 | 湿石按海岸地形高度图检查掠射反光遮挡，近岸白浪额外提供局部反射辐亮度。湿沙同时有本体变暗、薄水镜面、潮池湿度和干沙残泡。主海面浅水折射覆盖南湾、港口及其他近景水域。偏移采样检查颜色足迹内最近深度、局部波面、深度连续性与潮池连通性，遇到出水船舷或桩身等前景时回到原像素。屏幕颜色只在近距和较短水程内采样，模糊上限 LOD 1。[石面遮挡](../../world/island/materials/stone_reflection.gdshaderinc) · [泡沫反光](../../world/island/materials/foam_reflection.gdshaderinc) · [主海面折射](../../world/weather/ocean_refraction.gdshaderinc) |
@@ -93,7 +94,9 @@ Forward+ 的主海面把当前波时的前后快照预混到 64×780 的 RGBA32F
 
 ## 编辑与烘焙
 
-北海区外海障碍的场在海图坐标中滚动。堡垒周围按实际柱线生成背浪衰减与迎浪反射。两向涌浪按能量和各自遮蔽合成，保持潮基准。礁顶高程驱动测深、局部浅水提示及海床着色。巨构的水下暗区作用在透射与散射。船体、查询水线和海面材质共用局部场，跨原点迁移保持对应位置。[布局与航行](voyage.md#北海区巨构与礁险)
+北海区外海障碍的场在海图坐标中滚动。五类巨构各两版的入水轮廓从实际近景网格烘焙。截面以 0.5 米格距记录 −6 至 +6 米的 13 层符号距离，在潮位和浪高之间插值。超出范围时取最接近的剖面。挡浪沿入射方向扫描截面内的实体间隔，两向涌浪按能量合成背浪衰减和迎浪返波。暗区沿实际浸水边界向外衰减并作用于透射与散射。礁顶高程驱动测深、局部浅水提示及海床着色。[截面资源](../../world/voyage/obstacles/surface/profiles/) · [挡浪采样](../../world/voyage/obstacles/surface/VoyageStructureWaveLanes.cs)
+
+海面按位移后的高度读取同一组截面，生成贴边泡沫。近处模型按迎浪侧实际水位与上升量生成飞沫，并保留逐渐排干的湿痕。轮廓代理与近景共用潮基准。巨构场在工作线程算完后成片发布，船体查询和海面材质共用发布后的场，原点迁移保留海图位置。更新巨构网格后重新烘焙水线，`--check` 核对源场景和剖面字节。[场发布](../../world/voyage/obstacles/surface/VoyageObstacleWaterField.cs) · [入水轮廓烘焙](../../world/voyage/obstacles/structures/authoring/BakeVoyageStructureWaterlines.cs) · [贴边泡沫](../../world/voyage/obstacles/surface/voyage_structure_contact.gdshaderinc) · [浪击和湿面](../../world/voyage/obstacles/surface/VoyageStructureImpact.cs)
 
 固定海上障碍用场景组选择水线的用途。将组加在 `StaticBody3D` 上时，水线自动读取其直接子节点中启用的碰撞形状，支持盒体、圆柱、凸多面体和三角网格。复杂的水下开口可用多个形状表达，也可把组加在专用的简化网格上，按可见网格切出水线。登记同一轮廓时选一个来源。
 

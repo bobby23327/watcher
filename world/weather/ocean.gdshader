@@ -3,6 +3,7 @@ render_mode cull_disabled, depth_draw_always, diffuse_burley, specular_schlick_g
 
 #include "res://world/weather/horizon_light.gdshaderinc"
 #include "res://world/weather/sea_sky_reflection.gdshaderinc"
+#include "res://world/voyage/obstacles/surface/voyage_structure_reflection.gdshaderinc"
 #include "res://world/weather/sky_diffuse_irradiance.gdshaderinc"
 #define FFT_RESOLVED_SURFACE
 #include "res://world/weather/ocean_surface.gdshaderinc"
@@ -101,6 +102,7 @@ const vec4 CREST_CURVATURE_BAND_WEIGHT = vec4(1.0, 1.0, 0.50, 0.12);
 
 #include "res://world/weather/ocean_refraction.gdshaderinc"
 #include "res://world/weather/offshore_foam_film.gdshaderinc"
+#include "res://world/voyage/obstacles/surface/voyage_structure_contact.gdshaderinc"
 
 struct RetainedFoam {
 	float wall;
@@ -612,7 +614,8 @@ vec3 sea_reflected_radiance(vec3 sky_ray, vec3 eye_m, vec3 nearby_water, float r
 		float horizon = wall_horizon_transmission(world_surface, sky_ray, sea_wall_skylight);
 		sky = visibility * local_reflected_sky(sky_ray, atlas_ray, roughness, vec2(squall, anomaly), horizon, open_sector);
 	}
-	return mix(sky, nearby_water, reflected_wave_face(sky_ray, roughness, foam));
+	vec3 reflected = voyage_structure_reflected_radiance(sky, world_surface, sky_ray, roughness);
+	return mix(reflected, nearby_water, reflected_wave_face(sky_ray, roughness, foam));
 }
 
 void blend_sea_horizon(vec3 ray, float range_m, inout vec3 albedo, inout vec3 emission) {
@@ -884,19 +887,20 @@ void shade_upper_face(SeaRefractionView eye, vec3 sightline, vec3 world_normal, 
 			reflection_and_roughness.y, range_and_path.x, edge.contact_shadow, bed, transmission_tint, albedo, emission);
 }
 
-vec3 voyage_deep_sky(vec3 ray, vec3 eye_m) {
+vec3 voyage_deep_sky(vec3 ray, vec3 eye_m, float roughness) {
 	float horizon_gain = wall_horizon_transmission(world_surface, ray, sea_wall_skylight);
 	float open_sector;
 	vec3 atlas_ray = wall_reflection_ray(ray, world_surface, eye_m, open_sector);
 	vec3 open_air = maritime_atmosphere(ray, squall, anomaly);
 	vec3 horizon = open_air * horizon_gain;
-	if (!sea_sky_bound || atlas_ray.y <= 0.0) return horizon;
+	if (!sea_sky_bound || atlas_ray.y <= 0.0) return voyage_structure_reflected_radiance(horizon, world_surface, ray, roughness);
 	vec2 diamond = atlas_ray.xz / (abs(atlas_ray.x) + atlas_ray.y + abs(atlas_ray.z));
 	vec2 uv = 0.5 + 0.5 * vec2(diamond.x + diamond.y, diamond.x - diamond.y);
 	vec3 sky = mix(texture(sea_sky_previous, uv).rgb, texture(sea_sky_current, uv).rgb, sea_sky_blend);
 	float sky_path = mix(horizon_gain, 1.0, smoothstep(0.02, 0.12, ray.y));
 	sky = mix(sky, open_air * sky_path, open_sector);
-	return mix(horizon, sky, smoothstep(0.0, 0.045, atlas_ray.y));
+	vec3 radiance = mix(horizon, sky, smoothstep(0.0, 0.045, atlas_ray.y));
+	return voyage_structure_reflected_radiance(radiance, world_surface, ray, roughness);
 }
 
 float voyage_far_surface_weight(float view_range, float column, bool front) {
@@ -928,7 +932,7 @@ float shade_voyage_depth(vec3 ray, vec3 macro_normal, float view_range, float ma
 	normal = normalize(world_to_view * world_normal);
 	float air = sea_reference_optics * max(0.17 * local_crest, 0.65 * projected_ridge_scatter());
 	vec3 volume = transmission_tint * hill_water_tint() * sea_volume_source(sea_water_medium(squall, air), -ray, water_column_skylight(), sea_sun_visibility);
-	vec3 reflection = voyage_deep_sky(reflect(ray, world_normal), world_surface - ray * view_range);
+	vec3 reflection = voyage_deep_sky(reflect(ray, world_normal), world_surface - ray * view_range, roughness);
 	emission = pigment * water_sky_fill() + mix(volume, reflection, fresnel) * (1.0 - foam) * wind_ripple_tone(ripple, ocean_wind, foam);
 	if (sea_reference_optics > 0.0) emission += transmission_tint * hill_transmission_tint(ray) * sea_reference_optics * sea_subsurface_radiance(macro_normal, -ray, shaded_crest_height, crest_compression,
 			vec2(air, foam), anomaly, sea_sun_visibility, squall, sea_wall_skylight / cloud_wall_light_carriers.z);
@@ -1053,8 +1057,10 @@ void fragment() {
 	vec2 wavelet_ink = FRONT_FACING && capillary_gain > 0.0 ? capillary_gain * wavelet_ink_coverage(parcel, mat2(parcel_dx, parcel_dy),
 			pixel_span, view_range, column_m, vec3(short_wave_slope, mesh_short.z), mesh_short.xy) : vec2(0.0);
 	float crest_film = FRONT_FACING ? ordinary_crest_foam(column_m, offshore_pixel, crest.yz) : 0.0;
+	float structure_film = FRONT_FACING ? voyage_structure_foam(water_position, view_range, offshore_pixel, orbital_sweep) : 0.0;
 	float offshore_film_coverage = FRONT_FACING ? offshore_surface_film(water_position.xz, parcel,
 			offshore_grad, offshore_pixel, column_m, crest_film) : 0.0;
+	offshore_film_coverage = max(offshore_film_coverage, structure_film);
 	const float SOLAR_SCATTER_DEPTH_M = 2.0;
 	sea_column_light = FRONT_FACING ? vec4(transmission_tint * sea_lamp_column_scatter(sea_water_medium(squall, 0.0), column_m),
 			transmission_tint.g * smoothstep(0.0, SOLAR_SCATTER_DEPTH_M, column_m)) : vec4(0.0);
@@ -1095,7 +1101,7 @@ void fragment() {
 	float surface_coverage;
 	bool hill_analysis = hill_view_mode >= 3;
 	if (hill_macro_only() || hill_analysis) {
-		vec3 sky = voyage_deep_sky(reflect(sightline, geometric_normal), CAMERA_POSITION_WORLD);
+		vec3 sky = voyage_deep_sky(reflect(sightline, geometric_normal), CAMERA_POSITION_WORLD, 0.13);
 		vec3 deep = transmission_tint * hill_water_tint() * sea_volume_source(sea_water_medium(squall, 0.0), -sightline, water_sky_fill(), sea_sun_visibility);
 		EMISSION = hill_analysis ? hill_analysis_color() : mix(deep, sky, sea_rough_fresnel(dot(geometric_normal, -sightline), 0.13, 1.0));
 		ALBEDO = vec3(0.0);
@@ -1123,6 +1129,7 @@ void fragment() {
 		if (shore.edge.opacity <= 0.0 && far_weight <= 0.0) discard;
 		Whitewater whitewater = shore.whitewater;
 		whitewater.surface_foam = max(whitewater.surface_foam, offshore_film_coverage);
+		add_breaker_core(whitewater, structure_film * 0.48);
 		if (FRONT_FACING) add_breaker_core(whitewater, voyage_shelf_foam(shelf_coverage, sounding.z, view_range));
 		if (FRONT_FACING && launch.deck_access >= LAUNCH_DECK_CONNECTED) {
 			float advancing_foam = (1.0 - smoothstep(LAUNCH_DECK_CONNECTED, 0.77, launch.deck_access)) * 0.26;

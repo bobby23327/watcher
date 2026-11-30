@@ -7,7 +7,6 @@ internal sealed partial class VoyageObstacleEffects : Node3D
     private const float VisualRange = 240f;
     private const float BellRange = 115f;
     private const float BellInterval = 7f;
-    private const float ImpactRearmSeconds = 3.8f;
     private const float MaximumVentLift = 7f;
     private const float ExtremeVentPressure = 0.81f;
     private VoyageObstacleIndex _index;
@@ -19,20 +18,17 @@ internal sealed partial class VoyageObstacleEffects : Node3D
     private float _lastWaveSeconds = float.NaN;
     private float _presentedWaveSeconds = float.NaN;
     private float _untilBell;
-    private float _impactAge = ImpactRearmSeconds;
-    private float _impactSize;
-    private Vector2 _impactChart;
-    private MeshInstance3D _impact;
     private MeshInstance3D _drip;
     private Shader _waterShader;
 
-    internal void Configure(VoyageChart chart, VoyageFrame frame, WatchStation station)
+    internal void Configure(VoyageChart chart, VoyageFrame frame, WatchStation station, VoyageObstacleStreaming stream)
     {
         _index = chart.ObstacleIndex;
         _frame = frame;
         _sea = station.Ocean.Sea;
         _station = station;
         _audio = new(this, station.Audio);
+        ConfigureStructureWater(stream);
         _vents = Array.ConvertAll(Array.FindAll(chart.Obstacles, static o => o.Kind == VoyageObstacleKind.Blowhole),
             static o => new VoyageBlowhole(o));
     }
@@ -42,7 +38,7 @@ internal sealed partial class VoyageObstacleEffects : Node3D
         float seconds = _sea.VoyageWaveSeconds;
         _lastWaveSeconds = seconds;
         _presentedWaveSeconds = seconds;
-        _impactAge = ImpactRearmSeconds;
+        ClearStructureImpact();
         foreach (var vent in _vents) vent.Seek(seconds);
     }
 
@@ -111,8 +107,10 @@ internal sealed partial class VoyageObstacleEffects : Node3D
     private static bool IsCovered(VoyageObstacle obstacle, Vector2 local, float eyeHeight) =>
         VoyageStructureKit.TryGetRoofHeight(obstacle, local, out float roof) && roof >= eyeHeight + 0.1f;
 
-    internal void Present(Vector3 eye, float delta)
+    internal void Present(Camera3D camera, float delta)
     {
+        ArgumentNullException.ThrowIfNull(camera);
+        Vector3 eye = camera.GlobalPosition;
         Vector2 chart = ChartPoint(eye);
         var air = _station.Ocean.SampleAt(eye);
         float seconds = _sea.VoyageWaveSeconds;
@@ -120,7 +118,8 @@ internal sealed partial class VoyageObstacleEffects : Node3D
         _presentedWaveSeconds = seconds;
         PresentVents(eye);
         if (waveStep > 0f) PresentBell(chart, delta);
-        PresentStructure(chart, air, delta, waveStep);
+        PresentStructure(chart, air, delta);
+        PresentStructureWater(camera, chart, air, delta, waveStep);
     }
 
     private void PresentVents(Vector3 eye)
@@ -176,7 +175,7 @@ internal sealed partial class VoyageObstacleEffects : Node3D
         }
     }
 
-    private void PresentStructure(Vector2 chart, AirConditions air, float delta, float waveStep)
+    private void PresentStructure(Vector2 chart, AirConditions air, float delta)
     {
         VoyageObstacle? nearest = null;
         float distance = VisualRange;
@@ -192,7 +191,6 @@ internal sealed partial class VoyageObstacleEffects : Node3D
         var world = WorldPosition(source, 8f);
         float energy = nearest.HasValue ? ResonanceEnergy(world, air) : 0f;
         _audio.PresentResonance(nearest, world, distance, energy, delta);
-        PresentImpact(nearest, air, waveStep);
         PresentDrip(nearest, chart, air);
     }
 
@@ -209,35 +207,6 @@ internal sealed partial class VoyageObstacleEffects : Node3D
         return obstacle.ToChart(obstacle.ToLocal(chart).Clamp(-half, half));
     }
 
-    private void PresentImpact(VoyageObstacle? obstacle, AirConditions air, float delta)
-    {
-        _impactAge += delta;
-        if (delta > 0f && _impactAge >= ImpactRearmSeconds && obstacle is { Kind: VoyageObstacleKind.Fortress } fortress)
-            ObserveFortressImpact(fortress, air);
-        if (_impactAge >= ImpactRearmSeconds)
-        {
-            if (IsInstanceValid(_impact)) _impact.Hide();
-            return;
-        }
-        Vector3 source = WorldPosition(_impactChart, _sea.TideLevel);
-        float age = _impactAge / ImpactRearmSeconds;
-        float envelope = ArcEnvelope(age);
-        SetColumn(_impact, source, 0.15f + _impactSize * envelope, 2f + 3.8f * envelope, 0.66f * envelope, _impactAge);
-    }
-
-    private void ObserveFortressImpact(VoyageObstacle fortress, AirConditions air)
-    {
-        Vector2 incoming = air.Heading;
-        Vector2 probe = fortress.Center - incoming * 25f;
-        var world = WorldPosition(probe, _sea.TideLevel);
-        float wave = _sea.SampleVoyageHeight(new Vector2(world.X, world.Z)) - _sea.TideLevel;
-        if (wave < 0.78f) return;
-        _impact ??= CreateWaterColumn("CaissonWash", 0.86f, 2.3f);
-        _impactChart = probe;
-        _impactAge = 0f;
-        _impactSize = Mathf.Lerp(9.5f, 19f, Mathf.SmoothStep(0.78f, 2.4f, wave));
-    }
-
     private void PresentDrip(VoyageObstacle? obstacle, Vector2 chart, AirConditions air)
     {
         if (obstacle is not { Kind: VoyageObstacleKind.Platform } platform || platform.DistanceTo(chart) > 38f ||
@@ -248,6 +217,7 @@ internal sealed partial class VoyageObstacleEffects : Node3D
         }
         _drip ??= CreateWaterColumn("PlatformRunoff", 0.22f, 0.42f);
         Vector3 source = WorldPosition(platform.ToChart(new Vector2(12f, -6f)), _sea.TideLevel);
+        source.Y = _sea.SampleVoyageHeight(new Vector2(source.X, source.Z));
         float strength = Mathf.SmoothStep(1f, 40f, air.RainRate) * 0.62f;
         SetColumn(_drip, source, roof - source.Y, 0.6f, strength, -_sea.VoyageWaveSeconds * 0.63f);
     }

@@ -21,12 +21,15 @@ public partial class VoyageObstacleWaterTest : AsyncSceneTest
 
     protected override async Task RunTest()
     {
+        CheckActualStructureResponses();
+        await CheckStreamedField();
         CheckWaterField();
         InitializeOcean();
         CheckOceanWaterline();
         if (RenderingServer.GetRenderingDevice() != null) await CheckShaderWaterline();
         if (System.Array.IndexOf(OS.GetCmdlineUserArgs(), "boat-roll") >= 0) await CheckBoatRoll();
         CheckRebase();
+        if (RenderingServer.GetRenderingDevice() != null) await CheckStructureFoamShader();
         _sea.Free();
         _observer.Free();
         Quit();

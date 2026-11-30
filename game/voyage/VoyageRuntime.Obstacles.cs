@@ -11,9 +11,9 @@ internal sealed partial class VoyageRuntime
         _obstacleStreaming.Configure(_chart.Obstacles);
         AddChild(_obstacleStreaming);
         _obstacleEffects = new() { Name = "OffshoreEffects" };
-        _obstacleEffects.Configure(_chart, _frame, _station);
+        _obstacleEffects.Configure(_chart, _frame, _station, _obstacleStreaming);
         AddChild(_obstacleEffects);
-        Sea.ConfigureVoyageObstacleWater(_chart.Obstacles, VoyageReefKit.BedElevation);
+        Sea.ConfigureVoyageObstacleWater(_chart.Obstacles, VoyageReefKit.BedElevation, VoyageObstacleWaterUpdates.Streamed);
         _station.Ocean.Rain.TrackVoyageObstacles(_obstacleStreaming);
         _station.Exposure.SetOffshoreRainAccess(_obstacleEffects.RainAccess);
     }
@@ -60,7 +60,7 @@ internal sealed partial class VoyageRuntime
         Vector3 eye = _player.Lens.GlobalPosition;
         _station.Audio.SetRadioInterference(_chart.ObstacleIndex.InterferenceAt(_frame.ChartPoint(Xz(eye))));
         _obstacleStreaming.PresentDetails(Sea.TideLevel, Sea.VoyageWaveSeconds, _player.Lens);
-        _obstacleEffects.Present(eye, delta);
+        _obstacleEffects.Present(_player.Lens, delta);
     }
 
     private void ReleaseObstacles()

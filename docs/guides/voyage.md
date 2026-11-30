@@ -73,13 +73,19 @@ WATCH 至 Kittiwake、WATCH 至 LEGACY 各有一条往返航线，出海口共�
 
 远处以轮廓代理保留地标，接近时换入实体装配并注册船体碰撞。进入 256 m 的碎件范围后加载漂木、险区标和贴附礁面的海藻。海鸟停在险区标的固定顶盖上，会在近距离接近时沿标杆朝外的方向飞离。[障碍流送](../../world/voyage/obstacles/VoyageObstacleStreaming.cs) · [礁区碎件](../../world/voyage/obstacles/VoyageObstacleDetails.cs)
 
+平台腿、堡垒柱、桥墩、坝墙和倾覆船共用从各自近景网格烘焙的入水截面。坝口和柱间开水随潮位保留。接近时可看见拍浪、贴边泡沫和沿模型排干的湿痕。远近模型按同一潮位着色，倒影随可见模型切换。[海面交互](coast.md#编辑与烘焙)
+
 ```powershell
 & .\tools\godot.ps1 --headless --script res://world/voyage/obstacles/layout/authoring/BakeNorthReachObstacles.cs '--' --check
+& .\tools\godot.ps1 --headless --script res://world/voyage/obstacles/structures/authoring/BakeVoyageStructureWaterlines.cs '--' --check
 & .\tools\godot.ps1 --headless --fixed-fps 60 --script res://tests/NorthReachObstaclesTest.cs
 & .\tools\godot.ps1 --headless --fixed-fps 60 --script res://tests/VoyageObstacleWaterTest.cs '--' boat-roll
+& .\tools\godot.ps1 --rendering-driver d3d12 --resolution 960x540 --audio-driver Dummy --fixed-fps 60 --script res://tests/VoyageObstacleWaterTest.cs
 ```
 
 Windows Voyage 发行回放在常规参数后加入 `budget-10ms quick-75 audit obstacle-route`，从海上快照驶向平台。加入 `obstacle-fortress` 切为堡垒，加入 `obstacle-passage` 沿已烘焙的中心开口穿行，加入 `squall` 切为暴雨。绝对帧时与证据见[首发验证](../tasks/north-reach-megastructures.md#发行帧时)。
+
+给出 `obstacle-id=dam-01` 或其他海图 ID 可验证指定变体，完整航线检查接近与驶离时的近远代理交接。追加 `obstacle-passage` 从近处开始，适合通行和配对计时。追加 `obstacle-capture` 输出驾驶位画面，`WATCHER_OBSTACLE_REPLAY_OUTPUT` 指定该轮日志和截图的绝对目录。[航线夹具](../../tests/VoyageRouteReplay.Obstacles.cs) · [入水轮廓交互复验](../tasks/north-reach-megastructures.md#入水轮廓交互复验)
 
 ## 航程存档
 

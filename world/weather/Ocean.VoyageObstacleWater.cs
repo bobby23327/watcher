@@ -15,12 +15,17 @@ public partial class Ocean
     private static readonly StringName ObstacleOffset = "voyage_obstacle_chart_offset";
     private static readonly StringName ObstacleReturnPrimary = "voyage_obstacle_return_primary";
     private static readonly StringName ObstacleReturnSecondary = "voyage_obstacle_return_secondary";
+    private static readonly StringName StructureSections = "voyage_structure_sections";
+    private static readonly StringName StructureSectionDomain = "voyage_structure_section_domain";
+    private static readonly StringName StructureSectionPose = "voyage_structure_section_pose";
     private VoyageObstacleWaterField _voyageObstacleWater;
+    private VoyageObstacle? _structureContact;
     private Vector4 _obstacleChartAxes;
     private Vector3 _obstacleChartOffset;
     private Vector4 _obstacleReturnPrimary, _obstacleReturnSecondary;
 
-    internal void ConfigureVoyageObstacleWater(VoyageObstacle[] obstacles, Func<VoyageObstacle, Vector2, float> reefBedElevation)
+    internal void ConfigureVoyageObstacleWater(VoyageObstacle[] obstacles, Func<VoyageObstacle, Vector2, float> reefBedElevation,
+        VoyageObstacleWaterUpdates updates = VoyageObstacleWaterUpdates.Immediate)
     {
         RequireVoyage();
         ArgumentNullException.ThrowIfNull(obstacles);
@@ -28,7 +33,7 @@ public partial class Ocean
         ClearVoyageObstacleWater();
         if (obstacles.Length == 0) return;
         RefreshFrame();
-        _voyageObstacleWater = new VoyageObstacleWaterField(obstacles, reefBedElevation);
+        _voyageObstacleWater = new VoyageObstacleWaterField(obstacles, reefBedElevation, updates);
         RefreshVoyageObstacleFrame();
         UpdateVoyageObstacleWater();
     }
@@ -38,8 +43,31 @@ public partial class Ocean
         if (_voyageObstacleWater == null) return;
         var field = _voyageObstacleWater;
         _voyageObstacleWater = null;
+        SetVoyageStructureContact(null);
         PublishVoyageObstacleWater();
         field.Dispose();
+    }
+
+    internal VoyageStructureWaterline VoyageStructureSection(VoyageObstacle obstacle) =>
+        (_voyageObstacleWater ?? throw new InvalidOperationException("Voyage obstacle water must be configured.")).StructureSection(obstacle);
+
+    internal void SetVoyageStructureContact(VoyageObstacle? obstacle)
+    {
+        if (_structureContact == obstacle) return;
+        if (RenderingServer.GetRenderingDevice() == null) return;
+        if (obstacle is not { } structure)
+        {
+            _water.SetShaderParameter(StructureSectionDomain, Vector4.Zero);
+            _water.SetShaderParameter(StructureSections, default(Variant));
+            _structureContact = null;
+            return;
+        }
+        var section = VoyageStructureSection(structure);
+        Rect2 bounds = section.Bounds;
+        _water.SetShaderParameter(StructureSections, section.Texture);
+        _water.SetShaderParameter(StructureSectionDomain, new Vector4(bounds.Position.X, bounds.Position.Y, 1f / bounds.Size.X, 1f / bounds.Size.Y));
+        _water.SetShaderParameter(StructureSectionPose, new Vector4(structure.Center.X, structure.Center.Y, Mathf.Cos(structure.Yaw), Mathf.Sin(structure.Yaw)));
+        _structureContact = structure;
     }
 
     private void RefreshVoyageObstacleFrame()
