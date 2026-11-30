@@ -1,0 +1,22 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://game/settings/ControlsSettingsPage.cs" id="page"]
+[ext_resource type="Script" path="res://game/settings/SettingsChoice.cs" id="choice"]
+
+[node name="Controls" type="GridContainer"]
+size_flags_horizontal = 3
+size_flags_vertical = 0
+theme_override_constants/h_separation = 24
+theme_override_constants/v_separation = 14
+columns = 2
+script = ExtResource("page")
+
+[node name="HookModeLabel" type="Label" parent="."]
+text = "胸前挂钩"
+
+[node name="HookMode" type="HBoxContainer" parent="."]
+unique_name_in_owner = true
+size_flags_horizontal = 3
+accessibility_name = "胸前挂钩"
+tooltip_text = "按住选择：按住左右键伸手，松键完成。点选自动：单击后手自行完成，再次单击收回。"
+script = ExtResource("choice")

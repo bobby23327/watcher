@@ -6,6 +6,7 @@
 [ext_resource type="PackedScene" path="res://game/settings/quality_settings_page.tscn" id="quality"]
 [ext_resource type="PackedScene" path="res://game/settings/audio_settings_page.tscn" id="audio"]
 [ext_resource type="PackedScene" path="res://game/settings/accessibility_settings_page.tscn" id="accessibility"]
+[ext_resource type="PackedScene" path="res://game/settings/controls_settings_page.tscn" id="controls"]
 
 [sub_resource type="SystemFont" id="Font"]
 font_names = PackedStringArray("Microsoft YaHei UI", "Noto Sans CJK SC", "PingFang SC", "Arial")
@@ -146,6 +147,14 @@ toggle_mode = true
 button_group = SubResource("SettingsTabs")
 text = "UI_SETTINGS_TAB_ACCESSIBILITY"
 
+[node name="Controls" type="Button" parent="Interface/Margins/Layout/Scroll/Body/Options/Tabs"]
+custom_minimum_size = Vector2(0, 44)
+size_flags_horizontal = 3
+theme_type_variation = &"SeaInkTab"
+toggle_mode = true
+button_group = SubResource("SettingsTabs")
+text = "操作"
+
 [node name="PageRule" type="HSeparator" parent="Interface/Margins/Layout/Scroll/Body/Options"]
 
 [node name="Pages" type="VBoxContainer" parent="Interface/Margins/Layout/Scroll/Body/Options"]
@@ -163,6 +172,10 @@ unique_name_in_owner = true
 visible = false
 
 [node name="AccessibilityPage" parent="Interface/Margins/Layout/Scroll/Body/Options/Pages" instance=ExtResource("accessibility")]
+unique_name_in_owner = true
+visible = false
+
+[node name="ControlsPage" parent="Interface/Margins/Layout/Scroll/Body/Options/Pages" instance=ExtResource("controls")]
 unique_name_in_owner = true
 visible = false
 
