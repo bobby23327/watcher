@@ -14,9 +14,11 @@ public partial class VoyageRouteReplay
     private const float PassageStartMeters = 120f;
     private const float ObstacleHelmPitch = -0.10f;
     private const float ObstacleRainTolerance = 0.1f;
+    private const string ObstacleOutputVariable = "WATCHER_OBSTACLE_REPLAY_OUTPUT";
     private static readonly TimeSpan ObstacleReadyTimeout = TimeSpan.FromMinutes(2);
     private ObstacleApproach _obstacleSite;
-    private float _obstacleStart;
+    private ObstacleCourse _obstacleCourse;
+    private Vector2 _obstacleStart;
 
     private readonly record struct ObstacleApproach(string Name, Vector2 Center, Vector2 Outboard)
     {
@@ -24,12 +26,11 @@ public partial class VoyageRouteReplay
         internal float Heading => Mathf.Atan2(Outboard.X, Outboard.Y);
     }
 
-    private static ObstacleApproach ObstacleSite => HasOption("obstacle-fortress")
-        ? new("fortress", new(-1014f, 321f), Vector2.Left)
-        : new("platform", new(535f, 832f), Vector2.Right);
-
     private void OpenObstaclePatrol()
     {
+        var chart = VoyageChart.Load();
+        float heading = PrepareObstacleCourse(chart);
+        ConfigureObstacleOutput();
         var weather = HasOption("squall") ? WeatherPreset.Squall : WeatherPreset.SeaBreeze;
         _game.StreamStationRegions = true;
         _game.GetNode<SettingsPanel>("SettingsPanel").ConfigPath = _game.VoyageSavePath + ".cfg";
@@ -37,13 +38,9 @@ public partial class VoyageRouteReplay
         if (station.SetWeatherPreset(weather) != Error.Ok)
             throw new InvalidOperationException($"Cannot initialize obstacle replay weather {weather}.");
 
-        var chart = VoyageChart.Load();
-        _obstacleSite = ResolveObstacleSite(chart);
-        _obstacleStart = HasOption("obstacle-passage") ? PassageStartMeters : ObstacleStartMeters;
-        var start = _obstacleSite.PointAt(_obstacleStart);
-        var position = new VoyageSavePosition(start.X, 0f, start.Y);
-        var player = new VoyagePlayerState(position, _obstacleSite.Heading, ObstacleHelmPitch, default, Driving: true);
-        var boat = new VoyageBoatState(position, _obstacleSite.Heading, default, VoyageSaveMooring.Free, 0, 0, 0, null);
+        var position = new VoyageSavePosition(_obstacleStart.X, 0f, _obstacleStart.Y);
+        var player = new VoyagePlayerState(position, heading, ObstacleHelmPitch, default, Driving: true);
+        var boat = new VoyageBoatState(position, heading, default, VoyageSaveMooring.Free, 0, 0, 0, null);
         var environment = new VoyageEnvironmentState(BudgetReplayHour * IslandClock.MinutesPerHour, (int)weather);
         new VoyageStorage(_game.VoyageSavePath, chart).Save(new(player, boat, chart.HomeBerth.Id, environment));
 
@@ -52,20 +49,46 @@ public partial class VoyageRouteReplay
         finally { File.Delete(ProjectSettings.GlobalizePath(_game.VoyageSavePath)); }
     }
 
-    private static ObstacleApproach ResolveObstacleSite(VoyageChart chart)
+    private float PrepareObstacleCourse(VoyageChart chart)
     {
-        if (!HasOption("obstacle-passage")) return ObstacleSite;
-        string id = HasOption("obstacle-fortress") ? "fortress-01" : "platform-01";
+        _obstacleCourse = ResolveObstacleCourse(chart);
+        if (_obstacleCourse != null)
+        {
+            _obstacleStart = _obstacleCourse.Checkpoints[0].Point;
+            return _obstacleCourse.Heading;
+        }
+        bool fortress = HasOption("obstacle-fortress");
+        bool passage = HasOption("obstacle-passage");
+        string id = fortress ? "fortress-01" : "platform-01";
         var obstacle = chart.Obstacles.Single(item => item.Id == id);
-        return new(ObstacleSite.Name, obstacle.Center, obstacle.DirectionToChart(Vector2.Up));
+        var outboard = passage ? obstacle.DirectionToChart(Vector2.Up) : fortress ? Vector2.Left : Vector2.Right;
+        _obstacleSite = new(fortress ? "fortress" : "platform", obstacle.Center, outboard);
+        _obstacleStart = _obstacleSite.PointAt(passage ? PassageStartMeters : ObstacleStartMeters);
+        return _obstacleSite.Heading;
+    }
+
+    private void ConfigureObstacleOutput()
+    {
+        string path = System.Environment.GetEnvironmentVariable(ObstacleOutputVariable);
+        if (string.IsNullOrEmpty(path)) return;
+        if (!Path.IsPathFullyQualified(path))
+            throw new ArgumentException($"{ObstacleOutputVariable} must be an absolute filesystem directory.");
+        string root = Path.GetFullPath(path);
+        Directory.CreateDirectory(root);
+        _wallOutputRoot = root;
+        _game.VoyageSavePath = ReplayOutputPath($"voyage-replay-{Guid.NewGuid():N}.json");
     }
 
     private async Task RunObstacleReplay()
     {
-        var site = _obstacleSite;
-        var start = site.PointAt(_obstacleStart);
-        await WaitForObstacleHelm(start);
+        await WaitForObstacleHelm(_obstacleStart);
         float rain = await WaitForObstacleRain();
+        if (_obstacleCourse != null)
+        {
+            await RunObstacleCourse(_obstacleCourse, rain);
+            return;
+        }
+        var site = _obstacleSite;
         Report($"Obstacle approach {site.Name}: center={site.Center}, start={BoatPoint()}, rain={rain:F1} mm/h.");
         if (HasOption("obstacle-passage"))
         {
@@ -115,7 +138,11 @@ public partial class VoyageRouteReplay
         var elapsed = Stopwatch.GetElapsedTime(started).TotalSeconds;
         Report($"{label}: reached {target} within {OpenSeaArrival:F0} m in {elapsed:F2} wall seconds, " +
             $"range from {site.Name} center {BoatPoint().DistanceTo(site.Center):F1} m.");
-        var stream = Runtime.GetNode<VoyageObstacleStreaming>("OffshoreObstacles");
+        ReportObstacleStreaming(Runtime.GetNode<VoyageObstacleStreaming>("OffshoreObstacles"));
+    }
+
+    private static void ReportObstacleStreaming(VoyageObstacleStreaming stream)
+    {
         var counts = stream.ResidentCounts;
         Report($"Obstacle streaming: near={counts.Near}, proxies={counts.Proxy}, collision={counts.Collisions}, " +
             $"peak CPU={stream.PeakUpdateMillis:F2} ms.");
