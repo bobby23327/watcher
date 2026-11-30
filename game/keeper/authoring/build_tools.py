@@ -155,7 +155,59 @@ def lantern_frame(m):
          .0046,finish("574736",.54),BONE,16,(0,0,1))
 
 
+LEATHER = finish("3b2b20",.74)
+GLASS = finish("22333a",.10,.1)
+AMBER = finish("d6a034",.42)
+
+
+def telescope():
+    """Two-draw brass glass along +Y, baked with both draws out: eyecap up, objective down.
+    The origin is the grip, close under the eye end so the raised glove stays outside the eyepiece field."""
+    m = surface()
+    turned(m,[(-.200,.0215),(-.198,.0240),(-.190,.0244),(-.186,.0236),(-.178,.0232)],BRASS)
+    turned(m,[(-.179,.0232),(.058,.0232)],BRASS)
+    turned(m,[(-.052,.0240),(-.049,.0254),(.040,.0254),(.043,.0240)],LEATHER)
+    turned(m,[(.055,.0236),(.058,.0250),(.066,.0250),(.069,.0240),(.071,.0205),(.072,.0198)],LIP)
+    stud(m,(0,-.1985,0),(.0205,.0008,.0205),GLASS,BONE,32)
+    cord(m,[(0,-.174,-.0236),(0,-.166,-.0236)],.0008,CREAM,BONE,6)
+    stud(m,(0,.061,-.0250),(.003,.004,.003),LIP,BONE,12)
+    # The shackle's gap sits inside the stud it hangs from; HookGrip is its crown at (0,.067,-.031).
+    shackle = [(0,.061+.006*sin(tau*(k+1)/16),-.031+.006*cos(tau*(k+1)/16)) for k in range(15)]
+    cord(m,shackle,.0012,STEEL,BONE,8,(1,0,0))
+    ToolFile([("FrontRing",front_ring()),("DrawTube",draw_tube()),("EyeDraw",eye_draw())]).write(
+        [(m,{"name":"KeeperFinish"})],ITEMS/"telescope.glb")
+
+
+def front_ring():
+    # Turning a quarter about +Y carries the amber pip from +X onto the index line at -Z.
+    r = surface()
+    turned(r,[(-.2125,.0205),(-.2120,.0242),(-.2115,.0254),(-.1995,.0254),(-.1985,.0244)],BRASS)
+    for i in range(28):
+        a = tau*i/28
+        cord(r,[(.0255*cos(a),-.2085,.0255*sin(a)),(.0255*cos(a),-.2015,.0255*sin(a))],.0007,LIP,BONE,5)
+    stud(r,(0,-.2105,-.0256),(.0012,.0012,.0008),CREAM,BONE,10)
+    stud(r,(.0256,-.2105,0),(.0008,.0012,.0012),AMBER,BONE,10)
+    return r
+
+
+def draw_tube():
+    d = surface()
+    turned(d,[(-.020,.0196),(.104,.0196)],BRASS)
+    turned(d,[(.102,.0198),(.104,.0210),(.110,.0210),(.112,.0200),(.113,.0172)],LIP)
+    return d
+
+
+def eye_draw():
+    d = surface()
+    turned(d,[(.020,.0160),(.126,.0160)],BRASS)
+    turned(d,[(.124,.0162),(.126,.0172),(.131,.0172),(.133,.0166)],LIP)
+    turned(d,[(.133,.0145),(.137,.0145),(.139,.0165),(.146,.0172),(.150,.0172),(.152,.0120)],INK)
+    stud(d,(0,.1515,0),(.0090,.0008,.0090),GLASS,BONE,24)
+    return d
+
+
 if __name__ == "__main__":
     ITEMS.mkdir(exist_ok=True)
     radio()
     lantern()
+    telescope()

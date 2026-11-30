@@ -2,41 +2,64 @@
 
 [ext_resource type="Script" path="res://game/keeper/items/TelescopeItem.cs" id="item"]
 [ext_resource type="Script" path="res://game/keeper/items/HeldItemRigProfile.cs" id="rig"]
+[ext_resource type="PackedScene" path="res://game/keeper/items/telescope.glb" id="model"]
+[ext_resource type="Script" path="res://game/keeper/items/TelescopeView.cs" id="view"]
+[ext_resource type="Script" path="res://game/keeper/items/TelescopeReticle.cs" id="reticle"]
+[ext_resource type="Shader" path="res://game/keeper/items/telescope_view.gdshader" id="glass"]
 
 [sub_resource type="Resource" id="fit"]
 script = ExtResource("rig")
 Grip = 5
-GripRadius = 0.017
-BelowGrip = 0.03
-AboveGrip = 0.03
-CarryOffsetFromEye = Vector3(0.22, -0.24, -0.34)
+GripRadius = 0.025
+BelowGrip = 0.21
+AboveGrip = 0.15
+CarryOffsetFromEye = Vector3(0.22, -0.3, -0.33)
+Frequency = 5.0
+DampingRatio = 0.86
+Response = 0.12
+WindDrag = 0.008
 
-[sub_resource type="StandardMaterial3D" id="brass"]
-albedo_color = Color(0.62, 0.46, 0.22, 1)
-metallic = 0.72
-roughness = 0.38
-
-[sub_resource type="CylinderMesh" id="tube"]
-material = SubResource("brass")
-top_radius = 0.016
-bottom_radius = 0.019
-height = 0.26
-radial_segments = 16
-rings = 1
+[sub_resource type="ShaderMaterial" id="eyepiece"]
+shader = ExtResource("glass")
 
 [node name="Telescope" type="Node3D"]
 script = ExtResource("item")
 ItemLabel = "望远镜"
 Profile = SubResource("fit")
 
-[node name="Tube" type="MeshInstance3D" parent="."]
-position = Vector3(0, -0.11, 0)
-mesh = SubResource("tube")
+[node name="Model" parent="." instance=ExtResource("model")]
 
 [node name="LeftGrip" type="Marker3D" parent="."]
+
 [node name="RightGrip" type="Marker3D" parent="."]
 rotation = Vector3(0, 0, -1.5707963)
+
 [node name="StowGrip" type="Marker3D" parent="."]
-position = Vector3(0, 0.012, 0)
+position = Vector3(0, 0, 0.026)
+
 [node name="HookGrip" type="Marker3D" parent="."]
-position = Vector3(0, 0.012, 0)
+position = Vector3(0, 0.067, -0.031)
+rotation = Vector3(0, 3.1415927, 0)
+
+[node name="View" type="CanvasLayer" parent="."]
+layer = 2
+visible = false
+script = ExtResource("view")
+
+[node name="Glass" type="ColorRect" parent="View"]
+material = SubResource("eyepiece")
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+
+[node name="Reticle" type="Control" parent="View"]
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+script = ExtResource("reticle")
