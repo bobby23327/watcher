@@ -14,11 +14,13 @@ public partial class Weather
     internal RainUpgradeFeatures ActiveRainUpgrade { get; private set; } = RainUpgradeSelection.Requested;
     private bool UsesRainField => (ActiveRainUpgrade & RainUpgradeFeatures.SharedField) != 0;
     private bool UsesRainSolar => (ActiveRainUpgrade & RainUpgradeFeatures.SolarStreaks) != 0;
+    internal bool UsesPorchWetness => (ActiveRainUpgrade & RainUpgradeFeatures.PorchWetness) != 0;
 
     internal void SetRainUpgrade(RainUpgradeFeatures features)
     {
         if ((features & ~RainUpgradeFeatures.All) != 0) throw new ArgumentOutOfRangeException(nameof(features));
         if (ActiveRainUpgrade == features) return;
+        bool previouslyWet = UsesPorchWetness;
         ActiveRainUpgrade = features;
         if (!IsNodeReady()) return;
         if (!UsesRainField)
@@ -30,6 +32,13 @@ public partial class Weather
         InvalidateCloudMaps();
         float rainRate = RefreshAir();
         UpdateLight(Clock.Daylight, 0f, rainRate);
+        if (previouslyWet != UsesPorchWetness) ApplyPorchWetness();
+    }
+
+    internal void ApplyPorchWetness()
+    {
+        if (GetParent() is WatchStation station && station.GetNodeOrNull<SurfaceRain>("SurfaceRain") is { } surface)
+            surface.SetPorchWetnessEnabled(UsesPorchWetness);
     }
 
     private void PublishRainField(float elapsed = 0f)

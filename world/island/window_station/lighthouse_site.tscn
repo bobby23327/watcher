@@ -16,8 +16,12 @@
 [ext_resource type="Script" path="res://world/soundscape/AcousticZone.cs" id="acoustic_zone"]
 [ext_resource type="Script" path="res://world/soundscape/AcousticPortal.cs" id="acoustic_portal"]
 
-[node name="LighthouseSite" type="Node3D"]
+[node name="LighthouseSite" type="Node3D" node_paths=PackedStringArray("PorchRainOrigin", "PorchDetail", "PorchDoor", "PorchRainCover")]
 script = ExtResource("tower_site")
+PorchRainOrigin = NodePath("PorchRainOrigin")
+PorchDetail = NodePath("Lighthouse/EntryPorch")
+PorchDoor = NodePath("Lighthouse/EntryPorch/PorchDoor")
+PorchRainCover = [NodePath("Lighthouse/Shaft/Walls/StoneEnvelope"), NodePath("Lighthouse/Shaft/StoneCoursesAndTieBands/Cladding/CoursesArchesAndHoops"), NodePath("Lighthouse/IronGallery/Walkway/RingAndBalustrade"), NodePath("Lighthouse/LanternRoom/CopperRoof/Soffit/InnerLining")]
 
 [node name="TowerWake" type="Marker3D" parent="."]
 
@@ -38,6 +42,9 @@ subdiv = 1
 data = ExtResource("chamber_bounce")
 
 [node name="Lighthouse" parent="." instance=ExtResource("4")]
+
+[node name="PorchRainOrigin" type="Marker3D" parent="."]
+position = Vector3(0, 0.028, 4.12)
 
 [node name="Quarters" parent="." instance_placeholder="res://world/quarters/quarters.tscn"]
 

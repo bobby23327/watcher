@@ -90,6 +90,7 @@ public partial class WatchStation : Node3D
             _pendingPreset = null;
         }
         Clock.BindEnvironment(this);
+        Ocean.ApplyPorchWetness();
         AttachVoyageReceivers(_voyageCoasts);
         Clock.StoryMinuteChanged += SyncDial;
         Clock.DaylightSunChanged += SyncSolarDirection;

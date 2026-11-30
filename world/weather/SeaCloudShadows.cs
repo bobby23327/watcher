@@ -284,6 +284,12 @@ public partial class SeaCloudShadows : Node, ISerializationListener
             _receivers.Bind(geometry);
     }
 
+    internal void RefreshMaterialReceiver(GeometryInstance3D geometry)
+    {
+        _receivers.Remove(geometry);
+        BindAddedReceiver(geometry);
+    }
+
     private void OnNodeRemoved(Node node) => _receivers.Remove(node);
 
     private bool IsMember(Node node)

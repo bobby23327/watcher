@@ -4,7 +4,7 @@ using System;
 [Tool]
 public partial class StationDetailModel : Node3D
 {
-    private const string ModelName = "Model";
+    internal const string ModelName = "Model";
 
     [Export(PropertyHint.File, "*.glb,*.gltf,*.tscn")]
     public string ModelPath { get; set; }
