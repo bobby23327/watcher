@@ -33,7 +33,7 @@
 ## 乳状云
 
 - **云囊场生成**：使用独立 512 × 512 HDR 子视口生成平铺云囊场，按云时钟最多每 0.05 秒请求绘制。场中保存云底高度、下垂程度及凝结形态，主云体再用三维噪声塑造细云瓣；云底基准下压约 550 m，地面风为零时仍可在自身时钟下变形。[云囊材质](../../world/weather/mammatus_flow.gdshader) · [绘制节流](../../world/weather/MaritimeLight.cs) · [密度形状](../../world/weather/mammatus.gdshaderinc)
-- **覆盖区与射线采样**：全域覆盖从上风越过天顶，局部圆形覆盖固定世界坐标或跟随过程单体。射线遇覆盖区时将低碎云与下垂云囊放进同一采样区间（近处步长可缩至 ~42 m，远处趋近 85 m），带专门侧光、邻囊遮挡与地平线填充；岛心覆盖同步调暗当地环境光、月光和雾。[覆盖与射线](../../world/weather/mammatus.gdshaderinc) · [云囊着色](../../world/weather/maritime_sky.gdshaderinc)
+- **覆盖区与射线采样**。全域云锋从上风越过天顶，以海图原点为基准，前缘随云带平流起伏。局部圆形覆盖保留放置时的海图位置，或跟随过程单体。航行原点迁移后，云体、岛心光照、直射云影与天空倒影继续按海图位置采样覆盖。射线遇覆盖区时将低碎云与下垂云囊放进同一采样区间（近处步长可缩至 ~42 m，远处趋近 85 m），计算侧光、邻囊遮挡与地平线填充。岛心覆盖同步调暗环境光、月光和雾。[覆盖与射线](../../world/weather/mammatus.gdshaderinc) · [岛心覆盖](../../world/weather/MammatusCoverage.cs) · [云囊着色](../../world/weather/maritime_sky.gdshaderinc)
 
 ## HP 超级单体与小雷雨云团
 
@@ -97,6 +97,7 @@
 | 改动 | 用例 |
 | --- | --- |
 | 云相机视差、天气权重、乳状云、对流单体 | [CloudVolume](../../tests/CloudVolume.cs) · [CloudWeatherTest](../../tests/CloudWeatherTest.cs) · [MammatusCoverageTest](../../tests/MammatusCoverageTest.cs) · [SupercellTest](../../tests/SupercellTest.cs) |
+| 乳状云覆盖随航行原点迁移保持连续 | [VoyageMammatusContinuity](../../tests/VoyageMammatusContinuity.cs)，可无图形检查岛心光照，也可用 D3D12 同时读回 GPU 覆盖与射线区间。 |
 | 附件重建、MSAA 切换、进出树 | [CloudBindingReplay](../../tests/CloudBindingReplay.gd) |
 | 绘制连接的重载前解绑、退树重进、分帧倒影发布 | [SeaSkyCachePipelineTest](../../tests/SeaSkyCachePipelineTest.cs) |
 | 云追踪、全屏合成、MSAA 解析与剪影画面对照 | [CloudRenderReplay](../../tests/CloudRenderReplay.cs) · [复测命令与数据](../tasks/cloud-render-replay.md) |

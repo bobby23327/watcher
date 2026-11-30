@@ -74,7 +74,7 @@ public partial class Main
     {
         if (_pauseCapture == null)
         {
-            PauseFrameReady(null);
+            PresentPauseMenu(null);
             return;
         }
         _session = Session.CapturingPause;
@@ -84,10 +84,26 @@ public partial class Main
         ApplyMouseMode();
         SyncPresentation();
         SuppressCaptureOverlay(true);
-        _pauseCapture.Request(GetViewport(), PauseFrameReady);
+        _pauseCapture.Request(GetViewport(), CompletePauseCapture);
     }
 
-    private void PauseFrameReady(PauseFrame frame)
+    private void CompletePauseCapture(PauseFrameCapture.Result result)
+    {
+        switch (result)
+        {
+            case PauseFrameCapture.Result.Captured captured:
+                PresentPauseMenu(captured.Frame);
+                break;
+            case PauseFrameCapture.Result.Failed failed:
+                GD.PushWarning($"The pause menu is opening without a captured frame. {failed.Detail}");
+                PresentPauseMenu(null);
+                break;
+            default:
+                throw new ArgumentOutOfRangeException(nameof(result));
+        }
+    }
+
+    private void PresentPauseMenu(PauseFrame frame)
     {
         _pauseFrame = frame;
         _pauseDraw.Suspend(GetViewport());

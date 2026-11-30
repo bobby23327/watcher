@@ -78,7 +78,7 @@ public partial class SeaCloudShadows : Node, ISerializationListener
     private VoyageStreaming _voyageCoasts;
     private static readonly StringName[] TransportParameters =
         { "cloud_drift", "cell_axis", "storm_cell", "anvil_slip", "compact_cell", "mammatus_cover", "rain_slope", "pouch_field",
-          "mammatus_patch_count", "mammatus_patches", "mammatus_feather_km", "hp_forward", "hp_rear", "hp_hook" };
+          "mammatus_chart_origin_km", "mammatus_patch_count", "mammatus_patches", "mammatus_feather_km", "hp_forward", "hp_rear", "hp_hook" };
     private static readonly StringName[] NeighborParameters =
         ["storm_neighbor_cells", "storm_neighbor_frames", "storm_neighbor_forward", "storm_neighbor_rear", "storm_neighbor_hook"];
     private const float WallShadowStepKm = 0.0015f;

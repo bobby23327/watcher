@@ -166,12 +166,17 @@ public partial class SeaInkBudget : AsyncSceneTest
         var sky = new ColorRect { Color = new Color("#a8bbc0"), AnchorRight = 1f, AnchorBottom = 0.45f };
         source.AddChild(sky);
         using var capture = new PauseFrameCapture();
-        var completion = new TaskCompletionSource<PauseFrame>();
+        var completion = new TaskCompletionSource<PauseFrameCapture.Result>();
         capture.Request(_view, frame => completion.SetResult(frame));
         for (int i = 0; i < CaptureTimeoutFrames && !completion.Task.IsCompleted; i++) await Draw();
         Require(completion.Task.IsCompleted, "The frozen HDR source did not publish in time.");
         source.Free();
-        return await completion.Task;
+        return (await completion.Task) switch
+        {
+            PauseFrameCapture.Result.Captured captured => captured.Frame,
+            PauseFrameCapture.Result.Failed failed => throw new InvalidOperationException(failed.Detail),
+            _ => throw new InvalidOperationException("The capture returned an unknown result."),
+        };
     }
 
     private static IEnumerable<Scenario> Scenarios()

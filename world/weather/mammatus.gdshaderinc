@@ -1,4 +1,5 @@
 uniform float mammatus_cover = 0.0;
+uniform vec2 mammatus_chart_origin_km = vec2(0.0);
 uniform int mammatus_patch_count = 0;
 // World X/Z and outer radius in km, then peak coverage.
 uniform vec4 mammatus_patches[4];
@@ -10,6 +11,11 @@ const float MAMMATUS_TOP_KM = 3.94 - MAMMATUS_DESCENT_KM;
 const float POUCH_SKIN_KM = 0.095;
 const vec2 POUCH_RELIEF_KM = vec2(0.42, 0.18);
 const float POUCH_HEIGHT_SCALE_KM = 4.0;
+const float MAMMATUS_FRONT_DISTANCE_SCALE_KM = 2.8;
+const float MAMMATUS_FRONT_EXTENT = 1.30;
+const float MAMMATUS_FRONT_FEATHER = 0.13;
+const float MAMMATUS_FRONT_RIPPLE_AMPLITUDE = 0.12;
+const vec2 MAMMATUS_FRONT_RIPPLE_PER_KM = vec2(0.83, 1.24);
 
 float pouch_height_km(float encoded_height) {
 	return encoded_height * POUCH_HEIGHT_SCALE_KM - MAMMATUS_DESCENT_KM;
@@ -46,13 +52,16 @@ bool mammatus_crosses_ray(vec3 eye, vec3 ray, vec2 span) {
 }
 
 float mammatus_front(vec2 advected) {
-	// Advance from the upwind horizon through the zenith to the opposite horizon.
 	vec2 world = advected + cloud_drift;
 	float local = local_mammatus_cover(world);
 	if (mammatus_cover <= 0.0) { return local; }
-	float arrival = dot(world, cell_axis) / (2.8 + length(world));
-	arrival += 0.12 * sin(advected.x * 0.83 + sin(advected.y * 1.24));
-	return max(local, smoothstep(arrival - 0.13, arrival + 0.13, mix(-1.30, 1.30, mammatus_cover)));
+	// The chart anchors the front, while the advected coordinates carry its ripples.
+	vec2 chart = world + mammatus_chart_origin_km;
+	float arrival = dot(chart, cell_axis) / (MAMMATUS_FRONT_DISTANCE_SCALE_KM + length(chart));
+	vec2 phase = advected * MAMMATUS_FRONT_RIPPLE_PER_KM;
+	arrival += MAMMATUS_FRONT_RIPPLE_AMPLITUDE * sin(phase.x + sin(phase.y));
+	float progress = mix(-MAMMATUS_FRONT_EXTENT, MAMMATUS_FRONT_EXTENT, mammatus_cover);
+	return max(local, smoothstep(arrival - MAMMATUS_FRONT_FEATHER, arrival + MAMMATUS_FRONT_FEATHER, progress));
 }
 
 float mammatus_density(vec3 p) {

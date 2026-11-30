@@ -97,6 +97,8 @@ Windows Voyage 发行回放在常规参数后加入 `budget-10ms quick-75 audit 
 
 装配和碰撞注册完成后才尝试落位。站在小艇甲板上保存时，版本 12 保存船体局部脚点和相对朝向，可同时保存艇姿、浮标系缆和调查记录。续玩用恢复后的艇姿转换脚点，再检查支撑和站立净空。旧档继续使用原海图脚点。原落点受阻时，在同一存档指定的安全泊位恢复天气预设、岛时、环境秒、浪钟和已提交的剧情时间。若安全泊位也受阻，继续等待落位，移开障碍后即可续玩。恢复完成后才可保存。[落位流程](../../game/voyage/VoyageRuntime.Persistence.cs) · [甲板回归](../../tests/WatchVoyageDeckTest.cs)
 
+回泊、续玩、登上甲板和踏回 WATCH 码头时，净空按落位后恢复的站姿胶囊检查。查询时将胶囊相对脚点抬高 0.10 米，以避开支撑面。低顶阻挡回泊时，玩家与小艇留在原处，移开障碍后可重试。[站姿净空](../../game/locomotion/PatrolGroundMotor.cs) · [蹲姿回泊回归](../../tests/PatrolPauseTest.Recovery.cs)
+
 保存时在同目录写入并刷盘，再原子替换主档。写入锁内重新校验主档和将要轮换的备份。可恢复的主档可轮换成备份。从备份恢复且主档仍失效时，下一次保存保留备份。通过格式和结构校验但与当前航程内容不兼容的档案，在覆盖之前会将原始字节刷盘到同目录的 `<主档名>.incompatible-<SHA256>`。内容相同复用归档，归档失败则停止保存，主档和备份原样保留。未来版本和版本未知的超限主档继续受写入保护，提示后仍可关窗。读档和备份选择共用浪钟的 FFT 索引上限及环境动画秒数范围，浪钟按双精度秒数读写。[文件读写](../../game/voyage/persistence/VoyageStorage.cs) · [归档和失败回归](../../tests/VoyageStorageRecoveryTest.cs)
 
 第 13 版把发动机、雨刮、除雾、探照灯、舱底积水、燃油和油温与调查记录、甲板落脚位置、海上系泊一同保存。第 13 至 15 版按嵌套航程版本读取云墙与环境时钟。自由航行和锚泊保留船体姿态、线速度和角速度，续玩时油门回空挡。继续支持第 12 版甲板存档和第 10 版设备档、系泊档与早期调查档。缺少设备字段的旧档沿用默认设备状态。[快照与设备字段](../../game/voyage/persistence/VoyageSnapshot.cs)
@@ -216,6 +218,7 @@ New-Item -ItemType Directory -Force .godot/voyage-export | Out-Null
 & .\tools\godot.ps1 --headless --fixed-fps 60 --script res://tests/WatchSavedPatrolTest.cs
 & .\tools\godot.ps1 --headless --fixed-fps 60 --script res://tests/WatchVoyageBackupTest.cs
 & .\tools\godot.ps1 --headless --fixed-fps 60 --script res://tests/WatchVoyageDeckTest.cs
+& .\tools\godot.ps1 --headless --audio-driver Dummy --fixed-fps 60 --script res://tests/PatrolPauseTest.cs
 & .\tools\godot.ps1 --headless --fixed-fps 60 --script res://tests/WatchVoyageBackupTest.cs '--' --close-pending
 & .\tools\godot.ps1 --headless --fixed-fps 60 --script res://tests/WatchVoyageBackupTest.cs '--' --close-future
 & .\tools\godot.ps1 --headless --fixed-fps 60 --script res://tests/VoyagePatrol.cs

@@ -11,7 +11,7 @@ public partial class PatrolPlayer
     private static readonly float BowLookRange = Mathf.DegToRad(13f);
     private static readonly float HelmRollPulseLimit = Mathf.DegToRad(2.8f);
     private static readonly float HelmPitchPulseLimit = Mathf.DegToRad(4.0f);
-    private const float PlacementClearance = 0.10f;
+    private const float PlacementFloorClearance = 0.10f;
     private static readonly float HelmLookLimit = Mathf.DegToRad(115f);
     private Marker3D _helm;
     private Node _onFootParent;
@@ -113,17 +113,7 @@ public partial class PatrolPlayer
         if (wasCurrent) Lens.MakeCurrent();
     }
 
-    internal bool HasStandingRoom(Vector3 feet)
-    {
-        var query = new PhysicsShapeQueryParameters3D
-        {
-            Shape = _capsule,
-            Transform = new Transform3D(Basis.Identity, feet + _collider.Position + Vector3.Up * PlacementClearance),
-            CollisionMask = CollisionMask,
-            Exclude = new Godot.Collections.Array<Rid> { GetRid() },
-        };
-        return GetWorld3D().DirectSpaceState.IntersectShape(query, 1).Count == 0;
-    }
+    internal bool HasStandingRoom(Vector3 feet) => _ground.HasStandingRoom(feet + Vector3.Up * PlacementFloorClearance);
 
     internal void ShiftVoyageFrame(Vector3 shift)
     {
