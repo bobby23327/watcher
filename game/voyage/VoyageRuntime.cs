@@ -327,7 +327,7 @@ internal sealed partial class VoyageRuntime : Node3D
     {
         EnforceBoatBounds();
         var position = _boat.GlobalPosition;
-        bool piloting = _player.Piloting && AllowsHandInput;
+        bool piloting = _player.Piloting && AllowsHandInput && !_player.PresentingBoatTransfer;
         var drive = piloting ? _player.ReadHelm() : default;
         bool nearby = position.DistanceSquaredTo(_player.GlobalPosition) <= NearBoatMeters * NearBoatMeters;
         var velocity = _boat.VelocityXZ;

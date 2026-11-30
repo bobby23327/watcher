@@ -34,6 +34,7 @@ internal sealed partial class VoyageRuntime
         if (!HasPatrolInput) return default;
         if (_pending != null || _approachBlock.IsBlocked) return (PlacementChoice(), default, default, default);
         if (!_player.HasControlInput || !IsInstanceValid(_boat) || !_boat.IsInsideTree() || _boat.IsQueuedForDeletion()) return default;
+        if (_player.BoardingBoat) return (new(Kind.TakeHelm, _boat.Seat), default, default, default);
         bool aboard = IsAboard();
         return (BoatUseChoice(aboard), BearingChoice(), aboard ? new(Kind.Anchor, _boat) : default,
             aboard ? new(Kind.Tie, _boat) : default);
@@ -144,8 +145,7 @@ internal sealed partial class VoyageRuntime
     private void TakeHelm()
     {
         ReturnBoatHook();
-        _player.TakeHelm(_boat.Seat, _boat.Seat.GlobalRotation.Y, HelmBoardingPitch);
-        _submersion.CameraRelocated(_player.Lens);
+        _player.AnimateHelmEntry(_boat, HelmBoardingPitch);
     }
 
     private void GoToDeck()
@@ -156,9 +156,16 @@ internal sealed partial class VoyageRuntime
             NotifyPlayer("甲板落脚处受阻");
             return;
         }
+        var start = _player.CaptureBoatTransfer(_boat);
+        var action = DeckTransferAction();
+        var ladder = action is KeeperBoatAction.BoardQuay or KeeperBoatAction.BoardLadder
+            ? _boat.NearestLadder(_player.GlobalPosition) : null;
         _player.PlaceVoyager(feet, _boat.Seat.GlobalRotation.Y, 0f, Vector3.Zero);
-        _submersion.CameraRelocated(_player.Lens);
+        _player.StartBoatTransfer(_boat, action, start, ladder);
     }
+
+    private KeeperBoatAction DeckTransferAction() => _player.Piloting ? KeeperBoatAction.LeaveHelm
+        : _player.CurrentMedium == SurveyWalker.Medium.Land ? KeeperBoatAction.BoardQuay : KeeperBoatAction.BoardLadder;
 
     private void ToggleAnchor()
     {

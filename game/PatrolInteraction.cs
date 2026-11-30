@@ -360,7 +360,8 @@ internal sealed class PatrolInteraction : IDisposable
     private void ReadFocus()
     {
         (_use.Focus, _equipment.Focus, _anchor.Focus, _tie.Focus) = _voyage?.InteractionChoices() ?? default;
-        if (!_player.HasControlInput || !_storm.CanUseOnFoot || CarryingBoatHook || (_voyage?.IsPlacing ?? false)) return;
+        if (!_player.HasControlInput || _player.PresentingBoatTransfer || !_storm.CanUseOnFoot ||
+            CarryingBoatHook || (_voyage?.IsPlacing ?? false)) return;
         var door = _storm.DoorChoice();
         if (door.Outranks(_use.Focus)) _use.Focus = door;
         var radio = RadioChoice();

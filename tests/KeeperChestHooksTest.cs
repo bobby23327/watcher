@@ -143,6 +143,7 @@ public partial class KeeperChestHooksTest : WatchStartupTest
     {
         await Tap("patrol_interact");
         await Tap("patrol_interact");
+        await FinishBoatTransfer();
         await Frames(36);
         Require(Player.Piloting, "Could not take the helm.");
         KeyInput(Key.Alt, true);

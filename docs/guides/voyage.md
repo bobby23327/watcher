@@ -120,9 +120,13 @@ Windows Voyage 发行回放在常规参数后加入 `budget-10ms quick-75 audit 
 
 ### 驾驶台
 
+登船、入座和离座先校验落点，再在船体局部坐标中铺设动作。入座从右侧过道向座椅下沉，离座先扶稳起身再退回后甲板。舷梯登船经过舷缘，双手可在上段梯档承重。第二次按下交互键可排队入座。镜头与骨架共用动作进度并随船运动。移动输入与推进在动作结束时恢复，存档记录已结算的落点。[动作路径](../../game/keeper/KeeperBoatTransfer.cs) · [登船与离座回归](../../tests/WatchPlayerInteractionTest.cs)
+
 驾驶员双脚落在舱内地板上。右手先开指松开油门，再抬腕、伸食指并略微前倾。指垫随按钮实际行程压到行程末端后触发，短暂停留再松开。退出面板时手腕沿原弧线退回，最后合指握住油门。期间左手保持在轮缘的同一个握点。[按键姿势](../../game/keeper/KeeperPanelMotion.cs) · [实际驾驶台回归](../../tests/KeeperDeviceControlsTest.Panel.cs)
 
 右手从右侧包住油门杆头偏上的位置，拇指朝杆头顶端。空挡时手腕延续前臂方向，推拉时握点随杆头移动。驾驶回归在靠泊和航行时采样实际骨骼，检查手腕弯曲和手掌贴合。[油门握点](../../game/voyage/instruments/helm_throttle.tscn) · [驾驶动作回归](../../tests/KeeperDeviceControlsTest.cs)
+
+换抓探照灯和汽笛时，操作手先在原握点张开，再沿避开设备的弧线伸手，抵达握柄后合指。松手沿同一路径退回，途中再次按下从当前位置续接。驾驶时复用眼点的物理步加速度，迎浪时骨盆短暂下压，转弯和加减速时胸部随负载侧倾或前后倾。手掌和脚底用原接触点解算，操作面板时减弱惯性姿势。[换握](../../game/PatrolPlayer.HelmGrips.cs) · [坐姿负载](../../game/keeper/KeeperHelmBalance.cs)
 
 油门杆向船首推为前进，向座椅拉为倒车。短按可微调，持续按键逐步推到底。回到中位会经过机械卡位，换向需经过空挡。鼠标拖动实体油门与键盘、手柄共用同一个杆位。首次登船发动机已运行。按实体 **发动机** 键会切断推力并回空挡，船靠惯性滑行。再按启动，随后可重新推杆。离座、下锚、系缆或读档均回空挡。
 
@@ -208,6 +212,7 @@ New-Item -ItemType Directory -Force .godot/voyage-export | Out-Null
 & .\tools\godot.ps1 --headless --fixed-fps 60 --script res://tests/BuoyMooringTest.cs
 & .\tools\godot.ps1 --headless --script res://tests/BoatHelmActuationTest.cs
 & .\tools\godot.ps1 --headless --fixed-fps 60 --script res://tests/KeeperDeviceControlsTest.cs '--' --helm-only
+& .\tools\godot.ps1 --headless --fixed-fps 60 --script res://tests/KeeperHelmBalanceTest.cs
 & .\tools\godot.ps1 --headless --script res://tests/BoatWindscreenTest.cs
 & .\tools\godot.ps1 --headless --script res://tests/LaunchRainCoverTest.cs
 & .\tools\godot.ps1 --headless --max-fps 60 --script res://tests/BoatEquipmentTest.cs

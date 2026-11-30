@@ -51,6 +51,8 @@ Windows 正常窗口改变尺寸时，显示设置记录新尺寸。最大化或
 
 起步先移重心，随后按实际速度、转向和地面高度调整步长。巡走有脚跟到前掌的滚动，疾跑加快交替，蹲行缩短步距。减速时回收摆动脚，原地转身以短步重新落脚。攀梯时手脚在梯档上保留承重段，抬起或松手后才移动到下一档。跳下落地时由屈膝和躯干缓冲。[脚底接触](../../game/keeper/KeeperGroundSteps.cs) · [正式泊道回归](../../tests/KeeperPatrolAnimationTest.cs)
 
+脚底绕脚踝滚动所需的高度极值来自正式制服的鞋底轮廓。加载骨架时缓存投影凸包，运行时按当前角度计算最低点。平踩使用已缓存的最低点。脚底用例逐角对照正式网格，传入 `--benchmark` 会按原扫描、凸包、凸包、原扫描的顺序测量局部耗时。[蒙皮与脚底求解](../../game/keeper/KeeperMotionRig.cs) · [脚底用例](../../tests/KeeperSoleOutlineTest.cs)
+
 默认左手持海事对讲机，右手提防风灯。按键盘 `X` 换手，`1`、`2` 分别在左、右手与挂具之间取放。手柄对应十字键上、左、右。鼠标左、右键或手柄 LT、RT 使用对应手中的物品。提灯键切换灯态并带动手腕沿肘部弧线抬灯。按住维持举灯，松开后顺势放回身侧。入水时装备回到胸夹和腰挂，出水后恢复此前的持物偏好和灯态。[取放与换手](../../game/keeper/KeeperHands.cs) · [举灯姿态](../../game/keeper/KeeperLanternLift.cs) · [防风灯](../../game/keeper/items/hurricane_lantern.tscn)
 
 掌舵时，左手随轮缘上同一个点转过左右满舵并回正，右手握油门。按住对应手的使用键并水平或纵向拖动鼠标、拨右摇杆，可以直接操作舵或油门。工位支持原有的 B 点按检测，也可在够到操纵件时按住 B 拖动，跨过机械卡点。推门和单人工位只占操作手。空手遇到阵风或倾斜甲板时会沿近侧墙栏支撑，迎风暴雨时可抬袖遮面。[设备接触](../../game/PatrolPlayer.HandContacts.cs) · [舵轮握点](../../game/voyage/boat/BoatFeedback.cs) · [环境探测](../../game/keeper/KeeperHandSurroundings.cs)
@@ -66,6 +68,8 @@ Windows 正常窗口改变尺寸时，显示设置记录新尺寸。最大化或
 物品系统通过 `PatrolPlayer.Hands` 的 `GetEquipped` 读分配，通过 `GetHeld` 读实际握持。调用 `Equip`、`Unequip`、`SwapHands` 和 `ToggleStowed` 调整装备。替换会先验证握点，替换或卸下的实例交还调用方。新动作可实现 `IKeeperHandAction`，经 `PatrolPlayer.HandActions.Begin(hand, action)` 注册世界空间掌心目标，用 `End` 主动释放。动作结束、暂停取消或被当前设备接管时会收到 `Released`。腰胸挂具与手掌在到达交接点后更换父节点。[动作扩展](../../game/keeper/KeeperHandActions.cs) · [双手集成验收](../../tests/KeeperEquipmentTest.cs)
 
 人物模型按米制作。制服和手套共享 57 骨骼的绑定姿态，手套和袖口保留独立网格。头、帽和手持装备是各自挂点上的独立资产。修改蒙皮后应与真实提梁、对讲机发射键、胸钩和驾驶台接触一起回归。[蒙皮制作](../../prototypes/keeper_models/authoring/skin_keeper.py) · [道具模型源](../../game/keeper/authoring/build_tools.py)
+
+前领里襟隐藏在肩披和衣身之间，随胸骨变形。它在倒车低头时覆盖两层之间的空腔，并和制服共用蒙皮表面及材质。
 
 实机留样见[码头换手](../media/keeper-hand-transfer.webp)、[驾驶与工位](../media/keeper-device-grips.webp)、[水面游泳与潜泳](../media/keeper-swimming.webp)、[行走随动](../media/keeper-walk.webp)、[黄昏持握](../media/keeper-at-dusk.webp)和[全身服装](../media/keeper-uniform.webp)。给手槽回归脚本传入 `--capture --motion` 可在图形设备上重录。
 

@@ -48,6 +48,7 @@ public partial class PatrolPlayer
             throw new ArgumentException("The helm must belong to the player's world.", nameof(helm));
         if (helm.GetParent()?.GetParent() is not SurveyBoat boat)
             throw new ArgumentException("The helm must be mounted on a survey boat.", nameof(helm));
+        ClearBoatTransfer();
         CloseChestHooks();
         _hookView = 0;
         _onFootParent ??= GetParent();
@@ -89,8 +90,7 @@ public partial class PatrolPlayer
         CloseHelmPanel();
         _panelReach = _reachSpeed = 0;
         _panelViewWeight = 0;
-        _deckGrip = null;
-        _deckReach = 0f;
+        ResetDeckGrips();
         MountUnder(_onFootParent);
         _onFootParent = null;
         _helm = null;

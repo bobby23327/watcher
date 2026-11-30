@@ -120,6 +120,14 @@ public abstract partial class WatchStartupTest : AsyncSceneTest
         }
     }
 
+    protected async Task FinishBoatTransfer()
+    {
+        int timeout = Engine.PhysicsTicksPerSecond * 4;
+        while (Player.PresentingBoatTransfer && timeout-- > 0)
+            await ToSignal(this, SignalName.PhysicsFrame);
+        Require(!Player.PresentingBoatTransfer, "The boat transfer did not settle.");
+    }
+
     protected static void Require(bool success, string message)
     {
         if (!success) throw new InvalidOperationException(message);

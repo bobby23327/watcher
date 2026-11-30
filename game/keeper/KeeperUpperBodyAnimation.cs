@@ -40,8 +40,9 @@ internal sealed class KeeperUpperBodyAnimation(PatrolPlayer player, KeeperHands 
         _rightCall = hands.PresentRadio(Right, rightAvailable, motion.ReadyForCall, dt);
         _leftLift.Advance(hands.GetHeld(Left) as HurricaneLanternItem, leftAvailable, dt);
         _rightLift.Advance(hands.GetHeld(Right) as HurricaneLanternItem, rightAvailable, dt);
-        frame = MixVoice(frame, neutral, dt);
-        return AddBalance(frame, signal, contact, dt);
+        frame = AddBalance(MixVoice(frame, neutral, dt), signal, contact, dt);
+        return motion.Mode == KeeperBaseMotion.Helm
+            ? KeeperHelmBalance.Apply(frame, signal.HelmLoad(player), player.SeatedReach) : frame;
     }
 
     internal KeeperArmPerformance Arm(KeeperHand hand, KeeperMotionFrame frame, KeeperCarryNeutral neutral,

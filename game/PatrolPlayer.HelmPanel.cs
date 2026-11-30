@@ -161,7 +161,7 @@ public partial class PatrolPlayer
     {
         if (_panelReach == 0) SetHandKey(center);
         FollowKey(center, delta);
-        if (_stroke != ButtonStroke.WaitingForHand || _panelReach < 1 ||
+        if (_stroke != ButtonStroke.WaitingForHand || _panelReach < 1 || _lampReach > 0f ||
             Mathf.Abs(_handHeight - center.Y) >= TouchTolerance ||
             Mathf.Abs(_handColumn - center.X) >= TouchTolerance || _rowLift >= TouchTolerance) return;
         SetHandKey(center);

@@ -24,6 +24,8 @@ internal partial class KeeperArmModifier : SkeletonModifier3D
 
     internal Transform3D RestPalm(KeeperHand hand) => (hand == KeeperHand.Left ? _left : _right).RestPalm;
 
+    internal (KeeperPalmPose Left, KeeperPalmPose Right) Palms => (_leftTarget, _rightTarget);
+
     internal void Present(KeeperPalmPose left, KeeperPalmPose right, float dt)
     {
         (_leftTarget, _rightTarget) = (left, right);

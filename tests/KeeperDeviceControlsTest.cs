@@ -31,6 +31,9 @@ public partial class KeeperDeviceControlsTest : WatchStartupTest
         await Ticks(6);
         await Tap(Use);
         await Tap(Use);
+        Require(!Player.Piloting && Player.PresentingBoatTransfer,
+            $"A second E must queue the helm. Piloting {Player.Piloting}, transfer {Player.PresentingBoatTransfer}.");
+        await FinishBoatTransfer();
         await Ticks(35);
         Require(Player.Piloting, "Two distinct use presses must board the launch and take the helm.");
         var wheel = Boat.GetNode<Node3D>("Deck/Launch/SteeringWheel");

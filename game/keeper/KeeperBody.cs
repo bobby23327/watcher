@@ -13,6 +13,9 @@ public partial class KeeperBody : Node3D
     private KeeperLocomotionAnimation _locomotion;
     private KeeperUpperBodyAnimation _upper;
     private PatrolPlayer _player;
+    private KeeperBodySample _presented, _transferFrom;
+    private (KeeperPalmPose Left, KeeperPalmPose Right) _transferPalms;
+    private bool _posed, _transferSeeded;
 
     public override void _EnterTree()
     {
@@ -61,13 +64,20 @@ public partial class KeeperBody : Node3D
     internal KeeperHandPoseSource SourceOf(KeeperHand hand) =>
         hand == KeeperHand.Left ? _left.Source : _right.Source;
 
+    internal void CaptureBoatTransfer()
+    {
+        _transferSeeded = _posed;
+        _transferFrom = _presented;
+        _transferPalms = _modifier.Palms;
+    }
+
     private void PresentHands(float dt)
     {
         bool immersed = !_player.Piloting && _player.CurrentMedium != SurveyWalker.Medium.Land;
         var left = Contact(KeeperHand.Left, immersed);
         var right = Contact(KeeperHand.Right, immersed);
-        bool bothBusy = immersed || _player.Piloting || _player.CurrentMovement == PatrolPlayer.Movement.Climbing ||
-            _player.Observation > .01f;
+        bool bothBusy = immersed || _player.Piloting || _player.PresentingBoatTransfer ||
+            _player.CurrentMovement == PatrolPlayer.Movement.Climbing || _player.Observation > .01f;
         _hands.SetImmersed(immersed);
         _hands.StepCarry(dt, bothBusy || left.HasValue, bothBusy || right.HasValue);
         var leftHook = AvailableHook(KeeperHand.Left, left, bothBusy);
@@ -80,13 +90,82 @@ public partial class KeeperBody : Node3D
         float contact = bothBusy ? 0 : (right.HasValue ? 1f : 0) - (left.HasValue ? 1f : 0);
         var frame = _upper.Layer(body.Frame, neutral, _motion, open && !left.HasValue && !leftHook.HasValue,
             open && !right.HasValue && !rightHook.HasValue, contact, dt);
-        _motionRig.Apply(frame, body.Left, body.Right);
+        bool transferring = _transferSeeded && _player.PresentingBoatTransfer;
+        var applied = new KeeperBodySample(frame, body.Left, body.Right);
+        PresentBody(transferring ? TransferBody(applied, toRig) : applied);
         bool leftShields = CanShield(KeeperHand.Left, left, leftHook, bothBusy);
         bool rightShields = !leftShields && CanShield(KeeperHand.Right, right, rightHook, bothBusy);
         var a = new Intent(left, leftHook, leftShields, _upper.Arm(KeeperHand.Left, frame, neutral, _motion));
         var b = new Intent(right, rightHook, rightShields, _upper.Arm(KeeperHand.Right, frame, neutral, _motion));
         var pair = SolvePair(dt, a, b, bothBusy, toWorld, toRig);
+        if (transferring) pair = TransferArms(pair, toRig);
         PresentArms(pair.Left, pair.Right, toWorld.Basis, dt);
+    }
+
+    private void PresentBody(KeeperBodySample sample)
+    {
+        _presented = sample;
+        _posed = true;
+        _motionRig.Apply(sample.Frame, sample.Left, sample.Right);
+    }
+
+    private KeeperBodySample TransferBody(KeeperBodySample goal, Transform3D toRig)
+    {
+        ref readonly var transfer = ref _player.BoatTransfer;
+        float phase = transfer.Progress((float)Engine.GetPhysicsInterpolationFraction());
+        var deck = toRig * transfer.Boat.GetGlobalTransformInterpolated();
+        var gait = transfer.Gait(phase);
+        var frame = _transferFrom.Frame.Blend(goal.Frame, transfer.PoseBlend(phase));
+        frame = AddTransferGait(frame, gait);
+        bool seated = transfer.Action == KeeperBoatAction.SitAtHelm;
+        var left = transfer.Foot(KeeperHand.Left, phase, _transferFrom.Left,
+            seated ? goal.Left : _motionRig.PlaceFoot(KeeperHand.Left, default), _motionRig.StandPoint(KeeperHand.Left), deck);
+        var right = transfer.Foot(KeeperHand.Right, phase, _transferFrom.Right,
+            seated ? goal.Right : _motionRig.PlaceFoot(KeeperHand.Right, default), _motionRig.StandPoint(KeeperHand.Right), deck);
+        return new(frame, left, right);
+    }
+
+    private static KeeperMotionFrame AddTransferGait(KeeperMotionFrame frame, Vector2 gait)
+    {
+        const float PelvisSway = .022f, StepDip = .028f, ChestCounterRoll = .045f;
+        return frame with
+        {
+            PelvisOffset = frame.PelvisOffset + new Vector3(gait.X * PelvisSway, -gait.Y * StepDip, 0f),
+            ChestAngles = frame.ChestAngles + Vector3.Back * (gait.X * ChestCounterRoll),
+        };
+    }
+
+    private (KeeperPalmPose Left, KeeperPalmPose Right) TransferArms(
+        (KeeperPalmPose Left, KeeperPalmPose Right) goal, Transform3D toRig)
+    {
+        ref readonly var transfer = ref _player.BoatTransfer;
+        float phase = transfer.Progress((float)Engine.GetPhysicsInterpolationFraction());
+        var deck = toRig * transfer.Boat.GetGlobalTransformInterpolated();
+        float reach = Mathf.SmoothStep(.04f, .98f, phase);
+        float brace = transfer.BraceWeight(phase);
+        return (TransferPalm(KeeperHand.Left, _transferPalms.Left, goal.Left, reach, deck, transfer.Brace(KeeperHand.Left), brace),
+            TransferPalm(KeeperHand.Right, _transferPalms.Right, goal.Right, reach, deck, transfer.Brace(KeeperHand.Right), brace));
+    }
+
+    private KeeperPalmPose TransferPalm(KeeperHand hand, KeeperPalmPose start, KeeperPalmPose goal, float reach,
+        Transform3D deck, KeeperHandContact? brace, float braceWeight)
+    {
+        const float WristClearance = .035f;
+        var palm = start.Palm.InterpolateWith(goal.Palm, reach);
+        palm.Origin.Y += WristClearance * 4f * reach * (1f - reach);
+        var grip = reach < .12f ? start.Grip : reach > .72f ? goal.Grip : KeeperGrip.Relaxed;
+        var pose = goal with { Palm = palm, Grip = grip };
+        if (brace is not { } support || braceWeight <= 0f) return pose;
+        float side = hand == KeeperHand.Left ? -1f : 1f;
+        var shoulder = new Vector3(.19f * side, 1.39f + _presented.Frame.PelvisOffset.Y, .105f);
+        var target = deck * support.WorldPalm;
+        float weight = braceWeight * (1f - Mathf.SmoothStep(.54f, .66f, shoulder.DistanceTo(target.Origin)));
+        return pose with
+        {
+            Palm = palm.InterpolateWith(target, weight),
+            Grip = weight > .62f ? support.Grip : pose.Grip,
+            Radius = weight > .62f ? support.Radius : pose.Radius,
+        };
     }
 
     private KeeperEquipmentPose? AvailableHook(KeeperHand hand, KeeperHandContact? contact, bool busy) =>

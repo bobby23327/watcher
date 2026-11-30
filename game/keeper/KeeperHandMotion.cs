@@ -19,9 +19,10 @@ internal sealed class KeeperHandMotion
     private float _time, _followYaw, _lag, _effort, _tremor;
     private Vector3 _lastSpeed, _localWind, _localAcceleration, _flowPhase;
     private bool _physicsReady;
-    private uint _placement;
+    private uint _placement, _helmHullPlacement;
     private Node _mountParent;
     private RigidBody3D _carrier;
+    private KeeperHelmBalance _helmBalance;
 
     internal void Land(float speed)
     {
@@ -39,20 +40,49 @@ internal sealed class KeeperHandMotion
             _placement = player.HandPlacementSerial;
             _physicsReady = true;
         }
-        var deck = player.Piloting ? _carrier : player.SupportingBody;
-        var velocity = CarrierVelocity(player, deck);
-        var acceleration = reset ? Vector3.Zero : ((velocity - _lastSpeed) / dt).LimitLength(28);
-        Acceleration = reset ? Vector3.Zero : Acceleration.Lerp(acceleration, 1 - Mathf.Exp(-14 * dt));
-        _lastSpeed = velocity;
+        bool piloting = player.Piloting;
+        var deck = piloting ? _carrier : player.SupportingBody;
+        if (!GodotObject.IsInstanceValid(deck)) deck = null;
+        var basis = deck != null ? deck.GlobalBasis : Basis.Identity;
+        var velocity = CarrierVelocity(player, deck, piloting);
+        SampleAcceleration(velocity, piloting ? deck as SurveyBoat : null, basis, reset, dt);
         if (reset) { LandStrength = 0; _followYaw = player.VoyageYaw; }
         var air = player.HandExposure;
         Wind = player.CurrentMedium == SurveyWalker.Medium.Diving ? Vector3.Zero :
             air.Downwind * (air.WindSpeed * (1 + .18f * air.GustLoad));
-        float heel = GodotObject.IsInstanceValid(deck) ? deck.GlobalBasis.Y.Normalized().Dot(Vector3.Up) : 1;
+        float heel = deck != null ? basis.Y.Normalized().Dot(Vector3.Up) : 1f;
         Brace = air.GustLoad > .36f || air.WindSpeed > BraceWindSpeed || heel < .98f;
         float facing = player.Lens.GlobalBasis.Z.Dot(air.Downwind);
         Shield = facing > .56f && air.WindSpeed > ShieldWindSpeed && air.Rain > .18f && player.VoyagePitch > -.18f;
         return reset;
+    }
+
+    internal Vector3 HelmLoad(PatrolPlayer player)
+    {
+        if (_placement != player.HandPlacementSerial || _carrier is not SurveyBoat boat ||
+            _helmHullPlacement != boat.PlacementSerial) return Vector3.Zero;
+        return _helmBalance.Interpolate((float)Engine.GetPhysicsInterpolationFraction());
+    }
+
+    private void SampleAcceleration(Vector3 velocity, SurveyBoat hull, Basis deckBasis, bool reset, float dt)
+    {
+        const float AccelerationLimit = 28f, Response = 14f;
+        if (hull != null)
+        {
+            reset |= _helmHullPlacement != hull.PlacementSerial;
+            _helmHullPlacement = hull.PlacementSerial;
+        }
+        var acceleration = reset ? Vector3.Zero : ((velocity - _lastSpeed) / dt).LimitLength(AccelerationLimit);
+        Acceleration = reset ? Vector3.Zero : Acceleration.Lerp(acceleration, 1 - Mathf.Exp(-Response * dt));
+        _lastSpeed = velocity;
+        if (hull == null) return;
+        if (reset)
+        {
+            _helmBalance = default;
+            return;
+        }
+        var toDeck = deckBasis.Orthonormalized().Transposed();
+        _helmBalance.Sample(toDeck * Acceleration, toDeck * Vector3.Up, dt);
     }
 
     private static RigidBody3D FindCarrier(PatrolPlayer player)
@@ -63,10 +93,10 @@ internal sealed class KeeperHandMotion
         return null;
     }
 
-    private static Vector3 CarrierVelocity(PatrolPlayer player, RigidBody3D deck)
+    private static Vector3 CarrierVelocity(PatrolPlayer player, RigidBody3D deck, bool piloting)
     {
-        if (!GodotObject.IsInstanceValid(deck)) return player.Piloting ? Vector3.Zero : player.GetRealVelocity();
-        if (!player.Piloting)
+        if (deck == null) return piloting ? Vector3.Zero : player.GetRealVelocity();
+        if (!piloting)
             return player.GetRealVelocity() + deck.AngularVelocity.Cross(Vector3.Up * player.PostureHeight);
         var offset = player.EyePosition() - deck.ToGlobal(deck.CenterOfMass);
         return deck.LinearVelocity + deck.AngularVelocity.Cross(offset);

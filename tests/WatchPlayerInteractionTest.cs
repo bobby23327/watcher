@@ -1,4 +1,5 @@
 using Godot;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
@@ -11,6 +12,8 @@ public partial class WatchPlayerInteractionTest : WatchStartupTest
     private const float LadderSideOffset = 0.58f;
     private const float SwimmingDepth = SurveyWalker.WaterlineAtChest + 0.16f;
     private const string PressureResult = "油压正常";
+    private readonly bool _captureTransfer = OS.GetCmdlineUserArgs().Contains("--capture-transfer");
+    private readonly HashSet<KeeperBoatAction> _captures = [];
     private SurveyBoat Boat => Game.Voyage.Boat;
     private Control Reticle => Game.GetNode<Control>("Storm/Interaction/Observation/Reticle");
     private CanvasLayer VoyagePrompts => Game.Voyage.GetNode<CanvasLayer>("VoyagePrompts");
@@ -48,9 +51,12 @@ public partial class WatchPlayerInteractionTest : WatchStartupTest
         await Ticks(SettleTicks);
         RequireFocus(PatrolInteractionKind.Board, boarding.Target, "patrol_interact");
         float fov = Player.Lens.Fov;
+        var eye = BoatViewPoint(Player.Lens);
         SendKey(Key.E, true);
         try
         {
+            await Ticks(2);
+            await CheckBoatTransfer(KeeperBoatAction.BoardQuay, eye);
             await Ticks(HeldTicks);
             Require(!Player.Piloting && Player.GlobalPosition.DistanceTo(Boat.DeckExit.GlobalPosition) < DeckTolerance,
                 "One E press from the F5 berth must land on deck.");
@@ -88,7 +94,7 @@ public partial class WatchPlayerInteractionTest : WatchStartupTest
         await AimAt(Boat.Seat.GlobalPosition);
         await Ticks(SettleTicks);
         RequireFocus(PatrolInteractionKind.TakeHelm, Boat.Seat, "patrol_interact");
-        await TapPad(JoyButton.X);
+        await TapBoatTransfer(KeeperBoatAction.SitAtHelm);
         Require(Player.Piloting && !Reticle.Visible, "The controller must take the helm once.");
         Require(Player.InteractionFocus.Kind == PatrolInteractionKind.None && VoyageHint.Text.Length == 0,
             "The seated helm must have no persistent prompt.");
@@ -110,9 +116,12 @@ public partial class WatchPlayerInteractionTest : WatchStartupTest
     private async Task CheckHeldHelmKey(bool expectedPiloting)
     {
         float fov = Player.Lens.Fov;
+        var eye = BoatViewPoint(Player.Lens);
         SendKey(Key.E, true);
         try
         {
+            await Ticks(2);
+            await CheckBoatTransfer(expectedPiloting ? KeeperBoatAction.SitAtHelm : KeeperBoatAction.LeaveHelm, eye);
             await Ticks(HeldTicks);
             Require(Player.Piloting == expectedPiloting, "A held E must change helm ownership exactly once.");
             Require(!Reticle.Visible && Mathf.IsEqualApprox(Player.Lens.Fov, fov),
@@ -172,10 +181,61 @@ public partial class WatchPlayerInteractionTest : WatchStartupTest
         Require(Player.CurrentMedium != SurveyWalker.Medium.Land && use.Kind == PatrolInteractionKind.Board && use.Target == ladder,
             $"A swimmer beside {ladder.Name} must be offered that ladder. Medium {Player.CurrentMedium}.");
         RequireFocus(PatrolInteractionKind.Board, ladder, "patrol_interact");
-        await TapPad(JoyButton.X);
+        await TapBoatTransfer(KeeperBoatAction.BoardLadder);
         Require(Player.GlobalPosition.DistanceTo(Boat.DeckExit.GlobalPosition) < DeckTolerance && !Reticle.Visible,
             $"The controller did not return the swimmer to the deck via {ladder.Name}.");
     }
+
+    private async Task TapBoatTransfer(KeeperBoatAction action)
+    {
+        var eye = BoatViewPoint(Player.Lens);
+        SendPad(JoyButton.X, true);
+        try
+        {
+            await Ticks(2);
+            await CheckBoatTransfer(action, eye);
+        }
+        finally { SendPad(JoyButton.X, false); }
+        await Ticks(SettleTicks);
+    }
+
+    private async Task CheckBoatTransfer(KeeperBoatAction action, Vector3 startEye)
+    {
+        const float MaximumEyeStep = .23f, MinimumTravel = .16f;
+        const float SettledBodyTolerance = .055f;
+        Require(Player.PresentingBoatTransfer && Player.BoatTransfer.Action == action, $"Missing {action} motion.");
+        var keeper = Player.GetNode<KeeperBody>("Keeper");
+        var previous = BoatViewPoint(Player.Lens);
+        float peak = previous.DistanceTo(startEye);
+        int frames = 0, peakFrame = 0, deadline = Engine.PhysicsTicksPerSecond * 4;
+        while (Player.PresentingBoatTransfer && frames++ < deadline)
+        {
+            await Ticks(1);
+            if (_captureTransfer && Player.PresentingBoatTransfer && Player.BoatTransfer.Progress(1f) >= .53f && _captures.Add(action))
+                await CaptureTransfer(action);
+            var eye = BoatViewPoint(Player.Lens);
+            float step = previous.DistanceTo(eye);
+            if (step > peak) (peak, peakFrame) = (step, frames);
+            previous = eye;
+        }
+        float travel = previous.DistanceTo(startEye);
+        float settled = keeper.GetGlobalTransformInterpolated().Origin.DistanceTo(Player.GetGlobalTransformInterpolated().Origin);
+        GD.Print($"{action}: {frames} frames, eye from {startEye:F3} to {previous:F3}, largest change {peak:F3} m at {peakFrame}.");
+        Require(!Player.PresentingBoatTransfer && travel > MinimumTravel && peak < MaximumEyeStep &&
+            settled < SettledBodyTolerance, $"Discontinuous {action} motion. Travel {travel:F3} m, peak {peak:F3} m, settle {settled:F3} m.");
+    }
+
+    private async Task CaptureTransfer(KeeperBoatAction action)
+    {
+        Require(RenderingServer.GetRenderingDevice() != null, "Boat transfer capture requires Forward+.");
+        await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+        using var frame = SdrReferenceCapture.Read(Root);
+        if (frame.SavePng($"res://.godot/keeper-boat-{action}.png") != Error.Ok)
+            throw new InvalidOperationException($"Could not capture {action}.");
+    }
+
+    private Vector3 BoatViewPoint(Node3D node) => Boat.GetGlobalTransformInterpolated().AffineInverse()
+        * node.GetGlobalTransformInterpolated().Origin;
 
     private async Task CheckForedeckPassage()
     {

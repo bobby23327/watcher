@@ -53,6 +53,7 @@ public partial class PatrolPlayer : SurveyWalker
     public override void _Ready()
     {
         Lens = GetNode<Camera3D>("Lens");
+        _keeper = GetNode<KeeperBody>("Keeper");
         Hands = GetNode<KeeperHands>("Keeper/Hands");
         _hookHint = GetNode<Label>("HookPrompts/Hint");
         _collider = GetNode<CollisionShape3D>("Shape");
@@ -87,7 +88,7 @@ public partial class PatrolPlayer : SurveyWalker
 
     internal bool ReceiveInteractionInput(InputEvent input, bool acceptsInput)
     {
-        bool handsEnabled = acceptsInput && HasControlInput && (_interaction?.AllowsHandInput ?? true);
+        bool handsEnabled = acceptsInput && HasControlInput && !PresentingBoatTransfer && (_interaction?.AllowsHandInput ?? true);
         return ReceiveHookInput(input, acceptsInput) ||
             ReceiveHelmPanelInput(input, handsEnabled) ||
             _handInput.Receive(input, handsEnabled && !UsingHelmPanel, this) ||
@@ -175,6 +176,7 @@ public partial class PatrolPlayer : SurveyWalker
 
     public override void PlaceEye(Vector3 eye)
     {
+        ClearBoatTransfer();
         CloseChestHooks();
         _hookView = 0;
         HandActions.Clear();
@@ -193,7 +195,11 @@ public partial class PatrolPlayer : SurveyWalker
     public void SetControlled(bool active)
     {
         _controlsEnabled = active;
-        if (!active) CancelInteractions();
+        if (!active)
+        {
+            if (PresentingBoatTransfer) FinishBoatTransfer();
+            CancelInteractions();
+        }
         _view.Reset();
         _controls.Reset();
         if (!IsDebugFlying) _storm?.SetControlled(active);
@@ -243,7 +249,7 @@ public partial class PatrolPlayer : SurveyWalker
 
     private void Turn(Vector2 radians)
     {
-        if (radians == Vector2.Zero) return;
+        if (radians == Vector2.Zero || PresentingBoatTransfer) return;
         if (_interaction?.DragControl(radians) == true) return;
         if (Piloting)
         {
@@ -267,6 +273,7 @@ public partial class PatrolPlayer : SurveyWalker
         float delta = (float)deltaSeconds;
         if (Piloting) StepHelm(delta);
         else StepOnFoot(delta);
+        StepBoatTransfer(delta);
         // Just-pressed actions from the console may still be visible during this physics tick.
         ResumeInputAfterPhysics();
     }
@@ -280,10 +287,11 @@ public partial class PatrolPlayer : SurveyWalker
             _pendingYaw = 0;
         }
         bool land = CurrentMedium == Medium.Land;
-        Vector2 axes = HasControlInput ? PatrolControls.ReadAxes() : Vector2.Zero;
-        bool crouch = HasControlInput ? Input.IsActionPressed("patrol_crouch") : _ground.Crouched;
+        bool moving = HasControlInput && !PresentingBoatTransfer;
+        Vector2 axes = moving ? PatrolControls.ReadAxes() : Vector2.Zero;
+        bool crouch = moving ? Input.IsActionPressed("patrol_crouch") : _ground.Crouched;
         _ground.SetCrouch(land && !_climb.Active && crouch, delta);
-        bool fast = HasControlInput && !InspectingHooks && _controls.ReadFast(axes, land) && (!land || !_ground.Crouched);
+        bool fast = moving && !InspectingHooks && _controls.ReadFast(axes, land) && (!land || !_ground.Crouched);
         _storm?.SamplePhysics(delta);
         if (Climb(axes, land, delta))
         {
@@ -298,14 +306,14 @@ public partial class PatrolPlayer : SurveyWalker
     {
         if (!land || _ground.Crouched) return false;
         bool entering = !_climb.Active;
-        bool climbed = _climb.Advance(-axes.Y, HasControlInput && Input.IsActionJustPressed("patrol_climb"), delta);
+        bool climbed = _climb.Advance(-axes.Y, HasControlInput && !PresentingBoatTransfer && Input.IsActionJustPressed("patrol_climb"), delta);
         if (entering && climbed) ReleaseFloorForClimb();
         return climbed;
     }
 
     private LocomotionInput MoveInput(Vector2 axes, bool fast)
     {
-        if (!HasControlInput) return LocomotionInput.Neutral;
+        if (!HasControlInput || PresentingBoatTransfer) return LocomotionInput.Neutral;
         Vector3 direction = GlobalBasis * new Vector3(axes.X, 0, axes.Y);
         bool jump = !_ground.Crouched && (Input.IsActionJustPressed("survey_rise") || Input.IsActionJustPressed("patrol_pad_rise"));
         float lift = Input.GetAxis("survey_descend", "survey_rise") + Input.GetAxis("patrol_pad_dive", "patrol_pad_rise");
@@ -385,6 +393,7 @@ public partial class PatrolPlayer : SurveyWalker
 
     public override void _Process(double delta)
     {
+        if (PresentingBoatTransfer) return;
         if (HasControlInput && !InspectingHooks) Turn(_controls.LookDelta((float)delta));
         float fraction = (float)Engine.GetPhysicsInterpolationFraction();
         var offset = _view.OffsetAt(fraction);
