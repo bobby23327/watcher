@@ -75,6 +75,7 @@ internal sealed class VoyageSceneSlot
             Fail("scene root must be Node3D");
             return;
         }
+        if (Detail == Layer.Proxy) DisableProxyShadows(scene);
         _scene = scene;
         State = Phase.Staged;
         Rebase(origin);
@@ -88,6 +89,14 @@ internal sealed class VoyageSceneSlot
             DiscardScene();
             Fail(failure.Message);
         }
+    }
+
+    private static void DisableProxyShadows(Node node)
+    {
+        if (node is GeometryInstance3D geometry)
+            geometry.CastShadow = GeometryInstance3D.ShadowCastingSetting.Off;
+        int childCount = node.GetChildCount();
+        for (int i = 0; i < childCount; i++) DisableProxyShadows(node.GetChild(i));
     }
 
     public void InstallStep(Node3D parent)

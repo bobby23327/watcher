@@ -17,15 +17,14 @@ vec4 maritime_fog_layer(vec4 layer, vec3 eye_km, vec3 ray, float depth_km) {
 	return vec4(layer.rgb * air.a + air.rgb * layer.a, layer.a);
 }
 
-float maritime_horizon_veil(vec3 eye_km, float ray_y) {
+float maritime_horizon_veil(vec3 eye_km, float ray_y, float squall_weight) {
 	float altitude_km = eye_km.y - maritime_sea_level_km;
 	if (altitude_km < MARITIME_MIN_AIR_EYE_KM || maritime_visibility_profile.w <= 0.0) { return 0.0; }
 	float tangent_y = -maritime_tangent_km(altitude_km) / (MARITIME_SEA_RADIUS_KM + altitude_km);
 	const float horizon_inner_sine = 0.0006;
 	const float fair_horizon_outer_sine = 0.016;
 	const float squall_horizon_outer_sine = 0.028;
-	float wet = smoothstep(MARITIME_LOG_TEN / MARITIME_FAIR_VISIBILITY_KM,
-			MARITIME_LOG_TEN / MARITIME_SQUALL_VISIBILITY_KM, maritime_visibility_profile.w);
+	float wet = smoothstep(0.0, 1.0, squall_weight);
 	float outer = mix(fair_horizon_outer_sine, squall_horizon_outer_sine, wet);
 	return 1.0 - smoothstep(horizon_inner_sine, outer, abs(ray_y - tangent_y));
 }

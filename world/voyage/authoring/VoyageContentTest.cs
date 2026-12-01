@@ -22,6 +22,7 @@ public partial class VoyageContentTest : AsyncSceneTest
         _streamer = AttachStreamer(_chart);
         AttachHomeIsland();
         await SettleAt(_chart.HomeBerth, HomeInstalledCount);
+        CheckProxies();
         await CheckInstalledReentry();
         CheckMainLanding();
         await CheckDestination();
@@ -32,6 +33,26 @@ public partial class VoyageContentTest : AsyncSceneTest
         await CheckSparseSelection();
         GD.Print("Voyage chart passed: read ownership, collision reentry, bounded residency, and walkable landings.");
         Quit();
+    }
+
+    private void CheckProxies()
+    {
+        foreach (var coast in _chart.Coasts.Where(coast => !string.IsNullOrEmpty(coast.Proxy)))
+        {
+            var proxy = _streamer.GetChildren().OfType<Node3D>().Single(node => node.SceneFilePath == coast.Proxy);
+            var geometry = proxy.FindChildren("*", "GeometryInstance3D", true, false).OfType<GeometryInstance3D>().ToArray();
+            Require(geometry.Length > 0 && geometry.All(mesh => mesh.CastShadow == GeometryInstance3D.ShadowCastingSetting.Off),
+                $"{coast.Id} must draw its proxy without realtime shadows, including imported mesh children.");
+            if (coast.Id == "kittiwake")
+            {
+                var silhouette = proxy.GetNode<MeshInstance3D>("Silhouette/kittiwake_far");
+                Require(silhouette.GetActiveMaterial(0) is StandardMaterial3D { VertexColorUseAsAlbedo: true },
+                    "Kittiwake's distant silhouette must preserve its baked rock and turf colors.");
+            }
+            GD.Print($"{coast.Id} proxy: {geometry.Length} geometry instances, 0 shadow casters.");
+        }
+        var metrics = _streamer.Metrics;
+        GD.Print($"Home streaming peaks: stage {metrics.PeakStageMillis:F2} ms, install {metrics.PeakInstallMillis:F2} ms.");
     }
 
     private VoyageStreaming AttachStreamer(VoyageChart chart)

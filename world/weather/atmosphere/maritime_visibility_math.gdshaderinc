@@ -1,8 +1,7 @@
 #ifndef WATCHER_MARITIME_VISIBILITY_MATH
 #define WATCHER_MARITIME_VISIBILITY_MATH
 
-const float MARITIME_FAIR_VISIBILITY_KM = 18.0;
-const float MARITIME_SQUALL_VISIBILITY_KM = 8.0;
+const float MARITIME_PHYSICAL_BASE_VISIBILITY_KM = 18.0;
 const float MARITIME_LOG_TEN = 2.302585093;
 const float MARITIME_BROAD_DENSITY = 0.2;
 const float MARITIME_COAST_SCALE_KM = 0.18;
@@ -39,9 +38,13 @@ vec2 maritime_clip_slab(vec2 span_km, float offset_km, float slope, vec2 slab_km
 	return vec2(max(span_km.x, min(bounds_km.x, bounds_km.y)), min(span_km.y, max(bounds_km.x, bounds_km.y)));
 }
 
-float maritime_front_band_length(vec2 span, vec2 eye, vec2 slope, vec2 depth, float top) {
+vec2 maritime_clip_front_band(vec2 span, vec2 eye, vec2 slope, vec2 depth, float top) {
 	vec2 wet = maritime_clip_slab(span, eye.x, slope.x, depth);
-	wet = maritime_clip_slab(wet, eye.y, slope.y, vec2(0.0, top));
+	if (wet.y <= wet.x) { return wet; }
+	return maritime_clip_slab(wet, eye.y, slope.y, vec2(0.0, top));
+}
+
+float maritime_front_band_length(vec2 wet, vec2 eye, vec2 slope, vec2 depth, float top) {
 	float length_km = wet.y - wet.x;
 	if (length_km <= 0.0) { return 0.0; }
 	// Two Gauss points integrate the quadratic front profile times the linear altitude fade exactly.
@@ -56,8 +59,12 @@ float maritime_wall_optical_depth(vec3 eye_km, vec3 ray, vec2 span_km, float sea
 	if (front.w <= 0.0 || span_km.y <= span_km.x) { return 0.0; }
 	vec2 eye = vec2(front.z - dot(front.xy, eye_km.xz), eye_km.y - sea_level_km);
 	vec2 slope = vec2(-dot(front.xy, ray.xz), ray.y);
-	float veil = maritime_front_band_length(span_km, eye, slope, MARITIME_FRONT_VEIL_KM, MARITIME_FRONT_VEIL_TOP_KM);
-	float low_mist = maritime_front_band_length(span_km, eye, slope, MARITIME_WALL_DEPTH_KM, MARITIME_WALL_TOP_KM);
+	vec2 veil_span = maritime_clip_front_band(span_km, eye, slope, MARITIME_FRONT_VEIL_KM, MARITIME_FRONT_VEIL_TOP_KM);
+	// The low mist lies entirely inside the broad veil.
+	if (veil_span.y <= veil_span.x) { return 0.0; }
+	float veil = maritime_front_band_length(veil_span, eye, slope, MARITIME_FRONT_VEIL_KM, MARITIME_FRONT_VEIL_TOP_KM);
+	vec2 mist_span = maritime_clip_front_band(span_km, eye, slope, MARITIME_WALL_DEPTH_KM, MARITIME_WALL_TOP_KM);
+	float low_mist = maritime_front_band_length(mist_span, eye, slope, MARITIME_WALL_DEPTH_KM, MARITIME_WALL_TOP_KM);
 	return front.w * (MARITIME_FRONT_VEIL_EXTINCTION_PER_KM * veil + MARITIME_WALL_EXTINCTION_PER_KM * low_mist);
 }
 
@@ -67,7 +74,7 @@ vec3 maritime_wall_airlight(vec3 open_airlight) {
 
 vec4 maritime_visibility_segment(vec3 eye_km, vec3 ray, vec2 span_km, vec4 profile, float sea_level_km, vec4 front, bool physical) {
 	if (profile.w <= 0.0 || span_km.y <= span_km.x) { return vec4(0.0, 0.0, 0.0, 1.0); }
-	float fair_extinction = physical ? MARITIME_LOG_TEN / MARITIME_FAIR_VISIBILITY_KM : 0.0;
+	float fair_extinction = physical ? MARITIME_LOG_TEN / MARITIME_PHYSICAL_BASE_VISIBILITY_KM : 0.0;
 	float extinction = max(0.0, profile.w - fair_extinction);
 	float wall_depth = maritime_wall_optical_depth(eye_km, ray, span_km, sea_level_km, front);
 	float optical_depth = wall_depth;

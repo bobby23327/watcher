@@ -1030,7 +1030,23 @@ void fragment() {
 	float view_range_km = view_range * km_per_metre;
 	bool hill_analysis = hill_view_mode >= 3;
 	bool voyage_air = maritime_far_sea_enabled && FRONT_FACING && !hill_analysis;
-	float handoff = voyage_air ? maritime_far_sea_weight(view_range_km) : 0.0;
+	float handoff = 0.0;
+	if (voyage_air) {
+		vec2 far_plane = INV_PROJECTION_MATRIX[2].zw * CLIP_SPACE_FAR + INV_PROJECTION_MATRIX[3].zw;
+		float far_km = -far_plane.x * km_per_metre / far_plane.y;
+		if (PROJECTION_MATRIX[3][3] == 1.0 || far_km >= MARITIME_SEA_HANDOFF_KM.y) {
+			handoff = maritime_far_sea_weight(view_range_km);
+		} else {
+			float depth_fraction = -VERTEX.z * km_per_metre / far_km;
+			float weight = smoothstep(MARITIME_SEA_CLIP_HANDOFF.x, MARITIME_SEA_CLIP_HANDOFF.y, depth_fraction);
+			float sea_km;
+			// An opaque object behind the waves still needs water over it instead of a sky blend.
+			if (weight > 0.0 && textureLod(terrain_depth, SCREEN_UV, 0.0).r == 0.0
+					&& maritime_sea_hit(CAMERA_POSITION_WORLD * km_per_metre, eye_to_surface / view_range, sea_km)) {
+				handoff = weight;
+			}
+		}
+	}
 	if (handoff >= 1.0) { discard; }
 
 	HillMeshTangents face_geom = ocean_mesh_tangents();
