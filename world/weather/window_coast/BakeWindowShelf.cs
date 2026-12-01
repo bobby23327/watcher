@@ -38,6 +38,7 @@ public partial class BakeWindowShelf : ResourceBake
     {
         var sediment = GD.Load<ShaderMaterial>(SedimentPath)
             ?? throw new InvalidOperationException($"Missing shelf material at {SedimentPath}.");
+        var renderMesh = new WindowShelfRenderMesh(vertices, normals, masks, Side, SectionCells);
         var root = new Node3D { Name = "SedimentSections" };
         try
         {
@@ -45,7 +46,7 @@ public partial class BakeWindowShelf : ResourceBake
             for (int x = 0; x < SectionsPerSide; x++)
             {
                 var section = new MeshInstance3D { Name = $"Sediment_{x}_{z}",
-                    Mesh = BuildMesh(Section(vertices, x, z), Section(normals, x, z), Section(masks, x, z), SectionCells + 1),
+                    Mesh = renderMesh.BuildSection(x, z),
                     MaterialOverride = sediment };
                 root.AddChild(section);
                 section.Owner = root;
@@ -55,17 +56,6 @@ public partial class BakeWindowShelf : ResourceBake
             Save(scene, SectionsPath);
         }
         finally { root.Free(); }
-    }
-
-    private static T[] Section<T>(T[] survey, int x, int z)
-    {
-        // Copy the same boundary samples into both meshes to preserve positions and interpolants across seams.
-        int side = SectionCells + 1;
-        var samples = new T[side * side];
-        int start = z * SectionCells * Side + x * SectionCells;
-        for (int row = 0; row < side; row++)
-            Array.Copy(survey, start + row * Side, samples, row * side, side);
-        return samples;
     }
 
     private static ArrayMesh BuildMesh(Vector3[] vertices, Vector3[] normals, Color[] masks, int side)

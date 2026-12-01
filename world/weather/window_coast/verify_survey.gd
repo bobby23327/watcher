@@ -44,33 +44,65 @@ func verify_render_sections() -> bool:
 	var sections := SECTIONS.instantiate()
 	var survey := SHELF.surface_get_arrays(0)
 	var min_corner := SHELF.get_aabb().position
-	var index_width := int(SHELF.get_aabb().size.x)
-	var visits := PackedByteArray()
-	visits.resize(survey[Mesh.ARRAY_INDEX].size() / 6)
+	var cells := int(SHELF.get_aabb().size.x)
+	var edges: Dictionary[Vector2i, int] = {}
+	var area_twice := 0
+	var triangles := 0
 	for section: MeshInstance3D in sections.get_children():
 		var arrays := section.mesh.surface_get_arrays(0)
-		var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
-		for i in range(0, indices.size(), 6):
-			var point: Vector3 = arrays[Mesh.ARRAY_VERTEX][indices[i]] - min_corner
-			var cell := int(point.z) * index_width + int(point.x)
-			if cell < 0 or cell >= visits.size() or visits[cell] != 0 or not same_shelf_cell(arrays, i, survey, cell * 6):
-				push_error("Render section disagrees with the surveyed shelf at %s." % point)
-				sections.free()
-				return false
-			visits[cell] = 1
+		var samples := shelf_samples(arrays, survey, min_corner, cells + 1)
+		var section_area := section_coverage(arrays[Mesh.ARRAY_INDEX], samples, edges, cells + 1)
+		if section_area == 0:
+			push_error("Invalid shelf samples or triangles on %s." % section.name)
+			sections.free()
+			return false
+		area_twice += section_area
+		triangles += arrays[Mesh.ARRAY_INDEX].size() / 3
 	sections.free()
-	var matched := visits.count(1)
-	print("WATCH render sections: %d unchanged survey triangles." % (matched * 2))
-	return matched == visits.size()
+	for edge: Vector2i in edges:
+		var a := shelf_point(edge.x, cells + 1)
+		var b := shelf_point(edge.y, cells + 1)
+		var exterior := (a.x == b.x and a.x in [0, cells]) or (a.y == b.y and a.y in [0, cells])
+		if edges[edge] != (1 if exterior else 2):
+			push_error("Open or overlapping shelf edge between %s and %s." % [a, b])
+			return false
+	print("WATCH render sections: %d triangles across the %d m shelf." % [triangles, cells])
+	return area_twice == 2 * cells * cells and triangles < survey[Mesh.ARRAY_INDEX].size() / 3
 
-func same_shelf_cell(section: Array, at: int, survey: Array, source: int) -> bool:
-	for corner in 6:
-		var a: int = section[Mesh.ARRAY_INDEX][at + corner]
-		var b: int = survey[Mesh.ARRAY_INDEX][source + corner]
+func shelf_samples(section: Array, survey: Array, origin: Vector3, side: int) -> PackedInt32Array:
+	var samples := PackedInt32Array()
+	for i in section[Mesh.ARRAY_VERTEX].size():
+		var p: Vector3 = section[Mesh.ARRAY_VERTEX][i] - origin
+		var sample := roundi(p.z) * side + roundi(p.x)
+		if sample < 0 or sample >= side * side:
+			return PackedInt32Array()
 		for channel in [Mesh.ARRAY_VERTEX, Mesh.ARRAY_NORMAL, Mesh.ARRAY_COLOR]:
-			if section[channel][a] != survey[channel][b]:
-				return false
-	return true
+			if section[channel][i] != survey[channel][sample]:
+				return PackedInt32Array()
+		samples.append(sample)
+	return samples
+
+func section_coverage(indices: PackedInt32Array, samples: PackedInt32Array, edges: Dictionary, side: int) -> int:
+	if samples.is_empty(): return 0
+	var area := 0
+	for i in range(0, indices.size(), 3):
+		var a := samples[indices[i]]
+		var b := samples[indices[i + 1]]
+		var c := samples[indices[i + 2]]
+		var ab := shelf_point(b, side) - shelf_point(a, side)
+		var ac := shelf_point(c, side) - shelf_point(a, side)
+		var triangle := ab.x * ac.y - ab.y * ac.x
+		if triangle <= 0: return 0
+		area += triangle
+		for edge: Vector2i in [shelf_edge(a, b), shelf_edge(b, c), shelf_edge(c, a)]:
+			edges[edge] = edges.get(edge, 0) + 1
+	return area
+
+func shelf_point(sample: int, side: int) -> Vector2i:
+	return Vector2i(sample % side, sample / side)
+
+func shelf_edge(a: int, b: int) -> Vector2i:
+	return Vector2i(mini(a, b), maxi(a, b))
 
 func route_clearance(route: Array) -> float:
 	var minimum := INF
