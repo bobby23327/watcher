@@ -2,7 +2,13 @@ layout(std140, set=0, binding=0) uniform AtmosphereCamera {
 	mat4 view_from_clip;
 	mat4 world_from_view;
 	vec4 solar_and_ortho;
-	vec4 native_fog;
+	float native_fog_length_m;
+	float background_energy;
+	float skylight;
+	bool physical;
+	vec4 eye_and_sea_level_km;
+	vec4 visibility_profile;
+	vec4 cloud_wall_front;
 };
 
 #ifdef ATM_OPAQUE_MSAA
@@ -17,6 +23,7 @@ layout(set=0, binding=4) uniform sampler2D atmosphere_aerial;
 #define solar_direction solar_and_ortho.xyz
 #include "res://world/weather/atmosphere/optics.gdshaderinc"
 #include "res://world/weather/atmosphere/aerial_sampling.gdshaderinc"
+#include "res://world/weather/atmosphere/maritime_visibility_math.gdshaderinc"
 
 layout(location=0) out vec4 frag_color;
 
@@ -49,6 +56,14 @@ vec4 atmospheric_tail(vec3 ray, float far_km, float near_km) {
 	return vec4(max(total.rgb - front.rgb, vec3(0.0)) * inverse_front, clamp(total.a * inverse_front, 0.0, 1.0));
 }
 
+vec4 far_air(vec3 eye_km, vec3 ray, vec2 span_km) {
+	vec4 weather = maritime_visibility_segment(eye_km, ray, span_km, visibility_profile,
+		eye_and_sea_level_km.w, cloud_wall_front, physical);
+	if (!physical) { return weather; }
+	vec4 clear_air = atmospheric_tail(ray, span_km.y, span_km.x);
+	return vec4(weather.rgb + weather.a * clear_air.rgb * skylight, weather.a * clear_air.a);
+}
+
 float exposed_native_transmittance(vec2 uv) {
 	// Compare the probes at the common quarter-resolution footprint.
 	vec2 dimensions = vec2(textureSize(fog_over_white, 0));
@@ -62,7 +77,7 @@ float exposed_native_transmittance(vec2 uv) {
 	vec2 blend = fract(uv * dimensions - 0.5);
 	vec3 black = mix(mix(low_black, black_x, blend.x), mix(black_y, black_xy, blend.x), blend.y);
 	vec3 white = textureLod(fog_over_white, uv, 0.0).rgb;
-	return max(0.0, dot(white - black, ATM_LUMINANCE)) / native_fog.y;
+	return max(0.0, dot(white - black, ATM_LUMINANCE)) / background_energy;
 }
 
 void main() {
@@ -71,16 +86,18 @@ void main() {
 	vec2 uv = gl_FragCoord.xy / vec2(depth_size());
 	vec4 view = view_from_clip * vec4(uv * 2.0 - 1.0, depth, 1.0);
 	vec3 point = view.xyz / view.w;
-	float view_depth = -point.z;
-	float fog_reach = native_fog.x;
-	if (view_depth <= max(fog_reach, ATM_MIN_VIEW_DEPTH_M)) { discard; }
+	float view_depth_m = -point.z;
+	if (view_depth_m <= max(native_fog_length_m, ATM_MIN_VIEW_DEPTH_M)) { discard; }
 	bool ortho = solar_and_ortho.w > 0.5;
 	vec3 view_ray = ortho ? vec3(0.0, 0.0, -1.0) : normalize(point);
 	vec3 ray = normalize(mat3(world_from_view) * view_ray);
-	float distance_km = (ortho ? view_depth : length(point)) * ATM_WORLD_TO_KM;
-	float native_end_km = fog_reach * (distance_km / view_depth);
-	vec4 air = atmospheric_tail(ray, distance_km, native_end_km);
+	vec3 eye_km = eye_and_sea_level_km.xyz;
+	if (ortho) { eye_km += mat3(world_from_view) * vec3(point.xy * ATM_WORLD_TO_KM, 0.0); }
+	float distance_km = (ortho ? view_depth_m : length(point)) * ATM_WORLD_TO_KM;
+	float native_end_km = native_fog_length_m * (distance_km / view_depth_m);
+	vec4 air = far_air(eye_km, ray, vec2(native_end_km, distance_km));
 	float opacity = 1.0 - air.a;
 	vec3 local_scatter = textureLod(fog_over_black, uv, 0.0).rgb;
-	frag_color = vec4(local_scatter * opacity + exposed_native_transmittance(uv) * air.rgb * native_fog.z, opacity);
+	// Restore only the foreground radiance covered by the far-air blend.
+	frag_color = vec4(local_scatter * opacity + exposed_native_transmittance(uv) * air.rgb, opacity);
 }
