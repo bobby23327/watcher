@@ -84,6 +84,8 @@ WATCH 潮洞与 Kittiwake 近景岸坡（含栈桥下的遮蔽）使用同一套
 
 岸滩碎石、贝壳和漂木的凸包随场景烘焙。刚体用形状所有者直接登记凸包，骨骼继续更新蒙皮网格。从旧资源读取的刚体仍支持碰撞子节点。更新这批资源时，先以 `--strandline-only` 运行基础烘焙，再运行 WATCH 的地表落位烘焙。[基础烘焙](../../world/island/littoral/BakeLittoral.cs) · [WATCH 落位](../../world/island/window_station/bake_strandline.gd) · [Jolt 轨迹回放](../../tests/ShoreBodyTrajectoryOracle.cs)
 
+WATCH 岩体导入屏幕空间 LOD。原始网格继续提供碰撞和海岸测绘，阴影按空间区块剔除，并按屏幕覆盖率选取细节。更新侵蚀模型后运行岩体阴影烘焙器。[岩体源资源](../../prototypes/twin_review/erosion/window.glb) · [岩体阴影烘焙](../../world/island/window_station/bake_rock_shadows.gd)
+
 设备室和值班室各用一个烘焙网格绘制固定道具的阴影，按材质的正反面剔除规则分组。烘焙器列出参与合批的固定、不透明网格。调整这些模型的位置后，运行 `bake_room_shadows.gd` 更新阴影资源。[室内阴影烘焙](../../world/quarters/bake_room_shadows.gd)
 
 旧双岛的桥板和绑绳按相邻桥跨分组，用刚性蒙皮提交。每块板保留原网格、木纹坐标和受载姿态，跨原点迁移时重置插值。其他使用逐板雨滴接收的场景沿用逐板节点。[桥板批次](../../world/island/rope_bridge/BridgeDeckVisuals.cs) · [几何与载荷回归](../../tests/BridgeDeckBatchTest.cs)

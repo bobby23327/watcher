@@ -7,6 +7,7 @@ using GDictionary = Godot.Collections.Dictionary;
 public partial class WindowStationIsland : StationIsland
 {
     private const float CoastalSprayCeiling = 3f;
+    private const float RockLodBias = 0.35f;
     private const string WetReceiver = "coastal_wet_receiver";
     private const string PorchPavingName = "PorchApproach";
     [Export] public TerrainLayout TerrainLayout { get; set; }
@@ -14,6 +15,7 @@ public partial class WindowStationIsland : StationIsland
     [Export] public GroundSurface Ground { get; set; }
     [Export] public GroundSurface Timber { get; set; }
     [Export] public GDScript Structures { get; set; }
+    [Export] public PackedScene RockShadows { get; set; }
     public GDictionary Layout { get; private set; }
     public Transform3D TowerPose { get; private set; }
     internal MeshInstance3D PorchPaving => GetNode<MeshInstance3D>("StationStructures/" + PorchPavingName);
@@ -21,13 +23,7 @@ public partial class WindowStationIsland : StationIsland
     public override void _EnterTree()
     {
         if (Layout != null) return;
-        ArgumentNullException.ThrowIfNull(CliffStone);
-        ArgumentNullException.ThrowIfNull(Ground);
-        ArgumentNullException.ThrowIfNull(Timber);
-        ArgumentNullException.ThrowIfNull(Structures);
-        ArgumentNullException.ThrowIfNull(TerrainLayout);
-        if (!CliffStone.ResourceLocalToScene)
-            throw new InvalidOperationException("Each moving island requires a scene-local stone material.");
+        ValidateSources();
         using var reader = new ReviewLayout();
         Layout = reader.Read(TerrainLayout.SourceFile);
         var summit = Layout["summit_route"].AsVector3Array();
@@ -38,6 +34,18 @@ public partial class WindowStationIsland : StationIsland
         site.SetMeta("lighthouse_route", WindowTowerAccess.ToLantern(summit, TowerPose));
         BindWalkingSurfaces(site);
         AddCaveAcoustics(site);
+    }
+
+    private void ValidateSources()
+    {
+        ArgumentNullException.ThrowIfNull(CliffStone);
+        ArgumentNullException.ThrowIfNull(Ground);
+        ArgumentNullException.ThrowIfNull(Timber);
+        ArgumentNullException.ThrowIfNull(Structures);
+        ArgumentNullException.ThrowIfNull(TerrainLayout);
+        ArgumentNullException.ThrowIfNull(RockShadows);
+        if (!CliffStone.ResourceLocalToScene)
+            throw new InvalidOperationException("Each moving island requires a scene-local stone material.");
     }
 
     private void AddCaveAcoustics(Node3D site)
@@ -66,6 +74,8 @@ public partial class WindowStationIsland : StationIsland
         rocks.Build(geology, Layout["rocks"].AsGodotArray<GDictionary>(), CliffStone);
         foreach (MeshInstance3D cliff in geology.GetChildren())
         {
+            cliff.CastShadow = GeometryInstance3D.ShadowCastingSetting.Off;
+            cliff.LodBias = RockLodBias;
             cliff.AddToGroup("sea_reflection_occluder");
             if (cliff.Mesh.GetAabb().Position.Y < CoastalSprayCeiling)
                 cliff.AddToGroup(WetReceiver);
@@ -73,6 +83,7 @@ public partial class WindowStationIsland : StationIsland
             body.AddToGroup("island_walkable");
             body.SetMeta("ground_surface", Ground);
         }
+        AddChild(RockShadows.Instantiate<Node3D>());
     }
 
     private void BindWalkingSurfaces(Node3D site)
