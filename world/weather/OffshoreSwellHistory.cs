@@ -1,7 +1,7 @@
 using Godot;
 using System;
 
-internal sealed partial class OffshoreSwellHistory
+internal sealed class OffshoreSwellHistory
 {
     private const float TransitionSeconds = 24f;
     private readonly FftSeaSpectrum _basis;
@@ -36,7 +36,6 @@ internal sealed partial class OffshoreSwellHistory
             StoreTarget(target, seeds);
         }
         _hasTransition = false;
-        _hillResume = null;
     }
 
     internal void SetTarget(OffshoreSwellState target)
@@ -54,7 +53,6 @@ internal sealed partial class OffshoreSwellHistory
             ? UnitSumVariance(_startSeeds, _targetSeeds) : 0;
         _elapsed = 0;
         _hasTransition = true;
-        if (_hillResume is { } hill) _hillResume = new(hill.RmsMeters, target.RmsMeters, 0);
     }
 
     private void StoreTarget(OffshoreSwellState state, ReadOnlySpan<Vector4> seeds)
@@ -71,7 +69,6 @@ internal sealed partial class OffshoreSwellHistory
         if (!float.IsFinite(elapsed) || elapsed < 0)
             throw new ArgumentOutOfRangeException(nameof(elapsed));
         if (_hasTransition) _elapsed += elapsed;
-        AdvanceHillResume(elapsed);
     }
 
     internal float RmsAt(float offsetSeconds) => BlendedRms(BlendAt(offsetSeconds));

@@ -67,13 +67,10 @@ internal sealed partial class OceanHillSystem
 
     private static Vector4 SamplePair(Vector2 chart, OceanHillSnapshot a, OceanHillSnapshot b, float mix)
     {
-        var result = a.SampleBase(chart).Lerp(b.SampleBase(chart), mix);
-        if ((a.LocalEventCount | b.LocalEventCount) == 0) return result;
-        var offset = a.LocalContribution(chart).Lerp(b.LocalContribution(chart), mix);
-        if (offset == Vector3.Zero) return result;
-        result += new Vector4(offset.X, offset.Y, offset.Z, 0f);
-        result.W = OceanHillSnapshot.Crest(result.X);
-        return result;
+        var result = a.SampleBaseField(chart).Lerp(b.SampleBaseField(chart), mix);
+        if ((a.LocalEventCount | b.LocalEventCount) != 0)
+            result += a.LocalContribution(chart).Lerp(b.LocalContribution(chart), mix);
+        return new(result.X, result.Y, result.Z, OceanHillSnapshot.Crest(result.X));
     }
 
     private static void CheckClock(double seconds)
@@ -108,7 +105,7 @@ internal sealed partial class OceanHillSystem
         var field = OceanHillSnapshot.WarpParameters(_config.DomainWarpStrength, time);
         double drift = DriftAt(time), breath = BreathAt(time);
         for (int i = 0; i < entities.Length; i++) entities[i] = Resident(_births[i], drift, breath);
-        float slopeBudget = Mathf.Tan(Mathf.DegToRad(_config.StormSlopeLimitDegrees)) / OceanHillSnapshot.MaximumWarpStretch(field.X);
+        float slopeBudget = _config.MaximumSlope / OceanHillSnapshot.MaximumWarpStretch(field.X);
         LimitOverlaps(entities, slopeBudget);
         foreach (var entity in entities) field.W += entity.MeanOverTile();
         var local = LocalEntities(time, field);
@@ -121,7 +118,7 @@ internal sealed partial class OceanHillSystem
         var v = birth.Velocity;
         var p = new Vector2(Wrap(birth.Center.X + v.X * drift), Wrap(birth.Center.Y + v.Y * drift));
         float pulse = (float)Math.Sin(Math.Tau * breath / birth.Shape.Period + birth.BreathPhase);
-        return Pack(birth, p, 0.55f + 0.45f * pulse, _driftSpeed);
+        return Pack(birth, p, Mathf.Lerp(birth.BreathFloor, 1f, 0.5f + 0.5f * pulse), _driftSpeed);
     }
 
     internal static float Wrap(double x) => (float)(x - DomainMeters * Math.Floor(x / DomainMeters));

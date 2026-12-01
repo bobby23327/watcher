@@ -1,5 +1,4 @@
 const float OCEAN_HILL_DOMAIN = 2048.0;
-const float OCEAN_HILL_CREST_DATUM_M = 8.0;
 const vec2 OCEAN_HILL_WARP_K = 6.283185307179586 / OCEAN_HILL_DOMAIN * vec2(11.0, 7.0);
 
 // Two area-preserving shears give the chart a smooth deformation and a closed-form gradient.

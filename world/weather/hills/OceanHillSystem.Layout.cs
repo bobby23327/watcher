@@ -5,29 +5,39 @@ internal sealed partial class OceanHillSystem
 {
     // Ten lengths of the 7.60 m watch boat across the narrowest load-bearing hill.
     private const float MinimumHillRadiusMeters = 38f;
+    internal const int TrainMembers = 4;
+    private const float MainBreathFloor = 0.56f, ShoulderBreathFloor = 0.10f;
     private readonly record struct Shape(float Major, float Minor, float Amplitude, float Sharpness, float Period);
     private readonly record struct Birth(OceanHillArchetype Type, Vector2 Center, Vector2 Velocity, Vector2 Axis,
-        Shape Shape, float BreathPhase);
+        Shape Shape, float BreathPhase, float BreathFloor);
     private readonly record struct Train(Vector2 Center, Vector2 Direction, float Speed);
 
     private static Birth[] Generate(OceanHillConfig config)
     {
         var random = new Random(config.Seed);
-        var types = Archetypes(config.HillCount, random);
-        int trainCount = (types.Length + 2) / 3;
+        int trainCount = config.HillCount / TrainMembers;
         int side = Mathf.CeilToInt(Mathf.Sqrt(trainCount));
         var cells = TrainCells(side, random);
-        var births = new Birth[types.Length];
+        var births = new Birth[config.HillCount];
         for (int group = 0; group < trainCount; group++)
         {
-            Train train = MakeTrain(group, cells[group], side, random);
-            for (int member = 0; member < 3 && group * 3 + member < births.Length; member++)
-            {
-                int index = group * 3 + member;
-                births[index] = MakeBirth(train, types[index], member, group == 0, random, config);
-            }
+            int start = group * TrainMembers;
+            var train = MakeTrain(group, cells[group], side, random);
+            FillTrain(births.AsSpan(start, TrainMembers), train, group, random, config);
+            if (group == trainCount - 1)
+                for (int i = start + TrainMembers; i < births.Length; i++)
+                    births[i] = MakeShoulder(train, i - start, random, config);
         }
         return births;
+    }
+
+    private static void FillTrain(Span<Birth> group, Train train, int index, Random random, OceanHillConfig config)
+    {
+        var type = index % 2 == 0 ? OceanHillArchetype.Plateau : OceanHillArchetype.Ridge;
+        group[0] = MakeSpine(train, type, index == 0, random, config);
+        group[1] = MakeShoulder(train, 0, random, config);
+        group[2] = MakeShoulder(train, 1, random, config);
+        group[3] = MakeBasin(train, index == 0, random, config);
     }
 
     private static int[] TrainCells(int side, Random random)
@@ -39,22 +49,6 @@ internal sealed partial class OceanHillSystem
         (cells[0], cells[passage]) = (cells[passage], cells[0]);
         Shuffle(cells, 1, random);
         return cells;
-    }
-
-    private static OceanHillArchetype[] Archetypes(int count, Random random)
-    {
-        int plateaus = Mathf.RoundToInt(count * 0.15f), ridges = Mathf.RoundToInt(count * 0.30f);
-        int valleys = Mathf.RoundToInt(count * 0.25f);
-        int[] remaining = [plateaus - 1, ridges - 1, count - plateaus - ridges - valleys, valleys - 1];
-        var types = new OceanHillArchetype[count];
-        types[0] = OceanHillArchetype.Plateau;
-        types[1] = OceanHillArchetype.Valley;
-        types[2] = OceanHillArchetype.Ridge;
-        int index = 3;
-        for (int type = 0; type < remaining.Length; type++)
-            for (int n = 0; n < remaining[type]; n++) types[index++] = (OceanHillArchetype)type;
-        Shuffle(types, 3, random);
-        return types;
     }
 
     private static void Shuffle<T>(T[] entries, int start, Random random)
@@ -77,20 +71,42 @@ internal sealed partial class OceanHillSystem
         return new(center, Vector2.FromAngle(Between(random, -Mathf.Pi, Mathf.Pi)), Between(random, 1.8f, 3.8f));
     }
 
-    private static Birth MakeBirth(Train train, OceanHillArchetype type, int member, bool passage,
+    private static Birth MakeSpine(Train train, OceanHillArchetype type, bool passage,
         Random random, OceanHillConfig config)
     {
-        float spacing = member switch { 0 => 0, 1 => -1, _ => 1 };
-        var side = train.Direction.Orthogonal();
-        var center = train.Center + spacing * Between(random, 122, 153) * train.Direction
-            + Between(random, -23, 23) * side;
-        var axis = side.Rotated(Between(random, -0.46f, 0.46f));
-        var velocity = train.Direction.Rotated(Between(random, -0.07f, 0.07f)) * train.Speed * Between(random, 0.90f, 1.10f);
-        var shape = DrawShape(type, random);
-        if (passage && member == 0) shape = shape with { Major = 151, Minor = 118, Amplitude = 13, Period = 34 };
-        if (passage && member == 1) shape = shape with { Major = 103, Minor = 78, Amplitude = -7.5f, Period = 32 };
+        bool plateau = type == OceanHillArchetype.Plateau;
+        var shape = new Shape(Between(random, 126, 158), plateau ? Between(random, 109, 125) : Between(random, 96, 117),
+            Between(random, 19, 24), plateau ? 1.45f : 1.85f, Between(random, 29, 43));
+        var axis = train.Direction.Orthogonal().Rotated(Between(random, -0.24f, 0.24f));
         float phase = passage ? Between(random, 1.20f, 1.68f) : Between(random, 0, Mathf.Tau);
-        return new(type, center, velocity, axis, ConfigureShape(config, shape), phase);
+        return new(type, train.Center, train.Direction * train.Speed, axis, ConfigureShape(config, shape), phase, MainBreathFloor);
+    }
+
+    private static Birth MakeShoulder(Train train, int member, Random random, OceanHillConfig config)
+    {
+        bool left = member % 2 == 0;
+        float side = left ? -1f : 1f;
+        var across = train.Direction.Orthogonal();
+        var offset = across * (side * Between(random, 63, 91)) + train.Direction * Between(random, 31, 69);
+        var axis = across.Rotated(side * Between(random, 0.52f, 0.95f));
+        var type = left ? OceanHillArchetype.Ridge : OceanHillArchetype.Knoll;
+        var shape = new Shape(Between(random, 74, 103), Between(random, 42, 58),
+            Between(random, 2.8f, 4.6f), Between(random, 1.7f, 2.6f), Between(random, 14, 27));
+        return new(type, train.Center + offset * config.RadiusScale, train.Direction * train.Speed,
+            axis, ConfigureShape(config, shape), Between(random, 0, Mathf.Tau), ShoulderBreathFloor);
+    }
+
+    private static Birth MakeBasin(Train train, bool passage, Random random, OceanHillConfig config)
+    {
+        var across = train.Direction.Orthogonal();
+        float offset = passage ? 0f : Between(random, -64, 64);
+        var center = train.Center + (offset * across - Between(random, 215, 257) * train.Direction) * config.RadiusScale;
+        var axis = across.Rotated(Between(random, -0.35f, 0.35f));
+        var shape = new Shape(Between(random, 129, 160), Between(random, 108, 129),
+            -Between(random, 15, 20), Between(random, 1.3f, 1.7f), Between(random, 27, 41));
+        float phase = passage ? Between(random, 1.20f, 1.68f) : Between(random, 0, Mathf.Tau);
+        return new(OceanHillArchetype.Valley, center, train.Direction * train.Speed,
+            axis, ConfigureShape(config, shape), phase, MainBreathFloor);
     }
 
     private static Shape DrawShape(OceanHillArchetype type, Random r)

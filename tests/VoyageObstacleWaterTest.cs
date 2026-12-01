@@ -118,7 +118,7 @@ public partial class VoyageObstacleWaterTest : AsyncSceneTest
         Root.AddChild(_observer);
         _sea.UpdateSurfaceObserver(_observer);
         _sea.RestoreVoyageWaveTime(ProbeClock);
-        _sea.SetHillSwellPreview(1f);
+        _sea.SetHillStrengthPreview(1f);
     }
 
     private void CheckOceanWaterline()

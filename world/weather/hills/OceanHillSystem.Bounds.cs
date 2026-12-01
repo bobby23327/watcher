@@ -3,31 +3,32 @@ using System;
 
 internal sealed partial class OceanHillSystem
 {
-    private const float OverlapFadeMeters = 24f;
-
-    private static float Overlap(OceanHillEntity a, OceanHillEntity b, bool periodic)
+    private static Vector2 OverlappingSlopes(OceanHillEntity a, OceanHillEntity b, bool periodic)
     {
         var d = a.Center - b.Center;
         if (periodic) d = NearestImage(d);
-        float distanceSq = d.LengthSquared(), max = a.Radius + b.Radius + OverlapFadeMeters;
-        if (distanceSq >= max * max) return 0f;
-        if (distanceSq <= 0.0001f) return 1f;
+        float distanceSq = d.LengthSquared(), max = a.Radius + b.Radius;
+        if (distanceSq >= max * max) return Vector2.Zero;
+        if (distanceSq == 0f) return new(a.MaximumGradient(), b.MaximumGradient());
         float distance = Mathf.Sqrt(distanceSq);
         var axis = d / distance;
-        float gap = distance - a.SupportAlong(axis) - b.SupportAlong(axis);
-        return 1f - Mathf.SmoothStep(0f, OverlapFadeMeters, gap);
+        float reachA = a.SupportAlong(axis), reachB = b.SupportAlong(axis);
+        if (distance >= reachA + reachB) return Vector2.Zero;
+        // Where two supports meet, neither hill can reach radii that lie beyond the other's projection.
+        return new(a.MaximumGradient(Mathf.Max(0f, (distance - reachB) / reachA)),
+            b.MaximumGradient(Mathf.Max(0f, (distance - reachA) / reachB)));
     }
 
     private static void LimitOverlaps(Span<OceanHillEntity> entities, float budget)
     {
-        Span<float> slopes = stackalloc float[entities.Length], sums = stackalloc float[entities.Length];
-        for (int i = 0; i < entities.Length; i++) sums[i] = slopes[i] = entities[i].MaximumGradient();
+        Span<float> sums = stackalloc float[entities.Length];
+        for (int i = 0; i < entities.Length; i++) sums[i] = entities[i].MaximumGradient();
         for (int i = 0; i < entities.Length; i++)
         for (int j = i + 1; j < entities.Length; j++)
         {
-            float overlap = Overlap(entities[i], entities[j], true);
-            sums[i] += overlap * slopes[j];
-            sums[j] += overlap * slopes[i];
+            var slopes = OverlappingSlopes(entities[i], entities[j], true);
+            sums[i] += slopes.Y;
+            sums[j] += slopes.X;
         }
         // All supports containing the same point belong to every participant's slope budget.
         for (int i = 0; i < entities.Length; i++)
@@ -41,11 +42,11 @@ internal sealed partial class OceanHillSystem
         {
             var e = local[i];
             if (e.Amplitude == 0f) continue;
-            float residentBound = 0f, eventBound = 0f;
+            float residentBound = 0f, eventBound = e.MaximumGradient();
             foreach (var f in field)
-                if (f.Amplitude != 0f) residentBound += Overlap(e, f, true) * f.MaximumGradient();
-            foreach (var other in local)
-                if (other.Amplitude != 0f) eventBound += Overlap(e, other, false) * other.MaximumGradient();
+                if (f.Amplitude != 0f) residentBound += OverlappingSlopes(e, f, true).Y;
+            for (int j = 0; j < local.Length; j++)
+                if (j != i && local[j].Amplitude != 0f) eventBound += OverlappingSlopes(e, local[j], false).Y;
             gains[i] = Mathf.Clamp((budget - residentBound) / eventBound, 0f, 1f);
         }
         for (int i = 0; i < local.Length; i++)

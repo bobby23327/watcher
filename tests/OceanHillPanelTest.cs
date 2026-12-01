@@ -58,12 +58,12 @@ public partial class OceanHillPanelTest : AsyncSceneTest
     private static void VerifyNumericControls(RuntimeDebugConsole console, Ocean sea)
     {
         var count = StationConsoleFixture.Widget<SpinBox>(console, "Hill_HillCount");
-        var slope = StationConsoleFixture.Widget<SpinBox>(console, "Hill_NormalSlopeLimitDegrees");
+        var slope = StationConsoleFixture.Widget<SpinBox>(console, "Hill_MaximumSlopeLimitDegrees");
         Require(count.MinValue == 8 && count.MaxValue == 64 && count.Step == 1,
             "The hill count control does not use the authored integer range.");
         count.Value = count.MinValue;
         slope.Value = slope.MinValue;
-        Require(sea.HillConfig.HillCount == count.Value && sea.HillConfig.NormalSlopeLimitDegrees == slope.Value,
+        Require(sea.HillConfig.HillCount == count.Value && sea.HillConfig.MaximumSlopeLimitDegrees == slope.Value,
             "Hill count or slope did not reach the active ocean.");
     }
 

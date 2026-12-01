@@ -65,7 +65,7 @@ public partial class OceanGridWindingTest : AsyncSceneTest
         _sea.SetSeaState(weather);
         _sea.SetAirVelocity(new(0f, weather.X > 0f ? 18f : 7f));
         _sea.RestoreVoyageWaveTime(clock - 2f);
-        _sea.SetHillSwellPreview(1f);
+        _sea.SetHillStrengthPreview(1f);
         _sea.CenterVoyageGridAt(center);
         for (int step = 0; step < 40; step++) _sea._Process(0.05);
         _center = _water.GetShaderParameter("voyage_grid_center").AsVector2();

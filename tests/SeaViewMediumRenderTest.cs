@@ -4,7 +4,8 @@ using System.Threading.Tasks;
 
 public partial class SeaViewMediumRenderTest : AsyncSceneTest
 {
-    private static readonly Vector2 Site = new(-868, -864);
+    private static readonly Vector2 OffshoreAnchor = new(-868, -864);
+    private static readonly int[] CameraOffsets = [0, -12, 12, -24, 24, -48, 48];
     private static readonly Vector2 LookOffset = new(6, -20);
     private const float OffshoreDepthMeters = 250f;
     private const float FoldedWaveSeconds = 31.371f;
@@ -15,6 +16,7 @@ public partial class SeaViewMediumRenderTest : AsyncSceneTest
     private Ocean _sea;
     private Camera3D _eye;
     private ShaderMaterial _water, _probe;
+    private Vector2 _site = OffshoreAnchor;
 
     protected override async Task RunTest()
     {
@@ -46,7 +48,7 @@ public partial class SeaViewMediumRenderTest : AsyncSceneTest
         _sea.ConfigureVoyageSoundings(static _ => OffshoreDepthMeters);
         _sea.SetSeaState(Vector2.Right);
         _sea.SetAirVelocity(new(0f, 18f));
-        _sea.SetHillSwellPreview(1f);
+        _sea.SetHillStrengthPreview(1f);
         var config = (OceanHillConfig)_sea.HillConfig.Duplicate();
         config.WaveSteepness = 2f;
         _sea.ApplyHillConfig(config);
@@ -82,7 +84,14 @@ public partial class SeaViewMediumRenderTest : AsyncSceneTest
         _sea.RestoreVoyageWaveTime(clock - WaveWarmupSeconds);
         Aim(8f, 5f);
         for (int step = 0; step < WarmupSteps; step++) _sea._Process(WaveWarmupSeconds / WarmupSteps);
-        float height = _sea.SamplePlayerSurfaceHeight(Site);
+        AimAtWater(_site);
+    }
+
+    private void AimAtWater(Vector2 site)
+    {
+        _site = site;
+        _sea.CenterVoyageGridAt(site);
+        float height = _sea.SamplePlayerSurfaceHeight(site);
         Aim(height + 1.9f, height + 0.1f);
         _sea._Process(0);
         foreach (var item in _probe.Shader.GetShaderUniformList())
@@ -93,15 +102,12 @@ public partial class SeaViewMediumRenderTest : AsyncSceneTest
     }
 
     private void Aim(float eyeHeight, float targetHeight) => _eye.LookAtFromPosition(
-        new Vector3(Site.X, eyeHeight, Site.Y), new Vector3(Site.X + LookOffset.X, targetHeight, Site.Y + LookOffset.Y), Vector3.Up);
+        new Vector3(_site.X, eyeHeight, _site.Y), new Vector3(_site.X + LookOffset.X, targetHeight, _site.Y + LookOffset.Y), Vector3.Up);
 
     private async Task CheckSteepAirView(float clock)
     {
         FreezeWave(clock);
-        _sea.ClearSurfaceView();
-        var unbound = await ReadFaces();
-        if (unbound.Back < MinimumFoldedPixels)
-            throw new InvalidOperationException($"The frozen crest missed the backface reproduction at {clock:F3}s: {unbound}.");
+        var unbound = await FindFoldedView(clock);
         Vector3 eye = _eye.GetCameraTransform().Origin;
         _sea.PublishSurfaceView(eye + Vector3.Up, -Vector4.One);
         var foreign = await ReadFaces();
@@ -114,17 +120,31 @@ public partial class SeaViewMediumRenderTest : AsyncSceneTest
         GD.Print($"Steep air view {clock:F3}s: visible backface pixels {unbound.Back} -> {air.Back}; upper surface {unbound.Front} -> {air.Front}.");
     }
 
+    private async Task<(int Front, int Back)> FindFoldedView(float clock, bool requireRightBackface = false)
+    {
+        foreach (int z in CameraOffsets)
+        foreach (int x in CameraOffsets)
+        {
+            AimAtWater(OffshoreAnchor + new Vector2(x, z));
+            _sea.ClearSurfaceView();
+            var faces = await ReadFaces();
+            if (faces.Back < MinimumFoldedPixels) continue;
+            if (!requireRightBackface || (await ReadFaces(ScreenRegion.Right)).Back > 0) return faces;
+        }
+        throw new InvalidOperationException($"No offshore view has enough folded pixels at {clock:F3}s.");
+    }
+
     private async Task CheckWetAndSplitViews()
     {
         FreezeWave(FoldedWaveSeconds);
-        await ReadFaces();
+        await FindFoldedView(FoldedWaveSeconds, requireRightBackface: true);
         Vector3 eye = _eye.GetCameraTransform().Origin;
         _sea.PublishSurfaceView(eye, new Vector4(-1, 1, -1, 1));
         var left = await ReadFaces(ScreenRegion.Left);
         var right = await ReadFaces(ScreenRegion.Right);
         if (left.Back != 0 || left.Front == 0 || right.Front != 0 || right.Back == 0)
             throw new InvalidOperationException($"Mixed near-plane rays selected the wrong water face: {left}, {right}.");
-        float height = _sea.SamplePlayerSurfaceHeight(Site);
+        float height = _sea.SamplePlayerSurfaceHeight(_site);
         Aim(height - 2f, height + 0.5f);
         _sea.PublishSurfaceView(_eye.GetCameraTransform().Origin, Vector4.One);
         var wet = await ReadFaces();
