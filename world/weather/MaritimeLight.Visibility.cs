@@ -40,28 +40,17 @@ public partial class MaritimeLight
     {
         PublishVoyageSeaGeometry(water, seaLevelKm);
         if (_cloudRenderer == null) return;
-        if (!_voyageVisibility) EnableVoyageVisibility();
+        if (!_voyageVisibility)
+        {
+            _voyageVisibility = true;
+            UpdateAerialPerspective();
+        }
         float opticalDepth = -Mathf.Log(VisibilityContrast);
         float extinction = opticalDepth * Mathf.Lerp(1f / ClearVisibilityKm, 1f / SquallVisibilityKm, squall);
         var tint = Environment.FogLightColor.SrgbToLinear() * Environment.FogLightEnergy;
         var profile = new Vector4(tint.R, tint.G, tint.B, extinction);
         float nativeKm = Environment.VolumetricFogEnabled ? Environment.VolumetricFogLength * KilometresPerMetre : 0f;
         PublishVisibilityUniforms(water, profile, nativeKm);
-    }
-
-    private void EnableVoyageVisibility()
-    {
-        if (_aerialPass == null)
-        {
-            _aerialPass = new MaritimeAerialPerspective();
-            var effects = Compositor.CompositorEffects;
-            int cloudIndex = effects.IndexOf(_cloudRenderer);
-            if (cloudIndex < 0) throw new InvalidOperationException("Voyage visibility requires the main cloud compositor.");
-            effects.Insert(cloudIndex, _aerialPass);
-            Compositor.CompositorEffects = effects;
-        }
-        _voyageVisibility = true;
-        UpdateAerialPerspective();
     }
 
     private void PublishVisibilityUniforms(ShaderMaterial water, Vector4 profile, float nativeKm)

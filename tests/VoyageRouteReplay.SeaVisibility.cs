@@ -1,6 +1,7 @@
 using Godot;
 using System;
 using System.IO;
+using System.Linq;
 using System.Diagnostics;
 using System.Threading.Tasks;
 
@@ -63,6 +64,9 @@ public partial class VoyageRouteReplay
             if (Stopwatch.GetElapsedTime(started).TotalSeconds > VisibilityWeatherTimeoutSeconds)
                 throw new TimeoutException($"Visibility extinction {extinction:F3} did not settle to {expected:F3} km⁻¹.");
         } while (Mathf.Abs(extinction - expected) > VisibilityExtinctionTolerance);
+        var effects = (_wallCamera.Compositor ?? light.Compositor).CompositorEffects;
+        if (!effects.Any(effect => effect is MaritimeAerialPerspective { Enabled: true }))
+            throw new InvalidOperationException("The actual voyage camera needs its opaque visibility pass.");
         bool sea = light.Clouds.GetShaderParameter("maritime_far_sea_enabled").AsBool();
         float nearKm = light.Clouds.GetShaderParameter("maritime_native_fog_km").AsSingle();
         if (!sea || light.Environment.FogEnabled || Mathf.Abs(nearKm - ExpectedNativeFogKm) > VisibilityExtinctionTolerance)

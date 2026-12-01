@@ -19,13 +19,17 @@ internal partial class MaritimeAerialPerspective : CompositorEffect
     private readonly object _frameLock = new();
     private readonly AerialPerspectiveGpu[] _gpu = new AerialPerspectiveGpu[2];
     private readonly string _vertexSource, _fragmentSource;
+    private readonly bool _resolveWithClouds;
     private Frame _frame;
 
-    public MaritimeAerialPerspective()
+    public MaritimeAerialPerspective() : this(resolveWithClouds: false) { }
+
+    internal MaritimeAerialPerspective(bool resolveWithClouds)
     {
         EffectCallbackType = EffectCallbackTypeEnum.PostSky;
         AccessResolvedDepth = true;
-        AccessResolvedColor = true;
+        AccessResolvedColor = !resolveWithClouds;
+        _resolveWithClouds = resolveWithClouds;
         _vertexSource = Read(VertexPath);
         _fragmentSource = Read(Atmosphere + "opaque_aerial.gdshaderinc")
             .Replace(Include("optics"), Read(Atmosphere + "optics.gdshaderinc"), StringComparison.Ordinal)
@@ -131,7 +135,8 @@ internal partial class MaritimeAerialPerspective : CompositorEffect
         int index = msaa ? 1 : 0;
         var renderer = _gpu[index] ??= new AerialPerspectiveGpu(_vertexSource, _fragmentSource, msaa);
         for (uint view = 0; view < buffers.GetViewCount(); view++)
-            renderer.Draw(buffers, scene, view, frame, Probe(buffers, FogBlack, view), Probe(buffers, FogWhite, view));
+            renderer.Draw(buffers, scene, view, frame, Probe(buffers, FogBlack, view), Probe(buffers, FogWhite, view),
+                resolveColor: !_resolveWithClouds);
     }
 
     internal void ReleaseOnRenderThread()

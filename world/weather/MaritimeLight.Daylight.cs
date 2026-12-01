@@ -56,7 +56,7 @@ public partial class MaritimeLight
     private void UpdateAerialPerspective()
     {
         if (!_atmosphere.UsesPhysicalLook && !_voyageVisibility) return;
-        bool customAerial = _aerialPass != null;
+        bool customAerial = _aerialPass != null && (_voyageVisibility || PhysicalOpaqueAerialPerspective);
         _atmosphere.SetAerialCompositorEnabled(customAerial, _voyageVisibility);
         Environment.FogEnabled = _authoredDistanceFog && !customAerial;
         Environment.FogAerialPerspective = HorizonFogMix(1f);

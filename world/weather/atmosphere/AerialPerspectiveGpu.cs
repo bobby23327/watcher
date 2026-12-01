@@ -31,7 +31,7 @@ internal sealed class AerialPerspectiveGpu
     }
 
     internal void Draw(RenderSceneBuffersRD buffers, RenderSceneData scene, uint view,
-        in MaritimeAerialPerspective.Frame frame, Rid fogBlack, Rid fogWhite)
+        in MaritimeAerialPerspective.Frame frame, Rid fogBlack, Rid fogWhite, bool resolveColor)
     {
         UploadCamera(scene, view, frame);
         // The shared descriptor layout still requires a live texture when painted air skips its LUT.
@@ -45,7 +45,7 @@ internal sealed class AerialPerspectiveGpu
             _passes[view] = pass;
         }
         DrawPass(pass);
-        if (_msaa)
+        if (_msaa && resolveColor)
             Check(_device.TextureResolveMultisample(target.Color, buffers.GetColorLayer(view, false)), "color resolve");
     }
 

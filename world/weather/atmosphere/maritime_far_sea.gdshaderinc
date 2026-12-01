@@ -8,7 +8,7 @@ uniform float maritime_sea_level_km = 0.0;
 
 const float MARITIME_SEA_RADIUS_KM = 6371.0;
 const vec2 MARITIME_SEA_CURVATURE_BLEND_KM = vec2(2.0, 4.0);
-const vec2 MARITIME_SEA_COLOR_BLEND_KM = vec2(6.5, 7.5);
+const vec2 MARITIME_SEA_HANDOFF_KM = vec2(6.5, 7.5);
 const float MARITIME_MIN_AIR_EYE_KM = 0.00001;
 
 float maritime_tangent_km(float altitude_km) {
@@ -29,6 +29,7 @@ bool maritime_sea_hit(vec3 eye_km, vec3 ray, out float distance_km) {
 }
 
 float maritime_sea_drop_km(float horizontal_km) {
+	if (horizontal_km <= MARITIME_SEA_CURVATURE_BLEND_KM.x) { return 0.0; }
 	float distance_sq = horizontal_km * horizontal_km;
 	float radius = MARITIME_SEA_RADIUS_KM;
 	float drop = distance_sq / (radius + sqrt(max(0.0, radius * radius - distance_sq)));
@@ -36,7 +37,7 @@ float maritime_sea_drop_km(float horizontal_km) {
 }
 
 float maritime_far_sea_weight(float range_km) {
-	return smoothstep(MARITIME_SEA_COLOR_BLEND_KM.x, MARITIME_SEA_COLOR_BLEND_KM.y, range_km);
+	return smoothstep(MARITIME_SEA_HANDOFF_KM.x, MARITIME_SEA_HANDOFF_KM.y, range_km);
 }
 
 vec3 maritime_far_sea_radiance(vec3 ray, vec2 point_km, float storm, float calm) {

@@ -108,6 +108,7 @@ internal sealed class MaritimeAtmosphere
             if (_sky.Shader != shader) SetSkyShader(shader);
         }
         _sky.SetShaderParameter("compositor_clouds", !native);
+        if (!native && _aerialCompositor) _sky.SetShaderParameter("atmosphere_aerial_compositor", true);
     }
 
     private void SetSkyShader(Shader shader)
