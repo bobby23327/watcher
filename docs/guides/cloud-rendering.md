@@ -63,6 +63,8 @@
 
 锋前到锋后约 11.5 km 的湿霾带自海面向高空渐薄，最高到 16 km。陆地、海面、云体与天空共享湿霾的光程积分，锋面湿霾受较冷较暗的天光照亮。夜间天空穿过锋面时逐渐衰减星光，远处云墙从约 65 km 到 112 km 渐隐。被锋面卷入的普通云随局部云高和曲折前缘逐步减少密度和直射光，保留较冷的散射光与闪电响应。[湿霾积分](../../world/weather/atmosphere/maritime_visibility_math.gdshaderinc) · [锋缘积云过渡](../../world/weather/maritime_sky.gdshaderinc)
 
+低空湿雾带完全位于广域湿霾带内。视线与广域湿霾无交集时，两层的消光都为零，可以直接结束裁剪与积分。
+
 运行 `CloudWallRayReplay` 可在固定的近墙、远墙、掠视和遮挡光路记录首次遇云距离、末端透射率与退出原因。夹具还验证高处湿霾、积云卷入、远端渐隐和夜间接缝连续性，将光路记录写入指定目录的 `cloud-wall-rays.csv`。[光路诊断](../../tests/CloudWallRayReplay.cs)
 
 ```powershell
