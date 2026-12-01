@@ -2,6 +2,10 @@
 
 [ext_resource type="PackedScene" path="res://world/voyage/island/kittiwake_far.glb" id="mesh"]
 
+[sub_resource type="StandardMaterial3D" id="TerrainPigment"]
+vertex_color_use_as_albedo = true
+roughness = 0.87
+
 [sub_resource type="StandardMaterial3D" id="Rock"]
 albedo_color = Color(0.17, 0.20, 0.19, 1)
 roughness = 0.83
@@ -57,6 +61,9 @@ size = Vector3(0.31, 0.32, 0.31)
 
 [node name="Silhouette" parent="." instance=ExtResource("mesh")]
 
+[node name="kittiwake_far" parent="Silhouette" index="0"]
+material_override = SubResource("TerrainPigment")
+
 [node name="StonePlinth" type="MeshInstance3D" parent="."]
 position = Vector3(0, 21.22, -35)
 mesh = SubResource("StonePlinthMesh")
@@ -86,3 +93,5 @@ mesh = SubResource("SignalBeamMesh")
 [node name="SignalLamp" type="MeshInstance3D" parent="."]
 position = Vector3(3.9, 27.61, -34)
 mesh = SubResource("SignalLampMesh")
+
+[editable path="Silhouette"]

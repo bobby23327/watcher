@@ -35,7 +35,7 @@
 
 ### 航行外海的短浪与残泡
 
-航行镜头以潮面为基准，在 2–4 km 将海网格逐渐弯向地球曲面，并在 6.5–7.5 km 逐步淡出浪纹和镜面反射。超出网格或相机裁剪面后，视线继续与半径 6,371 km 的水面求交。同一交点裁剪近水平方向的云与远雨。海图、航行碰撞、岸线与深度采样沿用原有坐标。[远海着色](../../world/weather/atmosphere/maritime_far_sea.gdshaderinc) · [航行地平线回放](../../tests/VoyageRouteReplay.SeaVisibility.cs)
+航行镜头以潮面为基准，在 2–4 km 将海网格逐渐弯向地球曲面。正式玩家在镜头前向深度约 1.80–2.21 km 将开阔水面的浪纹和镜面反射淡入解析海面。交接按当前透视远裁面的 75%–92% 计算，并检查背景海面交点及不透明遮挡。长裁剪镜头在 6.5–7.5 km 交接。视线在裁剪面外继续与半径 6,371 km 的水面求交，同一交点裁剪近水平方向的云与远雨。[远海着色](../../world/weather/atmosphere/maritime_far_sea.gdshaderinc) · [航行地平线回放](../../tests/VoyageRouteReplay.SeaVisibility.cs)
 
 FFT 选帧、频谱相位和航程存档使用双精度浪钟。CPU 发布当前快照的插值权重和两帧的间隔秒数，GPU 以当前浪相为基准计算附近时刻的浪面和速度。岩岸浪击的 30 Hz 调度也使用双精度，补充测绘与回拨可以触发立即刷新。离开近岸效果范围时释放旧越浪和沿岸推力，水线效果按自己的范围更新。[海面时钟](../../world/weather/Ocean.cs) · [快照时钟](../../world/weather/FftSea.SnapshotClock.cs) · [岸击采样](../../world/weather/shore_impact/CoastalImpactGpu.cs)
 
@@ -126,7 +126,7 @@ WATCH 大陆架由同一份 1 米格距测绘生成完整网格和 16 个渲染�
 
 ## 回归
 
-可以用正式航行场景在原生 1080p、2× MSAA 下复拍地平线。回放固定剧情天光，捕捉站点高处、海图四侧、角点和 6× 望远镜，并在切到区域阵风后重拍北侧。输出中的晴天与阵风分别校验 18 km 和 8 km 的对比度距离，以及约 112 m 的原生雾范围。
+可以用正式航行场景在原生 1080p、2× MSAA 下复拍地平线。回放捕捉双岛方向、海图四侧、角点、贴水机位和 6× 望远镜，并在切到区域阵风后重拍。输出校验 2.4 km 玩家远裁面、晴天与阵风的 10 km 和 4 km 对比度距离，以及约 112 m 的原生雾范围。追加 `squall night` 复拍暴雨夜的岛影和航标。
 
 ```powershell
 & .\tools\godot.ps1 --rendering-driver d3d12 --resolution 1920x1080 --audio-driver Dummy '--' voyage-replay sea-visibility

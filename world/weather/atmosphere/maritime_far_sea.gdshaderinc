@@ -9,6 +9,7 @@ uniform float maritime_sea_level_km = 0.0;
 const float MARITIME_SEA_RADIUS_KM = 6371.0;
 const vec2 MARITIME_SEA_CURVATURE_BLEND_KM = vec2(2.0, 4.0);
 const vec2 MARITIME_SEA_HANDOFF_KM = vec2(6.5, 7.5);
+const vec2 MARITIME_SEA_CLIP_HANDOFF = vec2(0.75, 0.92);
 const float MARITIME_MIN_AIR_EYE_KM = 0.00001;
 
 float maritime_tangent_km(float altitude_km) {

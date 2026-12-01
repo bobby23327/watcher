@@ -16,7 +16,7 @@ vec3 maritime_view_background(vec3 eye_km, vec3 ray) {
 	} else {
 		radiance = clear_sky(eye_km, ray, 1.0);
 	}
-	float veil = maritime_horizon_veil(eye_km, ray.y);
+	float veil = maritime_horizon_veil(eye_km, ray.y, squall);
 	if (veil <= 0.0) { return radiance; }
 	float tangent = maritime_tangent_km(eye_km.y - maritime_sea_level_km);
 	float optical = maritime_wall_optical_depth(eye_km, ray, vec2(maritime_native_fog_km, tangent),

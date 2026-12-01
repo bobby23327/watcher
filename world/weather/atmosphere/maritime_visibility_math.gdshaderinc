@@ -1,8 +1,7 @@
 #ifndef WATCHER_MARITIME_VISIBILITY_MATH
 #define WATCHER_MARITIME_VISIBILITY_MATH
 
-const float MARITIME_FAIR_VISIBILITY_KM = 18.0;
-const float MARITIME_SQUALL_VISIBILITY_KM = 8.0;
+const float MARITIME_PHYSICAL_BASE_VISIBILITY_KM = 18.0;
 const float MARITIME_LOG_TEN = 2.302585093;
 const float MARITIME_BROAD_DENSITY = 0.2;
 const float MARITIME_COAST_SCALE_KM = 0.18;
@@ -67,7 +66,7 @@ vec3 maritime_wall_airlight(vec3 open_airlight) {
 
 vec4 maritime_visibility_segment(vec3 eye_km, vec3 ray, vec2 span_km, vec4 profile, float sea_level_km, vec4 front, bool physical) {
 	if (profile.w <= 0.0 || span_km.y <= span_km.x) { return vec4(0.0, 0.0, 0.0, 1.0); }
-	float fair_extinction = physical ? MARITIME_LOG_TEN / MARITIME_FAIR_VISIBILITY_KM : 0.0;
+	float fair_extinction = physical ? MARITIME_LOG_TEN / MARITIME_PHYSICAL_BASE_VISIBILITY_KM : 0.0;
 	float extinction = max(0.0, profile.w - fair_extinction);
 	float wall_depth = maritime_wall_optical_depth(eye_km, ray, span_km, sea_level_km, front);
 	float optical_depth = wall_depth;

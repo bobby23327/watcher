@@ -118,7 +118,7 @@ GPU 回放使用接近水平的夜间掠视和白天混合云层两种机位。
 
 ## 日月、雾与雷电
 
-航行背景的透射率以海平面目标衰减到 10% 对比度为基准，晴天 18 km，区域阵风 8 km。远处消光随海拔减弱，云墙锋后另有一条低空湿雾带，沿视线经过它才有贡献。海面、远海、陆地代理、云层与雨层共用该积分。近场约 112 m 仍由原生体积雾承接，接续段使用实际体积雾范围。局部雾团、降雨和灯雾保留自身空间分布，物理天空在已有清空气象消光上叠加天气增量。[能见度发布](../../world/weather/MaritimeLight.Visibility.cs) · [沿海消光积分](../../world/weather/atmosphere/maritime_visibility_math.gdshaderinc) · [近雾与远景合成](../../world/weather/atmosphere/opaque_aerial.gdshaderinc)
+航行背景的透射率以海平面目标衰减到 10% 对比度为基准，晴天 10 km，区域阵风 4 km。远处消光随海拔减弱，云墙锋后另有一条低空湿雾带，沿视线经过它才有贡献。海面、远海、陆地代理、云层与雨层共用该积分。近场约 112 m 由原生体积雾承接，接续段使用实际体积雾范围。物理天空从 18 km 的清空气象消光基准叠加天气增量，地平线雾带宽度随阵风权重变化。[能见度发布](../../world/weather/MaritimeLight.Visibility.cs) · [沿海消光积分](../../world/weather/atmosphere/maritime_visibility_math.gdshaderinc) · [近雾与远景合成](../../world/weather/atmosphere/opaque_aerial.gdshaderinc)
 
 海岛沿用北纬 61°、赤纬 −8° 的日出日落时刻与岸线方位，白天连续抬升日月轨道，正午太阳高度为 61°。晴天低角度太阳经过更长的大气路径，在东西海岸投下暖色掠射光。生产天气场景以 0.45 的权重将实际天空的方向漫射采样送到接入的陆海材质，地形可见天空的范围进一步约束石拱内侧的补光。地平线颜色也进入远雾、云层和倒影。[日月轨迹](../../world/weather/IslandClock.cs) · [日照与距离雾](../../world/weather/MaritimeLight.cs) · [日照和天气的实机对照](../tasks/coastal-daylight.md)
 

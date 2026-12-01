@@ -7,8 +7,8 @@ public partial class MaritimeLight
     private static readonly StringName SeaLevelKm = "maritime_sea_level_km";
     private static readonly StringName VisibilityProfile = "maritime_visibility_profile";
     private static readonly StringName NativeFogKm = "maritime_native_fog_km";
-    private const float ClearVisibilityKm = 18f;
-    private const float SquallVisibilityKm = 8f;
+    private const float ClearVisibilityKm = 10f;
+    private const float SquallVisibilityKm = 4f;
     private const float VisibilityContrast = 0.1f;
     private const float KilometresPerMetre = 0.001f;
     private float? _voyageSeaLevelKm;
