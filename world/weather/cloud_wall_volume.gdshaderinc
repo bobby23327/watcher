@@ -4,10 +4,24 @@ const float WALL_FRONT_RELIEF_KM = 2.15;
 const float WALL_SKIN_KM = 0.025;
 const float WALL_RAIN_TOP_KM = 0.63;
 const float WALL_RAIN_REACH_KM = 26.0;
+const vec3 WALL_SHELF_BILLOW_UV_PER_KM = vec3(0.72, 0.92, 0.62);
+const mat3 WALL_SHELF_BILLOW_AXES = mat3(vec3(0.94, 0.10, 0.32),
+		vec3(-0.09, 0.99, 0.05), vec3(-0.33, -0.07, 0.94));
+const vec2 WALL_SHELF_HEIGHT_RELIEF_KM = vec2(0.12, 0.025);
+const float WALL_SHELF_FLOOR_RELIEF_KM = 0.16;
 const float WALL_TOWER_BASE_KM = 2.55;
 const float WALL_TOWER_RECESS_KM = 1.25;
 const float WALL_TOWER_RECESS_HEIGHT_KM = 3.0;
 const float WALL_TOWER_TEXTURE_STRETCH_PER_KM = 0.32;
+const vec2 WALL_TOWER_BREAKUP_HEIGHT_KM = vec2(0.36, 2.25);
+const vec3 WALL_TOWER_BILLOW_UV_PER_KM = vec3(0.165, 0.17, 0.128);
+const mat3 WALL_TOWER_BILLOW_AXES = mat3(vec3(0.89, -0.34, 0.30),
+		vec3(0.18, 0.88, 0.46), vec3(-0.40, -0.34, 0.84));
+const vec2 WALL_TOWER_FOLD_RELIEF_KM = vec2(0.32, -0.18);
+const vec2 WALL_TOWER_BROAD_RELIEF_KM = vec2(1.65, 0.29);
+const vec2 WALL_TOWER_BILLOW_RELIEF_KM = vec2(2.45, 0.12);
+const float WALL_TOWER_FACE_RELIEF_KM = 0.26;
+const vec2 WALL_TOWER_HEIGHT_RELIEF_KM = vec2(0.32, 0.08);
 const float WALL_TOWER_SOLID_DEPTH_KM = 4.0;
 const float WALL_TOWER_MIN_APPROACH = 0.002;
 const float WALL_TOWER_VIEW_SLOPE = 0.12;
@@ -69,14 +83,16 @@ vec3 wall_lip_heights(vec2 folds) {
 			1.10 + dot(folds, vec2(0.21, -0.11)), 2.52 + dot(folds, vec2(-0.35, 0.20)));
 }
 
-vec2 wall_skin_noise(vec3 q, float cycle, float lod) {
-	float roll = TAU * 37.0 * cycle + 2.6 * q.x + 0.71 * q.z;
-	vec3 uv = q * vec3(0.67, 1.18, 0.27) + vec3(0.08 * cos(roll), 0.09 * sin(roll), 0.0);
-	uv += vec3(-9.0, -21.0, 3.0) * cycle + vec3(cloud_wall_motion.w);
-	return textureLod(billows, uv, lod).rg - 0.5;
+vec2 wall_shelf_billows(vec3 q, vec2 broad, float cycle, float lod) {
+	const vec3 warp_uv = vec3(0.46, 0.33, 0.51);
+	const vec3 tile_drift = vec3(-9.0, -21.0, 3.0);
+	const float erosion_lod_bias = 0.50;
+	vec3 uv = WALL_SHELF_BILLOW_AXES * (q * WALL_SHELF_BILLOW_UV_PER_KM);
+	uv += warp_uv * vec3(broad.y, broad.x - broad.y, broad.x) + cycle * tile_drift;
+	return textureLod(billows, uv + cloud_wall_motion.w, lod + erosion_lod_bias).rg - 0.5;
 }
 
-float wall_bank_front(vec2 section, vec2 folds, vec2 broad) {
+float wall_bank_front(vec2 section, float tower_relief_km) {
 	const float lower_slope = 0.145;
 	float rise = max(section.y - WALL_TOWER_BASE_KM, 0.0);
 	float taper = WALL_TOWER_RECESS_HEIGHT_KM / (WALL_TOWER_RECESS_HEIGHT_KM + rise);
@@ -84,8 +100,7 @@ float wall_bank_front(vec2 section, vec2 folds, vec2 broad) {
 	float upper_slope = WALL_TOWER_RECESS_KM / WALL_TOWER_RECESS_HEIGHT_KM * taper * taper;
 	float slope = mix(lower_slope, upper_slope, step(0.001, rise));
 	float aloft = smoothstep(1.9, 6.0, section.y);
-	float towers = dot(folds, vec2(0.86, -0.46)) + dot(broad, vec2(2.6, 0.56));
-	return (setback - aloft * towers - section.x) * inversesqrt(1.0 + slope * slope);
+	return (setback - aloft * tower_relief_km - section.x) * inversesqrt(1.0 + slope * slope);
 }
 
 float wall_pendant_floor(vec3 q, vec2 folds, vec2 skin, float cycle, float floor_km) {
@@ -119,36 +134,81 @@ float wall_scud_tongues(vec3 q, vec2 folds, vec2 broad, vec2 skin, float cycle) 
 	return max(sheet, WALL_SCUD_START_KM - q.x);
 }
 
+struct WallShapeNoise {
+	vec2 folds;
+	vec2 broad;
+	vec2 skin;
+	vec2 tower;
+	float skin_strength;
+};
+
+vec2 wall_tower_billows(vec3 position, vec2 broad, float cycle, float lod) {
+	const vec3 warp_uv = vec3(0.28, 0.42, 0.29);
+	const vec3 tile_drift = vec3(-5.0, -9.0, 4.0);
+	const vec3 tile_offset = vec3(0.19, 0.63, 0.41);
+	const float erosion_lod_bias = 0.75;
+	// The broad billows steer the finer folds locally so the cloud face has no single grain direction.
+	vec3 uv = WALL_TOWER_BILLOW_AXES * (position * WALL_TOWER_BILLOW_UV_PER_KM);
+	uv += warp_uv * vec3(broad.y, broad.x, broad.x - broad.y) + cycle * tile_drift + tile_offset;
+	return textureLod(billows, uv + cloud_wall_motion.w, lod + erosion_lod_bias).rg - 0.5;
+}
+
+WallShapeNoise wall_shape_noise(vec3 q, float cycle, float lod) {
+	vec2 folds = wall_folds(q.z, cycle);
+	vec3 position = vec3(q.x, wall_billows_height(q.y), q.z);
+	vec3 uv = position * vec3(0.11, 0.15, 0.042) + cycle * vec3(-2.0, -3.0, 1.0);
+	vec2 broad = textureLod(billows, uv + cloud_wall_motion.w, lod).rg - 0.5;
+	float skin_strength = 1.0 - smoothstep(0.36, 1.48, q.y);
+	vec2 skin = vec2(0.0);
+	if (skin_strength > 0.0) { skin = wall_shelf_billows(q, broad, cycle, lod); }
+	float breakup = smoothstep(WALL_TOWER_BREAKUP_HEIGHT_KM.x, WALL_TOWER_BREAKUP_HEIGHT_KM.y, q.y);
+	vec2 tower = vec2(0.0);
+	if (breakup > 0.0) { tower = breakup * wall_tower_billows(position, broad, cycle, lod); }
+	return WallShapeNoise(folds, broad, skin, tower, skin_strength);
+}
+
+vec2 wall_billow_section(vec3 q, WallShapeNoise shape) {
+	float upright = min(max(q.y, 0.12), 3.6);
+	float face = q.x + 0.13 * shape.folds.x + 0.31 * shape.broad.x
+			+ shape.skin_strength * dot(shape.skin, vec2(0.42, 0.15)) + WALL_TOWER_FACE_RELIEF_KM * shape.tower.x;
+	float height = q.y - upright * (0.040 * shape.folds.y + 0.07 * shape.broad.y)
+			- shape.skin_strength * dot(shape.skin, WALL_SHELF_HEIGHT_RELIEF_KM)
+			- dot(shape.tower, WALL_TOWER_HEIGHT_RELIEF_KM);
+	return vec2(face, height);
+}
+
+float wall_body_field(vec3 q, WallShapeNoise shape, float cycle) {
+	vec2 section = wall_billow_section(q, shape);
+	vec3 lip = wall_lip_heights(shape.folds);
+	float scud = smoothstep(0.13, 0.35, shape.skin.x + 0.16 * shape.folds.y + 0.12 * shape.skin.y);
+	float floor_km = 0.188 + 0.022 * shape.folds.x - 0.085 * scud
+			- WALL_SHELF_FLOOR_RELIEF_KM * shape.skin_strength * shape.skin.x;
+	if (q.y < WALL_SCUD_TOP_KM && q.x > WALL_PENDANT_DEPTH_KM.x) {
+		floor_km = wall_pendant_floor(q, shape.folds, shape.skin, cycle, floor_km);
+	}
+	float relief_km = dot(shape.folds, WALL_TOWER_FOLD_RELIEF_KM) + dot(shape.broad, WALL_TOWER_BROAD_RELIEF_KM)
+			+ dot(shape.tower, WALL_TOWER_BILLOW_RELIEF_KM);
+	float body = max(wall_bank_front(section, relief_km), floor_km - q.y);
+	float low = wall_lip(section, vec2(0.15 + 0.13 * shape.folds.y, lip.x), vec2(0.64, 0.195));
+	float middle = wall_lip(section, vec2(0.46 - 0.18 * shape.folds.x, lip.y), vec2(1.25, 0.45));
+	float shoulder = wall_lip(section, vec2(0.98 + 0.24 * shape.folds.x, lip.z), vec2(1.88, 1.03));
+	body = joined_clouds(joined_clouds(joined_clouds(body, shoulder, 0.25), middle, 0.16), low, 0.075);
+	float upright = min(max(q.y, 0.12), 3.6);
+	float billow = 0.082 * shape.skin_strength * (shape.skin.x + 0.26 * shape.skin.y) + 0.068 * upright * shape.broad.x;
+	body -= billow;
+	if (q.y < WALL_SCUD_TOP_KM && q.x > WALL_SCUD_START_KM - 0.08) {
+		body = joined_clouds(body, wall_scud_tongues(q, shape.folds, shape.broad, shape.skin, cycle), 0.025);
+	}
+	return max(WALL_MIN_BASE_KM - q.y, body);
+}
+
 vec2 wall_medium(vec3 world, float lod) {
 	vec3 q = wall_coordinates(world);
 	float cycle = cloud_wall_motion.z / CLOUD_WALL_LOOP_SECONDS;
-	vec2 folds = wall_folds(q.z, cycle);
-	vec3 lip = wall_lip_heights(folds);
-	vec3 uv = vec3(q.x, wall_billows_height(q.y), q.z) * vec3(0.11, 0.15, 0.042) + cycle * vec3(-2.0, -3.0, 1.0);
-	vec2 broad = textureLod(billows, uv + cloud_wall_motion.w, lod).rg - 0.5;
-	float torn = 1.0 - smoothstep(0.36, 1.48, q.y);
-	vec2 skin = vec2(0.0);
-	if (torn > 0.0) { skin = wall_skin_noise(q, cycle, lod); }
-	float upright = min(max(q.y, 0.12), 3.6);
-	vec2 section = vec2(q.x + 0.13 * folds.x + 0.31 * broad.x + torn * dot(skin, vec2(0.42, 0.15)),
-			q.y - upright * (0.040 * folds.y + 0.07 * broad.y));
-	float scud = smoothstep(0.13, 0.35, skin.x + 0.16 * folds.y + 0.12 * skin.y);
-	float floor_km = 0.188 + 0.022 * folds.x - 0.085 * scud;
-	if (q.y < WALL_SCUD_TOP_KM && q.x > WALL_PENDANT_DEPTH_KM.x) {
-		floor_km = wall_pendant_floor(q, folds, skin, cycle, floor_km);
-	}
-	float body = max(wall_bank_front(section, folds, broad), floor_km - q.y);
-	float low = wall_lip(section, vec2(0.15 + 0.13 * folds.y, lip.x), vec2(0.64, 0.195));
-	float middle = wall_lip(section, vec2(0.46 - 0.18 * folds.x, lip.y), vec2(1.25, 0.45));
-	float shoulder = wall_lip(section, vec2(0.98 + 0.24 * folds.x, lip.z), vec2(1.88, 1.03));
-	body = joined_clouds(joined_clouds(joined_clouds(body, shoulder, 0.25), middle, 0.16), low, 0.075);
-	float billow = 0.082 * torn * (skin.x + 0.26 * skin.y) + 0.068 * upright * broad.x;
-	body -= billow;
-	if (q.y < WALL_SCUD_TOP_KM && q.x > WALL_SCUD_START_KM - 0.08) {
-		body = joined_clouds(body, wall_scud_tongues(q, folds, broad, skin, cycle), 0.025);
-	}
-	float moisture = dot(broad, vec2(0.70, 0.22)) + torn * dot(skin, vec2(0.90, 0.31)) + 0.065 * folds.y;
-	return vec2(max(WALL_MIN_BASE_KM - q.y, body), mix(0.27, 1.90, smoothstep(-0.15, 0.15, moisture)));
+	WallShapeNoise shape = wall_shape_noise(q, cycle, lod);
+	float moisture = dot(shape.broad, vec2(0.70, 0.22)) + shape.skin_strength * dot(shape.skin, vec2(0.90, 0.31))
+			+ 0.065 * shape.folds.y + dot(shape.tower, vec2(0.33, 0.16));
+	return vec2(wall_body_field(q, shape, cycle), mix(0.27, 1.90, smoothstep(-0.15, 0.15, moisture)));
 }
 
 float wall_field(vec3 world, float lod) {
