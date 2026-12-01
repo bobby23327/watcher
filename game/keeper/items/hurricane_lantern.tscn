@@ -2,6 +2,7 @@
 
 [ext_resource type="Script" path="res://game/keeper/items/HurricaneLanternItem.cs" id="item"]
 [ext_resource type="PackedScene" path="res://game/keeper/items/lantern.glb" id="lantern"]
+[ext_resource type="PackedScene" path="res://game/keeper/items/lantern_shadow.scn" id="shadow"]
 [ext_resource type="Resource" path="res://game/keeper/items/hurricane_lantern_rig.tres" id="rig"]
 
 [node name="HurricaneLantern" type="Node3D"]
@@ -13,6 +14,11 @@ ItemLabel = "防风灯"
 position = Vector3(0, 0.318, 0)
 
 [node name="Model" parent="." instance=ExtResource("lantern")]
+
+[node name="Housing" parent="Model" index="0"]
+cast_shadow = 0
+
+[node name="LanternShadow" parent="Model" instance=ExtResource("shadow")]
 
 [node name="RightGrip" type="Marker3D" parent="."]
 position = Vector3(0, 0.318, 0)
@@ -35,3 +41,5 @@ shadow_bias = 0.018
 shadow_normal_bias = 0.12
 omni_range = 2.8
 omni_attenuation = 1.55
+
+[editable path="Model"]

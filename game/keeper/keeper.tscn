@@ -4,6 +4,8 @@
 [ext_resource type="PackedScene" path="res://game/keeper/keeper_skin.glb" id="uniform"]
 [ext_resource type="PackedScene" path="res://game/keeper/keeper_head.glb" id="head"]
 [ext_resource type="PackedScene" path="res://game/keeper/keeper_hat.glb" id="hat"]
+[ext_resource type="PackedScene" path="res://game/keeper/keeper_body_shadow.scn" id="body_shadow"]
+[ext_resource type="PackedScene" path="res://game/keeper/keeper_head_shadow.scn" id="head_shadow"]
 [ext_resource type="Shader" path="res://world/materials/model_paint/model_paint.gdshader" id="paint"]
 [ext_resource type="Script" path="res://game/keeper/KeeperHands.cs" id="hands"]
 [ext_resource type="PackedScene" path="res://game/keeper/items/marine_radio.tscn" id="radio"]
@@ -51,6 +53,17 @@ process_priority = 1
 
 [node name="Model" parent="." instance=ExtResource("uniform")]
 
+[node name="Uniform" parent="Model/Skeleton3D"]
+cast_shadow = 0
+
+[node name="LeftGlove" parent="Model/Skeleton3D"]
+cast_shadow = 0
+
+[node name="RightGlove" parent="Model/Skeleton3D"]
+cast_shadow = 0
+
+[node name="BodyShadow" parent="Model/Skeleton3D" instance=ExtResource("body_shadow")]
+
 [node name="HeadMount" type="BoneAttachment3D" parent="Model/Skeleton3D"]
 bone_name = "Head"
 
@@ -59,13 +72,17 @@ transform = Transform3D(-1, 0, 0, 0, 1, 0, 0, 0, -1, 0, -1.48, -0.118)
 
 [node name="keeper_head" parent="Model/Skeleton3D/HeadMount/Head" index="0"]
 layers = 131072
+cast_shadow = 0
 material_override = SubResource("complexion")
+
+[node name="HeadShadow" parent="Model/Skeleton3D/HeadMount/Head" instance=ExtResource("head_shadow")]
 
 [node name="SouWester" parent="Model/Skeleton3D/HeadMount" instance=ExtResource("hat")]
 transform = Transform3D(-1, 0, 0, 0, 1, 0, 0, 0, -1, 0, -1.48, -0.118)
 
 [node name="keeper_hat" parent="Model/Skeleton3D/HeadMount/SouWester" index="0"]
 layers = 131072
+cast_shadow = 0
 material_override = SubResource("oilskin")
 
 [node name="ChestMount" type="BoneAttachment3D" parent="."]
