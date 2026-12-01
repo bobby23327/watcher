@@ -59,7 +59,9 @@
 
 主天空和海面天空方向图共用相同的云体、透射与云内放电。视线先裁到可能遇到云体的区间，普通云、独立雨柱和云墙按深度合成。从内缘向外看时，视线能穿出弯曲锋面便可接到晴空，云体和雨幕决定实际露出的范围。时域历史跟随前锋位移，沿用已有的颜色和深度纹理。[云层排序](../../world/weather/storm_cell_layers.gdshaderinc) · [回放与采帧](../tasks/cloud-wall-replay.md)
 
-成熟云墙的漫射天光从弯曲锋线处开始降低，向内 500 m 平滑降至背景天光的 20%。观察点的环境光及海陆材质各自按位置计算。太阳和月亮的直射光仍按锋面遮挡独立计算。灯塔、作业灯和云内放电可以照亮雨雾和海面。[环境天光](../../world/weather/Weather.CloudWallLighting.cs) · [海陆遮光](../../world/weather/cloud_wall_lighting.gdshaderinc)
+成熟云墙的漫射天光从弯曲锋线处开始降低，向内 500 m 平滑降至背景天光的 20%。观察点的环境光及海陆材质各自按位置计算。灯塔、作业灯和云内放电可以照亮雨雾和海面。[环境天光](../../world/weather/Weather.CloudWallLighting.cs) · [海陆遮光](../../world/weather/cloud_wall_lighting.gdshaderinc)
+
+日月光沿各自方向检查锋后覆盖，用约 5 km 高的厚云核心和 26 km 的雨幕视距估算遮挡。夕阳位于云墙背后时，锋前的近水平光线也会被截住，太阳盘、前景云的暖边和海面高光随光路衰减。云墙背日一侧的冷色天光仍能照到海面。[光路遮挡](../../world/weather/cloud_wall_lighting.gdshaderinc) · [暮光与日月盘](../../world/weather/maritime_sky.gdshaderinc)
 
 云内闪电沿实际通道移动。云墙分别保留近处碎云、后方云体和雨幕对视线的贡献，再沿各自到光源的路径估算透光量。小雷暴、超级单体和普通云也按局部光源位置受光。云内放电漏到近海的光有世界空间范围，落海回击保留清晰的通道、片状地面照明和落点光。并发放电变化会刷新天空及海面倒影。[光源与密度](../../world/weather/storm_flash.gdshaderinc) · [前云遮挡与正式航行实录](../tasks/cloud-lightning-depth.md)
 
@@ -108,6 +110,7 @@
 | 绘制连接的重载前解绑、退树重进、分帧倒影发布 | [SeaSkyCachePipelineTest](../../tests/SeaSkyCachePipelineTest.cs) |
 | 云追踪、全屏合成、MSAA 解析与剪影画面对照 | [CloudRenderReplay](../../tests/CloudRenderReplay.cs) · [复测命令与数据](../tasks/cloud-render-replay.md) |
 | 8 km 外仰视云塔、内缘望出、墙内云峰的 12 秒变化 | [CloudRenderReplay 的 `all wall` 工况](../../tests/CloudRenderReplay.cs) · [1080p 云通道预算与命令](../tasks/cloud-wall-replay.md#测量云通道) |
+| 低角度夕阳与锋前的天空、海面暖光 | [CloudWallSunsetTest](../../tests/CloudWallSunsetTest.cs) |
 | 桥头灯雾跨过远处剪影与厚云时的亮度连续性 | [BridgeLampCloudFog](../../tests/BridgeLampCloudFog.gd) |
 | 陆海云影、低太阳角的水体吸收、灯光连续性与倒影 | [SeaCloudShadowTest](../../tests/SeaCloudShadowTest.cs) · [LandCloudShadowTest](../../tests/LandCloudShadowTest.cs) · [WeatherLightContinuity](../../tests/WeatherLightContinuity.cs) · [SeaSkyReflectionTest](../../tests/SeaSkyReflectionTest.cs) |
 

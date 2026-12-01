@@ -613,7 +613,8 @@ vec3 sea_reflected_radiance(vec3 sky_ray, vec3 eye_m, vec3 nearby_water, float r
 		float open_sector;
 		vec3 atlas_ray = wall_reflection_ray(sky_ray, world_surface, eye_m, open_sector);
 		float horizon = wall_horizon_transmission(world_surface, sky_ray, sea_wall_skylight);
-		sky = visibility * local_reflected_sky(sky_ray, atlas_ray, roughness, vec2(squall, anomaly), horizon, open_sector);
+		sky = visibility * local_reflected_sky(world_surface * 0.001, sky_ray, atlas_ray, roughness,
+				vec2(squall, anomaly), horizon, open_sector);
 	}
 	vec3 reflected = voyage_structure_reflected_radiance(sky, world_surface, sky_ray, roughness);
 	return mix(reflected, nearby_water, reflected_wave_face(sky_ray, roughness, foam));
@@ -627,7 +628,8 @@ void blend_sea_horizon(vec3 ray, float range_m, inout vec3 albedo, inout vec3 em
 	float absorbed = 1.0 - exp(-optical_depth * optical_depth);
 	float haze = MAX_HORIZON_BLEND * mix(smoothstep(HAZE_START_M, 1100.0, range_m), absorbed, sea_reference_optics * (1.0 - anomaly));
 	albedo *= 1.0 - haze;
-	emission = mix(emission, horizon_light(ray, squall, anomaly) * wall_horizon_transmission(world_surface, ray, sea_wall_skylight), haze);
+	vec3 horizon = wall_twilight_radiance(horizon_light(ray, squall, anomaly), world_surface * 0.001, ray);
+	emission = mix(emission, horizon * wall_horizon_transmission(world_surface, ray, sea_wall_skylight), haze);
 }
 
 vec3 offshore_glint(vec3 ray, vec3 normal_ws, float foam, float roughness) {
@@ -728,7 +730,8 @@ Whitewater sample_water_face(vec2 uv, vec3 view_position, vec3 geometric_normal,
 
 vec3 shade_lower_face(vec3 world_normal, vec3 ray, vec2 sounding) {
 	vec2 water_column = vec2(sounding.x + water_position.y, sounding.y);
-	return submerged_interface_radiance(world_normal, ray, water_column, vec2(squall, anomaly), water_sky_fill(), sea_sun_visibility, sea_wall_skylight);
+	return submerged_interface_radiance(world_surface * 0.001, world_normal, ray, water_column, vec2(squall, anomaly),
+			water_sky_fill(), sea_sun_visibility, sea_wall_skylight);
 }
 
 bool hidden_by_tide_pool(float connected) {
@@ -892,11 +895,10 @@ vec3 voyage_deep_sky(vec3 ray, vec3 eye_m, float roughness) {
 	float horizon_gain = wall_horizon_transmission(world_surface, ray, sea_wall_skylight);
 	float open_sector;
 	vec3 atlas_ray = wall_reflection_ray(ray, world_surface, eye_m, open_sector);
-	vec3 open_air = maritime_atmosphere(ray, squall, anomaly);
+	vec3 open_air = sea_reflection_air(world_surface * 0.001, ray, vec2(squall, anomaly));
 	vec3 horizon = open_air * horizon_gain;
 	if (!sea_sky_bound || atlas_ray.y <= 0.0) return voyage_structure_reflected_radiance(horizon, world_surface, ray, roughness);
-	vec2 diamond = atlas_ray.xz / (abs(atlas_ray.x) + atlas_ray.y + abs(atlas_ray.z));
-	vec2 uv = 0.5 + 0.5 * vec2(diamond.x + diamond.y, diamond.x - diamond.y);
+	vec2 uv = sea_sky_coordinates(atlas_ray);
 	vec3 sky = mix(texture(sea_sky_previous, uv).rgb, texture(sea_sky_current, uv).rgb, sea_sky_blend);
 	float sky_path = mix(horizon_gain, 1.0, smoothstep(0.02, 0.12, ray.y));
 	sky = mix(sky, open_air * sky_path, open_sector);

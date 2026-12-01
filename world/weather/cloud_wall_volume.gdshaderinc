@@ -3,7 +3,6 @@ const float WALL_MIN_BASE_KM = 0.030;
 const float WALL_FRONT_RELIEF_KM = 3.15;
 const float WALL_SKIN_KM = 0.025;
 const float WALL_RAIN_TOP_KM = 0.63;
-const float WALL_RAIN_REACH_KM = 26.0;
 const vec3 WALL_SHELF_BILLOW_UV_PER_KM = vec3(0.72, 0.92, 0.62);
 const mat3 WALL_SHELF_BILLOW_AXES = mat3(vec3(0.94, 0.10, 0.32),
 		vec3(-0.09, 0.99, 0.05), vec3(-0.33, -0.07, 0.94));
@@ -340,6 +339,7 @@ float wall_sun_depth(vec3 p, vec3 source, float aloft) {
 }
 
 vec3 wall_cloud_radiance(vec3 p, vec3 ray, float distance_km, float opacity, CloudLighting light, out vec3 n) {
+	light = wall_filtered_cloud_lighting(light, p, ray);
 	vec3 q = wall_coordinates(p);
 	n = wall_normal(p, distance_km);
 	float aloft = smoothstep(1.45, 6.4, q.y);
@@ -367,7 +367,7 @@ float wall_background_daylight(vec3 eye, vec3 ray) {
 	float slope = abs(ray.y);
 	if (slope >= 0.065) { return local_sky; }
 	// A grazing ray beneath the low shelf still sees the distant rain column behind the front.
-	float rain = cloud_wall_cover(eye.xz + ray.xz * WALL_RAIN_REACH_KM);
+	float rain = cloud_wall_cover(eye.xz + ray.xz * WALL_CURTAIN_REACH_KM);
 	float horizon = 1.0 - smoothstep(0.008, 0.065, slope);
 	return min(local_sky, mix(1.0, 0.003, rain * horizon));
 }
@@ -384,7 +384,7 @@ float wall_rain_density(vec3 p) {
 }
 
 vec2 wall_rain_hit(vec3 eye, vec3 ray, vec2 span) {
-	float length_km = min(WALL_RAIN_REACH_KM, span.y - span.x);
+	float length_km = min(WALL_CURTAIN_REACH_KM, span.y - span.x);
 	if (length_km <= 0.0) { return vec2(0.0); }
 	float moment = 0.0, opacity = 0.0;
 	for (int i = 0; i < 6; i++) {

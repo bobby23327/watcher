@@ -53,7 +53,7 @@ vec3 cloud_rain_flash(vec3 eye_km, vec3 ray, float distance_km, vec3 point_km) {
 
 vec4 shade_cloud_rain(vec3 eye_km, vec3 ray, vec2 hit) {
 	vec3 point_km = eye_km + ray * hit.x;
-	CloudLighting light = cloud_lighting(ray);
+	CloudLighting light = wall_filtered_cloud_lighting(cloud_lighting(ray), point_km, ray);
 	float forward = atmosphere_rain_directionality * rain_forward_lobe(ray, light.source);
 	vec3 ambient = RAIN_SCATTER_TINT * (0.63 * light.ambient + 0.27 * light.haze);
 	vec3 direct = light.direct * (0.04 + 0.22 * forward);
