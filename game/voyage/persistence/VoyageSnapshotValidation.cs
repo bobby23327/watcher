@@ -9,6 +9,7 @@ internal static class VoyageSnapshotValidation
 {
     private const double MinutesPerDay = IslandTime.HoursPerDay * IslandClock.MinutesPerHour;
     private const double MaximumHelmRestoreDistance = 5d;
+    internal const float DroppedItemChartMarginMeters = 75f;
     private const float RadiansPerDegree = MathF.PI / 180f;
     private const float MaximumSearchlightYaw = 60f * RadiansPerDegree;
     private const float MinimumSearchlightPitch = -15f * RadiansPerDegree;
@@ -31,6 +32,7 @@ internal static class VoyageSnapshotValidation
         ValidateEnvironment(snapshot.Environment);
         snapshot.Journal?.Validate();
         if (snapshot.Offshore is { } offshore) ValidateOffshore(offshore);
+        snapshot.Keeper?.Validate();
     }
 
     internal static void ValidateChart(VoyageSnapshot snapshot, VoyageChart chart)
@@ -50,6 +52,15 @@ internal static class VoyageSnapshotValidation
         if (snapshot.Player.Driving && HelmTooFar(player, boat))
             throw new InvalidDataException("The saved pilot is too far from the boat.");
         if (snapshot.Offshore is { } offshore) ValidateOffshoreChart(offshore, chart.Bounds);
+        if (snapshot.Keeper is { } keeper) ValidateKeeperChart(keeper, chart.Bounds);
+    }
+
+    private static void ValidateKeeperChart(KeeperVoyageState keeper, Rect2 bounds)
+    {
+        var dropBounds = bounds.Grow(DroppedItemChartMarginMeters);
+        foreach (var item in keeper.Items)
+            if (item.Drop is { BoatRelative: false } drop)
+                RequireInChart(dropBounds, drop.Position.X, drop.Position.Z, $"dropped keeper item {item.Id}");
     }
 
     private static void ValidateOffshore(OffshoreVoyageState offshore)
