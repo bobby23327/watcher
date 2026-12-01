@@ -176,8 +176,15 @@ vec4 cloud_sample_light(vec3 p, vec3 world_km, vec3 view_ray, float distance_km,
 	float shape_lod = max(erosion_lod - 2.0, 0.0);
 	float density = erode_cloud_edge(p, drift, cloud_density(p, drift, shape_lod), erosion_lod);
 	if (density <= 0.0) { return vec4(0.0); }
+	float entrained = cloud_wall_entrainment(world_km);
 	float daylight = cloud_wall_daylight(world_km.xz);
-	vec3 lit = scatter_cloud(p, light.source, drift, density, vec2(shape_lod, erosion_lod), light.direct, light.ambient, light.phase) * daylight;
+	const float entrained_density = 0.30;
+	const float entrained_beam = 0.065;
+	const vec3 entrained_fill = vec3(0.48, 0.62, 0.78);
+	density *= mix(1.0, entrained_density, entrained);
+	vec3 beam = light.direct * mix(1.0, entrained_beam, entrained);
+	vec3 ambient = light.ambient * mix(vec3(1.0), entrained_fill, entrained);
+	vec3 lit = scatter_cloud(p, light.source, drift, density, vec2(shape_lod, erosion_lod), beam, ambient, light.phase) * daylight;
 	lit += world_discharge_scatter(world_km, view_ray);
 	float opacity = 1.0 - exp(-density * EXTINCTION_PER_KM * step_km);
 	record_cloud_depth(distance_km, opacity, 0.0);
@@ -409,22 +416,23 @@ vec3 clear_sky(vec3 eye_km, vec3 ray, float disks) {
 	float veil = cirrus_veil(eye_km, ray) * (0.12 - 0.065 * squall);
 	vec3 ice = mix(vec3(0.033, 0.047, 0.072), vec3(0.79, 0.84, 0.88), day);
 	ice += sun_color * twilight() * max(dot(ray, solar_direction), 0.0) * 0.45;
-	float transmission = wall_background_daylight(eye_km, ray);
-	if (physical_atmosphere()) { return mix(air, ice, veil) * transmission; }
-	float mist = marine_haze_visibility(eye_km, ray, CLOUD_RANGE_KM);
-	return mix(horizon_light(ray, squall, anomaly), mix(air, ice, veil), mist) * transmission;
+	vec3 backdrop = mix(air, ice, veil);
+	if (!physical_atmosphere()) {
+		float mist = marine_haze_visibility(eye_km, ray, CLOUD_RANGE_KM);
+		backdrop = mix(horizon_light(ray, squall, anomaly), backdrop, mist);
+	}
+	return wall_background_air(eye_km, ray, backdrop);
 }
 
 vec4 sky_cloud_layers(vec3 eye_km, vec3 ray, vec2 pixel, float limit_km, bool sky_visible) {
 	float sea_km;
 	if (sky_visible && maritime_sea_hit(eye_km, ray, sea_km) && sea_km < limit_km) {
 		limit_km = sea_km;
-		sky_visible = false;
 	}
 	float wall_km = limit_km;
 	vec4 wall = vec4(0.0);
 	if (cloud_wall_front.w > 0.0) {
-		wall = cloud_wall_layer(eye_km, ray, limit_km, sky_visible, wall_km);
+		wall = cloud_wall_layer(eye_km, ray, limit_km, wall_km);
 		wall = maritime_fog_layer(wall, eye_km, ray, wall_km);
 	}
 	vec4 clouds = maritime_clouds(eye_km, ray, pixel, limit_km, wall, wall_km);

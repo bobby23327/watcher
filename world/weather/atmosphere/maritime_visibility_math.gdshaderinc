@@ -8,6 +8,10 @@ const float MARITIME_BROAD_DENSITY = 0.2;
 const float MARITIME_COAST_SCALE_KM = 0.18;
 const float MARITIME_COAST_MIN_DELTA = 0.001;
 const vec2 MARITIME_WALL_DEPTH_KM = vec2(0.1, 1.5);
+const vec2 MARITIME_FRONT_VEIL_KM = vec2(-4.5, 7.0);
+const float MARITIME_FRONT_VEIL_TOP_KM = 16.0;
+const float MARITIME_FRONT_VEIL_EXTINCTION_PER_KM = 0.28;
+const vec3 MARITIME_WALL_AIR_TINT = vec3(0.44, 0.55, 0.68);
 const float MARITIME_WALL_TOP_KM = 0.18;
 const float MARITIME_WALL_EXTINCTION_PER_KM = 0.85;
 const float MARITIME_PARALLEL_SLOPE = 0.000001;
@@ -35,29 +39,38 @@ vec2 maritime_clip_slab(vec2 span_km, float offset_km, float slope, vec2 slab_km
 	return vec2(max(span_km.x, min(bounds_km.x, bounds_km.y)), min(span_km.y, max(bounds_km.x, bounds_km.y)));
 }
 
-float maritime_wall_optical_depth(vec3 eye_km, vec3 ray, vec2 span_km, float sea_level_km, vec4 front) {
-	if (front.w <= 0.0) { return 0.0; }
-	float front_depth_km = front.z - dot(front.xy, eye_km.xz);
-	float front_slope = -dot(front.xy, ray.xz);
-	vec2 wet_span_km = maritime_clip_slab(span_km, front_depth_km, front_slope, MARITIME_WALL_DEPTH_KM);
-	float eye_height_km = eye_km.y - sea_level_km;
-	wet_span_km = maritime_clip_slab(wet_span_km, eye_height_km, ray.y, vec2(0.0, MARITIME_WALL_TOP_KM));
-	float length_km = wet_span_km.y - wet_span_km.x;
+float maritime_front_band_length(vec2 span, vec2 eye, vec2 slope, vec2 depth, float top) {
+	vec2 wet = maritime_clip_slab(span, eye.x, slope.x, depth);
+	wet = maritime_clip_slab(wet, eye.y, slope.y, vec2(0.0, top));
+	float length_km = wet.y - wet.x;
 	if (length_km <= 0.0) { return 0.0; }
 	// Two Gauss points integrate the quadratic front profile times the linear altitude fade exactly.
-	vec2 distances_km = wet_span_km.x + length_km * MARITIME_GAUSS_POINTS;
-	vec2 across = (front_depth_km + front_slope * distances_km - MARITIME_WALL_DEPTH_KM.x)
-		/ (MARITIME_WALL_DEPTH_KM.y - MARITIME_WALL_DEPTH_KM.x);
-	vec2 height_weight = 1.0 - (eye_height_km + ray.y * distances_km) / MARITIME_WALL_TOP_KM;
+	vec2 distances_km = wet.x + length_km * MARITIME_GAUSS_POINTS;
+	vec2 across = (eye.x + slope.x * distances_km - depth.x) / (depth.y - depth.x);
+	vec2 height_weight = 1.0 - (eye.y + slope.y * distances_km) / top;
 	vec2 density = clamp(4.0 * across * (1.0 - across) * height_weight, vec2(0.0), vec2(1.0));
-	return MARITIME_WALL_EXTINCTION_PER_KM * front.w * length_km * 0.5 * (density.x + density.y);
+	return 0.5 * length_km * (density.x + density.y);
+}
+
+float maritime_wall_optical_depth(vec3 eye_km, vec3 ray, vec2 span_km, float sea_level_km, vec4 front) {
+	if (front.w <= 0.0 || span_km.y <= span_km.x) { return 0.0; }
+	vec2 eye = vec2(front.z - dot(front.xy, eye_km.xz), eye_km.y - sea_level_km);
+	vec2 slope = vec2(-dot(front.xy, ray.xz), ray.y);
+	float veil = maritime_front_band_length(span_km, eye, slope, MARITIME_FRONT_VEIL_KM, MARITIME_FRONT_VEIL_TOP_KM);
+	float low_mist = maritime_front_band_length(span_km, eye, slope, MARITIME_WALL_DEPTH_KM, MARITIME_WALL_TOP_KM);
+	return front.w * (MARITIME_FRONT_VEIL_EXTINCTION_PER_KM * veil + MARITIME_WALL_EXTINCTION_PER_KM * low_mist);
+}
+
+vec3 maritime_wall_airlight(vec3 open_airlight) {
+	return MARITIME_WALL_AIR_TINT * open_airlight;
 }
 
 vec4 maritime_visibility_segment(vec3 eye_km, vec3 ray, vec2 span_km, vec4 profile, float sea_level_km, vec4 front, bool physical) {
 	if (profile.w <= 0.0 || span_km.y <= span_km.x) { return vec4(0.0, 0.0, 0.0, 1.0); }
 	float fair_extinction = physical ? MARITIME_LOG_TEN / MARITIME_FAIR_VISIBILITY_KM : 0.0;
 	float extinction = max(0.0, profile.w - fair_extinction);
-	float optical_depth = maritime_wall_optical_depth(eye_km, ray, span_km, sea_level_km, front);
+	float wall_depth = maritime_wall_optical_depth(eye_km, ray, span_km, sea_level_km, front);
+	float optical_depth = wall_depth;
 	if (extinction > 0.0) {
 		float length_km = span_km.y - span_km.x;
 		vec2 heights_km = eye_km.y - sea_level_km + ray.y * span_km;
@@ -65,7 +78,11 @@ vec4 maritime_visibility_segment(vec3 eye_km, vec3 ray, vec2 span_km, vec4 profi
 		optical_depth += extinction * mix(coastal_length_km, length_km, MARITIME_BROAD_DENSITY);
 	}
 	float transmittance = exp(-optical_depth);
-	return vec4(profile.rgb * (1.0 - transmittance), transmittance);
+	vec3 tint = profile.rgb;
+	if (wall_depth > 0.0) {
+		tint = mix(tint, maritime_wall_airlight(tint), wall_depth / optical_depth);
+	}
+	return vec4(tint * (1.0 - transmittance), transmittance);
 }
 
 #endif

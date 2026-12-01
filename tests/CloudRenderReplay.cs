@@ -10,6 +10,7 @@ public partial class CloudRenderReplay : AsyncSceneTest
     {
         FairDeck, LowSun, SquallDeck, Mammatus, Supercell, CameraCut, Rails,
         WallFront, WallTower, WallGrazing, WallExit, WallBelly, WallInterior, WallFlash, WallPulse, WallOverlapPulse,
+        WallNightSeam, WallCloudTransition,
     }
     private enum CaptureMode { All, Timing, Images, Horizon, Discharge, Stability }
     private enum HorizonFilter { Unpainted, Everyday, Landscape }
@@ -37,6 +38,9 @@ public partial class CloudRenderReplay : AsyncSceneTest
     private static readonly Vector2 HorizonWindKmPerSecond = new(0.013f, 0.004f);
     private static readonly Vector3 ShoreEye = new(0f, 27f, 0f);
     private static readonly Vector3 Noon = new Vector3(0.28f, 0.67f, -0.68f).Normalized();
+    private static readonly Vector3 NightSun = new(0f, -0.60f, -0.80f);
+    private static readonly Vector4 NightWallVisibility = new(0.003f, 0.008f, 0.022f, 0.128f);
+    private static readonly Vector4 DayWallVisibility = new(0.33f, 0.42f, 0.50f, 0.128f);
     private static readonly Vector3 NearHorizonSun = new Vector3(0.38f, 0.089f, -0.92f).Normalized();
     private SubViewport _view;
     private MaritimeLight _air;
@@ -78,6 +82,8 @@ public partial class CloudRenderReplay : AsyncSceneTest
             return [Shot.FairDeck, Shot.LowSun, Shot.SquallDeck, Shot.Mammatus, Shot.Supercell, Shot.CameraCut, Shot.Rails];
         if (string.Equals(args[2], "wall", StringComparison.OrdinalIgnoreCase))
             return [Shot.WallFront, Shot.WallTower, Shot.WallGrazing, Shot.WallExit, Shot.WallBelly, Shot.WallInterior, Shot.WallFlash];
+        if (string.Equals(args[2], "wall-visibility", StringComparison.OrdinalIgnoreCase))
+            return [Shot.WallNightSeam, Shot.WallCloudTransition];
         return SelectCases<Shot>(args);
     }
 
@@ -141,7 +147,18 @@ public partial class CloudRenderReplay : AsyncSceneTest
     {
         var sky = _air.Clouds;
         bool cell = shot is Shot.Supercell or Shot.CameraCut;
-        sky.SetShaderParameter("solar_direction", shot == Shot.LowSun ? NearHorizonSun : Noon);
+        sky.SetShaderParameter("solar_direction", shot switch
+        {
+            Shot.LowSun => NearHorizonSun,
+            Shot.WallNightSeam => NightSun,
+            _ => Noon,
+        });
+        sky.SetShaderParameter("maritime_visibility_profile", shot switch
+        {
+            Shot.WallNightSeam => NightWallVisibility,
+            Shot.WallCloudTransition => DayWallVisibility,
+            _ => Vector4.Zero,
+        });
         sky.SetShaderParameter("squall", shot is Shot.LowSun or Shot.SquallDeck ? 0.82f : cell ? 0.35f : 0f);
         sky.SetShaderParameter("cloud_clock", ReplayCloudClock);
         sky.SetShaderParameter("storm_flash_count", 0);
@@ -158,8 +175,8 @@ public partial class CloudRenderReplay : AsyncSceneTest
     {
         float depthKm = shot switch
         {
-            Shot.WallFront => -2.2f,
-            Shot.WallTower => -8f,
+            Shot.WallFront or Shot.WallCloudTransition => -2.2f,
+            Shot.WallTower or Shot.WallNightSeam => -8f,
             Shot.WallOverlapPulse => -2.9f,
             Shot.WallGrazing => -0.2f,
             Shot.WallExit => 0.03f,
@@ -271,6 +288,8 @@ public partial class CloudRenderReplay : AsyncSceneTest
             Shot.Mammatus => new(0.20f, 0.66f, -1f),
             Shot.WallTower => new(0f, 2.05f, -1f),
             Shot.WallGrazing => new(1f, 0.07f, -0.09f),
+            Shot.WallNightSeam => new(1f, 0.022f, -0.32f),
+            Shot.WallCloudTransition => new(1f, 0.17f, -0.28f),
             Shot.WallExit => new(0.02f, 0.16f, 1f),
             Shot.WallBelly => new(0.28f, 0.41f, -1f),
             Shot.WallFront or Shot.WallInterior or Shot.WallFlash or Shot.WallPulse or Shot.WallOverlapPulse => new(0.12f, 0.18f, -1f),

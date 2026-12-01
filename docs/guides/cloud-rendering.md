@@ -61,11 +61,21 @@
 
 主天空和海面天空方向图共用相同的云体、透射与云内放电。视线按弯曲锋面的保守边界、最低云底和最高冰砧裁剪，并受场景深度和 112 km 上限约束。云墙每条视线最多 36 步，同时覆盖近远段时前段最多 28 步、远段最多 8 步。从内缘向外看时，视线能穿出弯曲锋面便可接到晴空，云体和雨幕决定实际露出的范围。普通云、独立雨柱和云墙按深度合成，时域历史随前锋位移。[云层排序](../../world/weather/storm_cell_layers.gdshaderinc) · [回放与采帧](../tasks/cloud-wall-replay.md)
 
-运行 `CloudWallRayReplay` 可在固定的近墙、远墙、掠视和遮挡光路记录首次遇云距离、末端透射率与退出原因。夹具直接调用云墙步进器，将结果写入指定目录的 `cloud-wall-rays.csv`。[光路诊断](../../tests/CloudWallRayReplay.cs)
+锋前到锋后约 11.5 km 的湿霾带自海面向高空渐薄，最高到 16 km。陆地、海面、云体与天空共享湿霾的光程积分，锋面湿霾受较冷较暗的天光照亮。夜间天空穿过锋面时逐渐衰减星光，远处云墙从约 65 km 到 112 km 渐隐。被锋面卷入的普通云随局部云高和曲折前缘逐步减少密度和直射光，保留较冷的散射光与闪电响应。[湿霾积分](../../world/weather/atmosphere/maritime_visibility_math.gdshaderinc) · [锋缘积云过渡](../../world/weather/maritime_sky.gdshaderinc)
+
+运行 `CloudWallRayReplay` 可在固定的近墙、远墙、掠视和遮挡光路记录首次遇云距离、末端透射率与退出原因。夹具还验证高处湿霾、积云卷入、远端渐隐和夜间接缝连续性，将光路记录写入指定目录的 `cloud-wall-rays.csv`。[光路诊断](../../tests/CloudWallRayReplay.cs)
 
 ```powershell
 & .\tools\godot.ps1 --rendering-driver d3d12 --audio-driver Dummy --script res://tests/CloudWallRayReplay.cs '--' '.godot/cloud-wall-rays'
 ```
+
+GPU 回放使用接近水平的夜间掠视和白天混合云层两种机位。
+
+```powershell
+& .\tools\godot.ps1 --rendering-driver d3d12 --audio-driver Dummy --script res://tests/CloudRenderReplay.cs '--' '.godot/cloud-wall-visibility' all wall-visibility
+```
+
+正式航行场景也支持在 `wall-study rim-only` 后追加 `night`，以 22 时天光拍摄云墙与海面。
 
 成熟云墙的漫射天光从弯曲锋线处开始降低，向内 500 m 平滑降至背景天光的 20%。观察点的环境光及海陆材质各自按位置计算。太阳和月亮的直射光仍按锋面遮挡独立计算。灯塔、作业灯和云内放电可以照亮雨雾和海面。[环境天光](../../world/weather/Weather.CloudWallLighting.cs) · [海陆遮光](../../world/weather/cloud_wall_lighting.gdshaderinc)
 

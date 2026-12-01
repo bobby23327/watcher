@@ -1,6 +1,5 @@
 // Coordinates follow the travelling front. Z runs along the shelf and Y is altitude in kilometres.
 const float WALL_MIN_BASE_KM = 0.030;
-const float WALL_FRONT_RELIEF_KM = 3.15;
 const float WALL_SKIN_KM = 0.025;
 const float WALL_RAIN_TOP_KM = 0.63;
 const float WALL_RAIN_REACH_KM = 26.0;
@@ -48,6 +47,7 @@ const vec2 WALL_SUN_PROBE_KM = vec2(0.115, 0.48);
 const vec2 WALL_SUN_OPTICAL_WEIGHT = vec2(2.2, 4.0);
 const float WALL_LIGHT_FRONT_OPACITY = 0.60;
 const float WALL_SKY_OPENING_REACH_KM = 2.0;
+const float WALL_DISTANT_FADE_START_KM = 65.0;
 const float WALL_SCUD_START_KM = 0.14;
 const float WALL_SCUD_TOP_KM = 0.30;
 const vec2 WALL_PENDANT_DEPTH_KM = vec2(0.16, 0.85);
@@ -82,7 +82,8 @@ vec2 wall_bounds(vec3 eye, vec3 ray, float limit_km, float near_depth, float bas
 }
 
 vec2 wall_cloud_bounds(vec3 eye, vec3 ray, float limit_km) {
-	vec2 span = wall_bounds(eye, ray, min(limit_km, STORM_RAIN_RANGE_KM), -WALL_FRONT_RELIEF_KM, WALL_MIN_BASE_KM);
+	vec2 span = wall_bounds(eye, ray, min(limit_km, STORM_RAIN_RANGE_KM),
+			-CLOUD_WALL_TOWER_RELIEF_KM - WALL_MAX_SKIN_KM, 0.0);
 	return wall_halfspace(span, WALL_CLOUD_TOP_KM - eye.y, -ray.y);
 }
 
@@ -260,7 +261,7 @@ float wall_body_field(vec3 q, WallShapeNoise shape, float cycle, WallUpperProfil
 	if (q.y < WALL_SCUD_TOP_KM && q.x > WALL_SCUD_START_KM - 0.08) {
 		body = joined_clouds(body, wall_scud_tongues(q, shape.folds, shape.broad, shape.skin, cycle), 0.025);
 	}
-	return max(max(WALL_MIN_BASE_KM - q.y, -WALL_FRONT_RELIEF_KM - q.x), body);
+	return max(max(WALL_MIN_BASE_KM - q.y, -CLOUD_WALL_TOWER_RELIEF_KM - q.x), body);
 }
 
 struct WallMedium {
@@ -513,21 +514,15 @@ vec3 wall_cloud_radiance(vec3 p, vec3 ray, float distance_km, float opacity, Clo
 	return mix(wall_underside_light(n, light.ambient), air, edge_light);
 }
 
-float wall_background_daylight(vec3 eye, vec3 ray) {
-	if (cloud_wall_front.w <= 0.0) { return 1.0; }
-	float local_sky = cloud_wall_daylight(eye.xz);
-	float toward_clear = dot(ray.xz, cloud_wall_front.xy);
-	if (toward_clear > 0.0 && local_sky < 1.0) {
-		// Admit the open backdrop where the ray leaves the front. Cloud and rain opacity still occlude it.
-		local_sky = max(local_sky, cloud_wall_daylight(eye.xz + ray.xz * WALL_SKY_OPENING_REACH_KM));
-	}
-	if (rain_field_enabled) { return local_sky; }
-	float slope = abs(ray.y);
-	if (slope >= 0.065) { return local_sky; }
-	// A grazing ray beneath the low shelf still sees the distant rain column behind the front.
-	float rain = cloud_wall_cover(eye.xz + ray.xz * WALL_RAIN_REACH_KM);
-	float horizon = 1.0 - smoothstep(0.008, 0.065, slope);
-	return min(local_sky, mix(1.0, 0.003, rain * horizon));
+vec3 wall_background_air(vec3 eye, vec3 ray, vec3 sky) {
+	if (cloud_wall_front.w <= 0.0) { return sky; }
+	vec2 open_xz = eye.xz + ray.xz * WALL_SKY_OPENING_REACH_KM;
+	float local_sky = max(cloud_wall_daylight(eye.xz), cloud_wall_daylight(open_xz));
+	float optical = maritime_wall_optical_depth(eye, ray, vec2(0.0, STORM_RAIN_RANGE_KM),
+			maritime_sea_level_km, cloud_wall_front);
+	vec3 airlight = maritime_visibility_profile.w > 0.0 ? maritime_visibility_profile.rgb
+			: horizon_light(ray, squall, anomaly) * wall_sky_transmission(eye.xz);
+	return mix(maritime_wall_airlight(airlight), sky * local_sky, exp(-optical));
 }
 
 float wall_rain_density(vec3 p) {
@@ -620,7 +615,11 @@ vec3 wall_discharge_scatter(vec3 eye, vec3 ray, vec2 body, vec2 fringe, vec2 rai
 	return wall_discharge_scatter(eye, ray, WallViewHit(body, fringe, body.x), rain, body_normal);
 }
 
-vec4 cloud_wall_layer(vec3 eye, vec3 ray, float limit_km, bool sky_visible, out float depth_km) {
+float wall_distant_visibility(float depth_km) {
+	return 1.0 - smoothstep(WALL_DISTANT_FADE_START_KM, STORM_RAIN_RANGE_KM, depth_km);
+}
+
+vec4 cloud_wall_layer(vec3 eye, vec3 ray, float limit_km, out float depth_km) {
 	vec2 span = wall_cloud_bounds(eye, ray, limit_km);
 	WallViewHit hit = wall_cloud_hit(eye, ray, span);
 	vec2 body = hit.body;
@@ -647,5 +646,5 @@ vec4 cloud_wall_layer(vec3 eye, vec3 ray, float limit_km, bool sky_visible, out 
 		color += body_weight * wall_cloud_radiance(eye + ray * hit.shading_km, ray, hit.shading_km, body.y, light, body_normal);
 	}
 	if (discharge_active()) { color += wall_discharge_scatter(eye, ray, hit, rain, body_normal); }
-	return vec4(color, opacity) * cloud_wall_front.w;
+	return vec4(color, opacity) * (cloud_wall_front.w * wall_distant_visibility(depth_km));
 }
