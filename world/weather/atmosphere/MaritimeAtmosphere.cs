@@ -70,12 +70,12 @@ internal sealed class MaritimeAtmosphere
     internal Color Palette(Color start, Color end, float weight) =>
         _perceptualPalette ? SolarPalette.Lerp(start, end, weight) : start.Lerp(end, weight);
 
-    internal void SetAerialCompositorEnabled(bool enabled)
+    internal void SetAerialCompositorEnabled(bool enabled, bool voyageVisibility = false)
     {
         if (enabled)
         {
             if (_aerialCompositor) return;
-            if (!UsesPhysicalLook) throw new InvalidOperationException("Opaque aerial perspective requires ready physical lookups.");
+            if (!voyageVisibility && !UsesPhysicalLook) throw new InvalidOperationException("Opaque aerial perspective requires ready physical lookups.");
             PrepareAerialCompositor();
             _sky.SetShaderParameter("atmosphere_aerial_compositor", true);
         }
@@ -108,6 +108,7 @@ internal sealed class MaritimeAtmosphere
             if (_sky.Shader != shader) SetSkyShader(shader);
         }
         _sky.SetShaderParameter("compositor_clouds", !native);
+        if (!native && _aerialCompositor) _sky.SetShaderParameter("atmosphere_aerial_compositor", true);
     }
 
     private void SetSkyShader(Shader shader)

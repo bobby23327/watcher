@@ -113,11 +113,9 @@ public partial class MaritimeLight : WorldEnvironment, ISerializationListener
     {
         _cloudRenderer ??= new CloudRenderEffect();
         _cloudRenderer.JitterSampling = CloudJitter;
+        _aerialPass ??= new MaritimeAerialPerspective(resolveWithClouds: true);
         if (AtmosphereMode == MaritimeAtmosphereMode.Physical && PhysicalOpaqueAerialPerspective)
-        {
             _atmosphere.PrepareAerialCompositor();
-            _aerialPass ??= new MaritimeAerialPerspective();
-        }
         if (SolarContactStrength > 0f) _contactShadows ??= new SolarContactShadows();
         CloudRenderers.Add(Clouds, _cloudRenderer);
         _previousCompositor = Compositor;
@@ -224,7 +222,8 @@ public partial class MaritimeLight : WorldEnvironment, ISerializationListener
             float strength = SolarContactStrength * Mathf.Clamp(Sun.LightEnergy / OpaqueSunEnergy, 0f, 1f);
             _contactShadows.Publish(Environment.GetRid(), _lastSolarDirection, strength);
         }
-        _aerialPass?.Publish(Environment, Clouds, _atmosphere?.UsesAerialCompositor == true, _wallCarriers.Z);
+        _aerialPass?.Publish(Environment, Clouds, _cloudRenderer.Enabled && _atmosphere.UsesAerialCompositor,
+            _atmosphere.UsesPhysicalLook, _wallCarriers.Z);
         var shadows = _cloudShadows is { CanCapture: true } ? _cloudShadows.Capture() : default;
         _cloudRenderer.Publish(Clouds, Environment, shadows, beam);
     }

@@ -53,9 +53,19 @@
 
 ## 终局云墙
 
-沿推进法线和沿锋方向建立以公里为单位的坐标。平面在横向贯穿海图，弯曲前缘之后的云区持续延伸。较缓的大尺度起伏、三层楔形云架和卷入底缘的碎云使用不同的空间尺度与运动速度。主底面约在海拔 185 m，局部碎云可逼近 30 m。高处云塔向后收拢并继续向上延伸。晴侧仰望时，天空射线以锋后的云体为终点，高处采用较疏的采样，每条射线最多步进 36 次。贴海雨幕按沿锋位置形成稀疏和浓密的区域。[共享前锋](../../world/weather/cloud_wall_field.gdshaderinc) · [体积与雨幕](../../world/weather/cloud_wall_volume.gdshaderinc)
+沿推进法线和沿锋方向建立以公里为单位的坐标。平面在横向贯穿海图，弯曲前缘之后的云区持续延伸。厚云主体从锋面后退，前侧分布大小不一的隆起和凹口。主底面约在海拔 185 m，局部碎云可逼近 30 m。高处云塔向后收拢并继续向上延伸。晴侧仰望时，天空射线以锋后的云体为终点，高处采用较疏的采样，每条射线最多步进 36 次。贴海雨幕按沿锋位置形成稀疏和浓密的区域。[共享前锋](../../world/weather/cloud_wall_field.gdshaderinc) · [体积与雨幕](../../world/weather/cloud_wall_volume.gdshaderinc)
 
-主天空和海面天空方向图共用相同的云体、透射与云内放电。视线先裁到可能遇到云体的区间，普通云、独立雨柱和云墙按深度合成。从内缘向外看时，视线能穿出弯曲锋面便可接到晴空，云体和雨幕决定实际露出的范围。时域历史跟随前锋位移，沿用已有的颜色和深度纹理。[云层排序](../../world/weather/storm_cell_layers.gdshaderinc) · [回放与采帧](../tasks/cloud-wall-replay.md)
+云墙沿用积云形状贴图的凝结和侵蚀通道。底部到高塔采用不同尺度的三维云团，浓密的云瓣从厚云主体前方鼓出，稀薄的间隙露出后方云体。沿视线较早积累的消光权重用于取样表面光照。日月方向的近探针和较粗的远探针读取同一密度场，积云的多阶散射函数据此计算亮边和自阴影。[云墙密度与光照](../../world/weather/cloud_wall_volume.gdshaderinc)
+
+同一道锋面沿海图延展，种子和沿锋海图坐标决定高塔的起伏。前后两列云冠错开，密实的塔身长至约 10–20 km，向后过渡为稀薄上扬的冰砧。云冠之间留出可见蓝天的缺口。近远段共用云冠轮廓和噪声相位，12–24 km 逐渐淡出细密的凝结和侵蚀，24 km 以外以较粗的采样延续云体。
+
+主天空和海面天空方向图共用相同的云体、透射与云内放电。视线按弯曲锋面的保守边界、最低云底和最高冰砧裁剪，并受场景深度和 112 km 上限约束。云墙每条视线最多 36 步，同时覆盖近远段时前段最多 28 步、远段最多 8 步。从内缘向外看时，视线能穿出弯曲锋面便可接到晴空，云体和雨幕决定实际露出的范围。普通云、独立雨柱和云墙按深度合成，时域历史随前锋位移。[云层排序](../../world/weather/storm_cell_layers.gdshaderinc) · [回放与采帧](../tasks/cloud-wall-replay.md)
+
+运行 `CloudWallRayReplay` 可在固定的近墙、远墙、掠视和遮挡光路记录首次遇云距离、末端透射率与退出原因。夹具直接调用云墙步进器，将结果写入指定目录的 `cloud-wall-rays.csv`。[光路诊断](../../tests/CloudWallRayReplay.cs)
+
+```powershell
+& .\tools\godot.ps1 --rendering-driver d3d12 --audio-driver Dummy --script res://tests/CloudWallRayReplay.cs '--' '.godot/cloud-wall-rays'
+```
 
 成熟云墙的漫射天光从弯曲锋线处开始降低，向内 500 m 平滑降至背景天光的 20%。观察点的环境光及海陆材质各自按位置计算。太阳和月亮的直射光仍按锋面遮挡独立计算。灯塔、作业灯和云内放电可以照亮雨雾和海面。[环境天光](../../world/weather/Weather.CloudWallLighting.cs) · [海陆遮光](../../world/weather/cloud_wall_lighting.gdshaderinc)
 
@@ -87,6 +97,8 @@
 云层在天空之后合成：半分辨率通道绘黑底（前景散射）、四分之一分辨率通道绘白底，两者之差给出穿雾天空亮度，据此衰减远云并保留近处灯雾，使桥头灯光晕连续跨过岸崖剪影与云背景。正式 Forward+ 天空在编译时选择合成路径，保留环境立方体贴图的云层积分和原生云预览。[合成天空](../../world/weather/sky_composited.gdshader) · [天空通道](../../world/weather/atmosphere/sky_passes.gdshaderinc) · [云层合成](../../world/weather/cloud_rendering/cloud_resolve.gdshaderinc)
 
 ## 日月、雾与雷电
+
+航行背景的透射率以海平面目标衰减到 10% 对比度为基准，晴天 18 km，区域阵风 8 km。远处消光随海拔减弱，云墙锋后另有一条低空湿雾带，沿视线经过它才有贡献。海面、远海、陆地代理、云层与雨层共用该积分。近场约 112 m 仍由原生体积雾承接，接续段使用实际体积雾范围。局部雾团、降雨和灯雾保留自身空间分布，物理天空在已有清空气象消光上叠加天气增量。[能见度发布](../../world/weather/MaritimeLight.Visibility.cs) · [沿海消光积分](../../world/weather/atmosphere/maritime_visibility_math.gdshaderinc) · [近雾与远景合成](../../world/weather/atmosphere/opaque_aerial.gdshaderinc)
 
 海岛沿用北纬 61°、赤纬 −8° 的日出日落时刻与岸线方位，白天连续抬升日月轨道，正午太阳高度为 61°。晴天低角度太阳经过更长的大气路径，在东西海岸投下暖色掠射光。生产天气场景以 0.45 的权重将实际天空的方向漫射采样送到接入的陆海材质，地形可见天空的范围进一步约束石拱内侧的补光。地平线颜色也进入远雾、云层和倒影。[日月轨迹](../../world/weather/IslandClock.cs) · [日照与距离雾](../../world/weather/MaritimeLight.cs) · [日照和天气的实机对照](../tasks/coastal-daylight.md)
 

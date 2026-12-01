@@ -24,6 +24,10 @@ bool ocean_grid_outside_view(vec2 grid_uv, vec2 source, mat4 local_to_clip) {
 	if (ocean_grid_overlaps_shore(source, reach)) return false;
 	float bottom = min(u_TideLevel, u_WaveEnvelope);
 	float top = max(u_TideLevel + offshore_rise_m, u_WaveEnvelope);
+	if (maritime_far_sea_enabled) {
+		float outer_km = length(abs(source - voyage_grid_center) + reach) * 0.001;
+		bottom -= 1000.0 * maritime_sea_drop_km(outer_km);
+	}
 	const float MAX_ROCK_CLIMB_M = 0.074;
 	float vertical = 0.5 * (top - bottom) + fft_displacement_bound.y + hill_displacement_bound.x + MAX_ROCK_CLIMB_M + numerical_pad;
 	vec4 center = local_to_clip * vec4(source.x, 0.5 * (top + bottom), source.y, 1.0);

@@ -333,6 +333,7 @@ internal sealed partial class VoyageRuntime : Node3D
         var drive = piloting ? _player.ReadHelm() : default;
         bool nearby = position.DistanceSquaredTo(_player.GlobalPosition) <= NearBoatMeters * NearBoatMeters;
         var velocity = _boat.VelocityXZ;
+        StepPlayerRemarks(delta, position, velocity, piloting);
         Vector2 loss = _lastBoatVelocity - velocity;
         if (loss.LengthSquared() >= HullHitSpeedLoss * HullHitSpeedLoss)
             _boundary.RecordContact(_frame.ChartPoint(Xz(position)), position.Y, BoundaryHullContact, loss);

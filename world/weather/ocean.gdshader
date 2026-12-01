@@ -2,6 +2,8 @@ shader_type spatial;
 render_mode cull_disabled, depth_draw_always, diffuse_burley, specular_schlick_ggx, ambient_light_disabled;
 
 #include "res://world/weather/horizon_light.gdshaderinc"
+#include "res://world/weather/atmosphere/maritime_far_sea.gdshaderinc"
+#include "res://world/weather/atmosphere/maritime_visibility.gdshaderinc"
 #include "res://world/weather/sea_sky_reflection.gdshaderinc"
 #include "res://world/voyage/obstacles/surface/voyage_structure_reflection.gdshaderinc"
 #include "res://world/weather/sky_diffuse_irradiance.gdshaderinc"
@@ -221,9 +223,13 @@ void vertex() {
 		crossed_ridge_air = crossed_ridge_scatter(unrestricted_mapping);
 		crest_height = (displacement.y - hill.x) / max(0.001, wave_scale);
 		VERTEX = water_position;
-		world_surface = (MODEL_MATRIX * vec4(water_position, 1.0)).xyz;
 		NORMAL = normalize(vec3(-mesh_slopes.z, 1.0, -mesh_slopes.w));
 	}
+	if (maritime_far_sea_enabled) {
+		float horizontal_km = length(VERTEX.xz - voyage_grid_center) * 0.001;
+		VERTEX.y -= 1000.0 * maritime_sea_drop_km(horizontal_km);
+	}
+	world_surface = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 }
 
 float drifting_film(vec2 uv, mat2 uv_grad, vec2 travel, mat2 travel_grad) {
@@ -1013,6 +1019,15 @@ vec4 resolve_crest_shading(vec2 parcel, vec3 ray, float optical_weight, vec2 wav
 }
 
 void fragment() {
+	const float km_per_metre = 0.001;
+	vec3 eye_to_surface = world_surface - CAMERA_POSITION_WORLD;
+	float view_range = length(eye_to_surface);
+	float view_range_km = view_range * km_per_metre;
+	bool hill_analysis = hill_view_mode >= 3;
+	bool voyage_air = maritime_far_sea_enabled && FRONT_FACING && !hill_analysis;
+	float handoff = voyage_air ? maritime_far_sea_weight(view_range_km) : 0.0;
+	if (handoff >= 1.0) { discard; }
+
 	HillMeshTangents face_geom = ocean_mesh_tangents();
 	face_slopes = face_geom.slopes;
 	inverse_surface_map = face_geom.inverse_map;
@@ -1022,8 +1037,7 @@ void fragment() {
 	if (hidden_by_view_medium(CAMERA_POSITION_WORLD, SCREEN_UV, FRONT_FACING)) discard;
 	float connected = tide_pool_ocean_alpha(water_position.xz, water_position.y);
 	if (hidden_by_tide_pool(connected)) discard;
-	vec3 sightline = normalize(world_surface - CAMERA_POSITION_WORLD);
-	float view_range = length(world_surface - CAMERA_POSITION_WORLD);
+	vec3 sightline = normalize(eye_to_surface);
 	mat3 model = mat3(MODEL_MATRIX);
 	vec3 geometric_normal = normalize(model * sea_slope_vector(surface_gradient));
 	vec2 parcel = water_position.xz - orbital_sweep;
@@ -1100,7 +1114,6 @@ void fragment() {
 	vec3 voyage_normal = far_weight > 0.0 ? normalize(model * sea_slope_vector(surface_gradient + offshore_face.xy)) : geometric_normal;
 	mat2 foam_grad = mat2(mix(parcel_dx, offshore_grad[0], optical_weight), mix(parcel_dy, offshore_grad[1], optical_weight));
 	float surface_coverage;
-	bool hill_analysis = hill_view_mode >= 3;
 	if (hill_macro_only() || hill_analysis) {
 		vec3 sky = voyage_deep_sky(reflect(sightline, geometric_normal), CAMERA_POSITION_WORLD, 0.13);
 		vec3 deep = transmission_tint * hill_water_tint() * sea_volume_source(sea_water_medium(squall, 0.0), -sightline, water_sky_fill(), sea_sun_visibility);
@@ -1183,4 +1196,16 @@ void fragment() {
 	sea_open_face = live_surface * (1.0 - surface_coverage);
 	float wet_edge = max(surface_coverage, 0.20 * sea_thin_crest(shaded_crest_height, crest_compression));
 	sea_near_rim = transmission_tint.g * live_surface * wet_edge * (1.0 - smoothstep(4.0, 20.0, view_range));
+	if (voyage_air) {
+		const float minimum_view_depth_m = 0.01;
+		// The curved background already contains distant water along the ray.
+		ALPHA *= 1.0 - handoff;
+		if (maritime_visibility_profile.w > 0.0 && -VERTEX.z * km_per_metre > maritime_native_fog_km) {
+			float native_end_km = maritime_native_fog_km * view_range / max(-VERTEX.z, minimum_view_depth_m);
+			vec4 air = maritime_view_air(CAMERA_POSITION_WORLD * km_per_metre, sightline, view_range_km, native_end_km);
+			ALBEDO *= air.a;
+			SPECULAR *= air.a;
+			EMISSION = EMISSION * air.a + air.rgb;
+		}
+	}
 }

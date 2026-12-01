@@ -28,6 +28,8 @@ const float FAR_DECK_JITTER_GAIN = 0.12;
 
 #include "res://world/weather/maritime_cloud_density.gdshaderinc"
 #include "res://world/weather/cloud_wall_lighting.gdshaderinc"
+#include "res://world/weather/atmosphere/maritime_far_sea.gdshaderinc"
+#include "res://world/weather/atmosphere/maritime_visibility.gdshaderinc"
 
 float cloud_wall_daylight(vec2 world_xz_km) {
 	return cloud_wall_front.w > 0.0 ? mix(1.0, 0.003, cloud_wall_cover(world_xz_km)) : 1.0;
@@ -179,7 +181,7 @@ vec4 cloud_sample_light(vec3 p, vec3 world_km, vec3 view_ray, float distance_km,
 	lit += world_discharge_scatter(world_km, view_ray);
 	float opacity = 1.0 - exp(-density * EXTINCTION_PER_KM * step_km);
 	record_cloud_depth(distance_km, opacity, 0.0);
-	if (!physical_atmosphere()) { lit = mix(light.haze * daylight, lit, exp(-distance_km * haze_per_km)); }
+	if (!physical_atmosphere() && maritime_visibility_profile.w <= 0.0) { lit = mix(light.haze * daylight, lit, exp(-distance_km * haze_per_km)); }
 	return opacity * vec4(lit, 1.0);
 }
 
@@ -232,7 +234,7 @@ vec4 march_cloud_band(vec3 eye_km, vec3 ray, CloudBand band, float offset, Cloud
 vec4 integrate_clouds(vec3 eye_km, vec3 ray, CloudBand band, float offset, CloudLighting light) {
 	if (band.distances.y <= band.distances.x) { return vec4(0.0); }
 	bool physical = physical_atmosphere();
-	float mist = physical ? 1.0 : marine_haze_visibility(eye_km, ray, band.distances.x);
+	float mist = physical || maritime_visibility_profile.w > 0.0 ? 1.0 : marine_haze_visibility(eye_km, ray, band.distances.x);
 	float daylight = cloud_wall_daylight(eye_km.xz + ray.xz * band.distances.x);
 	if (mist <= 0.0) { return vec4(light.haze * daylight, 1.0); }
 	vec4 layer = march_cloud_band(eye_km, ray, band, offset, light);
@@ -242,7 +244,7 @@ vec4 integrate_clouds(vec3 eye_km, vec3 ray, CloudBand band, float offset, Cloud
 	} else {
 		layer.rgb = mix(light.haze * (layer.a * daylight), layer.rgb, mist);
 	}
-	return layer * cloud_range_visibility(band.distances.x, band.range_km);
+	return maritime_fog_layer(layer, eye_km, ray, band.distances.x) * cloud_range_visibility(band.distances.x, band.range_km);
 }
 
 vec4 composite_cloud_bands(vec3 eye, vec3 ray, CloudLighting light, CloudBand deck, CloudBand scud, float offset) {
@@ -339,7 +341,8 @@ vec4 storm_curtain(vec3 eye_km, vec3 ray, float limit_km) {
 	color += silver * atmosphere_rain_directionality * rain_forward_lobe(ray, solar_direction) * squall_daylight(squall);
 	float front = near_rain > 0.001 ? 10.0 : 23.0;
 	record_cloud_depth(front, opacity, 0.0);
-	return vec4(weather_air_path(color, ray, front) * (opacity * cloud_wall_daylight(eye_km.xz + ray.xz * front)), opacity);
+	vec4 layer = vec4(weather_air_path(color, ray, front) * (opacity * cloud_wall_daylight(eye_km.xz + ray.xz * front)), opacity);
+	return maritime_fog_layer(layer, eye_km, ray, front);
 }
 
 float cirrus_veil(vec3 eye_km, vec3 ray) {
@@ -413,10 +416,16 @@ vec3 clear_sky(vec3 eye_km, vec3 ray, float disks) {
 }
 
 vec4 sky_cloud_layers(vec3 eye_km, vec3 ray, vec2 pixel, float limit_km, bool sky_visible) {
+	float sea_km;
+	if (sky_visible && maritime_sea_hit(eye_km, ray, sea_km) && sea_km < limit_km) {
+		limit_km = sea_km;
+		sky_visible = false;
+	}
 	float wall_km = limit_km;
 	vec4 wall = vec4(0.0);
 	if (cloud_wall_front.w > 0.0) {
 		wall = cloud_wall_layer(eye_km, ray, limit_km, sky_visible, wall_km);
+		wall = maritime_fog_layer(wall, eye_km, ray, wall_km);
 	}
 	vec4 clouds = maritime_clouds(eye_km, ray, pixel, limit_km, wall, wall_km);
 	if (rain_field_enabled) { return clouds; }

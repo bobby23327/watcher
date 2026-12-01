@@ -89,7 +89,7 @@ vec4 shade_storm_layer(StormLayer layer, vec3 eye, vec3 ray) {
             layer.scatter * cell.location.z * (1.0 - anomaly) / max(layer.hit.y, 0.00001);
         shaded = mix(flash, shaded, daylight);
     }
-    return layer.hit.y * vec4(shaded, 1.0);
+    return maritime_fog_layer(layer.hit.y * vec4(shaded, 1.0), eye, ray, layer.hit.x);
 }
 
 struct StormIntersection {

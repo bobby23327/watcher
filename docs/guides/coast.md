@@ -35,6 +35,8 @@
 
 ### 航行外海的短浪与残泡
 
+航行镜头以潮面为基准，在 2–4 km 将海网格逐渐弯向地球曲面，并在 6.5–7.5 km 逐步淡出浪纹和镜面反射。超出网格或相机裁剪面后，视线继续与半径 6,371 km 的水面求交。同一交点裁剪近水平方向的云与远雨。海图、航行碰撞、岸线与深度采样沿用原有坐标。[远海着色](../../world/weather/atmosphere/maritime_far_sea.gdshaderinc) · [航行地平线回放](../../tests/VoyageRouteReplay.SeaVisibility.cs)
+
 FFT 选帧、频谱相位和航程存档使用双精度浪钟。CPU 发布当前快照的插值权重和两帧的间隔秒数，GPU 以当前浪相为基准计算附近时刻的浪面和速度。岩岸浪击的 30 Hz 调度也使用双精度，补充测绘与回拨可以触发立即刷新。离开近岸效果范围时释放旧越浪和沿岸推力，水线效果按自己的范围更新。[海面时钟](../../world/weather/Ocean.cs) · [快照时钟](../../world/weather/FftSea.SnapshotClock.cs) · [岸击采样](../../world/weather/shore_impact/CoastalImpactGpu.cs)
 
 外海方形浪使用无遮蔽透过系数，有局地挡浪场时按岸区采样。远岛浪、雷击与水柱查同一海图水深，水下散射和微粒用海图原点保持重定位前后的相位。[航行水面](../../world/weather/Ocean.Voyage.cs) · [航海连续性回归](../../tests/VoyageSeaContinuity.cs) · [水下回归](../../tests/UnderwaterOpticsRender.cs)
@@ -119,6 +121,12 @@ Forward+ 的主海面把当前波时的前后快照预混到 64×780 的 RGBA32F
 荧光带使用现有白沫和桨后扰动。在夜间，定向带状区域只给有效扰动自发光。远处复用海面已有破浪信号。白天、静水和空槽经过原有海面着色。远处来物批次与近处浮体共用长涌采样和原点偏移。[表面调制实现](../../world/weather/Ocean.SeaSurfaceModulation.cs)
 
 ## 回归
+
+可以用正式航行场景在原生 1080p、2× MSAA 下复拍地平线。回放固定剧情天光，捕捉站点高处、海图四侧、角点和 6× 望远镜，并在切到区域阵风后重拍北侧。输出中的晴天与阵风分别校验 18 km 和 8 km 的对比度距离，以及约 112 m 的原生雾范围。
+
+```powershell
+& .\tools\godot.ps1 --rendering-driver d3d12 --resolution 1920x1080 --audio-driver Dummy '--' voyage-replay sea-visibility
+```
 
 | 改动 | 用例 |
 | --- | --- |
