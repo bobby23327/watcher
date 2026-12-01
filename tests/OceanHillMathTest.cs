@@ -14,10 +14,12 @@ public partial class OceanHillMathTest : AsyncSceneTest
         var sea = new OceanHillSystem(config);
         Assert(Marshal.SizeOf<OceanHillEntity>() == 48, "Unexpected hill SSBO layout.");
         CheckHeightMultiplier(CheckRelief(sea), config);
+        CheckWeatherResponse();
         CheckSampling(sea);
         CheckEvents(sea, config);
         CheckRateChanges(config);
         CheckLimits(config);
+        CheckTrainTargets(sea);
         Quit();
         return Task.CompletedTask;
     }
@@ -41,7 +43,7 @@ public partial class OceanHillMathTest : AsyncSceneTest
             volume += p.X;
         }
         float mean = (float)(volume / (512 * 512));
-        GD.Print($"Strong swell at {ReliefClockSeconds:F0} s: {low:F3}..{high:F3} m, mean {mean:F6} m, max slope {Angle(steep):F3}°, archetypes {string.Join('/', counts)}.");
+        GD.Print($"Full hill field at {ReliefClockSeconds:F0} s: {low:F3}..{high:F3} m, mean {mean:F6} m, max slope {Angle(steep):F3}°, archetypes {string.Join('/', counts)}.");
         Assert(low < -4f && high >= 8f && Mathf.Abs(mean) < 0.001f, "Insufficient offshore relief or unbalanced mean.");
         Assert(steep <= Mathf.Tan(Mathf.DegToRad(24f)) + 0.0001f && sea.MaximumAbsoluteHeight >= Mathf.Max(-low, high),
             "Storm relief exceeded its slope or culling bound.");
@@ -73,7 +75,10 @@ public partial class OceanHillMathTest : AsyncSceneTest
             gradientError = Mathf.Max(gradientError, new Vector2(s.Y - dx / (2 * d), s.Z - dz / (2 * d)).Length());
             var sample = snap.SampleBase(point);
             analyticError = Mathf.Max(analyticError, Mathf.Abs(s.X - sample.X));
-            wrapError = Mathf.Max(wrapError, (sample - snap.SampleBase(point + new Vector2(2048, -4096))).Length());
+            // Keep the same representable chart fraction on both tiles so the check measures the field seam.
+            const float ChartFractionsPerMeter = 256f;
+            var periodic = (point * ChartFractionsPerMeter).Round() / ChartFractionsPerMeter;
+            wrapError = Mathf.Max(wrapError, (snap.SampleBase(periodic) - snap.SampleBase(periodic + new Vector2(2048, -4096))).Length());
         }
         GD.Print($"4 m reconstruction max {analyticError:F5} m, analytic gradient max error {gradientError:F6}, periodic error {wrapError:F6}.");
         Assert(analyticError < 0.12f && gradientError < 0.0015f && wrapError < 0.0002f, "Hill sampling lost its source surface.");
@@ -134,7 +139,7 @@ public partial class OceanHillMathTest : AsyncSceneTest
         extreme.DomainWarpStrength = 20f;
         extreme.HeightScale = extreme.ValleyDepthScale = 2f;
         extreme.RadiusScale = 0.65f;
-        extreme.StormSlopeLimitDegrees = 18f;
+        extreme.MaximumSlopeLimitDegrees = 18f;
         var sea = new OceanHillSystem(extreme);
         float maximum = 0;
         foreach (float t in new[] { 0f, 37.25f, 231.0f, 2782.0f })

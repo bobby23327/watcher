@@ -36,11 +36,13 @@ internal readonly record struct OceanHillEntity(Vector4 Data0, Vector4 Data1, Ve
         Mathf.Pi * Amplitude * (0.25f + 0.05f * Shape) /
         (Data0.Z * Data0.W * OceanHillSystem.DomainMeters * OceanHillSystem.DomainMeters);
 
-    internal float MaximumGradient()
+    internal float MaximumGradient(float minimumRadius = 0f)
     {
+        if (minimumRadius >= 1f) return 0f;
         // Critical radius of 2r(1-r²)²[(3-b)+4br²], including the b=0 cubic.
         float a = 3f - Shape, b = 4f * Shape, c = 5f * a - 3f * b;
-        float t = 2f * a / (Mathf.Sqrt(c * c + 28f * b * a) + c);
+        float peak = 2f * a / (Mathf.Sqrt(c * c + 28f * b * a) + c);
+        float t = Mathf.Max(peak, minimumRadius * minimumRadius);
         float derivative = 2f * Mathf.Sqrt(t) * (1f - t) * (1f - t) * (a + b * t);
         return Mathf.Abs(Amplitude) * Mathf.Max(Data0.Z, Data0.W) * derivative;
     }

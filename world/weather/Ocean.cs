@@ -566,7 +566,8 @@ public partial class Ocean : MeshInstance3D, IEnvironmentPlayback, IDriftSea, IS
         if (_voyageEnabled) _oceanFft.BindSurfaceSlopeCovariance(_water);
         _fftSurface?.Publish();
         phase = MeasureUpdate(UpdateStage.SpectralField, phase);
-        RefreshHills();
+        _hillWeather.Advance(environmentSeconds);
+        RefreshHills(false, waveSeconds);
         ReadTide();
         UpdateVoyageObstacleWater();
         _water.SetShaderParameter(SurfaceUniform.WaveScale, _waveScale);

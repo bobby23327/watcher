@@ -7,6 +7,7 @@ uniform bool hill_surface_active = false;
 uniform vec4 hill_chart_axes = vec4(1.0, 0.0, 0.0, 1.0);
 uniform vec2 hill_chart_offset = vec2(0.0);
 uniform float hill_strength = 0.0;
+uniform float hill_strength_rate = 0.0;
 uniform float hill_coastal_fade = 160.0;
 uniform vec3 hill_shore_budget = vec3(0.0, 1.0, 160.0);
 uniform vec4 hill_wave_controls = vec4(1.0, 1.0, 1.0, 0.35);
@@ -35,8 +36,16 @@ float ocean_hill_vertical_speed(vec2 coast_xz) {
 	float distance_m = ocean_hill_coast_boundary(chart, hill_shore_budget.z).x;
 	if (distance_m <= 0.0) return 0.0;
 	float velocity = ocean_hill_raw_vertical_speed(chart) * hill_strength;
-	if (distance_m >= hill_shore_budget.z) return velocity;
-	float h = ocean_hill_raw(chart).x * hill_strength;
-	return velocity * ocean_hill_shore_response(distance_m, h, hill_coastal_fade, hill_shore_budget.xy).y;
+	bool offshore = distance_m >= hill_shore_budget.z;
+	if (offshore && hill_strength_rate == 0.0) return velocity;
+	float height = ocean_hill_raw(chart).x;
+	if (offshore) return velocity + height * hill_strength_rate;
+	vec4 response = ocean_hill_shore_response(distance_m, height * hill_strength, hill_coastal_fade, hill_shore_budget.xy);
+	if (hill_strength_rate == 0.0) return velocity * response.y;
+	const float strength_step = 0.001;
+	float next = hill_strength < 1.0 - strength_step ? hill_strength + strength_step : hill_strength - strength_step;
+	vec2 slopes = vec2(next * hill_shore_budget.y, hill_shore_budget.y);
+	float height_next = ocean_hill_shore_response(distance_m, height * next, hill_coastal_fade, slopes).x;
+	return velocity * response.y + hill_strength_rate * (height_next - response.x) / (next - hill_strength);
 }
 #endif

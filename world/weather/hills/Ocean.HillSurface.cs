@@ -4,6 +4,7 @@ public partial class Ocean
 {
     private const float HillReferenceHeightM = 8f;
     private const float ValleyCouplingLimit = 0.45f;
+    private const float MaximumValleyWaveLoss = 0.05f;
     private const float LastFullHillCellM = 32f;
     private const float LastVisibleHillCellM = 120f;
     private float WindWaveFrequency => HillSurfaceActive ? HillConfig.WaveFreqScale : 1f;
@@ -70,10 +71,13 @@ public partial class Ocean
 
     private Vector3 CoupleWaveToHill(Vector3 wave, Vector4 hill, float coast)
     {
-        float limit = hill.X >= 0f ? 1f : ValleyCouplingLimit;
+        float coupling = HillConfig.CrestCouplingStrength;
+        float valleyLimit = coupling * ValleyCouplingLimit > MaximumValleyWaveLoss
+            ? MaximumValleyWaveLoss / coupling : ValleyCouplingLimit;
+        float limit = hill.X >= 0f ? 1f : valleyLimit;
         float height = hill.X / limit;
         float shape = hill.X / Mathf.Sqrt(HillReferenceHeightM * HillReferenceHeightM + height * height);
-        float gain = 1f + HillConfig.CrestCouplingStrength * shape;
+        float gain = 1f + coupling * shape;
         float amplitude = Mathf.Lerp(1f, HillConfig.WaveAmpScale, coast) * gain;
         var normal = new Vector3(-hill.Y, 1f, -hill.Z).Normalized();
         var up = Vector3.Up.Lerp(normal, HillConfig.NormalProjectionMix);

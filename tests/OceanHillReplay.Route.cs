@@ -7,7 +7,7 @@ using System.Threading.Tasks;
 public partial class OceanHillReplay
 {
     private const int FirstRange = 800, LastRange = 3440, SurveySpacing = 8, BearingStep = 2;
-    private const int LongestLeg = 20;
+    private const int LongestLeg = 37;
     private const float RestEyeMetres = 1.8f;
     private sealed record HillRoute(float start_x, float start_z, float crest_x, float crest_z, float trough_m,
         float crest_m, float blocking_margin_m, float lens_range_m)

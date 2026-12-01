@@ -4,6 +4,7 @@
 
 const float HILL_REFERENCE_HEIGHT_M = 8.0;
 const float HILL_VALLEY_LIMIT = 0.45;
+const float HILL_MAX_VALLEY_WAVE_LOSS = 0.05;
 const float HILL_CURVATURE_STEP_M = 0.5;
 
 bool hill_macro_only() { return hill_view_mode == 1; }
@@ -37,12 +38,15 @@ struct HillWaveFrame {
 };
 
 HillWaveFrame hill_wave_frame(vec4 hill, vec3 coast) {
-	float limit = hill.x >= 0.0 ? 1.0 : HILL_VALLEY_LIMIT;
+	float coupling = hill_wave_controls.w;
+	float valley_limit = coupling * HILL_VALLEY_LIMIT > HILL_MAX_VALLEY_WAVE_LOSS
+		? HILL_MAX_VALLEY_WAVE_LOSS / coupling : HILL_VALLEY_LIMIT;
+	float limit = hill.x >= 0.0 ? 1.0 : valley_limit;
 	float h = hill.x / limit;
 	float inverse_length = inversesqrt(HILL_REFERENCE_HEIGHT_M * HILL_REFERENCE_HEIGHT_M + h * h);
-	float gain = 1.0 + hill_wave_controls.w * hill.x * inverse_length;
+	float gain = 1.0 + coupling * hill.x * inverse_length;
 	float derivative = HILL_REFERENCE_HEIGHT_M * HILL_REFERENCE_HEIGHT_M * inverse_length * inverse_length * inverse_length;
-	vec2 gain_gradient = hill_wave_controls.w * derivative * hill.yz;
+	vec2 gain_gradient = coupling * derivative * hill.yz;
 	float base_amplitude = mix(1.0, hill_wave_controls.x, coast.x);
 	float steepness = mix(1.0, hill_wave_controls.y, coast.x);
 	float amplitude = base_amplitude * gain;

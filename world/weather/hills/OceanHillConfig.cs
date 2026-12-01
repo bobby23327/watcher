@@ -7,6 +7,7 @@ public enum OceanHillView { Full, MacroOnly, WavesOnly, ElevationHeatmap, SlopeH
 public partial class OceanHillConfig : Resource
 {
     public const int MinHills = 8, MaxHills = 64;
+    public const float MinimumSlopeLimitDegrees = 18f, MaximumSupportedSlopeDegrees = 24f;
 
     [ExportGroup("Offshore hill trains")]
     [Export] public int Seed { get; set; } = 62417;
@@ -19,8 +20,8 @@ public partial class OceanHillConfig : Resource
     [Export(PropertyHint.Range, "0,20,0.1,suffix:m")] public float DomainWarpStrength { get; set; } = 10f;
     [Export(PropertyHint.Range, "0,3,0.01")] public float DriftSpeedScale { get; set; } = 1f;
     [Export(PropertyHint.Range, "0.25,1,0.01")] public float BreathSpeedScale { get; set; } = 1f;
-    [Export(PropertyHint.Range, "6,18,0.1,suffix:°")] public float NormalSlopeLimitDegrees { get; set; } = 18f;
-    [Export(PropertyHint.Range, "18,24,0.1,suffix:°")] public float StormSlopeLimitDegrees { get; set; } = 24f;
+    [Export(PropertyHint.Range, "18,24,0.1,suffix:°")] public float MaximumSlopeLimitDegrees { get; set; } = MaximumSupportedSlopeDegrees;
+    internal float MaximumSlope => Mathf.Tan(Mathf.DegToRad(MaximumSlopeLimitDegrees));
 
     [ExportGroup("Surface wave coupling")]
     [Export(PropertyHint.Range, "0,2,0.01")] public float WaveAmpScale { get; set; } = 1f;
@@ -49,8 +50,7 @@ public partial class OceanHillConfig : Resource
         Range(DomainWarpStrength, 0, 20, nameof(DomainWarpStrength));
         Range(DriftSpeedScale, 0, 3, nameof(DriftSpeedScale));
         Range(BreathSpeedScale, 0.25f, 1, nameof(BreathSpeedScale));
-        Range(NormalSlopeLimitDegrees, 6, 18, nameof(NormalSlopeLimitDegrees));
-        Range(StormSlopeLimitDegrees, 18, 24, nameof(StormSlopeLimitDegrees));
+        Range(MaximumSlopeLimitDegrees, MinimumSlopeLimitDegrees, MaximumSupportedSlopeDegrees, nameof(MaximumSlopeLimitDegrees));
         Range(WaveAmpScale, 0, 2, nameof(WaveAmpScale));
         Range(WaveSteepness, 0, 2, nameof(WaveSteepness));
         Range(WaveFreqScale, 0.5f, 2, nameof(WaveFreqScale));

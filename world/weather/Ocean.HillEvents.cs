@@ -20,10 +20,8 @@ public partial class Ocean
     {
         if (_hillSystem == null) return null;
         var events = _hillSystem.CaptureEvents(_waveClock);
-        var swell = _oceanFft.CaptureVoyageHillSwell();
-        if (events.Length == 0 && !_hillConfigOverridden && swell == null) return null;
         var settings = _hillConfigOverridden ? VoyageHillSettings.From(HillConfig, _hillSystem.CapturePhase(_waveClock)) : null;
-        return new(settings, Array.ConvertAll(events, VoyageHillEvent.From), swell);
+        return new(settings, Array.ConvertAll(events, VoyageHillEvent.From), WeatherStrength: HillWeatherStrength);
     }
 
     internal void RestoreVoyageHills(VoyageHillState saved)
@@ -40,7 +38,7 @@ public partial class Ocean
         var phase = saved?.Settings?.Phase ?? new(_waveClock * HillConfig.DriftSpeedScale, _waveClock * HillConfig.BreathSpeedScale);
         _hillSystem.RestorePhase(phase, _waveClock);
         _hillSystem.RestoreEvents(saved?.ToEvents() ?? Array.Empty<OceanHillEvent>(), _waveClock);
-        _oceanFft.RestoreVoyageHillSwell(saved?.Swell);
+        _hillWeather.Restore(saved?.WeatherStrength);
         RefreshHillEvents();
     }
 

@@ -96,7 +96,7 @@ public partial class OceanHillReplay : AsyncSceneTest
             await Draw();
         }
         Sea.RestoreVoyageWaveTime(WavePhase);
-        Sea.SetHillSwellPreview(1f);
+        Sea.SetHillStrengthPreview(1f);
         Sea._Process(0);
         await Frames(8);
         Require(Lamp.Y > 30f, "The resident lighthouse did not publish its optical center.");
@@ -106,7 +106,7 @@ public partial class OceanHillReplay : AsyncSceneTest
     {
         scene = _game.SceneFilePath, seed = Seed, hill_seed = Sea.HillConfig.Seed, count = Sea.HillConfig.HillCount,
         wave_seconds = WavePhase, island_hour = Clock.Hour, wind_m_s = _game.Station.Ocean.Conditions.WindSpeed,
-        preset = _game.Station.Ocean.Preset.ToString(), strong_swell_preview = 1f, route,
+        preset = _game.Station.Ocean.Preset.ToString(), full_hill_strength_preview = 1f, route,
         injection_count = 0, oil_paint = _game.Paint.PaintEnabled, chart_lamp = Point(ChartPoint(Lamp)),
         width = Root.Size.X, height = Root.Size.Y, render_scale = Root.Scaling3DScale, msaa = Root.Msaa3D.ToString(),
         gpu = RenderingServer.GetVideoAdapterName(), driver = RenderingServer.GetCurrentRenderingDriverName().ToString(),

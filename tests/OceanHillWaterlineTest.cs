@@ -21,7 +21,7 @@ public partial class OceanHillWaterlineTest : AsyncSceneTest
         _sea.EnableVoyage();
         _sea.SetAirVelocity(Vector2.Zero);
         _sea.RestoreVoyageWaveTime(ClockSeconds);
-        _sea.SetHillSwellPreview(1f);
+        _sea.SetHillStrengthPreview(1f);
         _field = FoamTransport.CreateField(new(Side, Side), OceanWaterline.Probe, out _pass);
         Root.AddChild(_field);
         _field.RenderTargetUpdateMode = SubViewport.UpdateMode.Always;
@@ -31,6 +31,7 @@ public partial class OceanHillWaterlineTest : AsyncSceneTest
         await CheckViewAndWeather(sites.Slope);
         await CheckAuthoredCoastTransition();
         await CheckSteepCoast();
+        CheckShortWaveSlopes(sites.Peak, sites.Valley);
         GD.Print($"Macro CPU/GPU max error: final height {_maxHeightError:F6} m; macro height {_maxMacroError:F6} m; gradient {_maxSlopeError:F6}.");
         if (_maxHeightError > OceanWaterline.ToleranceMeters || _maxMacroError > 0.01f || _maxSlopeError > 0.003f)
             throw new InvalidOperationException("Macro CPU/GPU samples exceeded the waterline or slope tolerance.");
@@ -55,7 +56,7 @@ public partial class OceanHillWaterlineTest : AsyncSceneTest
         }
         float degrees = Mathf.RadToDeg(Mathf.Atan(steepest));
         GD.Print($"Offshore macro at {ClockSeconds:F3}s: peak {high:F3} m {peak}, valley {low:F3} m {valley}, steepest {degrees:F3} deg {slope}.");
-        if (high < 5f || low > -2.5f || degrees > _sea.HillConfig.StormSlopeLimitDegrees + 0.15f)
+        if (high < 5f || low > -2.5f || degrees > _sea.HillConfig.MaximumSlopeLimitDegrees + 0.15f)
             throw new InvalidOperationException("The full-strength chart lost its relief or exceeded its slope limit.");
         return (peak, valley, slope);
     }

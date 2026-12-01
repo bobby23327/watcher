@@ -89,7 +89,7 @@ internal sealed partial class OceanHillSystem
             var velocity = direction * Between(random, 1.35f, 2.7f);
             var birthField = OceanHillSnapshot.WarpParameters(field.X, e.StartSeconds);
             var center = OceanHillSnapshot.Warp(e.Center, birthField, out _) + velocity * (float)(DriftAt(seconds) - e.BirthDrift);
-            var birth = new Birth(e.Archetype, e.Center, velocity, direction.Orthogonal(), shape, 0);
+            var birth = new Birth(e.Archetype, e.Center, velocity, direction.Orthogonal(), shape, 0, 1f);
             float age = (float)((seconds - e.StartSeconds) / e.LifetimeSeconds);
             float envelope = SmoothLife(4f * age) * SmoothLife(4f * (1f - age));
             result[e.Slot] = Pack(birth, center, envelope, _driftSpeed);

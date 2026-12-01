@@ -36,7 +36,7 @@ public partial class OffshoreFoamReplay
 
     private async Task CheckHillFoam()
     {
-        _sea.SetHillSwellPreview(1f);
+        _sea.SetHillStrengthPreview(1f);
         await Advance(2);
         var (crest, trough) = HillExtremes();
         using var shader = new Shader { Code = HillProbeCode };

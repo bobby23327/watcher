@@ -58,9 +58,9 @@ void main() {
         vec3 local = accumulate_candidates(nearby.x, 0, warped) + accumulate_candidates(nearby.y, 32, warped);
         field += ocean_hill_warp_gradient(local, shear);
     }
-    float crest = smoothstep(0.20, 0.90, field.x / 12.0);
-    vec4 sample_value = nearest_half(vec4(field, crest));
-    // A crest-relative height preserves millimetres of relief when filtering 8–14 metre plateaus.
-    sample_value.x = nearest_half(vec4(field.x - OCEAN_HILL_CREST_DATUM_M * sample_value.w)).x;
-    imageStore(field_texture, ivec3(pixel, bake.destination.x), sample_value);
+    // Wider datum steps keep most fixed-function interpolation in the low-magnitude residual.
+    const float height_datum_m = 4.0;
+    float datum = roundEven(field.x / height_datum_m) * height_datum_m;
+    vec4 encoded = nearest_half(vec4(datum, field.yz, field.x - datum));
+    imageStore(field_texture, ivec3(pixel, bake.destination.x), encoded);
 }
