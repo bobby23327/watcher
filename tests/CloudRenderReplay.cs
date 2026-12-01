@@ -1,6 +1,7 @@
 using Godot;
 using System;
 using System.IO;
+using System.Text.Json;
 using System.Threading.Tasks;
 
 public partial class CloudRenderReplay : AsyncSceneTest
@@ -10,7 +11,7 @@ public partial class CloudRenderReplay : AsyncSceneTest
         FairDeck, LowSun, SquallDeck, Mammatus, Supercell, CameraCut, Rails,
         WallFront, WallTower, WallGrazing, WallExit, WallBelly, WallInterior, WallFlash, WallPulse, WallOverlapPulse,
     }
-    private enum CaptureMode { All, Timing, Images, Horizon, Discharge }
+    private enum CaptureMode { All, Timing, Images, Horizon, Discharge, Stability }
     private enum HorizonFilter { Unpainted, Everyday, Landscape }
     private enum HorizonMotion { Wind, Turn }
 
@@ -48,15 +49,18 @@ public partial class CloudRenderReplay : AsyncSceneTest
     protected override async Task RunTest()
     {
         var args = OS.GetCmdlineUserArgs();
-        if (args.Length is < 1 or > 3) throw new ArgumentException("Use -- <output directory> [all|timing|images|horizon|discharge] [shot or horizon filter].");
+        if (args.Length is < 1 or > 3)
+            throw new ArgumentException("Use -- <output directory> [all|timing|images|horizon|discharge|stability] [case].");
         var mode = args.Length == 1 ? CaptureMode.All : Enum.Parse<CaptureMode>(args[1], true);
         if (!Enum.IsDefined(mode)) throw new ArgumentOutOfRangeException(nameof(mode));
         _output = Path.GetFullPath(args[0]);
         Directory.CreateDirectory(_output);
         _timestamps = new(RenderingServer.GetRenderingDevice() ?? throw new NotSupportedException("Cloud replay needs Forward+."));
         Setup();
+        WriteReplaySettings();
         if (mode == CaptureMode.Discharge) await CaptureDischargeLayers();
         else if (mode == CaptureMode.Horizon) await ReplayHorizon(args);
+        else if (mode == CaptureMode.Stability) await CaptureStability(args);
         else if (mode == CaptureMode.Timing && args.Length == 3 && args[2].Equals("wall-pair", StringComparison.OrdinalIgnoreCase))
             await MeasureWallPair();
         else foreach (var shot in SelectShots(args))
@@ -89,6 +93,7 @@ public partial class CloudRenderReplay : AsyncSceneTest
     {
         Root.Size = new(384, 216);
         _view = new() { Size = FrameSize, OwnWorld3D = true, UseHdr2D = true, Msaa3D = Viewport.Msaa.Msaa2X,
+            Scaling3DScale = 1f,
             RenderTargetUpdateMode = SubViewport.UpdateMode.Always, PhysicsInterpolationMode = Node.PhysicsInterpolationModeEnum.Off };
         Root.AddChild(_view);
         _camera = new() { Current = true, Fov = CameraFov, Far = 8000f };
@@ -105,6 +110,21 @@ public partial class CloudRenderReplay : AsyncSceneTest
         _rails = BuildRails();
         _view.AddChild(_rails);
         GD.Print($"Cloud replay {FrameSize.X}×{FrameSize.Y}, {_view.Msaa3D}, {RenderingServer.GetVideoAdapterName()}.");
+    }
+
+    private void WriteReplaySettings()
+    {
+        var settings = new
+        {
+            width = _view.Size.X, height = _view.Size.Y, renderScale = _view.Scaling3DScale, msaa = _view.Msaa3D.ToString(),
+            gpu = RenderingServer.GetVideoAdapterName(), gpuApi = RenderingServer.GetVideoAdapterApiVersion(),
+            driver = RenderingServer.GetCurrentRenderingDriverName().ToString(),
+            renderer = RenderingServer.GetCurrentRenderingMethod().ToString(),
+            godot = Engine.GetVersionInfo()["string"].AsString(),
+            vsync = DisplayServer.WindowGetVsyncMode(Root.GetWindowId()).ToString(),
+            warmupFrames = WarmupFrames, timingFrames = TimingFrames,
+        };
+        File.WriteAllText(Path.Combine(_output, "replay.json"), JsonSerializer.Serialize(settings));
     }
 
     private async Task Prepare(Shot shot, bool wallEnabled = true)
@@ -178,7 +198,7 @@ public partial class CloudRenderReplay : AsyncSceneTest
         var metadata = new { width = FrameSize.X, height = FrameSize.Y, fov = HorizonFov, frames = HorizonFrames,
             turn = TurnRadiansPerFrame, x = HorizonCrop.Position.X, y = HorizonCrop.Position.Y,
             cropWidth = HorizonCrop.Size.X, cropHeight = HorizonCrop.Size.Y };
-        File.WriteAllText(Path.Combine(_output, "horizon.json"), System.Text.Json.JsonSerializer.Serialize(metadata));
+        File.WriteAllText(Path.Combine(_output, "horizon.json"), JsonSerializer.Serialize(metadata));
         foreach (var filter in SelectCases<HorizonFilter>(args)) await CaptureHorizonFilter(filter, basis);
     }
 
@@ -325,9 +345,9 @@ public partial class CloudRenderReplay : AsyncSceneTest
         _timestamps.Save(Path.Combine(_output, (label ?? shot.ToString()) + ".csv"), frames,
             shot switch
             {
-                Shot.CameraCut => CloudRenderEffect.HistoryReset.Camera,
-                Shot.WallPulse or Shot.WallOverlapPulse => CloudRenderEffect.HistoryReset.Flash,
-                _ => CloudRenderEffect.HistoryReset.None,
+                Shot.CameraCut => CloudReplayTimestamps.HistoryExpectation.CameraCut,
+                Shot.WallPulse or Shot.WallOverlapPulse => CloudReplayTimestamps.HistoryExpectation.ChangingDischarge,
+                _ => CloudReplayTimestamps.HistoryExpectation.Steady,
             });
     }
 
@@ -379,15 +399,16 @@ public partial class CloudRenderReplay : AsyncSceneTest
         using var image = ReadLinearImage();
         image.Convert(Image.Format.Rgbaf);
         File.WriteAllBytes(Path.Combine(_output, name + ".rgba32f"), image.GetData());
-        if (name is nameof(Shot.LowSun) or nameof(Shot.SquallDeck) or "rails-0" || name.StartsWith("Wall", StringComparison.Ordinal))
+        if (Enum.TryParse<Shot>(name, out _) || name is "rails-0" or "WallBellyLater")
             WritePreview(image, Path.Combine(_output, name + ".png"));
     }
 
     private Image ReadLinearImage()
     {
         var image = _view.GetTexture().GetImage();
-        if (image.GetSize() == FrameSize && image.GetFormat() is Image.Format.Rgbh or Image.Format.Rgbah) return image;
-        using (image) throw new InvalidOperationException($"Cloud replay expected a linear floating point target, got {image.GetSize()} {image.GetFormat()}.");
+        if (image.GetSize() == _view.Size && image.GetFormat() is Image.Format.Rgbh or Image.Format.Rgbah) return image;
+        using (image) throw new InvalidOperationException($"Cloud replay expected a {_view.Size} linear floating point target, got " +
+            $"{image.GetSize()} {image.GetFormat()}.");
     }
 
     private static void WritePreview(Image image, string path)
