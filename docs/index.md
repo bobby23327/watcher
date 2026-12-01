@@ -61,7 +61,7 @@
 | 拍岸浪花序列帧 | `python world/weather/shore_impact/authoring/bake_shore_spray.py` 生成普通水片，加 `--surge` 生成强浪图集、裁切轮廓和发射边缘 | 修改三维粒子模拟后还需用 [bake_surge_body.py](../world/weather/shore_impact/authoring/bake_surge_body.py) 重烘闭合水体。独立的高频液丝纹理由 [bake_spray_filaments.py](../world/weather/shore_impact/authoring/bake_spray_filaments.py) 生成。[现行采样约定](guides/storm-effects.md#拍岸飞沫与浪尖飞沫) |
 | 灯塔 / 港口 / 航行小艇 / 设施模型 | `node world/lighthouse/source/bake.mjs` · `node world/harbour/model_source/bake_voyage.mjs` · `node world/voyage/authoring/bake_kittiwake.mjs` · `node world/instruments/authoring/build.mjs` | 调整对应程序化模型脚本后；含索桥音频 `node world/soundscape/rope_strain/source/render_strain.mjs` |
 
-## 四、现行专题指南（10 篇）
+## 四、现行专题指南
 
 | 专题 | 核心覆盖范围 | 对应历史任务索引 |
 | --- | --- | --- |
@@ -75,6 +75,7 @@
 | [灯塔与体积光](guides/lighting.md) | 聚光、四类散射雾、灯室 20 Hz 雾流、公里级远光锥、`VoxelGI` 反弹光与项目边界 | [画面任务](tasks/index/rendering.md) |
 | [厚涂、油画与显示](guides/oil-paint.md) | `BakeImpasto` 材质、三种屏幕油画算法与六套预设、景深、ACES/AgX 与暗部颗粒 | [画面任务](tasks/index/rendering.md) |
 | [风雨、飞沫与镜头](guides/storm-effects.md) | 分层雨、湿材质、GPU 拍岸与浪尖飞沫、半分辨率合成、可见风线、水下与暴雨镜头 | [天气任务](tasks/index/weather.md) · [海岸飞沫](tasks/index/coast.md#飞沫) |
+| [玩法与场景扩展性能规约](guides/performance-rules.md) | 开工预算、扩展成本上限、正式工况、性能门禁和 Agent 交付证据 | [性能与验收任务](tasks/index/performance.md) |
 | [性能复测](guides/performance.md) | A1/B1/B2/A2 配对测量、内存寿命口径、缓存有效性边界、夹具选用与验收门槛 | [性能与验收任务](tasks/index/performance.md) |
 
 ## 五、当前待办、待批与未闭环事项雷达

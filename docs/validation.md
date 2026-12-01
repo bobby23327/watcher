@@ -78,6 +78,7 @@ dotnet test architecture/Watcher.Domain.Tests/Watcher.Domain.Tests.csproj
 | 峰线、挡浪、潮池、岸物、静态遮挡、水下 | [海面与海岸回归](guides/coast.md#回归) |
 | 声场、门洞、声部调度、音频设置和素材许可 | [音频回归](guides/audio.md#回归) |
 | 油画、模型边缘、灯塔、风雨与镜头 | [渲染链路](rendering.md) · [油画回归](guides/oil-paint.md#回归) · [灯塔回归](guides/lighting.md#回归) · [风雨回归](guides/storm-effects.md#回归) |
+| 新增或扩展玩法、场景、资产和共用运行时系统 | 在上列功能和图形用例之外执行[扩展改动性能验证](#扩展改动性能验证) |
 | 首帧、整帧尾部、托管内存或 GPU 开销 | [性能复测](guides/performance.md#回归) |
 | 文档目录、索引、专题结构与相对链接 | `& .\tools\check_docs.ps1` |
 
@@ -88,6 +89,12 @@ dotnet test architecture/Watcher.Domain.Tests/Watcher.Domain.Tests.csproj
 - **预期日志说明**：`StationSmoke` 会故意插入重复的 `fixture_id` 来验证索引拒绝行为，请以测试汇总与退出码判断结果。
 - **领域测试连接**：VSTest 需要本机回环连接，遇到套接字错误 10013 时在允许该连接的终端运行。
 - **步进与墙钟口径**：像素回归用夹具要求的固定步进（如 `--fixed-fps 60`）；帧时间对照须记录分辨率与内部缩放、画质、机位、天气与时钟、引擎与驱动、GPU 负载及预热条件，真实性能度量使用墙钟。
+
+## 扩展改动性能验证
+
+1. 按规约锁定 A/B 构建、预算和工况。先运行上表对应的功能和图形回归，再覆盖受影响的既有正式路线、新内容首次启用、稳态、最大负载和离场。 [工况选择](guides/performance-rules.md#工况选择)
+2. 复用现有专项夹具定位增量。适用巡岛对照时按 A1/B1/B2/A2 运行 `measure_patrol_pair.ps1`，同时指定 `-ObserveGpu -EnforceBudget`。交付结论还需实机图形 Release 的真实墙钟与实际输入验证。 [采样与可比性](guides/performance-rules.md#采样与可比性) · [性能复测](guides/performance.md#回归)
+3. 按性能规约填写预算、实际数值、长帧和内存证据。回归、超预算或数据不足时，按规约修正、复测或交付阻塞原因。 [预算与失败条件](guides/performance-rules.md#预算与失败条件) · [Agent 交付记录](guides/performance-rules.md#agent-交付记录)
 
 ## 辅助脚本（tools/）
 
