@@ -44,33 +44,47 @@ public partial class BridgeJoinery : RefCounted
         parent.AddChild(new CollisionShape3D { Name = id + "Contact", Shape = part.Mesh.CreateTrimeshShape() });
     }
 
-    internal BridgeDeckBay BuildBay(CoastalRopeBridge bridge, int index, float length, float width, bool suspended, BridgeCondition condition)
+    internal BridgeDeckBay BuildBay(CoastalRopeBridge bridge, int index, float length, float width, bool suspended,
+        BridgeCondition condition, BridgeDeckVisuals visuals)
     {
         var bay = new BridgeDeckBay { Name = $"DeckBay{index:D2}" };
         bay.Configure(bridge, length, width, suspended);
         using var rng = new RandomNumberGenerator { Seed = (ulong)(PlankSeed + index) };
         float pitch = length / PlanksPerBay;
         for (int i = 0; i < PlanksPerBay; i++)
-            AddBoard(bay, rng, i, pitch, width, condition.IsWorn(new(index, i)));
+            AddBoard(bay, rng, index, i, pitch, width, condition.IsWorn(new(index, i)), visuals);
         return bay;
     }
 
-    private void AddBoard(BridgeDeckBay bay, RandomNumberGenerator rng, int plank, float pitch, float width, bool worn)
+    private void AddBoard(BridgeDeckBay bay, RandomNumberGenerator rng, int index, int plank, float pitch, float width,
+        bool worn, BridgeDeckVisuals visuals)
     {
-        var pivot = new Node3D
-        {
-            Name = $"Plank{plank:D2}", Position = Vector3.Back * ((plank + 0.5f - PlanksPerBay * 0.5f) * pitch)
-        };
-        var timber = new MeshBuilder();
-        var ties = new MeshBuilder();
+        var rest = Vector3.Back * ((plank + 0.5f - PlanksPerBay * 0.5f) * pitch);
+        using var timber = new MeshBuilder();
+        using var ties = new MeshBuilder();
         Plank(timber, ties, rng, pitch, width, worn);
+        float compliance = rng.RandfRange(0.48f, 0.90f);
+        float lean = rng.RandfRange(-1f, 1f);
+        if (visuals != null)
+        {
+            bay.AddBoard(plank, rest, compliance, lean, null);
+            using var wood = timber.Commit();
+            using var fittings = ties.Commit();
+            visuals.AddBoard(index, plank, rest, wood, fittings);
+            return;
+        }
+        var pivot = BuildBoardParts(plank, rest, width, timber, ties);
+        bay.AddBoard(plank, rest, compliance, lean, pivot);
+    }
+
+    private Node3D BuildBoardParts(int plank, Vector3 rest, float width, MeshBuilder timber, MeshBuilder ties)
+    {
+        var pivot = new Node3D { Name = $"Plank{plank:D2}", Position = rest };
         var deck = MeshPart(pivot, "SplitOak", timber, Wood);
         deck.AddToGroup(RainSplashes.DeckGroup);
         deck.SetInstanceShaderParameter("deck_half_width", width * 0.5f);
         MeshPart(pivot, "Lashings", ties, Fittings);
-        float compliance = rng.RandfRange(0.48f, 0.90f);
-        float lean = rng.RandfRange(-1f, 1f);
-        bay.AddBoard(plank, pivot, compliance, lean);
+        return pivot;
     }
 
     private void Plank(MeshBuilder timber, MeshBuilder ties, RandomNumberGenerator rng, float pitch, float width, bool pitched)

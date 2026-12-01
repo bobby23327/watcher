@@ -83,6 +83,17 @@ public partial class CoastalRopeBridge : Node3D, IEnvironmentPlayback, IWindRece
             QueueRebuild();
         }
     }
+    private bool _batchDeckVisuals;
+    [Export]
+    public bool BatchDeckVisuals
+    {
+        get => _batchDeckVisuals;
+        set
+        {
+            _batchDeckVisuals = value;
+            QueueRebuild();
+        }
+    }
 
     public float RiderLoad => _motion.RiderLoad;
     internal float WindSwaySpeed => _air.SwaySpeed;
@@ -91,6 +102,7 @@ public partial class CoastalRopeBridge : Node3D, IEnvironmentPlayback, IWindRece
     private readonly HashSet<ulong> _landedActors = new();
     private HorizontalWind _wind = HorizontalWind.SeaBreeze;
     private BridgeRopes _rig;
+    private BridgeDeckVisuals _deckVisuals;
     private BridgeAerodynamics _air;
     private Node3D _assembly;
     private BridgeDeckBay[] _bays = [];
@@ -170,13 +182,21 @@ public partial class CoastalRopeBridge : Node3D, IEnvironmentPlayback, IWindRece
         _rolls = new float[ArticulatedBays + 1];
         _air = new BridgeAerodynamics(ArticulatedBays);
         for (int i = 0; i < _rest.Length; i++) _rest[i] = _motion.RestingPoint((float)i / ArticulatedBays);
+        _deckVisuals = BatchDeckVisuals ? new BridgeDeckVisuals(_rest, _motion.Across) : null;
         for (int i = 0; i < ArticulatedBays; i++)
         {
             bool suspended = i > 0 && i < ArticulatedBays - 1;
-            var bay = joinery.BuildBay(this, i, _rest[i].DistanceTo(_rest[i + 1]), ClearWidth, suspended, condition);
+            var bay = joinery.BuildBay(this, i, _rest[i].DistanceTo(_rest[i + 1]), ClearWidth, suspended, condition, _deckVisuals);
             _bays[i] = bay;
             _assembly.AddChild(bay);
         }
+        _deckVisuals?.Build(_assembly, joinery, ClearWidth);
+        SetProcess(_deckVisuals != null && !Engine.IsEditorHint());
+        BuildRopes(joinery, condition);
+    }
+
+    private void BuildRopes(BridgeJoinery joinery, BridgeCondition condition)
+    {
         var shoreCords = new List<BridgeRigVisuals.ShoreCord>();
         AddLanding(joinery, MainAnchor, _motion.Horizontal, "MainMooring", shoreCords);
         AddLanding(joinery, OuterAnchor, -_motion.Horizontal, "OuterMooring", shoreCords);
@@ -205,6 +225,19 @@ public partial class CoastalRopeBridge : Node3D, IEnvironmentPlayback, IWindRece
         _air.Advance(delta * EnvironmentRate, _wind, GlobalTransform, _motion.Across, _rest);
         _motion.Tick(delta);
         Pose(delta);
+    }
+
+    public override void _Process(double delta)
+    {
+        // Skin poses follow the same fractional physics step as the bridge's node transforms.
+        if (IsVisibleInTree())
+            _deckVisuals.Present(IsPhysicsInterpolatedAndEnabled() ? (float)Engine.GetPhysicsInterpolationFraction() : 1f);
+    }
+
+    public override void _Notification(int what)
+    {
+        if (what == NotificationResetPhysicsInterpolation && IsNodeReady())
+            _deckVisuals?.Capture(_bays, reset: true);
     }
 
     internal void AddRider(CharacterBody3D actor) => _riders.Add(actor);
@@ -277,6 +310,7 @@ public partial class CoastalRopeBridge : Node3D, IEnvironmentPlayback, IWindRece
             _bays[i].Transform = BayPose(i);
             _bays[i].AnimateBoards(delta);
         }
+        _deckVisuals?.Capture(_bays, reset: delta == 0f);
         _rig.Refit(_centers, _banks, _rolls, delta, delta * EnvironmentRate, _wind, _air);
     }
 

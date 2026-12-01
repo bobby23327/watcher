@@ -10,8 +10,8 @@ internal sealed class BridgeAerodynamics(int bays)
     private const float SwayTravel = 0.20f;
     private const float HeaveTravel = 0.22f;
     private const float RollTravel = 0.034f;
-    private const float MaxSway = 0.74f;
-    private const float MaxHeave = 0.32f;
+    internal const float MaxSway = 0.74f;
+    internal const float MaxHeave = 0.32f;
     private const float SwayFrequency = 0.34f;
     private const float HeaveFrequency = 0.43f;
     private const float WaveCyclesAlongSpan = 0.63f;

@@ -4,6 +4,7 @@ shader_type spatial;
 uniform vec4 dark_wood : source_color = vec4(0.24,0.185,0.12,1.0);
 uniform vec4 salt_wood : source_color = vec4(0.63,0.59,0.50,1.0);
 uniform bool vertical_grain = false;
+uniform bool skinned_grain = false;
 instance uniform float deck_half_width = 0.0;
 varying vec3 grain_position;
 
@@ -19,7 +20,7 @@ float grain(vec2 p) {
                mix(hash_cell(i+vec2(0,1)),hash_cell(i+vec2(1)),f.x),f.y);
 }
 void vertex(){
-    grain_position = VERTEX;
+    grain_position = skinned_grain ? CUSTOM0.xyz : VERTEX;
     rain_face = normalize(MODEL_NORMAL_MATRIX * NORMAL);
 }
 void fragment(){

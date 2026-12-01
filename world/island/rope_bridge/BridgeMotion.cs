@@ -17,7 +17,7 @@ public partial class BridgeMotion : RefCounted
     private const float TorsionalInertia = 20f;
     private const float TorsionalRestoring = 1250f;
     private const float TorsionalCoupling = 575f;
-    private const float MaxDepression = 0.38f;
+    internal const float MaxDepression = 0.38f;
     private const float MaxRoll = 8f * Mathf.Pi / 180f;
     private const float WeightResponse = 1.9f;
     private static readonly Vector2 Inertia = new(VerticalMass, TorsionalInertia);

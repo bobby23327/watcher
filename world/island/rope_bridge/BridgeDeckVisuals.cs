@@ -1,0 +1,131 @@
+using Godot;
+using System;
+
+internal sealed class BridgeDeckVisuals
+{
+    internal const int BaysPerSection = 4;
+    private readonly Section[] _sections;
+    private readonly Vector3[] _rest;
+    private readonly Vector3 _swayBounds;
+
+    internal BridgeDeckVisuals(Vector3[] rest, Vector3 across)
+    {
+        _rest = rest;
+        _swayBounds = across.Abs() * BridgeAerodynamics.MaxSway
+            + Vector3.Up * (BridgeAerodynamics.MaxHeave + BridgeMotion.MaxDepression);
+        int count = rest.Length - 1;
+        _sections = new Section[(count + BaysPerSection - 1) / BaysPerSection];
+        for (int i = 0; i < _sections.Length; i++)
+        {
+            int first = i * BaysPerSection;
+            int bays = Math.Min(BaysPerSection, count - first);
+            _sections[i] = new Section(first, bays, (rest[first] + rest[first + bays]) * 0.5f);
+        }
+    }
+
+    internal void AddBoard(int bay, int plank, Vector3 rest, ArrayMesh timber, ArrayMesh lashings)
+    {
+        var section = _sections[bay / BaysPerSection];
+        var center = (_rest[bay] + _rest[bay + 1]) * 0.5f;
+        var bounds = timber.GetAabb().Merge(lashings.GetAabb());
+        // A bay can bank and pitch as well as translate. Bound any rotation about its center.
+        float reach = bounds.Position.Abs().Max(bounds.End.Abs()).Length() + rest.Length() + BridgeDeckBay.MaximumBoardDrop;
+        var extents = _swayBounds + Vector3.One * reach;
+        section.Append(bay, plank, timber, lashings, new Aabb(center - section.Origin - extents, 2f * extents));
+    }
+
+    internal void Build(Node3D root, BridgeJoinery joinery, float width)
+    {
+        var wood = (ShaderMaterial)joinery.Wood.Duplicate();
+        wood.SetShaderParameter("skinned_grain", true);
+        foreach (var section in _sections) section.Build(root, wood, joinery.Fittings, width);
+    }
+
+    internal void Capture(BridgeDeckBay[] bays, bool reset)
+    {
+        foreach (var section in _sections) section.Capture(bays, reset);
+        if (reset) Present(1f);
+    }
+
+    internal void Present(float fraction)
+    {
+        foreach (var section in _sections) section.Present(fraction);
+    }
+
+    private sealed class Section
+    {
+        private readonly int _firstBay;
+        private readonly Skeleton3D _skeleton;
+        private readonly Transform3D[] _previous;
+        private readonly Transform3D[] _current;
+        private readonly Transform3D[] _presented;
+        private BridgeDeckMesh _timber = new();
+        private BridgeDeckMesh _lashings = new();
+        private Aabb _bounds;
+        internal Vector3 Origin { get; }
+
+        internal Section(int first, int bays, Vector3 origin)
+        {
+            _firstBay = first;
+            Origin = origin;
+            int boards = bays * BridgeJoinery.PlanksPerBay;
+            _skeleton = new Skeleton3D { Name = $"DeckSection{first:D2}", Position = origin };
+            _previous = new Transform3D[boards];
+            _current = new Transform3D[boards];
+            _presented = new Transform3D[boards];
+        }
+
+        internal void Append(int bay, int plank, ArrayMesh timber, ArrayMesh lashings, Aabb bounds)
+        {
+            int bone = (bay - _firstBay) * BridgeJoinery.PlanksPerBay + plank;
+            _timber.Append(timber, bone);
+            _lashings.Append(lashings, bone);
+            _bounds = bone == 0 ? bounds : _bounds.Merge(bounds);
+        }
+
+        internal void Build(Node3D root, Material wood, Material fittings, float width)
+        {
+            var skin = new Skin();
+            for (int i = 0; i < _current.Length; i++)
+            {
+                _skeleton.AddBone($"Plank{i:D2}");
+                skin.AddBind(i, Transform3D.Identity);
+            }
+            var mesh = new ArrayMesh();
+            _timber.Commit(mesh, wood, keepGrain: true);
+            _lashings.Commit(mesh, fittings, keepGrain: false);
+            _timber = _lashings = null;
+            var deck = new MeshInstance3D
+            {
+                Name = "Deck", Mesh = mesh, Skeleton = "..", Skin = skin, CustomAabb = _bounds
+            };
+            deck.SetInstanceShaderParameter("deck_half_width", width * 0.5f);
+            _skeleton.AddChild(deck);
+            root.AddChild(_skeleton);
+        }
+
+        internal void Capture(BridgeDeckBay[] bays, bool reset)
+        {
+            for (int i = 0; i < _current.Length; i++)
+            {
+                var bay = bays[_firstBay + i / BridgeJoinery.PlanksPerBay];
+                var pose = bay.Transform * bay.BoardPose(i % BridgeJoinery.PlanksPerBay);
+                pose.Origin -= Origin;
+                _previous[i] = reset ? pose : _current[i];
+                _current[i] = pose;
+            }
+        }
+
+        internal void Present(float fraction)
+        {
+            for (int i = 0; i < _current.Length; i++)
+            {
+                var pose = _current[i];
+                if (fraction < 1f && _previous[i] != pose) pose = _previous[i].InterpolateWith(pose, fraction);
+                if (_presented[i] == pose) continue;
+                _skeleton.SetBonePose(i, pose);
+                _presented[i] = pose;
+            }
+        }
+    }
+}

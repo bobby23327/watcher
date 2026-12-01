@@ -11,6 +11,7 @@ script = ExtResource("1")
 MainAnchor = Vector3(-20, 15, 12)
 OuterAnchor = Vector3(-36, 15, 29)
 Condition = ExtResource("2")
+BatchDeckVisuals = true
 
 [node name="MainLanding" type="Marker3D" parent="."]
 position = Vector3(-20, 15, 12)

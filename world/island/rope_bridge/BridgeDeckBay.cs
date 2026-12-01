@@ -9,7 +9,7 @@ internal partial class BridgeDeckBay : AnimatableBody3D, IPlayerContactReceiver,
     private const float BoardFrequency = 21f;
     private const float BoardDamping = 19f;
     private const float MaxBoardStep = 1f / 240f;
-    private const float MaximumBoardDrop = 0.024f;
+    internal const float MaximumBoardDrop = 0.024f;
     private const float MaximumBoardRoll = 1.2f * Mathf.Pi / 180f;
     private const float BoardImpulseTransfer = 0.18f;
     private const float SettledBoardDisplacement = 0.0001f;
@@ -19,12 +19,12 @@ internal partial class BridgeDeckBay : AnimatableBody3D, IPlayerContactReceiver,
     {
         internal Node3D Pivot;
         internal Vector3 Rest;
+        internal Transform3D Pose;
         internal float Compliance;
         internal float Lean;
         internal float Load;
         internal float Drop;
         internal float Speed;
-        internal bool HasRoll;
     }
 
     private readonly Board[] _boards = new Board[BridgeJoinery.PlanksPerBay];
@@ -52,11 +52,16 @@ internal partial class BridgeDeckBay : AnimatableBody3D, IPlayerContactReceiver,
         AddChild(_tread);
     }
 
-    internal void AddBoard(int index, Node3D pivot, float compliance, float lean)
+    internal void AddBoard(int index, Vector3 rest, float compliance, float lean, Node3D pivot)
     {
-        _boards[index] = new Board { Pivot = pivot, Rest = pivot.Position, Compliance = compliance, Lean = lean };
-        AddChild(pivot);
+        _boards[index] = new Board
+        {
+            Pivot = pivot, Rest = rest, Pose = new(Basis.Identity, rest), Compliance = compliance, Lean = lean
+        };
+        if (pivot != null) AddChild(pivot);
     }
+
+    internal Transform3D BoardPose(int index) => _boards[index].Pose;
 
     internal bool ReachesTread(Vector3 localFeet) =>
         Mathf.Abs(localFeet.X) <= _halfWidth + SideReach && Mathf.Abs(localFeet.Y) <= SoleReach;
@@ -94,9 +99,7 @@ internal partial class BridgeDeckBay : AnimatableBody3D, IPlayerContactReceiver,
     {
         if (board.Load == 0f && Mathf.Abs(board.Drop) < SettledBoardDisplacement && Mathf.Abs(board.Speed) < SettledBoardSpeed)
         {
-            if (board.Drop != 0f) board.Pivot.Position = board.Rest;
-            if (board.HasRoll) board.Pivot.Rotation = Vector3.Zero;
-            board.HasRoll = false;
+            SetBoardPose(board, new Transform3D(Basis.Identity, board.Rest));
             board.Drop = board.Speed = 0f;
             return;
         }
@@ -107,10 +110,15 @@ internal partial class BridgeDeckBay : AnimatableBody3D, IPlayerContactReceiver,
             board.Drop += board.Speed * step;
         }
         float sag = Mathf.Clamp(board.Drop / MaximumBoardDrop, -1f, 1f);
-        board.Pivot.Position = board.Rest + Vector3.Down * (sag * MaximumBoardDrop);
         float roll = sag * MaximumBoardRoll * board.Lean;
-        board.Pivot.Rotation = new Vector3(0f, 0f, roll);
-        board.HasRoll = roll != 0f;
+        SetBoardPose(board, new Transform3D(new Basis(Vector3.Back, roll), board.Rest + Vector3.Down * (sag * MaximumBoardDrop)));
+    }
+
+    private static void SetBoardPose(Board board, Transform3D pose)
+    {
+        if (board.Pose == pose) return;
+        board.Pose = pose;
+        if (board.Pivot != null) board.Pivot.Transform = pose;
     }
 
     public bool AcceptsWeight(GodotObject shape) => shape == _tread;
