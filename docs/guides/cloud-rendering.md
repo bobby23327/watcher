@@ -57,7 +57,15 @@
 
 云墙沿用积云形状贴图的凝结和侵蚀通道。底部到高塔采用不同尺度的三维云团，浓密的云瓣从厚云主体前方鼓出，稀薄的间隙露出后方云体。沿视线较早积累的消光权重用于取样表面光照。日月方向的近探针和较粗的远探针读取同一密度场，积云的多阶散射函数据此计算亮边和自阴影。[云墙密度与光照](../../world/weather/cloud_wall_volume.gdshaderinc)
 
-主天空和海面天空方向图共用相同的云体、透射与云内放电。视线先裁到可能遇到云体的区间，普通云、独立雨柱和云墙按深度合成。从内缘向外看时，视线能穿出弯曲锋面便可接到晴空，云体和雨幕决定实际露出的范围。时域历史跟随前锋位移，沿用已有的颜色和深度纹理。[云层排序](../../world/weather/storm_cell_layers.gdshaderinc) · [回放与采帧](../tasks/cloud-wall-replay.md)
+同一道锋面沿海图延展，种子和沿锋海图坐标决定高塔的起伏。前后两列云冠错开，密实的塔身长至约 10–20 km，向后过渡为稀薄上扬的冰砧。云冠之间留出可见蓝天的缺口。近远段共用云冠轮廓和噪声相位，12–24 km 逐渐淡出细密的凝结和侵蚀，24 km 以外以较粗的采样延续云体。
+
+主天空和海面天空方向图共用相同的云体、透射与云内放电。视线按弯曲锋面的保守边界、最低云底和最高冰砧裁剪，并受场景深度和 112 km 上限约束。云墙每条视线最多 36 步，同时覆盖近远段时前段最多 28 步、远段最多 8 步。从内缘向外看时，视线能穿出弯曲锋面便可接到晴空，云体和雨幕决定实际露出的范围。普通云、独立雨柱和云墙按深度合成，时域历史随前锋位移。[云层排序](../../world/weather/storm_cell_layers.gdshaderinc) · [回放与采帧](../tasks/cloud-wall-replay.md)
+
+运行 `CloudWallRayReplay` 可在固定的近墙、远墙、掠视和遮挡光路记录首次遇云距离、末端透射率与退出原因。夹具直接调用云墙步进器，将结果写入指定目录的 `cloud-wall-rays.csv`。[光路诊断](../../tests/CloudWallRayReplay.cs)
+
+```powershell
+& .\tools\godot.ps1 --rendering-driver d3d12 --audio-driver Dummy --script res://tests/CloudWallRayReplay.cs '--' '.godot/cloud-wall-rays'
+```
 
 成熟云墙的漫射天光从弯曲锋线处开始降低，向内 500 m 平滑降至背景天光的 20%。观察点的环境光及海陆材质各自按位置计算。太阳和月亮的直射光仍按锋面遮挡独立计算。灯塔、作业灯和云内放电可以照亮雨雾和海面。[环境天光](../../world/weather/Weather.CloudWallLighting.cs) · [海陆遮光](../../world/weather/cloud_wall_lighting.gdshaderinc)
 

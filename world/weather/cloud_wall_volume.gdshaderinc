@@ -26,11 +26,24 @@ const float WALL_BILLOW_BASE_CONDENSATION = 0.47;
 const float WALL_BILLOW_SHAPE_GAIN = 2.85;
 const float WALL_BILLOW_EDGE_EROSION = 0.32;
 const float WALL_BILLOW_MAX_DEPTH_RATIO = 1.26;
-const float WALL_TOWER_SOLID_DEPTH_KM = 4.0;
-const float WALL_TOWER_MIN_APPROACH = 0.002;
-const float WALL_TOWER_VIEW_SLOPE = 0.12;
-const float WALL_TOWER_OPAQUE_PATH_KM = 2.2;
 const vec2 WALL_TOWER_COARSE_HEIGHT_KM = vec2(5.0, 12.0);
+const float WALL_CROWN_FLOOR_KM = 4.75;
+const vec2 WALL_LEADING_CROWN_TOPS_KM = vec2(9.6, 20.0);
+const vec2 WALL_TRAILING_CROWN_TOPS_KM = vec2(9.1, 19.1);
+const vec2 WALL_LEADING_CROWN_DEPTH_KM = vec2(3.8, 10.6);
+const vec4 WALL_TRAILING_CROWN_DEPTH_KM = vec4(2.6, 8.2, 12.0, 21.0);
+const vec2 WALL_ICE_DEPTH_KM = vec2(5.6, 32.0);
+const float WALL_ICE_MIN_CENTRE_KM = 13.3;
+const vec2 WALL_ICE_RADIUS_KM = vec2(1.15, 0.48);
+const float WALL_ICE_TRAILING_TOP_KM = 21.0;
+const float WALL_ICE_VERTICAL_RELIEF_KM = 0.42;
+const float WALL_ICE_DENSITY_RATIO = 0.085;
+const float WALL_LOW_SKIN_CEILING_KM = 2.0;
+const float WALL_LOW_SKIN_PER_KM = 0.047;
+const float WALL_CROWN_SKIN_KM = 0.31;
+const float WALL_MAX_SKIN_KM = WALL_SKIN_KM + WALL_LOW_SKIN_CEILING_KM * WALL_LOW_SKIN_PER_KM + WALL_CROWN_SKIN_KM;
+const float WALL_CLOUD_TOP_KM = WALL_ICE_TRAILING_TOP_KM + WALL_ICE_RADIUS_KM.x
+		+ 0.5 * WALL_ICE_VERTICAL_RELIEF_KM + WALL_MAX_SKIN_KM;
 const vec2 WALL_SUN_PROBE_KM = vec2(0.115, 0.48);
 const vec2 WALL_SUN_OPTICAL_WEIGHT = vec2(2.2, 4.0);
 const float WALL_LIGHT_FRONT_OPACITY = 0.60;
@@ -39,7 +52,14 @@ const float WALL_SCUD_START_KM = 0.14;
 const float WALL_SCUD_TOP_KM = 0.30;
 const vec2 WALL_PENDANT_DEPTH_KM = vec2(0.16, 0.85);
 const float WALL_PENDANT_TIP_KM = 0.042;
+const vec2 WALL_DETAIL_RANGE_KM = vec2(12.0, 24.0);
+const vec2 WALL_MIP_RANGE_KM = vec2(3.5, 26.0);
+const float WALL_DISTANCE_MIP = 1.6;
+const float WALL_COARSE_MIP_BIAS = 0.9;
+const float WALL_OPAQUE = 0.995;
+const float WALL_VISIBLE_WEIGHT = 0.00001;
 const int WALL_CLOUD_STEPS = 36;
+const int WALL_FAR_STEPS = 8;
 
 vec3 wall_coordinates(vec3 world) {
 	vec2 tangent = vec2(-cloud_wall_front.y, cloud_wall_front.x);
@@ -47,7 +67,7 @@ vec3 wall_coordinates(vec3 world) {
 }
 
 vec2 wall_halfspace(vec2 span, float at_eye, float along_ray) {
-	if (abs(along_ray) < 0.000001) { return at_eye < 0.0 ? vec2(1.0, 0.0) : span; }
+	if (along_ray == 0.0) { return at_eye < 0.0 ? vec2(1.0, 0.0) : span; }
 	float crossing = -at_eye / along_ray;
 	if (along_ray > 0.0) { span.x = max(span.x, crossing); }
 	else { span.y = min(span.y, crossing); }
@@ -61,17 +81,9 @@ vec2 wall_bounds(vec3 eye, vec3 ray, float limit_km, float near_depth, float bas
 	return wall_halfspace(span, eye.y - base, ray.y);
 }
 
-vec2 wall_cloud_bounds(vec3 eye, vec3 ray, float limit_km, bool sky_visible) {
-	float approach = -dot(ray.xz, cloud_wall_front.xy);
-	if (ray.y > WALL_TOWER_VIEW_SLOPE && approach > 0.0) {
-		float flat_depth = cloud_wall_front.z - dot(eye.xz, cloud_wall_front.xy);
-		float solid = (WALL_TOWER_SOLID_DEPTH_KM - flat_depth) / max(approach, WALL_TOWER_MIN_APPROACH);
-		float base = (WALL_SCUD_TOP_KM - eye.y) / ray.y;
-		float tower_limit = max(0.0, max(solid, base)) + WALL_TOWER_OPAQUE_PATH_KM;
-		// Sky rays can reach the tower above the regular cloud range. Scene rays still stop at depth.
-		limit_km = sky_visible ? tower_limit : min(limit_km, tower_limit);
-	}
-	return wall_bounds(eye, ray, limit_km, -WALL_FRONT_RELIEF_KM, WALL_MIN_BASE_KM);
+vec2 wall_cloud_bounds(vec3 eye, vec3 ray, float limit_km) {
+	vec2 span = wall_bounds(eye, ray, min(limit_km, STORM_RAIN_RANGE_KM), -WALL_FRONT_RELIEF_KM, WALL_MIN_BASE_KM);
+	return wall_halfspace(span, WALL_CLOUD_TOP_KM - eye.y, -ray.y);
 }
 
 vec2 wall_folds(float along, float cycle) {
@@ -151,17 +163,17 @@ vec2 wall_tower_billows(vec3 position, vec2 broad, float cycle, float lod) {
 	return textureLod(billows, uv + cloud_wall_motion.w, lod + erosion_lod_bias).rg - 0.5;
 }
 
-WallShapeNoise wall_shape_noise(vec3 q, float cycle, float lod) {
+WallShapeNoise wall_shape_noise(vec3 q, float cycle, float lod, float detail) {
 	vec2 folds = wall_folds(q.z, cycle);
 	vec3 position = vec3(q.x, wall_billows_height(q.y), q.z);
 	vec3 uv = position * vec3(0.11, 0.15, 0.042) + cycle * vec3(-2.0, -3.0, 1.0);
 	vec2 broad = textureLod(billows, uv + cloud_wall_motion.w, lod).rg - 0.5;
 	float skin_strength = 1.0 - smoothstep(0.36, 1.48, q.y);
 	vec2 skin = vec2(0.0);
-	if (skin_strength > 0.0) { skin = wall_shelf_billows(q, broad, cycle, lod); }
+	if (skin_strength * detail > 0.0) { skin = detail * wall_shelf_billows(q, broad, cycle, lod); }
 	float breakup = smoothstep(WALL_TOWER_BREAKUP_HEIGHT_KM.x, WALL_TOWER_BREAKUP_HEIGHT_KM.y, q.y);
 	vec2 tower = vec2(0.0);
-	if (breakup > 0.0) { tower = breakup * wall_tower_billows(position, broad, cycle, lod); }
+	if (breakup * detail > 0.0) { tower = breakup * detail * wall_tower_billows(position, broad, cycle, lod); }
 	return WallShapeNoise(folds, broad, skin, tower, skin_strength);
 }
 
@@ -195,9 +207,48 @@ float wall_condensed_billows(float front, float radius_km, WallShapeNoise shape)
 	return radius_km * max(envelope, depth - WALL_BILLOW_MAX_DEPTH_RATIO);
 }
 
-float wall_body_field(vec3 q, WallShapeNoise shape, float cycle) {
+struct WallUpperProfile {
+	float setback_km;
+	float crown_km;
+	float ice_field;
+};
+
+float wall_ice_field(float height_km, float trailing_depth_km, float rear_crown_km, vec2 broad) {
+	float spread = smoothstep(WALL_ICE_DEPTH_KM.x, WALL_ICE_DEPTH_KM.y, trailing_depth_km);
+	float centre = mix(max(WALL_ICE_MIN_CENTRE_KM, rear_crown_km + 0.6), WALL_ICE_TRAILING_TOP_KM, spread);
+	float half_thickness = mix(WALL_ICE_RADIUS_KM.x, WALL_ICE_RADIUS_KM.y, spread);
+	float erosion = 0.63 * max(0.0, 0.17 + 0.32 * spread - dot(broad, vec2(0.82, 0.47)));
+	float sheet = abs(height_km - centre - WALL_ICE_VERTICAL_RELIEF_KM * broad.y) - half_thickness + erosion;
+	float reach = max(WALL_ICE_DEPTH_KM.x - trailing_depth_km, trailing_depth_km - WALL_ICE_DEPTH_KM.y);
+	return max(sheet, reach);
+}
+
+WallUpperProfile wall_upper_profile(vec3 q, vec2 broad) {
+	if (q.y <= WALL_TOWER_BASE_KM) {
+		return WallUpperProfile(0.0, WALL_CROWN_FLOOR_KM, WALL_ICE_MIN_CENTRE_KM - q.y);
+	}
+	// Offsetting the rear crests along the same chart leaves gaps through both ranks of towers.
+	float phase = TAU * cloud_wall_motion.w;
+	float swell = sin(0.124 * q.z + phase);
+	float leading = sin(0.397 * q.z + 0.90 * swell - 0.60 * phase);
+	float trailing = sin(0.267 * q.z - 0.80 * swell + phase + 1.22);
+	float lead = smoothstep(-0.74, 0.84, leading + 0.29 * swell);
+	float rear = smoothstep(-0.79, 0.85, trailing - 0.32 * leading);
+	float setback = mix(2.05, -0.35, lead) + 0.24 * swell;
+	float depth = q.x - (1.6 * trailing - 0.72 * swell);
+	float lead_crown_km = mix(WALL_LEADING_CROWN_TOPS_KM.x, WALL_LEADING_CROWN_TOPS_KM.y, lead);
+	float rear_crown_km = mix(WALL_TRAILING_CROWN_TOPS_KM.x, WALL_TRAILING_CROWN_TOPS_KM.y, rear);
+	float fore = 1.0 - smoothstep(WALL_LEADING_CROWN_DEPTH_KM.x, WALL_LEADING_CROWN_DEPTH_KM.y, q.x - setback);
+	float aft = smoothstep(WALL_TRAILING_CROWN_DEPTH_KM.x, WALL_TRAILING_CROWN_DEPTH_KM.y, depth)
+			* (1.0 - smoothstep(WALL_TRAILING_CROWN_DEPTH_KM.z, WALL_TRAILING_CROWN_DEPTH_KM.w, depth));
+	float top = max(mix(WALL_CROWN_FLOOR_KM, lead_crown_km, fore), mix(WALL_CROWN_FLOOR_KM, rear_crown_km, aft));
+	return WallUpperProfile(setback, top, wall_ice_field(q.y, depth, rear_crown_km, broad));
+}
+
+float wall_body_field(vec3 q, WallShapeNoise shape, float cycle, WallUpperProfile upper) {
 	vec2 section = wall_billow_section(q, shape);
 	float tower_lean_km = 0.33 * shape.folds.x + 1.10 * shape.broad.x;
+	section.x -= upper.setback_km * smoothstep(WALL_TOWER_BASE_KM, 6.0, q.y);
 	float front = wall_bank_front(section, tower_lean_km);
 	float growth = smoothstep(WALL_BILLOW_GROWTH_HEIGHT_KM.x, WALL_BILLOW_GROWTH_HEIGHT_KM.y, q.y);
 	float radius_km = mix(WALL_BILLOW_DEPTH_KM.x, WALL_BILLOW_DEPTH_KM.y, growth);
@@ -205,29 +256,56 @@ float wall_body_field(vec3 q, WallShapeNoise shape, float cycle) {
 	float billows_field = wall_condensed_billows(front, radius_km, shape);
 	float body = joined_clouds(solid, billows_field, 0.18 * radius_km);
 	body = max(body, wall_floor_km(q, shape, cycle) - q.y);
+	body = max(body, section.y - upper.crown_km);
 	if (q.y < WALL_SCUD_TOP_KM && q.x > WALL_SCUD_START_KM - 0.08) {
 		body = joined_clouds(body, wall_scud_tongues(q, shape.folds, shape.broad, shape.skin, cycle), 0.025);
 	}
 	return max(max(WALL_MIN_BASE_KM - q.y, -WALL_FRONT_RELIEF_KM - q.x), body);
 }
 
-vec2 wall_medium(vec3 world, float lod) {
+struct WallMedium {
+	vec2 bank;
+	float ice_field;
+};
+
+WallMedium wall_medium(vec3 world, float lod, float detail) {
 	vec3 q = wall_coordinates(world);
 	float cycle = cloud_wall_motion.z / CLOUD_WALL_LOOP_SECONDS;
-	WallShapeNoise shape = wall_shape_noise(q, cycle, lod);
+	WallShapeNoise shape = wall_shape_noise(q, cycle, lod, detail);
+	WallUpperProfile upper = wall_upper_profile(q, shape.broad);
 	float moisture = dot(shape.broad, vec2(0.70, 0.22)) + shape.skin_strength * dot(shape.skin, vec2(0.90, 0.31))
 			+ 0.065 * shape.folds.y + dot(shape.tower, vec2(0.33, 0.16));
-	return vec2(wall_body_field(q, shape, cycle), mix(0.27, 1.90, smoothstep(-0.15, 0.15, moisture)));
+	vec2 bank = vec2(wall_body_field(q, shape, cycle, upper), mix(0.27, 1.90, smoothstep(-0.15, 0.15, moisture)));
+	return WallMedium(bank, upper.ice_field);
 }
 
-float wall_field(vec3 world, float lod) {
-	return wall_medium(world, lod).x;
+float wall_medium_field(WallMedium medium) {
+	return min(medium.bank.x, medium.ice_field);
 }
 
-float wall_density(vec2 medium, float skin_km) {
+float wall_field(vec3 world, float lod, float detail) {
+	return wall_medium_field(wall_medium(world, lod, detail));
+}
+
+float wall_bank_density(vec2 medium, float skin_km) {
 	float occupied = 1.0 - smoothstep(-skin_km, skin_km, medium.x);
 	float core = smoothstep(skin_km, 3.0 * skin_km, -medium.x);
 	return occupied * mix(medium.y, 1.0, core);
+}
+
+float wall_density(WallMedium medium, float skin_km) {
+	float bank = wall_bank_density(medium.bank, skin_km);
+	float ice = 1.0 - smoothstep(-skin_km, skin_km, medium.ice_field);
+	return max(bank, WALL_ICE_DENSITY_RATIO * ice);
+}
+
+float wall_view_detail(float distance_km) {
+	return 1.0 - smoothstep(WALL_DETAIL_RANGE_KM.x, WALL_DETAIL_RANGE_KM.y, distance_km);
+}
+
+float wall_view_mip(float distance_km, float detail) {
+	return WALL_DISTANCE_MIP * smoothstep(WALL_MIP_RANGE_KM.x, WALL_MIP_RANGE_KM.y, distance_km)
+			+ (1.0 - detail) * WALL_COARSE_MIP_BIAS;
 }
 
 float wall_step_footprint(float t, vec2 span, float height_km, float crown) {
@@ -238,15 +316,29 @@ float wall_step_footprint(float t, vec2 span, float height_km, float crown) {
 	return mix(footprint, mix(min(footprint, fine), coarse, upper), crown);
 }
 
-vec3 wall_view_step(vec3 p, float t, vec2 span) {
-	vec2 medium = wall_medium(p, 1.6 * smoothstep(3.5, 26.0, t));
-	float crown = smoothstep(1.85, 8.2, p.y);
-	float skin = WALL_SKIN_KM + min(max(p.y, 0.0), 2.0) * 0.047 + 0.31 * crown;
-	float footprint = wall_step_footprint(t, span, p.y, crown);
-	float step_km = min(span.y - t, max(footprint, 0.73 * (medium.x - skin)));
+float wall_skin_km(float height_km, float crown) {
+	return WALL_SKIN_KM + clamp(height_km, 0.0, WALL_LOW_SKIN_CEILING_KM) * WALL_LOW_SKIN_PER_KM + WALL_CROWN_SKIN_KM * crown;
+}
+
+float wall_step_opacity(WallMedium medium, float skin_km, float crown, float step_km) {
 	float extinction = 24.0 / (1.0 + 8.0 * crown);
-	float opacity = 1.0 - exp(-wall_density(medium, skin) * extinction * step_km);
-	return vec3(step_km, t + min(0.5 * step_km, skin), opacity);
+	return 1.0 - exp(-wall_density(medium, skin_km) * extinction * step_km);
+}
+
+vec3 wall_view_step(vec3 eye, vec3 ray, vec2 span, float start_km, float end_km, bool coarse) {
+	float at_km = coarse ? 0.5 * (start_km + end_km) : start_km;
+	vec3 p = eye + ray * at_km;
+	float detail = wall_view_detail(at_km);
+	WallMedium medium = wall_medium(p, wall_view_mip(at_km, detail), detail);
+	float crown = smoothstep(1.85, 8.2, p.y);
+	float skin = wall_skin_km(p.y, crown);
+	if (!coarse) {
+		float footprint = wall_step_footprint(start_km, span, p.y, crown);
+		float empty_km = 0.73 * (wall_medium_field(medium) - skin);
+		end_km = min(span.y, max(start_km + max(footprint, empty_km), end_km));
+		at_km += min(0.5 * (end_km - start_km), skin);
+	}
+	return vec3(end_km, at_km, wall_step_opacity(medium, skin, crown, end_km - start_km));
 }
 
 struct WallViewHit {
@@ -255,38 +347,102 @@ struct WallViewHit {
 	float shading_km;
 };
 
-WallViewHit wall_cloud_hit(vec3 eye, vec3 ray, vec2 span) {
-	vec2 near_cloud = vec2(0.0);
-	float first_km = -1.0;
-	float shading_moment = 0.0;
-	float t = span.x, moment = 0.0, opacity = 0.0;
-	for (int i = 0; i < WALL_CLOUD_STEPS; i++) {
-		if (t >= span.y || opacity > 0.995) { break; }
-		vec3 step_sample = wall_view_step(eye + ray * t, t, span);
-		float at_km = step_sample.y;
-		float weight = (1.0 - opacity) * step_sample.z;
-		moment += weight * at_km;
-		// The back of a thick bank should not move its lighting point into the space behind a front cloud.
-		shading_moment += min(weight, max(0.0, WALL_LIGHT_FRONT_OPACITY - opacity)) * at_km;
-		if (discharge_active() && weight > 0.00001) {
-			if (first_km < 0.0) { first_km = at_km; }
-			// Preserve the near fringe separately when a thin tongue stands in front of the bank.
-			float near_weight = weight * (1.0 - smoothstep(0.045, 0.18, at_km - first_km));
-			near_cloud += vec2(at_km, 1.0) * near_weight;
+struct WallViewIntegral {
+	vec2 fringe;
+	float first_km;
+	float shading_moment;
+	float moment;
+	float opacity;
+};
+
+void wall_accumulate_view(inout WallViewIntegral view, vec2 optical, bool track_fringe) {
+	float at_km = optical.x;
+	float weight = (1.0 - view.opacity) * optical.y;
+	view.moment += weight * at_km;
+	// Inner folds should not pull the visible face's lighting point behind the near bank.
+	view.shading_moment += min(weight, max(0.0, WALL_LIGHT_FRONT_OPACITY - view.opacity)) * at_km;
+#ifdef WALL_RAY_REPLAY
+	bool track_first = true;
+#else
+	bool track_first = track_fringe;
+#endif
+	if (track_first && weight > WALL_VISIBLE_WEIGHT) {
+		if (view.first_km < 0.0) { view.first_km = at_km; }
+		if (track_fringe) {
+			float near_weight = weight * (1.0 - smoothstep(0.045, 0.18, at_km - view.first_km));
+			view.fringe += vec2(at_km, 1.0) * near_weight;
 		}
-		opacity += weight;
-		t += step_sample.x;
 	}
-	float shading_km = shading_moment / max(min(opacity, WALL_LIGHT_FRONT_OPACITY), 0.00001);
-	return WallViewHit(vec2(moment / max(opacity, 0.00001), opacity), near_cloud, shading_km);
+	view.opacity += weight;
 }
+
+float wall_step_end(vec2 span, int index, int budget, bool coarse) {
+	if (index == budget) { return span.y; }
+	float progress = float(index) / float(budget);
+	// Concentrate samples around the front edge while guaranteeing coverage of the grazing path.
+	return mix(span.x, span.y, progress * progress * (coarse ? 1.0 : progress));
+}
+
+WallViewIntegral wall_trace_view(vec3 eye, vec3 ray, vec2 span, out float end_km) {
+	WallViewIntegral view = WallViewIntegral(vec2(0.0), -1.0, 0.0, 0.0, 0.0);
+	end_km = span.x;
+	if (span.y <= span.x) { return view; }
+	vec2 near_span = vec2(span.x, min(span.y, WALL_DETAIL_RANGE_KM.y));
+	vec2 far_span = vec2(max(span.x, near_span.y), span.y);
+	int near_budget = WALL_CLOUD_STEPS - (near_span.y < span.y ? WALL_FAR_STEPS : 0);
+	int far_steps = 0;
+	bool track_fringe = discharge_active();
+	for (int i = 0; i < WALL_CLOUD_STEPS; i++) {
+		if (end_km >= span.y || view.opacity >= WALL_OPAQUE) { break; }
+		bool coarse = end_km >= near_span.y;
+		if (coarse) { far_steps++; }
+		vec2 band = coarse ? far_span : near_span;
+		float step_end_km = wall_step_end(band, coarse ? far_steps : i + 1, coarse ? WALL_FAR_STEPS : near_budget, coarse);
+		vec3 step_sample = wall_view_step(eye, ray, band, end_km, step_end_km, coarse);
+		wall_accumulate_view(view, step_sample.yz, track_fringe);
+		end_km = step_sample.x;
+	}
+	return view;
+}
+
+WallViewHit wall_cloud_hit(vec3 eye, vec3 ray, vec2 span) {
+	float end_km;
+	WallViewIntegral view = wall_trace_view(eye, ray, span, end_km);
+	float shading_km = view.shading_moment / max(min(view.opacity, WALL_LIGHT_FRONT_OPACITY), WALL_VISIBLE_WEIGHT);
+	return WallViewHit(vec2(view.moment / max(view.opacity, WALL_VISIBLE_WEIGHT), view.opacity), view.fringe, shading_km);
+}
+
+#ifdef WALL_RAY_REPLAY
+const int WALL_EXIT_MISS = 0;
+const int WALL_EXIT_OPAQUE = 1;
+const int WALL_EXIT_VOLUME = 2;
+const int WALL_EXIT_SCENE = 3;
+const int WALL_EXIT_SKY = 4;
+const int WALL_EXIT_BUDGET = 5;
+
+int wall_ray_exit(vec2 span, float limit_km, float end_km, float opacity) {
+	if (span.y <= span.x) { return WALL_EXIT_MISS; }
+	if (opacity >= WALL_OPAQUE) { return WALL_EXIT_OPAQUE; }
+	if (end_km < span.y) { return WALL_EXIT_BUDGET; }
+	if (span.y < min(limit_km, STORM_RAIN_RANGE_KM)) { return WALL_EXIT_VOLUME; }
+	return limit_km < STORM_RAIN_RANGE_KM ? WALL_EXIT_SCENE : WALL_EXIT_SKY;
+}
+
+vec3 wall_ray_statistics(vec3 eye, vec3 ray, float limit_km) {
+	vec2 span = wall_cloud_bounds(eye, ray, limit_km);
+	float end_km;
+	WallViewIntegral view = wall_trace_view(eye, ray, span, end_km);
+	return vec3(view.first_km, 1.0 - view.opacity, float(wall_ray_exit(span, limit_km, end_km, view.opacity)));
+}
+#endif
 
 vec3 wall_normal(vec3 p, float distance_km) {
 	float relief = mix(0.045, 0.14, smoothstep(0.7, 16.0, distance_km));
 	vec2 d = vec2(relief, -relief);
-	float lod = 1.6 * smoothstep(3.5, 26.0, distance_km);
-	vec3 grad = d.xyy * wall_field(p + d.xyy, lod) + d.yyx * wall_field(p + d.yyx, lod)
-			+ d.yxy * wall_field(p + d.yxy, lod) + d.xxx * wall_field(p + d.xxx, lod);
+	float detail = wall_view_detail(distance_km);
+	float lod = wall_view_mip(distance_km, detail);
+	vec3 grad = d.xyy * wall_field(p + d.xyy, lod, detail) + d.yyx * wall_field(p + d.yyx, lod, detail)
+			+ d.yxy * wall_field(p + d.yxy, lod, detail) + d.xxx * wall_field(p + d.xxx, lod, detail);
 	return grad * inversesqrt(max(dot(grad, grad), 0.00000001));
 }
 
@@ -332,10 +488,12 @@ vec3 wall_underside_light(vec3 n, vec3 ambient) {
 	return wall_light_tint(ambient, 0.42) * WALL_DIFFUSE_TRANSMISSION * mix(0.18, 0.88, facing);
 }
 
-float wall_sun_depth(vec3 p, vec3 source, float aloft) {
+float wall_sun_depth(vec3 p, vec3 source, float aloft, float distance_km) {
 	vec2 probe_km = mix(1.0, 2.4, aloft) * WALL_SUN_PROBE_KM;
-	float near_density = wall_density(wall_medium(p + source * probe_km.x, 0.75), 0.09);
-	float far_density = wall_density(wall_medium(p + source * probe_km.y, 1.7), 0.19);
+	float detail = wall_view_detail(distance_km);
+	float bias = WALL_COARSE_MIP_BIAS * (1.0 - detail);
+	float near_density = wall_density(wall_medium(p + source * probe_km.x, 0.75 + bias, detail), 0.09);
+	float far_density = wall_density(wall_medium(p + source * probe_km.y, 1.7 + bias, detail), 0.19);
 	return dot(vec2(near_density, far_density), WALL_SUN_OPTICAL_WEIGHT);
 }
 
@@ -343,7 +501,7 @@ vec3 wall_cloud_radiance(vec3 p, vec3 ray, float distance_km, float opacity, Clo
 	vec3 q = wall_coordinates(p);
 	n = wall_normal(p, distance_km);
 	float aloft = smoothstep(1.45, 6.4, q.y);
-	float optical_depth = wall_sun_depth(p + mix(0.035, 0.17, aloft) * n, light.source, aloft);
+	float optical_depth = wall_sun_depth(p + mix(0.035, 0.17, aloft) * n, light.source, aloft, distance_km);
 	float thin = 1.0 - abs(dot(n, ray));
 	float open_sea = (1.0 - smoothstep(-0.45, 1.25, q.x)) * (1.0 - aloft);
 	WallLightSample sample_light = WallLightSample(optical_depth, thin, 1.0 - smoothstep(0.35, 0.995, opacity), open_sea);
@@ -410,9 +568,9 @@ float wall_flash_depth(vec3 p, vec3 offset) {
 	float start = 0.0, optical = 0.0;
 	for (int i = 0; i < 3; i++) {
 		float fraction = (0.5 * (start + stops[i])) / max(distance_km, 0.0001);
-		vec2 medium = wall_medium(p + offset * fraction, 0.75);
-		float density = (1.0 - smoothstep(-0.12, 0.045, medium.x)) * medium.y;
-		optical += density * (stops[i] - start) * (1.17 + 0.85 * smoothstep(0.06, 0.50, -medium.x));
+		WallMedium medium = wall_medium(p + offset * fraction, 0.75, 1.0);
+		float density = (1.0 - smoothstep(-0.12, 0.045, medium.bank.x)) * medium.bank.y;
+		optical += density * (stops[i] - start) * (1.17 + 0.85 * smoothstep(0.06, 0.50, -medium.bank.x));
 		start = stops[i];
 	}
 	return optical * cloud_wall_front.w;
@@ -463,7 +621,7 @@ vec3 wall_discharge_scatter(vec3 eye, vec3 ray, vec2 body, vec2 fringe, vec2 rai
 }
 
 vec4 cloud_wall_layer(vec3 eye, vec3 ray, float limit_km, bool sky_visible, out float depth_km) {
-	vec2 span = wall_cloud_bounds(eye, ray, limit_km, sky_visible);
+	vec2 span = wall_cloud_bounds(eye, ray, limit_km);
 	WallViewHit hit = wall_cloud_hit(eye, ray, span);
 	vec2 body = hit.body;
 	vec2 rain = vec2(0.0);
