@@ -21,7 +21,7 @@ physics_interpolation_mode = 2
 top_level = true
 fov = 74.0
 near = 0.06
-far = 8000.0
+far = 2400.0
 
 [node name="Footsteps" parent="." node_paths=PackedStringArray("Source") instance=ExtResource("3")]
 Source = NodePath("..")
