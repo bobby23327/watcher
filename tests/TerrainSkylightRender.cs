@@ -106,11 +106,11 @@ public partial class TerrainSkylightRender : AsyncSceneTest
     private static Chart[] ReadCharts(Node3D terrain)
     {
         var data = terrain.GetNode<TerrainSkylight>("TerrainSkylight").Data;
-        return data.Charts.Keys.Select(path =>
+        return data.Charts.Keys.SelectMany(path =>
+            WindowRockSections.RenderMeshes(terrain.GetNode<MeshInstance3D>(path))).Select(mesh =>
         {
-            var mesh = terrain.GetNode<MeshInstance3D>(path);
             var region = mesh.GetInstanceShaderParameter(TerrainSkylight.ChartParameter).AsVector4();
-            if (region.Z <= 0f) throw new InvalidOperationException($"Skylight is not bound on {path}.");
+            if (region.Z <= 0f) throw new InvalidOperationException($"Skylight is not bound on {mesh.GetPath()}.");
             return new Chart(mesh, region);
         }).ToArray();
     }

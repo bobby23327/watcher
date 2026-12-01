@@ -7,7 +7,7 @@ using GDictionary = Godot.Collections.Dictionary;
 public partial class WindowStationIsland : StationIsland
 {
     private const float CoastalSprayCeiling = 3f;
-    private const float RockLodBias = 0.35f;
+    private const float RockLodBias = 0.05f;
     private const string WetReceiver = "coastal_wet_receiver";
     private const string PorchPavingName = "PorchApproach";
     [Export] public TerrainLayout TerrainLayout { get; set; }
@@ -16,6 +16,7 @@ public partial class WindowStationIsland : StationIsland
     [Export] public GroundSurface Timber { get; set; }
     [Export] public GDScript Structures { get; set; }
     [Export] public PackedScene RockShadows { get; set; }
+    [Export] public PackedScene RockSections { get; set; }
     public GDictionary Layout { get; private set; }
     public Transform3D TowerPose { get; private set; }
     internal MeshInstance3D PorchPaving => GetNode<MeshInstance3D>("StationStructures/" + PorchPavingName);
@@ -36,6 +37,19 @@ public partial class WindowStationIsland : StationIsland
         AddCaveAcoustics(site);
     }
 
+    public override void _Ready()
+    {
+        if (GetNode<TerrainSkylight>("TerrainSkylight").Baking) return;
+        var geology = GetNode<Node3D>("Geology");
+        var baked = RockSections.Instantiate<Node3D>();
+        try
+        {
+            foreach (Node3D group in baked.GetChildren())
+                WindowRockSections.Attach(geology.GetNode<MeshInstance3D>(new NodePath(group.Name.ToString())), group);
+        }
+        finally { baked.Free(); }
+    }
+
     private void ValidateSources()
     {
         ArgumentNullException.ThrowIfNull(CliffStone);
@@ -44,6 +58,7 @@ public partial class WindowStationIsland : StationIsland
         ArgumentNullException.ThrowIfNull(Structures);
         ArgumentNullException.ThrowIfNull(TerrainLayout);
         ArgumentNullException.ThrowIfNull(RockShadows);
+        ArgumentNullException.ThrowIfNull(RockSections);
         if (!CliffStone.ResourceLocalToScene)
             throw new InvalidOperationException("Each moving island requires a scene-local stone material.");
     }

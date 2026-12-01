@@ -9,6 +9,7 @@
 [ext_resource type="Script" path="res://world/lighting/skylight/TerrainSkylight.cs" id="skylight"]
 [ext_resource type="Resource" path="res://world/island/window_station/terrain_skylight.res" id="skylight_data"]
 [ext_resource type="PackedScene" path="res://world/island/window_station/rock_shadows.scn" id="shadows"]
+[ext_resource type="PackedScene" path="res://world/island/window_station/rock_sections.scn" id="sections"]
 
 [sub_resource type="Resource" id="TerrainLayout_window"]
 script = ExtResource("layout")
@@ -22,6 +23,7 @@ Ground = ExtResource("ground")
 Timber = ExtResource("wood")
 Structures = ExtResource("structures")
 RockShadows = ExtResource("shadows")
+RockSections = ExtResource("sections")
 
 [node name="Geology" type="Node3D" parent="."]
 

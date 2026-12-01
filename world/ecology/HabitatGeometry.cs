@@ -39,7 +39,10 @@ internal sealed class HabitatGeometry
                 branch.FindChildren("*", "MeshInstance3D", true, false).Cast<MeshInstance3D>().ToArray();
             if (meshes.Length == 0) throw new InvalidOperationException($"No habitat surface at {path}.");
             foreach (var mesh in meshes)
+            {
+                if (WindowRockSections.IsRenderSection(mesh)) continue;
                 foreach (var face in Triangles(mesh, root)) Faces.Add((host, face));
+            }
         }
     }
 

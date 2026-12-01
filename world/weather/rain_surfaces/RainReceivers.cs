@@ -17,14 +17,22 @@ internal sealed class RainReceivers
     {
         private readonly Variant _originalGround = mesh.GetInstanceShaderParameter(Ground);
         private readonly Variant _originalWalls = mesh.GetInstanceShaderParameter(Walls);
+        private readonly WindowRockSections _sections = mesh is MeshInstance3D source ? WindowRockSections.For(source) : null;
 
         public void Restore()
         {
             if (!_presentedGround.HasValue) return;
-            if (mesh.GetInstanceShaderParameter(Ground).AsVector2() == _presentedGround)
-                mesh.SetInstanceShaderParameter(Ground, _originalGround);
-            if (mesh.GetInstanceShaderParameter(Walls).AsVector4() == _presentedWalls)
-                mesh.SetInstanceShaderParameter(Walls, _originalWalls);
+            RestoreTarget(mesh);
+            if (_sections != null)
+                foreach (var target in _sections.Meshes) RestoreTarget(target);
+        }
+
+        private void RestoreTarget(GeometryInstance3D target)
+        {
+            if (target.GetInstanceShaderParameter(Ground).AsVector2() == _presentedGround)
+                target.SetInstanceShaderParameter(Ground, _originalGround);
+            if (target.GetInstanceShaderParameter(Walls).AsVector4() == _presentedWalls)
+                target.SetInstanceShaderParameter(Walls, _originalWalls);
         }
 
         public readonly Vector3 LocalCenter = mesh.GetAabb().GetCenter();
@@ -51,10 +59,17 @@ internal sealed class RainReceivers
         {
             var ground = new Vector2(water.Ground, water.Pool);
             if (_presentedGround == ground && _presentedWalls == water.Walls) return;
-            mesh.SetInstanceShaderParameter(Ground, ground);
-            mesh.SetInstanceShaderParameter(Walls, water.Walls);
+            PresentTarget(mesh, ground, water.Walls);
+            if (_sections != null)
+                foreach (var target in _sections.Meshes) PresentTarget(target, ground, water.Walls);
             _presentedGround = ground;
             _presentedWalls = water.Walls;
+        }
+
+        private static void PresentTarget(GeometryInstance3D target, Vector2 ground, Vector4 walls)
+        {
+            target.SetInstanceShaderParameter(Ground, ground);
+            target.SetInstanceShaderParameter(Walls, walls);
         }
     }
 

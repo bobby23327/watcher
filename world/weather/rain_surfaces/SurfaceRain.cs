@@ -63,7 +63,7 @@ public partial class SurfaceRain : Node
             exterior |= branch.IsInGroup(ExteriorGroup);
         if (point is IRainBasin basin && _basins.Add(basin)) TrackWater(point);
         if (point is PorchPuddle puddle) puddle.BindRainCover(WeatherSource.Rain);
-        if (!exterior || point is not GeometryInstance3D geometry) return;
+        if (!exterior || point is not GeometryInstance3D geometry || geometry.GetParent() is WindowRockSections) return;
         _receivers.Register(geometry);
         if (geometry is MeshInstance3D mesh) _splashes.Register(mesh);
     }
