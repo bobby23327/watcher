@@ -224,7 +224,7 @@ public partial class MaritimeLight : WorldEnvironment, ISerializationListener
             float strength = SolarContactStrength * Mathf.Clamp(Sun.LightEnergy / OpaqueSunEnergy, 0f, 1f);
             _contactShadows.Publish(Environment.GetRid(), _lastSolarDirection, strength);
         }
-        _aerialPass?.Publish(Environment, Clouds, _atmosphere?.UsesAerialCompositor == true, _wallCarriers.Z);
+        _aerialPass?.Publish(Environment, Clouds, _atmosphere.UsesAerialCompositor, _atmosphere.UsesPhysicalLook, _wallCarriers.Z);
         var shadows = _cloudShadows is { CanCapture: true } ? _cloudShadows.Capture() : default;
         _cloudRenderer.Publish(Clouds, Environment, shadows, beam);
     }

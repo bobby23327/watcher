@@ -3,6 +3,7 @@ render_mode cull_disabled, depth_draw_always, diffuse_burley, specular_schlick_g
 
 #include "res://world/weather/horizon_light.gdshaderinc"
 #include "res://world/weather/atmosphere/maritime_far_sea.gdshaderinc"
+#include "res://world/weather/atmosphere/maritime_visibility.gdshaderinc"
 #include "res://world/weather/sea_sky_reflection.gdshaderinc"
 #include "res://world/voyage/obstacles/surface/voyage_structure_reflection.gdshaderinc"
 #include "res://world/weather/sky_diffuse_irradiance.gdshaderinc"
@@ -1194,7 +1195,23 @@ void fragment() {
 			ALBEDO *= 1.0 - horizon_weight;
 			SPECULAR *= 1.0 - horizon_weight;
 			vec3 horizon = maritime_far_sea_radiance(sightline, world_surface.xz * 0.001, squall, anomaly);
+			if (physical_atmosphere()) horizon = receive_aerial_perspective(horizon, sightline, view_range * 0.001);
 			EMISSION = mix(EMISSION, horizon, horizon_weight);
+		}
+		if (maritime_visibility_profile.w > 0.0 && -VERTEX.z * 0.001 > maritime_native_fog_km) {
+			const float km_per_metre = 0.001;
+			const float minimum_view_depth_m = 0.01;
+			float native_end_km = maritime_native_fog_km * view_range / max(-VERTEX.z, minimum_view_depth_m);
+			vec4 air = maritime_view_air(CAMERA_POSITION_WORLD * km_per_metre, sightline, view_range * km_per_metre, native_end_km);
+			ALBEDO *= air.a;
+			SPECULAR *= air.a;
+			EMISSION = EMISSION * air.a + air.rgb;
+			if (horizon_weight > 0.0) {
+				float veil = horizon_weight * maritime_horizon_veil(CAMERA_POSITION_WORLD * km_per_metre, sightline.y);
+				EMISSION = mix(EMISSION, maritime_visibility_profile.rgb, veil);
+				ALBEDO *= 1.0 - veil;
+				SPECULAR *= 1.0 - veil;
+			}
 		}
 	}
 }

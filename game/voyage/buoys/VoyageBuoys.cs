@@ -72,8 +72,7 @@ internal sealed partial class VoyageBuoys : Node3D
     {
         if (!_enabled || _marks.Count == 0) return;
         double time = _clock.PlaybackSeconds;
-        var air = _weather.Atmosphere.Environment;
-        float fogDensity = air.FogEnabled ? air.FogDensity : 0f;
+        float fogDensity = _weather.Atmosphere.NavigationLightFogPerMetre;
         foreach (var mark in _marks) mark.PresentLight(time, fogDensity);
     }
 

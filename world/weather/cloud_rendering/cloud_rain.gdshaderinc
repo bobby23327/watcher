@@ -60,5 +60,5 @@ vec4 shade_cloud_rain(vec3 eye_km, vec3 ray, vec2 hit) {
 	float sky = wall_sky_transmission(point_km.xz);
 	vec3 radiance = weather_air_path(sky * (ambient + sky * direct), ray, hit.x);
 	radiance += cloud_rain_flash(eye_km, ray, hit.x, point_km);
-	return vec4(radiance, 1.0) * hit.y;
+	return maritime_fog_layer(vec4(radiance, 1.0) * hit.y, eye_km, ray, hit.x);
 }

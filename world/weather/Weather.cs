@@ -461,7 +461,7 @@ public partial class Weather : Node3D, IEnvironmentPlayback
         Rain.SetSolarRainLighting(_cloudShadows, sun, UsesRainSolar && _cloudShadows.CanCapture);
         _air.Illuminate(sun, moon, _weatherBlend, overcast, pathGain, _cloudShadows.SolarCarrierGain, rainRate);
         if (_sea.VoyageOpenWaterEnabled)
-            _air.PublishVoyageSeaGeometry(water, (_sea.GlobalPosition.Y + _sea.TideLevel) * WeatherKilometresPerMetre);
+            _air.PublishVoyageVisibility(water, (_sea.GlobalPosition.Y + _sea.TideLevel) * WeatherKilometresPerMetre, _weatherBlend.X);
         _sea.UpdateScattering(_air.Sun, _air.Environment, _air.Moon);
     }
 

@@ -122,6 +122,12 @@ Forward+ 的主海面把当前波时的前后快照预混到 64×780 的 RGBA32F
 
 ## 回归
 
+可以用正式航行场景在原生 1080p、2× MSAA 下复拍地平线。回放固定剧情天光，捕捉站点高处、海图四侧、角点和 6× 望远镜，并在切到区域阵风后重拍北侧。输出中的晴天与阵风分别校验 18 km 和 8 km 的对比度距离，以及约 112 m 的原生雾范围。
+
+```powershell
+& .\tools\godot.ps1 --rendering-driver d3d12 --resolution 1920x1080 --audio-driver Dummy '--' voyage-replay sea-visibility
+```
+
 | 改动 | 用例 |
 | --- | --- |
 | FFT、风向、快照发布与水线 | 无图形运行 [FftSeaTransformTest](../../tests/FftSeaTransformTest.cs)、[FftSeaWeatherTest](../../tests/FftSeaWeatherTest.cs)、[FftSnapshotFailureTest](../../tests/FftSnapshotFailureTest.cs) 和 [FftForecastReplay](../../tests/FftForecastReplay.cs)。[FftFourCascadeTest](../../tests/FftFourCascadeTest.cs) 检查长浪钟下的不同插值权重、波速与周期接缝。[OceanHillVoyageRestoreTest](../../tests/OceanHillVoyageRestoreTest.cs) 检查浪钟和临时水丘写盘后恢复。Forward+ 运行 [OceanWaterline](../../tests/OceanWaterline.cs) 和 [FftBandAtlasRenderTest](../../tests/FftBandAtlasRenderTest.cs)，核对当前及历史偏移的采样。 |

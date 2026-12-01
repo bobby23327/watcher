@@ -11,6 +11,10 @@ const vec2 MARITIME_SEA_CURVATURE_BLEND_KM = vec2(2.0, 4.0);
 const vec2 MARITIME_SEA_COLOR_BLEND_KM = vec2(6.5, 7.5);
 const float MARITIME_MIN_AIR_EYE_KM = 0.00001;
 
+float maritime_tangent_km(float altitude_km) {
+	return sqrt(max(0.0, altitude_km * (2.0 * MARITIME_SEA_RADIUS_KM + altitude_km)));
+}
+
 bool maritime_sea_hit(vec3 eye_km, vec3 ray, out float distance_km) {
 	distance_km = 0.0;
 	float altitude = eye_km.y - maritime_sea_level_km;
