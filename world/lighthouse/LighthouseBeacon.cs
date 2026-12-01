@@ -28,7 +28,9 @@ public partial class LighthouseBeacon : Node3D, IEnvironmentPlayback
     private const float SpillSkirtWeight = 0.48f;
     private const float DaylightSpillFraction = 0.45f;
     private const float ExteriorFillDaylightCutoff = 0.78f;
+    private const float BeamCullMarginMeters = 0.01f;
     private static readonly StringName DaylightParameter = "daylight";
+    private static readonly StringName HandoffEndParameter = "offshore_handoff_end";
     internal LighthouseSignal Signal { get; private set; } = new();
     [Export]
     public Shader ArcFilamentShader { get; set; }
@@ -75,8 +77,13 @@ public partial class LighthouseBeacon : Node3D, IEnvironmentPlayback
     private ShaderMaterial _apertureMaterial;
     private MarineFog _marineFog;
     private ShaderMaterial _beamMaterial;
+    private Aabb _handoffBounds;
     internal ShaderMaterial BeamScattering => _beamMaterial;
-    internal void SetOffshoreHandoff(bool active) => _beamMaterial.SetShaderParameter("offshore_handoff", active);
+    internal void SetOffshoreHandoff(bool active)
+    {
+        _beamMaterial.SetShaderParameter(HandoffEndParameter, active ? OffshoreBeam.HandoffEndMeters : 0f);
+        _beam.CustomAabb = active ? _handoffBounds : default;
+    }
     private LanternWindowTransmission _window;
     private SpotLight3D _projector;
     private SpotLight3D _lensExit;
@@ -161,6 +168,7 @@ public partial class LighthouseBeacon : Node3D, IEnvironmentPlayback
             throw new InvalidOperationException("The beam envelope must widen from a nonzero lens aperture.");
         var centeredHull = new Transform3D(new Basis(Vector3.Right, Mathf.Pi * 0.5f), Vector3.Forward * (hull.Height * 0.5f));
         _beam.Transform = _projector.Transform * centeredHull;
+        _handoffBounds = GetHandoffBounds(hull);
         _beamMaterial.SetShaderParameter("beam_shape", new Vector3(hull.TopRadius, hull.BottomRadius, hull.Height));
         _beamMaterial.SetShaderParameter("projector_attenuation", _projector.SpotAttenuation);
         _beamMaterial.SetShaderParameter("projector_range", _projector.SpotRange);
@@ -171,6 +179,16 @@ public partial class LighthouseBeacon : Node3D, IEnvironmentPlayback
         _window = new LanternWindowTransmission(GetNode<MeshInstance3D>("../LanternRoom/WindowUprights"),
             _projector, _beamMaterial, hull);
         _window.Update();
+    }
+
+    private static Aabb GetHandoffBounds(CylinderMesh hull)
+    {
+        float run = Mathf.Min(hull.Height, OffshoreBeam.HandoffEndMeters);
+        float slope = (hull.BottomRadius - hull.TopRadius) / hull.Height;
+        float radius = hull.TopRadius + slope * run;
+        // The lens lies at the cylinder's top. The shader moves the far cap toward it.
+        return new Aabb(new Vector3(-radius, hull.Height * 0.5f - run, -radius),
+            new Vector3(radius * 2f, run, radius * 2f)).Grow(BeamCullMarginMeters);
     }
 
     public Error SetWeather(SeaState state)

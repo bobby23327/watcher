@@ -3,8 +3,9 @@ using Godot;
 internal readonly record struct OffshoreBeam(Vector4 Lens, Vector4 Axis, Vector4 Radiance, float SeaLevel,
     Vector3 LanternCenter, float LanternRadius, bool HasLanternGeometry = true)
 {
-    // Match the circumscribed caps in offshore_profile and offshore_trace.
+    // Match the offshore trace's transition in beam_path.gdshaderinc.
     private const float HandoffStartMeters = 100f;
+    internal const float HandoffEndMeters = 240f;
     internal const float ReachMeters = 6500f, PupilRadiusMeters = 0.49f, HaloSlope = 0.145f;
     internal bool Active => Lens.W > 0f;
     internal float TraceStartMeters => HasLanternGeometry ? HandoffStartMeters : 0f;

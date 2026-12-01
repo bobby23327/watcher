@@ -191,6 +191,8 @@ shape = ExtResource("30_rotor")
 unique_name_in_owner = true
 position = Vector3(0,0,-624.96)
 rotation = Vector3(1.5707963,0,0)
+; Keep sorting at the original hull center when the handoff narrows its culling bounds.
+sorting_use_aabb_center = false
 cast_shadow = 0
 gi_mode = 0
 mesh = SubResource("OpticalEnvelope")

@@ -33,6 +33,7 @@ public partial class BeaconReflections : AsyncSceneTest
         var mirror = _pool.GetNode<Camera3D>("PlanarReflection/MirrorCamera");
         Require(Mathf.IsEqualApprox(mirror.Environment.FogSkyAffect, Root.World3D.Environment.FogSkyAffect),
             "An active puddle kept its old sky fog after the weather changed.");
+        await VerifyViewEdge();
         await VerifyImmersion();
         Quit(0);
     }
@@ -53,6 +54,42 @@ public partial class BeaconReflections : AsyncSceneTest
         await Settle();
         Require(_pool.GetNode<SubViewport>("PlanarReflection").RenderTargetUpdateMode == SubViewport.UpdateMode.Disabled,
             "Crossing the receiving plane must disable its capture.");
+    }
+
+    private async Task VerifyViewEdge()
+    {
+        var edge = new Camera3D { Fov = 30f, PhysicsInterpolationMode = Node.PhysicsInterpolationModeEnum.Off };
+        Root.AddChild(edge);
+        var mirror = _pool.GetNode<SubViewport>("PlanarReflection");
+        var eye = new Vector3(0, 1.1f, 0.45f);
+        edge.LookAtFromPosition(eye, eye + Vector3.Forward);
+        edge.MakeCurrent();
+        await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+        Require(mirror.RenderTargetUpdateMode == SubViewport.UpdateMode.Disabled,
+            "The mirror submitted while the whole receiving plane was off-screen.");
+
+        edge.Position = eye with { Y = 0.25f };
+        await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+        Require(!edge.IsPositionInFrustum(_pool.GlobalPosition)
+            && mirror.RenderTargetUpdateMode == SubViewport.UpdateMode.Always,
+            "A pool edge entered the view before its reflection resumed.");
+
+        edge.Position = eye;
+        await VerifyOpeningDraw(mirror);
+        _observer.MakeCurrent();
+        edge.QueueFree();
+        await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+        Require(mirror.RenderTargetUpdateMode == SubViewport.UpdateMode.Always,
+            "The mirror failed to resume for the restored gameplay camera.");
+    }
+
+    private async Task VerifyOpeningDraw(SubViewport mirror)
+    {
+        _pool.BeginOpeningDraw(_observer);
+        await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+        Require(mirror.RenderTargetUpdateMode == SubViewport.UpdateMode.Always,
+            "The off-screen gameplay camera disabled the forced opening reflection.");
+        _pool.EndOpeningDraw();
     }
 
     private void VerifyPool()

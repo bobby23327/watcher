@@ -13,7 +13,7 @@ uniform vec2 marine_air = vec2(0.0);
 uniform float daylight = 0.0;
 uniform float volumetric_reach = 0.0;
 uniform vec3 beam_shape;
-uniform bool offshore_handoff = false;
+uniform float offshore_handoff_end = 0.0;
 uniform sampler3D water_vapor : repeat_enable, filter_linear;
 uniform vec3 wind_phase;
 uniform vec3 noise_scale_per_metre;
@@ -51,9 +51,9 @@ varying vec3 source_direction;
 varying float distance_compensation;
 
 void vertex() {
-	if (offshore_handoff) {
+	if (offshore_handoff_end > 0.0) {
 		float span = beam_shape.z * 0.5 - VERTEX.y;
-		float clipped = min(span, OFFSHORE_HANDOFF_M.y);
+		float clipped = min(span, offshore_handoff_end);
 		float slope = (beam_shape.y - beam_shape.x) / beam_shape.z;
 		VERTEX.xz *= (beam_shape.x + slope*clipped) / (beam_shape.x + slope*span);
 		VERTEX.y = beam_shape.z * 0.5 - clipped;
@@ -108,7 +108,7 @@ vec3 scattering(vec3 point, vec3 world, float forward) {
 	float weather = mix(mix(0.73,1.25,marine_air.x),0.43,marine_air.y);
 	vec3 color = mix(skirt_color.rgb,beam_color.rgb,0.42+0.52*core);
 	float outside = mix(LANTERN_AIR_FRACTION,1.0,smoothstep(GLAZING_TRANSITION_M.x,GLAZING_TRANSITION_M.y,span));
-	if (offshore_handoff) outside *= 1.0 - smoothstep(OFFSHORE_HANDOFF_M.x, OFFSHORE_HANDOFF_M.y, span);
+	if (offshore_handoff_end > 0.0) outside *= 1.0 - smoothstep(OFFSHORE_HANDOFF_M.x, offshore_handoff_end, span);
 	return color * ((0.26+0.74*core)*rim*air*dilution*weather*outside)*local_post_shadow(point,span,radius);
 }
 
@@ -154,7 +154,7 @@ void fragment() {
 		* view_gain(camera_plane-exit_view,ray,outside_native_fog(-middle.z,run));
 	vec2 shadow_fade = projector_range*SHADOW_RANGE_FRACTION;
 	float far_mix = volumetric_reach > 0.0 ? smoothstep(shadow_fade.x,shadow_fade.y,run) : 1.0;
-	if (offshore_handoff && projector_view_fade.y > projector_view_fade.x) {
+	if (offshore_handoff_end > 0.0 && projector_view_fade.y > projector_view_fade.x) {
 		// Carry the launch segment even when the distant viewport omits the native spotlight.
 		float projector_fade = smoothstep(projector_view_fade.x, projector_view_fade.y, length(camera_plane-exit_view));
 		far_mix = max(far_mix, projector_fade);

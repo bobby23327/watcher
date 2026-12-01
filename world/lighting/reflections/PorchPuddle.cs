@@ -4,6 +4,7 @@ using Godot;
 public partial class PorchPuddle : MeshInstance3D, IEnvironmentPlayback, IRainBasin
 {
     private const float CaptureWidthMeters = 2.4f;
+    private const float ViewCullMarginMeters = 0.02f;
     private const float FadeStartMeters = 15.0f;
     private const float MaximumViewDistanceMeters = 18.0f;
     private const int CapturePixels = 256;
@@ -45,6 +46,7 @@ public partial class PorchPuddle : MeshInstance3D, IEnvironmentPlayback, IRainBa
 
     public override void _ExitTree()
     {
+        RenderingServer.FramePreDraw -= DrawReflection;
         _cover?.UnbindPrecipitationCover((ShaderMaterial)MaterialOverride);
         _cover = null;
         RequestReady();
@@ -67,6 +69,7 @@ public partial class PorchPuddle : MeshInstance3D, IEnvironmentPlayback, IRainBa
         _surface.SetShaderParameter("basin_size", _size);
         _surface.SetShaderParameter("fill", _fill);
         _capture = GetNode<PlanarReflection>("PlanarReflection");
+        RenderingServer.FramePreDraw += DrawReflection;
     }
 
     public override void _Process(double delta)
@@ -78,22 +81,35 @@ public partial class PorchPuddle : MeshInstance3D, IEnvironmentPlayback, IRainBa
             _surface.SetShaderParameter("pressure_age", _pressureAge);
         }
         var observer = GetViewport().GetCamera3D();
-        if (_fill <= 0 || !IsVisibleInTree() || !GodotObject.IsInstanceValid(observer))
-        {
+        if (ReflectionWeight(observer) > 0 && RingsInView(observer))
+            AdvanceRings((float)delta * _rate);
+        else
             ClearRings();
-            _capture.Disable(_surface);
-            return;
-        }
-        var distance = observer.GlobalPosition.DistanceTo(GlobalPosition);
-        var weight = 1.0f - Mathf.SmoothStep(FadeStartMeters, MaximumViewDistanceMeters, distance);
-        if (weight <= 0.0f || !InView(observer))
+    }
+
+    private void DrawReflection()
+    {
+        // The gameplay camera can turn after this node processes. Cull against the rendered pose.
+        if (_openingDraw || !IsProcessing() || !CanProcess()) return;
+        var observer = GetViewport().GetCamera3D();
+        float weight = ReflectionWeight(observer);
+        if (weight > 0)
         {
-            ClearRings();
-            _capture.Disable(_surface);
-            return;
+            var pose = GetGlobalTransformInterpolated();
+            if (SurfaceInView(observer, pose))
+            {
+                _capture.UpdatePool(observer, _surface, pose.Origin, CaptureWidthMeters, CapturePixels, weight);
+                return;
+            }
         }
-        AdvanceRings((float)delta * _rate);
-        _capture.UpdatePool(observer, _surface, GlobalPosition, CaptureWidthMeters, CapturePixels, weight);
+        _capture.Disable(_surface);
+    }
+
+    private float ReflectionWeight(Camera3D observer)
+    {
+        if (_fill <= 0 || !IsVisibleInTree() || !GodotObject.IsInstanceValid(observer)) return 0f;
+        float distance = observer.GlobalPosition.DistanceTo(GlobalPosition);
+        return 1.0f - Mathf.SmoothStep(FadeStartMeters, MaximumViewDistanceMeters, distance);
     }
 
     internal void BeginOpeningDraw(Camera3D observer)
@@ -153,10 +169,26 @@ public partial class PorchPuddle : MeshInstance3D, IEnvironmentPlayback, IRainBa
         _surface.SetShaderParameter("strike_count", 0);
     }
 
-    private bool InView(Camera3D observer)
+    private bool RingsInView(Camera3D observer)
     {
-        foreach (var plane in observer.GetFrustum())
-            if (plane.DistanceTo(GlobalPosition) > CaptureWidthMeters * 0.5f) return false;
+        using var planes = (Godot.Collections.Array)observer.GetFrustum();
+        var center = GlobalPosition;
+        foreach (var value in planes)
+            if (value.AsPlane().DistanceTo(center) > CaptureWidthMeters * 0.5f) return false;
+        return true;
+    }
+
+    private bool SurfaceInView(Camera3D observer, Transform3D pose)
+    {
+        var halfX = pose.Basis.X * (_size.X * 0.5f);
+        var halfZ = pose.Basis.Z * (_size.Y * 0.5f);
+        using var planes = (Godot.Collections.Array)observer.GetFrustum();
+        foreach (var value in planes)
+        {
+            var plane = value.AsPlane();
+            float extent = Mathf.Abs(plane.Normal.Dot(halfX)) + Mathf.Abs(plane.Normal.Dot(halfZ));
+            if (plane.DistanceTo(pose.Origin) > extent + ViewCullMarginMeters) return false;
+        }
         return true;
     }
 }
