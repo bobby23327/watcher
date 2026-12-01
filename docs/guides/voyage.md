@@ -17,8 +17,14 @@
 | 手柄操作 | 左摇杆纵轴推拉油门，横轴转舵，`X` 交互，`Y` 操作锚，右肩键操作缆绳。按住左摇杆按键进入驾驶台指针模式，右摇杆选取，`A` 操作。 |
 | 旧双岛航线 | 旧双岛位于主站西南约 1.4 公里。驾驶时按 `B` 或手柄左肩键切换测向目标，选 `LEGACY` 后沿指针前往原双岛的泊位。靠泊后可步行登塔、过桥和登上副岛瞭望坪。 |
 | 首条航线 | 由主岛向南约 1.5 公里到 Kittiwake 岛北岸码头。码头西侧沙岸可游上去，岸上路径通往信号瞭望站。驾驶台无线电测向仪默认指向此航段的目标岛。 |
-| 边界、存档与续玩 | 玩家进入海图外缘前 100 米时可见能量屏障。暂停菜单提供保存与返回最近系缆的安全泊位，关窗会尝试保存。续玩时先准备玩家所在区域，再恢复驾驶、步行或游泳状态。 |
+| 存档与续玩 | 暂停菜单提供保存与返回最近系缆的安全泊位，关窗会尝试保存。续玩时先准备玩家所在区域，再恢复驾驶、步行或游泳状态。 |
 | 环境与剧情时间 | 航程存档保存模拟岛时、环境秒和浪钟。剧情完成造成的时差以可选的剧情时刻及月相保存。旧档缺少该字段时，剧情时间跟随岛时。进行中的剧情锁由事件进度在读档后重建。[剧情时钟](weather-runtime.md#剧情时钟与天光) |
+
+## 海图边界
+
+北海区 16 × 16 公里海图的四条边均有实体碰撞。镜头进入最后 **40 米**时，能量屏障沿靠近镜头的局部渐显。船身或玩家碰到边界时，涟漪从接触处展开。[碰撞与显示](../../game/voyage/VoyageBoundary.cs) · [屏障材质](../../game/voyage/voyage_boundary.gdshader)
+
+驾驶者接管舵位且船体自由航行时，用船体在海图上的实际平面速度预测首先到达的边。距离该边 **120 米**以内可发出一条 `VoyageBoundary` 自语事件。一次接近最多发出一条，船体与四条边的距离都超过 **180 米**后可再次触发，驶向转角只使用最先到达的一边。通用自语事件按类型累计 **90 秒**有效游玩冷却，暂停冻结计时，原点迁移保留计时与接近状态。事件依次轮转 `voyage-boundary.01`、`voyage-boundary.02`、`voyage-boundary.03`，供后续播放订阅，状态保存在当前会话内。[航行触发](../../game/voyage/VoyageRuntime.Remarks.cs) · [自语事件](../../game/narrative/PlayerRemarks.cs)
 
 ## WATCH 航标网
 
@@ -228,6 +234,7 @@ New-Item -ItemType Directory -Force .godot/voyage-export | Out-Null
 & .\tools\godot.ps1 --headless --audio-driver Dummy --fixed-fps 60 --script res://tests/PatrolPauseTest.cs
 & .\tools\godot.ps1 --headless --fixed-fps 60 --script res://tests/WatchVoyageBackupTest.cs '--' --close-pending
 & .\tools\godot.ps1 --headless --fixed-fps 60 --script res://tests/WatchVoyageBackupTest.cs '--' --close-future
+& .\tools\godot.ps1 --headless --fixed-fps 60 --script res://tests/VoyageBoundaryTest.cs
 & .\tools\godot.ps1 --headless --fixed-fps 60 --script res://tests/VoyagePatrol.cs
 & .\tools\godot.ps1 --headless --fixed-fps 60 --script res://tests/WatchPlayerInteractionTest.cs '--' --boarding-only
 & .\tools\godot.ps1 --rendering-driver d3d12 --resolution 640x400 --fixed-fps 24 --script res://tests/VoyagePatrol.cs

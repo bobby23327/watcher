@@ -3,7 +3,7 @@ using System;
 
 internal sealed partial class VoyageBoundary : Node3D
 {
-    internal const float RevealMeters = 100f;
+    internal const float RevealMeters = 40f;
     private const float SegmentHalfWidth = 120f;
     private const float SegmentHeight = 48f;
     private const float WallThickness = 4f;
@@ -15,14 +15,15 @@ internal sealed partial class VoyageBoundary : Node3D
     private readonly BoundarySide[] _sides = new BoundarySide[4];
     private Rect2 _bounds;
 
-    private sealed record BoundarySide(Vector2 Center, Vector2 Normal, float HalfLength,
+    private sealed record BoundarySide(Vector2 Center, Vector2 InwardNormal, float HalfLength,
         MeshInstance3D Visual, ShaderMaterial Material)
     {
         internal ulong ContactTime { get; set; }
         internal float ContactAlong { get; set; }
         internal float ContactHeight { get; set; }
 
-        internal Vector2 Tangent => new(Normal.Y, -Normal.X);
+        internal Vector2 Tangent => new(InwardNormal.Y, -InwardNormal.X);
+        internal float DistanceInside(Vector2 point) => (point - Center).Dot(InwardNormal);
     }
 
     internal void Configure(Rect2 bounds)
@@ -72,15 +73,41 @@ internal sealed partial class VoyageBoundary : Node3D
         ResetPhysicsInterpolation();
     }
 
+    internal float DistanceToClosestSide(Vector2 point)
+    {
+        if (!point.IsFinite()) throw new ArgumentOutOfRangeException(nameof(point));
+        float distance = float.PositiveInfinity;
+        foreach (var side in _sides) distance = Mathf.Min(distance, side.DistanceInside(point));
+        return distance;
+    }
+
+    internal bool TryPredictSideDistance(Vector2 point, Vector2 velocity, out float distance)
+    {
+        if (!point.IsFinite()) throw new ArgumentOutOfRangeException(nameof(point));
+        if (!velocity.IsFinite()) throw new ArgumentOutOfRangeException(nameof(velocity));
+        double earliest = double.PositiveInfinity;
+        distance = 0f;
+        foreach (var side in _sides)
+        {
+            float outwardSpeed = -velocity.Dot(side.InwardNormal);
+            if (outwardSpeed <= 0f) continue;
+            float candidate = side.DistanceInside(point);
+            double seconds = (double)candidate / outwardSpeed;
+            if (seconds >= earliest) continue;
+            earliest = seconds;
+            distance = candidate;
+        }
+        return double.IsFinite(earliest);
+    }
+
     internal void Present(Vector2 observer, float eyeY)
     {
         foreach (var side in _sides)
         {
-            Vector2 difference = observer - side.Center;
-            float distance = difference.Dot(side.Normal);
+            float distance = side.DistanceInside(observer);
             side.Visual.Visible = distance <= RevealMeters;
             if (!side.Visual.Visible) continue;
-            float along = difference.Dot(side.Tangent);
+            float along = (observer - side.Center).Dot(side.Tangent);
             float endpoint = side.HalfLength - SegmentHalfWidth;
             float alongSegment = Mathf.Clamp(along, -endpoint, endpoint);
             side.Visual.Position = new(alongSegment, eyeY, MinEntityClearance);
@@ -97,10 +124,9 @@ internal sealed partial class VoyageBoundary : Node3D
         ulong now = Time.GetTicksMsec();
         foreach (var side in _sides)
         {
-            Vector2 offset = point - side.Center;
-            if (offset.Dot(side.Normal) > reach || toward.Dot(side.Normal) >= 0f) continue;
+            if (side.DistanceInside(point) > reach || toward.Dot(side.InwardNormal) >= 0f) continue;
             if (side.ContactTime != 0 && SecondsSince(now, side.ContactTime) < ContactPulseCooldown) continue;
-            side.ContactAlong = offset.Dot(side.Tangent);
+            side.ContactAlong = (point - side.Center).Dot(side.Tangent);
             side.ContactHeight = height;
             side.ContactTime = now;
         }
