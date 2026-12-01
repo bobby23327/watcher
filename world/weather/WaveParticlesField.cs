@@ -25,6 +25,7 @@ public partial class WaveParticlesField : RefCounted
     private readonly record struct BreakerFrame(double Seconds, float Tide, float Forcing, Vector2 Heading);
     private BreakerFrame _earlierBreak, _laterBreak, _preparedBreak;
     private ShoreBreakerChart _publishedChart;
+    internal float PublishedHeightBound { get; private set; }
 
     public WaveParticlesField()
     {
@@ -174,6 +175,9 @@ public partial class WaveParticlesField : RefCounted
 
     public void Upload()
     {
+        PublishedHeightBound = 0;
+        for (int i = 0; i < _previous.Length; i++)
+            PublishedHeightBound = Mathf.Max(PublishedHeightBound, Mathf.Max(Mathf.Abs(_previous[i]), Mathf.Abs(_next[i])));
         int layerBytes = _previous.Length * sizeof(float);
         _uploadPixels ??= new byte[2 * layerBytes];
         Buffer.BlockCopy(_previous, 0, _uploadPixels, 0, layerBytes);

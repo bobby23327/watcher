@@ -29,9 +29,11 @@ internal sealed class ShoreBackwashField : IDisposable
     private float _lastSample = float.NaN, _lastClock = float.NaN;
     private bool _hasWater;
     private int _observed;
+    private float _previousHeight, _nextHeight;
 
     private Vector4 Grid { get; }
     internal float Blend { get; private set; }
+    internal float PublishedUpperHeight => Mathf.Max(_previousHeight, _nextHeight);
     internal int SamplingSites => _sites.Length;
     internal Vector2 SamplingPosition(int site) => _sites[site].Point;
 
@@ -132,6 +134,8 @@ internal sealed class ShoreBackwashField : IDisposable
     {
         var data = MemoryMarshal.Cast<byte, Half>(_pixels);
         _hasWater = false;
+        _previousHeight = _nextHeight;
+        _nextHeight = 0;
         for (int i = 0; i < _sites.Length; i++)
         {
             ref readonly var site = ref _sites[i];
@@ -141,6 +145,7 @@ internal sealed class ShoreBackwashField : IDisposable
             var wet = Reservoir(i, elapsed, _incidentColumn[i]);
             data[p + 2] = (Half)(wet.X * wet.Y);
             data[p + 3] = (Half)wet.Y;
+            if (data[p + 3] > (Half)0) _nextHeight = Mathf.Max(_nextHeight, (float)data[p + 2] / (float)data[p + 3]);
             _hasWater |= _depth[i] > 0f || (float)data[p + 1] > 0f;
         }
     }
@@ -198,6 +203,7 @@ internal sealed class ShoreBackwashField : IDisposable
         Blend = 0;
         if (!_hasWater) return;
         _hasWater = false;
+        _previousHeight = _nextHeight = 0;
         Array.Clear(_depth);
         Array.Clear(_pixels);
         _upload.SetData(_size.X, _size.Y, false, Image.Format.Rgbah, _pixels);

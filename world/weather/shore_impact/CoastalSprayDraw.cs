@@ -20,6 +20,7 @@ internal sealed class CoastalSprayDraw : IDisposable
     private readonly ShaderMaterial _spray;
     private ShaderMaterial _offscreen, _mistContact;
     private readonly CoastalSprayDrawIndirect _indirect;
+    private readonly CoastalSprayDrawFixed _fixed;
     private readonly CoastalSurgeCrests _crests;
     private readonly CoastalImpactDroplets _droplets;
     private readonly Mesh _cutout;
@@ -28,6 +29,7 @@ internal sealed class CoastalSprayDraw : IDisposable
     private float _seaRise = float.NaN;
     private bool _froxelMist, _hasFrame;
     private float _clock, _activity, _tide;
+    private CoastalSprayEnvelope _envelope;
     private Vector4 _nativeObserver;
     private RockWaterlineField _rock;
 
@@ -42,6 +44,7 @@ internal sealed class CoastalSprayDraw : IDisposable
         // D3D12 4.7.2 can lose its device when Forward+ submits an indexed indirect MultiMesh.
         if (!RenderingServer.GetCurrentRenderingDriverName().Equals("d3d12", StringComparison.OrdinalIgnoreCase))
             _indirect = new CoastalSprayDrawIndirect(history, owner, _cutout, FlightBounds);
+        else _fixed = new CoastalSprayDrawFixed(owner, _cutout, FlightBounds);
         owner.CustomAabb = FlightBounds;
         owner.MaterialOverride = _spray;
         _crests = new CoastalSurgeCrests(owner, _spray, history);
@@ -217,17 +220,17 @@ internal sealed class CoastalSprayDraw : IDisposable
     {
         if (_froxelMist == enabled) return;
         _froxelMist = enabled;
-        if (_indirect == null) _owner.Multimesh = CoastalSprayDrawCells.Build(cells, _cutout, FlightBounds, includeMist: !enabled);
+        _fixed?.Rebuild(cells, includeMist: !enabled);
     }
 
     public void Rebuild(CoastalImpactCell[] cells)
     {
         _crests.Rebuild(cells);
         if (_indirect != null) _indirect.Rebuild(cells);
-        else _owner.Multimesh = CoastalSprayDrawCells.Build(cells, _cutout, FlightBounds, includeMist: !_froxelMist);
+        else _fixed.Rebuild(cells, includeMist: !_froxelMist);
     }
 
-    public void Advance(float clock, Vector2 windMps, float activity, float tide)
+    public void Advance(float clock, Vector2 windMps, float activity, float tide, CoastalSprayEnvelope? envelope = null)
     {
         if (!float.IsFinite(clock) || !windMps.IsFinite() || !(activity >= 0 && activity <= 1))
             throw new ArgumentOutOfRangeException(nameof(clock), "Invalid coastal spray forcing.");
@@ -242,6 +245,7 @@ internal sealed class CoastalSprayDraw : IDisposable
             _coast = coast;
         }
         (_clock, _activity, _tide) = (clock, activity, tide);
+        _envelope = envelope ?? new(float.PositiveInfinity, 0, 0, 0);
         _hasFrame = true;
     }
 
@@ -264,6 +268,7 @@ internal sealed class CoastalSprayDraw : IDisposable
             SetInput(NativeObserver, native);
         }
         _indirect?.Advance(_clock, _activity, eye, includeMist: !_froxelMist, _tide);
+        _fixed?.Prepare(_activity, _envelope);
         _crests.Advance(_clock, observer == null ? 0 : _activity, eye, _tide, _owner.Layers, displaySeconds);
         _droplets.PrepareView(eye, _crests.Visible ? _activity : 0, _owner.Layers);
     }
@@ -316,5 +321,6 @@ internal sealed class CoastalSprayDraw : IDisposable
         _droplets.Dispose();
         _crests.Dispose();
         _indirect?.Dispose();
+        _fixed?.Dispose();
     }
 }

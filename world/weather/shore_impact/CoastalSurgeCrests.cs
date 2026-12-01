@@ -13,6 +13,8 @@ internal sealed class CoastalSurgeCrests : IDisposable
     private const int SelectedInstanceBase = CoastalSprayDrawCells.SheetCount * CoastalImpactGpu.SpraySlots + CoastalImpactGpu.SpraySlots;
     private readonly MultiMeshInstance3D _draw;
     private readonly CoastalCrestSelection _selection;
+    private readonly int[] _drawSlots = new int[CoastalCrestSelection.Capacity];
+    private int _slotCount;
     private bool _hasRocks;
     internal Texture2D Selection => _selection.Texture;
     internal bool Visible => _draw.Visible;
@@ -28,17 +30,8 @@ internal sealed class CoastalSurgeCrests : IDisposable
         owner.AddChild(_draw);
     }
 
-    private static MultiMesh CreateBatch(Aabb bounds)
-    {
-        var batch = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, UseCustomData = true,
-            CustomAabb = bounds, Mesh = BuildMesh(), InstanceCount = CoastalCrestSelection.Capacity };
-        for (int slot = 0; slot < batch.InstanceCount; slot++)
-        {
-            batch.SetInstanceTransform(slot, Transform3D.Identity);
-            batch.SetInstanceCustomData(slot, new Color(0, 0, SelectedInstanceBase + slot, 0));
-        }
-        return batch;
-    }
+    private static MultiMesh CreateBatch(Aabb bounds) => new() { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D,
+        UseCustomData = true, CustomAabb = bounds, Mesh = BuildMesh() };
 
     private static ArrayMesh BuildMesh()
     {
@@ -88,8 +81,28 @@ internal sealed class CoastalSurgeCrests : IDisposable
         if (_draw.Layers != layers) _draw.Layers = layers;
         bool visible = activity > 0 && _hasRocks;
         if (_draw.Visible != visible) _draw.Visible = visible;
-        if (visible) _selection.Select(eye, clock, tide, displaySeconds);
-        else Suspend();
+        if (!visible) { Suspend(); return; }
+        _selection.Select(eye, clock, tide, displaySeconds);
+        UpdateDrawSlots(new(eye.X, eye.Z));
+    }
+
+    private void UpdateDrawSlots(Vector2 eye)
+    {
+        Span<int> potential = stackalloc int[CoastalCrestSelection.Capacity];
+        int count = _selection.CopyPotentialSlots(eye, potential);
+        potential = potential[..count];
+        if (potential.SequenceEqual(_drawSlots.AsSpan(0, _slotCount))) return;
+        potential.CopyTo(_drawSlots);
+        _slotCount = count;
+        var batch = _draw.Multimesh;
+        int visible = batch.VisibleInstanceCount;
+        batch.InstanceCount = count;
+        if (visible >= 0) batch.VisibleInstanceCount = Math.Min(visible, count);
+        for (int i = 0; i < count; i++)
+        {
+            batch.SetInstanceTransform(i, Transform3D.Identity);
+            batch.SetInstanceCustomData(i, new Color(0, 0, SelectedInstanceBase + _drawSlots[i], 0));
+        }
     }
 
     internal void Suspend() => _selection.Suspend();

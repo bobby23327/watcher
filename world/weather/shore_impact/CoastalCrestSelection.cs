@@ -11,11 +11,14 @@ internal sealed class CoastalCrestSelection : IDisposable
     private const int SlotsPerBucket = 2 * CrestsPerBucket, WorkgroupWidth = 32;
     private const double HandoffSeconds = 0.20, MaximumHandoffStep = 0.25;
     private const float DisjointViewDistanceM = BucketMeters * (ViewBuckets - 1);
+    // The selection kernel rejects launches beyond WATER_BODY_RANGE_M.y. Allow for transform rounding at the boundary.
+    private const float MaximumHorizontalRangeM = 64.01f;
     internal const int Capacity = ViewBuckets * ViewBuckets * SlotsPerBucket;
     private readonly RenderingDevice _device = RenderingServer.GetRenderingDevice();
     private readonly RDShaderFile _source = GD.Load<RDShaderFile>("res://world/weather/shore_impact/select_coastal_crests.glsl")
         ?? throw new InvalidOperationException("Missing coastal water body selection kernel.");
     private readonly Texture2Drd _history;
+    private readonly Rect2?[] _rockBounds = new Rect2?[CoastBuckets * CoastBuckets];
     private View? _lastView;
     internal Texture2Drd Texture { get; } = new();
     private Rid _shader, _kernel, _cells, _set, _image;
@@ -51,7 +54,13 @@ internal sealed class CoastalCrestSelection : IDisposable
         for (int bin = 0; bin < CoastBuckets * CoastBuckets; bin++)
         {
             int start = data.Count;
-            foreach (var c in bins[bin]) data.Add(new(c.Position.X, c.Position.Y, c.Outward.X, c.Outward.Y));
+            Rect2? bounds = null;
+            foreach (var cell in bins[bin])
+            {
+                data.Add(new(cell.Position.X, cell.Position.Y, cell.Outward.X, cell.Outward.Y));
+                bounds = bounds?.Expand(cell.Position) ?? new Rect2(cell.Position, Vector2.Zero);
+            }
+            _rockBounds[bin] = bounds;
             data[bin] = new(start, data.Count - start, 0, 0);
         }
         var bytes = MemoryMarshal.AsBytes(CollectionsMarshal.AsSpan(data)).ToArray();
@@ -60,10 +69,33 @@ internal sealed class CoastalCrestSelection : IDisposable
 
     private static int Bucket(Vector2 point)
     {
-        var bin = (Vector2I)((point + Vector2.One * (CoastalImpactGpu.Side / 2f)) / BucketMeters).Floor();
-        if (bin.X < 0 || bin.Y < 0 || bin.X >= CoastBuckets || bin.Y >= CoastBuckets)
+        var bin = BucketFor(point);
+        if (!InField(bin))
             throw new ArgumentOutOfRangeException(nameof(point), point, "Rock outside the coastal history field.");
         return bin.Y * CoastBuckets + bin.X;
+    }
+
+    private static Vector2I BucketFor(Vector2 point) =>
+        (Vector2I)((point + Vector2.One * (CoastalImpactGpu.Side / 2f)) / BucketMeters).Floor();
+
+    private static bool InField(Vector2I bin) => bin.X >= 0 && bin.X < CoastBuckets && bin.Y >= 0 && bin.Y < CoastBuckets;
+
+    internal int CopyPotentialSlots(Vector2 eye, Span<int> slots)
+    {
+        var viewCenter = BucketFor(eye);
+        const int radius = ViewBuckets / 2;
+        const float rangeSquared = MaximumHorizontalRangeM * MaximumHorizontalRangeM;
+        int count = 0;
+        for (int y = viewCenter.Y - radius; y <= viewCenter.Y + radius; y++)
+        for (int x = viewCenter.X - radius; x <= viewCenter.X + radius; x++)
+        {
+            if (!InField(new(x, y))) continue;
+            int index = y * CoastBuckets + x;
+            if (_rockBounds[index] is not Rect2 bounds || eye.DistanceSquaredTo(eye.Clamp(bounds.Position, bounds.End)) > rangeSquared)
+                continue;
+            for (int slot = 0; slot < SlotsPerBucket; slot++) slots[count++] = index * SlotsPerBucket + slot;
+        }
+        return count;
     }
 
     private void Bind(byte[] data)
