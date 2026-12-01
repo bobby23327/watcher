@@ -6,6 +6,8 @@
 [ext_resource type="PackedScene" path="res://world/harbour/fuel_drum.tscn" id="4"]
 [ext_resource type="PackedScene" path="res://world/harbour/freight_case.tscn" id="5"]
 [ext_resource type="Script" path="res://world/harbour/Station.cs" id="6"]
+[ext_resource type="PackedScene" path="res://world/harbour/shadows/powerhouse_shadows.scn" id="powerhouse_shadows"]
+[ext_resource type="PackedScene" path="res://world/harbour/shadows/service_yard_shadows.scn" id="yard_shadows"]
 
 [sub_resource type="Gradient" id="VaporDensity"]
 offsets = PackedFloat32Array(0, 0.42, 1)
@@ -52,6 +54,10 @@ size = Vector3(6.08, 2.76, 4.34)
 
 [node name="DieselStation" type="Node3D"]
 script = ExtResource("6")
+
+[node name="PowerhouseShadows" parent="." instance=ExtResource("powerhouse_shadows")]
+
+[node name="ServiceYardShadows" parent="." instance=ExtResource("yard_shadows")]
 
 [node name="Powerhouse" parent="." groups=["sea_reflection_occluder"] instance=ExtResource("1")]
 
