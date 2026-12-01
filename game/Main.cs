@@ -197,11 +197,10 @@ public partial class Main : IslandVisit
 
     private void ApplySession(Session next, Session previous)
     {
-        if (next == Session.Patrol) Player.ReconcileInteractionInput();
         _session = next;
         SetPhysicsProcess(next == Session.ReturningToBerth);
         _breakPanel.Visible = next == Session.PauseMenu;
-        ApplyPatrolActivity();
+        if (previous != Session.CapturingPause || next != Session.PauseMenu) ApplyPatrolActivity();
         SyncWorldPause();
         ApplyMouseMode();
         SyncPresentation();
@@ -244,7 +243,9 @@ public partial class Main : IslandVisit
     private void SuspendForFocusLoss()
     {
         _mouseCaptureSuspended = true;
-        if (DebugFlightActive && !_debugPanelOpen)
+        if (_session == Session.CapturingPause)
+            FailPauseCapture("The window lost focus while waiting for the pause frame.");
+        else if (DebugFlightActive && !_debugPanelOpen)
             OpenDebugConsole();
         else if (_session == Session.Patrol && !HasDebugControl)
             SetSession(Session.WindowUnfocused);
@@ -291,7 +292,6 @@ public partial class Main : IslandVisit
         if (_session == Session.CapturingPause)
         {
             if (key != Key.Escape) return false;
-            Player.CancelInteractions();
             SetSession(Session.Patrol);
             return true;
         }

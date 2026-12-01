@@ -69,6 +69,7 @@ public partial class WatchHarbourPassage : WatchStartupTest
             $"E from {departure} left feet {Player.GlobalPosition}, berth {Game.Voyage.Chart.HomeBerth.Land}, deck {Boat.DeckExit.GlobalPosition}, " +
             $"clearance {Player.HasStandingRoom(Boat.DeckExit.GlobalPosition)}, hint '{hint.Text}'.");
         await Tap(Use);
+        await FinishBoatTransfer();
         Require(Player.Piloting, "E from deck failed to engage the helm.");
         await Tap(Tie);
         Require(Boat.Mooring == BoatMooring.Free, "T failed to release the harbour lines.");
@@ -128,6 +129,7 @@ public partial class WatchHarbourPassage : WatchStartupTest
         Require(Boat.Mooring == BoatMooring.Tied, $"Returning T missed the mooring from {Boat.GlobalPosition}.");
         await Tap(Use);
         Require(!Player.Piloting, "Returning E failed to leave the helm.");
+        await FinishBoatTransfer();
         var land = Game.Voyage.Chart.HomeBerth.Land;
         await AimAt(land);
         var toDock = Xz(land - Player.GlobalPosition).Normalized();

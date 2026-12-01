@@ -10,7 +10,7 @@ import sys
 PROTOTYPE = Path(__file__).resolve().parents[1]
 ROOT = PROTOTYPE.parents[1]
 sys.path.insert(0, str(ROOT / "world/weather/gulls/authoring"))
-from gull_mesh import Glb, add, cross, dot, mix, pigment, scale, smooth, sub, unit
+from gull_mesh import Glb, Mesh, add, cross, dot, mix, pigment, scale, smooth, sub, unit
 
 
 MODELS = PROTOTYPE / "models"
@@ -27,6 +27,12 @@ BOOT_TREAD_HEIGHT = .049
 FINISH_BLEND = .006
 CUFF_TRIM_START = -.065
 HARDWARE_MAX_SPAN = .025
+COLLAR_FACING_HALF_WIDTH = .158
+COLLAR_FACING_BOTTOM = 1.408
+COLLAR_FACING_TOP = 1.411
+COLLAR_FACING_SPANS = 22
+CAPE_FACE_INSET = .0002
+JACKET_FACING_OVERLAP = .006
 
 
 def finish(hex_color, roughness, metal=0):
@@ -309,13 +315,68 @@ def is_hardware(group, points):
     return max(max(axis) - min(axis) for axis in coordinates) < HARDWARE_MAX_SPAN
 
 
+def component_triangles(points, indices, group):
+    members = set(group)
+    return [(points[a], points[b], points[c]) for (a,), (b,), (c,) in zip(indices[::3], indices[1::3], indices[2::3])
+            if a in members]
+
+
+def front_cloth_depth(triangles, x, y):
+    depths = []
+    for a, b, c in triangles:
+        if x < min(a[0], b[0], c[0]) or x > max(a[0], b[0], c[0]):
+            continue
+        if y < min(a[1], b[1], c[1]) or y > max(a[1], b[1], c[1]):
+            continue
+        u, v = sub(b, a), sub(c, a)
+        determinant = u[0]*v[1] - u[1]*v[0]
+        if abs(determinant) < 1e-10:
+            continue
+        dx, dy = x-a[0], y-a[1]
+        s = (dx*v[1] - dy*v[0]) / determinant
+        t = (u[0]*dy - u[1]*dx) / determinant
+        if s >= 0 and t >= 0 and s+t <= 1:
+            depths.append(a[2] + s*u[2] + t*v[2])
+    if not depths:
+        raise ValueError(f"Collar facing misses the garment at x={x:.4f}, y={y:.4f}")
+    return min(depths)
+
+
+def collar_facing_ring(mesh, x, cape, jacket):
+    bottom, top = COLLAR_FACING_BOTTOM, COLLAR_FACING_TOP
+    stations = ((bottom, cape, CAPE_FACE_INSET), (bottom, jacket, JACKET_FACING_OVERLAP),
+                (top, jacket, JACKET_FACING_OVERLAP), (top, cape, CAPE_FACE_INSET))
+    points = [(x, height, front_cloth_depth(shell, x, height) + inset) for height, shell, inset in stations]
+    if points[0][2] >= points[1][2] or points[3][2] >= points[2][2]:
+        raise ValueError(f"Collar facing has no depth at x={x:.4f}")
+    return [mesh.vertex(point, YOKE[:3], {"Chest": 1}) for point in points]
+
+
+def collar_facing(rig, points, indices, groups):
+    cape = component_triangles(points, indices, groups["cape"])
+    jacket = component_triangles(points, indices, groups["torso"])
+    mesh = Mesh([("Chest", None, rig.pivots["Chest"])])
+    # The cape and jacket both follow the chest around the collar. A facing under their visible edges keeps them overlapped.
+    previous = collar_facing_ring(mesh, -COLLAR_FACING_HALF_WIDTH, cape, jacket)
+    mesh.quad(*previous, (-1, 0, 0))
+    for span in range(1, COLLAR_FACING_SPANS + 1):
+        x = COLLAR_FACING_HALF_WIDTH * (2 * span / COLLAR_FACING_SPANS - 1)
+        ring = collar_facing_ring(mesh, x, cape, jacket)
+        mesh.bridge(previous, ring)
+        previous = ring
+    mesh.quad(*previous, (1, 0, 0))
+    return mesh
+
+
 def uniform_fit(rig, arms):
     points, normals, indices = SourceGlb(MODELS / "batch/keeper_uniform.glb").geometry()
     points = [face_forward(point, BODY_DEPTH_OFFSET) for point in points]
     normals = [face_forward(normal) for normal in normals]
     result, skin, paint = list(points), [None] * len(points), [None] * len(points)
-    for group in local_groups(points, indices):
+    largest_components = {}
+    for group in sorted(local_groups(points, indices), key=len, reverse=True):
         kind, sleeve = component_fit(group, points, arms)
+        largest_components.setdefault(kind, group)
         hardware = kind == "torso" and is_hardware(group, points)
         for i in group:
             p = points[i]
@@ -323,6 +384,14 @@ def uniform_fit(rig, arms):
             result[i], normals[i], skin[i] = fit_uniform_vertex(p, normals[i], kind, arm)
             cuff = sleeve is not None and sleeve.source_local(p)[1] > CUFF_TRIM_START
             paint[i] = uniform_finish(p, kind, cuff, hardware)
+    facing = collar_facing(rig, result, indices, largest_components)
+    first_facing_vertex = len(result)
+    result.extend(facing.positions)
+    normals.extend(facing.normals(facing.positions))
+    indices.extend((first_facing_vertex + i,) for i in facing.indices)
+    skin.extend([{"Chest": 1}] * len(facing.positions))
+    points.extend(facing.positions)
+    paint.extend([YOKE] * len(facing.positions))
     rig.mesh("Uniform", result, normals, indices, skin, 0, points, paint)
 
 

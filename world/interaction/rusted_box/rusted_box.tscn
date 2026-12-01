@@ -1,0 +1,79 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://world/interaction/rusted_box/RustedBox.cs" id="box"]
+[ext_resource type="PackedScene" path="res://world/interaction/rusted_box/rusted_locker.glb" id="locker"]
+[ext_resource type="AudioStream" path="res://game/storm_interaction/hinge.wav" id="creak"]
+[ext_resource type="AudioStream" path="res://game/storm_interaction/strike.wav" id="snap"]
+[ext_resource type="PackedScene" path="res://game/keeper/items/salvage/spare_valve.tscn" id="valve"]
+[ext_resource type="PackedScene" path="res://game/keeper/items/salvage/fuse_box.tscn" id="fuses"]
+[ext_resource type="PackedScene" path="res://game/keeper/items/salvage/spanner.tscn" id="spanner"]
+[ext_resource type="PackedScene" path="res://game/keeper/items/salvage/biscuit_tin.tscn" id="tin"]
+
+[sub_resource type="BoxShape3D" id="tray"]
+size = Vector3(0.70, 0.62, 0.42)
+
+[sub_resource type="BoxShape3D" id="long_wall"]
+size = Vector3(0.70, 0.26, 0.022)
+
+[sub_resource type="BoxShape3D" id="end_wall"]
+size = Vector3(0.022, 0.26, 0.376)
+
+[sub_resource type="BoxShape3D" id="lid"]
+size = Vector3(0.72, 0.044, 0.44)
+
+[node name="RustedBox" type="StaticBody3D"]
+script = ExtResource("box")
+Creak = ExtResource("creak")
+Snap = ExtResource("snap")
+
+[node name="Model" parent="." instance=ExtResource("locker")]
+
+[node name="Lid" parent="Model" index="1" groups=["rain_moving_occluder"]]
+
+[node name="LidBarrier" type="AnimatableBody3D" parent="Model/Lid"]
+sync_to_physics = false
+
+[node name="Shape" type="CollisionShape3D" parent="Model/Lid/LidBarrier"]
+position = Vector3(0, 0.022, -0.21)
+shape = SubResource("lid")
+
+[node name="Tray" type="CollisionShape3D" parent="."]
+position = Vector3(0, 0.31, 0)
+shape = SubResource("tray")
+
+[node name="FrontWall" type="CollisionShape3D" parent="."]
+position = Vector3(0, 0.75, -0.199)
+shape = SubResource("long_wall")
+
+[node name="RearWall" type="CollisionShape3D" parent="."]
+position = Vector3(0, 0.75, 0.199)
+shape = SubResource("long_wall")
+
+[node name="LeftWall" type="CollisionShape3D" parent="."]
+position = Vector3(-0.339, 0.75, 0)
+shape = SubResource("end_wall")
+
+[node name="RightWall" type="CollisionShape3D" parent="."]
+position = Vector3(0.339, 0.75, 0)
+shape = SubResource("end_wall")
+
+[node name="Wedge" type="Marker3D" parent="."]
+position = Vector3(0, 0.872, -0.222)
+
+[node name="Contents" type="Node3D" parent="."]
+
+[node name="SpareValve" parent="Contents" instance=ExtResource("valve")]
+position = Vector3(-0.22, 0.695, -0.02)
+
+[node name="FuseBox" parent="Contents" instance=ExtResource("fuses")]
+position = Vector3(-0.07, 0.656, 0.03)
+rotation = Vector3(0, 0.18, 0)
+
+[node name="Spanner" parent="Contents" instance=ExtResource("spanner")]
+position = Vector3(0.07, 0.626, 0.09)
+rotation = Vector3(1.5707963, 0, 0.12)
+
+[node name="BiscuitTin" parent="Contents" instance=ExtResource("tin")]
+position = Vector3(0.21, 0.74, -0.02)
+
+[editable path="Model"]

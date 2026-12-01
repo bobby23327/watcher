@@ -90,13 +90,13 @@ vec3 filtered_fft_optics(vec2 parcel, OffshoreFftFootprint footprint, float view
 	vec4 resolved = resolved_optical_slopes(footprint.squared_m * slope_wavenumber * slope_wavenumber);
 	// The atlas already contains the authored amplitude; only use the contribution as an on/off mask for texture reads.
 	vec4 weight = amplitude * resolved * sign(fft_band_contributions) * frequency;
-	float t = fft_snapshot_blend(wave_clock);
+	float blend = fft_snapshot_timing.x;
 	vec2 slope = vec2(0.0);
-	if (weight.x > 0.0) slope += weight.x * offshore_fft_slope(parcel, FFT_DOMAIN_M.x, 0.0, t);
+	if (weight.x > 0.0) slope += weight.x * offshore_fft_slope(parcel, FFT_DOMAIN_M.x, 0.0, blend);
 	vec2 wind_parcel = parcel * frequency.y;
-	if (weight.y > 0.0) slope += weight.y * offshore_fft_slope(wind_parcel, FFT_DOMAIN_M.y, FFT_TILE_ROWS, t);
-	if (weight.z > 0.0) slope += weight.z * offshore_fft_slope(wind_parcel, fft_detail_scale_m.x, 2.0 * FFT_TILE_ROWS, t);
-	if (weight.w > 0.0) slope += weight.w * offshore_fft_slope(wind_parcel, fft_detail_scale_m.y, 3.0 * FFT_TILE_ROWS, t);
+	if (weight.y > 0.0) slope += weight.y * offshore_fft_slope(wind_parcel, FFT_DOMAIN_M.y, FFT_TILE_ROWS, blend);
+	if (weight.z > 0.0) slope += weight.z * offshore_fft_slope(wind_parcel, fft_detail_scale_m.x, 2.0 * FFT_TILE_ROWS, blend);
+	if (weight.w > 0.0) slope += weight.w * offshore_fft_slope(wind_parcel, fft_detail_scale_m.y, 3.0 * FFT_TILE_ROWS, blend);
 	vec4 rms_slope = amplitude * fft_band_contributions * slope_wavenumber;
 	float variance = dot(rms_slope * rms_slope, 1.0 - resolved * resolved);
 	return vec3(slope, variance);

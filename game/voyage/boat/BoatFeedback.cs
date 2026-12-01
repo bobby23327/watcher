@@ -172,13 +172,7 @@ public partial class BoatFeedback : Node3D
 
     internal KeeperHandContact HelmContact(KeeperHand hand)
     {
-        if (hand == KeeperHand.Right)
-        {
-            var lever = _throttle.Contact(hand);
-            // Roll around the long axis of the rubber grip so the wrist follows the forearm at either end of travel.
-            var palmAtLever = lever.WorldPalm.RotatedLocal(Vector3.Left, Mathf.DegToRad(17f));
-            return lever with { WorldPalm = palmAtLever };
-        }
+        if (hand == KeeperHand.Right) return _throttle.Contact(hand);
         var pose = _wheel.GetGlobalTransformInterpolated();
         var radial = (pose.Basis * PortRimGrip).Normalized();
         var aft = pose.Basis.Z.Normalized();

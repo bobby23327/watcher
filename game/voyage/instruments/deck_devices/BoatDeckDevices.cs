@@ -22,6 +22,7 @@ public partial class BoatDeckDevices : Node3D
     internal Marker3D BowPerch { get; private set; }
     internal Marker3D AimGrip { get; private set; }
     internal Marker3D HornGrip => _horn.Grip;
+    internal OmniLight3D BowFill => _bowFill;
     internal bool Powered => _searchlight.Visible;
     internal Vector2 Aim => new(_yaw.Angle, _pitch.Angle);
 

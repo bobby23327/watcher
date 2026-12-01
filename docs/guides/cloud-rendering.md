@@ -9,6 +9,10 @@
 | 关联专题 | [天气过程与采样](weather-runtime.md) · [海面、海岸与潮池](coast.md) · [灯塔与体积光](lighting.md) |
 | 任务与决策索引 | [天气任务](../tasks/index/weather.md) · [历史渲染回归](../tasks/visual-regression-2026-11-25.md) · [昼夜升级配置](../tasks/daylight-upgrade.md) |
 
+## 统一雨场实验
+
+启用 `rain-upgrade=field` 后，现有 `PostSky` 计算在 70–110 m 与雨雾体交接，并在 1 km 内采用至多四个区间样本。更远雨幕也从同一场取得消光。雨贡献按深度与云体排序。紧凑历史编码额外标记含雨的积分终点，解析时用各 MSAA 样本自身的场景深度筛选。海面方向图读取相同的天气参数。有动态局地覆盖时，方向图采用已有的整图更新。 [雨幕积分](../../world/weather/cloud_rendering/cloud_rain.gdshaderinc) · [历史编码](../../world/weather/cloud_rendering/cloud_history.gdshaderinc) · [雨场验收记录](../tasks/rain-field-upgrade.md)
+
 ## 普通云带、碎云与卷云
 
 - **时域重投影与紧凑历史**：Forward+ 在 `PostSky` 用半宽、半高计算网格积分云和远雨，以 2×2 相位分帧更新。历史按相机变换、主云带平流或对流中心位移重投影，落回同一历史纹素时复用深度；遮挡变化与天气跳变触发重采样，整帧重追在同一计算管线中按视图常量改用连续像素，减少首次驱动编译。支持紧凑格式的设备将云深度、遮挡深度及三位云体类型/龄期写入同一张 `R32_UINT` 纹理（保留双方 FP16 位模式），云隙光用 `R16_SFLOAT`（平面倒影相机关闭云隙光并绑定 1×1 占位纹理），HDR 颜色与不透明度用 `RGBA16F`；缺少紧凑格式时退回 `RGBA16F` 几何纹理。每个视图按历史读写相位复用提交绑定，仅在尺寸、附件、视图类型变化或设备缓存失效时重建。[天空入口](../../world/weather/sky.gdshader) · [时域合成器](../../world/weather/cloud_rendering/CloudRenderEffect.cs) · [历史编码](../../world/weather/cloud_rendering/cloud_history.gdshaderinc) · [资源分配](../../world/weather/cloud_rendering/CloudRenderGpu.cs) · [生命周期与分配对照](../tasks/perf-render-nov26.md)
@@ -33,7 +37,7 @@
 ## 乳状云
 
 - **云囊场生成**：使用独立 512 × 512 HDR 子视口生成平铺云囊场，按云时钟最多每 0.05 秒请求绘制。场中保存云底高度、下垂程度及凝结形态，主云体再用三维噪声塑造细云瓣；云底基准下压约 550 m，地面风为零时仍可在自身时钟下变形。[云囊材质](../../world/weather/mammatus_flow.gdshader) · [绘制节流](../../world/weather/MaritimeLight.cs) · [密度形状](../../world/weather/mammatus.gdshaderinc)
-- **覆盖区与射线采样**：全域覆盖从上风越过天顶，局部圆形覆盖固定世界坐标或跟随过程单体。射线遇覆盖区时将低碎云与下垂云囊放进同一采样区间（近处步长可缩至 ~42 m，远处趋近 85 m），带专门侧光、邻囊遮挡与地平线填充；岛心覆盖同步调暗当地环境光、月光和雾。[覆盖与射线](../../world/weather/mammatus.gdshaderinc) · [云囊着色](../../world/weather/maritime_sky.gdshaderinc)
+- **覆盖区与射线采样**。全域云锋从上风越过天顶，以海图原点为基准，前缘随云带平流起伏。局部圆形覆盖保留放置时的海图位置，或跟随过程单体。航行原点迁移后，云体、岛心光照、直射云影与天空倒影继续按海图位置采样覆盖。射线遇覆盖区时将低碎云与下垂云囊放进同一采样区间（近处步长可缩至 ~42 m，远处趋近 85 m），计算侧光、邻囊遮挡与地平线填充。岛心覆盖同步调暗环境光、月光和雾。[覆盖与射线](../../world/weather/mammatus.gdshaderinc) · [岛心覆盖](../../world/weather/MammatusCoverage.cs) · [云囊着色](../../world/weather/maritime_sky.gdshaderinc)
 
 ## HP 超级单体与小雷雨云团
 
@@ -49,11 +53,33 @@
 
 ## 终局云墙
 
-沿推进法线和沿锋方向建立以公里为单位的坐标。平面在横向贯穿海图，弯曲前缘之后的云区持续延伸。较缓的大尺度起伏、三层楔形云架和卷入底缘的碎云使用不同的空间尺度与运动速度。主底面约在海拔 185 m，局部碎云可逼近 30 m。高处云塔向后收拢并继续向上延伸。晴侧仰望时，天空射线以锋后的云体为终点，高处采用较疏的采样，每条射线最多步进 36 次。贴海雨幕按沿锋位置形成稀疏和浓密的区域。[共享前锋](../../world/weather/cloud_wall_field.gdshaderinc) · [体积与雨幕](../../world/weather/cloud_wall_volume.gdshaderinc)
+沿推进法线和沿锋方向建立以公里为单位的坐标。平面在横向贯穿海图，弯曲前缘之后的云区持续延伸。厚云主体从锋面后退，前侧分布大小不一的隆起和凹口。主底面约在海拔 185 m，局部碎云可逼近 30 m。高处云塔向后收拢并继续向上延伸。晴侧仰望时，天空射线以锋后的云体为终点，高处采用较疏的采样，每条射线最多步进 36 次。贴海雨幕按沿锋位置形成稀疏和浓密的区域。[共享前锋](../../world/weather/cloud_wall_field.gdshaderinc) · [体积与雨幕](../../world/weather/cloud_wall_volume.gdshaderinc)
 
-主天空和海面天空方向图共用相同的云体、透射与云内放电。视线先裁到可能遇到云体的区间，普通云、独立雨柱和云墙按深度合成。从内缘向外看时，视线能穿出弯曲锋面便可接到晴空，云体和雨幕决定实际露出的范围。时域历史跟随前锋位移，沿用已有的颜色和深度纹理。[云层排序](../../world/weather/storm_cell_layers.gdshaderinc) · [回放与采帧](../tasks/cloud-wall-replay.md)
+云墙沿用积云形状贴图的凝结和侵蚀通道。底部到高塔采用不同尺度的三维云团，浓密的云瓣从厚云主体前方鼓出，稀薄的间隙露出后方云体。沿视线较早积累的消光权重用于取样表面光照。日月方向的近探针和较粗的远探针读取同一密度场，积云的多阶散射函数据此计算亮边和自阴影。[云墙密度与光照](../../world/weather/cloud_wall_volume.gdshaderinc)
 
-成熟云墙的漫射天光从弯曲锋线处开始降低，向内 500 m 平滑降至背景天光的 20%。观察点的环境光及海陆材质各自按位置计算。太阳和月亮的直射光仍按锋面遮挡独立计算。灯塔、作业灯和云内放电可以照亮雨雾和海面。[环境天光](../../world/weather/Weather.CloudWallLighting.cs) · [海陆遮光](../../world/weather/cloud_wall_lighting.gdshaderinc)
+同一道锋面沿海图延展，种子和沿锋海图坐标决定高塔的起伏。前后两列云冠错开，密实的塔身长至约 10–20 km，向后过渡为稀薄上扬的冰砧。云冠之间留出可见蓝天的缺口。近远段共用云冠轮廓和噪声相位，12–24 km 逐渐淡出细密的凝结和侵蚀，24 km 以外以较粗的采样延续云体。
+
+主天空和海面天空方向图共用相同的云体、透射与云内放电。视线按弯曲锋面的保守边界、最低云底和最高冰砧裁剪，并受场景深度和 112 km 上限约束。云墙每条视线最多 36 步，同时覆盖近远段时前段最多 28 步、远段最多 8 步。从内缘向外看时，视线能穿出弯曲锋面便可接到晴空，云体和雨幕决定实际露出的范围。普通云、独立雨柱和云墙按深度合成，时域历史随前锋位移。[云层排序](../../world/weather/storm_cell_layers.gdshaderinc) · [回放与采帧](../tasks/cloud-wall-replay.md)
+
+锋前到锋后约 11.5 km 的湿霾带自海面向高空渐薄，最高到 16 km。陆地、海面、云体与天空共享湿霾的光程积分，锋面湿霾受较冷较暗的天光照亮。夜间天空穿过锋面时逐渐衰减星光，远处云墙从约 65 km 到 112 km 渐隐。被锋面卷入的普通云随局部云高和曲折前缘逐步减少密度和直射光，保留较冷的散射光与闪电响应。[湿霾积分](../../world/weather/atmosphere/maritime_visibility_math.gdshaderinc) · [锋缘积云过渡](../../world/weather/maritime_sky.gdshaderinc)
+
+运行 `CloudWallRayReplay` 可在固定的近墙、远墙、掠视和遮挡光路记录首次遇云距离、末端透射率与退出原因。夹具还验证高处湿霾、积云卷入、远端渐隐和夜间接缝连续性，将光路记录写入指定目录的 `cloud-wall-rays.csv`。[光路诊断](../../tests/CloudWallRayReplay.cs)
+
+```powershell
+& .\tools\godot.ps1 --rendering-driver d3d12 --audio-driver Dummy --script res://tests/CloudWallRayReplay.cs '--' '.godot/cloud-wall-rays'
+```
+
+GPU 回放使用接近水平的夜间掠视和白天混合云层两种机位。
+
+```powershell
+& .\tools\godot.ps1 --rendering-driver d3d12 --audio-driver Dummy --script res://tests/CloudRenderReplay.cs '--' '.godot/cloud-wall-visibility' all wall-visibility
+```
+
+正式航行场景也支持在 `wall-study rim-only` 后追加 `night`，以 22 时天光拍摄云墙与海面。
+
+成熟云墙的漫射天光从弯曲锋线处开始降低，向内 500 m 平滑降至背景天光的 20%。观察点的环境光及海陆材质各自按位置计算。灯塔、作业灯和云内放电可以照亮雨雾和海面。[环境天光](../../world/weather/Weather.CloudWallLighting.cs) · [海陆遮光](../../world/weather/cloud_wall_lighting.gdshaderinc)
+
+日月光沿各自方向检查锋后覆盖，用约 5 km 高的厚云核心和 26 km 的雨幕视距估算遮挡。夕阳位于云墙背后时，锋前的近水平光线也会被截住，太阳盘、前景云的暖边和海面高光随光路衰减。云墙背日一侧的冷色天光仍能照到海面。[光路遮挡](../../world/weather/cloud_wall_lighting.gdshaderinc) · [暮光与日月盘](../../world/weather/maritime_sky.gdshaderinc)
 
 云内闪电沿实际通道移动。云墙分别保留近处碎云、后方云体和雨幕对视线的贡献，再沿各自到光源的路径估算透光量。小雷暴、超级单体和普通云也按局部光源位置受光。云内放电漏到近海的光有世界空间范围，落海回击保留清晰的通道、片状地面照明和落点光。并发放电变化会刷新天空及海面倒影。[光源与密度](../../world/weather/storm_flash.gdshaderinc) · [前云遮挡与正式航行实录](../tasks/cloud-lightning-depth.md)
 
@@ -80,9 +106,11 @@
 | `WorldEnvironment` 距离雾 | 随海况与日照平滑改变全局色层与消光。[天气光照](../../world/weather/MaritimeLight.cs) |
 | Forward+ 局部体积雾 | 全局基础密度 0、启用长度 112 m；`MarineFog` 与雨带 `FogVolume` 注入局部散射。[体积配置](../../world/weather/sky.tscn) · [灯塔局地海雾](../../world/weather/fog/marine_fog.tscn) |
 
-云层在天空之后合成：半分辨率通道绘黑底（前景散射）、四分之一分辨率通道绘白底，两者之差给出穿雾天空亮度，据此衰减远云并保留近处灯雾，使桥头灯光晕连续跨过岸崖剪影与云背景。[天空通道](../../world/weather/sky.gdshader) · [云层合成](../../world/weather/cloud_rendering/cloud_resolve.gdshaderinc)
+云层在天空之后合成：半分辨率通道绘黑底（前景散射）、四分之一分辨率通道绘白底，两者之差给出穿雾天空亮度，据此衰减远云并保留近处灯雾，使桥头灯光晕连续跨过岸崖剪影与云背景。正式 Forward+ 天空在编译时选择合成路径，保留环境立方体贴图的云层积分和原生云预览。[合成天空](../../world/weather/sky_composited.gdshader) · [天空通道](../../world/weather/atmosphere/sky_passes.gdshaderinc) · [云层合成](../../world/weather/cloud_rendering/cloud_resolve.gdshaderinc)
 
 ## 日月、雾与雷电
+
+航行背景的透射率以海平面目标衰减到 10% 对比度为基准，晴天 18 km，区域阵风 8 km。远处消光随海拔减弱，云墙锋后另有一条低空湿雾带，沿视线经过它才有贡献。海面、远海、陆地代理、云层与雨层共用该积分。近场约 112 m 仍由原生体积雾承接，接续段使用实际体积雾范围。局部雾团、降雨和灯雾保留自身空间分布，物理天空在已有清空气象消光上叠加天气增量。[能见度发布](../../world/weather/MaritimeLight.Visibility.cs) · [沿海消光积分](../../world/weather/atmosphere/maritime_visibility_math.gdshaderinc) · [近雾与远景合成](../../world/weather/atmosphere/opaque_aerial.gdshaderinc)
 
 海岛沿用北纬 61°、赤纬 −8° 的日出日落时刻与岸线方位，白天连续抬升日月轨道，正午太阳高度为 61°。晴天低角度太阳经过更长的大气路径，在东西海岸投下暖色掠射光。生产天气场景以 0.45 的权重将实际天空的方向漫射采样送到接入的陆海材质，地形可见天空的范围进一步约束石拱内侧的补光。地平线颜色也进入远雾、云层和倒影。[日月轨迹](../../world/weather/IslandClock.cs) · [日照与距离雾](../../world/weather/MaritimeLight.cs) · [日照和天气的实机对照](../tasks/coastal-daylight.md)
 
@@ -97,10 +125,12 @@
 | 改动 | 用例 |
 | --- | --- |
 | 云相机视差、天气权重、乳状云、对流单体 | [CloudVolume](../../tests/CloudVolume.cs) · [CloudWeatherTest](../../tests/CloudWeatherTest.cs) · [MammatusCoverageTest](../../tests/MammatusCoverageTest.cs) · [SupercellTest](../../tests/SupercellTest.cs) |
+| 乳状云覆盖随航行原点迁移保持连续 | [VoyageMammatusContinuity](../../tests/VoyageMammatusContinuity.cs)，可无图形检查岛心光照，也可用 D3D12 同时读回 GPU 覆盖与射线区间。 |
 | 附件重建、MSAA 切换、进出树 | [CloudBindingReplay](../../tests/CloudBindingReplay.gd) |
 | 绘制连接的重载前解绑、退树重进、分帧倒影发布 | [SeaSkyCachePipelineTest](../../tests/SeaSkyCachePipelineTest.cs) |
 | 云追踪、全屏合成、MSAA 解析与剪影画面对照 | [CloudRenderReplay](../../tests/CloudRenderReplay.cs) · [复测命令与数据](../tasks/cloud-render-replay.md) |
 | 8 km 外仰视云塔、内缘望出、墙内云峰的 12 秒变化 | [CloudRenderReplay 的 `all wall` 工况](../../tests/CloudRenderReplay.cs) · [1080p 云通道预算与命令](../tasks/cloud-wall-replay.md#测量云通道) |
+| 低角度夕阳与锋前的天空、海面暖光 | [CloudWallSunsetTest](../../tests/CloudWallSunsetTest.cs) |
 | 桥头灯雾跨过远处剪影与厚云时的亮度连续性 | [BridgeLampCloudFog](../../tests/BridgeLampCloudFog.gd) |
 | 陆海云影、低太阳角的水体吸收、灯光连续性与倒影 | [SeaCloudShadowTest](../../tests/SeaCloudShadowTest.cs) · [LandCloudShadowTest](../../tests/LandCloudShadowTest.cs) · [WeatherLightContinuity](../../tests/WeatherLightContinuity.cs) · [SeaSkyReflectionTest](../../tests/SeaSkyReflectionTest.cs) |
 

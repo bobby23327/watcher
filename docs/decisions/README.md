@@ -6,6 +6,9 @@
 
 | 日期 | 状态 | 记录 | 核心结论 | 当前入口 |
 | --- | --- | --- | --- | --- |
+| 2026-11-30 | 提议中 | [体积云时域、光照、云型与性能改造](2026-11-30-cloud-overhaul.md) | 历史改为累积与邻域钳制、渐进收敛与分离放电光，方向环境光与逐采样透视，新增 Sc/Ac/As/Cu con/体积卷云，云通道 P95 净降 30% | [体积云与云影](../guides/cloud-rendering.md) |
+| 2026-11-30 | 提议中（待审批） | [天气图作为真实局地天气](2026-11-30-weather-map.md) | GPU 模拟平流天气图并异步读回，过程改为气候参数与剧情覆写，小雷暴由强对流区生成，存档保存纹理快照 | [天气过程与采样](../guides/weather-runtime.md) |
+| 2026-11-30 | 部分落地 | [降雨用途共用雨场](2026-11-30-shared-rain-field.md) | CPU 即时查询与半分辨率云 compute 从同源公式求值，实验通过独立配对门槛后成组默认启用 | [统一雨场实验](../guides/weather-runtime.md#统一雨场实验) |
 | 2026-11-28 | 已采纳 | [以天气阶段提供独立涌源](2026-11-28-offshore-swell-sources.md) | 天气资源提供两个独立源，开阔水域共用一次长带逆 FFT，风浪按波数保留旧方向 | [海面与海岸](../guides/coast.md) |
 | 2026-11-23 | 已采纳 | [共享模型纹理的编辑器导入顺序](2026-11-23-shared-texture-import.md) | 设 `editor/import/use_multiple_threads=false`，避免批量重导模型改写共享 PNG 的 UID 与 mipmap | [资源与版本控制](../project.md#资源与版本控制) |
 | 2026-11-23 | 已取代（导览部分） | [运行时架构与扩展入口](2026-11-23-runtime-architecture.md) | 确立 `Main` / `IslandVisit` / `SurveyControls` / `WatchStation` 职责划分与扩展接口 | [巡视与站点](../guides/runtime.md) |

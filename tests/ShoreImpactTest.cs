@@ -11,6 +11,8 @@ public partial class ShoreImpactTest : AsyncSceneTest
     private const float CrestHeight = 1.4f;
     private const float TroughHeight = -0.6f;
     private const float ProbeStep = 0.1f;
+    private const double LongWaveClock = 16_777_216d;
+    private const string FftTiming = "fft_snapshot_timing";
     private const int AtlasFrames = 2;
     private const int AtlasBands = 2;
     private static readonly CoastalImpactCell Exposed = new(new(-30, -18), Vector2.Left, CoastalImpactKind.Rock);
@@ -56,8 +58,9 @@ public partial class ShoreImpactTest : AsyncSceneTest
         await CheckWetContactMemory();
         await CheckWetRingWrap();
         await CheckBackwashContact();
-        await CheckFftDomains();
+        await CheckLongClockSnapshotTiming();
         CheckFixedStepCadences();
+        await CheckFftDomains();
     }
 
     private void ConfigureWater()
@@ -110,8 +113,13 @@ public partial class ShoreImpactTest : AsyncSceneTest
         _clock += elapsed;
         using var atlas = SwellAtlas(before, after, windWave);
         _water.SetShaderParameter("fft_sea_field", atlas);
-        _water.SetShaderParameter("fft_sea_times", new Vector2(_clock - sampleInterval, _clock));
-        _field.Advance(_clock, Vector2.Right, activity > 0, _water, tide);
+        _water.SetShaderParameter(FftTiming, new Vector2(1f, sampleInterval));
+        await Observe(_clock, activity > 0, tide);
+    }
+
+    private async Task Observe(double waveClock, bool wavesPresent = true, float tide = 0f)
+    {
+        _field.Advance(waveClock, Vector2.Right, wavesPresent, _water, tide);
         await DrawFrame();
         await DrawFrame();
     }
@@ -244,25 +252,63 @@ public partial class ShoreImpactTest : AsyncSceneTest
 
     private void CheckFixedStepCadences()
     {
-        CheckFixedStepCadence(600f, 1f / 60f, 9);
-        CheckFixedStepCadence(600f, 1f / 120f, 5);
-        CheckFixedStepCadence(86_400f, 1f / 60f, 9);
-        CheckFixedStepCadence(0f, 1f / 60f, 10);
+        CheckFixedStepCadence(0d, 1d / 60d, 9);
+        CheckFixedStepCadence(600d, 1d / 60d, 9);
+        CheckFixedStepCadence(600d, 1d / 120d, 5);
+        CheckFixedStepCadence(86_400d, 1d / 60d, 9);
+        CheckFixedStepCadence(LongWaveClock, 1d / 60d, 9);
     }
 
-    private void CheckFixedStepCadence(float startClock, float waveSecondsPerTick, int expectedSamples)
+    private void CheckFixedStepCadence(double startClock, double waveSecondsPerTick, int expectedSamples)
     {
         const int ticks = 18;
         double deadline = startClock;
-        float clock = startClock;
         int samples = 0;
         for (int tick = 0; tick < ticks; tick++)
         {
-            clock += waveSecondsPerTick;
+            // Test the deadline cadence away from exact-boundary rounding.
+            double clock = startClock + (tick + 0.5d) * waveSecondsPerTick;
             if (CoastalImpactGpu.TryAdvanceEvaluationDeadline(clock, ref deadline)) samples++;
         }
         GD.Print($"Shore impact cadence from {startClock:0}s at {waveSecondsPerTick:F5}s per step: {samples}/{ticks} samples.");
         Check(samples == expectedSamples, $"Expected {expectedSamples} timed coastal samples, got {samples}.");
+    }
+
+    private async Task CheckLongClockSnapshotTiming()
+    {
+        const float blend = 0.375f, before = 0.75f, after = 0.90f;
+        const float fastInterval = 1f / FftSea.SnapshotHz, slowInterval = 2f;
+        const double nextClock = LongWaveClock + 1d / 20d;
+        Check((float)LongWaveClock == (float)nextClock, "The long-clock probe requires indistinguishable legacy float times.");
+        ConfigureWater();
+        using var atlas = SwellAtlas(before, after, default);
+        var pile = Pile with { Position = Pile.Position + 10f * Vector2.Right };
+        _field.Rebuild([pile]);
+        _water.SetShaderParameter("fft_sea_field", atlas);
+        CheckInvalidFftTiming(new Vector2(blend, 0f));
+        CheckInvalidFftTiming(new Vector2(-blend, fastInterval));
+        CheckInvalidFftTiming(new Vector2(blend, float.PositiveInfinity));
+        _water.SetShaderParameter(FftTiming, new Vector2(blend, slowInterval));
+        await Observe(LongWaveClock);
+        Check(Read(pile).B == 0f, "A slow rise passed the coastal impulse gate.");
+        _water.SetShaderParameter(FftTiming, new Vector2(blend, fastInterval));
+        await Observe(nextClock);
+        var impact = Read(pile);
+        float expected = Mathf.Lerp(before, after, blend) + LiftMeters * BedRiseWeight;
+        Check(impact.B > 0f && Mathf.IsEqualApprox(impact.G, expected),
+            $"The long-clock dispatch lost the FFT blend or interval, or a rejected frame consumed its survey: {impact}.");
+        _water.SetShaderParameter(FftTiming, new Vector2(blend, slowInterval));
+        await Observe(LongWaveClock);
+        Check(Read(pile).B == 0f, "A rewind within one legacy float step retained an impact.");
+        GD.Print($"Long-clock FFT impact at {nextClock:F2}s: {impact.G:F5}m waterline, {impact.B:F3} impulse.");
+    }
+
+    private void CheckInvalidFftTiming(Vector2 timing)
+    {
+        _water.SetShaderParameter(FftTiming, timing);
+        try { _field.Advance(LongWaveClock, Vector2.Right, true, _water); }
+        catch (InvalidOperationException error) when (error.Message.Contains("FFT", StringComparison.Ordinal)) { return; }
+        throw new InvalidOperationException($"The coastal solver accepted invalid FFT timing {timing}.");
     }
 
     private async Task CheckGeometryChange()

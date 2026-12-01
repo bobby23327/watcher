@@ -65,6 +65,13 @@ internal sealed class KeeperArmSolver
             ? Vector3.Forward * .098f + PalmFacing(side) * .035f + ThumbSide(side) * .032f
             : Vector3.Forward * .087f + PalmFacing(side) * .021f + ThumbSide(side) * .013f;
 
+    internal bool CanReachPalm(Transform3D palm, KeeperGrip grip, float tolerance)
+    {
+        var target = _rig.GetBoneGlobalPose(_chest).AffineInverse() * palm;
+        var wrist = target.Origin - target.Basis.Orthonormalized() * SocketOffset(_side, grip);
+        return wrist.DistanceSquaredTo(ConstrainReach(wrist, out _, out _)) <= tolerance * tolerance;
+    }
+
     internal static Basis SurfaceBasis(KeeperHand side, Vector3 normal, Vector3 fingers)
     {
         if (!normal.IsFinite() || normal.LengthSquared() < .000001f || !fingers.IsFinite())

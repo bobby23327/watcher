@@ -17,7 +17,6 @@ public partial class FftBandAtlasRenderTest
         uniform float probe_rotation = 0.0;
         uniform vec4 offshore_slope_amplitudes;
         uniform vec4 inverse_surface_map = vec4(1.0, 0.0, 0.0, 1.0);
-        uniform float wave_clock = 3.375;
         uniform float sea_wind_speed_mps = 4.0;
         #include "res://world/weather/offshore_fft_optics.gdshaderinc"
         void fragment() {
@@ -27,7 +26,7 @@ public partial class FftBandAtlasRenderTest
             float depth_m = int(FRAGCOORD.y) == 0 ? 48.0 : 17.0;
             vec2 across = vec2(cos(probe_rotation), sin(probe_rotation));
             mat2 gradient = pixel_m * mat2(probe_minor_fraction * across, vec2(-across.y, across.x));
-            vec3 optical = offshore_fft_face(probe_source, offshore_fft_footprint(gradient, pixel_m), depth_m, range_m);
+            vec3 optical = offshore_fft_face(probe_source, offshore_fft_footprint(gradient, pixel_m), depth_m, range_m, vec3(1.0));
             COLOR = vec4(optical, residual_wind_train_gain(depth_m));
         }
         """;
@@ -39,7 +38,7 @@ public partial class FftBandAtlasRenderTest
         field.RenderTargetUpdateMode = SubViewport.UpdateMode.Always;
         float metresPerRadian = Peaks[2] / Mathf.Tau;
         var pixels = new Vector4(0.1f, 2f * metresPerRadian, 3f * metresPerRadian, 4f);
-        pass.SetShaderParameter("fft_sea_times", new Vector2(3, 4));
+        pass.SetShaderParameter("fft_snapshot_timing", new Vector2(TimeBlend, SnapshotInterval));
         pass.SetShaderParameter("fft_sea_gains", new Vector2(0, OpticalWindRms));
         pass.SetShaderParameter("probe_source", Source);
         pass.SetShaderParameter("probe_pixels_m", pixels);

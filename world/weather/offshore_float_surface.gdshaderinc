@@ -17,7 +17,7 @@ float offshore_float_height(vec2 engine_xz) {
 	vec3 swell;
 	vec2 slope;
 	mat2 mapping;
-	sample_fft_swell(source, 0.0, clock, fft_sea_gains.x, fft_snapshot_blend(clock), vec3(1.0), false, swell, slope, mapping);
+	sample_fft_swell(source, 0.0, 0.0, fft_sea_gains.x, fft_snapshot_timing.x, vec3(1.0), false, swell, slope, mapping);
 	if (special_sea_state.x != 0.0) {
 		SeaWaveShape swell_event = special_sea_shape(special_sea_parameters, int(special_sea_state.x), special_sea_state.y, source, clock);
 		swell.y = swell.y * swell_event.gain + swell_event.displacement.y;

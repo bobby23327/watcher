@@ -33,6 +33,7 @@ internal sealed class ShoreBackwashField : IDisposable
     private Vector4 Grid { get; }
     internal float Blend { get; private set; }
     internal int SamplingSites => _sites.Length;
+    internal Vector2 SamplingPosition(int site) => _sites[site].Point;
 
     internal ShoreBackwashField(CoastalBathymetry bed)
     {
@@ -78,7 +79,7 @@ internal sealed class ShoreBackwashField : IDisposable
         material.SetShaderParameter("shore_backwash_blend", Blend);
     }
 
-    internal void Advance(float waveClock, bool allowInflow, Func<Vector2, bool> connected, Func<Vector2, float> incomingHeight)
+    internal void Advance(float waveClock, bool allowInflow, Func<int, bool> connected, Func<int, Vector2, float> incomingHeight)
     {
         if (!float.IsFinite(waveClock)) throw new ArgumentOutOfRangeException(nameof(waveClock));
         ArgumentNullException.ThrowIfNull(connected);
@@ -103,7 +104,7 @@ internal sealed class ShoreBackwashField : IDisposable
         _texture.Update(_upload);
     }
 
-    private void Observe(int through, bool inflow, Func<Vector2, bool> connected, Func<Vector2, float> incoming)
+    private void Observe(int through, bool inflow, Func<int, bool> connected, Func<int, Vector2, float> incoming)
     {
         int first = _observed, count = through - first;
         int workers = Math.Clamp(count / SitesPerWorker, 1, Math.Min(MaxWorkers, System.Environment.ProcessorCount));
@@ -115,13 +116,13 @@ internal sealed class ShoreBackwashField : IDisposable
                 first + count * (lane + 1) / workers, inflow, connected, incoming));
     }
 
-    private void ObserveRange(int from, int through, bool inflow, Func<Vector2, bool> connected, Func<Vector2, float> incoming)
+    private void ObserveRange(int from, int through, bool inflow, Func<int, bool> connected, Func<int, Vector2, float> incoming)
     {
         for (int i = from; i < through; i++)
         {
             ref readonly var site = ref _sites[i];
-            if (!connected(site.Point)) { _incidentColumn[i] = -1f; continue; }
-            float surface = inflow ? incoming(site.Point) : site.Bed;
+            if (!connected(i)) { _incidentColumn[i] = -1f; continue; }
+            float surface = inflow ? incoming(i, site.Point) : site.Bed;
             if (!float.IsFinite(surface)) throw new InvalidOperationException($"Non-finite incident water at {site.Point}.");
             _incidentColumn[i] = Mathf.Max(0f, surface - site.Bed);
         }

@@ -213,6 +213,7 @@ internal sealed class CloudRenderGpu
             {
                 "vapor" => _mipRepeat,
                 "pouch_field" or "billows" => _repeat,
+                CloudShaderSource.RainInfluenceTable => _nearest,
                 _ => _linear
             };
         return samplers;

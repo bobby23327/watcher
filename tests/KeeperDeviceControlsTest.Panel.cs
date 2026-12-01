@@ -5,6 +5,16 @@ using System.Threading.Tasks;
 
 public partial class KeeperDeviceControlsTest
 {
+    private const float NeutralWristBendDegrees = 10f;
+    private const float ThrottleWristBendDegrees = 34f;
+    private const float ThrottleThumbTiltDegrees = 3f;
+    private const float ThrottlePalmDriftMeters = .008f;
+    private const float DeckFingerTravelMeters = .008f;
+    private const float DeckOpenPalmGapMeters = .020f;
+    private const float DeckClearanceMeters = .050f;
+    private const int DeckGripOpenTicks = 5, DeckGripTravelTicks = 8, DeckGripSettleTicks = 35;
+    private Marker3D ThrottleGripAnchor => Boat.GetNode<Marker3D>("Deck/Throttle/Travel/Grip");
+
     private void PanelKey(bool down)
     {
         using var key = new InputEventKey { PhysicalKeycode = Key.Space, Pressed = down };
@@ -72,48 +82,145 @@ public partial class KeeperDeviceControlsTest
     private async Task CheckDeckGrips()
     {
         PanelKey(true);
-        await Ticks(24);
-        await CheckAimGrip();
-        await CheckHornGrip();
+        MovePanelPointer(Vector2.One);
+        const int PumpReleaseAndRegripTicks = 75;
+        await Ticks(PumpReleaseAndRegripTicks);
+        var rig = Player.GetNode<Skeleton3D>("Keeper/Model/Skeleton3D");
+        var devices = Boat.DeckDevices;
+        await CheckAimGrip(new(Boat, rig, KeeperHand.Right, devices.AimGrip));
+        await CheckHornGrip(new(Boat, rig, KeeperHand.Left, devices.HornGrip));
         PanelKey(false);
         await Ticks(60);
     }
 
-    private async Task CheckAimGrip()
+    private async Task CheckAimGrip(DeckGripProbe grip)
     {
-        var lamp = Boat.DeckDevices;
-        var position = lamp.AimGrip.GetGlobalTransformInterpolated().Origin;
-        Require(Player.Lens.IsPositionInFrustum(position), "The hand crank must be visible in the helm panel view.");
-        var screen = HoverAt(position);
-        Require(Player.HelmPanelPrompt.Contains("转动探照灯"), $"The helm pointer at the searchlight crank gives {Player.HelmPanelPrompt}.");
-        PanelMouse(screen, true);
-        await Ticks(36);
-        CheckAnchor(KeeperHand.Right, lamp.AimGrip);
-        using var drag = new InputEventMouseMotion { Position = screen, ScreenRelative = new(85, -30) };
-        Root.PushInput(drag, true);
-        Require(lamp.Aim.Length() > 0.05f, "Dragging the crank must turn the live searchlight.");
-        PanelMouse(screen, false);
-        await Ticks(34);
-    }
-
-    private async Task CheckHornGrip()
-    {
-        var lamp = Boat.DeckDevices;
-        var position = lamp.HornGrip.GetGlobalTransformInterpolated().Origin;
-        Require(Player.Lens.IsPositionInFrustum(position), "The horn weight must be visible in the helm panel view.");
-        var screen = HoverAt(position);
-        Require(Player.HelmPanelPrompt.Contains("拉响雾笛"), $"The helm pointer at the horn weight gives {Player.HelmPanelPrompt}.");
-        int sounds = 0;
-        void Count(Vector3 _) => sounds++;
-        lamp.HornSounded += Count;
+        var screen = HoverDeckGrip(grip.Marker, "转动探照灯");
         try
         {
-            PanelMouse(screen, true);
-            await Ticks(90);
-            CheckAnchor(KeeperHand.Left, lamp.HornGrip);
-            Require(sounds == 1, $"One pull sounded the horn {sounds} times.");
+            await CheckDeckGripApproach(grip, screen);
+            using var drag = new InputEventMouseMotion { Position = screen, ScreenRelative = new(85, -30) };
+            Root.PushInput(drag, true);
+            Require(Boat.DeckDevices.Aim.Length() > 0.05f, "Dragging the crank must turn the live searchlight.");
+            await CheckDeckGripReturn(grip, screen);
         }
-        finally { lamp.HornSounded -= Count; PanelMouse(screen, false); }
+        finally { PanelMouse(screen, false); }
+    }
+
+    private async Task CheckHornGrip(DeckGripProbe grip)
+    {
+        var horn = Boat.DeckDevices;
+        var screen = HoverDeckGrip(grip.Marker, "拉响雾笛");
+        int sounds = 0;
+        void Count(Vector3 _) => sounds++;
+        horn.HornSounded += Count;
+        try
+        {
+            await CheckInterruptedHornGrip(grip, screen);
+            Require(sounds == 0, "An interrupted reach must leave the horn quiet.");
+            await CheckDeckGripApproach(grip, screen);
+            await Ticks(45);
+            Require(sounds == 1, $"One pull sounded the horn {sounds} times.");
+            await CheckDeckGripReturn(grip, screen);
+            Require(sounds == 1, "Letting go must leave the horn quiet.");
+        }
+        finally { horn.HornSounded -= Count; PanelMouse(screen, false); }
+    }
+
+    private Vector2 HoverDeckGrip(Marker3D grip, string action)
+    {
+        var position = grip.GetGlobalTransformInterpolated().Origin;
+        Require(Player.Lens.IsPositionInFrustum(position), $"The {action} grip must be visible in the helm panel view.");
+        var screen = HoverAt(position);
+        Require(Player.HelmPanelPrompt.Contains(action), $"The {action} grip gives {Player.HelmPanelPrompt}.");
+        return screen;
+    }
+
+    private async Task CheckDeckGripApproach(DeckGripProbe grip, Vector2 screen)
+    {
+        var home = await ObserveDeckGrip(grip, 1);
+        PanelMouse(screen, true);
+        var opening = await ObserveDeckGrip(grip, DeckGripOpenTicks);
+        var travel = await ObserveDeckGrip(grip, DeckGripTravelTicks);
+        var seated = await ObserveDeckGrip(grip, DeckGripSettleTicks);
+        float openingTravel = opening.FingerSpan - home.FingerSpan;
+        float closingTravel = travel.FingerSpan - seated.FingerSpan;
+        GD.Print($"{grip.Hand} deck approach opened {openingTravel * 1000:F1} mm at {opening.HelmGap * 1000:F1} mm from the helm, " +
+            $"cleared {travel.AftClearance * 1000:F1} mm, " +
+            $"closed {closingTravel * 1000:F1} mm with {seated.DeckGap * 1000:F1} mm of palm drift.");
+        Require(home.HelmGap < GripTolerance && openingTravel > DeckFingerTravelMeters &&
+            opening.HelmGap < DeckOpenPalmGapMeters, "The glove must open before leaving the helm grip.");
+        Require(travel.AftClearance > DeckClearanceMeters, "The moving glove must arc clear of the controls.");
+        Require(seated.DeckGap < GripTolerance && closingTravel > DeckFingerTravelMeters,
+            "The glove must close at the live deck grip.");
+    }
+
+    private async Task CheckDeckGripReturn(DeckGripProbe grip, Vector2 screen)
+    {
+        var held = await ObserveDeckGrip(grip, 6);
+        PanelMouse(screen, false);
+        var opening = await ObserveDeckGrip(grip, DeckGripOpenTicks);
+        var travel = await ObserveDeckGrip(grip, DeckGripTravelTicks);
+        var home = await ObserveDeckGrip(grip, DeckGripSettleTicks);
+        float openingTravel = opening.FingerSpan - held.FingerSpan;
+        float closingTravel = travel.FingerSpan - home.FingerSpan;
+        GD.Print($"{grip.Hand} deck return opened {openingTravel * 1000:F1} mm at {opening.DeckGap * 1000:F1} mm from the device, " +
+            $"cleared {travel.AftClearance * 1000:F1} mm, " +
+            $"closed {closingTravel * 1000:F1} mm with {home.HelmGap * 1000:F1} mm of palm drift.");
+        Require(held.DeckGap < GripTolerance && openingTravel > DeckFingerTravelMeters &&
+            opening.DeckGap < DeckOpenPalmGapMeters, "The glove must open before leaving the moving deck grip.");
+        Require(travel.AftClearance > DeckClearanceMeters, "The glove must return along the clearance arc.");
+        Require(home.HelmGap < GripTolerance && closingTravel > DeckFingerTravelMeters,
+            "The glove must close again at its live helm grip.");
+    }
+
+    private async Task CheckInterruptedHornGrip(DeckGripProbe grip, Vector2 screen)
+    {
+        const float ReversalToleranceMeters = .040f;
+        PanelMouse(screen, true);
+        var reaching = await ObserveDeckGrip(grip, 11);
+        PanelMouse(screen, false);
+        await ObserveDeckGrip(grip, 2);
+        PanelMouse(screen, true);
+        var resumed = await ObserveDeckGrip(grip, 2);
+        PanelMouse(screen, false);
+        var home = await ObserveDeckGrip(grip, 34);
+        Require(reaching.AftClearance > DeckClearanceMeters &&
+            resumed.HullPalm.DistanceTo(reaching.HullPalm) < ReversalToleranceMeters,
+            "Regrabbing during a return must reverse the same path at the hand's current position.");
+        Require(home.HelmGap < GripTolerance, "An interrupted reach must return the left glove to the wheel.");
+    }
+
+    private async Task<DeckGripSample> ObserveDeckGrip(DeckGripProbe grip, int ticks)
+    {
+        await Ticks(ticks);
+        await ToSignal(grip.Rig, Skeleton3D.SignalName.SkeletonUpdated);
+        return grip.Read();
+    }
+
+    private readonly record struct DeckGripSample(float FingerSpan, float HelmGap, float DeckGap,
+        float AftClearance, Vector3 HullPalm);
+
+    private sealed class DeckGripProbe(SurveyBoat boat, Skeleton3D rig, KeeperHand hand, Marker3D marker)
+    {
+        private readonly int _wrist = KeeperBody.RequireBone(rig, hand == KeeperHand.Right ? "HandR" : "HandL");
+        private readonly int _index = KeeperBody.RequireBone(rig, hand == KeeperHand.Right ? "Pad0R" : "Pad0L");
+        internal KeeperHand Hand => hand;
+        internal Marker3D Marker => marker;
+        internal Skeleton3D Rig => rig;
+
+        internal DeckGripSample Read()
+        {
+            var hull = boat.GetGlobalTransformInterpolated();
+            var wrist = rig.GetBoneGlobalPose(_wrist);
+            var index = rig.GetBoneGlobalPose(_index).Origin;
+            var palm = rig.GetGlobalTransformInterpolated() * (wrist * KeeperArmSolver.SocketOffset(hand));
+            var helm = boat.HelmContact(hand).WorldPalm.Origin;
+            var deck = marker.GetGlobalTransformInterpolated().Origin;
+            float clearance = (palm - helm).Slide(helm.DirectionTo(deck)).Dot(hull.Basis.Z);
+            return new(wrist.Origin.DistanceTo(index), palm.DistanceTo(helm), palm.DistanceTo(deck),
+                clearance, hull.AffineInverse() * palm);
+        }
     }
 
     private void PanelMouse(Vector2 screen, bool down)
@@ -186,7 +293,6 @@ public partial class KeeperDeviceControlsTest
         await CheckPanelInstrumentCommands();
         await CheckCancelledPress();
         await CheckPauseDuringPress();
-        await CaptureThrottleGrip(Boat.GetNode<Marker3D>("Deck/Throttle/Travel/Grip"));
     }
 
     private void CheckPanelThrottleCut()
@@ -267,7 +373,7 @@ public partial class KeeperDeviceControlsTest
             "Entering the pause menu must reset the moving cap.");
         TapPause();
         await Ticks(55);
-        var grip = Boat.GetNode<Marker3D>("Deck/Throttle/Travel/Grip");
+        var grip = ThrottleGripAnchor;
         CheckAnchor(KeeperHand.Right, grip);
         var rig = Player.GetNode<Skeleton3D>("Keeper/Model/Skeleton3D");
         await ToSignal(rig, Skeleton3D.SignalName.SkeletonUpdated);
@@ -327,49 +433,99 @@ public partial class KeeperDeviceControlsTest
 
     private async Task CheckThrottleTravel()
     {
-        var grip = Boat.GetNode<Marker3D>("Deck/Throttle/Travel/Grip");
+        var grip = ThrottleGripAnchor;
         var rig = Player.GetNode<Skeleton3D>("Keeper/Model/Skeleton3D");
-        int wrist = rig.FindBone("HandR");
-        float drift = 0;
-        void Observe()
-        {
-            var palm = rig.GetGlobalTransformInterpolated() * (rig.GetBoneGlobalPose(wrist) * KeeperArmSolver.SocketOffset(KeeperHand.Right));
-            drift = Mathf.Max(drift, palm.DistanceTo(grip.GetGlobalTransformInterpolated().Origin));
-        }
-        rig.SkeletonUpdated += Observe;
+        var probe = new ThrottleGripProbe(rig, grip);
+        rig.SkeletonUpdated += probe.Observe;
         try
         {
-            var neutral = Boat.ToLocal(grip.GlobalPosition);
-            Require(Mathf.Abs(grip.GlobalBasis.Z.Dot(Boat.GlobalBasis.Y)) > .995f, "The neutral grip must be upright.");
-            var ahead = await ThrottleAt("survey_forward", grip);
-            var reverse = await ThrottleAt("survey_back", grip);
-            Require(ahead.Z < neutral.Z - .08f && reverse.Z > neutral.Z + .08f, "The lever must push forward and pull aft.");
-            var bottom = Boat.ToLocal(Boat.Panel.GetNode<Node3D>("Bearing").GlobalPosition);
-            Require(ahead.Z > bottom.Z + .06f && neutral.Y < bottom.Y - .12f, "The lever sweep must clear the bottom button.");
-            await Ticks(35);
+            await Ticks(2);
+            Require(probe.Samples > 0 && probe.Peak.WristBend < NeutralWristBendDegrees,
+                $"The wrist must follow the forearm in neutral. Bend: {probe.Peak.WristBend:F1}°.");
+            GD.Print($"Neutral throttle wrist bend: {probe.Peak.WristBend:F1}°.");
+            await CheckThrottleRange(grip);
         }
-        finally { rig.SkeletonUpdated -= Observe; }
-        GD.Print($"Throttle palm drift through full throw: {drift * 1000:F1} mm.");
-        Require(drift < .008f, "The right glove must travel with the upright handle.");
+        finally { rig.SkeletonUpdated -= probe.Observe; }
+        probe.RequireStable("through full throw");
     }
 
-    private async Task CaptureThrottleGrip(Marker3D grip)
+    private async Task CheckThrottleRange(Marker3D grip)
+    {
+        const float MinimumTravelMeters = .08f;
+        const float ButtonDepthClearanceMeters = .06f, ButtonHeightClearanceMeters = .12f;
+        var neutral = Boat.ToLocal(grip.GlobalPosition);
+        Require(Mathf.Abs(grip.GlobalBasis.Z.Dot(Boat.GlobalBasis.Y)) > .995f, "The neutral grip must be upright.");
+        await CaptureThrottleGrip(grip, "neutral");
+        var ahead = await ThrottleAt("survey_forward", grip, "ahead");
+        var reverse = await ThrottleAt("survey_back", grip, "astern");
+        Require(ahead.Z < neutral.Z - MinimumTravelMeters && reverse.Z > neutral.Z + MinimumTravelMeters,
+            "The lever must push forward and pull aft.");
+        var bottom = Boat.ToLocal(Boat.Panel.GetNode<Node3D>("Bearing").GlobalPosition);
+        Require(ahead.Z > bottom.Z + ButtonDepthClearanceMeters && neutral.Y < bottom.Y - ButtonHeightClearanceMeters,
+            "The lever sweep must clear the bottom button.");
+        await Ticks(35);
+    }
+
+    private readonly record struct ThrottlePose(float PalmDrift, float WristBend, float ThumbTilt)
+    {
+        internal ThrottlePose Maximum(ThrottlePose other) => new(Mathf.Max(PalmDrift, other.PalmDrift),
+            Mathf.Max(WristBend, other.WristBend), Mathf.Max(ThumbTilt, other.ThumbTilt));
+    }
+
+    private sealed class ThrottleGripProbe(Skeleton3D rig, Marker3D grip)
+    {
+        private readonly int _wrist = KeeperBody.RequireBone(rig, "HandR");
+        private readonly int _elbow = KeeperBody.RequireBone(rig, "ForearmR");
+        internal int Samples { get; private set; }
+        internal ThrottlePose Peak { get; private set; }
+
+        internal void Observe()
+        {
+            var wrist = rig.GetBoneGlobalPose(_wrist);
+            var elbow = rig.GetBoneGlobalPose(_elbow).Origin;
+            var toWorld = rig.GetGlobalTransformInterpolated();
+            var palm = toWorld * (wrist * KeeperArmSolver.SocketOffset(KeeperHand.Right));
+            var anchor = grip.GetGlobalTransformInterpolated();
+            float bend = Mathf.RadToDeg(elbow.DirectionTo(wrist.Origin).AngleTo(-wrist.Basis.Z));
+            var thumb = toWorld.Basis * (wrist.Basis * KeeperArmSolver.ThumbSide(KeeperHand.Right));
+            float tilt = Mathf.RadToDeg(thumb.AngleTo(-anchor.Basis.Z));
+            Peak = Peak.Maximum(new(palm.DistanceTo(anchor.Origin), bend, tilt));
+            Samples++;
+        }
+
+        internal void RequireStable(string movement)
+        {
+            var (drift, bend, thumbTilt) = Peak;
+            string report = $"Throttle {movement}: {Samples} poses, palm drift {drift * 1000:F1} mm, " +
+                $"wrist bend {bend:F1}°, thumb tilt {thumbTilt:F1}°.";
+            Require(Samples > 0 && drift < ThrottlePalmDriftMeters && bend < ThrottleWristBendDegrees &&
+                thumbTilt < ThrottleThumbTiltDegrees, report);
+            GD.Print(report);
+        }
+    }
+
+    private async Task CaptureThrottleGrip(Marker3D grip, string position)
     {
         if (Array.IndexOf(OS.GetCmdlineUserArgs(), "--capture-panel") < 0) return;
         float yaw = Player.VoyageYaw, pitch = Player.VoyagePitch;
         var focus = grip.GlobalPosition.Lerp(Boat.Panel.GlobalPosition, .36f);
         var aim = (focus - Player.Lens.GlobalPosition).Normalized();
-        Player.TakeHelm(Boat.Seat, Mathf.Atan2(-aim.X,-aim.Z), Mathf.Asin(aim.Y));
+        Player.TakeHelm(Boat.Seat, Mathf.Atan2(-aim.X, -aim.Z), Mathf.Asin(aim.Y));
         await Ticks(24);
-        await CapturePanelView("throttle-grip");
+        await CapturePanelView($"throttle-{position}");
         Player.TakeHelm(Boat.Seat, yaw, pitch);
         await Ticks(24);
     }
 
-    private async Task<Vector3> ThrottleAt(string action, Marker3D grip)
+    private async Task<Vector3> ThrottleAt(string action, Marker3D grip, string position)
     {
         Input.ActionPress(action);
-        try { await Ticks(40); return Boat.ToLocal(grip.GlobalPosition); }
+        try
+        {
+            await Ticks(40);
+            await CaptureThrottleGrip(grip, position);
+            return Boat.ToLocal(grip.GlobalPosition);
+        }
         finally { Input.ActionRelease(action); }
     }
 

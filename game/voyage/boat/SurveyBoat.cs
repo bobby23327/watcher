@@ -8,6 +8,8 @@ public partial class SurveyBoat : RigidBody3D
     public Vector2 AnchorXZ { get; private set; }
     public float AnchorLength { get; private set; }
     public Marker3D Seat { get; private set; }
+    internal Marker3D HelmAisle { get; private set; }
+    internal Marker3D HelmBrace { get; private set; }
     public Marker3D DeckExit { get; private set; }
     public Marker3D PortLadder { get; private set; }
     public Marker3D StarboardLadder { get; private set; }
@@ -70,6 +72,8 @@ public partial class SurveyBoat : RigidBody3D
         _feedback = GetNode<BoatFeedback>("Deck/Feedback");
         _breakingSpray = GetNode<BoatBreakingSpray>("BreakingSpray");
         Seat = GetNode<Marker3D>("Deck/Seat");
+        HelmAisle = GetNode<Marker3D>("Deck/HelmAisle");
+        HelmBrace = GetNode<Marker3D>("Deck/HelmBrace");
         DeckExit = GetNode<Marker3D>("Deck/DeckExit");
         PortLadder = GetNode<Marker3D>("Deck/PortLadder");
         StarboardLadder = GetNode<Marker3D>("Deck/StarboardLadder");

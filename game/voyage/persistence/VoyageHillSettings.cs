@@ -1,3 +1,4 @@
+using System;
 using System.Text.Json.Serialization;
 
 // Copies of edited profiles travel with the voyage so a different inspector or HUD session restores the same sea.
@@ -28,12 +29,15 @@ public sealed record VoyageHillSettings(
     [property: JsonRequired] double DriftPhase,
     [property: JsonRequired] double BreathPhase)
 {
+    private const float MinimumLegacyNormalSlopeLimitDegrees = 6f;
+    private const float DefaultLegacyNormalSlopeLimitDegrees = 18f;
+
     internal OceanHillPhase Phase => new(DriftPhase, BreathPhase);
 
     internal static VoyageHillSettings From(OceanHillConfig profile, OceanHillPhase phase) =>
         new(profile.Seed, profile.HillCount, profile.HeightScale, profile.RadiusScale, profile.Heterogeneity,
             profile.ValleyDepthScale, profile.SharpnessScale, profile.DomainWarpStrength, profile.DriftSpeedScale,
-            profile.BreathSpeedScale, profile.NormalSlopeLimitDegrees, profile.StormSlopeLimitDegrees,
+            profile.BreathSpeedScale, DefaultLegacyNormalSlopeLimitDegrees, profile.MaximumSlopeLimitDegrees,
             profile.WaveAmpScale, profile.WaveSteepness, profile.WaveFreqScale, profile.CrestCouplingStrength,
             profile.NormalProjectionMix, profile.FoamThreshold, profile.SssIntensity, profile.StylizedBanding,
             profile.CoastalFadeRadius, profile.ViewMode, profile.ContourInterval, phase.Drift, phase.Breath);
@@ -43,10 +47,20 @@ public sealed record VoyageHillSettings(
         Seed = Seed, HillCount = HillCount, HeightScale = HeightScale, RadiusScale = RadiusScale,
         Heterogeneity = Heterogeneity, ValleyDepthScale = ValleyDepthScale, SharpnessScale = SharpnessScale,
         DomainWarpStrength = DomainWarpStrength, DriftSpeedScale = DriftSpeedScale, BreathSpeedScale = BreathSpeedScale,
-        NormalSlopeLimitDegrees = NormalSlopeLimitDegrees, StormSlopeLimitDegrees = StormSlopeLimitDegrees,
+        MaximumSlopeLimitDegrees = StormSlopeLimitDegrees,
         WaveAmpScale = WaveAmpScale, WaveSteepness = WaveSteepness, WaveFreqScale = WaveFreqScale,
         CrestCouplingStrength = CrestCouplingStrength, NormalProjectionMix = NormalProjectionMix,
         FoamThreshold = FoamThreshold, SssIntensity = SssIntensity, StylizedBanding = StylizedBanding,
         CoastalFadeRadius = CoastalFadeRadius, ViewMode = ViewMode, ContourInterval = ContourInterval
     };
+
+    internal void Validate()
+    {
+        if (!float.IsFinite(NormalSlopeLimitDegrees) ||
+            NormalSlopeLimitDegrees is < MinimumLegacyNormalSlopeLimitDegrees or > DefaultLegacyNormalSlopeLimitDegrees)
+            throw new ArgumentOutOfRangeException(nameof(NormalSlopeLimitDegrees));
+        using var config = ToConfig();
+        config.Validate();
+        Phase.Validate();
+    }
 }

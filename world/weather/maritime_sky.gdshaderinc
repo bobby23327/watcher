@@ -27,7 +27,8 @@ const float NEAR_DECK_JITTER_GAIN = 0.32;
 const float FAR_DECK_JITTER_GAIN = 0.12;
 
 #include "res://world/weather/maritime_cloud_density.gdshaderinc"
-#include "res://world/weather/cloud_wall_lighting.gdshaderinc"
+#include "res://world/weather/atmosphere/maritime_far_sea.gdshaderinc"
+#include "res://world/weather/atmosphere/maritime_visibility.gdshaderinc"
 
 float cloud_wall_daylight(vec2 world_xz_km) {
 	return cloud_wall_front.w > 0.0 ? mix(1.0, 0.003, cloud_wall_cover(world_xz_km)) : 1.0;
@@ -35,6 +36,7 @@ float cloud_wall_daylight(vec2 world_xz_km) {
 
 #include "res://world/weather/cloud_scattering.gdshaderinc"
 #include "res://world/weather/storm_flash.gdshaderinc"
+#include "res://world/weather/rain_field/rain_field.gdshaderinc"
 
 #define CLOUD_VIEW_LIGHTING
 #include "res://world/weather/supercell.gdshaderinc"
@@ -75,7 +77,11 @@ vec2 distant_cloud_light_density(vec3 p, vec3 source, vec2 drift) {
 
 vec3 scatter_cloud(vec3 p, vec3 source, vec2 drift, float density, vec2 footprint_lod, vec3 direct, vec3 ambient, vec3 phase) {
 	float pendants = mammatus_front(p.xz) * (1.0 - smoothstep(2.75, 3.15, p.y + MAMMATUS_DESCENT_KM));
-	if (pendants >= 0.995) { return shade_pendants(p, source, direct, ambient, phase, density); }
+	vec3 pendant_light = vec3(0.0);
+	if (pendants > 0.0) {
+		pendant_light = shade_pendants(p, source, direct, ambient, phase, density);
+		if (pendants >= 0.995) { return pendant_light; }
+	}
 	vec3 shoulder = p + source * NEAR_CLOUD_LIGHT_KM;
 	float nearby = erode_cloud_edge(shoulder, drift, cloud_density(shoulder, drift, footprint_lod.x), footprint_lod.y);
 	vec2 distant = distant_cloud_light_density(p, source, drift);
@@ -94,7 +100,7 @@ vec3 scatter_cloud(vec3 p, vec3 source, vec2 drift, float density, vec2 footprin
 	float opening = exp(-2.8 * (density + distant.x));
 	float sky_fill = 0.30 + 0.87 * height + 0.54 * opening;
 	vec3 lit = ambient * sky_fill + direct * incident;
-	if (pendants > 0.0) { lit = mix(lit, shade_pendants(p, source, direct, ambient, phase, density), pendants); }
+	if (pendants > 0.0) { lit = mix(lit, pendant_light, pendants); }
 	return lit;
 }
 
@@ -144,6 +150,12 @@ CloudLighting cloud_lighting(vec3 ray) {
 	return CloudLighting(source, direct, ambient, haze, cloud_phase_octaves(clamp(dot(ray, source), -1.0, 1.0)));
 }
 
+CloudLighting wall_filtered_cloud_lighting(CloudLighting light, vec3 point_km, vec3 ray) {
+	light.direct *= wall_projected_beam_transmission(point_km, light.source);
+	light.haze = wall_twilight_radiance(light.haze, point_km, ray);
+	return light;
+}
+
 struct CloudBand {
 	vec2 distances;
 	vec2 step_limits;
@@ -169,12 +181,20 @@ vec4 cloud_sample_light(vec3 p, vec3 world_km, vec3 view_ray, float distance_km,
 	float shape_lod = max(erosion_lod - 2.0, 0.0);
 	float density = erode_cloud_edge(p, drift, cloud_density(p, drift, shape_lod), erosion_lod);
 	if (density <= 0.0) { return vec4(0.0); }
+	float entrained = cloud_wall_entrainment(world_km);
 	float daylight = cloud_wall_daylight(world_km.xz);
-	vec3 lit = scatter_cloud(p, light.source, drift, density, vec2(shape_lod, erosion_lod), light.direct, light.ambient, light.phase) * daylight;
+	const float entrained_density = 0.30;
+	const float entrained_beam = 0.065;
+	const vec3 entrained_fill = vec3(0.48, 0.62, 0.78);
+	density *= mix(1.0, entrained_density, entrained);
+	float projected_beam = wall_projected_beam_transmission(world_km, light.source);
+	vec3 beam = light.direct * (projected_beam * mix(1.0, entrained_beam, entrained));
+	vec3 ambient = light.ambient * mix(vec3(1.0), entrained_fill, entrained);
+	vec3 lit = scatter_cloud(p, light.source, drift, density, vec2(shape_lod, erosion_lod), beam, ambient, light.phase) * daylight;
 	lit += world_discharge_scatter(world_km, view_ray);
 	float opacity = 1.0 - exp(-density * EXTINCTION_PER_KM * step_km);
 	record_cloud_depth(distance_km, opacity, 0.0);
-	if (!physical_atmosphere()) { lit = mix(light.haze * daylight, lit, exp(-distance_km * haze_per_km)); }
+	if (!physical_atmosphere() && maritime_visibility_profile.w <= 0.0) { lit = mix(light.haze * daylight, lit, exp(-distance_km * haze_per_km)); }
 	return opacity * vec4(lit, 1.0);
 }
 
@@ -227,17 +247,19 @@ vec4 march_cloud_band(vec3 eye_km, vec3 ray, CloudBand band, float offset, Cloud
 vec4 integrate_clouds(vec3 eye_km, vec3 ray, CloudBand band, float offset, CloudLighting light) {
 	if (band.distances.y <= band.distances.x) { return vec4(0.0); }
 	bool physical = physical_atmosphere();
-	float mist = physical ? 1.0 : marine_haze_visibility(eye_km, ray, band.distances.x);
+	float mist = physical || maritime_visibility_profile.w > 0.0 ? 1.0 : marine_haze_visibility(eye_km, ray, band.distances.x);
 	float daylight = cloud_wall_daylight(eye_km.xz + ray.xz * band.distances.x);
+	light.haze = wall_twilight_radiance(light.haze, eye_km, ray);
 	if (mist <= 0.0) { return vec4(light.haze * daylight, 1.0); }
 	vec4 layer = march_cloud_band(eye_km, ray, band, offset, light);
 	if (physical) {
 		vec4 air = aerial_perspective(ray, band.distances.x);
-		layer.rgb = layer.rgb * air.a + air.rgb * (layer.a * daylight);
+		vec3 haze = wall_twilight_radiance(air.rgb, eye_km, ray);
+		layer.rgb = layer.rgb * air.a + haze * (layer.a * daylight);
 	} else {
 		layer.rgb = mix(light.haze * (layer.a * daylight), layer.rgb, mist);
 	}
-	return layer * cloud_range_visibility(band.distances.x, band.range_km);
+	return maritime_fog_layer(layer, eye_km, ray, band.distances.x) * cloud_range_visibility(band.distances.x, band.range_km);
 }
 
 vec4 composite_cloud_bands(vec3 eye, vec3 ray, CloudLighting light, CloudBand deck, CloudBand scud, float offset) {
@@ -268,6 +290,18 @@ vec4 composite_cloud_bands(vec3 eye, vec3 ray, CloudLighting light, CloudBand de
 	return color;
 }
 
+float cloud_march_jitter(vec2 pixel) {
+#ifdef CLOUD_COMPUTE
+	return cloud_jitter;
+#else
+	// Sky cubemaps and reflection captures have no temporal history. A stable
+	// pixel hash avoids imprinting an interleaved diagonal lattice onto the deck.
+	vec3 seed = fract(floor(pixel.xyx) * vec3(0.1031, 0.1030, 0.0973));
+	seed += dot(seed, seed.yzx + 33.33);
+	return fract((seed.x + seed.y) * seed.z);
+#endif
+}
+
 vec4 low_clouds(vec3 eye_km, vec3 ray, vec2 pixel, vec2 clip_km) {
 	bool joined_scud;
 	vec2 deck = deck_segment(eye_km, ray, joined_scud);
@@ -278,13 +312,9 @@ vec4 low_clouds(vec3 eye_km, vec3 ray, vec2 pixel, vec2 clip_km) {
 	CloudLighting light = cloud_lighting(ray);
 	float haze = mix(FAIR_HAZE_PER_KM, STORM_HAZE_PER_KM, squall);
 #ifdef CLOUD_COMPUTE
-	float offset = mix(0.08, 0.92, cloud_jitter);
+	float offset = mix(0.08, 0.92, cloud_march_jitter(pixel));
 #else
-	// Sky cubemaps and reflection captures have no temporal history. A stable
-	// pixel hash avoids imprinting an interleaved diagonal lattice onto the deck.
-	vec3 seed = fract(floor(pixel.xyx) * vec3(0.1031, 0.1030, 0.0973));
-	seed += dot(seed, seed.yzx + 33.33);
-	float offset = mix(0.18, 0.82, fract((seed.x + seed.y) * seed.z));
+	float offset = mix(0.18, 0.82, cloud_march_jitter(pixel));
 #endif
 	// Fair towers have a thin sunward skin. Long grazing segments need additional
 	// samples to resolve it, while frontal rays and the continuous storm deck keep their budget.
@@ -296,8 +326,13 @@ vec4 low_clouds(vec3 eye_km, vec3 ray, vec2 pixel, vec2 clip_km) {
 	return composite_cloud_bands(eye_km, ray, light, cumulus, fragments, offset);
 }
 
-#include "res://world/weather/storm_cell_layers.gdshaderinc"
+vec3 weather_air_path(vec3 radiance, vec3 ray, float distance_km) {
+	return physical_atmosphere() ? receive_aerial_perspective(radiance, ray, distance_km) : radiance;
+}
+
 #include "res://world/weather/cloud_wall_volume.gdshaderinc"
+#include "res://world/weather/cloud_rendering/cloud_rain.gdshaderinc"
+#include "res://world/weather/storm_cell_layers.gdshaderinc"
 
 float rain_shaft(vec3 eye_km, vec3 ray, float distance_km) {
 	vec3 point = cloud_sample_position(eye_km, ray, distance_km, cloud_drift_km());
@@ -316,12 +351,16 @@ vec4 storm_curtain(vec3 eye_km, vec3 ray, float limit_km) {
 	float rain = near_rain + far_rain;
 	float opacity = squall * rain * smoothstep(0.0, 0.016, ray.y);
 	if (opacity <= 0.0) { return vec4(0.0); }
+	float front = near_rain > 0.001 ? 10.0 : 23.0;
+	vec3 point_km = eye_km + ray * front;
 	vec3 color = horizon_light(ray, squall, anomaly) * vec3(0.54, 0.62, 0.70);
 	const vec3 silver = vec3(1.0, 0.9, 0.77);
-	color += silver * atmosphere_rain_directionality * rain_forward_lobe(ray, solar_direction) * squall_daylight(squall);
-	float front = near_rain > 0.001 ? 10.0 : 23.0;
+	float sun = wall_projected_beam_transmission(point_km, solar_direction);
+	color += silver * (sun * atmosphere_rain_directionality * rain_forward_lobe(ray, solar_direction) * squall_daylight(squall));
+	color = wall_twilight_radiance(weather_air_path(color, ray, front), eye_km, ray);
 	record_cloud_depth(front, opacity, 0.0);
-	return vec4(weather_air_path(color, ray, front) * (opacity * cloud_wall_daylight(eye_km.xz + ray.xz * front)), opacity);
+	vec4 layer = vec4(color * (opacity * cloud_wall_daylight(point_km.xz)), opacity);
+	return maritime_fog_layer(layer, eye_km, ray, front);
 }
 
 float cirrus_veil(vec3 eye_km, vec3 ray) {
@@ -359,7 +398,7 @@ float moon_phase_mask(vec3 ray, vec3 direction) {
 	return mix(0.018, 1.0, lit);
 }
 
-vec3 celestial_light(vec3 ray, vec3 sun_color, float disks) {
+vec3 celestial_light(vec3 eye_km, vec3 ray, vec3 sun_color, float disks) {
 	float sun_angle = apparent_sun_angle(ray, SUN_RADIUS_RAD);
 	vec3 to_moon = moon_direction();
 	float moon_angle = length(ray - to_moon);
@@ -374,13 +413,13 @@ vec3 celestial_light(vec3 ray, vec3 sun_color, float disks) {
 	if (moon_disc > 0.0) { moon_disc *= moon_phase_mask(ray, to_moon); }
 	vec3 moonlight = vec3(0.70, 0.82, 1.0) * (1.1 * moon_disc
 			+ 0.048 * moon_halo * exp(-moon_angle * 11.0));
-	return sunlight + above_sea * moonlight;
+	return (sunlight + above_sea * moonlight) * wall_projected_beam_transmission(eye_km, ray);
 }
 
 vec3 clear_sky(vec3 eye_km, vec3 ray, float disks) {
 	float day = sky_daylight();
 	vec3 sun_color = solar_tint();
-	vec3 air = maritime_atmosphere(ray, squall, anomaly) + celestial_light(ray, sun_color, disks);
+	vec3 air = maritime_atmosphere(ray, squall, anomaly) + celestial_light(eye_km, ray, sun_color, disks);
 	float darkness = 1.0 - smoothstep(-0.28, -0.095, solar_direction.y);
 	if (darkness * disks > 0.0) {
 		air += vec3(0.53, 0.65, 0.82) * night_stars(ray) * darkness * smoothstep(0.07, 0.40, ray.y);
@@ -388,19 +427,27 @@ vec3 clear_sky(vec3 eye_km, vec3 ray, float disks) {
 	float veil = cirrus_veil(eye_km, ray) * (0.12 - 0.065 * squall);
 	vec3 ice = mix(vec3(0.033, 0.047, 0.072), vec3(0.79, 0.84, 0.88), day);
 	ice += sun_color * twilight() * max(dot(ray, solar_direction), 0.0) * 0.45;
-	float transmission = wall_background_daylight(eye_km, ray);
-	if (physical_atmosphere()) { return mix(air, ice, veil) * transmission; }
-	float mist = marine_haze_visibility(eye_km, ray, CLOUD_RANGE_KM);
-	return mix(horizon_light(ray, squall, anomaly), mix(air, ice, veil), mist) * transmission;
+	vec3 backdrop = mix(air, ice, veil);
+	if (!physical_atmosphere()) {
+		float mist = marine_haze_visibility(eye_km, ray, CLOUD_RANGE_KM);
+		backdrop = mix(horizon_light(ray, squall, anomaly), backdrop, mist);
+	}
+	return wall_twilight_radiance(wall_background_air(eye_km, ray, backdrop), eye_km, ray);
 }
 
 vec4 sky_cloud_layers(vec3 eye_km, vec3 ray, vec2 pixel, float limit_km, bool sky_visible) {
+	float sea_km;
+	if (sky_visible && maritime_sea_hit(eye_km, ray, sea_km) && sea_km < limit_km) {
+		limit_km = sea_km;
+	}
 	float wall_km = limit_km;
 	vec4 wall = vec4(0.0);
 	if (cloud_wall_front.w > 0.0) {
-		wall = cloud_wall_layer(eye_km, ray, limit_km, sky_visible, wall_km);
+		wall = cloud_wall_layer(eye_km, ray, limit_km, wall_km);
+		wall = maritime_fog_layer(wall, eye_km, ray, wall_km);
 	}
 	vec4 clouds = maritime_clouds(eye_km, ray, pixel, limit_km, wall, wall_km);
+	if (rain_field_enabled) { return clouds; }
 	float rain_limit = wall.a >= 0.992 ? min(limit_km, wall_km) : limit_km;
 	vec4 curtain = storm_curtain(eye_km, ray, rain_limit);
 	return curtain + clouds * (1.0 - curtain.a);

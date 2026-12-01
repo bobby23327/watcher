@@ -5,6 +5,7 @@ const STARTING_FEET := Vector3(0.05, 2.28, 22.3)
 const AIM_AT := Vector3(-6.0, 2.22, 52.0)
 const SETTLED_EYE := Vector3(0.05, 3.919519, 22.3)
 const EYE_TOLERANCE_M := 0.02
+const MAX_HORIZONTAL_ALIGNMENT_M := 0.05
 const FLOOR_WAIT_MSEC := 5000
 
 func start_patrol() -> bool:
@@ -19,8 +20,6 @@ func start_patrol() -> bool:
 	if not configure_patrol(game):
 		game.free()
 		return false
-	game.set("VoyageSavePath", ProjectSettings.globalize_path(output.path_join("voyage-fixture.json")))
-	game.get_node("SettingsPanel").set("ConfigPath", output.path_join("settings-fixture.cfg"))
 	root.add_child(game)
 	game.set_process_input(false)
 	print("South shore assembly complete ms=", Time.get_ticks_msec())
@@ -70,6 +69,15 @@ func wait_for_floor() -> bool:
 func begin_capture() -> bool:
 	if not player.is_physics_processing() or not player.is_on_floor():
 		return fail("The south shore audit requires the active, grounded player.")
+	var drift := SETTLED_EYE - eye.global_position
+	var horizontal := Vector3(drift.x, 0, drift.z)
+	if horizontal.length() > MAX_HORIZONTAL_ALIGNMENT_M or absf(drift.y) > EYE_TOLERANCE_M:
+		return fail("Cannot align the south shore capture eye: %s." % eye.global_position)
+	# The draw after settling can advance physics again before the measurement begins.
+	player.global_position += horizontal
+	player.velocity = Vector3.ZERO
+	player.reset_physics_interpolation()
+	station.get_node("Submersion").CameraRelocated(eye)
 	if eye.global_position.distance_to(SETTLED_EYE) > EYE_TOLERANCE_M:
 		return fail("Cannot align the south shore capture eye: %s." % eye.global_position)
 	return activate_capture_rate() and super.begin_capture()

@@ -25,7 +25,9 @@
 
 ### 正式暂停与安全回泊
 
-巡视或驾驶时按 `Esc` 或手柄 Start，或让游戏窗口失焦，暂停角色、艇刚体、岛时、环境秒、浪钟及设备计时。暂停菜单和画质设置仍可操作，独立灯塔预览使用冻结的世界重绘。设置关闭后回到菜单，继续巡视时沿原来的倍率和船速运行。暂停中打开 Debug 控制台可实时观察世界，关闭后回到暂停菜单。[会话](../../game/Main.cs) · [菜单输入](../../game/PatrolMenu.cs)
+巡视或驾驶时按 `Esc` 或手柄 Start，或让游戏窗口失焦，暂停角色、艇刚体、岛时、环境秒、浪钟及设备计时。抓帧前撤销待交接和待放下的输入，背景保留暂停瞬间的世界构图，隐藏挂钩提示与望远镜分划。继续巡视后，用新的按下动作操作物品。独立灯塔预览使用冻结的世界重绘，暂停中打开 Debug 控制台可以实时观察世界。[会话](../../game/Main.cs) · [菜单输入](../../game/PatrolMenu.cs)
+
+抓帧失败时以海墨背景打开同一暂停菜单，恢复界面提示并将焦点交给「继续」。渲染线程回收本次失败分配，下一次暂停可以重新抓帧。[暂停会话](../../game/Main.Presentation.cs) · [故障回归](../../tests/PatrolPauseCaptureFailureTest.cs)
 
 常规巡视、无目标甲板和自由驾驶保持零常驻 HUD。真实目标出现微点或手势，主动使用胸钩与驾驶台时仍显示对应反馈。界面与辅助页可关闭装饰动效或按键提示，调整墨幕浓度和无线电字幕保真。音频、画质、显示和界面共用设置的保存与撤销。[交互选择](../../game/PatrolInteraction.cs) · [界面装配](../../game/ui/UiPresentationHub.cs)
 
@@ -49,7 +51,9 @@ Windows 正常窗口改变尺寸时，显示设置记录新尺寸。最大化或
 
 起步先移重心，随后按实际速度、转向和地面高度调整步长。巡走有脚跟到前掌的滚动，疾跑加快交替，蹲行缩短步距。减速时回收摆动脚，原地转身以短步重新落脚。攀梯时手脚在梯档上保留承重段，抬起或松手后才移动到下一档。跳下落地时由屈膝和躯干缓冲。[脚底接触](../../game/keeper/KeeperGroundSteps.cs) · [正式泊道回归](../../tests/KeeperPatrolAnimationTest.cs)
 
-默认左手持海事对讲机，右手提防风灯。按键盘 `X` 换手，`1`、`2` 分别在左、右手与挂具之间取放。手柄对应十字键上、左、右。鼠标左、右键或手柄 LT、RT 使用对应手中的物品。提灯键切换灯态并带动手腕沿肘部弧线抬灯。按住维持举灯，松开后顺势放回身侧。入水时装备回到胸夹和腰挂，出水后恢复此前的持物偏好和灯态。[取放与换手](../../game/keeper/KeeperHands.cs) · [举灯姿态](../../game/keeper/KeeperLanternLift.cs) · [防风灯](../../game/keeper/items/hurricane_lantern.tscn)
+脚底绕脚踝滚动所需的高度极值来自正式制服的鞋底轮廓。加载骨架时缓存投影凸包，运行时按当前角度计算最低点。平踩使用已缓存的最低点。脚底用例逐角对照正式网格，传入 `--benchmark` 会按原扫描、凸包、凸包、原扫描的顺序测量局部耗时。[蒙皮与脚底求解](../../game/keeper/KeeperMotionRig.cs) · [脚底用例](../../tests/KeeperSoleOutlineTest.cs)
+
+默认左手持海事对讲机，右手提防风灯。按键盘 `X` 换手，`1`、`2` 分别在左、右手与挂具之间取放。手柄对应十字键上、左、右。鼠标左、右键或手柄 LT、RT 使用对应手中的物品。提灯键切换灯态并带动手腕沿肘部弧线抬灯。工位、登艇、操舵或入水时，需要让出的手先停用物品，物品回原挂具或暂存在该手的保管位。让手时熄灯，恢复持握后由玩家重新点亮。[取放与换手](../../game/keeper/KeeperHands.cs) · [举灯姿态](../../game/keeper/KeeperLanternLift.cs) · [防风灯](../../game/keeper/items/hurricane_lantern.tscn)
 
 掌舵时，左手随轮缘上同一个点转过左右满舵并回正，右手握油门。按住对应手的使用键并水平或纵向拖动鼠标、拨右摇杆，可以直接操作舵或油门。工位支持原有的 B 点按检测，也可在够到操纵件时按住 B 拖动，跨过机械卡点。推门和单人工位只占操作手。空手遇到阵风或倾斜甲板时会沿近侧墙栏支撑，迎风暴雨时可抬袖遮面。[设备接触](../../game/PatrolPlayer.HandContacts.cs) · [舵轮握点](../../game/voyage/boat/BoatFeedback.cs) · [环境探测](../../game/keeper/KeeperHandSurroundings.cs)
 
@@ -65,17 +69,38 @@ Windows 正常窗口改变尺寸时，显示设置记录新尺寸。最大化或
 
 人物模型按米制作。制服和手套共享 57 骨骼的绑定姿态，手套和袖口保留独立网格。头、帽和手持装备是各自挂点上的独立资产。修改蒙皮后应与真实提梁、对讲机发射键、胸钩和驾驶台接触一起回归。[蒙皮制作](../../prototypes/keeper_models/authoring/skin_keeper.py) · [道具模型源](../../game/keeper/authoring/build_tools.py)
 
+前领里襟隐藏在肩披和衣身之间，随胸骨变形。它在倒车低头时覆盖两层之间的空腔，并和制服共用蒙皮表面及材质。
+
 实机留样见[码头换手](../media/keeper-hand-transfer.webp)、[驾驶与工位](../media/keeper-device-grips.webp)、[水面游泳与潜泳](../media/keeper-swimming.webp)、[行走随动](../media/keeper-walk.webp)、[黄昏持握](../media/keeper-at-dusk.webp)和[全身服装](../media/keeper-uniform.webp)。给手槽回归脚本传入 `--capture --motion` 可在图形设备上重录。
 
 #### 胸前挂钩
 
 取挂只转动原眼位的视线。巡视镜头可抬头 72°、低头 82°，驾驶位左右各可看 85°，角色用胸椎分担回头动作。手从侧前方接近胸钩，摘取后先提起物件越过钩门。[五张动作参考与建模说明](../art-direction/keeper-poses/README.md)
 
-步行时按住 **Alt** 低头查看三个弹簧挂钩，中上方显示左、中、右钩上的物品。长按鼠标左键或右键，横移指针将对应的手送到挂钩，提示出现「松键」时松开即可交接。空手取下物品，持物遇空钩时挂上，两边都有物品时直接互换。两键同时按住时，最后按下的手跟随指针。松开非操控手只收手，松开操控手后另一只仍按着的手重新就位。提前松键、松 Alt 或暂停均取消尚未完成的交接。驾驶台使用空格，游泳和攀梯期间由原动作接管双手。
+步行时按住 **Alt** 或手柄 Back 低头查看四个弹簧挂钩。两个检视来源同时按住时，直到两者都松开才关闭。每个钩旁的提示卡显示物品名、选中描边和交接进度，头部随高亮目标瞥视。空手取下物品，持物遇空钩时挂上，两边都有物品时直接互换。退出检视、暂停或进入登艇、驾驶、游泳、攀梯均取消尚未完成的交接。
 
-开局左钩挂着钥匙环。对讲机的金属环、钥匙环和防风灯提梁都能接入胸钩，`1`、`2` 仍操作各手的原装备挂具。新物品可用 `HookGrip` 标记承重时接触钩底的位置和朝向，`ItemLabel` 提供提示用的名称。每个钩始终持有同一个场景实例，交换保留灯态及原有使用行为。[实体挂钩](../../game/keeper/chest_hook.tscn) · [取挂与持物归属](../../game/keeper/KeeperHands.Hooks.cs) · [整场景回归](../../tests/KeeperChestHooksTest.cs)
+设置 →「操作」提供两种取放方式，存于 `controls/chest_hook_mode`：
 
-伸手从当前掌心出发，沿衣身外侧让开挂钩，先预成握姿，再贴到承重位置。交换后先在原挂点重新握住来件，再提起越过钩门。空手退回时先松指、撤肘。腰挂的快取和收纳同样在实际握点就位后交接。[取挂过渡](../../game/PatrolPlayer.ChestHooks.cs)
+- **按住选择**（默认）：长按鼠标左键或右键，横移指针将对应的手送到挂钩，提示出现「松键」时松开即可交接。两键同时按住时，最后按下的手跟随指针；松开非操控手只收手，松开操控手后另一只仍按着的手重新就位。
+- **点选**：指针悬停高亮挂钩，单击让对应的手自行完成取放，伸手途中再次单击取消。
+
+手柄用右摇杆按方向选钩，LT、RT 分别对应左右手，按住或单击的语义随所选方式变化。[操作设置](../../game/settings/ControlPreferences.cs) · [挂钩输入](../../game/PatrolPlayer.ChestHooks.Input.cs) · [提示卡](../../game/keeper/hooks/ChestHookPrompts.cs)
+
+开局四钩从左到右为钥匙环、望远镜、撬扳和一个空钩。对讲机的金属环、钥匙环、防风灯提梁和锈箱物资都能接入胸钩，`1`、`2` 仍操作各手的原装备挂具。新物品可用 `HookGrip` 标记承重时接触钩底的位置和朝向，`ItemLabel` 提供提示用的名称。每个钩始终持有同一个场景实例，交换保留灯态及原有使用行为。[实体挂钩](../../game/keeper/chest_hook.tscn) · [取挂与持物归属](../../game/keeper/KeeperHands.Hooks.cs) · [整场景回归](../../tests/KeeperChestHooksTest.cs)
+
+挂件随身体加速度做摆锤摆动，钩门在交接时张开并回弹，织带随之轻晃。伸手从当前掌心出发，按取下、挂上、互换各走不同路径，沿衣身外侧让开挂钩，先预成握姿，接触时调整手指和腕部再贴到承重位置。交换后先在原挂点重新握住来件，再提起越过钩门；取下后手会短暂掂量物品重量。空手退回时先松指、撤肘。腰挂的快取和收纳同样在实际握点就位后交接。[挂钩物理](../../game/keeper/hooks/ChestHookHardware.cs) · [取挂过渡](../../game/PatrolPlayer.ChestHooks.Reach.cs)
+
+#### 望远镜与撬扳
+
+握持望远镜时按住该手的使用键约 0.3 秒举镜，拉筒伸出，倍率平滑升到 6 倍，环视灵敏度按倍率降低。镜中叠层画出密位分划（每 5 mil 一刻）和只读潮高标尺，量程随站点潮汐配置，分划随镜筒实际指向和呼吸微动。举镜时滚轮或十字键上下转动前环，在清镜与黄色偏振镜之间切换。偏振保留低亮区域的层次，压缩镜中的高光。[望远镜](../../game/keeper/items/TelescopeItem.cs) · [分划](../../game/keeper/items/TelescopeReticle.cs) · [用例](../../tests/KeeperTelescopeTest.cs)
+
+主岛港口补给栈桥一侧放着一只锈箱。手持撬扳并站到双手够得到盖沿的位置，按 `E` 楔入盖沿，双手握杆分三次发力。移动、移开视线或失去控制会归还撬扳，封条已弹开时保留开箱结果。开箱后对准看得见的物资，按 `E` 即刻取得并播放短动作。物资先到空手，双手满时进首个空钩。空手可暂持物资，收起的旧装备继续留在原挂具。[锈箱](../../world/interaction/rusted_box/RustedBox.cs) · [取物接入](../../game/PatrolInteraction.Boxes.cs) · [用例](../../tests/KeeperRustedBoxTest.cs)
+
+持有备用阀芯、保险丝盒、活动扳手或压缩饼干罐时，对应手的收纳键长按 0.5 秒再松开即可放下。它们会实际下落并浮在海面。站在地面或甲板上可直接取得近处物资，游在水面时可捞入空胸钩。箱体、装备与掉落物随航程保存。[物资与续档](voyage.md#航程存档)
+
+#### 程序化动作层
+
+基础动作采样后，[身体层](../../game/keeper/KeeperBodyLayers.cs)依次叠加站立、步态、天气地形和挂钩瞥视。站立层按体力调节呼吸，偶尔换重心和小动作，起步即淡出。步态起停使用相对支撑面的移动，天气层响应风雨、坡度、台阶与甲板倾角。两层按实际呈现的镜头俯仰判断深低头，并收回躯干偏移。[站立](../../tests/KeeperIdleLayerTest.cs) · [步态](../../tests/KeeperGaitLayerTest.cs) · [天气](../../tests/KeeperWeatherLayerTest.cs)
 
 ## 运行时调试控制台
 
@@ -136,10 +161,14 @@ float height = station.SeaHeightAt(new Vector2(12, 30));
 | 巡视、设置、控制台与镜头交接 | [RuntimeDebugConsoleTest](../../tests/RuntimeDebugConsoleTest.cs) · [PlayerPatrol](../../tests/PlayerPatrol.cs) · [StationSmoke](../../tests/StationSmoke.cs) · [PatrolSettingsTest](../../tests/PatrolSettingsTest.cs) · [PatrolGymRoute](../../tests/PatrolGymRoute.cs) |
 | 泊位、门、望远镜及工位的输入选择 | [WatchPlayerInteractionTest](../../tests/WatchPlayerInteractionTest.cs) · [WatchHarbourPassage](../../tests/WatchHarbourPassage.cs) · [WatchWindowPatrol](../../tests/WatchWindowPatrol.cs) |
 | 正式暂停、失焦、手柄确认、保存和回泊重试 | [PatrolPauseTest](../../tests/PatrolPauseTest.cs) · [回泊失败及重试](../../tests/PatrolPauseTest.Recovery.cs) · [VoyagePatrol](../../tests/VoyagePatrol.cs) |
+| 暂停抓帧失败与重试 | Forward+ 运行 [PatrolPauseCaptureFailureTest](../../tests/PatrolPauseCaptureFailureTest.cs)，验证缺少 HDR 与 GPU 绑定失败后的菜单、继续巡视和下一次抓帧。[PauseFrameCaptureTest](../../tests/PauseFrameCaptureTest.cs) 检查失败与取消后的纹理占用。 |
 | 海墨界面、值班室接收机和首次发现存档 | [SeaInkPatrolTest](../../tests/SeaInkPatrolTest.cs) · [StationRadioTest](../../tests/StationRadioTest.cs) · [图形与性能复测](../rendering.md#海墨界面与画质预览) |
 | 双站点设备、时钟、材料、变换及重入 | [StationConfigurationTest](../../tests/StationConfigurationTest.cs) · [集成验收](../tasks/station-architecture-integration.md) |
 | 旧 WATCH 潮池首帧与蓄排、现行 WATCH 潮洞测绘和实景对位 | [FormerWatchTidePoolTest](../../tests/FormerWatchTidePoolTest.cs) · [WatchCoastSurveyTest](../../tests/WatchCoastSurveyTest.cs) · [现行测绘校验](../../world/weather/window_coast/verify_survey.gd) |
 | 移动、落脚、承托与水陆切换 | [PatrolLocomotionTest](../../tests/PatrolLocomotionTest.cs) · [PlayerContactTest](../../tests/PlayerContactTest.cs) · [SceneContacts](../../tests/SceneContacts.cs) · [CrossingGeometry](../../tests/CrossingGeometry.cs) · [CoastalTraversal](../../tests/CoastalTraversal.cs) |
-| 风压门、望远镜、设施响应与风暴反馈 | [PatrolStormTest](../../tests/PatrolStormTest.cs) · [StormFixtureTest](../../tests/StormFixtureTest.cs) · [实景与声场](storm-effects.md#回归) |
+| 风压门、手持望远镜、设施响应与风暴反馈 | [PatrolStormTest](../../tests/PatrolStormTest.cs) · [KeeperTelescopeTest](../../tests/KeeperTelescopeTest.cs) · [StormFixtureTest](../../tests/StormFixtureTest.cs) · [实景与声场](storm-effects.md#回归) |
+| 挂钩、暂持、锈箱触达与物资续档 | [KeeperHookHardwareTest](../../tests/KeeperHookHardwareTest.cs) · [KeeperInventoryTest](../../tests/KeeperInventoryTest.cs) · [KeeperRustedBoxTest](../../tests/KeeperRustedBoxTest.cs) · [KeeperSalvageVoyageTest](../../tests/KeeperSalvageVoyageTest.cs) |
+
+`PlayerPatrol` 完整模式从正式启动场景进入，等待塔区及其碰撞就绪后检查门槛、跳步和螺旋楼梯，再验证风暴过桥、水陆切换及四类脚步声。`--daylight-only` 专测剧情时钟与镜头交接。
 
 背景和专项实测见[巡视与站点任务索引](../tasks/index/runtime.md)。

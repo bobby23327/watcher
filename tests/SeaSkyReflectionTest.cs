@@ -28,6 +28,7 @@ public partial class SeaSkyReflectionTest : AsyncSceneTest
         """;
     private const float VisibilityTolerance = 0.01f;
     private static readonly TimeSpan AtlasTimeout = TimeSpan.FromSeconds(10);
+    private static readonly StringName ReflectionRegionCount = "sea_reflection_region_count";
     private static readonly (string Name, Vector3 Origin, Vector3 Ray, bool Visible)[] TerrainProbes =
     [
         ("cliffs", new(10, 0.5f, 36), new(-1, 0.04f, 0), false),
@@ -43,11 +44,80 @@ public partial class SeaSkyReflectionTest : AsyncSceneTest
 
     protected override async Task RunTest()
     {
+        if (Array.IndexOf(OS.GetCmdlineUserArgs(), "atlas-lifecycle-only") >= 0)
+        {
+            await CompareHiddenAssembly();
+            Quit();
+            return;
+        }
         if (RenderingServer.GetRenderingDevice() == null) throw new NotSupportedException("Reflection tests require Forward+.");
         if (Array.IndexOf(OS.GetCmdlineUserArgs(), "occluders-only") >= 0) SetUpWaterView();
         else await CompareCloudDirections();
         await CompareTerrain();
+        await CompareHiddenAssembly();
         Quit();
+    }
+
+    private async Task CompareHiddenAssembly()
+    {
+        var (viewport, coast) = CreateAtlasWorld();
+        using var probe = new ShaderMaterial { Shader = new Shader { Code = TerrainProbeCode } };
+        probe.SetShaderParameter(ReflectionRegionCount, 1);
+        using var occluders = new SeaReflectionOccluders(coast, probe);
+        await PublishAtlas(occluders);
+        RequireAtlasCoverage(probe, false, "after entering with a previous atlas");
+
+        var branch = new Node3D { Visible = false };
+        branch.AddChild(Occluder(new(16, 8, 16), new(8, 12, 8)));
+        CheckHiddenMembership(occluders, coast, branch);
+        coast.AddChild(branch);
+        occluders.Update();
+        branch.Show();
+        await PublishAtlas(occluders);
+        RequireAtlasCoverage(probe, true, "after revealing the streamed mesh");
+
+        coast.RemoveChild(branch);
+        await PublishAtlas(occluders);
+        RequireAtlasCoverage(probe, false, "after unloading the visible mesh");
+        await CheckSupersededCapture(occluders, probe, coast, branch);
+        branch.Free();
+        viewport.QueueFree();
+        GD.Print("Reflection atlas lifecycle passed through hidden assembly, reveal, unloading, and superseding.");
+    }
+
+    private (SubViewport, Node3D) CreateAtlasWorld()
+    {
+        var viewport = new SubViewport { World3D = new World3D(), RenderTargetUpdateMode = SubViewport.UpdateMode.Disabled };
+        var coast = new Node3D();
+        viewport.AddChild(coast);
+        Root.AddChild(viewport);
+        return (viewport, coast);
+    }
+
+    private static void CheckHiddenMembership(SeaReflectionOccluders occluders, Node3D coast, Node3D branch)
+    {
+        coast.AddChild(branch);
+        occluders.Update();
+        if (occluders.AtlasPending) throw new InvalidOperationException("Adding a hidden branch invalidated the static reflection atlas.");
+        coast.RemoveChild(branch);
+        occluders.Update();
+        if (occluders.AtlasPending) throw new InvalidOperationException("Removing a hidden branch invalidated the static reflection atlas.");
+    }
+
+    private async Task CheckSupersededCapture(SeaReflectionOccluders occluders, ShaderMaterial probe, Node3D coast, Node3D branch)
+    {
+        coast.AddChild(branch);
+        occluders.Update();
+        if (!occluders.AtlasPending) throw new InvalidOperationException("A visible streamed branch must request a new atlas.");
+        coast.RemoveChild(branch);
+        await PublishAtlas(occluders);
+        RequireAtlasCoverage(probe, false, "after superseding a visible capture");
+    }
+
+    private static void RequireAtlasCoverage(ShaderMaterial probe, bool hasCoverage, string stage)
+    {
+        if ((probe.GetShaderParameter(ReflectionRegionCount).AsInt32() > 0) != hasCoverage)
+            throw new InvalidOperationException($"Sea reflection atlas has incorrect coverage {stage}.");
     }
 
     private async Task CompareCloudDirections()
@@ -153,7 +223,31 @@ public partial class SeaSkyReflectionTest : AsyncSceneTest
         await CompareModelChanges(occluders, probe, coast);
         await CompareSupersededAtlas(occluders, probe, coast);
         await CompareAnimatedDetail(occluders, probe, coast);
+        await CompareRegionGroups(occluders, probe, coast);
         coast.QueueFree();
+    }
+
+    private async Task CompareRegionGroups(SeaReflectionOccluders occluders, ShaderMaterial probe, Node3D coast)
+    {
+        var scattered = new Node3D();
+        coast.AddChild(scattered);
+        const int distantBlockers = 8;
+        for (int i = 0; i < distantBlockers; i++)
+            scattered.AddChild(Occluder(new(i * 128 + 16, 10, -240), new(8, 20, 8)));
+        scattered.AddChild(Occluder(new(1796, 12, 388), new(8, 24, 8)));
+        await PublishAtlas(occluders);
+        var origin = new Vector3(1792.05f, 0.5f, 340);
+        var ray = new Vector3(-0.000001f, 0.015f, 1);
+        await CheckVisibility(probe, coast, "at the edge of a distant region group", origin, ray, false);
+        await CheckVisibility(probe, coast, "beside a distant region group", origin + Vector3.Left, ray, true);
+        coast.Position += new Vector3(-1536, 0, 2048);
+        probe.SetShaderParameter("coast_from_world", coast.GlobalTransform.AffineInverse());
+        occluders.Update();
+        await CheckVisibility(probe, coast, "after rebasing the region groups", origin, ray, false);
+        coast.RemoveChild(scattered);
+        scattered.QueueFree();
+        await PublishAtlas(occluders);
+        await CheckVisibility(probe, coast, "after unloading the region groups", origin, ray, true);
     }
 
     private async Task CompareAnimatedDetail(SeaReflectionOccluders occluders, ShaderMaterial probe, Node3D coast)

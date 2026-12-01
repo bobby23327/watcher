@@ -32,17 +32,33 @@ internal sealed class MammatusCoverage
 {
     // Keep in sync with the fixed uniform array in mammatus.gdshaderinc.
     internal const int MaxPatches = 4;
+    private const float KilometresPerMetre = 0.001f;
+    private const float FrontDistanceScaleKm = 2.8f;
+    private const float FrontExtent = 1.30f;
+    private const float FrontFeather = 0.13f;
+    private const float FrontRippleAmplitude = 0.12f;
+    private static readonly Vector2 FrontRipplePerKm = new(0.83f, 1.24f);
     private static readonly StringName Front = "mammatus_cover";
+    private static readonly StringName ChartOrigin = "mammatus_chart_origin_km";
     private static readonly StringName PatchCount = "mammatus_patch_count";
     private static readonly StringName Patches = "mammatus_patches";
     private static readonly StringName Feather = "mammatus_feather_km";
     private readonly MammatusPatch[] _patches = new MammatusPatch[MaxPatches];
     private readonly Vector4[] _uniforms = new Vector4[MaxPatches];
     private readonly float[] _featherKm = new float[MaxPatches];
+    private Vector2 _chartOriginKm;
     private int _count;
     private float _global;
     private bool _published;
     internal bool Active { get; private set; }
+
+    internal void SetVoyageOrigin(ShaderMaterial sky, Vector2 chartOriginMeters)
+    {
+        ArgumentNullException.ThrowIfNull(sky);
+        if (!chartOriginMeters.IsFinite()) throw new ArgumentOutOfRangeException(nameof(chartOriginMeters));
+        _chartOriginKm = chartOriginMeters * KilometresPerMetre;
+        sky.SetShaderParameter(ChartOrigin, _chartOriginKm);
+    }
 
     internal bool Publish(ShaderMaterial sky, float globalCover, ReadOnlySpan<MammatusPatch> patches)
     {
@@ -69,7 +85,7 @@ internal sealed class MammatusCoverage
         for (int i = 0; i < patches.Length; i++)
         {
             _uniforms[i] = patches[i].ShaderValue;
-            _featherKm[i] = patches[i].FeatherMeters * 0.001f;
+            _featherKm[i] = patches[i].FeatherMeters * KilometresPerMetre;
         }
         sky.SetShaderParameter(Patches, _uniforms);
         sky.SetShaderParameter(Feather, _featherKm);
@@ -82,7 +98,7 @@ internal sealed class MammatusCoverage
         if (!worldMeters.IsFinite()) throw new ArgumentOutOfRangeException(nameof(worldMeters));
         if (!cloudDriftKm.IsFinite()) throw new ArgumentOutOfRangeException(nameof(cloudDriftKm));
         if (!cellAxis.IsNormalized()) throw new ArgumentOutOfRangeException(nameof(cellAxis));
-        float cover = GlobalFrontAt(worldMeters * 0.001f, cloudDriftKm, cellAxis);
+        float cover = GlobalFrontAt(worldMeters * KilometresPerMetre, cloudDriftKm, cellAxis);
         for (int i = 0; i < _count; i++) cover = Mathf.Max(cover, _patches[i].At(worldMeters));
         return cover;
     }
@@ -90,11 +106,11 @@ internal sealed class MammatusCoverage
     private float GlobalFrontAt(Vector2 worldKm, Vector2 cloudDriftKm, Vector2 cellAxis)
     {
         if (_global is 0f or 1f) return _global;
-        // Match mammatus_front: the front crosses world space while its edge undulates with the drifting cloud field.
-        const float FrontExtent = 1.30f, FrontFeather = 0.13f;
+        // The chart anchors the front, while the cloud drift carries its ripples.
+        var chartKm = worldKm + _chartOriginKm;
         var advected = worldKm - cloudDriftKm;
-        float arrival = worldKm.Dot(cellAxis) / (2.8f + worldKm.Length());
-        arrival += 0.12f * Mathf.Sin(advected.X * 0.83f + Mathf.Sin(advected.Y * 1.24f));
+        float arrival = chartKm.Dot(cellAxis) / (FrontDistanceScaleKm + chartKm.Length());
+        arrival += FrontRippleAmplitude * Mathf.Sin(advected.X * FrontRipplePerKm.X + Mathf.Sin(advected.Y * FrontRipplePerKm.Y));
         return Mathf.SmoothStep(arrival - FrontFeather, arrival + FrontFeather, Mathf.Lerp(-FrontExtent, FrontExtent, _global));
     }
 }

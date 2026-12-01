@@ -11,8 +11,8 @@ internal sealed partial class OceanHillSystem
     private OceanHillConfig _config;
     private Birth[] _births;
     private readonly List<OceanHillEvent> _events = new();
-    private float _driftSpeed, _breathSpeed, _rateEpoch;
-    private double _driftAtEpoch, _breathAtEpoch;
+    private float _driftSpeed, _breathSpeed;
+    private double _driftAtEpoch, _breathAtEpoch, _rateEpoch;
     internal OceanHillSnapshot Previous { get; private set; }
     internal OceanHillSnapshot Next { get; private set; }
     internal float Blend { get; private set; }
@@ -20,7 +20,7 @@ internal sealed partial class OceanHillSystem
 
     internal OceanHillSystem(OceanHillConfig config) => Reconfigure(config, 0);
 
-    internal void Reconfigure(OceanHillConfig config, float waveSeconds)
+    internal void Reconfigure(OceanHillConfig config, double waveSeconds)
     {
         ArgumentNullException.ThrowIfNull(config);
         config.Validate();
@@ -35,10 +35,10 @@ internal sealed partial class OceanHillSystem
         Republish(waveSeconds);
     }
 
-    internal void Update(float waveSeconds)
+    internal void Update(double waveSeconds)
     {
         CheckClock(waveSeconds);
-        double ticks = (double)waveSeconds * SnapshotHz;
+        double ticks = waveSeconds * SnapshotHz;
         int tick = (int)ticks;
         if (Previous == null || Previous.Tick != tick)
         {
@@ -48,7 +48,7 @@ internal sealed partial class OceanHillSystem
         Blend = (float)(ticks - tick);
     }
 
-    private void Republish(float waveSeconds)
+    private void Republish(double waveSeconds)
     {
         Previous = Next = null;
         Update(waveSeconds);
@@ -56,10 +56,10 @@ internal sealed partial class OceanHillSystem
 
     internal Vector4 SampleMacroHeightAndGradient(Vector2 chart) => SamplePair(chart, Previous, Next, Blend);
 
-    internal Vector4 SampleAt(Vector2 chart, float waveSeconds)
+    internal Vector4 SampleAt(Vector2 chart, double waveSeconds)
     {
         CheckClock(waveSeconds);
-        double ticks = (double)waveSeconds * SnapshotHz;
+        double ticks = waveSeconds * SnapshotHz;
         int tick = (int)ticks;
         if (Previous.Tick == tick) return SamplePair(chart, Previous, Next, (float)(ticks - tick));
         return SamplePair(chart, MakeSnapshot(tick), MakeSnapshot(tick + 1), (float)(ticks - tick));
@@ -67,31 +67,28 @@ internal sealed partial class OceanHillSystem
 
     private static Vector4 SamplePair(Vector2 chart, OceanHillSnapshot a, OceanHillSnapshot b, float mix)
     {
-        var result = a.SampleBase(chart).Lerp(b.SampleBase(chart), mix);
-        if ((a.LocalEventCount | b.LocalEventCount) == 0) return result;
-        var offset = a.LocalContribution(chart).Lerp(b.LocalContribution(chart), mix);
-        if (offset == Vector3.Zero) return result;
-        result += new Vector4(offset.X, offset.Y, offset.Z, 0f);
-        result.W = OceanHillSnapshot.Crest(result.X);
-        return result;
+        var result = a.SampleBaseField(chart).Lerp(b.SampleBaseField(chart), mix);
+        if ((a.LocalEventCount | b.LocalEventCount) != 0)
+            result += a.LocalContribution(chart).Lerp(b.LocalContribution(chart), mix);
+        return new(result.X, result.Y, result.Z, OceanHillSnapshot.Crest(result.X));
     }
 
-    private static void CheckClock(float seconds)
+    private static void CheckClock(double seconds)
     {
-        if (!float.IsFinite(seconds) || seconds < 0 || (double)seconds * SnapshotHz >= int.MaxValue - 1)
+        if (!double.IsFinite(seconds) || seconds < 0 || seconds * SnapshotHz >= int.MaxValue - 1)
             throw new ArgumentOutOfRangeException(nameof(seconds));
     }
 
     private double DriftAt(double seconds) => _driftAtEpoch + (seconds - _rateEpoch) * _driftSpeed;
     private double BreathAt(double seconds) => _breathAtEpoch + (seconds - _rateEpoch) * _breathSpeed;
 
-    internal OceanHillPhase CapturePhase(float waveSeconds)
+    internal OceanHillPhase CapturePhase(double waveSeconds)
     {
         CheckClock(waveSeconds);
         return new(DriftAt(waveSeconds), BreathAt(waveSeconds));
     }
 
-    internal void RestorePhase(OceanHillPhase phase, float waveSeconds)
+    internal void RestorePhase(OceanHillPhase phase, double waveSeconds)
     {
         CheckClock(waveSeconds);
         phase.Validate();
@@ -108,7 +105,7 @@ internal sealed partial class OceanHillSystem
         var field = OceanHillSnapshot.WarpParameters(_config.DomainWarpStrength, time);
         double drift = DriftAt(time), breath = BreathAt(time);
         for (int i = 0; i < entities.Length; i++) entities[i] = Resident(_births[i], drift, breath);
-        float slopeBudget = Mathf.Tan(Mathf.DegToRad(_config.StormSlopeLimitDegrees)) / OceanHillSnapshot.MaximumWarpStretch(field.X);
+        float slopeBudget = _config.MaximumSlope / OceanHillSnapshot.MaximumWarpStretch(field.X);
         LimitOverlaps(entities, slopeBudget);
         foreach (var entity in entities) field.W += entity.MeanOverTile();
         var local = LocalEntities(time, field);
@@ -121,7 +118,7 @@ internal sealed partial class OceanHillSystem
         var v = birth.Velocity;
         var p = new Vector2(Wrap(birth.Center.X + v.X * drift), Wrap(birth.Center.Y + v.Y * drift));
         float pulse = (float)Math.Sin(Math.Tau * breath / birth.Shape.Period + birth.BreathPhase);
-        return Pack(birth, p, 0.55f + 0.45f * pulse, _driftSpeed);
+        return Pack(birth, p, Mathf.Lerp(birth.BreathFloor, 1f, 0.5f + 0.5f * pulse), _driftSpeed);
     }
 
     internal static float Wrap(double x) => (float)(x - DomainMeters * Math.Floor(x / DomainMeters));

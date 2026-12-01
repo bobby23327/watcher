@@ -58,7 +58,7 @@ vec3 orbital_velocity(SurfaceParcel parcel) {
 	vec3 previous;
 	vec2 gradient;
 	mat2 mapping;
-	sample_swell_surface_at(parcel.source, parcel.span, wave_clock - WATER_VELOCITY_INTERVAL_S, previous, gradient, mapping);
+	sample_swell_surface_at_offset(parcel.source, parcel.span, -WATER_VELOCITY_INTERVAL_S, previous, gradient, mapping);
 	previous += vec3(parcel.source.x, 0.0, parcel.source.y);
 	previous.y += tide_mean_height(parcel.source, previous.xz);
 	float clock_rate = mix(0.10, 1.0, sea_activity);

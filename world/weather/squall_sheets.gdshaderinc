@@ -1,4 +1,5 @@
 #include "rain_bands.gdshaderinc"
+#include "res://world/weather/rain_field/rain_field.gdshaderinc"
 
 uniform float downpour : hint_range(0.0, 1.0) = 0.0;
 uniform float shower_base_m = 0.0;
@@ -8,6 +9,7 @@ uniform int shower_neighbor_count = 0;
 uniform vec4 shower_neighbors[4];
 
 float local_rain(vec3 world) {
+    if (rain_field_enabled) return rain_field_rate(world) * 0.01;
     if (shower_base_m == 0.0) return downpour;
     vec2 centre = shower_centre_m + rain_slope * (shower_base_m - max(world.y, 0.0));
     float radial = length(world.xz - centre);

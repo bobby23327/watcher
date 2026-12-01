@@ -109,7 +109,6 @@ func capture_weather() -> bool:
 
 func capture_cloud_layers(patrol: Node) -> bool:
 	var air := station.get_node("Weather/MaritimeAir")
-	var sky: ShaderMaterial = air.environment.sky.sky_material
 	var clouds: CompositorEffect
 	for effect: CompositorEffect in lens.compositor.compositor_effects:
 		if effect.get_script().resource_path.ends_with("/CloudRenderEffect.cs"): clouds = effect
@@ -122,11 +121,9 @@ func capture_cloud_layers(patrol: Node) -> bool:
 			return fail("Cannot capture consecutive cloud frames.")
 	patrol.Paint.enabled = false
 	if not await shoot("cloud-composited", 12.0, SEA_EYE, aim): return false
-	clouds.enabled = false
-	sky.set_shader_parameter("compositor_clouds", false)
+	air.UseNativeCloudPreview(true)
 	if not await shoot("cloud-native", 12.0, SEA_EYE, aim): return false
-	sky.set_shader_parameter("compositor_clouds", true)
-	clouds.enabled = true
+	air.UseNativeCloudPreview(false)
 	patrol.Paint.enabled = true
 	return true
 

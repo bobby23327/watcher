@@ -2,14 +2,23 @@ using Godot;
 using System;
 using Watcher.Domain.Acoustics;
 
-internal enum ChestHook { Left, Middle, Right }
+// Declared from the wearer's left to right; screen order and pointer cells follow this order.
+public enum ChestHook { Left, MiddleLeft, MiddleRight, Right }
 internal enum HookOperation { Empty, Busy, NoFit, Take, Hang, Exchange }
+
+internal static class ChestHooks
+{
+    internal static readonly ChestHook[] All = Enum.GetValues<ChestHook>();
+    internal static int Count => All.Length;
+}
 
 public partial class KeeperHands
 {
-    [Export] public PackedScene InitialHookItem { get; set; }
-    private readonly Node3D[] _hooks = new Node3D[3], _gates = new Node3D[3];
-    private readonly HandheldItem[] _hookItems = new HandheldItem[3];
+    // One entry per ChestHook in declaration order. Missing or null entries leave that hook empty.
+    [Export] public Godot.Collections.Array<PackedScene> InitialHookItems { get; set; } = [];
+    private readonly ChestHookHardware[] _hooks = new ChestHookHardware[ChestHooks.Count];
+    private readonly HandheldItem[] _hookItems = new HandheldItem[ChestHooks.Count];
+    private Node3D _hookRack;
     private AudioStreamPlayer3D _hookSnap;
     private ImmersionAudio _audio;
 
@@ -21,33 +30,38 @@ public partial class KeeperHands
 
     private void BindChestHooks()
     {
-        _hookSnap = GetNode<AudioStreamPlayer3D>("../ChestMount/Hooks/Snap");
-        foreach (var hook in Enum.GetValues<ChestHook>())
-        {
-            var mount = GetNode<Node3D>($"../ChestMount/Hooks/{hook}");
-            _hooks[(int)hook] = mount;
-            _gates[(int)hook] = mount.GetNode<Node3D>("Hardware/Hinge");
-        }
-        if (InitialHookItem == null) return;
-        var item = InitialHookItem.Instantiate<HandheldItem>();
-        item.Prepare(KeeperHand.Left);
-        if (item.HookGrip == null) throw new InvalidOperationException("Initial chest item needs a HookGrip.");
-        HangItem(ChestHook.Left, item, false);
+        _hookRack = GetNode<Node3D>("../ChestMount/Hooks");
+        _hookSnap = _hookRack.GetNode<AudioStreamPlayer3D>("Snap");
+        foreach (var hook in ChestHooks.All)
+            _hooks[(int)hook] = _hookRack.GetNode<ChestHookHardware>(hook.ToString());
+        if (InitialHookItems.Count > ChestHooks.Count)
+            throw new InvalidOperationException($"{InitialHookItems.Count} initial hook items for {ChestHooks.Count} hooks.");
+        for (int i = 0; i < InitialHookItems.Count; i++)
+            if (InitialHookItems[i] is { } scene) HangInitial((ChestHook)i, scene);
     }
 
+    private void HangInitial(ChestHook hook, PackedScene scene)
+    {
+        var item = scene.Instantiate<HandheldItem>();
+        item.Prepare(KeeperHand.Left);
+        if (item.HookGrip == null) throw new InvalidOperationException($"Initial {hook} chest item needs a HookGrip.");
+        HangItem(hook, item, false);
+    }
+
+    // The rack frame sits on the sternum. Reach paths are authored in this frame so they do not depend on one hook.
+    internal Node3D HookRack => _hookRack;
     internal Node3D HookMount(ChestHook hook) => _hooks[(int)hook];
     internal HandheldItem OnHook(ChestHook hook) => _hookItems[(int)hook];
     internal Transform3D PalmTransform(KeeperHand hand) => _slots[Slot(hand)].Socket.GetGlobalTransformInterpolated();
 
     internal HookOperation Operation(KeeperHand hand, ChestHook hook)
     {
-        int i = Slot(hand);
-        var slot = _slots[i];
-        if (slot.Transfer != null || slot.Reserved || slot.Held != slot.Wanted) return HookOperation.Busy;
+        var slot = _slots[Slot(hand)];
+        if (!slot.ReadyForTransfer) return HookOperation.Busy;
         var hung = OnHook(hook);
         if (slot.Held != null && slot.Held.Item.HookGrip == null) return HookOperation.NoFit;
         if (hung == null) return slot.Held == null ? HookOperation.Empty : HookOperation.Hang;
-        if (!hung.HasGrip(hand) || SelectHolster(i, hung.Profile.Holster, slot.Stowed) == null) return HookOperation.NoFit;
+        if (!hung.HasGrip(hand) || !TrySelectHolster(hand, hung, slot.Stowed, out _)) return HookOperation.NoFit;
         return slot.Held == null ? HookOperation.Take : HookOperation.Exchange;
     }
 
@@ -74,19 +88,55 @@ public partial class KeeperHands
     {
         if (Operation(hand, hook) is not (HookOperation.Hang or HookOperation.Take or HookOperation.Exchange))
             throw new InvalidOperationException($"Cannot transfer {hand} at {hook}.");
-        int i = Slot(hand);
-        var slot = _slots[i];
+        var slot = _slots[Slot(hand)];
         var incoming = OnHook(hook);
         var outgoing = slot.Held?.Item;
-        var carry = incoming == null ? null : new Carry(incoming, SelectHolster(i, incoming.Profile.Holster, slot.Stowed));
-        if (slot.Stowed && slot.Assigned != null) slot.Parked.Push(slot.Assigned);
+        StopUsing(slot);
         _hookItems[(int)hook] = null;
         slot.Held = null;
+        if (outgoing != null) HangItem(hook, outgoing, true);
+        Receive(hand, incoming);
+        PlayHookSnap(hook);
+    }
+
+    // Whether an empty, idle hand can accept a loose item that was not carried before.
+    internal bool CanTakeIntoHand(KeeperHand hand, HandheldItem item)
+    {
+        ArgumentNullException.ThrowIfNull(item);
+        var slot = _slots[Slot(hand)];
+        if (!slot.ReadyForTransfer || slot.Held != null || item.IsQueuedForDeletion()) return false;
+        item.BindMarkers();
+        return item.HasGrip(hand) && TrySelectHolster(hand, item, slot.Stowed, out _);
+    }
+
+    // Moves a world item into an empty hand. Quick-draw gear on its mount is parked as a hook pickup would park it.
+    internal void TakeIntoHand(KeeperHand hand, HandheldItem item)
+    {
+        if (!CanTakeIntoHand(hand, item)) throw new InvalidOperationException($"{hand} cannot take {item.DisplayLabel}.");
+        if (item.GetParent() == null) throw new ArgumentException("Take an item placed in the world.", nameof(item));
+        item.Immerse(_immersed);
+        Receive(hand, item);
+    }
+
+    private void Receive(KeeperHand hand, HandheldItem incoming)
+    {
+        var slot = _slots[Slot(hand)];
+        Carry carry = null;
+        if (incoming != null)
+        {
+            if (!TrySelectHolster(hand, incoming, slot.Stowed, out var holster))
+                throw new InvalidOperationException($"No equipment mount can receive {incoming.DisplayLabel}.");
+            carry = new(incoming, holster);
+        }
+        if (slot.Stowed && slot.Assigned != null) slot.Parked.Push(slot.Assigned);
         slot.Assigned = carry;
         slot.Stowed = false;
-        if (outgoing != null) HangItem(hook, outgoing, true);
         if (carry != null) Mount(carry, slot, hand, true);
         else RestoreParked(slot);
+    }
+
+    private void PlayHookSnap(ChestHook hook)
+    {
         _hookSnap.Position = HookMount(hook).Position;
         if (_audio == null) _hookSnap.Play();
         else
@@ -103,6 +153,38 @@ public partial class KeeperHands
         slot.Stowed = true;
     }
 
+    internal ChestHook? FirstEmptyHook()
+    {
+        foreach (var hook in ChestHooks.All)
+            if (OnHook(hook) == null) return hook;
+        return null;
+    }
+
+    // Hangs a loose world item straight onto an empty hook, e.g. salvage taken from a locker while both hands are full.
+    internal void HangFromWorld(ChestHook hook, HandheldItem item)
+    {
+        ArgumentNullException.ThrowIfNull(item);
+        if (OnHook(hook) != null) throw new InvalidOperationException($"{hook} already carries {OnHook(hook).DisplayLabel}.");
+        if (item.GetParent() == null) throw new ArgumentException("Hang an item placed in the world.", nameof(item));
+        item.BindMarkers();
+        if (item.HookGrip == null) throw new InvalidOperationException($"{item.DisplayLabel} has no HookGrip.");
+        item.Immerse(_immersed);
+        HangItem(hook, item, true);
+        PlayHookSnap(hook);
+    }
+
+    // Like Unequip, the caller owns the returned instance.
+    internal HandheldItem Unhook(ChestHook hook)
+    {
+        var item = OnHook(hook);
+        if (item == null) return null;
+        foreach (var slot in _slots)
+            if (slot.Held?.Item == item || slot.Transfer?.Item == item)
+                throw new InvalidOperationException($"{item.DisplayLabel} on {hook} is still in a hand transfer.");
+        _hookItems[(int)hook] = null;
+        return DetachItem(item);
+    }
+
     private void HangItem(ChestHook hook, HandheldItem item, bool moving)
     {
         item.Use(false);
@@ -111,13 +193,11 @@ public partial class KeeperHands
         _hookItems[(int)hook] = item;
     }
 
-    internal void AnimateGates(ChestHook? open, float delta)
+    internal void HoldGateOpen(ChestHook? open)
     {
-        for (int i = 0; i < _gates.Length; i++)
-        {
-            var gate = _gates[i];
-            float angle = Mathf.MoveToward(gate.Rotation.Z, (ChestHook)i == open ? .65f : 0, 6f * delta);
-            if (angle != gate.Rotation.Z) gate.Rotation = new(0, 0, angle);
-        }
+        foreach (var hook in ChestHooks.All) _hooks[(int)hook].HoldOpen(hook == open);
     }
+
+    internal float GateAngle(ChestHook hook) => _hooks[(int)hook].GateAngle;
+    internal float WebbingSway(ChestHook hook) => _hooks[(int)hook].WebbingSway;
 }

@@ -1,0 +1,115 @@
+#nullable enable
+using Godot;
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+
+public sealed partial record KeeperVoyageState
+{
+    private static readonly int ItemCount = Enum.GetValues<KeeperItemId>().Length;
+
+    internal void Validate()
+    {
+        ValidateItems();
+        ValidateSlotOccupancy();
+        ValidateParkedOrder(KeeperHand.Left);
+        ValidateParkedOrder(KeeperHand.Right);
+    }
+
+    private void ValidateItems()
+    {
+        if (Items == null || Items.Length != ItemCount)
+            throw new InvalidDataException($"The saved keeper inventory requires exactly {ItemCount} items.");
+        var ids = new HashSet<KeeperItemId>();
+        foreach (var item in Items)
+        {
+            if (item == null || !Enum.IsDefined(item.Id) || !ids.Add(item.Id))
+                throw new InvalidDataException("The saved keeper inventory contains a missing, unknown or duplicate item ID.");
+            ValidatePlacement(item);
+            ValidateBox(item);
+            ValidateDevice(item);
+            if (item.Drop is { } drop) ValidateDrop(item.Id, drop);
+        }
+    }
+
+    private static void ValidatePlacement(KeeperSavedItem item)
+    {
+        if (!Enum.IsDefined(item.Location) ||
+            item.Hand is { } hand && !Enum.IsDefined(hand) ||
+            item.HolsterSide is { } side && !Enum.IsDefined(side) ||
+            item.Hook is { } hook && !Enum.IsDefined(hook))
+            throw new InvalidDataException($"The saved keeper item {item.Id} has an unknown location or slot.");
+
+        bool usesHolster = item.Location is KeeperItemLocation.Stowed or KeeperItemLocation.Parked;
+        bool usesHand = usesHolster || item.Location is KeeperItemLocation.Held or KeeperItemLocation.Suspended;
+        bool holsterMatches = item.Location == KeeperItemLocation.Held || item.HolsterSide.HasValue == usesHolster;
+        if (item.Hand.HasValue != usesHand || !holsterMatches ||
+            item.Hook.HasValue != (item.Location == KeeperItemLocation.Hook) ||
+            item.ParkedOrder.HasValue != (item.Location == KeeperItemLocation.Parked) ||
+            (item.Drop != null) != (item.Location == KeeperItemLocation.Dropped))
+            throw new InvalidDataException($"The saved keeper item {item.Id} has invalid fields for location {item.Location}.");
+    }
+
+    private void ValidateBox(KeeperSavedItem item)
+    {
+        bool salvage = item.Id is KeeperItemId.SpareValve or KeeperItemId.FuseBox or KeeperItemId.Spanner or KeeperItemId.BiscuitTin;
+        bool inBox = item.Location == KeeperItemLocation.Box;
+        if ((inBox && !salvage) || (!BoxOpen && salvage && !inBox))
+            throw new InvalidDataException($"The saved keeper item {item.Id} conflicts with the rusted box and its seal.");
+    }
+
+    private static void ValidateDevice(KeeperSavedItem item)
+    {
+        if (item.Lit.HasValue != (item.Id == KeeperItemId.Lantern))
+            throw new InvalidDataException($"The saved keeper item {item.Id} has invalid lantern state.");
+        if (item.Filter.HasValue != (item.Id == KeeperItemId.Telescope) ||
+            item.Filter is { } filter && !Enum.IsDefined(filter))
+            throw new InvalidDataException($"The saved keeper item {item.Id} has invalid telescope filter state.");
+    }
+
+    private static void ValidateDrop(KeeperItemId id, KeeperSavedDrop drop)
+    {
+        var position = drop.Position;
+        if (!double.IsFinite(position.X) || !float.IsFinite(position.Y * position.Y) || !double.IsFinite(position.Z) ||
+            drop.BoatRelative && !float.IsFinite(new Vector3((float)position.X, position.Y, (float)position.Z).LengthSquared()))
+            throw new InvalidDataException($"The saved keeper item {id} has an invalid dropped position.");
+        var rotation = drop.Rotation;
+        var orientation = new Quaternion(rotation.X, rotation.Y, rotation.Z, rotation.W);
+        if (!orientation.IsFinite() || !orientation.IsNormalized())
+            throw new InvalidDataException($"The saved keeper item {id} has an invalid dropped rotation.");
+        if (!HasFiniteSpeed(drop.LinearVelocity) || !HasFiniteSpeed(drop.AngularVelocity))
+            throw new InvalidDataException($"The saved keeper item {id} has an invalid dropped velocity.");
+    }
+
+    private static bool HasFiniteSpeed(VoyageSaveVelocity velocity) =>
+        float.IsFinite(new Vector3(velocity.X, velocity.Y, velocity.Z).LengthSquared());
+
+    private void ValidateSlotOccupancy()
+    {
+        var hands = new HashSet<KeeperHand>();
+        var holsters = new HashSet<(KeeperHolster Style, KeeperHand Side)>();
+        var hooks = new HashSet<ChestHook>();
+        foreach (var item in Items)
+        {
+            if (item.Hand is { } hand && item.Location != KeeperItemLocation.Parked && !hands.Add(hand))
+                throw new InvalidDataException($"The saved keeper {hand} hand has multiple assignments.");
+            if (item.HolsterSide is { } side && !holsters.Add((HolsterStyle(item.Id), side)))
+                throw new InvalidDataException($"The saved keeper holster for {item.Id} has multiple assignments.");
+            if (item.Hook is { } hook && !hooks.Add(hook))
+                throw new InvalidDataException($"The saved keeper {hook} hook carries multiple items.");
+        }
+    }
+
+    private static KeeperHolster HolsterStyle(KeeperItemId id) =>
+        id == KeeperItemId.Lantern ? KeeperHolster.Belt : KeeperHolster.Chest;
+
+    private void ValidateParkedOrder(KeeperHand hand)
+    {
+        var order = Items.Where(item => item.Hand == hand && item.Location == KeeperItemLocation.Parked)
+            .Select(item => item.ParkedOrder!.Value).Order().ToArray();
+        for (int i = 0; i < order.Length; i++)
+            if (order[i] != i)
+                throw new InvalidDataException($"The saved keeper {hand} parked order must run from the top of the stack without gaps.");
+    }
+}

@@ -80,8 +80,9 @@ public partial class VoyagePatrol : AsyncSceneTest
         Require(Player.GlobalPosition.DistanceTo(Voyage.Boat.DeckExit.GlobalPosition) < ArrivalTolerance, "Boarding missed the deck.");
         Require(!Voyage.Boat.ContinuousCd, "The rising deck must carry the walking player.");
         await Tap(Use);
-        Require(Player.Piloting, "Second interaction should take the helm.");
+        await WaitFor(() => Player.Piloting, "Second interaction should take the helm after boarding.");
         Require(Voyage.Boat.ContinuousCd, "Taking the helm must restore continuous hull collision detection.");
+        await WaitFor(() => !Player.PresentingBoatTransfer, "Taking the helm did not settle.");
         CheckHelmSightline();
         await CheckWheelTravel();
         await Tap(Tie);
@@ -335,7 +336,7 @@ public partial class VoyagePatrol : AsyncSceneTest
         Require(Player.GlobalPosition.DistanceTo(Voyage.Boat.DeckExit.GlobalPosition) < ArrivalTolerance,
             $"Could not climb aboard from the water. Ladder distance {ladderDistance:F2} m, deck clear {deckClear}.");
         await Tap(Use);
-        Require(Player.Piloting, "The pilot could not return to the helm.");
+        await WaitFor(() => Player.Piloting, "The pilot could not return to the helm after climbing aboard.");
     }
 
     private Vector3 SwimBesideLadder()
@@ -566,7 +567,8 @@ public partial class VoyagePatrol : AsyncSceneTest
         Require(Player.GlobalPosition.DistanceTo(Voyage.Boat.DeckExit.GlobalPosition) < ArrivalTolerance,
             "Could not board from the restored legacy quay.");
         await Tap(Use);
-        Require(Player.Piloting, "The legacy boat helm could not be retaken.");
+        await WaitFor(() => Player.Piloting, "The legacy boat helm could not be retaken.");
+        await WaitFor(() => !Player.PresentingBoatTransfer, "The legacy helm motion did not settle.");
         await Tap(Tie);
         Require(Voyage.Boat.Mooring == BoatMooring.Free, "The legacy boat could not depart.");
         await Tap(Tune);

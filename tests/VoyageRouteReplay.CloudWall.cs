@@ -31,7 +31,8 @@ public partial class VoyageRouteReplay
         Root.HdrOutputRequested = false;
         await PrepareHelm();
         if (!IsWallTiming) Runtime.GetNode<CanvasLayer>("VoyagePrompts").Hide();
-        using var daylight = _game.Station.Clock.BeginStoryTimeHold(new TimeOnly(14, 0));
+        var captureHour = IsWallStudy && HasOption("night") ? new TimeOnly(22, 0) : new TimeOnly(14, 0);
+        using var daylight = _game.Station.Clock.BeginStoryTimeHold(captureHour);
         await SetWallCourseWind();
         _wallCamera = (Camera3D)_game.Player.Lens.Duplicate();
         _game.AddChild(_wallCamera);

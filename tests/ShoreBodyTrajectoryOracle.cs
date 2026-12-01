@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 
 public partial class ShoreBodyTrajectoryOracle : AsyncSceneTest
@@ -203,6 +204,7 @@ public partial class ShoreBodyTrajectoryOracle : AsyncSceneTest
         private const float CoastDx = 0.032f, CoastDz = -0.019f;
         private int _phase = -1, _centres, _velocity, _height, _legacy;
         public ulong ShoreQueryVersion { get; private set; }
+        public bool SupportsParallelReads => true;
         public float WaveRmsMeters => 1.6f;
         public float MeanDepthAt(Vector2 site) => 5;
 
@@ -229,8 +231,18 @@ public partial class ShoreBodyTrajectoryOracle : AsyncSceneTest
             new(0.8f * Mathf.Cos(_phase * 0.21f), 1.2f * Mathf.Sin(_phase * 0.36f));
         public float SampleHeight(Vector2 site) { _height++; return Elevation(site); }
         public DriftWater SampleDrift(Vector2 site) { _legacy++; return new(Elevation(site), Flow(site)); }
-        public ShoreWaterPoint ResolveShorePoint(Vector2 site) { _centres++; return new(Elevation(site), site, site, false); }
-        public Vector2 ShoreVelocity(in ShoreWaterPoint point) { _velocity++; return Flow(point.Local); }
+        public ShoreWaterPoint ResolveShorePoint(Vector2 site)
+        {
+            Interlocked.Increment(ref _centres);
+            return new(Elevation(site), site, site, false);
+        }
+
+        public Vector2 ShoreVelocity(in ShoreWaterPoint point)
+        {
+            Interlocked.Increment(ref _velocity);
+            return Flow(point.Local);
+        }
+
         internal void WriteCounters(BinaryWriter output)
         {
             output.Write(_legacy); output.Write(_centres); output.Write(_velocity); output.Write(_height);

@@ -24,11 +24,11 @@ public partial class StormInteractionTest : AsyncSceneTest
             await ToSignal(this, SignalName.PhysicsFrame);
             await CheckPressureAndRelease();
             await CheckPassage();
-            CheckObservationAndFocus();
+            CheckEmptyInteract();
             CheckRadioFocus();
         }
         finally { await ReleasePatrol(); }
-        GD.Print("Porch interaction passed: pressure, release, clearance, two-way passage and observation.");
+        GD.Print("Porch interaction passed: pressure, release, clearance, two-way passage and empty E.");
         Quit();
     }
 
@@ -145,31 +145,18 @@ public partial class StormInteractionTest : AsyncSceneTest
         throw new InvalidOperationException($"Patrol capsule stalled at {_porch.ToLocal(_player.GlobalPosition)}.");
     }
 
-    private void CheckObservationAndFocus()
+    private void CheckEmptyInteract()
     {
-        var reticle = _interaction.GetNode<BinocularReticle>("Observation/Reticle");
         Place(8);
+        float fov = _player.Lens.Fov;
         SendUse(true);
         Advance(24);
-        Expect(_interaction.ObservationAmount == 1f && reticle.Visible, "Holding interact should show the binocular reticle.");
+        Expect(_player.InteractionFocus.Kind == PatrolInteractionKind.None && !_interaction.PushingDoor
+            && _player.Lens.Fov == fov, "An E hold away from the door changed the view or engaged a target.");
         _controls.Cancel();
-        Expect(!reticle.Visible, "Releasing patrol control must clear the binocular reticle immediately.");
         Advance(90);
         Expect(_door.Opening < 0.01f, "Releasing patrol control must preserve wind pressure.");
-        Advance(24);
-        Expect(_interaction.ObservationAmount == 0f, "Resuming with a held key should not restart observation.");
         SendUse(false);
-        Advance(1);
-        SendUse(true);
-        Advance(24);
-        var shore = _player.EyePosition();
-        float sea = _station.SeaHeightAt(new(shore.X, shore.Z));
-        _player.PlaceEye(new Vector3(shore.X, sea - 1f, shore.Z));
-        Expect(_player.CurrentMedium == SurveyWalker.Medium.Diving, "Submerged placement must enter diving.");
-        Advance(1);
-        Expect(_interaction.ObservationAmount == 0f && !reticle.Visible, "Diving must lower the binoculars and clear the reticle.");
-        SendUse(false);
-        _player.PlaceEye(shore);
         SetPorchWind(Vector3.Forward, HorizontalWind.FairSpeed, ClearRain);
         Advance(90);
         Expect(_door.Opening > 0.99f, "Calm conditions must restore the original patrol passage.");
@@ -188,25 +175,35 @@ public partial class StormInteractionTest : AsyncSceneTest
         var next = new Node3D();
         _station.AddChild(first);
         _station.AddChild(next);
-        var target = first;
+        Node3D target = null;
         var stage = PatrolInteractionKind.ListenRadio;
         var executed = PatrolInteractionKind.None;
-        _controls.AttachRadio(() => new(stage, target), kind => (executed, stage) = (kind, PatrolInteractionKind.RecordRadio));
+        _controls.AttachRadio(() => target == null ? default : new(stage, target),
+            kind => (executed, stage) = (kind, PatrolInteractionKind.RecordRadio));
+        SendUse(true);
+        target = first;
         Advance(1);
-        Expect(_player.InteractionFocus.TargetId == first.GetInstanceId(), "The radio should take focus from ambient observation.");
+        SendUse(false);
+        Expect(executed == PatrolInteractionKind.None, "An E press in empty space selected a new radio on the next physics tick.");
+        Expect(_player.InteractionFocus.TargetId == first.GetInstanceId(), "The radio should be offered as the E target.");
         SendUse(true);
         target = next;
         Advance(1);
         SendUse(false);
         Expect(executed == PatrolInteractionKind.None, "A queued press must not jump to a different radio.");
-        SendUse(true);
-        Advance(1);
-        SendUse(false);
+        TapUse();
         Expect(executed == PatrolInteractionKind.ListenRadio && _player.InteractionFocus.Kind == PatrolInteractionKind.RecordRadio,
             "The radio command must advance the focus action at the same target.");
         next.Free();
         Expect(_player.InteractionFocus.Kind == PatrolInteractionKind.None, "A departing radio must clear its focus immediately.");
         first.Free();
+    }
+
+    private void TapUse()
+    {
+        SendUse(true);
+        Advance(1);
+        SendUse(false);
     }
 
     private void Place(float z)

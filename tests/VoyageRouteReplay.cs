@@ -72,7 +72,8 @@ public partial class VoyageRouteReplay : Node
             ValidateLaunchGate();
             ValidateLaunchCostStudy();
             await OpenPatrol();
-            if (HasOption("cloud-wall")) await RunCloudWallReplay();
+            if (HasOption("sea-visibility")) await RunSeaVisibilityReplay();
+            else if (HasOption("cloud-wall")) await RunCloudWallReplay();
             else await RunPatrolReplay();
         }
         catch (Exception failure)
@@ -231,7 +232,7 @@ public partial class VoyageRouteReplay : Node
     private async Task OpenPatrol()
     {
         BeginReplaySetup();
-        if (HasOption("budget-10ms") || HasOption("cloud-wall")) ConfigureBudgetWindow();
+        if (HasOption("budget-10ms") || HasOption("cloud-wall") || HasOption("sea-visibility")) ConfigureBudgetWindow();
         if (HasOption("audio-probe"))
         {
             GD.Seed(BudgetReplaySeed);
@@ -240,7 +241,7 @@ public partial class VoyageRouteReplay : Node
         if (HasOption("native-1440")) Root.ContentScaleMode = Window.ContentScaleModeEnum.Disabled;
         _game = GD.Load<PackedScene>(GamePath).Instantiate<Main>();
         _game.VoyageSavePath = ReplayOutputPath($"voyage-replay-{Guid.NewGuid():N}.json");
-        if (HasOption("audio-probe") || HasOption("cloud-wall") || HasOption("enforce-launch-budget") || HasOption("cost-decisions"))
+        if (HasOption("audio-probe") || HasOption("cloud-wall") || HasOption("sea-visibility") || HasOption("enforce-launch-budget") || HasOption("cost-decisions"))
             _game.GetNode<SettingsPanel>("SettingsPanel").ConfigPath = ReplayOutputPath($"voyage-replay-settings-{Guid.NewGuid():N}.cfg");
         _game.SuspendOnFocusLoss = false;
         if (HasOption("obstacle-route")) OpenObstaclePatrol();

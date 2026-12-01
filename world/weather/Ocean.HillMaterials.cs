@@ -8,6 +8,7 @@ public partial class Ocean
         internal static readonly StringName Active = "hill_surface_active", Field = "ocean_hill_field";
         internal static readonly StringName Axes = "hill_chart_axes", Offset = "hill_chart_offset";
         internal static readonly StringName Layer = "ocean_hill_layer", Rate = "ocean_hill_tick_rate", Strength = "hill_strength";
+        internal static readonly StringName StrengthRate = "hill_strength_rate";
         internal static readonly StringName Wave = "hill_wave_controls", Optical = "hill_optical_controls";
         internal static readonly StringName Mode = "hill_view_mode", Interval = "hill_contour_interval";
         internal static readonly StringName Fade = "hill_coastal_fade", Bound = "hill_displacement_bound";
@@ -16,7 +17,7 @@ public partial class Ocean
 
     internal static readonly string[] HillShaderInputs = [
         "hill_surface_active", "ocean_hill_field", "hill_chart_axes", "hill_chart_offset", "ocean_hill_layer",
-        "ocean_hill_tick_rate", "hill_strength", "hill_wave_controls", "hill_optical_controls", "hill_view_mode",
+        "ocean_hill_tick_rate", "hill_strength", "hill_strength_rate", "hill_wave_controls", "hill_optical_controls", "hill_view_mode",
         "hill_contour_interval", "hill_coastal_fade", "hill_shore_budget", "hill_displacement_bound", "ocean_hill_event_count",
         "ocean_hill_events", "ocean_hill_event_warp", ..OceanHillCoast.ShaderInputs];
 
@@ -54,6 +55,7 @@ public partial class Ocean
         material.SetShaderParameter(HillUniform.Bound, _hillBound);
         material.SetShaderParameter(HillUniform.Active, HillSurfaceActive);
         material.SetShaderParameter(HillUniform.Strength, _hillStrength);
+        material.SetShaderParameter(HillUniform.StrengthRate, _hillStrengthRate);
         material.SetShaderParameter(HillUniform.Layer, _hillLayer);
         material.SetShaderParameter(HillUniform.Rate, _hillPreviousSlot == 0 ? 12f : -12f);
         if (_hillGpu != null)
@@ -82,19 +84,23 @@ public partial class Ocean
 
     private void RefreshHills() => RefreshHills(false);
 
-    private void RefreshHills(bool force)
+    private void RefreshHills(bool force, float? waveSeconds = null)
     {
         if (_hillSystem == null) return;
         RefreshHillFrame();
         var previousStrength = _hillStrength;
-        _hillStrength = HillSeaStrength(out Vector2 slopeLimits);
+        var previousRate = _hillStrengthRate;
+        _hillStrength = HillSeaStrength;
+        if (waveSeconds is float elapsed)
+            _hillStrengthRate = elapsed > 0f ? (_hillStrength - previousStrength) / elapsed : 0f;
+        else if (force) _hillStrengthRate = 0f;
         bool active = HillSurfaceActive;
         var previousSlot = _hillPreviousSlot;
         var previousLayer = _hillLayer;
         if (active || force) PublishHillSnapshots();
         bool boundChanged = UpdateHillBounds();
-        bool shoreChanged = UpdateShoreBudget(slopeLimits);
-        bool stateChanged = previousStrength != _hillStrength || _hillPublishedActive != active || shoreChanged;
+        bool shoreChanged = UpdateShoreBudget();
+        bool stateChanged = previousStrength != _hillStrength || previousRate != _hillStrengthRate || _hillPublishedActive != active || shoreChanged;
         _hillPublishedActive = active;
         if (!force && !boundChanged && !stateChanged && previousLayer == _hillLayer && previousSlot == _hillPreviousSlot) return;
         _shoreQueryVersion++;
@@ -114,6 +120,7 @@ public partial class Ocean
         {
             material.SetShaderParameter(HillUniform.Active, _hillPublishedActive);
             material.SetShaderParameter(HillUniform.Strength, _hillStrength);
+            material.SetShaderParameter(HillUniform.StrengthRate, _hillStrengthRate);
             material.SetShaderParameter(HillUniform.ShoreBudget, _hillShoreBudget);
         }
         if (boundChanged) material.SetShaderParameter(HillUniform.Bound, _hillBound);
@@ -124,7 +131,7 @@ public partial class Ocean
 
     private void PublishHillSnapshots()
     {
-        _hillSystem.Update(WaveClock);
+        _hillSystem.Update(_waveClock);
         _hillPreviousSlot = _hillSystem.Previous.Tick & 1;
         _hillLayer = OceanHillGpu.Layer(_hillSystem.Blend, _hillPreviousSlot);
         if (_hillGpu == null || !HillSurfaceActive) return;
@@ -147,12 +154,12 @@ public partial class Ocean
         return true;
     }
 
-    private bool UpdateShoreBudget(Vector2 limits)
+    private bool UpdateShoreBudget()
     {
-        float steepest = Mathf.Tan(Mathf.DegToRad(_hillConfig.StormSlopeLimitDegrees));
+        float steepest = _hillConfig.MaximumSlope;
         // Only the exact full-water shortcut uses this conservative reach; it never moves a shoreline.
         float reach = _hillConfig.CoastalFadeRadius + _hillSystem.MaximumAbsoluteHeight / (steepest * OceanHillCoast.PropagationSlopeGain);
-        var next = new Vector3(limits.X, limits.Y, 16f * Mathf.Ceil(reach / 16f));
+        var next = new Vector3(_hillStrength * steepest, steepest, 16f * Mathf.Ceil(reach / 16f));
         if (next == _hillShoreBudget) return false;
         _hillShoreBudget = next;
         return true;

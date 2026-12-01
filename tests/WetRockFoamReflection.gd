@@ -80,7 +80,7 @@ func setup_fields() -> void:
 	material.set_shader_parameter("coastal_wet_clock", 2.0)
 	material.set_shader_parameter("foam_history_blend", 1.0)
 	material.set_shader_parameter("wind_sea_detail", load("res://world/weather/wind_sea_detail.res"))
-	material.set_shader_parameter("fft_sea_times", Vector2(1, 3))
+	material.set_shader_parameter("fft_snapshot_timing", Vector2(0.5, 2))
 	material.set_shader_parameter("fft_sea_gains", Vector2.RIGHT)
 	material.set_shader_parameter("fft_sea_field", atlas(0.0))
 	material.set_shader_parameter("coastal_bed", terrain(false))

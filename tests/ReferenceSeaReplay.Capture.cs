@@ -24,7 +24,7 @@ public partial class ReferenceSeaReplay
     private async Task<object> CapturePhase(int phase)
     {
         float seconds = _sea.VoyageWaveSeconds;
-        var atlas = new ReferenceSeaAtlas(_water, seconds);
+        var atlas = new ReferenceSeaAtlas(_water);
         var bands = Enumerable.Range(0, atlas.Bands).Select(atlas.Analyze).ToArray();
         using var lowerOnly = atlas.WithoutDetail();
         var views = new List<object>();

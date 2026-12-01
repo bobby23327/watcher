@@ -7,7 +7,7 @@
 | 核心所有者 | [PatrolFrameAudit](../../tests/PatrolFrameAudit.gd) · [StartupTiming](../../tests/StartupTiming.gd) · [StationMemoryProbe](../../tests/StationMemoryProbe.cs) · [measure_patrol_pair.ps1](../../tools/measure_patrol_pair.ps1) |
 | 主要代码目录 | `tests/` · `tools/`（`measure_patrol_pair.ps1`、`compare_patrol_frames.ps1`、`*.py`） |
 | 关联专题 | [群岛航行](voyage.md) · [海面、海岸与潮池](coast.md) · [构建与验证](../validation.md) |
-| 任务与决策索引 | [性能与验收任务](../tasks/index/performance.md) · [全模块实测基线](../tasks/watcher-performance-audit-2026-11-26.md) · [审查后的性能优化](../tasks/full-performance-2026-11-27.md) |
+| 任务与决策索引 | [性能与验收任务](../tasks/index/performance.md) · [最新全量实测](../tasks/watcher-playthrough-audit-2026-11-29.md) · [全量报告后的优化复测](../tasks/watcher-performance-followup-2026-11-30.md) |
 
 ## 保持玩法和画质时怎样选优化点
 
@@ -34,7 +34,7 @@
 
 | 排查范围 | 当前工具和证据 |
 | --- | --- |
-| 启动画面、资源装配和首次绘制 | [StartupTiming.gd](../../tests/StartupTiming.gd) 测正式玩家入口。用 `-- --render-stages` 记录各合成阶段。[启动编译优化与复测](../tasks/startup-shader-compilation-2026-11-28.md) |
+| 启动画面、资源装配和首次绘制 | [StartupTiming.gd](../../tests/StartupTiming.gd) 测正式玩家入口。用 `-- --render-stages` 记录各合成阶段、交出首帧后的两次绘制间隔及管线计数。[启动编译优化与复测](../tasks/startup-shader-compilation-2026-11-28.md) |
 | 开场实际可操作和出生岛流送 | [StartupControlTiming.cs](../../tests/StartupControlTiming.cs) 在港湾完成绘制后发送移动和登船输入。用 `-- --idle-harbour` 验证停留港内时的输入和帧间隔。用 `-- --stream-check` 测请求远区时的接入。[港湾开场复测](../tasks/harbour-first-startup-2026-11-28.md) |
 | 海上读档到油门响应 | [WatchOffshoreResumeTest.cs](../../tests/WatchOffshoreResumeTest.cs) 经正式入口恢复外海驾驶存档，记录落位、首次提交、首个可操作画面和实际 W 油门响应。用 `-- --render-stages --observe-stream` 查看首帧渲染阶段和随后十秒的分批流送，`--quay` 用相同画质采港湾对照。[海上读档实测](../tasks/open-water-startup-2026-11-28.md) |
 | 常态走路、静海、暴雨整帧与尾部 | [PatrolFrameAudit.gd](../../tests/PatrolFrameAudit.gd) 保存帧和事件；用 [measure_patrol_pair.ps1](../../tools/measure_patrol_pair.ps1) 做 A1/B1/B2/A2 对照，或用 [compare_patrol_frames.ps1](../../tools/compare_patrol_frames.ps1) 重算样本。[帧时审计](../tasks/performance-audit-2026-11-25.md) · [1× 行走尾部](../tasks/walk-tail-summary-2026-11-25.md) |
@@ -43,7 +43,7 @@
 | 20× 暴雨、卷浪提交与物理追帧 | [RealTimeStormCrestGate.gd](../../tests/RealTimeStormCrestGate.gd) 按墙钟验证卷浪与泡沫连续性。[卷浪验收](../tasks/crest-continuity-2026-11-25.md) · [388 件岸物](../tasks/shore-physics-2026-11-25.md) |
 | FFT 耗时、托管分配和快照一致性 | [FFT 数值回归](coast.md#回归) · [快照复用验收](../tasks/fft-snapshot-buffer-2026-11-25.md) · [双级海谱分项测量](../tasks/perf-simulation-nov26.md) |
 | 云合成提交和视口资源 | [CloudBindingReplay.gd](../../tests/CloudBindingReplay.gd) 验证缓存重建、复入树和图像等价。[分配对照](../tasks/perf-render-nov26.md) |
-| 潮池和岩岸常驻内存 | [RockDistanceStorageTest.cs](../../tests/RockDistanceStorageTest.cs) 与领域测试中的 `TidePoolStateTests`。[数组载荷与采样对照](../tasks/perf-memory-nov26.md) |
+| 潮池和岩岸常驻内存 | [StationMemoryProbe.cs](../../tests/StationMemoryProbe.cs) 记录装卸并检查两站共享测绘、各自维护潮汐状态。[RockDistanceStorageTest.cs](../../tests/RockDistanceStorageTest.cs) 验证岩壁距离的数组载荷和采样。[数组载荷与采样对照](../tasks/perf-memory-nov26.md) |
 | 飞沫、油画与其他局部 GPU 成本 | [粒子与多视口](../tasks/particle-render-parity-2026-11-25.md) · [4K 油画统计核](../tasks/oil-paint-tile-10.md) · [飞沫专项](../tasks/index/coast.md#飞沫) |
 
 ## 回归

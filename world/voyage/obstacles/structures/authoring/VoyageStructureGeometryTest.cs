@@ -27,7 +27,7 @@ public partial class VoyageStructureGeometryTest : AsyncSceneTest
     private async Task Check(VoyageObstacle obstacle)
     {
         string label = $"{obstacle.Kind} [{obstacle.Variant}]";
-        Node3D near = VoyageStructureKit.CreateVisual(obstacle, false);
+        Node3D near = AssembleNear(obstacle);
         Node3D proxy = VoyageStructureKit.CreateVisual(obstacle, true);
         Root.AddChild(near);
         Root.AddChild(proxy);
@@ -47,6 +47,24 @@ public partial class VoyageStructureGeometryTest : AsyncSceneTest
         await ToSignal(this, SignalName.PhysicsFrame);
         near.Free();
         proxy.Free();
+    }
+
+    private static Node3D AssembleNear(VoyageObstacle obstacle)
+    {
+        string path = VoyageStructureKit.VisualScenePath(obstacle, false);
+        var baked = ResourceLoader.Load<PackedScene>(path) ?? throw new InvalidOperationException($"Missing {path}.");
+        var assembly = new VoyageStructureVisualAssembly(baked);
+        var state = baked.GetState();
+        for (int index = 1; index < state.GetNodeCount(); index++)
+        {
+            bool finished = assembly.AttachNext();
+            Require(assembly.Root.GetChildCount() == index && finished == (index == state.GetNodeCount() - 1),
+                $"Visual assembly for {path} must install one sector per step.");
+            var sector = assembly.Root.GetChild<MeshInstance3D>(index - 1);
+            Require(sector.Name == state.GetNodeName(index) && sector.Mesh == state.GetNodePropertyValue(index, 0).AsGodotObject(),
+                $"Visual assembly changed the authored sector {path}/{sector.Name}.");
+        }
+        return assembly.Root;
     }
 
     private static void CheckMeshPair(VoyageObstacle obstacle, Node3D near, Node3D proxy, string label)

@@ -42,7 +42,7 @@ internal sealed class StormHeadMotion
         _stepDepth = load * 0.034f;
     }
 
-    internal void Advance(float delta, PatrolExposure exposure, float side, float observing)
+    internal void Advance(float delta, PatrolExposure exposure, float side, float telescopeRaise)
     {
         _tremorTime += delta;
         _stepAge += delta;
@@ -51,7 +51,7 @@ internal sealed class StormHeadMotion
         float peak = exposure.Gale * Mathf.SmoothStep(0.25f, 0.78f, exposure.Gust);
         _gustFov = Mathf.Lerp(_gustFov, 3.5f * peak, 1f - Mathf.Exp(-6f * delta));
         _roll = Mathf.Lerp(_roll, 2.7f * exposure.GustLoad * side, 1f - Mathf.Exp(-3.6f * delta));
-        float tremor = observing * peak * 0.24f;
+        float tremor = telescopeRaise * peak * 0.24f;
         _pressureAge += delta;
         float pulse = _pressure * Mathf.Sin(Mathf.Tau * 19 * _pressureAge) * Mathf.Exp(-18 * _pressureAge);
         AdvanceWindSlam(delta);

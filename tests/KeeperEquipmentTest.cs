@@ -289,6 +289,7 @@ public partial class KeeperEquipmentTest : WatchStartupTest
         await Until(() => !Player.Piloting && Player.GlobalPosition.DistanceTo(Game.Voyage.Boat.DeckExit.GlobalPosition) < .7f,
             "The first E did not board.");
         await Tap("patrol_interact");
+        await FinishBoatTransfer();
         await Until(() => Player.Piloting, "E from deck did not reach the helm.");
         await WaitHeld(null, null);
         await Until(() => TouchingDevice(Left) && TouchingDevice(Right), "The helm and throttle never met both palms.");
@@ -304,6 +305,7 @@ public partial class KeeperEquipmentTest : WatchStartupTest
         RequireStowed(_radio);
         RequireStowed(_lamp);
         await Tap("patrol_interact");
+        await FinishBoatTransfer();
         await WaitHeld(_radio, _lamp);
         Require(!Player.Piloting, "Dismount left the player at the helm.");
         PlaceOnDock();

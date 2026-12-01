@@ -12,6 +12,8 @@ internal sealed class SeaSkyCapturePass
     private static readonly StringName PouchPatchCount = "mammatus_patch_count";
     private static readonly StringName Lightning = "lightning";
     private static readonly StringName FlashCount = "storm_flash_count";
+    private static readonly StringName RainEnabled = "rain_field_enabled";
+    private static readonly StringName RainInfluenceCount = "rain_field_influence_count";
     private readonly ShaderMaterial _source;
     private readonly StringName[] _inputs;
 
@@ -44,6 +46,7 @@ internal sealed class SeaSkyCapturePass
 
     internal bool HasLiveInputs()
     {
+        if (UsesLiveRainTable()) return true;
         bool usesPouches = UsesPouches();
         foreach (var name in _inputs)
         {
@@ -53,6 +56,14 @@ internal sealed class SeaSkyCapturePass
                 return true;
         }
         return false;
+    }
+
+    private bool UsesLiveRainTable()
+    {
+        // A moving influence updates its image in place between atlas tiles.
+        using var enabled = _source.GetShaderParameter(RainEnabled);
+        using var count = _source.GetShaderParameter(RainInfluenceCount);
+        return enabled.AsBool() && count.AsInt32() > 0;
     }
 
     private bool UsesPouches()

@@ -20,12 +20,15 @@ public partial class KeeperHands : Node
         public readonly Stack<Carry> Parked = new();
         public readonly KeeperRadioPlayback Radio = new();
         public HookPickup Pickup;
+        public Node3D LoanMount;
         public Passage Passage;
         public TransferPhase Phase;
         public Transform3D TransferStart;
         public float Progress, StartingShape;
         public bool Stowed, Reserved;
-        public Carry Wanted => Stowed || Reserved ? null : Assigned;
+        public Carry Wanted => Stowed || Reserved || LoanMount != null ? null : Assigned;
+        public bool ReadyForTransfer => !Reserved && Transfer == null && Pickup == null && LoanMount == null && Held == Wanted;
+        public bool CanUseHeldItem => Held != null && Pickup == null && Held == Wanted;
     }
 
     private const float StowSeconds = .34f, DrawSeconds = .30f, DockSeconds = .055f, ClearSeconds = .24f;
@@ -33,6 +36,7 @@ public partial class KeeperHands : Node
     private const float SeatingTolerance = .025f;
     private readonly SlotState[] _slots = [new(), new()];
     private readonly Node3D[,] _holsters = new Node3D[2,2];
+    private Node3D _suspendedMount;
     private bool _immersed;
 
     public override void _Ready()
@@ -44,6 +48,8 @@ public partial class KeeperHands : Node
         _holsters[(int)KeeperHolster.Chest,1] = GetNode<Node3D>("../ChestMount/ChestRHolster");
         _holsters[(int)KeeperHolster.Belt,0] = GetNode<Node3D>("../BeltMount/BeltLHolster");
         _holsters[(int)KeeperHolster.Belt,1] = GetNode<Node3D>("../BeltMount/BeltRHolster");
+        _suspendedMount = new Node3D { Name = "SuspendedCarry", Visible = false };
+        AddChild(_suspendedMount);
         BindChestHooks();
         if (InitialLeftItem != null) Equip(KeeperHand.Left, InitialLeftItem.Instantiate<HandheldItem>());
         if (InitialRightItem != null) Equip(KeeperHand.Right, InitialRightItem.Instantiate<HandheldItem>());
@@ -58,6 +64,8 @@ public partial class KeeperHands : Node
         attachment.AddChild(socket);
         return socket;
     }
+
+    internal static readonly KeeperHand[] All = [KeeperHand.Left, KeeperHand.Right];
 
     internal static int Slot(KeeperHand hand) => hand switch
     {
@@ -79,24 +87,31 @@ public partial class KeeperHands : Node
     public HandheldItem Equip(KeeperHand hand, HandheldItem item)
     {
         ArgumentNullException.ThrowIfNull(item);
-        int i = Slot(hand);
-        var slot = _slots[i];
+        var slot = _slots[Slot(hand)];
         if (slot.Socket == null) throw new InvalidOperationException("Hand sockets are not ready.");
         if (item.GetParent() != null || item.IsQueuedForDeletion())
             throw new ArgumentException("Equip a live item with no parent.", nameof(item));
         item.Prepare(hand);
-        var storage = SelectHolster(i, item.Profile.Holster) ?? throw new InvalidOperationException("Both equipment mounts are occupied.");
+        if (!TrySelectHolster(hand, item, keepCurrent: false, out var storage))
+            throw new InvalidOperationException("Both equipment mounts are occupied.");
         var previous = Unequip(hand);
         var carry = new Carry(item, storage);
         slot.Assigned = carry;
-        item.Immerse(_immersed);
+        if (storage == null) slot.Stowed = false;
         if (slot.Held == null && slot.Wanted == carry && slot.Transfer == null)
             Mount(carry, slot, hand, false);
-        else Park(carry, false);
+        else Stash(carry, false);
+        item.Immerse(_immersed);
         return previous;
     }
 
-    private Node3D SelectHolster(int hand, KeeperHolster style, bool keepCurrent = false)
+    private bool TrySelectHolster(KeeperHand hand, HandheldItem item, bool keepCurrent, out Node3D holster)
+    {
+        holster = SelectHolster(Slot(hand), item.Profile.Holster, keepCurrent);
+        return holster != null || item.CanDropAsSalvage;
+    }
+
+    private Node3D SelectHolster(int hand, KeeperHolster style, bool keepCurrent)
     {
         for (int offset = 0; offset < 2; offset++)
         {
@@ -116,6 +131,7 @@ public partial class KeeperHands : Node
     public HandheldItem Unequip(KeeperHand hand)
     {
         var slot = _slots[Slot(hand)];
+        if (slot.LoanMount != null) throw new InvalidOperationException($"The {hand} hand's marlinspike is on loan.");
         var carry = slot.Assigned;
         if (carry == null) return null;
         slot.Assigned = null;
@@ -124,54 +140,59 @@ public partial class KeeperHands : Node
             if (state.Transfer == carry) state.Transfer = null;
             if (state.Held == carry)
             {
+                StopUsing(state);
                 if (state.Pickup is { } pickup) carry.Item.TopLevel = pickup.PreviousTopLevel;
                 (state.Held, state.Pickup) = (null, null);
             }
         }
-        var item = carry.Item;
-        item.Use(false);
-        item.Immerse(false);
-        item.GetParent().RemoveChild(item);
-        item.Transform = Transform3D.Identity;
-        return item;
+        return DetachItem(carry.Item);
     }
 
     public void SwapHands()
     {
+        if (_slots[0].LoanMount != null || _slots[1].LoanMount != null) return;
         // Validate both fits before publishing either new logical owner.
         _slots[0].Assigned?.Item.Grip(KeeperHand.Right);
         _slots[1].Assigned?.Item.Grip(KeeperHand.Left);
-        foreach (var state in _slots) state.Held?.Item.Use(false);
+        foreach (var slot in _slots) StopUsing(slot);
         (_slots[0].Assigned, _slots[1].Assigned) = (_slots[1].Assigned, _slots[0].Assigned);
+        foreach (var slot in _slots)
+            if (slot.Assigned is { Holster: null }) slot.Stowed = false;
     }
 
     public void ToggleStowed(KeeperHand hand)
     {
         var slot = _slots[Slot(hand)];
+        if (slot.LoanMount != null) return;
         if (slot.Assigned == null) RestoreParked(slot);
-        if (slot.Assigned == null) return;
+        if (slot.Assigned?.Holster == null) return;
         slot.Stowed = !slot.Stowed;
-        if (slot.Stowed) slot.Held?.Item.Use(false);
+        if (slot.Stowed) StopUsing(slot);
     }
 
     public void SetUsing(KeeperHand hand, bool pressed)
     {
         var slot = _slots[Slot(hand)];
-        bool use = pressed && slot.Wanted == slot.Held;
+        bool use = pressed && slot.CanUseHeldItem;
         if (slot.Held?.Item is MarineRadioItem radio)
         {
             slot.Radio.Request(radio, use);
             return;
         }
         if (!pressed) slot.Radio.Request(null, false);
-        // Once the hand has picked the tool up, its controls are usable during the lift.
         slot.Held?.Item.Use(use, hand);
+    }
+
+    private static void StopUsing(SlotState slot)
+    {
+        slot.Radio.Request(null, false);
+        slot.Held?.Item.Use(false);
     }
 
     internal KeeperRadioPose PresentRadio(KeeperHand hand, bool animate, bool ready, float delta)
     {
         var slot = _slots[Slot(hand)];
-        var radio = slot.Wanted == slot.Held ? slot.Held?.Item as MarineRadioItem : null;
+        var radio = slot.CanUseHeldItem ? slot.Held.Item as MarineRadioItem : null;
         bool transmitting = radio?.IsUsing == true;
         var pose = slot.Radio.Advance(radio, hand, animate, ready, delta);
         if (!transmitting && radio?.IsUsing == true) _audio?.PlayRadioSample(radio);
@@ -182,20 +203,45 @@ public partial class KeeperHands : Node
     {
         if (_immersed == immersed) return;
         _immersed = immersed;
-        foreach (var slot in _slots) slot.Assigned?.Item.Immerse(immersed);
-        foreach (var slot in _slots)
-            foreach (var parked in slot.Parked) parked.Item.Immerse(immersed);
-        foreach (var item in _hookItems) item?.Immerse(immersed);
+        foreach (var item in OwnedKeeperItems()) item.Immerse(immersed);
     }
 
     internal void StepCarry(float delta, bool leftReserved, bool rightReserved)
     {
-        _slots[0].Reserved = leftReserved;
-        _slots[1].Reserved = rightReserved;
-        if (leftReserved) SeatHookPickup(KeeperHand.Left, moving: true);
-        if (rightReserved) SeatHookPickup(KeeperHand.Right, moving: true);
-        AdvanceTransfer(KeeperHand.Left, _slots[0], delta);
-        AdvanceTransfer(KeeperHand.Right, _slots[1], delta);
+        ReserveHand(KeeperHand.Left, leftReserved);
+        ReserveHand(KeeperHand.Right, rightReserved);
+        AdvanceCarry(KeeperHand.Left, delta);
+        AdvanceCarry(KeeperHand.Right, delta);
+    }
+
+    private void ReserveHand(KeeperHand hand, bool reserved)
+    {
+        var slot = _slots[Slot(hand)];
+        if (slot.Reserved == reserved) return;
+        slot.Reserved = reserved;
+        if (!reserved) return;
+        SeatHookPickup(hand, moving: true);
+        StopUsing(slot);
+        if (slot.Held?.Item is HurricaneLanternItem { Lit: true } lantern) lantern.RestoreLit(false);
+    }
+
+    private void AdvanceCarry(KeeperHand hand, float delta)
+    {
+        var slot = _slots[Slot(hand)];
+        if (slot.Transfer == null && slot.Pickup == null)
+        {
+            if (slot.Held is { Holster: null } held && held != slot.Wanted)
+            {
+                Stash(held, false);
+                slot.Held = null;
+            }
+            if (slot.Held == null && slot.Wanted is { Holster: null } wanted && wanted.Item.GetParent() == _suspendedMount)
+            {
+                Mount(wanted, slot, hand, false);
+                wanted.Item.ResetPhysicsInterpolation();
+            }
+        }
+        AdvanceTransfer(hand, slot, delta);
     }
 
     private static void AdvanceTransfer(KeeperHand hand, SlotState slot, float delta)
@@ -246,9 +292,9 @@ public partial class KeeperHands : Node
             slot.Passage = Passage.ToHolster;
             slot.Held.Item.Use(false);
         }
-        else if (slot.Wanted != null && slot.Wanted.Item.GetParent() == slot.Wanted.Holster)
+        else if (slot.Wanted is { Holster: not null } wanted && wanted.Item.GetParent() == wanted.Holster)
         {
-            slot.Transfer = slot.Wanted;
+            slot.Transfer = wanted;
             slot.Passage = Passage.FromHolster;
         }
         if (slot.Transfer != null) BeginTransferPhase(slot, TransferPhase.Approaching);
@@ -314,7 +360,7 @@ public partial class KeeperHands : Node
     internal void HoldHookPickup(KeeperHand hand, Node3D mount, Transform3D fit)
     {
         var slot = _slots[Slot(hand)];
-        if (slot.Held == null || slot.Pickup != null) throw new InvalidOperationException($"Cannot start a {hand} hook pickup.");
+        if (!slot.ReadyForTransfer || slot.Held == null) throw new InvalidOperationException($"Cannot start a {hand} hook pickup.");
         var item = slot.Held.Item;
         // Bone IK runs after the item update. The moving socket must not pull the ring off the hook during regrasp.
         slot.Pickup = new(mount, fit, item.TopLevel);
@@ -351,6 +397,16 @@ public partial class KeeperHands : Node
         carry.Item.Dress(carry.Item.StorageFit, moving);
     }
 
+    private void Stash(Carry carry, bool moving)
+    {
+        if (carry.Holster != null) Park(carry, moving);
+        else
+        {
+            Attach(carry.Item, _suspendedMount, false);
+            carry.Item.Dress(Transform3D.Identity, false);
+        }
+    }
+
     private static void Mount(Carry carry, SlotState slot, KeeperHand hand, bool moving)
     {
         Attach(carry.Item, slot.Socket, moving);
@@ -360,8 +416,8 @@ public partial class KeeperHands : Node
 
     private static void Attach(HandheldItem item, Node3D parent, bool moving)
     {
-        if (moving) item.Reparent(parent, true);
-        else parent.AddChild(item);
+        if (item.GetParent() == null) parent.AddChild(item);
+        else if (item.GetParent() != parent) item.Reparent(parent, moving);
     }
 
     internal void AdvanceDynamics(Vector3 worldAcceleration, Vector3 worldWind, float delta) =>

@@ -37,17 +37,17 @@ WaveletSpectrum wavelet_spectrum(vec2 source, float span) {
 	return WaveletSpectrum(source, filtered, scaled, coast, frequency);
 }
 
-vec2 sample_wavelet_spectrum(WaveletSpectrum sea, float phase, bool derivatives, out mat2 mapping) {
+vec2 sample_wavelet_spectrum(WaveletSpectrum sea, float blend, bool derivatives, out mat2 mapping) {
 	vec3 orbit = vec3(0.0);
 	vec2 slope = vec2(0.0);
 	mapping = mat2(1.0);
 	vec2 curvature;
 	vec3 axes = vec3(orbital_steepness, 1.0, orbital_steepness);
 	vec3 envelope = vec3(0.0, 0.0, 1.0);
-	accumulate_wind_cascade(sea.source, fft_detail_scale_m.x, 2.0 * FFT_TILE_ROWS, phase, axes,
+	accumulate_wind_cascade(sea.source, fft_detail_scale_m.x, 2.0 * FFT_TILE_ROWS, blend, axes,
 			vec2(sea.gains.x, sea.scaled_gains.x), envelope, sea.frequency, sea.coast, FFT_NOMINAL_WIND_GAINS[1], derivatives,
 			orbit, slope, mapping, curvature.x);
-	accumulate_wind_cascade(sea.source, fft_detail_scale_m.y, 3.0 * FFT_TILE_ROWS, phase, axes,
+	accumulate_wind_cascade(sea.source, fft_detail_scale_m.y, 3.0 * FFT_TILE_ROWS, blend, axes,
 			vec2(sea.gains.y, sea.scaled_gains.y), envelope, sea.frequency, sea.coast, FFT_NOMINAL_WIND_GAINS[2], derivatives,
 			orbit, slope, mapping, curvature.y);
 	return vec2(orbit.y, dot(curvature, vec2(1.0, 0.38)));
@@ -60,18 +60,18 @@ float crossed_compression(mat2 mapping) {
 }
 
 float wavelet_impact(vec2 source, float span) {
-	float interval = fft_sea_times.y - fft_sea_times.x;
-	if (interval <= 0.0 || special_sea_state.x != 0.0) return 0.0;
+	float interval = fft_snapshot_timing.y;
+	if (special_sea_state.x != 0.0) return 0.0;
 	WaveletSpectrum sea = wavelet_spectrum(source, span);
-	float phase = fft_snapshot_blend(wave_clock);
+	float blend = fft_snapshot_timing.x;
 	mat2 mapping;
-	vec2 crest = sample_wavelet_spectrum(sea, phase, false, mapping);
+	vec2 crest = sample_wavelet_spectrum(sea, blend, false, mapping);
 	if (crest.x < WAVELET_MIN_CREST_M || crest.y < WAVELET_CURVATURE_PER_M.x) return 0.0;
-	sample_wavelet_spectrum(sea, phase, true, mapping);
+	sample_wavelet_spectrum(sea, blend, true, mapping);
 	float crossed = crossed_compression(mapping);
 	if (crossed < WAVELET_CROSS_COMPRESSION) return 0.0;
 	// Extend the current short interpolation segment by at most one snapshot to estimate the just-crossed threshold.
-	sample_wavelet_spectrum(sea, phase - min(1.0, WAVELET_ONSET_LOOKBACK_S / interval), true, mapping);
+	sample_wavelet_spectrum(sea, blend - min(1.0, WAVELET_ONSET_LOOKBACK_S / interval), true, mapping);
 	float earlier = crossed_compression(mapping);
 	if (earlier >= WAVELET_CROSS_COMPRESSION) return 0.0;
 	return mix(0.22, 0.99, smoothstep(WAVELET_CURVATURE_PER_M.x, WAVELET_CURVATURE_PER_M.y, crest.y))

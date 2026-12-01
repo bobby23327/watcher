@@ -59,10 +59,9 @@ internal sealed class FftSurfaceResolve : IDisposable
         return Require(_device.UniformSetCreate([input, output], _shader, 0), "bindings");
     }
 
-    internal void Publish(float clock)
+    internal void Publish()
     {
-        var times = _sea.PublishedAtlasTimes;
-        float weight = times.Y > times.X ? Mathf.Clamp((clock - times.X) / (times.Y - times.X), 0f, 1f) : 0f;
+        float weight = _sea.PublishedTiming.X;
         var revision = (_sea.AtlasRevision, weight);
         if (_published == revision) return;
         _published = revision;

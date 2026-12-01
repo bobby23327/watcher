@@ -3,11 +3,13 @@ using System;
 
 internal sealed partial class VoyageRuntime
 {
-    private const float SearchlightDuskElevation = -0.045f;
-    private const float SearchlightDawnElevation = -0.025f;
+    private const float NightLightsDuskElevation = -0.045f;
+    private const float NightLightsDawnElevation = -0.025f;
     private const float BoatLampDistanceMeters = 95f;
     private const string DeckShaderPath = "res://game/voyage/boat/boat_deck_wet.gdshader";
     private static readonly StringName DeckDownhillParameter = "launch_deck_downhill";
+    private static readonly StringName SearchlightWaterParameter = "launch_searchlight_origin_range";
+    private static readonly StringName BowFillWaterParameter = "launch_bow_fill_origin_range";
 
     private Node3D _nightLights;
     private BoatHullWetness _hullWetness;
@@ -16,6 +18,8 @@ internal sealed partial class VoyageRuntime
     private RenderedWaterDepthSampler _sampleFloodEntries;
     private ShaderMaterial _deckMaterial;
     private Vector2 _deckDownhill;
+    private Vector4 _searchlightWaterPose;
+    private Vector4 _bowFillWaterPose;
     private BoatBreakingSpray _bowSpray;
     private Surf _coastalSpray;
     private bool _boatVisuals;
@@ -81,9 +85,31 @@ internal sealed partial class VoyageRuntime
         _bowSpray.Resolution = _coastalSpray.Resolution == Surf.SprayResolution.Half
             ? BoatBreakingSpray.SheetResolution.Half : BoatBreakingSpray.SheetResolution.Full;
         PresentNightLights(distanceSquared);
+        PresentSearchlightWater();
         if (_deckDownhill.IsEqualApprox(_deckFlood.Downhill)) return;
         _deckDownhill = _deckFlood.Downhill;
         _deckMaterial.SetShaderParameter(DeckDownhillParameter, _deckDownhill);
+    }
+
+    private void PresentSearchlightWater()
+    {
+        var searchlight = _boat.Panel.Searchlight;
+        var bowFill = _boat.DeckDevices.BowFill;
+        PresentLampWaterPose(searchlight, searchlight.SpotRange, SearchlightWaterParameter, ref _searchlightWaterPose);
+        PresentLampWaterPose(bowFill, bowFill.OmniRange, BowFillWaterParameter, ref _bowFillWaterPose);
+    }
+
+    private void PresentLampWaterPose(Light3D light, float range, StringName parameter, ref Vector4 displayed)
+    {
+        var pose = Vector4.Zero;
+        if (light.IsVisibleInTree())
+        {
+            var origin = light.GetGlobalTransformInterpolated().Origin;
+            pose = new(origin.X, origin.Y, origin.Z, range);
+        }
+        if (displayed == pose) return;
+        Sea.SetInstanceShaderParameter(parameter, pose);
+        displayed = pose;
     }
 
     private void ResetBoatHistory()
@@ -119,16 +145,28 @@ internal sealed partial class VoyageRuntime
             _boat.Panel.Command -= OperatePanel;
             _bowSpray.SprayRising -= OnRisingSpray;
             ReleaseBoatSystems();
-            if (_boatVisuals && IsInstanceValid(_station)) _station.Ocean.Rain.ClearLaunchCover();
+        }
+        if (_boatVisuals && IsInstanceValid(_station))
+        {
+            _station.Ocean.Rain.ClearLaunchCover();
+            ClearSearchlightWater();
         }
         _wake?.Dispose();
         _deckFlood?.Dispose();
     }
 
+    private void ClearSearchlightWater()
+    {
+        var sea = Sea;
+        if (!IsInstanceValid(sea)) return;
+        sea.SetInstanceShaderParameter(SearchlightWaterParameter, Vector4.Zero);
+        sea.SetInstanceShaderParameter(BowFillWaterParameter, Vector4.Zero);
+    }
+
     private void PresentNightLights(float distanceSquared)
     {
         float elevation = _station.Clock.Daylight.SunDirection.Y;
-        float cutoff = _nightLights.Visible ? SearchlightDawnElevation : SearchlightDuskElevation;
+        float cutoff = _nightLights.Visible ? NightLightsDawnElevation : NightLightsDuskElevation;
         bool lit = distanceSquared <= BoatLampDistanceMeters * BoatLampDistanceMeters && elevation < cutoff;
         if (_nightLights.Visible != lit) _nightLights.Visible = lit;
     }

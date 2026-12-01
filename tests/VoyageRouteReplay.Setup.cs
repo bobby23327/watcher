@@ -19,7 +19,7 @@ public partial class VoyageRouteReplay
         _sceneLoadStarted = Stopwatch.GetTimestamp();
         _sceneLoadPhysics = Engine.GetPhysicsFrames();
         string variable = HasOption("offshore-probe") ? OffshoreOutputVariable : WallOutputVariable;
-        string requested = HasOption("cloud-wall") || HasOption("offshore-probe")
+        string requested = HasOption("cloud-wall") || HasOption("offshore-probe") || HasOption("sea-visibility")
             ? System.Environment.GetEnvironmentVariable(variable) : null;
         _wallOutputRoot = null;
         if (string.IsNullOrEmpty(requested)) return;
@@ -34,7 +34,7 @@ public partial class VoyageRouteReplay
 
     private async Task WaitForHomePier(Vector2 harbour)
     {
-        bool wall = HasOption("cloud-wall"), extended = false;
+        bool wall = HasOption("cloud-wall") || HasOption("sea-visibility"), extended = false;
         long stallStarted = Stopwatch.GetTimestamp();
         var previous = _streaming.Metrics;
         while (true)

@@ -2,6 +2,7 @@ extends SceneTree
 
 const PATROL := "res://game/main.tscn"
 const RENDER_TRACE_ARGUMENT := "--render-stages"
+const POST_HANDOFF_DRAWS := 2
 const RENDER_STAGES := [
 	CompositorEffect.EFFECT_CALLBACK_TYPE_PRE_OPAQUE,
 	CompositorEffect.EFFECT_CALLBACK_TYPE_POST_OPAQUE,
@@ -66,8 +67,20 @@ func measure() -> void:
 		" mesh_pipelines=", Performance.get_monitor(Performance.PIPELINE_COMPILATIONS_MESH),
 		" surface_pipelines=", Performance.get_monitor(Performance.PIPELINE_COMPILATIONS_SURFACE),
 		" draw_pipelines=", Performance.get_monitor(Performance.PIPELINE_COMPILATIONS_DRAW))
+	if trace_render: await measure_handoff_draws()
 	await release_patrol()
 	quit()
+
+func measure_handoff_draws() -> void:
+	var previous := Time.get_ticks_msec()
+	for frame in range(POST_HANDOFF_DRAWS):
+		await RenderingServer.frame_post_draw
+		var now := Time.get_ticks_msec()
+		print("Startup handoff_draw=", frame + 1, " engine_ms=", now, " interval_ms=", now - previous,
+			" surface_pipelines=", Performance.get_monitor(Performance.PIPELINE_COMPILATIONS_SURFACE),
+			" draw_pipelines=", Performance.get_monitor(Performance.PIPELINE_COMPILATIONS_DRAW),
+			" specialization_pipelines=", Performance.get_monitor(Performance.PIPELINE_COMPILATIONS_SPECIALIZATION))
+		previous = now
 
 func wait_for_patrol_draw() -> void:
 	while true:

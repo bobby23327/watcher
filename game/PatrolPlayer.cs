@@ -22,7 +22,6 @@ public partial class PatrolPlayer : SurveyWalker
     internal PatrolExposure HandExposure => _storm?.Exposure ?? default;
     internal uint HandPlacementSerial { get; private set; }
     internal float PostureHeight => CurrentEyeHeight;
-    internal float Observation => _storm?.Interaction.ObservationAmount ?? 0;
     internal bool PushingDoor => _storm?.Interaction.PushingDoor ?? false;
     internal event Action LeavingWorld;
     internal event Action<PatrolFocus> InteractionFocusChanged;
@@ -55,6 +54,7 @@ public partial class PatrolPlayer : SurveyWalker
     public override void _Ready()
     {
         Lens = GetNode<Camera3D>("Lens");
+        _keeper = GetNode<KeeperBody>("Keeper");
         Hands = GetNode<KeeperHands>("Keeper/Hands");
         _hookHint = GetNode<Label>("HookPrompts/Hint");
         _collider = GetNode<CollisionShape3D>("Shape");
@@ -73,6 +73,7 @@ public partial class PatrolPlayer : SurveyWalker
         ArgumentNullException.ThrowIfNull(storm);
         if (_storm != null) throw new InvalidOperationException("The player already has a bound storm.");
         storm.Bind(this, station);
+        TelescopeSea = station.Ocean.Sea;
         _interaction = new(this, station, storm.Interaction);
         _storm = storm;
         _storm.TreeExiting += ReleaseStorm;
@@ -84,26 +85,42 @@ public partial class PatrolPlayer : SurveyWalker
         _storm.TreeExiting -= ReleaseStorm;
         _interaction.Dispose();
         _interaction = null;
+        TelescopeSea = null;
         _storm = null;
     }
 
     internal bool ReceiveInteractionInput(InputEvent input, bool acceptsInput)
     {
-        bool handsEnabled = acceptsInput && HasControlInput && (_interaction?.AllowsHandInput ?? true);
-        return ReceiveHookInput(input, acceptsInput) ||
-            ReceiveHelmPanelInput(input, handsEnabled) ||
-            _handInput.Receive(input, handsEnabled && !UsingHelmPanel, this) ||
-            _interaction?.Receive(input, acceptsInput) == true;
+        bool handsEnabled = acceptsInput && CanAcceptHandInput;
+        if (InspectingHooks && (!handsEnabled || !CanInspectHooks)) CloseChestHooks();
+        bool hooks = InspectingHooks;
+        if (hooks) ReceiveHookSelection(input);
+        bool panelHandled = !hooks && handsEnabled && ReceiveHelmPanelInput(input, true);
+        bool itemHandled = !hooks && handsEnabled && !UsingHelmPanel && !panelHandled && ReceiveHeldItemInput(input);
+        var route = !handsEnabled || UsingHelmPanel || panelHandled || itemHandled
+            ? KeeperHandInput.Route.Disabled : hooks ? KeeperHandInput.Route.Hooks : KeeperHandInput.Route.Equipment;
+        bool handsHandled = _handInput.Receive(input, route, this);
+        bool handled = hooks || panelHandled || itemHandled || handsHandled;
+        bool worldHandled = _interaction?.Receive(input, acceptsInput && !handled) == true;
+        return handled || worldHandled;
     }
+
+    private bool CanAcceptHandInput =>
+        HasControlInput && !PresentingBoatTransfer && (_interaction?.AllowsHandInput ?? true);
 
     internal void CancelInteractions()
     {
         CloseChestHooks();
         _hookView = 0;
+        _glanceHook = null;
+        ResetHookHand(KeeperHand.Left);
+        ResetHookHand(KeeperHand.Right);
+        Hands.HoldGateOpen(null);
         CloseHelmPanel();
         HandActions.Clear();
         _interaction?.Cancel();
-        _handInput.Cancel(this);
+        _handInput.CancelEquipment(this);
+        _viewingScope?.CancelViewing();
     }
 
     internal void ReconcileInteractionInput()
@@ -177,9 +194,8 @@ public partial class PatrolPlayer : SurveyWalker
 
     public override void PlaceEye(Vector3 eye)
     {
-        CloseChestHooks();
-        _hookView = 0;
-        HandActions.Clear();
+        ClearBoatTransfer();
+        CancelInteractions();
         HandPlacementSerial++;
         _climb.Reset();
         _ground.Reset();
@@ -194,8 +210,13 @@ public partial class PatrolPlayer : SurveyWalker
 
     public void SetControlled(bool active)
     {
+        if (active && !_controlsEnabled && _interaction == null) ReconcileInteractionInput();
         _controlsEnabled = active;
-        if (!active) CancelInteractions();
+        if (!active)
+        {
+            if (PresentingBoatTransfer) FinishBoatTransfer();
+            CancelInteractions();
+        }
         _view.Reset();
         _controls.Reset();
         if (!IsDebugFlying) _storm?.SetControlled(active);
@@ -245,8 +266,9 @@ public partial class PatrolPlayer : SurveyWalker
 
     private void Turn(Vector2 radians)
     {
-        if (radians == Vector2.Zero) return;
+        if (radians == Vector2.Zero || PresentingBoatTransfer) return;
         if (_interaction?.DragControl(radians) == true) return;
+        radians /= HeldMagnification;
         if (Piloting)
         {
             _boatLookYaw = Mathf.Clamp(_boatLookYaw - radians.X, -HelmLookLimit, HelmLookLimit);
@@ -265,10 +287,12 @@ public partial class PatrolPlayer : SurveyWalker
             StepDebugFlight((float)deltaSeconds);
             return;
         }
+        if (CanAcceptHandInput && !InspectingHooks && !UsingHelmPanel) _handInput.Advance(deltaSeconds, this);
         if (_interaction is { HasVoyage: false }) StepInteractions();
         float delta = (float)deltaSeconds;
         if (Piloting) StepHelm(delta);
         else StepOnFoot(delta);
+        StepBoatTransfer(delta);
         // Just-pressed actions from the console may still be visible during this physics tick.
         ResumeInputAfterPhysics();
     }
@@ -282,10 +306,11 @@ public partial class PatrolPlayer : SurveyWalker
             _pendingYaw = 0;
         }
         bool land = CurrentMedium == Medium.Land;
-        Vector2 axes = HasControlInput ? PatrolControls.ReadAxes() : Vector2.Zero;
-        bool crouch = HasControlInput ? Input.IsActionPressed("patrol_crouch") : _ground.Crouched;
+        bool moving = HasControlInput && !PresentingBoatTransfer;
+        Vector2 axes = moving ? PatrolControls.ReadAxes() : Vector2.Zero;
+        bool crouch = moving ? Input.IsActionPressed("patrol_crouch") : _ground.Crouched;
         _ground.SetCrouch(land && !_climb.Active && crouch, delta);
-        bool fast = HasControlInput && !InspectingHooks && _controls.ReadFast(axes, land) && (!land || !_ground.Crouched);
+        bool fast = moving && !InspectingHooks && _controls.ReadFast(axes, land) && (!land || !_ground.Crouched);
         _storm?.SamplePhysics(delta);
         if (Climb(axes, land, delta))
         {
@@ -300,14 +325,14 @@ public partial class PatrolPlayer : SurveyWalker
     {
         if (!land || _ground.Crouched) return false;
         bool entering = !_climb.Active;
-        bool climbed = _climb.Advance(-axes.Y, HasControlInput && Input.IsActionJustPressed("patrol_climb"), delta);
+        bool climbed = _climb.Advance(-axes.Y, HasControlInput && !PresentingBoatTransfer && Input.IsActionJustPressed("patrol_climb"), delta);
         if (entering && climbed) ReleaseFloorForClimb();
         return climbed;
     }
 
     private LocomotionInput MoveInput(Vector2 axes, bool fast)
     {
-        if (!HasControlInput) return LocomotionInput.Neutral;
+        if (!HasControlInput || PresentingBoatTransfer) return LocomotionInput.Neutral;
         Vector3 direction = GlobalBasis * new Vector3(axes.X, 0, axes.Y);
         bool jump = !_ground.Crouched && (Input.IsActionJustPressed("survey_rise") || Input.IsActionJustPressed("patrol_pad_rise"));
         float lift = Input.GetAxis("survey_descend", "survey_rise") + Input.GetAxis("patrol_pad_dive", "patrol_pad_rise");
@@ -387,6 +412,8 @@ public partial class PatrolPlayer : SurveyWalker
 
     public override void _Process(double delta)
     {
+        if (PresentingBoatTransfer) return;
+        AdvanceTelescope((float)delta);
         if (HasControlInput && !InspectingHooks) Turn(_controls.LookDelta((float)delta));
         float fraction = (float)Engine.GetPhysicsInterpolationFraction();
         var offset = _view.OffsetAt(fraction);
@@ -401,6 +428,7 @@ public partial class PatrolPlayer : SurveyWalker
             Lens.GlobalRotation = aim;
             Lens.Fov = _restFov + offset.Fov;
         }
+        Lens.Fov = MagnifiedFov(Lens.Fov);
         AdvanceHookReach((float)delta);
     }
 }

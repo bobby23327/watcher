@@ -13,17 +13,17 @@ def bake(mesh, path):
 
 
 def hook():
-    mesh = surface()
+    mesh, webbing = surface(), surface()
     spine = [(16,51), (12,60), (8,65), (0,68), (-9,67), (-16,62), (-19,54),
              (-18,44), (-12,12), (-9,5), (-4,1), (2,0), (10,3), (15,8), (17,16)]
     curve = soften([(x*.001,y*.001,0) for x,y in spine])
     cord(mesh, curve, .0041, BRASS, BONE, 14, (0,0,1))
-    case(mesh, (-.005,.080,.009), (.023,.044,.007), .003, LEATHER, BONE)
-    case(mesh, (-.005,.070,-.003), (.021,.018,.005), .002, LEATHER, BONE)
-    stud(mesh, (-.005,.091,.004), (.0033,.0033,.002), LIP, BONE, 14)
+    case(webbing, (-.005,.080,.009), (.023,.044,.007), .003, LEATHER, BONE)
+    case(webbing, (-.005,.070,-.003), (.021,.018,.005), .002, LEATHER, BONE)
+    stud(webbing, (-.005,.091,.004), (.0033,.0033,.002), LIP, BONE, 14)
     for x in (-.013,.003):
-        stitch(mesh, [(x,.079,.005),(x,.097,.005)], .0034,.00048, THREAD,BONE)
-    bake(mesh, ITEMS.parent / "hook_frame.glb")
+        stitch(webbing, [(x,.079,.005),(x,.097,.005)], .0034,.00048, THREAD,BONE)
+    ToolFile((("Webbing", webbing),)).write([(mesh, {"name": "KeeperFinish"})], ITEMS.parent / "hook_frame.glb")
 
 
 def lanyard():

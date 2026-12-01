@@ -46,6 +46,7 @@ public partial class PatrolSettingsTest : AsyncSceneTest
         await CheckCancel(configPath, original);
         CheckAudioCancel(configPath);
         CheckAccessibilityCancel(configPath);
+        CheckControlsCancel(configPath);
         SeedOtherCategory(configPath);
         CheckReload(configPath, original, original, Surf.SprayResolution.Full);
         float saved = SaveWithEscape(configPath);
@@ -54,6 +55,7 @@ public partial class PatrolSettingsTest : AsyncSceneTest
         CheckReload(configPath, saved, completed, Surf.SprayResolution.Full);
         CheckAudioSaveAndReload(configPath);
         CheckAccessibilitySaveAndReload(configPath);
+        CheckControlsSaveAndReload(configPath);
         CheckInvalidPreferences();
         CheckObservationReframe();
         CheckCaptions();
@@ -74,7 +76,11 @@ public partial class PatrolSettingsTest : AsyncSceneTest
         await WaitWindow(() => Root.Mode == Window.ModeEnum.Windowed, "enter windowed mode");
         var initialSize = Root.Size;
         var resized = initialSize - new Vector2I(37, 23);
-        try { await CheckWindowedClientRestore(page, resized); }
+        try
+        {
+            await CheckWindowedClientRestore(page, resized);
+            await CheckControlsAfterNativeResize(resized);
+        }
         finally
         {
             Root.Mode = Window.ModeEnum.Windowed;
@@ -82,7 +88,7 @@ public partial class PatrolSettingsTest : AsyncSceneTest
             Root.Mode = initialMode;
             page.Free();
         }
-        GD.Print($"Patrol display restored the last native window size {resized}.");
+        GD.Print($"Patrol settings preserved native resize and maximize across controls preview, cancel and reload.");
     }
 
     private async Task CheckWindowedClientRestore(DisplaySettingsPage page, Vector2I resized)
@@ -110,6 +116,65 @@ public partial class PatrolSettingsTest : AsyncSceneTest
         page.Apply(draft);
     }
 
+    private async Task CheckControlsAfterNativeResize(Vector2I initial)
+    {
+        string path = ProjectSettings.GlobalizePath($"user://watcher-window-{Guid.NewGuid():N}.cfg");
+        var resized = initial - new Vector2I(31, 19);
+        try
+        {
+            await LoadGame(path);
+            OpenPage(SettingsPanel.Page.Controls);
+            DisplayServer.WindowSetSize(resized, Root.GetWindowId());
+            await WaitWindow(() => Root.Size == resized, "resize with settings open");
+            ChoosePointAndClick();
+            Require(Root.Size == resized, "Previewing the hook mode resized the native window.");
+            _panel.Cancel();
+            CheckBackAtMenu();
+            Require(Root.Size == resized && _panel.ControlPreferences == ControlPreferences.Defaults && !File.Exists(path),
+                "Cancelling the hook edit changed the native window or kept an unwanted preference.");
+
+            await SaveControlsWhileMaximized(resized);
+            await ReadStoredWindowAndControls(path, initial, resized);
+        }
+        finally
+        {
+            if (IsInstanceValid(_game)) await UnloadGame();
+            File.Delete(path);
+        }
+    }
+
+    private async Task SaveControlsWhileMaximized(Vector2I resized)
+    {
+        OpenPage(SettingsPanel.Page.Controls);
+        DisplayServer.WindowSetMode(DisplayServer.WindowMode.Maximized, Root.GetWindowId());
+        await WaitWindow(() => Root.Mode == Window.ModeEnum.Maximized, "maximize with settings open");
+        ChoosePointAndClick();
+        Require(Root.Mode == Window.ModeEnum.Maximized, "Previewing the hook mode restored a maximized window.");
+        _panel.SelectPage(SettingsPanel.Page.Display);
+        var display = _panel.GetPage<DisplaySettingsPage>(SettingsPanel.Page.Display);
+        display.GetNode<Button>("%FpsLimit/Next").EmitSignal(BaseButton.SignalName.Pressed);
+        Require(Root.Mode == Window.ModeEnum.Maximized, "Changing FPS restored the window from the opening snapshot.");
+        _panel.SaveAndClose();
+        Require(Root.Mode == Window.ModeEnum.Maximized && _panel.ControlPreferences.HookMode == ChestHookControlMode.PointAndClick,
+            $"Saving the hook mode did not keep the maximized window and its remembered {resized} size.");
+    }
+
+    private async Task ReadStoredWindowAndControls(string path, Vector2I initial, Vector2I resized)
+    {
+        Root.Mode = Window.ModeEnum.Windowed;
+        Root.Size = initial;
+        var fresh = CreateSettings(path);
+        try
+        {
+            await WaitWindow(() => Root.Mode == Window.ModeEnum.Maximized, "reload the maximized window");
+            Require(fresh.ControlPreferences.HookMode == ChestHookControlMode.PointAndClick, "Reloading lost the hook mode.");
+            SelectWindowedModeInSettings(fresh.GetPage<DisplaySettingsPage>(SettingsPanel.Page.Display));
+            await WaitWindow(() => Root.Mode == Window.ModeEnum.Windowed && Root.Size == resized,
+                $"reload the last windowed client size {resized}");
+        }
+        finally { fresh.Free(); }
+    }
+
     private async Task WaitWindow(Func<bool> condition, string operation)
     {
         const int maxFrames = 30;
@@ -123,6 +188,7 @@ public partial class PatrolSettingsTest : AsyncSceneTest
         _game = GD.Load<PackedScene>(PlayerPatrol.GameScene).Instantiate<Main>();
         _game.DebugToolsEnabled = false;
         _game.EnableVoyage = false;
+        _game.SuspendOnFocusLoss = false;
         _panel = _game.GetNode<SettingsPanel>("SettingsPanel");
         _panel.ConfigPath = path;
         Root.AddChild(_game);
@@ -347,6 +413,68 @@ public partial class PatrolSettingsTest : AsyncSceneTest
         stored.SetValue("ui", "ink_opacity", 1.0f);
         stored.SetValue("ui", "motion", "yes");
         RequireInvalidPreferences(stored);
+        foreach (var invalid in new Variant[] { "1", 7, -1, 1.0f })
+        {
+            using var controls = new ConfigFile();
+            controls.SetValue("controls", "chest_hook_mode", invalid);
+            RequireInvalidControls(controls);
+        }
+    }
+
+    private static void RequireInvalidControls(ConfigFile stored)
+    {
+        try { ControlPreferences.Read(stored); }
+        catch (InvalidDataException) { return; }
+        throw new InvalidOperationException("Invalid chest hook control data was accepted.");
+    }
+
+    private void CheckControlsCancel(string path)
+    {
+        Require(_panel.ControlPreferences == ControlPreferences.Defaults &&
+            _game.Player.HookControlMode == ChestHookControlMode.HoldToSelect, "Chest hooks must default to hold-to-select.");
+        int baselineFps = Engine.MaxFps;
+        int externalFps = baselineFps == 120 ? 60 : 120;
+        OpenPage(SettingsPanel.Page.Controls);
+        try
+        {
+            Engine.MaxFps = externalFps;
+            ChoosePointAndClick();
+            Require(_game.Player.HookControlMode == ChestHookControlMode.PointAndClick && Engine.MaxFps == externalFps,
+                "The 操作 page did not preview just the hook mode.");
+            _panel.Cancel();
+            CheckBackAtMenu();
+            Require(_game.Player.HookControlMode == ChestHookControlMode.HoldToSelect && !File.Exists(path) && Engine.MaxFps == externalFps,
+                "Cancelling the hook edit also changed the live FPS cap or kept the edit.");
+        }
+        finally { Engine.MaxFps = baselineFps; }
+    }
+
+    private void CheckControlsSaveAndReload(string path)
+    {
+        SelectPointAndClick();
+        _panel.GetNode<Button>("%Done").EmitSignal(BaseButton.SignalName.Pressed);
+        CheckBackAtMenu();
+        using var stored = new ConfigFile();
+        Require(stored.Load(path) == Error.Ok &&
+            ControlPreferences.Read(stored).HookMode == ChestHookControlMode.PointAndClick &&
+            stored.GetValue("other_category", "kept", false).AsBool(), "Done did not save the hook mode beside other sections.");
+        var fresh = CreateSettings(path);
+        Require(fresh.ControlPreferences.HookMode == ChestHookControlMode.PointAndClick, "A new settings panel lost the hook mode.");
+        fresh.Free();
+        Require(_game.Player.HookControlMode == ChestHookControlMode.PointAndClick, "Saving dropped the applied hook mode.");
+    }
+
+    private void SelectPointAndClick()
+    {
+        OpenPage(SettingsPanel.Page.Controls);
+        ChoosePointAndClick();
+    }
+
+    private void ChoosePointAndClick()
+    {
+        var choice = _panel.GetPage<ControlsSettingsPage>(SettingsPanel.Page.Controls).GetNode<SettingsChoice>("%HookMode");
+        Require(choice.IsVisibleInTree() && choice.OptionCount == 2, "The 操作 page must offer both hook modes.");
+        choice.GetNode<Button>("Choice1").EmitSignal(BaseButton.SignalName.Pressed);
     }
 
     private static void RequireInvalidPreferences(ConfigFile stored)

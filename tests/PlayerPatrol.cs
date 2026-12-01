@@ -29,6 +29,7 @@ public partial class PlayerPatrol : AsyncSceneTest
     public const float SurfSettleTime = 6.0f;
     public const float DiveHoldTime = 2.0f;
     public const float AscentHoldTime = 4.0f;
+    private const ulong SummitLoadTimeoutMilliseconds = 15_000;
     private static readonly Vector3 StrandStart = new(-63.5f, 2.043f, 41.5f);
     private static readonly Vector2[] SwimTransect =
         [new(-63.5f, 41.5f), new(-63.5f, 49.5f), new(-63.5f, 52.5f), new(-63.5f, 55.5f), new(-63.5f, 61.5f)];
@@ -63,6 +64,7 @@ public partial class PlayerPatrol : AsyncSceneTest
         var island = _station.GetNode<WindowStationIsland>("BasaltIsland");
         await WalkTo(Horizontal(island.ToGlobal(island.Layout["route"].AsVector3Array()[1])));
         await CheckPaces();
+        await WaitForSummit(island);
         await CheckDoorway();
         await CheckHop();
         await CheckStairs();
@@ -71,6 +73,18 @@ public partial class PlayerPatrol : AsyncSceneTest
         await CheckShore();
         PhysicsFrame -= RecordGroundSounds;
         CheckGroundSounds();
+    }
+
+    private async Task WaitForSummit(WindowStationIsland island)
+    {
+        var approach = island.ToGlobal(island.Layout["summit_route"].AsVector3Array()[^1]);
+        ulong deadline = Time.GetTicksMsec() + SummitLoadTimeoutMilliseconds;
+        while (!_station.CanApproach(approach))
+        {
+            if (Time.GetTicksMsec() >= deadline)
+                throw new TimeoutException($"WATCH summit did not register its approach at {approach}.");
+            await ToSignal(this, SignalName.PhysicsFrame);
+        }
     }
 
     private async Task FinishPatrol()

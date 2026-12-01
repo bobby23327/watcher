@@ -2,10 +2,12 @@ using Godot;
 using System;
 using System.Linq;
 using System.Threading.Tasks;
+using CaptureResult = PauseFrameCapture.Result;
 
 public partial class PauseFrameCaptureTest : AsyncSceneTest
 {
     private const int BenchmarkSamples = 40;
+    private const int FramesForResourceRetirement = 6;
 
     protected override async Task RunTest()
     {
@@ -25,17 +27,76 @@ public partial class PauseFrameCaptureTest : AsyncSceneTest
         await Frame();
         Compare(frame);
         GD.Print("PASS PauseFrameCaptureTest linear color, two-pass fog, independent retained frame");
+        await CheckFailedCaptureReleasesTextures();
+        await CheckCancelledCaptureReleasesTextures(capture);
         if (OS.GetCmdlineUserArgs().Contains("--measure")) await MeasurePasses();
         Quit();
     }
 
     private async Task<PauseFrame> Capture(PauseFrameCapture capture)
     {
-        var snapshot = new TaskCompletionSource<PauseFrame>();
+        return (await CaptureResultFrom(capture)) switch
+        {
+            CaptureResult.Captured captured => captured.Frame,
+            CaptureResult.Failed failed => throw new InvalidOperationException(failed.Detail),
+            _ => throw new InvalidOperationException("The capture returned an unknown result."),
+        };
+    }
+
+    private async Task<CaptureResult> CaptureResultFrom(PauseFrameCapture capture)
+    {
+        const int PublicationLimit = 30;
+        var snapshot = new TaskCompletionSource<CaptureResult>();
         capture.Request(Root, result => snapshot.SetResult(result));
-        for (int i = 0; i < 30 && !snapshot.Task.IsCompleted; i++) await Frame();
-        if (!snapshot.Task.IsCompleted) throw new InvalidOperationException("The GPU did not publish the pause frame.");
+        for (int i = 0; i < PublicationLimit && !snapshot.Task.IsCompleted; i++) await Frame();
+        if (!snapshot.Task.IsCompleted) throw new TimeoutException("The GPU did not publish a pause capture result.");
         return await snapshot.Task;
+    }
+
+    private async Task CheckFailedCaptureReleasesTextures()
+    {
+        using var wrong = await PatrolPauseCaptureFailureTest.CompileWrongBindings();
+        using var capture = new PauseFrameCapture();
+        PatrolPauseCaptureFailureTest.ReplaceProgram(capture, wrong);
+        long before = await TextureBytesAfterRetirement();
+        var result = await CaptureResultFrom(capture);
+        if (result is not CaptureResult.Failed failed || !failed.Detail.Contains("Capture bindings", StringComparison.Ordinal))
+            throw new InvalidOperationException($"Expected a GPU binding failure, received {result}.");
+        await RequireTextureBalance(before, "failed capture");
+    }
+
+    private async Task CheckCancelledCaptureReleasesTextures(PauseFrameCapture capture)
+    {
+        long before = await TextureBytesAfterRetirement();
+        bool published = false;
+        capture.Request(Root, result =>
+        {
+            if (result is CaptureResult.Captured captured) captured.Frame.Dispose();
+            published = true;
+        });
+        await Frame();
+        capture.Cancel();
+        await RequireTextureBalance(before, "cancelled capture");
+        if (published) throw new InvalidOperationException("A cancelled pause capture reached its caller.");
+    }
+
+    private async Task RequireTextureBalance(long before, string operation)
+    {
+        long after = await TextureBytesAfterRetirement();
+        if (after > before) throw new InvalidOperationException($"A {operation} retained {after - before} bytes of GPU textures.");
+        GD.Print($"Pause texture bytes for {operation}: {before} before, {after} after.");
+    }
+
+    private async Task<long> TextureBytesAfterRetirement()
+    {
+        for (int i = 0; i < FramesForResourceRetirement; i++) await Frame();
+        var completion = new TaskCompletionSource<long>();
+        RenderingServer.CallOnRenderThread(Callable.From(() =>
+        {
+            long bytes = checked((long)RenderingServer.GetRenderingDevice().GetMemoryUsage(RenderingDevice.MemoryType.Textures));
+            Callable.From(() => completion.SetResult(bytes)).CallDeferred();
+        }));
+        return await completion.Task.WaitAsync(TimeSpan.FromSeconds(5));
     }
 
     private async Task MeasurePasses()

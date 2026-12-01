@@ -13,9 +13,10 @@ internal sealed class PatrolGroundMotor : IDisposable
     private readonly CapsuleShape3D _capsule;
     private readonly PatrolStepProbe _steps;
     private readonly ShapeCast3D _headroom;
-    private readonly float _standing;
+    private readonly PhysicsShapeQueryParameters3D _standingQuery;
+    private readonly float _standingHeight;
     private readonly float _eyeInset;
-    private readonly float _foot;
+    private readonly float _footOffset;
     private bool _lowered;
     private Vector2 _surfaceSpeed;
     public float UphillGrade { get; private set; }
@@ -27,21 +28,35 @@ internal sealed class PatrolGroundMotor : IDisposable
         _profile = profile ?? throw new ArgumentNullException(nameof(profile));
         _capsule = collider.Shape as CapsuleShape3D ?? throw new ArgumentException("Patrol movement requires a capsule.", nameof(collider));
         profile.Validate(_capsule);
-        _standing = _capsule.Height;
-        _foot = collider.Position.Y - _standing * 0.5f;
-        _eyeInset = _foot + _standing - SurveyWalker.EyeHeight;
+        _standingHeight = _capsule.Height;
+        _footOffset = collider.Position.Y - _standingHeight * 0.5f;
+        _eyeInset = _footOffset + _standingHeight - SurveyWalker.EyeHeight;
+        // Landing resets posture, so its overlap probe needs the standing geometry while the live capsule can shrink.
+        _standingQuery = new()
+        {
+            Shape = (CapsuleShape3D)_capsule.Duplicate(),
+            Exclude = new Godot.Collections.Array<Rid> { owner.GetRid() },
+        };
         _steps = new PatrolStepProbe(owner, _capsule, profile);
         _headroom = PatrolStepProbe.CreateCast(owner, "StandingHeadroom", new SphereShape3D { Radius = _capsule.Radius });
     }
 
-    public bool Crouched => _lowered || _capsule.Height < _standing - PostureSnap;
-    public float EyeLevel => _foot + _capsule.Height - _eyeInset;
+    public bool Crouched => _lowered || _capsule.Height < _standingHeight - PostureSnap;
+    public float EyeLevel => _footOffset + _capsule.Height - _eyeInset;
+
+    public bool HasStandingRoom(Vector3 feet)
+    {
+        _standingQuery.Transform = new Transform3D(Basis.Identity, feet + CapsuleCenter(_standingHeight));
+        _standingQuery.CollisionMask = _owner.CollisionMask;
+        using var overlaps = (Godot.Collections.Array)_owner.GetWorld3D().DirectSpaceState.IntersectShape(_standingQuery, 1);
+        return overlaps.Count == 0;
+    }
 
     public void SetCrouch(bool held, float delta)
     {
         if (!_owner.IsOnFloor()) _steps.ReleaseSupport();
-        _lowered = held || (_capsule.Height < _standing && !CanStand());
-        float target = _lowered ? _profile.CrouchHeight : _standing;
+        _lowered = held || (_capsule.Height < _standingHeight && !CanStand());
+        float target = _lowered ? _profile.CrouchHeight : _standingHeight;
         if (_capsule.Height == target) return;
         float height = Mathf.Lerp(_capsule.Height, target, 1f - Mathf.Exp(-_profile.PostureResponse * delta));
         Resize(Mathf.Abs(target - height) < PostureSnap ? target : height);
@@ -50,7 +65,7 @@ internal sealed class PatrolGroundMotor : IDisposable
     private bool CanStand()
     {
         _headroom.Position = _collider.Position + Vector3.Up * (_capsule.Height * 0.5f - _capsule.Radius);
-        _headroom.TargetPosition = Vector3.Up * (_standing - _capsule.Height);
+        _headroom.TargetPosition = Vector3.Up * (_standingHeight - _capsule.Height);
         _headroom.CollisionMask = _owner.CollisionMask;
         _headroom.ForceShapecastUpdate();
         for (int i = 0; i < _headroom.GetCollisionCount(); i++)
@@ -61,8 +76,10 @@ internal sealed class PatrolGroundMotor : IDisposable
     private void Resize(float height)
     {
         _capsule.Height = height;
-        _collider.Position = _collider.Position with { Y = _foot + height * 0.5f };
+        _collider.Position = CapsuleCenter(height);
     }
+
+    private Vector3 CapsuleCenter(float height) => _collider.Position with { Y = _footOffset + height * 0.5f };
 
     public Vector3 GroundVelocity(Vector3 current, Vector3 target, bool grounded, float delta)
     {
@@ -116,11 +133,12 @@ internal sealed class PatrolGroundMotor : IDisposable
         _surfaceSpeed = Vector2.Zero;
         UphillGrade = 0;
         _steps.ReleaseSupport();
-        Resize(_standing);
+        Resize(_standingHeight);
     }
 
     public void Dispose()
     {
+        _standingQuery.Dispose();
         _steps.Dispose();
         _headroom.Free();
     }

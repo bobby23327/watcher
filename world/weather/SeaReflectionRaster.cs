@@ -10,10 +10,13 @@ internal sealed class SeaReflectionRaster
     private const int TileCells = 16;
     private const int TilesPerRegion = RegionCells / TileCells;
     private const int TileCoordinateBits = 3;
+    private const int TileCoordinateMask = (1 << TileCoordinateBits) - 1;
+    private const int RegionsPerGroup = 4;
     private const float EmptyElevation = -65504f;
     private const float MinimumProjectedArea = 0.000001f;
     private static readonly StringName RegionCount = "sea_reflection_region_count";
     private static readonly StringName RegionTable = "sea_reflection_regions";
+    private static readonly StringName AtlasBounds = "sea_reflection_atlas_bounds";
     private static readonly StringName Heights = "sea_reflection_surface";
     private static readonly StringName Peaks = "sea_reflection_heights";
     private readonly Dictionary<Vector2I, ElevationTiles> _regions = new();
@@ -63,10 +66,9 @@ internal sealed class SeaReflectionRaster
 
     internal void Merge(SeaReflectionRaster source)
     {
+        ArgumentNullException.ThrowIfNull(source);
         foreach (var (region, incoming) in source._regions)
-        {
             GetTiles(region).Merge(incoming);
-        }
     }
 
     private void Rasterize(Vector3 a, Vector3 b, Vector3 c)
@@ -158,23 +160,69 @@ internal sealed class SeaReflectionRaster
     {
         if (layers.Length == 0)
         {
-            foreach (var material in materials) SetInputs(material, 0, null, null, null);
+            foreach (var material in materials) SetInputs(material, 0, default, null, null, null);
             return;
         }
-        using var regions = Image.CreateEmpty(layers.Length, 1, false, Image.Format.Rgbaf);
+        using var regions = CreateRegionTable(layers, out var bounds);
         var surfaces = new Godot.Collections.Array<Image>();
         var peaks = new Godot.Collections.Array<Image>();
-        int layer = 0;
-        foreach (var (origin, highest, tileBounds, surface, tilePeaks) in layers)
+        foreach (var region in layers)
         {
-            regions.SetPixel(layer++, 0, new Color(origin.X, origin.Y, highest, tileBounds));
-            surfaces.Add(HeightImage(RegionCells, surface));
-            peaks.Add(HeightImage(TilesPerRegion, tilePeaks));
+            surfaces.Add(HeightImage(RegionCells, region.Surface));
+            peaks.Add(HeightImage(TilesPerRegion, region.TilePeaks));
         }
         var surfaceTexture = Upload(surfaces);
         var peakTexture = Upload(peaks);
         var table = ImageTexture.CreateFromImage(regions);
-        foreach (var material in materials) SetInputs(material, layer, table, surfaceTexture, peakTexture);
+        foreach (var material in materials) SetInputs(material, layers.Length, bounds, table, surfaceTexture, peakTexture);
+    }
+
+    private static Image CreateRegionTable(Region[] layers, out Vector4 atlasBounds)
+    {
+        int groupCount = (layers.Length + RegionsPerGroup - 1) / RegionsPerGroup;
+        int entries = layers.Length + (groupCount > 1 ? groupCount : 0);
+        var table = Image.CreateEmpty(entries, 1, false, Image.Format.Rgbaf);
+        var atlas = OccupiedBounds(layers[0]);
+        for (int first = 0; first < layers.Length; first += RegionsPerGroup)
+        {
+            int end = Math.Min(layers.Length, first + RegionsPerGroup);
+            var group = WriteRegionGroup(table, layers, first, end);
+            atlas = atlas.Merge(group);
+            if (groupCount == 1) continue;
+            var bounds = GuardedBounds(group);
+            table.SetPixel(layers.Length + first / RegionsPerGroup, 0, new Color(bounds.X, bounds.Y, bounds.Z, bounds.W));
+        }
+        atlasBounds = GuardedBounds(atlas);
+        return table;
+    }
+
+    private static Rect2 WriteRegionGroup(Image table, Region[] layers, int first, int end)
+    {
+        var bounds = OccupiedBounds(layers[first]);
+        for (int layer = first; layer < end; layer++)
+        {
+            var region = layers[layer];
+            table.SetPixel(layer, 0, new Color(region.Origin.X, region.Origin.Y, region.Peak, region.TileBounds));
+            bounds = bounds.Merge(OccupiedBounds(region));
+        }
+        return bounds;
+    }
+
+    private static Rect2 OccupiedBounds(Region region)
+    {
+        const float tileMeters = TileCells * CellMeters;
+        var low = TileCorner(region.TileBounds);
+        var high = TileCorner(region.TileBounds >> (2 * TileCoordinateBits)) + Vector2I.One;
+        return new Rect2(region.Origin + (Vector2)low * tileMeters, (Vector2)(high - low) * tileMeters);
+    }
+
+    private static Vector2I TileCorner(int bits) => new(bits & TileCoordinateMask, (bits >> TileCoordinateBits) & TileCoordinateMask);
+
+    private static Vector4 GuardedBounds(Rect2 bounds)
+    {
+        // Group and region intersections subtract the origin in different float coordinate frames.
+        var padded = bounds.Grow(CellMeters);
+        return new(padded.Position.X, padded.Position.Y, padded.End.X, padded.End.Y);
     }
 
     private static Image HeightImage(int size, byte[] heights) =>
@@ -196,9 +244,11 @@ internal sealed class SeaReflectionRaster
         }
     }
 
-    private static void SetInputs(ShaderMaterial material, int count, ImageTexture regions, Texture2DArray height, Texture2DArray peak)
+    private static void SetInputs(ShaderMaterial material, int count, Vector4 bounds, ImageTexture regions,
+        Texture2DArray height, Texture2DArray peak)
     {
         material.SetShaderParameter(RegionTable, regions);
+        material.SetShaderParameter(AtlasBounds, bounds);
         material.SetShaderParameter(Heights, height);
         material.SetShaderParameter(Peaks, peak);
         material.SetShaderParameter("sea_reflection_cell_m", CellMeters);

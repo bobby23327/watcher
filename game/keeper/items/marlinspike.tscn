@@ -1,0 +1,30 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://game/keeper/items/MarlinspikeItem.cs" id="item"]
+[ext_resource type="Script" path="res://game/keeper/items/HeldItemRigProfile.cs" id="rig"]
+[ext_resource type="PackedScene" path="res://game/keeper/items/marlinspike.glb" id="spike"]
+
+[sub_resource type="Resource" id="fit"]
+script = ExtResource("rig")
+Grip = 5
+GripRadius = 0.012
+BelowGrip = 0.23
+AboveGrip = 0.04
+CarryOffsetFromEye = Vector3(0.24, -0.26, -0.36)
+
+[node name="Marlinspike" type="Node3D"]
+script = ExtResource("item")
+ItemLabel = "撬扳"
+Profile = SubResource("fit")
+
+[node name="Model" parent="." instance=ExtResource("spike")]
+
+[node name="LeftGrip" type="Marker3D" parent="."]
+[node name="RightGrip" type="Marker3D" parent="."]
+rotation = Vector3(0, 0, -1.5707963)
+[node name="StowGrip" type="Marker3D" parent="."]
+position = Vector3(0, 0.012, 0)
+[node name="HookGrip" type="Marker3D" parent="."]
+position = Vector3(0, 0.040, 0)
+[node name="PryTip" type="Marker3D" parent="."]
+position = Vector3(0, -0.226, 0)

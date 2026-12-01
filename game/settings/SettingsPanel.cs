@@ -1,11 +1,12 @@
 using Godot;
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 
 public partial class SettingsPanel : CanvasLayer
 {
-    internal enum Page { Display, Quality, Audio, Accessibility }
+    internal enum Page { Display, Quality, Audio, Accessibility, Controls }
 
     [Export(PropertyHint.File, "*.cfg")]
     public string ConfigPath { get; set; } = "user://settings.cfg";
@@ -15,6 +16,8 @@ public partial class SettingsPanel : CanvasLayer
     public event Action Closed;
     internal event Action<UiPreferences> PresentationPreferencesChanged;
     internal UiPreferences PresentationPreferences => _accessibility?.Preferences ?? UiPreferences.Defaults;
+    internal event Action<ControlPreferences> ControlPreferencesChanged;
+    internal ControlPreferences ControlPreferences => _controls?.Preferences ?? ControlPreferences.Defaults;
 
     private const int NarrowWindowPixels = 1100;
     private const float NarrowAspectRatio = 1.4f;
@@ -31,14 +34,17 @@ public partial class SettingsPanel : CanvasLayer
     private Button[] _tabs;
     private Control[] _pageControls;
     private ISettingsPage[] _pages;
+    private Action[] _previewEdits;
     private QualitySettingsPage _quality;
     private AccessibilitySettingsPage _accessibility;
+    private ControlsSettingsPage _controls;
     private LighthousePreview _preview;
     private SettingsEtching[] _etchings = [];
     private ConfigFile _baseline;
-    private ConfigFile _draft;
+    private ConfigFile _selection;
+    private readonly Dictionary<ISettingsPage, HashSet<SettingField>> _editedPages = new();
     private Page _activePage;
-    private bool _edited, _sessionBackdrop;
+    private bool _sessionBackdrop;
     private readonly Viewport3DSuspension _sceneDrawSuspension = new();
 
     public override void _Ready()
@@ -81,9 +87,15 @@ public partial class SettingsPanel : CanvasLayer
         _quality = GetPage<QualitySettingsPage>(Page.Quality);
         _accessibility = GetPage<AccessibilitySettingsPage>(Page.Accessibility);
         _accessibility.PreferencesChanged += OnPresentationPreferences;
-        foreach (var page in _pages) page.Edited += PreviewChanges;
+        _controls = GetPage<ControlsSettingsPage>(Page.Controls);
+        _controls.PreferencesChanged += OnControlPreferences;
+        _previewEdits = _pages.Select(page => (Action)(() => PreviewChanges(page))).ToArray();
         foreach (var page in pages)
-            _tabs[(int)page].Pressed += () => SelectPage(page);
+        {
+            int index = (int)page;
+            _pages[index].Edited += _previewEdits[index];
+            _tabs[index].Pressed += () => SelectPage(page);
+        }
         SelectPage(_activePage);
     }
 
@@ -148,6 +160,8 @@ public partial class SettingsPanel : CanvasLayer
         PresentationPreferencesChanged?.Invoke(preferences);
     }
 
+    private void OnControlPreferences(ControlPreferences preferences) => ControlPreferencesChanged?.Invoke(preferences);
+
     private void BindLighting()
     {
         if (IsInstanceValid(Beacon))
@@ -173,24 +187,25 @@ public partial class SettingsPanel : CanvasLayer
             _window.DpiChanged -= FitLayout;
         }
         if (IsInstanceValid(_accessibility)) _accessibility.PreferencesChanged -= OnPresentationPreferences;
-        if (_pages != null)
-            foreach (var page in _pages) page.Edited -= PreviewChanges;
-        _baseline?.Dispose();
-        _draft?.Dispose();
-        _baseline = _draft = null;
+        if (IsInstanceValid(_controls)) _controls.PreferencesChanged -= OnControlPreferences;
+        if (_previewEdits != null)
+            for (int index = 0; index < _previewEdits.Length; index++)
+                _pages[index].Edited -= _previewEdits[index];
+        ClearEdits();
     }
 
     public void Open()
     {
         if (Visible) throw new InvalidOperationException("The settings panel is already open.");
         _baseline = new ConfigFile();
-        _draft = new ConfigFile();
+        _selection = new ConfigFile();
+        using var live = new ConfigFile();
         foreach (var page in _pages)
         {
-            page.Capture(_baseline);
-            page.Edit(_baseline);
+            page.Capture(live);
+            page.Edit(live);
+            page.Write(_selection);
         }
-        _edited = false;
         _scroll.ScrollVertical = 0;
         Show();
         foreach (var etching in _etchings) etching.Refresh();
@@ -199,38 +214,83 @@ public partial class SettingsPanel : CanvasLayer
         _tabs[(int)_activePage].GrabFocus();
     }
 
-    private void PreviewChanges()
+    private readonly record struct SettingField(string Section, string Key)
+    {
+        internal Variant Read(ConfigFile state) => state.GetValue(Section, Key);
+        internal void Copy(ConfigFile source, ConfigFile target) => target.SetValue(Section, Key, Read(source));
+    }
+
+    private void PreviewChanges(ISettingsPage page)
     {
         if (!Visible) return;
-        foreach (var page in _pages)
-            page.Write(_draft);
-        Apply(_draft);
-        _edited = true;
+        using var selected = new ConfigFile();
+        page.Write(selected);
+        var changed = Fields(selected)
+            .Where(field => !Equals(field.Read(selected).Obj, field.Read(_selection).Obj)).ToArray();
+        if (changed.Length == 0) return;
+        using var live = new ConfigFile();
+        page.Capture(live);
+        ApplyEdits(page, selected, live, changed);
+        if (!_editedPages.TryGetValue(page, out var edits)) _editedPages.Add(page, edits = []);
+        foreach (var field in changed)
+        {
+            if (edits.Add(field)) field.Copy(live, _baseline);
+            field.Copy(selected, _selection);
+        }
+    }
+
+    private static IEnumerable<SettingField> Fields(ConfigFile state) =>
+        state.GetSections().SelectMany(section => state.GetSectionKeys(section).Select(key => new SettingField(section, key)));
+
+    private void ApplyEdits(ISettingsPage page, ConfigFile edits, ConfigFile live, IEnumerable<SettingField> changed)
+    {
+        // The display page applies sparse fields directly, so FPS or VSync cannot write the window mode or size.
+        using var patch = new ConfigFile();
+        if (page is not DisplaySettingsPage)
+            foreach (var field in Fields(live)) field.Copy(live, patch);
+        foreach (var field in changed) field.Copy(edits, patch);
+        ApplyPage(page, patch);
     }
 
     private void Apply(ConfigFile state)
     {
-        var before = _quality.Current();
         foreach (var page in _pages)
+            ApplyPage(page, state);
+    }
+
+    private void ApplyPage(ISettingsPage page, ConfigFile state)
+    {
+        if (page != _quality)
+        {
             page.Apply(state);
+            return;
+        }
+        var before = _quality.Current();
+        page.Apply(state);
         _preview.RefreshQuality(_quality.Current() != before);
     }
 
     public void Cancel()
     {
         RequireOpen();
-        if (_edited) Apply(_baseline);
+        foreach (var (page, fields) in _editedPages)
+        {
+            using var live = new ConfigFile();
+            page.Capture(live);
+            ApplyEdits(page, _baseline, live, fields);
+        }
         ClosePanel();
     }
 
     public void SaveAndClose()
     {
         RequireOpen();
-        if (_edited)
+        if (_editedPages.Count > 0)
         {
             using var saved = LoadConfig();
             foreach (var page in _pages)
-                page.Write(saved);
+                if (page is DisplaySettingsPage display) display.Persist(saved);
+                else page.Write(saved);
             SaveConfig(saved);
         }
         ClosePanel();
@@ -270,9 +330,15 @@ public partial class SettingsPanel : CanvasLayer
         _preview.StopPreview();
         Hide();
         _sceneDrawSuspension.Resume();
-        _draft.Dispose();
-        _baseline.Dispose();
-        _baseline = _draft = null;
+        ClearEdits();
         Closed?.Invoke();
+    }
+
+    private void ClearEdits()
+    {
+        _selection?.Dispose();
+        _baseline?.Dispose();
+        _selection = _baseline = null;
+        _editedPages.Clear();
     }
 }

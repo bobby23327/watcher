@@ -6,7 +6,11 @@ using System.Threading.Tasks;
 
 public partial class CoastalHabitatTest : AsyncSceneTest
 {
+    private enum HabitatSite { FormerWatch, Kittiwake }
+
     private const string Artifacts = "res://.godot/coastal-habitat";
+    private const string KittiwakeReliefMaterial = "res://world/ecology/kittiwake/reef.tres";
+    private const double DaylightHour = 9.75, AfternoonPatrolHour = 15.25;
     private readonly Camera3D _camera = new();
     private WatchStation _station;
     private HabitatMotion _dressing;
@@ -21,12 +25,10 @@ public partial class CoastalHabitatTest : AsyncSceneTest
         Root.HdrOutputRequested = false;
         Root.AddChild(_camera);
         _camera.MakeCurrent();
-        LoadVisit();
-        _sea = _station.Coast.WeatherSystem.Sea;
-        _station.Clock.SetHour(9.75);
-        _dressing = _station.GetNode<HabitatMotion>("BasaltIsland/CoastalHabitat");
+        LoadFormerVisit();
+        SetCaptureHour(DaylightHour);
         await Frames(4);
-        VerifyDistribution(_dressing, true);
+        VerifyDistribution(_dressing, HabitatSite.FormerWatch);
         VerifyReef();
         if (DirAccess.MakeDirRecursiveAbsolute(Artifacts) != Error.Ok) throw new InvalidOperationException("Cannot create capture directory.");
         await CaptureTides();
@@ -35,13 +37,20 @@ public partial class CoastalHabitatTest : AsyncSceneTest
         Quit();
     }
 
-    private void LoadVisit()
+    private void LoadFormerVisit()
     {
         var visit = GD.Load<PackedScene>("res://game/island_visit.tscn").Instantiate<IslandVisit>();
-        _station = visit.GetNode<WatchStation>("WatchStation");
-        _station.InitialProcess = null;
+        var currentStation = visit.GetNode<WatchStation>("WatchStation");
+        int stationIndex = currentStation.GetIndex();
+        currentStation.Free();
+        _station = FormerWatchStation.Create();
         _station.InitialPreset = WeatherPreset.SeaBreeze;
+        _dressing = _station.GetNodeOrNull<HabitatMotion>("BasaltIsland/CoastalHabitat")
+            ?? throw new InvalidOperationException("Former WATCH needs its baked coastal habitat.");
+        visit.AddChild(_station);
+        visit.MoveChild(_station, stationIndex);
         Root.AddChild(visit);
+        _sea = _station.Ocean.Sea;
         _camera.Compositor = visit.BaseCompositor;
     }
 
@@ -51,20 +60,27 @@ public partial class CoastalHabitatTest : AsyncSceneTest
         try
         {
             reef.Position = new(300, 0, -500);
-            Root.AddChild(reef);
             var rock = reef.GetNode("BakedCoastalRelief");
-            var mesh = rock as MeshInstance3D ?? rock.FindChildren("*", "MeshInstance3D").Cast<MeshInstance3D>().First();
-            if (mesh.GetActiveMaterial(0) is not ShaderMaterial material ||
-                material.ResourcePath != "res://world/ecology/kittiwake/reef.tres" ||
-                material.GetShaderParameter("habitat_climate").As<Texture2D>()?.ResourcePath != "res://world/ecology/kittiwake/climate.png" ||
-                material.GetShaderParameter("habitat_moss").As<Texture2D>()?.ResourcePath != "res://world/ecology/kittiwake/moss.png")
-                throw new InvalidOperationException("Streamed relief did not bind its island climate and moss fields.");
-            VerifyDistribution(reef.GetNode<HabitatMotion>("CoastalHabitat"), false);
+            var mesh = rock as MeshInstance3D ?? rock.FindChildren("*", "MeshInstance3D", true, false).Cast<MeshInstance3D>().First();
+            // Skylight binds its atlas to a scene-local copy of the imported finish when the reef enters the tree.
+            if (mesh.GetActiveMaterial(0) is not ShaderMaterial { Shader: { } shader } source || source.ResourcePath != KittiwakeReliefMaterial)
+                throw new InvalidOperationException("Kittiwake relief needs its authored reef material.");
+            Root.AddChild(reef);
+            VerifyReefClimate(mesh, shader);
+            VerifyDistribution(reef.GetNode<HabitatMotion>("CoastalHabitat"), HabitatSite.Kittiwake);
         }
         finally { reef.Free(); }
     }
 
-    private void VerifyDistribution(HabitatMotion root, bool station)
+    private static void VerifyReefClimate(MeshInstance3D mesh, Shader shader)
+    {
+        if (mesh.GetActiveMaterial(0) is not ShaderMaterial material || material.Shader != shader ||
+            material.GetShaderParameter("habitat_climate").As<Texture2D>()?.ResourcePath != "res://world/ecology/kittiwake/climate.png" ||
+            material.GetShaderParameter("habitat_moss").As<Texture2D>()?.ResourcePath != "res://world/ecology/kittiwake/moss.png")
+            throw new InvalidOperationException("Streamed relief did not bind its island climate and moss fields.");
+    }
+
+    private void VerifyDistribution(HabitatMotion root, HabitatSite site)
     {
         var counts = new Dictionary<HabitatSpecies, int>();
         var vegetation = new List<float>();
@@ -80,12 +96,12 @@ public partial class CoastalHabitatTest : AsyncSceneTest
                 if (!t.IsFinite() || t.Basis.Determinant() <= 0 || Math.Abs(data.G - t.Origin.Y) > 0.025f)
                     throw new InvalidOperationException($"Invalid attachment on {batch.Name} at {t.Origin}.");
                 if (kind == HabitatSpecies.Grass) vegetation.Add(data.R);
-                if (station && kind == HabitatSpecies.Barnacle) CheckColony(t, data.B);
-                if (station && kind is HabitatSpecies.Starfish or HabitatSpecies.Urchin) CheckPool(t.Origin);
+                if (site == HabitatSite.FormerWatch && kind == HabitatSpecies.Barnacle) CheckColony(t, data.B);
+                if (site == HabitatSite.FormerWatch && kind is HabitatSpecies.Starfish or HabitatSpecies.Urchin) CheckPool(t.Origin);
             }
         }
         GD.Print($"{root.GetParent().Name} habitat: {string.Join(", ", counts.OrderBy(pair => pair.Key).Select(pair => $"{pair.Key}={pair.Value}"))}");
-        if (station && Enum.GetValues<HabitatSpecies>().Any(kind => !counts.ContainsKey(kind)))
+        if (site == HabitatSite.FormerWatch && Enum.GetValues<HabitatSpecies>().Any(kind => !counts.ContainsKey(kind)))
             throw new InvalidOperationException("Missing station species: " + string.Join(", ", Enum.GetValues<HabitatSpecies>().Except(counts.Keys)));
         if (vegetation.Count == 0 || vegetation.Max() - vegetation.Min() < 0.25f)
             throw new InvalidOperationException("Vegetation needs both sheltered and wind-exposed sites.");
@@ -141,10 +157,10 @@ public partial class CoastalHabitatTest : AsyncSceneTest
         if (!float.IsFinite(_sunScore)) throw new InvalidOperationException("Missing a daylit coastal face.");
         await Capture("daylit-basalt", _sunlitEye, _sunlit + Vector3.Up * 0.55f, -0.9f);
         await Capture("harbour-lee", new(5, 2.0f, 29), new(1, 0.4f, 24), -0.65f);
-        _station.Clock.SetHour(15.25);
+        SetCaptureHour(AfternoonPatrolHour);
         await Capture("coast-patrol", _colony + (_colonyEye - _colony) * 2.4f + Vector3.Up * 1.5f,
             _colony + Vector3.Up * 1.6f, -0.9f);
-        _station.Clock.SetHour(9.75);
+        SetCaptureHour(DaylightHour);
         await CaptureRockAndSand();
         await Capture("pool-floor", new(-15.5f, 1.84f, 32.5f), new(-15.5f, -0.55f, 30.5f), -0.9f);
         if (_station.SetWeather(WatchStation.SeaState.Squall) != Error.Ok) throw new InvalidOperationException("Cannot select storm.");
@@ -166,6 +182,13 @@ public partial class CoastalHabitatTest : AsyncSceneTest
         var eye = target + seaward * 0.62f;
         eye.Y = Mathf.Min(0.40f, bed + 1.65f);
         await Capture("submerged-shingle", eye, target, 0.95f);
+    }
+
+    private void SetCaptureHour(double hour)
+    {
+        var status = _station.Clock.SetHour(hour);
+        if (status != Error.Ok)
+            throw new InvalidOperationException($"Cannot set the capture clock to hour {hour}: {status}.");
     }
 
     private async Task Capture(string name, Vector3 eye, Vector3 target, float tide)

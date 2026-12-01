@@ -72,7 +72,7 @@ internal sealed class KeeperMotionRig
         private readonly Skeleton3D _rig;
         private readonly int _thigh, _shin, _boot;
         private readonly Vector3 _hip, _ankle, _pole, _heel, _toe;
-        private readonly Vector3[] _sole;
+        private readonly Vector2[] _soleOutline;
         private readonly Vector3 _freeAnkle;
         private readonly float _upperLength, _lowerLength;
         private readonly Basis _upperFrameInverse, _lowerFrameInverse;
@@ -95,12 +95,14 @@ internal sealed class KeeperMotionRig
             _upperFrameInverse = SegmentBasis(upper, normal).Transposed();
             _lowerFrameInverse = SegmentBasis(lower, normal).Transposed();
             int side = hand == KeeperHand.Left ? -1 : 1;
-            _sole = vertices.Where(p => side * p.X > 0 && p.Y < SoleBand).Select(p => p - _ankle).ToArray();
-            float bottom = _sole.Min(p => p.Y);
+            var sole = vertices.Where(p => side * p.X > 0 && p.Y < SoleBand).Select(p => p - _ankle).ToArray();
+            float bottom = sole.Min(p => p.Y);
             _freeAnkle = Vector3.Down * bottom;
-            var contact = _sole.Where(p => p.Y <= bottom + ContactBand).ToArray();
+            var contact = sole.Where(p => p.Y <= bottom + ContactBand).ToArray();
             _heel = contact.MaxBy(p => p.Z);
             _toe = contact.MinBy(p => p.Z);
+            // Roll about X only needs the extreme points projected into the plane normal to that axis.
+            _soleOutline = KeeperSoleOutline.Create(sole);
         }
 
         internal KeeperFootPose Authored(KeeperMotionFoot foot) =>
@@ -108,15 +110,13 @@ internal sealed class KeeperMotionRig
 
         internal FootTarget Target(KeeperFootPose foot)
         {
+            if (foot.Pitch == 0f) return new(foot.Sole * _freeAnkle, foot.Sole.Basis);
             var basis = new Basis(Vector3.Right, foot.Pitch);
             var rotation = foot.Sole.Basis * basis;
             if (foot.ContactRoll <= 0) return new(foot.Sole * _freeAnkle, rotation);
             var pivot = foot.Pitch >= 0 ? _heel : _toe;
             var offset = pivot - basis * pivot;
-            float bottom = float.PositiveInfinity;
-            foreach (var vertex in _sole)
-                bottom = Mathf.Min(bottom, (basis * vertex).Y);
-            offset.Y = -bottom;
+            offset.Y = -KeeperSoleOutline.MinimumY(_soleOutline, basis);
             return new(foot.Sole * _freeAnkle.Lerp(offset, foot.ContactRoll), rotation);
         }
 
@@ -159,5 +159,36 @@ internal sealed class KeeperMotionRig
             var axis = segment.Normalized();
             return new(axis, normal, axis.Cross(normal));
         }
+    }
+}
+
+internal static class KeeperSoleOutline
+{
+    internal static Vector2[] Create(Vector3[] sole)
+    {
+        var sorted = sole.Select(p => new Vector2(p.Y, p.Z)).Distinct()
+            .OrderBy(p => p.X).ThenBy(p => p.Y).ToArray();
+        if (sorted.Length <= 2) return sorted;
+        var hull = new Vector2[sorted.Length * 2];
+        int count = 0;
+        foreach (var point in sorted) Append(hull, ref count, 0, point);
+        int lowerEnd = count - 1;
+        for (int i = sorted.Length - 2; i >= 0; i--) Append(hull, ref count, lowerEnd, sorted[i]);
+        return hull[..(count - 1)];
+    }
+
+    internal static float MinimumY(Vector2[] outline, Basis pitch)
+    {
+        float bottom = float.PositiveInfinity;
+        var vertical = new Vector2(pitch.Y.Y, pitch.Z.Y);
+        foreach (var point in outline) bottom = Mathf.Min(bottom, vertical.Dot(point));
+        return bottom;
+    }
+
+    private static void Append(Vector2[] hull, ref int count, int start, Vector2 point)
+    {
+        while (count >= start + 2 && (hull[count - 1] - hull[count - 2]).Cross(point - hull[count - 1]) <= 0f)
+            count--;
+        hull[count++] = point;
     }
 }

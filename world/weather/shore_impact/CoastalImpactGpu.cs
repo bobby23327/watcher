@@ -15,12 +15,12 @@ internal sealed partial class CoastalImpactGpu : IDisposable
     internal const int SprayHeight = Side * SpraySlots * (SprayBands + 2);
     private const int WorkgroupWidth = 64;
     private const double SamplePeriod = 1d / 30d;
-    private const float MaximumClockGap = 2f;
+    private const double MaximumClockGap = 2d;
     private const int Retired = -1;
     private const int IsolatedRock = 3;
     private static class Uniform
     {
-        internal static readonly StringName FftTimes = "fft_sea_times";
+        internal static readonly StringName FftTiming = "fft_snapshot_timing";
         internal static readonly StringName FftDomain = "fft_domain_m";
         internal static readonly StringName FftDetailScale = "fft_detail_scale_m";
         internal static readonly StringName FftDetailRms = "fft_detail_rms_m";
@@ -53,7 +53,7 @@ internal sealed partial class CoastalImpactGpu : IDisposable
 
     // Low three bits select wave events. The sign marks a resurvey within the 128-byte push-constant budget.
     [StructLayout(LayoutKind.Sequential)]
-    private readonly record struct Forcing(Vector4 CoastalGrid, Vector4 ShelterDomain, Vector2 Heading, Vector2 Gains, Vector2 FftTimes,
+    private readonly record struct Forcing(Vector4 CoastalGrid, Vector4 ShelterDomain, Vector2 Heading, Vector2 Gains, Vector2 FftTiming,
         Vector2 PacketTimes, float Clock, float SpecialStrength, float ShelterBlend, float Rise, float Choppiness,
         float PacketGain, int SignedCount, float CrossingBlend, Vector4 Primary, Vector4 Crossing)
     {
@@ -74,7 +74,7 @@ internal sealed partial class CoastalImpactGpu : IDisposable
     private Dictionary<Vector2I, CoastalImpactCell> _published = new();
     private Dictionary<Vector2I, CoastalImpactCell> _pending;
     private double _nextEvaluation;
-    private float _lastFrame;
+    private double _lastFrame;
     private bool _calm, _disposed;
     internal Texture2D Events => _events;
     internal Texture2D WetHistory => _wetHistory;
@@ -133,32 +133,42 @@ internal sealed partial class CoastalImpactGpu : IDisposable
         return new(rows.ToArray(), _allocatedWetSites);
     }
 
-    internal void Advance(float waveClock, Vector2 heading, bool wavesPresent, ShaderMaterial water, float tide = 0f)
+    internal void Advance(double waveClock, Vector2 heading, bool wavesPresent, ShaderMaterial water, float tide = 0f)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentNullException.ThrowIfNull(water);
-        if (!float.IsFinite(waveClock) || waveClock < 0 || !heading.IsNormalized())
-            throw new ArgumentOutOfRangeException(nameof(waveClock), "Invalid shore observation clock or wave bearing.");
+        if (!double.IsFinite(waveClock) || waveClock is < 0d or > float.MaxValue)
+            throw new ArgumentOutOfRangeException(nameof(waveClock));
+        if (!heading.IsNormalized()) throw new ArgumentOutOfRangeException(nameof(heading));
         if (!float.IsFinite(tide)) throw new ArgumentOutOfRangeException(nameof(tide));
         UpdateClock(waveClock, wavesPresent);
         if (_calm)
         {
-            if (_pending != null)
-            {
-                var sleepingSurvey = ConsumeSurvey();
-                RenderingServer.CallOnRenderThread(Callable.From(() => UpdateSleepingSurvey(sleepingSurvey)));
-            }
+            ScheduleSleepingSurvey();
             return;
         }
-        if (!TryAdvanceEvaluationDeadline(waveClock, ref _nextEvaluation) && _pending == null) return;
+        bool due = TryAdvanceEvaluationDeadline(waveClock, ref _nextEvaluation);
+        if (_pending == null && (!due || _published.Count == 0)) return;
+        ScheduleEvaluation(waveClock, heading, water, tide);
+    }
+
+    private void ScheduleSleepingSurvey()
+    {
+        if (_pending == null) return;
+        var survey = ConsumeSurvey();
+        RenderingServer.CallOnRenderThread(Callable.From(() => UpdateSleepingSurvey(survey)));
+    }
+
+    private void ScheduleEvaluation(double waveClock, Vector2 heading, ShaderMaterial water, float tide)
+    {
+        var timing = ReadFftTiming(water);
+        var drainage = ReadBackwash(water, tide);
+        var fft = Texture(water, Uniform.FftField);
         var survey = _pending == null ? null : ConsumeSurvey();
         int count = survey?.Rows.Length ?? _published.Count;
-        if (count == 0 && survey == null) return;
-        var forcing = ReadForcing(waveClock, heading, water, count, survey != null);
+        var forcing = ReadForcing((float)waveClock, heading, water, timing, count, survey != null);
         var shelter = Texture(water, Uniform.ShelterField);
-        var drainage = ReadBackwash(water, tide);
-        var fields = new Fields(Texture(water, Uniform.FftField), shelter,
-            Texture(water, Uniform.Bed), Texture(water, Uniform.PacketField),
+        var fields = new Fields(fft, shelter, Texture(water, Uniform.Bed), Texture(water, Uniform.PacketField),
             forcing.Crossing.W > 0 ? Texture(water, Uniform.CrossingField) : shelter,
             forcing.HasWaveEvents ? Texture(water, Uniform.WaveEvents) : shelter,
             drainage.Grid.X > 0 ? Texture(water, Uniform.Backwash) : shelter);
@@ -176,7 +186,7 @@ internal sealed partial class CoastalImpactGpu : IDisposable
         return new(mapping, new Vector4(blend.AsSingle(), tide, domain.X, domain.Y), detail);
     }
 
-    internal static bool TryAdvanceEvaluationDeadline(float waveClock, ref double deadline)
+    internal static bool TryAdvanceEvaluationDeadline(double waveClock, ref double deadline)
     {
         if (waveClock < deadline) return false;
         // Keep the scheduled phase when a frame lands after the sampling instant.
@@ -184,7 +194,7 @@ internal sealed partial class CoastalImpactGpu : IDisposable
         return true;
     }
 
-    private void UpdateClock(float waveClock, bool wavesPresent)
+    private void UpdateClock(double waveClock, bool wavesPresent)
     {
         bool rewound = waveClock < _lastFrame;
         bool resetSpray = rewound || (!wavesPresent && !_calm);
@@ -198,13 +208,21 @@ internal sealed partial class CoastalImpactGpu : IDisposable
         }
     }
 
-    private static Forcing ReadForcing(float clock, Vector2 heading, ShaderMaterial water, int count, bool resurvey)
+    private static Vector2 ReadFftTiming(ShaderMaterial water)
     {
-        using var fftTimes = water.GetShaderParameter(Uniform.FftTimes);
+        using var parameter = water.GetShaderParameter(Uniform.FftTiming);
+        if (parameter.VariantType != Variant.Type.Vector2)
+            throw new InvalidOperationException("Shore impacts require published FFT snapshot timing.");
+        var timing = parameter.AsVector2();
+        if (!timing.IsFinite() || timing.X is < 0f or > 1f || timing.Y <= 0f)
+            throw new InvalidOperationException("Shore impacts require an FFT blend from 0 to 1 and a positive snapshot interval.");
+        return timing;
+    }
+
+    private static Forcing ReadForcing(float clock, Vector2 heading, ShaderMaterial water, Vector2 timing, int count, bool resurvey)
+    {
         using var specialState = water.GetShaderParameter(Uniform.SpecialSeaState);
-        var times = fftTimes.AsVector2();
         int packed = checked(count * 8) | (int)specialState.AsVector3().X;
-        if (!(times.Y > times.X)) throw new InvalidOperationException("Shore impacts need two FFT snapshots.");
         using var coastalGrid = water.GetShaderParameter(Uniform.CoastalGrid);
         using var shelterDomain = water.GetShaderParameter(Uniform.ShelterDomain);
         using var fftGains = water.GetShaderParameter(Uniform.FftGains);
@@ -217,7 +235,7 @@ internal sealed partial class CoastalImpactGpu : IDisposable
         using var primary = water.GetShaderParameter(Uniform.Primary);
         using var crossing = water.GetShaderParameter(Uniform.Crossing);
         return new(coastalGrid.AsVector4(), shelterDomain.AsVector4(), heading, fftGains.AsVector2(),
-            times, packetTimes.AsVector2(), clock, specialState.AsVector3().Y, shelterBlend.AsSingle(),
+            timing, packetTimes.AsVector2(), clock, specialState.AsVector3().Y, shelterBlend.AsSingle(),
             rise.AsSingle(), choppiness.AsSingle(), packetGain.AsSingle(), resurvey ? -packed : packed,
             crossingBlend.AsSingle(), primary.AsVector4(), crossing.AsVector4());
     }

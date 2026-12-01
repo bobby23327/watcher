@@ -9,6 +9,10 @@ public partial class PatrolPauseTest
     private const float LandingToleranceMeters = 0.25f;
     private const float ObstructionWidthMeters = 1.2f;
     private const float ObstructionHeightMeters = 2.4f;
+    private const float LandingCeilingMeters = 1.45f;
+    private const float CeilingThicknessMeters = 0.20f;
+    private const int CollisionRegistrationTicks = 2;
+    private const string CrouchAction = "patrol_crouch";
     private const string OffshoreBerthId = "kittiwake";
     private static readonly Vector2 OpenWaterPoint = new(21f, 420f);
     private Label RecoveryPrompt => Voyage.GetNode<CanvasLayer>("VoyagePrompts").GetChildren().OfType<Label>().Single();
@@ -18,10 +22,10 @@ public partial class PatrolPauseTest
         var berth = Voyage.Chart.HomeBerth;
         string save = ReadSaveFile();
         bool piloting = Player.Piloting;
-        var obstacle = BlockLanding(berth);
+        var obstacle = BlockLanding(berth, 0f, ObstructionHeightMeters);
         try
         {
-            await Ticks(2);
+            await Ticks(CollisionRegistrationTicks);
             Press(Key.Escape);
             await CheckRecoveryConfirmationCancel();
             await BeginRecovery();
@@ -32,12 +36,81 @@ public partial class PatrolPauseTest
             Require(!MenuVisible && !Paused, "The blocked recovery menu could not continue the current patrol.");
         }
         finally { obstacle.QueueFree(); }
-        await Ticks(2);
+        await Ticks(CollisionRegistrationTicks);
         Press(Key.Escape);
         await BeginRecovery();
         await CheckRecoveredBerth(berth);
         Require(ReadSaveFile() == save, "Returning to the WATCH berth replaced the last valid save.");
         await CheckFrozen(ReadSample(), "Tied launch after recovery");
+        await CheckCrouchedLanding(berth, save);
+    }
+
+    private async Task CheckCrouchedLanding(VoyageBerth berth, string save)
+    {
+        var collider = Player.GetNode<CollisionShape3D>("Shape");
+        var capsule = (CapsuleShape3D)collider.Shape;
+        var standing = (capsule.Height, collider.Position);
+        await BoardForCrouchedLanding();
+        var obstacle = BlockLanding(berth, LandingCeilingMeters, CeilingThicknessMeters);
+        try
+        {
+            await CheckCrouchedLandingBlocked(berth, collider, capsule);
+            Require(ReadSaveFile() == save, "A blocked crouched recovery replaced the last valid save.");
+        }
+        finally { obstacle.QueueFree(); }
+        await Ticks(CollisionRegistrationTicks);
+        await BeginRecovery();
+        await CheckRecoveredBerth(berth);
+        Require((capsule.Height, collider.Position) == standing && ReadSaveFile() == save,
+            "Retrying the crouched recovery did not restore the standing collider and retain the last valid save.");
+        GD.Print($"Retry without the low ceiling restored the {capsule.Height:F2} m standing capsule at {berth.Id}.");
+    }
+
+    private async Task BoardForCrouchedLanding()
+    {
+        await Click(FindButton("%Resume"));
+        Voyage.ExecuteInteraction(PatrolInteractionKind.Board);
+        await WaitFor(() => FootContacts.TryFloor(Player, out var floor) && floor.Collider == Boat,
+            "The player did not reach the deck to prepare the crouched recovery.");
+        Voyage.ExecuteInteraction(PatrolInteractionKind.Tie);
+        Require(Boat.Mooring == BoatMooring.Free, "The crouched recovery did not start from a free launch.");
+    }
+
+    private async Task CheckCrouchedLandingBlocked(VoyageBerth berth, CollisionShape3D collider, CapsuleShape3D capsule)
+    {
+        float standingHeight = capsule.Height;
+        await Ticks(CollisionRegistrationTicks);
+        Require(!Player.HasStandingRoom(Voyage.LocalPosition(berth.LandingFeet)),
+            "The low ceiling did not obstruct the standing capsule at the berth.");
+        await PauseInCrouch(capsule);
+        var crouched = (capsule.Height, collider.Position);
+        Require(crouched.Height < LandingCeilingMeters && LandingCeilingMeters < standingHeight,
+            "The low ceiling must fit between the crouched and standing heights.");
+        GD.Print($"Recovery under a {LandingCeilingMeters:F2} m ceiling from a {crouched.Height:F2} m crouch " +
+            $"requires the {standingHeight:F2} m standing capsule.");
+        var before = ReadSample();
+        await BeginRecovery();
+        await CheckRecoveryFailure("受阻");
+        var after = ReadSample();
+        Require(before.Feet.DistanceTo(after.Feet) <= PositionToleranceMeters &&
+            before.WalkerSpeed.IsEqualApprox(after.WalkerSpeed) && before.Hull.IsEqualApprox(after.Hull) &&
+            before.HullSpeed.IsEqualApprox(after.HullSpeed) && before.HullSpin.IsEqualApprox(after.HullSpin) &&
+            after.Mooring == BoatMooring.Free && !after.Piloting && (capsule.Height, collider.Position) == crouched,
+            "The low ceiling displaced the original voyage or changed the player's crouched collider.");
+        GD.Print("The low ceiling blocked recovery and preserved the free launch and crouched player.");
+    }
+
+    private async Task PauseInCrouch(CapsuleShape3D capsule)
+    {
+        Input.ActionPress(CrouchAction);
+        try
+        {
+            await WaitFor(() => Mathf.IsEqualApprox(capsule.Height, Player.GroundProfile.CrouchHeight),
+                "The player did not crouch on the launch before the recovery.");
+            Press(Key.Escape);
+            await WaitForPauseMenu();
+        }
+        finally { Input.ActionRelease(CrouchAction); }
     }
 
     private async Task CheckRecoveryConfirmationCancel()
@@ -63,18 +136,20 @@ public partial class PatrolPauseTest
     {
         await Click(FindButton("%Resume"));
         await Tap(Key.E);
-        Require(!Player.Piloting, "The first E after releasing it in the confirmation dialog did not leave the helm.");
+        Require(!Player.Piloting && Player.BoatTransfer.Action == KeeperBoatAction.LeaveHelm,
+            "The first E after releasing it in the confirmation dialog did not start leaving the helm.");
+        await WaitFor(() => !Player.PresentingBoatTransfer, "Leaving the helm did not finish.");
         await Tap(Key.E);
-        Require(Player.Piloting, "The next E did not retake the helm after closing the confirmation dialog.");
+        await WaitFor(() => Player.Piloting && !Player.PresentingBoatTransfer,
+            "The next E did not complete the helm transfer after closing the confirmation dialog.");
         Press(Key.Escape);
     }
 
-    private StaticBody3D BlockLanding(VoyageBerth berth)
+    private StaticBody3D BlockLanding(VoyageBerth berth, float bottomAboveFeet, float height)
     {
-        var offset = Voyage.Origin;
-        var center = berth.LandingFeet + new Vector3(-offset.X, ObstructionHeightMeters / 2, -offset.Y);
+        var center = Voyage.LocalPosition(berth.LandingFeet) + Vector3.Up * (bottomAboveFeet + height * 0.5f);
         var obstacle = new StaticBody3D { Position = center, CollisionLayer = Player.CollisionMask };
-        var shape = new BoxShape3D { Size = new(ObstructionWidthMeters, ObstructionHeightMeters, ObstructionWidthMeters) };
+        var shape = new BoxShape3D { Size = new(ObstructionWidthMeters, height, ObstructionWidthMeters) };
         obstacle.AddChild(new CollisionShape3D { Shape = shape });
         Root.AddChild(obstacle);
         return obstacle;
@@ -161,6 +236,7 @@ public partial class PatrolPauseTest
         var vessel = Voyage.ChartPosition(Boat.GlobalPosition);
         var feet = Voyage.GlobalPlayerPosition;
         var velocity = Boat.LinearVelocity;
+        float leverDemand = Boat.LeverDemand, throttle = Boat.WakeInput.Throttle;
         await BeginRecovery();
         Require(RecoveryPrompt.IsVisibleInTree() && !string.IsNullOrWhiteSpace(RecoveryPrompt.Text),
             "The active recovery did not display a streaming status.");
@@ -172,7 +248,8 @@ public partial class PatrolPauseTest
             await CheckRecoveryFailure(coastPath);
         }
         finally { SetInputKey(Key.W, false); }
-        Require(Player.Piloting && Boat.Mooring == BoatMooring.Free && Boat.WakeInput.Throttle == 0,
+        Require(Player.Piloting && Boat.Mooring == BoatMooring.Free &&
+            Boat.LeverDemand == leverDemand && Boat.WakeInput.Throttle == throttle,
             "Recovering let the player operate the helm or changed the active voyage on failure.");
         Require(SameChartPosition(vessel, Voyage.ChartPosition(Boat.GlobalPosition)) && SameChartPosition(feet, Voyage.GlobalPlayerPosition) &&
             Boat.LinearVelocity.DistanceTo(velocity) <= SpeedToleranceMetersPerSecond,

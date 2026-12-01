@@ -34,7 +34,7 @@ public partial class PatrolPauseTest : AsyncSceneTest
 
     private readonly record struct Sample(Transform3D Hull, Vector3 HullSpeed, Vector3 HullSpin,
         Vector3 Feet, Vector3 WalkerSpeed, bool Piloting, BoatMooring Mooring, SurveyWalker.Medium Medium,
-        double IslandHour, double EnvironmentSeconds, float WaveSeconds, double Rate, float MastPhase);
+        double IslandHour, double EnvironmentSeconds, double WaveSeconds, double Rate, float MastPhase);
 
     protected override async Task RunTest()
     {
@@ -108,7 +108,7 @@ public partial class PatrolPauseTest : AsyncSceneTest
         Require(Player.GlobalPosition.DistanceTo(Boat.DeckExit.GlobalPosition) < DeckArrivalMeters,
             "E at the WATCH quay did not board the launch.");
         await Tap(Key.E);
-        Require(Player.Piloting, "E on deck did not take the helm.");
+        await WaitFor(() => Player.Piloting && !Player.PresentingBoatTransfer, "E on deck did not complete the helm transfer.");
     }
 
     private async Task Depart()
@@ -191,6 +191,12 @@ public partial class PatrolPauseTest : AsyncSceneTest
         Require(!Paused && !MenuVisible && Root.GetCamera3D() == Player.Lens, "Focusing patrol did not restore the helm view.");
         await CheckFirstResumedClock(coast);
         Press(Key.Escape);
+        if (!MenuVisible)
+        {
+            Root.EmitSignal(Window.SignalName.FocusExited);
+            Require(MenuVisible && Paused, "Losing focus during capture left the patrol waiting for a frame.");
+            Root.EmitSignal(Window.SignalName.FocusEntered);
+        }
         await WaitForPauseMenu();
         coast = ReadSample();
         Root.EmitSignal(Window.SignalName.FocusExited);
@@ -214,7 +220,7 @@ public partial class PatrolPauseTest : AsyncSceneTest
         }
         finally { SetInputKey(Key.W, false); }
         Require(Clock.PlaybackSeconds > coast.EnvironmentSeconds && Clock.Hour > coast.IslandHour &&
-            _game.Station.Ocean.Sea.VoyageWaveSeconds > coast.WaveSeconds &&
+            _game.Station.Ocean.Sea.VoyageWaveTime > coast.WaveSeconds &&
             Boat.GlobalPosition.DistanceTo(coast.Hull.Origin) > PositionToleranceMeters,
             "Debug did not advance all live clocks and the unpowered hull.");
         await ChangeDebugRate();
@@ -296,7 +302,7 @@ public partial class PatrolPauseTest : AsyncSceneTest
 
     private Sample ReadSample() => new(Boat.GlobalTransform, Boat.LinearVelocity, Boat.AngularVelocity,
         Player.GlobalPosition, Player.Velocity, Player.Piloting, Boat.Mooring, Player.CurrentMedium, Clock.Hour,
-        Clock.PlaybackSeconds, _game.Station.Ocean.Sea.VoyageWaveSeconds, Clock.RateMultiplier, _mast.BeaconPhase);
+        Clock.PlaybackSeconds, _game.Station.Ocean.Sea.VoyageWaveTime, Clock.RateMultiplier, _mast.BeaconPhase);
 
     private async Task CheckFrozen(Sample before, string phase)
     {
@@ -306,7 +312,7 @@ public partial class PatrolPauseTest : AsyncSceneTest
         float feetTravel = before.Feet.DistanceTo(after.Feet);
         double islandMinutes = (after.IslandHour - before.IslandHour) * IslandClock.MinutesPerHour;
         double environmentSeconds = after.EnvironmentSeconds - before.EnvironmentSeconds;
-        float waveSeconds = after.WaveSeconds - before.WaveSeconds;
+        double waveSeconds = after.WaveSeconds - before.WaveSeconds;
         Require(Paused && hullTravel <= PositionToleranceMeters && before.Hull.Basis.IsEqualApprox(after.Hull.Basis) &&
             before.HullSpeed.DistanceTo(after.HullSpeed) <= SpeedToleranceMetersPerSecond && before.HullSpin.IsEqualApprox(after.HullSpin) &&
             feetTravel <= PositionToleranceMeters && before.WalkerSpeed.DistanceTo(after.WalkerSpeed) <= SpeedToleranceMetersPerSecond &&
@@ -337,13 +343,19 @@ public partial class PatrolPauseTest : AsyncSceneTest
         var hull = Voyage.ChartPosition(before.Hull.Origin);
         var player = Voyage.ChartPosition(before.Feet);
         var velocity = before.HullSpeed;
+        float verticalSpeed = snapshot.Boat.Motion == null && Mathf.IsZeroApprox(velocity.Y) ? 0f : velocity.Y;
+        var expectedVelocity = new VoyageSaveVelocity(velocity.X, verticalSpeed, velocity.Z);
+        Require(snapshot.Boat.Velocity == expectedVelocity,
+            $"The pause menu saved hull velocity {snapshot.Boat.Velocity}, expected {expectedVelocity}.");
         Require(snapshot.Player.Driving && snapshot.Boat.Mooring == VoyageSaveMooring.Free &&
             snapshot.Player.Position == new VoyageSavePosition(player.X, player.Y, player.Z) &&
-            snapshot.Boat.Position == new VoyageSavePosition(hull.X, hull.Y, hull.Z) &&
-            snapshot.Boat.Velocity == new VoyageSaveVelocity(velocity.X, 0, velocity.Z) &&
-            snapshot.Environment.MinuteOfDay == before.IslandHour * IslandClock.MinutesPerHour &&
-            snapshot.Environment.PlaybackSeconds == before.EnvironmentSeconds && snapshot.Environment.WaveSeconds == before.WaveSeconds,
-            "The pause menu wrote field values other than those of the frozen voyage.");
+            snapshot.Boat.Position == new VoyageSavePosition(hull.X, hull.Y, hull.Z),
+            "The pause menu did not save the frozen pilot and hull positions.");
+        var clock = snapshot.Environment;
+        Require(clock.MinuteOfDay == before.IslandHour * IslandClock.MinutesPerHour &&
+            clock.PlaybackSeconds == before.EnvironmentSeconds && clock.WaveSeconds == before.WaveSeconds,
+            $"The pause menu saved different clocks: hour {clock.MinuteOfDay / IslandClock.MinutesPerHour:R}, " +
+            $"environment {clock.PlaybackSeconds:R}, waves {clock.WaveSeconds:R}.");
     }
 
     private async Task UnloadPatrol()

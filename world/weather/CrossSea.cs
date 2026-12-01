@@ -5,7 +5,7 @@ using System;
 internal sealed class CrossSea
 {
     internal static readonly string[] ShaderInputs =
-        ["cross_sea_clock", "cross_sea_primary", "cross_sea_secondary", "cross_shelter_blend", "cross_shelter_field"];
+        ["cross_sea_primary", "cross_sea_secondary", "cross_shelter_blend", "cross_shelter_field"];
     internal const float PrimaryLength = 64f;
     internal const float CrossingLength = 52f;
     private const float CrossingPowerRatio = 0.85f;
@@ -18,7 +18,6 @@ internal sealed class CrossSea
     internal float Blend { get; private set; }
     internal Vector2 Heading { get; private set; }
     internal Vector2 CrossingHeading => new(-Heading.Y, Heading.X);
-    internal float Clock { get; private set; }
     internal Vector4 Primary { get; private set; }
     internal Vector4 Crossing { get; private set; }
     internal float ShortWaveGain => Mathf.Lerp(1f, ShortWaveFraction, Blend);
@@ -32,24 +31,23 @@ internal sealed class CrossSea
         return new(Mathf.Sqrt(background.X * background.X + peakVariance), background.Y);
     }
 
-    internal void Advance(float clock, float elapsed, Vector2 incident, float swellRms, float calm)
+    internal void Advance(double clock, float elapsed, Vector2 incident, float swellRms, float calm)
     {
-        if (elapsed == 0 || (Blend == 0 && !Requested)) return;
+        if (Blend == 0 && (elapsed == 0 || !Requested)) return;
         if (Blend == 0 && Requested) Heading = incident;
         Blend = Mathf.MoveToward(Blend, Requested ? 1f : 0f, elapsed / TransitionSeconds);
         Publish(clock, swellRms, calm);
     }
 
-    internal void Publish(float clock, float swellRms, float calm)
+    internal void Publish(double clock, float swellRms, float calm)
     {
-        Clock = clock;
         float amplitude = swellRms * PreviewSwellGain * PrimaryAmplitude * Blend * (1f - calm);
         Primary = Mode(Heading, PrimaryLength, clock, 0f, amplitude);
         Crossing = Mode(CrossingHeading, CrossingLength, clock, CrossingPhase, amplitude * Mathf.Sqrt(CrossingPowerRatio));
     }
 
     // xy is the wavevector, z the published time phase, w the crest amplitude in metres.
-    private static Vector4 Mode(Vector2 direction, float length, float clock, float offset, float amplitude)
+    private static Vector4 Mode(Vector2 direction, float length, double clock, float offset, float amplitude)
     {
         float k = Mathf.Tau / length;
         var axis = direction * k;

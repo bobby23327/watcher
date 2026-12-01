@@ -15,7 +15,7 @@ public partial class ShoreBackwashDrainTest : AsyncSceneTest
         field.Reset();
         float atSixty = Recede(field, 60);
         Require(Mathf.Abs(atThirty - atSixty) < 0.15f, "Drainage changed materially with display rate.");
-        field.Advance(0, true, _ => true, _ => -1);
+        field.Advance(0, true, _ => true, (_, _) => -1);
         Require(field.ResolveHeight(Beach, -1) == -1, "Seeking into a dry trough retained a future wave.");
         GD.Print($"Open shore one second after a 1.5 m crest: {atThirty:F3} m at 30 Hz, {atSixty:F3} m at 60 Hz.");
         Quit();
@@ -30,7 +30,11 @@ public partial class ShoreBackwashDrainTest : AsyncSceneTest
             float t = (float)i / fps;
             float incoming = t < 1 ? 1.5f : Mathf.Max(-1, 1.5f - 2.5f * (t - 1));
             int coastQueries = 0;
-            field.Advance(t, true, p => { System.Threading.Interlocked.Increment(ref coastQueries); return p.Y < 3; }, _ => incoming);
+            field.Advance(t, true, site =>
+            {
+                System.Threading.Interlocked.Increment(ref coastQueries);
+                return field.SamplingPosition(site).Y < 3;
+            }, (_, _) => incoming);
             int sliceLimit = Mathf.CeilToInt(field.SamplingSites / (fps * ShoreBackwashField.SampleSeconds)) + 2;
             Require(coastQueries <= sliceLimit, "A display frame resampled the whole shoreline.");
             float water = field.ResolveHeight(Beach, incoming);

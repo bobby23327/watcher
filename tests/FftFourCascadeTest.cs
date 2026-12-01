@@ -7,6 +7,9 @@ using System.Threading.Tasks;
 public partial class FftFourCascadeTest : AsyncSceneTest
 {
     private const float SampleTime = 3.375f;
+    private const double LongWaveClock = 1_048_576.375;
+    private const float TimingTolerance = 0.000005f;
+    private const string TimingParameter = "fft_snapshot_timing";
     private static readonly Vector2[] Points = [new(-71.2f, -4.4f), new(-0.03f, 0.07f), new(18.75f, 29.5f), new(820, -93)];
     private static readonly float[] GridSpans = [0f, 0.35f, 0.9f, 5f];
 
@@ -27,6 +30,7 @@ public partial class FftFourCascadeTest : AsyncSceneTest
         CheckLooping();
         CheckDetailWind(single[2], FftSea.DetailDomainM.X);
         CheckDetailWind(single[3], FftSea.DetailDomainM.Y);
+        CheckLongClock(combined);
         foreach (var sea in single) sea.Free();
         combined.Free();
         GD.Print("Four independent FFT bands sum to the shared displacement and velocity, with periodic detail and grid filtering.");
@@ -93,40 +97,40 @@ public partial class FftFourCascadeTest : AsyncSceneTest
 
     private void CheckLooping()
     {
-        using var shader = new Shader { Code = "shader_type spatial; uniform vec2 fft_sea_times;" };
+        using var shader = TimingShader();
         using var material = new ShaderMaterial { Shader = shader };
         foreach (float period in new[] { 0.1f, 2.1f, 24.1f, 24f })
         {
             var sea = MakeSea(Vector4.One, period);
             try
             {
-                foreach (float phase in new[] { 0f, 0.1375f, period - 0.021f })
+                foreach (double phase in new[] { 0d, 0.1375d, period - 0.021d })
                     CheckLoopPhase(sea, material, period, phase);
             }
             finally { sea.Free(); }
-            GD.Print($"FFT period {period:F1}s matched displacement, velocity and shader snapshot times across three cycles.");
+            GD.Print($"FFT period {period:F1}s matched displacement, velocity and interpolation across nearby and distant cycles.");
         }
     }
 
-    private static void CheckLoopPhase(FftSea sea, ShaderMaterial material, float period, float phase)
+    private static void CheckLoopPhase(FftSea sea, ShaderMaterial material, double period, double phase)
     {
         sea.UpdateField(phase, Vector2.Zero, 1f);
         sea.BindTo(material);
-        var start = material.GetShaderParameter("fft_sea_times").AsVector2();
+        var start = material.GetShaderParameter(TimingParameter).AsVector2();
         var atlas = PublishedAtlasHash(sea);
         var displacement = Array.ConvertAll(Points, p => sea.SampleDisplacement(p, 0));
         var velocity = Array.ConvertAll(Points, p => sea.SampleOrbitalVelocity(p, 0));
-        foreach (int cycle in new[] { 1, 3 })
+        int distantCycle = (int)Math.Ceiling(LongWaveClock / period);
+        foreach (int cycle in new[] { 1, 3, distantCycle })
         {
-            float clock = phase + cycle * period;
-            sea.AdvanceField(clock, period, Vector2.Zero, FftSea.NominalStormScale, 0.009f);
+            double clock = phase + cycle * period;
+            sea.AdvanceField(clock, (float)period, Vector2.Zero, FftSea.NominalStormScale, 0.009f);
             sea.BindTo(material);
-            var times = material.GetShaderParameter("fft_sea_times").AsVector2();
+            var timing = material.GetShaderParameter(TimingParameter).AsVector2();
             Require(atlas.AsSpan().SequenceEqual(PublishedAtlasHash(sea)), "Looped GPU snapshot texels changed at fixed forcing.");
-            Require((times - start - Vector2.One * (cycle * period)).Length() < 0.00003f,
-                $"Period {period}s shifted shader endpoints from {start} to {times} at {clock}s.");
-            float blend = (clock - times.X) / (times.Y - times.X);
-            CheckLoopEndpoints(sea, times, blend, displacement, velocity);
+            Require(timing.Y > 0f && timing.DistanceTo(start) < TimingTolerance,
+                $"Period {period}s changed the published interpolation from {start} to {timing} at {clock}s.");
+            CheckLoopEndpoints(sea, clock, timing, displacement, velocity);
         }
     }
 
@@ -138,23 +142,58 @@ public partial class FftFourCascadeTest : AsyncSceneTest
         return SHA256.HashData(upload);
     }
 
-    private static void CheckLoopEndpoints(FftSea sea, Vector2 times, float blend, Vector3[] displacement, Vector3[] velocity)
+    private static void CheckLoopEndpoints(FftSea sea, double clock, Vector2 timing, Vector3[] displacement, Vector3[] velocity)
     {
         for (int i = 0; i < Points.Length; i++)
         {
             Require(sea.SampleDisplacement(Points[i], 0).DistanceTo(displacement[i]) < 0.0001f, "Looped displacement changed.");
             Require(sea.SampleOrbitalVelocity(Points[i], 0).DistanceTo(velocity[i]) < 0.0002f, "Looped velocity changed.");
         }
-        sea.UpdateField(times.X, Vector2.Zero, 1f);
+        double start = clock - (double)timing.X * timing.Y;
+        sea.UpdateField(start, Vector2.Zero, 1f);
         var lower = Array.ConvertAll(Points, p => sea.SampleDisplacement(p, 0));
-        sea.UpdateField(times.Y, Vector2.Zero, 1f);
+        sea.UpdateField(start + timing.Y, Vector2.Zero, 1f);
         for (int i = 0; i < Points.Length; i++)
         {
             var upper = sea.SampleDisplacement(Points[i], 0);
-            Require(lower[i].Lerp(upper, blend).DistanceTo(displacement[i]) < 0.0001f, "Shader endpoint interpolation diverged.");
-            Require(((upper - lower[i]) / (times.Y - times.X)).DistanceTo(velocity[i]) < 0.0003f,
+            Require(lower[i].Lerp(upper, timing.X).DistanceTo(displacement[i]) < 0.0001f, "Shader endpoint interpolation diverged.");
+            Require(((upper - lower[i]) / timing.Y).DistanceTo(velocity[i]) < 0.0003f,
                 "The published orbital velocity used a different snapshot duration.");
         }
+    }
+
+    private static Shader TimingShader() => new() { Code = $"shader_type spatial; uniform vec2 {TimingParameter};" };
+
+    private static void CheckLongClock(FftSea sea)
+    {
+        using var shader = TimingShader();
+        using var material = new ShaderMaterial { Shader = shader };
+        double interval = 1d / FftSea.SnapshotHz;
+        sea.UpdateField(LongWaveClock, Vector2.Zero, 1f);
+        sea.BindTo(material);
+        var timing = material.GetShaderParameter(TimingParameter).AsVector2();
+        Require(timing.DistanceTo(new(0.5f, (float)interval)) < TimingTolerance && timing.Y > 0f,
+            $"Long clock snapshots must straddle the query with a positive interval, got {timing}.");
+        var displacement = Array.ConvertAll(Points, p => sea.SampleDisplacement(p, 0));
+        var velocity = Array.ConvertAll(Points, p => sea.SampleOrbitalVelocity(p, 0));
+        ulong revision = sea.AtlasRevision;
+        sea.UpdateField(LongWaveClock + interval / 4d, Vector2.Zero, 1f);
+        Require(sea.AtlasRevision == revision && MathF.Abs(sea.PublishedTiming.X - 0.75f) < TimingTolerance,
+            "A sub-snapshot step at a long clock must advance only the interpolation.");
+        CheckLongClockMotion(sea, displacement, velocity, (float)(interval / 4d));
+        GD.Print($"FFT long clock {LongWaveClock:F3}s has blend {timing.X:F3} and interval {timing.Y:F6}s.");
+    }
+
+    private static void CheckLongClockMotion(FftSea sea, Vector3[] displacement, Vector3[] velocity, float elapsed)
+    {
+        float travel = 0f;
+        for (int i = 0; i < Points.Length; i++)
+        {
+            var actual = sea.SampleDisplacement(Points[i], 0) - displacement[i];
+            Require(actual.DistanceTo(velocity[i] * elapsed) < 0.00001f, "Long-clock displacement and velocity disagree.");
+            travel += actual.LengthSquared();
+        }
+        Require(travel > 0.000001f, "Long-clock motion was quantized away.");
     }
 
     private void CheckOrbitAxes(FftSea reference)

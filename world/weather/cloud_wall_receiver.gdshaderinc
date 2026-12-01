@@ -14,14 +14,13 @@ float wall_horizon_transmission(vec3 surface_m, vec3 direction, float local_skyl
 	if (cloud_wall_front.w <= 0.0) { return local_skylight; }
 	// A sunlit wave still reflects the dark rain curtain when viewed at grazing incidence.
 	// Headings looking along the shelf or back into clear air retain their own horizon.
-	const float HORIZON_REACH_KM = 26.0;
 	const float FOREGROUND_AIR_TRANSMISSION = 0.025;
 	vec2 position_km = surface_m.xz * 0.001;
-	float distant = cloud_wall_cover(position_km + HORIZON_REACH_KM * direction.xz);
+	float distant = cloud_wall_cover(position_km + WALL_CURTAIN_REACH_KM * direction.xz);
 	if (distant <= 0.0) { return local_skylight; }
 	float approach = max(0.002, -dot(direction.xz, cloud_wall_front.xy));
 	float range_km = max(0.0, dot(position_km, cloud_wall_front.xy) - cloud_wall_front.z) / approach;
-	float blocked = distant * (1.0 - smoothstep(4.0, HORIZON_REACH_KM, range_km));
+	float blocked = distant * (1.0 - smoothstep(4.0, WALL_CURTAIN_REACH_KM, range_km));
 	return min(local_skylight, mix(1.0, FOREGROUND_AIR_TRANSMISSION, blocked));
 }
 

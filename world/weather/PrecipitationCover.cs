@@ -15,6 +15,8 @@ internal sealed class PrecipitationCover : IDisposable
     private Vector3? _center;
     private Vector3 _direction;
     private bool _hadMoving;
+    internal int StaticCaptureRequests { get; private set; }
+    internal int MovingCaptureRequests { get; private set; }
 
     internal PrecipitationCover(Node3D owner, HashSet<ShaderMaterial> receivers, Shader[] transparentShaders, Node3D[] movingRoots)
     {
@@ -49,7 +51,7 @@ internal sealed class PrecipitationCover : IDisposable
 
     internal void TrackVoyageObstacles(Node3D root) => _scene.TrackVoyageObstacles(root);
 
-    internal void Refresh(Vector3 eye, Vector2 wind, bool movingChanged)
+    internal void Refresh(Vector3 eye, Vector2 wind)
     {
         var direction = new Vector3(wind.X, -Weather.RainFallSpeed, wind.Y).Normalized();
         bool moved = _center is not { } center || eye.DistanceSquaredTo(center) >= RefreshDistance * RefreshDistance
@@ -60,8 +62,9 @@ internal sealed class PrecipitationCover : IDisposable
         {
             _scene.SynchronizeStatic();
             _viewport.RenderTargetUpdateMode = SubViewport.UpdateMode.Once;
+            StaticCaptureRequests++;
         }
-        if (moved || movingChanged || changes.Moving) RefreshMoving();
+        if (moved || changes.Moving) RefreshMoving();
     }
 
     private void MoveCameras(Vector3 eye, Vector3 direction)
@@ -77,7 +80,11 @@ internal sealed class PrecipitationCover : IDisposable
     {
         bool visible = _scene.SynchronizeMoving(_camera.GlobalTransform.AffineInverse(), Volume);
         // When the last leaf leaves the projection one empty capture clears its old silhouette.
-        if (visible || _hadMoving) _movingView.RenderTargetUpdateMode = SubViewport.UpdateMode.Once;
+        if (visible || _hadMoving)
+        {
+            _movingView.RenderTargetUpdateMode = SubViewport.UpdateMode.Once;
+            MovingCaptureRequests++;
+        }
         _hadMoving = visible;
     }
 

@@ -23,6 +23,7 @@ internal sealed class VoyageSceneSlot
     public float Priority { get; set; }
     public bool Show { get; set; } = true;
     public Vector2 Center { get; }
+    internal static int PendingReadDrains { get; private set; }
 
     public VoyageSceneSlot(string path, Vector2 center, Layer detail)
     {
@@ -143,9 +144,10 @@ internal sealed class VoyageSceneSlot
         DrainAbandonedRead(tree, _path);
     }
 
-    private static void DrainAbandonedRead(SceneTree tree, string path)
+    internal static void DrainAbandonedRead(SceneTree tree, string path)
     {
         // The tree can collect this claim after the slot is freed or has started another read.
+        PendingReadDrains++;
         tree.ProcessFrame += PollUntilFinished;
 
         void PollUntilFinished()
@@ -153,6 +155,7 @@ internal sealed class VoyageSceneSlot
             var status = ResourceLoader.LoadThreadedGetStatus(path);
             if (status == ResourceLoader.ThreadLoadStatus.InProgress) return;
             tree.ProcessFrame -= PollUntilFinished;
+            PendingReadDrains--;
             if (status != ResourceLoader.ThreadLoadStatus.InvalidResource) ResourceLoader.LoadThreadedGet(path);
         }
     }
@@ -161,12 +164,15 @@ internal sealed class VoyageSceneSlot
     {
         if (State != Phase.Reading) return;
         // Consume the engine request after a scene switch without blocking teardown.
+        PendingReadDrains++;
         tree.ProcessFrame += PollUntilFinished;
 
         void PollUntilFinished()
         {
             if (State == Phase.Reading) Poll();
-            if (State != Phase.Reading) tree.ProcessFrame -= PollUntilFinished;
+            if (State == Phase.Reading) return;
+            tree.ProcessFrame -= PollUntilFinished;
+            PendingReadDrains--;
         }
     }
 

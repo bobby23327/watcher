@@ -8,6 +8,7 @@ public partial class WindowStationIsland : StationIsland
 {
     private const float CoastalSprayCeiling = 3f;
     private const string WetReceiver = "coastal_wet_receiver";
+    private const string PorchPavingName = "PorchApproach";
     [Export] public TerrainLayout TerrainLayout { get; set; }
     [Export] public ShaderMaterial CliffStone { get; set; }
     [Export] public GroundSurface Ground { get; set; }
@@ -15,6 +16,7 @@ public partial class WindowStationIsland : StationIsland
     [Export] public GDScript Structures { get; set; }
     public GDictionary Layout { get; private set; }
     public Transform3D TowerPose { get; private set; }
+    internal MeshInstance3D PorchPaving => GetNode<MeshInstance3D>("StationStructures/" + PorchPavingName);
 
     public override void _EnterTree()
     {
@@ -77,7 +79,7 @@ public partial class WindowStationIsland : StationIsland
     {
         foreach (StaticBody3D body in site.FindChildren("*", "StaticBody3D", true, false))
             body.SetMeta("ground_surface", body.GetParent().Name == "StationWalk" ? Timber : Ground);
-        foreach (var path in new[] { "ShoreFootpath", "SummitPath", "TidalPassage", "PorchApproach", "TidalRefugeRock" })
+        foreach (var path in new[] { "ShoreFootpath", "SummitPath", "TidalPassage", PorchPavingName, "TidalRefugeRock" })
             site.GetNode<MeshInstance3D>(path).AddToGroup("window_stone_path");
         var landing = site.GetNode<MeshInstance3D>("StationWalk");
         landing.AddToGroup("rain_deck");

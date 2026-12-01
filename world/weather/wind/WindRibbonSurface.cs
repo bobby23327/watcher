@@ -9,7 +9,7 @@ internal sealed class WindRibbonSurface
     [
         ..CrossSea.ShaderInputs, ..SpecialSea.ShaderInputs,
         "coast_from_world", "coastal_grid", "wave_clock", "offshore_rise_m", "orbital_steepness",
-        "fft_sea_times", "fft_sea_gains", "fft_domain_m", "fft_detail_scale_m", "fft_detail_rms_m", "fft_swell_peak_m",
+        "fft_snapshot_timing", "fft_sea_gains", "fft_domain_m", "fft_detail_scale_m", "fft_detail_rms_m", "fft_swell_peak_m",
         "voyage_grid_center", "swell_grid_half_intervals", "swell_grid_cell_m", "swell_grid_hill_rings",
         "swell_shelter_domain", "swell_shelter_blend", "particle_wave_times", "particle_wave_gain",
         "u_TideLevel", "shore_backwash_grid", "shore_backwash_blend"

@@ -78,7 +78,7 @@ public partial class SeaCloudShadows : Node, ISerializationListener
     private VoyageStreaming _voyageCoasts;
     private static readonly StringName[] TransportParameters =
         { "cloud_drift", "cell_axis", "storm_cell", "anvil_slip", "compact_cell", "mammatus_cover", "rain_slope", "pouch_field",
-          "mammatus_patch_count", "mammatus_patches", "mammatus_feather_km", "hp_forward", "hp_rear", "hp_hook" };
+          "mammatus_chart_origin_km", "mammatus_patch_count", "mammatus_patches", "mammatus_feather_km", "hp_forward", "hp_rear", "hp_hook" };
     private static readonly StringName[] NeighborParameters =
         ["storm_neighbor_cells", "storm_neighbor_frames", "storm_neighbor_forward", "storm_neighbor_rear", "storm_neighbor_hook"];
     private const float WallShadowStepKm = 0.0015f;
@@ -228,6 +228,14 @@ public partial class SeaCloudShadows : Node, ISerializationListener
         NodeSignal.Disconnect(tree, SceneTree.SignalName.NodeRemoved, this, MethodName.OnNodeRemoved);
     }
 
+    internal void BindCloudReceiver(ShaderMaterial material)
+    {
+        ArgumentNullException.ThrowIfNull(material);
+        _receivers.Add(material);
+    }
+
+    internal void UnbindCloudReceiver(ShaderMaterial material) => _receivers.Remove(material);
+
     internal void BindIsland(WatchStation station)
     {
         ArgumentNullException.ThrowIfNull(station);
@@ -274,6 +282,12 @@ public partial class SeaCloudShadows : Node, ISerializationListener
     {
         if (IsInsideTree() && IsInstanceValid(geometry) && geometry.IsInsideTree() && IsMember(geometry))
             _receivers.Bind(geometry);
+    }
+
+    internal void RefreshMaterialReceiver(GeometryInstance3D geometry)
+    {
+        _receivers.Remove(geometry);
+        BindAddedReceiver(geometry);
     }
 
     private void OnNodeRemoved(Node node) => _receivers.Remove(node);

@@ -1,8 +1,8 @@
 using Godot;
 using System;
 using System.Collections.Generic;
-using System.Threading.Tasks;
 using System.Runtime.InteropServices;
+using System.Threading.Tasks;
 
 public partial class RainCoverParity : AsyncSceneTest
 {
@@ -32,7 +32,7 @@ public partial class RainCoverParity : AsyncSceneTest
         Root.Size = new Vector2I(320, 180);
         Root.AddChild(new Camera3D { CullMask = 0, Current = true });
         _depthOnly = Array.IndexOf(OS.GetCmdlineUserArgs(), "--depth-only") >= 0;
-        LoadStation();
+        LoadFormerStation();
         CreateReference();
         try
         {
@@ -46,7 +46,7 @@ public partial class RainCoverParity : AsyncSceneTest
         {
             await ReleaseFixture();
         }
-        GD.Print("Station rain cover passed against the opaque scene depth before and after a station transform.");
+        GD.Print("Former WATCH rain cover passed against the opaque scene depth before and after a station transform.");
         Root.TreeExiting += () => GD.Print("Rain quality test root leaving the scene tree.");
         Quit();
         GD.Print("Rain quality test requested normal exit.");
@@ -87,18 +87,25 @@ public partial class RainCoverParity : AsyncSceneTest
         GC.WaitForPendingFinalizers();
     }
 
-    private void LoadStation()
+    private void LoadFormerStation()
     {
-        _station = GD.Load<PackedScene>("res://world/watch_station.tscn").Instantiate<WatchStation>();
-        AddMaterialProbe();
+        _station = FormerWatchStation.Create();
+        var island = _station.Coast.Island
+            ?? throw new InvalidOperationException("The former WATCH fixture requires an island.");
+        _cliff = island.GetNodeOrNull<MeshInstance3D>("ColumnarBasalt")
+            ?? throw new InvalidOperationException("The former WATCH fixture requires its columnar basalt mesh.");
+        var glass = _station.Coast.LanternGlass?.MaterialOverride
+            ?? throw new InvalidOperationException("The former WATCH fixture requires a lantern glazing material override.");
+        AddMaterialProbe(island, glass);
         _station.ProcessMode = Node.ProcessModeEnum.Disabled;
         Root.AddChild(_station);
         foreach (Light3D light in _station.FindChildren("*", "Light3D", true, false))
             _illuminationMasks.Add(light, light.LightCullMask);
-        _cliff = _station.GetNode<MeshInstance3D>("BasaltIsland/ColumnarBasalt");
-        _rain = _station.Ocean.Rain;
+        _rain = _station.Ocean?.Rain ?? throw new InvalidOperationException("The former WATCH rain system did not initialize.");
         _rain.SetRainRate(100);
-        _receiver = (ShaderMaterial)((PrimitiveMesh)_rain.DrawPass1).Material;
+        if (_rain.DrawPass1 is not PrimitiveMesh { Material: ShaderMaterial receiver })
+            throw new InvalidOperationException("The main rain draw pass requires a shader material.");
+        _receiver = receiver;
     }
 
     private void CreateReference()
@@ -115,11 +122,10 @@ public partial class RainCoverParity : AsyncSceneTest
         Root.AddChild(_reference);
     }
 
-    private void AddMaterialProbe()
+    private void AddMaterialProbe(Node3D island, Material glass)
     {
         var holder = new Node3D { Name = "RainCoverMaterialProbe", Position = MaterialSite };
-        _station.GetNode<Node3D>("BasaltIsland").AddChild(holder);
-        var glass = _station.GetNode<MeshInstance3D>("LighthouseSite/Lighthouse/LanternRoom/Glazing").MaterialOverride;
+        island.AddChild(holder);
         _solid = Card(holder, -6, new StandardMaterial3D());
         _originalSolid = _solid.Layers;
         Card(holder, -2, glass);
@@ -183,7 +189,7 @@ public partial class RainCoverParity : AsyncSceneTest
             var hit = Surface(coast, triangles, x, y);
             if (hit.HasValue) samples++;
         }
-        Require(samples >= 8, $"Only {samples} windward cliff columns matched the production basalt mesh.");
+        Require(samples >= 8, $"Only {samples} windward cliff columns matched the fixture basalt mesh.");
     }
 
     private Vector3? Surface(Snapshot map, TriangleMesh cliff, int x, int y)
@@ -206,7 +212,7 @@ public partial class RainCoverParity : AsyncSceneTest
 
     private async Task VerifyDoor()
     {
-        var door = _station.GetNode<PorchPressureDoor>("LighthouseSite/Lighthouse/EntryPorch/PorchDoor");
+        var door = _station.RequireFixture<PorchPressureDoor>("lighthouse_porch_door");
         door.Rotation = Vector3.Zero;
         using var closed = await Sample("closed door", DoorEye, DoorWind);
         door.Rotation = Vector3.Up * -1.35f;

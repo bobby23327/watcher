@@ -17,8 +17,14 @@
 | 手柄操作 | 左摇杆纵轴推拉油门，横轴转舵，`X` 交互，`Y` 操作锚，右肩键操作缆绳。按住左摇杆按键进入驾驶台指针模式，右摇杆选取，`A` 操作。 |
 | 旧双岛航线 | 旧双岛位于主站西南约 1.4 公里。驾驶时按 `B` 或手柄左肩键切换测向目标，选 `LEGACY` 后沿指针前往原双岛的泊位。靠泊后可步行登塔、过桥和登上副岛瞭望坪。 |
 | 首条航线 | 由主岛向南约 1.5 公里到 Kittiwake 岛北岸码头。码头西侧沙岸可游上去，岸上路径通往信号瞭望站。驾驶台无线电测向仪默认指向此航段的目标岛。 |
-| 边界、存档与续玩 | 玩家进入海图外缘前 100 米时可见能量屏障。暂停菜单提供保存与返回最近系缆的安全泊位，关窗会尝试保存。续玩时先准备玩家所在区域，再恢复驾驶、步行或游泳状态。 |
+| 存档与续玩 | 暂停菜单提供保存与返回最近系缆的安全泊位，关窗会尝试保存。续玩时先准备玩家所在区域，再恢复驾驶、步行或游泳状态。 |
 | 环境与剧情时间 | 航程存档保存模拟岛时、环境秒和浪钟。剧情完成造成的时差以可选的剧情时刻及月相保存。旧档缺少该字段时，剧情时间跟随岛时。进行中的剧情锁由事件进度在读档后重建。[剧情时钟](weather-runtime.md#剧情时钟与天光) |
+
+## 海图边界
+
+北海区 16 × 16 公里海图的四条边均有实体碰撞。镜头进入最后 **40 米**时，能量屏障沿靠近镜头的局部渐显。船身或玩家碰到边界时，涟漪从接触处展开。[碰撞与显示](../../game/voyage/VoyageBoundary.cs) · [屏障材质](../../game/voyage/voyage_boundary.gdshader)
+
+驾驶者接管舵位且船体自由航行时，用船体在海图上的实际平面速度预测首先到达的边。距离该边 **120 米**以内可发出一条 `VoyageBoundary` 自语事件。一次接近最多发出一条，船体与四条边的距离都超过 **180 米**后可再次触发，驶向转角只使用最先到达的一边。通用自语事件按类型累计 **90 秒**有效游玩冷却，暂停冻结计时，原点迁移保留计时与接近状态。事件依次轮转 `voyage-boundary.01`、`voyage-boundary.02`、`voyage-boundary.03`，供后续播放订阅，状态保存在当前会话内。[航行触发](../../game/voyage/VoyageRuntime.Remarks.cs) · [自语事件](../../game/narrative/PlayerRemarks.cs)
 
 ## WATCH 航标网
 
@@ -73,17 +79,25 @@ WATCH 至 Kittiwake、WATCH 至 LEGACY 各有一条往返航线，出海口共�
 
 远处以轮廓代理保留地标，接近时换入实体装配并注册船体碰撞。进入 256 m 的碎件范围后加载漂木、险区标和贴附礁面的海藻。海鸟停在险区标的固定顶盖上，会在近距离接近时沿标杆朝外的方向飞离。[障碍流送](../../world/voyage/obstacles/VoyageObstacleStreaming.cs) · [礁区碎件](../../world/voyage/obstacles/VoyageObstacleDetails.cs)
 
+平台腿、堡垒柱、桥墩、坝墙和倾覆船共用从各自近景网格烘焙的入水截面。坝口和柱间开水随潮位保留。接近时可看见拍浪、贴边泡沫和沿模型排干的湿痕。远近模型按同一潮位着色，倒影随可见模型切换。[海面交互](coast.md#编辑与烘焙)
+
 ```powershell
 & .\tools\godot.ps1 --headless --script res://world/voyage/obstacles/layout/authoring/BakeNorthReachObstacles.cs '--' --check
+& .\tools\godot.ps1 --headless --script res://world/voyage/obstacles/structures/authoring/BakeVoyageStructureWaterlines.cs '--' --check
 & .\tools\godot.ps1 --headless --fixed-fps 60 --script res://tests/NorthReachObstaclesTest.cs
 & .\tools\godot.ps1 --headless --fixed-fps 60 --script res://tests/VoyageObstacleWaterTest.cs '--' boat-roll
+& .\tools\godot.ps1 --rendering-driver d3d12 --resolution 960x540 --audio-driver Dummy --fixed-fps 60 --script res://tests/VoyageObstacleWaterTest.cs
 ```
 
 Windows Voyage 发行回放在常规参数后加入 `budget-10ms quick-75 audit obstacle-route`，从海上快照驶向平台。加入 `obstacle-fortress` 切为堡垒，加入 `obstacle-passage` 沿已烘焙的中心开口穿行，加入 `squall` 切为暴雨。绝对帧时与证据见[首发验证](../tasks/north-reach-megastructures.md#发行帧时)。
 
+给出 `obstacle-id=dam-01` 或其他海图 ID 可验证指定变体，完整航线检查接近与驶离时的近远代理交接。追加 `obstacle-passage` 从近处开始，适合通行和配对计时。追加 `obstacle-capture` 输出驾驶位画面，`WATCHER_OBSTACLE_REPLAY_OUTPUT` 指定该轮日志和截图的绝对目录。[航线夹具](../../tests/VoyageRouteReplay.Obstacles.cs) · [入水轮廓交互复验](../tasks/north-reach-megastructures.md#入水轮廓交互复验)
+
 ## 航程存档
 
-格式 14 记录当期风暴、领取、船况、材料、缠藻、已发现线索和正式天气阶段。格式 15 还记录发动机临时失灵的恢复阶段和剩余时长。船载设备、值班簿和甲板落脚点可一并保存。独立试航版的格式 11 与船载设备格式 13 可继续读取。缺少外海状态的旧档初始船况为满值，首次合格风暴开始计数。
+格式 14 记录当期风暴、领取、船况、材料、缠藻、已发现线索和正式天气阶段。格式 15 还记录发动机临时失灵的恢复阶段和剩余时长。格式 16 保存守望员装备、胸钩、锈箱开合和掉落物，同时沿用原版的船载设备、值班簿和甲板落脚点。格式 17 保存外海丘峦的当前天气强度，可同时保存守望员装备。合并前单独使用格式 16 保存丘峦天气强度的档案仍可读取。旧档缺少守望员状态时采用开局装备和完好的锈箱。
+
+四件箱内物资各有独立身份。手、挂具、胸钩、箱内和掉落状态随档保存，提灯灯态与望远镜滤镜一并恢复。掉落物在玩家或工作艇 60 米内恢复模拟，两者都离开 75 米后冻结在海图位置，折返时恢复浮力和碰撞。稳定落在甲板上的物资使用艇体局部坐标记录。[物资续档回归](../../tests/KeeperSalvageVoyageTest.cs)
 
 正式航程以航标和障碍两个布局修订组成 `user://voyage-<航标修订>-<障碍修订>.json` 和同名 `.bak`。各布局有独立的新航程，原 `voyage.json` 与旧布局档案保存在原路径。尺寸、岛位、中心线或浮标锚位变更会生成新修订号，外观变种共用该布局的档案。海上系泊记录浮筒 ID 和绳长，续玩时在同一布局上接回船首缆绳。安全回泊仍使用最近系缆的岛屿泊位。[文件读写](../../game/voyage/persistence/VoyageStorage.cs)
 
@@ -91,9 +105,11 @@ Windows Voyage 发行回放在常规参数后加入 `budget-10ms quick-75 audit 
 
 装配和碰撞注册完成后才尝试落位。站在小艇甲板上保存时，版本 12 保存船体局部脚点和相对朝向，可同时保存艇姿、浮标系缆和调查记录。续玩用恢复后的艇姿转换脚点，再检查支撑和站立净空。旧档继续使用原海图脚点。原落点受阻时，在同一存档指定的安全泊位恢复天气预设、岛时、环境秒、浪钟和已提交的剧情时间。若安全泊位也受阻，继续等待落位，移开障碍后即可续玩。恢复完成后才可保存。[落位流程](../../game/voyage/VoyageRuntime.Persistence.cs) · [甲板回归](../../tests/WatchVoyageDeckTest.cs)
 
-保存时在同目录写入并刷盘，再原子替换主档。写入锁内重新校验当前主档，只有可恢复的主档才可轮换成备份。读档和备份选择共用浪钟的 FFT 索引上限及环境动画秒数范围。若从备份读回且主档仍失效，下一次保存保留备份。版本过新或版本号超出读取范围的文件会原样保留，主档受保护时提示后仍可关窗。[文件读写](../../game/voyage/persistence/VoyageStorage.cs)
+回泊、续玩、登上甲板和踏回 WATCH 码头时，净空按落位后恢复的站姿胶囊检查。查询时将胶囊相对脚点抬高 0.10 米，以避开支撑面。低顶阻挡回泊时，玩家与小艇留在原处，移开障碍后可重试。[站姿净空](../../game/locomotion/PatrolGroundMotor.cs) · [蹲姿回泊回归](../../tests/PatrolPauseTest.Recovery.cs)
 
-第 13 版把发动机、雨刮、除雾、探照灯、舱底积水、燃油和油温与调查记录、甲板落脚位置、海上系泊一同保存。自由航行和锚泊保留船体姿态、线速度和角速度，续玩时油门回空挡。继续支持第 12 版甲板存档和第 10 版设备档、系泊档与早期调查档。缺少设备字段的旧档沿用默认设备状态。[快照与设备字段](../../game/voyage/persistence/VoyageSnapshot.cs)
+保存时在同目录写入并刷盘，再原子替换主档。写入锁内重新校验主档和将要轮换的备份。可恢复的主档可轮换成备份。从备份恢复且主档仍失效时，下一次保存保留备份。通过格式和结构校验但与当前航程内容不兼容的档案，在覆盖之前会将原始字节刷盘到同目录的 `<主档名>.incompatible-<SHA256>`。内容相同复用归档，归档失败则停止保存，主档和备份原样保留。未来版本和版本未知的超限主档继续受写入保护，提示后仍可关窗。读档和备份选择共用浪钟的 FFT 索引上限及环境动画秒数范围，浪钟按双精度秒数读写。[文件读写](../../game/voyage/persistence/VoyageStorage.cs) · [归档和失败回归](../../tests/VoyageStorageRecoveryTest.cs)
+
+第 13 版把发动机、雨刮、除雾、探照灯、舱底积水、燃油和油温与调查记录、甲板落脚位置、海上系泊一同保存。第 13 至 15 版按嵌套航程版本读取云墙与环境时钟。自由航行和锚泊保留船体姿态、线速度和角速度，续玩时油门回空挡。继续支持第 12 版甲板存档和第 10 版设备档、系泊档与早期调查档。缺少设备字段的旧档沿用默认设备状态。[快照与设备字段](../../game/voyage/persistence/VoyageSnapshot.cs)
 
 ## 制作与装配
 
@@ -112,7 +128,13 @@ Windows Voyage 发行回放在常规参数后加入 `budget-10ms quick-75 audit 
 
 ### 驾驶台
 
-驾驶员双脚落在舱内地板上。右手先开指松开油门，再抬腕、伸食指并略微前倾。指垫随按钮实际行程压到行程末端后触发，短暂停留再松开。退出面板时手腕沿原弧线退回，最后合指握住油门。期间左手保持在轮缘的同一个握点。[按键姿势](../../game/keeper/KeeperPanelMotion.cs) · [实际驾驶台回归](../../tests/KeeperDeviceControlsTest.Panel.cs) [驾驶位姿势参考](../art-direction/helm-poses/README.md) · [握柄模型源](../../world/harbour/model_source/bake_helm_lever.mjs)
+登船、入座和离座先校验落点，再在船体局部坐标中铺设动作。入座从右侧过道向座椅下沉，离座先扶稳起身再退回后甲板。舷梯登船经过舷缘，双手可在上段梯档承重。第二次按下交互键可排队入座。镜头与骨架共用动作进度并随船运动。移动输入与推进在动作结束时恢复，存档记录已结算的落点。[动作路径](../../game/keeper/KeeperBoatTransfer.cs) · [登船与离座回归](../../tests/WatchPlayerInteractionTest.cs)
+
+驾驶员双脚落在舱内地板上。右手先开指松开油门，再抬腕、伸食指并略微前倾。指垫随按钮实际行程压到行程末端后触发，短暂停留再松开。退出面板时手腕沿原弧线退回，最后合指握住油门。期间左手保持在轮缘的同一个握点。[按键姿势](../../game/keeper/KeeperPanelMotion.cs) · [实际驾驶台回归](../../tests/KeeperDeviceControlsTest.Panel.cs) · [驾驶位姿势参考](../art-direction/helm-poses/README.md) · [握柄模型源](../../world/harbour/model_source/bake_helm_lever.mjs)
+
+右手从右侧包住油门杆头偏上的位置，拇指朝杆头顶端。空挡时手腕延续前臂方向，推拉时握点随杆头移动。驾驶回归在靠泊和航行时采样实际骨骼，检查手腕弯曲和手掌贴合。[油门握点](../../game/voyage/instruments/helm_throttle.tscn) · [驾驶动作回归](../../tests/KeeperDeviceControlsTest.cs)
+
+换抓探照灯和汽笛时，操作手先在原握点张开，再沿避开设备的弧线伸手，抵达握柄后合指。松手沿同一路径退回，途中再次按下从当前位置续接。驾驶时复用眼点的物理步加速度，迎浪时骨盆短暂下压，转弯和加减速时胸部随负载侧倾或前后倾。手掌和脚底用原接触点解算，操作面板时减弱惯性姿势。[换握](../../game/PatrolPlayer.HelmGrips.cs) · [坐姿负载](../../game/keeper/KeeperHelmBalance.cs)
 
 油门杆向船首推为前进，向座椅拉为倒车。短按可微调，持续按键逐步推到底。回到中位会经过机械卡位，换向需经过空挡。鼠标拖动实体油门与键盘、手柄共用同一个杆位。首次登船发动机已运行。按实体 **发动机** 键会切断推力并回空挡，船靠惯性滑行。再按启动，随后可重新推杆。离座、下锚、系缆或读档均回空挡。
 
@@ -145,7 +167,7 @@ Windows Voyage 发行回放在常规参数后加入 `budget-10ms quick-75 audit 
 
 推进力线低于质心，转弯与横风可产生倾侧。高速打舵时，侧浪冲量会短暂反推舵轮。桨盘出水会减小推进并升高发动机音调，船首拍浪会压低转速并触发船壳低频震动，飞沫命中前窗时会触发自动雨刮。船板和甲板保留退水湿痕，风速加快排干，积盐处的干湿反差较明显。[操纵与拍浪](../tasks/boat-handling.md) · [船体反馈与遥测](../../game/voyage/boat/SurveyBoat.Helm.cs)
 
-夜航启用舷灯、尾灯和暖色灯。棚顶探照灯的主灯束射程 **65 米**，连同固定船首补光一起开关。平静水面通过水体散射显出灯斑，浪尖和白沫保留各自的反光。右舷船尾小绿灯每 **2 秒**亮 **0.35 秒**。启动马达、雨刮换向、泵起转和亮灯共用电气负荷，仪表和舱灯短暂变暗后回亮。[电气负荷](../../game/voyage/boat/equipment/BoatElectrical.cs) · [灯束与岸雾](lighting.md#四类空气与散射效果)
+夜航启用舷灯、尾灯和暖色灯。棚顶探照灯的主灯束射程 **65 米**，连同固定船首补光一起开关。平静水面保留轻微的水体散射灯斑，浪面在合适的角度反出暖白高光。右舷船尾小绿灯每 **2 秒**亮 **0.35 秒**。启动马达、雨刮换向、泵起转和亮灯共用电气负荷，仪表和舱灯短暂变暗后回亮。[电气负荷](../../game/voyage/boat/equipment/BoatElectrical.cs) · [灯束与岸雾](lighting.md#四类空气与散射效果)
 
 前窗保持全透明，雨刮负载取决于迎面雨量和飞沫。棚顶和窗格按船的插值位姿遮挡舱内环境雨，后部敞开。前窗的尺寸和角度用于遮雨、碰撞和飞沫命中判定。[挡风玻璃](../../game/voyage/boat/windscreen/BoatWindscreen.cs) · [通透性回归](../../tests/BoatWindscreenRender.cs) · [雨棚回归](../../tests/LaunchRainCoverTest.cs)
 
@@ -165,7 +187,7 @@ Windows Voyage 发行回放在常规参数后加入 `budget-10ms quick-75 audit 
 | --- | --- |
 | 近岸分区流送 | 海图以 512 米格登记靠岸内容。流送器结合当前与预测位置，按海岸边界距离在 **512 m 内预读、256 m 内装配、640 m 外释放**；近岸碰撞需完成一个物理步才算就绪。 |
 | 远景代理流送 | 远景每移动 256 米重选一次，最多选 12 个代理。每个渲染帧最多执行一次实例化、挂载批次或卸载，物理追帧共用该额度，近岸装配优先。 |
-| 巨构与礁体流送 | 障碍按实际占地接近距离选择 3,000 m 内的代理、600 m 内近景及船周 256 m 内的碎件。碰撞以当前和预测位置在 250 m 内启用，经过一物理步才确认。退远时带滞回，碰撞复用已创建的凸形。续玩检查落点所需的可见几何和碰撞。[障碍流送](../../world/voyage/obstacles/VoyageObstacleStreaming.cs) |
+| 巨构与礁体流送 | 障碍按实际占地接近距离选择 3,000 m 内的代理、600 m 内近景及船周 256 m 内的碎件。巨构逐帧创建近景网格扇区，保持已显示的代理，所有扇区就绪后完成切换。预读场景按当前需求保存。失败按资源路径记录，远景代理失败时保留已完成的近景，其他障碍继续流送。近景失败时在实际预测的步行或船体接近点暂缓通行，提示对应障碍并可按 E 重试。碰撞以当前和预测位置在 250 m 内启用，经过一物理步才确认。退远时带滞回，碰撞复用已创建的凸形。续玩检查落点所需的可见几何和碰撞，菜单回泊和交互重试均重新请求失败的海岸与障碍资源。[障碍流送](../../world/voyage/obstacles/VoyageObstacleStreaming.cs) · [失败和重试回归](../../tests/VoyageObstacleStreamingRecoveryTest.cs) |
 | 旧双岛分批挂载 | 独立的岩壁、巡检线、局部海床、桥体和设施子树按渲染帧挂入。全部近景批次完成并经过一个物理步后，才开放存档落位并切换远景代理。取消装配时释放已挂入的节点及剩余的离树分支。仍在后台读取的请求由场景树随后领回，碰撞在航区重新入树后也需等待一个物理步。 |
 | 近景资源 LRU 缓存 | 离开岸区后卸载碰撞和场景节点；LRU 最多保留 **6 个**最近卸载的近景 `PackedScene`（同一岛地形与设施分别计项），折返时按当时原点重实例化。Godot 管理底层共享贴图、网格依赖与实际显存释放。 |
 | 原点迁移与主岛暂停 | 玩家离局部原点超过 **1,024 米**时迁移物理坐标。主岛远离后暂停部分岸上活动，保留主站点场景与远处灯塔地标；离岸驾驶时暂停岸物物理，背对主岛出航时减少画面外的岸沫和飞沫更新。 |
@@ -198,6 +220,7 @@ New-Item -ItemType Directory -Force .godot/voyage-export | Out-Null
 & .\tools\godot.ps1 --headless --fixed-fps 60 --script res://tests/BuoyMooringTest.cs
 & .\tools\godot.ps1 --headless --script res://tests/BoatHelmActuationTest.cs
 & .\tools\godot.ps1 --headless --fixed-fps 60 --script res://tests/KeeperDeviceControlsTest.cs '--' --helm-only
+& .\tools\godot.ps1 --headless --fixed-fps 60 --script res://tests/KeeperHelmBalanceTest.cs
 & .\tools\godot.ps1 --headless --script res://tests/BoatWindscreenTest.cs
 & .\tools\godot.ps1 --headless --script res://tests/LaunchRainCoverTest.cs
 & .\tools\godot.ps1 --headless --max-fps 60 --script res://tests/BoatEquipmentTest.cs
@@ -205,12 +228,15 @@ New-Item -ItemType Directory -Force .godot/voyage-export | Out-Null
 & .\tools\godot.ps1 --headless --script res://tests/LaunchDeckDevicesTest.cs
 & .\tools\godot.ps1 --headless --script res://tests/GullDeckPerchTest.cs
 & .\tools\godot.ps1 --headless --script res://tests/VoyageStorageRecoveryTest.cs
+& .\tools\godot.ps1 --headless --fixed-fps 60 --script res://tests/VoyageObstacleStreamingRecoveryTest.cs
 & .\tools\godot.ps1 --headless --script res://tests/WatchCoastMigrationTest.cs
 & .\tools\godot.ps1 --headless --fixed-fps 60 --script res://tests/WatchSavedPatrolTest.cs
 & .\tools\godot.ps1 --headless --fixed-fps 60 --script res://tests/WatchVoyageBackupTest.cs
 & .\tools\godot.ps1 --headless --fixed-fps 60 --script res://tests/WatchVoyageDeckTest.cs
+& .\tools\godot.ps1 --headless --audio-driver Dummy --fixed-fps 60 --script res://tests/PatrolPauseTest.cs
 & .\tools\godot.ps1 --headless --fixed-fps 60 --script res://tests/WatchVoyageBackupTest.cs '--' --close-pending
 & .\tools\godot.ps1 --headless --fixed-fps 60 --script res://tests/WatchVoyageBackupTest.cs '--' --close-future
+& .\tools\godot.ps1 --headless --fixed-fps 60 --script res://tests/VoyageBoundaryTest.cs
 & .\tools\godot.ps1 --headless --fixed-fps 60 --script res://tests/VoyagePatrol.cs
 & .\tools\godot.ps1 --headless --fixed-fps 60 --script res://tests/WatchPlayerInteractionTest.cs '--' --boarding-only
 & .\tools\godot.ps1 --rendering-driver d3d12 --resolution 640x400 --fixed-fps 24 --script res://tests/VoyagePatrol.cs

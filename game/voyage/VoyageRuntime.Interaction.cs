@@ -18,9 +18,9 @@ internal sealed partial class VoyageRuntime
     private VoyageBeacon? _tunedBeacon;
     private VoyageBeacon BearingTarget => _tunedBeacon ?? _chart.BeaconFrom(_lastBerth.Id);
     internal bool AllowsInteractionInput => HasPatrolInput &&
-        (_pending == null ? _waitingForShore || _player.HasControlInput : _loadingSeconds >= RestoreWarningSeconds);
-    internal bool CanRetryShore => _waitingForShore && !_stream.RequiredReady(_frame.ChartPoint(Xz(_player.GlobalPosition)));
-    internal bool AllowsHandInput => HasPatrolInput && _pending == null && !_waitingForShore && _player.HasControlInput;
+        (_pending == null ? _approachBlock.IsBlocked || _player.HasControlInput : _loadingSeconds >= RestoreWarningSeconds);
+    internal bool CanRetryGeometry => _approachBlock.State == ApproachState.Retryable;
+    internal bool AllowsHandInput => HasPatrolInput && _pending == null && !_approachBlock.IsBlocked && _player.HasControlInput;
 
     internal void ClearPendingInteraction()
     {
@@ -32,8 +32,9 @@ internal sealed partial class VoyageRuntime
         PatrolInteractionChoice Anchor, PatrolInteractionChoice Tie) InteractionChoices()
     {
         if (!HasPatrolInput) return default;
-        if (_pending != null || _waitingForShore) return (PlacementChoice(), default, default, default);
+        if (_pending != null || _approachBlock.IsBlocked) return (PlacementChoice(), default, default, default);
         if (!_player.HasControlInput || !IsInstanceValid(_boat) || !_boat.IsInsideTree() || _boat.IsQueuedForDeletion()) return default;
+        if (_player.BoardingBoat) return (new(Kind.TakeHelm, _boat.Seat), default, default, default);
         bool aboard = IsAboard();
         return (BoatUseChoice(aboard), BearingChoice(), aboard ? new(Kind.Anchor, _boat) : default,
             aboard ? new(Kind.Tie, _boat) : default);
@@ -42,8 +43,8 @@ internal sealed partial class VoyageRuntime
     private PatrolInteractionChoice PlacementChoice()
     {
         if (_pending != null)
-            return _loadingSeconds >= RestoreWarningSeconds ? new(Kind.RetryPlacement, _stream) : default;
-        return CanRetryShore ? new(Kind.RetryShore, _stream) : default;
+            return _loadingSeconds >= RestoreWarningSeconds ? new(Kind.RetryPlacement, this) : default;
+        return CanRetryGeometry ? new(Kind.RetryGeometry, this) : default;
     }
 
     private PatrolInteractionChoice BoatUseChoice(bool aboard)
@@ -134,9 +135,9 @@ internal sealed partial class VoyageRuntime
             case Kind.TuneBearing: TuneBeacon(); break;
             case Kind.RetryPlacement:
                 _loadingSeconds = 0f;
-                _stream.Retry();
+                RetryVoyageGeometry();
                 break;
-            case Kind.RetryShore: _stream.Retry(); break;
+            case Kind.RetryGeometry: RetryVoyageGeometry(); break;
             default: throw new ArgumentOutOfRangeException(nameof(kind));
         }
     }
@@ -144,8 +145,7 @@ internal sealed partial class VoyageRuntime
     private void TakeHelm()
     {
         ReturnBoatHook();
-        _player.TakeHelm(_boat.Seat, _boat.Seat.GlobalRotation.Y, HelmBoardingPitch);
-        _submersion.CameraRelocated(_player.Lens);
+        _player.AnimateHelmEntry(_boat, HelmBoardingPitch);
     }
 
     private void GoToDeck()
@@ -156,9 +156,16 @@ internal sealed partial class VoyageRuntime
             NotifyPlayer("甲板落脚处受阻");
             return;
         }
+        var start = _player.CaptureBoatTransfer(_boat);
+        var action = DeckTransferAction();
+        var ladder = action is KeeperBoatAction.BoardQuay or KeeperBoatAction.BoardLadder
+            ? _boat.NearestLadder(_player.GlobalPosition) : null;
         _player.PlaceVoyager(feet, _boat.Seat.GlobalRotation.Y, 0f, Vector3.Zero);
-        _submersion.CameraRelocated(_player.Lens);
+        _player.StartBoatTransfer(_boat, action, start, ladder);
     }
+
+    private KeeperBoatAction DeckTransferAction() => _player.Piloting ? KeeperBoatAction.LeaveHelm
+        : _player.CurrentMedium == SurveyWalker.Medium.Land ? KeeperBoatAction.BoardQuay : KeeperBoatAction.BoardLadder;
 
     private void ToggleAnchor()
     {

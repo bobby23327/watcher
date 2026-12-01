@@ -21,8 +21,9 @@ public partial class Ocean
     private OceanHillCoast _hillCoast;
     private OceanHillGpu _hillGpu;
     private bool _hillRuntimeEnabled, _hillConfigOverridden, _hillSceneConfigRead;
-    private float? _hillSwellPreview;
-    private float _hillStrength;
+    private readonly OceanHillWeather _hillWeather = new();
+    private float? _hillStrengthPreview;
+    private float _hillStrength, _hillStrengthRate;
     private readonly List<ShaderMaterial> _hillMaterials = [];
     private HillShapeSettings _hillShapeSettings;
     private Vector2 _hillChartOffset;
@@ -30,17 +31,18 @@ public partial class Ocean
     private Vector3 _hillShoreBudget;
 
     internal bool HillFieldRunning => _hillSystem != null;
+    internal float HillWeatherStrength => _hillWeather.Strength;
     internal bool HillSurfaceActive => _hillSystem != null && _hillStrength > 0f
         && _hillConfig.HeightScale > 0f && _hillConfig.ViewMode != OceanHillView.WavesOnly;
     internal bool HillMacroOnly => _hillSystem != null && _hillConfig.ViewMode == OceanHillView.MacroOnly;
 
     // Keep display-only edits from regenerating the hill population or advancing an event.
     private readonly record struct HillShapeSettings(int Seed, int Count, float Height, float Radius, float Variety,
-        float Valleys, float Sharpness, float Warp, float Drift, float Breath, float StormSlope)
+        float Valleys, float Sharpness, float Warp, float Drift, float Breath, float MaximumSlope)
     {
         internal static HillShapeSettings From(OceanHillConfig c) => new(c.Seed, c.HillCount, c.HeightScale,
             c.RadiusScale, c.Heterogeneity, c.ValleyDepthScale, c.SharpnessScale, c.DomainWarpStrength,
-            c.DriftSpeedScale, c.BreathSpeedScale, c.StormSlopeLimitDegrees);
+            c.DriftSpeedScale, c.BreathSpeedScale, c.MaximumSlopeLimitDegrees);
     }
 
     private void InitializeHills()
@@ -110,12 +112,12 @@ public partial class Ocean
         if (_hillSystem == null) { StartHillSurface(); return; }
         var shape = HillShapeSettings.From(config);
         bool rebuild = shape != _hillShapeSettings;
-        if (rebuild) _hillSystem.Reconfigure(config, WaveClock);
+        if (rebuild) _hillSystem.Reconfigure(config, _waveClock);
         _hillShapeSettings = shape;
         RefreshHills(true);
         if (rebuild || previous.ViewMode != config.ViewMode || previous.WaveAmpScale != config.WaveAmpScale
             || previous.CrestCouplingStrength != config.CrestCouplingStrength
-            || previous.NormalSlopeLimitDegrees != config.NormalSlopeLimitDegrees || previous.FoamThreshold != config.FoamThreshold
+            || previous.FoamThreshold != config.FoamThreshold
             || previous.WaveFreqScale != config.WaveFreqScale || previous.WaveSteepness != config.WaveSteepness
             || previous.NormalProjectionMix != config.NormalProjectionMix || previous.CoastalFadeRadius != config.CoastalFadeRadius)
             ResetHillSurfaceHistory();
@@ -126,7 +128,7 @@ public partial class Ocean
         _shoreQueryVersion++;
         _playerSurfaceCell = null;
         _offshoreFoam?.ResetHistory();
-        _foam.ResetVoyageHistory(WaveClock, _water);
+        _foam.ResetVoyageHistory(_waveClock, _water);
         _fronts.UpdateFronts(null, WaveClock, _weatherBlend, _waveScale, _oceanFft, _water,
             CrestFronts.ClockChange.Seek, TideLevel);
     }
@@ -155,26 +157,18 @@ public partial class Ocean
         _hillConfigOverridden = false;
     }
 
-    internal void SetHillSwellPreview(float? strength)
+    internal void SetHillWeather(AirConditions regional) => _hillWeather.SetRegionalReading(regional);
+
+    internal void SetHillStrengthPreview(float? strength)
     {
         if (strength.HasValue && (!float.IsFinite(strength.Value) || strength.Value < 0f || strength.Value > 1f))
             throw new ArgumentOutOfRangeException(nameof(strength));
-        if (_hillSwellPreview == strength) return;
-        _hillSwellPreview = strength;
+        if (_hillStrengthPreview == strength) return;
+        _hillStrengthPreview = strength;
         RefreshHills(true);
     }
 
-    private float HillSeaStrength(out Vector2 slopeLimits)
-    {
-        float blend = _hillSwellPreview ?? Mathf.SmoothStep(0f, OffshoreSwellState.Storm.RmsMeters,
-            _oceanFft.EffectiveHillSwellRmsMeters);
-        float normalLimit = Mathf.Tan(Mathf.DegToRad(_hillConfig.NormalSlopeLimitDegrees));
-        float stormLimit = Mathf.Tan(Mathf.DegToRad(_hillConfig.StormSlopeLimitDegrees));
-        float permitted = Mathf.Lerp(normalLimit, stormLimit, blend);
-        float strength = blend * (permitted / stormLimit) * (1f - _weatherBlend.Y);
-        slopeLimits = new(strength * stormLimit, permitted);
-        return strength;
-    }
+    private float HillSeaStrength => (_hillStrengthPreview ?? HillWeatherStrength) * (1f - _weatherBlend.Y);
 
     private Vector2 HillChartPosition(Vector2 local) => _hillChartOffset
         + new Vector2(_hillChartAxes.X * local.X + _hillChartAxes.Y * local.Y,

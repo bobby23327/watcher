@@ -2,6 +2,7 @@ uniform sampler2DArray sea_reflection_surface : repeat_disable, filter_nearest;
 uniform sampler2DArray sea_reflection_heights : repeat_disable, filter_nearest;
 uniform sampler2D sea_reflection_regions : repeat_disable, filter_nearest;
 uniform int sea_reflection_region_count = 0;
+uniform vec4 sea_reflection_atlas_bounds;
 uniform float sea_reflection_cell_m = 1.0;
 
 const float REFLECTION_AXIS_EPSILON = 0.00001;
@@ -10,6 +11,7 @@ const float REFLECTION_SURFACE_BIAS_M = 0.06;
 const vec2 REFLECTION_PENUMBRA_SLOPE = vec2(0.015, 0.12);
 const int REFLECTION_TILE_BITS = 3;
 const int REFLECTION_TILE_MASK = (1 << REFLECTION_TILE_BITS) - 1;
+const int REFLECTION_REGIONS_PER_GROUP = 4;
 
 struct SeaReflectionRay {
 	vec2 origin_cells;
@@ -87,19 +89,37 @@ float sea_reflection_obstruction(SeaReflectionRay ray, int layer, float peak_hei
 	return obstruction;
 }
 
+bool sea_reflection_hits_bounds(vec2 coast_xz, vec2 inverse_heading, vec4 bounds) {
+	vec2 interval = sea_reflection_interval(coast_xz, inverse_heading, bounds.xy, bounds.zw);
+	return interval.y > max(0.0, interval.x);
+}
+
+bool sea_reflection_misses_group(vec2 coast_xz, vec2 inverse_heading, int layer, int regions) {
+	if (regions <= REFLECTION_REGIONS_PER_GROUP || layer % REFLECTION_REGIONS_PER_GROUP != 0) return false;
+	int group = regions + layer / REFLECTION_REGIONS_PER_GROUP;
+	vec4 bounds = texelFetch(sea_reflection_regions, ivec2(group, 0), 0);
+	return !sea_reflection_hits_bounds(coast_xz, inverse_heading, bounds);
+}
+
 float sea_sky_geometry_visibility(vec3 coast_surface, vec3 world_ray, float roughness) {
-	if (sea_reflection_region_count == 0) return 1.0;
+	int regions = sea_reflection_region_count;
+	if (regions == 0) return 1.0;
 	vec3 coast_ray = mat3(coast_from_world) * world_ray;
 	float horizontal = length(coast_ray.xz);
 	if (horizontal <= REFLECTION_AXIS_EPSILON) return 1.0;
 	vec2 heading = coast_ray.xz / horizontal;
 	vec2 inverse_heading = (2.0 * step(vec2(0.0), heading) - 1.0) / max(abs(heading), vec2(REFLECTION_AXIS_EPSILON));
+	if (!sea_reflection_hits_bounds(coast_surface.xz, inverse_heading, sea_reflection_atlas_bounds)) return 1.0;
 	// The sky lookup uses the horizon for downward rays, so their occlusion is horizontal as well.
 	float slope = max(coast_ray.y, 0.0) / horizontal;
 	float raised_y = coast_surface.y + REFLECTION_SURFACE_BIAS_M;
 	float penumbra = mix(REFLECTION_PENUMBRA_SLOPE.x, REFLECTION_PENUMBRA_SLOPE.y, roughness * roughness);
 	float obstruction = 0.0;
-	for (int layer = 0; layer < sea_reflection_region_count; layer++) {
+	for (int layer = 0; layer < regions; layer++) {
+		if (sea_reflection_misses_group(coast_surface.xz, inverse_heading, layer, regions)) {
+			layer += REFLECTION_REGIONS_PER_GROUP - 1;
+			continue;
+		}
 		vec4 region = texelFetch(sea_reflection_regions, ivec2(layer, 0), 0);
 		if (region.z <= raised_y) continue;
 		vec2 origin_cells = (coast_surface.xz - region.xy) / sea_reflection_cell_m;

@@ -34,8 +34,8 @@ flowchart TD
 | 海况 `SeaState` | 三个离散状态。阶段切换时立即发布目标海况，海面和天空的混合权重仍在随后过渡。 |
 | 预览 `WeatherPreset` | 控制台的六种天气快照。每项都有自己的阶段资源，最后一个阶段可一直播放。 |
 | 过程 `WeatherProcess` | 一条按环境秒播放的阶段序列。阶段可独立配置海况、风雨、对流单体、乳状云、开场放电和限时影响。 |
-| 区域背景风雨 | 来自阶段配置及手动风雨通道。全域玩法影响进一步参与区域风计算。 |
-| 远海涌浪 | 阶段的 `Swell` 资源分别指定两个涌源的真北来向、峰值周期、显著波高与峰值方向集中参数。阶段入场时安装一次，调风面板只改变局地风浪。 |
+| 区域背景风雨 | 来自阶段配置、手动风雨通道及全域玩法影响。区域风驱动风浪，区域风雨共同决定航行海面的宏观丘高。 |
+| 远海涌浪 | 阶段的 `Swell` 资源分别指定两个涌源的真北来向、峰值周期、显著波高与峰值方向集中参数。阶段入场时安装一次，驱动海谱的远涌带。 |
 | 实际风雨 `SampleAt(worldPosition)` | 对给定世界位置叠加单体降雨和玩法影响所得的读数。`Conditions` 是天气节点位置的实测值，`TargetConditions` 是大气通道的目标值，两者可以不同。 |
 | 渲染天气权重 | `Vector2(X, Y)` 分别表示暴雨和异常静海的强度。用于海面、天空、地平线、海鸥和悬停雨滴。 |
 
@@ -116,6 +116,12 @@ flowchart TD
 - **并发单体。** `SpawnStormCell(kind, centerXZ, durationSeconds, seed)` 在当前物理世界的 XZ 米坐标生成小雷暴或超级单体。背景过程保留自己的云团，站点另外支持四个独立事件。返回的句柄只撤销对应云团。每团有自己的雨区和放电位置，推进时统一采样上一步的邻团外流。外围和冷池内部可分别改变邻团的强度与移动。[并发单体与采样](../../world/weather/Weather.ConvectiveCells.cs) · [放电调度](../../world/weather/Weather.StormDischarges.cs)
 - **乳状云区域。** 全域云锋可与四处局部圆形覆盖并存。一个局部位置留给天气过程，跟随过程云团移动，其余三个供影响系统使用，重叠处取最大覆盖值。[云区上传](../../world/weather/MammatusCoverage.cs)
 - **分清测点**：玩家和近身雨取眼部/镜头位置，表面湿度和局部声源取各自接收点，控制台读数取当前相机位置（约每 0.25 s 刷新）。云层平流与海面风输入用区域量，局地静风区主要影响内部对象与近场表现。[玩家暴露](../../game/storm/PatrolExposure.cs) · [表面降雨](../../world/weather/rain_surfaces/SurfaceRain.cs) · [雨声](../../world/soundscape/rain/RainSoundscape.cs) · [实时读数](runtime.md#运行时调试控制台)
+
+## 统一雨场实验
+
+从 Godot 启动参数的 `--` 之后传入 `rain-upgrade=field` 可试用统一雨场，`rain-upgrade=all` 同时启用雨丝太阳照明和 WATCH 门廊湿度。默认档继续使用当前正式降雨。实验在每个天气状态提交点发布站点自己的背景雨、对流单体、云墙和有序局地覆盖数据。降雨的 C# 和 shader 标量公式同源，修改后用[生成脚本](../../tools/generate_rain_field.ps1)更新 C#。 [状态发布](../../world/weather/Weather.RainField.cs) · [求值公式](../../world/weather/rain_field/rain_field_math.gdshaderinc)
+
+实验中的 `SampleAt`、`RainRateAt` 和雨幕使用同一组数据。自然雨源取最大值，再应用覆盖。最终雨率为零的位置停止新增降水，风暴天色、海况、旧湿痕各自继续更新。局地影响到期和航区原点迁移会刷新快照。 [CPU 与 GPU 采样回归](../../tests/RainFieldParity.cs) · [验收记录](../tasks/rain-field-upgrade.md)
 
 ## 天气如何传到场景
 

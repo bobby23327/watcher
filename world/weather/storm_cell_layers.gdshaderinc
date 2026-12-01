@@ -28,7 +28,7 @@ vec3 supercell_radiance(ConvectiveCell cell, vec3 p, vec3 n, vec3 ray, CloudLigh
 
 vec3 paint_cell(ConvectiveCell cell, vec3 p, vec3 ray, float distance_km, vec3 scatter) {
 	vec3 n = cell_normal(cell, p);
-	CloudLighting light = cloud_lighting(ray);
+	CloudLighting light = wall_filtered_cloud_lighting(cloud_lighting(ray), cell_world_position(cell, p), ray);
 	if (!cell.compact) {
 		return supercell_radiance(cell, p, n, ray, light, distance_km) + scatter * exp(-0.007 * distance_km);
 	}
@@ -48,28 +48,28 @@ vec3 paint_cell(ConvectiveCell cell, vec3 p, vec3 ray, float distance_km, vec3 s
 }
 
 vec3 shaft_light(ConvectiveCell cell, vec3 p, vec3 ray, float opacity) {
-	CloudLighting light = cloud_lighting(ray);
+	vec3 world = cell_world_position(cell, p);
+	CloudLighting light = wall_filtered_cloud_lighting(cloud_lighting(ray), world, ray);
 	vec2 q = slant_to_core(p - RAIN_CORE_KM, core_tilt(cell)).xz;
 	float streak = textureLod(vapor, q * vec2(0.96, 0.41) + cloud_clock * vec2(0.00035, -0.00017), 0.0).r;
 	float veil = smoothstep(0.17, 0.72, streak) * smoothstep(0.26, 1.0, length(q));
 	float beam = incoming_light(cell, p, cell_frame(cell, light.source));
 	float through = (0.22 + 0.35 * veil + 0.43 * (1.0 - opacity)) * (0.38 + 0.62 * rain_forward_lobe(ray, light.source));
 	return light.ambient * (0.63 + 0.30 * veil) + 0.12 * light.haze + light.direct * (0.10 + through) * sqrt(beam)
-			+ world_discharge_scatter(cell_world_position(cell, p), ray) * 0.43;
-}
-
-vec3 weather_air_path(vec3 radiance, vec3 ray, float distance_km) {
-	return physical_atmosphere() ? receive_aerial_perspective(radiance, ray, distance_km) : radiance;
+			+ world_discharge_scatter(world, ray) * 0.43;
 }
 
 // Every volume supplies a moment depth. Integrate the ordinary deck only in the gaps
 // between surfaces, so a foreground shower can hide a distant front or another cell.
 const int MAX_STORM_LAYERS = 11; // cloud + rain for five cells, and one shelf front
+const int WALL_LAYER_SLOT = -1;
+const int FIELD_RAIN_LAYER_SLOT = -2;
 struct StormLayer {
     vec2 hit;
     vec3 scatter;
     int slot;
     bool shaft;
+    float rain_end_km;
 };
 
 vec4 shade_storm_layer(StormLayer layer, vec3 eye, vec3 ray) {
@@ -90,7 +90,7 @@ vec4 shade_storm_layer(StormLayer layer, vec3 eye, vec3 ray) {
             layer.scatter * cell.location.z * (1.0 - anomaly) / max(layer.hit.y, 0.00001);
         shaded = mix(flash, shaded, daylight);
     }
-    return layer.hit.y * vec4(shaded, 1.0);
+    return maritime_fog_layer(layer.hit.y * vec4(shaded, 1.0), eye, ray, layer.hit.x);
 }
 
 struct StormIntersection {
@@ -102,16 +102,23 @@ struct StormIntersection {
 StormIntersection intersect_storm(ConvectiveCell cell, vec3 eye, vec3 ray, inout float far_km) {
     vec3 origin = cell_eye(cell, eye), heading = cell_frame(cell, ray), flash;
     vec2 hit = trace_cell_volume(cell, origin, heading, far_km, flash);
-    vec2 rain = core_rain(cell, origin, heading, hit.y > 0.001 ? hit.x : far_km);
+    vec2 rain = vec2(0.0);
+    if (!rain_field_enabled) { rain = core_rain(cell, origin, heading, hit.y > 0.001 ? hit.x : far_km); }
     if (hit.y >= 0.992) { far_km = min(far_km, hit.x); }
     return StormIntersection(rain, hit, flash);
 }
 
 vec4 composite_storm_layer(StormLayer layer, vec3 eye, vec3 ray, vec4 color, vec4 wall_rgba) {
-    float category = layer.slot < 0 ? 2.0 : (layer.slot == 0 ? 1.0 : 0.0);
-    record_cloud_depth(layer.hit.x, (1.0 - color.a) * layer.hit.y, category);
+    float category = layer.slot == WALL_LAYER_SLOT ? 2.0 : (layer.slot == 0 ? 1.0 : 0.0);
+    float opacity = (1.0 - color.a) * layer.hit.y;
+    record_cloud_depth(layer.hit.x, opacity, category);
     vec4 lit = wall_rgba;
-    if (layer.slot >= 0) { lit = shade_storm_layer(layer, eye, ray); }
+    if (layer.slot == FIELD_RAIN_LAYER_SLOT) {
+#ifdef CLOUD_COMPUTE
+        record_rain_end(layer.rain_end_km, opacity);
+#endif
+        lit = shade_cloud_rain(eye, ray, layer.hit);
+    } else if (layer.slot >= 0) { lit = shade_storm_layer(layer, eye, ray); }
     return color + (1.0 - color.a) * lit;
 }
 
@@ -120,8 +127,29 @@ int collect_storm_layers(vec3 eye, vec3 ray, inout float far_km, inout StormLaye
         ConvectiveCell cell = storm_at(i);
         if (cell.location.z <= 0.001) { continue; }
         StormIntersection hit = intersect_storm(cell, eye, ray, far_km);
-        if (hit.rain.y > 0.001) { layers[count++] = StormLayer(hit.rain, vec3(0.0), i, true); }
-        if (hit.cloud.y > 0.001) { layers[count++] = StormLayer(hit.cloud, hit.flash, i, false); }
+        if (hit.rain.y > 0.001) { layers[count++] = StormLayer(hit.rain, vec3(0.0), i, true, 0.0); }
+        if (hit.cloud.y > 0.001) { layers[count++] = StormLayer(hit.cloud, hit.flash, i, false, 0.0); }
+    }
+    return count;
+}
+
+int collect_rain_layers(vec3 eye_km, vec3 ray, vec2 pixel, float limit_km,
+        inout StormLayer layers[MAX_STORM_LAYERS], int count) {
+    if (!rain_field_enabled || !rain_field_has_rain()) { return count; }
+    vec3 eye_m = eye_km / KM_PER_METRE;
+    vec2 span = rain_field_trace_span(eye_m, ray, rf_handoff_start(), limit_km / KM_PER_METRE);
+    if (span.y <= span.x) { return count; }
+    float jitter = mix(0.20, 0.80, cloud_march_jitter(pixel));
+    // Both ranges march the combined field once, including where rain sources overlap.
+    for (int band = 0; band < 2; band++) {
+        bool midrange = band == 0;
+        vec2 interval = midrange ? vec2(span.x, min(span.y, MID_RAIN_LIMIT_M)) : vec2(max(span.x, MID_RAIN_LIMIT_M), span.y);
+        RainPath rain = trace_rain_band(eye_m, ray, interval, jitter, midrange);
+        if (rain.opacity > 0.0) {
+            vec2 hit = vec2(KM_PER_METRE * rain.moment_m / rain.opacity, rain.opacity);
+            layers[count++] = StormLayer(hit, vec3(0.0), FIELD_RAIN_LAYER_SLOT, false, KM_PER_METRE * rain.end_m);
+        }
+        if (rain.opacity >= OPAQUE_RAIN) { break; }
     }
     return count;
 }
@@ -143,7 +171,7 @@ vec4 composite_cloud_layers(vec3 eye, vec3 ray, vec2 pixel, float far_km, vec4 w
     // The last interval has no storm surface. Sharing the deck call keeps its marcher from being inlined again.
     for (int i = 0; i <= count; i++) {
         bool tail = i == count;
-        StormLayer layer = StormLayer(vec2(far_km, 0.0), vec3(0.0), -1, false);
+        StormLayer layer = StormLayer(vec2(far_km, 0.0), vec3(0.0), WALL_LAYER_SLOT, false, 0.0);
         if (!tail) {
             layer = take_nearest_layer(layers, i, count);
         }
@@ -163,8 +191,9 @@ vec4 maritime_clouds(vec3 eye, vec3 ray, vec2 pixel, float limit_km, vec4 wall_r
     StormLayer layers[MAX_STORM_LAYERS];
     int count = 0;
     if (wall_rgba.a > 0.0 && (!has_storms || wall_km <= far_km)) {
-        layers[count++] = StormLayer(vec2(wall_km, wall_rgba.a), vec3(0.0), -1, false);
+        layers[count++] = StormLayer(vec2(wall_km, wall_rgba.a), vec3(0.0), WALL_LAYER_SLOT, false, 0.0);
     }
     if (has_storms) { count = collect_storm_layers(eye, ray, far_km, layers, count); }
+    count = collect_rain_layers(eye, ray, pixel, far_km, layers, count);
     return composite_cloud_layers(eye, ray, pixel, far_km, wall_rgba, has_storms, layers, count);
 }

@@ -150,7 +150,6 @@ public partial class SeaSkyCachePipelineTest : AsyncSceneTest
 
     private async Task CheckCloudDescriptorSlotReuse()
     {
-        const int CameraFloats = 80;
         var source = new CloudShaderSource();
         using var before = SolidTexture(Colors.Black);
         using var after = SolidTexture(Colors.White);
@@ -165,7 +164,7 @@ public partial class SeaSkyCachePipelineTest : AsyncSceneTest
         {
             try
             {
-                CheckReusedWeatherBindings(source, slot, earlier, later, CameraFloats);
+                CheckReusedWeatherBindings(source, slot, earlier, later);
                 complete.SetResult();
             }
             catch (Exception failure) { complete.SetException(failure); }
@@ -174,10 +173,13 @@ public partial class SeaSkyCachePipelineTest : AsyncSceneTest
         GD.Print("Cloud texture bindings follow reused publication slots with two live shadow RIDs.");
     }
 
-    private static void CheckReusedWeatherBindings(CloudShaderSource source, Rid[] slot, int earlier, int later, int cameraFloats)
+    private static void CheckReusedWeatherBindings(CloudShaderSource source, Rid[] slot, int earlier, int later)
     {
         var method = typeof(CloudRenderGpu).GetMethod("TextureSet", BindingFlags.Instance | BindingFlags.NonPublic)
             ?? throw new MissingMethodException(nameof(CloudRenderGpu), "TextureSet");
+        var layoutSize = typeof(CloudRenderEffect).GetField("CameraFloats", BindingFlags.Static | BindingFlags.NonPublic)
+            ?? throw new MissingFieldException(nameof(CloudRenderEffect), "CameraFloats");
+        int cameraFloats = (int)layoutSize.GetRawConstantValue();
         var gpu = new CloudRenderGpu(source, false, cameraFloats, source.ValueCount);
         try
         {

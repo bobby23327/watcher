@@ -16,7 +16,7 @@ public partial class OceanHillReplay
         await SettleAt(route.Crest, route.Forward);
         LockTimingView(route);
         SetView(enabled ? OceanHillView.Full : OceanHillView.WavesOnly);
-        Sea.SetHillSwellPreview(enabled ? 1f : 0f);
+        Sea.SetHillStrengthPreview(enabled ? 1f : 0f);
         Sea.SetHillGpuTiming(true);
         var viewport = Root.GetViewportRid();
         RenderingServer.ViewportSetMeasureRenderTime(viewport, true);

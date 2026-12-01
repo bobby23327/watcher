@@ -1,0 +1,30 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://game/keeper/items/HandheldItem.cs" id="item"]
+[ext_resource type="Script" path="res://game/keeper/items/HeldItemRigProfile.cs" id="rig"]
+[ext_resource type="PackedScene" path="res://game/keeper/items/salvage/spare_valve.glb" id="model"]
+
+[sub_resource type="Resource" id="fit"]
+script = ExtResource("rig")
+Grip = 5
+GripRadius = 0.012
+BelowGrip = 0.08
+AboveGrip = 0.05
+CarryOffsetFromEye = Vector3(0.24, -0.26, -0.36)
+
+[node name="SpareValve" type="Node3D"]
+script = ExtResource("item")
+ItemLabel = "备用阀芯"
+Profile = SubResource("fit")
+
+[node name="Model" parent="." instance=ExtResource("model")]
+
+[node name="LeftGrip" type="Marker3D" parent="."]
+position = Vector3(0, 0, 0)
+[node name="RightGrip" type="Marker3D" parent="."]
+position = Vector3(0, 0, 0)
+rotation = Vector3(0, 0, -1.5707963)
+[node name="StowGrip" type="Marker3D" parent="."]
+position = Vector3(0, 0.053, 0)
+[node name="HookGrip" type="Marker3D" parent="."]
+position = Vector3(0, 0.053, 0)

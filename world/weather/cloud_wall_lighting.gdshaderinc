@@ -4,7 +4,8 @@
 #include "res://world/weather/cloud_wall_field.gdshaderinc"
 
 const float WALL_SHELF_BASE_KM = 0.18;
-const float WALL_GRAZING_SLOPE = 0.06;
+const float WALL_OPAQUE_CORE_TOP_KM = 5.0;
+const float WALL_CURTAIN_REACH_KM = 26.0;
 const float WALL_DIFFUSE_TRANSMISSION = 0.20;
 const float WALL_DIFFUSE_FADE_KM = 0.50;
 
@@ -30,13 +31,20 @@ float wall_penumbra_cover(vec2 position_km) {
 	return cloud_wall_front.w * clamp(cover + 0.33 * cover * (1.0 - cover) * fringe, 0.0, 1.0);
 }
 
+float wall_projected_beam_transmission(vec3 point_km, vec3 to_light) {
+	if (cloud_wall_front.w <= 0.0) { return 1.0; }
+	float climb = WALL_OPAQUE_CORE_TOP_KM - point_km.y;
+	if (climb <= 0.0) { return 1.0; }
+	// The rain and deep cloud bank can intercept grazing light well beyond the first shelf.
+	float reach = to_light.y * WALL_CURTAIN_REACH_KM > climb ? climb / to_light.y : WALL_CURTAIN_REACH_KM;
+	return 1.0 - wall_penumbra_cover(point_km.xz + reach * to_light.xz);
+}
+
 float wall_beam_transmission(vec3 surface_m, vec3 to_light) {
 	vec3 point = surface_m * 0.001;
 	float overhead = wall_penumbra_cover(point.xz);
 	if (overhead >= 1.0) { return 0.0; }
-	float distance_km = max(0.0, WALL_SHELF_BASE_KM - point.y) / max(to_light.y, WALL_GRAZING_SLOPE);
-	float projected = wall_penumbra_cover(point.xz + distance_km * to_light.xz);
-	return 1.0 - max(overhead, projected);
+	return min(1.0 - overhead, wall_projected_beam_transmission(point, to_light));
 }
 
 #endif

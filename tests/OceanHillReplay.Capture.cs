@@ -83,27 +83,39 @@ public partial class OceanHillReplay
 
     private async Task CaptureWeather(HillRoute route, List<object> shots)
     {
-        Sea.SetHillSwellPreview(null);
-        foreach (var preset in new[] { WeatherPreset.SeaBreeze, WeatherPreset.Squall, WeatherPreset.DeadCalm })
+        Sea.SetHillStrengthPreview(null);
+        await CaptureWeatherCase("dry-calm", WeatherPreset.SeaBreeze, 0f, 0f, route, shots);
+        await CaptureWeatherCase("rain-only", WeatherPreset.SeaBreeze, 0f, 60f, route, shots);
+        await CaptureWeatherCase("dry-gale", WeatherPreset.SeaBreeze, 26f, 0f, route, shots);
+        await CaptureWeatherCase("squall", WeatherPreset.Squall, 18f, 40f, route, shots);
+        await CaptureWeatherCase("full", WeatherPreset.SeaBreeze, 26f, 60f, route, shots);
+        await CaptureWeatherCase("dead-calm", WeatherPreset.DeadCalm, 0f, 0f, route, shots);
+    }
+
+    private async Task CaptureWeatherCase(string label, WeatherPreset preset, float wind, float rain, HillRoute route, List<object> shots)
+    {
+        Require(_game.Station.SetWeatherPreset(preset) == Error.Ok, $"Cannot install {preset}.");
+        if (preset == WeatherPreset.SeaBreeze)
         {
-            Require(_game.Station.SetWeatherPreset(preset) == Error.Ok, $"Cannot install {preset}.");
-            if (preset == WeatherPreset.SeaBreeze) _game.Station.Ocean.SetWindOverride(AirConditions.DefaultBearing, 0f);
-            Require(Clock.SetRateMultiplier(IslandClock.MaxRate) == Error.Ok, "Cannot accelerate weather settling.");
-            double until = Clock.PlaybackSeconds + 32.0;
-            while (Clock.PlaybackSeconds < until) await Draw();
-            Require(Clock.SetRateMultiplier(0) == Error.Ok, "Cannot refreeze weather.");
-            Clock.RestoreVoyageClock(LightHour, WavePhase);
-            Sea.RestoreVoyageWaveTime(WavePhase);
-            await Frames(12);
-            string name = $"weather-{preset}";
-            Picture(name);
-            float height = Sea.SampleMacroHeightAndGradient(Local(route.Crest)).X;
-            float speed = _game.Station.Ocean.Conditions.WindSpeed;
-            shots.Add(new { file = name, preset = preset.ToString(), macro_crest_m = height, wind_m_s = speed,
-                wave_seconds = Sea.VoyageWaveSeconds, island_hour = Clock.Hour });
-            if (preset == WeatherPreset.DeadCalm) Require(Mathf.Abs(height) < 0.01f, "The uncanny calm retained offshore relief.");
-            if (preset == WeatherPreset.SeaBreeze) Require(height > 0.1f && speed == 0f, "Ordinary zero wind lost its background relief.");
+            _game.Station.Ocean.SetWindOverride(AirConditions.DefaultBearing, wind);
+            _game.Station.Ocean.SetRainOverride(rain);
         }
+        Require(Clock.SetRateMultiplier(IslandClock.MaxRate) == Error.Ok, "Cannot accelerate weather settling.");
+        double until = Clock.PlaybackSeconds + 72.0;
+        while (Clock.PlaybackSeconds < until) await Draw();
+        Require(Clock.SetRateMultiplier(0) == Error.Ok, "Cannot refreeze weather.");
+        Clock.RestoreVoyageClock(LightHour, WavePhase);
+        Sea.RestoreVoyageWaveTime(WavePhase);
+        await Frames(12);
+        string name = $"weather-{label}";
+        Picture(name);
+        float height = Sea.SampleMacroHeightAndGradient(Local(route.Crest)).X;
+        float strength = Sea.HillWeatherStrength;
+        shots.Add(new { file = name, preset = preset.ToString(), macro_crest_m = height, wind_m_s = wind,
+            rain_mm_h = rain, hill_strength = strength, wave_seconds = Sea.VoyageWaveSeconds, island_hour = Clock.Hour });
+        Require(Mathf.Abs(strength - OceanHillWeather.Target(wind, rain)) < 0.01f, $"Regional weather missed its hill target at {label}.");
+        if (preset == WeatherPreset.DeadCalm) Require(Mathf.Abs(height) < 0.01f, "The uncanny calm retained offshore relief.");
+        else Require(height > 0.1f, $"The {label} lost its background relief.");
     }
 
     private async Task CaptureDistantRidge(Camera3D camera, HillRoute route, List<object> shots)

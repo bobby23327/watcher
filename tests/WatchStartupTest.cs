@@ -58,7 +58,7 @@ public abstract partial class WatchStartupTest : AsyncSceneTest
         throw new TimeoutException($"WATCH harbour at {berth} never streamed. {sectors.BlockedReason(new(berth.X, berth.Z))}");
     }
 
-    protected async Task ClosePatrol()
+    protected async Task ClosePatrol(bool keepSave = false)
     {
         if (GodotObject.IsInstanceValid(Game))
         {
@@ -74,6 +74,7 @@ public abstract partial class WatchStartupTest : AsyncSceneTest
             GC.WaitForPendingFinalizers();
             await ToSignal(this, SignalName.ProcessFrame);
         }
+        if (keepSave) return;
         var path = ProjectSettings.GlobalizePath(SavePath);
         File.Delete(path);
         File.Delete(path + ".bak");
@@ -118,6 +119,14 @@ public abstract partial class WatchStartupTest : AsyncSceneTest
             await ToSignal(this, SignalName.PhysicsFrame);
             await ToSignal(this, SignalName.PhysicsFrame);
         }
+    }
+
+    protected async Task FinishBoatTransfer()
+    {
+        int timeout = Engine.PhysicsTicksPerSecond * 4;
+        while (Player.PresentingBoatTransfer && timeout-- > 0)
+            await ToSignal(this, SignalName.PhysicsFrame);
+        Require(!Player.PresentingBoatTransfer, "The boat transfer did not settle.");
     }
 
     protected static void Require(bool success, string message)

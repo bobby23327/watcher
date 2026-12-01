@@ -42,13 +42,19 @@ vec3 sea_water_radiance(SeaMedium medium, vec3 source, vec3 bed, vec2 view_and_c
 }
 
 #ifdef LOCAL_WATER_SCATTER
-vec3 sea_face_light_response(vec4 cosines, bool directional, bool sun) {
+vec3 sea_face_scatter(vec4 cosines, bool sun) {
 	float solar_column = sun ? sea_open_face * sea_column_light.w : 0.0;
-	vec3 scattered = sea_facet_scatter(cosines, solar_column, sea_near_rim);
-	if (directional) return scattered;
+	return sea_facet_scatter(cosines, solar_column, sea_near_rim);
+}
+
+vec3 sea_local_column_scatter(vec2 cosines, vec3 light_view, mat3 view_to_world) {
 	// Lamp light scattered in the water column is independent of the surface foam's diffuse albedo.
-	float transfer = sea_lamp_surface_transfer(cosines.xy) * (1.0 - sea_foam_light.x);
-	return scattered + sea_column_light.rgb * (transfer / PI);
+	float transfer = sea_lamp_surface_transfer(cosines) * (1.0 - sea_foam_light.x);
+	vec3 column = sea_column_light.rgb;
+	#ifdef LAUNCH_WATER_LIGHTING
+		column = launch_water_column_scatter(column, light_view, view_to_world);
+	#endif
+	return column * (transfer / PI);
 }
 #endif
 
@@ -72,7 +78,9 @@ void light() {
 		vec4 cosines = vec4(nl, nv, nh, lh);
 		#ifdef LOCAL_WATER_SCATTER
 		SPECULAR_LIGHT += incident * sea_facet_reflection(cosines, ROUGHNESS, f0, METALLIC, sea_open_face) * SPECULAR_AMOUNT;
-		SPECULAR_LIGHT += incident * sea_face_light_response(cosines, LIGHT_IS_DIRECTIONAL, sun);
+			vec3 scatter = sea_face_scatter(cosines, sun);
+			if (!LIGHT_IS_DIRECTIONAL) scatter += sea_local_column_scatter(cosines.xy, LIGHT, mat3(INV_VIEW_MATRIX));
+			SPECULAR_LIGHT += incident * scatter;
 		#else
 		SPECULAR_LIGHT += incident * ggx_reflection(cosines, ROUGHNESS, f0, METALLIC) * SPECULAR_AMOUNT;
 		#endif

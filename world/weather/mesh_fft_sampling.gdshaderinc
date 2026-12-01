@@ -9,8 +9,8 @@ vec3 mesh_fft_displacement_at_frequency(vec2 parcel, float clock, float choppine
 	vec4 compression;
 	vec3 short_form;
 	vec4 curvature;
-	sample_fft_orbits_with_short_form(parcel, swell_grid_span_at(parcel), clock, choppiness, 1.0, wind_frequency, coast, false,
-			orbit, slope, mapping, compression, short_form, curvature);
+	sample_fft_orbits_with_short_form(parcel, swell_grid_span_at(parcel), clock, choppiness, 1.0, wind_frequency, coast,
+			FFT_NOMINAL_WIND_GAINS, false, orbit, slope, mapping, compression, short_form, curvature);
 	return orbit;
 }
 

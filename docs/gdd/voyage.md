@@ -4,7 +4,7 @@
 
 ## 北海区海图
 
-北海区使用 16 × 16 公里海图。首次巡视在 WATCH，默认测向目的地是南方约 1.5 公里的 Kittiwake。玩家也可以切换 `LEGACY`，前往西南约 1.4 公里的旧双岛。驶近海图外缘时能看到边界屏障。海图 X 向东、Z 向南，每处岛岸登记呼号、登陆点、泊位、测深和场景资源。[海图资源](../../world/voyage/north_reach.tres) · [海岸定义](../../world/voyage/VoyageCoastDefinition.cs) · [边界](../../game/voyage/VoyageBoundary.cs)
+北海区使用 16 × 16 公里海图。首次巡视在 WATCH，默认测向目的地是南方约 1.5 公里的 Kittiwake。玩家也可以切换 `LEGACY`，前往西南约 1.4 公里的旧双岛。驶近海图外缘的最后 40 米时，能量屏障逐渐显现，接触会激起局部涟漪。海图 X 向东、Z 向南，每处岛岸登记呼号、登陆点、泊位、测深和场景资源。[海图资源](../../world/voyage/north_reach.tres) · [海岸定义](../../world/voyage/VoyageCoastDefinition.cs) · [边界](../guides/voyage.md#海图边界)
 
 | 岸区 | 海上识别 | 上岸后 |
 | --- | --- | --- |

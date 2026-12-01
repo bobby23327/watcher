@@ -25,14 +25,14 @@ public partial class PatrolStormTest : AsyncSceneTest
         float headwind = await Stride(0, HorizontalWind.GaleSpeed);
         Require(headwind < calm * 0.90f, $"Headwind travel {headwind:F2} vs calm {calm:F2}.");
         await CheckCrosswind();
-        await CheckObservation();
+        await CheckTelescope();
         await CheckShelter();
         await CheckStationaryStorm(porch);
         await CheckWindCoverExit();
         _game.QueueFree();
         await ToSignal(_game, Node.SignalName.TreeExited);
         await Task.Delay(TimeSpan.FromMilliseconds(160));
-        GD.Print("Patrol gusts, shelter, binoculars, impact impulse and recovery passed.");
+        GD.Print("Patrol gusts, shelter, telescope, impact impulse and recovery passed.");
         Quit();
     }
 
@@ -100,11 +100,14 @@ public partial class PatrolStormTest : AsyncSceneTest
             && Mathf.IsEqualApprox(_player.Lens.Fov, _baseFov), "Exterior forces leaked into the service room.");
     }
 
-    private async Task CheckObservation()
+    private async Task CheckTelescope()
     {
+        var scope = _player.Hands.Unhook(ChestHook.MiddleLeft) as TelescopeItem
+            ?? throw new InvalidOperationException("The keeper must carry a telescope on the chest.");
+        _player.Hands.Equip(KeeperHand.Left, scope)?.Free();
         SendUse(true);
-        await Frames(18);
-        Require(_player.Lens.Fov < _baseFov * 0.45f, "Raising binoculars did not magnify the patrol view.");
+        await Frames(25);
+        Require(scope.ViewVisible && _player.Lens.Fov < _baseFov * .25f, "Raising the telescope did not magnify the patrol view.");
         float yawPeak = 0;
         for (int i = 0; i < 1800 && yawPeak <= 0.08f; i++)
         {
@@ -115,7 +118,7 @@ public partial class PatrolStormTest : AsyncSceneTest
         SendUse(false);
         await Frames(24);
         Require(_player.Lens.Fov >= _baseFov && Mathf.Abs(_player.Lens.GlobalRotationDegrees.Y) < 0.01f,
-            "Lowering binoculars failed to restore the intended heading and field of view.");
+            "Lowering the telescope failed to restore the intended heading and field of view.");
     }
 
     private async Task CheckStationaryStorm(Vector3 porch)
@@ -157,7 +160,7 @@ public partial class PatrolStormTest : AsyncSceneTest
 
     private static void SendUse(bool pressed)
     {
-        using var input = new InputEventKey { PhysicalKeycode = Key.E, Keycode = Key.E, Pressed = pressed };
+        using var input = new InputEventAction { Action = "keeper_use_left", Pressed = pressed };
         Input.ParseInputEvent(input);
         Input.FlushBufferedEvents();
     }

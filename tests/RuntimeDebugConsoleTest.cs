@@ -602,8 +602,9 @@ public partial class RuntimeDebugConsoleTest : AsyncSceneTest
                 "An open console applied throttle or stopped sampling the piloted hull.");
             Press(Key.Quoteleft);
             await Ticks(SampleTicks);
-            Require(boat.WakeInput.Throttle > 0 && Root.GetCamera3D() == Player.Lens,
-                "Closing the console did not restore throttle.");
+            Require(boat.LeverDemand > 0 && Root.GetCamera3D() == Player.Lens, "Closing the console did not restore helm input.");
+            await Ticks(SettleTicks - SampleTicks);
+            Require(boat.WakeInput.Throttle > 0, "The restored helm did not engage after the lever passed the detent.");
             Press(Key.F6);
             await Ticks(SampleTicks);
             Require(Player.IsDebugFlying && !Player.Piloting && Root.GetCamera3D() == Player.Lens &&

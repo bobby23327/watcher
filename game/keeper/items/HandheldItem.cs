@@ -6,9 +6,26 @@ public enum KeeperHand { Left, Right }
 [GlobalClass]
 public partial class HandheldItem : Node3D
 {
+    private const string ItemScenes = "res://game/keeper/items/";
+
     [Export] public HeldItemRigProfile Profile { get; set; }
     [Export] public string ItemLabel { get; set; }
     internal string DisplayLabel => string.IsNullOrWhiteSpace(ItemLabel) ? Name.ToString() : ItemLabel;
+    internal KeeperItemId? VoyageItemId => SceneFilePath switch
+    {
+        ItemScenes + "marine_radio.tscn" => KeeperItemId.MarineRadio,
+        ItemScenes + "hurricane_lantern.tscn" => KeeperItemId.Lantern,
+        ItemScenes + "keeper_keys.tscn" => KeeperItemId.Keys,
+        ItemScenes + "telescope.tscn" => KeeperItemId.Telescope,
+        ItemScenes + "marlinspike.tscn" => KeeperItemId.Marlinspike,
+        ItemScenes + "salvage/spare_valve.tscn" => KeeperItemId.SpareValve,
+        ItemScenes + "salvage/fuse_box.tscn" => KeeperItemId.FuseBox,
+        ItemScenes + "salvage/spanner.tscn" => KeeperItemId.Spanner,
+        ItemScenes + "salvage/biscuit_tin.tscn" => KeeperItemId.BiscuitTin,
+        _ => null,
+    };
+    internal bool CanDropAsSalvage => VoyageItemId is
+        KeeperItemId.SpareValve or KeeperItemId.FuseBox or KeeperItemId.Spanner or KeeperItemId.BiscuitTin;
     internal Marker3D HookGrip { get; private set; }
     [Signal] public delegate void UseChangedEventHandler(bool pressed);
     public bool IsUsing { get; private set; }
@@ -27,9 +44,15 @@ public partial class HandheldItem : Node3D
 
     internal void Prepare(KeeperHand hand)
     {
+        BindMarkers();
+        Grip(hand);
+    }
+
+    // Loose items in the world bind their markers before any hand is chosen.
+    internal void BindMarkers()
+    {
         _grips[0] = GetNodeOrNull<Marker3D>("LeftGrip");
         _grips[1] = GetNodeOrNull<Marker3D>("RightGrip");
-        Grip(hand);
         ArgumentNullException.ThrowIfNull(Profile);
         Profile.Validate();
         StorageFit = GetNode<Marker3D>("StowGrip").Transform.AffineInverse();
@@ -75,6 +98,7 @@ public partial class HandheldItem : Node3D
         _seat = moving ? 0 : 1;
         if (!moving) Transform = fit;
         _swing = default;
+        HookSwingDegrees = 0;
     }
 
     internal void Use(bool pressed, KeeperHand? hand = null)
@@ -111,7 +135,23 @@ public partial class HandheldItem : Node3D
     internal void AdvanceDocked(float delta)
     {
         AdvanceThumb(delta);
-        if (_seat < 1) Seat(_handFit, delta);
+        if (GetParent() is ChestHookHardware hook) SwingOnHook(hook, delta);
+        else if (_seat < 1) Seat(_handFit, delta);
+    }
+
+    // Angle between the item's authored hang and its current swing, read by regression tests.
+    internal float HookSwingDegrees { get; private set; }
+
+    private void SwingOnHook(ChestHookHardware hook, float delta)
+    {
+        var socket = hook.GetGlobalTransformInterpolated().Basis.Orthonormalized();
+        var restDown = (socket * _handFit.Basis * Vector3.Down).Normalized();
+        // Hung gear keeps its authored lean at rest, so gravity is re-aimed along that lean and only chest motion swings it.
+        var bias = (Vector3.Down - restDown) * HookSwing.Gravity;
+        var down = _swing.Step(restDown, bias + hook.Acceleration * HookSwing.ChestCoupling, Vector3.Zero, HookSwing.ProfileFor(Profile), delta);
+        HookSwingDegrees = Mathf.RadToDeg(restDown.AngleTo(down));
+        var rotation = socket.Transposed() * new Basis(new Quaternion(restDown, down)) * socket;
+        Seat(new Transform3D(rotation, Vector3.Zero) * _handFit, delta);
     }
 
     private void Seat(Transform3D target, float delta)

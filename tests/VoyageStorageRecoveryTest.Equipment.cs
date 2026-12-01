@@ -29,6 +29,8 @@ public partial class VoyageStorageRecoveryTest
         RestoreFiles();
         CheckEquipmentWithBuoyAndJournal(equipped);
         RestoreFiles();
+        CheckEquipmentWithCloudWall(equipped);
+        RestoreFiles();
     }
 
     private string CheckEquipmentRoundTrip(VoyageSnapshot snapshot, int? weatherSchema)
@@ -114,6 +116,37 @@ public partial class VoyageStorageRecoveryTest
         RejectEquippedSnapshot(active, root => root["snapshot"]["environment"]["oceanHills"].AsObject().Remove("swell"), "equipment snapshot header");
         RejectEquippedSnapshot(active, root => root["snapshot"]["environment"]["cloudWall"].AsObject().Remove("formationSeconds"),
             "equipment snapshot header");
+    }
+
+    private void CheckEquipmentWithCloudWall(VoyageSnapshot equipped)
+    {
+        var wall = new VoyageCloudWallState(270f, 3100d, 8f, 40352, 2d);
+        var snapshot = equipped with { Environment = equipped.Environment with { CloudWall = wall } };
+        string current = CheckEquipmentCloudWallEnvelope(snapshot, VoyageStorage.BoatEquipmentSchemaVersion);
+        var legacy = JsonNode.Parse(current).AsObject();
+        legacy["environmentSchema"] = VoyageStorage.CloudWallSchemaVersion;
+        CheckLegacyEquipment(legacy.ToJsonString(), snapshot);
+
+        var offshore = OffshoreFixture().Offshore with { CollectedIds = [], RetiringItems = [] };
+        CheckEquipmentCloudWallEnvelope(snapshot with { Offshore = offshore }, VoyageStorage.OffshoreSchemaVersion);
+        var fault = new VoyagePropulsionState(VoyageSavePropulsion.Recovering, 0.35f);
+        CheckEquipmentCloudWallEnvelope(snapshot with { Boat = snapshot.Boat with { Propulsion = fault } },
+            VoyageStorage.PropulsionSchemaVersion);
+    }
+
+    private string CheckEquipmentCloudWallEnvelope(VoyageSnapshot snapshot, int schema)
+    {
+        _storage.Save(snapshot);
+        string payload = File.ReadAllText(_path);
+        var envelope = JsonNode.Parse(payload).AsObject();
+        Require((int)envelope["schemaVersion"] == schema &&
+            (int)envelope["baseSchemaVersion"] == VoyageStorage.CloudWallSchemaVersion && envelope["environmentSchema"] == null,
+            $"Schema {schema} did not record the cloud wall in its base schema.");
+        var loaded = _storage.Load();
+        Require(loaded.Status == VoyageLoadStatus.Loaded && loaded.Snapshot.Boat == snapshot.Boat &&
+            loaded.Snapshot.Environment == snapshot.Environment && (loaded.Snapshot.Offshore == null) == (snapshot.Offshore == null),
+            $"Schema {schema} did not restore the boat equipment and cloud wall. {loaded.Detail}");
+        return payload;
     }
 
     private void CheckFutureEquipmentSchema(string payload, VoyageSnapshot equipped)

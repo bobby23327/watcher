@@ -8,7 +8,10 @@ internal sealed class CloudShaderSource
 {
     private const string Root = "res://world/weather/";
     private const string Kernel = Root + "cloud_rendering/";
+    internal const string RainInfluenceTable = "rain_field_influences";
     private const int PaintedAtmosphereMode = 0;
+    internal static readonly StringName RainEnabled = "rain_field_enabled";
+    private static readonly StringName RainInfluenceCount = "rain_field_influence_count";
     private static readonly StringName PouchField = "pouch_field";
     private static readonly StringName AtmosphereMode = "atmosphere_mode";
     private static readonly StringName Vapor = "vapor";
@@ -100,16 +103,25 @@ internal sealed class CloudShaderSource
             using var fallback = sky.GetShaderParameter(PouchField);
             texture = fallback.As<Texture2D>();
         }
-        if (texture == null && parameter.Name is ("atmosphere_sky_view" or "atmosphere_aerial"))
+        if (texture == null && CanReuseVapor(sky, parameter.Name))
         {
-            using var mode = sky.GetShaderParameter(AtmosphereMode);
-            if (mode.AsInt32() == PaintedAtmosphereMode)
-            {
-                using var vapor = sky.GetShaderParameter(Vapor);
-                texture = vapor.As<Texture2D>();
-            }
+            using var vapor = sky.GetShaderParameter(Vapor);
+            texture = vapor.As<Texture2D>();
         }
         return (texture ?? throw new InvalidOperationException($"Missing cloud texture {parameter.Name}.")).GetRid();
+    }
+
+    private static bool CanReuseVapor(ShaderMaterial sky, string name)
+    {
+        if (name is "atmosphere_sky_view" or "atmosphere_aerial")
+        {
+            using var mode = sky.GetShaderParameter(AtmosphereMode);
+            return mode.AsInt32() == PaintedAtmosphereMode;
+        }
+        if (name != RainInfluenceTable) return false;
+        using var enabled = sky.GetShaderParameter(RainEnabled);
+        using var count = sky.GetShaderParameter(RainInfluenceCount);
+        return !enabled.AsBool() || count.AsInt32() == 0;
     }
 
     private static Variant Value(ShaderMaterial sky, SeaCloudShadows.Snapshot shadows, Parameter parameter)

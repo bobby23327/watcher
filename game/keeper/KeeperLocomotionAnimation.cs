@@ -23,10 +23,10 @@ internal sealed class KeeperLocomotionAnimation(PatrolPlayer player, KeeperMotio
     internal bool ReadyForCall => Mode == KeeperBaseMotion.Ground &&
         (_ground.Settled || player.CurrentMovement is (Move.Walking or Move.Sprinting) && Gait > CallGaitThreshold);
 
-    internal void SamplePhysics(float dt, bool reset)
+    internal void SamplePhysics(float dt, bool reset, Vector3 supportRelativeVelocity)
     {
         _reset |= reset;
-        _ground.Sample(dt, reset);
+        _ground.Sample(dt, reset, supportRelativeVelocity);
     }
 
     internal KeeperBodySample Sample(KeeperHandMotion motion, Transform3D radio, Transform3D lantern,

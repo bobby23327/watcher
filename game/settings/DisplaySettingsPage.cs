@@ -65,14 +65,24 @@ public partial class DisplaySettingsPage : VBoxContainer, ISettingsPage
 
     public void Capture(ConfigFile state)
     {
-        if (HasNativeWindow)
-        {
-            state.SetValue(Section, WindowModeKey, (int)CurrentMode());
-            state.SetValue(Section, WindowSizeKey, CurrentWindowedSize());
-        }
+        CaptureWindow(state);
         if (HasDisplay)
             state.SetValue(Section, VsyncKey, (int)DisplayServer.WindowGetVsyncMode(GetWindow().GetWindowId()));
         state.SetValue(Section, FpsLimitKey, Engine.MaxFps);
+    }
+
+    private void CaptureWindow(ConfigFile state)
+    {
+        if (!HasNativeWindow) return;
+        state.SetValue(Section, WindowModeKey, (int)CurrentMode());
+        state.SetValue(Section, WindowSizeKey, CurrentWindowedSize());
+    }
+
+    internal void Persist(ConfigFile state)
+    {
+        Write(state);
+        // The native window can change while another settings page has focus.
+        CaptureWindow(state);
     }
 
     public void Edit(ConfigFile state)

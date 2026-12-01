@@ -12,18 +12,40 @@ public partial class OceanHillWaterlineTest
         config.DomainWarpStrength = 0f;
         config.CoastalFadeRadius = 60f;
         _sea.ApplyHillConfig(config);
-        _sea.SetHillSwellPreview(1f);
-        _sea.RestoreVoyageWaveTime(1214.375f);
-        Vector2 point = new(-133.21f, 167.23f);
+        _sea.SetHillStrengthPreview(1f);
+        var (point, seconds, degrees) = FindSteepCoast();
+        _sea.RestoreVoyageWaveTime(seconds);
+        GD.Print($"Actual deep valley bank at {point}: {degrees:F4} degrees, limit {config.MaximumSlopeLimitDegrees:F2}.");
+        if (degrees < 22f || degrees > config.MaximumSlopeLimitDegrees)
+            throw new InvalidOperationException("A strong coastal valley failed the final geometric slope limit.");
+        await ProbePoint(point);
+    }
+
+    private (Vector2 Point, float Seconds, float Degrees) FindSteepCoast()
+    {
+        (Vector2 Point, float Seconds, float Degrees) best = default;
+        foreach (float seconds in new[] { 16f, 32f, 64f, 96f, 1214.375f })
+        {
+            _sea.RestoreVoyageWaveTime(seconds);
+            for (int z = -420; z <= 420; z += 6)
+            for (int x = -420; x <= 420; x += 6)
+            {
+                Vector2 point = new(x, z);
+                float coverage = _sea.MacroCoastWeightAt(point);
+                if (coverage == 0f || coverage == 1f || _sea.MeanDepthAt(point) < 8f) continue;
+                float degrees = CoastSlope(point);
+                if (degrees > best.Degrees) best = (point, seconds, degrees);
+            }
+        }
+        return best;
+    }
+
+    private float CoastSlope(Vector2 point)
+    {
         const float Step = 0.0625f;
         float Difference(Vector2 axis) => (_sea.SampleMacroHeightAndGradient(point + Step * axis).X
             - _sea.SampleMacroHeightAndGradient(point - Step * axis).X) / (2f * Step);
-        var gradient = new Vector2(Difference(Vector2.Right), Difference(Vector2.Down));
-        float degrees = Mathf.RadToDeg(Mathf.Atan(gradient.Length()));
-        GD.Print($"Actual deep valley bank at {point}: {degrees:F4} degrees, limit {config.StormSlopeLimitDegrees:F2}.");
-        if (degrees < 22f || degrees > config.StormSlopeLimitDegrees)
-            throw new InvalidOperationException("A strong coastal valley failed the final geometric slope limit.");
-        await ProbePoint(point);
+        return Mathf.RadToDeg(Mathf.Atan(new Vector2(Difference(Vector2.Right), Difference(Vector2.Down)).Length()));
     }
 
     private async Task CheckAuthoredCoastTransition()

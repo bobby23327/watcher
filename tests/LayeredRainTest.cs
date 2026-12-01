@@ -31,6 +31,7 @@ public partial class LayeredRainTest : AsyncSceneTest
         Require(nearShift >= midShift + 3, $"Insufficient rain parallax: {nearShift} vs {midShift} pixels.");
         await VerifyCurtain();
         await VerifyWindwardCover();
+        await VerifySupplyLockerCover();
         await VerifySquallAdvection();
         await VerifyShelter();
         await VerifyShowerEdge();
@@ -210,6 +211,36 @@ public partial class LayeredRainTest : AsyncSceneTest
         Require(!IsCovered(behind), "Moving the roof left its old rain shadow at a stationary observer.");
         awning.QueueFree();
         _rain.BindMovingRoofs([]);
+        _rain.SetWind(new Vector2(13, 0));
+        _rain.Follow(_eye.GlobalPosition, 0);
+        await Frames(3);
+    }
+
+    private async Task VerifySupplyLockerCover()
+    {
+        var harbour = GD.Load<PackedScene>("res://world/island/window_facilities/harbour.tscn").Instantiate<Harbour>();
+        var quay = harbour.GetNode<Node3D>("SupplyJetty");
+        harbour.RemoveChild(quay);
+        harbour.Free();
+        _stage.AddChild(quay);
+        var box = quay.GetNode<RustedBox>("RustedBox");
+        var point = box.ToGlobal(new Vector3(0, .67f, 0));
+        var previousEye = _eye.Position;
+        _eye.Position = point + Vector3.Up * 2f;
+        _rain.SetWind(Vector2.Zero);
+        _rain.Follow(_eye.GlobalPosition, 0);
+        await Frames(5);
+        Require(IsCovered(point), "The closed supply locker does not shelter a point beneath its lid.");
+        var closedCaptures = _rain.CoverCaptureRequests;
+        box.RestoreInventory(open: true, box.Contents);
+        _rain.Follow(_eye.GlobalPosition, 0);
+        await Frames(5);
+        var openCaptures = _rain.CoverCaptureRequests;
+        Require(openCaptures.Static == closedCaptures.Static && openCaptures.Moving > closedCaptures.Moving,
+            "The supply locker did not refresh only the moving rain depth on opening.");
+        Require(!IsCovered(point), "The opened supply locker retained its closed silhouette in rain depth.");
+        quay.QueueFree();
+        _eye.Position = previousEye;
         _rain.SetWind(new Vector2(13, 0));
         _rain.Follow(_eye.GlobalPosition, 0);
         await Frames(3);

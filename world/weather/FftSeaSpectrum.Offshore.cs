@@ -156,7 +156,7 @@ public sealed partial class FftSeaSpectrum
         return recurrence * ratio / (2 * Math.Sqrt(Math.PI));
     }
 
-    private bool WriteOffshoreFrequencies(Vector4[] frequencies, float seconds, float orbitGain,
+    private bool WriteOffshoreFrequencies(Vector4[] frequencies, double seconds, float orbitGain,
         IReadOnlyList<Vector4> seeds)
     {
         ArgumentNullException.ThrowIfNull(seeds);

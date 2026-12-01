@@ -7,6 +7,7 @@ internal sealed class RainDepthLayers : IDisposable
     // Bits 20–23 are used by the waterline and shore-spray renderers. Only rain cameras see these two.
     internal const uint StaticLayer = 1u << 24, MovingLayer = 1u << 25;
     private const uint SourceMask = 1u | (1u << 17);
+    private static readonly StringName MovingOccluderGroup = "rain_moving_occluder";
     private readonly World3D _world;
     private readonly ScopedSceneNodes _scope;
     private ScopedSceneNodes _voyageScope, _obstacleScope;
@@ -21,6 +22,18 @@ internal sealed class RainDepthLayers : IDisposable
     private sealed class Member(GeometryInstance3D source)
     {
         private uint _owned;
+        private Transform3D _pose;
+        private bool _visible;
+
+        internal bool PollMotion()
+        {
+            bool visible = source.IsVisibleInTree();
+            var pose = source.GlobalTransform;
+            bool changed = visible != _visible || (visible && pose != _pose);
+            (_visible, _pose) = (visible, pose);
+            return changed;
+        }
+
         internal bool Mark(uint layer, bool include)
         {
             uint before = source.Layers;
@@ -122,7 +135,8 @@ internal sealed class RainDepthLayers : IDisposable
     private bool MovesWithRoof(Node node)
     {
         for (Node parent = node; parent is not null and not Viewport; parent = parent.GetParent())
-            if (parent is Node3D spatial && _movingRoots.Contains(spatial)) return true;
+            if (parent is Node3D spatial && (spatial.IsInGroup(MovingOccluderGroup) || _movingRoots.Contains(spatial)))
+                return true;
         return false;
     }
 
@@ -175,6 +189,7 @@ internal sealed class RainDepthLayers : IDisposable
         _scope.Flush();
         _voyageScope?.Flush();
         _obstacleScope?.Flush();
+        foreach (var member in _moving.Values) _movingChanged |= member.PollMotion();
         var changes = (_staticChanged, _movingChanged);
         _staticChanged = _movingChanged = false;
         return changes;

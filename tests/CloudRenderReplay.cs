@@ -1,6 +1,7 @@
 using Godot;
 using System;
 using System.IO;
+using System.Text.Json;
 using System.Threading.Tasks;
 
 public partial class CloudRenderReplay : AsyncSceneTest
@@ -9,8 +10,9 @@ public partial class CloudRenderReplay : AsyncSceneTest
     {
         FairDeck, LowSun, SquallDeck, Mammatus, Supercell, CameraCut, Rails,
         WallFront, WallTower, WallGrazing, WallExit, WallBelly, WallInterior, WallFlash, WallPulse, WallOverlapPulse,
+        WallNightSeam, WallCloudTransition,
     }
-    private enum CaptureMode { All, Timing, Images, Horizon, Discharge }
+    private enum CaptureMode { All, Timing, Images, Horizon, Discharge, Stability }
     private enum HorizonFilter { Unpainted, Everyday, Landscape }
     private enum HorizonMotion { Wind, Turn }
 
@@ -36,6 +38,9 @@ public partial class CloudRenderReplay : AsyncSceneTest
     private static readonly Vector2 HorizonWindKmPerSecond = new(0.013f, 0.004f);
     private static readonly Vector3 ShoreEye = new(0f, 27f, 0f);
     private static readonly Vector3 Noon = new Vector3(0.28f, 0.67f, -0.68f).Normalized();
+    private static readonly Vector3 NightSun = new(0f, -0.60f, -0.80f);
+    private static readonly Vector4 NightWallVisibility = new(0.003f, 0.008f, 0.022f, 0.128f);
+    private static readonly Vector4 DayWallVisibility = new(0.33f, 0.42f, 0.50f, 0.128f);
     private static readonly Vector3 NearHorizonSun = new Vector3(0.38f, 0.089f, -0.92f).Normalized();
     private SubViewport _view;
     private MaritimeLight _air;
@@ -48,15 +53,18 @@ public partial class CloudRenderReplay : AsyncSceneTest
     protected override async Task RunTest()
     {
         var args = OS.GetCmdlineUserArgs();
-        if (args.Length is < 1 or > 3) throw new ArgumentException("Use -- <output directory> [all|timing|images|horizon|discharge] [shot or horizon filter].");
+        if (args.Length is < 1 or > 3)
+            throw new ArgumentException("Use -- <output directory> [all|timing|images|horizon|discharge|stability] [case].");
         var mode = args.Length == 1 ? CaptureMode.All : Enum.Parse<CaptureMode>(args[1], true);
         if (!Enum.IsDefined(mode)) throw new ArgumentOutOfRangeException(nameof(mode));
         _output = Path.GetFullPath(args[0]);
         Directory.CreateDirectory(_output);
         _timestamps = new(RenderingServer.GetRenderingDevice() ?? throw new NotSupportedException("Cloud replay needs Forward+."));
         Setup();
+        WriteReplaySettings();
         if (mode == CaptureMode.Discharge) await CaptureDischargeLayers();
         else if (mode == CaptureMode.Horizon) await ReplayHorizon(args);
+        else if (mode == CaptureMode.Stability) await CaptureStability(args);
         else if (mode == CaptureMode.Timing && args.Length == 3 && args[2].Equals("wall-pair", StringComparison.OrdinalIgnoreCase))
             await MeasureWallPair();
         else foreach (var shot in SelectShots(args))
@@ -74,6 +82,8 @@ public partial class CloudRenderReplay : AsyncSceneTest
             return [Shot.FairDeck, Shot.LowSun, Shot.SquallDeck, Shot.Mammatus, Shot.Supercell, Shot.CameraCut, Shot.Rails];
         if (string.Equals(args[2], "wall", StringComparison.OrdinalIgnoreCase))
             return [Shot.WallFront, Shot.WallTower, Shot.WallGrazing, Shot.WallExit, Shot.WallBelly, Shot.WallInterior, Shot.WallFlash];
+        if (string.Equals(args[2], "wall-visibility", StringComparison.OrdinalIgnoreCase))
+            return [Shot.WallNightSeam, Shot.WallCloudTransition];
         return SelectCases<Shot>(args);
     }
 
@@ -89,6 +99,7 @@ public partial class CloudRenderReplay : AsyncSceneTest
     {
         Root.Size = new(384, 216);
         _view = new() { Size = FrameSize, OwnWorld3D = true, UseHdr2D = true, Msaa3D = Viewport.Msaa.Msaa2X,
+            Scaling3DScale = 1f,
             RenderTargetUpdateMode = SubViewport.UpdateMode.Always, PhysicsInterpolationMode = Node.PhysicsInterpolationModeEnum.Off };
         Root.AddChild(_view);
         _camera = new() { Current = true, Fov = CameraFov, Far = 8000f };
@@ -107,6 +118,21 @@ public partial class CloudRenderReplay : AsyncSceneTest
         GD.Print($"Cloud replay {FrameSize.X}×{FrameSize.Y}, {_view.Msaa3D}, {RenderingServer.GetVideoAdapterName()}.");
     }
 
+    private void WriteReplaySettings()
+    {
+        var settings = new
+        {
+            width = _view.Size.X, height = _view.Size.Y, renderScale = _view.Scaling3DScale, msaa = _view.Msaa3D.ToString(),
+            gpu = RenderingServer.GetVideoAdapterName(), gpuApi = RenderingServer.GetVideoAdapterApiVersion(),
+            driver = RenderingServer.GetCurrentRenderingDriverName().ToString(),
+            renderer = RenderingServer.GetCurrentRenderingMethod().ToString(),
+            godot = Engine.GetVersionInfo()["string"].AsString(),
+            vsync = DisplayServer.WindowGetVsyncMode(Root.GetWindowId()).ToString(),
+            warmupFrames = WarmupFrames, timingFrames = TimingFrames,
+        };
+        File.WriteAllText(Path.Combine(_output, "replay.json"), JsonSerializer.Serialize(settings));
+    }
+
     private async Task Prepare(Shot shot, bool wallEnabled = true)
     {
         ConfigureWeather(shot);
@@ -121,7 +147,18 @@ public partial class CloudRenderReplay : AsyncSceneTest
     {
         var sky = _air.Clouds;
         bool cell = shot is Shot.Supercell or Shot.CameraCut;
-        sky.SetShaderParameter("solar_direction", shot == Shot.LowSun ? NearHorizonSun : Noon);
+        sky.SetShaderParameter("solar_direction", shot switch
+        {
+            Shot.LowSun => NearHorizonSun,
+            Shot.WallNightSeam => NightSun,
+            _ => Noon,
+        });
+        sky.SetShaderParameter("maritime_visibility_profile", shot switch
+        {
+            Shot.WallNightSeam => NightWallVisibility,
+            Shot.WallCloudTransition => DayWallVisibility,
+            _ => Vector4.Zero,
+        });
         sky.SetShaderParameter("squall", shot is Shot.LowSun or Shot.SquallDeck ? 0.82f : cell ? 0.35f : 0f);
         sky.SetShaderParameter("cloud_clock", ReplayCloudClock);
         sky.SetShaderParameter("storm_flash_count", 0);
@@ -138,8 +175,8 @@ public partial class CloudRenderReplay : AsyncSceneTest
     {
         float depthKm = shot switch
         {
-            Shot.WallFront => -2.2f,
-            Shot.WallTower => -8f,
+            Shot.WallFront or Shot.WallCloudTransition => -2.2f,
+            Shot.WallTower or Shot.WallNightSeam => -8f,
             Shot.WallOverlapPulse => -2.9f,
             Shot.WallGrazing => -0.2f,
             Shot.WallExit => 0.03f,
@@ -178,7 +215,7 @@ public partial class CloudRenderReplay : AsyncSceneTest
         var metadata = new { width = FrameSize.X, height = FrameSize.Y, fov = HorizonFov, frames = HorizonFrames,
             turn = TurnRadiansPerFrame, x = HorizonCrop.Position.X, y = HorizonCrop.Position.Y,
             cropWidth = HorizonCrop.Size.X, cropHeight = HorizonCrop.Size.Y };
-        File.WriteAllText(Path.Combine(_output, "horizon.json"), System.Text.Json.JsonSerializer.Serialize(metadata));
+        File.WriteAllText(Path.Combine(_output, "horizon.json"), JsonSerializer.Serialize(metadata));
         foreach (var filter in SelectCases<HorizonFilter>(args)) await CaptureHorizonFilter(filter, basis);
     }
 
@@ -251,6 +288,8 @@ public partial class CloudRenderReplay : AsyncSceneTest
             Shot.Mammatus => new(0.20f, 0.66f, -1f),
             Shot.WallTower => new(0f, 2.05f, -1f),
             Shot.WallGrazing => new(1f, 0.07f, -0.09f),
+            Shot.WallNightSeam => new(1f, 0.022f, -0.32f),
+            Shot.WallCloudTransition => new(1f, 0.17f, -0.28f),
             Shot.WallExit => new(0.02f, 0.16f, 1f),
             Shot.WallBelly => new(0.28f, 0.41f, -1f),
             Shot.WallFront or Shot.WallInterior or Shot.WallFlash or Shot.WallPulse or Shot.WallOverlapPulse => new(0.12f, 0.18f, -1f),
@@ -325,9 +364,9 @@ public partial class CloudRenderReplay : AsyncSceneTest
         _timestamps.Save(Path.Combine(_output, (label ?? shot.ToString()) + ".csv"), frames,
             shot switch
             {
-                Shot.CameraCut => CloudRenderEffect.HistoryReset.Camera,
-                Shot.WallPulse or Shot.WallOverlapPulse => CloudRenderEffect.HistoryReset.Flash,
-                _ => CloudRenderEffect.HistoryReset.None,
+                Shot.CameraCut => CloudReplayTimestamps.HistoryExpectation.CameraCut,
+                Shot.WallPulse or Shot.WallOverlapPulse => CloudReplayTimestamps.HistoryExpectation.ChangingDischarge,
+                _ => CloudReplayTimestamps.HistoryExpectation.Steady,
             });
     }
 
@@ -379,15 +418,16 @@ public partial class CloudRenderReplay : AsyncSceneTest
         using var image = ReadLinearImage();
         image.Convert(Image.Format.Rgbaf);
         File.WriteAllBytes(Path.Combine(_output, name + ".rgba32f"), image.GetData());
-        if (name is nameof(Shot.LowSun) or nameof(Shot.SquallDeck) or "rails-0" || name.StartsWith("Wall", StringComparison.Ordinal))
+        if (Enum.TryParse<Shot>(name, out _) || name is "rails-0" or "WallBellyLater")
             WritePreview(image, Path.Combine(_output, name + ".png"));
     }
 
     private Image ReadLinearImage()
     {
         var image = _view.GetTexture().GetImage();
-        if (image.GetSize() == FrameSize && image.GetFormat() is Image.Format.Rgbh or Image.Format.Rgbah) return image;
-        using (image) throw new InvalidOperationException($"Cloud replay expected a linear floating point target, got {image.GetSize()} {image.GetFormat()}.");
+        if (image.GetSize() == _view.Size && image.GetFormat() is Image.Format.Rgbh or Image.Format.Rgbah) return image;
+        using (image) throw new InvalidOperationException($"Cloud replay expected a {_view.Size} linear floating point target, got " +
+            $"{image.GetSize()} {image.GetFormat()}.");
     }
 
     private static void WritePreview(Image image, string path)

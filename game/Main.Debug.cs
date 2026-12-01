@@ -317,7 +317,7 @@ public partial class Main
         if (IsInstanceValid(DebugCamera))
             DebugCamera.SetInputEnabled(_debugCameraActive && !_mouseCaptureSuspended);
         Player.SetDebugFlightInput(DebugFlightActive && !_mouseCaptureSuspended && !_debugPanelOpen);
-        if (_session == Session.PauseMenu) ApplyPatrolActivity();
+        if (_session == Session.PauseMenu && HasDebugControl) ApplyPatrolActivity();
         SyncWorldPause();
         ApplyMouseMode();
         SyncPresentation();

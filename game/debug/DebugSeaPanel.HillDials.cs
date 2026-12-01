@@ -22,8 +22,8 @@ internal sealed partial class DebugSeaPanel
             new(HillProperty.DomainWarpStrength, "平面扭曲", "m")]),
         ("运动与岸线", [
             new(HillProperty.DriftSpeedScale, "漂移速度", "×"), new(HillProperty.BreathSpeedScale, "呼吸速度", "×"),
-            new(HillProperty.NormalSlopeLimitDegrees, "常态最大坡度", "°"),
-            new(HillProperty.StormSlopeLimitDegrees, "风暴最大坡度", "°"), new(HillProperty.CoastalFadeRadius, "近岸衰减距离", "m")]),
+            new(HillProperty.MaximumSlopeLimitDegrees, "丘峦最大坡度", "°"),
+            new(HillProperty.CoastalFadeRadius, "近岸衰减距离", "m")]),
         ("坡面波浪", [
             new(HillProperty.WaveAmpScale, "波浪振幅", "×"), new(HillProperty.WaveSteepness, "波浪陡度", "×"),
             new(HillProperty.WaveFreqScale, "波浪频率", "×"), new(HillProperty.CrestCouplingStrength, "丘顶波浪增益"),

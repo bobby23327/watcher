@@ -6,6 +6,7 @@ public partial class Weather
 {
     // The process always keeps its own cell in addition to these independently leased systems.
     public const int MaxEventStorms = 4;
+    private int _rainEventId;
     public int EventStormCount => _stormEvents.Count;
     private readonly List<StormEvent> _stormEvents = new(MaxEventStorms);
     private readonly StormOutflow[] _stormOutflows = new StormOutflow[MaxEventStorms];
@@ -59,10 +60,11 @@ public partial class Weather
         return false;
     }
 
-    private sealed class StormEvent(Weather owner, CloudWind cloud, StormDischarges discharges, double seconds) : IDisposable
+    private sealed class StormEvent(Weather owner, CloudWind cloud, StormDischarges discharges, double seconds, int rainId) : IDisposable
     {
         internal readonly CloudWind Cloud = cloud;
         internal readonly StormDischarges Discharges = discharges;
+        internal readonly int RainId = rainId;
         internal double Remaining = seconds;
         public void Dispose()
         {
@@ -80,7 +82,7 @@ public partial class Weather
         cell.SetCourse(CellPreset(kind), RegionalAir, centerMeters * WeatherKilometresPerMetre, 0, 0, seed);
         var discharges = CreateDischarges();
         discharges.Reseed(seed);
-        var storm = new StormEvent(this, cell, discharges, durationSeconds);
+        var storm = new StormEvent(this, cell, discharges, durationSeconds, checked(++_rainEventId));
         _stormEvents.Add(storm);
         RefreshCell();
         return storm;

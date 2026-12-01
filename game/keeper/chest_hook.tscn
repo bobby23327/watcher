@@ -1,6 +1,7 @@
 [gd_scene format=3]
 
 [ext_resource type="PackedScene" path="res://game/keeper/hook_frame.glb" id="frame"]
+[ext_resource type="Script" path="res://game/keeper/hooks/ChestHookHardware.cs" id="hardware"]
 
 [sub_resource type="StandardMaterial3D" id="brass"]
 albedo_color = Color(0.72, 0.44, 0.16, 1)
@@ -22,6 +23,7 @@ height = 0.035
 radial_segments = 12
 
 [node name="Hook" type="Node3D"]
+script = ExtResource("hardware")
 
 [node name="Hardware" type="Node3D" parent="."]
 rotation = Vector3(0.84, 0, 0)

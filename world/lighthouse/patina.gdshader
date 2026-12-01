@@ -1,5 +1,6 @@
 shader_type spatial;
 #include "res://world/weather/rain_surfaces/rain_surface.gdshaderinc"
+#include "res://world/weather/rain_surfaces/porch_wetness.gdshaderinc"
 #define PAINTED_FORM_LIGHT
 #include "res://world/weather/solar_land_light.gdshaderinc"
 #include "res://world/materials/impasto.gdshaderinc"
@@ -36,6 +37,7 @@ void vertex() {
     sample_position = VERTEX;
     surface_direction = NORMAL;
     rain_face = normalize(MODEL_NORMAL_MATRIX * NORMAL);
+    porch_wetness_uv = project_porch_wetness(VERTEX);
 }
 
 void fragment() {
@@ -47,11 +49,14 @@ void fragment() {
     float stain = smoothstep(0.37,0.64,mottling*0.48+runs*0.52)*pitting;
     float salt = smoothstep(0.64,0.81,0.7*mottling+0.3*fleck) * (0.3+0.7*max(0.0,surface_direction.y));
     vec3 weathering = mix(pigment.rgb*(0.70+0.48*mottling),deposit.rgb,stain);
-    NORMAL = bristle_normal(NORMAL,VIEW_MATRIX,paint,0.72);
-    ALBEDO = broken_color(mix(weathering,vec3(0.45,0.46,0.42),salt*0.42)*COLOR.rgb,paint.pigment);
+    vec2 ground_water = porch_ground_water(vec2(rain_ground.x, 0.0));
+    float puddle = rain_surface_pool(ground_water.y, runs, surface_direction.y);
+    NORMAL = bristle_normal(NORMAL,VIEW_MATRIX,paint,mix(0.72, 0.08, puddle));
+    ALBEDO = broken_color(mix(weathering,vec3(0.45,0.46,0.42),salt*0.42)*COLOR.rgb,paint.pigment) * (1.0 - puddle * 0.64);
     METALLIC = mix(metalness,0.02,stain);
-    ROUGHNESS = mix(mix(0.68,0.25,metalness),0.88,max(stain,salt*0.65));
-    rain_finish(surface_moisture(rain_face), runs, mix(0.40, 0.12, metalness), ALBEDO, ROUGHNESS);
+    float dry_roughness = mix(mix(0.68,0.25,metalness),0.88,max(stain,salt*0.65));
+    ROUGHNESS = mix(dry_roughness, 0.095, puddle);
+    rain_finish(surface_moisture(rain_face, ground_water.x), runs, mix(0.40, 0.12, metalness), ALBEDO, ROUGHNESS);
     vec3 world_point = (INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz;
     land_sun_visibility = surface_directional_transmission(world_point, solar_direction);
     if (corona_tip.x > 0.0) {

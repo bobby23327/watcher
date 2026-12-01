@@ -106,7 +106,7 @@ internal sealed partial class VoyageRuntime
 
     private VoyageSnapshot CreateSnapshot() =>
         new(CapturePlayer(), CaptureBoat(), _lastBerth.Id, CaptureEnvironment(),
-            VoyageJournalState.Capture(_investigation), CaptureOffshore());
+            VoyageJournalState.Capture(_investigation), CaptureOffshore(), _player.CaptureKeeper());
 
     private VoyagePlayerState CapturePlayer()
     {
@@ -154,7 +154,7 @@ internal sealed partial class VoyageRuntime
         var story = continuation is { } time
             ? new VoyageStoryTimeState(time.Hour * IslandClock.MinutesPerHour, time.LunarPhase) : null;
         return new(clock.Hour * IslandClock.MinutesPerHour, (int)_station.Ocean.Preset,
-            clock.PlaybackSeconds, Sea.VoyageWaveSeconds, story, _station.Ocean.CaptureCloudWall(), Sea.CaptureVoyageHills());
+            clock.PlaybackSeconds, Sea.VoyageWaveTime, story, _station.Ocean.CaptureCloudWall(), Sea.CaptureVoyageHills());
     }
 
     internal void RecoverToBerth()
@@ -164,7 +164,7 @@ internal sealed partial class VoyageRuntime
 
     internal void RequestBerthFromMenu()
     {
-        _stream.Retry();
+        RetryVoyageGeometry();
         if (_pending == null)
         {
             _departureMotion = new(_boat.LinearVelocity, _boat.AngularVelocity, _boat.Freeze);
@@ -185,9 +185,12 @@ internal sealed partial class VoyageRuntime
 
     private string PlacementBlockReason()
     {
-        var target = PlacementFocus(_pending.Snapshot);
+        var snapshot = _pending.Snapshot;
+        var target = PlacementFocus(snapshot);
         if (!_station.CanApproach(target)) return "正在载入巡视区域…";
         string reason = GeometryBlockReason(_frame.ChartPoint(Xz(target)));
+        if (!string.IsNullOrWhiteSpace(reason)) return reason;
+        reason = _obstacleStreaming.BlockedReason(PlacementHullPoint(snapshot), requireVisual: false);
         return string.IsNullOrWhiteSpace(reason) ? "安全泊位的落脚处受阻" : reason;
     }
 
@@ -249,7 +252,7 @@ internal sealed partial class VoyageRuntime
         var focus = _frame.ChartPoint(Xz(target));
         RebaseNear(target);
         var feet = _frame.LocalPosition(chartTarget);
-        var hull = _frame.ChartPoint(Xz(FindBoatLanding(_pending.Snapshot.Boat).Origin));
+        var hull = PlacementHullPoint(_pending.Snapshot);
         StreamVoyageGeometry(focus, hull, WantsHorizon(focus, feet.Y));
         if (_station.CanApproach(feet) && RequiredVoyageGeometry(focus) && _obstacleStreaming.RequiredReady(hull, requireVisual: false))
         {
@@ -267,6 +270,9 @@ internal sealed partial class VoyageRuntime
         return Local(snapshot.Player.Position);
     }
 
+    private Vector2 PlacementHullPoint(VoyageSnapshot snapshot) =>
+        _frame.ChartPoint(Xz(FindBoatLanding(snapshot.Boat).Origin));
+
     private void CompletePlacement()
     {
         var placement = _pending;
@@ -281,7 +287,9 @@ internal sealed partial class VoyageRuntime
             HandleBlockedPlacement(placement);
             return;
         }
-        CommitPlacement(placement, hull, feet);
+        var keeperState = placement.Intent == PlacementIntent.Recovery ? _player.CaptureKeeper() : snapshot.Keeper;
+        using var keeper = _player.PrepareKeeper(keeperState);
+        CommitPlacement(placement, hull, feet, keeper);
     }
 
     private bool HasDeckStandingRoom(Transform3D hull, Vector3 feet)
@@ -298,7 +306,7 @@ internal sealed partial class VoyageRuntime
         }
     }
 
-    private void CommitPlacement(Placement placement, Transform3D hull, Vector3 feet)
+    private void CommitPlacement(Placement placement, Transform3D hull, Vector3 feet, PatrolBoxSalvage.RestorePlan keeper)
     {
         var snapshot = placement.Snapshot;
         if (placement.Intent != PlacementIntent.Recovery)
@@ -311,10 +319,11 @@ internal sealed partial class VoyageRuntime
         RestoreBoat(snapshot.Boat, hull);
         RestoreOffshore(snapshot.Offshore);
         RestorePlayer(snapshot.Player, feet, snapshot.Boat.Yaw);
+        keeper?.Apply();
         if (placement.Intent != PlacementIntent.Resume) _offshoreOpening?.Arrive(Xz(snapshot.Player.Position));
         _lastBerth = VoyageSnapshotValidation.RequireBerth(_chart, snapshot.LastSafeBerthId, "safe berth");
         _pending = null;
-        _waitingForShore = false;
+        _approachBlock = default;
         _loadingSeconds = 0f;
         ApplyPlayerControl();
         _submersion.CameraRelocated(_player.Lens);
@@ -427,6 +436,8 @@ internal sealed partial class VoyageRuntime
     }
 
     private Vector3 Local(VoyageSavePosition position) => _frame.LocalPosition(new VoyagePosition(position.X, position.Y, position.Z));
+    internal VoyageSavePosition SaveSalvagePosition(Vector3 local) => SavePosition(local);
+    internal Vector3 LocalSalvagePosition(VoyageSavePosition position) => Local(position);
     private static Vector2 Xz(VoyageSavePosition position) => new((float)position.X, (float)position.Z);
 
     private static VoyageSaveMooring ToSaveMooring(BoatMooring mooring) => mooring switch

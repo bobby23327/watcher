@@ -27,6 +27,7 @@ internal sealed class CloudShadowReceivers
     private readonly Dictionary<ShaderMaterial, Binding> _materials = new();
 
     internal void Add(ShaderMaterial material) => Register(material, Scope.All);
+    internal void Remove(ShaderMaterial material) => Restore(material);
 
     private void Register(ShaderMaterial material, Scope scope)
     {

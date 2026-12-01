@@ -1,4 +1,5 @@
 using Godot;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
@@ -11,8 +12,9 @@ public partial class WatchPlayerInteractionTest : WatchStartupTest
     private const float LadderSideOffset = 0.58f;
     private const float SwimmingDepth = SurveyWalker.WaterlineAtChest + 0.16f;
     private const string PressureResult = "油压正常";
+    private readonly bool _captureTransfer = OS.GetCmdlineUserArgs().Contains("--capture-transfer");
+    private readonly HashSet<KeeperBoatAction> _captures = [];
     private SurveyBoat Boat => Game.Voyage.Boat;
-    private Control Reticle => Game.GetNode<Control>("Storm/Interaction/Observation/Reticle");
     private CanvasLayer VoyagePrompts => Game.Voyage.GetNode<CanvasLayer>("VoyagePrompts");
     private Label VoyageHint => VoyagePrompts.GetChildren().OfType<Label>().Single();
 
@@ -48,14 +50,17 @@ public partial class WatchPlayerInteractionTest : WatchStartupTest
         await Ticks(SettleTicks);
         RequireFocus(PatrolInteractionKind.Board, boarding.Target, "patrol_interact");
         float fov = Player.Lens.Fov;
+        var eye = BoatViewPoint(Player.Lens);
         SendKey(Key.E, true);
         try
         {
+            await Ticks(2);
+            await CheckBoatTransfer(KeeperBoatAction.BoardQuay, eye);
             await Ticks(HeldTicks);
             Require(!Player.Piloting && Player.GlobalPosition.DistanceTo(Boat.DeckExit.GlobalPosition) < DeckTolerance,
                 "One E press from the F5 berth must land on deck.");
-            Require(!Reticle.Visible && Mathf.IsEqualApprox(Player.Lens.Fov, fov),
-                $"Holding E after boarding also raised binoculars. FOV {Player.Lens.Fov:F2} vs {fov:F2}.");
+            Require(Player.HeldMagnification == 1f && Mathf.IsEqualApprox(Player.Lens.Fov, fov),
+                $"Holding E after boarding changed the lens. FOV {Player.Lens.Fov:F2} vs {fov:F2}.");
             await CheckBoardingAliases();
         }
         finally { SendKey(Key.E, false); }
@@ -68,11 +73,11 @@ public partial class WatchPlayerInteractionTest : WatchStartupTest
         try
         {
             await Ticks(SettleTicks);
-            Require(!Player.Piloting && !Reticle.Visible, "An echo or second device repeated the held E action.");
+            Require(!Player.Piloting, "An echo or second device repeated the held E action.");
             SendKey(Key.E, false);
             SendKey(Key.E, true);
             await Ticks(SettleTicks);
-            Require(!Player.Piloting && !Reticle.Visible, "Releasing E rearmed the held controller binding.");
+            Require(!Player.Piloting, "Releasing E rearmed the held controller binding.");
         }
         finally { SendPad(JoyButton.X, false); }
     }
@@ -88,8 +93,8 @@ public partial class WatchPlayerInteractionTest : WatchStartupTest
         await AimAt(Boat.Seat.GlobalPosition);
         await Ticks(SettleTicks);
         RequireFocus(PatrolInteractionKind.TakeHelm, Boat.Seat, "patrol_interact");
-        await TapPad(JoyButton.X);
-        Require(Player.Piloting && !Reticle.Visible, "The controller must take the helm once.");
+        await TapBoatTransfer(KeeperBoatAction.SitAtHelm);
+        Require(Player.Piloting, "The controller must take the helm once.");
         Require(Player.InteractionFocus.Kind == PatrolInteractionKind.None && VoyageHint.Text.Length == 0,
             "The seated helm must have no persistent prompt.");
         await CheckHelmEquipment();
@@ -104,19 +109,22 @@ public partial class WatchPlayerInteractionTest : WatchStartupTest
         RequireFocus(PatrolInteractionKind.StepAshore, Boat, "patrol_interact");
         TapKey(Key.E);
         await Ticks(SettleTicks);
-        Require(Player.GlobalPosition.DistanceTo(dock) < DeckTolerance && !Reticle.Visible, "E did not land at the quay.");
+        Require(Player.GlobalPosition.DistanceTo(dock) < DeckTolerance, "E did not land at the quay.");
     }
 
     private async Task CheckHeldHelmKey(bool expectedPiloting)
     {
         float fov = Player.Lens.Fov;
+        var eye = BoatViewPoint(Player.Lens);
         SendKey(Key.E, true);
         try
         {
+            await Ticks(2);
+            await CheckBoatTransfer(expectedPiloting ? KeeperBoatAction.SitAtHelm : KeeperBoatAction.LeaveHelm, eye);
             await Ticks(HeldTicks);
             Require(Player.Piloting == expectedPiloting, "A held E must change helm ownership exactly once.");
-            Require(!Reticle.Visible && Mathf.IsEqualApprox(Player.Lens.Fov, fov),
-                $"A held E raised binoculars at the helm transition. FOV {Player.Lens.Fov:F2} vs {fov:F2}.");
+            Require(Player.HeldMagnification == 1f && Mathf.IsEqualApprox(Player.Lens.Fov, fov),
+                $"A held E changed the lens at the helm transition. FOV {Player.Lens.Fov:F2} vs {fov:F2}.");
         }
         finally { SendKey(Key.E, false); }
         await Ticks(SettleTicks);
@@ -171,11 +179,71 @@ public partial class WatchPlayerInteractionTest : WatchStartupTest
         var use = Game.Voyage.InteractionChoices().Use;
         Require(Player.CurrentMedium != SurveyWalker.Medium.Land && use.Kind == PatrolInteractionKind.Board && use.Target == ladder,
             $"A swimmer beside {ladder.Name} must be offered that ladder. Medium {Player.CurrentMedium}.");
+        CheckHooksUnavailable("while swimming");
         RequireFocus(PatrolInteractionKind.Board, ladder, "patrol_interact");
-        await TapPad(JoyButton.X);
-        Require(Player.GlobalPosition.DistanceTo(Boat.DeckExit.GlobalPosition) < DeckTolerance && !Reticle.Visible,
+        await TapBoatTransfer(KeeperBoatAction.BoardLadder);
+        Require(Player.GlobalPosition.DistanceTo(Boat.DeckExit.GlobalPosition) < DeckTolerance,
             $"The controller did not return the swimmer to the deck via {ladder.Name}.");
     }
+
+    private async Task TapBoatTransfer(KeeperBoatAction action)
+    {
+        var eye = BoatViewPoint(Player.Lens);
+        SendPad(JoyButton.X, true);
+        try
+        {
+            await Ticks(2);
+            await CheckBoatTransfer(action, eye);
+        }
+        finally { SendPad(JoyButton.X, false); }
+        await Ticks(SettleTicks);
+    }
+
+    private async Task CheckBoatTransfer(KeeperBoatAction action, Vector3 startEye)
+    {
+        const float MaximumEyeStep = .23f, MinimumTravel = .16f;
+        const float SettledBodyTolerance = .055f;
+        Require(Player.PresentingBoatTransfer && Player.BoatTransfer.Action == action, $"Missing {action} motion.");
+        CheckHooksUnavailable($"during {action}");
+        var keeper = Player.GetNode<KeeperBody>("Keeper");
+        var previous = BoatViewPoint(Player.Lens);
+        float peak = previous.DistanceTo(startEye);
+        int frames = 0, peakFrame = 0, deadline = Engine.PhysicsTicksPerSecond * 4;
+        while (Player.PresentingBoatTransfer && frames++ < deadline)
+        {
+            await Ticks(1);
+            if (_captureTransfer && Player.PresentingBoatTransfer && Player.BoatTransfer.Progress(1f) >= .53f && _captures.Add(action))
+                await CaptureTransfer(action);
+            var eye = BoatViewPoint(Player.Lens);
+            float step = previous.DistanceTo(eye);
+            if (step > peak) (peak, peakFrame) = (step, frames);
+            previous = eye;
+        }
+        float travel = previous.DistanceTo(startEye);
+        float settled = keeper.GetGlobalTransformInterpolated().Origin.DistanceTo(Player.GetGlobalTransformInterpolated().Origin);
+        GD.Print($"{action}: {frames} frames, eye from {startEye:F3} to {previous:F3}, largest change {peak:F3} m at {peakFrame}.");
+        Require(!Player.PresentingBoatTransfer && travel > MinimumTravel && peak < MaximumEyeStep &&
+            settled < SettledBodyTolerance, $"Discontinuous {action} motion. Travel {travel:F3} m, peak {peak:F3} m, settle {settled:F3} m.");
+    }
+
+    private void CheckHooksUnavailable(string context)
+    {
+        SendKey(Key.Alt, true);
+        try { Require(!Player.InspectingHooks, $"Chest inspection opened {context}."); }
+        finally { SendKey(Key.Alt, false); }
+    }
+
+    private async Task CaptureTransfer(KeeperBoatAction action)
+    {
+        Require(RenderingServer.GetRenderingDevice() != null, "Boat transfer capture requires Forward+.");
+        await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+        using var frame = SdrReferenceCapture.Read(Root);
+        if (frame.SavePng($"res://.godot/keeper-boat-{action}.png") != Error.Ok)
+            throw new InvalidOperationException($"Could not capture {action}.");
+    }
+
+    private Vector3 BoatViewPoint(Node3D node) => Boat.GetGlobalTransformInterpolated().AffineInverse()
+        * node.GetGlobalTransformInterpolated().Origin;
 
     private async Task CheckForedeckPassage()
     {
@@ -222,7 +290,7 @@ public partial class WatchPlayerInteractionTest : WatchStartupTest
         Require(readout.Visible && readout.Text == diesel.Legend, "The diesel control must be reachable from its operating stance.");
         await CheckMenuBench(readout);
         await CheckDebugBench(readout);
-        await CheckObservationCancel();
+        await CheckEmptyE();
         await CheckUnseenRelease();
         TapKey(Key.B);
         await Ticks(SettleTicks);
@@ -266,43 +334,34 @@ public partial class WatchPlayerInteractionTest : WatchStartupTest
         finally { SendKey(Key.B, false); }
     }
 
-    private async Task CheckObservationCancel()
+    private async Task CheckEmptyE()
     {
         float fov = Player.Lens.Fov;
         SendKey(Key.E, true);
         try
         {
             await Ticks(HeldTicks);
-            Require(Reticle.Visible && Player.Lens.Fov < fov * 0.5f, "A held E without a target must raise the binoculars.");
-            Require(Player.InteractionFocus.Kind == PatrolInteractionKind.None, "The binoculars do not add a target hint.");
+            Require(Player.HeldMagnification == 1f && Mathf.IsEqualApprox(Player.Lens.Fov, fov),
+                "Holding E without a target changed the field of view.");
             TapKey(Key.Escape);
-            Require(!Reticle.Visible && Mathf.IsEqualApprox(Player.Lens.Fov, fov), "The menu must immediately restore the normal view.");
+            Require(Mathf.IsEqualApprox(Player.Lens.Fov, fov), "Pause changed the current field of view.");
             TapKey(Key.Escape);
             await Ticks(HeldTicks);
-            Require(!Reticle.Visible && Mathf.IsEqualApprox(Player.Lens.Fov, fov), "Resuming reused the held observation.");
+            Require(Player.HeldMagnification == 1f && Mathf.IsEqualApprox(Player.Lens.Fov, fov),
+                "Resuming reacted to an E press without a target.");
         }
         finally { SendKey(Key.E, false); }
     }
 
     private async Task CheckUnseenRelease()
     {
-        SendKey(Key.E, true);
-        await Ticks(HeldTicks);
-        Require(Reticle.Visible, "The focus-loss fixture did not start a hold.");
+        SendKey(Key.B, true);
         Player.CancelInteractions();
         Root.GuiDisableInput = true;
-        try { SendKey(Key.E, false); }
+        try { SendKey(Key.B, false); }
         finally { Root.GuiDisableInput = false; }
         Player.ReconcileInteractionInput();
         await Ticks(SettleTicks);
-        SendKey(Key.E, true);
-        try
-        {
-            await Ticks(HeldTicks);
-            Require(Reticle.Visible, "An E release outside the viewport blocked the next press.");
-        }
-        finally { SendKey(Key.E, false); }
-        await Ticks(HeldTicks);
     }
 
     private async Task CheckBenchUnloads(FacilityBench diesel)

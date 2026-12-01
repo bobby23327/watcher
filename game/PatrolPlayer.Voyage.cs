@@ -11,7 +11,7 @@ public partial class PatrolPlayer
     private static readonly float BowLookRange = Mathf.DegToRad(13f);
     private static readonly float HelmRollPulseLimit = Mathf.DegToRad(2.8f);
     private static readonly float HelmPitchPulseLimit = Mathf.DegToRad(4.0f);
-    private const float PlacementClearance = 0.10f;
+    private const float PlacementFloorClearance = 0.10f;
     internal static readonly float HelmLookLimit = Mathf.DegToRad(85f);
     private Marker3D _helm;
     private Node _onFootParent;
@@ -22,7 +22,6 @@ public partial class PatrolPlayer
     private uint _horizonPlacement;
 
     internal bool Piloting => IsInstanceValid(_helm);
-    internal float HelmFloorHeight => _helmBoat.DeckProfile.FloorAt(_helm.Position.Z).Y - _helm.Position.Y;
     internal float VoyageYaw => Piloting ? _helm.GlobalRotation.Y + _boatLookYaw : LookYaw;
     internal float VoyagePitch => _pitch;
 
@@ -49,8 +48,8 @@ public partial class PatrolPlayer
             throw new ArgumentException("The helm must belong to the player's world.", nameof(helm));
         if (helm.GetParent()?.GetParent() is not SurveyBoat boat)
             throw new ArgumentException("The helm must be mounted on a survey boat.", nameof(helm));
-        CloseChestHooks();
-        _hookView = 0;
+        ClearBoatTransfer();
+        CancelInteractions();
         _onFootParent ??= GetParent();
         MountUnder(helm);
         _helm = helm;
@@ -61,17 +60,22 @@ public partial class PatrolPlayer
         Transform = Transform3D.Identity;
         Lens.TopLevel = false;
         Lens.PhysicsInterpolationMode = PhysicsInterpolationModeEnum.On;
-        _boatLookYaw = Mathf.Clamp(Mathf.AngleDifference(helm.GlobalRotation.Y, yaw), -HelmLookLimit, HelmLookLimit);
-        _returnLook.Reset(_boatLookYaw);
-        _helmLookIdle = 0f;
-        _pitch = ClampViewPitch(pitch);
-        _pendingYaw = 0f;
+        SetHelmLook(helm, yaw, pitch);
         Velocity = Vector3.Zero;
         UpdateMovementProcessing();
         _collider.SetDeferred(CollisionShape3D.PropertyName.Disabled, true);
         Lens.Transform = SeatedView();
         Lens.Fov = _restFov;
         ResetPhysicsInterpolation();
+    }
+
+    private void SetHelmLook(Marker3D helm, float yaw, float pitch)
+    {
+        _boatLookYaw = Mathf.Clamp(Mathf.AngleDifference(helm.GlobalRotation.Y, yaw), -HelmLookLimit, HelmLookLimit);
+        _returnLook.Reset(_boatLookYaw);
+        _helmLookIdle = 0f;
+        _pitch = ClampViewPitch(pitch);
+        _pendingYaw = 0f;
     }
 
     internal void PlaceVoyager(Vector3 feet, float yaw, float pitch, Vector3 velocity)
@@ -90,8 +94,7 @@ public partial class PatrolPlayer
         CloseHelmPanel();
         _panelReach = _reachSpeed = 0;
         _panelViewWeight = 0;
-        _deckGrip = null;
-        _deckReach = 0f;
+        ResetDeckGrips();
         MountUnder(_onFootParent);
         _onFootParent = null;
         _helm = null;
@@ -114,17 +117,7 @@ public partial class PatrolPlayer
         if (wasCurrent) Lens.MakeCurrent();
     }
 
-    internal bool HasStandingRoom(Vector3 feet)
-    {
-        var query = new PhysicsShapeQueryParameters3D
-        {
-            Shape = _capsule,
-            Transform = new Transform3D(Basis.Identity, feet + _collider.Position + Vector3.Up * PlacementClearance),
-            CollisionMask = CollisionMask,
-            Exclude = new Godot.Collections.Array<Rid> { GetRid() },
-        };
-        return GetWorld3D().DirectSpaceState.IntersectShape(query, 1).Count == 0;
-    }
+    internal bool HasStandingRoom(Vector3 feet) => _ground.HasStandingRoom(feet + Vector3.Up * PlacementFloorClearance);
 
     internal void ShiftVoyageFrame(Vector3 shift)
     {

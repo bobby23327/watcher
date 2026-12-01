@@ -76,7 +76,7 @@ vec3 limit_coupled_orbit(vec2 source, vec3 wave) {
 	return wave;
 }
 
-float sample_hill_fft_input(vec2 source, float span, float clock,
+float sample_hill_fft_input(vec2 source, float span, float clock, float offset_s,
 		out vec3 displacement, out vec2 gradient, out mat2 mapping, out vec4 compression, out vec3 short_form,
 		out vec4 hill, out HillWaveFrame frame, out vec4 curvature, out VoyageObstacleMotion shelter) {
 	float attenuation = tide_wave_at_source(source);
@@ -100,8 +100,8 @@ float sample_hill_fft_input(vec2 source, float span, float clock,
 	float gain = attenuation * shelter.transmission;
 	mat3 wind_gains = (sea_surface_mask & SEA_SURFACE_PHYSICAL) != 0
 			? sea_surface_wind_gains(sea_surface_waves(source)) : FFT_NOMINAL_WIND_GAINS;
-	sample_fft_orbits_with_short_form(source, span, clock, orbital_steepness, gain * band_gain, hill_fft_frequency(), coast, wind_gains, true,
-			displacement, gradient, mapping, compression, short_form, curvature);
+	sample_fft_orbits_with_short_form_at_offset(source, span, clock, offset_s, orbital_steepness, gain * band_gain, hill_fft_frequency(),
+			coast, wind_gains, true, displacement, gradient, mapping, compression, short_form, curvature);
 	vec2 slope = attenuation * shelter.transmission_slope;
 	gradient = gain * gradient + displacement.y * slope;
 	short_form = gain * short_form + vec3(short_form.z * slope, 0.0);
@@ -126,7 +126,7 @@ float sample_mesh_hill_orbits(vec2 source, float span, float clock,
 	HillWaveFrame frame;
 	vec4 compression;
 	VoyageObstacleMotion shelter;
-	float attenuation = sample_hill_fft_input(source, span, clock, displacement, gradient, mapping, compression, short_form, hill, frame, curvature, shelter);
+	float attenuation = sample_hill_fft_input(source, span, clock, 0.0, displacement, gradient, mapping, compression, short_form, hill, frame, curvature, shelter);
 	projection = vec3(0.0, 0.0, 1.0);
 	if (hill_surface_active && !hill_macro_only()) {
 		projection.xy = vec2(displacement.y, short_form.z) * frame.amplitude * hill_optical_controls.x;
@@ -144,13 +144,13 @@ float sample_mesh_hill_orbits(vec2 source, float span, float clock,
 	return attenuation;
 }
 
-float sample_hill_swell_orbits(vec2 source, float span, float clock,
+float sample_hill_swell_orbits_at_offset(vec2 source, float span, float clock, float offset_s,
 		out vec3 displacement, out vec2 gradient, out mat2 mapping, out vec4 compression, out vec3 short_form,
 		out vec4 hill, out mat2 unrestricted_mapping) {
 	HillWaveFrame frame;
 	vec4 curvature;
 	VoyageObstacleMotion shelter;
-	float attenuation = sample_hill_fft_input(source, span, clock, displacement, gradient, mapping, compression, short_form, hill, frame, curvature, shelter);
+	float attenuation = sample_hill_fft_input(source, span, clock, offset_s, displacement, gradient, mapping, compression, short_form, hill, frame, curvature, shelter);
 	if (hill_surface_active && !hill_macro_only()) couple_hill_surface(source, span, hill, frame, displacement, gradient, mapping, short_form);
 	add_sea_surface_ring(source, span, attenuation, displacement, gradient);
 	displacement.y += shelter.lift.x;
@@ -161,27 +161,36 @@ float sample_hill_swell_orbits(vec2 source, float span, float clock,
 }
 
 float sample_hill_swell_orbits(vec2 source, float span, float clock,
+		out vec3 displacement, out vec2 gradient, out mat2 mapping, out vec4 compression, out vec3 short_form,
+		out vec4 hill, out mat2 unrestricted_mapping) {
+	return sample_hill_swell_orbits_at_offset(source, span, clock, 0.0, displacement, gradient, mapping,
+			compression, short_form, hill, unrestricted_mapping);
+}
+
+float sample_hill_swell_orbits(vec2 source, float span, float clock,
 		out vec3 displacement, out vec2 gradient, out mat2 mapping, out vec4 compression, out vec3 short_form, out vec4 hill) {
 	mat2 unrestricted_mapping;
 	return sample_hill_swell_orbits(source, span, clock, displacement, gradient, mapping, compression, short_form, hill, unrestricted_mapping);
 }
 
-float sample_swell_orbits_with_short_form(vec2 source, float span, float clock,
-		out vec3 displacement, out vec2 gradient, out mat2 mapping, out vec4 compression, out vec3 short_form) {
-	vec4 hill;
-	return sample_hill_swell_orbits(source, span, clock, displacement, gradient, mapping, compression, short_form, hill);
-}
-
-float sample_swell_orbits_banded_at(vec2 source, float span, float clock,
-		out vec3 displacement, out vec2 gradient, out mat2 mapping, out vec4 compression) {
+float sample_timed_swell_orbits(vec2 source, float span, float clock, float offset_s,
+		out vec3 displacement, out vec2 gradient, out mat2 mapping) {
+	vec4 compression;
 	vec3 short_form;
-	return sample_swell_orbits_with_short_form(source, span, clock, displacement, gradient, mapping, compression, short_form);
+	vec4 hill;
+	mat2 unrestricted_mapping;
+	return sample_hill_swell_orbits_at_offset(source, span, clock, offset_s, displacement, gradient, mapping,
+			compression, short_form, hill, unrestricted_mapping);
 }
 
 float sample_swell_orbits_at(vec2 source, float span, float clock,
 		out vec3 displacement, out vec2 gradient, out mat2 mapping) {
-	vec4 compression;
-	return sample_swell_orbits_banded_at(source, span, clock, displacement, gradient, mapping, compression);
+	return sample_timed_swell_orbits(source, span, clock, 0.0, displacement, gradient, mapping);
+}
+
+float sample_swell_orbits_at_offset(vec2 source, float span, float offset_s,
+		out vec3 displacement, out vec2 gradient, out mat2 mapping) {
+	return sample_timed_swell_orbits(source, span, wave_clock + offset_s, offset_s, displacement, gradient, mapping);
 }
 
 vec2 ocean_parcel_step(mat2 mapping, vec2 residual) {
@@ -243,14 +252,15 @@ float spilling_shore_crest(float packet_height_m, float column, float rock) {
 			* smoothstep(SPILL_HEIGHT_DEPTH_RATIO.x, SPILL_HEIGHT_DEPTH_RATIO.y, steep);
 }
 
-float sample_swell_surface_at(vec2 source, float span, float clock, out vec3 displacement, out vec2 gradient, out mat2 mapping) {
-	float attenuation = sample_swell_orbits_at(source, span, clock, displacement, gradient, mapping);
+float sample_swell_surface_at_offset(vec2 source, float span, float offset_s, out vec3 displacement, out vec2 gradient, out mat2 mapping) {
+	float clock = wave_clock + offset_s;
+	float attenuation = sample_timed_swell_orbits(source, span, clock, offset_s, displacement, gradient, mapping);
 	apply_local_surface(source, attenuation, clock, mapping, displacement, gradient);
 	return attenuation;
 }
 
 float sample_swell_surface(vec2 source, float span, out vec3 displacement, out vec2 gradient, out mat2 mapping) {
-	return sample_swell_surface_at(source, span, wave_clock, displacement, gradient, mapping);
+	return sample_swell_surface_at_offset(source, span, 0.0, displacement, gradient, mapping);
 }
 
 float shoal_breaking_weight(float elevation, vec2 slope, float depth_m) {

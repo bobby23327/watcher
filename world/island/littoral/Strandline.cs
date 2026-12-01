@@ -69,8 +69,7 @@ public partial class Strandline : Skeleton3D, IEnvironmentPlayback
         _samples.BeginPhysicsStep();
         int groups = _sampleAll ? 1 : Mathf.Clamp(Mathf.FloorToInt(SampleGroups / _rate), 1, SampleGroups);
         _group %= groups;
-        for (int i = _group; i < _bodies.Length; i += groups)
-            _bodies[i].Observe(_sea, _elapsed, _samples, i);
+        ObserveGroup(groups);
         _group = (_group + 1) % groups;
         _sampleAll = false;
         for (int i = 0; i < _bodies.Length; i++)
@@ -80,6 +79,25 @@ public partial class Strandline : Skeleton3D, IEnvironmentPlayback
             if (body.Freeze) continue;
             var pose = body.Transform;
             if (!GetBonePose(i).IsEqualApprox(pose)) SetBonePose(i, pose);
+        }
+    }
+
+    private void ObserveGroup(int groups)
+    {
+        int count = (_bodies.Length + groups - 1 - _group) / groups;
+        if (!_samples.CanBatch(count))
+        {
+            for (int i = _group; i < _bodies.Length; i += groups)
+                _bodies[i].Observe(_sea, _elapsed, _samples, i);
+            return;
+        }
+        for (int i = _group; i < _bodies.Length; i += groups)
+            if (_bodies[i].TryPrepareObservation(_elapsed, out var probe)) _samples.Queue(i, in probe);
+        _samples.ResolveQueued();
+        for (int i = 0; i < _samples.QueuedCount; i++)
+        {
+            var (body, observation) = _samples.GetResolved(i);
+            _bodies[body].AcceptObservation(_elapsed, in observation);
         }
     }
 }

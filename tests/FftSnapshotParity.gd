@@ -105,13 +105,12 @@ func capture(label: String, clock: float) -> bool:
 	await RenderingServer.frame_post_draw
 	var image: Image = water.get_shader_parameter("fft_sea_field").get_image()
 	if image.get_size() != ATLAS_SIZE or image.get_format() != Image.FORMAT_RGBAF: return reject("Atlas layout mismatch.")
-	var times: Vector2 = water.get_shader_parameter("fft_sea_times")
-	var wave_clock := PackedFloat32Array([clock])[0]
-	var lower := floori(PackedFloat32Array([wave_clock * SNAPSHOT_HZ])[0])
-	if not is_equal_approx(times.x, lower / SNAPSHOT_HZ) or not is_equal_approx(times.y, (lower + 1) / SNAPSHOT_HZ):
-		return reject("Snapshot interval mismatch at " + str(clock))
+	var timing: Vector2 = water.get_shader_parameter("fft_snapshot_timing")
+	var tick := clock * SNAPSHOT_HZ
+	if not is_equal_approx(timing.x, tick - floorf(tick)) or not is_equal_approx(timing.y, 1.0 / SNAPSHOT_HZ):
+		return reject("Snapshot blend or interval mismatch at " + str(clock))
 	var bytes := image.get_data()
-	var phase := PackedFloat32Array([clock, times.x, times.y])
+	var phase := PackedFloat32Array([clock, timing.x, timing.y])
 	for position: Vector2 in phase_positions():
 		var point: Vector3 = sea.SampleDisplacement(position, 1.1)
 		if not point.is_finite(): return reject("Nonfinite interpolation.")

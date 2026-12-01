@@ -89,7 +89,7 @@ public partial class ReferenceSeaReplay
     private async Task<object> FreezeGlintState(string name, float wind, bool anomaly)
     {
         SettleGlint(wind, anomaly);
-        var atlas = new ReferenceSeaAtlas(_water, ReferenceTime);
+        var atlas = new ReferenceSeaAtlas(_water);
         Require(atlas.Bands == 4, "Reflection replay requires all four FFT atlas tiles.");
         var camera = _eye.GetCameraTransform();
         using var full = await Picture(name, atlas.Texture);
