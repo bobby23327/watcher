@@ -3,7 +3,7 @@ using System;
 using Watcher.Domain.Acoustics;
 
 // Declared from the wearer's left to right; screen order and pointer cells follow this order.
-internal enum ChestHook { Left, MiddleLeft, MiddleRight, Right }
+public enum ChestHook { Left, MiddleLeft, MiddleRight, Right }
 internal enum HookOperation { Empty, Busy, NoFit, Take, Hang, Exchange }
 
 internal static class ChestHooks
