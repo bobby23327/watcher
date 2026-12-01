@@ -8,6 +8,8 @@ const PROXY_DETAILS := preload("proxy_details_source.tscn")
 const WOODLAND := preload("woodland.scn")
 const MESH_LODS := preload("legacy_mesh_lods.gd")
 const CLIFF_COLUMNS := preload("legacy_cliff_columns.gd")
+const OCCLUDER := preload("legacy_occluder.gd")
+const SHAFT := "res://world/lighthouse/models/Shaft.obj"
 const PLANTS := "res://world/island/materials/fescue.tres"
 const BED_LOD_BIAS := 0.045
 const TURF_LOD_BIAS := 0.14
@@ -31,6 +33,9 @@ func _initialize() -> void:
 			return
 	bake_meadow_turf()
 	bake_proxy_details()
+	var shaft := load(SHAFT) as Mesh
+	assert(shaft != null, "Import the opaque lighthouse shaft before baking its occluder.")
+	save_occluder("meshes/lighthouse_shaft", OCCLUDER.from_faces(shaft.get_faces()))
 	quit()
 
 func bake_proxy_details() -> void:
@@ -128,6 +133,8 @@ func bake(name: String, material_path: String, grid: Vector2i, lod_bias: float) 
 		sections.add_child(node)
 		node.owner = sections
 	save_sections(name, sections)
+	if material_path == BASALT:
+		save_occluder(name, OCCLUDER.from_cliff_sections(sections))
 	print(name, ": ", sections.get_child_count(), " sections, ", indices.size() / 3, " triangles")
 	sections.free()
 	return true
@@ -156,6 +163,12 @@ func create_section(label: String, mesh: ArrayMesh, material: ShaderMaterial, lo
 func save_cliff_shadows(name: String, shadow: ArrayMesh) -> void:
 	var result := ResourceSaver.save(shadow, TERRAIN + name + "_shadows.res", ResourceSaver.FLAG_COMPRESS)
 	assert(result == OK, "Cannot save LEGACY cliff shadows for " + name)
+
+
+func save_occluder(name: String, occluder: ArrayOccluder3D) -> void:
+	var result := ResourceSaver.save(occluder, TERRAIN + name + "_occluder.res", ResourceSaver.FLAG_COMPRESS)
+	assert(result == OK, "Cannot save LEGACY occluder for " + name)
+	print(name, " occluder: ", occluder.indices.size() / 3, " triangles")
 
 func save_sections(name: String, sections: Node3D) -> void:
 	var packed := PackedScene.new()

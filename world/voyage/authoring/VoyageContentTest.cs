@@ -226,16 +226,43 @@ public partial class VoyageContentTest : AsyncSceneTest
         Require(terrain.Visible && !proxy.Visible, "The historic near model must replace its offshore silhouette.");
         var bridge = terrain.GetNode<CoastalRopeBridge>("BasaltIsland/RopeBridge");
         Require(bridge.SampleDeckPosition(0f).IsFinite(), "The legacy bridge must be ready with its coastline.");
-        CheckLegacyMaterials(terrain);
+        CheckLegacyRendering(terrain);
         CheckHeight(berth.Land - new Vector3(origin.X, 0, origin.Y), GroundTolerance, "translated legacy jetty");
         VerifyLegacySoundings(coast, berth);
         var rebased = origin + Vector2.Right * 1024;
         SetChartOrigin(rebased);
         await ToSignal(this, SignalName.PhysicsFrame);
-        CheckLegacyMaterials(terrain);
+        CheckLegacyRendering(terrain);
         CheckHeight(berth.Land - new Vector3(rebased.X, 0, rebased.Y), GroundTolerance, "rebased legacy jetty");
         var metrics = _streamer.Metrics;
         GD.Print($"Legacy streaming peaks: stage {metrics.PeakStageMillis:F2} ms, install {metrics.PeakInstallMillis:F2} ms.");
+    }
+
+    private void CheckLegacyRendering(Node3D terrain)
+    {
+        CheckLegacyMaterials(terrain);
+        CheckOccluder(terrain, "BasaltIsland/ColumnarBasalt/CliffOccluder", 31522);
+        CheckOccluder(terrain, "BasaltIsland/Satellite/ShatteredBasalt/CliffOccluder", 8102);
+        var facilities = _streamer.GetNode<Node3D>("LegacyWatchFacilities");
+        CheckOccluder(facilities, "LighthouseSite/Lighthouse/Shaft/ShaftOccluder", 568);
+        foreach (string path in new[] { "BasaltIsland/CliffShadows", "BasaltIsland/Satellite/CliffShadows" })
+            Require(terrain.GetNode<MeshInstance3D>(path).Layers == LegacyWatchCoast.CliffShadowLayer,
+                "Each legacy cliff caster needs the same explicit shadow layer.");
+        var bounce = facilities.GetNode<OmniLight3D>("LighthouseSite/Quarters/WatchRoom/WatchRoomBounce");
+        Require((bounce.ShadowCasterMask & LegacyWatchCoast.CliffShadowLayer) == 0,
+            "The enclosed watch-room light must sample its local casters.");
+    }
+
+    private static void CheckOccluder(Node3D root, string path, int triangleCount)
+    {
+        var occluder = root.GetNode<OccluderInstance3D>(path);
+        var shape = (ArrayOccluder3D)occluder.Occluder;
+        var indices = shape.Indices;
+        int vertices = shape.Vertices.Length;
+        Require(indices.Length == 3 * triangleCount && indices.All(index => index >= 0 && index < vertices),
+            $"{path} must contain the expected opaque triangles.");
+        Require(occluder.IsVisibleInTree() && occluder.GlobalTransform.IsEqualApprox(occluder.GetParent<Node3D>().GlobalTransform),
+            $"{path} must follow the visible geometry across origin shifts.");
     }
 
     private static void CheckLegacyMaterials(Node3D terrain)
@@ -251,9 +278,10 @@ public partial class VoyageContentTest : AsyncSceneTest
         foreach (var path in new[] { "BasaltIsland/ColumnarBasalt", "BasaltIsland/Satellite/ShatteredBasalt" })
         {
             var basalt = terrain.GetNode<Node3D>(path);
-            Require(basalt.IsInGroup("sea_reflection_occluder") && basalt.GetChildCount() > 1,
+            var rock = basalt.GetChildren().OfType<MeshInstance3D>().ToArray();
+            Require(basalt.IsInGroup("sea_reflection_occluder") && rock.Length > 1,
                 "Legacy cliff sections must contribute to sea reflection occlusion.");
-            foreach (MeshInstance3D section in basalt.GetChildren())
+            foreach (var section in rock)
             {
                 var stone = (ShaderMaterial)section.MaterialOverride;
                 Require(stone.GetShaderParameter("stone_coast_from_world").AsTransform3D() == frame &&
@@ -280,9 +308,12 @@ public partial class VoyageContentTest : AsyncSceneTest
         Require(shell?.HasNode("BasaltIsland/CliffCollision") == true && !shell.Visible &&
             !_streamer.CanEnter(focus) && !_streamer.RequiredReady(focus),
             "The partially installed old coast escaped its collision and visibility gates.");
+        var occluder = shell.GetNode<OccluderInstance3D>("BasaltIsland/ColumnarBasalt/CliffOccluder");
+        Require(!occluder.IsVisibleInTree(), "A partly mounted legacy cliff cannot occlude the visible proxy.");
 
         await SettleAt(_chart.HomeBerth, HomeInstalledCount);
-        Require(!GodotObject.IsInstanceValid(shell), "Releasing an incomplete coastline retained its scene shell.");
+        Require(!GodotObject.IsInstanceValid(shell) && !GodotObject.IsInstanceValid(occluder),
+            "Releasing an incomplete coastline retained its scene shell or occluder.");
     }
 
     private void VerifyLegacySoundings(VoyageCoastDefinition coast, VoyageBerth berth)

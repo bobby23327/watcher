@@ -36,6 +36,9 @@ public partial class LegacyWatchProps : Node3D, IVoyageBatchedScene
         // Clear main-station registration tags before any piece enters the tree.
         StripMainStationBindings();
         SetInteriorRange(GetNode<Node3D>("LighthouseSite/Quarters"));
+        var roomLight = GetNode<OmniLight3D>("LighthouseSite/Quarters/WatchRoom/WatchRoomBounce");
+        // Every LEGACY cliff face is outside the enclosed bounce light's reach.
+        roomLight.ShadowCasterMask &= ~LegacyWatchCoast.CliffShadowLayer;
         foreach (Label3D label in FindChildren("*", "Label3D", true, false))
             LimitRange(label, Math.Max(MinimumDetailRangeMeters, LabelDetailRangePerMeter * label.PixelSize * label.FontSize));
         foreach (string path in new[] { "Instruments", "Harbour" })

@@ -2,6 +2,7 @@
 
 [ext_resource type="Resource" path="res://world/interaction/shore_stone.tres" id="shore_stone_surface"]
 [ext_resource type="PackedScene" path="res://world/voyage/legacy_watch/terrain/meshes/basalt_columns_sections.scn" id="rock"]
+[ext_resource type="ArrayOccluder3D" path="res://world/voyage/legacy_watch/terrain/meshes/basalt_columns_occluder.res" id="rock_occluder"]
 [ext_resource type="ArrayMesh" path="res://world/voyage/legacy_watch/terrain/meshes/basalt_columns_shadows.res" id="rock_shadows"]
 [ext_resource type="ConcavePolygonShape3D" path="res://world/voyage/legacy_watch/terrain/meshes/cliff_collision.res" id="shape"]
 [ext_resource type="PackedScene" path="res://world/voyage/legacy_watch/terrain/meshes/vegetation_sections.scn" id="flora"]
@@ -27,6 +28,9 @@
 [node name="BasaltHeadland" type="Node3D"]
 
 [node name="ColumnarBasalt" parent="." groups=["detail_basalt", "sea_reflection_occluder"] instance=ExtResource("rock")]
+
+[node name="CliffOccluder" type="OccluderInstance3D" parent="ColumnarBasalt"]
+occluder = ExtResource("rock_occluder")
 
 [node name="CliffShadows" type="MeshInstance3D" parent="."]
 cast_shadow = 3
