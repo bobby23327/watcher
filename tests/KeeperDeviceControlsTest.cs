@@ -50,6 +50,11 @@ public partial class KeeperDeviceControlsTest : WatchStartupTest
         await Ticks(8);
         CheckAnchor(KeeperHand.Right, receiver.GetNode<Node3D>("Tuner/Travel/Grip"));
         CheckRim(wheel);
+        if (KeeperHandCloseup.Enabled)
+        {
+            await Ticks(16);
+            await KeeperHandCloseup.Capture(this, Player, KeeperHand.Right, "bearing-tuner");
+        }
         await Ticks(65);
         CheckAnchor(KeeperHand.Right, lever);
         await CheckWheelLock(wheel);
@@ -195,6 +200,9 @@ public partial class KeeperDeviceControlsTest : WatchStartupTest
             var right = Player.TryGetDeviceHand(KeeperHand.Right, out _);
             Require(left != right, $"{bench.Test} must reserve exactly one reachable hand (L={left}, R={right}).");
             CheckAnchor(left ? KeeperHand.Left : KeeperHand.Right, bench.GetNode<Node3D>("Control/Travel/Grip"));
+            var hand = left ? KeeperHand.Left : KeeperHand.Right;
+            if (Player.TryGetDeviceHand(hand, out var contact) && contact.Grip == KeeperGrip.Pinch)
+                await KeeperHandCloseup.Capture(this, Player, hand, $"bench-{bench.Test}");
             Player.CancelInteractions();
             SendAction(Service, false);
             await Ticks(4);

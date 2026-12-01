@@ -46,7 +46,9 @@ depth = 0.003
 material = SubResource("brass")
 
 [node name="LeftGrip" type="Marker3D" parent="."]
+position = Vector3(-0.010, 0.006, 0)
 [node name="RightGrip" type="Marker3D" parent="."]
+position = Vector3(0.010, 0.006, 0)
 rotation = Vector3(0, 0, -1.5707963)
 [node name="StowGrip" type="Marker3D" parent="."]
 position = Vector3(0, 0.012, 0)

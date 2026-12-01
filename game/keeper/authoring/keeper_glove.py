@@ -343,10 +343,12 @@ class Glove:
         sections = [(start, 1, 1)] + [row for row in DIGIT_SECTIONS if row[0] > start]
         for station, w, d in sections:
             center, along, skin = digit.bind_frame(station)
+            pad = smooth(2.05, 2.78, station) if thumb or digit is self.digits[0] else 0
+            w += pad * (max(.72 - w, 0) + .045)
             knuckle = smooth(.43, 0, min(abs(station - 1), abs(station - 2)))
             inset = 0 if thumb else .21 * knuckle
             crease = smooth(.14, 0, min(abs(station - 1), abs(station - 2)))
-            next_ring = self.digit_ring(digit, angles, center, along, skin, (w, d), inset, crease)
+            next_ring = self.digit_ring(digit, angles, center, along, skin, (w, d), inset, crease, pad)
             if thumb and station == start:
                 ring = self.collar(ring, next_ring, skin)
             amount = .48 * smooth(1.77, start, station) if thumb else .26 * max(knuckle, float(station == start))
@@ -356,12 +358,12 @@ class Glove:
             ring = next_ring
         for a in (pi/8, pi/4, 3*pi/8):
             end = add(center, scale(along, digit.width * .64 * sin(a)))
-            last = self.digit_ring(digit, angles, end, along, skin, (w*cos(a), d*cos(a)), 0)
+            last = self.digit_ring(digit, angles, end, along, skin, (w*cos(a), d*cos(a)), 0, pad=pad)
             self.join(ring, last)
             ring = last
         self.cap(ring, add(center, scale(along, digit.width * .64)), skin)
 
-    def digit_ring(self, digit, angles, center, along, skin, profile, inset, crease=0):
+    def digit_ring(self, digit, angles, center, along, skin, profile, inset, crease=0, pad=0):
         width, depth = frame(along, digit.axis, digit.winding)
         w, d = profile
         ring = []
@@ -370,7 +372,10 @@ class Glove:
             x = w * digit.width * s * (1 + .10 * c*c)
             y = d * digit.depth * c * (1 + .08 * s*s)
             if y < 0:
-                y *= 1 - inset
+                # The leather on the pressing face spreads across the pad, while the nail side stays rounded.
+                contact = pad * c*c
+                x *= 1 + .12 * contact
+                y *= (1 - inset) * (1 - .18 * contact)
             p = add(center, add(scale(width, x), scale(depth, y)))
             shade = 1 - .09 * s**16 - crease * (.10 + .10 * max(0, -c)) * c*c
             ring.append(self.point(p, skin, .5 - .5 * c, shade))

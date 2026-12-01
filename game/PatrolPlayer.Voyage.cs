@@ -12,7 +12,7 @@ public partial class PatrolPlayer
     private static readonly float HelmRollPulseLimit = Mathf.DegToRad(2.8f);
     private static readonly float HelmPitchPulseLimit = Mathf.DegToRad(4.0f);
     private const float PlacementClearance = 0.10f;
-    private static readonly float HelmLookLimit = Mathf.DegToRad(115f);
+    internal static readonly float HelmLookLimit = Mathf.DegToRad(85f);
     private Marker3D _helm;
     private Node _onFootParent;
     private bool _changingMount;
@@ -22,6 +22,7 @@ public partial class PatrolPlayer
     private uint _horizonPlacement;
 
     internal bool Piloting => IsInstanceValid(_helm);
+    internal float HelmFloorHeight => _helmBoat.DeckProfile.FloorAt(_helm.Position.Z).Y - _helm.Position.Y;
     internal float VoyageYaw => Piloting ? _helm.GlobalRotation.Y + _boatLookYaw : LookYaw;
     internal float VoyagePitch => _pitch;
 
@@ -63,7 +64,7 @@ public partial class PatrolPlayer
         _boatLookYaw = Mathf.Clamp(Mathf.AngleDifference(helm.GlobalRotation.Y, yaw), -HelmLookLimit, HelmLookLimit);
         _returnLook.Reset(_boatLookYaw);
         _helmLookIdle = 0f;
-        _pitch = Mathf.Clamp(pitch, -PitchLimit, PitchLimit);
+        _pitch = ClampViewPitch(pitch);
         _pendingYaw = 0f;
         Velocity = Vector3.Zero;
         UpdateMovementProcessing();
@@ -78,7 +79,7 @@ public partial class PatrolPlayer
         LeaveHelm();
         GlobalRotation = new Vector3(0, yaw, 0);
         _pendingYaw = 0f;
-        _pitch = Mathf.Clamp(pitch, -PitchLimit, PitchLimit);
+        _pitch = ClampViewPitch(pitch);
         PlaceEye(feet + Vector3.Up * EyeHeight);
         Velocity = velocity;
     }

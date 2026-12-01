@@ -123,6 +123,7 @@ public partial class KeeperEquipmentTest : WatchStartupTest
             await Until(() => _radio.ThumbPress > .98f && _radio.UsingHand == hand &&
                 actual.GlobalPosition.DistanceTo(socket.ToGlobal(target)) < .009f,
                 $"The {hand} thumb pad did not depress the physical PTT switch.");
+            await KeeperHandCloseup.Capture(this, Player, hand, $"radio-{hand}");
         }
         finally
         {
@@ -235,6 +236,11 @@ public partial class KeeperEquipmentTest : WatchStartupTest
         await Until(() => _body.SourceOf(Left) == KeeperHandPoseSource.Device &&
             _leftSocket.GlobalPosition.DistanceTo(service.Target.Origin) < ContactTolerance,
             "The registered hand action lost contact with its moving target.");
+        if (KeeperHandCloseup.Enabled)
+        {
+            await Settle();
+            await KeeperHandCloseup.Capture(this, Player, Left, "narrow-pinch-left");
+        }
         service.Finished = true;
         await WaitHeld(_radio, _lamp);
         Require(service.ReleaseCount == 1, "A completed action must release its hand once.");
@@ -350,14 +356,14 @@ public partial class KeeperEquipmentTest : WatchStartupTest
     {
         await Until(BothHandsSwimming, "Surface stroke did not take over both arms.");
         await CaptureState("surface");
-        if (_capture) await CaptureSwimStroke("surface-stroke");
+        if (_capture || KeeperHandCloseup.Enabled) await CaptureSwimStroke("surface-stroke");
         Input.ActionPress("survey_descend");
         try { await Until(() => Player.CurrentMedium == SurveyWalker.Medium.Diving && Player.WaterDepth > SurveyWalker.EyeHeight + 1.2f,
             "Descending never reached diving depth."); }
         finally { Input.ActionRelease("survey_descend"); }
         Require(BothHandsSwimming(), "Diving interrupted the swim stroke.");
         await CaptureState("dive");
-        if (_capture) await CaptureSwimStroke("dive-stroke");
+        if (_capture || KeeperHandCloseup.Enabled) await CaptureSwimStroke("dive-stroke");
         Input.ActionPress("survey_rise");
         try { await Until(() => Player.CurrentMedium == SurveyWalker.Medium.Surface, "The swimmer did not surface."); }
         finally { Input.ActionRelease("survey_rise"); }
@@ -374,6 +380,11 @@ public partial class KeeperEquipmentTest : WatchStartupTest
             {
                 for (int tick = 0; tick < 3; tick++) await ToSignal(this, SignalName.PhysicsFrame);
                 await CaptureState($"{name}-{i:D2}");
+                if (KeeperHandCloseup.Enabled && i is 3 or 8 or 13 or 18)
+                {
+                    await KeeperHandCloseup.Capture(this, Player, Left, $"{name}-{i:D2}-left");
+                    await KeeperHandCloseup.Capture(this, Player, Right, $"{name}-{i:D2}-right");
+                }
             }
         }
         finally { Input.ActionRelease("survey_forward"); }

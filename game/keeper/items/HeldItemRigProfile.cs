@@ -9,6 +9,8 @@ public partial class HeldItemRigProfile : Resource
     // Metres from the standing eye; X is mirrored by hand. Tall hanging tools
     // keep the same usable view height when passed to the opposite hand.
     [Export] public Vector3 CarryOffsetFromEye { get; set; } = new(.32f, -.17f, -.45f);
+    [Export(PropertyHint.Range, "0,30,0.5,degrees")] public float WalkSwingDegrees { get; set; } = 9f;
+    [Export(PropertyHint.Range, "-65,65,1,degrees")] public float HookPitchDegrees { get; set; } = 19f;
     [Export(PropertyHint.Range, "0,1,0.01,suffix:m")] public float BelowGrip { get; set; }
     [Export(PropertyHint.Range, "0,1,0.01,suffix:m")] public float AboveGrip { get; set; }
     [Export] public KeeperGrip Grip { get; set; } = KeeperGrip.Cylinder;
@@ -26,6 +28,8 @@ public partial class HeldItemRigProfile : Resource
         if (!CarryOffsetFromEye.IsFinite() || CarryOffsetFromEye.X < 0)
             throw new ArgumentOutOfRangeException(nameof(CarryOffsetFromEye));
         RequireRange(BelowGrip, 0, 1, nameof(BelowGrip));
+        RequireRange(WalkSwingDegrees, 0, 30, nameof(WalkSwingDegrees));
+        RequireRange(HookPitchDegrees, -65, 65, nameof(HookPitchDegrees));
         RequireRange(AboveGrip, 0, 1, nameof(AboveGrip));
         if (!Enum.IsDefined(Grip) || !Enum.IsDefined(Holster))
             throw new InvalidOperationException("A held item needs a known grip and body mount.");

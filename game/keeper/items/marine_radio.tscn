@@ -4,31 +4,18 @@
 [ext_resource type="PackedScene" path="res://game/keeper/items/radio.glb" id="radio"]
 [ext_resource type="Resource" path="res://game/keeper/items/marine_radio_rig.tres" id="rig"]
 
-[sub_resource type="StandardMaterial3D" id="loop_metal"]
-albedo_color = Color(0.31, 0.33, 0.29, 1)
-metallic = 0.65
-roughness = 0.42
-
-[sub_resource type="TorusMesh" id="loop"]
-material = SubResource("loop_metal")
-inner_radius = 0.009
-outer_radius = 0.012
-rings = 24
-ring_segments = 8
+[ext_resource type="PackedScene" path="res://game/keeper/items/radio_lanyard.glb" id="lanyard"]
 
 [node name="MarineRadio" type="Node3D"]
 script = ExtResource("item")
 Profile = ExtResource("rig")
 ItemLabel = "对讲机"
 
-[node name="HangingRing" type="MeshInstance3D" parent="."]
-position = Vector3(0.031, 0.078, -0.010)
-rotation = Vector3(1.5707963, 0, 0.8)
-mesh = SubResource("loop")
+[node name="Lanyard" parent="." instance=ExtResource("lanyard")]
 
 [node name="HookGrip" type="Marker3D" parent="."]
-position = Vector3(0.031, 0.088, -0.010)
-rotation = Vector3(0, 3.1415927, 0)
+position = Vector3(0.0265, -0.122, -0.009)
+rotation = Vector3(3.1415927, 0.29, 0)
 
 [node name="Model" parent="." instance=ExtResource("radio")]
 

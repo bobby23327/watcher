@@ -24,6 +24,7 @@ public partial class KeeperChestHooksTest : WatchStartupTest
             _lamp = (HurricaneLanternItem)Hands.GetHeld(Right);
             _keys = Hands.OnHook(L);
             Require(_radio != null && _lamp != null && _keys != null, "Missing initial gear.");
+            await CheckCarryAndWalk();
             await CheckInspection();
             await CheckTransfers();
             await CheckStowedGear();
@@ -37,22 +38,17 @@ public partial class KeeperChestHooksTest : WatchStartupTest
 
     private async Task CheckInspection()
     {
-        var forward = -Player.Lens.GlobalBasis.Z;
         Button(Left, true, L, false);
         await WaitForTransmit(Left, "Normal left mouse must hold PTT.");
         KeyInput(Key.Alt, true);
         Require(Player.InspectingHooks && Hint.Visible && !_radio.IsUsing, "Alt must open and release PTT.");
         if (DisplayServer.GetName() != "headless") Require(Input.MouseMode == Input.MouseModeEnum.Visible, "Alt did not free the pointer.");
         Button(Left, false, L);
-        await Frames(30);
-        Require(forward.Dot(-Player.Lens.GlobalBasis.Z) < .75f, "Alt never pitched down.");
-        float previous = float.NegativeInfinity;
-        foreach (var hook in Enum.GetValues<ChestHook>())
-        {
-            var screen = Screen(hook);
-            Require(Root.GetVisibleRect().HasPoint(screen) && screen.X > previous, $"Hook {hook} offscreen or out of order: {screen}.");
-            previous = screen.X;
-        }
+        KeyInput(Key.Alt, false);
+        await Frames(36);
+        var forward = -Player.Lens.GlobalBasis.Z;
+        await CheckHookGaze(forward);
+        CheckHookVisibility();
         Button(Left, true, L);
         Button(Left, false, L);
         Require(Hands.OnHook(L) == _keys, "A fast tap committed an exchange.");
@@ -64,6 +60,33 @@ public partial class KeeperChestHooksTest : WatchStartupTest
         Button(Left, true, L, false);
         await WaitForTransmit(Left, "PTT not restored.");
         Button(Left, false, L, false);
+    }
+
+    private async Task CheckHookGaze(Vector3 forward)
+    {
+        var eye = Player.ToLocal(Player.Lens.GlobalPosition);
+        var skeleton = Player.GetNode<Skeleton3D>("Keeper/Model/Skeleton3D");
+        int head = skeleton.FindBone("Head");
+        var neckPivot = skeleton.GetBoneGlobalPose(head).Origin;
+        KeyInput(Key.Alt, true);
+        await Frames(30);
+        Require(forward.Dot(-Player.Lens.GlobalBasis.Z) < .75f, "Alt never pitched down.");
+        var shift = Player.ToLocal(Player.Lens.GlobalPosition) - eye;
+        Require(new Vector2(shift.X, shift.Z).Length() < .003f, $"Looking at hooks moved the eye horizontally by {shift}.");
+        Require(JointAngles("Head").X < -.54f, "The head bone did not nod with the view.");
+        Require(Mathf.Abs(skeleton.GetBoneGlobalPose(head).Origin.Z - neckPivot.Z) < .012f,
+            "The neck pivot lunged forward during chest inspection.");
+    }
+
+    private void CheckHookVisibility()
+    {
+        float previous = float.NegativeInfinity;
+        foreach (var hook in Enum.GetValues<ChestHook>())
+        {
+            var screen = Screen(hook);
+            Require(Root.GetVisibleRect().HasPoint(screen) && screen.X > previous, $"Hook {hook} offscreen or out of order: {screen}.");
+            previous = screen.X;
+        }
     }
 
     private async Task CheckTransfers()
@@ -145,6 +168,7 @@ public partial class KeeperChestHooksTest : WatchStartupTest
         await Tap("patrol_interact");
         await Frames(36);
         Require(Player.Piloting, "Could not take the helm.");
+        await CheckHelmGaze();
         KeyInput(Key.Alt, true);
         Require(!Player.InspectingHooks, "Chest hooks stole helm controls.");
         KeyInput(Key.Space, true);
@@ -219,7 +243,7 @@ public partial class KeeperChestHooksTest : WatchStartupTest
     private async Task Capture(string name)
     {
         await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
-        using var image = Root.GetTexture().GetImage();
+        using var image = SdrReferenceCapture.Read(Root);
         Require(image.SavePng($"res://.godot/chest-hooks-{name}.png") == Error.Ok, "Cannot save chest inspection.");
         await ToSignal(this, SignalName.ProcessFrame);
     }

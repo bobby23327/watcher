@@ -112,7 +112,7 @@ Windows Voyage 发行回放在常规参数后加入 `budget-10ms quick-75 audit 
 
 ### 驾驶台
 
-驾驶员双脚落在舱内地板上。右手先开指松开油门，再抬腕、伸食指并略微前倾。指垫随按钮实际行程压到行程末端后触发，短暂停留再松开。退出面板时手腕沿原弧线退回，最后合指握住油门。期间左手保持在轮缘的同一个握点。[按键姿势](../../game/keeper/KeeperPanelMotion.cs) · [实际驾驶台回归](../../tests/KeeperDeviceControlsTest.Panel.cs)
+驾驶员双脚落在舱内地板上。右手先开指松开油门，再抬腕、伸食指并略微前倾。指垫随按钮实际行程压到行程末端后触发，短暂停留再松开。退出面板时手腕沿原弧线退回，最后合指握住油门。期间左手保持在轮缘的同一个握点。[按键姿势](../../game/keeper/KeeperPanelMotion.cs) · [实际驾驶台回归](../../tests/KeeperDeviceControlsTest.Panel.cs) [驾驶位姿势参考](../art-direction/helm-poses/README.md) · [握柄模型源](../../world/harbour/model_source/bake_helm_lever.mjs)
 
 油门杆向船首推为前进，向座椅拉为倒车。短按可微调，持续按键逐步推到底。回到中位会经过机械卡位，换向需经过空挡。鼠标拖动实体油门与键盘、手柄共用同一个杆位。首次登船发动机已运行。按实体 **发动机** 键会切断推力并回空挡，船靠惯性滑行。再按启动，随后可重新推杆。离座、下锚、系缆或读档均回空挡。
 

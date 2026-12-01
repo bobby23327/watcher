@@ -175,6 +175,7 @@ public partial class KeeperDeviceControlsTest
     private async Task CheckHelmPanel()
     {
         await CheckThrottleTravel();
+        await CheckSeatedPosture(false);
         PanelKey(true);
         Require(Player.UsingHelmPanel && !Boat.Panel.Powered, "Space must open an unpowered dashboard.");
         CheckPanelThrottleCut();
@@ -291,6 +292,39 @@ public partial class KeeperDeviceControlsTest
         }
     }
 
+    private async Task CheckSeatedPosture(bool pointing)
+    {
+        var rig = Player.GetNode<Skeleton3D>("Keeper/Model/Skeleton3D");
+        await ToSignal(rig, Skeleton3D.SignalName.SkeletonUpdated);
+        var hand = rig.GetBoneGlobalPose(rig.FindBone("HandR"));
+        var elbow = rig.GetBoneGlobalPose(rig.FindBone("ForearmR")).Origin;
+        float bend = Mathf.RadToDeg((hand.Origin - elbow).AngleTo(-hand.Basis.Z));
+        GD.Print($"Helm {(pointing ? "hover" : "grip")} wrist deviation: {bend:F1} degrees.");
+        Require(bend < (pointing ? 22f : 27f), "The wrist must continue the line of the working forearm.");
+        Require(!pointing || elbow.Y < hand.Origin.Y - .075f, "The pressing elbow should hang below the hand.");
+        if (pointing) CheckIndexCurve(rig, -hand.Basis.X.Normalized());
+        foreach (string bone in new[] { "BootL", "BootR" })
+        {
+            int boot = rig.FindBone(bone);
+            var sole = rig.GetBoneGlobalPose(boot) * (Vector3.Down * rig.GetBoneGlobalRest(boot).Origin.Y);
+            var deck = Boat.GetGlobalTransformInterpolated().AffineInverse() * (rig.GetGlobalTransformInterpolated() * sole);
+            Require(Mathf.Abs(deck.Y - Boat.DeckProfile.FloorAt(deck.Z).Y) < .014f, "Both seated soles must reach the cockpit floor.");
+        }
+    }
+
+    private static void CheckIndexCurve(Skeleton3D rig, Vector3 hinge)
+    {
+        Vector3 Joint(string name) => rig.GetBoneGlobalPose(rig.FindBone(name)).Origin;
+        var root = Joint("Digit0R");
+        var middle = Joint("Middle0R");
+        var tip = Joint("Tip0R");
+        var pad = Joint("Pad0R");
+        float pip = Mathf.RadToDeg((middle - root).SignedAngleTo(tip - middle, hinge));
+        float dip = Mathf.RadToDeg((tip - middle).SignedAngleTo(pad - tip, hinge));
+        Require(pip is > 0 and < 32 && dip is > 0 and < 25,
+            $"The hovering index should form a single gentle curve through both knuckles ({pip:F1}, {dip:F1}).");
+    }
+
     private async Task CheckThrottleTravel()
     {
         var grip = Boat.GetNode<Marker3D>("Deck/Throttle/Travel/Grip");
@@ -371,6 +405,7 @@ public partial class KeeperDeviceControlsTest
     {
         var screen = HoverButton(key);
         await Ticks(54);
+        await CheckSeatedPosture(true);
         Require(Player.HelmPanelPrompt.Contains(action), $"Row {key} at {screen} yielded {Player.HelmPanelPrompt}.");
         if (Array.IndexOf(OS.GetCmdlineUserArgs(), "--capture-panel") >= 0)
         {

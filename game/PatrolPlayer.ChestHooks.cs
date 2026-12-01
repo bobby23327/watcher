@@ -26,6 +26,7 @@ public partial class PatrolPlayer
     private float _hookCursorX, _hookView;
     private Label _hookHint;
     internal bool InspectingHooks { get; private set; }
+    internal float HookViewBlend => Mathf.SmoothStep(0, 1, _hookView);
     internal event System.Action ChestHookModeChanged;
     private bool CanInspectHooks => HasControlInput && !Piloting && !_climb.Active &&
         _interaction?.CarryingBoatHook != true &&
@@ -326,17 +327,15 @@ public partial class PatrolPlayer
         return new(HookFrame * reach.Current, reach.Weight, reach.Grip, reach.Radius, reach.Shape);
     }
 
-    private void PresentHookView(float delta, ref Vector3 eye, ref Vector3 aim)
+    private void PresentHookView(float delta, Vector3 eye, ref Vector3 aim)
     {
         if (InspectingHooks && !CanInspectHooks) CloseChestHooks();
         _hookView = Mathf.MoveToward(_hookView, InspectingHooks ? 1 : 0, delta / HookLookSeconds);
         if (_hookView == 0) return;
-        float t = Mathf.SmoothStep(0, 1, _hookView);
         var forward = Basis.FromEuler(new(0, LookYaw, 0)) * Vector3.Forward;
-        eye += forward * (.22f*t);
         var toHook = HookFrame.Origin - eye;
-        float pitch = Mathf.Atan2(toHook.Y, toHook.Dot(forward));
-        aim.X = Mathf.Lerp(aim.X, pitch + .09f, t);
+        float pitch = ClampViewPitch(Mathf.Atan2(toHook.Y, toHook.Dot(forward)) + .045f);
+        aim.X = Mathf.Lerp(aim.X, pitch, HookViewBlend);
     }
 
     private void UpdateHookHint()

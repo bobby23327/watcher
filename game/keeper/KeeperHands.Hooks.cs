@@ -57,7 +57,13 @@ public partial class KeeperHands
         var item = GetHeld(hand) ?? OnHook(hook);
         if (item?.HookGrip != null && item.HasGrip(hand))
         {
-            var palm = mount * item.HookGrip.Transform.AffineInverse() * item.Grip(hand);
+            var grip = item.Grip(hand);
+            float side = hand == KeeperHand.Left ? -1 : 1;
+            var workingAngle = mount.Basis * Basis.FromEuler(new(Mathf.DegToRad(item.Profile.HookPitchDegrees), side*.78f, side*.08f));
+            // Thread a held item's loop from the side. To pick up a hanging item, reach for its actual grip.
+            var point = GetHeld(hand) == null ? (mount * item.HookGrip.Transform.AffineInverse() * grip).Origin
+                : mount.Origin + workingAngle * (grip.Origin - item.HookGrip.Position);
+            var palm = new Transform3D(workingAngle * grip.Basis, point);
             return new(palm, item.Profile.Grip, item.Profile.GripRadius, 0);
         }
         var wrist = KeeperArmSolver.SurfaceBasis(hand, Vector3.Forward, Vector3.Up);
@@ -101,7 +107,7 @@ public partial class KeeperHands
     {
         item.Use(false);
         Attach(item, HookMount(hook), moving);
-        item.Dress(item.HookGrip.Transform.AffineInverse(), moving);
+        item.Dress(item.HookGrip.Transform.AffineInverse(), moving, item.HookGrip);
         _hookItems[(int)hook] = item;
     }
 

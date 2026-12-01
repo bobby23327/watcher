@@ -21,6 +21,7 @@ public partial class HandheldItem : Node3D
     private Transform3D _handFit;
     private Transform3D _seatFrom;
     private float _seat;
+    private Marker3D _seatPivot;
     private SphericalPendulum _swing;
     private bool _immersed;
 
@@ -66,10 +67,11 @@ public partial class HandheldItem : Node3D
         return marker != null;
     }
 
-    internal void Dress(Transform3D fit, bool moving)
+    internal void Dress(Transform3D fit, bool moving, Marker3D pivot = null)
     {
         _handFit = fit;
         _seatFrom = Transform;
+        _seatPivot = pivot;
         _seat = moving ? 0 : 1;
         if (!moving) Transform = fit;
         _swing = default;
@@ -114,8 +116,16 @@ public partial class HandheldItem : Node3D
 
     private void Seat(Transform3D target, float delta)
     {
-        _seat = Mathf.MoveToward(_seat, 1, delta / .075f);
-        Transform = _seat == 1 ? target : _seatFrom.InterpolateWith(target, Mathf.SmoothStep(0, 1, _seat));
+        _seat = Mathf.MoveToward(_seat, 1, delta / (_seatPivot == null ? .075f : .30f));
+        if (_seat == 1) { Transform = target; return; }
+        float t = Mathf.SmoothStep(0, 1, _seat);
+        var pose = _seatFrom.InterpolateWith(target, t);
+        if (_seatPivot != null)
+        {
+            var p = _seatPivot.Position;
+            pose.Origin = (_seatFrom * p).Lerp(target * p, t) - pose.Basis * p;
+        }
+        Transform = pose;
     }
 
     internal void Advance(Basis socket, Vector3 acceleration, Vector3 wind, float swingWeight, float delta)

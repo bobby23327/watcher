@@ -6,7 +6,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "world/weather/gulls/authoring"))
-from gull_mesh import Glb, Mesh, add, cross, dot, mix, pigment, scale, sub, unit
+from gull_mesh import Glb, Mesh, add, cross, dot, mix, pigment, scale, smooth, sub, unit
 
 
 class Surface(Mesh):
@@ -28,6 +28,47 @@ class Surface(Mesh):
 
 def finish(hex_color, roughness, metal=0):
     return pigment(hex_color), roughness, metal
+
+
+def at_height(profile, y):
+    """Interpolate measured cross sections in metres."""
+    for lower, upper in zip(profile, profile[1:]):
+        if lower[0] <= y <= upper[0]:
+            return mix(lower[1:], upper[1:], (y - lower[0]) / (upper[0] - lower[0]))
+    raise ValueError(f"Height {y} outside profile {profile[0][0]}..{profile[-1][0]}")
+
+
+def surface_row(mesh, points, paint, skin, v):
+    u, indices = 0, []
+    for i, p in enumerate(points):
+        if i:
+            u += dist(points[i-1], p)
+        indices.append(mesh.point(p, paint, skin, (u, v), 1))
+    return indices
+
+
+def shaped_loft(mesh, outlines, paint, skin):
+    centers, rings, v = [], [], 0
+    for row in outlines:
+        center = tuple(sum(axis) / len(row) for axis in zip(*row))
+        if centers:
+            v += dist(centers[-1], center)
+        rings.append(surface_row(mesh, row, paint, skin, v))
+        centers.append(center)
+    close_loft(mesh, rings, centers[0], centers[-1])
+
+
+def panel(mesh, rows, paint, skin, outward):
+    previous, v = None, 0
+    for i, points in enumerate(rows):
+        if i:
+            mid = len(points) // 2
+            v += dist(rows[i-1][mid], points[mid])
+        row = surface_row(mesh, points, paint, skin, v)
+        if previous:
+            for k in range(len(row) - 1):
+                mesh.quad(previous[k], previous[k+1], row[k+1], row[k], outward)
+        previous = row
 
 
 def circle_loft(mesh, rows, paint, skin, sides=32, softness=1, folds=0):
@@ -71,8 +112,10 @@ def tailored_sweep(mesh, points, radii, paint, skin, axis, sides):
 def sweep(mesh, points, radii, paint, skin, axis=None, sides=12, seam=False):
     """Sweep an elliptical section, keeping its broad axis across the panel."""
     rings, v = [], 0
-    main = unit(sub(points[-1], points[0]))
-    reference = axis or min(((1,0,0),(0,1,0),(0,0,1)), key=lambda a: abs(dot(a,main)))
+    reference = axis
+    if reference is None:
+        main = unit(sub(points[-1], points[0]))
+        reference = min(((1,0,0),(0,1,0),(0,0,1)), key=lambda a: abs(dot(a,main)))
     for i, p in enumerate(points):
         along = unit(sub(points[min(i+1,len(points)-1)], points[max(i-1,0)]))
         width = unit(sub(reference, scale(along, dot(reference, along))))

@@ -2,6 +2,7 @@
 
 [ext_resource type="Script" path="res://world/island/window_facilities/HandControl.cs" id="lever"]
 [ext_resource type="Texture2D" path="res://world/harbour/materials/teal.png" id="paint"]
+[ext_resource type="PackedScene" path="res://world/harbour/models/helm_lever.gltf" id="handle"]
 
 [sub_resource type="StandardMaterial3D" id="Enamel"]
 albedo_texture = ExtResource("paint")
@@ -14,10 +15,6 @@ roughness = 0.62
 albedo_color = Color(0.44, 0.48, 0.46, 1)
 metallic = 0.76
 roughness = 0.39
-
-[sub_resource type="StandardMaterial3D" id="Rubber"]
-albedo_color = Color(0.065, 0.075, 0.069, 1)
-roughness = 0.72
 
 [sub_resource type="CylinderMesh" id="Foot"]
 material = SubResource("Steel")
@@ -43,29 +40,6 @@ height = 0.012
 radial_segments = 8
 rings = 0
 
-[sub_resource type="CylinderMesh" id="Boot"]
-material = SubResource("Rubber")
-top_radius = 0.018
-bottom_radius = 0.045
-height = 0.059
-radial_segments = 16
-rings = 0
-
-[sub_resource type="CylinderMesh" id="Shaft"]
-material = SubResource("Steel")
-top_radius = 0.011
-bottom_radius = 0.0125
-height = 0.154
-radial_segments = 16
-rings = 0
-
-[sub_resource type="CapsuleMesh" id="Knob"]
-material = SubResource("Rubber")
-radius = 0.023
-height = 0.134
-radial_segments = 24
-rings = 8
-
 [node name="Throttle" type="Node3D"]
 script = ExtResource("lever")
 TravelDegrees = 44.0
@@ -90,17 +64,7 @@ mesh = SubResource("Gate")
 [node name="Travel" type="Node3D" parent="."]
 position = Vector3(0, 0.677, 0)
 
-[node name="Boot" type="MeshInstance3D" parent="Travel"]
-position = Vector3(0, 0.023, 0)
-mesh = SubResource("Boot")
-
-[node name="Shaft" type="MeshInstance3D" parent="Travel"]
-position = Vector3(0, 0.1295, 0)
-mesh = SubResource("Shaft")
-
-[node name="Handle" type="MeshInstance3D" parent="Travel"]
-position = Vector3(0, 0.260, 0)
-mesh = SubResource("Knob")
+[node name="Handle" parent="Travel" instance=ExtResource("handle")]
 
 [node name="Grip" type="Marker3D" parent="Travel"]
-transform = Transform3D(0, 1, 0, 0, 0, -1, -1, 0, 0, 0, 0.260, 0)
+transform = Transform3D(-0.139173, 0.990268, 0, 0, 0, -1, -0.990268, -0.139173, 0, 0, 0.260, 0)

@@ -8,7 +8,9 @@ public partial class PatrolPlayer : SurveyWalker
     private enum DebugInput { Available, Captured, ResumePending }
     public enum Movement { Standing, Walking, Sprinting, Crouching, Climbing, Airborne, Swimming }
     public Movement CurrentMovement { get; private set; }
-    public static readonly float PitchLimit = Mathf.DegToRad(85.0f);
+    public static readonly float PitchLimit = Mathf.DegToRad(82f);
+    private static readonly float LookUpLimit = Mathf.DegToRad(72f);
+    private static float ClampViewPitch(float pitch) => Mathf.Clamp(pitch, -PitchLimit, LookUpLimit);
     [Export(PropertyHint.Range, "0.02,0.4,0.01,degrees")]
     public float DegreesPerMousePixel { get; set; } = 0.105f;
     [Export] public PatrolGroundProfile GroundProfile { get; set; }
@@ -169,7 +171,7 @@ public partial class PatrolPlayer : SurveyWalker
             throw new InvalidOperationException("PlayerStart must have a horizontal facing direction.");
         GlobalRotation = new Vector3(0.0f, Mathf.Atan2(-forward.X, -forward.Z), 0.0f);
         _pendingYaw = 0;
-        _pitch = Mathf.Clamp(Mathf.Atan2(forward.Y, horizontal.Length()), -PitchLimit, PitchLimit);
+        _pitch = ClampViewPitch(Mathf.Atan2(forward.Y, horizontal.Length()));
         PlaceEye(marker.GlobalPosition + Vector3.Up * EyeHeight);
     }
 
@@ -253,7 +255,7 @@ public partial class PatrolPlayer : SurveyWalker
         }
         else
             _pendingYaw -= radians.X;
-        _pitch = Mathf.Clamp(_pitch - radians.Y, -PitchLimit, PitchLimit);
+        _pitch = ClampViewPitch(_pitch - radians.Y);
     }
 
     public override void _PhysicsProcess(double deltaSeconds)
@@ -391,7 +393,7 @@ public partial class PatrolPlayer : SurveyWalker
         var body = GetGlobalTransformInterpolated();
         var eye = RenderEye(body, fraction, offset);
         var aim = PatrolView.FitAim(_pitch, LookYaw, PitchLimit, body.Basis, offset);
-        PresentHookView((float)delta, ref eye, ref aim);
+        PresentHookView((float)delta, eye, ref aim);
         if (_storm != null) _storm.Present((float)delta, eye, aim, offset.Fov);
         else
         {
@@ -399,7 +401,6 @@ public partial class PatrolPlayer : SurveyWalker
             Lens.GlobalRotation = aim;
             Lens.Fov = _restFov + offset.Fov;
         }
-        if (_hookView > 0) Lens.Fov -= 10 * Mathf.SmoothStep(0, 1, _hookView);
         AdvanceHookReach((float)delta);
     }
 }
