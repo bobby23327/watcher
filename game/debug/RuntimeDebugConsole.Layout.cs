@@ -6,7 +6,7 @@ using static DebugConsoleControls;
 
 public partial class RuntimeDebugConsole
 {
-    private const string ThemePath = "res://game/debug/debug_console.tres";
+    internal const string ThemePath = "res://game/debug/debug_console.tres";
     private const int OverlayLayer = 20;
     private const int DockInset = 12;
     private const int MinimumDockWidth = 366;

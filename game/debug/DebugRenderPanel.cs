@@ -13,7 +13,7 @@ internal sealed class DebugRenderPanel(IslandVisit visit, DebugPanelActions acti
     internal static DebugPanelDefinition Register(IslandVisit visit, DebugPanelActions actions) =>
         new(Id, DebugPanelGroup.Render, "渲染", DebugPanelAccess.LiveWorld,
         [
-            new("ValueStudy", "灰阶", "亮度 黑白 光照 F2"),
+            new("ValueStudy", "灰阶", "亮度 黑白 光照"),
             new("RenderPaint", "油画滤镜开关", "笔触 F4"),
             new(PaintParametersTarget, "油画参数", "预设 算法 分屏对照 保存 读回 恢复默认 F3")
         ], body => new DebugRenderPanel(visit, actions).Build(body));
@@ -21,7 +21,7 @@ internal sealed class DebugRenderPanel(IslandVisit visit, DebugPanelActions acti
     private DebugPanelView Build(VBoxContainer body)
     {
         var display = AddSection(body, "画面");
-        _valueStudy = AddToggle(display, "ValueStudy", "灰阶  [F2]", ToggleValueStudy);
+        _valueStudy = AddToggle(display, "ValueStudy", "灰阶", ToggleValueStudy);
         _paint = AddToggle(display, "RenderPaint", "油画滤镜  [F4]", TogglePaint);
         var parameters = DebugFoldout.AddTo(body, "油画参数  [F3]");
         var scene = GD.Load<PackedScene>(PaintPanelPath)

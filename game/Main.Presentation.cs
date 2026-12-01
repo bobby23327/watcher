@@ -172,6 +172,7 @@ public partial class Main
         _hookLayerWasVisible = hooks.Visible;
         hooks.Hide();
         _voyage?.SetCaptureSuppressed(true);
+        _performanceOverlay?.SetCaptureSuppressed(true);
     }
 
     private void RestoreCaptureOverlay()
@@ -179,6 +180,7 @@ public partial class Main
         if (_hookLayerWasVisible is not { } visible) return;
         Player.GetNode<CanvasLayer>("HookPrompts").Visible = visible;
         _voyage?.SetCaptureSuppressed(false);
+        _performanceOverlay?.SetCaptureSuppressed(false);
         _hookLayerWasVisible = null;
     }
 

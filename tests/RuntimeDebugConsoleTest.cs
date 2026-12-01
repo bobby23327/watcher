@@ -43,6 +43,8 @@ public partial class RuntimeDebugConsoleTest : AsyncSceneTest
     private VoyageRuntime Voyage => _game.Voyage;
     private RuntimeDebugConsole Console => _game.DebugConsole
         ?? throw new InvalidOperationException("The runtime debug console was not created.");
+    private RuntimePerformanceOverlay PerformanceOverlay =>
+        _game.GetNodeOrNull<RuntimePerformanceOverlay>(nameof(RuntimePerformanceOverlay));
 
     protected override async Task RunTest()
     {
@@ -53,6 +55,7 @@ public partial class RuntimeDebugConsoleTest : AsyncSceneTest
             _patrolScene = GD.Load<PackedScene>(PlayerPatrol.GameScene)
                 ?? throw new InvalidOperationException($"Cannot load {PlayerPatrol.GameScene}.");
             OpenPatrol();
+            await CheckPerformanceOverlay();
             await CheckModalPriority();
             await CheckWalkingInput();
             CheckRenderShortcuts();
@@ -129,18 +132,27 @@ public partial class RuntimeDebugConsoleTest : AsyncSceneTest
     private async Task CheckModalPriority()
     {
         Press(Key.Escape);
+        var focus = Root.GuiGetFocusOwner();
+        Press(Key.F2);
+        Require(MenuVisible() && PerformanceOverlay.Visible && Root.GuiGetFocusOwner() == focus,
+            "F2 did not show the performance overlay without changing pause menu focus.");
+        Press(Key.F2);
         Click(_game.GetNode<Button>("%RecoverVoyage"));
         var recovery = _game.GetNode<ConfirmationDialog>("%ConfirmRecovery");
         Require(recovery.Visible, "The safe berth confirmation did not open.");
+        Press(Key.F2);
         Press(Key.Quoteleft);
         Press(Key.F6);
-        Require(recovery.Visible && _game.DebugConsole == null, "Debug tools appeared over the recovery confirmation.");
+        Require(recovery.Visible && _game.DebugConsole == null && !PerformanceOverlay.Visible,
+            "Debug tools appeared over the recovery confirmation.");
         recovery.Hide();
         Click(_game.GetNode<Button>("%Settings"));
         var done = _game.GetNode<SettingsPanel>("SettingsPanel").GetNode<Button>("%Done");
+        Press(Key.F2);
         Press(Key.Quoteleft);
         Press(Key.F6);
-        Require(done.IsVisibleInTree() && _game.DebugConsole == null, "Debug tools appeared over settings.");
+        Require(done.IsVisibleInTree() && _game.DebugConsole == null && !PerformanceOverlay.Visible,
+            "Debug tools appeared over settings.");
         Press(Key.Escape);
         Require(MenuVisible() && !done.IsVisibleInTree(), "Escape did not close settings into the menu.");
         Click(_game.GetNode<Button>("%Tools"));
@@ -217,19 +229,51 @@ public partial class RuntimeDebugConsoleTest : AsyncSceneTest
     {
         bool paint = _game.Paint.PaintEnabled;
         bool grayscale = _game.ValueStudy;
-        Press(Key.F2);
         Press(Key.F4);
-        Require(!DockVisible() && _game.Paint.PaintEnabled != paint && _game.ValueStudy != grayscale,
-            "Rendering shortcuts did not update the current compositor in patrol.");
+        Require(!DockVisible() && _game.Paint.PaintEnabled != paint,
+            "F4 did not toggle oil paint in patrol.");
         Press(Key.F3);
         Require(DockVisible() && Console.FindChildren("*", "PanelContainer", true, false)
             .OfType<OilPaintPanel>().Any(panel => panel.IsVisibleInTree()) && Root.GetCamera3D() == Player.Lens,
             "F3 did not open the oil paint controls over the player lens.");
-        Press(Key.F2);
+        var valueStudy = ControlIn<CheckButton>("ValueStudy");
+        valueStudy.ButtonPressed = !grayscale;
+        Require(_game.ValueStudy != grayscale, "The grayscale toggle did not update the current compositor.");
+        valueStudy.ButtonPressed = grayscale;
         Press(Key.F4);
         Press(Key.Escape);
         Require(_game.Paint.PaintEnabled == paint && _game.ValueStudy == grayscale && !DockVisible(),
             "Rendering shortcuts did not toggle back before returning to patrol.");
+    }
+
+    private async Task CheckPerformanceOverlay()
+    {
+        Require(PerformanceOverlay == null, "Patrol eagerly created the performance overlay.");
+        bool grayscale = _game.ValueStudy;
+        Press(Key.F2);
+        var overlay = PerformanceOverlay ?? throw new InvalidOperationException("F2 did not create the performance overlay.");
+        Require(overlay.Visible && overlay.IsProcessing() && _game.DebugConsole == null &&
+            _game.ValueStudy == grayscale && Root.GetCamera3D() == Player.Lens,
+            "F2 changed the current view or did not show the performance overlay.");
+        CheckMouseMode(Input.MouseModeEnum.Captured);
+        Press(Key.F2, echo: true);
+        Require(overlay.Visible, "A repeated F2 press toggled the performance overlay.");
+        await CheckPerformanceReadout(overlay);
+        Press(Key.F2);
+        Require(!overlay.Visible && !overlay.IsProcessing(), "Closing the overlay did not stop its sampling.");
+    }
+
+    private async Task CheckPerformanceReadout(RuntimePerformanceOverlay overlay)
+    {
+        var readout = overlay.FindChild("Readout", owned: false) as Label
+            ?? throw new InvalidOperationException("The performance overlay has no readout.");
+        Require(readout.Text.Contains("FPS") && readout.Text.Contains("内存") && readout.Text.Contains("节点") &&
+            readout.Text.Contains("渲染图元") && readout.Text.Contains("绘制调用"), "Performance counters are missing.");
+        string initial = readout.Text;
+        ulong deadline = Time.GetTicksMsec() + RestoreTimeoutMs;
+        while (readout.Text.Contains('…') && Time.GetTicksMsec() < deadline)
+            await ToSignal(this, SignalName.ProcessFrame);
+        Require(readout.Text != initial && !readout.Text.Contains('…'), "The frame interval readout did not refresh.");
     }
 
     private async Task CheckWeatherSearch()
@@ -868,12 +912,13 @@ public partial class RuntimeDebugConsoleTest : AsyncSceneTest
         return search;
     }
 
-    private void Press(Key key, bool ctrl = false, bool shift = false)
+    private void Press(Key key, bool ctrl = false, bool shift = false, bool echo = false)
     {
         using var input = new InputEventKey
-            { PhysicalKeycode = key, Keycode = key, Pressed = true, CtrlPressed = ctrl, ShiftPressed = shift };
+            { PhysicalKeycode = key, Keycode = key, Pressed = true, CtrlPressed = ctrl, ShiftPressed = shift, Echo = echo };
         Root.PushInput(input);
         input.Pressed = false;
+        input.Echo = false;
         Root.PushInput(input);
     }
 

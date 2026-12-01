@@ -41,7 +41,7 @@
 
 ### 油画预设
 
-巡视在 `IslandVisit` 初始化为内置的「项目默认」`ProjectDefault`，面板的「恢复默认」也回到这套四象限预设。Debug 巡视按 `F3` 打开控制台渲染页，`F4` 开关滤镜，`F2` 切换灰阶。分屏可拖动分界线，「保存此组」把算法和 24 个参数写入 `user://oil-paint.cfg`，可用「读回」载入。[访问初始化](../../game/IslandVisit.cs) · [参数与存档](../../world/materials/oil_paint/OilPaintProfile.cs) · [控制面板](../../game/debug/render/OilPaintPanel.cs)
+巡视在 `IslandVisit` 初始化为内置的「项目默认」`ProjectDefault`，面板的「恢复默认」也回到这套四象限预设。Debug 巡视按 `F3` 打开控制台渲染页，可在该页切换灰阶。按 `F4` 开关滤镜。分屏可拖动分界线，「保存此组」把算法和 24 个参数写入 `user://oil-paint.cfg`，可用「读回」载入。[访问初始化](../../game/IslandVisit.cs) · [参数与存档](../../world/materials/oil_paint/OilPaintProfile.cs) · [控制面板](../../game/debug/render/OilPaintPanel.cs)
 
 | 预设 | 算法 | 强度 / 1080p 参考半径 | 定位与特点 |
 | --- | --- | --- | --- |
@@ -74,7 +74,7 @@
 
 ## 回归
 
-固定机位、岛时和环境倍率，用分屏、`F4` 和 `F2` 分别比较同帧油画、原始受光及灰阶。测试需要 Forward+，运行方式见[构建与验证](../validation.md)。
+固定机位、岛时和环境倍率，用分屏、`F4` 和渲染页的灰阶开关分别比较同帧油画、原始受光及灰阶。测试需要 Forward+，运行方式见[构建与验证](../validation.md)。
 
 | 现象 | 用例与记录 |
 | --- | --- |

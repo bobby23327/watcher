@@ -10,6 +10,7 @@ public partial class Main
     private Control _debugMenuFocus;
     private IReadOnlyList<ObservationPoint> _debugViewpoints;
     private DebugCameraShortcuts _debugShortcuts;
+    private RuntimePerformanceOverlay _performanceOverlay;
     internal bool DebugToolsEnabled { get; set; } = true;
     internal string DebugCameraShortcutsPath { get; set; } = DebugCameraShortcuts.DefaultPath;
     internal RuntimeDebugConsole DebugConsole { get; private set; }
@@ -90,9 +91,11 @@ public partial class Main
                 OpenDebugConsole(DebugRenderPanel.Id);
                 if (_debugPanelOpen) DebugConsole.RevealControl(DebugRenderPanel.PaintParametersTarget);
                 return true;
-            case Key.F2:
+            case Key.F2 when CanOpenDebugTools:
+                TogglePerformanceOverlay();
+                return true;
             case Key.F4:
-                ToggleDebugRender(key);
+                ToggleDebugPaint();
                 return true;
             default:
                 return false;
@@ -105,23 +108,25 @@ public partial class Main
         else if (DebugConsole?.TryDismissOverlay() != true) CloseDebugConsole();
     }
 
-    private void ToggleDebugRender(Key key)
+    private void TogglePerformanceOverlay()
+    {
+        if (_performanceOverlay == null)
+        {
+            _performanceOverlay = new RuntimePerformanceOverlay { Name = nameof(RuntimePerformanceOverlay) };
+            AddChild(_performanceOverlay);
+        }
+        _performanceOverlay.Toggle();
+    }
+
+    private void ToggleDebugPaint()
     {
         if (!CanAdjustWorld)
         {
             DebugLog.RecordAction("航程正在恢复，稍后可调整渲染。", failed: true);
             return;
         }
-        if (key == Key.F2)
-        {
-            SetValueStudy(!ValueStudy);
-            DebugLog.RecordAction(ValueStudy ? "已开启灰阶" : "已关闭灰阶");
-        }
-        else
-        {
-            Paint.SetPaintEnabled(!Paint.PaintEnabled);
-            DebugLog.RecordAction(Paint.PaintEnabled ? "已开启油画" : "已关闭油画");
-        }
+        Paint.SetPaintEnabled(!Paint.PaintEnabled);
+        DebugLog.RecordAction(Paint.PaintEnabled ? "已开启油画" : "已关闭油画");
     }
 
     private void OpenDebugConsole(DebugPanelId? page = null)
