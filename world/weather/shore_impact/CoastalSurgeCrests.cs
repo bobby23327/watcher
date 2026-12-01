@@ -8,6 +8,7 @@ internal sealed class CoastalSurgeCrests : IDisposable
     private const int FoamCards = 2;
     internal const int BodyStations = 23, BodySectors = 24;
     internal const int BodyVertices = 2 + BodyStations * BodySectors;
+    private const int CompactStations = 14, CompactSectors = 14;
     private const int VerticesPerQuad = 4;
     private const int IndicesPerQuad = 6;
     private const int SelectedInstanceBase = CoastalSprayDrawCells.SheetCount * CoastalImpactGpu.SpraySlots + CoastalImpactGpu.SpraySlots;
@@ -19,21 +20,21 @@ internal sealed class CoastalSurgeCrests : IDisposable
     internal Texture2D Selection => _selection.Texture;
     internal bool Visible => _draw.Visible;
 
-    internal CoastalSurgeCrests(Surf owner, ShaderMaterial material, Texture2Drd history)
+    internal CoastalSurgeCrests(Surf owner, ShaderMaterial material, Texture2Drd history, bool compact)
     {
         _selection = new CoastalCrestSelection(history);
         material.SetShaderParameter("crest_selection", _selection.Texture);
         material.SetShaderParameter("use_crest_selection", true);
         _draw = new MultiMeshInstance3D { Name = "SurgeCrests", Layers = owner.Layers, MaterialOverride = material,
-            Multimesh = CreateBatch(owner.CustomAabb),
+            Multimesh = CreateBatch(owner.CustomAabb, compact),
             CastShadow = GeometryInstance3D.ShadowCastingSetting.Off, CustomAabb = owner.CustomAabb };
         owner.AddChild(_draw);
     }
 
-    private static MultiMesh CreateBatch(Aabb bounds) => new() { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D,
-        UseCustomData = true, CustomAabb = bounds, Mesh = BuildMesh() };
+    private static MultiMesh CreateBatch(Aabb bounds, bool compact) => new() { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D,
+        UseCustomData = true, CustomAabb = bounds, Mesh = BuildMesh(compact) };
 
-    private static ArrayMesh BuildMesh()
+    private static ArrayMesh BuildMesh(bool compact)
     {
         using var arrays = new Godot.Collections.Array();
         arrays.Resize((int)Mesh.ArrayType.Max);
@@ -43,31 +44,38 @@ internal sealed class CoastalSurgeCrests : IDisposable
         for (int at = BodyVertices; at < corners.Length; at += VerticesPerQuad) quad.CopyTo(corners, at);
         arrays[(int)Mesh.ArrayType.Vertex] = vertices;
         arrays[(int)Mesh.ArrayType.TexUV2] = corners;
-        arrays[(int)Mesh.ArrayType.Index] = CrestIndices();
+        arrays[(int)Mesh.ArrayType.Index] = CrestIndices(compact ? CompactStations : BodyStations, compact ? CompactSectors : BodySectors);
         var mesh = new ArrayMesh();
         mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays);
         return mesh;
     }
 
-    private static int[] CrestIndices()
+    private static int[] CrestIndices(int stations, int sectors)
     {
-        var indices = new List<int>((BodyStations * BodySectors + MaximumDrops + FoamCards) * IndicesPerQuad);
-        for (int sector = 0; sector < BodySectors; sector++)
-        {
-            int a = 1 + sector, b = 1 + (sector + 1) % BodySectors;
-            indices.AddRange([0, a, b]);
-            for (int station = 1; station < BodyStations; station++)
-            {
-                int c = a + BodySectors, d = b + BodySectors;
-                indices.AddRange([a, c, d, a, d, b]);
-                (a, b) = (c, d);
-            }
-            indices.AddRange([a, BodyVertices - 1, b]);
-        }
+        var indices = new List<int>((stations * sectors + MaximumDrops + FoamCards) * IndicesPerQuad);
+        for (int side = 0; side < sectors; side++) AppendBodyMeridian(indices, side, stations, sectors);
         int[] triangles = [0, 1, 2, 0, 2, 3];
         for (int i = 0; i < (MaximumDrops + FoamCards) * IndicesPerQuad; i++)
             indices.Add(BodyVertices + (i / IndicesPerQuad) * VerticesPerQuad + triangles[i % IndicesPerQuad]);
         return indices.ToArray();
+    }
+
+    private static void AppendBodyMeridian(List<int> indices, int side, int stations, int sectors)
+    {
+        // Keep the source atlas vertex IDs and both caps while joining fewer rings and sectors.
+        int sector = side * BodySectors / sectors;
+        int next = ((side + 1) % sectors) * BodySectors / sectors;
+        int a = 1 + sector, b = 1 + next;
+        indices.AddRange([0, a, b]);
+        for (int i = 1; i < stations; i++)
+        {
+            int station = Mathf.RoundToInt(i * (BodyStations - 1f) / (stations - 1f));
+            int row = 1 + station * BodySectors;
+            int c = row + sector, d = row + next;
+            indices.AddRange([a, c, d, a, d, b]);
+            (a, b) = (c, d);
+        }
+        indices.AddRange([a, BodyVertices - 1, b]);
     }
 
     internal void Rebuild(CoastalImpactCell[] cells)

@@ -38,16 +38,17 @@ internal sealed class CoastalSprayDraw : IDisposable
         _owner = owner ?? throw new ArgumentNullException(nameof(owner));
         ArgumentNullException.ThrowIfNull(history);
         _spray = LoadSpray();
-        _cutout = Cutout();
+        bool fixedSubmission = RenderingServer.GetCurrentRenderingDriverName().Equals("d3d12", StringComparison.OrdinalIgnoreCase);
+        _cutout = Cutout(fixedSubmission);
         _spray.SetShaderParameter("use_spray_history", true);
         _spray.SetShaderParameter("coastal_spray_history", history);
         // D3D12 4.7.2 can lose its device when Forward+ submits an indexed indirect MultiMesh.
-        if (!RenderingServer.GetCurrentRenderingDriverName().Equals("d3d12", StringComparison.OrdinalIgnoreCase))
+        if (!fixedSubmission)
             _indirect = new CoastalSprayDrawIndirect(history, owner, _cutout, FlightBounds);
         else _fixed = new CoastalSprayDrawFixed(owner, _cutout, FlightBounds);
         owner.CustomAabb = FlightBounds;
         owner.MaterialOverride = _spray;
-        _crests = new CoastalSurgeCrests(owner, _spray, history);
+        _crests = new CoastalSurgeCrests(owner, _spray, history, fixedSubmission);
         _droplets = new CoastalImpactDroplets(owner, history, _crests.Selection);
     }
 
@@ -124,7 +125,7 @@ internal sealed class CoastalSprayDraw : IDisposable
         throw new InvalidOperationException($"Missing {input} in {material.Shader.ResourcePath}.");
     }
 
-    private static ArrayMesh Cutout()
+    private static ArrayMesh Cutout(bool compact)
     {
         // Padded union of all visible FLIP frames; opposite walls and glancing splashes occupy different corners.
         Vector2[] outline = [new(0.0817f, 0.2306f), new(0.9548f, 0.2306f), new(0.9985f, 0.2744f), new(0.9985f, 0.9704f),
@@ -138,7 +139,7 @@ internal sealed class CoastalSprayDraw : IDisposable
         arrays[(int)Mesh.ArrayType.Vertex] = Array.ConvertAll(columnUv, uv => new Vector3(uv.X - 0.5f, 1 - uv.Y, 0));
         arrays[(int)Mesh.ArrayType.TexUV] = columnUv;
         arrays[(int)Mesh.ArrayType.TexUV2] = roundUv;
-        arrays[(int)Mesh.ArrayType.Index] = SheetTriangles(outline.Length);
+        arrays[(int)Mesh.ArrayType.Index] = compact ? CompactSheetTriangles(outline.Length) : SheetTriangles(outline.Length);
         var mesh = new ArrayMesh();
         mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays);
         return mesh;
@@ -169,6 +170,23 @@ internal sealed class CoastalSprayDraw : IDisposable
             indices[k + 6] = a; indices[k + 7] = b + spokes; indices[k + 8] = b;
         }
         return indices;
+    }
+
+    private static int[] CompactSheetTriangles(int spokes)
+    {
+        // Keep the original rim and the two inside vertices that control the crown and wet foot.
+        const int upperControl = 1, lowerControl = 5;
+        var indices = new System.Collections.Generic.List<int>(36);
+        int rimStart = 1 + spokes;
+        for (int i = 0; i < spokes; i++)
+        {
+            int j = (i + 1) % spokes;
+            int a = rimStart + i, b = rimStart + j;
+            if (i is upperControl or lowerControl) indices.AddRange([0, i + 1, b, i + 1, a, b]);
+            else if (j is upperControl or lowerControl) indices.AddRange([0, a, j + 1, j + 1, a, b]);
+            else indices.AddRange([0, a, b]);
+        }
+        return indices.ToArray();
     }
 
     internal ShaderMaterial BindOffscreen()
