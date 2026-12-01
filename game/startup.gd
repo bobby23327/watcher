@@ -6,6 +6,7 @@ const OFFSHORE_SWELL_REPLAY_ARGUMENT := "offshore-swell-replay"
 const OFFSHORE_SWELL_REPLAY_SCENE := "res://tests/offshore_swell_replay.tscn"
 const PATROL_SCENE := "res://game/main.tscn"
 const OPENING_ASSETS := "res://game/opening_assets.tscn"
+const OPENING_AUDIT_ARGUMENT := "--watch-opening-audit"
 
 @export_file("*.tscn") var patrol_scene: String
 @onready var opening_cover: CanvasLayer = $OpeningCover
@@ -14,6 +15,7 @@ const OPENING_ASSETS := "res://game/opening_assets.tscn"
 var progress: Array = []
 var preparing := false
 var loading_path: String
+var opening_audit := false
 
 func _ready() -> void:
 	var arguments := OS.get_cmdline_user_args()
@@ -21,6 +23,10 @@ func _ready() -> void:
 		patrol_scene = OFFSHORE_SWELL_REPLAY_SCENE
 	elif arguments.has(VOYAGE_REPLAY_ARGUMENT):
 		patrol_scene = VOYAGE_REPLAY_SCENE
+	opening_audit = patrol_scene == PATROL_SCENE and arguments.has(OPENING_AUDIT_ARGUMENT)
+	if opening_audit:
+		var probe := (load("res://tests/StartupTimingProbe.gd") as GDScript).new() as Node
+		get_tree().root.add_child.call_deferred(probe)
 	# Use one resource load so shared material and shader dependencies load once.
 	loading_path = OPENING_ASSETS if patrol_scene == PATROL_SCENE else patrol_scene
 	var error := ResourceLoader.load_threaded_request(loading_path, "PackedScene")
@@ -53,6 +59,8 @@ func open_patrol(scene: PackedScene) -> Error:
 	var patrol := (assets.get_resource(&"Patrol") as PackedScene).instantiate()
 	patrol.add_child(assets)
 	patrol.set("StreamStationRegions", true)
+	if opening_audit:
+		patrol.set("SuspendOnFocusLoss", false)
 	status_label.text = "正在准备灯塔画面…"
 	opening_cover.reparent(patrol)
 	var error := get_tree().change_scene_to_node(patrol)

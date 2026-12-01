@@ -19,10 +19,12 @@ internal sealed class AerialPerspectiveGpu
     private readonly record struct Attachments(Rid Color, Rid Depth, Rid Black, Rid White, Rid Aerial);
     private readonly record struct Pass(Attachments Target, Rid Bindings, Rid Framebuffer, Rid Pipeline);
 
-    internal AerialPerspectiveGpu(string vertex, string fragment, bool msaa)
+    internal AerialPerspectiveGpu(RDShaderFile program, bool msaa)
     {
         _msaa = msaa;
-        _shader = Compile(vertex, fragment);
+        using var bytecode = program.GetSpirV(msaa ? "msaa" : "plain")
+            ?? throw new InvalidOperationException("Missing aerial perspective shader variant.");
+        _shader = Require(_device.ShaderCreateFromSpirV(bytecode), "shader");
         _camera = Require(_device.UniformBufferCreate(CameraFloats * sizeof(float)), "camera buffer");
         using var sampler = new RDSamplerState { MinFilter = RenderingDevice.SamplerFilter.Linear,
             MagFilter = RenderingDevice.SamplerFilter.Linear, RepeatU = RenderingDevice.SamplerRepeatMode.ClampToEdge,
@@ -47,20 +49,6 @@ internal sealed class AerialPerspectiveGpu
         DrawPass(pass);
         if (_msaa && resolveColor)
             Check(_device.TextureResolveMultisample(target.Color, buffers.GetColorLayer(view, false)), "color resolve");
-    }
-
-    private Rid Compile(string vertex, string fragment)
-    {
-        const string version = "#version 450\n";
-        string variant = _msaa ? "#define ATM_OPAQUE_MSAA\n" : "";
-        using var source = new RDShaderSource { SourceVertex = version + vertex, SourceFragment = version + variant + fragment };
-        using var bytecode = _device.ShaderCompileSpirVFromSource(source);
-        foreach (var stage in new[] { RenderingDevice.ShaderStage.Vertex, RenderingDevice.ShaderStage.Fragment })
-        {
-            string error = bytecode.GetStageCompileError(stage);
-            if (!string.IsNullOrEmpty(error)) throw new InvalidOperationException($"Opaque aerial perspective {stage}: {error}");
-        }
-        return Require(_device.ShaderCreateFromSpirV(bytecode), "shader");
     }
 
     private void UploadCamera(RenderSceneData scene, uint view, in MaritimeAerialPerspective.Frame frame)

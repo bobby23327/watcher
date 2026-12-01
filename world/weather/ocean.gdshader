@@ -950,22 +950,25 @@ float shade_voyage_depth(vec3 ray, vec3 macro_normal, float view_range, float ma
 	return fresh;
 }
 
-void blend_voyage_distance_lod(vec3 ray, vec3 macro_normal, float view_range, float macro_variance, float film,
-		mat2 gradient, mat3 world_to_view, float far_weight, float capillary_gain, vec3 transmission_tint,
+struct VoyageDepthFace {
+	vec3 normal;
+	vec3 pigment;
+	vec3 emission;
+	float roughness;
+	float foam_core;
+};
+
+void blend_voyage_distance_lod(VoyageDepthFace far, float film, float far_weight,
 		inout vec3 normal, inout vec3 pigment, inout vec3 emission, inout float roughness, inout float metallic,
 		inout float alpha, inout vec2 foam_light, inout float surface_coverage) {
-	vec3 far_normal, far_pigment, far_emission;
-	float far_roughness;
-	float far_core = shade_voyage_depth(ray, macro_normal, view_range, macro_variance, film, gradient, world_to_view, capillary_gain, transmission_tint,
-			far_normal, far_pigment, far_emission, far_roughness);
-	normal = normalize(mix(normal, far_normal, far_weight));
-	pigment = mix(pigment, far_pigment, far_weight);
-	emission = mix(emission, far_emission, far_weight);
-	roughness = mix(roughness, far_roughness, far_weight);
+	normal = normalize(mix(normal, far.normal, far_weight));
+	pigment = mix(pigment, far.pigment, far_weight);
+	emission = mix(emission, far.emission, far_weight);
+	roughness = mix(roughness, far.roughness, far_weight);
 	metallic *= 1.0 - far_weight;
 	alpha = mix(alpha, 1.0, far_weight);
-	foam_light = mix(foam_light, vec2(far_core, 0.0), far_weight);
-	surface_coverage = mix(surface_coverage, max(far_core, film), far_weight);
+	foam_light = mix(foam_light, vec2(far.foam_core, 0.0), far_weight);
+	surface_coverage = mix(surface_coverage, max(far.foam_core, film), far_weight);
 }
 
 mat2 ocean_projected_footprint(vec3 view_position, mat3 view_to_coast, mat4 projection, vec2 viewport) {
@@ -1115,8 +1118,15 @@ void fragment() {
 	sea_wall_skylight = wall_sky_transmission(world_surface.xz * 0.001);
 	vec3 voyage_normal = far_weight > 0.0 ? normalize(model * sea_slope_vector(surface_gradient + offshore_face.xy)) : geometric_normal;
 	mat2 foam_grad = mat2(mix(parcel_dx, offshore_grad[0], optical_weight), mix(parcel_dy, offshore_grad[1], optical_weight));
+	bool macro_surface = hill_macro_only() || hill_analysis;
+	VoyageDepthFace deep;
+	// Keeping one call site avoids compiling the same deep-water shading into both LOD branches.
+	if (!macro_surface && far_weight > 0.0) {
+		deep.foam_core = shade_voyage_depth(sightline, voyage_normal, view_range, macro_variance, offshore_film_coverage,
+				foam_grad, mat3(VIEW_MATRIX), capillary_gain, transmission_tint, deep.normal, deep.pigment, deep.emission, deep.roughness);
+	}
 	float surface_coverage;
-	if (hill_macro_only() || hill_analysis) {
+	if (macro_surface) {
 		vec3 sky = voyage_deep_sky(reflect(sightline, geometric_normal), CAMERA_POSITION_WORLD, 0.13);
 		vec3 deep = transmission_tint * hill_water_tint() * sea_volume_source(sea_water_medium(squall, 0.0), -sightline, water_sky_fill(), sea_sun_visibility);
 		EMISSION = hill_analysis ? hill_analysis_color() : mix(deep, sky, sea_rough_fresnel(dot(geometric_normal, -sightline), 0.13, 1.0));
@@ -1129,10 +1139,12 @@ void fragment() {
 		sea_foam_light = vec2(0.0);
 		surface_coverage = 0.0;
 	} else if (far_weight >= 1.0) {
-		float deep_core = shade_voyage_depth(sightline, voyage_normal, view_range, macro_variance, offshore_film_coverage,
-				foam_grad, mat3(VIEW_MATRIX), capillary_gain, transmission_tint, NORMAL, ALBEDO, EMISSION, ROUGHNESS);
-		sea_foam_light = vec2(deep_core, 0.0);
-		surface_coverage = max(deep_core, offshore_film_coverage);
+		NORMAL = deep.normal;
+		ALBEDO = deep.pigment;
+		EMISSION = deep.emission;
+		ROUGHNESS = deep.roughness;
+		sea_foam_light = vec2(deep.foam_core, 0.0);
+		surface_coverage = max(deep.foam_core, offshore_film_coverage);
 		METALLIC = 0.0;
 		SPECULAR = sqrt(SEA_NORMAL_INCIDENCE_REFLECTANCE / 0.16);
 		ALPHA = 1.0;
@@ -1187,8 +1199,8 @@ void fragment() {
 			ALPHA = shore.edge.opacity;
 		}
 		if (far_weight > 0.0) {
-			blend_voyage_distance_lod(sightline, voyage_normal, view_range, macro_variance, offshore_film_coverage, foam_grad, mat3(VIEW_MATRIX), far_weight, capillary_gain,
-					transmission_tint, NORMAL, ALBEDO, EMISSION, ROUGHNESS, METALLIC, ALPHA, sea_foam_light, surface_coverage);
+			blend_voyage_distance_lod(deep, offshore_film_coverage, far_weight,
+					NORMAL, ALBEDO, EMISSION, ROUGHNESS, METALLIC, ALPHA, sea_foam_light, surface_coverage);
 		}
 		apply_pool_cover(connected, ALBEDO, EMISSION, SPECULAR, ALPHA);
 	}

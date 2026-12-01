@@ -34,7 +34,7 @@
 
 | 排查范围 | 当前工具和证据 |
 | --- | --- |
-| 启动画面、资源装配和首次绘制 | [StartupTiming.gd](../../tests/StartupTiming.gd) 测正式玩家入口。用 `-- --render-stages` 记录各合成阶段、交出首帧后的两次绘制间隔及管线计数。[启动编译优化与复测](../tasks/startup-shader-compilation-2026-11-28.md) |
+| 启动画面、资源装配和首次绘制 | [StartupTiming.gd](../../tests/StartupTiming.gd) 测工作区，Windows Release 用 [`--watch-opening-audit`](#release-正式开场)。两者都从正式玩家入口测到实际走动，可追加合成阶段和灯塔机位检查。[启动编译优化与复测](../tasks/startup-shader-compilation-2026-11-28.md) |
 | 开场实际可操作和出生岛流送 | [StartupControlTiming.cs](../../tests/StartupControlTiming.cs) 在港湾完成绘制后发送移动和登船输入。用 `-- --idle-harbour` 验证停留港内时的输入和帧间隔。用 `-- --stream-check` 测请求远区时的接入。[港湾开场复测](../tasks/harbour-first-startup-2026-11-28.md) |
 | 海上读档到油门响应 | [WatchOffshoreResumeTest.cs](../../tests/WatchOffshoreResumeTest.cs) 经正式入口恢复外海驾驶存档，记录落位、首次提交、首个可操作画面和实际 W 油门响应。用 `-- --render-stages --observe-stream` 查看首帧渲染阶段和随后十秒的分批流送，`--quay` 用相同画质采港湾对照。[海上读档实测](../tasks/open-water-startup-2026-11-28.md) |
 | 常态走路、静海、暴雨整帧与尾部 | [PatrolFrameAudit.gd](../../tests/PatrolFrameAudit.gd) 保存帧和事件；用 [measure_patrol_pair.ps1](../../tools/measure_patrol_pair.ps1) 做 A1/B1/B2/A2 对照，或用 [compare_patrol_frames.ps1](../../tools/compare_patrol_frames.ps1) 重算样本。[帧时审计](../tasks/performance-audit-2026-11-25.md) · [1× 行走尾部](../tasks/walk-tail-summary-2026-11-25.md) |
@@ -55,6 +55,31 @@
 必须在开场可用的轻量设施可放入 `WatchStation/Resident`。现有区块如果需要整块常驻，可将场景里的 `instance_placeholder` 换为普通的 `instance`，保持挂载路径与类型；装配时会直接登记，附近区块仍各自流送。常驻航标依照恢复的岛时与环境秒发布远光、雾光和海面光信号，灯室接入时沿用同一份光学状态与旋转相位。[站点场景](../../world/watch_station.tscn) · [海上读档回归](../../tests/WatchOffshoreResumeTest.cs)
 
 门廊、窗框、方位标牌和室内饰面随塔区装配。声镜盐霜等其他细节继续走队列。镜头 96 米内的模型优先，游玩 5 秒后也可读取远处模型，每帧至多挂入一个。直接启动巡视场景和站点夹具会一次装配完整站点，以便用固定机位回归。[细节模型](../../world/StationDetailModel.cs) · [细节队列](../../world/StationDetailStreaming.cs)
+
+### Release 正式开场
+
+Windows Voyage 的正式发布包用 D3D12 图形导出。Shader Baker 把着色器编译到 DXIL 并写入 PCK。`--headless` 导出可用于打包检查，只有图形导出会执行 Shader Baker。驱动仍在玩家机器上创建实际绘制管线。[Godot Shader Baker](https://docs.godotengine.org/en/4.7/tutorials/performance/pipeline_compilations.html#shader-baker)
+
+```powershell
+New-Item -ItemType Directory -Force .godot/voyage-export | Out-Null
+& .\tools\godot.ps1 --rendering-driver d3d12 --export-release 'Windows Voyage' .godot/voyage-export/watcher.exe
+```
+
+从发行包目录运行以下命令。每个版本第一次使用独立的 `APPDATA` 和 `LOCALAPPDATA`，重启时复用同一目录。保留系统驱动缓存并记录显卡、驱动版本及同时运行的图形工作负载。`playable_ms` 取首张玩家画面后，输入实际使角色在地面移动的时刻。`exterior_draw_ms` 覆盖塔外和门廊反射首帧，`playable_longest_draw_gap_ms` 覆盖输入响应及随后的灯塔和湿水洼机位。水洼机位验证 256 × 256 实时镜面。[Release 计时探针](../../tests/StartupTimingProbe.gd)
+
+追加 `--observe-harbour` 可在首次查看灯塔和水洼前，让真实玩家视角连续绘制 15 秒并记录最长帧间隔和新增即时绘制管线数。
+
+```powershell
+& .\watcher.exe --rendering-driver d3d12 --resolution 1280x720 --audio-driver Dummy --disable-vsync --log-file watch-opening.log -- --watch-opening-audit --render-stages --check-control --first-lighthouse-looks | Out-Null
+```
+
+Shader Baker 扫描导出资源。WATCH 正式开场还会生成一些运行时材质变体。先从一个全新的隔离用户目录运行同一 Release 的开场审计，再用该轮的 `shader_cache` 生成补齐缓存的发行包。工具保留源包所有资源，写入匹配的 D3D12 中间着色器，并输出到新目录。用另一个新用户目录验证补齐后的包。[缓存打包工具](../../tools/bundle_opening_shader_cache.ps1)
+
+```powershell
+& .\tools\bundle_opening_shader_cache.ps1 -ReleaseDirectory .godot/voyage-export `
+    -ShaderCacheDirectory .godot/watch-opening-profile/Roaming/Godot/app_userdata/watcher/shader_cache `
+    -OutputDirectory .godot/voyage-export-ready
+```
 
 ### 复测必记口径
 

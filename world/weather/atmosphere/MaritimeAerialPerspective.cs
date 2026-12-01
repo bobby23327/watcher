@@ -8,8 +8,7 @@ internal partial class MaritimeAerialPerspective : CompositorEffect
         float NativeFogLength, float BackgroundEnergy, float Skylight, bool Physical, Visibility Weather);
     internal readonly record struct Visibility(Vector4 Profile, float SeaLevelKm, Vector4 Front);
 
-    private const string Atmosphere = "res://world/weather/atmosphere/";
-    private const string VertexPath = "res://world/weather/cloud_rendering/cloud_resolve_vertex.gdshaderinc";
+    internal const string ShaderPath = "res://world/weather/atmosphere/opaque_aerial.glsl";
     private static readonly StringName SkyBuffers = "sky_buffers";
     private static readonly StringName FogBlack = "half_texture";
     private static readonly StringName FogWhite = "quarter_texture";
@@ -18,7 +17,8 @@ internal partial class MaritimeAerialPerspective : CompositorEffect
     private static readonly StringName CloudWallFront = "cloud_wall_front";
     private readonly object _frameLock = new();
     private readonly AerialPerspectiveGpu[] _gpu = new AerialPerspectiveGpu[2];
-    private readonly string _vertexSource, _fragmentSource;
+    private readonly RDShaderFile _shader = GD.Load<RDShaderFile>(ShaderPath)
+        ?? throw new InvalidOperationException($"Missing shader {ShaderPath}.");
     private readonly bool _resolveWithClouds;
     private Frame _frame;
 
@@ -30,11 +30,6 @@ internal partial class MaritimeAerialPerspective : CompositorEffect
         AccessResolvedDepth = true;
         AccessResolvedColor = !resolveWithClouds;
         _resolveWithClouds = resolveWithClouds;
-        _vertexSource = Read(VertexPath);
-        _fragmentSource = Read(Atmosphere + "opaque_aerial.gdshaderinc")
-            .Replace(Include("optics"), Read(Atmosphere + "optics.gdshaderinc"), StringComparison.Ordinal)
-            .Replace(Include("aerial_sampling"), Read(Atmosphere + "aerial_sampling.gdshaderinc"), StringComparison.Ordinal)
-            .Replace(Include("maritime_visibility_math"), Read(Atmosphere + "maritime_visibility_math.gdshaderinc"), StringComparison.Ordinal);
     }
 
     internal void Publish(Godot.Environment environment, ShaderMaterial sky, bool active, float skylight = 1f) =>
@@ -133,7 +128,7 @@ internal partial class MaritimeAerialPerspective : CompositorEffect
         using var scene = data.GetRenderSceneData();
         bool msaa = buffers.GetMsaa3D() != RenderingServer.ViewportMsaa.Disabled;
         int index = msaa ? 1 : 0;
-        var renderer = _gpu[index] ??= new AerialPerspectiveGpu(_vertexSource, _fragmentSource, msaa);
+        var renderer = _gpu[index] ??= new AerialPerspectiveGpu(_shader, msaa);
         for (uint view = 0; view < buffers.GetViewCount(); view++)
             renderer.Draw(buffers, scene, view, frame, Probe(buffers, FogBlack, view), Probe(buffers, FogWhite, view),
                 resolveColor: !_resolveWithClouds);
@@ -152,8 +147,4 @@ internal partial class MaritimeAerialPerspective : CompositorEffect
     private static Rid Probe(RenderSceneBuffersRD buffers, StringName channel, uint view) =>
         buffers.GetTextureSlice(SkyBuffers, channel, view, 0, 1, 1);
 
-    private static string Read(string path) =>
-        (GD.Load<ShaderInclude>(path) ?? throw new InvalidOperationException($"Missing shader source {path}.")).Code;
-
-    private static string Include(string file) => $"#include \"{Atmosphere}{file}.gdshaderinc\"";
 }

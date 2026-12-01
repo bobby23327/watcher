@@ -5,13 +5,12 @@ using System.Runtime.InteropServices;
 
 internal partial class SolarContactShadows : CompositorEffect
 {
-    private const string RayShader = "res://world/lighting/solar_contact_shadow.gdshaderinc";
-    private const string VertexShader = "res://world/weather/cloud_rendering/cloud_resolve_vertex.gdshaderinc";
+    internal const string ShaderPath = "res://world/lighting/solar_contact_shadow.glsl";
     private const int CameraFloats = 36;
     private readonly ContactPass[] _passes = new ContactPass[2];
     private readonly object _frameLock = new();
-    private readonly string _fragment = LoadSource(RayShader);
-    private readonly string _vertex = LoadSource(VertexShader);
+    private readonly RDShaderFile _shader = GD.Load<RDShaderFile>(ShaderPath)
+        ?? throw new InvalidOperationException($"Missing shader {ShaderPath}.");
     private Rid _environment;
     private Vector4 _sun;
 
@@ -22,9 +21,6 @@ internal partial class SolarContactShadows : CompositorEffect
         AccessResolvedColor = true;
         AccessResolvedDepth = true;
     }
-
-    private static string LoadSource(string path) => (GD.Load<ShaderInclude>(path)
-        ?? throw new InvalidOperationException($"Cannot load solar contact shader source {path}.")).Code;
 
     internal void Publish(Rid environment, Vector3 toSun, float strength)
     {
@@ -46,7 +42,7 @@ internal partial class SolarContactShadows : CompositorEffect
         using var buffers = (RenderSceneBuffersRD)data.GetRenderSceneBuffers();
         using var camera = data.GetRenderSceneData();
         bool msaa = buffers.GetMsaa3D() != RenderingServer.ViewportMsaa.Disabled;
-        var pass = _passes[msaa ? 1 : 0] ??= new(_vertex, _fragment, msaa);
+        var pass = _passes[msaa ? 1 : 0] ??= new(_shader, msaa);
         for (uint view = 0; view < buffers.GetViewCount(); view++)
             DrawView(pass, buffers, camera, sun, view, msaa);
     }
@@ -96,28 +92,15 @@ internal partial class SolarContactShadows : CompositorEffect
         private readonly Rid _shader, _uniforms, _sampler;
         private readonly bool _msaa;
 
-        internal ContactPass(string vertex, string fragment, bool msaa)
+        internal ContactPass(RDShaderFile program, bool msaa)
         {
             _msaa = msaa;
-            _shader = Compile(vertex, fragment);
+            using var bytecode = program.GetSpirV(msaa ? "msaa" : "plain")
+                ?? throw new InvalidOperationException("Missing solar contact shader variant.");
+            _shader = Require(_device.ShaderCreateFromSpirV(bytecode), "shader");
             _uniforms = Require(_device.UniformBufferCreate(CameraFloats * sizeof(float)), "camera buffer");
             using var sampler = new RDSamplerState();
             _sampler = Require(_device.SamplerCreate(sampler), "depth sampler");
-        }
-
-        private Rid Compile(string vertex, string fragment)
-        {
-            const string version = "#version 450\n";
-            string define = _msaa ? "#define CONTACT_MSAA\n" : "";
-            using var source = new RDShaderSource { SourceVertex = version + vertex,
-                SourceFragment = version + define + fragment };
-            using var bytecode = _device.ShaderCompileSpirVFromSource(source);
-            foreach (var stage in new[] { RenderingDevice.ShaderStage.Vertex, RenderingDevice.ShaderStage.Fragment })
-            {
-                string error = bytecode.GetStageCompileError(stage);
-                if (!string.IsNullOrEmpty(error)) throw new InvalidOperationException(error);
-            }
-            return Require(_device.ShaderCreateFromSpirV(bytecode), "shader");
         }
 
         internal void Draw(Rid target, Rid sceneDepth, Rid resolved, ReadOnlySpan<float> constants)

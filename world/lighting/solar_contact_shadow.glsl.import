@@ -1,0 +1,13 @@
+[remap]
+
+importer="glsl"
+type="RDShaderFile"
+uid="uid://dhmffbir1ip8f"
+path="res://.godot/imported/solar_contact_shadow.glsl-07944b8dc88b4a2eb06072bc721b4660.res"
+
+[deps]
+
+source_file="res://world/lighting/solar_contact_shadow.glsl"
+dest_files=["res://.godot/imported/solar_contact_shadow.glsl-07944b8dc88b4a2eb06072bc721b4660.res"]
+
+[params]

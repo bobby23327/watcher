@@ -12,6 +12,8 @@
 [ext_resource type="PackedScene" path="res://game/voyage/boat/survey_boat.tscn" id="boat"]
 [ext_resource type="Resource" path="res://world/voyage/north_reach.tres" id="chart"]
 [ext_resource type="RDShaderFile" path="res://world/weather/cloud_rendering/cloud_programs.res" id="clouds"]
+[ext_resource type="RDShaderFile" path="res://world/weather/atmosphere/opaque_aerial.glsl" id="aerial"]
+[ext_resource type="RDShaderFile" path="res://world/lighting/solar_contact_shadow.glsl" id="contact_shadows"]
 
 [node name="OpeningAssets" type="ResourcePreloader"]
-resources = [PackedStringArray("Patrol", "Tower", "Quarters", "Instruments", "StudyWindow", "ServiceWindows", "Porch", "Compass", "DeckFinishes", "Boat", "Chart", "Clouds"), [ExtResource("patrol"), ExtResource("tower"), ExtResource("quarters"), ExtResource("instruments"), ExtResource("study_window"), ExtResource("service_windows"), ExtResource("porch"), ExtResource("compass"), ExtResource("deck_finishes"), ExtResource("boat"), ExtResource("chart"), ExtResource("clouds")]]
+resources = [PackedStringArray("Patrol", "Tower", "Quarters", "Instruments", "StudyWindow", "ServiceWindows", "Porch", "Compass", "DeckFinishes", "Boat", "Chart", "Clouds", "Aerial", "ContactShadows"), [ExtResource("patrol"), ExtResource("tower"), ExtResource("quarters"), ExtResource("instruments"), ExtResource("study_window"), ExtResource("service_windows"), ExtResource("porch"), ExtResource("compass"), ExtResource("deck_finishes"), ExtResource("boat"), ExtResource("chart"), ExtResource("clouds"), ExtResource("aerial"), ExtResource("contact_shadows")]]

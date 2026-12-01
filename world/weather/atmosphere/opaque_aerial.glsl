@@ -1,3 +1,15 @@
+#[versions]
+plain = "";
+msaa = "#define ATM_OPAQUE_MSAA";
+
+#[vertex]
+#version 450
+#include "res://world/weather/cloud_rendering/cloud_resolve_vertex.gdshaderinc"
+
+#[fragment]
+#version 450
+VERSION_DEFINES
+
 layout(std140, set=0, binding=0) uniform AtmosphereCamera {
 	mat4 view_from_clip;
 	mat4 world_from_view;
