@@ -33,6 +33,7 @@
 occluder = ExtResource("rock_occluder")
 
 [node name="CliffShadows" type="MeshInstance3D" parent="."]
+layers = 256
 cast_shadow = 3
 mesh = ExtResource("rock_shadows")
 

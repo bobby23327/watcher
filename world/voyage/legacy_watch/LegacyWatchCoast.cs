@@ -48,8 +48,6 @@ public partial class LegacyWatchCoast : Node3D, IVoyageBatchedScene
         if (Soundings == null || Soundings.GetSize() != SurveySize || Soundings.GetFormat() != Image.Format.Rgbah)
             throw new InvalidOperationException("The original watch needs its 320 by 320 RGBAh survey.");
         var terrain = GetNode<Node3D>("BasaltIsland");
-        terrain.GetNode<MeshInstance3D>("CliffShadows").Layers = CliffShadowLayer;
-        terrain.GetNode<MeshInstance3D>("Satellite/CliffShadows").Layers = CliffShadowLayer;
         LoadStoneMaterials(terrain, ImageTexture.CreateFromImage(Soundings));
         LoadSedimentMaterial(terrain.GetNode<MeshInstance3D>("Littoral/ContinentalShelf"));
         LimitChainDetail(terrain.GetNode<Node3D>("ServiceRoutes"));

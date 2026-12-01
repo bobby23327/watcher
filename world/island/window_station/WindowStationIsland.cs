@@ -30,6 +30,8 @@ public partial class WindowStationIsland : StationIsland
         var summit = Layout["summit_route"].AsVector3Array();
         TowerPose = WindowTowerAccess.Pose(Layout["tower"].AsVector3(), summit[^1]);
         BuildGeology();
+        if (!GetNode<TerrainSkylight>("TerrainSkylight").Baking)
+            BuildRockSections();
         Structures.Call("build_watch_station", this, Layout, CliffStone, TowerPose * WindowTowerAccess.PorchLanding);
         var site = GetNode<Node3D>("StationStructures");
         site.SetMeta("lighthouse_route", WindowTowerAccess.ToLantern(summit, TowerPose));
@@ -39,7 +41,12 @@ public partial class WindowStationIsland : StationIsland
 
     public override void _Ready()
     {
-        if (GetNode<TerrainSkylight>("TerrainSkylight").Baking) return;
+        foreach (MeshInstance3D cliff in GetNode("Geology").GetChildren())
+            WindowRockSections.For(cliff)?.BindSkylight(cliff);
+    }
+
+    private void BuildRockSections()
+    {
         var geology = GetNode<Node3D>("Geology");
         var baked = RockSections.Instantiate<Node3D>();
         try
