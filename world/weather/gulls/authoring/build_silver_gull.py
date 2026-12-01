@@ -1,5 +1,6 @@
 """Build the adult silver gull in glTF metres, +Z toward the bill, +Y up."""
 from bisect import bisect_right
+from functools import partial
 from math import atan2, cos, exp, pi, sin, sqrt, tau
 from pathlib import Path
 from gull_mesh import Glb, Mesh, add, cross, dot, mix, pigment, scale, smooth, sub, unit
@@ -67,7 +68,6 @@ BODY = [(-.265,.032,.003,.004),(-.224,.032,.032,.033),(-.164,.026,.062,.051),
         (.075,.026,.082,.087),(.111,.039,.072,.079),(.146,.060,.062,.066),
         (.179,.085,.058,.062),(.210,.096,.061,.068),(.239,.096,.059,.061),
         (.262,.089,.048,.047),(.284,.077,.027,.025),(.293,.076,.011,.012)]
-RING = 40
 
 
 def torso_vertex(section,angle):
@@ -80,26 +80,26 @@ def torso_vertex(section,angle):
     return M.vertex(p,color,body_skin(*p))
 
 
-def aperture(row, side, lo, hi):
-    start,end = (32,36) if side=="R" else (24,28)
+def aperture(row, opening, lo, hi):
+    start,end = opening
     indices = [(lo,k) for k in range(start,end)] + [(j,end) for j in range(lo,hi)]
     indices += [(hi,k) for k in range(end,start,-1)] + [(j,start) for j in range(hi,lo,-1)]
     return [row[j][k] for j,k in indices]
 
 
-def torso():
-    sections=subdivide(BODY,3)
-    loops=[[torso_vertex(section,tau*i/RING) for i in range(RING)] for section in sections]
+def torso(sections, slices, build_leg):
+    openings = {"R": (8*slices//10, 9*slices//10), "L": (6*slices//10, 7*slices//10)}
+    loops=[[torso_vertex(section,tau*i/slices) for i in range(slices)] for section in sections]
     lo = min(range(len(sections)), key=lambda i:abs(sections[i][0]+.052))
     hi = min(range(len(sections)), key=lambda i:abs(sections[i][0]-.010))
     for j in range(len(loops)-1):
-        for i in range(RING):
-            if lo<=j<hi and (24<=i<28 or 32<=i<36): continue
-            n=(i+1)%RING
-            angle=tau*(i+.5)/RING
+        for i in range(slices):
+            if lo<=j<hi and any(start<=i<end for start,end in openings.values()): continue
+            n=(i+1)%slices
+            angle=tau*(i+.5)/slices
             M.quad(loops[j][i],loops[j][n],loops[j+1][n],loops[j+1][i],(cos(angle),sin(angle),0))
     for sign,side in (RIGHT,LEFT):
-        leg(aperture(loops,side,lo,hi),sign,side)
+        build_leg(aperture(loops,openings[side],lo,hi),sign,side)
     for row,out in ((loops[0],(0,0,-1)),(loops[-1],(0,0,1))):
         for i in range(1,len(row)-1): M.tri(row[0],row[i],row[i+1],out)
 
@@ -120,10 +120,10 @@ def leg_skin(y,side):
     return blend(shin,foot,smooth(.173,.202,-y))
 
 
-def leg(boundary,sign,side):
+def leg(boundary,sign,side,sections,build_foot):
     center = tuple(sum(M.positions[i][k] for i in boundary)/len(boundary) for k in range(3))
     angles = [atan2(M.positions[i][2]-center[2],M.positions[i][0]-center[0]) for i in boundary]
-    for y,x,z,rx,rz in LEG:
+    for y,x,z,rx,rz in sections:
         def make(a):
             p=(sign*x+rx*cos(a),y,z+rz*sin(a))
             base=mix(PINK,ROSE,smooth(.0,1.0,(cos(a)+1)/2)*.5)
@@ -133,7 +133,7 @@ def leg(boundary,sign,side):
         M.bridge(boundary,ring)
         boundary=ring
     for i in range(1,len(ring)-1): M.tri(ring[0],ring[i],ring[i+1],(0,-1,0))
-    foot(sign,side)
+    build_foot(sign,side)
 
 
 def tube(points,radii,colors,skin,slices=9):
@@ -150,8 +150,12 @@ def tube(points,radii,colors,skin,slices=9):
         for i in range(1,len(row)-1): M.tri(row[0],row[i],row[i+1],out)
 
 
+def foot_skin(p, side):
+    return blend("Foot_"+side,"Toes_"+side,smooth(.014,.038,p[2]))
+
+
 def foot(sign,side):
-    def skin(p): return blend("Foot_"+side,"Toes_"+side,smooth(.014,.038,p[2]))
+    skin = partial(foot_skin, side=side)
     paths=[]
     for digit,reach in ((-1,.053),(0,.072),(1,.058)):
         path=[(sign*.050+digit*x,y,z) for x,y,z in [
@@ -173,6 +177,19 @@ def foot(sign,side):
     tube(toe,[.005,.004,.0015],[PINK,ROSE,TALON],skin)
 
 
+def distant_foot(sign, side):
+    outline = [(-.010,-.205,.008),(-.034,-.212,.061),(0,-.214,.080),
+               (.034,-.212,.067),(.010,-.205,.008),(.008,-.209,-.018)]
+    center = (sign*.050,-.210,.035)
+    middle = M.vertex(center, PINK, foot_skin(center, side))
+    rim = []
+    for x,y,z in outline:
+        p = (sign*(.050+x), y, z)
+        rim.append(M.vertex(p, ROSE, foot_skin(p, side)))
+    for i in range(len(rim)):
+        M.tri(middle,rim[i],rim[(i+1)%len(rim)],(0,1,0))
+
+
 def oval(center,radii,color,joint):
     rings=[]
     for j in range(11):
@@ -191,17 +208,17 @@ def oval(center,radii,color,joint):
         rings.append(row)
 
 
-def bill():
-    profile = [(.261,.075,.031,.026,.020),(.286,.074,.030,.023,.016),(.31,.073,.025,.019,.014),
-               (.334,.071,.021,.018,.017),(.350,.069,.016,.019,.016),(.365,.063,.010,.016,.010),
-               (.375,.054,.001,.002,.002)]
-    sections = subdivide(profile, 3)
-    mandible(sections, 1, "Head")
-    mandible(sections, -1, "Jaw")
+BILL = [(.261,.075,.031,.026,.020),(.286,.074,.030,.023,.016),(.31,.073,.025,.019,.014),
+        (.334,.071,.021,.018,.017),(.350,.069,.016,.019,.016),(.365,.063,.010,.016,.010),
+        (.375,.054,.001,.002,.002)]
 
 
-def mandible(sections, facing, bone):
-    angles = sorted([pi*i/16 for i in range(17)] + [.032, pi-.032])
+def bill(sections, angles):
+    mandible(sections, angles, 1, "Head")
+    mandible(sections, angles, -1, "Jaw")
+
+
+def mandible(sections, angles, facing, bone):
     inside = pigment("694535")
     skin = {bone: 1}
     previous_arc, previous_lip = [], []
@@ -238,15 +255,16 @@ def beak_color(z, rise):
     return mix(color, pigment("81623c"), crease*.88)
 
 
-def eye(sign):
+def eye(sign, slices=40, ring_indices=range(10)):
     prev=[]
     profile=subdivide(BODY,3)
     rings=[(1.0,"d7c8a5"),(.93,"af9678"),(.86,"675843"),(.81,"a29871"),
            (.74,"ddc794"),(.55,"b8a67d"),(.49,"36312d"),(.42,"1e2021"),(.12,"23262a"),(.002,"26272b")]
-    for r,tint in rings:
+    for index in ring_indices:
+        r,tint = rings[index]
         row=[]
-        for k in range(40):
-            a=tau*k/40
+        for k in range(slices):
+            a=tau*k/slices
             z=.224+.0103*r*cos(a)
             y=.113+.0088*r*sin(a)+.0008*r*cos(a)
             _,axis,w,h=cross_section(profile,z)
@@ -263,7 +281,8 @@ def eye(sign):
 
 
 def face():
-    bill()
+    angles = sorted([pi*i/16 for i in range(17)] + [.032, pi-.032])
+    bill(subdivide(BILL, 3), angles)
     for sign,_ in (RIGHT,LEFT):
         eye(sign)
         oval((sign*.0255,.0804,.302),(.0016,.0013,.0063),pigment("947544"),"Head")
@@ -279,11 +298,11 @@ AIRFOIL=[(.0,.0),(.025,.52),(.11,.86),(.28,1.),(.49,.82),(.71,.52),(.92,.19),
          (1.,.03),(.84,-.11),(.55,-.21),(.29,-.30),(.092,-.29),(.024,-.19)]
 
 
-def wing_surface(sign,side):
+def wing_surface(sign, side, sections, airfoil):
     prev=[]
-    for x,y,lead,aft in subdivide(WING,2):
+    for x,y,lead,aft in sections:
         row=[]
-        for chord,camber in AIRFOIL:
+        for chord,camber in airfoil:
             depth=(.061-.041*smooth(.06,.75,x))
             p=(x*sign,y+depth*camber,lead+(aft-lead)*chord)
             dorsal=mix(SLATE,PEARL,.36+.32*smooth(.08,.53,x)+.15*chord)
@@ -311,16 +330,18 @@ def feather_pigment(colors, span, length, vane, mirror, layered):
     return base
 
 
-def feather(root,tip,bow,width,colors,skin,mirror=False,layer=None,pointed=False):
+def feather(root,tip,bow,width,colors,skin,mirror=False,layer=None,pointed=False,
+            length_samples=(0,.19,.40,.58,.73,.84,.91,.967,1),
+            vane_samples=(-1.,-.74,-.30,-.063,0,.058,.34,.73,1.)):
     direction=unit(sub(tip,root))
     across=unit(cross(direction,(0,1,0)))
     prev=[]
-    for t in (0,.19,.40,.58,.73,.84,.91,.967,1):
+    for t in length_samples:
         center=add(mix(root,tip,t),scale(bow,4*t*(1-t)))
         end_width=(1-smooth(.76,1,t)) if pointed else 1-.18*smooth(.80,1,t)
         radius=width*(.10+.90*smooth(0,.34,t))*max(.015,end_width)
         row=[]
-        for v in (-1.,-.74,-.30,-.063,0,.058,.34,.73,1.):
+        for v in vane_samples:
             p=add(center,scale(across,radius*v))
             if not pointed:
                 p=add(p,scale(direction,-width*.72*v*v*smooth(.76,1,t)))
@@ -340,7 +361,7 @@ def remap_x(coords,sign):
     return x*sign,y,z
 
 
-def flight_feathers(sign,side):
+def flight_feathers(sign,side,build_feather=feather):
     skin=lambda p:wing_skin(abs(p[0]),side)
     # The white secondary trailing band meets the dark hand gradually, as on an adult gull.
     for i in range(11):
@@ -349,16 +370,16 @@ def flight_feathers(sign,side):
         y=.055+.044*t
         root=(x,y,-.018+.032*t)
         tip=(x+.055+.054*t,y-.014-.012*t,-.221+.017*t)
-        feather(remap_x(root,sign),remap_x(tip,sign),(sign*.009,.006,0),.036,
-                (SLATE,PEARL,SNOW),skin,layer=.0015+i*.00017)
+        build_feather(remap_x(root,sign),remap_x(tip,sign),(sign*.009,.006,0),.036,
+                      (SLATE,PEARL,SNOW),skin,layer=.0015+i*.00017)
     for i in range(10):
         t=i/9
         root=(.406+.249*t,.098-.012*t,-.013+.026*t)
         tip=(.560+.399*t,.080-.061*t,-.224+.026*t-.009*sin(pi*t))
         start=mix(PEARL,INK,smooth(.03,.67,t))
         end=mix(PALE,SMOKE,smooth(.03,.67,t))
-        feather(remap_x(root,sign),remap_x(tip,sign),(sign*.014,.005,-.012),.032-.009*t,
-                (start,end,mix(SNOW,PALE,.4*t)),skin,mirror=i in (8,9),layer=.0016+i*.00023,pointed=True)
+        build_feather(remap_x(root,sign),remap_x(tip,sign),(sign*.014,.005,-.012),.032-.009*t,
+                      (start,end,mix(SNOW,PALE,.4*t)),skin,mirror=i in (8,9),layer=.0016+i*.00023,pointed=True)
 
 
 def coverts(sign,side):
@@ -376,13 +397,13 @@ def coverts(sign,side):
                 (shade,mix(shade,PEARL,.51),mix(shade,PALE,.58)),skin,layer=.0062+i*.00015)
 
 
-def tail():
+def tail(build_feather=feather):
     for i in range(-5,6):
         t=abs(i)/5
         root=(i*.005,.027-.003*t,-.155)
         tip=(i*.019,.017-.009*t,-.367+.041*t**1.5)
         skin=lambda p:blend("Body","Tail",smooth(.148,.209,-p[2]))
-        feather(root,tip,(i*.0006,.004,0),.0175,(SHADE,CREAM,SNOW),skin)
+        build_feather(root,tip,(i*.0006,.004,0),.0175,(SHADE,CREAM,SNOW),skin)
 
 
 def cross_section(points, x):
@@ -420,20 +441,58 @@ def folded_wing(p,sign):
     return mix(p,folded,smooth(.024,.087,span))
 
 
-def build():
-    torso()
-    face()
-    tail()
+def build_wings(build_wing):
     for sign,side in (RIGHT,LEFT):
         start=len(M.positions)
-        wing_surface(sign,side)
-        flight_feathers(sign,side)
-        coverts(sign,side)
+        build_wing(sign,side)
         for i in range(start,len(M.positions)):
             M.folded[i]=folded_wing(M.positions[i],sign)
-    target=Path(__file__).resolve().parents[1]/"art"/"silver_gull.glb"
+
+
+def full_wing(sign, side):
+    wing_surface(sign,side,subdivide(WING,2),AIRFOIL)
+    flight_feathers(sign,side)
+    coverts(sign,side)
+
+
+def distant_feather(*args, mirror=False, **kwargs):
+    # Keep samples on both sides of the white primary mirror.
+    lengths = (0,.73,.84,.91,1) if mirror else (0,1)
+    feather(*args, **kwargs, mirror=mirror, length_samples=lengths, vane_samples=(-1.,1.))
+
+
+def distant_wing(sign, side):
+    sections = [WING[i] for i in (0,1,3,4,5,7,9,11,12)]
+    airfoil = [AIRFOIL[i] for i in (0,2,4,6,7,10)]
+    wing_surface(sign,side,sections,airfoil)
+    flight_feathers(sign,side,distant_feather)
+
+
+def write(name):
+    target=Path(__file__).resolve().parents[1]/"art"/name
     Glb().write(M,target)
     print(f"{target.name}: {len(M.positions)} vertices, {len(M.indices)//3} triangles, {len(BONES)} bones")
+
+
+def build():
+    global M
+    M = Mesh(BONES)
+    torso(subdivide(BODY,3),40,partial(leg, sections=LEG, build_foot=foot))
+    face()
+    tail()
+    build_wings(full_wing)
+    write("silver_gull.glb")
+
+    M = Mesh(BONES)
+    body_sections = [BODY[i] for i in (0,1,2,3,4,5,6,7,8,9,10,12,14)]
+    leg_sections = [LEG[i] for i in (0,2,4,6,8,11)]
+    torso(body_sections,10,partial(leg, sections=leg_sections, build_foot=distant_foot))
+    bill([BILL[i] for i in (0,3,6)],(0,pi/2,pi))
+    for sign,_ in (RIGHT,LEFT):
+        eye(sign,6,(0,9))
+    tail(partial(feather, length_samples=(0,.65,1), vane_samples=(-1.,0.,1.)))
+    build_wings(distant_wing)
+    write("silver_gull_distant.glb")
 
 
 if __name__=="__main__":

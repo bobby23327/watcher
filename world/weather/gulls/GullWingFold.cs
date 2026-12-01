@@ -27,18 +27,33 @@ internal partial class GullWingFold : Node
         }
     }
 
-    internal static void Install(AnimationPlayer player, Skeleton3D skeleton, MeshInstance3D mesh)
+    internal void UseMesh(Mesh geometry)
     {
-        int shape = mesh.FindBlendShapeByName(ShapeName);
-        if (shape < 0) throw new InvalidOperationException("The gull mesh has no FoldedWing shape.");
+        _mesh.Mesh = geometry;
+        _shape = FindShape(_mesh);
+        _mesh.SetBlendShapeValue(_shape, _weight);
+    }
+
+    internal static GullWingFold Install(AnimationPlayer player, Skeleton3D skeleton, MeshInstance3D mesh)
+    {
+        int shape = FindShape(mesh);
         var library = player.GetAnimationLibrary(LibraryName)
             ?? throw new InvalidOperationException("The gull player has no authored animation library.");
         var runtime = RuntimeLibraries.GetValue(library, CreateRuntimeLibrary);
-        skeleton.AddChild(new GullWingFold { Name = ProxyName, _mesh = mesh, _shape = shape,
-            _weight = mesh.GetBlendShapeValue(shape) });
+        var proxy = new GullWingFold { Name = ProxyName, _mesh = mesh, _shape = shape,
+            _weight = mesh.GetBlendShapeValue(shape) };
+        skeleton.AddChild(proxy);
         player.RemoveAnimationLibrary(LibraryName);
         if (player.AddAnimationLibrary(LibraryName, runtime) != Error.Ok)
             throw new InvalidOperationException("Cannot bind the gull runtime animation library.");
+        return proxy;
+    }
+
+    private static int FindShape(MeshInstance3D mesh)
+    {
+        int shape = mesh.FindBlendShapeByName(ShapeName);
+        if (shape < 0) throw new InvalidOperationException("The gull mesh has no FoldedWing shape.");
+        return shape;
     }
 
     private static AnimationLibrary CreateRuntimeLibrary(AnimationLibrary authored)

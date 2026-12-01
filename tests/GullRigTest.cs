@@ -3,6 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
+using Watcher.Domain.Environment;
 
 public partial class GullRigTest : AsyncSceneTest
 {
@@ -25,7 +26,20 @@ public partial class GullRigTest : AsyncSceneTest
 
     protected override async Task RunTest()
     {
-        var model = GD.Load<PackedScene>(ModelPath).Instantiate<Node3D>();
+        var detailedSkin = ValidateRig(ModelPath);
+        var distantSkin = ValidateRig(GullModel.DistantModelPath);
+        VerifyGeometryBindings(detailedSkin, distantSkin);
+        CheckGeometrySwitch();
+        await ToSignal(this, SignalName.ProcessFrame);
+        GD.Print($"Gull skeletal clips, leg-to-palm continuity and geometry switching passed; maximum foot height error {_maxSupportError * 1000:F1} mm.");
+        Quit();
+    }
+
+    private Skin ValidateRig(string path)
+    {
+        _vertices.Clear();
+        _triangles.Clear();
+        var model = GD.Load<PackedScene>(path).Instantiate<Node3D>();
         Root.AddChild(model);
         _skeleton = model.FindChildren("*", "Skeleton3D", true, false).OfType<Skeleton3D>().Single();
         _wingMesh = _skeleton.GetNode<MeshInstance3D>("SilverGull");
@@ -41,9 +55,52 @@ public partial class GullRigTest : AsyncSceneTest
         foreach (string clip in new[] { "perch", "turn", "takeoff", "flap", "glide", "land", "settle" })
             VerifyClip(clip);
         model.QueueFree();
-        await ToSignal(this, SignalName.ProcessFrame);
-        GD.Print($"Gull skeletal clips and leg-to-palm surface continuity passed; maximum foot height error {_maxSupportError * 1000:F1} mm.");
-        Quit();
+        return _wingMesh.Skin;
+    }
+
+    private static void VerifyGeometryBindings(Skin detailed, Skin distant)
+    {
+        if (detailed.GetBindCount() != distant.GetBindCount())
+            throw new InvalidOperationException("Gull meshes have different skin bind counts.");
+        for (int i = 0; i < detailed.GetBindCount(); i++)
+            if (detailed.GetBindName(i) != distant.GetBindName(i) || detailed.GetBindPose(i) != distant.GetBindPose(i))
+                throw new InvalidOperationException($"Gull meshes disagree on skin bind {i}.");
+    }
+
+    private void CheckGeometrySwitch()
+    {
+        var flock = new Node3D();
+        var camera = new Camera3D { Fov = 74 };
+        Root.AddChild(flock);
+        Root.AddChild(camera);
+        var model = new GullModel(flock, 0);
+        var instance = flock.GetNode<MeshInstance3D>("Gull00/Plumage/Skeleton3D/SilverGull");
+        var original = instance.Mesh;
+        var skin = instance.Skin;
+        int foldShape = instance.FindBlendShapeByName("FoldedWing");
+        var motion = new GullFlightCycle(model.Profile);
+        motion.Advance(GullClip.Perch, 0);
+        PresentPaused(model, motion, camera, 10);
+        float weight = instance.GetBlendShapeValue(foldShape);
+        if (weight <= 0.95f) throw new InvalidOperationException($"Expected tucked wings at rest, found {weight}.");
+        PresentPaused(model, motion, camera, 100);
+        var distant = instance.Mesh;
+        if (distant == original || instance.Skin != skin || instance.GetBlendShapeValue(foldShape) != weight)
+            throw new InvalidOperationException("Distant geometry did not keep the folded wing and skin.");
+        PresentPaused(model, motion, camera, 48);
+        if (instance.Mesh != distant) throw new InvalidOperationException("Gull geometry switched within its hysteresis band.");
+        camera.Fov = 12;
+        PresentPaused(model, motion, camera, 100);
+        if (instance.Mesh != original || instance.GetBlendShapeValue(foldShape) != weight)
+            throw new InvalidOperationException("Magnifying the gull did not restore the detailed folded wing.");
+        flock.QueueFree();
+        camera.QueueFree();
+    }
+
+    private static void PresentPaused(GullModel model, GullFlightCycle motion, Camera3D camera, float distance)
+    {
+        camera.Position = new(0, 0, distance);
+        model.Present(motion, Transform3D.Identity, 0, true, Vector3.Zero, GullView.FromCamera(camera), 0, default, false);
     }
 
     private void ReadMesh(MeshInstance3D instance)
