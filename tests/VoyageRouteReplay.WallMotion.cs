@@ -99,7 +99,7 @@ public partial class VoyageRouteReplay
     private void SaveMotionFrame(string path)
     {
         using var frame = SdrReferenceCapture.Read(Root);
-        if (frame.GetSize() != BudgetReplaySize || !_game.Paint.PaintEnabled)
+        if (frame.GetSize() != ReplayTargetSize || !_game.Paint.PaintEnabled)
             throw new InvalidOperationException("The motion capture needs the native 1080p painted patrol view.");
         frame.Resize(768, 432, Image.Interpolation.Lanczos);
         if (frame.SavePng(path) != Error.Ok) throw new IOException($"Cannot save wall motion frame at {path}.");

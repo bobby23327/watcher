@@ -111,7 +111,7 @@ public partial class VoyageRouteReplay
         var center = (Vector2I)_wallCamera.UnprojectPosition(beamPoint).Round();
         var size = new Vector2I(192, 72);
         var region = new Rect2I(center - size / 2, size);
-        if (_wallCamera.IsPositionBehind(beamPoint) || !new Rect2I(Vector2I.Zero, BudgetReplaySize).Encloses(region))
+        if (_wallCamera.IsPositionBehind(beamPoint) || !new Rect2I(Vector2I.Zero, ReplayTargetSize).Encloses(region))
             throw new InvalidOperationException($"Airborne searchlight sample is not visible at {center}.");
         return region;
     }

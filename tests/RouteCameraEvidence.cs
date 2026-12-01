@@ -33,7 +33,7 @@ internal sealed class RouteCameraEvidence : IDisposable
         RenderingServer.ViewportSetMeasureRenderTime(_viewRid, true);
         _folder = Directory.CreateDirectory(folder).FullName;
         _samples = new StreamWriter(Path.Combine(_folder, "route-camera.csv"));
-        _samples.WriteLine("frame,physics_frame,elapsed_ms,feet_x,feet_y,feet_z,eye_x,eye_y,eye_z,front_x,front_y,front_z,up_x,up_y,up_z,fov_deg,on_floor,medium,movement,piloting,player_lens,chart_origin_x,chart_origin_z,unix_ms,wall_ms,root_gpu_ms,root_render_cpu_ms,render_video_bytes,render_texture_bytes,render_buffer_bytes");
+        _samples.WriteLine("frame,physics_frame,elapsed_ms,feet_x,feet_y,feet_z,eye_x,eye_y,eye_z,front_x,front_y,front_z,up_x,up_y,up_z,fov_deg,on_floor,medium,movement,piloting,player_lens,chart_origin_x,chart_origin_z,unix_ms,wall_ms,root_gpu_ms,root_render_cpu_ms,render_video_bytes,render_texture_bytes,render_buffer_bytes,nodes,draw_calls,primitives");
         RenderingServer.FramePostDraw += RecordFrame;
     }
 
@@ -66,8 +66,11 @@ internal sealed class RouteCameraEvidence : IDisposable
         var video = Performance.GetMonitor(Performance.Monitor.RenderVideoMemUsed);
         var textures = Performance.GetMonitor(Performance.Monitor.RenderTextureMemUsed);
         var buffers = Performance.GetMonitor(Performance.Monitor.RenderBufferMemUsed);
+        int nodes = _game.GetTree().GetNodeCount();
+        var draws = Performance.GetMonitor(Performance.Monitor.RenderTotalDrawCallsInFrame);
+        var primitives = Performance.GetMonitor(Performance.Monitor.RenderTotalPrimitivesInFrame);
         _samples.WriteLine(FormattableString.Invariant(
-            $",{DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()},{interval:F3},{gpu:F3},{cpu:F3},{video:F0},{textures:F0},{buffers:F0}"));
+            $",{DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()},{interval:F3},{gpu:F3},{cpu:F3},{video:F0},{textures:F0},{buffers:F0},{nodes},{draws:F0},{primitives:F0}"));
     }
 
     private Camera3D ActiveCamera() => _viewport.GetCamera3D()

@@ -283,8 +283,8 @@ public partial class VoyageRouteReplay
 
     private void WriteWallImage(Image image, string label, string subdirectory = "")
     {
-        if (image.GetSize() != BudgetReplaySize)
-            throw new InvalidOperationException($"Expected native {BudgetReplaySize}, got {image.GetSize()}.");
+        if (image.GetSize() != ReplayTargetSize)
+            throw new InvalidOperationException($"Expected native {ReplayTargetSize}, got {image.GetSize()}.");
         string folder = WallImageFolder(subdirectory);
         string path = Path.Combine(folder, label + ".png");
         if (image.SavePng(path) != Error.Ok) throw new IOException($"Cannot save cloud wall frame at {path}.");

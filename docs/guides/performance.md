@@ -7,7 +7,7 @@
 | 核心所有者 | [PatrolFrameAudit](../../tests/PatrolFrameAudit.gd) · [StartupTiming](../../tests/StartupTiming.gd) · [StationMemoryProbe](../../tests/StationMemoryProbe.cs) · [measure_patrol_pair.ps1](../../tools/measure_patrol_pair.ps1) |
 | 主要代码目录 | `tests/` · `tools/`（`measure_patrol_pair.ps1`、`compare_patrol_frames.ps1`、`*.py`） |
 | 关联专题 | [群岛航行](voyage.md) · [海面、海岸与潮池](coast.md) · [构建与验证](../validation.md) |
-| 任务与决策索引 | [性能与验收任务](../tasks/index/performance.md) · [最新全量实测](../tasks/watcher-playthrough-audit-2026-11-29.md) · [全量报告后的优化复测](../tasks/watcher-performance-followup-2026-11-30.md) |
+| 任务与决策索引 | [性能与验收任务](../tasks/index/performance.md) · [主干原生 1440p 全量复测](../tasks/watcher-1440p-performance-2026-12-01.md) · [北海巨构路线与镜头实测](../tasks/watcher-playthrough-audit-2026-11-29.md) · [全量报告后的优化复测](../tasks/watcher-performance-followup-2026-11-30.md) |
 
 ## 保持玩法和画质时怎样选优化点
 

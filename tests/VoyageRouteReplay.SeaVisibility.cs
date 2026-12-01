@@ -111,6 +111,7 @@ public partial class VoyageRouteReplay
         _wallCamera.Fov = Mathf.RadToDeg(2f * Mathf.Atan(Mathf.Tan(fov) / zoom));
         LookFrom(eye, eye + new Vector3(heading.X, -0.016f, heading.Y));
         for (int i = 0; i < VisibilityCaptureSettleFrames; i++) await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+        if (_audit != null) await SampleVisibility(name);
         using var image = SdrReferenceCapture.Read(Root);
         var directory = ReplayOutputPath("sea-visibility");
         Directory.CreateDirectory(ProjectSettings.GlobalizePath(directory));
@@ -118,5 +119,17 @@ public partial class VoyageRouteReplay
         var error = image.SavePng(path);
         if (error != Error.Ok) throw new IOException($"Cannot capture {path}: {error}.");
         Report($"Sea visibility {name} eye={eye}, origin={Runtime.Origin}, fov={_wallCamera.Fov:F2}, clip={_wallCamera.Far:F0} m.");
+    }
+
+    private async Task SampleVisibility(string name)
+    {
+        long start = Stopwatch.GetTimestamp();
+        StartSampling();
+        for (int frame = 0; frame < ProbeSampleFrames; frame++)
+        {
+            await NextFrame();
+            RecordFrame();
+        }
+        PrintLeg("visibility_" + name, (float)Stopwatch.GetElapsedTime(start).TotalSeconds, "wall-seconds");
     }
 }

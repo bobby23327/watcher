@@ -17,6 +17,7 @@ public abstract partial class WatchStartupTest : AsyncSceneTest
 
     protected async Task OpenFromStartup(bool waitForHome = true)
     {
+        NativeAuditViewport.Configure(Root);
         Require(ProjectSettings.GetSetting("application/run/main_scene").AsString() == StartupPath,
             "The F5 startup scene changed.");
         NodeAdded += IsolateVoyage;
@@ -34,6 +35,7 @@ public abstract partial class WatchStartupTest : AsyncSceneTest
             Require(Game.SceneFilePath == PatrolPath && Game.IsNodeReady() && Game.EnableVoyage && Game.Voyage != null,
                 "F5 did not assemble the official patrol and voyage.");
             if (waitForHome) await WaitForHome();
+            NativeAuditViewport.Verify(Root);
         }
         finally { NodeAdded -= IsolateVoyage; }
     }

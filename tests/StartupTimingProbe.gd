@@ -8,6 +8,8 @@ var current_scene: Node:
 
 const PATROL := "res://game/main.tscn"
 const RENDER_TRACE_ARGUMENT := "--render-stages"
+const NATIVE_TARGET := Vector2i(2560, 1440)
+const NATIVE_COLUMNS := "phase,unix_ms,wall_ms,root_gpu_ms,root_render_cpu_ms,render_video_bytes,render_texture_bytes,render_buffer_bytes,nodes,draw_calls,primitives"
 const POST_HANDOFF_DRAWS := 2
 const WALK_ACTION := &"survey_right"
 const WALK_DISTANCE := 0.015
@@ -30,6 +32,10 @@ var exterior_draw_started := 0
 var exterior_draw_reported := false
 var previous_playable_draw := 0
 var longest_playable_gap := 0
+var native_samples := PackedStringArray()
+var native_rid: RID
+var native_previous_usec := 0
+var native_phase := "loading"
 
 class RenderMarker extends CompositorEffect:
 	var boundary: String
@@ -61,6 +67,8 @@ func measure() -> void:
 	entry = ProjectSettings.get_setting("application/run/main_scene")
 	var arguments := OS.get_cmdline_user_args()
 	trace_render = arguments.has(RENDER_TRACE_ARGUMENT)
+	if arguments.has("--native-1440"):
+		begin_native_capture()
 	if open_scene and arguments.has("--direct"):
 		entry = PATROL
 	print("Startup entry=", entry, " engine_ms=", Time.get_ticks_msec(),
@@ -78,10 +86,52 @@ func measure() -> void:
 		return
 	if not await measure_playable_views(arguments):
 		return
+	if native_rid.is_valid() and not write_native_capture():
+		return
 	await release_patrol()
 	tree.quit()
 
+func begin_native_capture() -> void:
+	root.content_scale_mode = Window.CONTENT_SCALE_MODE_DISABLED
+	root.size = NATIVE_TARGET
+	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
+	Engine.max_fps = 0
+	native_rid = root.get_viewport_rid()
+	native_samples.append(NATIVE_COLUMNS)
+	RenderingServer.viewport_set_measure_render_time(native_rid, true)
+	RenderingServer.frame_post_draw.connect(capture_native_draw)
+
+func capture_native_draw() -> void:
+	var now := Time.get_ticks_usec()
+	var previous := native_previous_usec
+	native_previous_usec = now
+	if previous == 0:
+		return
+	native_samples.append("%s,%d,%.3f,%.3f,%.3f,%d,%d,%d,%d,%d,%d" % [
+		native_phase, int(Time.get_unix_time_from_system() * 1000.0), (now - previous) / 1000.0,
+		RenderingServer.viewport_get_measured_render_time_gpu(native_rid),
+		RenderingServer.viewport_get_measured_render_time_cpu(native_rid),
+		int(Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED)),
+		int(Performance.get_monitor(Performance.RENDER_TEXTURE_MEM_USED)),
+		int(Performance.get_monitor(Performance.RENDER_BUFFER_MEM_USED)),
+		tree.get_node_count(), int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)),
+		int(Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME)),
+	])
+
+func write_native_capture() -> bool:
+	RenderingServer.frame_post_draw.disconnect(capture_native_draw)
+	var directory := OS.get_environment("WATCHER_WALL_REPLAY_OUTPUT")
+	var path := ("user://" if directory.is_empty() else directory).path_join("opening-frames.csv")
+	var file := FileAccess.open(path, FileAccess.WRITE)
+	if file == null:
+		fail("Cannot write %s (%s)." % [path, error_string(FileAccess.get_open_error())])
+		return false
+	file.store_string("\n".join(native_samples) + "\n")
+	return true
+
 func report_patrol_draw() -> bool:
+	if native_rid.is_valid() and not report_native_target():
+		return false
 	if entry != PATROL and not (loading_drawn and assembly_drawn):
 		fail("The loading stages must be visible before entering the patrol.")
 		return false
@@ -94,13 +144,27 @@ func report_patrol_draw() -> bool:
 		" draw_pipelines=", Performance.get_monitor(Performance.PIPELINE_COMPILATIONS_DRAW))
 	return true
 
+func report_native_target() -> bool:
+	var size := Vector2i(root.get_texture().get_size())
+	if size != NATIVE_TARGET or root.scaling_3d_scale != 1.0 or root.msaa_3d != Viewport.MSAA_2X:
+		fail("Expected native 1440p and 2× MSAA. Got %s, scale %.2f, MSAA %d." % [
+			size, root.scaling_3d_scale, root.msaa_3d,
+		])
+		return false
+	print("Startup native_target=", size, " scale=", root.scaling_3d_scale, " msaa=", root.msaa_3d,
+		" hdr2d=", root.use_hdr_2d)
+	return true
+
 func measure_playable_views(arguments: PackedStringArray) -> bool:
+	native_phase = "input"
 	if arguments.has("--check-control") and not await measure_control_response():
 		return false
 	if trace_render:
 		await measure_handoff_draws()
 	if arguments.has("--observe-harbour"):
+		native_phase = "harbour"
 		await observe_harbour_draws()
+	native_phase = "lighthouse_views"
 	if arguments.has("--first-lighthouse-looks") and not await measure_first_lighthouse_looks():
 		return false
 	print("Startup playable_longest_draw_gap_ms=", longest_playable_gap)

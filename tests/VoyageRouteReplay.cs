@@ -38,6 +38,7 @@ public partial class VoyageRouteReplay : Node
     private const float BudgetRenderScale = 0.75f;
     private static readonly Vector2I BudgetReplaySize = new(1920, 1080);
     private static readonly Vector2I NativeLaunchSize = new(2560, 1440);
+    private static Vector2I ReplayTargetSize => HasOption("native-1440") ? NativeLaunchSize : BudgetReplaySize;
     private Main _game;
     private SceneTree _tree;
     private readonly ProcessFrameClock _frameClock = new();
@@ -295,7 +296,7 @@ public partial class VoyageRouteReplay : Node
         GD.Seed(BudgetReplaySeed);
         Root.ContentScaleMode = Window.ContentScaleModeEnum.Disabled;
         Root.Borderless = true;
-        Root.Size = BudgetReplaySize;
+        Root.Size = ReplayTargetSize;
     }
 
     private void ApplyBudgetQuality()
@@ -321,8 +322,8 @@ public partial class VoyageRouteReplay : Node
 
     private void ReportBudgetQuality()
     {
-        if (DisplayServer.GetName() != "headless" && Root.GetTexture().GetSize() != BudgetReplaySize)
-            throw new InvalidOperationException($"Expected a 1920x1080 render target, got {Root.GetTexture().GetSize()}.");
+        if (DisplayServer.GetName() != "headless" && Root.GetTexture().GetSize() != ReplayTargetSize)
+            throw new InvalidOperationException($"Expected a {ReplayTargetSize} render target, got {Root.GetTexture().GetSize()}.");
         string quality = HasOption("quick-75") ? "quick-75" : HasOption("scale-75-only") ? "scale-75-only" : "native";
         Report($"Frame budget: {Root.GetTexture().GetSize()}, scale={Root.Scaling3DScale}, {Root.Msaa3D}, " +
             $"HDR2D={Root.UseHdr2D}, debug={OS.IsDebugBuild()}, quality={quality}.");
