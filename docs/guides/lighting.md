@@ -15,6 +15,8 @@
 
 正式开场在加载遮罩下预绘 WATCH 塔外、入口、灯室和宿舍。塔外首绘同时提交门廊反射子视口，反射的分辨率、光照与镜面视野沿用游玩时的配置。反射保留预绘附件，之后按可见性更新。WATCH 塔区随整个航程常驻，LEGACY 的塔身和宿舍随对应岸区流送。[开场预绘](../../game/Main.Opening.cs) · [航区流送](voyage.md#流送缓存与原点迁移)
 
+游玩中的门廊反射用当帧插值镜头和积水平面判定是否提交子视口，平面边缘入镜时恢复。远光开启后，近束用与着色器交接距离一致的包围盒参与视锥剔除。[门廊积水](../../world/lighting/reflections/PorchPuddle.cs) · [近束包围盒](../../world/lighthouse/LighthouseBeacon.cs) · [反射边缘回归](../../tests/BeaconReflections.cs)
+
 | 灯源或光路 | 作用范围和职责 |
 | --- | --- |
 | `Projector` 主聚光 | 射程 165 m，锥角参数 5°，场景能量 10，体积注入 0.95。带场景阴影，照亮近外部实际网格，并提供原生雾中的主方向光。[灯口坐标与聚光参数](../../world/lighthouse/lighthouse_lens.tscn) |

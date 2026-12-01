@@ -86,6 +86,8 @@ WATCH 潮洞与 Kittiwake 近景岸坡（含栈桥下的遮蔽）使用同一套
 
 设备室和值班室各用一个烘焙网格绘制固定道具的阴影，按材质的正反面剔除规则分组。烘焙器列出参与合批的固定、不透明网格。调整这些模型的位置后，运行 `bake_room_shadows.gd` 更新阴影资源。[室内阴影烘焙](../../world/quarters/bake_room_shadows.gd)
 
+旧双岛的桥板和绑绳按相邻桥跨分组，用刚性蒙皮提交。每块板保留原网格、木纹坐标和受载姿态，跨原点迁移时重置插值。其他使用逐板雨滴接收的场景沿用逐板节点。[桥板批次](../../world/island/rope_bridge/BridgeDeckVisuals.cs) · [几何与载荷回归](../../tests/BridgeDeckBatchTest.cs)
+
 ## 回归
 
 地形、桥梁、室内位置和碰撞变动后按以下用例复测；共享纹理的烘焙与导入次序见[资源与版本控制](../project.md#资源与版本控制)，命令行格式见[构建与验证](../validation.md)。
