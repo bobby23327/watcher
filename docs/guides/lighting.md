@@ -13,6 +13,8 @@
 
 灯塔的光学状态包含供电、滤色和主灯转速。默认 **2.2 RPM**，旋转按站点环境秒推进。正式开场的常驻航标通过灯口坐标发布海上信号。灯室接入时继承当前光学状态和相位，再使用实体窗框的透射率。棱镜、灯芯、方向性灯口、高低聚光和海雾光束沿用这组状态。昼光增强时向下扫光与灯口的额外闪光逐渐收敛。[常驻航标](../../world/lighthouse/ResidentLighthouseBeacon.cs) · [光学状态](../../world/lighthouse/LighthouseSignal.cs) · [菲涅耳灯口](../../world/lighthouse/lens_aperture.gdshader) · [灯芯](../../world/lighting/hdr/arc_filament.gdshader)
 
+正式开场在加载遮罩下用根视口预绘 WATCH 塔外、入口、灯室和宿舍，再切回玩家镜头。门廊反射视口预绘后保留附件，按可见性更新。WATCH 塔区随整个航程常驻，LEGACY 的塔身和宿舍随对应岸区流送。[开场预绘](../../game/Main.Opening.cs) · [航区流送](voyage.md#流送缓存与原点迁移)
+
 | 灯源或光路 | 作用范围和职责 |
 | --- | --- |
 | `Projector` 主聚光 | 射程 165 m，锥角参数 5°，场景能量 10，体积注入 0.95。带场景阴影，照亮近外部实际网格，并提供原生雾中的主方向光。[灯口坐标与聚光参数](../../world/lighthouse/lighthouse_lens.tscn) |
@@ -57,7 +59,7 @@
 | 工作艇的 52° 灯束、水面亮度和蓝绿色偏移、云墙下的船首补光和岸雾遮挡 | [LaunchSearchlightRender](../../tests/LaunchSearchlightRender.cs) · [ShoreFroxelRender](../../tests/ShoreFroxelRender.cs) |
 | 海上 1.5、3.2、6.5 km 的灯芯和柔光晕、迎面闪光、断电、场景遮挡，以及远光随油画颜料变色 | [OffshoreBeaconTest](../../tests/OffshoreBeaconTest.cs) |
 | 成熟云墙下灯口到光束的连续性和塔边补光 | [OffshoreBeaconTest](../../tests/OffshoreBeaconTest.cs) |
-| 海上读档后的首个可操作画面、成熟云墙下的常驻灯口和起束段、浮动原点和灯室接入时的相位连续性 | [WatchOffshoreResumeTest](../../tests/WatchOffshoreResumeTest.cs) |
+| 海上读档后的首个可操作画面、成熟云墙下的灯口和起束段、浮动原点下的光学相位 | [WatchOffshoreResumeTest](../../tests/WatchOffshoreResumeTest.cs) |
 | 浪谷中低于平均潮位的空气散射，以及真实水面遮住远束、灯芯和光晕，覆盖单采样与 2× MSAA | [OffshoreBeamSurfaceTest](../../tests/OffshoreBeamSurfaceTest.cs) |
 | 远光包围体跨相机平面、视锥外剔除与画面边界 | Headless [OffshoreBeamBoundsTest](../../tests/OffshoreBeamBoundsTest.cs) 检查裁剪后的保守提交范围。 |
 | 局部间接光、灯室雾流与侧散射 | [BeaconBounce](../../tests/BeaconBounce.cs) · [LanternFogFlowTest](../../tests/LanternFogFlowTest.cs) · [LanternMistScattering](../../tests/LanternMistScattering.cs) |

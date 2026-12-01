@@ -8,13 +8,10 @@ public partial class StationDetailStreamingTest : WatchStartupTest
 {
     private static readonly string[] OpeningPlaceholders =
     [
-        WindowStationRegions.SummitPath,
-        WindowStationRegions.InstrumentsPath,
         WindowStationRegions.HabitatPath,
     ];
     private const string Porch = "LighthouseSite/Lighthouse/EntryPorch";
     private const string PorchCollision = Porch + "/PorchFittings/ChairAndThreshold";
-    private const float SummitViewOffset = 32f;
     private static readonly TimeSpan Timeout = TimeSpan.FromMinutes(2);
     private bool _startedWithoutAreas;
 
@@ -25,17 +22,15 @@ public partial class StationDetailStreamingTest : WatchStartupTest
         SceneChanged -= InspectOpening;
         try
         {
-            Require(_startedWithoutAreas, "F5 must open the quay and boat before reading the remote areas.");
+            Require(_startedWithoutAreas, "F5 must install the lighthouse under cover and keep the other areas deferred.");
+            VerifyOpeningLighthouse();
             await VerifyPrefetchAtQuay();
-            await ApproachSummit();
-            Require(Station.RequestFacility(WindowStationRegions.InstrumentsPath) &&
-                Station.RequestFacility(WindowStationRegions.HabitatPath), "The remaining region mounts must be available for entry.");
+            Require(Station.RequestFacility(WindowStationRegions.HabitatPath), "The remaining region mount must be available for entry.");
             await WaitForAreas();
-            Require(Station.HasNode("StormFixtures"), "Storm equipment must bind after the summit and instruments arrive.");
             var models = Models(Station);
             Require(models.Length > 0, "The remote areas must supply their detailed geometry.");
             await WaitForDetails(models);
-            GD.Print($"F5 opened the quay first and streamed {OpeningPlaceholders.Length + 1} island areas and {models.Length} detail models during patrol.");
+            GD.Print($"F5 opened with the complete lighthouse and kept {OpeningPlaceholders.Length} other areas on the streaming path.");
         }
         finally { await ClosePatrol(); }
         VerifyResidentMount();
@@ -79,39 +74,31 @@ public partial class StationDetailStreamingTest : WatchStartupTest
     {
         if (CurrentScene is not Main game) return;
         _startedWithoutAreas = game.StreamStationRegions && game.Voyage.Boat.DeckExit != null &&
-            game.Station.HasNode("Harbour/SupplyJetty") &&
-            !ResourceLoader.HasCached("res://world/quarters/quarters.tscn") &&
+            !game.OpeningComplete && game.Station.HasNode("Harbour/SupplyJetty") &&
+            game.Station.GetNodeOrNull<WindowTowerSite>(WindowStationRegions.SummitPath) != null &&
+            game.Station.HasNode(WindowStationRegions.QuartersPath + "/WatchRoom") &&
+            game.Station.HasNode("StormFixtures") && game.Station.GetNodeOrNull<Instruments>(WindowStationRegions.InstrumentsPath) != null &&
             OpeningPlaceholders.All(path => game.Station.GetNodeOrNull<InstancePlaceholder>(path) is { } area &&
                 !ResourceLoader.HasCached(area.GetInstancePath()));
     }
 
-    private async Task ApproachSummit()
+    private void VerifyOpeningLighthouse()
     {
         var island = (WindowStationIsland)Station.Coast.Island;
         var focus = island.ToGlobal(island.TowerPose.Origin);
-        var camera = new Camera3D { Current = true };
-        Game.AddChild(camera);
-        camera.GlobalPosition = focus + Vector3.Back * SummitViewOffset;
-        var timer = Stopwatch.StartNew();
-        while (Station.GetNodeOrNull<WindowTowerSite>(WindowStationRegions.SummitPath) == null)
-        {
-            if (timer.Elapsed > Timeout) throw new TimeoutException("Approaching the summit did not activate the prefetched area.");
-            await ToSignal(this, SignalName.ProcessFrame);
-        }
-        while (!Station.CanApproach(focus))
-        {
-            if (timer.Elapsed > Timeout) throw new TimeoutException("The summit never registered its collision.");
-            await ToSignal(this, SignalName.PhysicsFrame);
-        }
-        Require(Station.GetNode<CollisionShape3D>(PorchCollision).Shape != null &&
+        var tower = Station.GetNode<WindowTowerSite>(WindowStationRegions.SummitPath);
+        var details = tower.FindChildren("*", nameof(Node3D), true, false).OfType<StationDetailModel>().ToArray();
+        Require(details.Length > 0 && details.All(detail => detail.IsLoaded) && !Station.RequestFacility(WindowStationRegions.SummitPath),
+            "All lighthouse detail must be installed at opening and excluded from the streaming queue.");
+        Require(Station.CanApproach(focus) && Station.GetNode<CollisionShape3D>(PorchCollision).Shape != null &&
             Station.Beacon == Station.RequireFixture<LighthouseBeacon>(Station.Coast.BeaconFixture),
-            "Summit collision and beacon must activate on arrival.");
+            "Summit collision and beacon must be ready before departure from the quay.");
     }
 
     private async Task WaitForAreas()
     {
         var timer = Stopwatch.StartNew();
-        while (OpeningPlaceholders.Append(WindowStationRegions.QuartersPath).Any(path => Station.GetNodeOrNull<Node3D>(path) == null))
+        while (OpeningPlaceholders.Any(path => Station.GetNodeOrNull<Node3D>(path) == null))
         {
             if (timer.Elapsed > Timeout) throw new TimeoutException("Station area streaming stalled.");
             await ToSignal(this, SignalName.ProcessFrame);

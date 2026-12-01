@@ -12,7 +12,7 @@ internal sealed class StationVoyageDetail : IDisposable
         "SurfaceRain", "Runoff", "Weather/Gulls",
     ];
     private static readonly string[] RegionalShoreActors =
-        ["Instruments", "StormFixtures", "LighthouseSite/LanternEave", "OuterLandingPuddle"];
+        ["Instruments", "StormFixtures", "OuterLandingPuddle"];
     private readonly List<(Node Actor, Node.ProcessModeEnum Normal)> _actors = [];
     private readonly WatchStation _station;
     private readonly Strandline _strandline;
@@ -27,13 +27,16 @@ internal sealed class StationVoyageDetail : IDisposable
         foreach (var path in ShoreActors) Track(station.GetNode(path));
         foreach (var path in RegionalShoreActors)
             if (station.GetNodeOrNull<Node3D>(path) is { } actor) Track(actor);
+        if (!station.KeepsLighthouseResident && station.GetNodeOrNull<RunoffCurtain>("LighthouseSite/LanternEave") is { } eave)
+            Track(eave);
         station.RegionActorAdded += TrackRegion;
     }
 
     private void TrackRegion(Node3D actor)
     {
         if (actor is Instruments or StormFixtures) Track(actor);
-        if (actor is WindowTowerSite summit) Track(summit.GetNode<RunoffCurtain>("LanternEave"));
+        if (actor is WindowTowerSite summit && !_station.KeepsLighthouseResident)
+            Track(summit.GetNode<RunoffCurtain>("LanternEave"));
     }
 
     private void Track(Node actor)

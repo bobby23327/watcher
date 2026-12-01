@@ -11,7 +11,6 @@ public partial class WatchOffshoreResumeTest : WatchStartupTest
     private const float OpenSeaNorthing = -1450f;
     private const float LanternLookPitch = 0.08f;
     private const double SavedPlaybackSeconds = 95d;
-    private const float HandoffPositionTolerance = 0.02f;
     private const float SignalContrast = 0.035f;
     private const float NearshoreTestRange = 220f;
     private const int RenderSettlingFrames = 12;
@@ -76,7 +75,7 @@ public partial class WatchOffshoreResumeTest : WatchStartupTest
         if (!timingOnly) Require(_openedAtHelm, "The official open-water launch must assemble at the helm with the shore deferred.");
         await WaitForHelm();
         GD.Print($"Offshore placement observed_ms={Time.GetTicksMsec()}");
-        RequireSummitDeferred();
+        RequireResidentSummit();
         var opening = CheckOpeningSignal();
         if (HasGraphics) await CheckFirstDraw();
         await DriveBoat();
@@ -85,7 +84,7 @@ public partial class WatchOffshoreResumeTest : WatchStartupTest
         if (HasGraphics) await CheckRenderedSignal(opening);
         else
         {
-            await CheckHandoff(opening);
+            CheckResidentSignal();
             await CheckMooringRecovery();
         }
     }
@@ -107,7 +106,8 @@ public partial class WatchOffshoreResumeTest : WatchStartupTest
 
     private void RecordHelmDraw()
     {
-        if (_firstHelmDraw != 0 || CurrentScene is not Main main || !main.Player.Piloting || !main.Player.HasControlInput)
+        if (_firstHelmDraw != 0 || CurrentScene is not Main { OpeningComplete: true } main ||
+            !main.Player.Piloting || !main.Player.HasControlInput)
             return;
         _firstHelmDraw = Time.GetTicksMsec();
         GD.Print($"Offshore first_control_draw_ms={_firstHelmDraw}");
@@ -216,9 +216,12 @@ public partial class WatchOffshoreResumeTest : WatchStartupTest
             "The voyage did not resume at the saved offshore position in a rebased world.");
     }
 
-    private void RequireSummitDeferred() => Require(Station.Beacon == null &&
-        Station.GetNodeOrNull<InstancePlaceholder>(WindowStationRegions.SummitPath) != null,
-        "The nearby tower scene must remain deferred when loading at sea.");
+    private void RequireResidentSummit()
+    {
+        var tower = Station.GetNode<WindowTowerSite>(WindowStationRegions.SummitPath);
+        Require(Station.Beacon != null && tower.IsVisibleInTree() && tower.GetNode<RunoffCurtain>("LanternEave").CanProcess(),
+            "The full lighthouse must stay active after opening at sea.");
+    }
 
     private OffshoreBeam CheckOpeningSignal()
     {
@@ -226,32 +229,21 @@ public partial class WatchOffshoreResumeTest : WatchStartupTest
             "Offshore resume did not restore the voyage clock before enabling input.");
         Require(Station.Clock.SetRateMultiplier(0) == Error.Ok, "Cannot hold the restored lighthouse phase.");
         var beam = Station.Ocean.Atmosphere.CaptureOffshore();
-        Require(beam.Active && !beam.HasLanternGeometry && beam.ResolutionDivisor == (int)LighthouseBeacon.BeamQuality.Economy,
+        Require(beam.Active && beam.HasLanternGeometry && beam.ResolutionDivisor == (int)LighthouseBeacon.BeamQuality.Economy,
             "The controllable offshore voyage must have a lighthouse signal at the saved graphics quality.");
         var range = Player.Lens.GlobalPosition.DistanceTo(beam.LanternCenter);
         Require(range is > 1400 and < 1500, $"The lighthouse did not follow the floating origin. Range: {range:F1} m.");
         return beam;
     }
 
-    private async Task CheckHandoff(OffshoreBeam opening)
+    private void CheckResidentSignal()
     {
-        var signal = Station.BeaconSignal;
-        Require(Station.RequestFacility(WindowStationRegions.SummitPath), "Cannot request the physical tower.");
-        var timer = Stopwatch.StartNew();
-        while (Station.Beacon == null)
-        {
-            if (timer.Elapsed > PlacementTimeout) throw new TimeoutException("The requested tower did not mount.");
-            await ToSignal(this, SignalName.ProcessFrame);
-        }
-        var connected = Station.Ocean.Atmosphere.CaptureOffshore();
-        Require(ReferenceEquals(signal, Station.Beacon.Signal) && connected.Active && connected.HasLanternGeometry &&
-            connected.ResolutionDivisor == opening.ResolutionDivisor &&
-            connected.Position.DistanceTo(opening.Position) < HandoffPositionTolerance &&
-            connected.FaceDirection(0).Dot(opening.FaceDirection(0)) > 0.9999f,
-            "The physical tower must adopt the resident signal without resetting its optics or phase.");
+        Require(ReferenceEquals(Station.ResidentBeacon.Signal, Station.Beacon.Signal) &&
+            !Station.RequestFacility(WindowStationRegions.SummitPath),
+            "The mounted tower must own the resident optical state and bypass the streaming queue.");
         Station.BeaconPowered = false;
         Require(!Station.Ocean.Atmosphere.CaptureOffshore().Active, "Turning off the light did not extinguish the connected beam.");
-        GD.Print("Offshore resume kept its resident light and attached the detailed optics at the same phase.");
+        GD.Print("Offshore resume kept the lighthouse and its saved optical state resident.");
     }
 
     private async Task CheckMooringRecovery()
@@ -316,7 +308,7 @@ public partial class WatchOffshoreResumeTest : WatchStartupTest
         weather.StartCloudWall(-2600f, seed: 73);
         Station.BeaconPowered = true;
         var beam = weather.Atmosphere.CaptureOffshore();
-        Require(beam.Active && !beam.HasLanternGeometry && weather.CloudWallCoverAt(beam.Position) >= 0.99f,
+        Require(beam.Active && beam.HasLanternGeometry && weather.CloudWallCoverAt(beam.Position) >= 0.99f,
             "The mature wall must cover the active resident light.");
         var axis = beam.FaceDirection(0);
         var eye = beam.Position + axis.Cross(Vector3.Up) * NearshoreTestRange + axis * 44f + Vector3.Up * 10f;
@@ -324,7 +316,7 @@ public partial class WatchOffshoreResumeTest : WatchStartupTest
         using var lit = await ReadSettledFrame();
         Station.BeaconPowered = false;
         using var dark = await ReadSettledFrame();
-        RequireSummitDeferred();
+        RequireResidentSummit();
         if (OS.GetCmdlineUserArgs().Contains("--capture")) SaveResidentLaunch(lit, dark);
         float minimum = float.PositiveInfinity;
         foreach (float run in new[] { 12f, 30f, 65f })
@@ -351,7 +343,7 @@ public partial class WatchOffshoreResumeTest : WatchStartupTest
         var lit = await LanternRed();
         Station.BeaconPowered = false;
         var dark = await LanternRed();
-        RequireSummitDeferred();
+        RequireResidentSummit();
         float range = eye.DistanceTo(lantern);
         Require(lit >= dark + SignalContrast, $"Lamp contrast at {range:F0} m was too small. Lit: {lit:F3}, dark: {dark:F3}.");
         GD.Print($"At {range:F0} m the lantern red channel was {lit:F3} lit and {dark:F3} powered off.");

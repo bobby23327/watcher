@@ -16,10 +16,12 @@ public partial class StationDetailModel : Node3D
         if (IsLoaded) return;
         if (string.IsNullOrWhiteSpace(ModelPath) || !ResourceLoader.Exists(ModelPath, "PackedScene"))
             throw new InvalidOperationException($"{GetPath()} needs a valid detail scene: {ModelPath}.");
+        bool insideLighthouse = false;
         for (Node parent = GetParent(); parent != null; parent = parent.GetParent())
         {
+            insideLighthouse |= parent is WindowTowerSite;
             if (parent is not WatchStation station) continue;
-            if (station.EnqueueDetail(this)) return;
+            if (station.EnqueueDetail(this, insideLighthouse)) return;
             break;
         }
         LoadImmediately();

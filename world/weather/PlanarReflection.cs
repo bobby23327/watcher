@@ -12,6 +12,7 @@ public partial class PlanarReflection : SubViewport
     private Camera3D _mirror;
     private CloudRenderEffect _cloudRenderer;
     private Rid _cloudEnvironment;
+    internal bool RetainInactiveAttachments { get; set; }
 
     public override void _Ready()
     {
@@ -39,7 +40,7 @@ public partial class PlanarReflection : SubViewport
         if (!_hasCapture) return;
         RenderTargetUpdateMode = UpdateMode.Disabled;
         surface.SetShaderParameter("mirror_visibility", 0.0f);
-        Size = Vector2I.One * 2;
+        if (!RetainInactiveAttachments) Size = Vector2I.One * 2;
         _hasCapture = false;
     }
 

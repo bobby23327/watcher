@@ -24,6 +24,7 @@ internal sealed class StormRigging : IDisposable
     }
 
     internal void Pressure(float load) => _pressure = Mathf.Max(load,_pressure);
+    internal void PrepareSolver() => _solver ??= new FlutterCompute(_survey.Spans);
 
     internal void Advance(float delta, Weather weather, Vector3 eye)
     {
@@ -37,7 +38,7 @@ internal sealed class StormRigging : IDisposable
             return;
         }
         _phase = (_phase + delta) % 4096;
-        _solver ??= new FlutterCompute(_survey.Spans);
+        PrepareSolver();
         float substep = Mathf.Min(delta,1f/30)/3;
         _solver.Advance(new(_winds[0],_winds[1],_winds[2],_winds[3],new(local.X,local.Y,local.Z,_phase),
             new(substep,_pressure,_active ? 0 : 1,0)));

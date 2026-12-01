@@ -49,6 +49,7 @@ public partial class WatchStation : Node3D
     private readonly StationFixtures _fixtures = new();
     private VoyageStreaming _voyageCoasts;
     private StationDetailStreaming _details;
+    internal bool KeepsLighthouseResident { get; private set; }
     private WindowStationRegions _regions;
     private Quarters _quarters;
     private Instruments _instruments;
@@ -71,11 +72,15 @@ public partial class WatchStation : Node3D
 
     internal bool StreamsRegions => _details != null;
 
-    internal void EnableRegionStreaming() => _details ??= new();
-
-    internal bool EnqueueDetail(StationDetailModel model)
+    internal void EnableRegionStreaming(bool residentLighthouse = false)
     {
-        if (_details == null) return false;
+        _details ??= new();
+        KeepsLighthouseResident = residentLighthouse;
+    }
+
+    internal bool EnqueueDetail(StationDetailModel model, bool insideLighthouse)
+    {
+        if (_details == null || (insideLighthouse && KeepsLighthouseResident)) return false;
         _details.Enqueue(model);
         return true;
     }

@@ -12,7 +12,7 @@ public partial class StartupControlTiming : WatchStartupTest
     private const ulong BackgroundTimeoutMs = 180000;
     private const ulong HarbourObservationMs = 15000;
     private static readonly string[] RemoteAreas =
-        ["LighthouseSite", "LighthouseSite/Quarters", "Instruments", "BasaltIsland/CoastalHabitat"];
+        [WindowStationRegions.HabitatPath];
 
     protected override async Task RunTest()
     {

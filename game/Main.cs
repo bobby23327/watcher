@@ -11,6 +11,7 @@ public partial class Main : IslandVisit
         Settings,
         Logbook,
         ReturningToBerth,
+        Opening,
     }
 
     [Export] public bool EnableVoyage { get; set; }
@@ -33,7 +34,9 @@ public partial class Main : IslandVisit
 
     public override void _EnterTree()
     {
-        if (StreamStationRegions) GetNode<WatchStation>("WatchStation").EnableRegionStreaming();
+        _openingCover = GetNodeOrNull<CanvasLayer>("OpeningCover");
+        if (StreamStationRegions)
+            GetNode<WatchStation>("WatchStation").EnableRegionStreaming(residentLighthouse: !OpeningComplete);
         BeginDebugTools();
     }
 
@@ -52,7 +55,8 @@ public partial class Main : IslandVisit
         BindWindow();
         SpawnPlayer();
         if (EnableVoyage) PrepareVoyage();
-        SetSession(Session.Patrol);
+        if (OpeningComplete) SetSession(Session.Patrol);
+        else BeginOpening();
     }
 
     private void BindPlayer()
@@ -216,7 +220,7 @@ public partial class Main : IslandVisit
     private void ApplyPatrolActivity()
     {
         bool active = _session == Session.Patrol || HasDebugControl;
-        Station.Ocean.Sea.SetPatrolWaves(active, Station.Ocean.WeatherSeed, Player.Lens);
+        Station.Ocean.Sea.SetPatrolWaves(active || _session == Session.Opening, Station.Ocean.WeatherSeed, Player.Lens);
         if (_voyage != null) _voyage.SetPlayerActive(active);
         else Player.SetControlled(active);
     }
@@ -270,7 +274,7 @@ public partial class Main : IslandVisit
 
     internal void RoutePatrolInput(InputEvent input)
     {
-        if (!IsNodeReady()) return;
+        if (!IsNodeReady() || !OpeningComplete) return;
         _presentation.ObserveDevice(input);
         bool available = !_confirmRecovery.Visible && !_mouseCaptureSuspended;
         bool sessionHandled = available && input switch

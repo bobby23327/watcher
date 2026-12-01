@@ -13,6 +13,7 @@ public partial class WatchStation
         _regions = new(this, island);
         _regions.ResolveRoots();
         if (_details == null) _regions.LoadAll();
+        else if (KeepsLighthouseResident) _regions.LoadLighthouse();
         _ = BeaconSignal;
     }
 

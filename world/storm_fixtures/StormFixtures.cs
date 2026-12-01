@@ -23,7 +23,11 @@ public partial class StormFixtures : Node3D, IEnvironmentPlayback
         _circuit = new FixtureCircuit(station);
         _circuit.VoltageSagChanged += station.PublishFixtureVoltageSag;
         if (DisplayServer.GetName() != "headless") _sound = new(this,station);
-        if (RenderingServer.GetRenderingDevice() != null) _rigging = new(this,station);
+        if (RenderingServer.GetRenderingDevice() != null)
+        {
+            _rigging = new(this,station);
+            if (station.KeepsLighthouseResident) _rigging.PrepareSolver();
+        }
         _weather.LightningDischarged += Discharged;
         _thunder.PressureArrived += Pressure;
     }

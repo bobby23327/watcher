@@ -25,7 +25,7 @@ public abstract partial class WatchStartupTest : AsyncSceneTest
             var result = ChangeSceneToFile(StartupPath);
             Require(result == Error.Ok, $"Cannot open {StartupPath}: {result}.");
             var timer = Stopwatch.StartNew();
-            while (CurrentScene is not Main)
+            while (CurrentScene is not Main { OpeningComplete: true })
             {
                 if (timer.Elapsed > StartupTimeout) throw new TimeoutException($"Startup stalled in {CurrentScene?.SceneFilePath}.");
                 await ToSignal(this, SignalName.ProcessFrame);

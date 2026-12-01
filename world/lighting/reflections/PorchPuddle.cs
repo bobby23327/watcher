@@ -9,6 +9,7 @@ public partial class PorchPuddle : MeshInstance3D, IEnvironmentPlayback, IRainBa
     private const int CapturePixels = 256;
     private ShaderMaterial _surface;
     private PlanarReflection _capture;
+    private bool _openingDraw;
     private float _fill = 1f;
     private const int RingCapacity = 64;
     private const float RingLifetime = 0.64f;
@@ -70,6 +71,7 @@ public partial class PorchPuddle : MeshInstance3D, IEnvironmentPlayback, IRainBa
 
     public override void _Process(double delta)
     {
+        if (_openingDraw) return;
         if (_pressureAge < PressureSeconds && _rate > 0)
         {
             _pressureAge = Mathf.Min(PressureSeconds, _pressureAge + (float)delta);
@@ -92,6 +94,19 @@ public partial class PorchPuddle : MeshInstance3D, IEnvironmentPlayback, IRainBa
         }
         AdvanceRings((float)delta * _rate);
         _capture.UpdatePool(observer, _surface, GlobalPosition, CaptureWidthMeters, CapturePixels, weight);
+    }
+
+    internal void BeginOpeningDraw(Camera3D observer)
+    {
+        _capture.RetainInactiveAttachments = true;
+        _capture.UpdatePool(observer, _surface, GlobalPosition, CaptureWidthMeters, CapturePixels);
+        _openingDraw = true;
+    }
+
+    internal void EndOpeningDraw()
+    {
+        _openingDraw = false;
+        _capture.Disable(_surface);
     }
 
     public bool Covers(Vector3 world)

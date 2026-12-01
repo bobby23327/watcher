@@ -90,7 +90,19 @@ internal sealed class WindowStationRegions
     internal void LoadAll()
     {
         foreach (var area in _areas)
-            if (!area.Installed) Install(area, ResourceLoader.Load<PackedScene>(area.Path));
+            LoadImmediately(area);
+    }
+
+    internal void LoadLighthouse()
+    {
+        foreach (var area in _areas)
+            // The tower circuit, acoustic fixtures and rigging share the instrument mast.
+            if (area.NodePath is SummitPath or QuartersPath or InstrumentsPath) LoadImmediately(area);
+    }
+
+    private void LoadImmediately(Area area)
+    {
+        if (!area.Installed) Install(area, ResourceLoader.Load<PackedScene>(area.Path));
     }
 
     internal bool AllowApproach(Vector3 point)

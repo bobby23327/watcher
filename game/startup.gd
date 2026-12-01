@@ -1,4 +1,4 @@
-extends ColorRect
+extends Node
 
 const VOYAGE_REPLAY_ARGUMENT := "voyage-replay"
 const VOYAGE_REPLAY_SCENE := "res://tests/voyage_route_replay.tscn"
@@ -7,6 +7,7 @@ const OFFSHORE_SWELL_REPLAY_SCENE := "res://tests/offshore_swell_replay.tscn"
 const PATROL_SCENE := "res://game/main.tscn"
 
 @export_file("*.tscn") var patrol_scene: String
+@onready var opening_cover: CanvasLayer = $OpeningCover
 @onready var status_label: Label = %Status
 @onready var progress_bar: ProgressBar = %Progress
 var progress: Array = []
@@ -49,6 +50,8 @@ func open_patrol(scene: PackedScene) -> Error:
 	if patrol == null:
 		return ERR_CANT_CREATE
 	patrol.set("StreamStationRegions", true)
+	status_label.text = "正在准备灯塔画面…"
+	opening_cover.reparent(patrol)
 	var error := get_tree().change_scene_to_node(patrol)
 	if error != OK:
 		patrol.free()

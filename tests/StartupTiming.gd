@@ -87,8 +87,10 @@ func wait_for_patrol_draw() -> void:
 		await RenderingServer.frame_post_draw
 		if current_scene == null:
 			continue
-		if current_scene.scene_file_path == PATROL:
+		if is_patrol_current():
 			return
+		if current_scene.scene_file_path == PATROL:
+			continue
 		if not loading_drawn:
 			print("Startup loading_draw_ms=", Time.get_ticks_msec())
 			loading_drawn = true
@@ -97,7 +99,7 @@ func wait_for_patrol_draw() -> void:
 			assembly_drawn = true
 
 func scene_ready() -> void:
-	if not is_patrol_current():
+	if current_scene == null or current_scene.scene_file_path != PATROL:
 		return
 	print("Startup patrol_ready_ms=", Time.get_ticks_msec())
 	if trace_render:
@@ -148,7 +150,7 @@ func patrol_render() -> void:
 	print("Startup patrol_pre_draw_ms=", Time.get_ticks_msec())
 
 func is_patrol_current() -> bool:
-	return current_scene != null and current_scene.scene_file_path == PATROL
+	return current_scene != null and current_scene.scene_file_path == PATROL and current_scene.OpeningComplete
 
 func release_patrol() -> void:
 	await process_frame
