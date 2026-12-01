@@ -27,6 +27,7 @@
 [ext_resource type="Script" path="res://game/voyage/boat/SearchlightFog.cs" id="searchlight_fog"]
 [ext_resource type="PackedScene" path="res://game/voyage/boat/boat_hook.tscn" id="boat_hook"]
 [ext_resource type="Material" path="res://game/voyage/boat/fitting_hardware.tres" id="hook_rack_metal"]
+[ext_resource type="PackedScene" path="res://game/voyage/boat/boat_deck_batches.scn" id="deck_batches"]
 
 [sub_resource type="BoxMesh" id="HookRackClip"]
 material = ExtResource("hook_rack_metal")
@@ -510,3 +511,5 @@ visible = false
 cast_shadow = 0
 mesh = SubResource("WashMesh")
 material_override = SubResource("WashMaterial")
+
+[node name="DeckBatches" parent="Deck" instance=ExtResource("deck_batches")]
