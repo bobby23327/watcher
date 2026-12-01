@@ -7,7 +7,8 @@ internal sealed class OceanHillSnapshot
     internal const int BinSide = 32;
     private const int CacheSize = 256;
     private const int CacheRowStride = 73;
-    private const float CrestHeightCarrierMeters = 8f;
+    private const float FilterSubtexelsPerCell = 256f;
+    private const float CrestStartMeters = 2.4f, CrestFullMeters = 10.8f;
     private const float BinMeters = OceanHillSystem.DomainMeters / BinSide;
     private const float WarpX = Mathf.Tau * 11f / OceanHillSystem.DomainMeters;
     private const float WarpZ = Mathf.Tau * 7f / OceanHillSystem.DomainMeters;
@@ -72,23 +73,26 @@ internal sealed class OceanHillSnapshot
 
     internal Vector4 Sample(Vector2 chart)
     {
-        var result = SampleBase(chart);
-        if (LocalEventCount == 0) return result;
-        var offset = LocalContribution(chart);
-        if (offset == Vector3.Zero) return result;
-        result += new Vector4(offset.X, offset.Y, offset.Z, 0f);
-        result.W = Crest(result.X);
-        return result;
+        var field = SampleBaseField(chart);
+        if (LocalEventCount > 0) field += LocalContribution(chart);
+        return WithCrest(field);
     }
 
-    internal Vector4 SampleBase(Vector2 chart)
+    internal Vector4 SampleBase(Vector2 chart) => WithCrest(SampleBaseField(chart));
+
+    internal Vector3 SampleBaseField(Vector2 chart)
     {
         if (!chart.IsFinite()) throw new ArgumentOutOfRangeException(nameof(chart));
-        var p = new Vector2(OceanHillSystem.Wrap(chart.X), OceanHillSystem.Wrap(chart.Y)) / OceanHillSystem.CellMeters;
-        int x = Mathf.FloorToInt(p.X), z = Mathf.FloorToInt(p.Y);
-        var lo = QuantizedNode(x, z).Lerp(QuantizedNode(x + 1, z), p.X - x);
-        var hi = QuantizedNode(x, z + 1).Lerp(QuantizedNode(x + 1, z + 1), p.X - x);
-        return lo.Lerp(hi, p.Y - z);
+        var lattice = new Vector2(OceanHillSystem.Wrap(chart.X), OceanHillSystem.Wrap(chart.Y)) / OceanHillSystem.CellMeters;
+        var subtexels = lattice * FilterSubtexelsPerCell;
+        var sampled = new Vector2(MathF.Round(subtexels.X), MathF.Round(subtexels.Y)) / FilterSubtexelsPerCell;
+        int x = Mathf.FloorToInt(sampled.X), z = Mathf.FloorToInt(sampled.Y);
+        var lo = QuantizedNode(x, z).Lerp(QuantizedNode(x + 1, z), sampled.X - x);
+        var hi = QuantizedNode(x, z + 1).Lerp(QuantizedNode(x + 1, z + 1), sampled.X - x);
+        var encoded = lo.Lerp(hi, sampled.Y - z);
+        var offset = (lattice - sampled) * OceanHillSystem.CellMeters;
+        float tangentHeight = new Vector2(encoded.Y, encoded.Z).Dot(offset);
+        return new(encoded.X + encoded.W + tangentHeight, encoded.Y, encoded.Z);
     }
 
     private Vector4 QuantizedNode(int column, int row)
@@ -109,18 +113,19 @@ internal sealed class OceanHillSnapshot
 
     private Vector4 EvaluateNode(int x, int z)
     {
-        var sample = SampleAnalyticBase(new Vector2(x, z) * OceanHillSystem.CellMeters);
-        float crest = (float)(Half)sample.W;
-        // The compute volume stores the remaining height after the crest's known contribution.
-        float height = (float)(Half)(sample.X - CrestHeightCarrierMeters * crest) + CrestHeightCarrierMeters * crest;
-        return new(height, (float)(Half)sample.Y, (float)(Half)sample.Z, crest);
+        var field = SampleAnalyticField(new Vector2(x, z) * OceanHillSystem.CellMeters);
+        float datum = MathF.Round(field.X);
+        return new((float)(Half)datum, (float)(Half)field.Y, (float)(Half)field.Z, (float)(Half)(field.X - datum));
     }
 
-    internal Vector4 SampleAnalyticBase(Vector2 chart)
+    internal Vector4 SampleAnalyticBase(Vector2 chart) => WithCrest(SampleAnalyticField(chart));
+
+    private Vector3 SampleAnalyticField(Vector2 chart)
     {
+        const int binMask = BinSide - 1;
         var p = new Vector2(OceanHillSystem.Wrap(chart.X), OceanHillSystem.Wrap(chart.Y));
-        int bin = 2 * (((int)(p.X / BinMeters) & 31) + ((int)(p.Y / BinMeters) & 31) * BinSide);
-        if ((Bins[bin] | Bins[bin + 1]) == 0) return new(-Field.W, 0, 0, Crest(-Field.W));
+        int bin = 2 * (((int)(p.X / BinMeters) & binMask) + ((int)(p.Y / BinMeters) & binMask) * BinSide);
+        if ((Bins[bin] | Bins[bin + 1]) == 0) return new(-Field.W, 0, 0);
         var warped = Warp(p, Field, out var shear);
         var total = Vector3.Zero;
         for (int word = 0; word < 2; word++)
@@ -134,7 +139,7 @@ internal sealed class OceanHillSnapshot
             }
         }
         total = ApplyWarpGradient(total, shear);
-        return new(total.X - Field.W, total.Y, total.Z, Crest(total.X - Field.W));
+        return new(total.X - Field.W, total.Y, total.Z);
     }
 
     internal Vector3 LocalContribution(Vector2 chart)
@@ -172,7 +177,9 @@ internal sealed class OceanHillSnapshot
         return new(sample.X, gx, sample.Z + shear.X * gx);
     }
 
-    internal static float Crest(float height) => Mathf.SmoothStep(0.20f, 0.90f, height / 12f);
+    internal static float Crest(float height) => Mathf.SmoothStep(CrestStartMeters, CrestFullMeters, height);
+
+    private static Vector4 WithCrest(Vector3 field) => new(field.X, field.Y, field.Z, Crest(field.X));
 
     private static Vector3 Hill(OceanHillEntity entity, Vector2 d)
     {

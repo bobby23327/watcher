@@ -6,6 +6,8 @@ public partial class OceanHillTextureTest : AsyncSceneTest
 {
     private const int Side = 64;
     private const float EventStart = 102f;
+    private const float TallHeightBeforeMeters = 40.486f, TallHeightAfterMeters = 40.517f;
+    private const float EncodedHeightToleranceMeters = 0.0005f;
     private const string ShaderCode = """
         shader_type canvas_item;
         render_mode unshaded, blend_disabled;
@@ -16,9 +18,9 @@ public partial class OceanHillTextureTest : AsyncSceneTest
         void fragment() {
             vec2 p = patch_origin + floor(FRAGCOORD.xy) * chart_step;
             vec4 field = ocean_hill_raw(p);
-            // Preserve the height below one HDR16 output unit on the highest crests.
-            float block = floor(field.x * 16.0) / 16.0;
-            COLOR = velocity_probe ? vec4(ocean_hill_raw_vertical_speed(p), block, field.x - block, 1.0) : field;
+            // Keep the HDR readback from rounding away the precision under test.
+            float datum = roundEven(field.x);
+            COLOR = velocity_probe ? vec4(ocean_hill_raw_vertical_speed(p), datum, field.x - datum, 1.0) : field;
         }
         """;
 
@@ -32,6 +34,8 @@ public partial class OceanHillTextureTest : AsyncSceneTest
         view.RenderTargetUpdateMode = SubViewport.UpdateMode.Always;
         Root.AddChild(view);
         pass.SetShaderParameter("ocean_hill_field", gpu.Field);
+        await CheckSignedHeight(gpu, pass, view, TallHeightBeforeMeters, TallHeightAfterMeters);
+        await CheckSignedHeight(gpu, pass, view, -TallHeightBeforeMeters, -TallHeightAfterMeters);
         await Check(sea, gpu, pass, view, 54.027f, new(-931.723f, -1112.417f), 36.391f);
         await Check(sea, gpu, pass, view, 54.102f, new(-931.723f, -1112.417f), 36.391f);
         await CheckEvent(sea, gpu, pass, view);
@@ -64,14 +68,7 @@ public partial class OceanHillTextureTest : AsyncSceneTest
         float time, Vector2 origin, float step)
     {
         sea.Update(time);
-        int slot = sea.Previous.Tick & 1;
-        gpu.Publish(slot, sea.Previous);
-        gpu.Publish(1 - slot, sea.Next);
-        gpu.BindEvents(pass);
-        pass.SetShaderParameter("ocean_hill_layer", OceanHillGpu.Layer(sea.Blend, slot));
-        pass.SetShaderParameter("ocean_hill_tick_rate", slot == 0 ? 12f : -12f);
-        pass.SetShaderParameter("patch_origin", origin);
-        pass.SetShaderParameter("chart_step", step);
+        BindProbe(gpu, pass, sea.Previous, sea.Next, sea.Blend, origin, step);
         using var shape = await Read(pass, view, false);
         using var rate = await Read(pass, view, true);
         var error = Compare(shape, rate, sea, origin, step);
@@ -79,6 +76,39 @@ public partial class OceanHillTextureTest : AsyncSceneTest
             $"crest {error.Z:F6}, rise {error.W:F6} m/s.");
         if (!error.IsFinite() || error.X > 0.008f || error.Y > 0.003f || error.Z > 0.006f || error.W > 0.16f)
             throw new InvalidOperationException("The render-facing hill texture and the CPU water surface disagree.");
+    }
+
+    private async Task CheckSignedHeight(OceanHillGpu gpu, ShaderMaterial pass, SubViewport view,
+        float beforeMeters, float afterMeters)
+    {
+        const float blend = 0.375f;
+        var previous = ConstantHeight(0, beforeMeters);
+        var next = ConstantHeight(1, afterMeters);
+        BindProbe(gpu, pass, previous, next, blend, Vector2.Zero, OceanHillSystem.CellMeters);
+        using var image = await Read(pass, view, true);
+        var pixel = image.GetPixel(0, 0);
+        float expected = Mathf.Lerp(beforeMeters, afterMeters, blend);
+        float cpu = Mathf.Lerp(previous.SampleBase(Vector2.Zero).X, next.SampleBase(Vector2.Zero).X, blend);
+        float cpuError = Mathf.Abs(expected - cpu), gpuError = Mathf.Abs(expected - (pixel.G + pixel.B));
+        GD.Print($"Signed hill height {expected:F6} m: CPU error {cpuError:F6} m, GPU error {gpuError:F6} m.");
+        if (!(cpuError <= EncodedHeightToleranceMeters && gpuError <= EncodedHeightToleranceMeters))
+            throw new InvalidOperationException("Signed hill height lost submillimetre precision across a datum boundary.");
+    }
+
+    private static OceanHillSnapshot ConstantHeight(int tick, float height) => new(tick, new(0f, 0f, 0f, -height), [], []);
+
+    private static void BindProbe(OceanHillGpu gpu, ShaderMaterial pass, OceanHillSnapshot previous,
+        OceanHillSnapshot next, float blend, Vector2 origin, float step)
+    {
+        int slot = previous.Tick & 1;
+        gpu.Publish(slot, previous);
+        gpu.Publish(1 - slot, next);
+        gpu.BindEvents(pass);
+        pass.SetShaderParameter("ocean_hill_layer", OceanHillGpu.Layer(blend, slot));
+        float tickRate = OceanHillSystem.SnapshotHz;
+        pass.SetShaderParameter("ocean_hill_tick_rate", slot == 0 ? tickRate : -tickRate);
+        pass.SetShaderParameter("patch_origin", origin);
+        pass.SetShaderParameter("chart_step", step);
     }
 
     private async Task<Image> Read(ShaderMaterial pass, SubViewport view, bool velocity)
