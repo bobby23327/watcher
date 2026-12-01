@@ -232,6 +232,10 @@ spot_range = 5.8
 spot_angle = 39.0
 spot_attenuation = 1.7
 shadow_enabled = true
+distance_fade_enabled = true
+distance_fade_begin = 100.0
+distance_fade_length = 12.0
+distance_fade_shadow = 112.0
 shadow_bias = 0.035
 shadow_normal_bias = 0.25
 

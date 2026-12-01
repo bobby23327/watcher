@@ -28,6 +28,8 @@
 | 日月与闪电方向光 | 太阳（角径 0.53°）、月亮和片状闪电各有方向光与阴影（Soft Ultra），最大阴影距离分别约为 **170 / 100 / 135 m**；日月近级联约 6 m 且关闭级联混合。[天空环境](../../world/weather/sky.tscn) · [昼夜与色层](../../world/weather/MaritimeLight.cs) |
 | 常驻辅助灯 | 门廊、书房窗、值班桌、炉火、前室与机房门使用各自的点光或补光。港口作业灯、针塔信号灯、气象掩体荧光与浮标自发光提供局部视觉锚点。[灯塔](../../world/lighthouse/lighthouse.tscn) · [值班室](../../world/quarters/watch_room.tscn) · [前室](../../world/quarters/service_room.tscn) · [港口](../../world/harbour/harbour.tscn) · [针塔](../../world/instruments/calibration_needle.tscn) |
 
+值班室补光 `WatchRoomBounce` 在观察距离 23–34 m 渐退，5.8 m 射程的 `LensExit` 在 100–112 m 渐退。两盏灯在光照渐退期间保留完整阴影，以免室内照明泄漏到外墙。Godot 分别在 45 m 与 124 m 之外停止提交这两个光源的阴影。[值班室](../../world/quarters/watch_room.tscn) · [灯口](../../world/lighthouse/lighthouse.tscn)
+
 ## 四类空气与散射效果
 
 | 可见现象 | 当前实现 |
