@@ -9,7 +9,8 @@ internal sealed partial class VoyageReplayAudit : IDisposable
 {
     private const int ScenePriority = 100_000;
     private const double SecondsToMilliseconds = 1000d;
-    private const string Columns = "wall_ms,root_gpu_ms,physics_steps,active_bodies,collision_pairs,main_alloc_bytes,total_alloc_bytes,gc_pause_ms,gen0,gen1,gen2,waterline_visible,spray_emitting,reflection_atlases,render_wall_ms,root_render_cpu_ms,pipeline_draws,pipeline_surfaces,pipeline_canvas,audio_active,audio_virtual,audio_peak,audio_dropped,audio_evicted,unix_ms,render_video_bytes,render_texture_bytes,render_buffer_bytes,gc_heap_at_last_collection_bytes";
+    private const string Columns = "wall_ms,root_gpu_ms,physics_steps,active_bodies,collision_pairs,main_alloc_bytes,total_alloc_bytes,gc_pause_ms,gen0,gen1,gen2,waterline_visible,spray_emitting,reflection_atlases,render_wall_ms,root_render_cpu_ms,pipeline_draws,pipeline_surfaces,pipeline_canvas,audio_active,audio_virtual,audio_peak,audio_dropped,audio_evicted,unix_ms,render_video_bytes,render_texture_bytes,render_buffer_bytes,gc_heap_at_last_collection_bytes"
+        + ",nodes,draw_calls,primitives,root_visible_draws,root_visible_primitives,root_shadow_draws,root_shadow_primitives";
     private readonly List<(string Name, Span Time)> _spans = new();
     private readonly StringBuilder _rows = new();
     private readonly CanvasLayer _waterline;
@@ -148,6 +149,7 @@ internal sealed partial class VoyageReplayAudit : IDisposable
         _rows.Append(CultureInfo.InvariantCulture,
             $",{_voices.ActiveCount},{_voices.VirtualCount},{_voices.Peak},{_voices.Dropped},{_voices.Evicted}");
         AppendMemoryCounters();
+        AppendGeometry(viewport);
         foreach (var (_, span) in _spans)
         {
             var (milliseconds, bytes) = span.Take();
@@ -178,6 +180,25 @@ internal sealed partial class VoyageReplayAudit : IDisposable
         var surface = Performance.GetMonitor(Performance.Monitor.PipelineCompilationsSurface);
         var canvas = Performance.GetMonitor(Performance.Monitor.PipelineCompilationsCanvas);
         _rows.Append(CultureInfo.InvariantCulture, $",{_renderWallMs:F3},{cpu:F3},{draw},{surface},{canvas}");
+    }
+
+    private void AppendGeometry(Rid viewport)
+    {
+        var nodes = Performance.GetMonitor(Performance.Monitor.ObjectNodeCount);
+        var draws = Performance.GetMonitor(Performance.Monitor.RenderTotalDrawCallsInFrame);
+        var primitives = Performance.GetMonitor(Performance.Monitor.RenderTotalPrimitivesInFrame);
+        _rows.Append(CultureInfo.InvariantCulture, $",{nodes},{draws},{primitives}");
+        AppendViewportGeometry(viewport, RenderingServer.ViewportRenderInfoType.Visible);
+        AppendViewportGeometry(viewport, RenderingServer.ViewportRenderInfoType.Shadow);
+    }
+
+    private void AppendViewportGeometry(Rid viewport, RenderingServer.ViewportRenderInfoType pass)
+    {
+        int draws = viewport.IsValid
+            ? RenderingServer.ViewportGetRenderInfo(viewport, pass, RenderingServer.ViewportRenderInfo.DrawCallsInFrame) : 0;
+        int primitives = viewport.IsValid
+            ? RenderingServer.ViewportGetRenderInfo(viewport, pass, RenderingServer.ViewportRenderInfo.PrimitivesInFrame) : 0;
+        _rows.Append(CultureInfo.InvariantCulture, $",{draws},{primitives}");
     }
 
     internal void Write(string path)
