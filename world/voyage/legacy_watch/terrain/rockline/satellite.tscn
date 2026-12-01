@@ -1,20 +1,17 @@
 [gd_scene format=3]
 
 [ext_resource type="Resource" path="res://world/interaction/shore_stone.tres" id="shore_stone_surface"]
-[ext_resource type="ArrayMesh" path="res://world/voyage/legacy_watch/terrain/meshes/satellite_columns.res" id="cliff"]
+[ext_resource type="PackedScene" path="res://world/voyage/legacy_watch/terrain/meshes/satellite_columns_sections.scn" id="cliff"]
 [ext_resource type="ConcavePolygonShape3D" path="res://world/voyage/legacy_watch/terrain/meshes/satellite_cliff_collision.res" id="surface"]
 [ext_resource type="ArrayMesh" path="res://world/voyage/legacy_watch/terrain/meshes/satellite_vegetation.res" id="flora"]
 [ext_resource type="ArrayMesh" path="res://world/voyage/legacy_watch/terrain/meshes/satellite_trail.res" id="trail"]
 [ext_resource type="ConcavePolygonShape3D" path="res://world/voyage/legacy_watch/terrain/meshes/satellite_grade.res" id="grade"]
-[ext_resource type="Material" path="res://world/voyage/legacy_watch/materials/basalt.tres" id="basalt"]
 [ext_resource type="Material" path="res://world/island/materials/fescue.tres" id="plants"]
 [ext_resource type="Material" path="res://world/voyage/legacy_watch/materials/masonry.tres" id="stone"]
 
 [node name="OuterSkerry" type="Node3D"]
 
-[node name="ShatteredBasalt" type="MeshInstance3D" parent="." groups=["detail_basalt", "sea_reflection_occluder"]]
-mesh = ExtResource("cliff")
-material_override = ExtResource("basalt")
+[node name="ShatteredBasalt" parent="." groups=["detail_basalt", "sea_reflection_occluder"] instance=ExtResource("cliff")]
 
 [node name="Halophytes" type="MeshInstance3D" parent="."]
 mesh = ExtResource("flora")

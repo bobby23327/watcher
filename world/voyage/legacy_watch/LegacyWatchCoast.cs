@@ -44,7 +44,7 @@ public partial class LegacyWatchCoast : Node3D, IVoyageBatchedScene
             throw new InvalidOperationException("The original watch needs its 320 by 320 RGBAh survey.");
         var terrain = GetNode<Node3D>("BasaltIsland");
         LoadStoneMaterials(terrain, ImageTexture.CreateFromImage(Soundings));
-        _sediment = RequireMaterial(terrain.GetNode<MeshInstance3D>("Littoral/ContinentalShelf"));
+        LoadSedimentMaterial(terrain.GetNode<MeshInstance3D>("Littoral/ContinentalShelf"));
         foreach (var child in terrain.GetNode<Node3D>("CoastalHabitat").FindChildren("*", "MultiMeshInstance3D", true, false))
             _habitat.Add(RequireMaterial((MultiMeshInstance3D)child));
         ApplySiteFrame();
@@ -52,14 +52,22 @@ public partial class LegacyWatchCoast : Node3D, IVoyageBatchedScene
         _assembling = false;
     }
 
+    private void LoadSedimentMaterial(MeshInstance3D shelf)
+    {
+        _sediment = RequireMaterial(shelf);
+        foreach (MeshInstance3D section in shelf.GetNode("Sections").GetChildren())
+            section.MaterialOverride = _sediment;
+    }
+
     private void LoadStoneMaterials(Node3D terrain, ImageTexture survey)
     {
-        foreach (var node in terrain.FindChildren("*", "MeshInstance3D", true, false))
+        foreach (MeshInstance3D mesh in terrain.FindChildren("*", "MeshInstance3D", true, false))
         {
-            if (!node.IsInGroup("detail_basalt") && !node.IsInGroup("detail_steps") && !node.IsInGroup("detail_apron"))
+            bool basalt = mesh.GetParent().IsInGroup("detail_basalt");
+            if (!basalt && !mesh.IsInGroup("detail_steps") && !mesh.IsInGroup("detail_apron"))
                 continue;
-            var stone = RequireMaterial((MeshInstance3D)node);
-            if (node.IsInGroup("detail_basalt")) _basalt.Add(stone);
+            var stone = RequireMaterial(mesh);
+            if (basalt) _basalt.Add(stone);
             if (!_stone.Add(stone)) continue;
             stone.SetShaderParameter("stone_terrain", survey);
             stone.SetShaderParameter("stone_cell_m", SurveyCellMetres);

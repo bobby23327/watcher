@@ -226,14 +226,41 @@ public partial class VoyageContentTest : AsyncSceneTest
         Require(terrain.Visible && !proxy.Visible, "The historic near model must replace its offshore silhouette.");
         var bridge = terrain.GetNode<CoastalRopeBridge>("BasaltIsland/RopeBridge");
         Require(bridge.SampleDeckPosition(0f).IsFinite(), "The legacy bridge must be ready with its coastline.");
-        var shelf = terrain.GetNode<MeshInstance3D>("BasaltIsland/Littoral/ContinentalShelf");
-        var sediment = (ShaderMaterial)shelf.MaterialOverride;
-        Require(sediment.GetShaderParameter("coast_from_world").AsTransform3D() == terrain.GlobalTransform.AffineInverse(),
-            "The assembled shelf must use the rebased coastline frame.");
+        CheckLegacyMaterials(terrain);
         CheckHeight(berth.Land - new Vector3(origin.X, 0, origin.Y), GroundTolerance, "translated legacy jetty");
         VerifyLegacySoundings(coast, berth);
+        var rebased = origin + Vector2.Right * 1024;
+        SetChartOrigin(rebased);
+        await ToSignal(this, SignalName.PhysicsFrame);
+        CheckLegacyMaterials(terrain);
+        CheckHeight(berth.Land - new Vector3(rebased.X, 0, rebased.Y), GroundTolerance, "rebased legacy jetty");
         var metrics = _streamer.Metrics;
         GD.Print($"Legacy streaming peaks: stage {metrics.PeakStageMillis:F2} ms, install {metrics.PeakInstallMillis:F2} ms.");
+    }
+
+    private static void CheckLegacyMaterials(Node3D terrain)
+    {
+        var frame = terrain.GlobalTransform.AffineInverse();
+        var shelf = terrain.GetNode<MeshInstance3D>("BasaltIsland/Littoral/ContinentalShelf");
+        var sediment = (ShaderMaterial)shelf.MaterialOverride;
+        var sections = shelf.GetNode("Sections").GetChildren().OfType<MeshInstance3D>().ToArray();
+        Require(sections.Length > 1 && sections.All(section => section.MaterialOverride == sediment),
+            "The legacy shelf sections must share their coastline material.");
+        Require(sediment.GetShaderParameter("coast_from_world").AsTransform3D() == frame,
+            "The assembled shelf must use the rebased coastline frame.");
+        foreach (var path in new[] { "BasaltIsland/ColumnarBasalt", "BasaltIsland/Satellite/ShatteredBasalt" })
+        {
+            var basalt = terrain.GetNode<Node3D>(path);
+            Require(basalt.IsInGroup("sea_reflection_occluder") && basalt.GetChildCount() > 1,
+                "Legacy cliff sections must contribute to sea reflection occlusion.");
+            foreach (MeshInstance3D section in basalt.GetChildren())
+            {
+                var stone = (ShaderMaterial)section.MaterialOverride;
+                Require(stone.GetShaderParameter("stone_coast_from_world").AsTransform3D() == frame &&
+                    stone.GetShaderParameter("wet_coast_from_world").AsTransform3D() == frame,
+                    "Each legacy cliff section must sample the same wet coastline frame.");
+            }
+        }
     }
 
     private async Task CheckInterruptedLegacyInstall()

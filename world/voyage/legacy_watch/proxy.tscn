@@ -1,74 +1,12 @@
 [gd_scene format=3]
 
 [ext_resource type="ArrayMesh" path="res://world/voyage/legacy_watch/terrain/proxy_relief.res" id="relief"]
+[ext_resource type="ArrayMesh" path="res://world/voyage/legacy_watch/terrain/proxy_details.res" id="details"]
 
 [sub_resource type="StandardMaterial3D" id="Rock"]
 vertex_color_use_as_albedo = true
 cull_mode = 2
 roughness = 0.93
-
-[sub_resource type="StandardMaterial3D" id="Limewash"]
-albedo_color = Color(0.60, 0.57, 0.47, 1)
-roughness = 0.84
-
-[sub_resource type="StandardMaterial3D" id="Iron"]
-albedo_color = Color(0.107, 0.134, 0.133, 1)
-roughness = 0.72
-
-[sub_resource type="StandardMaterial3D" id="Lantern"]
-albedo_color = Color(0.55, 0.58, 0.42, 1)
-roughness = 0.52
-emission_enabled = true
-emission = Color(0.74, 0.53, 0.28, 1)
-emission_energy_multiplier = 0.36
-
-[sub_resource type="StandardMaterial3D" id="SignalRust"]
-albedo_color = Color(0.30, 0.19, 0.155, 1)
-roughness = 0.81
-
-[sub_resource type="CylinderMesh" id="TowerShaft"]
-material = SubResource("Limewash")
-top_radius = 3.11
-bottom_radius = 3.50
-height = 12.35
-radial_segments = 14
-rings = 0
-
-[sub_resource type="CylinderMesh" id="Gallery"]
-material = SubResource("Iron")
-top_radius = 3.98
-bottom_radius = 3.70
-height = 0.62
-radial_segments = 14
-rings = 0
-
-[sub_resource type="CylinderMesh" id="LanternGlazing"]
-material = SubResource("Lantern")
-top_radius = 2.74
-bottom_radius = 2.74
-height = 3.19
-radial_segments = 12
-rings = 0
-
-[sub_resource type="CylinderMesh" id="LanternRoof"]
-material = SubResource("Iron")
-top_radius = 0.28
-bottom_radius = 2.96
-height = 1.71
-radial_segments = 12
-rings = 0
-
-[sub_resource type="CylinderMesh" id="Needle"]
-material = SubResource("SignalRust")
-top_radius = 0.18
-bottom_radius = 0.68
-height = 13.8
-radial_segments = 6
-rings = 0
-
-[sub_resource type="BoxMesh" id="MaintenanceShed"]
-material = SubResource("SignalRust")
-size = Vector3(5.4, 3.2, 3.95)
 
 [node name="LegacyWatchFar" type="Node3D" groups=["sea_reflection_occluder"]]
 
@@ -76,26 +14,5 @@ size = Vector3(5.4, 3.2, 3.95)
 mesh = ExtResource("relief")
 material_override = SubResource("Rock")
 
-[node name="Tower" type="MeshInstance3D" parent="."]
-position = Vector3(0, 28.135, 0)
-mesh = SubResource("TowerShaft")
-
-[node name="Gallery" type="MeshInstance3D" parent="."]
-position = Vector3(0, 33.96, 0)
-mesh = SubResource("Gallery")
-
-[node name="Lantern" type="MeshInstance3D" parent="."]
-position = Vector3(0, 35.73, 0)
-mesh = SubResource("LanternGlazing")
-
-[node name="LanternRoof" type="MeshInstance3D" parent="."]
-position = Vector3(0, 38.11, 0)
-mesh = SubResource("LanternRoof")
-
-[node name="CalibrationNeedle" type="MeshInstance3D" parent="."]
-position = Vector3(23, 25.9, -2)
-mesh = SubResource("Needle")
-
-[node name="DieselShed" type="MeshInstance3D" parent="."]
-position = Vector3(8, 14.6, 13)
-mesh = SubResource("MaintenanceShed")
+[node name="Structures" type="MeshInstance3D" parent="."]
+mesh = ExtResource("details")

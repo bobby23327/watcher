@@ -1,6 +1,7 @@
 [gd_scene format=3]
 
 [ext_resource type="PackedScene" path="res://world/harbour/models/station_jetty.gltf" id="jetty"]
+[ext_resource type="Script" path="res://world/voyage/legacy_watch/LegacyLandingBody.cs" id="body"]
 
 [ext_resource type="Resource" path="res://world/interaction/wood.tres" id="footfalls"]
 
@@ -41,68 +42,36 @@ metadata/coastal_sound_material = 1
 position = Vector3(-6.2, 0, 37.5)
 
 [node name="Walkway" type="StaticBody3D" parent="."]
+script = ExtResource("body")
+Shapes = Array[Shape3D]([SubResource("LandingDeckShape"), SubResource("ApproachShape")])
+ShapePoses = Array[Transform3D]([
+	Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -6.2, 1.36, 37.5),
+	Transform3D(1, 0, 0, 0, 0.995862365, 0.0908744559, 0, -0.0908744559, 0.995862365, -6.2, 1.18, 30.56)
+])
 metadata/ground_surface = ExtResource("footfalls")
 
 [node name="Structure" type="StaticBody3D" parent="."]
-
-[node name="ForwardFender" type="CollisionShape3D" parent="Structure"]
-position = Vector3(-5.02, 0.70, 34.23)
-rotation = Vector3(0, 0, -1.431)
-shape = SubResource("BerthingTire")
-
-[node name="AftFender" type="CollisionShape3D" parent="Structure"]
-position = Vector3(-5.02, 0.70, 40.74)
-rotation = Vector3(0, 0, -1.701)
-shape = SubResource("BerthingTire")
-
-[node name="WaterLadder" type="CollisionShape3D" parent="Structure"]
-position = Vector3(-4.95, 0.58, 38.11)
-shape = SubResource("QuayLadder")
-
-[node name="LandingDeck" type="CollisionShape3D" parent="Walkway"]
-position = Vector3(-6.2, 1.36, 37.5)
-shape = SubResource("LandingDeckShape")
-
-[node name="Approach" type="CollisionShape3D" parent="Walkway"]
-position = Vector3(-6.2, 1.18, 30.56)
-rotation = Vector3(-0.091, 0, 0)
-shape = SubResource("ApproachShape")
-
-[node name="Pile0" type="CollisionShape3D" parent="Structure"]
-position = Vector3(-7.06, -1.98, 34)
-shape = SubResource("PileShape")
-
-[node name="Pile1" type="CollisionShape3D" parent="Structure"]
-position = Vector3(-5.34, -1.98, 34)
-shape = SubResource("PileShape")
-
-[node name="Pile2" type="CollisionShape3D" parent="Structure"]
-position = Vector3(-7.06, -1.98, 37.5)
-shape = SubResource("PileShape")
-
-[node name="Pile3" type="CollisionShape3D" parent="Structure"]
-position = Vector3(-5.34, -1.98, 37.5)
-shape = SubResource("PileShape")
-
-[node name="Pile4" type="CollisionShape3D" parent="Structure"]
-position = Vector3(-7.06, -1.98, 41)
-shape = SubResource("PileShape")
-
-[node name="Pile5" type="CollisionShape3D" parent="Structure"]
-position = Vector3(-5.34, -1.98, 41)
-shape = SubResource("PileShape")
-
-[node name="CrownedRail" type="CollisionShape3D" parent="Structure"]
-position = Vector3(-7.25, 2.36, 37.5)
-shape = SubResource("CrownedRailShape")
-
-[node name="RailStandard0" type="CollisionShape3D" parent="Structure"]
-position = Vector3(-7.25, 1.92, 35.25)
-shape = SubResource("RailStandardShape")
-
-[node name="RailStandard2" type="CollisionShape3D" parent="Structure"]
-position = Vector3(-7.25, 1.92, 39.75)
-shape = SubResource("RailStandardShape")
+script = ExtResource("body")
+Shapes = Array[Shape3D]([
+	SubResource("BerthingTire"), SubResource("BerthingTire"), SubResource("QuayLadder"),
+	SubResource("PileShape"), SubResource("PileShape"), SubResource("PileShape"),
+	SubResource("PileShape"), SubResource("PileShape"), SubResource("PileShape"),
+	SubResource("CrownedRailShape"), SubResource("RailStandardShape"), SubResource("RailStandardShape")
+])
+ShapePoses = Array[Transform3D]([
+	Transform3D(0.139341444, 0.990244389, 0, -0.990244389, 0.139341444, 0, 0, 0, 1, -5.02, 0.7, 34.23),
+	Transform3D(-0.129836068, 0.991535485, 0, -0.991535485, -0.129836068, 0, 0, 0, 1, -5.02, 0.7, 40.74),
+	Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -4.95, 0.58, 38.11),
+	Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -7.06, -1.98, 34),
+	Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -5.34, -1.98, 34),
+	Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -7.06, -1.98, 37.5),
+	Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -5.34, -1.98, 37.5),
+	Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -7.06, -1.98, 41),
+	Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -5.34, -1.98, 41),
+	Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -7.25, 2.36, 37.5),
+	Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -7.25, 1.92, 35.25),
+	Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -7.25, 1.92, 39.75)
+])
 
 [node name="BerthLanding" type="Marker3D" parent="."]
 position = Vector3(-6.2, 1.45, 37)

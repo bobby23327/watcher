@@ -2,7 +2,7 @@
 
 [ext_resource type="Resource" path="res://world/interaction/sandbed.tres" id="sandbed_surface"]
 [ext_resource type="Resource" path="res://world/interaction/shore_stone.tres" id="shore_stone_surface"]
-[ext_resource type="ArrayMesh" path="res://world/voyage/legacy_watch/terrain/littoral/shelf.res" id="1"]
+[ext_resource type="PackedScene" path="res://world/voyage/legacy_watch/terrain/littoral/shelf_sections.scn" id="1"]
 [ext_resource type="Material" path="res://world/voyage/legacy_watch/materials/sediment.tres" id="2"]
 [ext_resource type="Shape3D" path="res://world/voyage/legacy_watch/terrain/littoral/shelf_collision.res" id="3"]
 [ext_resource type="ArrayMesh" path="res://world/voyage/legacy_watch/terrain/littoral/outcrops.res" id="4"]
@@ -27,8 +27,9 @@ shader_parameter/submerged_foliage = true
 [node name="Littoral" type="Node3D"]
 
 [node name="ContinentalShelf" type="MeshInstance3D" parent="."]
-mesh = ExtResource("1")
 material_override = ExtResource("2")
+
+[node name="Sections" parent="ContinentalShelf" instance=ExtResource("1")]
 
 [node name="WalkableBed" type="StaticBody3D" parent="ContinentalShelf"]
 metadata/ground_surface = ExtResource("sandbed_surface")
