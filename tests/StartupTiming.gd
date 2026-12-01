@@ -68,6 +68,9 @@ func measure() -> void:
 		" surface_pipelines=", Performance.get_monitor(Performance.PIPELINE_COMPILATIONS_SURFACE),
 		" draw_pipelines=", Performance.get_monitor(Performance.PIPELINE_COMPILATIONS_DRAW))
 	if trace_render: await measure_handoff_draws()
+	if arguments.has("--first-lighthouse-looks"):
+		if not await measure_first_lighthouse_looks():
+			return
 	await release_patrol()
 	quit()
 
@@ -81,6 +84,43 @@ func measure_handoff_draws() -> void:
 			" draw_pipelines=", Performance.get_monitor(Performance.PIPELINE_COMPILATIONS_DRAW),
 			" specialization_pipelines=", Performance.get_monitor(Performance.PIPELINE_COMPILATIONS_SPECIALIZATION))
 		previous = now
+
+func measure_first_lighthouse_looks() -> bool:
+	var lens := patrol_camera()
+	var camera := lens.duplicate(0) as Camera3D
+	camera.current = false
+	current_scene.add_child(camera)
+	var tower := current_scene.get_node("WatchStation/LighthouseSite") as Node3D
+	var puddle := tower.get_node("PorchPuddle") as Node3D
+	var reflection := puddle.get_node("PlanarReflection") as SubViewport
+	camera.make_current()
+	await measure_first_view(camera, "tower_from_quay", lens.global_position, tower.to_global(Vector3(0, 12, 0)))
+	var center := puddle.global_position
+	var previous_pause := paused
+	var puddle_mode := puddle.process_mode
+	paused = true
+	puddle.process_mode = Node.PROCESS_MODE_ALWAYS
+	puddle.call("SetRainwater", 1.0, 0.0)
+	await measure_first_view(camera, "porch_puddle", center + Vector3(0, 1.6, 2.5), center)
+	var active := reflection.render_target_update_mode == SubViewport.UPDATE_ALWAYS and reflection.size == Vector2i(256, 256)
+	puddle.process_mode = puddle_mode
+	paused = previous_pause
+	lens.make_current()
+	camera.queue_free()
+	if not active:
+		fail("The first porch view must use the live 256-pixel mirror capture.")
+	return active
+
+func measure_first_view(camera: Camera3D, label: String, eye: Vector3, target: Vector3) -> void:
+	var started := Time.get_ticks_msec()
+	var surface := Performance.get_monitor(Performance.PIPELINE_COMPILATIONS_SURFACE)
+	var draw := Performance.get_monitor(Performance.PIPELINE_COMPILATIONS_DRAW)
+	camera.look_at_from_position(eye, target)
+	await process_frame
+	await RenderingServer.frame_post_draw
+	print("Startup first_look=", label, " interval_ms=", Time.get_ticks_msec() - started,
+		" new_surface=", Performance.get_monitor(Performance.PIPELINE_COMPILATIONS_SURFACE) - surface,
+		" new_draw=", Performance.get_monitor(Performance.PIPELINE_COMPILATIONS_DRAW) - draw)
 
 func wait_for_patrol_draw() -> void:
 	while true:
@@ -122,6 +162,8 @@ func install_render_markers(lens: Camera3D) -> void:
 	var traced_compositor := Compositor.new()
 	traced_compositor.compositor_effects = effects
 	lens.compositor = traced_compositor
+	var preview := current_scene.get_node_or_null("OpeningLighthouseCamera") as Camera3D
+	if preview != null: preview.compositor = traced_compositor
 
 func trace_post_sky_effects(original: Array[CompositorEffect]) -> Array[CompositorEffect]:
 	var traced: Array[CompositorEffect] = []

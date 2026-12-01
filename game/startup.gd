@@ -5,6 +5,7 @@ const VOYAGE_REPLAY_SCENE := "res://tests/voyage_route_replay.tscn"
 const OFFSHORE_SWELL_REPLAY_ARGUMENT := "offshore-swell-replay"
 const OFFSHORE_SWELL_REPLAY_SCENE := "res://tests/offshore_swell_replay.tscn"
 const PATROL_SCENE := "res://game/main.tscn"
+const OPENING_ASSETS := "res://game/opening_assets.tscn"
 
 @export_file("*.tscn") var patrol_scene: String
 @onready var opening_cover: CanvasLayer = $OpeningCover
@@ -12,6 +13,7 @@ const PATROL_SCENE := "res://game/main.tscn"
 @onready var progress_bar: ProgressBar = %Progress
 var progress: Array = []
 var preparing := false
+var loading_path: String
 
 func _ready() -> void:
 	var arguments := OS.get_cmdline_user_args()
@@ -19,20 +21,21 @@ func _ready() -> void:
 		patrol_scene = OFFSHORE_SWELL_REPLAY_SCENE
 	elif arguments.has(VOYAGE_REPLAY_ARGUMENT):
 		patrol_scene = VOYAGE_REPLAY_SCENE
-	# Load shared shader includes on one worker while the main thread presents the loading screen.
-	var error := ResourceLoader.load_threaded_request(patrol_scene, "PackedScene")
+	# Use one resource load so shared material and shader dependencies load once.
+	loading_path = OPENING_ASSETS if patrol_scene == PATROL_SCENE else patrol_scene
+	var error := ResourceLoader.load_threaded_request(loading_path, "PackedScene")
 	if error != OK:
-		fail("Cannot request %s (%s)." % [patrol_scene, error_string(error)])
+		fail("Cannot request %s (%s)." % [loading_path, error_string(error)])
 
 func _process(_delta: float) -> void:
 	if preparing:
 		set_process(false)
-		var scene: PackedScene = ResourceLoader.load_threaded_get(patrol_scene)
+		var scene: PackedScene = ResourceLoader.load_threaded_get(loading_path)
 		var error := open_patrol(scene)
 		if error != OK:
 			fail("Cannot open %s (%s)." % [patrol_scene, error_string(error)])
 		return
-	match ResourceLoader.load_threaded_get_status(patrol_scene, progress):
+	match ResourceLoader.load_threaded_get_status(loading_path, progress):
 		ResourceLoader.THREAD_LOAD_IN_PROGRESS:
 			progress_bar.value = progress[0]
 		ResourceLoader.THREAD_LOAD_LOADED:
@@ -41,14 +44,14 @@ func _process(_delta: float) -> void:
 			progress_bar.value = progress_bar.max_value
 			preparing = true
 		_:
-			fail("Failed to load patrol scene %s." % patrol_scene)
+			fail("Failed to load patrol scene %s." % loading_path)
 
 func open_patrol(scene: PackedScene) -> Error:
 	if patrol_scene != PATROL_SCENE:
 		return get_tree().change_scene_to_packed(scene)
-	var patrol := scene.instantiate()
-	if patrol == null:
-		return ERR_CANT_CREATE
+	var assets := scene.instantiate() as ResourcePreloader
+	var patrol := (assets.get_resource(&"Patrol") as PackedScene).instantiate()
+	patrol.add_child(assets)
 	patrol.set("StreamStationRegions", true)
 	status_label.text = "正在准备灯塔画面…"
 	opening_cover.reparent(patrol)

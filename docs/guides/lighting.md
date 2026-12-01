@@ -13,7 +13,7 @@
 
 灯塔的光学状态包含供电、滤色和主灯转速。默认 **2.2 RPM**，旋转按站点环境秒推进。正式开场的常驻航标通过灯口坐标发布海上信号。灯室接入时继承当前光学状态和相位，再使用实体窗框的透射率。棱镜、灯芯、方向性灯口、高低聚光和海雾光束沿用这组状态。昼光增强时向下扫光与灯口的额外闪光逐渐收敛。[常驻航标](../../world/lighthouse/ResidentLighthouseBeacon.cs) · [光学状态](../../world/lighthouse/LighthouseSignal.cs) · [菲涅耳灯口](../../world/lighthouse/lens_aperture.gdshader) · [灯芯](../../world/lighting/hdr/arc_filament.gdshader)
 
-正式开场在加载遮罩下用根视口预绘 WATCH 塔外、入口、灯室和宿舍，再切回玩家镜头。门廊反射视口预绘后保留附件，按可见性更新。WATCH 塔区随整个航程常驻，LEGACY 的塔身和宿舍随对应岸区流送。[开场预绘](../../game/Main.Opening.cs) · [航区流送](voyage.md#流送缓存与原点迁移)
+正式开场在加载遮罩下预绘 WATCH 塔外、入口、灯室和宿舍。塔外首绘同时提交门廊反射子视口，反射的分辨率、光照与镜面视野沿用游玩时的配置。反射保留预绘附件，之后按可见性更新。WATCH 塔区随整个航程常驻，LEGACY 的塔身和宿舍随对应岸区流送。[开场预绘](../../game/Main.Opening.cs) · [航区流送](voyage.md#流送缓存与原点迁移)
 
 | 灯源或光路 | 作用范围和职责 |
 | --- | --- |

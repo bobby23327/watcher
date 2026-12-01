@@ -180,7 +180,7 @@ public partial class SeaSkyCachePipelineTest : AsyncSceneTest
         var layoutSize = typeof(CloudRenderEffect).GetField("CameraFloats", BindingFlags.Static | BindingFlags.NonPublic)
             ?? throw new MissingFieldException(nameof(CloudRenderEffect), "CameraFloats");
         int cameraFloats = (int)layoutSize.GetRawConstantValue();
-        var gpu = new CloudRenderGpu(source, false, cameraFloats, source.ValueCount);
+        var gpu = new CloudRenderGpu(source, CloudShaderPrograms.Load(source), false, cameraFloats, source.ValueCount);
         try
         {
             Rid Bind() => (Rid)method.Invoke(gpu, [slot]);

@@ -1,6 +1,7 @@
 using Godot;
 using System;
 using System.Collections.Generic;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
 
@@ -27,6 +28,8 @@ internal sealed class CloudShaderSource
     internal int ValueCount => _slots * 4;
     internal int TextureCount => _textures.Count;
     internal string TextureName(int index) => _textures[index].Name;
+    internal string Fingerprint => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(
+        string.Join('\0', Trace, Vertex, Resolve).Replace("\r\n", "\n"))));
 
     internal CloudShaderSource()
     {

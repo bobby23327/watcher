@@ -29,18 +29,13 @@ internal sealed class CloudRenderGpu
     private readonly bool _msaa, _compactHistory;
     private long _uploadedWeather;
 
-    internal CloudRenderGpu(CloudShaderSource source, bool msaa, int cameraFloats, int weatherFloats)
+    internal CloudRenderGpu(CloudShaderSource source, CloudShaderPrograms programs, bool msaa, int cameraFloats, int weatherFloats)
     {
         _msaa = msaa;
         _compactHistory = SupportsHistoryFormat(RenderingDevice.DataFormat.R32Uint)
             && SupportsHistoryFormat(RenderingDevice.DataFormat.R16Sfloat);
-        string header = "#version 450\n";
-        if (msaa) header += "#define CLOUD_MSAA\n";
-        if (_compactHistory) header += "#define CLOUD_COMPACT_HISTORY\n";
-        using var traceSource = new RDShaderSource { SourceCompute = header + source.Trace };
-        using var resolveSource = new RDShaderSource { SourceVertex = header + source.Vertex, SourceFragment = header + source.Resolve };
-        _trace = Compile(traceSource, RenderingDevice.ShaderStage.Compute);
-        _resolve = Compile(resolveSource, RenderingDevice.ShaderStage.Vertex, RenderingDevice.ShaderStage.Fragment);
+        _trace = Require(programs.CreateShader(_device, true, msaa, _compactHistory), "trace shader");
+        _resolve = Require(programs.CreateShader(_device, false, msaa, _compactHistory), "resolve shader");
         _tracePipeline = Require(_device.ComputePipelineCreate(_trace), "trace pipeline");
         _camera = Require(_device.UniformBufferCreate((uint)(sizeof(float) * cameraFloats)), "camera buffer");
         _weather = Require(_device.UniformBufferCreate((uint)(sizeof(float) * weatherFloats)), "weather buffer");
@@ -50,17 +45,6 @@ internal sealed class CloudRenderGpu
         _mipRepeat = Sampler(true, true, true);
         _weatherSamplers = WeatherSamplers(source);
         _boundWeatherTextures = new Rid[source.TextureCount];
-    }
-
-    private Rid Compile(RDShaderSource source, params RenderingDevice.ShaderStage[] stages)
-    {
-        using var bytecode = _device.ShaderCompileSpirVFromSource(source);
-        foreach (var stage in stages)
-        {
-            string error = bytecode.GetStageCompileError(stage);
-            if (!string.IsNullOrEmpty(error)) throw new InvalidOperationException($"Volumetric clouds {stage}: {error}");
-        }
-        return Require(_device.ShaderCreateFromSpirV(bytecode), "shader");
     }
 
     private Rid Sampler(bool linear, bool repeat, bool mips)

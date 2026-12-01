@@ -56,17 +56,22 @@ public partial class PlanarReflection : SubViewport
     {
         if (!(float.IsFinite(depth) && depth > 0)) throw new ArgumentOutOfRangeException(nameof(depth));
         if (target.X < 1 || target.Y < 1) throw new ArgumentOutOfRangeException(nameof(target));
-        Size = target.Max(Vector2I.One * 2);
+        var size = target.Max(Vector2I.One * 2);
+        if (Size != size) Size = size;
         var world = observer.GetWorld3D();
         if (World3D != world)
             World3D = world;
         ApplyCaptureEnvironment(_radiance.GetFor(observer));
-        _mirror.CullMask = observer.CullMask & ~ReflectingSurfaces;
+        uint cullMask = observer.CullMask & ~ReflectingSurfaces;
+        if (_mirror.CullMask != cullMask) _mirror.CullMask = cullMask;
         SetAperture(observer, center, depth);
-        _hasCapture = true;
-        RenderTargetUpdateMode = UpdateMode.Always;
+        if (!_hasCapture)
+        {
+            RenderTargetUpdateMode = UpdateMode.Always;
+            surface.SetShaderParameter("mirror_view", GetTexture());
+            _hasCapture = true;
+        }
         var projection = _mirror.GetCameraProjection() * new Projection(_mirror.GetCameraTransform().AffineInverse());
-        surface.SetShaderParameter("mirror_view", GetTexture());
         surface.SetShaderParameter("mirror_projection", projection);
         surface.SetShaderParameter("mirror_eye", _mirror.GlobalPosition);
         surface.SetShaderParameter("mirror_visibility", amount);

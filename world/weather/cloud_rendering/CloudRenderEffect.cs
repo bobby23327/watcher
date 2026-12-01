@@ -32,6 +32,7 @@ public partial class CloudRenderEffect : CompositorEffect
     private static readonly StringName Lightning = "lightning";
     private static readonly StringName LightningPosition = "lightning_cloud_km";
     private readonly CloudShaderSource _source = new();
+    private readonly CloudShaderPrograms _programs;
     private readonly Dictionary<Rid, ViewHistory> _history = new();
     private readonly CloudRenderGpu[] _gpu = new CloudRenderGpu[2];
     private readonly object _frameLock = new();
@@ -73,6 +74,7 @@ public partial class CloudRenderEffect : CompositorEffect
 
     public CloudRenderEffect()
     {
+        if (RenderingServer.GetRenderingDevice() != null) _programs = CloudShaderPrograms.Load(_source);
         for (int i = 0; i < _publications.Length; i++) _publications[i] = new(_source);
         EffectCallbackType = EffectCallbackTypeEnum.PostSky;
         AccessResolvedColor = true;
@@ -142,7 +144,7 @@ public partial class CloudRenderEffect : CompositorEffect
         if (size.X <= 0 || size.Y <= 0 || !CloudRenderGpu.HasSkyPass(buffers)) return;
         using var scene = data.GetRenderSceneData();
         bool msaa = buffers.GetMsaa3D() != RenderingServer.ViewportMsaa.Disabled;
-        var gpu = _gpu[msaa ? 1 : 0] ??= new CloudRenderGpu(_source, msaa, CameraFloats, frame.Values.Length);
+        var gpu = _gpu[msaa ? 1 : 0] ??= new CloudRenderGpu(_source, _programs, msaa, CameraFloats, frame.Values.Length);
         gpu.UploadWeather(frame.Values, frame.Publication);
         uint globalFrame = (uint)Engine.GetFramesDrawn();
         PruneHistory(globalFrame);

@@ -9,8 +9,15 @@ public partial class Main
     private async void BeginOpening()
     {
         SetSession(Session.Opening);
+        var viewport = GetViewport();
+        bool graphics = DisplayServer.GetName() != "headless";
+        if (graphics) viewport.Disable3D = true;
         await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
-        if (DisplayServer.GetName() != "headless") await DrawOpeningLighthouse();
+        if (graphics)
+        {
+            viewport.Disable3D = false;
+            await DrawOpeningLighthouse();
+        }
         _openingCover.Hide();
         _openingCover.QueueFree();
         _openingCover = null;
@@ -29,38 +36,39 @@ public partial class Main
         {
             // Attach only the rendered view so the temporary position cannot drive streaming or controls.
             RenderingServer.ViewportAttachCamera(viewport, camera.GetCameraRid());
-            foreach (var (eye, target) in LighthouseViews(tower))
-            {
-                camera.LookAtFromPosition(tower.ToGlobal(eye), tower.ToGlobal(target));
-                await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
-            }
-            await DrawOpeningReflection(camera, tower.GetNode<PorchPuddle>("PorchPuddle"));
+            await DrawOpeningExterior(camera, tower);
+            foreach (var (eye, target) in LighthouseInteriorViews(tower)) await DrawOpeningView(camera, tower, eye, target);
         }
         finally
         {
             RenderingServer.ViewportAttachCamera(viewport, GetViewport().GetCamera3D().GetCameraRid());
             camera.QueueFree();
         }
-        await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
     }
 
-    private async Task DrawOpeningReflection(Camera3D camera, PorchPuddle puddle)
+    private async Task DrawOpeningExterior(Camera3D camera, WindowTowerSite tower)
     {
+        var puddle = tower.GetNode<PorchPuddle>("PorchPuddle");
         var center = puddle.GlobalPosition;
         camera.LookAtFromPosition(center + new Vector3(0, 1.6f, 2.5f), center);
         puddle.BeginOpeningDraw(camera);
-        try { await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw); }
+        try { await DrawOpeningView(camera, tower, new(0, 7, 25), new(0, 12, 0)); }
         finally { puddle.EndOpeningDraw(); }
     }
 
-    private static (Vector3 Eye, Vector3 Target)[] LighthouseViews(WindowTowerSite tower)
+    private async Task DrawOpeningView(Camera3D camera, WindowTowerSite tower, Vector3 eye, Vector3 target)
+    {
+        camera.LookAtFromPosition(tower.ToGlobal(eye), tower.ToGlobal(target));
+        await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+    }
+
+    private static (Vector3 Eye, Vector3 Target)[] LighthouseInteriorViews(WindowTowerSite tower)
     {
         var entrance = tower.GetNode<Marker3D>("Lighthouse/EntryPorch/Entrance");
         var watchRoom = tower.GetNode<Node3D>("Quarters/WatchRoom");
         var room = tower.ToLocal(watchRoom.GlobalPosition);
         return
         [
-            (new(0, 7, 25), new(0, 12, 0)),
             (tower.ToLocal(entrance.GlobalPosition) + new Vector3(0, 1.6f, 0), new(0, 4, 0)),
             (new(1.5f, 14.8f, 1.5f), new(0, 14.6f, 0)),
             (room + new Vector3(0, 1.6f, 1.5f), room + Vector3.Up * 1.6f),

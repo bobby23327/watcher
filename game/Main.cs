@@ -55,6 +55,7 @@ public partial class Main : IslandVisit
         BindWindow();
         SpawnPlayer();
         if (EnableVoyage) PrepareVoyage();
+        GetNodeOrNull<ResourcePreloader>("OpeningAssets")?.QueueFree();
         if (OpeningComplete) SetSession(Session.Patrol);
         else BeginOpening();
     }

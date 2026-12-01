@@ -1,0 +1,17 @@
+[gd_scene format=3]
+
+[ext_resource type="PackedScene" path="res://game/main.tscn" id="patrol"]
+[ext_resource type="PackedScene" path="res://world/island/window_station/lighthouse_site.tscn" id="tower"]
+[ext_resource type="PackedScene" path="res://world/quarters/quarters.tscn" id="quarters"]
+[ext_resource type="PackedScene" path="res://world/island/window_facilities/instruments.tscn" id="instruments"]
+[ext_resource type="PackedScene" path="res://world/lighthouse/models/StudyWindow.glb" id="study_window"]
+[ext_resource type="PackedScene" path="res://world/lighthouse/models/ServiceWindows.glb" id="service_windows"]
+[ext_resource type="PackedScene" path="res://world/lighthouse/models/Porch.glb" id="porch"]
+[ext_resource type="PackedScene" path="res://world/lighthouse/models/CompassBearings.tscn" id="compass"]
+[ext_resource type="PackedScene" path="res://world/quarters/models/DeckFinishes.glb" id="deck_finishes"]
+[ext_resource type="PackedScene" path="res://game/voyage/boat/survey_boat.tscn" id="boat"]
+[ext_resource type="Resource" path="res://world/voyage/north_reach.tres" id="chart"]
+[ext_resource type="RDShaderFile" path="res://world/weather/cloud_rendering/cloud_programs.res" id="clouds"]
+
+[node name="OpeningAssets" type="ResourcePreloader"]
+resources = [PackedStringArray("Patrol", "Tower", "Quarters", "Instruments", "StudyWindow", "ServiceWindows", "Porch", "Compass", "DeckFinishes", "Boat", "Chart", "Clouds"), [ExtResource("patrol"), ExtResource("tower"), ExtResource("quarters"), ExtResource("instruments"), ExtResource("study_window"), ExtResource("service_windows"), ExtResource("porch"), ExtResource("compass"), ExtResource("deck_finishes"), ExtResource("boat"), ExtResource("chart"), ExtResource("clouds")]]

@@ -5,7 +5,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)]
-    [ValidateSet('Docs', 'Domain', 'Import', 'Build', 'Godot')]
+    [ValidateSet('Docs', 'Domain', 'Import', 'Build', 'CloudShaders', 'Godot')]
     [string[]] $Step,
 
     [string[]] $GodotArguments
@@ -20,6 +20,7 @@ function Invoke-ValidationStep([string] $Name, [string[]] $CustomGodotArguments)
         'Domain' { & dotnet test architecture/Watcher.Domain.Tests/Watcher.Domain.Tests.csproj }
         'Import' { & .\tools\godot.ps1 --headless --import }
         'Build' { & .\tools\godot.ps1 --headless --editor --build-solutions --quit }
+        'CloudShaders' { & .\tools\godot.ps1 --headless --script res://world/weather/cloud_rendering/authoring/BakeCloudShaders.cs '--' --check }
         'Godot' { & .\tools\godot.ps1 @CustomGodotArguments }
     }
 }

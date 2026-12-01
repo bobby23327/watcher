@@ -87,6 +87,14 @@ GPU 回放使用接近水平的夜间掠视和白天混合云层两种机位。
 
 晴空、云墙和雷暴共用一处低云采样调用。按距离遍历雷暴与云墙之间的各段，普通云、碎云和乳状云在同一采样循环内选择各自的步长。这减少了着色器编译器内联时重复生成的密度与照明代码，采样位置和遮挡仍按各段的位置计算。[云带采样](../../world/weather/maritime_sky.gdshaderinc) · [雷暴与云墙排序](../../world/weather/storm_cell_layers.gdshaderinc) · [启动复测](../tasks/startup-shader-compilation-2026-11-28.md)
 
+体积云追踪与合成随工程发布 `cloud_programs.res`。八个 SPIR-V 程序覆盖追踪与合成、MSAA 开关和两种历史纹理格式。着色器包含文件修改后，用作者工具从同一份源码与绑定布局重新烘焙，再执行 `validate.ps1 -Step CloudShaders` 校验源码指纹及所有阶段。D3D12 开发机可另用 `--cache-d3d12` 在 `user://` 下生成该机器的驱动字节码，键包含驱动标识、引擎版本和源码指纹。发行包使用通用 SPIR-V，并由玩家的驱动建立管线。[烘焙器](../../world/weather/cloud_rendering/authoring/BakeCloudShaders.cs) · [编译产物](../../world/weather/cloud_rendering/cloud_programs.res)
+
+```powershell
+& .\tools\godot.ps1 --rendering-driver vulkan --resolution 320x180 --audio-driver Dummy --script res://world/weather/cloud_rendering/authoring/BakeCloudShaders.cs
+& .\tools\validate.ps1 -Step CloudShaders
+& .\tools\godot.ps1 --rendering-driver d3d12 --resolution 320x180 --audio-driver Dummy --script res://world/weather/cloud_rendering/authoring/BakeCloudShaders.cs '--' --cache-d3d12
+```
+
 ## 天空、云影和倒影的关系
 
 | 输出 | 输入与更新 | 影响范围 |
