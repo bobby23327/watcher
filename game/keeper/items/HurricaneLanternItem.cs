@@ -20,14 +20,19 @@ public partial class HurricaneLanternItem : HandheldItem
     {
         if (!pressed) return;
         UseSerial++;
-        Lit = !Lit;
-        PresentFlame();
+        RestoreLit(!Lit);
     }
 
     protected override void OnImmersionChanged(bool immersed)
     {
         _underwater = immersed;
-        if (IsNodeReady()) PresentFlame();
+        if (_wick != null) PresentFlame();
+    }
+
+    internal void RestoreLit(bool lit)
+    {
+        Lit = lit;
+        if (_wick != null) PresentFlame();
     }
 
     private void PresentFlame()
