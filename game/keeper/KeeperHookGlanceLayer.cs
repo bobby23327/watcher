@@ -1,7 +1,5 @@
 using Godot;
 
-// While the keeper inspects the chest hooks, the head (and a little of the chest) turns toward the hook being
-// worked on. The camera stays where the player aims it; only the body shows the glance.
 internal sealed class KeeperHookGlanceLayer : IKeeperBodyLayer
 {
     internal const float MaxHeadYaw = 12f * Mathf.Pi / 180f, MaxHeadPitch = 8f * Mathf.Pi / 180f;

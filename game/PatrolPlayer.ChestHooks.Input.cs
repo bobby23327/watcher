@@ -3,7 +3,6 @@ using System;
 
 public partial class PatrolPlayer
 {
-    private static readonly StringName UseLeftAction = "keeper_use_left", UseRightAction = "keeper_use_right";
     private const float SelectionHysteresis = .055f, HookOuterReach = .55f;
     // The right stick picks hooks by direction; it must lean past StickEngage and stay sticky after it recentres.
     private const float StickEngage = .55f, StickHysteresis = .12f;
@@ -16,35 +15,18 @@ public partial class PatrolPlayer
     private float _hookCursorX;
     private Vector2 _hookStick;
 
-    private bool ReceiveHookInput(InputEvent input, bool enabled)
+    private void ReceiveHookSelection(InputEvent input)
     {
-        if (input.IsAction(InspectHooks))
-        {
-            if (!InspectingHooks && !(enabled && CanInspectHooks)) return false;
-            if (input.IsActionReleased(InspectHooks)) CloseChestHooks();
-            else if (!InspectingHooks && input.IsActionPressed(InspectHooks)) OpenChestHooks(input is InputEventJoypadButton);
-            return true;
-        }
-        if (!InspectingHooks) return false;
-        _handInput.Receive(input, false, this);
-        _interaction?.Receive(input, false);
         switch (input)
         {
             case InputEventMouseMotion move: MoveHookPointer(move.Position.X); break;
-            case InputEventMouseButton button: ReceiveHookButton(button); break;
+            case InputEventMouseButton button when button.ButtonIndex is MouseButton.Left or MouseButton.Right:
+                _hookPadInput = false;
+                MoveHookPointer(button.Position.X);
+                break;
             case InputEventJoypadMotion or InputEventJoypadButton: ReceiveHookPad(input); break;
-            case InputEventKey: _hookPadInput = false; break;
+            case InputEventKey { Pressed: true }: _hookPadInput = false; break;
         }
-        return true;
-    }
-
-    private void ReceiveHookButton(InputEventMouseButton button)
-    {
-        if (button.ButtonIndex is not (MouseButton.Left or MouseButton.Right)) return;
-        _hookPadInput = false;
-        MoveHookPointer(button.Position.X);
-        var hand = button.ButtonIndex == MouseButton.Left ? KeeperHand.Left : KeeperHand.Right;
-        UseHookHand(hand, HookUseSource.Pointer, button.Pressed);
     }
 
     private void ReceiveHookPad(InputEvent input)
@@ -55,42 +37,25 @@ public partial class PatrolPlayer
             if (stick.Axis == JoyAxis.RightX) _hookStick.X = stick.AxisValue;
             else _hookStick.Y = stick.AxisValue;
             SteerHookStick();
-            return;
         }
-        if (input.IsAction(UseLeftAction)) UseHookHand(KeeperHand.Left, HookUseSource.Pad, input.IsActionPressed(UseLeftAction));
-        else if (input.IsAction(UseRightAction)) UseHookHand(KeeperHand.Right, HookUseSource.Pad, input.IsActionPressed(UseRightAction));
     }
 
-    // Triggers repeat motion events while squeezed; only edges of each source count as presses.
-    private void UseHookHand(KeeperHand hand, HookUseSource source, bool pressed)
+    internal void BeginHookUse(KeeperHand hand)
     {
-        var reach = ReachOf(hand);
-        if (pressed == reach.Sources.HasFlag(source)) return;
-        bool wasPressed = reach.Pressed;
-        reach.Sources = pressed ? reach.Sources | source : reach.Sources & ~source;
-        if (_hookControlMode == ChestHookControlMode.PointAndClick)
-        {
-            if (pressed) ClickHookHand(hand);
-            return;
-        }
-        if (pressed && !wasPressed) BeginHookReach(hand);
-        else if (!pressed && !reach.Pressed) EndHookReach(hand);
-    }
-
-    private void BeginHookReach(KeeperHand hand)
-    {
+        if (_hookControlMode == ChestHookControlMode.PointAndClick) { ClickHookHand(hand); return; }
         if (_hookHand is { } previous && previous != hand) WithdrawHookHand(previous);
         _hookHand = hand;
     }
 
-    private void EndHookReach(KeeperHand hand)
+    internal void ReleaseHookUse(KeeperHand hand)
     {
-        if (_hookHand != hand) return;
+        if (_hookControlMode != ChestHookControlMode.HoldToSelect || _hookHand != hand) return;
         var reach = ReachOf(hand);
         if (SelectedHook() is { } hook && reach.Target == hook && HookReady(hand, reach)) CompleteHookReach(hand, hook);
         else WithdrawHookHand(hand);
         var other = OtherHand(hand);
-        _hookHand = ReachOf(other).Pressed ? other : null;
+        var (pointer, gamepad) = _handInput.HookUseSources(other);
+        _hookHand = pointer || gamepad ? other : null;
         UpdateHookPrompts();
     }
 

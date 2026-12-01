@@ -51,7 +51,7 @@ internal sealed class PrecipitationCover : IDisposable
 
     internal void TrackVoyageObstacles(Node3D root) => _scene.TrackVoyageObstacles(root);
 
-    internal void Refresh(Vector3 eye, Vector2 wind, bool movingChanged)
+    internal void Refresh(Vector3 eye, Vector2 wind)
     {
         var direction = new Vector3(wind.X, -Weather.RainFallSpeed, wind.Y).Normalized();
         bool moved = _center is not { } center || eye.DistanceSquaredTo(center) >= RefreshDistance * RefreshDistance
@@ -64,7 +64,7 @@ internal sealed class PrecipitationCover : IDisposable
             _viewport.RenderTargetUpdateMode = SubViewport.UpdateMode.Once;
             StaticCaptureRequests++;
         }
-        if (moved || movingChanged || changes.Moving) RefreshMoving();
+        if (moved || changes.Moving) RefreshMoving();
     }
 
     private void MoveCameras(Vector3 eye, Vector3 direction)

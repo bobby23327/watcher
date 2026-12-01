@@ -10,7 +10,6 @@ public partial class PatrolStorm : Node
     public float DownwindDrift { get; set; } = 0.54f;
     [Export(PropertyHint.Range, "0,1.5,0.01,suffix:m/s")]
     public float StandingGustDrift { get; set; } = 0.18f;
-    private const float BinocularFovRatio = 0.40f;
     private const float GaleRainBeadFraction = 0.55f;
     private const float MinimumWindSlamSpeed = 17f;
     private const float WindSlamGaleRise = 0.45f;
@@ -152,11 +151,10 @@ public partial class PatrolStorm : Node
         if (!lens.TopLevel) basis = _player.GlobalBasis * basis;
         var wind = _exposure.Downwind;
         float side = wind.Dot(basis.X);
-        float observing = _interaction.ObservationAmount;
-        _head.Advance(delta, _exposure, side, observing);
+        _head.Advance(delta, _exposure, side, _player.TelescopeRaise);
         lens.Rotation = aim + _head.Angle;
         lens.Position = origin - Vector3.Up * _head.Drop;
-        lens.Fov = Mathf.Clamp((_restFov + movementFov + _head.FovOffset) * Mathf.Lerp(1, BinocularFovRatio, observing), 1, 179);
+        lens.Fov = Mathf.Clamp(_restFov + movementFov + _head.FovOffset, 1, 179);
         PresentEnvironment(delta, new Vector2(side, -wind.Dot(basis.Y)));
     }
 

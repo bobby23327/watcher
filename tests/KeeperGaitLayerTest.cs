@@ -14,6 +14,8 @@ public partial class KeeperGaitLayerTest : WatchStartupTest
     private static readonly float TurnRoll = Mathf.DegToRad(.5f), SettledLean = Mathf.DegToRad(.25f);
     private static readonly float RestAngle = Mathf.DegToRad(.05f);
     private const float StopSettleSeconds = .8f, ReboundShare = .35f, SecondSwingShare = .10f;
+    private const float ActiveWalkSpeed = 1f, DeepLookPitch = -.65f, NeutralAimTolerance = .05f;
+    private const float DeckForce = 14f, MinimumDeckAcceleration = 2f, DeckRelativeSpeedTolerance = .08f;
     private KeeperBody _keeper;
 
     protected override async Task RunTest()
@@ -34,7 +36,9 @@ public partial class KeeperGaitLayerTest : WatchStartupTest
             await CheckStartAndStop();
             await CheckTurns();
             await CheckSprint();
+            await CheckHookLookDown(player);
             CheckRest(await Record(2.4f, "long stand"));
+            await CheckMovingSupport();
         }
         finally
         {
@@ -122,6 +126,65 @@ public partial class KeeperGaitLayerTest : WatchStartupTest
         Require(lean > Mathf.DegToRad(.5f) && twist > Mathf.DegToRad(.5f),
             "The sprint added no forward lean or step-phased spine twist.");
         await Record(1.2f, "stop after sprint");
+    }
+
+    private async Task CheckHookLookDown(PatrolPlayer player)
+    {
+        SendAlt(true);
+        try
+        {
+            await Record(.55f, "inspect hooks");
+            Require(player.InspectingHooks && Mathf.Asin(-player.Lens.GlobalBasis.Z.Y) < DeepLookPitch &&
+                Mathf.Abs(_keeper.Signals.Aim) < NeutralAimTolerance, "Alt did not pitch the lens from a level input aim.");
+            Input.ActionPress(Forward);
+            var start = await Record(.5f, "walk with the hook view down");
+            Require(_keeper.Signals.SupportRelativeVelocity.Length() > ActiveWalkSpeed, "The inspected keeper did not walk.");
+            Require(start.All(delta => MaxAxis(delta.ChestAngles) < RestAngle && delta.PelvisOffset.Length() < RestOffset),
+                "The hook view retained trunk motion when starting to walk.");
+        }
+        finally
+        {
+            Input.ActionRelease(Forward);
+            SendAlt(false);
+        }
+    }
+
+    private void SendAlt(bool pressed)
+    {
+        using var alt = new InputEventKey { Keycode = Key.Alt, PhysicalKeycode = Key.Alt, Pressed = pressed, AltPressed = pressed };
+        Root.PushInput(alt, true);
+    }
+
+    private async Task CheckMovingSupport()
+    {
+        var deck = new RigidBody3D { GravityScale = 0, CanSleep = false, LockRotation = true, Position = Vector3.Down * .5f };
+        deck.AddChild(new CollisionShape3D { Shape = new BoxShape3D { Size = new(14, 1, 30) } });
+        var arena = new Node3D();
+        var player = GD.Load<PackedScene>("res://game/player.tscn").Instantiate<PatrolPlayer>();
+        player.Position = Vector3.Up * .035f;
+        arena.Position = Vector3.Right * 30;
+        arena.AddChild(deck);
+        arena.AddChild(player);
+        Root.AddChild(arena);
+        try
+        {
+            player.SetControlled(true);
+            _keeper = player.GetNode<KeeperBody>("Keeper");
+            await Record(.4f, "settle on the deck");
+            deck.ConstantForce = Vector3.Forward * DeckForce;
+            var ride = await Record(.7f, "ride the accelerating deck");
+            var motion = _keeper.Signals;
+            Require(player.SupportingBody == deck && motion.Acceleration.Length() > MinimumDeckAcceleration,
+                $"The keeper was not riding the accelerating deck. Deck speed {deck.LinearVelocity}, keeper acceleration {motion.Acceleration}.");
+            float pitch = ride.Max(delta => Mathf.Abs(delta.ChestAngles.X));
+            Require(motion.SupportRelativeVelocity.Length() < DeckRelativeSpeedTolerance && pitch < RestAngle,
+                $"The deck produced relative speed {motion.SupportRelativeVelocity.Length():F3} m/s and gait pitch {Mathf.RadToDeg(pitch):F2}°.");
+        }
+        finally
+        {
+            arena.QueueFree();
+            await ToSignal(arena, Node.SignalName.TreeExited);
+        }
     }
 
     private static void CheckRest(KeeperLayerDelta[] standing)

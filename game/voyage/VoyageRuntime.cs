@@ -55,6 +55,7 @@ internal sealed partial class VoyageRuntime : Node3D
 
     internal VoyagePosition ChartPosition(Vector3 local) => _frame.ChartPosition(local);
     internal Vector3 LocalPosition(Vector3 chart) => _frame.LocalPosition(chart);
+    internal void ShowSalvageNotice(string message) => NotifyPlayer(message);
 
     internal void Configure(Main main)
     {
@@ -257,6 +258,7 @@ internal sealed partial class VoyageRuntime : Node3D
         _station.ResetPhysicsInterpolation();
         _player.ShiftVoyageFrame(shift);
         _boat.Rebase(shift);
+        _player.RebaseSalvage(shift);
         _boundary.SetOrigin(_frame.Origin);
         _stream.SetOrigin(_frame.Origin);
         _obstacleStreaming.SetOrigin(_frame.Origin);

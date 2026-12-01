@@ -19,8 +19,6 @@ internal sealed class KeeperGaitLayer : IKeeperBodyLayer
     private const float SprintLean = .022f;
     private const float PelvisLeanShare = .4f, ChestLeanShare = .7f, HipLeanShift = .1f, LeanDrop = .15f;
     private const float HeadCounter = .7f, GroundBlendRate = 5f, PelvisOffsetLimit = .018f;
-    // The lens rides above the collar; a steep downward view would otherwise see the trunk lean into it.
-    private const float ClearViewPitch = .3f, YieldedViewPitch = .65f;
     private static readonly float BodyAngleLimit = Mathf.DegToRad(4.6f), HeadAngleLimit = Mathf.DegToRad(2.3f);
     private static readonly Vector2 Ahead = new(0, -1);
 
@@ -33,9 +31,9 @@ internal sealed class KeeperGaitLayer : IKeeperBodyLayer
         if (!float.IsFinite(dt) || dt < 0)
             throw new ArgumentOutOfRangeException(nameof(context), dt, "The gait layer needs a non-negative frame time.");
         bool ground = context.Locomotion.Mode == KeeperBaseMotion.Ground;
-        if (context.Reset) Reset(context.Player.VoyageYaw, Planar(context.Motion.Travel).Length(), ground);
+        if (context.Reset) Reset(context.Player.VoyageYaw, context.Motion.SupportRelativeVelocity.Length(), ground);
         else if (dt > 0) Advance(context, ground, dt);
-        return Add(frame, Body(context.Locomotion), ViewClearance(context.Motion.Aim));
+        return Add(frame, Body(context.Locomotion), context.TorsoViewWeight);
     }
 
     private void Reset(float yaw, float speed, bool ground)
@@ -52,15 +50,16 @@ internal sealed class KeeperGaitLayer : IKeeperBodyLayer
     {
         TrackYaw(context.Player.VoyageYaw, ground, dt);
         _ground = Mathf.MoveToward(_ground, ground ? 1 : 0, GroundBlendRate * dt);
-        var travel = Planar(context.Motion.Travel);
+        var toRig = context.ToRig.Basis;
+        var travel = Planar(toRig * context.Motion.SupportRelativeVelocity);
         float speed = travel.Length();
         // Speed loss rather than signed acceleration drives the stop, so reversing never reads as braking twice.
         float braking = ground ? Mathf.Max(0, _speed - speed) / dt : 0;
         _speed = speed;
         if (speed > HeadingSpeed) _heading = travel / speed;
         if (!ground) travel = Vector2.Zero;
-        var local = context.Player.GlobalBasis.Orthonormalized().Transposed();
-        float along = ground ? Planar(local * context.Motion.Acceleration).Dot(_heading) : 0;
+        float along = ground && speed > HeadingSpeed
+            ? Planar(toRig * context.Motion.SupportRelativeAcceleration).Dot(_heading) : 0;
         float start = StartLean * Mathf.SmoothStep(0, StartAccelerationReference, along);
         IntegrateLean(_heading * start + TurnLeanTarget(travel), _heading * (BrakeKick * braking), dt);
     }
@@ -123,8 +122,6 @@ internal sealed class KeeperGaitLayer : IKeeperBodyLayer
             HeadAngles = frame.HeadAngles + SoftLength(-HeadCounter * (pelvis + chest), HeadAngleLimit),
         };
     }
-
-    private static float ViewClearance(float aim) => 1 - Mathf.SmoothStep(ClearViewPitch, YieldedViewPitch, -aim);
 
     private static Vector2 Planar(Vector3 value) => new(value.X, value.Z);
 

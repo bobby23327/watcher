@@ -1,5 +1,4 @@
 using Godot;
-using System;
 
 public partial class PatrolPlayer
 {
@@ -7,7 +6,6 @@ public partial class PatrolPlayer
     private ChestHookPrompts _hookPrompts;
     private bool _hookPadInput;
     private readonly ChestHookCard[] _hookCards = new ChestHookCard[ChestHooks.Count];
-    // _Ready binds the Hint caption; the card layer is resolved on first use so the core player script stays untouched.
     private ChestHookPrompts HookPromptLayer => _hookPrompts ??= GetNode<ChestHookPrompts>("HookPrompts");
 
     private void HideHookPrompts()
@@ -83,6 +81,11 @@ public partial class PatrolPlayer
         if (reach.Latch != null) return "正在";
         if (!HookReady(hand, reach)) return "准备";
         if (!ShowButtonHints) return "";
-        return _hookPadInput ? "松扳机" : "松键";
+        return _handInput.HookUseSources(hand) switch
+        {
+            (true, true) => "松键及扳机",
+            (_, true) => "松扳机",
+            _ => "松键",
+        };
     }
 }

@@ -106,7 +106,7 @@ internal sealed partial class VoyageRuntime
 
     private VoyageSnapshot CreateSnapshot() =>
         new(CapturePlayer(), CaptureBoat(), _lastBerth.Id, CaptureEnvironment(),
-            VoyageJournalState.Capture(_investigation), CaptureOffshore());
+            VoyageJournalState.Capture(_investigation), CaptureOffshore(), _player.CaptureKeeper());
 
     private VoyagePlayerState CapturePlayer()
     {
@@ -287,7 +287,9 @@ internal sealed partial class VoyageRuntime
             HandleBlockedPlacement(placement);
             return;
         }
-        CommitPlacement(placement, hull, feet);
+        var keeperState = placement.Intent == PlacementIntent.Recovery ? _player.CaptureKeeper() : snapshot.Keeper;
+        using var keeper = _player.PrepareKeeper(keeperState);
+        CommitPlacement(placement, hull, feet, keeper);
     }
 
     private bool HasDeckStandingRoom(Transform3D hull, Vector3 feet)
@@ -304,7 +306,7 @@ internal sealed partial class VoyageRuntime
         }
     }
 
-    private void CommitPlacement(Placement placement, Transform3D hull, Vector3 feet)
+    private void CommitPlacement(Placement placement, Transform3D hull, Vector3 feet, PatrolBoxSalvage.RestorePlan keeper)
     {
         var snapshot = placement.Snapshot;
         if (placement.Intent != PlacementIntent.Recovery)
@@ -317,6 +319,7 @@ internal sealed partial class VoyageRuntime
         RestoreBoat(snapshot.Boat, hull);
         RestoreOffshore(snapshot.Offshore);
         RestorePlayer(snapshot.Player, feet, snapshot.Boat.Yaw);
+        keeper?.Apply();
         if (placement.Intent != PlacementIntent.Resume) _offshoreOpening?.Arrive(Xz(snapshot.Player.Position));
         _lastBerth = VoyageSnapshotValidation.RequireBerth(_chart, snapshot.LastSafeBerthId, "safe berth");
         _pending = null;
@@ -433,6 +436,8 @@ internal sealed partial class VoyageRuntime
     }
 
     private Vector3 Local(VoyageSavePosition position) => _frame.LocalPosition(new VoyagePosition(position.X, position.Y, position.Z));
+    internal VoyageSavePosition SaveSalvagePosition(Vector3 local) => SavePosition(local);
+    internal Vector3 LocalSalvagePosition(VoyageSavePosition position) => Local(position);
     private static Vector2 Xz(VoyageSavePosition position) => new((float)position.X, (float)position.Z);
 
     private static VoyageSaveMooring ToSaveMooring(BoatMooring mooring) => mooring switch

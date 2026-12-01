@@ -108,7 +108,7 @@ public partial class PatrolPauseTest : AsyncSceneTest
         Require(Player.GlobalPosition.DistanceTo(Boat.DeckExit.GlobalPosition) < DeckArrivalMeters,
             "E at the WATCH quay did not board the launch.");
         await Tap(Key.E);
-        Require(Player.Piloting, "E on deck did not take the helm.");
+        await WaitFor(() => Player.Piloting && !Player.PresentingBoatTransfer, "E on deck did not complete the helm transfer.");
     }
 
     private async Task Depart()
@@ -191,6 +191,12 @@ public partial class PatrolPauseTest : AsyncSceneTest
         Require(!Paused && !MenuVisible && Root.GetCamera3D() == Player.Lens, "Focusing patrol did not restore the helm view.");
         await CheckFirstResumedClock(coast);
         Press(Key.Escape);
+        if (!MenuVisible)
+        {
+            Root.EmitSignal(Window.SignalName.FocusExited);
+            Require(MenuVisible && Paused, "Losing focus during capture left the patrol waiting for a frame.");
+            Root.EmitSignal(Window.SignalName.FocusEntered);
+        }
         await WaitForPauseMenu();
         coast = ReadSample();
         Root.EmitSignal(Window.SignalName.FocusExited);

@@ -1,5 +1,6 @@
 using Godot;
 using System;
+using System.Linq;
 using System.Threading.Tasks;
 
 public partial class KeeperTelescopeTest : WatchStartupTest
@@ -13,25 +14,43 @@ public partial class KeeperTelescopeTest : WatchStartupTest
 
     protected override async Task RunTest()
     {
+        if (OS.GetCmdlineUserArgs().Contains("--grade-only"))
+        {
+            await CheckPolarizerRender();
+            Quit();
+            return;
+        }
         await OpenFromStartup();
         try
         {
             Require(Station.SetWeatherPreset(WeatherPreset.DeadCalm) == Error.Ok, "Cannot stage calm weather.");
             Require(Station.Clock.SetHour(14) == Error.Ok && Station.Clock.SetRateMultiplier(0) == Error.Ok, "Cannot stage daylight.");
             await Until(() => Game.Voyage.AllowsHandInput, "Voyage startup never released the patrol hand controls.");
-            Player.PlaceVoyager(Dock, Game.Voyage.Chart.HomeBerth.Yaw, 0, Vector3.Zero);
+            StandClearOfTargets();
             await Until(() => Hands.GetHeld(Left) != null, "The radio never reached the left hand.");
             await CheckHooked();
             await TakeScope();
-            await CheckRaise();
+            await CheckEmptyE();
             CheckPolarizer();
             await CheckRing();
             await CheckLookScale();
+            await CheckDebugFlight();
             await CheckLower();
+            CheckRestoreFilter();
         }
         finally { await ClosePatrol(); }
         GD.Print("Telescope passed hook, raise, 6x lens, eyepiece, polarizer ring, look scale and lower checks.");
         Quit();
+    }
+
+    private void StandClearOfTargets()
+    {
+        const float PlatformHeight = 20f, FloorThickness = .4f;
+        var feet = Dock + Vector3.Up * PlatformHeight;
+        var floor = new StaticBody3D { Position = feet - Vector3.Up * (FloorThickness * .5f) };
+        floor.AddChild(new CollisionShape3D { Shape = new BoxShape3D { Size = new(8f, FloorThickness, 8f) } });
+        Game.AddChild(floor);
+        Player.PlaceVoyager(feet, Game.Voyage.Chart.HomeBerth.Yaw, 0, Vector3.Zero);
     }
 
     private async Task CheckHooked()
@@ -46,19 +65,48 @@ public partial class KeeperTelescopeTest : WatchStartupTest
 
     private async Task TakeScope()
     {
-        _scope = (TelescopeItem)Hands.Unhook(ChestHook.MiddleLeft);
-        Game.AddChild(_scope);
-        _scope.GlobalPosition = Player.GlobalPosition + Vector3.Up;
-        Hands.ToggleStowed(Left);
-        await Until(() => Hands.CanTakeIntoHand(Left, _scope), "The left hand never emptied for the telescope.");
-        Hands.TakeIntoHand(Left, _scope);
-        await Until(() => Hands.GetHeld(Left) == _scope, "The left hand never took the telescope.");
+        var hook = ChestHook.MiddleLeft;
+        SendKey(Key.Alt, pressed: true);
         await Frames(30);
+        var pointer = Player.Lens.UnprojectPosition(Hands.HookMount(hook).GetGlobalTransformInterpolated().Origin);
+        Use(true, pointer);
+        var hint = Player.GetNode<Label>("HookPrompts/Hint");
+        await Until(() => hint.Text.Contains("松键"), "The telescope exchange did not reach the hook.");
+        Use(false, pointer);
+        Require(Hands.GetHeld(Left) == _scope && Hands.HookPickupContact(Left) != null,
+            "The telescope was not exchanged into the hand for regrasp.");
+        SendKey(Key.Alt, pressed: false);
+        Use(true);
+        await Frames(45);
+        Require(!_scope.IsUsing && Hands.HookPickupContact(Left) == null, "A use press caught the telescope before regrasp finished.");
+        Use(false);
         Require(_scope.Magnification == 1 && Mathf.Abs(Player.Lens.Fov - _baseFov) < FovTolerance && !_scope.ViewVisible,
             $"A lowered telescope changed the view: x{_scope.Magnification}, {Player.Lens.Fov} vs {_baseFov}.");
         Require(!((IKeeperItemInput)_scope).ReceiveItemInput(Wheel(MouseButton.WheelUp), Left) &&
             !Player.ReceiveInteractionInput(Wheel(MouseButton.WheelUp), true) && _scope.Filter == TelescopeFilter.Clear,
             "The wheel turned the ring of a lowered telescope.");
+    }
+
+    private async Task CheckEmptyE()
+    {
+        SendKey(Key.E, pressed: true);
+        try
+        {
+            await Frames(24);
+            Require(Player.InteractionFocus.Kind == PatrolInteractionKind.None && Player.HeldMagnification == 1f
+                && Mathf.Abs(Player.Lens.Fov - _baseFov) < FovTolerance, "Holding empty E changed the camera before raising the telescope.");
+            await CheckRaise();
+        }
+        finally { SendKey(Key.E, pressed: false); }
+        float fov = Player.Lens.Fov;
+        SendKey(Key.E, pressed: true);
+        try
+        {
+            await Frames(24);
+            Require(_scope.ViewVisible && Player.HeldMagnification == Magnified && Mathf.Abs(Player.Lens.Fov - fov) < FovTolerance,
+                "Holding empty E changed the raised telescope view.");
+        }
+        finally { SendKey(Key.E, pressed: false); }
     }
 
     private async Task CheckRaise()
@@ -134,10 +182,42 @@ public partial class KeeperTelescopeTest : WatchStartupTest
             "A lowered telescope still consumed the wheel.");
     }
 
-    private void Use(bool down)
+    private async Task CheckDebugFlight()
+    {
+        SendKey(Key.F6, pressed: true);
+        SendKey(Key.F6, pressed: false);
+        Require(Player.IsDebugFlying && !_scope.IsUsing && !_scope.ViewVisible && Mathf.Abs(Player.Lens.Fov - _baseFov) < FovTolerance,
+            "F6 inherited the magnified patrol projection or kept the eyepiece.");
+        SendKey(Key.F6, pressed: true);
+        SendKey(Key.F6, pressed: false);
+        await Frames(8);
+        Use(true);
+        await Frames(30);
+        Require(!Player.IsDebugFlying && !_scope.IsUsing && !_scope.ViewVisible, "Returning from flight rearmed a held use button.");
+        Use(false);
+        Use(true);
+        await Frames(30);
+        Require(_scope.ViewVisible, "A neutral use edge did not restore the telescope after flight.");
+    }
+
+    private void CheckRestoreFilter()
+    {
+        _scope.RestoreFilter(TelescopeFilter.Clear);
+        var ring = _scope.GetNode<Node3D>("Model/FrontRing");
+        Require(_scope.Filter == TelescopeFilter.Clear && ring.Rotation.Y == 0f && !_scope.ViewVisible,
+            "Restoring a filter must seat the ring without raising the telescope.");
+    }
+
+    private void SendKey(Key key, bool pressed)
+    {
+        using var input = new InputEventKey { PhysicalKeycode = key, Keycode = key, Pressed = pressed, AltPressed = key == Key.Alt && pressed };
+        Root.PushInput(input);
+    }
+
+    private void Use(bool down, Vector2? pointer = null)
     {
         using var input = new InputEventMouseButton { ButtonIndex = MouseButton.Left, Pressed = down,
-            Position = Root.GetVisibleRect().GetCenter() };
+            Position = pointer ?? Root.GetVisibleRect().GetCenter() };
         Root.PushInput(input, true);
     }
 

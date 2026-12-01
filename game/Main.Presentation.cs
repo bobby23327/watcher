@@ -4,11 +4,40 @@ using Watcher.Domain.Investigation;
 
 public partial class Main
 {
+    private const double PauseCaptureTimeoutSeconds = 3d;
+    private sealed class PauseView(Camera3D camera)
+    {
+        private readonly Transform3D _visiblePose = camera.GetGlobalTransformInterpolated();
+        private readonly float _visibleFov = camera.Fov;
+        private Transform3D _patrolPose;
+        private float _patrolFov;
+        private PhysicsInterpolationModeEnum _patrolInterpolation;
+
+        internal void Latch()
+        {
+            (_patrolPose, _patrolFov, _patrolInterpolation) = (camera.Transform, camera.Fov, camera.PhysicsInterpolationMode);
+            camera.PhysicsInterpolationMode = PhysicsInterpolationModeEnum.Off;
+            camera.GlobalTransform = _visiblePose;
+            camera.Fov = _visibleFov;
+            camera.ResetPhysicsInterpolation();
+        }
+
+        internal void Release()
+        {
+            if (!IsInstanceValid(camera) || !camera.IsInsideTree()) return;
+            camera.Transform = _patrolPose;
+            camera.Fov = _patrolFov;
+            camera.PhysicsInterpolationMode = _patrolInterpolation;
+            camera.ResetPhysicsInterpolation();
+        }
+    }
+
     private UiPresentationHub _presentation;
     private AcousticCaptions _environmentCaptions;
     private PauseFrameCapture _pauseCapture;
     private PauseFrame _pauseFrame;
-    private bool _capturingOverlay;
+    private PauseView _pauseView;
+    private bool? _hookLayerWasVisible;
     private readonly Viewport3DSuspension _pauseDraw = new();
     private PatrolStorm _stormPresentation;
     private StationReceiverInteraction _receiver;
@@ -76,19 +105,33 @@ public partial class Main
 
     private void BeginPauseCapture()
     {
+        var camera = GetViewport().GetCamera3D()
+            ?? throw new InvalidOperationException("The patrol needs an active camera to pause.");
+        var view = new PauseView(camera);
+        _presentation.ClearBackdrop();
+        ApplySession(Session.CapturingPause, _session);
+        _pauseView = view;
+        view.Latch();
+        SuppressCaptureOverlay();
         if (_pauseCapture == null)
         {
             PresentPauseMenu(null);
             return;
         }
-        _session = Session.CapturingPause;
-        SetPhysicsProcess(false);
-        _presentation.ClearBackdrop();
-        SyncWorldPause();
-        ApplyMouseMode();
-        SyncPresentation();
-        SuppressCaptureOverlay(true);
+        var cloud = MaritimeLight.RendererFor(camera.Environment ?? camera.GetWorld3D().Environment);
+        if (IsInstanceValid(cloud)) cloud.Invalidate();
         _pauseCapture.Request(GetViewport(), CompletePauseCapture);
+        if (_session == Session.CapturingPause) WatchPauseCapture(view);
+    }
+
+    private void WatchPauseCapture(PauseView view)
+    {
+        var deadline = GetTree().CreateTimer(PauseCaptureTimeoutSeconds, ignoreTimeScale: true);
+        deadline.Timeout += () =>
+        {
+            if (_session == Session.CapturingPause && ReferenceEquals(view, _pauseView))
+                FailPauseCapture("The renderer did not deliver a pause frame in time.");
+        };
     }
 
     private void CompletePauseCapture(PauseFrameCapture.Result result)
@@ -99,12 +142,18 @@ public partial class Main
                 PresentPauseMenu(captured.Frame);
                 break;
             case PauseFrameCapture.Result.Failed failed:
-                GD.PushWarning($"The pause menu is opening without a captured frame. {failed.Detail}");
-                PresentPauseMenu(null);
+                FailPauseCapture(failed.Detail);
                 break;
             default:
                 throw new ArgumentOutOfRangeException(nameof(result));
         }
+    }
+
+    private void FailPauseCapture(string detail)
+    {
+        _pauseCapture?.Cancel();
+        GD.PushWarning($"The pause menu is opening without a captured frame. {detail}");
+        PresentPauseMenu(null);
     }
 
     private void PresentPauseMenu(PauseFrame frame)
@@ -113,23 +162,32 @@ public partial class Main
         _pauseDraw.Suspend(GetViewport());
         _submersion.SetFrozenBackdrop(true);
         _presentation.ShowBackdrop(frame);
-        SuppressCaptureOverlay(false);
+        RestoreCaptureOverlay();
         ApplySession(Session.PauseMenu, Session.CapturingPause);
     }
 
-    private void SuppressCaptureOverlay(bool suppress)
+    private void SuppressCaptureOverlay()
     {
-        if (_capturingOverlay == suppress) return;
-        _capturingOverlay = suppress;
-        _voyage?.SetCaptureSuppressed(suppress);
-        Player.GetNode<CanvasLayer>("HookPrompts").Visible = !suppress;
-        GetNode<CanvasLayer>("Storm/Interaction/Observation").Visible = !suppress;
+        var hooks = Player.GetNode<CanvasLayer>("HookPrompts");
+        _hookLayerWasVisible = hooks.Visible;
+        hooks.Hide();
+        _voyage?.SetCaptureSuppressed(true);
+    }
+
+    private void RestoreCaptureOverlay()
+    {
+        if (_hookLayerWasVisible is not { } visible) return;
+        Player.GetNode<CanvasLayer>("HookPrompts").Visible = visible;
+        _voyage?.SetCaptureSuppressed(false);
+        _hookLayerWasVisible = null;
     }
 
     private void EndPauseCapture(bool soften = false)
     {
         _pauseCapture?.Cancel();
-        SuppressCaptureOverlay(false);
+        RestoreCaptureOverlay();
+        _pauseView?.Release();
+        _pauseView = null;
         if (!_presentation.HasBackdrop) return;
         _presentation.ClearBackdrop(soften);
         _pauseFrame?.Dispose();

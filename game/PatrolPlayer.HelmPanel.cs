@@ -44,13 +44,7 @@ public partial class PatrolPlayer
 
     private bool ReceiveHelmPanelInput(InputEvent input, bool enabled)
     {
-        if (input.IsAction(PanelAction))
-        {
-            if (!UsingHelmPanel && !(enabled && Piloting)) return false;
-            if (input.IsActionReleased(PanelAction)) CloseHelmPanel(animateCap: true);
-            else if (!UsingHelmPanel && input.IsActionPressed(PanelAction)) OpenHelmPanel(input is InputEventJoypadButton);
-            return true;
-        }
+        if (input.IsAction(PanelAction)) return ReceivePanelToggle(input, enabled);
         if (!UsingHelmPanel) return false;
         if (input is InputEventMouseMotion move)
         {
@@ -63,7 +57,6 @@ public partial class PatrolPlayer
         }
         if (input is InputEventMouseButton button)
         {
-            _handInput.Receive(input, false, this);
             if (button.ButtonIndex != MouseButton.Left || _panelUsesPad) return false;
             if (button.Position != _panelCursor) SelectPanelKey(button.Position);
             PressPanel(button.Pressed);
@@ -71,6 +64,14 @@ public partial class PatrolPlayer
         }
         if (input is not InputEventJoypadButton pad || !_panelUsesPad || pad.ButtonIndex != JoyButton.A) return false;
         PressPanel(pad.Pressed);
+        return true;
+    }
+
+    private bool ReceivePanelToggle(InputEvent input, bool enabled)
+    {
+        if (!UsingHelmPanel && !(enabled && Piloting)) return false;
+        if (input.IsActionReleased(PanelAction)) CloseHelmPanel(animateCap: true);
+        else if (!UsingHelmPanel && input.IsActionPressed(PanelAction)) OpenHelmPanel(input is InputEventJoypadButton);
         return true;
     }
 
@@ -97,7 +98,7 @@ public partial class PatrolPlayer
     private void OpenHelmPanel(bool usesPad)
     {
         _panelMotion ??= new(GetNode<Skeleton3D>("Keeper/Model/Skeleton3D"));
-        _handInput.Cancel(this);
+        _handInput.CancelEquipment(this);
         ReleaseHelmGrips();
         _panelUsesPad = usesPad;
         UsingHelmPanel = true;
@@ -134,7 +135,6 @@ public partial class PatrolPlayer
         _helmBoat.Panel.Highlight(null);
         _hover = null;
         _panelMouseDown = false;
-        _handInput.Reconcile();
         HelmPanelModeChanged?.Invoke();
     }
 

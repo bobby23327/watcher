@@ -199,10 +199,20 @@ public partial class KeeperChestHooksTest : WatchStartupTest
         Button(Right, false, R, false);
         KeyInput(Key.Alt, false);
         KeyInput(Key.Escape, false);
+        await AwaitPauseMenu();
+        Require(Hands.OnHook(R) == _keys && Hands.GetHeld(Right) == _radio, "Pause accepted a same-batch release.");
         KeyInput(Key.Escape, true);
         KeyInput(Key.Escape, false);
         await Frames(15);
         Require(Hands.OnHook(R) == _keys && Hands.GetHeld(Right) == _radio, "Pausing committed a pending exchange.");
+    }
+
+    private async Task AwaitPauseMenu()
+    {
+        var menu = Game.GetNode<CanvasLayer>("PatrolBreak");
+        for (int frame = 0; frame < 180 && !menu.Visible; frame++)
+            await ToSignal(this, SignalName.ProcessFrame);
+        Require(menu.Visible && Paused, "The pause frame never exposed the menu.");
     }
 
     private async Task CheckWorldPrompts(string[] expected)
@@ -265,12 +275,24 @@ public partial class KeeperChestHooksTest : WatchStartupTest
         float left = await GlanceAt(L), right = await GlanceAt(R);
         Require(Mathf.Abs(left) > Mathf.DegToRad(1) && Mathf.Abs(right) > Mathf.DegToRad(1) && left * right < 0,
             $"The head did not glance toward the outer hooks: {Mathf.RadToDeg(left):F1} / {Mathf.RadToDeg(right):F1} degrees.");
+        var outside = new Vector2(Root.GetVisibleRect().End.X + 100, Screen(R).Y);
+        using var motion = new InputEventMouseMotion { Position = outside, AltPressed = true };
+        Root.PushInput(motion, true);
+        await Frames(60);
+        Require(Player.InspectingHooks && !Prompts.Shown(R).Targeted, "The pointer did not leave the outer hook.");
+        RequireGlanceRest();
+        await GlanceAt(R);
         KeyInput(Key.Alt, false);
         await Frames(60);
+        RequireGlanceRest();
+        Require(Hands.OnHook(R) == _keys && Hands.GetHeld(Right) == _radio, "Glancing changed the inventory.");
+    }
+
+    private void RequireGlanceRest()
+    {
         var rest = Body.LayerDelta(KeeperBodyLayerSlot.HookGlance);
         Require(rest.HeadAngles.Length() < Mathf.DegToRad(.25f) && rest.ChestAngles.Length() < Mathf.DegToRad(.1f),
             $"The hook glance did not fade: {rest}.");
-        Require(Hands.OnHook(R) == _keys && Hands.GetHeld(Right) == _radio, "Glancing changed the inventory.");
     }
 
     // Returns the settled total yaw toward the hovered hook after bounding every frame on the way there.
@@ -353,8 +375,8 @@ public partial class KeeperChestHooksTest : WatchStartupTest
         public void Observe(float angle)
         {
             Peak = Mathf.Max(Peak, angle);
-            if (Peak > .05f && angle == 0) Closed = true;
-            else if (Closed) Rebound = Mathf.Max(Rebound, angle);
+            if (Closed && angle > Last) Rebound = Mathf.Max(Rebound, angle);
+            if (Peak > .05f && angle < .02f) Closed = true;
             Last = angle;
         }
 
@@ -363,12 +385,10 @@ public partial class KeeperChestHooksTest : WatchStartupTest
 
     private async Task CheckGamepad()
     {
-        PadButton(JoyButton.Back, true);
-        await Frames(30);
-        Require(Player.InspectingHooks && Hint.Text == "右摇杆选择挂钩，按住 LT / RT 伸手", $"Back did not open the hooks: '{Hint.Text}'.");
+        await OpenInspectionAcrossSources();
         await CheckStickHysteresis();
         await PadReach(Left, -.25f, M, "松扳机取下钥匙环");
-        Trigger(Left, false);
+        ReleaseOverlappingUseSources();
         Require(Hands.GetHeld(Left) == _keys && Hands.OnHook(M) == null, "LT release did not take the keys.");
         await PadReach(Right, 1, R, "松扳机挂上对讲机");
         Trigger(Right, false);
@@ -380,9 +400,35 @@ public partial class KeeperChestHooksTest : WatchStartupTest
         await PadReach(Left, -.25f, M, "松扳机挂上钥匙环");
         Trigger(Left, false);
         Require(Hands.GetHeld(Right) == _radio && Hands.OnHook(M) == _keys && Hands.GetHeld(Left) == null, "Gamepad hook round trip lost gear.");
-        PadButton(JoyButton.Back, false);
+        PadButton(JoyButton.Back, false, device: 2);
         await Frames(30);
         Require(!Player.InspectingHooks && !Prompts.Showing, "Releasing Back left the hooks open.");
+    }
+
+    private async Task OpenInspectionAcrossSources()
+    {
+        Trigger(Left, true, device: 1);
+        KeyInput(Key.Alt, true);
+        PadButton(JoyButton.Back, true, device: 2);
+        KeyInput(Key.Alt, false);
+        await Frames(30);
+        Require(Player.InspectingHooks && Hint.Text == "右摇杆选择挂钩，按住 LT / RT 伸手", $"Back did not retain the hooks: '{Hint.Text}'.");
+        Stick(-.25f);
+        SendTrigger(Left, .82f, device: 1);
+        await Frames(54);
+        Require(Prompts.Shown(M).Progress == 0f && Hands.OnHook(M) == _keys,
+            "A changing trigger pressure supplied a hook press without first returning to neutral.");
+        Trigger(Left, false, device: 1);
+    }
+
+    private void ReleaseOverlappingUseSources()
+    {
+        Trigger(Left, true, device: 1);
+        Button(Left, true, M);
+        Trigger(Left, false);
+        Trigger(Left, false, device: 1);
+        Require(Hands.OnHook(M) == _keys && Hands.GetHeld(Left) == null, "A controller release completed the active mouse reach.");
+        Button(Left, false, M);
     }
 
     private async Task CheckStickHysteresis()
@@ -422,16 +468,18 @@ public partial class KeeperChestHooksTest : WatchStartupTest
         }
     }
 
-    private void Trigger(KeeperHand hand, bool squeezed)
+    private void Trigger(KeeperHand hand, bool squeezed, int device = 0) => SendTrigger(hand, squeezed ? 1f : 0f, device);
+
+    private void SendTrigger(KeeperHand hand, float pressure, int device)
     {
         using var input = new InputEventJoypadMotion { Axis = hand == Left ? JoyAxis.TriggerLeft : JoyAxis.TriggerRight,
-            AxisValue = squeezed ? 1 : 0 };
+            AxisValue = pressure, Device = device };
         Root.PushInput(input, true);
     }
 
-    private void PadButton(JoyButton button, bool down)
+    private void PadButton(JoyButton button, bool down, int device = 0)
     {
-        using var input = new InputEventJoypadButton { ButtonIndex = button, Pressed = down };
+        using var input = new InputEventJoypadButton { ButtonIndex = button, Pressed = down, Device = device };
         Root.PushInput(input, true);
     }
 

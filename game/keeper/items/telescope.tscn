@@ -20,6 +20,7 @@ Response = 0.12
 WindDrag = 0.008
 
 [sub_resource type="ShaderMaterial" id="eyepiece"]
+resource_local_to_scene = true
 shader = ExtResource("glass")
 
 [node name="Telescope" type="Node3D"]
@@ -45,6 +46,9 @@ rotation = Vector3(0, 3.1415927, 0)
 layer = 2
 visible = false
 script = ExtResource("view")
+
+[node name="SceneCopy" type="BackBufferCopy" parent="View"]
+copy_mode = 2
 
 [node name="Glass" type="ColorRect" parent="View"]
 material = SubResource("eyepiece")

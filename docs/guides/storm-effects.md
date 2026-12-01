@@ -17,6 +17,8 @@
 | 落地雨与湿材质 | `SurfaceRain` 按受雨区域与站点遮蔽采样，驱动岩面、砖、金属、木、帆布等外表含水状态；材质按表面朝向、纹理、吸水性和湿度调颜色与粗糙度。雨溅实例与固定水洼环纹分开绘制，屋顶、檐口、墙面和脚边有不同响应。[雨面响应](../../world/weather/rain_surfaces/SurfaceRain.cs) · [半干湿材质](../../world/weather/rain_surfaces/rain_surface.gdshaderinc) · [雨溅](../../world/weather/rain_surfaces/RainSplashes.cs) |
 | 可见风与环境动作 | `WindEffects` 绘制近处干刷状风线、远处风雾、草屑及羽片，受 5 × 5 局部风网格、地形障碍高度图、塔身和实时海面约束；近远默认 8–32 m 与 20–52 m，依当前镜头裁剪发射范围。草叶、树冠、绳索和布带通过各自的风接收器或着色器变形。[风线与风场](../../world/weather/wind/WindEffects.cs) · [地物风响应](../../world/weather/wind/SceneWind.cs) · [风线实景验证](../tasks/wind-ribbon-full-validation.md) |
 
+补给栈桥的锈箱盖以 `rain_moving_occluder` 标记登记到移动雨深。打开或落回时，即使观察点和风向固定，也会刷新盖板的遮蔽；箱身继续使用静态雨深。[箱盖标记](../../world/interaction/rusted_box/rusted_box.tscn) · [雨深注册](../../world/weather/RainDepthLayers.cs) · [定机位回归](../../tests/LayeredRainTest.cs)
+
 ### 降雨实验开关
 
 `rain-upgrade=sun` 打开近、中景雨丝的局部太阳透射。修正应用于已有太阳直射项，岩壁和雨丝按各自世界位置读取同一份云影。完全不可见的雨丝可提前退出。 [雨丝着色器](../../world/weather/rain.gdshader) · [受光回归](../../tests/RainStreakSolarTest.cs)
@@ -75,7 +77,7 @@ FLIP 水柱、主水帘、侧帘与浪冠飞沫分别绕自己的水体锚点朝
 | 浅层天光与悬浮微粒 | 浅层散射随照亮海面的环境天光变色，浪底的全内反射复用海表的海水散射模型。光柱在现有水下合成内按折射太阳方向投影到镜头附近的水面，并随浪钟移动和明灭。水下视图用同一批 256 个微粒提供近处视差，微粒随浪钟缓慢漂移并与海床一样经过深度消光。[光柱与深度衰减](../../world/weather/submersion/underwater_optics.glsl) · [悬浮微粒](../../world/weather/submersion/WaterMotes.cs) |
 | 入水、出水湿膜 | `WetLens` 按近裁面四角深度绘制弯月和局部退水痕迹，入水速度控制卷入的气泡。160 × 90 历史图保存水膜、拖尾、珠头和入水扫线，局部厚度决定模糊半径。微风下连续水膜最多保留约 1.45 秒，沿重力缓慢退去，薄处先恢复清晰，珠头和水痕继续滑落。风速影响排干时间，切换相机清除残膜。[湿膜](../../world/weather/submersion/WetLens.cs) · [湿膜着色器](../../world/weather/submersion/wet_lens.gdshader) |
 | 玩家暴雨镜头 | `PatrolStormOptics` 是正式巡视的 Canvas 叠层。GPU 维护上限 1,536 水珠和 4,096 水痕段，按雨量、重力和投影风向驱动附着、合并、下滑、再润湿和干燥。强风时雨珠层仍接收至少 55% 的有效雨量，与迎风湿膜叠加。细珠近圆，中大滴撞上镜面时短暂摊开再收拢，滑动越快，珠头越长。薄膜、径流与水珠按折射范围选取同一张屏幕拷贝的 mip 层级，水珠边缘反射周围天光，暗墙前也能看清弧形亮边。中央落点较稀。水下或切换控制状态时由正式玩家控制路径重置这层水。[镜头控制](../../game/storm_optics/PatrolStormOptics.cs) · [水珠形变](../../game/storm_optics/storm_optics.gdshader) · [折射与反射](../../game/storm_optics/wet_water.gdshaderinc) · [水膜 compute](../../game/storm_optics/WetGlassGpu.cs) · [折射与水痕](../tasks/storm-optics.md) |
-| 呼吸白汽与镜头运动 | 寒冷暴露产生贴近玩家的三维白汽，每次呼吸发出多团并随局部风、角色移动和环境采光扩散。走跑蹲伏改变视点，步态摆动、风压偏头、阵风 FOV 和望远镜缩放（全开约基础组合 FOV 的 0.40 倍）改变构图。相同机位对照应固定镜头姿态及运动状态。[呼吸白汽](../../game/breath_vapor/PatrolBreathVapor.cs) · [玩家视点](../../game/locomotion/PatrolView.cs) · [风暴镜头](../../game/storm/PatrolStorm.cs) |
+| 呼吸白汽与镜头运动 | 寒冷暴露产生贴近玩家的三维白汽，每次呼吸发出多团并随局部风、角色移动和环境采光扩散。走跑蹲伏改变视点，步态摆动、风压偏头、阵风 FOV 和手持望远镜缩放改变构图。相同机位对照应固定镜头姿态及运动状态。[呼吸白汽](../../game/breath_vapor/PatrolBreathVapor.cs) · [玩家视点](../../game/locomotion/PatrolView.cs) · [风暴镜头](../../game/storm/PatrolStorm.cs) |
 | 风遮蔽与偏头 | 眼点射线和室内遮蔽给出目标透风系数，实际系数每个物理步向目标推进，从 0 到 1 约需 0.18 秒。强风冲击仍用未经平滑的局部风速和暴露强度触发踉跄和偏头。步行和驾驶的偏头均从当前附加角度起势，约 0.12 秒后衰减，附加角度变化限制在每秒 36°。[风遮蔽采样](../../game/storm/PatrolExposure.cs) · [偏头曲线](../../game/storm/StormHeadMotion.cs) |
 
 雨水画布在场景的首次绘制提交清空的水膜、雨珠与水痕，准备实际使用的 Canvas 管线。首次绘制完成后按实际雨水状态控制显示。雨珠和积水每秒求解 30 次。每个渲染帧在最近两次结果间插值，滑动珠头与相连水痕的末端使用同一个位置。薄水膜从 48 × 28 积水图平滑取样厚度，在当前位置混合轻微折射与柔焦。水痕边缘的折射偏移和反射强度渐退，相邻段在转弯处连续改变折射方向。[水迹显示时钟](../../game/storm_optics/WetGlass.cs) · [薄膜柔焦](../../game/storm_optics/wet_film.gdshader) · [径流折射](../../game/storm_optics/runoff.gdshader)

@@ -49,8 +49,7 @@ public partial class PatrolPlayer
         if (helm.GetParent()?.GetParent() is not SurveyBoat boat)
             throw new ArgumentException("The helm must be mounted on a survey boat.", nameof(helm));
         ClearBoatTransfer();
-        CloseChestHooks();
-        _hookView = 0;
+        CancelInteractions();
         _onFootParent ??= GetParent();
         MountUnder(helm);
         _helm = helm;
@@ -61,17 +60,22 @@ public partial class PatrolPlayer
         Transform = Transform3D.Identity;
         Lens.TopLevel = false;
         Lens.PhysicsInterpolationMode = PhysicsInterpolationModeEnum.On;
-        _boatLookYaw = Mathf.Clamp(Mathf.AngleDifference(helm.GlobalRotation.Y, yaw), -HelmLookLimit, HelmLookLimit);
-        _returnLook.Reset(_boatLookYaw);
-        _helmLookIdle = 0f;
-        _pitch = Mathf.Clamp(pitch, -PitchLimit, PitchLimit);
-        _pendingYaw = 0f;
+        SetHelmLook(helm, yaw, pitch);
         Velocity = Vector3.Zero;
         UpdateMovementProcessing();
         _collider.SetDeferred(CollisionShape3D.PropertyName.Disabled, true);
         Lens.Transform = SeatedView();
         Lens.Fov = _restFov;
         ResetPhysicsInterpolation();
+    }
+
+    private void SetHelmLook(Marker3D helm, float yaw, float pitch)
+    {
+        _boatLookYaw = Mathf.Clamp(Mathf.AngleDifference(helm.GlobalRotation.Y, yaw), -HelmLookLimit, HelmLookLimit);
+        _returnLook.Reset(_boatLookYaw);
+        _helmLookIdle = 0f;
+        _pitch = Mathf.Clamp(pitch, -PitchLimit, PitchLimit);
+        _pendingYaw = 0f;
     }
 
     internal void PlaceVoyager(Vector3 feet, float yaw, float pitch, Vector3 velocity)

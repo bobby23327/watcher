@@ -20,7 +20,6 @@ public partial class PatrolPlayer : SurveyWalker
     internal PatrolExposure HandExposure => _storm?.Exposure ?? default;
     internal uint HandPlacementSerial { get; private set; }
     internal float PostureHeight => CurrentEyeHeight;
-    internal float Observation => _storm?.Interaction.ObservationAmount ?? 0;
     internal bool PushingDoor => _storm?.Interaction.PushingDoor ?? false;
     internal event Action LeavingWorld;
     internal event Action<PatrolFocus> InteractionFocusChanged;
@@ -72,6 +71,7 @@ public partial class PatrolPlayer : SurveyWalker
         ArgumentNullException.ThrowIfNull(storm);
         if (_storm != null) throw new InvalidOperationException("The player already has a bound storm.");
         storm.Bind(this, station);
+        TelescopeSea = station.Ocean.Sea;
         _interaction = new(this, station, storm.Interaction);
         _storm = storm;
         _storm.TreeExiting += ReleaseStorm;
@@ -83,27 +83,42 @@ public partial class PatrolPlayer : SurveyWalker
         _storm.TreeExiting -= ReleaseStorm;
         _interaction.Dispose();
         _interaction = null;
+        TelescopeSea = null;
         _storm = null;
     }
 
     internal bool ReceiveInteractionInput(InputEvent input, bool acceptsInput)
     {
-        bool handsEnabled = acceptsInput && HasControlInput && !PresentingBoatTransfer && (_interaction?.AllowsHandInput ?? true);
-        return ReceiveHookInput(input, acceptsInput) ||
-            ReceiveHelmPanelInput(input, handsEnabled) ||
-            ReceiveHeldItemInput(input, handsEnabled && !UsingHelmPanel) ||
-            _handInput.Receive(input, handsEnabled && !UsingHelmPanel, this) ||
-            _interaction?.Receive(input, acceptsInput) == true;
+        bool handsEnabled = acceptsInput && CanAcceptHandInput;
+        if (InspectingHooks && (!handsEnabled || !CanInspectHooks)) CloseChestHooks();
+        bool hooks = InspectingHooks;
+        if (hooks) ReceiveHookSelection(input);
+        bool panelHandled = !hooks && handsEnabled && ReceiveHelmPanelInput(input, true);
+        bool itemHandled = !hooks && handsEnabled && !UsingHelmPanel && !panelHandled && ReceiveHeldItemInput(input);
+        var route = !handsEnabled || UsingHelmPanel || panelHandled || itemHandled
+            ? KeeperHandInput.Route.Disabled : hooks ? KeeperHandInput.Route.Hooks : KeeperHandInput.Route.Equipment;
+        bool handsHandled = _handInput.Receive(input, route, this);
+        bool handled = hooks || panelHandled || itemHandled || handsHandled;
+        bool worldHandled = _interaction?.Receive(input, acceptsInput && !handled) == true;
+        return handled || worldHandled;
     }
+
+    private bool CanAcceptHandInput =>
+        HasControlInput && !PresentingBoatTransfer && (_interaction?.AllowsHandInput ?? true);
 
     internal void CancelInteractions()
     {
         CloseChestHooks();
         _hookView = 0;
+        _glanceHook = null;
+        ResetHookHand(KeeperHand.Left);
+        ResetHookHand(KeeperHand.Right);
+        Hands.HoldGateOpen(null);
         CloseHelmPanel();
         HandActions.Clear();
         _interaction?.Cancel();
-        _handInput.Cancel(this);
+        _handInput.CancelEquipment(this);
+        _viewingScope?.CancelViewing();
     }
 
     internal void ReconcileInteractionInput()
@@ -178,9 +193,7 @@ public partial class PatrolPlayer : SurveyWalker
     public override void PlaceEye(Vector3 eye)
     {
         ClearBoatTransfer();
-        CloseChestHooks();
-        _hookView = 0;
-        HandActions.Clear();
+        CancelInteractions();
         HandPlacementSerial++;
         _climb.Reset();
         _ground.Reset();
@@ -195,6 +208,7 @@ public partial class PatrolPlayer : SurveyWalker
 
     public void SetControlled(bool active)
     {
+        if (active && !_controlsEnabled && _interaction == null) ReconcileInteractionInput();
         _controlsEnabled = active;
         if (!active)
         {
@@ -251,8 +265,8 @@ public partial class PatrolPlayer : SurveyWalker
     private void Turn(Vector2 radians)
     {
         if (radians == Vector2.Zero || PresentingBoatTransfer) return;
-        radians /= HeldMagnification;
         if (_interaction?.DragControl(radians) == true) return;
+        radians /= HeldMagnification;
         if (Piloting)
         {
             _boatLookYaw = Mathf.Clamp(_boatLookYaw - radians.X, -HelmLookLimit, HelmLookLimit);
@@ -271,6 +285,7 @@ public partial class PatrolPlayer : SurveyWalker
             StepDebugFlight((float)deltaSeconds);
             return;
         }
+        if (CanAcceptHandInput && !InspectingHooks && !UsingHelmPanel) _handInput.Advance(deltaSeconds, this);
         if (_interaction is { HasVoyage: false }) StepInteractions();
         float delta = (float)deltaSeconds;
         if (Piloting) StepHelm(delta);
@@ -396,6 +411,7 @@ public partial class PatrolPlayer : SurveyWalker
     public override void _Process(double delta)
     {
         if (PresentingBoatTransfer) return;
+        AdvanceTelescope((float)delta);
         if (HasControlInput && !InspectingHooks) Turn(_controls.LookDelta((float)delta));
         float fraction = (float)Engine.GetPhysicsInterpolationFraction();
         var offset = _view.OffsetAt(fraction);

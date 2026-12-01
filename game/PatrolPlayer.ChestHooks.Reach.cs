@@ -143,12 +143,6 @@ public partial class PatrolPlayer
         reach.Lifting = reach.Operation == HookOperation.Take;
     }
 
-    private void ReleaseHookButton(KeeperHand hand)
-    {
-        ReachOf(hand).Sources = HookUseSource.None;
-        WithdrawHookHand(hand);
-    }
-
     private void WithdrawHookHand(KeeperHand hand)
     {
         var reach = ReachOf(hand);
@@ -169,7 +163,7 @@ public partial class PatrolPlayer
     {
         Hands.SeatHookPickup(hand, moving: true);
         var reach = ReachOf(hand);
-        (reach.Sources, reach.Latch, reach.Phase) = (HookUseSource.None, null, HookPhase.Idle);
+        (reach.Latch, reach.Phase) = (null, HookPhase.Idle);
         if (_hookHand == hand) _hookHand = null;
     }
 

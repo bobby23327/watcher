@@ -15,7 +15,7 @@ internal sealed class KeeperWeatherTerrain
     private const float DeckFollow = .4f, DeckResponse = 8f, DeckDropPerRadian = .06f;
     private static readonly float DeckTiltLimit = Mathf.DegToRad(10f);
 
-    private Vector2 _slopeTilt, _deckTilt, _rise;
+    private Vector2 _slopeTilt, _worldDeckTilt, _rise;
     private float _stair;
     private Vector3 _lastFeet;
     private bool _tracking;
@@ -25,32 +25,34 @@ internal sealed class KeeperWeatherTerrain
         var player = context.Player;
         if (context.Reset) Seed();
         bool grounded = player.HasCurrentFloor && context.Locomotion.Mode == KeeperBaseMotion.Ground;
-        var travel = (player.GetRealVelocity() - player.GetPlatformVelocity()).Slide(Vector3.Up);
+        var travel = context.Motion.SupportRelativeVelocity;
         float moving = Mathf.SmoothStep(MovingOnset, MovingFull, travel.Length()) * (grounded ? 1 : 0);
         bool deck = grounded && GodotObject.IsInstanceValid(player.SupportingBody);
-        ObserveRise(player, grounded && !deck, dt);
-        var (grade, stair) = moving > 0 ? Grade(player, travel.Normalized()) : (0f, 0f);
+        var normal = grounded ? player.GetFloorNormal() : Vector3.Up;
+        var direction = travel.Normalized();
+        bool tread = grounded && !deck && Planar(normal).LengthSquared() <= FlatNormalTolerance * FlatNormalTolerance;
+        ObserveRise(player.GlobalPosition, tread, dt);
+        var (grade, stair) = Grade(-normal.Dot(direction));
         float lean = Mathf.Clamp(grade, -GradeLimit, GradeLimit) * (grade > 0 ? 1 : DownhillShare) * moving;
-        _slopeTilt = KeeperWeatherFilter.Toward(_slopeTilt, Planar(travel.Normalized()) * lean, SlopeResponse, dt);
+        _slopeTilt = KeeperWeatherFilter.Toward(_slopeTilt, Planar(direction) * lean, SlopeResponse, dt);
         _stair = KeeperWeatherFilter.Toward(_stair, stair * moving, StairResponse, dt);
-        var deckTilt = deck ? DeckTilt(player.SupportingBody, context.ToRig.Basis) : Vector2.Zero;
-        _deckTilt = KeeperWeatherFilter.Toward(_deckTilt, deckTilt, DeckResponse, dt);
+        var deckTilt = deck ? DeckTilt(player.SupportingBody) : Vector2.Zero;
+        _worldDeckTilt = KeeperWeatherFilter.Toward(_worldDeckTilt, deckTilt, DeckResponse, dt);
         var basis = context.ToRig.Basis;
         return Lean(ToRig(basis, _slopeTilt), PelvisSlopeTilt, ChestSlopeTilt, SlopeShiftMeters) +
-            Pitch(-StairPelvisPitch * _stair, 0, 0, StairDipMeters * _stair) + Deck();
+            Pitch(-StairPelvisPitch * _stair, 0, 0, StairDipMeters * _stair) + Deck(basis);
     }
 
     private void Seed()
     {
-        _slopeTilt = _deckTilt = _rise = Vector2.Zero;
+        _slopeTilt = _worldDeckTilt = _rise = Vector2.Zero;
         _stair = 0;
         _tracking = false;
     }
 
     // A tread is locally flat, so stairs only show up as rise over run.
-    private (float Grade, float Stair) Grade(PatrolPlayer player, Vector3 direction)
+    private (float Grade, float Stair) Grade(float normalGrade)
     {
-        float normalGrade = -player.GetFloorNormal().Dot(direction);
         if (Mathf.Abs(normalGrade) > FlatNormalTolerance) return (normalGrade, 0);
         float run = _rise.X;
         if (run < RiseNoiseFloor) return (0, 0);
@@ -58,25 +60,25 @@ internal sealed class KeeperWeatherTerrain
         return (grade, Mathf.SmoothStep(StairOnset, StairFull, Mathf.Abs(grade)));
     }
 
-    private void ObserveRise(PatrolPlayer player, bool fixedGround, float dt)
+    private void ObserveRise(Vector3 feet, bool tread, float dt)
     {
-        var feet = player.GlobalPosition;
         var step = feet - _lastFeet;
         float run = step.Slide(Vector3.Up).Length();
-        bool valid = _tracking && fixedGround && dt > 0 && run < TeleportRun && Mathf.Abs(step.Y) < TeleportRun;
+        bool continuous = _tracking && tread && run < TeleportRun && Mathf.Abs(step.Y) < TeleportRun;
         _lastFeet = feet;
-        _tracking = fixedGround;
-        var rate = valid ? new Vector2(run, step.Y) / dt : Vector2.Zero;
-        _rise = KeeperWeatherFilter.Toward(_rise, rate, RiseResponse, dt);
+        _tracking = tread;
+        // A slope's continuous rise must not become a height step when the next tread is flat.
+        if (!continuous) _rise = Vector2.Zero;
+        else if (dt > 0) _rise = KeeperWeatherFilter.Toward(_rise, new Vector2(run, step.Y) / dt, RiseResponse, dt);
     }
 
-    // The deck's up axis in rig space leans toward the side that has dropped.
-    private static Vector2 DeckTilt(RigidBody3D deck, Basis toRig) =>
-        Planar(toRig * deck.GlobalBasis.Y.Normalized()).LimitLength(Mathf.Sin(DeckTiltLimit));
+    private static Vector2 DeckTilt(RigidBody3D deck) =>
+        Planar(deck.GetGlobalTransformInterpolated().Basis.Y.Normalized()).LimitLength(Mathf.Sin(DeckTiltLimit));
 
-    private KeeperWeatherPose Deck()
+    private KeeperWeatherPose Deck(Basis toRig)
     {
-        var hips = TiltToward(_deckTilt * DeckFollow);
-        return new(Vector3.Down * (DeckDropPerRadian * _deckTilt.Length()), hips, -hips, Vector3.Zero);
+        // The filter follows the deck's physical down side across quick turns of the keeper.
+        var hips = TiltToward(ToRig(toRig, _worldDeckTilt) * DeckFollow);
+        return new(Vector3.Down * (DeckDropPerRadian * _worldDeckTilt.Length()), hips, -hips, Vector3.Zero);
     }
 }

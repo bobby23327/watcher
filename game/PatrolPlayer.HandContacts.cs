@@ -73,4 +73,7 @@ public partial class PatrolPlayer
         var worldShoulder = GetGlobalTransformInterpolated() * shoulder;
         return worldShoulder.DistanceSquaredTo(contact.WorldPalm.Origin) <= ContactReach * ContactReach;
     }
+
+    internal bool CanGripContact(KeeperHand hand, KeeperHandContact contact, float tolerance) =>
+        CanTouch(hand, contact) && _keeper.CanReachPalm(hand, contact, tolerance);
 }

@@ -195,6 +195,7 @@ public partial class KeeperDeviceControlsTest : WatchStartupTest
 
     private async Task CheckStations()
     {
+        await WaitForStationFacilities();
         var benches = Station.FindChildren("*", "Marker3D", true, false).OfType<FacilityBench>().ToArray();
         Require(benches.Select(b => b.Test).Distinct().Count() == 5, "Expected all five station controls.");
         foreach (var bench in benches)
@@ -213,8 +214,21 @@ public partial class KeeperDeviceControlsTest : WatchStartupTest
         var diesel = benches.Single(b => b.Test == FacilityBench.Equipment.Diesel);
         await Visit(diesel);
         await CheckDetent(diesel);
-        await CheckFieldGlasses();
         CheckPorchGrip();
+    }
+
+    private async Task WaitForStationFacilities()
+    {
+        const ulong DeadlineMilliseconds = 20_000;
+        Station.RequestFacility(WindowStationRegions.SummitPath);
+        Station.RequestFacility(WindowStationRegions.InstrumentsPath);
+        ulong start = Time.GetTicksMsec();
+        while (Station.Beacon == null || Station.GetNodeOrNull<Instruments>(WindowStationRegions.InstrumentsPath) == null)
+        {
+            if (Time.GetTicksMsec() - start >= DeadlineMilliseconds)
+                throw new TimeoutException("The instrument and summit fixtures did not stream.");
+            await ToSignal(this, SignalName.PhysicsFrame);
+        }
     }
 
     private void CheckPorchGrip()
@@ -243,6 +257,11 @@ public partial class KeeperDeviceControlsTest : WatchStartupTest
         Input.ActionRelease("patrol_climb");
         await Ticks(30);
         Require(actor.CurrentMovement == PatrolPlayer.Movement.Climbing, "Gym player did not engage the ladder.");
+        using var inspection = new InputEventKey { Keycode = Key.Alt, PhysicalKeycode = Key.Alt, Pressed = true };
+        Root.PushInput(inspection);
+        Require(!actor.InspectingHooks, "The keeper inspected the chest while climbing the ladder.");
+        inspection.Pressed = false;
+        Root.PushInput(inspection);
         var ladder = gym.GetNode<PatrolLadder>("MaintenanceLadder");
         await ClimbOneStep(actor, ladder);
         gym.QueueFree();
@@ -282,16 +301,14 @@ public partial class KeeperDeviceControlsTest : WatchStartupTest
         var readout = bench.GetChildren().OfType<Label3D>().Single();
         SendAction(Service, true);
         await Ticks(4);
+        bool usingLeft = Player.TryGetDeviceHand(KeeperHand.Left, out _);
         await Drag(3);
         Require(readout.Text == bench.Legend, "An attempt below the notch operated the mechanism.");
         Player.CancelInteractions();
         SendAction(Service, false);
         await Ticks(6);
         Require(readout.Text == bench.Legend, "Cancelling an incomplete drag fired a tap.");
-        SendAction(Service, true);
-        await Ticks(4);
-        await Drag(28);
-        Require(readout.Text != bench.Legend, "The oil pressure test did not fire at the detent.");
+        await CheckMagnifiedDetent(bench, readout, usingLeft ? KeeperHand.Right : KeeperHand.Left);
         await Ticks(90);
         Require(readout.Text == bench.Legend, "A held grip repeated the oil pressure test.");
         SendAction(Service, false);
@@ -300,22 +317,23 @@ public partial class KeeperDeviceControlsTest : WatchStartupTest
         await Ticks(60);
     }
 
-    private async Task CheckFieldGlasses()
+    private async Task CheckMagnifiedDetent(FacilityBench bench, Label3D readout, KeeperHand scopeHand)
     {
-        SendAction(Use, true);
+        var hands = Player.Hands;
+        var scope = (TelescopeItem)hands.Unhook(ChestHook.MiddleLeft);
+        hands.Equip(scopeHand, scope)?.Free();
+        string action = scopeHand == KeeperHand.Left ? "keeper_use_left" : "keeper_use_right";
+        SendAction(action, true);
         await Ticks(35);
-        var glasses = Game.GetNode<Node3D>("Storm/Interaction/FieldGlasses");
-        Require(glasses.Visible && Player.Observation > .99f, "The optical view was not raised.");
-        foreach (var hand in new[] { KeeperHand.Left, KeeperHand.Right })
+        try
         {
-            Require(Player.TryGetDeviceHand(hand, out var contact), $"No {hand} grip on field glasses.");
-            var tube = glasses.GetNode<MeshInstance3D>(hand == KeeperHand.Left ? "LeftTube" : "RightTube");
-            float radius = tube.GlobalPosition.DistanceTo(contact.WorldPalm.Origin);
-            Require(radius is > .018f and < .045f, $"Grip missed the binocular barrel: {radius:F3} m.");
+            Require(scope.Magnification == 6f, "The scope must be raised before gripping the control.");
+            SendAction(Service, true);
+            await Ticks(4);
+            await Drag(28);
+            Require(scope.Magnification == 6f && readout.Text != bench.Legend, "Magnification reduced the drag through the oil-pressure detent.");
         }
-        SendAction(Use, false);
-        await Ticks(30);
-        Require(!glasses.Visible && Player.Observation == 0, "Field glasses were not lowered on release.");
+        finally { SendAction(action, false); }
     }
 
     private async Task Drag(int ticks)

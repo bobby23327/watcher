@@ -13,6 +13,7 @@ public partial class KeeperBody : Node3D
     private KeeperLocomotionAnimation _locomotion;
     private KeeperUpperBodyAnimation _upper;
     private readonly KeeperBodyLayers _layers = new();
+    private readonly KeeperSalvagePickup _salvage = new();
     private bool _layerReset = true;
     private PatrolPlayer _player;
     private KeeperBodySample _presented, _transferFrom;
@@ -52,7 +53,7 @@ public partial class KeeperBody : Node3D
         float dt = (float)elapsed;
         bool reset = _motion.SamplePhysics(_player, dt);
         _layerReset |= reset;
-        _locomotion.SamplePhysics(dt, reset);
+        _locomotion.SamplePhysics(dt, reset, _motion.SupportRelativeVelocity);
         _left.Sample(_motion, _player, reset, dt);
         _right.Sample(_motion, _player, reset, dt);
     }
@@ -67,9 +68,19 @@ public partial class KeeperBody : Node3D
     internal KeeperHandPoseSource SourceOf(KeeperHand hand) =>
         hand == KeeperHand.Left ? _left.Source : _right.Source;
 
+    internal bool CanReachPalm(KeeperHand hand, KeeperHandContact contact, float tolerance)
+    {
+        var toRig = _rig.GetGlobalTransformInterpolated().Orthonormalized().AffineInverse();
+        return _modifier.CanReachPalm(hand, toRig * contact.WorldPalm, contact.Grip, tolerance);
+    }
+
     // Read by regression tests to bound each procedural layer's contribution.
     internal KeeperLayerDelta LayerDelta(KeeperBodyLayerSlot slot) => _layers.Delta(slot);
     internal KeeperHandMotion Signals => _motion;
+
+    internal void PresentSalvagePickup(KeeperHand hand, bool afloat) => _salvage.Begin(hand, afloat);
+
+    internal void CancelSalvagePickup() => _salvage.Cancel();
 
     internal void CaptureBoatTransfer()
     {
@@ -83,8 +94,7 @@ public partial class KeeperBody : Node3D
         bool immersed = !_player.Piloting && _player.CurrentMedium != SurveyWalker.Medium.Land;
         var left = Contact(KeeperHand.Left, immersed);
         var right = Contact(KeeperHand.Right, immersed);
-        bool bothBusy = immersed || _player.Piloting || _player.PresentingBoatTransfer ||
-            _player.CurrentMovement == PatrolPlayer.Movement.Climbing || _player.Observation > .01f;
+        bool bothBusy = HandsCommitted(immersed);
         _hands.SetImmersed(immersed);
         _hands.StepCarry(dt, bothBusy || left.HasValue, bothBusy || right.HasValue);
         var leftHook = AvailableHook(KeeperHand.Left, left, bothBusy);
@@ -92,23 +102,32 @@ public partial class KeeperBody : Node3D
         var toWorld = _rig.GetGlobalTransformInterpolated().Orthonormalized();
         var toRig = toWorld.AffineInverse();
         var neutral = KeeperCarryNeutral.Sample(_hands, _motion);
-        var body = _locomotion.Sample(_motion, neutral.Radio, neutral.Lantern, toRig, dt);
-        body = body with { Frame = _layers.Apply(body.Frame, new(_player, _motion, _locomotion, toRig, _layerReset, dt)) };
-        _layerReset = false;
+        var body = SampleBody(neutral, toRig, dt);
         bool open = !bothBusy && _locomotion.Mode == KeeperBaseMotion.Ground && !_player.InspectingHooks;
         float contact = bothBusy ? 0 : (right.HasValue ? 1f : 0) - (left.HasValue ? 1f : 0);
         var frame = _upper.Layer(body.Frame, neutral, _motion, open && !left.HasValue && !leftHook.HasValue,
             open && !right.HasValue && !rightHook.HasValue, contact, dt);
         bool transferring = _transferSeeded && _player.PresentingBoatTransfer;
-        var applied = new KeeperBodySample(frame, body.Left, body.Right);
+        var applied = body with { Frame = frame };
         PresentBody(transferring ? TransferBody(applied, toRig) : applied);
         bool leftShields = CanShield(KeeperHand.Left, left, leftHook, bothBusy);
         bool rightShields = !leftShields && CanShield(KeeperHand.Right, right, rightHook, bothBusy);
         var a = new Intent(left, leftHook, leftShields, _upper.Arm(KeeperHand.Left, frame, neutral, _motion));
         var b = new Intent(right, rightHook, rightShields, _upper.Arm(KeeperHand.Right, frame, neutral, _motion));
         var pair = SolvePair(dt, a, b, bothBusy, toWorld, toRig);
-        if (transferring) pair = TransferArms(pair, toRig);
+        pair = transferring ? TransferArms(pair, toRig) : _salvage.Advance(pair, dt);
         PresentArms(pair.Left, pair.Right, toWorld.Basis, dt);
+    }
+
+    private bool HandsCommitted(bool immersed) => immersed || _player.Piloting || _player.PresentingBoatTransfer ||
+        _player.CurrentMovement == PatrolPlayer.Movement.Climbing;
+
+    private KeeperBodySample SampleBody(KeeperCarryNeutral neutral, Transform3D toRig, float dt)
+    {
+        var body = _locomotion.Sample(_motion, neutral.Radio, neutral.Lantern, toRig, dt);
+        var frame = _layers.Apply(body.Frame, new(_player, _motion, _locomotion, toRig, _layerReset, dt));
+        _layerReset = false;
+        return body with { Frame = frame };
     }
 
     private void PresentBody(KeeperBodySample sample)

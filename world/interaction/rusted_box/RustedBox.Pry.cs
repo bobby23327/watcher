@@ -2,36 +2,60 @@ using Godot;
 using System;
 using Watcher.Domain.Acoustics;
 
-// The pry: the held marlinspike is wedged under the lid lip, both hands take the shaft and lean on it in
-// a few short jerks until the rusted seal lets go and the lid springs up on its hinge.
 public partial class RustedBox
 {
+    private const float SeatSeconds = .30f, JerkSeconds = .26f, FollowSeconds = .40f;
+    private const int JerkCount = 3;
+    private const float PopAt = SeatSeconds + JerkCount * JerkSeconds;
+    internal const float PryDuration = PopAt + FollowSeconds;
+    private const float InsertAngle = -.62f, SeatAngle = -.75f, JerkAngle = -.95f, PopAngle = -1.05f;
+    private const float InsertionTravel = .028f, OffHandSpacing = .085f, TremorAmplitude = .0018f;
+    private const float BraceWristTurn = .85f, BraceLeverYaw = .33f, GripReachTolerance = .045f;
+    private const float CrackPerJerk = .012f, PopVelocity = 10.8f;
     private const float ReachShare = .6f, LoadPeak = .38f, LoadRelease = .55f, GiveShare = .35f, LoadShare = .55f;
     private const float FollowShare = .35f, SeatPress = .3f, BasePress = .45f, LoadPress = .5f;
-    private const float TremorRate = 71f, PryDrift = .15f, ReturnPatience = .6f;
+    private const float TremorRate = 71f, PryDrift = .15f;
     private const float JerkVolumeDb = -15f, JerkPitch = .78f, JerkPitchStep = .07f;
+    private readonly bool[] _owned = new bool[KeeperHands.All.Length];
+    private PatrolPlayer _player;
+    private MarlinspikeItem _spike;
+    private KeeperHand _spikeHand;
+    private Transform3D _spikeFrom;
     private Vector3 _pryOrigin;
-    private float _returnWait;
-    private bool _finishing;
+    private float _elapsed, _press;
+    private int _jerksCued;
+    private bool _popped;
 
-    // The spike hand keeps its carry grip at the top of the shaft; the other hand closes just below it.
-    // Both reuse the spike's authored grip markers so the palm frame matches how the tool is carried.
     public bool TryGetContact(PatrolPlayer player, KeeperHand hand, out KeeperHandContact contact)
     {
         contact = default;
-        if (State != RustedBoxState.Prying || _spike == null) return false;
-        float side = hand == KeeperHand.Left ? -1 : 1;
+        if (State != RustedBoxState.Prying || !ReferenceEquals(player, _player)) return false;
         var palm = ShaftGrip(hand, _spike.GetGlobalTransformInterpolated().Orthonormalized());
+        float side = hand == KeeperHand.Left ? -1 : 1;
         var tremor = palm.Basis.Z.Normalized() * (TremorAmplitude * _press * Mathf.Sin(_elapsed * TremorRate + side));
         contact = new(palm.Translated(tremor), _spike.Profile.Grip, _spike.Profile.GripRadius, _press);
         return true;
     }
 
-    // Where each palm closes on the wedged shaft, before the effort tremor.
-    internal Transform3D ShaftGrip(KeeperHand hand, Transform3D shaft)
+    internal Transform3D ShaftGrip(KeeperHand hand, Transform3D shaft) => ShaftGrip(_spike, _spikeHand, hand, shaft);
+
+    private static Transform3D ShaftGrip(MarlinspikeItem spike, KeeperHand spikeHand, KeeperHand hand, Transform3D shaft)
     {
-        float along = hand == _spikeHand ? 0 : -OffHandSpacing;
-        return shaft * new Transform3D(Basis.Identity, new Vector3(0, along, 0)) * _spike.Grip(hand);
+        if (hand == spikeHand) return shaft * spike.Grip(hand);
+        // Turning around the shaft lets the bracing wrist approach from its own shoulder without crowding the lead hand.
+        float angle = hand == KeeperHand.Left ? BraceWristTurn : -BraceWristTurn;
+        return shaft * new Transform3D(new Basis(Vector3.Up, angle), Vector3.Down * OffHandSpacing) * spike.Grip(hand);
+    }
+
+    private static bool CanGripShaft(PatrolPlayer player, MarlinspikeItem spike, KeeperHand spikeHand, Transform3D shaft)
+    {
+        foreach (var hand in KeeperHands.All)
+        {
+            var contact = new KeeperHandContact(ShaftGrip(spike, spikeHand, hand, shaft),
+                spike.Profile.Grip, spike.Profile.GripRadius, 0);
+            if (!player.CanGripContact(hand, contact, GripReachTolerance)) return false;
+        }
+        return true;
     }
 
     internal MarlinspikeItem WedgedSpike => _spike;
@@ -39,42 +63,36 @@ public partial class RustedBox
     public void Released(KeeperHand hand)
     {
         _owned[KeeperHands.Slot(hand)] = false;
-        if (State == RustedBoxState.Prying && !_finishing) Abort();
+        Abort();
     }
 
-    internal void BeginPry(PatrolPlayer player, KeeperHand hand)
+    internal bool BeginPry(PatrolPlayer player, KeeperHand hand)
     {
         ArgumentNullException.ThrowIfNull(player);
-        if (State != RustedBoxState.Closed) throw new InvalidOperationException($"{Name} is {State}, not closed.");
-        if (player.Hands.GetHeld(hand) is not MarlinspikeItem spike || player.Hands.GetEquipped(hand) != spike)
-            throw new InvalidOperationException($"The {hand} hand does not hold a marlinspike.");
-        var start = spike.GetGlobalTransformInterpolated();
-        player.Hands.Unequip(hand);
-        _wedge.AddChild(spike);
-        spike.GlobalTransform = start;
-        spike.ResetPhysicsInterpolation();
+        if (!IsInsideTree() || IsQueuedForDeletion() || !TryPryTool(player, hand, PryAim(player), out var spike)) return false;
+        player.Hands.LoanMarlinspike(hand, spike, _wedge);
         (_player, _spike, _spikeHand, _spikeFrom) = (player, spike, hand, spike.Transform);
-        (_elapsed, _press, _jerksCued, _popped, _returnWait) = (0, 0, 0, false, 0);
+        (_elapsed, _press, _jerksCued, _popped) = (0, 0, 0, false);
         _pryOrigin = player.GlobalPosition;
-        (_lidVelocity, LidSettled) = (0, true);
         State = RustedBoxState.Prying;
-        foreach (var each in KeeperHands.All)
+        AcquireHands();
+        return true;
+    }
+
+    private void AcquireHands()
+    {
+        foreach (var hand in KeeperHands.All)
         {
-            player.HandActions.Begin(each, this);
-            _owned[KeeperHands.Slot(each)] = true;
+            _player.HandActions.Begin(hand, this);
+            _owned[KeeperHands.Slot(hand)] = true;
         }
     }
 
     internal void Abort()
     {
         if (State != RustedBoxState.Prying) return;
-        // Once the seal has let go the lid is open whatever the keeper does next.
-        if (_popped) { Finish(); return; }
-        ReleaseHands();
-        State = RustedBoxState.Closed;
-        _press = 0;
-        // The cracked lid drops back onto its seal under its own weight.
-        (_lidVelocity, LidSettled) = (0, false);
+        if (!_popped) (_lidVelocity, LidSettled) = (0, LidAngle == 0);
+        FinishPry(_popped);
     }
 
     public override void _PhysicsProcess(double delta)
@@ -82,11 +100,9 @@ public partial class RustedBox
         float dt = (float)delta;
         AdvanceHint(dt);
         if (State == RustedBoxState.Prying) AdvancePry(dt);
-        else if (_spike != null) ReturnSpike(dt);
         if (!LidSettled) SwingLid(dt);
     }
 
-    // The locker only leaves with the whole station, so a spike still in the wedge leaves with it.
     public override void _ExitTree() => Abort();
 
     private void AdvancePry(float dt)
@@ -96,23 +112,36 @@ public partial class RustedBox
         if (_elapsed < SeatSeconds) Seat(_elapsed / SeatSeconds);
         else if (_elapsed < PopAt) Jerk(_elapsed - SeatSeconds);
         else FollowThrough((_elapsed - PopAt) / FollowSeconds);
-        if (_elapsed >= PryDuration) Finish();
+        if (!_popped && !CanContinueGripping())
+        {
+            Abort();
+            return;
+        }
+        if (!_popped && _elapsed >= PopAt) Pop();
+        if (_elapsed >= PryDuration) FinishPry(open: true);
     }
 
-    private bool Interrupted() => !IsInstanceValid(_player) || !_player.HasControlInput ||
-        _player.GlobalPosition.DistanceSquaredTo(_pryOrigin) > PryDrift * PryDrift || !StillEngaged(_player.Lens);
+    private bool CanContinueGripping() => _elapsed < SeatSeconds
+        ? CanLoadShaft(_player, _spike, _spikeHand)
+        : CanGripShaft(_player, _spike, _spikeHand, _spike.GlobalTransform);
 
-    private Transform3D Lever(float angle, float insertion)
+    private bool Interrupted() => !IsInstanceValid(_player) || !CanWorkOnFoot(_player) ||
+        _player.GlobalPosition.DistanceSquaredTo(_pryOrigin) > PryDrift * PryDrift ||
+        !CanSeeLip(_player, PryAim(_player), HoldReach, HoldFacing);
+
+    private static Transform3D Lever(MarlinspikeItem spike, KeeperHand leadingHand, float angle, float insertion)
     {
-        var basis = new Basis(Vector3.Right, angle);
-        return new Transform3D(basis, -(basis * _spike.PryTip) + Vector3.Back * insertion);
+        // The lower grip sits farther from its shoulder, so the shaft angles toward that side.
+        float yaw = leadingHand == KeeperHand.Right ? -BraceLeverYaw : BraceLeverYaw;
+        var basis = new Basis(Vector3.Up, yaw) * new Basis(Vector3.Right, angle);
+        return new Transform3D(basis, -(basis * spike.PryTip) + Vector3.Back * insertion);
     }
 
     private void Seat(float u)
     {
         float reach = Mathf.SmoothStep(0, 1, Mathf.Min(1, u / ReachShare));
         float drive = Mathf.SmoothStep(0, 1, Mathf.Max(0, (u - ReachShare) / (1 - ReachShare)));
-        var lever = Lever(Mathf.Lerp(InsertAngle, SeatAngle, drive), -InsertionTravel * (1 - drive));
+        var lever = Lever(_spike, _spikeHand, Mathf.Lerp(InsertAngle, SeatAngle, drive), -InsertionTravel * (1 - drive));
         _spike.Transform = _spikeFrom.InterpolateWith(lever, reach);
         _press = SeatPress * drive;
     }
@@ -125,7 +154,7 @@ public partial class RustedBox
         float load = Mathf.SmoothStep(0, LoadPeak, u) * (1 - LoadRelease * Mathf.SmoothStep(.5f, 1, u));
         // Each jerk leaves the seal a little more broken, so the lever rests lower afterwards.
         float give = (jerk + Mathf.SmoothStep(.3f, .5f, u)) / JerkCount;
-        _spike.Transform = Lever(Mathf.Lerp(SeatAngle, JerkAngle, GiveShare * give + LoadShare * load), 0);
+        _spike.Transform = Lever(_spike, _spikeHand, Mathf.Lerp(SeatAngle, JerkAngle, GiveShare * give + LoadShare * load), 0);
         _lid.Rotation = new(CrackPerJerk * JerkCount * give * (.6f + .4f * load), 0, 0);
         _press = BasePress + LoadPress * load;
     }
@@ -139,9 +168,8 @@ public partial class RustedBox
 
     private void FollowThrough(float u)
     {
-        if (!_popped) Pop();
         float release = Mathf.Lerp(SeatAngle, JerkAngle, GiveShare + LoadShare * (1 - LoadRelease));
-        _spike.Transform = Lever(Mathf.Lerp(release, PopAngle, Mathf.SmoothStep(0, FollowShare, u)), 0);
+        _spike.Transform = Lever(_spike, _spikeHand, Mathf.Lerp(release, PopAngle, Mathf.SmoothStep(0, FollowShare, u)), 0);
         _press = (BasePress + LoadPress) * (1 - Mathf.SmoothStep(0, 1, u));
     }
 
@@ -154,74 +182,16 @@ public partial class RustedBox
         _audio?.Caption("［锈箱撬开］", LipPoint, AcousticCaptionPriority.Interaction);
     }
 
-    private void Finish()
+    private void FinishPry(bool open)
     {
-        ReleaseHands();
-        State = RustedBoxState.Open;
+        // Ending our contacts calls Released, so publish the result before withdrawing either hand.
+        State = open ? RustedBoxState.Open : RustedBoxState.Closed;
         _press = 0;
-    }
-
-    private void ReleaseHands()
-    {
-        if (!IsInstanceValid(_player)) { Array.Clear(_owned); return; }
-        _finishing = true;
-        try
-        {
-            foreach (var hand in KeeperHands.All)
-                if (_owned[KeeperHands.Slot(hand)]) _player.HandActions.End(hand, this);
-        }
-        finally { _finishing = false; }
-    }
-
-    // Wait for the hand to come free of the pry so the spike is taken straight from the wedge into the palm.
-    private void ReturnSpike(float dt)
-    {
-        _returnWait += dt;
         if (!IsInstanceValid(_player)) throw new InvalidOperationException($"{Name} lost the keeper holding its marlinspike.");
-        if (_player.Hands.CanTakeIntoHand(_spikeHand, _spike))
-        {
-            _player.Hands.TakeIntoHand(_spikeHand, _spike);
-            _spike = null;
-        }
-        else if (_returnWait > ReturnPatience) ReturnSpikeNow();
-    }
-
-    // The keeper may have filled that hand from a hook meanwhile; the spike then goes to a hook instead.
-    private void ReturnSpikeNow()
-    {
-        var hands = _player.Hands;
-        if (hands.GetEquipped(_spikeHand) == null)
-        {
-            _wedge.RemoveChild(_spike);
-            hands.Equip(_spikeHand, _spike);
-        }
-        else if (hands.FirstEmptyHook() is { } hook) hands.HangFromWorld(hook, _spike);
-        else throw new InvalidOperationException($"No hand or hook is free to take back the marlinspike from {Name}.");
-        _spike = null;
-    }
-
-    private void SwingLid(float dt)
-    {
-        float angle = _lid.Rotation.X;
-        _lidVelocity += (-LidGravity * Mathf.Cos(angle) - LidFriction * _lidVelocity) * dt;
-        angle += _lidVelocity * dt;
-        if (angle >= LidStop) angle = Rebound(LidStop);
-        else if (angle <= 0) angle = Rebound(0);
-        _lid.Rotation = new(angle, 0, 0);
-    }
-
-    private float Rebound(float stop)
-    {
-        _lidVelocity *= -StopRestitution;
-        if (Mathf.Abs(_lidVelocity) < SettledVelocity) (_lidVelocity, LidSettled) = (0, true);
-        return stop;
-    }
-
-    private void AdvanceHint(float dt)
-    {
-        if (_hintTime <= 0) return;
-        _hintTime -= dt;
-        if (_hintTime <= 0) _readout.Visible = false;
+        foreach (var hand in KeeperHands.All)
+            if (_owned[KeeperHands.Slot(hand)]) _player.HandActions.End(hand, this);
+        _player.Hands.ReturnMarlinspike(_spikeHand, _spike);
+        (_player, _spike) = (null, null);
     }
 
     private void Play(AudioStreamPlayer3D voice, float pitch)

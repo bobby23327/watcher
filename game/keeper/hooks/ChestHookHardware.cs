@@ -5,8 +5,9 @@ using Godot;
 public partial class ChestHookHardware : Node3D
 {
     private const float GateOpenAngle = .65f, GateHz = 4.2f, GateClosingDamping = .32f, GateOpeningDamping = 1f;
-    // Share of closing speed the gate keeps when it strikes the nose; the rest is lost in the latch.
-    private const float GateNoseRestitution = .22f, GateRestAngle = 1e-4f, GateRestSpeed = 1e-3f;
+    // Most of the impact speed is lost at the nose and the hinge stop.
+    private const float GateStopRestitution = .22f, GateRestAngle = 1e-4f, GateRestSpeed = 1e-3f;
+    private const float GateMaximumStep = 1f / 120f;
     private const float WebbingHz = 1.8f, WebbingDamping = .45f, WebbingRadPerAcceleration = .010f, WebbingLimit = .06f;
     // The controller changes velocity in steps no torso produces; capping and smoothing keeps hung gear from slamming its stop.
     private const float AccelerationResponse = 6f, AccelerationLimit = 3.5f, MaxStep = 1f / 30f;
@@ -51,15 +52,24 @@ public partial class ChestHookHardware : Node3D
     {
         float target = _open ? GateOpenAngle : 0;
         float damping = _open ? GateOpeningDamping : GateClosingDamping;
-        _gateVelocity += Spring(target - _gateAngle, _gateVelocity, GateHz, damping) * delta;
-        _gateAngle += _gateVelocity * delta;
-        if (_gateAngle < 0)
-        {
-            _gateAngle = 0;
-            _gateVelocity = -_gateVelocity * GateNoseRestitution;
-        }
-        if (!_open && _gateAngle < GateRestAngle && Mathf.Abs(_gateVelocity) < GateRestSpeed) _gateAngle = _gateVelocity = 0;
+        // Critical damping at 30 FPS can destabilize a single semi-implicit step.
+        int steps = Mathf.CeilToInt(delta / GateMaximumStep);
+        float step = delta / steps;
+        for (int i = 0; i < steps; i++) IntegrateGate(target, damping, step);
         _gate.Rotation = new(0, 0, _gateAngle);
+    }
+
+    private void IntegrateGate(float target, float damping, float step)
+    {
+        _gateVelocity += Spring(target - _gateAngle, _gateVelocity, GateHz, damping) * step;
+        _gateAngle += _gateVelocity * step;
+        if (_gateAngle is < 0 or > GateOpenAngle)
+        {
+            _gateAngle = Mathf.Clamp(_gateAngle, 0, GateOpenAngle);
+            _gateVelocity = -_gateVelocity * GateStopRestitution;
+        }
+        if (Mathf.Abs(target - _gateAngle) < GateRestAngle && Mathf.Abs(_gateVelocity) < GateRestSpeed)
+            (_gateAngle, _gateVelocity) = (target, 0);
     }
 
     private void StepWebbing(float delta)

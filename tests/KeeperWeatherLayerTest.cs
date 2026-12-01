@@ -10,6 +10,8 @@ public partial class KeeperWeatherLayerTest : WatchStartupTest
     private const float RampDegrees = 12f, RampLength = 34f, RampStart = 12f, WalkSeconds = 1.6f;
     private const float CalmTolerance = 1e-4f, CeilingSlack = 1e-4f, MinimumGale = 10f, SquallFromDegrees = 250f;
     private const float WeatherSettleSeconds = 4f, SampleSeconds = 1f, StagingTimeout = 20f;
+    private const float CrestRampDegrees = 30f, CrestRampHalfLength = 6f, CrestStartDistance = 2.6f, CrestOverlap = .025f;
+    private const float CrestDipTolerance = .0001f, DeckTurnAlignment = .9f, DeepLookPitch = -.65f, NeutralAimTolerance = .05f;
     private static readonly float MinimumSlopePitch = Mathf.DegToRad(.3f), MinimumWindLean = Mathf.DegToRad(.5f);
     private KeeperBody _keeper;
     private PatrolPlayer _subject;
@@ -17,6 +19,8 @@ public partial class KeeperWeatherLayerTest : WatchStartupTest
     protected override async Task RunTest()
     {
         var (uphill, downhill) = await CheckSlope();
+        await CheckRampCrest();
+        await CheckDeckTurn();
         await OpenFromStartup();
         try
         {
@@ -25,6 +29,7 @@ public partial class KeeperWeatherLayerTest : WatchStartupTest
             Bind(Player);
             await CheckCalm();
             float lean = await CheckStorm();
+            await CheckHookLookDownYield();
             await CheckLookDownYield();
             GD.Print($"Keeper weather layer passed: calm zero, storm upwind lean {Mathf.RadToDeg(lean):F2}°, " +
                 $"slope pitch uphill {Mathf.RadToDeg(uphill):F2}° / downhill {Mathf.RadToDeg(downhill):F2}°, look-down yield.");
@@ -76,9 +81,83 @@ public partial class KeeperWeatherLayerTest : WatchStartupTest
     private static StaticBody3D Ramp()
     {
         var tilt = new Basis(Vector3.Right, Mathf.DegToRad(RampDegrees));
+        return Ramp(tilt, RampLength);
+    }
+
+    private static StaticBody3D Ramp(Basis tilt, float halfLength)
+    {
         var ramp = new StaticBody3D { Basis = tilt, Position = -(tilt * (Vector3.Up * .5f)) };
-        ramp.AddChild(new CollisionShape3D { Shape = new BoxShape3D { Size = new(10, 1, RampLength * 2) } });
+        ramp.AddChild(new CollisionShape3D { Shape = new BoxShape3D { Size = new(10, 1, halfLength * 2) } });
         return ramp;
+    }
+
+    private async Task CheckRampCrest()
+    {
+        var rotation = new Basis(Vector3.Right, Mathf.DegToRad(CrestRampDegrees));
+        var crest = rotation * (Vector3.Forward * CrestRampHalfLength);
+        var landing = new StaticBody3D { Position = crest + new Vector3(0, -.5f, -3f + CrestOverlap) };
+        landing.AddChild(new CollisionShape3D { Shape = new BoxShape3D { Size = new(10, 1, 6) } });
+        var feet = rotation * (Vector3.Forward * (CrestRampHalfLength - CrestStartDistance)) + Vector3.Up * .035f;
+        var arena = TerrainArena(feet, Ramp(rotation, CrestRampHalfLength), landing);
+        try
+        {
+            await Seconds(.35f, CheckBounds);
+            Input.ActionPress(Forward);
+            await WaitFor(() => _subject.HasCurrentFloor && _subject.GlobalPosition.Z < crest.Z &&
+                _subject.GetFloorNormal().Y > .999f, "the flat landing at the crest");
+            await Seconds(.25f, () => Require(Delta.PelvisOffset.Y >= -CrestDipTolerance,
+                $"The landing carried a false step dip of {-Delta.PelvisOffset.Y:F6} m from the ramp."));
+        }
+        finally
+        {
+            Input.ActionRelease(Forward);
+            arena.QueueFree();
+            await ToSignal(arena, Node.SignalName.TreeExited);
+        }
+    }
+
+    private async Task CheckDeckTurn()
+    {
+        var tilt = new Basis(Vector3.Forward, Mathf.DegToRad(8f));
+        var deck = new RigidBody3D { Freeze = true, Basis = tilt, Position = -(tilt * (Vector3.Up * .5f)) };
+        deck.AddChild(new CollisionShape3D { Shape = new BoxShape3D { Size = new(10, 1, 15) } });
+        var arena = TerrainArena(Vector3.Up * .035f, deck);
+        try
+        {
+            await Seconds(1f, CheckBounds);
+            var before = WorldHipTilt();
+            Require(_subject.SupportingBody == deck && before.Length() > MinimumSlopePitch, "The keeper did not balance on the tilted deck.");
+            _subject.RotateY(Mathf.Pi);
+            _subject.ResetPhysicsInterpolation();
+            await ToSignal(this, SignalName.ProcessFrame);
+            await ToSignal(this, SignalName.ProcessFrame);
+            Require(WorldHipTilt().Dot(before) > DeckTurnAlignment * before.LengthSquared(),
+                "The hips tilted away from the deck's low side after a half turn.");
+        }
+        finally
+        {
+            arena.QueueFree();
+            await ToSignal(arena, Node.SignalName.TreeExited);
+        }
+    }
+
+    private Node3D TerrainArena(Vector3 feet, params Node3D[] surfaces)
+    {
+        var arena = new Node3D();
+        foreach (var surface in surfaces) arena.AddChild(surface);
+        var player = GD.Load<PackedScene>("res://game/player.tscn").Instantiate<PatrolPlayer>();
+        player.Position = feet;
+        arena.AddChild(player);
+        Root.AddChild(arena);
+        player.SetControlled(true);
+        Bind(player);
+        return arena;
+    }
+
+    private Vector2 WorldHipTilt()
+    {
+        var rigTilt = KeeperWeatherPose.TiltOf(Delta.PelvisAngles);
+        return KeeperWeatherPose.Planar(RigBasis().Transposed() * new Vector3(rigTilt.X, 0, rigTilt.Y));
     }
 
     private static Vector3 RampFeet(float z) => new(0, -z * Mathf.Tan(Mathf.DegToRad(RampDegrees)) + .035f, z);
@@ -150,13 +229,38 @@ public partial class KeeperWeatherLayerTest : WatchStartupTest
         await WaitFor(() => _keeper.Signals.Aim < -.7f, "a steep downward look");
         await Seconds(.3f, CheckBounds);
         Input.ActionRelease(LookDown);
+        RequireWeatherYielded("a downward look");
+    }
+
+    private async Task CheckHookLookDownYield()
+    {
+        SendAlt(true);
+        try
+        {
+            await WaitFor(() => Player.InspectingHooks && Mathf.Asin(-Player.Lens.GlobalBasis.Z.Y) < DeepLookPitch, "Alt inspection");
+            await Seconds(.25f, CheckBounds);
+            Require(Mathf.Abs(_keeper.Signals.Aim) < NeutralAimTolerance, "Alt changed the carry's level input aim.");
+            RequireWeatherYielded("Alt inspection in the squall");
+        }
+        finally { SendAlt(false); }
+        await WaitFor(() => !Player.InspectingHooks && Mathf.Abs(Player.Lens.GlobalBasis.Z.Y) < NeutralAimTolerance, "level view");
+    }
+
+    private void RequireWeatherYielded(string display)
+    {
         var d = Delta;
         float largest = new[] { d.PelvisOffset, d.PelvisAngles, d.ChestAngles, d.HeadAngles }.Max(v => v.Length());
-        Require(largest < CalmTolerance, $"Looking steeply down kept {largest:E2} of weather pose.");
+        Require(largest < CalmTolerance, $"The keeper retained {largest:E2} of weather pose during {display}.");
+    }
+
+    private void SendAlt(bool pressed)
+    {
+        using var alt = new InputEventKey { Keycode = Key.Alt, PhysicalKeycode = Key.Alt, Pressed = pressed, AltPressed = pressed };
+        Root.PushInput(alt, true);
     }
 
     private Basis RigBasis() =>
-        _keeper.GetNode<Skeleton3D>("Model/Skeleton3D").GlobalTransform.AffineInverse().Basis;
+        _keeper.GetNode<Skeleton3D>("Model/Skeleton3D").GetGlobalTransformInterpolated().Basis.Orthonormalized().Transposed();
 
     private void CheckBounds()
     {

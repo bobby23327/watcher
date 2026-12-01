@@ -6,9 +6,10 @@ public enum TelescopeFilter { Clear, Polarized }
 // Brass draw telescope. Raised with the holding hand's use key like the radio's PTT;
 // while raised, the wheel or d-pad turns the front ring between the clear and yellow polarizing glass.
 [GlobalClass]
-public partial class TelescopeItem : HandheldItem, IKeeperLensItem, IKeeperCarryPose, IKeeperItemInput
+public partial class TelescopeItem : HandheldItem, IKeeperCarryPose, IKeeperItemInput
 {
     private const float RaiseSeconds = .3f, RingTurnSeconds = .18f;
+    private const float RaisedMagnification = 6f;
     // Past this point the eyecap is inside the lens near plane; the eyepiece view stands in for the tube.
     private const float SeatedAtEye = .72f;
     private const uint WorldLayer = 1u, HeadLayer = 1u << 17;
@@ -21,8 +22,6 @@ public partial class TelescopeItem : HandheldItem, IKeeperLensItem, IKeeperCarry
     private const float MaxAimDrift = .006f;
     private static readonly Basis TubeAlongView = new(Vector3.Right, Vector3.Back, Vector3.Down);
 
-    [Export(PropertyHint.Range, "1,12,0.1")] public float RaisedMagnification { get; set; } = 6;
-
     public float Magnification => 1 + (RaisedMagnification - 1) * Raise;
     internal float Raise => Mathf.SmoothStep(0, 1, _raise);
     internal TelescopeFilter Filter { get; private set; }
@@ -31,16 +30,14 @@ public partial class TelescopeItem : HandheldItem, IKeeperLensItem, IKeeperCarry
     private Node3D _frontRing, _drawTube, _eyeDraw;
     private MeshInstance3D[] _meshes;
     private TelescopeView _view;
+    private PatrolPlayer _observer;
     private Camera3D _lens;
     private Skeleton3D _rig;
-    private Ocean _sea;
     private float _raise, _ring;
     private uint _layers = WorldLayer;
 
     public override void _Ready()
     {
-        if (!float.IsFinite(RaisedMagnification) || RaisedMagnification < 1 || RaisedMagnification > 12)
-            throw new ArgumentOutOfRangeException(nameof(RaisedMagnification), RaisedMagnification, "Expected 1 to 12.");
         _frontRing = GetNode<Node3D>("Model/FrontRing");
         _drawTube = GetNode<Node3D>("Model/DrawTube");
         _eyeDraw = GetNode<Node3D>("Model/EyeDraw");
@@ -48,7 +45,6 @@ public partial class TelescopeItem : HandheldItem, IKeeperLensItem, IKeeperCarry
         _meshes = new MeshInstance3D[meshes.Count];
         for (int i = 0; i < meshes.Count; i++) _meshes[i] = (MeshInstance3D)meshes[i];
         _view = GetNode<TelescopeView>("View");
-        // Runs after KeeperBody (priority 1) so the reticle reads the tube where this frame's arm left it.
         ProcessPriority = 2;
         PoseModel();
     }
@@ -56,27 +52,50 @@ public partial class TelescopeItem : HandheldItem, IKeeperLensItem, IKeeperCarry
     public override void _Process(double elapsed)
     {
         float dt = (float)elapsed;
-        _raise = Mathf.MoveToward(_raise, IsUsing ? 1 : 0, dt / RaiseSeconds);
         _ring = Mathf.MoveToward(_ring, (int)Filter, dt / RingTurnSeconds);
         PoseModel();
-        PresentView();
     }
 
     public override void _ExitTree()
     {
-        _raise = 0;
+        CancelViewing();
         PoseModel();
-        _view.Conceal();
     }
 
     protected override void OnUseChanged(bool pressed)
     {
         if (!pressed) return;
+        if (_observer != null) return;
         var player = FindAncestor<PatrolPlayer>() ?? throw new InvalidOperationException("Only a keeper can raise the telescope.");
+        var rig = FindAncestor<Skeleton3D>() ?? throw new InvalidOperationException("A raised telescope must be in a keeper's hand.");
+        player.ClaimTelescope(this, UsingHand ?? throw new InvalidOperationException("A raised telescope needs an operating hand."));
+        _observer = player;
         _lens = player.Lens;
-        _rig = FindAncestor<Skeleton3D>() ?? throw new InvalidOperationException("A raised telescope must be in a keeper's hand.");
-        // Scenes without a watch station have no tide to read, so their eyepiece omits the gauge.
-        _sea = (GetTree().CurrentScene as IslandVisit)?.Station?.Ocean?.Sea;
+        _rig = rig;
+        // The palm targets are submitted during _Process and applied later by the skeleton modifier.
+        _rig.SkeletonUpdated += PresentView;
+    }
+
+    internal void AdvanceRaise(float delta)
+    {
+        _raise = Mathf.MoveToward(_raise, IsUsing ? 1 : 0, delta / RaiseSeconds);
+        if (_raise == 0f) ReleaseView();
+    }
+
+    internal void CancelViewing()
+    {
+        Use(false);
+        _raise = 0f;
+        ReleaseView();
+    }
+
+    private void ReleaseView()
+    {
+        if (_observer == null) return;
+        _rig.SkeletonUpdated -= PresentView;
+        _view.Conceal();
+        _observer.ReleaseTelescope(this);
+        (_observer, _lens, _rig) = (null, null, null);
     }
 
     Transform3D? IKeeperCarryPose.CarryPose(KeeperHand hand, Transform3D carry, KeeperHandMotion signal)
@@ -109,6 +128,14 @@ public partial class TelescopeItem : HandheldItem, IKeeperLensItem, IKeeperCarry
         return true;
     }
 
+    internal void RestoreFilter(TelescopeFilter filter)
+    {
+        if (!Enum.IsDefined(filter)) throw new ArgumentOutOfRangeException(nameof(filter), filter, "Unknown telescope filter.");
+        Filter = filter;
+        _ring = (int)filter;
+        if (IsNodeReady()) PoseModel();
+    }
+
     // Only presses turn the ring. A release must still reach the hand input that saw its press,
     // or a d-pad swap pressed before raising would stay latched.
     private static int RingStep(InputEvent input) => input switch
@@ -135,13 +162,15 @@ public partial class TelescopeItem : HandheldItem, IKeeperLensItem, IKeeperCarry
 
     private void PresentView()
     {
-        if (_raise <= 0 || !IsInstanceValid(_lens))
+        if (_raise <= 0 || !_lens.Current)
         {
             _view.Conceal();
             return;
         }
-        float? tide = IsInstanceValid(_sea) ? _sea.TideLevel : null;
-        _view.Present(new(Raise, AimTangent(), _lens.Fov, Mathf.SmoothStep(0, 1, _ring), Filter, tide));
+        var sea = _observer.TelescopeSea;
+        TelescopeTide? tide = IsInstanceValid(sea) ? new(sea.TideLevel, sea.ClockTideExcursion) : null;
+        _view.Present(new(Raise, AimTangent(), _lens.Fov, _lens.KeepAspect,
+            Mathf.SmoothStep(0, 1, _ring), Filter, tide));
     }
 
     // Where the objective points, as a tangent offset from the lens axis (+X right, +Y down the screen).

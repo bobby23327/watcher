@@ -1,12 +1,16 @@
 using Godot;
+using System;
 using Move = PatrolPlayer.Movement;
 
 internal sealed class KeeperHandMotion
 {
     private const float BraceWindSpeed = 18f, ShieldWindSpeed = 15f;
+    private const float AccelerationLimit = 28f, AccelerationResponse = 14f;
     internal KeeperSwimStroke Swim;
     internal Vector3 Travel { get; private set; }
     internal Vector3 Acceleration { get; private set; }
+    internal Vector3 SupportRelativeVelocity { get; private set; }
+    internal Vector3 SupportRelativeAcceleration { get; private set; }
     internal Vector3 Wind { get; private set; }
     internal bool Brace { get; private set; }
     internal bool Shield { get; private set; }
@@ -21,7 +25,7 @@ internal sealed class KeeperHandMotion
     internal PatrolExposure Exposure { get; private set; }
     private float _time, _followYaw, _lag, _effort, _tremor;
     private Vector3 _lastSpeed, _localWind, _localAcceleration, _flowPhase;
-    private bool _physicsReady;
+    private bool _physicsReady, _hadFloor;
     private uint _placement, _helmHullPlacement;
     private Node _mountParent;
     private RigidBody3D _carrier;
@@ -35,6 +39,7 @@ internal sealed class KeeperHandMotion
 
     internal bool SamplePhysics(PatrolPlayer player, float dt)
     {
+        if (!float.IsFinite(dt) || dt <= 0) throw new ArgumentOutOfRangeException(nameof(dt));
         bool reset = !_physicsReady || _placement != player.HandPlacementSerial || _mountParent != player.GetParent();
         if (reset)
         {
@@ -49,16 +54,31 @@ internal sealed class KeeperHandMotion
         var basis = deck != null ? deck.GlobalBasis : Basis.Identity;
         var velocity = CarrierVelocity(player, deck, piloting);
         SampleAcceleration(velocity, piloting ? deck as SurveyBoat : null, basis, reset, dt);
+        SampleSupportTravel(player, reset, dt);
         if (reset) { LandStrength = 0; _followYaw = player.VoyageYaw; }
+        SampleExposure(player, deck != null ? basis.Y.Normalized().Dot(Vector3.Up) : 1f);
+        return reset;
+    }
+
+    private void SampleSupportTravel(PatrolPlayer player, bool reset, float dt)
+    {
+        bool grounded = !player.Piloting && player.CurrentMedium == SurveyWalker.Medium.Land && player.HasCurrentFloor;
+        var velocity = grounded ? (player.GetRealVelocity() - player.GetPlatformVelocity()).Slide(Vector3.Up) : Vector3.Zero;
+        SupportRelativeAcceleration = grounded && _hadFloor && !reset
+            ? FilterAcceleration(SupportRelativeAcceleration, velocity - SupportRelativeVelocity, dt) : Vector3.Zero;
+        SupportRelativeVelocity = velocity;
+        _hadFloor = grounded;
+    }
+
+    private void SampleExposure(PatrolPlayer player, float heel)
+    {
         var air = player.HandExposure;
         Exposure = air;
         Wind = player.CurrentMedium == SurveyWalker.Medium.Diving ? Vector3.Zero :
             air.Downwind * (air.WindSpeed * (1 + .18f * air.GustLoad));
-        float heel = deck != null ? basis.Y.Normalized().Dot(Vector3.Up) : 1f;
         Brace = air.GustLoad > .36f || air.WindSpeed > BraceWindSpeed || heel < .98f;
         float facing = player.Lens.GlobalBasis.Z.Dot(air.Downwind);
         Shield = facing > .56f && air.WindSpeed > ShieldWindSpeed && air.Rain > .18f && player.VoyagePitch > -.18f;
-        return reset;
     }
 
     internal Vector3 HelmLoad(PatrolPlayer player)
@@ -70,14 +90,12 @@ internal sealed class KeeperHandMotion
 
     private void SampleAcceleration(Vector3 velocity, SurveyBoat hull, Basis deckBasis, bool reset, float dt)
     {
-        const float AccelerationLimit = 28f, Response = 14f;
         if (hull != null)
         {
             reset |= _helmHullPlacement != hull.PlacementSerial;
             _helmHullPlacement = hull.PlacementSerial;
         }
-        var acceleration = reset ? Vector3.Zero : ((velocity - _lastSpeed) / dt).LimitLength(AccelerationLimit);
-        Acceleration = reset ? Vector3.Zero : Acceleration.Lerp(acceleration, 1 - Mathf.Exp(-Response * dt));
+        Acceleration = reset ? Vector3.Zero : FilterAcceleration(Acceleration, velocity - _lastSpeed, dt);
         _lastSpeed = velocity;
         if (hull == null) return;
         if (reset)
@@ -88,6 +106,9 @@ internal sealed class KeeperHandMotion
         var toDeck = deckBasis.Orthonormalized().Transposed();
         _helmBalance.Sample(toDeck * Acceleration, toDeck * Vector3.Up, dt);
     }
+
+    private static Vector3 FilterAcceleration(Vector3 current, Vector3 velocityChange, float dt) =>
+        current.Lerp((velocityChange / dt).LimitLength(AccelerationLimit), 1 - Mathf.Exp(-AccelerationResponse * dt));
 
     private static RigidBody3D FindCarrier(PatrolPlayer player)
     {

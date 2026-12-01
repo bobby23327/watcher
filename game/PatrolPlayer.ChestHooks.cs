@@ -5,10 +5,8 @@ internal enum ChestHookControlMode { HoldToSelect, PointAndClick }
 
 public partial class PatrolPlayer
 {
-    private const string InspectHooks = "keeper_inspect_hooks";
     private const float HookLookSeconds = .34f, HookSelectableView = .85f, HookGlanceViewStart = .35f;
     private enum HookPhase { Idle, Reaching, Withdrawing, Regrasping }
-    [Flags] private enum HookUseSource { None = 0, Pointer = 1, Pad = 2 }
     private sealed class HookReach
     {
         public HookPhase Phase;
@@ -17,9 +15,7 @@ public partial class PatrolPlayer
         public Transform3D Start, Current;
         public KeeperGrip Grip;
         public float Time, Overrun, Radius, Shape, StartingShape, StartingEffort, Weight;
-        public HookUseSource Sources;
         public bool Lifting;
-        public bool Pressed => Sources != HookUseSource.None;
     }
 
     private readonly HookReach[] _reaches = [new(), new()];
@@ -30,9 +26,8 @@ public partial class PatrolPlayer
     private ChestHookControlMode _hookControlMode = ChestHookControlMode.HoldToSelect;
     internal bool InspectingHooks { get; private set; }
     internal event Action ChestHookModeChanged;
-    private bool CanInspectHooks => HasControlInput && !Piloting && !_climb.Active &&
-        _interaction?.CarryingBoatHook != true &&
-        CurrentMedium == Medium.Land && (_interaction?.AllowsHandInput ?? true);
+    internal bool CanInspectHooks => CanAcceptHandInput && !Piloting && !_climb.Active &&
+        _interaction?.CarryingBoatHook != true && CurrentMedium == Medium.Land;
     private Transform3D HookFrame => Hands.HookRack.GetGlobalTransformInterpolated();
     private bool HookHandsIdle => ReachOf(KeeperHand.Left).Phase == HookPhase.Idle &&
         ReachOf(KeeperHand.Right).Phase == HookPhase.Idle;
@@ -45,6 +40,7 @@ public partial class PatrolPlayer
             if (!Enum.IsDefined(value)) throw new ArgumentOutOfRangeException(nameof(value), value, "Unknown chest hook mode.");
             if (value == _hookControlMode) return;
             // A held press means something different in the other mode, so pending reaches are withdrawn.
+            _handInput.CancelHookUse();
             ReleaseHookHands();
             _hookControlMode = value;
         }
@@ -55,11 +51,12 @@ public partial class PatrolPlayer
     internal Vector3 HookRackCenter => HookFrame.Origin;
     internal float HookGlanceWeight => Mathf.SmoothStep(HookGlanceViewStart, 1, _hookView);
 
-    private void OpenChestHooks(bool fromPad)
+    internal void OpenChestHooks(bool fromPad)
     {
         _hookPadInput = fromPad;
         _interaction?.Cancel();
-        _handInput.Cancel(this);
+        _handInput.CancelEquipment(this);
+        _viewingScope?.CancelViewing();
         InspectingHooks = true;
         ChestHookModeChanged?.Invoke();
         ResetHookPointer();
@@ -67,21 +64,21 @@ public partial class PatrolPlayer
         UpdateHookPrompts();
     }
 
-    private void CloseChestHooks()
+    internal void CloseChestHooks()
     {
         if (!InspectingHooks) return;
         InspectingHooks = false;
         HideHookPrompts();
+        _handInput.CancelInspection();
         ReleaseHookHands();
-        _handInput.Reconcile();
         ChestHookModeChanged?.Invoke();
     }
 
     private void ReleaseHookHands()
     {
         _hookHand = null;
-        ReleaseHookButton(KeeperHand.Left);
-        ReleaseHookButton(KeeperHand.Right);
+        WithdrawHookHand(KeeperHand.Left);
+        WithdrawHookHand(KeeperHand.Right);
     }
 
     private void AdvanceHookReach(float delta)
@@ -94,6 +91,7 @@ public partial class PatrolPlayer
         }
         if (!CanInspectHooks)
         {
+            CloseChestHooks();
             ResetHookHand(KeeperHand.Left);
             ResetHookHand(KeeperHand.Right);
             Hands.HoldGateOpen(null);
@@ -104,8 +102,8 @@ public partial class PatrolPlayer
         var opened = _hookHand is { } hand ? AdvanceAimedHook(hand, delta) : null;
         Hands.HoldGateOpen(opened ?? leftGate ?? rightGate);
         if (!InspectingHooks) return;
-        // The last focus is kept while the view lifts so the head eases back rather than snapping.
-        _glanceHook = ActiveHookTarget() ?? SelectedHook() ?? _glanceHook;
+        // The last focus is kept only while the view lifts, so leaving the hook cells releases the glance.
+        _glanceHook = ActiveHookTarget() ?? SelectedHook();
         UpdateHookPrompts();
     }
 

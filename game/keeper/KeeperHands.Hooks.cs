@@ -56,13 +56,12 @@ public partial class KeeperHands
 
     internal HookOperation Operation(KeeperHand hand, ChestHook hook)
     {
-        int i = Slot(hand);
-        var slot = _slots[i];
-        if (slot.Transfer != null || slot.Reserved || slot.Held != slot.Wanted) return HookOperation.Busy;
+        var slot = _slots[Slot(hand)];
+        if (!slot.ReadyForTransfer) return HookOperation.Busy;
         var hung = OnHook(hook);
         if (slot.Held != null && slot.Held.Item.HookGrip == null) return HookOperation.NoFit;
         if (hung == null) return slot.Held == null ? HookOperation.Empty : HookOperation.Hang;
-        if (!hung.HasGrip(hand) || SelectHolster(i, hung.Profile.Holster, slot.Stowed) == null) return HookOperation.NoFit;
+        if (!hung.HasGrip(hand) || !TrySelectHolster(hand, hung, slot.Stowed, out _)) return HookOperation.NoFit;
         return slot.Held == null ? HookOperation.Take : HookOperation.Exchange;
     }
 
@@ -86,6 +85,7 @@ public partial class KeeperHands
         var slot = _slots[Slot(hand)];
         var incoming = OnHook(hook);
         var outgoing = slot.Held?.Item;
+        StopUsing(slot);
         _hookItems[(int)hook] = null;
         slot.Held = null;
         if (outgoing != null) HangItem(hook, outgoing, true);
@@ -97,11 +97,10 @@ public partial class KeeperHands
     internal bool CanTakeIntoHand(KeeperHand hand, HandheldItem item)
     {
         ArgumentNullException.ThrowIfNull(item);
+        var slot = _slots[Slot(hand)];
+        if (!slot.ReadyForTransfer || slot.Held != null || item.IsQueuedForDeletion()) return false;
         item.BindMarkers();
-        int i = Slot(hand);
-        var slot = _slots[i];
-        if (slot.Transfer != null || slot.Reserved || slot.Held != null || slot.Wanted != null) return false;
-        return item.HasGrip(hand) && SelectHolster(i, item.Profile.Holster, slot.Stowed) != null;
+        return item.HasGrip(hand) && TrySelectHolster(hand, item, slot.Stowed, out _);
     }
 
     // Moves a world item into an empty hand. Quick-draw gear on its mount is parked as a hook pickup would park it.
@@ -109,16 +108,20 @@ public partial class KeeperHands
     {
         if (!CanTakeIntoHand(hand, item)) throw new InvalidOperationException($"{hand} cannot take {item.DisplayLabel}.");
         if (item.GetParent() == null) throw new ArgumentException("Take an item placed in the world.", nameof(item));
-        item.Prepare(hand);
         item.Immerse(_immersed);
         Receive(hand, item);
     }
 
     private void Receive(KeeperHand hand, HandheldItem incoming)
     {
-        int i = Slot(hand);
-        var slot = _slots[i];
-        var carry = incoming == null ? null : new Carry(incoming, SelectHolster(i, incoming.Profile.Holster, slot.Stowed));
+        var slot = _slots[Slot(hand)];
+        Carry carry = null;
+        if (incoming != null)
+        {
+            if (!TrySelectHolster(hand, incoming, slot.Stowed, out var holster))
+                throw new InvalidOperationException($"No equipment mount can receive {incoming.DisplayLabel}.");
+            carry = new(incoming, holster);
+        }
         if (slot.Stowed && slot.Assigned != null) slot.Parked.Push(slot.Assigned);
         slot.Assigned = carry;
         slot.Stowed = false;
@@ -173,10 +176,7 @@ public partial class KeeperHands
             if (slot.Held?.Item == item || slot.Transfer?.Item == item)
                 throw new InvalidOperationException($"{item.DisplayLabel} on {hook} is still in a hand transfer.");
         _hookItems[(int)hook] = null;
-        item.Immerse(false);
-        item.GetParent().RemoveChild(item);
-        item.Transform = Transform3D.Identity;
-        return item;
+        return DetachItem(item);
     }
 
     private void HangItem(ChestHook hook, HandheldItem item, bool moving)

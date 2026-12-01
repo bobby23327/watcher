@@ -17,6 +17,8 @@ public sealed class KeeperHandActions
     public KeeperHandActions() =>
         _onExit = [() => Release(KeeperHand.Left), () => Release(KeeperHand.Right)];
 
+    internal bool IsFree(KeeperHand hand) => _owners[KeeperHands.Slot(hand)] == null;
+
     public void Begin(KeeperHand hand, IKeeperHandAction action)
     {
         ArgumentNullException.ThrowIfNull(action);

@@ -5,9 +5,9 @@ using System.Collections.Generic;
 internal enum PatrolInteractionKind
 {
     None, LeaveHelm, RetryPlacement, RetryGeometry, TakeHelm, Board, StepAshore,
-    PushDoor, Observe, Anchor, Tie, TuneBearing, OperateBench,
+    PushDoor, Anchor, Tie, TuneBearing, OperateBench,
     TakeBoatHook, ReturnBoatHook, ReadBuoyLocker, ListenRadio, RecordRadio,
-    OpenOffshoreCanister, RepairOffshoreHull, PryRustedBox, TakeBoxItem,
+    OpenOffshoreCanister, RepairOffshoreHull, PryRustedBox, TakeBoxItem, TakeLooseItem,
 }
 
 internal readonly record struct PatrolFocus(PatrolInteractionKind Kind, ulong TargetId, StringName Action, bool Engaged);
@@ -16,9 +16,9 @@ internal readonly record struct PatrolInteractionChoice(PatrolInteractionKind Ki
     float Facing = 0f, float DistanceSquared = 0f, string StableId = "")
 {
     private const float BoatFocusFacing = 0.5f;
-    private enum Priority { Fallback, Nearby, VoyageState }
+    private enum Priority { Nearby, VoyageState }
     internal bool Offered => Kind != PatrolInteractionKind.None;
-    internal bool Sustained => Kind is PatrolInteractionKind.PushDoor or PatrolInteractionKind.Observe;
+    internal bool Sustained => Kind == PatrolInteractionKind.PushDoor;
     internal bool IsRadio => Kind is PatrolInteractionKind.ListenRadio or PatrolInteractionKind.RecordRadio;
     internal bool HasLiveTarget => GodotObject.IsInstanceValid(Target) && Target.IsInsideTree() && !Target.IsQueuedForDeletion();
 
@@ -31,14 +31,13 @@ internal readonly record struct PatrolInteractionChoice(PatrolInteractionKind Ki
         PatrolInteractionKind.PushDoor or PatrolInteractionKind.OperateBench or
             PatrolInteractionKind.TakeBoatHook or PatrolInteractionKind.ReturnBoatHook or PatrolInteractionKind.ReadBuoyLocker or
             PatrolInteractionKind.ListenRadio or PatrolInteractionKind.RecordRadio or
-            PatrolInteractionKind.PryRustedBox or PatrolInteractionKind.TakeBoxItem => HasLiveTarget,
+            PatrolInteractionKind.PryRustedBox or PatrolInteractionKind.TakeBoxItem or PatrolInteractionKind.TakeLooseItem => HasLiveTarget,
         _ => false,
     };
 
     private Priority Rank => Kind switch
     {
         PatrolInteractionKind.LeaveHelm or PatrolInteractionKind.RetryPlacement or PatrolInteractionKind.RetryGeometry => Priority.VoyageState,
-        PatrolInteractionKind.Observe => Priority.Fallback,
         _ => Priority.Nearby,
     };
 
@@ -135,6 +134,7 @@ internal sealed class PatrolInteraction : IDisposable
     private FacilityBench _activeBench;
     private KeeperHand _workingHand, _doorHand;
     private bool _gripping, _wasPushing;
+    private bool _hasFocusSample;
     private float _returnTime, _tuningTime, _pendingControlTravel;
     private const float ContactSeconds = .85f;
     private const float TravelPerRadian = 2.2f;
@@ -156,6 +156,10 @@ internal sealed class PatrolInteraction : IDisposable
     internal bool HasVoyage => _voyage != null;
     internal bool CarryingBoatHook => _voyage?.CarryingBoatHook == true;
     internal bool AllowsHandInput => _voyage == null || _voyage.AllowsHandInput;
+    internal bool QueueSalvageDrop(KeeperHand hand, HandheldItem item) => _boxes.QueueDrop(hand, item);
+    internal void RebaseSalvage(Vector3 shift) => _boxes.Rebase(shift);
+    internal KeeperVoyageState CaptureKeeper() => _boxes.CaptureKeeper();
+    internal PatrolBoxSalvage.RestorePlan PrepareKeeper(KeeperVoyageState keeper) => _boxes.PrepareKeeper(keeper);
     internal bool RetryOffered => _use.PressedSources == 0 &&
         _use.Focus.Kind is PatrolInteractionKind.RetryPlacement or PatrolInteractionKind.RetryGeometry;
 
@@ -166,12 +170,14 @@ internal sealed class PatrolInteraction : IDisposable
         ArgumentNullException.ThrowIfNull(voyage);
         if (HasVoyage) throw new InvalidOperationException("Patrol interaction already has a voyage.");
         _voyage = voyage;
+        _boxes.BindVoyage(voyage);
     }
 
     internal void DetachVoyage(VoyageRuntime voyage)
     {
         if (!ReferenceEquals(_voyage, voyage)) return;
         Cancel();
+        _boxes.BindVoyage(null);
         _voyage = null;
     }
 
@@ -204,9 +210,9 @@ internal sealed class PatrolInteraction : IDisposable
     {
         var choice = binding.Focus;
         // The streamer can register collision after presenting a retry prompt and before receiving E.
-        if (choice.Kind == PatrolInteractionKind.RetryGeometry && !_voyage.CanRetryGeometry) choice = default;
-        binding.Pending = choice;
-        binding.SelectOnNextStep = !choice.Offered;
+        bool refreshRetry = choice.Kind == PatrolInteractionKind.RetryGeometry && !_voyage.CanRetryGeometry;
+        binding.Pending = refreshRetry ? default : choice;
+        binding.SelectOnNextStep = refreshRetry || (!choice.Offered && (binding != _use || !_hasFocusSample));
     }
 
     private Binding FindBinding(InputEvent input, bool enabled)
@@ -239,7 +245,7 @@ internal sealed class PatrolInteraction : IDisposable
     internal void Step()
     {
         _facilities.Flush();
-        _boxes.Flush();
+        _boxes.Step((float)_player.GetPhysicsProcessDeltaTime());
         ReadFocus();
         foreach (var binding in _bindings) Advance(binding);
         var doorFocus = _use.PressedSources == 0 ? _use.Focus : _use.Held;
@@ -262,7 +268,6 @@ internal sealed class PatrolInteraction : IDisposable
         binding.SelectOnNextStep = false;
         binding.Pending = default;
         if (!pending.Matches(binding.Focus)) return;
-        if (binding == _use && pending.Kind != PatrolInteractionKind.Observe) _storm.CancelInteraction();
         if (pending.Sustained)
         {
             if (binding.PressedSources > 0) binding.Held = pending;
@@ -343,7 +348,6 @@ internal sealed class PatrolInteraction : IDisposable
     {
         contact = default;
         if (_voyage?.TryBoatHookContact(hand, out contact) == true) return true;
-        if (_player.Observation > 0) return _storm.ObservationContact(hand, out contact);
         if (_storm.PushingDoor && hand == _doorHand) return _storm.DoorContact(hand, out contact);
         if (_tuningTime > 0 && _player.Piloting && hand == KeeperHand.Right && _voyage != null)
             contact = _voyage.Boat.BearingReceiver.TunerContact(hand);
@@ -365,22 +369,43 @@ internal sealed class PatrolInteraction : IDisposable
 
     private void ReadFocus()
     {
+        _hasFocusSample = true;
         (_use.Focus, _equipment.Focus, _anchor.Focus, _tie.Focus) = _voyage?.InteractionChoices() ?? default;
-        if (!_player.HasControlInput || _player.PresentingBoatTransfer || !_storm.CanUseOnFoot ||
+        if (!_player.HasControlInput || _player.PresentingBoatTransfer ||
             CarryingBoatHook || (_voyage?.IsPlacing ?? false)) return;
+        if (_boxes.IsPrying)
+        {
+            _use.Focus = default;
+            return;
+        }
+        if (_player.CurrentMedium == SurveyWalker.Medium.Surface)
+        {
+            OfferSalvage();
+            return;
+        }
+        if (!_storm.CanUseOnFoot) return;
+        ReadFootFocus();
+    }
+
+    private void ReadFootFocus()
+    {
         var door = _storm.DoorChoice();
         if (door.Outranks(_use.Focus)) _use.Focus = door;
         var radio = RadioChoice();
         if (radio.Outranks(_use.Focus)) _use.Focus = radio;
-        var box = _boxes.Choice();
-        if (box.Outranks(_use.Focus)) _use.Focus = box;
-        if (!_use.Focus.Offered) _use.Focus = new(PatrolInteractionKind.Observe, _player);
+        OfferSalvage();
         foreach (var (bench, stableId) in _benches)
         {
             if (bench.IsQueuedForDeletion()) continue;
             var choice = bench.Choice(_player.Lens, stableId);
             if (choice.Outranks(_equipment.Focus)) _equipment.Focus = choice;
         }
+    }
+
+    private void OfferSalvage()
+    {
+        var choice = _boxes.Choice();
+        if (choice.Outranks(_use.Focus)) _use.Focus = choice;
     }
 
     private PatrolInteractionChoice RadioChoice()
@@ -393,6 +418,7 @@ internal sealed class PatrolInteraction : IDisposable
 
     internal void Cancel()
     {
+        _hasFocusSample = false;
         ClearBench();
         _boxes.Cancel();
         _voyage?.CancelBoatHookAttempt();
@@ -407,8 +433,7 @@ internal sealed class PatrolInteraction : IDisposable
 
     private (PatrolInteractionChoice Choice, Binding Binding, bool Engaged) VisibleFocus()
     {
-        if (_player.InspectingHooks || _player.UsingHelmPanel || _player.Observation > 0 ||
-            _use.Held.Kind == PatrolInteractionKind.Observe) return default;
+        if (_player.InspectingHooks || _player.UsingHelmPanel || _player.TelescopeRaise > 0f) return default;
         if (_use.Held.Kind == PatrolInteractionKind.PushDoor && _use.Held.HasLiveTarget)
             return (_use.Held, _use, true);
         var bench = _equipment.Focus;

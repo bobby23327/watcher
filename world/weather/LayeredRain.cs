@@ -30,8 +30,6 @@ public partial class LayeredRain : GpuParticles3D, IEnvironmentPlayback
     private VoyageStreaming _voyageCoasts;
     private Node3D _voyageObstacles;
     private Node3D[] _movingRoofs = [];
-    private (Transform3D Pose, bool Visible)[] _roofStates = [];
-    private bool _dirtyCover = true;
     private Transform3D? _launchCoverPose;
     private ShaderMaterial _beam;
     private ShaderMaterial _shelfMist;
@@ -105,8 +103,6 @@ public partial class LayeredRain : GpuParticles3D, IEnvironmentPlayback
     {
         _cover?.SetMovingRoofs(roofs);
         _movingRoofs = (Node3D[])roofs.Clone();
-        _roofStates = new (Transform3D, bool)[roofs.Length];
-        _dirtyCover = true;
     }
 
     internal void BindVoyageCoasts(VoyageStreaming coasts)
@@ -146,16 +142,7 @@ public partial class LayeredRain : GpuParticles3D, IEnvironmentPlayback
         // Follow also runs when the eye is dry but the distant rain curtain is visible.
         if (RenderingServer.GetRenderingDevice() == null) return;
         _cover ??= CreateCover();
-        for (int i = 0; i < _movingRoofs.Length; i++)
-        {
-            var roof = _movingRoofs[i];
-            bool present = IsInstanceValid(roof) && roof.IsInsideTree() && !roof.IsQueuedForDeletion();
-            var state = (present ? roof.GlobalTransform : Transform3D.Identity, present && roof.IsVisibleInTree());
-            _dirtyCover |= _roofStates[i] != state;
-            _roofStates[i] = state;
-        }
-        _cover.Refresh(eye, _wind, _dirtyCover);
-        _dirtyCover = false;
+        _cover.Refresh(eye, _wind);
     }
 
     public override void _ExitTree()
@@ -165,7 +152,6 @@ public partial class LayeredRain : GpuParticles3D, IEnvironmentPlayback
         ClearLaunchCover();
         _cover?.Dispose();
         _cover = null;
-        _dirtyCover = true;
     }
 
     internal void BindBeam(ShaderMaterial beam)

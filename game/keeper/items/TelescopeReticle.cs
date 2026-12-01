@@ -3,7 +3,7 @@ using System;
 using System.Globalization;
 
 internal readonly record struct TelescopeMarks(Vector2 Center, float PixelsPerMil, float FieldRadius, float Raise,
-    TelescopeFilter Filter, float? Tide);
+    TelescopeFilter Filter, TelescopeTide? Tide);
 
 // Etched graticule of the draw telescope: a milliradian cross and a tide staff, drawn in screen pixels.
 public partial class TelescopeReticle : Control
@@ -12,8 +12,9 @@ public partial class TelescopeReticle : Control
     internal const float MilTangent = .001f;
     private const int MinorMils = 5, MajorMils = 10, CrossMils = 100;
     private const int LabelSize = 13;
-    // The staff spans the island's spring range with margin, graduated every 0.1 m.
-    private const float StaffMeters = 1.4f, StaffStep = .1f;
+    private const float StaffStepMeters = .1f;
+    private const int StepsPerLabel = 5, MaximumStaffSteps = 45;
+    private static readonly Vector2[] CrossAxes = [Vector2.Left, Vector2.Right, Vector2.Down];
     private static readonly Color Etching = new(.06f, .07f, .06f, .82f), Rim = new(.86f, .84f, .74f, .30f);
     private static readonly Color Amber = new(.70f, .52f, .18f, .86f);
     private TelescopeMarks _marks;
@@ -54,28 +55,31 @@ public partial class TelescopeReticle : Control
         for (int mil = MinorMils; mil * _marks.PixelsPerMil <= reach; mil += MinorMils)
         {
             float offset = mil * _marks.PixelsPerMil, tick = mil % MajorMils == 0 ? 7 : 4;
-            foreach (var axis in new[] { Vector2.Left, Vector2.Right, Vector2.Down })
+            foreach (var axis in CrossAxes)
                 Etch(axis * offset - axis.Orthogonal() * tick, axis * offset + axis.Orthogonal() * tick);
             if (mil % MajorMils == 0) Label(Vector2.Right * offset + new Vector2(-6, 18), (mil / MajorMils).ToString(CultureInfo.InvariantCulture));
         }
     }
 
     // Tide staff on the right of the field; the amber pointer marks the current level against mean sea level.
-    private void DrawStaff(float tide)
+    private void DrawStaff(TelescopeTide tide)
     {
+        float extent = Mathf.Max(tide.Excursion, Mathf.Abs(tide.Level));
+        if (extent == 0f) return;
+        double step = Math.Max(1d, Math.Ceiling(extent / (MaximumStaffSteps * (double)StaffStepMeters))) * StaffStepMeters;
+        int steps = (int)Math.Ceiling(extent / step);
         float x = _marks.FieldRadius * .72f, half = _marks.FieldRadius * .55f;
-        float perMeter = half / (StaffMeters * .5f);
+        double perMeter = half / (steps * step);
         Etch(new Vector2(x, -half), new Vector2(x, half));
-        int steps = Mathf.RoundToInt(StaffMeters / StaffStep);
-        for (int i = 0; i <= steps; i++)
+        for (int i = -steps; i <= steps; i++)
         {
-            float meters = i * StaffStep - StaffMeters * .5f;
-            float y = -meters * perMeter, tick = i % 5 == 0 ? 10 : 5;
+            double meters = i * step;
+            bool label = i % StepsPerLabel == 0;
+            float y = (float)(-meters * perMeter), tick = label ? 10 : 5;
             Etch(new Vector2(x - tick, y), new Vector2(x, y));
-            if (i % 5 == 0) Label(new Vector2(x + 5, y + 4), meters.ToString("+0.0;-0.0;0", CultureInfo.InvariantCulture));
+            if (label) Label(new Vector2(x + 5, y + 4), meters.ToString("+0.0;-0.0;0", CultureInfo.InvariantCulture));
         }
-        float level = -Mathf.Clamp(tide, -StaffMeters * .5f, StaffMeters * .5f) * perMeter;
-        var tip = _marks.Center + new Vector2(x - 2, level);
+        var tip = _marks.Center + new Vector2(x - 2, (float)(-tide.Level * perMeter));
         DrawColoredPolygon([tip, tip + new Vector2(-9, -4), tip + new Vector2(-9, 4)], Amber);
         Label(new Vector2(x - 6, -half - 8), "潮高");
     }

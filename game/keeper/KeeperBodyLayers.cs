@@ -5,7 +5,19 @@ using System;
 internal enum KeeperBodyLayerSlot { Idle, Gait, Weather, HookGlance }
 
 internal readonly record struct KeeperLayerContext(PatrolPlayer Player, KeeperHandMotion Motion,
-    KeeperLocomotionAnimation Locomotion, Transform3D ToRig, bool Reset, float Dt);
+    KeeperLocomotionAnimation Locomotion, Transform3D ToRig, bool Reset, float Dt)
+{
+    // Extra trunk motion can lead with the collar when the presented lens looks steeply down.
+    private const float TrunkYieldStartPitch = .3f, TrunkYieldFullPitch = .65f;
+
+    internal float TorsoViewWeight { get; } = ViewWeight(ToRig.Basis * -Player.Lens.GlobalBasis.Z);
+
+    private static float ViewWeight(Vector3 rigForward)
+    {
+        float downwardPitch = -Mathf.Asin(Mathf.Clamp(rigForward.Y, -1, 1));
+        return 1 - Mathf.SmoothStep(TrunkYieldStartPitch, TrunkYieldFullPitch, downwardPitch);
+    }
+}
 
 // What one layer added to the frame. Tests bound these to keep the restrained style measurable.
 internal readonly record struct KeeperLayerDelta(Vector3 PelvisOffset, Vector3 PelvisAngles, Vector3 ChestAngles,

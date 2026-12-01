@@ -5,48 +5,32 @@ using Watcher.Domain.Acoustics;
 
 internal enum RustedBoxState { Closed, Prying, Open }
 
-// A rusted deck locker on the supply quay. A held marlinspike pries the lid; the salvage inside can then be taken.
-// The open state lives on this node, so it lasts for the session; no facility save format exists yet.
 public partial class RustedBox : StaticBody3D, IKeeperHandAction
 {
-    private const float PryReach = 1.6f, PryFacing = .62f, HoldReach = 1.9f, HoldFacing = .30f;
-    private const float ItemReach = 1.5f, ItemFacing = .80f;
-    private const float SeatSeconds = .30f, JerkSeconds = .26f, FollowSeconds = .40f;
-    private const int JerkCount = 3;
-    private const float PopAt = SeatSeconds + JerkCount * JerkSeconds;
-    internal const float PryDuration = PopAt + FollowSeconds;
-    // Lever angles of the shaft from vertical toward the keeper, in radians about the locker's X axis.
-    private const float InsertAngle = -.62f, SeatAngle = -.75f, JerkAngle = -.95f, PopAngle = -1.05f;
-    private const float InsertionTravel = .028f, OffHandSpacing = .085f, TremorAmplitude = .0018f;
-    private const float CrackPerJerk = .012f;
     // Hinge dynamics: gravity torque over inertia for a 0.42 m plate, hinge friction, and the stop chain.
     private const float LidGravity = 34f, LidFriction = 1.6f, LidStop = 1.78f, StopRestitution = .28f;
-    private const float PopVelocity = 10.8f, SettledVelocity = .3f;
+    private const float SettledVelocity = .3f;
     private const float HintSeconds = 1.8f;
     private const string HoldingFull = "双手和胸前挂钩都已占满";
 
-    [Export] public AudioStream Creak { get; set; }
+    [Export] public AudioStreamWav Creak { get; set; }
     [Export] public AudioStream Snap { get; set; }
     internal RustedBoxState State { get; private set; } = RustedBoxState.Closed;
+    internal bool OpenForSave => State == RustedBoxState.Open || _popped;
     internal float LidAngle => _lid.Rotation.X;
     internal bool LidSettled { get; private set; } = true;
     internal string LastHint { get; private set; } = "";
     internal IReadOnlyList<HandheldItem> Contents => _contents;
 
+    private readonly record struct SalvageSlot(StringName Name, Transform3D Pose);
+    private readonly Dictionary<string, SalvageSlot> _slots = new(StringComparer.Ordinal);
     private readonly List<HandheldItem> _contents = new();
-    private readonly bool[] _owned = new bool[2];
-    private Node3D _lid, _wedge;
+    private Node3D _lid, _wedge, _storage;
     private Transform3D _wedgeRest;
     private AudioStreamPlayer3D _creak, _snap, _scrape;
     private Label3D _readout;
     private ImmersionAudio _audio;
-    private PatrolPlayer _player;
-    private MarlinspikeItem _spike;
-    private KeeperHand _spikeHand;
-    private Transform3D _spikeFrom;
-    private float _elapsed, _press, _lidVelocity, _hintTime;
-    private int _jerksCued;
-    private bool _popped;
+    private float _lidVelocity, _hintTime;
 
     public override void _Ready()
     {
@@ -55,15 +39,27 @@ public partial class RustedBox : StaticBody3D, IKeeperHandAction
         _lid = GetNode<Node3D>("Model/Lid");
         _wedge = GetNode<Node3D>("Wedge");
         _wedgeRest = _wedge.Transform;
-        foreach (var node in GetNode("Contents").GetChildren())
-            _contents.Add(node as HandheldItem ?? throw new InvalidOperationException($"{node.Name} in {Name} is not a handheld item."));
-        if (_contents.Count == 0) throw new InvalidOperationException($"{Name} holds no salvage.");
-        foreach (var item in _contents) RequireHookable(item);
+        BindContents();
         BuildVoices();
         _readout = new Label3D { FontSize = 32, PixelSize = .0038f, OutlineSize = 4, Position = new(0, 1.08f, 0),
             Billboard = BaseMaterial3D.BillboardModeEnum.Enabled, Modulate = new Color(.86f, .87f, .72f),
             VisibilityRangeEnd = 4, Visible = false };
         AddChild(_readout);
+    }
+
+    private void BindContents()
+    {
+        _storage = GetNode<Node3D>("Contents");
+        foreach (var node in _storage.GetChildren())
+        {
+            if (node is not HandheldItem item)
+                throw new InvalidOperationException($"{node.Name} in {Name} is not a handheld item.");
+            if (string.IsNullOrEmpty(item.SceneFilePath) || !_slots.TryAdd(item.SceneFilePath, new(item.Name, item.Transform)))
+                throw new InvalidOperationException($"{item.Name} in {Name} needs a unique salvage scene.");
+            RequireHookable(item);
+            _contents.Add(item);
+        }
+        if (_contents.Count == 0) throw new InvalidOperationException($"{Name} holds no salvage.");
     }
 
     private static void RequireHookable(HandheldItem item)
@@ -76,7 +72,11 @@ public partial class RustedBox : StaticBody3D, IKeeperHandAction
     private void BuildVoices()
     {
         var lip = _wedgeRest.Origin;
-        _creak = new AudioStreamPlayer3D { Stream = Creak, Position = lip, UnitSize = .8f, MaxDistance = 9, VolumeDb = -6 };
+        // The imported clip also drives the porch door, where continuous motion needs its loop.
+        var hinge = (AudioStreamWav)Creak.Duplicate();
+        hinge.LoopMode = AudioStreamWav.LoopModeEnum.Disabled;
+        _creak = new AudioStreamPlayer3D { Name = "LidCreak", Stream = hinge, Position = lip,
+            UnitSize = .8f, MaxDistance = 9, VolumeDb = -6 };
         _snap = new AudioStreamPlayer3D { Stream = Snap, Position = lip, UnitSize = .8f, MaxDistance = 12, VolumeDb = -9 };
         _scrape = new AudioStreamPlayer3D { Stream = Snap, Position = lip, UnitSize = .6f, MaxDistance = 6 };
         foreach (var voice in new[] { _creak, _snap, _scrape }) AddChild(voice);
@@ -89,46 +89,58 @@ public partial class RustedBox : StaticBody3D, IKeeperHandAction
         foreach (var voice in new[] { _creak, _snap, _scrape }) voice.Bus = audio.LocalBus;
     }
 
-    internal bool Prying => State == RustedBoxState.Prying;
-    internal Vector3 LipPoint => ToGlobal(_wedgeRest.Origin);
-
-    internal PatrolInteractionChoice Choice(Camera3D eye, string stableId, bool spikeReady) => State switch
-    {
-        RustedBoxState.Closed when spikeReady =>
-            Within(PatrolInteractionChoice.Aim(PatrolInteractionKind.PryRustedBox, this, LipPoint, eye, stableId), PryReach, PryFacing),
-        RustedBoxState.Open when _spike == null => ItemChoice(eye, stableId),
-        _ => default,
-    };
-
-    private PatrolInteractionChoice ItemChoice(Camera3D eye, string stableId)
-    {
-        PatrolInteractionChoice best = default;
-        foreach (var item in _contents)
-        {
-            var aim = PatrolInteractionChoice.Aim(PatrolInteractionKind.TakeBoxItem, item, item.GlobalPosition, eye,
-                $"{stableId}/{item.Name}");
-            var choice = Within(aim, ItemReach, ItemFacing);
-            if (choice.Outranks(best)) best = choice;
-        }
-        return best;
-    }
-
-    private static PatrolInteractionChoice Within(PatrolInteractionChoice choice, float reach, float facing) =>
-        choice.DistanceSquared <= reach * reach && choice.Facing >= facing ? choice : default;
-
-    // The keeper must keep the lip in view and in reach while leaning on the lever.
-    internal bool StillEngaged(Camera3D eye)
-    {
-        var aim = PatrolInteractionChoice.Aim(PatrolInteractionKind.PryRustedBox, this, LipPoint, eye, "");
-        return aim.DistanceSquared <= HoldReach * HoldReach && aim.Facing >= HoldFacing;
-    }
-
     internal bool Holds(HandheldItem item) => _contents.Contains(item);
 
     internal void Surrender(HandheldItem item)
     {
+        ArgumentNullException.ThrowIfNull(item);
         if (!_contents.Remove(item)) throw new ArgumentException($"{item.DisplayLabel} is not in {Name}.", nameof(item));
         if (_contents.Count == 0) ShowLabel(null);
+    }
+
+    internal void RestoreInventory(bool open, IReadOnlyList<HandheldItem> contents)
+    {
+        var placements = ResolvePlacements(contents);
+        Abort();
+        _contents.Clear();
+        foreach (var (item, slot) in placements)
+        {
+            item.Name = slot.Name;
+            if (item.GetParent() == null) _storage.AddChild(item);
+            item.Dress(slot.Pose, moving: false);
+            item.ResetPhysicsInterpolation();
+            _contents.Add(item);
+        }
+        State = open ? RustedBoxState.Open : RustedBoxState.Closed;
+        (_popped, _lidVelocity, LidSettled) = (open, 0, true);
+        _lid.Rotation = new(open ? LidStop : 0, 0, 0);
+        _lid.ResetPhysicsInterpolation();
+        StopCreak();
+        _hintTime = 0;
+        LastHint = "";
+        ShowLabel(null);
+    }
+
+    private List<(HandheldItem Item, SalvageSlot Slot)> ResolvePlacements(IReadOnlyList<HandheldItem> contents)
+    {
+        ArgumentNullException.ThrowIfNull(contents);
+        var placements = new List<(HandheldItem, SalvageSlot)>(contents.Count);
+        var scenes = new HashSet<string>(StringComparer.Ordinal);
+        var selected = new HashSet<HandheldItem>();
+        foreach (var item in contents)
+        {
+            if (!IsInstanceValid(item) || item.IsQueuedForDeletion() ||
+                !_slots.TryGetValue(item.SceneFilePath, out var slot) || !scenes.Add(item.SceneFilePath) ||
+                (item.GetParent() != null && item.GetParent() != _storage))
+                throw new ArgumentException($"{Name} needs one live item per authored salvage slot.", nameof(contents));
+            RequireHookable(item);
+            selected.Add(item);
+            placements.Add((item, slot));
+        }
+        foreach (var node in _storage.GetChildren())
+            if (node is not HandheldItem item || !selected.Contains(item))
+                throw new InvalidOperationException($"Clear {node.Name} from {Name} before restoring its contents.");
+        return placements;
     }
 
     internal void Refuse(string reason = HoldingFull)
@@ -145,5 +157,39 @@ public partial class RustedBox : StaticBody3D, IKeeperHandAction
         if (_hintTime > 0) return;
         _readout.Visible = item != null;
         if (item != null) _readout.Text = item.DisplayLabel;
+    }
+
+    private void AdvanceHint(float dt)
+    {
+        if (_hintTime <= 0) return;
+        _hintTime -= dt;
+        if (_hintTime <= 0) _readout.Visible = false;
+    }
+
+    private void SwingLid(float dt)
+    {
+        float angle = LidAngle;
+        _lidVelocity += (-LidGravity * Mathf.Cos(angle) - LidFriction * _lidVelocity) * dt;
+        angle += _lidVelocity * dt;
+        if (angle >= LidStop) angle = Rebound(LidStop);
+        else if (angle <= 0) angle = Rebound(0);
+        _lid.Rotation = new(angle, 0, 0);
+    }
+
+    private float Rebound(float stop)
+    {
+        _lidVelocity *= -StopRestitution;
+        if (Mathf.Abs(_lidVelocity) < SettledVelocity)
+        {
+            (_lidVelocity, LidSettled) = (0, true);
+            StopCreak();
+        }
+        return stop;
+    }
+
+    private void StopCreak()
+    {
+        if (_audio == null) _creak.Stop();
+        else _audio.Voices.Stop(_creak);
     }
 }

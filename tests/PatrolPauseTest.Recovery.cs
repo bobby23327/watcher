@@ -136,9 +136,12 @@ public partial class PatrolPauseTest
     {
         await Click(FindButton("%Resume"));
         await Tap(Key.E);
-        Require(!Player.Piloting, "The first E after releasing it in the confirmation dialog did not leave the helm.");
+        Require(!Player.Piloting && Player.BoatTransfer.Action == KeeperBoatAction.LeaveHelm,
+            "The first E after releasing it in the confirmation dialog did not start leaving the helm.");
+        await WaitFor(() => !Player.PresentingBoatTransfer, "Leaving the helm did not finish.");
         await Tap(Key.E);
-        Require(Player.Piloting, "The next E did not retake the helm after closing the confirmation dialog.");
+        await WaitFor(() => Player.Piloting && !Player.PresentingBoatTransfer,
+            "The next E did not complete the helm transfer after closing the confirmation dialog.");
         Press(Key.Escape);
     }
 

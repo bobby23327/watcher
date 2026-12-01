@@ -3,8 +3,9 @@ using System;
 
 // What the eye sees through the raised telescope this frame.
 // Aim is the objective's tangent offset from the lens axis; Polarizer is the ring's eased turn, 0 clear to 1 yellow.
-internal readonly record struct TelescopeSight(float Raise, Vector2 Aim, float FovDegrees, float Polarizer,
-    TelescopeFilter Filter, float? Tide);
+internal readonly record struct TelescopeTide(float Level, float Excursion);
+internal readonly record struct TelescopeSight(float Raise, Vector2 Aim, float FovDegrees, Camera3D.KeepAspectEnum KeepAspect,
+    float Polarizer, TelescopeFilter Filter, TelescopeTide? Tide);
 
 // Screen overlay of the telescope eyepiece. It only filters the finished frame; the sea and sky are never touched.
 public partial class TelescopeView : CanvasLayer
@@ -27,7 +28,9 @@ public partial class TelescopeView : CanvasLayer
         if (!float.IsFinite(sight.FovDegrees) || sight.FovDegrees <= 0 || sight.FovDegrees >= 180)
             throw new ArgumentOutOfRangeException(nameof(sight), sight.FovDegrees, "The lens field must be a real angle.");
         var size = GetViewport().GetVisibleRect().Size;
-        float pixelsPerTangent = size.Y * .5f / Mathf.Tan(Mathf.DegToRad(sight.FovDegrees) * .5f);
+        if (size.X <= 0 || size.Y <= 0) { Conceal(); return; }
+        float fovAxis = sight.KeepAspect == Camera3D.KeepAspectEnum.Height ? size.Y : size.X;
+        float pixelsPerTangent = fovAxis * .5f / Mathf.Tan(Mathf.DegToRad(sight.FovDegrees) * .5f);
         var center = size * .5f + sight.Aim * pixelsPerTangent;
         _glass.SetShaderParameter("raise", sight.Raise);
         _glass.SetShaderParameter("field_center", center / size);

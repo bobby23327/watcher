@@ -44,6 +44,8 @@ public partial class Ocean
     private double _poolSeconds;
     private Vector2 _poolWind;
     public float TideLevel { get; private set; }
+    internal float ClockTideExcursion => TidalAmplitudeMeters *
+        (TideClock?.MoonMode == LunarCycleMode.Synodic ? 1f + SolarTideFraction : 1f);
     public float WaveEnvelope { get; private set; }
     internal Texture2D CoastalWindTexture => _surf.SurfaceWind;
 

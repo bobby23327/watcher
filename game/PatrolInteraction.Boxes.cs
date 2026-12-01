@@ -4,14 +4,17 @@ using System.Collections.Generic;
 
 // Rusted lockers in the station: offers the pry while a marlinspike is in hand, then hands out the salvage
 // into an empty hand first, an empty chest hook next, and otherwise refuses.
-internal sealed class PatrolBoxSalvage : IDisposable
+internal sealed partial class PatrolBoxSalvage : IDisposable
 {
     private readonly PatrolPlayer _player;
     private readonly WatchStation _station;
     private readonly Action<Node3D> _forget;
     private readonly Dictionary<RustedBox, string> _boxes = new();
     private readonly ScopedSceneNodes _scope;
+    private readonly KeeperSalvageWorld _drops;
     private RustedBox _labelled;
+    private (KeeperHand Hand, HandheldItem Item)? _pendingDrop;
+    private VoyageRuntime _voyage;
 
     internal PatrolBoxSalvage(PatrolPlayer player, WatchStation station, Action<Node3D> forget)
     {
@@ -20,21 +23,61 @@ internal sealed class PatrolBoxSalvage : IDisposable
         ArgumentNullException.ThrowIfNull(forget);
         (_player, _station, _forget) = (player, station, forget);
         _scope = new(station, node => node is RustedBox, Register, Remove);
+        _drops = new(player, station);
     }
 
     internal static bool Handles(PatrolInteractionChoice choice) =>
-        choice.Kind is PatrolInteractionKind.PryRustedBox or PatrolInteractionKind.TakeBoxItem;
+        choice.Kind is PatrolInteractionKind.PryRustedBox or PatrolInteractionKind.TakeBoxItem or PatrolInteractionKind.TakeLooseItem;
 
-    internal void Flush() => _scope.Flush();
+    internal void BindVoyage(VoyageRuntime voyage)
+    {
+        _voyage = voyage;
+        _drops.BindVoyage(voyage);
+    }
+
+    internal void Rebase(Vector3 shift) => _drops.Rebase(shift);
+
+    internal void Step(float delta)
+    {
+        _scope.Flush();
+        _drops.Step(delta);
+        var request = _pendingDrop;
+        _pendingDrop = null;
+        if (request is { } drop && CanDrop && !_drops.TryDrop(drop.Hand, drop.Item))
+            Report("UI_SALVAGE_DROP_BLOCKED");
+    }
+
+    internal bool QueueDrop(KeeperHand hand, HandheldItem item)
+    {
+        if (!CanDrop || _pendingDrop != null || !_player.Hands.CanReleaseSalvage(hand, item)) return false;
+        _pendingDrop = (hand, item);
+        return true;
+    }
+
+    private bool CanDrop => _player.HasControlInput && !_player.Piloting && !_player.PresentingBoatTransfer &&
+        !_player.UsingHelmPanel && !_player.InspectingHooks && _player.CurrentMedium == SurveyWalker.Medium.Land &&
+        _player.CurrentMovement != PatrolPlayer.Movement.Climbing;
+
+    internal bool IsPrying
+    {
+        get
+        {
+            foreach (var box in _boxes.Keys)
+                if (box.State == RustedBoxState.Prying) return true;
+            return false;
+        }
+    }
 
     internal PatrolInteractionChoice Choice()
     {
-        bool spike = SpikeHand().HasValue;
-        PatrolInteractionChoice best = default;
+        if (_player.CurrentMedium == SurveyWalker.Medium.Diving) return default;
+        var best = _drops.Choice();
+        if (_player.CurrentMedium == SurveyWalker.Medium.Surface) return best;
+        var spike = SpikeHand();
         foreach (var (box, stableId) in _boxes)
         {
             if (box.IsQueuedForDeletion()) continue;
-            var choice = box.Choice(_player.Lens, stableId, spike);
+            var choice = box.Choice(_player, stableId, spike);
             if (choice.Outranks(best)) best = choice;
         }
         return best;
@@ -58,6 +101,9 @@ internal sealed class PatrolBoxSalvage : IDisposable
             case PatrolInteractionKind.TakeBoxItem:
                 Take((HandheldItem)choice.Target);
                 break;
+            case PatrolInteractionKind.TakeLooseItem:
+                TakeLoose((HandheldItem)choice.Target);
+                break;
             default:
                 throw new ArgumentOutOfRangeException(nameof(choice), choice.Kind, "Not a locker interaction.");
         }
@@ -66,21 +112,44 @@ internal sealed class PatrolBoxSalvage : IDisposable
     internal void Take(HandheldItem item)
     {
         var box = OwnerOf(item);
+        if (!box.CanTake(_player, item)) return;
+        if (Receive(item, false)) box.Surrender(item);
+        else box.Refuse(UiText.Label("UI_SALVAGE_FULL"));
+    }
+
+    private void TakeLoose(HandheldItem item)
+    {
+        if (_player.CurrentMedium == SurveyWalker.Medium.Diving || !_drops.CanTake(item)) return;
+        var afloat = _player.CurrentMedium == SurveyWalker.Medium.Surface;
+        if (Receive(item, afloat)) _drops.FinishTake(item);
+        else Report(afloat ? "UI_SALVAGE_WATER_FULL" : "UI_SALVAGE_FULL");
+    }
+
+    private bool Receive(HandheldItem item, bool afloat)
+    {
         var hands = _player.Hands;
-        foreach (var hand in KeeperHands.All)
+        if (!afloat)
         {
-            if (!hands.CanTakeIntoHand(hand, item)) continue;
-            box.Surrender(item);
-            hands.TakeIntoHand(hand, item);
-            return;
+            foreach (var hand in KeeperHands.All)
+            {
+                if (!hands.CanTakeIntoHand(hand, item)) continue;
+                hands.TakeIntoHand(hand, item);
+                _player.PresentSalvagePickup(hand, false);
+                return true;
+            }
         }
-        if (hands.FirstEmptyHook() is not { } hook)
-        {
-            box.Refuse();
-            return;
-        }
-        box.Surrender(item);
+        if (hands.FirstEmptyHook() is not { } hook) return false;
         hands.HangFromWorld(hook, item);
+        var gesture = hook is ChestHook.Left or ChestHook.MiddleLeft ? KeeperHand.Left : KeeperHand.Right;
+        _player.PresentSalvagePickup(gesture, afloat);
+        return true;
+    }
+
+    private void Report(string key)
+    {
+        string message = UiText.Label(key);
+        if (_voyage != null) _voyage.ShowSalvageNotice(message);
+        else _station.Audio.Caption(message, _player.GlobalPosition, AcousticCaptionPriority.Interaction);
     }
 
     private RustedBox OwnerOf(HandheldItem item)
@@ -102,6 +171,8 @@ internal sealed class PatrolBoxSalvage : IDisposable
 
     internal void Cancel()
     {
+        _pendingDrop = null;
+        _player.CancelSalvagePickup();
         foreach (var box in _boxes.Keys) box.Abort();
         Present(default);
     }
@@ -127,5 +198,6 @@ internal sealed class PatrolBoxSalvage : IDisposable
     {
         Cancel();
         _scope.Dispose();
+        _drops.Dispose();
     }
 }

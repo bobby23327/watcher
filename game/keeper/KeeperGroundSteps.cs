@@ -91,7 +91,7 @@ internal sealed class KeeperGroundSteps(PatrolPlayer player, KeeperMotionRig rig
     internal KeeperFootPose Foot(KeeperHand hand, float fraction) =>
         _previous.For(hand).Read(fraction).Blend(_current.For(hand).Read(fraction), fraction);
 
-    internal void Sample(float dt, bool reset)
+    internal void Sample(float dt, bool reset, Vector3 supportRelativeVelocity)
     {
         bool eligible = !player.Piloting && player.CurrentMedium == SurveyWalker.Medium.Land && player.HasCurrentFloor
             && player.CurrentMovement is Move.Standing or Move.Walking or Move.Sprinting or Move.Crouching;
@@ -102,7 +102,7 @@ internal sealed class KeeperGroundSteps(PatrolPlayer player, KeeperMotionRig rig
             Initialize(root);
             if (!Active) return;
         }
-        SampleTravel(dt);
+        SampleTravel(supportRelativeVelocity, dt);
         _driving = player.CurrentMovement is Move.Walking or Move.Sprinting or Move.Crouching;
         SampleStyle(dt);
         _lastRoot = root;
@@ -111,9 +111,8 @@ internal sealed class KeeperGroundSteps(PatrolPlayer player, KeeperMotionRig rig
         _current = new(Pose(KeeperHand.Left), Pose(KeeperHand.Right));
     }
 
-    private void SampleTravel(float dt)
+    private void SampleTravel(Vector3 velocity, float dt)
     {
-        var velocity = (player.GetRealVelocity() - player.GetPlatformVelocity()).Slide(Vector3.Up);
         var acceleration = ((velocity - _velocity) / dt).LimitLength(MaximumBraking);
         _acceleration = _acceleration.Lerp(acceleration, 1 - Mathf.Exp(-BrakingResponse * dt));
         _velocity = velocity;

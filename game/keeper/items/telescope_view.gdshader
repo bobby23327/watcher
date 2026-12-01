@@ -14,6 +14,10 @@ uniform vec3 filter_tint = vec3(1.0, 0.86, 0.46);
 // Sun glints above the knee are pulled down the way a polarizer cuts glare off the water.
 uniform float glare_knee = 0.62;
 uniform float glare_cut = 0.72;
+const vec3 LUMA_WEIGHTS = vec3(0.2126, 0.7152, 0.0722);
+const float GLARE_SHOULDER = 6.0;
+const float TINT_TRANSITION = 0.38;
+const float MIN_TINT_LUMA = 0.0001;
 
 float field_mask(vec2 uv) {
 	vec2 offset = (uv - field_center) * vec2(aspect, 1.0);
@@ -25,11 +29,16 @@ float field_mask(vec2 uv) {
 }
 
 vec3 polarize(vec3 color) {
-	float luma = dot(color, vec3(0.2126, 0.7152, 0.0722));
-	float excess = max(luma - glare_knee, 0.0);
-	float compressed = glare_knee + excess / (1.0 + excess * glare_cut * 6.0);
-	vec3 cut = color * (compressed / max(luma, 1e-4));
-	return cut * filter_tint;
+	float luma = dot(color, LUMA_WEIGHTS);
+	if (luma <= glare_knee) {
+		return color;
+	}
+	float excess = luma - glare_knee;
+	float compressed = glare_knee + excess / (1.0 + excess * glare_cut * GLARE_SHOULDER);
+	float warmth = smoothstep(0.0, TINT_TRANSITION, excess);
+	vec3 tinted = color * mix(vec3(1.0), filter_tint, warmth);
+	// Preserve the shoulder's luminance response as the tint changes.
+	return tinted * (compressed / max(dot(tinted, LUMA_WEIGHTS), MIN_TINT_LUMA));
 }
 
 void fragment() {
