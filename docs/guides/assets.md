@@ -89,6 +89,8 @@ WATCH 岩体导入屏幕空间 LOD。原始网格继续提供碰撞和海岸测�
 
 共用松树的远景网格复用近景树干和枝条，将每簇松针替换为保留风摆权重的四个三角形。修改树形后，通过 `--pine-lods` 重新烘焙远景网格。[树种烘焙](../../world/island/woodland/BakeSpecies.cs)
 
+WATCH 的三棵松树在约 26 米外使用远景松针网格。重烘树形后用图形渲染器打包岸坡植被，保留灌木和草丛的实例变换。[WATCH 植被打包](../../world/island/window_habitat/pack_habitat.gd)
+
 设备室和值班室各用一个烘焙网格绘制固定道具的阴影，按材质的正反面剔除规则分组。烘焙器列出参与合批的固定、不透明网格。调整这些模型的位置后，运行 `bake_room_shadows.gd` 更新阴影资源。[室内阴影烘焙](../../world/quarters/bake_room_shadows.gd)
 
 旧双岛的桥板和绑绳按相邻桥跨分组，用刚性蒙皮提交。每块板保留原网格、木纹坐标和受载姿态，跨原点迁移时重置插值。其他使用逐板雨滴接收的场景沿用逐板节点。[桥板批次](../../world/island/rope_bridge/BridgeDeckVisuals.cs) · [几何与载荷回归](../../tests/BridgeDeckBatchTest.cs)
