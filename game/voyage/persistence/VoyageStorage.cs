@@ -28,6 +28,7 @@ public sealed class VoyageStorage
     internal const int LegacyEquipmentSchemaVersion = 10;
     internal const int OffshoreSchemaVersion = 14;
     internal const int PropulsionSchemaVersion = 15;
+    internal const int HillWeatherStrengthSchemaVersion = 16;
     private static readonly TimeSpan FileGateTimeout = TimeSpan.FromSeconds(2);
     private static readonly JsonSerializerOptions Format = new()
     {
@@ -52,7 +53,8 @@ public sealed class VoyageStorage
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? HasHullMotion = null,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? HasOceanSwell = null,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? HasJournal = null,
-        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? HasDeckFeet = null);
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? HasDeckFeet = null,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] JsonElement WrappedSchemaVersion = default);
 
     private readonly record struct BaseHeader(int? SchemaVersion, int? EnvironmentSchema = null);
 
@@ -217,6 +219,19 @@ public sealed class VoyageStorage
 
     private static Envelope Wrap(VoyageSnapshot snapshot)
     {
+        var envelope = WrapBeforeHillWeatherStrength(snapshot);
+        if (snapshot.Environment.OceanHills?.WeatherStrength == null) return envelope;
+        int wrapped = envelope.SchemaVersion ??
+            throw new InvalidOperationException("A voyage with hill weather strength requires a wrapped snapshot schema.");
+        return envelope with
+        {
+            SchemaVersion = HillWeatherStrengthSchemaVersion,
+            WrappedSchemaVersion = JsonSerializer.SerializeToElement(wrapped),
+        };
+    }
+
+    private static Envelope WrapBeforeHillWeatherStrength(VoyageSnapshot snapshot)
+    {
         var header = DescribeBase(snapshot);
         var envelope = WrapBase(snapshot, header);
         if (snapshot.Boat.Propulsion == null) return envelope;
@@ -305,7 +320,7 @@ public sealed class VoyageStorage
     }
 
     private static bool PotentialOffshoreSchema(int? schema) =>
-        schema is PropulsionSchemaVersion or OffshoreSchemaVersion or InvestigationSchemaVersion;
+        schema is HillWeatherStrengthSchemaVersion or PropulsionSchemaVersion or OffshoreSchemaVersion or InvestigationSchemaVersion;
 
     private static ReadOnlySpan<byte> WithoutPreamble(ReadOnlySpan<byte> bytes) =>
         bytes.StartsWith(Encoding.UTF8.Preamble) ? bytes[Encoding.UTF8.Preamble.Length..] : bytes;
@@ -319,15 +334,31 @@ public sealed class VoyageStorage
             (CloudWallSchemaVersion or CloudWallFormationSchemaVersion or OceanHillSchemaVersion or OceanHillFormationSchemaVersion
                 or HullMotionSchemaVersion or HillSwellSchemaVersion or HillSwellHullMotionSchemaVersion
                 or BuoyMooringSchemaVersion or InvestigationSchemaVersion or DeckSchemaVersion
-                or BoatEquipmentSchemaVersion or OffshoreSchemaVersion or PropulsionSchemaVersion))
+                or BoatEquipmentSchemaVersion or OffshoreSchemaVersion or PropulsionSchemaVersion or HillWeatherStrengthSchemaVersion))
             return Result(source, VoyageLoadStatus.UnsupportedVersion, schema, "Unsupported snapshot schema.");
         if (envelope.Snapshot == null)
             throw new InvalidDataException("The voyage snapshot body is missing.");
         if (oversized && (envelope.Snapshot.Offshore == null || !PotentialOffshoreSchema(envelope.SchemaVersion)))
             return OversizedCandidate(source, version);
         VoyageSnapshotValidation.ValidateStructure(envelope.Snapshot);
-        ValidateStateHeader(envelope);
+        ValidateStateHeader(UnwrapHillWeatherStrength(envelope));
         return PrepareCandidate(source, envelope);
+    }
+
+    private static Envelope UnwrapHillWeatherStrength(Envelope envelope)
+    {
+        var wrapped = envelope.WrappedSchemaVersion;
+        bool hasStrength = envelope.Snapshot.Environment.OceanHills?.WeatherStrength != null;
+        if (envelope.SchemaVersion != HillWeatherStrengthSchemaVersion)
+        {
+            if (hasStrength || wrapped.ValueKind != JsonValueKind.Undefined)
+                throw new InvalidDataException("Hill weather strength and the wrapped header require the hill weather strength schema.");
+            return envelope;
+        }
+        if (!hasStrength || envelope.Version != WriteVersion || wrapped.ValueKind != JsonValueKind.Number ||
+            !wrapped.TryGetInt32(out int schema) || schema != WrapBeforeHillWeatherStrength(envelope.Snapshot).SchemaVersion)
+            throw new InvalidDataException("The hill weather strength snapshot requires the current coast revision, strength and matching wrapped schema.");
+        return envelope with { SchemaVersion = schema };
     }
 
     private static void ValidateStateHeader(Envelope envelope)
@@ -520,14 +551,15 @@ public sealed class VoyageStorage
             if (!reader.Read()) return false;
             if (legacyKey || schemaKey)
             {
-                int supported = legacyKey ? (int)WriteVersion : PropulsionSchemaVersion;
+                int supported = legacyKey ? (int)WriteVersion : HillWeatherStrengthSchemaVersion;
                 if (IsNewerVersion(ref reader, supported, out var number))
                 {
                     version = number;
                     return true;
                 }
                 if (legacyKey && number.HasValue) version = number;
-                if (schemaKey) schema = reader.TryGetInt32(out int parsed) ? parsed : null;
+                if (schemaKey)
+                    schema = reader.TokenType == JsonTokenType.Number && reader.TryGetInt32(out int parsed) ? parsed : null;
             }
             if (!reader.TrySkip()) return false;
         }
