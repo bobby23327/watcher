@@ -5,6 +5,7 @@ const BASALT := "res://world/voyage/legacy_watch/materials/basalt.tres"
 const SEDIMENT := "res://world/voyage/legacy_watch/materials/sediment.tres"
 const KELP := "res://world/voyage/legacy_watch/materials/kelp.tres"
 const PROXY_DETAILS := preload("proxy_details_source.tscn")
+const WOODLAND := preload("woodland.scn")
 const MESH_LODS := preload("legacy_mesh_lods.gd")
 const CLIFF_COLUMNS := preload("legacy_cliff_columns.gd")
 const PLANTS := "res://world/island/materials/fescue.tres"
@@ -13,6 +14,8 @@ const TURF_LOD_BIAS := 0.14
 const KELP_DETAIL_METRES := 34.0
 const KELP_MARGIN_METRES := 4.0
 const SHALLOW_BED_METRES := 0.3
+const PEAT_BANK_DETAIL_METRES := 15.0
+const PEAT_BANK_MARGIN_METRES := 2.0
 
 func _initialize() -> void:
 	var sections := [
@@ -26,6 +29,7 @@ func _initialize() -> void:
 		if not bake(section[0], section[1], section[2], section[3]):
 			quit(1)
 			return
+	bake_meadow_turf()
 	bake_proxy_details()
 	quit()
 
@@ -48,6 +52,54 @@ func bake_proxy_details() -> void:
 	assert(err == OK, "Cannot save LEGACY proxy details: " + error_string(err))
 	print("Proxy details: ", mesh.get_surface_count(), " material surfaces")
 	source.free()
+
+
+func bake_meadow_turf() -> void:
+	var woodland := WOODLAND.instantiate()
+	var turf := woodland.get_node("MeadowTurf") as MeshInstance3D
+	var source := turf.mesh as ArrayMesh
+	var material := turf.material_override as ShaderMaterial
+	assert(source != null and material != null, "The LEGACY meadow archive needs its turf geometry and finish.")
+	var arrays := source.surface_get_arrays(0)
+	var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+	var raw := RenderingServer.mesh_get_surface(source.get_rid(), 0)
+	var turf_indices := separate_meadow_banks(indices, arrays[Mesh.ARRAY_TEX_UV2])
+	var parts := partition(vertices, turf_indices[1], source.get_aabb(), Vector2i(4, 3))
+	var sections := Node3D.new()
+	sections.name = "MeadowTurf"
+	var caps := section_mesh(raw, vertices, turf_indices[0])
+	add_meadow_section(sections, "Caps", caps, material, 0.0)
+	for i in parts.size():
+		if parts[i].is_empty():
+			continue
+		var mesh := section_mesh(raw, vertices, parts[i])
+		add_meadow_section(sections, "Banks%d" % i, mesh, material, PEAT_BANK_DETAIL_METRES)
+	save_sections("meshes/meadow_turf", sections)
+	sections.free()
+	woodland.free()
+
+
+func separate_meadow_banks(indices: PackedInt32Array, surface: PackedVector2Array) -> Array[PackedInt32Array]:
+	var tops := PackedInt32Array()
+	var banks := PackedInt32Array()
+	for i in range(0, indices.size(), 3):
+		# TurfMesh stores 1 on the grass tops and lower weights on the buried peat banks.
+		if minf(surface[indices[i]].x, minf(surface[indices[i + 1]].x, surface[indices[i + 2]].x)) >= 0.999:
+			tops.append_array(indices.slice(i, i + 3))
+		else:
+			banks.append_array(indices.slice(i, i + 3))
+	assert(not tops.is_empty() and not banks.is_empty())
+	return [tops, banks]
+
+
+func add_meadow_section(sections: Node3D, label: String, mesh: ArrayMesh,
+		material: ShaderMaterial, distance: float) -> void:
+	var node := create_section(label, mesh, material, 1.0)
+	node.visibility_range_end = distance
+	node.visibility_range_end_margin = PEAT_BANK_MARGIN_METRES if distance > 0.0 else 0.0
+	sections.add_child(node)
+	node.owner = sections
 
 func bake(name: String, material_path: String, grid: Vector2i, lod_bias: float) -> bool:
 	var source := load(TERRAIN + name + ".res") as ArrayMesh

@@ -10,6 +10,7 @@ const COLUMN_INDICES := WALL_INDICES + CAP_INDICES
 const FOOT_Y_METRES := -4.0
 const CROWN_RADIUS_SCALE := 0.92
 const JOINT_MARGIN_METRES := 0.28
+const SHADOW_RISER_METRES := 0.6
 const OUTLINE_QUANTIZATION_METRES := 0.02
 
 var _vertices: PackedVector3Array
@@ -46,11 +47,13 @@ func exterior_indices() -> PackedInt32Array:
 func shadow_mesh() -> ArrayMesh:
 	var faces := PackedVector3Array()
 	for column in _column_count:
+		var crown := shadow_crown(column)
+		var peak := _vertices[_indices[column * COLUMN_INDICES + WALL_INDICES]]
 		for side in SIDES:
-			append_shadow_wall(faces, column, side)
-		var crown := column * COLUMN_INDICES + WALL_INDICES
-		append_faces(faces, crown, crown + CAP_INDICES)
-	append_faces(faces, _column_count * COLUMN_INDICES, _indices.size())
+			var a := crown[side]
+			var b := crown[(side + 1) % SIDES]
+			faces.append_array(PackedVector3Array([peak, a, b]))
+			append_shadow_wall(faces, column, side, a, b)
 	var shadow := SurfaceTool.new()
 	shadow.begin(Mesh.PRIMITIVE_TRIANGLES)
 	for point in faces:
@@ -81,7 +84,7 @@ func register_outline(column: int) -> void:
 
 
 func buried_below(column: int, side: int) -> float:
-	if _edges[edge_key(column, side)] != 2:
+	if not has_closed_edge(column, side):
 		return -INF
 	var a := outline_key(outline_corner(column, side))
 	var b := outline_key(outline_corner(column, (side + 1) % SIDES))
@@ -100,13 +103,26 @@ func append_exposed_wall(target: PackedInt32Array, column: int, side: int, cutof
 				target.append_array(_indices.slice(face, face + TRIANGLE_INDICES))
 
 
-func append_shadow_wall(target: PackedVector3Array, column: int, side: int) -> void:
+func shadow_crown(column: int) -> PackedVector3Array:
+	# Fill the enclosed seams in the shadow map with the neighboring crowns, keeping the open rim intact.
+	var crown := PackedVector3Array()
+	for side in SIDES:
+		var corner := crown_corner(column, side)
+		if has_closed_edge(column, side) and has_closed_edge(column, (side + SIDES - 1) % SIDES):
+			var outline := outline_corner(column, side)
+			corner.x = outline.x
+			corner.z = outline.z
+		crown.append(corner)
+	return crown
+
+
+func append_shadow_wall(target: PackedVector3Array, column: int, side: int, cap_a: Vector3, cap_b: Vector3) -> void:
+	var cutoff := buried_below(column, side)
+	if maxf(cap_a.y, cap_b.y) - cutoff < SHADOW_RISER_METRES:
+		return
 	var foot := column * COLUMN_INDICES + side * QUAD_INDICES
 	var a := _vertices[_indices[foot]]
 	var b := _vertices[_indices[foot + 4]]
-	var cap_a := crown_corner(column, side)
-	var cap_b := crown_corner(column, (side + 1) % SIDES)
-	var cutoff := buried_below(column, side)
 	a = trim_shadow_foot(a, cap_a, cutoff)
 	b = trim_shadow_foot(b, cap_b, cutoff)
 	target.append_array(PackedVector3Array([a, cap_b, cap_a, a, b, cap_b]))
@@ -117,11 +133,6 @@ func trim_shadow_foot(foot: Vector3, crown: Vector3, cutoff: float) -> Vector3:
 		return foot
 	assert(cutoff < crown.y)
 	return foot.lerp(crown, inverse_lerp(foot.y, crown.y, cutoff))
-
-
-func append_faces(target: PackedVector3Array, begin: int, end: int) -> void:
-	for i in range(begin, end):
-		target.append(_vertices[_indices[i]])
 
 
 func crown_corner(column: int, side: int) -> Vector3:
@@ -136,6 +147,10 @@ func outline_corner(column: int, side: int) -> Vector3:
 
 func edge_key(column: int, side: int) -> Vector2i:
 	return outline_key((outline_corner(column, side) + outline_corner(column, (side + 1) % SIDES)) * 0.5)
+
+
+func has_closed_edge(column: int, side: int) -> bool:
+	return _edges[edge_key(column, side)] == 2
 
 
 func outline_key(point: Vector3) -> Vector2i:
