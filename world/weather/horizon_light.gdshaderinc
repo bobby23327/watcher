@@ -1,6 +1,9 @@
 uniform vec3 solar_direction = vec3(0.0, 0.358, 0.934);
 
 #include "res://world/weather/atmosphere/appearance.gdshaderinc"
+#include "res://world/weather/cloud_wall_lighting.gdshaderinc"
+
+const vec3 TWILIGHT_DIFFUSE_HORIZON = vec3(0.153, 0.191, 0.241);
 
 float sky_daylight() {
 	return smoothstep(-0.18, 0.24, solar_direction.y);
@@ -37,7 +40,16 @@ vec3 twilight_horizon(float facing) {
 	vec3 solar_rim = mix_solar_palette(vec3(0.96, 0.45, 0.31), vec3(1.20, 0.48, 0.19), sunset_weight());
 	float rim_light = smoothstep(-0.16, 0.015, solar_direction.y);
 	solar_rim = mix(vec3(0.47, 0.103, 0.14), solar_rim, rim_light);
-	return mix_solar_palette(vec3(0.153, 0.191, 0.241), solar_rim, facing * facing);
+	return mix_solar_palette(TWILIGHT_DIFFUSE_HORIZON, solar_rim, facing * facing);
+}
+
+vec3 wall_twilight_radiance(vec3 radiance, vec3 point_km, vec3 ray) {
+	if (cloud_wall_front.w <= 0.0) { return radiance; }
+	float solar_glow = twilight() * sunward_horizon(ray);
+	if (solar_glow <= 0.0) { return radiance; }
+	float shadow = 1.0 - wall_projected_beam_transmission(point_km, solar_direction);
+	// Retain the cool diffuse horizon when the direct source of the warm glow is screened.
+	return mix(radiance, min(radiance, TWILIGHT_DIFFUSE_HORIZON), shadow * solar_glow);
 }
 
 vec3 painted_horizon(vec3 ray, float squall, float anomaly) {

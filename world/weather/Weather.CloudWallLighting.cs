@@ -3,8 +3,8 @@ using Godot;
 public partial class Weather
 {
     // Match the local receivers in cloud_wall_lighting.gdshaderinc.
-    private const float WallShelfHeightMeters = 180f;
-    private const float WallGrazingSlope = 0.06f;
+    private const float WallOpaqueCoreTopMeters = 5000f;
+    private const float WallCurtainReachMeters = 26000f;
     private const float WallDiffuseTransmission = 0.20f;
     private const float WallDiffuseFadeMeters = 500f;
     private const float WallDirectionalCarrierFloor = 1f / 1024f;
@@ -35,7 +35,8 @@ public partial class Weather
     {
         if (direction.Y <= 0f) return 1f;
         if (overhead >= 1f) return WallDirectionalCarrierFloor;
-        float path = Mathf.Max(0f, WallShelfHeightMeters - eye.Y) / Mathf.Max(WallGrazingSlope, direction.Y);
+        float climb = Mathf.Max(0f, WallOpaqueCoreTopMeters - eye.Y);
+        float path = direction.Y * WallCurtainReachMeters > climb ? climb / direction.Y : WallCurtainReachMeters;
         float cover = Mathf.Max(overhead, CloudWallCoverAt(eye + direction * path));
         // Standard materials use the observer's light. Registered sea/land materials divide by this carrier.
         return Mathf.Max(WallDirectionalCarrierFloor, 1f - cover);

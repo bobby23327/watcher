@@ -28,7 +28,7 @@ vec3 supercell_radiance(ConvectiveCell cell, vec3 p, vec3 n, vec3 ray, CloudLigh
 
 vec3 paint_cell(ConvectiveCell cell, vec3 p, vec3 ray, float distance_km, vec3 scatter) {
 	vec3 n = cell_normal(cell, p);
-	CloudLighting light = cloud_lighting(ray);
+	CloudLighting light = wall_filtered_cloud_lighting(cloud_lighting(ray), cell_world_position(cell, p), ray);
 	if (!cell.compact) {
 		return supercell_radiance(cell, p, n, ray, light, distance_km) + scatter * exp(-0.007 * distance_km);
 	}
@@ -48,14 +48,15 @@ vec3 paint_cell(ConvectiveCell cell, vec3 p, vec3 ray, float distance_km, vec3 s
 }
 
 vec3 shaft_light(ConvectiveCell cell, vec3 p, vec3 ray, float opacity) {
-	CloudLighting light = cloud_lighting(ray);
+	vec3 world = cell_world_position(cell, p);
+	CloudLighting light = wall_filtered_cloud_lighting(cloud_lighting(ray), world, ray);
 	vec2 q = slant_to_core(p - RAIN_CORE_KM, core_tilt(cell)).xz;
 	float streak = textureLod(vapor, q * vec2(0.96, 0.41) + cloud_clock * vec2(0.00035, -0.00017), 0.0).r;
 	float veil = smoothstep(0.17, 0.72, streak) * smoothstep(0.26, 1.0, length(q));
 	float beam = incoming_light(cell, p, cell_frame(cell, light.source));
 	float through = (0.22 + 0.35 * veil + 0.43 * (1.0 - opacity)) * (0.38 + 0.62 * rain_forward_lobe(ray, light.source));
 	return light.ambient * (0.63 + 0.30 * veil) + 0.12 * light.haze + light.direct * (0.10 + through) * sqrt(beam)
-			+ world_discharge_scatter(cell_world_position(cell, p), ray) * 0.43;
+			+ world_discharge_scatter(world, ray) * 0.43;
 }
 
 // Every volume supplies a moment depth. Integrate the ordinary deck only in the gaps

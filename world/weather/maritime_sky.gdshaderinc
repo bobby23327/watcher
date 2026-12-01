@@ -27,7 +27,6 @@ const float NEAR_DECK_JITTER_GAIN = 0.32;
 const float FAR_DECK_JITTER_GAIN = 0.12;
 
 #include "res://world/weather/maritime_cloud_density.gdshaderinc"
-#include "res://world/weather/cloud_wall_lighting.gdshaderinc"
 #include "res://world/weather/atmosphere/maritime_far_sea.gdshaderinc"
 #include "res://world/weather/atmosphere/maritime_visibility.gdshaderinc"
 
@@ -151,6 +150,12 @@ CloudLighting cloud_lighting(vec3 ray) {
 	return CloudLighting(source, direct, ambient, haze, cloud_phase_octaves(clamp(dot(ray, source), -1.0, 1.0)));
 }
 
+CloudLighting wall_filtered_cloud_lighting(CloudLighting light, vec3 point_km, vec3 ray) {
+	light.direct *= wall_projected_beam_transmission(point_km, light.source);
+	light.haze = wall_twilight_radiance(light.haze, point_km, ray);
+	return light;
+}
+
 struct CloudBand {
 	vec2 distances;
 	vec2 step_limits;
@@ -182,7 +187,8 @@ vec4 cloud_sample_light(vec3 p, vec3 world_km, vec3 view_ray, float distance_km,
 	const float entrained_beam = 0.065;
 	const vec3 entrained_fill = vec3(0.48, 0.62, 0.78);
 	density *= mix(1.0, entrained_density, entrained);
-	vec3 beam = light.direct * mix(1.0, entrained_beam, entrained);
+	float projected_beam = wall_projected_beam_transmission(world_km, light.source);
+	vec3 beam = light.direct * (projected_beam * mix(1.0, entrained_beam, entrained));
 	vec3 ambient = light.ambient * mix(vec3(1.0), entrained_fill, entrained);
 	vec3 lit = scatter_cloud(p, light.source, drift, density, vec2(shape_lod, erosion_lod), beam, ambient, light.phase) * daylight;
 	lit += world_discharge_scatter(world_km, view_ray);
@@ -243,11 +249,13 @@ vec4 integrate_clouds(vec3 eye_km, vec3 ray, CloudBand band, float offset, Cloud
 	bool physical = physical_atmosphere();
 	float mist = physical || maritime_visibility_profile.w > 0.0 ? 1.0 : marine_haze_visibility(eye_km, ray, band.distances.x);
 	float daylight = cloud_wall_daylight(eye_km.xz + ray.xz * band.distances.x);
+	light.haze = wall_twilight_radiance(light.haze, eye_km, ray);
 	if (mist <= 0.0) { return vec4(light.haze * daylight, 1.0); }
 	vec4 layer = march_cloud_band(eye_km, ray, band, offset, light);
 	if (physical) {
 		vec4 air = aerial_perspective(ray, band.distances.x);
-		layer.rgb = layer.rgb * air.a + air.rgb * (layer.a * daylight);
+		vec3 haze = wall_twilight_radiance(air.rgb, eye_km, ray);
+		layer.rgb = layer.rgb * air.a + haze * (layer.a * daylight);
 	} else {
 		layer.rgb = mix(light.haze * (layer.a * daylight), layer.rgb, mist);
 	}
@@ -343,12 +351,15 @@ vec4 storm_curtain(vec3 eye_km, vec3 ray, float limit_km) {
 	float rain = near_rain + far_rain;
 	float opacity = squall * rain * smoothstep(0.0, 0.016, ray.y);
 	if (opacity <= 0.0) { return vec4(0.0); }
+	float front = near_rain > 0.001 ? 10.0 : 23.0;
+	vec3 point_km = eye_km + ray * front;
 	vec3 color = horizon_light(ray, squall, anomaly) * vec3(0.54, 0.62, 0.70);
 	const vec3 silver = vec3(1.0, 0.9, 0.77);
-	color += silver * atmosphere_rain_directionality * rain_forward_lobe(ray, solar_direction) * squall_daylight(squall);
-	float front = near_rain > 0.001 ? 10.0 : 23.0;
+	float sun = wall_projected_beam_transmission(point_km, solar_direction);
+	color += silver * (sun * atmosphere_rain_directionality * rain_forward_lobe(ray, solar_direction) * squall_daylight(squall));
+	color = wall_twilight_radiance(weather_air_path(color, ray, front), eye_km, ray);
 	record_cloud_depth(front, opacity, 0.0);
-	vec4 layer = vec4(weather_air_path(color, ray, front) * (opacity * cloud_wall_daylight(eye_km.xz + ray.xz * front)), opacity);
+	vec4 layer = vec4(color * (opacity * cloud_wall_daylight(point_km.xz)), opacity);
 	return maritime_fog_layer(layer, eye_km, ray, front);
 }
 
@@ -387,7 +398,7 @@ float moon_phase_mask(vec3 ray, vec3 direction) {
 	return mix(0.018, 1.0, lit);
 }
 
-vec3 celestial_light(vec3 ray, vec3 sun_color, float disks) {
+vec3 celestial_light(vec3 eye_km, vec3 ray, vec3 sun_color, float disks) {
 	float sun_angle = apparent_sun_angle(ray, SUN_RADIUS_RAD);
 	vec3 to_moon = moon_direction();
 	float moon_angle = length(ray - to_moon);
@@ -402,13 +413,13 @@ vec3 celestial_light(vec3 ray, vec3 sun_color, float disks) {
 	if (moon_disc > 0.0) { moon_disc *= moon_phase_mask(ray, to_moon); }
 	vec3 moonlight = vec3(0.70, 0.82, 1.0) * (1.1 * moon_disc
 			+ 0.048 * moon_halo * exp(-moon_angle * 11.0));
-	return sunlight + above_sea * moonlight;
+	return (sunlight + above_sea * moonlight) * wall_projected_beam_transmission(eye_km, ray);
 }
 
 vec3 clear_sky(vec3 eye_km, vec3 ray, float disks) {
 	float day = sky_daylight();
 	vec3 sun_color = solar_tint();
-	vec3 air = maritime_atmosphere(ray, squall, anomaly) + celestial_light(ray, sun_color, disks);
+	vec3 air = maritime_atmosphere(ray, squall, anomaly) + celestial_light(eye_km, ray, sun_color, disks);
 	float darkness = 1.0 - smoothstep(-0.28, -0.095, solar_direction.y);
 	if (darkness * disks > 0.0) {
 		air += vec3(0.53, 0.65, 0.82) * night_stars(ray) * darkness * smoothstep(0.07, 0.40, ray.y);
@@ -421,7 +432,7 @@ vec3 clear_sky(vec3 eye_km, vec3 ray, float disks) {
 		float mist = marine_haze_visibility(eye_km, ray, CLOUD_RANGE_KM);
 		backdrop = mix(horizon_light(ray, squall, anomaly), backdrop, mist);
 	}
-	return wall_background_air(eye_km, ray, backdrop);
+	return wall_twilight_radiance(wall_background_air(eye_km, ray, backdrop), eye_km, ray);
 }
 
 vec4 sky_cloud_layers(vec3 eye_km, vec3 ray, vec2 pixel, float limit_km, bool sky_visible) {

@@ -172,7 +172,7 @@ vec3 lip_reflection(vec3 coast, vec3 reflected, vec3 eye, float roughness, float
 	float open_sector;
 	vec3 atlas_ray = wall_reflection_ray(reflected, lip_world, eye, open_sector);
 	float horizon = wall_horizon_transmission(lip_world, reflected, skylight);
-	vec3 sky = local_reflected_sky(reflected, atlas_ray, roughness, vec2(squall, 0.0), horizon, open_sector)
+	vec3 sky = local_reflected_sky(lip_world * 0.001, reflected, atlas_ray, roughness, vec2(squall, 0.0), horizon, open_sector)
 			* smoothstep(-0.18, 0.22, reflected.y);
 	return sky * sea_sky_geometry_visibility(coast, reflected, roughness);
 }
