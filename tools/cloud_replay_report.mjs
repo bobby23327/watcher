@@ -357,8 +357,23 @@ function checkRainStability(report, failures) {
     reportStabilityCheck('RainNear-opaque-max', residual, occludedRainLimit, residual <= occludedRainLimit, failures);
 }
 
+function checkViewportStability(report, failures) {
+    const viewports = [
+        ['ViewportOriginal', width, height], ['ViewportOdd', 641, 361], ['ViewportNarrowWidth', 4, 361],
+        ['ViewportNarrowHeight', 641, 4], ['ViewportRestored', width, height],
+    ];
+    for (const [label, expectedWidth, expectedHeight] of viewports) {
+        const [lit] = stabilityRows(report, label + 'Flash', 1);
+        reportStabilityCheck(label + '-flash-visible', lit.Reference.Mad, visibleSignalMinimum, lit.Reference.Mad >= visibleSignalMinimum, failures);
+        const frames = stabilityRows(report, label, 5);
+        requireStabilitySize([lit, ...frames], expectedWidth, expectedHeight);
+        checkFrozenLuminance(frames, label, failures, 'Reference', viewportPeakLimit);
+    }
+}
+
 function checkStability(directory, failures) {
     const report = readJson(directory, 'stability');
+    requireStabilitySize(report.samples.filter(row => !row.Case.startsWith('Viewport')), width, height);
     console.log('stability_check,value,limit,pass');
     for (const label of ['FrozenNoFlash', 'FrozenPrimaryFlash', 'FrozenSecondaryFlash']) {
         const rows = stabilityRows(report, label, 9, 1);
@@ -375,18 +390,7 @@ function checkStability(directory, failures) {
     }
     checkMotionStability(report, failures);
     checkRainStability(report, failures);
-    const viewports = [
-        ['ViewportOriginal', width, height], ['ViewportOdd', 641, 361], ['ViewportNarrowWidth', 4, 361],
-        ['ViewportNarrowHeight', 641, 4], ['ViewportRestored', width, height],
-    ];
-    requireStabilitySize(report.samples.filter(row => !row.Case.startsWith('Viewport')), width, height);
-    for (const [label, expectedWidth, expectedHeight] of viewports) {
-        const [lit] = stabilityRows(report, label + 'Flash', 1);
-        reportStabilityCheck(label + '-flash-visible', lit.Reference.Mad, visibleSignalMinimum, lit.Reference.Mad >= visibleSignalMinimum, failures);
-        const frames = stabilityRows(report, label, 5);
-        requireStabilitySize([lit, ...frames], expectedWidth, expectedHeight);
-        checkFrozenLuminance(frames, label, failures, 'Reference', viewportPeakLimit);
-    }
+    checkViewportStability(report, failures);
 }
 
 function requireNoFailures(failures) {
