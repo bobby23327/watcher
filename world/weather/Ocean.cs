@@ -11,7 +11,7 @@ public partial class Ocean : MeshInstance3D, IEnvironmentPlayback, IDriftSea, IS
     public const float MinResolvableJacobian = 0.18f;
     public const float MaxNewtonStepM = 6.0f;
     public const float WaterlinePrecisionM = 0.00028f;
-    public const float GridHalfIntervals = 191.5f;
+    public const float GridHalfIntervals = (OceanSurfaceGrid.CoastSubdivisions + 1) * 0.5f;
     private OceanSurfaceGrid _grid;
     internal float UniformGridRadius => _grid.CoreRadius;
     public const float CalmClockRate = 0.1f;
@@ -127,7 +127,8 @@ public partial class Ocean : MeshInstance3D, IEnvironmentPlayback, IDriftSea, IS
             return;
         }
         _water = (ShaderMaterial)MaterialOverride;
-        SetGridShape(GridHalfIntervals, OceanSurfaceGrid.MinimumCellMeters);
+        SetGridShape(new(GridHalfIntervals, OceanSurfaceGrid.MinimumCellMeters,
+            removedIntervals: OceanSurfaceGrid.CoastReferenceHalfIntervals - GridHalfIntervals));
         _surf = GetNode<Surf>("Surf");
         _fronts = GetNode<CrestFronts>("CrestFronts");
         _foam = GetNode<FoamTransport>("FoamTransport");
@@ -288,8 +289,9 @@ public partial class Ocean : MeshInstance3D, IEnvironmentPlayback, IDriftSea, IS
         _rockWaterlines?.Bind(shelf);
         shelf.SetShaderParameter("coast_from_world", GlobalTransform.AffineInverse());
         _foam.BindBeach(shelf);
+        BindGridShape(shelf);
         foreach (string name in new[] { "breakup", "wind_sea_detail", "orbital_steepness", "offshore_rise_m", "ocean_wind",
-            "ripple_headings", "ripple_blend", "rock_lap_activity", "voyage_grid_center", "swell_grid_half_intervals", "swell_grid_cell_m", "swell_grid_hill_rings" })
+            "ripple_headings", "ripple_blend", "rock_lap_activity", "voyage_grid_center" })
             shelf.SetShaderParameter(name, _water.GetShaderParameter(name));
         shelf.SetShaderParameter(SurfaceUniform.ShelfSky, _water.GetShaderParameter(SurfaceUniform.SkyFill));
         _oceanFft.BindTo(shelf);

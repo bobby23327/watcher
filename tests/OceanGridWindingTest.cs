@@ -70,7 +70,8 @@ public partial class OceanGridWindingTest : AsyncSceneTest
         for (int step = 0; step < 40; step++) _sea._Process(0.05);
         _center = _water.GetShaderParameter("voyage_grid_center").AsVector2();
         float intervals = _water.GetShaderParameter("swell_grid_half_intervals").AsSingle();
-        _grid = new OceanSurfaceGrid(intervals, _water.GetShaderParameter("swell_grid_cell_m").AsSingle(), true);
+        float removed = _water.GetShaderParameter("swell_grid_removed_intervals").AsSingle();
+        _grid = new OceanSurfaceGrid(intervals, _water.GetShaderParameter("swell_grid_cell_m").AsSingle(), true, removed);
         for (int i = 0; i < _side; i++)
         {
             float uv = i / intervals - 1f;

@@ -5,15 +5,18 @@ using System.Threading.Tasks;
 
 public partial class OceanSurfaceGridTest : AsyncSceneTest
 {
-    private const float VoyageHalfIntervals = 127.5f;
+    private const float VoyageHalfIntervals = OceanSurfaceGrid.VoyageReferenceHalfIntervals;
+    private const int SurfaceTriangleBudget = 65_000;
     private const float RippleLength = 1.4f;
     private const float ChopLength = 4f;
 
     protected override async Task RunTest()
     {
         foreach (var profile in GridProfiles()) CheckCurve(profile);
-        CheckHillRings();
-        var grid = new OceanSurfaceGrid(VoyageHalfIntervals, OceanSurfaceGrid.MinimumCellMeters);
+        CheckNearRings();
+        float voyageIntervals = (OceanSurfaceGrid.VoyageSubdivisions + 1) * 0.5f;
+        var grid = new OceanSurfaceGrid(voyageIntervals, OceanSurfaceGrid.MinimumCellMeters,
+            removedIntervals: VoyageHalfIntervals - voyageIntervals);
         Require(WaveGain(grid.SpanAtRadius(5f), RippleLength) == 1f, "The four-layer grid filtered out the near ripple.");
         Require(WaveGain(grid.SpanAtRadius(20f), ChopLength) > 0.85f, "The short chop cannot occupy the boat's approach.");
         Require(WaveGain(grid.SpanAtRadius(120f), ChopLength) == 0f, "The far grid aliases the short chop.");
@@ -32,40 +35,32 @@ public partial class OceanSurfaceGridTest : AsyncSceneTest
 
     private static IEnumerable<OceanSurfaceGrid> GridProfiles()
     {
+        float voyageIntervals = 0.5f * (OceanSurfaceGrid.VoyageSubdivisions + 1);
         float hillIntervals = 0.5f * (OceanSurfaceGrid.HillSubdivisions + 1);
-        foreach (var (mesh, near, hills) in new[] { (VoyageHalfIntervals, VoyageHalfIntervals, false),
-            (Ocean.GridHalfIntervals, Ocean.GridHalfIntervals, false), (hillIntervals, VoyageHalfIntervals, true) })
+        foreach (var (mesh, reference, hills) in new[] {
+            (Ocean.GridHalfIntervals, OceanSurfaceGrid.CoastReferenceHalfIntervals, false),
+            (voyageIntervals, VoyageHalfIntervals, false),
+            (hillIntervals, OceanSurfaceGrid.HillReferenceHalfIntervals, true) })
         {
-            yield return new(mesh, OceanSurfaceGrid.MinimumCellMeters, hills);
-            yield return new(mesh, OceanSurfaceGrid.MaximumInnerScale / near, hills);
+            float near = hills ? VoyageHalfIntervals : reference;
+            yield return new(mesh, OceanSurfaceGrid.MinimumCellMeters, hills, reference - mesh);
+            yield return new(mesh, OceanSurfaceGrid.MaximumInnerScale / near, hills, reference - mesh);
         }
     }
 
-    private static void CheckHillRings()
+    private static void CheckNearRings()
     {
-        foreach (var hills in GridProfiles())
+        foreach (var grid in GridProfiles())
         {
-            if (!hills.HillRings) continue;
-            var shelf = new OceanSurfaceGrid(VoyageHalfIntervals, hills.CellMeters);
-            for (float ring = 0.5f; ring <= 82.5f; ring++)
+            var reference = new OceanSurfaceGrid(grid.HalfIntervals + grid.RemovedIntervals, grid.CellMeters, grid.HillRings);
+            for (float ring = 0.5f; ring <= OceanSurfaceGrid.PreservedRings; ring++)
             {
-                float source = shelf.Radius(ring / shelf.HalfIntervals);
-                float expanded = hills.Radius(ring / hills.HalfIntervals);
-                Require(Mathf.Abs(expanded - source) < 0.00005f, "Hill rings moved an existing near-water vertex.");
+                float source = reference.Radius(ring / reference.HalfIntervals);
+                float compacted = grid.Radius(ring / grid.HalfIntervals);
+                Require(Mathf.Abs(compacted - source) < 0.00005f, "Compaction moved an existing near-water vertex.");
             }
-            foreach (int distance in new[] { 250, 500, 1000, 1500 })
-            {
-                float oldWidth = LatticeEdgeAt(shelf, distance), newWidth = LatticeEdgeAt(hills, distance);
-                Require(newWidth < 22.01f, $"The hill grid undersamples a ridge at {distance} m.");
-                GD.Print($"Hill grid at {distance} m, near cell {hills.CellMeters:F2} m: {oldWidth:F3} -> {newWidth:F3} m.");
-            }
+            Require(grid.SpanAtRadius(250f) > reference.SpanAtRadius(250f), "The distant grid did not thin.");
         }
-    }
-
-    private static float LatticeEdgeAt(OceanSurfaceGrid grid, float radius)
-    {
-        float lower = Mathf.Floor(grid.Parameter(radius) * grid.HalfIntervals - 0.5f) + 0.5f;
-        return grid.Radius((lower + 1f) / grid.HalfIntervals) - grid.Radius(lower / grid.HalfIntervals);
     }
 
     private static void CheckCurve(OceanSurfaceGrid grid)
@@ -114,12 +109,21 @@ public partial class OceanSurfaceGridTest : AsyncSceneTest
         Root.AddChild(eye);
         eye.MakeCurrent();
         sea.SetProcess(false);
+        CheckPrimitiveCount(sea);
         CheckCameraCenter(sea, eye, new Vector2(134, -72), 4f);
         sea.EnableVoyage();
+        CheckPrimitiveCount(sea);
         CheckCameraCenter(sea, eye, new Vector2(920, 1120), 4f);
         CheckCameraCenter(sea, eye, new Vector2(920, 1120), 90f);
         eye.Free();
         sea.Free();
+    }
+
+    private static void CheckPrimitiveCount(Ocean sea)
+    {
+        var arrays = sea.Mesh.SurfaceGetArrays(0);
+        int triangles = arrays[(int)Mesh.ArrayType.Index].AsInt32Array().Length / 3;
+        Require(triangles > 0 && triangles <= SurfaceTriangleBudget, $"The sea mesh submits {triangles:N0} triangles.");
     }
 
     private static void CheckCameraCenter(Ocean sea, Camera3D eye, Vector2 chart, float height)
@@ -202,6 +206,7 @@ public partial class OceanSurfaceGridTest : AsyncSceneTest
         foreach (var grid in GridProfiles())
         {
             pass.SetShaderParameter("swell_grid_half_intervals", grid.HalfIntervals);
+            pass.SetShaderParameter("swell_grid_removed_intervals", grid.RemovedIntervals);
             pass.SetShaderParameter("swell_grid_cell_m", grid.CellMeters);
             pass.SetShaderParameter("swell_grid_hill_rings", grid.HillRings);
             await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);

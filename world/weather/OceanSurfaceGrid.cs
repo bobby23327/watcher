@@ -6,8 +6,10 @@ internal readonly struct OceanSurfaceGrid
     internal const float MinimumCellMeters = 0.22f;
     internal const float MaximumInnerScale = 112f;
     internal const float ExtentMeters = 8234f;
-    internal const int VoyageSubdivisions = 254, HillSubdivisions = 334;
-    internal const float VoyageHalfIntervals = (VoyageSubdivisions + 1) * 0.5f;
+    internal const int CoastSubdivisions = 176, VoyageSubdivisions = 168, HillSubdivisions = 176;
+    internal const float CoastReferenceHalfIntervals = 191.5f, VoyageReferenceHalfIntervals = 127.5f,
+        HillReferenceHalfIntervals = 167.5f;
+    internal const float PreservedRings = 54.5f;
     private const float CoreEnd = 0.25f, ShelfStart = 0.65f, HorizonStart = 0.76f;
     private const float ShelfSlope = 240f;
     private const float HillRampIntervals = 16f, HillHorizonIntervals = 9f, HillCellMeters = 22f;
@@ -19,26 +21,28 @@ internal readonly struct OceanSurfaceGrid
     private readonly float _coreEnd, _shelfStart, _hillStart, _horizonStart;
     private readonly float _shelfStep, _hillStep, _nearGrowth, _hillGrowth;
     private readonly float _shelfRadius, _hillRadius, _horizonRadius, _tailCurve;
+    private readonly float _referenceHalfIntervals, _ringExpansion, _preservedRadius;
     internal float HalfIntervals { get; }
     internal float CellMeters { get; }
     internal bool HillRings { get; }
+    internal float RemovedIntervals => _referenceHalfIntervals - HalfIntervals;
+    internal float NearReferenceHalfIntervals => HillRings ? VoyageReferenceHalfIntervals : _referenceHalfIntervals;
     internal float CoreRadius => CellMeters * _coreEnd;
 
-    internal OceanSurfaceGrid(float halfIntervals, float cellMeters, bool hillRings = false)
+    internal OceanSurfaceGrid(float halfIntervals, float cellMeters, bool hillRings = false, float removedIntervals = 0f)
     {
-        float nearIntervals = hillRings ? VoyageHalfIntervals : halfIntervals;
-        if (hillRings && halfIntervals != (HillSubdivisions + 1) * 0.5f)
-            throw new ArgumentOutOfRangeException(nameof(halfIntervals), "The hill rings need the voyage hill mesh.");
-        if (!(nearIntervals > 0f && cellMeters > 0f && cellMeters * nearIntervals <= MaximumInnerScale + 0.001f))
+        _referenceHalfIntervals = CheckReferenceHalfIntervals(halfIntervals, hillRings, removedIntervals);
+        float nearIntervals = hillRings ? VoyageReferenceHalfIntervals : _referenceHalfIntervals;
+        if (!(cellMeters > 0f && cellMeters * nearIntervals <= MaximumInnerScale + 0.001f))
             throw new ArgumentOutOfRangeException(nameof(cellMeters), "The near-water spacing must fit the shore grid.");
         HalfIntervals = halfIntervals;
         CellMeters = cellMeters;
         HillRings = hillRings;
         _coreEnd = nearIntervals * CoreEnd;
         _shelfStart = nearIntervals * ShelfStart;
-        // Extra rings begin beyond the shoreline shelf, preserving every inner cell under the boat.
+        // The hill profile starts from the same shoreline shelf as the plain voyage profile.
         _hillStart = _shelfStart + (hillRings ? HillRampIntervals : 0f);
-        _horizonStart = hillRings ? halfIntervals - HillHorizonIntervals : halfIntervals * HorizonStart;
+        _horizonStart = hillRings ? _referenceHalfIntervals - HillHorizonIntervals : _referenceHalfIntervals * HorizonStart;
         _shelfStep = ShelfSlope / nearIntervals;
         _hillStep = hillRings ? HillCellMeters : _shelfStep;
         _nearGrowth = (_shelfStep - cellMeters) / (_shelfStart - _coreEnd);
@@ -47,8 +51,23 @@ internal readonly struct OceanSurfaceGrid
         _shelfRadius = CoreRadius + 0.5f * (cellMeters + _shelfStep) * (_shelfStart - _coreEnd);
         _hillRadius = _shelfRadius + (hillRings ? (_hillStep - _shelfStep) / _hillGrowth : 0f);
         _horizonRadius = _hillRadius + _hillStep * (_horizonStart - _hillStart);
-        float tail = halfIntervals - _horizonStart;
+        float tail = _referenceHalfIntervals - _horizonStart;
         _tailCurve = (1f - Mathf.Sqrt(_hillStep * tail / (ExtentMeters - _horizonRadius))) / tail;
+        float compactedTail = halfIntervals - PreservedRings;
+        _ringExpansion = removedIntervals > 0f ? removedIntervals / (compactedTail * compactedTail) : 0f;
+        _preservedRadius = ReferenceRadius(PreservedRings);
+    }
+
+    private static float CheckReferenceHalfIntervals(float halfIntervals, bool hillRings, float removedIntervals)
+    {
+        if (!float.IsFinite(removedIntervals) || removedIntervals < 0f)
+            throw new ArgumentOutOfRangeException(nameof(removedIntervals));
+        if (!(halfIntervals > 0f && (removedIntervals == 0f || halfIntervals > PreservedRings)))
+            throw new ArgumentOutOfRangeException(nameof(halfIntervals), "The compacted mesh must contain the preserved near-water rings.");
+        float reference = halfIntervals + removedIntervals;
+        if (hillRings && reference != HillReferenceHalfIntervals)
+            throw new ArgumentOutOfRangeException(nameof(halfIntervals), "The hill rings need the voyage hill profile.");
+        return reference;
     }
 
     internal static float ProjectedCellMeters(Camera3D camera, float heightAboveWater, float halfIntervals)
@@ -66,6 +85,14 @@ internal readonly struct OceanSurfaceGrid
     {
         if (u >= 1f) return ExtentMeters;
         float ring = u * HalfIntervals;
+        float extra = Mathf.Max(0f, ring - PreservedRings);
+        // The quadratic remap preserves positions and spacing at the transition out of the near grid.
+        return ReferenceRadius(ring + _ringExpansion * extra * extra);
+    }
+
+    private float ReferenceRadius(float ring)
+    {
+        if (ring >= _referenceHalfIntervals) return ExtentMeters;
         if (ring <= _coreEnd) return CellMeters * ring;
         if (ring < _shelfStart) return CoreRadius + RampDistance(ring - _coreEnd, CellMeters, _nearGrowth);
         if (ring < _hillStart) return _shelfRadius + _shelfStep * (Mathf.Exp(_hillGrowth * (ring - _shelfStart)) - 1f) / _hillGrowth;
@@ -74,21 +101,37 @@ internal readonly struct OceanSurfaceGrid
         return _horizonRadius + _hillStep * tail / (scale * scale);
     }
 
-    internal float Parameter(float r) => RingAtRadius(r) / HalfIntervals;
+    internal float Parameter(float r)
+    {
+        float ring = ReferenceRingAtRadius(r);
+        if (_ringExpansion == 0f || ring <= PreservedRings) return ring / HalfIntervals;
+        float extra = ring - PreservedRings;
+        float compacted = 2f * extra / (1f + ExpansionRate(extra));
+        return (PreservedRings + compacted) / HalfIntervals;
+    }
 
-    private float RingAtRadius(float r)
+    private float ReferenceRingAtRadius(float r)
     {
         if (r <= CoreRadius) return r / CellMeters;
         if (r < _shelfRadius) return _coreEnd + RampRing(r - CoreRadius, CellMeters, _nearGrowth);
         if (r < _hillRadius) return _shelfStart + Mathf.Log(HillRampStep(r) / _shelfStep) / _hillGrowth;
         if (r <= _horizonRadius) return _hillStart + (r - _hillRadius) / _hillStep;
-        if (r >= ExtentMeters) return HalfIntervals;
+        if (r >= ExtentMeters) return _referenceHalfIntervals;
         float tail = (r - _horizonRadius) / _hillStep;
         float root = Mathf.Sqrt(1f + 4f * _tailCurve * tail);
         return _horizonStart + 4f * tail / ((1f + root) * (1f + root));
     }
 
     internal float SpanAtRadius(float r)
+    {
+        float span = ReferenceSpanAtRadius(r);
+        if (_ringExpansion == 0f || r <= _preservedRadius) return span;
+        return span * ExpansionRate(ReferenceRingAtRadius(r) - PreservedRings);
+    }
+
+    private float ExpansionRate(float extra) => Mathf.Sqrt(1f + 4f * _ringExpansion * extra);
+
+    private float ReferenceSpanAtRadius(float r)
     {
         if (r <= CoreRadius) return CellMeters;
         if (r < _shelfRadius) return RampStep(r - CoreRadius, CellMeters, _nearGrowth);
@@ -117,9 +160,8 @@ internal readonly struct OceanSurfaceGrid
     {
         float radius = Mathf.Abs(coordinate);
         if (radius <= CoreRadius) return CellMeters;
-        // With outward-growing spacing, the pitch at this vertex bounds the inward edge from above.
-        // Stepping back by it reaches a pitch no greater than either incident edge.
-        return SpanAtRadius(Mathf.Max(0f, radius - SpanAtRadius(radius)));
+        // The source profile is a conservative spacing bound for the compacted mesh.
+        return ReferenceSpanAtRadius(Mathf.Max(0f, radius - ReferenceSpanAtRadius(radius)));
     }
 
     private float HillRampStep(float radius) => _shelfStep + _hillGrowth * (radius - _shelfRadius);

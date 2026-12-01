@@ -67,7 +67,7 @@ public partial class Spindrift : GpuParticles3D, IEnvironmentPlayback
     [
         "wave_clock", "coastal_grid", "coast_from_world", "u_CoastBounds", "u_TideLevel", "u_WaveEnvelope",
         "squall", "shore_backwash_grid", "shore_backwash_blend",
-        "voyage_grid_center", "swell_grid_half_intervals", "swell_grid_cell_m", "swell_grid_hill_rings",
+        "voyage_grid_center", "swell_grid_half_intervals", "swell_grid_removed_intervals", "swell_grid_cell_m", "swell_grid_hill_rings",
         "wave_scale",
         "orbital_steepness",
         "shoreline_extent",

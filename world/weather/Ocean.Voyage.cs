@@ -242,9 +242,9 @@ public partial class Ocean
         var cameraPosition = observer.GlobalPosition;
         var eye = ToCoastXZ(Xz(cameraPosition));
         float height = cameraPosition.Y - ObserverSeaLevel(eye);
-        float nearIntervals = _grid.HillRings ? OceanSurfaceGrid.VoyageHalfIntervals : _grid.HalfIntervals;
-        float cell = OceanSurfaceGrid.ProjectedCellMeters(observer, height, nearIntervals);
-        if (_grid.CellMeters != cell) SetGridShape(_grid.HalfIntervals, cell, _grid.HillRings);
+        float cell = OceanSurfaceGrid.ProjectedCellMeters(observer, height, _grid.NearReferenceHalfIntervals);
+        if (_grid.CellMeters != cell)
+            SetGridShape(new(_grid.HalfIntervals, cell, _grid.HillRings, _grid.RemovedIntervals));
         UpdateSurfaceGrid(eye);
         if (!_voyageEnabled) return;
         float margin = _voyageCoastActive ? CoastSuspendMeters : CoastResumeMeters;
@@ -283,21 +283,27 @@ public partial class Ocean
     private void SetVoyageMesh(bool hillRings)
     {
         int divisions = hillRings ? OceanSurfaceGrid.HillSubdivisions : OceanSurfaceGrid.VoyageSubdivisions;
+        float reference = hillRings ? OceanSurfaceGrid.HillReferenceHalfIntervals : OceanSurfaceGrid.VoyageReferenceHalfIntervals;
+        float halfIntervals = (divisions + 1) * 0.5f;
         Mesh = new PlaneMesh { Size = new(2f, 2f), SubdivideWidth = divisions, SubdivideDepth = divisions };
-        SetGridShape((divisions + 1) * 0.5f, _grid.CellMeters, hillRings);
+        SetGridShape(new(halfIntervals, _grid.CellMeters, hillRings, reference - halfIntervals));
     }
 
-    private void SetGridShape(float halfIntervals, float cell, bool hillRings = false)
+    private void SetGridShape(OceanSurfaceGrid grid)
     {
-        _grid = new(halfIntervals, cell, hillRings);
-        _water.SetShaderParameter("swell_grid_half_intervals", halfIntervals);
-        _water.SetShaderParameter("swell_grid_cell_m", cell);
-        _water.SetShaderParameter("swell_grid_hill_rings", hillRings);
-        _shelf?.SetShaderParameter("swell_grid_half_intervals", halfIntervals);
-        _shelf?.SetShaderParameter("swell_grid_cell_m", cell);
-        _shelf?.SetShaderParameter("swell_grid_hill_rings", hillRings);
+        _grid = grid;
+        BindGridShape(_water);
+        if (_shelf != null) BindGridShape(_shelf);
         _playerSurfaceCell = null;
         _shoreQueryVersion++;
+    }
+
+    private void BindGridShape(ShaderMaterial material)
+    {
+        material.SetShaderParameter("swell_grid_half_intervals", _grid.HalfIntervals);
+        material.SetShaderParameter("swell_grid_cell_m", _grid.CellMeters);
+        material.SetShaderParameter("swell_grid_hill_rings", _grid.HillRings);
+        material.SetShaderParameter("swell_grid_removed_intervals", _grid.RemovedIntervals);
     }
 
     private void SetHillCullingBounds(Vector2 displacementBound)

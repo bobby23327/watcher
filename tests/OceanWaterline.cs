@@ -18,7 +18,7 @@ public partial class OceanWaterline : AsyncSceneTest
     [
         "offshore_rise_m",
         ..global::Ocean.HillShaderInputs,
-        "voyage_grid_center", "swell_grid_half_intervals", "swell_grid_cell_m", "swell_grid_hill_rings",
+        "voyage_grid_center", "swell_grid_half_intervals", "swell_grid_removed_intervals", "swell_grid_cell_m", "swell_grid_hill_rings",
         "rock_waterlines", "rock_chart", "rock_slices", "rock_lap_activity",
         "u_CoastBounds", "u_BarrierMap", "u_PitWaveSupport", "u_PoolStateMap", "u_TideLevel", "u_WaveEnvelope",
         "ocean_wind",

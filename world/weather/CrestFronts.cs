@@ -50,7 +50,7 @@ public partial class CrestFronts : MultiMeshInstance3D
     private static readonly StringName[] AnimatedSurfaceInputs =
     [
         ..CrossSea.ShaderInputs, ..SpecialSea.ShaderInputs,
-        "swell_grid_half_intervals", "swell_grid_cell_m", "swell_grid_hill_rings", "voyage_grid_center",
+        "swell_grid_half_intervals", "swell_grid_removed_intervals", "swell_grid_cell_m", "swell_grid_hill_rings", "voyage_grid_center",
         "ocean_wind", "wave_clock", "wave_scale", "squall", "fft_snapshot_timing", "fft_sea_gains", "fft_domain_m", "fft_detail_scale_m", "fft_detail_rms_m", "fft_swell_peak_m",
         "particle_wave_times", "particle_wave_gain", "swell_shelter_blend", "u_TideLevel", "u_WaveEnvelope", "u_TidePoolDebugMode", "shore_backwash_blend"
     ];

@@ -17,7 +17,7 @@ internal sealed class CoastalFoamRadiance : IDisposable
     private static readonly StringName HistoryBlend = "foam_history_blend";
     private static readonly StringName[] FrameInputs =
         ["sea_sky_fill", "sea_scatter_irradiance", "u_TideLevel", "rock_lap_activity",
-            "voyage_grid_center", "swell_grid_half_intervals", "swell_grid_cell_m", "swell_grid_hill_rings"];
+            "voyage_grid_center", "swell_grid_half_intervals", "swell_grid_removed_intervals", "swell_grid_cell_m", "swell_grid_hill_rings"];
     private static readonly StringName WorldFromCoast = "foam_world_from_coast";
     private readonly Dictionary<StringName, Variant> _snapshot = new();
     private readonly HashSet<ShaderMaterial> _materials = new();

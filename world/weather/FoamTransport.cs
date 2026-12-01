@@ -32,7 +32,7 @@ public partial class FoamTransport : Node
     [
         "shoal_radii_m", "eddy_center_m", "current_speeds", "eddy_motion",
         "coastal_grid", "wave_scale", "u_CoastBounds", "u_TideLevel", "u_WaveEnvelope",
-        "orbital_steepness", "swell_grid_half_intervals", "swell_grid_cell_m", "swell_grid_hill_rings", "voyage_grid_center",
+        "orbital_steepness", "swell_grid_half_intervals", "swell_grid_removed_intervals", "swell_grid_cell_m", "swell_grid_hill_rings", "voyage_grid_center",
         "shore_wave_heading",
         "rock_chart", "rock_slices", "rock_lap_activity",
         "shoreline_extent", "shore_backwash_grid", "shore_backwash_blend",

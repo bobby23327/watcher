@@ -104,10 +104,13 @@ public partial class OceanSurfaceGridTest
         Root.AddChild(view);
         using var shader = new Shader { Code = FrustumProbeShader };
         using var probe = new ShaderMaterial { Shader = shader };
-        probe.SetShaderParameter("swell_grid_half_intervals", VoyageHalfIntervals);
+        float intervals = (OceanSurfaceGrid.VoyageSubdivisions + 1) * 0.5f;
+        probe.SetShaderParameter("swell_grid_half_intervals", intervals);
+        probe.SetShaderParameter("swell_grid_removed_intervals", VoyageHalfIntervals - intervals);
         probe.SetShaderParameter("fft_displacement_bound", new Vector3(9, 12, 8));
         probe.SetShaderParameter("orbital_steepness", 1f);
-        var mesh = new PlaneMesh { Size = new(2, 2), SubdivideWidth = 254, SubdivideDepth = 254 };
+        int divisions = OceanSurfaceGrid.VoyageSubdivisions;
+        var mesh = new PlaneMesh { Size = new(2, 2), SubdivideWidth = divisions, SubdivideDepth = divisions };
         view.AddChild(new MeshInstance3D { Mesh = mesh, MaterialOverride = probe, CustomAabb = new(new(-8400, -100, -8400), new(16800, 200, 16800)) });
         var eye = new Camera3D { Fov = 70, Near = 0.1f, Far = 8000f, PhysicsInterpolationMode = Node.PhysicsInterpolationModeEnum.Off };
         view.AddChild(eye);
@@ -127,7 +130,9 @@ public partial class OceanSurfaceGridTest
     private async Task CheckHillClipPoses(SubViewport view, PlaneMesh mesh, Camera3D eye, ShaderMaterial probe)
     {
         mesh.SubdivideWidth = mesh.SubdivideDepth = OceanSurfaceGrid.HillSubdivisions;
-        probe.SetShaderParameter("swell_grid_half_intervals", (mesh.SubdivideWidth + 1) * 0.5f);
+        float intervals = (mesh.SubdivideWidth + 1) * 0.5f;
+        probe.SetShaderParameter("swell_grid_half_intervals", intervals);
+        probe.SetShaderParameter("swell_grid_removed_intervals", OceanSurfaceGrid.HillReferenceHalfIntervals - intervals);
         probe.SetShaderParameter("swell_grid_hill_rings", true);
         probe.SetShaderParameter("hill_displacement_bound", new Vector2(16f, 3f));
         eye.Projection = Camera3D.ProjectionType.Perspective;
@@ -186,6 +191,8 @@ public partial class OceanSurfaceGridTest
     private const string ClipDecisionShader = """
         shader_type canvas_item;
         render_mode unshaded, blend_disabled;
+        #include "res://world/weather/horizon_light.gdshaderinc"
+        #include "res://world/weather/atmosphere/maritime_far_sea.gdshaderinc"
         #include "res://world/weather/ocean_surface.gdshaderinc"
         #include "res://world/weather/ocean_grid_visibility.gdshaderinc"
         uniform mat4 clip_matrix;
@@ -199,6 +206,8 @@ public partial class OceanSurfaceGridTest
     private const string FrustumProbeShader = """
         shader_type spatial;
         render_mode unshaded, cull_disabled, fog_disabled;
+        #include "res://world/weather/horizon_light.gdshaderinc"
+        #include "res://world/weather/atmosphere/maritime_far_sea.gdshaderinc"
         #include "res://world/weather/ocean_surface.gdshaderinc"
         #include "res://world/weather/ocean_grid_visibility.gdshaderinc"
         uniform bool probe_cull = false;

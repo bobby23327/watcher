@@ -15,8 +15,8 @@
 
 [sub_resource type="PlaneMesh" id="OceanGrid"]
 size = Vector2(2,2)
-subdivide_width = 382
-subdivide_depth = 382
+subdivide_width = 176
+subdivide_depth = 176
 
 [node name="Sea" type="MeshInstance3D"]
 script = ExtResource("4")
