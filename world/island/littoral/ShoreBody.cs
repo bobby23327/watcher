@@ -7,6 +7,7 @@ public partial class ShoreBody : RigidBody3D
     [Export] public MaterialKind Kind { get; set; }
     [Export] public FlotationProfile Response { get; set; }
     [Export] public Vector3 HalfSize { get; set; }
+    [Export] public ConvexPolygonShape3D BakedHull { get; set; }
 
     private const float MaxSwashSpeed = 3.8f;
     private float _gravity;
@@ -23,6 +24,7 @@ public partial class ShoreBody : RigidBody3D
             throw new InvalidOperationException($"Invalid shore body dimensions at {Name}.");
         ArgumentNullException.ThrowIfNull(Response);
         Response.Validate();
+        if (BakedHull != null) ShapeOwnerAddShape(CreateShapeOwner(this), BakedHull);
         _gravity = ProjectSettings.GetSetting("physics/3d/default_gravity").AsSingle();
         float volume = 8 * HalfSize.X * HalfSize.Y * HalfSize.Z;
         Mass = Mathf.Max(0.005f, volume * Response.BoxVolumeFraction * 1000f / Response.FullLiftToWeight);

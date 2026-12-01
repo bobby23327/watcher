@@ -15,6 +15,7 @@
 [ext_resource type="PackedScene" path="res://world/quarters/models/DutyBoard.glb" id="m13"]
 [ext_resource type="PackedScene" path="res://world/quarters/models/ShipsClock.glb" id="m14"]
 [ext_resource type="PackedScene" path="res://world/quarters/models/LogbookShelf.glb" id="m15"]
+[ext_resource type="PackedScene" path="res://world/quarters/watch_room_shadows.scn" id="room_shadows"]
 
 [ext_resource type="Script" path="res://world/quarters/ShipsClock.cs" id="clock"]
 
@@ -116,6 +117,8 @@ radius = 0.044
 height = 0.086
 
 [node name="WatchRoom" type="Node3D"]
+
+[node name="RoomShadows" parent="." instance=ExtResource("room_shadows")]
 
 [node name="WallLining" parent="." instance=ExtResource("m1")]
 

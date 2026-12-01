@@ -66,6 +66,8 @@
 
 `PatrolFrameAudit` 将绘制提交到绘制完成的墙钟记作 `render_wall_ms`，用于区别 CPU 场景回调包络与渲染阶段等待。结合 `render_texture_bytes`、`render_buffer_bytes` 检查长帧附近的显存变化。Godot 在绘制完成信号之后刷新内存监控值，分配可能反映在后一个样本。
 
+`nodes`、`draw_calls` 和 `primitives` 对应 F2 浮层的全局计数。`root_visible_primitives`、`root_shadow_primitives` 和各自的绘制调用列用于复核主视口。保留两类计数可判断变化来自可见几何、阴影还是其他视口。
+
 固定南岸暴雨使用 [SouthShorePatrolAudit](../../tests/SouthShorePatrolAudit.gd)。配对脚本加 `-SouthShore` 可采用同一落地眼位和原生 1080p 设置，`-RenderingDriver vulkan` 可选 Vulkan。巡岛夹具阻止窗口焦点改变测试玩家的控制状态，配对时检查实际眼位和时钟。配对脚本的 `-Case fast` 使用真实墙钟，以保留物理追帧压力。[南岸暴雨复核](../tasks/south-shore-storm-followup.md)
 
 Windows 配对采集可用 `-ObserveGpu` 同步记录其他 Godot 进程的 GPU 和 CPU 活动。观察器在游戏启动前就绪，配对工具要求带起止时间的记录覆盖完整采样区间。ABBA 四轮使用相同的回放工况和帧数。`-EnforceBudget` 拒绝采样区间内有重叠活动的轮次。[配对校验](../../tools/compare_patrol_frames.ps1)

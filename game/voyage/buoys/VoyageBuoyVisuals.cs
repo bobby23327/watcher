@@ -56,7 +56,7 @@ internal sealed partial class VoyageBuoyVisuals
             Mathf.LerpAngle(angle.Y, yaw, blend), angle.Z);
     }
 
-    internal void PresentChain(Vector3 anchor, bool detailed) => _chain.MoveToward(anchor, detailed);
+    internal void PresentChain(Vector3 anchor, bool detailed, bool snap) => _chain.MoveToward(anchor, detailed, snap);
 
     internal void PresentClapper(float angle)
     {

@@ -25,7 +25,8 @@ const FIELDS := ["frame", "wall_ms", "root_gpu_ms", "main_bytes_total", "process
 	"wave_s", "calm", "particle_gain", "gull_exact_total", "gull_broad_total", "pso_draw_total",
 	"engine_physics_monitor_ms", "root_visible_draws", "root_shadow_draws", "pso_mesh_total",
 	"pso_surface_total", "pso_specialization_total", "pso_canvas_total", "crest_instances",
-	"render_wall_ms", "render_texture_bytes", "render_buffer_bytes", "root_cpu_ms"]
+	"render_wall_ms", "render_texture_bytes", "render_buffer_bytes", "root_cpu_ms",
+	"nodes", "root_visible_primitives", "root_shadow_primitives"]
 
 class Interval extends RefCounted:
 	var start_usec := 0
@@ -264,7 +265,10 @@ func frame_fields(i: int, wall: float, drawn_usec: int) -> PackedFloat64Array:
 		(drawn_usec - render_started_usec) / US_PER_MS,
 		Performance.get_monitor(Performance.RENDER_TEXTURE_MEM_USED),
 		Performance.get_monitor(Performance.RENDER_BUFFER_MEM_USED),
-		RenderingServer.viewport_get_measured_render_time_cpu(viewport_rid)])
+		RenderingServer.viewport_get_measured_render_time_cpu(viewport_rid),
+		Performance.get_monitor(Performance.OBJECT_NODE_COUNT),
+		target.get_render_info(Viewport.RENDER_INFO_TYPE_VISIBLE, Viewport.RENDER_INFO_PRIMITIVES_IN_FRAME),
+		target.get_render_info(Viewport.RENDER_INFO_TYPE_SHADOW, Viewport.RENDER_INFO_PRIMITIVES_IN_FRAME)])
 
 func write_capture(end_totals: Dictionary) -> bool:
 	var file := FileAccess.open(output + "/audit.json", FileAccess.WRITE)

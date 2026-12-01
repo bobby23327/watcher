@@ -52,9 +52,10 @@ public partial class BakeRockWaterlines : ResourceBake
         {
             foreach (var model in RockMeshes(plan, island))
             {
+                if (WindowShelf.IsRenderSection(model)) continue;
                 var pose = Transform3D.Identity;
                 for (Node3D node = model; node != island; node = node.GetParentNode3D()) pose = node.Transform * pose;
-                var vertices = model.Mesh.GetFaces();
+                var vertices = WindowShelf.SurveyGeometry(model).GetFaces();
                 for (int i = 0; i < vertices.Length; i += 3)
                     faces.Add(new(pose * vertices[i], pose * vertices[i + 1], pose * vertices[i + 2]));
             }

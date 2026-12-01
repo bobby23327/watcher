@@ -28,18 +28,18 @@ internal sealed class TidePoolSurface
         _cellSize = bounds.Size / (Vector2)_size;
     }
 
-    internal static ShaderMaterial Attach(MeshInstance3D shelf, Node3D sea, Image barrierMap, Rect2 coastBounds)
+    internal static ShaderMaterial Attach(MeshInstance3D shelf, Mesh bed, Node3D sea, Image barrierMap, Rect2 coastBounds)
     {
         ArgumentNullException.ThrowIfNull(shelf);
         ArgumentNullException.ThrowIfNull(sea);
-        if (shelf.Mesh == null || shelf.Mesh.GetSurfaceCount() == 0)
-            throw new ArgumentException("A retained pool requires a rendered sediment mesh.", nameof(shelf));
+        if (bed == null || bed.GetSurfaceCount() == 0)
+            throw new ArgumentException("A retained pool requires a surveyed sediment mesh.", nameof(bed));
         var builder = new TidePoolSurface(barrierMap, coastBounds);
         var material = new ShaderMaterial { Shader = GD.Load<Shader>(SurfaceShader), RenderPriority = BeforeOcean };
         if (material.Shader == null) throw new InvalidOperationException($"Missing tidal surface shader {SurfaceShader}.");
         var coastFromShelf = sea.GlobalTransform.AffineInverse() * shelf.GlobalTransform;
-        for (int i = 0; i < shelf.Mesh.GetSurfaceCount(); i++)
-            builder.AddSurface(shelf.Mesh, i, coastFromShelf);
+        for (int i = 0; i < bed.GetSurfaceCount(); i++)
+            builder.AddSurface(bed, i, coastFromShelf);
         if (builder._bed.Count > 0)
             builder.AttachMesh(shelf, coastFromShelf.AffineInverse(), material);
         return material;

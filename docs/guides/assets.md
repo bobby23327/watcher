@@ -82,6 +82,10 @@ WATCH 潮洞与 Kittiwake 近景岸坡（含栈桥下的遮蔽）使用同一套
 | 足印、近岸小物和浮体 | 玩家实际着地触发草地或沙地变形场，材质贴入颜色与凹陷，随时间和水淹逐步恢复。足印存于地形局部坐标，冲刷取样使用迁移后的世界位置。搁浅物和风暴漂浮物由各自生成规则决定出现范围，随后随波与潮水移动，浮标采样同一水面。[足印场](../../world/island/tracks/GroundTracks.cs) · [浮标](../../world/harbour/Buoy.cs) · [岸边小物与漂浮物](../decisions/2026-11-24-shore-flotsam.md) |
 | 海鸥、仪表、风暴设施与室内道具 | 针塔、浮标灯、玻璃与各设施活动件提供近景运动。异常静海开启港口盐层、听音碗盐霜和针塔间歇电晕，改变针塔传动并将机房排汽速度降至常态的 0.25 倍。近雷预报触发电晕和暖灯压降，压力波驱动 GPU 索具摆动。门廊、工作间与住舱明暗受人工灯、开口与日照影响。[海况设备配置](../../world/weather/equipment/sea_equipment.tres) · [针塔](../../world/instruments/NeedleMotion.cs) · [港口](../../world/harbour/Harbour.cs) · [风暴设施](../../world/storm_fixtures/StormFixtures.cs) · [仪表](../tasks/instruments.md) · [值班设施](../tasks/quarters.md) |
 
+岸滩碎石、贝壳和漂木的凸包随场景烘焙。刚体用形状所有者直接登记凸包，骨骼继续更新蒙皮网格。从旧资源读取的刚体仍支持碰撞子节点。更新这批资源时，先以 `--strandline-only` 运行基础烘焙，再运行 WATCH 的地表落位烘焙。[基础烘焙](../../world/island/littoral/BakeLittoral.cs) · [WATCH 落位](../../world/island/window_station/bake_strandline.gd) · [Jolt 轨迹回放](../../tests/ShoreBodyTrajectoryOracle.cs)
+
+设备室和值班室各用一个烘焙网格绘制固定道具的阴影，按材质的正反面剔除规则分组。烘焙器列出参与合批的固定、不透明网格。调整这些模型的位置后，运行 `bake_room_shadows.gd` 更新阴影资源。[室内阴影烘焙](../../world/quarters/bake_room_shadows.gd)
+
 ## 回归
 
 地形、桥梁、室内位置和碰撞变动后按以下用例复测；共享纹理的烘焙与导入次序见[资源与版本控制](../project.md#资源与版本控制)，命令行格式见[构建与验证](../validation.md)。

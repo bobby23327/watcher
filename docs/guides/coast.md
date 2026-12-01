@@ -98,6 +98,8 @@ Forward+ 的主海面把当前波时的前后快照预混到 64×780 的 RGBA32F
 
 ## 编辑与烘焙
 
+WATCH 大陆架由同一份 1 米格距测绘生成完整网格和 16 个渲染区块。完整网格提供可行走碰撞和潮池裁面，渲染区块共享沙面材质，按视锥和阴影视锥独立剔除。边界顶点、法线和沙地遮罩取自同一份采样。更新测绘后运行烘焙器，再检查三角形、海图和浅滩物理高度。[大陆架烘焙](../../world/weather/window_coast/BakeWindowShelf.cs) · [测绘回归](../../world/weather/window_coast/verify_survey.gd)
+
 北海区外海障碍的场在海图坐标中滚动。五类巨构各两版的入水轮廓从实际近景网格烘焙。截面以 0.5 米格距记录 −6 至 +6 米的 13 层符号距离，在潮位和浪高之间插值。超出范围时取最接近的剖面。挡浪沿入射方向扫描截面内的实体间隔，两向涌浪按能量合成背浪衰减和迎浪返波。暗区沿实际浸水边界向外衰减并作用于透射与散射。礁顶高程驱动测深、局部浅水提示及海床着色。[截面资源](../../world/voyage/obstacles/surface/profiles/) · [挡浪采样](../../world/voyage/obstacles/surface/VoyageStructureWaveLanes.cs)
 
 海面按位移后的高度读取同一组截面，生成贴边泡沫。近处模型按迎浪侧实际水位与上升量生成飞沫，并保留逐渐排干的湿痕。轮廓代理与近景共用潮基准。巨构场在工作线程算完后成片发布，船体查询和海面材质共用发布后的场，原点迁移保留海图位置。更新巨构网格后重新烘焙水线，`--check` 核对源场景和剖面字节。[场发布](../../world/voyage/obstacles/surface/VoyageObstacleWaterField.cs) · [入水轮廓烘焙](../../world/voyage/obstacles/structures/authoring/BakeVoyageStructureWaterlines.cs) · [贴边泡沫](../../world/voyage/obstacles/surface/voyage_structure_contact.gdshaderinc) · [浪击和湿面](../../world/voyage/obstacles/surface/VoyageStructureImpact.cs)

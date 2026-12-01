@@ -66,13 +66,10 @@ internal sealed class StrandlineBake
         root.AddBone(name);
         root.SetBoneRest(index, pose);
         root.ResetBonePose(index);
-        var body = new ShoreBody { Name = name, Transform = pose, Kind = piece.Kind, Response = _responses[piece.Kind],
-            HalfSize = box.Size * 0.5f, Freeze = true, CollisionLayer = 0, CollisionMask = 1, ContinuousCd = true };
         var hull = new ConvexPolygonShape3D { Points = vertices.Select(p => p - box.GetCenter()).ToArray(), Margin = 0.002f };
-        var collision = new CollisionShape3D { Name = "Hull", Shape = hull };
+        var body = new ShoreBody { Name = name, Transform = pose, Kind = piece.Kind, Response = _responses[piece.Kind],
+            HalfSize = box.Size * 0.5f, BakedHull = hull, Freeze = true, CollisionLayer = 0, CollisionMask = 1, ContinuousCd = true };
         root.AddChild(body);
         body.Owner = root;
-        body.AddChild(collision);
-        collision.Owner = root;
     }
 }

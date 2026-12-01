@@ -118,7 +118,7 @@ internal sealed class VoyageBuoy
         Body.GlobalTransform = Scaled(pose);
         if (HasCollision) Body.ForceUpdateTransform();
         _visuals.PresentWater(flow, elapsed);
-        _visuals.PresentChain(new Vector3(local.X, -_placement.Depth, local.Y), showChain);
+        _visuals.PresentChain(new Vector3(local.X, -_placement.Depth, local.Y), showChain, snap: elapsed == 0f);
         RecordRing(origin, elapsed);
         return wind;
     }

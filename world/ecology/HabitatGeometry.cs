@@ -45,7 +45,7 @@ internal sealed class HabitatGeometry
 
     private static IEnumerable<DetailFace> Triangles(MeshInstance3D node, Node3D root)
     {
-        var mesh = node.Mesh ?? throw new InvalidOperationException($"Missing habitat mesh on {node.Name}.");
+        var mesh = WindowShelf.SurveyGeometry(node);
         var pose = Transform3D.Identity;
         for (Node p = node; p != root; p = p.GetParent())
             if (p is Node3D spatial) pose = spatial.Transform * pose;

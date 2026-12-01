@@ -2,6 +2,7 @@ extends SceneTree
 
 const ROCKS := preload("res://prototypes/twin_review/erosion/window.glb")
 const SHELF := preload("res://world/weather/window_coast/continental_shelf.res")
+const SECTIONS := preload("res://world/weather/window_coast/continental_shelf_sections.scn")
 const SOURCE := "res://prototypes/twin_review/layouts/window.json"
 const SURVEY := preload("res://world/weather/island_survey.tres")
 const NAVIGATION_HALF_WIDTH_M := 2.4
@@ -34,9 +35,42 @@ func run() -> void:
 	var minimum := route_clearance(route)
 	var valid := minimum > LOADED_CLEARANCE_M and verify_cave(world)
 	valid = verify_wet_heights(world, route) and verify_sand(world) and verify_wind(layout) and valid
+	valid = verify_render_sections() and valid
 	print("WATCH window survey: fairway minimum %.2f m, width %.1f m" % [minimum, 2 * NAVIGATION_HALF_WIDTH_M])
 	geology.free()
 	quit(0 if valid else 1)
+
+func verify_render_sections() -> bool:
+	var sections := SECTIONS.instantiate()
+	var survey := SHELF.surface_get_arrays(0)
+	var min_corner := SHELF.get_aabb().position
+	var index_width := int(SHELF.get_aabb().size.x)
+	var visits := PackedByteArray()
+	visits.resize(survey[Mesh.ARRAY_INDEX].size() / 6)
+	for section: MeshInstance3D in sections.get_children():
+		var arrays := section.mesh.surface_get_arrays(0)
+		var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+		for i in range(0, indices.size(), 6):
+			var point: Vector3 = arrays[Mesh.ARRAY_VERTEX][indices[i]] - min_corner
+			var cell := int(point.z) * index_width + int(point.x)
+			if cell < 0 or cell >= visits.size() or visits[cell] != 0 or not same_shelf_cell(arrays, i, survey, cell * 6):
+				push_error("Render section disagrees with the surveyed shelf at %s." % point)
+				sections.free()
+				return false
+			visits[cell] = 1
+	sections.free()
+	var matched := visits.count(1)
+	print("WATCH render sections: %d unchanged survey triangles." % (matched * 2))
+	return matched == visits.size()
+
+func same_shelf_cell(section: Array, at: int, survey: Array, source: int) -> bool:
+	for corner in 6:
+		var a: int = section[Mesh.ARRAY_INDEX][at + corner]
+		var b: int = survey[Mesh.ARRAY_INDEX][source + corner]
+		for channel in [Mesh.ARRAY_VERTEX, Mesh.ARRAY_NORMAL, Mesh.ARRAY_COLOR]:
+			if section[channel][a] != survey[channel][b]:
+				return false
+	return true
 
 func route_clearance(route: Array) -> float:
 	var minimum := INF

@@ -42,6 +42,8 @@ WATCH 至 Kittiwake、WATCH 至 LEGACY 各有一条往返航线，出海口共�
 
 工作艇或玩家进入浮标 **65 米**内时启用碰撞，离开 **80 米**后释放。排水壳、钟塔支腿与灯壳、气笛标桅杆、系泊筒护舷和顶环随同一四点采样姿态移动，系泊期间保持碰撞。浮标与船一起跨原点迁移。[运行时](../../game/voyage/buoys/VoyageBuoys.cs) · [挠钩和系泊](../../game/voyage/VoyageRuntime.BuoyMooring.cs)
 
+每个浮标的锚链用一个 MultiMesh 提交 10 节链环，近距离继续按锚向更新各节姿态。链条整体沿用小件淡出距离。[锚链批次](../../game/voyage/buoys/VoyageBuoyChain.cs)
+
 远近共用浮体、塔架、护舷和灯座的模型。渲染器按屏幕上的大小选择烘焙网格的减面层级，编号牌、藤壶和链条在约 **125–175 米**渐隐。离开 **200 米**和主声源范围中的较大者后，浮态再经过 **160 米**逐渐回到锚位的静止姿态。[网格烘焙](../../world/voyage/marks/models/authoring/pack_buoys.gd)
 
 镜头距离和投影决定光晕尺寸，远处保留可辨认的周期闪灯。光点随雾量衰减，岛体与浪峰仍可遮挡。近处的镜片发光同时照亮周围少量部件。闪灯和声源分别按环境时钟和各自的有效距离更新。[灯质](../../game/voyage/buoys/VoyageBuoyLight.cs) · [远距光晕](../../game/voyage/buoys/buoy_signal.gdshader)
@@ -178,6 +180,8 @@ Windows Voyage 发行回放在常规参数后加入 `budget-10ms quick-75 audit 
 船壳和甲板下的空间沿烘焙截面裁水。外浪即使高于凹下的后甲板，也要先越过可进水的舷缘。船附近以 **30 Hz** 在 **15×33** 的局部格网推进进水前缘，各入口可先后进水。主海面在前缘到达的甲板上方连续盖过船身。退浪后，甲板材质按保留的浅水量显示薄层反光和下坡流水，薄水排干后留下湿痕。格网跟随船壳，原点迁移保留进水与薄水历史。[甲板进水与退水](../../game/voyage/boat/BoatDeckFlood.cs) · [主海面裁切](../../world/weather/launch_waterline.gdshaderinc)
 
 越舷水同时向舱底补水，最多积存 **300 L**。水重计入船的质量和转动惯量；积水液面随船体的表观重力倾斜，和越入甲板的主浪连续出现。泵实际排出积水，出水口同时更新水束与水流声。[舱底积水](../../game/voyage/boat/equipment/BoatBilge.cs) · [压载回归](../../tests/SurveyBoatTest.cs)
+
+舱底固定件按原材质烘焙成一个网格，积水、排水束和泵声仍随设备状态更新。[固定件烘焙](../../game/voyage/boat/equipment/bake_bilge_hardware.gd)
 
 船上和海里的镜头共用水线、折射、水下散射、镜片湿膜和浸没音频。共享海面在小艇附近返回含进水前缘的真实水深，近裁面被水面切过时显示半浸没，眼位没入水下后按潜深处理画面和声音。座椅继续负责驾驶，脚下有甲板支撑时继续步行，离船下水则按游泳规则移动。[水深查询](../../world/weather/Ocean.Voyage.cs) · [风雨镜头](storm-effects.md#水线湿膜与玩家风暴镜头)
 

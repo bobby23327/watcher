@@ -9,6 +9,7 @@
 [ext_resource type="PackedScene" path="res://world/quarters/models/OilskinAndBoots.glb" id="m7"]
 [ext_resource type="PackedScene" path="res://world/quarters/models/SpareCableDrum.glb" id="m8"]
 [ext_resource type="PackedScene" path="res://world/quarters/models/SignalLocker.glb" id="m9"]
+[ext_resource type="PackedScene" path="res://world/quarters/service_room_shadows.scn" id="room_shadows"]
 
 [sub_resource type="BoxShape3D" id="Backboard"]
 size = Vector3(2.62, 2.2, 0.084)
@@ -52,6 +53,8 @@ height = 0.492
 size = Vector3(0.897, 0.729, 0.502)
 
 [node name="ServiceRoom" type="Node3D"]
+
+[node name="RoomShadows" parent="." instance=ExtResource("room_shadows")]
 
 [node name="MasonryLining" parent="." instance=ExtResource("m1")]
 

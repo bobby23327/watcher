@@ -103,9 +103,9 @@ public partial class Ocean
         _incomingSurface = IncidentBackwashHeight;
     }
 
-    internal void AttachPoolSurface(MeshInstance3D shelf, LayeredRain rain)
+    internal void AttachPoolSurface(MeshInstance3D shelf, Mesh bed, LayeredRain rain)
     {
-        _poolSurface = TidePoolSurface.Attach(shelf, this, Survey.TidalBarriers, Survey.TidalGrid.Bounds);
+        _poolSurface = TidePoolSurface.Attach(shelf, bed, this, Survey.TidalBarriers, Survey.TidalGrid.Bounds);
         BindTideMaterial(_poolSurface);
         _poolSurface.SetShaderParameter("rain_mm_h", _crestRainRate);
         rain.BindPrecipitationCover(_poolSurface);

@@ -29,9 +29,11 @@ internal static class BounceSurfaces
         // The bake omits transient wetness and vegetation. The rock and path contact faces use the actual patrol meshes.
         foreach (MeshInstance3D surface in island.FindChildren("*", "MeshInstance3D", true, false))
         {
+            if (WindowShelf.IsRenderSection(surface)) continue;
+            var mesh = WindowShelf.SurveyGeometry(surface);
             var transform = towerFromIsland * StationTransform(surface);
-            if (!bounds.Intersects(transform * surface.Mesh.GetAabb())) continue;
-            var instance = new MeshInstance3D { Mesh = surface.Mesh, Transform = transform };
+            if (!bounds.Intersects(transform * mesh.GetAabb())) continue;
+            var instance = new MeshInstance3D { Mesh = mesh, Transform = transform };
             if (surface.MaterialOverride == island.CliffStone) instance.MaterialOverride = stone;
             stage.AddChild(instance);
         }

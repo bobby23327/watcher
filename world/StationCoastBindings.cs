@@ -68,7 +68,7 @@ public partial class StationCoastBindings : Node
         Strandline.BindOcean(sea);
         Flotsam.BindOcean(sea);
         sea.BindShelf(shelf);
-        sea.AttachPoolSurface(Shelf, WeatherSystem.Rain);
+        sea.AttachPoolSurface(Shelf, WindowShelf.SurveyGeometry(Shelf), WeatherSystem.Rain);
         Harbour.ConfigureOcean(station.Ocean);
         var spray = sea.GetNode<Spindrift>("Spindrift");
         station.Ocean.Wind.BindAirflowMaterial(spray.SpumeMaterial);

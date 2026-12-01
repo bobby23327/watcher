@@ -6,13 +6,16 @@
 [ext_resource type="Resource" path="res://world/interaction/sandbed.tres" id="ground"]
 [ext_resource type="Script" path="res://world/island/tracks/SedimentFootprints.cs" id="prints"]
 [ext_resource type="PackedScene" path="res://world/island/window_station/strandline.scn" id="deposits"]
+[ext_resource type="PackedScene" path="res://world/weather/window_coast/continental_shelf_sections.scn" id="sections"]
 
 [node name="Littoral" type="Node3D"]
 
 [node name="ContinentalShelf" type="MeshInstance3D" parent="."]
 script = ExtResource("shelf_collision")
 material_override = ExtResource("sand")
-mesh = ExtResource("shelf")
+SurveyMesh = ExtResource("shelf")
+
+[node name="SedimentSections" parent="ContinentalShelf" instance=ExtResource("sections")]
 
 [node name="WalkableBed" type="StaticBody3D" parent="ContinentalShelf"]
 metadata/ground_surface = ExtResource("ground")
