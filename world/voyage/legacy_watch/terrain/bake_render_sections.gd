@@ -3,12 +3,29 @@ extends SceneTree
 const TERRAIN := "res://world/voyage/legacy_watch/terrain/"
 const BASALT := "res://world/voyage/legacy_watch/materials/basalt.tres"
 const SEDIMENT := "res://world/voyage/legacy_watch/materials/sediment.tres"
+const KELP := "res://world/voyage/legacy_watch/materials/kelp.tres"
 const PROXY_DETAILS := preload("proxy_details_source.tscn")
+const MESH_LODS := preload("legacy_mesh_lods.gd")
+const CLIFF_COLUMNS := preload("legacy_cliff_columns.gd")
+const PLANTS := "res://world/island/materials/fescue.tres"
+const BED_LOD_BIAS := 0.045
+const TURF_LOD_BIAS := 0.14
+const KELP_DETAIL_METRES := 34.0
+const KELP_MARGIN_METRES := 4.0
+const SHALLOW_BED_METRES := 0.3
 
 func _initialize() -> void:
-	bake("meshes/basalt_columns", BASALT, Vector2i(3, 2))
-	bake("meshes/satellite_columns", BASALT, Vector2i(2, 2))
-	bake("littoral/shelf", SEDIMENT, Vector2i(4, 4))
+	var sections := [
+		["meshes/basalt_columns", BASALT, Vector2i(3, 3), 1.0],
+		["meshes/satellite_columns", BASALT, Vector2i(3, 2), 1.0],
+		["littoral/shelf", SEDIMENT, Vector2i(4, 4), BED_LOD_BIAS],
+		["littoral/kelp", KELP, Vector2i(6, 5), 1.0],
+		["meshes/vegetation", PLANTS, Vector2i(3, 3), TURF_LOD_BIAS],
+	]
+	for section: Array in sections:
+		if not bake(section[0], section[1], section[2], section[3]):
+			quit(1)
+			return
 	bake_proxy_details()
 	quit()
 
@@ -32,33 +49,67 @@ func bake_proxy_details() -> void:
 	print("Proxy details: ", mesh.get_surface_count(), " material surfaces")
 	source.free()
 
-func bake(name: String, material_path: String, grid: Vector2i) -> void:
+func bake(name: String, material_path: String, grid: Vector2i, lod_bias: float) -> bool:
 	var source := load(TERRAIN + name + ".res") as ArrayMesh
 	var material := load(material_path) as ShaderMaterial
 	assert(source != null and material != null, "Missing LEGACY section inputs for " + name)
 	assert(source.get_surface_count() == 1 and source.surface_get_primitive_type(0) == Mesh.PRIMITIVE_TRIANGLES)
-	var sections := Node3D.new()
-	sections.name = "Sections"
 	var arrays := source.surface_get_arrays(0)
 	var geometry := RenderingServer.mesh_get_surface(source.get_rid(), 0)
 	var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
 	var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+	if material_path == BASALT:
+		var columns := CLIFF_COLUMNS.new(vertices, indices)
+		if not columns.matches_archive():
+			push_error("LEGACY cliff topology differs from the archived column layout: " + name)
+			return false
+		save_cliff_shadows(name, columns.shadow_mesh())
+		indices = columns.exterior_indices()
+	var sections := Node3D.new()
+	sections.name = "Sections"
 	var buckets := partition(vertices, indices, source.get_aabb(), grid)
 	for tile in buckets.size():
 		if buckets[tile].is_empty():
 			continue
-		var node := MeshInstance3D.new()
-		node.name = "Section%d" % tile
-		node.mesh = section_mesh(geometry, vertices, buckets[tile])
-		node.material_override = material
+		var mesh := section_mesh(geometry, vertices, buckets[tile])
+		var node := create_section("Section%d" % tile, mesh, material, lod_bias)
 		sections.add_child(node)
 		node.owner = sections
+	save_sections(name, sections)
+	print(name, ": ", sections.get_child_count(), " sections, ", indices.size() / 3, " triangles")
+	sections.free()
+	return true
+
+
+func create_section(label: String, mesh: ArrayMesh, material: ShaderMaterial, lod_bias: float) -> MeshInstance3D:
+	var section := MeshInstance3D.new()
+	section.name = label
+	section.material_override = material
+	section.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	section.mesh = mesh
+	section.lod_bias = lod_bias
+	match material.resource_path:
+		SEDIMENT:
+			if mesh.get_aabb().end.y < SHALLOW_BED_METRES:
+				mesh = MESH_LODS.reduced(mesh, 0.55)
+			section.mesh = MESH_LODS.make(mesh).get_mesh()
+		PLANTS:
+			section.mesh = MESH_LODS.make(mesh).get_mesh()
+		KELP:
+			section.visibility_range_end = KELP_DETAIL_METRES
+			section.visibility_range_end_margin = KELP_MARGIN_METRES
+	return section
+
+
+func save_cliff_shadows(name: String, shadow: ArrayMesh) -> void:
+	var result := ResourceSaver.save(shadow, TERRAIN + name + "_shadows.res", ResourceSaver.FLAG_COMPRESS)
+	assert(result == OK, "Cannot save LEGACY cliff shadows for " + name)
+
+func save_sections(name: String, sections: Node3D) -> void:
 	var packed := PackedScene.new()
 	assert(packed.pack(sections) == OK, "Cannot pack LEGACY sections for " + name)
 	var err := ResourceSaver.save(packed, TERRAIN + name + "_sections.scn", ResourceSaver.FLAG_COMPRESS)
 	assert(err == OK, "Cannot save LEGACY sections for " + name + ": " + error_string(err))
-	print(name, ": ", sections.get_child_count(), " sections, ", indices.size() / 3, " triangles")
-	sections.free()
 
 func partition(vertices: PackedVector3Array, indices: PackedInt32Array, bounds: AABB,
 		grid: Vector2i) -> Array[PackedInt32Array]:
