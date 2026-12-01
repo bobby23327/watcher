@@ -5,7 +5,11 @@ using System.Runtime.InteropServices;
 
 internal sealed class AerialPerspectiveGpu
 {
-    private const int CameraFloats = 40;
+    private const int VectorFloats = 4;
+    private const int MatrixFloats = VectorFloats * VectorFloats;
+    private const int MatrixPairFloats = 2 * MatrixFloats;
+    private const int CameraFloats = MatrixPairFloats + 5 * VectorFloats;
+    private const float KilometresPerMetre = 0.001f;
     private readonly RenderingDevice _device = RenderingServer.GetRenderingDevice();
     private readonly Rid _shader, _camera, _sampler;
     private readonly bool _msaa;
@@ -30,8 +34,10 @@ internal sealed class AerialPerspectiveGpu
         in MaritimeAerialPerspective.Frame frame, Rid fogBlack, Rid fogWhite)
     {
         UploadCamera(scene, view, frame);
+        // The shared descriptor layout still requires a live texture when painted air skips its LUT.
+        Rid aerial = frame.Physical ? RenderingServer.TextureGetRdTexture(frame.Aerial) : fogBlack;
         var target = new Attachments(buffers.GetColorLayer(view, _msaa), buffers.GetDepthLayer(view, _msaa),
-            fogBlack, fogWhite, RenderingServer.TextureGetRdTexture(frame.Aerial));
+            fogBlack, fogWhite, aerial);
         if (!_passes.TryGetValue(view, out var pass) || pass.Target != target
             || !_device.UniformSetIsValid(pass.Bindings) || !_device.FramebufferIsValid(pass.Framebuffer))
         {
@@ -61,18 +67,28 @@ internal sealed class AerialPerspectiveGpu
     {
         Span<float> values = stackalloc float[CameraFloats];
         var clip = scene.GetViewProjection(view);
-        var orientation = new Projection(new Transform3D(scene.GetCamTransform().Basis, Vector3.Zero));
+        var pose = scene.GetCamTransform().TranslatedLocal(scene.GetViewEyeOffset(view));
+        var orientation = new Projection(new Transform3D(pose.Basis, Vector3.Zero));
         CopyMatrix(clip.Inverse(), values);
-        CopyMatrix(orientation, values[16..]);
-        CloudShaderSource.Copy(values[32..], new Vector4(frame.Sun.X, frame.Sun.Y, frame.Sun.Z, clip.W.W == 1f ? 1f : 0f));
-        CloudShaderSource.Copy(values[36..], new Vector4(frame.NativeFogLength, frame.BackgroundEnergy, frame.Skylight, 0f));
+        CopyMatrix(orientation, values[MatrixFloats..]);
+        PackAtmosphere(values[MatrixPairFloats..], pose.Origin * KilometresPerMetre, clip.W.W == 1f, frame);
         var bytes = MemoryMarshal.AsBytes(values);
         Check(_device.BufferUpdate(_camera, 0, (uint)bytes.Length, bytes), "camera upload");
     }
 
+    private static void PackAtmosphere(Span<float> values, Vector3 eyeKm, bool orthographic, in MaritimeAerialPerspective.Frame frame)
+    {
+        CloudShaderSource.Copy(values, new(frame.Sun.X, frame.Sun.Y, frame.Sun.Z, orthographic ? 1f : 0f));
+        float physical = BitConverter.Int32BitsToSingle(frame.Physical ? 1 : 0);
+        CloudShaderSource.Copy(values[VectorFloats..], new(frame.NativeFogLength, frame.BackgroundEnergy, frame.Skylight, physical));
+        CloudShaderSource.Copy(values[(2 * VectorFloats)..], new(eyeKm.X, eyeKm.Y, eyeKm.Z, frame.Weather.SeaLevelKm));
+        CloudShaderSource.Copy(values[(3 * VectorFloats)..], frame.Weather.Profile);
+        CloudShaderSource.Copy(values[(4 * VectorFloats)..], frame.Weather.Front);
+    }
+
     private static void CopyMatrix(Projection matrix, Span<float> values)
     {
-        for (int i = 0; i < 4; i++) CloudShaderSource.Copy(values[(4 * i)..], matrix[i]);
+        for (int i = 0; i < VectorFloats; i++) CloudShaderSource.Copy(values[(VectorFloats * i)..], matrix[i]);
     }
 
     private Pass CreatePass(Attachments target)
