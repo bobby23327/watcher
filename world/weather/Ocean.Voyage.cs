@@ -20,6 +20,7 @@ public partial class Ocean
     internal float VoyageWaveSeconds => WaveClock;
     internal double VoyageWaveTime => _waveClock;
     internal Vector2 VoyageOriginOffset => _voyageOrigin;
+    internal bool VoyageOpenWaterEnabled => _voyageEnabled;
     internal void SetVoyageHelm(bool piloting) => _voyageHelm = piloting;
 
     private static readonly StringName HullTransformParameter = "launch_hull_from_world";

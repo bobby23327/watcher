@@ -6,6 +6,13 @@ uniform bool compositor_clouds = false;
 uniform bool atmosphere_aerial_compositor = false;
 #endif
 
+vec3 maritime_view_background(vec3 eye_km, vec3 ray) {
+	float sea_km;
+	if (!maritime_sea_hit(eye_km, ray, sea_km)) { return clear_sky(eye_km, ray, 1.0); }
+	vec2 point = eye_km.xz + ray.xz * sea_km;
+	return maritime_far_sea_radiance(ray, point, squall, anomaly);
+}
+
 void sky() {
 	vec3 eye_km = POSITION * KM_PER_METRE;
 	// A native screen raymarch would still compile even when the compositor always supplies these clouds.
@@ -20,13 +27,14 @@ void sky() {
 	} else
 #endif
 	if (use_cloud_compositor && !AT_CUBEMAP_PASS) {
-		COLOR = AT_HALF_RES_PASS ? vec3(0.0) : clear_sky(eye_km, EYEDIR, 1.0);
+		COLOR = AT_HALF_RES_PASS ? vec3(0.0) : maritime_view_background(eye_km, EYEDIR);
 		ALPHA = AT_HALF_RES_PASS ? 0.0 : 1.0;
 	} else if (AT_HALF_RES_PASS) {
 		vec4 clouds = sky_cloud_layers(eye_km, EYEDIR, FRAGCOORD.xy);
 		COLOR = clouds.rgb;
 		ALPHA = clouds.a;
 	} else {
-		COLOR = HALF_RES_COLOR.rgb + clear_sky(eye_km, EYEDIR, 1.0) * (1.0 - HALF_RES_COLOR.a);
+		vec3 background = AT_CUBEMAP_PASS ? clear_sky(eye_km, EYEDIR, 1.0) : maritime_view_background(eye_km, EYEDIR);
+		COLOR = HALF_RES_COLOR.rgb + background * (1.0 - HALF_RES_COLOR.a);
 	}
 }

@@ -28,6 +28,7 @@ const float FAR_DECK_JITTER_GAIN = 0.12;
 
 #include "res://world/weather/maritime_cloud_density.gdshaderinc"
 #include "res://world/weather/cloud_wall_lighting.gdshaderinc"
+#include "res://world/weather/atmosphere/maritime_far_sea.gdshaderinc"
 
 float cloud_wall_daylight(vec2 world_xz_km) {
 	return cloud_wall_front.w > 0.0 ? mix(1.0, 0.003, cloud_wall_cover(world_xz_km)) : 1.0;
@@ -413,6 +414,11 @@ vec3 clear_sky(vec3 eye_km, vec3 ray, float disks) {
 }
 
 vec4 sky_cloud_layers(vec3 eye_km, vec3 ray, vec2 pixel, float limit_km, bool sky_visible) {
+	float sea_km;
+	if (sky_visible && maritime_sea_hit(eye_km, ray, sea_km) && sea_km < limit_km) {
+		limit_km = sea_km;
+		sky_visible = false;
+	}
 	float wall_km = limit_km;
 	vec4 wall = vec4(0.0);
 	if (cloud_wall_front.w > 0.0) {

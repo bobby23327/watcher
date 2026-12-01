@@ -2,6 +2,7 @@ shader_type spatial;
 render_mode cull_disabled, depth_draw_always, diffuse_burley, specular_schlick_ggx, ambient_light_disabled;
 
 #include "res://world/weather/horizon_light.gdshaderinc"
+#include "res://world/weather/atmosphere/maritime_far_sea.gdshaderinc"
 #include "res://world/weather/sea_sky_reflection.gdshaderinc"
 #include "res://world/voyage/obstacles/surface/voyage_structure_reflection.gdshaderinc"
 #include "res://world/weather/sky_diffuse_irradiance.gdshaderinc"
@@ -221,9 +222,13 @@ void vertex() {
 		crossed_ridge_air = crossed_ridge_scatter(unrestricted_mapping);
 		crest_height = (displacement.y - hill.x) / max(0.001, wave_scale);
 		VERTEX = water_position;
-		world_surface = (MODEL_MATRIX * vec4(water_position, 1.0)).xyz;
 		NORMAL = normalize(vec3(-mesh_slopes.z, 1.0, -mesh_slopes.w));
 	}
+	if (maritime_far_sea_enabled) {
+		float horizontal_km = length(VERTEX.xz - voyage_grid_center) * 0.001;
+		VERTEX.y -= 1000.0 * maritime_sea_drop_km(horizontal_km);
+	}
+	world_surface = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 }
 
 float drifting_film(vec2 uv, mat2 uv_grad, vec2 travel, mat2 travel_grad) {
@@ -1183,4 +1188,13 @@ void fragment() {
 	sea_open_face = live_surface * (1.0 - surface_coverage);
 	float wet_edge = max(surface_coverage, 0.20 * sea_thin_crest(shaded_crest_height, crest_compression));
 	sea_near_rim = transmission_tint.g * live_surface * wet_edge * (1.0 - smoothstep(4.0, 20.0, view_range));
+	if (maritime_far_sea_enabled && FRONT_FACING && !hill_analysis) {
+		float horizon_weight = maritime_far_sea_weight(view_range * 0.001);
+		if (horizon_weight > 0.0) {
+			ALBEDO *= 1.0 - horizon_weight;
+			SPECULAR *= 1.0 - horizon_weight;
+			vec3 horizon = maritime_far_sea_radiance(sightline, world_surface.xz * 0.001, squall, anomaly);
+			EMISSION = mix(EMISSION, horizon, horizon_weight);
+		}
+	}
 }
