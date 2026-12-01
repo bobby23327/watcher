@@ -3,7 +3,7 @@ using LeafVertex = MeshBuilder.ShadedVertex;
 
 public sealed class PineSprays
 {
-    public enum Form { NeedleSprays, LayeredFans }
+    public enum Form { NeedleSprays, LayeredFans, NeedleCards }
     public static readonly Color Shade = new Color(0.035f, 0.079f, 0.052f);
     public static readonly Color Foliage = new Color(0.094f, 0.188f, 0.091f);
     public static readonly Color SunTip = new Color(0.225f, 0.315f, 0.141f);
@@ -104,6 +104,7 @@ public sealed class PineSprays
         across = across.Rotated(axis, Random.RandfRange(-0.76f, 0.76f));
         var ridge = across.Cross(axis).Normalized();
         var tint = Foliage.Lerp(SunTip, Random.RandfRange(0.0f, 0.68f));
+        var cards = CrownForm == Form.NeedleCards;
         for (int i = 0; i < Whorls; i++)
         {
             var u = i / (float)Whorls;
@@ -111,14 +112,36 @@ public sealed class PineSprays
             var width = length * (0.055f + 0.17f * Mathf.Sin(Mathf.Pi * (0.1f + u * 0.84f)));
             var from = root + axis * length * u + ridge * width * 0.25f;
             var to = root + axis * length * v + ridge * width * 0.21f;
-            foreach (float signValue in new Godot.Collections.Array<float> { -1.0f, 1.0f })
-            {
-                var barb = from + across * width * signValue + axis * length * Random.RandfRange(0.12f, 0.21f);
-                var heel = from + across * width * signValue * 0.69f - axis * length * 0.067f;
-                var color = tint.Darkened(Random.RandfRange(0.01f, 0.2f));
-                Mesh.Triangle(from, to, barb, color, new Vector3(0.36f, 0.57f, 0.88f));
-                Mesh.Triangle(heel, from, barb, color.Lerp(Shade, 0.44f), new Vector3(0.52f, 0.36f, 0.88f));
-            }
+            Needle(from, to, axis * length, -across * width, tint, cards);
+            Needle(from, to, axis * length, across * width, tint, cards);
         }
+        if (cards) NeedleCard(root, axis * length, across * length, ridge * length, tint);
+    }
+
+    private void Needle(Vector3 from, Vector3 to, Vector3 length, Vector3 side, Color tint, bool cards)
+    {
+        float barbing = Random.RandfRange(0.12f, 0.21f);
+        var color = tint.Darkened(Random.RandfRange(0.01f, 0.2f));
+        // Advance the same random stream so the near and far crowns share branch and spray placement.
+        if (cards) return;
+        var barb = from + side + length * barbing;
+        var heel = from + side * 0.69f - length * 0.067f;
+        Mesh.Triangle(from, to, barb, color, new Vector3(0.36f, 0.57f, 0.88f));
+        Mesh.Triangle(heel, from, barb, color.Lerp(Shade, 0.44f), new Vector3(0.52f, 0.36f, 0.88f));
+    }
+
+    private void NeedleCard(Vector3 root, Vector3 length, Vector3 across, Vector3 ridge, Color tint)
+    {
+        var shoulder = root + length * 0.54f;
+        var crest = shoulder + ridge * 0.052f;
+        var tip = root + length * 1.04f;
+        var left = shoulder - across * 0.17f;
+        var right = shoulder + across * 0.17f;
+        var color = tint.Darkened(0.11f);
+        var rootWeights = new Vector3(0.36f, 0.64f, 0.88f);
+        Mesh.Triangle(root, crest, left, color, rootWeights);
+        Mesh.Triangle(root, right, crest, color, new Vector3(rootWeights.X, rootWeights.Z, rootWeights.Y));
+        Mesh.Triangle(crest, tip, left, color, new Vector3(0.64f, 0.88f, 0.88f));
+        Mesh.Triangle(right, tip, crest, color, new Vector3(0.88f, 0.88f, 0.64f));
     }
 }

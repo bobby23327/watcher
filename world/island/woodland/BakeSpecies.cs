@@ -7,14 +7,27 @@ public partial class BakeSpecies : ResourceBake
     private const int ShoreSeed = 1729;
     private const float ShoreHeight = 5.9f;
     private const float ShoreLean = 0.32f;
+    private static readonly (string Name, int Seed, float Height, float Lean)[] Pines =
+    [
+        ("shore_pine", ShoreSeed, ShoreHeight, ShoreLean),
+        ("forked_pine", 832, 4.6f, 0.2f),
+        ("salt_pine", 1923, 3.9f, 0.44f)
+    ];
 
     protected override void Bake()
     {
-        bool westHollowOnly = OS.GetCmdlineUserArgs() switch
+        var args = OS.GetCmdlineUserArgs();
+        if (args is ["--pine-lods"])
+        {
+            StorePineLods();
+            Quit();
+            return;
+        }
+        bool westHollowOnly = args switch
         {
             [] => false,
             ["--west-hollow"] => true,
-            _ => throw new ArgumentException("BakeSpecies accepts only the optional --west-hollow argument.")
+            _ => throw new ArgumentException("BakeSpecies accepts only --west-hollow or --pine-lods.")
         };
         var status = DirAccess.MakeDirRecursiveAbsolute(Output);
         if (status != Error.Ok)
@@ -28,11 +41,7 @@ public partial class BakeSpecies : ResourceBake
         // The west hollow and the north lee share the shore pine's trunk and collider.
         Store("hollow_pine", new PineModel().Build(ShoreSeed, ShoreHeight, ShoreLean, PineSprays.Form.LayeredFans));
         if (!westHollowOnly)
-        {
-            Pine("shore_pine", ShoreSeed, ShoreHeight, ShoreLean);
-            Pine("forked_pine", 832, 4.6f, 0.2f);
-            Pine("salt_pine", 1923, 3.9f, 0.44f);
-        }
+            foreach (var (name, seed, height, lean) in Pines) Pine(name, seed, height, lean);
         Quit();
     }
 
@@ -41,6 +50,12 @@ public partial class BakeSpecies : ResourceBake
         var pine = new PineModel();
         Store(label, pine.Build(seedValue, height, lean));
         Store(label + "_trunk", pine.TrunkCollision());
+    }
+
+    private void StorePineLods()
+    {
+        foreach (var (name, seed, height, lean) in Pines)
+            Store(name + "_lod", new PineModel().Build(seed, height, lean, PineSprays.Form.NeedleCards));
     }
 
     private void Store(string label, Resource mesh)
