@@ -7,6 +7,9 @@ const OFFSHORE_SWELL_REPLAY_SCENE := "res://tests/offshore_swell_replay.tscn"
 const PATROL_SCENE := "res://game/main.tscn"
 const OPENING_ASSETS := "res://game/opening_assets.tscn"
 const OPENING_AUDIT_ARGUMENT := "--watch-opening-audit"
+const CLOUD_WARMUP_SCRIPT := "res://world/weather/cloud_rendering/CloudStartupWarmup.cs"
+const STARTUP_CONTROL_TIMING_ARGUMENT := "startup-control-timing"
+const STARTUP_CONTROL_TIMING_SCRIPT := "res://tests/ReleaseStartupControlTiming.cs"
 
 @export_file("*.tscn") var patrol_scene: String
 @onready var opening_cover: CanvasLayer = $OpeningCover
@@ -16,6 +19,7 @@ var progress: Array = []
 var preparing := false
 var loading_path: String
 var opening_audit := false
+var cloud_warmup: Node
 
 func _ready() -> void:
 	var arguments := OS.get_cmdline_user_args()
@@ -27,19 +31,44 @@ func _ready() -> void:
 	if opening_audit:
 		var probe := (load("res://tests/StartupTimingProbe.gd") as GDScript).new() as Node
 		get_tree().root.add_child.call_deferred(probe)
+	elif patrol_scene == PATROL_SCENE and arguments.has(STARTUP_CONTROL_TIMING_ARGUMENT):
+		if not attach_startup_control_timing():
+			fail("Cannot attach the formal patrol startup timing probe.")
+			return
 	# Use one resource load so shared material and shader dependencies load once.
 	loading_path = OPENING_ASSETS if patrol_scene == PATROL_SCENE else patrol_scene
+	if patrol_scene == PATROL_SCENE and RenderingServer.get_rendering_device() != null:
+		var warmup_error := begin_cloud_warmup()
+		if warmup_error != OK:
+			fail("Cannot start cloud pipeline preparation (%s)." % error_string(warmup_error))
+			return
 	var error := ResourceLoader.load_threaded_request(loading_path, "PackedScene")
 	if error != OK:
 		fail("Cannot request %s (%s)." % [loading_path, error_string(error)])
 
+func attach_startup_control_timing() -> bool:
+	var script := load(STARTUP_CONTROL_TIMING_SCRIPT) as CSharpScript
+	if script == null:
+		return false
+	var probe := script.new() as Node
+	if probe == null:
+		return false
+	get_tree().root.add_child.call_deferred(probe)
+	return true
+
+func begin_cloud_warmup() -> Error:
+	var script := load(CLOUD_WARMUP_SCRIPT) as CSharpScript
+	if script == null:
+		return ERR_CANT_OPEN
+	cloud_warmup = script.new() as Node
+	if cloud_warmup == null:
+		return ERR_CANT_CREATE
+	get_tree().root.add_child.call_deferred(cloud_warmup)
+	return OK
+
 func _process(_delta: float) -> void:
 	if preparing:
-		set_process(false)
-		var scene: PackedScene = ResourceLoader.load_threaded_get(loading_path)
-		var error := open_patrol(scene)
-		if error != OK:
-			fail("Cannot open %s (%s)." % [patrol_scene, error_string(error)])
+		open_ready_patrol()
 		return
 	match ResourceLoader.load_threaded_get_status(loading_path, progress):
 		ResourceLoader.THREAD_LOAD_IN_PROGRESS:
@@ -52,6 +81,20 @@ func _process(_delta: float) -> void:
 		_:
 			fail("Failed to load patrol scene %s." % loading_path)
 
+func open_ready_patrol() -> void:
+	if cloud_warmup != null:
+		var status: Error = cloud_warmup.GetStatus()
+		if status == ERR_BUSY:
+			return
+		if status != OK:
+			fail("Cannot prepare cloud pipelines (%s)." % error_string(status))
+			return
+	set_process(false)
+	var scene: PackedScene = ResourceLoader.load_threaded_get(loading_path)
+	var error := open_patrol(scene)
+	if error != OK:
+		fail("Cannot open %s (%s)." % [patrol_scene, error_string(error)])
+
 func open_patrol(scene: PackedScene) -> Error:
 	if patrol_scene != PATROL_SCENE:
 		return get_tree().change_scene_to_packed(scene)
@@ -61,7 +104,7 @@ func open_patrol(scene: PackedScene) -> Error:
 	patrol.set("StreamStationRegions", true)
 	if opening_audit:
 		patrol.set("SuspendOnFocusLoss", false)
-	status_label.text = "正在准备灯塔画面…"
+	status_label.text = "正在准备巡视画面…"
 	opening_cover.reparent(patrol)
 	var error := get_tree().change_scene_to_node(patrol)
 	if error != OK:

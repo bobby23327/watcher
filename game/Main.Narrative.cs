@@ -20,10 +20,6 @@ public partial class Main
         _receiver.ListeningChanged += OnListeningChanged;
         _receiver.SignalIntegrityChanged += _presentation.Story.SetSignalIntegrity;
         _investigation.FactDiscovered += OnDiscovered;
-        _logbook = new() { Name = "WatchLogbook", ProcessMode = ProcessModeEnum.Always };
-        _presentation.AddChild(_logbook);
-        _logbook.Hide();
-        _logbook.BackRequested += CloseLogbookPage;
         var button = GetNode<Button>("%Logbook");
         button.Show();
         button.Pressed += ShowLogbook;
@@ -36,7 +32,7 @@ public partial class Main
         _receiver.ListeningChanged -= OnListeningChanged;
         _receiver.SignalIntegrityChanged -= _presentation.Story.SetSignalIntegrity;
         _investigation.FactDiscovered -= OnDiscovered;
-        _logbook.BackRequested -= CloseLogbookPage;
+        if (_logbook != null) _logbook.BackRequested -= CloseLogbookPage;
     }
 
     private void OnRadioCaption(StationRadioCaption? caption)
@@ -61,8 +57,17 @@ public partial class Main
         var facts = _investigation.Facts;
         var entries = new UiLogEntry[facts.Length];
         for (int i = 0; i < entries.Length; i++) entries[i] = PresentFact(facts[facts.Length - i - 1]);
+        EnsureLogbook();
         SetSession(Session.Logbook);
         _logbook.Open(entries, _presentation.InkTheme);
+    }
+
+    private void EnsureLogbook()
+    {
+        if (_logbook != null) return;
+        _logbook = new() { Name = "WatchLogbook" };
+        _logbook.BackRequested += CloseLogbookPage;
+        _presentation.AddChild(_logbook);
     }
 
     internal static UiLogEntry PresentFact(InvestigationFact fact)

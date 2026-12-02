@@ -11,9 +11,9 @@ internal sealed class CloudShaderPrograms
     private static readonly StringName[] TraceVersions = ["trace", "trace_compact", "trace_msaa", "trace_msaa_compact"];
     private static readonly StringName[] ResolveVersions = ["resolve", "resolve_compact", "resolve_msaa", "resolve_msaa_compact"];
     private readonly RDShaderFile _file;
-    private readonly string _fingerprint;
+    internal string Fingerprint { get; }
 
-    private CloudShaderPrograms(RDShaderFile file, string fingerprint) => (_file, _fingerprint) = (file, fingerprint);
+    private CloudShaderPrograms(RDShaderFile file, string fingerprint) => (_file, Fingerprint) = (file, fingerprint);
 
     internal static CloudShaderPrograms Load(CloudShaderSource source)
     {
@@ -24,24 +24,44 @@ internal sealed class CloudShaderPrograms
         return new(file, fingerprint);
     }
 
-    internal Rid CreateShader(RenderingDevice device, bool trace, bool msaa, bool compact)
+    internal Rid CreateShader(RenderingDevice device, bool trace, bool msaa, bool compact, CloudPipelinePhase phase)
     {
         var version = Version(trace, msaa, compact);
+        byte[] binary = NativeProgram(device, trace, msaa, compact, phase);
+        ulong start = CloudPipelineTiming.Start();
+        Rid shader = device.ShaderCreateFromBytecode(binary);
+        if (!shader.IsValid) throw new InvalidOperationException($"Cannot create cloud shader {version}.");
+        CloudPipelineTiming.End(version, phase, "shader_create", start);
+        return shader;
+    }
+
+    private byte[] NativeProgram(RenderingDevice device, bool trace, bool msaa, bool compact, CloudPipelinePhase phase)
+    {
+        var version = Version(trace, msaa, compact);
+        ulong start = CloudPipelineTiming.Start();
         if (RenderingServer.GetCurrentRenderingDriverName() == "d3d12")
         {
             string path = $"{NativeCacheDirectory(device)}/{version}.bin";
             if (Godot.FileAccess.FileExists(path))
-                return device.ShaderCreateFromBytecode(Godot.FileAccess.GetFileAsBytes(path));
+            {
+                var cached = Godot.FileAccess.GetFileAsBytes(path);
+                if (cached.Length == 0) throw new IOException($"Cannot read cloud shader cache {path}.");
+                CloudPipelineTiming.End(version, phase, "native_cache", start);
+                return cached;
+            }
         }
         using var spirv = Read(trace, msaa, compact);
-        return device.ShaderCreateFromSpirV(spirv);
+        var binary = device.ShaderCompileBinaryFromSpirV(spirv);
+        if (binary.Length == 0) throw new InvalidOperationException($"Cannot translate cloud shader {version}.");
+        CloudPipelineTiming.End(version, phase, "spirv_to_native", start);
+        return binary;
     }
 
     internal string NativeCacheDirectory(RenderingDevice device)
     {
         // RenderingDevice bytecode belongs to the exact driver and engine that produced it.
         string identity = $"{RenderingServer.GetCurrentRenderingDriverName()}\n{device.GetDevicePipelineCacheUuid()}\n" +
-            $"{Engine.GetVersionInfo()["hash"]}\n{_fingerprint}";
+            $"{Engine.GetVersionInfo()["hash"]}\n{Fingerprint}";
         string hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(identity)));
         return $"user://cloud_shader_cache/{hash}";
     }

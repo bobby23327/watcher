@@ -19,6 +19,8 @@ internal sealed partial class VoyageRuntime
     private VoyageBerth _lastBerth;
     private string _tiedBerth;
 
+    internal Vector3 OpeningFocus => _pending == null ? _player.GlobalPosition : PlacementFocus(_pending.Snapshot);
+
     private bool CanResumeAtSea(VoyageLoadResult saved)
     {
         if (!_harbourFirst || !saved.HasSnapshot) return false;

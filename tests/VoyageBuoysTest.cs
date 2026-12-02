@@ -23,6 +23,7 @@ public partial class VoyageBuoysTest : WatchStartupTest
                 await CheckRenderedSignals(marks, layout);
             else
             {
+                CheckChainDemand(marks, layout, voyage.Boat);
                 CheckRingRebase(marks, layout);
                 CheckLodContinuity(marks, layout, voyage.Boat);
                 await CheckCollisions(marks, layout, voyage);
@@ -75,6 +76,21 @@ public partial class VoyageBuoysTest : WatchStartupTest
         Require(shifted.Position.DistanceTo(before.Position - new Vector3(origin.X, 0f, origin.Y)) < 0.002f &&
             shifted.Velocity == before.Velocity, "Rebasing changed the chart anchor or introduced impulse in the ring.");
         marks.SetOrigin(Vector2.Zero);
+    }
+
+    private static void CheckChainDemand(VoyageBuoys marks, VoyageBuoyLayout layout, SurveyBoat launch)
+    {
+        const string ChainPath = "MooringChain";
+        var quay = new Vector2(launch.GlobalPosition.X, launch.GlobalPosition.Z);
+        var remote = layout.Placements.MaxBy(mark => mark.Anchor.DistanceSquaredTo(quay));
+        var body = marks.GetNode<AnimatableBody3D>("Buoy_" + remote.Label);
+        Require(body.GetNodeOrNull<MultiMeshInstance3D>(ChainPath) == null, "A distant buoy assembled a hidden chain at the quay.");
+        marks.Step(SamplingStep, body.GlobalPosition + Vector3.Right * BeforeOldSwitch, launch, null, 0f);
+        var chain = body.GetNodeOrNull<MultiMeshInstance3D>(ChainPath);
+        Require(chain != null && chain.IsVisibleInTree() && chain.Multimesh.InstanceCount > 0,
+            "The chain did not assemble when its buoy came into detailed range.");
+        marks.Step(SamplingStep, body.GlobalPosition + Vector3.Right * BeyondOldSwitch, launch, null, 0f);
+        Require(!chain.IsVisibleInTree(), "The chain remained visible beyond its detailed range.");
     }
 
     private static void CheckLodContinuity(VoyageBuoys marks, VoyageBuoyLayout layout, SurveyBoat launch)

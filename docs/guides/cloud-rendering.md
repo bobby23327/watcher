@@ -91,6 +91,8 @@ GPU 回放使用接近水平的夜间掠视和白天混合云层两种机位。
 
 体积云追踪与合成随工程发布 `cloud_programs.res`。八个 SPIR-V 程序覆盖追踪与合成、MSAA 开关和两种历史纹理格式。着色器包含文件修改后，用作者工具从同一份源码与绑定布局重新烘焙，再执行 `validate.ps1 -Step CloudShaders` 校验源码指纹及所有阶段。D3D12 开发机可另用 `--cache-d3d12` 在 `user://` 下生成该机器的驱动字节码，键包含驱动标识、引擎版本和源码指纹。发行包使用通用 SPIR-V，并由玩家的驱动建立管线。[烘焙器](../../world/weather/cloud_rendering/authoring/BakeCloudShaders.cs) · [编译产物](../../world/weather/cloud_rendering/cloud_programs.res)
 
+正式巡视开场在读取场景依赖时准备云追踪的驱动着色器和计算管线。加载页等到设备所支持的历史纹理格式下，有多重采样和单样本深度的两套追踪都可用，再交出场景。玩家视口或平面倒影首次使用时接管对应程序；合成管线从实际颜色附件创建。直接打开场景时按实际视口准备。开场审计的 `--render-stages` 分别记录原生字节码生成、着色器对象、计算和合成管线耗时。[启动预备](../../world/weather/cloud_rendering/CloudStartupWarmup.cs) · [视口资源](../../world/weather/cloud_rendering/CloudRenderGpu.cs)
+
 ```powershell
 & .\tools\godot.ps1 --rendering-driver vulkan --resolution 320x180 --audio-driver Dummy --script res://world/weather/cloud_rendering/authoring/BakeCloudShaders.cs
 & .\tools\validate.ps1 -Step CloudShaders
@@ -136,7 +138,7 @@ GPU 回放使用接近水平的夜间掠视和白天混合云层两种机位。
 | --- | --- |
 | 云相机视差、天气权重、乳状云、对流单体 | [CloudVolume](../../tests/CloudVolume.cs) · [CloudWeatherTest](../../tests/CloudWeatherTest.cs) · [MammatusCoverageTest](../../tests/MammatusCoverageTest.cs) · [SupercellTest](../../tests/SupercellTest.cs) |
 | 乳状云覆盖随航行原点迁移保持连续 | [VoyageMammatusContinuity](../../tests/VoyageMammatusContinuity.cs)，可无图形检查岛心光照，也可用 D3D12 同时读回 GPU 覆盖与射线区间。 |
-| 附件重建、MSAA 切换、进出树 | [CloudBindingReplay](../../tests/CloudBindingReplay.gd) |
+| 附件重建、MSAA 切换、进出树，及 `--cloud-warmup` / `--cancel-cloud-warmup` 的追踪管线准备和退出 | [CloudBindingReplay](../../tests/CloudBindingReplay.gd) |
 | 绘制连接的重载前解绑、退树重进、分帧倒影发布 | [SeaSkyCachePipelineTest](../../tests/SeaSkyCachePipelineTest.cs) |
 | 云追踪、全屏合成、MSAA 解析与剪影画面对照 | [CloudRenderReplay](../../tests/CloudRenderReplay.cs) · [复测命令与数据](../tasks/cloud-render-replay.md) |
 | 8 km 外仰视云塔、内缘望出、墙内云峰的 12 秒变化 | [CloudRenderReplay 的 `all wall` 工况](../../tests/CloudRenderReplay.cs) · [1080p 云通道预算与命令](../tasks/cloud-wall-replay.md#测量云通道) |

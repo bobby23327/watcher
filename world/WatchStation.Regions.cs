@@ -18,6 +18,7 @@ public partial class WatchStation
     }
 
     internal bool CanApproach(Vector3 point) => _regions?.AllowApproach(point) ?? true;
+    internal bool IsLighthouseApproach(Vector3 point) => _regions?.IsLighthouseApproach(point) == true;
     internal bool CanStreamDistantVoyage => _details == null || _regions?.HasPresentedQuay == true;
     internal bool RequestFacility(string path) => _regions?.RequestFacility(path) ?? false;
 

@@ -17,6 +17,7 @@ internal sealed class OffshoreVoyageOpening
 
     internal bool AllowScenery => _elapsed >= FirstScenerySeconds;
     internal bool AllowHorizon => _elapsed >= HorizonSeconds;
+    internal bool HoldsHomeCoast => _sections.Length != 0;
 
     internal OffshoreVoyageOpening(WatchStation station, Vector2 start)
     {

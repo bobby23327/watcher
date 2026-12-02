@@ -53,6 +53,8 @@ public partial class SeaInkPatrolTest : WatchStartupTest
     private void CheckIdlePresentation()
     {
         var presentation = Game.GetNode<UiPresentationHub>("PatrolPresentation");
+        Require(presentation.GetNodeOrNull<WatchLogbook>("WatchLogbook") == null,
+            "The hidden logbook should be assembled when the player opens it.");
         for (int frame = 0; frame < 64; frame++) SampleInterface(presentation, frame);
         long before = GC.GetAllocatedBytesForCurrentThread();
         for (int frame = 0; frame < 256; frame++) SampleInterface(presentation, frame);

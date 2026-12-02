@@ -36,6 +36,7 @@
 | --- | --- |
 | 启动画面、资源装配和首次绘制 | [StartupTiming.gd](../../tests/StartupTiming.gd) 测工作区，Windows Release 用 [`--watch-opening-audit`](#release-正式开场)。两者都从正式玩家入口测到实际走动，可追加合成阶段和灯塔机位检查。[启动编译优化与复测](../tasks/startup-shader-compilation-2026-11-28.md) |
 | 开场实际可操作和出生岛流送 | [StartupControlTiming.cs](../../tests/StartupControlTiming.cs) 在港湾完成绘制后发送移动和登船输入。用 `-- --idle-harbour` 验证停留港内时的输入和帧间隔。用 `-- --stream-check` 测请求远区时的接入。[港湾开场复测](../tasks/harbour-first-startup-2026-11-28.md) |
+| Release 港湾走动、登船和长帧 | [`release-boot-input`](#release-正式开场) 经发行包正式入口，在独立空档发送真实输入，并从首张玩家画面开始测量 15 秒。[Release 输入探针](../../tests/ReleaseStartupControlTiming.cs) |
 | 海上读档到油门响应 | [WatchOffshoreResumeTest.cs](../../tests/WatchOffshoreResumeTest.cs) 经正式入口恢复外海驾驶存档，记录落位、首次提交、首个可操作画面和实际 W 油门响应。用 `-- --render-stages --observe-stream` 查看首帧渲染阶段和随后十秒的分批流送，`--quay` 用相同画质采港湾对照。[海上读档实测](../tasks/open-water-startup-2026-11-28.md) |
 | 常态走路、静海、暴雨整帧与尾部 | [PatrolFrameAudit.gd](../../tests/PatrolFrameAudit.gd) 保存帧和事件；用 [measure_patrol_pair.ps1](../../tools/measure_patrol_pair.ps1) 做 A1/B1/B2/A2 对照，或用 [compare_patrol_frames.ps1](../../tools/compare_patrol_frames.ps1) 重算样本。[帧时审计](../tasks/performance-audit-2026-11-25.md) · [1× 行走尾部](../tasks/walk-tail-summary-2026-11-25.md) |
 | 群岛航行 1080p60 全程与固定机位 | Release 导出包 `-- voyage-replay`（含 `probe`、`look-ashore`、`audit`、`without-paint`），详见[群岛航行回归](voyage.md#回归) · [航行性能实录](../tasks/voyage-north-reach.md) |
@@ -48,7 +49,7 @@
 
 ## 回归
 
-正式开场在一个后台请求中读取巡视场景、工作艇、WATCH 塔区场景及细节模型，随后装配碰撞、宿舍和观测设施。第一张遮罩下的 3D 绘制同时提交塔外和门廊镜面。其余塔区机位绘完并推进物理步后，将根视口与输入一同交还玩家。塔区随站点常驻，沿岸植被按距离读取和接入。远岛的地平线代理在离开港湾或登上高地后读取。[开场资源](../../game/opening_assets.tscn) · [开场预绘](../../game/Main.Opening.cs) · [正式入口回归](../../tests/StationDetailStreamingTest.cs)
+正式开场在一个后台请求中读取巡视场景、工作艇、航标、WATCH 塔区场景及细节模型，同时准备两种体积云追踪管线。港湾开场在遮罩下绘制塔外、门廊镜面和玩家机位，再开放输入。塔区落点增加室内预绘。外海恢复可从实际舵位预绘。塔区和碰撞随站点装配，沿岸植被按距离读取和接入。远处航标的锚链进入原有可见距离后生成，值班簿界面在打开时装配。远岛的地平线代理在离开港湾或登上高地后读取。[开场资源](../../game/opening_assets.tscn) · [云管线准备](../../world/weather/cloud_rendering/CloudStartupWarmup.cs) · [开场预绘](../../game/Main.Opening.cs) · [正式入口回归](../../tests/StationDetailStreamingTest.cs)
 
 海上存档在舵位、未系缆且玩家和艇均处于海岸碰撞预警范围之外时，首帧前恢复航位、艇况和环境时钟。从海上开场可延后本港护舷的区块装配。离主岛较远时，主岛岩体和本地地平线在开船后分批显示，岸景细节到近岸时生成和接入。远岛代理在首帧后分区读取，近岸碰撞可优先触发流送。陆地存档、系泊存档及需要海岸碰撞的存档按落位条件等待。[海上开场](../../game/voyage/OffshoreVoyageOpening.cs) · [航程落位](../../game/voyage/VoyageRuntime.Persistence.cs)
 
@@ -71,6 +72,13 @@ New-Item -ItemType Directory -Force .godot/voyage-export | Out-Null
 
 ```powershell
 & .\watcher.exe --rendering-driver d3d12 --resolution 1280x720 --audio-driver Dummy --disable-vsync --log-file watch-opening.log -- --watch-opening-audit --render-stages --check-control --first-lighthouse-looks | Out-Null
+```
+
+`release-boot-input` 在正式入口使用独立空档与默认画质。探针先检查人物在地面实际横移，再检查按键登上原泊位工作艇。15 秒窗口从开场遮罩撤下后的第一张玩家镜头画面开始，包含在窗口内起步且跨过窗口终点的长帧。配对时给每个进程不同的输出目录，应用缓存随目录隔离。用例参数与退出码保存在 `runs.jsonl`，采样汇总在对应的 `stdout.log`。[正式游玩矩阵](../../tests/playthrough_audit.json) · [输入与帧时探针](../../tests/ReleaseStartupControlTiming.cs)
+
+```powershell
+& .\tests\run_playthrough_audit.ps1 -Id release-boot-input `
+    -ReleaseExecutable .godot/voyage-export/watcher.exe -OutputDirectory .godot/startup-input-a1
 ```
 
 Shader Baker 扫描导出资源。WATCH 正式开场还会生成一些运行时材质变体。先从一个全新的隔离用户目录运行同一 Release 的开场审计，再用该轮的 `shader_cache` 生成补齐缓存的发行包。工具保留源包所有资源，写入匹配的 D3D12 中间着色器，并输出到新目录。用另一个新用户目录验证补齐后的包。[缓存打包工具](../../tools/bundle_opening_shader_cache.ps1)

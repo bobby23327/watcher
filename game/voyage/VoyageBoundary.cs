@@ -26,12 +26,12 @@ internal sealed partial class VoyageBoundary : Node3D
         internal float DistanceInside(Vector2 point) => (point - Center).Dot(InwardNormal);
     }
 
-    internal void Configure(Rect2 bounds)
+    internal void Configure(Rect2 bounds, Shader shader)
     {
         if (!bounds.Position.IsFinite() || !bounds.Size.IsFinite() || bounds.Size.X <= 0f || bounds.Size.Y <= 0f)
             throw new ArgumentOutOfRangeException(nameof(bounds));
         _bounds = bounds;
-        Shader shader = GD.Load<Shader>(ShaderPath) ?? throw new InvalidOperationException("Voyage boundary shader is missing.");
+        shader ??= GD.Load<Shader>(ShaderPath) ?? throw new InvalidOperationException("Voyage boundary shader is missing.");
         var center = bounds.GetCenter();
         _sides[0] = AddSide(new(bounds.Position.X, center.Y), Vector2.Right, bounds.Size.Y, shader);
         _sides[1] = AddSide(new(bounds.End.X, center.Y), Vector2.Left, bounds.Size.Y, shader);

@@ -87,6 +87,8 @@ WATCH 潮洞与 Kittiwake 近景岸坡（含栈桥下的遮蔽）使用同一套
 
 WATCH 岩体使用屏幕空间 LOD。大型岩体的可见网格按空间分块，并沿用同一岩体的天光图、材质和雨水采样。相邻区块的边界在各档 LOD 共用同一组边。测绘节点继续提供碰撞和海面反射遮蔽，局部光源按阴影区块剔除。更新侵蚀模型后重烘天光和阴影区块。岩体源网格或天光展开变化后，再重烘可见区块。[岩体源资源](../../prototypes/twin_review/erosion/window.glb) · [可见区块烘焙](../../world/island/window_station/bake_rock_sections.gd) · [阴影区块烘焙](../../world/island/window_station/bake_rock_shadows.gd)
 
+WATCH 大陆架的 16 个自适应渲染区块各带最多两档屏幕空间 LOD。近处沿用已有的自适应网格、法线与沉积遮罩，远档沿用同一批顶点和边界。水深、潮池与碰撞继续使用 1 米测绘网格。[大陆架烘焙](../../world/weather/window_coast/BakeWindowShelf.cs) · [区块与 LOD](../../world/weather/window_coast/WindowShelfRenderMesh.cs) · [网格与碰撞回归](../../tests/WindowShelfLodTest.cs)
+
 共用松树的远景网格复用近景树干和枝条，将每簇松针替换为保留风摆权重的四个三角形。修改树形后，通过 `--pine-lods` 重新烘焙远景网格。[树种烘焙](../../world/island/woodland/BakeSpecies.cs)
 
 WATCH 的三棵松树在约 26 米外使用远景松针网格。重烘树形后用图形渲染器打包岸坡植被，保留灌木和草丛的实例变换。[WATCH 植被打包](../../world/island/window_habitat/pack_habitat.gd)

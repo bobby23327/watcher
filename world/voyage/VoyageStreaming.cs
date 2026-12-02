@@ -80,13 +80,15 @@ public partial class VoyageStreaming : Node3D
         foreach (var slot in _working) slot.Rebase(origin);
     }
 
-    internal void PrepareHomeBerth()
+    internal void PrepareHomeBerth(PackedScene prepared)
     {
         EnsureConfigured();
         var home = _chart.Coasts.Single(coast => coast.Id == _chart.HomeBerth.Id);
         var slot = _coasts[home].Terrain;
-        var packed = ResourceLoader.Load<PackedScene>(home.CollisionAndTerrain)
+        var packed = prepared ?? ResourceLoader.Load<PackedScene>(home.CollisionAndTerrain)
             ?? throw new InvalidOperationException($"Cannot load the starting berth at {home.CollisionAndTerrain}.");
+        if (!string.Equals(packed.ResourcePath, home.CollisionAndTerrain, StringComparison.Ordinal))
+            throw new InvalidOperationException($"Expected {home.CollisionAndTerrain} for the starting berth, found {packed.ResourcePath}.");
         slot.Reuse(packed);
         slot.Stage(_origin);
         slot.InstallStep(this);

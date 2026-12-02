@@ -22,9 +22,8 @@ public sealed class VoyageChart
     public const float SectorMeters = 512f;
 
     // Godot can reuse the native cached manifest between patrols, so its managed instance must outlive them.
-    private static readonly Lazy<VoyageChartDefinition> InstalledManifest = new(() =>
-        ResourceLoader.Load<VoyageChartDefinition>(ManifestPath)
-        ?? throw new InvalidDataException($"Cannot load the voyage chart: {ManifestPath}"));
+    private static readonly object InstalledManifestLock = new();
+    private static VoyageChartDefinition _installedManifest;
 
     private readonly VoyageCoastDepth _destinationDepth;
     internal VoyageShelfSectors Shelves { get; } = new();
@@ -44,9 +43,25 @@ public sealed class VoyageChart
     private readonly VoyageBeacon[] _beacons;
     public Rect2 DestinationBedBounds => _destinationDepth.Bounds;
 
-    public static VoyageChart Load()
+    public static VoyageChart Load() => CreateInstalledChart(KeepInstalledManifest());
+
+    internal static VoyageChart Load(VoyageChartDefinition definition)
     {
-        var definition = InstalledManifest.Value;
+        ArgumentNullException.ThrowIfNull(definition);
+        if (!string.Equals(definition.ResourcePath, ManifestPath, StringComparison.Ordinal))
+            throw new InvalidDataException($"Expected the installed voyage chart '{ManifestPath}', found '{definition.ResourcePath}'.");
+        return CreateInstalledChart(KeepInstalledManifest(definition));
+    }
+
+    private static VoyageChartDefinition KeepInstalledManifest(VoyageChartDefinition prepared = null)
+    {
+        lock (InstalledManifestLock)
+            return _installedManifest ??= prepared ?? ResourceLoader.Load<VoyageChartDefinition>(ManifestPath)
+                ?? throw new InvalidDataException($"Cannot load the voyage chart: {ManifestPath}");
+    }
+
+    private static VoyageChart CreateInstalledChart(VoyageChartDefinition definition)
+    {
         if (definition.BuoyLayout == null)
             throw new InvalidDataException($"The voyage chart requires its baked buoy layout: {ManifestPath}");
         if (definition.BuoyLayout.Routes is not { Length: > 0 })

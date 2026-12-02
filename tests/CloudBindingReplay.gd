@@ -2,6 +2,9 @@ extends SceneTree
 
 const COUNTERS := preload("res://tests/PatrolAuditCounters.cs")
 const SKY := preload("res://world/weather/sky.tscn")
+const CLOUD_STARTUP := preload("res://world/weather/cloud_rendering/CloudStartupWarmup.cs")
+const CLOUD_STARTUP_ARGUMENT := "--cloud-warmup"
+const CLOUD_CANCEL_ARGUMENT := "--cancel-cloud-warmup"
 const WARMUP := 32
 const SAMPLES := 120
 const READBACK_FRAMES := 8
@@ -20,6 +23,10 @@ func run() -> void:
 		push_error("Cloud binding replay requires a rendering device.")
 		quit(1)
 		return
+	var arguments := OS.get_cmdline_user_args()
+	if arguments.has(CLOUD_CANCEL_ARGUMENT) or arguments.has(CLOUD_STARTUP_ARGUMENT):
+		if not await prepare_cloud_pipelines(arguments.has(CLOUD_CANCEL_ARGUMENT)):
+			return
 	await prepare_sky()
 	await measure_allocations()
 	await capture("initial", 0)
@@ -38,6 +45,26 @@ func run() -> void:
 		quit(1)
 		return
 	quit()
+
+func prepare_cloud_pipelines(cancel: bool) -> bool:
+	var startup := CLOUD_STARTUP.new() as Node
+	if startup.GetStatus() != ERR_BUSY:
+		startup.free()
+		push_error("Cloud pipeline preparation must wait until the startup node enters the tree.")
+		quit(1)
+		return false
+	root.add_child(startup)
+	if cancel:
+		quit()
+		return false
+	while startup.GetStatus() == ERR_BUSY:
+		await process_frame
+	if startup.GetStatus() != OK:
+		push_error("Cloud pipeline preparation failed.")
+		quit(1)
+		return false
+	print("cloud_warmup_ready_us=", Time.get_ticks_usec())
+	return true
 
 func prepare_sky() -> void:
 	root.size = Vector2i(384, 216)
