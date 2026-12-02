@@ -6,6 +6,7 @@ using System.Runtime.InteropServices;
 
 internal sealed class CoastalCrestSelection : IDisposable
 {
+    internal const string ShaderPath = "res://world/weather/shore_impact/select_coastal_crests.glsl";
     private const int BucketMeters = 32, CoastBuckets = CoastalImpactGpu.Side / BucketMeters;
     private const int ViewBuckets = 5, CrestsPerBucket = 2;
     private const int SlotsPerBucket = 2 * CrestsPerBucket, WorkgroupWidth = 32;
@@ -15,8 +16,6 @@ internal sealed class CoastalCrestSelection : IDisposable
     private const float MaximumHorizontalRangeM = 64.01f;
     internal const int Capacity = ViewBuckets * ViewBuckets * SlotsPerBucket;
     private readonly RenderingDevice _device = RenderingServer.GetRenderingDevice();
-    private readonly RDShaderFile _source = GD.Load<RDShaderFile>("res://world/weather/shore_impact/select_coastal_crests.glsl")
-        ?? throw new InvalidOperationException("Missing coastal water body selection kernel.");
     private readonly Texture2Drd _history;
     private readonly Rect2?[] _rockBounds = new Rect2?[CoastBuckets * CoastBuckets];
     private View? _lastView;
@@ -31,18 +30,14 @@ internal sealed class CoastalCrestSelection : IDisposable
 
     private void Initialize()
     {
-        using var spirv = _source.GetSpirV();
-        string error = spirv.GetStageCompileError(RenderingDevice.ShaderStage.Compute);
-        if (error.Length > 0) throw new InvalidOperationException(error);
-        _shader = _device.ShaderCreateFromSpirV(spirv);
-        _kernel = _device.ComputePipelineCreate(_shader);
+        (_shader, _kernel) = StartupComputePreparation.TakeOrCompile(_device, ShaderPath);
         using var format = new RDTextureFormat { Width = CoastBuckets * CoastBuckets * SlotsPerBucket, Height = 2,
             Format = RenderingDevice.DataFormat.R32G32B32A32Sfloat, UsageBits = RenderingDevice.TextureUsageBits.StorageBit |
                 RenderingDevice.TextureUsageBits.SamplingBit | RenderingDevice.TextureUsageBits.CanCopyToBit |
                 RenderingDevice.TextureUsageBits.CanCopyFromBit };
         using var view = new RDTextureView();
         _image = _device.TextureCreate(format, view);
-        if (!_kernel.IsValid || !_image.IsValid || _device.TextureClear(_image, Colors.Transparent, 0, 1, 0, 1) != Error.Ok)
+        if (!_image.IsValid || _device.TextureClear(_image, Colors.Transparent, 0, 1, 0, 1) != Error.Ok)
             throw new InvalidOperationException("Cannot initialize coastal water body selection.");
         Texture.TextureRdRid = _image;
     }

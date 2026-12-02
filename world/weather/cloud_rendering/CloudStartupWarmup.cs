@@ -14,6 +14,7 @@ public partial class CloudStartupWarmup : Node
     private readonly CancellationTokenSource _closing = new();
     private RenderingDevice _device;
     private OpeningWeatherWarmup _weather;
+    private StartupComputePreparation _coastal;
     private Preparation _preparation;
     private string _fingerprint;
     private Error _status = Error.Busy;
@@ -46,6 +47,8 @@ public partial class CloudStartupWarmup : Node
     {
         if (_status != Error.Ok) return _status;
         bool pending = _weather is { Complete: false };
+        try { pending |= _coastal?.IsReady() == false; }
+        catch (Exception failure) { return ReportFailure(failure); }
         foreach (var preparation in _preparations)
         {
             if (!preparation.Job.IsCompleted) pending = true;
@@ -55,6 +58,19 @@ public partial class CloudStartupWarmup : Node
         }
         return pending ? Error.Busy : Error.Ok;
     }
+
+    public int GetCompletedCount()
+    {
+        int count = (_coastal?.CompletedCount ?? 0) + (_weather is { Complete: true } ? 1 : 0);
+        foreach (var preparation in _preparations)
+            if (preparation.Job.IsCompletedSuccessfully) count++;
+        return count;
+    }
+
+    public int GetTotalCount() => _preparations.Count + (_coastal == null ? 0 : StartupComputePreparation.TotalCount)
+        + (_weather == null ? 0 : 1);
+
+    public void ActivateCoastalPreparation() => _coastal?.Activate();
 
     private void Begin()
     {
@@ -70,6 +86,8 @@ public partial class CloudStartupWarmup : Node
             _active = this;
         }
         if (_preparation != Preparation.PatrolOpening || RenderingServer.GetCurrentRenderingDriverName() != "d3d12") return;
+        _coastal = new StartupComputePreparation();
+        _coastal.Begin(_device);
         _weather = OpeningWeatherWarmup.Create();
         AddChild(_weather);
     }
@@ -106,6 +124,8 @@ public partial class CloudStartupWarmup : Node
             if (_active == this) _active = null;
         _closing.Cancel();
         foreach (var preparation in _preparations) Finish(preparation);
+        _coastal?.Close();
+        _coastal?.Dispose();
         _closing.Dispose();
     }
 

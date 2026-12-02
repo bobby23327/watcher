@@ -50,7 +50,11 @@
 
 ## 回归
 
-正式开场后台读取巡视场景、工作艇和航标。航图和存档决定落点所需的岸区和灯塔资源。新航程先装配港湾碰撞和灯塔外观，塔区细节随后流送，续档保留实体灯塔。准备体积云追踪管线时，D3D12 同步准备岸泡和天空方向图。开场遮罩等玩家落位并完成该机位的首张画面后才开放输入。远处航标的锚链进入可见距离后生成，值班簿在打开时装配。[开场资源](../../game/opening_assets.tscn) · [管线准备](../../world/weather/cloud_rendering/CloudStartupWarmup.cs) · [开场落位](../../game/Main.Opening.cs) · [正式入口回归](../../tests/StationDetailStreamingTest.cs)
+正式开场后台读取巡视场景、工作艇和航标。航图和存档决定落点所需的岸区和灯塔资源。新航程先装配港湾碰撞和灯塔外观，塔区细节随后流送，续档保留实体灯塔。Forward+ 预热两种采样的体积云追踪管线。D3D12 还在工作线程依次创建岸浪冲击、浪涌对齐和浪峰筛选管线，同时使用加载层后的视口准备岸泡和天空方向图的 Canvas 管线。加载界面显示资源百分比、已就绪的准备项和累计用时。[开场资源](../../game/opening_assets.tscn) · [管线准备](../../world/weather/cloud_rendering/CloudStartupWarmup.cs)
+
+玩家落位后，主视口保持暂停，辅助泡沫、实时天空和干燥镜头的水线预绘依次获得绘制帧。浸水时继续按需绘制水线。首张玩家视角仍由加载层遮住，完成绘制后才放开输入。试验原型和其他入口仍可按需创建未预热的管线。[开场落位](../../game/Main.Opening.cs) · [正式入口回归](../../tests/StationDetailStreamingTest.cs)
+
+港湾泡沫的 `OffshoreFoam/ContactCapture/UpperContact` 和 `LowerContact` 用 2D 视口生成实体的上下高度。首次接触采集浮标和齿轮箱时不需要 3D 深度预绘。用视口 RID 对齐原生 `vp_begin`、`vp_end` 和内部绘制标记可定位辅助视口的首用等待。[高度图](../../world/weather/WaterContactAtlas.cs) · [视口计时](../../tests/ViewportGpuTimestamps.cs)
 
 海上存档在舵位、未系缆且玩家和艇均处于海岸碰撞预警范围之外时，首帧前恢复航位、艇况和环境时钟。从海上开场可延后本港护舷的区块装配。离主岛较远时，主岛岩体和本地地平线在开船后分批显示，岸景细节到近岸时生成和接入。远岛代理在首帧后分区读取，近岸碰撞可优先触发流送。陆地存档、系泊存档及需要海岸碰撞的存档按落位条件等待。[海上开场](../../game/voyage/OffshoreVoyageOpening.cs) · [航程落位](../../game/voyage/VoyageRuntime.Persistence.cs)
 

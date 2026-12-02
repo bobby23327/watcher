@@ -2,6 +2,7 @@
 
 [ext_resource type="Script" path="res://game/startup.gd" id="loader"]
 [ext_resource type="Script" path="res://game/StartupSetup.cs" id="setup"]
+[ext_resource type="Script" path="res://game/startup_cover.gd" id="cover"]
 
 [sub_resource type="SystemFont" id="Font"]
 font_names = PackedStringArray("Microsoft YaHei UI", "Noto Sans CJK SC", "PingFang SC", "Arial")
@@ -49,7 +50,9 @@ script = ExtResource("loader")
 patrol_scene = "res://game/main.tscn"
 
 [node name="OpeningCover" type="CanvasLayer" parent="."]
+process_mode = 3
 layer = 100
+script = ExtResource("cover")
 
 [node name="Backdrop" type="ColorRect" parent="OpeningCover"]
 anchors_preset = 15
@@ -70,7 +73,7 @@ grow_vertical = 2
 
 [node name="Loading" type="VBoxContainer" parent="OpeningCover/Backdrop/Center"]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(256, 0)
+custom_minimum_size = Vector2(360, 0)
 layout_mode = 2
 theme_override_constants/separation = 16
 
@@ -89,13 +92,24 @@ theme_override_styles/fill = SubResource("Fill")
 max_value = 1.0
 step = 0.0
 show_percentage = false
+indeterminate = true
 
-[node name="Status" type="Label" parent="OpeningCover/Backdrop/Center/Loading"]
+[node name="Details" type="HBoxContainer" parent="OpeningCover/Backdrop/Center/Loading"]
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="Status" type="Label" parent="OpeningCover/Backdrop/Center/Loading/Details"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_colors/font_color = Color(0.71, 0.77, 0.77, 1)
+text = "UI_STARTUP_LOADING"
+
+[node name="Elapsed" type="Label" parent="OpeningCover/Backdrop/Center/Loading/Details"]
 unique_name_in_owner = true
 layout_mode = 2
 theme_override_colors/font_color = Color(0.71, 0.77, 0.77, 1)
-text = "UI_STARTUP_LOADING"
-horizontal_alignment = 1
+text = "00:00"
 
 [node name="FirstRun" type="MarginContainer" parent="OpeningCover/Backdrop"]
 unique_name_in_owner = true

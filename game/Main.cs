@@ -170,7 +170,7 @@ public partial class Main : IslandVisit
     public override void _ExitTree()
     {
         ReleaseVoyageExitWindow();
-        _openingDraw.Resume();
+        ReleaseOpeningDraw();
         ReleasePresentation();
         if (IsInstanceValid(Player))
         {

@@ -32,6 +32,8 @@ public partial class WaterContactCaptureTest : AsyncSceneTest
         if (RenderingServer.GetRenderingDevice() == null) throw new InvalidOperationException("Contact depth needs Forward+.");
         SetUp();
         using var first = await Render(true);
+        Check(_capture.GetNode<SubViewport>("UpperContact").Disable3D && _capture.GetNode<SubViewport>("LowerContact").Disable3D,
+            "Water contact heights must draw without waking a 3D rendering pass.");
         CheckIntervals(first);
         if (OS.GetCmdlineUserArgs().Contains("capture")) WriteEvidence(first, "original");
         if (OS.GetCmdlineUserArgs().Contains("timing")) await MeasureGearcase();

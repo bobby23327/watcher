@@ -19,7 +19,8 @@ public partial class Main
         _openingCover = GetNodeOrNull<CanvasLayer>("OpeningCover");
         if (OpeningComplete) return;
         _openingHasGraphics = DisplayServer.GetName() != "headless";
-        _traceOpening = OS.GetCmdlineUserArgs().Any(argument => argument is "--watch-opening-audit" or "startup-control-timing");
+        _traceOpening = OS.GetCmdlineUserArgs().Any(argument =>
+            argument is "--watch-opening-audit" or "startup-control-timing" or "--render-stages");
         if (_openingHasGraphics) _openingDraw.Suspend(GetViewport());
     }
 
@@ -50,6 +51,7 @@ public partial class Main
 
     private async void BeginOpening()
     {
+        if (_openingHasGraphics) DeferOpeningAuxiliaryViews();
         MarkOpeningPhase("patrol_assembled");
         await AwaitOpeningPlacement();
         if (!IsInsideTree()) return;
@@ -61,7 +63,12 @@ public partial class Main
         }
         if (_traceOpening) GD.Print($"Startup landing={OpeningLanding} engine_ms={Time.GetTicksMsec()}");
         MarkOpeningPhase(placed ? "placement_ready" : "placement_waiting");
-        if (_openingHasGraphics) await DrawOpeningPlayer();
+        if (_openingHasGraphics)
+        {
+            await DrawOpeningAuxiliaryViews();
+            if (!IsInsideTree()) return;
+            await DrawOpeningPlayer();
+        }
         if (IsInsideTree()) FinishOpening(placed);
     }
 
@@ -78,8 +85,37 @@ public partial class Main
         return Voyage?.RestoredSavedLanding == true ? OpeningRoute.CoastalResume : OpeningRoute.Harbour;
     }
 
+    private void DeferOpeningAuxiliaryViews()
+    {
+        _submersion.DeferDryStartupCapture = true;
+        Station.Ocean.DeferStartupSkyCapture = true;
+        ShowOpeningPhase("UI_STARTUP_AUXILIARY");
+    }
+
+    private async Task DrawOpeningAuxiliaryViews()
+    {
+        await DrawOpeningAuxiliaryFrame("opening_auxiliary_frame_drawn");
+        if (!IsInsideTree()) return;
+        Station.Ocean.DeferStartupSkyCapture = false;
+        await DrawOpeningAuxiliaryFrame("opening_sky_frame_drawn");
+        if (!IsInsideTree()) return;
+        _submersion.DeferDryStartupCapture = false;
+        await DrawOpeningAuxiliaryFrame("opening_waterline_frame_drawn");
+    }
+
+    private async Task DrawOpeningAuxiliaryFrame(string phase)
+    {
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        if (!IsInsideTree()) return;
+        await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+        MarkOpeningPhase(phase);
+    }
+
+    private void ShowOpeningPhase(StringName label) => _openingCover.Call("show_phase", label);
+
     private async Task DrawOpeningPlayer()
     {
+        ShowOpeningPhase("UI_STARTUP_DRAWING");
         _openingDraw.Resume();
         Player.Lens.MakeCurrent();
         await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
@@ -99,6 +135,13 @@ public partial class Main
         Station.FinishOpening();
         SetSession(_mouseCaptureSuspended ? Session.WindowUnfocused : Session.Patrol);
         if (placed && Player.HasControlInput) MarkOpeningPhase("control_released");
+    }
+
+    private void ReleaseOpeningDraw()
+    {
+        _openingDraw.Resume();
+        if (IsInstanceValid(_submersion)) _submersion.DeferDryStartupCapture = false;
+        if (IsInstanceValid(Station?.Ocean)) Station.Ocean.DeferStartupSkyCapture = false;
     }
 
     private void MarkOpeningPhase(string phase)

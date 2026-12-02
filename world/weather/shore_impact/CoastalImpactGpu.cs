@@ -6,6 +6,8 @@ using System.Runtime.InteropServices;
 
 internal sealed partial class CoastalImpactGpu : IDisposable
 {
+    internal const string ImpactShaderPath = "res://world/weather/shore_impact/coastal_impact.glsl";
+    internal const string AlignmentShaderPath = "res://world/weather/shore_impact/align_coastal_surge.glsl";
     internal const int Side = CoastalImpactCells.FieldSide;
     internal const int SpraySlots = 3;
     internal const int SprayBands = 2;
@@ -83,8 +85,6 @@ internal sealed partial class CoastalImpactGpu : IDisposable
     internal CoastalImpactGpu()
     {
         _device = RenderingServer.GetRenderingDevice() ?? throw new InvalidOperationException("Coastal impacts require a rendering device.");
-        _source = GD.Load<RDShaderFile>("res://world/weather/shore_impact/coastal_impact.glsl")
-            ?? throw new InvalidOperationException("The coastal impact compute shader is missing.");
         RenderingServer.CallOnRenderThread(Callable.From(Initialize));
     }
 

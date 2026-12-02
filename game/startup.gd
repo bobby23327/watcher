@@ -15,7 +15,7 @@ const STARTUP_CONTROL_TIMING_ARGUMENT := "startup-control-timing"
 const STARTUP_CONTROL_TIMING_SCRIPT := "res://tests/ReleaseStartupControlTiming.cs"
 const SKIP_SETUP_FOR_TEST := &"skip_first_run_for_test"
 
-enum LoadStage { READING, LOADED, PREPARING }
+enum LoadStage { READING, LOADED, PREPARING, ASSEMBLING }
 
 @export_file("*.tscn") var patrol_scene: String
 @onready var opening_cover: CanvasLayer = $OpeningCover
@@ -27,7 +27,7 @@ var progress: Array = []
 var load_stage := LoadStage.READING
 var setup_pending := false
 var preparing: bool:
-	get: return load_stage == LoadStage.PREPARING
+	get: return load_stage == LoadStage.ASSEMBLING
 var loading_path: String
 var opening_audit := false
 var trace_opening := false
@@ -43,7 +43,7 @@ func _ready() -> void:
 	select_entry(arguments)
 	opening_audit = patrol_scene == PATROL_SCENE and arguments.has(OPENING_AUDIT_ARGUMENT)
 	var control_timing := patrol_scene == PATROL_SCENE and arguments.has(STARTUP_CONTROL_TIMING_ARGUMENT)
-	trace_opening = opening_audit or control_timing
+	trace_opening = opening_audit or control_timing or arguments.has("--render-stages")
 	mark_phase("startup_ready")
 	if not attach_timing_probes(control_timing):
 		fail("Cannot attach the formal patrol startup timing probe.")
@@ -54,7 +54,7 @@ func _ready() -> void:
 	if patrol_scene == PATROL_SCENE and not prepare_voyage_entry():
 		return
 	mark_phase("opening_assets_requested")
-	begin_setup(trace_opening)
+	begin_setup(opening_audit or control_timing)
 
 func select_entry(arguments: PackedStringArray) -> void:
 	if not arguments.is_empty() and arguments[0] == OFFSHORE_SWELL_REPLAY_ARGUMENT:
@@ -107,17 +107,14 @@ func begin_cloud_warmup() -> Error:
 	return OK
 
 func _process(_delta: float) -> void:
-	if load_stage == LoadStage.PREPARING:
+	if preparing:
 		open_ready_patrol()
 		return
 	if load_stage == LoadStage.READING and poll_chart() and poll_assets():
 		load_stage = LoadStage.LOADED
 		mark_phase("opening_assets_ready")
-	if load_stage == LoadStage.LOADED and not setup_pending:
-		# Present the assembly stage before the scene tree and renderer take the main thread.
-		status_label.text = "UI_STARTUP_ASSEMBLING"
-		progress_bar.value = progress_bar.max_value
-		load_stage = LoadStage.PREPARING
+	if (load_stage == LoadStage.LOADED or load_stage == LoadStage.PREPARING) and not setup_pending:
+		prepare_assembly()
 
 func begin_setup(timing_requested: bool) -> void:
 	var error := setup.connect(&"Completed", finish_setup, CONNECT_ONE_SHOT)
@@ -180,8 +177,10 @@ func poll_assets() -> bool:
 func poll_scene(path: String, scene_progress: Array = []) -> PackedScene:
 	match ResourceLoader.load_threaded_get_status(path, scene_progress):
 		ResourceLoader.THREAD_LOAD_IN_PROGRESS:
-			if path == loading_path:
-				progress_bar.value = scene_progress[0]
+			if path == loading_path and not scene_progress.is_empty():
+				progress_bar.indeterminate = false
+				progress_bar.show_percentage = true
+				progress_bar.value = clampf(scene_progress[0], 0.0, 1.0)
 		ResourceLoader.THREAD_LOAD_LOADED:
 			var scene := ResourceLoader.load_threaded_get(path) as PackedScene
 			if scene != null:
@@ -191,15 +190,34 @@ func poll_scene(path: String, scene_progress: Array = []) -> PackedScene:
 			fail("Failed to load patrol scene %s." % path)
 	return null
 
-func open_ready_patrol() -> void:
+func prepare_assembly() -> void:
 	if cloud_warmup != null:
 		var status: Error = cloud_warmup.GetStatus()
 		if status == ERR_BUSY:
+			show_pipeline_progress()
 			return
 		if status != OK:
 			fail("Cannot prepare opening render pipelines (%s)." % error_string(status))
 			return
+		cloud_warmup.ActivateCoastalPreparation()
 		mark_phase("cloud_warmup_ready")
+	# The assembly label needs a drawn frame before installing the scene.
+	status_label.text = "UI_STARTUP_ASSEMBLING"
+	progress_bar.show_percentage = false
+	progress_bar.indeterminate = true
+	load_stage = LoadStage.ASSEMBLING
+
+func show_pipeline_progress() -> void:
+	load_stage = LoadStage.PREPARING
+	var done: int = cloud_warmup.GetCompletedCount()
+	var total: int = cloud_warmup.GetTotalCount()
+	status_label.text = tr(&"UI_STARTUP_PIPELINES") % [done, total]
+	progress_bar.show_percentage = false
+	progress_bar.indeterminate = total == 0
+	if total > 0:
+		progress_bar.value = float(done) / float(total)
+
+func open_ready_patrol() -> void:
 	set_process(false)
 	var error := open_patrol(patrol_asset)
 	if error != OK:
@@ -229,8 +247,17 @@ func open_patrol(scene: PackedScene) -> Error:
 		patrol.set("SuspendOnFocusLoss", false)
 	status_label.text = "UI_STARTUP_DRAWING"
 	opening_cover.reparent(patrol)
+	return handoff_to_patrol(patrol)
+
+func handoff_to_patrol(patrol: Node) -> Error:
+	var warmup := cloud_warmup
+	cloud_warmup = null
+	if is_instance_valid(warmup):
+		patrol.tree_exiting.connect(warmup.queue_free, CONNECT_ONE_SHOT)
 	var error := get_tree().change_scene_to_node(patrol)
 	if error != OK:
+		if is_instance_valid(warmup):
+			warmup.queue_free()
 		patrol.free()
 	return error
 
@@ -252,6 +279,8 @@ func mark_phase(phase: String) -> void:
 func _exit_tree() -> void:
 	if is_instance_valid(voyage_plan):
 		voyage_plan.free()
+	if is_instance_valid(cloud_warmup):
+		cloud_warmup.queue_free()
 
 func fail(message: String) -> void:
 	set_process(false)

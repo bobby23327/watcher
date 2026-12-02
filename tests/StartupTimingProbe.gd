@@ -11,6 +11,7 @@ const RENDER_TRACE_ARGUMENT := "--render-stages"
 const NATIVE_TARGET := Vector2i(2560, 1440)
 const NATIVE_COLUMNS := "phase,unix_ms,wall_ms,root_gpu_ms,root_render_cpu_ms,render_video_bytes,render_texture_bytes,render_buffer_bytes,nodes,draw_calls,primitives"
 const POST_HANDOFF_DRAWS := 2
+const REQUIRED_AUXILIARY_DRAWS := 3
 const WALK_ACTION := &"survey_right"
 const WALK_DISTANCE := 0.015
 const INPUT_TIMEOUT_MS := 3000
@@ -34,6 +35,8 @@ var patrol_process_seen := false
 var patrol_render_seen := false
 var player_draw_started := 0
 var player_draw_reported := false
+var player_draw_covered := false
+var auxiliary_draws := 0
 var previous_playable_draw := 0
 var longest_playable_gap := 0
 var native_samples := PackedStringArray()
@@ -139,6 +142,9 @@ func report_patrol_draw() -> bool:
 	if entry != PATROL and not (loading_drawn and assembly_drawn):
 		fail("The loading stages must be visible before entering the patrol.")
 		return false
+	if entry != PATROL and (auxiliary_draws < REQUIRED_AUXILIARY_DRAWS or not player_draw_covered):
+		fail("The auxiliary draws and the first player frame must retain the loading cover.")
+		return false
 	if patrol_camera() == null:
 		fail("The completed patrol frame requires the player's camera.")
 		return false
@@ -195,12 +201,17 @@ func begin_player_draw() -> void:
 		return
 	if not root.disable_3d and patrol_camera() != null:
 		player_draw_started = Time.get_ticks_msec()
+		var cover := current_scene.get_node_or_null("OpeningCover") as CanvasLayer
+		player_draw_covered = cover != null and cover.visible
 
 func record_draw() -> void:
 	var now := Time.get_ticks_msec()
+	if current_scene != null and current_scene.scene_file_path == PATROL and root.disable_3d:
+		auxiliary_draws += 1
 	if player_draw_started != 0 and not player_draw_reported:
 		player_draw_reported = true
-		print("Startup player_draw_ms=", now - player_draw_started, " engine_ms=", now)
+		print("Startup player_draw_ms=", now - player_draw_started, " engine_ms=", now,
+			" covered=", player_draw_covered, " auxiliary_draws=", auxiliary_draws)
 	if is_patrol_current():
 		if previous_playable_draw != 0:
 			longest_playable_gap = maxi(longest_playable_gap, now - previous_playable_draw)
