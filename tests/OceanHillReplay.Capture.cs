@@ -113,7 +113,7 @@ public partial class OceanHillReplay
         float strength = Sea.HillWeatherStrength;
         shots.Add(new { file = name, preset = preset.ToString(), macro_crest_m = height, wind_m_s = wind,
             rain_mm_h = rain, hill_strength = strength, wave_seconds = Sea.VoyageWaveSeconds, island_hour = Clock.Hour });
-        Require(Mathf.Abs(strength - OceanHillWeather.Target(wind, rain)) < 0.01f, $"Regional weather missed its hill target at {label}.");
+        Require(Mathf.Abs(strength - RegionalSeaWeather.Target(wind, rain)) < 0.01f, $"Regional weather missed its hill target at {label}.");
         if (preset == WeatherPreset.DeadCalm) Require(Mathf.Abs(height) < 0.01f, "The uncanny calm retained offshore relief.");
         else Require(height > 0.1f, $"The {label} lost its background relief.");
     }

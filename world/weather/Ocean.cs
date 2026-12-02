@@ -65,6 +65,7 @@ public partial class Ocean : MeshInstance3D, IEnvironmentPlayback, IDriftSea, IS
     internal int ReflectionAtlasBuilds => _reflectionOccluders?.AtlasBuilds ?? 0;
     private WaveParticles _localWaves;
     private FftSea _oceanFft;
+    private readonly RegionalSeaWeather _regionalSeaWeather = new();
     private FftSurfaceResolve _fftSurface;
     private SwellShelterField _swellShelter;
     private WaveShelterUpdates _shelterUpdates;
@@ -463,6 +464,8 @@ public partial class Ocean : MeshInstance3D, IEnvironmentPlayback, IDriftSea, IS
         _sheltered = inside;
     }
 
+    internal void SetRegionalSeaWeather(AirConditions regional) => _regionalSeaWeather.SetRegionalReading(regional);
+
     public void SetAirVelocity(Vector2 velocity)
     {
         if (!velocity.IsFinite()) throw new ArgumentOutOfRangeException(nameof(velocity));
@@ -564,11 +567,12 @@ public partial class Ocean : MeshInstance3D, IEnvironmentPlayback, IDriftSea, IS
 
     private long UpdateDisplacementFields(float frameSeconds, float environmentSeconds, float waveSeconds, long phase = 0)
     {
-        _waveScale = _oceanFft.AdvanceField(_waveClock, environmentSeconds, _weatherBlend, StormWaveScale, DeadCalmWaveScale);
+        _regionalSeaWeather.Advance(environmentSeconds);
+        _waveScale = _oceanFft.AdvanceField(_waveClock, environmentSeconds, _weatherBlend, StormWaveScale,
+            DeadCalmWaveScale, _regionalSeaWeather.StormSwellWeight);
         if (_voyageEnabled) _oceanFft.BindSurfaceSlopeCovariance(_water);
         _fftSurface?.Publish();
         phase = MeasureUpdate(UpdateStage.SpectralField, phase);
-        _hillWeather.Advance(environmentSeconds);
         RefreshHills(false, waveSeconds);
         ReadTide();
         UpdateVoyageObstacleWater();

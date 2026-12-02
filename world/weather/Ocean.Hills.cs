@@ -21,7 +21,6 @@ public partial class Ocean
     private OceanHillCoast _hillCoast;
     private OceanHillGpu _hillGpu;
     private bool _hillRuntimeEnabled, _hillConfigOverridden, _hillSceneConfigRead;
-    private readonly OceanHillWeather _hillWeather = new();
     private float? _hillStrengthPreview;
     private float _hillStrength, _hillStrengthRate;
     private readonly List<ShaderMaterial> _hillMaterials = [];
@@ -31,7 +30,7 @@ public partial class Ocean
     private Vector3 _hillShoreBudget;
 
     internal bool HillFieldRunning => _hillSystem != null;
-    internal float HillWeatherStrength => _hillWeather.Strength;
+    internal float HillWeatherStrength => _regionalSeaWeather.Strength;
     internal bool HillSurfaceActive => _hillSystem != null && _hillStrength > 0f
         && _hillConfig.HeightScale > 0f && _hillConfig.ViewMode != OceanHillView.WavesOnly;
     internal bool HillMacroOnly => _hillSystem != null && _hillConfig.ViewMode == OceanHillView.MacroOnly;
@@ -156,8 +155,6 @@ public partial class Ocean
         }
         _hillConfigOverridden = false;
     }
-
-    internal void SetHillWeather(AirConditions regional) => _hillWeather.SetRegionalReading(regional);
 
     internal void SetHillStrengthPreview(float? strength)
     {

@@ -38,7 +38,7 @@ public partial class Ocean
         var phase = saved?.Settings?.Phase ?? new(_waveClock * HillConfig.DriftSpeedScale, _waveClock * HillConfig.BreathSpeedScale);
         _hillSystem.RestorePhase(phase, _waveClock);
         _hillSystem.RestoreEvents(saved?.ToEvents() ?? Array.Empty<OceanHillEvent>(), _waveClock);
-        _hillWeather.Restore(saved?.WeatherStrength);
+        _regionalSeaWeather.Restore(saved?.WeatherStrength);
         RefreshHillEvents();
     }
 

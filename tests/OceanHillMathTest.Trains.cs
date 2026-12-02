@@ -27,7 +27,7 @@ public partial class OceanHillMathTest
             }
         }
         float area = Median(areas), relief = Median(differences);
-        float dry = relief * OceanHillWeather.Target(0f, 0f), squall = relief * OceanHillWeather.Target(18f, 40f);
+        float dry = relief * RegionalSeaWeather.Target(0f, 0f), squall = relief * RegionalSeaWeather.Target(18f, 40f);
         GD.Print($"Train P50 area {area:F0} m² ({area / BaselineContourArea:F3}×), relief {dry:F3}/{squall:F3}/{relief:F3} m (dry/default squall/full).");
         Assert(area / BaselineContourArea is >= 1.8f and <= 2.2f, "The 25% contour missed the area target.");
         Assert(relief is >= 20f and <= 30f && dry is >= 6f and <= 9f && squall < 20f, "The adjacent crest-to-basin relief missed a weather target.");
@@ -78,11 +78,11 @@ public partial class OceanHillMathTest
     private static void CheckWeatherResponse()
     {
         const float dry = 0.28f, full = 1f;
-        float calm = OceanHillWeather.Target(0f, 0f), wet = OceanHillWeather.Target(0f, 60f);
-        float squall = OceanHillWeather.Target(18f, 40f), gale = OceanHillWeather.Target(26f, 0f);
+        float calm = RegionalSeaWeather.Target(0f, 0f), wet = RegionalSeaWeather.Target(0f, 60f);
+        float squall = RegionalSeaWeather.Target(18f, 40f), gale = RegionalSeaWeather.Target(26f, 0f);
         Assert(Mathf.IsEqualApprox(dry, calm) && wet > calm && wet < squall && squall < gale &&
-            Mathf.IsEqualApprox(full, OceanHillWeather.Target(26f, 60f)), "Regional wind and rain are not ordered as authored.");
-        var response = new OceanHillWeather();
+            Mathf.IsEqualApprox(full, RegionalSeaWeather.Target(26f, 60f)), "Regional wind and rain are not ordered as authored.");
+        var response = new RegionalSeaWeather();
         response.SetRegionalReading(new(0f, 0f, 0f));
         response.SetRegionalReading(new(0f, 26f, 60f));
         response.Advance(0f);

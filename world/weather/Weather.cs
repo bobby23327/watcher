@@ -254,8 +254,8 @@ public partial class Weather : Node3D, IEnvironmentPlayback
             if (!_installingStage) ConditionsChanged?.Invoke(measured);
         }
         var regional = RegionalAir;
-        // The hill envelope already provides inertia when a restored preview reinstalls its air target.
-        _sea.SetHillWeather(_influences.SampleGlobal(TargetConditions));
+        // The sea envelope already provides inertia when a restored preview reinstalls its air target.
+        _sea.SetRegionalSeaWeather(_influences.SampleGlobal(TargetConditions));
         var wind = CloudWallActive ? ApplyCloudWallWind(regional.Wind, RainObserverPosition).Velocity : regional.Velocity;
         if (_columnWind != regional.Velocity)
         {
