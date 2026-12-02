@@ -15,7 +15,7 @@ internal sealed class DebugRenderPanel(IslandVisit visit, DebugPanelActions acti
         [
             new("ValueStudy", "灰阶", "亮度 黑白 光照"),
             new("RenderPaint", "油画滤镜开关", "笔触 F4"),
-            new(PaintParametersTarget, "油画参数", "预设 算法 分屏对照 保存 读回 恢复默认 F3")
+            new(PaintParametersTarget, "油画参数", "预设 算法 分屏对照 保存 读回 恢复项目默认 F3")
         ], body => new DebugRenderPanel(visit, actions).Build(body));
 
     private DebugPanelView Build(VBoxContainer body)

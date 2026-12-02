@@ -32,10 +32,7 @@ public partial class OilPaint : AsyncSceneTest
         }
         Root.Size = FrameSize;
         await VerifyPaintAnchor();
-        _visit = StationCameraFixture.Create();
-        Root.AddChild(_visit);
-        AddPaintPanel();
-        VerifyControls();
+        VerifySavedStartup();
         VerifySavedProfile();
         VerifyBrushScale();
         PrepareDepthCard();
@@ -47,6 +44,23 @@ public partial class OilPaint : AsyncSceneTest
         await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
         GD.Print(string.Format("Oil paint controller and pixels: {0} failure(s).", _failures));
         Quit(_failures != 0 ? 1 : 0);
+    }
+
+    private void VerifySavedStartup()
+    {
+        string path = $"user://test-oil-paint-startup-{Time.GetTicksUsec()}.cfg";
+        using var saved = new OilPaintProfile();
+        saved.ApplyPreset(OilPaintProfile.Preset.PaintedForm);
+        try
+        {
+            Check(saved.SaveTo(path) == Error.Ok, "Could not save the startup profile fixture.");
+            _visit = StationCameraFixture.Create();
+            _visit.PaintProfilePath = path;
+            Root.AddChild(_visit);
+            AddPaintPanel();
+            VerifyControls();
+        }
+        finally { System.IO.File.Delete(ProjectSettings.GlobalizePath(path)); }
     }
 
     private void AddPaintPanel()
@@ -61,7 +75,9 @@ public partial class OilPaint : AsyncSceneTest
     private void VerifyControls()
     {
         var presets = _panel.GetNode<OptionButton>("%Presets");
-        VerifyProjectDefault(presets, "A new visit");
+        Check(_visit.PaintPreset is null && presets.Selected == presets.ItemCount - 1 &&
+            _panel.Profile.CurrentAlgorithm == OilPaintProfile.Algorithm.SurfacePigment &&
+            _panel.Profile.Amount("radius") == 36.0f, "A new visit must automatically apply the saved local profile.");
         _panel.SetOpen(true);
         Check(_panel.IsVisibleInTree(), "The paint controls must be visible when opened.");
         presets.EmitSignal(OptionButton.SignalName.ItemSelected, (int)OilPaintProfile.Preset.Knife);
@@ -79,9 +95,9 @@ public partial class OilPaint : AsyncSceneTest
 
     private void VerifyProjectDefault(OptionButton presets, string action)
     {
-        const int Default = (int)OilPaintProfile.Preset.ProjectDefault;
+        const OilPaintProfile.Preset Default = OilPaintProfile.Preset.ProjectDefault;
         var profile = _panel.Profile;
-        Check(_visit.PaintPreset == Default && presets.Selected == Default &&
+        Check(_visit.PaintPreset == Default && presets.Selected == (int)Default &&
             profile.CurrentAlgorithm == OilPaintProfile.Algorithm.Kuwahara && profile.UsesDepthBrush,
             $"{action} must use the project Kuwahara preset with its depth brush.");
         Check(profile.Amount("strength") == 1.0f && profile.Amount("radius") == 5.0f &&

@@ -7,7 +7,6 @@ public partial class OilPaintPanel : PanelContainer
     [Signal]
     public delegate void EditingChangedEventHandler(bool open);
 
-    public const string SavePath = "user://oil-paint.cfg";
     private const float DialValueWidth = 84f;
     private static readonly string[] GroupTitles = ["笔触", "颜料", "肌理", "空间"];
     private static readonly string[] PresetTitles = ["日常薄涂", "干刷厚涂", "宽刮刀", "参考图 · 空间色块", "随形厚涂", "项目默认"];
@@ -30,7 +29,6 @@ public partial class OilPaintPanel : PanelContainer
         GetNode<Button>("%Reset").Pressed += () => SelectPreset((int)IslandVisit.DefaultPaintPreset);
         GetNode<Button>("%Save").Pressed += Save;
         GetNode<Button>("%Load").Pressed += LoadSaved;
-        RefreshLoadButton();
     }
 
     private void ConfigureSelectors()
@@ -73,6 +71,7 @@ public partial class OilPaintPanel : PanelContainer
         _visit = visit;
         RefreshFromVisit();
         RefreshControls();
+        RefreshLoadButton();
     }
 
     internal void RefreshFromVisit()
@@ -83,7 +82,7 @@ public partial class OilPaintPanel : PanelContainer
         var divider = GetNode<HSlider>("%Divider");
         divider.SetValueNoSignal(visit.ComparisonDivider);
         divider.Visible = visit.ComparingPaint;
-        GetNode<OptionButton>("%Presets").Select(visit.PaintPreset);
+        GetNode<OptionButton>("%Presets").Select(visit.PaintPreset is { } preset ? (int)preset : CustomPreset);
     }
 
     internal void Unbind() => _visit = null;
@@ -173,7 +172,8 @@ public partial class OilPaintPanel : PanelContainer
         var visit = Visit;
         visit.ComparingPaint = GetNode<CheckButton>("%Compare").ButtonPressed;
         visit.ComparisonDivider = (float)GetNode<HSlider>("%Divider").Value;
-        visit.PaintPreset = GetNode<OptionButton>("%Presets").Selected;
+        int selected = GetNode<OptionButton>("%Presets").Selected;
+        visit.PaintPreset = selected == CustomPreset ? null : (OilPaintProfile.Preset)selected;
         visit.ApplyPaint();
     }
 
@@ -261,15 +261,15 @@ public partial class OilPaintPanel : PanelContainer
     private void Save()
     {
         if (!_editingEnabled) return;
-        var status = Profile.SaveTo(SavePath);
-        Report(status, "油画参数已保存到本机", "油画参数保存失败");
+        var status = Profile.SaveTo(Visit.PaintProfilePath);
+        Report(status, "油画参数已保存，下次进入时自动加载", "油画参数保存失败");
         RefreshLoadButton();
     }
 
     private void LoadSaved()
     {
         if (!_editingEnabled) return;
-        var status = Profile.LoadFrom(SavePath);
+        var status = Profile.LoadFrom(Visit.PaintProfilePath);
         if (status == Error.Ok)
         {
             GetNode<OptionButton>("%Presets").Select(CustomPreset);
@@ -279,7 +279,7 @@ public partial class OilPaintPanel : PanelContainer
     }
 
     private void RefreshLoadButton() =>
-        GetNode<Button>("%Load").Disabled = !_editingEnabled || !Godot.FileAccess.FileExists(SavePath);
+        GetNode<Button>("%Load").Disabled = !_editingEnabled || !Godot.FileAccess.FileExists(Visit.PaintProfilePath);
 
     private void Report(Error status, string success, string failure)
     {

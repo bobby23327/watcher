@@ -93,7 +93,7 @@ theme_override_colors/font_color = Color(0.88,0.77,0.58,1)
 [node name="Save" type="Button" parent="Stack/Footer"]
 unique_name_in_owner = true
 text = "保存此组"
-tooltip_text = "将当前参数存入本机"
+tooltip_text = "保存到本机，下次进入时自动加载"
 
 [node name="Load" type="Button" parent="Stack/Footer"]
 unique_name_in_owner = true
@@ -102,4 +102,4 @@ text = "读回"
 [node name="Reset" type="Button" parent="Stack/Footer"]
 unique_name_in_owner = true
 size_flags_horizontal = 10
-text = "恢复默认"
+text = "恢复项目默认"

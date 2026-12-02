@@ -254,11 +254,11 @@ public partial class OilPaintProfile : RefCounted
 
     public Error LoadFrom(string path)
     {
-        var config = new ConfigFile();
+        using var config = new ConfigFile();
         var status = config.Load(path);
         if (status != Error.Ok)
             return status;
-        var candidate = new OilPaintProfile();
+        using var candidate = new OilPaintProfile();
         foreach (string id in Dials.Keys)
         {
             if (id == SpatialFinishDial && !config.HasSectionKey("paint", id))

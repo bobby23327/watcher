@@ -43,7 +43,9 @@
 
 ### 油画预设
 
-巡视在 `IslandVisit` 初始化为内置的「项目默认」`ProjectDefault`，面板的「恢复默认」也回到这套四象限预设。Debug 巡视按 `F3` 打开控制台渲染页，可在该页切换灰阶。按 `F4` 开关滤镜。分屏可拖动分界线，「保存此组」把算法和 24 个参数写入 `user://oil-paint.cfg`，可用「读回」载入。[访问初始化](../../game/IslandVisit.cs) · [参数与存档](../../world/materials/oil_paint/OilPaintProfile.cs) · [控制面板](../../game/debug/render/OilPaintPanel.cs)
+每次进入巡视时，`IslandVisit` 在首帧前读取 `user://oil-paint.cfg`。有本机配置时使用其中的算法与参数，面板显示「自定义」。文件缺失时使用内置的「项目默认」`ProjectDefault`。配置无效时报告路径和读取错误。
+
+Debug 巡视按 `F3` 打开控制台渲染页，可在该页切换灰阶。按 `F4` 开关滤镜。分屏可拖动分界线。「保存此组」把算法和 24 个参数写入本机，供下次进入时自动加载。「读回」可在当前巡视载入上次保存的配置，「恢复项目默认」将当前参数切回内置四象限预设。再次保存后，本机配置才会更新。[访问初始化](../../game/IslandVisit.cs) · [参数与存档](../../world/materials/oil_paint/OilPaintProfile.cs) · [控制面板](../../game/debug/render/OilPaintPanel.cs)
 
 | 预设 | 算法 | 强度 / 1080p 参考半径 | 定位与特点 |
 | --- | --- | --- | --- |
