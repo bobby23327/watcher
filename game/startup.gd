@@ -19,6 +19,7 @@ var progress: Array = []
 var preparing := false
 var loading_path: String
 var opening_audit := false
+var opening_timing := false
 var cloud_warmup: Node
 
 func _ready() -> void:
@@ -28,6 +29,8 @@ func _ready() -> void:
 	elif arguments.has(VOYAGE_REPLAY_ARGUMENT):
 		patrol_scene = VOYAGE_REPLAY_SCENE
 	opening_audit = patrol_scene == PATROL_SCENE and arguments.has(OPENING_AUDIT_ARGUMENT)
+	opening_timing = opening_audit or (patrol_scene == PATROL_SCENE and arguments.has(STARTUP_CONTROL_TIMING_ARGUMENT))
+	trace_opening_phase("startup_ready")
 	if opening_audit:
 		var probe := (load("res://tests/StartupTimingProbe.gd") as GDScript).new() as Node
 		get_tree().root.add_child.call_deferred(probe)
@@ -45,6 +48,8 @@ func _ready() -> void:
 	var error := ResourceLoader.load_threaded_request(loading_path, "PackedScene")
 	if error != OK:
 		fail("Cannot request %s (%s)." % [loading_path, error_string(error)])
+	else:
+		trace_opening_phase("opening_assets_requested")
 
 func attach_startup_control_timing() -> bool:
 	var script := load(STARTUP_CONTROL_TIMING_SCRIPT) as CSharpScript
@@ -74,6 +79,7 @@ func _process(_delta: float) -> void:
 		ResourceLoader.THREAD_LOAD_IN_PROGRESS:
 			progress_bar.value = progress[0]
 		ResourceLoader.THREAD_LOAD_LOADED:
+			trace_opening_phase("opening_assets_ready")
 			# Present the assembly stage before the scene tree and renderer take the main thread.
 			status_label.text = "正在准备巡视现场…"
 			progress_bar.value = progress_bar.max_value
@@ -89,6 +95,7 @@ func open_ready_patrol() -> void:
 		if status != OK:
 			fail("Cannot prepare cloud pipelines (%s)." % error_string(status))
 			return
+		trace_opening_phase("cloud_warmup_ready")
 	set_process(false)
 	var scene: PackedScene = ResourceLoader.load_threaded_get(loading_path)
 	var error := open_patrol(scene)
@@ -100,6 +107,7 @@ func open_patrol(scene: PackedScene) -> Error:
 		return get_tree().change_scene_to_packed(scene)
 	var assets := scene.instantiate() as ResourcePreloader
 	var patrol := (assets.get_resource(&"Patrol") as PackedScene).instantiate()
+	trace_opening_phase("patrol_assembled")
 	patrol.add_child(assets)
 	patrol.set("StreamStationRegions", true)
 	if opening_audit:
@@ -110,6 +118,10 @@ func open_patrol(scene: PackedScene) -> Error:
 	if error != OK:
 		patrol.free()
 	return error
+
+func trace_opening_phase(phase: String) -> void:
+	if opening_timing:
+		print("Startup phase=", phase, " engine_ms=", Time.get_ticks_msec())
 
 func fail(message: String) -> void:
 	set_process(false)
