@@ -16,6 +16,8 @@ const float SEA_CURVATURE_RADIUS_KM = 6371.0;
 const vec2 CUMULUS_FAIR_HEIGHTS_KM = vec2(0.70, 2.65);
 const vec2 CUMULUS_SQUALL_HEIGHTS_KM = vec2(0.65, 4.25);
 const vec2 FAIR_CUMULUS_CELL_KM = vec2(6.0, 5.0);
+const vec3 CUMULUS_BILLOW_UV_PER_KM = vec3(0.079, 0.129, 0.093);
+const float CUMULUS_BILLOW_FINE_WEIGHT = 0.32;
 const float CLOUD_RANGE_KM = 40.0;
 const float EXTINCTION_PER_KM = 21.0;
 const float SCUD_RANGE_KM = 12.0;
@@ -84,17 +86,21 @@ float fair_cumulus(vec3 p, float height, float bank, float billow) {
 	return condensed * margin * base * smoothstep(0.15, 0.63, bank);
 }
 
+float cumulus_billow_relief(vec2 centered_lobes) {
+	return centered_lobes.x + CUMULUS_BILLOW_FINE_WEIGHT * centered_lobes.y;
+}
+
 float cumulus_density(vec3 p, float shape_lod) {
 	float height = cloud_height(p.y);
 	if (height <= 0.0 || height >= 1.0) { return 0.0; }
 	vec3 rising = wind_sheared_shape(p, height);
 	float bank = maritime_bank(rising.xz);
 	if (bank <= 0.12) { return 0.0; }
-	vec3 volume_uv = rising * vec3(0.079, 0.129, 0.093);
+	vec3 volume_uv = rising * CUMULUS_BILLOW_UV_PER_KM;
 	vec2 lobes = textureLod(billows, volume_uv, shape_lod).rg;
 	// Broad updrafts build towers inside a bank. Smaller billows scallop their shoulders and bases.
 	float updraft = smoothstep(0.26, 0.73, lobes.r);
-	float billow = lobes.r - 0.5 + 0.32 * (lobes.g - 0.5);
+	float billow = cumulus_billow_relief(lobes - 0.5);
 	float shape = 0.83 * bank - 0.33 + (0.66 + 0.45 * height) * billow;
 	float cap = (mix(0.96, 0.55, updraft) + 0.24 * anomaly) * height * height;
 	float base = smoothstep(0.0, 0.13, height + (0.30 + 0.24 * squall) * billow);

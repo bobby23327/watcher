@@ -444,7 +444,6 @@ vec4 sky_cloud_layers(vec3 eye_km, vec3 ray, vec2 pixel, float limit_km, bool sk
 	vec4 wall = vec4(0.0);
 	if (cloud_wall_front.w > 0.0) {
 		wall = cloud_wall_layer(eye_km, ray, limit_km, wall_km);
-		wall = maritime_fog_layer(wall, eye_km, ray, wall_km);
 	}
 	vec4 clouds = maritime_clouds(eye_km, ray, pixel, limit_km, wall, wall_km);
 	if (rain_field_enabled) { return clouds; }

@@ -6,7 +6,7 @@ using System.Threading.Tasks;
 
 public partial class CloudWallRayReplay : AsyncSceneTest
 {
-    private enum ProbeChannel { Trace, Transition, NightSky }
+    private enum ProbeChannel { Trace, Transition, NightSky, WallFace, PouchFloor }
     private const float PlumeTransmissionLimit = 0.65f;
     private const float MaximumSkyStep = 0.0015f;
     private const float NightBackdropBlue = 0.023f;
@@ -23,7 +23,20 @@ public partial class CloudWallRayReplay : AsyncSceneTest
     private const float DistanceToleranceKm = 0.08f;
     private const float ClearTransmission = 0.995f;
     private const float OpaqueTransmission = 0.0055f;
+    private const float MinimumWallFogLift = 0.01f;
+    private const float MaximumWallFogLift = 0.10f;
+    private static readonly Vector4 DayVisibility = new(0.38f, 0.46f, 0.56f, 0.23f);
     private static readonly Vector2I ProbeSize = new(4, 4);
+    private static readonly Vector2I PouchGridSize = new(96, 64);
+    private const float ProbeTideKm = 0.0012f;
+    private const float NearSeaFloorKm = 0.100f;
+    private const float TouchToleranceKm = 0.001f;
+    private const float VisibleContactDensity = 0.20f;
+    private const float MotionWindowSeconds = 12f;
+    private const float NoticeableDropChangeKm = 0.008f;
+    private const float MinimumNearSeaFraction = 0.18f;
+    private const float MaximumTouchFraction = 0.015f;
+    private const float MinimumMovingFraction = 0.25f;
     private static readonly Vector3 SeaEyeKm = new(0f, 0.0065f, 0f);
     private static readonly RayShot FarCrown = new("FarCrown", SeaEyeKm, new(0.04f, 0.19f, -1f), 42f);
     private static readonly RayShot[] Shots =
@@ -51,14 +64,36 @@ public partial class CloudWallRayReplay : AsyncSceneTest
         uniform vec3 probe_ray;
         uniform float probe_limit_km;
         uniform int probe_channel;
+        const int PROBE_TRANSITION = 1;
+        const int PROBE_NIGHT_SKY = 2;
+        const int PROBE_WALL_FACE = 3;
+        const int PROBE_POUCH_FLOOR = 4;
+        vec3 probe_pouch_floor(vec2 uv) {
+            const vec2 sea_grid_min = vec2(-2.4, -4.0);
+            const vec2 sea_grid_max = vec2(2.4, -1.2);
+            vec2 xz = mix(sea_grid_min, sea_grid_max, uv);
+            vec3 surface = vec3(xz.x, maritime_sea_level_km, xz.y);
+            vec3 q = wall_coordinates(surface);
+            float cycle = cloud_wall_motion.z / CLOUD_WALL_LOOP_SECONDS;
+            WallShapeNoise shape = wall_shape_noise(q, cycle, 0.0, 1.0);
+            float floor_km = wall_floor_km(q, shape, cycle, 1.0) - maritime_sea_level_km;
+            float density = wall_bank_density(wall_medium(surface, 0.0, 1.0).bank, WALL_SKIN_KM);
+            return vec3(floor_km, density, 0.0);
+        }
         void fragment() {
-            if (probe_channel == 1) {
+            if (probe_channel == PROBE_TRANSITION) {
                 float optical = maritime_wall_optical_depth(probe_eye_km, probe_ray, vec2(0.0, probe_limit_km),
                         maritime_sea_level_km, cloud_wall_front);
                 float entrained = cloud_wall_entrainment(probe_eye_km + probe_ray * probe_limit_km);
                 COLOR = vec4(exp(-optical), entrained, wall_distant_visibility(probe_limit_km), 1.0);
-            } else if (probe_channel == 2) {
+            } else if (probe_channel == PROBE_NIGHT_SKY) {
                 COLOR = vec4(wall_background_air(probe_eye_km, probe_ray, vec3(0.008, 0.012, 0.023)), 1.0);
+            } else if (probe_channel == PROBE_WALL_FACE) {
+                float depth_km;
+                vec4 wall = cloud_wall_layer(probe_eye_km, probe_ray, probe_limit_km, depth_km);
+                COLOR = vec4(wall.rg, wall.a, 1.0);
+            } else if (probe_channel == PROBE_POUCH_FLOOR) {
+                COLOR = vec4(probe_pouch_floor(UV), 1.0);
             } else {
                 COLOR = vec4(wall_ray_statistics(probe_eye_km, probe_ray, probe_limit_km), 1.0);
             }
@@ -81,20 +116,22 @@ public partial class CloudWallRayReplay : AsyncSceneTest
         using var probe = new ShaderMaterial { Shader = shader };
         probe.SetShaderParameter("billows", GD.Load<Texture3D>("res://world/weather/cloud_billows.res")
             ?? throw new InvalidOperationException("Cloud wall replay requires the production billow texture."));
-        var view = CreateProbe(probe);
+        var view = CreateProbe(probe, ProbeSize);
         var traces = await RecordRays(view, probe, Path.Combine(output, "cloud-wall-rays.csv"));
         VerifyTraces(traces);
+        await VerifyWallFaceFog(view, probe);
         await VerifyFrontalTransition(view, probe);
         view.QueueFree();
+        await VerifyPouchMotion(probe);
         Quit();
     }
 
-    private SubViewport CreateProbe(ShaderMaterial probe)
+    private SubViewport CreateProbe(ShaderMaterial probe, Vector2I size)
     {
-        var view = new SubViewport { Size = ProbeSize, Disable3D = true, UseHdr2D = true,
+        var view = new SubViewport { Size = size, Disable3D = true, UseHdr2D = true,
             RenderTargetUpdateMode = SubViewport.UpdateMode.Disabled };
         Root.AddChild(view);
-        view.AddChild(new ColorRect { Size = ProbeSize, Material = probe });
+        view.AddChild(new ColorRect { Size = size, Material = probe });
         return view;
     }
 
@@ -137,6 +174,66 @@ public partial class CloudWallRayReplay : AsyncSceneTest
             throw new InvalidOperationException($"Expected a linear cloud wall probe, got {image.GetSize()} {image.GetFormat()}.");
         return image.GetPixel(ProbeSize.X / 2, ProbeSize.Y / 2);
     }
+
+    private async Task VerifyWallFaceFog(SubViewport view, ShaderMaterial probe)
+    {
+        probe.SetShaderParameter("rain_field_enabled", true);
+        var shot = Shots[0];
+        var clear = await ReadPixel(view, probe, shot, ProbeChannel.WallFace);
+        probe.SetShaderParameter("maritime_visibility_profile", DayVisibility);
+        var fogged = await ReadPixel(view, probe, shot, ProbeChannel.WallFace);
+        probe.SetShaderParameter("maritime_visibility_profile", Vector4.Zero);
+        probe.SetShaderParameter("rain_field_enabled", false);
+        float lift = fogged.G - clear.G;
+        if (clear.B < ClearTransmission || clear.B != fogged.B || lift is < MinimumWallFogLift or > MaximumWallFogLift)
+            throw new InvalidOperationException($"Distance fog must soften the wall face while preserving opacity and a dark surface: {clear}, {fogged}.");
+        GD.Print($"Wall face green channel: {clear.G:F4} without the visibility profile, {fogged.G:F4} with it.");
+    }
+
+    private async Task VerifyPouchMotion(ShaderMaterial probe)
+    {
+        var view = CreateProbe(probe, PouchGridSize);
+        probe.SetShaderParameter("probe_channel", (int)ProbeChannel.PouchFloor);
+        probe.SetShaderParameter("maritime_sea_level_km", ProbeTideKm);
+        probe.SetShaderParameter("cloud_wall_front", new Vector4(0f, 1f, 0f, 1f));
+        using var first = await SamplePouchFloor(view, probe, ReplaySeconds);
+        using var later = await SamplePouchFloor(view, probe, ReplaySeconds + MotionWindowSeconds);
+        VerifyPouchCoverage(first, later);
+        view.QueueFree();
+    }
+
+    private async Task<Image> SamplePouchFloor(SubViewport view, ShaderMaterial probe, float seconds)
+    {
+        probe.SetShaderParameter("cloud_wall_motion", new Vector4(0f, 0f, seconds, SeedPhase));
+        view.RenderTargetUpdateMode = SubViewport.UpdateMode.Once;
+        await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+        var image = view.GetTexture().GetImage();
+        if (image != null && image.GetSize() == PouchGridSize && image.GetFormat() is Image.Format.Rgbh or Image.Format.Rgbah)
+            return image;
+        image?.Dispose();
+        throw new InvalidOperationException("Expected a linear cloud pouch map at the configured probe size.");
+    }
+
+    private static void VerifyPouchCoverage(Image first, Image later)
+    {
+        int nearSea = 0, touches = 0, moving = 0;
+        for (int y = 0; y < PouchGridSize.Y; y++)
+        for (int x = 0; x < PouchGridSize.X; x++)
+        {
+            Color before = first.GetPixel(x, y);
+            Color after = later.GetPixel(x, y);
+            if (Mathf.Max(before.R, after.R) <= NearSeaFloorKm) nearSea++;
+            if (IsWaterContact(before) || IsWaterContact(after)) touches++;
+            if (Mathf.Abs(before.R - after.R) >= NoticeableDropChangeKm) moving++;
+        }
+        float samples = PouchGridSize.X * PouchGridSize.Y;
+        GD.Print($"Pouch floor within 100 m: {nearSea / samples:P1}. Rare water contacts: {touches / samples:P2}. Moving: {moving / samples:P1}.");
+        if (nearSea / samples < MinimumNearSeaFraction || touches == 0 || touches / samples > MaximumTouchFraction
+            || moving / samples < MinimumMovingFraction)
+            throw new InvalidOperationException("The low cloud ceiling needs continuous motion and sparse, visible sea contacts.");
+    }
+
+    private static bool IsWaterContact(Color sample) => sample.R <= TouchToleranceKm && sample.G >= VisibleContactDensity;
 
     private async Task VerifyFrontalTransition(SubViewport view, ShaderMaterial probe)
     {

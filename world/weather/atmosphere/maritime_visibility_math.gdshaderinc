@@ -72,7 +72,8 @@ vec3 maritime_wall_airlight(vec3 open_airlight) {
 	return MARITIME_WALL_AIR_TINT * open_airlight;
 }
 
-vec4 maritime_visibility_segment(vec3 eye_km, vec3 ray, vec2 span_km, vec4 profile, float sea_level_km, vec4 front, bool physical) {
+vec4 maritime_visibility_segment(vec3 eye_km, vec3 ray, vec2 span_km, vec4 profile, float sea_level_km, vec4 front,
+		bool physical, float optical_depth_scale) {
 	if (profile.w <= 0.0 || span_km.y <= span_km.x) { return vec4(0.0, 0.0, 0.0, 1.0); }
 	float fair_extinction = physical ? MARITIME_LOG_TEN / MARITIME_PHYSICAL_BASE_VISIBILITY_KM : 0.0;
 	float extinction = max(0.0, profile.w - fair_extinction);
@@ -84,12 +85,16 @@ vec4 maritime_visibility_segment(vec3 eye_km, vec3 ray, vec2 span_km, vec4 profi
 		float coastal_length_km = maritime_coastal_length(length_km, heights_km);
 		optical_depth += extinction * mix(coastal_length_km, length_km, MARITIME_BROAD_DENSITY);
 	}
-	float transmittance = exp(-optical_depth);
+	float transmittance = exp(-optical_depth * optical_depth_scale);
 	vec3 tint = profile.rgb;
 	if (wall_depth > 0.0) {
 		tint = mix(tint, maritime_wall_airlight(tint), wall_depth / optical_depth);
 	}
 	return vec4(tint * (1.0 - transmittance), transmittance);
+}
+
+vec4 maritime_visibility_segment(vec3 eye_km, vec3 ray, vec2 span_km, vec4 profile, float sea_level_km, vec4 front, bool physical) {
+	return maritime_visibility_segment(eye_km, ray, span_km, profile, sea_level_km, front, physical, 1.0);
 }
 
 #endif

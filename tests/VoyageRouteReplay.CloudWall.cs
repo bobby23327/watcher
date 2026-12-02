@@ -22,18 +22,18 @@ public partial class VoyageRouteReplay
 
     private async Task RunCloudWallReplay()
     {
-        if (!_profileViewport.IsValid || RenderingServer.GetRenderingDevice() == null)
-            throw new NotSupportedException("The cloud wall replay needs a Forward+ display.");
-        if (IsWallTiming && (IsWallMotion || HasOption("wall-day")))
-            throw new ArgumentException("Use wall-timing separately from wall-motion and wall-day.");
-        if (IsWallStudy && (IsWallTiming || IsWallMotion || HasOption("wall-day")))
-            throw new ArgumentException("Run wall-study in its own fixed-step process.");
+        ValidateWallReplayOptions();
         Root.HdrOutputRequested = false;
         await PrepareHelm();
         if (!IsWallTiming) Runtime.GetNode<CanvasLayer>("VoyagePrompts").Hide();
         var captureHour = IsWallStudy && HasOption("night") ? new TimeOnly(22, 0) : new TimeOnly(14, 0);
         using var daylight = _game.Station.Clock.BeginStoryTimeHold(captureHour);
         await SetWallCourseWind();
+        if (HasOption("wall-pouch-passage"))
+        {
+            await MeasurePouchPassage();
+            return;
+        }
         _wallCamera = (Camera3D)_game.Player.Lens.Duplicate();
         _game.AddChild(_wallCamera);
         if (IsWallStudy || IsWallMotion)
@@ -48,6 +48,16 @@ public partial class VoyageRouteReplay
             daylight.Cancel();
             await CheckNextWallDay(visual.Sky);
         }
+    }
+
+    private void ValidateWallReplayOptions()
+    {
+        if (!_profileViewport.IsValid || RenderingServer.GetRenderingDevice() == null)
+            throw new NotSupportedException("The cloud wall replay needs a Forward+ display.");
+        if (IsWallTiming && (IsWallMotion || HasOption("wall-day")))
+            throw new ArgumentException("Use wall-timing separately from wall-motion and wall-day.");
+        if (IsWallStudy && (IsWallTiming || IsWallMotion || HasOption("wall-day")))
+            throw new ArgumentException("Run wall-study in its own fixed-step process.");
     }
 
     private async Task<WallBaseline?> RunCloudWallRoute()

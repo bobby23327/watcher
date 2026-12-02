@@ -55,7 +55,7 @@
 
 沿推进法线和沿锋方向建立以公里为单位的坐标。平面在横向贯穿海图，弯曲前缘之后的云区持续延伸。厚云主体从锋面后退，前侧分布大小不一的隆起和凹口。主底面约在海拔 185 m，局部碎云可逼近 30 m。高处云塔向后收拢并继续向上延伸。晴侧仰望时，天空射线以锋后的云体为终点，高处采用较疏的采样，每条射线最多步进 36 次。贴海雨幕按沿锋位置形成稀疏和浓密的区域。[共享前锋](../../world/weather/cloud_wall_field.gdshaderinc) · [体积与雨幕](../../world/weather/cloud_wall_volume.gdshaderinc)
 
-云墙沿用积云形状贴图的凝结和侵蚀通道。底部到高塔采用不同尺度的三维云团，浓密的云瓣从厚云主体前方鼓出，稀薄的间隙露出后方云体。沿视线较早积累的消光权重用于取样表面光照。日月方向的近探针和较粗的远探针读取同一密度场，积云的多阶散射函数据此计算亮边和自阴影。[云墙密度与光照](../../world/weather/cloud_wall_volume.gdshaderinc)
+云墙高塔与普通积云共用三维形状纹理的取样尺度和通道权重。大尺度凝结将云瓣连成厚云团，细部侵蚀留在云缘和凹处。沿视线较早积累的消光权重用于取样表面光照，法线以较宽的邻域估计，使亮面和暗部跨过细小褶皱保持连贯。日月方向的近探针和较粗的远探针读取同一密度场，积云的多阶散射函数据此计算亮边和自阴影。[云墙密度与光照](../../world/weather/cloud_wall_volume.gdshaderinc)
 
 同一道锋面沿海图延展，种子和沿锋海图坐标决定高塔的起伏。前后两列云冠错开，密实的塔身长至约 10–20 km，向后过渡为稀薄上扬的冰砧。云冠之间留出可见蓝天的缺口。近远段共用云冠轮廓和噪声相位，12–24 km 逐渐淡出细密的凝结和侵蚀，24 km 以外以较粗的采样延续云体。
 
@@ -65,7 +65,9 @@
 
 低空湿雾带完全位于广域湿霾带内。视线与广域湿霾无交集时，两层的消光都为零，可以直接结束裁剪与积分。
 
-运行 `CloudWallRayReplay` 可在固定的近墙、远墙、掠视和遮挡光路记录首次遇云距离、末端透射率与退出原因。夹具还验证高处湿霾、积云卷入、远端渐隐和夜间接缝连续性，将光路记录写入指定目录的 `cloud-wall-rays.csv`。[光路诊断](../../tests/CloudWallRayReplay.cs)
+航行中，云墙云体按四分之一光学厚度接收距离雾，保留暗部和云层轮廓。云墙内置雨幕按其遮挡占比过渡到完整雾化，独立雨层沿用共用积分。启用航行能见度时，云墙的手绘远霾由这套光程替代。主天空与海面天空方向图使用同一个云墙着色路径。[云体着色](../../world/weather/cloud_wall_volume.gdshaderinc) · [距离雾积分](../../world/weather/atmosphere/maritime_visibility_math.gdshaderinc)
+
+运行 `CloudWallRayReplay` 可在固定的近墙、远墙、掠视和遮挡光路记录首次遇云距离、末端透射率与退出原因。夹具还验证距离雾下的云墙暗部、高处湿霾、积云卷入、远端渐隐、夜间接缝连续性及低云囊运动和稀疏触海，将光路记录写入指定目录的 `cloud-wall-rays.csv`。[光路诊断](../../tests/CloudWallRayReplay.cs)
 
 ```powershell
 & .\tools\godot.ps1 --rendering-driver d3d12 --audio-driver Dummy --script res://tests/CloudWallRayReplay.cs '--' '.godot/cloud-wall-rays'
@@ -85,7 +87,7 @@ GPU 回放使用接近水平的夜间掠视和白天混合云层两种机位。
 
 云内闪电沿实际通道移动。云墙分别保留近处碎云、后方云体和雨幕对视线的贡献，再沿各自到光源的路径估算透光量。小雷暴、超级单体和普通云也按局部光源位置受光。云内放电漏到近海的光有世界空间范围，落海回击保留清晰的通道、片状地面照明和落点光。并发放电变化会刷新天空及海面倒影。[光源与密度](../../world/weather/storm_flash.gdshaderinc) · [前云遮挡与正式航行实录](../tasks/cloud-lightning-depth.md)
 
-在墙内，主云底在距锋线约 160–850 m 的区间逐渐出现参差的下垂云峰。云峰随云墙时钟横移、伸缩和收尖，较低的尖端可到海面上方约 40 m。断续碎云也可下探至约 30–100 m。更低处有紧贴海面的雾舌、约 4–14 m 的雾带，以及局部抬高到约 28 m 的雾卷。贴水雾层使用海图坐标平流。它们进入现有近景体积雾，受到灯塔、船灯、雷闪与遮蔽影响，经过船舷和近岸时可看见雾团在光束里横移。[下垂云底](../../world/weather/cloud_wall_volume.gdshaderinc) · [低雾密度](../../world/weather/fog/shelf_mist_density.gdshaderinc) · [同机位对照](../tasks/cloud-wall-refinement.md)
+进入弯曲锋线后约 220–920 m，主云底逐渐过渡到贴海的乳状云囊。云囊大小和深度随位置变化，横滚、膨胀及回缩采用不同周期。大多数云囊保留海面间隙，少数云囊在伸长的峰值阶段将细尖垂到潮面。近处云囊随视距在 12–24 km 淡入粗轮廓。断续碎云可下探至潮面上方约 30 m。贴水的雾舌、约 4–14 m 的雾带和局部抬高到约 28 m 的雾卷进入既有近景体积雾，在灯塔、船灯和雷闪中沿海图坐标横移。[下垂云底](../../world/weather/cloud_wall_volume.gdshaderinc) · [低雾密度](../../world/weather/fog/shelf_mist_density.gdshaderinc) · [同机位对照](../tasks/cloud-wall-refinement.md)
 
 晴空、云墙和雷暴共用一处低云采样调用。按距离遍历雷暴与云墙之间的各段，普通云、碎云和乳状云在同一采样循环内选择各自的步长。这减少了着色器编译器内联时重复生成的密度与照明代码，采样位置和遮挡仍按各段的位置计算。[云带采样](../../world/weather/maritime_sky.gdshaderinc) · [雷暴与云墙排序](../../world/weather/storm_cell_layers.gdshaderinc) · [启动复测](../tasks/startup-shader-compilation-2026-11-28.md)
 

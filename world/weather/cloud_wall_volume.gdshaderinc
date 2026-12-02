@@ -1,5 +1,5 @@
 // Coordinates follow the travelling front. Z runs along the shelf and Y is altitude in kilometres.
-const float WALL_MIN_BASE_KM = 0.030;
+const float WALL_SCUD_CLEARANCE_KM = 0.030;
 const float WALL_SKIN_KM = 0.025;
 const float WALL_RAIN_TOP_KM = 0.63;
 const vec3 WALL_SHELF_BILLOW_UV_PER_KM = vec3(0.72, 0.92, 0.62);
@@ -12,7 +12,6 @@ const float WALL_TOWER_RECESS_KM = 1.25;
 const float WALL_TOWER_RECESS_HEIGHT_KM = 3.0;
 const float WALL_TOWER_TEXTURE_STRETCH_PER_KM = 0.32;
 const vec2 WALL_TOWER_BREAKUP_HEIGHT_KM = vec2(0.36, 2.25);
-const vec3 WALL_TOWER_BILLOW_UV_PER_KM = vec3(0.165, 0.17, 0.128);
 const mat3 WALL_TOWER_BILLOW_AXES = mat3(vec3(0.89, -0.34, 0.30),
 		vec3(0.18, 0.88, 0.46), vec3(-0.40, -0.34, 0.84));
 const vec2 WALL_TOWER_HEIGHT_RELIEF_KM = vec2(0.32, 0.08);
@@ -20,9 +19,12 @@ const vec2 WALL_BILLOW_DEPTH_KM = vec2(0.56, 2.10);
 const vec2 WALL_BILLOW_GROWTH_HEIGHT_KM = vec2(0.25, 3.10);
 const float WALL_CORE_RECESS_RATIO = 0.62;
 const float WALL_BILLOW_LEADING_RATIO = 0.15;
-const float WALL_BILLOW_BASE_CONDENSATION = 0.47;
-const float WALL_BILLOW_SHAPE_GAIN = 2.85;
-const float WALL_BILLOW_EDGE_EROSION = 0.32;
+const float WALL_BILLOW_BASE_CONDENSATION = 0.67;
+const float WALL_COARSE_BILLOW_CONDENSATION = 0.47;
+const float WALL_BILLOW_BROAD_GAIN = 1.38;
+const float WALL_BILLOW_SMALL_GAIN = 1.24;
+const float WALL_BILLOW_EDGE_EROSION = 0.18;
+const float WALL_COARSE_BILLOW_EROSION = 0.32;
 const float WALL_BILLOW_MAX_DEPTH_RATIO = 1.26;
 const vec2 WALL_TOWER_COARSE_HEIGHT_KM = vec2(5.0, 12.0);
 const float WALL_CROWN_FLOOR_KM = 4.75;
@@ -47,14 +49,21 @@ const vec2 WALL_SUN_OPTICAL_WEIGHT = vec2(2.2, 4.0);
 const float WALL_LIGHT_FRONT_OPACITY = 0.60;
 const float WALL_SKY_OPENING_REACH_KM = 2.0;
 const float WALL_DISTANT_FADE_START_KM = 65.0;
+const float WALL_CLOUD_FOG_DEPTH_SCALE = 0.25;
+const float WALL_PAINTED_HAZE_PER_KM = 0.031;
 const float WALL_SCUD_START_KM = 0.14;
 const float WALL_SCUD_TOP_KM = 0.30;
-const vec2 WALL_PENDANT_DEPTH_KM = vec2(0.16, 0.85);
-const float WALL_PENDANT_TIP_KM = 0.042;
+const vec2 WALL_PENDANT_DEPTH_KM = vec2(0.22, 0.92);
+const float WALL_PENDANT_CANOPY_KM = 0.103;
+const vec2 WALL_PENDANT_DROP_KM = vec2(0.023, 0.119);
+const float WALL_PENDANT_CLEARANCE_KM = 0.028;
+const vec2 WALL_PENDANT_CONTACT_RANGE = vec2(0.90, 0.969);
 const vec2 WALL_DETAIL_RANGE_KM = vec2(12.0, 24.0);
 const vec2 WALL_MIP_RANGE_KM = vec2(3.5, 26.0);
 const float WALL_DISTANCE_MIP = 1.6;
 const float WALL_COARSE_MIP_BIAS = 0.9;
+const vec2 WALL_LIGHT_NORMAL_RADIUS_KM = vec2(0.065, 0.21);
+const float WALL_LIGHT_NORMAL_MIP_BIAS = 0.55;
 const float WALL_OPAQUE = 0.995;
 const float WALL_VISIBLE_WEIGHT = 0.00001;
 const int WALL_CLOUD_STEPS = 36;
@@ -82,7 +91,7 @@ vec2 wall_bounds(vec3 eye, vec3 ray, float limit_km, float near_depth, float bas
 
 vec2 wall_cloud_bounds(vec3 eye, vec3 ray, float limit_km) {
 	vec2 span = wall_bounds(eye, ray, min(limit_km, STORM_RAIN_RANGE_KM),
-			-CLOUD_WALL_TOWER_RELIEF_KM - WALL_MAX_SKIN_KM, 0.0);
+			-CLOUD_WALL_TOWER_RELIEF_KM - WALL_MAX_SKIN_KM, maritime_sea_level_km);
 	return wall_halfspace(span, WALL_CLOUD_TOP_KM - eye.y, -ray.y);
 }
 
@@ -113,17 +122,22 @@ float wall_bank_front(vec2 section, float tower_relief_km) {
 	return (setback - aloft * tower_relief_km - section.x) * inversesqrt(1.0 + slope * slope);
 }
 
-float wall_pendant_floor(vec3 q, vec2 folds, vec2 skin, float cycle, float floor_km) {
-	float interior = smoothstep(WALL_PENDANT_DEPTH_KM.x, WALL_PENDANT_DEPTH_KM.y, q.x);
+float wall_pendant_floor(vec2 position, vec2 folds, vec2 skin, float cycle) {
+	const vec2 lobe_frequency = vec2(9.1, 6.7);
+	const vec2 roll_cycles = vec2(61.0, -89.0);
+	const float swell_cycles = 149.0;
 	float phase = TAU * cycle;
-	vec2 warp = folds * vec2(2.1, 1.3) + skin.yx * vec2(2.7, 3.1);
-	vec2 lobe = 0.5 + 0.5 * cos(q.xz * vec2(13.7, 10.9) + warp + phase * vec2(47.0, -61.0));
-	float shoulder = lobe.x * lobe.y;
-	float peak = shoulder * (1.0 - sqrt(max(0.0, 1.0 - shoulder)));
-	float swell = 0.5 + 0.5 * sin(dot(q.xz, vec2(6.7, 3.6)) + 2.1 * folds.y + 89.0 * phase);
-	float reach_km = mix(0.045, 0.153, swell);
-	float tip = max(WALL_PENDANT_TIP_KM, floor_km - reach_km * peak);
-	return mix(floor_km, tip, interior);
+	float swell = 0.5 + 0.5 * sin(dot(position, vec2(4.2, 2.7)) + 2.1 * folds.y + swell_cycles * phase);
+	vec2 warp = folds * vec2(2.10, 1.30) + skin.yx * vec2(1.20, 1.45);
+	warp += (swell - 0.5) * vec2(0.95, -0.52);
+	vec2 rim = 0.5 + 0.5 * cos(position * lobe_frequency + warp + phase * roll_cycles);
+	float core = rim.x * rim.y;
+	float bowl = sqrt(max(0.0, core)) * mix(core, 1.0, swell);
+	float canopy_km = WALL_PENDANT_CANOPY_KM + dot(vec2(folds.x, skin.y), vec2(0.024, 0.016));
+	float clearance_km = max(WALL_PENDANT_CLEARANCE_KM, canopy_km - mix(WALL_PENDANT_DROP_KM.x, WALL_PENDANT_DROP_KM.y, swell) * bowl);
+	// Only a fully swollen lobe near its centre can reach the tide surface.
+	float contact = smoothstep(WALL_PENDANT_CONTACT_RANGE.x, WALL_PENDANT_CONTACT_RANGE.y, core * swell);
+	return mix(clearance_km, 0.0, contact);
 }
 
 float wall_billows_height(float height_km) {
@@ -158,7 +172,7 @@ vec2 wall_tower_billows(vec3 position, vec2 broad, float cycle, float lod) {
 	const vec3 tile_offset = vec3(0.19, 0.63, 0.41);
 	const float erosion_lod_bias = 1.00;
 	// The broad billows steer the finer folds locally so the cloud face has no single grain direction.
-	vec3 uv = WALL_TOWER_BILLOW_AXES * (position * WALL_TOWER_BILLOW_UV_PER_KM);
+	vec3 uv = WALL_TOWER_BILLOW_AXES * (position * CUMULUS_BILLOW_UV_PER_KM);
 	uv += warp_uv * vec3(broad.y, broad.x, broad.x - broad.y) + cycle * tile_drift + tile_offset;
 	return textureLod(billows, uv + cloud_wall_motion.w, lod + erosion_lod_bias).rg - 0.5;
 }
@@ -186,22 +200,27 @@ vec2 wall_billow_section(vec3 q, WallShapeNoise shape) {
 	return vec2(face, height);
 }
 
-float wall_floor_km(vec3 q, WallShapeNoise shape, float cycle) {
+float wall_floor_km(vec3 q, WallShapeNoise shape, float cycle, float detail) {
 	float scud = smoothstep(0.13, 0.35, shape.skin.x + 0.16 * shape.folds.y + 0.12 * shape.skin.y);
 	float floor_km = 0.188 + 0.022 * shape.folds.x - 0.085 * scud
 			- WALL_SHELF_FLOOR_RELIEF_KM * shape.skin_strength * shape.skin.x;
-	if (q.y < WALL_SCUD_TOP_KM && q.x > WALL_PENDANT_DEPTH_KM.x) {
-		floor_km = wall_pendant_floor(q, shape.folds, shape.skin, cycle, floor_km);
+	if (detail > 0.0 && q.y - maritime_sea_level_km < WALL_SCUD_TOP_KM && q.x > WALL_PENDANT_DEPTH_KM.x) {
+		float interior = smoothstep(WALL_PENDANT_DEPTH_KM.x, WALL_PENDANT_DEPTH_KM.y, q.x);
+		float pouch_km = wall_pendant_floor(q.xz, shape.folds, shape.skin, cycle);
+		floor_km = mix(floor_km, maritime_sea_level_km + pouch_km, interior * detail);
 	}
 	return floor_km;
 }
 
-float wall_condensed_billows(float front, float radius_km, WallShapeNoise shape) {
+float wall_condensed_billows(float front, float radius_km, WallShapeNoise shape, float detail) {
 	vec2 lobes = shape.skin_strength * shape.skin + shape.tower;
-	float condensation = WALL_BILLOW_BASE_CONDENSATION + shape.broad.x + WALL_BILLOW_SHAPE_GAIN * lobes.x;
-	float erosion = WALL_BILLOW_EDGE_EROSION * max(0.0, 0.5 - lobes.y) * (1.0 - smoothstep(0.34, 0.96, condensation));
+	float near_condensation = WALL_BILLOW_BASE_CONDENSATION + WALL_BILLOW_BROAD_GAIN * cumulus_billow_relief(shape.broad)
+			+ WALL_BILLOW_SMALL_GAIN * cumulus_billow_relief(lobes);
+	float condensation = mix(WALL_COARSE_BILLOW_CONDENSATION + shape.broad.x, near_condensation, detail);
+	float erosion_gain = mix(WALL_COARSE_BILLOW_EROSION, WALL_BILLOW_EDGE_EROSION, detail);
+	float erosion = erosion_gain * max(0.0, 0.5 - lobes.y) * (1.0 - smoothstep(0.34, 0.96, condensation));
 	float radius_squared = condensation - erosion;
-	// Leave clear space between discrete puffs until the ray reaches the recessed bank.
+	// Small folds can break the rim while the broad condensation keeps the billows connected.
 	float depth = abs(front / radius_km - WALL_BILLOW_LEADING_RATIO);
 	float envelope = (depth * depth - radius_squared) / max(0.82, 2.0 * depth);
 	return radius_km * max(envelope, depth - WALL_BILLOW_MAX_DEPTH_RATIO);
@@ -245,7 +264,7 @@ WallUpperProfile wall_upper_profile(vec3 q, vec2 broad) {
 	return WallUpperProfile(setback, top, wall_ice_field(q.y, depth, rear_crown_km, broad));
 }
 
-float wall_body_field(vec3 q, WallShapeNoise shape, float cycle, WallUpperProfile upper) {
+float wall_body_field(vec3 q, WallShapeNoise shape, float cycle, WallUpperProfile upper, float detail) {
 	vec2 section = wall_billow_section(q, shape);
 	float tower_lean_km = 0.33 * shape.folds.x + 1.10 * shape.broad.x;
 	section.x -= upper.setback_km * smoothstep(WALL_TOWER_BASE_KM, 6.0, q.y);
@@ -253,14 +272,16 @@ float wall_body_field(vec3 q, WallShapeNoise shape, float cycle, WallUpperProfil
 	float growth = smoothstep(WALL_BILLOW_GROWTH_HEIGHT_KM.x, WALL_BILLOW_GROWTH_HEIGHT_KM.y, q.y);
 	float radius_km = mix(WALL_BILLOW_DEPTH_KM.x, WALL_BILLOW_DEPTH_KM.y, growth);
 	float solid = front + WALL_CORE_RECESS_RATIO * radius_km;
-	float billows_field = wall_condensed_billows(front, radius_km, shape);
+	float billows_field = wall_condensed_billows(front, radius_km, shape, detail);
 	float body = joined_clouds(solid, billows_field, 0.18 * radius_km);
-	body = max(body, wall_floor_km(q, shape, cycle) - q.y);
+	body = max(body, wall_floor_km(q, shape, cycle, detail) - q.y);
 	body = max(body, section.y - upper.crown_km);
 	if (q.y < WALL_SCUD_TOP_KM && q.x > WALL_SCUD_START_KM - 0.08) {
-		body = joined_clouds(body, wall_scud_tongues(q, shape.folds, shape.broad, shape.skin, cycle), 0.025);
+		float scud = wall_scud_tongues(q, shape.folds, shape.broad, shape.skin, cycle);
+		float clearance = maritime_sea_level_km + WALL_SCUD_CLEARANCE_KM - q.y;
+		body = joined_clouds(body, max(scud, clearance), 0.025);
 	}
-	return max(max(WALL_MIN_BASE_KM - q.y, -CLOUD_WALL_TOWER_RELIEF_KM - q.x), body);
+	return max(max(maritime_sea_level_km - q.y, -CLOUD_WALL_TOWER_RELIEF_KM - q.x), body);
 }
 
 struct WallMedium {
@@ -275,7 +296,7 @@ WallMedium wall_medium(vec3 world, float lod, float detail) {
 	WallUpperProfile upper = wall_upper_profile(q, shape.broad);
 	float moisture = dot(shape.broad, vec2(0.70, 0.22)) + shape.skin_strength * dot(shape.skin, vec2(0.90, 0.31))
 			+ 0.065 * shape.folds.y + dot(shape.tower, vec2(0.33, 0.16));
-	vec2 bank = vec2(wall_body_field(q, shape, cycle, upper), mix(0.27, 1.90, smoothstep(-0.15, 0.15, moisture)));
+	vec2 bank = vec2(wall_body_field(q, shape, cycle, upper, detail), mix(0.27, 1.90, smoothstep(-0.15, 0.15, moisture)));
 	return WallMedium(bank, upper.ice_field);
 }
 
@@ -437,10 +458,11 @@ vec3 wall_ray_statistics(vec3 eye, vec3 ray, float limit_km) {
 #endif
 
 vec3 wall_normal(vec3 p, float distance_km) {
-	float relief = mix(0.045, 0.14, smoothstep(0.7, 16.0, distance_km));
+	float relief = mix(WALL_LIGHT_NORMAL_RADIUS_KM.x, WALL_LIGHT_NORMAL_RADIUS_KM.y, smoothstep(0.7, 16.0, distance_km));
 	vec2 d = vec2(relief, -relief);
 	float detail = wall_view_detail(distance_km);
-	float lod = wall_view_mip(distance_km, detail);
+	// Shade the shoulders of the billows across the fine erosion that shapes their outlines.
+	float lod = wall_view_mip(distance_km, detail) + WALL_LIGHT_NORMAL_MIP_BIAS;
 	vec3 grad = d.xyy * wall_field(p + d.xyy, lod, detail) + d.yyx * wall_field(p + d.yyx, lod, detail)
 			+ d.yxy * wall_field(p + d.yxy, lod, detail) + d.xxx * wall_field(p + d.xxx, lod, detail);
 	return grad * inversesqrt(max(dot(grad, grad), 0.00000001));
@@ -497,6 +519,13 @@ float wall_sun_depth(vec3 p, vec3 source, float aloft, float distance_km) {
 	return dot(vec2(near_density, far_density), WALL_SUN_OPTICAL_WEIGHT);
 }
 
+vec3 wall_cloud_air(vec3 daylight, vec3 haze, vec3 ray, float distance_km, float aloft) {
+	if (physical_atmosphere()) { return receive_aerial_perspective(daylight, ray, distance_km); }
+	if (maritime_visibility_profile.w > 0.0) { return daylight; }
+	float optical_fade = 1.0 - exp(-WALL_PAINTED_HAZE_PER_KM * distance_km);
+	return mix(daylight, haze, optical_fade * (0.48 + 0.22 * aloft));
+}
+
 vec3 wall_cloud_radiance(vec3 p, vec3 ray, float distance_km, float opacity, CloudLighting light, out vec3 n) {
 	light = wall_filtered_cloud_lighting(light, p, ray);
 	vec3 q = wall_coordinates(p);
@@ -508,9 +537,7 @@ vec3 wall_cloud_radiance(vec3 p, vec3 ray, float distance_km, float opacity, Clo
 	WallLightSample sample_light = WallLightSample(optical_depth, thin, 1.0 - smoothstep(0.35, 0.995, opacity), open_sea);
 	vec3 daylight = wall_exterior_light(n, ray, light, sample_light, aloft);
 	float edge_light = max(1.0 - smoothstep(0.02, 1.5, q.x), aloft * (0.64 + 0.36 * exp(-0.48 * optical_depth)));
-	float haze = 1.0 - exp(-0.031 * distance_km);
-	vec3 air = physical_atmosphere() ? receive_aerial_perspective(daylight, ray, distance_km)
-			: mix(daylight, light.haze, haze * (0.48 + 0.22 * aloft));
+	vec3 air = wall_cloud_air(daylight, light.haze, ray, distance_km, aloft);
 	return mix(wall_underside_light(n, light.ambient), air, edge_light);
 }
 
@@ -619,16 +646,18 @@ float wall_distant_visibility(float depth_km) {
 	return 1.0 - smoothstep(WALL_DISTANT_FADE_START_KM, STORM_RAIN_RANGE_KM, depth_km);
 }
 
+vec2 wall_foreground_rain(vec3 eye, vec3 ray, vec2 body, float limit_km) {
+	if (rain_field_enabled) { return vec2(0.0); }
+	float rain_limit = body.y > 0.0 ? min(limit_km, body.x) : limit_km;
+	vec2 rain_span = wall_bounds(eye, ray, rain_limit, -0.42, 0.0);
+	return wall_rain_hit(eye, ray, wall_halfspace(rain_span, WALL_RAIN_TOP_KM - eye.y, -ray.y));
+}
+
 vec4 cloud_wall_layer(vec3 eye, vec3 ray, float limit_km, out float depth_km) {
 	vec2 span = wall_cloud_bounds(eye, ray, limit_km);
 	WallViewHit hit = wall_cloud_hit(eye, ray, span);
 	vec2 body = hit.body;
-	vec2 rain = vec2(0.0);
-	if (!rain_field_enabled) {
-		float rain_limit = body.y > 0.0 ? min(limit_km, body.x) : limit_km;
-		vec2 rain_span = wall_bounds(eye, ray, rain_limit, -0.42, 0.0);
-		rain = wall_rain_hit(eye, ray, wall_halfspace(rain_span, WALL_RAIN_TOP_KM - eye.y, -ray.y));
-	}
+	vec2 rain = wall_foreground_rain(eye, ray, body, limit_km);
 	float body_weight = (1.0 - rain.y) * body.y;
 	float opacity = body_weight + rain.y;
 	depth_km = min(limit_km, (rain.x * rain.y + body.x * body_weight) / max(opacity, 0.00001));
@@ -646,5 +675,8 @@ vec4 cloud_wall_layer(vec3 eye, vec3 ray, float limit_km, out float depth_km) {
 		color += body_weight * wall_cloud_radiance(eye + ray * hit.shading_km, ray, hit.shading_km, body.y, light, body_normal);
 	}
 	if (discharge_active()) { color += wall_discharge_scatter(eye, ray, hit, rain, body_normal); }
-	return vec4(color, opacity) * (cloud_wall_front.w * wall_distant_visibility(depth_km));
+	// Surface visibility carries too much airlight for the shadowed cloud face. Rain still uses the full haze.
+	float fog_depth_scale = mix(WALL_CLOUD_FOG_DEPTH_SCALE, 1.0, rain.y / opacity);
+	vec4 layer = maritime_fog_layer(vec4(color, opacity), eye, ray, depth_km, fog_depth_scale);
+	return layer * (cloud_wall_front.w * wall_distant_visibility(depth_km));
 }
