@@ -11,3 +11,4 @@ source_file="res://game/voyage/boat/boat_wake_transport.glsl"
 dest_files=["res://.godot/imported/boat_wake_transport.glsl-d3c8145f1d15819edf0e48bfd67f7fdb.res"]
 
 [params]
+

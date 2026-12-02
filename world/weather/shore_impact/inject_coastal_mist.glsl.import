@@ -11,3 +11,4 @@ source_file="res://world/weather/shore_impact/inject_coastal_mist.glsl"
 dest_files=["res://.godot/imported/inject_coastal_mist.glsl-1694aee236cb2d205e9f3979a9f4491e.res"]
 
 [params]
+
