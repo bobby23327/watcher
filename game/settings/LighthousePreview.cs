@@ -75,6 +75,7 @@ public partial class LighthousePreview : SubViewport
     {
         _open = false;
         SetProcess(false);
+        if (IsInstanceValid(_station)) _station.EndSummitPreview();
         if (_framesRemaining > 0) FinishRefresh();
         if (Size != InactiveSize) Size = InactiveSize;
     }

@@ -66,6 +66,8 @@ public partial class WatchStation
     internal bool SummitPreviewReady => Beacon != null &&
         (_regions?.Summit is not { } summit || _details?.HasPendingWithin(summit) != true);
 
+    internal void EndSummitPreview() => _regions?.EndSummitPreview();
+
     internal void AdvanceSummitPreview(Vector3 eye)
     {
         if (Beacon == null)

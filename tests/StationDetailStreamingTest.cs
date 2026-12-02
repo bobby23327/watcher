@@ -35,6 +35,7 @@ public partial class StationDetailStreamingTest : WatchStartupTest
         {
             Require(_startedWithoutAreas, "F5 must install the harbour and lighthouse exterior with facilities deferred.");
             await VerifyPrefetchAtQuay();
+            await VerifyCancelledSummitPreview();
             await VerifyLighthouseApproach();
             Require(Station.RequestFacility(WindowStationRegions.HabitatPath), "The remaining region mount must be available for entry.");
             await WaitForAreas();
@@ -88,6 +89,29 @@ public partial class StationDetailStreamingTest : WatchStartupTest
         }
         Require(Station.GetNode(WindowStationRegions.HabitatPath) == habitat,
             "Prefetching a distant area must leave its geometry out of the live scene.");
+    }
+
+    private async Task VerifyCancelledSummitPreview()
+    {
+        Paused = true;
+        var timer = Stopwatch.StartNew();
+        try
+        {
+            while (!Station.HasNode("LighthouseAssets"))
+            {
+                if (timer.Elapsed > Timeout) throw new TimeoutException("The paused preview could not prepare the summit pack.");
+                Station.AdvanceSummitPreview(Station.GlobalPosition);
+                await ToSignal(this, SignalName.ProcessFrame);
+            }
+            Station.AdvanceSummitPreview(Station.GlobalPosition);
+            Require(Station.Beacon == null, "The preview must stage the summit before it publishes the beacon.");
+            Station.EndSummitPreview();
+        }
+        finally { Paused = false; }
+        await ToSignal(this, SignalName.ProcessFrame);
+        Require(!Station.HasNode("LighthouseAssets") && ResourceLoader.HasCached(WindowStationRegions.LighthouseAssetsPath) &&
+            Station.GetNodeOrNull<InstancePlaceholder>(WindowStationRegions.SummitPath) != null,
+            "Cancelling a staged preview must retain prefetch and keep the summit out of the live scene.");
     }
 
     private void InspectOpening()

@@ -17,6 +17,7 @@ internal sealed class WindowStationRegions
     private const double FirstAreaSeconds = 2;
     private const double DistantPrefetchSeconds = 8;
     private const double BetweenAreasSeconds = 1;
+    private enum InstallOrigin { Patrol, SummitPreview }
 
     private sealed class Area(string nodePath, string assetKey, Vector3[] centers, float approach, Area parent = null,
         string packPath = null, bool distantPrefetch = false)
@@ -71,6 +72,7 @@ internal sealed class WindowStationRegions
     private bool _openingHeld;
     private Area _reading;
     private ResourcePreloader _lighthouseAssets;
+    private PackedScene _previewLighthousePack;
     private Node3D _landmark;
     private double _played;
     private double _nextInstall = FirstAreaSeconds;
@@ -197,8 +199,20 @@ internal sealed class WindowStationRegions
         if (_summit.Installed) return;
         PollRead();
         if (_summit.Prepared != null || _lighthouseAssets != null || _summit.Reader.State == VoyageSceneSlot.Phase.Prepared)
-            Advance(_summit);
+            Advance(_summit, InstallOrigin.SummitPreview);
         else if (_reading == null) Read(_summit);
+    }
+
+    internal void EndSummitPreview()
+    {
+        if (_previewLighthousePack is not { } pack) return;
+        _previewLighthousePack = null;
+        if (_summit.Requested) return;
+        DiscardStaged(_summit);
+        _summit.Prepared = null;
+        _summit.Reader.Reuse(pack);
+        _lighthouseAssets.QueueFree();
+        _lighthouseAssets = null;
     }
 
     private void PollRead()
@@ -262,18 +276,18 @@ internal sealed class WindowStationRegions
         return null;
     }
 
-    private void Advance(Area area)
+    private void Advance(Area area, InstallOrigin origin = InstallOrigin.Patrol)
     {
         if (area.Warmup is { IsComplete: false, CanAdvance: false }) return;
         if (!RegionalStreamFrameBudget.TryClaim(_station, RegionalStreamLane.StationRegion)) return;
-        if (area.Staged == null) Stage(area);
+        if (area.Staged == null) Stage(area, origin);
         else if (!area.Warmup.IsComplete) area.Warmup.Advance();
         else AttachStaged(area);
     }
 
-    private void Stage(Area area)
+    private void Stage(Area area, InstallOrigin origin)
     {
-        if (area.Prepared == null) Prepare(area);
+        if (area.Prepared == null) Prepare(area, origin);
         if (area.Prepared == null) return;
         if (area.HasMountOverrides)
         {
@@ -285,7 +299,7 @@ internal sealed class WindowStationRegions
         area.Warmup = RegionalGraphicsWarmup.Create(_station, area.Staged);
     }
 
-    private void Prepare(Area area)
+    private void Prepare(Area area, InstallOrigin origin)
     {
         if (_lighthouseAssets != null && area.AssetKey != null)
         {
@@ -294,7 +308,8 @@ internal sealed class WindowStationRegions
             return;
         }
         var scene = area.Reader.Release();
-        _nextInstall = _played + BetweenAreasSeconds;
+        if (origin == InstallOrigin.SummitPreview) _previewLighthousePack = scene;
+        else _nextInstall = _played + BetweenAreasSeconds;
         if (area == _summit) BeginLighthouseInstall(scene);
         else area.Prepared = ValidateScene(area, scene);
     }
@@ -356,7 +371,11 @@ internal sealed class WindowStationRegions
         area.Instance = instance;
         area.InstalledFrame = Engine.GetPhysicsFrames();
         area.Prepared = null;
-        if (area == _summit) ReplaceLandmark();
+        if (area == _summit)
+        {
+            _previewLighthousePack = null;
+            ReplaceLandmark();
+        }
         foreach (var dependent in _areas)
             if (dependent.Parent == area) Resolve(dependent);
         ReleaseLighthouseAssets();
@@ -380,12 +399,14 @@ internal sealed class WindowStationRegions
     internal void Pause(SceneTree tree)
     {
         _reading?.Reader.Drain(tree);
-        foreach (var area in _areas)
-        {
-            area.Warmup?.Dispose();
-            area.Warmup = null;
-            area.Staged?.Free();
-            area.Staged = null;
-        }
+        foreach (var area in _areas) DiscardStaged(area);
+    }
+
+    private static void DiscardStaged(Area area)
+    {
+        area.Warmup?.Dispose();
+        area.Warmup = null;
+        area.Staged?.Free();
+        area.Staged = null;
     }
 }
